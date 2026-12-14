@@ -43,6 +43,9 @@ const char *name();
 /// a movie is shown (playing, or ended: its last frame)
 Bool shown();
 Bool ended();
+Int frame();
+Int frameCount();
+double seconds();
 /// its frames as they are due (each client frame)
 void update();
 /// in the window's rectangle (the interface's surface)

@@ -33,11 +33,13 @@
 #include "Common/BuildAssistant.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/RA3Game.h"
+#include "Common/RA3Profile.h"
 #include "Common/RA3Tutorial.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
+#include "Common/SageXmlView.h"
 #include "Common/Energy.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
@@ -104,6 +106,7 @@
 #include <cstring>
 #include <cwchar>
 #include <map>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -2166,12 +2169,14 @@ int gLoadInfo(lua_State *L)
 		{
 			const RA3Tutorial::State &st = RA3Tutorial::state();
 			const std::vector<RA3Tutorial::Lesson> all = RA3Tutorial::lessons(false);
-			lua_createtable(L, 0, 6);
+			lua_createtable(L, 0, 8);
 			setBool(L, "tutorial", true);
+			setBool(L, "network", false);
 			setInteger(L, "lesson", st.lesson);
 			if (st.lesson >= 1 && st.lesson <= static_cast<int>(all.size()))
 			{
 				const RA3Tutorial::Lesson &l = all[static_cast<size_t>(st.lesson - 1)];
+				setString(L, "mapFile", l.map.c_str());
 				Bool exists = FALSE;
 				if (TheGameText)
 				{
@@ -2210,13 +2215,20 @@ int gLoadInfo(lua_State *L)
 		lua_pushnil(L);
 		return 1;
 	}
-	lua_createtable(L, 0, 2);
+	lua_createtable(L, 0, 6);
 	const AsciiString mapFile = TheGameInfo->getMap();
+	setString(L, "mapFile", mapFile.str());
+	setBool(L, "network", TheNetwork != nullptr || RA3Lan::isOpen());
+	setBool(L, "replay", TheRecorder != nullptr && TheRecorder->isPlaybackMode());
 	const MapMetaData *md = TheMapCache ? TheMapCache->findMap(mapFile) : nullptr;
 	if (md)
 	{
 		setUtf8(L, "map", mapTitle(mapFile, *md));
 		setString(L, "preview", mapPreview(mapFile).c_str());
+	}
+	else if (mapFile.isNotEmpty())
+	{
+		setString(L, "map", mapShortName(mapFile).c_str());
 	}
 	lua_newtable(L);
 	lua_Integer n = 0;
@@ -2253,6 +2265,328 @@ int gLoadInfo(lua_State *L)
 		lua_rawseti(L, -2, ++n);
 	}
 	lua_setfield(L, -2, "players");
+	return 1;
+}
+
+// --- EngagingContent.xml & EngagingContentCommon.xml (feg_m_load) ----------------------------------------
+
+struct EngagingSlideDef
+{
+	std::string id;
+	std::string titleId;
+	std::string descId;
+	std::string imageId;
+};
+
+struct EngagingSequenceDef
+{
+	std::string id;
+	std::string mapName;
+	std::string mapStem;
+	std::string requiredGroup;
+	std::string randomGroup;
+	std::vector<EngagingSlideDef> requiredItems;
+	std::vector<EngagingSlideDef> randomItems;
+};
+
+std::string assetInstanceShortName(const Sage::Asset *a)
+{
+	if (!a || !a->name)
+		return std::string();
+	const char *colon = strchr(a->name, ':');
+	return colon ? std::string(colon + 1) : std::string(a->name);
+}
+
+std::string normalizeEngagingMapStem(const std::string &raw)
+{
+	size_t b = 0, e = raw.size();
+	while (b < e && (raw[b] == ' ' || raw[b] == '\t' || raw[b] == '\r' || raw[b] == '\n'))
+		++b;
+	while (e > b && (raw[e - 1] == ' ' || raw[e - 1] == '\t' || raw[e - 1] == '\r' || raw[e - 1] == '\n'))
+		--e;
+	std::string s = raw.substr(b, e - b);
+	const size_t slash = s.find_last_of("\\/");
+	if (slash != std::string::npos)
+		s = s.substr(slash + 1);
+	for (char &c : s)
+		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	if (s.size() > 4 && s.compare(s.size() - 4, 4, ".map") == 0)
+		s.resize(s.size() - 4);
+	return s;
+}
+
+std::string trimLocalizedText(const std::string &in)
+{
+	size_t b = 0, e = in.size();
+	while (b < e)
+	{
+		const unsigned char ch = static_cast<unsigned char>(in[b]);
+		if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')
+			++b;
+		else if (b + 3 <= e && static_cast<unsigned char>(in[b]) == 0xE3 &&
+		         static_cast<unsigned char>(in[b + 1]) == 0x80 && static_cast<unsigned char>(in[b + 2]) == 0x80)
+			b += 3;
+		else
+			break;
+	}
+	while (e > b)
+	{
+		const unsigned char ch = static_cast<unsigned char>(in[e - 1]);
+		if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')
+			--e;
+		else if (e >= b + 3 && static_cast<unsigned char>(in[e - 3]) == 0xE3 &&
+		         static_cast<unsigned char>(in[e - 2]) == 0x80 && static_cast<unsigned char>(in[e - 1]) == 0x80)
+			e -= 3;
+		else
+			break;
+	}
+	return in.substr(b, e - b);
+}
+
+std::string fetchEngagingString(const std::string &rawId, std::string &outKey)
+{
+	if (rawId.empty())
+	{
+		outKey.clear();
+		return std::string();
+	}
+	outKey = rawId.find(':') != std::string::npos ? rawId : ("ECS:" + rawId);
+	if (TheGameText)
+	{
+		Bool exists = FALSE;
+		UnicodeString ws = TheGameText->fetch(outKey.c_str(), &exists);
+		if (!exists)
+		{
+			std::string upper = outKey;
+			for (char &c : upper)
+				c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+			ws = TheGameText->fetch(upper.c_str(), &exists);
+		}
+		if (exists)
+		{
+			AsciiString utf8;
+			utf8.translate(ws);
+			return trimLocalizedText(utf8.str());
+		}
+	}
+	return rawId;
+}
+
+const std::vector<EngagingSequenceDef> &engagingSequencesCatalog()
+{
+	static std::vector<EngagingSequenceDef> s_sequences;
+	static const SageAssetManager *s_builtFor = nullptr;
+	static size_t s_builtStreams = 0;
+
+	if (!TheSageAssetManager)
+	{
+		s_sequences.clear();
+		s_builtFor = nullptr;
+		s_builtStreams = 0;
+		return s_sequences;
+	}
+
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	if (s_builtFor == TheSageAssetManager && s_builtStreams == db.streamCount() && !s_sequences.empty())
+		return s_sequences;
+
+	s_sequences.clear();
+	s_builtFor = TheSageAssetManager;
+	s_builtStreams = db.streamCount();
+
+	const Sage::XmlLayout *layout = Sage::structLayout();
+	if (!layout)
+		return s_sequences;
+
+	const Sage::XmlType *ecType = layout->type("EngagingContent");
+	const Sage::XmlType *grpType = layout->type("EngagingContentGroup");
+	const Sage::XmlType *seqType = layout->type("EngagingContentSequence");
+	if (!ecType || !grpType || !seqType)
+		return s_sequences;
+
+	auto readSlide = [&](uint32_t instanceId, EngagingSlideDef &out) -> bool
+	{
+		if (!instanceId)
+			return false;
+		const Sage::Asset *a = db.find(ecType->hash, instanceId);
+		if (!a || !a->data)
+			return false;
+		const Sage::XmlView v = Sage::XmlView::of(a, *layout);
+		if (!v.valid())
+			return false;
+		out.id = assetInstanceShortName(a);
+		out.titleId = v.string("TitleId");
+		out.descId = v.string("DescId");
+		out.imageId = v.string("ImageId");
+		return !out.imageId.empty() || !out.descId.empty() || !out.titleId.empty();
+	};
+
+	auto readGroup = [&](uint32_t groupInstanceId, std::string &groupName, std::vector<EngagingSlideDef> &outItems)
+	{
+		groupName.clear();
+		outItems.clear();
+		if (!groupInstanceId)
+			return;
+		const Sage::Asset *ga = db.find(grpType->hash, groupInstanceId);
+		if (!ga || !ga->data)
+			return;
+		const Sage::XmlView gv = Sage::XmlView::of(ga, *layout);
+		if (!gv.valid())
+			return;
+		groupName = assetInstanceShortName(ga);
+		const std::vector<uint32_t> refs = gv.ids("EngagingContent");
+		for (uint32_t ecId : refs)
+		{
+			EngagingSlideDef slide;
+			if (readSlide(ecId, slide))
+				outItems.push_back(std::move(slide));
+		}
+	};
+
+	const std::vector<const Sage::Asset *> allSeqs = db.all(seqType->hash);
+	for (const Sage::Asset *sa : allSeqs)
+	{
+		if (!sa || !db.ensureData(sa))
+			continue;
+		const Sage::XmlView sv = Sage::XmlView::of(sa, *layout);
+		if (!sv.valid())
+			continue;
+		EngagingSequenceDef def;
+		def.id = assetInstanceShortName(sa);
+		def.mapName = sv.string("MapName");
+		def.mapStem = normalizeEngagingMapStem(def.mapName);
+		readGroup(sv.id("RequiredContent"), def.requiredGroup, def.requiredItems);
+		readGroup(sv.id("RandomContent"), def.randomGroup, def.randomItems);
+		s_sequences.push_back(std::move(def));
+	}
+
+	std::sort(s_sequences.begin(), s_sequences.end(), [](const EngagingSequenceDef &a, const EngagingSequenceDef &b)
+	{
+		return _stricmp(a.id.c_str(), b.id.c_str()) < 0;
+	});
+	return s_sequences;
+}
+
+int gEngagingContent(lua_State *L)
+{
+	// game.engagingContent([mapName [, deterministic]]) -> {
+	//   sequence, sequenceMapName, requestedMap, matchedByMap, requiredGroup, randomGroup, requiredCount,
+	//   items = { { id, titleId, titleKey, title, descId, descKey, description, image, required }, ... }
+	// }
+	std::string requested;
+	if (!lua_isnoneornil(L, 1))
+	{
+		requested = luaL_checkstring(L, 1);
+	}
+	else if (TheGameInfo && TheGameInfo->getMap().isNotEmpty())
+	{
+		requested = TheGameInfo->getMap().str();
+	}
+	else if (RA3Tutorial::isActive())
+	{
+		const RA3Tutorial::State &st = RA3Tutorial::state();
+		const std::vector<RA3Tutorial::Lesson> all = RA3Tutorial::lessons(false);
+		if (st.lesson >= 1 && st.lesson <= static_cast<int>(all.size()))
+			requested = all[static_cast<size_t>(st.lesson - 1)].map;
+	}
+	const bool deterministic = lua_toboolean(L, 2) != 0;
+
+	const std::vector<EngagingSequenceDef> &catalog = engagingSequencesCatalog();
+	const std::string stem = normalizeEngagingMapStem(requested);
+
+	const EngagingSequenceDef *matched = nullptr;
+	const EngagingSequenceDef *fallback = nullptr;
+	bool matchedByMap = false;
+
+	for (const EngagingSequenceDef &seq : catalog)
+	{
+		if (_stricmp(seq.id.c_str(), "DefaultEngagingContentSequence") == 0 ||
+		    seq.mapStem == "defaultengagingcontentsequence")
+		{
+			fallback = &seq;
+		}
+		if (!stem.empty() && !matched)
+		{
+			if (seq.mapStem == stem || _stricmp(seq.id.c_str(), stem.c_str()) == 0)
+			{
+				matched = &seq;
+				matchedByMap = (_stricmp(seq.id.c_str(), "DefaultEngagingContentSequence") != 0);
+			}
+		}
+	}
+	if (!matched)
+		matched = fallback ? fallback : (!catalog.empty() ? &catalog.front() : nullptr);
+
+	lua_createtable(L, 0, 8);
+	setString(L, "requestedMap", requested.c_str());
+	if (!matched)
+	{
+		setString(L, "sequence", "");
+		setString(L, "sequenceMapName", "");
+		setBool(L, "matchedByMap", false);
+		setString(L, "requiredGroup", "");
+		setString(L, "randomGroup", "");
+		setInteger(L, "requiredCount", 0);
+		lua_newtable(L);
+		lua_setfield(L, -2, "items");
+		return 1;
+	}
+
+	setString(L, "sequence", matched->id.c_str());
+	setString(L, "sequenceMapName", matched->mapName.c_str());
+	setBool(L, "matchedByMap", matchedByMap);
+	setString(L, "requiredGroup", matched->requiredGroup.c_str());
+	setString(L, "randomGroup", matched->randomGroup.c_str());
+
+	std::vector<std::pair<EngagingSlideDef, bool>> ordered;
+	std::set<std::string> seenIds;
+	for (const EngagingSlideDef &s : matched->requiredItems)
+	{
+		ordered.push_back(std::make_pair(s, true));
+		if (!s.id.empty())
+			seenIds.insert(s.id);
+	}
+	const size_t requiredCount = ordered.size();
+
+	std::vector<EngagingSlideDef> pool;
+	pool.reserve(matched->randomItems.size());
+	for (const EngagingSlideDef &s : matched->randomItems)
+	{
+		if (!s.id.empty() && seenIds.count(s.id) != 0)
+			continue;
+		pool.push_back(s);
+	}
+	if (!deterministic && pool.size() > 1)
+	{
+		static std::mt19937 s_rng(static_cast<unsigned>(std::random_device{}() ^ GetTickCount()));
+		std::shuffle(pool.begin(), pool.end(), s_rng);
+	}
+	for (EngagingSlideDef &s : pool)
+		ordered.push_back(std::make_pair(std::move(s), false));
+
+	setInteger(L, "requiredCount", static_cast<lua_Integer>(requiredCount));
+	lua_createtable(L, static_cast<int>(ordered.size()), 0);
+	for (size_t i = 0; i < ordered.size(); ++i)
+	{
+		const EngagingSlideDef &s = ordered[i].first;
+		const bool isReq = ordered[i].second;
+		std::string titleKey, descKey;
+		const std::string title = fetchEngagingString(s.titleId, titleKey);
+		const std::string desc = fetchEngagingString(s.descId, descKey);
+
+		lua_createtable(L, 0, 9);
+		setString(L, "id", s.id.c_str());
+		setString(L, "titleId", s.titleId.c_str());
+		setString(L, "titleKey", titleKey.c_str());
+		setString(L, "title", title.c_str());
+		setString(L, "descId", s.descId.c_str());
+		setString(L, "descKey", descKey.c_str());
+		setString(L, "description", desc.c_str());
+		setString(L, "image", s.imageId.c_str());
+		setBool(L, "required", isReq);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, "items");
 	return 1;
 }
 
@@ -3880,9 +4214,38 @@ int gMovie(lua_State *L)
 		lua_pushnil(L);
 		return 1;
 	}
-	lua_createtable(L, 0, 2);
+	const bool ended = RA3Movie::ended() != FALSE;
+	lua_createtable(L, 0, 7);
 	setString(L, "name", RA3Movie::name());
-	setBool(L, "ended", RA3Movie::ended() != FALSE);
+	setBool(L, "ended", ended);
+	setBool(L, "playing", !ended);
+	setInteger(L, "frame", static_cast<int>(RA3Movie::frame()));
+	setInteger(L, "frames", static_cast<int>(RA3Movie::frameCount()));
+	setNumber(L, "seconds", RA3Movie::seconds());
+	setBool(L, "showSubtitles", RA3Options::showSubtitles());
+	return 1;
+}
+
+int gMovieSubtitles(lua_State *L)
+{
+	const char *name = luaL_optstring(L, 1, "");
+	const std::vector<RA3Profile::MovieSubtitle> subs = RA3Profile::movieSubtitles(name);
+	lua_createtable(L, static_cast<int>(subs.size()), 0);
+	for (size_t i = 0; i < subs.size(); ++i)
+	{
+		const RA3Profile::MovieSubtitle &s = subs[i];
+		lua_createtable(L, 0, 3);
+		setNumber(L, "startTime", s.startTime);
+		setNumber(L, "endTime", s.endTime);
+		setString(L, "text", s.text.c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int gShowSubtitles(lua_State *L)
+{
+	lua_pushboolean(L, RA3Options::showSubtitles() ? 1 : 0);
 	return 1;
 }
 
@@ -5240,6 +5603,393 @@ int gTutorialConfigure(lua_State *L)
 	return 1;
 }
 
+// --- Profiles, Career Statistics, Video Archive & Credits (Common/RA3Profile.h) ---
+
+int gProfiles(lua_State *L)
+{
+	const bool test = lua_toboolean(L, 1) != 0;
+	const std::vector<std::string> list = RA3Profile::profiles(test);
+	lua_createtable(L, static_cast<int>(list.size()), 0);
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		lua_pushstring(L, list[i].c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int gCurrentProfile(lua_State *L)
+{
+	const bool test = lua_toboolean(L, 1) != 0;
+	const std::string cur = RA3Profile::currentProfile(test);
+	lua_pushstring(L, cur.c_str());
+	return 1;
+}
+
+int gAddProfile(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	const bool test = lua_toboolean(L, 2) != 0;
+	AsciiString why;
+	if (!RA3Profile::addProfile(name, why, test))
+		return fail(L, why.str());
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gSetCurrentProfile(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	const bool test = lua_toboolean(L, 2) != 0;
+	AsciiString why;
+	if (!RA3Profile::setCurrentProfile(name, why, test))
+		return fail(L, why.str());
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gDeleteProfile(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	const bool test = lua_toboolean(L, 2) != 0;
+	AsciiString why;
+	if (!RA3Profile::deleteProfile(name, why, test))
+		return fail(L, why.str());
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gCareerStats(lua_State *L)
+{
+	const char *mode = luaL_optstring(L, 1, "overall");
+	const bool test = lua_toboolean(L, 2) != 0;
+	const std::vector<RA3Profile::StatRow> rows = RA3Profile::careerStats(mode, test);
+	lua_createtable(L, static_cast<int>(rows.size()), 0);
+	for (size_t i = 0; i < rows.size(); ++i)
+	{
+		const RA3Profile::StatRow &r = rows[i];
+		lua_createtable(L, 0, 7);
+		setString(L, "labelKey", r.labelKey.c_str());
+		setString(L, "label", r.label.c_str());
+		setString(L, "type", r.type.c_str());
+		setString(L, "summary", r.summary.c_str());
+		setString(L, "soviet", r.soviet.c_str());
+		setString(L, "allies", r.allies.c_str());
+		setString(L, "japan", r.japan.c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int gRecordCareerMatch(lua_State *L)
+{
+	luaL_checktype(L, 1, LUA_TTABLE);
+	const bool test = lua_toboolean(L, 2) != 0;
+	if (!test && (!TheGlobalData || TheGlobalData->m_ra3UI.isEmpty()))
+		return fail(L, "recordCareerMatch is only available in tests or -ra3ui scripts");
+
+	auto optStr = [&](const char *field, const char *def) -> std::string
+	{
+		lua_getfield(L, 1, field);
+		const char *s = lua_isstring(L, -1) ? lua_tostring(L, -1) : def;
+		std::string out = s ? s : "";
+		lua_pop(L, 1);
+		return out;
+	};
+	auto optInt = [&](const char *field) -> int
+	{
+		lua_getfield(L, 1, field);
+		const int v = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
+		lua_pop(L, 1);
+		return v;
+	};
+	auto optBool = [&](const char *field) -> bool
+	{
+		lua_getfield(L, 1, field);
+		const bool v = lua_toboolean(L, -1) != 0;
+		lua_pop(L, 1);
+		return v;
+	};
+
+	RA3Profile::MatchRecord rec;
+	rec.bucket = optStr("bucket", "skirmish");
+	rec.side = optStr("side", "Allies");
+	rec.won = optBool("won");
+	rec.seconds = optInt("seconds");
+	rec.structuresBuilt = optInt("structuresBuilt");
+	rec.structuresLost = optInt("structuresLost");
+	rec.structuresDestroyed = optInt("structuresDestroyed");
+	rec.structuresCaptured = optInt("structuresCaptured");
+	rec.structuresCapturedByEnemy = optInt("structuresCapturedByEnemy");
+	rec.superWeaponsBuilt = optInt("superWeaponsBuilt");
+	rec.bridgesDestroyed = optInt("bridgesDestroyed");
+	rec.structuresSold = optInt("structuresSold");
+	rec.unitsBuilt = optInt("unitsBuilt");
+	rec.unitsLost = optInt("unitsLost");
+	rec.unitsKilled = optInt("unitsKilled");
+	rec.secondsInLowPower = optInt("secondsInLowPower");
+	rec.resourcesGathered = optInt("resourcesGathered");
+	rec.resourcesSpent = optInt("resourcesSpent");
+	rec.formationPreviewUsed = optInt("formationPreviewUsed");
+	rec.valueOfUnitsLost = optInt("valueOfUnitsLost");
+	rec.valueOfUnitsKilled = optInt("valueOfUnitsKilled");
+	rec.friendlyFireIncidents = optInt("friendlyFireIncidents");
+	rec.activatedUnitAbilities = optInt("activatedUnitAbilities");
+	rec.activatedCommanderPowers = optInt("activatedCommanderPowers");
+	rec.structuresInfiltrated = optInt("structuresInfiltrated");
+	rec.campaignMission = optBool("campaignMission");
+	rec.disconnected = optInt("disconnected");
+	rec.desynced = optInt("desynced");
+
+	lua_pushboolean(L, RA3Profile::recordMatch(rec, test) ? 1 : 0);
+	return 1;
+}
+
+int gMovieArchive(lua_State *L)
+{
+	const char *faction = luaL_optstring(L, 1, nullptr);
+	const std::vector<RA3Profile::ArchiveMovie> list = RA3Profile::movieArchive(faction);
+	lua_createtable(L, static_cast<int>(list.size()), 0);
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		const RA3Profile::ArchiveMovie &m = list[i];
+		lua_createtable(L, 0, 12);
+		setString(L, "faction", m.faction.c_str());
+		setInteger(L, "index", m.index);
+		setInteger(L, "progressLock", m.progressLock);
+		setString(L, "fileName", m.fileName.c_str());
+		setString(L, "file", m.files.empty() ? m.fileName.c_str() : m.files.front().c_str());
+		lua_createtable(L, static_cast<int>(m.files.size()), 0);
+		for (size_t k = 0; k < m.files.size(); ++k)
+		{
+			lua_pushstring(L, m.files[k].c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+		}
+		lua_setfield(L, -2, "files");
+		setString(L, "image", m.image.c_str());
+		setString(L, "titleKey", m.titleKey.c_str());
+		setString(L, "descriptionKey", m.descriptionKey.c_str());
+		setString(L, "title", m.title.c_str());
+		setString(L, "description", m.description.c_str());
+		setBool(L, "unlocked", m.unlocked);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int gStartCredits(lua_State *L)
+{
+	(void)L;
+	RA3Profile::startCredits();
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gStopCredits(lua_State *L)
+{
+	(void)L;
+	RA3Profile::stopCredits();
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gScrollCredits(lua_State *L)
+{
+	const float delta = static_cast<float>(luaL_checknumber(L, 1));
+	RA3Profile::scrollCredits(delta);
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gCredits(lua_State *L)
+{
+	const RA3Profile::CreditsInfo c = RA3Profile::creditsState();
+	lua_createtable(L, 0, 6);
+	setBool(L, "active", c.active);
+	setNumber(L, "offset", c.offset);
+	setNumber(L, "totalHeight", c.totalHeight);
+	setInteger(L, "lineCount", c.lineCount);
+	setNumber(L, "speed", c.speed);
+	setBool(L, "scrollDown", c.scrollDown);
+	return 1;
+}
+
+void pushStringList(lua_State *L, const char *field, const std::vector<std::string> &items)
+{
+	lua_createtable(L, static_cast<int>(items.size()), 0);
+	for (size_t i = 0; i < items.size(); ++i)
+	{
+		lua_pushstring(L, items[i].c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, field);
+}
+
+int gCampaigns(lua_State *L)
+{
+	const std::vector<RA3Profile::CampaignFaction> list = RA3Profile::campaigns();
+	lua_createtable(L, static_cast<int>(list.size()), 0);
+	for (size_t i = 0; i < list.size(); ++i)
+	{
+		const RA3Profile::CampaignFaction &cf = list[i];
+		lua_createtable(L, 0, 6);
+		setString(L, "faction", cf.faction.c_str());
+		setString(L, "displayNameKey", cf.displayNameKey.c_str());
+		setString(L, "displayName", cf.displayName.c_str());
+		setString(L, "finalMovieName", cf.finalMovieName.c_str());
+		pushStringList(L, "finalMovieFiles", cf.finalMovieFiles);
+
+		lua_createtable(L, static_cast<int>(cf.missions.size()), 0);
+		for (size_t m = 0; m < cf.missions.size(); ++m)
+		{
+			const RA3Profile::CampaignMission &cm = cf.missions[m];
+			lua_createtable(L, 0, 22);
+			setString(L, "id", cm.id.c_str());
+			setInteger(L, "index", cm.index);
+			setString(L, "displayNameKey", cm.displayNameKey.c_str());
+			setString(L, "displayName", cm.displayName.c_str());
+			setString(L, "shortDisplayNameKey", cm.shortDisplayNameKey.c_str());
+			setString(L, "shortDisplayName", cm.shortDisplayName.c_str());
+			setString(L, "overviewTalkingHead", cm.overviewTalkingHead.c_str());
+			setString(L, "talkingHeadFile", cm.talkingHeadFiles.empty() ? cm.overviewTalkingHead.c_str() : cm.talkingHeadFiles.front().c_str());
+			pushStringList(L, "talkingHeadFiles", cm.talkingHeadFiles);
+			setString(L, "overviewBackground", cm.overviewBackground.c_str());
+			setString(L, "briefingFLA", cm.briefingFLA.c_str());
+			setString(L, "briefingSummaryKey", cm.briefingSummaryKey.c_str());
+			setString(L, "briefingSummary", cm.briefingSummary.c_str());
+			setString(L, "mapName", cm.mapName.c_str());
+			setString(L, "mapPreview", cm.mapPreview.c_str());
+			pushStringList(L, "objectiveKeys", cm.objectiveKeys);
+			pushStringList(L, "objectives", cm.objectives);
+			setString(L, "introMovieName", cm.introMovieName.c_str());
+			setString(L, "introMovieFile", cm.introMovieFiles.empty() ? cm.introMovieName.c_str() : cm.introMovieFiles.front().c_str());
+			pushStringList(L, "introMovieFiles", cm.introMovieFiles);
+
+			lua_createtable(L, static_cast<int>(cm.commanders.size()), 0);
+			for (size_t c = 0; c < cm.commanders.size(); ++c)
+			{
+				const RA3Profile::CampaignCommander &cc = cm.commanders[c];
+				lua_createtable(L, 0, 7);
+				setString(L, "portrait", cc.portrait.c_str());
+				setString(L, "nameKey", cc.nameKey.c_str());
+				setString(L, "name", cc.name.c_str());
+				setString(L, "personality", cc.personality.c_str());
+				setString(L, "descriptionKey", cc.descriptionKey.c_str());
+				setString(L, "description", cc.description.c_str());
+				setString(L, "faction", cc.faction.c_str());
+				lua_rawseti(L, -2, static_cast<lua_Integer>(c + 1));
+			}
+			lua_setfield(L, -2, "commanders");
+
+			lua_rawseti(L, -2, static_cast<lua_Integer>(m + 1));
+		}
+		lua_setfield(L, -2, "missions");
+
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int gCampaignState(lua_State *L)
+{
+	const bool test = lua_toboolean(L, 1) != 0;
+	const RA3Profile::CampaignProgress st = RA3Profile::campaignState(test);
+	lua_createtable(L, 0, 15);
+	setString(L, "profile", st.profile.c_str());
+	setString(L, "faction", st.faction.c_str());
+	setInteger(L, "mission", st.mission);
+	setString(L, "difficulty", st.difficulty.c_str());
+	setInteger(L, "sovietMission", st.sovietMission);
+	setInteger(L, "alliesMission", st.alliesMission);
+	setInteger(L, "japanMission", st.japanMission);
+	setInteger(L, "sovietUnlocked", st.sovietUnlocked);
+	setInteger(L, "alliesUnlocked", st.alliesUnlocked);
+	setInteger(L, "japanUnlocked", st.japanUnlocked);
+	setBool(L, "hasContinue", st.hasContinue);
+	setInteger(L, "launchCount", st.launchCount);
+	setString(L, "lastLaunchedFaction", st.lastLaunchedFaction.c_str());
+	setInteger(L, "lastLaunchedMission", st.lastLaunchedMission);
+	setString(L, "lastLaunchedDifficulty", st.lastLaunchedDifficulty.c_str());
+	return 1;
+}
+
+int gSetCampaignState(lua_State *L)
+{
+	luaL_checktype(L, 1, LUA_TTABLE);
+	const bool test = lua_toboolean(L, 2) != 0;
+
+	lua_getfield(L, 1, "faction");
+	const std::string fac = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+	lua_pop(L, 1);
+
+	lua_getfield(L, 1, "mission");
+	const int mis = lua_isnumber(L, -1) ? static_cast<int>(lua_tointeger(L, -1)) : 0;
+	lua_pop(L, 1);
+
+	lua_getfield(L, 1, "difficulty");
+	const std::string diff = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+	lua_pop(L, 1);
+
+	lua_getfield(L, 1, "hasContinue");
+	const int hasCont = lua_isnil(L, -1) ? -1 : (lua_toboolean(L, -1) != 0 ? 1 : 0);
+	lua_pop(L, 1);
+
+	lua_getfield(L, 1, "markLaunched");
+	const bool launched = lua_toboolean(L, -1) != 0;
+	lua_pop(L, 1);
+
+	const bool ok = RA3Profile::setCampaignState(
+		fac.empty() ? nullptr : fac.c_str(),
+		mis,
+		diff.empty() ? nullptr : diff.c_str(),
+		hasCont,
+		launched,
+		test);
+	lua_pushboolean(L, ok ? 1 : 0);
+	return 1;
+}
+
+int gCampaignSaves(lua_State *L)
+{
+	const bool test = lua_toboolean(L, 1) != 0;
+	const std::vector<RA3Profile::CampaignSave> saves = RA3Profile::campaignSaves(test);
+	lua_createtable(L, static_cast<int>(saves.size()), 0);
+	for (size_t i = 0; i < saves.size(); ++i)
+	{
+		const RA3Profile::CampaignSave &s = saves[i];
+		lua_createtable(L, 0, 8);
+		setString(L, "id", s.id.c_str());
+		setString(L, "name", s.name.c_str());
+		setString(L, "faction", s.faction.c_str());
+		setInteger(L, "mission", s.mission);
+		setString(L, "missionName", s.missionName.c_str());
+		setString(L, "difficulty", s.difficulty.c_str());
+		setString(L, "time", s.time.c_str());
+		setString(L, "date", s.date.c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
+int gSaveCampaignSlot(lua_State *L)
+{
+	const char *name = luaL_checkstring(L, 1);
+	const char *fac = luaL_optstring(L, 2, "Soviet");
+	const int mis = static_cast<int>(luaL_optinteger(L, 3, 1));
+	const char *diff = luaL_optstring(L, 4, "medium");
+	const bool test = lua_toboolean(L, 5) != 0;
+	lua_pushboolean(L, RA3Profile::saveCampaignSlot(name, fac, mis, diff, test) ? 1 : 0);
+	return 1;
+}
+
+int gDeleteCampaignSave(lua_State *L)
+{
+	const char *id = luaL_checkstring(L, 1);
+	const bool test = lua_toboolean(L, 2) != 0;
+	lua_pushboolean(L, RA3Profile::deleteCampaignSave(id, test) ? 1 : 0);
+	return 1;
+}
+
 const luaL_Reg LAN_FUNCTIONS[] = {
 	{"open", lOpen},
 	{"close", lClose},
@@ -5322,6 +6072,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"skirmishSaved", gSkirmishSaved},	// (E243 12-13, V1 SKIRMISH_REMEMBER)
 	{"saveSkirmish", gSaveSkirmish},
 	{"loadInfo", gLoadInfo},
+	{"engagingContent", gEngagingContent},
 	{"postgame", gPostGame},
 	{"options", gOptions},
 	{"setOption", gSetOption},
@@ -5393,6 +6144,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"playMovie", gPlayMovie},
 	{"stopMovie", gStopMovie},
 	{"movie", gMovie},
+	{"movieSubtitles", gMovieSubtitles},
+	{"showSubtitles", gShowSubtitles},
 	{"enter", cEnter},
 	{"evacuate", cEvacuate},
 	{"tutorials", gTutorials},
@@ -5407,6 +6160,24 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"activateHotSpot", gActivateHotSpot},
 	{"setCoopAIOrder", gSetCoopAIOrder},
 	{"tutorialConfigure", gTutorialConfigure},
+	{"profiles", gProfiles},
+	{"currentProfile", gCurrentProfile},
+	{"addProfile", gAddProfile},
+	{"setCurrentProfile", gSetCurrentProfile},
+	{"deleteProfile", gDeleteProfile},
+	{"careerStats", gCareerStats},
+	{"recordCareerMatch", gRecordCareerMatch},
+	{"movieArchive", gMovieArchive},
+	{"startCredits", gStartCredits},
+	{"stopCredits", gStopCredits},
+	{"scrollCredits", gScrollCredits},
+	{"credits", gCredits},
+	{"campaigns", gCampaigns},
+	{"campaignState", gCampaignState},
+	{"setCampaignState", gSetCampaignState},
+	{"campaignSaves", gCampaignSaves},
+	{"saveCampaignSlot", gSaveCampaignSlot},
+	{"deleteCampaignSave", gDeleteCampaignSave},
 	{nullptr, nullptr},
 };
 

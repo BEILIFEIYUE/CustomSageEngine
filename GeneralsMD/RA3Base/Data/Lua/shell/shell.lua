@@ -19,17 +19,25 @@ local shell = {}
 local SCREENS = {
   main = { screen = "feg_m_mainmenu3d", module = "shell.mainmenu" },
   tutorial = { screen = "feg_m_tutorialmenu", module = "shell.tutorial" },
+  factionmenu = { screen = "fes_m_factionmenu", module = "shell.factionmenu" },
+  chapterselect = { screen = "fes_m_chapterselect", module = "shell.chapterselect" },
+  missionbriefing = { screen = "fes_m_missionbriefing", module = "shell.missionbriefing" },
+  objectivesbriefing = { screen = "fes_m_objectivesbriefing", module = "shell.objectivesbriefing" },
   skirmish = { screen = "fes_m_skirmishgamesetup", module = "shell.skirmish" },
   options = { screen = "feg_m_optionssettings", module = "shell.options" },
+  profiles = { screen = "feg_m_profilemanager", module = "shell.profiles" },
+  stats = { screen = "feg_m_profilestats", module = "shell.profilestats" },
+  filmarchive = { screen = "feg_m_filmarchivetheatre", module = "shell.filmarchive" },
   postgame = { screen = "fem_m_postgameroundup", module = "shell.postgame" },
   loading = { screen = "fem_m_load", module = "shell.loading" },
+  engagingload = { screen = "feg_m_load", module = "shell.engagingload" },
   saveload = { screen = "feg_m_saveloadmenu", module = "shell.saveload" },
   lanlobby = { screen = "fem_m_lanlobby", module = "shell.lanlobby" },
   lansetup = { screen = "fem_m_langamesetup", module = "shell.lansetup" },
 }
 local FADE_STEP, FADE_EVERY = 0.25, 30
 -- (R10.7) over the front end's screens (not the load screen): the ComLink's button (shell/comlink.lua)
-local OVERLAY = { screen = "feg_m_comlink", module = "shell.comlink", hiddenOn = { loading = true } }
+local OVERLAY = { screen = "feg_m_comlink", module = "shell.comlink", hiddenOn = { loading = true, engagingload = true } }
 
 local s = { current = nil, args = nil, transition = nil }
 

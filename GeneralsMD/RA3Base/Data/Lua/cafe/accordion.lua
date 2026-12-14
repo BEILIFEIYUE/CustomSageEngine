@@ -27,7 +27,8 @@ local ui = require("ui")
 
 local accordion = {}
 
-local TEXT, TEXT_HIGHLIGHTED = 0xFF8300, 0xFFFFFF	-- (multipliers of the label's own cream 0xFFFFCC)
+local TEXT, TEXT_HIGHLIGHTED = 0xFF8300, 0xFFFFFF	-- (multipliers of the heading label's own cream 0xFFFFCC)
+local ITEM_TEXT, ITEM_HIGHLIGHTED, ITEM_DISABLED = 0xFF8300, 0xFFFFCC, 0x7F7F7F
 local ITEM_INDENT = 30
 local BASE_DEPTH = 100
 
@@ -57,7 +58,8 @@ end
 local function itemColor(it, highlighted)
   local top = it.clip:find("menuItemMC.menuItemName.labelTF")
   if top then
-    top.color = highlighted and TEXT_HIGHLIGHTED or TEXT
+    top.color = 0xFFFFFF
+    top.textColor = not it.enabled and ITEM_DISABLED or (highlighted and ITEM_HIGHLIGHTED or ITEM_TEXT)
   end
 end
 
@@ -161,7 +163,7 @@ local function newHeading(menu, i, def)
       itemColor(it, false)
       local mc = it.clip:child("menuItemMC")
       if mc then
-        mc:gotoAndStop(it.enabled and "_unhighlight" or "_disable")
+        mc:gotoAndStop(it.enabled and "_enable" or "_disable")
       end
       it.height = lineHeight(it.clip)
       y = y + it.height

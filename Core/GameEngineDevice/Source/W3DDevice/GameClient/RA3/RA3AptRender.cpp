@@ -73,14 +73,15 @@ bool ra3CjkWrapOn()
 
 bool ra3Cjk(WideChar c)
 {
-	return (c >= 0x2E80 && c <= 0x2FFF) || (c >= 0x3000 && c <= 0x31FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF)
+	return (c >= 0x2018 && c <= 0x201D) || c == 0x2014 || c == 0x2026 || (c >= 0x2E80 && c <= 0x2FFF)
+		|| (c >= 0x3000 && c <= 0x31FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF)
 		|| (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFFEF);
 }
 
 bool ra3NoLineStart(WideChar c)
 {
 	static const WideChar marks[] = {0x3001, 0x3002, 0xFF0C, 0xFF0E, 0xFF1A, 0xFF1B, 0xFF01, 0xFF1F, 0xFF09, 0x300D, 0x300F, 0x3011,
-									 0x300B, 0x3009, 0x3015, 0x3017, 0x3019, 0x301B, 0xFF5E, 0x30FC, 0x30FB, 0};
+									 0x300B, 0x3009, 0x3015, 0x3017, 0x3019, 0x301B, 0xFF5E, 0x30FC, 0x30FB, 0x2019, 0x201D, 0};
 	for (const WideChar *m = marks; *m; ++m)
 		if (*m == c)
 			return true;
@@ -89,7 +90,7 @@ bool ra3NoLineStart(WideChar c)
 
 bool ra3NoLineEnd(WideChar c)
 {
-	static const WideChar marks[] = {0xFF08, 0x300C, 0x300E, 0x3010, 0x300A, 0x3008, 0x3014, 0};
+	static const WideChar marks[] = {0xFF08, 0x300C, 0x300E, 0x3010, 0x300A, 0x3008, 0x3014, 0x2018, 0x201C, 0};
 	for (const WideChar *m = marks; *m; ++m)
 		if (*m == c)
 			return true;
@@ -601,7 +602,7 @@ public:
 			points = 1;
 		const int wrapWidth = wrap ? static_cast<int>(x1 - x0) : 0;
 		char key[128];
-		snprintf(key, sizeof(key), "%s|%d|%d|%d|", face.str(), points, bold ? 1 : 0, wrapWidth);
+		snprintf(key, sizeof(key), "%s|%d|%d|%d|%u|", face.str(), points, bold ? 1 : 0, wrapWidth, align);
 		AsciiString a;
 		a.translate(text);
 		const std::string k = std::string(key) + a.str();
@@ -615,6 +616,7 @@ public:
 			t.string->setFont(TheFontLibrary->getFont(face, points, bold));
 			if (wrapWidth > 0)
 				t.string->setWordWrap(wrapWidth);
+			t.string->setAlignLineStart(align == 0 ? TRUE : FALSE);
 			t.string->setText(text);
 			// OpenCNC (E225 12-11, UI-1: issues 6 / 17) Chinese / Japanese broken between their characters (ra3CjkLines; the
 			// string holds the text unbroken first: its widths); GGC_RA3_APT_CJK_WRAP_OLD=1: as before

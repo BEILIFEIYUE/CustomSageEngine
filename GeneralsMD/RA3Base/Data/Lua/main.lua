@@ -47,8 +47,13 @@ local function check()
       ui.show("tacticalhud", nil, require("hud.tactical"))
     end
   elseif now == "loading" then
-    if not (shell.has("loading") and shell.start("loading")) then
-      shell.stop()
+    local info = game.loadInfo and game.loadInfo()
+    local isNet = (info and info.network == true) or (game.lan and game.lan.isOpen and game.lan.isOpen())
+    local loadScreen = isNet and "loading" or "engagingload"
+    if not (shell.has(loadScreen) and shell.start(loadScreen)) then
+      if not (shell.has("loading") and shell.start("loading")) then
+        shell.stop()
+      end
     end
   else
     ui.hide("tacticalhud")

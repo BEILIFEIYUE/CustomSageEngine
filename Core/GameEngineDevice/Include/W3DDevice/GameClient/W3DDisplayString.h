@@ -81,6 +81,7 @@ public:
 	virtual Int	getWidth( Int charPos = -1) override;
 	virtual void setWordWrap( Int wordWrap ) override;						///< set the word wrap width
 	virtual void setWordWrapCentered( Bool isCentered ) override; ///< If this is set to true, the text on a new line is centered
+	virtual void setAlignLineStart( Bool align ) override;
 	virtual void setFont( GameFont *font ) override;							///< set a font for display
 	virtual void setUseHotkey( Bool useHotkey, Color hotKeyColor = 0xffffffff ) override;
 	virtual void setClipRegion( IRegion2D *region ) override;		///< clip text in this region

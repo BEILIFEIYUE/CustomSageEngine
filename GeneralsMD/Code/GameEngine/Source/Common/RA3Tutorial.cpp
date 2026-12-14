@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/RA3Tutorial.h"
+#include "Common/RA3Profile.h"
 
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
@@ -279,10 +280,14 @@ std::vector<Lesson> lessons(bool testFile)
 	UserPreferences prefs;
 	if (tutorialPrefFile(testFile, prefName) && prefs.load(prefName))
 	{
+		const std::string tag = RA3Profile::profileTag(RA3Profile::currentProfile(testFile));
 		for (Lesson &l : list)
 		{
 			AsciiString key;
-			key.format("lesson%d", l.index);
+			if (tag == "player")
+				key.format("lesson%d", l.index);
+			else
+				key.format("%s_lesson%d", tag.c_str(), l.index);
 			l.completed = prefs.getInt(key, 0) != 0;
 		}
 	}
@@ -299,10 +304,14 @@ bool setLessonCompleted(int index1Based, bool completed, bool testFile)
 		return false;
 	UserPreferences prefs;
 	prefs.load(prefName);
+	const std::string tag = RA3Profile::profileTag(RA3Profile::currentProfile(testFile));
 	for (const Lesson &l : all)
 	{
 		AsciiString key;
-		key.format("lesson%d", l.index);
+		if (tag == "player")
+			key.format("lesson%d", l.index);
+		else
+			key.format("%s_lesson%d", tag.c_str(), l.index);
 		const bool val = (l.index == index1Based) ? completed : l.completed;
 		prefs[key.str()] = val ? "1" : "0";
 	}

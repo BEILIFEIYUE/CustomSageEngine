@@ -49,6 +49,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -770,6 +771,44 @@ int mListen(lua_State *L)
 	return 0;
 }
 
+int mCues(lua_State *L)
+{
+	RA3AptObject *o = objectAt(L, 1);
+	const Sage::Apt::Screen *scr = (o->clip && o->clip->screen()) ? o->clip->screen() : o->screen;
+	if (!scr)
+	{
+		lua_newtable(L);
+		return 1;
+	}
+	const std::vector<Sage::Apt::FrameCue> cues = Sage::Apt::frameCues(scr->movie);
+	lua_createtable(L, static_cast<int>(cues.size()), 0);
+	for (size_t i = 0; i < cues.size(); ++i)
+	{
+		const Sage::Apt::FrameCue &c = cues[i];
+		lua_createtable(L, 0, 5);
+		lua_pushinteger(L, static_cast<lua_Integer>(c.frame + 1));
+		lua_setfield(L, -2, "frame");
+		lua_createtable(L, static_cast<int>(c.sounds.size()), 0);
+		for (size_t k = 0; k < c.sounds.size(); ++k)
+		{
+			lua_pushstring(L, c.sounds[k].c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(k + 1));
+		}
+		lua_setfield(L, -2, "sounds");
+		if (!c.subtitle.empty())
+		{
+			lua_pushstring(L, c.subtitle.c_str());
+			lua_setfield(L, -2, "subtitle");
+		}
+		lua_pushboolean(L, c.showSubtitle ? 1 : 0);
+		lua_setfield(L, -2, "showSubtitle");
+		lua_pushboolean(L, c.hideSubtitle ? 1 : 0);
+		lua_setfield(L, -2, "hideSubtitle");
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	return 1;
+}
+
 const luaL_Reg OBJECT_METHODS[] = {
 	{"child", mChild},
 	{"find", mFind},
@@ -789,6 +828,7 @@ const luaL_Reg OBJECT_METHODS[] = {
 	{"localBounds", mLocalBounds},
 	{"params", mParams},
 	{"listen", mListen},
+	{"cues", mCues},
 	{nullptr, nullptr},
 };
 
@@ -929,6 +969,16 @@ int aString(lua_State *L)
 	return 1;
 }
 
+std::map<std::string, AudioHandle> g_uiSoundHandles;
+
+std::string lowerSoundKey(const char *s)
+{
+	std::string out = s ? s : "";
+	for (char &c : out)
+		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+	return out;
+}
+
 int aSound(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 1);
@@ -938,11 +988,44 @@ int aSound(lua_State *L)
 		AudioEventRTS ev((AsciiString(name)));
 		if (TheAudio->isValidAudioEvent(&ev))
 		{
-			TheAudio->addAudioEvent(&ev);
+			const AudioHandle h = TheAudio->addAudioEvent(&ev);
+			g_uiSoundHandles[lowerSoundKey(name)] = h;
 			played = true;
 		}
 	}
 	lua_pushboolean(L, played);
+	return 1;
+}
+
+int aStopSound(lua_State *L)
+{
+	if (!TheAudio)
+	{
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	if (lua_isnoneornil(L, 1))
+	{
+		for (const auto &kv : g_uiSoundHandles)
+			TheAudio->removeAudioEvent(kv.second);
+		g_uiSoundHandles.clear();
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	const char *name = luaL_checkstring(L, 1);
+	if (!*name)
+	{
+		lua_pushboolean(L, 0);
+		return 1;
+	}
+	const auto it = g_uiSoundHandles.find(lowerSoundKey(name));
+	if (it != g_uiSoundHandles.end())
+	{
+		TheAudio->removeAudioEvent(it->second);
+		g_uiSoundHandles.erase(it);
+	}
+	TheAudio->removeAudioEvent(AsciiString(name));
+	lua_pushboolean(L, 1);
 	return 1;
 }
 
@@ -1158,6 +1241,7 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"object", aObject},
 	{"string", aString},
 	{"sound", aSound},
+	{"stopSound", aStopSound},
 	{"hasScript", aHasScript},
 	{"call", aCall},
 	{"quit", aQuit},

@@ -22,6 +22,7 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/RA3Game.h"
+#include "Common/RA3Profile.h"
 #include "Common/RA3Tutorial.h"
 
 #include "Common/ActionManager.h"
@@ -6699,8 +6700,12 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 		const SkirmishSlot &s = slots[i];
 		if (s.state == SLOT_PLAYER)
 		{
-			slot.setName(UnicodeString(L"Player"));
-			slot.setState(SLOT_PLAYER, UnicodeString(L"Player"));
+			UnicodeString playerName;
+			playerName.translate(AsciiString(RA3Profile::currentProfile(false).c_str()));
+			if (playerName.isEmpty())
+				playerName = L"Player";
+			slot.setName(playerName);
+			slot.setState(SLOT_PLAYER, playerName);
 		}
 		else
 		{
@@ -7103,6 +7108,32 @@ void endPostGame()
 	g_postGameLive = false;
 	RA3Game::PostGame &pg = g_postGame;
 	pg.over = true;
+	if (pg.frames > 0 && TheGlobalData && !TheGlobalData->m_headless && TheGlobalData->m_ra3Scenario.isEmpty()
+	    && !RA3Tutorial::isActive() && !(TheRecorder && TheRecorder->isPlaybackMode()))
+	{
+		for (const RA3Game::PostGamePlayer &r : pg.players)
+		{
+			if (r.local && r.human && !r.side.empty())
+			{
+				RA3Profile::MatchRecord rec;
+				rec.bucket = (TheGameInfo && TheGameInfo != TheSkirmishGameInfo) ? "unranked" : "skirmish";
+				rec.side = r.side;
+				rec.won = r.won;
+				rec.seconds = static_cast<int>(pg.frames / LOGICFRAMES_PER_SECOND);
+				rec.structuresBuilt = r.structuresBuilt;
+				rec.structuresLost = r.structuresLost;
+				rec.structuresDestroyed = r.structuresKilled;
+				rec.structuresCaptured = r.structuresCaptured;
+				rec.unitsBuilt = r.unitsBuilt;
+				rec.unitsLost = r.unitsLost;
+				rec.unitsKilled = r.unitsKilled;
+				rec.resourcesGathered = r.moneyEarned;
+				rec.resourcesSpent = r.moneySpent;
+				RA3Profile::recordMatch(rec, false);
+				break;
+			}
+		}
+	}
 	if (pg.sampleFrames.empty() || pg.sampleFrames.back() >= pg.frames)
 		return;
 	// a last sample when it ended: what the last one counted, the money as it ended

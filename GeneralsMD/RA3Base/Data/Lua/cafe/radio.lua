@@ -25,6 +25,40 @@ Button.__index = Button
 
 local CONTENT_DEPTH = 100
 
+local function applyLabels(b)
+  local content = b.content
+  if not content or not content.alive then
+    return
+  end
+  local hasDirectLabel = false
+  for _, path in ipairs({ "checkBoxMC.LabelTF", "LabelTF" }) do
+    local field = content:find(path)
+    if field and field.kind == "text" then
+      hasDirectLabel = true
+      field.text = b.text or ""
+      field.textColor = (b.checked or b.over) and 0xFFFFFF or 0xFF8300
+    end
+  end
+  local labelMC = content:child("labelMC")
+  if hasDirectLabel then
+    if labelMC and labelMC.alive then
+      labelMC.visible = false
+    end
+  else
+    local labelMCField = content:find("labelMC.labelTF")
+    if labelMCField and labelMCField.kind == "text" then
+      labelMCField.text = b.text or ""
+    end
+  end
+  for _, path in ipairs({ "checkBoxMC.ShadowTF", "ShadowTF" }) do
+    local shadow = content:find(path)
+    if shadow and shadow.kind == "text" then
+      shadow.text = b.plain or ""
+      shadow.textColor = 0x000000
+    end
+  end
+end
+
 local function show(b)
   local content = b.content
   if not content.alive then
@@ -47,13 +81,24 @@ local function show(b)
       mark:gotoAndPlay(b.checked and "_disabledChecked" or "_disabledUnChecked")
     end
   end
+  applyLabels(b)
 end
 
 local function labelText(label)
   if not label or label == "" then
-    return ""
+    return "", ""
   end
-  return ui.string((label:gsub("^%$", ""))) or label
+  local suffix = nil
+  local base = label
+  for _, s in ipairs({ "&Outline", "&DropShadow" }) do
+    if #base >= #s and base:sub(-#s):lower() == s:lower() then
+      suffix = s
+      base = base:sub(1, #base - #s)
+      break
+    end
+  end
+  local plain = ui.string((base:gsub("^%$", ""))) or base
+  return suffix and (plain .. suffix) or plain, plain
 end
 
 function Button:enable(on)
@@ -91,18 +136,25 @@ function Group:add(holder, options)
     symbol = holder.screen .. ":" .. params.m_contentSymbol
   end
   local content, why = holder:attach(symbol, "contentClip", CONTENT_DEPTH)
+  if not content and not options.content and params.m_contentSymbol then
+    content = holder:attach("std_mouseradiobutton:" .. params.m_contentSymbol, "contentClip", CONTENT_DEPTH)
+  end
   if not content then
     return nil, why
   end
+  local text, plain = labelText(options.label or params.m_label)
   local b = setmetatable({ group = self, holder = holder, content = content, enabled = true, checked = false,
-                           over = false }, Button)
-  local text = labelText(options.label or params.m_label)
-  for _, path in ipairs({ "labelMC.labelTF", "checkBoxMC.LabelTF" }) do
-    local field = content:find(path)
-    if field and field.kind == "text" then
-      field.text = text
-    end
+                           over = false, text = text, plain = plain }, Button)
+  content:on("frame", function()
+    applyLabels(b)
+  end)
+  local mark = content:child("checkBoxMC")
+  if mark then
+    mark:on("frame", function()
+      applyLabels(b)
+    end)
   end
+  applyLabels(b)
   local hit = content:child("hitRegion")
   if hit then
     hit:on("enter", function()

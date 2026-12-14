@@ -168,7 +168,7 @@ local function refreshScrollbar(self)
   end
   local over = maxScroll(self)
   if over <= 0 then
-    sb:visible(false)
+    sb:visible(self.alwaysShowScrollbar and self.shown or false)
     sb:setInfo(0, 0, 0)
     self.scrolled = 0
   else
@@ -251,25 +251,29 @@ local function newEntry(self, i)
   end
   if e.hit then
     sizeTo(e.hit, e.width, self.entryHeight)
-    e.hit:on("enter", function()
-      if self.enabled and inView(self, e.index) and e.index <= self:count() then
-        highlight(self, e, true)
-      end
-    end)
-    e.hit:on("leave", function()
-      highlight(self, e, false)
-    end)
-    e.hit:on("press", function()
-      if not self.enabled or not inView(self, e.index) or e.index > self:count() then
-        return
-      end
-      local before = self.selectedIndex
-      self:select(e.index)
-      ui.sound("GuiShellListboxClick")
-      if self.onSelect then
-        self.onSelect(self, e.index, before)
-      end
-    end)
+    if self.selectable then
+      e.hit:on("enter", function()
+        if self.enabled and inView(self, e.index) and e.index <= self:count() then
+          highlight(self, e, true)
+        end
+      end)
+      e.hit:on("leave", function()
+        highlight(self, e, false)
+      end)
+      e.hit:on("press", function()
+        if not self.enabled or not inView(self, e.index) or e.index > self:count() then
+          return
+        end
+        local before = self.selectedIndex
+        self:select(e.index)
+        ui.sound("GuiShellListboxClick")
+        if self.onSelect then
+          self.onSelect(self, e.index, before)
+        end
+      end)
+    else
+      e.hit.enabled = false
+    end
   end
   return e
 end
@@ -313,7 +317,8 @@ function List:select(index)
   return index
 end
 
--- the list's rectangle: as high as so many entries (the mask, the background)
+-- the list's rectangle: as high as so many entries (the mask, the background, and unscaled 1px red border)
+local BORDER_COLOR = 0xBC0D00
 local function frame(self)
   local mask = self.clip:child("m_listboxMask")
   if mask then
@@ -322,9 +327,17 @@ local function frame(self)
   local background = self.clip:child("background")
   if background then
     background.visible = self.background
+    background.image = self.background and "color:000000" or nil
+    background.imageFits = false
     background.scaleX = (self.width + self.margin * 2) / 100
     background.scaleY = (self.height + self.margin * 2) / 100
     background.x, background.y = -self.margin, -self.margin
+  end
+  self.clip:clearLines()
+  if self.background then
+    local x0, y0 = -self.margin, -self.margin
+    local x1, y1 = self.width + self.margin, self.height + self.margin
+    self.clip:drawLine({ x0, y0, x1, y0, x1, y1, x0, y1, x0, y0 }, BORDER_COLOR, 1.1)
   end
 end
 
@@ -375,8 +388,10 @@ function listbox.new(clip, options)
     padding = options.padding or 0,
     margin = options.margin or 3,
     highlights = options.highlights ~= false,
+    selectable = options.selectable ~= false,
     alternate = options.alternate,
     scrollbar = options.scrollbar,
+    alwaysShowScrollbar = options.alwaysShowScrollbar and true or false,
     onSelect = options.onSelect,
     scrolled = 0,
     enabled = true,
