@@ -439,7 +439,18 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 		if (ra3AimAtGeometry(victim, ra3Aim))
 			victimPosToUse = ra3Aim;
 		// OpenCNC (rules 4, round 25 D section 8 (b) step 1) to a contact point, when the rule gives one (ra3PickAim)
-		ra3PickAim(victim, detWeap, victimPosToUse);
+		// OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 TEMP_AIM_BASE: R51-12, Weapon::ra3AimsAtBase) a temporary weapon's (not an
+		// ability's): at the victim's position and following it there (local (0, 0, 0), not fixed), no contact point drawn
+		const Weapon *ra3Firing = Weapon::ra3FiringNow();
+		if (ra3Firing != nullptr && ra3Firing->ra3AimsAtBase())
+		{
+			victimPosToUse = *victim->getPosition();
+			m_ra3HasLocalAim = TRUE;
+			m_ra3AimFixed = FALSE;
+			m_ra3LocalAim.zero();
+		}
+		else
+			ra3PickAim(victim, detWeap, victimPosToUse);
 	}
 	else
 	{
@@ -1609,7 +1620,9 @@ static Bool ra3BezierAdjustOn(const DumbProjectileBehaviorModuleData *d)
 /** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) CONTACT_END: r27_results_C 27.3.2, E1 (cp27.c): 7D8670 goes
 	off at its last path point (33569-33798; r28_results_C 28.4.3: 6E0FB0 E1), 7C3640 with no object places its effects and fires at the
 	shot's own place (25421-25530), 7B0420 fires the detonation weapon at the shot's place (6D3BE0, 25638-25856); no step moves it onto
-	its victim's contact point now) a game of rules 4, GGC_RA3_CONTACT_END_OLD unset */
+	its victim's contact point now) a game of rules 4, GGC_RA3_CONTACT_END_OLD unset. (E251 12-14: R51-26 = R51B-94 / -95, E2: 7B0420 ->
+	6D3BE0 -> 79F930, the detonation's weapon new from Weapon_ctor, +0x3C 0 (6FE819), so at the shot's own place: the original's, no
+	longer a STAND-IN; E247-D3 closed) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3ContactEndOn()
 {

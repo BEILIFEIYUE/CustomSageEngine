@@ -1,0 +1,33 @@
+# attack_mc64 (E251 12-14, the fourth cycle's no. 1 ATTACK_MC64; diag/e251/dl/s_e251.py; GGC_RA3_ATTACK_MC64_OLD; R51-20 = R51B-73,
+# claude_docs/r51_result_B-cont2 16: 727690 in 7F4930 (root 10's enter, 11's through it) puts the model condition 64 ATTACKING on, 745470 in
+# 7F49C0 / 7F6090 takes it off, E2; 7215B0 renews ENGAGED while ATTACKING and the way left to its goal is more than 150, E2: the
+# ENGAGED_GOALDIST rule, engaged_goaldist.txt). Rules 4. The case E228 could not show (DEFERRED E228-D8): a chase of an object.
+#  h1, a Hammer, ENGAGED from its birth reload (USING_WEAPON_A), told at t 10 to attack tg, a Guardian 1000 east (holding its fire): it
+#     drives there, its goal far over 150 away.
+# new: ATTACKING all the attack (from the order's frame), ENGAGED kept all the drive ([wmc] "ENGAGED kept: goal <way left>" with
+# GGC_RA3_WEAPON_MC_LOG=1); =1 (the HEAD's): no ATTACKING on an object's attack, ENGAGED off 30 frames after its weapon is Ready again, the
+# drive going on (as engaged_goaldist's h2 with ENGAGED_GOALDIST_OLD=1). The stop: ATTACKING off at the attack's exit.
+# Process (rule 11-3): the drive (moving, far), ATTACKING / ENGAGED's frames both ways. Logic frames = t + 2 (timebase 15).
+# Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 300 facing 0
+0: spawn tg enemy AlliedAntiVehicleVehicleTech1 near start 580 300 facing 180
+0: everyone stance HOLD_FIRE
+3: h1 stop
+3: tg stop
+every 5: within 8 140 report h1
+5: expect h1 nocondition ATTACKING
+10: h1 attack tg
+# the drive: moving, far from its target
+every 5: within 25 120 expect h1 moving
+every 5: within 25 120 expect h1 distance near start 580 300 > 300
+# new: ATTACKING on the whole attack, ENGAGED kept by the goal; =1: neither (ENGAGED off once the weapon is Ready again + 30)
+every 5: within 15 120 ifr4new GGC_RA3_ATTACK_MC64_OLD expect h1 condition ATTACKING
+every 5: within 15 120 ifr4old GGC_RA3_ATTACK_MC64_OLD expect h1 nocondition ATTACKING
+every 5: within 20 120 ifr4new GGC_RA3_ATTACK_MC64_OLD ifr4new GGC_RA3_ENGAGED_GOALDIST_OLD expect h1 condition ENGAGED
+every 5: within 60 120 ifr4old GGC_RA3_ATTACK_MC64_OLD expect h1 nocondition ENGAGED
+121: h1 stop
+125: expect h1 nocondition ATTACKING
+130: quit

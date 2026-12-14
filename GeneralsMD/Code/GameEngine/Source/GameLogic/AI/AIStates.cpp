@@ -5761,6 +5761,17 @@ static void ra3PreFireRequest( Object *obj, Weapon *weapon, Object *victim, cons
 	weapon->ra3NoteRequest();
 }
 
+/** OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 AI_FIRE14: R51-08 = R51B-26, r51_result_B 4: IS_FIRING_WEAPON (14) is put on only
+	by the weapon's PreFire enter (727740, with a PreFire time) and Fire enter (7AD5FF), taken off by their exits (7424E3 / 75A4D6), E2;
+	the Generals AI attack states that put it on / take it off (7FBC90 ...) only in mode 0's machine, never Red Alert 3's units', E2 + E3:
+	t26 0 calls) a Red Alert 3 game of rules 4: this state and AIAttackState neither put 14 on nor take it off (ours the weapon's:
+	AIUpdateInterface::ra3NoteFiring, 10D). GGC_RA3_AI_FIRE14_OLD=1: on at the enter, off at the exits, as before */
+static Bool ra3AiFire14On()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_FIRE14_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 StateReturnType AIAttackFireWeaponState::onEnter()
 {
 	// contained by AIAttackState, so no separate timer
@@ -5783,7 +5794,8 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 		}
 	}
 
-	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_FIRING_WEAPON ) );
+	if ( !ra3AiFire14On() )	// (rules 4, E251 12-14, AI_FIRE14: R51-08, the weapon's)
+		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_FIRING_WEAPON ) );
 	// (rules 4, round 24 D 24.7 (a)) the request this frame, its PreFire the next (update: ra3PreFireRequestMatured)
 	Weapon *requested = obj->getCurrentWeapon();
 	if ( requested == nullptr || victim == nullptr || requested->ra3PreFireRequestMatured( obj, victim ) )
@@ -5970,7 +5982,9 @@ void AIAttackFireWeaponState::onExit( StateExitType status )
 {
 	// contained by AIAttackState, so no separate timer
 	Object *obj = getMachineOwner();
-	obj->clearStatus( MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_IS_FIRING_WEAPON, OBJECT_STATUS_IGNORING_STEALTH ) );
+	// (rules 4, E251 12-14, AI_FIRE14: R51-08) 14 the weapon's: left as it is
+	obj->clearStatus( ra3AiFire14On() ? MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IGNORING_STEALTH )
+		: MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_IS_FIRING_WEAPON, OBJECT_STATUS_IGNORING_STEALTH ) );
 
 	// this can occur if we start a preattack (eg, bayonet)
 	// and the target moves out range before we can actually "fire"...
@@ -6382,6 +6396,10 @@ void AIAttackState::onExit( StateExitType status )
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) the attack over: it left its aiming
 	if (TheGlobalData->m_ra3Only && obj->getCurrentWeapon())
 		obj->getCurrentWeapon()->ra3LeftAim();
+	// (rules 4, E251 12-14, AI_FIRE14: R51-08) 14 the weapon's: left as it is (the other three off as before)
+	if ( ra3AiFire14On() )
+		obj->clearStatus( MAKE_OBJECT_STATUS_MASK3( OBJECT_STATUS_IS_AIMING_WEAPON, OBJECT_STATUS_IS_ATTACKING, OBJECT_STATUS_IGNORING_STEALTH ) );
+	else
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK4( OBJECT_STATUS_IS_FIRING_WEAPON,
 																							OBJECT_STATUS_IS_AIMING_WEAPON,
 																							OBJECT_STATUS_IS_ATTACKING,

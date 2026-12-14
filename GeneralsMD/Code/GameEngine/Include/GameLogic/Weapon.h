@@ -878,6 +878,7 @@ public:
 	/// OpenCNC (rules 4, E232 12-12, the third cycle's L6 BLINDFIRE_NORANGE: r27 D S-5b (b), E1: 7AD5F0 -> 79BDE0 asks no range; R49T-1 /
 	/// R50A-18, E3: the Kirov's first bomb at 99 / 98.7 of its target's middle) fireWeapon whatever the ranges: TurretAI's BlindFire shot
 	/// (Object::fireCurrentWeapon's ra3NoRange)
+	/// (E251 12-14, SHOT_NORANGE: R51-06, E2) in a rules-4 game every shot asks no range now (privateFireWeapon): this the same
 	Bool ra3FireWeaponNoRange( const Object *source, Object *target ) { return privateFireWeapon( source, target, nullptr, false, true, 0, nullptr, TRUE ); }
 	Bool ra3FireWeaponNoRange( const Object *source, const Coord3D *pos ) { return privateFireWeapon( source, nullptr, pos, false, true, 0, nullptr, TRUE ); }
 
@@ -1009,6 +1010,24 @@ public:
 	/// 7CBA60 / 7A7690, E2) a Red Alert 3 game with ra3ReacquireOn unless GGC_RA3_REACQUIRE_TEMP_OLD=1: a temporary weapon chooses no
 	/// contact point, but an ability's its one at its victim
 	static Bool ra3ReacquireTempOn();
+	/// OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 TEMP_AIM_BASE: R51-12 = R51B-40 / -41) a temporary weapon (not an ability's)
+	/// with ra3ReacquireTempOn, GGC_RA3_TEMP_AIM_BASE_OLD not 1: its projectile at an object aims at the victim's position (its base point),
+	/// no contact point drawn (DumbProjectileBehavior::projectileFireAtObjectOrPosition)
+	Bool ra3AimsAtBase() const;
+	/// OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 SHOT_NORANGE: R51-06 = R51B-9 / -10 / -13) a Red Alert 3 game of rules 4,
+	/// GGC_RA3_SHOT_NORANGE_OLD not 1: no shot asks the range (privateFireWeapon)
+	static Bool ra3ShotNoRangeOn();
+	static void ra3KeepRange( Int delta );	///< (E251, SHOT_NORANGE) RA3KeepRangeScope's count
+	/// (E251, SHOT_NORANGE) while one made with TRUE lives, a shot asks the range as the HEAD's did: a special case's own switch =1
+	/// (GGC_RA3_BLINDFIRE_NORANGE_OLD: TurretAI's BlindFire shot; GGC_RA3_STRAFE_FIRE_FRAME_OLD: StrafeAreaUpdate's shot)
+	class RA3KeepRangeScope
+	{
+	public:
+		explicit RA3KeepRangeScope( Bool on ) : m_on( on ) { if ( m_on ) ra3KeepRange( 1 ); }
+		~RA3KeepRangeScope() { if ( m_on ) ra3KeepRange( -1 ); }
+	private:
+		Bool m_on;
+	};
 	/// (E222, R47B-17) 75A070's part, from the owner's AI update after its machine (STAND-IN for the weapon set's update start, phase 2):
 	/// the owner's target (AIUpdateInterface::ra3SyncTarget) not the one the cache holds -> an object: each weapon's contact point chosen
 	/// again (ra3Reacquire), none / a point: the kept point dropped. Not while disabled by more than HELD

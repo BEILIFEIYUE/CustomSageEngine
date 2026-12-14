@@ -36,11 +36,13 @@ timebase: 15
 12: c1 attackmove near start -540 500
 12: g1 attackmove near start -600 500
 every 30: report v4 jv c1 g1
-# the conscript: stopped by 150, its first shot at 156, on again 160-185 without a shot, stopped again by 186
+# the conscript: stopped by 150, its first shot at 156, its second at 160 while still (E251 12-14, the user 12-13: R51-03, the original
+# fires the burst's second 4-7 frames after its first while still, t51a f-4 / f-5n E3; E246 D1 fm_d: 156 / 160 both ways), its target
+# dead, on again from 166 without a shot, stopped again by 200
 150: expect c1 still
 157: expect c1 shots = 1
-170: expect c1 shots = 1
-183: expect c1 shots = 1
+170: expect c1 shots = 2
+183: expect c1 shots = 2
 200: expect c1 still
 200: expect c1 shots >= 2
 # the Javelin trooper: its shots while still (112-158), none after it goes on

@@ -1679,6 +1679,16 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 //	DEBUG_LOG(("WeaponTemplate::fireWeaponTemplate: firing weapon %s (source=%s, victim=%s)",
 //		m_name.str(),sourceObj->getTemplate()->getName().str(),victimObj?victimObj->getTemplate()->getName().str():"null"));
 
+	// OpenCNC (rules 4, E251 12-14, SHOT_NORANGE) GGC_RA3_SHOT_NORANGE_LOG=1: a shot the HEAD's test below would have made empty (prints only)
+	static const Bool ra3NoRangeLog = getenv("GGC_RA3_SHOT_NORANGE_LOG") != nullptr && getenv("GGC_RA3_SHOT_NORANGE_LOG")[0] == '1';
+	if (ignoreRanges && ra3NoRangeLog && Weapon::ra3ShotNoRangeOn())
+	{
+		const Real ra3Max = getAttackRange(bonus), ra3Min = getMinimumAttackRange();
+		if ((!isLeechRangeWeapon() && distSqr > sqr(ra3Max)) || (distSqr < sqr(ra3Min) && !isProjectileDetonation))
+			fprintf(stderr, "[shotnorange] f%u %u %s %s: at %u %s, %.3f off, range %.3f / min %.3f%s: fired\n", TheGameLogic->getFrame(),
+				(unsigned)sourceObj->getID(), sourceObj->getTemplate()->getName().str(), m_name.str(), victimObj ? (unsigned)victimObj->getID() : 0u,
+				victimObj ? victimObj->getTemplate()->getName().str() : "a point", sqrtf(distSqr), ra3Max, ra3Min, isProjectileDetonation ? " (detonation)" : "");
+	}
 	//Only perform this check if the weapon isn't a leech range weapon (which can have unlimited range!)
 	if( !ignoreRanges && !isLeechRangeWeapon() )
 	{
@@ -2628,6 +2638,22 @@ Bool Weapon::ra3TempNoDraws( const Object *source, Bool detonation ) const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_REACQUIRE_TEMP_OLD");
 	return TheGlobalData->m_ra3Only && ra3ReacquireOn() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 TEMP_AIM_BASE: R51-12 = R51B-40 / -41, r51_result_B-cont 8: Weapon_ctor 6FE7D0
+	leaves +0x62 (a kept point) 0, the point -1 and +0x5C -1, E2; 79F930 / 79F9F0 call neither 747810 nor 75A070, E1; 790D80 -> 75A5D0
+	takes the victim's +0x38 (its position) and 6FEDD0 with +0x62 == 0 leaves it, E2 + E1; the projectiles 7BB870 / 7B0040 fall to the
+	victim's +56 too, E1) a temporary weapon's (not an ability's: 7CBA60 keeps its one point) projectile at an object: at the victim's
+	position, no contact point drawn (E222-RQ-AIM's STAND-IN, the projectile's own draw, made the original's). Under
+	GGC_RA3_REACQUIRE_TEMP_OLD; GGC_RA3_TEMP_AIM_BASE_OLD=1: as before */
+//-------------------------------------------------------------------------------------------------
+Bool Weapon::ra3AimsAtBase() const
+{
+	if (!m_ra3Temp || m_ra3Ability || !ra3ReacquireTempOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEMP_AIM_BASE_OLD");
+	return !(old != nullptr && old[0] == '1');
 }
 
 /// (E222, R47B-17) GGC_RA3_REACQUIRE_LOG=1: [reacq] lines (prints only)
@@ -4537,11 +4563,43 @@ void Weapon::createLaser( const Object *sourceObj, const Object *victimObj, cons
 /// OpenCNC (rules 4: the physics or the state machine on; IDA round 23 B 23.3.1, E1; test16-7b, E3): the original's Fire
 /// state asks no range: a FinishAttackOnceStarted shot begun (Weapon::ra3Finishing) goes off out of range too.
 /// GGC_RA3_FINISHATTACK_OLD=1: Generals' range test, as before
+/// (E251 12-14, SHOT_NORANGE: R51-06, 6FED50 is the latch's, 79BDE0 asks no range for any shot, E2) the general rule's case now
+/// (Weapon::ra3ShotNoRangeOn); with GGC_RA3_FINISHATTACK_OLD=1 its case still tested (privateFireWeapon)
 static Bool ra3FinishIgnoresRange()
 {
 	if (GGC_LOGIC_ENV("GGC_RA3_FINISHATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_FINISHATTACK_OLD")[0] == '1')
 		return FALSE;
 	return OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 SHOT_NORANGE: R51-06 = R51B-9 / -10 / -11 / -13, r51_result_B 6-2: 7AD5F0
+	(the Fire state's enter) asks only the request latch +0x60 and the target mode, then 79BDE0; 79BDE0's and 790D80's call tables have no
+	range test (725950 / 7471E0 / 747220 / 759420), E2, the analysis session checked 7AD5F0-7AD67F again; the range is asked where the latch
+	is set, 759DF0 at the end of each slot update (E1 + E2: ours the request, Weapon::ra3NoteRequest / PREFIRE_ABORT); the clip's -1 is
+	790ED1-790ED4, in the shot only, E2 + t51n E3: a latch down fires nothing and spends nothing) a Red Alert 3 game of rules 4: no shot
+	asks the range. FINISHATTACK (here), BLINDFIRE_NORANGE (TurretAI) and STRAFE_FIRE_FRAME (RA3StrafeAreaUpdate) were its special
+	cases; each of their switches =1 keeps its own case's range test (RA3KeepRangeScope). GGC_RA3_SHOT_NORANGE_OLD=1: Generals' range
+	test at the shot, as before (and the special cases by their own switches) */
+//-------------------------------------------------------------------------------------------------
+/*static*/ Bool Weapon::ra3ShotNoRangeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOT_NORANGE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+static Int s_ra3KeepRange = 0;	// (E251, SHOT_NORANGE) RA3KeepRangeScope's count (not saved: within one call)
+
+/*static*/ void Weapon::ra3KeepRange( Int delta )
+{
+	s_ra3KeepRange += delta;
+}
+
+/// (E251, SHOT_NORANGE) GGC_RA3_FINISHATTACK_OLD=1 (its own case kept as the HEAD's, below)
+static Bool ra3FinishAttackOld()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FINISHATTACK_OLD");
+	return old != nullptr && old[0] == '1';
 }
 
 //DECLARE_PERF_TIMER(fireWeapon)
@@ -4569,6 +4627,15 @@ Bool Weapon::privateFireWeapon(
 	if (!ignoreRanges && m_template->isRA3FinishAttackOnceStarted() && ra3FinishIgnoresRange()
 		&& (ra3Finishing() || m_lastFireFrame == TheGameLogic->getFrame()))
 		ignoreRanges = TRUE;
+	// OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 SHOT_NORANGE: R51-06, 7AD5F0 -> 79BDE0 -> 790D80, E2) a rules-4 game's shot asks
+	// no range (min or max): the weapon set's, a temporary weapon's, a detonation's, so no "empty shot" (fireWeaponTemplate's range return
+	// with the clip, the reload, IS_FIRING_WEAPON going on: E251's census diag/e251/out/e251fd1_result.md). FinishAttackOnceStarted's
+	// case above is this rule now; with GGC_RA3_FINISHATTACK_OLD=1 its case keeps the range test (the HEAD's), as BlindFire's and
+	// StrafeAreaUpdate's with theirs (RA3KeepRangeScope). GGC_RA3_SHOT_NORANGE_OLD=1: as before
+	if (!ignoreRanges && ra3ShotNoRangeOn() && s_ra3KeepRange == 0 && !(m_template->isRA3FinishAttackOnceStarted() && ra3FinishAttackOld() &&
+		(ra3Finishing() || m_lastFireFrame == TheGameLogic->getFrame())))
+		ignoreRanges = TRUE;
+
 
 	// If we are a networked weapon, tell everyone nearby they might want to get in on this shot
 	if( m_template->getRequestAssistRange()  &&  victimObj )

@@ -51,7 +51,10 @@ every 10: report g t dg s
 45: expect dg healthpct < 100
 59: expect s healthpct = 100
 60: g fire RA3_AlliedAntiVehicleVehicleTech1Cannon s
-63: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect s healthpct = 100
+# (E251 12-14, TEMP_AIM_BASE: R51-12) the fire command's shell aims at s's place, not a contact point: off at logic 65 = t 63
+63: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4old GGC_RA3_TEMP_AIM_BASE_OLD expect s healthpct = 100
+62: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect s healthpct = 100
+63: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect s healthpct < 100   # (e251fk2: launch f62, 2 steps, off f65 on s's place)
 64: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect s healthpct < 100   # (e211ca3: launch f62, 3 steps, past its point f65, off f66 = t 64 on its point)
 85: expect s healthpct < 100
 85: expect s health = 487

@@ -2266,7 +2266,9 @@ Bool RA3StrafeAreaUpdate::ra3ChooserOn()
 /** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) STRAFE_FIRE_FRAME, under STRAFE_DIVE: t50e FS (r50_trace_result-cont
 	9, E3): C the plane asks its chooser, C+1 it enters state 2, C+2 790D80 fires (via 79BDE0, before the plane's state update), 10 / 10,
 	also when its state 2 was over at C+1 (1673, 1675); ours (E246 D1 6, E3): fired in state 2's first update (C+1), 10 / 10) a game of
-	rules 4 with GGC_RA3_STRAFE_DIVE_OLD and GGC_RA3_STRAFE_FIRE_FRAME_OLD unset */
+	rules 4 with GGC_RA3_STRAFE_DIVE_OLD and GGC_RA3_STRAFE_FIRE_FRAME_OLD unset. (E251 12-14: R51-06 = R51B-12, E1 + E2: the shot of C+2 goes
+	79BDE0 -> 790D80, neither asks the range: handed at C (the range asked there), fired at C+2 without one, the original's; E247-D7 closed;
+	its shot asks no range by SHOT_NORANGE's rule, Weapon::ra3ShotNoRangeOn) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3StrafeFireFrameOn()
 {
@@ -2595,8 +2597,13 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 					fprintf(stderr, "[ra3strafe] frame %u plane %u hands %s at %.2f %.2f (fired from its next update)\n", TheGameLogic->getFrame(),
 						(unsigned)obj->getID(), w->getName().str(), m_aim.x, m_aim.y);
 			}
-			else if (ra3StrafeShot(w))
-				return;
+			else
+			{
+				// (E251 12-14, SHOT_NORANGE) GGC_RA3_STRAFE_FIRE_FRAME_OLD=1: this shot tests the range as the HEAD's (Weapon::RA3KeepRangeScope)
+				const Weapon::RA3KeepRangeScope ra3KeepRange(TRUE);
+				if (ra3StrafeShot(w))
+					return;
+			}
 		}
 	}
 	Bool leave = d->m_radius > dist;

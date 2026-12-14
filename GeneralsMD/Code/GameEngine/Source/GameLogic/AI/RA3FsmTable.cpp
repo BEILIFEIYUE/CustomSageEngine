@@ -4001,12 +4001,24 @@ Bool airAttackChildOld()
 		( GGC_LOGIC_ENV("GGC_RA3_AIR_ATTACK_CHILD_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_ATTACK_CHILD_OLD")[0] == '1' );
 }
 
+/// OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 ATTACK_MC64: R51-20 = R51B-73, r51_result_B-cont2 16: 727690, called by 7F4930 (10's
+/// enter; 11's 7F6040 jumps into it) and 81FB00, puts the model condition 64 ATTACKING on (727693-72769D), 65 for a STRUCTURE target, status
+/// 135 for a garrisoned one; 745470, called by 7F49C0 / 7F6090 (10's / 11's exits), takes them off, E2) a Red Alert 3 game of rules 4:
+/// RA3UnitAttackObjectState (10 / 11, the nested 10) puts ATTACKING on at its enter, off at its exit. STAND-IN: 65 / 135 not ours (no
+/// ATTACKING_STRUCTURE; the data reads ATTACKING once); 81FB00's (the blocking wall's) not ours either. GGC_RA3_ATTACK_MC64_OLD=1: none, as before
+static Bool ra3AttackMc64On()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_MC64_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 /// 10 UnitAIAttackObjectState (C548C0) / 11 UnitAIForceAttackObjectState (C54FD8) (mode 7, 810BD0: success and failure
 /// 0; atk20.c / fair.c E1, the factories E2). 11's enter 7F6040 first: status 142 (FORCE_ATTACKING) on and, when the
 /// AI's command is not its own (vt+648 != 2: ours getLastCommandSource, CMD_FROM_AI 2), the AI's target the goal
 /// (717480). Then 7F4930: the relationship (Id_compare220) kept (+40), the child from the main machine's factory
 /// (attackChild) gets it (+128), its goal type 1 (+36 of 10 / 11, E2) and so the goal object (vt+60), the goal's
-/// position with no angle (Goal_setPoint), and starts (setState(+104)). Gaps: 727690 (the owner's KindOf word 8, a
+/// position with no angle (Goal_setPoint), and starts (setState(+104)). Gaps: 727690 (E251 12-14, R51-20 E2: not the owner's KindOf
+/// word 8: the model conditions 64 ATTACKING / 65 ATTACKING_STRUCTURE (the MC words +0xA0) and status 135 with a
 /// message 135) and the target's +828 told the attacker's id. The update runs the child (7F49B0), then ours: the weapon set's test (weaponSetFire, F3 stand-in 3: the
 /// AI's target the child's goal). The cleanup (7F49C0;
 /// 7F6090: 142 off first): endAttack, the child goes. Ours too: no goal object (the original has always one) ->
@@ -4047,6 +4059,9 @@ public:
 		m_relationship = (Int)obj->getRelationship( target );
 		obj->chooseBestWeaponForTarget( target, PREFER_MOST_DAMAGE, ai->getLastCommandSource() );
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
+		// OpenCNC (rules 4, E251 12-14, ATTACK_MC64: R51-20, 727690 in 7F4930, E2) ATTACKING on (ra3AttackMc64On)
+		if ( ra3AttackMc64On() )
+			obj->setModelConditionState( MODELCONDITION_ATTACKING );
 		return enterChild();
 	}
 	virtual StateReturnType update() override
@@ -4068,6 +4083,9 @@ public:
 		Object *obj = getMachineOwner();
 		if ( isForce() )
 			RA3WeaponStatuses::set( obj, "FORCE_ATTACKING", FALSE );
+		// OpenCNC (rules 4, E251 12-14, ATTACK_MC64: R51-20, 745470 in 7F49C0 / 7F6090, E2) ATTACKING off (ra3AttackMc64On)
+		if ( ra3AttackMc64On() )
+			obj->clearModelConditionState( MODELCONDITION_ATTACKING );
 		endAttack( obj );
 		releaseChild();
 	}

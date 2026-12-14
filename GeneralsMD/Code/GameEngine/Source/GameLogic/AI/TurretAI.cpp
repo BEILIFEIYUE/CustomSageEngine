@@ -883,6 +883,9 @@ void TurretAI::removeSelfAsTargeter()
 // hit it), so AIM's first update is the next one; a point target (setTurretTargetPosition) goes into AIM at once (838150
 // 1632-1636 -> 7F27A0 10-41 -> 7F30D0 262-282; the original reads the point again at each turret update, ours sets it once
 // as ordered: a small difference, noted). GGC_RA3_TURRET_AIM_LATENCY_OLD=1: at once for both, as before
+// (E251 12-14: R51-07 = R51B-18 / -20, r51_result_B 3-2, E2: 6039A0 / 6016A0 / 609B20 (a new state's enter, not its update), 835540 (the
+// turret in 3 or 10, its target the weapon's) and 838216 (the turret AI's frame gate) for the object; 7F27A0 / 7F30D0 for the point; E3:
+// t50a r the Guardian 19904 -> 19906, c + 2) the object's c + 2 and the point's c + 1 are the original's: the object branch E2 + E3 now
 static Bool ra3AimLatencyOn( Object *owner )
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TURRET_AIM_LATENCY_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_AIM_LATENCY_OLD")[0] == '1';
@@ -975,6 +978,9 @@ static void ra3BlindFireShot( TurretAI *turret, Object *obj, Weapon *weapon, Obj
 	if ( !Weapon::ra3FireMcAfter( obj ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
 		obj->setFiringConditionForCurrentWeapon();
 	const Bool ra3NoRange = ra3BlindFireNoRangeOn();	// (rules 4, E232 12-12, L6 BLINDFIRE_NORANGE)
+	// OpenCNC (rules 4, E251 12-14, SHOT_NORANGE: R51-06, E2) every shot asks no range now (Weapon::ra3ShotNoRangeOn): this its case; with
+	// GGC_RA3_BLINDFIRE_NORANGE_OLD=1 in a rules-4 game this shot tests the range as the HEAD's (Weapon::RA3KeepRangeScope)
+	const Weapon::RA3KeepRangeScope ra3KeepRange( !ra3NoRange && Pathfinder::ra3Rules4Game() );
 	if ( victim != nullptr )
 		obj->fireCurrentWeapon( victim, ra3NoRange );
 	else

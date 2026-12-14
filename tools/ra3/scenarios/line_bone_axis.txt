@@ -39,7 +39,10 @@ every 1: within 9 40 report h1 e1 g1 t1
 19: expect t1 healthpct = 100
 20: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t1
 21: expect t1 healthpct = 100
-22: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD expect t1 healthpct < 100
+22: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4old GGC_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct < 100
+# (E251 12-14, TEMP_AIM_BASE: R51-12) the fire command's shell aims at t1's place, not a contact point: off at logic 25 = t 23 (e251fk2)
+22: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct = 100
+23: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct < 100
 22: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD expect t1 healthpct = 100
 24: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD expect t1 healthpct < 100
 40: expect t1 healthpct < 100

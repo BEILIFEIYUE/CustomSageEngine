@@ -43,7 +43,10 @@ every 10: report a b c e
 24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect c healthpct < 100
 24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect e healthpct < 100
 53: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct = 100
-52: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD expect b healthpct = 100   # (E236, e236lk2: off at logic 55 = t 53)
+52: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4old GGC_RA3_TEMP_AIM_BASE_OLD expect b healthpct = 100   # (E236, e236lk2: off at logic 55 = t 53)
+# (E251 12-14, TEMP_AIM_BASE: R51-12) the fire command's shell aims at b's place, not a contact point: off at logic 54 = t 52 (e251fk2)
+51: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect b healthpct = 100
+52: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect b healthpct < 100
 54: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct < 100   # (e211ca3: launch f52, off f56 = t 54)
 80: expect a healthpct < 100
 80: expect b healthpct < 100

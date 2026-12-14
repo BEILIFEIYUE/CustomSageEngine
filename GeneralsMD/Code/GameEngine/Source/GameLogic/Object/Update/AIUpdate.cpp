@@ -1846,6 +1846,17 @@ static Bool ra3EngagedGoalDistOld()
 	return old != nullptr && old[0] == '1';
 }
 
+/// OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 ENGAGED_SLEEP: R51-50 = R51D-24, r51_result_D 13-2; E228-D3: EngagedStateTimeout is
+/// the module data's +0x104 as a 32-bit integer (4B0D88 / 4B0D9B), logic frames (the XSD, default 30), E2; 7215B0 returns, its timer not
+/// over, min(the frames left, trunc((T >> 1) x G) + 1) = 16 for 30, and 7D9F10 sleeps the smaller of it and the machine's sleep
+/// (7DA13F-7DA148), E2) under ENGAGED_MC: the AI awake at least every (30 >> 1) + 1 = 16 frames while ENGAGED's timer runs (STAND-IN: G
+/// taken as 1, the result 16 as read). GGC_RA3_ENGAGED_SLEEP_OLD=1: asleep to its timer's end, as before
+static Bool ra3EngagedSleepOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGAGED_SLEEP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 UpdateSleepTime AIUpdateInterface::update()
 {
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing's other module): asleep, its machine
@@ -2193,7 +2204,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	// This replaces the STAND-IN above (its victim, 2-D centres, within). STAND-IN: the 3-D branch's end (ours the path's last node, else
 	// the machine's goal; 70D500's the path's goal object when it has one, E1); the length / 2-D pick below 20 (ours PATHFIND_CELL_SIZE_F
 	// 10: both far below 150); the original's goal type 4 (none in ours). The AI's sleep as before (the original's trunc(+0x104 / 2 x G)
-	// + 1 not done). GGC_RA3_ENGAGED_GOALDIST_OLD=1: the STAND-IN above, as before
+	// + 1: E251 12-14 ENGAGED_SLEEP below). GGC_RA3_ENGAGED_GOALDIST_OLD=1: the STAND-IN above, as before
 	if (ra3EngagedMcOn() && getObject()->getDrawable() != nullptr)
 	{
 		static const Int engagedStatus = RA3WeaponStatuses::statusIndex("IS_ENGAGED");
@@ -2259,7 +2270,10 @@ UpdateSleepTime AIUpdateInterface::update()
 		}
 		if (m_ra3EngagedUntil > nowEg)
 		{
-			const UnsignedInt left = m_ra3EngagedUntil - nowEg;
+			UnsignedInt left = m_ra3EngagedUntil - nowEg;
+			// OpenCNC (rules 4, E251 12-14, ENGAGED_SLEEP: R51-50, 7215B0 / 7D9F10, E2) at most (EngagedStateTimeout >> 1) + 1 (ra3EngagedSleepOn)
+			if (ra3EngagedSleepOn() && left > (ENGAGED_TIMEOUT >> 1) + 1)
+				left = (ENGAGED_TIMEOUT >> 1) + 1;
 			if (left < (UnsignedInt)subMachineSleep)
 				subMachineSleep = UPDATE_SLEEP(left);
 		}
@@ -6453,6 +6467,8 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36; 721AD0, E2) an object whose
 			// StrafeAreaUpdate has CANNOT_IDLE (the Final Squadron's planes) does not take "stop" from anyone: not done
 			// (RA3StrafeAreaUpdate::ra3IgnoresIdle). GGC_RA3_STRAFE_NOIDLE_OLD=1: done, as before
+			// (E251 12-14: R51-59 = R51E-95, E2: every command 5 is 54B0A0's or 7AF220's and goes 787500 -> the AI's vt+140 = 721AD0, the gate:
+			// ours here covers them all; no longer a STAND-IN)
 			if (RA3StrafeAreaUpdate::ra3IgnoresIdle(getObject()))
 				break;
 			privateIdle(parms->m_cmdSource);

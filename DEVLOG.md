@@ -129,6 +129,24 @@
 
 ## 2026-11-06
 
+### 红警 3 · 开火：出弹不查射程（E251 FNR，施工次序第四轮 1 号；R51-06 / 08 / 12 / 20 / 50、R51B-17）：射程外的那一发照打、不再"空扣弹"；临时武器瞄脚下；炮塔的"正在开火"只在开火那几帧；攻击物体全程挂"正在攻击"；交战中 AI 每 16 帧醒一次
+- **起因**：第 51 轮（r51_result_B 2 / 4 / 16、B-续 8、D 13）：原版出弹（7AD5F0 → 79BDE0 → 790D80）从不查射程，射程只在立门闩时查，弹数只在真出弹时减（E2）；我们每一发都按将军的量法再查一次射程，查不过就"空枪"却照样扣弹、换弹、点亮 14。另外四项：临时武器原版瞄受害者脚下（R51-12）、将军 AI 攻击态多点亮 14（R51-08）、攻击物体不挂 ATTACKING（R51-20）、ENGAGED 期间原版最多睡 16 帧（R51-50，E228-D3）。
+- **施工前计数**（R51B-17，只打印的诊断构建 e251fd1，656 个运行 CRC 全 = e249zg1）：d 档全库射程不过 202 次；真正的空枪 99 次在 17 个场景——锤子的压碎武器 30（射程 0）、幻影坦克光束节点 32、双刃机炮 28（目标刚走出射程）、场景 fire 命令 4、其余武器槽 5；特例已放行 103 次（前摇 24、BlindFire 14、FINISHATTACK 1、本就不查的 64）；引爆 0。
+- **改动**（规则 4，5 个开关，=1 同 HEAD；8 个文件 +174 −10（替换 10 行）；不加模块、无新内存池类（793）、存档不变）：
+  - GGC_RA3_SHOT_NORANGE_OLD：规则 4 下所有出弹（武器槽、临时武器、引爆）不查射程；FINISHATTACK / BLINDFIRE_NORANGE / STRAFE_FIRE_FRAME 并进通则，它们各自的开关 =1 只让本特例那一发照 HEAD 查（Weapon::RA3KeepRangeScope）。
+  - GGC_RA3_TEMP_AIM_BASE_OLD（REACQUIRE_TEMP 之下）：非技能临时武器的弹体打物体瞄受害者位置并跟着它，不抽接触点（E222-RQ-AIM 转成原版）。
+  - GGC_RA3_AI_FIRE14_OLD：将军 AIAttackFireWeaponState 不再置 14，它和 AIAttackState 的退出也不再清 14（14 归武器的 ra3NoteFiring）。
+  - GGC_RA3_ATTACK_MC64_OLD：RA3UnitAttackObjectState（根 10 / 11、嵌套 10）进入挂 MODELCONDITION_ATTACKING、退出摘。
+  - GGC_RA3_ENGAGED_SLEEP_OLD（ENGAGED_MC 之下）：ENGAGED 计时期间 AI 最多睡 16 帧。
+  - 只打印：GGC_RA3_SHOT_NORANGE_LOG=1（[shotnorange]）。注释转正：CONTACT_END（R51-26）、727690（R51-20）、TURRET_AIM_LATENCY（R51-07）、STRAFE_NOIDLE（R51-59）、STRAFE_FIRE_FRAME（R51-06，E247-D7）。
+- **STAND-IN**：ENGAGED_SLEEP 的 G 取 1（E251-D4）；ATTACK_MC64 没有 MC 65 / 状态 135（E251-D3）。
+- **原版怪处**：不复刻两处（挡路墙态不摘 64：我们没有这个态；多武器时一把退出就清 14：我们 14 按 AI 计时），见 E251-D6 / D7。
+- **新场景**：shot_norange（射程外 300 / 200 的炮照打）、attack_mc64（追 1000 外的物体：ATTACKING 全程、ENGAGED 被续住）、ai_fire14（炮塔的 14 只在开火那 3 帧）；SCNMD5 a89bc59204726b09901c9cdaf8d8c1c1。
+- **库期望**：fire_move 42 / 43 改 2、39 注释同改（用户 12-13 批）。straight_line_move 54、straight_line_mintarget 46、line_bone_axis 42 按 GGC_RA3_TEMP_AIM_BASE_OLD 拆（代批，往原版）；straight_line_bridge 27–31 留红（E251-D9）。
+- **标定** e251fk1（HEAD 3ff25f4e9 + 本包，h e249zg1）：规则 3 g3 128 局全同；将军 5 个回放、m2n / m3n / m3b 全同；ax 528 d：CRC 变 15，新红 4 个场景 8 行，全部只随 TEMP_AIM_BASE（场景 fire 命令的临时武器瞄受害者位置）：straight_line_move 54、straight_line_mintarget 46、line_bone_axis 42 命中帧移 1，代批拆行；straight_line_bridge 27–31 炮弹在桥段位置炸却不伤桥，留红（E251-D9）；fire_move 42 / 43 转绿；g4 d：CRC 变 10，新红 0（powers6 85、powers7 45 / 70 真打以后仍绿）；[shotnorange] 普查 22 个场景。复核 e251fk2..fk5（七档 d o s t f m e）：新场景 shot_norange、attack_mc64、ai_fire14 与四个改过的库场景全绿；ai_fire14：新做法 14 只在两发的 Fire（t 44–46、74–76），HEAD 只在开火前一帧（t 43）。
+- **冒烟** e251fg1（HEAD 3ff25f4e9 + 本包，h 用 e249zg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h；ax 528：CRC 变 15，新红只有 straight_line_bridge 27–31（留红，E251-D9），fire_move 42 / 43 转绿，三处拆行全绿；g4 128 CRC 变 10，无新红；电脑 21 局变 14、br 13 局变 4，只记录；新场景 shot_norange / attack_mc64 / ai_fire14 d / o 全绿；加载日志 0 新错误。
+- **留下**：E251-D1..D8（见 DEFERRED）；IDA 题 E251-IDA-1（G）、-2（请求的射程量法 725950 vs 我们的 isWithinAttackRange）、-3（幻影光束节点选目标）。
+
 ### 红警 3 · L9 转正和拆行（E249 L9，施工次序第三轮第二组 20 号；R49 六节、R50 各篇、t50a / t50e、D0）：二十来处替身注释写上原版证据，来袭警告一行库期望按开关拆
 - **起因**：第 49 / 50 轮和 test28 两段 trace 把一批替身（STAND-IN）坐实成"我们 = 原版"，或把 E1 规则升到 E3，但源码注释还写着 STAND-IN / E0 / "只有推断"；另有三组库红行（ai_demolish_wall 165 / 166、ai_combat_assign 42、ai_inform_target 31）方向已证实往原版，协调方批代批拆行（42 有条件），标定只有 31 满足"单开关隔离"。第二组最后一包，放在 E247 / E248 之后（注释散在它们改的文件里）。
 - **核对后划掉**（前面的包已做）：getLastNode（E244）、PREATTACK_ROF（E240）、DISABLED_CMD_KEEP 死了不存（E226）、BOMBARD_DRAW 首等 / AIM_HIGH（E228）、PER_TARGET 点支（E221）、GameLogic.cpp 559 的 blocksCells 注释（E248）；LOS_CACHE 的 maxAge 4（E242 已施工，本包只清旧注释）。
