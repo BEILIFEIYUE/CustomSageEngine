@@ -313,6 +313,26 @@ const Character *RA3AptObject::character_() const
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (E264 12-15: the user's report; the movies' data, E2) whether a clip has the factions' pictures and goes to the
+/// player's by itself: its first frame is labelled with a faction and has a script (the original's: gotoAndPlay of
+/// _root.GetCurrentFaction(), E1). The clips others put at a player's faction (the pause menu's, the unit profile's flag) have
+/// the labels and no script there: left alone.
+static bool ra3SkinsItself(const Character *sprite)
+{
+	if (!sprite || sprite->frames.empty())
+		return false;
+	bool labelled = false, scripted = false;
+	for (const FrameItem &it : sprite->frames[0].items)
+	{
+		if (it.type == ITEM_LABEL)
+			labelled = labelled || it.name == "Allies" || it.name == "Soviet" || it.name == "Japan";
+		else if (it.type == ITEM_ACTION)
+			scripted = true;
+	}
+	return labelled && scripted;
+}
+
+//-------------------------------------------------------------------------------------------------
 RA3AptClip::RA3AptClip(RA3AptPlayer &player, const Screen *screen, const Character *sprite) :
 	m_player(player),
 	m_screen(screen),
@@ -320,6 +340,11 @@ RA3AptClip::RA3AptClip(RA3AptPlayer &player, const Screen *screen, const Charact
 {
 	apply(0, m_objects, nullptr);
 	runControls(0);
+	// (E264 12-15) a new instance starts at its first frame, the Allies': to the player's faction's at once, as its own script does
+	// (the tabs' and sub-tabs' icons are made anew at each of their states). No skin set (no in-game interface, or
+	// GGC_RA3_HUD_CLIP_SKIN_OLD=1: RA3UI.cpp, apt.skin): as before
+	if (!player.skin().empty() && ra3SkinsItself(sprite))
+		gotoLabel(player.skin().c_str());
 }
 
 //-------------------------------------------------------------------------------------------------

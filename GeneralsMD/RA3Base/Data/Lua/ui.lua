@@ -508,4 +508,9 @@ function ui.cursor(name)
 	return apt.cursor(name)
 end
 
+-- OpenCNC (E264 12-15) the faction whose pictures the clips made from now on show, where they have them (nil: none)
+function ui.skin(faction)
+	return apt.skin and apt.skin(faction) or false
+end
+
 return ui

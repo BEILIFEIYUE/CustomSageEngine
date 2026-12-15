@@ -1201,6 +1201,17 @@ int aCursor(lua_State *L)
 	return 1;
 }
 
+/// OpenCNC (E264 12-15: the user's report) apt.skin(faction or nil): the faction's frame for the clips made from now on that have
+/// the factions' (RA3AptPlayer::setSkin); nil: none. GGC_RA3_HUD_CLIP_SKIN_OLD=1: never any, as before. Returns whether one is set
+int aSkin(lua_State *L)
+{
+	static const bool old = getenv("GGC_RA3_HUD_CLIP_SKIN_OLD") && getenv("GGC_RA3_HUD_CLIP_SKIN_OLD")[0] == '1';
+	const char *faction = old ? "" : luaL_optstring(L, 1, "");
+	playerOf(L).setSkin(faction);
+	lua_pushboolean(L, faction[0] != 0);
+	return 1;
+}
+
 /// apt.quit(): the game ends (the main menu's quit)
 int aQuit(lua_State *L)
 {
@@ -1251,6 +1262,7 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"injectKey", aInjectKey},
 	{"win32", aWin32},
 	{"cursor", aCursor},
+	{"skin", aSkin},	// (E264 12-15)
 	{nullptr, nullptr},
 };
 

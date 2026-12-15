@@ -89,6 +89,11 @@ end
 function hud.onShow(screen)
   hud.screen = screen
   hud.parts = {}
+  -- OpenCNC (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures; the movies' data, E2) the clips made while
+  -- the interface is there go to the player's faction's frame as they are made, as their own scripts do: the tabs, the sub-tabs and
+  -- the buttons make theirs anew at each of their states, after toFaction below went over what was there.
+  -- GGC_RA3_HUD_CLIP_SKIN_OLD=1: only toFaction, as before
+  ui.skin(hud.faction())
   -- (2026-10-28) the money shown afresh: the field of a new screen has the movie's own text ("1000000"), and the
   -- money of the game before was kept here (the second game of a run showed 1000000 when it started with as much)
   hud.money = nil
@@ -305,6 +310,7 @@ function hud.onHide(screen)
   if unitintro.isOpen() then
     ui.hide("igm_unitintrodialog")
   end
+  ui.skin(nil)   -- (E264 12-15)
   hud.screen = nil
   hud.parts = nil
   hud.toggleStore = nil
