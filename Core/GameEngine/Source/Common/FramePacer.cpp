@@ -39,6 +39,7 @@ FramePacer::FramePacer()
 	m_logicTimeScaleFPS = LOGICFRAMES_PER_SECOND;
 	m_updateTime = 1.0f / (Real)BaseFps; // initialized to something to avoid division by zero on first use
 	m_logicFramePhase = 1.0f;
+	m_logicStepRemainder = -1.0f;
 	m_renderFPS = 0;
 	m_enableFpsLimit = FALSE;
 	m_enableLogicTimeScale = FALSE;
@@ -67,7 +68,14 @@ void FramePacer::update()
 
 		if (TheGameLogic->hasUpdated())
 		{
-			m_logicFramePhase = timeScale;
+			// OpenCNC E261: when the accumulator steps the logic (the render rate above the logic rate), the next draw is as far
+			// into the new logic frame as the accumulator kept: the phase then advances evenly at render rates that are not a
+			// multiple of the logic rate (144 Hz: it restarted at one render step and jumped at every logic frame).
+			const Int logicFps = getActualLogicTimeScaleFps();
+			if (m_logicStepRemainder >= 0.0f && logicFps > 0)
+				m_logicFramePhase = min(1.0f, m_logicStepRemainder * (Real)logicFps);
+			else
+				m_logicFramePhase = timeScale;
 		}
 		else
 		{
@@ -264,4 +272,9 @@ Real FramePacer::getLogicTimeStepMilliseconds(LogicTimeQueryFlags flags) const
 Real FramePacer::getLogicFramePhase() const
 {
 	return m_logicFramePhase;
+}
+
+void FramePacer::setLogicStepRemainder(Real seconds)
+{
+	m_logicStepRemainder = seconds;
 }

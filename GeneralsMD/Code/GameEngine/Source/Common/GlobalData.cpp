@@ -1298,6 +1298,16 @@ void GlobalData::parseCustomDefinition()
 		// TheSuperHackers @tweak xezon 03/08/2025 Force full viewport for 'Control Bar Pro' Addons like GenTool did it.
 		m_viewportHeightScale = 1.0f;
 	}
+
+	// OpenCNC E261: Options.ini CameraHeightScale (Zero Hour mode only; Red Alert 3's camera is its game data's). Once, after
+	// GameData.ini; the default 1 changes nothing.
+	if (!m_ra3Only)
+	{
+		OptionPreferences optionPref;
+		const Real cameraHeightScale = optionPref.getCameraHeightScale();
+		if (cameraHeightScale != 1.0f)
+			m_maxCameraHeight *= cameraHeightScale;
+	}
 }
 
 UnsignedInt GlobalData::generateExeCRC()

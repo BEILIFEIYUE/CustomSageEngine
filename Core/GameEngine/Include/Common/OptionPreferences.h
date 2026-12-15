@@ -74,6 +74,7 @@ public:
 	Bool getDoubleClickAttackMoveEnabled();
 	Int getJpegQuality() const;
 	Real getScrollFactor();
+	Real getCameraHeightScale() const;	// OpenCNC E261: Options.ini CameraHeightScale, 1.0 (the default) to 2.0
 	Bool getDrawScrollAnchor();
 	Bool getMoveScrollAnchor();
 	Bool getCursorCaptureEnabledInWindowedGame() const;

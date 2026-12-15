@@ -75,6 +75,7 @@ public:
 	Real getLogicTimeStepMilliseconds(LogicTimeQueryFlags flags = 0) const; ///< Get the logic time step in milliseconds
 
 	Real getLogicFramePhase() const; ///< Get how far the current render step reaches into the current logic frame, in [0,1]. Used to interpolate render updates between logic updates.
+	void setLogicStepRemainder(Real seconds); ///< OpenCNC E261: the time the logic step's accumulator kept after this update's step; negative: none (the logic is not stepped by the accumulator).
 
 protected:
 
@@ -86,6 +87,7 @@ protected:
 
 	Real m_updateTime; ///< Last update delta time in seconds
 	Real m_logicFramePhase; ///< How far the current render step reaches into the current logic frame, ranging 0 to 1.
+	Real m_logicStepRemainder; ///< OpenCNC E261: see setLogicStepRemainder
 
 	Bool m_enableFpsLimit;
 	Bool m_enableLogicTimeScale;

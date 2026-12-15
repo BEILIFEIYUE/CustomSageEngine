@@ -635,7 +635,8 @@ void IMEManager::attach( GameWindow *window )
 	if ( m_window != window )
 	{
 		detach();
-		if ( m_disabled == 0 )
+		// OpenCNC E261: the input method only while a text entry has the keyboard (it took the game's keys otherwise)
+		if ( m_disabled == 0 && window != nullptr )
 		{
 			ImmAssociateContext( ApplicationHWnd, m_context );
 			updateStatusWindow();
@@ -651,7 +652,7 @@ void IMEManager::attach( GameWindow *window )
 
 void IMEManager::detach()
 {
-	//ImmAssociateContext( ApplicationHWnd, nullptr );
+	ImmAssociateContext( ApplicationHWnd, nullptr );	// OpenCNC E261: no text entry, no input method
 	m_window = nullptr;
 
 }
@@ -995,7 +996,8 @@ void IMEManager::enable()
 	if ( --m_disabled <= 0 )
 	{
 		m_disabled = 0;
-		ImmAssociateContext( ApplicationHWnd, m_context );
+		if ( m_window != nullptr )	// OpenCNC E261: only for a text entry (attach)
+			ImmAssociateContext( ApplicationHWnd, m_context );
 	}
 }
 
