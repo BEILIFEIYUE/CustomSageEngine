@@ -3976,7 +3976,7 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 				AIUpdateInterface *ra3Ai = obj->getAI();
 				const SageMachine *ra3Machine = ra3Ai != nullptr ? dynamic_cast<const SageMachine *>(ra3Ai->ra3RootMachine()) : nullptr;
 				const Int ra3Mode = ra3Machine != nullptr ? ra3Machine->getMode() : -1;
-				const Bool ra3NativeAir = ra3Mode == 1 || ra3Mode == 2 || ra3Mode == 4 || ra3Mode == 13 || ra3Mode == 14 || ra3Mode == 15;
+				const Bool ra3NativeAir = ra3Mode == 1 || ra3Mode == 2 || ra3Mode == 4 || ra3Mode == 13 || ra3Mode == 14 || ra3Mode == 15 || ra3Mode == 16;
 				if (!facingOld && ra3NativeAir && getMinSpeed() > 0 && obj->isAboveTerrain())
 				{
 					const Real turn = getMaxTurnRate(bdt);

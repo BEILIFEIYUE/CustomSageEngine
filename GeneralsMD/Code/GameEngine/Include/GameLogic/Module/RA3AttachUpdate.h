@@ -223,6 +223,8 @@ public:
 
 	/// onto that parent (the Attach effect); FALSE when it cannot
 	Bool attachTo(Object *parent);
+	/// Uprising SlavesAttackNugget: detach from current parent when retargeted
+	void forceDetach() { if (m_parent != INVALID_ID) detach(TheGameLogic->findObjectByID(m_parent)); }
 	ObjectID getParentID() const { return m_parent; }
 	/// (R6.6 (3)) on its way to a parent it chose
 	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }

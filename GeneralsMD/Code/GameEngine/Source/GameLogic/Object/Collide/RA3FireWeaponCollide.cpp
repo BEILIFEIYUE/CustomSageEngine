@@ -31,10 +31,20 @@
 #include "GameLogic/Weapon.h"
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) its switch
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
+#include "WWMath/DetMath.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+
+//-------------------------------------------------------------------------------------------------
+static void parseCollideFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
 
 //-------------------------------------------------------------------------------------------------
 static void parseWhere(INI *ini, void *, void *store, const void *)
@@ -60,6 +70,17 @@ void RA3FireWeaponCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 		// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) the importer's object way
 		{ "RA3Own", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_ra3Own) },
 		{ "RA3MustBeMoving", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_ra3MustBeMoving) },
+		{ "OnlyWhileMoving", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_onlyWhileMoving) },
+		{ "OnlyFrontCollides", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_onlyFrontCollides) },
+		{ "NotWhileAttacking", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_notWhileAttacking) },
+		{ "CheckWeaponAimDelta", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_checkAimDelta) },
+		{ "EnemiesOnly", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_enemiesOnly) },
+		{ "StanceOnlyForbiddenWhileStationary", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_stanceOnlyWhileStationary) },
+		{ "ForbiddenStance", INI::parseAsciiString, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_forbiddenStance) },
+		{ "FiringInterval", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_firingInterval) },
+		{ "AimDirection", INI::parseAngleReal, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_aimDirection) },
+		{ "AcceptableAimDelta", INI::parseAngleReal, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_acceptableAimDelta) },
+		{ "TargetFilter", parseCollideFilter, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_targetFilter) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -152,14 +173,59 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 	Object *me = getObject();
 	if (other == nullptr || d->m_weapon == nullptr || me->isEffectivelyDead() || other->isEffectivelyDead() || other->isKindOf(KINDOF_PROJECTILE))
 		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (d->m_firingInterval > 0 && now < m_nextFireFrame)
+		return;
+	if (d->m_enemiesOnly && me->getRelationship(other) != ENEMIES)
+		return;
+	const Bool meMoving = RA3WeaponStatuses::isOn(me, "IS_MOVING") ||
+	                      (me->getAI() != nullptr && me->getAI()->isMoving()) ||
+	                      (me->getPhysics() != nullptr && me->getPhysics()->getVelocityMagnitude() > 0.05f);
+	if (d->m_onlyWhileMoving && !meMoving)
+		return;
 	if (d->m_ra3MustBeMoving)
 	{
-		const PhysicsBehavior *physics = other->getPhysics();
-		if (physics == nullptr || physics->getVelocityMagnitude() <= 0.1f)
+		const Bool otherMoving = RA3WeaponStatuses::isOn(other, "IS_MOVING") ||
+		                         (other->getAI() != nullptr && other->getAI()->isMoving()) ||
+		                         (other->getPhysics() != nullptr && other->getPhysics()->getVelocityMagnitude() > 0.1f);
+		if (!otherMoving)
 			return;
 	}
 	if (d->m_notProducer && other->getID() == me->getProducerID())
 		return;
+	if (d->m_notWhileAttacking && (me->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || me->testStatus(OBJECT_STATUS_IS_AIMING_WEAPON)))
+		return;
+	if (d->m_forbiddenStance.isNotEmpty() && !(d->m_stanceOnlyWhileStationary && meMoving))
+	{
+		const Int forbid = AIUpdateInterface::ra3StanceByName(d->m_forbiddenStance.str());
+		if (forbid >= 0)
+			if (const RA3StancesBehavior *sb = RA3StancesBehavior::of(me))
+				if (sb->currentStance() == forbid)
+					return;
+	}
+	if (d->m_targetFilter.isSet() && !d->m_targetFilter.matches(other, me))
+		return;
+	if (d->m_onlyFrontCollides || d->m_checkAimDelta)
+	{
+		const Real dx = other->getPosition()->x - me->getPosition()->x;
+		const Real dy = other->getPosition()->y - me->getPosition()->y;
+		if (d->m_onlyFrontCollides)
+		{
+			const Real fx = DETMATH_cosf(me->getOrientation()), fy = DETMATH_sinf(me->getOrientation());
+			if (dx * fx + dy * fy < 0.0f)
+				return;
+		}
+		if (d->m_checkAimDelta && (dx * dx + dy * dy > 1e-4f))
+		{
+			const Real toOther = DETMATH_atan2f(dy, dx);
+			Real diff = toOther - (me->getOrientation() + d->m_aimDirection);
+			while (diff > PI) diff -= 2.0f * PI;
+			while (diff < -PI) diff += 2.0f * PI;
+			const Real tol = d->m_acceptableAimDelta > 0.087266f ? d->m_acceptableAimDelta : 0.087266f;
+			if (fabsf(diff) > tol)
+				return;
+		}
+	}
 	for (const AsciiString &st : d->m_requiredStatus)
 		if (!RA3WeaponStatuses::isOn(me, st.str()))
 			return;
@@ -179,6 +245,8 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		TheWeaponStore->handleProjectileDetonation(d->m_weapon, me,
 			d->m_where == RA3FireWeaponCollideModuleData::AT_POSITION ? other->getPosition() : me->getPosition(), WeaponBonusConditionFlags());
 	m_fired = TRUE;
+	if (d->m_firingInterval > 0)
+		m_nextFireFrame = now + d->m_firingInterval;
 	if (d->m_destroySelf && !me->isEffectivelyDead())
 		me->kill();
 	if (log)

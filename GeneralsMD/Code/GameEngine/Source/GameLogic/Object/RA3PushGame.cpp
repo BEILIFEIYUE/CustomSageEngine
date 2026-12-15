@@ -1040,6 +1040,9 @@ Bool onCollide( Object *obj, Object *other )
 		return TRUE;
 	if (extraKind( obj, ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY ) && other->isKindOf( KINDOF_INFANTRY ))
 		return TRUE;
+	if (extraKind( obj, ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&
+		other->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( other ) == ENEMIES)
+		return TRUE;
 	// 796AA0
 	const Relationship rel = obj->getRelationship( other );
 	if (rel == ENEMIES && crushes( obj, other, FALSE ))	// (round 23: 75CE20 with 2, RA3Push::crushes)

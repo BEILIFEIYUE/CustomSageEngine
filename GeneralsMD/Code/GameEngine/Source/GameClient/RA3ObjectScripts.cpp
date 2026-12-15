@@ -289,8 +289,10 @@ const Handlers *handlersOf(Scripts &s, const Object *obj)
 	if (it != s.things.end())
 		return it->second;
 	const Handlers *h = nullptr;
-	const Sage::Asset *go = TheSageAssetManager
-		? TheSageAssetManager->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str()) : nullptr;
+	SageAssetManager *mgr = SageAssetManager::forEngineName(t->getName().str());
+	Sage::ScopedGame sg(mgr ? mgr->game() : Sage::currentGame());
+	const Sage::Asset *go = mgr
+		? mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str()) : nullptr;
 	if (go)
 		for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
 			if (b.isType("LUAEventListBehavior"))

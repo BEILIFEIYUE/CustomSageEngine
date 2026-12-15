@@ -250,7 +250,7 @@ Bool RA3Mover::wingsOn( const Object *obj )
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
 	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
 	const Int mode = m != nullptr ? m->getMode() : -1;
-	return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15;
+	return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15 || mode == 16;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -290,7 +290,7 @@ Bool RA3Mover::hoverFlyOn( const Object *obj, const Locomotor *loco )
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
 	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
 	const Int mode = m != nullptr ? m->getMode() : -1;
-	if (!(mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15))
+	if (!(mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15 || mode == 16))
 		return FALSE;
 	static std::vector<const ThingTemplate *> s_told;
 	const ThingTemplate *tt = obj->getTemplate();

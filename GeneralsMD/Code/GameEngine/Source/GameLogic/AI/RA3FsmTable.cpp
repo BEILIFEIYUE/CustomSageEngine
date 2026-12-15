@@ -292,8 +292,8 @@ const char *ra3Name( Int mode, StateID id );	// (below the table: the original's
 
 /// (F10) the aircraft's modes, the original's main machines (IDA round 22 B 22.3.0 / 22.3.3, E1): 1 CombinedHelicopter
 /// 81DE50, 2 Helicopter 80EE50, 13 TransportHelicopter 810B20 (the helicopters: 2's rows, 1 and 13 add rows not ours),
-/// 4 Jet and 15 DiveBomberJet 80F710, 14 StrafingRun 810A10 (the five root machines)
-Bool aircraftMode( Int mode ) { return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15; }
+/// 4 Jet, 15 DiveBomberJet and Uprising 16 GunshipJet 80F710, 14 StrafingRun 810A10 (the five root machines)
+Bool aircraftMode( Int mode ) { return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15 || mode == 16; }
 
 /// (F10) GGC_RA3_AIRCRAFT_OLD=1: the aircraft keep JetAIUpdate's machine (HeliAIStateMachine), as before (no
 /// SageMachine at SITE_JET)
@@ -3120,6 +3120,37 @@ public:
 			return STATE_FAILURE;
 		const Object *goalObj = getMachineGoalObject();
 		Coord3D pos = *getMachineGoalPosition();
+		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
+		if ( root != nullptr && root->getMode() == 16 )
+		{
+			// Uprising AIGunshipCreateAttackPathState (0x80DB10): fly to the clockwise tangent entry point on the
+			// CirclingRadius orbit around the target so starboard broadside turrets (270d) and nose cannon engage cleanly.
+			const Coord3D *targetPt = goalObj != nullptr ? goalObj->getPosition() : &pos;
+			const Locomotor *loco = ai->getCurLocomotor();
+			const Real radius = loco != nullptr ? (Real)fabs( loco->getCirclingRadius() ) : 0.0f;
+			Real ux = obj->getPosition()->x - targetPt->x;
+			Real uy = obj->getPosition()->y - targetPt->y;
+			const Real len = (Real)sqrt( ux * ux + uy * uy );
+			if ( len > 0.001f )
+			{
+				ux /= len;
+				uy /= len;
+			}
+			else
+			{
+				ux = Cos( obj->getOrientation() );
+				uy = Sin( obj->getOrientation() );
+			}
+			Coord3D entry = *targetPt;
+			entry.x += uy * radius;
+			entry.y -= ux * radius;
+			entry.z = obj->getPosition()->z;
+			if ( loco != nullptr )
+				ai->setPathExtraDistance( 2.0f * loco->getMaxSpeedForCondition( BODY_PRISTINE ) );
+			ai->requestPath( &entry, FALSE );
+			ai->friend_startingMove();
+			return answer();
+		}
 		const Weapon *weapon = obj->getCurrentWeapon();
 		const Bool runsAway = goalObj != nullptr && !insideMinimumRange( weapon, obj, goalObj )
 			&& targetRunsAway( obj, goalObj );
@@ -3757,6 +3788,25 @@ public:
 		const Coord3D *at = position ? getMachineGoalPosition() : target ? target->getPosition() : nullptr;
 		if ( at == nullptr )
 			return STATE_CONTINUE;
+		AIUpdateInterface *ai = obj->getAI();
+		const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+		if ( root != nullptr && root->getMode() == 16 && RA3Mover::wingsOn( obj ) )
+		{
+			// Uprising GunshipJetAttackObjectStateMachine (0x82CE30 -> 91 AIGunshipAimFireAtObjectState 0x81FCB0 -> 0x71FDC0):
+			// clear hover/move goal and update winged hold center to target every frame so maintainCurrentPositionWings
+			// orbits clockwise at CirclingRadius (290) keeping 270d broadside turrets and nose cannon in range.
+			obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ) );
+			if ( JetAIUpdate *jet = ai->getJetAIUpdate() )
+				jet->ra3SetHover( FALSE, nullptr );
+			ai->setLocomotorGoalNone();
+			if ( Locomotor *loco = ai->getCurLocomotor() )
+			{
+				Coord3D orbitCenter = *at;
+				orbitCenter.z = obj->getPosition()->z;
+				loco->ra3SetMaintainPos( orbitCenter );
+			}
+			return STATE_CONTINUE;
+		}
 		Real tolerance = 0.0f, turnBy = 0.0f;
 		const Bool turning = aimTurn( this, at, &tolerance, &turnBy, position );
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ), turning );
@@ -4037,7 +4087,7 @@ const SageFsm::MachineDef *attackChild( Int mode, Int slot, const Object *target
 		case 0: case 3: case 5: case 6: case 7: case 8: case 9: case 10: case 12:
 			return slot == ATTACK_OBJECT_SLOT ? &ATTACK_OBJECT_MACHINE
 				: slot == FORCE_ATTACK_SLOT ? &FORCE_ATTACK_OBJECT_MACHINE : &ATTACK_POSITION_MACHINE;
-		case 1: case 2: case 4: case 13: case 14: case 15:
+		case 1: case 2: case 4: case 13: case 14: case 15: case 16:
 			return aircraftNative( mode ) ? aircraftAttackChild( mode, slot, target ) : nullptr;
 		default:
 			return nullptr;
@@ -8586,11 +8636,60 @@ const SageFsm::StateDef DIVE_ATTACK_ROWS[] =
 	{ 2001, "AIMoveToFollowThroughState",  &makeMoveToGoal,       0, 85, AIR_FAILURE, DIVE_CONDS, 2, &FOLLOW_THROUGH_MACHINE, 0 },
 };
 const SageFsm::MachineDef DIVE_ATTACK_MACHINE = AIR_MACHINE( "JetDiveAttackAircraftStateMachine", 0x8118F0, DIVE_ATTACK_ROWS );
+
+/// Uprising GunshipJetAIStateMachine attack children (mode 16: 0x82CE30 GunshipJetAttackObjectStateMachine,
+/// 0x82CF90 GunshipJetAttackPositionStateMachine): 1002 take off -> 1 move to clockwise tangent orbit point -> 91/92 orbit and fire.
+const SageFsm::CondDef GUNSHIP_MOVE_CONDS[] =
+{
+	{ &attackTargetGone,          AIR_FAILURE, 0, "target gone (81BBC0)" },
+	{ &attackNotAllowed,          AIR_FAILURE, 0, "may not attack (7FF920)" },
+};
+const SageFsm::CondDef GUNSHIP_AIM_CONDS[] =
+{
+	{ &attackTargetGone,          AIR_FAILURE, 0, "target gone (81BBC0)" },
+	{ &attackRelationshipChanged, AIR_FAILURE, 0, "relationship changed (7FF960)" },
+	{ &attackNotAllowed,          AIR_FAILURE, 0, "may not attack (7FF920)" },
+};
+const SageFsm::CondDef GUNSHIP_FORCE_CONDS[] =
+{
+	{ &attackTargetGone,          AIR_FAILURE, 0, "target gone (81BBC0)" },
+	{ &forceAttackNotAllowed,     AIR_FAILURE, 0, "may not attack (7F2320)" },
+};
+const SageFsm::StateDef GUNSHIP_ATTACK_OBJECT_ROWS[] =
+{
+	{ 1002, "UnitAITakeOffState",               &makeHostedJet,    TAKE_OFF,   1,           AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 1,    "AIGunshipMoveToAttackObjectState", &makeMoveToAttack, AIM_OBJECT, 91,          AIR_FAILURE, GUNSHIP_MOVE_CONDS, 2,
+		&MOVE_TO_ATTACK_OBJECT_MACHINE, 0 },
+	{ 91,   "AIGunshipAimFireAtObjectState",    &makeAimFire,      AIM_OBJECT, AIR_SUCCESS, AIR_FAILURE, GUNSHIP_AIM_CONDS, 3, nullptr, 0 },
+};
+const SageFsm::StateDef GUNSHIP_FORCE_ATTACK_ROWS[] =
+{
+	{ 1002, "UnitAITakeOffState",               &makeHostedJet,    TAKE_OFF,         1,           AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 1,    "AIGunshipMoveToAttackObjectState", &makeMoveToAttack, AIM_FORCE_OBJECT, 91,          AIR_FAILURE, GUNSHIP_FORCE_CONDS, 2,
+		&MOVE_TO_ATTACK_OBJECT_MACHINE, 0 },
+	{ 91,   "AIGunshipAimFireAtObjectState",    &makeAimFire,      AIM_FORCE_OBJECT, AIR_SUCCESS, AIR_FAILURE, GUNSHIP_FORCE_CONDS, 2, nullptr, 0 },
+};
+const SageFsm::StateDef GUNSHIP_ATTACK_POSITION_ROWS[] =
+{
+	{ 1002, "UnitAITakeOffState",                 &makeHostedJet,    TAKE_OFF,     1,           AIR_FAILURE, nullptr, 0, nullptr, 0 },
+	{ 1,    "AIGunshipMoveToAttackPositionState", &makeMoveToAttack, AIM_POSITION, 92,          AIR_FAILURE, nullptr, 0,
+		&MOVE_TO_ATTACK_POSITION_MACHINE, 0 },
+	{ 92,   "AIGunshipAimFireAtPositionState",    &makeAimFire,      AIM_POSITION, AIR_SUCCESS, AIR_FAILURE, nullptr, 0, nullptr, 0 },
+};
+const SageFsm::MachineDef GUNSHIP_ATTACK_OBJECT_MACHINE =
+	AIR_MACHINE( "GunshipJetAttackObjectStateMachine", 0x82CE30, GUNSHIP_ATTACK_OBJECT_ROWS );
+const SageFsm::MachineDef GUNSHIP_FORCE_ATTACK_MACHINE =
+	AIR_MACHINE( "GunshipJetAttackObjectStateMachine", 0x82CE30, GUNSHIP_FORCE_ATTACK_ROWS );
+const SageFsm::MachineDef GUNSHIP_ATTACK_POSITION_MACHINE =
+	AIR_MACHINE( "GunshipJetAttackPositionStateMachine", 0x82CF90, GUNSHIP_ATTACK_POSITION_ROWS );
 #undef AIR_MACHINE
 
 /// (F10) the aircraft's factories of the attack children (attackChild, the main machines' +0x50 / +0x54 / +0x58)
 const SageFsm::MachineDef *aircraftAttackChild( Int mode, Int slot, const Object *target )
 {
+	if ( mode == 16 )
+		return slot == ATTACK_OBJECT_SLOT ? &GUNSHIP_ATTACK_OBJECT_MACHINE
+			: slot == FORCE_ATTACK_SLOT ? &GUNSHIP_FORCE_ATTACK_MACHINE : &GUNSHIP_ATTACK_POSITION_MACHINE;
 	if ( mode == 15 )
 		return &DIVE_ATTACK_MACHINE;
 	if ( mode == 4 || mode == 14 )
@@ -9914,7 +10013,7 @@ const SageFsm::MachineDef *aircraftRoot( Int mode )
 		return &ROOT;
 	if ( !aircraftNative( mode ) )
 		return nullptr;
-	return mode == 14 ? &s_airRoot[AIR_STRAFE] : ( mode == 4 || mode == 15 ) ? &s_airRoot[AIR_JET] : &s_airRoot[AIR_HELI];
+	return mode == 14 ? &s_airRoot[AIR_STRAFE] : ( mode == 4 || mode == 15 || mode == 16 ) ? &s_airRoot[AIR_JET] : &s_airRoot[AIR_HELI];
 }
 
 const SageFsm::GameTable s_ra3Table =
@@ -9924,11 +10023,12 @@ const SageFsm::GameTable s_ra3Table =
 	"Red Alert 3 / Uprising (F1: Idle, Busy, Dead native; M3: MoveOutOfTheWay native; F2: MoveToGoal, the paths native in mode 7)",
 	{
 		// (F2 part 2) 3 HordeAIStateMachine is built over 7's 810BD0 (80F5F0): the same move rows
-		// (F10) the aircraft's: aircraftRoot (1 / 2 / 13 helicopters, 4 / 15 jets, 14 strafing runs)
+		// (F10) the aircraft's: aircraftRoot (1 / 2 / 13 helicopters, 4 / 15 / 16 jets and gunships, 14 strafing runs)
 		// (S-D) 5 / 6: the structures' own roots (buildStructureRoots; GGC_RA3_STRUCT_ROOT_OLD=1: ROOT's rows)
 		// OpenCNC (rules 4, M4) 8: the ore mine's own root (buildOreNodeRoot; GGC_RA3_ORENODE_OLD=1: ROOT's rows)
 		&ROOT, aircraftRoot( 1 ), aircraftRoot( 2 ), &UNIT_ROOT, aircraftRoot( 4 ), &OFFENSIVE_STRUCTURE_ROOT, &STRUCTURE_ROOT, &UNIT_ROOT,
 		&ORE_NODE_ROOT, &s_oreMinerRoot, &s_oreMinerRoot, &ROOT, &s_disguiseRoot, aircraftRoot( 13 ), aircraftRoot( 14 ), aircraftRoot( 15 ),	// (12: round 24 D (c))
+		aircraftRoot( 16 ),
 	},
 	&ROOT,															// (no StateMachine given: RA3StateMachine all the same)
 	( 1u << SageFsm::SITE_UNIT ) | ( minerOld() ? 0u : 1u << SageFsm::SITE_SUPPLY_TRUCK )	// (F11: the miners)

@@ -272,10 +272,12 @@ const RA3SuppressionData &ra3SuppressionData(const ThingTemplate *t)
 	RA3SuppressionData &d = s_ra3Data[t];
 	d = RA3SuppressionData();
 	d.name = t->getName();
-	if (TheSageAssetManager == nullptr)
+	SageAssetManager *mgr = SageAssetManager::forEngineName(t->getName().str());
+	if (mgr == nullptr)
 		return d;
-	Sage::AssetDatabase &db = TheSageAssetManager->database();
-	const Sage::Asset *listed = TheSageAssetManager->find("GameObject", t->getName().str());
+	Sage::ScopedGame sg(mgr->game());
+	Sage::AssetDatabase &db = mgr->database();
+	const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str());
 	const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
 	if (go == nullptr || !db.ensureData(go))
 		return d;
@@ -288,7 +290,7 @@ const RA3SuppressionData &ra3SuppressionData(const ThingTemplate *t)
 			d.suppressability = m.getFloat("Suppressability", 0.0f);
 			d.duration = (UnsignedInt)(Int)(m.getFloat("SuppressionDuration", 3.0f) * 15.0f);
 			if (const Sage::Asset *am = m.getRef("AttributeModifierSuppressed"))
-				d.modifier = am->instanceName();
+				d.modifier = Sage::modifierName(am->instanceName()).c_str();
 			break;
 		}
 	return d;

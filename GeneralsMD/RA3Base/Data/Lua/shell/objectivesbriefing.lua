@@ -49,6 +49,10 @@ local DIFFICULTY_KEYS = { "$EASYDIFFICULTY", "$MEDIUMDIFFICULTY", "$HARDDIFFICUL
 
 local s = nil
 
+local function pureUprising()
+  return game.uprisingMode and game.uprisingMode() == "pure"
+end
+
 local function fetchText(key)
   local clean = (key or ""):gsub("^%$", "")
   return ui.string(clean) or ui.string("APT:" .. clean) or clean
@@ -56,7 +60,9 @@ end
 
 local function normalizeSide(raw)
   local low = tostring(raw or ""):lower()
-  if low:find("allies", 1, true) or low:find("allied", 1, true) then
+  if low:find("yuriko", 1, true) then
+    return "Yuriko"
+  elseif low:find("allies", 1, true) or low:find("allied", 1, true) then
     return "Allies"
   elseif low:find("japan", 1, true) or low:find("empire", 1, true) or low:find("rising", 1, true) then
     return "Japan"
@@ -367,15 +373,85 @@ function objectivesbriefing.replayMap()
   return true
 end
 
+local function briefingTrackForSide(side)
+  return (pureUprising() and side == "Yuriko") and "YurikoBriefingTrack" or "BriefingTrack"
+end
+
+local function stopIntroPlayback()
+  if not s or not s.introPlaying then
+    return false
+  end
+  s.introPlaying = false
+  if game.stopMovie then
+    game.stopMovie()
+  end
+  if s.introClip and s.introClip.alive then
+    s.introClip.surface = nil
+    s.introClip.visible = false
+  end
+  if s.introSavedVis and s.screen and s.screen.alive then
+    for _, child in ipairs(s.screen:children()) do
+      local was = s.introSavedVis[child.id]
+      if was ~= nil then
+        child.visible = was
+      end
+    end
+  end
+  s.introSavedVis = nil
+  game.music(briefingTrackForSide(s.faction))
+  return true
+end
+
+local function tryStartIntroPlayback()
+  if not s or not s.introClip or not game.playMovie then
+    return false
+  end
+  local files = (s.missionData and s.missionData.introMovieFiles) or {}
+  local started = false
+  for _, fn in ipairs(files) do
+    if fn and fn ~= "" and game.playMovie(fn) then
+      started = true
+      break
+    end
+  end
+  if not started then
+    return false
+  end
+  s.introSavedVis = {}
+  for _, child in ipairs(s.screen:children()) do
+    if child.id ~= s.introClip.id then
+      s.introSavedVis[child.id] = child.visible
+      child.visible = false
+    end
+  end
+  game.music("")
+  s.introClip.x, s.introClip.y = 0, 0
+  s.introClip.scaleX, s.introClip.scaleY = 13.65, 7.68
+  s.introClip.alpha = 1
+  s.introClip.color = 0xFFFFFF
+  s.introClip.imageFits = false
+  s.introClip.visible = true
+  s.introClip.surface = "movie"
+  s.introPlaying = true
+  return true
+end
+
 function objectivesbriefing.back()
   if not s then
     return false
+  end
+  if s.introPlaying then
+    stopIntroPlayback()
+    return true
   end
   local shell = require("shell.shell")
   if shell.busy() then
     return false
   end
   stopLastVo()
+  if pureUprising() then
+    return shell.go(s.from or "main")
+  end
   s.goingBackToBriefing = true
   return shell.go("missionbriefing", {
     faction = s.faction,
@@ -431,6 +507,7 @@ function objectivesbriefing.onShow(screen, args)
 
   s = {
     screen = screen,
+    from = args.from or "main",
     faction = side,
     mission = idx,
     difficulty = diff,
@@ -444,6 +521,8 @@ function objectivesbriefing.onShow(screen, args)
     lastVoPlayed = nil,
     subtitleVisible = false,
     subtitleText = nil,
+    introPlaying = false,
+    introSavedVis = nil,
     launched = false,
     goingBackToBriefing = false,
     panelChat = screen:child("panelChat"),
@@ -455,6 +534,30 @@ function objectivesbriefing.onShow(screen, args)
     subtitleMC = screen:child("subtitleMC"),
     buttons = {},
   }
+
+  -- Uprising Yuriko campaign uses chapter header tokens ($CHAPTER_BRIEFING, $CHAPTER_OBJECTIVE_PANEL_TITLE, $CHAPTER_DIFFICULTY)
+  if pureUprising() and side == "Yuriko" then
+    local mcTitle = screen:child("mcTitle")
+    if mcTitle then
+      local chTitle = fetchText("CHAPTER_BRIEFING")
+      local tTF = mcTitle:child("titleTF")
+      local sTF = mcTitle:child("shadowTF")
+      if tTF and tTF.kind == "text" then
+        tTF.text = chTitle .. "&Outline"
+      end
+      if sTF and sTF.kind == "text" then
+        sTF.text = chTitle
+      end
+    end
+    local tfObjHeader = screen:child("tfObjectiveTitle")
+    if tfObjHeader and tfObjHeader.kind == "text" then
+      tfObjHeader.text = fetchText("CHAPTER_OBJECTIVE_PANEL_TITLE")
+    end
+    local tfDiffHeader = screen:child("tfDifficultyTitle")
+    if tfDiffHeader and tfDiffHeader.kind == "text" then
+      tfDiffHeader.text = fetchText("CHAPTER_DIFFICULTY")
+    end
+  end
 
   if s.panelChat then
     s.panelChat.visible = false
@@ -472,25 +575,28 @@ function objectivesbriefing.onShow(screen, args)
     s.subtitleMC:gotoAndStop("_init")
   end
 
-  -- Top tabs (Objectives vs Co-Commander)
-  s.tabGroup = radio.group(function(_, picked)
-    if picked == s.tabRight then
-      applyTab("commander")
-    else
-      applyTab("objectives")
-    end
-  end)
-  s.tabLeft = s.tabGroup:add(screen:child("radTopLeft"))
-  s.tabRight = s.tabGroup:add(screen:child("radTopRight"))
+  -- Top tabs (Objectives vs Co-Commander; absent in Uprising single-player fes_m_objectivesBriefing)
+  if screen:child("radTopLeft") or screen:child("radTopRight") then
+    s.tabGroup = radio.group(function(_, picked)
+      if picked == s.tabRight then
+        applyTab("commander")
+      else
+        applyTab("objectives")
+      end
+    end)
+    s.tabLeft = s.tabGroup:add(screen:child("radTopLeft"))
+    s.tabRight = s.tabGroup:add(screen:child("radTopRight"))
+  end
 
-  -- Left tactical map panel
-  if s.panelMap then
-    local tfName = s.panelMap:child("tfMissionName")
+  -- Left tactical map panel (nested inside panelMap in RA3, placed directly on screen root in Uprising)
+  local mapHost = s.panelMap or screen
+  if mapHost then
+    local tfName = mapHost:child("tfMissionName")
     if tfName and tfName.kind == "text" then
       local mTitle = (mv and (mv.shortDisplayName or mv.displayName)) or ""
       tfName.text = mTitle
     end
-    s.mcMapClip = s.panelMap:child("mcMapClip")
+    s.mcMapClip = mapHost:child("mcMapClip")
     if s.mcMapClip and mv and mv.briefingFLA and mv.briefingFLA ~= "" then
       local ok = s.mcMapClip:loadMovie(mv.briefingFLA)
       s.mapLoaded = ok and true or false
@@ -507,21 +613,30 @@ function objectivesbriefing.onShow(screen, args)
         processMapCues()
       end
     end
-    s.buttons.replayMap = button.make(s.panelMap:child("btnReplayMap"), "$REPLAY_BRIEFING", objectivesbriefing.replayMap, {
+    local replayHolder = mapHost:child("btnReplayMap")
+    s.buttons.replayMap = button.make(replayHolder, "$REPLAY_BRIEFING", objectivesbriefing.replayMap, {
       content = "fes_m_objectivesbriefing:play_buttonContentMC",
     })
+    if replayHolder and side == "Yuriko" and #s.mapCues == 0 and (not s.mcMapClip or (s.mcMapClip.frames or 1) <= 1) then
+      replayHolder.visible = false
+    end
   end
 
-  -- Summary / Objectives list
-  if s.panelSummary then
-    local objClip = s.panelSummary:child("objectiveList")
-    local objBar = scrollbar.new(s.panelSummary:child("objectiveListScrollBar"))
-    s.objectiveList = objClip and listbox.new(objClip, {
+  -- Summary / Objectives list (nested inside panelSummary in RA3, placed directly on screen root in Uprising)
+  local summaryHost = s.panelSummary or screen
+  local objClip = summaryHost and summaryHost:child("objectiveList")
+  if objClip then
+    local objBar = scrollbar.new(summaryHost:child("objectiveListScrollBar"))
+    local objParams = objClip:params() or {}
+    local paramEntries = tonumber(objParams.m_numEntries) or 0
+    local objEntries = (paramEntries >= 6 and paramEntries) or (s.panelSummary and OBJ_ENTRIES or 17)
+    local objHeight = s.panelSummary and OBJ_RENDER_HEIGHT or (objEntries * OBJ_ENTRY_HEIGHT + 4)
+    s.objectiveList = listbox.new(objClip, {
       columns = { { width = OBJ_WIDTH, left = OBJ_LEFT, right = OBJ_RIGHT, fontSize = OBJ_FONT } },
       width = OBJ_RENDER_WIDTH,
-      height = OBJ_RENDER_HEIGHT,
+      height = objHeight,
       entryHeight = OBJ_ENTRY_HEIGHT,
-      entries = OBJ_ENTRIES,
+      entries = objEntries,
       padding = 0,
       margin = 2,
       background = true,
@@ -538,9 +653,10 @@ function objectivesbriefing.onShow(screen, args)
       end
       local lines = {}
       local objs = (mv and mv.objectives) or {}
+      local unnumberedOverview = (side == "Yuriko" and #objs == 1)
       for i, objText in ipairs(objs) do
-        local numbered = string.format("%d. %s", i, objText)
-        for _, ln in ipairs(wrapLines(numbered, OBJ_WIDTH, OBJ_FONT)) do
+        local formatted = unnumberedOverview and tostring(objText) or string.format("%d. %s", i, objText)
+        for _, ln in ipairs(wrapLines(formatted, OBJ_WIDTH, OBJ_FONT)) do
           lines[#lines + 1] = ln
         end
       end
@@ -597,10 +713,11 @@ function objectivesbriefing.onShow(screen, args)
     end
   end
 
-  -- Difficulty drop-down
-  if s.panelDifficulty then
-    local ddHolder = s.panelDifficulty:child("ddDifficulty")
-    s.ddDifficulty = ddHolder and dropdown.new(ddHolder, {
+  -- Difficulty drop-down (nested inside panelDifficulty in RA3, placed directly on screen root in Uprising)
+  local diffHost = s.panelDifficulty or screen
+  local ddHolder = diffHost and diffHost:child("ddDifficulty")
+  if ddHolder then
+    s.ddDifficulty = dropdown.new(ddHolder, {
       onChange = function(_, _, val)
         applyDifficulty(val)
       end,
@@ -646,17 +763,44 @@ function objectivesbriefing.onShow(screen, args)
   s.buttons.play = button.make(screen:child("btnPlay"), "$PLAY", objectivesbriefing.play)
 
   applyTab(args.tab or "objectives")
-  game.music("BriefingTrack")
+  game.music(briefingTrackForSide(side))
+
+  if pureUprising() and args.playIntro then
+    s.introClip = screen:attach("fe_components:MovieComponentSymbol", "introMovieClip", 20000)
+                  or screen:attach("std_mousescrollinglistbox:ScrollingListboxSizer", "introMovieClip", 20000)
+    if s.introClip then
+      s.introClip.visible = false
+      s.introClip:on("press", function()
+        if s and s.introPlaying then
+          stopIntroPlayback()
+        end
+      end)
+      tryStartIntroPlayback()
+    end
+  end
 end
 
 function objectivesbriefing.onUpdate(screen, ms)
   if not s then
     return
   end
+  if s.introPlaying then
+    local m = game.movie and game.movie()
+    if not (m and m.playing) then
+      stopIntroPlayback()
+    end
+    return
+  end
   processMapCues()
 end
 
 function objectivesbriefing.onKey(screen, key, down, repeated)
+  if s and s.introPlaying then
+    if down and not repeated and (key == "ESC" or key == "SPACE" or key == "ENTER" or key == "NUMPADENTER") then
+      stopIntroPlayback()
+    end
+    return true
+  end
   if s and s.ddDifficulty and s.ddDifficulty:isOpen() and key == "ESC" then
     if down and not repeated then
       s.ddDifficulty:close()
@@ -679,6 +823,9 @@ end
 
 function objectivesbriefing.onHide(screen)
   if s then
+    if s.introPlaying and game.stopMovie then
+      game.stopMovie()
+    end
     stopLastVo()
     if s.ddDifficulty then
       s.ddDifficulty:close(true)

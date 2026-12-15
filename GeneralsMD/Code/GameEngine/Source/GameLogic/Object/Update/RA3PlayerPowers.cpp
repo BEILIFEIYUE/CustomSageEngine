@@ -3328,6 +3328,7 @@ void RA3LineSegmentDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_requiredStatus) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_filter) },
 		{ "NodeFX", INI::parseFXList, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_nodeFX) },
+		{ "Weapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_weapon) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -3389,7 +3390,9 @@ void RA3LineSegmentDamageUpdate::hurt()
 {
 	const RA3LineSegmentDamageUpdateModuleData *d = getRA3LineSegmentDamageUpdateModuleData();
 	Object *obj = getObject();
-	if (d->m_damage <= 0)
+	const Bool weaponOld = GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD")[0] == '1';
+	const WeaponTemplate *wt = !weaponOld ? d->m_weapon : nullptr;
+	if (wt == nullptr && d->m_damage <= 0)
 		return;
 	// who is on the line (each once), in the order the partition gives them, segment by segment
 	std::set<ObjectID> done;
@@ -3427,6 +3430,11 @@ void RA3LineSegmentDamageUpdate::hurt()
 	}
 	for (Object *o : victims)
 	{
+		if (wt != nullptr)
+		{
+			TheWeaponStore->createAndFireTempWeapon(wt, obj, o);
+			continue;
+		}
 		DamageInfo di;
 		di.in.m_damageType = d->m_damageType;
 		di.in.m_deathType = d->m_deathType;

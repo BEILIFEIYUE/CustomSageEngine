@@ -68,22 +68,30 @@ bool logBeams()
 	return on;
 }
 
+bool isRauDraw(const AsciiString &s)
+{
+	return TheRauAssetManager != nullptr && _strnicmp(s.str(), "RAU:", 4) == 0;
+}
+
 uint32_t idOf(const AsciiString &s)
 {
 	if (s.isEmpty())
 		return 0;
-	if (s.str()[0] == '#')
-		return (uint32_t)strtoul(s.str() + 1, nullptr, 16);
-	return Sage::instanceHash(s.str());
+	const char *p = _strnicmp(s.str(), "RAU:", 4) == 0 ? s.str() + 4 : s.str();
+	if (p[0] == '#')
+		return (uint32_t)strtoul(p + 1, nullptr, 16);
+	return Sage::instanceHash(p);
 }
 
 /// the RA3 GameObject's draw module this module stands for (invalid when it is not there)
 Sage::TokenObject drawModuleOf(const RA3ModelDrawModuleData *d, const Sage::Asset *&go)
 {
-	go = TheSageAssetManager && d->m_gameObject.isNotEmpty() ?
-	     TheSageAssetManager->find(Sage::hash("GameObject"), idOf(d->m_gameObject)) : nullptr;
+	SageAssetManager *mgr = isRauDraw(d->m_gameObject) ? TheRauAssetManager : TheSageAssetManager;
+	go = mgr && d->m_gameObject.isNotEmpty() ?
+	     mgr->find(Sage::hash("GameObject"), idOf(d->m_gameObject)) : nullptr;
 	if (!go || d->m_drawModule < 0)
 		return Sage::TokenObject();
+	Sage::ScopedGame sg(mgr->game());
 	const std::vector<Sage::TokenObject> draws = Sage::TokenObject::root(*go).list("Draws");
 	return d->m_drawModule < (Int)draws.size() ? draws[d->m_drawModule] : Sage::TokenObject();
 }
@@ -93,7 +101,7 @@ const Sage::Asset *referenceOf(const Sage::TokenObject &o, const char *field, co
 	if (const Sage::Asset *a = o.getRef(field))
 		return a;
 	const uint32_t h = o.getU32(field);
-	return h && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash(type), h) : nullptr;
+	return h ? SageAssetManager::findAny(Sage::hash(type), h) : nullptr;
 }
 
 /// the particle systems of a list of FXParticleSystemTemplate references
@@ -169,14 +177,19 @@ void readRule(const Sage::TokenObject &module, StatusRule &rule)
 		return;
 	const std::vector<uint32_t> need = v.getFlags("RequiredStatus", Sage::ObjectStatusWords);
 	const std::vector<uint32_t> forbid = v.getFlags("ForbiddenStatus", Sage::ObjectStatusWords);
-	for (size_t w = 0; w < need.size(); ++w)
-		for (int b = 0; b < 32; ++b)
-			if (need[w] >> b & 1)
-				rule.need.push_back((Int)(w * 32 + b));
-	for (size_t w = 0; w < forbid.size(); ++w)
-		for (int b = 0; b < 32; ++b)
-			if (forbid[w] >> b & 1)
-				rule.forbid.push_back((Int)(w * 32 + b));
+	for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
+		if (e->value >= 0)
+		{
+			const size_t w = (size_t)e->value / 32;
+			const uint32_t bit = 1u << (e->value % 32);
+			const Int canon = RA3WeaponStatuses::statusIndex(e->name);
+			if (canon < 0)
+				continue;
+			if (w < need.size() && (need[w] & bit))
+				rule.need.push_back(canon);
+			if (w < forbid.size() && (forbid[w] & bit))
+				rule.forbid.push_back(canon);
+		}
 	rule.any = !rule.need.empty() || !rule.forbid.empty();
 }
 
@@ -185,15 +198,18 @@ void readRule(const Sage::TokenObject &module, StatusRule &rule)
 bool statusNow(const StatusRule &rule, bool atStart, const Object *obj)
 {
 	static const bool once = getenv("GGC_RA3_BEAM_STATUS_ONCE") && getenv("GGC_RA3_BEAM_STATUS_ONCE")[0] == '1';
+	static const Int isFiringIdx = RA3WeaponStatuses::statusIndex("IS_FIRING_WEAPON");
 	if (!rule.any)
 		return true;
 	if (once || !obj || !TheGlobalData->m_ra3Only)
 		return atStart;
 	for (Int i : rule.need)
-		if (!RA3WeaponStatuses::isOn(obj, i))
+		if (!RA3WeaponStatuses::isOn(obj, i) &&
+		    !(i == isFiringIdx && (obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING))))
 			return false;
 	for (Int i : rule.forbid)
-		if (RA3WeaponStatuses::isOn(obj, i))
+		if (RA3WeaponStatuses::isOn(obj, i) ||
+		    (i == isFiringIdx && obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON)))
 			return false;
 	return true;
 }
@@ -322,7 +338,17 @@ struct LaserLook
 	// its SweepFXList (the blue sparks, FX_SOV_ElectroRay) goes off there every SweepFXTimeout
 	bool sweeping = false;
 	float sweepRadius = 0, sweepTimeout = 0;    // the timeout in seconds
+	float sweepAngle = 0;                       // Uprising SWEEP_FROM_SOURCE_ON_ANGLE angle (radians)
+	uint32_t sweepOptions = 1;                  // SweepingLaserOptions: 1=HORIZONTAL, 2=VERTICAL, 4=MOVE_BACK_AND_FORTH, 8=FROM_SOURCE_ON_ANGLE
 	uint32_t sweepFX = 0;                       // the FXList's instance id
+	// Uprising W3DStreamDraw / StreamDraw (Desolator toxin stream: Stream.fx parabolic 3D tube)
+	bool isStream = false;
+	bool streamAdditive = false;
+	float streamVelocity = 100.0f;
+	float streamArcHeight = 0.0625f;
+	float streamUVWorldSize = 100.0f;
+	int streamTubeSides = 4;
+	float streamTubeRadius = 1.5f;
 };
 
 struct Beam
@@ -351,15 +377,31 @@ struct LaserRuntime
 
 void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 {
+	Sage::ScopedGame sg(isRauDraw(d->m_gameObject) ? Sage::Game::Uprising : Sage::currentGame());
 	const Sage::Asset *go = nullptr;
 	const Sage::TokenObject m = drawModuleOf(d, go);
 	if (!m.valid())
 		return;
 	look.valid = statusAllows(Sage::TokenObject::root(*go), m);
 	readRule(m, look.rule);
-	look.laserStateId = m.getInt("LaserStateID", 0);
+	look.isStream = m.isType("W3DStreamDraw") || m.isType("StreamDraw");
+	look.laserStateId = m.getInt(look.isStream ? "StreamStateID" : "LaserStateID", 0);
 	look.weaponSlotId = m.has("WeaponSlotID") ? m.getInt("WeaponSlotID", -1) : -1;
 	look.width = m.getFloat("LaserWidth", 5);
+	if (look.isStream)
+	{
+		look.effect = "Stream";
+		look.streamVelocity = m.getFloat("Velocity", 100.0f);
+		look.streamArcHeight = m.getFloat("ArcHeightFactor", 0.0625f);
+		look.streamUVWorldSize = m.getFloat("UVWorldSize", 100.0f);
+		look.streamTubeSides = std::max(3, std::min(12, (int)m.getInt("NumTubeSides", 4)));
+		look.streamTubeRadius = std::max(0.25f, m.getFloat("TubeRadius", 1.5f));
+		const Sage::TokenObject ps = m.object("ParticleSystems");
+		if (ps.valid())
+			particleList(ps, "ParticleSys", look.endSystems);
+		else
+			particleList(m, "ParticleSys", look.endSystems);
+	}
 	static const char *const TILE[2][4] = {
 		{"Texture1_UTile", "Texture1_VTile", "Texture1_UScrollRate", "Texture1_VScrollRate"},
 		{"Texture2_UTile", "Texture2_VTile", "Texture2_UScrollRate", "Texture2_VScrollRate"}};
@@ -376,6 +418,8 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 	const Sage::TokenObject fx = m.object("FXShader");
 	if (fx.valid())
 	{
+		if (look.isStream)
+			look.streamAdditive = (fx.getInt("TechniqueIndex", 0) & 1) != 0;
 		std::string shader = fx.getString("ShaderName");
 		const size_t dot = shader.rfind('.');
 		if (dot != std::string::npos)
@@ -419,9 +463,16 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 			}
 		}
 	}
-	// the LaserState of the same id: where the beam starts, what burns at its ends
+	// the LaserState / StreamState of the same id: where the beam starts, what burns at its ends
 	for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
 	{
+		if (look.isStream)
+		{
+			if (!(b.isType("StreamState") || b.isType("StreamStateModule")) || b.getInt("StreamId", 0) != look.laserStateId)
+				continue;
+			look.originBone = nameOrHash(b, "OriginBoneName");
+			break;
+		}
 		if (!(b.isType("LaserState") || b.isType("ConvergingLaserState") || b.isType("SweepingLaserState")) ||
 		    b.getInt("LaserId", 0) != look.laserStateId)
 			continue;
@@ -432,7 +483,10 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		{
 			look.sweeping = true;
 			look.sweepRadius = b.getFloat("Radius", 10);
+			look.sweepAngle = b.getFloat("Angle", 0);
 			look.sweepTimeout = b.getFloat("SweepFXTimeout", 0);
+			const std::vector<uint32_t> optBits = b.getFlags("SweepingLaserOptions", 1);
+			look.sweepOptions = !optBits.empty() && optBits[0] != 0 ? optBits[0] : 5u; // default HORIZONTAL | BACK_AND_FORTH if unset
 			if (const Sage::Asset *fx = referenceOf(b, "SweepFXList", "FXList"))
 				look.sweepFX = fx->instanceId;
 		}
@@ -494,14 +548,21 @@ bool weaponLights(const WeaponTemplate *w, Int laserId)
 	if (it != known.end())
 		return it->second;
 	bool lights = false;
-	std::string name = w->getName().str();
-	const Sage::Asset *a = TheSageAssetManager->find("WeaponTemplate", name.c_str());
-	const size_t bar = name.find('_');
-	if (!a && bar != std::string::npos)
-		a = TheSageAssetManager->find("WeaponTemplate", name.substr(bar + 1).c_str());
+	SageAssetManager *mgr = SageAssetManager::forEngineName(w->getName().str());
+	Sage::ScopedGame sg(mgr ? mgr->game() : Sage::currentGame());
+	const char *raw = Sage::stripDefinitionPrefix(w->getName().str());
+	const Sage::Asset *a = mgr ? mgr->find("WeaponTemplate", raw) : nullptr;
+	if (!a && mgr)
+	{
+		std::string name = w->getName().str();
+		const size_t bar = name.find('_');
+		if (bar != std::string::npos)
+			a = mgr->find("WeaponTemplate", name.substr(bar + 1).c_str());
+	}
 	if (a)
 		for (const Sage::TokenObject &n : Sage::TokenObject::root(*a).list("Nuggets"))
-			if (n.isType("ActivateLaserNugget") && n.getInt("LaserId", 0) == laserId)
+			if ((n.isType("ActivateLaserNugget") && n.getInt("LaserId", 0) == laserId) ||
+			    (n.isType("ActivateStreamNugget") && n.getInt("StreamId", 0) == laserId))
 				lights = true;
 	known[key] = lights;
 	return lights;
@@ -526,10 +587,136 @@ struct LaserVertex
 	float opacity;
 };
 
+struct StreamVertex
+{
+	float position[3];
+	float uv[2];
+	float normal[3];
+};
+
+bool drawStream(const LaserLook &look, const float from[3], const float to[3], float age, const RA3Render::View &view)
+{
+	RA3Render::EffectDraw fx;
+	const char *tech = look.streamAdditive ? "Additive" : "Multiply";
+	const char *techM = look.streamAdditive ? "Additive_M" : "Multiply_M";
+	if (!fx.begin(look.effect.c_str(), tech, view) && !fx.begin(look.effect.c_str(), techM, view))
+		return false;
+	fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+	const float scrollTime = -age * (look.streamVelocity / std::max(1.0f, look.streamUVWorldSize));
+	fx.set("Time", &scrollTime, 1);
+	for (int k = 0; k < 2; ++k)
+		if (look.texture[k])
+			fx.texture(k == 0 ? "Texture1" : "Texture2", RA3Render::assetTexture(look.texture[k]));
+	const float dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+	const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+	if (dist < 1e-3f)
+		return false;
+	const float arcPeak = dist * look.streamArcHeight * 4.0f;
+	const int segs = 16;
+	const int sides = std::max(3, std::min(12, look.streamTubeSides));
+	const int ringVerts = sides + 1;
+	static std::vector<StreamVertex> verts;
+	static std::vector<uint16_t> inds;
+	verts.resize((size_t)(segs + 1) * (size_t)ringVerts);
+	inds.resize((size_t)segs * (size_t)sides * 6u);
+	float accumLen = 0.0f;
+	float prevPt[3] = {from[0], from[1], from[2]};
+	for (int i = 0; i <= segs; ++i)
+	{
+		const float s = (float)i / (float)segs;
+		const float pt[3] = {
+			from[0] + dx * s,
+			from[1] + dy * s,
+			from[2] + dz * s + arcPeak * s * (1.0f - s)
+		};
+		if (i > 0)
+		{
+			const float sx = pt[0] - prevPt[0], sy = pt[1] - prevPt[1], sz = pt[2] - prevPt[2];
+			accumLen += sqrtf(sx * sx + sy * sy + sz * sz);
+			prevPt[0] = pt[0];
+			prevPt[1] = pt[1];
+			prevPt[2] = pt[2];
+		}
+		float tx = dx, ty = dy, tz = dz + arcPeak * (1.0f - 2.0f * s);
+		float tlen = sqrtf(tx * tx + ty * ty + tz * tz);
+		if (tlen < 1e-5f)
+		{
+			tx = 1.0f;
+			ty = 0.0f;
+			tz = 0.0f;
+			tlen = 1.0f;
+		}
+		tx /= tlen;
+		ty /= tlen;
+		tz /= tlen;
+		// Orthonormal basis (bx, by, bz) and (nx, ny, nz) perpendicular to tangent
+		float ux = 0.0f, uy = 0.0f, uz = 1.0f;
+		if (fabsf(tz) > 0.95f)
+		{
+			ux = 1.0f;
+			uz = 0.0f;
+		}
+		float bx = ty * uz - tz * uy, by = tz * ux - tx * uz, bz = tx * uy - ty * ux;
+		float blen = sqrtf(bx * bx + by * by + bz * bz);
+		if (blen < 1e-5f)
+			blen = 1.0f;
+		bx /= blen;
+		by /= blen;
+		bz /= blen;
+		const float nx = by * tz - bz * ty, ny = bz * tx - bx * tz, nz = bx * ty - by * tx;
+		// Taper slightly near muzzle so the stream emerges cleanly from FX_Squirt_01
+		const float rad = look.streamTubeRadius * (0.35f + 0.65f * std::min(1.0f, s * 4.0f));
+		const float uCoord = accumLen / std::max(1.0f, look.streamUVWorldSize);
+		for (int j = 0; j <= sides; ++j)
+		{
+			const float ang = (2.0f * 3.14159265f * (float)(j % sides)) / (float)sides;
+			const float ca = cosf(ang), sa = sinf(ang);
+			const float rnx = bx * ca + nx * sa;
+			const float rny = by * ca + ny * sa;
+			const float rnz = bz * ca + nz * sa;
+			StreamVertex &sv = verts[(size_t)i * (size_t)ringVerts + (size_t)j];
+			sv.position[0] = pt[0] + rnx * rad;
+			sv.position[1] = pt[1] + rny * rad;
+			sv.position[2] = pt[2] + rnz * rad;
+			sv.uv[0] = uCoord;
+			sv.uv[1] = (float)j / (float)sides;
+			sv.normal[0] = rnx;
+			sv.normal[1] = rny;
+			sv.normal[2] = rnz;
+		}
+	}
+	size_t idx = 0;
+	for (int i = 0; i < segs; ++i)
+	{
+		for (int j = 0; j < sides; ++j)
+		{
+			const uint16_t a = (uint16_t)(i * ringVerts + j);
+			const uint16_t b = (uint16_t)(a + 1);
+			const uint16_t c = (uint16_t)((i + 1) * ringVerts + j);
+			const uint16_t d = (uint16_t)(c + 1);
+			inds[idx++] = a;
+			inds[idx++] = c;
+			inds[idx++] = b;
+			inds[idx++] = b;
+			inds[idx++] = c;
+			inds[idx++] = d;
+		}
+	}
+	static const RA3Render::Attribute STREAM_ATTRIBUTES[] = {
+		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(StreamVertex, position)},
+		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(StreamVertex, uv)},
+		{"NORMAL0", VK8_ATTR_FLOAT3, offsetof(StreamVertex, normal)},
+	};
+	return fx.drawClient(STREAM_ATTRIBUTES, 3, sizeof(StreamVertex), verts.data(), (unsigned)verts.size(),
+	                     inds.data(), (unsigned)inds.size(), 2);
+}
+
 /// `age`: seconds since the beam lit; its textures scroll from there (U is clamped: an offset from the
 /// start of the game would leave the strip at the texture's edge)
 bool drawBeam(const LaserLook &look, const float from[3], const float to[3], float opacity, float age, const RA3Render::View &view)
 {
+	if (look.isStream)
+		return drawStream(look, from, to, age, view);
 	RA3Render::EffectDraw fx;
 	if (!fx.begin(look.effect.c_str(), "Default", view) && !fx.begin(look.effect.c_str(), "Default_M", view))
 		return false;
@@ -630,6 +817,7 @@ void readColor(const Sage::TokenObject &m, const char *field, float out[4])
 
 void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 {
+	Sage::ScopedGame sg(isRauDraw(d->m_gameObject) ? Sage::Game::Uprising : Sage::currentGame());
 	const Sage::Asset *go = nullptr;
 	const Sage::TokenObject m = drawModuleOf(d, go);
 	if (!m.valid())
@@ -795,9 +983,21 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	const Object *owner = getDrawable() ? getDrawable()->getObject() : nullptr;
 	if (!statusNow(r.look.rule, r.look.valid, owner) || (laserId >= 0 && laserId != r.look.laserStateId))
 		return;
-	// a weapon's beam (its LaserId) replaces the one before; a node's (-1: RA3ScatterUpdate, one to each target) is one more
+	// a weapon's beam (its LaserId) refreshes an active beam in place when already lit, or replaces an expired one;
+	// a node's (-1: RA3ScatterUpdate, one to each target) appends
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	if (laserId >= 0)
 	{
+		if (!r.beams.empty() && r.beams.back().on && now < r.beams.back().end)
+		{
+			Beam &b = r.beams.back();
+			b.wslot = wslot;
+			b.victim = victim;
+			b.target = target;
+			b.end = now + (frames ? frames : 1);
+			b.overShoot = overShoot;
+			return;
+		}
 		for (Beam &old : r.beams)
 			stopBeamSystems(old);
 		r.beams.clear();
@@ -808,10 +1008,11 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	b.wslot = wslot;
 	b.victim = victim;
 	b.target = target;
-	b.start = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	b.start = now;
 	b.end = b.start + (frames ? frames : 1);
 	b.overShoot = overShoot;
-	b.sweepBack = (((uint32_t)b.start * 2654435761u) ^ (owner ? (uint32_t)owner->getID() * 40503u : 0u)) >> 31 != 0;
+	b.sweepBack = (r.look.sweepOptions & 4u) != 0 &&
+	              ((((uint32_t)b.start * 2654435761u) ^ (owner ? (uint32_t)owner->getID() * 40503u : 0u)) >> 31 != 0);
 	if (logBeams())
 	{
 		fprintf(stderr, "[ra3beams] laser %d of %s (slot %d) lit for %u frames to %.0f %.0f %.0f\n", laserId,
@@ -982,16 +1183,39 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				}
 				else
 				{
-					const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-					const float len = sqrtf(dx * dx + dy * dy + dz * dz);
-					const float ux = len > 1e-4f ? dx / len : 1.0f, uy = len > 1e-4f ? dy / len : 0.0f;
 					const float span = (float)(b.end > b.start ? b.end - b.start : 1);
 					float q = (float)(b.end > now ? b.end - now : 0) / span;
 					if (b.sweepBack)
 						q = 1.0f - q;
-					const float k = r->look.sweepRadius * (2.0f * q - 1.0f);
-					to.x += uy * k;
-					to.y -= ux * k;
+					if ((r->look.sweepOptions & 8u) != 0)
+					{
+						// Uprising SWEEP_FROM_SOURCE_ON_ANGLE (0x7A7EEC): sweeps from source outward along owner's facing rotated by Angle
+						const Object *ownerObj = draw->getObject();
+						const float base = ownerObj ? ownerObj->getOrientation() : atan2f(to.y - from.y, to.x - from.x);
+						const float a = base + r->look.sweepAngle;
+						const float frac = 1.0f - q;
+						to.x = from.x + cosf(a) * (r->look.sweepRadius * frac);
+						to.y = from.y + sinf(a) * (r->look.sweepRadius * frac);
+					}
+					else if ((r->look.sweepOptions & 2u) != 0)
+					{
+						// Uprising SWEEP_VERTICAL (0x7A7D14): sweeps along horizontal line from target - dir*Radius to target + dir*Radius
+						const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+						const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+						const float ux = len > 1e-4f ? dx / len : 1.0f, uy = len > 1e-4f ? dy / len : 0.0f;
+						const float k = r->look.sweepRadius * (1.0f - 2.0f * q);
+						to.x += ux * k;
+						to.y += uy * k;
+					}
+					else
+					{
+						const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+						const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+						const float ux = len > 1e-4f ? dx / len : 1.0f, uy = len > 1e-4f ? dy / len : 0.0f;
+						const float k = r->look.sweepRadius * (2.0f * q - 1.0f);
+						to.x += uy * k;
+						to.y -= ux * k;
+					}
 				}
 				// (9.5.2: 0x7C3B30) its SweepFXList at the end now, on the first update and then every trunc(SweepFXTimeout x
 				// 15) + 1 of the original's (0.25 s: every 4, 8 of ours)

@@ -23,6 +23,7 @@
 
 #include "Common/SageAssetManager.h"
 
+#include "Common/ArchiveFile.h"
 #include "Common/ArchiveFileSystem.h"
 #include "Common/file.h"
 #include "Common/FileSystem.h"
@@ -40,9 +41,27 @@
 #include <string>
 
 SageAssetManager *TheSageAssetManager = nullptr;
+SageAssetManager *TheRauAssetManager = nullptr;
+
+namespace Sage
+{
+ScopedGame::ScopedGame(Game g) : m_prev(currentGame())
+{
+	if (g != m_prev)
+		selectGame(g);
+}
+
+ScopedGame::~ScopedGame()
+{
+	if (currentGame() != m_prev)
+		selectGame(m_prev);
+}
+} // namespace Sage
 
 namespace
 {
+SageAssetManager *g_mapManager = nullptr;
+
 // Messages go to the debug log and to stderr, so they are visible in release builds too
 // (build/claude-rungame.sh captures stderr).
 void say(const char *fmt, ...)
@@ -58,10 +77,21 @@ void say(const char *fmt, ...)
 }
 } // namespace
 
+File *SageAssetManager::Files::openPrivate(const std::string &path, Int access) const
+{
+	for (ArchiveFile *af : m_privateArchives)
+		if (af != nullptr)
+			if (File *f = af->openFile(path.c_str(), access))
+				return f;
+	return nullptr;
+}
+
 bool SageAssetManager::Files::read(const std::string &path, std::vector<uint8_t> &out)
 {
 	// streaming access reads straight from the archive instead of copying the file into RAM first
-	File *f = TheFileSystem->openFile(path.c_str(), File::READ | File::BINARY | File::STREAMING);
+	File *f = !m_privateArchives.empty()
+		? openPrivate(path, File::READ | File::BINARY | File::STREAMING)
+		: TheFileSystem->openFile(path.c_str(), File::READ | File::BINARY | File::STREAMING);
 	if (f == nullptr)
 		return false;
 	const Int size = f->size();
@@ -88,7 +118,9 @@ static File *openStreaming(const std::string &path)
 
 int64_t SageAssetManager::Files::size(const std::string &path)
 {
-	File *f = openStreaming(path);
+	File *f = !m_privateArchives.empty()
+		? openPrivate(path, File::READ | File::BINARY | File::STREAMING)
+		: openStreaming(path);
 	if (f == nullptr)
 		return -1;
 	const Int n = f->size();
@@ -114,7 +146,9 @@ bool SageAssetManager::Files::readRange(const std::string &path, uint64_t offset
 	}
 	if (!m_rangeFile)
 	{
-		m_rangeFile = openStreaming(path);
+		m_rangeFile = !m_privateArchives.empty()
+			? openPrivate(path, File::READ | File::BINARY | File::STREAMING)
+			: openStreaming(path);
 		m_rangePath = path;
 	}
 	File *f = m_rangeFile;
@@ -139,6 +173,107 @@ SageAssetManager::SageAssetManager() : m_db(m_files), m_mounted(0), m_gameStream
 
 SageAssetManager::~SageAssetManager()
 {
+	if (g_mapManager == this)
+		g_mapManager = nullptr;
+}
+
+Bool SageAssetManager::ownsStream(const Sage::AssetStream *stream) const
+{
+	if (!stream)
+		return FALSE;
+	for (const Sage::AssetStream *s : m_db.streams())
+		if (s == stream)
+			return TRUE;
+	return FALSE;
+}
+
+Bool SageAssetManager::hasOwnFile(const std::string &path) const
+{
+	if (!m_files.m_privateArchives.empty())
+	{
+		FileInfo info;
+		for (ArchiveFile *af : m_files.m_privateArchives)
+			if (af && af->getFileInfo(AsciiString(path.c_str()), &info))
+				return TRUE;
+		return FALSE;
+	}
+	if (TheLocalFileSystem && TheLocalFileSystem->doesFileExist(path.c_str()))
+		return TRUE;
+	if (!TheArchiveFileSystem)
+		return FALSE;
+	const AsciiString archive = TheArchiveFileSystem->getArchivePathForFile(AsciiString(path.c_str()));
+	return !archive.isEmpty() && m_archives.count(archive.str()) != 0;
+}
+
+bool SageAssetManager::activeIsRau()
+{
+	return TheRauAssetManager != nullptr && Sage::isDualRauMode() && Sage::currentGame() == Sage::Game::Uprising;
+}
+
+SageAssetManager *SageAssetManager::active()
+{
+	return activeIsRau() ? TheRauAssetManager : TheSageAssetManager;
+}
+
+SageAssetManager *SageAssetManager::forEngineName(const char *name)
+{
+	return (TheRauAssetManager != nullptr && Sage::isDualRauEngineName(name)) ? TheRauAssetManager : TheSageAssetManager;
+}
+
+Sage::Game SageAssetManager::gameForEngineName(const char *name)
+{
+	if (TheRauAssetManager != nullptr && Sage::isDualRauEngineName(name))
+		return Sage::Game::Uprising;
+	return TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame();
+}
+
+SageAssetManager *SageAssetManager::mapManager()
+{
+	return g_mapManager ? g_mapManager : TheSageAssetManager;
+}
+
+void SageAssetManager::setMapManager(SageAssetManager *mgr)
+{
+	g_mapManager = mgr;
+}
+
+SageAssetManager *SageAssetManager::ownerOf(const Sage::Asset *a)
+{
+	if (TheRauAssetManager && a && TheRauAssetManager->ownsStream(a->stream))
+		return TheRauAssetManager;
+	return TheSageAssetManager;
+}
+
+const Sage::Asset *SageAssetManager::findAny(UnsignedInt typeId, UnsignedInt instanceId, bool preferRau)
+{
+	SageAssetManager *first = (preferRau && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *second = (first == TheRauAssetManager) ? TheSageAssetManager : TheRauAssetManager;
+	if (first)
+		if (const Sage::Asset *a = first->find(typeId, instanceId))
+			return a;
+	if (g_mapManager && g_mapManager != first)
+		if (const Sage::Asset *a = g_mapManager->find(typeId, instanceId))
+			return a;
+	if (second)
+		if (const Sage::Asset *a = second->find(typeId, instanceId))
+			return a;
+	return nullptr;
+}
+
+const Sage::Asset *SageAssetManager::findAny(const char *typeName, const char *instanceName, bool preferRau)
+{
+	SageAssetManager *first = (preferRau && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *second = (first == TheRauAssetManager) ? TheSageAssetManager : TheRauAssetManager;
+	if (first)
+		if (const Sage::Asset *a = first->find(typeName, instanceName))
+			return a;
+	if (g_mapManager && g_mapManager != first)
+		if (const Sage::Asset *a = g_mapManager->find(typeName, instanceName))
+			return a;
+	if (second)
+		if (const Sage::Asset *a = second->find(typeName, instanceName))
+			return a;
+	return nullptr;
 }
 
 AsciiString SageAssetManager::installedLanguage(const AsciiString &gameDir)
@@ -173,7 +308,7 @@ AsciiString SageAssetManager::installedLanguage(const AsciiString &gameDir)
 	return AsciiString::TheEmptyString;
 }
 
-Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language)
+Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language, Bool dualSecondary)
 {
 	std::string skuDef = modSkuDef.str();
 	if (skuDef.empty())
@@ -192,9 +327,11 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		say("%s", m.c_str());
 	if (!sku.gameSkuDef.empty())
 		say("game: %s", sku.gameSkuDef.c_str());
+	m_game = sku.game;
 	// the game's enumeration numbers and asset layouts (Common/SageGame.h)
+	const Sage::Game prevGame = Sage::currentGame();
 	Sage::selectGame(sku.game);
-	say("data of %s", Sage::gameName(sku.game));
+	say("data of %s%s", Sage::gameName(sku.game), dualSecondary ? " (dual-load secondary)" : "");
 
 	// earlier archives take priority, so none of them overwrites what is already mounted
 	for (const std::string &a : sku.archives)
@@ -203,13 +340,20 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		{
 			++m_mounted;
 			m_archives.insert(a);
+			if (dualSecondary)
+				if (ArchiveFile *af = TheArchiveFileSystem->findLoadedArchive(a.c_str()))
+					m_files.m_privateArchives.push_back(af);
 		}
 		else
 			say("could not mount %s", a.c_str());
 	}
 	say("mounted %u of %u archives", static_cast<unsigned>(m_mounted), static_cast<unsigned>(sku.archives.size()));
 	if (m_mounted == 0)
+	{
+		if (dualSecondary)
+			Sage::selectGame(prevGame);
 		return FALSE;
+	}
 
 	Bool ok;
 	if (!modSkuDef.isEmpty())
@@ -221,11 +365,13 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		m_db.loadStream("data\\audio.manifest");
 		m_db.loadStream("data\\locale.manifest");   // the interface images of the language
 	}
-	if (ok && sku.game == Sage::Game::RedAlert3)
+	if (ok && sku.game == Sage::Game::RedAlert3 && !dualSecondary)
 		loadAdditionalMaps();
 	m_db.resolveReferences();
 	m_gameStreams = m_db.streamCount();
 	report();
+	if (dualSecondary)
+		Sage::selectGame(prevGame);
 	return ok;
 }
 
@@ -352,6 +498,9 @@ Bool SageAssetManager::gameObjectKindOf(const char *engineObjectName, const char
 {
 	if (!engineObjectName || !kind)
 		return FALSE;
+	if (this == TheSageAssetManager && TheRauAssetManager != nullptr && Sage::isDualRauEngineName(engineObjectName))
+		return TheRauAssetManager->gameObjectKindOf(engineObjectName, kind);
+	Sage::ScopedGame sg(m_game);
 	const std::string key = std::string(engineObjectName) + "|" + kind;
 	const auto it = m_kindOfs.find(key);
 	if (it != m_kindOfs.end())

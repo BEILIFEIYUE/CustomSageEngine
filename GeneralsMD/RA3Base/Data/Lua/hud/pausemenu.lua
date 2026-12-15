@@ -25,7 +25,9 @@ local SCREEN = "igm_pausemenu"
 local LINES = 6
 local MAP = { x = 224, y = 154, width = 440, height = 456 }	-- (the overview's frame: 222 .. 666, 150 .. 614)
 local FACTIONS = { Allies = "Allies", Soviet = "Soviet", Japan = "Japan", FactionAllies = "Allies",
-                   FactionSoviet = "Soviet", FactionJapan = "Japan" }
+                   FactionSoviet = "Soviet", FactionJapan = "Japan",
+                   RAUAllies = "Allies", RAUSoviet = "Soviet", RAUJapan = "Japan",
+                   FactionRAUAllies = "Allies", FactionRAUSoviet = "Soviet", FactionRAUJapan = "Japan" }
 
 local s = nil	-- while it is open
 
@@ -68,6 +70,10 @@ local function players(screen)
         local mute = line:child("muteButtonMC")
         if mute then
           mute:gotoAndStop(p.human and p.index ~= game.localPlayer() and "_up" or "_disabled")
+          local muteCross = mute:child("muteMC")
+          if muteCross then
+            muteCross.visible = p.muted == true
+          end
         end
       end
     end
@@ -255,6 +261,20 @@ function controller.onShow(screen)
   local tut = game.tutorial and game.tutorial() or nil
   local inTutorial = tut ~= nil and tut.active == true
   s = { screen = screen, buttons = {}, inTutorial = inTutorial, objectives = {}, objectiveLines = {}, selectedObjective = 0 }
+  -- Uprising splits the top/bottom red bars and $APT:InGamePause title into igm_pausemenushared
+  local bg = screen:child("backgroundMC")
+  if bg and bg.loadMovie then
+    bg:loadMovie("igm_pausemenushared")
+  end
+  -- Populate the map title text field ($MAP_NAME in RA3, $PauseMenu_mapName in Uprising, at y ~ 112.5)
+  local info = game.loadInfo and game.loadInfo() or nil
+  local mapName = (info and info.map and info.map ~= "" and info.map) or ""
+  for _, o in ipairs(screen:children()) do
+    if o.kind == "text" and ((o.y and o.y > 80) or o.text == "$PauseMenu_mapName" or o.text == "$MAP_NAME") then
+      o.text = mapName
+      break
+    end
+  end
   local campaign = screen:child("campaignMC")
   if campaign then
     campaign.visible = inTutorial

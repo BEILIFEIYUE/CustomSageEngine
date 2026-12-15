@@ -695,6 +695,7 @@ public:
 	std::vector<AsciiString> m_requiredStatus;
 	WeaponObjectFilter m_filter;
 	const FXList *m_nodeFX = nullptr;
+	const WeaponTemplate *m_weapon = nullptr;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

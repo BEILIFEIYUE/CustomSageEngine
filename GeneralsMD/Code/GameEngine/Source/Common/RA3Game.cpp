@@ -867,6 +867,41 @@ void importEvaEvents()
 		break;
 	}
 	say("announcements: %u (%u sounds by side); for the engine's:%s", events, sides, mapped.empty() ? " none" : mapped.c_str());
+	if (TheRauAssetManager != nullptr)
+	{
+		Sage::ScopedGame sg(TheRauAssetManager->game());
+		std::vector<std::string> rauNotes;
+		std::vector<Sage::EvaEventData> rauDefs = Sage::readEvaEvents(TheRauAssetManager->database(),
+			[](const char *type, uint32_t id) { return TheRauAssetManager->find(Sage::hash(type), id); }, &rauNotes);
+		unsigned rauEvents = 0, rauSides = 0;
+		for (const Sage::EvaEventData &e : rauDefs)
+		{
+			EvaCheckInfo *info = TheEva->findRA3Event(AsciiString(e.name.c_str()));
+			if (!info)
+			{
+				info = TheEva->newRA3Event(AsciiString(e.name.c_str()));
+				if (!info)
+					continue;
+				info->m_priority = std::max(0, e.priority) + 1;
+				info->m_framesBetweenChecks = frames(e.timeBetween);
+				info->m_framesToExpire = std::max(1u, frames(e.expiration));
+				info->m_framesQuiet = frames(e.quiet);
+				info->m_framesToWait = frames(e.wait);
+				for (const std::string &b : e.blocks)
+					info->m_ra3Blocks.push_back(AsciiString(b.c_str()));
+				++rauEvents;
+			}
+			for (const auto &ss : e.sideSounds)
+			{
+				EvaSideSounds side;
+				side.m_side = (std::string("RAU") + ss.first).c_str();
+				side.m_soundNames.push_back(AsciiString(ss.second.c_str()));
+				info->m_evaSideSounds.push_back(side);
+				++rauSides;
+			}
+		}
+		say("announcements (dual RAU): %u new events, %u RAU side sounds", rauEvents, rauSides);
+	}
 }
 
 /// (R5.12) a unit's sound by its kind: one of its named sounds (UnitSpecificSounds: VoiceSelectUnderFire,
@@ -5534,14 +5569,16 @@ void updateScenario()
 
 static std::vector<std::string> g_startingBuildings;   // Red Alert 3 mode: imported with the scenario's objects
 static std::vector<std::string> g_spellBooks;          // (R6.7) the objects that hold the players' powers, imported too
+static std::vector<std::string> g_rauStartingBuildings; // Dual RA3+RAU mode: Uprising starting buildings
+static std::vector<std::string> g_rauSpellBooks;        // Dual RA3+RAU mode: Uprising spell books
 static std::string g_aiData;                            // Red Alert 3 mode: its AIData block (importAIData)
 static std::string g_mouseIni;                          // (R10.1) Red Alert 3 mode: the mouse and its cursors (importMouse)
 static DWORD g_mapPrepared = 0;   // when the map's objects were imported (GetTickCount)
 
-static Sage::ImportOptions importOptions()
+static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetManager)
 {
 	Sage::ImportOptions opt;
-	opt.find = [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); };
+	opt.find = [mgr](const char *type, uint32_t id) { return mgr ? mgr->find(Sage::hash(type), id) : nullptr; };
 	opt.knowsKindOf = [](const char *n) { return KindOfMaskType::getSingleBitFromName(n) >= 0; };
 	opt.knowsModelCondition = [](const char *n) { return ModelConditionFlags::getSingleBitFromName(n) >= 0; };
 	// (bridges, commit 1) Red Alert 3's bridges (BridgeBuilder, the managed bodies) with the rules' "bridge" (set by
@@ -5566,11 +5603,12 @@ static Sage::ImportOptions importOptions()
 		TheGameText->fetch(label, &exists);
 		return exists != FALSE;
 	};
-	opt.all = [](const char *type)
+	opt.all = [mgr](const char *type)
 	{
 		std::vector<const Sage::Asset *> out;
-		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
-			out.push_back(TheSageAssetManager->find(a->typeId, a->instanceId));
+		if (mgr)
+			for (const Sage::Asset *a : mgr->database().all(Sage::hash(type)))
+				out.push_back(mgr->find(a->typeId, a->instanceId));
 		return out;
 	};
 	return opt;
@@ -5612,9 +5650,9 @@ void RA3Game::importCommands(bool all)
 /// imports one RA3 GameObject (and what it uses) as engine definitions; verbose: report it
 // OpenCNC (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) one projectile object alone (Sage::importProjectile: as a
 // weapon's ProjectileNugget makes it) and what it uses, loaded in importOne's order: the weapons' veteran projectiles, last (prepareMap)
-static bool importProjectileOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done)
+static bool importProjectileOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, SageAssetManager *mgr = TheSageAssetManager)
 {
-	const Sage::Asset *a = TheSageAssetManager->find("GameObject", name.c_str());
+	const Sage::Asset *a = mgr ? mgr->find("GameObject", name.c_str()) : nullptr;
 	Sage::ImportResult r;
 	if (!a || !Sage::importProjectile(*a, opt, done, r))
 	{
@@ -5639,9 +5677,9 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 
 // OpenCNC (rules 4 data, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1) one weapon alone (Sage::importWeapon) and what it
 // uses, loaded in importOne's order: the weapons the computer's power records name that no object made, last (prepareMap)
-static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done)
+static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, SageAssetManager *mgr = TheSageAssetManager)
 {
-	const Sage::Asset *a = TheSageAssetManager->find("WeaponTemplate", name.c_str());
+	const Sage::Asset *a = mgr ? mgr->find("WeaponTemplate", name.c_str()) : nullptr;
 	Sage::ImportResult r;
 	if (!a || !Sage::importWeapon(*a, opt, done, r))
 	{
@@ -5664,9 +5702,9 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	return true;
 }
 
-static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, bool verbose)
+static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, bool verbose, SageAssetManager *mgr = TheSageAssetManager)
 {
-	const Sage::Asset *a = TheSageAssetManager->find("GameObject", name.c_str());
+	const Sage::Asset *a = mgr ? mgr->find("GameObject", name.c_str()) : nullptr;
 	if (!a)
 	{
 		say("GameObject:%s not found", name.c_str());
@@ -5934,6 +5972,37 @@ void RA3Game::importGameData()
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
 	    TheGlobalData->m_MinLowEnergyProductionSpeed, TheGlobalData->m_MaxLowEnergyProductionSpeed, TheGlobalData->m_sellPercentage * 100);
+	if (TheRauAssetManager != nullptr)
+	{
+		Sage::ScopedGame sg(TheRauAssetManager->game());
+		Sage::GameDataIni rauGd;
+		Sage::writeGameDataIni(TheRauAssetManager->database(),
+		                       [](const char *type, uint32_t id) { return TheRauAssetManager->find(Sage::hash(type), id); }, rauGd);
+		for (const std::string &n : rauGd.notes)
+			say("game data (RAU): %s", n.c_str());
+		const char *rauPart = "sciences";
+		try
+		{
+			loadIni("RAU:sciences", rauGd.sciences);
+			rauPart = "playertemplates";
+			loadIni("RAU:playertemplates", rauGd.playerTemplates);
+			g_rauStartingBuildings = rauGd.startingBuildings;
+			g_rauSpellBooks = rauGd.spellBooks;
+			unsigned rauProtocols = 0;
+			for (size_t at = rauGd.sciences.find("Science "); at != std::string::npos; at = rauGd.sciences.find("Science ", at + 1))
+				++rauProtocols;
+			say("game data (dual RAU): %u secret protocols, %u starting buildings, %u spell books",
+			    rauProtocols, (unsigned)g_rauStartingBuildings.size(), (unsigned)g_rauSpellBooks.size());
+		}
+		catch (INIException &e)
+		{
+			say("game data (RAU): the engine did not accept the definitions (%s): %s", rauPart, e.mFailureMessage ? e.mFailureMessage : "?");
+		}
+		catch (...)
+		{
+			say("game data (RAU): the engine did not accept the definitions (%s)", rauPart);
+		}
+	}
 	// RA3_ATTRIBUTE_REPORT: every AttributeModifier, one "[ra3attribute] <JSON>" line each (R5.4)
 	if (getenv("RA3_ATTRIBUTE_REPORT"))
 	{
@@ -6046,6 +6115,41 @@ void RA3Game::importAudio()
 		return;
 	}
 	say("audio events: %u imported, %u names the engine already has, %u without sounds", events, kept, empty);
+	if (TheRauAssetManager != nullptr)
+	{
+		Sage::ScopedGame sg(TheRauAssetManager->game());
+		std::string rauIni;
+		unsigned rauEvents = 0, rauKept = 0, rauEmpty = 0;
+		for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
+			for (const Sage::Asset *a : TheRauAssetManager->database().all(Sage::hash(type)))
+			{
+				if (TheAudio->findAudioEventInfo(a->instanceName()))
+				{
+					++rauKept;
+					continue;
+				}
+				const std::string block = Sage::audioEventIni(*a);
+				if (block.empty())
+				{
+					++rauEmpty;
+					continue;
+				}
+				rauIni += block;
+				++rauEvents;
+			}
+		if (!rauIni.empty())
+		{
+			try
+			{
+				loadIni("RAU:audio", rauIni);
+				say("audio events (dual RAU): %u imported, %u shared with RA3, %u without sounds", rauEvents, rauKept, rauEmpty);
+			}
+			catch (...)
+			{
+				say("audio events (dual RAU): the engine did not accept the definitions");
+			}
+		}
+	}
 }
 
 void RA3Game::importEva()
@@ -6056,32 +6160,55 @@ void RA3Game::importEva()
 void RA3Game::importObjects()
 {
 	std::vector<std::string> names = spawnList();
+	std::vector<std::string> rauNames;
 	// Red Alert 3 mode: the factions' starting buildings, the players' spell books (R6.7)
 	for (const std::vector<std::string> *list : {&g_startingBuildings, &g_spellBooks})
 		for (const std::string &n : *list)
 			if (std::find(names.begin(), names.end(), n) == names.end())
 				names.push_back(n);
+	for (const std::vector<std::string> *list : {&g_rauStartingBuildings, &g_rauSpellBooks})
+		for (const std::string &n : *list)
+			if (std::find(rauNames.begin(), rauNames.end(), n) == rauNames.end())
+				rauNames.push_back(n);
 	// -ra3scenario: the GameObjects it spawns (engine templates are used as they are)
 	if (TheGlobalData && TheGlobalData->m_ra3Scenario.isNotEmpty() && !g_scn.loaded)
 	{
 		g_scn.loaded = loadScenario(TheGlobalData->m_ra3Scenario.str());
 		for (const std::string &n : scenarioObjects())
-			if (!findThing(n.c_str()) && std::find(names.begin(), names.end(), n) == names.end())
-				names.push_back(n);
+			if (!findThing(n.c_str()))
+			{
+				if (TheRauAssetManager != nullptr && Sage::isDualRauEngineName(n.c_str()))
+				{
+					const std::string raw = Sage::dataObjectName(n.c_str());
+					if (std::find(rauNames.begin(), rauNames.end(), raw) == rauNames.end())
+						rauNames.push_back(raw);
+				}
+				else if (std::find(names.begin(), names.end(), n) == names.end())
+					names.push_back(n);
+			}
 	}
 	const char *all = GGC_LOGIC_ENV("RA3_IMPORT_ALL");
-	if (names.empty() && !all)
+	if (names.empty() && rauNames.empty() && !all)
 		return;
 	if (!TheSageAssetManager)
 	{
 		say("-ra3spawn needs the RA3 data (-ra3game)");
 		return;
 	}
-	Sage::ImportOptions opt = importOptions();
+	Sage::ImportOptions opt = importOptions(TheSageAssetManager);
 	std::set<std::string> done;
 	for (const std::string &name : names)
-		if (importOne(name, opt, done, true))
+		if (importOne(name, opt, done, true, TheSageAssetManager))
 			g_imported.push_back(name);
+	if (TheRauAssetManager != nullptr && !rauNames.empty())
+	{
+		Sage::ScopedGame sg(TheRauAssetManager->game());
+		Sage::ImportOptions rauOpt = importOptions(TheRauAssetManager);
+		std::set<std::string> rauDone;
+		for (const std::string &name : rauNames)
+			if (importOne(name, rauOpt, rauDone, true, TheRauAssetManager))
+				g_imported.push_back(Sage::objectName(name));
+	}
 	// (0.4) RA3_IMPORT_ALL=1 (=dump: with the definitions not accepted): every GameObject of the game through the importer
 	// and the engine's INI, in name order; the ones the engine does not accept are reported with the part; then a
 	// summary (tests: with -ra3aidump <file>, the engine quits after it)
@@ -6122,14 +6249,26 @@ void RA3Game::loadMapAssets(const AsciiString &mapName)
 		folder.set(mapName.str(), (Int)(slash - mapName.str()));
 	else
 		folder = mapName;
-	TheSageAssetManager->loadMapStreams(folder);
+	std::string manifestPath = folder.str();
+	while (!manifestPath.empty() && (manifestPath.back() == '\\' || manifestPath.back() == '/'))
+		manifestPath.pop_back();
+	manifestPath += "\\map.manifest";
+	TheSageAssetManager->unloadMapStreams();
+	if (TheRauAssetManager)
+		TheRauAssetManager->unloadMapStreams();
+	SageAssetManager *mapMgr = TheSageAssetManager;
+	if (TheRauAssetManager && !TheSageAssetManager->hasOwnFile(manifestPath) && TheRauAssetManager->hasOwnFile(manifestPath))
+		mapMgr = TheRauAssetManager;
+	SageAssetManager::setMapManager(mapMgr);
+	Sage::ScopedGame sg(mapMgr->game());
+	mapMgr->loadMapStreams(folder);
 	// OpenCNC (T1): register any map-local audio/dialog/music events from the map stream (e.g. tutorial MT01_*..MT06_* voiceovers)
 	if (TheAudio)
 	{
 		std::string mapAudioIni;
 		unsigned added = 0;
 		for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
-			for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
+			for (const Sage::Asset *a : mapMgr->database().all(Sage::hash(type)))
 			{
 				if (TheAudio->findAudioEventInfo(a->instanceName()))
 					continue;
@@ -6159,6 +6298,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	if (!TheSageAssetManager || !TheGlobalData || !TheGlobalData->m_ra3Only)
 		return;
 	const DWORD start = GetTickCount();
+	SageAssetManager *mapMgr = SageAssetManager::mapManager();
 
 	// the kinds of objects the map places that the engine does not know yet, in a fixed order (the
 	// templates get their ids in this order, the same on every machine)
@@ -6166,30 +6306,37 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	for (MapObject *m = MapObject::getFirstMapObject(); m; m = m->getNext())
 		if (!m->isWaypoint() && !m->getThingTemplate() && m->getName().isNotEmpty())
 			wanted.insert(m->getName().str());
-	Sage::ImportOptions opt = importOptions();
-	std::set<std::string> done;
+	Sage::ImportOptions opt = importOptions(TheSageAssetManager);
+	Sage::ImportOptions rauOpt = TheRauAssetManager ? importOptions(TheRauAssetManager) : Sage::ImportOptions();
+	std::set<std::string> done, rauDone;
 	unsigned imported = 0, notFound = 0, failed = 0;
 	std::string missing;
 	// a map names its objects in any case ("CC_GRASS06"); the asset (and so the template) has its own
 	// spelling ("CC_Grass06")
 	std::map<std::string, std::string> spelling;
-	for (const std::string &name : wanted)
 	{
-		const Sage::Asset *a = TheSageAssetManager->find("GameObject", name.c_str());
-		if (!a)
+		Sage::ScopedGame sg(mapMgr->game());
+		Sage::ImportOptions &mOpt = (mapMgr == TheRauAssetManager) ? rauOpt : opt;
+		std::set<std::string> &mDone = (mapMgr == TheRauAssetManager) ? rauDone : done;
+		for (const std::string &name : wanted)
 		{
-			++notFound;
-			missing += " " + name;
-			continue;
+			const Sage::Asset *a = mapMgr->find("GameObject", name.c_str());
+			if (!a)
+			{
+				++notFound;
+				missing += " " + name;
+				continue;
+			}
+			const std::string own = a->instanceName();
+			const std::string engOwn = Sage::objectName(own);
+			spelling[name] = engOwn;
+			if (TheThingFactory->findTemplate(engOwn.c_str(), FALSE))
+				continue;
+			if (importOne(own, mOpt, mDone, false, mapMgr))
+				++imported;
+			else
+				++failed;
 		}
-		const std::string own = a->instanceName();
-		spelling[name] = own;
-		if (TheThingFactory->findTemplate(Sage::objectName(own).c_str(), FALSE))
-			continue;
-		if (importOne(own, opt, done, false))
-			++imported;
-		else
-			++failed;
 	}
 	// and give the map objects their templates
 	unsigned resolved = 0, unresolved = 0;
@@ -6197,8 +6344,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		if (!m->isWaypoint() && !m->getThingTemplate() && m->getName().isNotEmpty())
 		{
 			std::map<std::string, std::string>::const_iterator sp = spelling.find(m->getName().str());
-			// (0.5: the engine's name of the game's object)
-			const ThingTemplate *t = sp != spelling.end() ? TheThingFactory->findTemplate(Sage::objectName(sp->second).c_str(), FALSE) : nullptr;
+			const ThingTemplate *t = sp != spelling.end() ? TheThingFactory->findTemplate(sp->second.c_str(), FALSE) : nullptr;
 			if (t)
 			{
 				m->setThingTemplate(t);
@@ -6209,19 +6355,54 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		}
 	// (R6.9 (4)) a scenario's objects that only the map's streams have (the tech buildings this map does not place)
 	if (g_scn.loaded)
+	{
+		Sage::ScopedGame sg(mapMgr->game());
+		Sage::ImportOptions &mOpt = (mapMgr == TheRauAssetManager) ? rauOpt : opt;
+		std::set<std::string> &mDone = (mapMgr == TheRauAssetManager) ? rauDone : done;
 		for (const std::string &n : scenarioObjects())
-			if (!TheThingFactory->findTemplate(Sage::objectName(n).c_str(), FALSE) && TheSageAssetManager->find("GameObject", n.c_str()))
+		{
+			const std::string raw = Sage::dataObjectName(n.c_str());
+			if (!findThing(n.c_str()) && mapMgr->find("GameObject", raw.c_str()))
 			{
-				if (importOne(n, opt, done, true))
+				if (importOne(raw, mOpt, mDone, true, mapMgr))
 					++imported;
 				else
 					++failed;
 			}
+		}
+	}
+	auto importEngineSet = [&](const std::set<std::string> &engineNames, bool projectileOnly) -> unsigned
+	{
+		unsigned count = 0;
+		std::set<std::string> primaryRaw, rauRaw;
+		for (const std::string &eng : engineNames)
+		{
+			if (TheThingFactory->findTemplate(eng.c_str(), FALSE))
+				continue;
+			if (TheRauAssetManager && Sage::isDualRauEngineName(eng.c_str()))
+				rauRaw.insert(Sage::dataObjectName(eng.c_str()));
+			else
+				primaryRaw.insert(Sage::dataObjectName(eng.c_str()));
+		}
+		for (const std::string &n : primaryRaw)
+			if (TheSageAssetManager->find("GameObject", n.c_str()))
+				if (projectileOnly ? importProjectileOne(n, opt, done, TheSageAssetManager) : importOne(n, opt, done, false, TheSageAssetManager))
+					++count;
+		if (TheRauAssetManager && !rauRaw.empty())
+		{
+			Sage::ScopedGame sg(TheRauAssetManager->game());
+			for (const std::string &n : rauRaw)
+				if (TheRauAssetManager->find("GameObject", n.c_str()))
+					if (projectileOnly ? importProjectileOne(n, rauOpt, rauDone, TheRauAssetManager) : importOne(n, rauOpt, rauDone, false, TheRauAssetManager))
+						++count;
+		}
+		return count;
+	};
 	// (R11.3) the flag at a selected building's rally point (drawn only: hud/selection.lua), last (the others' template
 	// numbers stay as they were)
 	if (!TheThingFactory->findTemplate(Sage::objectName("RallyPointMarker").c_str(), FALSE) &&
 	    TheSageAssetManager->find("GameObject", "RallyPointMarker"))
-		importOne("RallyPointMarker", opt, done, false);
+		importOne("RallyPointMarker", opt, done, false, TheSageAssetManager);
 	// (rules 4, base package 1 / M-43) what the placement hints show (the AssistedPlacementInfoBehaviors' HintDisplayObjects not
 	// there yet: NeutralRefineryPlacementHint; drawn only, RA3PlacementAssist), last too; GGC_RA3_ASSIST_PLACE_OLD=1: not
 	if (!(GGC_LOGIC_ENV("GGC_RA3_ASSIST_PLACE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIST_PLACE_OLD")[0] == '1'))
@@ -6231,10 +6412,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 			if (const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(tt))
 				for (const DockUpdateModuleData::RA3HintObject &h : d->m_ra3PlacementHints)
 					if (h.displayObject.isNotEmpty() && h.displayObject != "-" && !TheThingFactory->findTemplate(h.displayObject, FALSE))
-						shown.insert(Sage::dataObjectName(h.displayObject.str()));
-		for (const std::string &n : shown)
-			if (TheSageAssetManager->find("GameObject", n.c_str()))
-				importOne(n, opt, done, false);
+						shown.insert(h.displayObject.str());
+		importEngineSet(shown, false);
 	}
 	// OpenCNC (rules 4 data, E48 11-27, M-31) the buildings' debris objects (RA3BuildingDestruction's RA3Debris: what a piece
 	// makes when it breaks) the engine has not got yet, last too: the others' template numbers stay as they were (the
@@ -6246,10 +6425,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
 			for (const AsciiString &n : RA3BuildingDestruction::debrisObjectsOf(tt))
 				if (!TheThingFactory->findTemplate(n, FALSE))
-					debris.insert(Sage::dataObjectName(n.str()));
-		for (const std::string &n : debris)
-			if (TheSageAssetManager->find("GameObject", n.c_str()))
-				importOne(n, opt, done, false);
+					debris.insert(n.str());
+		importEngineSet(debris, false);
 	}
 	// OpenCNC (rules 4 data, E82 11-29, MT-9) what the ore dumps make (RA3MonitorConditionUpdate's LaterObject: the Japanese
 	// miners' DroppedOrePile) that the engine has not got yet, last too, as the debris above (the others' template numbers stay).
@@ -6260,10 +6437,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
 			for (const AsciiString &n : RA3MonitorConditionUpdate::laterObjectsOf(tt))
 				if (!TheThingFactory->findTemplate(n, FALSE))
-					later.insert(Sage::dataObjectName(n.str()));
-		for (const std::string &n : later)
-			if (TheSageAssetManager->find("GameObject", n.c_str()))
-				importOne(n, opt, done, false);
+					later.insert(n.str());
+		importEngineSet(later, false);
 	}
 	// OpenCNC (rules 4 data, E128 12-01, OC-1) what the OCL nuggets kept for rules 4 make (RA3OrdersR4Only: the rising balloon)
 	// that the engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_OCL_MOVE_OLD=1:
@@ -6275,10 +6450,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		std::set<std::string> later;
 		for (const AsciiString &n : names)
 			if (!TheThingFactory->findTemplate(n, FALSE))
-				later.insert(Sage::dataObjectName(n.str()));
-		for (const std::string &n : later)
-			if (TheSageAssetManager->find("GameObject", n.c_str()))
-				importOne(n, opt, done, false);
+				later.insert(n.str());
+		importEngineSet(later, false);
 	}
 	// OpenCNC (rules 4 data, E146 12-04, r45 2.1) what the chrono stores put on what they store (RA3ChronoSpecialPower's RA3TargetMarker:
 	// the Chrono Swap's ChronoTargetMarker) that the engine has not got yet, last too, as the debris above (the others' template numbers
@@ -6290,10 +6463,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
 			for (const AsciiString &n : RA3ChronoSpecialPower::markerObjectsOf(tt))
 				if (!TheThingFactory->findTemplate(n, FALSE))
-					later.insert(Sage::dataObjectName(n.str()));
-		for (const std::string &n : later)
-			if (TheSageAssetManager->find("GameObject", n.c_str()))
-				importOne(n, opt, done, false);
+					later.insert(n.str());
+		importEngineSet(later, false);
 	}
 	// OpenCNC (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) the weapons' veteran projectiles (RA3VetProjectile) the
 	// engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_VET_PROJECTILE_OLD=1: none (nor
@@ -6303,10 +6474,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		std::set<std::string> later;
 		for (const AsciiString &n : WeaponTemplate::ra3VetProjectileNames())
 			if (!TheThingFactory->findTemplate(n, FALSE))
-				later.insert(Sage::dataObjectName(n.str()));
-		for (const std::string &n : later)
-			if (TheSageAssetManager->find("GameObject", n.c_str()))
-				importProjectileOne(n, opt, done);
+				later.insert(n.str());
+		importEngineSet(later, true);
 	}
 	// OpenCNC (rules 4 data, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1, E198 e198dg1; 898BF0 asks for its record's
 	// SpecialPowerWeapon (+160), E1, the data's records name one each, E2) the weapons the computer's power records name (LogicCommand
@@ -6316,26 +6485,35 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	if (TheWeaponStore && Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD")[0] == '1'))
 	{
-		std::set<std::string> later;
-		for (const Sage::XmlView &cv : RA3AI::all("LogicCommand"))
+		auto importPowerWeapons = [&](SageAssetManager *mgr, Sage::ImportOptions &wOpt, std::set<std::string> &wDone)
 		{
-			const Sage::XmlView info = cv.child("AISpecialPowerInfo");
-			const Sage::XmlView w = info.valid() ? info.child("SpecialPowerWeapon") : Sage::XmlView();
-			const Sage::Asset *wa = w.valid() ? w.ref("Weapon") : nullptr;
-			if (wa && !TheWeaponStore->findWeaponTemplate(AsciiString((Sage::definitionPrefix() + wa->instanceName()).c_str())))
-				later.insert(wa->instanceName());
-		}
-		std::string names;
-		unsigned ok = 0;
-		for (const std::string &n : later)
-			if (importWeaponOne(n, opt, done))
+			if (!mgr)
+				return;
+			Sage::ScopedGame sg(mgr->game());
+			std::set<std::string> later;
+			for (const Sage::XmlView &cv : RA3AI::all("LogicCommand"))
 			{
-				++ok;
-				names += " " + n;
+				const Sage::XmlView info = cv.child("AISpecialPowerInfo");
+				const Sage::XmlView w = info.valid() ? info.child("SpecialPowerWeapon") : Sage::XmlView();
+				const Sage::Asset *wa = w.valid() ? w.ref("Weapon") : nullptr;
+				if (wa && !TheWeaponStore->findWeaponTemplate(AsciiString((Sage::definitionPrefix() + wa->instanceName()).c_str())))
+					later.insert(wa->instanceName());
 			}
-		if (!later.empty())
-			fprintf(stderr, "[ra3weapon] the computer's power weapons no object made: %u of %u imported:%s\n", ok, (unsigned)later.size(),
-					names.c_str());
+			std::string names;
+			unsigned ok = 0;
+			for (const std::string &n : later)
+				if (importWeaponOne(n, wOpt, wDone, mgr))
+				{
+					++ok;
+					names += " " + n;
+				}
+			if (!later.empty())
+				fprintf(stderr, "[ra3weapon] the computer's power weapons no object made: %u of %u imported:%s\n", ok, (unsigned)later.size(),
+						names.c_str());
+		};
+		importPowerWeapons(TheSageAssetManager, opt, done);
+		if (TheRauAssetManager)
+			importPowerWeapons(TheRauAssetManager, rauOpt, rauDone);
 	}
 	// OpenCNC (rules 4 data, E224 12-11, the third cycle's L1 SQUEEZE_KILL: R49-08, R49A-32; 7DDB60 makes a real object of ArmTemplate for
 	// each record, E1) the magnetic singularity's arms (RA3SqueezeFlingUpdate's RA3ArmTemplate: SovietTeslaSingularity) the engine has not
@@ -6348,11 +6526,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
 			for (const AsciiString &n : RA3SqueezeFlingUpdate::armObjectsOf(tt))
 				if (!TheThingFactory->findTemplate(n, FALSE))
-					later.insert(Sage::dataObjectName(n.str()));
-		unsigned ok = 0;
-		for (const std::string &n : later)
-			if (TheSageAssetManager->find("GameObject", n.c_str()) && importOne(n, opt, done, false))
-				++ok;
+					later.insert(n.str());
+		const unsigned ok = importEngineSet(later, false);
 		if (!later.empty())
 			fprintf(stderr, "[ra3squeeze] the magnetic singularity's arms: %u of %u imported\n", ok, (unsigned)later.size());
 	}
@@ -6666,7 +6841,7 @@ void RA3Game::startSkirmish()
 	// three streams; E2). Rules 4 here: the new game's rules version is 4 in Red Alert 3's rule set (the logic's
 	// ra3Rules4Game is not known yet: OpenCNCRules::startGame comes with the game). Orders without the line (every orders
 	// file before it), GGC_RA3_ORIG_SEED_OLD=1, rules 3: 1234, as before
-	UnsignedInt ra3Seed = 1234;
+	UnsignedInt ra3Seed = TheGlobalData ? (UnsignedInt)TheGlobalData->m_testSkirmishSeed : 1234;
 	{
 		UnsignedInt sd = 0;
 		const char *old = GGC_LOGIC_ENV("GGC_RA3_ORIG_SEED_OLD");

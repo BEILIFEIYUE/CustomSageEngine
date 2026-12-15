@@ -58,7 +58,10 @@
 #include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::HitScope)
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"	// (rules 4, E258 12-14, under SHOCK_ARC) RA3SelfProjectileUpdate::ra3FlightAxis
+#include "GameLogic/Module/RA3Drones.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3AIData.h"	// (E132 12-01, NBM-5 / NUG-7) the incoming and taken damage the computer's powers read
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
@@ -88,9 +91,36 @@ WeaponObjectFilter::WeaponObjectFilter() : m_set(FALSE), m_rule(RULE_ALL), m_rel
 //-------------------------------------------------------------------------------------------------
 void WeaponObjectFilter::parse(INI *ini)
 {
-	m_set = TRUE;
+	(void)ini;
+	std::string text;
 	for (const char *token = INI::getNextTokenOrNull(); token; token = INI::getNextTokenOrNull())
 	{
+		if (!text.empty())
+			text += ' ';
+		text += token;
+	}
+	parseString(text.c_str());
+}
+
+void WeaponObjectFilter::parseString(const char *text)
+{
+	m_set = TRUE;
+	if (!text)
+		return;
+	std::string copy(text);
+	size_t pos = 0;
+	while (pos < copy.size())
+	{
+		while (pos < copy.size() && (copy[pos] == ' ' || copy[pos] == '\t'))
+			++pos;
+		if (pos >= copy.size())
+			break;
+		size_t end = pos;
+		while (end < copy.size() && copy[end] != ' ' && copy[end] != '\t')
+			++end;
+		copy[end] = '\0';
+		const char *token = copy.c_str() + pos;
+		pos = end + 1;
 		if (stricmp(token, "ALL") == 0)
 			m_rule = RULE_ALL;
 		else if (stricmp(token, "ANY") == 0)
@@ -177,6 +207,17 @@ Bool WeaponObjectFilter::conditionsAllow(const Object *victim) const
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (4)) whether +THING names the victim's thing, or one it is equivalent to (the original: 0x7E43F0) */
 //-------------------------------------------------------------------------------------------------
+static Bool sameFilterThingName(const AsciiString &filterThing, const AsciiString &victimName)
+{
+	if (filterThing.compareNoCase(victimName) == 0)
+		return TRUE;
+	if (!Sage::isDualRauMode())
+		return FALSE;
+	const std::string a = Sage::dataObjectName(filterThing.str());
+	const std::string b = Sage::dataObjectName(victimName.str());
+	return _stricmp(a.c_str(), b.c_str()) == 0;
+}
+
 Bool WeaponObjectFilter::includesThing(const Object *victim) const
 {
 	if (m_includeThings.empty())
@@ -184,7 +225,7 @@ Bool WeaponObjectFilter::includesThing(const Object *victim) const
 	const ThingTemplate *tmpl = victim->getTemplate();
 	const AsciiString &name = tmpl->getName();
 	for (const AsciiString &t : m_includeThings)
-		if (t.compareNoCase(name) == 0)
+		if (sameFilterThingName(t, name))
 			return TRUE;
 	if (!m_includeTemplatesResolved && TheThingFactory)
 	{
@@ -245,7 +286,7 @@ Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) 
 	if (old2)
 	{
 		for (const AsciiString &t : m_includeThings)
-			if (t.compareNoCase(name) == 0)
+			if (sameFilterThingName(t, name))
 				return TRUE;
 	}
 	else
@@ -253,7 +294,7 @@ Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) 
 	if (!named)
 	{
 		for (const AsciiString &t : m_excludeThings)
-			if (t.compareNoCase(name) == 0)
+			if (sameFilterThingName(t, name))
 				return FALSE;
 		// (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0) steps 4 and 5 by the object's every Red Alert 3 KindOf (RA3KindOf)
 		// and every KindOf the filter names (ra3KindsPass); GGC_RA3_KINDOF_OLD=1 (the victory filters: always), an object without
@@ -318,18 +359,18 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 		return FALSE;
 	// (R11.2 (1)) Red Alert 3 and Uprising: the original's seven steps; GGC_RA3_FILTER_OLD=1: as before
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
-	if (!old && TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
+	if (!old && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
 		return matchesRA3(victim, source);
 	const AsciiString &name = victim->getTemplate()->getName();
 	for (const AsciiString &t : m_excludeThings)
-		if (t.compareNoCase(name) == 0)
+		if (sameFilterThingName(t, name))
 			return FALSE;
 	// (R5.8) the relationships first: +THING takes those things among them (a base defense's RepairAllies
 	// EngineerContain: the allies' engineers, not the enemy's)
 	if (!relationshipAllows(victim, source))
 		return FALSE;
 	for (const AsciiString &t : m_includeThings)
-		if (t.compareNoCase(name) == 0)
+		if (sameFilterThingName(t, name))
 			return TRUE;
 	if (m_status.any() && !victim->getStatusBits().testForAll(m_status))
 		return FALSE;
@@ -370,7 +411,7 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 	// the air not with NOT_AIRBORNE (the Spectrum tower's link at an enemy). GGC_RA3_AFFECTS_OLD=1: not looked at
 	const Bool affectsOld = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD")[0] == '1';
 	if (m_ra3NuggetsGiven && !legalOld && victim && depth <= 8 && !WeaponSet::ra3ReachOld() &&
-	    TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
+	    TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
 	{
 		if (!affectsOld && depth == 0 && source)
 		{
@@ -389,7 +430,7 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 	}
 	if (!victim || m_effects.empty() || depth > 8 || WeaponSet::ra3ReachOld())
 		return FALSE;
-	if (!TheGlobalData->m_ra3Only || Sage::prefixedObjects())
+	if (!TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family())
 		return FALSE;
 	Bool refused = FALSE;
 	for (const WeaponEffect *e : m_effects)
@@ -621,7 +662,7 @@ static Real ra3ShapeExactDist( GeometryType type, Real height, Real major, Real 
 // 18.41 / 23.72 ms, game 777f4b7b); =1 the way before (until e17 the default, and =0 the original's)
 static Bool ra3DamageRules4()
 {
-	if (!TheGlobalData->m_ra3Only || Sage::prefixedObjects())
+	if (!TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family())
 		return FALSE;
 	return OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
 }
@@ -1434,7 +1475,7 @@ public:
 		// it): a bomb on the ground does not hurt what flies over it, the Desolator's radiation not a submerged
 		// submarine. GGC_RA3_AREAANTI_OLD=1: everyone in its radius, as before
 		const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
-		const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
+		const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
 		// (rules 4, e11_dmg) the original's DamageNugget's ways (RA3DamageWays, ra3TaperedDamage)
 		RA3DamageWays ways;
 		const Bool rules4 = ra3DamageRules4();
@@ -1528,7 +1569,7 @@ public:
 		const Real w2 = m_width * 0.5f;
 		const ObjectID creditID = creditOf(source, hit.sourceID);
 		const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
-		const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
+		const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
 		const Real blastRadius = ra3BlastRadius(hit, m_radius);
 		static const bool logVictims = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '2';
 		Coord3D mid;
@@ -1746,11 +1787,16 @@ static Real ra3ShockResistanceOf(const Object *obj)
 	if (it != s_known.end() && it->second.name == t->getName())
 		return it->second.value;
 	Real value = 0.0f;
-	Sage::AssetDatabase &db = TheSageAssetManager->database();
-	const Sage::Asset *listed = TheSageAssetManager->find("GameObject", t->getName().str());
-	const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
-	if (go != nullptr && db.ensureData(go))
-		value = Sage::TokenObject::root(*go).getNumber("ShockwaveResistance");
+	SageAssetManager *mgr = SageAssetManager::forEngineName(t->getName().str());
+	if (mgr != nullptr)
+	{
+		Sage::ScopedGame sg(mgr->game());
+		Sage::AssetDatabase &db = mgr->database();
+		const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str());
+		const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
+		if (go != nullptr && db.ensureData(go))
+			value = Sage::TokenObject::root(*go).getNumber("ShockwaveResistance");
+	}
 	Known &k = s_known[t];
 	k.name = t->getName();
 	k.value = value;
@@ -2763,7 +2809,7 @@ public:
 		// (HitStoredTarget), or where the projectile is (RA3ProjectileEnd)
 		const Bool hitStoredOld = (GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD") && GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD")[0] == '1');
 		const RA3ProjectileEnd *end = hit.depth == 0 ? RA3ProjectileEnd::current() : nullptr;
-		if (end && !hitStoredOld && TheGlobalData->m_ra3Only && !Sage::prefixedObjects())
+		if (end && !hitStoredOld && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
 		{
 			Object *stored = end->m_storedTarget != INVALID_ID ? TheGameLogic->findObjectByID(end->m_storedTarget) : nullptr;
 			if (stored && stored->isEffectivelyDead())
@@ -2907,8 +2953,7 @@ public:
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
-		Drawable *draw = source ? source->getDrawable() : nullptr;
-		if (!draw)
+		if (!source)
 			return;
 		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
 		Coord3D target;
@@ -2917,6 +2962,11 @@ public:
 		else if (hit.pos)
 			target = *hit.pos;
 		else
+			return;
+		// Uprising SweepingLaserStateModule (0x7CE640): run SweepWeapon logic even in headless mode
+		RA3SweepDamageUpdate::activateLaser(source, m_laserId, target, m_lifetime);
+		Drawable *draw = source->getDrawable();
+		if (!draw)
 			return;
 		// the slot of the weapon that fired (the beam starts at its bone)
 		WeaponSlotType wslot = PRIMARY_WEAPON;
@@ -2932,6 +2982,133 @@ public:
 		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
 				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot);
+	}
+};
+
+// --- Stream: Uprising ActivateStreamNugget (0x758EC0): lights the shooter's StreamDraw tube ----------
+class StreamEffect : public WeaponEffect
+{
+public:
+	Int m_streamId = 0;
+	UnsignedInt m_lifetime = 0;
+	WeaponObjectFilter m_filter;
+
+	static void parseStreamFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "StreamId", INI::parseInt,                 nullptr, offsetof( StreamEffect, m_streamId ) },
+			{ "Lifetime", INI::parseDurationUnsignedInt, nullptr, offsetof( StreamEffect, m_lifetime ) },
+			{ "Filter",   parseStreamFilter,             nullptr, offsetof( StreamEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "Stream"; }
+	virtual Say sayAbout(const Object *, const Object *, Int) const override { return SAY_NEUTRAL; }
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		if (!source)
+			return;
+		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		if (victim && m_filter.isSet() && !m_filter.matches(victim, source))
+			return;
+		Coord3D target;
+		if (victim)
+			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), target);
+		else if (hit.pos)
+			target = *hit.pos;
+		else
+			return;
+		Drawable *draw = source->getDrawable();
+		if (!draw)
+			return;
+		WeaponSlotType wslot = PRIMARY_WEAPON;
+		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		{
+			const Weapon *w = source->getWeaponInWeaponSlot((WeaponSlotType)i);
+			if (w && w->getTemplate() == hit.weapon)
+			{
+				wslot = (WeaponSlotType)i;
+				break;
+			}
+		}
+		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
+				li->activateLaser(m_streamId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, 0.0f);
+	}
+};
+
+// --- SlavesAttack: Uprising SlavesAttackNugget (0x70B950): sends the shooter's slaves to attack ------
+class SlavesAttackEffect : public WeaponEffect
+{
+public:
+	WeaponObjectFilter m_filter;
+
+	static void parseSlavesFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Filter", parseSlavesFilter, nullptr, offsetof( SlavesAttackEffect, m_filter ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+
+	virtual const char *getTypeName() const override { return "SlavesAttack"; }
+	virtual Say sayAbout(const Object *victim, const Object *source, Int) const override
+	{
+		return byFilter(m_filter, victim, source);
+	}
+
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
+		if (!source || source->isEffectivelyDead())
+			return;
+		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		if (victim && m_filter.isSet() && !m_filter.matches(victim, source))
+			return;
+		if (!victim && !hit.pos)
+			return;
+		std::vector<ObjectID> slaveIds;
+		SpawnBehavior::ra3SlavesOf(source, slaveIds);
+		if (const RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(source))
+			for (ObjectID sid : watcher->slaves())
+				if (std::find(slaveIds.begin(), slaveIds.end(), sid) == slaveIds.end())
+					slaveIds.push_back(sid);
+		for (ObjectID sid : slaveIds)
+		{
+			Object *slave = TheGameLogic->findObjectByID(sid);
+			if (!slave || slave->isEffectivelyDead())
+				continue;
+			if (RA3AttachUpdate *att = RA3AttachUpdate::of(slave))
+				if (att->getParentID() != INVALID_ID && (!victim || att->getParentID() != victim->getID()))
+					att->forceDetach();
+			AIUpdateInterface *slaveAI = slave->getAI();
+			if (!slaveAI)
+				continue;
+			if (victim && !victim->isEffectivelyDead())
+			{
+				if (slaveAI->getGoalObject() != victim || slaveAI->isIdle())
+					RA3Orders::aiAttackObject(slaveAI, RA3Orders::ORIGIN_SLAVE, victim, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			}
+			else if (hit.pos)
+			{
+				RA3Orders::aiAttackMoveToPosition(slaveAI, RA3Orders::ORIGIN_SLAVE, hit.pos, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			}
+		}
 	}
 };
 
@@ -3367,6 +3544,8 @@ public:
 	Real m_amount = 0;
 	Real m_radius = 0;
 	Real m_taperOff = -1;     ///< at the edge of the radius; < 0 = none
+	Real m_arc = 360.0f;      ///< Uprising SecondaryDamageNugget::Arc (full cone angle in degrees; 0x7F9A5E uses cos(0.5 * Arc))
+	Bool m_arcInverted = FALSE;
 	WeaponObjectFilter m_filter;
 	Int m_testType = 4;                   ///< (rules 4, e13_dmgc) PartitionFilterTestType (4: EXTENTS_3D)
 	WeaponObjectFilter m_invalidStatus;   ///< (rules 4, e13_dmgc) 7DADD0's fixed statuses ("ALL -STATUS:...")
@@ -3382,6 +3561,8 @@ public:
 			{ "Amount", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_amount ) },
 			{ "Radius", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_radius ) },
 			{ "TaperOff", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_taperOff ) },
+			{ "Arc", INI::parseReal, nullptr, offsetof( SecondaryDamageEffect, m_arc ) },
+			{ "ArcInverted", INI::parseBool, nullptr, offsetof( SecondaryDamageEffect, m_arcInverted ) },
 			{ "Filter", parseFilter, nullptr, offsetof( SecondaryDamageEffect, m_filter ) },
 			{ "TestType", INI::parseInt, nullptr, offsetof( SecondaryDamageEffect, m_testType ) },
 			{ "InvalidStatus", parseFilter, nullptr, offsetof( SecondaryDamageEffect, m_invalidStatus ) },
@@ -3411,7 +3592,7 @@ public:
 			ra3SecondaryVictims(hit, rr, taperNew);
 			return;
 		}
-		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real dist, Object *, ObjectID, const Coord3D *at)
+		forEachVictim(hit, m_radius, m_filter, 0.5f * m_arc, m_arcInverted, [&](Object *victim, Real dist, Object *, ObjectID, const Coord3D *at)
 		{
 			Real amount = m_amount;
 			if (taperNew)
@@ -3459,6 +3640,8 @@ public:
 			if (m_invalidStatus.isSet() && !m_invalidStatus.matches(victim, source))
 				continue;
 			if (!ra3BlastReaches(m_testType, victim, *pos, rr))
+				continue;
+			if (m_arc < 0.99f * 360.0f && !ra3DamageInArc(source, pos, victim, 0.5f * m_arc, m_arcInverted))
 				continue;
 			if (!weaponAffects(hit, source, victim, intended) || !m_filter.matches(victim, source))
 				continue;
@@ -3566,6 +3749,10 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<InformTargetEffect>(ini);
 	if (stricmp(type, "Laser") == 0)
 		return parseInto<LaserEffect>(ini);
+	if (stricmp(type, "Stream") == 0)
+		return parseInto<StreamEffect>(ini);
+	if (stricmp(type, "SlavesAttack") == 0)
+		return parseInto<SlavesAttackEffect>(ini);
 	if (stricmp(type, "Delayed") == 0)
 		return parseInto<DelayedEffect>(ini);
 	if (stricmp(type, "Upgraded") == 0)

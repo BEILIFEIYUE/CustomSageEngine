@@ -114,7 +114,7 @@ std::string antiLines(const TokenObject &t)
 			s += std::string("  ") + a.engine + " = Yes\n";
 	// (R11.2 (3)) what it must not target (ForbiddenAntiMask: the dolphin's sonar and the Naginata's torpedoes
 	// at what is on land), Red Alert 3 and Uprising
-	if (!Sage::prefixedObjects() && t.has("ForbiddenAntiMask"))
+	if (Sage::isRedAlert3Family() && t.has("ForbiddenAntiMask"))
 	{
 		const std::vector<uint32_t> forbidden = t.getFlags("ForbiddenAntiMask", WeaponAntiWords);
 		for (const auto &a : ANTI)
@@ -166,7 +166,7 @@ int enumValue(const EnumName *table, const char *name)
 /// module type names, so the list of skipped modules is readable
 const char *const MODULE_NAMES[] = {
 	"TruckDraw", "TankDraw", "ScriptedModelDraw", "W3DModelDraw", "W3DScriptedModelDraw", "LaserDraw",
-	"W3DLaserDraw", "W3DTruckDraw", "W3DTankDraw", "W3DDefaultDraw", "W3DHordeModelDraw", "InfantryDraw",
+	"W3DLaserDraw", "W3DStreamDraw", "StreamDraw", "W3DTruckDraw", "W3DTankDraw", "W3DDefaultDraw", "W3DHordeModelDraw", "InfantryDraw",
 	"ObjectSMCHelper", "ObjectDefectionHelper", "AttributeModifierPoolUpdate", "SquishCollide", "DynamicsUpdate",
 	"FireWeaponWhenDead", "AutoHealBehavior", "StancesBehavior", "LevelUpUpgrade", "SecondaryDamageTracker",
 	"RunOffMapBehavior", "WeaponSetUpdate", "LaserState", "Physics", "PhysicsBehavior", "CreateObjectDie",
@@ -182,6 +182,8 @@ const char *const MODULE_NAMES[] = {
 	"PassiveAreaEffectBehavior", "CaptureSpecialAbilityUpdate", "InfiltratorContain", "SlaughterHordeContain", "JetAIUpdate",
 	"TransportAIUpdate", "SecondaryObjectListenerModule", "SubObjectsUpgrade", "TunnelContain",
 	"StructureSellUpdate", "QueueProductionExitUpdate", "WeaponFireSpecialAbilityUpdate", "ReplaceSelfSpecialAbility",
+	"ProjectileReplaceSelfSpecialAbility", "UnitUnpackUpdate", "SweepingLaserState",
+	"DamageSphereUpdate", "BeamSpecialAbilityUpdate", "SpawnedSlaveUpdate", "StreamState",
 	"AttachUpdate", "ProductionUpdateInfo", "SpawnBehavior", "TrackDamage", "TrackIncomingWeaponFireBehavior",
 	"SlavedUpdate", "WallBuilderBehavior", "OreMiner", "MonitorSpecialPowerTimerUpdate", "SubStructureStorageBehavior",
 	"AttackAssistResponseBehavior", "AssignSlavesTargetObjectSpecialPower", "OCLSpecialPower", "CommandSetUpgrade",
@@ -273,10 +275,32 @@ void fillWeaponSlots(std::string &s, const std::string &line)
 }
 
 /// what the engine uses for a damage type it has not got (Uprising's NEUTRON, the Future Tank X-1's neutron weapon:
-/// RADIATION for now; the engine's DamageType list is not changed, Generals' replays depend on it); nullptr when it has it
+/// STORM_SHIELD, an unused RA3 damage slot so DAMAGE_NUM_TYPES stays 64 for Generals replays while armors use Default
+/// instead of RADIATION's 0% on structures; GGC_RAU_COMPAT_OLD=1 keeps RADIATION); nullptr when it has it
 const char *engineDamageStandIn(const char *name)
 {
-	return name && strcmp(name, "NEUTRON") == 0 ? "RADIATION" : nullptr;
+	if (name && strcmp(name, "NEUTRON") == 0)
+	{
+		const char *old = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		return (old && old[0] == '1') ? "RADIATION" : "STORM_SHIELD";
+	}
+	return nullptr;
+}
+
+/// maps a SAGE DisabledType name to the engine's DisabledMaskType token (FROZEN is stored in DISABLED_SUBDUED: Object.h)
+const char *engineDisabledName(const char *dis)
+{
+	if (!dis)
+		return nullptr;
+	if (strcmp(dis, "USER_PARALYZED") == 0)
+		return "PARALYZED";
+	if (strcmp(dis, "INFILTRATED") == 0)
+		return "HACKED";
+	if (strcmp(dis, "FROZEN") == 0)
+		return "SUBDUED";
+	if (strcmp(dis, "TEMPORARILY_BUSY") == 0)
+		return nullptr;
+	return dis;
 }
 
 /// RA3 damage types are engine damage types (Damage.h): the same name (engineDamageStandIn for the others)
@@ -699,6 +723,12 @@ private:
 	std::string container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots,
 	                      const std::string &passengerUpgrades);
 	bool damageOf(const Asset &w, float &damage, float &radius, int &dtype, int &death, int depth);
+	void ra3SweepingLaserModule(std::string &behaviors, const TokenObject &m, int &sweeps);
+	void ra3DamageSphereModule(std::string &behaviors, const TokenObject &m, int &sweeps);
+	void ra3ProjectileReplaceModule(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &weaponFireAbilities);
+	void ra3BeamSpecialAbilityModule(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &weaponFireAbilities);
+	void ra3UnitUnpackLines(std::string &behaviors, const TokenObject &m);
+	void ra3ToggleUprisingStateToken(std::string &state, const TokenObject &ts);
 };
 
 // (R5.7) an UpgradeTemplate the object's modules wait for (TriggeredBy) or a veterancy level gives, as an engine
@@ -1221,7 +1251,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
 				damage = std::max(damage, 1.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
-			         n.isType("SecondaryDamageNugget"))
+			         n.isType("SecondaryDamageNugget") || n.isType("ActivateLaserNugget") ||
+			         n.isType("ActivateStreamNugget") || n.isType("SlavesAttackNugget"))
 				damage = std::max(damage, 1.0f);
 			// (multi-game 1.3.17b) Command & Conquer 3's, Kane's Wrath's power at what it hits (the SpecialPower effect), when the
 			// power names its targets (its template's ObjectFilter: the Mastermind's mind control, the commandos' satchel
@@ -1754,6 +1785,12 @@ std::string Importer::weapon(const Asset &w, int depth)
 				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
 				effects += "    TaperOff = " + num(n.getFloat("DamageTaperOff", -1)) + "\n";
 			}
+			if (n.has("Arc") && n.getFloat("Arc", 2 * kPi) < 0.99f * 2 * kPi)
+			{
+				effects += "    Arc = " + num(n.getFloat("Arc") * 180.0f / kPi) + "\n";
+				if (n.getBool("ArcInverted"))
+					effects += "    ArcInverted = Yes\n";
+			}
 			// (rules 4, e13_dmgc; IDA round 31 C p1 1-2, E2) its PartitionFilterTestType (the base nugget's +4; default 4) and
 			// the statuses 7DADD0 leaves out, a fixed mask in its code (not data)
 			if (n.has("PartitionFilterTestType"))
@@ -1820,14 +1857,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 		{
 			// (R5.4) Red Alert 3 AttributeModifier assets on what it hits (and on the shooter), for their Duration
 			// (WeaponEffect.h, AttributeModifier; the engine reads the assets)
-			auto modifierName = [&](const char *field) -> std::string
+			auto modRef = [&](const char *field) -> std::string
 			{
 				if (const Asset *m = ref(n, field, "AttributeModifier"))
-					return m->instanceName();
+					return Sage::modifierName(m->instanceName());
 				const uint32_t h = refId(n, field, "AttributeModifier");
-				return h ? hex(h) : std::string();
+				return h ? Sage::modifierName(hex(h)) : std::string();
 			};
-			const std::string mod = modifierName("AttributeModifierName"), owner = modifierName("AttributeModifierOwnerName");
+			const std::string mod = modRef("AttributeModifierName"), owner = modRef("AttributeModifierOwnerName");
 			if (!mod.empty() || !owner.empty())
 			{
 				effects += "  Effect = AttributeModifier\n";
@@ -2028,6 +2065,17 @@ std::string Importer::weapon(const Asset &w, int depth)
 			if (n.getFloat("OverShootDistance") != 0)
 				effects += "    OverShoot = " + num(n.getFloat("OverShootDistance")) + "\n";
 			effects += "  End\n";
+		}
+		else if (n.isType("ActivateStreamNugget"))
+		{
+			effects += "  Effect = Stream\n";
+			effects += "    StreamId = " + std::to_string(n.getInt("StreamId")) + "\n";
+			effects += "    Lifetime = " + num(roundf(n.getFloat("Lifetime", 1) * 1000)) + "\n";
+			effects += filterLine + "  End\n";
+		}
+		else if (n.isType("SlavesAttackNugget") || n.isType("SlaveAttackNugget"))
+		{
+			effects += "  Effect = SlavesAttack\n" + filterLine + "  End\n";
 		}
 		else
 			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
@@ -2257,7 +2305,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			if (!a && opt.find)
 				a = opt.find("AttributeModifier", t.u32At(off));
 			if (a)
-				incompatible += std::string(" ") + a->instanceName();
+				incompatible += std::string(" ") + Sage::modifierName(a->instanceName());
 		}
 		if (!incompatible.empty())
 			s += "  RA3IncompatibleModifier =" + incompatible + "\n";
@@ -3960,11 +4008,12 @@ std::string Importer::modelDraw(const TokenObject &t)
 		const TokenObject &d = draws[i];
 		// a beam (LaserDraw) and tracers (TracerModelDraw): drawn by their own modules, which read the
 		// GameObject's draw module and LaserStates at run time (R5.3)
-		const char *beams = d.isType("W3DLaserDraw") ? "RA3LaserDraw" : d.isType("W3DTracerDraw") ? "RA3TracerDraw" : nullptr;
+		const char *beams = (d.isType("W3DLaserDraw") || d.isType("W3DStreamDraw") || d.isType("StreamDraw")) ? "RA3LaserDraw"
+		                  : d.isType("W3DTracerDraw") ? "RA3TracerDraw" : nullptr;
 		if (beams)
 		{
 			out += std::string("  Draw = ") + beams + " ModuleTag_RA3Draw" + std::to_string(i) + "\n";
-			out += "    GameObject = " + hex(t.asset()->instanceId) + "\n";
+			out += "    GameObject = " + Sage::drawGameObjectTag(hex(t.asset()->instanceId)) + "\n";
 			out += "    DrawModule = " + std::to_string(i) + "\n";
 			out += WEAPON_SLOTS_LINE;
 			out += "  End\n";
@@ -3976,6 +4025,8 @@ std::string Importer::modelDraw(const TokenObject &t)
 			if (const Asset *c = ref(d, "Model", "W3DContainer"))
 			{
 				out += "  Draw = RA3ModelDraw ModuleTag_RA3Draw" + std::to_string(i) + "\n";
+				if (Sage::isDualRauMode() && Sage::currentGame() == Sage::Game::Uprising)
+					out += "    GameObject = " + Sage::drawGameObjectTag(hex(t.asset()->instanceId)) + "\n";
 				out += "    Model = " + hex(c->instanceId) + "\n";
 				out += "  End\n";
 			}
@@ -4008,7 +4059,7 @@ std::string Importer::modelDraw(const TokenObject &t)
 			break;
 		}
 		std::string s = "  Draw = RA3ModelDraw ModuleTag_RA3Draw" + std::to_string(i) + "\n";
-		s += "    GameObject = " + hex(t.asset()->instanceId) + "\n";
+		s += "    GameObject = " + Sage::drawGameObjectTag(hex(t.asset()->instanceId)) + "\n";
 		s += "    DrawModule = " + std::to_string(i) + "\n";
 		if (!model.empty())
 			s += "    Model = " + model + "\n";
@@ -4906,6 +4957,16 @@ void ra3SpawnKillLines(std::string &out, const TokenObject &m)
 		out += "    RA3KillOnDisabled = Yes\n";
 	if (m.getBool("KillSpawnsOnCaptured", false))
 		out += "    RA3KillOnCaptured = Yes\n";
+	const TokenObject v = m.object("ObjectStatusValidation");
+	if (v.valid())
+	{
+		const std::string required = flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+		const std::string forbidden = flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+		if (!required.empty())
+			out += "    RA3RequiredStatus = " + required + "\n";
+		if (!forbidden.empty())
+			out += "    RA3ForbiddenStatus = " + forbidden + "\n";
+	}
 }
 
 /// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 asl48) whether an AssignSlavesTargetObjectSpecialPower is imported (as
@@ -5021,6 +5082,16 @@ void Importer::ra3SqueezeKillLines(std::string &behaviors, const TokenObject &m)
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
+static void appendTaggedModifier(std::string &dst, const char *prefix, const Asset *am, uint32_t fallbackId, const char *suffix)
+{
+	dst += prefix;
+	dst += am ? Sage::modifierName(am->instanceName()) : Sage::modifierName(hex(fallbackId));
+	dst += suffix;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
 void ra3LeechModifierLines(std::string &behaviors, const TokenObject &m, const ImportOptions &opt)
 {
 	for (uint32_t off : m.valueList("ModifierToLeechFromParent"))
@@ -5029,7 +5100,7 @@ void ra3LeechModifierLines(std::string &behaviors, const TokenObject &m, const I
 		if (!lm && opt.find)
 			lm = opt.find("AttributeModifier", m.u32At(off));
 		if (lm)
-			behaviors += std::string("    RA3LeechModifier = ") + lm->instanceName() + "\n";
+			behaviors += "    RA3LeechModifier = " + Sage::modifierName(lm->instanceName()) + "\n";
 	}
 }
 
@@ -5263,6 +5334,30 @@ static void ra3MagneticEffectLines(std::string &behaviors, const TokenObject &m)
 {
 	behaviors += "    RA3MinPull = " + rawNum(m.getFloat("MinimumPullVelocity", 4)) + "\n";
 	behaviors += "    RA3MaxPull = " + rawNum(m.getFloat("MaximumPullVelocity", 20)) + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void rauCrusherInfoExtraLines(std::string &s, const TokenObject &ci, bool &wroteCrushDelay, bool &wroteCrushDir)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
+	if (!ci.valid() || (old && old[0] == '1'))
+		return;
+	if (ci.has("DefaultCrushKillDelay"))
+	{
+		s += "  RA3CrushKillDelay = " + std::to_string((int)roundf(ci.getFloat("DefaultCrushKillDelay", 0.5f) * 1000)) + "\n";
+		wroteCrushDelay = true;
+	}
+	if (ci.has("UseDirectionCheck"))
+	{
+		s += std::string("  RA3CrushDirectionCheck = ") + (ci.getBool("UseDirectionCheck", true) ? "Yes" : "No") + "\n";
+		wroteCrushDir = true;
+	}
+	if (ci.getBool("CannotCrushTarget", false))
+		s += "  RA3CannotCrushTarget = Yes\n";
+	if (ci.getBool("CrushAircraftWhileStationary", false))
+		s += "  RA3CrushAircraftWhileStationary = Yes\n";
 }
 
 /// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6 / R44C-10; 6E3490 / 72C4F0, E1) a Red Alert 3 or Uprising GameObject's
@@ -5530,6 +5625,38 @@ bool Importer::ra3OwnCollideModule(std::string &behaviors, const TokenObject &m)
 		s += "    NotProducer = Yes\n";
 	if (flag("TARGET_MUST_BE_MOVING"))
 		s += "    RA3MustBeMoving = Yes\n";
+	if (currentGame() == Game::Uprising)
+	{
+		if (flag("ONLY_WHILE_MOVING"))
+			s += "    OnlyWhileMoving = Yes\n";
+		if (flag("ONLY_FRONT_COLLIDES"))
+			s += "    OnlyFrontCollides = Yes\n";
+		if (flag("NOT_WHILE_ATTACKING"))
+			s += "    NotWhileAttacking = Yes\n";
+		if (!flag("COLLIDE_WITH_FRIENDS"))
+			s += "    EnemiesOnly = Yes\n";
+		if (flag("CHECK_WEAPON_AIM_DELTA") && cw->data)
+		{
+			const TokenObject wt = TokenObject::root(*cw);
+			s += "    CheckWeaponAimDelta = Yes\n";
+			s += "    AimDirection = " + num(wt.getFloat("AimDirection") * 180.0f / kPi) + "\n";
+			s += "    AcceptableAimDelta = " + num(wt.getFloat("AcceptableAimDelta", kPi) * 180.0f / kPi) + "\n";
+		}
+		if (flag("STANCE_ONLY_FORBIDDEN_WHILE_STATIONARY"))
+			s += "    StanceOnlyForbiddenWhileStationary = Yes\n";
+		if (m.has("ForbiddenStance"))
+		{
+			static const char *const STANCES[] = {"GUARD", "AGGRESSIVE", "HOLD_POSITION", "HOLD_FIRE"};
+			const int stIdx = m.getInt("ForbiddenStance", -1);
+			if (stIdx >= 0 && stIdx < 4)
+				s += std::string("    ForbiddenStance = ") + STANCES[stIdx] + "\n";
+		}
+		if (m.getFloat("FiringInterval") > 0.0f)
+			s += "    FiringInterval = " + num(roundf(m.getFloat("FiringInterval") * 1000.0f)) + "\n";
+		const TokenObject tf = m.object("TargetObjectFilter");
+		if (tf.valid())
+			s += "    TargetFilter = " + objectFilter(tf) + "\n";
+	}
 	const std::string required = flagNames(m.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
 	const std::string forbidden = flagNames(m.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
 	if (!required.empty())
@@ -5539,6 +5666,267 @@ bool Importer::ra3OwnCollideModule(std::string &behaviors, const TokenObject &m)
 	s += "    RA3Own = Yes\n";
 	behaviors += s + "  End\n";
 	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3SweepingLaserModule(std::string &behaviors, const TokenObject &m, int &sweeps)
+{
+	const Asset *sw = ref(m, "SweepWeapon", "WeaponTemplate");
+	if (!sw)
+		return;
+	const std::vector<uint32_t> optBits = m.getFlags("SweepingLaserOptions", 1);
+	const uint32_t sweepOpt = !optBits.empty() && optBits[0] != 0 ? optBits[0] : 2u;
+	behaviors += "  Behavior = RA3SweepDamageUpdate ModuleTag_RA3Sweep" + std::to_string(++sweeps) + "\n";
+	behaviors += "    Shape = LASER_SWEEP\n";
+	behaviors += "    LaserId = " + std::to_string(m.getInt("LaserId", 0)) + "\n";
+	behaviors += "    Radius = " + num(m.getFloat("Radius", 200.0f)) + "\n";
+	behaviors += "    SweepOptions = " + std::to_string(sweepOpt) + "\n";
+	if (m.getFloat("Angle") != 0.0f)
+		behaviors += "    SweepAngle = " + num(m.getFloat("Angle") * 180.0f / kPi) + "\n";
+	behaviors += "    SweepWeapon = " + weapon(*sw) + "\n";
+	const TokenObject validation = m.object("ObjectStatusValidation");
+	if (validation.valid())
+	{
+		const std::string required = flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames);
+		const std::string forbidden = flagNames(validation.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames);
+		if (!required.empty())
+			behaviors += "    RequiredStatus = " + required + "\n";
+		if (!forbidden.empty())
+			behaviors += "    ForbiddenStatus = " + forbidden + "\n";
+	}
+	behaviors += "  End\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3DamageSphereModule(std::string &behaviors, const TokenObject &m, int &sweeps)
+{
+	const Asset *sw = ref(m, "Weapon", "WeaponTemplate");
+	if (!sw)
+	{
+		res.skipped.push_back("Behaviors/DamageSphereUpdate (no Weapon)");
+		return;
+	}
+	auto ms = [&](const char *field, float defVal = 0.0f) { return num(roundf(m.getFloat(field, defVal) * 1000.0f)); };
+	behaviors += "  Behavior = RA3SweepDamageUpdate ModuleTag_RA3Sweep" + std::to_string(++sweeps) + "\n";
+	behaviors += "    Shape = SPHERE\n";
+	behaviors += "    Radius = " + num(m.getFloat("RadiusMin", 10.0f)) + "\n";
+	behaviors += "    MaxRadius = " + num(m.getFloat("RadiusMax", 40.0f)) + "\n";
+	behaviors += "    SphereUnpackTime = " + ms("UnpackTime", 0.0f) + "\n";
+	behaviors += "    SphereDuration = " + ms("Duration", 10.0f) + "\n";
+	behaviors += "    SphereScanInterval = " + ms("ScanFrequency", 1.0f) + "\n";
+	if (m.getFloat("ExpansionPerSecond") > 0.0f)
+		behaviors += "    SphereExpansionPerSecond = " + num(m.getFloat("ExpansionPerSecond")) + "\n";
+	auto knownConds = [&](const char *field) {
+		std::string out;
+		const std::vector<uint32_t> bits = m.getFlags(field, ModelConditionWords);
+		for (const EnumName *e = ModelConditionNames; e->name; ++e)
+			if (flagSet(bits, e->value) && (!opt.knowsModelCondition || opt.knowsModelCondition(e->name)))
+				out += (out.empty() ? "" : " ") + std::string(e->name);
+		return out;
+	};
+	const std::string unpackCond = knownConds("UnpackModelConditions");
+	const std::string activeCond = knownConds("ModelConditions");
+	const std::string unpackSt = flagNames(m.getFlags("UnpackObjectStatus", ObjectStatusWords), ObjectStatusNames);
+	const std::string activeSt = flagNames(m.getFlags("ObjectStatus", ObjectStatusWords), ObjectStatusNames);
+	if (!unpackCond.empty())
+		behaviors += "    SphereUnpackConditions = " + unpackCond + "\n";
+	if (!activeCond.empty())
+		behaviors += "    SphereActiveConditions = " + activeCond + "\n";
+	if (!unpackSt.empty())
+		behaviors += "    SphereUnpackStatus = " + unpackSt + "\n";
+	if (!activeSt.empty())
+		behaviors += "    SphereActiveStatus = " + activeSt + "\n";
+	const TokenObject f = m.object("ObjectFilter");
+	if (f.valid())
+		behaviors += "    Filter = " + objectFilter(f) + "\n";
+	behaviors += "    SweepWeapon = " + weapon(*sw) + "\n";
+	behaviors += "  End\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3BeamSpecialAbilityModule(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &weaponFireAbilities)
+{
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	const Asset *wt = ref(m, "WeaponTemplate", "WeaponTemplate");
+	if (!spId)
+	{
+		res.skipped.push_back("Behaviors/BeamSpecialAbilityUpdate (no SpecialPowerTemplate)");
+		return;
+	}
+	auto ms = [&](const char *field, float defVal = 0.0f) { return num(roundf(m.getFloat(field, defVal) * 1000.0f)); };
+	std::string s = "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+	s += ra3ParalyzeAbortLine(m);
+	s += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	s += abilityOptionsLine(m);
+	if (wt)
+		s += "    Weapon = " + weapon(*wt) + "\n";
+	s += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 250.0f)) + "\n";
+	if ((m.has("FaceTarget") && !m.getBool("FaceTarget", true)) || hasKindOf(t, "SPELL_BOOK"))
+		s += "    FaceTarget = No\n";
+	s += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	s += "    PackTime = " + ms("PackTime") + "\n";
+	s += "    BeamDuration = " + ms("BeamDuration", 1.0f) + "\n";
+	if (m.getFloat("SweepDistance") > 0.0f)
+		s += "    BeamSweepDistance = " + num(m.getFloat("SweepDistance")) + "\n";
+	if (m.getFloat("DamageInterval") > 0.0f)
+		s += "    BeamDamageInterval = " + ms("DamageInterval") + "\n";
+	const std::vector<uint32_t> bopts = m.getFlags("BeamOptions", 1);
+	if (!bopts.empty() && bopts[0] != 0)
+		s += "    BeamOptions = " + std::to_string(bopts[0]) + "\n";
+	if (m.getBool("DissapateWhenTargetDead", false))
+		s += "    BeamDissipateWhenTargetDead = Yes\n";
+	std::vector<int> laserIds;
+	for (const TokenObject &b : t.list("Behaviors"))
+	{
+		if (!b.isType("LaserState"))
+			continue;
+		const int lid = b.getInt("LaserId", -1);
+		if (lid >= 0 && std::find(laserIds.begin(), laserIds.end(), lid) == laserIds.end())
+			laserIds.push_back(lid);
+	}
+	if (!laserIds.empty())
+	{
+		s += "    BeamLaserIds =";
+		for (int lid : laserIds)
+			s += " " + std::to_string(lid);
+		s += "\n";
+	}
+	std::string unpackConds, activeConds;
+	for (const char *field : {"ModelConditionsOnUnpack", "ActiveModelCondition"})
+		if (m.has(field))
+		{
+			const int c = m.getInt(field, -1);
+			if (c <= 0 && strcmp(field, "ActiveModelCondition") == 0)
+				continue;
+			std::string &into = strcmp(field, "ActiveModelCondition") == 0 ? activeConds : unpackConds;
+			for (const EnumName *e = ModelConditionNames; e->name; ++e)
+				if (e->value == c && strcmp(e->name, "INVALID") != 0 &&
+				    (!opt.knowsModelCondition || opt.knowsModelCondition(e->name)))
+					into += (into.empty() ? "" : " ") + std::string(e->name);
+		}
+	if (!unpackConds.empty())
+		s += "    UnpackConditions = " + unpackConds + "\n";
+	if (!activeConds.empty())
+		s += "    ActiveConditions = " + activeConds + "\n";
+	if (const Asset *snd = ref(m, "TriggerSound", "AudioEvent"))
+		s += "    TriggerSound = " + std::string(snd->instanceName()) + "\n";
+	const std::string on = flagNames(m.getFlags("SetObjectStatusOnTrigger", ObjectStatusWords), ObjectStatusNames);
+	const std::string off = flagNames(m.getFlags("ClearObjectStatusOnExit", ObjectStatusWords), ObjectStatusNames);
+	if (!on.empty())
+	{
+		s += "    TriggerStatus = " + on + "\n";
+		s += "    TriggerStatusR4 = " + on + "\n";
+	}
+	if (!off.empty())
+	{
+		s += "    ExitClearStatus = " + off + "\n";
+		s += "    ExitClearStatusR4 = " + off + "\n";
+	}
+	s += "  End\n";
+	behaviors += s;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3ProjectileReplaceModule(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &weaponFireAbilities)
+{
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	const Asset *wt = ref(m, "LaunchingWeapon", "WeaponTemplate");
+	std::string with;
+	for (const uint32_t off : m.valueList("ReplacementTemplate"))
+		if (const Asset *go = opt.find ? opt.find("GameObject", m.u32At(off)) : nullptr)
+		{
+			with = createdObject(*go);
+			break;
+		}
+	if (!spId || !wt || with.empty())
+	{
+		res.skipped.push_back("Behaviors/ProjectileReplaceSelfSpecialAbility (no template or weapon)");
+		return;
+	}
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000.0f)); };
+	std::string s = "  Behavior = RA3SpecialAbilityUpdate ModuleTag_RA3SpecialAbility" + std::to_string(++weaponFireAbilities) + "\n";
+	s += ra3ParalyzeAbortLine(m);
+	s += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	s += abilityOptionsLine(m);
+	s += "    Weapon = " + weapon(*wt) + "\n";
+	s += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 200.0f)) + "\n";
+	if ((m.has("FaceTarget") && !m.getBool("FaceTarget", true)) || hasKindOf(t, "SPELL_BOOK"))
+		s += "    FaceTarget = No\n";
+	s += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	s += "    PackTime = " + ms("PackTime") + "\n";
+	s += "    ReplaceWith = " + with + "\n";
+	if (const Asset *otherOcl = ref(m, "OtherObjectCreationList", "ObjectCreationList"))
+	{
+		bool atTarget = false;
+		s += "    ProjectileReplaceOCL = " + ocl(*otherOcl, atTarget) + "\n";
+	}
+	if (m.getFloat("NewObjectUnpackTime") > 0.0f)
+		s += "    ReplaceUnpackTime = " + ms("NewObjectUnpackTime") + "\n";
+	static const char *const OPTIONS[] = {"COPY_TARGET_OBJECT", "IGNORE_TERRAIN_RESTRICTIONS", "COPY_UPGRADES",
+	                                      "DISABLE_DURING_REPLACE", "CHECK_BUILD_ASSISTANT",
+	                                      "DISABLE_NEW_OBJECT_DURING_UNPACK", "CLEAR_LOCATION",
+	                                      "REPLACE_OVER_ENEMIES", "TRANSFER_EXPERIENCE"};
+	const std::vector<uint32_t> flags = m.getFlags("ReplaceOptions", 1);
+	std::string options;
+	for (int i = 1; i < 9; ++i)
+		if (flagSet(flags, i))
+			options += std::string(" ") + OPTIONS[i];
+	if (!options.empty())
+		s += "    ReplaceOptions =" + options + "\n";
+	const std::string on = flagNames(m.getFlags("SetObjectStatusOnTrigger", ObjectStatusWords), ObjectStatusNames);
+	const std::string off = flagNames(m.getFlags("ClearObjectStatusOnExit", ObjectStatusWords), ObjectStatusNames);
+	if (!on.empty())
+	{
+		s += "    TriggerStatus = " + on + "\n";
+		s += "    TriggerStatusR4 = " + on + "\n";
+	}
+	if (!off.empty())
+	{
+		s += "    ExitClearStatus = " + off + "\n";
+		s += "    ExitClearStatusR4 = " + off + "\n";
+	}
+	s += "    ClearTriggerDistance = " + num(m.getFloat("ClearTriggerDistance", 120.0f)) + "\n";
+	if (const Asset *snd = m.getRef("TriggerSound"))
+		s += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
+	behaviors += s + "  End\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3UnitUnpackLines(std::string &behaviors, const TokenObject &m)
+{
+	behaviors += "    UnitUnpack = Yes\n";
+	if (m.getFloat("OffsetHeightAboveWater") != 0.0f)
+		behaviors += "    OffsetHeightAboveWater = " + num(m.getFloat("OffsetHeightAboveWater")) + "\n";
+	if (const Asset *snd = m.getRef("UnpackCompleteSound"))
+		behaviors += std::string("    UnpackCompleteSound = ") + snd->instanceName() + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3ToggleUprisingStateToken(std::string &state, const TokenObject &ts)
+{
+	if (currentGame() != Game::Uprising)
+		return;
+	for (const uint32_t off : ts.valueList("ActiveGeometry"))
+	{
+		const std::string g = ts.stringAt(off);
+		if (!g.empty() && g.find_first_of(" \t\r\n") == std::string::npos)
+		{
+			state += " GEOMETRY:" + g;
+			break;
+		}
+	}
 }
 
 /// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 744BA0 / 6FAF10, E1) what a FALL_TO_GROUND CreateObject makes (ra3Fallers):
@@ -5948,6 +6336,7 @@ std::string Importer::object(const Asset &go)
 	// 127, the default, is never crushed. (R5.10) The levels while in some model conditions (ExtraCrushLevels: the King
 	// Oni charging, a tank buster in its hole): RA3ExtraCrushLevels
 	int crusherLevel = 0, crushableLevel = 127;
+	bool wroteCrushDelay = false, wroteCrushDir = false;
 	{
 		const TokenObject ci = t.object("CrusherInfo");
 		auto level = [&](const char *field, int fallback)
@@ -5971,7 +6360,10 @@ std::string Importer::object(const Asset &go)
 				s += "  RA3CrushWhileStationary = Yes\n";
 			if (ci.has("MinCrushVelocityPercent"))
 				s += "  RA3MinCrushVelocity = " + num(ci.getFloat("MinCrushVelocityPercent", 0.01f)) + "\n";
+			rauCrusherInfoExtraLines(s, ci, wroteCrushDelay, wroteCrushDir);
 		}
+		const char *crushSchemaOld = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
+		const bool rauCrushSchema = !(crushSchemaOld && crushSchemaOld[0] == '1');
 		for (const TokenObject &ex : ci.valid() ? ci.list("ExtraCrushLevels") : std::vector<TokenObject>())
 		{
 			auto exLevel = [&](const char *field, int fallback)
@@ -5979,28 +6371,37 @@ std::string Importer::object(const Asset &go)
 				const uint32_t off = ex.offset(field);
 				return off ? (int)(int8_t)ex.asset()->data[off] : fallback;
 			};
-			// (ModelConditionMatch: one model condition, an enumeration value; Uprising's is a set of them,
-			// ModelConditionBitFlags: its first one)
 			std::string conditions;
-			const char *match = nullptr;
 			if (ex.has("ModelConditionMatch"))
 			{
 				static const uint32_t FLAGS = hash("ModelConditionBitFlags");
 				if (ex.fieldType("ModelConditionMatch") == FLAGS)
 				{
 					const std::vector<uint32_t> set = ex.getFlags("ModelConditionMatch", ModelConditionWords);
-					for (const EnumName *e = ModelConditionNames; e->name && !match; ++e)
-						if (flagSet(set, e->value))
-							match = e->name;
+					for (const EnumName *e = ModelConditionNames; e->name; ++e)
+						if (flagSet(set, e->value) && (!opt.knowsModelCondition || opt.knowsModelCondition(e->name)))
+						{
+							conditions += std::string(" ") + e->name;
+							if (!rauCrushSchema)
+								break;
+						}
 				}
-				else
-					match = enumName(ModelConditionNames, (int)ex.getU32("ModelConditionMatch"));
+				else if (const char *match = enumName(ModelConditionNames, (int)ex.getU32("ModelConditionMatch")))
+				{
+					if (!opt.knowsModelCondition || opt.knowsModelCondition(match))
+						conditions = std::string(" ") + match;
+				}
 			}
-			if (match && (!opt.knowsModelCondition || opt.knowsModelCondition(match)))
-				conditions = std::string(" ") + match;
-			if (!conditions.empty())
+			std::string filterSuffix;
+			if (rauCrushSchema)
+			{
+				const TokenObject exf = ex.object("ObjectFilter");
+				if (exf.valid())
+					filterSuffix = " | " + objectFilter(exf);
+			}
+			if (!conditions.empty() || !filterSuffix.empty())
 				s += "  RA3ExtraCrushLevels = " + std::to_string(std::max(0, exLevel("CrusherLevel", crusherLevel))) + " " +
-				     std::to_string(std::max(0, exLevel("CrushableLevel", crushableLevel))) + conditions + "\n";
+				     std::to_string(std::max(0, exLevel("CrushableLevel", crushableLevel))) + conditions + filterSuffix + "\n";
 		}
 	}
 	s += "  BuildTime = " + num(t.getFloat("BuildTime", 1)) + "\n";
@@ -6086,7 +6487,8 @@ std::string Importer::object(const Asset &go)
 			                       // (the miner package 2, M2) 696E40: a miner leaving its factory passes its structure cells
 			                       "ORE_NODE",
 			                       // (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
-			                       "LIMITED_PRODUCTION_AIRCRAFT" })
+			                       "LIMITED_PRODUCTION_AIRCRAFT",
+			                       "PATH_THROUGH_ENEMY_VEHICLES" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
 			if (!extra.empty())
@@ -6250,7 +6652,8 @@ std::string Importer::object(const Asset &go)
 			areas += "    Area = " + num(rx) + " " + num(ry) + height + types + restriction + "\n";
 		}
 		const bool placed = placement && strcmp(placement, "INVALID") != 0;
-		if (placed || !areas.empty())
+		const bool unitPlaced = hasKindOf(t, "UNIT_BUILT_LIKE_STRUCTURE");
+		if (placed || unitPlaced || !areas.empty())
 		{
 			s += "  Behavior = RA3Buildability ModuleTag_RA3Buildability\n";
 			if (placed)
@@ -6921,8 +7324,11 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("LaserState") || m.isType("ConvergingLaserState") || m.isType("SweepingLaserState"))
-			;   // a beam's ends: read by the LaserDraw's RA3LaserDraw (the sweeps of the last two: not yet)
+		else if (m.isType("LaserState") || m.isType("ConvergingLaserState") || m.isType("SweepingLaserState") || m.isType("StreamState"))
+		{
+			if (m.isType("SweepingLaserState"))
+				ra3SweepingLaserModule(behaviors, m, sweeps);
+		}
 		// (R5.4) what effect objects (made by OCLs) do
 		// (0.2.7) a lifetime that waits (WaitForWakeUp) to be woken by the object's own power -- a RecycleLifetimeUpdate (the
 		// self-destruct button), a LifetimeUpdate a WakeupLifetimeSpecialPower names (LifetimeUpdateModuleId): Tiberian
@@ -7035,8 +7441,10 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  Behavior = SquishCollide ModuleTag_RA3Squish\n  End\n";
 			// (rules 4's crush, 2026-11-08) its data (Modules/SquishCollide.xsd): the kill's delay, the direction check, the
 			// vehicle-style crush (LogicPhysics::vehicleStyleCrush / vehicleCrushKillDelay / crushDirectionPasses)
-			s += "  RA3CrushKillDelay = " + std::to_string((int)roundf(m.getFloat("CrushKillDelay", 0.5f) * 1000)) + "\n";
-			s += std::string("  RA3CrushDirectionCheck = ") + (m.getBool("UseDirectionCheck", true) ? "Yes" : "No") + "\n";
+			if (!wroteCrushDelay || m.has("CrushKillDelay"))
+				s += "  RA3CrushKillDelay = " + std::to_string((int)roundf(m.getFloat("CrushKillDelay", 0.5f) * 1000)) + "\n";
+			if (!wroteCrushDir || m.has("UseDirectionCheck"))
+				s += std::string("  RA3CrushDirectionCheck = ") + (m.getBool("UseDirectionCheck", true) ? "Yes" : "No") + "\n";
 			s += std::string("  RA3VehicleStyleCrush = ") + (m.getBool("UseVehicleStyleCrush", false) ? "Yes" : "No") + "\n";
 			// (round 24 C 24.6.2) AllowAllyCrush (+18): its allies may crush it (the walls)
 			if (m.getBool("AllowAllyCrush", false))
@@ -7080,7 +7488,8 @@ std::string Importer::object(const Asset &go)
 				for (uint32_t id : levels[i].modifiers)
 				{
 					const Asset *am = opt.find ? opt.find("AttributeModifier", id) : nullptr;
-					behaviors += "    LevelModifier = " + std::to_string(i) + " " + (am ? std::string(am->instanceName()) : hex(id)) + "\n";
+					behaviors += "    LevelModifier = " + std::to_string(i);
+					appendTaggedModifier(behaviors, " ", am, id, "\n");
 				}
 				for (uint32_t id : levels[i].upgrades)
 					behaviors += "    LevelUpgrade = " + std::to_string(i) + " " + upgrade(id) + "\n";
@@ -7352,7 +7761,7 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    InitiateSound = " + voice + "\n";
 				if (m.getBool("AttributeModifierAffectsSelf", false))
 					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
-						behaviors += std::string("    SelfAttributeModifier = ") + am->instanceName() + "\n";
+						appendTaggedModifier(behaviors, "    SelfAttributeModifier = ", am, 0, "\n");
 				ra3IdleWhenStartingLine(behaviors, m);	// OpenCNC (rules 4, E204 12-08, 8f-1: POWER_NUGGET) not inlined (Importer::object's frame)
 				// (2026-10-31, test5) the TimedOpacityUpdate it switches on (its Modules' ModuleId): the object see-through
 				// that much for Duration (the Shinobi's smoke bomb: half for 10 s; the original's f5304-5455)
@@ -7376,7 +7785,7 @@ std::string Importer::object(const Asset &go)
 							affects += " ENEMIES";
 						if (!affects.empty())
 						{
-							behaviors += std::string("    RA3AreaModifier = ") + am->instanceName() + "\n";
+							appendTaggedModifier(behaviors, "    RA3AreaModifier = ", am, 0, "\n");
 							behaviors += "    RA3AreaModifierRange = " + num(m.getFloat("AttributeModifierRange")) + "\n";
 							behaviors += "    RA3AreaModifierAffects =" + affects + "\n";
 							// OpenCNC (rules 4, E146 12-04, PPW-4: 737F00's filters, E1; the user's 12-01 test: the enemy's too) what it takes,
@@ -7396,11 +7805,11 @@ std::string Importer::object(const Asset &go)
 					std::string ignore;
 					for (int b = 0; b < (int)DisabledTypeWords * 32; ++b)
 						if (flagSet(bits, b))
-							if (const char *dis = enumName(DisabledTypeNames, b))
+							if (const char *mapped = engineDisabledName(enumName(DisabledTypeNames, b)))
 							{
-								const std::string e = strcmp(dis, "USER_PARALYZED") == 0 ? "PARALYZED" : strcmp(dis, "INFILTRATED") == 0 ? "HACKED" : dis;
+								const std::string e(mapped);
 								const std::string full = e == "DEFAULT" ? std::string("DEFAULT") : "DISABLED_" + e;
-								if (e != "TEMPORARILY_BUSY" && (ignore + " ").find(" " + full + " ") == std::string::npos)
+								if ((ignore + " ").find(" " + full + " ") == std::string::npos)
 									ignore += " " + full;
 							}
 					if (ignore != " DISABLED_HELD")
@@ -7498,6 +7907,13 @@ std::string Importer::object(const Asset &go)
 				behaviors += "    Length = " + num(m.getFloat("Length", 100)) + "\n";
 				// (a Velocity: stored as a second's / 5, tools/sage/decode.py: the Dolphin's 170 as 34)
 				behaviors += "    Speed = " + num(m.getFloat("Speed", 0.2f) * 5.0f) + "\n";
+				if (currentGame() == Game::Uprising)
+				{
+					behaviors += "    RawSpeed = " + num(m.getFloat("Speed", 0.2f)) + "\n";
+					const TokenObject bf = m.object("BlockingObjectFilter");
+					if (bf.valid())
+						behaviors += "    BlockingFilter = " + objectFilter(bf) + "\n";
+				}
 				// (2026-10-29) its front's SweepFX on the ground or at the start's height (the Dolphin's: FollowTerrain false)
 				if (!m.getBool("FollowTerrain", true))
 					behaviors += "    FollowTerrain = No\n";
@@ -7832,7 +8248,7 @@ std::string Importer::object(const Asset &go)
 		{
 			// (R6.1) with the dock above; a miner's: its AI (below)
 		}
-		else if (m.isType("StructureUnpackUpdate"))
+		else if (m.isType("StructureUnpackUpdate") || m.isType("UnitUnpackUpdate"))
 		{
 			// (R6.4) once put down by a construction yard: under construction for UnpackTime (RA3StructureUnpackUpdate)
 			behaviors += "  Behavior = RA3StructureUnpackUpdate ModuleTag_RA3Unpack\n    UnpackTime = " +
@@ -7842,6 +8258,8 @@ std::string Importer::object(const Asset &go)
 			// were). RA3StructureUnpackUpdate reads it unless GGC_RA3_TIME_TRUNC_OLD=1
 			if (m.getFloat("UnpackTime") > 0)
 				behaviors += "    UnpackTimeR4 = " + ra3TruncatedMs(m.getFloat("UnpackTime")) + "\n";
+			if (m.isType("UnitUnpackUpdate"))
+				ra3UnitUnpackLines(behaviors, m);
 			behaviors += "  End\n";
 		}
 		else if (m.isType("BuildingDestruction"))
@@ -8668,11 +9086,10 @@ std::string Importer::object(const Asset &go)
 				behaviors += "  End\n";
 			}
 		}
-		else if (m.isType("SlavedUpdate"))
+		else if (m.isType("SlavedUpdate") || m.isType("SpawnedSlaveUpdate"))
 		{
-			// (R6.6) one that serves a master (the Hammer tank's leeched drone, the factories' repair drones):
-			// RA3SlavedUpdate (its master: the SpawnBehavior that made it, or what made it). Not yet: scouting,
-			// repairing its master, fading out
+			// (R6.6) one that serves a master (the Hammer tank's leeched drone, the factories' repair drones,
+			// Uprising Desolator's SpawnedSlaveUpdate): RA3SlavedUpdate
 			behaviors += "  Behavior = RA3SlavedUpdate ModuleTag_RA3Slaved\n";
 			for (const char *field : {"LeashRange", "GuardMaxRange", "GuardWanderRange", "AttackRange"})
 				if (m.getInt(field) > 0)
@@ -8683,13 +9100,32 @@ std::string Importer::object(const Asset &go)
 		}
 		else if (m.isType("SlaveWatcherBehavior"))
 		{
-			// (R6.6) its slave dead, the upgrade that gave it goes (the Hammer tank: leeching a carrier again gives another
-			// drone): RA3SlaveWatcher. Not yet: GrantUpgrade, ShareUpgrades, LetSlaveLive
 			const uint32_t up = refId(m, "RemoveUpgrade", "UpgradeTemplate");
-			if (!up)
+			const bool letLive = m.getBool("LetSlaveLive", true);
+			const bool forceTeam = m.getBool("ForceSameTeam", false);
+			const bool watchSpawned = m.getBool("WatchingSpawnedSlave", false);
+			const TokenObject v = m.object("ObjectStatusValidation");
+			const std::string req = v.valid() ? flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			const std::string forb = v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			if (!up && letLive && !forceTeam && !watchSpawned && req.empty() && forb.empty())
 				res.skipped.push_back("Behaviors/SlaveWatcherBehavior (no RemoveUpgrade)");
 			else
-				behaviors += "  Behavior = RA3SlaveWatcher ModuleTag_RA3SlaveWatcher\n    RemoveUpgrade = " + upgrade(up) + "\n  End\n";
+			{
+				behaviors += "  Behavior = RA3SlaveWatcher ModuleTag_RA3SlaveWatcher\n";
+				if (up)
+					behaviors += "    RemoveUpgrade = " + upgrade(up) + "\n";
+				if (!letLive)
+					behaviors += "    LetSlaveLive = No\n";
+				if (forceTeam)
+					behaviors += "    ForceSameTeam = Yes\n";
+				if (watchSpawned)
+					behaviors += "    WatchingSpawnedSlave = Yes\n";
+				if (!req.empty())
+					behaviors += "    RequiredStatus = " + req + "\n";
+				if (!forb.empty())
+					behaviors += "    ForbiddenStatus = " + forb + "\n";
+				behaviors += "  End\n";
+			}
 		}
 		else if (m.isType("PassiveAreaEffectBehavior"))
 		{
@@ -8850,7 +9286,7 @@ std::string Importer::object(const Asset &go)
 				if (const Asset *fx = ref(m, "ReturnPositionFX", "FXList"))
 					behaviors += "    ReturnFX = " + fxList(*fx) + "\n";
 				if (const Asset *am = ref(m, "PostReconstituteAttributeModifier", "AttributeModifier"))
-					behaviors += std::string("    Modifier = ") + am->instanceName() + "\n";
+					appendTaggedModifier(behaviors, "    Modifier = ", am, 0, "\n");
 				behaviors += "  End\n";
 			}
 		}
@@ -9106,6 +9542,7 @@ std::string Importer::object(const Asset &go)
 					ra3ToggleModuleTokens(state, t, ts);
 					// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the state's AI module (AIUpdateModuleId) as our tag (ra3ToggleAIModuleToken)
 					ra3ToggleAIModuleToken(state, t, ts);
+					ra3ToggleUprisingStateToken(state, ts);
 					size_t from = 0;
 					while (from < conditions.size())
 					{
@@ -9125,7 +9562,7 @@ std::string Importer::object(const Asset &go)
 								state += std::string(" ARMOR:") + e->name;
 					}
 					if (const Asset *am = ref(ts, "AttributeModifier", "AttributeModifier"))
-						state += std::string(" MODIFIER:") + am->instanceName();
+						appendTaggedModifier(state, " MODIFIER:", am, 0, "");
 					if (const Asset *snd = ts.getRef("EnterStateSound"))
 						state += std::string(" SOUND:") + snd->instanceName();
 					// (R10.10) the object scripts' OnGenericEvent on entering it (the Javelin soldier's laser_on, laser_off)
@@ -9169,9 +9606,11 @@ std::string Importer::object(const Asset &go)
 				// switch reloads its unit's weapons (RA3ToggleAbilityUpdate::ra3ReloadAll)
 				if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && !m.getBool("ReloadAllWeaponsOnToggle", true))
 					behaviors += "    RA3ReloadAllOnToggle = No\n";
+				if (currentGame() == Game::Uprising && m.getBool("ForceIdleAfterToggle"))
+					behaviors += "    ForceIdleAfterToggle = Yes\n";
 				// an attribute modifier on each switch (the transformers': the transformation's animation)
 				if (const Asset *tm = ref(m, "TriggerAttributeModifier", "AttributeModifier"))
-					behaviors += std::string("    TriggerModifier = ") + tm->instanceName() + "\n";
+					appendTaggedModifier(behaviors, "    TriggerModifier = ", tm, 0, "\n");
 				ra3TriggerModFramesLine(behaviors, m, ref(m, "TriggerAttributeModifier", "AttributeModifier") != nullptr);	// (rules 4, E188 / E194 12-07, R48B-8)
 				ra3ReloadEntryLines(behaviors, t, opt);	// (rules 4, E228 12-11, L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4))
 				behaviors += "  End\n";
@@ -9346,10 +9785,13 @@ std::string Importer::object(const Asset &go)
 			behaviors += "    Distance = " + num(m.getFloat("Distance", 0)) + "\n";
 			float damage = m.getFloat("Damage", 0);
 			int dtype = m.getInt("DamageType"), death = m.getInt("DeathType");
-			// (Uprising: no Damage of its own, a weapon's, WeaponName: its first damage nugget's)
+			// (Uprising: no Damage of its own, a weapon's, WeaponName: import full WeaponTemplate and fallback first damage)
 			if (!m.has("Damage"))
 				if (const Asset *weaponAsset = ref(m, "WeaponName", "WeaponTemplate"))
 				{
+					const char *lsOld = GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD");
+					if (!(lsOld && lsOld[0] == '1'))
+						behaviors += "    Weapon = " + weapon(*weaponAsset) + "\n";
 					TokenObject d;
 					if (firstDamage(*weaponAsset, opt, d, 0))
 					{
@@ -9620,7 +10062,7 @@ std::string Importer::object(const Asset &go)
 			// the conditions, ranks, horde and contained options: not yet)
 			std::string mod;
 			if (const Asset *a = ref(m, "AttributeModifierName", "AttributeModifier"))
-				mod = a->instanceName();
+				appendTaggedModifier(mod, "", a, 0, "");
 			if (mod.empty() || !m.getBool("InitiallyActive", true))
 				res.skipped.push_back("Behaviors/AttributeModifierAuraUpdate (" + std::string(mod.empty() ? "no modifier" : "not on from the start") + ")");
 			else
@@ -9788,7 +10230,7 @@ std::string Importer::object(const Asset &go)
 			else
 			{
 				behaviors += "  Behavior = RA3AttributeModifierUpgrade ModuleTag_RA3ModifierUpgrade" + std::to_string(++modifierUpgrades) + "\n" + upgradeMux(m);
-				behaviors += "    AttributeModifier = " + (am ? std::string(am->instanceName()) : hex(h)) + "\n";
+				appendTaggedModifier(behaviors, "    AttributeModifier = ", am, h, "\n");
 				behaviors += "  End\n";
 			}
 		}
@@ -9828,9 +10270,11 @@ std::string Importer::object(const Asset &go)
 					if (body.isType("ManagedImmortalBody"))
 						for (const TokenObject &r : body.list("DamageRangeModifier"))
 							if (const Asset *am = ref(r, "AttributeModifier", "AttributeModifier"))
+							{
 								bb += "    PartDamageRangeMin = " + num(r.getFloat("Min", 0)) +
-									  "\n    PartDamageRangeMax = " + num(r.getFloat("Max", 0)) +
-									  "\n    PartDamageRangeModifier = " + am->instanceName() + "\n";
+									  "\n    PartDamageRangeMax = " + num(r.getFloat("Max", 0));
+								appendTaggedModifier(bb, "\n    PartDamageRangeModifier = ", am, 0, "\n");
+							}
 			}
 			bb += "  End\n";
 			if (complete)
@@ -9888,6 +10332,12 @@ std::string Importer::object(const Asset &go)
 			ra3StrafeChooserModule(behaviors, m);	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) the seeds' (=1: skipped)
 		else if (m.isType("HeightDieUpdate"))
 			ra3HeightDieModule(m, go.instanceId);	// OpenCNC (rules 4, E213 12-08, 9-4 HEIGHT_DIE) the balloon bomb's (=1: skipped)
+		else if (m.isType("ProjectileReplaceSelfSpecialAbility"))
+			ra3ProjectileReplaceModule(behaviors, m, t, weaponFireAbilities);
+		else if (m.isType("DamageSphereUpdate"))
+			ra3DamageSphereModule(behaviors, m, sweeps);
+		else if (m.isType("BeamSpecialAbilityUpdate"))
+			ra3BeamSpecialAbilityModule(behaviors, m, t, weaponFireAbilities);
 		else
 			res.skipped.push_back("Behaviors/" + moduleName(m.type()));
 	}
@@ -10205,6 +10655,16 @@ std::string Importer::object(const Asset &go)
 		for (size_t k = 0; k < slots.size(); ++k)
 		{
 			const RA3Slot &rs = slots[k];
+			if (slots.size() > 3 && k > 0 && !slots[0].weapons.empty() && !rs.weapons.empty() &&
+			    rs.weapons[0].second == slots[0].weapons[0].second)
+			{
+				bool laterDistinct = false;
+				for (size_t mIdx = k + 1; mIdx < slots.size(); ++mIdx)
+					if (!slots[mIdx].weapons.empty() && slots[mIdx].weapons[0].second != slots[0].weapons[0].second)
+						laterDistinct = true;
+				if (laterDistinct)
+					continue; // reserve engine slots for distinct weapon pods (Giga-Fortress Sea-mode missile pods + AA)
+			}
 			for (size_t i = 0; i < rs.weapons.size(); ++i)
 			{
 				if ((!slotChoice && k > 0 && i > 0) || used >= 3)
@@ -10663,10 +11123,21 @@ std::string Importer::object(const Asset &go)
 					if (other.has("BActive") && !other.getBool("BActive"))
 						continue;
 					const char *ot = enumName(GeometryTypeNames, other.getInt("Type"));
+					std::string shapeName;
+					if (currentGame() == Game::Uprising)
+					{
+						const std::string sn = other.getString("Name");
+						bool okName = !sn.empty();
+						for (char ch : sn)
+							if ((unsigned char)ch <= 32 || (unsigned char)ch > 126)
+								okName = false;
+						if (okName)
+							shapeName = " " + sn;
+					}
 					s += std::string("  RA3GeometryShape = ") + (ot && !strcmp(ot, "BOX") ? "BOX" : ot && !strcmp(ot, "CYLINDER") ? "CYLINDER" : "SPHERE") +
 					     " " + num(other.getFloat("Height", 10)) + " " + num(other.getFloat("MajorRadius", 10)) + " " +
 					     num(other.getFloat("MinorRadius", 10)) + " " + num(offsetOf(other, 0)) + " " + num(offsetOf(other, 1)) + " " +
-					     num(offsetOf(other, 2)) + "\n";
+					     num(offsetOf(other, 2)) + shapeName + "\n";
 				}
 			// (rules 4, round 25 D section 8 (b) step 1) the stand-in contact points: one per shape whose
 			// ContactPointGeneration is not NONE, its centre in the object's frame (Offset; z + half its height, a sphere's
@@ -10847,7 +11318,7 @@ const char *const NUGGET_NAMES[] = {
 	"ParalyzeNugget", "TintObjectsNugget", "LeechHealthDamageNugget", "ActivateLinearDamageNugget",
 	"ActivateCircularDamageNugget",
 	"ActivateLiftObjectNugget", "SecondaryDamageNugget", "StripMaxHealthPercentNugget", "ActivateStreamNugget",
-	"DamageFieldNugget", "FireLogicNugget", "GrabNugget", "HordeTransferNugget", "LuaEventNugget", "SlaveAttackNugget",
+	"DamageFieldNugget", "FireLogicNugget", "GrabNugget", "HordeTransferNugget", "LuaEventNugget", "SlaveAttackNugget", "SlavesAttackNugget",
 	"SpawnAndFadeNugget", "DamageContainedNugget", "ClearNuggets", "EmotionWeaponNugget", "CaptureNugget",
 	"FlammableNugget", "HealthUpgradeNugget", "DecalNugget", "TeleportNugget", "TerrainMagicNugget",
 };
@@ -11286,6 +11757,7 @@ bool readAttributeModifier(const Asset &a, AttributeModifierData &out)
 		return t.has(field) ? t.getFlags(field, count, names) : std::vector<uint32_t>();
 	};
 	out = AttributeModifierData();
+	out.game = currentGame();
 	out.category = t.getInt("Category");
 	out.duration = t.getFloat("Duration");
 	out.removeWhenDisabled = t.getU32("RemoveWhenDisabledByTypes");

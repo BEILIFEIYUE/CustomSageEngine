@@ -40,6 +40,7 @@
 #include "Common/AsciiString.h"
 #include "Common/file.h"
 #include "Common/SageAssetDatabase.h"
+#include "Common/SageGame.h"
 
 #include <map>
 #include <set>
@@ -47,14 +48,46 @@
 #include <unordered_set>
 #include <vector>
 
+class ArchiveFile;
+
+namespace Sage
+{
+class ScopedGame
+{
+public:
+	explicit ScopedGame(Game g);
+	~ScopedGame();
+	ScopedGame(const ScopedGame &) = delete;
+	ScopedGame &operator=(const ScopedGame &) = delete;
+
+private:
+	Game m_prev;
+};
+} // namespace Sage
+
 class SageAssetManager
 {
 public:
 	SageAssetManager();
 	~SageAssetManager();
 
-	/// mounts the archives and loads the streams; false when nothing could be loaded
-	Bool load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language);
+	/// mounts the archives and loads the streams; false when nothing could be loaded.
+	/// dualSecondary: keeps this manager's file reads isolated to its own archives (dual RA3+RAU mode).
+	Bool load(const AsciiString &gameDir, const AsciiString &modSkuDef, const AsciiString &language, Bool dualSecondary = FALSE);
+
+	Sage::Game game() const { return m_game; }
+	Bool ownsStream(const Sage::AssetStream *stream) const;
+	Bool hasOwnFile(const std::string &path) const;
+
+	static bool activeIsRau();
+	static SageAssetManager *active();
+	static SageAssetManager *forEngineName(const char *name);
+	static Sage::Game gameForEngineName(const char *name);
+	static SageAssetManager *mapManager();
+	static void setMapManager(SageAssetManager *mgr);
+	static SageAssetManager *ownerOf(const Sage::Asset *a);
+	static const Sage::Asset *findAny(UnsignedInt typeId, UnsignedInt instanceId, bool preferRau = activeIsRau());
+	static const Sage::Asset *findAny(const char *typeName, const char *instanceName, bool preferRau = activeIsRau());
 
 	/// (R10.7) the language the game's launcher chose for this user (HKEY_CURRENT_USER\Software\Electronic
 	/// Arts\Electronic Arts\Red Alert 3 or ...\Red Alert 3 Uprising, "Language": "chinese_t", "english"...), when
@@ -115,12 +148,16 @@ private:
 		~Files();
 
 	private:
+		friend class SageAssetManager;
+		File *openPrivate(const std::string &path, Int access) const;
+		std::vector<ArchiveFile *> m_privateArchives;   ///< non-owning; set when loaded as dualSecondary
 		File *m_rangeFile = nullptr;   ///< the file readRange read last (kept open)
 		std::string m_rangePath;
 	};
 
 	Files m_files;
 	Sage::AssetDatabase m_db;
+	Sage::Game m_game = Sage::Game::RedAlert3;
 	size_t m_mounted;
 	size_t m_gameStreams;   ///< streams loaded before any map's
 	std::set<std::string> m_archives;   ///< the archives mounted, as the archive file system names them
@@ -130,3 +167,4 @@ private:
 };
 
 extern SageAssetManager *TheSageAssetManager;
+extern SageAssetManager *TheRauAssetManager;

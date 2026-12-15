@@ -666,7 +666,11 @@ void AssetDatabase::resolveReferences()
 			if (!a.data && s->isLazy()) // resolved when it is read (ensureData)
 				continue;
 			for (uint32_t r = 0; r < a.refCount; ++r)
+			{
 				a.resolved[r] = newest(a.refs[r].typeId, a.refs[r].instanceId);
+				if (a.data && a.resolved[r] && !a.resolved[r]->data && a.resolved[r]->size)
+					ensureData(a.resolved[r]);
+			}
 		}
 }
 
@@ -749,8 +753,12 @@ std::vector<const Asset *> AssetDatabase::all(uint32_t typeId) const
 {
 	std::vector<const Asset *> out;
 	for (std::map<uint64_t, const Asset *>::const_iterator it = m_newest.lower_bound(key(typeId, 0));
-	     it != m_newest.end() && static_cast<uint32_t>(it->first >> 32) == typeId; ++it)
+	     it != m_newest.end() && static_cast<uint64_t>(it->first >> 32) == typeId; ++it)
+	{
+		if (it->second && !it->second->data && it->second->size)
+			ensureData(it->second);
 		out.push_back(it->second);
+	}
 	return out;
 }
 

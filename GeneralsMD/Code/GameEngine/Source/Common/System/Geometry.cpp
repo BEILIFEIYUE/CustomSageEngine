@@ -33,6 +33,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "Common/Geometry.h"
 #include "Common/INI.h"
+#include "Common/NameKeyGenerator.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
 #include "Common/GlobalData.h"	// (P-B PF-08: ra3SphereOn)
@@ -102,6 +103,8 @@ static std::deque< std::vector<GeometryInfo::RA3Shape> > &ra3ShapeLists()
 	shape.x = INI::scanReal(ini->getNextToken());
 	shape.y = INI::scanReal(ini->getNextToken());
 	shape.z = INI::scanReal(ini->getNextToken());
+	if (const char *nameTok = ini->getNextTokenOrNull())
+		shape.nameKey = TheNameKeyGenerator ? (Int)TheNameKeyGenerator->nameToKey(nameTok) : 0;
 	std::vector<RA3Shape> shapes;
 	if (self->m_ra3Shapes)
 		shapes = *self->m_ra3Shapes;
@@ -804,4 +807,40 @@ void GeometryInfo::xfer( Xfer *xfer )
 void GeometryInfo::loadPostProcess()
 {
 
+}
+
+// ------------------------------------------------------------------------------------------------
+GeometryInfo GeometryInfo::filteredRA3ByName(Int activeNameKey) const
+{
+	if (!m_ra3Shapes || m_ra3Shapes->empty() || activeNameKey == (Int)NAMEKEY_INVALID)
+		return *this;
+	static std::map<std::pair<const std::vector<RA3Shape> *, Int>, const std::vector<RA3Shape> *> s_cache;
+	const auto key = std::make_pair(m_ra3Shapes, activeNameKey);
+	const std::vector<RA3Shape> *listPtr = nullptr;
+	auto it = s_cache.find(key);
+	if (it != s_cache.end())
+	{
+		listPtr = it->second;
+	}
+	else
+	{
+		std::vector<RA3Shape> filtered;
+		for (const RA3Shape &s : *m_ra3Shapes)
+			if (s.nameKey == (Int)NAMEKEY_INVALID || s.nameKey == activeNameKey)
+				filtered.push_back(s);
+		if (!filtered.empty())
+		{
+			ra3ShapeLists().push_back(filtered);
+			listPtr = &ra3ShapeLists().back();
+		}
+		s_cache[key] = listPtr;
+	}
+	if (!listPtr || listPtr->empty())
+		return *this;
+	GeometryInfo out = *this;
+	const RA3Shape &first = (*listPtr)[0];
+	out.set(first.type, m_isSmall, first.height, first.majorRadius, first.minorRadius);
+	out.m_ra3Shapes = listPtr;
+	out.calcBoundingStuff();
+	return out;
 }

@@ -181,7 +181,8 @@ local function load()
       })
     end
     messagebox.close()
-    shell.go("missionbriefing", {
+    local isPureRau = game.uprisingMode and game.uprisingMode() == "pure"
+    shell.go(isPureRau and "objectivesbriefing" or "missionbriefing", {
       faction = r.faction,
       mission = r.mission,
       difficulty = r.difficulty,

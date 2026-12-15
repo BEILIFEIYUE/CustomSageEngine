@@ -66,6 +66,12 @@ enum DerivedStatus
 };
 
 const Int MAX_STATUSES = 256;
+const Int RAU_STATUS_IS_FLEEING = 250;
+
+static const Sage::EnumName *canonicalObjectStatusTable()
+{
+	return Sage::isRedAlert3Family() ? Sage::Enums::RedAlert3::ObjectStatusNames : Sage::ObjectStatusNames;
+}
 
 struct StatusTables
 {
@@ -79,9 +85,11 @@ struct StatusTables
 			engineBit[i] = -1;
 			derived[i] = DERIVED_NONE;
 		}
-		for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
+		for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
 			if (e->value >= 0 && e->value < MAX_STATUSES)
 				engineBit[e->value] = ObjectStatusMaskType::getSingleBitFromName(e->name);
+		if (Sage::isRedAlert3Family())
+			engineBit[RAU_STATUS_IS_FLEEING] = ObjectStatusMaskType::getSingleBitFromName("IS_FLEEING");
 		static const struct { const char *name; DerivedStatus kind; } DERIVED[] =
 		{
 			{ "PARKED_AT_AIRFIELD", DERIVED_PARKED_AT_AIRFIELD },
@@ -232,7 +240,9 @@ static Bool abilityWeaponSetOn()
 /// (rules 4, E103 AP2-3) Red Alert 3's name of a status by its index, nullptr when none
 static const char *statusNameOf(Int index)
 {
-	for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
+	if (Sage::isRedAlert3Family() && index == RAU_STATUS_IS_FLEEING)
+		return "IS_FLEEING";
+	for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
 		if (e->value == index)
 			return e->name;
 	return nullptr;
@@ -258,9 +268,11 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 {
 	if (!status)
 		return -1;
-	for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
+	for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
 		if (stricmp(e->name, status) == 0)
 			return e->value;
+	if (Sage::isRedAlert3Family() && stricmp(status, "IS_FLEEING") == 0)
+		return RAU_STATUS_IS_FLEEING;
 	return -1;
 }
 

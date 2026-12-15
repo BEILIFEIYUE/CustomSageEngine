@@ -63,9 +63,22 @@ const uint32_t TARGET_COUNT = 36;			// MultipleTargetsTargetedPlayerPowerButtonT
 const uint32_t TARGET_MARKER = 28;          // (E121 11-30) its TargetMarkerTemplate (a weak reference: the GameObject's hash)
 const uint32_t TARGET_MARKER_FX = 32;       // (E121 11-30) its TargetMarkerFXList (a weak reference: the FXList's hash)
 
+Sage::Game gameForDefName(const char *name)
+{
+	if (Sage::isDualRauEngineName(name))
+		return Sage::Game::Uprising;
+	if (Sage::isDualRauMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
+		return TheSageAssetManager->game();
+	return Sage::currentGame();
+}
+
 const Asset *findAsset(const char *type, uint32_t instanceId)
 {
-	return TheSageAssetManager && instanceId ? TheSageAssetManager->find(Sage::hash(type), instanceId) : nullptr;
+	if (!instanceId)
+		return nullptr;
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Asset *a = mgr ? mgr->find(Sage::hash(type), instanceId) : nullptr;
+	return a ? a : SageAssetManager::findAny(Sage::hash(type), instanceId);
 }
 
 /// the instance a reference slot names (a 1-based index into the references, or a weak reference's hash), 0 if none
@@ -109,17 +122,19 @@ bool stateData(const Asset *a, RA3UIData::Button &out)
 
 /// every asset of a type, by what a reference slot of it names
 const std::map<uint32_t, uint32_t> &byReference(const char *type, uint32_t slot, const char *refType,
-                                                std::map<uint32_t, uint32_t> &cache, bool &made)
+                                                std::map<uint32_t, uint32_t> (&cache)[2], bool (&made)[2])
 {
-	if (!made && TheSageAssetManager)
+	const int idx = SageAssetManager::activeIsRau() ? 1 : 0;
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!made[idx] && mgr)
 	{
-		made = true;
-		for (const Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
+		made[idx] = true;
+		for (const Asset *a : mgr->database().all(Sage::hash(type)))
 			if (a)
 				if (const uint32_t id = refId(*a, slot, refType))
-					cache[id] = a->instanceId;
+					cache[idx][id] = a->instanceId;
 	}
-	return cache;
+	return cache[idx];
 }
 
 /// (2026-10-29) the button a power is aimed with (below)
@@ -136,12 +151,12 @@ bool RA3UIData::powerButton(const char *power, Button &out, int *targets, std::v
 		steps->clear();
 	if (!power)
 		return false;
-	static std::map<uint32_t, uint32_t> buttons;	// special power -> its PlayerPowerButtonTemplate
-	static bool made = false;
+	Sage::ScopedGame sg(gameForDefName(power));
+	static std::map<uint32_t, uint32_t> buttons[2];	// special power -> its PlayerPowerButtonTemplate
+	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", buttons, made);
-	const std::string prefix = Sage::definitionPrefix();
-	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
-	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(name));
+	const std::string stripped = Sage::stripDefinitionPrefix(power);
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(stripped.c_str()));
 	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
 	if (!button || !button->data || button->size < POWER_DATA + 4)
 		return false;
@@ -179,11 +194,14 @@ bool RA3UIData::powerButton(const char *power, Button &out, int *targets, std::v
 //-------------------------------------------------------------------------------------------------
 int RA3UIData::powerTargetType(const char *power)
 {
-	if (!power || !TheSageAssetManager)
+	if (!power)
 		return -1;
-	const std::string prefix = Sage::definitionPrefix();
-	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
-	const Asset *sp = TheSageAssetManager->find("SpecialPowerTemplate", name);
+	Sage::ScopedGame sg(gameForDefName(power));
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
+		return -1;
+	const std::string stripped = Sage::stripDefinitionPrefix(power);
+	const Asset *sp = mgr->find("SpecialPowerTemplate", stripped.c_str());
 	return sp && sp->data ? Sage::TokenObject::root(*sp).getInt("TargetType", 4) : -1;
 }
 
@@ -194,12 +212,12 @@ bool RA3UIData::powerTargetMarker(const char *power, std::string &object, uint32
 	fxList = 0;
 	if (!power)
 		return false;
-	static std::map<uint32_t, uint32_t> buttons;    // special power -> its PlayerPowerButtonTemplate
-	static bool made = false;
+	Sage::ScopedGame sg(gameForDefName(power));
+	static std::map<uint32_t, uint32_t> buttons[2];    // special power -> its PlayerPowerButtonTemplate
+	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", buttons, made);
-	const std::string prefix = Sage::definitionPrefix();
-	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
-	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(name));
+	const std::string stripped = Sage::stripDefinitionPrefix(power);
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(stripped.c_str()));
 	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
 	if (!button || !button->data || button->size < POWER_DATA + 4)
 		return false;
@@ -217,7 +235,11 @@ bool RA3UIData::powerTargetMarker(const char *power, std::string &object, uint32
 std::vector<std::string> RA3UIData::playerPowers(const char *spellBook)
 {
 	std::vector<std::string> out;
-	const Asset *go = spellBook && TheSageAssetManager ? TheSageAssetManager->find("GameObject", Sage::dataObjectName(spellBook).c_str()) : nullptr;
+	if (!spellBook)
+		return out;
+	Sage::ScopedGame sg(gameForDefName(spellBook));
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Asset *go = mgr ? mgr->find("GameObject", Sage::dataObjectName(spellBook).c_str()) : nullptr;
 	if (!go || !go->data)
 		return out;
 	for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
@@ -238,12 +260,12 @@ bool RA3UIData::powerRadiusCursor(const char *power, std::vector<DecalComponent>
 	out.clear();
 	if (!power)
 		return false;
-	static std::map<uint32_t, uint32_t> buttons;	// special power -> its PlayerPowerButtonTemplate
-	static bool made = false;
+	Sage::ScopedGame sg(gameForDefName(power));
+	static std::map<uint32_t, uint32_t> buttons[2];	// special power -> its PlayerPowerButtonTemplate
+	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", buttons, made);
-	const std::string prefix = Sage::definitionPrefix();
-	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
-	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(name));
+	const std::string stripped = Sage::stripDefinitionPrefix(power);
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(stripped.c_str()));
 	const Asset *button = it != all.end() ? findAsset("PlayerPowerButtonTemplate", it->second) : nullptr;
 	// (2026-10-29) else a unit ability's button (the Bullfrog's paradrop: Target_Allied_Paradrop)
 	if (!button || !button->data)
@@ -305,14 +327,18 @@ namespace
 /// (UnitAbilityButtonTemplate of a LogicCommand that uses the power, one with targeted data first); nullptr if none
 const Asset *aimButton(const char *power)
 {
-	if (!power || !TheSageAssetManager)
+	if (!power)
 		return nullptr;
-	const std::string prefix = Sage::definitionPrefix();
-	const char *name = strncmp(power, prefix.c_str(), prefix.size()) == 0 ? power + prefix.size() : power;
-	const uint32_t powerId = Sage::instanceHash(name);
+	Sage::ScopedGame sg(gameForDefName(power));
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
+		return nullptr;
+	const int idx = SageAssetManager::activeIsRau() ? 1 : 0;
+	const std::string stripped = Sage::stripDefinitionPrefix(power);
+	const uint32_t powerId = Sage::instanceHash(stripped.c_str());
 	// the player power's button
-	static std::map<uint32_t, uint32_t> playerButtons;	// special power -> its PlayerPowerButtonTemplate
-	static bool madePlayer = false;
+	static std::map<uint32_t, uint32_t> playerButtons[2];	// special power -> its PlayerPowerButtonTemplate
+	static bool madePlayer[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &players = byReference("PlayerPowerButtonTemplate", 4, "SpecialPowerTemplate", playerButtons, madePlayer);
 	const Asset *button = nullptr;
 	std::map<uint32_t, uint32_t>::const_iterator it = players.find(powerId);
@@ -321,24 +347,24 @@ const Asset *aimButton(const char *power)
 	// else a unit ability's: the LogicCommands that use the power (their +12: the offset of its reference), their buttons
 	if (!button)
 	{
-		static std::multimap<uint32_t, uint32_t> commands;	// special power -> LogicCommand
-		static bool madeCommands = false;
-		if (!madeCommands)
+		static std::multimap<uint32_t, uint32_t> commands[2];	// special power -> LogicCommand
+		static bool madeCommands[2] = {false, false};
+		if (!madeCommands[idx])
 		{
-			madeCommands = true;
-			for (const Asset *cmd : TheSageAssetManager->database().all(Sage::hash("LogicCommand")))
+			madeCommands[idx] = true;
+			for (const Asset *cmd : mgr->database().all(Sage::hash("LogicCommand")))
 				if (cmd && cmd->data && cmd->size >= 24)
 				{
 					const uint32_t at = cmd->u32(12);
 					const uint32_t sp = at && static_cast<uint64_t>(at) + 4 <= cmd->size ? refId(*cmd, at, "SpecialPowerTemplate") : 0;
 					if (sp)
-						commands.insert(std::make_pair(sp, cmd->instanceId));
+						commands[idx].insert(std::make_pair(sp, cmd->instanceId));
 				}
 		}
-		static std::map<uint32_t, uint32_t> abilityButtons;	// LogicCommand -> its UnitAbilityButtonTemplate
-		static bool madeAbility = false;
+		static std::map<uint32_t, uint32_t> abilityButtons[2];	// LogicCommand -> its UnitAbilityButtonTemplate
+		static bool madeAbility[2] = {false, false};
 		const std::map<uint32_t, uint32_t> &abilities = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", abilityButtons, madeAbility);
-		for (auto c = commands.lower_bound(powerId); c != commands.upper_bound(powerId) && !button; ++c)
+		for (auto c = commands[idx].lower_bound(powerId); c != commands[idx].upper_bound(powerId) && !button; ++c)
 		{
 			const std::map<uint32_t, uint32_t>::const_iterator b = abilities.find(c->second);
 			const Asset *a = b != abilities.end() ? findAsset("UnitAbilityButtonTemplate", b->second) : nullptr;
@@ -361,6 +387,7 @@ bool RA3UIData::powerAimCursors(const char *power, int step, std::string &valid,
 {
 	valid = "Arrow";
 	invalid = "Invalid";
+	Sage::ScopedGame sg(gameForDefName(power));
 	const Asset *button = aimButton(power);
 	if (!button)
 		return false;
@@ -402,10 +429,12 @@ bool RA3UIData::protocolButton(const char *playerTech, Button &out)
 {
 	if (!playerTech)
 		return false;
-	static std::map<uint32_t, uint32_t> buttons;	// PlayerTech -> its PurchasePlayerTechButtonTemplate
-	static bool made = false;
+	Sage::ScopedGame sg(gameForDefName(playerTech));
+	static std::map<uint32_t, uint32_t> buttons[2];	// PlayerTech -> its PurchasePlayerTechButtonTemplate
+	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("PurchasePlayerTechButtonTemplate", 4, "PlayerTech", buttons, made);
-	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(playerTech));
+	const std::string stripped = Sage::stripDefinitionPrefix(playerTech);
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(Sage::instanceHash(stripped.c_str()));
 	const Asset *button = it != all.end() ? findAsset("PurchasePlayerTechButtonTemplate", it->second) : nullptr;
 	return button && stateData(refAsset(*button, PURCHASE_STATE, "ButtonSingleStateData"), out);
 }
@@ -414,14 +443,17 @@ bool RA3UIData::protocolButton(const char *playerTech, Button &out)
 std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *faction)
 {
 	std::vector<std::vector<std::string> > rows;
+	Sage::ScopedGame sg(Sage::isDualRauSide(faction) ? Sage::Game::Uprising : Sage::currentGame());
+	const char *baseFaction = Sage::baseSideName(faction);
 	// FactionType (by name: Uprising inserts Yuriko before Neutral); RANDOM (-1) has no store
 	int wanted = -1;
 	for (const Sage::EnumName *e = Sage::FactionNames; e->name; ++e)
-		if (faction && _stricmp(faction, e->name) == 0)
+		if (baseFaction && _stricmp(baseFaction, e->name) == 0)
 			wanted = e->value;
-	if (wanted < 0 || !TheSageAssetManager)
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (wanted < 0 || !mgr)
 		return rows;
-	for (const Asset *store : TheSageAssetManager->database().all(Sage::hash("PlayerTechStoreTemplate")))
+	for (const Asset *store : mgr->database().all(Sage::hash("PlayerTechStoreTemplate")))
 	{
 		if (!store || !store->data || store->size < 16 || static_cast<int>(store->u32(4)) != wanted)
 			continue;
@@ -447,7 +479,8 @@ std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *fact
 bool RA3UIData::command(const char *logicCommand, Command &out)
 {
 	out = Command();
-	const Asset *cmd = logicCommand && TheSageAssetManager ? TheSageAssetManager->find("LogicCommand", logicCommand) : nullptr;
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Asset *cmd = logicCommand && mgr ? mgr->find("LogicCommand", logicCommand) : nullptr;
 	if (!cmd || !cmd->data || cmd->size < 24)
 		return false;
 	out.name = cmd->instanceName();
@@ -473,8 +506,8 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 	out.upgrade = named(16, "UpgradeTemplate");
 	out.object = named(20, "GameObject");
 	// its button
-	static std::map<uint32_t, uint32_t> buttons;	// LogicCommand -> its UnitAbilityButtonTemplate
-	static bool made = false;
+	static std::map<uint32_t, uint32_t> buttons[2];	// LogicCommand -> its UnitAbilityButtonTemplate
+	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", buttons, made);
 	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(cmd->instanceId);
 	const Asset *button = it != all.end() ? findAsset("UnitAbilityButtonTemplate", it->second) : nullptr;
@@ -515,7 +548,11 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
 {
 	std::vector<Command> out;
-	const Asset *go = gameObject && TheSageAssetManager ? TheSageAssetManager->find("GameObject", gameObject) : nullptr;
+	if (!gameObject)
+		return out;
+	Sage::ScopedGame sg(gameForDefName(gameObject));
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Asset *go = mgr ? mgr->find("GameObject", Sage::dataObjectName(gameObject).c_str()) : nullptr;
 	if (!go || !go->data)
 		return out;
 	const uint32_t slot = Sage::TokenObject::root(*go).offset("CommandSet");
@@ -552,15 +589,20 @@ void namesOf(const Sage::TokenObject &t, const char *field, const char *type, st
 /// an object's tooltip data, read once (kept by the data's name; nullptr: no such GameObject)
 const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 {
-	static std::map<std::string, std::unique_ptr<RA3UIData::ObjectHelp>> cache;
-	if (!gameObject || !TheSageAssetManager)
+	static std::map<std::string, std::unique_ptr<RA3UIData::ObjectHelp>> cache[2];
+	if (!gameObject)
+		return nullptr;
+	Sage::ScopedGame sg(gameForDefName(gameObject));
+	const int idx = SageAssetManager::activeIsRau() ? 1 : 0;
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
 		return nullptr;
 	const std::string name = Sage::dataObjectName(gameObject);
-	std::map<std::string, std::unique_ptr<RA3UIData::ObjectHelp>>::iterator it = cache.find(name);
-	if (it != cache.end())
+	std::map<std::string, std::unique_ptr<RA3UIData::ObjectHelp>>::iterator it = cache[idx].find(name);
+	if (it != cache[idx].end())
 		return it->second.get();
 	std::unique_ptr<RA3UIData::ObjectHelp> h;
-	const Asset *go = TheSageAssetManager->find("GameObject", name.c_str());
+	const Asset *go = mgr->find("GameObject", name.c_str());
 	if (go && go->data)
 	{
 		h.reset(new RA3UIData::ObjectHelp);
@@ -597,7 +639,7 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		}
 	}
 	const RA3UIData::ObjectHelp *out = h.get();
-	cache[name] = std::move(h);
+	cache[idx][name] = std::move(h);
 	return out;
 }
 
@@ -654,11 +696,14 @@ bool RA3UIData::objectHelp(const char *gameObject, ObjectHelp &out)
 //-------------------------------------------------------------------------------------------------
 bool RA3UIData::upgradeHelp(const char *upgrade, UpgradeHelp &out)
 {
-	if (!upgrade || !TheSageAssetManager)
+	if (!upgrade)
 		return false;
-	const std::string prefix = Sage::definitionPrefix();
-	const char *name = strncmp(upgrade, prefix.c_str(), prefix.size()) == 0 ? upgrade + prefix.size() : upgrade;
-	const Asset *u = TheSageAssetManager->find("UpgradeTemplate", name);
+	Sage::ScopedGame sg(gameForDefName(upgrade));
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
+		return false;
+	const std::string stripped = Sage::stripDefinitionPrefix(upgrade);
+	const Asset *u = mgr->find("UpgradeTemplate", stripped.c_str());
 	if (!u || !u->data)
 		return false;
 	const Sage::TokenObject t = Sage::TokenObject::root(*u);
@@ -727,11 +772,16 @@ bool RA3UIData::packedImage(const Sage::Asset *image, const Sage::Asset *&textur
 bool RA3UIData::packedImage(const char *image, const Sage::Asset *&texture, float rect[4])
 {
 	texture = nullptr;
-	if (!image || !TheSageAssetManager)
+	if (!image)
 		return false;
-	const Asset *a = TheSageAssetManager->find("PackedTextureImage", image);
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Asset *a = mgr ? mgr->find("PackedTextureImage", image) : nullptr;
 	if (!a || !a->data)
-		a = TheSageAssetManager->find("OnDemandTextureImage", image);
+		a = mgr ? mgr->find("OnDemandTextureImage", image) : nullptr;
+	if (!a || !a->data)
+		a = SageAssetManager::findAny("PackedTextureImage", image);
+	if (!a || !a->data)
+		a = SageAssetManager::findAny("OnDemandTextureImage", image);
 	return packedImage(a, texture, rect);
 }
 
@@ -890,15 +940,16 @@ bool barFilterTakes(const Sage::TokenObject &f, const Asset &go, const char *eng
 		return bit >= 0 && static_cast<size_t>(bit / 32) < words.size() && ((words[bit / 32] >> (bit % 32)) & 1u) != 0;
 	};
 	const int rule = f.has("Rule") ? f.getInt("Rule", 3) : 3;
+	SageAssetManager *mgr = SageAssetManager::active();
 	int wanted = 0, had = 0;
 	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
 	{
-		if (on(exc, e->value) && TheSageAssetManager->gameObjectKindOf(engineName, e->name))
+		if (on(exc, e->value) && mgr && mgr->gameObjectKindOf(engineName, e->name))
 			return false;
 		if (on(inc, e->value))
 		{
 			++wanted;
-			if (TheSageAssetManager->gameObjectKindOf(engineName, e->name))
+			if (mgr && mgr->gameObjectKindOf(engineName, e->name))
 				++had;
 		}
 	}
@@ -912,18 +963,20 @@ bool barFilterTakes(const Sage::TokenObject &f, const Asset &go, const char *eng
 int RA3UIData::healthBarLength(const Object *o)
 {
 	static const bool old = getenv("GGC_RA3_HEALTHBAR_TEMPLATE_OLD") && getenv("GGC_RA3_HEALTHBAR_TEMPLATE_OLD")[0] == '1';
-	if (old || !o || !o->getTemplate() || !TheSageAssetManager)
+	if (old || !o || !o->getTemplate() || (!TheSageAssetManager && !TheRauAssetManager))
 		return 0;
 	static std::map<std::string, int> cache;
 	const char *engineName = o->getTemplate()->getName().str();
 	const std::map<std::string, int>::const_iterator it = cache.find(engineName);
 	if (it != cache.end())
 		return it->second;
-	const Asset *settings = TheSageAssetManager->find("HealthBarSettings", "HealthBarSettings");
+	Sage::ScopedGame sg(gameForDefName(engineName));
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Asset *settings = mgr ? mgr->find("HealthBarSettings", "HealthBarSettings") : nullptr;
 	if (!settings || !settings->data)
 		return 0;    // (not kept: looked for again)
 	int length = 0;
-	const Asset *go = TheSageAssetManager->find("GameObject", Sage::dataObjectName(engineName).c_str());
+	const Asset *go = mgr->find("GameObject", Sage::dataObjectName(engineName).c_str());
 	if (go && go->data)
 		length = barLength(Sage::TokenObject::root(*go), "HealthBar");
 	const Sage::TokenObject s = Sage::TokenObject::root(*settings);

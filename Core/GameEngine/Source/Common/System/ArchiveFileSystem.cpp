@@ -329,3 +329,11 @@ Bool ArchiveFileSystem::loadArchive(const Char *filename, Bool overwrite)
 	m_archiveFileMap[filename] = archiveFile;
 	return TRUE;
 }
+
+ArchiveFile* ArchiveFileSystem::findLoadedArchive(const Char *filename) const
+{
+	if (filename == nullptr)
+		return nullptr;
+	ArchiveFileMap::const_iterator it = m_archiveFileMap.find(AsciiString(filename));
+	return it != m_archiveFileMap.end() ? it->second : nullptr;
+}

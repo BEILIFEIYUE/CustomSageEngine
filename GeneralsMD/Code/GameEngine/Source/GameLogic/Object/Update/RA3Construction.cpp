@@ -21,7 +21,9 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
 
+#include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
+#include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
@@ -2491,6 +2493,9 @@ void RA3StructureUnpackUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unpackTime) },
 		{ "UnpackTimeR4", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unpackTimeR4) },	// (S-A3)
+		{ "UnitUnpack", INI::parseBool, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unitUnpack) },
+		{ "OffsetHeightAboveWater", INI::parseReal, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_offsetHeightAboveWater) },
+		{ "UnpackCompleteSound", INI::parseAsciiString, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unpackCompleteSound) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -2559,6 +2564,17 @@ RA3StructureUnpackUpdate *RA3StructureUnpackUpdate::of(const Object *obj)
 	return obj ? static_cast<RA3StructureUnpackUpdate *>(obj->findUpdateModule(key)) : nullptr;
 }
 
+const RA3StructureUnpackUpdateModuleData *RA3StructureUnpackUpdate::dataOf(const ThingTemplate *t)
+{
+	if (!t)
+		return nullptr;
+	const ModuleInfo &mi = t->getBehaviorModuleInfo();
+	for (Int i = 0; i < mi.getCount(); ++i)
+		if (mi.getNthName(i).compareNoCase("RA3StructureUnpackUpdate") == 0)
+			return static_cast<const RA3StructureUnpackUpdateModuleData *>(mi.getNthData(i));
+	return nullptr;
+}
+
 void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra3FullHealth)
 {
 	// (S-A3c; 758F70, E1) not with 134 / 149 on, not while paused
@@ -2588,6 +2604,13 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	m_builder = builder ? builder->getID() : INVALID_ID;
 	// (Red Alert 3's UNPACKING status: destroyed meanwhile, no one comes out)
 	RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
+	if (getRA3StructureUnpackUpdateModuleData()->m_unitUnpack)
+	{
+		const UnsignedInt holdTime = m_frames > 0 ? m_frames :
+			ra3TruncTime(getRA3StructureUnpackUpdateModuleData()->m_unpackTime, getRA3StructureUnpackUpdateModuleData()->m_unpackTimeR4);
+		if (AIUpdateInterface *ai = obj->getAI())
+			ai->ra3StartFreeze(TheGameLogic->getFrame() + (holdTime > 0 ? holdTime : 1u));
+	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
@@ -2699,7 +2722,8 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 		body->evaluateVisualCondition();
 	if (Player *player = obj->getControllingPlayer())
 	{
-		player->onStructureConstructionComplete(builder, obj, FALSE);
+		if (obj->isKindOf(KINDOF_STRUCTURE))
+			player->onStructureConstructionComplete(builder, obj, FALSE);
 		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 			if (CreateModuleInterface *create = (*m)->getCreate())
 				create->onBuildComplete();
@@ -2709,6 +2733,13 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 		if (ra3WasBuilding)
 			SpecialPowerModule::ra3ChargeOnBuilt(obj);
 	}
+	if (const RA3StructureUnpackUpdate *u = of(obj))
+		if (u->getRA3StructureUnpackUpdateModuleData()->m_unpackCompleteSound.isNotEmpty() && TheAudio)
+		{
+			AudioEventRTS ev(u->getRA3StructureUnpackUpdateModuleData()->m_unpackCompleteSound);
+			ev.setObjectID(obj->getID());
+			TheAudio->addAudioEvent(&ev);
+		}
 	obj->handlePartitionCellMaintenance();
 	obj->updateUpgradeModules();
 	// OpenCNC (rules 4, MR-12; IDA round 38 R38-03 (b): 775270 -> 6FB280 -> each module's build interface vt+12, 6E5470:

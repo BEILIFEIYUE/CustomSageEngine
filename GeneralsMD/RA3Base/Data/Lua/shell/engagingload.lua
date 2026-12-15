@@ -72,7 +72,7 @@ local function findImageClip(screen)
     end
   end
   for _, o in ipairs(screen:children()) do
-    if o.depth == 5 and o.kind == "movieclip" then
+    if (o.depth == 5 or o.depth == 7) and o.kind == "movieclip" then
       return o
     end
   end
@@ -80,21 +80,36 @@ local function findImageClip(screen)
 end
 
 local function findTextFields(screen)
-  local fields = {}
+  local top, mid, bot = {}, {}, {}
   for _, o in ipairs(screen:children()) do
     if o.kind == "text" then
-      if o.depth == 14 then
-        fields.titleShadowTF = o
-      elseif o.depth == 15 then
-        fields.promptShadowTF = o
-      elseif o.depth == 16 then
-        fields.titleTF = o
-      elseif o.depth == 17 then
-        fields.descTF = o
-      elseif o.depth == 18 then
-        fields.promptTF = o
+      local y = o.y or 0
+      if y < 100 then
+        top[#top + 1] = o
+      elseif y < 500 then
+        mid[#mid + 1] = o
+      else
+        bot[#bot + 1] = o
       end
     end
+  end
+  local byDepth = function(a, b)
+    return (a.depth or 0) < (b.depth or 0)
+  end
+  table.sort(top, byDepth)
+  table.sort(mid, byDepth)
+  table.sort(bot, byDepth)
+  local fields = {}
+  if #top >= 2 then
+    fields.titleShadowTF, fields.titleTF = top[1], top[2]
+  elseif #top == 1 then
+    fields.titleTF = top[1]
+  end
+  fields.descTF = mid[1]
+  if #bot >= 2 then
+    fields.promptShadowTF, fields.promptTF = bot[1], bot[2]
+  elseif #bot == 1 then
+    fields.promptTF = bot[1]
   end
   return fields
 end

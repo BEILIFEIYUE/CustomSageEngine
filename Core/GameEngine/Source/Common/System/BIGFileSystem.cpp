@@ -66,7 +66,7 @@ static void setSageLogicRate()
 	std::string dir, mod;
 	for (int i = 1; i + 1 < __argc; ++i)
 	{
-		if (_stricmp(__argv[i], "-ra3game") == 0 || _stricmp(__argv[i], "-cncgame") == 0)
+		if (_stricmp(__argv[i], "-ra3game") == 0 || _stricmp(__argv[i], "-raugame") == 0 || _stricmp(__argv[i], "-cncgame") == 0)
 			dir = __argv[i + 1];
 		else if (_stricmp(__argv[i], "-ra3mod") == 0)
 			mod = __argv[i + 1];

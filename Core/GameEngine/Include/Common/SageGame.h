@@ -58,11 +58,31 @@ const unsigned GameCount = 5;
 namespace detail
 {
 inline Game currentGame = Game::RedAlert3;
+inline bool dualRauMode = false;
 }
 
 inline Game currentGame()
 {
 	return detail::currentGame;
+}
+
+inline void setDualRauMode(bool on)
+{
+	detail::dualRauMode = on;
+}
+
+inline bool isDualRauMode()
+{
+	return detail::dualRauMode;
+}
+
+inline bool isRedAlert3Family(Game g)
+{
+	return g == Game::RedAlert3 || g == Game::Uprising;
+}
+inline bool isRedAlert3Family()
+{
+	return isRedAlert3Family(currentGame());
 }
 
 inline unsigned gameIndex()
@@ -102,11 +122,12 @@ inline const char *stringFileName(Game g)
 // Not prefixed yet: audio events, particle systems, attribute modifiers, models and textures, factions (one game's data
 // at a time cannot clash; several games at once is the extra project, E1-E3).
 
-/// "RA3" (Red Alert 3 and Uprising), "CC3", "KW", "CC4"
+/// "RA3" (Red Alert 3 and pure Uprising), "RAU" (Uprising in dual RA3+RAU mode), "CC3", "KW", "CC4"
 inline const char *nameTag(Game g)
 {
 	switch (g)
 	{
+	case Game::Uprising: return detail::dualRauMode ? "RAU" : "RA3";
 	case Game::TiberiumWars: return "CC3";
 	case Game::KanesWrath: return "KW";
 	case Game::TiberianTwilight: return "CC4";
@@ -117,15 +138,69 @@ inline const char *nameTag()
 {
 	return nameTag(currentGame());
 }
-/// the prefix of the weapons, armors, locomotors, upgrades, special powers and sciences: "RA3_", "CC3_"...
+/// the prefix of the weapons, armors, locomotors, upgrades, special powers and sciences: "RA3_", "RAU_", "CC3_"...
 inline std::string definitionPrefix()
 {
 	return std::string(nameTag()) + "_";
 }
-/// whether the current game's objects carry the prefix (all but Red Alert 3's and Uprising's)
+/// whether the current game's objects carry the prefix (all but Red Alert 3's and pure Uprising's)
 inline bool prefixedObjects()
 {
-	return currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising;
+	return (!isRedAlert3Family()) || (currentGame() == Game::Uprising && detail::dualRauMode);
+}
+/// whether an engine definition or template name belongs to the dual-mode Uprising namespace
+inline bool isDualRauEngineName(const char *name)
+{
+	if (!detail::dualRauMode || !name)
+		return false;
+	if ((name[0] | 0x20) != 'r' || (name[1] | 0x20) != 'a' || (name[2] | 0x20) != 'u')
+		return false;
+	if (name[3] == '_' || name[3] == ':')
+		return true;
+	if ((name[3] | 0x20) == 'c' && ((name[4] | 0x20) == 'b' || (name[4] | 0x20) == 's') && name[5] == '_')
+		return true;
+	if ((name[3] | 0x20) == 'f' && (name[4] | 0x20) == 'x' && name[5] == '_')
+		return true;
+	if ((name[3] | 0x20) == 'o' && (name[4] | 0x20) == 'c' && (name[5] | 0x20) == 'l' && name[6] == '_')
+		return true;
+	return false;
+}
+inline bool isDualRauSide(const char *side)
+{
+	return detail::dualRauMode && side &&
+	       (side[0] | 0x20) == 'r' && (side[1] | 0x20) == 'a' && (side[2] | 0x20) == 'u' && side[3] != 0;
+}
+inline const char *baseSideName(const char *side)
+{
+	return isDualRauSide(side) ? side + 3 : (side ? side : "");
+}
+inline std::string modifierName(const std::string &raw)
+{
+	if (raw.empty() || raw == "-")
+		return raw;
+	return (detail::dualRauMode && currentGame() == Game::Uprising) ? ("RAU:" + raw) : raw;
+}
+inline std::string modifierName(const char *raw)
+{
+	return modifierName(std::string(raw ? raw : ""));
+}
+inline std::string drawGameObjectTag(const std::string &raw)
+{
+	return (detail::dualRauMode && currentGame() == Game::Uprising) ? ("RAU:" + raw) : raw;
+}
+inline const char *stripDefinitionPrefix(const char *engineName)
+{
+	if (!engineName)
+		return "";
+	if (detail::dualRauMode && (engineName[0] | 0x20) == 'r' && (engineName[1] | 0x20) == 'a' &&
+	    (engineName[2] | 0x20) == 'u' && engineName[3] == '_')
+		return engineName + 4;
+	const std::string p = definitionPrefix();
+	size_t i = 0;
+	for (; i < p.size() && engineName[i]; ++i)
+		if ((engineName[i] | 0x20) != (p[i] | 0x20))
+			break;
+	return i == p.size() ? engineName + p.size() : engineName;
 }
 /// the engine's name of one of the current game's objects
 inline std::string objectName(const char *dataName)
@@ -139,6 +214,11 @@ inline std::string objectName(const std::string &dataName)
 /// the game's own name of an object the engine names (the prefix taken off; a name without it as it is)
 inline std::string dataObjectName(const char *engineName)
 {
+	if (!engineName)
+		return std::string();
+	if (detail::dualRauMode && (engineName[0] | 0x20) == 'r' && (engineName[1] | 0x20) == 'a' &&
+	    (engineName[2] | 0x20) == 'u' && engineName[3] == '_')
+		return std::string(engineName + 4);
 	if (prefixedObjects())
 	{
 		const std::string p = definitionPrefix();

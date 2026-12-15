@@ -636,6 +636,7 @@ public:
 		UnsignedByte crusher;
 		UnsignedByte crushable;
 		std::vector<Int> conditions;    ///< model condition bits
+		AsciiString filter;             ///< Uprising ExtraCrushLevels ObjectFilter INI tokens (empty: any)
 	};
 	const std::vector<RA3ExtraCrush> &getRA3ExtraCrush() const { return m_ra3ExtraCrush; }
 	static void parseRA3ExtraCrush( INI* ini, void *instance, void *store, const void* userData );
@@ -658,6 +659,8 @@ public:
 	/// (round 25 C c1, round 26 C 8 (c) c1') its CrusherInfo's CrushWeapon (nullptr: none)
 	const WeaponTemplate *getRA3CrushWeapon() const { return m_ra3CrushWeapon; }
 	Bool getRA3CrushWhileStationary() const { return m_ra3CrushWhileStationary; }
+	Bool getRA3CannotCrushTarget() const { return m_ra3CannotCrushTarget; }
+	Bool getRA3CrushAircraftWhileStationary() const { return m_ra3CrushAircraftWhileStationary; }
 	Real getRA3MinCrushVelocity() const { return m_ra3MinCrushVelocity; }
 	/// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): the EvaEvents by their type
 	/// (dieOwner, damagedOwner, productionStarted...; a type may have several). "RA3Eva = <type> <EvaEvent>"
@@ -743,6 +746,7 @@ public:
 		RA3_KIND_EXPANSION_UNIT,			///< (the exit package, R37-26') 7B6A00: a new one gets its exit path only while its AI is idle (kindof 244)
 		RA3_KIND_ORE_NODE,					///< (the miner package 2, M2) 696E40: a miner leaving its factory passes its structure cells (kindof 159)
 		RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT,	///< (the pad package, R38-11 (3)) 6F48F0 / 723F50: counted against its player's airfields' spots (kindof 266)
+		RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES,	///< Uprising Grinder: paths and collides through enemy vehicles without stopping
 		RA3_KIND_EXTRA_COUNT
 	};
 	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
@@ -937,6 +941,8 @@ private:
 	Bool m_ra3CrushAllies;			///< OpenCNC (Red Alert 3): getRA3CrushAllies
 	const WeaponTemplate *m_ra3CrushWeapon;	///< OpenCNC (Red Alert 3): getRA3CrushWeapon
 	Bool m_ra3CrushWhileStationary;	///< OpenCNC (Red Alert 3): getRA3CrushWhileStationary
+	Bool m_ra3CannotCrushTarget;	///< OpenCNC (Uprising): getRA3CannotCrushTarget
+	Bool m_ra3CrushAircraftWhileStationary;	///< OpenCNC (Uprising): getRA3CrushAircraftWhileStationary
 	Real m_ra3MinCrushVelocity;		///< OpenCNC (Red Alert 3): getRA3MinCrushVelocity
 	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva
 	AsciiString m_ra3QueueType;		///< OpenCNC (Red Alert 3): getRA3QueueType

@@ -20,13 +20,24 @@ local radio = require("cafe.radio")
 
 local factionmenu = {}
 
-local FACTIONS = {
-  { side = "Soviet", holder = "sovietFaction", descKey = "SOVIET_FACTION_DESCRIPTION" },
-  { side = "Allies", holder = "alliesFaction", descKey = "ALLIES_FACTION_DESCRIPTION" },
-  { side = "Japan", holder = "japaneseFaction", descKey = "JAPANESE_FACTION_DESCRIPTION" },
+local FACTION_SPECS = {
+  { side = "Soviet", holders = { "sovietFaction" }, descKey = "SOVIET_FACTION_DESCRIPTION" },
+  { side = "Allies", holders = { "alliesFaction" }, descKey = "ALLIES_FACTION_DESCRIPTION" },
+  { side = "Japan", holders = { "japaneseFaction", "japanFaction" }, descKey = "JAPANESE_FACTION_DESCRIPTION" },
+  { side = "Yuriko", holders = { "yurikoFaction" }, descKey = "YURIKO_FACTION_DESCRIPTION" },
+}
+
+local RAU_HIDDEN_OVERLAYS = {
+  "sovietCompleteFrame", "alliesCompleteFrame", "japanCompleteFrame", "yurikoCompleteFrame",
+  "alliesLocked", "japanLocked", "yurikoLocked",
+  "revealAnimation", "completeAnimationAnchor",
 }
 
 local s = nil
+
+local function pureUprising()
+  return game.uprisingMode and game.uprisingMode() == "pure"
+end
 
 local function fetchText(key)
   local clean = (key or ""):gsub("^%$", "")
@@ -35,7 +46,9 @@ end
 
 local function normalizeSide(raw)
   local low = tostring(raw or ""):lower()
-  if low:find("allies", 1, true) or low:find("allied", 1, true) then
+  if low:find("yuriko", 1, true) then
+    return "Yuriko"
+  elseif low:find("allies", 1, true) or low:find("allied", 1, true) then
     return "Allies"
   elseif low:find("japan", 1, true) or low:find("empire", 1, true) or low:find("rising", 1, true) then
     return "Japan"
@@ -44,13 +57,13 @@ local function normalizeSide(raw)
 end
 
 local function applyFaction(side)
-  if not s then
+  if not s or #s.factions == 0 then
     return false
   end
   local wanted = normalizeSide(side)
-  local chosen = FACTIONS[1]
+  local chosen = s.factions[1]
   local idx = 1
-  for i, f in ipairs(FACTIONS) do
+  for i, f in ipairs(s.factions) do
     if f.side == wanted then
       chosen = f
       idx = i
@@ -99,7 +112,8 @@ function factionmenu.play()
       hasContinue = true,
     })
   end
-  return shell.go("missionbriefing", {
+  local targetScreen = pureUprising() and "objectivesbriefing" or "missionbriefing"
+  return shell.go(targetScreen, {
     faction = s.faction,
     mission = 1,
     playIntro = true,
@@ -116,12 +130,20 @@ function factionmenu.onShow(screen, args)
   local shell = require("shell.shell")
   shell.title(screen)
 
+  for _, clipName in ipairs(RAU_HIDDEN_OVERLAYS) do
+    local ov = screen:child(clipName)
+    if ov then
+      ov.visible = false
+    end
+  end
+
   s = {
     screen = screen,
     from = args.from or "main",
     faction = "Soviet",
     selectedIndex = 1,
     description = "",
+    factions = {},
     radios = {},
     buttons = {},
     descTF = screen:child("factionDescriptionTF"),
@@ -130,17 +152,25 @@ function factionmenu.onShow(screen, args)
 
   s.group = radio.group(function(_, picked)
     for i, r in ipairs(s.radios) do
-      if r == picked then
-        applyFaction(FACTIONS[i].side)
+      if r == picked and s.factions[i] then
+        applyFaction(s.factions[i].side)
         break
       end
     end
   end)
 
-  for i, f in ipairs(FACTIONS) do
-    local holder = screen:child(f.holder)
+  for _, spec in ipairs(FACTION_SPECS) do
+    local holder = nil
+    for _, hName in ipairs(spec.holders) do
+      holder = screen:child(hName)
+      if holder then
+        break
+      end
+    end
     if holder then
-      s.radios[i] = s.group:add(holder)
+      local idx = #s.factions + 1
+      s.factions[idx] = { side = spec.side, holder = holder.name, descKey = spec.descKey }
+      s.radios[idx] = s.group:add(holder)
     end
   end
 

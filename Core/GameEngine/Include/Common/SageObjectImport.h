@@ -202,6 +202,7 @@ struct AttributeModifierData
 		int gameType = 0;       ///< (1.3.14) the game's own (AttributeTypeNames, SageEnums.h): for reports
 		float value = 0;        ///< Percentage as a fraction
 	};
+	Game game = Game::RedAlert3;
 	int category = 0;           ///< AttributeModifierCategoryNames
 	float duration = 0;         ///< seconds; 0: until taken away
 	uint32_t removeWhenDisabled = 0;   ///< DisabledTypeNames bits

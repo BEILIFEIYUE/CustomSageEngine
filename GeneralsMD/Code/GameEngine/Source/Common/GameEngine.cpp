@@ -326,6 +326,9 @@ GameEngine::~GameEngine()
 	delete TheNameKeyGenerator;
 	TheNameKeyGenerator = nullptr;
 
+	delete TheRauAssetManager;
+	TheRauAssetManager = nullptr;
+
 	delete TheSageAssetManager;
 	TheSageAssetManager = nullptr;
 
@@ -516,18 +519,37 @@ void GameEngine::init()
 
 		TheArchiveFileSystem->loadMods();
 
-		if (TheGlobalData->m_ra3GameDir.isNotEmpty() || TheGlobalData->m_ra3ModSkuDef.isNotEmpty())
+		if (TheGlobalData->m_ra3GameDir.isNotEmpty() || TheGlobalData->m_rauGameDir.isNotEmpty() || TheGlobalData->m_ra3ModSkuDef.isNotEmpty())
 		{
-			// Red Alert 3 data: mount the archives and load the asset streams (nothing uses them yet)
-			// (R10.7) in the language the game's launcher chose, when the command line names none (-ra3lang)
-			if (TheGlobalData->m_ra3Language.isEmpty() && TheGlobalData->m_ra3GameDir.isNotEmpty())
+			// Red Alert 3 / Uprising data: mount the archives and load the asset streams.
+			// Switch 1 (-raugame alone): pure Uprising standalone in TheSageAssetManager.
+			// Switch 2 (-ra3game + -raugame): RA3 in TheSageAssetManager, Uprising isolated in TheRauAssetManager.
+			const Bool dualRau = TheGlobalData->m_ra3GameDir.isNotEmpty() && TheGlobalData->m_rauGameDir.isNotEmpty();
+			const AsciiString primaryDir = TheGlobalData->m_ra3GameDir.isNotEmpty()
+				? TheGlobalData->m_ra3GameDir
+				: TheGlobalData->m_rauGameDir;
+			Sage::setDualRauMode(dualRau != FALSE);
+			if (TheGlobalData->m_ra3Language.isEmpty() && primaryDir.isNotEmpty())
 			{
-				TheWritableGlobalData->m_ra3Language = SageAssetManager::installedLanguage(TheGlobalData->m_ra3GameDir);
+				TheWritableGlobalData->m_ra3Language = SageAssetManager::installedLanguage(primaryDir);
 				if (TheGlobalData->m_ra3Language.isNotEmpty())
 					fprintf(stderr, "[sage] language %s (the game's own setting)\n", TheGlobalData->m_ra3Language.str());
 			}
 			TheSageAssetManager = new SageAssetManager;
-			TheSageAssetManager->load(TheGlobalData->m_ra3GameDir, TheGlobalData->m_ra3ModSkuDef, TheGlobalData->m_ra3Language);
+			TheSageAssetManager->load(primaryDir, TheGlobalData->m_ra3ModSkuDef, TheGlobalData->m_ra3Language, FALSE);
+			if (dualRau)
+			{
+				AsciiString rauLang = TheGlobalData->m_ra3Language;
+				if (!rauLang.isEmpty() && Sage::findGameSkuDef(TheGlobalData->m_rauGameDir.str(), "", rauLang.str()).empty())
+					rauLang = SageAssetManager::installedLanguage(TheGlobalData->m_rauGameDir);
+				TheRauAssetManager = new SageAssetManager;
+				if (!TheRauAssetManager->load(TheGlobalData->m_rauGameDir, AsciiString::TheEmptyString, rauLang, TRUE))
+				{
+					delete TheRauAssetManager;
+					TheRauAssetManager = nullptr;
+					Sage::setDualRauMode(false);
+				}
+			}
 		}
 
 		// doesn't require resets so just create a single instance here.

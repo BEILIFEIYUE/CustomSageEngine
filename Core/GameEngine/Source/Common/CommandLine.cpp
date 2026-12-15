@@ -1249,6 +1249,16 @@ Int parseRA3Game(char *args[], Int num)
 	return 1;
 }
 
+Int parseRAUGame(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_rauGameDir = args[1];
+		return 2;
+	}
+	return 1;
+}
+
 Int parseRA3Mod(char *args[], Int num)
 {
 	if (num > 1)
@@ -1694,6 +1704,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-playStats", parsePlayStats },
 	{ "-mod", parseMod },
 	{ "-ra3game", parseRA3Game },
+	{ "-raugame", parseRAUGame },
 	{ "-cncgame", parseRA3Game },
 	{ "-ra3mod", parseRA3Mod },
 	{ "-ra3lang", parseRA3Lang },

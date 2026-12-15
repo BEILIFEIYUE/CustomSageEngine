@@ -498,10 +498,14 @@ static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Obj
 {
 	if (!TheSageAssetManager || !TheRA3FXListPlayer || !victim)
 		return;
+	SageAssetManager *mgr = SageAssetManager::forEngineName(victim->getTemplate()->getName().str());
+	if (!mgr)
+		return;
+	Sage::ScopedGame sg(mgr->game());
 	const Sage::XmlLayout *layout = Sage::structLayout();
 	if (!layout)
 		return;
-	const Sage::XmlView fx = Sage::XmlView::of(TheSageAssetManager->find(Sage::hash("DamageFX"), damageFX), *layout);
+	const Sage::XmlView fx = Sage::XmlView::of(mgr->find(Sage::hash("DamageFX"), damageFX), *layout);
 	if (!fx.valid())
 		return;
 	Sage::XmlView group, fallback;

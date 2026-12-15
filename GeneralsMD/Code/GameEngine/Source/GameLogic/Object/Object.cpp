@@ -113,6 +113,7 @@
 #include "GameLogic/Module/SubdualDamageHelper.h"
 #include "GameLogic/Module/TempWeaponBonusHelper.h"
 #include "GameLogic/Module/ToppleUpdate.h"
+#include "GameLogic/WeaponEffect.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/UpgradeModule.h"
 
@@ -1236,7 +1237,7 @@ Bool Object::canCrushOrSquish(Object *otherObj, CrushSquishTestType testType ) c
 		return false;
 	}
 
-	UnsignedByte crusherLevel = getCrusherLevel();
+	UnsignedByte crusherLevel = getCrusherLevelAgainst(otherObj);
 
 	// order matters: we want to know if I consider it to be an ally, not vice versa
 	if( getRelationship( otherObj ) == ALLIES )
@@ -1299,21 +1300,42 @@ Bool Object::canCrushOrSquish(Object *otherObj, CrushSquishTestType testType ) c
 
 //-------------------------------------------------------------------------------------------------
 /// OpenCNC (Red Alert 3, R5.10): the template's ExtraCrushLevels entry for the object's model conditions now, if one fits
-static const ThingTemplate::RA3ExtraCrush *ra3ExtraCrush(const Object *obj)
+static const ThingTemplate::RA3ExtraCrush *ra3ExtraCrush(const Object *obj, const Object *victim = nullptr)
 {
 	const std::vector<ThingTemplate::RA3ExtraCrush> &extra = obj->getTemplate()->getRA3ExtraCrush();
-	const Drawable *draw = extra.empty() ? nullptr : obj->getDrawable();
-	if (!draw)
+	if (extra.empty())
 		return nullptr;
-	const ModelConditionFlags &flags = draw->getModelConditionFlags();
+	const Drawable *draw = obj->getDrawable();
 	for (const ThingTemplate::RA3ExtraCrush &e : extra)
 	{
-		Bool all = TRUE;
-		for (Int bit : e.conditions)
-			if (!flags.test((ModelConditionFlagType)bit))
-				all = FALSE;
-		if (all)
-			return &e;
+		if (!e.conditions.empty())
+		{
+			if (!draw)
+				continue;
+			const ModelConditionFlags &flags = draw->getModelConditionFlags();
+			Bool all = TRUE;
+			for (Int bit : e.conditions)
+				if (!flags.test((ModelConditionFlagType)bit))
+					all = FALSE;
+			if (!all)
+				continue;
+		}
+		if (e.filter.isNotEmpty())
+		{
+			if (!victim)
+				continue;
+			static std::map<std::string, WeaponObjectFilter> s_filters;
+			std::map<std::string, WeaponObjectFilter>::iterator it = s_filters.find(e.filter.str());
+			if (it == s_filters.end())
+			{
+				WeaponObjectFilter f;
+				f.parseString(e.filter.str());
+				it = s_filters.emplace(e.filter.str(), f).first;
+			}
+			if (!it->second.matches(victim, obj))
+				continue;
+		}
+		return &e;
 	}
 	return nullptr;
 }
@@ -1322,7 +1344,19 @@ static const ThingTemplate::RA3ExtraCrush *ra3ExtraCrush(const Object *obj)
 UnsignedByte Object::getCrusherLevel() const
 {
 	// (OpenCNC, Red Alert 3, R5.10) another level while in some model conditions (ExtraCrushLevels)
-	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this))
+	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this, nullptr))
+		return e->crusher;
+	return getTemplate()->getCrusherLevel();
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedByte Object::getCrusherLevelAgainst(const Object *victim) const
+{
+	if (victim && getTemplate()->getRA3CannotCrushTarget())
+		if (const AIUpdateInterface *ai = getAI())
+			if (const_cast<AIUpdateInterface *>(ai)->getGoalObject() == victim)
+				return 0;
+	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this, victim))
 		return e->crusher;
 	return getTemplate()->getCrusherLevel();
 }

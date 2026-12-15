@@ -1128,7 +1128,7 @@ static const SageFsm::OrigTable s_table =
 {
 	"IDA 20261102T034441Z_b2 + 20261103T032232Z_b1 + 20261104T014247Z_b1234 + 20261104T153640Z_b1234 + 20261105T041536Z_b1234 + ra3",
 	s_machines, 82, s_rows, 663, s_conds, 283,
-	{ 28, 29, 20, 81, 21, 31, 18, 27, 24, 22, 23, -1, 30, 26, 25, 21 },
+	{ 28, 29, 20, 81, 21, 31, 18, 27, 24, 22, 23, -1, 30, 26, 25, 21, -1 },
 	{
 		"AIStateMachine",
 		"CombinedHelicopterAIStateMachine",
@@ -1146,6 +1146,7 @@ static const SageFsm::OrigTable s_table =
 		"TransportHelicopterAIStateMachine",
 		"StrafingRunAIStateMachine",
 		"DiveBomberJetAIStateMachine",
+		"GunshipJetAIStateMachine",
 	},
 };
 

@@ -45,9 +45,13 @@ static void parseFilter(INI *ini, void *, void *store, const void *)
 }
 
 //-------------------------------------------------------------------------------------------------
-static void parseShape(INI *ini, void *, void *store, const void *)
+static void parseShape(INI *ini, void *instance, void *, const void *)
 {
-	*static_cast<Bool *>(store) = stricmp(ini->getNextToken(), "CIRCLE") == 0;
+	RA3SweepDamageUpdateModuleData *self = static_cast<RA3SweepDamageUpdateModuleData *>(instance);
+	const char *tok = ini->getNextToken();
+	self->m_circle = stricmp(tok, "CIRCLE") == 0;
+	self->m_laserSweep = stricmp(tok, "LASER_SWEEP") == 0;
+	self->m_sphere = stricmp(tok, "SPHERE") == 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -56,7 +60,11 @@ void RA3SweepDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "Shape", parseShape, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_circle) },
+		{ "Shape", parseShape, nullptr, 0 },
+		{ "LaserId", INI::parseInt, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_laserId) },
+		{ "SweepOptions", INI::parseUnsignedInt, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepOptions) },
+		{ "SweepAngle", INI::parseAngleReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepAngle) },
+		{ "RawSpeed", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_rawSpeed) },
 		{ "StartOffset", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_startOffset) },
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_radius) },
 		{ "Length", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_length) },
@@ -64,11 +72,20 @@ void RA3SweepDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "MaxRadius", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_maxRadius) },
 		{ "ArcDistance", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_arcDistance) },
 		{ "FXTimeout", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_fxTimeout) },
+		{ "SphereUnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sphereUnpackTime) },
+		{ "SphereDuration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sphereDuration) },
+		{ "SphereScanInterval", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sphereScanInterval) },
+		{ "SphereExpansionPerSecond", INI::parseReal, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sphereExpansionPerSec) },
+		{ "SphereUnpackConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sphereUnpackConditions) },
+		{ "SphereActiveConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sphereActiveConditions) },
+		{ "SphereUnpackStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sphereUnpackStatus) },
+		{ "SphereActiveStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sphereActiveStatus) },
 		{ "OnlyOnWater", INI::parseBool, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_onlyOnWater) },
 		{ "FollowTerrain", INI::parseBool, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_followTerrain) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepWeapon) },
 		{ "SweepFX", INI::parseFXList, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepFX) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_filter) },
+		{ "BlockingFilter", parseFilter, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_blockingFilter) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_forbiddenStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -88,6 +105,42 @@ RA3SweepDamageUpdate::RA3SweepDamageUpdate( Thing *thing, const ModuleData *modu
 //-------------------------------------------------------------------------------------------------
 RA3SweepDamageUpdate::~RA3SweepDamageUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SweepDamageUpdate::onObjectCreated()
+{
+	const RA3SweepDamageUpdateModuleData *d = getRA3SweepDamageUpdateModuleData();
+	if (!d->m_sphere)
+		return;
+	Object *obj = getObject();
+	m_active = TRUE;
+	m_done = d->m_radius;
+	m_startFrame = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+	if (d->m_sphereUnpackTime > 0)
+	{
+		m_sphereUnpacked = FALSE;
+		if (d->m_sphereUnpackConditions.any())
+			obj->setModelConditionFlags(d->m_sphereUnpackConditions);
+		for (const AsciiString &st : d->m_sphereUnpackStatus)
+			RA3WeaponStatuses::set(obj, st.str(), TRUE);
+		if (d->m_sphereActiveConditions.any())
+			obj->clearModelConditionFlags(d->m_sphereActiveConditions);
+		for (const AsciiString &st : d->m_sphereActiveStatus)
+			RA3WeaponStatuses::set(obj, st.str(), FALSE);
+		setWakeFrame(obj, UPDATE_SLEEP(d->m_sphereUnpackTime));
+	}
+	else
+	{
+		m_sphereUnpacked = TRUE;
+		if (d->m_sphereActiveConditions.any())
+			obj->setModelConditionFlags(d->m_sphereActiveConditions);
+		for (const AsciiString &st : d->m_sphereActiveStatus)
+			RA3WeaponStatuses::set(obj, st.str(), TRUE);
+		m_endFrame = d->m_sphereDuration > 0 ? m_startFrame + d->m_sphereDuration : ~0u;
+		m_lastLaserFireFrame = m_startFrame;
+		setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -114,12 +167,70 @@ void RA3SweepDamageUpdate::activate(Object *shooter, Bool circle, const Coord3D 
 		if ((*m)->getModuleNameKey() != key)
 			continue;
 		RA3SweepDamageUpdate *sweep = static_cast<RA3SweepDamageUpdate *>(*m);
-		if (sweep->getRA3SweepDamageUpdateModuleData()->m_circle == circle && sweep->statusesFit())
+		const RA3SweepDamageUpdateModuleData *sd = sweep->getRA3SweepDamageUpdateModuleData();
+		if (!sd->m_laserSweep && !sd->m_sphere && sd->m_circle == circle && sweep->statusesFit())
 		{
 			sweep->start(at, lifetime);
 			return;
 		}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SweepDamageUpdate::activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime)
+{
+	if (!shooter || shooter->isEffectivelyDead())
+		return;
+	static const NameKeyType key = NAMEKEY("RA3SweepDamageUpdate");
+	for (BehaviorModule **m = shooter->getBehaviorModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		RA3SweepDamageUpdate *sweep = static_cast<RA3SweepDamageUpdate *>(*m);
+		const RA3SweepDamageUpdateModuleData *sd = sweep->getRA3SweepDamageUpdateModuleData();
+		if (sd->m_laserSweep && sd->m_laserId == laserId && sweep->statusesFit())
+			sweep->startLaser(target, lifetime);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SweepDamageUpdate::startLaser(const Coord3D &target, UnsignedInt lifetime)
+{
+	const RA3SweepDamageUpdateModuleData *d = getRA3SweepDamageUpdateModuleData();
+	Object *obj = getObject();
+	const Coord3D *pos = obj->getPosition();
+	if ((d->m_sweepOptions & 8u) != 0)
+	{
+		const Real a = obj->getOrientation() + d->m_sweepAngle;
+		m_origin = *pos;
+		m_dir.set(pos->x + DETMATH_cosf(a) * d->m_radius, pos->y + DETMATH_sinf(a) * d->m_radius, pos->z);
+	}
+	else
+	{
+		const Real dx = target.x - pos->x, dy = target.y - pos->y, dz = target.z - pos->z;
+		const Real len = sqrtf(dx * dx + dy * dy + dz * dz);
+		const Real ux = len > 1e-4f ? dx / len : DETMATH_cosf(obj->getOrientation());
+		const Real uy = len > 1e-4f ? dy / len : DETMATH_sinf(obj->getOrientation());
+		if ((d->m_sweepOptions & 2u) != 0)
+		{
+			// Uprising SWEEP_VERTICAL (0x7A7D14): target - dir2D * Radius -> target + dir2D * Radius
+			m_origin.set(target.x - ux * d->m_radius, target.y - uy * d->m_radius, target.z);
+			m_dir.set(target.x + ux * d->m_radius, target.y + uy * d->m_radius, target.z);
+		}
+		else
+		{
+			// SWEEP_HORIZONTAL (0x7A7DF6): target - perp * Radius -> target + perp * Radius
+			m_origin.set(target.x - uy * d->m_radius, target.y + ux * d->m_radius, target.z);
+			m_dir.set(target.x + uy * d->m_radius, target.y - ux * d->m_radius, target.z);
+		}
+	}
+	m_active = TRUE;
+	m_startFrame = TheGameLogic->getFrame();
+	m_endFrame = m_startFrame + std::max<UnsignedInt>(lifetime, 1u);
+	m_lastLaserFireFrame = ~0u;
+	m_done = 0.0f;
+	m_hit.clear();
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -148,7 +259,16 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 	}
 	m_active = TRUE;
 	m_startFrame = TheGameLogic->getFrame();
-	m_endFrame = m_startFrame + std::max<UnsignedInt>(lifetime, 1);
+	// Uprising / RA3 0x7053F0: durationFrames = min(lifetimeFrames, ceil(Length / rawSpeed) * perOriginal)
+	UnsignedInt span = std::max<UnsignedInt>(lifetime, 1u);
+	if (!d->m_circle && d->m_rawSpeed > 0.0f && d->m_length > 0.0f)
+	{
+		const UnsignedInt perOrig = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
+		const UnsignedInt speedFrames = (UnsignedInt)ceilf(d->m_length / d->m_rawSpeed) * perOrig;
+		if (speedFrames > 0 && speedFrames < span)
+			span = speedFrames;
+	}
+	m_endFrame = m_startFrame + span;
 	m_done = 0.0f;
 	m_hit.clear();
 	// (2026-10-29, test4) a line's SweepFX turned its way (the Dolphin's sonar wave); GGC_RA3_SWEEP_FX_OLD=1: unturned
@@ -250,6 +370,95 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 		return UPDATE_SLEEP_FOREVER;
 	}
 	const UnsignedInt now = TheGameLogic->getFrame();
+	if (d->m_sphere)
+	{
+		if (!m_sphereUnpacked)
+		{
+			if (now < m_startFrame + d->m_sphereUnpackTime)
+				return UPDATE_SLEEP(m_startFrame + d->m_sphereUnpackTime - now);
+			m_sphereUnpacked = TRUE;
+			if (d->m_sphereUnpackConditions.any())
+				obj->clearModelConditionFlags(d->m_sphereUnpackConditions);
+			for (const AsciiString &st : d->m_sphereUnpackStatus)
+				RA3WeaponStatuses::set(obj, st.str(), FALSE);
+			if (d->m_sphereActiveConditions.any())
+				obj->setModelConditionFlags(d->m_sphereActiveConditions);
+			for (const AsciiString &st : d->m_sphereActiveStatus)
+				RA3WeaponStatuses::set(obj, st.str(), TRUE);
+			m_startFrame = now;
+			m_endFrame = d->m_sphereDuration > 0 ? now + d->m_sphereDuration : ~0u;
+			m_lastLaserFireFrame = now;
+		}
+		if (now >= m_endFrame)
+		{
+			if (d->m_sphereActiveConditions.any())
+				obj->clearModelConditionFlags(d->m_sphereActiveConditions);
+			for (const AsciiString &st : d->m_sphereActiveStatus)
+				RA3WeaponStatuses::set(obj, st.str(), FALSE);
+			m_active = FALSE;
+			return UPDATE_SLEEP_FOREVER;
+		}
+		if (d->m_sphereExpansionPerSec > 0.0f)
+			m_done = std::min(d->m_maxRadius, m_done + d->m_sphereExpansionPerSec / (Real)LOGICFRAMES_PER_SECOND);
+		if (d->m_sweepWeapon && now >= m_lastLaserFireFrame)
+		{
+			m_lastLaserFireFrame = now + std::max<UnsignedInt>(1u, d->m_sphereScanInterval);
+			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj->getPosition(), m_done, FROM_BOUNDINGSPHERE_3D, nullptr);
+			MemoryPoolObjectHolder hold(iter);
+			std::vector<Object *> targets;
+			for (Object *o = iter->first(); o; o = iter->next())
+			{
+				if (o == obj || o->isEffectivelyDead())
+					continue;
+				if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
+					continue;
+				if (!WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), o, d->m_sweepWeapon->getForbiddenAntiMask()))
+					continue;
+				targets.push_back(o);
+			}
+			for (Object *o : targets)
+			{
+				if (!o->isEffectivelyDead())
+					TheWeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, obj, o);
+				if (obj->isEffectivelyDead())
+					break;
+			}
+		}
+		return UPDATE_SLEEP_NONE;
+	}
+	if (d->m_laserSweep)
+	{
+		if (now >= m_endFrame)
+		{
+			m_active = FALSE;
+			return UPDATE_SLEEP_FOREVER;
+		}
+		const UnsignedInt perOriginal = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
+		if (d->m_sweepWeapon && (m_lastLaserFireFrame == ~0u || now >= m_lastLaserFireFrame + perOriginal))
+		{
+			m_lastLaserFireFrame = now;
+			const Real span = (Real)std::max<UnsignedInt>(1u, m_endFrame - m_startFrame);
+			const Real frac = std::min(1.0f, std::max(0.0f, (Real)(now - m_startFrame) / span));
+			Coord3D pt;
+			pt.x = m_origin.x + (m_dir.x - m_origin.x) * frac;
+			pt.y = m_origin.y + (m_dir.y - m_origin.y) * frac;
+			pt.z = m_origin.z + (m_dir.z - m_origin.z) * frac;
+			if (d->m_followTerrain && TheTerrainLogic)
+			{
+				Real sea = 0.0f;
+				pt.z = TheTerrainLogic->getGroundHeight(pt.x, pt.y);
+				if (TheTerrainLogic->isUnderwater(pt.x, pt.y, &sea) && sea > pt.z)
+					pt.z = sea;
+			}
+			TheWeaponStore->handleProjectileDetonation(d->m_sweepWeapon, obj, &pt, WeaponBonusConditionFlags());
+		}
+		if (now + 1 >= m_endFrame)
+		{
+			m_active = FALSE;
+			return UPDATE_SLEEP_FOREVER;
+		}
+		return UPDATE_SLEEP_NONE;
+	}
 	const Real elapsed = (Real)(now - m_startFrame + 1);
 	Real reach, scan;
 	Coord3D center;
@@ -264,7 +473,12 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 	}
 	else
 	{
-		reach = std::min(d->m_length, d->m_speed * elapsed);
+		// 0x7C7DF6: when RawSpeed is present, m_endFrame - m_startFrame is 0x7053F0's min(lifetime, ceil(Length/rawSpeed)),
+		// so reach = Length * elapsed / span travels the full Length over lifetime even when Speed is small (Steel Ronin)
+		if (d->m_rawSpeed > 0.0f)
+			reach = std::min(d->m_length, d->m_length * elapsed / (Real)std::max<UnsignedInt>(1u, m_endFrame - m_startFrame));
+		else
+			reach = std::min(d->m_length, d->m_speed * elapsed);
 		// (once a Red Alert 3 frame: as many rings as the original whatever the logic's rate; Red Alert 3 mode runs at its
 		// 15 a second, every frame)
 		const UnsignedInt perOriginal = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
@@ -276,6 +490,30 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 	}
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&center, scan + 50.0f, FROM_CENTER_2D, nullptr);
 	MemoryPoolObjectHolder hold(iter);
+	Bool blocked = FALSE;
+	if (!d->m_circle && d->m_blockingFilter.isSet())
+	{
+		Real blockAlong = reach;
+		for (Object *o = iter->first(); o; o = iter->next())
+		{
+			if (o == obj || o->isEffectivelyDead())
+				continue;
+			const Real r = o->getGeometryInfo().getBoundingCircleRadius();
+			const Real ox = o->getPosition()->x - m_origin.x, oy = o->getPosition()->y - m_origin.y;
+			const Real along = ox * m_dir.x + oy * m_dir.y;
+			const Real across = fabsf(ox * m_dir.y - oy * m_dir.x);
+			if (along < m_done - r || along > reach + r || across > d->m_radius + r)
+				continue;
+			if (!d->m_blockingFilter.matches(o, obj))
+				continue;
+			blocked = TRUE;
+			const Real stopAt = std::max(m_done, along - r);
+			if (stopAt < blockAlong)
+				blockAlong = stopAt;
+		}
+		if (blocked)
+			reach = blockAlong;
+	}
 	for (Object *o = iter->first(); o; o = iter->next())
 	{
 		if (o == obj || o->isEffectivelyDead() || std::find(m_hit.begin(), m_hit.end(), o->getID()) != m_hit.end())
@@ -306,7 +544,7 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 			break;
 	}
 	m_done = reach;
-	if ((d->m_circle ? reach >= d->m_maxRadius : reach >= d->m_length) || now + 1 >= m_endFrame)
+	if (blocked || (d->m_circle ? reach >= d->m_maxRadius : reach >= d->m_length) || now + 1 >= m_endFrame)
 	{
 		m_active = FALSE;
 		return UPDATE_SLEEP_FOREVER;

@@ -30,6 +30,8 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -375,6 +377,9 @@ void RA3AIPlayer::onStructureProduced( Object *factory, Object *structure )
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::update()
 {
+	Sage::ScopedGame sg(m_player && Sage::isDualRauSide(m_player->getSide().str())
+		? Sage::Game::Uprising
+		: (TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame()));
 	if (!m_started)
 	{
 		start();
@@ -433,6 +438,9 @@ void RA3AIPlayer::update()
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::start()
 {
+	Sage::ScopedGame sg(m_player && Sage::isDualRauSide(m_player->getSide().str())
+		? Sage::Game::Uprising
+		: (TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame()));
 	// (the players' starting buildings are there from the first frame)
 	if (TheGameLogic->getFrame() < 1)
 		return;

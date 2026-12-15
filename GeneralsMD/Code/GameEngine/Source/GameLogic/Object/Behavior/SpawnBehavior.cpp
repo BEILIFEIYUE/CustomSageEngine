@@ -708,15 +708,21 @@ Bool SpawnBehavior::createSpawn()
 	const SpawnBehaviorModuleData *md = getSpawnBehaviorModuleData();
 
 	ExitInterface* exitInterface = parent->getObjectExitInterface();
+	ExitDoorType exitDoor = DOOR_NONE_NEEDED;
 	if( exitInterface == nullptr )
 	{
-		DEBUG_ASSERTCRASH( exitInterface != nullptr, ("Something cannot have SpawnBehavior without an exit interface") );
-		return FALSE;
+		if( !TheGlobalData->m_ra3Only )
+		{
+			DEBUG_ASSERTCRASH( exitInterface != nullptr, ("Something cannot have SpawnBehavior without an exit interface") );
+			return FALSE;
+		}
 	}
-
-	ExitDoorType exitDoor = exitInterface->reserveDoorForExit(nullptr, nullptr);
-	if (exitDoor == DOOR_NONE_AVAILABLE)
-		return FALSE;
+	else
+	{
+		exitDoor = exitInterface->reserveDoorForExit(nullptr, nullptr);
+		if (exitDoor == DOOR_NONE_AVAILABLE)
+			return FALSE;
+	}
 
 	Object *newSpawn = nullptr;
 
@@ -782,7 +788,13 @@ Bool SpawnBehavior::createSpawn()
 
 	if( reclaimedOrphan == FALSE )
 	{
-		if ( md->m_exitByBudding )
+		if ( exitInterface == nullptr )
+		{
+			Coord3D at = *parent->getPosition();
+			newSpawn->setPosition( &at );
+			newSpawn->setOrientation( parent->getOrientation() );
+		}
+		else if ( md->m_exitByBudding )
 		{
 
 			Bool barracksExitSuccess = FALSE;
@@ -850,7 +862,7 @@ Bool SpawnBehavior::createSpawn()
 		}
 
 	}
-	else
+	else if( exitInterface != nullptr )
 		exitInterface->unreserveDoorForExit( exitDoor );
 
 	if( md->m_isOneShotData )
@@ -962,6 +974,12 @@ Bool SpawnBehavior::shouldTryToSpawn()
 	// Not if we are civilian controlled
 	if( getObject()->isNeutralControlled() )
 		return FALSE;
+	for( const AsciiString &st : modData->m_ra3RequiredStatus )
+		if( !RA3WeaponStatuses::isOn( getObject(), st.str() ) )
+			return FALSE;
+	for( const AsciiString &st : modData->m_ra3ForbiddenStatus )
+		if( RA3WeaponStatuses::isOn( getObject(), st.str() ) )
+			return FALSE;
 
 	return TRUE;
 }

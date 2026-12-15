@@ -234,6 +234,7 @@ class Eva : public SubsystemInterface
 		/// sooner than TimeBetweenEvents after it played, it is not asked for twice
 		void playRA3(const AsciiString &name);
 		Bool hasRA3Event(const AsciiString &name) const { return m_ra3Events.find(name) != m_ra3Events.end(); }
+		EvaCheckInfo *findRA3Event(const AsciiString &name) { std::map<AsciiString, EvaCheckInfo *>::iterator it = m_ra3Events.find(name); return it != m_ra3Events.end() ? it->second : nullptr; }
 		/// (R6.9 (1)) ... the announcement Red Alert 3 makes for its other events, by their MiscEvaEvents names
 		/// ("EnemyDefeated", "LocalPlayerVictorious"...); and asks for it
 		void setRA3Misc(const AsciiString &event, const AsciiString &name) { m_ra3Misc[event] = name; }

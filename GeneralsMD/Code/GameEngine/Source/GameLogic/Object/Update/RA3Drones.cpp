@@ -37,6 +37,7 @@
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3Drones.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -61,7 +62,7 @@ static Bool ra3NativeAircraft( Object *obj )
 	AIUpdateInterface *ai = obj->getAI();
 	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
 	const Int mode = m != nullptr ? m->getMode() : -1;
-	return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15;
+	return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15 || mode == 16;
 }
 const UnsignedInt WATCH_FRAMES = 15;
 // how often an area effect heals, how often its FX shows
@@ -473,6 +474,11 @@ void RA3SlaveWatcherModuleData::buildFieldParse(MultiIniFieldParse &p)
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "RemoveUpgrade", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SlaveWatcherModuleData, m_removeUpgrades) },
+		{ "LetSlaveLive", INI::parseBool, nullptr, offsetof(RA3SlaveWatcherModuleData, m_letSlaveLive) },
+		{ "ForceSameTeam", INI::parseBool, nullptr, offsetof(RA3SlaveWatcherModuleData, m_forceSameTeam) },
+		{ "WatchingSpawnedSlave", INI::parseBool, nullptr, offsetof(RA3SlaveWatcherModuleData, m_watchingSpawnedSlave) },
+		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SlaveWatcherModuleData, m_requiredStatus) },
+		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SlaveWatcherModuleData, m_forbiddenStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -481,7 +487,9 @@ void RA3SlaveWatcherModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3SlaveWatcher::RA3SlaveWatcher( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
+	const Bool poll = !d->m_letSlaveLive || d->m_forceSameTeam || d->m_watchingSpawnedSlave;
+	setWakeFrame(getObject(), poll ? UPDATE_SLEEP(CHECK_FRAMES) : UPDATE_SLEEP_FOREVER);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -499,35 +507,68 @@ RA3SlaveWatcher *RA3SlaveWatcher::of(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 void RA3SlaveWatcher::addSlave( ObjectID slave )
 {
-	m_slaves.push_back(slave);
-	setWakeFrame(getObject(), UPDATE_SLEEP(WATCH_FRAMES));
+	if (std::find(m_slaves.begin(), m_slaves.end(), slave) == m_slaves.end())
+		m_slaves.push_back(slave);
+	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
+	const Bool poll = !d->m_letSlaveLive || d->m_forceSameTeam || d->m_watchingSpawnedSlave;
+	setWakeFrame(getObject(), UPDATE_SLEEP(poll ? CHECK_FRAMES : WATCH_FRAMES));
 }
 
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SlaveWatcher::update()
 {
+	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
+	if (d->m_watchingSpawnedSlave)
+	{
+		std::vector<ObjectID> spawned;
+		SpawnBehavior::ra3SlavesOf(obj, spawned);
+		for (ObjectID sid : spawned)
+			if (std::find(m_slaves.begin(), m_slaves.end(), sid) == m_slaves.end())
+				m_slaves.push_back(sid);
+	}
+	Bool valid = TRUE;
+	for (const AsciiString &st : d->m_requiredStatus)
+		if (!RA3WeaponStatuses::isOn(obj, st.str()))
+			valid = FALSE;
+	for (const AsciiString &st : d->m_forbiddenStatus)
+		if (RA3WeaponStatuses::isOn(obj, st.str()))
+			valid = FALSE;
 	Bool lost = FALSE;
 	for (size_t i = 0; i < m_slaves.size();)
 	{
-		const Object *slave = TheGameLogic->findObjectByID(m_slaves[i]);
+		Object *slave = TheGameLogic->findObjectByID(m_slaves[i]);
 		if (slave == nullptr || slave->isEffectivelyDead())
 		{
 			m_slaves.erase(m_slaves.begin() + i);
 			lost = TRUE;
+			continue;
 		}
-		else
-			++i;
+		if (!valid && !d->m_letSlaveLive)
+		{
+			if (RA3AttachUpdate *att = RA3AttachUpdate::of(slave))
+				att->forceDetach();
+			slave->kill();
+			m_slaves.erase(m_slaves.begin() + i);
+			lost = TRUE;
+			continue;
+		}
+		if (d->m_forceSameTeam && obj->getTeam() != nullptr && slave->getTeam() != obj->getTeam())
+			slave->setTeam(obj->getTeam());
+		++i;
 	}
 	// a slave gone: what gave it, again to be had
 	if (lost)
-		for (const AsciiString &name : getRA3SlaveWatcherModuleData()->m_removeUpgrades)
+		for (const AsciiString &name : d->m_removeUpgrades)
 			if (const UpgradeTemplate *up = TheUpgradeCenter->findUpgrade(name))
 				if (obj->hasUpgrade(up))
 					obj->removeUpgrade(up);
-	return m_slaves.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(WATCH_FRAMES);
+	const Bool poll = !d->m_letSlaveLive || d->m_forceSameTeam || d->m_watchingSpawnedSlave;
+	if (m_slaves.empty())
+		return poll ? UPDATE_SLEEP(CHECK_FRAMES) : UPDATE_SLEEP_FOREVER;
+	return UPDATE_SLEEP(poll ? CHECK_FRAMES : WATCH_FRAMES);
 }
 
 //-------------------------------------------------------------------------------------------------

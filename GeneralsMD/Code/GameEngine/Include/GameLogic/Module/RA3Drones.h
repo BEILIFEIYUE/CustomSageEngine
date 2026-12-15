@@ -151,6 +151,11 @@ class RA3SlaveWatcherModuleData : public UpdateModuleData
 {
 public:
 	std::vector<AsciiString> m_removeUpgrades;
+	Bool m_letSlaveLive = TRUE;
+	Bool m_forceSameTeam = FALSE;
+	Bool m_watchingSpawnedSlave = FALSE;
+	std::vector<AsciiString> m_requiredStatus;
+	std::vector<AsciiString> m_forbiddenStatus;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -170,6 +175,7 @@ public:
 
 	/// a slave of its object (its RA3SlavedUpdate tells it)
 	void addSlave(ObjectID slave);
+	const std::vector<ObjectID> &slaves() const { return m_slaves; }
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;

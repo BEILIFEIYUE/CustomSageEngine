@@ -531,7 +531,7 @@ Bool SpecialPowerTemplate::ra3UserAllows( const Object *user ) const
 {
 	if( ra3ScrambleBlocks( user ) )	// (S-A5) 6FB480, before the conditions (its own switch)
 		return FALSE;
-	if( user == nullptr || !TheGlobalData->m_ra3Only || Sage::prefixedObjects() || ra3ConditionsOld() )
+	if( user == nullptr || !TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family() || ra3ConditionsOld() )
 		return TRUE;
 	const SpecialPowerTemplate *t = getFO();
 	for( const AsciiString &st : t->m_ra3PreventConditions )
@@ -562,7 +562,7 @@ Bool SpecialPowerTemplate::ra3ScrambleAbilityOld()
 
 Bool SpecialPowerTemplate::ra3ScrambleBlocks( const Object *user ) const
 {
-	if( user == nullptr || !TheGlobalData->m_ra3Only || Sage::prefixedObjects() || !Pathfinder::ra3Rules4Game() ||
+	if( user == nullptr || !TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family() || !Pathfinder::ra3Rules4Game() ||
 	    ra3ScrambleAbilityOld() )
 		return FALSE;
 	if( RA3WeaponStatuses::isOn( user, "NO_SPECIAL_ABILITY" ) )
@@ -572,7 +572,7 @@ Bool SpecialPowerTemplate::ra3ScrambleBlocks( const Object *user ) const
 
 Bool SpecialPowerTemplate::ra3TargetAllows( const Object *target ) const
 {
-	if( target == nullptr || !TheGlobalData->m_ra3Only || Sage::prefixedObjects() || ra3ConditionsOld() )
+	if( target == nullptr || !TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family() || ra3ConditionsOld() )
 		return TRUE;
 	const SpecialPowerTemplate *t = getFO();
 	for( const AsciiString &st : t->m_ra3RequiredTargetStatus )

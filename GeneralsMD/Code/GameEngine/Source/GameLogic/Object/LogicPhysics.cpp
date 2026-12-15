@@ -161,16 +161,21 @@ static Int ra3ToppleKillOf(const Object *victim)
 	if (it != s_known.end() && it->second.name == t->getName())
 		return it->second.kill;
 	Int kill = 0;
-	Sage::AssetDatabase &db = TheSageAssetManager->database();
-	const Sage::Asset *listed = TheSageAssetManager->find("GameObject", t->getName().str());
-	const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
-	if (go != nullptr && db.ensureData(go))
-		for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
-			if (m.isType("ToppleUpdate"))
-			{
-				kill = m.getBool("KillWhenStartToppled") ? 2 : m.getBool("KillWhenToppled") ? 1 : 0;
-				break;
-			}
+	SageAssetManager *mgr = SageAssetManager::forEngineName(t->getName().str());
+	if (mgr != nullptr)
+	{
+		Sage::ScopedGame sg(mgr->game());
+		Sage::AssetDatabase &db = mgr->database();
+		const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str());
+		const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
+		if (go != nullptr && db.ensureData(go))
+			for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
+				if (m.isType("ToppleUpdate"))
+				{
+					kill = m.getBool("KillWhenStartToppled") ? 2 : m.getBool("KillWhenToppled") ? 1 : 0;
+					break;
+				}
+	}
 	Known &k = s_known[t];
 	k.name = t->getName();
 	k.kill = kill;
@@ -410,11 +415,13 @@ static Bool ra3MayCrushRule(const Object *crusher, const Object *victim, Int rel
 {
 	if (rel == 0)
 		return FALSE;
-	const UnsignedByte level = crusher->getCrusherLevel();
+	const UnsignedByte level = crusher->getCrusherLevelAgainst(victim);
 	if (level == 0 || level <= victim->getCrushableLevel())
 		return FALSE;
 	static const Int s_immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
-	if (!crusher->getTemplate()->getRA3CrushWhileStationary() && s_immobile >= 0 && RA3WeaponStatuses::isOn(crusher, s_immobile))
+	const Bool stationaryOk = crusher->getTemplate()->getRA3CrushWhileStationary() ||
+		(crusher->getTemplate()->getRA3CrushAircraftWhileStationary() && victim->isKindOf(KINDOF_AIRCRAFT));
+	if (!stationaryOk && s_immobile >= 0 && RA3WeaponStatuses::isOn(crusher, s_immobile))
 		return FALSE;
 	return TRUE;
 }

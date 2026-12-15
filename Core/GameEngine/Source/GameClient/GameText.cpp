@@ -199,8 +199,8 @@ class GameTextManager : public GameTextInterface
 		Bool						getStringCount( const Char *filename, Int& textCount );
 		Bool						getCSFInfo ( const Char *filename );
 		Bool						parseCSF(  const Char *filename );
-		Bool						parseCSFInto( const Char *filename, StringInfo *into, Int capacity, Int *count );
-		void						addStringFile( const Char *filename );   ///< OpenCNC: more labels (RA3), the existing ones win
+		Bool						parseCSFInto( const Char *filename, StringInfo *into, Int capacity, Int *count, void *fileSource = nullptr );
+		void						addStringFile( const Char *filename, void *fileSource = nullptr );   ///< OpenCNC: more labels (RA3/RAU), the existing ones win
 		Bool						parseStringFile( const char *filename );
 		Bool						parseMapStringFile( const char *filename );
 		Bool						readLine( char *buffer, Int max, File *file );
@@ -327,6 +327,8 @@ void GameTextManager::init()
 		// OpenCNC: Red Alert 3 mode has no string file of the engine's: the SAGE game's strings alone (R7.3)
 		if ( TheSageAssetManager )
 			addStringFile( Sage::stringFileName( Sage::currentGame() ) );
+		if ( TheRauAssetManager )
+			addStringFile( Sage::stringFileName( TheRauAssetManager->game() ), &TheRauAssetManager->files() );
 		return;
 	}
 
@@ -334,6 +336,8 @@ void GameTextManager::init()
 	{
 		if ( TheSageAssetManager )
 			addStringFile( Sage::stringFileName( Sage::currentGame() ) );
+		if ( TheRauAssetManager )
+			addStringFile( Sage::stringFileName( TheRauAssetManager->game() ), &TheRauAssetManager->files() );
 		return;
 	}
 
@@ -382,6 +386,8 @@ void GameTextManager::init()
 	// OpenCNC: the SAGE game's strings, when its data is mounted (Common/SageAssetManager.h, SageGame.h stringFileName)
 	if ( TheSageAssetManager )
 		addStringFile( Sage::stringFileName( Sage::currentGame() ) );
+	if ( TheRauAssetManager )
+		addStringFile( Sage::stringFileName( TheRauAssetManager->game() ), &TheRauAssetManager->files() );
 }
 
 //============================================================================
@@ -908,8 +914,37 @@ Bool GameTextManager::parseCSF( const Char *filename )
 
 // OpenCNC: Red Alert 3 keeps most of its string files RefPack-compressed in the
 // archives ("10 FB" header); those are expanded into a RAM file.
-static File *openStringFile( const Char *filename )
+static File *openStringFile( const Char *filename, void *fileSource = nullptr )
 {
+	if ( fileSource != nullptr )
+	{
+		Sage::FileSource *src = static_cast<Sage::FileSource *>( fileSource );
+		std::vector<uint8_t> raw;
+		if ( !src->read( filename, raw ) || raw.empty() )
+			return nullptr;
+		const uint8_t *bytes = raw.data();
+		size_t byteCount = raw.size();
+		std::vector<uint8_t> expanded;
+		if ( byteCount >= 5 && Sage::isRefPack( bytes, 5 ) )
+		{
+			std::string error;
+			if ( !Sage::refPackDecompress( bytes, byteCount, expanded, error ) )
+			{
+				DEBUG_LOG(("GameText: cannot expand %s: %s", filename, error.c_str()));
+				return nullptr;
+			}
+			bytes = expanded.data();
+			byteCount = expanded.size();
+		}
+		RAMFile *ramFile = newInstance( RAMFile );
+		if ( !ramFile->openFromMemory( filename, (const char *)bytes, (Int)byteCount ) )
+		{
+			deleteInstance( ramFile );
+			return nullptr;
+		}
+		ramFile->deleteOnClose();
+		return ramFile;
+	}
 	File *file = TheFileSystem->openFile(filename, File::READ | File::BINARY);
 	if ( file == nullptr )
 		return nullptr;
@@ -940,7 +975,7 @@ static File *openStringFile( const Char *filename )
 	return ramFile;
 }
 
-Bool GameTextManager::parseCSFInto( const Char *filename, StringInfo *into, Int capacity, Int *count )
+Bool GameTextManager::parseCSFInto( const Char *filename, StringInfo *into, Int capacity, Int *count, void *fileSource )
 {
 	File *file;
 	Int id;
@@ -949,7 +984,7 @@ Bool GameTextManager::parseCSFInto( const Char *filename, StringInfo *into, Int 
 	Bool ok = FALSE;
 	CSFHeader header;
 
-	file = openStringFile( filename );
+	file = openStringFile( filename, fileSource );
 
 	if ( file == nullptr )
 	{
@@ -1070,10 +1105,10 @@ quit:
 // keep their text.
 //============================================================================
 
-void GameTextManager::addStringFile( const Char *filename )
+void GameTextManager::addStringFile( const Char *filename, void *fileSource )
 {
 	CSFHeader header;
-	File *file = openStringFile( filename );
+	File *file = openStringFile( filename, fileSource );
 	if ( file == nullptr )
 		return;
 	const Bool readOk = file->read( &header, sizeof ( header )) == sizeof ( header ) && header.id == CSF_ID;
@@ -1083,7 +1118,7 @@ void GameTextManager::addStringFile( const Char *filename )
 
 	StringInfo *added = NEW StringInfo[header.num_labels];
 	Int addedCount = 0;
-	parseCSFInto( filename, added, header.num_labels, &addedCount );
+	parseCSFInto( filename, added, header.num_labels, &addedCount, fileSource );
 
 	// the new labels that are not in the table yet
 	std::vector<Int> fresh;

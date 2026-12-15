@@ -154,5 +154,7 @@ extern const Effect *const effectsKW[];
 extern const unsigned effectCountKW;
 extern const Effect *const effectsCC4[];
 extern const unsigned effectCountCC4;
+extern const Effect *const effectsUprising[];
+extern const unsigned effectCountUprising;
 
 } // namespace RA3FX

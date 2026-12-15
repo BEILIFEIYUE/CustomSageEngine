@@ -267,6 +267,17 @@ Player *localPlayer()
 	return ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 }
 
+Sage::Game gameForPlayerOrName(const Player *p, const char *name = nullptr)
+{
+	if (name && (Sage::isDualRauEngineName(name) || Sage::isDualRauSide(name)))
+		return Sage::Game::Uprising;
+	if (Sage::isDualRauMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
+		return TheSageAssetManager->game();
+	if (p && Sage::isDualRauSide(p->getSide().str()))
+		return Sage::Game::Uprising;
+	return TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame();
+}
+
 /// a player by index (the argument), else the local one
 Player *playerArg(lua_State *L, int idx)
 {
@@ -729,6 +740,7 @@ int gCommands(lua_State *L)
 	const CommandSet *set = TheControlBar->findCommandSet(o->getCommandSetString());
 	if (!set)
 		return 1;
+	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(o->getTemplate()->getName().str()));
 	Player *owner = o->getControllingPlayer();
 	lua_Integer n = 0;
 	for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
@@ -956,6 +968,7 @@ int gTemplate(lua_State *L)
 		lua_pushnil(L);
 		return 1;
 	}
+	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(t->getName().str()));
 	Player *me = localPlayer();
 	lua_createtable(L, 0, 12);
 	setString(L, "name", t->getName().str());
@@ -1388,7 +1401,9 @@ std::string assetString(const Sage::Asset *a, uint32_t off)
 /// the newest version of an asset that has data
 const Sage::Asset *assetNamed(const char *type, const char *name)
 {
-	return TheSageAssetManager ? TheSageAssetManager->find(type, name) : nullptr;
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Sage::Asset *a = mgr ? mgr->find(type, name) : nullptr;
+	return a ? a : SageAssetManager::findAny(type, name);
 }
 
 /// (R10.11) whether an object's GameObject has a KindOf by the game's name (one the engine has not got: REFINERY;
@@ -1402,8 +1417,114 @@ bool gameKindOf(const ThingTemplate *t, const char *kind)
 /// before the engine's names of them
 std::string factionImage(const char *ra3Name)
 {
-	std::string image = assetString(assetNamed("PlayerTemplate", ra3Name), 16);
-	return image == "INVALID" ? std::string() : image;
+	std::string image = assetString(assetNamed("PlayerTemplate", Sage::baseSideName(ra3Name)), 16);
+	if (image == "INVALID")
+		image.clear();
+	if (!image.empty() && Sage::isDualRauSide(ra3Name))
+		image = "rauflag:" + image;
+	return image;
+}
+
+UnicodeString rauFactionLabel(const UnicodeString &baseLabel, bool isDualRau)
+{
+	if (!isDualRau)
+		return baseLabel;
+	UnicodeString out = baseLabel;
+	bool cjk = false;
+	for (const WideChar *p = baseLabel.str(); p && *p; ++p)
+		if (*p >= 0x4E00 && *p <= 0x9FFF)
+		{
+			cjk = true;
+			break;
+		}
+	out.concat(cjk ? L" (\x8D77\x4E49)" : L" (RAU)");
+	return out;
+}
+
+int gUprisingMode(lua_State *L)
+{
+	if (Sage::isDualRauMode() && TheRauAssetManager != nullptr)
+		lua_pushstring(L, "dual");
+	else if (!Sage::isDualRauMode() && TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::Uprising)
+		lua_pushstring(L, "pure");
+	else
+		lua_pushstring(L, "none");
+	return 1;
+}
+
+int gMainMenuPersonalities(lua_State *L)
+{
+	lua_createtable(L, 0, 3);
+	lua_newtable(L);
+	SageAssetManager *mgr = TheSageAssetManager;
+	const Sage::XmlLayout *layout = mgr ? Sage::structLayout(mgr->game()) : nullptr;
+	if (!mgr || !layout)
+	{
+		lua_setfield(L, -2, "items");
+		return 1;
+	}
+	Sage::AssetDatabase &db = mgr->database();
+	auto resolveImage = [&](uint32_t id) -> std::string
+	{
+		if (!id)
+			return std::string();
+		const Sage::Asset *img = db.find(Sage::hash("OnDemandTextureImage"), id);
+		if (!img)
+			img = db.find(Sage::hash("PackedTextureImage"), id);
+		return img ? std::string(img->instanceName()) : std::string();
+	};
+	lua_Integer n = 0;
+	std::string defImage, defMusic;
+	for (const Sage::Asset *listed : db.all(Sage::hash("MainMenuPersonalityGroup")))
+	{
+		const Sage::Asset *group = db.find(listed->typeId, listed->instanceId);
+		if (!group || !db.ensureData(group))
+			continue;
+		const Sage::XmlView gv = Sage::XmlView::of(group, *layout);
+		if (!gv.valid())
+			continue;
+		if (const Sage::Asset *defRef = gv.ref("DefaultPersonality"))
+		{
+			const Sage::Asset *defAsset = db.find(defRef->typeId, defRef->instanceId);
+			if (defAsset && db.ensureData(defAsset))
+			{
+				const Sage::XmlView dv = Sage::XmlView::of(defAsset, *layout);
+				if (dv.valid())
+				{
+					defImage = resolveImage(dv.id("MainMenuPersonalityImage"));
+					defMusic = dv.string("MainMenuPersonalityMusic");
+				}
+			}
+		}
+		for (uint32_t off : gv.itemOffsets("MainMenuPersonality"))
+		{
+			const Sage::Asset *ref = group->reference(off);
+			const Sage::Asset *tmpl = ref ? db.find(ref->typeId, ref->instanceId) : nullptr;
+			if (!tmpl || !db.ensureData(tmpl))
+				continue;
+			const Sage::XmlView tv = Sage::XmlView::of(tmpl, *layout);
+			if (!tv.valid())
+				continue;
+			const std::string img = resolveImage(tv.id("MainMenuPersonalityImage"));
+			const std::string mus = tv.string("MainMenuPersonalityMusic");
+			if (img.empty() && mus.empty())
+				continue;
+			lua_createtable(L, 0, 3);
+			setString(L, "name", tmpl->instanceName());
+			if (!img.empty())
+				setString(L, "image", img.c_str());
+			if (!mus.empty())
+				setString(L, "music", mus.c_str());
+			lua_rawseti(L, -2, ++n);
+		}
+		break;
+	}
+	lua_setfield(L, -2, "items");
+	if (!defImage.empty())
+		setString(L, "defaultImage", defImage.c_str());
+	if (!defMusic.empty())
+		setString(L, "defaultMusic", defMusic.c_str());
+	return 1;
 }
 
 void setUtf8(lua_State *L, const char *key, const UnicodeString &text)
@@ -1438,14 +1559,14 @@ std::string mapPreview(const AsciiString &file)
 }
 
 /// a map's name as the game shows it: its name tag, else Red Alert 3's MAP:<short name>, else its file's name
-UnicodeString mapTitle(const AsciiString &file, const MapMetaData &md)
+UnicodeString mapTitle(const AsciiString &file, const MapMetaData *md)
 {
 	Bool exists = FALSE;
 	if (TheGameText)
 	{
-		if (md.m_nameLookupTag.isNotEmpty())
+		if (md && md->m_nameLookupTag.isNotEmpty())
 		{
-			const UnicodeString t = TheGameText->fetch(md.m_nameLookupTag, &exists);
+			const UnicodeString t = TheGameText->fetch(md->m_nameLookupTag, &exists);
 			if (exists)
 				return t;
 		}
@@ -1458,6 +1579,11 @@ UnicodeString mapTitle(const AsciiString &file, const MapMetaData &md)
 	UnicodeString t;
 	t.translate(AsciiString(mapShortName(file).c_str()));
 	return t;
+}
+
+UnicodeString mapTitle(const AsciiString &file, const MapMetaData &md)
+{
+	return mapTitle(file, &md);
 }
 
 int gMaps(lua_State *L)
@@ -1536,12 +1662,17 @@ int gFactions(lua_State *L)
 		if (!pt || !pt->isPlayableSide() || pt->isObserver())
 			continue;
 		const AsciiString name = pt->getName();
-		lua_createtable(L, 0, 5);
+		const char *rawSide = name.startsWith("Faction") ? name.str() + 7 : name.str();
+		const bool isDualRau = Sage::isDualRauSide(pt->getSide().str());
+		const bool isRau = isDualRau || (!Sage::isDualRauMode() && TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::Uprising);
+		lua_createtable(L, 0, 7);
 		setInteger(L, "template", i);
 		setString(L, "name", name.str());
 		setString(L, "side", pt->getSide().str());
-		setUtf8(L, "label", pt->getDisplayName());
-		const std::string image = factionImage(name.startsWith("Faction") ? name.str() + 7 : name.str());
+		setString(L, "baseSide", Sage::baseSideName(pt->getSide().str()));
+		setString(L, "origin", isRau ? "rau" : "ra3");
+		setUtf8(L, "label", rauFactionLabel(pt->getDisplayName(), isDualRau));
+		const std::string image = factionImage(rawSide);
 		if (!image.empty())
 			setString(L, "image", image.c_str());
 		lua_rawseti(L, -2, ++n);
@@ -1598,32 +1729,62 @@ int gPersonalities(lua_State *L)
 	lua_newtable(L);
 	if (!TheSageAssetManager)
 		return 1;
-	Sage::AssetDatabase &db = TheSageAssetManager->database();
 	const uint32_t type = Sage::hash("AIPersonalityDefinition");
-	std::vector<const Sage::Asset *> found;
-	for (const Sage::Asset *listed : db.all(type))
+	struct Entry
 	{
-		const Sage::Asset *a = db.find(listed->typeId, listed->instanceId);
-		if (a && a->data && a->size >= 512 && a->data[508])
-			found.push_back(a);
-	}
-	std::sort(found.begin(), found.end(), [](const Sage::Asset *a, const Sage::Asset *b) { return strcmp(a->instanceName(), b->instanceName()) < 0; });
+		std::string name;
+		std::string label;
+		std::vector<std::string> sides;
+	};
+	std::map<std::string, Entry> entries;
+	auto collectFrom = [&](SageAssetManager *mgr, const char *sidePrefix)
+	{
+		if (!mgr)
+			return;
+		const Sage::XmlLayout *layout = Sage::structLayout(mgr->game());
+		if (!layout)
+			return;
+		Sage::AssetDatabase &mdb = mgr->database();
+		for (const Sage::Asset *listed : mdb.all(type))
+		{
+			const Sage::Asset *a = mdb.find(listed->typeId, listed->instanceId);
+			if (!a || !mdb.ensureData(a))
+				continue;
+			const Sage::XmlView v = Sage::XmlView::of(a, *layout);
+			if (!v.valid() || !v.boolean("SkirmishPersonality"))
+				continue;
+			Entry &e = entries[a->instanceName()];
+			if (e.name.empty())
+			{
+				e.name = a->instanceName();
+				e.label = v.string("PersonalityUIName");
+			}
+			for (uint32_t off : v.itemOffsets("Side"))
+				if (const Sage::Asset *side = a->reference(off))
+					if (strcmp(side->instanceName(), "Null") != 0)
+					{
+						const std::string sname = std::string(sidePrefix) + side->instanceName();
+						if (std::find(e.sides.begin(), e.sides.end(), sname) == e.sides.end())
+							e.sides.push_back(sname);
+					}
+		}
+	};
+	collectFrom(TheSageAssetManager, "");
+	if (Sage::isDualRauMode() && TheRauAssetManager)
+		collectFrom(TheRauAssetManager, "RAU");
 	lua_Integer n = 0;
-	for (const Sage::Asset *a : found)
+	for (const auto &kv : entries)
 	{
+		const Entry &e = kv.second;
 		lua_createtable(L, 0, 3);
-		setString(L, "name", a->instanceName());
-		setString(L, "label", assetString(a, 12).c_str());
+		setString(L, "name", e.name.c_str());
+		setString(L, "label", e.label.c_str());
 		lua_newtable(L);
-		const uint32_t count = a->u32(236), at = a->u32(240);
-		lua_Integer k = 0;
-		for (uint32_t i = 0; i < count && at && at + 4 * (i + 1) <= a->size; ++i)
-			if (const Sage::Asset *side = a->reference(at + 4 * i))
-				if (strcmp(side->instanceName(), "Null") != 0)
-				{
-					lua_pushstring(L, side->instanceName());
-					lua_rawseti(L, -2, ++k);
-				}
+		for (size_t i = 0; i < e.sides.size(); ++i)
+		{
+			lua_pushstring(L, e.sides[i].c_str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
 		lua_setfield(L, -2, "sides");
 		lua_rawseti(L, -2, ++n);
 	}
@@ -1740,7 +1901,14 @@ static bool skirmishFile(lua_State *L, int arg, AsciiString &file)
 	const bool test = lua_toboolean(L, arg) != 0;
 	if (old || !TheGlobalData || (!test && TheGlobalData->m_ra3UI.startsWithNoCase("tests")))
 		return false;
-	file = test ? "RA3SkirmishTest.ini" : "RA3Skirmish.ini";
+	if (test)
+		file = "RA3SkirmishTest.ini";
+	else if (Sage::isDualRauMode() && TheRauAssetManager != nullptr)
+		file = "RA3DualSkirmish.ini";
+	else if (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::Uprising)
+		file = "RAUSkirmish.ini";
+	else
+		file = "RA3Skirmish.ini";
 	return true;
 }
 
@@ -2212,6 +2380,17 @@ int gLoadInfo(lua_State *L)
 			lua_setfield(L, -2, "players");
 			return 1;
 		}
+		if (TheGlobalData && TheGlobalData->m_mapName.isNotEmpty())
+		{
+			const AsciiString mapFile = TheGlobalData->m_mapName;
+			const MapMetaData *md = TheMapCache ? TheMapCache->findMap(mapFile) : nullptr;
+			lua_createtable(L, 0, 3);
+			setString(L, "mapFile", mapFile.str());
+			setUtf8(L, "map", mapTitle(mapFile, md));
+			if (md)
+				setString(L, "preview", mapPreview(mapFile).c_str());
+			return 1;
+		}
 		lua_pushnil(L);
 		return 1;
 	}
@@ -2221,14 +2400,11 @@ int gLoadInfo(lua_State *L)
 	setBool(L, "network", TheNetwork != nullptr || RA3Lan::isOpen());
 	setBool(L, "replay", TheRecorder != nullptr && TheRecorder->isPlaybackMode());
 	const MapMetaData *md = TheMapCache ? TheMapCache->findMap(mapFile) : nullptr;
-	if (md)
+	if (mapFile.isNotEmpty())
 	{
-		setUtf8(L, "map", mapTitle(mapFile, *md));
-		setString(L, "preview", mapPreview(mapFile).c_str());
-	}
-	else if (mapFile.isNotEmpty())
-	{
-		setString(L, "map", mapShortName(mapFile).c_str());
+		setUtf8(L, "map", mapTitle(mapFile, md));
+		if (md)
+			setString(L, "preview", mapPreview(mapFile).c_str());
 	}
 	lua_newtable(L);
 	lua_Integer n = 0;
@@ -2247,8 +2423,10 @@ int gLoadInfo(lua_State *L)
 		const bool observer = t == PLAYERTEMPLATE_OBSERVER || (pt && pt->isObserver());
 		if (pt)
 		{
-			setUtf8(L, "faction", pt->getDisplayName());
+			const bool isDualRau = Sage::isDualRauSide(pt->getSide().str());
+			setUtf8(L, "faction", rauFactionLabel(pt->getDisplayName(), isDualRau));
 			setString(L, "side", pt->getSide().str());
+			setString(L, "origin", isDualRau ? "rau" : "ra3");
 		}
 		else if (observer && TheGameText)
 			setUtf8(L, "faction", TheGameText->fetch("INI:FactionObserver"));
@@ -2378,20 +2556,24 @@ const std::vector<EngagingSequenceDef> &engagingSequencesCatalog()
 	static const SageAssetManager *s_builtFor = nullptr;
 	static size_t s_builtStreams = 0;
 
-	if (!TheSageAssetManager)
+	SageAssetManager *mgr = SageAssetManager::mapManager();
+	if (!mgr)
+		mgr = SageAssetManager::active();
+	if (!mgr)
 	{
 		s_sequences.clear();
 		s_builtFor = nullptr;
 		s_builtStreams = 0;
 		return s_sequences;
 	}
+	Sage::ScopedGame sg(mgr->game());
 
-	Sage::AssetDatabase &db = TheSageAssetManager->database();
-	if (s_builtFor == TheSageAssetManager && s_builtStreams == db.streamCount() && !s_sequences.empty())
+	Sage::AssetDatabase &db = mgr->database();
+	if (s_builtFor == mgr && s_builtStreams == db.streamCount() && !s_sequences.empty())
 		return s_sequences;
 
 	s_sequences.clear();
-	s_builtFor = TheSageAssetManager;
+	s_builtFor = mgr;
 	s_builtStreams = db.streamCount();
 
 	const Sage::XmlLayout *layout = Sage::structLayout();
@@ -2409,7 +2591,7 @@ const std::vector<EngagingSequenceDef> &engagingSequencesCatalog()
 		if (!instanceId)
 			return false;
 		const Sage::Asset *a = db.find(ecType->hash, instanceId);
-		if (!a || !a->data)
+		if (!a || !db.ensureData(a))
 			return false;
 		const Sage::XmlView v = Sage::XmlView::of(a, *layout);
 		if (!v.valid())
@@ -2428,7 +2610,7 @@ const std::vector<EngagingSequenceDef> &engagingSequencesCatalog()
 		if (!groupInstanceId)
 			return;
 		const Sage::Asset *ga = db.find(grpType->hash, groupInstanceId);
-		if (!ga || !ga->data)
+		if (!ga || !db.ensureData(ga))
 			return;
 		const Sage::XmlView gv = Sage::XmlView::of(ga, *layout);
 		if (!gv.valid())
@@ -2639,7 +2821,18 @@ int gPostGame(lua_State *L)
 		lua_createtable(L, 0, 20);
 		setInteger(L, "slot", r.slot + 1);
 		setString(L, "name", r.name.c_str());
-		setString(L, "faction", r.faction.c_str());
+		if (Sage::isDualRauSide(r.side.c_str()))
+		{
+			UnicodeString u;
+			u.translate(AsciiString(r.faction.c_str()));
+			setUtf8(L, "faction", rauFactionLabel(u, true));
+			setString(L, "origin", "rau");
+		}
+		else
+		{
+			setString(L, "faction", r.faction.c_str());
+			setString(L, "origin", "ra3");
+		}
 		setString(L, "side", r.side.c_str());
 		setString(L, "template", r.templateName.c_str());
 		const std::string &t = r.templateName;
@@ -2954,6 +3147,7 @@ int gPlayerPowers(lua_State *L)
 	Object *book = p && TheGameLogic ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
 	if (!book || !TheSpecialPowerStore)
 		return 1;
+	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(book->getTemplate()->getName().str()));
 	const UnsignedInt now = TheGameLogic->getFrame();
 	lua_Integer n = 0;
 	for (const std::string &name : RA3UIData::playerPowers(book->getTemplate()->getName().str()))
@@ -2992,8 +3186,10 @@ int gPlayerPowers(lua_State *L)
 
 int gProtocolButton(lua_State *L)
 {
+	const char *tech = luaL_checkstring(L, 1);
+	Sage::ScopedGame sg(gameForPlayerOrName(localPlayer(), tech));
 	RA3UIData::Button b;
-	if (!RA3UIData::protocolButton(luaL_checkstring(L, 1), b))
+	if (!RA3UIData::protocolButton(tech, b))
 	{
 		lua_pushnil(L);
 		return 1;
@@ -3004,7 +3200,12 @@ int gProtocolButton(lua_State *L)
 
 int gProtocolStore(lua_State *L)
 {
-	const std::vector<std::vector<std::string> > rows = RA3UIData::protocolStore(luaL_checkstring(L, 1));
+	const char *fac = luaL_checkstring(L, 1);
+	const Player *me = localPlayer();
+	const bool rau = Sage::isDualRauSide(fac) ||
+		(me && Sage::isDualRauSide(me->getSide().str()) && _stricmp(Sage::baseSideName(me->getSide().str()), Sage::baseSideName(fac)) == 0);
+	Sage::ScopedGame sg(rau ? Sage::Game::Uprising : (TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame()));
+	const std::vector<std::vector<std::string> > rows = RA3UIData::protocolStore(fac);
 	lua_createtable(L, static_cast<int>(rows.size()), 0);
 	for (size_t r = 0; r < rows.size(); ++r)
 	{
@@ -3027,6 +3228,7 @@ int gAbilities(lua_State *L)
 	lua_newtable(L);
 	if (!o)
 		return 1;
+	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(o->getTemplate()->getName().str()));
 	lua_Integer n = 0;
 	for (const RA3UIData::Command &c : RA3UIData::commandSet(o->getTemplate()->getName().str()))
 	{
@@ -3125,11 +3327,14 @@ int gProtocols(lua_State *L)
 	lua_newtable(L);
 	if (!p || !TheScienceStore)
 		return 1;
+	Sage::ScopedGame sg(gameForPlayerOrName(p));
+	const std::string prefix = Sage::definitionPrefix();
+	const std::string techPrefix = prefix + "PlayerTech_";
 	lua_Integer n = 0;
 	const std::vector<AsciiString> names = TheScienceStore->friend_getScienceNames();
 	for (const AsciiString &full : names)
 	{
-		if (!full.startsWith((Sage::definitionPrefix() + "PlayerTech_").c_str()))
+		if (!full.startsWith(techPrefix.c_str()))
 			continue;
 		const ScienceType st = TheScienceStore->getScienceFromInternalName(full);
 		if (st == SCIENCE_INVALID || p->isScienceHidden(st))
@@ -3139,7 +3344,7 @@ int gProtocols(lua_State *L)
 		if (!bought && !canBuy && !TheScienceStore->playerHasRootPrereqsForScience(p, st))
 			continue;	// (another faction's)
 		lua_createtable(L, 0, 6);
-		setString(L, "name", full.str() + 4);
+		setString(L, "name", full.str() + prefix.size());
 		setBool(L, "bought", bought != FALSE);
 		setBool(L, "canBuy", canBuy != FALSE);
 		setInteger(L, "cost", TheScienceStore->getSciencePurchaseCost(st));
@@ -3349,7 +3554,10 @@ void dropRallyMarkers(size_t keep = 0)
 int gRallyMarkers(lua_State *L)
 {
 	// (imported with the map's objects, RA3Game::prepareMap: looked up each time, a game's templates go with it)
+	Sage::ScopedGame sg(gameForPlayerOrName(localPlayer()));
 	const ThingTemplate *marker = TheThingFactory ? TheThingFactory->findTemplate(Sage::objectName("RallyPointMarker").c_str(), FALSE) : nullptr;
+	if (!marker && TheThingFactory)
+		marker = TheThingFactory->findTemplate("RallyPointMarker", FALSE);
 	std::vector<Coord3D> at;
 	if (lua_istable(L, 1))
 		for (lua_Integer i = 1; ; ++i)
@@ -3429,6 +3637,7 @@ int gPowerMarkers(lua_State *L)
 	if (!lua_isnoneornil(L, 1) && lua_istable(L, 2))
 	{
 		const char *power = luaL_checkstring(L, 1);
+		Sage::ScopedGame sg(gameForPlayerOrName(localPlayer(), power));
 		std::string object;
 		RA3UIData::powerTargetMarker(power, object, fx);
 		if (!object.empty() && TheThingFactory)
@@ -3436,6 +3645,8 @@ int gPowerMarkers(lua_State *L)
 			marker = TheThingFactory->findTemplate(Sage::objectName(object).c_str(), FALSE);
 			if (!marker)
 				marker = TheThingFactory->findTemplate(Sage::objectName("RallyPointMarker").c_str(), FALSE);
+			if (!marker)
+				marker = TheThingFactory->findTemplate("RallyPointMarker", FALSE);
 		}
 		static std::set<std::string> told;
 		if (told.insert(power).second)
@@ -4003,6 +4214,7 @@ int gAimCursor(lua_State *L)
 	if (!lua_isnoneornil(L, 1))
 	{
 		const char *power = luaL_checkstring(L, 1);
+		Sage::ScopedGame sg(gameForPlayerOrName(localPlayer(), power));
 		const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(power) : nullptr;
 		if (!sp && TheSpecialPowerStore)
 			sp = TheSpecialPowerStore->findSpecialPowerTemplate((Sage::definitionPrefix() + power).c_str());
@@ -4043,8 +4255,9 @@ int gAimCursor(lua_State *L)
 			                                                                                           : RA3AimCursor::TARGET_POSITION;
 		else
 		{
-			const Sage::Asset *spa = TheSageAssetManager ? TheSageAssetManager->find("SpecialPowerTemplate",
-				(strncmp(power, Sage::definitionPrefix().c_str(), Sage::definitionPrefix().size()) == 0 ? power + Sage::definitionPrefix().size() : power)) : nullptr;
+			SageAssetManager *mgr = SageAssetManager::active();
+			const std::string stripped = Sage::stripDefinitionPrefix(power);
+			const Sage::Asset *spa = mgr ? mgr->find("SpecialPowerTemplate", stripped.c_str()) : nullptr;
 			const int tt = spa && spa->data ? Sage::TokenObject::root(*spa).getInt("TargetType", 0) : 0;
 			target = tt == 2 ? RA3AimCursor::TARGET_OBJECT : tt == 3 ? RA3AimCursor::TARGET_EITHER : RA3AimCursor::TARGET_POSITION;
 		}
@@ -4634,8 +4847,9 @@ int cRally(lua_State *L)
 int cBuyProtocol(lua_State *L)
 {
 	std::string name = luaL_checkstring(L, 1);
+	Sage::ScopedGame sg(gameForPlayerOrName(localPlayer(), name.c_str()));
 	const std::string prefix = Sage::definitionPrefix();
-	if (name.compare(0, prefix.size(), prefix) != 0)
+	if (name.compare(0, prefix.size(), prefix) != 0 && !Sage::isDualRauEngineName(name.c_str()) && _strnicmp(name.c_str(), "RA3_", 4) != 0)
 		name = prefix + name;
 	// (getScienceFromInternalName makes a number of any name)
 	ScienceType st = SCIENCE_INVALID;
@@ -5832,11 +6046,12 @@ int gCampaigns(lua_State *L)
 	for (size_t i = 0; i < list.size(); ++i)
 	{
 		const RA3Profile::CampaignFaction &cf = list[i];
-		lua_createtable(L, 0, 6);
+		lua_createtable(L, 0, 7);
 		setString(L, "faction", cf.faction.c_str());
 		setString(L, "displayNameKey", cf.displayNameKey.c_str());
 		setString(L, "displayName", cf.displayName.c_str());
 		setString(L, "finalMovieName", cf.finalMovieName.c_str());
+		setBool(L, "forceSinglePlayer", cf.forceSinglePlayer);
 		pushStringList(L, "finalMovieFiles", cf.finalMovieFiles);
 
 		lua_createtable(L, static_cast<int>(cf.missions.size()), 0);
@@ -5894,7 +6109,7 @@ int gCampaignState(lua_State *L)
 {
 	const bool test = lua_toboolean(L, 1) != 0;
 	const RA3Profile::CampaignProgress st = RA3Profile::campaignState(test);
-	lua_createtable(L, 0, 15);
+	lua_createtable(L, 0, 17);
 	setString(L, "profile", st.profile.c_str());
 	setString(L, "faction", st.faction.c_str());
 	setInteger(L, "mission", st.mission);
@@ -5902,9 +6117,11 @@ int gCampaignState(lua_State *L)
 	setInteger(L, "sovietMission", st.sovietMission);
 	setInteger(L, "alliesMission", st.alliesMission);
 	setInteger(L, "japanMission", st.japanMission);
+	setInteger(L, "yurikoMission", st.yurikoMission);
 	setInteger(L, "sovietUnlocked", st.sovietUnlocked);
 	setInteger(L, "alliesUnlocked", st.alliesUnlocked);
 	setInteger(L, "japanUnlocked", st.japanUnlocked);
+	setInteger(L, "yurikoUnlocked", st.yurikoUnlocked);
 	setBool(L, "hasContinue", st.hasContinue);
 	setInteger(L, "launchCount", st.launchCount);
 	setString(L, "lastLaunchedFaction", st.lastLaunchedFaction.c_str());
@@ -5990,6 +6207,214 @@ int gDeleteCampaignSave(lua_State *L)
 	return 1;
 }
 
+void pushScenarioPostGame(lua_State *L, const RA3Profile::ScenarioPostGameResult &pg)
+{
+	lua_createtable(L, 0, 21);
+	setBool(L, "valid", pg.valid);
+	setString(L, "uiName", pg.uiName.c_str());
+	setString(L, "title", pg.title.c_str());
+	setString(L, "faction", pg.faction.c_str());
+	setInteger(L, "completionSeconds", pg.completionSeconds);
+	setString(L, "completionFormatted", pg.completionFormatted.c_str());
+	setInteger(L, "parSeconds", pg.parSeconds);
+	setString(L, "parFormatted", pg.parFormatted.c_str());
+	setBool(L, "underPar", pg.underPar);
+	setBool(L, "newBestTime", pg.newBestTime);
+	setBool(L, "firstCompletion", pg.firstCompletion);
+	setBool(L, "unlockedNewUnit", pg.unlockedNewUnit);
+	setString(L, "unlockedUnitObject", pg.unlockedUnitObject.c_str());
+	setString(L, "unlockedUnitFaction", pg.unlockedUnitFaction.c_str());
+	setString(L, "unlockedUnitTitle", pg.unlockedUnitTitle.c_str());
+	setBool(L, "justCompletedMainline", pg.justCompletedMainline);
+	setBool(L, "justCompletedAll", pg.justCompletedAll);
+	setInteger(L, "parBonus", pg.parBonus);
+	setInteger(L, "difficultyBonus", pg.difficultyBonus);
+	setNumber(L, "efficiency", pg.efficiency);
+	setInteger(L, "totalBonus", pg.totalBonus);
+	setInteger(L, "emergencyFund", pg.emergencyFund);
+}
+
+int gScenarioCatalog(lua_State *L)
+{
+	const RA3Profile::ScenarioCatalog &cat = RA3Profile::scenarioCatalog();
+	lua_createtable(L, 0, 9);
+	setString(L, "introMovie", cat.introMovie.c_str());
+	setString(L, "criticalPathMovie", cat.criticalPathMovie.c_str());
+	setString(L, "fullCompletionMovie", cat.fullCompletionMovie.c_str());
+	setInteger(L, "maxRedAlertDeposit", cat.maxRedAlertDeposit);
+	setString(L, "playerIconSoviet", cat.playerIconSoviet.c_str());
+	setString(L, "playerIconAllies", cat.playerIconAllies.c_str());
+	setString(L, "playerIconJapan", cat.playerIconJapan.c_str());
+
+	lua_createtable(L, static_cast<int>(cat.scenarios.size()), 0);
+	for (size_t i = 0; i < cat.scenarios.size(); ++i)
+	{
+		const RA3Profile::ScenarioItem &sc = cat.scenarios[i];
+		lua_createtable(L, 0, 28);
+		setInteger(L, "number", sc.number);
+		setString(L, "uiName", sc.uiName.c_str());
+		setString(L, "titleKey", sc.titleKey.c_str());
+		setString(L, "title", sc.title.c_str());
+		setString(L, "shortTitleKey", sc.shortTitleKey.c_str());
+		setString(L, "shortTitle", sc.shortTitle.c_str());
+		setString(L, "descriptionKey", sc.descriptionKey.c_str());
+		setString(L, "description", sc.description.c_str());
+		setString(L, "mapName", sc.mapName.c_str());
+		setString(L, "mapPreview", sc.mapPreview.c_str());
+		setInteger(L, "playerStartPosition", sc.playerStartPosition);
+		setInteger(L, "playerTeam", sc.playerTeam);
+		setNumber(L, "parTimeSeconds", sc.parTimeSeconds);
+		setString(L, "parTimeFormatted", sc.parTimeFormatted.c_str());
+		setInteger(L, "parTimeScoreBonus", sc.parTimeScoreBonus);
+		setInteger(L, "difficultyScoreBonus", sc.difficultyScoreBonus);
+		setNumber(L, "maxEfficiencyMultiplier", sc.maxEfficiencyMultiplier);
+		setString(L, "unitUnlockObject", sc.unitUnlockObject.c_str());
+		setString(L, "unitUnlockFaction", sc.unitUnlockFaction.c_str());
+		setString(L, "unitUnlockTitle", sc.unitUnlockTitle.c_str());
+		setString(L, "unitUnlockType", sc.unitUnlockType.c_str());
+		setString(L, "unitUnlockDesc", sc.unitUnlockDesc.c_str());
+		setString(L, "unitUnlockImage", sc.unitUnlockImage.c_str());
+		setBool(L, "isStartingScenario", sc.isStartingScenario);
+		setBool(L, "isCriticalPath", sc.isCriticalPath);
+		setBool(L, "useRandomCrates", sc.useRandomCrates);
+		pushStringList(L, "unlocksUiNames", sc.unlocksUiNames);
+
+		lua_createtable(L, static_cast<int>(sc.enemies.size()), 0);
+		for (size_t e = 0; e < sc.enemies.size(); ++e)
+		{
+			const RA3Profile::ScenarioEnemyInfo &ei = sc.enemies[e];
+			lua_createtable(L, 0, 7);
+			setString(L, "faction", ei.faction.c_str());
+			setString(L, "personality", ei.personality.c_str());
+			setString(L, "portrait", ei.portrait.c_str());
+			setString(L, "difficulty", ei.difficulty.c_str());
+			setInteger(L, "team", ei.team);
+			setInteger(L, "startPosition", ei.startPosition);
+			setInteger(L, "color", static_cast<lua_Integer>(ei.color));
+			lua_rawseti(L, -2, static_cast<lua_Integer>(e + 1));
+		}
+		lua_setfield(L, -2, "enemies");
+
+		lua_createtable(L, static_cast<int>(sc.mapStarts.size()), 0);
+		for (size_t s = 0; s < sc.mapStarts.size(); ++s)
+		{
+			const RA3Profile::ScenarioMapStartPos &sp = sc.mapStarts[s];
+			lua_createtable(L, 0, 3);
+			setInteger(L, "index", sp.index);
+			setNumber(L, "x", sp.x);
+			setNumber(L, "y", sp.y);
+			lua_rawseti(L, -2, static_cast<lua_Integer>(s + 1));
+		}
+		lua_setfield(L, -2, "mapStarts");
+
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, "scenarios");
+
+	lua_createtable(L, static_cast<int>(cat.units.size()), 0);
+	for (size_t i = 0; i < cat.units.size(); ++i)
+	{
+		const RA3Profile::ScenarioUnlockUnit &u = cat.units[i];
+		lua_createtable(L, 0, 13);
+		setString(L, "faction", u.faction.c_str());
+		setInteger(L, "index", u.index);
+		setString(L, "objectName", u.objectName.c_str());
+		setString(L, "titleKey", u.titleKey.c_str());
+		setString(L, "title", u.title.c_str());
+		setString(L, "typeKey", u.typeKey.c_str());
+		setString(L, "typeDescription", u.typeDescription.c_str());
+		setString(L, "descriptionKey", u.descriptionKey.c_str());
+		setString(L, "description", u.description.c_str());
+		setString(L, "image", u.image.c_str());
+		setString(L, "unlockedByUiName", u.unlockedByUiName.c_str());
+		setString(L, "unlockedByTitle", u.unlockedByTitle.c_str());
+		setInteger(L, "unlockedByNumber", u.unlockedByNumber);
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, "units");
+	return 1;
+}
+
+int gScenarioState(lua_State *L)
+{
+	const bool test = lua_toboolean(L, 1) != 0;
+	const RA3Profile::ScenarioProgress st = RA3Profile::scenarioState(test);
+	lua_createtable(L, 0, 18);
+	setString(L, "profile", st.profile.c_str());
+	setString(L, "selectedUiName", st.selectedUiName.c_str());
+	setString(L, "preferredFaction", st.preferredFaction.c_str());
+	setInteger(L, "completedCount", st.completedCount);
+	setInteger(L, "underParCount", st.underParCount);
+	setInteger(L, "mainlineCompletedCount", st.mainlineCompletedCount);
+	setInteger(L, "mainlineTotalCount", st.mainlineTotalCount);
+	setInteger(L, "totalScenarios", st.totalScenarios);
+	setInteger(L, "completionPercent", st.completionPercent);
+	setInteger(L, "totalBestSeconds", st.totalBestSeconds);
+	setString(L, "totalBestTimeFormatted", st.totalBestTimeFormatted.c_str());
+	setInteger(L, "emergencyFund", st.emergencyFund);
+	setBool(L, "introSeen", st.introSeen);
+	setBool(L, "mainlineCompleteSeen", st.mainlineCompleteSeen);
+	setBool(L, "allCompleteSeen", st.allCompleteSeen);
+
+	lua_createtable(L, static_cast<int>(st.records.size()), 0);
+	for (size_t i = 0; i < st.records.size(); ++i)
+	{
+		const RA3Profile::ScenarioRunRecord &r = st.records[i];
+		lua_createtable(L, 0, 8);
+		setString(L, "uiName", r.uiName.c_str());
+		setBool(L, "unlocked", r.unlocked);
+		setBool(L, "revealed", r.revealed);
+		setBool(L, "completed", r.completed);
+		setBool(L, "underPar", r.underPar);
+		setInteger(L, "bestTimeSeconds", r.bestTimeSeconds);
+		setString(L, "bestTimeFormatted", r.bestTimeFormatted.c_str());
+		setString(L, "bestFaction", r.bestFaction.c_str());
+		lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+	}
+	lua_setfield(L, -2, "records");
+
+	pushStringList(L, "unlockedUnits", st.unlockedUnits);
+	pushScenarioPostGame(L, st.lastPostGame);
+	lua_setfield(L, -2, "lastPostGame");
+	return 1;
+}
+
+int gSelectScenario(lua_State *L)
+{
+	const char *uiName = luaL_optstring(L, 1, nullptr);
+	const char *fac = luaL_optstring(L, 2, nullptr);
+	const bool test = lua_toboolean(L, 3) != 0;
+	lua_pushboolean(L, RA3Profile::selectScenario(uiName, fac, test) ? 1 : 0);
+	return 1;
+}
+
+int gCompleteScenario(lua_State *L)
+{
+	const char *uiName = luaL_checkstring(L, 1);
+	const int secs = static_cast<int>(luaL_optinteger(L, 2, 0));
+	const char *fac = luaL_optstring(L, 3, nullptr);
+	const bool test = lua_toboolean(L, 4) != 0;
+	const RA3Profile::ScenarioPostGameResult res = RA3Profile::completeScenario(uiName, secs, fac, test);
+	pushScenarioPostGame(L, res);
+	return 1;
+}
+
+int gMarkScenarioMilestone(lua_State *L)
+{
+	const char *m = luaL_checkstring(L, 1);
+	const bool test = lua_toboolean(L, 2) != 0;
+	lua_pushboolean(L, RA3Profile::markScenarioMilestoneSeen(m, test) ? 1 : 0);
+	return 1;
+}
+
+int gResetScenarioState(lua_State *L)
+{
+	const bool unlockAll = lua_toboolean(L, 1) != 0;
+	const bool test = lua_toboolean(L, 2) != 0;
+	lua_pushboolean(L, RA3Profile::resetScenarioState(unlockAll, test) ? 1 : 0);
+	return 1;
+}
+
 const luaL_Reg LAN_FUNCTIONS[] = {
 	{"open", lOpen},
 	{"close", lClose},
@@ -6072,6 +6497,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"skirmishSaved", gSkirmishSaved},	// (E243 12-13, V1 SKIRMISH_REMEMBER)
 	{"saveSkirmish", gSaveSkirmish},
 	{"loadInfo", gLoadInfo},
+	{"uprisingMode", gUprisingMode},
+	{"mainMenuPersonalities", gMainMenuPersonalities},
 	{"engagingContent", gEngagingContent},
 	{"postgame", gPostGame},
 	{"options", gOptions},
@@ -6178,6 +6605,12 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"campaignSaves", gCampaignSaves},
 	{"saveCampaignSlot", gSaveCampaignSlot},
 	{"deleteCampaignSave", gDeleteCampaignSave},
+	{"scenarioCatalog", gScenarioCatalog},
+	{"scenarioState", gScenarioState},
+	{"selectScenario", gSelectScenario},
+	{"completeScenario", gCompleteScenario},
+	{"markScenarioMilestone", gMarkScenarioMilestone},
+	{"resetScenarioState", gResetScenarioState},
 	{nullptr, nullptr},
 };
 
