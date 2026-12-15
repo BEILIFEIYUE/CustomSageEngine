@@ -255,6 +255,10 @@ void setPointer(int valid, int invalid, int target, unsigned relations, const We
 /// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none), -1 when nothing is aimed
 int pointer(const Object *hovered);
 bool aiming();
+/// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) a building's
+/// ghost (game.ghost) or a wall line's (game.wallGhost) is shown: InGameUI::setMouseCursor takes Mouse::NONE over the world (over
+/// the interface its own: STAND-IN, as E229's). Never under GGC_RA3_PLACE_HIDE_POINTER_OLD=1
+bool placing();
 }
 
 namespace RA3PlacementGrid

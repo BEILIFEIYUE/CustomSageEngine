@@ -1,0 +1,12 @@
+# The upper sidebar's frame (round the radar) and the radar cover's pictures at the player's faction's frame, the player Soviet
+# (E262 12-14: the tester's report 4, the user's 12-13 "the radar's frame"; the movies' data, E2: TacticalHUD's own sidebarFrame and
+# the radar's coverMC pictures have the factions' frames; diag/e262). Data/Lua/tests/game/hudskin.lua reads their frames (the cover
+# shut by hand, then opened again). The switch's variant (GGC_RA3_HUD_FRAME_SKIN_OLD=1, o): tests/game/hudskinold.lua: the first
+# frame (the Allies'). Map: -ra3skirmish map_mp_2_feasel1; -win -xres 1280 -yres 720 (VK8_DUMP_DIR: hudskin_<step>.bmp, the look),
+# or without graphics: -headless -noFPSLimit. The client's look only: no orders.
+timebase: 15
+faction: Soviet Allies
+0: everyone stance HOLD_FIRE
+0: ifr4new GGC_RA3_HUD_FRAME_SKIN_OLD lua tests.game.hudskin
+0: ifr4old GGC_RA3_HUD_FRAME_SKIN_OLD lua tests.game.hudskinold
+600: quit

@@ -555,6 +555,11 @@ void InGameUI::setMouseCursor(Mouse::MouseCursor c)
 		else if (p == Mouse::NONE)
 			c = Mouse::NONE;
 	}
+	// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) the ghost
+	// shown (RA3AimCursor::placing: game.ghost's, a wall line's) and the mouse over the world: none. Over the interface its own
+	// (STAND-IN, as E229's; the original's E0). GGC_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, as before
+	else if (RA3AimCursor::placing() && c != Mouse::SCROLL && !RA3UI::mouseOverInterface())
+		c = Mouse::NONE;
 
 	TheMouse->setCursor(c);
 
@@ -1881,6 +1886,24 @@ void InGameUI::update()
 	// frame: over the world setMouseCursor makes it the aim's, over the interface the pointer
 	if (RA3AimCursor::aiming() && TheMouse)
 		setMouseCursor(RA3UI::mouseOverInterface() ? Mouse::ARROW : TheMouse->getMouseCursor());
+	// OpenCNC (E262 12-14: the tester's report 8) while a building is being placed (the interface has the mouse: nothing else sets
+	// the cursor) each frame: none over the world, the pointer over the interface; placed no more: a cursor hidden for it comes back
+	// (nothing else sets one until the mouse moves). GGC_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, nothing done
+	else if (TheMouse)
+	{
+		static Bool s_ra3PlacingHid = FALSE;
+		if (RA3AimCursor::placing())
+		{
+			s_ra3PlacingHid = TRUE;
+			setMouseCursor(RA3UI::mouseOverInterface() ? Mouse::ARROW : TheMouse->getMouseCursor());
+		}
+		else if (s_ra3PlacingHid)
+		{
+			s_ra3PlacingHid = FALSE;
+			if (TheMouse->getMouseCursor() == Mouse::NONE)
+				TheMouse->setCursor(Mouse::ARROW);
+		}
+	}
 
 	//
 	// remove any message strings that have expired, note that the oldest strings are

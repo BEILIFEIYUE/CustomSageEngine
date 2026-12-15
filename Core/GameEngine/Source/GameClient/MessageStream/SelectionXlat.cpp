@@ -54,6 +54,8 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Keyboard.h"
 #include "GameClient/SelectionInfo.h"
+#include "GameClient/RA3GameAPI.h"	// OpenCNC (E262 12-14) RA3AimCursor::placing
+#include "GameClient/RA3UI.h"	// OpenCNC (E262 12-14) RA3UI::mouseOverInterface
 #include "GameClient/SelectionXlat.h"
 #include "GameClient/TerrainVisual.h"
 
@@ -722,6 +724,12 @@ GameMessageDisposition SelectionTranslator::onMouseoverDrawableHint(MAYBE_UNUSED
 			TheMouse->setCursor( Mouse::ARROW );
 		}
 	}
+
+	// OpenCNC (E262 12-14: the tester's report 8; the calibration e262c1: with the real mouse over a building or a unit this hint's
+	// "Select" / arrow came after InGameUI's each-frame hook, the cursor was drawn) while a building is being placed (Red Alert 3's
+	// ghost: RA3AimCursor::placing, never under GGC_RA3_PLACE_HIDE_POINTER_OLD=1) and the mouse is over the world: none here too
+	if (RA3AimCursor::placing() && !RA3UI::mouseOverInterface())
+		TheMouse->setCursor(Mouse::NONE);
 
 	return DESTROY_MESSAGE;
 }

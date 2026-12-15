@@ -1,0 +1,15 @@
+# The build bar follows a selected construction yard to the main structures page (E262 12-14: the tester's report 1; diag/e262):
+# the Soviet and the Japanese yards' and the Soviet crane's command sets begin with the wall piece (OTHER_STRUCTURE, the data, E2),
+# and the bar went to that page. Data/Lua/tests/game/barfollow2.lua clicks a Soviet yard, a Japanese yard, a Soviet crane and the
+# player's own Allied yard (the real mouse): each shows the main structures page. A crane as a yard: STAND-IN (the original's E0).
+# The switch's variant (GGC_RA3_BAR_FOLLOW_MAIN_OLD=1, o): tests/game/barfollow2old.lua: the first three show the other structures.
+# Windowed, the frame rate limited: -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1. The client's look only: no orders.
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn sy me SovietConstructionYard near start -380 -420 facing 0
+0: spawn jy me JapanConstructionYard near start 380 -420 facing 0
+0: spawn sc me SovietCrane near start -380 420 facing 0
+0: everyone stance HOLD_FIRE
+0: ifr4new GGC_RA3_BAR_FOLLOW_MAIN_OLD lua tests.game.barfollow2
+0: ifr4old GGC_RA3_BAR_FOLLOW_MAIN_OLD lua tests.game.barfollow2old
+260: quit

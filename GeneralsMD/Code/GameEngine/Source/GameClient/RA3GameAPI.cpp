@@ -3525,6 +3525,23 @@ int gDragStarts(lua_State *L)
 	lua_pushboolean(L, atOnce ? 1 : 0);
 	return 2;
 }
+/// OpenCNC (E262 12-14: the tester's report 1) game.barYardMain() -> whether a building with a MAIN_STRUCTURE queue has that page for
+/// its own in the build bar (hud/commandbar.lua queuesOf). GGC_RA3_BAR_FOLLOW_MAIN_OLD=1: false, its first command's queue, as before
+int gBarYardMain(lua_State *L)
+{
+	static const bool old = getenv("GGC_RA3_BAR_FOLLOW_MAIN_OLD") && getenv("GGC_RA3_BAR_FOLLOW_MAIN_OLD")[0] == '1';
+	lua_pushboolean(L, old ? 0 : 1);
+	return 1;
+}
+
+/// OpenCNC (E262 12-14: the tester's report 4) game.hudFrameSkin() -> whether the upper sidebar's frame and the radar cover's pictures
+/// go to the player's faction's frame (hud/tactical.lua, hud/radar.lua). GGC_RA3_HUD_FRAME_SKIN_OLD=1: false, as before
+int gHudFrameSkin(lua_State *L)
+{
+	static const bool old = getenv("GGC_RA3_HUD_FRAME_SKIN_OLD") && getenv("GGC_RA3_HUD_FRAME_SKIN_OLD")[0] == '1';
+	lua_pushboolean(L, old ? 0 : 1);
+	return 1;
+}
 int gSnapRotate(lua_State *L)
 {
 	const ThingTemplate *t = templateArg(L, 1);
@@ -6046,6 +6063,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"dragRotate", gDragRotate},
 	{"snapRotate", gSnapRotate},
 	{"dragStarts", gDragStarts},
+	{"barYardMain", gBarYardMain},	// (E262 12-14: the tester's report 1)
+	{"hudFrameSkin", gHudFrameSkin},	// (E262 12-14: the tester's report 4)
 	{"grid", gGrid},
 	{"wallGhost", gWallGhost},	// (E229 12-11, UI-3: issue 49)
 	{"aimCursor", gAimCursor},
@@ -6182,6 +6201,17 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 };
 
 } // namespace
+
+/// OpenCNC (E262 12-14: the tester's report 8; RA3GameAPI.h) what is being placed is drawn: the ghost, or a wall line's pieces.
+/// GGC_RA3_PLACE_HIDE_POINTER_OLD=1: never (the mouse cursor drawn while placing, as before)
+namespace RA3AimCursor
+{
+bool placing()
+{
+	static const bool old = getenv("GGC_RA3_PLACE_HIDE_POINTER_OLD") && getenv("GGC_RA3_PLACE_HIDE_POINTER_OLD")[0] == '1';
+	return !old && (ghost() != nullptr || !gWallIds.empty());
+}
+}
 
 // --- (rules 4, base package 1 / M-43) the placement assistance (RA3GameAPI.h) ---------------------------------------------
 namespace RA3PlacementAssist
