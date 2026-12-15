@@ -1203,6 +1203,9 @@ int gMode(lua_State *L)
 		mode = "loading";
 	else if (TheGameLogic && TheGameLogic->isInGame())
 		mode = "game";
+	// (E263 12-14, the tester's reports 2 and 3) "loading" too while a game is about to start and for the first drawn
+	// frames after a load (RA3Game::uiMode; GGC_RA3_START_PENDING_OLD=1, GGC_RA3_LOAD_HOLD_OLD=1: the answer above)
+	mode = RA3Game::uiMode();
 	lua_pushstring(L, mode);
 	return 1;
 }
@@ -1222,6 +1225,18 @@ int gLaunch(lua_State *L)
 	lua_setfield(L, -2, "map");
 	lua_pushboolean(L, g && g->m_headless);
 	lua_setfield(L, -2, "headless");
+	// (E263 12-14) for the scripts: Esc as before (hud/pausemenu.lua), the mode changes logged and the in-game interface
+	// hidden when a load follows a game (main.lua)
+	{
+		const char *escOld = getenv("GGC_RA3_ESC_PAUSE_OLD");
+		const char *pendingOld = getenv("GGC_RA3_START_PENDING_OLD");
+		lua_pushboolean(L, escOld && escOld[0] == '1');
+		lua_setfield(L, -2, "escPauseOld");
+		lua_pushboolean(L, !(pendingOld && pendingOld[0] == '1'));
+		lua_setfield(L, -2, "startPending");
+		lua_pushboolean(L, getenv("GGC_RA3_UI_MODE_LOG") != nullptr);
+		lua_setfield(L, -2, "modeLog");
+	}
 	return 1;
 }
 

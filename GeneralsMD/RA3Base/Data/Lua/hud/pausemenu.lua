@@ -28,6 +28,9 @@ local FACTIONS = { Allies = "Allies", Soviet = "Soviet", Japan = "Japan", Factio
                    FactionSoviet = "Soviet", FactionJapan = "Japan" }
 
 local s = nil	-- while it is open
+-- (E263 12-14, the tester's report 9) Esc held: the key's auto-repeat does not shut the menu it opened
+-- (GGC_RA3_ESC_PAUSE_OLD=1: any Esc down shuts it, as before)
+local ESC_OLD = game.launch().escPauseOld == true
 
 local function setText(field, text)
   if field and field.kind == "text" then
@@ -305,9 +308,9 @@ function controller.onUpdate(screen, ms)
   end
 end
 
-function controller.onKey(screen, key, down)
+function controller.onKey(screen, key, down, repeated)
   if key == "ESC" then
-    if down then
+    if down and (ESC_OLD or not repeated) then	-- (E263 12-14)
       pausemenu.close()
     end
     return true

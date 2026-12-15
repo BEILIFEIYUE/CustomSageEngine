@@ -27,6 +27,7 @@
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
+#include "Common/RA3Game.h"	// (E263 12-14) noteUiFrame, uiHold
 #include "Common/SageAssetManager.h"
 #include "GameClient/Display.h"
 #include "GameClient/GameText.h"
@@ -41,6 +42,7 @@
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3Music.h"
+#include "GameLogic/GameLogic.h"	// (E263 12-14)
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -1261,6 +1263,16 @@ public:
 		const GameMessage::Type type = msg->getType();
 		if (g_scriptedMouse && type > GameMessage::MSG_RAW_MOUSE_BEGIN && type < GameMessage::MSG_RAW_MOUSE_END && !injected(msg))
 			return DESTROY_MESSAGE;	// (R7.6: the mouse's own, while scripts play)
+		// (E263 12-14, the tester's report 3) while the load screen is held over the game's first frames: no key or
+		// button press reaches the game under it (RA3Game::uiHold; GGC_RA3_LOAD_HOLD_OLD=1: never held)
+		if (RA3Game::uiHold() && (type == GameMessage::MSG_RAW_KEY_DOWN
+								  || type == GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN
+								  || type == GameMessage::MSG_RAW_MOUSE_LEFT_DOUBLE_CLICK
+								  || type == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_DOWN
+								  || type == GameMessage::MSG_RAW_MOUSE_RIGHT_DOUBLE_CLICK
+								  || type == GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_DOWN
+								  || type == GameMessage::MSG_RAW_MOUSE_MIDDLE_DOUBLE_CLICK))
+			return DESTROY_MESSAGE;
 		RA3UI *ui = g_instance.get();
 		if (!ui)
 			return KEEP_MESSAGE;
@@ -1491,6 +1503,7 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 	// (R11.3) the planning mode's plan carried out; the interface's movie (the unit profile)
 	RA3Plan::update();
 	RA3Movie::update();
+	RA3Game::noteUiFrame();	// (E263 12-14) the hold after a load counts the drawn frames
 	m_player->setViewport(width, height);
 	const UnsignedInt now = timeGetTime();
 	const double ms = m_lastTime ? static_cast<double>(now - m_lastTime) : 0.0;
@@ -1573,6 +1586,25 @@ Bool RA3UI::mouseWheel(Int notches)
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (E263 12-14, the tester's report 9): Esc in a game with the in-game interface shown is the interface's (the
+// pause menu's) whatever its script answered, an error in it too: it never falls through to Generals' key map (its quit
+// menu). GGC_RA3_ESC_PAUSE_OLD=1: as before. GGC_RA3_KEY_LOG=1: "[ra3ui] key <name> down <0|1> repeat <0|1> slot <s>
+// script <ok|failed> used <0|1>" for each key
+static Bool ra3EscTaken(RA3AptPlayer &player, Int key)
+{
+	static const Bool old = getenv("GGC_RA3_ESC_PAUSE_OLD") && getenv("GGC_RA3_ESC_PAUSE_OLD")[0] == '1';
+	return !old && key == KEY_ESC && TheGameLogic && TheGameLogic->isInGame() && player.root("tacticalhud") != nullptr;
+}
+
+static void ra3KeyLog(const char *name, Int state, const char *slot, Bool called, Bool used)
+{
+	static const Bool wanted = getenv("GGC_RA3_KEY_LOG") != nullptr;
+	if (!wanted)
+		return;
+	fprintf(stderr, "[ra3ui] key %s down %d repeat %d slot %s script %s used %d\n", name, (state & KEY_STATE_DOWN) ? 1 : 0,
+			(state & KEY_STATE_AUTOREPEAT) ? 1 : 0, slot ? slot : "-", called ? "ok" : "failed", used ? 1 : 0);
+	fflush(stderr);
+}
 Bool RA3UI::key(Int key, Int state)
 {
 	lua_State *L = m_lua->state();
@@ -1617,12 +1649,20 @@ Bool RA3UI::key(Int key, Int state)
 	else
 		lua_pushnil(L);
 	if (!callUi("input.key", 8, 1))
-		return FALSE;
+	{
+		// (E263 12-14) the script failed: Esc is still the interface's
+		const Bool taken = ra3EscTaken(*m_player, key);
+		ra3KeyLog(name, state, slot, FALSE, taken);
+		return taken;
+	}
 	Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
 	// (R11.3) what neither the interface nor the engine's key map does (the next ore collector, every health bar)
 	if (!used)
 		used = RA3HotKeys::handle(slot, (state & KEY_STATE_DOWN) != 0, (state & KEY_STATE_AUTOREPEAT) != 0);
+	if (!used && ra3EscTaken(*m_player, key))	// (E263 12-14)
+		used = TRUE;
+	ra3KeyLog(name, state, slot, TRUE, used);
 	return used;
 }
 

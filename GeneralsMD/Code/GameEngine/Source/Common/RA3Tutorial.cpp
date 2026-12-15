@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/RA3Tutorial.h"
 #include "Common/RA3Profile.h"
+#include "Common/RA3Game.h"	// (E263 12-14) noteStartPending
 
 #include "Common/FileSystem.h"
 #include "Common/GameEngine.h"
@@ -357,6 +358,7 @@ bool startLesson(int index1Based, AsciiString &why)
 	const UnsignedInt seed = GetTickCount();
 	InitRandom(seed);
 
+	RA3Game::noteStartPending();	// (E263 12-14) game.mode() says "loading" from here on (RA3Game::uiMode)
 	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
 	msg->appendIntegerArgument(GAME_SINGLE_PLAYER);
 	msg->appendIntegerArgument(DIFFICULTY_NORMAL);
@@ -381,6 +383,7 @@ bool restartLesson(AsciiString &why)
 		return false;
 	}
 	g_pendingRestartLesson = g_state.lesson;
+	RA3Game::noteStartPending(true);	// (E263 12-14) the lesson again once this game is cleared: no front end between
 	TheMessageStream->appendMessage(GameMessage::MSG_CLEAR_GAME_DATA);
 	return true;
 }
