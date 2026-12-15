@@ -42,6 +42,7 @@
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) ra3CancelForPress
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// (E256 12-14, CANCEL_ABILITY_CMD)
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (E256 12-14, CANCEL_ABILITY_CMD) 77 / 93
+#include "GameLogic/RA3Scripts.h"
 #include "Common/RA3OriginalReplay.h"	// (rules 4, E114 11-30: an original replay plays)
 
 #include <cstdio>
@@ -327,6 +328,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// (rules 4, E83 11-29, UG-1) not the money when it is paid for as it is made (ProductionUpdate::ra3UpgradePaysAsBuilt;
 			// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
 			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceUpgrade(u) ? "no button for it"
+			    : (RA3Scripts::hasRA3Scripts() && !RA3Scripts::isUpgradeAllowedForPlayer(player, u)) ? "disallowed by script"
 			    : !ProductionUpdate::ra3UpgradePaysAsBuilt(o) && u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
 			    : cq && cq->mainBusy() ? "its queue is busy building" : !pu->queueUpgrade(u) ? "cannot queue it" : nullptr;
 			break;
@@ -388,6 +390,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 				powerName = sp->getName();
 			what = sp ? powerName.str() : "?";
 			why = !sp ? "no such power" : !spm ? "it has not got it"
+			    : (RA3Scripts::hasRA3Scripts() && RA3Scripts::specialPowerAvailabilityForPlayer(player, powerName.str()) != RA3Scripts::POWER_AVAIL_AVAILABLE) ? "power locked by script"
 			    : sp->getRequiredScience() != SCIENCE_INVALID && !player->hasScience(sp->getRequiredScience()) ? "its protocol not bought"
 			    : !spm->isReady() ? "not ready" : mode == 2 && (!target || target->isEffectivelyDead()) ? "no such target"
 			    // OpenCNC (rules 4, MC-1 L1) its GameDependency's other fields (SpecialPowerTemplate::ra3DepAllows)
@@ -438,6 +441,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					spm->doSpecialPowerAtObject(target, 0);
 				else
 					spm->doSpecialPower(0);
+				if (RA3Scripts::hasRA3Scripts())
+					RA3Scripts::notifySpecialPowerTriggered(player, powerName, o->getID());
 			}
 			break;
 		}

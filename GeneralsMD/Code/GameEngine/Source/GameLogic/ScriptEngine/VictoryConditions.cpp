@@ -55,6 +55,8 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/VictoryConditions.h"
+#include "GameLogic/RA3Scripts.h"
+#include "Common/RA3Tutorial.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkDefs.h"
 
@@ -208,6 +210,8 @@ static void ra3Announce( Player *player, Bool won );	// OpenCNC (Red Alert 3, R6
 //-------------------------------------------------------------------------------------------------
 void VictoryConditions::update()
 {
+	if (TheGlobalData && TheGlobalData->m_ra3Only && (RA3Scripts::hasRA3Scripts() || RA3Tutorial::isActive()))
+		return;
 	if (!TheRecorder->isMultiplayer() || (m_localSlotNum < 0 && !m_isObserver))
 		return;
 

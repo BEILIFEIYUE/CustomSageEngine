@@ -48,10 +48,11 @@ function Box:enable(on)
   show(self)
 end
 
-function checkbox.new(holder, onChange)
+function checkbox.new(holder, onChange, options)
   if not holder or not holder.alive then
     return nil, "no check box"
   end
+  options = options or {}
   local params = holder:params() or {}
   local symbol = params.m_contentSymbol or "checkBoxContentClipSymbol"
   local content, why = holder:attach("std_mousecheckbox:" .. symbol, "contentClip", 100)
@@ -61,7 +62,7 @@ function checkbox.new(holder, onChange)
   local self = setmetatable({ holder = holder, content = content, on = false, enabled = true, onChange = onChange }, Box)
   local label = content:find("labelMC.labelTF")
   if label and label.kind == "text" then
-    label.text = ""
+    label.text = options.label or ""
   end
   local hit = content:child("hitRegion")
   if hit then

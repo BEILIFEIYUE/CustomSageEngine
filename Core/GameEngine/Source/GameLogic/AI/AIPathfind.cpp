@@ -176,6 +176,12 @@ Pathfinder::~Pathfinder()
 
 void Pathfinder::reset()
 {
+	if (TheSteering)
+		TheSteering->reset();
+	if (TheNavMesh)
+		TheNavMesh->reset();
+	if (TheFlowField)
+		TheFlowField->reset();
 	gzReadsPrint();	// (GZ5 gzreads)
 	frameToShowObstacles = 0;
 	DEBUG_LOG(("Pathfind cell is %d bytes, PathfindCellInfo is %d bytes", sizeof(PathfindCell), sizeof(PathfindCellInfo)));

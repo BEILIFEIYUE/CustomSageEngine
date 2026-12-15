@@ -1555,7 +1555,9 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	// OpenCNC (T4): the rules this game plays by: features of later rules versions are on only from their version
 	// (net0: a network game's replay refuses the rules' test switches as the game did: LogicSwitch::isNetworkGame)
-	OpenCNCRules::startGame(TheGameInfo ? TheGameInfo->getRulesVersion() : RULES_RETAIL, LogicSwitch::isNetworkGame());
+	OpenCNCRules::startGame(TheGameInfo ? TheGameInfo->getRulesVersion()
+		: (TheGlobalData && TheGlobalData->m_ra3Only ? OpenCNCRules::newGameRulesVersion() : RULES_RETAIL),
+		LogicSwitch::isNetworkGame());
 	// OpenCNC (rules 4, IDA round 25 C (a)): Red Alert 3's update order (the phase arrays) for this game, with Red Alert 3's
 	// rule set and the full rules 4 (the new physics and the state machines: physics alone made t12_head worse); fixed now, before any object is registered. GGC_RA3_UPDATE_ORDER_OLD=1: the heap
 	{
@@ -2155,6 +2157,17 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			}
 		}
 	}
+	else if (TheGlobalData && TheGlobalData->m_ra3Only && TheMultiplayerSettings && !TheMultiplayerSettings->isShroudInMultiplayer())
+	{
+		// RA3 single-player & tutorial maps also start in explored gray fog (UseShroud=false in MultiplayerSettings.xml)
+		// rather than pitch-black shroud.
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		{
+			Player *player = ThePlayerList->getNthPlayer(i);
+			if (player && player != observerPlayer)
+				ThePartitionManager->revealMapForPlayer(player->getPlayerIndex());
+		}
+	}
 
 	#ifdef DUMP_PERF_STATS
 	GetPrecisionTimer(&endTime64);
@@ -2447,6 +2460,32 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 			updateLoadProgress(progressCount++);
 
+		}
+	}
+	else if (!loadingSaveGame && TheGlobalData && TheGlobalData->m_ra3Only && ThePlayerList)
+	{
+		// OpenCNC (T1): in single-player/tutorial games (where TheGameInfo is null), create each faction player's
+		// PlayerSpellBook so Top Secret Protocols and scripted special powers work as in original Red Alert 3 (83BF50).
+		Coord3D bookPos;
+		bookPos.x = 10.0f;
+		bookPos.y = 10.0f;
+		bookPos.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(bookPos.x, bookPos.y) : 0.0f;
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		{
+			Player *player = ThePlayerList->getNthPlayer(i);
+			if (!player || player->isPlayerObserver() || player->getRA3SpellBook() != INVALID_ID)
+				continue;
+			const PlayerTemplate *pt = player->getPlayerTemplate();
+			if (!pt || pt->getRA3SpellBook().isEmpty())
+				continue;
+			if (!TheThingFactory->findTemplate(pt->getRA3SpellBook(), FALSE))
+				continue;
+			Object *book = placeObjectAtPosition(i, pt->getRA3SpellBook(), bookPos, player, pt);
+			if (book)
+			{
+				book->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
+				player->setRA3SpellBook(book->getID());
+			}
 		}
 	}
 	// update the loadscreen
@@ -4677,7 +4716,7 @@ void GameLogic::update()
 	// OpenCNC nav redesign P1: the steering pass LAST, after the AI/locomotor
 	// modules: its motive force replaces the locomotor's for this frame (RA3's
 	// applyMotiveForce does that within a frame), and integrates next frame.
-	if (TheSteering)
+	if (!m_startNewGame && TheSteering && isInGame())
 	{
 		PerfStats::SubScope perfSub(PerfStats::SUB_STEERING);	// (2026-11-01, -perfReport)
 		TheSteering->update();
@@ -4685,7 +4724,7 @@ void GameLogic::update()
 
 	// OpenCNC nav redesign P2: build the navmesh once the grid is classified
 	// (queries still come from the grid until P2-3 switches the interface).
-	if (TheNavMesh)
+	if (!m_startNewGame && TheNavMesh && isInGame())
 	{
 		PerfStats::SubScope perfSub(PerfStats::SUB_NAVMESH);	// (2026-11-01, -perfReport)
 		TheNavMesh->buildIfNeeded();

@@ -29,10 +29,12 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GameEngine.h"
+#include "Common/GlobalData.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/View.h"
+#include "GameLogic/RA3Scripts.h"
 
 UnsignedInt View::m_idNext = 1;
 
@@ -237,6 +239,15 @@ void View::setLocation( const ViewLocation *location )
 Bool View::isUserControlLocked() const
 {
 	return m_userControlLockedUntilFrame > TheGameClient->getFrame();
+}
+
+Bool View::isUserScrollLocked() const
+{
+	if (isUserControlLocked())
+		return TRUE;
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::isCameraScrollLocked())
+		return TRUE;
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

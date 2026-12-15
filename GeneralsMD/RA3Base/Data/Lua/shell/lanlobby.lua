@@ -20,7 +20,9 @@ local scrollbar = require("cafe.scrollbar")
 local lanlobby = {}
 
 local POLL_MS = 200
-local ENTRY_HEIGHT = 24
+local ENTRY_HEIGHT = 25
+local PLAYER_ENTRIES = 20
+local SERVER_ENTRIES = 15
 local SYSTEM_COLOR = 0xFFFFCB
 
 local s = nil
@@ -38,18 +40,19 @@ local function mapTitle(file)
   return (file:match("([^\\/]+)%.map$")) or file
 end
 
-local function list(clip, barClip, columns)
+local function list(clip, barClip, columns, entries)
   local p = clip and clip:params() or {}
   local bar = scrollbar.new(barClip)
   local height = tonumber(p.m_renderHeight) or 200
   local l = listbox.new(clip, {
     columns = columns,
     entryHeight = ENTRY_HEIGHT,
-    entries = math.max(1, math.floor(height / ENTRY_HEIGHT)),
+    entries = entries or tonumber(p.m_numEntries) or math.max(1, math.floor(height / ENTRY_HEIGHT)),
     width = tonumber(p.m_renderWidth),
     height = height,
+    padding = tonumber(p.m_vPadding) or 2,
     margin = tonumber(p.m_backgroundMargin) or 2,
-    background = p.m_BgVisible == "true",
+    background = true,
     alternate = p.m_alternateBackgroundColors == "true"
                 and { tonumber(p.m_backgroundColor1) or 0x280607, tonumber(p.m_backgroundColor2) or 0 } or nil,
     scrollbar = bar,
@@ -143,9 +146,10 @@ function lanlobby.onShow(screen)
   s = { screen = screen, games = {}, maps = game.maps() }
   local shell = require("shell.shell")
   shell.title(screen)
-  s.playersList = list(screen:child("playerList"), screen:child("playerListScrollBar"), { { width = 440 } })
+  s.playersList = list(screen:child("playerList"), screen:child("playerListScrollBar"),
+                       { { width = 434, left = 4, right = 20 } }, PLAYER_ENTRIES)
   s.gamesList = list(screen:child("serverList"), screen:child("serverListScrollBar"),
-                     { { width = 200 }, { width = 60 }, { width = 180 } })
+                     { { width = 196, left = 4 }, { width = 60 }, { width = 178, right = 20 } }, SERVER_ENTRIES)
   if s.gamesList then
     s.gamesList.onSelect = function(_, index, before)
       local now = ui.time()

@@ -247,11 +247,16 @@ function commandmodebar.update()
   -- (an observer or a replay gives no orders)
   local p = game.player()
   local enabled = p ~= nil and not p.observer and not game.replay()
+  local tut = require("hud.tutorial")
   for _, b in ipairs(s.buttons) do
-    local want = enabled or b.def.mode == nil
+    local tutBlocked = tut ~= nil and tut.isElementDisabled ~= nil and tut.isElementDisabled(b.def.name)
+    local want = (enabled or b.def.mode == nil) and not tutBlocked
     if b.enabled ~= want then
       b.enabled = want
       show(b)
+    end
+    if tutBlocked and s.mode == b.def.mode then
+      commandmodebar.setMode(nil)
     end
   end
   if not enabled and s.mode then

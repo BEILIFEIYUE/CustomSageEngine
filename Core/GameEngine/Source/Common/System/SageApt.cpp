@@ -848,6 +848,229 @@ std::vector<std::pair<std::string, std::string>> constructParams(const std::vect
 }
 
 //-------------------------------------------------------------------------------------------------
+std::vector<FrameCue> frameCues(const Movie &movie)
+{
+	std::vector<FrameCue> out;
+	if (movie.characters.empty() || movie.apt.empty())
+		return out;
+
+	struct HelperCue
+	{
+		std::string sound;
+		std::string subtitle;
+		bool showSubtitle = false;
+	};
+	std::map<std::string, HelperCue> helpers;
+	// Fallback for EA's s01..s05_objective_briefing typo calling playSound_CircleTargetFlash instead of playSound_CircularTargetFlash
+	helpers["playsound_circletargetflash"] = HelperCue{"UBriefObjective_Circle1TargetFlash", std::string(), false};
+
+	Reader r(movie.apt.data(), movie.apt.size());
+	const Character &root = movie.characters[0];
+
+	for (uint32_t fi = 0; fi < static_cast<uint32_t>(root.frames.size()); ++fi)
+	{
+		FrameCue cue;
+		cue.frame = fi;
+
+		for (const FrameItem &it : root.frames[fi].items)
+		{
+			if (it.type != ITEM_ACTION)
+				continue;
+
+			std::vector<uint32_t> pool;
+			auto constant = [&](uint32_t index, std::string &s) -> bool
+			{
+				if (index >= pool.size() || pool[index] >= movie.constants.size() || movie.constants[pool[index]].type != 1)
+					return false;
+				s = movie.constants[pool[index]].string;
+				return true;
+			};
+
+			struct FnScope
+			{
+				std::string name;
+				uint64_t endOffset = 0;
+				std::vector<std::string> tokens;
+			};
+			std::vector<FnScope> scopes;
+			std::string prevTopStr;
+
+			uint64_t o = it.code;
+			size_t guard = 0;
+			while (o < movie.apt.size() && guard++ < 100000)
+			{
+				while (!scopes.empty() && o >= scopes.back().endOffset)
+				{
+					FnScope finished = std::move(scopes.back());
+					scopes.pop_back();
+					if (!finished.name.empty())
+					{
+						HelperCue hc;
+						for (size_t ti = 0; ti < finished.tokens.size(); ++ti)
+						{
+							const std::string &tok = finished.tokens[ti];
+							if (tok == "CALL:playSound")
+							{
+								for (size_t b = ti; b > 0; --b)
+								{
+									const std::string &cand = finished.tokens[b - 1];
+									if (cand.compare(0, 5, "CALL:") != 0 && cand != "SOUND" && cand != "LAST_VO_PLAYED"
+									    && cand != "objBriefing" && cand.compare(0, 5, "ASDF:") != 0)
+									{
+										hc.sound = cand;
+										break;
+									}
+								}
+							}
+							else if (tok == "CALL:requestShowSubtitle")
+							{
+								hc.showSubtitle = true;
+							}
+							else if (tok == "CALL:setSubtitle")
+							{
+								for (size_t b = ti; b > 0; --b)
+								{
+									const std::string &cand = finished.tokens[b - 1];
+									if (!cand.empty() && cand[0] == '$')
+									{
+										hc.subtitle = cand;
+										hc.showSubtitle = true;
+										break;
+									}
+								}
+							}
+						}
+						if (!hc.sound.empty() || !hc.subtitle.empty() || hc.showSubtitle)
+							helpers[lower(finished.name)] = std::move(hc);
+					}
+				}
+				if (o >= movie.apt.size())
+					break;
+
+				const uint8_t op = movie.apt[o];
+				if (op == OP_FUNCTION2 || op == OP_FUNCTION)
+				{
+					const uint64_t p = (o + 1 + 3) & ~3ull;
+					const std::string fnName = r.str(r.u32(p));
+					const uint32_t bodySize = (op == OP_FUNCTION2) ? r.u32(p + 16) : r.u32(p + 12);
+					const uint64_t bodyStart = p + ((op == OP_FUNCTION2) ? 28 : 24);
+					if (!r.ok)
+						break;
+					FnScope sc;
+					sc.name = fnName;
+					sc.endOffset = bodyStart + bodySize;
+					scopes.push_back(std::move(sc));
+					o = bodyStart;
+					continue;
+				}
+
+				const char *spec = g_arguments[op];
+				if (!spec)
+					break;
+				uint32_t args[2] = {0, 0};
+				uint64_t a = o + 1;
+				int n = 0;
+				for (const char *f = spec; *f; ++f)
+				{
+					uint32_t v = 0;
+					switch (*f)
+					{
+						case 'a': a = (a + 3) & ~3ull; continue;
+						case 'b': v = a < movie.apt.size() ? movie.apt[a] : 0; a += 1; break;
+						case 'h': v = r.u16(a); a += 2; break;
+						default: v = r.u32(a); a += 4; break;
+					}
+					if (n < 2)
+						args[n++] = v;
+				}
+				if (!r.ok)
+					break;
+
+				auto emitCall = [&](const std::string &called)
+				{
+					if (called.empty())
+						return;
+					if (sameNoCase(called, "requestHideSubtitle"))
+					{
+						cue.hideSubtitle = true;
+						return;
+					}
+					if (sameNoCase(called, "requestShowSubtitle"))
+					{
+						cue.showSubtitle = true;
+						return;
+					}
+					const auto hit = helpers.find(lower(called));
+					if (hit != helpers.end())
+					{
+						if (!hit->second.sound.empty())
+							cue.sounds.push_back(hit->second.sound);
+						if (!hit->second.subtitle.empty())
+							cue.subtitle = hit->second.subtitle;
+						if (hit->second.showSubtitle)
+							cue.showSubtitle = true;
+					}
+				};
+
+				if (op == OP_CONSTANTS)
+				{
+					pool.clear();
+					if (r.fits(args[1], args[0], 4))
+						for (uint32_t k = 0; k < args[0]; ++k)
+							pool.push_back(r.u32(args[1] + 4 * k));
+				}
+				else
+				{
+					std::string sval;
+					bool hasStr = false;
+					if (op == OP_PUSH_STRING || op == OP_PUSH_STRING_GET_VARIABLE || op == 0xA5 || op == 0xA6 || op == 0xA7)
+					{
+						sval = r.str(args[0]);
+						hasStr = true;
+					}
+					else if (op == OP_PUSH_CONSTANT || op == OP_PUSH_CONSTANT16 || op == OP_PUSH_CONSTANT_GET_VARIABLE || op == 0xAF)
+					{
+						hasStr = constant(args[0], sval);
+					}
+					else if (op == 0xB0 || op == 0xB1 || op == 0xB2 || op == 0xB3) // dcallfp / dcallfsv / dcallmp / dcallmsv
+					{
+						std::string mname;
+						if (constant(args[0], mname))
+						{
+							if (!scopes.empty())
+								scopes.back().tokens.push_back("CALL:" + mname);
+							else
+								emitCall(mname);
+						}
+					}
+					else if ((op == 0x3D || op == 0x5B || op == 0x52 || op == 0x5D || op == 0x5E) && scopes.empty()) // callFunction/callfp/callMethod/callmp/callmsv
+					{
+						emitCall(prevTopStr);
+						prevTopStr.clear();
+					}
+
+					if (hasStr)
+					{
+						if (!scopes.empty())
+							scopes.back().tokens.push_back(sval);
+						else
+							prevTopStr = sval;
+					}
+				}
+
+				if (op == OP_END && scopes.empty())
+					break;
+				o = a;
+			}
+		}
+
+		if (!cue.sounds.empty() || !cue.subtitle.empty() || cue.showSubtitle || cue.hideSubtitle)
+			out.push_back(std::move(cue));
+	}
+	return out;
+}
+
+//-------------------------------------------------------------------------------------------------
 int32_t Character::labelFrame(const char *label) const
 {
 	for (const Frame &f : frames)

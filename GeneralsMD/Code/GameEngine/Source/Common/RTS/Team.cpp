@@ -50,6 +50,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
 
 
 ///@todo - do delayed script evaluations for team scripts. jba.
@@ -277,6 +278,21 @@ TeamPrototype *TeamFactory::findTeamPrototype(const AsciiString& name)
 	if (it != m_prototypes.end())
 		return it->second;
 
+	// (merge 12-14) Red Alert 3's maps without a game info only (SidesList::ParseTeamsListDataChunk)
+	const char *slash = (TheGlobalData && TheGlobalData->m_ra3Only && TheGameInfo == nullptr) ? strchr(name.str(), '/') : nullptr;
+	if (slash && slash[1] != '\0')
+	{
+		AsciiString shortName(slash + 1);
+		TeamPrototypeMap::iterator sit = m_prototypes.find(NAMEKEY(shortName));
+		if (sit != m_prototypes.end() && sit->second)
+		{
+			const std::string ownerPart(name.str(), static_cast<size_t>(slash - name.str()));
+			Player *ctrl = sit->second->getControllingPlayer();
+			if (ownerPart.empty() || !ctrl || ctrl->getPlayerNameKey() == NAMEKEY(AsciiString(ownerPart.c_str())))
+				return sit->second;
+		}
+	}
+
 	return nullptr;
 }
 
@@ -398,7 +414,7 @@ Team* TeamFactory::findTeam(const AsciiString& name)
 		Team *t = tp->getFirstItemIn_TeamInstanceList();
 		if (t == nullptr && !tp->getIsSingleton())
 		{
-			t = createInactiveTeam(name);
+			t = createInactiveTeam(tp->getName());
 		}
 		return t;
 	}

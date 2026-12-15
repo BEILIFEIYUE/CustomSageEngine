@@ -954,7 +954,7 @@ Bool GameEngine::canUpdateRegularGameLogic(UnsignedInt logicTimeQueryFlags)
 #if defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
 	const Bool useFastMode = TheGlobalData->m_TiVOFastMode;
 #else	//always allow this cheat key if we're in a replay game.
-	const Bool useFastMode = TheGlobalData->m_TiVOFastMode && TheGameLogic->isInReplayGame();
+	const Bool useFastMode = TheGlobalData->m_TiVOFastMode && (TheGameLogic->isInReplayGame() || TheGlobalData->m_ra3UI.isNotEmpty());
 #endif
 
 	if (useFastMode || logicTimeScaleFps >= maxRenderFps)

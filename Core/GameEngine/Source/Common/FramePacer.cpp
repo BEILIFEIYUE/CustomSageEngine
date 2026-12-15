@@ -118,7 +118,7 @@ Bool FramePacer::isActualFramesPerSecondLimitEnabled() const
 #if defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
 		allowFpsLimit &= !(!TheGameLogic->isGamePaused() && TheGlobalData->m_TiVOFastMode);
 #else	//always allow this cheat key if we're in a replay game.
-		allowFpsLimit &= !(!TheGameLogic->isGamePaused() && TheGlobalData->m_TiVOFastMode && TheGameLogic->isInReplayGame());
+		allowFpsLimit &= !(!TheGameLogic->isGamePaused() && TheGlobalData->m_TiVOFastMode && (TheGameLogic->isInReplayGame() || TheGlobalData->m_ra3UI.isNotEmpty()));
 #endif
 	}
 

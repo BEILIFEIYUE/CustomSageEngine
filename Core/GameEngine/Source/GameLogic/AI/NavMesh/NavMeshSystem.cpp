@@ -587,7 +587,7 @@ Int NavMeshSystem::buildBridgeTiles(Int tx, Int ty, Int sizeClass)
 //-------------------------------------------------------------------------------------------------
 void NavMeshSystem::buildIfNeeded()
 {
-	if (!isEnabled())
+	if (!isEnabled() || TheGameLogic == nullptr || !TheGameLogic->isInGame())
 		return;
 
 	if (!m_built)

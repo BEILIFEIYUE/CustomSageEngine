@@ -56,6 +56,8 @@
 #include "Common/Player.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/RA3Scripts.h"
+#include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
 
 #include <cmath>
@@ -1864,6 +1866,10 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1) its attachments with TRANSFER_ON_REPLACE_SELF (the
 	// chrono marker, the vision observer, the kickback helper) told to take the new object. GGC_RA3_ATTACH_FLAGS2_OLD=1: nothing
 	RA3AttachUpdate::ra3TransferOnReplace(obj, n);
+	if (obj->getName().isNotEmpty() && TheScriptEngine)
+		TheScriptEngine->transferObjectName(obj->getName(), n);
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
+		RA3Scripts::notifyObjectReplaced(obj, n);
 	TheGameLogic->destroyObject(obj);
 	if (structure)
 	{

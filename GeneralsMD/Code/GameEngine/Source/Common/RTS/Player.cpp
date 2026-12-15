@@ -55,6 +55,7 @@
 #include "Common/GlobalData.h"
 #include "Common/MessageStream.h"
 #include "Common/MiscAudio.h"
+#include "Common/MultiplayerSettings.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -87,6 +88,7 @@
 #include "GameClient/RA3ObjectScripts.h"	// (rules 4, result-A package 3 D: OnPowerOutage / OnPowerRestore)
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Object.h"
@@ -481,9 +483,13 @@ void Player::init(const PlayerTemplate* pt)
 			{
 				m_money.deposit( TheGameInfo->getStartingCash().countMoney(), FALSE, FALSE );
 			}
-			else
+			else if ( TheGlobalData->m_defaultStartingCash.countMoney() > 0 )
 			{
 				m_money.deposit( TheGlobalData->m_defaultStartingCash.countMoney(), FALSE, FALSE );
+			}
+			else if ( TheGlobalData->m_ra3Only && TheMultiplayerSettings )
+			{
+				m_money.deposit( TheMultiplayerSettings->getDefaultStartingMoney().countMoney(), FALSE, FALSE );
 			}
 		}
 
@@ -1029,8 +1035,8 @@ void Player::initFromDict(const Dict* d)
 			}
 		}
 
-		DEBUG_ASSERTCRASH(skirmish, ("Could not find skirmish player for side %s... quietly making into nonskirmish.", getSide().str()));
-		if (!skirmish)
+		DEBUG_ASSERTCRASH(skirmish || (TheGlobalData && TheGlobalData->m_ra3Only), ("Could not find skirmish player for side %s... quietly making into nonskirmish.", getSide().str()));
+		if (!skirmish && (!TheGlobalData || !TheGlobalData->m_ra3Only))
 			forceHuman = true;
 
 	}
@@ -2665,6 +2671,12 @@ Bool Player::allowedToBuild(const ThingTemplate *tmplate) const
 
 	if (!m_canBuildUnits && !tmplate->isKindOf(KINDOF_STRUCTURE)) {
 		return false;
+	}
+
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
+	{
+		if (!RA3Scripts::isBuildingAllowedForPlayer(this, tmplate))
+			return false;
 	}
 
 	return true;

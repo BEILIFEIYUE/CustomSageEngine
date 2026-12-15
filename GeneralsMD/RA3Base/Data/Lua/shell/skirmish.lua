@@ -347,7 +347,7 @@ function skirmish.onShow(screen)
   s = { screen = screen }
   maps = game.maps()
   model.maps = maps
-  s.playerName = "Player"
+  s.playerName = (game.currentProfile and game.currentProfile()) or "Player"
   if not setup then
     setup = remembered() -- (E243, V1 SKIRMISH_REMEMBER) the last game's, else the default below
   end

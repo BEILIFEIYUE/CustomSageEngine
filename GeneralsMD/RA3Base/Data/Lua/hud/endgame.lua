@@ -87,11 +87,15 @@ function controller.onHide(screen)
 end
 
 function endgame.update(ms, faction)
-  if s then
-    return
-  end
   local result = game.inGame() and game.result()
   if not result then
+    if s then
+      s = nil
+      ui.hide(SCREEN)
+    end
+    return
+  end
+  if s then
     return
   end
   s = { result = result, loops = 0, shown = false, closed = false }
@@ -99,6 +103,9 @@ function endgame.update(ms, faction)
 end
 
 function endgame.state()
+  if not game.inGame() or not game.result() then
+    return nil
+  end
   return s
 end
 

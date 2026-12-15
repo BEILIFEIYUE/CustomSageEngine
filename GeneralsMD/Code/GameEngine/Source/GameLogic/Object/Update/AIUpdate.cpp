@@ -91,6 +91,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/Weapon.h"
+#include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
 #include "Common/Radar.h"									// For TheRadar
 #include <map>
 #include <cstring>	// (S-C1) strcmp
@@ -1485,13 +1486,20 @@ static void ra3AirborneTargetStep(Object *obj, Locomotor *loco)
 	// OpenCNC (rules 4, result-A package 3 E; R40A-11: clear21.c 73AEA0, E1) as the bit changes, the armor flag AIRBORNE with it
 	// (the body's vt+92 / +96): the AIRBORNE armor sets of the Jet Tengu, the Sea-Wing and the VX while they are lifted or
 	// between their states. GGC_RA3_AIRBORNE_ARMOR_OLD=1: not, as before
-	if ( ra3WasAirborneTarget != obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) && Pathfinder::ra3Rules4Game() &&
-	     !( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD")[0] == '1' ) )
+	if ( ra3WasAirborneTarget != obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) )
 	{
-		if ( ra3WasAirborneTarget )
-			obj->clearArmorSetFlag( ARMORSET_AIRBORNE );
-		else
-			obj->setArmorSetFlag( ARMORSET_AIRBORNE );
+		// (merge 12-14) the weapon status only without a game info (the tutorials, the scripted single player maps): in a skirmish, a
+		// network game or their replays as before (the frozen rules 3); for rules 4's skirmishes it needs a switch of its own
+		if ( TheGameInfo == nullptr )
+			RA3WeaponStatuses::setByEngine( obj, "AIRBORNE_TARGET", !ra3WasAirborneTarget );
+		if ( Pathfinder::ra3Rules4Game() &&
+		     !( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD")[0] == '1' ) )
+		{
+			if ( ra3WasAirborneTarget )
+				obj->clearArmorSetFlag( ARMORSET_AIRBORNE );
+			else
+				obj->setArmorSetFlag( ARMORSET_AIRBORNE );
+		}
 	}
 }
 

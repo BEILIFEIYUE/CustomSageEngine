@@ -399,5 +399,17 @@ bool hidesItself(const std::vector<uint8_t> &apt, const std::vector<Constant> &c
 std::vector<std::pair<std::string, std::string>> constructParams(const std::vector<uint8_t> &apt,
                                                                  const std::vector<Constant> &constants, uint32_t code);
 
+/// Timeline sound & subtitle cues extracted from a briefing movie's top-level action code (*_objective_briefing,
+/// *_global_briefing): function definitions on frame 0 (playSound_*) and timeline calls across frames.
+struct FrameCue
+{
+	uint32_t frame = 0;					///< 0-based frame index
+	std::vector<std::string> sounds;	///< AudioEvent / DialogEvent names ("UBriefObjective_Start", "MA02_AlliedIntel01", ...)
+	std::string subtitle;				///< "$DIALOGEVENT:MA02_ALLIEDINTEL01" when setSubtitle is called
+	bool showSubtitle = false;
+	bool hideSubtitle = false;
+};
+std::vector<FrameCue> frameCues(const Movie &movie);
+
 } // namespace Apt
 } // namespace Sage

@@ -87,6 +87,7 @@ public:
 	virtual GameFont *getFont();				///< return font in string
 	virtual void setWordWrap( Int wordWrap ) = 0;	///< Set the width that we want to start wrapping text
 	virtual void setWordWrapCentered( Bool isCentered ) = 0; ///< If this is set to true, the text on a new line is centered
+	virtual void setAlignLineStart( Bool align ) {} ///< Align first visible glyph pixel of each line to x origin
 	virtual void draw( Int x, Int y, Color color, Color dropColor ) = 0;  ///< render text
 	virtual void draw( Int x, Int y, Color color, Color dropColor, Int xDrop, Int yDrop ) = 0;  ///< render text with the drop shadow being at the offsets passed in
 	virtual void getSize( Int *width, Int *height ) = 0;  ///< get render size

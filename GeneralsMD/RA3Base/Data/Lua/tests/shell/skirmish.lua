@@ -17,7 +17,7 @@ require("main")
 local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
 local skirmish = require("shell.skirmish")
-local loading = require("shell.loading")
+local engagingload = require("shell.engagingload")
 local postgame = require("shell.postgame")
 
 local passed, failed = 0, 0
@@ -184,39 +184,42 @@ local steps = {
   { "$20,000 to start with", 5000, function()
       return choose(skirmish.ui().money, 20000) and skirmish.setup().money == 20000
     end },
-  { "BEGIN: the load screen, the map's picture, the three players (Player, Easy, Hard), their armies, their teams", 30000,
+  { "BEGIN: the EngagingContent load screen (feg_m_load), its LoadScreen_* artwork, and the three players (Player, Easy, Hard)", 30000,
     function()
       if not begun and game.mode() == "shell" then
         begun = click(skirmish.ui().play.content)
         return false
       end
-      if shell.current() ~= "loading" then
+      if shell.current() ~= "engagingload" then
         return false
       end
-      local rows = loading.rows()
+      local rows = engagingload.rows()
       if #rows ~= 3 then
         return false
       end
-      local preview = loading.preview()
+      local preview = engagingload.preview()
+      local st = engagingload.state()
       local ok = rows[1].player == "Player" and rows[1].faction == "Allies" and rows[1].team == "-"
                  and rows[2].faction == "Soviets" and rows[2].team == "1" and rows[3].team == "1"
-                 and preview ~= nil and (preview.image or ""):find(MAP, 1, true) ~= nil
+                 and preview ~= nil and (preview.image or ""):find("LoadScreen_", 1, true) == 1
+                 and st ~= nil and st.sequence == "DefaultEngagingContentSequence" and st.pipCount == 64
       if ok then
-        print(string.format("skirmish: load screen: %s %s %s %d%%; %s %s %s; %s %s %s", rows[1].player, rows[1].faction,
+        print(string.format("skirmish: load screen (%s, %s): %s %s %s %d%%; %s %s %s; %s %s %s",
+                            tostring(st.sequence), tostring(preview.image), rows[1].player, rows[1].faction,
                             rows[1].team, rows[1].progress, rows[2].player, rows[2].faction, rows[2].team, rows[3].player,
                             tostring(rows[3].faction), rows[3].team))
       end
       return ok
     end, function()
       local t = {}
-      for _, r in ipairs(loading.rows()) do
+      for _, r in ipairs(engagingload.rows()) do
         t[#t + 1] = string.format("%s/%s/%s/%s", tostring(r.player), tostring(r.faction), tostring(r.team), tostring(r.progress))
       end
       return tostring(shell.current()) .. " " .. table.concat(t, " ")
     end },
   { "the game starts; the load screen showed the progress", 60000, function()
-      if shell.current() == "loading" then
-        for _, r in ipairs(loading.rows()) do
+      if shell.current() == "engagingload" then
+        for _, r in ipairs(engagingload.rows()) do
           most = math.max(most, r.progress or 0)
         end
       end

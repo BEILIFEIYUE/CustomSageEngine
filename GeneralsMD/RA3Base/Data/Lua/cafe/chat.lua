@@ -23,8 +23,8 @@ local Box = {}
 Box.__index = Box
 
 local LINE_HEIGHT = 20
-local FIELD_HEIGHT = 30
-local SEND_WIDTH = 30
+local GADGET_OFFSET = 3
+local SEND_WIDTH = 26
 local TEXT_COLOR = 0xFF8300
 
 function Box:add(text, color)
@@ -89,40 +89,45 @@ function chat.new(holder, options)
                             Box)
   local bar = scrollbar.new(holder:child("uiScrollBar"))
   local listClip = holder:child("uiScrollingTextBox")
+  local lp = listClip and listClip:params() or {}
   local barWidth = bar and bar:width() or 16
-  local listHeight = height - FIELD_HEIGHT - 8
+  local listX, listY = 2, 2
   self.list = listbox.new(listClip, {
-    columns = { { width = width - barWidth - 8, fontSize = 14 } },
+    columns = { { width = math.max(1, width - barWidth - 6), left = 4, right = barWidth + 2, fontSize = 14 } },
     entryHeight = LINE_HEIGHT,
-    entries = math.max(1, math.floor(listHeight / LINE_HEIGHT)),
-    width = width - barWidth - 4,
-    height = listHeight,
-    margin = 2,
+    entries = math.max(1, math.floor(height / LINE_HEIGHT)),
+    width = width,
+    height = height,
+    margin = tonumber(lp.m_backgroundMargin) or 3,
+    background = true,
     highlights = false,
+    selectable = false,
     scrollbar = bar,
   })
   if self.list and listClip then
-    listClip.x, listClip.y = 2, 2
+    listClip.x, listClip.y = listX, listY
   end
   if bar then
-    bar.clip.x = width - barWidth
-    bar.clip.y = 2
-    bar:setSize(listHeight)
+    bar.clip.x = listX + width - barWidth
+    bar.clip.y = listY
+    bar:setSize(height)
   end
-  self.field = textinput.new(holder:child("chatInputBox"), {
-    width = width - SEND_WIDTH - 12,
+  local inputWidth = math.max(40, width - SEND_WIDTH)
+  local inputX, inputY = listX, listY + height + GADGET_OFFSET
+  local fieldHolder = holder:child("chatInputBox")
+  self.field = textinput.new(fieldHolder, {
+    width = inputWidth,
     maxLength = 100,
     onEnter = function()
       say(self)
     end,
   })
-  local fieldHolder = holder:child("chatInputBox")
   if fieldHolder then
-    fieldHolder.x, fieldHolder.y = 4, height - FIELD_HEIGHT
+    fieldHolder.x, fieldHolder.y = inputX, inputY
   end
   local sendHolder = holder:child("sendButton")
   if sendHolder then
-    sendHolder.x, sendHolder.y = width - SEND_WIDTH, height - FIELD_HEIGHT - 3
+    sendHolder.x, sendHolder.y = inputX + inputWidth, inputY
     self.send = button.make(sendHolder, "", function()
       say(self)
     end, { content = "chatcomponent:chatSendButtonSymbol", selectable = true })

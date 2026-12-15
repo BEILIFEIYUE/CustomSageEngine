@@ -53,6 +53,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/Scripts.h"
 #include "GameLogic/SidesList.h"
+#include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
 
 static const Int K_SIDES_DATA_VERSION_1 = 1;
 static const Int K_SIDES_DATA_VERSION_2 = 2;	// includes Team list.
@@ -90,6 +91,10 @@ static void convertRA3SideDict(Dict &d)
 	else if (name.compareNoCase("Commentator") == 0)
 		engineName = "FactionObserver";
 	d.setAsciiString(TheKey_playerFaction, engineName);
+	// OpenCNC (T1): some Red Alert 3 maps (e.g. Tutorial_Controls_Smith) leave playerIsHuman=true on PlyrNeutral;
+	// non-playable neutral/civilian/observer sides must never claim the local human player slot.
+	if (engineName.isEmpty() || engineName.compareNoCase("FactionCivilian") == 0 || engineName.compareNoCase("FactionObserver") == 0)
+		d.setBool(TheKey_playerIsHuman, false);
 }
 
 /* ********* SidesInfo class ****************************/
@@ -379,6 +384,25 @@ Bool SidesList::ParseTeamsListDataChunk(DataChunkInput &file, DataChunkInfo *inf
 	{
 		Dict d = file.readDict();
 		AsciiString name = d.getAsciiString(TheKey_teamName);
+		AsciiString owner = d.getAsciiString(TheKey_teamOwner);
+		// In Red Alert 3 top-level "Teams", custom teams store unprefixed teamName (e.g. "TBTeam", "VetStrux")
+		// while ObjectsList and Scripts reference them as "<teamOwner>/<teamName>" (and two sides may share a teamName).
+		// Keep default teams ("team" + owner) unprefixed for SidesList::validateSides and Player::init.
+		// (merge 12-14) only without a game info (the tutorials, the scripted single player maps): in a skirmish, a network game or their
+		// replays the map's objects stay the neutral player's as before (the frozen rules 3, the recorded games)
+		if (TheGameInfo == nullptr && owner.isNotEmpty() && strchr(name.str(), '/') == nullptr)
+		{
+			AsciiString defaultTeamName("team");
+			defaultTeamName.concat(owner);
+			if (name != defaultTeamName)
+			{
+				AsciiString fullName(owner);
+				fullName.concat('/');
+				fullName.concat(name);
+				name = fullName;
+				d.setAsciiString(TheKey_teamName, name);
+			}
+		}
 		// validateSides already made a default team for every side
 		TeamsInfo *existing = TheSidesList->findTeamInfo(name);
 		if (existing)

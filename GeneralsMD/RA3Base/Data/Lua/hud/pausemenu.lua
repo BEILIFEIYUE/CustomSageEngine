@@ -74,24 +74,209 @@ local function players(screen)
   end
 end
 
+local LINE_HEIGHT = 28
+local COLOR_PRIMARY = 0x18F018
+local COLOR_BONUS = 0xFFCC00
+local COLOR_FAILED = 0xE03A3A
+
+local function atDepth(obj, depth)
+  if not obj or not obj.alive then
+    return nil
+  end
+  for _, c in ipairs(obj:children()) do
+    if c.depth == depth then
+      return c
+    end
+  end
+  return nil
+end
+
+local function resolveString(keyOrText)
+  if not keyOrText or keyOrText == "" then
+    return ""
+  end
+  local clean = keyOrText:gsub("^%$", "")
+  return ui.string(clean) or keyOrText
+end
+
+local function objectiveLineColor(o)
+  if not o then
+    return COLOR_PRIMARY
+  end
+  if o.status == "failed" then
+    return COLOR_FAILED
+  end
+  if o.bonus then
+    return COLOR_BONUS
+  end
+  return COLOR_PRIMARY
+end
+
+local function selectObjective(index)
+  if not s or not s.objectives then
+    return
+  end
+  local obj = s.objectives[index]
+  s.selectedObjective = index
+  local descTF = s.screen and s.screen:find("campaignMC.objectiveDescTF")
+  if descTF and descTF.kind == "text" then
+    if obj then
+      local body = obj.description ~= "" and obj.description or obj.title
+      descTF.text = resolveString(body) .. "&Outline"
+    else
+      descTF.text = (ui.string("APT:OBJECTIVESNONE") or "") .. "&Outline"
+    end
+  end
+  for i, line in ipairs(s.objectiveLines or {}) do
+    local o = s.objectives[i]
+    local col = objectiveLineColor(o)
+    local tf = line:child("textTF")
+    if tf and tf.kind == "text" then
+      tf.textColor = col
+    end
+    local cb = line:child("checkboxMC")
+    if cb then
+      cb.color = col
+    end
+  end
+end
+
+local function clearMapMarkers()
+  if not s then
+    return
+  end
+  for _, m in ipairs(s.mapMarkers or {}) do
+    if m.alive then
+      m:remove()
+    end
+  end
+  s.mapMarkers = {}
+end
+
+local function populateMapMarkers(screen, tut)
+  clearMapMarkers()
+  local mapW = tut and tut.mapWidth
+  local mapH = tut and tut.mapHeight
+  if not mapW or not mapH or mapW <= 0 or mapH <= 0 then
+    return
+  end
+  local minX = tut.mapMinX or 0
+  local minY = tut.mapMinY or 0
+  for i, obj in ipairs(s.objectives or {}) do
+    if obj.status == "active" and obj.hasPos and obj.x and obj.y then
+      local rx = math.max(0, math.min(1, (obj.x - minX) / mapW))
+      local ry = math.max(0, math.min(1, 1 - (obj.y - minY) / mapH))
+      local ind = screen:attach("tacticalhudobjectiveindicatorstage:OnScreenIndicator", "pmap_" .. tostring(i), 500 + i)
+      if ind then
+        ind.x = MAP.x + rx * MAP.width
+        ind.y = MAP.y + ry * MAP.height
+        ind.scaleX, ind.scaleY = 0.85, 0.85
+        local cat = obj.category or "Attack"
+        local prim = ind:child("primary")
+        local bon = ind:child("bonus")
+        if prim then
+          prim.visible = not obj.bonus
+          prim:gotoAndPlay(cat)
+        end
+        if bon then
+          bon.visible = obj.bonus == true
+          bon:gotoAndPlay(cat)
+        end
+        local ordHolder = atDepth(ind, 7)
+        local ordTF = ordHolder and ordHolder:child("tf")
+        if ordTF and ordTF.kind == "text" then
+          ordTF.text = tostring(obj.ordinal or i) .. "&outline"
+        end
+        s.mapMarkers[#s.mapMarkers + 1] = ind
+      end
+    end
+  end
+end
+
+local function populateObjectives(screen, tut)
+  local linesHolder = screen:find("campaignMC.objectiveListMC.linesMC") or screen:find("campaignMC.objectiveListMC")
+  if not linesHolder then
+    return
+  end
+  for _, old in ipairs(s.objectiveLines or {}) do
+    if old.alive then
+      old:remove()
+    end
+  end
+  s.objectiveLines = {}
+  s.objectives = {}
+  for _, obj in ipairs(tut and tut.objectives or {}) do
+    if obj.status ~= "hidden" then
+      s.objectives[#s.objectives + 1] = obj
+    end
+  end
+  table.sort(s.objectives, function(a, b)
+    return (a.ordinal or 999) < (b.ordinal or 999)
+  end)
+
+  local scrollBar = screen:find("campaignMC.objectiveListScrollBarMC")
+  if scrollBar then
+    scrollBar.visible = false
+  end
+
+  for i, obj in ipairs(s.objectives) do
+    local line = linesHolder:attach("igm_pausemenu:ObjectiveLine", "objLine" .. i, 10 + i)
+    if line then
+      line.x = 0
+      line.y = (i - 1) * LINE_HEIGHT
+      local col = objectiveLineColor(obj)
+      local tf = line:child("textTF")
+      if tf and tf.kind == "text" then
+        local num = obj.ordinal or i
+        tf.textColor = col
+        tf.text = string.format("%d. %s&Outline", num, resolveString(obj.title))
+      end
+      local cb = line:child("checkboxMC")
+      if cb then
+        local st = obj.status == "completed" and "Completed" or (obj.status == "failed" and "Failed" or "Active")
+        cb:gotoAndPlay(st)
+        cb.color = col
+      end
+      local hit = line:find("hitRegionMC.bttn") or line:child("hitRegionMC") or line
+      hit:on("click", function()
+        ui.sound("GuiShellMinorSelection")
+        selectObjective(i)
+      end)
+      s.objectiveLines[#s.objectiveLines + 1] = line
+    end
+  end
+  selectObjective(#s.objectives > 0 and 1 or 0)
+  populateMapMarkers(screen, tut)
+end
+
 local controller = {}
 
 function controller.onShow(screen)
-  s = { screen = screen, buttons = {} }
+  local tut = game.tutorial and game.tutorial() or nil
+  local inTutorial = tut ~= nil and tut.active == true
+  s = { screen = screen, buttons = {}, inTutorial = inTutorial, objectives = {}, objectiveLines = {}, selectedObjective = 0 }
   local campaign = screen:child("campaignMC")
   if campaign then
-    campaign.visible = false
+    campaign.visible = inTutorial
   end
   local skirmish = screen:child("skirmishMC")
   if skirmish then
-    skirmish.visible = true
+    skirmish.visible = not inTutorial
   end
   local buttons = {
     { "resumeButton", "GUI:TacticalPauseDialogResumeButton", function() pausemenu.close() end },
     { "settingsButton", "GUI:TacticalPauseDialogOptionsButton" },
-    { "loadButton", "GUI:TacticalPauseDialogLoadButton" },
+    inTutorial and { "loadButton", "GUI:TacticalPauseDialogRestartButton", function()
+      pausemenu.close()
+      if game.restartTutorial then
+        game.restartTutorial()
+      end
+    end } or { "loadButton", "GUI:TacticalPauseDialogLoadButton" },
     { "saveButton", "GUI:TacticalPauseDialogSaveButton" },
-    { "exitButton", "GUI:TacticalPauseDialogExitMissionButton", function() game.exitGame() end },
+    { "exitButton", "GUI:TacticalPauseDialogExitMissionButton", function()
+      pausemenu.close()
+      game.exitGame()
+    end },
   }
   for _, b in ipairs(buttons) do
     local made = cafe.make(screen:child(b[1]), b[2], b[3])
@@ -106,12 +291,16 @@ function controller.onShow(screen)
     map.scaleX, map.scaleY = MAP.width / 100, MAP.height / 100
     map.surface = "radar"
   end
-  players(screen)
+  if inTutorial then
+    populateObjectives(screen, tut)
+  else
+    players(screen)
+  end
   s.paused = game.pause(true) == true
 end
 
 function controller.onUpdate(screen, ms)
-  if s then
+  if s and not s.inTutorial then
     players(screen)
   end
 end
@@ -127,8 +316,11 @@ function controller.onKey(screen, key, down)
 end
 
 function controller.onHide(screen)
-  if s and s.paused then
-    game.pause(false)
+  if s then
+    clearMapMarkers()
+    if s.paused then
+      game.pause(false)
+    end
   end
   s = nil
 end
@@ -152,6 +344,19 @@ end
 
 function pausemenu.button(name)
   return s and s.buttons[name]
+end
+
+function pausemenu.objectiveLines()
+  return s and s.objectiveLines or {}
+end
+
+function pausemenu.mapMarkers()
+  return s and s.mapMarkers or {}
+end
+
+function pausemenu.objectiveDescription()
+  local tf = s and s.screen and s.screen:find("campaignMC.objectiveDescTF")
+  return tf and tf.kind == "text" and tf.text or nil
 end
 
 return pausemenu
