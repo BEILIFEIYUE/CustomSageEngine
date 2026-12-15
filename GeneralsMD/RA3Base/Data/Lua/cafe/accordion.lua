@@ -50,6 +50,18 @@ end
 -- the heading's label colour (its top text), cream while the mouse is over it
 local function labelColor(cat, highlighted)
   local top = cat.head:find("menuItemName.labelTF")
+  local under = cat.head:find("text_underMC.labelTF")
+  if not cat.enabled and #cat.items == 0 then
+    if top then
+      top.color = 0xFFFFFF
+      top.textColor = ITEM_DISABLED
+    end
+    if under then
+      under.color = 0xFFFFFF
+      under.textColor = ITEM_DISABLED
+    end
+    return
+  end
   if top then
     top.color = highlighted and TEXT_HIGHLIGHTED or TEXT
   end
@@ -176,6 +188,9 @@ local function newHeading(menu, i, def)
   local hit = cat.head:child("hitRegion")
   if hit then
     hit:on("enter", function()
+      if not cat.enabled and #cat.items == 0 then
+        return
+      end
       cat.over = true
       if not cat.open then
         cat.head:gotoAndPlay("_highlight")
@@ -183,6 +198,9 @@ local function newHeading(menu, i, def)
       labelColor(cat, true)
     end)
     hit:on("leave", function()
+      if not cat.enabled and #cat.items == 0 then
+        return
+      end
       cat.over = false
       if not cat.open then
         cat.head:gotoAndPlay("_unhighlight")
@@ -190,6 +208,9 @@ local function newHeading(menu, i, def)
       labelColor(cat, false)
     end)
     hit:on("click", function()
+      if not cat.enabled and #cat.items == 0 then
+        return
+      end
       if #cat.items == 0 then
         ui.sound("GuiAccordionMenuOpen")
       end

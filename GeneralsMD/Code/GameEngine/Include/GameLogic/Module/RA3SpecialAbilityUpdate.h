@@ -84,6 +84,7 @@
 
 class AIUpdateInterface;
 class FXList;
+class ObjectCreationList;
 class SpecialPowerTemplate;
 class WeaponTemplate;
 
@@ -109,6 +110,7 @@ public:
 	std::vector<AsciiString> m_triggerStatus;	///< on when it triggers
 	std::vector<AsciiString> m_exitClearStatus;	///< off when it is done
 	std::vector<AsciiString> m_replaceWith;	///< (R6.4) ReplaceSelfSpecialAbility: what it becomes (the first)
+	const ObjectCreationList *m_projectileReplaceOCL = nullptr; ///< Uprising ProjectileReplaceSelfSpecialAbility OtherObjectCreationList
 	UnsignedInt m_replaceUnpackTime = 0;		///< frames; 0: the new one's own
 	UnsignedInt m_replaceOptions = 0;		///< REPLACE_* bits
 	std::vector<AsciiString> m_assemble;	///< (R6.4 (3)) AssembleStructureSpecialAbilityUpdate: the building it puts up there
@@ -146,6 +148,13 @@ public:
 	Real m_dominateRadius = 0.0f;
 	WeaponObjectFilter m_dominateFilter;
 	const FXList *m_dominatedFX = nullptr;
+	/// Uprising BeamSpecialAbilityUpdate (0x7D0140 / 0x7D0330: Future Tank X-1 Riot Beam criss-cross sweep)
+	UnsignedInt m_beamDuration = 0;         ///< frames (> 0 enables BeamSpecialAbilityUpdate STATE_BEAM)
+	Real m_beamSweepDistance = 0.0f;        ///< SweepDistance (e.g. 40)
+	UnsignedInt m_beamDamageInterval = 0;   ///< frames between beam weapon firings (0: every frame)
+	UnsignedInt m_beamOptions = 0;          ///< bit 0: SWEEP_CRISSCROSS, bit 1: DIAGONAL_SWEEPING, bit 2: FIRES_MULTIPLE_LASERS
+	std::vector<Int> m_beamLaserIds;        ///< LaserState IDs lit during sweep (e.g. 101 102)
+	Bool m_beamDissipateOnDead = FALSE;     ///< DissapateWhenTargetDead
 
 	enum
 	{
@@ -155,6 +164,8 @@ public:
 		REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK = 0x08,
 		REPLACE_IGNORE_TERRAIN_RESTRICTIONS = 0x10,
 		REPLACE_CLEAR_LOCATION = 0x20,
+		REPLACE_OVER_ENEMIES = 0x40,
+		REPLACE_TRANSFER_EXPERIENCE = 0x80,
 	};
 	enum { SWITCH_NONE, SWITCH_FLY, SWITCH_LAND };
 
@@ -269,7 +280,8 @@ private:
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
 	             STATE_LAND,	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
 	             STATE_REPLACE_STAGE,	///< OpenCNC (rules 4, E147 RP11 (a)) a ReplaceSelf triggered: to its place, turned, replaced
-	             STATE_NOROOM_PACK };	///< OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK) a ReplaceSelf with no room: its PackTime, then the end
+	             STATE_NOROOM_PACK,	///< OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK) a ReplaceSelf with no room: its PackTime, then the end
+	             STATE_BEAM };	///< Uprising BeamSpecialAbilityUpdate active sweep stage
 
 	/// where it is aimed now (the target's position, the place, or its own); FALSE when the target is gone
 	Bool aimPoint( Coord3D &out ) const;
@@ -367,4 +379,6 @@ private:
 	Real m_stageDelta = 0.0f;		///< (RP11 (a)) the folded difference (a step: over REPLACE_TURN_STEPS)
 	Bool m_earlyCleared = FALSE;	///< (RP11 (b)) cleared early for this order (70A300's +0xCA)
 	UnsignedInt m_orderFrame = 0;	///< (RP11 (b)) the frame of its order
+	UnsignedInt m_beamStart = 0;	///< Uprising BeamSpecialAbilityUpdate trigger frame
+	UnsignedInt m_beamNextFire = 0;	///< Uprising BeamSpecialAbilityUpdate next damage frame
 };

@@ -159,26 +159,29 @@ struct CampaignMission
 
 struct CampaignFaction
 {
-	std::string faction;					///< "Soviet", "Allies", "Japan"
-	std::string displayNameKey;				///< "Side:Soviet", "Side:Allies", "Side:Japan"
+	std::string faction;					///< "Soviet", "Allies", "Japan", "Yuriko"
+	std::string displayNameKey;				///< "Side:Soviet", "Side:Allies", "Side:Japan", "APT:YURIKOSHORTNAME"
 	std::string displayName;				///< translated UTF-8
 	std::string finalMovieName;
 	std::vector<std::string> finalMovieFiles;
-	std::vector<CampaignMission> missions;	///< 9 chapters
+	bool forceSinglePlayer = false;			///< Uprising: skips co-commander overview screen
+	std::vector<CampaignMission> missions;	///< 9 chapters in RA3; 4 Soviet / 3 Allies / 3 Japan / 3 Yuriko in Uprising
 };
 
 struct CampaignProgress
 {
 	std::string profile;
-	std::string faction = "Soviet";			///< "Soviet", "Allies", "Japan"
-	int mission = 1;						///< 1..9
+	std::string faction = "Soviet";			///< "Soviet", "Allies", "Japan", "Yuriko"
+	int mission = 1;						///< 1..maxMissions
 	std::string difficulty = "medium";		///< "easy", "medium", "hard"
 	int sovietMission = 1;
 	int alliesMission = 1;
 	int japanMission = 1;
+	int yurikoMission = 1;
 	int sovietUnlocked = 9;
 	int alliesUnlocked = 9;
 	int japanUnlocked = 9;
+	int yurikoUnlocked = 3;
 	bool hasContinue = false;
 	int launchCount = 0;
 	std::string lastLaunchedFaction;
@@ -205,6 +208,157 @@ bool setCampaignState(const char *faction, int mission, const char *difficulty, 
 std::vector<CampaignSave> campaignSaves(bool testFile = false);
 bool saveCampaignSlot(const char *name, const char *faction, int mission, const char *difficulty, bool testFile = false);
 bool deleteCampaignSave(const char *idOrName, bool testFile = false);
+
+// --- Uprising Commander's Challenge (ScenarioManagerData) ---
+struct ScenarioMapStartPos
+{
+	int index = 0;		///< 1-based start position index (Player_1_Start ..)
+	float x = 0.5f;		///< 0..1 from left of map extent
+	float y = 0.5f;		///< 0..1 from top of map extent
+};
+
+struct ScenarioEnemyInfo
+{
+	std::string faction;		///< "Soviet", "Allies", "Japan"
+	std::string personality;	///< AIPersonalityDefinition instance name
+	std::string portrait;		///< PackedTextureImage / OnDemandTextureImage name ("Hill", "Vera", "Takara", ...)
+	std::string difficulty;		///< enum name ("EASY", "MEDIUM", "HARD", "BRUTAL")
+	int team = 0;
+	int startPosition = 1;
+	uint32_t color = 0;
+};
+
+struct ScenarioItem
+{
+	int number = 0;								///< 1..50 parsed from UiName ("Scenario_01" -> 1)
+	uint32_t id = 0;							///< ScenarioTemplate.id hash
+	std::string uiName;							///< "Scenario_01" .. "Scenario_50"
+	std::string titleKey;
+	std::string title;
+	std::string shortTitleKey;
+	std::string shortTitle;
+	std::string descriptionKey;
+	std::string description;
+	std::string mapName;
+	std::string mapPreview;						///< "file:data\maps\official\...\*_art.tga"
+	int playerStartPosition = 1;
+	int playerTeam = 1;
+	float parTimeSeconds = 0.0f;
+	std::string parTimeFormatted;				///< "MM:SS"
+	int parTimeScoreBonus = 0;
+	int difficultyScoreBonus = 0;
+	float maxEfficiencyMultiplier = 1.0f;
+	std::string unitUnlockObject;				///< GameObject name ("AlliedScoutInfantry", ...)
+	std::string unitUnlockFaction;				///< "Soviet", "Allies", "Japan"
+	std::string unitUnlockTitle;
+	std::string unitUnlockType;
+	std::string unitUnlockDesc;
+	std::string unitUnlockImage;				///< PackedTextureImage button icon
+	bool isStartingScenario = false;
+	bool isCriticalPath = false;
+	bool useRandomCrates = false;
+	std::vector<std::string> unlocksUiNames;	///< child Scenario_XX unlocked on completion
+	std::vector<ScenarioEnemyInfo> enemies;
+	std::vector<ScenarioMapStartPos> mapStarts;
+};
+
+struct ScenarioUnlockUnit
+{
+	std::string faction;						///< "Soviet", "Allies", "Japan"
+	int index = 0;								///< 1-based slot index within faction
+	std::string objectName;						///< GameObject name ("SovietAntiInfantryInfantry", ...)
+	std::string titleKey;
+	std::string title;
+	std::string typeKey;
+	std::string typeDescription;
+	std::string descriptionKey;
+	std::string description;
+	std::string image;							///< PackedTextureImage button icon
+	std::string unlockedByUiName;				///< empty if starter unit, else "Scenario_01" .. "Scenario_50"
+	std::string unlockedByTitle;				///< translated scenario title or default starter label
+	int unlockedByNumber = 0;					///< 0 if starter unit, else 1..50
+};
+
+struct ScenarioCatalog
+{
+	std::string introMovie;						///< "FFS01"
+	std::string criticalPathMovie;				///< "FFS02"
+	std::string fullCompletionMovie;			///< "CHWINFS"
+	int maxRedAlertDeposit = 50000;
+	std::string playerIconSoviet = "Scenario_Soviet";
+	std::string playerIconAllies = "Scenario_Allied";
+	std::string playerIconJapan = "Scenario_Japan";
+	std::vector<ScenarioItem> scenarios;		///< 50 items sorted 1..50
+	std::vector<ScenarioUnlockUnit> units;		///< 75 items in XML order
+};
+
+struct ScenarioRunRecord
+{
+	std::string uiName;
+	bool unlocked = false;
+	bool revealed = false;						///< unlocked, completed, or child of an unlocked/completed challenge
+	bool completed = false;
+	bool underPar = false;
+	int bestTimeSeconds = 0;					///< 0 if not completed
+	std::string bestTimeFormatted;				///< "" if not completed, else "MM:SS"
+	std::string bestFaction;
+};
+
+struct ScenarioPostGameResult
+{
+	bool valid = false;
+	std::string uiName;
+	std::string title;
+	std::string faction;
+	int completionSeconds = 0;
+	std::string completionFormatted;
+	int parSeconds = 0;
+	std::string parFormatted;
+	bool underPar = false;
+	bool newBestTime = false;
+	bool firstCompletion = false;
+	bool unlockedNewUnit = false;
+	std::string unlockedUnitObject;
+	std::string unlockedUnitFaction;
+	std::string unlockedUnitTitle;
+	bool justCompletedMainline = false;
+	bool justCompletedAll = false;
+	int parBonus = 0;
+	int difficultyBonus = 0;
+	float efficiency = 1.0f;
+	int totalBonus = 0;
+	int emergencyFund = 0;
+};
+
+struct ScenarioProgress
+{
+	std::string profile;
+	std::string selectedUiName = "Scenario_01";
+	std::string preferredFaction = "Soviet";	///< "Soviet", "Allies", "Japan"
+	int completedCount = 0;
+	int underParCount = 0;
+	int mainlineCompletedCount = 0;
+	int mainlineTotalCount = 0;
+	int totalScenarios = 50;
+	int completionPercent = 0;					///< 0..100
+	int totalBestSeconds = 0;
+	std::string totalBestTimeFormatted = "00:00:00";
+	int emergencyFund = 0;						///< capped at maxRedAlertDeposit (50000)
+	bool introSeen = false;
+	bool mainlineCompleteSeen = false;
+	bool allCompleteSeen = false;
+	std::vector<ScenarioRunRecord> records;
+	std::vector<std::string> unlockedUnits;
+	ScenarioPostGameResult lastPostGame;
+};
+
+const ScenarioCatalog &scenarioCatalog();
+ScenarioProgress scenarioState(bool testFile = false);
+bool selectScenario(const char *uiName, const char *preferredFaction = nullptr, bool testFile = false);
+ScenarioPostGameResult completeScenario(const char *uiName, int completionSeconds, const char *faction,
+                                        bool testFile = false);
+bool markScenarioMilestoneSeen(const char *milestone, bool testFile = false);
+bool resetScenarioState(bool unlockAll = false, bool testFile = false);
 
 // --- Credits ---
 struct CreditsInfo

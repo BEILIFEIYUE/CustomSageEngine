@@ -355,6 +355,9 @@ class RA3StructureUnpackUpdateModuleData : public UpdateModuleData
 public:
 	UnsignedInt m_unpackTime;   ///< frames
 	UnsignedInt m_unpackTimeR4 = ~0u;   ///< (S-A3) rules 4: the original's truncated frames (~0u: not given)
+	Bool m_unitUnpack = FALSE;          ///< Uprising UnitUnpackUpdate (Giga-Fortress on water)
+	Real m_offsetHeightAboveWater = 0.0f;
+	AsciiString m_unpackCompleteSound;
 
 	RA3StructureUnpackUpdateModuleData() : m_unpackTime(0) {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -370,6 +373,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	static RA3StructureUnpackUpdate *of(const Object *obj);
+	static const RA3StructureUnpackUpdateModuleData *dataOf(const ThingTemplate *t);
 	/// it has just been put down (under construction): it unpacks (for its UnpackTime, or that many frames)
 	/// OpenCNC (rules 4, E147 12-04, the RP11 package 12; 758F70 / 775270 leave the health, E1) whose unpack it is, for its health:
 	/// RA3_FULLHP_SOVIET a BuildTime 0 building put down by its yard or crane (the user's test 12-04, E3; GGC_RA3_UNPACK_FULLHP_OLD),

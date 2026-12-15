@@ -1710,7 +1710,13 @@ void W3DRadar::ra3LoadArt( TerrainLogic *terrain )
 	path = (slash == std::string::npos ? std::string() : path.substr( 0, slash + 1 )) + name + "_art.tga";
 
 	std::vector<uint8_t> file;
-	if( !TheSageAssetManager->files().read( path, file ) || file.empty() )
+	SageAssetManager *mgr = SageAssetManager::mapManager();
+	bool ok = mgr && mgr->files().read( path, file ) && !file.empty();
+	if( !ok && TheSageAssetManager && mgr != TheSageAssetManager )
+		ok = TheSageAssetManager->files().read( path, file ) && !file.empty();
+	if( !ok && TheRauAssetManager && mgr != TheRauAssetManager )
+		ok = TheRauAssetManager->files().read( path, file ) && !file.empty();
+	if( !ok )
 	{
 		DEBUG_LOG(( "[ra3radar] no picture of the map (%s)", path.c_str() ));
 		fprintf( stderr, "[ra3radar] no picture of the map (%s): the terrain's colours\n", path.c_str() );

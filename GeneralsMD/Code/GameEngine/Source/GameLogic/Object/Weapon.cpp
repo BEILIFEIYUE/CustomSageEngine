@@ -908,7 +908,7 @@ void WeaponTemplate::postProcessLoad()
 static Bool ra3RangeRules()
 {
 	const Bool old = (GGC_LOGIC_ENV("GGC_RA3_RANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_RANGE_OLD")[0] == '1');
-	return !old && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
+	return !old && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4348,7 +4348,7 @@ Bool Weapon::isWithinAttackRange(const Object *source, const Object *target) con
 		// radii (the original's 0x713770 with its callers): the Kirov's bombs (AttackRange 5: a range of 0, a "contact
 		// weapon" here) drop on the building it is over, it never touches it. GGC_RA3_CONTACT_OLD=1: as before
 		const Bool contactOld = (GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_CONTACT_OLD")[0] == '1');
-		const Bool ra3Range = !contactOld && TheGlobalData->m_ra3Only && !Sage::prefixedObjects();
+		const Bool ra3Range = !contactOld && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
 		if( isContactWeapon() && target->isKindOf(KINDOF_STRUCTURE) && !ra3Range )
 		{
 			//We're close enough to fire off ranged weapons -- but in the case of contact weapons

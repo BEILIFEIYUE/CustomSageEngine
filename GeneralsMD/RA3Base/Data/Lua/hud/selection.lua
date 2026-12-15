@@ -398,6 +398,17 @@ local function abilityStage()
   return s.root:find("abilities.0.stage")
 end
 
+local ABILITY_EXTRAS = { "numberText", "healthBar", "infiltratedOverlay", "amphibiousOverlay", "selectedOverlay" }
+
+local function hideAbilityExtras(stage)
+  for _, name in ipairs(ABILITY_EXTRAS) do
+    local extra = stage:child(name)
+    if extra then
+      extra.visible = false
+    end
+  end
+end
+
 local function showAbility(a)
   s.ability = a
   local stage = abilityStage()
@@ -409,7 +420,9 @@ local function showAbility(a)
     return
   end
   if not s.abilityLoaded then
-    s.abilityLoaded = stage:loadMovie("unitsecondaryabilitycommandbutton") ~= nil
+    -- Uprising unified UnitSecondaryAbilityCommandButton into StandardCommandButton
+    local loaded = stage:loadMovie("unitsecondaryabilitycommandbutton") or stage:loadMovie("standardcommandbutton")
+    s.abilityLoaded = loaded ~= nil
     -- (R10.10) the button fills the slot, as the original's: the slot's white rectangle (hidden, at depth 1 beside the
     -- stage) is its size; the movie's own is smaller (45 of 75 pixels)
     local slot = s.abilityLoaded and atDepth(stage.parent, 1)
@@ -426,6 +439,7 @@ local function showAbility(a)
       return
     end
     s.skin(stage)
+    hideAbilityExtras(stage)
     for _, name in ipairs({ "timerOverlay0", "timerOverlay1" }) do
       local t = stage:child(name)
       if t then
@@ -478,6 +492,8 @@ local function showAbility(a)
   if s.abilityState ~= state then
     s.abilityState = state
     stage:gotoAndPlay(state)
+    s.skin(stage)
+    hideAbilityExtras(stage)
     stage.enabled = ready
   end
   local button = a.buttons and (a.buttons[a.state or 1] or a.buttons[1])
@@ -509,7 +525,7 @@ local function setState(state)
     s.state = state
     s.root:gotoAndPlay(state)
   end
-  for _, name in ipairs({ "infiltratedOverlay", "oreRemaining" }) do
+  for _, name in ipairs({ "infiltratedOverlay", "oreRemaining", "ammoDisplay" }) do
     local o = s.root:child(name)
     if o and o.visible then
       o.visible = false

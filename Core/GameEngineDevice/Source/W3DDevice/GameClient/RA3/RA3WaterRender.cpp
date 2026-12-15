@@ -126,7 +126,7 @@ void destroy()
 
 const Sage::Asset *findAsset(const char *type, const char *name)
 {
-	return TheSageAssetManager && name && *name ? TheSageAssetManager->find(type, name) : nullptr;
+	return name && *name ? SageAssetManager::findAny(type, name, SageAssetManager::mapManager() == TheRauAssetManager && TheRauAssetManager != nullptr) : nullptr;
 }
 
 const Material *material(const std::string &shader)

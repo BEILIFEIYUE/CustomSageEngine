@@ -348,6 +348,11 @@ const RA3FX::Effect *findEffect(const std::string &shaderName, bool mesh = false
 		case Sage::Game::TiberianTwilight: table = RA3FX::effectsCC4; count = RA3FX::effectCountCC4; redAlert3 = false; break;
 		default: break;
 		}
+	// (Uprising) its new and modified effects first when Uprising is the active game
+	if (redAlert3 && Sage::currentGame() == Sage::Game::Uprising)
+		for (unsigned i = 0; i < RA3FX::effectCountUprising; ++i)
+			if (_stricmp(RA3FX::effectsUprising[i]->name, n.c_str()) == 0)
+				return RA3FX::effectsUprising[i];
 	// (V3) Red Alert 3's later ones first (RA3EffectDataMore.cpp)
 	if (redAlert3)
 		for (unsigned i = 0; i < RA3FX::effectCountMore; ++i)
@@ -356,6 +361,11 @@ const RA3FX::Effect *findEffect(const std::string &shaderName, bool mesh = false
 	for (unsigned i = 0; i < count; ++i)
 		if (_stricmp(table[i]->name, n.c_str()) == 0)
 			return table[i];
+	// (Dual RA3 + RAU) fallback to Uprising's effects for shaders Red Alert 3 does not have (FXShield, Stream, FXBeamHit...)
+	if (redAlert3 && Sage::currentGame() != Sage::Game::Uprising)
+		for (unsigned i = 0; i < RA3FX::effectCountUprising; ++i)
+			if (_stricmp(RA3FX::effectsUprising[i]->name, n.c_str()) == 0)
+				return RA3FX::effectsUprising[i];
 	return nullptr;
 }
 
@@ -776,6 +786,11 @@ VK8_Texture texture(const Sage::Asset *a)
 {
 	if (!a)
 		return 0;
+	if (!a->data && a->size)
+	{
+		if (SageAssetManager *owner = SageAssetManager::ownerOf(a))
+			owner->database().ensureData(a);
+	}
 	auto it = g_textures.find(a);
 	if (it != g_textures.end())
 		return it->second;
@@ -814,11 +829,19 @@ VK8_Texture texture(const Sage::Asset *a)
 			}
 		}
 	}
-	else if (a->typeId == Sage::hash("OnDemandTexture") && TheSageAssetManager)
+	else if (a->typeId == Sage::hash("OnDemandTexture") && (TheSageAssetManager || TheRauAssetManager))
 	{
 		// (R7.7) an interface picture loaded when wanted (OnDemandTexture: its DDS file is in a cdata file)
+		SageAssetManager *owner = SageAssetManager::ownerOf(a);
+		if (!owner)
+			owner = SageAssetManager::active();
 		std::string error;
-		if (Sage::onDemandTextureDDS(*a, TheSageAssetManager->files(), file, error))
+		bool ok = owner && Sage::onDemandTextureDDS(*a, owner->files(), file, error);
+		if (!ok && TheRauAssetManager && owner != TheRauAssetManager)
+			ok = Sage::onDemandTextureDDS(*a, TheRauAssetManager->files(), file, error);
+		if (!ok && TheSageAssetManager && owner != TheSageAssetManager)
+			ok = Sage::onDemandTextureDDS(*a, TheSageAssetManager->files(), file, error);
+		if (ok)
 		{
 			dds = file.data();
 			size = static_cast<uint32_t>(file.size());
@@ -1193,9 +1216,9 @@ struct GltfPoseData
 namespace
 {
 
-std::map<uint32_t, std::unique_ptr<Model>> g_models;       // by container id; null = failed
+std::map<uint32_t, std::unique_ptr<Model>> g_models[2];       // by manager slot and container id; null = failed
 std::map<std::string, std::unique_ptr<Model>> g_gltfModels;
-std::map<uint32_t, std::unique_ptr<Sage::W3DAnimationData>> g_animations;
+std::map<uint32_t, std::unique_ptr<Sage::W3DAnimationData>> g_animations[2];
 
 std::string upper(std::string s)
 {
@@ -1663,9 +1686,9 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 		if (it == g_fxTextures.end())
 		{
 			const std::string name = bind + 5;
-			const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find("Texture", name.c_str()) : nullptr;
-			if (!a && TheSageAssetManager)
-				a = TheSageAssetManager->find("Texture", (name + "01").c_str());
+			const Sage::Asset *a = SageAssetManager::findAny("Texture", name.c_str());
+			if (!a)
+				a = SageAssetManager::findAny("Texture", (name + "01").c_str());
 			say("%s: %s", bind, a ? a->name : "no such texture");
 			it = g_fxTextures.emplace(bind, a).first;
 		}
@@ -2331,7 +2354,12 @@ unsigned long long fileTexture(const char *path)
 		return it->second;
 	VK8_Texture tex = 0;
 	std::vector<uint8_t> file;
-	const bool found = TheSageAssetManager && TheSageAssetManager->files().read(path, file) && !file.empty();
+	SageAssetManager *act = SageAssetManager::active();
+	bool found = act && act->files().read(path, file) && !file.empty();
+	if (!found && TheSageAssetManager && TheSageAssetManager != act)
+		found = TheSageAssetManager->files().read(path, file) && !file.empty();
+	if (!found && TheRauAssetManager && TheRauAssetManager != act)
+		found = TheRauAssetManager->files().read(path, file) && !file.empty();
 	if (found)
 	{
 		std::string error;
@@ -2648,17 +2676,25 @@ bool ready()
 
 const Model *model(uint32_t containerId)
 {
-	auto it = g_models.find(containerId);
-	if (it != g_models.end())
+	const int slot = SageAssetManager::activeIsRau() ? 1 : 0;
+	auto it = g_models[slot].find(containerId);
+	if (it != g_models[slot].end())
 		return it->second.get();
-	const Sage::Asset *c = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("W3DContainer"), containerId) : nullptr;
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Sage::Asset *c = mgr ? mgr->find(Sage::hash("W3DContainer"), containerId) : nullptr;
 	// some objects draw a single mesh as their model (cliff walls, rocks)
-	if (!c && TheSageAssetManager)
-		c = TheSageAssetManager->find(Sage::hash("W3DMesh"), containerId);
+	if (!c && mgr)
+		c = mgr->find(Sage::hash("W3DMesh"), containerId);
+	if (!c)
+		c = SageAssetManager::findAny(Sage::hash("W3DContainer"), containerId);
+	if (!c)
+		c = SageAssetManager::findAny(Sage::hash("W3DMesh"), containerId);
+	SageAssetManager *owner = c ? SageAssetManager::ownerOf(c) : mgr;
+	Sage::ScopedGame sg(owner ? owner->game() : Sage::currentGame());
 	Model *m = c ? loadModel(*c) : nullptr;
 	if (!c)
 		say("W3DContainer %08X not found", containerId);
-	g_models[containerId].reset(m);
+	g_models[slot][containerId].reset(m);
 	return m;
 }
 
@@ -2742,10 +2778,14 @@ const Sage::W3DAnimationData *animation(const Model &m, const char *name)
 
 const Sage::W3DAnimationData *animation(uint32_t animationId)
 {
-	auto it = g_animations.find(animationId);
-	if (it != g_animations.end())
+	const int slot = SageAssetManager::activeIsRau() ? 1 : 0;
+	auto it = g_animations[slot].find(animationId);
+	if (it != g_animations[slot].end())
 		return it->second.get();
-	const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("W3DAnimation"), animationId) : nullptr;
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Sage::Asset *a = mgr ? mgr->find(Sage::hash("W3DAnimation"), animationId) : nullptr;
+	if (!a)
+		a = SageAssetManager::findAny(Sage::hash("W3DAnimation"), animationId);
 	std::unique_ptr<Sage::W3DAnimationData> an;
 	if (a)
 	{
@@ -2783,7 +2823,7 @@ const Sage::W3DAnimationData *animation(uint32_t animationId)
 	else
 		say("W3DAnimation %08X not found", animationId);
 	const Sage::W3DAnimationData *r = an.get();
-	g_animations[animationId] = std::move(an);
+	g_animations[slot][animationId] = std::move(an);
 	return r;
 }
 
@@ -2795,14 +2835,18 @@ std::vector<const Sage::W3DAnimationData *> animationsFor(const Model &m)
 		for (const auto &clip : m.impl->gltfClips) out.push_back(&clip->animation);
 		return out;
 	}
-	if (!m.impl || !m.impl->hierarchyAsset || !TheSageAssetManager)
+	SageAssetManager *mgr = (m.impl && m.impl->hierarchyAsset) ? SageAssetManager::ownerOf(m.impl->hierarchyAsset) : nullptr;
+	if (!mgr)
+		mgr = SageAssetManager::active();
+	if (!m.impl || !m.impl->hierarchyAsset || !mgr)
 		return out;
+	Sage::ScopedGame sg(mgr->game());
 	const uint32_t animType = Sage::hash("W3DAnimation");
-	for (const Sage::AssetStream *st : TheSageAssetManager->database().streams())
+	for (const Sage::AssetStream *st : mgr->database().streams())
 		for (size_t i = 0; i < st->getAssetCount(); ++i)
 		{
 			const Sage::Asset &a = st->getAsset(i);
-			if (a.typeId != animType || a.size == 0 || TheSageAssetManager->find(a.typeId, a.instanceId) != &a)
+			if (a.typeId != animType || a.size == 0 || mgr->find(a.typeId, a.instanceId) != &a)
 				continue;
 			const Sage::W3DAnimationData *an = animation(a.instanceId);
 			if (an && an->hierarchy == m.impl->hierarchyAsset)
@@ -2997,12 +3041,20 @@ bool effectNameHas(const char *name, uint32_t h)
 /// the packed effect whose file name has this hash
 const RA3FX::Effect *effectByHash(uint32_t h)
 {
+	if (Sage::currentGame() == Sage::Game::Uprising)
+		for (unsigned i = 0; i < RA3FX::effectCountUprising; ++i)
+			if (effectNameHas(RA3FX::effectsUprising[i]->name, h))
+				return RA3FX::effectsUprising[i];
 	for (unsigned i = 0; i < RA3FX::effectCountMore; ++i)
 		if (effectNameHas(RA3FX::effectsMore[i]->name, h))
 			return RA3FX::effectsMore[i];
 	for (unsigned i = 0; i < RA3FX::effectCount; ++i)
 		if (effectNameHas(RA3FX::effects[i]->name, h))
 			return RA3FX::effects[i];
+	if (Sage::currentGame() != Sage::Game::Uprising)
+		for (unsigned i = 0; i < RA3FX::effectCountUprising; ++i)
+			if (effectNameHas(RA3FX::effectsUprising[i]->name, h))
+				return RA3FX::effectsUprising[i];
 	return nullptr;
 }
 
@@ -3093,6 +3145,8 @@ const Material *material(const Sage::TokenObject &fx)
 	auto it = g_materials.find(key);
 	if (it != g_materials.end())
 		return it->second->effect && it->second->technique ? it->second.get() : nullptr;
+	SageAssetManager *matOwner = SageAssetManager::ownerOf(fx.asset());
+	Sage::ScopedGame sg(matOwner ? matOwner->game() : Sage::currentGame());
 	std::unique_ptr<Material> m(new Material);
 	m->name = fx.getString("ShaderName");
 	m->effect = effectByHash(Sage::hash(m->name.c_str()));
@@ -3131,10 +3185,12 @@ const Material *material(const Sage::TokenObject &fx)
 				for (uint32_t off : c.valueList("Value"))
 					if ((k.texture = c.asset()->reference(off)) != nullptr)
 						break;
-			if (!k.texture && TheSageAssetManager)
+			if (!k.texture)
 			{
 				const uint32_t h = c.getU32("Value");
-				k.texture = h ? TheSageAssetManager->find(Sage::hash("Texture"), h) : nullptr;
+				k.texture = h ? (matOwner ? matOwner->find(Sage::hash("Texture"), h) : nullptr) : nullptr;
+				if (!k.texture && h)
+					k.texture = SageAssetManager::findAny(Sage::hash("Texture"), h);
 			}
 		}
 		else if (c.isType("FXShaderConstantFloat"))
@@ -3427,24 +3483,28 @@ void shutdown()
 		for (auto &kv : g_programs)
 			if (kv.second)
 				g_api->DestroyProgram(kv.second);
-		for (auto &kv : g_models)
-			if (kv.second && kv.second->impl)
-				for (const Part &p : kv.second->impl->parts)
-				{
-					g_api->DestroyBuffer(p.vertexBuffer);
-					g_api->DestroyBuffer(p.indexBuffer);
-				}
+		for (int slot = 0; slot < 2; ++slot)
+			for (auto &kv : g_models[slot])
+				if (kv.second && kv.second->impl)
+					for (const Part &p : kv.second->impl->parts)
+					{
+						g_api->DestroyBuffer(p.vertexBuffer);
+						g_api->DestroyBuffer(p.indexBuffer);
+					}
 	}
 	g_lightSpaceCubes.clear();
 	g_blackCube = 0;
 	g_textures.clear();
 	g_lookupTables.clear();
 	g_programs.clear();
-	for (auto &kv : g_models)
-		if (kv.second)
-			delete kv.second->impl;
-	g_models.clear();
-	g_animations.clear();
+	for (int slot = 0; slot < 2; ++slot)
+	{
+		for (auto &kv : g_models[slot])
+			if (kv.second)
+				delete kv.second->impl;
+		g_models[slot].clear();
+		g_animations[slot].clear();
+	}
 }
 
 namespace
@@ -3458,6 +3518,7 @@ std::vector<MapAssetsListener> &mapAssetsListeners()
 }
 
 const SageAssetManager *g_hookedTo = nullptr;
+const SageAssetManager *g_hookedToRau = nullptr;
 
 /// (2026-10-28) the map's streams are about to go: what was made from their assets, and everything kept by id (made from
 /// the newest asset of that id, mostly one of the map's), let go. A second game on the same map crashed in Sage::textureDDS
@@ -3503,21 +3564,25 @@ void forgetMapAssets(const std::unordered_set<const Sage::Asset *> &going)
 			g_api->DestroyTexture(it->second.first);
 		it = g_lookupTables.erase(it);
 	}
-	const size_t models = g_models.size(), animations = g_animations.size();
-	for (auto &kv : g_models)
-		if (kv.second && kv.second->impl)
-		{
-			if (g_api)
-				for (const Part &p : kv.second->impl->parts)
-				{
-					g_api->DestroyBuffer(p.vertexBuffer);
-					g_api->DestroyBuffer(p.indexBuffer);
-				}
-			delete kv.second->impl;
-			kv.second->impl = nullptr;
-		}
-	g_models.clear();
-	g_animations.clear();
+	const size_t models = g_models[0].size() + g_models[1].size();
+	const size_t animations = g_animations[0].size() + g_animations[1].size();
+	for (int slot = 0; slot < 2; ++slot)
+	{
+		for (auto &kv : g_models[slot])
+			if (kv.second && kv.second->impl)
+			{
+				if (g_api)
+					for (const Part &p : kv.second->impl->parts)
+					{
+						g_api->DestroyBuffer(p.vertexBuffer);
+						g_api->DestroyBuffer(p.indexBuffer);
+					}
+				delete kv.second->impl;
+				kv.second->impl = nullptr;
+			}
+		g_models[slot].clear();
+		g_animations[slot].clear();
+	}
 	g_overrides.clear();     // (its choices are by part)
 	g_fxTextures.clear();
 	g_environment.environmentMap = g_environment.cloudTexture = g_environment.macroTexture = nullptr;
@@ -3534,6 +3599,11 @@ static void hookMapAssets()
 	{
 		g_hookedTo = TheSageAssetManager;
 		TheSageAssetManager->onMapAssetsGoing(&forgetMapAssets);
+	}
+	if (TheRauAssetManager && TheRauAssetManager != g_hookedToRau)
+	{
+		g_hookedToRau = TheRauAssetManager;
+		TheRauAssetManager->onMapAssetsGoing(&forgetMapAssets);
 	}
 }
 

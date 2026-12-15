@@ -43,6 +43,7 @@
 #pragma once
 
 #include "Common/AsciiString.h"
+#include "Common/ModelState.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
@@ -56,6 +57,12 @@ class RA3SweepDamageUpdateModuleData : public UpdateModuleData
 {
 public:
 	Bool m_circle = FALSE;
+	Bool m_laserSweep = FALSE;          ///< Uprising SweepingLaserState with SweepWeapon (Giga-Fortress God's Breath)
+	Bool m_sphere = FALSE;              ///< Uprising DamageSphereUpdate (Future Tank X-1 Neutron Scrambler node)
+	Int m_laserId = 0;
+	UnsignedInt m_sweepOptions = 2;     ///< SweepingLaserOptions bitmask (1=HORIZONTAL, 2=VERTICAL, 4=BACK_AND_FORTH, 8=FROM_SOURCE_ON_ANGLE)
+	Real m_sweepAngle = 0.0f;           ///< radians
+	Real m_rawSpeed = 0.0f;             ///< binary Velocity (units per 5-Hz tick = 0x7053F0's [eax+1Ch]); >0 uses 0x7053F0's min(lifetime, ceil(Length/rawSpeed))
 	Real m_startOffset = 0.0f;
 	Real m_radius = 10.0f;
 	Real m_length = 100.0f;
@@ -63,11 +70,20 @@ public:
 	Real m_maxRadius = 100.0f;
 	Real m_arcDistance = 10.0f;         ///< (a circle) the SweepFX's spacing round the ring
 	UnsignedInt m_fxTimeout = 0;        ///< (a circle) frames between the rings of SweepFX (0: only at the centre, at the start)
+	UnsignedInt m_sphereUnpackTime = 0; ///< (a sphere) frames before active expansion/scans start
+	UnsignedInt m_sphereDuration = 0;   ///< (a sphere) active duration frames
+	UnsignedInt m_sphereScanInterval = 15; ///< (a sphere) frames between partition scans
+	Real m_sphereExpansionPerSec = 0.0f;   ///< (a sphere) radius expansion per second
+	ModelConditionFlags m_sphereUnpackConditions;
+	ModelConditionFlags m_sphereActiveConditions;
+	std::vector<AsciiString> m_sphereUnpackStatus;
+	std::vector<AsciiString> m_sphereActiveStatus;
 	Bool m_onlyOnWater = FALSE;
 	Bool m_followTerrain = TRUE;        ///< (2026-10-29, a line) its front's SweepFX on the ground (else at the start's height)
 	const WeaponTemplate *m_sweepWeapon = nullptr;
 	const FXList *m_sweepFX = nullptr;
 	WeaponObjectFilter m_filter;
+	WeaponObjectFilter m_blockingFilter; ///< Uprising LinearDamageUpdate BlockingObjectFilter (0x7C8010)
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
 
@@ -87,12 +103,16 @@ public:
 	/// starts the sweep of the object's first sweep module of that shape whose statuses fit (the ActivateSweep effect):
 	/// towards `at` (a line), for `lifetime` frames
 	static void activate(Object *shooter, Bool circle, const Coord3D *at, UnsignedInt lifetime);
+	/// Uprising SweepingLaserStateModule (0x7CE640): starts matching LaserId sweep with SweepWeapon for lifetime frames
+	static void activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime);
 
+	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
 
 private:
 	Bool statusesFit() const;
 	void start(const Coord3D *at, UnsignedInt lifetime);
+	void startLaser(const Coord3D &target, UnsignedInt lifetime);
 	void hit(Object *victim);
 	void playRing(Real radius) const;
 	/// (2026-10-29) a line's SweepFX at its front now (the Dolphin's sonar wave going out to the target)
@@ -100,10 +120,12 @@ private:
 	static Bool sweepFXOld();
 
 	Bool m_active;
+	Bool m_sphereUnpacked = FALSE;
 	Coord3D m_origin;
-	Coord3D m_dir;                      ///< (a line) unit, on the ground plane
+	Coord3D m_dir;                      ///< (a line) unit, on the ground plane; (a laser sweep) sweep end point
 	UnsignedInt m_startFrame;
 	UnsignedInt m_endFrame;
+	UnsignedInt m_lastLaserFireFrame = ~0u;
 	Real m_done;                        ///< how far it has gone (the front, the ring's radius)
 	std::vector<ObjectID> m_hit;
 };

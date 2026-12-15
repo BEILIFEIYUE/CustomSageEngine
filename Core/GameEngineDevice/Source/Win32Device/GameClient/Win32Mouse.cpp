@@ -398,27 +398,33 @@ void Win32Mouse::initCursorResources()
 					}
 				}
 
-				// OpenCNC (R10.1): Red Alert 3's cursors are loose files in its Data\Data\Cursors (Data\Cursors from its
-				// Data folder, where it runs)
-				if (!loaded && TheGlobalData->m_ra3Only && TheGlobalData->m_ra3GameDir.isNotEmpty())
+				// OpenCNC (R10.1): Red Alert 3's and Uprising's cursors are loose files in Data\Data\Cursors (Data\Cursors
+				// from the Data folder, where the retail executable runs)
+				if (!loaded && TheGlobalData->m_ra3Only)
 				{
-					for (const char *folder : { "\\Data\\Data\\Cursors\\", "\\Data\\Cursors\\" })
+					const AsciiString *gameDirs[] = { &TheGlobalData->m_ra3GameDir, &TheGlobalData->m_rauGameDir };
+					for (const AsciiString *gameDir : gameDirs)
 					{
-						AsciiString fname;
-						if (m_cursorInfo[cursor].numDirections > 1)
-							fname.format("%s%s%s%d.ani", TheGlobalData->m_ra3GameDir.str(), folder, m_cursorInfo[cursor].textureName.str(), direction);
-						else
-							fname.format("%s%s%s.ani", TheGlobalData->m_ra3GameDir.str(), folder, m_cursorInfo[cursor].textureName.str());
-						char path[_MAX_PATH];
-						strlcpy(path, fname.str(), ARRAY_SIZE(path));
-						for (char *c = path; *c; ++c)
-							if (*c == '/')
-								*c = '\\';
-						if (TheLocalFileSystem->doesFileExist(path))
+						if (loaded || gameDir->isEmpty())
+							continue;
+						for (const char *folder : { "\\Data\\Data\\Cursors\\", "\\Data\\Cursors\\" })
 						{
-							cursorResources[cursor][direction] = LoadCursorFromFile(path);
-							loaded = cursorResources[cursor][direction] != nullptr;
-							break;
+							AsciiString fname;
+							if (m_cursorInfo[cursor].numDirections > 1)
+								fname.format("%s%s%s%d.ani", gameDir->str(), folder, m_cursorInfo[cursor].textureName.str(), direction);
+							else
+								fname.format("%s%s%s.ani", gameDir->str(), folder, m_cursorInfo[cursor].textureName.str());
+							char path[_MAX_PATH];
+							strlcpy(path, fname.str(), ARRAY_SIZE(path));
+							for (char *c = path; *c; ++c)
+								if (*c == '/')
+									*c = '\\';
+							if (TheLocalFileSystem->doesFileExist(path))
+							{
+								cursorResources[cursor][direction] = LoadCursorFromFile(path);
+								loaded = cursorResources[cursor][direction] != nullptr;
+								break;
+							}
 						}
 					}
 				}

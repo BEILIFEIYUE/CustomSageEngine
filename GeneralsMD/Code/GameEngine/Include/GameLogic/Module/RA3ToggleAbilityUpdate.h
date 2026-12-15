@@ -73,6 +73,7 @@ public:
 		UnsignedInt ra3SwitchFrames = 15; ///< its UpdatePeriod's frames (truncated)
 		Bool ra3WakeLoseHealth = FALSE;   ///< its list names the LoseHealthUpdate
 		AsciiString ra3AIModule;          ///< (rules 4, E168 12-06, FIRSTMODULE) AIMODULE:<tag>, its AI module (AIUpdateModuleId), empty none
+		AsciiString activeGeometry;       ///< Uprising <ActiveGeometry>: GEOMETRY:<shapeName>
 	};
 
 	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
@@ -82,6 +83,7 @@ public:
 	UnsignedInt m_packFrames = 0;     ///< back to the first
 	Bool m_reconstitute = FALSE;      ///< (test11b T3 / T4) Options RECONSTITUTE_STORED_COMMAND: the unit's command again after a switch (giveCommandBack)
 	Bool m_handOver = FALSE;          ///< (S-A4) a state with its own AI module (AIUpdateModuleId): the command handed over at the switch
+	Bool m_forceIdleAfterToggle = FALSE; ///< Uprising ForceIdleAfterToggle (0x7D4590): active AI forced idle on switch
 	Bool m_ra3ReloadAll = TRUE;       ///< (rules 4, E145 12-04, BHR-1) ReloadAllWeaponsOnToggle (RA3ReloadAllOnToggle): a switch reloads its weapons
 	Int m_ra3TriggerModFrames = -1;  ///< (rules 4, E188 / E194 12-07, R48B-8) RA3TriggerModifierFrames: the trigger modifier's frames (-1: its own)
 	/// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4), 78B830 / 79A980) RA3ReloadEntry

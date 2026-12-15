@@ -110,6 +110,8 @@ void parseState(INI *ini, void *, void *store, const void *)
 		}
 		else if (strnicmp(token, "AIMODULE:", 9) == 0)
 			st.ra3AIModule = token + 9;	// (rules 4, E168 12-06, FIRSTMODULE)
+		else if (strnicmp(token, "GEOMETRY:", 9) == 0)
+			st.activeGeometry = token + 9;
 		else if (stricmp(token, "WAKE:LOSEHEALTH") == 0)
 			st.ra3WakeLoseHealth = TRUE;	// (E153 12-05, package 9 Kirov: BHR-5)
 		else if (strnicmp(token, "LOCOMOTOR:", 10) == 0)
@@ -138,6 +140,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "PackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_packFrames) },
 		{ "ReconstituteStoredCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_reconstitute) },
 		{ "HandOverCommand", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_handOver) },	// (S-A4)
+		{ "ForceIdleAfterToggle", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_forceIdleAfterToggle) },
 		{ "RA3ReloadAllOnToggle", INI::parseBool, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3ReloadAll) },	// (E145 12-04, BHR-1)
 		{ "RA3TriggerModifierFrames", INI::parseInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3TriggerModFrames) },	// (E188 / E194 12-07, R48B-8)
 		{ "RA3ReloadEntry", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_ra3ReloadEntries) },	// (E228 12-11, L3)
@@ -262,6 +265,11 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 		else
 			obj->clearArmorSetFlag((ArmorSetType)st.armorSet);
 	}
+	if (on && st.activeGeometry.isNotEmpty() && TheNameKeyGenerator)
+	{
+		const Int gk = (Int)TheNameKeyGenerator->nameToKey(st.activeGeometry);
+		obj->setGeometryInfo(obj->getTemplate()->getTemplateGeometryInfo().filteredRA3ByName(gk));
+	}
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 7CB660, E1 + E2) a switch to another AI module (switchTo): leaving, the old module takes
 	// the new state's set (7CB769), not woken (it goes to sleep); entering, after the statuses, conditions and armor, the object is
 	// handed over (AIUpdateInterface::ra3SwapTo: 7AF220 and the tail's set; the new module awake from the next frame, not woken now)
@@ -275,7 +283,11 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 					ai->chooseLocomotorSet((LocomotorSetType)swapSet);
 			}
 			else
+			{
 				ai->ra3SwapTo(swapTo, st.locomotorSet);
+				if (getRA3ToggleAbilityUpdateModuleData()->m_forceIdleAfterToggle)
+					RA3Orders::aiIdle(swapTo, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+			}
 		}
 	}
 	else if (st.locomotorSet >= 0)
@@ -462,9 +474,10 @@ Bool RA3ToggleAbilityUpdate::ra3FlowPress( const SpecialPowerTemplate *sp )
 			if (!ai->ra3LocomotorSetWorksHere((LocomotorSetType)nextSet))
 				return FALSE;
 	// (S-A4) handed over at the switch: one with no unpacking or packing time (the Sea-wing's)
-	const Bool handOver = d->m_handOver && AIUpdateInterface::ra3GiveBackNowOn() && d->m_unpackFrames == 0 && d->m_packFrames == 0;
+	const Bool handOver = !d->m_forceIdleAfterToggle && d->m_handOver && AIUpdateInterface::ra3GiveBackNowOn() &&
+	                      d->m_unpackFrames == 0 && d->m_packFrames == 0;
 	AIUpdateInterface *ai = obj->getAI();
-	if (ai != nullptr && ra3KeepsOrder(d) && !handOver)
+	if (ai != nullptr && !d->m_forceIdleAfterToggle && ra3KeepsOrder(d) && !handOver)
 		ai->ra3StoreCommand();
 	const Bool in96 = ai != nullptr && !obj->isEffectivelyDead() && obj->getContainedBy() == nullptr && !ra3CommandsKeptNow(obj, ai) &&
 	  RA3Orders::aiDoSpecialPower(ai, RA3Orders::ORIGIN_ABILITY, sp->getID(), nullptr, CMD_FROM_AI);
@@ -532,6 +545,12 @@ void RA3ToggleAbilityUpdate::ra3FlowDone( Bool handOver, Bool atPress )
 	if (m_ra3Swapped)
 		return;
 	AIUpdateInterface *ai = obj->getAI();
+	if (d->m_forceIdleAfterToggle)
+	{
+		if (ai != nullptr)
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		return;
+	}
 	if (handOver && ai != nullptr)
 	{
 		ai->ra3HandOverCommand();	// (S-A4: 7AF220)

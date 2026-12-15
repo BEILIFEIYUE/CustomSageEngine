@@ -259,12 +259,14 @@ File*		FileSystem::openFile( const Char *filename, Int access, size_t bufferSize
 		file = TheArchiveFileSystem->openFile( filename, 0, instance );
 	}
 
-	// OpenCNC: a Red Alert 3 sound named like a WAV file (Common/SageAssetManager.h); only asked
+	// OpenCNC: a Red Alert 3 / Uprising sound named like a WAV file (Common/SageAssetManager.h); only asked
 	// when no real file has that name
 	Bool virtualFile = FALSE;
 	if ( file == nullptr && instance == 0 && TheSageAssetManager != nullptr )
 	{
 		file = TheSageAssetManager->openAudioFile( filename );
+		if ( file == nullptr && TheRauAssetManager != nullptr )
+			file = TheRauAssetManager->openAudioFile( filename );
 		virtualFile = file != nullptr;
 	}
 

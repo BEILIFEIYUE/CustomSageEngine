@@ -295,11 +295,25 @@ VideoStreamInterface*	FFmpegVideoPlayer::open( AsciiString movieTitle )
 
 VideoStreamInterface* FFmpegVideoPlayer::openRA3Movie( const AsciiString &movieTitle )
 {
-	if ( TheGlobalData->m_ra3GameDir.isEmpty() || movieTitle.isEmpty() )
+	if ( movieTitle.isEmpty() || (TheGlobalData->m_ra3GameDir.isEmpty() && TheGlobalData->m_rauGameDir.isEmpty()) )
 		return nullptr;
-	char videoPath[ _MAX_PATH ];
-	snprintf( videoPath, ARRAY_SIZE(videoPath), "%s\\Data\\Movies\\%s.vp6", TheGlobalData->m_ra3GameDir.str(), movieTitle.str() );
-	File* video = TheFileSystem->openFile( videoPath, File::READ | File::BINARY );
+	char videoPath[ _MAX_PATH ] = "";
+	File* video = nullptr;
+	const AsciiString *gameDirs[] = { &TheGlobalData->m_ra3GameDir, &TheGlobalData->m_rauGameDir };
+	for ( const AsciiString *gameDir : gameDirs )
+	{
+		if ( gameDir->isEmpty() )
+			continue;
+		snprintf( videoPath, ARRAY_SIZE(videoPath), "%s\\Data\\Movies\\%s.vp6", gameDir->str(), movieTitle.str() );
+		video = TheFileSystem->openFile( videoPath, File::READ | File::BINARY );
+		if ( video != nullptr )
+			break;
+	}
+	if ( video == nullptr )
+	{
+		snprintf( videoPath, ARRAY_SIZE(videoPath), "data\\movies\\%s.vp6", movieTitle.str() );
+		video = TheFileSystem->openFile( videoPath, File::READ | File::BINARY );
+	}
 	if ( video == nullptr )
 		return nullptr;
 	char soundPath[ _MAX_PATH ];

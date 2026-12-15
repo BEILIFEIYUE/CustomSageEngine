@@ -1929,7 +1929,7 @@ const Template *findTemplate(uint32_t instanceId)
 	auto it = g.templates.find(instanceId);
 	if (it != g.templates.end())
 		return it->second.get();
-	const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("FXParticleSystemTemplate"), instanceId) : nullptr;
+	const Sage::Asset *a = SageAssetManager::findAny(Sage::hash("FXParticleSystemTemplate"), instanceId);
 	std::unique_ptr<Template> t;
 	if (a)
 	{
@@ -2077,7 +2077,7 @@ const Sage::Asset *referenced(const Sage::Asset &a, uint32_t slot, const char *t
 	if (const Sage::Asset *r = a.reference(slot))
 		return r;
 	const uint32_t h = u32(a, slot);
-	return h && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash(type), h) : nullptr;
+	return h ? SageAssetManager::findAny(Sage::hash(type), h) : nullptr;
 }
 
 void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &where, const float *target)
@@ -2236,7 +2236,7 @@ static void decalNugget(const Sage::TokenObject &n, const RA3Render::Xform &wher
 
 void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, const float *target)
 {
-	const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("FXList"), fxListId) : nullptr;
+	const Sage::Asset *a = SageAssetManager::findAny(Sage::hash("FXList"), fxListId);
 	if (!a || !a->data || a->size < 28 || depth > 4)
 		return;
 	static const uint32_t PARTICLES = Sage::hash("ParticleSystemFXNugget"), SOUND = Sage::hash("SoundFXNugget"),

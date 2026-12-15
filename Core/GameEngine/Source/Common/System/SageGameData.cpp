@@ -219,6 +219,13 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		{"Civilian", "FactionCivilian", "Civilian"},
 		{"Observer", "FactionObserver", "Observer"},
 	};
+	static const Faction dualRauFactions[] = {
+		{"Allies", "FactionRAUAllies", "RAUAllies"},
+		{"Soviet", "FactionRAUSoviet", "RAUSoviet"},
+		{"Japan", "FactionRAUJapan", "RAUJapan"},
+		{nullptr, nullptr, nullptr},
+		{nullptr, nullptr, nullptr},
+	};
 	// (0.2.7) Tiberian Twilight's PlayerTemplates (Alien is not playable there)
 	static const Faction cc4Factions[] = {
 		{"GDI", "FactionGDI", "GDI"},
@@ -228,7 +235,8 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		{"Observer", "FactionObserver", "Observer"},
 	};
 	const bool cc4 = currentGame() == Game::TiberianTwilight;
-	const Faction (&factions)[5] = cc4 ? cc4Factions : ra3Factions;
+	const bool dualRau = isDualRauMode() && currentGame() == Game::Uprising;
+	const Faction (&factions)[5] = cc4 ? cc4Factions : (dualRau ? dualRauFactions : ra3Factions);
 	unsigned startMoney = 0;
 
 	// --- (R6.7) the secret protocols: PlayerTech (TechPointsRequired; TechDependency, a list of PlayerTechRefs) as the
@@ -290,6 +298,8 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 	{
 		if (playerTemplateIni)
 			break;   // (the factions of Command & Conquer 3 and Kane's Wrath: below)
+		if (!f.ra3)
+			continue;
 		const Asset *pa = db.find("PlayerTemplate", f.ra3);
 		const TokenObject pt = view(pa);
 		if (!pt.isStructure())
@@ -421,7 +431,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 					{
 						const uint32_t id = refId(ra, field, "AttributeModifier");
 						const Asset *am = id && find ? find("AttributeModifier", id) : nullptr;
-						return am ? am->instanceName() : "-";
+						return am ? modifierName(am->instanceName()) : "-";
 					};
 					s += "  RA3ThreatEffects = " + modifier("YellowAreaEffect") + " " + modifier("OrangeAreaEffect") + " " +
 					     modifier("RedAreaEffect") + "\n";

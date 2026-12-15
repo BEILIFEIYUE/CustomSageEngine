@@ -63,10 +63,10 @@ const int ROOT_TYPE_COUNT = sizeof(ROOT_TYPES) / sizeof(ROOT_TYPES[0]);
 
 const Sage::XmlLayout &layout()
 {
-	// Red Alert 3's and Uprising's AI types as R8.1 compiled them; the other games' (Command & Conquer 3, Kane's Wrath,
-	// Tiberian Twilight: other layouts) from the game's own compiled layout (Common/SageXmlView.h structLayout)
+	// Red Alert 3's AI types as R8.1 compiled them; the other games' (Uprising, Command & Conquer 3, Kane's Wrath,
+	// Tiberian Twilight: other layouts / enum tables) from the game's own compiled layout (Common/SageXmlView.h structLayout)
 	const Sage::Game game = Sage::currentGame();
-	if (game != Sage::Game::RedAlert3 && game != Sage::Game::Uprising)
+	if (game != Sage::Game::RedAlert3)
 		if (const Sage::XmlLayout *own = Sage::structLayout(game))
 			return *own;
 	return RA3AILayout::s_layout;
@@ -77,9 +77,10 @@ namespace
 
 const Sage::Asset *newest(const Sage::Asset *listed)
 {
-	if (!TheSageAssetManager || !listed)
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr || !listed)
 		return nullptr;
-	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	Sage::AssetDatabase &db = mgr->database();
 	const Sage::Asset *a = db.find(listed->typeId, listed->instanceId);
 	if (a && !db.ensureData(a))
 		return nullptr;
@@ -90,9 +91,10 @@ const Sage::Asset *newest(const Sage::Asset *listed)
 
 Sage::XmlView find(const char *type, UnsignedInt instanceId)
 {
-	if (!TheSageAssetManager)
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
 		return Sage::XmlView();
-	return Sage::XmlView::of(newest(TheSageAssetManager->find(Sage::hash(type), instanceId)), layout());
+	return Sage::XmlView::of(newest(mgr->find(Sage::hash(type), instanceId)), layout());
 }
 
 Sage::XmlView find(const char *type, const char *name)
@@ -103,9 +105,10 @@ Sage::XmlView find(const char *type, const char *name)
 std::vector<Sage::XmlView> all(const char *type)
 {
 	std::vector<Sage::XmlView> out;
-	if (!TheSageAssetManager)
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
 		return out;
-	for (const Sage::Asset *listed : TheSageAssetManager->database().all(Sage::hash(type)))
+	for (const Sage::Asset *listed : mgr->database().all(Sage::hash(type)))
 	{
 		Sage::XmlView v = Sage::XmlView::of(newest(listed), layout());
 		if (v.valid())
@@ -123,11 +126,12 @@ std::vector<Sage::XmlView> all(const char *type)
 
 Int dump(const char *path)
 {
-	if (!TheSageAssetManager)
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
 		return -1;
 	// names for the ids (instance ids: of any asset loaded)
 	std::unordered_map<UnsignedInt, const char *> names;
-	for (const Sage::AssetStream *s : TheSageAssetManager->database().streams())
+	for (const Sage::AssetStream *s : mgr->database().streams())
 		for (size_t i = 0; i < s->getAssetCount(); ++i)
 		{
 			const Sage::Asset &a = s->getAsset(i);
@@ -239,10 +243,14 @@ struct Compiled
 	std::map<const ThingTemplate *, DamageTracking> tracking;    ///< (E132 12-01) damageTrackingOf
 	std::map<const ThingTemplate *, SkAIInfo> skai;    ///< (E152 12-05) skaiOf
 };
+Compiled (&compiledAll())[2]
+{
+	static Compiled c[2];
+	return c;
+}
 Compiled &compiled()
 {
-	static Compiled c;
-	return c;
+	return compiledAll()[SageAssetManager::activeIsRau() ? 1 : 0];
 }
 
 /// a flag set's bits (by the data's numbering) as the names the layout has for them
@@ -403,13 +411,14 @@ RA3Kinds ra3KindsOf(const Sage::XmlView &v, const char *field)
 }
 const ThingTemplate *thingOf(UnsignedInt instanceId)
 {
-	if (!instanceId || !TheSageAssetManager || !TheThingFactory)
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!instanceId || !mgr || !TheThingFactory)
 		return nullptr;
 	Compiled &c = compiled();
 	auto it = c.things.find(instanceId);
 	if (it != c.things.end())
 		return it->second;
-	const Sage::Asset *a = TheSageAssetManager->find(Sage::hash("GameObject"), instanceId);
+	const Sage::Asset *a = mgr->find(Sage::hash("GameObject"), instanceId);
 	// (0.5: the engine's name of the game's object, Common/SageGame.h)
 	const ThingTemplate *t = a ? TheThingFactory->findTemplate(AsciiString(Sage::objectName(a->instanceName()).c_str()), FALSE) : nullptr;
 	c.things[instanceId] = t;
@@ -418,13 +427,14 @@ const ThingTemplate *thingOf(UnsignedInt instanceId)
 
 const UpgradeTemplate *upgradeOf(UnsignedInt instanceId)
 {
-	if (!instanceId || !TheSageAssetManager || !TheUpgradeCenter)
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!instanceId || !mgr || !TheUpgradeCenter)
 		return nullptr;
 	Compiled &c = compiled();
 	auto it = c.upgrades.find(instanceId);
 	if (it != c.upgrades.end())
 		return it->second;
-	const Sage::Asset *a = TheSageAssetManager->find(Sage::hash("UpgradeTemplate"), instanceId);
+	const Sage::Asset *a = mgr->find(Sage::hash("UpgradeTemplate"), instanceId);
 	AsciiString name;
 	if (a)
 		name.format("%s%s", Sage::definitionPrefix().c_str(), a->instanceName());
@@ -665,7 +675,8 @@ UnsignedInt tokenRefId(const Sage::TokenObject &o, const char *field, const char
 const Sage::Asset *tokenRef(const Sage::TokenObject &o, const char *field, const char *type)
 {
 	const UnsignedInt id = tokenRefId(o, field, type);
-	return id && TheSageAssetManager ? newest(TheSageAssetManager->find(Sage::hash(type), id)) : nullptr;
+	SageAssetManager *mgr = SageAssetManager::active();
+	return id && mgr ? newest(mgr->find(Sage::hash(type), id)) : nullptr;
 }
 
 /// (R8.6) a weapon (the engine's name: RA3_<its name>)
@@ -1007,8 +1018,10 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 
 std::vector<const Sage::Asset *> skirmishPersonalities(const char *side)
 {
+	Sage::ScopedGame sg(Sage::isDualRauSide(side) ? Sage::Game::Uprising : (TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame()));
+	const char *baseSide = Sage::baseSideName(side);
 	std::vector<const Sage::Asset *> out;
-	const UnsignedInt sideId = Sage::instanceHash(side ? side : "");
+	const UnsignedInt sideId = Sage::instanceHash(baseSide ? baseSide : "");
 	for (const Sage::XmlView &v : all("AIPersonalityDefinition"))
 	{
 		if (!v.boolean("SkirmishPersonality"))
@@ -1025,8 +1038,10 @@ std::vector<const Sage::Asset *> skirmishPersonalities(const char *side)
 
 const Sage::Asset *personalityForSide(const Sage::Asset *asset, const char *side)
 {
+	Sage::ScopedGame sg(Sage::isDualRauSide(side) ? Sage::Game::Uprising : (TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame()));
+	const char *baseSide = Sage::baseSideName(side);
 	Sage::XmlView v = Sage::XmlView::of(asset, layout());
-	const UnsignedInt sideId = Sage::instanceHash(side ? side : "");
+	const UnsignedInt sideId = Sage::instanceHash(baseSide ? baseSide : "");
 	for (const Sage::XmlView &m : v.list("PersonalityMap"))
 		if (m.id("Side") == sideId)
 			if (const Sage::Asset *p = m.ref("Personality"))
@@ -1036,13 +1051,15 @@ const Sage::Asset *personalityForSide(const Sage::Asset *asset, const char *side
 
 const Army *army(const char *side)
 {
+	Sage::ScopedGame sg(Sage::isDualRauSide(side) ? Sage::Game::Uprising : (TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame()));
 	Compiled &c = compiled();
 	const std::string key = side ? side : "";
 	auto it = c.armies.find(key);
 	if (it != c.armies.end())
 		return it->second.get();
 	std::unique_ptr<Army> a;
-	const std::string want = "PlayerTemplate:" + key;
+	const char *baseSide = Sage::baseSideName(side);
+	const std::string want = std::string("PlayerTemplate:") + (baseSide ? baseSide : "");
 	for (const Sage::XmlView &v : all("ArmyDefinition"))
 	{
 		if (_stricmp(v.string("Side").c_str(), want.c_str()) != 0)
@@ -1081,9 +1098,13 @@ Bool targetStatusesTake(const TargetDef &def, const Object *o)
 Bool targetStatusesTake(const char *heuristic, const Object *o, Bool &known)
 {
 	known = FALSE;
-	if (heuristic == nullptr || o == nullptr || !TheSageAssetManager)
+	if (heuristic == nullptr || o == nullptr)
 		return FALSE;
-	const TargetDef *def = targetOf(newest(TheSageAssetManager->find("AITargetingHeuristic", heuristic)));
+	Sage::ScopedGame sg(o->getTemplate() ? SageAssetManager::gameForEngineName(o->getTemplate()->getName().str()) : Sage::currentGame());
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
+		return FALSE;
+	const TargetDef *def = targetOf(newest(mgr->find("AITargetingHeuristic", heuristic)));
 	if (def == nullptr)
 		return FALSE;
 	known = TRUE;
@@ -1167,7 +1188,11 @@ const MicroDef *microOf(const Sage::Asset *asset)
 const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 {
 	static const std::vector<AbilityDef> none;
-	if (!t || !TheSageAssetManager)
+	if (!t)
+		return none;
+	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(t->getName().str()));
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
 		return none;
 	Compiled &c = compiled();
 	auto it = c.abilities.find(t);
@@ -1176,8 +1201,8 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 	std::vector<AbilityDef> &out = c.abilities[t];
 	// (RA3_AI_ABILITIES=1: what is found, to stderr)
 	static const bool tell = getenv("RA3_AI_ABILITIES") != nullptr;
-	// its Red Alert 3 GameObject: its command set, its toggles' states
-	const Sage::Asset *go = newest(TheSageAssetManager->find("GameObject", t->getName().str()));
+	// its Red Alert 3 / Uprising GameObject: its command set, its toggles' states
+	const Sage::Asset *go = newest(mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str()));
 	if (!go || !go->data)
 	{
 		if (tell)
@@ -1199,7 +1224,7 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 	const std::vector<Sage::TokenObject> behaviors = root.list("Behaviors");
 	for (uint32_t id : sv.ids("Cmd"))
 	{
-		const Sage::Asset *cmd = newest(TheSageAssetManager->find(Sage::hash("LogicCommand"), id));
+		const Sage::Asset *cmd = newest(mgr->find(Sage::hash("LogicCommand"), id));
 		const Sage::XmlView cv = cmd ? Sage::XmlView::of(cmd, layout()) : Sage::XmlView();
 		const Sage::XmlView info = cv.valid() ? cv.child("AISpecialPowerInfo") : Sage::XmlView();
 		const Sage::Asset *sp = cv.valid() ? cv.ref("SpecialPower") : nullptr;
@@ -1429,14 +1454,18 @@ Bool informTargetNew()
 const DamageTracking &damageTrackingOf(const ThingTemplate *t)
 {
 	static const DamageTracking none;
-	if (!t || !TheSageAssetManager)
+	if (!t)
+		return none;
+	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(t->getName().str()));
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
 		return none;
 	Compiled &c = compiled();
 	auto it = c.tracking.find(t);
 	if (it != c.tracking.end())
 		return it->second;
 	DamageTracking &d = c.tracking[t];
-	const Sage::Asset *go = newest(TheSageAssetManager->find("GameObject", t->getName().str()));
+	const Sage::Asset *go = newest(mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str()));
 	if (!go || !go->data)
 		return d;
 	for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
@@ -1459,14 +1488,18 @@ const DamageTracking &damageTrackingOf(const ThingTemplate *t)
 const SkAIInfo &skaiOf(const ThingTemplate *t)
 {
 	static const SkAIInfo none;
-	if (!t || !TheSageAssetManager)
+	if (!t)
+		return none;
+	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(t->getName().str()));
+	SageAssetManager *mgr = SageAssetManager::active();
+	if (!mgr)
 		return none;
 	Compiled &c = compiled();
 	auto it = c.skai.find(t);
 	if (it != c.skai.end())
 		return it->second;
 	SkAIInfo &s = c.skai[t];
-	const Sage::Asset *go = newest(TheSageAssetManager->find("GameObject", t->getName().str()));
+	const Sage::Asset *go = newest(mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str()));
 	if (!go || !go->data)
 		return s;
 	const Sage::TokenObject info = Sage::TokenObject::root(*go).object("SkirmishAIInformation");
@@ -1562,19 +1595,21 @@ UnsignedInt dataGeneration()
 void resetData()
 {
 	++g_generation;
-	Compiled &c = compiled();
-	c.armies.clear();
-	c.things.clear();
-	c.upgrades.clear();
-	c.states.clear();
-	c.targets.clear();
-	c.micros.clear();
-	c.abilities.clear();
-	c.tracking.clear();    // (E132 12-01)
-	c.skai.clear();    // (E152 12-05)
+	for (Compiled &c : compiledAll())
+	{
+		c.armies.clear();
+		c.things.clear();
+		c.upgrades.clear();
+		c.states.clear();
+		c.targets.clear();
+		c.micros.clear();
+		c.abilities.clear();
+		c.tracking.clear();    // (E132 12-01)
+		c.skai.clear();    // (E152 12-05)
+		c.personalities.clear();
+	}
 	g_tracked.clear();
 	g_trackedSweep = 0;
-	c.personalities.clear();
 }
 
 } // namespace RA3AI

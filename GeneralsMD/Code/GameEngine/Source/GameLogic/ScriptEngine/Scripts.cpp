@@ -1337,7 +1337,13 @@ Script *Script::ParseScript(DataChunkInput &file, unsigned short version)
 	pScript->m_hard = file.readByte();
 	pScript->m_isSubroutine = file.readByte();
 	if (version>=K_SCRIPT_DATA_VERSION_2) {
-		pScript->m_delayEvaluationSeconds = file.readInt();
+		if (version >= 6) {
+			// OpenCNC (Uprising Script v6, 0x59FA30): evaluation delay is stored as a 32-bit float in seconds
+			const Real delaySec = file.readReal();
+			pScript->m_delayEvaluationSeconds = delaySec > 0.0f ? REAL_TO_INT_FLOOR(delaySec + 0.5f) : 0;
+		} else {
+			pScript->m_delayEvaluationSeconds = file.readInt();
+		}
 	}
 	if (version >= 4) {
 		// OpenCNC (T1): Red Alert 3 Script v4: sequential flag + 6 header bytes, sequential target unit name, difficulty string ("X" / "ALL")
@@ -1346,6 +1352,11 @@ Script *Script::ParseScript(DataChunkInput &file, unsigned short version)
 			file.readByte();
 		pScript->m_ra3SequentialUnit = file.readAsciiString();
 		/* AsciiString difficultyStr = */ file.readAsciiString();
+	}
+	if (version >= 5) {
+		// OpenCNC (Script v5/v6, 0x59FA6B): extra int32 + AsciiString before OrCondition / ScriptAction sub-chunks
+		/* Int v5Field = */ file.readInt();
+		/* AsciiString v5Str = */ file.readAsciiString();
 	}
 	file.registerParser( "OrCondition", "Script", OrCondition::ParseOrConditionDataChunk );
 	file.registerParser( "ScriptAction",  "Script", ScriptAction::ParseActionDataChunk );

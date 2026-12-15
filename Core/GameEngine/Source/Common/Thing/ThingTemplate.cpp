@@ -142,7 +142,8 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"CAN_CAPTURE",	// (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
 	"EXPANSION_UNIT",	// (the exit package, R37-26') 7B6A00's gate: the exit path only while the AI is idle
 	"ORE_NODE",	// (the miner package 2, M2) 696E40's: a miner leaving its factory passes its structure cells
-	"LIMITED_PRODUCTION_AIRCRAFT", nullptr };	// (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
+	"LIMITED_PRODUCTION_AIRCRAFT",	// (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
+	"PATH_THROUGH_ENEMY_VEHICLES", nullptr };
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =
@@ -299,6 +300,8 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3CrushAllies",			INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3CrushAllies ) },
 	{ "RA3CrushWeapon",			INI::parseWeaponTemplate,				nullptr, offsetof( ThingTemplate, m_ra3CrushWeapon ) },
 	{ "RA3CrushWhileStationary",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushWhileStationary ) },
+	{ "RA3CannotCrushTarget",	INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3CannotCrushTarget ) },
+	{ "RA3CrushAircraftWhileStationary", INI::parseBool,				nullptr, offsetof( ThingTemplate, m_ra3CrushAircraftWhileStationary ) },
 	{ "RA3MinCrushVelocity",	INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3MinCrushVelocity ) },
 	{ "RA3Eva",								ThingTemplate::parseRA3Eva,					nullptr, 0 },
 	{ "RA3QueueType",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3QueueType ) },
@@ -1205,6 +1208,8 @@ ThingTemplate::ThingTemplate() :
 	m_ra3CrushAllies = FALSE;
 	m_ra3CrushWeapon = nullptr;
 	m_ra3CrushWhileStationary = FALSE;
+	m_ra3CannotCrushTarget = FALSE;
+	m_ra3CrushAircraftWhileStationary = FALSE;
 	m_ra3MinCrushVelocity = 0.01f;	// (the XSD's default, 1 %)
 	m_ra3KindOfExtra = 0;
 	m_hasRA3KindOf = FALSE;	// (base package 2a M-09) no RA3KindOf line (yet)
@@ -1405,13 +1410,29 @@ void ThingTemplate::parseRA3ExtraCrush( INI* ini, void *instance, void * /*store
 	RA3ExtraCrush e;
 	e.crusher = (UnsignedByte)INI::scanInt(ini->getNextToken());
 	e.crushable = (UnsignedByte)INI::scanInt(ini->getNextToken());
+	Bool inFilter = FALSE;
+	std::string filterText;
 	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
 	{
+		if (strcmp(token, "|") == 0)
+		{
+			inFilter = TRUE;
+			continue;
+		}
+		if (inFilter)
+		{
+			if (!filterText.empty())
+				filterText += ' ';
+			filterText += token;
+			continue;
+		}
 		const Int bit = ModelConditionFlags::getSingleBitFromName(token);
 		if (bit >= 0)
 			e.conditions.push_back(bit);
 	}
-	if (!e.conditions.empty())
+	if (!filterText.empty())
+		e.filter = filterText.c_str();
+	if (!e.conditions.empty() || e.filter.isNotEmpty())
 		self->m_ra3ExtraCrush.push_back(e);
 }
 
@@ -1486,6 +1507,17 @@ Int ThingTemplate::ra3KindOfBit( const char *name )
 {
 	if (!name)
 		return -1;
+	if (Sage::isRedAlert3Family())
+	{
+		for (const Sage::EnumName *e = Sage::Enums::RedAlert3::KindOfNames; e->name; ++e)
+			if (strcmp(e->name, name) == 0)
+				return e->value;
+		if (strcmp(name, "PRODUCED_FROM_ABOVE") == 0)
+			return 300;
+		if (strcmp(name, "PATH_THROUGH_ENEMY_VEHICLES") == 0)
+			return 301;
+		return -1;
+	}
 	for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
 		if (strcmp(e->name, name) == 0)
 			return e->value;

@@ -42,6 +42,7 @@
 
 #include "Common/AsciiString.h"
 #include "GameLogic/Module/CollideModule.h"
+#include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
@@ -62,6 +63,18 @@ public:
 	std::vector<AsciiString> m_forbiddenStatus;
 	Bool m_ra3Own = FALSE;           ///< OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) RA3Own: an object's own (7A3350's way)
 	Bool m_ra3MustBeMoving = FALSE;  ///< (E213) RA3MustBeMoving: TARGET_MUST_BE_MOVING
+	// Uprising FireWeaponCollide extensions (0x7E8F60)
+	Bool m_onlyWhileMoving = FALSE;  ///< ONLY_WHILE_MOVING: me must be moving
+	Bool m_onlyFrontCollides = FALSE; ///< ONLY_FRONT_COLLIDES: dot(forward, other - me) >= 0
+	Bool m_notWhileAttacking = FALSE; ///< NOT_WHILE_ATTACKING: not while firing/aiming own attack weapon
+	Bool m_checkAimDelta = FALSE;    ///< CHECK_WEAPON_AIM_DELTA: within AcceptableAimDelta of AimDirection
+	Bool m_enemiesOnly = FALSE;      ///< Uprising !COLLIDE_WITH_FRIENDS (0x7E92A2): enemy targets only
+	Bool m_stanceOnlyWhileStationary = FALSE; ///< STANCE_ONLY_FORBIDDEN_WHILE_STATIONARY
+	AsciiString m_forbiddenStance;   ///< ForbiddenStance (e.g. HOLD_FIRE)
+	UnsignedInt m_firingInterval = 0; ///< logic frames between shots
+	Real m_aimDirection = 0.0f;      ///< radians
+	Real m_acceptableAimDelta = 3.14159265f; ///< radians
+	WeaponObjectFilter m_targetFilter;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -85,4 +98,5 @@ protected:
 
 private:
 	Bool m_fired;
+	UnsignedInt m_nextFireFrame = 0;
 };

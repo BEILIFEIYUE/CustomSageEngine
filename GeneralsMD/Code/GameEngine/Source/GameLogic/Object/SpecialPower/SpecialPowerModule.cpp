@@ -637,10 +637,7 @@ static UnsignedInt ra3TriggerFX(const Object *obj, const SpecialPowerTemplate *s
 		return it->second;
 	UnsignedInt fx = 0;
 	// the power's instance id: its name as the game's (the engine's has the definitions' prefix), lower case
-	std::string name = sp->getName().str();
-	const std::string prefix = Sage::definitionPrefix();
-	if (name.size() > prefix.size() && _strnicmp(name.c_str(), prefix.c_str(), prefix.size()) == 0)
-		name = name.substr(prefix.size());
+	std::string name = Sage::stripDefinitionPrefix(sp->getName().str());
 	const uint32_t spId = Sage::instanceHash(name.c_str());
 	// a reference field's instance id (a module's fields are a Tokenized table: a strong reference is an index into the
 	// GameObject's references, a weak one the hash)
@@ -655,7 +652,9 @@ static UnsignedInt ra3TriggerFX(const Object *obj, const SpecialPowerTemplate *s
 			return a.refs[v - 1].instanceId;
 		return v;
 	};
-	const Sage::Asset *go = TheSageAssetManager->find("GameObject", Sage::dataObjectName(obj->getTemplate()->getName().str()).c_str());
+	SageAssetManager *mgr = SageAssetManager::forEngineName(obj->getTemplate()->getName().str());
+	Sage::ScopedGame sg(mgr ? mgr->game() : Sage::currentGame());
+	const Sage::Asset *go = mgr ? mgr->find("GameObject", Sage::dataObjectName(obj->getTemplate()->getName().str()).c_str()) : nullptr;
 	if (go && go->data)
 		for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
 			if (refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate") == spId)

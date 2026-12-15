@@ -147,6 +147,7 @@ public:
 
 	/// opens one archive file and adds its contents to the directory tree (used for RA3 .skudef archives)
 	Bool loadArchive(const Char *filename, Bool overwrite = FALSE);
+	ArchiveFile* findLoadedArchive(const Char *filename) const;
 
 	ArchivedDirectoryInfo* friend_getArchivedDirectoryInfo(const Char* directory);
 

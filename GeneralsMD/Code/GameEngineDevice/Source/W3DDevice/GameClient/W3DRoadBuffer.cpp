@@ -3506,7 +3506,8 @@ void W3DRoadBuffer::setupRA3Roads()
 			break;
 		// Road: BaseAssetType (4 bytes), Texture, NormalTexture (references), RoadWidth,
 		// RoadWidthInTexture, Priority
-		const Sage::Asset *a = TheSageAssetManager->find("Road", o->getName().str());
+		const Sage::Asset *a = SageAssetManager::findAny("Road", o->getName().str(),
+			SageAssetManager::mapManager() == TheRauAssetManager && TheRauAssetManager != nullptr);
 		if (!a || !a->data || a->size < 24)
 		{
 			DEBUG_LOG(("Red Alert 3 road %s: no Road asset", o->getName().str()));

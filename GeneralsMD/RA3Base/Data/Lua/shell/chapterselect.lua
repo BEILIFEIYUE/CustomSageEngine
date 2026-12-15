@@ -20,10 +20,11 @@ local radio = require("cafe.radio")
 
 local chapterselect = {}
 
-local FACTIONS = {
-  { side = "Soviet", holder = "radioButton_soviets", label = "$APT:SOVIETSSHORTNAME" },
-  { side = "Allies", holder = "radioButton_allies", label = "$APT:ALLIESSHORTNAME" },
-  { side = "Japan", holder = "radioButton_japan", label = "$APT:JAPANSHORTNAME" },
+local FACTION_SPECS = {
+  { side = "Soviet", holder = "radioButton_soviets", flag = "flag_soviet", label = "$APT:SOVIETSSHORTNAME" },
+  { side = "Allies", holder = "radioButton_allies", flag = "flag_allies", label = "$APT:ALLIESSHORTNAME" },
+  { side = "Japan", holder = "radioButton_japan", flag = "flag_japan", label = "$APT:JAPANSHORTNAME" },
+  { side = "Yuriko", holder = "radioButton_yuriko", flag = "flag_yuriko", label = "$APT:YURIKOSHORTNAME" },
 }
 
 local DIFFICULTIES = {
@@ -40,9 +41,15 @@ local LIST_FONT = 16
 
 local s = nil
 
+local function pureUprising()
+  return game.uprisingMode and game.uprisingMode() == "pure"
+end
+
 local function normalizeSide(raw)
   local low = tostring(raw or ""):lower()
-  if low:find("allies", 1, true) or low:find("allied", 1, true) then
+  if low:find("yuriko", 1, true) then
+    return "Yuriko"
+  elseif low:find("allies", 1, true) or low:find("allied", 1, true) then
     return "Allies"
   elseif low:find("japan", 1, true) or low:find("empire", 1, true) or low:find("rising", 1, true) then
     return "Japan"
@@ -94,18 +101,18 @@ local function applyMission(index)
 end
 
 local function applyFaction(side, preferredMission)
-  if not s then
+  if not s or #s.factions == 0 then
     return false
   end
   local wanted = normalizeSide(side)
   local tabIdx = 1
-  for i, f in ipairs(FACTIONS) do
+  for i, f in ipairs(s.factions) do
     if f.side == wanted then
       tabIdx = i
       break
     end
   end
-  s.faction = FACTIONS[tabIdx].side
+  s.faction = s.factions[tabIdx].side
   if s.factionGroup and s.factionRadios[tabIdx] and s.factionGroup:checked() ~= s.factionRadios[tabIdx] then
     s.factionGroup:check(s.factionRadios[tabIdx])
   end
@@ -132,6 +139,8 @@ local function applyFaction(side, preferredMission)
       targetMission = s.savedProgress.alliesMission
     elseif s.faction == "Japan" then
       targetMission = s.savedProgress.japanMission
+    elseif s.faction == "Yuriko" then
+      targetMission = s.savedProgress.yurikoMission
     else
       targetMission = s.savedProgress.sovietMission
     end
@@ -183,7 +192,8 @@ function chapterselect.play()
       hasContinue = true,
     })
   end
-  return shell.go("missionbriefing", {
+  local targetScreen = pureUprising() and "objectivesbriefing" or "missionbriefing"
+  return shell.go(targetScreen, {
     faction = s.faction,
     mission = s.mission,
     difficulty = s.difficulty,
@@ -222,6 +232,7 @@ function chapterselect.onShow(screen, args)
     faction = "Soviet",
     mission = 1,
     difficulty = progress.difficulty or "medium",
+    factions = {},
     factionRadios = {},
     diffRadios = {},
     buttons = {},
@@ -230,17 +241,23 @@ function chapterselect.onShow(screen, args)
 
   s.factionGroup = radio.group(function(_, picked)
     for i, r in ipairs(s.factionRadios) do
-      if r == picked then
-        applyFaction(FACTIONS[i].side, 1)
+      if r == picked and s.factions[i] then
+        applyFaction(s.factions[i].side, 1)
         break
       end
     end
   end)
 
-  for i, f in ipairs(FACTIONS) do
+  for _, f in ipairs(FACTION_SPECS) do
+    local flagClip = panel:child(f.flag)
+    if flagClip and flagClip.gotoAndStop then
+      flagClip:gotoAndStop("_unlocked")
+    end
     local holder = panel:child(f.holder)
     if holder then
-      s.factionRadios[i] = s.factionGroup:add(holder, {
+      local idx = #s.factions + 1
+      s.factions[idx] = f
+      s.factionRadios[idx] = s.factionGroup:add(holder, {
         content = "std_mouseradiobutton:ChapterSelectRadioButtonContentClip",
         label = f.label,
       })
@@ -273,10 +290,16 @@ function chapterselect.onShow(screen, args)
 
   local listClip = panel:child("missionList")
   local lp = (listClip and listClip:params()) or {}
+  local isFourTab = (#s.factions >= 4)
+  local listW = isFourTab and math.max(588, tonumber(lp.m_renderWidth) or 0) or LIST_WIDTH
+  local paramEntries = tonumber(lp.m_numEntries) or 0
+  local listEntries = isFourTab and 4 or ((paramEntries >= 4 and paramEntries) or LIST_ENTRIES)
+  local entryH = isFourTab and 24 or ENTRY_HEIGHT
   s.list = listClip and listbox.new(listClip, {
-    columns = { { width = LIST_WIDTH, left = 0, right = 0, fontSize = LIST_FONT } },
-    entryHeight = ENTRY_HEIGHT,
-    entries = tonumber(lp.m_numEntries) or LIST_ENTRIES,
+    columns = { { width = listW, left = 0, right = 0, fontSize = LIST_FONT } },
+    width = isFourTab and listW or nil,
+    entryHeight = entryH,
+    entries = listEntries,
     padding = LIST_PADDING,
     margin = tonumber(lp.m_backgroundMargin) or 3,
     background = lp.m_BgVisible ~= "false",

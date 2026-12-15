@@ -2234,6 +2234,7 @@ Bool Pathfinder::ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLa
 		objID = obj->getID();
 	}
 	const Bool pathThroughInfantry = obj != nullptr && obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY);
+	const Bool pathThroughEnemyVehicles = obj != nullptr && obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES);
 	for (Int i = cellX - iRadius; i < cellX + numCellsAbove; i++) {
 		for (Int j = cellY - iRadius; j < cellY + numCellsAbove; j++) {
 			PathfindCell *cell = getCell(layer, i, j);
@@ -2282,6 +2283,9 @@ Bool Pathfinder::ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLa
 				continue;	// (75CE20 with 2)
 			}
 			if (pathThroughInfantry && unit->isKindOf(KINDOF_INFANTRY)) {
+				continue;
+			}
+			if (pathThroughEnemyVehicles && unit->isKindOf(KINDOF_VEHICLE) && obj->getRelationship(unit) == ENEMIES) {
 				continue;
 			}
 			return false;
@@ -11553,6 +11557,9 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 			continue;
 		if (obj->getRelationship( u ) != ALLIES)
 		{
+			if (mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&
+				u->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( u ) == ENEMIES)
+				continue;
 			// not a friend (6FB8D0 != 2: a neutral too): one I cannot crush (75CD30) is noted (+49); with 0x10 it blocks
 			// unless it is my target or goal object (or holds it)
 			if (!obj->canCrushOrSquish( u, TEST_CRUSH_ONLY ))
@@ -11779,6 +11786,7 @@ Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 	const ThingTemplate *mt = obj->getTemplate();
 	const Bool horde = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
 	const Bool throughInfantry = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
+	const Bool throughEnemyVehicles = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES );
 	const AIGroup *myGroup = const_cast<Object *>( obj )->getGroup();
 	const PathfindLayerEnum layer = obj->getLayer();
 	const Int n = ra3FootprintN( obj );
@@ -11806,6 +11814,8 @@ Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 						if (u == nullptr || u == rideIn)
 							continue;
 						if (throughInfantry && u->isKindOf( KINDOF_INFANTRY ))
+							continue;
+						if (throughEnemyVehicles && u->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( u ) == ENEMIES)
 							continue;
 						if (myGroup != nullptr && u->getGroup() == myGroup)
 							continue;
@@ -15942,6 +15952,7 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	const Bool standNew = ra3G20BestStandOn();
 	const Bool standNewNR = ra3G20BestStandNROn();
 	const Bool standPTI = obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
+	const Bool standPTEV = obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES );
 	auto standClaim = [&]( Int stCi, Int stCj, PathfindLayerEnum stLayer ) -> Bool
 	{
 		for (Int stB = 2 * stCj; stB <= 2 * stCj + 1; ++stB)
@@ -15965,6 +15976,8 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 				if (RA3Push::crushes( obj, stUnit, TRUE ))
 					continue;	// (75CE20 with 2)
 				if (standPTI && stUnit->isKindOf( KINDOF_INFANTRY ))
+					continue;
+				if (standPTEV && stUnit->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( stUnit ) == ENEMIES)
 					continue;
 				return FALSE;
 			}

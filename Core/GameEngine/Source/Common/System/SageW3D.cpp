@@ -39,7 +39,7 @@ struct Reader
 
 	bool has(uint64_t off, uint64_t len)
 	{
-		if (off + len > a.size)
+		if (!a.data || off + len > a.size)
 			ok = false;
 		return ok;
 	}

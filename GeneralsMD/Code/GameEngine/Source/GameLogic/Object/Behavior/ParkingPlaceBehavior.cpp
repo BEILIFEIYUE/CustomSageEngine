@@ -38,6 +38,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
@@ -1094,12 +1095,38 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 	{
 		CRCDEBUG_LOG(("Produced at helipad (door = %d)", exitDoor));
 		DEBUG_ASSERTCRASH(exitDoor == DOOR_NONE_NEEDED, ("Hmm, unlikely"));
+		const Bool producedFromAbove = newObj->getTemplate()->hasRA3KindOfBit(300);
 		Matrix3D mtx;
-		MAYBE_UNUSED Bool boneOk = getObject()->getSingleLogicalBonePosition(helipadBone(), &ppinfo.hangarInternal, &mtx);
-		(void)boneOk;
-
-		DEBUG_ASSERTCRASH(boneOk, ("Could not get bone!"));
-		ppinfo.hangarInternalOrient = mtx.Get_Z_Rotation();
+		Bool boneOk = !producedFromAbove && getObject()->getSingleLogicalBonePosition(helipadBone(), &ppinfo.hangarInternal, &mtx);
+		if (boneOk)
+		{
+			ppinfo.hangarInternalOrient = mtx.Get_Z_Rotation();
+		}
+		else
+		{
+			// Uprising PRODUCED_FROM_ABOVE (canonical RA3 KindOf bit 300, Harbinger Gunship at AlliedAirfield):
+			// spawn airborne directly above the airfield at locomotor PreferredHeight (190) without occupying any pad.
+			ppinfo.hangarInternal = *getObject()->getPosition();
+			ppinfo.hangarInternalOrient = getObject()->getOrientation();
+			if (producedFromAbove)
+			{
+				Real prefHeight = 190.0f;
+				if (AIUpdateInterface *newAi = newObj->getAIUpdateInterface())
+				{
+					newAi->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+					if (const Locomotor *loco = newAi->getCurLocomotor())
+						if (loco->getPreferredHeight() > 0.0f)
+							prefHeight = loco->getPreferredHeight();
+				}
+				const Real gz = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(ppinfo.hangarInternal.x, ppinfo.hangarInternal.y) : ppinfo.hangarInternal.z;
+				ppinfo.hangarInternal.z = gz + prefHeight;
+				newObj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_AIRBORNE_TARGET));
+			}
+			else
+			{
+				DEBUG_ASSERTCRASH(boneOk, ("Could not get bone!"));
+			}
+		}
 		ppinfo.parkingSpace = ppinfo.hangarInternal;
 		ppinfo.parkingOrientation = ppinfo.hangarInternalOrient;
 	}

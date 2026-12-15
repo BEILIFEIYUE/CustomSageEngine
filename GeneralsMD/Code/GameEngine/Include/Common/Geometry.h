@@ -94,6 +94,7 @@ public:
 		Real majorRadius;
 		Real minorRadius;
 		Real x, y, z;
+		Int nameKey = 0;
 	};
 
 private:
@@ -144,6 +145,8 @@ public:
 	/// OpenCNC (P-B PF-08, GEOM_SCALE; R33-11 / R33-15 (4), E1 + E2: 989690) a copy with every shape's offset, radii and
 	/// height (and the engine's fields) times scale, its bounding circle and sphere made again (the shapes kept for the session)
 	GeometryInfo scaledRA3(Real scale) const;
+	/// Uprising ActiveGeometry (0x7D4480): copy keeping unnamed shapes and shapes matching activeNameKey
+	GeometryInfo filteredRA3ByName(Int activeNameKey) const;
 
 	GeometryInfo(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius)
 	{

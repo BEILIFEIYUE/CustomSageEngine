@@ -111,10 +111,11 @@ struct Region
 /// the atlas region of a texture of the loaded map(s)
 bool findRegion(const char *name, Region &out)
 {
-	if (!TheSageAssetManager)
+	SageAssetManager *mgr = SageAssetManager::mapManager();
+	if (!mgr)
 		return false;
 	const uint32_t id = Sage::instanceHash(name);
-	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	Sage::AssetDatabase &db = mgr->database();
 	for (const Sage::Asset *a : db.all(Sage::hash("TerrainTextureAtlas")))
 	{
 		if (!db.ensureData(a) || a->size < 28)
@@ -147,9 +148,10 @@ bool findRegion(const char *name, Region &out)
 
 bool atlas(Atlas &out)
 {
-	if (!TheSageAssetManager)
+	SageAssetManager *mgr = SageAssetManager::mapManager();
+	if (!mgr)
 		return false;
-	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	Sage::AssetDatabase &db = mgr->database();
 	for (const Sage::Asset *a : db.all(Sage::hash("TerrainTextureAtlas")))
 	{
 		if (!db.ensureData(a) || a->size < 28)

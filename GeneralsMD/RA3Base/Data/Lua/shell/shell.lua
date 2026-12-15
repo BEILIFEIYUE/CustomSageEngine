@@ -23,6 +23,11 @@ local SCREENS = {
   chapterselect = { screen = "fes_m_chapterselect", module = "shell.chapterselect" },
   missionbriefing = { screen = "fes_m_missionbriefing", module = "shell.missionbriefing" },
   objectivesbriefing = { screen = "fes_m_objectivesbriefing", module = "shell.objectivesbriefing" },
+  scenariomap = { screen = "fes_m_scenariomap", module = "shell.scenariomap" },
+  scenariosetup = { screen = "fes_m_scenariogamesetup", module = "shell.scenariosetup" },
+  scenariounlocks = { screen = "fes_m_scenariounlocks", module = "shell.scenariounlocks" },
+  scenariopostgame = { screen = "fes_m_scenariopostgame", module = "shell.scenariopostgame" },
+  scenariocomplete = { screen = "fes_m_scenariocomplete", module = "shell.scenariocomplete" },
   skirmish = { screen = "fes_m_skirmishgamesetup", module = "shell.skirmish" },
   options = { screen = "feg_m_optionssettings", module = "shell.options" },
   profiles = { screen = "feg_m_profilemanager", module = "shell.profiles" },
@@ -41,12 +46,22 @@ local OVERLAY = { screen = "feg_m_comlink", module = "shell.comlink", hiddenOn =
 
 local s = { current = nil, args = nil, transition = nil }
 
+local function pureUprising()
+  return game.uprisingMode and game.uprisingMode() == "pure"
+end
+
 function shell.has(name)
+  if pureUprising() and (name == "lanlobby" or name == "lansetup") then
+    return false
+  end
   local def = SCREENS[name]
   return def ~= nil and apt.hasScript((def.module:gsub("%.", "/")))
 end
 
 local function overlay(on)
+  if pureUprising() then
+    on = false
+  end
   if on and apt.hasScript((OVERLAY.module:gsub("%.", "/"))) then
     -- (shown again: above the screen just shown)
     ui.show(OVERLAY.screen, nil, require(OVERLAY.module))

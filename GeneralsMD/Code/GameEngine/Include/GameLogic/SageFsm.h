@@ -133,7 +133,7 @@ struct MachineDef
 
 enum
 {
-	MODE_COUNT = 16,					///< the original's main machine kinds (Red Alert 3: the AI module's StateMachine, RA3MachineMode)
+	MODE_COUNT = 17,					///< the original's main machine kinds (Red Alert 3 + Uprising 16 GunshipJetAIStateMachine: RA3MachineMode)
 	VARIANT_ANY = -1,					///< a table for every variant of its rule set
 	MAX_PATH_DEPTH = 8,
 };

@@ -94,13 +94,26 @@ namespace
 RA3ModelDraw *s_first = nullptr;
 UnsignedInt s_frame = 1;            // render frame being collected by doDrawModule
 
+bool isRauDrawTag(const AsciiString &s)
+{
+	return TheRauAssetManager != nullptr && s.startsWith("RAU:");
+}
+
+Sage::Game gameForDrawTag(const AsciiString &s)
+{
+	if (isRauDrawTag(s))
+		return Sage::Game::Uprising;
+	return TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame();
+}
+
 uint32_t idOf(const AsciiString &s)
 {
 	if (s.isEmpty())
 		return 0;
-	if (s.str()[0] == '#')
-		return (uint32_t)strtoul(s.str() + 1, nullptr, 16);
-	return Sage::instanceHash(s.str());
+	const char *p = s.startsWith("RAU:") ? s.str() + 4 : s.str();
+	if (p[0] == '#')
+		return (uint32_t)strtoul(p + 1, nullptr, 16);
+	return Sage::instanceHash(p);
 }
 
 std::string upperCase(std::string s)
@@ -287,7 +300,7 @@ struct DrawStates
 	std::vector<std::string> extraPublic;   // (rules 4, E154 12-05, A3: DRW-4) the module's ExtraPublicBone, lower case
 };
 
-std::map<std::pair<uint32_t, Int>, std::unique_ptr<DrawStates>> s_states;
+std::map<std::pair<uint32_t, Int>, std::unique_ptr<DrawStates>> s_states[2];
 
 /// the engine's bit for a RA3 model condition (-1: none); STRUCTURE_UNPACKING is the construction
 Int engineCondition(const char *ra3Name)
@@ -407,7 +420,11 @@ const Sage::Asset *reference(const Sage::TokenObject &o, const char *field, cons
 	if (const Sage::Asset *a = o.getRef(field))
 		return a;
 	const uint32_t h = o.getU32(field);
-	return h && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash(type), h) : nullptr;
+	if (!h)
+		return nullptr;
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Sage::Asset *found = mgr ? mgr->find(Sage::hash(type), h) : nullptr;
+	return found ? found : SageAssetManager::findAny(Sage::hash(type), h);
 }
 
 void readWeaponBones(const Sage::TokenObject &st, const char *field, std::vector<WeaponBone> &out)
@@ -719,12 +736,14 @@ bool isPublicBone(const ModelState &m, const char *name)
 
 const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 {
+	const int slot = SageAssetManager::activeIsRau() ? 1 : 0;
+	SageAssetManager *mgr = SageAssetManager::active();
 	const std::pair<uint32_t, Int> key(gameObjectId, index);
-	auto it = s_states.find(key);
-	if (it != s_states.end())
+	auto it = s_states[slot].find(key);
+	if (it != s_states[slot].end())
 		return it->second.get();
 	std::unique_ptr<DrawStates> ds;
-	const Sage::Asset *go = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+	const Sage::Asset *go = mgr ? mgr->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
 	const std::vector<Sage::TokenObject> draws = go ? Sage::TokenObject::root(*go).list("Draws") : std::vector<Sage::TokenObject>();
 	if (index >= 0 && index < (Int)draws.size())
 	{
@@ -796,7 +815,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				std::string kinds;
 				static const char *const TYPES[] = {"W3DContainer", "W3DMesh", "W3DHierarchy", "W3DCollisionBox", "W3DAnimation"};
 				for (const char *t : TYPES)
-					if (TheSageAssetManager && TheSageAssetManager->find(Sage::hash(t), h))
+					if (mgr && mgr->find(Sage::hash(t), h))
 						kinds += std::string(" ") + t;
 				fprintf(stderr, "[ra3psb] model %s state %u: %s (%08X) not loaded; assets of that id:%s\n", ds->name.c_str(),
 				        (unsigned)ds->models.size(), c ? c->name : "-", h, kinds.empty() ? " none" : kinds.c_str());
@@ -1019,7 +1038,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		}
 	}
 	const DrawStates *r = ds.get();
-	s_states[key] = std::move(ds);
+	s_states[slot][key] = std::move(ds);
 	return r;
 }
 
@@ -1092,15 +1111,19 @@ struct RestPose
 	}
 };
 
-std::map<uint32_t, std::unique_ptr<RestPose>> s_poses;
+std::map<uint32_t, std::unique_ptr<RestPose>> s_poses[2];
 
 const RestPose *restPose(uint32_t containerId)
 {
-	auto it = s_poses.find(containerId);
-	if (it != s_poses.end())
+	const int slot = SageAssetManager::activeIsRau() ? 1 : 0;
+	SageAssetManager *mgr = SageAssetManager::active();
+	auto it = s_poses[slot].find(containerId);
+	if (it != s_poses[slot].end())
 		return it->second.get();
 	std::unique_ptr<RestPose> rp;
-	const Sage::Asset *c = containerId && TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("W3DContainer"), containerId) : nullptr;
+	const Sage::Asset *c = containerId && mgr ? mgr->find(Sage::hash("W3DContainer"), containerId) : nullptr;
+	if (!c && containerId)
+		c = SageAssetManager::findAny(Sage::hash("W3DContainer"), containerId);
 	Sage::W3DContainerData cont;
 	std::vector<Sage::W3DPivot> h;
 	std::string err;
@@ -1125,7 +1148,7 @@ const RestPose *restPose(uint32_t containerId)
 		}
 	}
 	const RestPose *r = rp.get();
-	s_poses[containerId] = std::move(rp);
+	s_poses[slot][containerId] = std::move(rp);
 	return r;
 }
 
@@ -1184,7 +1207,7 @@ void logHidden(const DrawStates &ds, int state, const char *bone, bool hidden)
 	fflush(stderr);
 }
 
-std::map<std::pair<uint32_t, std::pair<const void *, int>>, std::unique_ptr<RestPose>> s_framePoses;
+std::map<std::pair<uint32_t, std::pair<const void *, int>>, std::unique_ptr<RestPose>> s_framePoses[2];
 
 /// (rules 4, E148 12-04, DRW-1) a W3DContainer's skeleton posed at a frame of an animation (8EDC30: (float)(int)
 /// FrameForPristineBonePositions; 9A4310: the channels' value at that frame, past the last frame the last, no blending, a pivot
@@ -1194,6 +1217,7 @@ std::map<std::pair<uint32_t, std::pair<const void *, int>>, std::unique_ptr<Rest
 /// (container, animation, frame)
 const RestPose *framePose(uint32_t containerId, const Sage::W3DAnimationData *anim, int frame)
 {
+	const int slot = SageAssetManager::activeIsRau() ? 1 : 0;
 	const RestPose *rp = restPose(containerId);
 	if (!rp || !anim || !anim->frameCount || !anim->hierarchy || !rp->hierarchy ||
 		anim->hierarchy->instanceId != rp->hierarchy->instanceId || rp->h.size() != rp->names.size())
@@ -1203,8 +1227,8 @@ const RestPose *framePose(uint32_t containerId, const Sage::W3DAnimationData *an
 	if ((unsigned)frame >= anim->frameCount)
 		frame = (int)anim->frameCount - 1;
 	const auto key = std::make_pair(containerId, std::make_pair((const void *)anim, frame));
-	auto it = s_framePoses.find(key);
-	if (it != s_framePoses.end())
+	auto it = s_framePoses[slot].find(key);
+	if (it != s_framePoses[slot].end())
 		return it->second.get();
 	std::unique_ptr<RestPose> fp(new RestPose);
 	fp->names = rp->names;
@@ -1237,7 +1261,7 @@ const RestPose *framePose(uint32_t containerId, const Sage::W3DAnimationData *an
 		fp->pivots[i] = RA3Render::compose(fp->pivots[parent], RA3Render::compose(base, moved));
 	}
 	const RestPose *r = fp.get();
-	s_framePoses[key] = std::move(fp);
+	s_framePoses[slot][key] = std::move(fp);
 	return r;
 }
 
@@ -1826,7 +1850,8 @@ float animationFrame(const Runtime &r, const Object *obj, bool &done)
 /// below their place, which the ground would hide)
 bool terrainLikeObject(uint32_t gameObjectId)
 {
-	const Sage::Asset *go = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Sage::Asset *go = mgr ? mgr->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
 	if (!go)
 		return false;
 	int bit = -1;
@@ -2164,6 +2189,7 @@ const RA3Render::Model *defaultModelOf(const ThingTemplate *t)
 		const RA3ModelDrawModuleData *md = dynamic_cast<const RA3ModelDrawModuleData *>(info.getNthData(i));
 		if (!md)
 			continue;
+		Sage::ScopedGame sg(gameForDrawTag(md->m_gameObject));
 		if (md->m_gameObject.isNotEmpty() && md->m_drawModule >= 0)
 			if (const DrawStates *ds = drawStates(idOf(md->m_gameObject), md->m_drawModule))
 				for (const ModelState &m : ds->models)
@@ -2187,8 +2213,14 @@ void forgetStates(const std::unordered_set<const Sage::Asset *> &)
 	if (s_first)
 		fprintf(stderr, "[ra3draw] the map's assets go while draws are left: their states are kept\n");
 	else
-		s_states.clear();
-	s_poses.clear();
+	{
+		s_states[0].clear();
+		s_states[1].clear();
+	}
+	s_poses[0].clear();
+	s_poses[1].clear();
+	s_framePoses[0].clear();
+	s_framePoses[1].clear();
 	s_defaultModels.clear();
 }
 const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetStates), true);
@@ -2501,7 +2533,10 @@ void auditParticleBones()
 		for (Int i = 0; i < info.getCount(); ++i)
 		{
 			const RA3ModelDrawModuleData *md = dynamic_cast<const RA3ModelDrawModuleData *>(info.getNthData(i));
-			if (!md || md->m_gameObject.isEmpty() || md->m_drawModule < 0 || !seen.insert({idOf(md->m_gameObject), md->m_drawModule}).second)
+			if (!md || md->m_gameObject.isEmpty() || md->m_drawModule < 0)
+				continue;
+			Sage::ScopedGame sg(gameForDrawTag(md->m_gameObject));
+			if (!seen.insert({idOf(md->m_gameObject) ^ (SageAssetManager::activeIsRau() ? 0x80000000u : 0u), md->m_drawModule}).second)
 				continue;
 			const DrawStates *ds = drawStates(idOf(md->m_gameObject), md->m_drawModule);
 			if (!ds)
@@ -2680,6 +2715,7 @@ void RA3ModelDraw::poseNow()
 		m_runtime = new Runtime;
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const Drawable *draw = getDrawable();
 	if (!r.resolved)
 	{
@@ -3140,16 +3176,20 @@ static void updateEnvironment()
 	const RA3Terrain::MapEnvironment &me = RA3Terrain::mapEnvironment();
 	static std::string s_textures = "?";
 	static UnsignedInt s_generation = 0;
-	const UnsignedInt generation = TheSageAssetManager ? TheSageAssetManager->mapStreamsGeneration() : 0;
+	SageAssetManager *mapMgr = SageAssetManager::mapManager();
+	const UnsignedInt generation = mapMgr ? mapMgr->mapStreamsGeneration() : 0;
 	const std::string textures = me.valid ? me.macroTexture + "|" + me.cloudTexture + "|" + me.environmentMap : std::string();
 	// (found again once the map's streams have changed: the same map played again has new assets of these names)
 	if (textures != s_textures || generation != s_generation)
 	{
 		s_textures = textures;
 		s_generation = generation;
-		auto find = [](const std::string &name) -> const Sage::Asset *
+		auto find = [mapMgr](const std::string &name) -> const Sage::Asset *
 		{
-			return name.empty() || !TheSageAssetManager ? nullptr : TheSageAssetManager->find("Texture", name.c_str());
+			if (name.empty())
+				return nullptr;
+			const Sage::Asset *a = mapMgr ? mapMgr->find("Texture", name.c_str()) : nullptr;
+			return a ? a : SageAssetManager::findAny("Texture", name.c_str());
 		};
 		env.macroTexture = find(me.macroTexture);
 		env.cloudTexture = find(me.cloudTexture);
@@ -3268,13 +3308,16 @@ void RA3ModelDraw::applyPostEffects()
 	static std::string s_lookupName = "?";
 	static const Sage::Asset *s_lookup = nullptr;
 	static UnsignedInt s_lookupGeneration = 0;
-	const UnsignedInt generation = TheSageAssetManager ? TheSageAssetManager->mapStreamsGeneration() : 0;
+	SageAssetManager *mapMgr = SageAssetManager::mapManager();
+	const UnsignedInt generation = mapMgr ? mapMgr->mapStreamsGeneration() : 0;
 	const std::string name = fx.valid && fx.lookupTable ? fx.lookupTexture : std::string();
 	if (name != s_lookupName || generation != s_lookupGeneration)
 	{
 		s_lookupName = name;
 		s_lookupGeneration = generation;
-		s_lookup = name.empty() || !TheSageAssetManager ? nullptr : TheSageAssetManager->find("Texture", name.c_str());
+		s_lookup = name.empty() || !mapMgr ? nullptr : mapMgr->find("Texture", name.c_str());
+		if (!s_lookup && !name.empty())
+			s_lookup = SageAssetManager::findAny("Texture", name.c_str());
 		fprintf(stderr, "[ra3draw] post effects: lookup table %s %s at %.2f, bloom %.2f\n", name.empty() ? "-" : name.c_str(),
 		        s_lookup ? "found" : "-", fx.lookupBlend, fx.bloom ? fx.bloomIntensity : 0.0f);
 		fflush(stderr);
@@ -3510,11 +3553,12 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 	// (found again once the map's streams have changed)
 	static const Sage::Asset *texture = nullptr;
 	static UnsignedInt textureGeneration = ~0u;
-	const UnsignedInt generation = TheSageAssetManager ? TheSageAssetManager->mapStreamsGeneration() : 0;
+	SageAssetManager *mapMgr = SageAssetManager::mapManager();
+	const UnsignedInt generation = mapMgr ? mapMgr->mapStreamsGeneration() : 0;
 	if (generation != textureGeneration)
 	{
 		textureGeneration = generation;
-		texture = TheSageAssetManager ? TheSageAssetManager->find("Texture", "DecalBuildableSegment") : nullptr;
+		texture = SageAssetManager::findAny("Texture", "DecalBuildableSegment");
 	}
 	static bool logged = false;
 	if (!logged)
@@ -3943,18 +3987,17 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 /// weapons, by the engine's weapon (RA3_<WeaponTemplate>); false: none of its slots has it. Per object kind and weapon once
 static bool ra3SlotOfWeapon(uint32_t gameObjectId, const WeaponTemplate *wt, Int &slotId, Int &ordering)
 {
-	static std::map<std::pair<uint32_t, const WeaponTemplate *>, std::pair<Int, Int>> known;
+	static std::map<std::pair<uint32_t, const WeaponTemplate *>, std::pair<Int, Int>> known[2];
+	const int slotIdx = SageAssetManager::activeIsRau() ? 1 : 0;
+	SageAssetManager *mgr = SageAssetManager::active();
 	const auto key = std::make_pair(gameObjectId, wt);
-	auto it = known.find(key);
-	if (it == known.end())
+	auto it = known[slotIdx].find(key);
+	if (it == known[slotIdx].end())
 	{
 		std::pair<Int, Int> found(-1, -1);
-		std::string name = wt ? wt->getName().str() : "";
-		const std::string prefix = Sage::definitionPrefix();
-		if (name.size() > prefix.size() && _strnicmp(name.c_str(), prefix.c_str(), prefix.size()) == 0)
-			name = name.substr(prefix.size());
+		const std::string name = Sage::stripDefinitionPrefix(wt ? wt->getName().str() : "");
 		const uint32_t want = Sage::instanceHash(name.c_str());
-		const Sage::Asset *go = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+		const Sage::Asset *go = mgr ? mgr->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
 		auto refId = [](const Sage::TokenObject &m, const char *field, const char *type) -> uint32_t
 		{
 			const uint32_t off = m.offset(field);
@@ -3977,7 +4020,7 @@ static bool ra3SlotOfWeapon(uint32_t gameObjectId, const WeaponTemplate *wt, Int
 							if (found.first < 0 && refId(w, "Template", "WeaponTemplate") == want)
 								found = std::make_pair((Int)slot.getU32("ID"), (Int)w.getInt("Ordering"));
 			}
-		it = known.emplace(key, found).first;
+		it = known[slotIdx].emplace(key, found).first;
 	}
 	slotId = it->second.first;
 	ordering = it->second.second;
@@ -3989,13 +4032,15 @@ static bool ra3SlotOfWeapon(uint32_t gameObjectId, const WeaponTemplate *wt, Int
 /// (WeaponSlotTurret, WeaponSlotHierarchicalTurret: it has a TurretAI), not a hardpoint's. Per object kind and slot once
 static bool ra3SlotIsTurret(uint32_t gameObjectId, Int slotId)
 {
-	static std::map<std::pair<uint32_t, Int>, bool> known;
+	static std::map<std::pair<uint32_t, Int>, bool> known[2];
+	const int slotIdx = SageAssetManager::activeIsRau() ? 1 : 0;
+	SageAssetManager *mgr = SageAssetManager::active();
 	const auto key = std::make_pair(gameObjectId, slotId);
-	auto it = known.find(key);
-	if (it != known.end())
+	auto it = known[slotIdx].find(key);
+	if (it != known[slotIdx].end())
 		return it->second;
 	bool turret = false;
-	const Sage::Asset *go = TheSageAssetManager ? TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+	const Sage::Asset *go = mgr ? mgr->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
 	if (go && go->data)
 		for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
 		{
@@ -4006,7 +4051,7 @@ static bool ra3SlotIsTurret(uint32_t gameObjectId, Int slotId)
 					if ((Int)slot.getU32("ID") == slotId)
 						turret = true;
 		}
-	known[key] = turret;
+	known[slotIdx][key] = turret;
 	return turret;
 }
 
@@ -4014,6 +4059,7 @@ Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *o
 {
 	if (!d || !obj || d->m_gameObject.isEmpty())
 		return -1;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	for (Int s = 0; s < RA3ModelDrawModuleData::MAX_WEAPON_SLOTS; ++s)
 	{
 		const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)s);
@@ -4027,6 +4073,7 @@ Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *o
 void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) const
 {
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	// (R10.16, the user's issue 20) the weapon in that engine slot now, where the game's weapon set has it: a weapon set
 	// of another status puts another weapon in an engine slot (the Guardian tank's painter, the game's SECONDARY_WEAPON,
 	// is the engine's PRIMARY while it paints: from its FX_Laser bone, not the cannon's muzzle)
@@ -4073,6 +4120,7 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
 	if (d->m_gameObject.isEmpty() || d->m_drawModule < 0)
 		return FALSE;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 	const int st = ds ? bestState(ds->models, stateConditions(condition)) : -1;
 	if (st < 0)
@@ -4157,6 +4205,7 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
 	if (!boneNamePrefix || d->m_gameObject.isEmpty() || d->m_drawModule < 0 || maxBones <= 0)
 		return 0;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 	const int st = ds ? bestState(ds->models, stateConditions(condition)) : -1;
 	// OpenCNC (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) in the logic's pose, as
@@ -4232,6 +4281,7 @@ Int RA3ModelDraw::getRestBonePositionsFor(const ModelConditionFlags& condition, 
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
 	if (!boneNamePrefix || d->m_gameObject.isEmpty() || d->m_drawModule < 0 || maxBones <= 0)
 		return 0;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 	const ModelConditionFlags now = stateConditions(condition);
 	const int st = ds ? bestState(ds->models, now) : -1;
@@ -4285,6 +4335,7 @@ Int RA3ModelDraw::getBarrelCount(WeaponSlotType wslot) const
 	const Drawable *draw = getDrawable();
 	if (!draw || d->m_gameObject.isEmpty() || d->m_drawModule < 0)
 		return 0;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 	const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
 	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;
@@ -4313,6 +4364,7 @@ Int RA3ModelDraw::getLaunchTurretPivot(const ModelConditionFlags& condition, Wea
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
 	if (d->m_gameObject.isEmpty() || d->m_drawModule < 0)
 		return -1;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 	const ModelConditionFlags now = stateConditions(condition);
 	const int st = ds ? bestState(ds->models, now) : -1;
@@ -4365,6 +4417,7 @@ Bool RA3ModelDraw::weaponBone(WeaponSlotType wslot, Int barrel, Matrix3D &out) c
 	const Drawable *draw = getDrawable();
 	if (!draw || d->m_gameObject.isEmpty() || d->m_drawModule < 0)
 		return FALSE;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 	const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
 	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;
@@ -4406,6 +4459,7 @@ Bool RA3ModelDraw::namedBone(const char *bone, Matrix3D &out) const
 	const Drawable *draw = getDrawable();
 	if (!draw || !bone || !bone[0] || d->m_gameObject.isEmpty() || d->m_drawModule < 0)
 		return FALSE;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 	const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
 	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;

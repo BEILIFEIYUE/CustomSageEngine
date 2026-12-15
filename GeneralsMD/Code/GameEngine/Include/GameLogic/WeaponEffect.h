@@ -151,6 +151,8 @@ public:
 	WeaponObjectFilter();
 	/// reads the rest of the INI line
 	void parse(INI *ini);
+	/// reads space-separated filter tokens directly
+	void parseString(const char *text);
 	/// whether `victim` passes (relationships from `source`, which may be null)
 	Bool matches(const Object *victim, const Object *source) const;
 	Bool isSet() const { return m_set; }

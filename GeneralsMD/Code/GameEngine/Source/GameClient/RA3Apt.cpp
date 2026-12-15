@@ -1022,6 +1022,8 @@ bool RA3AptPlayer::loadMovie(RA3AptObject &o, const char *file, std::string &err
 //-------------------------------------------------------------------------------------------------
 const RA3AptPlayer::GameImage *RA3AptPlayer::gameImage(const std::string &name)
 {
+	if (name.compare(0, 8, "rauflag:") == 0 && name.size() > 8)
+		return gameImage(name.substr(8));
 	std::map<std::string, GameImage>::iterator it = m_gameImages.find(name);
 	if (it == m_gameImages.end())
 	{
@@ -1042,9 +1044,9 @@ const RA3AptPlayer::GameImage *RA3AptPlayer::gameImage(const std::string &name)
 			// PackedTextureImage (36 bytes): +4 its texture (a reference), +8 width, +12 height, +16 left, +20 top
 			// (pixels of the texture), +24 and +28 the texture's size; (R7.7) OnDemandTextureImage the same, its
 			// texture an OnDemandTexture (the device reads it from its cdata file)
-			const Sage::Asset *a = TheSageAssetManager ? TheSageAssetManager->find("PackedTextureImage", name.c_str()) : nullptr;
+			const Sage::Asset *a = SageAssetManager::findAny("PackedTextureImage", name.c_str());
 			if (!a || !a->data)
-				a = TheSageAssetManager ? TheSageAssetManager->find("OnDemandTextureImage", name.c_str()) : nullptr;
+				a = SageAssetManager::findAny("OnDemandTextureImage", name.c_str());
 			if (a && a->data && a->size >= 32)
 			{
 				g.texture = a->reference(4);
@@ -1099,6 +1101,67 @@ void RA3AptPlayer::drawGameImage(RA3AptCanvas &canvas, const std::string &name, 
 		canvas.fileTriangles(tri, 6, g->file);
 	else
 		canvas.triangles(tri, 6, g->texture);
+
+	// Dual RA3+RAU mode: overlay a distinct Uprising gold border and corner chevron badge on RAU faction flags
+	if (name.compare(0, 8, "rauflag:") == 0)
+	{
+		const float x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3];
+		const float w = x1 - x0, h = y1 - y0;
+		if (w > 4.0f && h > 4.0f)
+		{
+			std::vector<RA3AptCanvas::Vertex> badge;
+			badge.reserve(66);
+			auto emitQuad = [&](float ax0, float ay0, float bx0, float by0,
+			                    float bx1, float by1, float ax1, float ay1, uint32_t argb)
+			{
+				const uint32_t col = multiply(argb, color);
+				RA3AptCanvas::Vertex q[4];
+				transform(m, ax0, ay0, q[0].x, q[0].y);
+				transform(m, bx0, by0, q[1].x, q[1].y);
+				transform(m, bx1, by1, q[2].x, q[2].y);
+				transform(m, ax1, ay1, q[3].x, q[3].y);
+				for (int i = 0; i < 4; ++i)
+				{
+					q[i].u = q[i].v = 0.0f;
+					q[i].color = col;
+				}
+				const int idx[6] = {0, 1, 2, 0, 2, 3};
+				for (int i = 0; i < 6; ++i)
+					badge.push_back(q[idx[i]]);
+			};
+			auto emitRect = [&](float rx0, float ry0, float rx1, float ry1, uint32_t argb)
+			{
+				emitQuad(rx0, ry0, rx1, ry0, rx1, ry1, rx0, ry1, argb);
+			};
+			const float bt = std::max(1.0f, std::min(w, h) * 0.055f);
+			const uint32_t gold = 0xFFFFB81Cu;
+			const uint32_t brightGold = 0xFFFFE066u;
+			const uint32_t badgeBg = 0xEB220804u;
+			// Outer gold frame around the flag
+			emitRect(x0, y0, x1, y0 + bt, gold);
+			emitRect(x0, y1 - bt, x1, y1, gold);
+			emitRect(x0, y0 + bt, x0 + bt, y1 - bt, gold);
+			emitRect(x1 - bt, y0 + bt, x1, y1 - bt, gold);
+			// Bottom-right dark crimson badge plate + gold rim
+			const float bw = w * 0.42f, bh = h * 0.44f;
+			const float bx0 = x1 - bw, by0 = y1 - bh;
+			emitRect(bx0, by0, x1, y1, badgeBg);
+			emitRect(bx0, by0, x1, by0 + bt * 0.85f, brightGold);
+			emitRect(bx0, by0, bx0 + bt * 0.85f, y1, brightGold);
+			// Rising double-chevron Uprising emblem inside the corner plate
+			const float cx = bx0 + bw * 0.52f;
+			const float arm = bw * 0.28f;
+			const float dy = bh * 0.19f;
+			const float th = std::max(1.0f, bh * 0.14f);
+			for (int c = 0; c < 2; ++c)
+			{
+				const float topY = by0 + bh * (c == 0 ? 0.20f : 0.48f);
+				emitQuad(cx - arm, topY + dy, cx, topY, cx, topY + th, cx - arm, topY + dy + th, brightGold);
+				emitQuad(cx, topY, cx + arm, topY + dy, cx + arm, topY + dy + th, cx, topY + th, brightGold);
+			}
+			canvas.triangles(badge.data(), badge.size(), nullptr);
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

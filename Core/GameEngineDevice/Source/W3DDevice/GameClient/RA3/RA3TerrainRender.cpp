@@ -222,8 +222,12 @@ bool prepare(WorldHeightMap *map)
 std::vector<uint8_t> tgaAsDDS(const std::string &path)
 {
 	std::vector<uint8_t> file, out;
-	if (!TheSageAssetManager || !TheSageAssetManager->files().read(path, file))
-		return out;
+	SageAssetManager *mgr = SageAssetManager::mapManager();
+	if (!mgr || !mgr->files().read(path, file))
+	{
+		if (!TheSageAssetManager || mgr == TheSageAssetManager || !TheSageAssetManager->files().read(path, file))
+			return out;
+	}
 	if (Sage::isRefPack(file.data(), file.size()))
 	{
 		std::vector<uint8_t> expanded;
@@ -1067,7 +1071,8 @@ int terrainClassAt(float x, float y)
 		std::string name = map->getTextureClassInfo(cls).name.str();
 		for (char &ch : name)
 			ch = (char)tolower((unsigned char)ch);
-		const Sage::Asset *store = TheSageAssetManager ? TheSageAssetManager->find("TerrainAssetCollection", "TerrainAssetStore") : nullptr;
+		const Sage::Asset *store = SageAssetManager::mapManager()
+			? SageAssetManager::mapManager()->find("TerrainAssetCollection", "TerrainAssetStore") : nullptr;
 		if (store)
 			for (const Sage::TokenObject &ta : Sage::TokenObject::root(*store).list("TerrainAsset"))
 			{
@@ -1127,7 +1132,7 @@ void addDecal(float x, float y, const DecalSpec &d)
 	decal.y = y;
 	decal.spec = d;
 	decal.spec.texture = nullptr;     // (its name is only for finding it)
-	const Sage::Asset *t = TheSageAssetManager ? TheSageAssetManager->find("Texture", d.texture) : nullptr;
+	const Sage::Asset *t = SageAssetManager::findAny("Texture", d.texture);
 	decal.texture = t ? RA3Render::assetTexture(t) : 0;
 	decal.start = decalSeconds() + d.delay;
 	// GGC_RA3_TEXTURE_DUMP=<folder>: the decal's texture written there as .dds (to look at it)

@@ -56,6 +56,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/OpenCNCRules.h"
+#include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
 #include "GameLogic/RA3Orders.h"	// (AI timing package) the AI players' waiting orders
@@ -1036,7 +1037,30 @@ static void populateRandomSideAndColor( GameInfo *game )
 				GameLogicRandomValue(0, 1);	// ignore result
 			}
 			// OpenCNC (rules 4, E131 12-01, SD-3): 61BA1B, the word % 1001 % the list's length (the list: ours, STAND-IN; E0)
-			Int idxIdx = (ra3Draws ? GetGameLogicRandomModulo(1001, __FILE__, __LINE__) : GameLogicRandomValue(0, 1000)) % startSlots.size();
+			// Dual RA3+RAU mode: bijective avalanche on the logic draw + seed + slot so all 6 playable factions are
+			// chosen with exact 1/6 uniform probability without the additive RNG's initial mod-6 lockup.
+			Int idxIdx = 0;
+			if (Sage::isDualRauMode() && !startSlots.empty())
+			{
+				const UnsignedInt n = static_cast<UnsignedInt>(startSlots.size());
+				const UnsignedInt limit = (0xFFFFFFFFu / n) * n;
+				UnsignedInt h = static_cast<UnsignedInt>(GetGameLogicRandomModulo(0xFFFFFFFFu, __FILE__, __LINE__))
+					^ (GetGameLogicRandomSeed() * 0x9E3779B9u)
+					^ (static_cast<UnsignedInt>(i + 1) * 0x85EBCA6Bu);
+				do
+				{
+					h ^= h >> 16;
+					h *= 0x85EBCA6Bu;
+					h ^= h >> 13;
+					h *= 0xC2B2AE35u;
+					h ^= h >> 16;
+				} while (h >= limit);
+				idxIdx = static_cast<Int>(h % n);
+			}
+			else
+			{
+				idxIdx = (ra3Draws ? GetGameLogicRandomModulo(1001, __FILE__, __LINE__) : GameLogicRandomValue(0, 1000)) % startSlots.size();
+			}
 			playerTemplateIdx = startSlots[idxIdx];
 #else
 			playerTemplateIdx = GameLogicRandomValue(0, ThePlayerTemplateStore->getPlayerTemplateCount()-1);

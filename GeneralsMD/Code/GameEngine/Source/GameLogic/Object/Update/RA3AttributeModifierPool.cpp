@@ -62,11 +62,15 @@ const Sage::AttributeModifierData *findModifier(const AsciiString &name)
 	std::map<std::string, Sage::AttributeModifierData>::const_iterator it = s_read.find(key);
 	if (it != s_read.end())
 		return &it->second;
-	if (s_missing.count(key) || !TheSageAssetManager)
+	const bool rau = TheRauAssetManager != nullptr && _strnicmp(key.c_str(), "RAU:", 4) == 0;
+	SageAssetManager *mgr = rau ? TheRauAssetManager : TheSageAssetManager;
+	if (s_missing.count(key) || !mgr)
 		return nullptr;
-	const Sage::Asset *a = key.size() == 9 && key[0] == '#'
-		? TheSageAssetManager->find(Sage::hash("AttributeModifier"), (UnsignedInt)strtoul(key.c_str() + 1, nullptr, 16))
-		: TheSageAssetManager->find("AttributeModifier", key.c_str());
+	Sage::ScopedGame sg(mgr->game());
+	const std::string raw = rau ? key.substr(4) : key;
+	const Sage::Asset *a = raw.size() == 9 && raw[0] == '#'
+		? mgr->find(Sage::hash("AttributeModifier"), (UnsignedInt)strtoul(raw.c_str() + 1, nullptr, 16))
+		: mgr->find("AttributeModifier", raw.c_str());
 	Sage::AttributeModifierData d;
 	if (!a || !Sage::readAttributeModifier(*a, d))
 	{
@@ -74,6 +78,7 @@ const Sage::AttributeModifierData *findModifier(const AsciiString &name)
 		DEBUG_LOG(("RA3AttributeModifierPool: no AttributeModifier %s", key.c_str()));
 		return nullptr;
 	}
+	d.game = mgr->game();
 	return &(s_read[key] = d);
 }
 
@@ -676,6 +681,8 @@ void RA3AttributeModifierPool::apply()
 	// statuses: those the engine has (by name)
 	ObjectStatusMaskType want;
 	for (const Active &a : m_active)
+	{
+		Sage::ScopedGame sg(a.data->game);
 		for (size_t w = 0; w < a.data->statusToSet.size(); ++w)
 			for (Int b = 0; b < 32; ++b)
 				if (a.data->statusToSet[w] >> b & 1)
@@ -685,6 +692,7 @@ void RA3AttributeModifierPool::apply()
 						if (RA3WeaponStatuses::mirrorsToEngine(bit))
 							want.set(bit);
 					}
+	}
 	for (Int i = 0; i < OBJECT_STATUS_COUNT; ++i)
 	{
 		const Bool on = want.test(i), mine = m_statusSet.test(i);
@@ -694,18 +702,39 @@ void RA3AttributeModifierPool::apply()
 			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)i), FALSE);
 	}
 	m_statusSet = want;
-	// (R5.9 (4)) and all of them as Red Alert 3's (RA3WeaponStatuses: for its weapons, and what checks a status)
+	// (R5.9 (4)) and all of them as Red Alert 3's (RA3WeaponStatuses: for its weapons, and what checks a status):
+	// map each modifier's own status bit numbers into canonical RA3WeaponStatuses::statusIndex bits
 	UnsignedInt ra3Want[8] = {};
 	for (const Active &a : m_active)
-		for (size_t w = 0; w < a.data->statusToSet.size() && w < 8; ++w)
-			ra3Want[w] |= a.data->statusToSet[w];
+	{
+		Sage::ScopedGame sg(a.data->game);
+		for (size_t w = 0; w < a.data->statusToSet.size(); ++w)
+			for (Int b = 0; b < 32; ++b)
+				if (a.data->statusToSet[w] >> b & 1)
+					if (const char *name = Sage::enumName(Sage::ObjectStatusNames, (Int)(w * 32 + b)))
+					{
+						const Int idx = RA3WeaponStatuses::statusIndex(name);
+						if (idx >= 0 && idx < 256)
+							ra3Want[idx >> 5] |= 1u << (idx & 31);
+					}
+	}
+	auto canonicalStatusName = [](Int idx) -> const char *
+	{
+		if (Sage::isRedAlert3Family())
+		{
+			if (idx == 250)
+				return "IS_FLEEING";
+			return Sage::enumName(Sage::Enums::RedAlert3::ObjectStatusNames, idx);
+		}
+		return Sage::enumName(Sage::ObjectStatusNames, idx);
+	};
 	for (Int w = 0; w < 8; ++w)
 		if (ra3Want[w] != m_ra3StatusSet[w])
 			for (Int b = 0; b < 32; ++b)
 			{
 				const Bool on = (ra3Want[w] >> b & 1) != 0, mine = (m_ra3StatusSet[w] >> b & 1) != 0;
 				if (on != mine)
-					if (const char *name = Sage::enumName(Sage::ObjectStatusNames, w * 32 + b))
+					if (const char *name = canonicalStatusName(w * 32 + b))
 						RA3WeaponStatuses::set(obj, name, on);
 			}
 	for (Int w = 0; w < 8; ++w)
@@ -714,6 +743,8 @@ void RA3AttributeModifierPool::apply()
 	// model conditions (for the eye): those the engine has
 	ModelConditionFlags conditions;
 	for (const Active &a : m_active)
+	{
+		Sage::ScopedGame sg(a.data->game);
 		for (size_t w = 0; w < a.data->modelConditionsSet.size(); ++w)
 			for (Int b = 0; b < 32; ++b)
 				if (a.data->modelConditionsSet[w] >> b & 1)
@@ -723,6 +754,7 @@ void RA3AttributeModifierPool::apply()
 						if (bit >= 0)
 							conditions.set(bit);
 					}
+	}
 	for (Int i = 0; i < MODELCONDITION_COUNT; ++i)
 	{
 		const Bool on = conditions.test(i), mine = m_conditionsSet.test(i);
@@ -737,12 +769,15 @@ void RA3AttributeModifierPool::apply()
 	ArmorSetFlags armor;
 	for (const Active &a : m_active)
 		if (a.data->armorSetType > 0)
+		{
+			Sage::ScopedGame sg(a.data->game);
 			if (const char *name = Sage::enumName(Sage::ArmorSetNames, a.data->armorSetType))
 			{
 				const Int bit = ArmorSetFlags::getSingleBitFromName(name);
 				if (bit >= 0)
 					armor.set(bit);
 			}
+		}
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		for (Int i = 0; i < ARMORSET_COUNT; ++i)
 		{

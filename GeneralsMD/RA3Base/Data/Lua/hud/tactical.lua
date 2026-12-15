@@ -68,7 +68,9 @@ local HIDDEN = { "shroud", "inputShield", "fadeSurface", "letterBoxLayer", "wate
                  "main.replayControl", "main.observerControl", "main.telestratorControl", "main.coOpAIOrderPanel" }
 
 local FACTIONS = { Allies = "Allies", Soviet = "Soviet", Japan = "Japan", FactionAllies = "Allies",
-                   FactionSoviet = "Soviet", FactionJapan = "Japan" }
+                   FactionSoviet = "Soviet", FactionJapan = "Japan",
+                   RAUAllies = "Allies", RAUSoviet = "Soviet", RAUJapan = "Japan",
+                   FactionRAUAllies = "Allies", FactionRAUSoviet = "Soviet", FactionRAUJapan = "Japan" }
 
 -- every clip down from obj that has the faction's frame goes there
 local function toFaction(obj, faction, depth)
@@ -131,6 +133,12 @@ function hud.onShow(screen)
   local upper = screen:find("upperSidebarLayer")
   if upper then
     upper:gotoAndStop("_on")
+    -- Uprising's TacticalHUD places an unnamed Yuriko campaign psionic radar overlay clip at depth 21 on _fadeIn/_on
+    for _, c in ipairs(upper:children()) do
+      if c.name ~= "upperSidebar" then
+        c.visible = false
+      end
+    end
   end
   local faction = hud.faction()
   for _, stage in pairs(hud.parts) do
