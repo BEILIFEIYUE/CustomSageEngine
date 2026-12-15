@@ -398,6 +398,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_ra3TimedOpacity = 1.0f;
 	m_ra3TimedOpacityUntil = 0;
 	m_ra3CreateFXState = 0;	// OpenCNC (E243 12-13, V1 CREATE_FX)
+	m_ra3RiftShader = nullptr;	// OpenCNC (E260 12-14, RIFT_SHADER)
 	m_terrainDecalType = TERRAIN_DECAL_NONE;
 
   m_fadeMode = FADING_NONE;
@@ -669,6 +670,51 @@ Bool Drawable::getShouldAnimate( Bool considerPower ) const
 	}
 
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = r51_result_C-cont2, 51E010 / 90EDAE / 8EED80, E2; the
+	user's 12-13 playtest no. 28: a unit frozen full stops its animation) see Drawable.h. 8EED80 keeps the frame it stops at and goes on from
+	it (RA3ModelDraw: its clock not advanced meanwhile). GGC_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): TRUE, as before (Red Alert 3's draws
+	never stopped) */
+//-------------------------------------------------------------------------------------------------
+Bool Drawable::ra3MayAnimate( Bool requirePower ) const
+{
+	static const Bool old = getenv("GGC_RA3_ANIM_PAUSE_OLD") && getenv("GGC_RA3_ANIM_PAUSE_OLD")[0] == '1';
+	const Object *obj = getObject();
+	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || !obj->isDisabled())
+		return TRUE;
+	if (obj->isDisabledByType(DISABLED_EMP) || obj->isDisabledByType(DISABLED_PARALYZED) || obj->isDisabledByType(DISABLED_UNMANNED))
+		return FALSE;
+	return !(requirePower && obj->isDisabledByType(DISABLED_UNDERPOWERED));
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = r51_result_C-cont2, 527900-527B38, E2; the user's 12-09
+	playtest no. 41) see Drawable.h. The client's look only */
+//-------------------------------------------------------------------------------------------------
+Bool Drawable::ra3HealIconWanted() const
+{
+	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
+	const Object *obj = getObject();
+	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || TheGameLogic == nullptr)
+		return FALSE;
+	// 527900: the template's KindOf 9 STRUCTURE or 43 NO_HEAL_ICON, or reckoned dead (+0x471 bit 0): none
+	if (obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_NO_HEAL_ICON) || obj->isEffectivelyDead())
+		return FALSE;
+	// 8498C0(the local player, it) == 2: its own or an ally's (E1: the value 2 as the relationship's ALLIES, the owner's own in it)
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (me && obj->getControllingPlayer() != me && (obj->getTeam() == nullptr || me->getRelationship(obj->getTeam()) != ALLIES))
+		return FALSE;
+	const BodyModuleInterface *body = obj->getBodyModule();
+	if (body == nullptr || body->getHealth() >= body->getMaxHealth())
+		return FALSE;
+	// now - the body's last healing <= round(HealingIconDisplayTime x [CDBC58] + 0.5) ([CDBC58] the frame rate: 15, E0)
+	const UnsignedInt *healed = body->getLastHealingTimestamp();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Real secs = RA3UIData::overlayIcons().healingIconDisplayTime;
+	const UnsignedInt n = static_cast<UnsignedInt>(static_cast<Int>(secs * LOGICFRAMES_PER_SECOND + 0.5f));
+	return healed != nullptr && *healed <= now && now - *healed <= n;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3596,9 +3642,45 @@ void Drawable::drawUIText()
 }
 
 // ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = 527900, E2) Red Alert 3's heal / repair icon over a unit
+	(Drawable::ra3HealIconWanted): a VEHICLE's RepairVehicleIconImageSequence, else HealUnitIconImageSequence (UnitOverlayIconSettings),
+	its image's size x HealingIconScale x the interface's scale (51A3B0: RA3UIData::interfaceScale), centred, its bottom 2.5 pixels over the
+	anchor. STAND-INs: the anchor the health bar's top (527900's 5277A0: the drawable's place + its draw data's +0xC0 offset + its
+	geometry's top, E0 here); 1 / the display's vt+0xEC left out (as the ammo pips'); the sequence a frame a logic frame (51A4D0's rate E0).
+	TRUE: the Red Alert 3 way is on (drawn or not); FALSE: as before (not rules 4, GGC_RA3_HEAL_ICON_OLD=1) */
+// ------------------------------------------------------------------------------------------------
+static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
+{
+	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
+	if (old || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	if (region == nullptr || !draw->ra3HealIconWanted() || !RA3UIData::overlayDrawer)
+		return TRUE;
+	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
+	const std::vector<const Sage::Asset *> &seq = draw->isKindOf(KINDOF_VEHICLE) ? icons.repairVehicle : icons.healUnit;
+	if (seq.empty())
+		return TRUE;
+	const Sage::Asset *texture = nullptr;
+	float rect[4];
+	if (!RA3UIData::packedImage(seq[TheGameLogic->getFrame() % seq.size()], texture, rect))
+		return TRUE;
+	const Real k = icons.healingIconScale * RA3UIData::interfaceScale();
+	const Real w = rect[2] * k, h = rect[3] * k;
+	const Real cx = 0.5f * (region->lo.x + region->hi.x), bottom = region->lo.y - 2.5f;
+	const float uv[4] = {rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]};
+	const float box[4] = {cx - 0.5f * w, bottom - h, cx + 0.5f * w, bottom};
+	RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
+	return TRUE;
+}
+
+// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 void Drawable::drawHealing(const IRegion2D* healthBarRegion)
 {
+	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35) Red Alert 3's heal / repair icon (ra3DrawHealIcon); none of
+	// Zero Hour's. GGC_RA3_HEAL_ICON_OLD=1 (and rules 2 / 3): as before
+	if (ra3DrawHealIcon(this, healthBarRegion))
+		return;
 
 	const Object *obj = getObject();
 

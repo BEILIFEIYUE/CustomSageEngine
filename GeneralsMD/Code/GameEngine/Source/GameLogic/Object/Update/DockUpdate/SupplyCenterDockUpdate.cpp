@@ -113,6 +113,9 @@ static UnsignedInt getUpgradedSupplyBoostValue( SupplyTruckAIInterface* supplyTr
 void SupplyCenterDockUpdate::onDockReached( Object* docker )
 {
 	DockUpdate::onDockReached( docker );
+	// (E260 12-14, the 51st round's: R51-57 = R51E-51, the turntable's turn is 734FC0(the refinery, its data +48 model state, D) at the
+	// enter 74CA20, timed and not lengthened, the crane's byte flipped at its end (6D5160), E1: our turn of the delay's frames is the same,
+	// a disable putting off the payment only; E234-TURN made final)
 	if( hasRA3TurnTable() && docker && docker->getAI() && docker->getAI()->getSupplyTruckAIInterface() )
 		ra3StartTurn( docker, docker->getAI()->getSupplyTruckAIInterface()->getActionDelayForDock( getObject() ) );
 }

@@ -1153,6 +1153,9 @@ public:
 	/// by more than HELD (the weapon set's mask 0x8: kept for when it runs). ABORT: no request in the frame the weapon set last ran or its
 	/// target gone -> the PreFire ends; due with both -> the weapon set's own PreFire fires now (f-4). LOS only: one marked in an earlier
 	/// frame with no request since ends
+	/// (E260 12-14, the 51st round's: R51-38 = R51D-1, 6F9100 tests the latch (+0x60, +0x5C) before the due frame; R51-39 = R51D-3, the
+	/// latch's writers counted and 7AE860 (a disable) not one of them, E2: "due with its request: fired" E1 -> E2, and the latch kept
+	/// through a disable (E221-PA-LATCH) E2, both as ours: made final)
 	static void ra3PreFireStep( Object *owner );
 	/// (E221) one of the owner's weapons has a PreFire under way (ABORT) or is marked (LOS): its AI kept awake, queued for the round
 	static Bool ra3PreFirePending( const Object *owner );

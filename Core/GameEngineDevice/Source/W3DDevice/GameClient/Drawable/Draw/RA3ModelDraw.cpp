@@ -270,6 +270,10 @@ struct DrawStates
 	std::string name;               // for the log: "AlliedConstructionYard/1"
 	std::string attachBone;         // (R10.10) AttachToBoneInAnotherModule: drawn at that bone of another draw module
 	bool disguise = false;          // (R10.15) InvertStealthOpacity: the disguise draw (what the object is disguised as)
+	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10: R51-78 / R51-89, the draw data's parse 493A50: +0xC5 AnimationsRequirePower
+	// (default 1), +0xCA UseFiringArcRotation (default 0), +0xCB Selectable (default 1), E2) for ANIM_PAUSE / DRAW_PICKABLE
+	bool animRequiresPower = true;  // AnimationsRequirePower
+	bool unpickable = false;        // UseFiringArcRotation, or Selectable false (8EF5B0's last test, 8E9980)
 	// (R10.18, the user's issue 26) a DynamicsDraw (a wreck's): its BoneVolumes fly apart (runDynamics)
 	struct DynamicsBone
 	{
@@ -730,6 +734,9 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		ds->attachBone = d.getString("AttachToBoneInAnotherModule");
 		// (R10.15) the Mirage tank's disguise draw: no model of its own, the disguise's (showDisguise)
 		ds->disguise = d.getBool("InvertStealthOpacity");
+		// OpenCNC (rules 4, E260 12-14: R51-78 / R51-89, 493A50, E2) read for ANIM_PAUSE and DRAW_PICKABLE (used only under rules 4)
+		ds->animRequiresPower = d.getBool("AnimationsRequirePower", true);
+		ds->unpickable = d.getBool("UseFiringArcRotation") || !d.getBool("Selectable", true);
 		// (rules 4, E154 12-05, the package 10 A3: DRW-4) its ExtraPublicBone
 		ds->extraPublic = extraPublicOf(d);
 		// (R10.18) a wreck's pieces
@@ -1634,6 +1641,14 @@ void lookOf(const Drawable *draw, RA3Render::DrawOptions &options)
 	// (R10.15, the user's issue 18) frozen, the Iron Curtain, the Chronal Rift: its attribute modifiers' Shader
 	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(draw->getObject()))
 		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
+	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87, 539060, E2) out of time in the Chronal Rift: the rift's
+	// ShaderOverride (RA3ChronoUpdate sets it). STAND-IN: against an attribute modifier's by Priority, the higher (of equal ones the rift's)
+	if (const Sage::Asset *rift = draw->getRA3RiftShader())
+	{
+		const RA3Render::ShaderOverride *o = RA3Render::shaderOverride(rift);
+		if (o && (!options.shaderOverride || RA3Render::shaderOverridePriority(o) >= RA3Render::shaderOverridePriority(options.shaderOverride)))
+			options.shaderOverride = o;
+	}
 	const Real opacity = draw->getEffectiveOpacity();
 	options.opacity = opacity < 0.0f ? 0.0f : opacity > 1.0f ? 1.0f : opacity;
 	// (2026-10-29, the user's issue) an object's too: Red Alert 3's tints multiply (its envelope rests at 1 1 1; Drawable's
@@ -2766,6 +2781,11 @@ void RA3ModelDraw::poseNow()
 		r.lastRenderTime = nowMs;
 		dt = dt < 0.25f ? dt : 0.25f;
 	}
+	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78, 90EDAE -> 51E010 -> 8EED80, E2) stopped at its frame while
+	// its drawable may not animate (Drawable::ra3MayAnimate with this draw's AnimationsRequirePower), on from there after; the clock's own
+	// time kept as it is. GGC_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): it goes on, as before
+	if (draw && r.states && !draw->ra3MayAnimate(r.states->animRequiresPower))
+		dt = 0.0f;
 	r.animTime += dt * r.speed;
 	bool done = false;
 	float frame = animationFrame(r, obj, done);
@@ -3738,6 +3758,14 @@ void RA3ModelDraw::renderShadowCasters(const void *view)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E260 12-14, DRAW_PICKABLE) a game of rules 4 with GGC_RA3_DRAW_PICKABLE_OLD unset (the client's)
+static Bool ra3DrawPickableOn()
+{
+	static const char *v = getenv("GGC_RA3_DRAW_PICKABLE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /// (R10.1) the pick types a drawable answers to: what W3DModelDraw makes a W3D model's collision type (its KindOf, in that
 /// order; selectable as it is now, setSelectable; nothing for the dead and rubble, but bridges)
 static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
@@ -3834,6 +3862,12 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 		if (!draw || !obj || draw->isDrawableEffectivelyHidden() || !(pickTypes(draw, obj) & pickType))
 			continue;
 		const Runtime *rt = static_cast<const Runtime *>(d->m_runtime);
+		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 DRAW_PICKABLE: R51-89, 8EF5B0 ends with "UseFiringArcRotation or not
+		// Selectable -> 0" and 8E9980 (setSelectable) the same, E2: the airfields' parking draws, Selectable false) such a draw module is
+		// not picked (the object's other draws still are). The Mirage tank's field draw is pickable in the original too (E2): as it is.
+		// GGC_RA3_DRAW_PICKABLE_OLD=1 (and rules 2 / 3): every draw, as before
+		if (rt && rt->states && rt->states->unpickable && ra3DrawPickableOn())
+			continue;
 		const RA3Render::Model *model = rt ? rt->model : nullptr;
 		Real t = 2;
 		if (model)

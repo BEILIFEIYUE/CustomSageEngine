@@ -54,6 +54,7 @@ class ModuleInfo;
 class Anim2DTemplate;
 class Image;
 class DynamicAudioEventInfo;
+namespace Sage { struct Asset; }	// OpenCNC (E260 12-14, RIFT_SHADER) a ShaderOverride asset
 enum BodyDamageType CPP_11(: Int);
 
 // this is a very worthwhile performance win. left conditionally defined for now, just
@@ -567,6 +568,10 @@ public:
 	/// first update plays them), 1 none played (none, or not rules 4, or GGC_RA3_CREATE_FX_OLD=1, or a loaded drawable), 2 played. Not
 	/// saved: only the look
 	Int ra3CreateFXState() const { return m_ra3CreateFXState; }
+	/// OpenCNC (rules 4, E260 12-14, RIFT_SHADER: R51-87) the ShaderOverride it is drawn with while out of time in the Chronal Rift (7CAA70's
+	/// 539060; RA3ChronoUpdate sets it, its return clears it); nullptr: none. Not saved: only the look
+	void setRA3RiftShader( const Sage::Asset *shader ) { m_ra3RiftShader = shader; }
+	const Sage::Asset *getRA3RiftShader() const { return m_ra3RiftShader; }
 	void setEffectiveOpacity( Real pulseFactor, Real explicitOpacity = -1.0f );
 
 	// this is for the add'l pass fx which operates completely independently of the stealth opacity effects. Draw() does the fading every frame.
@@ -594,6 +599,18 @@ public:
 	Bool isVisible();											///< for limiting tree sway, etc to visible objects
 
 	Bool getShouldAnimate( Bool considerPower ) const;
+	/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = 51E010, called by W3DScriptedModelDraw each frame at
+	/// 90EDAE with its AnimationsRequirePower, E2) whether its Red Alert 3 draw modules' animations go on: not while its object is disabled
+	/// by EMP, USER_PARALYZED (STAND-IN: ours is PARALYZED, the original's PARALYZED (4) and USER_PARALYZED (1) in one type: one more kind
+	/// stops it, r48 SHD-18) or UNMANNED, nor (requirePower) UNDERPOWERED; HELD, FREEFALL do not stop it. STAND-INs: the object's +0x470 bit 1
+	/// (with power) and status 107 USER_POWERED_DOWN not taken (their meaning E0). TRUE: a game not of rules 4, GGC_RA3_ANIM_PAUSE_OLD=1, or
+	/// no object
+	Bool ra3MayAnimate( Bool requirePower ) const;
+	/// OpenCNC (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, E2) whether the heal / repair icon is drawn over it for the local player:
+	/// not a STRUCTURE, not NO_HEAL_ICON, not dead; the local player's own or an ally's (8498C0 == 2; with no local player: any); less than
+	/// its full health; its last healing (STAND-IN: ActiveBody's healing timestamp for the body's +0x20, whose writers are E0) at most
+	/// round(HealingIconDisplayTime x 15) frames ago. FALSE: a game not of rules 4 or GGC_RA3_HEAL_ICON_OLD=1
+	Bool ra3HealIconWanted() const;
 
 	// flash drawable methods ---------------------------------------------------------
   Int getFlashCount() { return m_flashCount; }
@@ -727,6 +744,7 @@ private:
 	Real m_ra3TimedOpacity;					///< OpenCNC (Red Alert 3): see-through this much (setRA3TimedOpacity)
 	UnsignedInt m_ra3TimedOpacityUntil;	///< until this logic frame; 0: not
 	Int m_ra3CreateFXState;				///< OpenCNC (E243 12-13, V1 CREATE_FX) ra3CreateFXState
+	const Sage::Asset *m_ra3RiftShader;	///< OpenCNC (E260 12-14, RIFT_SHADER) getRA3RiftShader
 
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;

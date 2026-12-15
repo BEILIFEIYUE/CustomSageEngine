@@ -45,6 +45,7 @@
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/AIPathfind.h"
+#include "Common/SageAssetManager.h"	// OpenCNC (E260 12-14, RIFT_SHADER) the ShaderOverride by name
 
 namespace
 {
@@ -145,6 +146,7 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3TeleportOCL", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TeleportOCL) },
 		{ "RA3TargetMarker", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetMarker) },
 		{ "RA3RiftTeleport", INI::parseBool, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftTeleport) },	// (rules 4, E219 12-08)
+		{ "RA3RiftShader", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftShader) },	// (rules 4, E260 12-14)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -934,6 +936,31 @@ void RA3ChronoUpdate::ra3WakeNow()
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
+/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER) a Red Alert 3 game of rules 4 with GGC_RA3_RIFT_SHADER_OLD unset
+static Bool ra3RiftShaderOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_RIFT_SHADER_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (E260, RIFT_SHADER: R51-87 = R51C-87; 7CAA70 7CABC7-7CABE1, E2: with its data's Shader the drawable 75D0B0 has just hidden is shown again
+/// (529280(0)) and drawn with that ShaderOverride (539060)) what the teleport has just taken out of time drawn with it: shown, its look the
+/// ShaderOverride of that name (the client's: Drawable::setRA3RiftShader; RA3ModelDraw's lookOf). Not saved (a game loaded in the rift:
+/// drawn plain). STAND-IN: the shader's place among an attribute modifier's (frozen, the Iron Curtain): by Priority, as the pool's
+static void ra3ShowInRift(const std::vector<ObjectID> &ids, const AsciiString &shader)
+{
+	const Sage::Asset *look = TheSageAssetManager ? TheSageAssetManager->find("ShaderOverride", shader.str()) : nullptr;
+	for (ObjectID id : ids)
+	{
+		Object *o = TheGameLogic->findObjectByID(id);
+		Drawable *draw = o ? o->getDrawable() : nullptr;
+		if (!draw)
+			continue;
+		draw->setDrawableHidden(FALSE);
+		draw->setRA3RiftShader(look);
+	}
+}
+
 Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 {
 	RA3ChronoSpecialPower *by = const_cast<RA3ChronoSpecialPower *>(RA3ChronoSpecialPower::find(getObject(), j.link, j.mode));
@@ -993,6 +1020,12 @@ Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 		}
 		ra3Vanish(j, o);
 	}
+	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87 = R51C-87, 7CAA70, E2 + E1; the rift's data
+	// ShaderOverride_ObjectsChronoRift, PlayerSpellBook.xml 136 / 181 / 225, E2) what the rift took is seen, with its shader, not hidden (the
+	// user's 12-13 playtest no. 5); the swap's and the Chronosphere's (no Shader) hidden as before. The client's look only (our out of time:
+	// MASKED, UNSELECTABLE, NO_COLLISIONS, unhurt, as before). GGC_RA3_RIFT_SHADER_OLD=1 (and rules 2 / 3): hidden, as before
+	if (ra3RiftShaderOn() && d->m_ra3RiftShader.isNotEmpty())
+		ra3ShowInRift(j.ids, d->m_ra3RiftShader);
 	if (logArrivals())
 		fprintf(stderr, "[ra3chrono] frame %u first wake: %u gone, back at %u\n", now, (unsigned)j.ids.size(), now + (UnsignedInt)delay);
 	j.stage = 1;
@@ -1084,6 +1117,9 @@ void RA3ChronoUpdate::ra3Appear(Object *o, const Coord3D &to, UnsignedInt frames
 	o->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), FALSE);
 	if (Drawable *draw = o->getDrawable())
 		draw->setDrawableHidden(FALSE);
+	// (E260 12-14, RIFT_SHADER: 7CABF0's 535FE0 takes the shader off, E1) its rift look gone (none set: nothing)
+	if (Drawable *draw = o->getDrawable())
+		draw->setRA3RiftShader(nullptr);
 	if (BodyModuleInterface *body = o->getBodyModule())
 		body->setIndestructible(wasIndestructible);
 	o->setPosition(&to);

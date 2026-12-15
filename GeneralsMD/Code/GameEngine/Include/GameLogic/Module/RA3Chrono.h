@@ -106,6 +106,10 @@ public:
 	// imported as its own module (the human's button; its store only picks): inert unless a Red Alert 3 game of rules 4 with
 	// GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (RA3ChronoSpecialPower::isModuleForPower)
 	Bool m_ra3RiftTeleport = FALSE;
+	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87 = R51C-87, 7CAA70 7CABC7-7CABE1, E2) RA3RiftShader: its
+	// TeleportStoredObjectsUpdate's Shader (a ShaderOverride, by name; the Chronal Rift's ShaderOverride_ObjectsChronoRift), on the module
+	// that carries the teleport out; empty: none (the swap's, the Chronosphere's). Read only under rules 4 (GGC_RA3_RIFT_SHADER_OLD)
+	AsciiString m_ra3RiftShader;
 
 	RA3ChronoSpecialPowerModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);

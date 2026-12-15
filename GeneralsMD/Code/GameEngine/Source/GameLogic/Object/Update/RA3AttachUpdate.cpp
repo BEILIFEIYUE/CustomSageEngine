@@ -1168,7 +1168,8 @@ static Bool ra3LeechHealOn()
 	delayed too), delivered at the frame after next (STAND-IN: at its RA3WeaponStatuses update of frame f + 2; the original: f + 2's first
 	segment); one with 198 gets it (at once unless delayed) and the victim nothing more (no shield, no armor, no hit). A HEALING hit not
 	leeched (STAND-IN: the original's healing does not come through 7D2310's damage way, E0). The absorber dying of it: the rest is not given
-	back (the original's) */
+	back (the original's). (E260 12-14, the 51st round's: R51-64 = r51_result_E-cont2, 7D2341-7D2436: UNRESISTABLE (6) skipped, the two
+	64-bit masks of DamageTypesToNotLeech / DeathTypesToNotLeech, and 6F0B80, E2: the filter E1 -> E2, as ours) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3LeechDamage( Object *victim, DamageInfo *damageInfo )
 {

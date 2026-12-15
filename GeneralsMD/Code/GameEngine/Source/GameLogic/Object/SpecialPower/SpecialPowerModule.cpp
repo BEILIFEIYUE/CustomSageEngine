@@ -1204,6 +1204,9 @@ void SpecialPowerModule::ra3ChargeOnBuilt( Object *obj )
 {
 	if( obj == nullptr || !ra3BuiltChargeOn() )
 		return;
+	// (E260 12-14, the 51st round's: R51-75 = R51C-75-1, 7D8FA0 makes a core's / an MCV's building with the build assistant's 552920,
+	// whose 552AAD sets 165 PLACED_BY_PLAYER on a STRUCTURE (not a WALL_PIECE) before 727270 wakes it, E2: its charge starts at its finish,
+	// as ours here; E248-D4 closed)
 	static const Bool log = getenv( "GGC_RA3_BUILT_POWER_LOG" ) != nullptr && getenv( "GGC_RA3_BUILT_POWER_LOG" )[0] == '1';
 	for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
 	{

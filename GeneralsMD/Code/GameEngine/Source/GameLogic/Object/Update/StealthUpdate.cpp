@@ -291,8 +291,9 @@ void StealthUpdate::ra3DisguiseNow()
 	* Ready at this frame's start (Object::ra3WeaponBusyAtFrameStart: the weapons' states as the frame began; our StealthUpdate runs in
 	* phase 2, after the AI update's shots, so the states as they are now would show the shot in its own frame; an order does not clear
 	* them, as the original's MCs).
-	* IS_FIRING_WEAPON not read: STAND-IN (the template's ForbiddenStatus; ours comes on a frame before the shot in the Generals attack
-	* state, D0 4-3; the original's with the shot / the PreFire, as FIRING / PREATTACK; who clears it E0, IDA E233-IDA-1). Without the
+	* IS_FIRING_WEAPON not read (the template's ForbiddenStatus; ours comes on a frame before the shot in the Generals attack state, D0 4-3):
+	* (E260 12-14, the 51st round's: R51-08 = R51B-25, the original's 14 is lit only while one of its weapons is not Ready, 713310 setting it
+	* with PREATTACK / FIRING in one switch, E2 + E1: reading it or not gives the same, E233-D2 made final, no longer a STAND-IN). Without the
 	* table (no drawable, GGC_RA3_WEAPON_STATE_MC_OLD=1): as before. GGC_RA3_FIELD_FIRESTATUS_OLD=1: IS_FIRING_WEAPON (the field's three
 	* FIRING_* are STEALTH_NOT_WHILE_FIRING_WEAPON), then REINVIS's f + 8, as before */
 //-------------------------------------------------------------------------------------------------

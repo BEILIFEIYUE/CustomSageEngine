@@ -968,6 +968,22 @@ bool ra3RiftTeleportImport()
 		!(GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD")[0] == '1');
 }
 
+/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87 = R51C-87; 7CAA70 takes its TeleportStoredObjectsUpdate's
+/// data +0x28 Shader (r45, E1) and 7CABC7-7CABE1 draws what it takes with it, E2; the XSD's ShaderOverrideRef, the rift's
+/// ShaderOverride_ObjectsChronoRift, PlayerSpellBook.xml, E2) "    RA3RiftShader = <its name>\n" on the module that carries the teleport
+/// out; "" without one (the swap's, the Chronosphere's) or not Red Alert 3 / Uprising. Read only under rules 4 (RA3Chrono.cpp,
+/// GGC_RA3_RIFT_SHADER_OLD). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+std::string ra3RiftShaderLine(const TokenObject &update)
+{
+	if (!update.valid() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
+		return std::string();
+	const Asset *s = update.has("Shader") ? update.getRef("Shader") : nullptr;
+	return s ? std::string("    RA3RiftShader = ") + s->instanceName() + "\n" : std::string();
+}
+
 /// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT; r47_result_A 4-3, oclpkg2_1205 section 7 plan A; 76BD10 / 7B62A0, E1) the rift's teleport
 /// as an RA3ChronoSpecialPower: Mode TELEPORT, its LinkID (StoreObjectsLinkID), its template, its ranks' leech (as the store's are written),
 /// its filter; its TeleportStoredObjectsUpdate's times, GetObjectsCurrentlyAtStorePosition, Telefrag, InstaKill / CollidesWith filters (as
@@ -1012,6 +1028,7 @@ void Importer::ra3RiftTeleportModule(std::string &behaviors, const TokenObject &
 		e += "    RA3FadeScale = " + rawNum(update.getFloat("ScaleFadeInTimeByDistance")) + "\n";
 	if (update.getBool("GetObjectsCurrentlyAtStorePosition"))
 		e += "    RA3GetObjectsAtStore = Yes\n";
+	e += ra3RiftShaderLine(update);	// OpenCNC (rules 4, E260 12-14, RIFT_SHADER)
 	static const char *const TELEFRAG[] = {"NONE", "HEALTH_SUBTRACTION", "INSTANT_DEATH_TELEPORTER_ONLY", "SWAP"};
 	const int tf = update.getInt("Telefrag");
 	if (tf > 0 && tf < 4)
@@ -9568,6 +9585,7 @@ std::string Importer::object(const Asset &go)
 					behaviors += "    RA3FadeScale = " + rawNum(update.getFloat("ScaleFadeInTimeByDistance")) + "\n";
 				if (update.getBool("GetObjectsCurrentlyAtStorePosition"))
 					behaviors += "    RA3GetObjectsAtStore = Yes\n";
+				behaviors += ra3RiftShaderLine(update);	// OpenCNC (rules 4, E260 12-14, RIFT_SHADER: the rift's store that carries it out)
 			}
 			if (update.valid() && store == rift)
 			{

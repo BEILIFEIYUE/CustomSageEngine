@@ -2537,7 +2537,9 @@ Real ra3TemplateReach(const WeaponTemplate *w, Real dz)
 	* 721B15 finds the module by the name "StrafeAreaUpdate" (6DD950), 721B3A `mov ecx,[eax+34h]; shr ecx,3; not cl; test cl,1`: with
 	* Options bit 3 CANNOT_IDLE it returns at once, no idle, no command bits cleared; the bit's only reader (a scan of the .text), E2) the
 	* Final Squadron's planes (JapanFinalSquadronAircraft: CANNOT_IDLE, selectable) fly on when told to stop. A Red Alert 3 game of rules 4,
-	* GGC_RA3_STRAFE_NOIDLE_OLD not 1 */
+	* GGC_RA3_STRAFE_NOIDLE_OLD not 1. (E260 12-14, the 51st round's: R51-59 = R51E-95, every stop (command 5: 54B0A0's 57 callers, the
+	* scripts' 590E11 and the dash's 7C8B60 among them, and 7AF220) goes through 787500 -> the AI's vt+140 = 721AD0, E2 + E1: our one gate at
+	* AICMD_IDLE (AIUpdate.cpp) takes every source, made final) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3StrafeAreaUpdate::ra3IgnoresIdle(const Object *obj)
 {

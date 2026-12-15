@@ -3785,6 +3785,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, what == "suppressed" ? on : !on, text);
 			return;
 		}
+		// OpenCNC (E260 12-14, the fourth cycle's no. 10; test aids, read only, the client's: not in the CRC) "expect <unit> drawn|undrawn":
+		// its drawable shown or hidden (isDrawableEffectivelyHidden); "expect <unit> riftshader|animpaused|healicon yes|no": drawn with a
+		// Chronal Rift's ShaderOverride (RIFT_SHADER), its animations stopped as an AnimationsRequirePower draw's (Drawable::ra3MayAnimate(TRUE):
+		// ANIM_PAUSE), the heal / repair icon over it for the local player (Drawable::ra3HealIconWanted: HEAL_ICON). No drawable: fails
+		if (what == "drawn" || what == "undrawn" || ((what == "riftshader" || what == "animpaused" || what == "healicon") && w.size() >= 4))
+		{
+			const Drawable *d = o->getDrawable();
+			Bool v = FALSE;
+			if (d && (what == "drawn" || what == "undrawn"))
+				v = !d->isDrawableEffectivelyHidden();
+			else if (d && what == "riftshader")
+				v = d->getRA3RiftShader() != nullptr;
+			else if (d && what == "animpaused")
+				v = !d->ra3MayAnimate(TRUE);
+			else if (d)
+				v = d->ra3HealIconWanted();
+			const Bool want = what == "drawn" ? TRUE : what == "undrawn" ? FALSE : w[3] == "yes";
+			snprintf(text, sizeof(text), "%s %s%s%s (%s)", w[1].c_str(), what.c_str(), w.size() >= 4 && what != "drawn" && what != "undrawn" ? " " : "",
+						w.size() >= 4 && what != "drawn" && what != "undrawn" ? w[3].c_str() : "", d ? (v ? "yes" : "no") : "no drawable");
+			expectResult(c, d != nullptr && v == want, text);
+			return;
+		}
 		if (what == "subobject" && w.size() >= 5)
 		{
 			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden": a part of its Red Alert 3

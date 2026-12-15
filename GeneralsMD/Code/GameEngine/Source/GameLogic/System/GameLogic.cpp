@@ -4489,6 +4489,9 @@ void GameLogic::update()
 	// records to its body, E1 + E2; t50e LD: F+T+1, E3) the delayed records whole (WeaponStore::ra3DeliverRecords; none unless rules 4 and
 	// GGC_RA3_DELAY_RECORD_OLD / GGC_RA3_DELAY_RECORD_PHASE_OLD not 1). STAND-IN: in the records' order, not the objects'; here, before the
 	// objects' frame start
+	// (E260 12-14, the 51st round's: R51-42 = R51D-7, 4F81F0 hands each object's records over at segment 1's end (78E560 per object,
+	// 4F89D3-4F89F1), after the commands, the DOTs, the stealth and updateSide, before the modules' updates, E2: the place, E222-DR-PHASE,
+	// made final; the order (the objects' by the records') still a STAND-IN, DR-ORDER)
 	TheWeaponStore->ra3DeliverRecords( now );
 	RA3ShieldSphereUpdate::ra3FrameStart( now );
 

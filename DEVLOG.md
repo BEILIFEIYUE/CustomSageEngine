@@ -129,6 +129,22 @@
 
 ## 2026-11-06
 
+### 红警 3 · V2 画面 + 第 51 轮转正收尾（E260 VLK，施工次序第四轮 10 号；R51-54 / 87 / 09 / 35 / 78 / 89，第 51 轮"只改注释"的转正）：血条按原版界面比例缩放、裂隙里的单位看得见并带裂隙着色器、不再报"发现隐形单位"、被修 / 回血的单位头顶有图标、被瘫痪的单位动画停住、机场停机位不能点，并把一批已有原版依据的替身注释转正
+- **起因**：第 51 轮（r51_result_E R51-54、r51_result_C-续2 R51-87 / 35 / 78 / 89、r51_result_B-续 五 R51-09，各篇转正表）：原版界面缩放 51A3B0 = min(宽/1024, 高/768)，我们用 1365；裂隙 7CAA70 有 Shader 就把单位重新显示并压裂隙着色器，我们把它藏了（用户 12-13 试玩第 5 条"缺着色器"）；原版从不查 detectedEnemy，我们会报；527900 画被修 / 回血图标，我们没画（试玩 41）；51E010 在 EMP / 用户瘫痪 / 无人驾驶 / 低电时停动画，红警 draw 我们从不停（试玩 28）；8EF5B0 让 UseFiringArcRotation / Selectable=false 的 draw 不可点。
+- **改动**（规则 4，6 个开关，=1 同 HEAD；都只是客户端画面，不进 CRC；22 个文件 +326 −12（替换 12 行注释）；不加模块、无新内存池类（793）、不改存档；导入器多一种行 RA3RiftShader（noinline 帮助函数，规则 4 才读））：
+  - GGC_RA3_HEALTHBAR_SCALE_OLD（HEALTHBAR_TEMPLATE 子开关）：血条宽 = Length × RA3UIData::interfaceScale()（51A3B0）；1080p 不变，16:10 / 4:3 不再偏小。
+  - GGC_RA3_RIFT_SHADER_OLD：裂隙带走的单位显示、带 ShaderOverride_ObjectsChronoRift（Drawable::setRA3RiftShader，RA3ModelDraw lookOf 按 Priority 与属性修改器比），放回时摘；互换 / 超时空传送照旧藏。STAND-IN：不存档、只在规则 4 的 7D4ED0 路。
+  - GGC_RA3_EVA_DETECTED_OLD：不报 EnemyStealthUnitDiscovered。
+  - GGC_RA3_HEAL_ICON_OLD：自己 / 盟友的、受伤的非建筑单位，最后一次被治疗后 3 秒内头顶画扳手（车辆）/ 加血图标，大小按 HealingIconScale × 界面比例。STAND-IN：治疗时间戳、锚点、帧率。
+  - GGC_RA3_ANIM_PAUSE_OLD：EMP / 瘫痪 / 无人驾驶、要电时低电，红警 draw 的动画停在当前帧、解除后接着放。STAND-IN：我们 PARALYZED 一种代原版两种。
+  - GGC_RA3_DRAW_PICKABLE_OLD：Selectable=false / UseFiringArcRotation 的 draw 不参加点选（机场停机位）；幻影力场 draw 原版也可点，照旧。
+  - 测试辅助（只读）：场景 expect <unit> drawn / undrawn / riftshader / animpaused / healicon。
+  - 只改注释的转正：E233-D2、E241-D1、E234-DISBITS / -TURN、E216-NEAR-ENTER 补数、TAKEOFF_FACE 0.1 方框、E248-D4、E222-DR-PHASE、E221-PA-LATCH / 前摇到期、PACK_REFUND_TRIGGER 退法、E235-D8、ATTACH_ABSORB 过滤、STRAFE_NOIDLE 头注释、E231-BAR-MAPPING、E231-FLASH-SHAPE 前半；库场景 evaplayer 230 理由（R51-09）、coil_targetsync"原版 179"订正（R51-11），期望不动。
+- **原版 bug / 怪处（照复刻）**：数据给步兵 / 车辆写了"发现隐形单位"播报，程序从不查（死数据）。
+- **新场景**：rift_shader、eva_detected、heal_icon、anim_pause。
+- **标定 / 冒烟**：标定 e260vk1（HEAD bf7ad5474，对 e254rg1）：规则 3 g3 0 / 128 差，将军 5 + m2n / m3n / m3b 相同；库 ax 567、g4 128 CRC 全 0 变、无新红；新场景 4 个 + 改注释的库场景 2 个在 8 个变体全绿（e260vk2 填值后复跑）；冒烟 最终冒烟 e260vg1（HEAD bf7ad5474 + 本包，h e254rg1）：规则 3 g3 128 局 0 差；将军 5 个回放和 m2n / m3n / m3b 0 差；o = h（o 按纯显示包缩成 sg + g4 + 新场景 + coil_targetsync，CRC 全同；只有新场景 eva_detected 23 在 h 下按预期不过）；ax 567、g4 128、ai 21、br 13 CRC 全 0 变，无新红；4 个新场景 d / o 全过；加载日志无新错误。。
+- **没做的**：建造范围框（R51-36，显示时机 E0，E260-D1）；留下 E260-D2..D6；第 52 轮 E260-IDA-1..4；录像 U31-R3 / U29-R1。
+
 ### 红警 3 · 激流 ACV 与炮塔（E254 RIP，施工次序第四轮 4 号；R51-29 / R51-58、R46B-12）：后面的炮塔槽各有自己的炮塔、槽要等自己的炮塔对准才开火、激流打目标时车身转正、炮塔空闲只收弧内的目标
 - **起因**：用户 12-12 试玩"激流在水里两把武器都开、鱼雷背对目标也开"。第 51 轮（r51_result_C 一，R51-29）：原版每个 WeaponSlotTurret 有自己的炮塔，转动夹在
   NaturalTurretAngle ± MaxDeflection 里（80DE60）；槽的开火请求先问本槽炮塔"在开火态且瞄着这个目标"（759DF0 → 6DBFF0 → 835540，E2），本体槽问车身角 ≤

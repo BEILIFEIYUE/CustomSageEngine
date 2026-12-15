@@ -1,0 +1,51 @@
+# Rules 4, the fourth cycle's no. 10 RIFT_SHADER (E260 12-14; R51-87 = r51_result_C-cont2, 7CAA70 7CABC7-7CABE1, E2; the user's 12-13 playtest
+# no. 5): a unit the Chronal Rift (rank 1) takes out of time is drawn with the rift's ShaderOverride (its TeleportStoredObjectsUpdate's Shader,
+# ShaderOverride_ObjectsChronoRift, PlayerSpellBook.xml), not hidden; back in the world it is drawn plain. The Chronosphere's teleport (no
+# Shader): hidden as before. The client's look only (0 CRC; our out of time as before: MASKED, unhurt). GGC_RA3_RIFT_SHADER_OLD=1 (and rules
+# 2 / 3): the rift's hidden too, as before. The times as pp_chronotime's (the rift at T = 41: r1 out of time 56 .. 130, back at 131; the
+# Chronosphere at T = 130: t1 gone at 131, back at 132).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn pp1 me AlliedPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me AlliedPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me AlliedPowerPlant near start -500 0 facing 0
+0: spawn cs me AlliedSuperWeapon near start -300 -300 facing 0
+0: money 0
+0: reveal
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+6: protocol PlayerTech_Allied_ChronoRift_Rank1
+10: spawn t1 me AlliedAntiVehicleVehicleTech1 near start 300 -300 facing 0
+10: spawn i1 me AlliedAntiInfantryInfantry near start 350 -260 facing 0
+10: spawn r1 enemy SovietAntiVehicleVehicleTech1 near start 800 300 facing 180
+10: everyone stance HOLD_FIRE
+20: cs charge RA3_SpecialPowerChronosphereObjectSelect
+20: cs charge RA3_SpecialPowerChronosphereObjectSpawn
+30: cs ability RA3_SpecialPowerChronosphereObjectSelect near start 350 -300
+130: cs ability RA3_SpecialPowerChronosphereObjectSpawn near start 350 -900
+# the rift's: drawn, with its shader, while out of time
+40: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
+40: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 800 300
+50: expect r1 drawn
+50: expect r1 riftshader no
+60: expect r1 status MASKED
+60: ifr4new GGC_RA3_RIFT_SHADER_OLD expect r1 drawn
+60: ifr4new GGC_RA3_RIFT_SHADER_OLD expect r1 riftshader yes
+60: ifr4old GGC_RA3_RIFT_SHADER_OLD expect r1 undrawn
+60: ifr4old GGC_RA3_RIFT_SHADER_OLD expect r1 riftshader no
+130: ifr4new GGC_RA3_RIFT_SHADER_OLD expect r1 riftshader yes
+135: expect r1 nostatus MASKED
+135: expect r1 drawn
+135: expect r1 riftshader no
+# the Chronosphere's (no Shader): hidden either way
+131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 status MASKED
+131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 undrawn
+131: expect t1 riftshader no
+135: expect t1 drawn
+200: quit

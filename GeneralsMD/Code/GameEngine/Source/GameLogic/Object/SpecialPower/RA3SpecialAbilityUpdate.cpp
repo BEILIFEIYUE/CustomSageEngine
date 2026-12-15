@@ -331,7 +331,10 @@ static Bool replaceTriggerBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_R
 	7DB8D0's step 1, 7DB930-7DB98A, 717A60 inlined for the 7 production queues, each one's C3F8C8+0x4C = 6DA9A0 cancelAndRefund, before
 	the room test) GGC_RA3_PACK_REFUND_TRIGGER_OLD: under PACK_REFUND's way, a ReplaceSelf's unit gives back what its queue holds in its
 	trigger's frame (a construction yard packing up: not at the swap, our stage's next frame). STAND-IN: our construction queue only
-	(RA3ConstructionQueue, PACK_REFUND's). =1 (or GGC_RA3_PACK_REFUND_OLD=1): at the swap, as before */
+	(RA3ConstructionQueue, PACK_REFUND's). (E260 12-14, the 51st round's: R51-80 = R51E-62, 6DA9A0 gives back what was paid (+0x68, type 9,
+	no cap) for an item not finished or finished and not put down, 7ABA60(..., 3) for one put down unpacking with ACTIVATE_AFTER_UNPACK,
+	nothing for one without, E2 + E1: our cancelAll's way, the refund made final; its stop at an item neither 1 nor 2, the original's
+	quirk, meets no item of ours). =1 (or GGC_RA3_PACK_REFUND_OLD=1): at the swap, as before */
 static Bool packRefundTriggerOn()
 {
 	const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");

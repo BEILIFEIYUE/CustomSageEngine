@@ -1,0 +1,36 @@
+# Rules 4, the fourth cycle's no. 10 HEAL_ICON (E260 12-14; R51-35 = r51_result_C-cont2, 527900, E2; the user's 12-09 playtest no. 41): the
+# heal / repair icon over one's own (or an ally's) damaged unit, not a building, for HealingIconDisplayTime (3 s: round(3 x 15 + 0.5) = 45
+# frames) after its last healing (STAND-IN: ActiveBody's healing timestamp), none at full health. drone_repair's set-up: a Guardian tank at
+# 30 % healed by a war factory's repair drones (attached about 147, a pulse every 20 frames from 153, whole at 393). The client's look only
+# (0 CRC). GGC_RA3_HEAL_ICON_OLD=1 (and rules 2 / 3): none of Red Alert 3's, as before.
+# Map: -ra3skirmish map_mp_2_feasel1 (as slaves.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn wf me AlliedWarFactory near start 0 300 facing 270
+0: spawn t1 me AlliedAntiVehicleVehicleTech1 near start 0 560 facing 270
+0: everyone stance HOLD_FIRE
+1: t1 health 30
+60: group dr AlliedWarFactoryRepairDrone
+every 20: report dr t1
+100: t1 move near start 0 450
+# hurt, not healed yet: none
+120: expect t1 healicon no
+# healed every 20 frames: the icon on (its own unit, a VEHICLE: the repair sequence)
+154: ifr4new GGC_RA3_HEAL_ICON_OLD expect t1 healicon yes   # (e260vk1: the first pulse at 153, as drone_repair)
+154: ifr4old GGC_RA3_HEAL_ICON_OLD expect t1 healicon no
+300: ifr4new GGC_RA3_HEAL_ICON_OLD expect t1 healicon yes
+300: ifr4old GGC_RA3_HEAL_ICON_OLD expect t1 healicon no
+# whole: none
+394: expect t1 healicon no   # (e260vk1: whole at 393, as drone_repair)
+# the time (HealingIconDisplayTime 3 s read as seconds: round(3 x 15 + 0.5) = 45 frames): t2, away from the drones, healed whole at 200
+# and hurt again at once (a hurt is no healing): the icon on to 245, off from 246 (e260 probe hi_time)
+0: spawn t2 me AlliedAntiVehicleVehicleTech1 near start 900 560 facing 270
+100: t2 health 30
+150: expect t2 healicon no
+200: t2 heal
+200: t2 health 50
+201: ifr4new GGC_RA3_HEAL_ICON_OLD expect t2 healicon yes
+245: ifr4new GGC_RA3_HEAL_ICON_OLD expect t2 healicon yes
+201: ifr4old GGC_RA3_HEAL_ICON_OLD expect t2 healicon no
+246: expect t2 healicon no
+460: quit

@@ -35,6 +35,7 @@
 #include "GameClient/Drawable.h"	// (E231 12-12, UI-4: the selection flash)
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (E260 12-14, HEALTHBAR_SCALE) Pathfinder::ra3Rules4Game
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -688,6 +689,19 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			icons.ammoPipFrame = v.ref("AmmoPipFrameImage");
 			icons.ammoPipScale = v.real("AmmoPipScale", 1.0f);
 			icons.ammoPipRange = v.integer("AmmoPipRange", 10);
+			// OpenCNC (E260 12-14, HEAL_ICON: R51-35 = 527900, E2) the heal / repair icons: each sequence's images (the ImageSequence's
+			// Image references, in order), the scale, the time (read for any game; drawn under rules 4 only: Drawable.cpp)
+			for (int k = 0; k < 2; ++k)
+				if (const Asset *seq = v.ref(k == 0 ? "HealUnitIconImageSequence" : "RepairVehicleIconImageSequence"))
+				{
+					const Sage::XmlView sv = seq->data ? Sage::XmlView::of(seq, *layout) : Sage::XmlView();
+					if (sv.valid())
+						for (uint32_t off : sv.itemOffsets("Image"))
+							if (const Asset *img = seq->reference(off))
+								(k == 0 ? icons.healUnit : icons.repairVehicle).push_back(img);
+				}
+			icons.healingIconScale = v.real("HealingIconScale", 1.0f);
+			icons.healingIconDisplayTime = v.real("HealingIconDisplayTime", 0.0f);
 		}
 	}
 	return icons;
@@ -930,12 +944,36 @@ int RA3UIData::healthBarLength(const Object *o)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEALTHBAR_SCALE) a game of rules 4 with GGC_RA3_HEALTHBAR_SCALE_OLD unset (the
+/// client's look only)
+static bool healthBarScaleOn()
+{
+	static const bool old = getenv("GGC_RA3_HEALTHBAR_SCALE_OLD") && getenv("GGC_RA3_HEALTHBAR_SCALE_OLD")[0] == '1';
+	return !old && Pathfinder::ra3Rules4Game();
+}
+
+//-------------------------------------------------------------------------------------------------
+float RA3UIData::interfaceScale()
+{
+	// (E260 12-14, R51-54 = R51E-3: 51A3B0, 51A3DF-51A3FE: v0 = the display's vt+68 (its width: the user's 1080p 1.41, E3), v1 = vt+72;
+	// 768 v0 < 1024 v1 ? v0 / 1024 (BEC2B4) : v1 / 768 (BEC2B8), E2): 1920 x 1080 1.406, 1680 x 1050 1.367, 1024 x 768 1.0
+	const float w = TheDisplay && TheDisplay->getWidth() > 0 ? static_cast<float>(TheDisplay->getWidth()) / 1024.0f : 1.0f;
+	const float h = TheDisplay && TheDisplay->getHeight() > 0 ? static_cast<float>(TheDisplay->getHeight()) / 768.0f : 1.0f;
+	return w < h ? w : h;
+}
+
+//-------------------------------------------------------------------------------------------------
 float RA3UIData::healthBarWidth(const Object *o)
 {
 	const int length = healthBarLength(o);
 	if (length <= 0)
 		return 0.0f;
 	// (the user's 12-06 shots at 1920 x 1080: the yard's 198, the small units' 56: 140 and 40 times 1.41)
+	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEALTHBAR_SCALE: R51-54 = R51E-3, E2) 52EA60's scale is 51A3B0's (interfaceScale):
+	// 1920 x 1080 the same 1.406; 16:10 1.367, 4:3 1.0 where the HUD's 1365 gave 1.23 / 0.75 (E231-BAR-SCALE, our mistake). The client's
+	// look only. GGC_RA3_HEALTHBAR_SCALE_OLD=1 (and rules 2 / 3): the HUD's 1365 below, as before
+	if (healthBarScaleOn())
+		return static_cast<float>(length) * interfaceScale();
 	const float w = TheDisplay && TheDisplay->getWidth() > 0 ? static_cast<float>(TheDisplay->getWidth()) / 1365.0f : 1.0f;
 	const float h = TheDisplay && TheDisplay->getHeight() > 0 ? static_cast<float>(TheDisplay->getHeight()) / 768.0f : 1.0f;
 	return static_cast<float>(length) * (w < h ? w : h);

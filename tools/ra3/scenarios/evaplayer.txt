@@ -13,6 +13,8 @@
 # its weapons is not Ready: its birth reload (till logic 17: stealthed from t 36), then its shots and reloads at the conscript and the war
 # bear (seen logic 28 .. 212, t 56 .. 424): the bear never finds it stealthed (no DETECTED, no EnemyStealthUnitDiscovered); stealthed again
 # after (t 430). =1 (and rules 2 / 3): the HEAD's lines.
+# (E260 12-14, the 51st round: R51-09 = R51B-30, E2) 230's ifr4new 0 stands for another reason too: the original never asks an object's
+# detectedEnemy (EVA_DETECTED: ours, unless GGC_RA3_EVA_DETECTED_OLD=1, announces none); eva_detected.txt tests it.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Soviet Allies
@@ -41,7 +43,7 @@ every 30: report c2 v1
 240: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect c2 nostatus DETECTED
 430: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect c2 status STEALTHED   # (E233: its last reload over at logic 211)
 230: ifr4old GGC_RA3_FIELD_FIRESTATUS_OLD expect evaasked EnemyStealthUnitDiscovered = 1
-230: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect evaasked EnemyStealthUnitDiscovered = 0   # (E233: never stealthed while the bear looks)
+230: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect evaasked EnemyStealthUnitDiscovered = 0   # (E233: never stealthed while the bear looks; R51-09: never announced, E260)
 # an enemy soldier and building turn up where he sees them
 240: spawn ea enemy AlliedAntiInfantryInfantry at 1620 2200 facing 180
 240: ea stance HOLD_FIRE

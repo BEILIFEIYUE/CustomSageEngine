@@ -1338,7 +1338,9 @@ void Locomotor::locoUpdate_moveTowardsAngle(Object* obj, Real goalAngle)
 	test16-5 / 6: the aircraft climb on their pads' facing and turn to the rally point up high; ours (E246 D1 1, E3): a MiG, an Apollo, a
 	Twinblade climbing turned to 0 deg (rotateTowardsPosition toward a goal over itself: atan2(0, 0)), the Vindicator did not) TRUE: a
 	game of rules 4 with GGC_RA3_TAKEOFF_FACE_OLD unset, obj in its take-off (JetAIUpdate's TAKEOFF_IN_PROGRESS) and goalPos within 1.0
-	of it in XY. STAND-IN: the 1.0 (7F3980's tolerance for its points); how the original's locomotor meets a point above it (E0).
+	of it in XY. (E260 12-14, the 51st round's: R51-84 = R51E-17, 79CFA0 (HOVER) and 78D1D0 (the others, about its turn pivot) keep the
+	facing for a goal within a 0.1 box (|dx|, |dy| <= 0.1, BE6670), E2: a goal straight over its pad is in both, the take-off's way made
+	final. The 1.0 kept: the same for it; the pivot (TurnPivotOffset) not taken; the box for every move is TURN_DEADBOX's, not done.)
 	GGC_RA3_TAKEOFF_FACE_LOG=1: [takeoffface] each frame it keeps a facing (prints only) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3TakeoffKeepsFacing(Object* obj, const Coord3D& goalPos)

@@ -255,7 +255,9 @@ void RA3MovementAbilityUpdate::endMovement()
 	// 7B59D5-7B5A6A, the analysis session's check of 7B5A49-7B5A53) after the modifiers, statuses and locomotor set are back (apply), n =
 	// BusyDurationOnExit's frames, only when over 0 (7B5A45): PARALYZED till now + n (7AE860(obj, 4, now + n): with it, as every disable,
 	// the goal claim where it stands and its powers paused, Object::setDisabledUntil) and the model condition 202 PACKING_TYPE_1 for n
-	// frames (734FC0(0xCA, n): the Imperial engineer's pant, JUEngineer_SPCA / JUSegway_PANT). The busy time kept as before. STAND-IN: n
+	// frames (734FC0(0xCA, n): the Imperial engineer's pant, JUEngineer_SPCA / JUSegway_PANT). The busy time kept as before (E260 12-14, the
+	// 51st round's: R51-58 = R51E-87, 7B58F0 writes no frame to wait for and returns 0x3FFFFFFF: the original has no busy time; ours, inside
+	// the PARALYZED n, acts the same: E235-D8 noted, kept). STAND-IN: n
 	// our frames of the data's time (the original trunc(seconds x 15 x its rate); the one datum, the engineer's 5 s, 75 both).
 	// GGC_RA3_MOVE_EXIT_PARALYZE_OLD=1 (and rules 2 / 3): only busy, as before
 	if (d->m_busyOnExit > 0 && ra3ExitParalyzeOn() && !getObject()->isEffectivelyDead())

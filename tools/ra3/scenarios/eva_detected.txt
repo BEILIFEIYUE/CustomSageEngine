@@ -1,0 +1,25 @@
+# Rules 4, the fourth cycle's no. 10 EVA_DETECTED (E260 12-14; R51-09 = r51_result_B-cont 5, R51B-30, E2: the three readers of an object's
+# EvaEventArray are never asked for detectedEnemy / Ally / Owner; a StealthDetectorUpdate plays its ping, its FX and soundStealthOff only): the
+# original never announces a detected stealth unit. A peacekeeper in a Mirage tank's field holding its fire (stealthed, no shot) found by
+# a war bear (DETECTED now and then): no EnemyStealthUnitDiscovered asked; GGC_RA3_EVA_DETECTED_OLD=1 (and rules 2 / 3): asked, as before.
+# (evaplayer.txt's c2 fires at the bear: seen, none either way; there 230's ifr4new line's reason is this one too.) The client's only (0 CRC).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn cy2 me SovietConstructionYard at 1515 2080 facing 0
+0: spawn m2 enemy AlliedAntiVehicleVehicleTech3 at 2300 1980 facing 180
+0: spawn c2 enemy AlliedAntiInfantryInfantry at 2240 1980 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+every 30: report c2
+10: m2 ability RA3_SpecialPower_ToggleMirageField
+40: expect c2 status STEALTHED
+120: expect evaasked EnemyStealthUnitDiscovered = 0
+# a war bear finds it, holding its fire too
+130: spawn wb me SovietScoutInfantry at 2150 2050 facing 0
+130: wb stance HOLD_FIRE
+150: expect c2 status DETECTED   # (e260vk1: found by logic 75 in d and o, detected from then on)
+240: ifr4new GGC_RA3_EVA_DETECTED_OLD expect evaasked EnemyStealthUnitDiscovered = 0
+240: ifr4old GGC_RA3_EVA_DETECTED_OLD expect evaasked EnemyStealthUnitDiscovered > 0
+250: quit

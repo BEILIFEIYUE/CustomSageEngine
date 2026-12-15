@@ -6795,6 +6795,8 @@ private:
 	/// paid, the end a frame later, FALSE; else DeliveryCapacity / D units of the load paid (7F3B7B `div`: unsigned; fewer when less is
 	/// left: 74BEA0); before the end FALSE (7F3C8B `jb`); at the end the rest too (6E39B0 / 74BE80) and TRUE: the dock's action as before.
 	/// STAND-IN: the money's room (838740) always enough (ours has no limit)
+	/// (E260 12-14, the 51st round's: R51-34 = R51C-34-2, +0x26C's type n is its bit n and "not 0" (its first dword: 717410, 6EFEA0, 7F3BC6,
+	/// 4D7100) is any disabled type at all, E2: isDisabled is the same; E234-DISBITS made final)
 	Bool refineStep()
 	{
 		SupplyCenterDockUpdate *center = refineryDock();
@@ -7081,6 +7083,9 @@ extern const SageFsm::MachineDef ENTER54_WAIT_MACHINE;
 /// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-09 = r50_result_B R50B-15, 751460, E2; t50a c = r50_t50a_result_C R50TC-4,
 /// E3: the original's vehicle goes in by collision, 6FD190 -> 751460 -> 750090 -> 7D37F0 in one frame, its AI's enter goal the crane)
 /// the original's way known, not ours: still a STAND-IN (E216-NEAR-ENTER; how it drives close enough to touch E0)
+/// (E260 12-14, the 51st round's: R51-63 = R51TA-20, t51a c-c, E3: 1413 taken at 64.5 from the crane's centre, the two bounding circles'
+/// sum 65.7 (42.4 + 23.3), not at 69.7 a frame before: the original's touch is the centres within the bounding radii; ours still the
+/// footprint's + 2 cells: the STAND-IN kept, these numbers for its scenario later)
 static Bool ra3NearFootprint( const Object *obj, const Object *goal )
 {
 	const GeometryInfo &g = goal->getGeometryInfo();

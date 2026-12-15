@@ -35,6 +35,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AIPathfind.h"	// OpenCNC (E260 12-14, EVA_DETECTED) Pathfinder::ra3Rules4Game
 #include "Common/BuildAssistant.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/Module/RA3Construction.h"
@@ -606,6 +607,14 @@ EvaCheckInfo *Eva::newRA3Event(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E260 12-14, EVA_DETECTED) a game of rules 4 with GGC_RA3_EVA_DETECTED_OLD unset (the client's)
+static Bool ra3EvaDetectedOn()
+{
+	static const Bool old = getenv("GGC_RA3_EVA_DETECTED_OLD") && getenv("GGC_RA3_EVA_DETECTED_OLD")[0] == '1';
+	return !old && Pathfinder::ra3Rules4Game();
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R6.10 (3)): what the local player sees and can build (Eva.h) */
 //-------------------------------------------------------------------------------------------------
 void Eva::updateRA3Looks(UnsignedInt frame)
@@ -638,6 +647,12 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 			continue;
 		if (m_ra3Sighted.insert(o->getID()).second && !first)
 			playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 EVA_DETECTED: R51-09 = R51B-30, E2: the three readers of an object's
+		// EvaEventArray (533100, 52FD40 / 531A50) are never asked for 17 detectedEnemy, 18 detectedAlly, 19 detectedOwner; a StealthDetectorUpdate
+		// (774B20 -> 4F9A00 -> 4DC260) plays its ping, its FX and soundStealthOff only) the original never announces a detected stealth unit:
+		// not played (EnemyStealthUnitDiscovered). The client's only. GGC_RA3_EVA_DETECTED_OLD=1 (and rules 2 / 3): as before
+		if (ra3EvaDetectedOn())
+			continue;
 		if (detected && m_ra3Detected.insert(o->getID()).second && !first)
 			playRA3Of(o->getTemplate(), "detectedEnemy", nullptr);
 	}
