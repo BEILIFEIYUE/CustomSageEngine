@@ -323,7 +323,14 @@ void RA3Mover::ra3StartMove( Object *obj )
 	// OpenCNC (rules 4, E197 12-07, the miner's facing 8e; R48A-19, E2 + E1: 6FAA30 clears Loc64 0x2000 for every locomotor) any other
 	// unit with a mover: its h0 dropped from the frame after its path came in (step). GGC_RA3_MOVER_H0_CLEAR_OLD=1: not, as before
 	else if (ai != nullptr && ai->getRA3Mover() != nullptr && h0ClearOn( obj ))
-		ai->getRA3Mover()->ra3H0Renew();
+	{
+		// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: H0_CLEAR_NOW; R52TA-19, E2 + E3) dropped here, as 6FAA30, not from the
+		// frame after its path came in (that rule is the HOVER fliers', t47q-a). GGC_RA3_H0_CLEAR_NOW_OLD=1: marked, as before
+		if (h0ClearNowOn( obj ))
+			ai->getRA3Mover()->ra3H0Drop();
+		else
+			ai->getRA3Mover()->ra3H0Renew();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -333,6 +340,16 @@ Bool RA3Mover::h0ClearOn( const Object *obj )
 	if (obj == nullptr || !Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVER_H0_CLEAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVER_H0_CLEAR_OLD")[0] == '1';
+	return !old;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: H0_CLEAR_NOW; see RA3Mover.h): h0ClearOn, GGC_RA3_H0_CLEAR_NOW_OLD unset */
+Bool RA3Mover::h0ClearNowOn( const Object *obj )
+{
+	if (!h0ClearOn( obj ))
+		return FALSE;
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_H0_CLEAR_NOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_H0_CLEAR_NOW_OLD")[0] == '1';
 	return !old;
 }
 

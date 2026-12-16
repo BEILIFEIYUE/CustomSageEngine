@@ -11464,7 +11464,12 @@ static Bool ra3LeavingOreNodePass( const Object *obj, ObjectID owner )
 	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
 		return FALSE;
 	const AIUpdateInterface *ai = obj->getAI();
-	if (ai == nullptr || ai->getCurrentStateID() != AI_FOLLOW_EXITPRODUCTION_PATH)
+	// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1 / -4) 7 sets 93 now (G-17) and 84 clears it at the
+	// first leg's end: by the status itself, as 696E40 reads it, not by the root's state. GGC_RA3_EXIT_LEG1_OLD=1 (and
+	// GGC_RA3_LEAVING93_OLD=1): the root in 7, the STAND-IN above, as before
+	static const Int ra3Leaving = RA3WeaponStatuses::statusIndex( "IS_LEAVING_FACTORY" );
+	if (AIUpdateInterface::ra3ExitLeg1On() ? !(ra3Leaving >= 0 && RA3WeaponStatuses::isOn( obj, ra3Leaving ))
+		: (ai == nullptr || ai->getCurrentStateID() != AI_FOLLOW_EXITPRODUCTION_PATH))
 		return FALSE;
 	const Object *node = TheGameLogic->findObjectByID( owner );
 	return node != nullptr && node->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_ORE_NODE );

@@ -705,6 +705,22 @@ static Bool noPick( State *state )
 /// +124) nor for a unit dropping or leaving its factory: the exit path's end (the rally point) as it is (exitloco 60 / 70).
 /// Ours never sets 93: STAND-IN, a machine of 7's exit (CHILD_EXIT_PRODUCTION; 7 sets 93 first, 802610)
 /// (G-17: 7 sets 93 now, as 802610, unless GGC_RA3_LEAVING93_OLD=1: the same window; the machine's flag kept)
+/// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-3, r52_result_TA 2: 6FBFD0 refuses the pick by status 93
+/// alone, and 93 goes with the first leg (84), E2; t52a: the rally point 5123.3 picked to 5130, 5310.3 to 5321, E3) under
+/// AIUpdateInterface::ra3ExitLeg1On the exit machine's flag bars no pick by itself: the first leg by the status above, the second leg
+/// picked as any move's end. STAND-IN: with no rally point ours has the door point twice (Generals' doubled destination; the
+/// original's list has it once, R39B-1, E1): that repeated point is not picked, as before, or a unit would be moved off its door
+/// point by a leg the original does not have. GGC_RA3_EXIT_LEG1_OLD=1: every leg of the exit machine barred, as before
+static Bool ra3ExitPointRepeats( const Object *obj, const SageChildMachine *machine )
+{
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	const Int i = machine->getCursor();
+	if ( ai == nullptr || i < 1 )
+		return FALSE;
+	const Coord3D *p = ai->friend_getGoalPathPosition( i );
+	const Coord3D *q = ai->friend_getGoalPathPosition( i - 1 );
+	return p != nullptr && q != nullptr && p->x == q->x && p->y == q->y;
+}
 static Bool pickBarred( State *state )
 {
 	if ( noPick( state ) )
@@ -716,6 +732,8 @@ static Bool pickBarred( State *state )
 	if ( obj != nullptr && ( obj->testStatus( OBJECT_STATUS_PARACHUTING ) || ( leaving >= 0 && RA3WeaponStatuses::isOn( obj, leaving ) ) ) )
 		return TRUE;
 	const SageChildMachine *machine = dynamic_cast<const SageChildMachine *>( state->getMachine() );
+	if ( AIUpdateInterface::ra3ExitLeg1On() )	// (E265 12-16, EXIT_LEG1: ra3ExitPointRepeats)
+		return machine && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) != 0 && ra3ExitPointRepeats( obj, machine );
 	return machine && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) != 0;
 }
 
@@ -4410,6 +4428,14 @@ public:
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) )
 			ai->ignoreObstacleID( INVALID_ID );
+		// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1, r52_result_TA 2: 7EEA70 -> 746B00 at each leg's
+		// end: status 93 off, AI+0x43C 0, the ignored obstacle 0, E2; t52a, E3: 1169 15681 -> 15703, 1171 15842 -> 15864, 1172 16213 ->
+		// 16235, 1167 15302 -> 15330) the first leg's end is the end of "leaving the factory": 93 off here (ra3ExitLegEnded), the
+		// command kept meanwhile at the next AI update, before the machine; this update goes on to 83 and the second leg (the
+		// original's too: a step toward the rally point in the frame 93 goes). 746B00 itself is this (the comment above: "not known").
+		// GGC_RA3_EXIT_LEG1_OLD=1: 93 to the end of 7, as before
+		if ( ai && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) )
+			ai->ra3ExitLegEnded();
 		return STATE_SUCCESS;
 	}
 	virtual StateReturnType update() override { return STATE_SUCCESS; }

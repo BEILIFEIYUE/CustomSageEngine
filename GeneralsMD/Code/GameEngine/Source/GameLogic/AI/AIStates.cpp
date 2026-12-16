@@ -3740,6 +3740,13 @@ StateReturnType AIFollowPathState::update()
 			m_retryCount--;
 		}	else {
 			++m_index;
+			// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1: 84's 746B00 at each leg's end, E2 + E3) the
+			// neutral 7 (the miners' modes 9 / 10): a leg done, status 93 off as RA3EndPathMoveState's (RA3FsmTable.cpp), also when
+			// the leg failed for good (STAND-IN: the original's 84 is entered after a leg that succeeded; what a failed leg does is E0,
+			// E265-D3). Red Alert 3's games of rules 4 only (ra3ExitLegEnded: ra3ExitLeg1On).
+			// GGC_RA3_EXIT_LEG1_OLD=1: at this state's exit, as before
+			if (ai && static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH)
+				ai->ra3ExitLegEnded();
 		}
 		const Coord3D *pos = ai->friend_getGoalPathPosition( m_index );
 

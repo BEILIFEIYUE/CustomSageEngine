@@ -1930,6 +1930,8 @@ static Bool ra3EngagedGoalDistOld()
 /// over, min(the frames left, trunc((T >> 1) x G) + 1) = 16 for 30, and 7D9F10 sleeps the smaller of it and the machine's sleep
 /// (7DA13F-7DA148), E2) under ENGAGED_MC: the AI awake at least every (30 >> 1) + 1 = 16 frames while ENGAGED's timer runs (STAND-IN: G
 /// taken as 1, the result 16 as read). GGC_RA3_ENGAGED_SLEEP_OLD=1: asleep to its timer's end, as before
+/// (E265 12-16, a comment; R52B-24, r52_result_B-cont 10, E2: G is GameLogic +0x1BC = max(1, 100 / the game speed's percent), 1 at
+/// the speed 100 every game of ours has; the end frame itself is not multiplied: E251-D4 final. A game speed option would bring G)
 static Bool ra3EngagedSleepOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGAGED_SLEEP_OLD");
@@ -4676,9 +4678,15 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 	// facing its path's first node took before the dock lasts into the next path and the miner swings out of the refinery (-69 -53 -45,
 	// the original's 1922 in t35d drives straight, E3). STAND-IN: which of the original's steps drops Loc64 0x2000 while 7DCFD0 holds a
 	// docked miner is E0 (E255-D8)
+	// (E265 12-16, a comment; R52A-42, E2: 7DCFD0 returning 1 leaves the position as it is that frame, no slide, the locomotor's speed
+	// kept: the "no step at all" above is the original's, E255-D1 final)
 	if (ra3MoverImmobileHolds(getObject(), m_locomotorGoalType == ANGLE))
 	{
-		if (m_locomotorGoalType == NONE && m_ra3Mover != nullptr && RA3Mover::h0ClearOn(getObject()))
+		// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: H0_CLEAR_NOW; R52TA-19, r52_result_TA 8, E2 + E3: nothing clears Loc64
+		// 0x2000 while a miner is docked (52); the 86 of its way out clears it at its enter, 8136B0 -> 6FAA30, before that frame's step)
+		// E255-D8's drop here is not the original's: gone, RA3Mover::ra3StartMove drops it at the move's start.
+		// GGC_RA3_H0_CLEAR_NOW_OLD=1: the STAND-IN above, as before
+		if (m_locomotorGoalType == NONE && m_ra3Mover != nullptr && RA3Mover::h0ClearOn(getObject()) && !RA3Mover::h0ClearNowOn(getObject()))
 			m_ra3Mover->ra3H0Drop();
 		return UPDATE_SLEEP_NONE;
 	}
@@ -6263,6 +6271,29 @@ Bool AIUpdateInterface::ra3Leaving93On()
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1) see AIUpdate.h */
+//-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3ExitLeg1On()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_EXIT_LEG1_OLD");
+	return ra3Leaving93On() && !(v != nullptr && v[0] == '1');
+}
+
+void AIUpdateInterface::ra3ExitLegEnded()
+{
+	if (!ra3ExitLeg1On())
+		return;
+	static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+	if (!(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving)))
+		return;	// (the second leg's end: 746B00 finds nothing on)
+	RA3WeaponStatuses::set(getObject(), "IS_LEAVING_FACTORY", FALSE);
+	setCanPathThroughUnits(FALSE);	// (AI+0x43C = 0)
+	if (ra3StoredLog())
+		fprintf(stderr, "[ra3stored] frame %u object %u: the exit path's first leg ended: 93 off (EXIT_LEG1)\n", TheGameLogic->getFrame(),
+			(unsigned)getObject()->getID());
+	ra3LeftFactory();
+}
 Bool AIUpdateInterface::ra3HoldWhileLeaving( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle,
 	UnsignedInt options )
 {
@@ -6314,6 +6345,14 @@ Bool AIUpdateInterface::ra3Ai1084() const
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_EXIT_1084_OLD");
 	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || getStateMachine() == nullptr)
 		return FALSE;
+	// OpenCNC (rules 4, E265 12-16, EXIT_LEG1; R52TA-4: 746B00 clears AI+1084's source with 93 at the first leg's end, E2; t39x, E3) the
+	// root in 7 and 93 still on: the first leg only (the second leg's line queries 0x3E, a standing friend blocks them).
+	// GGC_RA3_EXIT_LEG1_OLD=1: all of 7, as before (below)
+	if (ra3ExitLeg1On())
+	{
+		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+		return getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH && leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving);
+	}
 	return getCurrentStateID() == AI_FOLLOW_EXITPRODUCTION_PATH;
 }
 

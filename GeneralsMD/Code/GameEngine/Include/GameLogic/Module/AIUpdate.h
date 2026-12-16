@@ -928,6 +928,14 @@ public:
 	void ra3LeftFactory();
 	/// (G-17) rules 4 and GGC_RA3_LEAVING93_OLD unset: 7 (RA3UnitFollowPathState, the neutral AIFollowPathState) sets status 93
 	static Bool ra3Leaving93On();
+	/// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1 / -4, r52_result_TA 2: the exit path is driven leg by
+	/// leg, and the end of each leg (84's enter 7EEA70 -> 746B00) clears status 93, AI+0x43C and the ignored obstacle, E2; t52a 1169 /
+	/// 1171 / 1172: 93 off 22 frames after their birth, at the door point, 1167 28, E3) 93 ends with the first leg, not with 7. Under
+	/// ra3Leaving93On. GGC_RA3_EXIT_LEG1_OLD=1: with 7 (ra3LeftFactory at its end), as before
+	static Bool ra3ExitLeg1On();
+	/// (E265 12-16, EXIT_LEG1) a leg of the exit path has ended (84, the neutral 7's next point): with 93 still on, 93 off, the unit no
+	/// longer paths through units (AI+0x43C), and ra3LeftFactory (what was kept meanwhile runs at the next AI update, 7DA034)
+	void ra3ExitLegEnded();
 	/// OpenCNC (rules 4, T38-1; 68B140 arg7, 7866A0, E1; t38m's three exit queries b26 = 1, E3) AI+1084 as the line query reads
 	/// it: one asked refused (RA3PushState::yieldRefused), or leaving its factory (802610 sets it, 802690 clears it: the root in
 	/// 7). TRUE: the query's flags 0x3C (a standing friend does not block the line; else 0x3E) and the path flagged (+31).

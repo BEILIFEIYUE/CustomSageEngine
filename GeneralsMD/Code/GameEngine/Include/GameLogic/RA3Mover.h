@@ -107,6 +107,11 @@ public:
 	/// after its path came in), the arrival drops it (ra3H0Drop). A Red Alert 3 game of rules 4. GGC_RA3_MOVER_H0_CLEAR_OLD=1: only the
 	/// HOVER fliers (hoverFlyOn), as before
 	static Bool h0ClearOn( const Object *obj );
+	/// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: H0_CLEAR_NOW; R52TA-19, E2: 86's enter 8136B0 -> 6FAA30 clears Loc64 0x2000
+	/// in the frame the move starts, before its step; E3, t52a: 85 -> 86 in one frame on 10 of 10 straight paths) a unit that is not a
+	/// HOVER flier: ra3StartMove drops its h0 at once (no mark for the step). Under h0ClearOn. GGC_RA3_H0_CLEAR_NOW_OLD=1: marked, dropped
+	/// from the frame after its path came in, as before
+	static Bool h0ClearNowOn( const Object *obj );
 	/// (E197 12-07; 7D8120 -> 778800, E2) the facing 7159F0 took at its path's first node dropped; its speed and braking kept
 	void ra3H0Drop() { m_loco.flags &= ~(unsigned)RA3_LOCO_START_ANGLE; }
 	/// (the aircraft move package, STAND-IN; t47q-a 983 f1785, E3: its first path step after the take-off from 7.5, the speed
