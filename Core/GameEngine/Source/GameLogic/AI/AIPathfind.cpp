@@ -10679,6 +10679,15 @@ void Pathfinder::updateAircraftGoal( Object *obj, const Coord3D *newGoalPos)
 		// Only consider mobile.
 		return;
 	}
+	// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-12: the claim stays where the aircraft stops) one
+	// that holds an air goal's claim (ra3AirGoalSpread's) and still flies: its claim moved there in the same shape (the n x n box of
+	// Red Alert 3's cells), not Generals' radius below. Never with GGC_RA3_AIR_GOAL_SPREAD_OLD=1 (no such claim is made)
+	if (AIUpdateInterface *ra3Ai = obj->getAIUpdateInterface())
+		if (ra3Ai->ra3AirClaimN() != 0 && !ra3Ai->isDoingGroundMovement() && ra3AirGoalSpreadOn())
+		{
+			ra3AirGoalClaim( obj, *newGoalPos, ra3Ai->ra3AirClaimN() );
+			return;
+		}
 	removeGoal(obj);
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (!ai) return; // only consider ai objects.
@@ -10740,6 +10749,8 @@ void Pathfinder::removeGoal( Object *obj)
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (!ai) return; // only consider ai objects.
 	ICoord2D goalCell = *ai->getPathfindGoalCell();
+	// OpenCNC (rules 4, E266 12-16, AIR_GOAL_SPREAD) an air goal's claim (ra3AirGoalClaim: wider than the loop below) goes first
+	ra3AirGoalUnclaim( obj );
 
 	Bool centerInCell;
 	Int radius;
@@ -13875,6 +13886,146 @@ Bool Pathfinder::ra3Grid20On( const Object *obj, LocomotorSurfaceTypeMask surfac
 // (8.1 / A 2) a point's cell: odd N truncated, even N rounded (to the corner); a cell's point: odd 20X + 10, even 20X + 1
 static inline Int ra3G20CellOf( Real v, Bool odd ) { return odd ? (Int)(v * 0.05f) : (Int)(v * 0.05f + 0.5f); }
 static inline Real ra3G20PointOf( Int c, Bool odd ) { return ((Real)c + (odd ? 0.5f : 0.05f)) * 20.0f; }
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -11 / -12, r52_result_TA 4-2; E2: 6114D0 -> 6D9BC0
+// -> 693A00 -> 68DC60 with 6A6E40 / 6D9430 for the test and 6B1B40 for the claim; E3: t52a p29, six Twinblades and six Cryocopters sent
+// to their airfields' rally points end at the cells (0, 0), (+2, 0), (0, +2), (-2, 0), (+2, +2), (-2, +2) from the point's cell, one
+// after another, 11 of 11 as claude_docs/r52_result_tools/TA/spiral.py computes them; none moved once it stood). The original's move end
+// of an aircraft (its current locomotor's appearance HOVER with a height, or WINGS):
+//  1. n = 6882A0's count (ra3FootprintN: the two helicopters 2);
+//  2. the start cell: n even round(x / 20), the cell's point 20 k + 1; n odd trunc(x / 20), 20 k + 10 (ra3G20CellOf / ra3G20PointOf);
+//  3. a cell fits when no cell of the n x n box around it (even: [X - n / 2, X + n / 2)) holds another object's AIRCRAFT goal claim
+//     (the cell data's +20). Nothing else: no ground unit's claim, no structure, no cliff, no height, no reach. Off the map: no; a
+//     human player's inside the logical edge;
+//  4. the start cell if it fits, else 68D810's laps (+x s, +y s, -x s + 1, -y s + 1 steps, s = 1, 3, 5 ...; the nearest of a whole lap,
+//     the first of equals; 400 cells in all), as ra3G20AdjustGoal's;
+//  5. claimed at once (85's enter), the old claim given back first, and kept at the move's end: to the next move, the landing (a
+//     ground move's claim) or the death (removeGoal).
+// Ours: the claim is PathfindCell's goalAircraft on our cells (four to one of Red Alert 3's), its size remembered on the AI
+// (AIUpdateInterface::ra3AirClaimN, not saved: the cells' claims are not saved either, loadPostProcess makes them again).
+// STAND-IN: with no cell in the budget the point stays where ra3AirGoal20 snapped it, unclaimed (the HEAD's way; the original's
+// answer there not read, E0). Called for the HOVER fliers only (RA3FsmTable.cpp ra3AirGoalPick): the winged ones' pick is the same
+// code in the original (E2) but no recording has a winged move (E1 for what is seen: each circles its own point), they keep
+// adjustGoalNearestRA3's way (aircraft claims alone too, on our cells): R52TA-11.
+// GGC_RA3_AIR_GOAL_SPREAD_OLD=1: never called, no such claim: the HEAD's
+Bool Pathfinder::ra3AirGoalSpreadOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL_SPREAD_OLD") ); }
+
+void Pathfinder::ra3AirGoalUnclaim( Object *obj )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	const Int n = ai != nullptr ? ai->ra3AirClaimN() : 0;
+	if (n == 0)
+		return;
+	ai->ra3SetAirClaimN( 0 );
+	const ICoord2D gc = *ai->getPathfindGoalCell();
+	if (gc.x < 0 || gc.y < 0)
+		return;
+	ICoord2D ndx;
+	for (ndx.x = gc.x - n; ndx.x < gc.x + n; ++ndx.x)
+		for (ndx.y = gc.y - n; ndx.y < gc.y + n; ++ndx.y)
+		{
+			PathfindCell *cell = getCell( LAYER_GROUND, ndx.x, ndx.y );
+			if (cell != nullptr && cell->getGoalAircraft() == obj->getID())
+				cell->setGoalAircraft( INVALID_ID, ndx );
+		}
+}
+
+void Pathfinder::ra3AirGoalClaim( Object *obj, const Coord3D &pt, Int n )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	if (ai == nullptr || obj->isKindOf( KINDOF_IMMOBILE ))
+		return;
+	removeGoal( obj );	// (the old claim, an air goal's or Generals', and the goal cell)
+	if (n < 1 || n > 100)
+		return;
+	// the box in our cells: [g - n, g + n) around g = 2 X (n even: the corner) or 2 X + 1 (n odd: the cell's middle)
+	const Bool odd = (n & 1) != 0;
+	ICoord2D gc;
+	gc.x = 2 * ra3G20CellOf( pt.x, odd ) + (odd ? 1 : 0);
+	gc.y = 2 * ra3G20CellOf( pt.y, odd ) + (odd ? 1 : 0);
+	if (gc.x < 0 || gc.y < 0)
+		return;
+	ai->setPathfindGoalCell( gc );
+	ai->ra3SetAirClaimN( n );
+	ICoord2D ndx;
+	for (ndx.x = gc.x - n; ndx.x < gc.x + n; ++ndx.x)
+		for (ndx.y = gc.y - n; ndx.y < gc.y + n; ++ndx.y)
+		{
+			PathfindCell *cell = getCell( LAYER_GROUND, ndx.x, ndx.y );
+			if (cell != nullptr)
+				cell->setGoalAircraft( obj->getID(), ndx );
+		}
+}
+
+Bool Pathfinder::ra3AirGoalSpread( Object *obj, Coord3D *dest )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	if (ai == nullptr || dest == nullptr || obj->isKindOf( KINDOF_IMMOBILE ))
+		return FALSE;
+	const Int n = ra3FootprintN( obj );
+	const Bool odd = (n & 1) != 0;
+	const Int h = n / 2;
+	const Int sX = ra3G20CellOf( dest->x, odd ), sY = ra3G20CellOf( dest->y, odd );
+	const Bool isHuman = !(obj->getControllingPlayer() && obj->getControllingPlayer()->getPlayerType() == PLAYER_COMPUTER);
+	const ObjectID me = obj->getID();
+	auto fits = [&]( Int X, Int Y ) -> Bool
+	{
+		if (isHuman && (2 * X < m_logicalExtent.lo.x || 2 * Y < m_logicalExtent.lo.y || 2 * X + 1 > m_logicalExtent.hi.x || 2 * Y + 1 > m_logicalExtent.hi.y))
+			return FALSE;
+		for (Int i = 2 * (X - h); i < 2 * (X + h + (odd ? 1 : 0)); ++i)
+			for (Int j = 2 * (Y - h); j < 2 * (Y + h + (odd ? 1 : 0)); ++j)
+			{
+				PathfindCell *cell = getCell( LAYER_GROUND, i, j );
+				if (cell == nullptr)
+					return FALSE;
+				const ObjectID g = cell->getGoalAircraft();
+				if (g != INVALID_ID && g != me)
+					return FALSE;
+			}
+		return TRUE;
+	};
+	Int X = sX, Y = sY;
+	if (!fits( sX, sY ))
+	{
+		Int budget = 400, a3 = 1, dx = 0, dy = 0;
+		static const Int dirX[4] = { 1, 0, -1, 0 };
+		static const Int dirY[4] = { 0, 1, 0, -1 };
+		for (;;)
+		{
+			budget -= 2 + 4 * a3;
+			Int best = 0;
+			for (Int run = 0; run < 4; ++run)
+			{
+				const Int len = run < 2 ? a3 : a3 + 1;
+				for (Int k = 0; k < len; ++k)
+				{
+					dx += dirX[run];
+					dy += dirY[run];
+					const Int d2 = dx * dx + dy * dy;
+					if ((best == 0 || d2 < best) && fits( sX + dx, sY + dy ))
+					{
+						best = d2;
+						X = sX + dx;
+						Y = sY + dy;
+					}
+				}
+			}
+			if (best != 0)
+				break;
+			a3 += 2;
+			if (budget <= 0)
+				return FALSE;
+		}
+	}
+	if (RA3Push::logs( obj ))
+		fprintf( stderr, "[airgoal] f%u %u %s: asked %.2f %.2f -> cell %d %d (%+d %+d from its own), n %d\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), dest->x, dest->y, X, Y, X - sX, Y - sY, n );
+	dest->x = ra3G20PointOf( X, odd );
+	dest->y = ra3G20PointOf( Y, odd );
+	ra3AirGoalClaim( obj, *dest, n );
+	return TRUE;
+}
 
 //-------------------------------------------------------------------------------------------------
 // OpenCNC (P-D PF-07 (1); r31_results_B_p1.md 31.1.6 (3)-(5), E1 + E2; r31_trace_T2RR.md, E3) a unit's layer under rules 4

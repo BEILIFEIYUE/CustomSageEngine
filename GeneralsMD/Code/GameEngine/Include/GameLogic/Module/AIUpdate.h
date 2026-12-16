@@ -588,6 +588,10 @@ public:
 
 	const ICoord2D *getCurPathfindCell() const {return &m_pathfindCurCell;}
 	const ICoord2D *getPathfindGoalCell() const {return &m_pathfindGoalCell;}
+	/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; Pathfinder::ra3AirGoalClaim) the size n of the air goal's
+	/// claim this unit holds around its goal cell (0: none, or Generals' kind); the pathfinder's alone
+	Int ra3AirClaimN() const { return m_ra3AirClaimN; }
+	void ra3SetAirClaimN( Int n ) { m_ra3AirClaimN = (UnsignedByte)n; }
 
 	/// Return true if our path has higher priority.
 	Bool hasHigherPathPriority(AIUpdateInterface *otherAI) const;
@@ -1315,6 +1319,7 @@ private:
 	UnsignedInt			m_ra3BusyUntil = 0;			///< (the BUSY package, B1) see ra3StartBusy (not saved, not in the CRC)
 	Bool				m_ra3BusyOwnsIgnore = FALSE;	///< (B1) IGNORE_AI_COMMAND was put on by the busy time (cleared at its end)
 	UnsignedInt			m_ra3FreezeUntil = 0;		///< (the BUSY package, B2) see ra3StartFreeze (not saved, not in the CRC)
+	UnsignedByte		m_ra3AirClaimN = 0;			///< (E266 12-16, AIR_GOAL_SPREAD) see ra3AirClaimN (not saved, not in the CRC: as the cells' claims)
 	UnsignedInt			m_ra3FreezeAtFrom = 0;		///< (result-A package 2 A) see ra3StartFreezeFrom: its start ahead (0: none; not saved)
 	UnsignedInt			m_ra3FreezeAtUntil = 0;		///< (result-A package 2 A) its end (not saved, not in the CRC)
 	UnsignedInt			m_ra3Reloading15Until = 0;	///< (result-A package 2 A) status 15 put on by it, off then (0: not on)

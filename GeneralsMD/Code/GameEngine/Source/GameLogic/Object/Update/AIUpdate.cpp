@@ -5474,6 +5474,8 @@ void AIUpdateInterface::ra3SwapTo( AIUpdateInterface *newAI, Int set )
 	// the pathfinder's cells: the original's are the object's (+0x10C), ours the module's: handed over
 	newAI->m_pathfindCurCell = m_pathfindCurCell;
 	newAI->m_pathfindGoalCell = m_pathfindGoalCell;
+	newAI->m_ra3AirClaimN = m_ra3AirClaimN;	// (E266 12-16, AIR_GOAL_SPREAD) with the goal cell: the air goal's claim's size
+	m_ra3AirClaimN = 0;
 	m_pathfindCurCell.x = m_pathfindCurCell.y = -1;
 	m_pathfindGoalCell.x = m_pathfindGoalCell.y = -1;
 	newAI->ra3BecomeObjectsAI();
@@ -10404,6 +10406,11 @@ void AIUpdateInterface::loadPostProcess()
 		chooseLocomotorSet(lst);
 	}
 
+	// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD) the cells' claims are made again below, and the air
+	// goal's size is not saved: a HOVER flier in the air (RA3Mover::hoverFlyOn, the units ra3AirGoalSpread serves) gets its claim in
+	// that shape again (Pathfinder::updateAircraftGoal by ra3AirClaimN). GGC_RA3_AIR_GOAL_SPREAD_OLD=1: not, as before
+	if (m_ra3AirClaimN == 0 && Pathfinder::ra3AirGoalSpreadOn() && RA3Mover::hoverFlyOn( getObject(), m_curLocomotor ))
+		m_ra3AirClaimN = (UnsignedByte)Pathfinder::ra3FootprintN( getObject() );
 	if (!isMoving()) {
 		m_pathfindGoalCell.x = -1;
 		m_pathfindGoalCell.y = -1;

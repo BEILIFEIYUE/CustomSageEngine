@@ -214,6 +214,17 @@ public:
 	void updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer);		///< Update the given mobile unit's cells in the map
 	void updateAircraftGoal( Object *obj, const Coord3D *newGoalPos);		///< Update the given aircraft unit's cells in the map
 	void removeGoal( Object *obj);		///< Removes the given mobile unit's goal cells in the map
+	/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -12, r52_result_TA 4: 6114D0 -> 693A00 with
+	/// 6A6E40 / 6D9430 / 6B1B40, E2; t52a p29's eleven aircraft, E3) an aircraft's move end is picked by the units' spiral on Red
+	/// Alert 3's cells, a cell fitting when no cell of its n x n box holds ANOTHER aircraft's goal claim (the cell data's +20: nothing
+	/// else is looked at), and claimed (n x n) till its next move, its landing or its death. GGC_RA3_AIR_GOAL_SPREAD_OLD=1: none of it
+	static Bool ra3AirGoalSpreadOn();
+	/// (E266 12-16) the pick: *dest (the asked point) moved to the cell's point and claimed; FALSE: no cell in the budget, nothing done
+	Bool ra3AirGoalSpread( Object *obj, Coord3D *dest );
+	/// (E266 12-16) the claim: the n x n cells (ours: 2n x 2n) around the point's cell, the old claim given back first
+	void ra3AirGoalClaim( Object *obj, const Coord3D &pt, Int n );
+	/// (E266 12-16) an air goal's claim given back (removeGoal's first step; nothing without one)
+	void ra3AirGoalUnclaim( Object *obj );
 	void updatePos( Object *obj, const Coord3D *newPos);		///< Update the given mobile unit's cells in the map
 	void removePos( Object *obj);		///< Removes the unit's position cells from the map
 

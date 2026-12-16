@@ -1383,8 +1383,9 @@ RA3AttemptSkipMoveState::~RA3AttemptSkipMoveState() { }
 /// OpenCNC (rules 4, E181 12-06, the aircraft move package H-8; GGC_RA3_AIR_GOAL20_OLD, with GGC_RA3_HOVER_FLY_MOVER_OLD unset;
 /// t47q-a, E3: nine of the ten ends' coordinates, (767.24, 998.71) -> (761, 1001), (969.37, 990.81) -> (961, 1001), the rally point
 /// (768.78, 931.95) -> (761, 941) ...) a HOVER flier's move (RA3Mover::hoverFlyOn) ends on 20 round(x / 20) + 1, 20 round(y / 20) + 1
-/// of the point asked. STAND-IN: which cell the original takes, and why one end went a cell off ((953.62, 1093.6) -> (981, 1101):
-/// another plane's goal?), not known (R48-14 (d)); our goal adjust and claim not done for it
+/// of the point asked. (E266 12-16, a comment; R52TA-10, r52_result_TA 4-3, E3 + E2: the end that went a cell off, (953.62, 1093.6) ->
+/// (981, 1101), was another aircraft's goal claim on the start cell and 693A00's spiral: no longer a STAND-IN, the pick and the claim
+/// are ra3AirGoalPick's below; this is its start point for an even count (20 k + 1), and all of it with GGC_RA3_AIR_GOAL_SPREAD_OLD=1)
 static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 {
 	if ( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD")[0] == '1' )
@@ -1394,6 +1395,71 @@ static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 	goal->x = 20.0f * floorf( goal->x / 20.0f + 0.5f ) + 1.0f;
 	goal->y = 20.0f * floorf( goal->y / 20.0f + 0.5f ) + 1.0f;
 	return TRUE;
+}
+
+/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -12, r52_result_TA 4; Pathfinder::ra3AirGoalSpread
+/// has the rule) 85's goal of a HOVER flier: snapped as before (ra3AirGoal20); when the move may pick (mayPick: the destination may be
+/// adjusted and the machine's +124 is on, 6FBFD0: not 8 / 93, not the guard's way home) the asked point goes through the aircraft's
+/// spiral and the cell found is claimed (*claimed: 85 keeps that claim when the path is there). Returns ra3AirGoal20's answer (the
+/// point is the air rule's: ours does not adjust it). The winged ones: not here (R52TA-11: E1 / E2, no recording of a winged move).
+/// GGC_RA3_AIR_GOAL_SPREAD_OLD=1: ra3AirGoal20 alone, as before
+static Bool ra3AirGoalPick( Object *obj, AIUpdateInterface *ai, Coord3D *goal, Bool mayPick, Bool *claimed )
+{
+	*claimed = FALSE;
+	const Coord3D asked = *goal;
+	if ( !ra3AirGoal20( obj, ai, goal ) )
+		return FALSE;
+	if ( mayPick && Pathfinder::ra3AirGoalSpreadOn() )
+	{
+		// (the asked point, not the snapped one: an odd count's start cell is trunc(x / 20), rule 2)
+		Coord3D p = asked;
+		if ( TheAI->pathfinder()->ra3AirGoalSpread( obj, &p ) )
+		{
+			goal->x = p.x;
+			goal->y = p.y;
+			*claimed = TRUE;
+		}
+	}
+	return TRUE;
+}
+
+/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: ENTER_AIRFIELD; R52TA-7, r52_result_TA 3-3: 7F5850, E2 7F5863-7F58A0, 15's
+/// enter 8022B0 calls it 8022E9-8022F3; t52a p45, E3: three enters of a parked Century Bomber, the land airfield 996 twice and the
+/// water airfield 1055, 12 of 12 infantry in) the object 15's path ignores: the goal is an AIRCRAFT (KindOf 14) with status 173
+/// PARKED_AT_AIRFIELD whose own AI's goal is an AIRFIELD (KindOf 36) -> that airfield; else the goal itself. The airfield's block is
+/// structure cells (type 4) all over, the pads too (cells 6320 / 6752, E3): only with the airfield ignored does the straight way to
+/// the aircraft's centre pass. Ours: status 173 the derived one, the airfield the aircraft's producer (JetAIUpdate::isParkedAt's
+/// own reading; STAND-IN for "its AI's goal object": a parked aircraft's root is 54 with the airfield its goal, E3 1007).
+/// Not here: 7F5850's other branch (a disabled HARVESTER whose goal is a REFINERY (131) or an ore node (159): E2, no recording, not
+/// in the plan). GGC_RA3_ENTER_AIRFIELD_OLD=1: the goal itself, as before
+static Bool ra3EnterAirfieldOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+static Object *ra3ParkedAirfieldOf( const Object *goal )
+{
+	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+	if ( goal == nullptr || !ra3EnterAirfieldOn() || !goal->isKindOf( KINDOF_AIRCRAFT ) || parked < 0 || !RA3WeaponStatuses::isOn( goal, parked ) )
+		return nullptr;
+	return TheGameLogic->findObjectByID( goal->getProducerID() );
+}
+/// (E266 12-16, ENTER_AIRFIELD) 7F5850: what 15 has its path ignore for this goal
+static Object *ra3EnterIgnored( Object *goal )
+{
+	Object *airfield = ra3ParkedAirfieldOf( goal );
+	return airfield != nullptr ? airfield : goal;
+}
+/// (E266 12-16, ENTER_AIRFIELD) 85's "the goal object is the ignored one: the point as it is", for 15's move to an aircraft parked
+/// at its airfield (the ignored object the airfield, not the goal): the end is the aircraft's centre as it is (786940's point not
+/// snapped, the straight test through the airfield passes 786B46, E3), as the HEAD's rule gave it while the aircraft was the ignored
+/// one. 54's first step (the ignored object the aircraft, 7F6F4A) is the HEAD's: its route search stops at the nearest reachable
+/// cell outside the airfield's block (calibration e266pk0c). Every other goal: nothing
+static void ra3EnterAirfieldAdjust( const AIUpdateInterface *ai, const Object *goalObj, Bool &adjust )
+{
+	const Object *airfield = ra3ParkedAirfieldOf( goalObj );
+	if ( airfield != nullptr && ai->getIgnoredObstacleID() == airfield->getID() )
+		adjust = FALSE;
 }
 
 /// 85 UnitAICreatePathState (803CB0's; enter 801F90, update 801FE0 -> 7F51E0, cleanup 7EE810; round 18 fsm_child.c
@@ -1412,7 +1478,7 @@ class RA3CreatePathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CreatePathState, "RA3CreatePathState" )
 public:
-	RA3CreatePathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_adjust( FALSE ) { }
+	RA3CreatePathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_adjust( FALSE ), m_airClaim( FALSE ) { }
 	virtual StateReturnType onEnter() override
 	{
 		Object *obj = getMachineOwner();
@@ -1424,6 +1490,9 @@ public:
 		const Object *goalObj = getMachineGoalObject();
 		if ( goalObj && goalObj->getID() == ai->getIgnoredObstacleID() )
 			adjust = FALSE;
+		// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: ENTER_AIRFIELD; R52TA-7) the two moves to an aircraft parked at its
+		// airfield (ra3EnterAirfieldAdjust): 15's move, the airfield the ignored object, is not adjusted either
+		ra3EnterAirfieldAdjust( ai, goalObj, adjust );
 		if ( ai->getCurLocomotor() && ai->getCurLocomotor()->isUltraAccurate() )
 			adjust = FALSE;
 		// (rules 4, the dock package W2) the dock's move to bone 1 / 2: the +124 cleared (6FBFD0 false, so 6114D0 keeps the
@@ -1436,8 +1505,12 @@ public:
 			adjust = FALSE;
 		const Bool pickOff = pickBarred( this );	// (SG2, MAYADJUST: the machine's +124 0, 8 / 93: 6FBFD0)
 		// OpenCNC (rules 4, E181 12-06, the aircraft move package H-8) a HOVER flier's move: its end on the 20-unit points
-		// (ra3AirGoal20), not adjusted or claimed by ours
-		if ( getDef().param == 0 && ra3AirGoal20( obj, ai, &goal ) )
+		// (ra3AirGoal20), not adjusted by ours
+		// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -12) and picked by the aircraft's spiral and
+		// claimed when this move may pick (ra3AirGoalPick; as the block below: adjust, not RIDER8, the +124 on)
+		Bool airClaim = FALSE;
+		if ( getDef().param == 0
+			&& ra3AirGoalPick( obj, ai, &goal, adjust && !pickOff && !obj->testStatus( OBJECT_STATUS_RIDER8 ), &airClaim ) )
 			adjust = FALSE;
 		if ( adjust && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
 		{
@@ -1472,6 +1545,7 @@ public:
 		ai->requestPath( &goal, adjust, !pickOff );	// (SG2: the +124, MAYADJUST)
 		ai->friend_startingMove();
 		m_adjust = adjust;
+		m_airClaim = airClaim;	// (E266 12-16, AIR_GOAL_SPREAD)
 		return answer();
 	}
 	virtual StateReturnType update() override { return answer(); }
@@ -1481,11 +1555,16 @@ protected:
 	virtual void xfer( Xfer *xfer ) override
 	{
 		// 2: (F2 part 2) whether the destination was adjusted
-		XferVersion currentVersion = 2;
+		// 3: (E266 12-16, AIR_GOAL_SPREAD) whether the air goal's claim was made (kept when the path is there)
+		XferVersion currentVersion = 3;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
 		if ( version >= 2 )
 			xfer->xferBool( &m_adjust );
+		if ( version >= 3 )
+			xfer->xferBool( &m_airClaim );
+		else
+			m_airClaim = FALSE;
 	}
 	virtual void loadPostProcess() override { }
 private:
@@ -1507,11 +1586,16 @@ private:
 		}
 		else if ( m_adjust && path->getLastNode() )
 			TheAI->pathfinder()->updateGoal( obj, path->getLastNode()->getPosition(), path->getLastNode()->getLayer() );
+		else if ( m_airClaim )
+		{
+			// (E266 12-16, AIR_GOAL_SPREAD; R52TA-12) the air goal's claim stays where the pick made it (6B1B40 at 85's enter)
+		}
 		else
 			TheAI->pathfinder()->removeGoal( obj );
 		return STATE_SUCCESS;
 	}
 	Bool m_adjust;		///< the destination was adjusted (and claimed)
+	Bool m_airClaim;	///< (E266 12-16, AIR_GOAL_SPREAD) the air goal's claim was made as it entered (ra3AirGoalPick)
 };
 RA3CreatePathState::~RA3CreatePathState() { }
 
@@ -7220,7 +7304,9 @@ public:
 		}
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
-			ai->ignoreObstacle( goal );
+			// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: ENTER_AIRFIELD; R52TA-7: 7F5850) an aircraft parked at its
+			// airfield: the airfield, not the aircraft (ra3EnterIgnored); GGC_RA3_ENTER_AIRFIELD_OLD=1: the goal, as before
+			ai->ignoreObstacle( ra3EnterIgnored( goal ) );
 			if ( ai->getCurLocomotor() )
 				ai->getCurLocomotor()->setAllowInvalidPosition( true );
 		}

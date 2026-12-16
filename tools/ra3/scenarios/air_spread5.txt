@@ -1,0 +1,63 @@
+# air_spread5 (E266 12-16, the fifth cycle's no. 2 "the pads and the aircraft's spread"; GGC_RA3_AIR_GOAL_SPREAD_OLD; rules 4;
+# r52_result_TA 4, R52-70, R52TA-10 / -12): five Cryocopters made to one rally point stop side by side, each on its own 2 x 2 block of
+# 20-unit cells, the earlier ones not moving when a later one comes. The original (t52a p62 / p63 / p64, E3: 12 of 12 aircraft): the
+# first on the asked point's cell (the point 20 k + 1), the next by 68D810's laps around it looking only at other aircraft's goal
+# claims: cells (0, 0), (+2, 0), (0, +2), (-2, 0), (+2, +2), ... ; the claim kept after the arrival.
+# Here: air_rally's own airfield and power plants, the rally point (1220, 2240) = the cell (61, 112), the point (1221, 2241); five
+# AlliedSupportAircraft queued. New: they end on (1221, 2241), (1261, 2241), (1221, 2281), (1181, 2241), (1261, 2281) in the order
+# made (diag/e266/tools/spiral_check.py: the code's steps on our cells). GGC_RA3_AIR_GOAL_SPREAD_OLD=1: the HEAD's (all five to the
+# one snapped point (1221, 2241)).
+# The process (rule 11-3): each one's place by the frame from its birth (the reports), the [airgoal] line of each pick
+# (GGC_RA3_PUSH_LOG: the cell asked, the cell taken, the laps), an earlier one still while a later one arrives (its displacement
+# from the frame it stopped).
+# Calibrated (e266pk0c): born at 249 / 475 / 701 / 927 / 1153, each one's [airgoal] line at its birth: the cells (+0 +0), (+2 +0),
+# (+0 +2), (-2 +0), (+2 +2), n 2; all five stopped by 1200. The Allied clearance: the upgrade line with its source.
+# Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: anchor at 1520 1980
+0: money 100000
+0: spawn a2 me AlliedAirfield near start -300 650 facing 270
+0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
+0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
+0: spawn tq me AlliedTechStructure near start 900 1150 facing 0
+0: spawn p3 me AlliedPowerPlant near start 900 200 facing 0
+0: spawn p4 me AlliedPowerPlant near start 900 350 facing 0
+1: a2 rally at 1220 2240
+1: a2 upgrade RA3_Upgrade_AlliedTech2 from p1
+2: a2 produce AlliedSupportAircraft 5
+# each named at its birth (the newest is the one nearest the airfield; the group's own order is the newest first)
+254: find c1 AlliedSupportAircraft near a2 0 0
+480: find c2 AlliedSupportAircraft near a2 0 0
+706: find c3 AlliedSupportAircraft near a2 0 0
+932: find c4 AlliedSupportAircraft near a2 0 0
+1158: find c5 AlliedSupportAircraft near a2 0 0
+every 5: within 254 1640 report c1 c2 c3 c4 c5
+# the first: on the asked cell's point (calibration e266pk0c: there by 640)
+640: expect c1 height > 50
+640: expect c1 distance at 1221 2241 < 3
+640: measure c1
+# new: never off it again while the others come (the HEAD's way: pushed about on the shared point, 2244.9 at 1200)
+every 10: within 650 1640 ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c1 distance at 1221 2241 < 3
+1640: ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c1 moved < 3
+# new: the second on the next block, and still there while the third to fifth arrive
+700: ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c2 distance at 1261 2241 < 3
+700: measure c2
+1640: ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c2 moved < 3
+# new: one block each, in the order made: the cells (0, 0), (+2, 0), (0, +2), (-2, 0), (+2, +2) from the asked one (R52-70's table)
+1640: ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c1 distance at 1221 2241 < 3
+1640: ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c2 distance at 1261 2241 < 3
+1640: ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c3 distance at 1221 2281 < 3
+1640: ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c4 distance at 1181 2241 < 3
+1640: ifr4new GGC_RA3_AIR_GOAL_SPREAD_OLD expect c5 distance at 1261 2281 < 3
+# the HEAD's way: all five asked to the one point and standing in one another
+1640: ifr4old GGC_RA3_AIR_GOAL_SPREAD_OLD expect c2 distance at 1221 2241 < 6
+1640: ifr4old GGC_RA3_AIR_GOAL_SPREAD_OLD expect c3 distance at 1221 2241 < 6
+1640: ifr4old GGC_RA3_AIR_GOAL_SPREAD_OLD expect c4 distance at 1221 2241 < 6
+1640: ifr4old GGC_RA3_AIR_GOAL_SPREAD_OLD expect c5 distance at 1221 2241 < 6
+1640: expect c1 height > 50
+1640: expect c5 height > 50
+1640: measure c1 report
+1650: quit

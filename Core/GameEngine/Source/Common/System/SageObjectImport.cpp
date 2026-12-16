@@ -6257,6 +6257,19 @@ void Importer::ra3CreateFXBlock(std::string &s, const TokenObject &t)
 		s += "  UnitSpecificFX\n" + lines + "  End\n";
 }
 
+/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: GARRISON_PARKED; R52TA-9, E2: 71F570 reads KindOf 251 of the container's owner)
+/// "RA3KindOfExtra"'s AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED (ThingTemplate::RA3KindOfExtra; the data: AlliedBomberAircraft
+/// alone; CAMP_AlliedBomberAircraft_Infantry_1 / _2 take it off, "-AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED"). Written whatever
+/// the rules (a name: its one reader, OpenContain::isValidContainerFor, has the gate). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3KindExtraParked(std::string &extra, bool has)
+{
+	if (has)
+		extra += " AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED";
+}
+
 std::string Importer::object(const Asset &go)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -6494,6 +6507,7 @@ std::string Importer::object(const Asset &go)
 			                       "PATH_THROUGH_ENEMY_VEHICLES" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
+			ra3KindExtraParked(extra, hasKindOf(t, "AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED"));	// (E266 12-16, GARRISON_PARKED)
 			if (!extra.empty())
 				s += "  RA3KindOfExtra =" + extra + "\n";
 		}
