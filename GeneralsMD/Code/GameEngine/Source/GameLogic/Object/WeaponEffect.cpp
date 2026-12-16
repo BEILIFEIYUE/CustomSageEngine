@@ -151,6 +151,8 @@ void WeaponObjectFilter::parseString(const char *text)
 			}
 			else if (strnicmp(name, "THING:", 6) == 0)
 				(minus ? m_excludeThings : m_includeThings).push_back(AsciiString(name + 6));
+			else if (strnicmp(name, "THINGHASH:", 10) == 0)
+				(minus ? m_excludeThingHashes : m_includeThingHashes).push_back((UnsignedInt)strtoul(name + 10, nullptr, 0));
 			else if (strnicmp(name, "CONDITION:", 10) == 0)
 			{
 				const Int bit = ModelConditionFlags::getSingleBitFromName(name + 10);
@@ -218,12 +220,26 @@ static Bool sameFilterThingName(const AsciiString &filterThing, const AsciiStrin
 	return _stricmp(a.c_str(), b.c_str()) == 0;
 }
 
+static Bool matchesFilterThingHash(const std::vector<UnsignedInt> &hashes, const AsciiString &victimName)
+{
+	if (hashes.empty())
+		return FALSE;
+	const std::string raw = Sage::dataObjectName(victimName.str());
+	const UnsignedInt h = Sage::instanceHash(raw.c_str());
+	for (UnsignedInt x : hashes)
+		if (x == h)
+			return TRUE;
+	return FALSE;
+}
+
 Bool WeaponObjectFilter::includesThing(const Object *victim) const
 {
-	if (m_includeThings.empty())
+	if (m_includeThings.empty() && m_includeThingHashes.empty())
 		return FALSE;
 	const ThingTemplate *tmpl = victim->getTemplate();
 	const AsciiString &name = tmpl->getName();
+	if (matchesFilterThingHash(m_includeThingHashes, name))
+		return TRUE;
 	for (const AsciiString &t : m_includeThings)
 		if (sameFilterThingName(t, name))
 			return TRUE;
@@ -296,6 +312,8 @@ Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) 
 		for (const AsciiString &t : m_excludeThings)
 			if (sameFilterThingName(t, name))
 				return FALSE;
+		if (matchesFilterThingHash(m_excludeThingHashes, name))
+			return FALSE;
 		// (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0) steps 4 and 5 by the object's every Red Alert 3 KindOf (RA3KindOf)
 		// and every KindOf the filter names (ra3KindsPass); GGC_RA3_KINDOF_OLD=1 (the victory filters: always), an object without
 		// RA3KindOf, or a name the game's table has not got: by the engine's, below (as before)
@@ -2261,6 +2279,7 @@ public:
 	const FXList *m_fx = nullptr;  ///< on each one it paralyses
 	WeaponObjectFilter m_filter;
 	Int m_ra3DurationFrames = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES) RA3DurationFrames: trunc(15 x s) (7CFA60); -1 none
+	Bool m_onlyAffectOwner = FALSE;	///< OpenCNC (Uprising RU1-12, Grinder): ParalyzeNugget OnlyAffectOwnerWhenTriggered="true"
 	/// (8f-1: NUGGET_FRAMES) its frames: RA3DurationFrames under the new way, else Duration's (its milliseconds rounded up)
 	UnsignedInt ra3Duration() const { return m_ra3DurationFrames >= 0 && ra3NuggetFramesOn() ? (UnsignedInt)m_ra3DurationFrames : m_duration; }
 
@@ -2305,6 +2324,7 @@ public:
 			{ "FX",       INI::parseFXList,              nullptr, offsetof( ParalyzeEffect, m_fx ) },
 			{ "Filter",   parseFilter,                   nullptr, offsetof( ParalyzeEffect, m_filter ) },
 			{ "RA3DurationFrames", INI::parseInt,  nullptr, offsetof( ParalyzeEffect, m_ra3DurationFrames ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
+			{ "OnlyAffectOwner", INI::parseBool,   nullptr, offsetof( ParalyzeEffect, m_onlyAffectOwner ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2315,10 +2335,9 @@ public:
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
-		forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
-		              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		auto applyTo = [&](Object *victim)
 		{
-			if (victim->isEffectivelyDead())
+			if (!victim || victim->isEffectivelyDead())
 				return;
 			if (m_remove == kTypeTemporarilyBusy)
 			{
@@ -2377,6 +2396,29 @@ public:
 				victim->setDisabledUntil((DisabledType)m_type, until);
 			if (m_fx)
 				FXList::doFXObj(m_fx, victim);
+		};
+		if (m_onlyAffectOwner)
+		{
+			const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+			const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
+			if (!(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1'))
+			{
+				Bool triggered = FALSE;
+				forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
+				              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+				{
+					if (!victim->isEffectivelyDead())
+						triggered = TRUE;
+				});
+				if (triggered)
+					applyTo(TheGameLogic->findObjectByID(hit.sourceID));
+			}
+			return;
+		}
+		forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
+		              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		{
+			applyTo(victim);
 		});
 	}
 };
@@ -2957,14 +2999,16 @@ public:
 	Int m_laserId = 0;
 	UnsignedInt m_lifetime = 0;     ///< logic frames
 	Real m_overShoot = 0;
+	Bool m_onlyIfInactive = FALSE;  ///< Uprising ActivateLaserNugget OnlyIfInactive (RU1-09)
 
 	static const FieldParse *fieldParse()
 	{
 		static const FieldParse table[] =
 		{
-			{ "LaserId",   INI::parseInt,                    nullptr, offsetof( LaserEffect, m_laserId ) },
-			{ "Lifetime",  INI::parseDurationUnsignedInt,    nullptr, offsetof( LaserEffect, m_lifetime ) },
-			{ "OverShoot", INI::parseReal,                   nullptr, offsetof( LaserEffect, m_overShoot ) },
+			{ "LaserId",        INI::parseInt,                 nullptr, offsetof( LaserEffect, m_laserId ) },
+			{ "Lifetime",       INI::parseDurationUnsignedInt, nullptr, offsetof( LaserEffect, m_lifetime ) },
+			{ "OverShoot",      INI::parseReal,                nullptr, offsetof( LaserEffect, m_overShoot ) },
+			{ "OnlyIfInactive", INI::parseBool,                nullptr, offsetof( LaserEffect, m_onlyIfInactive ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2989,7 +3033,7 @@ public:
 		else
 			return;
 		// Uprising SweepingLaserStateModule (0x7CE640): run SweepWeapon logic even in headless mode
-		RA3SweepDamageUpdate::activateLaser(source, m_laserId, target, m_lifetime);
+		RA3SweepDamageUpdate::activateLaser(source, m_laserId, target, m_lifetime, m_onlyIfInactive);
 		Drawable *draw = source->getDrawable();
 		if (!draw)
 			return;
@@ -3006,7 +3050,7 @@ public:
 		}
 		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
-				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot);
+				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot, m_onlyIfInactive);
 	}
 };
 

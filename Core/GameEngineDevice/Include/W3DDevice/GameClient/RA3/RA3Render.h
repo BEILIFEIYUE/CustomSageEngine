@@ -105,6 +105,10 @@ bool invert(const Mat &in, Mat &out);
 struct View
 {
 	Mat viewProj;               ///< world -> clip space (D3D conventions, z in 0..1)
+	Mat viewMat = Mat::identity();  ///< world -> view space (when hasCameraMatrices)
+	Mat proj = Mat::identity();     ///< view -> clip space (when hasCameraMatrices)
+	bool hasCameraMatrices = false;
+	unsigned long long depthTexture = 0;    ///< optional WW3D.DepthTexture (soft shields / FX meshes)
 	float eye[3] = {0, 0, 0};
 	unsigned x = 0, y = 0, width = 0, height = 0;   ///< viewport in pixels
 	float minZ = 0, maxZ = 1;

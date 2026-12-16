@@ -30,6 +30,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
+#include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E153 12-05, package 9B: ARP-8) Pathfinder::ra3Rules4Game
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -224,6 +225,14 @@ Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object 
 	m_target = target ? target->getID() : INVALID_ID;
 	m_from = *obj->getPosition();
 	m_to = target ? *target->getPosition() : pos;
+	if (target && weapon->isRA3ProjectileSelfUsesPathfinder() && Pathfinder::ra3Rules4Game() &&
+		!target->isKindOf(KINDOF_INFANTRY) && !target->isAirborneTarget() && TheAI && TheAI->pathfinder() && obj->getAI())
+	{
+		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+		if (!(rauCompatOld && rauCompatOld[0] == '1') && !(rauWpnOld && rauWpnOld[0] == '1'))
+			TheAI->pathfinder()->adjustGoalNearestRA3(obj, obj->getAI()->getLocomotorSet(), &m_to, FALSE);
+	}
 	m_to.z = surfaceAt(m_to.x, m_to.y);
 	m_firstHeight = d->m_firstHeightMax > d->m_firstHeight ? GameLogicRandomValueReal(d->m_firstHeight, d->m_firstHeightMax) : d->m_firstHeight;
 	m_secondHeight = d->m_secondHeightMax > d->m_secondHeight ? GameLogicRandomValueReal(d->m_secondHeight, d->m_secondHeightMax) : d->m_secondHeight;

@@ -87,6 +87,7 @@ enum LocomotorSetType CPP_11(: Int)
 	LOCOMOTORSET_SLUGGISH,		// set used for abnormally slow (but not damaged) speeds
 	LOCOMOTORSET_ATTACKING,		// OpenCNC (Red Alert 3): set used while attacking (the submarines come up to fire)
 	LOCOMOTORSET_EXITING_PRODUCTION,	// OpenCNC (Red Alert 3, P-D PF-15): set used while leaving its factory (17 EXITING_PRODUCTION_STRUCTURE)
+	LOCOMOTORSET_SPECIALABILITY_ACTIVE,	// OpenCNC (Uprising RU1-18): set used while deployed / ability active (18 SPECIALABILITY_ACTIVE)
 
 	LOCOMOTORSET_COUNT
 };
@@ -113,6 +114,7 @@ static const char *const TheLocomotorSetNames[] =
 	"SET_SLUGGISH",
 	"SET_ATTACKING",
 	"SET_EXITING_PRODUCTION",	// (P-D PF-15)
+	"SET_SPECIALABILITY_ACTIVE",	// (Uprising RU1-18)
 
 	nullptr
 };
@@ -225,6 +227,10 @@ public:
 	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: R46B-12 / R51C-29-5, 6D93A0 reads the chooser's +0x1E, E2 + E1)
 	/// RA3RotateToTargetWhenAiming: its own target chooser's RotateToTargetWhenAiming (the XSD's default false; the Riptide's true)
 	Bool                            m_ra3RotateToTarget;
+	/// OpenCNC (Uprising RU1-13, 0x00757BA0): WeaponSetUpdate ActiveWhenDisabledBy mask (default HELD; Grinder TEMPORARILY_BUSY HELD)
+	DisabledMaskType                m_ra3WeaponSetActiveMask;
+	Bool                            m_ra3WeaponSetActiveWhileBusy = FALSE;
+	Bool                            m_ra3HasWeaponSetActiveSpec = FALSE;
 	UnsignedInt						m_autoAcquireEnemiesWhenIdle;
 #ifdef ALLOW_SURRENDER
  	UnsignedInt						m_surrenderDuration;					///< when we surrender, how long we stay surrendered.
@@ -240,6 +246,7 @@ public:
 	const LocomotorTemplateVector* findLocomotorTemplateVector(LocomotorSetType t) const;
 	static void buildFieldParse(MultiIniFieldParse& p);
 	static void parseLocomotorSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
+	static void parseRA3WeaponSetActive( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 private:
 	static void parseTurret( INI* ini, void *instance, void *store, const void* /*userData*/ );
@@ -479,6 +486,10 @@ public:
 	/// OpenCNC (rules 4, E235 12-12, P2 TURRET_ARC_AIM: 7F2940) its turret takes an aim at bodyAngle from the body's facing (TurretAI::isRA3InArc);
 	/// no such turret: TRUE
 	Bool isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) const;
+	Bool ra3TurretForcesBodyRotate(WhichTurretType tur) const;
+	Bool ra3WeaponSetAllowsDisabled() const;
+	static Bool rauTurretArcForceOn();
+	static Bool ra3ObjectWeaponSetAllowsDisabled(const Object *obj);
 	/// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) a slot turret (TurretAI::isRA3SlotTurret) aims the engine slot
 	/// (the weapon set's Red Alert 3 slot ID of it, Object::getRA3SlotIdOf, is the turret's); it is aimed at victim (TurretAI::ra3SlotAimedAt);
 	/// the AI's target to every slot turret (717480); TURRET_ARC_PICK: an aim at bodyAngle in any turret's arc (TRUE without a turret);

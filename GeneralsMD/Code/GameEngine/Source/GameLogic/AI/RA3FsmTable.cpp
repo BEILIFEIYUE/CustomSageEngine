@@ -2586,7 +2586,7 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		// default 180 / 180 not tested, the original's exactly-behind pi outside it). GGC_RA3_TURRET_ARC_AIM_OLD=1 (and rules 2 / 3):
 		// not done, as before
 		const Real ra3ArcAngle = tur != TURRET_INVALID && turretArcAimOn() ? ThePartitionManager->getRelativeAngle2D( obj, at ) : 0.0f;
-		const Bool ra3OutOfArc = tur != TURRET_INVALID && turretArcAimOn() && !ai->isTurretRA3InArc( tur, ra3ArcAngle );
+		const Bool ra3OutOfArc = tur != TURRET_INVALID && turretArcAimOn() && ai->ra3TurretForcesBodyRotate( tur ) && !ai->isTurretRA3InArc( tur, ra3ArcAngle );
 		if ( ra3OutOfArc && turretArcLog() )
 			fprintf( stderr, "[ra3arc] frame %u %s %u turret %d: the target %.2f deg off its facing (%.2f), out of its arc: the body turns\n",
 				TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)tur, ra3ArcAngle * 180.0f / PI,

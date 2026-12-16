@@ -26,6 +26,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3SweepDamageUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -86,6 +87,7 @@ void RA3SweepDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "SweepFX", INI::parseFXList, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_sweepFX) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_filter) },
 		{ "BlockingFilter", parseFilter, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_blockingFilter) },
+		{ "SweepLocomotorNoWater", INI::parseBool, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_locomotorNoWater) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SweepDamageUpdateModuleData, m_forbiddenStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -176,12 +178,57 @@ void RA3SweepDamageUpdate::activate(Object *shooter, Bool circle, const Coord3D 
 	}
 }
 
+static Bool rauSweepLaserOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *sweepOld = GGC_LOGIC_ENV("GGC_RAU_SWEEP_LASER_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(sweepOld && sweepOld[0] == '1');
+}
+
+static Real rauBlockerRayDist(const Coord3D &origin, const Coord3D &dir, Real maxLen, Real sweepRadius, const Object *bo)
+{
+	const GeometryInfo &gi = bo->getGeometryInfo();
+	const Real bx = bo->getPosition()->x, by = bo->getPosition()->y;
+	if (gi.getGeomType() == GEOMETRY_BOX)
+	{
+		const Real maj = std::max(1.0f, gi.getMajorRadius());
+		const Real minr = std::max(1.0f, gi.getMinorRadius());
+		const Real ang = bo->getOrientation();
+		const Real ca = DETMATH_cosf(ang), sa = DETMATH_sinf(ang);
+		for (Real t = 0.0f; t <= maxLen; t += 2.0f)
+		{
+			const Real rx = (origin.x + dir.x * t) - bx;
+			const Real ry = (origin.y + dir.y * t) - by;
+			const Real lx = fabsf(rx * ca + ry * sa);
+			const Real ly = fabsf(-rx * sa + ry * ca);
+			if (lx <= maj && ly <= minr + sweepRadius * 0.5f)
+				return std::max(0.01f, t);
+		}
+		return maxLen + 1.0f;
+	}
+	const Real r = gi.getBoundingCircleRadius();
+	const Real ox = bx - origin.x, oy = by - origin.y;
+	const Real along = ox * dir.x + oy * dir.y;
+	const Real across = fabsf(ox * dir.y - oy * dir.x);
+	if (along + r < 0.0f || along - r > maxLen || across > sweepRadius + r)
+		return maxLen + 1.0f;
+	return std::max(0.01f, along - r);
+}
+
+static Bool rauLinearFilterOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *linOld = GGC_LOGIC_ENV("GGC_RAU_LINEAR_FILTER_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(linOld && linOld[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
-void RA3SweepDamageUpdate::activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime)
+void RA3SweepDamageUpdate::activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime, Bool onlyIfInactive)
 {
 	if (!shooter || shooter->isEffectivelyDead())
 		return;
 	static const NameKeyType key = NAMEKEY("RA3SweepDamageUpdate");
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0u;
 	for (BehaviorModule **m = shooter->getBehaviorModules(); m && *m; ++m)
 	{
 		if ((*m)->getModuleNameKey() != key)
@@ -189,7 +236,11 @@ void RA3SweepDamageUpdate::activateLaser(Object *shooter, Int laserId, const Coo
 		RA3SweepDamageUpdate *sweep = static_cast<RA3SweepDamageUpdate *>(*m);
 		const RA3SweepDamageUpdateModuleData *sd = sweep->getRA3SweepDamageUpdateModuleData();
 		if (sd->m_laserSweep && sd->m_laserId == laserId && sweep->statusesFit())
+		{
+			if (onlyIfInactive && rauSweepLaserOn() && sweep->m_active && now < sweep->m_endFrame)
+				continue;
 			sweep->startLaser(target, lifetime);
+		}
 	}
 }
 
@@ -199,9 +250,14 @@ void RA3SweepDamageUpdate::startLaser(const Coord3D &target, UnsignedInt lifetim
 	const RA3SweepDamageUpdateModuleData *d = getRA3SweepDamageUpdateModuleData();
 	Object *obj = getObject();
 	const Coord3D *pos = obj->getPosition();
+	const Bool rauSweep = rauSweepLaserOn();
 	if ((d->m_sweepOptions & 8u) != 0)
 	{
-		const Real a = obj->getOrientation() + d->m_sweepAngle;
+		// RAU 1.0 E2: SweepingLaserStateModule::activate (0x007A7BC0) calls Object::getUnitDirectionVector2D
+		// (0x006D79F0: cos/sin of owner orientation, never target - source), scales by Radius (+48), and rotates
+		// in 2D by Angle (+52) from m_sourcePos (owner->m_position, set in 0x007A7A00).
+		const Real base = obj->getOrientation();
+		const Real a = base + d->m_sweepAngle;
 		m_origin = *pos;
 		m_dir.set(pos->x + DETMATH_cosf(a) * d->m_radius, pos->y + DETMATH_sinf(a) * d->m_radius, pos->z);
 	}
@@ -224,6 +280,8 @@ void RA3SweepDamageUpdate::startLaser(const Coord3D &target, UnsignedInt lifetim
 			m_dir.set(target.x + uy * d->m_radius, target.y - ux * d->m_radius, target.z);
 		}
 	}
+	if (rauSweep && (d->m_sweepOptions & 4u) != 0 && GameLogicRandomValueReal(0.0f, 1.0f) < 0.5f)
+		std::swap(m_origin, m_dir);
 	m_active = TRUE;
 	m_startFrame = TheGameLogic->getFrame();
 	m_endFrame = m_startFrame + std::max<UnsignedInt>(lifetime, 1u);
@@ -259,17 +317,64 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 	}
 	m_active = TRUE;
 	m_startFrame = TheGameLogic->getFrame();
-	// Uprising / RA3 0x7053F0: durationFrames = min(lifetimeFrames, ceil(Length / rawSpeed) * perOriginal)
+	const Bool rauLin = !d->m_circle && rauLinearFilterOn();
+	Real rangeMult = 1.0f;
+	if (rauLin)
+		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+		{
+			Real fold = 1.0f;
+			if (pool->fold(RA3AttributeModifierPool::RANGE, fold) && fold > 0.01f)
+				rangeMult = fold;
+		}
+	const Real effLength = d->m_length * rangeMult;
+	const Real effRadius = d->m_radius * rangeMult;
+	// Uprising / RA3 0x7053F0: durationFrames = min(lifetimeFrames, ceil(Length / (rawSpeed / rangeMult)) * perOriginal)
 	UnsignedInt span = std::max<UnsignedInt>(lifetime, 1u);
-	if (!d->m_circle && d->m_rawSpeed > 0.0f && d->m_length > 0.0f)
+	if (rauLin && d->m_rawSpeed > 0.0f && d->m_length > 0.0f)
 	{
 		const UnsignedInt perOrig = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
-		const UnsignedInt speedFrames = (UnsignedInt)ceilf(d->m_length / d->m_rawSpeed) * perOrig;
+		const Real effRawSpeed = d->m_rawSpeed / rangeMult;
+		const UnsignedInt speedFrames = effRawSpeed > 1e-4f ? (UnsignedInt)ceilf(d->m_length / effRawSpeed) * perOrig : 0u;
 		if (speedFrames > 0 && speedFrames < span)
 			span = speedFrames;
 	}
 	m_endFrame = m_startFrame + span;
 	m_done = 0.0f;
+	m_maxBlockDist = 0.0f;
+	if (rauLin && effLength > 0.0f)
+	{
+		Real bestBlock = effLength + 1.0f;
+		if (d->m_locomotorNoWater && TheTerrainLogic)
+		{
+			for (Real t = 0.0f; t <= effLength; t += 5.0f)
+			{
+				const Real px = m_origin.x + m_dir.x * t, py = m_origin.y + m_dir.y * t;
+				Real waterZ = 0.0f;
+				if (TheTerrainLogic->isUnderwater(px, py, &waterZ) && waterZ > TheTerrainLogic->getGroundHeight(px, py))
+				{
+					bestBlock = std::min(bestBlock, std::max(0.01f, t));
+					break;
+				}
+			}
+		}
+		if (d->m_blockingFilter.isSet() && ThePartitionManager)
+		{
+			Coord3D midPt;
+			midPt.set(m_origin.x + m_dir.x * (effLength * 0.5f), m_origin.y + m_dir.y * (effLength * 0.5f), m_origin.z);
+			SimpleObjectIterator *bIter = ThePartitionManager->iterateObjectsInRange(&midPt, effLength * 0.5f + effRadius + 80.0f, FROM_CENTER_2D, nullptr);
+			MemoryPoolObjectHolder bHold(bIter);
+			for (Object *bo = bIter->first(); bo; bo = bIter->next())
+			{
+				if (bo == obj || bo->isEffectivelyDead() || !d->m_blockingFilter.matches(bo, obj))
+					continue;
+				const Real hitT = rauBlockerRayDist(m_origin, m_dir, effLength, effRadius, bo);
+				if (hitT <= effLength)
+					bestBlock = std::min(bestBlock, hitT);
+			}
+		}
+		if (bestBlock <= effLength)
+			m_maxBlockDist = bestBlock;
+	}
 	m_hit.clear();
 	// (2026-10-29, test4) a line's SweepFX turned its way (the Dolphin's sonar wave); GGC_RA3_SWEEP_FX_OLD=1: unturned
 	if (d->m_sweepFX)
@@ -428,7 +533,8 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 	}
 	if (d->m_laserSweep)
 	{
-		if (now >= m_endFrame)
+		// RAU 1.0 E2: LaserStateModule::update (0x007CE360 -> 0x006FA8B0) deactivates when ObjectStatusValidation fails.
+		if (now >= m_endFrame || (rauSweepLaserOn() && !statusesFit()))
 		{
 			m_active = FALSE;
 			return UPDATE_SLEEP_FOREVER;
@@ -443,11 +549,11 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 			pt.x = m_origin.x + (m_dir.x - m_origin.x) * frac;
 			pt.y = m_origin.y + (m_dir.y - m_origin.y) * frac;
 			pt.z = m_origin.z + (m_dir.z - m_origin.z) * frac;
-			if (d->m_followTerrain && TheTerrainLogic)
+			if ((d->m_followTerrain || rauSweepLaserOn()) && TheTerrainLogic)
 			{
 				Real sea = 0.0f;
 				pt.z = TheTerrainLogic->getGroundHeight(pt.x, pt.y);
-				if (TheTerrainLogic->isUnderwater(pt.x, pt.y, &sea) && sea > pt.z)
+				if (d->m_followTerrain && TheTerrainLogic->isUnderwater(pt.x, pt.y, &sea) && sea > pt.z)
 					pt.z = sea;
 			}
 			TheWeaponStore->handleProjectileDetonation(d->m_sweepWeapon, obj, &pt, WeaponBonusConditionFlags());
@@ -473,43 +579,69 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 	}
 	else
 	{
+		const Bool rauLin = rauLinearFilterOn();
+		Real rangeMult = 1.0f;
+		if (rauLin)
+			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+			{
+				Real fold = 1.0f;
+				if (pool->fold(RA3AttributeModifierPool::RANGE, fold) && fold > 0.01f)
+					rangeMult = fold;
+			}
+		const Real effLength = d->m_length * rangeMult;
+		const Real effRadius = d->m_radius * rangeMult;
 		// 0x7C7DF6: when RawSpeed is present, m_endFrame - m_startFrame is 0x7053F0's min(lifetime, ceil(Length/rawSpeed)),
-		// so reach = Length * elapsed / span travels the full Length over lifetime even when Speed is small (Steel Ronin)
-		if (d->m_rawSpeed > 0.0f)
-			reach = std::min(d->m_length, d->m_length * elapsed / (Real)std::max<UnsignedInt>(1u, m_endFrame - m_startFrame));
+		// so reach = effLength * elapsed / span travels the full Length over lifetime even when Speed is small (Steel Ronin)
+		if (rauLin && d->m_rawSpeed > 0.0f)
+			reach = std::min(effLength, effLength * elapsed / (Real)std::max<UnsignedInt>(1u, m_endFrame - m_startFrame));
 		else
-			reach = std::min(d->m_length, d->m_speed * elapsed);
+			reach = std::min(effLength, d->m_speed * elapsed);
 		// (once a Red Alert 3 frame: as many rings as the original whatever the logic's rate; Red Alert 3 mode runs at its
 		// 15 a second, every frame)
 		const UnsignedInt perOriginal = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
-		if (reach > m_done && (now - m_startFrame) % perOriginal == 0)
-			playFront(reach);
-		const Real mid = (m_done + reach) * 0.5f;
+		const Real fxCap = (rauLin && m_maxBlockDist > 0.0f && reach > m_maxBlockDist) ? m_maxBlockDist : reach;
+		if (fxCap > m_done && (now - m_startFrame) % perOriginal == 0)
+			playFront(fxCap);
+		const Real mid = (m_done + fxCap) * 0.5f;
 		center.set(m_origin.x + m_dir.x * mid, m_origin.y + m_dir.y * mid, m_origin.z);
-		scan = (reach - m_done) * 0.5f + d->m_radius;
+		scan = (fxCap - m_done) * 0.5f + effRadius;
 	}
+	const Bool rauLin = !d->m_circle && rauLinearFilterOn();
+	Real lineRangeMult = 1.0f;
+	if (rauLin)
+		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+		{
+			Real fold = 1.0f;
+			if (pool->fold(RA3AttributeModifierPool::RANGE, fold) && fold > 0.01f)
+				lineRangeMult = fold;
+		}
+	const Real effLineLength = d->m_length * lineRangeMult;
+	const Real effLineRadius = d->m_radius * lineRangeMult;
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&center, scan + 50.0f, FROM_CENTER_2D, nullptr);
 	MemoryPoolObjectHolder hold(iter);
 	Bool blocked = FALSE;
-	if (!d->m_circle && d->m_blockingFilter.isSet())
+	if (rauLin && m_maxBlockDist > 0.0f && reach >= m_maxBlockDist)
+	{
+		reach = m_maxBlockDist;
+		blocked = TRUE;
+	}
+	if (rauLin && d->m_blockingFilter.isSet())
 	{
 		Real blockAlong = reach;
 		for (Object *o = iter->first(); o; o = iter->next())
 		{
 			if (o == obj || o->isEffectivelyDead())
 				continue;
-			const Real r = o->getGeometryInfo().getBoundingCircleRadius();
-			const Real ox = o->getPosition()->x - m_origin.x, oy = o->getPosition()->y - m_origin.y;
-			const Real along = ox * m_dir.x + oy * m_dir.y;
-			const Real across = fabsf(ox * m_dir.y - oy * m_dir.x);
-			if (along < m_done - r || along > reach + r || across > d->m_radius + r)
-				continue;
 			if (!d->m_blockingFilter.matches(o, obj))
 				continue;
-			blocked = TRUE;
-			const Real stopAt = std::max(m_done, along - r);
-			if (stopAt < blockAlong)
-				blockAlong = stopAt;
+			const Real hitT = rauBlockerRayDist(m_origin, m_dir, reach, effLineRadius, o);
+			if (hitT <= reach)
+			{
+				blocked = TRUE;
+				const Real stopAt = std::max(m_done, hitT);
+				if (stopAt < blockAlong)
+					blockAlong = stopAt;
+			}
 		}
 		if (blocked)
 			reach = blockAlong;
@@ -529,10 +661,11 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 		}
 		else
 		{
-			// within Radius of the part of the line the front went over
+			// within Radius of the part of the line the front went over (do not extend past reach by +r if blocked at an obstacle)
 			const Real along = ox * m_dir.x + oy * m_dir.y;
 			const Real across = fabsf(ox * m_dir.y - oy * m_dir.x);
-			if (along < m_done - r || along > reach + r || across > d->m_radius + r)
+			const Real maxAlong = blocked ? reach : reach + r;
+			if (along < m_done - r || along > maxAlong || across > effLineRadius + r)
 				continue;
 			if (obj->getRelationship(o) == ALLIES)
 				continue;
@@ -544,7 +677,7 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 			break;
 	}
 	m_done = reach;
-	if (blocked || (d->m_circle ? reach >= d->m_maxRadius : reach >= d->m_length) || now + 1 >= m_endFrame)
+	if (blocked || (d->m_circle ? reach >= d->m_maxRadius : reach >= effLineLength) || now + 1 >= m_endFrame)
 	{
 		m_active = FALSE;
 		return UPDATE_SLEEP_FOREVER;
@@ -565,7 +698,7 @@ void RA3SweepDamageUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SweepDamageUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -581,6 +714,8 @@ void RA3SweepDamageUpdate::xfer( Xfer *xfer )
 		m_hit.resize(count);
 	for (ObjectID &id : m_hit)
 		xfer->xferObjectID( &id );
+	if (version >= 2)
+		xfer->xferReal( &m_maxBlockDist );
 }
 
 //-------------------------------------------------------------------------------------------------

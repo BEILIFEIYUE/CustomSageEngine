@@ -33,6 +33,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "WWMath/DetMath.h"
 
@@ -44,6 +45,28 @@
 static void parseCollideFilter(INI *ini, void *, void *store, const void *)
 {
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
+
+static void parseCollideDisableType(INI *ini, void *, void *store, const void *)
+{
+	const char *token = ini->getNextToken();
+	if (stricmp(token, "TEMPORARILY_BUSY") == 0)
+	{
+		*static_cast<Int *>(store) = -2;
+		return;
+	}
+	Int bit = -1;
+	if (stricmp(token, "NONE") != 0 && stricmp(token, "DEFAULT") != 0)
+	{
+		bit = DisabledMaskType::getSingleBitFromName(token);
+		if (bit < 0)
+		{
+			AsciiString full;
+			full.format("DISABLED_%s", token);
+			bit = DisabledMaskType::getSingleBitFromName(full.str());
+		}
+	}
+	*static_cast<Int *>(store) = bit;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -71,13 +94,18 @@ void RA3FireWeaponCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3Own", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_ra3Own) },
 		{ "RA3MustBeMoving", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_ra3MustBeMoving) },
 		{ "OnlyWhileMoving", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_onlyWhileMoving) },
+		{ "WhenBeingCrushed", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_whenBeingCrushed) },
 		{ "OnlyFrontCollides", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_onlyFrontCollides) },
+		{ "DisableWhileFiring", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_disableWhileFiring) },
 		{ "NotWhileAttacking", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_notWhileAttacking) },
 		{ "CheckWeaponAimDelta", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_checkAimDelta) },
 		{ "EnemiesOnly", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_enemiesOnly) },
 		{ "StanceOnlyForbiddenWhileStationary", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_stanceOnlyWhileStationary) },
 		{ "ForbiddenStance", INI::parseAsciiString, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_forbiddenStance) },
 		{ "FiringInterval", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_firingInterval) },
+		{ "FiringIntervalR4", INI::parseUnsignedInt, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_firingIntervalR4) },
+		{ "DisableType", parseCollideDisableType, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_disableType) },
+		{ "DisableDuration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_disableDuration) },
 		{ "AimDirection", INI::parseAngleReal, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_aimDirection) },
 		{ "AcceptableAimDelta", INI::parseAngleReal, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_acceptableAimDelta) },
 		{ "TargetFilter", parseCollideFilter, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_targetFilter) },
@@ -155,6 +183,13 @@ Bool RA3FireWeaponCollide::ra3OwnOn()
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+Bool RA3FireWeaponCollide::rauGrinderCollideOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48 / MCA-7 / PPW-16; 7A3350, E1; the data E2) an object's own
 	FireWeaponCollide (the balloon bomb's: JapanBalloonBombSuicideWeapon, FireOnce, DESTROY_SELF_ON_COLLIDE DO_NOT_COLLIDE_WITH_PRODUCER,
@@ -174,14 +209,18 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 	if (other == nullptr || d->m_weapon == nullptr || me->isEffectivelyDead() || other->isEffectivelyDead() || other->isKindOf(KINDOF_PROJECTILE))
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if (d->m_firingInterval > 0 && now < m_nextFireFrame)
+	const Bool rauExt = rauGrinderCollideOn();
+	const UnsignedInt baseInterval = d->m_firingIntervalR4 > 0 ? d->m_firingIntervalR4 : d->m_firingInterval;
+	if (rauExt && baseInterval > 0 && now < m_nextFireFrame)
 		return;
-	if (d->m_enemiesOnly && me->getRelationship(other) != ENEMIES)
+	if (rauExt && d->m_enemiesOnly && me->getRelationship(other) != ENEMIES)
+		return;
+	if (rauExt && d->m_whenBeingCrushed && !other->canCrushOrSquish(me, TEST_CRUSH_ONLY))
 		return;
 	const Bool meMoving = RA3WeaponStatuses::isOn(me, "IS_MOVING") ||
 	                      (me->getAI() != nullptr && me->getAI()->isMoving()) ||
 	                      (me->getPhysics() != nullptr && me->getPhysics()->getVelocityMagnitude() > 0.05f);
-	if (d->m_onlyWhileMoving && !meMoving)
+	if (rauExt && d->m_onlyWhileMoving && !meMoving)
 		return;
 	if (d->m_ra3MustBeMoving)
 	{
@@ -193,9 +232,12 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 	}
 	if (d->m_notProducer && other->getID() == me->getProducerID())
 		return;
-	if (d->m_notWhileAttacking && (me->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || me->testStatus(OBJECT_STATUS_IS_AIMING_WEAPON)))
+	// Uprising 0x007E8F60 (& 0x100): checks IS_ATTACKING (bit 24) | IS_RELOADING_WEAPON (bit 15) | IS_FIRING_WEAPON (bit 14)
+	if (rauExt && d->m_notWhileAttacking &&
+	    (me->testStatus(OBJECT_STATUS_IS_ATTACKING) || me->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) ||
+	     RA3WeaponStatuses::isOn(me, "IS_ATTACKING") || RA3WeaponStatuses::isOn(me, "IS_RELOADING_WEAPON")))
 		return;
-	if (d->m_forbiddenStance.isNotEmpty() && !(d->m_stanceOnlyWhileStationary && meMoving))
+	if (rauExt && d->m_forbiddenStance.isNotEmpty() && !(d->m_stanceOnlyWhileStationary && meMoving))
 	{
 		const Int forbid = AIUpdateInterface::ra3StanceByName(d->m_forbiddenStance.str());
 		if (forbid >= 0)
@@ -203,9 +245,9 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 				if (sb->currentStance() == forbid)
 					return;
 	}
-	if (d->m_targetFilter.isSet() && !d->m_targetFilter.matches(other, me))
+	if (rauExt && d->m_targetFilter.isSet() && !d->m_targetFilter.matches(other, me))
 		return;
-	if (d->m_onlyFrontCollides || d->m_checkAimDelta)
+	if (rauExt && (d->m_onlyFrontCollides || d->m_checkAimDelta))
 	{
 		const Real dx = other->getPosition()->x - me->getPosition()->x;
 		const Real dy = other->getPosition()->y - me->getPosition()->y;
@@ -245,8 +287,31 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		TheWeaponStore->handleProjectileDetonation(d->m_weapon, me,
 			d->m_where == RA3FireWeaponCollideModuleData::AT_POSITION ? other->getPosition() : me->getPosition(), WeaponBonusConditionFlags());
 	m_fired = TRUE;
-	if (d->m_firingInterval > 0)
-		m_nextFireFrame = now + d->m_firingInterval;
+	if (rauExt && baseInterval > 0)
+	{
+		Real rofMult = 1.0f;
+		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(me))
+		{
+			Real fold = 1.0f;
+			if (pool->fold(RA3AttributeModifierPool::RATE_OF_FIRE, fold) && fold > 0.01f)
+				rofMult = fold;
+		}
+		const UnsignedInt effInterval = std::max<UnsignedInt>(1u, (UnsignedInt)((Real)baseInterval / rofMult));
+		m_nextFireFrame = now + effInterval;
+	}
+	if (rauExt && d->m_disableWhileFiring && d->m_disableDuration > 0 && !me->isEffectivelyDead())
+	{
+		const UnsignedInt until = now + d->m_disableDuration;
+		if (d->m_disableType == -2)
+		{
+			if (AIUpdateInterface *ai = me->getAI())
+				ai->ra3StartFreeze(until);
+		}
+		else if (d->m_disableType >= 0 && me->getDisabledUntil((DisabledType)d->m_disableType) < until)
+		{
+			me->setDisabledUntil((DisabledType)d->m_disableType, until);
+		}
+	}
 	if (d->m_destroySelf && !me->isEffectivelyDead())
 		me->kill();
 	if (log)
@@ -267,11 +332,13 @@ void RA3FireWeaponCollide::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponCollide::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	CollideModule::xfer( xfer );
 	xfer->xferBool( &m_fired );
+	if (version >= 2)
+		xfer->xferUnsignedInt( &m_nextFireFrame );
 }
 
 //-------------------------------------------------------------------------------------------------

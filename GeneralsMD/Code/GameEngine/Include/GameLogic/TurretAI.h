@@ -280,6 +280,8 @@ public:
 	UnsignedInt					m_ra3SlotTurret = 0;
 	/// (E254, TURRET_ARC_PICK: R51E-84, 80E250's +0x2A, E2) RA3CanPickTargetsOutOfTurretAngle: its look takes a target out of its arc (the data: none)
 	Bool						m_ra3PickOutOfArc = FALSE;
+	/// OpenCNC (Uprising RU1-13): WeaponSlot_Turret ForceRotateObjectToMaintainFiringArc (default TRUE; FALSE on Giga-Fortress sea corner turrets)
+	Bool						m_ra3ForceRotateHull = TRUE;
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
 
 	TurretAIData();
@@ -351,6 +353,7 @@ public:
 	StateReturnType ra3SlotAimUpdate();
 	/// (E254, TURRET_ARC_PICK) a turret with a MaxDeflection and no CanPickTargetsOutOfTurretAngle (80E250 filters its candidates)
 	Bool ra3PicksInArc() const { return m_data->m_ra3Deflects && !m_data->m_ra3PickOutOfArc; }
+	Bool ra3ForcesBodyRotate() const { return m_data->m_ra3ForceRotateHull; }
 	UnsignedInt m_ra3SlotAimFrame = 0;				///< (E254) the frame it was last aimed (TurretAI version 3)
 	ObjectID m_ra3SlotAimTarget = INVALID_ID;		///< (E254) at what (TurretAI version 3)
 	virtual Bool isAttackingObject() const override { return m_target == TARGET_OBJECT; }

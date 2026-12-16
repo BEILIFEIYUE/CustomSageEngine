@@ -509,6 +509,7 @@ void TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3BlindFireDistance",	INI::parseReal,										nullptr, offsetof( TurretAIData, m_ra3BlindFireDistance ) },
 		{ "RA3SlotTurret",	INI::parseUnsignedInt,	nullptr, offsetof( TurretAIData, m_ra3SlotTurret ) },	// OpenCNC (E254 12-14, SLOT_TURRET_AIM)
 		{ "RA3CanPickTargetsOutOfTurretAngle",	INI::parseBool,	nullptr, offsetof( TurretAIData, m_ra3PickOutOfArc ) },	// OpenCNC (E254 12-14, TURRET_ARC_PICK)
+		{ "RA3ForceRotateObjectToMaintainFiringArc",	INI::parseBool,	nullptr, offsetof( TurretAIData, m_ra3ForceRotateHull ) },	// OpenCNC (Uprising RU1-13)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);

@@ -133,6 +133,7 @@ static void ra3ParseFilter( INI *ini, void *, void *store, const void * )
 		{ "RA3LeechTrigger",				INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3LeechTrigger ) },
 		{ "RA3LeechFrom",					INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3LeechFrom ) },
 		{ "RA3AreaModifierFilter",		ra3ParseFilter,									nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierFilter ) },
+		{ "RA3IgnoreTemporarilyBusy",	INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3IgnoreTemporarilyBusy ) },
 		{ "RA3IdleWhenStartingPower",	INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3IdleWhenStarting ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 		{ nullptr, nullptr, nullptr, 0 }
 	};

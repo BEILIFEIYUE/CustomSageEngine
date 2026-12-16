@@ -64,14 +64,19 @@ public:
 	Bool m_ra3Own = FALSE;           ///< OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) RA3Own: an object's own (7A3350's way)
 	Bool m_ra3MustBeMoving = FALSE;  ///< (E213) RA3MustBeMoving: TARGET_MUST_BE_MOVING
 	// Uprising FireWeaponCollide extensions (0x7E8F60)
-	Bool m_onlyWhileMoving = FALSE;  ///< ONLY_WHILE_MOVING: me must be moving
-	Bool m_onlyFrontCollides = FALSE; ///< ONLY_FRONT_COLLIDES: dot(forward, other - me) >= 0
-	Bool m_notWhileAttacking = FALSE; ///< NOT_WHILE_ATTACKING: not while firing/aiming own attack weapon
-	Bool m_checkAimDelta = FALSE;    ///< CHECK_WEAPON_AIM_DELTA: within AcceptableAimDelta of AimDirection
+	Bool m_onlyWhileMoving = FALSE;  ///< ONLY_WHILE_MOVING (& 0x2): me must be moving
+	Bool m_whenBeingCrushed = FALSE; ///< WHEN_BEING_CRUSHED (& 0x20): other can crush me
+	Bool m_onlyFrontCollides = FALSE; ///< ONLY_FRONT_COLLIDES (& 0x40): dot(forward, other - me) >= 0
+	Bool m_disableWhileFiring = FALSE; ///< DISABLE_WHILE_FIRING (& 0x80): apply DisableType for DisableDuration on fire
+	Bool m_notWhileAttacking = FALSE; ///< NOT_WHILE_ATTACKING (& 0x100): not while IS_ATTACKING / IS_FIRING_WEAPON / IS_RELOADING_WEAPON
+	Bool m_checkAimDelta = FALSE;    ///< CHECK_WEAPON_AIM_DELTA (& 0x200): within AcceptableAimDelta of AimDirection
 	Bool m_enemiesOnly = FALSE;      ///< Uprising !COLLIDE_WITH_FRIENDS (0x7E92A2): enemy targets only
-	Bool m_stanceOnlyWhileStationary = FALSE; ///< STANCE_ONLY_FORBIDDEN_WHILE_STATIONARY
+	Bool m_stanceOnlyWhileStationary = FALSE; ///< STANCE_ONLY_FORBIDDEN_WHILE_STATIONARY (& 0x400)
 	AsciiString m_forbiddenStance;   ///< ForbiddenStance (e.g. HOLD_FIRE)
 	UnsignedInt m_firingInterval = 0; ///< logic frames between shots
+	UnsignedInt m_firingIntervalR4 = 0; ///< Uprising 0x007E8F60: trunc(FiringInterval * 15) frames
+	Int m_disableType = -1;          ///< DisabledType, -2 = TEMPORARILY_BUSY, -1 = none
+	UnsignedInt m_disableDuration = 0; ///< DisableDuration frames
 	Real m_aimDirection = 0.0f;      ///< radians
 	Real m_acceptableAimDelta = 3.14159265f; ///< radians
 	WeaponObjectFilter m_targetFilter;
@@ -93,7 +98,9 @@ protected:
 	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
 	/// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) a Red Alert 3 game of rules 4 with GGC_RA3_BALLOON_COLLIDE_OLD not 1
 	static Bool ra3OwnOn();
-	/// (E213) RA3Own's way (7A3350)
+	/// OpenCNC (Uprising RU1-12): GGC_RAU_COMPAT_OLD / GGC_RAU_GRINDER_COLLIDE_OLD gate
+	static Bool rauGrinderCollideOn();
+	/// (E213) RA3Own's way (7A3350 / Uprising 7E8F60)
 	void ra3OwnCollide( Object *other );
 
 private:

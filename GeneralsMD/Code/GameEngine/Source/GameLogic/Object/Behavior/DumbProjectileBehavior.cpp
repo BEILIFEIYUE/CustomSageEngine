@@ -97,6 +97,7 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3IgnoreContactPoints", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3IgnoreContactPoints ) },
 		{ "RA3MaxDistanceToTravel", INI::parseReal, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MaxDistance ) },	// (E179 12-06, NBM-16)
 		{ "RA3MaxDistanceReachedFX", INI::parseFXList, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MaxDistanceFX ) },	// (NBM-16)
+		{ "RA3GroundHitFX", INI::parseFXList, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3GroundHitFX ) },	// (RAU 1.0 E2: 0x007F7F90 +172)
 		{ "RA3Torpedo", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3Torpedo ) },
 		{ "RA3StraightLine", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3StraightLine ) },
 		// OpenCNC (rules 4, E169 12-06, bomb47) a bomb's fall (SageObjectImport's ra3BombFallLines)
@@ -891,6 +892,14 @@ void DumbProjectileBehavior::detonate()
     return;
 
 	Object* obj = getObject();
+	// RAU 1.0 E2: BezierProjectileBehavior::handleImpact (0x007F2AC0 -> 0x007F7F90) plays moduleData + 172
+	// (GroundHitFX) via FXList::doFXObj (0x004DAE40) at the impact position when bounceCount == 0.
+	if (const FXList *groundFX = getDumbProjectileBehaviorModuleData()->m_ra3GroundHitFX)
+	{
+		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		if (!(rauCompatOld != nullptr && rauCompatOld[0] == '1'))
+			FXList::doFXPos(groundFX, obj->getPosition());
+	}
 	if (m_detonationWeaponTmpl)
 	{
 		// (OpenCNC, R11.2 (8)) its warheads land by Red Alert 3's rule (RA3ProjectileEnd)

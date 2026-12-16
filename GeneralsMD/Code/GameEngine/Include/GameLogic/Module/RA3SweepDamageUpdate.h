@@ -84,6 +84,7 @@ public:
 	const FXList *m_sweepFX = nullptr;
 	WeaponObjectFilter m_filter;
 	WeaponObjectFilter m_blockingFilter; ///< Uprising LinearDamageUpdate BlockingObjectFilter (0x7C8010)
+	Bool m_locomotorNoWater = FALSE;     ///< Uprising LinearDamageUpdate Locomotor lacks WATER / DEEP_WATER (0x7C7D50 / 0x724250)
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
 
@@ -104,7 +105,7 @@ public:
 	/// towards `at` (a line), for `lifetime` frames
 	static void activate(Object *shooter, Bool circle, const Coord3D *at, UnsignedInt lifetime);
 	/// Uprising SweepingLaserStateModule (0x7CE640): starts matching LaserId sweep with SweepWeapon for lifetime frames
-	static void activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime);
+	static void activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime, Bool onlyIfInactive = FALSE);
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
@@ -127,5 +128,6 @@ private:
 	UnsignedInt m_endFrame;
 	UnsignedInt m_lastLaserFireFrame = ~0u;
 	Real m_done;                        ///< how far it has gone (the front, the ring's radius)
+	Real m_maxBlockDist = 0.0f;         ///< Uprising 0x00782280 (+84 / sec+68): >0 stops LinearDamageUpdate wave at blocker
 	std::vector<ObjectID> m_hit;
 };

@@ -1694,6 +1694,19 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 		}
 		return it->second ? texture(it->second) : 0;
 	}
+	if (strcmp(bind, "Terrain.DepthLutTexture") == 0 || strcmp(bind, "Water.DepthLutTexture") == 0 ||
+	    strcmp(bind, "Water.CausticsTexture") == 0)
+	{
+		auto it = g_fxTextures.find(bind);
+		if (it == g_fxTextures.end())
+		{
+			const char *name = strcmp(bind, "Water.CausticsTexture") == 0 ? "FXCaustics" : "FXDepthLut";
+			const Sage::Asset *a = SageAssetManager::findAny("Texture", name);
+			say("%s: %s", bind, a ? a->name : "no such texture");
+			it = g_fxTextures.emplace(bind, a).first;
+		}
+		return it->second ? texture(it->second) : 0;
+	}
 	return strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? texture(env.cloudTexture) : 0)
 	     : strcmp(bind, "Terrain.MacroTexture") == 0 ? texture(env.macroTexture) : 0;
 }
@@ -1740,9 +1753,11 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	Registers regs;
 	regs.reset(e);
-	// (0.6: the other games' meshes with bone weights have two bones a vertex)
+	// RAU 1.0 E2: W3DMesh::render (0x009B9820) -> uploadSkinningPalette (0x009B2030) sets Skeleton.NumJointsPerVertex
+	// (dword_D1B0B8, 0x009B6F60) to 2 whenever the W3DMesh carries 2-bone vertex weights (w0 + p1/n1 in RA3/Uprising).
+	const bool twoBones = part.mesh.element('w') != nullptr && (otherGame() || part.mesh.element('p', 1) != nullptr);
 	regs.setScalar(findParam(e, nullptr, "Sas.Skeleton.NumJointsPerVertex", nullptr),
-	               !skinned ? 0.0f : otherGame() && part.mesh.element('w') ? 2.0f : 1.0f);
+	               !skinned ? 0.0f : twoBones ? 2.0f : 1.0f);
 	const bool cloudOn = applyEnvironment(regs, e, view, false);
 	// (R10.19) the point lights that reach the model
 	if (!g_pointLights.empty())
@@ -1810,13 +1825,28 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// last row); Red Alert 3's and Uprising's meshes as they were
 	const Sage::Game game = Sage::currentGame();
 	const bool tiberium = game != Sage::Game::RedAlert3 && game != Sage::Game::Uprising;
-	if (const RA3FX::Param *wvp = tiberium ? findParam(e, nullptr, nullptr, "WorldViewProjection") : nullptr)
+	const bool uprising = game == Sage::Game::Uprising;
+	if (const RA3FX::Param *wvp = (tiberium || uprising) ? findParam(e, nullptr, nullptr, "WorldViewProjection") : nullptr)
 		regs.setMatrix(wvp, world * view.viewProj, 4);
-	if (const RA3FX::Param *vi = tiberium ? findParam(e, nullptr, nullptr, "ViewInverse") : nullptr)
+	if (view.hasCameraMatrices)
+	{
+		if (const RA3FX::Param *vm = findParam(e, nullptr, nullptr, "View"))
+			regs.setMatrix(vm, view.viewMat, (int)vm->regs);
+		if (const RA3FX::Param *pm = findParam(e, nullptr, nullptr, "Projection"))
+			regs.setMatrix(pm, view.proj, 4);
+		if (const RA3FX::Param *pi = findParam(e, nullptr, nullptr, "ProjectionInverse"))
+		{
+			Mat projInv;
+			if (invert(view.proj, projInv))
+				regs.setMatrix(pi, projInv, 4);
+		}
+	}
+	if (const RA3FX::Param *vi = (tiberium || uprising) ? findParam(e, nullptr, nullptr, "ViewInverse") : nullptr)
 	{
 		Mat camera = Mat::identity();
-		for (int k = 0; k < 3; ++k)
-			camera.m[3][k] = view.eye[k];
+		if (!(uprising && view.hasCameraMatrices && invert(view.viewMat, camera)))
+			for (int k = 0; k < 3; ++k)
+				camera.m[3][k] = view.eye[k];
 		regs.setMatrix(vi, camera, 3);
 	}
 	if (const RA3FX::Param *bones = findParam(e, nullptr, "Sas.Skeleton.MeshToJointToWorld[*]", nullptr))
@@ -1857,6 +1887,8 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		// textures the engine binds
 		if (const VK8_Texture t = environmentTexture(e.samplers[s].bind, cloudOn, false))
 			ps.texture = t;
+		else if (!ps.texture && view.depthTexture && e.samplers[s].bind && strcmp(e.samplers[s].bind, "WW3D.DepthTexture") == 0)
+			ps.texture = view.depthTexture;
 		// (1.1) one the mesh does not give, or one not in the data (Kane's Wrath has some): no house colour, a flat
 		// normal, no specular; any other white (the default)
 		if (!ps.texture && !e.samplers[s].bind && e.samplers[s].texture)

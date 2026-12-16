@@ -194,6 +194,7 @@ struct ModelState
 	int decalType = 0;
 	const Sage::Asset *decalTexture = nullptr;
 	float decalSizeX = 0, decalSizeY = 0, decalOffsetX = 0, decalOffsetY = 0, decalOpacity = 1;
+	float decalOpacityStart = 0, decalFadeIn = 0, decalFadeOut = 0, decalOpacityEnd = 0;
 	bool decalHouseColor = false, decalLocalOnly = false, decalTurns = true;
 };
 
@@ -288,14 +289,31 @@ struct DrawStates
 	// (default 1), +0xCA UseFiringArcRotation (default 0), +0xCB Selectable (default 1), E2) for ANIM_PAUSE / DRAW_PICKABLE
 	bool animRequiresPower = true;  // AnimationsRequirePower
 	bool unpickable = false;        // UseFiringArcRotation, or Selectable false (8EF5B0's last test, 8E9980)
-	// (R10.18, the user's issue 26) a DynamicsDraw (a wreck's): its BoneVolumes fly apart (runDynamics)
+	// (R10.18, the user's issue 26; RAU 1.0 E2: 0x008A6510 / 0x008A69C0 / 0x00886240 / 0x008AC250 / 0x00A2F4E0 / 0x00A2CF90)
+	// W3DDynamicsDraw BoneVolumes (object-space shape center, drag, mass) and ragdoll Joints (Parent/Child Frame + Swing/Twist Limits).
 	struct DynamicsBone
 	{
 		std::string bone;
-		float mass = 0, spin = 2, bounce = 0.3f, friction = 0.5f, half = 2;
+		float mass = 1.0f, spin = 0.0f, bounce = 0.3f, friction = 0.5f, half = 2.0f;
+		float linearDrag = 0.0f, angularDrag = 0.05f;
+		bool hasOffset = false;
+		float offset[3] = {0, 0, 0};
+		float rot[4] = {0, 0, 0, 1};
+	};
+	struct DynamicsJoint
+	{
+		std::string parentBone, childBone;
+		bool hasParentPos = false, hasChildPos = false;
+		float parentPos[3] = {0, 0, 0}, childPos[3] = {0, 0, 0};
+		int swingType = 0;          // DynamicsJointSwingType: 0=LOCKED, 1=CONE, 2=HINGE, 3=AXLE, 4=FREE (0x00886240)
+		float swingDisp = 0.0f, swingAngle = 0.0f;
+		int twistType = 0;          // DynamicsJointTwistType: 0=LOCKED, 1=ARC, 2=FREE (0x00886240)
+		float twistDisp = 0.0f, twistAngle = 0.0f;
+		float inertiaOverride = 0.2f;
 	};
 	bool dynamics = false;
 	std::vector<DynamicsBone> dynamicsBones;
+	std::vector<DynamicsJoint> dynamicsJoints;
 	float explodiness = 0, fling = 0, sapDelay = 0, sapTime = 0;
 	std::vector<std::string> extraPublic;   // (rules 4, E154 12-05, A3: DRW-4) the module's ExtraPublicBone, lower case
 };
@@ -771,6 +789,50 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				ds->sapDelay = life.getFloat("Delay");
 				ds->sapTime = life.getFloat("FadeTime");
 			}
+			auto readDynVec3 = [](const Sage::TokenObject &o, const char *field, float out[3]) -> bool
+			{
+				if (!o.valid())
+					return false;
+				const Sage::TokenObject sub = o.object(field);
+				if (sub.valid() && (sub.has("x") || sub.has("y") || sub.has("z")))
+				{
+					out[0] = sub.getFloat("x");
+					out[1] = sub.getFloat("y");
+					out[2] = sub.getFloat("z");
+					return true;
+				}
+				if (const uint32_t off = o.offset(field))
+				{
+					out[0] = o.floatAt(off);
+					out[1] = o.floatAt(off + 4);
+					out[2] = o.floatAt(off + 8);
+					return true;
+				}
+				return false;
+			};
+			auto readDynQuat = [](const Sage::TokenObject &o, const char *field, float out[4]) -> bool
+			{
+				if (!o.valid())
+					return false;
+				const Sage::TokenObject sub = o.object(field);
+				if (sub.valid() && (sub.has("w") || sub.has("x") || sub.has("y") || sub.has("z")))
+				{
+					out[0] = sub.getFloat("x");
+					out[1] = sub.getFloat("y");
+					out[2] = sub.getFloat("z");
+					out[3] = sub.getFloat("w", 1.0f);
+					return true;
+				}
+				if (const uint32_t off = o.offset(field))
+				{
+					out[0] = o.floatAt(off);
+					out[1] = o.floatAt(off + 4);
+					out[2] = o.floatAt(off + 8);
+					out[3] = o.floatAt(off + 12);
+					return true;
+				}
+				return false;
+			};
 			const Sage::TokenObject set = d.object("BoneVolumes");
 			for (const Sage::TokenObject &bv : set.valid() ? set.list("BoneVolume") : d.list("BoneVolume"))
 			{
@@ -778,16 +840,75 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				b.bone = nameOrHash(bv, "BoneName");
 				if (b.bone.empty())
 					continue;
-				b.mass = bv.getFloat("Mass");
-				b.spin = bv.getFloat("Spinniness", 2);
+				b.mass = std::max(0.01f, bv.getFloat("Mass", 1.0f));
+				b.spin = bv.getFloat("Spinniness", 0.0f);
+				b.linearDrag = std::max(0.0f, std::min(1.0f, bv.getFloat("LinearDrag", 0.0f)));
+				b.angularDrag = std::max(0.0f, std::min(1.0f, bv.getFloat("AngularDrag", 0.05f)));
 				b.bounce = bv.getFloat("Bounciness", 0.3f);
 				b.friction = bv.getFloat("KineticFriction", 0.5f);
 				const Sage::TokenObject box = bv.object("Box"), sphere = bv.object("Sphere");
+				const Sage::TokenObject capsule = bv.object("Capsule"), cylinder = bv.object("Cylinder");
+				Sage::TokenObject shape;
 				if (box.valid())
+				{
+					shape = box;
 					b.half = std::max(0.5f, std::min(box.getFloat("HalfSizeX"), std::min(box.getFloat("HalfSizeY"), box.getFloat("HalfSizeZ"))));
+				}
 				else if (sphere.valid())
+				{
+					shape = sphere;
 					b.half = std::max(0.5f, sphere.getFloat("Radius"));
+				}
+				else if (capsule.valid())
+				{
+					shape = capsule;
+					b.half = std::max(0.5f, capsule.getFloat("Radius", 1.0f));
+				}
+				else if (cylinder.valid())
+				{
+					shape = cylinder;
+					b.half = std::max(0.5f, cylinder.getFloat("Radius", 1.0f));
+				}
+				b.hasOffset = readDynVec3(shape, "Translation", b.offset) || readDynVec3(bv, "Translation", b.offset);
+				if (!readDynQuat(shape, "Rotation", b.rot))
+					readDynQuat(bv, "Rotation", b.rot);
+				const float qn = sqrtf(b.rot[0] * b.rot[0] + b.rot[1] * b.rot[1] + b.rot[2] * b.rot[2] + b.rot[3] * b.rot[3]);
+				if (qn > 1e-5f)
+					for (int c = 0; c < 4; ++c)
+						b.rot[c] /= qn;
+				else
+				{
+					b.rot[0] = b.rot[1] = b.rot[2] = 0.0f;
+					b.rot[3] = 1.0f;
+				}
 				ds->dynamicsBones.push_back(b);
+			}
+			// RAU 1.0 E2: W3DDynamicsDraw::createJoints (0x008A69C0 -> 0x00886240) parses Joints/Joint/Frame(Child, Parent) and Limits.
+			const Sage::TokenObject jset = d.object("Joints");
+			for (const Sage::TokenObject &jv : jset.valid() ? jset.list("Joint") : d.list("Joint"))
+			{
+				DrawStates::DynamicsJoint j;
+				const Sage::TokenObject frame = jv.object("Frame");
+				const Sage::TokenObject parent = frame.valid() ? frame.object("Parent") : jv.object("Parent");
+				const Sage::TokenObject child = frame.valid() ? frame.object("Child") : jv.object("Child");
+				j.parentBone = parent.valid() ? nameOrHash(parent, "BoneName") : std::string();
+				j.childBone = child.valid() ? nameOrHash(child, "BoneName") : std::string();
+				if (j.parentBone.empty() || j.childBone.empty())
+					continue;
+				j.hasParentPos = readDynVec3(parent, "Position", j.parentPos);
+				j.hasChildPos = readDynVec3(child, "Position", j.childPos);
+				const Sage::TokenObject lim = jv.object("Limits");
+				if (lim.valid())
+				{
+					j.swingType = lim.getInt("SwingType", 0);
+					j.swingDisp = std::max(0.0f, lim.getFloat("SwingDisplacementLimit", 0.0f));
+					j.swingAngle = std::max(0.0f, lim.getFloat("SwingAngleLimit", 0.0f));
+					j.twistType = lim.getInt("TwistType", 0);
+					j.twistDisp = std::max(0.0f, lim.getFloat("TwistDisplacementLimit", 0.0f));
+					j.twistAngle = std::max(0.0f, lim.getFloat("TwistAngleLimit", 0.0f));
+					j.inertiaOverride = std::max(0.01f, lim.getFloat("InertiaOverride", 0.2f));
+				}
+				ds->dynamicsJoints.push_back(j);
 			}
 		}
 		int defaultModel = -1;
@@ -857,12 +978,12 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				if (mat.valid())
 					m.material = RA3Render::material(mat);
 			}
-			// OpenCNC (E229 12-11, UI-3: issue 39) its ShadowInfo decal (ADDITIVE_DECAL 3, ALPHA_DECAL 2; not DECAL's shadow blobs nor
-			// the _DYNAMIC ones, E0)
+			// OpenCNC (E229 12-11, UI-3: issue 39; Uprising ShadowInfo dynamic decals Type 4 ALPHA_DECAL_DYNAMIC & Type 5
+			// ADDITIVE_DECAL_DYNAMIC, e.g. AlliedArtilleryVehicleSiegeMarker FXPacifier_Reticule)
 			{
 				const Sage::TokenObject si = single(st, "ShadowInfo");
 				const int type = si.valid() ? (int)si.getInt("Type", 0) : 0;
-				if (type == 2 || type == 3)
+				if (type >= 2 && type <= 5)
 				{
 					m.decalType = type;
 					m.decalTexture = reference(si, "Texture", "Texture");
@@ -871,6 +992,10 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					m.decalOffsetX = si.getFloat("OffsetX");
 					m.decalOffsetY = si.getFloat("OffsetY");
 					m.decalOpacity = si.has("OpacityPeak") ? si.getFloat("OpacityPeak") : 1.0f;
+					m.decalOpacityStart = si.getFloat("OpacityStart", 0.0f);
+					m.decalFadeIn = si.getFloat("OpacityFadeInTime", 0.0f);
+					m.decalFadeOut = si.getFloat("OpacityFadeOutTime", 0.0f);
+					m.decalOpacityEnd = si.getFloat("OpacityEnd", 0.0f);
 					m.decalHouseColor = si.getBool("UseHouseColor");
 					m.decalLocalOnly = si.getBool("LocalPlayerOnly");
 					m.decalTurns = si.has("IsRotatingWithObject") ? si.getBool("IsRotatingWithObject") : true;
@@ -1566,17 +1691,32 @@ struct Runtime
 	struct Body
 	{
 		int pivot = -1;
-		RA3Render::Xform start;       // where it was when the wreck appeared
+		RA3Render::Xform start;       // rigid body initial world transform at collapse creation (0x008A6510 / 0x00889620)
 		float p[3] = {0, 0, 0}, v[3] = {0, 0, 0}, q[4] = {0, 0, 0, 1}, w[3] = {0, 0, 0};
+		float prevP[3] = {0, 0, 0}, prevQ[4] = {0, 0, 0, 1};
+		float invMass = 1.0f, invInertia = 1.0f;
+		float linearDrag = 0.0f, angularDrag = 0.05f;
 		float half = 2, bounce = 0.3f, friction = 0.5f;
+	};
+	struct ActiveJoint
+	{
+		int bodyA = -1, bodyB = -1;
+		float localAnchorA[3] = {0, 0, 0}, localAnchorB[3] = {0, 0, 0};
+		float restRelQ[4] = {0, 0, 0, 1};
+		float localAxisB[3] = {1, 0, 0};
+		int swingType = 0, twistType = 0;
+		float swingAngle = 0.0f, twistAngle = 0.0f, maxDisp = 0.0f;
 	};
 	bool dynamicsStarted = false;
 	std::vector<Body> bodies;
+	std::vector<ActiveJoint> joints;
 	std::vector<int> pivotBody;       // per pivot: the body it goes with (-1: none)
 	float dynamicsAge = 0;
 	float dynamicsOrigin[3] = {0, 0, 0};    // the object's place then (it sinks: the pieces with it)
 	DWORD dynamicsTick = 0;
 	UnsignedInt dynamicsFrame = 0;
+	double decalStartSec = -1.0;
+	UnsignedInt decalStartFrame = 0;
 	// (R5.12) the animation sounds: the animation and frame they were last checked at
 	const Sage::W3DAnimationData *soundAnim = nullptr;
 	int soundAnimState = -1;
@@ -1864,18 +2004,40 @@ bool terrainLikeObject(uint32_t gameObjectId)
 	return (size_t)(bit / 32) < kinds.size() && ((kinds[bit / 32] >> (bit % 32)) & 1) != 0;
 }
 
-/// (R10.18, the user's issue 26) a wreck (its draw a DynamicsDraw: AlliedAntiVehicleVehicleTech1_Collapse...) flying
-/// apart, for the eye: each BoneVolume's pivot a piece thrown out from the object's middle (Explodiness), up and with
-/// some randomness (FlingPerturbation), heavier ones less (Mass), spinning (Spinniness), falling, bouncing on the
-/// ground (Bounciness) and sliding (KineticFriction) to a stop; after Lifetime's Delay its motion dies away over
-/// FadeTime. The pieces do not hit each other (as their Collision says: NONINTERCOLLIDING). Client time (or the logic's
-/// frames, GGC_RA3_LOGIC_CLOCK=1); GGC_RA3_DYNAMICS=0: the wreck as it is modelled (to compare)
-void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos)
+/// RAU 1.0 E2 W3DDynamicsDraw simulation:
+/// - 0x008A6510 (createBoneVolumes) & 0x00889620 (captureBoneRestTransforms): each BoneVolume's shape offset is relative
+///   to the object's world transform; bone rest offsets are captured relative to their governing rigid body's initial transform.
+/// - 0x008A69C0 (createJoints) & 0x00886240 (initJointLimits): connects parent/child BoneVolume bodies at the child pivot rest
+///   origin with SwingType (LOCKED/CONE/HINGE/AXLE/FREE), TwistType (LOCKED/ARC/FREE), displacement limits, and InertiaOverride.
+/// - 0x008AC250 -> 0x00921DA0 -> 0x009228F0 -> 0x009217F0: initial linear velocity = (comWorld - originWorld) * Explodiness +
+///   rand(-Fling, +Fling), angular impulse from Spinniness (0 when Spinniness == 0).
+/// - 0x00A2B830 -> 0x00A2F4E0 (gravity -600, (1 - LinearDrag), (1 - AngularDrag)) + 0x00A2CF90 / 0x00A32650 / 0x00A2E970
+///   (iterative positional ball-and-socket + swing-twist cone projection and velocity coupling) -> 0x008A0C30 bone writeback.
+void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, const RA3Render::Xform &world)
 {
 	static const bool off = getenv("GGC_RA3_DYNAMICS") && getenv("GGC_RA3_DYNAMICS")[0] == '0';
 	if (off || !ds.dynamics || !r.model || r.pivots.empty())
 		return;
 	const size_t pivots = r.pivots.size();
+	auto qconj = [](const float q[4], float out[4])
+	{
+		out[0] = -q[0];
+		out[1] = -q[1];
+		out[2] = -q[2];
+		out[3] = q[3];
+	};
+	auto qnorm = [](float q[4])
+	{
+		const float n = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+		if (n > 1e-6f)
+			for (int c = 0; c < 4; ++c)
+				q[c] /= n;
+		else
+		{
+			q[0] = q[1] = q[2] = 0.0f;
+			q[3] = 1.0f;
+		}
+	};
 	if (!r.dynamicsStarted)
 	{
 		r.dynamicsStarted = true;
@@ -1891,30 +2053,107 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos)
 				continue;
 			Runtime::Body body;
 			body.pivot = pivot;
-			body.start = r.pivots[pivot];
+			if (b.hasOffset)
+			{
+				RA3Render::Xform localVol;
+				memcpy(localVol.t, b.offset, sizeof(localVol.t));
+				memcpy(localVol.q, b.rot, sizeof(localVol.q));
+				body.start = RA3Render::compose(world, localVol);
+			}
+			else
+			{
+				body.start = r.pivots[pivot];
+			}
 			memcpy(body.p, body.start.t, sizeof(body.p));
 			memcpy(body.q, body.start.q, sizeof(body.q));
+			qnorm(body.q);
+			body.invMass = 1.0f / std::max(0.01f, b.mass);
+			const float rSq = std::max(1.0f, b.half * b.half);
+			body.invInertia = 1.0f / std::max(0.05f, 0.4f * b.mass * rSq);
+			body.linearDrag = b.linearDrag;
+			body.angularDrag = b.angularDrag;
 			body.half = b.half;
 			body.bounce = b.bounce;
 			body.friction = b.friction;
-			// outwards from the middle, up; the heavy ones less
-			const float k = std::max(0.3f, std::min(1.6f, sqrtf(1000.0f / std::max(b.mass, 1.0f))));
-			float dx = body.p[0] - objectPos.x, dy = body.p[1] - objectPos.y;
-			float len = sqrtf(dx * dx + dy * dy);
-			if (len < 0.5f)
-			{
-				const float a = 6.2831853f * r.rand01();
-				dx = cosf(a);
-				dy = sinf(a);
-				len = 1;
-			}
-			const float out = ds.explodiness * 6.0f * k;
-			body.v[0] = dx / len * out + (r.rand01() * 2 - 1) * ds.fling * 1.5f * k;
-			body.v[1] = dy / len * out + (r.rand01() * 2 - 1) * ds.fling * 1.5f * k;
-			body.v[2] = (ds.explodiness * 9.0f + r.rand01() * ds.explodiness * 6.0f) * k;
+			// RAU 1.0 E2 (0x008AC250 -> 0x00921DA0 -> 0x009217F0 -> 0x00A2F4E0):
+			// v = (comWorld - originWorld) * Explodiness + Vec3(rand(-Fling, +Fling)); w from Spinniness.
+			const float offVec[3] = {body.p[0] - objectPos.x, body.p[1] - objectPos.y, body.p[2] - objectPos.z};
 			for (int c = 0; c < 3; ++c)
-				body.w[c] = (r.rand01() * 2 - 1) * b.spin * 2.0f * k;
+				body.v[c] = offVec[c] * ds.explodiness + (r.rand01() * 2.0f - 1.0f) * ds.fling;
+			for (int c = 0; c < 3; ++c)
+				body.w[c] = (r.rand01() * 2.0f - 1.0f) * b.spin * 2.0f;
 			r.bodies.push_back(body);
+		}
+		// Build ragdoll joints (0x008A69C0 / 0x00886240)
+		auto findBodyByBone = [&](const std::string &boneName) -> int
+		{
+			const int piv = r.model->pivotIndex(boneName);
+			if (piv < 0)
+				return -1;
+			for (size_t bi = 0; bi < r.bodies.size(); ++bi)
+				if (r.bodies[bi].pivot == piv)
+					return (int)bi;
+			return -1;
+		};
+		for (const DrawStates::DynamicsJoint &jd : ds.dynamicsJoints)
+		{
+			const int bA = findBodyByBone(jd.parentBone);
+			const int bB = findBodyByBone(jd.childBone);
+			if (bA < 0 || bB < 0 || bA == bB)
+				continue;
+			Runtime::Body &bodyA = r.bodies[bA];
+			Runtime::Body &bodyB = r.bodies[bB];
+			Runtime::ActiveJoint aj;
+			aj.bodyA = bA;
+			aj.bodyB = bB;
+			// Anchor in world space at rest: child pivot rest origin (0x008A69C0 lines 505-511)
+			float anchorWorld[3] = {r.pivots[bodyB.pivot].t[0], r.pivots[bodyB.pivot].t[1], r.pivots[bodyB.pivot].t[2]};
+			if (jd.hasChildPos)
+			{
+				float offW[3];
+				RA3Render::qrot(world.q, jd.childPos, offW);
+				for (int c = 0; c < 3; ++c)
+					anchorWorld[c] = world.t[c] + offW[c];
+			}
+			float invQA[4], invQB[4];
+			qconj(bodyA.start.q, invQA);
+			qconj(bodyB.start.q, invQB);
+			const float relA[3] = {anchorWorld[0] - bodyA.start.t[0], anchorWorld[1] - bodyA.start.t[1], anchorWorld[2] - bodyA.start.t[2]};
+			const float relB[3] = {anchorWorld[0] - bodyB.start.t[0], anchorWorld[1] - bodyB.start.t[1], anchorWorld[2] - bodyB.start.t[2]};
+			RA3Render::qrot(invQA, relA, aj.localAnchorA);
+			RA3Render::qrot(invQB, relB, aj.localAnchorB);
+			RA3Render::qmul(invQA, bodyB.start.q, aj.restRelQ);
+			qnorm(aj.restRelQ);
+			float axisW[3] = {bodyB.start.t[0] - anchorWorld[0], bodyB.start.t[1] - anchorWorld[1], bodyB.start.t[2] - anchorWorld[2]};
+			float axisLen = sqrtf(axisW[0] * axisW[0] + axisW[1] * axisW[1] + axisW[2] * axisW[2]);
+			if (axisLen < 1e-3f)
+			{
+				axisW[0] = bodyB.start.t[0] - bodyA.start.t[0];
+				axisW[1] = bodyB.start.t[1] - bodyA.start.t[1];
+				axisW[2] = bodyB.start.t[2] - bodyA.start.t[2];
+				axisLen = sqrtf(axisW[0] * axisW[0] + axisW[1] * axisW[1] + axisW[2] * axisW[2]);
+			}
+			if (axisLen > 1e-3f)
+			{
+				for (int c = 0; c < 3; ++c)
+					axisW[c] /= axisLen;
+				RA3Render::qrot(invQB, axisW, aj.localAxisB);
+			}
+			else
+			{
+				aj.localAxisB[0] = 1.0f;
+				aj.localAxisB[1] = aj.localAxisB[2] = 0.0f;
+			}
+			aj.swingType = jd.swingType;
+			aj.twistType = jd.twistType;
+			aj.swingAngle = jd.swingAngle;
+			aj.twistAngle = jd.twistAngle;
+			aj.maxDisp = std::max(0.0f, std::min(jd.swingDisp, jd.twistDisp));
+			// 0x008A69C0 lines 578-615: InertiaOverride stabilizes joined ragdoll bodies
+			const float iOverride = std::max(0.05f, jd.inertiaOverride * 0.25f / std::max(0.01f, bodyA.invMass));
+			bodyA.invInertia = std::min(bodyA.invInertia, 1.0f / iOverride);
+			bodyB.invInertia = std::min(bodyB.invInertia, 1.0f / iOverride);
+			r.joints.push_back(aj);
 		}
 		// which piece each pivot goes with: itself or the nearest one above it
 		r.pivotBody.assign(pivots, -1);
@@ -1950,40 +2189,251 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos)
 	float sap = 1;
 	if (r.dynamicsAge > ds.sapDelay)
 		sap = ds.sapTime > 0 ? std::max(0.0f, 1.0f - (r.dynamicsAge - ds.sapDelay) / ds.sapTime) : 0.0f;
-	const float GRAVITY = 400.0f;
-	for (Runtime::Body &b : r.bodies)
+	// RAU 1.0 E2 (0x00A2BB70): DynamicsWorld gravity = -600.0f (0xC4160000), fixed 30Hz step integration (0x00A2F4E0).
+	const float GRAVITY = 600.0f;
+	if (sap > 0.0f && dt > 0.0f && !r.bodies.empty())
 	{
-		if (sap <= 0 || dt <= 0)
-			break;
-		const float step = dt * sap;
-		b.v[2] -= GRAVITY * step;
-		for (int c = 0; c < 3; ++c)
-			b.p[c] += b.v[c] * step;
-		const float ground = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(b.p[0], b.p[1]) : b.start.t[2];
-		if (b.p[2] < ground + b.half)
+		const float totalStep = dt * sap;
+		const int subSteps = std::max(1, std::min(4, (int)ceilf(totalStep * 60.0f)));
+		const float step = totalStep / (float)subSteps;
+		const bool hasJoints = !r.joints.empty();
+		for (int sub = 0; sub < subSteps; ++sub)
 		{
-			b.p[2] = ground + b.half;
-			if (b.v[2] < 0)
-				b.v[2] = -b.v[2] * b.bounce;
-			if (b.v[2] < 20)
-				b.v[2] = 0;
-			const float keep = std::max(0.0f, 1.0f - b.friction * 0.6f);
-			b.v[0] *= keep;
-			b.v[1] *= keep;
-			for (int c = 0; c < 3; ++c)
-				b.w[c] *= keep;
-		}
-		// turning: about its spin axis (in the world)
-		const float rate = sqrtf(b.w[0] * b.w[0] + b.w[1] * b.w[1] + b.w[2] * b.w[2]);
-		if (rate > 1e-4f)
-		{
-			float dq[4];
-			RA3Render::qaxis(b.w[0] / rate, b.w[1] / rate, b.w[2] / rate, rate * step, dq);
-			float q[4];
-			RA3Render::qmul(dq, b.q, q);
-			const float n = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-			for (int c = 0; c < 4; ++c)
-				b.q[c] = n > 0 ? q[c] / n : q[c];
+			for (Runtime::Body &b : r.bodies)
+			{
+				memcpy(b.prevP, b.p, sizeof(b.p));
+				memcpy(b.prevQ, b.q, sizeof(b.q));
+				b.v[2] -= GRAVITY * step;
+				const float linKeep = b.linearDrag > 0.0f ? powf(std::max(0.0f, 1.0f - b.linearDrag), step * 30.0f) : 1.0f;
+				const float angKeep = b.angularDrag > 0.0f ? powf(std::max(0.0f, 1.0f - b.angularDrag), step * 30.0f) : 1.0f;
+				for (int c = 0; c < 3; ++c)
+				{
+					b.v[c] *= linKeep;
+					b.w[c] *= angKeep;
+					b.p[c] += b.v[c] * step;
+				}
+				const float rate = sqrtf(b.w[0] * b.w[0] + b.w[1] * b.w[1] + b.w[2] * b.w[2]);
+				if (rate > 1e-4f)
+				{
+					float dq[4], nq[4];
+					RA3Render::qaxis(b.w[0] / rate, b.w[1] / rate, b.w[2] / rate, rate * step, dq);
+					RA3Render::qmul(dq, b.q, nq);
+					memcpy(b.q, nq, sizeof(b.q));
+					qnorm(b.q);
+				}
+			}
+			if (hasJoints)
+			{
+				// RAU 1.0 E2 (0x00A2CF90 / 0x00A32650): iterative positional attachment & swing-twist cone projection.
+				const int iters = 16;
+				for (int it = 0; it < iters; ++it)
+				{
+					for (const Runtime::ActiveJoint &j : r.joints)
+					{
+						Runtime::Body &bA = r.bodies[j.bodyA];
+						Runtime::Body &bB = r.bodies[j.bodyB];
+						const float wSum = bA.invMass + bB.invMass;
+						if (wSum <= 1e-6f)
+							continue;
+						// 1. Swing-twist angular limit projection (0x00A32650)
+						float qRef[4], invQRef[4], qRel[4];
+						RA3Render::qmul(bA.q, j.restRelQ, qRef);
+						qnorm(qRef);
+						qconj(qRef, invQRef);
+						RA3Render::qmul(invQRef, bB.q, qRel);
+						qnorm(qRel);
+						if (qRel[3] < 0.0f)
+							for (int c = 0; c < 4; ++c)
+								qRel[c] = -qRel[c];
+						const float dotAxis = qRel[0] * j.localAxisB[0] + qRel[1] * j.localAxisB[1] + qRel[2] * j.localAxisB[2];
+						float qTwist[4] = {j.localAxisB[0] * dotAxis, j.localAxisB[1] * dotAxis, j.localAxisB[2] * dotAxis, qRel[3]};
+						const float twistNorm = sqrtf(qTwist[0] * qTwist[0] + qTwist[1] * qTwist[1] + qTwist[2] * qTwist[2] + qTwist[3] * qTwist[3]);
+						if (twistNorm > 1e-6f)
+							for (int c = 0; c < 4; ++c)
+								qTwist[c] /= twistNorm;
+						else
+						{
+							qTwist[0] = qTwist[1] = qTwist[2] = 0.0f;
+							qTwist[3] = 1.0f;
+						}
+						if (qTwist[3] < 0.0f)
+							for (int c = 0; c < 4; ++c)
+								qTwist[c] = -qTwist[c];
+						float invTwist[4], qSwing[4];
+						qconj(qTwist, invTwist);
+						RA3Render::qmul(qRel, invTwist, qSwing);
+						qnorm(qSwing);
+						if (qSwing[3] < 0.0f)
+							for (int c = 0; c < 4; ++c)
+								qSwing[c] = -qSwing[c];
+						bool clamped = false;
+						const float maxTwist = (j.twistType == 0) ? 0.0f : (j.twistType == 1) ? j.twistAngle : 3.14159265f;
+						const float twistVecLen = sqrtf(qTwist[0] * qTwist[0] + qTwist[1] * qTwist[1] + qTwist[2] * qTwist[2]);
+						const float curTwist = 2.0f * atan2f(twistVecLen, std::max(0.0f, qTwist[3]));
+						if (curTwist > maxTwist + 1e-4f)
+						{
+							clamped = true;
+							if (maxTwist <= 1e-4f || twistVecLen <= 1e-6f)
+							{
+								qTwist[0] = qTwist[1] = qTwist[2] = 0.0f;
+								qTwist[3] = 1.0f;
+							}
+							else
+							{
+								RA3Render::qaxis(qTwist[0] / twistVecLen, qTwist[1] / twistVecLen, qTwist[2] / twistVecLen, maxTwist, qTwist);
+							}
+						}
+						const float maxSwing = (j.swingType == 0) ? 0.0f : (j.swingType >= 1 && j.swingType <= 3) ? j.swingAngle : 3.14159265f;
+						const float swingVecLen = sqrtf(qSwing[0] * qSwing[0] + qSwing[1] * qSwing[1] + qSwing[2] * qSwing[2]);
+						const float curSwing = 2.0f * atan2f(swingVecLen, std::max(0.0f, qSwing[3]));
+						if (curSwing > maxSwing + 1e-4f)
+						{
+							clamped = true;
+							if (maxSwing <= 1e-4f || swingVecLen <= 1e-6f)
+							{
+								qSwing[0] = qSwing[1] = qSwing[2] = 0.0f;
+								qSwing[3] = 1.0f;
+							}
+							else
+							{
+								RA3Render::qaxis(qSwing[0] / swingVecLen, qSwing[1] / swingVecLen, qSwing[2] / swingVecLen, maxSwing, qSwing);
+							}
+						}
+						if (clamped)
+						{
+							float qClampedRel[4], qGoalB[4], invQB[4], qErr[4];
+							RA3Render::qmul(qSwing, qTwist, qClampedRel);
+							RA3Render::qmul(qRef, qClampedRel, qGoalB);
+							qconj(bB.q, invQB);
+							RA3Render::qmul(qGoalB, invQB, qErr);
+							qnorm(qErr);
+							if (qErr[3] < 0.0f)
+								for (int c = 0; c < 4; ++c)
+									qErr[c] = -qErr[c];
+							const float eLen = sqrtf(qErr[0] * qErr[0] + qErr[1] * qErr[1] + qErr[2] * qErr[2]);
+							if (eLen > 1e-6f)
+							{
+								const float eAng = 2.0f * atan2f(eLen, std::max(0.0f, qErr[3]));
+								const float ax = qErr[0] / eLen, ay = qErr[1] / eLen, az = qErr[2] / eLen;
+								const float shareA = bA.invMass / wSum, shareB = bB.invMass / wSum;
+								float dqA[4], dqB[4], nqA[4], nqB[4];
+								RA3Render::qaxis(ax, ay, az, -eAng * shareA, dqA);
+								RA3Render::qaxis(ax, ay, az, eAng * shareB, dqB);
+								RA3Render::qmul(dqA, bA.q, nqA);
+								RA3Render::qmul(dqB, bB.q, nqB);
+								memcpy(bA.q, nqA, sizeof(bA.q));
+								memcpy(bB.q, nqB, sizeof(bB.q));
+								qnorm(bA.q);
+								qnorm(bB.q);
+							}
+						}
+						// 2. Positional ball-and-socket attachment with coupled angular rotation (0x00A2CF90)
+						float rA[3], rB[3];
+						RA3Render::qrot(bA.q, j.localAnchorA, rA);
+						RA3Render::qrot(bB.q, j.localAnchorB, rB);
+						const float err[3] = {(bB.p[0] + rB[0]) - (bA.p[0] + rA[0]),
+						                      (bB.p[1] + rB[1]) - (bA.p[1] + rA[1]),
+						                      (bB.p[2] + rB[2]) - (bA.p[2] + rA[2])};
+						const float dist = sqrtf(err[0] * err[0] + err[1] * err[1] + err[2] * err[2]);
+						if (dist > j.maxDisp + 1e-5f)
+						{
+							const float n[3] = {err[0] / dist, err[1] / dist, err[2] / dist};
+							const float rnA[3] = {rA[1] * n[2] - rA[2] * n[1], rA[2] * n[0] - rA[0] * n[2], rA[0] * n[1] - rA[1] * n[0]};
+							const float rnB[3] = {rB[1] * n[2] - rB[2] * n[1], rB[2] * n[0] - rB[0] * n[2], rB[0] * n[1] - rB[1] * n[0]};
+							const float kEff = wSum +
+							                   bA.invInertia * (rnA[0] * rnA[0] + rnA[1] * rnA[1] + rnA[2] * rnA[2]) +
+							                   bB.invInertia * (rnB[0] * rnB[0] + rnB[1] * rnB[1] + rnB[2] * rnB[2]);
+							const float lambda = (dist - j.maxDisp) / std::max(1e-5f, kEff);
+							for (int c = 0; c < 3; ++c)
+							{
+								bA.p[c] += n[c] * (lambda * bA.invMass);
+								bB.p[c] -= n[c] * (lambda * bB.invMass);
+							}
+							const float dThetaA[3] = {rnA[0] * lambda * bA.invInertia, rnA[1] * lambda * bA.invInertia, rnA[2] * lambda * bA.invInertia};
+							const float dThetaB[3] = {-rnB[0] * lambda * bB.invInertia, -rnB[1] * lambda * bB.invInertia, -rnB[2] * lambda * bB.invInertia};
+							const float angA = sqrtf(dThetaA[0] * dThetaA[0] + dThetaA[1] * dThetaA[1] + dThetaA[2] * dThetaA[2]);
+							if (angA > 1e-5f)
+							{
+								float dq[4], nq[4];
+								RA3Render::qaxis(dThetaA[0] / angA, dThetaA[1] / angA, dThetaA[2] / angA, std::min(angA, 0.5f), dq);
+								RA3Render::qmul(dq, bA.q, nq);
+								memcpy(bA.q, nq, sizeof(bA.q));
+								qnorm(bA.q);
+							}
+							const float angB = sqrtf(dThetaB[0] * dThetaB[0] + dThetaB[1] * dThetaB[1] + dThetaB[2] * dThetaB[2]);
+							if (angB > 1e-5f)
+							{
+								float dq[4], nq[4];
+								RA3Render::qaxis(dThetaB[0] / angB, dThetaB[1] / angB, dThetaB[2] / angB, std::min(angB, 0.5f), dq);
+								RA3Render::qmul(dq, bB.q, nq);
+								memcpy(bB.q, nq, sizeof(bB.q));
+								qnorm(bB.q);
+							}
+						}
+					}
+					for (Runtime::Body &b : r.bodies)
+					{
+						const float ground = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(b.p[0], b.p[1]) : b.start.t[2];
+						if (b.p[2] < ground + b.half)
+							b.p[2] = ground + b.half;
+					}
+				}
+				// Velocity coupling from projected pose (0x00A2E970) + ground friction
+				const float invStep = 1.0f / std::max(1e-5f, step);
+				for (Runtime::Body &b : r.bodies)
+				{
+					for (int c = 0; c < 3; ++c)
+						b.v[c] = (b.p[c] - b.prevP[c]) * invStep;
+					float invPrevQ[4], dq[4];
+					qconj(b.prevQ, invPrevQ);
+					RA3Render::qmul(b.q, invPrevQ, dq);
+					qnorm(dq);
+					if (dq[3] < 0.0f)
+						for (int c = 0; c < 4; ++c)
+							dq[c] = -dq[c];
+					const float dLen = sqrtf(dq[0] * dq[0] + dq[1] * dq[1] + dq[2] * dq[2]);
+					if (dLen > 1e-5f)
+					{
+						const float angRate = (2.0f * atan2f(dLen, std::max(0.0f, dq[3]))) * invStep;
+						b.w[0] = dq[0] / dLen * angRate;
+						b.w[1] = dq[1] / dLen * angRate;
+						b.w[2] = dq[2] / dLen * angRate;
+					}
+					else
+					{
+						b.w[0] = b.w[1] = b.w[2] = 0.0f;
+					}
+					const float ground = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(b.p[0], b.p[1]) : b.start.t[2];
+					if (b.p[2] <= ground + b.half + 0.05f)
+					{
+						const float keep = std::max(0.0f, 1.0f - b.friction * 0.35f);
+						b.v[0] *= keep;
+						b.v[1] *= keep;
+						for (int c = 0; c < 3; ++c)
+							b.w[c] *= keep;
+					}
+				}
+			}
+			else
+			{
+				for (Runtime::Body &b : r.bodies)
+				{
+					const float ground = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(b.p[0], b.p[1]) : b.start.t[2];
+					if (b.p[2] < ground + b.half)
+					{
+						b.p[2] = ground + b.half;
+						if (b.v[2] < 0)
+							b.v[2] = -b.v[2] * b.bounce;
+						if (b.v[2] < 20)
+							b.v[2] = 0;
+						const float keep = std::max(0.0f, 1.0f - b.friction * 0.6f);
+						b.v[0] *= keep;
+						b.v[1] *= keep;
+						for (int c = 0; c < 3; ++c)
+							b.w[c] *= keep;
+					}
+				}
+			}
 		}
 	}
 	// each pivot where its piece took it (and down with the object, sinking)
@@ -2097,6 +2547,8 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 			r.hiddenDirty = true;
 		}
 		r.particlesDirty = true;
+		r.decalStartSec = RA3Render::clientSeconds();
+		r.decalStartFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 		r.turretPivot = r.pitchPivot = -1;
 		if (m && model)
 		{
@@ -2252,6 +2704,8 @@ void showDisguise(Runtime &r, const Drawable *draw, const Object *obj)
 		r.model = want;
 		r.hiddenDirty = true;
 		r.particlesDirty = true;
+		r.decalStartSec = RA3Render::clientSeconds();
+		r.decalStartFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 		r.turretPivot = r.pitchPivot = -1;
 	}
 }
@@ -3073,7 +3527,7 @@ void RA3ModelDraw::poseNow()
 		const Vector3 at = m_transform.Get_Translation();
 		Coord3D pos;
 		pos.set(at.X, at.Y, at.Z);
-		runDynamics(r, *r.states, pos);
+		runDynamics(r, *r.states, pos, world);
 	}
 	updateParticles(r, draw, world, particlesHidden);
 	// (R7.8: a drawable of no object, what is being placed, in the local player's colour)
@@ -3646,6 +4100,31 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				rgb[1] = ((house >> 8) & 0xFF) / 255.0f;
 				rgb[2] = (house & 0xFF) / 255.0f;
 			}
+			float curDecalOpacity = ms->decalOpacity;
+			if (ms->decalType == 4 || ms->decalType == 5)
+			{
+				static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+				float ageSec = 0.0f;
+				if (logicClock && TheGameLogic)
+				{
+					const UnsignedInt nowF = TheGameLogic->getFrame();
+					ageSec = nowF >= posed->decalStartFrame ? (nowF - posed->decalStartFrame) / (float)LOGICFRAMES_PER_SECOND : 0.0f;
+				}
+				else if (posed->decalStartSec >= 0.0)
+				{
+					ageSec = std::max(0.0f, (float)(RA3Render::clientSeconds() - posed->decalStartSec));
+				}
+				if (ms->decalFadeIn > 0.0f && ageSec < ms->decalFadeIn)
+				{
+					const float t = ageSec / ms->decalFadeIn;
+					curDecalOpacity = ms->decalOpacityStart + (ms->decalOpacity - ms->decalOpacityStart) * t;
+				}
+				else if (ms->decalFadeOut > 0.0f && ageSec > ms->decalFadeIn)
+				{
+					const float t = std::min(1.0f, (ageSec - ms->decalFadeIn) / ms->decalFadeOut);
+					curDecalOpacity = ms->decalOpacity + (ms->decalOpacityEnd - ms->decalOpacity) * t;
+				}
+			}
 			const Coord3D *pos = draw->getPosition();
 			const float turn = ms->decalTurns ? draw->getOrientation() : 0.0f;
 			const float dc = cosf(turn), ds = sinf(turn);
@@ -3669,7 +4148,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 					v.uv[1] = 1 - w;
 					for (int k = 0; k < 3; ++k)
 						v.color[k] = powf(rgb[k], 2.2f);
-					v.color[3] = ms->decalOpacity;
+					v.color[3] = curDecalOpacity;
 					decalVertices.push_back(v);
 				}
 			for (int j = 0; j < DECAL_STEPS; ++j)
@@ -3681,7 +4160,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 					decalIndices.insert(decalIndices.end(), quad, quad + 6);
 				}
 			RA3Render::EffectDraw fx;
-			if (!fx.begin("Decal", ms->decalType == 3 ? "Add" : "Alpha", decalView))
+			if (!fx.begin("Decal", (ms->decalType == 3 || ms->decalType == 5) ? "Add" : "Alpha", decalView))
 				continue;
 			fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 			fx.setMatrix("WorldViewProjection", decalView.viewProj, 4);

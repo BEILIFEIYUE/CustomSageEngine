@@ -533,6 +533,7 @@ public:
 	/// OpenCNC (IDA round 14, 14.2.4): Red Alert 3's PreAttackType PER_TARGET (3) or PER_POSITION (4), which the engine's
 	/// PER_ATTACK stands for (0: neither)
 	Int getRA3PreAttackPer() const { return m_ra3PreAttackPer; }
+	const AsciiString& getRA3PreAttackWeaponName() const { return m_ra3PreAttackWeaponName; }
 	/// OpenCNC (IDA round 14, 14.2.1): FinishAttackOnceStarted (Weapon::ra3Finishing)
 	Bool isRA3FinishAttackOnceStarted() const { return m_ra3FinishAttack; }
 	/// OpenCNC (F3-3, IDA round 22 A 22.1.5): Flags ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4): the attack
@@ -596,6 +597,10 @@ public:
 	const AudioEventRTS& getRA3FiringLoopSound() const { return m_ra3FiringLoopSound; }
 	Bool getRA3FiringLoopSoundStopsOnReload() const { return m_ra3FiringLoopSoundStopsOnReload; }
 	Bool isRA3ProjectileSelf() const { return m_ra3ProjectileSelf; }
+	Bool isRA3ScatterAlways() const { return m_ra3ScatterAlways; }
+	Bool isRA3ProjectileSelfUsesPathfinder() const { return m_ra3ProjectileSelfUsesPathfinder; }
+	Bool isRA3UpdateBarrelConditions() const { return m_ra3UpdateBarrelConditions; }
+	Bool isRA3FromUprising() const { return m_ra3FromUprising; }
 	/// OpenCNC (Red Alert 3, R11.2 (8)): a warhead's HitStoredTarget: at a projectile's end it lands on the target the shot
 	/// was fired at (when its HitStoredObjectFilter, if it has one, takes it: getRA3HitStoredFilter), not where the
 	/// projectile is (RA3ProjectileEnd, WeaponEffect.h)
@@ -787,6 +792,11 @@ private:
 	/// OpenCNC (Red Alert 3, R5.11): one without an AttackOffset goes where the weapon aims (the V4's MIRV: ten rockets onto
 	/// the target), each but the first with a scatter of its own (ScatterIndependently)
 	Bool m_ra3ScatterIndependently;
+	Bool m_ra3ScatterAlways = FALSE;                ///< Uprising ScatterAlways (RU1-16: 0x786C90 +301)
+	Bool m_ra3ProjectileSelfUsesPathfinder = FALSE; ///< Uprising ProjectileSelfUsesPathfinder (RU1-16: 0x786C90 +336)
+	Bool m_ra3UpdateBarrelConditions = FALSE;       ///< Uprising UpdateBarrelModelConditions (RU1-16: 0x786C90 +320)
+	Bool m_ra3FromUprising = FALSE;                 ///< Uprising WeaponTemplate source tag for ScatterAlways gate
+	AsciiString m_ra3PreAttackWeaponName;           ///< RAU 1.0 E2 (0x007BE5C0 -> 0x007B5FA0, +232): PreAttackWeapon
 	/// OpenCNC (Red Alert 3, IDA round 15, 15.1.2-3): HitPercentage (below 1: a roll a shot, unless it scatters; RA3HitPercentage)
 	Real m_ra3HitPercentage = 1.0f;
 	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): IgnoresContactPoints (isRA3IgnoresContactPoints)

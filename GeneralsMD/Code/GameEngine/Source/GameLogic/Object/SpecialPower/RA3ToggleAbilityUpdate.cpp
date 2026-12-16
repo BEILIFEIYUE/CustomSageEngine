@@ -111,7 +111,7 @@ void parseState(INI *ini, void *, void *store, const void *)
 		else if (strnicmp(token, "AIMODULE:", 9) == 0)
 			st.ra3AIModule = token + 9;	// (rules 4, E168 12-06, FIRSTMODULE)
 		else if (strnicmp(token, "GEOMETRY:", 9) == 0)
-			st.activeGeometry = token + 9;
+			st.activeGeometries.push_back(AsciiString(token + 9));
 		else if (stricmp(token, "WAKE:LOSEHEALTH") == 0)
 			st.ra3WakeLoseHealth = TRUE;	// (E153 12-05, package 9 Kirov: BHR-5)
 		else if (strnicmp(token, "LOCOMOTOR:", 10) == 0)
@@ -215,6 +215,18 @@ static Bool ra3SwitchLocoOn()
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+static Bool rauToggleOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *toggleOld = GGC_LOGIC_ENV("GGC_RAU_TOGGLE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(compatOld && compatOld[0] == '1') && !(toggleOld && toggleOld[0] == '1');
+}
+
+static Bool rauForceIdleOn(const RA3ToggleAbilityUpdateModuleData *d)
+{
+	return d && d->m_forceIdleAfterToggle && rauToggleOn();
+}
+
 /** OpenCNC (rules 4, E168 12-06, the Sea-wing package FIRSTMODULE; r47_result_C 3-3, E1 + E2: 7CB660 old[26] / new[26]) the AI module a
 	state names (the data's AIUpdateModuleId: AIMODULE:<our tag>), when made (AIUpdateInterface::ra3FirstModuleOn); nullptr none */
 AIUpdateInterface *RA3ToggleAbilityUpdate::ra3StateAI( Int state )
@@ -265,10 +277,14 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 		else
 			obj->clearArmorSetFlag((ArmorSetType)st.armorSet);
 	}
-	if (on && st.activeGeometry.isNotEmpty() && TheNameKeyGenerator)
+	if (on && rauToggleOn() && !st.activeGeometries.empty() && TheNameKeyGenerator)
 	{
-		const Int gk = (Int)TheNameKeyGenerator->nameToKey(st.activeGeometry);
-		obj->setGeometryInfo(obj->getTemplate()->getTemplateGeometryInfo().filteredRA3ByName(gk));
+		std::vector<Int> gks;
+		for (const AsciiString &gn : st.activeGeometries)
+			if (gn.isNotEmpty())
+				gks.push_back((Int)TheNameKeyGenerator->nameToKey(gn));
+		if (!gks.empty())
+			obj->setGeometryInfo(obj->getTemplate()->getTemplateGeometryInfo().filteredRA3ByNames(gks));
 	}
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 7CB660, E1 + E2) a switch to another AI module (switchTo): leaving, the old module takes
 	// the new state's set (7CB769), not woken (it goes to sleep); entering, after the statuses, conditions and armor, the object is
@@ -285,7 +301,7 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 			else
 			{
 				ai->ra3SwapTo(swapTo, st.locomotorSet);
-				if (getRA3ToggleAbilityUpdateModuleData()->m_forceIdleAfterToggle)
+				if (rauForceIdleOn(getRA3ToggleAbilityUpdateModuleData()))
 					RA3Orders::aiIdle(swapTo, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 			}
 		}
@@ -474,10 +490,11 @@ Bool RA3ToggleAbilityUpdate::ra3FlowPress( const SpecialPowerTemplate *sp )
 			if (!ai->ra3LocomotorSetWorksHere((LocomotorSetType)nextSet))
 				return FALSE;
 	// (S-A4) handed over at the switch: one with no unpacking or packing time (the Sea-wing's)
-	const Bool handOver = !d->m_forceIdleAfterToggle && d->m_handOver && AIUpdateInterface::ra3GiveBackNowOn() &&
+	const Bool forceIdle = rauForceIdleOn(d);
+	const Bool handOver = !forceIdle && d->m_handOver && AIUpdateInterface::ra3GiveBackNowOn() &&
 	                      d->m_unpackFrames == 0 && d->m_packFrames == 0;
 	AIUpdateInterface *ai = obj->getAI();
-	if (ai != nullptr && !d->m_forceIdleAfterToggle && ra3KeepsOrder(d) && !handOver)
+	if (ai != nullptr && !forceIdle && ra3KeepsOrder(d) && !handOver)
 		ai->ra3StoreCommand();
 	const Bool in96 = ai != nullptr && !obj->isEffectivelyDead() && obj->getContainedBy() == nullptr && !ra3CommandsKeptNow(obj, ai) &&
 	  RA3Orders::aiDoSpecialPower(ai, RA3Orders::ORIGIN_ABILITY, sp->getID(), nullptr, CMD_FROM_AI);
@@ -545,7 +562,7 @@ void RA3ToggleAbilityUpdate::ra3FlowDone( Bool handOver, Bool atPress )
 	if (m_ra3Swapped)
 		return;
 	AIUpdateInterface *ai = obj->getAI();
-	if (d->m_forceIdleAfterToggle)
+	if (rauForceIdleOn(d))
 	{
 		if (ai != nullptr)
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
@@ -883,7 +900,12 @@ void RA3ToggleAbilityUpdate::ra3ReloadAll()
 void RA3ToggleAbilityUpdate::onObjectCreated()
 {
 	m_state = 0;
-	applyState(m_state, TRUE);
+	// RAU 1.0 E2: ToggleStatusSpecialAbilityUpdate::switchToState (0x007D42D0 -> 0x0070F460 -> 0x007BFC40)
+	// activates state 0's AIUpdateModuleId and LocomotorSet on object creation.
+	AIUpdateInterface *ra3NewAI = rauToggleOn() ? ra3StateAI(m_state) : nullptr;
+	if (ra3NewAI == getObject()->getAI() || getObject()->getAI() == nullptr)
+		ra3NewAI = nullptr;
+	applyState(m_state, TRUE, ra3NewAI);
 	// (rules 4, E153 12-05, BHR-4 / BHR-5; R45C-6 E1) the state 0 put on as it is made: the last state's list asleep, then state 0's
 	ra3ListWake((Int)getRA3ToggleAbilityUpdateModuleData()->m_states.size() - 1, FALSE);
 	ra3ListWake(m_state, TRUE);

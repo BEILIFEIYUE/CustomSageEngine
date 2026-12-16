@@ -187,9 +187,38 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		{ "RA3CanAutoAcquireNonAutoAcquirable",	INI::parseBool,				nullptr, offsetof( AIUpdateModuleData, m_ra3CanAutoAcquireNonAutoAcquirable ) },
 		{ "RA3FirstAIModule",						INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_ra3FirstAIModule ) },	// (rules 4, E168 12-06, FIRSTMODULE)
 		{ "RA3RotateToTargetWhenAiming",	INI::parseBool,									nullptr, offsetof( AIUpdateModuleData, m_ra3RotateToTarget ) },	// (rules 4 in use, E254 12-14, ROTATE_AIM)
+		{ "RA3WeaponSetActiveWhenDisabled",	AIUpdateModuleData::parseRA3WeaponSetActive,	nullptr, 0 },	// (Uprising RU1-13)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void AIUpdateModuleData::parseRA3WeaponSetActive(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	AIUpdateModuleData *self = static_cast<AIUpdateModuleData *>(instance);
+	self->m_ra3WeaponSetActiveMask.clear();
+	self->m_ra3WeaponSetActiveWhileBusy = FALSE;
+	self->m_ra3HasWeaponSetActiveSpec = TRUE;
+	for (const char *token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull())
+	{
+		if (stricmp(token, "NONE") == 0)
+			continue;
+		if (stricmp(token, "TEMPORARILY_BUSY") == 0)
+		{
+			self->m_ra3WeaponSetActiveWhileBusy = TRUE;
+			continue;
+		}
+		Int bit = DisabledMaskType::getSingleBitFromName(token);
+		if (bit < 0)
+		{
+			AsciiString full;
+			full.format("DISABLED_%s", token);
+			bit = DisabledMaskType::getSingleBitFromName(full.str());
+		}
+		if (bit >= 0)
+			self->m_ra3WeaponSetActiveMask.set((DisabledType)bit, 1);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1279,6 +1308,42 @@ Bool AIUpdateInterface::isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) co
 	return tur == TURRET_INVALID || m_turretAI[tur] == nullptr || m_turretAI[tur]->isRA3InArc(bodyAngle);
 }
 
+Bool AIUpdateInterface::rauTurretArcForceOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *arcOld = GGC_LOGIC_ENV("GGC_RAU_TURRET_ARC_FORCE_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(arcOld && arcOld[0] == '1');
+}
+
+Bool AIUpdateInterface::ra3TurretForcesBodyRotate(WhichTurretType tur) const
+{
+	if (tur == TURRET_INVALID || m_turretAI[tur] == nullptr || !rauTurretArcForceOn())
+		return TRUE;
+	return m_turretAI[tur]->ra3ForcesBodyRotate();
+}
+
+Bool AIUpdateInterface::ra3WeaponSetAllowsDisabled() const
+{
+	const Object *obj = getObject();
+	const AIUpdateModuleData *d = getAIUpdateModuleData();
+	if (!rauTurretArcForceOn() || !d->m_ra3HasWeaponSetActiveSpec)
+		return MAKE_DISABLED_MASK(DISABLED_HELD).testForAll(obj->getDisabledFlags());
+	if (!d->m_ra3WeaponSetActiveMask.testForAll(obj->getDisabledFlags()))
+		return FALSE;
+	if (ra3FrozenNow() && !d->m_ra3WeaponSetActiveWhileBusy)
+		return FALSE;
+	return TRUE;
+}
+
+Bool AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(const Object *obj)
+{
+	if (obj == nullptr)
+		return FALSE;
+	if (const AIUpdateInterface *ai = obj->getAI())
+		return ai->ra3WeaponSetAllowsDisabled();
+	return MAKE_DISABLED_MASK(DISABLED_HELD).testForAll(obj->getDisabledFlags());
+}
+
 //=============================================================================
 /// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) AIUpdate.h: the slot turret whose Red Alert 3 slot ID the current
 /// weapon set gives the engine slot (WeaponTemplateSet's RA3SlotOf: the importer's); none (no such turret made: rules 3, the switch =1, a
@@ -1936,7 +2001,7 @@ static Bool ra3EngagedSleepOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
-namespace RA3FireRound { void heldRequest( Object *obj, Object *victim ); }	// (E252 12-14, KNOCK_AI_FREEZE: RA3FsmTable.cpp)
+namespace RA3FireRound { void heldRequest( Object *obj, Object *victim ); void fireNow( Object *obj, Object *victim, const Coord3D *pos ); }	// (E252 12-14, KNOCK_AI_FREEZE: RA3FsmTable.cpp)
 
 UpdateSleepTime AIUpdateInterface::update()
 {
@@ -1967,9 +2032,13 @@ UpdateSleepTime AIUpdateInterface::update()
 	// it). So a target the machine gives the turret this frame is aimed at from the next. GGC_RA3_FSM_TURRET_OLD=1: as
 	// Generals
 	Object *self = getObject();
-	auto turretsMayAct = [self]()
+	auto turretsMayAct = [this, self]()
 	{
-		return !self->isEffectivelyDead() && !self->isDisabledByType( DISABLED_PARALYZED ) &&
+		if (self->isEffectivelyDead())
+			return false;
+		if (rauTurretArcForceOn() && getAIUpdateModuleData()->m_ra3HasWeaponSetActiveSpec)
+			return ra3WeaponSetAllowsDisabled() == TRUE;
+		return !self->isDisabledByType( DISABLED_PARALYZED ) &&
 			!self->isDisabledByType( DISABLED_UNMANNED ) && !self->isDisabledByType( DISABLED_EMP ) &&
 			!self->isDisabledByType( DISABLED_SUBDUED ) && !self->isDisabledByType( DISABLED_HACKED );
 	};
@@ -1995,7 +2064,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	// (GGC_RA3_FIRE_ROUND_OLD=1) the owner's weapons whose shot's Fire is over enter their next state here, before anything fires (the
 	// turrets, the machine), not while disabled by more than HELD (the weapon set's mask 0x8). With the round: its first step
 	if (!ra3FireOn && Weapon::ra3EnterPending(self) != 0 && TheGameLogic->getFrame() >= Weapon::ra3EnterPending(self) &&
-		MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( self->getDisabledFlags() ))
+		ra3WeaponSetAllowsDisabled())
 		Weapon::ra3EnterStep(self);
 	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT / LOS-10-1 (b): 6F9100, the PreFire's own update in 7AD200 before
 	// 759DF0, E1 + E2) without the fire round (GGC_RA3_FIRE_ROUND_OLD=1) the weapon step here, before anything fires (STAND-IN: before the
@@ -2132,6 +2201,31 @@ UpdateSleepTime AIUpdateInterface::update()
 		// (S-A1 v3, B2; R34-04, E1+E2: a TEMPORARILY_BUSY unit's AI update, moving, firing and the stored command, does not
 		// run; STAND-IN: its physics and weapon set run on, the mover not stepped, STOP_DRIFT clears its velocity)
 		// (FIRE_ROUND) a frozen unit's turrets (run above, before: R34-04's STAND-IN, its weapon set runs on) in the round too
+		if (ra3FrozenNow() && rauTurretArcForceOn() && getAIUpdateModuleData()->m_ra3HasWeaponSetActiveSpec &&
+		    getAIUpdateModuleData()->m_ra3WeaponSetActiveWhileBusy && ra3WeaponSetAllowsDisabled())
+		{
+			Object *victim = getCurrentVictim();
+			if (victim != nullptr && !victim->isEffectivelyDead() && self->isAbleToAttack())
+			{
+				if (Weapon *cur = self->getCurrentWeapon())
+				{
+					if (cur->isWithinAttackRange(self, victim))
+					{
+						if (ra3FireOn)
+						{
+							m_ra3FireSet = TRUE;
+							m_ra3FireIndependent = TRUE;
+							m_ra3FireVictimID = victim->getID();
+							m_ra3FireHasPos = FALSE;
+						}
+						else
+						{
+							RA3FireRound::fireNow(self, victim, nullptr);
+						}
+					}
+				}
+			}
+		}
 		if (ra3FireOn && ra3FrozenNow())
 			ra3FireRoundEnqueue();
 		if (ra3FrozenNow())
@@ -5993,7 +6087,7 @@ void AIUpdateInterface::ra3RunFireRound()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (4-4; R48A-16, E2: 6F7B30's mask 0x8; R48T-13, E3: no weapon set update while disabled) dead, or disabled by anything but HELD:
 	// the whole round skipped this frame (not asleep: it comes again with its next AI update)
-	const Bool mayRun = MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( obj->getDisabledFlags() );
+	const Bool mayRun = ra3WeaponSetAllowsDisabled();
 	static const Bool s_log = getenv("GGC_RA3_FIRE_ROUND_LOG") != nullptr && getenv("GGC_RA3_FIRE_ROUND_LOG")[0] == '1';
 	if (s_log)
 		fprintf(stderr, "[fireround] f%u %u %s turrets %d set %d indep %d clip %d f14 %d from %.4f %.4f %.4f%s\n", now,
@@ -6233,6 +6327,15 @@ Bool AIUpdateInterface::ra3KeepPowerOrder( const SpecialPowerTemplate *power, co
 	// ignores it: the import drops it), E2 gate + E1 path) in the frozen time (ra3FrozenNow, our stand-in for that disabled type) without 77 /
 	// 93 a power's order or a toggle's press is dropped: not kept, not switched, not run, the slot as it was (the HEAD kept it and pressed it
 	// again at the thaw: off the original). GGC_RA3_SP_DISABLED_GATE_OLD=1: kept, as before
+	if (ra3FrozenNow())
+	{
+		const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
+		if (!(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1'))
+			if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(power))
+				if (spm->ra3IgnoresTemporarilyBusy())
+					return FALSE;
+	}
 	if (!ignoring && ra3FrozenNow() && SpecialPowerModule::ra3DisabledGateOn())
 	{
 		if (ra3StoredLog())

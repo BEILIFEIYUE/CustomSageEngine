@@ -74,6 +74,7 @@ public:
 	virtual const AudioEventRTS& getInitiateSound() const = 0;
 	virtual Bool startsReady() const = 0;
 	virtual Bool isScriptOnly() const = 0;
+	virtual Bool ra3IgnoresTemporarilyBusy() const { return FALSE; }
 
 	//If the special power launches a construction site, we need to know the final product for placement purposes.
 	virtual const ThingTemplate* getReferenceThingTemplate() const = 0;
@@ -119,6 +120,8 @@ public:
 	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; R46B-17, 76B600 E1) IdleWhenStartingPower (the importer's
 	/// RA3IdleWhenStartingPower: the Burst Drone's attach dummy): its AI told to idle as it triggers, under rules 4 (GGC_RA3_POWER_NUGGET_OLD)
 	Bool				m_ra3IdleWhenStarting = FALSE;
+	/// OpenCNC (Uprising RU1-12, Grinder): SpecialPower DisabledTypesToIgnore="TEMPORARILY_BUSY"
+	Bool				m_ra3IgnoreTemporarilyBusy = FALSE;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -195,6 +198,7 @@ public:
 
 	virtual Bool startsReady() const override;
 	virtual Bool isScriptOnly() const override;
+	virtual Bool ra3IgnoresTemporarilyBusy() const override { return getSpecialPowerModuleData()->m_ra3IgnoreTemporarilyBusy; }
 
 	//If the special power launches a construction site, we need to know the final product for placement purposes.
 	virtual const ThingTemplate* getReferenceThingTemplate() const override { return nullptr; }

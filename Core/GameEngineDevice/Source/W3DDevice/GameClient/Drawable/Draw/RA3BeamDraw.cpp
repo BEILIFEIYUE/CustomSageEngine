@@ -73,6 +73,11 @@ bool isRauDraw(const AsciiString &s)
 	return TheRauAssetManager != nullptr && _strnicmp(s.str(), "RAU:", 4) == 0;
 }
 
+bool isUprisingDraw(const AsciiString &s)
+{
+	return isRauDraw(s) || (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::Uprising);
+}
+
 uint32_t idOf(const AsciiString &s)
 {
 	if (s.isEmpty())
@@ -195,7 +200,7 @@ void readRule(const Sage::TokenObject &module, StatusRule &rule)
 
 /// whether the module may draw now: the object's statuses now; without an object (or GGC_RA3_BEAM_STATUS_ONCE=1) the
 /// statuses it starts with (statusAllows)
-bool statusNow(const StatusRule &rule, bool atStart, const Object *obj)
+bool statusNow(const StatusRule &rule, bool atStart, const Object *obj, bool strictFiring = false)
 {
 	static const bool once = getenv("GGC_RA3_BEAM_STATUS_ONCE") && getenv("GGC_RA3_BEAM_STATUS_ONCE")[0] == '1';
 	static const Int isFiringIdx = RA3WeaponStatuses::statusIndex("IS_FIRING_WEAPON");
@@ -203,9 +208,11 @@ bool statusNow(const StatusRule &rule, bool atStart, const Object *obj)
 		return true;
 	if (once || !obj || !TheGlobalData->m_ra3Only)
 		return atStart;
+	// RAU 1.0 E2: ObjectStatusValidation::check (0x006FA8B0, called by 0x007CE360 and 0x00889B10) tests the
+	// exact IS_FIRING_WEAPON bit (not IS_ATTACKING, which remains set while a unit walks/chases).
 	for (Int i : rule.need)
 		if (!RA3WeaponStatuses::isOn(obj, i) &&
-		    !(i == isFiringIdx && (obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING))))
+		    !(i == isFiringIdx && (obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || (!strictFiring && obj->testStatus(OBJECT_STATUS_IS_ATTACKING)))))
 			return false;
 	for (Int i : rule.forbid)
 		if (RA3WeaponStatuses::isOn(obj, i) ||
@@ -314,7 +321,9 @@ struct ShaderFloat
 struct LaserLook
 {
 	bool valid = false;             // with the statuses it starts with
-	StatusRule rule;                // (test4) its ObjectStatusValidation, looked at each time
+	bool isUprising = false;        // Uprising GameObject draw (1:1 RAU 1.0 E2 sweep & status rules)
+	StatusRule rule;                // (test4) W3DLaserDraw ObjectStatusValidation (0x00889B10)
+	StatusRule stateRule;           // RAU 1.0 E2: LaserState ObjectStatusValidation (0x007CE360 / 0x007CE4E0)
 	Int laserStateId = 0;
 	std::string effect = "Laser";
 	float width = 5;
@@ -365,6 +374,9 @@ struct Beam
 	std::vector<RA3Particles::SystemId> endSystems, startSystems;
 	UnsignedInt nextSweepFX = 0;            // (test4) a sweeping one's next SweepFXList, a logic frame
 	bool sweepBack = false;                 // (IDA round 9, 9.5.1) a sweeping one's way across this time (at random)
+	bool hasSweepLine = false;              // RAU 1.0 E2 (0x007A7BC0): world-space sweepStart/sweepEnd frozen at activation
+	Coord3D sweepStart = {0, 0, 0};         // SweepingLaserStateModule +164..172
+	Coord3D sweepEnd = {0, 0, 0};           // SweepingLaserStateModule +176..184
 };
 
 struct LaserRuntime
@@ -377,7 +389,8 @@ struct LaserRuntime
 
 void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 {
-	Sage::ScopedGame sg(isRauDraw(d->m_gameObject) ? Sage::Game::Uprising : Sage::currentGame());
+	look.isUprising = isUprisingDraw(d->m_gameObject);
+	Sage::ScopedGame sg(look.isUprising ? Sage::Game::Uprising : Sage::currentGame());
 	const Sage::Asset *go = nullptr;
 	const Sage::TokenObject m = drawModuleOf(d, go);
 	if (!m.valid())
@@ -477,6 +490,8 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		    b.getInt("LaserId", 0) != look.laserStateId)
 			continue;
 		look.originBone = nameOrHash(b, "OriginBoneName");
+		if (look.isUprising)
+			readRule(b, look.stateRule);
 		particleList(b, "LaserEndParticleSystem", look.endSystems);
 		particleList(b, "LaserStartParticleSystem", look.startSystems);
 		if (b.isType("SweepingLaserState"))
@@ -970,7 +985,7 @@ void RA3LaserDraw::doDrawModule(const Matrix3D *transformMtx)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot)
+void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive)
 {
 	if (!m_state)
 		m_state = new LaserRuntime;
@@ -981,21 +996,69 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 		readLaser(getRA3ModelDrawModuleData(), r.look);
 	}
 	const Object *owner = getDrawable() ? getDrawable()->getObject() : nullptr;
-	if (!statusNow(r.look.rule, r.look.valid, owner) || (laserId >= 0 && laserId != r.look.laserStateId))
+	static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
+	const bool rauStrict = r.look.isUprising && !rauCompatOld;
+	// RAU 1.0 E2: ActivateLaserNugget::fire (0x007D7790) activates LaserState before OpenCNC Weapon::privateFireWeapon
+	// calls ra3NoteFiring (Weapon.cpp:5003), so only LaserState's own stateRule enforces strictFiring here while
+	// W3DLaserDraw::updateLaser (0x00889B10) enforces strictFiring in renderAll on every render frame.
+	if (!statusNow(r.look.rule, r.look.valid, owner, false) ||
+	    (rauStrict && !statusNow(r.look.stateRule, true, owner, true)) ||
+	    (laserId >= 0 && laserId != r.look.laserStateId))
 		return;
-	// a weapon's beam (its LaserId) refreshes an active beam in place when already lit, or replaces an expired one;
-	// a node's (-1: RA3ScatterUpdate, one to each target) appends
+	// a weapon's beam (its LaserId) refreshes an active beam in place when already lit (unless OnlyIfInactive is true:
+	// Uprising Cryo Legionnaire's 0.1s spray keeps a 1.9s sweep running to completion without extending end), or replaces
+	// an expired one; a node's (-1: RA3ScatterUpdate, one to each target) appends
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	auto snapshotSweepLine = [&](Beam &bm)
+	{
+		if (!rauStrict || !r.look.sweeping || !owner)
+			return;
+		// RAU 1.0 E2: LaserStateModule::activate (0x007A7A00) sets m_sourcePos (+48..56) = owner->m_position
+		// and m_targetPos (+60..68) = victim center or target; SweepingLaserStateModule::activate (0x007A7BC0)
+		// computes and freezes m_sweepStart (+164..172) and m_sweepEnd (+176..184) in world space once at activation.
+		const Coord3D srcPos = *owner->getPosition();
+		Coord3D tgtPos = bm.target;
+		if (const Object *vic = bm.victim != INVALID_ID ? TheGameLogic->findObjectByID(bm.victim) : nullptr)
+			vic->getGeometryInfo().getCenterPosition(*vic->getPosition(), tgtPos);
+		const float dx = tgtPos.x - srcPos.x, dy = tgtPos.y - srcPos.y, dz = tgtPos.z - srcPos.z;
+		const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+		const float ux = len > 1e-4f ? dx / len : cosf(owner->getOrientation());
+		const float uy = len > 1e-4f ? dy / len : sinf(owner->getOrientation());
+		if ((r.look.sweepOptions & 2u) != 0)
+		{
+			// SWEEP_VERTICAL (0x007A7BC0 bit 2): target - dir2D*Radius -> target + dir2D*Radius
+			bm.sweepStart = {tgtPos.x - ux * r.look.sweepRadius, tgtPos.y - uy * r.look.sweepRadius, tgtPos.z};
+			bm.sweepEnd = {tgtPos.x + ux * r.look.sweepRadius, tgtPos.y + uy * r.look.sweepRadius, tgtPos.z};
+		}
+		else if ((r.look.sweepOptions & 1u) != 0)
+		{
+			// SWEEP_HORIZONTAL (0x007A7BC0 bit 1): target - perp*Radius -> target + perp*Radius, perp = (uy, -ux, 0)
+			bm.sweepStart = {tgtPos.x - uy * r.look.sweepRadius, tgtPos.y + ux * r.look.sweepRadius, tgtPos.z};
+			bm.sweepEnd = {tgtPos.x + uy * r.look.sweepRadius, tgtPos.y - ux * r.look.sweepRadius, tgtPos.z};
+		}
+		else
+		{
+			// SWEEP_FROM_SOURCE_ON_ANGLE (0x007A7BC0 else -> 0x006D79F0 getUnitDirectionVector2D):
+			// unit facing vector scaled by Radius (+48) and rotated in 2D by Angle (+52) from owner->m_position.
+			const float a = owner->getOrientation() + r.look.sweepAngle;
+			bm.sweepStart = srcPos;
+			bm.sweepEnd = {srcPos.x + cosf(a) * r.look.sweepRadius, srcPos.y + sinf(a) * r.look.sweepRadius, srcPos.z};
+		}
+		bm.hasSweepLine = true;
+	};
 	if (laserId >= 0)
 	{
 		if (!r.beams.empty() && r.beams.back().on && now < r.beams.back().end)
 		{
+			if (onlyIfInactive)
+				return;
 			Beam &b = r.beams.back();
 			b.wslot = wslot;
 			b.victim = victim;
 			b.target = target;
 			b.end = now + (frames ? frames : 1);
 			b.overShoot = overShoot;
+			snapshotSweepLine(b);
 			return;
 		}
 		for (Beam &old : r.beams)
@@ -1013,6 +1076,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	b.overShoot = overShoot;
 	b.sweepBack = (r.look.sweepOptions & 4u) != 0 &&
 	              ((((uint32_t)b.start * 2654435761u) ^ (owner ? (uint32_t)owner->getID() * 40503u : 0u)) >> 31 != 0);
+	snapshotSweepLine(b);
 	if (logBeams())
 	{
 		fprintf(stderr, "[ra3beams] laser %d of %s (slot %d) lit for %u frames to %.0f %.0f %.0f\n", laserId,
@@ -1043,7 +1107,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		if (!r)
 			continue;
 		const Object *owner = d->getDrawable() ? d->getDrawable()->getObject() : nullptr;
-		const bool allowed = statusNow(r->look.rule, r->look.valid, owner);
+		static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
+		const bool rauStrict = r->look.isUprising && !rauCompatOld;
+		const bool allowed = statusNow(r->look.rule, r->look.valid, owner, rauStrict);
 		if (allowed && r->look.converging)
 		{
 			const Drawable *draw = d->getDrawable();
@@ -1147,6 +1213,22 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				r->beams.erase(r->beams.begin() + bi);
 				continue;
 			}
+			if (rauStrict && !statusNow(r->look.stateRule, true, owner, true))
+			{
+				stopBeamSystems(b);
+				r->beams.erase(r->beams.begin() + bi);
+				continue;
+			}
+			// RAU 1.0 E2: W3DLaserDraw::updateLaser (0x00889B10 -> 0x006FA8B0) checks ObjectStatusValidation every
+			// frame; when RequiredStatus (e.g. IS_FIRING_WEAPON) clears, it destroys start/end particle systems and
+			// hides the beam immediately so an active sweep never drags along when the unit walks/jumps away.
+			if (rauStrict && !allowed)
+			{
+				stopBeamSystems(b);
+				b.systemsMade = false;
+				++bi;
+				continue;
+			}
 			++bi;
 			// the ends: the bone; the target (where it is now while it lives), and OverShoot beyond
 			const Coord3D from = weaponOrigin(draw, b.wslot, r->look.originBone);
@@ -1187,25 +1269,44 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 					float q = (float)(b.end > now ? b.end - now : 0) / span;
 					if (b.sweepBack)
 						q = 1.0f - q;
-					if ((r->look.sweepOptions & 8u) != 0)
+					if (b.hasSweepLine)
 					{
-						// Uprising SWEEP_FROM_SOURCE_ON_ANGLE (0x7A7EEC): sweeps from source outward along owner's facing rotated by Angle
+						// RAU 1.0 E2: SweepingLaserStateModule::computeCurrentTargetPos (0x006F3880):
+						// interpolates strictly between world-space frozen m_sweepStart (+164) and m_sweepEnd (+176)
+						// (never re-evaluated from live firing bone 'from'), then clamps Z to surface height.
+						to.x = b.sweepEnd.x + (b.sweepStart.x - b.sweepEnd.x) * q;
+						to.y = b.sweepEnd.y + (b.sweepStart.y - b.sweepEnd.y) * q;
+						to.z = b.sweepEnd.z + (b.sweepStart.z - b.sweepEnd.z) * q;
+						if (TheTerrainLogic)
+						{
+							Real seaZ = 0.0f;
+							to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+							if (TheTerrainLogic->isUnderwater(to.x, to.y, &seaZ) && seaZ > to.z)
+								to.z = seaZ;
+						}
+					}
+					else if ((r->look.sweepOptions & 8u) != 0)
+					{
 						const Object *ownerObj = draw->getObject();
-						const float base = ownerObj ? ownerObj->getOrientation() : atan2f(to.y - from.y, to.x - from.x);
+						const float base = ownerObj ? ownerObj->getOrientation() : 0.0f;
 						const float a = base + r->look.sweepAngle;
 						const float frac = 1.0f - q;
 						to.x = from.x + cosf(a) * (r->look.sweepRadius * frac);
 						to.y = from.y + sinf(a) * (r->look.sweepRadius * frac);
+						if (TheTerrainLogic)
+							to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
 					}
 					else if ((r->look.sweepOptions & 2u) != 0)
 					{
-						// Uprising SWEEP_VERTICAL (0x7A7D14): sweeps along horizontal line from target - dir*Radius to target + dir*Radius
+						// Uprising SWEEP_VERTICAL (RU1-09: 0x7A7BC0 / 0x6F3880, E2): sweeps along horizontal line from target - dir*Radius to target + dir*Radius
 						const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
 						const float len = sqrtf(dx * dx + dy * dy + dz * dz);
 						const float ux = len > 1e-4f ? dx / len : 1.0f, uy = len > 1e-4f ? dy / len : 0.0f;
 						const float k = r->look.sweepRadius * (1.0f - 2.0f * q);
 						to.x += ux * k;
 						to.y += uy * k;
+						if (TheTerrainLogic)
+							to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
 					}
 					else
 					{

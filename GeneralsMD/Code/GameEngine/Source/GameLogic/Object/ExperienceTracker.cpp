@@ -469,6 +469,40 @@ void ExperienceTracker::ra3ResetToRankOne()
 	if( oldLevel != m_currentLevel )
 		m_parent->onVeterancyLevelChanged( oldLevel, m_currentLevel, TRUE );
 }
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Uprising RU1-14, 0x007F8A10 / 0x0075A100): copies m_experienceScalar and exact experience (m_ra3XP / m_currentExperience)
+	from src onto this tracker, updating m_currentLevel and triggering onVeterancyLevelChanged if promoted */
+void ExperienceTracker::ra3TransferExperienceFrom( const ExperienceTracker *src, Bool provideFeedback )
+{
+	if( src == nullptr || !isTrainable() )
+		return;
+	m_experienceScalar = src->m_experienceScalar;
+	const VeterancyLevel oldLevel = m_currentLevel;
+	if( ra3FloatXPOn() )
+	{
+		m_ra3XP = src->m_ra3XP;
+		m_currentExperience = (Int)m_ra3XP;
+	}
+	else
+	{
+		m_currentExperience = src->m_currentExperience;
+	}
+	Int levelIndex = 0;
+	while( ( (levelIndex + 1) < LEVEL_COUNT ) &&
+		m_currentExperience >= m_parent->getTemplate()->getExperienceRequired( levelIndex + 1 ) )
+	{
+		levelIndex++;
+	}
+	if( levelIndex < (Int)src->m_currentLevel )
+		levelIndex = (Int)src->m_currentLevel;
+	const Int ra3Cap = ra3VetLevelCap( m_parent );
+	if( ra3Cap >= 0 && levelIndex > ra3Cap )
+		levelIndex = ra3Cap;
+	m_currentLevel = (VeterancyLevel)levelIndex;
+	if( oldLevel != m_currentLevel && m_parent != nullptr )
+		m_parent->onVeterancyLevelChanged( oldLevel, m_currentLevel, provideFeedback );
+}
 //-------------------------------------------------------------------------------------------------
 void ExperienceTracker::setExperienceAndLevel( Int experienceIn, Bool provideFeedback )
 {

@@ -1,0 +1,63 @@
+# rau_reaper (2026-12-16; RU1-14 / RU1-17 / RU1-18 ProjectileReplaceSelfSpecialAbility, E2: 0x7BAE20, 0x7F8A10, 0x7F9E60).
+# Uprising Phase 1B Reaper (SovietHeavyWalkerVehicle -> SovietHeavyWalkerDeployedTurret) verification on map_mp_2_feasel1_ep1:
+# 1. Multi-pod weapon allocation: fires both anti-ground/anti-air autocannon rockets (SovietHeavyWalkerRocketWeapon)
+#    and dual 4-grenade mortar pods (SovietHeavyWalkerGrenadeWeapon);
+# 2. Leap deploy ability (SpecialPower_TriggerLeapDeploy): parabolic self-projectile flight, landing crush/AoE damage,
+#    SUHeavyWalkerVehicle_Legs_OCL (SovietHeavyWalkerTurret_Legs) spawned at landing, and ReplacementTemplate swap into
+#    SovietHeavyWalkerDeployedTurret preserving health fraction and experience/veterancy (TRANSFER_EXPERIENCE).
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+
+faction: Soviet Allies
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: anchor at 700 950
+# 1. Multi-pod attack against ground structure (rockets + dual grenade pods) and airborne helicopter (anti-air rockets)
+0: spawn rp1 me SovietHeavyWalkerVehicle near start -180 240 facing 0
+0: spawn pp1 enemy AlliedPowerPlant near rp1 165 0 facing 180
+0: spawn rp3 me SovietHeavyWalkerVehicle near start -180 90 facing 0
+0: spawn ac1 enemy AlliedSupportAircraft near rp3 145 0 facing 180
+
+# 2. Damaged + veteran Reaper leaping onto enemy vehicle and deploying into turret (separated south by 400 units)
+0: spawn rp2 me SovietHeavyWalkerVehicle near start -180 -310 facing 0
+0: spawn vic1 enemy SovietAntiVehicleVehicleTech1 near start -20 -310 facing 180
+0: spawn pp2 enemy AlliedPowerPlant near start 130 -310 facing 180
+
+0: everyone stance HOLD_FIRE
+3: all stop
+4: vic1 stop
+4: ac1 stop
+
+6: expect rp1 weapon RA3_SovietHeavyWalkerRocketWeapon
+6: ifr4new GGC_RAU_COMPAT_OLD expect rp1 weapon RA3_SovietHeavyWalkerGrenadeWeapon
+6: rp2 health 50
+6: rp2 experience 8000
+7: report rp1 rp3 rp2 vic1
+7: expect rp2 level >= 2
+
+8: measure rp1 vs pp1
+8: rp1 attack pp1
+8: rp3 attack ac1
+8: rp2 ability RA3_SpecialPower_TriggerLeapDeploy near start -20 -310 facing 0
+
+22: report rp2 vic1
+55: measure rp1 report
+55: report rp1 pp1 rp3 ac1 vic1
+# Rocket salvo (70 dmg) + dual grenade pod salvos (112.5 dmg) = 182.5 dmg -> 817.5 / 1000 HP
+55: ifr4new GGC_RAU_COMPAT_OLD expect pp1 health < 840
+55: expect ac1 health < 550
+55: ifr4new GGC_RAU_PROJ_REPLACE_OLD find tur2 SovietHeavyWalkerDeployedTurret near start -20 -310
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD tur2 stance HOLD_FIRE
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD report tur2 vic1 pp2
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect vic1 dead
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 alive
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 healthpct >= 48
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 healthpct <= 52
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 level >= 2
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 experience >= 8000
+56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect objects SovietHeavyWalkerTurret_Legs >= 1
+
+# After NewObjectUnpackTime finishes, deployed turret attacks pp2 with Elite rocket salvo
+73: ifr4new GGC_RAU_PROJ_REPLACE_OLD tur2 attack pp2
+145: report rp1 pp1 rp3 ac1 pp2
+145: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect pp2 health < 930
+150: quit

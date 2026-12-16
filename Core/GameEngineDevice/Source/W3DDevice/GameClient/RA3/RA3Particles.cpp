@@ -40,6 +40,7 @@
 #include "gfxprogram.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -100,7 +101,8 @@ enum Velocity { VELOCITY_NONE, VELOCITY_ORTHO, VELOCITY_SPHERE, VELOCITY_HEMISPH
 /// effects that draw GPU particles (converted and packed), by the hash of "<name>.fx"
 const char *const GPU_EFFECTS[] = {"GpuParticle", "GpuParticleDistort", "GPUParticleLit", "GpuParticleXY",
                                    "GpuParticlePerpendicularBottom", "GpuParticlePerpendicularCenter",
-                                   "GPUParticleOceanDisplacement", "GPUParticleDistortion"};
+                                   "GPUParticleOceanDisplacement", "GPUParticleDistortion",
+                                   "GpuParticleUnderwater", "GPUParticleNormalMap"};
 /// (V3) where a template's particles are drawn: the scene; the sea's displacement (OceanDisplacement.scrapeh: renderbin
 /// OceanDisplacement -- GPUParticleOceanDisplacement's particles, the wave particles); the distortion
 /// (PostFX_Distortion.scrapeh: renderbin Distorter -- GPUParticleDistortion's)
@@ -339,7 +341,7 @@ double clockOf(const Template &t)
 
 float frameOf(const Template &t)
 {
-	return (float)(clockOf(t) * FRAMES_PER_SECOND);
+	return ((float)clockOf(t)) * FRAMES_PER_SECOND;
 }
 
 void emitWaveCircle(const float center[3], float radius, float amplitude, float speed, float now);
@@ -386,15 +388,41 @@ void colorKeys(const Sage::Asset &a, Template &t)
 	std::vector<Key> colors, alphas;
 	if (const uint32_t c = follow(a, T_COLORS))
 	{
-		// FXParticleColor: HouseColorSaturation, Color {count, pointer} of RGBColorKeyframe (20 bytes), ColorScale, UseHouseColor
+		// FXParticleColor (0x006B8760): HouseColorSaturation, Color {count, pointer} of RGBColorKeyframe (20 bytes),
+		// ColorScale, UseHouseColor. SAGE zero-initializes 8 slots (Frame 1..8 -> index 0..7) so an omitted Frame="1"
+		// starts at {time 0, rgb 0,0,0}, and trailing unused slots after time >= 1.0 stay unreached.
 		t.houseSaturation = f32(a, c);
 		t.useHouseColor = (u32(a, c + 24) & 0xFFu) != 0;
 		const uint32_t n = u32(a, c + 4), arr = follow(a, c + 8);
+		Key slots[8] = {};
+		bool used[8] = {};
+		bool anySlot = false;
 		for (uint32_t i = 0; arr && i < n && i < 16; ++i)
 		{
 			const uint32_t k = arr + i * 20;
-			Key key = {f32(a, k), {f32(a, k + 8), f32(a, k + 12), f32(a, k + 16), 0}};   // (age, frame, r, g, b)
-			colors.push_back(key);
+			const uint32_t frame = u32(a, k + 4);
+			if (frame >= 1 && frame <= 8)
+			{
+				Key &dst = slots[frame - 1];
+				dst.time = std::max(0.0f, f32(a, k));
+				dst.value[0] = std::max(0.0f, f32(a, k + 8));
+				dst.value[1] = std::max(0.0f, f32(a, k + 12));
+				dst.value[2] = std::max(0.0f, f32(a, k + 16));
+				used[frame - 1] = true;
+				anySlot = true;
+			}
+		}
+		if (anySlot)
+		{
+			colors.push_back(slots[0]);
+			for (int i = 1; i < 8; ++i)
+			{
+				if (!used[i])
+					continue;
+				if (colors.back().time >= 1.0f - 1e-5f || slots[i].time + 1e-5f < colors.back().time)
+					break;
+				colors.push_back(slots[i]);
+			}
 		}
 		// (ColorScale is optional: all zero when the template has none, then the colours stay)
 		const RandomValue scale = randomAt(a, c + 12);
@@ -403,22 +431,42 @@ void colorKeys(const Sage::Asset &a, Template &t)
 	}
 	if (const uint32_t al = follow(a, T_ALPHAS))
 	{
-		// FXParticleAlpha: Alpha {count, pointer} of RandomAlphaKeyframe (20 bytes: type, low, high, age, frame)
+		// FXParticleAlpha (0x006B85F0): Alpha {count, pointer} of RandomAlphaKeyframe (20 bytes: type, low, high, age, frame).
+		// 8 zero-initialized slots (Frame 1..8 -> index 0..7), so an omitted Frame="1" starts at {time 0, alpha 0}.
 		const uint32_t n = u32(a, al), arr = follow(a, al + 4);
+		Key slots[8] = {};
+		bool used[8] = {};
+		bool anySlot = false;
 		for (uint32_t i = 0; arr && i < n && i < 16; ++i)
 		{
 			const uint32_t k = arr + i * 20;
-			RandomValue r;
-			r.type = (int)u32(a, k);
-			r.low = f32(a, k + 4);
-			r.high = f32(a, k + 8);
-			Key key = {f32(a, k + 12), {0, 0, 0, r.mean()}};
-			alphas.push_back(key);
+			const uint32_t frame = u32(a, k + 16);
+			if (frame >= 1 && frame <= 8)
+			{
+				RandomValue r;
+				r.type = (int)u32(a, k);
+				r.low = f32(a, k + 4);
+				r.high = f32(a, k + 8);
+				Key &dst = slots[frame - 1];
+				dst.time = std::max(0.0f, f32(a, k + 12));
+				dst.value[3] = std::max(0.0f, r.mean());
+				used[frame - 1] = true;
+				anySlot = true;
+			}
+		}
+		if (anySlot)
+		{
+			alphas.push_back(slots[0]);
+			for (int i = 1; i < 8; ++i)
+			{
+				if (!used[i])
+					continue;
+				if (alphas.back().time >= 1.0f - 1e-5f || slots[i].time + 1e-5f < alphas.back().time)
+					break;
+				alphas.push_back(slots[i]);
+			}
 		}
 	}
-	auto byTime = [](const Key &x, const Key &y) { return x.time < y.time; };
-	std::stable_sort(colors.begin(), colors.end(), byTime);
-	std::stable_sort(alphas.begin(), alphas.end(), byTime);
 	auto at = [](const std::vector<Key> &keys, float time, int channel, float fallback) {
 		if (keys.empty())
 			return fallback;
@@ -433,25 +481,64 @@ void colorKeys(const Sage::Asset &a, Template &t)
 			}
 		return keys.back().value[channel];
 	};
-	std::vector<float> times;
+	std::vector<float> allTimes;
 	for (const Key &k : colors)
-		times.push_back(k.time);
+		allTimes.push_back(k.time);
 	for (const Key &k : alphas)
-		times.push_back(k.time);
-	std::sort(times.begin(), times.end());
-	times.erase(std::unique(times.begin(), times.end(), [](float x, float y) { return fabsf(x - y) < 1e-4f; }), times.end());
+		allTimes.push_back(k.time);
+	std::sort(allTimes.begin(), allTimes.end());
+	allTimes.erase(std::unique(allTimes.begin(), allTimes.end(), [](float x, float y) { return fabsf(x - y) < 1e-4f; }),
+	               allTimes.end());
+	if (allTimes.empty())
+		allTimes.push_back(0.0f);
+	auto evalRgba = [&](float time, float out[4]) {
+		for (int c = 0; c < 3; ++c)
+			out[c] = at(colors, time, c, 1.0f);
+		out[3] = at(alphas, time, 3, 1.0f);
+	};
+	std::vector<float> times = allTimes;
 	if (times.size() > 4)
-		times.resize(4);
-	if (times.empty())
-		times.push_back(0);
+	{
+		// Keep the first (start / fade-in) and last (end / fade-out) time keys, and pick the two interior keys
+		// that minimize the piecewise-linear RGBA approximation error across all merged keys.
+		const size_t m = allTimes.size();
+		std::vector<std::array<float, 4>> exact(m);
+		for (size_t k = 0; k < m; ++k)
+			evalRgba(allTimes[k], exact[k].data());
+		size_t bestI = 1, bestJ = m - 2;
+		float bestErr = 1e30f;
+		for (size_t i = 1; i + 1 < m - 1; ++i)
+			for (size_t j = i + 1; j < m - 1; ++j)
+			{
+				const float cand[4] = {allTimes[0], allTimes[i], allTimes[j], allTimes[m - 1]};
+				const float *cv[4] = {exact[0].data(), exact[i].data(), exact[j].data(), exact[m - 1].data()};
+				float err = 0.0f;
+				for (size_t k = 1; k + 1 < m; ++k)
+				{
+					const float tk = allTimes[k];
+					const int seg = tk <= cand[1] ? 0 : tk <= cand[2] ? 1 : 2;
+					const float span = cand[seg + 1] - cand[seg];
+					const float u = span > 1e-6f ? (tk - cand[seg]) / span : 1.0f;
+					for (int c = 0; c < 4; ++c)
+					{
+						const float approx = cv[seg][c] + (cv[seg + 1][c] - cv[seg][c]) * u;
+						err = std::max(err, fabsf(approx - exact[k][c]));
+					}
+				}
+				if (err < bestErr)
+				{
+					bestErr = err;
+					bestI = i;
+					bestJ = j;
+				}
+			}
+		times = {allTimes[0], allTimes[bestI], allTimes[bestJ], allTimes[m - 1]};
+	}
 	float value[4][4];
 	for (size_t i = 0; i < times.size(); ++i)
-	{
-		for (int c = 0; c < 3; ++c)
-			value[i][c] = at(colors, times[i], c, 1.0f);
-		value[i][3] = at(alphas, times[i], 3, 1.0f);
-	}
-	// segment s runs from key s to key s+1; past the last key the colour stays
+		evalRgba(times[i], value[i]);
+	// segment s runs from key s to key s+1; past the last key the colour stays. Keep RGB endpoints >= 1e-6f so float32
+	// rounding at a 0 endpoint never feeds a negative value into GpuParticle*.fx's exp2(2.2 * log2(tex.rgb * color.rgb)).
 	for (int s = 0; s < 3; ++s)
 	{
 		const size_t k0 = (size_t)s < times.size() ? (size_t)s : times.size() - 1;
@@ -460,8 +547,17 @@ void colorKeys(const Sage::Asset &a, Template &t)
 		for (int c = 0; c < 4; ++c)
 		{
 			const float slope = span > 1e-6f ? (value[k1][c] - value[k0][c]) / span : 0.0f;
+			float offset = value[k0][c] - slope * times[k0];
+			if (c < 3)
+			{
+				const float end0 = slope * times[k0] + offset;
+				const float end1 = slope * times[k1] + offset;
+				const float minEnd = std::min(end0, end1);
+				if (minEnd < 1e-6f)
+					offset += 1e-6f - minEnd;
+			}
 			t.colorFunctions[s * 2][c] = slope;
-			t.colorFunctions[s * 2 + 1][c] = value[k0][c] - slope * times[k0];
+			t.colorFunctions[s * 2 + 1][c] = offset;
 		}
 	}
 	t.timeKeys[0] = times[0];
@@ -677,6 +773,8 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 		}
 	}
 	// (PARTICLE: Red Alert 3's CPU particles, the same values: drawn as GPU particles)
+	if (type == TYPE_PARTICLE && t->effect.empty())
+		t->effect = "GpuParticle";
 	t->drawn = (type == TYPE_GPU_PARTICLE && gpuDraw && !t->effect.empty()) || type == TYPE_PARTICLE;
 	// (2026-10-30, test6) IsGroundAligned of a CPU system: its quads lie on the ground's plane (GpuParticleXY: the spy's
 	// bribe, the bombs' shockwaves, the wakes); before, they faced the camera. The GPU systems name their effect
@@ -1111,7 +1209,7 @@ bool update(System &s, float dtFrames, float clockFrame)
 	// the dead go (and stop their attached systems)
 	size_t keep = 0;
 	for (size_t i = 0; i < s.particles.size(); ++i)
-		if (clockFrame - s.particles[i].created <= s.particles[i].life)
+		if (clockFrame - s.particles[i].created < s.particles[i].life)
 			s.particles[keep++] = s.particles[i];
 		else if (s.particles[i].attached)
 			RA3Particles::stop(s.particles[i].attached);
@@ -1210,8 +1308,10 @@ void addLights(const System &s, float clockFrame, std::vector<RA3Render::PointLi
 		                   0.5f * (t.sizeRate.low + t.sizeRate.high) * dampedIntegral(0.5f * (t.sizeDamping.low + t.sizeDamping.high), age);
 		if (strongest < 0.01f || size < 1.0f)
 			continue;
+		const float moved = dampedIntegral(0.5f * (t.damping.low + t.damping.high), age);
 		for (int k = 0; k < 3; ++k)
-			l.position[k] = p.position[k] + p.velocity[k] * age;
+			l.position[k] = p.position[k] + p.velocity[k] * moved + t.drift[k] * age;
+		l.position[2] += 0.5f * t.gravity * age * age;
 		l.outer = size;
 		l.inner = size * t.lightRatio;
 		out.push_back(l);
@@ -1281,7 +1381,7 @@ unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View 
 		const float moved = dampedSum(rnd(t.damping), age);
 		RA3Render::Xform w;
 		for (int k = 0; k < 3; ++k)
-			w.t[k] = p.position[k] + p.velocity[k] * moved;
+			w.t[k] = p.position[k] + p.velocity[k] * moved + t.drift[k] * age;
 		w.t[2] += 0.5f * t.gravity * age * age;
 		float qx[4], qy[4], qz[4], qyx[4], turn[4];
 		RA3Render::qaxis(1, 0, 0, angle[0], qx);
@@ -1521,6 +1621,8 @@ void drawTrails(const System *const *systems, size_t count, const RA3Render::Vie
 	fx.set("Particle.Draw", draw, 44);
 	fx.define("Draw.ShaderType", (float)t.shaderType);
 	fx.texture("Particle.Draw.Texture", RA3Render::assetTexture(t.texture));
+	if (indices.empty())
+		return;
 	static const RA3Render::Attribute ATTRIBUTES[] = {
 		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(TrailVertex, position)},
 		{"COLOR0", VK8_ATTR_FLOAT4, offsetof(TrailVertex, color)},
@@ -1663,6 +1765,8 @@ void drawLightning(const System *const *systems, size_t count, const RA3Render::
 	// (its positions are the view's in Red Alert 3, only Projection applied: here the world's, with the whole of it)
 	fx.setMatrix("Projection", view.viewProj, 4);
 	fx.texture("WW3D.MiscTexture", RA3Render::assetTexture(t.texture));
+	if (indices.empty())
+		return;
 	static const RA3Render::Attribute ATTRIBUTES[] = {
 		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(LineVertex, position)},
 		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(LineVertex, uv)},
@@ -1731,6 +1835,8 @@ void drawSwarm(const System *const *systems, size_t count, const RA3Render::View
 	fx.texture("Particle.Draw.Texture", RA3Render::assetTexture(t.texture));
 	if (t.swarmEnvironment)
 		fx.texture("Particle.Draw.DetailTexture", RA3Render::assetTexture(t.swarmEnvironment));
+	if (indices.empty())
+		return;
 	static const RA3Render::Attribute ATTRIBUTES[] = {
 		{"POSITION0", VK8_ATTR_FLOAT3, offsetof(SwarmVertex, position)},
 		{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(SwarmVertex, uv)},
@@ -1779,11 +1885,20 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	static const bool multiplyOld = getenv("GGC_RA3_MULTIPLY_OLD") && getenv("GGC_RA3_MULTIPLY_OLD")[0] == '1';
 	if (t.shaderType == SHADER_MULTIPLY && !multiplyOld)
 		for (int s = 0; s < 3; ++s)
+		{
+			const float t0 = t.timeKeys[s];
+			const float t1 = t.timeKeys[s + 1 < 4 ? s + 1 : 3] <= 1.0f ? t.timeKeys[s + 1 < 4 ? s + 1 : 3] : 1.0f;
 			for (int c = 0; c < 3; ++c)
 			{
-				draw[4 + s * 8 + c] = -t.colorFunctions[s * 2][c];
-				draw[4 + s * 8 + 4 + c] = 1.0f - t.colorFunctions[s * 2 + 1][c];
+				const float slope = -t.colorFunctions[s * 2][c];
+				float offset = 1.0f - t.colorFunctions[s * 2 + 1][c];
+				const float minEnd = std::min(slope * t0 + offset, slope * t1 + offset);
+				if (minEnd < 1e-6f)
+					offset += 1e-6f - minEnd;
+				draw[4 + s * 8 + c] = slope;
+				draw[4 + s * 8 + 4 + c] = offset;
 			}
+		}
 	// (test4) a UseHouseColor system's colours times its player colour (the systems drawn together have the same: render)
 	const float *house = systems[0]->house;
 	if (house[0] != 1 || house[1] != 1 || house[2] != 1)
@@ -1875,11 +1990,15 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	const bool centred = t.geometry == GEOMETRY_CENTERED_QUAD && !geometryParticles;
 	// (R10.16) a geometry particle: its two quads (corners 0-3, 4-7)
 	const unsigned corners = geometryParticles ? 8 : centred ? 5 : 4;
+	const float gpuFrame = view.time * FRAMES_PER_SECOND;
 	vertices.reserve(total * corners);
 	indices.reserve(total * (centred || geometryParticles ? 12 : 6));
 	for (size_t i = 0; i < count; ++i)
 	for (const Particle &p : systems[i]->particles)
 	{
+		if (p.life <= 0.0f || gpuFrame - p.created >= p.life)
+			continue;
+		const float created = std::min(p.created, gpuFrame);
 		const uint32_t first = (uint32_t)vertices.size();
 		for (unsigned c = 0; c < corners; ++c)
 		{
@@ -1887,7 +2006,7 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 			memcpy(v.position, p.position, 12);
 			v.life = p.life;
 			memcpy(v.velocity, p.velocity, 12);
-			v.created = p.created;
+			v.created = created;
 			v.seed = p.seed;
 			v.index = (float)c;
 			vertices.push_back(v);
@@ -1911,6 +2030,8 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 				indices.push_back(first + k);
 		}
 	}
+	if (indices.empty())
+		return;
 	static const RA3Render::Attribute ATTRIBUTES[] = {
 		{"POSITION0", VK8_ATTR_FLOAT4, offsetof(Vertex, position)},
 		{"TEXCOORD0", VK8_ATTR_FLOAT4, offsetof(Vertex, velocity)},
@@ -2468,6 +2589,7 @@ void render(CameraClass *camera)
 	}
 	unsigned particles = 0, draws = 0;
 	softDepth = RA3WaterRender::sceneDepth(camera);
+	view.depthTexture = softDepth;
 	// (R10.19) the light sources: point lights for the models and the ground (the next frame's: they are drawn before the
 	// particles), not drawn; GGC_RA3_LIGHTSOURCE=sprite: drawn as their sprites instead (as before, to compare), =off:
 	// neither
@@ -2545,6 +2667,7 @@ void render(CameraClass *camera)
 		i = end;
 	}
 	softDepth = 0;
+	view.depthTexture = 0;
 	RA3Render::setPointLights(lights);
 	// (V3) the distortion (PostFX_Distortion.scrapeh): the scene so far copied; the Distorter particles (GPUParticleDistortion:
 	// the power plants' heat, the Proton Collider's shock) drawn into a texture of offsets (cleared to 0.5 0.5: none) -- here
@@ -2631,7 +2754,9 @@ void render(CameraClass *camera)
 		{
 			fx.define("Draw.ShaderType", (float)SHADER_ADDITIVE);
 			fx.texture("Particle.Draw.Texture", RA3Render::solidTexture(0xFFFFFFFFu));
-			static const RA3Render::Attribute ATTRIBUTES[] = {
+			if (indices.empty())
+		return;
+	static const RA3Render::Attribute ATTRIBUTES[] = {
 				{"POSITION0", VK8_ATTR_FLOAT3, offsetof(TrailVertex, position)},
 				{"COLOR0", VK8_ATTR_FLOAT4, offsetof(TrailVertex, color)},
 				{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(TrailVertex, uv)},
@@ -2693,6 +2818,7 @@ void renderReflection(const RA3Render::View &mirrored, const RA3Render::Mat &vie
 	const RA3Render::Mat projInverse = inverse(proj);
 	const unsigned long long soft = softDepth;
 	softDepth = 0;
+	view.depthTexture = 0;
 	unsigned budget = 200;	// (model particles)
 	for (size_t i = 0; i < order.size();)
 	{
@@ -2857,7 +2983,9 @@ void drawDisplacement(const RA3Render::Mat &toTarget, float texel)
 		RA3Render::EffectDraw fx;
 		if (fx.begin("OpenCNCWaveParticles", "Default", view))
 		{
-			static const RA3Render::Attribute ATTRIBUTES[] = {
+			if (indices.empty())
+		return;
+	static const RA3Render::Attribute ATTRIBUTES[] = {
 				{"POSITION0", VK8_ATTR_FLOAT2, offsetof(WaveVertex, position)},
 				{"TEXCOORD0", VK8_ATTR_FLOAT1, offsetof(WaveVertex, amplitude)},
 			};
