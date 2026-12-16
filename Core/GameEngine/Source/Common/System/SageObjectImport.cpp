@@ -1251,8 +1251,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
 				damage = std::max(damage, 1.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
-			         n.isType("SecondaryDamageNugget") || n.isType("ActivateLaserNugget") ||
-			         n.isType("ActivateStreamNugget") || n.isType("SlavesAttackNugget"))
+					 n.isType("SecondaryDamageNugget") ||
+			// (E265M 12-16) the Uprising merge's three nuggets: Uprising's weapons only (Red Alert 3's as before the merge: its
+			// shrink ray and prism link keep PrimaryDamage 0)
+					 (currentGame() == Game::Uprising && (n.isType("ActivateLaserNugget") ||
+					  n.isType("ActivateStreamNugget") || n.isType("SlavesAttackNugget"))))
 				damage = std::max(damage, 1.0f);
 			// (multi-game 1.3.17b) Command & Conquer 3's, Kane's Wrath's power at what it hits (the SpecialPower effect), when the
 			// power names its targets (its template's ObjectFilter: the Mastermind's mind control, the commandos' satchel
@@ -9101,12 +9104,15 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("SlaveWatcherBehavior"))
 		{
 			const uint32_t up = refId(m, "RemoveUpgrade", "UpgradeTemplate");
-			const bool letLive = m.getBool("LetSlaveLive", true);
-			const bool forceTeam = m.getBool("ForceSameTeam", false);
-			const bool watchSpawned = m.getBool("WatchingSpawnedSlave", false);
+			// (E265M 12-16) the Uprising merge's fields (LetSlaveLive, ForceSameTeam, WatchingSpawnedSlave, the statuses): read for
+			// Uprising's objects only; Red Alert 3's watcher as before the merge (its RemoveUpgrade alone, none without one)
+			const bool rauWatcher = currentGame() == Game::Uprising;
+			const bool letLive = !rauWatcher || m.getBool("LetSlaveLive", true);
+			const bool forceTeam = rauWatcher && m.getBool("ForceSameTeam", false);
+			const bool watchSpawned = rauWatcher && m.getBool("WatchingSpawnedSlave", false);
 			const TokenObject v = m.object("ObjectStatusValidation");
-			const std::string req = v.valid() ? flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
-			const std::string forb = v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			const std::string req = rauWatcher && v.valid() ? flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			const std::string forb = rauWatcher && v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
 			if (!up && letLive && !forceTeam && !watchSpawned && req.empty() && forb.empty())
 				res.skipped.push_back("Behaviors/SlaveWatcherBehavior (no RemoveUpgrade)");
 			else

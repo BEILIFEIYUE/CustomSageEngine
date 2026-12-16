@@ -25,6 +25,7 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
+#include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/Upgrade.h"
@@ -1974,7 +1975,10 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	Real waterZ = 0.0f;
-	if (!structure && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z)
+	// (E265M 12-16) the Uprising merge's: what an Uprising object becomes only (a Red Alert 3 one at the ground's height, as
+	// before the merge)
+	if (!structure && SageAssetManager::gameForEngineName(tt->getName().str()) == Sage::Game::Uprising &&
+		TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z)
 		pos.z = waterZ + (unitUnpackData ? unitUnpackData->m_offsetHeightAboveWater : 0.0f);
 	const Real angle = replaceAngle();
 	// (its place cleared: shrubs gone, units told to move off)

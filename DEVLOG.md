@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 合并起义时刻后的纯红警 3 回归修复（E265M 合并差，第五轮开工前；基线 eebca7fb9，参照 e264hs1）：合并带进来的七处"对所有游戏都生效"的改动收回到只对起义时刻生效，纯红警 3 的回放和场景库回到合并前
+- **起因**：合并起义时刻（e88261e98）以后补的基准冒烟 c5b1 发现，只带 -ra3game 的纯红警 3 局和合并前（e264hs1 = 1046e1a46）不一样：规则 3 回放 m2n / m3n / m3b 变，库场景规则 3 变 24 个、规则 4 变 7 个，ai_combat_assign 变，电脑局 21 个变 16 个，br 变 1 个；将军 5 个回放不变。
+- **成因**（四处靠换文件二分实测，三处靠读代码）：
+  - 导入器 weapon()：把 ActivateLaserNugget / ActivateStreamNugget / SlavesAttackNugget 也算成"有伤害"，红警 3 的缩小光线（AlliedSupportAircraftShrinkRay）和棱镜塔连接（AlliedBaseDefenseAdvancedPrismLink）PrimaryDamage 由 0 变 1（规则 3 和 4，实测）。
+  - 导入器 SlaveWatcherBehavior：新读 LetSlaveLive 等四个字段，铁锤坦克多出 LetSlaveLive = No（规则 3 和 4，实测）。这两处合起来占 32 个变化场景里的 27 个。
+  - ParkingPlaceBehavior 停机坪出场：找不到骨头时改用建筑自己的位置和朝向，合并前不管找没找到都用矩阵朝向（规则 3 的 airfield、enginestatus，实测）。
+  - RA3SpecialAbilityUpdate::replaceSelf：非建筑的变身体改放到水面高度（规则 3 的 pf_survey2 / 3 / 5，实测）。
+  - SecondaryDamageEffect（规则 3 那条路）：把半角传给按整角算的函数，缺省 360 变成只打前半圈（读码）。
+  - RA3FireWeaponCollide 的 TARGET_MUST_BE_MOVING：多了 IS_MOVING / isMoving 两种算法（读码）。
+  - SpawnBehavior::createSpawn：没有出口接口的母体也造子体（读码）。
+- **改动**（6 个文件 +36 −13；不加开关、不加模块、无新内存池类、不改存档、不改场景）：每处用合并自己的"是不是起义时刻"判断把新做法限制在起义时刻的数据 / 对象上：导入器用 currentGame() == Game::Uprising；引擎用 SageAssetManager::gameForEngineName(模板名)（纯起义时刻全部算，双开时 RAU_ 前缀的算）（停机坪按出场飞机的模板名）；副伤害缺省弧恢复 360。纯起义时刻（-raugame）的做法不变（8 局对 HEAD 全同）；双开（-ra3game -raugame）里只有 RAU_ 前缀的对象走合并后的做法，红警 3 自己的对象和纯红警 3 一样（所以双开里用红警 3 对象的局对 HEAD 会变）。
+- **看着像真修红警 3、但先收回的**（都只有 E0，等 IDA / 录像再作为正式包放出来）：激光 nugget 算伤害；铁锤坦克 LetSlaveLive = No（数据里确有，E2 数据，机制没查）；水上变身放水面；无出口造子体；MUST_BE_MOVING 看 IS_MOVING。
+- **留给起义时刻那一轮的**：SecondaryDamageEffect 把半角当整角传，写了 Arc 的起义时刻武器实际弧只有数据的一半（没动）。
+- **标定 / 冒烟**：标定 e265mk1（对 e264hs1 的 d）：将军 5 个回放 + m2n / m3n / m3b 相同；g3 128、g4 128、ai_combat_assign、sg 18、br 13、电脑局 21 全部 0 差、红行相同；五张图的导入 INI 与合并前导入器逐行相同；起义时刻 rau_pure 24 过、rau_dual 10 过，纯起义时刻 8 局对 HEAD 相同；冒烟 e265mg1（12-16，d 档全套对 e264hs1 的 d）：将军 5 个回放、m2n / m3n / m3b 0 差；g3 128、g4 128、ax 571、nx 2、br 13、电脑局 21 全部 CRC 0 差、红行相同；E262 的 4 个场景与 e262ug1 相同；加载日志无新错误。修之前的基准冒烟 c5b1 记录在 build/q/c5b1_check.log。。
+
 ### 红警 3 · 用户反馈（E264 UI；只有界面外观，一个开关）：苏联 / 帝国的建造类别图标、子标签和命令按钮不再是盟军的图
 - **起因**：用户 12-15 截图：玩苏联时雷达下方的建造类别图标是盟军的蓝色版本。
 - **查到的**（影片数据，E2）：标签每换一次状态（不可用 / 普通 / 悬停 / 按下 / 选中）就新生成一个图标剪辑，新剪辑停在第 0 帧，也就是盟军的图；hud/tactical.lua 的 toFaction 只在开局时把当时在场的切一次。原版这类剪辑第 0 帧自带脚本，自己跳到玩家阵营（E1）。全部界面影片里有 94 个带阵营图的剪辑，92 个第 0 帧有脚本；另 2 个（暂停菜单、单位简介的旗子）没有脚本，由外面指定阵营，不动。

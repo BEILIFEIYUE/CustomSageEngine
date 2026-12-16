@@ -32,6 +32,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/CRCDebug.h"
 #include "Common/Xfer.h"
+#include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/AI.h"
@@ -1098,7 +1099,10 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 		const Bool producedFromAbove = newObj->getTemplate()->hasRA3KindOfBit(300);
 		Matrix3D mtx;
 		Bool boneOk = !producedFromAbove && getObject()->getSingleLogicalBonePosition(helipadBone(), &ppinfo.hangarInternal, &mtx);
-		if (boneOk)
+		// (E265M 12-16) the Uprising merge's fallback below (the building's own place and facing when the bone is not found) is
+		// for an Uprising object only; a Red Alert 3 one as before the merge: the facing from the matrix whatever the bone's answer
+		if (boneOk || (!producedFromAbove &&
+			SageAssetManager::gameForEngineName(newObj->getTemplate()->getName().str()) != Sage::Game::Uprising))
 		{
 			ppinfo.hangarInternalOrient = mtx.Get_Z_Rotation();
 		}
