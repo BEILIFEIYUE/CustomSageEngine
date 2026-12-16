@@ -2600,6 +2600,9 @@ Bool turretArcLog()
 /// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: 601580(1) -> 6FB750, the first slot by ID (the slot table sorted by
 /// 6DF2D0) whose weapon has a target, R51C-29-1, E2 + E1; every slot has the AI's target, 717480 / 75A070, R51C-29-2) the weapon of the
 /// lowest Red Alert 3 slot ID in its weapon set (Object::getRA3SlotIdOf; none given: nullptr)
+/// (E267 12-16, AIM_HELD_SLOT: R52TB-3 settles E254-D9: 6FB750 takes the first slot HOLDING a target, not the lowest that has a
+/// weapon; a turret that gave its target up, R52TB-2, holds none. This one stays ROTATE_AIM's (no turret asked there); the turrets'
+/// case is AIUpdateInterface::ra3HeldSlotTurret, aimTurn below)
 static const Weapon *ra3LowestSlotWeapon( const Object *obj )
 {
 	const Weapon *best = nullptr;
@@ -2672,6 +2675,22 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 			{
 				tur = TURRET_INVALID;
 				weapon = first;
+			}
+		}
+		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": AIM_HELD_SLOT, R52TB-3: 7F4650 asks 601580(1) ->
+		// 6FB750, the first slot in slot order that holds a target, else the current weapon, E2 + E3 t52b: the Shogun firing astern,
+		// its hull still) an object with a slot turret: that slot's turret and weapon are asked below (its arc, its turn rate, busy);
+		// none holds one: the current weapon's, as before. Not for ROTATE_AIM's objects nor where SLOT_BODY_AIM gave the body the
+		// aim. GGC_RA3_AIM_HELD_SLOT_OLD=1: as before
+		if ( !position && !ai->ra3RotateToTargetOn() && !( AIUpdateInterface::ra3SlotBodyAimOn() && ra3LowestHardpointWeapon( obj ) != nullptr ) )
+		{
+			WeaponSlotType ra3HeldSlot = PRIMARY_WEAPON;
+			const WhichTurretType ra3Held = ai->ra3HeldSlotTurret( &ra3HeldSlot );
+			if ( ra3Held != TURRET_INVALID )
+			{
+				tur = ra3Held;
+				if ( const Weapon *held = obj->getWeaponInWeaponSlot( ra3HeldSlot ) )
+					weapon = held;
 			}
 		}
 		// (rules 4, r26 D S-6) a busy turret (TurretAI::isRA3Busy) does not take the aim: the body turns (the turret's 9

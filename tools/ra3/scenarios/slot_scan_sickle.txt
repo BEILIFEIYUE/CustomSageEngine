@@ -1,0 +1,33 @@
+# slot_scan_sickle (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; GGC_RA3_SLOT_TURRET_SCAN_OLD,
+# GGC_RA3_SLOT_TURRET_FIREPOINT_OLD; R52A-22 / -25, R52TB-4: each slot turret looks on its own timer and its slot fires at what it
+# found, the unit attacking or not; the launch bone turns with the slot's turret (the Sickle's Turret entries 1 / 2 / 3)).
+# The Sickle (SovietAntiInfantryVehicle: three turret slots about 0, 240, 120 degrees, 120 / 120 each; chaingun 150) "sk" facing 90,
+# on HOLD_FIRE-free stance, attacking a power plant 45 degrees left of its nose ("p1": its first and third turrets, as
+# slot_turret_aim's A); a second plant "p2" behind its right (225 degrees from its nose, 85 away): only its second turret's arc
+# holds it. New: the second turret, with no assigned target in its arc (DROP) or held by none, looks for itself, takes p2, its gun
+# fires at it (p2's health falls) while the unit attacks p1. SCAN =1: p2 untouched.
+# The process (rule 11-3): [slotturret] "turret 1: its own look takes ... SovietPowerPlant", "slot 1 (RA3 slot 2) ... aimed: fires" at
+# p2's ID, the launch bone's lines for slots 1 and 2. The values with a placeholder are the calibration's. Logic frames (timebase 15).
+faction: Soviet Japan
+timebase: 15
+0: anchor at 1520 1980
+0: spawn sk me SovietAntiInfantryVehicle near start -420 -420 facing 90
+0: spawn p1 enemy SovietPowerPlant near sk -60 60 facing 0
+0: spawn p2 enemy AlliedAntiVehicleVehicleTech1 near sk 60 -60 facing 0
+# (the calibration: the look of its own is not for a unit holding its fire: the tank behind holds its, the Sickle is ordered
+# at once; its body is at 45 by then, its first turret at 90 on p1)
+0: p2 stance HOLD_FIRE
+2: sk stop
+every 3: report sk p1 p2
+40: measure sk vs p1
+40: measure sk vs p2
+5: sk attack p1
+80: expect sk facing = 45
+80: expect sk turret = 90
+80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect sk turret2target = 1
+# (the calibration: with DROP =1 the second turret keeps the assigned p1 out of its arc and does not look)
+200: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect p2 healthpct < 100
+200: ifr4old GGC_RA3_SLOT_TURRET_SCAN_OLD expect p2 healthpct = 100
+200: expect p1 healthpct < 100
+200: measure sk report
+201: quit

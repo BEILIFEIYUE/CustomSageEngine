@@ -225,6 +225,7 @@ public:
 	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: R46B-12 / R51C-29-5, 6D93A0 reads the chooser's +0x1E, E2 + E1)
 	/// RA3RotateToTargetWhenAiming: its own target chooser's RotateToTargetWhenAiming (the XSD's default false; the Riptide's true)
 	Bool                            m_ra3RotateToTarget;
+	Bool                            m_ra3NoChooser;	///< (E267 12-16, AIM_HELD_SLOT: R52A-24) RA3NoTargetChooser: its AI module has no UnitAITargetChooserData
 	UnsignedInt						m_autoAcquireEnemiesWhenIdle;
 #ifdef ALLOW_SURRENDER
  	UnsignedInt						m_surrenderDuration;					///< when we surrender, how long we stay surrendered.
@@ -488,6 +489,20 @@ public:
 	void ra3SetSlotTurretTargets(Object *victim, Bool forceAttacking);
 	Bool ra3AnyTurretInArc(Real bodyAngle) const;
 	Bool ra3RotateToTargetOn() const;
+	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets") AIM_HELD_SLOT: a rules-4 game and
+	/// GGC_RA3_AIM_HELD_SLOT_OLD not 1; the turret of the first slot by Red Alert 3 slot ID that holds a target, for an object with a
+	/// slot turret (6FB750, R52TB-3; its engine slot in *wslot), else TURRET_INVALID
+	static Bool ra3AimHeldSlotOn();
+	WhichTurretType ra3HeldSlotTurret(WeaponSlotType *wslot) const;
+	/// (E267) the turret holds an object target (a test aid, RA3Game's turrettarget); the weapon slot's turret has given its assigned
+	/// target up (DROP: Weapon::ra3ReacquireStep); the slot turret's angles for the slot (FIREPOINT; none: FALSE)
+	Bool ra3TurretHoldsTarget(WhichTurretType tur) const;
+	Bool ra3TurretDroppedFor(WeaponSlotType wslot) const;
+	Bool ra3SlotTurretAngles(WeaponSlotType wslot, Real *angle, Real *pitch, Real *natural) const;
+	/// (E267, SCAN: R52A-22) the slot turrets' slots fire at what their turrets found themselves (ra3RunFireRound); while it does,
+	/// s_ra3OnlySlotTurret is the one Red Alert 3 slot ID WeaponSet's ra3SlotAimPasses lets fire (0: all)
+	void ra3FireSlotTurretsOwn();
+	static Int s_ra3OnlySlotTurret;
 	/// (E254, SLOT_BODY_AIM) a rules-4 game, SLOT_TURRET_AIM and SLOT_BODY_AIM not =1 (WeaponSet's slot gate, RA3FsmTable's aimTurn)
 	static Bool ra3SlotBodyAimOn();
 

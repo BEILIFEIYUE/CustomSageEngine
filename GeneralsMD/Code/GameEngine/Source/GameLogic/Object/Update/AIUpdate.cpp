@@ -123,6 +123,7 @@ AIUpdateModuleData::AIUpdateModuleData()
 	m_ra3CanAutoAcquireNonAutoAcquirable = FALSE;	// (the auto-acquire KindOf package)
 	m_ra3FirstAIModule = FALSE;	// (rules 4, E168 12-06, FIRSTMODULE)
 	m_ra3RotateToTarget = FALSE;	// (rules 4 in use, E254 12-14, ROTATE_AIM: the XSD's default)
+	m_ra3NoChooser = FALSE;	// (rules 4 in use, E267 12-16, AIM_HELD_SLOT: R52A-24)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -187,6 +188,7 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		{ "RA3CanAutoAcquireNonAutoAcquirable",	INI::parseBool,				nullptr, offsetof( AIUpdateModuleData, m_ra3CanAutoAcquireNonAutoAcquirable ) },
 		{ "RA3FirstAIModule",						INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_ra3FirstAIModule ) },	// (rules 4, E168 12-06, FIRSTMODULE)
 		{ "RA3RotateToTargetWhenAiming",	INI::parseBool,									nullptr, offsetof( AIUpdateModuleData, m_ra3RotateToTarget ) },	// (rules 4 in use, E254 12-14, ROTATE_AIM)
+		{ "RA3NoTargetChooser",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3NoChooser ) },	// (rules 4 in use, E267 12-16, AIM_HELD_SLOT)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -1329,12 +1331,116 @@ Bool AIUpdateInterface::ra3AnyTurretInArc(Real bodyAngle) const
 	return !any;
 }
 
+//=============================================================================
+// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; AIUpdate.h)
+Int AIUpdateInterface::s_ra3OnlySlotTurret = 0;
+
+Bool AIUpdateInterface::ra3AimHeldSlotOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_AIM_HELD_SLOT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (E267, AIM_HELD_SLOT: R52TB-3, 7F4650 asks 601580(1) -> 6FB750: the first slot in the slot table's order (by ID, 6DF2D0) whose
+/// weapon holds a target, else the current weapon; E2 + E3 t52b: the Shogun's hull does not turn for a target astern, its rear
+/// turret holds it) the lowest Red Alert 3 slot ID whose turret holds an object target: a slot turret by its ID, the first turret for
+/// a slot it controls. STAND-INS: only an object with a slot turret (the others as before); a hardpoint's slot never "holds" (E254's
+/// SLOT_BODY_AIM is its branch, before this one); "holds" is the turret's, not the weapon's +0x5C
+WhichTurretType AIUpdateInterface::ra3HeldSlotTurret(WeaponSlotType *wslot) const
+{
+	if (!ra3AimHeldSlotOn() || !TurretAI::ra3SlotTurretsOn())
+		return TURRET_INVALID;
+	Bool any = FALSE;
+	for (int t = 0; t < MAX_TURRETS; ++t)
+		any = any || (m_turretAI[t] != nullptr && m_turretAI[t]->isRA3SlotTurret());
+	if (!any)
+		return TURRET_INVALID;
+	const Object *obj = getObject();
+	Int bestId = 0;
+	WhichTurretType best = TURRET_INVALID;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	{
+		const Int id = obj->getRA3SlotIdOf((WeaponSlotType)i);
+		if (id <= 0 || obj->getWeaponInWeaponSlot((WeaponSlotType)i) == nullptr || (best != TURRET_INVALID && id >= bestId))
+			continue;
+		Int tur = -1;
+		for (int t = 0; t < MAX_TURRETS; ++t)
+			if (m_turretAI[t] != nullptr && m_turretAI[t]->isRA3SlotTurret() && (Int)m_turretAI[t]->getRA3SlotTurretId() == id)
+				tur = t;
+		if (tur < 0 && m_turretAI[TURRET_MAIN] != nullptr && !m_turretAI[TURRET_MAIN]->isRA3SlotTurret() &&
+				m_turretAI[TURRET_MAIN]->isWeaponSlotOnTurret((WeaponSlotType)i))
+			tur = TURRET_MAIN;
+		if (tur < 0 || !m_turretAI[tur]->ra3HoldsTarget())
+			continue;
+		best = (WhichTurretType)tur;
+		bestId = id;
+		if (wslot != nullptr)
+			*wslot = (WeaponSlotType)i;
+	}
+	return best;
+}
+
+Bool AIUpdateInterface::ra3TurretHoldsTarget(WhichTurretType tur) const
+{
+	return tur != TURRET_INVALID && m_turretAI[tur] != nullptr && m_turretAI[tur]->ra3HoldsTarget();
+}
+
+/// (E267, DROP: R52TB-2, the weapon of a turret that gave its assigned target up does not choose its contact point again)
+Bool AIUpdateInterface::ra3TurretDroppedFor(WeaponSlotType wslot) const
+{
+	if (!TurretAI::ra3DropOn())
+		return FALSE;
+	for (int t = 0; t < MAX_TURRETS; ++t)
+		if (m_turretAI[t] != nullptr && m_turretAI[t]->ra3AssignedDropped() && m_turretAI[t]->ra3OwnsSlot(wslot))
+			return TRUE;
+	return FALSE;
+}
+
+Bool AIUpdateInterface::ra3SlotTurretAngles(WeaponSlotType wslot, Real *angle, Real *pitch, Real *natural) const
+{
+	const TurretAI *t = ra3SlotTurretFor(wslot);
+	if (t == nullptr)
+		return FALSE;
+	*angle = t->getTurretAngle();
+	*pitch = t->getTurretPitch();
+	*natural = t->getNaturalTurretAngle();
+	return TRUE;
+}
+
+/// (E267, SCAN: R52A-22, the slot fires at its turret record's target, the unit attacking or not, E1 + E3) each slot turret's own
+/// target (TurretAI::ra3OwnTarget), when it is not the victim the round's fireIndependentWeapons has just had: the independent
+/// slots' way, let through for that turret's slot ID alone (ra3SlotAimPasses: its turret aimed at it). STAND-IN: a slot that is
+/// not independent (the current weapon's group) does not fire at its turret's own target
+void AIUpdateInterface::ra3FireSlotTurretsOwn()
+{
+	if (!TurretAI::ra3ScanOn() || !TurretAI::ra3SlotTurretsOn())
+		return;
+	Object *obj = getObject();
+	if (obj->getIndependentWeaponSlots() == 0)
+		return;
+	const Object *had = obj->testStatus(OBJECT_STATUS_IS_ATTACKING) ? getCurrentVictim() : nullptr;
+	for (int t = 0; t < MAX_TURRETS; ++t)
+	{
+		if (m_turretAI[t] == nullptr || !m_turretAI[t]->isRA3SlotTurret())
+			continue;
+		Object *own = m_turretAI[t]->ra3OwnTarget();
+		if (own == nullptr || own == had)
+			continue;
+		s_ra3OnlySlotTurret = (Int)m_turretAI[t]->getRA3SlotTurretId();
+		obj->fireIndependentWeapons(own);
+		s_ra3OnlySlotTurret = 0;
+	}
+}
 /// (E254, ROTATE_AIM: R46B-12 / R51C-29-5, 7F4681 call 6D93A0 / jne, E2) its chooser's RotateToTargetWhenAiming in a rules-4 game;
 /// GGC_RA3_ROTATE_AIM_OLD=1: never (RA3FsmTable's aimTurn as before)
 Bool AIUpdateInterface::ra3RotateToTargetOn() const
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ROTATE_AIM_OLD");
-	return getAIUpdateModuleData()->m_ra3RotateToTarget && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	// OpenCNC (rules 4, E267 12-16, AIM_HELD_SLOT: R52A-24, 6D93A0 returns 1 when the AI has no chooser, E2; E254's STAND-IN "no
+	// chooser read as false" gone) no chooser: rotates too (the data's one turret object without one: AlliedSuperWeaponAdvanced, a
+	// structure). GGC_RA3_AIM_HELD_SLOT_OLD=1: the chooser's alone, as before
+	const Bool rotates = getAIUpdateModuleData()->m_ra3RotateToTarget || ( getAIUpdateModuleData()->m_ra3NoChooser && ra3AimHeldSlotOn() );
+	return rotates && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (E254, SLOT_BODY_AIM) AIUpdate.h
@@ -6060,6 +6166,10 @@ void AIUpdateInterface::ra3RunFireRound()
 	if (indep && !obj->isEffectivelyDead() && obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
 		if (Object *victim = getCurrentVictim())
 			obj->fireIndependentWeapons(victim);
+	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": SCAN, R52A-22) the slot turrets' own targets
+	// (ra3FireSlotTurretsOwn; GGC_RA3_SLOT_TURRET_SCAN_OLD=1: nothing)
+	if (indep && !obj->isEffectivelyDead())
+		ra3FireSlotTurretsOwn();
 	// 3 the turrets (SM-15: 7AD3C0 runs the turret's AI 838150, then the slot's 7AD200): they turn and fire from here; their sleep kept
 	// for the AI's (update(): at most this), and the AI woken sooner when they ask
 	if (turrets && !obj->isEffectivelyDead())

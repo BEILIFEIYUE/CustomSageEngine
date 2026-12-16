@@ -4262,6 +4262,16 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
+		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; a test aid, read only) turrettarget /
+		// turret2target / turret3target <cmp> <0|1>: its first / second / third turret holds an object target now (1) or none (0)
+		if ((what == "turrettarget" || what == "turret2target" || what == "turret3target") && w.size() >= 5)
+		{
+			const WhichTurretType t = what == "turrettarget" ? TURRET_MAIN : (what == "turret2target" ? TURRET_ALT : TURRET_RA3_THIRD);
+			const Real now = (o->getAI() != nullptr && o->getAI()->ra3TurretHoldsTarget(t)) ? 1.0f : 0.0f;
+			snprintf(text, sizeof(text), "%s %s %.0f %s %s", w[1].c_str(), what.c_str(), now, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(now, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
 		// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM; a test aid, read only) turret2 / turret3 = <degrees>: its second / third turret's angle to
 		// its body (the slot turrets: AltTurret / RA3Turret3), as turret's; no such turret: the expectation fails
 		if ((what == "turret2" || what == "turret3") && w.size() >= 5)

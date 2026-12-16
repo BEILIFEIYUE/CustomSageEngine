@@ -280,6 +280,15 @@ public:
 	UnsignedInt					m_ra3SlotTurret = 0;
 	/// (E254, TURRET_ARC_PICK: R51E-84, 80E250's +0x2A, E2) RA3CanPickTargetsOutOfTurretAngle: its look takes a target out of its arc (the data: none)
 	Bool						m_ra3PickOutOfArc = FALSE;
+	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; the turret's own TurretAITargetChooserData, the importer's
+	/// ra3TurretChooserLines) RA3AcquireDynamicOutOfRange: CanAcquireDynamicIfAssignedOutOfRange (+0x29: 7F2A10, R52TB-2 / R52A-44, E2);
+	/// RA3TurretVisionMultiplier: max(1, its ObjectVisionRange Ranges) (the record's +32, 7FE210; 80E310's rule, R34-07, E1);
+	/// RA3TurretIdleScanDelay: its IdleScanDelay in seconds (R52A-22; -1: no chooser's data, no look of its own);
+	/// RA3ActiveWhenPerformingSpecialAbility (+0x28: 6FB7A0, R52A-23, E2). Read under rules 4 only
+	Bool						m_ra3DynOutOfRange = FALSE;
+	Real						m_ra3VisionMult = 1.0f;
+	Real						m_ra3ScanDelay = -1.0f;
+	Bool						m_ra3ActiveInAbility = FALSE;
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
 
 	TurretAIData();
@@ -353,6 +362,29 @@ public:
 	Bool ra3PicksInArc() const { return m_data->m_ra3Deflects && !m_data->m_ra3PickOutOfArc; }
 	UnsignedInt m_ra3SlotAimFrame = 0;				///< (E254) the frame it was last aimed (TurretAI version 3)
 	ObjectID m_ra3SlotAimTarget = INVALID_ID;		///< (E254) at what (TurretAI version 3)
+	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets") its switches: GGC_RA3_SLOT_TURRET_DROP_OLD (835610: the
+	/// assigned target given up out of 7FE210's reach), GGC_RA3_SLOT_TURRET_SCAN_OLD (its own look on its own timer),
+	/// GGC_RA3_TURRET_SHORT_WAY_OLD (80DE60: the turn the short way round); each =1, or not rules 4: as before
+	static Bool ra3DropOn();
+	static Bool ra3ScanOn();
+	static Bool ra3ShortWayOn();
+	/// (E267, DROP) 7FE210: victim inside the owner's vision x m_ra3VisionMult beyond both bounding circles (719040, 2D) and inside its arc
+	Bool ra3AssignedInReach(const Object *victim) const;
+	/// (E267) updateTurretAI's step before its machine: the assigned target given up / taken back (DROP), its own look (SCAN); the frame
+	/// it must run again at the latest (0: none asked)
+	UnsignedInt ra3TargetStep(UnsignedInt now);
+	/// (E267) it holds an object target now (alive); the one it found itself (else nullptr); its assigned target is given up now
+	Bool ra3HoldsTarget() const;
+	Object *ra3OwnTarget() const;
+	Bool ra3AssignedDropped() const { return m_ra3Dropped; }
+	/// (E267) the engine slot is this turret's: a slot turret's by its Red Alert 3 slot ID, another's by isWeaponSlotOnTurret
+	Bool ra3OwnsSlot(WeaponSlotType wslot) const;
+	ObjectID m_ra3Assigned = INVALID_ID;			///< (E267) the target its AI gave it last (TurretAI version 4)
+	Bool m_ra3AssignedForce = FALSE;				///< (E267) and its force flag (version 4)
+	Bool m_ra3Dropped = FALSE;						///< (E267) that target is out of 7FE210's reach: given up (+0xA0 "use its own") (version 4)
+	Bool m_ra3OwnHeld = FALSE;						///< (E267) the target it holds is its own look's (version 4)
+	UnsignedInt m_ra3ScanNext = 0;					///< (E267) its own look's next frame; 0: not begun (version 4)
+	Bool m_ra3OwnSet = FALSE;						///< (E267) setTurretTargetObject called by the turret itself (not saved)
 	virtual Bool isAttackingObject() const override { return m_target == TARGET_OBJECT; }
 	Bool isForceAttacking() const { return m_isForceAttacking; }
 	virtual Bool ra3FiresOnEntry() override;		///< (S3-2) see NotifyWeaponFiredInterface

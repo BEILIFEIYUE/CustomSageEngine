@@ -75,6 +75,7 @@
 #include "GameLogic/Weapon.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/TurretAI.h"	// (E267 12-16: ra3RequestHeld asks the slot's own turret)
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (E145 12-04, WPN-1: RA3Push::stillMoving)
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
@@ -2691,6 +2692,11 @@ static Bool ra3ReacqLog()
 			(kind == 2 && (pos.x != w->m_ra3SetPos.x || pos.y != w->m_ra3SetPos.y || pos.z != w->m_ra3SetPos.z));
 		if (!changed)
 			continue;
+		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": DROP, R52TB-2: the weapon of a turret that gave
+		// the assigned target up does not choose its contact point again) not noted either: chosen when its turret takes the target
+		// back. GGC_RA3_SLOT_TURRET_DROP_OLD=1: as before
+		if (victim != nullptr && ai != nullptr && ai->ra3TurretDroppedFor((WeaponSlotType)k))
+			continue;
 		w->m_ra3SetKind = kind;
 		w->m_ra3SetID = kind == 1 ? id : INVALID_ID;
 		if (kind == 2)
@@ -3673,6 +3679,16 @@ Bool Weapon::ra3RequestHeld(const Object *owner) const
 	AIUpdateInterface *ai = owner != nullptr ? const_cast<Object *>(owner)->getAI() : nullptr;
 	if (ai == nullptr)
 		return FALSE;
+	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": DROP / SCAN; 742510's +0x60, E1) a slot with its own
+	// slot turret is asked to fire while that turret holds a target (717480 gives each slot's turret the target, R52TB-2; the first
+	// turret may hold none now: given up, or the unit idle and the slot's own look). Before: the first turret's target, so a
+	// RELOAD_WHEN_ATTACK_STOPS clip (the Shogun's) reloaded after one shot. STAND-IN: the turret's target for the slot's request.
+	// GGC_RA3_SLOT_TURRET_DROP_OLD=1 and GGC_RA3_SLOT_TURRET_SCAN_OLD=1 both: as before
+	if (ai->ra3HasSlotTurretFor(m_wslot) && (TurretAI::ra3DropOn() || TurretAI::ra3ScanOn()))
+	{
+		const TurretAI *ra3St = ai->ra3SlotTurretFor(m_wslot);
+		return ra3St != nullptr && ra3St->ra3HoldsTarget();
+	}
 	const WhichTurretType t = ai->getWhichTurretForWeaponSlot(m_wslot, nullptr);
 	if (t != TURRET_INVALID)
 	{
@@ -5896,6 +5912,40 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": FIREPOINT, R52A-25, E2: the launch bone turns with the
+/// slot turret's logical angle where the model's state has the Turret entry of the slot's ID: the Shogun's 1 / 2, the Sickle's
+/// 1 / 2 / 3) the weapon slot's slot turret's angle and pitch instead of the old interface's (the first turret's: the importer puts
+/// every turret slot's engine slot in the first turret's ControlledWeaponSlots, and the slot turrets are not the old interface's,
+/// E254's decision 2). STAND-IN (E0, decisions 1-3): the angle's base. Ours is from the body's facing (NaturalTurretAngle in it); the
+/// bone's rest place tells which the model wants: its direction from the pivot within 90 degrees of the natural angle = modelled
+/// at its natural angle = turned by the angle less the natural; else by the angle. GGC_RA3_SLOT_TURRET_FIREPOINT_OLD=1: as before
+static void ra3SlotFirePoint( const Object *launcher, WeaponSlotType wslot, const Coord3D &pivot, const Matrix3D &bone, Real &angle, Real &pitch )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_TURRET_FIREPOINT_OLD");
+	const AIUpdateInterface *ai = launcher->getAIUpdateInterface();
+	Real a = 0.0f, p = 0.0f, natural = 0.0f;
+	if (ai == nullptr || (old != nullptr && old[0] == '1') || !ai->ra3SlotTurretAngles( wslot, &a, &p, &natural ))
+		return;
+	const Real dx = bone.Get_X_Translation() - pivot.x, dy = bone.Get_Y_Translation() - pivot.y;
+	Bool atNatural = FALSE;
+	if (natural != 0.0f && dx * dx + dy * dy > 0.0001f)
+	{
+		Real d = (Real)atan2( dy, dx ) - natural;
+		while (d > PI)
+			d -= 2.0f * PI;
+		while (d <= -PI)
+			d += 2.0f * PI;
+		atNatural = fabs( d ) < PI / 2.0f;
+	}
+	static const Bool s_log = getenv("GGC_RA3_SLOT_TURRET_LOG") != nullptr && getenv("GGC_RA3_SLOT_TURRET_LOG")[0] == '1';
+	if (s_log)
+		fprintf(stderr, "[slotturret] f%u %u %s: slot %d's launch bone by its slot turret: angle %.1f (natural %.1f, the bone %.1f / %.1f off the pivot: %s), pitch %.1f; the old interface's %.1f\n",
+			TheGameLogic->getFrame(), (unsigned)launcher->getID(), launcher->getTemplate()->getName().str(), (int)wslot, a * 57.29578f,
+			natural * 57.29578f, dx, dy, atNatural ? "modelled at its natural angle: less it" : "as it is", p * 57.29578f, angle * 57.29578f);
+	angle = atNatural ? a - natural : a;
+	pitch = p;
+}
+//-------------------------------------------------------------------------------------------------
 /// OpenCNC (rules 4, E148 12-04, DRW-2) GGC_RA3_LAUNCH_TURRET_OLD=1, or not rules 4: the turret turns every launch bone as before
 static Bool ra3LaunchTurretOn()
 {
@@ -5957,6 +6007,7 @@ static Bool ra3LaunchTurretOn()
 		Coord3D pivot = {0.0f, 0.0f, 0.0f};
 		if (draw->ra3LaunchTurretPivot(wslot, &pivot) == 1)
 		{
+			ra3SlotFirePoint( launcher, wslot, pivot, attachTransform, turretAngle, turretPitch );	// (E267 12-16, FIREPOINT: R52A-25)
 			Matrix3D turn(true);
 			turn.Translate( pivot.x, pivot.y, pivot.z );
 			turn.In_Place_Pre_Rotate_Y(-turretPitch);

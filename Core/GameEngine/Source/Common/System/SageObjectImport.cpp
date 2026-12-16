@@ -6055,6 +6055,34 @@ static void ra3SlotOfLine(std::string &weaponSet, const char *slot, uint32_t id,
 	weaponSet += std::string("    RA3SlotOf = ") + slot + " " + std::to_string(id) + (turretSlot ? " TURRET\n" : " HARDPOINT\n");
 }
 
+/// OpenCNC (rules 4 in use, E267 12-16, the fifth cycle's no. 3 "the slot turrets") a turret block's lines from the turret's own
+/// TurretAITargetChooserData (TurretAIData; each read under rules 4 only: lines of a block, no module more, so rules 3's objects are
+/// as they were): RA3AcquireDynamicOutOfRange (CanAcquireDynamicIfAssignedOutOfRange, the XSD's default false; 35 turret slots of
+/// the SDK's data have it, rd/survey_dynoor_ra3.txt), RA3ActiveWhenPerformingSpecialAbility (default false; the Aircraft Carrier's
+/// alone), RA3TurretIdleScanDelay (IdleScanDelay in seconds, the default 0.8 as the unit's), RA3TurretVisionMultiplier
+/// (max(1, each ObjectVisionRange's Range), as the unit's RA3VisionScanMultiplier; written above 1 only. Audit rule 4: the data's
+/// one turret chooser with an ObjectVisionRange is JapanBaseDefense's, Range 100, and it has no
+/// CanAcquireDynamicIfAssignedOutOfRange: no reader of it today). No chooser: no line (TurretAIData's -1: no look of its own).
+/// Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3TurretChooserLines(std::string &turret, const TokenObject &chooser)
+{
+	if (!chooser.valid())
+		return;
+	if (chooser.getBool("CanAcquireDynamicIfAssignedOutOfRange"))
+		turret += "      RA3AcquireDynamicOutOfRange = Yes\n";
+	if (chooser.getBool("ActiveWhenPerformingSpecialAbility"))
+		turret += "      RA3ActiveWhenPerformingSpecialAbility = Yes\n";
+	turret += "      RA3TurretIdleScanDelay = " + num(chooser.getFloat("IdleScanDelay", 0.8f)) + "\n";
+	float multiple = 1.0f;
+	for (const TokenObject &r : chooser.list("ObjectVisionRange"))
+		multiple = std::max(multiple, r.getFloat("Range", 1.0f));
+	if (multiple > 1.0f)
+		turret += "      RA3TurretVisionMultiplier = " + num(multiple) + "\n";
+}
+
 /// OpenCNC (rules 4 in use, E254 12-14, TURRET_ARC_PICK: R51E-84, 80E250 reads the turret chooser's +0x2A CanPickTargetsOutOfTurretAngle, E2;
 /// the XSD's default false, the data sets it nowhere) a turret block's RA3CanPickTargetsOutOfTurretAngle line (TurretAIData m_ra3PickOutOfArc)
 #if defined(_MSC_VER)
@@ -6067,6 +6095,7 @@ static void ra3ChooserArcLine(std::string &turret, const TokenObject &ts)
 	const TokenObject chooser = ts.object("TurretAITargetChooserData");
 	if (chooser.valid() && chooser.getBool("CanPickTargetsOutOfTurretAngle"))
 		turret += "      RA3CanPickTargetsOutOfTurretAngle = Yes\n";
+	ra3TurretChooserLines(turret, chooser);	// (E267 12-16)
 }
 
 /// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) the first turret's block begun: its slot's ID noted ("M <id>", ra3SlotTurretBlocks: not
@@ -6200,6 +6229,10 @@ static void ra3RotateAimLine(std::string &s, const TokenObject &aiModule)
 	if (!aiModule.valid() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
 		return;
 	const TokenObject own = aiModule.object("UnitAITargetChooserData");
+	// OpenCNC (rules 4 in use, E267 12-16, AIM_HELD_SLOT: R52A-24, 6D93A0 returns 1 without a chooser, E2; the STAND-IN above gone)
+	// no chooser: RA3NoTargetChooser (AIUpdateModuleData; AIUpdateInterface::ra3RotateToTargetOn reads it under rules 4)
+	if (!own.valid())
+		s += "    RA3NoTargetChooser = Yes\n";
 	if (own.valid() && own.getBool("RotateToTargetWhenAiming"))
 		s += "    RA3RotateToTargetWhenAiming = Yes\n";
 }

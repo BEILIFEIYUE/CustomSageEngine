@@ -1071,6 +1071,11 @@ static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object
 //-------------------------------------------------------------------------------------------------
 static Bool ra3SlotAimPasses(const WeaponTemplateSet *set, Object *source, Int slot, const Weapon *weapon, const Object *victim)
 {
+	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": SCAN, R52A-22) a slot turret's own target's round
+	// (AIUpdateInterface::ra3FireSlotTurretsOwn): that turret's slot alone
+	if (AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
+			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != AIUpdateInterface::s_ra3OnlySlotTurret))
+		return FALSE;
 	if (set == nullptr || !TurretAI::ra3SlotTurretsOn())
 		return TRUE;
 	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))

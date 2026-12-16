@@ -1,0 +1,34 @@
+# slot_scan_enroute (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; GGC_RA3_SLOT_TURRET_DROP_OLD,
+# GGC_RA3_SLOT_TURRET_SCAN_OLD; R52TB-2 / -4, R52A-22 / -44: a turret with CanAcquireDynamicIfAssignedOutOfRange gives up an assigned
+# target beyond its owner's vision and looks for itself on its own timer: a tank sent at a far target shoots what it passes).
+# The Guardian (AlliedAntiVehicleVehicleTech1: one turret, 360, vision 200, cannon 150) "tk" ordered at a power plant 900 east; a
+# conscript-proof target, a Soviet power plant "pn", 90 north of its road at 350: passing it the turret takes it (turrettarget 1 while
+# the far one is still beyond 200) and fires (pn's health falls) while the tank drives on; within 200 of the far plant the assigned
+# one is taken back. The HEAD's (DROP =1): the turret points at the far plant all the way, pn untouched. DROP new and SCAN =1 (the
+# cal's d1): the turret has no target on the way (turrettarget 0), looks around, pn untouched.
+# The process (rule 11-3): [slotturret] "given up (835610)" at the order, "its own look takes" near pn, "in reach again: taken" near
+# the far plant. The frames with a placeholder are the calibration's. Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1.
+faction: Allied Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn tk me AlliedAntiVehicleVehicleTech1 near start 0 0 facing 0
+0: spawn pf enemy SovietPowerPlant near tk 800 0 facing 0
+0: spawn pn enemy SovietAntiVehicleVehicleTech1 near tk 350 90 facing 0
+# (the calibration: the look of its own is not for a unit holding its fire, so only the others hold theirs; a Hammer Tank
+# stands by the road, the look takes no power plant)
+0: pn stance HOLD_FIRE
+2: all stop
+every 3: report tk pf pn
+40: measure tk vs pf
+40: measure tk vs pn
+40: tk attack pf
+46: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD expect tk turrettarget = 0
+46: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD expect tk turrettarget = 1
+90: expect tk moving
+90: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect tk turrettarget = 1
+140: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect pn healthpct < 80
+140: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD expect pn healthpct = 100
+300: expect tk turrettarget = 1
+300: expect pf healthpct < 100
+300: measure tk report
+301: quit
