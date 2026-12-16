@@ -302,6 +302,9 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3CrushWhileStationary",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushWhileStationary ) },
 	{ "RA3CannotCrushTarget",	INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3CannotCrushTarget ) },
 	{ "RA3CrushAircraftWhileStationary", INI::parseBool,				nullptr, offsetof( ThingTemplate, m_ra3CrushAircraftWhileStationary ) },
+	{ "RA3ShouldSquishOnCollide", INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3ShouldSquishOnCollide ) },
+	{ "RA3DecelerateForAllCollides", INI::parseBool,					nullptr, offsetof( ThingTemplate, m_ra3DecelerateForAllCollides ) },
+	{ "RA3ExtraCrushDelay",		ThingTemplate::parseRA3ExtraCrushDelay,	nullptr, 0 },
 	{ "RA3MinCrushVelocity",	INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3MinCrushVelocity ) },
 	{ "RA3Eva",								ThingTemplate::parseRA3Eva,					nullptr, 0 },
 	{ "RA3QueueType",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3QueueType ) },
@@ -1210,6 +1213,8 @@ ThingTemplate::ThingTemplate() :
 	m_ra3CrushWhileStationary = FALSE;
 	m_ra3CannotCrushTarget = FALSE;
 	m_ra3CrushAircraftWhileStationary = FALSE;
+	m_ra3ShouldSquishOnCollide = FALSE;
+	m_ra3DecelerateForAllCollides = FALSE;
 	m_ra3MinCrushVelocity = 0.01f;	// (the XSD's default, 1 %)
 	m_ra3KindOfExtra = 0;
 	m_hasRA3KindOf = FALSE;	// (base package 2a M-09) no RA3KindOf line (yet)
@@ -1434,6 +1439,38 @@ void ThingTemplate::parseRA3ExtraCrush( INI* ini, void *instance, void * /*store
 		e.filter = filterText.c_str();
 	if (!e.conditions.empty() || e.filter.isNotEmpty())
 		self->m_ra3ExtraCrush.push_back(e);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Uprising, RU1-03, 0x006D7F40 / 0x006D7FB0): "RA3ExtraCrushDelay = <delayMs> <decelerate> | <filter...>" */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3ExtraCrushDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	RA3ExtraCrushDelay e;
+	e.delayMs = INI::scanInt(ini->getNextToken());
+	e.deceleratePct = INI::scanReal(ini->getNextToken());
+	Bool inFilter = FALSE;
+	std::string filterText;
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		if (strcmp(token, "|") == 0)
+		{
+			inFilter = TRUE;
+			continue;
+		}
+		if (inFilter)
+		{
+			if (!filterText.empty())
+				filterText += ' ';
+			filterText += token;
+		}
+	}
+	if (!filterText.empty())
+	{
+		e.filter = filterText.c_str();
+		self->m_ra3ExtraCrushDelays.push_back(e);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

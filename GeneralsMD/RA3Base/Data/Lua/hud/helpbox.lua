@@ -627,7 +627,8 @@ function helpbox.objectSpec(name, opts)
     if t.prereqMet == false and t.prerequisites and #t.prerequisites > 0 then
       spec.prereqs = {}
       for _, p in ipairs(t.prerequisites) do
-        spec.prereqs[#spec.prereqs + 1] = { text = p.displayName or p.name, met = p.met }
+        local met = p.met or (opts.producer and game.hasUpgrade and game.hasUpgrade(opts.producer, p.name) == true) or false
+        spec.prereqs[#spec.prereqs + 1] = { text = p.displayName or str(p.key) or p.name, met = met }
       end
     else
       spec.cost = opts.cost or t.cost or 0

@@ -2255,8 +2255,9 @@ public:
 	Real m_radius = 0;
 	Real m_arc = 360;
 	UnsignedInt m_duration = 0;    ///< logic frames
-	Int m_type = -1;               ///< DisabledType (EMP, PARALYZED, UNMANNED, HELD); -1 none
-	Int m_remove = -1;             ///< the DisabledType it ends instead
+	static const Int kTypeTemporarilyBusy = -2;
+	Int m_type = -1;               ///< DisabledType (EMP, PARALYZED, UNMANNED, HELD), kTypeTemporarilyBusy (-2), or -1 none
+	Int m_remove = -1;             ///< the DisabledType (or kTypeTemporarilyBusy) it ends instead
 	const FXList *m_fx = nullptr;  ///< on each one it paralyses
 	WeaponObjectFilter m_filter;
 	Int m_ra3DurationFrames = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES) RA3DurationFrames: trunc(15 x s) (7CFA60); -1 none
@@ -2272,6 +2273,11 @@ public:
 	{
 		const char *token = ini->getNextToken();
 		Int bit = -1;
+		if (stricmp(token, "TEMPORARILY_BUSY") == 0)
+		{
+			*static_cast<Int *>(store) = kTypeTemporarilyBusy;
+			return;
+		}
 		if (stricmp(token, "NONE") != 0)
 		{
 			bit = DisabledMaskType::getSingleBitFromName(token);
@@ -2314,8 +2320,27 @@ public:
 		{
 			if (victim->isEffectivelyDead())
 				return;
-			if (m_remove >= 0 && victim->isDisabledByType((DisabledType)m_remove))
+			if (m_remove == kTypeTemporarilyBusy)
+			{
+				if (AIUpdateInterface *ai = victim->getAI())
+					ai->ra3ClearFreeze();
+			}
+			else if (m_remove >= 0 && victim->isDisabledByType((DisabledType)m_remove))
 				victim->clearDisabled((DisabledType)m_remove);
+			if (m_type == kTypeTemporarilyBusy)
+			{
+				const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+				const char *busyOld = GGC_LOGIC_ENV("GGC_RAU_PARALYZE_BUSY_OLD");
+				if (!(compatOld && compatOld[0] == '1') && !(busyOld && busyOld[0] == '1') && ra3Duration() > 0)
+				{
+					const UnsignedInt until = TheGameLogic->getFrame() + ra3Duration();
+					if (AIUpdateInterface *ai = victim->getAI())
+						ai->ra3StartFreeze(until);
+					if (m_fx)
+						FXList::doFXObj(m_fx, victim);
+				}
+				return;
+			}
 			if (m_type == DISABLED_UNMANNED && m_duration == 0)
 			{
 				// (R5.9) the pilot sniped (Natasha's pilot snipe): for good, the vehicle empty and neutral, as the

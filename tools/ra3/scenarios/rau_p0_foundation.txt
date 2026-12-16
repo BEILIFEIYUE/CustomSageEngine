@@ -1,0 +1,28 @@
+# rau_p0_foundation (2026-12-16; RU1-03 / RU1-04 / RU1-05 / RU1-06, E2: 0x7E93E0, 0x6D7F40, 0x7FAD50, 0x70BD70, 0x7BF280).
+# Uprising Phase 0 foundation checks on map_mp_2_feasel1_ep1:
+# 1. Vehicle-on-vehicle crush uses vehicle-style crush delay (1.5 s = 22 frames, 0x7E93E0 KINDOF_VEHICLE + 0x6D7F40) under GGC_RAU_CRUSH_SCHEMA_OLD=0;
+# 2. Grinder collision weapon imports ParalyzeType=TEMPORARILY_BUSY without warning under GGC_RAU_PARALYZE_BUSY_OLD=0;
+# 3. Future Tank X-1 neutron weapon deals NEUTRON damage against structures (not 0% RADIATION).
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn apoc me SovietAntiVehicleVehicleTech3 near start -100 -100 facing 0
+0: spawn vic enemy SovietAntiVehicleVehicleTech1 near apoc 55 0 facing 180
+0: spawn ft me AlliedFutureTank near start -100 -240 facing 0
+0: spawn pp enemy SovietPowerPlant near ft 160 0 facing 180
+0: apoc stance HOLD_FIRE
+0: vic stance HOLD_FIRE
+3: vic stop
+5: apoc move near apoc 180 0
+5: ft attack pp
+# At frame 19 apoc has contacted vic (~frame 13) but 22-frame vehicle crush delay has not elapsed yet under new schema;
+# under old schema (GGC_RAU_CRUSH_SCHEMA_OLD=1), vic was crushed on contact (not vehicle-style) and is already dead.
+19: report apoc vic ft pp
+19: ifr4new GGC_RAU_CRUSH_SCHEMA_OLD expect vic alive
+19: ifr4old GGC_RAU_CRUSH_SCHEMA_OLD expect vic dead
+60: report apoc vic ft pp
+60: expect vic dead
+60: expect pp health < 1000
+105: quit

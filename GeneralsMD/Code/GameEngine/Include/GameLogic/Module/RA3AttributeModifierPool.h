@@ -102,7 +102,9 @@ public:
 		RESIST_EMP = 30,	///< (rules 4, E92 11-30, AM-12; 7CFA60) over 0: an EMP does not disable it (ParalyzeEffect)
 		AREA_OF_EFFECT = 32,	///< (rules 4, IDA round 30 C 30.4.1: 6F9F60's Float_foldMods(32); the number by the schema's order, E0) a blast's radius
 		BROADCAST_RANGE = 34,	///< (rules 4, E92 11-30, AM-11; 6F2800) times its invisibility field's radius (RA3InvisibilityBroadcastUpdate)
-		COLLISION_GEOMETRY_SIZE_MULT = 33	///< (R10.18) the Shrink ray's 50%: drawn that size (RA3ModelDraw)
+		COLLISION_GEOMETRY_SIZE_MULT = 33,	///< (R10.18) the Shrink ray's 50%: drawn that size (RA3ModelDraw)
+		SPECIAL_ABILITY_RANGE = 35,	///< (Uprising, RU1-18) SPECIAL_ABILTY_RANGE
+		RADIATION_ARMOR = 36	///< (Uprising, RU1-05 / RU1-18, 0x0070BD70) overrides DAMAGE_RADIATION armor scalar
 	};
 
 	RA3AttributeModifierPool( Thing *thing, const ModuleData *moduleData );

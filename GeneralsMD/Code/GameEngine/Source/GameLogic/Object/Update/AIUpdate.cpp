@@ -6156,6 +6156,14 @@ Bool AIUpdateInterface::ra3FrozenNow() const
 }
 
 //-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3ClearFreeze()
+{
+	m_ra3FreezeUntil = 0;
+	m_ra3FreezeAtFrom = 0;
+	m_ra3FreezeAtUntil = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (the BUSY package, B3) see AIUpdate.h */
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::ra3GiveKeptCommand()

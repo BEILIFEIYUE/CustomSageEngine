@@ -659,8 +659,18 @@ public:
 	/// (round 25 C c1, round 26 C 8 (c) c1') its CrusherInfo's CrushWeapon (nullptr: none)
 	const WeaponTemplate *getRA3CrushWeapon() const { return m_ra3CrushWeapon; }
 	Bool getRA3CrushWhileStationary() const { return m_ra3CrushWhileStationary; }
+	struct RA3ExtraCrushDelay
+	{
+		Int delayMs;
+		Real deceleratePct;
+		AsciiString filter;
+	};
+	const std::vector<RA3ExtraCrushDelay> &getRA3ExtraCrushDelays() const { return m_ra3ExtraCrushDelays; }
+	static void parseRA3ExtraCrushDelay( INI* ini, void *instance, void *store, const void* userData );
 	Bool getRA3CannotCrushTarget() const { return m_ra3CannotCrushTarget; }
 	Bool getRA3CrushAircraftWhileStationary() const { return m_ra3CrushAircraftWhileStationary; }
+	Bool getRA3ShouldSquishOnCollide() const { return m_ra3ShouldSquishOnCollide; }
+	Bool getRA3DecelerateForAllCollides() const { return m_ra3DecelerateForAllCollides; }
 	Real getRA3MinCrushVelocity() const { return m_ra3MinCrushVelocity; }
 	/// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): the EvaEvents by their type
 	/// (dieOwner, damagedOwner, productionStarted...; a type may have several). "RA3Eva = <type> <EvaEvent>"
@@ -941,8 +951,11 @@ private:
 	Bool m_ra3CrushAllies;			///< OpenCNC (Red Alert 3): getRA3CrushAllies
 	const WeaponTemplate *m_ra3CrushWeapon;	///< OpenCNC (Red Alert 3): getRA3CrushWeapon
 	Bool m_ra3CrushWhileStationary;	///< OpenCNC (Red Alert 3): getRA3CrushWhileStationary
+	std::vector<RA3ExtraCrushDelay> m_ra3ExtraCrushDelays;	///< OpenCNC (Uprising, RU1-03): getRA3ExtraCrushDelays
 	Bool m_ra3CannotCrushTarget;	///< OpenCNC (Uprising): getRA3CannotCrushTarget
 	Bool m_ra3CrushAircraftWhileStationary;	///< OpenCNC (Uprising): getRA3CrushAircraftWhileStationary
+	Bool m_ra3ShouldSquishOnCollide;	///< OpenCNC (Uprising, RU1-03): getRA3ShouldSquishOnCollide
+	Bool m_ra3DecelerateForAllCollides;	///< OpenCNC (Uprising, RU1-03): getRA3DecelerateForAllCollides
 	Real m_ra3MinCrushVelocity;		///< OpenCNC (Red Alert 3): getRA3MinCrushVelocity
 	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva
 	AsciiString m_ra3QueueType;		///< OpenCNC (Red Alert 3): getRA3QueueType

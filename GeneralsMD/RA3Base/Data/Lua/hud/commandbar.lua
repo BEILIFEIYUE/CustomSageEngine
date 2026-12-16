@@ -669,7 +669,7 @@ local function help(slot)
   if cmd.kind == "upgrade" then
     spec = helpbox.upgradeSpec(cmd)
   else
-    spec = helpbox.objectSpec(cmd.name, { build = true, cost = cmd.cost })
+    spec = helpbox.objectSpec(cmd.name, { build = true, cost = cmd.cost, producer = slot.view and slot.view.producer })
   end
   if spec then
     local site = slot.view.list and slot.view.list.alive and slot.view.list:child("buttonHelpSite")

@@ -729,6 +729,7 @@ private:
 	void ra3BeamSpecialAbilityModule(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &weaponFireAbilities);
 	void ra3UnitUnpackLines(std::string &behaviors, const TokenObject &m);
 	void ra3ToggleUprisingStateToken(std::string &state, const TokenObject &ts);
+	void rauCrusherInfoExtraLines(std::string &s, const TokenObject &ci, bool &wroteCrushDelay, bool &wroteCrushDir);
 };
 
 // (R5.7) an UpgradeTemplate the object's modules wait for (TriggeredBy) or a veterancy level gives, as an engine
@@ -1929,6 +1930,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 					return "PARALYZED";
 				if (strcmp(t, "TEMPORARILY_BUSY") == 0)
 				{
+					const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+					const char *busyOld = GGC_LOGIC_ENV("GGC_RAU_PARALYZE_BUSY_OLD");
+					if (isUprisingData() && !(compatOld && compatOld[0] == '1') && !(busyOld && busyOld[0] == '1'))
+						return "TEMPORARILY_BUSY";
 					res.notes.push_back(std::string(w.name) + ": ParalyzeNugget " + field + " TEMPORARILY_BUSY (not yet: NONE)");
 					return "NONE";
 				}
@@ -5339,10 +5344,11 @@ static void ra3MagneticEffectLines(std::string &behaviors, const TokenObject &m)
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-static void rauCrusherInfoExtraLines(std::string &s, const TokenObject &ci, bool &wroteCrushDelay, bool &wroteCrushDir)
+void Importer::rauCrusherInfoExtraLines(std::string &s, const TokenObject &ci, bool &wroteCrushDelay, bool &wroteCrushDir)
 {
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 	const char *old = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
-	if (!ci.valid() || (old && old[0] == '1'))
+	if (!isUprisingData() || !ci.valid() || (compatOld && compatOld[0] == '1') || (old && old[0] == '1'))
 		return;
 	if (ci.has("DefaultCrushKillDelay"))
 	{
@@ -5358,6 +5364,19 @@ static void rauCrusherInfoExtraLines(std::string &s, const TokenObject &ci, bool
 		s += "  RA3CannotCrushTarget = Yes\n";
 	if (ci.getBool("CrushAircraftWhileStationary", false))
 		s += "  RA3CrushAircraftWhileStationary = Yes\n";
+	if (ci.getBool("ShouldSquishOnCollide", false))
+		s += "  RA3ShouldSquishOnCollide = Yes\n";
+	if (ci.getBool("DecelerateForAllCollides", false))
+		s += "  RA3DecelerateForAllCollides = Yes\n";
+	for (const TokenObject &ed : ci.list("ExtraCrushKillDelays"))
+	{
+		const TokenObject edf = ed.object("ObjectFilter");
+		if (!edf.valid())
+			continue;
+		const int delayMs = (int)roundf(ed.getFloat("CrushKillDelay", 0.0f) * 1000);
+		const float decel = ed.getFloat("CrushDecelerationPercent", -1.0f);
+		s += "  RA3ExtraCrushDelay = " + std::to_string(delayMs) + " " + num(decel) + " | " + objectFilter(edf) + "\n";
+	}
 }
 
 /// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6 / R44C-10; 6E3490 / 72C4F0, E1) a Red Alert 3 or Uprising GameObject's
@@ -7445,7 +7464,10 @@ std::string Importer::object(const Asset &go)
 				s += "  RA3CrushKillDelay = " + std::to_string((int)roundf(m.getFloat("CrushKillDelay", 0.5f) * 1000)) + "\n";
 			if (!wroteCrushDir || m.has("UseDirectionCheck"))
 				s += std::string("  RA3CrushDirectionCheck = ") + (m.getBool("UseDirectionCheck", true) ? "Yes" : "No") + "\n";
-			s += std::string("  RA3VehicleStyleCrush = ") + (m.getBool("UseVehicleStyleCrush", false) ? "Yes" : "No") + "\n";
+			const char *compatOldSq = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+			const char *crushOldSq = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
+			const bool rauVehStyle = isUprisingData() && !(crushOldSq && crushOldSq[0] == '1') && !(compatOldSq && compatOldSq[0] == '1') && !m.has("UseVehicleStyleCrush");
+			s += std::string("  RA3VehicleStyleCrush = ") + ((rauVehStyle ? vehicle : m.getBool("UseVehicleStyleCrush", false)) ? "Yes" : "No") + "\n";
 			// (round 24 C 24.6.2) AllowAllyCrush (+18): its allies may crush it (the walls)
 			if (m.getBool("AllowAllyCrush", false))
 				s += "  RA3AllowAllyCrush = Yes\n";
@@ -9780,8 +9802,12 @@ std::string Importer::object(const Asset &go)
 			// (R6.10 (2)) the trail it leaves where it goes, hurting what is on it (the Irradiate Target power's dealer):
 			// RA3LineSegmentDamageUpdate. Not yet: its particle system along the trail (FXParticleSystemTemplate)
 			behaviors += "  Behavior = RA3LineSegmentDamageUpdate ModuleTag_RA3LineSegment\n";
+			const char *lsCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+			const char *lsOldTop = GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD");
+			const bool rauLineSeg = isUprisingData() && !(lsCompatOld && lsCompatOld[0] == '1') && !(lsOldTop && lsOldTop[0] == '1');
 			behaviors += "    NodeLifetime = " + ra3TruncatedMs(m.getFloat("NodeLifetime", 0)) + "\n";
-			behaviors += "    DamageInterval = " + num(roundf(m.getFloat("DamageInterval", 0) * 1000)) + "\n";
+			behaviors += "    DamageInterval = " + (rauLineSeg ? ra3TruncatedMs(m.getFloat("DamageInterval", 0))
+			                                                   : num(roundf(m.getFloat("DamageInterval", 0) * 1000))) + "\n";
 			behaviors += "    Distance = " + num(m.getFloat("Distance", 0)) + "\n";
 			float damage = m.getFloat("Damage", 0);
 			int dtype = m.getInt("DamageType"), death = m.getInt("DeathType");

@@ -893,6 +893,7 @@ public:
 	/// (the original: DISABLED TEMPORARILY_BUSY till the frame until; ours: no disabled bit, a deadline that keeps commands
 	/// as the original keeps a disabled unit's, 787500 / 6EFEA0, and runs the kept one at the end)
 	void ra3StartFreeze( UnsignedInt until );
+	void ra3ClearFreeze();
 	Bool ra3FrozenNow() const;
 	/// (rules 4, result-A package 2 A; R40A-2 / R41B-1, E1 + E2: 7BDF60) a HoldDuringReload weapon's reload: frozen from the
 	/// frame from (its shot's Fire over: update() begins it, as ra3StartFreeze(until) then; ra3FrozenNow counts it from

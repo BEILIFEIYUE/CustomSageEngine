@@ -84,6 +84,14 @@ inline bool isRedAlert3Family()
 {
 	return isRedAlert3Family(currentGame());
 }
+inline bool isUprisingData(Game g)
+{
+	return g == Game::Uprising;
+}
+inline bool isUprisingData()
+{
+	return currentGame() == Game::Uprising;
+}
 
 inline unsigned gameIndex()
 {

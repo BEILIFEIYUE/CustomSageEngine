@@ -431,7 +431,14 @@ Real ActiveBody::ra3ArmorStep( const DamageInfoInput &in, Bool estimate ) const
 		static const Int s_ironCurtain = RA3WeaponStatuses::statusIndex( "UNDER_IRON_CURTAIN" );
 		if ( pool && pool->has( RA3AttributeModifierPool::INVULNERABLE ) && RA3WeaponStatuses::isOn( obj, s_ironCurtain ) )
 			x = 0.0001f;
-		x = m_curArmor.adjustDamage( in.m_damageType, x );
+		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *rauRadOld = GGC_LOGIC_ENV("GGC_RAU_RADIATION_ARMOR_OLD");
+		Real radArmor = 1.0f;
+		if ( in.m_damageType == DAMAGE_RADIATION && !(rauCompatOld && rauCompatOld[0] == '1') && !(rauRadOld && rauRadOld[0] == '1')
+		     && pool && pool->fold( RA3AttributeModifierPool::RADIATION_ARMOR, radArmor ) )
+			x = ( radArmor == 0.0f ? 0.0001f : radArmor ) * x;
+		else
+			x = m_curArmor.adjustDamage( in.m_damageType, x );
 		Real armor = 1.0f;
 		if ( !estimate && in.m_damageType != DAMAGE_RA3_FORCE && pool && pool->fold( RA3AttributeModifierPool::ARMOR, armor ) )
 			x = ( armor == 0.0f ? 0.0001f : armor ) * x;

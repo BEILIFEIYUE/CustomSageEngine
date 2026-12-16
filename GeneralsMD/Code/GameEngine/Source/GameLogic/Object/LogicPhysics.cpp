@@ -226,8 +226,8 @@ UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim)
 {
 	if (crusher != nullptr && RA3WeaponStatuses::isOn(crusher, "NO_SQUISHCOLLIDE_DELAY"))
 		return 1;
-	// (2026-11-08) the victim's CrushKillDelay (its SquishCollide's); none: BaseVehicle's 1.5 s, the stand-in
-	const Int ms = victim != nullptr && !squishDataOld() ? victim->getTemplate()->getRA3CrushKillDelayMs() : -1;
+	// (2026-11-08) the victim's CrushKillDelay (its SquishCollide's, or Uprising's CrusherInfo ExtraCrushKillDelays / DefaultCrushKillDelay: 0x006D7F40)
+	const Int ms = victim != nullptr && !squishDataOld() ? victim->getRA3CrushKillDelayMsAgainst(crusher) : -1;
 	// (round 24 C 24.6.3, E1: 4D45D0 truncates: frames a second x seconds, to an int; 1.5 s = 22.5 -> 22)
 	const Bool truncOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_TRUNC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_TRUNC_OLD")[0] == '1';
 	if (!truncOld)
