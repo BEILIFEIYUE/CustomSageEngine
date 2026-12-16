@@ -6047,6 +6047,151 @@ Int AIUpdateInterface::ra3SyncTarget( ObjectID &id, Coord3D &pos ) const
 	return 0;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 "the target and the PreFire": PREFIRE_CMD_CLEAR) see AIUpdate.h. R52TB-14 (t52a,
+	E3: 35 scans by three rules): a command clears the record's assigned target (+0x28) and its own (+0x24), not the timer (+0x18); with
+	no target a scan every 13 frames (0.8 s); with a target the timer runs on and no scan; while an attack command holds (7FE520 false)
+	it stands still. R52TB-15: the same frame's scan finds the same target -> the PreFire goes on (35926 -> 35928); no scan, or another
+	target -> 75A070 ends it that frame (35860 -> 35862). Ours: one victim for the command and the chooser, kept or not by the command's
+	state; so the command itself is taken as the clearing, and the scan is tried here without moving the timer (the states' own looks
+	keep their frames; STAND-IN: the record's own target is not written here). Not noted: the AI's own commands (source 2: the idle's
+	11, the stance's 5, the computer player's), a module's order, an ability's button (96's entry writes its own target:
+	ABILITY_REACQUIRE), a command kept and not run (77 / 93 / frozen / disabled) and a repeated one dropped (6EFC50): they return
+	before this. STAND-INS: the timer standing still under an attack command is counted here only (ra3ScanMayRun leaves 7FE520's
+	ordered-victim test out: the real timer runs on), and only for a PreFire at that command's object; the notes are not saved; a
+	command given after its AI update of the frame is judged by the next frame's step (E221-IDA-4 answered: the E221-PA-TARGET
+	STAND-IN "an order clearing the target is not followed" gone with this switch's new way) */
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3NoteOrder( const AICommandParms *parms )
+{
+	if ( parms == nullptr || parms->m_cmdSource == CMD_FROM_AI || !Weapon::ra3PreFireCmdClearOn() || RA3Orders::givingModuleOrder() ||
+		 !RA3StateMachine::usedFor( getObject() ) )
+		return;
+	if ( parms->m_cmd == AICMD_COMMANDBUTTON || parms->m_cmd == AICMD_COMMANDBUTTON_POS || parms->m_cmd == AICMD_COMMANDBUTTON_OBJ )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool atObject = ( parms->m_cmd == AICMD_ATTACK_OBJECT || parms->m_cmd == AICMD_FORCE_ATTACK_OBJECT ) && parms->m_obj != nullptr;
+	RA3OrderClear &oc = m_ra3Oc;
+	oc.clearAt = now;
+	oc.attack = atObject || parms->m_cmd == AICMD_ATTACK_OBJECT || parms->m_cmd == AICMD_FORCE_ATTACK_OBJECT ||
+		parms->m_cmd == AICMD_ATTACK_POSITION || parms->m_cmd == AICMD_ATTACK_TEAM || parms->m_cmd == AICMD_ATTACK_AREA;
+	oc.object = atObject ? parms->m_obj->getID() : INVALID_ID;
+	oc.timer = ra3ScanTimerOn();
+	oc.setUp = m_ra3IdleFrames != ~0u;
+	oc.moodWas = m_nextMoodCheckTime;
+	oc.frozenWas = m_ra3FrozenSince;
+	oc.prevAttackAt = oc.attackAt;
+	oc.prevAttackObject = oc.attackObject;
+	oc.scansWas = oc.scans;
+	oc.dryAt = 0;
+	oc.dryGot = INVALID_ID;
+	oc.kept = INVALID_ID;
+	oc.keptBegun = 0;
+	if ( !atObject )
+	{
+		oc.attackAt = 0;
+		oc.attackObject = INVALID_ID;
+	}
+	else if ( oc.attackAt == 0 || oc.attackObject != oc.object )
+	{
+		oc.attackAt = now;
+		oc.attackObject = oc.object;
+	}
+}
+
+Int AIUpdateInterface::ra3OrderClearedFor( ObjectID aimed, UnsignedInt begun, UnsignedInt *note )
+{
+	RA3OrderClear &oc = m_ra3Oc;
+	// (the log's: how it was judged (1 an attack command, 2 a scan since, 3 the scan tried, 4 the timer not due, 5 no scan allowed),
+	// the command's frame, the scan's due frame then, the frames the timer had stood still)
+	UnsignedInt how = 0, stoodFor = 0;
+	struct Tell { UnsignedInt *n; const RA3OrderClear &o; const UnsignedInt &h, &s; ~Tell() { if ( n ) { n[0] = h; n[1] = o.clearAt; n[2] = o.moodWas; n[3] = s; } } } tell = { note, oc, how, stoodFor };
+	if ( oc.clearAt == 0 || oc.clearAt <= begun || aimed == INVALID_ID )
+		return 0;
+	// (75A070) an attack command: the same object assigned again -> no change for the weapon; another object, or a point: the request
+	// of its own state ends the PreFire (Weapon::ra3PreFireRetarget, E221: the latch cleared, the new PreFire not before the next
+	// frame; e268xk1: ended here the new one began a frame early): not judged here
+	if ( oc.attack )
+	{
+		how = 1;
+		return oc.object == aimed ? 2 : 0;
+	}
+	if ( !oc.timer )
+		return 0;	// (no chooser's timer: not judged, as before)
+	ObjectID got = INVALID_ID;
+	if ( oc.scans != oc.scansWas )
+	{
+		// a look of the command's state has scanned since (lookRound: what it found is the victim now)
+		how = 2;
+		const Object *v = getCurrentVictim();
+		if ( v != nullptr && !v->isEffectivelyDead() )
+			got = v->getID();
+	}
+	else if ( ra3ScanMayRun() )
+	{
+		if ( !oc.setUp )
+		{
+			ra3SetUpScan();
+			oc.moodWas = m_nextMoodCheckTime;
+			oc.setUp = TRUE;
+		}
+		// (837E90: +0x18 neither added to nor scanned while 7FE520 is false) the frames the timer had stood still by the command's frame
+		UnsignedInt stood = ( oc.frozenWas != ~0u && oc.clearAt > oc.frozenWas ) ? oc.clearAt - oc.frozenWas : 0;
+		if ( oc.prevAttackAt != 0 && oc.prevAttackObject == aimed && oc.clearAt > oc.prevAttackAt && oc.clearAt - oc.prevAttackAt > stood )
+			stood = oc.clearAt - oc.prevAttackAt;
+		stoodFor = stood;
+		how = 4;
+		if ( oc.clearAt >= oc.moodWas + stood )
+		{
+			how = 3;
+			const UnsignedInt now = TheGameLogic->getFrame();
+			if ( oc.dryAt != now )
+			{
+				// 8378F0 tried: the chooser's own look, the timer's fields put back after it (the states' looks keep their frames)
+				const UnsignedInt mood = m_nextMoodCheckTime, reacq = m_ra3ReacqDue, frozen = m_ra3FrozenSince, scans = oc.scans;
+				const Bool friendly = m_ra3SympathyTarget, offset = m_randomlyOffsetMoodCheck;
+				m_nextMoodCheckTime = now;
+				m_ra3FrozenSince = ~0u;
+				const Object *found = getNextMoodTarget( TRUE, FALSE, 0.0f );
+				m_nextMoodCheckTime = mood;
+				m_ra3ReacqDue = reacq;
+				m_ra3FrozenSince = frozen;
+				m_ra3SympathyTarget = friendly;
+				m_randomlyOffsetMoodCheck = offset;
+				oc.scans = scans;
+				oc.dryAt = now;
+				oc.dryGot = found != nullptr ? found->getID() : INVALID_ID;
+			}
+			got = oc.dryGot;
+		}
+	}
+	else
+		how = 5;
+	if ( got != aimed )
+		return 1;
+	oc.kept = aimed;
+	oc.keptBegun = begun;
+	return 2;
+}
+
+Bool AIUpdateInterface::ra3OrderKeeps( ObjectID aimed, UnsignedInt begun )
+{
+	RA3OrderClear &oc = m_ra3Oc;
+	if ( aimed == INVALID_ID || oc.kept != aimed || oc.keptBegun != begun )
+		return FALSE;
+	// (837E90 -> 831810: the record's own target tested again each frame, dropped when it no longer passes: t52a 35801 / 35814, the
+	// unit walking away) STAND-IN: alive and POSSIBLE by our attack test (in range from where it is now)
+	const Object *target = TheGameLogic->findObjectByID( aimed );
+	if ( target == nullptr || target->isEffectivelyDead() ||
+		 getObject()->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, target, CMD_FROM_AI ) != ATTACKRESULT_POSSIBLE )
+	{
+		oc.kept = INVALID_ID;
+		oc.keptBegun = 0;
+		return FALSE;
+	}
+	return TRUE;
+}
+
 void AIUpdateInterface::ra3WakeNow()
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
@@ -6655,6 +6800,9 @@ void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 	// a repeated command dropped: not run, nothing changed (ra3DupDrops)
 	if (ra3DupDrops(parms))
 		return;
+	// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR: R52TB-14, 787613-787618 after 6EFC50, E3 + E1) the command
+	// is run: noted for the weapon step (ra3NoteOrder; nothing else changes here). GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1: nothing
+	ra3NoteOrder(parms);
 	// OpenCNC (rules 4, SM-18; r34 R34-45, E1: cmdsrc34.c + gs27 787500) the original's 787500 has two branches by the
 	// command's source here, after 6EFC50 and before its switch: (1) AI+0x40 set and the source not 2 (the computer):
 	// 6D9920 puts the pending root machine AI+0x40 in AI+0x3C (the old one deleted unless AI+0x50C) and calls vt+0x1AC
@@ -9324,6 +9472,7 @@ void AIUpdateInterface::ra3NoteScan()
 	m_nextMoodCheckTime = now + m_ra3IdleFrames;
 	m_ra3ReacqDue = now + m_ra3ReacqFrames;
 	m_ra3SympathyTarget = FALSE;	// (8378F0: +156 off at each scan)
+	++m_ra3Oc.scans;	// (rules 4, E268 12-16, PREFIRE_CMD_CLEAR: a scan made, for ra3OrderClearedFor; not saved, not in the CRC)
 }
 
 //-------------------------------------------------------------------------------------------------

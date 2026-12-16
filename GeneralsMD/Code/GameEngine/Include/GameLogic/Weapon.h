@@ -981,6 +981,20 @@ public:
 	/// GGC_RA3_WEAPON_CACHE_OLD not 1; ra3WeaponCacheFor: and obj a Red Alert 3 object (WeaponSet::updateWeaponSet)
 	static Bool ra3WeaponCacheOn();
 	static Bool ra3WeaponCacheFor(const Object *obj);
+	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, 7AD200 pushes every weapon of the slots each frame,
+	/// 7AD288-7AD2CB, E2; t52f 999 / t52b 1109, E3) rules 4 with WEAPON_CACHE's new way, unless GGC_RA3_PARKED_STEP_OLD=1: the parked
+	/// weapons (WeaponSet::m_ra3Cache) take the bonus changes, the reloads of all weapons and a toggle's, enter the state after their Fire
+	/// when it is due, and let their mark go at their Ready entry. Stepped only: none made that was not (E253-D3 / D6's STAND-INS gone;
+	/// "made when first needed" stays one)
+	static Bool ra3ParkedStepOn();
+	/// (E268, PARKED_STEP) the frame its shot's Fire ends, its next state not entered yet (0: none)
+	UnsignedInt ra3EnterDueFrame() const { return m_ra3EnterDue; }
+	/// (E268, PARKED_STEP) a parked weapon's ra3EnterAfterFire: no fire request is held for it (759DF0 asks the chosen weapon only)
+	static void ra3ParkedEnter(Weapon *w, const Object *owner);
+	/// (E268, PARKED_STEP; 75A460, E2) a parked weapon with a mark, its Ready entered since the mark (its CoolDown / Reload over by now,
+	/// no Fire's end pending, no PreFire): the mark let go unless its owner is MAGNETIZED (it has no target: 75A460's IN_SHIELD_SPHERE
+	/// test none). STAND-IN: looked at when its weapon set changes and at the parked weapons' enter step, the status read then
+	void ra3ParkedReadyMark(const Object *owner);
 	/// (E253, WEAPON_CACHE) its engine slot now (a kept weapon taken back into another slot of its set: WeaponSet::ra3Reuse)
 	void ra3SetSlot(WeaponSlotType wslot) { m_wslot = wslot; }
 	/// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_MARK_WEAPON: R51-72 = R51C-72-1..3, E2; E242-D1) RA3MagneticEffectUpdate::
@@ -1139,6 +1153,10 @@ public:
 	/// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT: R49B-11 / R49-15 (4) 6F9100, E1 + E2; R50TA-2 t50a f-4, R50T-22 t50e R-c, E3) rules
 	/// 4 unless GGC_RA3_PREFIRE_ABORT_OLD=1
 	static Bool ra3PreFireAbortOn();
+	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR: R52TB-14 / -15, E3 + E1) rules 4 with PREFIRE_ABORT's new
+	/// way, unless GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1: a command that clears the AI's target ends the weapon set's own PreFire at an object
+	/// in its frame, unless the chooser's scan gives the same object back (AIUpdateInterface::ra3OrderClearedFor; ra3PreFireStep)
+	static Bool ra3PreFireCmdClearOn();
 	/// (E221, PREFIRE_ABORT) a request noted (ra3NoteRequest) in frame f (the last two kept: m_ra3RequestFrame, m_ra3RequestBefore)
 	Bool ra3RequestedAt( UnsignedInt f ) const;
 	/// (E221, PREFIRE_ABORT) a PreFire of more than 0 frames begun and neither fired nor ended (Red Alert 3's times)

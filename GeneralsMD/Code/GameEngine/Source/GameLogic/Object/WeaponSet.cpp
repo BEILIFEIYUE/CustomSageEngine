@@ -527,6 +527,12 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 		// weapons leaving their slots (another template there now, or none) parked first, so that any slot of the new set finds them
 		// (ra3Reuse); the old weapons never deleted. GGC_RA3_WEAPON_CACHE_OLD=1: none parked, all new below, the old ones deleted, as before
 		const Bool ra3Cache = Weapon::ra3WeaponCacheFor(obj);
+		// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28; 75A460, E2) the weapons parked before this change:
+		// each one's Ready entry since its mark lets the mark go, before one of them is taken back (Weapon::ra3ParkedReadyMark; E253-D6's
+		// STAND-IN gone). GGC_RA3_PARKED_STEP_OLD=1: the mark stays till it is back and fires, as before
+		if (ra3Cache && Weapon::ra3ParkedStepOn())
+			for (Weapon *ra3W : m_ra3Cache)
+				ra3W->ra3ParkedReadyMark(obj);
 		if (ra3Cache)
 			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
 				if (m_weapons[k] != nullptr && m_weapons[k]->getTemplate() != set->getNth((WeaponSlotType)k))
@@ -1033,6 +1039,53 @@ void WeaponSet::ra3ClearMarks(ObjectID armor)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28 = R52-46, 7AD288-7AD2CB, E2 + E3) WeaponSet.h
+void WeaponSet::ra3ParkedStep(const Object *obj)
+{
+	if (obj == nullptr || !Weapon::ra3ParkedStepOn())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Weapon *w : m_ra3Cache)
+	{
+		if (w->ra3EnterDueFrame() != 0 && now >= w->ra3EnterDueFrame())
+		{
+			Weapon::ra3ParkedEnter(w, obj);
+			ra3CacheNote(obj, w, "parked, its Fire over: stepped");
+		}
+		w->ra3ParkedReadyMark(obj);
+	}
+}
+
+UnsignedInt WeaponSet::ra3ParkedEnterPending() const
+{
+	UnsignedInt soonest = 0;
+	if (Weapon::ra3ParkedStepOn())
+		for (const Weapon *w : m_ra3Cache)
+			if (w->ra3EnterDueFrame() != 0 && (soonest == 0 || w->ra3EnterDueFrame() < soonest))
+				soonest = w->ra3EnterDueFrame();
+	return soonest;
+}
+
+Weapon *WeaponSet::ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken)
+{
+	if (!Weapon::ra3ParkedStepOn())
+		return nullptr;
+	for (Weapon *w : m_ra3Cache)
+	{
+		if (!(w->getName() == name))
+			continue;
+		Bool had = FALSE;
+		for (const Weapon *t : taken)
+			had = had || t == w;
+		if (had)
+			continue;
+		taken.push_back(w);
+		return w;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool WeaponSet::ra3ReachOld()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_REACH_OLD") && GGC_LOGIC_ENV("GGC_RA3_REACH_OLD")[0] == '1';
@@ -1184,6 +1237,11 @@ void WeaponSet::weaponSetOnWeaponBonusChange(const Object *source)
 			weapon->onWeaponBonusChange(source);
 		}
 	}
+	// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, E2 + E3) the parked weapons too (E253-D3's STAND-IN
+	// gone). GGC_RA3_PARKED_STEP_OLD=1: the slots' only, as before
+	if (Weapon::ra3ParkedStepOn())
+		for (Weapon *ra3W : m_ra3Cache)
+			ra3W->onWeaponBonusChange(source);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1787,6 +1845,15 @@ void WeaponSet::reloadAllAmmo(const Object *obj, Bool now)
 				weapon->reloadAmmo(obj);
 		}
 	}
+	// OpenCNC (rules 4, E268 12-16, PARKED_STEP: R52TB-28) the parked weapons too. GGC_RA3_PARKED_STEP_OLD=1: the slots' only, as before
+	if (Weapon::ra3ParkedStepOn())
+		for (Weapon *ra3W : m_ra3Cache)
+		{
+			if (now)
+				ra3W->loadAmmoNow(obj);
+			else
+				ra3W->reloadAmmo(obj);
+		}
 }
 
 //-------------------------------------------------------------------------------------------------

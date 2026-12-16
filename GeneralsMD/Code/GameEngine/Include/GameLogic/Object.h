@@ -517,6 +517,11 @@ public:
 	/// (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0, R51C-72-3, E2 + E1) every weapon of its slots, the parked too, marked for
 	/// armor (its owner's id): the mark cleared (WeaponSet::ra3ClearMarks)
 	void ra3ClearWeaponMarks(ObjectID armor) { m_weaponSet.ra3ClearMarks(armor); }
+	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28) its parked weapons' step, the first frame one's Fire
+	/// ends, the one named for a toggle's reload (WeaponSet::ra3ParkedStep / ra3ParkedEnterPending / ra3ParkedTake)
+	void ra3ParkedStep() { m_weaponSet.ra3ParkedStep(this); }
+	UnsignedInt ra3ParkedEnterPending() const { return m_weaponSet.ra3ParkedEnterPending(); }
+	Weapon *ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken) { return m_weaponSet.ra3ParkedTake(name, taken); }
 	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet.getNthCommandSourceMask( wSlot ); }
 
 	// see if this current weapon set's weapons has shared reload times

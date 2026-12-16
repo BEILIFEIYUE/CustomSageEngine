@@ -3657,6 +3657,13 @@ static Bool ra3DrawEnterLog()
 		if (const Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)k))
 			if (w->m_ra3EnterDue != 0 && (soonest == 0 || w->m_ra3EnterDue < soonest))
 				soonest = w->m_ra3EnterDue;
+	// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, E2 + E3) and its parked weapons'
+	if (ra3ParkedStepOn())
+	{
+		const UnsignedInt ra3Parked = owner->ra3ParkedEnterPending();
+		if (ra3Parked != 0 && (soonest == 0 || ra3Parked < soonest))
+			soonest = ra3Parked;
+	}
 	return soonest;
 }
 
@@ -3669,10 +3676,50 @@ static Bool ra3DrawEnterLog()
 		if (Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)k))
 			if (w->m_ra3EnterDue != 0 && now >= w->m_ra3EnterDue)
 				w->ra3EnterAfterFire(owner);
+	// OpenCNC (rules 4, E268 12-16, PARKED_STEP: R52TB-28) the parked ones after the slots' (WeaponSet::ra3ParkedStep)
+	if (ra3ParkedStepOn())
+		owner->ra3ParkedStep();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28 = R52-46, r52_result_TB-cont 10) Weapon.h
+static Bool s_ra3ParkedEntering = FALSE;
+
+/*static*/ Bool Weapon::ra3ParkedStepOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PARKED_STEP_OLD");
+	return ra3WeaponCacheOn() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ void Weapon::ra3ParkedEnter(Weapon *w, const Object *owner)
+{
+	if (w == nullptr || owner == nullptr)
+		return;
+	s_ra3ParkedEntering = TRUE;
+	w->ra3EnterAfterFire(owner);
+	s_ra3ParkedEntering = FALSE;
+}
+
+void Weapon::ra3ParkedReadyMark(const Object *owner)
+{
+	if (owner == nullptr || m_ra3MarkTo == INVALID_ID || !ra3MagnetMarkWeaponOn())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3EnterDue != 0 || m_whenWeCanFireAgain <= m_ra3MarkFrame || m_whenWeCanFireAgain > now || now < m_whenPreAttackFinished)
+		return;
+	const Bool keep = RA3WeaponStatuses::isOn(owner, "MAGNETIZED");
+	if (getenv("GGC_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("GGC_RA3_MAGNET_STICKY_LOG")[0] == '1')
+		fprintf(stderr, "[magnetsticky] f%u %u %s %s: parked, Ready entered at f%u (marked f%u -> %u): %s\n", now, (unsigned)owner->getID(),
+			owner->getTemplate()->getName().str(), getName().str(), m_whenWeCanFireAgain, m_ra3MarkFrame, (unsigned)m_ra3MarkTo,
+			keep ? "kept (MAGNETIZED)" : "let go");
+	if (!keep)
+		ra3MarkSet(INVALID_ID, 0);
 }
 
 Bool Weapon::ra3RequestHeld(const Object *owner) const
 {
+	if (s_ra3ParkedEntering)	// (rules 4, E268 12-16, PARKED_STEP: a parked weapon's Fire end, Weapon::ra3ParkedEnter)
+		return FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_ra3RequestFrame != 0 && m_ra3RequestFrame + 1 >= now)
 		return TRUE;
@@ -5374,6 +5421,13 @@ void Weapon::ra3NoteLosRefused( const Object *owner ) const
 		ai->ra3WakeNow();
 }
 
+/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR: R52TB-14 / -15) Weapon.h
+Bool Weapon::ra3PreFireCmdClearOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_CMD_CLEAR_OLD");
+	return ra3PreFireAbortOn() && !(v != nullptr && v[0] == '1');
+}
+
 Bool Weapon::ra3PreFireAbortOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_ABORT_OLD");
@@ -5498,6 +5552,27 @@ void Weapon::ra3PreFireStep( Object *owner )
 			const Int kind = w->ra3AimedTargetFor( owner, victim, pos );
 			const char *why = !w->ra3RequestedAt( latch ) ? "no request" : kind == 0 ? "its target gone" :
 				w->m_ra3TargetLost ? "its target lost" : nullptr;
+			// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR: R52TB-14 / -15, t52a, E3; 837E90 / 75A070, E1) the
+			// weapon set's own PreFire at an object (kind 1; a point's, the turret's / a neutral FIRE's not: e221fk2): a command since it
+			// began cleared the AI's target, and neither an attack command at this object nor the chooser's scan (its timer due) gave it
+			// back: it ends now, no round spent (35860 -> 35862); given back: on (35926 -> 35928), with no request of its own asked
+			// while the scan's target stands. GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1: the E221-PA-TARGET STAND-IN (the order not followed)
+			if( kind == 1 && w->m_ra3PreFireBySet && ra3PreFireCmdClearOn() && ( why == nullptr || !w->ra3RequestedAt( latch ) ) )
+				if( AIUpdateInterface *ra3Ai = owner->getAI() )
+				{
+					UnsignedInt ra3Note[4] = { 0, 0, 0, 0 };
+					const Int ra3Cleared = ra3Ai->ra3OrderClearedFor( victim->getID(), begun, ra3Note );
+					if( ra3Cleared == 1 )
+						why = "its target cleared by a command, not found again";
+					if( ra3Cleared != 0 && ra3PreFireLog() )
+						fprintf(stderr, "[prefire] f%u %u %s %s: a command at f%u cleared its target %u: %s (way %u, the scan due f%u, stood %u)\n", now,
+							(unsigned)owner->getID(), owner->getTemplate()->getName().str(), w->getName().str(), ra3Note[1], (unsigned)victim->getID(),
+							ra3Cleared == 2 ? "the same one again, its PreFire goes on" : "not found again", ra3Note[0], ra3Note[2], ra3Note[3]);
+					// (837E90 wrote the record's target again: 7AD200 asks for it each frame) the scan gave it back: no request of the
+					// command's own state is needed for the rest of this PreFire (ra3OrderKeeps; till the next command)
+					if( ra3Cleared != 1 && !w->ra3RequestedAt( latch ) && ra3Ai->ra3OrderKeeps( victim->getID(), begun ) )
+						why = w->m_ra3TargetLost ? "its target lost" : nullptr;
+				}
 			if( why == nullptr && now >= finish )
 			{
 				if( w->m_ra3PreFireBySet && owner->getCurrentWeapon() == w && ( kind == 1 || kind == 2 ) )
@@ -5531,6 +5606,10 @@ void Weapon::ra3PreFireStep( Object *owner )
 			fprintf(stderr, "[losshot] f%u %u %s %s: PreFire ended (its request refused by the view at f%u)\n", now, (unsigned)owner->getID(),
 				owner->getTemplate()->getName().str(), w->getName().str(), marked);
 	}
+	// (rules 4, E268 12-16, PREFIRE_CMD_CLEAR) the command noted is judged: through with it
+	if( abortOn && ra3PreFireCmdClearOn() )
+		if( AIUpdateInterface *ra3Ai = owner->getAI() )
+			ra3Ai->ra3OrderClearDone();
 }
 
 Bool Weapon::ra3PreFirePending( const Object *owner )

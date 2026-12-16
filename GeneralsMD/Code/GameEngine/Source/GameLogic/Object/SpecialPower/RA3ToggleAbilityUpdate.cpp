@@ -845,6 +845,7 @@ void RA3ToggleAbilityUpdate::ra3ReloadAll()
 	if (ra3ReloadUnmadeOn() && !ra3Entries.empty())
 	{
 		Bool taken[WEAPONSLOT_COUNT] = {};
+		std::vector<Weapon *> ra3ParkedTaken;	// (rules 4, E268 12-16, PARKED_STEP: the parked weapons an entry has reloaded)
 		for (const AsciiString &name : ra3Entries)
 		{
 			Int slot = -1;
@@ -854,6 +855,16 @@ void RA3ToggleAbilityUpdate::ra3ReloadAll()
 				if (toggleLog())
 					fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (entry, slot %d): next shot %u\n", TheGameLogic->getFrame(),
 					  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), w->getName().str(), (int)slot, w->getPossibleNextShotFrame());
+			}
+			// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, 7AD200 keeps every weapon of the slots going;
+			// R49-25 (4): 7A8420 reloads every entry) an entry not in its weapon set now but made before and parked (WEAPON_CACHE): that
+			// weapon reloaded, its state kept (E253-D3's STAND-IN "the draw only" gone for it). GGC_RA3_PARKED_STEP_OLD=1: the draw only
+			else if (Weapon *ra3P = obj->ra3ParkedTake(name, ra3ParkedTaken))
+			{
+				ra3P->ra3ToggleReload(obj);
+				if (toggleLog())
+					fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (entry, parked): next shot %u\n", TheGameLogic->getFrame(),
+					  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), ra3P->getName().str(), ra3P->getPossibleNextShotFrame());
 			}
 			else
 				ra3UnmadeDraw(obj, name, FALSE);

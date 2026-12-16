@@ -1,0 +1,40 @@
+# parked_step (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP; diag/e268/dl/s_e268.py; GGC_RA3_PARKED_STEP_OLD; R52TB-28 = R52-46:
+# 7AD200 pushes every weapon of the slots each frame (7AD288-7AD2CB), the ones not chosen too, E2; t52f 999 / t52b 1109, E3: a weapon
+# out of use goes through its states on time).
+# weapon_cache's set-up (E253): the Multigunner IFV ifv (its ground launcher: clip 3, reload 0.5 s) attacks the Hammer tank e1 from 20;
+# the Peacekeeper pk enters right after one of the launcher's shots, so the launcher is parked (WEAPON_CACHE) with its shot's Fire not
+# over: its next state not entered.
+#  new: the parked launcher enters that state in the frame its Fire ends (the [wcache] "parked, its Fire over: stepped" line), its
+#       CoolDown / Reload runs from then: back in its slot at T_OUT it is ready as early as its own clock says;
+#  =1 (the HEAD's): parked as it was; its state entered only when it is back and stepped: its first shot after T_OUT later by the
+#       frames it was parked when it comes back before its clock is over (here it is over either way).
+# e268xk1 (logic frames = the scenario's + 3): the launcher's second shot at logic 44, pk in at 44 (the shotgun set in, the launcher
+# parked with its Fire due 48); new: "parked, its Fire over: stepped" at 48 (its next shot 48); =1: none (its next shot 49 as it was
+# parked); pk out at 93: the launcher back, ready either way (45 frames on): the shots after are the same, the CRC too: the process
+# lines are the test.
+# The process (rule 11-3): GGC_RA3_WEAPON_CACHE_LOG=1's [wcache] "parked ... " at the entry, "parked, its Fire over: stepped" in d
+# (none in o), "kept in its slot" / "taken back" at the exit.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn ifv me AlliedAntiAirVehicleTech1 near start -400 -150 facing 0
+0: spawn pk me AlliedAntiInfantryInfantry near ifv -60 0 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near ifv 130 0 facing 180
+0: everyone stance HOLD_FIRE
+5: all stop
+6: e1 stop
+every 5: report ifv pk e1
+every 1: within 20 110 report ifv
+6: expect ifv weapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
+19: measure ifv vs e1
+20: ifv attack e1
+30: pk enter ifv
+90: expect ifv weapon RA3_AAAVT1_ShotgunWeapon
+90: pk exit
+90: measure ifv report
+300: expect ifv passengers = 0
+300: expect ifv weapon RA3_AlliedAntiAirVehicleTech1MissileGroundLauncher
+300: expect ifv noweapon RA3_AAAVT1_ShotgunWeapon
+300: expect e1 healthpct < 100
+301: quit

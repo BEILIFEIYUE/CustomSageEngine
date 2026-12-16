@@ -905,6 +905,11 @@ std::string Importer::specialPower(uint32_t id)
 	// (S-A5, r35 B R35-08) usable while scrambled (Flags CAN_NOT_BE_SCRAMBLED, bit 28: SpecialPowerTemplate::ra3ScrambleBlocks)
 	if (t.flagNamed("Flags", "CAN_NOT_BE_SCRAMBLED"))
 		res.specialPowerIni += "  RA3CannotBeScrambled = Yes\n";
+	// OpenCNC (rules 4 in use, E268 12-16, the fifth cycle's no. 4 ABILITY_REACQUIRE: R52A-27, SpecialPowerTemplateFlag 26
+	// DO_NOT_REACQUIRE_TARGET, read by 7F56E0, E2; the data: the spy's and the raider transport's disguises) 96's entry writes no target
+	// (SpecialPowerTemplate::ra3DoNotReacquireTarget; RA3FsmTable.cpp RA3DoSpecialPowerState)
+	if (t.flagNamed("Flags", "DO_NOT_REACQUIRE_TARGET"))
+		res.specialPowerIni += "  RA3DoNotReacquireTarget = Yes\n";
 	if (const Asset *a = t.getRef("TimerImage"))
 		res.specialPowerIni += std::string("  RA3TimerImage = ") + a->instanceName() + "\n";
 	// (R11.2 (7)) its conditions (IDA round 5, 4.11; round 6, 6.18): its user's, not while one of PreventConditions is on,

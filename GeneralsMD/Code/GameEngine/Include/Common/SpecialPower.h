@@ -155,6 +155,9 @@ public:
 	Bool ra3ScrambleBlocks( const Object *user ) const;
 	/// (S-A5) its Flags have CAN_NOT_BE_SCRAMBLED (0x10000000: the toggles, the disguises, the jumps, the transforms ...)
 	Bool ra3CannotBeScrambled() const { return getFO()->m_ra3CannotBeScrambled; }
+	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 ABILITY_REACQUIRE: R52A-27, 7F56E0 reads the template's flag bit 26
+	/// DO_NOT_REACQUIRE_TARGET, E2; the data: the two disguises) the importer's RA3DoNotReacquireTarget: 96's entry writes no target
+	Bool ra3DoNotReacquireTarget() const { return getFO()->m_ra3DoNotReacquireTarget; }
 	/// (S-A5) GGC_RA3_SCRAMBLE_ABILITY_OLD=1: as before (the scrambled one blocked in state 96 only, every power)
 	static Bool ra3ScrambleAbilityOld();
 	/// OpenCNC (Red Alert 3, R11.2 (7)): the conditions on its target (only with Flags TARGET_NEEDS_OBJECT_STATUS, as the
@@ -233,6 +236,7 @@ private:
 	std::vector<AsciiString> m_ra3DisallowedTargetStatus;
 	const WeaponObjectFilter *m_ra3ObjectFilter;	///< OpenCNC (Red Alert 3): getRA3ObjectFilter (never freed: one per power)
 	Bool							m_ra3CannotBeScrambled;	///< OpenCNC (Red Alert 3, S-A5): ra3CannotBeScrambled
+	Bool m_ra3DoNotReacquireTarget;	///< OpenCNC (rules 4, E268 12-16, ABILITY_REACQUIRE): ra3DoNotReacquireTarget
 	std::vector<AsciiString> m_ra3DepForbiddenUpgrades;	///< OpenCNC (rules 4, MC-1 L1): ra3DepAllows
 	std::vector<AsciiString> m_ra3DepNeededUpgrades;
 	std::vector<AsciiString> m_ra3DepRequiredObjects;

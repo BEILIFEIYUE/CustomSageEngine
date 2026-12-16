@@ -8969,6 +8969,46 @@ static Bool ra3TargetLeakOn()
 	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
+/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 "the target and the PreFire": ABILITY_REACQUIRE; R52A-27 / -28, r52_result_A 10:
+/// 7F56E0 always calls 717480 with the target, none when the power has the flag bit 26 DO_NOT_REACQUIRE_TARGET (the two disguises), E2;
+/// 96's update and exit (7EEA00 / 7EEA40) clear none; after it a target the unit can attack is attacked on by 830470 (command 11 / 12,
+/// source 2; not a miner, not while disabled), one it cannot (a friend) is cleared by 837E90 -> 8317C0 -> 826310 within its 12-frame
+/// cache, E1 + E2; "attacked on" has no E3 yet) E256's ABILITY_TARGET_LEAK was right for a friend and off the original's for an enemy:
+/// with GGC_RA3_ABILITY_REACQUIRE_OLD not 1 (and ABILITY_TARGET_LEAK's new way) 96's natural end keeps the target while it is the AI's
+/// victim still, an enemy, and attackable (ra3AbilityKeepsTarget: the victim and the goal object stay, 0's idle goes on at it, as
+/// before E256), else lets it go as E256; a power with the flag writes none at the entry (ra3AbilityNoTarget). STAND-INS: a friend's
+/// target goes at 96's end, not within 12 frames of its entry (E256's, as before); the enemy test is ours (the relationship and
+/// getAbleToAttackSpecificObject for 7AE610). =1: E256's, every target let go
+static Bool ra3AbilityReacquireOn()
+{
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_REACQUIRE_OLD" );
+	return ra3TargetLeakOn() && !( v != nullptr && v[0] == '1' );
+}
+
+static Bool ra3AbilityNoTarget( UnsignedInt power )
+{
+	if ( power == 0 || !ra3AbilityReacquireOn() )
+		return FALSE;
+	const SpecialPowerTemplate *t = TheSpecialPowerStore->findSpecialPowerTemplateByID( power );
+	return t != nullptr && t->ra3DoNotReacquireTarget();
+}
+
+static Bool ra3AbilityKeepsTarget( Object *owner, Object *goal )
+{
+	if ( !ra3AbilityReacquireOn() || owner == nullptr || goal == nullptr || goal->isEffectivelyDead() || goal->isDestroyed() )
+		return FALSE;
+	const AIUpdateInterface *ai = owner->getAI();
+	if ( ai == nullptr || ai->getCurrentVictim() != goal || owner->isKindOf( KINDOF_HARVESTER ) )
+		return FALSE;
+	const Bool keeps = owner->getRelationship( goal ) == ENEMIES &&
+		owner->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, goal, CMD_FROM_AI ) != ATTACKRESULT_NOT_POSSIBLE;
+	static const bool tell = getenv( "GGC_RA3_ABILITY" ) && getenv( "GGC_RA3_ABILITY" )[0] == '1';
+	if ( tell && keeps )
+		fprintf( stderr, "[ra3ability] frame %u %s %u: 96 over: its target %u kept (an enemy it can attack)\n", TheGameLogic->getFrame(),
+			owner->getTemplate()->getName().str(), (unsigned)owner->getID(), (unsigned)goal->getID() );
+	return keeps;
+}
+
 class RA3DoSpecialPowerState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DoSpecialPowerState, "RA3DoSpecialPowerState" )
@@ -8978,7 +9018,8 @@ public:
 	{
 		m_power = (UnsignedInt)SageFsm::takeCommandArg();
 		Object *obj = getMachineOwner();
-		setAttackTarget( obj, m_power ? getMachineGoalObject() : nullptr, FALSE );
+		// OpenCNC (rules 4, E268 12-16, ABILITY_REACQUIRE: R52A-27, E2) a power with DO_NOT_REACQUIRE_TARGET: no target (ra3AbilityNoTarget)
+		setAttackTarget( obj, ( m_power && !ra3AbilityNoTarget( m_power ) ) ? getMachineGoalObject() : nullptr, FALSE );
 		return STATE_CONTINUE;
 	}
 	virtual StateReturnType update() override
@@ -8988,6 +9029,15 @@ public:
 		// machine's goal object, so its idle picks its own. STAND-INs: the original writes none (ours writes and lets go: the same after the
 		// end; during it as before); the goal object now taken as the entry's (not saved); 96 left by a command or by 7EDA50 (no power /
 		// 6 / 215) not here (the command writes its own; 7EDA50's way E0). GGC_RA3_ABILITY_TARGET_LEAK_OLD=1: kept, as before
+		// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 ABILITY_REACQUIRE: R52A-28, E1 + E2) its ability over and its target an
+		// enemy it can attack: kept (the victim and the goal object as its entry wrote them; 830470's command 11 is 0's idle here);
+		// else E256's below. GGC_RA3_ABILITY_REACQUIRE_OLD=1: E256's always
+		if ( !RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) &&
+			!RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) &&
+			ra3AbilityKeepsTarget( getMachineOwner(), getMachineGoalObject() ) )
+		{
+		}
+		else
 		if ( ra3TargetLeakOn() && !RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) &&
 			!RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) )
 		{

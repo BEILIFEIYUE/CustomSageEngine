@@ -881,6 +881,20 @@ public:
 	/// STAND-IN: the AI's for every slot): 1 its victim (id), 2 the point it attacks (attacking, no goal object), 0 none
 	Int ra3SyncTarget( ObjectID &id, Coord3D &pos ) const;
 	void ra3WakeNow();	///< (E202) its update runs the next frame it may (Weapon::ra3MarkTargetLost)
+	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 "the target and the PreFire": PREFIRE_CMD_CLEAR; R52TB-14 / -15, r52_result_TB
+	/// 5: t52a 35690-36460, E3; 837E90 / 8264F0 / 7FE520, E1) a command not the AI's own (787613-787618) clears the chooser record's two
+	/// targets and leaves its scan timer; 837E90 in the same frame scans again when the timer is due. ra3NoteOrder: the command noted as
+	/// it is run (aiDoCommand). ra3OrderClearedFor: for a weapon set's own PreFire begun in frame begun at the object aimed: 0 no such
+	/// command since, 1 its target cleared and not found again (the PreFire ends this frame, no round spent), 2 the same target again (an
+	/// attack command at it, or the timer due and the look finds it: the PreFire goes on). ra3OrderClearDone: the weapon step is through
+	/// with it. GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1, or not rules 4: nothing noted, 0
+	void ra3NoteOrder( const AICommandParms *parms );
+	Int ra3OrderClearedFor( ObjectID aimed, UnsignedInt begun, UnsignedInt *note = nullptr );
+	void ra3OrderClearDone() { m_ra3Oc.clearAt = 0; }
+	/// (E268) the scan gave aimed back for the PreFire begun in frame begun, no command since, and it is still a target the unit can
+	/// fire at from where it is (831810 tests the record's own target again each frame; STAND-IN: our attack test, in range): the
+	/// chooser's target stands for it
+	Bool ra3OrderKeeps( ObjectID aimed, UnsignedInt begun );
 	/// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9..-11, 72AD40's 717480(responder, 0), E2 + E3) the not-enemy target an
 	/// assist's stop cleared: its attack root does not take it back as the AI's target (weaponSetFire) till its next command (STAND-IN)
 	/// (E249 12-13, the third cycle's group 2 no. 20 L9: R49-16 = r49_result_B R49B-12, 72AD40 / 7FBC90, E1 + E2: an attack state takes
@@ -1341,6 +1355,29 @@ private:
 	UnsignedInt         m_ra3Firing14Until = 0;     ///< (rules 4, E154 12-05, 10D) IS_FIRING_WEAPON put on by ra3NoteFiring, off then (0: not; not saved)
 	Bool                m_ra3Firing14Owns = FALSE;  ///< (10D) it was off when ra3NoteFiring put it on (so it may take it off)
 	ObjectID            m_ra3AssistDropped = INVALID_ID;	///< (rules 4, E202 12-07, 8b-3 ASSIST_EXACT) ra3NoteAssistDropped (saved: AIUpdate 14)
+	/// OpenCNC (rules 4, E268 12-16, PREFIRE_CMD_CLEAR) ra3NoteOrder's notes. Not saved, not in the CRC: read by the weapon step of the
+	/// command's frame or the next; after a load: no command noted, no attack command under way
+	struct RA3OrderClear
+	{
+		UnsignedInt clearAt = 0;                ///< the frame of the last command noted; 0: none, or the step is through with it
+		Bool attack = FALSE;                    ///< it was an attack command (an object, a point, a team, an area)
+		ObjectID object = INVALID_ID;           ///< its object (an attack at an object)
+		Bool timer = FALSE;                     ///< the scan timer was on then (ra3ScanTimerOn)
+		Bool setUp = FALSE;                     ///< and set up (ra3SetUpScan)
+		UnsignedInt moodWas = 0;                ///< m_nextMoodCheckTime then
+		UnsignedInt frozenWas = ~0u;            ///< m_ra3FrozenSince then
+		UnsignedInt prevAttackAt = 0;           ///< the attack command at an object under way then: its frame (0: none)
+		ObjectID prevAttackObject = INVALID_ID; ///< and its object
+		UnsignedInt scansWas = 0;               ///< scans then
+		UnsignedInt scans = 0;                  ///< the scans noted so far (ra3NoteScan)
+		UnsignedInt attackAt = 0;               ///< the attack command at an object under way now: its frame (0: none)
+		ObjectID attackObject = INVALID_ID;     ///< and its object
+		UnsignedInt dryAt = 0;                  ///< the frame of the look tried for the command (ra3OrderClearedFor)
+		ObjectID dryGot = INVALID_ID;           ///< and what it found
+		ObjectID kept = INVALID_ID;             ///< the scan gave this target back (ra3OrderKeeps)
+		UnsignedInt keptBegun = 0;              ///< for the PreFire begun in this frame
+	};
+	RA3OrderClear m_ra3Oc;
 	UnsignedInt         m_ra3EngagedUntil = 0;      ///< (rules 4, E201 12-07, 8b-2 ENGAGED_MC: AI +0x270) ENGAGED's timer (saved, version 13)
 	UnsignedInt			m_ra3BusyClipUntil = 0;	///< (rules 4, E103 AP2-4) see ra3NoteClipBusy (0: none; not saved, not in the CRC)
 	Int				m_ra3BusyClipSlot = -1;	///< (rules 4, E103 AP2-4) its weapon's slot
