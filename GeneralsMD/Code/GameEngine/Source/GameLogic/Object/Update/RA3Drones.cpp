@@ -185,6 +185,7 @@ void RA3SlavedUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "GuardWanderRange", INI::parseReal, nullptr, offsetof(RA3SlavedUpdateModuleData, m_guardWanderRange) },
 		{ "AttackRange", INI::parseReal, nullptr, offsetof(RA3SlavedUpdateModuleData, m_attackRange) },
 		{ "DieOnMastersDeath", INI::parseBool, nullptr, offsetof(RA3SlavedUpdateModuleData, m_dieOnMastersDeath) },
+		{ "SpawnedSlave", INI::parseBool, nullptr, offsetof(RA3SlavedUpdateModuleData, m_spawnedSlave) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -241,6 +242,105 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		m_registered = TRUE;
 		if (RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(master))
 			watcher->addSlave(me->getID());
+	}
+	const Bool rauStreamSlave = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+		!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+	if (d->m_spawnedSlave && rauStreamSlave)
+	{
+		// RAU 1.0 E2 SpawnedSlaveUpdate::update (0x00755590, 1-frame UPDATE_SLEEP_NONE):
+		// - Ensures slave is registered in master's SlaveWatcherBehavior.
+		// - When not attacking: detaches AttachUpdate and snaps to masterPos + master->getUnitDirectionVector2D().
+		// - When attacking: detaches/retargets if master switched victim, detaches/idles if master stopped attacking
+		//   or slave exceeded LeashRange 3D, and snaps 1 unit ahead of master if slave is behind master vs target.
+		if (RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(master))
+			watcher->addSlave(me->getID());
+		if (master->getTeam() != nullptr && me->getTeam() != master->getTeam())
+			me->setTeam(master->getTeam());
+		AIUpdateInterface *ai = me->getAI();
+		const AIUpdateInterface *masterAI = master->getAI();
+		RA3AttachUpdate *att = RA3AttachUpdate::of(me);
+		const Coord3D *mp = master->getPosition();
+		const Coord3D *sp = me->getPosition();
+		auto snapInFront = [&](Real ux, Real uy)
+		{
+			Coord3D snap;
+			snap.x = mp->x + ux;
+			snap.y = mp->y + uy;
+			snap.z = mp->z;
+			if (TheTerrainLogic)
+			{
+				Real seaZ = 0.0f;
+				snap.z = TheTerrainLogic->getGroundHeight(snap.x, snap.y);
+				if (TheTerrainLogic->isUnderwater(snap.x, snap.y, &seaZ) && seaZ > snap.z)
+					snap.z = seaZ;
+			}
+			me->setPosition(&snap);
+			me->setOrientation(master->getOrientation());
+		};
+		const Coord3D *mdir = master->getUnitDirectionVector2D();
+		const Real mux = mdir ? mdir->x : Cos(master->getOrientation());
+		const Real muy = mdir ? mdir->y : Sin(master->getOrientation());
+		const Bool masterFighting = master->testStatus(OBJECT_STATUS_IS_ATTACKING) ||
+			(masterAI != nullptr && masterAI->getCurrentVictim() != nullptr);
+		if (!masterFighting)
+		{
+			if (att != nullptr && att->getParentID() != INVALID_ID)
+				att->forceDetach();
+			if (ai != nullptr && !ai->isIdle())
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_SLAVE, CMD_FROM_AI);
+		}
+		Bool slaveAttacking = me->testStatus(OBJECT_STATUS_IS_ATTACKING) || (ai != nullptr && !ai->isIdle());
+		if (slaveAttacking && d->m_leashRange > 0.0f)
+		{
+			const Real dx = sp->x - mp->x, dy = sp->y - mp->y, dz = sp->z - mp->z;
+			if (dx * dx + dy * dy + dz * dz > d->m_leashRange * d->m_leashRange)
+			{
+				if (att != nullptr && att->getParentID() != INVALID_ID)
+					att->forceDetach();
+				RA3WeaponStatuses::set(me, "LEASHED_RETURNING", TRUE);
+				if (ai != nullptr)
+					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_SLAVE, CMD_FROM_AI);
+				slaveAttacking = FALSE;
+			}
+		}
+		if (!slaveAttacking)
+		{
+			if (att != nullptr && att->getParentID() != INVALID_ID)
+				att->forceDetach();
+			if (RA3WeaponStatuses::isOn(me, "LEASHED_RETURNING"))
+				RA3WeaponStatuses::set(me, "LEASHED_RETURNING", FALSE);
+			snapInFront(mux, muy);
+			return UPDATE_SLEEP_NONE;
+		}
+		Object *masterVictim = masterAI ? masterAI->getCurrentVictim() : nullptr;
+		if (masterVictim != nullptr && !masterVictim->isEffectivelyDead())
+		{
+			if (att != nullptr && att->getParentID() != INVALID_ID && att->getParentID() != masterVictim->getID())
+			{
+				att->forceDetach();
+				if (ai != nullptr)
+					RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_SLAVE, masterVictim, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			}
+		}
+		if (att == nullptr || att->getParentID() == INVALID_ID)
+		{
+			const Object *goalObj = ai ? ai->getGoalObject() : nullptr;
+			const Coord3D *goalPos = goalObj ? goalObj->getPosition() : (ai ? ai->getGoalPosition() : nullptr);
+			if (goalPos != nullptr)
+			{
+				const Real tx = goalPos->x - mp->x, ty = goalPos->y - mp->y;
+				const Real sx = sp->x - mp->x, sy = sp->y - mp->y;
+				if (tx * sx + ty * sy < 0.0f)
+				{
+					const Real tlen = sqrtf(tx * tx + ty * ty);
+					if (tlen > 1e-4f)
+						snapInFront(tx / tlen, ty / tlen);
+					else
+						snapInFront(mux, muy);
+				}
+			}
+		}
+		return UPDATE_SLEEP_NONE;
 	}
 	// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-18 / R39B-33 / R39B-34, E1 + E3: 7D6C00 / 73F160) the original's
 	// look: every LOGICFRAMES_PER_SECOND >> 2 frames (3) for every slave, also while its attach module has a parent (the

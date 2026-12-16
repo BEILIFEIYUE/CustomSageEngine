@@ -545,6 +545,20 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 }
 
 //-------------------------------------------------------------------------------------------------
+static void appendLogicCommandSet(const Asset *set, std::vector<RA3UIData::Command> &out)
+{
+	if (!set || !set->data || set->size < 12)
+		return;
+	const uint32_t count = set->u32(4), list = set->u32(8);
+	for (uint32_t k = 0; k < count && list && static_cast<uint64_t>(list) + 4 * (k + 1) <= set->size; ++k)
+	{
+		const Asset *cmd = refAsset(*set, list + 4 * k, "LogicCommand");
+		RA3UIData::Command c;
+		if (cmd && RA3UIData::command(cmd->instanceName(), c))
+			out.push_back(c);
+	}
+}
+
 std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
 {
 	std::vector<Command> out;
@@ -557,17 +571,32 @@ std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
 		return out;
 	const uint32_t slot = Sage::TokenObject::root(*go).offset("CommandSet");
 	const Asset *set = slot ? refAsset(*go, slot, "LogicCommandSet") : nullptr;
-	if (!set || !set->data || set->size < 12)
-		return out;
-	const uint32_t count = set->u32(4), list = set->u32(8);
-	for (uint32_t k = 0; k < count && list && static_cast<uint64_t>(list) + 4 * (k + 1) <= set->size; ++k)
-	{
-		const Asset *cmd = refAsset(*set, list + 4 * k, "LogicCommand");
-		Command c;
-		if (cmd && command(cmd->instanceName(), c))
-			out.push_back(c);
-	}
+	appendLogicCommandSet(set, out);
 	return out;
+}
+
+std::vector<RA3UIData::Command> RA3UIData::commandSetByName(const char *commandSetName, const char *fallbackGameObject)
+{
+	if (commandSetName && *commandSetName)
+	{
+		Sage::ScopedGame sg(Sage::isDualRauEngineName(commandSetName) ? Sage::Game::Uprising : gameForDefName(fallbackGameObject ? fallbackGameObject : commandSetName));
+		const char *raw = commandSetName;
+		if (_strnicmp(raw, "KWCS_", 5) == 0)
+			raw += 5;
+		else if (std::strlen(raw) > 6 && (raw[3] | 0x20) == 'c' && (raw[4] | 0x20) == 's' && raw[5] == '_')
+			raw += 6;
+		SageAssetManager *mgr = SageAssetManager::active();
+		const Asset *set = mgr ? mgr->find("LogicCommandSet", raw) : nullptr;
+		if (!set)
+			set = findAsset("LogicCommandSet", Sage::instanceHash(raw));
+		if (set && set->data && set->size >= 12)
+		{
+			std::vector<Command> out;
+			appendLogicCommandSet(set, out);
+			return out;
+		}
+	}
+	return commandSet(fallbackGameObject);
 }
 //=================================================================================================
 // OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) tooltips and overhead bars (RA3UIData.h)

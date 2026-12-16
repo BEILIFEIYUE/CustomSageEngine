@@ -1370,6 +1370,12 @@ Bool AIUpdateInterface::ra3SlotTurretAimedAt(WeaponSlotType wslot, const Object 
 	return t != nullptr && t->ra3SlotAimedAt(victim);
 }
 
+Bool AIUpdateInterface::ra3SlotTurretAimedAtPos(WeaponSlotType wslot, const Coord3D *pos) const
+{
+	const TurretAI *t = ra3SlotTurretFor(wslot);
+	return t != nullptr && t->ra3SlotAimedAtPos(pos);
+}
+
 /// (E254, SLOT_TURRET_AIM: 717480 gives the AI's target to every slot's turret, not looking at its arc, R51C-29-2, E1 + E2) RA3FsmTable's
 /// setAttackTarget; nullptr clears them (TurretAI::setTurretTargetObject: a slot turret takes it while a slot of its holds a weapon)
 void AIUpdateInterface::ra3SetSlotTurretTargets(Object *victim, Bool forceAttacking)
@@ -1377,6 +1383,13 @@ void AIUpdateInterface::ra3SetSlotTurretTargets(Object *victim, Bool forceAttack
 	for (int i = 0; i < MAX_TURRETS; ++i)
 		if (m_turretAI[i] != nullptr && m_turretAI[i]->isRA3SlotTurret())
 			m_turretAI[i]->setTurretTargetObject(victim, forceAttacking);
+}
+
+void AIUpdateInterface::ra3SetSlotTurretTargetPositions(const Coord3D *pos)
+{
+	for (int i = 0; i < MAX_TURRETS; ++i)
+		if (m_turretAI[i] != nullptr && m_turretAI[i]->isRA3SlotTurret())
+			m_turretAI[i]->setTurretTargetPosition(pos);
 }
 
 /// (E254, TURRET_ARC_PICK) TurretAI's look filter: an aim at bodyAngle (from the body's facing) inside any of its turrets' arcs

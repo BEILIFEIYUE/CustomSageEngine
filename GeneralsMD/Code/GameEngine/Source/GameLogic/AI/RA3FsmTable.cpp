@@ -2309,6 +2309,13 @@ Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapo
 /// issues no command (the original's "source 2" attack is no order); 759DF0 fires at the record's target directly (the
 /// slot's vt+0x38 = 6F8930), so an idle unit fires at it too (confirmed in direction; the choice itself stays ours).
 /// GGC_RA3_ATTACK_VICTIM_OLD=1: the AI's target the goal each frame and the firing at the goal (F3-1)
+static Bool rauGunshipFsmOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *gunshipOld = GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(gunshipOld && gunshipOld[0] == '1');
+}
+
 void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -2336,6 +2343,12 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	Weapon *weapon = obj->getCurrentWeapon();
 	if ( weapon == nullptr )
 		return;
+	if ( victim == nullptr && pos != nullptr && rauGunshipFsmOn() )
+	{
+		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
+		if ( root != nullptr && root->getMode() == 16 )
+			ai->ra3SetSlotTurretTargetPositions( pos );
+	}
 	const WhichTurretType tur = ai->getWhichTurretForCurWeapon();
 	if ( tur != TURRET_INVALID )
 	{
@@ -2361,6 +2374,12 @@ static Bool weaponSetSlotAimed( Object *obj, Object *victim, const Coord3D *pos 
 	AIUpdateInterface *ai = obj->getAI();
 	if ( victim != nullptr && ai != nullptr && obj->getCurrentWeapon( &wslot ) != nullptr && ai->ra3HasSlotTurretFor( wslot ) )
 		return ai->ra3SlotTurretAimedAt( wslot, victim );
+	if ( victim == nullptr && pos != nullptr && ai != nullptr && rauGunshipFsmOn() )
+	{
+		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
+		if ( root != nullptr && root->getMode() == 16 && obj->getCurrentWeapon( &wslot ) != nullptr && ai->ra3HasSlotTurretFor( wslot ) )
+			return ai->ra3SlotTurretAimedAtPos( wslot, pos );
+	}
 	return bodyAimed( obj, victim ? victim->getPosition() : pos );
 }
 
@@ -3121,7 +3140,7 @@ public:
 		const Object *goalObj = getMachineGoalObject();
 		Coord3D pos = *getMachineGoalPosition();
 		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
-		if ( root != nullptr && root->getMode() == 16 )
+		if ( root != nullptr && root->getMode() == 16 && rauGunshipFsmOn() )
 		{
 			// Uprising AIGunshipCreateAttackPathState (0x80DB10): fly to the clockwise tangent entry point on the
 			// CirclingRadius orbit around the target so starboard broadside turrets (270d) and nose cannon engage cleanly.
@@ -3790,7 +3809,7 @@ public:
 			return STATE_CONTINUE;
 		AIUpdateInterface *ai = obj->getAI();
 		const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
-		if ( root != nullptr && root->getMode() == 16 && RA3Mover::wingsOn( obj ) )
+		if ( root != nullptr && root->getMode() == 16 && rauGunshipFsmOn() && RA3Mover::wingsOn( obj ) )
 		{
 			// Uprising GunshipJetAttackObjectStateMachine (0x82CE30 -> 91 AIGunshipAimFireAtObjectState 0x81FCB0 -> 0x71FDC0):
 			// clear hover/move goal and update winged hold center to target every frame so maintainCurrentPositionWings
@@ -3801,6 +3820,7 @@ public:
 			ai->setLocomotorGoalNone();
 			if ( Locomotor *loco = ai->getCurLocomotor() )
 			{
+				loco->ra3HoldLeave();
 				Coord3D orbitCenter = *at;
 				orbitCenter.z = obj->getPosition()->z;
 				loco->ra3SetMaintainPos( orbitCenter );
@@ -8687,12 +8707,12 @@ const SageFsm::MachineDef GUNSHIP_ATTACK_POSITION_MACHINE =
 /// (F10) the aircraft's factories of the attack children (attackChild, the main machines' +0x50 / +0x54 / +0x58)
 const SageFsm::MachineDef *aircraftAttackChild( Int mode, Int slot, const Object *target )
 {
-	if ( mode == 16 )
+	if ( mode == 16 && rauGunshipFsmOn() )
 		return slot == ATTACK_OBJECT_SLOT ? &GUNSHIP_ATTACK_OBJECT_MACHINE
 			: slot == FORCE_ATTACK_SLOT ? &GUNSHIP_FORCE_ATTACK_MACHINE : &GUNSHIP_ATTACK_POSITION_MACHINE;
 	if ( mode == 15 )
 		return &DIVE_ATTACK_MACHINE;
-	if ( mode == 4 || mode == 14 )
+	if ( mode == 4 || mode == 14 || mode == 16 )
 	{
 		const Bool air = target != nullptr && target->isAirborneTarget();
 		return slot == ATTACK_OBJECT_SLOT ? ( air ? &JET_ATTACK_AIRCRAFT_MACHINE : &JET_ATTACK_STATIC_MACHINE )

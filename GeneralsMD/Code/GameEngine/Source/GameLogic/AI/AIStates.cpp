@@ -5798,7 +5798,14 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_FIRING_WEAPON ) );
 	// (rules 4, round 24 D 24.7 (a)) the request this frame, its PreFire the next (update: ra3PreFireRequestMatured)
 	Weapon *requested = obj->getCurrentWeapon();
-	if ( requested == nullptr || victim == nullptr || requested->ra3PreFireRequestMatured( obj, victim ) )
+	const Coord3D *rauGoalPos = (victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() &&
+		requested != nullptr && requested->rauPointPreFireOn()) ? getMachineGoalPosition() : nullptr;
+	if ( rauGoalPos != nullptr )
+	{
+		if ( requested->ra3PreFireRequestMaturedAt( obj, rauGoalPos ) )
+			requested->preFireWeaponAt( obj, rauGoalPos );
+	}
+	else if ( requested == nullptr || victim == nullptr || requested->ra3PreFireRequestMatured( obj, victim ) )
 		obj->preFireCurrentWeapon( getMachineGoalObject() );
 	// OpenCNC (S3-2): Red Alert 3: let fire the frame before too (a weapon ready again in the middle of an attack): it
 	// fires now, not next frame
@@ -5877,6 +5884,18 @@ StateReturnType AIAttackFireWeaponState::update()
 		weapon->preFireWeapon(obj, victim);
 		if (weapon->getStatus() == PRE_ATTACK)
 			return STATE_CONTINUE;
+	}
+	else if (TheGlobalData->m_ra3Only && victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() && weapon->rauPointPreFireOn())
+	{
+		const Coord3D *goalPos = getMachineGoalPosition();
+		if (weapon->ra3WantsPreFireAt(goalPos))
+		{
+			if (!weapon->ra3PreFireRequestMaturedAt(obj, goalPos))
+				return STATE_CONTINUE;
+			weapon->preFireWeaponAt(obj, goalPos);
+			if (weapon->getStatus() == PRE_ATTACK)
+				return STATE_CONTINUE;
+		}
 	}
 
 	// OpenCNC (S3-2): Red Alert 3: this frame's check passed too (the original works it out on the shot's frame as well)

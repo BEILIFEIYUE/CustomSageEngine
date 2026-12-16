@@ -103,12 +103,20 @@ timebase: 15
 260: ifr4new GGC_RAU_TOGGLE_OLD expect pf1 moved > 90
 260: ifr4old GGC_RAU_TOGGLE_OLD expect pf1 moved < 5
 
+# Redeploy Pacifier FAV and attack bare ground position (Issue 8 ground-attack PreAttack marker):
+262: pf1 ability RA3_SpecialPower_ToggleSiegeArtillery
+302: expect pf1 status DEPLOYED
+302: expect objects AlliedArtilleryVehicleSiegeMarker = 0
+304: pf1 attack at 1320 560
+
 355: find pf_wf AlliedArtilleryVehicle at 860 360
 356: report pf_wf
 356: ifr4new GGC_RAU_TOGGLE_OLD expect pf_wf distance at 860 360 < 50
 356: ifr4old GGC_RAU_TOGGLE_OLD expect pf_wf distance at 860 360 > 150
 357: measure pf_wf
 358: pf_wf move at 1180 980
+362: ifr4new GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker >= 1
+362: ifr4old GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker = 0
 510: report pf_wf
 510: ifr4new GGC_RAU_TOGGLE_OLD expect pf_wf moved > 500
 510: ifr4old GGC_RAU_TOGGLE_OLD expect pf_wf moved < 5

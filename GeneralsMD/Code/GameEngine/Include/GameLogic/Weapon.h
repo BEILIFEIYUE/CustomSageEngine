@@ -1129,6 +1129,8 @@ public:
 	/// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a COIL-PT-1: DEFERRED 3992, R48T-14 t48t coil 996 f9818 -> 9857, R50TA-18 t-2 / t-3,
 	/// E3) rules 4 unless GGC_RA3_POINT_PREFIRE_OLD=1: the weapon set's request at a point begins a PreFire as at an object (weaponSetFireNow)
 	static Bool ra3PointPreFireOn();
+	/// RAU 1.0 E2 (0x007BE5C0 -> 0x007B5FA0): Uprising ground-position PreFire + PreAttackWeapon (gated off by GGC_RAU_COMPAT_OLD / GGC_RAU_WEAPON_MISC_OLD)
+	Bool rauPointPreFireOn() const;
 	/// (E221, COIL-PT-1) ra3WantsPreFire for a point (no victim): PER_SHOT / PER_CLIP as at an object; PER_TARGET: another point = another
 	/// target (ra3AimedAtPoint, an exact compare: R50D-59, 6F8A80, E2); PER_POSITION none
 	Bool ra3WantsPreFireAt( const Coord3D *pos ) const;
@@ -1478,8 +1480,9 @@ public:
 
 	void createAndFireTempWeapon(const WeaponTemplate* w, const Object *source, const Coord3D* pos);
 	void createAndFireTempWeapon(const WeaponTemplate* w, const Object *source, Object *target);
-	/// OpenCNC (Red Alert 3, R5.9): the same whatever the ranges (Weapon::forceFireWeaponAt)
+	/// OpenCNC (Red Alert 3, R5.9): the same whatever the ranges (Weapon::forceFireWeaponAt / forceFireWeapon)
 	void createAndForceFireTempWeapon(const WeaponTemplate* w, const Object *source, Object *target);
+	void createAndForceFireTempWeapon(const WeaponTemplate* w, const Object *source, const Coord3D* pos);
 
 	void handleProjectileDetonation( const WeaponTemplate* w, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage = TRUE );
 

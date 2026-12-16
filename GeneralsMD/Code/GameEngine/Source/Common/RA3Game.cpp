@@ -5449,6 +5449,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				Object *target = unitByName(w[2]);
 				if (target)
 					ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+				else if ((i = 2, parseWhere(w, i, pos)))
+				{
+					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+					scnDeckZ(pos, t, w[0], "attack");
+					ai->aiAttackPosition(&pos, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+				}
 			}
 			else if ((w[1] == "move" || w[1] == "attackmove") && (i = 2, parseWhere(w, i, pos)))
 			{

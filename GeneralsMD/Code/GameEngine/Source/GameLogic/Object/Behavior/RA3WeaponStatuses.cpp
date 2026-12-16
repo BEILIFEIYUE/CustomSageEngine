@@ -68,6 +68,22 @@ enum DerivedStatus
 const Int MAX_STATUSES = 256;
 const Int RAU_STATUS_IS_FLEEING = 250;
 
+static const Sage::EnumName RAU_EXTRA_OBJECT_STATUSES[] =
+{
+	{ 223, "BLATTED" },
+	{ 224, "BLAT_TRIGGER" },
+	{ 225, "REFLECTING" },
+	{ 226, "DESOLATION_ACTIVE" },
+	{ 227, "OPEN" },
+	{ 228, "SPECIAL_POWER_SELECTED" },
+	{ 229, "BRIDGE_DEAD" },
+	{ 230, "SKIP_PATH_CLAMPING" },
+	{ 231, "AIRBORNE_PULLED_FROM_SKY" },
+	{ 232, "DYNAMICS_SIMULATION_ACTIVE" },
+	{ 233, "DYNAMICS_DISABLED" },
+	{ 0, nullptr }
+};
+
 static const Sage::EnumName *canonicalObjectStatusTable()
 {
 	return Sage::isRedAlert3Family() ? Sage::Enums::RedAlert3::ObjectStatusNames : Sage::ObjectStatusNames;
@@ -89,7 +105,11 @@ struct StatusTables
 			if (e->value >= 0 && e->value < MAX_STATUSES)
 				engineBit[e->value] = ObjectStatusMaskType::getSingleBitFromName(e->name);
 		if (Sage::isRedAlert3Family())
+		{
+			for (const Sage::EnumName *e = RAU_EXTRA_OBJECT_STATUSES; e->name; ++e)
+				engineBit[e->value] = ObjectStatusMaskType::getSingleBitFromName(e->name);
 			engineBit[RAU_STATUS_IS_FLEEING] = ObjectStatusMaskType::getSingleBitFromName("IS_FLEEING");
+		}
 		static const struct { const char *name; DerivedStatus kind; } DERIVED[] =
 		{
 			{ "PARKED_AT_AIRFIELD", DERIVED_PARKED_AT_AIRFIELD },
@@ -240,8 +260,14 @@ static Bool abilityWeaponSetOn()
 /// (rules 4, E103 AP2-3) Red Alert 3's name of a status by its index, nullptr when none
 static const char *statusNameOf(Int index)
 {
-	if (Sage::isRedAlert3Family() && index == RAU_STATUS_IS_FLEEING)
-		return "IS_FLEEING";
+	if (Sage::isRedAlert3Family())
+	{
+		if (index == RAU_STATUS_IS_FLEEING)
+			return "IS_FLEEING";
+		for (const Sage::EnumName *e = RAU_EXTRA_OBJECT_STATUSES; e->name; ++e)
+			if (e->value == index)
+				return e->name;
+	}
 	for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
 		if (e->value == index)
 			return e->name;
@@ -271,8 +297,20 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 	for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
 		if (stricmp(e->name, status) == 0)
 			return e->value;
-	if (Sage::isRedAlert3Family() && stricmp(status, "IS_FLEEING") == 0)
-		return RAU_STATUS_IS_FLEEING;
+	if (Sage::isRedAlert3Family())
+	{
+		if (stricmp(status, "IS_FLEEING") == 0)
+			return RAU_STATUS_IS_FLEEING;
+		for (const Sage::EnumName *e = RAU_EXTRA_OBJECT_STATUSES; e->name; ++e)
+			if (stricmp(e->name, status) == 0)
+			{
+				if ((e->value == 223 || e->value == 224) &&
+				    ((GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') ||
+				     (GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1')))
+					return -1;
+				return e->value;
+			}
+	}
 	return -1;
 }
 

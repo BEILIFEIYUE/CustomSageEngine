@@ -724,7 +724,23 @@ void RA3AttributeModifierPool::apply()
 		{
 			if (idx == 250)
 				return "IS_FLEEING";
-			return Sage::enumName(Sage::Enums::RedAlert3::ObjectStatusNames, idx);
+			if (const char *n = Sage::enumName(Sage::Enums::RedAlert3::ObjectStatusNames, idx))
+				return n;
+			switch (idx)
+			{
+				case 223: return "BLATTED";
+				case 224: return "BLAT_TRIGGER";
+				case 225: return "REFLECTING";
+				case 226: return "DESOLATION_ACTIVE";
+				case 227: return "OPEN";
+				case 228: return "SPECIAL_POWER_SELECTED";
+				case 229: return "BRIDGE_DEAD";
+				case 230: return "SKIP_PATH_CLAMPING";
+				case 231: return "AIRBORNE_PULLED_FROM_SKY";
+				case 232: return "DYNAMICS_SIMULATION_ACTIVE";
+				case 233: return "DYNAMICS_DISABLED";
+			}
+			return nullptr;
 		}
 		return Sage::enumName(Sage::ObjectStatusNames, idx);
 	};

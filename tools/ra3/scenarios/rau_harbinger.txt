@@ -1,0 +1,109 @@
+# rau_harbinger (2026-12-16; RU1-21 / RU1-22 GunshipJetAIStateMachine + PRODUCED_FROM_ABOVE,
+# E2: 0x7BA4A0, 0x7CA380, 0x7CA510, 0x7BA680, 0x7C1EA0, 0x7BA7B0, 0x762CF0, 0x6E3B70).
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+# 1. AlliedAirfield produces AlliedGunshipAircraft via PRODUCED_FROM_ABOVE (ProducedAboveHeight=500) even with all 4
+#    hangar pads occupied, spawning airborne without taking a pad and flying directly to the Airfield's rally point;
+# 2. Enters clockwise circular orbital loiter (CirclingRadius=290) banking inward while firing starboard Collider
+#    Cannons across >180 degrees of orbit without ever returning to base to reload, transitions orbit center cleanly
+#    when retargeted, and toggles to nose Chain Gun (AlliedGunshipAircraftAutoCannon) to attack.
+
+faction: Allies Soviet
+timebase: 15
+0: money 25000
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: anchor at 700 950
+0: find cy AlliedConstructionYard at 818 797
+0: spawn pp_a1 me AlliedPowerPlant at 300 650 facing 0
+0: spawn pp_a2 me AlliedPowerPlant at 300 520 facing 0
+0: spawn pp_a3 me AlliedPowerPlant at 300 390 facing 0
+0: spawn ref_a me AlliedRefinery at 450 650 facing 0
+0: spawn tech_a me AlliedTechStructure at 450 480 facing 0
+0: spawn af1 me AlliedAirfield at 660 360 facing 0
+
+# Occupy all 4 parking pads of af1 with 4 Vindicators
+0: spawn v1 me AlliedAntiGroundAircraft at 520 300 facing 0
+0: spawn v2 me AlliedAntiGroundAircraft at 520 360 facing 0
+0: spawn v3 me AlliedAntiGroundAircraft at 520 420 facing 0
+0: spawn v4 me AlliedAntiGroundAircraft at 520 480 facing 0
+
+# Targets for orbital Collider Cannon (>180 deg orbit), retargeting, and toggled Chain Gun
+0: spawn t1 enemy SovietConstructionYard at 620 920 facing 180
+0: spawn t2 enemy SovietWarFactory at 880 1020 facing 180
+0: spawn t3 enemy SovietAntiVehicleVehicleTech1 at 880 910 facing 180
+
+0: everyone stance HOLD_FIRE
+1: cy upgrade RA3_Upgrade_AlliedTech2
+1: cy upgrade RA3_Upgrade_AlliedTech3
+1: af1 upgrade RA3_Upgrade_AlliedTech2 from cy
+1: af1 upgrade RA3_Upgrade_AlliedTech3 from cy
+2: af1 rally at 640 660
+2: af1 stance HOLD_FIRE
+3: t3 stop
+5: v1 enter af1
+5: v2 enter af1
+5: v3 enter af1
+5: v4 enter af1
+
+# Queue Harbinger Gunship (BuildTime=40s = 600 frames) at af1
+6: expect af1 canbuild AlliedGunshipAircraft
+7: af1 produce AlliedGunshipAircraft
+8: expect af1 queue = 1
+
+# Verify all 4 Vindicators are parked at af1 before Harbinger finishes building (~frame 608)
+200: report af1 v1 v2 v3 v4
+200: expect v1 status PARKED_AT_AIRFIELD
+200: expect v2 status PARKED_AT_AIRFIELD
+200: expect v3 status PARKED_AT_AIRFIELD
+200: expect v4 status PARKED_AT_AIRFIELD
+
+# Harbinger finishes at ~frame 608 via PRODUCED_FROM_ABOVE (airfield.z + 500) and flies toward rally (640, 660)
+612: find hb1 AlliedGunshipAircraft at 660 360
+612: report hb1 af1
+612: expect hb1 alive
+612: expect hb1 weapon RA3_AlliedGunshipAircraftWeapon
+612: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 airborne
+612: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 height > 350
+612: ifr4old GGC_RAU_GUNSHIP_FSM_OLD expect hb1 height < 200
+612: expect v1 status PARKED_AT_AIRFIELD
+612: expect v4 status PARKED_AT_AIRFIELD
+
+665: report hb1
+665: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 airborne
+665: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 distance at 640 660 < 90
+
+# 2. Command orbital Collider Cannon attack on t1 (620, 920) and measure >180 degrees of continuous clockwise orbit
+670: hb1 attack t1
+715: report hb1 t1
+715: measure hb1 vs t1
+
+790: report hb1 t1
+865: report hb1 t1
+925: measure hb1 report
+925: report hb1 t1
+# 210 frames at orbit speed ~96 u/s covers >1200 units (>230 degrees of r=290 circle) while keeping r ~ 290 around t1
+925: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 moved > 950
+925: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 distance t1 > 210
+925: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 distance t1 < 370
+925: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 shots >= 6
+925: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect t1 health < 4500
+
+# 3. Retarget to t2 (880, 1020) and verify smooth orbit transition around new target center
+930: hb1 attack t2
+1030: report hb1 t2
+1030: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 distance t2 < 370
+1030: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect t2 health < 2800
+
+# 4. Toggle to rapid-fire nose Chain Gun (AlliedGunshipAircraftAutoCannon) and attack t3
+1035: hb1 ability RA3_SpecialPower_ToggleAlliedGunshipAircraft
+1038: report hb1 t3
+1038: expect hb1 status GENERIC_TOGGLE_STATE
+1038: expect hb1 condition WEAPONSET_TOGGLE_1
+1038: expect hb1 weapon RA3_AlliedGunshipAircraftAutoCannon
+1040: measure hb1 vs t3
+1040: hb1 attack t3
+
+1130: measure hb1 report
+1130: report hb1 t3
+1130: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect hb1 shots >= 5
+1130: ifr4new GGC_RAU_GUNSHIP_FSM_OLD expect t3 health < 500
+1135: quit

@@ -496,7 +496,9 @@ public:
 	/// ROTATE_AIM: RotateToTargetWhenAiming in a rules-4 game, GGC_RA3_ROTATE_AIM_OLD not 1
 	Bool ra3HasSlotTurretFor(WeaponSlotType wslot) const;
 	Bool ra3SlotTurretAimedAt(WeaponSlotType wslot, const Object *victim) const;
+	Bool ra3SlotTurretAimedAtPos(WeaponSlotType wslot, const Coord3D *pos) const;
 	void ra3SetSlotTurretTargets(Object *victim, Bool forceAttacking);
+	void ra3SetSlotTurretTargetPositions(const Coord3D *pos);
 	Bool ra3AnyTurretInArc(Real bodyAngle) const;
 	Bool ra3RotateToTargetOn() const;
 	/// (E254, SLOT_BODY_AIM) a rules-4 game, SLOT_TURRET_AIM and SLOT_BODY_AIM not =1 (WeaponSet's slot gate, RA3FsmTable's aimTurn)

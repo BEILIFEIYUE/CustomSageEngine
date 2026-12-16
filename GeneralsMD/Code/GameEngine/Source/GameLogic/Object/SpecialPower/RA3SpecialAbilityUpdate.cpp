@@ -224,9 +224,15 @@ Bool RA3SpecialAbilityUpdate::rauProjReplaceOn()
 	const char *projOld = GGC_LOGIC_ENV("GGC_RAU_PROJ_REPLACE_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(projOld && projOld[0] == '1');
 }
+static Bool rauBeamAbilityOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *beamOld = GGC_LOGIC_ENV("GGC_RAU_BEAM_ABILITY_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(beamOld && beamOld[0] == '1');
+}
 void RA3SpecialAbilityUpdate::rauNotePowerSelected(Object *obj, const SpecialPowerTemplate *sp, Bool selected)
 {
-	if (!obj || !rauProjReplaceOn())
+	if (!obj || (!rauProjReplaceOn() && !rauBeamAbilityOn()))
 		return;
 	RA3WeaponStatuses::set(obj, "SPECIAL_POWER_SELECTED", selected);
 	if (selected)
@@ -721,7 +727,7 @@ void RA3SpecialAbilityUpdate::finish()
 	// 785870 clears too: no names of ours)
 	if (specialWeaponMcOn() && d->m_specialWeaponConditions.any())
 		getObject()->clearModelConditionFlags(d->m_specialWeaponConditions);
-	if (m_powerSelectedFrame != 0 && rauProjReplaceOn())
+	if (m_powerSelectedFrame != 0 && (d->m_beamDuration > 0 ? rauBeamAbilityOn() : rauProjReplaceOn()))
 	{
 		m_powerSelectedFrame = 0;
 		RA3WeaponStatuses::set(getObject(), "SPECIAL_POWER_SELECTED", FALSE);
@@ -942,7 +948,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				obj->setModelConditionFlags(d->m_specialWeaponConditions);
 			m_state = STATE_UNPACK;
 			UnsignedInt unpackFrames = d->m_unpackTime;
-			if (rauProjReplaceOn() && d->m_minimumUnpackTime > 0 && optBit(31))
+			if ((d->m_beamDuration > 0 ? rauBeamAbilityOn() : rauProjReplaceOn()) && d->m_minimumUnpackTime > 0 && optBit(31))
 			{
 				const UnsignedInt elapsedSel = (m_powerSelectedFrame > 0 && now >= m_powerSelectedFrame) ? (now - m_powerSelectedFrame) : 0u;
 				const UnsignedInt minLeft = d->m_minimumUnpackTime > elapsedSel ? (d->m_minimumUnpackTime - elapsedSel) : 0u;
@@ -997,7 +1003,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			obj->setModelConditionFlags(d->m_specialWeaponConditions);
 		m_state = STATE_UNPACK;
 		UnsignedInt unpackFrames = d->m_unpackTime;
-		if (rauProjReplaceOn() && d->m_minimumUnpackTime > 0 && optBit(31))
+		if ((d->m_beamDuration > 0 ? rauBeamAbilityOn() : rauProjReplaceOn()) && d->m_minimumUnpackTime > 0 && optBit(31))
 		{
 			const UnsignedInt elapsedSel = (m_powerSelectedFrame > 0 && now >= m_powerSelectedFrame) ? (now - m_powerSelectedFrame) : 0u;
 			const UnsignedInt minLeft = d->m_minimumUnpackTime > elapsedSel ? (d->m_minimumUnpackTime - elapsedSel) : 0u;
@@ -1436,29 +1442,67 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			else if (m_atPos)
 				aimPoint(m_targetPos);
 			const Coord3D *pos = obj->getPosition();
-			const Real dx = m_targetPos.x - pos->x, dy = m_targetPos.y - pos->y;
-			const Real len = sqrtf(dx * dx + dy * dy);
-			const Real ux = len > 1e-4f ? dx / len : DETMATH_cosf(obj->getOrientation());
-			const Real uy = len > 1e-4f ? dy / len : DETMATH_sinf(obj->getOrientation());
-			const Real px = -uy, py = ux;
+			const Real dx = m_targetPos.x - pos->x, dy = m_targetPos.y - pos->y, dz = m_targetPos.z - pos->z;
+			const Real len2D = sqrtf(dx * dx + dy * dy);
+			const Real len3D = sqrtf(dx * dx + dy * dy + dz * dz);
+			const Real ux = len2D > 1e-4f ? dx / len2D : DETMATH_cosf(obj->getOrientation());
+			const Real uy = len2D > 1e-4f ? dy / len2D : DETMATH_sinf(obj->getOrientation());
+			const Real fx = len3D > 1e-4f ? dx / len3D : ux;
+			const Real fy = len3D > 1e-4f ? dy / len3D : uy;
+			const Real fz = len3D > 1e-4f ? dz / len3D : 0.0f;
+			// RAU 1.0 E2 (0x007BA440): right = normalize((fy, -fx, 0)), left = -right; BeamOptions (+280):
+			// 0x01 SWEEP_LEFT_TO_RIGHT (+right -> -right), 0x02 SWEEP_RIGHT_TO_LEFT (-right -> +right),
+			// 0x04 SWEEP_CRISSCROSS (alternating -right->+right and +right->-right), 0x08 DIAGONAL_SWEEPING (-fwd -> +fwd),
+			// 0x10 FIRES_MULTIPLE_LASERS (all LaserStates active & each endpoint fires WeaponTemplate in 0x007BA320).
+			const Real rx = uy, ry = -ux;
 			const Real span = (Real)std::max<UnsignedInt>(1u, d->m_beamDuration);
 			const Real frac = std::min(1.0f, std::max(0.0f, (Real)(now - m_beamStart) / span));
 			const Real s = 2.0f * frac - 1.0f;
 			const Real halfSweep = d->m_beamSweepDistance * 0.5f;
-			const Bool multi = (d->m_beamOptions & 4u) != 0 && !d->m_beamLaserIds.empty();
-			const size_t beamCount = !d->m_beamLaserIds.empty() ? d->m_beamLaserIds.size() : 1u;
+			const Bool beamNew = rauBeamAbilityOn();
+			const Bool multi = beamNew
+				? ((d->m_beamOptions & 0x10u) != 0 && !d->m_beamLaserIds.empty())
+				: ((d->m_beamOptions & 4u) != 0 && !d->m_beamLaserIds.empty());
+			const size_t beamCount = beamNew
+				? (multi ? d->m_beamLaserIds.size() : 1u)
+				: (!d->m_beamLaserIds.empty() ? d->m_beamLaserIds.size() : 1u);
 			const Bool fireNow = d->m_weapon != nullptr && now >= m_beamNextFire;
 			if (fireNow)
 				m_beamNextFire = now + std::max<UnsignedInt>(1u, d->m_beamDamageInterval);
 			Drawable *draw = obj->getDrawable();
 			for (size_t k = 0; k < beamCount; ++k)
 			{
-				const Real dirSign = ((d->m_beamOptions & 1u) != 0 && (k & 1u) != 0) ? -1.0f : 1.0f;
-				const Real lat = s * halfSweep * dirSign;
-				const Real lon = (d->m_beamOptions & 2u) != 0 ? s * halfSweep : 0.0f;
 				Coord3D pt = m_targetPos;
-				pt.x += px * lat + ux * lon;
-				pt.y += py * lat + uy * lon;
+				if (beamNew)
+				{
+					if (halfSweep > 0.0f)
+					{
+						Real rightSign = 0.0f;
+						if ((d->m_beamOptions & 2u) != 0)
+							rightSign = s; // -right -> +right
+						else if ((d->m_beamOptions & 1u) != 0)
+							rightSign = -s; // +right -> -right
+						else if ((d->m_beamOptions & 4u) != 0)
+							rightSign = ((k & 1u) == 0) ? s : -s; // crisscross
+						pt.x += rx * (rightSign * halfSweep);
+						pt.y += ry * (rightSign * halfSweep);
+						if ((d->m_beamOptions & 8u) != 0)
+						{
+							pt.x += fx * (s * halfSweep);
+							pt.y += fy * (s * halfSweep);
+							pt.z += fz * (s * halfSweep);
+						}
+					}
+				}
+				else
+				{
+					const Real px = -uy, py = ux;
+					const Real dirSign = ((d->m_beamOptions & 1u) != 0 && (k & 1u) != 0) ? -1.0f : 1.0f;
+					const Real lat = s * halfSweep * dirSign;
+					const Real lon = (d->m_beamOptions & 2u) != 0 ? s * halfSweep : 0.0f;
+					pt.x += px * lat + ux * lon;
+					pt.y += py * lat + uy * lon;
+				}
 				if (TheTerrainLogic)
 				{
 					Real sea = 0.0f;

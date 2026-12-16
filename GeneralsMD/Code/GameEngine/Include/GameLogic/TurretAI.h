@@ -349,6 +349,7 @@ public:
 	Bool ra3TakesTarget() const;
 	/// (E254) a slot turret aimed at victim at its last update (this frame or the one before: 835540's "3 at this target")
 	Bool ra3SlotAimedAt(const Object *victim) const;
+	Bool ra3SlotAimedAtPos(const Coord3D *pos) const;
 	/// (E254) a slot turret's AIM: it turns (and pitches) at its target and notes when aimed; never a success (no FIRE state of its own)
 	StateReturnType ra3SlotAimUpdate();
 	/// (E254, TURRET_ARC_PICK) a turret with a MaxDeflection and no CanPickTargetsOutOfTurretAngle (80E250 filters its candidates)

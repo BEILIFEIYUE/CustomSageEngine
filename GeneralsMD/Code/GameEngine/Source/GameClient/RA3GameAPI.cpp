@@ -825,22 +825,32 @@ int gCommands(lua_State *L)
 			if (!t->getRA3ButtonImage().isEmpty())
 				setString(L, "image", t->getRA3ButtonImage().str());
 		}
-		else if (b->getName().startsWith((std::string(Sage::nameTag()) + "CB_").c_str()))
+		else
 		{
-			// (an upgrade: its button's image, from its LogicCommand's button)
-			RA3UIData::Command rc;
-			if (RA3UIData::command(b->getName().str() + 6, rc) && !rc.states.empty() && !rc.states[0].image.empty())
-				setString(L, "image", rc.states[0].image.c_str());
-			// OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
-			// time (seconds)
-			if (!rc.states.empty())
+			const char *bn = b->getName().str();
+			const std::string tagCb = std::string(Sage::nameTag()) + "CB_";
+			const char *cbCmd = nullptr;
+			if (_strnicmp(bn, tagCb.c_str(), tagCb.size()) == 0)
+				cbCmd = bn + tagCb.size();
+			else if (_strnicmp(bn, "RA3CB_", 6) == 0 || _strnicmp(bn, "RAUCB_", 6) == 0)
+				cbCmd = bn + 6;
+			if (cbCmd)
 			{
-				setString(L, "title", rc.states[0].title.c_str());
-				setString(L, "description", rc.states[0].description.c_str());
-				setString(L, "typeDescription", rc.states[0].typeDescription.c_str());
+				// (an upgrade: its button's image, from its LogicCommand's button)
+				RA3UIData::Command rc;
+				if (RA3UIData::command(cbCmd, rc) && !rc.states.empty() && !rc.states[0].image.empty())
+					setString(L, "image", rc.states[0].image.c_str());
+				// OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
+				// time (seconds)
+				if (!rc.states.empty())
+				{
+					setString(L, "title", rc.states[0].title.c_str());
+					setString(L, "description", rc.states[0].description.c_str());
+					setString(L, "typeDescription", rc.states[0].typeDescription.c_str());
+				}
+				if (u && owner)
+					setNumber(L, "buildTime", u->calcTimeToBuild(owner) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
 			}
-			if (u && owner)
-				setNumber(L, "buildTime", u->calcTimeToBuild(owner) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
 		}
 		setInteger(L, "cost", cost);
 		setBool(L, "available", why == nullptr);
@@ -3230,7 +3240,7 @@ int gAbilities(lua_State *L)
 		return 1;
 	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(o->getTemplate()->getName().str()));
 	lua_Integer n = 0;
-	for (const RA3UIData::Command &c : RA3UIData::commandSet(o->getTemplate()->getName().str()))
+	for (const RA3UIData::Command &c : RA3UIData::commandSetByName(o->getCommandSetString().str(), o->getTemplate()->getName().str()))
 	{
 		lua_createtable(L, 0, 12);
 		setString(L, "command", c.name.c_str());

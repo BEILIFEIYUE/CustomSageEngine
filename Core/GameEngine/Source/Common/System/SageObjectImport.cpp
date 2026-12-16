@@ -5003,6 +5003,13 @@ void ra3SpawnKillLines(std::string &out, const TokenObject &m)
 		out += "    RA3KillOnDisabled = Yes\n";
 	if (m.getBool("KillSpawnsOnCaptured", false))
 		out += "    RA3KillOnCaptured = Yes\n";
+	if (currentGame() == Game::Uprising && m.getBool("KillSpawnsWhenObjectInvalid", false))
+	{
+		const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *streamSlaveOld = GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD");
+		if (!(compatOld && compatOld[0] == '1') && !(streamSlaveOld && streamSlaveOld[0] == '1'))
+			out += "    RA3KillWhenInvalid = Yes\n";
+	}
 	const TokenObject v = m.object("ObjectStatusValidation");
 	if (v.valid())
 	{
@@ -6124,12 +6131,125 @@ void Importer::rauMinimumUnpackLine(std::string &s, const TokenObject &m)
 	if (!isUprisingData())
 		return;
 	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *projOld = GGC_LOGIC_ENV("GGC_RAU_PROJ_REPLACE_OLD");
-	if ((compatOld && compatOld[0] == '1') || (projOld && projOld[0] == '1'))
+	if (compatOld && compatOld[0] == '1')
 		return;
+	if (m.isType("BeamSpecialAbilityUpdate"))
+	{
+		const char *beamOld = GGC_LOGIC_ENV("GGC_RAU_BEAM_ABILITY_OLD");
+		if (beamOld && beamOld[0] == '1')
+			return;
+	}
+	else
+	{
+		const char *projOld = GGC_LOGIC_ENV("GGC_RAU_PROJ_REPLACE_OLD");
+		if (projOld && projOld[0] == '1')
+			return;
+	}
 	const float minUnpack = m.getFloat("MinimumUnpackTimeAfterSpecialPowerInitiation");
 	if (minUnpack > 0.0f && flagSet(m.getFlags("Options", 1), 31))
 		s += "    MinimumUnpackTime = " + num(roundf(minUnpack * 1000.0f)) + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void rauSpawnedSlaveLine(std::string &behaviors, const TokenObject &m)
+{
+	if (currentGame() != Game::Uprising || !m.isType("SpawnedSlaveUpdate"))
+		return;
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *streamSlaveOld = GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD");
+	if ((compatOld && compatOld[0] == '1') || (streamSlaveOld && streamSlaveOld[0] == '1'))
+		return;
+	behaviors += "    SpawnedSlave = Yes\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void rauParkingProducedAboveLine(std::string &behaviors, const TokenObject &m)
+{
+	if (currentGame() != Game::Uprising || !m.has("ProducedAboveHeight"))
+		return;
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *gunshipOld = GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD");
+	if ((compatOld && compatOld[0] == '1') || (gunshipOld && gunshipOld[0] == '1'))
+		return;
+	const float h = m.getFloat("ProducedAboveHeight");
+	if (h > 0.0f)
+	{
+		char buf[64];
+		snprintf(buf, sizeof(buf), "    RA3ProducedAboveHeight = %.6g\n", h);
+		behaviors += buf;
+	}
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void rauBeamAbilityDynamicStatuses(const TokenObject &t, std::vector<std::string> &dynamicNames, std::vector<std::string> &rules4Names)
+{
+	if (currentGame() != Game::Uprising)
+		return;
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	if (compatOld && compatOld[0] == '1')
+		return;
+	const char *beamOld = GGC_LOGIC_ENV("GGC_RAU_BEAM_ABILITY_OLD");
+	const char *projOld = GGC_LOGIC_ENV("GGC_RAU_PROJ_REPLACE_OLD");
+	const bool allowBeam = !(beamOld && beamOld[0] == '1');
+	const bool allowProj = !(projOld && projOld[0] == '1');
+	bool want = false;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if ((allowBeam && m.isType("BeamSpecialAbilityUpdate")) ||
+		    (allowProj && m.isType("ProjectileReplaceSelfSpecialAbility")))
+		{
+			want = true;
+			break;
+		}
+	}
+	if (!want)
+		return;
+	for (const char *st : {"SPECIALABILITY_ACTIVE", "SPECIAL_POWER_SELECTED"})
+	{
+		if (std::find(dynamicNames.begin(), dynamicNames.end(), st) == dynamicNames.end())
+		{
+			dynamicNames.push_back(st);
+			rules4Names.push_back(st);
+		}
+	}
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void rauPruneEmittedWeaponSkips(std::vector<std::string> &skipped, const std::string &weaponSets, const std::string &prefix)
+{
+	if (currentGame() != Game::Uprising || weaponSets.empty())
+		return;
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	if (compatOld && compatOld[0] == '1')
+		return;
+	static const char kPrefix[] = "Weapon ";
+	static const char kSuffix[] = " (needs another status or an upgrade: not in the weapon set)";
+	const size_t prefLen = sizeof(kPrefix) - 1;
+	const size_t suffLen = sizeof(kSuffix) - 1;
+	for (auto it = skipped.begin(); it != skipped.end();)
+	{
+		if (it->size() > prefLen + suffLen &&
+		    it->compare(0, prefLen, kPrefix) == 0 &&
+		    it->compare(it->size() - suffLen, suffLen, kSuffix) == 0)
+		{
+			const std::string rawName = it->substr(prefLen, it->size() - prefLen - suffLen);
+			const std::string needle = " " + prefix + rawName + "\n";
+			if (weaponSets.find(needle) != std::string::npos)
+			{
+				it = skipped.erase(it);
+				continue;
+			}
+		}
+		++it;
+	}
 }
 
 #if defined(_MSC_VER)
@@ -8933,6 +9053,7 @@ std::string Importer::object(const Asset &go)
 			// landing queue's points round the airfield (ParkingPlaceBehavior::ra3QueuePoint, GGC_RA3_LANDING_QUEUE_OLD)
 			if (m.has("QueueDistance"))
 				behaviors += "    RA3QueueDistance = " + num(m.getFloat("QueueDistance")) + "\n";
+			rauParkingProducedAboveLine(behaviors, m);
 			behaviors += "  End\n";
 		}
 		else if (m.isType("CommandSetUpgrade"))
@@ -9458,6 +9579,7 @@ std::string Importer::object(const Asset &go)
 					behaviors += std::string("    ") + field + " = " + std::to_string(m.getInt(field)) + "\n";
 			if (m.getBool("DieOnMastersDeath"))
 				behaviors += "    DieOnMastersDeath = Yes\n";
+			rauSpawnedSlaveLine(behaviors, m);
 			behaviors += "  End\n";
 		}
 		else if (m.isType("SlaveWatcherBehavior"))
@@ -10831,6 +10953,8 @@ std::string Importer::object(const Asset &go)
 						rules4Names.push_back(e->name);
 					}
 			}
+	if (!abilityWeaponSetOld)
+		rauBeamAbilityDynamicStatuses(t, dynamicNames, rules4Names);
 	std::vector<std::string> dynamicStatuses;  // those this object's weapons depend on, in their flags' order
 	for (const std::string &name : dynamicNames)
 	{
@@ -11206,6 +11330,7 @@ std::string Importer::object(const Asset &go)
 	}
 	ra3TurretLaterLine(turret, ra3TurretLater, controlled, hardpointAt);	// OpenCNC (rules 4 in use, E245 12-13, TURRET_LATER_WEAPONS)
 	ra3SlotTurretBlocks(turret, ra3TurretLater, weaponSetUpdates, res.skipped);	// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM)
+	rauPruneEmittedWeaponSkips(res.skipped, weaponSets, opt.prefix);
 	const std::string weaponSet = ra3Slots.empty() ? std::string() : weaponSets;
 	s += weaponSet;
 

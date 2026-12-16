@@ -53,6 +53,7 @@ public:
 	AsciiString		m_ra3HelipadBone;	// OpenCNC (Red Alert 3, R6.6): where the helipad's aircraft come out (else HeliPark01)
 	Int						m_ra3LimitedSpots;	// OpenCNC (rules 4, R38-11 (3)): its LimitedProductionAircraftSpots, its share of its player's limit
 	Real					m_ra3QueueDistance;	// OpenCNC (rules 4, PD-2): its QueueDistance (the XSD's 100): the landing queue's points
+	Real					m_ra3ProducedAboveHeight;	// OpenCNC (Uprising RU1-22): ProducedAboveHeight (500 on AlliedAirfield) for PRODUCED_FROM_ABOVE
 
 	ParkingPlaceBehaviorModuleData()
 	{
@@ -68,6 +69,7 @@ public:
 		m_ra3Bones = false;
 		m_ra3LimitedSpots = 0;
 		m_ra3QueueDistance = 100.0f;
+		m_ra3ProducedAboveHeight = 300.0f;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -87,6 +89,7 @@ public:
 			{ "RA3HelipadBone",			     INI::parseAsciiString, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3HelipadBone ) },
 			{ "RA3LimitedProductionAircraftSpots", INI::parseInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3LimitedSpots ) },
 			{ "RA3QueueDistance", INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3QueueDistance ) },
+			{ "RA3ProducedAboveHeight", INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3ProducedAboveHeight ) },
 //			{ "ExtraHealAmount4Helicopters",  INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_extraHealAmount4Helicopters ) },
 
 

@@ -732,6 +732,18 @@ Bool TurretAI::ra3SlotAimedAt(const Object *victim) const
 		m_ra3SlotAimFrame + 1 >= TheGameLogic->getFrame();
 }
 
+Bool TurretAI::ra3SlotAimedAtPos(const Coord3D *pos) const
+{
+	if (pos == nullptr || m_target != TARGET_POSITION || m_ra3SlotAimTarget != INVALID_ID ||
+	    m_ra3SlotAimFrame + 1 < TheGameLogic->getFrame())
+		return FALSE;
+	const Coord3D *gp = m_turretStateMachine ? m_turretStateMachine->getGoalPosition() : nullptr;
+	if (gp == nullptr)
+		return FALSE;
+	const Real dx = gp->x - pos->x, dy = gp->y - pos->y;
+	return dx * dx + dy * dy <= 4.0f;
+}
+
 //----------------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM: 8338C0 -> 831410, aimed when turned to the target and its base position inside the arc,
 	R51E-86, E1; 80DE60 the turn kept inside NaturalTurretAngle +- MaxDeflection, R51C-29-4, E1) a slot turret's AIM (TurretAIAimTurretState):
@@ -795,6 +807,13 @@ StateReturnType TurretAI::ra3SlotAimUpdate()
 	{
 		m_ra3SlotAimFrame = TheGameLogic->getFrame();
 		m_ra3SlotAimTarget = enemy->getID();
+	}
+	else if (turned && pitched && tt == TARGET_POSITION &&
+	         !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+	         !(GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD")[0] == '1'))
+	{
+		m_ra3SlotAimFrame = TheGameLogic->getFrame();
+		m_ra3SlotAimTarget = INVALID_ID;
 	}
 	else
 		m_ra3SlotAimTarget = INVALID_ID;
@@ -1128,7 +1147,16 @@ static void ra3BlindFireShot( TurretAI *turret, Object *obj, Weapon *weapon, Obj
 	weapon->setMaxShotCount( NO_MAX_SHOTS_LIMIT );
 	if ( weapon->getStatus() != READY_TO_FIRE )
 		return;
-	if ( weapon->ra3WantsPreFire( victim ) )
+	if ( victim == nullptr && pos != nullptr && weapon->rauPointPreFireOn() )
+	{
+		if ( weapon->ra3WantsPreFireAt( pos ) )
+		{
+			weapon->preFireWeaponAt( obj, pos );
+			if ( weapon->getStatus() == PRE_ATTACK )
+				return;
+		}
+	}
+	else if ( weapon->ra3WantsPreFire( victim ) )
 	{
 		weapon->preFireWeapon( obj, victim );
 		if ( weapon->getStatus() == PRE_ATTACK )
@@ -1209,7 +1237,10 @@ void TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )
 //----------------------------------------------------------------------------------------------------------
 void TurretAI::setTurretTargetPosition( const Coord3D* pos )
 {
-	if (!pos ||	!isOwnersCurWeaponOnTurret())
+	const Bool rauSlotPos = isRA3SlotTurret() &&
+		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+		!(GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD")[0] == '1');
+	if (!pos || !(rauSlotPos ? ra3TakesTarget() : isOwnersCurWeaponOnTurret()))
 	{
 		if( !getOwner()->getAI()->areTurretsLinked() )
 		{

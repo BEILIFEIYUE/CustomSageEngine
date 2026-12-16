@@ -27,6 +27,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageAssetStream.h"
 #include "Common/SageEnums.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "Common/SageW3D.h"
 #include "Common/Thing.h"
@@ -1178,7 +1179,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		}
 		// (2026-10-28) a beam lit while the object attacks with a weapon that lights it (WeaponSlotID: the Javelin's
 		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
-		if (allowed && !r->look.converging && r->look.weaponSlotId >= 0)
+		const bool rauStreamSlave = !(getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+			!(getenv("GGC_RAU_STREAM_SLAVE_OLD") && getenv("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+		if (allowed && !r->look.converging && r->look.weaponSlotId >= 0 && !(r->look.isStream && rauStreamSlave))
 		{
 			const Drawable *draw = d->getDrawable();
 			const Object *obj = draw ? draw->getObject() : nullptr;
@@ -1233,7 +1236,15 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			// the ends: the bone; the target (where it is now while it lives), and OverShoot beyond
 			const Coord3D from = weaponOrigin(draw, b.wslot, r->look.originBone);
 			Coord3D to = b.target;
-			if (const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr)
+			const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr;
+			if (r->look.isStream && rauStreamSlave && b.victim != INVALID_ID && (!victim || victim->isEffectivelyDead()))
+			{
+				stopBeamSystems(b);
+				r->beams.erase(r->beams.begin() + (bi - 1));
+				--bi;
+				continue;
+			}
+			if (victim)
 				victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
 			// (R10.18) a converging beam: Radius off it at first, at its angle from the line to it, turning, to it at the end
 			if (b.converging)

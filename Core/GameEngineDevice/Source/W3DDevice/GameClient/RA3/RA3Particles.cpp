@@ -537,24 +537,26 @@ void colorKeys(const Sage::Asset &a, Template &t)
 	float value[4][4];
 	for (size_t i = 0; i < times.size(); ++i)
 		evalRgba(times[i], value[i]);
-	// segment s runs from key s to key s+1; past the last key the colour stays. Keep RGB endpoints >= 1e-6f so float32
-	// rounding at a 0 endpoint never feeds a negative value into GpuParticle*.fx's exp2(2.2 * log2(tex.rgb * color.rgb)).
+	// segment s runs from key s to key s+1; past the last key the colour stays. Keep RGB >= 5e-4f across [tLo, tHi]
+	// (including +/-2% FMA/rcp age overshoot) so GpuParticle*.fx's Pow(tex.rgb * color.rgb, 2.2) never receives < 0 -> NaN.
 	for (int s = 0; s < 3; ++s)
 	{
 		const size_t k0 = (size_t)s < times.size() ? (size_t)s : times.size() - 1;
 		const size_t k1 = k0 + 1 < times.size() ? k0 + 1 : k0;
 		const float span = times[k1] - times[k0];
+		const float tLo = s == 0 ? std::min(times[k0], -0.02f) : times[k0];
+		const float tHi = (s == 2 || k1 + 1 >= times.size()) ? std::max(times[k1], 1.02f) : times[k1];
 		for (int c = 0; c < 4; ++c)
 		{
 			const float slope = span > 1e-6f ? (value[k1][c] - value[k0][c]) / span : 0.0f;
 			float offset = value[k0][c] - slope * times[k0];
 			if (c < 3)
 			{
-				const float end0 = slope * times[k0] + offset;
-				const float end1 = slope * times[k1] + offset;
+				const float end0 = slope * tLo + offset;
+				const float end1 = slope * tHi + offset;
 				const float minEnd = std::min(end0, end1);
-				if (minEnd < 1e-6f)
-					offset += 1e-6f - minEnd;
+				if (minEnd < 5e-4f)
+					offset += 5e-4f - minEnd;
 			}
 			t.colorFunctions[s * 2][c] = slope;
 			t.colorFunctions[s * 2 + 1][c] = offset;
@@ -1886,15 +1888,16 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	if (t.shaderType == SHADER_MULTIPLY && !multiplyOld)
 		for (int s = 0; s < 3; ++s)
 		{
-			const float t0 = t.timeKeys[s];
-			const float t1 = t.timeKeys[s + 1 < 4 ? s + 1 : 3] <= 1.0f ? t.timeKeys[s + 1 < 4 ? s + 1 : 3] : 1.0f;
+			const float t0 = s == 0 ? std::min(t.timeKeys[0], -0.02f) : t.timeKeys[s];
+			const float rawT1 = t.timeKeys[s + 1 < 4 ? s + 1 : 3];
+			const float t1 = s == 2 ? std::max(std::min(rawT1, 1.0f), 1.02f) : (rawT1 <= 1.0f ? rawT1 : 1.0f);
 			for (int c = 0; c < 3; ++c)
 			{
 				const float slope = -t.colorFunctions[s * 2][c];
 				float offset = 1.0f - t.colorFunctions[s * 2 + 1][c];
 				const float minEnd = std::min(slope * t0 + offset, slope * t1 + offset);
-				if (minEnd < 1e-6f)
-					offset += 1e-6f - minEnd;
+				if (minEnd < 5e-4f)
+					offset += 5e-4f - minEnd;
 				draw[4 + s * 8 + c] = slope;
 				draw[4 + s * 8 + 4 + c] = offset;
 			}
@@ -1990,15 +1993,24 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	const bool centred = t.geometry == GEOMETRY_CENTERED_QUAD && !geometryParticles;
 	// (R10.16) a geometry particle: its two quads (corners 0-3, 4-7)
 	const unsigned corners = geometryParticles ? 8 : centred ? 5 : 4;
-	const float gpuFrame = view.time * FRAMES_PER_SECOND;
+	// SPIR-V GpuParticle*_spv0 evaluates age = Fma(Time, 30.0f, -CreationFrame). Round gpuFrameFloor down so
+	// (double)view.time * 30.0 - created >= 0 always holds (preventing negative birth age at large view.time),
+	// and round gpuFrameCeil up so boundary-ULP dead particles never exceed relativeAge = 1.0 on GPU.
+	const double exactGpuFrame = (double)view.time * (double)FRAMES_PER_SECOND;
+	float gpuFrameFloor = (float)exactGpuFrame;
+	if ((double)gpuFrameFloor > exactGpuFrame)
+		gpuFrameFloor = std::nextafter(gpuFrameFloor, -INFINITY);
+	float gpuFrameCeil = (float)exactGpuFrame;
+	if ((double)gpuFrameCeil < exactGpuFrame)
+		gpuFrameCeil = std::nextafter(gpuFrameCeil, INFINITY);
 	vertices.reserve(total * corners);
 	indices.reserve(total * (centred || geometryParticles ? 12 : 6));
 	for (size_t i = 0; i < count; ++i)
 	for (const Particle &p : systems[i]->particles)
 	{
-		if (p.life <= 0.0f || gpuFrame - p.created >= p.life)
+		if (p.life <= 0.0f || gpuFrameCeil - p.created >= p.life * (1.0f - 1e-5f))
 			continue;
-		const float created = std::min(p.created, gpuFrame);
+		const float created = std::min(p.created, gpuFrameFloor);
 		const uint32_t first = (uint32_t)vertices.size();
 		for (unsigned c = 0; c < corners; ++c)
 		{

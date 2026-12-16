@@ -222,6 +222,13 @@ static Bool rauLinearFilterOn()
 	return !(compatOld && compatOld[0] == '1') && !(linOld && linOld[0] == '1');
 }
 
+static Bool rauBeamSphereOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *beamOld = GGC_LOGIC_ENV("GGC_RAU_BEAM_ABILITY_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(beamOld && beamOld[0] == '1');
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3SweepDamageUpdate::activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime, Bool onlyIfInactive)
 {
@@ -482,6 +489,7 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 			if (now < m_startFrame + d->m_sphereUnpackTime)
 				return UPDATE_SLEEP(m_startFrame + d->m_sphereUnpackTime - now);
 			m_sphereUnpacked = TRUE;
+			m_done = d->m_radius;
 			if (d->m_sphereUnpackConditions.any())
 				obj->clearModelConditionFlags(d->m_sphereUnpackConditions);
 			for (const AsciiString &st : d->m_sphereUnpackStatus)
@@ -493,6 +501,65 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 			m_startFrame = now;
 			m_endFrame = d->m_sphereDuration > 0 ? now + d->m_sphereDuration : ~0u;
 			m_lastLaserFireFrame = now;
+		}
+		if (rauBeamSphereOn())
+		{
+			// RAU 1.0 E2 DamageSphereUpdate::update (0x007BC320 -> 0x0079EC10 -> Ifc11::slot[11] 0x006E9590):
+			// fires Weapon at all valid targets within current radius m_done every 15-Hz tick (ScanFrequency is only
+			// SphereModuleUpdate's registration scan 0x00785420), then increments m_done += ExpansionPerSecond / 15
+			// and terminates immediately as soon as m_done >= RadiusMax (0x006E9590 returns 1 -> 0x0076CB60 + sleep forever).
+			if (now >= m_endFrame)
+			{
+				if (d->m_sphereActiveConditions.any())
+					obj->clearModelConditionFlags(d->m_sphereActiveConditions);
+				for (const AsciiString &st : d->m_sphereActiveStatus)
+					RA3WeaponStatuses::set(obj, st.str(), FALSE);
+				m_active = FALSE;
+				return UPDATE_SLEEP_FOREVER;
+			}
+			const UnsignedInt perOrig = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
+			if (now >= m_lastLaserFireFrame)
+			{
+				m_lastLaserFireFrame = now + perOrig;
+				if (d->m_sweepWeapon)
+				{
+					SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj->getPosition(), m_done, FROM_BOUNDINGSPHERE_3D, nullptr);
+					MemoryPoolObjectHolder hold(iter);
+					std::vector<Object *> targets;
+					for (Object *o = iter->first(); o; o = iter->next())
+					{
+						if (o == obj || o->isEffectivelyDead())
+							continue;
+						if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
+							continue;
+						if (!WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), o, d->m_sweepWeapon->getForbiddenAntiMask()))
+							continue;
+						targets.push_back(o);
+					}
+					for (Object *o : targets)
+					{
+						if (!o->isEffectivelyDead())
+							TheWeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, obj, o);
+						if (obj->isEffectivelyDead())
+							return UPDATE_SLEEP_FOREVER;
+					}
+				}
+				if (d->m_sphereExpansionPerSec > 0.0f)
+				{
+					m_done += d->m_sphereExpansionPerSec / 15.0f;
+					if (m_done >= d->m_maxRadius)
+					{
+						m_done = d->m_maxRadius;
+						if (d->m_sphereActiveConditions.any())
+							obj->clearModelConditionFlags(d->m_sphereActiveConditions);
+						for (const AsciiString &st : d->m_sphereActiveStatus)
+							RA3WeaponStatuses::set(obj, st.str(), FALSE);
+						m_active = FALSE;
+						return UPDATE_SLEEP_FOREVER;
+					}
+				}
+			}
+			return UPDATE_SLEEP_NONE;
 		}
 		if (now >= m_endFrame)
 		{

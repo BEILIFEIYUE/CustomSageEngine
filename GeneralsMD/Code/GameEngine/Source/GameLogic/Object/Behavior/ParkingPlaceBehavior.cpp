@@ -440,8 +440,21 @@ Bool ParkingPlaceBehavior::ra3PadNow( ObjectID id, Coord3D *pos, Real *orient ) 
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool rauGunshipFsmOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *gunshipOld = GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(gunshipOld && gunshipOld[0] == '1');
+}
+
 Bool ParkingPlaceBehavior::reserveSpace(ObjectID id, Real parkingOffset, ParkingPlaceBehaviorInterface::PPInfo* info)
 {
+	if (rauGunshipFsmOn())
+	{
+		const Object *candidate = TheGameLogic->findObjectByID(id);
+		if (candidate && candidate->getTemplate()->hasRA3KindOfBit(300))
+			return false;
+	}
 	buildInfo();
 	purgeDead();
 
@@ -1095,7 +1108,7 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 	{
 		CRCDEBUG_LOG(("Produced at helipad (door = %d)", exitDoor));
 		DEBUG_ASSERTCRASH(exitDoor == DOOR_NONE_NEEDED, ("Hmm, unlikely"));
-		const Bool producedFromAbove = newObj->getTemplate()->hasRA3KindOfBit(300);
+		const Bool producedFromAbove = rauGunshipFsmOn() && newObj->getTemplate()->hasRA3KindOfBit(300);
 		Matrix3D mtx;
 		Bool boneOk = !producedFromAbove && getObject()->getSingleLogicalBonePosition(helipadBone(), &ppinfo.hangarInternal, &mtx);
 		if (boneOk)
@@ -1104,22 +1117,17 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 		}
 		else
 		{
-			// Uprising PRODUCED_FROM_ABOVE (canonical RA3 KindOf bit 300, Harbinger Gunship at AlliedAirfield):
-			// spawn airborne directly above the airfield at locomotor PreferredHeight (190) without occupying any pad.
+			// Uprising PRODUCED_FROM_ABOVE (0x00762CF0, canonical RA3 KindOf bit 300, Harbinger Gunship at AlliedAirfield):
+			// spawn airborne directly above the airfield at airfield.z + ProducedAboveHeight (500) without occupying any pad.
 			ppinfo.hangarInternal = *getObject()->getPosition();
 			ppinfo.hangarInternalOrient = getObject()->getOrientation();
 			if (producedFromAbove)
 			{
-				Real prefHeight = 190.0f;
 				if (AIUpdateInterface *newAi = newObj->getAIUpdateInterface())
-				{
 					newAi->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-					if (const Locomotor *loco = newAi->getCurLocomotor())
-						if (loco->getPreferredHeight() > 0.0f)
-							prefHeight = loco->getPreferredHeight();
-				}
-				const Real gz = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(ppinfo.hangarInternal.x, ppinfo.hangarInternal.y) : ppinfo.hangarInternal.z;
-				ppinfo.hangarInternal.z = gz + prefHeight;
+				const Real aboveH = getParkingPlaceBehaviorModuleData()->m_ra3ProducedAboveHeight > 0.0f
+					? getParkingPlaceBehaviorModuleData()->m_ra3ProducedAboveHeight : 300.0f;
+				ppinfo.hangarInternal.z = getObject()->getPosition()->z + aboveH;
 				newObj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_AIRBORNE_TARGET));
 			}
 			else

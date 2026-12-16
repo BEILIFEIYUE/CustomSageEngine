@@ -2816,6 +2816,18 @@ void WeaponStore::createAndForceFireTempWeapon(const WeaponTemplate* wt, const O
 }
 
 //-------------------------------------------------------------------------------------------------
+void WeaponStore::createAndForceFireTempWeapon(const WeaponTemplate* wt, const Object *source, const Coord3D* pos)
+{
+	if (wt == nullptr)
+		return;
+	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
+	ra3MarkTempWeapon(w, source);
+	w->loadAmmoNow(source);
+	w->forceFireWeapon(source, pos);
+	deleteInstance(w);
+}
+
+//-------------------------------------------------------------------------------------------------
 const WeaponTemplate *WeaponStore::findWeaponTemplate( const AsciiString& name ) const
 {
 	if (name.compareNoCase("None") == 0)
@@ -5315,6 +5327,15 @@ Bool Weapon::ra3PointPreFireOn()
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+Bool Weapon::rauPointPreFireOn() const
+{
+	if (m_template == nullptr || !m_template->isRA3FromUprising())
+		return FALSE;
+	const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+	return !(rauCompatOld != nullptr && rauCompatOld[0] == '1') && !(rauWpnOld != nullptr && rauWpnOld[0] == '1');
+}
+
 /// (E221) GGC_RA3_PREFIRE_LOG=1: [prefire] lines (prints only)
 static Bool ra3PreFireLog()
 {
@@ -5632,20 +5653,15 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 			setLeechRangeActive( TRUE );
 		}
 		// RAU 1.0 E2: WeaponPreFireState::onEnter (0x007BE5C0) -> Weapon::preFireWeapon (0x007B5FA0)
-		// fires WeaponTemplate + 232 (PreAttackWeapon) via TemporaryWeapon::fire (0x007B5DD0) at victim or target point.
-		if( m_template->isRA3FromUprising() && m_template->getRA3PreAttackWeaponName().isNotEmpty() && source != nullptr && TheWeaponStore != nullptr )
+		// fires WeaponTemplate + 232 (PreAttackWeapon) via TemporaryWeapon::fire (0x007B5DD0 -> 0x007A6240, ignoreRanges=true) at victim or target point.
+		if( rauPointPreFireOn() && m_template->getRA3PreAttackWeaponName().isNotEmpty() && source != nullptr && TheWeaponStore != nullptr )
 		{
-			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-			const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
-			if( !(rauCompatOld != nullptr && rauCompatOld[0] == '1') && !(rauWpnOld != nullptr && rauWpnOld[0] == '1') )
+			if( const WeaponTemplate *preTmpl = TheWeaponStore->findWeaponTemplate( m_template->getRA3PreAttackWeaponName() ) )
 			{
-				if( const WeaponTemplate *preTmpl = TheWeaponStore->findWeaponTemplate( m_template->getRA3PreAttackWeaponName() ) )
-				{
-					if( victim != nullptr )
-						TheWeaponStore->createAndFireTempWeapon( preTmpl, source, const_cast<Object *>( victim ) );
-					else if( s_ra3PreFirePoint != nullptr )
-						TheWeaponStore->createAndFireTempWeapon( preTmpl, source, s_ra3PreFirePoint );
-				}
+				if( victim != nullptr )
+					TheWeaponStore->createAndForceFireTempWeapon( preTmpl, source, const_cast<Object *>( victim ) );
+				else if( s_ra3PreFirePoint != nullptr )
+					TheWeaponStore->createAndForceFireTempWeapon( preTmpl, source, s_ra3PreFirePoint );
 			}
 		}
 	}

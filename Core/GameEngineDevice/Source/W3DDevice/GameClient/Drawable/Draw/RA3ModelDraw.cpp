@@ -4146,8 +4146,9 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 					v.position[2] = z + 0.6f;
 					v.uv[0] = u;
 					v.uv[1] = 1 - w;
+					const float addOpacity = (ms->decalType == 3 || ms->decalType == 5) ? std::max(0.0f, curDecalOpacity) : 1.0f;
 					for (int k = 0; k < 3; ++k)
-						v.color[k] = powf(rgb[k], 2.2f);
+						v.color[k] = powf(rgb[k], 2.2f) * addOpacity;
 					v.color[3] = curDecalOpacity;
 					decalVertices.push_back(v);
 				}

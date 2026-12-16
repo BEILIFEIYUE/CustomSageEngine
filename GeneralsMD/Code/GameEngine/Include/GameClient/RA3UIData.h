@@ -138,6 +138,9 @@ bool command(const char *logicCommand, Command &out);
 /// an object's command set (gameObject: its template's name), in order
 std::vector<Command> commandSet(const char *gameObject);
 
+/// an active LogicCommandSet by engine ("RA3CS_...", "RAUCS_...") or raw name, falling back to fallbackGameObject's default CommandSet (0x0072B220)
+std::vector<Command> commandSetByName(const char *commandSetName, const char *fallbackGameObject = nullptr);
+
 // ---------------------------------------------------------------------------
 // OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) what the tooltips and the overhead bars show,
 // read from the game's assets as the rest of this (the logic's templates are not touched: nothing is imported for this, no

@@ -60,6 +60,7 @@ public:
 	Bool m_ra3SpawnOnUnpack;					///< OpenCNC (rules 4, MR-12): Red Alert 3's SpawnOnUnpack: woken as its building is up (ra3WakeOnUnpack)
 	Bool m_ra3KillOnDisabled;					///< OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL): Red Alert 3's KillSpawnsOnDisabled (+86): its slaves killed while it is EMPed / underpowered
 	Bool m_ra3KillOnCaptured;					///< OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL): Red Alert 3's KillSpawnsOnCaptured (+88): its slaves killed when another player takes it
+	Bool m_ra3KillWhenInvalid;					///< OpenCNC (Uprising RU1-24): KillSpawnsWhenObjectInvalid: kills active slaves when ObjectStatusValidation fails
 	std::vector<AsciiString> m_ra3RequiredStatus;
 	std::vector<AsciiString> m_ra3ForbiddenStatus;
 	Bool m_slavesHaveFreeWill;						///< Slaves with free will don't attack when parent attacks.
@@ -83,6 +84,7 @@ public:
 		m_ra3SpawnOnUnpack = FALSE;
 		m_ra3KillOnDisabled = FALSE;
 		m_ra3KillOnCaptured = FALSE;
+		m_ra3KillWhenInvalid = FALSE;
 		m_slavesHaveFreeWill = FALSE;
 	}
 
@@ -105,6 +107,7 @@ public:
 			{ "RA3SpawnOnUnpack",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3SpawnOnUnpack ) },
 			{ "RA3KillOnDisabled",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3KillOnDisabled ) },
 			{ "RA3KillOnCaptured",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3KillOnCaptured ) },
+			{ "RA3KillWhenInvalid",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3KillWhenInvalid ) },
 			{ "RA3RequiredStatus",			INI::parseAsciiStringVectorAppend,nullptr, offsetof( SpawnBehaviorModuleData, m_ra3RequiredStatus ) },
 			{ "RA3ForbiddenStatus",			INI::parseAsciiStringVectorAppend,nullptr, offsetof( SpawnBehaviorModuleData, m_ra3ForbiddenStatus ) },
 			{ "SlavesHaveFreeWill",				INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_slavesHaveFreeWill ) },

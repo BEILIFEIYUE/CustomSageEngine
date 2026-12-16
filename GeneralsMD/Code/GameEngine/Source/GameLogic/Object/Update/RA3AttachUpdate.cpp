@@ -26,6 +26,7 @@
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/SageGame.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
@@ -612,7 +613,12 @@ Bool RA3AttachUpdate::wanted( const Object *target, const Object *center, Bool m
 				return FALSE;
 	// (rules 4, M-36; R39B-19 (2), E3: t22b-1 987 marked at 193.6 from the factory, not by the looks at about 212.6 / 208.8)
 	// the original's scan (ra3): Range from its master's centre in XY, no edge
-	const Real edge = (!ra3 && (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY)) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
+	const Bool rauTeleportExtents = (d->m_flags & RA3AttachUpdateModuleData::TELEPORT) != 0 &&
+		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+		!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
+		Sage::currentGame() == Sage::Game::Uprising;
+	const Real edge = (!ra3 && ((d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) || rauTeleportExtents))
+		? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
 	return d->m_range <= 0 || distance2D(target, center) <= d->m_range + edge;
 }
 
@@ -653,7 +659,12 @@ UpdateSleepTime RA3AttachUpdate::scan()
 		}
 		else
 		{
-			const Real edge = (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
+			const Bool rauTeleportExtents = (d->m_flags & RA3AttachUpdateModuleData::TELEPORT) != 0 &&
+				!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+				!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
+				Sage::currentGame() == Sage::Game::Uprising;
+			const Real edge = ((d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) || rauTeleportExtents)
+				? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
 			if (distance2D(obj, target) - edge <= d->m_closeEnoughRange)
 			{
 				if (attachTo(target))
@@ -716,6 +727,15 @@ UpdateSleepTime RA3AttachUpdate::scan()
 		return UPDATE_SLEEP(m_nextScan - now);
 	m_goingTo = best->getID();
 	claim(best, TRUE);
+	if ((d->m_flags & RA3AttachUpdateModuleData::TELEPORT) != 0 &&
+	    !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+	    !(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
+	    Sage::currentGame() == Sage::Game::Uprising)
+	{
+		const Real edge = best->getGeometryInfo().getBoundingCircleRadius();
+		if (distance2D(obj, best) - edge <= d->m_closeEnoughRange && attachTo(best))
+			return UPDATE_SLEEP_NONE;
+	}
 	// (rules 4, S-B3 B3-1; r35 R35-05, E1: 73B7F0 -> cmd 5, then cmd 0) through 787500, its cmd 5 first (STAND-INs as above)
 	// (rules 4, M-36) the gate's follow (GGC_RA3_ATTACH_MOVEGATE_OLD)
 	if (ra3GateOn())

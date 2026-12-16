@@ -115,6 +115,7 @@ public:
 	Real m_guardWanderRange = 0.0f;
 	Real m_attackRange = 0.0f;
 	Bool m_dieOnMastersDeath = FALSE;
+	Bool m_spawnedSlave = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -176,6 +177,7 @@ public:
 	/// a slave of its object (its RA3SlavedUpdate tells it)
 	void addSlave(ObjectID slave);
 	const std::vector<ObjectID> &slaves() const { return m_slaves; }
+	Bool isWatchingSpawnedSlave() const { return getRA3SlaveWatcherModuleData()->m_watchingSpawnedSlave; }
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;

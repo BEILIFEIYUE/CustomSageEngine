@@ -3096,6 +3096,49 @@ public:
 			target = *hit.pos;
 		else
 			return;
+		ObjectID streamVictimID = victim ? victim->getID() : INVALID_ID;
+		const Bool rauStreamSlave = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+			!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+		if (rauStreamSlave)
+		{
+			// RAU 1.0 E2 StreamStateModule::activate (0x00763B00): when owner's SlaveWatcherBehavior has
+			// WatchingSpawnedSlave, the stream endpoint tracks the watched spawned slave (DesolatorSprayDamageTrail).
+			if (const RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(source))
+			{
+				if (watcher->isWatchingSpawnedSlave())
+				{
+					Object *watched = nullptr;
+					for (ObjectID sid : watcher->slaves())
+					{
+						Object *s = TheGameLogic->findObjectByID(sid);
+						if (s && !s->isEffectivelyDead())
+						{
+							watched = s;
+							break;
+						}
+					}
+					if (!watched)
+					{
+						std::vector<ObjectID> spawned;
+						SpawnBehavior::ra3SlavesOf(source, spawned);
+						for (ObjectID sid : spawned)
+						{
+							Object *s = TheGameLogic->findObjectByID(sid);
+							if (s && !s->isEffectivelyDead())
+							{
+								watched = s;
+								break;
+							}
+						}
+					}
+					if (watched)
+					{
+						streamVictimID = watched->getID();
+						watched->getGeometryInfo().getCenterPosition(*watched->getPosition(), target);
+					}
+				}
+			}
+		}
 		Drawable *draw = source->getDrawable();
 		if (!draw)
 			return;
@@ -3111,7 +3154,7 @@ public:
 		}
 		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
-				li->activateLaser(m_streamId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, 0.0f);
+				li->activateLaser(m_streamId, wslot, streamVictimID, target, m_lifetime, 0.0f);
 	}
 };
 
