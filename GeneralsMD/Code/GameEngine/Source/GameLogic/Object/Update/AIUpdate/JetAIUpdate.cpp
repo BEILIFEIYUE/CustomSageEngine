@@ -2855,7 +2855,6 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 	m_ra3ReturnToBaseWhenVictimDead = false;
 	m_ra3TransportHelicopter = false;
 	m_ra3CirclesForAttack = false;
-	m_ra3DefaultLocomotorSet = LOCOMOTORSET_NORMAL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2887,7 +2886,6 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 		{ "RA3ReturnToBaseWhenVictimDead",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3ReturnToBaseWhenVictimDead ) },
 		{ "RA3TransportHelicopter",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3TransportHelicopter ) },
 		{ "RA3CirclesForAttack",	INI::parseBool, nullptr, offsetof( JetAIUpdateModuleData, m_ra3CirclesForAttack ) },
-		{ "RA3DefaultLocomotorSet",	INI::parseInt, nullptr, offsetof( JetAIUpdateModuleData, m_ra3DefaultLocomotorSet ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);

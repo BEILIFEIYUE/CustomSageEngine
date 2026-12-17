@@ -320,6 +320,21 @@ Bool SupplyTruckAIUpdate::gainOneBox( Int remainingStock )
 }
 
 //----------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; see SupplyTruckAIUpdate.h) */
+void SupplyTruckAIUpdate::aiDoCommand(const AICommandParms* parms)
+{
+	SageMachine *loop = AIUpdateInterface::ra3ExitLeg1On() ? ra3MinerLoop( getStateMachine() ) : nullptr;
+	const Bool in7 = loop != nullptr && loop->getCurrentStateID() == RA3_EXIT_PRODUCTION;
+	AIUpdateInterface::aiDoCommand(parms);
+	if( in7 && m_forcePending )
+	{
+		loop = ra3MinerLoop( getStateMachine() );
+		if( loop != nullptr && loop->getCurrentStateID() != RA3_EXIT_PRODUCTION )
+			m_forcePending = FALSE;	// (the command has taken it out of 7: it does what it was told)
+	}
+}
+
+//----------------------------------------------------------------------------------------
 void SupplyTruckAIUpdate::privateIdle(CommandSourceType cmdSource)
 {
 	// If the user gives a stop command, I have to turn off autopilot

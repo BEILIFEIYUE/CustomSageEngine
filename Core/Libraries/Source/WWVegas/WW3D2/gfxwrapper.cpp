@@ -882,7 +882,12 @@ void GfxWrapper::Resize_And_Position_Window()
 		// Resize the window to fit this resolution
 		if (!IsWindowed)
 		{
-			::SetWindowPos(_Hwnd, HWND_TOPMOST, 0, 0, width, height, 0);
+			// OpenCNC (E263 12-14, the tester's report 11): its place among the windows left as it is (was HWND_TOPMOST:
+			// see WinMain.cpp's initializeAppWindows)
+			::SetWindowPos(_Hwnd, nullptr, 0, 0, width, height, SWP_NOZORDER);
+			// (E263 12-14) the log says so: "topmost 0" is what is meant
+			fprintf(stderr, "[gfx] window: full screen %dx%d, topmost %d\n", width, height,
+					(::GetWindowLong(_Hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) ? 1 : 0);
 
 			DEBUG_LOG(("Window resized to w:%d h:%d", width, height));
 		}

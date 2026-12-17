@@ -736,6 +736,7 @@ private:
 	void rauSpecialPowerBusyIgnoreLine(std::string &behaviors, const TokenObject &m);
 	void rauMinimumUnpackLine(std::string &s, const TokenObject &m);
 	void rauWeaponSetActiveLine(std::string &s, const std::vector<TokenObject> &weaponSetUpdates);
+	void ra3LocoXsdLines(std::string &s, const TokenObject &t);
 };
 
 static std::string ra3TruncatedMs(float seconds, int minFrames);
@@ -914,6 +915,11 @@ std::string Importer::specialPower(uint32_t id)
 	// (S-A5, r35 B R35-08) usable while scrambled (Flags CAN_NOT_BE_SCRAMBLED, bit 28: SpecialPowerTemplate::ra3ScrambleBlocks)
 	if (t.flagNamed("Flags", "CAN_NOT_BE_SCRAMBLED"))
 		res.specialPowerIni += "  RA3CannotBeScrambled = Yes\n";
+	// OpenCNC (rules 4 in use, E268 12-16, the fifth cycle's no. 4 ABILITY_REACQUIRE: R52A-27, SpecialPowerTemplateFlag 26
+	// DO_NOT_REACQUIRE_TARGET, read by 7F56E0, E2; the data: the spy's and the raider transport's disguises) 96's entry writes no target
+	// (SpecialPowerTemplate::ra3DoNotReacquireTarget; RA3FsmTable.cpp RA3DoSpecialPowerState)
+	if (t.flagNamed("Flags", "DO_NOT_REACQUIRE_TARGET"))
+		res.specialPowerIni += "  RA3DoNotReacquireTarget = Yes\n";
 	if (const Asset *a = t.getRef("TimerImage"))
 		res.specialPowerIni += std::string("  RA3TimerImage = ") + a->instanceName() + "\n";
 	// (R11.2 (7)) its conditions (IDA round 5, 4.11; round 6, 6.18): its user's, not while one of PreventConditions is on,
@@ -1260,8 +1266,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
 				damage = std::max(damage, 1.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
-			         n.isType("SecondaryDamageNugget") || n.isType("ActivateLaserNugget") ||
-			         n.isType("ActivateStreamNugget") || n.isType("SlavesAttackNugget"))
+					 n.isType("SecondaryDamageNugget") ||
+			// (E265M 12-16) the Uprising merge's three nuggets: Uprising's weapons only (Red Alert 3's as before the merge: its
+			// shrink ray and prism link keep PrimaryDamage 0)
+					 (currentGame() == Game::Uprising && (n.isType("ActivateLaserNugget") ||
+					  n.isType("ActivateStreamNugget") || n.isType("SlavesAttackNugget"))))
 				damage = std::max(damage, 1.0f);
 			// (multi-game 1.3.17b) Command & Conquer 3's, Kane's Wrath's power at what it hits (the SpecialPower effect), when the
 			// power names its targets (its template's ObjectFilter: the Mastermind's mind control, the commandos' satchel
@@ -3642,6 +3651,129 @@ void ra3BankLines(std::string &s, const TokenObject &t)
 	s += "  RA3UniformAxialDamping = " + rawNum(t.getFloat("UniformAxialDamping", 1.0f)) + "\n";
 }
 
+static bool ra3LocoXsdImportOn()
+{
+	if (GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD")[0] == '1')
+		return false;
+	if (isUprisingData() &&
+		((GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') ||
+		 (GGC_LOGIC_ENV("GGC_RAU_LOCOMOTOR_OLD") && GGC_LOGIC_ENV("GGC_RAU_LOCOMOTOR_OLD")[0] == '1')))
+		return false;
+	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3DefaultLocomotorSetLine(std::string &s, const TokenObject &aiMod)
+{
+	if (!aiMod.valid())
+		return;
+	const int normal = enumValue(LocomotorSetTypeNames, "NORMAL");
+	const int set = aiMod.getInt("DefaultLocomotorSet", normal);
+	const int supersonic = enumValue(LocomotorSetTypeNames, "SUPERSONIC");
+	const int attacking = enumValue(LocomotorSetTypeNames, "ATTACKING");
+	const int exiting = enumValue(LocomotorSetTypeNames, "EXITING_PRODUCTION_STRUCTURE");
+	const int specAct = enumValue(LocomotorSetTypeNames, "SPECIALABILITY_ACTIVE");
+	int ours = 0;
+	if (set >= 1 && set <= supersonic)
+		ours = set;
+	else if (set == attacking)
+		ours = 8;
+	else if (ra3LocoXsdImportOn() && exiting >= 0 && set == exiting)
+		ours = 9;
+	else if (ra3LocoXsdImportOn() && specAct >= 0 && set == specAct)
+		ours = 10;
+	if (ours != 0)
+		s += "    RA3DefaultLocomotorSet = " + std::to_string(ours) + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3LocoXsdLines(std::string &s, const TokenObject &t)
+{
+	if ((currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising) || !ra3LocoXsdImportOn())
+		return;
+	const float accelPitchDeg = t.getFloat("AccelPitchLimit") * 180.0f / kPi;
+	if (accelPitchDeg != 0.0f)
+		s += "  DecelerationPitchLimit = " + num(accelPitchDeg) + "\n";
+	if (t.getBool("DontNegateDeceleratePitchFactor"))
+		s += "  RA3DontNegateDecelPitch = Yes\n";
+	const float bounceDeg = t.getFloat("BounceKick") * 180.0f / kPi;
+	if (bounceDeg != 0.0f)
+		s += "  BounceAmount = " + num(bounceDeg) + "\n";
+	if (t.getFloat("PitchByZVelCoef") != 0.0f)
+		s += "  PitchInDirectionOfZVelFactor = " + rawNum(t.getFloat("PitchByZVelCoef")) + "\n";
+	if (t.getFloat("ForwardVelocityPitchFactor") != 0.0f)
+		s += "  ForwardVelocityPitchFactor = " + rawNum(t.getFloat("ForwardVelocityPitchFactor")) + "\n";
+	const float wheelTurnDeg = t.getFloat("WheelTurnAngle") * 180.0f / kPi;
+	if (wheelTurnDeg != 0.0f)
+		s += "  FrontWheelTurnAngle = " + num(wheelTurnDeg) + "\n";
+	if (t.getFloat("MaximumWheelExtension") != 0.0f)
+		s += "  MaximumWheelExtension = " + rawNum(t.getFloat("MaximumWheelExtension")) + "\n";
+	if (t.getFloat("MaximumWheelCompression") != 0.0f)
+		s += "  MaximumWheelCompression = " + rawNum(t.getFloat("MaximumWheelCompression")) + "\n";
+	if (t.getFloat("RudderCorrectionDegree") != 0.0f)
+		s += "  RudderCorrectionDegree = " + rawNum(t.getFloat("RudderCorrectionDegree")) + "\n";
+	if (t.getFloat("RudderCorrectionRate") != 0.0f)
+		s += "  RudderCorrectionRate = " + rawNum(t.getFloat("RudderCorrectionRate")) + "\n";
+	if (t.getFloat("ElevatorCorrectionDegree") != 0.0f)
+		s += "  ElevatorCorrectionDegree = " + rawNum(t.getFloat("ElevatorCorrectionDegree")) + "\n";
+	if (t.getFloat("ElevatorCorrectionRate") != 0.0f)
+		s += "  ElevatorCorrectionRate = " + rawNum(t.getFloat("ElevatorCorrectionRate")) + "\n";
+	if (t.getFloat("AeleronCorrectionDegree") != 0.0f)
+		s += "  RA3AeleronCorrectionDegree = " + rawNum(t.getFloat("AeleronCorrectionDegree")) + "\n";
+	if (t.getFloat("AeleronCorrectionRate") != 0.0f)
+		s += "  RA3AeleronCorrectionRate = " + rawNum(t.getFloat("AeleronCorrectionRate")) + "\n";
+	if (const Asset *bktm = ref(t, "BounceKickTerrainMap", "BounceKickTerrainMapping"))
+	{
+		if (bktm->data && bktm->size >= 12)
+		{
+			const uint32_t cnt = bktm->u32(4);
+			const uint32_t off = bktm->u32(8);
+			if (cnt > 0 && (uint64_t)off + (uint64_t)cnt * 8 <= bktm->size)
+			{
+				std::string entries;
+				for (uint32_t i = 0; i < cnt; ++i)
+				{
+					const int32_t cls = (int32_t)bktm->u32(off + i * 8);
+					float mult = 1.0f;
+					memcpy(&mult, bktm->data + off + i * 8 + 4, 4);
+					entries += " " + std::to_string(cls) + ":" + rawNum(mult);
+				}
+				if (!entries.empty())
+					s += "  RA3BounceKickTerrainMap =" + entries + "\n";
+			}
+		}
+	}
+	s += "  RA3LookAheadMult = " + rawNum(t.getFloat("LookAheadMult", 1.0f)) + "\n";
+	s += "  RA3AbsoluteMinHeightWorldSpace = " + rawNum(t.getFloat("AbsoluteMinHeightWorldSpace", -1000.0f)) + "\n";
+	if (t.getFloat("SpeedBasedHeightOffset") != 0.0f)
+		s += "  RA3SpeedBasedHeightOffset = " + rawNum(t.getFloat("SpeedBasedHeightOffset")) + "\n";
+	if (t.getFloat("PreferredAttackHeight") != 0.0f)
+		s += "  RA3PreferredAttackHeight = " + rawNum(t.getFloat("PreferredAttackHeight")) + "\n";
+	if (t.getFloat("PreferredHeightPitchingEpsilon", 10.0f) != 10.0f)
+		s += "  RA3PreferredHeightPitchingEpsilon = " + rawNum(t.getFloat("PreferredHeightPitchingEpsilon", 10.0f)) + "\n";
+	if (t.getBool("BrakeBeforeReorienting"))
+		s += "  RA3BrakeBeforeReorienting = Yes\n";
+	if (t.has("IgnoreLowSpeedAngleMultiplier") && t.getBool("IgnoreLowSpeedAngleMultiplier"))
+		s += "  RA3IgnoreLowSpeedAngleMultiplier = Yes\n";
+	const TokenObject jld = t.object("JetLocomotorData");
+	if (jld.valid())
+	{
+		const std::vector<uint32_t> opts = jld.getFlags("Options", 1);
+		if (!opts.empty() && (opts[0] & 1u) != 0)
+			s += "  RA3JetNoCircleWhileUsingSpecialPower = Yes\n";
+		if (jld.getFloat("AttackPathClimbDistance") != 0.0f)
+			s += "  RA3AttackPathClimbDistance = " + rawNum(jld.getFloat("AttackPathClimbDistance")) + "\n";
+		if (jld.getFloat("AttackPathDiveDistanceStart") != 0.0f)
+			s += "  RA3AttackPathDiveDistanceStart = " + rawNum(jld.getFloat("AttackPathDiveDistanceStart")) + "\n";
+		if (jld.getFloat("AttackPathDiveDistanceEnd") != 0.0f)
+			s += "  RA3AttackPathDiveDistanceEnd = " + rawNum(jld.getFloat("AttackPathDiveDistanceEnd")) + "\n";
+	}
+}
+
 /// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630 / 6FAF10, E1; the data E2: claude_docs/loco_tools/c9_loco.xml) a
 /// SEA_LEVEL_SMOOTH_Z locomotor's own step as its data holds it, for Locomotor::ra3SeaStep (read only there, GGC_RA3_SEA_Z744_OLD unset):
 /// TakeOffAndLandingSpeed (a logic frame's), TakeOffAndLandingSlowDownDelta, TakeOffAndLandingSlowDownTime (seconds, the XSD's 2 s),
@@ -4036,6 +4168,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		if (!forbidden.empty())
 			s += "  RA3LocoForbiddenStatus = " + forbidden + "\n";
 	}
+	ra3LocoXsdLines(s, t);
 	s += "End\n\n";
 	res.locomotorIni += s;
 	return name;
@@ -5357,6 +5490,8 @@ void ra3FirstAIModuleBlock(std::string &s, const TokenObject &t, const TokenObje
 		if (own.valid() && own.getBool("CanAutoAcquireNonAutoAcquirable", false))
 			s += "    RA3CanAutoAcquireNonAutoAcquirable = Yes\n";
 	}
+	if (ra3LocoXsdImportOn())
+		ra3DefaultLocomotorSetLine(s, aiModule);
 	s += curvedOne ? "    AutoAcquireEnemiesWhenIdle = No\n" : "    AutoAcquireEnemiesWhenIdle = Yes Stealthed\n";
 	s += "  End\n";
 }
@@ -6449,6 +6584,34 @@ static void ra3SlotOfLine(std::string &weaponSet, const char *slot, uint32_t id,
 	weaponSet += std::string("    RA3SlotOf = ") + slot + " " + std::to_string(id) + (turretSlot ? " TURRET\n" : " HARDPOINT\n");
 }
 
+/// OpenCNC (rules 4 in use, E267 12-16, the fifth cycle's no. 3 "the slot turrets") a turret block's lines from the turret's own
+/// TurretAITargetChooserData (TurretAIData; each read under rules 4 only: lines of a block, no module more, so rules 3's objects are
+/// as they were): RA3AcquireDynamicOutOfRange (CanAcquireDynamicIfAssignedOutOfRange, the XSD's default false; 35 turret slots of
+/// the SDK's data have it, rd/survey_dynoor_ra3.txt), RA3ActiveWhenPerformingSpecialAbility (default false; the Aircraft Carrier's
+/// alone), RA3TurretIdleScanDelay (IdleScanDelay in seconds, the default 0.8 as the unit's), RA3TurretVisionMultiplier
+/// (max(1, each ObjectVisionRange's Range), as the unit's RA3VisionScanMultiplier; written above 1 only. Audit rule 4: the data's
+/// one turret chooser with an ObjectVisionRange is JapanBaseDefense's, Range 100, and it has no
+/// CanAcquireDynamicIfAssignedOutOfRange: no reader of it today). No chooser: no line (TurretAIData's -1: no look of its own).
+/// Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3TurretChooserLines(std::string &turret, const TokenObject &chooser)
+{
+	if (!chooser.valid())
+		return;
+	if (chooser.getBool("CanAcquireDynamicIfAssignedOutOfRange"))
+		turret += "      RA3AcquireDynamicOutOfRange = Yes\n";
+	if (chooser.getBool("ActiveWhenPerformingSpecialAbility"))
+		turret += "      RA3ActiveWhenPerformingSpecialAbility = Yes\n";
+	turret += "      RA3TurretIdleScanDelay = " + num(chooser.getFloat("IdleScanDelay", 0.8f)) + "\n";
+	float multiple = 1.0f;
+	for (const TokenObject &r : chooser.list("ObjectVisionRange"))
+		multiple = std::max(multiple, r.getFloat("Range", 1.0f));
+	if (multiple > 1.0f)
+		turret += "      RA3TurretVisionMultiplier = " + num(multiple) + "\n";
+}
+
 /// OpenCNC (rules 4 in use, E254 12-14, TURRET_ARC_PICK: R51E-84, 80E250 reads the turret chooser's +0x2A CanPickTargetsOutOfTurretAngle, E2;
 /// the XSD's default false, the data sets it nowhere) a turret block's RA3CanPickTargetsOutOfTurretAngle line (TurretAIData m_ra3PickOutOfArc)
 #if defined(_MSC_VER)
@@ -6461,6 +6624,16 @@ static void ra3ChooserArcLine(std::string &turret, const TokenObject &ts)
 	const TokenObject chooser = ts.object("TurretAITargetChooserData");
 	if (chooser.valid() && chooser.getBool("CanPickTargetsOutOfTurretAngle"))
 		turret += "      RA3CanPickTargetsOutOfTurretAngle = Yes\n";
+	ra3TurretChooserLines(turret, chooser);	// (E267 12-16)
+}
+
+static bool rauMultiTurretSlotsOn()
+{
+	if (currentGame() != Game::Uprising)
+		return false;
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *multiOld = GGC_LOGIC_ENV("GGC_RAU_MULTITURRET_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(multiOld && multiOld[0] == '1');
 }
 
 #if defined(_MSC_VER)
@@ -6484,6 +6657,8 @@ static void rauTurretSlotLines(std::string &block, uint32_t slotId, const std::v
 		return;
 	if (targetSlot.has("ForceRotateObjectToMaintainFiringArc") && !targetSlot.getBool("ForceRotateObjectToMaintainFiringArc", true))
 		block += "      RA3ForceRotateObjectToMaintainFiringArc = No\n";
+	if (rauMultiTurretSlotsOn())
+		return;
 	std::vector<uint32_t> myTemplates;
 	for (const TokenObject &w : targetSlot.list("Weapon"))
 		if (const uint32_t tid = w.getU32("Template"))
@@ -6608,7 +6783,11 @@ static void ra3SlotTurretBlocks(std::string &turret, const std::string &notes, c
 	}
 	if (mainId.empty())
 		return;
-	static const char *const NAMES[] = { "AltTurret", "RA3Turret3" };
+	static const char *const NAMES[] = {
+		"AltTurret", "RA3Turret3", "RA3Turret4", "RA3Turret5",
+		"RA3Turret6", "RA3Turret7", "RA3Turret8", "RA3Turret9"
+	};
+	const size_t maxExtraTurrets = rauMultiTurretSlotsOn() ? 8 : 2;
 	const bool turretDataOld = GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD")[0] == '1';
 	size_t made = 0;
 	for (size_t k = 0; k < ids.size(); ++k)
@@ -6623,7 +6802,7 @@ static void ra3SlotTurretBlocks(std::string &turret, const std::string &notes, c
 						ts = slot.object("TurretSettings");
 		if (!ts.valid())
 			continue;
-		if (made >= 2)
+		if (made >= maxExtraTurrets)
 		{
 			skipped.push_back("WeaponSlotTurret " + ids[k] + "'s turret (two slot turrets already: it fires without one)");
 			continue;
@@ -6679,6 +6858,10 @@ static void ra3RotateAimLine(std::string &s, const TokenObject &aiModule)
 	if (!aiModule.valid() || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
 		return;
 	const TokenObject own = aiModule.object("UnitAITargetChooserData");
+	// OpenCNC (rules 4 in use, E267 12-16, AIM_HELD_SLOT: R52A-24, 6D93A0 returns 1 without a chooser, E2; the STAND-IN above gone)
+	// no chooser: RA3NoTargetChooser (AIUpdateModuleData; AIUpdateInterface::ra3RotateToTargetOn reads it under rules 4)
+	if (!own.valid())
+		s += "    RA3NoTargetChooser = Yes\n";
 	if (own.valid() && own.getBool("RotateToTargetWhenAiming"))
 		s += "    RA3RotateToTargetWhenAiming = Yes\n";
 }
@@ -6734,6 +6917,19 @@ void Importer::ra3CreateFXBlock(std::string &s, const TokenObject &t)
 	}
 	if (!lines.empty())
 		s += "  UnitSpecificFX\n" + lines + "  End\n";
+}
+
+/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: GARRISON_PARKED; R52TA-9, E2: 71F570 reads KindOf 251 of the container's owner)
+/// "RA3KindOfExtra"'s AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED (ThingTemplate::RA3KindOfExtra; the data: AlliedBomberAircraft
+/// alone; CAMP_AlliedBomberAircraft_Infantry_1 / _2 take it off, "-AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED"). Written whatever
+/// the rules (a name: its one reader, OpenContain::isValidContainerFor, has the gate). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3KindExtraParked(std::string &extra, bool has)
+{
+	if (has)
+		extra += " AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED";
 }
 
 std::string Importer::object(const Asset &go)
@@ -6973,6 +7169,7 @@ std::string Importer::object(const Asset &go)
 			                       "PATH_THROUGH_ENEMY_VEHICLES" })
 				if (hasKindOf(t, k))
 					extra += std::string(" ") + k;
+			ra3KindExtraParked(extra, hasKindOf(t, "AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED"));	// (E266 12-16, GARRISON_PARKED)
 			if (!extra.empty())
 				s += "  RA3KindOfExtra =" + extra + "\n";
 		}
@@ -7321,17 +7518,18 @@ std::string Importer::object(const Asset &go)
 		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
 			*line += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult, hasHordeMembers(t));
 	}
+	const bool allowNonNormalLocoOnly = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && ra3LocoXsdImportOn();
 	if (!locoLine.empty())
 		locoLine = "  Locomotor = SET_NORMAL" + locoLine + "\n";
-	if (!locoLine.empty() && !attackLocoLine.empty())
+	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !attackLocoLine.empty())
 		locoLine += "  Locomotor = SET_ATTACKING" + attackLocoLine + "\n";
-	if (!locoLine.empty() && !upgradedLocoLine.empty())
+	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !upgradedLocoLine.empty())
 		locoLine += "  Locomotor = SET_NORMAL_UPGRADED" + upgradedLocoLine + "\n";
-	if (!locoLine.empty() && !supersonicLocoLine.empty())
+	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !supersonicLocoLine.empty())
 		locoLine += "  Locomotor = SET_SUPERSONIC" + supersonicLocoLine + "\n";
-	if (!locoLine.empty() && !taxiLocoLine.empty())
+	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !taxiLocoLine.empty())
 		locoLine += "  Locomotor = SET_TAXIING" + taxiLocoLine + "\n";
-	if (!locoLine.empty() && !exitLocoLine.empty())
+	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !exitLocoLine.empty())
 		locoLine += "  Locomotor = SET_EXITING_PRODUCTION" + exitLocoLine + "\n";	// (P-D PF-15)
 	rauSpecialAbilityLocoLine(locoLine, t, gravityMult);
 
@@ -9585,12 +9783,15 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("SlaveWatcherBehavior"))
 		{
 			const uint32_t up = refId(m, "RemoveUpgrade", "UpgradeTemplate");
-			const bool letLive = m.getBool("LetSlaveLive", true);
-			const bool forceTeam = m.getBool("ForceSameTeam", false);
-			const bool watchSpawned = m.getBool("WatchingSpawnedSlave", false);
+			// (E265M 12-16) the Uprising merge's fields (LetSlaveLive, ForceSameTeam, WatchingSpawnedSlave, the statuses): read for
+			// Uprising's objects only; Red Alert 3's watcher as before the merge (its RemoveUpgrade alone, none without one)
+			const bool rauWatcher = currentGame() == Game::Uprising;
+			const bool letLive = !rauWatcher || m.getBool("LetSlaveLive", true);
+			const bool forceTeam = rauWatcher && m.getBool("ForceSameTeam", false);
+			const bool watchSpawned = rauWatcher && m.getBool("WatchingSpawnedSlave", false);
 			const TokenObject v = m.object("ObjectStatusValidation");
-			const std::string req = v.valid() ? flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
-			const std::string forb = v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			const std::string req = rauWatcher && v.valid() ? flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
+			const std::string forb = rauWatcher && v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
 			if (!up && letLive && !forceTeam && !watchSpawned && req.empty() && forb.empty())
 				res.skipped.push_back("Behaviors/SlaveWatcherBehavior (no RemoveUpgrade)");
 			else
@@ -10899,7 +11100,12 @@ std::string Importer::object(const Asset &go)
 		scatter += "    LaserLifetime = " + num(roundf((laserLifetime >= 0 ? laserLifetime : 1) * 1000)) + "\n";
 		behaviors += scatter + "  End\n";
 	}
-	static const char *const SLOTS[] = {"PRIMARY", "SECONDARY", "TERTIARY"};
+	static const char *const SLOTS[] = {
+		"PRIMARY", "SECONDARY", "TERTIARY",
+		"RA3_SLOT4", "RA3_SLOT5", "RA3_SLOT6", "RA3_SLOT7", "RA3_SLOT8",
+		"RA3_SLOT9", "RA3_SLOT10", "RA3_SLOT11", "RA3_SLOT12"
+	};
+	const int maxEngineSlots = rauMultiTurretSlotsOn() ? 12 : 3;
 	// (R5.6) weapons for statuses the object comes into and out of: one engine weapon set for each combination. (R5.9) Each
 	// such status the object's weapons depend on has one of the flags RA3_STATUS_1..8 (RA3WeaponStatuses: in the order
 	// listed there): its SEA_LEVEL_SMOOTH_Z locomotor sets SUBMERGED / SURFACED (R11.2 (6): a submarine under the sea has
@@ -11153,7 +11359,7 @@ std::string Importer::object(const Asset &go)
 		{
 			const RA3Slot &rs = slots[k];
 			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-			if (currentGame() == Game::Uprising && !(rauCompatOld && rauCompatOld[0] == '1') && slots.size() > 3 && k > 0 && !rs.weapons.empty())
+			if (!rauMultiTurretSlotsOn() && currentGame() == Game::Uprising && !(rauCompatOld && rauCompatOld[0] == '1') && slots.size() > 3 && k > 0 && !rs.weapons.empty())
 			{
 				auto samePod = [](const RA3Slot &a, const RA3Slot &b) {
 					if (a.weapons.size() != b.weapons.size() || a.weapons.empty())
@@ -11184,7 +11390,7 @@ std::string Importer::object(const Asset &go)
 			}
 			for (size_t i = 0; i < rs.weapons.size(); ++i)
 			{
-				if (currentGame() == Game::Uprising && !(rauCompatOld && rauCompatOld[0] == '1') && i > 0 && used < 3)
+				if (!rauMultiTurretSlotsOn() && currentGame() == Game::Uprising && !(rauCompatOld && rauCompatOld[0] == '1') && i > 0 && used < 3)
 				{
 					int laterDistinctPods = 0;
 					for (size_t mIdx = k + 1; mIdx < slots.size(); ++mIdx)
@@ -11201,10 +11407,10 @@ std::string Importer::object(const Asset &go)
 					if (used + 1 + laterDistinctPods > 3)
 						continue; // reserve 1 slot for each remaining distinct pod's primary weapon
 				}
-				if ((!slotChoice && k > 0 && i > 0) || used >= 3)
+				if ((!slotChoice && k > 0 && i > 0) || used >= maxEngineSlots)
 				{
 					res.skipped.push_back(std::string("Weapon ") + rs.weapons[i].second->instanceName() +
-					                      (used >= 3 ? " (no engine weapon slot left)" : " (a later slot's alternative)"));
+					                      (used >= maxEngineSlots ? " (no engine weapon slot left)" : " (a later slot's alternative)"));
 					continue;
 				}
 				const std::string weaponName = weapon(*rs.weapons[i].second);
@@ -11507,13 +11713,7 @@ std::string Importer::object(const Asset &go)
 			s += "    RA3CirclesForAttack = Yes\n";
 		// (rules 4, F10; round 24 B A2) the locomotor set its take-off and landing take (DefaultLocomotorSet: the Sea-Wing's
 		// SUPERSONIC); the schema's numbers are the engine's LocomotorSetType up to SUPERSONIC, ATTACKING is its own
-		{
-			const int set = jet.getInt("DefaultLocomotorSet", enumValue(LocomotorSetTypeNames, "NORMAL"));
-			const int ours = set >= 1 && set <= enumValue(LocomotorSetTypeNames, "SUPERSONIC") ? set
-				: set == enumValue(LocomotorSetTypeNames, "ATTACKING") ? 8 : 0;
-			if (ours != 0)
-				s += "    RA3DefaultLocomotorSet = " + std::to_string(ours) + "\n";
-		}
+		ra3DefaultLocomotorSetLine(s, jet);
 		s += "  End\n";
 		// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the Sea-wing's other AI module after this one (ra3FirstAIModuleBlock)
 		ra3FirstAIModuleBlock(s, t, aiModule, turret, turretScan, turretReacquire, turretStartup, curved(t));
@@ -11529,6 +11729,8 @@ std::string Importer::object(const Asset &go)
 			s += machineMode(aiModule);
 		ra3RotateAimLine(s, aiModule);	// OpenCNC (rules 4 in use, E254 12-14, ROTATE_AIM)
 		rauWeaponSetActiveLine(s, weaponSetUpdates);	// OpenCNC (Uprising RU1-13)
+		if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && ra3LocoXsdImportOn())
+			ra3DefaultLocomotorSetLine(s, aiModule);
 		// (IDA round 15, 15.6.1: 7D9F10, 8264F0) how often an idle unit looks for a target: its target choosers' IdleScanDelay
 		// (each updated before the machine and the move, every logic update once that time is up): its turrets', and its
 		// own when it may pick targets itself (CanPickDynamicTargets), the shortest (the Guardian's turret: 0, every update;

@@ -1,0 +1,86 @@
+# rau_locomotor_xsd (2026-12-17; Option 2 full LocomotorTemplate & LocomotorSet XSD restoration + Issue #6 Grinder cliff turn,
+# E2: 0x006905E0, 0x006A8E35, 0x0070C700, 0x0070C8E0, 0x0070C940, 0x00788730, 0x0075A8B0, 0x007D7D60, 0x0070CEB0).
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+# 1. Grinder (SovietGrinderVehicle, SlowTurnRadius=10, FastTurnRadius=50, ReorientIfTurnTooSharp=true) executes sharp U-turn
+#    adjacent to impassable structure/terrain obstacle without getting stuck (RA3MoverGameEnv::isPassable / isLineClear);
+# 2. Hydrofoil (AlliedAntiAirShip, SpeedBasedHeightOffset=7) rises onto hydrofoils (> 4.5 above water) at cruising speed and
+#    settles back down (< 0.6) when stopped;
+# 3. Leeched Sky Knight drone (AlliedAttackDrone_Leeched, PreferredHeight=80, PreferredAttackHeight=300, CirclingRadius=60)
+#    cruises at ~80 and climbs toward 300 when attacking within CirclingRadius;
+# 4. Cryocopter Shrink Ray (COLLISION_GEOMETRY_SIZE_MULT=0.5, type 33) scales vehicle turn radius & turn step cleanly;
+# 5. Amphibious Stingray (SovietAntiNavyShipTech1) transitions across 20-unit RA3Cell water/land boundary via 0x0070CEB0.
+
+faction: Soviet Allies
+timebase: 15
+0: anchor at 700 950
+
+# 1. Grinder sharp U-turn right beside an obstacle footprint (where an unvalidated R=50/R=10 arc crosses impassable cells)
+0: spawn obs me SovietPowerPlant at 700 1020 facing 0
+0: spawn gr1 me SovietGrinderVehicle at 700 945 facing 90
+0: spawn mk_gr me AlliedEngineer at 520 945 facing 0
+
+# 2. Hydrofoil SpeedBasedHeightOffset=7 on deep water
+0: spawn hf me AlliedAntiAirShip at 2300 1400 facing 90 onwater
+
+# 3. AlliedAttackDrone_Leeched PreferredAttackHeight=300 when attacking within CirclingRadius=60
+0: spawn dr me AlliedAttackDrone_Leeched at 2550 1400 facing 90 onwater
+0: spawn st_tgt enemy SovietAntiNavyShipTech1 at 2550 1445 facing 270 onwater
+
+# 4. Cryocopter Shrink Ray on Grinder gr2 executing tight turn
+0: spawn gr2 me SovietGrinderVehicle at 700 760 facing 0
+0: spawn cryo enemy AlliedSupportAircraft at 780 760 facing 180
+
+# 5. Amphibious Stingray 20-unit RA3Cell water -> land transition (1450 1150 water z=200 -> 870 945 land z=210)
+0: spawn st me SovietAntiNavyShipTech1 at 1450 1150 facing 180 onwater
+0: spawn mk_land me AlliedEngineer at 860 945 facing 0
+
+0: everyone stance HOLD_FIRE
+3: all stop
+4: mk_gr stop
+4: st_tgt stop
+4: cryo stop
+4: mk_land stop
+
+# Check Hydrofoil resting height ~0 on water
+6: report gr1 hf dr gr2 st
+6: expect hf water
+6: expect hf height < 0.6
+6: expect st status WATER_LOCOMOTOR_ACTIVE
+
+# Start Grinder move east, Hydrofoil high-speed run, Cryocopter Shrink Ray on gr2, Stingray ashore
+8: gr1 move at 820 945
+8: hf move at 2300 2250
+8: cryo ability RA3_SpecialPower_ShrinkRay gr2
+8: st move at 870 945
+
+18: report gr1 gr2 dr
+19: gr1 move at 540 945
+19: gr2 move at 580 760
+
+# At frame 75: Hydrofoil at full speed rises onto hydrofoils; drone cruising near PreferredHeight=80
+75: report gr1 hf dr st_tgt gr2 st
+75: ifr4new GGC_RA3_LOCO_XSD_OLD ifr4new GGC_RAU_LOCOMOTOR_OLD expect hf height > 4.5
+75: ifr4old GGC_RA3_LOCO_XSD_OLD expect hf height < 0.5
+75: expect dr airborne
+75: expect gr2 status SHRUNK
+
+# Stop Hydrofoil -> settles back down; order dr to attack st_tgt within CirclingRadius=60 -> climbs toward 300
+76: hf stop
+76: dr stance AGGRESSIVE
+77: dr attack st_tgt
+
+84: report dr st_tgt
+84: ifr4new GGC_RA3_LOCO_XSD_OLD ifr4new GGC_RAU_LOCOMOTOR_OLD expect dr height > 85
+84: ifr4old GGC_RA3_LOCO_XSD_OLD expect dr height < 81
+
+105: report gr1 hf dr st_tgt gr2
+
+135: report gr1 gr2
+135: expect gr1 distance mk_gr < 80
+
+240: report st hf
+240: expect st land
+240: expect st nostatus WATER_LOCOMOTOR_ACTIVE
+240: expect st distance mk_land < 120
+240: expect hf height < 0.6
+245: quit

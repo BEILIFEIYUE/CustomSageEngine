@@ -15,12 +15,14 @@ timebase: 15
 0: anchor at 2300 1500
 0: spawn egg me JapanFortressShipEgg at 2300 1500 facing 90 onwater
 0: spawn st1 enemy SovietAntiNavyShipTech1 at 2300 1740 facing 270 onwater
+0: spawn st_aft enemy SovietAntiNavyShipTech1 at 2300 1260 facing 90 onwater
 0: spawn ac1 enemy AlliedSupportAircraft at 2440 1690 facing 270
-0: spawn pp1 enemy SovietPowerPlant at 2650 1750 facing 270 onwater
+0: spawn pp1 enemy SovietPowerPlant at 2820 1750 facing 270 onwater
 
 0: everyone stance HOLD_FIRE
 3: all stop
 4: st1 stop
+4: st_aft stop
 4: ac1 stop
 
 8: egg ability RA3_SpecialPower_UnpackReplaceSelf
@@ -49,12 +51,15 @@ timebase: 15
 345: expect gf weapon RA3_JapanFortressShipCannonWeapon
 345: ifr4new GGC_RAU_COMPAT_OLD expect gf weapon RA3_JapanFortressShipMissilePods
 
-# Sea-Fortress multi-pod surface and anti-air attack
+# Sea-Fortress multi-turret simultaneous all-quadrant surface + aft + anti-air attack without hull rotation
+391: gf stance AGGRESSIVE
 392: measure gf vs st1
 392: gf attack st1
 455: measure gf report
-455: report gf st1 ac1
+455: report gf st1 st_aft ac1
 455: expect st1 dead
+455: ifr4new GGC_RAU_MULTITURRET_OLD expect gf facing = 90
+455: ifr4new GGC_RAU_MULTITURRET_OLD expect st_aft dead
 458: gf attack ac1
 520: report gf ac1
 520: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect ac1 health < 650

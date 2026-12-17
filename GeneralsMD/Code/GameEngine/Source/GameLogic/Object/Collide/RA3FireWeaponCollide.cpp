@@ -29,6 +29,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
+#include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) its switch
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -224,8 +225,11 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		return;
 	if (d->m_ra3MustBeMoving)
 	{
-		const Bool otherMoving = RA3WeaponStatuses::isOn(other, "IS_MOVING") ||
-		                         (other->getAI() != nullptr && other->getAI()->isMoving()) ||
+		// (E265M 12-16) the Uprising merge's IS_MOVING / isMoving: for an Uprising object's collide only (a Red Alert 3 one's:
+		// the other's speed alone, as before the merge)
+		const Bool rauWay = SageAssetManager::gameForEngineName(me->getTemplate()->getName().str()) == Sage::Game::Uprising;
+		const Bool otherMoving = (rauWay && (RA3WeaponStatuses::isOn(other, "IS_MOVING") ||
+								 (other->getAI() != nullptr && other->getAI()->isMoving()))) ||
 		                         (other->getPhysics() != nullptr && other->getPhysics()->getVelocityMagnitude() > 0.1f);
 		if (!otherMoving)
 			return;

@@ -1,0 +1,27 @@
+# ability_reacquire_friend (rules 4, E268 12-16, the fifth cycle's no. 4 ABILITY_REACQUIRE; diag/e268/dl/s_e268.py;
+# GGC_RA3_ABILITY_REACQUIRE_OLD; R52A-27 / -28: 96's entry (7F56E0 -> 717480) writes the ability's target, 96's update and exit clear
+# none; a target the unit cannot attack (a friend) is cleared by 837E90 -> 8317C0 -> 826310 within its 12-frame cache, E1 + E2).
+# ability_target_leak's set-up (E256): the carrier cv (AlliedAntiStructureShip, its EMP cruise missile charged at 1) fires it at my own
+# Guardian f1 at 30 (the interface's: uiability). After 96 (e256sk2: the missile at logic 48, 96 over the next frame) cv attacks
+# nothing: the same with ABILITY_REACQUIRE new and =1 (a friend is let go either way: E256's); with E256's
+# GGC_RA3_ABILITY_TARGET_LEAK_OLD=1 as before E256 (not run here). f1 unhurt.
+# No placeholders (the frames are ability_target_leak's, e256sk2).
+# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "96 over: its target ... let go (the victim and the goal object)" for cv both
+# ways; no "96 over: its target ... kept" line.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: spawn cv me AlliedAntiStructureShip at 360 1950 facing 0
+0: spawn f1 me AlliedAntiVehicleVehicleTech1 at 1080 1950 facing 90
+0: f1 stance HOLD_FIRE
+0: cv stance HOLD_FIRE
+1: cv charge RA3_SpecialPower_TriggerEMPCruiseMissle
+30: cv uiability RA3_SpecialPower_TriggerEMPCruiseMissle f1
+every 15: report cv f1
+80: expect cv attacking none
+400: expect cv attacking none
+600: expect f1 healthpct = 100
+601: quit

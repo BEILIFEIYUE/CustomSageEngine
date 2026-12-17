@@ -514,7 +514,9 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 				{
 					case VK_ESCAPE:
 					{
-						PostQuitMessage( 0 );
+						// OpenCNC (E263 12-14, the tester's report 9): no PostQuitMessage here. The engine's loop does
+						// not look at WM_QUIT, but any other loop on this thread (a system dialog's) would take each Esc
+						// for the end of the program
 						break;
 					}
 				}
@@ -711,7 +713,10 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 	if (runWindowed)
 		windowStyle |= WS_MINIMIZEBOX | WS_SYSMENU | WS_DLGFRAME | WS_CAPTION;
 	else
-		windowStyle |= WS_EX_TOPMOST | WS_SYSMENU;
+		// OpenCNC (E263 12-14, the tester's report 11): no WS_EX_TOPMOST here (an extended style's bit, of no meaning in
+		// the style), and the full-screen window is not made topmost below: without Direct3D's exclusive mode nothing
+		// took it from the top when another window was switched to (it hid every other window)
+		windowStyle |= WS_SYSMENU;
 
 	RECT rect;
 	rect.left = 0;
@@ -746,7 +751,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 
 
 	if (!runWindowed)
-	{	SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0,SWP_NOSIZE |SWP_NOMOVE);
+	{	SetWindowPos(hWnd, HWND_TOP, 0, 0, 0, 0,SWP_NOSIZE |SWP_NOMOVE);	// (E263 12-14: was HWND_TOPMOST)
 	}
 	else
 		SetWindowPos(hWnd, HWND_TOP, 0, 0, 0, 0,SWP_NOSIZE |SWP_NOMOVE);

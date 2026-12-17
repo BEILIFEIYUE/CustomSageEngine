@@ -227,10 +227,12 @@ public:
 	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: R46B-12 / R51C-29-5, 6D93A0 reads the chooser's +0x1E, E2 + E1)
 	/// RA3RotateToTargetWhenAiming: its own target chooser's RotateToTargetWhenAiming (the XSD's default false; the Riptide's true)
 	Bool                            m_ra3RotateToTarget;
+	Bool                            m_ra3NoChooser;	///< (E267 12-16, AIM_HELD_SLOT: R52A-24) RA3NoTargetChooser: its AI module has no UnitAITargetChooserData
 	/// OpenCNC (Uprising RU1-13, 0x00757BA0): WeaponSetUpdate ActiveWhenDisabledBy mask (default HELD; Grinder TEMPORARILY_BUSY HELD)
 	DisabledMaskType                m_ra3WeaponSetActiveMask;
 	Bool                            m_ra3WeaponSetActiveWhileBusy = FALSE;
 	Bool                            m_ra3HasWeaponSetActiveSpec = FALSE;
+	Int                             m_ra3DefaultLocomotorSet = LOCOMOTORSET_NORMAL;
 	UnsignedInt						m_autoAcquireEnemiesWhenIdle;
 #ifdef ALLOW_SURRENDER
  	UnsignedInt						m_surrenderDuration;					///< when we surrender, how long we stay surrendered.
@@ -501,6 +503,23 @@ public:
 	void ra3SetSlotTurretTargetPositions(const Coord3D *pos);
 	Bool ra3AnyTurretInArc(Real bodyAngle) const;
 	Bool ra3RotateToTargetOn() const;
+	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets") AIM_HELD_SLOT: a rules-4 game and
+	/// GGC_RA3_AIM_HELD_SLOT_OLD not 1; the turret of the first slot by Red Alert 3 slot ID that holds a target, for an object with a
+	/// slot turret (6FB750, R52TB-3; its engine slot in *wslot), else TURRET_INVALID
+	static Bool ra3AimHeldSlotOn();
+	WhichTurretType ra3HeldSlotTurret(WeaponSlotType *wslot) const;
+	/// (E267) the turret holds an object target (a test aid, RA3Game's turrettarget); the weapon slot's turret has given its assigned
+	/// target up (DROP: Weapon::ra3ReacquireStep); the slot turret's angles for the slot (FIREPOINT; none: FALSE)
+	Bool ra3TurretHoldsTarget(WhichTurretType tur) const;
+	Bool ra3TurretDroppedFor(WeaponSlotType wslot) const;
+	Bool ra3SlotTurretAngles(WeaponSlotType wslot, Real *angle, Real *pitch, Real *natural) const;
+	Bool ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *angle, Real *pitch) const;
+	Bool ra3HullCanPickDynamicTargets() const { return getAIUpdateModuleData()->m_ra3CanPickDynamicTargets; }
+	static Bool rauMultiTurretOn(const Object *obj);
+	/// (E267, SCAN: R52A-22) the slot turrets' slots fire at what their turrets found themselves (ra3RunFireRound); while it does,
+	/// s_ra3OnlySlotTurret is the one Red Alert 3 slot ID WeaponSet's ra3SlotAimPasses lets fire (0: all)
+	void ra3FireSlotTurretsOwn();
+	static Int s_ra3OnlySlotTurret;
 	/// (E254, SLOT_BODY_AIM) a rules-4 game, SLOT_TURRET_AIM and SLOT_BODY_AIM not =1 (WeaponSet's slot gate, RA3FsmTable's aimTurn)
 	static Bool ra3SlotBodyAimOn();
 
@@ -601,6 +620,10 @@ public:
 
 	const ICoord2D *getCurPathfindCell() const {return &m_pathfindCurCell;}
 	const ICoord2D *getPathfindGoalCell() const {return &m_pathfindGoalCell;}
+	/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; Pathfinder::ra3AirGoalClaim) the size n of the air goal's
+	/// claim this unit holds around its goal cell (0: none, or Generals' kind); the pathfinder's alone
+	Int ra3AirClaimN() const { return m_ra3AirClaimN; }
+	void ra3SetAirClaimN( Int n ) { m_ra3AirClaimN = (UnsignedByte)n; }
 
 	/// Return true if our path has higher priority.
 	Bool hasHigherPathPriority(AIUpdateInterface *otherAI) const;
@@ -875,6 +898,20 @@ public:
 	/// STAND-IN: the AI's for every slot): 1 its victim (id), 2 the point it attacks (attacking, no goal object), 0 none
 	Int ra3SyncTarget( ObjectID &id, Coord3D &pos ) const;
 	void ra3WakeNow();	///< (E202) its update runs the next frame it may (Weapon::ra3MarkTargetLost)
+	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 "the target and the PreFire": PREFIRE_CMD_CLEAR; R52TB-14 / -15, r52_result_TB
+	/// 5: t52a 35690-36460, E3; 837E90 / 8264F0 / 7FE520, E1) a command not the AI's own (787613-787618) clears the chooser record's two
+	/// targets and leaves its scan timer; 837E90 in the same frame scans again when the timer is due. ra3NoteOrder: the command noted as
+	/// it is run (aiDoCommand). ra3OrderClearedFor: for a weapon set's own PreFire begun in frame begun at the object aimed: 0 no such
+	/// command since, 1 its target cleared and not found again (the PreFire ends this frame, no round spent), 2 the same target again (an
+	/// attack command at it, or the timer due and the look finds it: the PreFire goes on). ra3OrderClearDone: the weapon step is through
+	/// with it. GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1, or not rules 4: nothing noted, 0
+	void ra3NoteOrder( const AICommandParms *parms );
+	Int ra3OrderClearedFor( ObjectID aimed, UnsignedInt begun, UnsignedInt *note = nullptr );
+	void ra3OrderClearDone() { m_ra3Oc.clearAt = 0; }
+	/// (E268) the scan gave aimed back for the PreFire begun in frame begun, no command since, and it is still a target the unit can
+	/// fire at from where it is (831810 tests the record's own target again each frame; STAND-IN: our attack test, in range): the
+	/// chooser's target stands for it
+	Bool ra3OrderKeeps( ObjectID aimed, UnsignedInt begun );
 	/// OpenCNC (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: R47T-9..-11, 72AD40's 717480(responder, 0), E2 + E3) the not-enemy target an
 	/// assist's stop cleared: its attack root does not take it back as the AI's target (weaponSetFire) till its next command (STAND-IN)
 	/// (E249 12-13, the third cycle's group 2 no. 20 L9: R49-16 = r49_result_B R49B-12, 72AD40 / 7FBC90, E1 + E2: an attack state takes
@@ -942,6 +979,14 @@ public:
 	void ra3LeftFactory();
 	/// (G-17) rules 4 and GGC_RA3_LEAVING93_OLD unset: 7 (RA3UnitFollowPathState, the neutral AIFollowPathState) sets status 93
 	static Bool ra3Leaving93On();
+	/// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1 / -4, r52_result_TA 2: the exit path is driven leg by
+	/// leg, and the end of each leg (84's enter 7EEA70 -> 746B00) clears status 93, AI+0x43C and the ignored obstacle, E2; t52a 1169 /
+	/// 1171 / 1172: 93 off 22 frames after their birth, at the door point, 1167 28, E3) 93 ends with the first leg, not with 7. Under
+	/// ra3Leaving93On. GGC_RA3_EXIT_LEG1_OLD=1: with 7 (ra3LeftFactory at its end), as before
+	static Bool ra3ExitLeg1On();
+	/// (E265 12-16, EXIT_LEG1) a leg of the exit path has ended (84, the neutral 7's next point): with 93 still on, 93 off, the unit no
+	/// longer paths through units (AI+0x43C), and ra3LeftFactory (what was kept meanwhile runs at the next AI update, 7DA034)
+	void ra3ExitLegEnded();
 	/// OpenCNC (rules 4, T38-1; 68B140 arg7, 7866A0, E1; t38m's three exit queries b26 = 1, E3) AI+1084 as the line query reads
 	/// it: one asked refused (RA3PushState::yieldRefused), or leaving its factory (802610 sets it, 802690 clears it: the root in
 	/// 7). TRUE: the query's flags 0x3C (a standing friend does not block the line; else 0x3E) and the path flagged (+31).
@@ -1321,12 +1366,36 @@ private:
 	UnsignedInt			m_ra3BusyUntil = 0;			///< (the BUSY package, B1) see ra3StartBusy (not saved, not in the CRC)
 	Bool				m_ra3BusyOwnsIgnore = FALSE;	///< (B1) IGNORE_AI_COMMAND was put on by the busy time (cleared at its end)
 	UnsignedInt			m_ra3FreezeUntil = 0;		///< (the BUSY package, B2) see ra3StartFreeze (not saved, not in the CRC)
+	UnsignedByte		m_ra3AirClaimN = 0;			///< (E266 12-16, AIR_GOAL_SPREAD) see ra3AirClaimN (not saved, not in the CRC: as the cells' claims)
 	UnsignedInt			m_ra3FreezeAtFrom = 0;		///< (result-A package 2 A) see ra3StartFreezeFrom: its start ahead (0: none; not saved)
 	UnsignedInt			m_ra3FreezeAtUntil = 0;		///< (result-A package 2 A) its end (not saved, not in the CRC)
 	UnsignedInt			m_ra3Reloading15Until = 0;	///< (result-A package 2 A) status 15 put on by it, off then (0: not on)
 	UnsignedInt         m_ra3Firing14Until = 0;     ///< (rules 4, E154 12-05, 10D) IS_FIRING_WEAPON put on by ra3NoteFiring, off then (0: not; not saved)
 	Bool                m_ra3Firing14Owns = FALSE;  ///< (10D) it was off when ra3NoteFiring put it on (so it may take it off)
 	ObjectID            m_ra3AssistDropped = INVALID_ID;	///< (rules 4, E202 12-07, 8b-3 ASSIST_EXACT) ra3NoteAssistDropped (saved: AIUpdate 14)
+	/// OpenCNC (rules 4, E268 12-16, PREFIRE_CMD_CLEAR) ra3NoteOrder's notes. Not saved, not in the CRC: read by the weapon step of the
+	/// command's frame or the next; after a load: no command noted, no attack command under way
+	struct RA3OrderClear
+	{
+		UnsignedInt clearAt = 0;                ///< the frame of the last command noted; 0: none, or the step is through with it
+		Bool attack = FALSE;                    ///< it was an attack command (an object, a point, a team, an area)
+		ObjectID object = INVALID_ID;           ///< its object (an attack at an object)
+		Bool timer = FALSE;                     ///< the scan timer was on then (ra3ScanTimerOn)
+		Bool setUp = FALSE;                     ///< and set up (ra3SetUpScan)
+		UnsignedInt moodWas = 0;                ///< m_nextMoodCheckTime then
+		UnsignedInt frozenWas = ~0u;            ///< m_ra3FrozenSince then
+		UnsignedInt prevAttackAt = 0;           ///< the attack command at an object under way then: its frame (0: none)
+		ObjectID prevAttackObject = INVALID_ID; ///< and its object
+		UnsignedInt scansWas = 0;               ///< scans then
+		UnsignedInt scans = 0;                  ///< the scans noted so far (ra3NoteScan)
+		UnsignedInt attackAt = 0;               ///< the attack command at an object under way now: its frame (0: none)
+		ObjectID attackObject = INVALID_ID;     ///< and its object
+		UnsignedInt dryAt = 0;                  ///< the frame of the look tried for the command (ra3OrderClearedFor)
+		ObjectID dryGot = INVALID_ID;           ///< and what it found
+		ObjectID kept = INVALID_ID;             ///< the scan gave this target back (ra3OrderKeeps)
+		UnsignedInt keptBegun = 0;              ///< for the PreFire begun in this frame
+	};
+	RA3OrderClear m_ra3Oc;
 	UnsignedInt         m_ra3EngagedUntil = 0;      ///< (rules 4, E201 12-07, 8b-2 ENGAGED_MC: AI +0x270) ENGAGED's timer (saved, version 13)
 	UnsignedInt			m_ra3BusyClipUntil = 0;	///< (rules 4, E103 AP2-4) see ra3NoteClipBusy (0: none; not saved, not in the CRC)
 	Int				m_ra3BusyClipSlot = -1;	///< (rules 4, E103 AP2-4) its weapon's slot

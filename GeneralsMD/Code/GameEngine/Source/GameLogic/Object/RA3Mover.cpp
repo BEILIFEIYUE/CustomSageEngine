@@ -33,6 +33,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"	// (S-E2c: PhysicsBehavior::getForwardSpeed2D)
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/SageFsm.h"	// (S-E1: the native aircraft's machine)
 
@@ -87,6 +88,33 @@ void RA3MoverGameEnv::pathStepped(float speed)
 	AIUpdateInterface *ai = m_obj != nullptr ? m_obj->getAI() : nullptr;
 	if (ai != nullptr)
 		ai->ra3PathStepped( (Real)speed );
+}
+
+bool RA3MoverGameEnv::isPassable(const RA3MoverVec &p, int layer, int surfaceMask)
+{
+	if (m_obj == nullptr || !Locomotor::ra3LocoXsdOn( m_obj ) || TheAI == nullptr || TheAI->pathfinder() == nullptr)
+		return true;
+	const AIUpdateInterface *ai = m_obj->getAI();
+	const Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+	if (loco != nullptr && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0)
+		return true;
+	Coord3D c;
+	c.set( p.x, p.y, p.z );
+	return TheAI->pathfinder()->ra3MoverCellPassable( m_obj, c, layer, (UnsignedInt)surfaceMask ) != FALSE;
+}
+
+bool RA3MoverGameEnv::isLineClear(const RA3MoverVec &from, const RA3MoverVec &to, int layer, int surfaceMask, bool flag)
+{
+	if (m_obj == nullptr || !Locomotor::ra3LocoXsdOn( m_obj ) || TheAI == nullptr || TheAI->pathfinder() == nullptr)
+		return true;
+	const AIUpdateInterface *ai = m_obj->getAI();
+	const Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+	if (loco != nullptr && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0)
+		return true;
+	Coord3D a, b;
+	a.set( from.x, from.y, from.z );
+	b.set( to.x, to.y, to.z );
+	return TheAI->pathfinder()->ra3MoverLineClear( m_obj, a, b, layer, (UnsignedInt)surfaceMask, flag ? TRUE : FALSE ) != FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -176,6 +204,14 @@ void RA3Mover::fillCurveParams( const Object *obj, const Locomotor *loco, Real s
 	out.fast = speed > top * 0.25f;
 	out.slowTurnRadius = t->getRA3SlowTurnRadius();
 	out.fastTurnRadius = t->getRA3FastTurnRadius();
+	if (Locomotor::ra3LocoXsdOn( obj ))
+	{
+		Real sizeScale = 1.0f;
+		if (const RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool())
+			pool->fold( RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
+		out.slowTurnRadius *= sizeScale;
+		out.fastTurnRadius *= sizeScale;
+	}
 	out.minRandomTurnRadiusScale = t->getRA3MinRandomTurnRadiusScale();
 	out.maxRandomTurnRadiusScale = t->getRA3MaxRandomTurnRadiusScale();
 	out.maxTurnWithoutReform = t->getRA3MaxTurnWithoutReform();
@@ -184,7 +220,7 @@ void RA3Mover::fillCurveParams( const Object *obj, const Locomotor *loco, Real s
 	out.canMoveBackward = t->getRA3CanMoveBackward();
 	out.appearance = t->getRA3Appearance();
 	out.behaviorZ = t->getRA3BehaviorZ();
-	out.surfaceMask = (int)loco->getLegalSurfaces();
+	out.surfaceMask = (Locomotor::ra3LocoXsdOn( obj ) && t->getRA3Surfaces() != 0) ? (int)t->getRA3Surfaces() : (int)loco->getLegalSurfaces();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -230,7 +266,11 @@ Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 	case RA3_APP_TREADS:
 	case RA3_APP_SHIP:
 		return TRUE;
-	default:	// WINGS, HOVER_TANK, HORDE, HUGE_TWO_LEGS, OTHER: not in M2's first batch
+	case RA3_APP_HOVER_TANK:
+	case RA3_APP_HORDE:
+	case RA3_APP_HUGE_TWO_LEGS:
+		return Locomotor::ra3LocoXsdOn( obj );
+	default:	// WINGS, OTHER: not in M2's ground batch
 		return FALSE;
 	}
 }
@@ -323,7 +363,14 @@ void RA3Mover::ra3StartMove( Object *obj )
 	// OpenCNC (rules 4, E197 12-07, the miner's facing 8e; R48A-19, E2 + E1: 6FAA30 clears Loc64 0x2000 for every locomotor) any other
 	// unit with a mover: its h0 dropped from the frame after its path came in (step). GGC_RA3_MOVER_H0_CLEAR_OLD=1: not, as before
 	else if (ai != nullptr && ai->getRA3Mover() != nullptr && h0ClearOn( obj ))
-		ai->getRA3Mover()->ra3H0Renew();
+	{
+		// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: H0_CLEAR_NOW; R52TA-19, E2 + E3) dropped here, as 6FAA30, not from the
+		// frame after its path came in (that rule is the HOVER fliers', t47q-a). GGC_RA3_H0_CLEAR_NOW_OLD=1: marked, as before
+		if (h0ClearNowOn( obj ))
+			ai->getRA3Mover()->ra3H0Drop();
+		else
+			ai->getRA3Mover()->ra3H0Renew();
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -333,6 +380,16 @@ Bool RA3Mover::h0ClearOn( const Object *obj )
 	if (obj == nullptr || !Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVER_H0_CLEAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVER_H0_CLEAR_OLD")[0] == '1';
+	return !old;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: H0_CLEAR_NOW; see RA3Mover.h): h0ClearOn, GGC_RA3_H0_CLEAR_NOW_OLD unset */
+Bool RA3Mover::h0ClearNowOn( const Object *obj )
+{
+	if (!h0ClearOn( obj ))
+		return FALSE;
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_H0_CLEAR_NOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_H0_CLEAR_NOW_OLD")[0] == '1';
 	return !old;
 }
 
@@ -603,6 +660,7 @@ void RA3Mover::newPath( Object *obj, const Locomotor *loco, Path *path )
 	// the reverse order's (m_loco.reverse). When built, log each time the distance part decides
 	fillCurveParams( obj, loco, m_loco.speed, m_loco.reverse, prm );
 	RA3MoverGameEnv env;
+	env.m_obj = obj;
 	m_path.buildCurve( prm, env );
 	// (P-D PF-04; goal20.c 6AD3A0) the curve built in the path itself: written back, the nodes before it to the +0x44 copy
 	if (Pathfinder::ra3Ring2CurveOn())

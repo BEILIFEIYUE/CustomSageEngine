@@ -9,6 +9,8 @@
 # Lines marked (cal): from the calibration runs e179cal / e179ca2 (12-07).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit.
+# (E266 12-16, GARRISON_PARKED: R52TA-9, E2) the two bombers are not parked at an airfield: the new way they take no one (lines 100 /
+# 205 split by GGC_RA3_GARRISON_PARKED_OLD); the drop and the give-back with passengers run under =1 only.
 timebase: 15
 messages: on
 0: anchor at 1520 1980
@@ -28,8 +30,10 @@ messages: on
 every 5: report cb cb2 a1 a3 b1
 # (cal, e179cal 12-07: a bomber spawned on the high grass at -600 -600 lifted off at once and took no one; on the low ground at -900 here
 # both load) in by 100; then off north
-100: expect cb passengers = 3
-100: expect cb2 passengers = 2
+100: ifr4old GGC_RA3_GARRISON_PARKED_OLD expect cb passengers = 3
+100: ifr4new GGC_RA3_GARRISON_PARKED_OLD expect cb passengers = 0   # (E266: not parked, takes no one)
+100: ifr4old GGC_RA3_GARRISON_PARKED_OLD expect cb2 passengers = 2
+100: ifr4new GGC_RA3_GARRISON_PARKED_OLD expect cb2 passengers = 0   # (E266: not parked, takes no one)
 110: cb move near start -900 900
 110: cb2 move near start -900 900
 200: cb ability RA3_SpecialPower_EjectPassengersUntargeted
@@ -39,7 +43,8 @@ every 5: report cb cb2 a1 a3 b1
 # at 205, none at 208; the kept move given back at 210 (new: "976 over the one slot ... given back at once"). The bomber keeps
 # flying its move through the drop in ours, so d and =1 go the same way (the give-back shows in GGC_RA3_STORED_LOG's lines only);
 # cb2's newer move (ordered 202, run 205) is not overwritten by the kept one (450: where it was sent)
-205: expect cb passengers = 1
+205: ifr4old GGC_RA3_GARRISON_PARKED_OLD expect cb passengers = 1
+205: ifr4new GGC_RA3_GARRISON_PARKED_OLD expect cb passengers = 0   # (E266: not parked, takes no one)
 208: expect cb passengers = 0
 211: expect cb passengers = 0
 211: expect cb remembered move

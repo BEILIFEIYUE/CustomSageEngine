@@ -873,6 +873,7 @@ S32 AIL_quick_startup(S32 use_digital, S32 use_MIDI, U32 output_rate, S32 output
 	if (!g_engineInit) {
 		ma_engine_config cfg = ma_engine_config_init();
 		cfg.onProcess = masterOutput;
+		cfg.periodSizeInMilliseconds = 20;   // OpenCNC E261: miniaudio's default is 10 ms, which runs dry on a busy system (crackles)
 		// Let the device run at its native rate and channel count; miniaudio
 		// resamples every voice, so the game's 22/44 kHz requests need no match.
 		(void)output_rate;

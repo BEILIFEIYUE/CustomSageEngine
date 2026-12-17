@@ -182,6 +182,13 @@ struct ModelState
 	// after the default (else its own, as turrets). getLaunchTurretPivot takes it under rules 4 (ra3TurretMergeOn)
 	std::vector<std::pair<Int, std::string>> turretsMerged;
 	bool hasMerged = false;
+	struct TurretVisual
+	{
+		Int id = -1;
+		std::string yaw, pitch;
+		float artYaw = 0.0f, artPitch = 0.0f;
+	};
+	std::vector<TurretVisual> turretVisuals;
 	// OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0 / 90C0A0, E1) the bones the logic may find in this state
 	// (lower case): its weapon bones (launch, fire FX; recoil / muzzle flash are not read: STAND-IN), its Turret / TurretPitch names,
 	// the module's ExtraPublicBone; each also as <name>01..99 (isPublicBone); StandardPublicBone is empty in Red Alert 3's data
@@ -736,6 +743,9 @@ void fillPublicNames(ModelState &m, const std::vector<std::string> &extra)
 	for (const std::pair<Int, std::string> &t : m.turrets)
 		if (!t.second.empty())
 			m.publicNames.insert(lowerName(t.second));
+	for (const ModelState::TurretVisual &tv : m.turretVisuals)
+		if (!tv.pitch.empty())
+			m.publicNames.insert(lowerName(tv.pitch));
 	if (!m.turret.empty())
 		m.publicNames.insert(lowerName(m.turret));
 	if (!m.pitch.empty())
@@ -959,7 +969,16 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				if (entries.empty() && tu.valid())
 					entries.push_back(tu);
 				for (const Sage::TokenObject &te : entries)
+				{
 					m.turrets.push_back(std::make_pair((Int)te.getInt("TurretID", -1), nameOrHash(te, "TurretNameKey")));
+					ModelState::TurretVisual tv;
+					tv.id = (Int)te.getInt("TurretID", -1);
+					tv.yaw = nameOrHash(te, "TurretNameKey");
+					tv.pitch = nameOrHash(te, "TurretPitch");
+					tv.artYaw = te.getFloat("TurretArtAngle", 0.0f);
+					tv.artPitch = te.getFloat("TurretArtPitch", 0.0f);
+					m.turretVisuals.push_back(tv);
+				}
 			}
 			for (const Sage::TokenObject &tx : st.list("Texture"))
 			{
@@ -1024,6 +1043,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				m.hasMerged = true;
 				if (m.turrets.empty())
 					m.turrets = def.turrets;
+				if (m.turretVisuals.empty())
+					m.turretVisuals = def.turretVisuals;
 				// (R10.16, the user's issue 20: the Guardian tank's painter states, USER_1, name no turret: the default's
 				// turned with the logic's turret)
 				const bool before = GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
@@ -1635,6 +1656,13 @@ struct Runtime
 	int pendingState = -1;          // (V4, step 3) while a transition plays (animState): the state after it
 	const RA3Render::Model *model = nullptr;
 	int turretPivot = -1, pitchPivot = -1;
+	struct TurretBonePair
+	{
+		Int id = -1;
+		int yawPivot = -1, pitchPivot = -1;
+		float artYaw = 0.0f, artPitch = 0.0f;
+	};
+	std::vector<TurretBonePair> turretPivots;
 	int anim = -1;                  // in the animation state
 	float animTime = 0;             // seconds into it (times the speed)
 	float speed = 1;
@@ -2550,10 +2578,22 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 		r.decalStartSec = RA3Render::clientSeconds();
 		r.decalStartFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 		r.turretPivot = r.pitchPivot = -1;
+		r.turretPivots.clear();
 		if (m && model)
 		{
 			r.turretPivot = m->turret.empty() ? -1 : model->pivotIndex(m->turret);
 			r.pitchPivot = m->pitch.empty() ? -1 : model->pivotIndex(m->pitch);
+			for (const ModelState::TurretVisual &tv : m->turretVisuals)
+			{
+				Runtime::TurretBonePair bp;
+				bp.id = tv.id;
+				bp.yawPivot = tv.yaw.empty() ? -1 : model->pivotIndex(tv.yaw);
+				bp.pitchPivot = tv.pitch.empty() ? -1 : model->pivotIndex(tv.pitch);
+				bp.artYaw = tv.artYaw;
+				bp.artPitch = tv.artPitch;
+				if (bp.yawPivot >= 0 || bp.pitchPivot >= 0)
+					r.turretPivots.push_back(bp);
+			}
 		}
 	}
 	const int as = bestState(r.states->anims, now);
@@ -2707,6 +2747,7 @@ void showDisguise(Runtime &r, const Drawable *draw, const Object *obj)
 		r.decalStartSec = RA3Render::clientSeconds();
 		r.decalStartFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 		r.turretPivot = r.pitchPivot = -1;
+		r.turretPivots.clear();
 	}
 }
 
@@ -3413,9 +3454,30 @@ void RA3ModelDraw::poseNow()
 		anim = nullptr;     // made for another skeleton (1.1.6: one whose pivots the model has by name is played)
 
 	// turret
-	BoneControl controls[3];
+	BoneControl controls[20];
 	unsigned controlCount = 0;
-	if (obj && obj->getAI() && (r.turretPivot >= 0 || r.pitchPivot >= 0))
+	if (obj && obj->getAI() && AIUpdateInterface::rauMultiTurretOn(obj) && r.turretPivots.size() >= 2)
+	{
+		for (const Runtime::TurretBonePair &bp : r.turretPivots)
+		{
+			Real angle = 0, pitch = 0;
+			if (!obj->getAI()->ra3GetTurretRotAndPitchBySlotId(bp.id, &angle, &pitch))
+				continue;
+			if (bp.yawPivot >= 0 && controlCount < 19)
+			{
+				controls[controlCount].pivot = bp.yawPivot;
+				qaxis(0, 0, 1, angle - bp.artYaw, controls[controlCount].q);
+				++controlCount;
+			}
+			if (bp.pitchPivot >= 0 && controlCount < 19)
+			{
+				controls[controlCount].pivot = bp.pitchPivot;
+				qaxis(0, 1, 0, -(pitch - bp.artPitch), controls[controlCount].q);
+				++controlCount;
+			}
+		}
+	}
+	else if (obj && obj->getAI() && (r.turretPivot >= 0 || r.pitchPivot >= 0))
 	{
 		Real angle = 0, pitch = 0;
 		if (obj->getAI()->getTurretRotAndPitch(TURRET_MAIN, &angle, &pitch))
@@ -4550,6 +4612,50 @@ Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *o
 	return -1;
 }
 
+static bool rauOrderingInSlot(uint32_t gameObjectId, Int wantSlotId, const WeaponTemplate *wt, Int &ordering)
+{
+	if (wantSlotId <= 0 || !wt)
+		return false;
+	static std::map<std::tuple<uint32_t, Int, const WeaponTemplate *>, Int> known[2];
+	const int slotIdx = SageAssetManager::activeIsRau() ? 1 : 0;
+	SageAssetManager *mgr = SageAssetManager::active();
+	const auto key = std::make_tuple(gameObjectId, wantSlotId, wt);
+	auto it = known[slotIdx].find(key);
+	if (it == known[slotIdx].end())
+	{
+		Int found = -1;
+		const std::string name = Sage::stripDefinitionPrefix(wt->getName().str());
+		const uint32_t want = Sage::instanceHash(name.c_str());
+		const Sage::Asset *go = mgr ? mgr->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+		auto refId = [](const Sage::TokenObject &m, const char *field, const char *type) -> uint32_t
+		{
+			const uint32_t off = m.offset(field);
+			if (!off || !m.asset())
+				return 0;
+			const uint32_t v = m.u32At(off);
+			const Sage::Asset &a = *m.asset();
+			if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == Sage::hash(type))
+				return a.refs[v - 1].instanceId;
+			return v;
+		};
+		if (go && go->data)
+			for (const Sage::TokenObject &m : Sage::TokenObject::root(*go).list("Behaviors"))
+			{
+				if (!m.isType("WeaponSetUpdate"))
+					continue;
+				for (const char *kind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+					for (const Sage::TokenObject &slot : m.list(kind))
+						if ((Int)slot.getU32("ID") == wantSlotId)
+							for (const Sage::TokenObject &w : slot.list("Weapon"))
+								if (found < 0 && refId(w, "Template", "WeaponTemplate") == want)
+									found = (Int)w.getInt("Ordering");
+			}
+		it = known[slotIdx].emplace(key, found).first;
+	}
+	ordering = it->second;
+	return ordering >= 0;
+}
+
 void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) const
 {
 	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
@@ -4572,8 +4678,16 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	}
 	if (obj && TheGlobalData->m_ra3Only && d->m_gameObject.isNotEmpty())
 		if (const Weapon *w = obj->getWeaponInWeaponSlot(wslot))
+		{
+			const Int wantSlotId = AIUpdateInterface::rauMultiTurretOn(obj) ? obj->getRA3SlotIdOf(wslot) : -1;
+			if (wantSlotId > 0 && rauOrderingInSlot(idOf(d->m_gameObject), wantSlotId, w->getTemplate(), ordering))
+			{
+				slotId = wantSlotId;
+				return;
+			}
 			if (ra3SlotOfWeapon(idOf(d->m_gameObject), w->getTemplate(), slotId, ordering))
 				return;
+		}
 	if ((Int)wslot >= 0 && (Int)wslot < d->m_weaponSlotCount)
 	{
 		slotId = d->m_weaponSlotId[wslot];

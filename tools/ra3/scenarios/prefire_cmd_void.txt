@@ -1,0 +1,52 @@
+# prefire_cmd_void (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR; diag/e268/dl/s_e268.py; GGC_RA3_PREFIRE_CMD_CLEAR_OLD;
+# R52TB-14 / -15, t52a (E3): a command clears the record's targets; its scan timer not due in that frame: no scan, the weapon's target
+# changed to none: 75A070 ends the PreFire in that frame, no round spent (35860 -> 35862); 12096 of t50a the same (E221-PA-TARGET)).
+# R-E221-1's second timing: no scan in the command's frame.
+# prefire_cmd_same's four Soviet engineers (IdleScanDelay 0.8 s = 13 frames; the pistol's PreFire 8 frames), held fire till 60, then
+# AGGRESSIVE. e268xk1 (logic frames = the scenario's + 3): ga's scan at logic 68 (the next due 81), its PreFire from 70; gb's scan at
+# 66 (due 79), its PreFire from 68.
+#  ga: a move order at 69 (logic 72): the timer not due (81): new: its PreFire ends in that frame ([prefire] "a command at f72 cleared
+#      its target ...: not found again (way 4, the scan due f81", "PreFire ended (its target cleared by a command, not found again");
+#      =1 (the HEAD's): "PreFire ended (no request" one frame later (73). No shot either way till it stands and scans again (105).
+#  gb: a stop order at 67 (logic 70): the same (new: ended at 70; =1: at 71); its next scan at 79 finds eb again: a whole PreFire,
+#      its shot at 89, both ways.
+#  gc, gd: the controls, no order: their first shots at logic 74 / 84.
+# The new way and =1 differ by the frame the PreFire ends only (the CRC the same): the status lines at 68 / 70 and the [prefire] lines.
+# The process (rule 11-3): GGC_RA3_PREFIRE_LOG=1's [prefire] lines above.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: spawn ga me SovietEngineer near start -500 -700 facing 0
+0: spawn ea enemy AlliedAntiInfantryInfantry near ga 90 0 facing 180
+0: spawn gb me SovietEngineer near start -500 -300 facing 0
+0: spawn eb enemy AlliedAntiInfantryInfantry near gb 90 0 facing 180
+0: spawn gc me SovietEngineer near start -500 100 facing 0
+0: spawn ec enemy AlliedAntiInfantryInfantry near gc 90 0 facing 180
+0: spawn gd me SovietEngineer near start -500 500 facing 0
+0: spawn ed enemy AlliedAntiInfantryInfantry near gd 90 0 facing 180
+0: everyone stance HOLD_FIRE
+60: ga stance AGGRESSIVE
+60: gb stance AGGRESSIVE
+60: gc stance AGGRESSIVE
+60: gd stance AGGRESSIVE
+5: measure ga
+5: measure gb
+5: measure gc
+5: measure gd
+every 5: report ga gb gc gd
+every 1: within 60 135 report ga gb gc gd
+67: gb stop
+69: ga move near ga 0 40
+68: ifr4new GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect gb nostatus IS_FIRING_WEAPON
+68: ifr4old GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect gb status IS_FIRING_WEAPON
+70: ifr4new GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect ga nostatus IS_FIRING_WEAPON
+70: ifr4old GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect ga status IS_FIRING_WEAPON
+80: expect ga shots = 0
+80: expect gb shots = 0
+80: expect gc shots = 1
+88: expect gd shots = 1
+92: expect gb shots = 1
+110: expect ga shots = 1
+201: quit

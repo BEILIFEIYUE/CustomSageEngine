@@ -31,6 +31,11 @@ local OPENED, SHUT = 25, 48		-- the cover's frames where its opening and its shu
 local EMPTY = { "objectsSurface", "shroudSurface", "viewBoxSurface", "telestratorSurface", "bridgeLayerMC",
                 "hotSpotLayer", "buildQueueStage", "objectiveStage", "coOpAITargetLayer", "beaconStage", "pingSurface" }
 
+-- OpenCNC (E262 12-14: the tester's report 4; the movie's data, E2: the cover's picture is the radar's one clip with the factions'
+-- frames, "imageMC" while it is shut, new instances "bottomImageMC" / "topImageMC" while it opens or shuts, each new one at its
+-- first frame, the Allies'; its own script goes to the faction's, E1) the cover's pictures there now: to the faction's frame
+-- (s.skin: hud/tactical.lua's; nil under GGC_RA3_HUD_FRAME_SKIN_OLD=1: left as they are, as before)
+local COVER_PICTURES = { "imageMC", "bottomImageMC", "topImageMC" }
 local s = nil
 
 local function child(name)
@@ -160,6 +165,14 @@ local function cover(open)
       mc:gotoAndPlay("_closing")
     end
   end
+  if s.skin then   -- (E262 12-14)
+    for _, name in ipairs(COVER_PICTURES) do
+      local picture = mc:child(name)
+      if picture then
+        s.skin(picture)
+      end
+    end
+  end
   if open and shield.visible and mc.frame >= OPENED then
     shield.visible = false
   elseif not open and panel.visible and mc.frame >= SHUT then
@@ -167,12 +180,13 @@ local function cover(open)
   end
 end
 
-function radar.attach(stage)
+function radar.attach(stage, skin)
   radar.detach()
   if not stage then
     return false
   end
-  s = { root = stage, open = false }
+  -- (E262 12-14) skin(obj): the faction's frames for the cover's pictures (cover)
+  s = { root = stage, open = false, skin = game.hudFrameSkin and game.hudFrameSkin() and skin or nil }
   setUp()
   local panel = child("panel")
   if panel then

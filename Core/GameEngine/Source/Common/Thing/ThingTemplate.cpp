@@ -143,7 +143,9 @@ static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_TH
 	"EXPANSION_UNIT",	// (the exit package, R37-26') 7B6A00's gate: the exit path only while the AI is idle
 	"ORE_NODE",	// (the miner package 2, M2) 696E40's: a miner leaving its factory passes its structure cells
 	"LIMITED_PRODUCTION_AIRCRAFT",	// (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
-	"PATH_THROUGH_ENEMY_VEHICLES", nullptr };
+	"PATH_THROUGH_ENEMY_VEHICLES",
+	"AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED",	// (E266 12-16, GARRISON_PARKED; R52TA-9) 71F570's: no one in while not parked
+	nullptr };
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =

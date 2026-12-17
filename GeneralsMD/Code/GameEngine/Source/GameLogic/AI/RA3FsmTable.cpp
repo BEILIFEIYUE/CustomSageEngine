@@ -705,6 +705,22 @@ static Bool noPick( State *state )
 /// +124) nor for a unit dropping or leaving its factory: the exit path's end (the rally point) as it is (exitloco 60 / 70).
 /// Ours never sets 93: STAND-IN, a machine of 7's exit (CHILD_EXIT_PRODUCTION; 7 sets 93 first, 802610)
 /// (G-17: 7 sets 93 now, as 802610, unless GGC_RA3_LEAVING93_OLD=1: the same window; the machine's flag kept)
+/// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-3, r52_result_TA 2: 6FBFD0 refuses the pick by status 93
+/// alone, and 93 goes with the first leg (84), E2; t52a: the rally point 5123.3 picked to 5130, 5310.3 to 5321, E3) under
+/// AIUpdateInterface::ra3ExitLeg1On the exit machine's flag bars no pick by itself: the first leg by the status above, the second leg
+/// picked as any move's end. STAND-IN: with no rally point ours has the door point twice (Generals' doubled destination; the
+/// original's list has it once, R39B-1, E1): that repeated point is not picked, as before, or a unit would be moved off its door
+/// point by a leg the original does not have. GGC_RA3_EXIT_LEG1_OLD=1: every leg of the exit machine barred, as before
+static Bool ra3ExitPointRepeats( const Object *obj, const SageChildMachine *machine )
+{
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	const Int i = machine->getCursor();
+	if ( ai == nullptr || i < 1 )
+		return FALSE;
+	const Coord3D *p = ai->friend_getGoalPathPosition( i );
+	const Coord3D *q = ai->friend_getGoalPathPosition( i - 1 );
+	return p != nullptr && q != nullptr && p->x == q->x && p->y == q->y;
+}
 static Bool pickBarred( State *state )
 {
 	if ( noPick( state ) )
@@ -716,6 +732,8 @@ static Bool pickBarred( State *state )
 	if ( obj != nullptr && ( obj->testStatus( OBJECT_STATUS_PARACHUTING ) || ( leaving >= 0 && RA3WeaponStatuses::isOn( obj, leaving ) ) ) )
 		return TRUE;
 	const SageChildMachine *machine = dynamic_cast<const SageChildMachine *>( state->getMachine() );
+	if ( AIUpdateInterface::ra3ExitLeg1On() )	// (E265 12-16, EXIT_LEG1: ra3ExitPointRepeats)
+		return machine && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) != 0 && ra3ExitPointRepeats( obj, machine );
 	return machine && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) != 0;
 }
 
@@ -1365,8 +1383,9 @@ RA3AttemptSkipMoveState::~RA3AttemptSkipMoveState() { }
 /// OpenCNC (rules 4, E181 12-06, the aircraft move package H-8; GGC_RA3_AIR_GOAL20_OLD, with GGC_RA3_HOVER_FLY_MOVER_OLD unset;
 /// t47q-a, E3: nine of the ten ends' coordinates, (767.24, 998.71) -> (761, 1001), (969.37, 990.81) -> (961, 1001), the rally point
 /// (768.78, 931.95) -> (761, 941) ...) a HOVER flier's move (RA3Mover::hoverFlyOn) ends on 20 round(x / 20) + 1, 20 round(y / 20) + 1
-/// of the point asked. STAND-IN: which cell the original takes, and why one end went a cell off ((953.62, 1093.6) -> (981, 1101):
-/// another plane's goal?), not known (R48-14 (d)); our goal adjust and claim not done for it
+/// of the point asked. (E266 12-16, a comment; R52TA-10, r52_result_TA 4-3, E3 + E2: the end that went a cell off, (953.62, 1093.6) ->
+/// (981, 1101), was another aircraft's goal claim on the start cell and 693A00's spiral: no longer a STAND-IN, the pick and the claim
+/// are ra3AirGoalPick's below; this is its start point for an even count (20 k + 1), and all of it with GGC_RA3_AIR_GOAL_SPREAD_OLD=1)
 static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 {
 	if ( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD")[0] == '1' )
@@ -1376,6 +1395,71 @@ static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 	goal->x = 20.0f * floorf( goal->x / 20.0f + 0.5f ) + 1.0f;
 	goal->y = 20.0f * floorf( goal->y / 20.0f + 0.5f ) + 1.0f;
 	return TRUE;
+}
+
+/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -12, r52_result_TA 4; Pathfinder::ra3AirGoalSpread
+/// has the rule) 85's goal of a HOVER flier: snapped as before (ra3AirGoal20); when the move may pick (mayPick: the destination may be
+/// adjusted and the machine's +124 is on, 6FBFD0: not 8 / 93, not the guard's way home) the asked point goes through the aircraft's
+/// spiral and the cell found is claimed (*claimed: 85 keeps that claim when the path is there). Returns ra3AirGoal20's answer (the
+/// point is the air rule's: ours does not adjust it). The winged ones: not here (R52TA-11: E1 / E2, no recording of a winged move).
+/// GGC_RA3_AIR_GOAL_SPREAD_OLD=1: ra3AirGoal20 alone, as before
+static Bool ra3AirGoalPick( Object *obj, AIUpdateInterface *ai, Coord3D *goal, Bool mayPick, Bool *claimed )
+{
+	*claimed = FALSE;
+	const Coord3D asked = *goal;
+	if ( !ra3AirGoal20( obj, ai, goal ) )
+		return FALSE;
+	if ( mayPick && Pathfinder::ra3AirGoalSpreadOn() )
+	{
+		// (the asked point, not the snapped one: an odd count's start cell is trunc(x / 20), rule 2)
+		Coord3D p = asked;
+		if ( TheAI->pathfinder()->ra3AirGoalSpread( obj, &p ) )
+		{
+			goal->x = p.x;
+			goal->y = p.y;
+			*claimed = TRUE;
+		}
+	}
+	return TRUE;
+}
+
+/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: ENTER_AIRFIELD; R52TA-7, r52_result_TA 3-3: 7F5850, E2 7F5863-7F58A0, 15's
+/// enter 8022B0 calls it 8022E9-8022F3; t52a p45, E3: three enters of a parked Century Bomber, the land airfield 996 twice and the
+/// water airfield 1055, 12 of 12 infantry in) the object 15's path ignores: the goal is an AIRCRAFT (KindOf 14) with status 173
+/// PARKED_AT_AIRFIELD whose own AI's goal is an AIRFIELD (KindOf 36) -> that airfield; else the goal itself. The airfield's block is
+/// structure cells (type 4) all over, the pads too (cells 6320 / 6752, E3): only with the airfield ignored does the straight way to
+/// the aircraft's centre pass. Ours: status 173 the derived one, the airfield the aircraft's producer (JetAIUpdate::isParkedAt's
+/// own reading; STAND-IN for "its AI's goal object": a parked aircraft's root is 54 with the airfield its goal, E3 1007).
+/// Not here: 7F5850's other branch (a disabled HARVESTER whose goal is a REFINERY (131) or an ore node (159): E2, no recording, not
+/// in the plan). GGC_RA3_ENTER_AIRFIELD_OLD=1: the goal itself, as before
+static Bool ra3EnterAirfieldOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_OLD");
+	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+}
+static Object *ra3ParkedAirfieldOf( const Object *goal )
+{
+	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+	if ( goal == nullptr || !ra3EnterAirfieldOn() || !goal->isKindOf( KINDOF_AIRCRAFT ) || parked < 0 || !RA3WeaponStatuses::isOn( goal, parked ) )
+		return nullptr;
+	return TheGameLogic->findObjectByID( goal->getProducerID() );
+}
+/// (E266 12-16, ENTER_AIRFIELD) 7F5850: what 15 has its path ignore for this goal
+static Object *ra3EnterIgnored( Object *goal )
+{
+	Object *airfield = ra3ParkedAirfieldOf( goal );
+	return airfield != nullptr ? airfield : goal;
+}
+/// (E266 12-16, ENTER_AIRFIELD) 85's "the goal object is the ignored one: the point as it is", for 15's move to an aircraft parked
+/// at its airfield (the ignored object the airfield, not the goal): the end is the aircraft's centre as it is (786940's point not
+/// snapped, the straight test through the airfield passes 786B46, E3), as the HEAD's rule gave it while the aircraft was the ignored
+/// one. 54's first step (the ignored object the aircraft, 7F6F4A) is the HEAD's: its route search stops at the nearest reachable
+/// cell outside the airfield's block (calibration e266pk0c). Every other goal: nothing
+static void ra3EnterAirfieldAdjust( const AIUpdateInterface *ai, const Object *goalObj, Bool &adjust )
+{
+	const Object *airfield = ra3ParkedAirfieldOf( goalObj );
+	if ( airfield != nullptr && ai->getIgnoredObstacleID() == airfield->getID() )
+		adjust = FALSE;
 }
 
 /// 85 UnitAICreatePathState (803CB0's; enter 801F90, update 801FE0 -> 7F51E0, cleanup 7EE810; round 18 fsm_child.c
@@ -1394,7 +1478,7 @@ class RA3CreatePathState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CreatePathState, "RA3CreatePathState" )
 public:
-	RA3CreatePathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_adjust( FALSE ) { }
+	RA3CreatePathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_adjust( FALSE ), m_airClaim( FALSE ) { }
 	virtual StateReturnType onEnter() override
 	{
 		Object *obj = getMachineOwner();
@@ -1406,6 +1490,9 @@ public:
 		const Object *goalObj = getMachineGoalObject();
 		if ( goalObj && goalObj->getID() == ai->getIgnoredObstacleID() )
 			adjust = FALSE;
+		// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: ENTER_AIRFIELD; R52TA-7) the two moves to an aircraft parked at its
+		// airfield (ra3EnterAirfieldAdjust): 15's move, the airfield the ignored object, is not adjusted either
+		ra3EnterAirfieldAdjust( ai, goalObj, adjust );
 		if ( ai->getCurLocomotor() && ai->getCurLocomotor()->isUltraAccurate() )
 			adjust = FALSE;
 		// (rules 4, the dock package W2) the dock's move to bone 1 / 2: the +124 cleared (6FBFD0 false, so 6114D0 keeps the
@@ -1418,8 +1505,12 @@ public:
 			adjust = FALSE;
 		const Bool pickOff = pickBarred( this );	// (SG2, MAYADJUST: the machine's +124 0, 8 / 93: 6FBFD0)
 		// OpenCNC (rules 4, E181 12-06, the aircraft move package H-8) a HOVER flier's move: its end on the 20-unit points
-		// (ra3AirGoal20), not adjusted or claimed by ours
-		if ( getDef().param == 0 && ra3AirGoal20( obj, ai, &goal ) )
+		// (ra3AirGoal20), not adjusted by ours
+		// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -12) and picked by the aircraft's spiral and
+		// claimed when this move may pick (ra3AirGoalPick; as the block below: adjust, not RIDER8, the +124 on)
+		Bool airClaim = FALSE;
+		if ( getDef().param == 0
+			&& ra3AirGoalPick( obj, ai, &goal, adjust && !pickOff && !obj->testStatus( OBJECT_STATUS_RIDER8 ), &airClaim ) )
 			adjust = FALSE;
 		if ( adjust && !obj->testStatus( OBJECT_STATUS_RIDER8 ) )
 		{
@@ -1454,6 +1545,7 @@ public:
 		ai->requestPath( &goal, adjust, !pickOff );	// (SG2: the +124, MAYADJUST)
 		ai->friend_startingMove();
 		m_adjust = adjust;
+		m_airClaim = airClaim;	// (E266 12-16, AIR_GOAL_SPREAD)
 		return answer();
 	}
 	virtual StateReturnType update() override { return answer(); }
@@ -1463,11 +1555,16 @@ protected:
 	virtual void xfer( Xfer *xfer ) override
 	{
 		// 2: (F2 part 2) whether the destination was adjusted
-		XferVersion currentVersion = 2;
+		// 3: (E266 12-16, AIR_GOAL_SPREAD) whether the air goal's claim was made (kept when the path is there)
+		XferVersion currentVersion = 3;
 		XferVersion version = currentVersion;
 		xfer->xferVersion( &version, currentVersion );
 		if ( version >= 2 )
 			xfer->xferBool( &m_adjust );
+		if ( version >= 3 )
+			xfer->xferBool( &m_airClaim );
+		else
+			m_airClaim = FALSE;
 	}
 	virtual void loadPostProcess() override { }
 private:
@@ -1489,11 +1586,16 @@ private:
 		}
 		else if ( m_adjust && path->getLastNode() )
 			TheAI->pathfinder()->updateGoal( obj, path->getLastNode()->getPosition(), path->getLastNode()->getLayer() );
+		else if ( m_airClaim )
+		{
+			// (E266 12-16, AIR_GOAL_SPREAD; R52TA-12) the air goal's claim stays where the pick made it (6B1B40 at 85's enter)
+		}
 		else
 			TheAI->pathfinder()->removeGoal( obj );
 		return STATE_SUCCESS;
 	}
 	Bool m_adjust;		///< the destination was adjusted (and claimed)
+	Bool m_airClaim;	///< (E266 12-16, AIR_GOAL_SPREAD) the air goal's claim was made as it entered (ra3AirGoalPick)
 };
 RA3CreatePathState::~RA3CreatePathState() { }
 
@@ -2517,6 +2619,9 @@ Bool turretArcLog()
 /// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: 601580(1) -> 6FB750, the first slot by ID (the slot table sorted by
 /// 6DF2D0) whose weapon has a target, R51C-29-1, E2 + E1; every slot has the AI's target, 717480 / 75A070, R51C-29-2) the weapon of the
 /// lowest Red Alert 3 slot ID in its weapon set (Object::getRA3SlotIdOf; none given: nullptr)
+/// (E267 12-16, AIM_HELD_SLOT: R52TB-3 settles E254-D9: 6FB750 takes the first slot HOLDING a target, not the lowest that has a
+/// weapon; a turret that gave its target up, R52TB-2, holds none. This one stays ROTATE_AIM's (no turret asked there); the turrets'
+/// case is AIUpdateInterface::ra3HeldSlotTurret, aimTurn below)
 static const Weapon *ra3LowestSlotWeapon( const Object *obj )
 {
 	const Weapon *best = nullptr;
@@ -2589,6 +2694,22 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 			{
 				tur = TURRET_INVALID;
 				weapon = first;
+			}
+		}
+		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": AIM_HELD_SLOT, R52TB-3: 7F4650 asks 601580(1) ->
+		// 6FB750, the first slot in slot order that holds a target, else the current weapon, E2 + E3 t52b: the Shogun firing astern,
+		// its hull still) an object with a slot turret: that slot's turret and weapon are asked below (its arc, its turn rate, busy);
+		// none holds one: the current weapon's, as before. Not for ROTATE_AIM's objects nor where SLOT_BODY_AIM gave the body the
+		// aim. GGC_RA3_AIM_HELD_SLOT_OLD=1: as before
+		if ( !position && !ai->ra3RotateToTargetOn() && !( AIUpdateInterface::ra3SlotBodyAimOn() && ra3LowestHardpointWeapon( obj ) != nullptr ) )
+		{
+			WeaponSlotType ra3HeldSlot = PRIMARY_WEAPON;
+			const WhichTurretType ra3Held = ai->ra3HeldSlotTurret( &ra3HeldSlot );
+			if ( ra3Held != TURRET_INVALID )
+			{
+				tur = ra3Held;
+				if ( const Weapon *held = obj->getWeaponInWeaponSlot( ra3HeldSlot ) )
+					weapon = held;
 			}
 		}
 		// (rules 4, r26 D S-6) a busy turret (TurretAI::isRA3Busy) does not take the aim: the body turns (the turret's 9
@@ -4430,6 +4551,14 @@ public:
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) )
 			ai->ignoreObstacleID( INVALID_ID );
+		// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1, r52_result_TA 2: 7EEA70 -> 746B00 at each leg's
+		// end: status 93 off, AI+0x43C 0, the ignored obstacle 0, E2; t52a, E3: 1169 15681 -> 15703, 1171 15842 -> 15864, 1172 16213 ->
+		// 16235, 1167 15302 -> 15330) the first leg's end is the end of "leaving the factory": 93 off here (ra3ExitLegEnded), the
+		// command kept meanwhile at the next AI update, before the machine; this update goes on to 83 and the second leg (the
+		// original's too: a step toward the rally point in the frame 93 goes). 746B00 itself is this (the comment above: "not known").
+		// GGC_RA3_EXIT_LEG1_OLD=1: 93 to the end of 7, as before
+		if ( ai && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) )
+			ai->ra3ExitLegEnded();
 		return STATE_SUCCESS;
 	}
 	virtual StateReturnType update() override { return STATE_SUCCESS; }
@@ -7214,7 +7343,9 @@ public:
 		}
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
-			ai->ignoreObstacle( goal );
+			// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: ENTER_AIRFIELD; R52TA-7: 7F5850) an aircraft parked at its
+			// airfield: the airfield, not the aircraft (ra3EnterIgnored); GGC_RA3_ENTER_AIRFIELD_OLD=1: the goal, as before
+			ai->ignoreObstacle( ra3EnterIgnored( goal ) );
 			if ( ai->getCurLocomotor() )
 				ai->getCurLocomotor()->setAllowInvalidPosition( true );
 		}
@@ -8858,6 +8989,46 @@ static Bool ra3TargetLeakOn()
 	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
+/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 "the target and the PreFire": ABILITY_REACQUIRE; R52A-27 / -28, r52_result_A 10:
+/// 7F56E0 always calls 717480 with the target, none when the power has the flag bit 26 DO_NOT_REACQUIRE_TARGET (the two disguises), E2;
+/// 96's update and exit (7EEA00 / 7EEA40) clear none; after it a target the unit can attack is attacked on by 830470 (command 11 / 12,
+/// source 2; not a miner, not while disabled), one it cannot (a friend) is cleared by 837E90 -> 8317C0 -> 826310 within its 12-frame
+/// cache, E1 + E2; "attacked on" has no E3 yet) E256's ABILITY_TARGET_LEAK was right for a friend and off the original's for an enemy:
+/// with GGC_RA3_ABILITY_REACQUIRE_OLD not 1 (and ABILITY_TARGET_LEAK's new way) 96's natural end keeps the target while it is the AI's
+/// victim still, an enemy, and attackable (ra3AbilityKeepsTarget: the victim and the goal object stay, 0's idle goes on at it, as
+/// before E256), else lets it go as E256; a power with the flag writes none at the entry (ra3AbilityNoTarget). STAND-INS: a friend's
+/// target goes at 96's end, not within 12 frames of its entry (E256's, as before); the enemy test is ours (the relationship and
+/// getAbleToAttackSpecificObject for 7AE610). =1: E256's, every target let go
+static Bool ra3AbilityReacquireOn()
+{
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_REACQUIRE_OLD" );
+	return ra3TargetLeakOn() && !( v != nullptr && v[0] == '1' );
+}
+
+static Bool ra3AbilityNoTarget( UnsignedInt power )
+{
+	if ( power == 0 || !ra3AbilityReacquireOn() )
+		return FALSE;
+	const SpecialPowerTemplate *t = TheSpecialPowerStore->findSpecialPowerTemplateByID( power );
+	return t != nullptr && t->ra3DoNotReacquireTarget();
+}
+
+static Bool ra3AbilityKeepsTarget( Object *owner, Object *goal )
+{
+	if ( !ra3AbilityReacquireOn() || owner == nullptr || goal == nullptr || goal->isEffectivelyDead() || goal->isDestroyed() )
+		return FALSE;
+	const AIUpdateInterface *ai = owner->getAI();
+	if ( ai == nullptr || ai->getCurrentVictim() != goal || owner->isKindOf( KINDOF_HARVESTER ) )
+		return FALSE;
+	const Bool keeps = owner->getRelationship( goal ) == ENEMIES &&
+		owner->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, goal, CMD_FROM_AI ) != ATTACKRESULT_NOT_POSSIBLE;
+	static const bool tell = getenv( "GGC_RA3_ABILITY" ) && getenv( "GGC_RA3_ABILITY" )[0] == '1';
+	if ( tell && keeps )
+		fprintf( stderr, "[ra3ability] frame %u %s %u: 96 over: its target %u kept (an enemy it can attack)\n", TheGameLogic->getFrame(),
+			owner->getTemplate()->getName().str(), (unsigned)owner->getID(), (unsigned)goal->getID() );
+	return keeps;
+}
+
 class RA3DoSpecialPowerState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DoSpecialPowerState, "RA3DoSpecialPowerState" )
@@ -8867,7 +9038,8 @@ public:
 	{
 		m_power = (UnsignedInt)SageFsm::takeCommandArg();
 		Object *obj = getMachineOwner();
-		setAttackTarget( obj, m_power ? getMachineGoalObject() : nullptr, FALSE );
+		// OpenCNC (rules 4, E268 12-16, ABILITY_REACQUIRE: R52A-27, E2) a power with DO_NOT_REACQUIRE_TARGET: no target (ra3AbilityNoTarget)
+		setAttackTarget( obj, ( m_power && !ra3AbilityNoTarget( m_power ) ) ? getMachineGoalObject() : nullptr, FALSE );
 		return STATE_CONTINUE;
 	}
 	virtual StateReturnType update() override
@@ -8877,6 +9049,15 @@ public:
 		// machine's goal object, so its idle picks its own. STAND-INs: the original writes none (ours writes and lets go: the same after the
 		// end; during it as before); the goal object now taken as the entry's (not saved); 96 left by a command or by 7EDA50 (no power /
 		// 6 / 215) not here (the command writes its own; 7EDA50's way E0). GGC_RA3_ABILITY_TARGET_LEAK_OLD=1: kept, as before
+		// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 ABILITY_REACQUIRE: R52A-28, E1 + E2) its ability over and its target an
+		// enemy it can attack: kept (the victim and the goal object as its entry wrote them; 830470's command 11 is 0's idle here);
+		// else E256's below. GGC_RA3_ABILITY_REACQUIRE_OLD=1: E256's always
+		if ( !RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) &&
+			!RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) &&
+			ra3AbilityKeepsTarget( getMachineOwner(), getMachineGoalObject() ) )
+		{
+		}
+		else
 		if ( ra3TargetLeakOn() && !RA3SpecialAbilityUpdate::activeFor( getMachineOwner(), m_power ) &&
 			!RA3ToggleAbilityUpdate::ra3FlowActiveFor( getMachineOwner(), m_power ) )
 		{

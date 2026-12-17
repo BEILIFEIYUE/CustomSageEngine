@@ -54,6 +54,9 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-5: the SPEED fold read when asked)
 #include "GameLogic/SageFsm.h"	// (F10 third, D-3: the native aircraft path)
 #include "Common/UnitTrace.h"
+#include "Common/SageAssetManager.h"
+#include "Common/TerrainTypes.h"
+#include "GameClient/TerrainVisual.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameClient/FXList.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
@@ -703,6 +706,21 @@ const FieldParse* LocomotorTemplate::getFieldParse() const
 		{ "RudderCorrectionRate",			 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_rudderCorrectionRate) }, // Added in Zero Hour
 		{ "ElevatorCorrectionDegree",	 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_elevatorCorrectionDegree) }, // Added in Zero Hour
 		{ "ElevatorCorrectionRate",		 INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_elevatorCorrectionRate) }, // Added in Zero Hour
+		{ "RA3AeleronCorrectionDegree",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AeleronCorrectionDegree) },
+		{ "RA3AeleronCorrectionRate",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AeleronCorrectionRate) },
+		{ "RA3DontNegateDecelPitch",	INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3DontNegateDecelPitch) },
+		{ "RA3BounceKickTerrainMap",	LocomotorTemplate::parseRA3BounceKickTerrainMap, nullptr, 0 },
+		{ "RA3LookAheadMult",			INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3LookAheadMult) },
+		{ "RA3AbsoluteMinHeightWorldSpace",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AbsoluteMinHeightWorldSpace) },
+		{ "RA3SpeedBasedHeightOffset",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3SpeedBasedHeightOffset) },
+		{ "RA3PreferredAttackHeight",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3PreferredAttackHeight) },
+		{ "RA3PreferredHeightPitchingEpsilon",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3PreferredHeightPitchingEpsilon) },
+		{ "RA3BrakeBeforeReorienting",	INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3BrakeBeforeReorienting) },
+		{ "RA3IgnoreLowSpeedAngleMultiplier",	INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3IgnoreLowSpeedAngleMultiplier) },
+		{ "RA3JetNoCircleWhileUsingSpecialPower",	INI::parseBool, nullptr, offsetof(LocomotorTemplate, m_ra3JetNoCircleWhileUsingSpecialPower) },
+		{ "RA3AttackPathClimbDistance",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AttackPathClimbDistance) },
+		{ "RA3AttackPathDiveDistanceStart",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AttackPathDiveDistanceStart) },
+		{ "RA3AttackPathDiveDistanceEnd",	INI::parseReal, nullptr, offsetof(LocomotorTemplate, m_ra3AttackPathDiveDistanceEnd) },
 		{ nullptr, nullptr, nullptr, 0 }
 
 	};
@@ -947,8 +965,92 @@ Locomotor& Locomotor::operator=(const Locomotor& that)
 		m_preferredHeightDamping = that.m_preferredHeightDamping;
 		m_ra3WaterSide = that.m_ra3WaterSide;
 		m_ra3ResubmergeUntil = that.m_ra3ResubmergeUntil;	// (rules 4, R42C-3)
+		m_ra3SpeedHeightOffset = that.m_ra3SpeedHeightOffset;
+		m_ra3AttackHeightState = that.m_ra3AttackHeightState;
 	}
 	return *this;
+}
+
+/*static*/ void LocomotorTemplate::parseRA3BounceKickTerrainMap(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	LocomotorTemplate *self = static_cast<LocomotorTemplate *>(instance);
+	self->m_ra3BounceKickTerrainMap.clear();
+	for (const char *tok = ini->getNextTokenOrNull(); tok != nullptr; tok = ini->getNextTokenOrNull())
+	{
+		const char *colon = strchr(tok, ':');
+		if (colon == nullptr)
+			continue;
+		RA3BounceKickTerrainEntry e;
+		e.terrainClass = atoi(tok);
+		e.multiplier = (Real)atof(colon + 1);
+		self->m_ra3BounceKickTerrainMap.push_back(e);
+	}
+}
+
+Real LocomotorTemplate::getRA3BounceKickTerrainMult(Int terrainClass) const
+{
+	for (size_t i = 0; i < m_ra3BounceKickTerrainMap.size(); ++i)
+		if (m_ra3BounceKickTerrainMap[i].terrainClass == terrainClass)
+			return m_ra3BounceKickTerrainMap[i].multiplier;
+	return 1.0f;
+}
+
+Bool Locomotor::ra3LocoXsdOn(const Object *obj)
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	if (GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD")[0] == '1')
+		return FALSE;
+	const Bool isRau = (obj != nullptr && obj->getTemplate() != nullptr)
+		? (SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising)
+		: Sage::isUprisingData();
+	if (isRau &&
+		((GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') ||
+		 (GGC_LOGIC_ENV("GGC_RAU_LOCOMOTOR_OLD") && GGC_LOGIC_ENV("GGC_RAU_LOCOMOTOR_OLD")[0] == '1')))
+		return FALSE;
+	return TRUE;
+}
+
+Real Locomotor::getRA3BounceKickTerrainMult(const Coord3D *pos) const
+{
+	if (pos == nullptr || m_template->m_ra3BounceKickTerrainMap.empty() || TheTerrainVisual == nullptr)
+		return 1.0f;
+	TerrainType *tile = TheTerrainVisual->getTerrainTile(pos->x, pos->y);
+	if (tile == nullptr)
+		return 1.0f;
+	Int ra3Cls = 0;
+	switch (tile->getClass())
+	{
+	case TERRAIN_DIRT: ra3Cls = 2; break;
+	case TERRAIN_CLIFF: ra3Cls = 3; break;
+	case TERRAIN_GRASS:
+	case TERRAIN_COBBLESTONE_GRASS:
+	case TERRAIN_ACCENT_GRASS:
+	case TERRAIN_FIELD: ra3Cls = 4; break;
+	case TERRAIN_ROCK:
+	case TERRAIN_ACCENT_ROCK:
+	case TERRAIN_RUGGED_MOUNTAIN: ra3Cls = 5; break;
+	case TERRAIN_ASPHALT:
+	case TERRAIN_CONCRETE:
+	case TERRAIN_RESIDENTIAL:
+	case TERRAIN_URBAN: ra3Cls = 6; break;
+	case TERRAIN_SAND:
+	case TERRAIN_ACCENT_SAND:
+	case TERRAIN_LIVE_DESERT:
+	case TERRAIN_DRY_DESERT:
+	case TERRAIN_TROPICAL_BEACH:
+	case TERRAIN_BEACH_PARK:
+	case TERRAIN_DESERT_1:
+	case TERRAIN_DESERT_2:
+	case TERRAIN_DESERT_3: ra3Cls = 8; break;
+	case TERRAIN_SNOW_1:
+	case TERRAIN_SNOW_2:
+	case TERRAIN_SNOW_3:
+	case TERRAIN_RUGGED_SNOW:
+	case TERRAIN_FLAT_SNOW: ra3Cls = 10; break;
+	default: ra3Cls = 1; break;
+	}
+	return m_template->getRA3BounceKickTerrainMult(ra3Cls);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1083,7 +1185,15 @@ Real Locomotor::ra3WingsTurnRadius(const Object* obj, Real speed) const
 	if (m_ra3WingsRadius >= 0.0f)
 		return m_ra3WingsRadius;
 	const Real top = getMaxSpeedForCondition(obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE);
-	return speed > 0.25f * top ? m_template->m_ra3FastTurnRadius : m_template->m_ra3SlowTurnRadius;
+	Real base = speed > 0.25f * top ? m_template->m_ra3FastTurnRadius : m_template->m_ra3SlowTurnRadius;
+	if (ra3LocoXsdOn(obj))
+	{
+		Real sizeScale = 1.0f;
+		if (const RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool())
+			pool->fold(RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale);
+		base *= sizeScale;
+	}
+	return base;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1096,7 +1206,14 @@ void Locomotor::ra3NewPath(Object* obj, Path* path)
 	{
 		const Real speed = obj->getPhysics() ? obj->getPhysics()->getForwardSpeed2D() : 0.0f;
 		const Real top = getMaxSpeedForCondition(obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE);
-		const Real base = speed > 0.25f * top ? m_template->m_ra3FastTurnRadius : m_template->m_ra3SlowTurnRadius;
+		Real base = speed > 0.25f * top ? m_template->m_ra3FastTurnRadius : m_template->m_ra3SlowTurnRadius;
+		if (ra3LocoXsdOn(obj))
+		{
+			Real sizeScale = 1.0f;
+			if (const RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool())
+				pool->fold(RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale);
+			base *= sizeScale;
+		}
 		const Real scale = GameLogicRandomValueReal(m_template->m_ra3MinRandomTurnRadiusScale, m_template->m_ra3MaxRandomTurnRadiusScale);
 		m_ra3WingsRadius = base * scale;
 		static const Int wingsLog = getenv("GGC_RA3_WINGS_LOG") ? atoi(getenv("GGC_RA3_WINGS_LOG")) : 0;
@@ -1501,7 +1618,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	// OpenCNC (Red Alert 3): on the sea, the height above the water: the ships float, they do not fly
 	Real seaZ;
 	if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
-		heightAboveSurface = pos.z - seaZ;
+		heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn(obj) ? m_ra3SpeedHeightOffset : 0.0f));
 	// (2026-11-01, the new pathfinding survey) the Mecha Tengu on water (JapanAntiInfantryVehicle_WaterLocomotor:
 	// SURFACE_RELATIVE_HEIGHT 0.1 over WATER, no AIR: RA3StandsOnWater) stands on the water: measured from the sea's
 	// floor it was "airborne", got no motive force and drifted (the survey's map_mp_2_feasel1: 30 seconds of drift, then
@@ -1824,7 +1941,7 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 	Real seaZ;
 	RA3Mover::countShared(RA3Mover::SHARED_SEA_LEVEL);
 	if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
-		heightAboveSurface = pos.z - seaZ;
+		heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn(obj) ? m_ra3SpeedHeightOffset : 0.0f));
 	else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater(obj) && obj->getLayer() == LAYER_GROUND)
 	{
 		RA3Mover::countShared(RA3Mover::SHARED_SURFACE_REL);
@@ -1879,6 +1996,15 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 		p.backingUpStopWhenTurning = m_template->m_ra3BackingUpStopWhenTurning;
 		p.stepsPerSecond = (Real)LOGICFRAMES_PER_SECOND;
 		p.segmentTangent = RA3Mover::segmentTangent();
+		if (ra3LocoXsdOn(obj))
+		{
+			Real sizeScale = 1.0f;
+			if (const RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool())
+				pool->fold(RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale);
+			p.turnSizeScale = sizeScale;
+			p.ignoreLowSpeedAngleMultiplier = m_template->m_ra3IgnoreLowSpeedAngleMultiplier != FALSE;
+			p.brakeBeforeReorienting = m_template->m_ra3BrakeBeforeReorienting != FALSE;
+		}
 		mover->step(obj, p, desiredSpeed, extraDistance, blocked, turning);
 		physics->ra3WakeForMoverPose();
 		goalPos = mover->getGoal();
@@ -3223,7 +3349,8 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 	const Coord3D *pos = obj->getPosition();
 	const Real surface = getSurfaceHtAtPt(pos->x, pos->y);
 	const Bool flies = m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT;
-	const Real target = surface + (flies ? m_preferredHeight : 0.0f);
+	const Real effHeight = (flies && ra3LocoXsdOn(obj)) ? ra3EffectivePreferredHeight(obj, *pos, surface) : m_preferredHeight;
+	const Real target = surface + (flies ? effHeight : 0.0f);
 	const Real d = target - pos->z;
 	// on the ground, a walking one rests (and sleeps)
 	if (!flies && d > -0.5f && fabs(physics->getVelocity()->z) < 0.01f)
@@ -3248,6 +3375,8 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 			move = d < 0.0f ? -v : v;
 		Coord3D at = *pos;
 		at.z += move;
+		if (ra3LocoXsdOn(obj) && at.z < m_template->m_ra3AbsoluteMinHeightWorldSpace)
+			at.z = m_template->m_ra3AbsoluteMinHeightWorldSpace;
 		obj->setPosition(&at);
 		physics->scrubVelocityZ(0.0f);
 		Coord3D hold;
@@ -3331,9 +3460,12 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 			requiresConstantCalling = TRUE;
 			if( !obj->isDisabledByType( DISABLED_HELD ) )
 			{
+				ra3UpdateSpeedHeightOffset(obj, physics);
+				const Real speedZOff = ra3LocoXsdOn(obj) ? m_ra3SpeedHeightOffset : 0.0f;
 				Coord3D pos = *obj->getPosition();
 				Real waterZ;
 				if (getSeaLevelZ(pos.x, pos.y, &waterZ)) {
+					waterZ += speedZOff;
 					// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630, E1 + E2, t33c E E3) GGC_RA3_SEA_Z744_OLD unset: a
 					// SEA_LEVEL_SMOOTH_Z locomotor steps as the original's (ra3SeaStep: 6FAF10's step to T, the dying sink, the lock, SUBMERGED /
 					// SURFACED); held by the lock: nothing this frame. =1: as below
@@ -3375,7 +3507,7 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 						RA3WeaponStatuses::set(obj, "SURFACED", !under);
 					}
 				} else if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ)) {
-					pos.z = waterZ;
+					pos.z = waterZ + speedZOff;
 				} else {
 					pos.z = TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer());
 				}
@@ -3390,7 +3522,10 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 				Coord3D pos = *obj->getPosition();
 				Bool surfaceRel = (m_template->m_behaviorZ == Z_FIXED_SURFACE_RELATIVE_HEIGHT);
 				Real surfaceHt = surfaceRel ? getSurfaceHtAtPt(pos.x, pos.y) : 0.0f;
-				pos.z = m_preferredHeight + (surfaceRel ? surfaceHt : 0);
+				const Real basePref = ra3LocoXsdOn(obj) ? ra3EffectivePreferredHeight(obj, pos, surfaceHt) : m_preferredHeight;
+				pos.z = basePref + (surfaceRel ? surfaceHt : 0);
+				if (ra3LocoXsdOn(obj) && pos.z < m_template->m_ra3AbsoluteMinHeightWorldSpace)
+					pos.z = m_template->m_ra3AbsoluteMinHeightWorldSpace;
 				obj->setPosition(&pos);
 			}
 			break;
@@ -3458,12 +3593,16 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 
 					Bool surfaceRel = (m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT);
 					Real surfaceHt = surfaceRel ? getSurfaceHtAtPt(pos.x, pos.y) : 0.0f;
-					Real preferredHeight = m_preferredHeight + (surfaceRel ? surfaceHt : 0);
+					Bool usedLookAhead = FALSE;
+					const Real basePref = ra3LocoXsdOn(obj) ? ra3EffectivePreferredHeight(obj, pos, surfaceHt, &usedLookAhead) : m_preferredHeight;
+					Real preferredHeight = basePref + (surfaceRel ? surfaceHt : 0);
 					if (getFlag(PRECISE_Z_POS))
 						preferredHeight = goalPos.z;
+					if (ra3LocoXsdOn(obj) && preferredHeight < m_template->m_ra3AbsoluteMinHeightWorldSpace)
+						preferredHeight = m_template->m_ra3AbsoluteMinHeightWorldSpace;
 
 					Real delta = preferredHeight - pos.z;
-					delta *= getPreferredHeightDamping();
+					delta *= (ra3LocoXsdOn(obj) && !usedLookAhead && m_ra3AttackHeightState != 0) ? 1.0f : getPreferredHeightDamping();
 					preferredHeight = pos.z + delta;
 
 					Real liftToUse = calcLiftToUseAtPt(obj, physics, pos.z, surfaceHt, preferredHeight);
@@ -3838,10 +3977,182 @@ Real Locomotor::ra3HoldRadius(Real own) const
 }
 
 //-------------------------------------------------------------------------------------------------
+void Locomotor::ra3UpdateSpeedHeightOffset(const Object *obj, const PhysicsBehavior *physics)
+{
+	if (obj == nullptr || !ra3LocoXsdOn(obj) || m_template->m_ra3SpeedBasedHeightOffset == 0.0f)
+		return;
+	const BodyDamageType bdt = obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE;
+	const Real top = getMaxSpeedForCondition(bdt);
+	Real cur = physics != nullptr ? fabs(physics->getForwardSpeed2D()) : 0.0f;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (RA3Mover::handles(obj, this) && ai != nullptr && ai->getRA3Mover() != nullptr)
+	{
+		Coord3D pose;
+		Real ax = 0.0f, ay = 0.0f;
+		const UnsignedInt frame = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u;
+		cur = ai->getRA3Mover()->takePose(frame, &pose, &ax, &ay) ? ai->getRA3Mover()->getLoco().speed : 0.0f;
+	}
+	Real ratio = cur / (top + 0.001f);
+	if (ratio < 0.0f)
+		ratio = 0.0f;
+	else if (ratio > 1.0f)
+		ratio = 1.0f;
+	m_ra3SpeedHeightOffset += (m_template->m_ra3SpeedBasedHeightOffset * ratio - m_ra3SpeedHeightOffset) * 0.1f;
+}
+
+Real Locomotor::ra3EffectivePreferredHeight(const Object *obj, const Coord3D &pos, Real surfaceHt, Bool *outUsedLookAhead)
+{
+	if (outUsedLookAhead != nullptr)
+		*outUsedLookAhead = FALSE;
+	if (obj == nullptr || !ra3LocoXsdOn(obj))
+		return m_preferredHeight;
+	const AIUpdateInterface *ai = obj->getAI();
+	const Real prefH = m_preferredHeight;
+	const Real atkH = m_template->m_ra3PreferredAttackHeight;
+	const Real climbDist = m_template->m_ra3AttackPathClimbDistance;
+	const Real diveStart = m_template->m_ra3AttackPathDiveDistanceStart;
+	const Real diveEnd = m_template->m_ra3AttackPathDiveDistanceEnd;
+	if (atkH > 0.0f && ai != nullptr)
+	{
+		const Object *victim = ai->getCurrentVictim();
+		const Coord3D *goal = victim != nullptr ? victim->getPosition() : (ai->isAttacking() ? ai->getGoalPosition() : nullptr);
+		const Bool attacking = victim != nullptr || ai->isAttacking();
+		const Real radius = fabs(m_template->m_ra3CirclingRadius > 0.0f ? m_template->m_ra3CirclingRadius : m_template->m_circlingRadius);
+		Real dist2D = 1.0e9f;
+		if (goal != nullptr)
+		{
+			const Real dx = goal->x - pos.x, dy = goal->y - pos.y;
+			dist2D = sqrtf(dx * dx + dy * dy);
+		}
+		if (climbDist > 0.0f || diveStart > 0.0f)
+		{
+			if (m_ra3AttackHeightState == 0 && attacking && !getFlag(MAINTAIN_POS_IS_VALID))
+				m_ra3AttackHeightState = diveStart > 0.0f && dist2D <= diveStart ? 5 : 4;
+			if (m_ra3AttackHeightState == 4)
+			{
+				if (!attacking)
+					m_ra3AttackHeightState = 0;
+				else if (diveStart > 0.0f && dist2D <= diveStart)
+					m_ra3AttackHeightState = 5;
+				else if (climbDist > 0.0f)
+				{
+					Real t = dist2D / climbDist;
+					if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+					return atkH + (prefH - atkH) * t;
+				}
+			}
+			if (m_ra3AttackHeightState == 5)
+			{
+				if (!attacking || dist2D <= diveEnd)
+					m_ra3AttackHeightState = 0;
+				else if (diveStart > diveEnd)
+				{
+					Real t = (dist2D - diveEnd) / (diveStart - diveEnd);
+					if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+					return atkH + (prefH - atkH) * (1.0f - t);
+				}
+			}
+		}
+		else if (radius > 0.0f)
+		{
+			switch (m_ra3AttackHeightState)
+			{
+			case 0:
+				if (!getFlag(MAINTAIN_POS_IS_VALID) && attacking && dist2D < radius)
+					m_ra3AttackHeightState = 1;
+				break;
+			case 1:
+				if (!attacking)
+					m_ra3AttackHeightState = 2;
+				else
+				{
+					Real t = dist2D / radius;
+					if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+					return atkH + (prefH - atkH) * t;
+				}
+				break;
+			case 2:
+				{
+					Real t = (dist2D / radius) * 2.0f;
+					if (t >= 1.0f || !attacking)
+					{
+						m_ra3AttackHeightState = 0;
+						return prefH;
+					}
+					if (t < 0.0f) t = 0.0f;
+					return atkH + (prefH - atkH) * t;
+				}
+			default:
+				m_ra3AttackHeightState = 0;
+				break;
+			}
+		}
+	}
+	else
+		m_ra3AttackHeightState = 0;
+
+	if ((m_template->m_surfaces & LOCOMOTORSURFACE_AIR) != 0 && m_template->m_ra3LookAheadMult > 0.0f &&
+		!obj->isEffectivelyDead() && (ai == nullptr || !ai->isAttacking()))
+	{
+		const PhysicsBehavior *physics = obj->getPhysics();
+		Real curSpeed = physics != nullptr ? fabs(physics->getForwardSpeed2D()) : 0.0f;
+		if (RA3Mover::handles(obj, this) && ai != nullptr && ai->getRA3Mover() != nullptr)
+			curSpeed = ai->getRA3Mover()->getLoco().speed;
+		const Real lookDist = m_template->m_ra3LookAheadMult * 15.0f * curSpeed;
+		if (lookDist > 1.0f)
+		{
+			Region3D ext;
+			TheTerrainLogic->getExtent(&ext);
+			const Coord3D *dir = obj->getUnitDirectionVector2D();
+			const Real ax = pos.x + dir->x * lookDist, ay = pos.y + dir->y * lookDist;
+			const Real mx = pos.x + dir->x * (lookDist * 0.5f), my = pos.y + dir->y * (lookDist * 0.5f);
+			Real aheadHt = surfaceHt;
+			if (ax > ext.lo.x && ax < ext.hi.x && ay > ext.lo.y && ay < ext.hi.y)
+				aheadHt = max(aheadHt, getSurfaceHtAtPt(ax, ay));
+			if (mx > ext.lo.x && mx < ext.hi.x && my > ext.lo.y && my < ext.hi.y)
+				aheadHt = max(aheadHt, getSurfaceHtAtPt(mx, my));
+			const Real rise = aheadHt - surfaceHt;
+			const Real tolSpeed = m_template->m_ra3TakeOffAndLandingSpeed > 0.0f ? m_template->m_ra3TakeOffAndLandingSpeed : m_template->m_takeOffAndLandingSpeed;
+			if (rise > 0.0f && rise > tolSpeed)
+			{
+				Real slowFrames = ceilf(m_template->m_ra3TakeOffAndLandingSlowDownTime * 15.0f);
+				if (slowFrames < 1.0f)
+					slowFrames = 1.0f;
+				if (outUsedLookAhead != nullptr)
+					*outUsedLookAhead = TRUE;
+				return prefH + rise / slowFrames;
+			}
+		}
+	}
+	return prefH;
+}
+
+Bool Locomotor::ra3ShouldSkipCircleForSpecialPower(const Object *obj) const
+{
+	if (obj == nullptr || !ra3LocoXsdOn(obj) || !m_template->m_ra3JetNoCircleWhileUsingSpecialPower)
+		return FALSE;
+	if (obj->getStatusBits().test(OBJECT_STATUS_IS_USING_ABILITY))
+		return TRUE;
+	static const Int usingAbilityIdx = RA3WeaponStatuses::statusIndex("USING_ABILITY");
+	if (usingAbilityIdx >= 0 && RA3WeaponStatuses::isOn(obj, usingAbilityIdx))
+		return TRUE;
+	static const Int specActIdx = RA3WeaponStatuses::statusIndex("SPECIALABILITY_ACTIVE");
+	if (specActIdx >= 0 && RA3WeaponStatuses::isOn(obj, specActIdx))
+		return TRUE;
+	return FALSE;
+}
+
 void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physics)
 {
 	DEBUG_ASSERTCRASH(getFlag(MAINTAIN_POS_IS_VALID), ("invalid maintain pos"));
 	physics->setTurning(TURN_NONE);
+	if (ra3ShouldSkipCircleForSpecialPower(obj))
+	{
+		Coord3D nullAccel;
+		nullAccel.zero();
+		physics->applyMotiveForce(&nullAccel);
+		return;
+	}
 	// OpenCNC (rules 4, S-E1 = SM-13 W step 1; IDA round 26 D 26.4.6 (4) / section 8 W-5, E1: 7D8120 -> 7D02D0; 777DC0 without
 	// a path) on the winged mover (RA3Mover::wingsOn: rules 4, the native aircraft path): the spot pi - pi/16 round from the
 	// centre, 0.75 of its distance plus 0.25 of CirclingRadius (a positive radius clockwise: the sign is the radius's, 7D02D0

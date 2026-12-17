@@ -23,6 +23,9 @@ local mode = nil
 local left = false	-- the game left once its end was shown
 local played = false	-- (R7.7) a game was played: its statistics follow it
 local replaying = false	-- (R7.8) it was a replay played back: the replays on file follow it
+-- (E263 12-14) GGC_RA3_UI_MODE_LOG=1: each change of game.mode() printed; launch.startPending (not with
+-- GGC_RA3_START_PENDING_OLD=1): game.mode() says "loading" from a game's request on (RA3Game::uiMode)
+local MODE_LOG = launch.modeLog == true
 
 local function check()
   local now = game.mode()
@@ -37,6 +40,10 @@ local function check()
     end
     return
   end
+  if MODE_LOG then
+    print(string.format("main: mode %s -> %s at %d ms (shown: %s)", tostring(mode), tostring(now), math.floor(ui.time()),
+                        tostring(shell.current())))	-- (E263 12-14)
+  end
   mode = now
   if now == "game" then
     left = false
@@ -47,6 +54,11 @@ local function check()
       ui.show("tacticalhud", nil, require("hud.tactical"))
     end
   elseif now == "loading" then
+    -- (E263 12-14) a load after a game (a tutorial lesson's restart): the in-game interface of the game before goes,
+    -- the new game's is made when it starts (it stayed, or not, by where the 100 ms poll fell)
+    if launch.startPending then
+      ui.hide("tacticalhud")
+    end
     local info = game.loadInfo and game.loadInfo()
     local isNet = (info and info.network == true) or (game.lan and game.lan.isOpen and game.lan.isOpen())
     local loadScreen = isNet and "loading" or "engagingload"

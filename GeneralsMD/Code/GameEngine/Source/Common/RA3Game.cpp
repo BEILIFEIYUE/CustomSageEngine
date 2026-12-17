@@ -4262,12 +4262,25 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM; a test aid, read only) turret2 / turret3 = <degrees>: its second / third turret's angle to
-		// its body (the slot turrets: AltTurret / RA3Turret3), as turret's; no such turret: the expectation fails
-		if ((what == "turret2" || what == "turret3") && w.size() >= 5)
+		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; a test aid, read only) turrettarget /
+		// turret2target / turret3target <cmp> <0|1>: its first / second / third turret holds an object target now (1) or none (0)
+		if ((what == "turrettarget" ||
+		     (what.size() == 13 && what.compare(0, 6, "turret") == 0 && what.compare(7, 6, "target") == 0 &&
+		      what[6] >= '2' && what[6] <= '9')) && w.size() >= 5)
+		{
+			const WhichTurretType t = what == "turrettarget" ? TURRET_MAIN : (WhichTurretType)(TURRET_ALT + (what[6] - '2'));
+			const Real now = (o->getAI() != nullptr && o->getAI()->ra3TurretHoldsTarget(t)) ? 1.0f : 0.0f;
+			snprintf(text, sizeof(text), "%s %s %.0f %s %s", w[1].c_str(), what.c_str(), now, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(now, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM; a test aid, read only) turret2..turret9 = <degrees>: its Nth turret's angle to
+		// its body (the slot turrets: AltTurret / RA3Turret3..RA3Turret9), as turret's; no such turret: the expectation fails
+		if (what.size() == 7 && what.compare(0, 6, "turret") == 0 && what[6] >= '2' && what[6] <= '9' && w.size() >= 5)
 		{
 			Real tr = 0, tp = 0;
-			const Bool has = o->getAI() != nullptr && o->getAI()->getTurretRotAndPitch(what == "turret2" ? TURRET_ALT : TURRET_RA3_THIRD, &tr, &tp);
+			const WhichTurretType t = (WhichTurretType)(TURRET_ALT + (what[6] - '2'));
+			const Bool has = o->getAI() != nullptr && o->getAI()->getTurretRotAndPitch(t, &tr, &tp);
 			const Real now = tr * 180 / PI;
 			Real d = (Real)fmod(now - (Real)atof(w[4].c_str()) + 540.0, 360.0) - 180;
 			snprintf(text, sizeof(text), "%s %s %.1f %s %s%s", w[1].c_str(), what.c_str(), now, w[3].c_str(), w[4].c_str(), has ? "" : " (none)");
@@ -6874,6 +6887,7 @@ void RA3Game::startSkirmish()
 	if (!TheGlobalData->m_noFpsLimit)
 		msg->appendIntegerArgument(LOGICFRAMES_PER_SECOND);	// (R11.5 (6): Red Alert 3's 15)
 	say("starting a skirmish on %s", map.str());
+	RA3Game::noteStartPending();	// (E263 12-14)
 }
 
 bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishSlot *slots, int count, AsciiString &why)
@@ -6991,6 +7005,7 @@ bool RA3Game::startSkirmish(const char *mapName, unsigned money, const SkirmishS
 	if (!TheGlobalData->m_noFpsLimit)
 		msg->appendIntegerArgument(LOGICFRAMES_PER_SECOND);	// (R11.5 (6): Red Alert 3's 15)
 	say("starting a skirmish on %s from the front end: %d players, %u to start with", map.str(), playing, money);
+	RA3Game::noteStartPending();	// (E263 12-14)
 	return true;
 }
 
@@ -7394,6 +7409,121 @@ const RA3Game::PostGame &RA3Game::postGame()
 	return g_postGame;
 }
 
+// --- (E263 12-14, the tester's reports 2 and 3) what game.mode() says ---------------------------------------------------
+// Data/Lua/main.lua asks every 100 ms and shows the front end, the load screen or the in-game interface by the answer.
+// (a) A game about to start: between the request and the load's beginning the logic is neither loading nor in a game for
+// a frame or more (a tutorial lesson's restart: the game cleared, then RA3Tutorial::update starts the lesson; the command
+// line's skirmish: the first frame is drawn before MSG_NEW_GAME is handled), and a poll in that gap showed the main menu.
+// "loading" is said from the request on, 5 s at most (a start that fails). GGC_RA3_START_PENDING_OLD=1: as before.
+// (b) After a load the first drawn frames are held under the load screen: the first frame drawn after a load (logic frame
+// 1) is without the scene's shadows and lighting and the start's building stands low, the second (logic frame 2) and all
+// after it are right, the camera right from the first (diag/e263/runs/e263dg2: E3, ours). STAND-IN: 4 drawn frames and
+// logic frame 2, 1 s at most (the original's condition for taking its load screen away not read: E0; why our first frame
+// is so: not found yet). GGC_RA3_LOAD_HOLD_OLD=1: as before.
+namespace
+{
+enum { UI_PEND_NONE = 0, UI_PEND_CLEAR, UI_PEND_LOAD };
+int g_uiPending = UI_PEND_NONE;
+DWORD g_uiPendingSince = 0;
+bool g_uiLaunchLooked = false;
+bool g_uiWasLoading = false;
+bool g_uiWasInGame = false;	// (a load may pass between two drawn frames: then the game is simply there)
+bool g_uiHold = false;
+DWORD g_uiHoldSince = 0;
+unsigned g_uiHoldFrames = 0;
+
+bool uiEnvOne(const char *name)
+{
+	const char *e = getenv(name);
+	return e && e[0] == '1';
+}
+
+bool uiOff()
+{
+	return !TheGlobalData || !TheGlobalData->m_ra3Only || TheGlobalData->m_headless || TheGlobalData->m_ra3Scenario.isNotEmpty();
+}
+
+bool uiLoading()
+{
+	return TheGameLogic && (TheGameLogic->isLoadingMap() || TheGameLogic->isLoadingSave());
+}
+
+void uiStep()
+{
+	static const bool holdOld = uiEnvOne("GGC_RA3_LOAD_HOLD_OLD");
+	const DWORD now = GetTickCount();
+	const bool loading = uiLoading();
+	const bool inGame = TheGameLogic && TheGameLogic->isInGame();
+	if (g_uiPending != UI_PEND_NONE)
+	{
+		if (now - g_uiPendingSince > 5000)
+			g_uiPending = UI_PEND_NONE;
+		else if (g_uiPending == UI_PEND_CLEAR)
+		{
+			if (loading)
+				g_uiPending = UI_PEND_NONE;
+			else if (!inGame)
+				g_uiPending = UI_PEND_LOAD;
+		}
+		else if (loading || inGame)
+			g_uiPending = UI_PEND_NONE;
+	}
+	if ((g_uiWasLoading || !g_uiWasInGame) && !loading && inGame && !holdOld)
+	{
+		g_uiHold = true;
+		g_uiHoldSince = now;
+		g_uiHoldFrames = 0;
+	}
+	g_uiWasLoading = loading;
+	g_uiWasInGame = inGame;
+	if (g_uiHold && (!inGame || loading || now - g_uiHoldSince > 1000
+					 || (g_uiHoldFrames >= 4 && TheGameLogic->getFrame() >= 2)))
+		g_uiHold = false;
+}
+}
+
+void RA3Game::noteStartPending(bool afterClear)
+{
+	static const bool old = uiEnvOne("GGC_RA3_START_PENDING_OLD");
+	if (old || uiOff())
+		return;
+	g_uiPending = afterClear ? UI_PEND_CLEAR : UI_PEND_LOAD;
+	g_uiPendingSince = GetTickCount();
+}
+
+void RA3Game::noteUiFrame()
+{
+	if (uiOff())
+		return;
+	uiStep();
+	if (g_uiHold)
+		++g_uiHoldFrames;
+}
+
+bool RA3Game::uiHold()
+{
+	return g_uiHold;
+}
+
+const char *RA3Game::uiMode()
+{
+	const bool loading = uiLoading();
+	const char *mode = loading ? "loading" : (TheGameLogic && TheGameLogic->isInGame()) ? "game" : "shell";	// (the HEAD's)
+	if (uiOff())
+		return mode;
+	// the command line's replay or map: the engine starts it, as -ra3skirmish above
+	if (!g_uiLaunchLooked)
+	{
+		g_uiLaunchLooked = true;
+		if (g_uiPending == UI_PEND_NONE && !loading && !(TheGameLogic && TheGameLogic->isInGame())
+			&& (TheGlobalData->m_loadReplayGame.isNotEmpty() || TheGlobalData->m_initialFile.isNotEmpty()))
+			noteStartPending();
+	}
+	uiStep();
+	if (!loading && (g_uiPending != UI_PEND_NONE || g_uiHold))
+		mode = "loading";
+	return mode;
+}
 void RA3Game::update()
 {
 	// the intro leaves rendering off until the engine's main menu turns it back on; Red Alert 3 mode has

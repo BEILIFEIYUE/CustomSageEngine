@@ -1,0 +1,35 @@
+# turret_shortway (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; GGC_RA3_TURRET_SHORT_WAY_OLD; R52TB-17, E3 t52b:
+# the Athena's turret from -86 to 101 degrees went -110, -134, -158, 178, 154, 130, 106, 101: the short way, behind, outside its arc;
+# 80DE60 keeps only the goal angle in the arc).
+# The Athena (AlliedAntiStructureVehicle) "at" facing 0; a power plant 86 degrees to its right ("pa"), then one 101 degrees to its
+# left ("pb"), both 300 away. Ordered at pa, its turret goes to -86; ordered at pb, new: through -110 ... 178 ... 101 (eight
+# frames at 24 degrees), the HEAD's: back through 0 (the long way inside the arc, 187 degrees: eight frames too, other angles).
+# If the body turns for either (the arc narrower than the recording's ends suggest), the places are the calibration's to move.
+# The process (rule 11-3): the turret's angle frame by frame in the reports. The frames and the angles with a placeholder are the
+# calibration's. Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1.
+faction: Allied Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn at me AlliedAntiStructureVehicle near start -420 -420 facing 0
+0: spawn pa enemy SovietPowerPlant near at 21 -299 facing 0
+0: spawn pb enemy SovietPowerPlant near at -57 294 facing 0
+0: everyone stance HOLD_FIRE
+2: all stop
+every 1: within 36 140 report at
+36: expect at facing = 0
+40: measure at vs pa
+40: measure at vs pb
+40: at attack pa
+60: expect at turret = -86
+60: expect at facing = 0
+70: at attack pb
+72: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = -110
+72: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = -62
+75: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 178
+75: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 10
+77: ifr4new GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 130
+77: ifr4old GGC_RA3_TURRET_SHORT_WAY_OLD expect at turret = 58
+79: expect at turret = 101
+100: expect at turret = 101
+100: expect at facing = 0
+101: quit

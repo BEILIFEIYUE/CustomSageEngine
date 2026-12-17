@@ -75,6 +75,7 @@
 #include "GameLogic/Weapon.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/TurretAI.h"	// (E267 12-16: ra3RequestHeld asks the slot's own turret)
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (E145 12-04, WPN-1: RA3Push::stillMoving)
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
@@ -2721,6 +2722,11 @@ static Bool ra3ReacqLog()
 			(kind == 2 && (pos.x != w->m_ra3SetPos.x || pos.y != w->m_ra3SetPos.y || pos.z != w->m_ra3SetPos.z));
 		if (!changed)
 			continue;
+		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": DROP, R52TB-2: the weapon of a turret that gave
+		// the assigned target up does not choose its contact point again) not noted either: chosen when its turret takes the target
+		// back. GGC_RA3_SLOT_TURRET_DROP_OLD=1: as before
+		if (victim != nullptr && ai != nullptr && ai->ra3TurretDroppedFor((WeaponSlotType)k))
+			continue;
 		w->m_ra3SetKind = kind;
 		w->m_ra3SetID = kind == 1 ? id : INVALID_ID;
 		if (kind == 2)
@@ -3693,6 +3699,13 @@ static Bool ra3DrawEnterLog()
 		if (const Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)k))
 			if (w->m_ra3EnterDue != 0 && (soonest == 0 || w->m_ra3EnterDue < soonest))
 				soonest = w->m_ra3EnterDue;
+	// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, E2 + E3) and its parked weapons'
+	if (ra3ParkedStepOn())
+	{
+		const UnsignedInt ra3Parked = owner->ra3ParkedEnterPending();
+		if (ra3Parked != 0 && (soonest == 0 || ra3Parked < soonest))
+			soonest = ra3Parked;
+	}
 	return soonest;
 }
 
@@ -3705,16 +3718,66 @@ static Bool ra3DrawEnterLog()
 		if (Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)k))
 			if (w->m_ra3EnterDue != 0 && now >= w->m_ra3EnterDue)
 				w->ra3EnterAfterFire(owner);
+	// OpenCNC (rules 4, E268 12-16, PARKED_STEP: R52TB-28) the parked ones after the slots' (WeaponSet::ra3ParkedStep)
+	if (ra3ParkedStepOn())
+		owner->ra3ParkedStep();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28 = R52-46, r52_result_TB-cont 10) Weapon.h
+static Bool s_ra3ParkedEntering = FALSE;
+
+/*static*/ Bool Weapon::ra3ParkedStepOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PARKED_STEP_OLD");
+	return ra3WeaponCacheOn() && !(old != nullptr && old[0] == '1');
+}
+
+/*static*/ void Weapon::ra3ParkedEnter(Weapon *w, const Object *owner)
+{
+	if (w == nullptr || owner == nullptr)
+		return;
+	s_ra3ParkedEntering = TRUE;
+	w->ra3EnterAfterFire(owner);
+	s_ra3ParkedEntering = FALSE;
+}
+
+void Weapon::ra3ParkedReadyMark(const Object *owner)
+{
+	if (owner == nullptr || m_ra3MarkTo == INVALID_ID || !ra3MagnetMarkWeaponOn())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3EnterDue != 0 || m_whenWeCanFireAgain <= m_ra3MarkFrame || m_whenWeCanFireAgain > now || now < m_whenPreAttackFinished)
+		return;
+	const Bool keep = RA3WeaponStatuses::isOn(owner, "MAGNETIZED");
+	if (getenv("GGC_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("GGC_RA3_MAGNET_STICKY_LOG")[0] == '1')
+		fprintf(stderr, "[magnetsticky] f%u %u %s %s: parked, Ready entered at f%u (marked f%u -> %u): %s\n", now, (unsigned)owner->getID(),
+			owner->getTemplate()->getName().str(), getName().str(), m_whenWeCanFireAgain, m_ra3MarkFrame, (unsigned)m_ra3MarkTo,
+			keep ? "kept (MAGNETIZED)" : "let go");
+	if (!keep)
+		ra3MarkSet(INVALID_ID, 0);
 }
 
 Bool Weapon::ra3RequestHeld(const Object *owner) const
 {
+	if (s_ra3ParkedEntering)	// (rules 4, E268 12-16, PARKED_STEP: a parked weapon's Fire end, Weapon::ra3ParkedEnter)
+		return FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_ra3RequestFrame != 0 && m_ra3RequestFrame + 1 >= now)
 		return TRUE;
 	AIUpdateInterface *ai = owner != nullptr ? const_cast<Object *>(owner)->getAI() : nullptr;
 	if (ai == nullptr)
 		return FALSE;
+	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": DROP / SCAN; 742510's +0x60, E1) a slot with its own
+	// slot turret is asked to fire while that turret holds a target (717480 gives each slot's turret the target, R52TB-2; the first
+	// turret may hold none now: given up, or the unit idle and the slot's own look). Before: the first turret's target, so a
+	// RELOAD_WHEN_ATTACK_STOPS clip (the Shogun's) reloaded after one shot. STAND-IN: the turret's target for the slot's request.
+	// GGC_RA3_SLOT_TURRET_DROP_OLD=1 and GGC_RA3_SLOT_TURRET_SCAN_OLD=1 both: as before
+	if (ai->ra3HasSlotTurretFor(m_wslot) && (TurretAI::ra3DropOn() || TurretAI::ra3ScanOn()))
+	{
+		const TurretAI *ra3St = ai->ra3SlotTurretFor(m_wslot);
+		return ra3St != nullptr && ra3St->ra3HoldsTarget();
+	}
 	const WhichTurretType t = ai->getWhichTurretForWeaponSlot(m_wslot, nullptr);
 	if (t != TURRET_INVALID)
 	{
@@ -5409,6 +5472,13 @@ void Weapon::ra3NoteLosRefused( const Object *owner ) const
 		ai->ra3WakeNow();
 }
 
+/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR: R52TB-14 / -15) Weapon.h
+Bool Weapon::ra3PreFireCmdClearOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_CMD_CLEAR_OLD");
+	return ra3PreFireAbortOn() && !(v != nullptr && v[0] == '1');
+}
+
 Bool Weapon::ra3PreFireAbortOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_ABORT_OLD");
@@ -5533,6 +5603,27 @@ void Weapon::ra3PreFireStep( Object *owner )
 			const Int kind = w->ra3AimedTargetFor( owner, victim, pos );
 			const char *why = !w->ra3RequestedAt( latch ) ? "no request" : kind == 0 ? "its target gone" :
 				w->m_ra3TargetLost ? "its target lost" : nullptr;
+			// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR: R52TB-14 / -15, t52a, E3; 837E90 / 75A070, E1) the
+			// weapon set's own PreFire at an object (kind 1; a point's, the turret's / a neutral FIRE's not: e221fk2): a command since it
+			// began cleared the AI's target, and neither an attack command at this object nor the chooser's scan (its timer due) gave it
+			// back: it ends now, no round spent (35860 -> 35862); given back: on (35926 -> 35928), with no request of its own asked
+			// while the scan's target stands. GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1: the E221-PA-TARGET STAND-IN (the order not followed)
+			if( kind == 1 && w->m_ra3PreFireBySet && ra3PreFireCmdClearOn() && ( why == nullptr || !w->ra3RequestedAt( latch ) ) )
+				if( AIUpdateInterface *ra3Ai = owner->getAI() )
+				{
+					UnsignedInt ra3Note[4] = { 0, 0, 0, 0 };
+					const Int ra3Cleared = ra3Ai->ra3OrderClearedFor( victim->getID(), begun, ra3Note );
+					if( ra3Cleared == 1 )
+						why = "its target cleared by a command, not found again";
+					if( ra3Cleared != 0 && ra3PreFireLog() )
+						fprintf(stderr, "[prefire] f%u %u %s %s: a command at f%u cleared its target %u: %s (way %u, the scan due f%u, stood %u)\n", now,
+							(unsigned)owner->getID(), owner->getTemplate()->getName().str(), w->getName().str(), ra3Note[1], (unsigned)victim->getID(),
+							ra3Cleared == 2 ? "the same one again, its PreFire goes on" : "not found again", ra3Note[0], ra3Note[2], ra3Note[3]);
+					// (837E90 wrote the record's target again: 7AD200 asks for it each frame) the scan gave it back: no request of the
+					// command's own state is needed for the rest of this PreFire (ra3OrderKeeps; till the next command)
+					if( ra3Cleared != 1 && !w->ra3RequestedAt( latch ) && ra3Ai->ra3OrderKeeps( victim->getID(), begun ) )
+						why = w->m_ra3TargetLost ? "its target lost" : nullptr;
+				}
 			if( why == nullptr && now >= finish )
 			{
 				if( w->m_ra3PreFireBySet && owner->getCurrentWeapon() == w && ( kind == 1 || kind == 2 ) )
@@ -5566,6 +5657,10 @@ void Weapon::ra3PreFireStep( Object *owner )
 			fprintf(stderr, "[losshot] f%u %u %s %s: PreFire ended (its request refused by the view at f%u)\n", now, (unsigned)owner->getID(),
 				owner->getTemplate()->getName().str(), w->getName().str(), marked);
 	}
+	// (rules 4, E268 12-16, PREFIRE_CMD_CLEAR) the command noted is judged: through with it
+	if( abortOn && ra3PreFireCmdClearOn() )
+		if( AIUpdateInterface *ra3Ai = owner->getAI() )
+			ra3Ai->ra3OrderClearDone();
 }
 
 Bool Weapon::ra3PreFirePending( const Object *owner )
@@ -5959,6 +6054,46 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": FIREPOINT, R52A-25, E2: the launch bone turns with the
+/// slot turret's logical angle where the model's state has the Turret entry of the slot's ID: the Shogun's 1 / 2, the Sickle's
+/// 1 / 2 / 3) the weapon slot's slot turret's angle and pitch instead of the old interface's (the first turret's: the importer puts
+/// every turret slot's engine slot in the first turret's ControlledWeaponSlots, and the slot turrets are not the old interface's,
+/// E254's decision 2). STAND-IN (E0, decisions 1-3): the angle's base. Ours is from the body's facing (NaturalTurretAngle in it); the
+/// bone's rest place tells which the model wants: its direction from the pivot within 90 degrees of the natural angle = modelled
+/// at its natural angle = turned by the angle less the natural; else by the angle. GGC_RA3_SLOT_TURRET_FIREPOINT_OLD=1: as before
+static void ra3SlotFirePoint( const Object *launcher, WeaponSlotType wslot, const Coord3D &pivot, const Matrix3D &bone, Real &angle, Real &pitch )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_TURRET_FIREPOINT_OLD");
+	const AIUpdateInterface *ai = launcher->getAIUpdateInterface();
+	Real a = 0.0f, p = 0.0f, natural = 0.0f;
+	if (ai == nullptr || (old != nullptr && old[0] == '1') || !ai->ra3SlotTurretAngles( wslot, &a, &p, &natural ))
+		return;
+	const Real dx = bone.Get_X_Translation() - pivot.x, dy = bone.Get_Y_Translation() - pivot.y;
+	Bool atNatural = FALSE;
+	if (natural != 0.0f && dx * dx + dy * dy > 0.0001f)
+	{
+		const Real boneAngle = (Real)atan2( dy, dx );
+		Real d = boneAngle - natural;
+		while (d > PI)
+			d -= 2.0f * PI;
+		while (d <= -PI)
+			d += 2.0f * PI;
+		const Weapon *slotWpn = launcher->getWeaponInWeaponSlot( wslot );
+		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *rauMultiOld = GGC_LOGIC_ENV("GGC_RAU_MULTITURRET_OLD");
+		const Bool rauExactRest = slotWpn != nullptr && slotWpn->getTemplate()->isRA3FromUprising() &&
+			!(rauCompatOld != nullptr && rauCompatOld[0] == '1') && !(rauMultiOld != nullptr && rauMultiOld[0] == '1');
+		atNatural = rauExactRest ? (fabs( d ) < fabs( boneAngle )) : (fabs( d ) < PI / 2.0f);
+	}
+	static const Bool s_log = getenv("GGC_RA3_SLOT_TURRET_LOG") != nullptr && getenv("GGC_RA3_SLOT_TURRET_LOG")[0] == '1';
+	if (s_log)
+		fprintf(stderr, "[slotturret] f%u %u %s: slot %d's launch bone by its slot turret: angle %.1f (natural %.1f, the bone %.1f / %.1f off the pivot: %s), pitch %.1f; the old interface's %.1f\n",
+			TheGameLogic->getFrame(), (unsigned)launcher->getID(), launcher->getTemplate()->getName().str(), (int)wslot, a * 57.29578f,
+			natural * 57.29578f, dx, dy, atNatural ? "modelled at its natural angle: less it" : "as it is", p * 57.29578f, angle * 57.29578f);
+	angle = atNatural ? a - natural : a;
+	pitch = p;
+}
+//-------------------------------------------------------------------------------------------------
 /// OpenCNC (rules 4, E148 12-04, DRW-2) GGC_RA3_LAUNCH_TURRET_OLD=1, or not rules 4: the turret turns every launch bone as before
 static Bool ra3LaunchTurretOn()
 {
@@ -6020,6 +6155,7 @@ static Bool ra3LaunchTurretOn()
 		Coord3D pivot = {0.0f, 0.0f, 0.0f};
 		if (draw->ra3LaunchTurretPivot(wslot, &pivot) == 1)
 		{
+			ra3SlotFirePoint( launcher, wslot, pivot, attachTransform, turretAngle, turretPitch );	// (E267 12-16, FIREPOINT: R52A-25)
 			Matrix3D turn(true);
 			turn.Translate( pivot.x, pivot.y, pivot.z );
 			turn.In_Place_Pre_Rotate_Y(-turretPitch);

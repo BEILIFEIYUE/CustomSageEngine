@@ -228,6 +228,7 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3DisallowedTargetStatus",	INI::parseAsciiStringVector,		nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisallowedTargetStatus ) },
 	{ "RA3ObjectFilter",					SpecialPowerTemplate::parseRA3ObjectFilter,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ObjectFilter ) },
 	{ "RA3CannotBeScrambled",		INI::parseBool,										nullptr,	offsetof( SpecialPowerTemplate, m_ra3CannotBeScrambled ) },	// (S-A5)
+	{ "RA3DoNotReacquireTarget", INI::parseBool, nullptr, offsetof( SpecialPowerTemplate, m_ra3DoNotReacquireTarget ) },	// (E268 12-16, ABILITY_REACQUIRE)
 	{ "RA3DepForbiddenUpgrades",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepForbiddenUpgrades ) },	// (rules 4, MC-1 L1)
 	{ "RA3DepNeededUpgrades",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepNeededUpgrades ) },
 	{ "RA3DepRequiredObjects",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepRequiredObjects ) },
@@ -276,6 +277,7 @@ SpecialPowerTemplate::SpecialPowerTemplate()
 	m_ra3PublicTimer = FALSE;
 	m_ra3ObjectFilter = nullptr;
 	m_ra3CannotBeScrambled = FALSE;	// (S-A5)
+	m_ra3DoNotReacquireTarget = FALSE;	// (E268 12-16, ABILITY_REACQUIRE)
 	// (rules 4, E114 11-30) ra3TargetValid's fields and the recharge's: not given
 	m_ra3TargetType = -1;
 	m_ra3FoggedCellsOK = FALSE;

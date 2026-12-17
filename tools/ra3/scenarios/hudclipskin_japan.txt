@@ -1,0 +1,16 @@
+# The in-game interface's clips made anew (the build bar's tabs, the sub-tabs, the buttons) in the player's faction's pictures, the
+# player Japan (E264 12-15: the user's report, the tabs under the radar in the Allies'; the movies' data, E2: a faction clip goes to
+# the player's faction by its own first frame's script). Data/Lua/tests/game/hudclipskin.lua looks every one over, at each tab's
+# states and on each page. The switch's variant (GGC_RA3_HUD_CLIP_SKIN_OLD=1, o): tests/game/hudclipskinold.lua. Map: -ra3skirmish
+# map_mp_2_feasel1; -win -xres 1280 -yres 720 (VK8_DUMP_DIR: hudclipskin_page<n>.bmp, the look), or without graphics: -headless
+# -noFPSLimit. The client's look only: no orders.
+timebase: 15
+faction: Japan Allies
+0: anchor at 1520 1980
+0: spawn b1 me JapanBarracks near start -380 -420 facing 0
+0: spawn b2 me JapanBarracks near start -380 -220 facing 0
+0: spawn wf me JapanWarFactory near start 380 -420 facing 0
+0: everyone stance HOLD_FIRE
+0: ifr4new GGC_RA3_HUD_CLIP_SKIN_OLD lua tests.game.hudclipskin
+0: ifr4old GGC_RA3_HUD_CLIP_SKIN_OLD lua tests.game.hudclipskinold
+420: quit

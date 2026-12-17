@@ -299,6 +299,14 @@ local function queuesOf(id, template)
         s.primary[template] = s.primary[template] or c.queue
       end
     end
+    -- OpenCNC (E262 12-14: the tester's report 1; the data, E2: the Soviet and the Japanese construction yards' and the Soviet crane's
+    -- command sets begin with the wall piece, an OTHER_STRUCTURE, the Allied ones with the power plant) what builds main structures:
+    -- theirs is its page (the original's yard selected shows the main structures: the user's issue 28 and the tester, E3). STAND-IN:
+    -- a crane as a yard (the original's E0). game.barYardMain() false (GGC_RA3_BAR_FOLLOW_MAIN_OLD=1): its first command's queue, as
+    -- before
+    if q.MAIN_STRUCTURE and game.barYardMain and game.barYardMain() then
+      s.primary[template] = "MAIN_STRUCTURE"
+    end
     s.queuesOf[template] = q
   end
   return q

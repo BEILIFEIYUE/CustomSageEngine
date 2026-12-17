@@ -205,7 +205,13 @@ void Shell::update()
 	// we keep the shell updates fixed in time so that we can write consistent animation
 	// speeds during the screen update functions
 	//
-	if( now - lastUpdate >= ((1000.0f / shellUpdateDelay ) - 1) )
+	// OpenCNC E261: 30 updates a second on the average at any render rate (the test against the last update's time ran
+	// them 25 to 29 times a second, unevenly, at 75 / 144 / 165 Hz)
+	static Real shellTickDebt = 0.0f;
+	const Real shellTickPeriod = 1000.0f / shellUpdateDelay;
+	shellTickDebt += (Real)(now - lastUpdate);
+	lastUpdate = now;
+	if( shellTickDebt >= shellTickPeriod )
 	{
 
 		// run the updates for every window layout on the stack
@@ -228,7 +234,9 @@ void Shell::update()
 		m_schemeManager->update();
 
 		// mark last time we ran the updates
-		lastUpdate = now;
+		shellTickDebt -= shellTickPeriod;
+		if( shellTickDebt > shellTickPeriod )
+			shellTickDebt = shellTickPeriod;	// no burst after a stall
 
 	}
 

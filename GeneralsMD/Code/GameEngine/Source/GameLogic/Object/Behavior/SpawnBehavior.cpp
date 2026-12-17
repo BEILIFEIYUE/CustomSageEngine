@@ -42,6 +42,7 @@
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, SM-14 E3: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) ra3WakeLoadedFromMap
+#include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: m_ra3Only)
 #include <cstdio>	// (E215: GGC_RA3_SPAWN_LOG)
 #include <cstdlib>
@@ -730,7 +731,9 @@ Bool SpawnBehavior::createSpawn()
 	ExitDoorType exitDoor = DOOR_NONE_NEEDED;
 	if( exitInterface == nullptr )
 	{
-		if( !TheGlobalData->m_ra3Only )
+		// (E265M 12-16) the Uprising merge's spawn at its parent: an Uprising parent's only (a Red Alert 3 one's: none, as before)
+		if( !TheGlobalData->m_ra3Only ||
+			SageAssetManager::gameForEngineName( parent->getTemplate()->getName().str() ) != Sage::Game::Uprising )
 		{
 			DEBUG_ASSERTCRASH( exitInterface != nullptr, ("Something cannot have SpawnBehavior without an exit interface") );
 			return FALSE;

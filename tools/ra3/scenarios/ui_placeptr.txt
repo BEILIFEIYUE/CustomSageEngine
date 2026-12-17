@@ -1,0 +1,16 @@
+# No mouse cursor while a building is being placed (E262 12-14: the tester's report 8, E3; diag/e262): the ghost shown and the mouse
+# over the world, InGameUI takes Mouse::NONE; over the interface the interface's own (STAND-IN, as E229's); given up or put down, a
+# cursor again. Data/Lua/tests/game/placeptr.lua: the yard builds a power plant, the build bar places it, the cursor's name read
+# over the world, over the build bar, after bar.cancelPlacing, after it is put down. The switch's variant
+# (GGC_RA3_PLACE_HIDE_POINTER_OLD=1, o): tests/game/placeptrold.lua: a cursor all along. The orders (the power plant built and put
+# down) are the test's, the same in d and o.
+# Map: -ra3skirmish map_mp_2_feasel1; windowed: -win -xres 1280 -yres 720 (without graphics the cursor is only logged).
+timebase: 15
+faction: Allies Soviet
+0: find cy AlliedConstructionYard near start 0 0
+0: money 20000
+0: everyone stance HOLD_FIRE
+1: camera cy
+0: ifr4new GGC_RA3_PLACE_HIDE_POINTER_OLD lua tests.game.placeptr
+0: ifr4old GGC_RA3_PLACE_HIDE_POINTER_OLD lua tests.game.placeptrold
+1800: quit

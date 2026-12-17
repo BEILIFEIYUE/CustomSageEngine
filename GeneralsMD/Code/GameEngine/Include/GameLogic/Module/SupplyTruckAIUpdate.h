@@ -268,6 +268,13 @@ protected:
 	virtual AIStateMachine* makeStateMachine() override;
 	virtual void privateDock( Object *obj, CommandSourceType cmdSource ) override;
 	virtual void privateIdle(CommandSourceType cmdSource) override;						///< Enter idle state.
+	/// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-2: the command kept while 93 was on is run once the
+	/// first leg is done, 787500 / 7DA034, every unit's, E2 + E3) a command that takes a miner's native loop out of 7 (the factory
+	/// exit path) drops its pending "go to work" (m_forcePending, kept while the root is 7: update), or update would put it back in
+	/// 2000 over the command in the same frame (e265xk1: exit_held_clear's move lost). STAND-IN: the wanting itself is ours (the
+	/// original's miner comes to 2000 by 7's reset; after a command its machine's own rows decide). Only under
+	/// AIUpdateInterface::ra3ExitLeg1On (GGC_RA3_EXIT_LEG1_OLD=1: no command is run in 7, 93 lasts to its end: as before)
+	virtual void aiDoCommand(const AICommandParms* parms) override;
 
 private:
 	SupplyTruckStateMachine*	m_supplyTruckStateMachine;

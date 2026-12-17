@@ -91,6 +91,11 @@ end
 function hud.onShow(screen)
   hud.screen = screen
   hud.parts = {}
+  -- OpenCNC (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures; the movies' data, E2) the clips made while
+  -- the interface is there go to the player's faction's frame as they are made, as their own scripts do: the tabs, the sub-tabs and
+  -- the buttons make theirs anew at each of their states, after toFaction below went over what was there.
+  -- GGC_RA3_HUD_CLIP_SKIN_OLD=1: only toFaction, as before
+  ui.skin(hud.faction())
   -- (2026-10-28) the money shown afresh: the field of a new screen has the movie's own text ("1000000"), and the
   -- money of the game before was kept here (the second game of a run showed 1000000 when it started with as much)
   hud.money = nil
@@ -139,6 +144,16 @@ function hud.onShow(screen)
   for _, stage in pairs(hud.parts) do
     toFaction(stage, faction, 0)
   end
+  -- OpenCNC (E262 12-14: the tester's report 4, the user's 12-13 "the radar's frame"; the movie's data, E2: TacticalHUD's own
+  -- upperSidebarLayer.upperSidebar.sidebarFrame, the frame round the radar and the build bar, has the factions' frames, the only clip
+  -- of the screen itself that has; its own script goes to the faction's, E1) the screen's own frame too, not only the parts loaded
+  -- into it. game.hudFrameSkin() false (GGC_RA3_HUD_FRAME_SKIN_OLD=1): left at its first frame (the Allies'), as before
+  if game.hudFrameSkin and game.hudFrameSkin() then
+    local frame = screen:find("upperSidebarLayer.upperSidebar.sidebarFrame")
+    if frame then
+      toFaction(frame, faction, 0)
+    end
+  end
   local bar = hud.parts["tacticalhudmaincommandbar"]
   if bar then
     commandbar.attach(bar, function(obj)
@@ -151,7 +166,7 @@ function hud.onShow(screen)
   end
   powers.attach(hud.parts["tacticalhudplayerpowersbar"], skin)
   selection.attach(hud.parts["tacticalhudselectiondetails"], skin, faction)
-  radar.attach(hud.parts["tacticalhudradar"])
+  radar.attach(hud.parts["tacticalhudradar"], skin)   -- (E262 12-14: the cover's pictures at the faction's frame, hud/radar.lua)
   commandmodebar.attach(hud.parts["tacticalhudcommandmodebar"], skin, faction, function()
     pausemenu.open()
   end)
@@ -303,6 +318,7 @@ function hud.onHide(screen)
   if unitintro.isOpen() then
     ui.hide("igm_unitintrodialog")
   end
+  ui.skin(nil)   -- (E264 12-15)
   hud.screen = nil
   hud.parts = nil
   hud.toggleStore = nil

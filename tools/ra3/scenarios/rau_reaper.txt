@@ -43,7 +43,8 @@ timebase: 15
 55: measure rp1 report
 55: report rp1 pp1 rp3 ac1 vic1
 # Rocket salvo (70 dmg) + dual grenade pod salvos (112.5 dmg) = 182.5 dmg -> 817.5 / 1000 HP
-55: ifr4new GGC_RAU_COMPAT_OLD expect pp1 health < 840
+55: ifr4new GGC_RAU_MULTITURRET_OLD expect pp1 health < 840
+55: ifr4new GGC_RAU_COMPAT_OLD expect pp1 health < 890
 55: expect ac1 health < 550
 55: ifr4new GGC_RAU_PROJ_REPLACE_OLD find tur2 SovietHeavyWalkerDeployedTurret near start -20 -310
 56: ifr4new GGC_RAU_PROJ_REPLACE_OLD tur2 stance HOLD_FIRE

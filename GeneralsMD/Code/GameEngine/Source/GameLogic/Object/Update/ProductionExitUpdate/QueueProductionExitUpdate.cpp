@@ -99,6 +99,9 @@ static Bool ra3IdleAsExitGate( const Object *obj, AIUpdateInterface *ai )
 /// and Imperial miners (no EXPANSION_UNIT) as before (cmd 10; D23's 979 / 981 / 985, E3); the MCVs and the Surveyor
 /// (EXPANSION_UNIT, UnitAIStateMachine: mode 7, its default 0 Idle) as before. Only this exit's gate is known (the
 /// Default / SupplyCenter / SpawnPoint exits' vt+8 not exported)
+/// (E265 12-16, a comment; R52TA-20, r52_result_TA 9, 81E330, E2 + E3: "in 2000 whatever built it" holds for the miner a refinery
+/// brings; one whose producer is no REFINERY, or made once the player's count 20 has reached count 39, starts in 0 Idle, takes the
+/// exit path and stays idle (t52a 1167). Recorded only: ours keeps every Allied miner in 2000, the user's decision of 12-16)
 static Bool ra3ExitPathHeld( const Object *obj, AIUpdateInterface *ai )
 {
 	if ( !obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_EXPANSION_UNIT ) || !ra3ExpansionGateOn() )
@@ -230,6 +233,8 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 		// (7B6F9D-7B6FBF skips both: ra3ExitPathHeld). MC JUST_BUILT keeps its n frames. The original's HELD lasts no frame (the playtest of
 		// 12-13 item 7's first half; what it does with an order on the way is another matter: status 93). GGC_RA3_EXIT_HELD_CLEAR_OLD=1:
 		// kept its n frames, as before
+		// (E265 12-16, a comment; R52TA-18, E3 + E2: the original's order is 7B6F69 the rally point, 745A50(obj, 3), 7B7062 the exit path;
+		// ours clears first, in the same call, nothing to see: E255-D4 final)
 		if (ra3ExitHeldClearOn() && newObj->isDisabledByType(DISABLED_HELD) && !(ai != nullptr && ra3ExitPathHeld(newObj, ai)))
 		{
 			newObj->clearDisabled(DISABLED_HELD);
@@ -243,7 +248,12 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 			if (ai && ai->isDoingGroundMovement())
 			{
 				if (TheAI->pathfinder()->adjustDestination(newObj, ai->getLocomotorSet(), &tmp))
-					exitPath.push_back(tmp);
+					// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-3, r52_result_TA 2, E3: t52a's point
+					// lists hold the rally point as the player gave it (5123.29, 1990.44), the second leg's own move picks its
+					// free cell, 6114D0) the rally point as it is; STAND-IN: whether it is put in at all still by Generals'
+					// adjustDestination on the copy (the original's own test at 7B6F69 not read). GGC_RA3_EXIT_LEG1_OLD=1: the
+					// adjusted copy, as before
+					exitPath.push_back(AIUpdateInterface::ra3ExitLeg1On() ? m_rallyPoint : tmp);
 
 			}
 		} else {
@@ -307,6 +317,8 @@ void QueueProductionExitUpdate::unreserveDoorForExit( ExitDoorType exitDoor )
 }
 
 //-------------------------------------------------------------------------------------------------
+// (E265 12-16, a comment; R52TA-17, E2 + E3: a factory of this kind refuses while its countdown runs and its burst is used up; 7BA770
+// asks again the next frame; the helicopters that never wait are KindOf 72, not a model condition: E238-D7 final)
 Bool QueueProductionExitUpdate::isFreeToExit() const
 {
 	Bool stillBursting = (m_currentBurstCount > 0);

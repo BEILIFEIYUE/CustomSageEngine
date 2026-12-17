@@ -63,7 +63,11 @@ Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
 		// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630 changes z directly, t33c E's steps exact: E3) one stepping as
 		// the original's (Locomotor::ra3SeaStepOn) stands where it is above the sea's level too (no fall to it); else as before
 		if (loco && loco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
+		{
+			if (Locomotor::ra3LocoXsdOn(obj))
+				seaZ += loco->getRA3SpeedHeightOffset();
 			groundZ = loco->ra3SeaStepOn() ? max(oldZ, groundZ) : min(seaZ, max(oldZ, groundZ));
+		}
 		// (R7.8 (2)) a building floating on the sea (RA3Buildability::settleOnWater) stays on it
 		else if (!loco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
 		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)

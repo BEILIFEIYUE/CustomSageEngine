@@ -1226,6 +1226,9 @@ int gMode(lua_State *L)
 		mode = "loading";
 	else if (TheGameLogic && TheGameLogic->isInGame())
 		mode = "game";
+	// (E263 12-14, the tester's reports 2 and 3) "loading" too while a game is about to start and for the first drawn
+	// frames after a load (RA3Game::uiMode; GGC_RA3_START_PENDING_OLD=1, GGC_RA3_LOAD_HOLD_OLD=1: the answer above)
+	mode = RA3Game::uiMode();
 	lua_pushstring(L, mode);
 	return 1;
 }
@@ -1245,6 +1248,18 @@ int gLaunch(lua_State *L)
 	lua_setfield(L, -2, "map");
 	lua_pushboolean(L, g && g->m_headless);
 	lua_setfield(L, -2, "headless");
+	// (E263 12-14) for the scripts: Esc as before (hud/pausemenu.lua), the mode changes logged and the in-game interface
+	// hidden when a load follows a game (main.lua)
+	{
+		const char *escOld = getenv("GGC_RA3_ESC_PAUSE_OLD");
+		const char *pendingOld = getenv("GGC_RA3_START_PENDING_OLD");
+		lua_pushboolean(L, escOld && escOld[0] == '1');
+		lua_setfield(L, -2, "escPauseOld");
+		lua_pushboolean(L, !(pendingOld && pendingOld[0] == '1'));
+		lua_setfield(L, -2, "startPending");
+		lua_pushboolean(L, getenv("GGC_RA3_UI_MODE_LOG") != nullptr);
+		lua_setfield(L, -2, "modeLog");
+	}
 	return 1;
 }
 
@@ -3745,6 +3760,23 @@ int gDragStarts(lua_State *L)
 	lua_pushboolean(L, starts ? 1 : 0);
 	lua_pushboolean(L, atOnce ? 1 : 0);
 	return 2;
+}
+/// OpenCNC (E262 12-14: the tester's report 1) game.barYardMain() -> whether a building with a MAIN_STRUCTURE queue has that page for
+/// its own in the build bar (hud/commandbar.lua queuesOf). GGC_RA3_BAR_FOLLOW_MAIN_OLD=1: false, its first command's queue, as before
+int gBarYardMain(lua_State *L)
+{
+	static const bool old = getenv("GGC_RA3_BAR_FOLLOW_MAIN_OLD") && getenv("GGC_RA3_BAR_FOLLOW_MAIN_OLD")[0] == '1';
+	lua_pushboolean(L, old ? 0 : 1);
+	return 1;
+}
+
+/// OpenCNC (E262 12-14: the tester's report 4) game.hudFrameSkin() -> whether the upper sidebar's frame and the radar cover's pictures
+/// go to the player's faction's frame (hud/tactical.lua, hud/radar.lua). GGC_RA3_HUD_FRAME_SKIN_OLD=1: false, as before
+int gHudFrameSkin(lua_State *L)
+{
+	static const bool old = getenv("GGC_RA3_HUD_FRAME_SKIN_OLD") && getenv("GGC_RA3_HUD_FRAME_SKIN_OLD")[0] == '1';
+	lua_pushboolean(L, old ? 0 : 1);
+	return 1;
 }
 int gSnapRotate(lua_State *L)
 {
@@ -6481,6 +6513,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"dragRotate", gDragRotate},
 	{"snapRotate", gSnapRotate},
 	{"dragStarts", gDragStarts},
+	{"barYardMain", gBarYardMain},	// (E262 12-14: the tester's report 1)
+	{"hudFrameSkin", gHudFrameSkin},	// (E262 12-14: the tester's report 4)
 	{"grid", gGrid},
 	{"wallGhost", gWallGhost},	// (E229 12-11, UI-3: issue 49)
 	{"aimCursor", gAimCursor},
@@ -6625,6 +6659,17 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 };
 
 } // namespace
+
+/// OpenCNC (E262 12-14: the tester's report 8; RA3GameAPI.h) what is being placed is drawn: the ghost, or a wall line's pieces.
+/// GGC_RA3_PLACE_HIDE_POINTER_OLD=1: never (the mouse cursor drawn while placing, as before)
+namespace RA3AimCursor
+{
+bool placing()
+{
+	static const bool old = getenv("GGC_RA3_PLACE_HIDE_POINTER_OLD") && getenv("GGC_RA3_PLACE_HIDE_POINTER_OLD")[0] == '1';
+	return !old && (ghost() != nullptr || !gWallIds.empty());
+}
+}
 
 // --- (rules 4, base package 1 / M-43) the placement assistance (RA3GameAPI.h) ---------------------------------------------
 namespace RA3PlacementAssist

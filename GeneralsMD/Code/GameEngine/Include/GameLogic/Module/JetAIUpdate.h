@@ -65,7 +65,6 @@ public:
 	Bool										m_ra3ReturnToBaseWhenVictimDead;	///< OpenCNC (Red Alert 3, R6.6): back to its airfield once its victim is dead, without a runway too
 	Bool										m_ra3TransportHelicopter;	///< OpenCNC (Red Alert 3, R6.6): it lands where it is to take in and let out passengers (the Twinblade)
 	Bool										m_ra3CirclesForAttack;		///< OpenCNC (Red Alert 3, R6.10 (2)): it comes round again when it cannot aim at its target (the leeched drone)
-	Int											m_ra3DefaultLocomotorSet;	///< OpenCNC (rules 4, F10; round 24 B A2): Red Alert 3's DefaultLocomotorSet (a LocomotorSetType; NORMAL when not given)
 
 	JetAIUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

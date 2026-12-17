@@ -1,0 +1,46 @@
+# prefire_cmd_other (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR; diag/e268/dl/s_e268.py; GGC_RA3_PREFIRE_CMD_CLEAR_OLD;
+# R52TB-15: 75A070 compares the weapon's target with the request's: another target ends the PreFire in that frame, the same one leaves
+# it (E1; t52a, E3)). R-E221-1's third timing: the command itself assigns a target. The control of the package: an attack command is
+# left to E221's own 75A070 (Weapon::ra3PreFireRetarget at the new state's request: the latch cleared, the new PreFire not before the
+# next frame): the same with the switch new and =1 (e268xk1: the CRC the same).
+# Held-fire V4 launchers attack enemy power plants 350 away at 20: PreFire from logic 81, due 89 (their birth reload).
+#  vo: at 83 (logic 86) an attack order at another plant po2: its PreFire at po ends at 86 ([prefire] "PreFire ended (its target
+#      changed at the request)"), a new PreFire of 8 at po2: its shot at logic 95 (shotframe 93), at po2 (po unhurt).
+#  vs: at 83 the same attack order again (at ps): its PreFire goes on, its shot at logic 88 (shotframe 86).
+#  vp: at 83 an attack order at a point beside its plant: the target changed (an object -> a point): as vo, its PreFire at the point
+#      from 87, its shot at 95.
+# The process (rule 11-3): GGC_RA3_PREFIRE_LOG=1's [prefire] lines; no "a command at ... cleared its target" line for vo / vp either way.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: anchor at 1520 1980
+0: spawn vo me SovietAntiStructureVehicle near start -500 -700 facing 0
+0: spawn po enemy SovietPowerPlant near vo 350 0 facing 180
+0: spawn po2 enemy SovietPowerPlant near vo 300 180 facing 180
+0: spawn vs me SovietAntiStructureVehicle near start -500 -200 facing 0
+0: spawn ps enemy SovietPowerPlant near vs 350 0 facing 180
+0: spawn vp me SovietAntiStructureVehicle near start -500 300 facing 0
+0: spawn pp enemy SovietPowerPlant near vp 350 0 facing 180
+0: everyone stance HOLD_FIRE
+5: measure vo
+5: measure vs
+5: measure vp
+every 5: report vo vs vp po po2 ps pp
+every 1: within 60 130 report vo vs vp
+20: vo attack po
+20: vs attack ps
+20: vp attack pp
+83: vo attack po2
+83: vs attack ps
+83: vp attackground near vp 300 120
+88: expect vs shots = 1
+88: expect vs shotframe = 86
+88: expect vo shots = 0
+88: expect vp shots = 0
+140: expect vo shots >= 1
+140: expect vo shotframe = 93
+140: expect vp shots >= 1
+140: expect vp shotframe = 93
+200: expect po healthpct = 100
+200: expect po2 healthpct < 100
+201: quit

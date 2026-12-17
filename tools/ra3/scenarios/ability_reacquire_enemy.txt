@@ -1,0 +1,33 @@
+# ability_reacquire_enemy (rules 4, E268 12-16, the fifth cycle's no. 4 ABILITY_REACQUIRE; diag/e268/dl/s_e268.py;
+# GGC_RA3_ABILITY_REACQUIRE_OLD; R52A-27 / -28: 96's entry (7F56E0 -> 717480) writes the ability's target (not for a power with
+# DO_NOT_REACQUIRE_TARGET: the two disguises), 96's update and exit clear none; after it 830470 attacks a target the unit can attack on
+# (command 11, source 2; not a miner, not while disabled), E1 + E2; "attacked on" has no E3 yet: the recording asked for).
+# The carrier cv (AlliedAntiStructureShip, its EMP cruise missile charged at 1) finds the enemy Guardian e1 (held fire, 720 away) by its
+# own scan and attacks it; at 30 it fires the missile at e1 (the interface's: uiability); 96 over at logic 64 (e268xk1).
+#  new: its target kept through 96's end ([ra3ability] "96 over: its target ... kept (an enemy it can attack)"): its attack as it was,
+#       the FIRING_A model condition on at 70;
+#  =1 (E256's, the HEAD's): its target let go at 96's end ("let go (the victim and the goal object)"), its weapon's firing ended; its
+#       own scan finds e1 again and a new PreFire begins (no FIRING_A 65 .. 79).
+# It attacks e1 at 80 and 400 either way (its own scan, a GUARD stance). e268xk1: held fire (HOLD_FIRE) the carrier attacks nothing
+# after its ability either way, the target kept or not (its idle does not attack on a kept target held fire: the original's 830470
+# asked of the stance or not: the IDA question E268-IDA-4).
+# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] lines above.
+# Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start); without graphics:
+# -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: spawn cv me AlliedAntiStructureShip at 360 1950 facing 0
+0: spawn e1 enemy AlliedAntiVehicleVehicleTech1 at 1080 1950 facing 90
+0: e1 stance HOLD_FIRE
+1: cv charge RA3_SpecialPower_TriggerEMPCruiseMissle
+29: expect cv attacking e1
+30: cv uiability RA3_SpecialPower_TriggerEMPCruiseMissle e1
+every 15: report cv e1
+every 1: within 55 100 report cv
+70: ifr4new GGC_RA3_ABILITY_REACQUIRE_OLD expect cv condition FIRING_A
+70: ifr4old GGC_RA3_ABILITY_REACQUIRE_OLD expect cv nocondition FIRING_A
+80: expect cv attacking e1
+400: expect cv attacking e1
+401: quit

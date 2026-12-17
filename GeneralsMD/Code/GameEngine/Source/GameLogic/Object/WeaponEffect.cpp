@@ -3704,7 +3704,9 @@ public:
 			ra3SecondaryVictims(hit, rr, taperNew);
 			return;
 		}
-		forEachVictim(hit, m_radius, m_filter, 0.5f * m_arc, m_arcInverted, [&](Object *victim, Real dist, Object *, ObjectID, const Coord3D *at)
+		// (E265M 12-16) no Arc given (360, every Red Alert 3 weapon): everyone, as before the Uprising merge (the angle here is a
+		// whole one: 0.5 x 360 hit the shooter's front half only); an Arc given: as the merge passes it
+		forEachVictim(hit, m_radius, m_filter, m_arc >= 0.99f * 360.0f ? 360.0f : 0.5f * m_arc, m_arcInverted, [&](Object *victim, Real dist, Object *, ObjectID, const Coord3D *at)
 		{
 			Real amount = m_amount;
 			if (taperNew)

@@ -3548,6 +3548,8 @@ void Pathfinder::ra3BuildCells()
 	// too (CLASSIFY20: the AI's land path to the enemy gone, an island opening: ai2, aiemergency; aiwalls). No AIData
 	// (another game's data), or GGC_RA3_WATERDEPTH_OLD=1: every water sample deep, as before
 	Real wadeDepth = 0.0f, deepDepth = -1.0f;
+	m_ra3WadeWaterDepth = 0.0f;
+	m_ra3DeepWaterDepth = 35.0f;
 	if (ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_WATERDEPTH_OLD") ))
 	{
 		const Sage::XmlView aiData = RA3AI::find( "AIData", "AIData" );
@@ -3555,6 +3557,8 @@ void Pathfinder::ra3BuildCells()
 		{
 			wadeDepth = aiData.real( "WadeWaterDepth", 0.0f );
 			deepDepth = aiData.real( "DeepWaterDepth", 35.0f );
+			m_ra3WadeWaterDepth = wadeDepth;
+			m_ra3DeepWaterDepth = deepDepth;
 		}
 	}
 	// OpenCNC (e6_r30; IDA round 30 A 30.1.6 / C1, E2 6891F0's machine code; the plane's layout as 8E5330 / 5C4DB0 reads it,
@@ -10681,6 +10685,15 @@ void Pathfinder::updateAircraftGoal( Object *obj, const Coord3D *newGoalPos)
 		// Only consider mobile.
 		return;
 	}
+	// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-12: the claim stays where the aircraft stops) one
+	// that holds an air goal's claim (ra3AirGoalSpread's) and still flies: its claim moved there in the same shape (the n x n box of
+	// Red Alert 3's cells), not Generals' radius below. Never with GGC_RA3_AIR_GOAL_SPREAD_OLD=1 (no such claim is made)
+	if (AIUpdateInterface *ra3Ai = obj->getAIUpdateInterface())
+		if (ra3Ai->ra3AirClaimN() != 0 && !ra3Ai->isDoingGroundMovement() && ra3AirGoalSpreadOn())
+		{
+			ra3AirGoalClaim( obj, *newGoalPos, ra3Ai->ra3AirClaimN() );
+			return;
+		}
 	removeGoal(obj);
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (!ai) return; // only consider ai objects.
@@ -10742,6 +10755,8 @@ void Pathfinder::removeGoal( Object *obj)
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (!ai) return; // only consider ai objects.
 	ICoord2D goalCell = *ai->getPathfindGoalCell();
+	// OpenCNC (rules 4, E266 12-16, AIR_GOAL_SPREAD) an air goal's claim (ra3AirGoalClaim: wider than the loop below) goes first
+	ra3AirGoalUnclaim( obj );
 
 	Bool centerInCell;
 	Int radius;
@@ -11466,7 +11481,12 @@ static Bool ra3LeavingOreNodePass( const Object *obj, ObjectID owner )
 	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
 		return FALSE;
 	const AIUpdateInterface *ai = obj->getAI();
-	if (ai == nullptr || ai->getCurrentStateID() != AI_FOLLOW_EXITPRODUCTION_PATH)
+	// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1 / -4) 7 sets 93 now (G-17) and 84 clears it at the
+	// first leg's end: by the status itself, as 696E40 reads it, not by the root's state. GGC_RA3_EXIT_LEG1_OLD=1 (and
+	// GGC_RA3_LEAVING93_OLD=1): the root in 7, the STAND-IN above, as before
+	static const Int ra3Leaving = RA3WeaponStatuses::statusIndex( "IS_LEAVING_FACTORY" );
+	if (AIUpdateInterface::ra3ExitLeg1On() ? !(ra3Leaving >= 0 && RA3WeaponStatuses::isOn( obj, ra3Leaving ))
+		: (ai == nullptr || ai->getCurrentStateID() != AI_FOLLOW_EXITPRODUCTION_PATH))
 		return FALSE;
 	const Object *node = TheGameLogic->findObjectByID( owner );
 	return node != nullptr && node->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_ORE_NODE );
@@ -13878,6 +13898,146 @@ static inline Int ra3G20CellOf( Real v, Bool odd ) { return odd ? (Int)(v * 0.05
 static inline Real ra3G20PointOf( Int c, Bool odd ) { return ((Real)c + (odd ? 0.5f : 0.05f)) * 20.0f; }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-10 / -11 / -12, r52_result_TA 4-2; E2: 6114D0 -> 6D9BC0
+// -> 693A00 -> 68DC60 with 6A6E40 / 6D9430 for the test and 6B1B40 for the claim; E3: t52a p29, six Twinblades and six Cryocopters sent
+// to their airfields' rally points end at the cells (0, 0), (+2, 0), (0, +2), (-2, 0), (+2, +2), (-2, +2) from the point's cell, one
+// after another, 11 of 11 as claude_docs/r52_result_tools/TA/spiral.py computes them; none moved once it stood). The original's move end
+// of an aircraft (its current locomotor's appearance HOVER with a height, or WINGS):
+//  1. n = 6882A0's count (ra3FootprintN: the two helicopters 2);
+//  2. the start cell: n even round(x / 20), the cell's point 20 k + 1; n odd trunc(x / 20), 20 k + 10 (ra3G20CellOf / ra3G20PointOf);
+//  3. a cell fits when no cell of the n x n box around it (even: [X - n / 2, X + n / 2)) holds another object's AIRCRAFT goal claim
+//     (the cell data's +20). Nothing else: no ground unit's claim, no structure, no cliff, no height, no reach. Off the map: no; a
+//     human player's inside the logical edge;
+//  4. the start cell if it fits, else 68D810's laps (+x s, +y s, -x s + 1, -y s + 1 steps, s = 1, 3, 5 ...; the nearest of a whole lap,
+//     the first of equals; 400 cells in all), as ra3G20AdjustGoal's;
+//  5. claimed at once (85's enter), the old claim given back first, and kept at the move's end: to the next move, the landing (a
+//     ground move's claim) or the death (removeGoal).
+// Ours: the claim is PathfindCell's goalAircraft on our cells (four to one of Red Alert 3's), its size remembered on the AI
+// (AIUpdateInterface::ra3AirClaimN, not saved: the cells' claims are not saved either, loadPostProcess makes them again).
+// STAND-IN: with no cell in the budget the point stays where ra3AirGoal20 snapped it, unclaimed (the HEAD's way; the original's
+// answer there not read, E0). Called for the HOVER fliers only (RA3FsmTable.cpp ra3AirGoalPick): the winged ones' pick is the same
+// code in the original (E2) but no recording has a winged move (E1 for what is seen: each circles its own point), they keep
+// adjustGoalNearestRA3's way (aircraft claims alone too, on our cells): R52TA-11.
+// GGC_RA3_AIR_GOAL_SPREAD_OLD=1: never called, no such claim: the HEAD's
+Bool Pathfinder::ra3AirGoalSpreadOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL_SPREAD_OLD") ); }
+
+void Pathfinder::ra3AirGoalUnclaim( Object *obj )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	const Int n = ai != nullptr ? ai->ra3AirClaimN() : 0;
+	if (n == 0)
+		return;
+	ai->ra3SetAirClaimN( 0 );
+	const ICoord2D gc = *ai->getPathfindGoalCell();
+	if (gc.x < 0 || gc.y < 0)
+		return;
+	ICoord2D ndx;
+	for (ndx.x = gc.x - n; ndx.x < gc.x + n; ++ndx.x)
+		for (ndx.y = gc.y - n; ndx.y < gc.y + n; ++ndx.y)
+		{
+			PathfindCell *cell = getCell( LAYER_GROUND, ndx.x, ndx.y );
+			if (cell != nullptr && cell->getGoalAircraft() == obj->getID())
+				cell->setGoalAircraft( INVALID_ID, ndx );
+		}
+}
+
+void Pathfinder::ra3AirGoalClaim( Object *obj, const Coord3D &pt, Int n )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	if (ai == nullptr || obj->isKindOf( KINDOF_IMMOBILE ))
+		return;
+	removeGoal( obj );	// (the old claim, an air goal's or Generals', and the goal cell)
+	if (n < 1 || n > 100)
+		return;
+	// the box in our cells: [g - n, g + n) around g = 2 X (n even: the corner) or 2 X + 1 (n odd: the cell's middle)
+	const Bool odd = (n & 1) != 0;
+	ICoord2D gc;
+	gc.x = 2 * ra3G20CellOf( pt.x, odd ) + (odd ? 1 : 0);
+	gc.y = 2 * ra3G20CellOf( pt.y, odd ) + (odd ? 1 : 0);
+	if (gc.x < 0 || gc.y < 0)
+		return;
+	ai->setPathfindGoalCell( gc );
+	ai->ra3SetAirClaimN( n );
+	ICoord2D ndx;
+	for (ndx.x = gc.x - n; ndx.x < gc.x + n; ++ndx.x)
+		for (ndx.y = gc.y - n; ndx.y < gc.y + n; ++ndx.y)
+		{
+			PathfindCell *cell = getCell( LAYER_GROUND, ndx.x, ndx.y );
+			if (cell != nullptr)
+				cell->setGoalAircraft( obj->getID(), ndx );
+		}
+}
+
+Bool Pathfinder::ra3AirGoalSpread( Object *obj, Coord3D *dest )
+{
+	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	if (ai == nullptr || dest == nullptr || obj->isKindOf( KINDOF_IMMOBILE ))
+		return FALSE;
+	const Int n = ra3FootprintN( obj );
+	const Bool odd = (n & 1) != 0;
+	const Int h = n / 2;
+	const Int sX = ra3G20CellOf( dest->x, odd ), sY = ra3G20CellOf( dest->y, odd );
+	const Bool isHuman = !(obj->getControllingPlayer() && obj->getControllingPlayer()->getPlayerType() == PLAYER_COMPUTER);
+	const ObjectID me = obj->getID();
+	auto fits = [&]( Int X, Int Y ) -> Bool
+	{
+		if (isHuman && (2 * X < m_logicalExtent.lo.x || 2 * Y < m_logicalExtent.lo.y || 2 * X + 1 > m_logicalExtent.hi.x || 2 * Y + 1 > m_logicalExtent.hi.y))
+			return FALSE;
+		for (Int i = 2 * (X - h); i < 2 * (X + h + (odd ? 1 : 0)); ++i)
+			for (Int j = 2 * (Y - h); j < 2 * (Y + h + (odd ? 1 : 0)); ++j)
+			{
+				PathfindCell *cell = getCell( LAYER_GROUND, i, j );
+				if (cell == nullptr)
+					return FALSE;
+				const ObjectID g = cell->getGoalAircraft();
+				if (g != INVALID_ID && g != me)
+					return FALSE;
+			}
+		return TRUE;
+	};
+	Int X = sX, Y = sY;
+	if (!fits( sX, sY ))
+	{
+		Int budget = 400, a3 = 1, dx = 0, dy = 0;
+		static const Int dirX[4] = { 1, 0, -1, 0 };
+		static const Int dirY[4] = { 0, 1, 0, -1 };
+		for (;;)
+		{
+			budget -= 2 + 4 * a3;
+			Int best = 0;
+			for (Int run = 0; run < 4; ++run)
+			{
+				const Int len = run < 2 ? a3 : a3 + 1;
+				for (Int k = 0; k < len; ++k)
+				{
+					dx += dirX[run];
+					dy += dirY[run];
+					const Int d2 = dx * dx + dy * dy;
+					if ((best == 0 || d2 < best) && fits( sX + dx, sY + dy ))
+					{
+						best = d2;
+						X = sX + dx;
+						Y = sY + dy;
+					}
+				}
+			}
+			if (best != 0)
+				break;
+			a3 += 2;
+			if (budget <= 0)
+				return FALSE;
+		}
+	}
+	if (RA3Push::logs( obj ))
+		fprintf( stderr, "[airgoal] f%u %u %s: asked %.2f %.2f -> cell %d %d (%+d %+d from its own), n %d\n", TheGameLogic->getFrame(),
+			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), dest->x, dest->y, X, Y, X - sX, Y - sY, n );
+	dest->x = ra3G20PointOf( X, odd );
+	dest->y = ra3G20PointOf( Y, odd );
+	ra3AirGoalClaim( obj, *dest, n );
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 // OpenCNC (P-D PF-07 (1); r31_results_B_p1.md 31.1.6 (3)-(5), E1 + E2; r31_trace_T2RR.md, E3) a unit's layer under rules 4
 // (GGC_RA3_UNIT_LAYER_OLD unset): AIUpdateInterface::doRA3MoverStep (7DCFD0's path case) and the direct move
 Bool Pathfinder::ra3UnitLayerOld() { return ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_UNIT_LAYER_OLD") ); }
@@ -14069,12 +14229,14 @@ Int Pathfinder::ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurface
 // height (its own layer: the ground, the water's surface on 1 / 7) -> the whole box refused (69BBF0); bit 8 (69C2E0) never
 // for a bridge's layer; the units of a layer cell on its layer
 void Pathfinder::ra3G20Box( const Object *obj, Int n, Int X, Int Y, Bool hasP, Int pX, Int pY, UnsignedInt unitFlags,
-	Bool movingToo, Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out, Int L )
+	Bool movingToo, Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out, Int L,
+	UnsignedInt ra3SurfOverride )
 {
 	out.reject = FALSE;
 	out.blocked = 0;
 	out.allyPassed = FALSE;
 	out.enemyUncrushable = FALSE;
+	const UnsignedInt surfMask = ra3SurfOverride != 0 ? ra3SurfOverride : ra3SurfMask( obj );
 	const Int x0 = X - n / 2, y0 = Y - n / 2, px0 = pX - n / 2, py0 = pY - n / 2;
 	Real deckLess60 = 0.0f;
 	if (L >= 2)
@@ -14103,7 +14265,7 @@ void Pathfinder::ra3G20Box( const Object *obj, Int n, Int X, Int Y, Bool hasP, I
 			{
 				if (c->type == 5)
 					++out.blocked;
-				if (gateCount && ra3G20GateC( c, ignore, surfaces, ra3SurfMask( obj ) ) != 0)
+				if (gateCount && ra3G20GateC( c, ignore, surfaces, surfMask ) != 0)
 					++out.blocked;
 			}
 			if (!inP)
@@ -14189,6 +14351,173 @@ Bool Pathfinder::ra3G20Line( const Object *obj, const Coord3D &a, const Coord3D 
 	if (allyPassed != nullptr)
 		*allyPassed = passed;
 	return TRUE;
+}
+
+Bool Pathfinder::ra3MoverCellPassable( const Object *obj, const Coord3D &p, Int layer, UnsignedInt ra3SurfaceMask ) const
+{
+	if (m_ra3Cells.empty())
+		return TRUE;
+	const Int X = REAL_TO_INT_FLOOR( p.x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( p.y * 0.050000001f );
+	const Int L = (layer >= 2 && layer <= 15 && m_ra3LayersBuilt) ? layer : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	if (c == nullptr || c->type == 5)
+		return FALSE;
+	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+	const ObjectID ignore = ai != nullptr ? ai->getIgnoredObstacleID() : INVALID_ID;
+	const LocomotorSurfaceTypeMask surf = ai != nullptr ? ai->getLocomotorSet().getValidSurfaces() : LOCOMOTORSURFACE_GROUND;
+	return ra3G20GateC( c, ignore, surf, ra3SurfaceMask ) == 0;
+}
+
+Bool Pathfinder::ra3MoverLineClear( const Object *obj, const Coord3D &a, const Coord3D &b, Int layer, UnsignedInt ra3SurfaceMask,
+	Bool checkMoving )
+{
+	if (obj == nullptr || m_ra3Cells.empty())
+		return TRUE;
+	const Int n = obj->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) ? 1 : ra3FootprintN( obj );
+	const Bool odd = (n & 1) != 0;
+	const AIUpdateInterface *ai = obj->getAI();
+	const ObjectID ignore = ai != nullptr ? ai->getIgnoredObstacleID() : INVALID_ID;
+	const LocomotorSurfaceTypeMask surf = ai != nullptr ? ai->getLocomotorSet().getValidSurfaces() : LOCOMOTORSURFACE_GROUND;
+	const Int L = (layer >= 2 && layer <= 15 && m_ra3LayersBuilt) ? layer : 1;
+	const Int ax = ra3G20CellOf( a.x, odd ), ay = ra3G20CellOf( a.y, odd );
+	const Int bx = ra3G20CellOf( b.x, odd ), by = ra3G20CellOf( b.y, odd );
+	const Int dx = abs( bx - ax ), dy = abs( by - ay );
+	const Bool xMajor = dx >= dy;
+	const Int LL = xMajor ? dx : dy, S = xMajor ? dy : dx;
+	const Int sx = ax > bx ? -1 : 1, sy = ay > by ? -1 : 1;
+	Int e = 2 * S - LL, x = ax, y = ay, px = 0, py = 0;
+	Bool first = TRUE;
+	const UnsignedInt flags = RA3Q_FRIEND | RA3Q_TERRAIN | RA3Q_LAYER | RA3Q_ENEMY | RA3Q_FRIEND_PRIO;	// 0x3E (0x0068B0C0)
+	const RA3Cell *prevCell = nullptr;
+	for (Int k = 0; k <= LL; ++k)
+	{
+		const RA3Cell *c = L >= 2 ? ra3CellL( L, x, y ) : ra3Cell( x, y );
+		const Bool same = L >= 2 && prevCell != nullptr && c != nullptr && c->layer >= 2 && c->layer <= 15 &&
+			prevCell->layer == c->layer && c->type == 0;
+		prevCell = c;
+		if (!same)
+		{
+			RA3G20Ctx ctx;
+			ra3G20Box( obj, n, x, y, !first, px, py, flags, checkMoving, !first, TRUE, ignore, surf, ctx, L, ra3SurfaceMask );
+			if (ctx.reject || ctx.blocked != 0)
+				return FALSE;
+			if (c != nullptr && (c->flags & RA3_CELL_PINCHED) != 0)
+				return FALSE;
+			if (!first && ra3G20GateC( c, ignore, surf, ra3SurfaceMask ) != 0)
+				return FALSE;
+			first = FALSE;
+			px = x;
+			py = y;
+		}
+		if (e >= 0)
+		{
+			e += 2 * (S - LL);
+			x += sx;
+			y += sy;
+		}
+		else
+		{
+			e += 2 * S;
+			if (xMajor)
+				x += sx;
+			else
+				y += sy;
+		}
+	}
+	return TRUE;
+}
+
+Bool Pathfinder::ra3LocomotorTemplateWorksAt( PathfindLayerEnum layer, const LocomotorTemplate *lt, const Coord3D *pos ) const
+{
+	if (lt == nullptr || pos == nullptr || m_ra3Cells.empty() || lt->getRA3Surfaces() == 0)
+		return FALSE;
+	const Int X = REAL_TO_INT_FLOOR( pos->x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( pos->y * 0.050000001f );
+	const Int L = ((Int)layer >= 2 && (Int)layer <= 15 && m_ra3LayersBuilt) ? (Int)layer : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	Int cellType = c != nullptr ? (Int)c->type : 0;
+	const Int rawCellType = cellType;
+	if (cellType == 4)
+	{
+		Real waterZ = 0.0f, terrainZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ, &terrainZ ))
+		{
+			const Real depth = waterZ - terrainZ;
+			cellType = depth > m_ra3DeepWaterDepth ? 7 : (depth > m_ra3WadeWaterDepth ? 1 : 0);
+		}
+		else
+			cellType = 0;
+	}
+	const UnsignedInt lsurf = lt->getRA3Surfaces();
+	if ((ra3CB122C( cellType ) & lsurf) == 0)
+		return FALSE;
+	if (rawCellType == 9)
+	{
+		Real waterZ = 0.0f, terrainZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ, &terrainZ ))
+		{
+			const Real depth = waterZ - terrainZ;
+			const Int subType = depth > m_ra3DeepWaterDepth ? 7 : (depth > m_ra3WadeWaterDepth ? 1 : 0);
+			if ((ra3CB122C( subType ) & lsurf) == 0)
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+Locomotor* Pathfinder::ra3ChooseBestLocomotor( const Object * /*obj*/, PathfindLayerEnum layer, LocomotorSet *locomotorSet,
+	const Coord3D *pos, Locomotor *curLocomotor ) const
+{
+	if (locomotorSet == nullptr || pos == nullptr || m_ra3Cells.empty())
+		return const_cast<Pathfinder *>(this)->chooseBestLocomotorForPosition( layer, locomotorSet, pos );
+	const Int count = locomotorSet->getLocomotorCount();
+	if (count <= 0)
+		return nullptr;
+	const Int X = REAL_TO_INT_FLOOR( pos->x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( pos->y * 0.050000001f );
+	const Int L = ((Int)layer >= 2 && (Int)layer <= 15 && m_ra3LayersBuilt) ? (Int)layer : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	Int cellType = c != nullptr ? (Int)c->type : 0;
+	const Int rawCellType = cellType;
+	if (cellType == 4)
+		cellType = TheTerrainLogic->isUnderwater( pos->x, pos->y ) ? 1 : 0;
+	const UnsignedInt mask = ra3CB122C( cellType );
+	Locomotor *found = nullptr;
+	for (Int i = 0; i < count; ++i)
+	{
+		Locomotor *cand = locomotorSet->getLocomotorAt( i );
+		if (cand == nullptr)
+			continue;
+		const UnsignedInt lsurf = cand->getLocomotorTemplate()->getRA3Surfaces();
+		if (lsurf == 0)
+			return const_cast<Pathfinder *>(this)->chooseBestLocomotorForPosition( layer, locomotorSet, pos );
+		if ((mask & lsurf) != 0)
+		{
+			found = cand;
+			break;
+		}
+	}
+	if (found != nullptr)
+	{
+		if (found == curLocomotor)
+			return curLocomotor;
+		if (rawCellType == 9)
+		{
+			Real waterZ = 0.0f, terrainZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ, &terrainZ ))
+			{
+				const Real depth = waterZ - terrainZ;
+				const Int subType = depth > m_ra3DeepWaterDepth ? 7 : (depth > m_ra3WadeWaterDepth ? 1 : 0);
+				if ((ra3CB122C( subType ) & found->getLocomotorTemplate()->getRA3Surfaces()) == 0)
+					return curLocomotor != nullptr ? curLocomotor : found;
+			}
+		}
+		return found;
+	}
+	if (curLocomotor == nullptr)
+		return locomotorSet->getLocomotorAt( 0 );
+	return curLocomotor;
 }
 
 // (6ADDD0, A 4.1 / 4.2) the window walk over the nodes v (mode 0: the path's nodes; ring 2: its optimized chain) from the

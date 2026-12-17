@@ -1,0 +1,71 @@
+# enter_parked_land (E266 12-16, the fifth cycle's no. 2 "the pads and the aircraft's spread"; GGC_RA3_ENTER_AIRFIELD_OLD; rules 4; r52_result_TA 3: R52TA-6 / -7 / -8): infantry told into a Century Bomber parked at its
+# airfield run onto the pad and get in. The original (t52a p45, E3 + E2 7F5850): the airfield's block is structure cells all over, the
+# pads too; 54's first step ends on the nearest free cell outside the block (the five of the third enter: (5610, 1750), (5590, 1770),
+# (5610, 1770), (5630, 1730), (5570, 1790), the aircraft at (5574.4, 1731.7)), then 15 has the path ignore the AIRFIELD and they walk
+# straight at the aircraft's centre; taken as they touch it (four of the twelve already during the first step). Three enters, 12 of 12
+# in; the last in 27 to 40 frames after the order (7389 -> 7405 .. 7429).
+# Here: the recording's own place (the Allied airfield 996 at (5512.52, 1742.39), 225 degrees, on this map), a Century Bomber made
+# there, five Peacekeepers standing east of the block. New: all five inside. GGC_RA3_ENTER_AIRFIELD_OLD=1: the HEAD's (15 ignores
+# the aircraft: the airfield bars them, no one in).
+# The process (rule 11-3; calibration e266pk0c, ids 983 .. 987, the bomber at (5532.1, 1689.4)): 54's first step is the HEAD's: its
+# route search moves the goal off the block to the nearest reachable cell outside it ("the goal 276 84 of type 4 moved to 280 84",
+# 6AB380 / 6B1820: (5611.9, 1694.4) for the first); there 15 begins: "its line goes through, served at once" (the airfield ignored),
+# a straight walk at the centre, in as they touch it: 464 / 465 / 474 / 479 / 489 (the count by the frame). The aircraft parked
+# throughout. (Phase A's sub-switch that had 85 pick the first step's end is not built: with it they stood west of the pad where
+# 15's line did not pass, 1 of 5 in.)
+# The Allied clearance: the upgrade lines with their source ("from p1": exitloco's way); the tech structure and two more power
+# plants are not needed for it and stay as scenery.
+# Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: money 100000
+0: spawn af me AlliedAirfield at 5512.52 1742.39 facing 225
+0: spawn p1 me AlliedPowerPlant at 5544.34 1477.23 facing 315
+0: spawn p2 me AlliedPowerPlant at 5300 1500 facing 315
+0: spawn tq me AlliedTechStructure at 5250 1250 facing 315
+0: spawn p3 me AlliedPowerPlant at 5100 1500 facing 315
+0: spawn p4 me AlliedPowerPlant at 5100 1300 facing 315
+1: af upgrade RA3_Upgrade_AlliedTech2 from p1
+1: af upgrade RA3_Upgrade_AlliedTech3 from p1
+2: af produce AlliedBomberAircraft
+0: spawn k1 me AlliedAntiInfantryInfantry at 5700 1700
+0: spawn k2 me AlliedAntiInfantryInfantry at 5715 1715
+0: spawn k3 me AlliedAntiInfantryInfantry at 5700 1730
+0: spawn k4 me AlliedAntiInfantryInfantry at 5715 1745
+0: spawn k5 me AlliedAntiInfantryInfantry at 5700 1760
+0: everyone stance HOLD_FIRE
+3: expect k1 land
+3: expect k5 land
+400: find cb AlliedBomberAircraft near af 0 0
+400: expect cb status PARKED_AT_AIRFIELD
+400: expect cb height < 8
+400: expect cb passengers = 0
+400: expect k1 mayenter cb
+400: expect k1 canenter cb
+400: measure cb
+420: k1 enter cb
+420: k2 enter cb
+420: k3 enter cb
+420: k4 enter cb
+420: k5 enter cb
+every 1: within 420 560 report cb k1 k2 k3 k4 k5
+# the aircraft stays parked through it
+every 5: within 400 899 expect cb status PARKED_AT_AIRFIELD
+# no one in at the order
+421: expect cb passengers = 0
+# new: all in
+520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 5
+520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k1 inside cb
+520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k2 inside cb
+520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k3 inside cb
+520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k4 inside cb
+520: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect k5 inside cb
+# the HEAD's way (15 ignores the aircraft; the airfield's block in the way): no one in, to the end
+520: ifr4old GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 0
+890: ifr4old GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 0
+890: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 5
+890: expect cb status PARKED_AT_AIRFIELD
+890: measure cb report
+900: quit

@@ -1,0 +1,63 @@
+# enter_parked_water (E266 12-16, the fifth cycle's no. 2 "the pads and the aircraft's spread"; GGC_RA3_ENTER_AIRFIELD_OLD; rules 4; r52_result_TA 3: R52TA-6 / -7 / -8): infantry told into a Century Bomber parked at its
+# airfield run onto the pad and get in. The original (t52a p45, E3 + E2 7F5850): the airfield's block is structure cells all over, the
+# pads too; 54's first step ends on the nearest free cell outside the block (the five of the third enter: (5610, 1750), (5590, 1770),
+# (5610, 1770), (5630, 1730), (5570, 1790), the aircraft at (5574.4, 1731.7)), then 15 has the path ignore the AIRFIELD and they walk
+# straight at the aircraft's centre; taken as they touch it (four of the twelve already during the first step). Three enters, 12 of 12
+# in; the last in 27 to 40 frames after the order (7389 -> 7405 .. 7429).
+# Here: the recording's water airfield (1055: an Allied airfield placed on the water at (5936.79, 1148.42), 225 degrees, on this map;
+# its block type 4 all over with water (7) around, E3), a Century Bomber made there. The airfield has water all around (the land
+# probe: the nearest land is the shore to the north-west, x 5586 .. 5866, y from 1428), so those who enter are three Allied
+# engineers (AMPHIBIOUS: they swim) from that shore; WHO ENTERED IN THE RECORDING IS NOT KNOWN (1025 / 1031 / 1061: the command
+# list has no kinds; the order 6758, in 138 to 181 frames after it: a long way, as here). New: all three inside.
+# GGC_RA3_ENTER_AIRFIELD_OLD=1: the HEAD's (no one in).
+# The process (rule 11-3): as enter_parked_land's: the first step to the nearest reachable cell outside the block (water cells
+# here), then 15's straight line with the airfield ignored. Calibrated (e266pk0d): in at 560 / 567 / 580, 140 to 160 after the
+# order (the original's three: 138 to 181 after theirs).
+# Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+players: 1
+faction: Allies
+messages: on
+0: money 100000
+0: spawn af me AlliedAirfield at 5936.79 1148.42 facing 225
+0: spawn p1 me AlliedPowerPlant at 5544.34 1477.23 facing 315
+0: spawn p2 me AlliedPowerPlant at 5300 1500 facing 315
+0: spawn tq me AlliedTechStructure at 5250 1250 facing 315
+0: spawn p3 me AlliedPowerPlant at 5100 1500 facing 315
+0: spawn p4 me AlliedPowerPlant at 5100 1300 facing 315
+1: af upgrade RA3_Upgrade_AlliedTech2 from p1
+1: af upgrade RA3_Upgrade_AlliedTech3 from p1
+2: af produce AlliedBomberAircraft
+0: spawn e1 me AlliedEngineer at 5800 1450
+0: spawn e2 me AlliedEngineer at 5830 1460
+0: spawn e3 me AlliedEngineer at 5770 1460
+0: everyone stance HOLD_FIRE
+3: expect e1 land
+3: expect e3 land
+400: find cb AlliedBomberAircraft near af 0 0
+400: expect cb status PARKED_AT_AIRFIELD
+400: expect cb height < 8
+400: expect cb passengers = 0
+400: expect e1 mayenter cb
+400: expect e1 canenter cb
+400: measure cb
+420: e1 enter cb
+420: e2 enter cb
+420: e3 enter cb
+every 1: within 420 620 report cb e1 e2 e3
+# the aircraft stays parked through it
+every 5: within 400 799 expect cb status PARKED_AT_AIRFIELD
+# no one in at the order
+421: expect cb passengers = 0
+# new: all in
+620: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 3
+620: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect e1 inside cb
+620: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect e2 inside cb
+620: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect e3 inside cb
+# the HEAD's way (15 ignores the aircraft; the airfield's block in the way): two of the three get in, e1 never does (main 12-16, the final smoke e266pg1: the HEAD's exe and o both 2)
+620: ifr4old GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 2
+790: ifr4old GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 2
+790: ifr4new GGC_RA3_ENTER_AIRFIELD_OLD expect cb passengers = 3
+790: expect cb status PARKED_AT_AIRFIELD
+790: measure cb report
+800: quit

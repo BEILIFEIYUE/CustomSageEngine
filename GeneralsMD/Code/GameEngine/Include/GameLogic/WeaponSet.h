@@ -56,6 +56,15 @@ static const char *const TheWeaponSlotTypeNames[] =
 	"PRIMARY",
 	"SECONDARY",
 	"TERTIARY",
+	"RA3_SLOT4",
+	"RA3_SLOT5",
+	"RA3_SLOT6",
+	"RA3_SLOT7",
+	"RA3_SLOT8",
+	"RA3_SLOT9",
+	"RA3_SLOT10",
+	"RA3_SLOT11",
+	"RA3_SLOT12",
 
 	nullptr
 };
@@ -66,6 +75,15 @@ static const LookupListRec TheWeaponSlotTypeNamesLookupList[] =
 	{ "PRIMARY",		PRIMARY_WEAPON },
 	{ "SECONDARY",	SECONDARY_WEAPON },
 	{ "TERTIARY",		TERTIARY_WEAPON },
+	{ "RA3_SLOT4",	RA3_WEAPON_4 },
+	{ "RA3_SLOT5",	RA3_WEAPON_5 },
+	{ "RA3_SLOT6",	RA3_WEAPON_6 },
+	{ "RA3_SLOT7",	RA3_WEAPON_7 },
+	{ "RA3_SLOT8",	RA3_WEAPON_8 },
+	{ "RA3_SLOT9",	RA3_WEAPON_9 },
+	{ "RA3_SLOT10",	RA3_WEAPON_10 },
+	{ "RA3_SLOT11",	RA3_WEAPON_11 },
+	{ "RA3_SLOT12",	RA3_WEAPON_12 },
 
 	{ nullptr, 0	}
 };
@@ -317,6 +335,13 @@ public:
 	/// OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 (79A980), R51C-72-3, E2 + E1) every weapon of its slots, the parked
 	/// ones too, whose mark names armor (its owner's id): the mark cleared
 	void ra3ClearMarks(ObjectID armor);
+	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, E2 + E3; Weapon::ra3ParkedStepOn) the parked weapons'
+	/// step: those whose shot's Fire is over enter their next state, each lets its mark go at its Ready entry (ra3ParkedStep); the
+	/// first frame one's Fire ends (ra3ParkedEnterPending; 0: none); the parked weapon named, not one of taken (then added to it), for
+	/// a toggle's reload of every entry (ra3ParkedTake; nullptr: none)
+	void ra3ParkedStep(const Object *obj);
+	UnsignedInt ra3ParkedEnterPending() const;
+	Weapon *ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken);
 	void fireIndependentWeapons(Object *source, Object *victim);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);

@@ -1042,6 +1042,7 @@ void GameEngine::update()
 			}
 		}
 
+		const Real e261AccumulatorBefore = m_logicTimeAccumulator;	// OpenCNC E261 (read only: the step decision is as it was)
 		// TheSuperHackers @info Ignores frozen time because the script engine needs updating in the logic update regardless.
 		if (canUpdateGameLogic(FramePacer::IgnoreFrozenTime))
 		{
@@ -1056,6 +1057,9 @@ void GameEngine::update()
 				TheGameClient->step();
 			}
 		}
+		// OpenCNC E261: what the accumulator kept, for the render interpolation's phase (FramePacer::update); none when the
+		// accumulator did not run this update (the logic at the render rate, a network game)
+		TheFramePacer->setLogicStepRemainder(m_logicTimeAccumulator != e261AccumulatorBefore ? m_logicTimeAccumulator : -1.0f);
 	}
 }
 

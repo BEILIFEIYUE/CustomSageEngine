@@ -114,6 +114,16 @@ void importObjects();
 /// GameEngine::init, after TheGameClient (its control bar holds the command sets): the command buttons and sets of
 /// the objects imported before it (R6.3); all: again, every one (InGameUI::recreateControlBar made a new control bar)
 void importCommands(bool all = false);
+/// (E263 12-14, the tester's reports 2 and 3) what game.mode() tells the interface's scripts: "shell", "loading" or "game" as
+/// the game logic has it, but "loading" too while a game is about to start (noteStartPending; GGC_RA3_START_PENDING_OLD=1:
+/// not) and for the first drawn frames after a load (GGC_RA3_LOAD_HOLD_OLD=1: not). Not without graphics, not in a scenario
+const char *uiMode();
+/// (E263 12-14) a new game was asked for (MSG_NEW_GAME is on its way); afterClear: the game going on is cleared first
+void noteStartPending(bool afterClear = false);
+/// (E263 12-14) RA3UI::update, each drawn frame: the hold after a load counts them
+void noteUiFrame();
+/// (E263 12-14) the load screen is held over the game's first frames: the interface drops key and button presses
+bool uiHold();
 /// GameEngine::init, at the end: -ra3skirmish
 void startSkirmish();
 /// (rules 4, E131 12-01, SD-3 of claude_docs/seed_1130.md 4.2 (6)) GameLogic, right after Red Alert 3's start draws: an

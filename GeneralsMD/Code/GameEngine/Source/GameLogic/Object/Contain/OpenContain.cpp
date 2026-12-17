@@ -34,6 +34,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BitFlagsIO.h"
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E266 12-16, GARRISON_PARKED: GGC_LOGIC_ENV)
 #include "Common/Upgrade.h"
 #include "Common/GlobalData.h"
 #include "Common/GameAudio.h"
@@ -1045,6 +1046,25 @@ void OpenContain::onDie( const DamageInfo * damageInfo )
 	removeAllContained();
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: GARRISON_PARKED; R52TA-9, r52_result_TA 3-3: 71F570, E2 71F5DF-71F5F9) the
+	container's own test of a rider begins with: its owner has KindOf 251 AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED and has not
+	status 173 PARKED_AT_AIRFIELD -> no. So a Century Bomber in the air, taking off or landing takes no one (the collide's take,
+	the enter order's test, 7FDDF0 on the way and the cursor all come here). Ours: status 173 is the derived one
+	(JetAIUpdate::ra3ParkedAtAirfield: in its place at its airfield, not taking off or landing).
+	GGC_RA3_GARRISON_PARKED_OLD=1: no such test, as before */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3GarrisonParkedBars( const Object *us )
+{
+	if (!us->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ))
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_GARRISON_PARKED_OLD");
+	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
+		return FALSE;
+	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+	return !(parked >= 0 && RA3WeaponStatuses::isOn( us, parked ));
+}
+
 // ------------------------------------------------------------------------------------------------
 /** Check to see if we are a valid container for 'obj' */
 // ------------------------------------------------------------------------------------------------
@@ -1061,6 +1081,9 @@ Bool OpenContain::isValidContainerFor(const Object* obj, Bool checkCapacity) con
 	}
 	// (OpenCNC, Red Alert 3) its PassengerFilter
 	if (modData->m_passengerFilter.isSet() && !modData->m_passengerFilter.matches(obj, us))
+		return false;
+	// OpenCNC (rules 4, E266 12-16, GARRISON_PARKED; R52TA-9: 71F570) an aircraft of KindOf 251 not parked at its airfield takes no one
+	if (ra3GarrisonParkedBars( us ))
 		return false;
 
  	//

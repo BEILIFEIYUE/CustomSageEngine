@@ -314,6 +314,14 @@ void WeaponSet::xfer( Xfer *xfer )
 	// written only in a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on (the others write 3, as before)
 	if (xfer->getXferMode() != XFER_CRC && (Weapon::ra3WeaponCacheOn() || Weapon::ra3MagnetMarkWeaponOn()))
 		currentVersion = 4;
+	if (xfer->getXferMode() != XFER_CRC)
+	{
+		Bool hasExtendedSlot = (m_filledWeaponSlotMask & ~0x7u) != 0;
+		for (Int i = 3; i < WEAPONSLOT_COUNT && !hasExtendedSlot; ++i)
+			hasExtendedSlot = (m_weapons[i] != nullptr);
+		if (hasExtendedSlot)
+			currentVersion = 5;
+	}
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -361,7 +369,8 @@ void WeaponSet::xfer( Xfer *xfer )
 		wsFlags.xfer( xfer );
 	}
 
-	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	const Int xferSlotCount = version >= 5 ? WEAPONSLOT_COUNT : 3;
+	for (Int i = 0; i < xferSlotCount; ++i)
 	{
 		Bool hasWeaponInSlot = (m_weapons[i] != nullptr);
 		xfer->xferBool(&hasWeaponInSlot);
@@ -527,6 +536,12 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 		// weapons leaving their slots (another template there now, or none) parked first, so that any slot of the new set finds them
 		// (ra3Reuse); the old weapons never deleted. GGC_RA3_WEAPON_CACHE_OLD=1: none parked, all new below, the old ones deleted, as before
 		const Bool ra3Cache = Weapon::ra3WeaponCacheFor(obj);
+		// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28; 75A460, E2) the weapons parked before this change:
+		// each one's Ready entry since its mark lets the mark go, before one of them is taken back (Weapon::ra3ParkedReadyMark; E253-D6's
+		// STAND-IN gone). GGC_RA3_PARKED_STEP_OLD=1: the mark stays till it is back and fires, as before
+		if (ra3Cache && Weapon::ra3ParkedStepOn())
+			for (Weapon *ra3W : m_ra3Cache)
+				ra3W->ra3ParkedReadyMark(obj);
 		if (ra3Cache)
 			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
 				if (m_weapons[k] != nullptr && m_weapons[k]->getTemplate() != set->getNth((WeaponSlotType)k))
@@ -603,26 +618,43 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 //-------------------------------------------------------------------------------------------------
 /*static*/ ModelConditionFlags WeaponSet::getModelConditionForWeaponSlot(WeaponSlotType wslot, WeaponSetConditionType a)
 {
-	static const ModelConditionFlagType Nothing[WEAPONSLOT_COUNT] = { MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID };
+	static const ModelConditionFlagType Nothing[WEAPONSLOT_COUNT] = {
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID
+	};
 	static const ModelConditionFlagType Firing[WEAPONSLOT_COUNT] = {
 		MODELCONDITION_FIRING_A,
 		MODELCONDITION_FIRING_B,
-		MODELCONDITION_FIRING_C
+		MODELCONDITION_FIRING_C,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID
 	};
 	static const ModelConditionFlagType Betweening[WEAPONSLOT_COUNT] = {
 		MODELCONDITION_BETWEEN_FIRING_SHOTS_A,
 		MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
-		MODELCONDITION_BETWEEN_FIRING_SHOTS_C
+		MODELCONDITION_BETWEEN_FIRING_SHOTS_C,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID
 	};
 	static const ModelConditionFlagType Reloading[WEAPONSLOT_COUNT] = {
 		MODELCONDITION_RELOADING_A,
 		MODELCONDITION_RELOADING_B,
-		MODELCONDITION_RELOADING_C
+		MODELCONDITION_RELOADING_C,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID
 	};
 	static const ModelConditionFlagType PreAttack[WEAPONSLOT_COUNT] = {
 		MODELCONDITION_PREATTACK_A,
 		MODELCONDITION_PREATTACK_B,
-		MODELCONDITION_PREATTACK_C
+		MODELCONDITION_PREATTACK_C,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID
 	};
 	static const ModelConditionFlagType* Lookup[WSF_COUNT] = {
 		Nothing,
@@ -641,9 +673,12 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 	static const ModelConditionFlagType Using[WEAPONSLOT_COUNT] = {
 		MODELCONDITION_USING_WEAPON_A,
 		MODELCONDITION_USING_WEAPON_B,
-		MODELCONDITION_USING_WEAPON_C
+		MODELCONDITION_USING_WEAPON_C,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID,
+		MODELCONDITION_INVALID, MODELCONDITION_INVALID, MODELCONDITION_INVALID
 	};
-	if (a != WSF_NONE)
+	if (a != WSF_NONE && Using[wslot] != MODELCONDITION_INVALID)
 		flags.set(Using[wslot]);
 
 	return flags;
@@ -1033,6 +1068,53 @@ void WeaponSet::ra3ClearMarks(ObjectID armor)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28 = R52-46, 7AD288-7AD2CB, E2 + E3) WeaponSet.h
+void WeaponSet::ra3ParkedStep(const Object *obj)
+{
+	if (obj == nullptr || !Weapon::ra3ParkedStepOn())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Weapon *w : m_ra3Cache)
+	{
+		if (w->ra3EnterDueFrame() != 0 && now >= w->ra3EnterDueFrame())
+		{
+			Weapon::ra3ParkedEnter(w, obj);
+			ra3CacheNote(obj, w, "parked, its Fire over: stepped");
+		}
+		w->ra3ParkedReadyMark(obj);
+	}
+}
+
+UnsignedInt WeaponSet::ra3ParkedEnterPending() const
+{
+	UnsignedInt soonest = 0;
+	if (Weapon::ra3ParkedStepOn())
+		for (const Weapon *w : m_ra3Cache)
+			if (w->ra3EnterDueFrame() != 0 && (soonest == 0 || w->ra3EnterDueFrame() < soonest))
+				soonest = w->ra3EnterDueFrame();
+	return soonest;
+}
+
+Weapon *WeaponSet::ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken)
+{
+	if (!Weapon::ra3ParkedStepOn())
+		return nullptr;
+	for (Weapon *w : m_ra3Cache)
+	{
+		if (!(w->getName() == name))
+			continue;
+		Bool had = FALSE;
+		for (const Weapon *t : taken)
+			had = had || t == w;
+		if (had)
+			continue;
+		taken.push_back(w);
+		return w;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool WeaponSet::ra3ReachOld()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_REACH_OLD") && GGC_LOGIC_ENV("GGC_RA3_REACH_OLD")[0] == '1';
@@ -1071,6 +1153,11 @@ static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object
 //-------------------------------------------------------------------------------------------------
 static Bool ra3SlotAimPasses(const WeaponTemplateSet *set, Object *source, Int slot, const Weapon *weapon, const Object *victim)
 {
+	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": SCAN, R52A-22) a slot turret's own target's round
+	// (AIUpdateInterface::ra3FireSlotTurretsOwn): that turret's slot alone
+	if (AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
+			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != AIUpdateInterface::s_ra3OnlySlotTurret))
+		return FALSE;
 	if (set == nullptr || !TurretAI::ra3SlotTurretsOn())
 		return TRUE;
 	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))
@@ -1179,6 +1266,11 @@ void WeaponSet::weaponSetOnWeaponBonusChange(const Object *source)
 			weapon->onWeaponBonusChange(source);
 		}
 	}
+	// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, E2 + E3) the parked weapons too (E253-D3's STAND-IN
+	// gone). GGC_RA3_PARKED_STEP_OLD=1: the slots' only, as before
+	if (Weapon::ra3ParkedStepOn())
+		for (Weapon *ra3W : m_ra3Cache)
+			ra3W->onWeaponBonusChange(source);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1782,6 +1874,15 @@ void WeaponSet::reloadAllAmmo(const Object *obj, Bool now)
 				weapon->reloadAmmo(obj);
 		}
 	}
+	// OpenCNC (rules 4, E268 12-16, PARKED_STEP: R52TB-28) the parked weapons too. GGC_RA3_PARKED_STEP_OLD=1: the slots' only, as before
+	if (Weapon::ra3ParkedStepOn())
+		for (Weapon *ra3W : m_ra3Cache)
+		{
+			if (now)
+				ra3W->loadAmmoNow(obj);
+			else
+				ra3W->reloadAmmo(obj);
+		}
 }
 
 //-------------------------------------------------------------------------------------------------

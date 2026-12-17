@@ -396,6 +396,11 @@ public:
 
 	const std::string &lastError() const { return m_lastError; }
 
+	/// OpenCNC (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures) the faction ("Allies", "Soviet",
+	/// "Japan"; "": none) whose frame a clip with the factions' frames goes to when it is made (RA3AptClip's constructor)
+	void setSkin(const std::string &faction) { m_skin = faction; }
+	const std::string &skin() const { return m_skin; }
+
 private:
 	struct Shown
 	{
@@ -502,6 +507,7 @@ private:
 	std::unique_ptr<Sage::Apt::Library> m_library;
 	std::vector<Shown> m_shown;					///< bottom to top
 	std::string m_lastError;
+	std::string m_skin;							///< (E264 12-15) setSkin
 	unsigned m_width = 1024, m_height = 768;
 	unsigned m_updates = 0;
 	unsigned m_drawn = 0;						///< frames drawn
