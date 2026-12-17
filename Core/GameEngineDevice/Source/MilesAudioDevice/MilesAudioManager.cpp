@@ -949,7 +949,11 @@ void MilesAudioManager::stopAudioEvent( AudioHandle handle )
 		PlayingAudio *playing = (*it);
 
 		if (playing->m_audioEventRTS->getPlayingHandle() == handle) {
-			stopPlayingAudio(playing);
+			if (playing->m_audioEventRTS->getAudioEventInfo() &&
+			    BitIsSet(playing->m_audioEventRTS->getAudioEventInfo()->m_control, AC_FADE_ON_KILL))
+				fadePlayingAudio(playing);
+			else
+				stopPlayingAudio(playing);
 			return;
 		}
 	}
@@ -959,6 +963,9 @@ void MilesAudioManager::stopAudioEvent( AudioHandle handle )
 
 		if (playing->m_audioEventRTS->getPlayingHandle() == handle) {
 			playing->m_requestStop = true;
+			if (playing->m_audioEventRTS->getAudioEventInfo() &&
+			    BitIsSet(playing->m_audioEventRTS->getAudioEventInfo()->m_control, AC_FADE_ON_KILL))
+				fadePlayingAudio(playing);
 			return;
 		}
 	}
@@ -971,6 +978,9 @@ void MilesAudioManager::stopAudioEvent( AudioHandle handle )
 			DEBUG_LOG((" (%s)", playing->m_audioEventRTS->getEventName()));
 		#endif
 			playing->m_requestStop = true;
+			if (playing->m_audioEventRTS->getAudioEventInfo() &&
+			    BitIsSet(playing->m_audioEventRTS->getAudioEventInfo()->m_control, AC_FADE_ON_KILL))
+				fadePlayingAudio(playing);
 			return;
 		}
 	}
@@ -1052,7 +1062,9 @@ void MilesAudioManager::closeFile( void *fileRead )
 //-------------------------------------------------------------------------------------------------
 PlayingAudio *MilesAudioManager::allocatePlayingAudio()
 {
-	return NEW PlayingAudio; // poolify
+	PlayingAudio *pa = NEW PlayingAudio; // poolify
+	pa->m_startTimeMs = timeGetTime();
+	return pa;
 }
 
 
@@ -1896,13 +1908,91 @@ UnsignedInt MilesAudioManager::getNumAvailable3DSamples() const
 //-------------------------------------------------------------------------------------------------
 Bool MilesAudioManager::doesViolateLimit( AudioEventRTS *event ) const
 {
-	Int limit = event->getAudioEventInfo()->m_limit;
+	const AudioEventInfo *info = event->getAudioEventInfo();
+	if (!info)
+		return false;
+	const UnsignedInt nowMs = timeGetTime();
+	auto isProtectedByNonInterruptible = [&](const PlayingAudio *pa) -> bool
+	{
+		if (!pa || !pa->m_audioEventRTS)
+			return false;
+		const Real niMs = pa->m_audioEventRTS->getNonInterruptibleDurationMs();
+		return niMs > 0.0f && static_cast<Real>(nowMs - pa->m_startTimeMs) < niMs;
+	};
+	auto eventInLimitGroup = [](const AudioEventInfo *evInfo, const AsciiString &groupName) -> bool
+	{
+		if (!evInfo)
+			return false;
+		for (size_t g = 0; g < evInfo->m_limitGroups.size(); ++g)
+			if (evInfo->m_limitGroups[g].m_name == groupName)
+				return true;
+		return false;
+	};
+
+	// Check <NonInterruptibleTime> on any currently playing instance of this same event (0x0050FC40)
+	{
+		const std::list<PlayingAudio *> &list = event->isPositionalAudio() ? m_playing3DSounds : m_playingSounds;
+		for (std::list<PlayingAudio *>::const_iterator it = list.begin(); it != list.end(); ++it)
+		{
+			if (!(*it)->isPlayingOrRequested())
+				continue;
+			if ((*it)->m_audioEventRTS->getEventName() == event->getEventName() && isProtectedByNonInterruptible(*it))
+				return true;
+		}
+	}
+
+	// Check <LimitGroup> limits (AudioEventLimitGroup.@Limit)
+	AudioHandle groupKillHandle = 0;
+	for (size_t g = 0; g < info->m_limitGroups.size(); ++g)
+	{
+		const AudioLimitGroupEntry &grp = info->m_limitGroups[g];
+		if (grp.m_limit <= 0)
+			continue;
+		Int grpPlaying = 0, grpRequests = 0;
+		AudioHandle oldestInterruptible = 0;
+		for (const std::list<PlayingAudio *> *lst : {&m_playingSounds, &m_playing3DSounds})
+		{
+			for (std::list<PlayingAudio *>::const_iterator it = lst->begin(); it != lst->end(); ++it)
+			{
+				if (!(*it)->isPlayingOrRequested() || !(*it)->m_audioEventRTS)
+					continue;
+				if (eventInLimitGroup((*it)->m_audioEventRTS->getAudioEventInfo(), grp.m_name))
+				{
+					if (oldestInterruptible == 0 && !isProtectedByNonInterruptible(*it))
+						oldestInterruptible = (*it)->m_audioEventRTS->getPlayingHandle();
+					++grpPlaying;
+				}
+			}
+		}
+		for (std::list<AudioRequest*>::const_iterator arIt = m_audioRequests.begin(); arIt != m_audioRequests.end(); ++arIt)
+		{
+			AudioRequest *req = (*arIt);
+			if (req->m_pendingEvent && eventInLimitGroup(req->m_pendingEvent->getAudioEventInfo(), grp.m_name))
+				++grpRequests;
+		}
+		if (grpPlaying + grpRequests >= grp.m_limit)
+		{
+			if ((info->m_control & AC_INTERRUPT) && grpRequests < grp.m_limit && oldestInterruptible != 0)
+			{
+				groupKillHandle = oldestInterruptible;
+			}
+			else
+			{
+				return true;
+			}
+		}
+	}
+
+	Int limit = info->m_limit;
 	if (limit == 0) {
+		if (groupKillHandle != 0)
+			event->setHandleToKill(groupKillHandle);
 		return false;
 	}
 
 	Int totalCount = 0;
 	Int totalRequestCount = 0;
+	AudioHandle oldestKillable = 0;
 
 	std::list<PlayingAudio *>::const_iterator it;
 	if (!event->isPositionalAudio()) {
@@ -1912,9 +2002,9 @@ Bool MilesAudioManager::doesViolateLimit( AudioEventRTS *event ) const
 				continue;
 			}
 			if ((*it)->m_audioEventRTS->getEventName() == event->getEventName()) {
-				if (totalCount == 0) {
-					// This is the oldest audio of this type playing.
-					event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
+				if (oldestKillable == 0 && !isProtectedByNonInterruptible(*it)) {
+					// This is the oldest interruptible audio of this type playing.
+					oldestKillable = (*it)->m_audioEventRTS->getPlayingHandle();
 				}
 				++totalCount;
 			}
@@ -1926,14 +2016,16 @@ Bool MilesAudioManager::doesViolateLimit( AudioEventRTS *event ) const
 				continue;
 			}
 			if ((*it)->m_audioEventRTS->getEventName() == event->getEventName()) {
-				if (totalCount == 0) {
-					// This is the oldest audio of this type playing.
-					event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
+				if (oldestKillable == 0 && !isProtectedByNonInterruptible(*it)) {
+					// This is the oldest interruptible audio of this type playing.
+					oldestKillable = (*it)->m_audioEventRTS->getPlayingHandle();
 				}
 				++totalCount;
 			}
 		}
 	}
+	if (oldestKillable != 0)
+		event->setHandleToKill(oldestKillable);
 
 	// Also check the request list in case we've requested to play this sound.
 	std::list<AudioRequest*>::const_iterator arIt;
@@ -1950,17 +2042,19 @@ Bool MilesAudioManager::doesViolateLimit( AudioEventRTS *event ) const
 	//multiple sounds in the same frame and those requests violate the limit. Because we don't have any "old" sounds to
 	//remove in the case of an interrupt, we need to catch it early and prevent the sound from being added if we already
 	//reached the limit
-	if( event->getAudioEventInfo()->m_control & AC_INTERRUPT )
+	if( info->m_control & AC_INTERRUPT )
 	{
 		if( totalRequestCount < limit )
 		{
 			Int totalPlayingCount = totalCount - totalRequestCount;
 			if( totalRequestCount + totalPlayingCount < limit )
 			{
-				//We aren't exceeding the actual limit, then clear the kill handle.
-				event->setHandleToKill(0);
+				//We aren't exceeding the actual limit, then clear the kill handle (unless a LimitGroup set one).
+				event->setHandleToKill(groupKillHandle);
 				return false;
 			}
+			if (oldestKillable == 0)
+				return true;
 
 			//We are exceeding the limit - the kill handle will kill the
 			//oldest playing sound to enforce the actual limit.
@@ -1970,7 +2064,7 @@ Bool MilesAudioManager::doesViolateLimit( AudioEventRTS *event ) const
 
 	if( totalCount < limit )
 	{
-		event->setHandleToKill(0);
+		event->setHandleToKill(groupKillHandle);
 		return false;
 	}
 
@@ -2462,8 +2556,40 @@ void MilesAudioManager::processPlayingList()
 	releasePlayingAudioInListIfStopped(m_playingStreams, m_playingStreamsCS);
 
 	//
-	// Transfer streams to fade list when signaled.
+	// Transfer 2D/3D samples and streams to fade list when signaled (e.g. FADE_ON_KILL).
 	//
+	{
+		CriticalSectionClass::LockClass lock(m_playingSoundsCS);
+		for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ) {
+			playing = (*it);
+			if (playing->m_fade)
+			{
+				{
+					CriticalSectionClass::LockClass fadeLock(m_fadingAudioCS);
+					m_fadingAudio.push_back(playing);
+				}
+				it = m_playingSounds.erase(it);
+				continue;
+			}
+			++it;
+		}
+	}
+	{
+		CriticalSectionClass::LockClass lock(m_playing3DSoundsCS);
+		for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ) {
+			playing = (*it);
+			if (playing->m_fade)
+			{
+				{
+					CriticalSectionClass::LockClass fadeLock(m_fadingAudioCS);
+					m_fadingAudio.push_back(playing);
+				}
+				it = m_playing3DSounds.erase(it);
+				continue;
+			}
+			++it;
+		}
+	}
 	{
 		CriticalSectionClass::LockClass lock(m_playingStreamsCS);
 		for (it = m_playingStreams.begin(); it != m_playingStreams.end(); ) {
@@ -2719,65 +2845,101 @@ Bool MilesAudioManager::isOnScreen( const Coord3D *pos ) const
 Real MilesAudioManager::getEffectiveVolume(AudioEventRTS *event) const
 {
 	Real volume = event->getVolume() * event->getVolumeShift();
+	const AudioEventInfo *info = event->getAudioEventInfo();
+	if (!info)
+		return volume;
 
-	switch (event->getAudioEventInfo()->m_soundType)
+	auto sliderVal = [&](Int slider) -> Real
 	{
-	case AT_Music:
-	{
-		volume *= m_musicVolume;
-		break;
-	}
-	case AT_Streaming:
-	{
-		volume *= m_speechVolume;
-		break;
-	}
-	case AT_SoundEffect:
-	{
-		if (event->isPositionalAudio())
+		switch (slider)
 		{
-			volume *= m_sound3DVolume;
-			const Coord3D *pos = event->getCurrentPosition();
-			if (pos)
+		case AVS_SOUNDFX:
+		case AVS_AMBIENT:
+			return event->isPositionalAudio() ? m_sound3DVolume : m_soundVolume;
+		case AVS_VOICE:
+		case AVS_MOVIE:
+			return m_speechVolume;
+		case AVS_MUSIC:
+			return m_musicVolume;
+		case AVS_NONE:
+		default:
+			return 1.0f;
+		}
+	};
+
+	Real sliderGain = 1.0f;
+	if (info->m_submixSlider != AVS_DEFAULT)
+	{
+		sliderGain = sliderVal(info->m_submixSlider);
+	}
+	else
+	{
+		switch (info->m_soundType)
+		{
+		case AT_Music:
+			sliderGain = m_musicVolume;
+			break;
+		case AT_Streaming:
+			sliderGain = m_speechVolume;
+			break;
+		case AT_SoundEffect:
+		default:
+			sliderGain = event->isPositionalAudio() ? m_sound3DVolume : m_soundVolume;
+			break;
+		}
+	}
+	for (size_t i = 0; i < info->m_volumeSliderMultipliers.size(); ++i)
+	{
+		const AudioVolumeSliderMultiplierEntry &vm = info->m_volumeSliderMultipliers[i];
+		const Real sv = sliderVal(vm.m_slider);
+		const Real factor = 1.0f - (1.0f - sv) * vm.m_multiplier;
+		sliderGain *= (factor < 0.0f ? 0.0f : factor);
+	}
+	volume *= sliderGain;
+
+	if (info->m_soundType == AT_SoundEffect && event->isPositionalAudio())
+	{
+		const Coord3D *pos = event->getCurrentPosition();
+		if (pos)
+		{
+			Coord3D distance = m_listenerPosition;
+			distance.sub(*pos);
+			Real objMinDistance;
+			Real objMaxDistance;
+
+			const AudioSettings *audioSettings = TheAudio->getAudioSettings();
+
+			if (info->m_type & ST_GLOBAL)
 			{
-				Coord3D distance = m_listenerPosition;
-				distance.sub(*pos);
-				Real objMinDistance;
-				Real objMaxDistance;
+				objMinDistance = audioSettings->m_globalMinRange;
+				objMaxDistance = audioSettings->m_globalMaxRange;
+			}
+			else
+			{
+				objMinDistance = event->getEffectiveMinDistance();
+				objMaxDistance = event->getEffectiveMaxDistance();
+			}
 
-				const AudioSettings *audioSettings = TheAudio->getAudioSettings();
+			const Real objDistance = distance.length();
 
-				if (event->getAudioEventInfo()->m_type & ST_GLOBAL)
-				{
-					objMinDistance = audioSettings->m_globalMinRange;
-					objMaxDistance = audioSettings->m_globalMaxRange;
-				}
-				else
-				{
-					objMinDistance = event->getAudioEventInfo()->m_minDistance;
-					objMaxDistance = event->getAudioEventInfo()->m_maxDistance;
-				}
-
-				const Real objDistance = distance.length();
-
-				if( objDistance >= objMaxDistance )
-				{
-					volume = 0.0f;
-				}
-				else if( audioSettings->m_use3DSoundRangeVolumeFade && objDistance > objMinDistance )
-				{
-					Real attenuation = (objDistance - objMinDistance) / (objMaxDistance - objMinDistance);
-					attenuation = pow(attenuation, audioSettings->m_3DSoundRangeVolumeFadeExponent);
-					volume *= 1.0f - attenuation;
-				}
+			if( objDistance >= objMaxDistance )
+			{
+				volume = 0.0f;
+			}
+			else if( audioSettings->m_use3DSoundRangeVolumeFade && objDistance > objMinDistance && objMaxDistance > objMinDistance )
+			{
+				Real attenuation = (objDistance - objMinDistance) / (objMaxDistance - objMinDistance);
+				attenuation = pow(attenuation, audioSettings->m_3DSoundRangeVolumeFadeExponent);
+				volume *= 1.0f - attenuation;
 			}
 		}
-		else
-		{
-			volume *= m_soundVolume;
-		}
-		break;
 	}
+
+	if (info->m_minVolume > 0.0f && sliderGain > 0.0f)
+	{
+		const Real floorVol = info->m_minVolume * sliderGain;
+		if (volume < floorVol)
+			volume = floorVol;
 	}
 
 	return volume;
@@ -2878,7 +3040,7 @@ void *MilesAudioManager::playSample3D( AudioEventRTS *event, H3DSAMPLE sample3D 
 			// GGC_RA3_MILES_ORDER=0: as Zero Hour's (to compare).
 			static const Bool ra3Order = !getenv("GGC_RA3_MILES_ORDER") || getenv("GGC_RA3_MILES_ORDER")[0] != '0';
 			const Bool milesOrder = TheGlobalData->m_ra3Only && ra3Order;
-			Real minRange = event->getAudioEventInfo()->m_minDistance, maxRange = event->getAudioEventInfo()->m_maxDistance;
+			Real minRange = event->getEffectiveMinDistance(), maxRange = event->getEffectiveMaxDistance();
 			if (event->getAudioEventInfo()->m_type & ST_GLOBAL) {
 				minRange = TheAudio->getAudioSettings()->m_globalMinRange;
 				maxRange = TheAudio->getAudioSettings()->m_globalMaxRange;

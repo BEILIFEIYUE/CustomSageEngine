@@ -38,7 +38,10 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E138 12-01) Pathfinder::ra3Rules4Game
 #include "Common/SageAssetManager.h"	// OpenCNC (rules 4, E138 12-01) the victim's ToppleUpdate, from its GameObject
+#include "Common/SageEnums.h"
 #include "Common/SageTokenized.h"
+#include "GameClient/Drawable.h"
+#include "GameLogic/WeaponEffect.h"
 #include <map>
 
 namespace LogicPhysics
@@ -146,6 +149,108 @@ static Bool ra3ToppleOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_OLD");
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+static Bool ra3GameObjectXsdOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old1 = GGC_LOGIC_ENV("GGC_RA3_GAMEOBJECT_XSD_OLD");
+	const char *old2 = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	return !(old1 && old1[0] == '1') && !(old2 && old2[0] == '1');
+}
+
+struct RA3CrusherXsdInfo
+{
+	AsciiString name;
+	Bool crushEqualLevelProps = FALSE;
+	Bool crushOnlyWhileCharging = FALSE;
+	Real crushDecelPct = 0.0f;
+	std::vector<std::pair<ModelConditionFlags, Bool> > extraEqualProps;
+};
+
+static const RA3CrusherXsdInfo &ra3CrusherXsdInfoOf(const ThingTemplate *t)
+{
+	static std::map<const ThingTemplate *, RA3CrusherXsdInfo> s_known;
+	static const RA3CrusherXsdInfo s_default;
+	if (t == nullptr || TheSageAssetManager == nullptr)
+		return s_default;
+	std::map<const ThingTemplate *, RA3CrusherXsdInfo>::const_iterator it = s_known.find(t);
+	if (it != s_known.end() && it->second.name == t->getName())
+		return it->second;
+	RA3CrusherXsdInfo info;
+	info.name = t->getName();
+	if (SageAssetManager *mgr = SageAssetManager::forEngineName(t->getName().str()))
+	{
+		Sage::ScopedGame sg(mgr->game());
+		Sage::AssetDatabase &db = mgr->database();
+		const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str());
+		const Sage::Asset *go = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
+		if (go != nullptr && db.ensureData(go))
+		{
+			const Sage::TokenObject ci = Sage::TokenObject::root(*go).object("CrusherInfo");
+			if (ci.valid())
+			{
+				info.crushEqualLevelProps = ci.getBool("CrushEqualLevelProps", false) ? TRUE : FALSE;
+				info.crushOnlyWhileCharging = ci.getBool("CrushOnlyWhileCharging", false) ? TRUE : FALSE;
+				info.crushDecelPct = ci.getFloat("CrushDecelerationPercent", 0.0f);
+				static const uint32_t FLAGS = Sage::hash("ModelConditionBitFlags");
+				for (const Sage::TokenObject &ex : ci.list("ExtraCrushLevels"))
+				{
+					ModelConditionFlags mc;
+					if (ex.has("ModelConditionMatch"))
+					{
+						if (ex.fieldType("ModelConditionMatch") == FLAGS)
+						{
+							const std::vector<uint32_t> set = ex.getFlags("ModelConditionMatch", Sage::ModelConditionWords);
+							for (const Sage::EnumName *e = Sage::ModelConditionNames; e->name; ++e)
+								if (e->value >= 0 && (size_t)(e->value / 32) < set.size() && ((set[e->value / 32] >> (e->value % 32)) & 1))
+								{
+									const Int bit = ModelConditionFlags::getSingleBitFromName(e->name);
+									if (bit >= 0)
+										mc.set((ModelConditionFlagType)bit);
+								}
+						}
+						else
+						{
+							const int val = (int)ex.getU32("ModelConditionMatch");
+							for (const Sage::EnumName *e = Sage::ModelConditionNames; e->name; ++e)
+								if (e->value == val)
+								{
+									const Int bit = ModelConditionFlags::getSingleBitFromName(e->name);
+									if (bit >= 0)
+										mc.set((ModelConditionFlagType)bit);
+									break;
+								}
+						}
+					}
+					if (mc.any())
+					{
+						const Bool eq = ex.getBool("CrushEqualLevelProps", info.crushEqualLevelProps != FALSE) ? TRUE : FALSE;
+						info.extraEqualProps.push_back(std::make_pair(mc, eq));
+					}
+				}
+			}
+		}
+	}
+	RA3CrusherXsdInfo &slot = s_known[t];
+	slot = info;
+	return slot;
+}
+
+static Bool ra3GetCrushEqualLevelProps(const Object *crusher, const RA3CrusherXsdInfo &info)
+{
+	if (!crusher)
+		return FALSE;
+	if (!info.extraEqualProps.empty())
+		if (const Drawable *draw = crusher->getDrawable())
+		{
+			const ModelConditionFlags &flags = draw->getModelConditionFlags();
+			for (size_t i = 0; i < info.extraEqualProps.size(); ++i)
+				if (flags.testForAll(info.extraEqualProps[i].first))
+					return info.extraEqualProps[i].second;
+		}
+	return info.crushEqualLevelProps;
 }
 
 // the victim's ToppleUpdate, read from its GameObject once a template (as RA3AI's DamageTracking, E132: not imported, no module, no
@@ -405,6 +510,9 @@ Int ra3CrushRelation(const Object *crusher, const Object *victim)
 		return 1;
 	if (vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CRUSHABLE_OBSTACLE) || ct->getRA3CrushAllies() || vt->getRA3AllowAllyCrush())
 		return 1;
+	if (ra3GameObjectXsdOn() && vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SIMPLE_OBJECT_PROP) &&
+	    ra3GetCrushEqualLevelProps(crusher, ra3CrusherXsdInfoOf(ct)))
+		return 1;
 	if (crusher->getRelationship(victim) == ENEMIES)
 		return 1;
 	if (vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CRUSHABLE_BUILDING))
@@ -419,9 +527,33 @@ static Bool ra3MayCrushRule(const Object *crusher, const Object *victim, Int rel
 {
 	if (rel == 0)
 		return FALSE;
-	const UnsignedByte level = crusher->getCrusherLevelAgainst(victim);
-	if (level == 0 || level <= victim->getCrushableLevel())
+	UnsignedByte level = crusher->getCrusherLevelAgainst(victim);
+	const Bool xsdOn = ra3GameObjectXsdOn();
+	if (xsdOn)
+	{
+		const RA3CrusherXsdInfo &cx = ra3CrusherXsdInfoOf(crusher->getTemplate());
+		if (cx.crushOnlyWhileCharging)
+		{
+			static const Int s_chargingBit = ModelConditionFlags::getSingleBitFromName("CHARGING");
+			const Drawable *draw = crusher->getDrawable();
+			if (s_chargingBit < 0 || !draw || !draw->getModelConditionFlags().test((ModelConditionFlagType)s_chargingBit))
+				level = 0;
+		}
+		const UnsignedByte victimLevel = victim->getCrushableLevel();
+		Bool levelOk = (level > 0 && level > victimLevel);
+		if (!levelOk && level == victimLevel &&
+		    (ra3ToppleKillOf(victim) != 0 || victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SIMPLE_OBJECT_PROP)) &&
+		    ra3GetCrushEqualLevelProps(crusher, cx))
+		{
+			levelOk = TRUE;
+		}
+		if (!levelOk)
+			return FALSE;
+	}
+	else if (level == 0 || level <= victim->getCrushableLevel())
+	{
 		return FALSE;
+	}
 	static const Int s_immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
 	const Bool stationaryOk = crusher->getTemplate()->getRA3CrushWhileStationary() ||
 		(crusher->getTemplate()->getRA3CrushAircraftWhileStationary() && victim->isKindOf(KINDOF_AIRCRAFT));
@@ -484,6 +616,57 @@ Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coo
 }
 
 //-------------------------------------------------------------------------------------------------
+void ra3ApplyCrushDeceleration(Object *crusher, const Object *victim)
+{
+	if (!ra3GameObjectXsdOn() || crusher == nullptr || victim == nullptr || victim->isEffectivelyDead())
+		return;
+	if (!OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher))
+		return;
+	if (ra3ToppleKillOf(victim) != 0)
+		return;
+	if (!crusher->getTemplate()->getRA3DecelerateForAllCollides() && crusher->isKindOf(KINDOF_VEHICLE) &&
+	    !victim->isKindOf(KINDOF_VEHICLE) && !victim->isKindOf(KINDOF_INFANTRY))
+		return;
+	Real decelPct = -1.0f;
+	const char *crushOld = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
+	if (!(crushOld && crushOld[0] == '1'))
+	{
+		const std::vector<ThingTemplate::RA3ExtraCrushDelay> &extra = victim->getTemplate()->getRA3ExtraCrushDelays();
+		for (const ThingTemplate::RA3ExtraCrushDelay &e : extra)
+		{
+			if (e.filter.isEmpty())
+				continue;
+			static std::map<std::string, WeaponObjectFilter> s_decelFilters;
+			std::map<std::string, WeaponObjectFilter>::iterator it = s_decelFilters.find(e.filter.str());
+			if (it == s_decelFilters.end())
+			{
+				WeaponObjectFilter f;
+				f.parseString(e.filter.str());
+				it = s_decelFilters.emplace(e.filter.str(), f).first;
+			}
+			if (it->second.matches(crusher, victim))
+			{
+				decelPct = e.deceleratePct;
+				break;
+			}
+		}
+	}
+	if (decelPct < 0.0f)
+		decelPct = ra3CrusherXsdInfoOf(victim->getTemplate()).crushDecelPct;
+	if (decelPct <= 0.0f)
+		return;
+	PhysicsBehavior *phys = crusher->getPhysics();
+	const AIUpdateInterface *ai = crusher->getAI();
+	if (phys == nullptr || ai == nullptr || ai->getCurLocomotor() == nullptr)
+		return;
+	const BodyDamageType dmgState = crusher->getBodyModule() ? crusher->getBodyModule()->getDamageState() : BODY_PRISTINE;
+	const Real maxSpeed = ai->getCurLocomotor()->getMaxSpeedForCondition(dmgState);
+	const Real curSpeed = phys->getVelocityMagnitude();
+	const Real newSpeed = std::max(0.0f, curSpeed - maxSpeed * decelPct);
+	if (curSpeed > newSpeed)
+		phys->scrubVelocity2D(newSpeed);
+}
+
 Bool steeringReplacesPush(const Object *obj, Bool otherImmobile)
 {
 	return !otherImmobile && TheSteering != nullptr && TheSteering->isSteered(obj->getID());

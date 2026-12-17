@@ -17,22 +17,31 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3DrawScripts.h -- OpenCNC (Red Alert 3, 2026-10-29): the Lua of the draw modules' animation states.
+// RA3DrawScripts.h -- OpenCNC (Red Alert 3): the Lua of the draw modules' animation states (0x00582930).
 //
-// A Red Alert 3 draw module's AnimationState may have a <Script>: Lua the game runs when the drawable enters that state
-// (891 in the game's data). Before, RA3ModelDraw picked a few patterns out of the text (the sub-object calls anywhere in
-// it, `if Prev == "A" then CurDrawableSetTransitionAnimState("T") end` chains); now each script runs in a Lua state of
-// its own (RA3Lua: the sandbox and its limits), with the functions it calls:
+// A Red Alert 3 draw module's AnimationState may have a <Script>: Lua the game runs when the drawable enters that state.
+// All 20 callbacks registered by Drawable_registerLuaAPI (0x00582930) are provided:
+// - _ALERT(msg)
+// - GetFrame()
+// - CurDrawableModelcondition(name)
+// - CurDrawableObjectStatus(name)
+// - CurDrawableShowSubObject(name), CurDrawableHideSubObject(name)
+// - CurDrawableShowSubObjectPermanently(name), CurDrawableHideSubObjectPermanently(name)
+// - CurDrawableHideModule([tag]), CurDrawableShowModule([tag])
+// - CurDrawablePrevAnimationState()
+// - CurDrawablePrevAnimation()
+// - CurDrawablePrevAnimFraction()
+// - CurDrawableGetCurrentTargetDistance()
+// - CurDrawableGetCurrentTargetHeight()
+// - CurDrawableGetCurrentTargetBearing()
+// - CurDrawableSetTransitionAnimState(name) / CurDrawableTransitionAnimState(name)
+// - CurDrawableAllowToContinue()
+// - CurDrawablePlaySound(name)
+// - CurDrawableIsCurrentTargetKindof(kindName)
+// - GetClientRandomNumberReal(lo, hi)
+// And when a script returns a string (`return "AnimNickName"`), Result::animNickName receives it (0x0090D620).
 //
-// - CurDrawableShowSubObject(name), CurDrawableHideSubObject(name): a part of the model shown or hidden while in this
-//   state; CurDrawableShowSubObjectPermanently(name), CurDrawableHideSubObjectPermanently(name): for good;
-// - CurDrawablePrevAnimationState(): the StateName of the state before ("" none), as the data writes it;
-// - CurDrawableSetTransitionAnimState(name): the transition state (PARSE_TRANSITION) to play before this one;
-// - CurDrawablePlaySound(name): an audio event at the drawable.
-//
-// The script's globals stay between runs (they are the scripts' own: `Prev = CurDrawablePrevAnimationState()`). What
-// it asked for comes back in a Result, in the order it was asked, for the draw to do. Only the client runs them:
-// replays and CRCs do not depend on them. GGC_RA3_DRAW_SCRIPTS=1 logs each run and what it did.
+// Only the client runs them: replays and CRCs do not depend on them. GGC_RA3_DRAW_SCRIPTS=1 logs each run.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -41,6 +50,9 @@
 
 #include <string>
 #include <vector>
+
+class Drawable;
+class Object;
 
 //-------------------------------------------------------------------------------------------------
 class RA3DrawScripts
@@ -52,19 +64,36 @@ public:
 		bool show = false;
 		bool permanent = false;
 	};
+	struct ModuleToggle
+	{
+		std::string tag;        ///< empty: the current draw module itself
+		bool show = false;
+	};
+	struct Context
+	{
+		std::string prevState;
+		std::string prevAnim;
+		float prevAnimFraction = 0.0f;
+		const Drawable *drawable = nullptr;
+		const Object *object = nullptr;
+	};
 	/// what a run of a script asked for
 	struct Result
 	{
 		std::vector<SubObject> subObjects;     ///< in the order called
+		std::vector<ModuleToggle> modules;     ///< CurDrawableHideModule / CurDrawableShowModule
 		std::string transition;                ///< CurDrawableSetTransitionAnimState's (the last one); "" none
+		std::string animNickName;              ///< string returned by `return "nick"`, "" none (0x0090D620)
 		std::vector<std::string> sounds;       ///< CurDrawablePlaySound's
+		bool allowToContinue = false;          ///< CurDrawableAllowToContinue() (0x00555DD0)
 	};
 
 	/// a script's id (>= 1; the same text: the same id), compiled the first time; 0 when it is empty or does not compile
 	/// (the error logged once). chunkName names it in messages ("AlliedAntiAirVehicleTech1/0 FORMATION_PREVIEW")
 	static int compile(const std::string &source, const std::string &chunkName);
-	/// runs script `id` (prevState: what CurDrawablePrevAnimationState answers); FALSE when it failed (the error logged;
-	/// what it asked for before the error is in `out`)
+	/// runs script `id` with full Drawable/Object context; FALSE when it failed
+	static bool run(int id, const Context &ctx, Result &out);
+	/// backwards-compatible overload
 	static bool run(int id, const std::string &prevState, Result &out);
 	/// `GGC_RA3_DRAW_SCRIPTS=1`: each run logged
 	static bool logging();

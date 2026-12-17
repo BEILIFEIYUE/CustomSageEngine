@@ -299,6 +299,9 @@ const char* const ArmorSetFlags::s_bitNameList[] =
 	"SHRINK_EFFECT",
 	"IN_SPIDER_HOLE",
 	"SHIELDBODY_ENABLED",
+	"ALTERNATE_FORMATION",
+	"MOUNTED",
+	"UNBESIEGEABLE",
 
 	nullptr
 };

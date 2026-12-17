@@ -327,6 +327,27 @@ void tokenKinds(const Sage::TokenObject &o, const char *field, RA3Kinds &ra3, Ki
 					}
 }
 
+void tokenStatuses(const Sage::TokenObject &o, const char *field, RA3Statuses &ra3, ObjectStatusMaskType &engine)
+{
+	const std::vector<uint32_t> words = o.getFlags(field, Sage::ObjectStatusWords);
+	for (size_t w = 0; w < words.size(); ++w)
+		for (Int b = 0; b < 32; ++b)
+			if ((words[w] >> b) & 1)
+				for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
+					if (e->value == static_cast<Int>(w * 32 + b))
+					{
+						const Int idx = RA3WeaponStatuses::statusIndex(e->name);
+						if (idx >= 0)
+							ra3.index.push_back(idx);
+						else
+							ra3.unknown = TRUE;
+						const Int eb = ObjectStatusMaskType::getSingleBitFromName(e->name);
+						if (eb >= 0)
+							engine.set(eb);
+						break;
+					}
+}
+
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -517,6 +538,27 @@ void ObjectFilter::compile(const Sage::XmlView &filter)
 	namedBits(filter, "StatusBitFlagsExclude", m_statusExclude);
 	ra3StatusBits(filter, "StatusBitFlags", m_ra3Status);    // (rules 4, E132 12-01, AIK-3)
 	ra3StatusBits(filter, "StatusBitFlagsExclude", m_ra3StatusExclude);
+	for (uint32_t id : filter.ids("IncludeThing"))
+		if (const ThingTemplate *t = thingOf(id))
+			m_include.push_back(t);
+	for (uint32_t id : filter.ids("ExcludeThing"))
+		if (const ThingTemplate *t = thingOf(id))
+			m_exclude.push_back(t);
+}
+
+void ObjectFilter::compileToken(const Sage::TokenObject &filter)
+{
+	*this = ObjectFilter();
+	if (!filter.valid())
+		return;
+	m_set = TRUE;
+	m_rule = filter.getInt("Rule", 0);
+	const std::vector<uint32_t> rel = filter.getFlags("Relationship", 1);
+	m_relationships = rel.empty() ? 0 : static_cast<Int>(rel[0] & 0xF);
+	tokenKinds(filter, "Include", m_ra3Include, m_kindInclude);
+	tokenKinds(filter, "Exclude", m_ra3Exclude, m_kindExclude);
+	tokenStatuses(filter, "StatusBitFlags", m_ra3Status, m_status);
+	tokenStatuses(filter, "StatusBitFlagsExclude", m_ra3StatusExclude, m_statusExclude);
 	for (uint32_t id : filter.ids("IncludeThing"))
 		if (const ThingTemplate *t = thingOf(id))
 			m_include.push_back(t);
@@ -1509,6 +1551,9 @@ const SkAIInfo &skaiOf(const ThingTemplate *t)
 	s.outOfRangePenalty = info.getFloat("OutOfRangePenalty", 1.3f);
 	s.hasOverrideDps = info.has("ConquerMetricsOverrideDPS");
 	s.overrideDps = s.hasOverrideDps ? info.getFloat("ConquerMetricsOverrideDPS") : 0.0f;
+	s.dodgeSafetyDistance = info.getFloat("DodgeSafetyDistance", 300.0f);
+	tokenStatuses(info, "DodgingRequiredObjectStatus", s.dodgingReqStatus, s.dodgingReqEngineStatus);
+	s.dodgeWithUnits.compileToken(info.object("DodgeWithUnits"));
 	if (getenv("RA3_AI_ABILITIES") != nullptr)
 		fprintf(stderr, "[ra3abilities] %s: SkirmishAIInformation, OutOfRangePenalty %.2f, ConquerMetricsOverrideDPS %d %.2f\n",
 				t->getName().str(), s.outOfRangePenalty, (int)s.hasOverrideDps, s.overrideDps);

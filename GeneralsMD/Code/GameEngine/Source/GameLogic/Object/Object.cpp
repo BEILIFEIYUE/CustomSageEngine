@@ -4313,8 +4313,11 @@ Bool Object::isUsingAirborneLocomotor() const
 void Object::getHealthBoxPosition(Coord3D& pos) const
 {
 	pos = *getPosition();
-	// OpenCNC (R10.2): a Red Alert 3 object's over the highest of its shapes (the client's only)
-	pos.z += MAX(getGeometryInfo().getMaxHeightAbovePosition(), getTemplate()->getRA3HealthBoxHeight()) + 10;
+	// OpenCNC (R10.2 / 0x005277A0): a Red Alert 3 object's over the highest of its UsedForHealthBox shapes + HealthBoxHeightOffset
+	if (getTemplate()->getRA3HealthBoxHeight() >= 0.0f)
+		pos.z += getTemplate()->getRA3HealthBoxHeight();
+	else
+		pos.z += getGeometryInfo().getMaxHeightAbovePosition() + 10;
 	pos.add(m_healthBoxOffset);
 
 	// this needs to get moved to the mobspawnerupdate

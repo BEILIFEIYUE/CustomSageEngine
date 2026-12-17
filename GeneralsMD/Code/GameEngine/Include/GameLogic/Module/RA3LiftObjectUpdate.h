@@ -39,17 +39,36 @@
 #pragma once
 
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
+
+#include <vector>
+
+class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3LiftObjectUpdateModuleData : public UpdateModuleData
 {
 public:
+	struct ModelStateEntry
+	{
+		ModelConditionFlagType m_condition = MODELCONDITION_INVALID;
+		WeaponObjectFilter m_filter;
+	};
+	Int m_linkId = 0;                   ///< OpenCNC (RAU 0x006E9D70, +8 LiftObjectLinkID)
 	Real m_liftVelocity = 4.0f;         ///< per Red Alert 3 frame
 	Real m_maxElevation = 200.0f;
 	UnsignedInt m_maxTimeLifted = 240;  ///< frames
 	Real m_timeIncrement = 0.0f;        ///< (P2) frames (Real) each hold adds
+	Bool m_crusherModifiesVelocity = TRUE; ///< OpenCNC (RAU +72 CrusherModifiesVelocity)
+	Real m_maxStructureShakeVelocity = 0.0f; ///< OpenCNC (RAU +28 MaxStructureShakeVelocity)
+	const WeaponTemplate *m_airplaneCrashWeapon = nullptr; ///< OpenCNC (RAU +32 AirplaneCrashWeapon)
+	const WeaponTemplate *m_softLandingWeapon = nullptr;   ///< OpenCNC (RAU +36 SoftLandingWeapon)
+	Real m_shakeIntensity = 0.0f;       ///< OpenCNC (RAU +48 ShakeIntensity)
+	Real m_shakeRadius = -1.0f;         ///< OpenCNC (RAU +52 ShakeRadius)
+	std::vector<ModelStateEntry> m_modelStates; ///< OpenCNC (RAU +64 ModelStateObjectFilters)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
+	static void parseModelStateFilter(INI *ini, void *instance, void *store, const void *userData);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -64,16 +83,29 @@ public:
 
 	/// the object's lift module, if it has one
 	static RA3LiftObjectUpdate *of(const Object *obj);
+	/// the object's lift module matching LiftObjectLinkID (or first lift module if none matches)
+	static RA3LiftObjectUpdate *ofLink(const Object *obj, Int linkId);
 
 	/// takes hold of it (or keeps holding it) for that many frames more (the LiftObject effect)
 	void lift(Object *victim, UnsignedInt lifetime);
+	/// adds a victim from AddObjectsToLiftUpdateSpecialPower (multi-target list, held up to MaxTimeLifted)
+	void addAreaLifted(Object *victim);
+	/// detaches and returns all currently lifted objects (for FlingStoredObjectsSpecialPower)
+	void takeAllLifted(std::vector<ObjectID> &out);
 	ObjectID getLifted() const { return m_victim; }
+	Int getLinkId() const { return getRA3LiftObjectUpdateModuleData()->m_linkId; }
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
 
 private:
+	struct AreaLiftedEntry
+	{
+		ObjectID id = INVALID_ID;
+		UnsignedInt untilFrame = 0;
+	};
 	void letGo(Object *victim);
+	void applyModelStateForVictim(const Object *victim, Bool on);
 
 	ObjectID m_victim;
 	UnsignedInt m_until;        ///< it holds it till then
@@ -82,4 +114,5 @@ private:
 	Real m_fallSpeed;           ///< (2026-10-30) how fast that one falls (per logic frame)
 	Real m_holdLeft;            ///< (P2) the frames it is held still (TimeIncrement a hold)
 	UnsignedInt m_holds;        ///< (P2) the holds since it took it (the log)
+	std::vector<AreaLiftedEntry> m_areaVictims; ///< (Uprising 0x007D5FC0) multi-target Psychic Slam list
 };

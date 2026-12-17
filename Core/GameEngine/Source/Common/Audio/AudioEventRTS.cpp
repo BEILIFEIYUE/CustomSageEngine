@@ -236,6 +236,22 @@ AudioEventRTS::AudioEventRTS( const AudioEventRTS& right )
 	m_decayName						= right.m_decayName;
 	m_portionToPlayNext		= right.m_portionToPlayNext;
 	m_uninterruptible			= right.m_uninterruptible;
+	m_perFilePitchShift		= right.m_perFilePitchShift;
+	m_perFileVolumeShift	= right.m_perFileVolumeShift;
+	m_currentFileVolume		= right.m_currentFileVolume;
+	m_minRangeShift				= right.m_minRangeShift;
+	m_maxRangeShift				= right.m_maxRangeShift;
+	m_nonInterruptibleDurationMs = right.m_nonInterruptibleDurationMs;
+	m_useInitialDelayNext	= right.m_useInitialDelayNext;
+	m_hasSubsoundPitchLow	= right.m_hasSubsoundPitchLow;
+	m_subsoundPitchLow		= right.m_subsoundPitchLow;
+	m_hasSubsoundPitchHigh = right.m_hasSubsoundPitchHigh;
+	m_subsoundPitchHigh		= right.m_subsoundPitchHigh;
+	m_hasSubsoundVolumeShift = right.m_hasSubsoundVolumeShift;
+	m_subsoundVolumeShift	= right.m_subsoundVolumeShift;
+	m_hasSubsoundPlayPercent = right.m_hasSubsoundPlayPercent;
+	m_subsoundPlayPercent	= right.m_subsoundPlayPercent;
+	m_forceLoop						= right.m_forceLoop;
 
 	if( m_ownerType == OT_Positional || m_ownerType == OT_Dead )
 	{
@@ -277,6 +293,22 @@ AudioEventRTS& AudioEventRTS::operator=( const AudioEventRTS& right )
 	m_decayName						= right.m_decayName;
 	m_portionToPlayNext		= right.m_portionToPlayNext;
 	m_uninterruptible			= right.m_uninterruptible;
+	m_perFilePitchShift		= right.m_perFilePitchShift;
+	m_perFileVolumeShift	= right.m_perFileVolumeShift;
+	m_currentFileVolume		= right.m_currentFileVolume;
+	m_minRangeShift				= right.m_minRangeShift;
+	m_maxRangeShift				= right.m_maxRangeShift;
+	m_nonInterruptibleDurationMs = right.m_nonInterruptibleDurationMs;
+	m_useInitialDelayNext	= right.m_useInitialDelayNext;
+	m_hasSubsoundPitchLow	= right.m_hasSubsoundPitchLow;
+	m_subsoundPitchLow		= right.m_subsoundPitchLow;
+	m_hasSubsoundPitchHigh = right.m_hasSubsoundPitchHigh;
+	m_subsoundPitchHigh		= right.m_subsoundPitchHigh;
+	m_hasSubsoundVolumeShift = right.m_hasSubsoundVolumeShift;
+	m_subsoundVolumeShift	= right.m_subsoundVolumeShift;
+	m_hasSubsoundPlayPercent = right.m_hasSubsoundPlayPercent;
+	m_subsoundPlayPercent	= right.m_subsoundPlayPercent;
+	m_forceLoop						= right.m_forceLoop;
 
 	if( m_ownerType == OT_Positional || m_ownerType == OT_Dead )
 	{
@@ -310,6 +342,67 @@ void AudioEventRTS::setEventName( AsciiString name )
 	m_eventName = name;
 }
 
+namespace
+{
+Int pickWeightedSoundIndex(size_t count, const std::vector<UnsignedInt> &weights, Int avoidIdx)
+{
+	if (count == 0)
+		return 0;
+	if (count == 1)
+		return 0;
+	UnsignedInt total = 0;
+	size_t positiveCount = 0;
+	for (size_t i = 0; i < count; ++i)
+	{
+		const UnsignedInt w = i < weights.size() ? weights[i] : 1000u;
+		if (w > 0)
+			++positiveCount;
+		if (static_cast<Int>(i) != avoidIdx)
+			total += w;
+	}
+	if (total == 0)
+	{
+		// Fallback if only avoidIdx had positive weight or all weights are 0
+		for (size_t i = 0; i < count; ++i)
+			total += (i < weights.size() ? weights[i] : 1000u);
+		if (total == 0)
+		{
+			Int which = GameAudioRandomValue(0, static_cast<Int>(count) - 1);
+			if (which == avoidIdx && count > 1)
+				which = (which + 1) % static_cast<Int>(count);
+			return which;
+		}
+		UnsignedInt roll = static_cast<UnsignedInt>(GameAudioRandomValue(0, static_cast<Int>(total) - 1));
+		for (size_t i = 0; i < count; ++i)
+		{
+			const UnsignedInt w = i < weights.size() ? weights[i] : 1000u;
+			if (roll < w)
+				return static_cast<Int>(i);
+			roll -= w;
+		}
+		return 0;
+	}
+	const Int actualAvoid = positiveCount > 1 ? avoidIdx : -1;
+	if (actualAvoid < 0)
+	{
+		total = 0;
+		for (size_t i = 0; i < count; ++i)
+			total += (i < weights.size() ? weights[i] : 1000u);
+	}
+	UnsignedInt roll = static_cast<UnsignedInt>(GameAudioRandomValue(0, static_cast<Int>(total) - 1));
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (static_cast<Int>(i) == actualAvoid)
+			continue;
+		const UnsignedInt w = i < weights.size() ? weights[i] : 1000u;
+		if (roll < w)
+			return static_cast<Int>(i);
+		roll -= w;
+	}
+	return 0;
+}
+} // namespace
+
 //-------------------------------------------------------------------------------------------------
 void AudioEventRTS::generateFilename()
 {
@@ -320,11 +413,19 @@ void AudioEventRTS::generateFilename()
 		return;
 	}
 
+	m_perFilePitchShift = (m_eventInfo->m_perFilePitchShiftMin != 1.0f || m_eventInfo->m_perFilePitchShiftMax != 1.0f)
+		? GameAudioRandomValueReal(m_eventInfo->m_perFilePitchShiftMin, m_eventInfo->m_perFilePitchShiftMax)
+		: 1.0f;
+	m_perFileVolumeShift = (m_eventInfo->m_perFileVolumeShift != 0.0f)
+		? GameAudioRandomValueReal(1.0f + m_eventInfo->m_perFileVolumeShift, 1.0f)
+		: 1.0f;
+
 	m_filenameToLoad = generateFilenamePrefix(m_eventInfo->m_soundType, false);
 
 	Int which = 0;
 
 	if (m_eventInfo->m_soundType == AT_Music || m_eventInfo->m_soundType == AT_Streaming) {
+		m_currentFileVolume = 1.0f;
 		m_filenameToLoad.concat(m_eventInfo->m_filename);
 		adjustForLocalization(m_filenameToLoad);
 		return;
@@ -334,21 +435,24 @@ void AudioEventRTS::generateFilename()
 			return;
 		}
 
-
-
 		if (BitIsSet(m_eventInfo->m_control, AC_RANDOM))
 		{
 			if (m_isLogicalAudio)
 			{
 				which = GameLogicRandomValueUnchanged(0, m_eventInfo->m_sounds.size() - 1);
+				if (which == m_playingAudioIndex && m_eventInfo->m_sounds.size() > 2)
+					which = ( which + 1 ) % m_eventInfo->m_sounds.size();
+			}
+			else if (!m_eventInfo->m_soundsWeights.empty())
+			{
+				which = pickWeightedSoundIndex(m_eventInfo->m_sounds.size(), m_eventInfo->m_soundsWeights, m_playingAudioIndex);
 			}
 			else
 			{
 				which = GameAudioRandomValue(0, m_eventInfo->m_sounds.size() - 1);
+				if (which == m_playingAudioIndex && m_eventInfo->m_sounds.size() > 1)
+					which = ( which + 1 ) % m_eventInfo->m_sounds.size();
 			}
-
-			if (which == m_playingAudioIndex && m_eventInfo->m_sounds.size() > 2)
-				which = ( which + 1 ) % m_eventInfo->m_sounds.size();
 
 			m_playingAudioIndex = which;//caching random choice to compare next call
 
@@ -359,13 +463,25 @@ void AudioEventRTS::generateFilename()
 
 	}
 
+	m_currentFileVolume = (which >= 0 && static_cast<size_t>(which) < m_eventInfo->m_soundsVolumes.size())
+		? m_eventInfo->m_soundsVolumes[static_cast<size_t>(which)]
+		: 1.0f;
+
 	m_filenameToLoad.concat(m_eventInfo->m_sounds[which]);
 	m_filenameToLoad.concat(generateFilenameExtension(m_eventInfo->m_soundType));
 	adjustForLocalization(m_filenameToLoad);
 
 	// Note: Also generate Delay when generating a filename, cause
-	// we want delay to apply between every loop of a sound.
-	m_delay = GameAudioRandomValueReal(m_eventInfo->m_delayMin, m_eventInfo->m_delayMax);
+	// we want delay to apply between every loop of a sound (on the very first start,
+	// InitialDelay wins if specified).
+	if (m_useInitialDelayNext)
+	{
+		m_useInitialDelayNext = FALSE;
+	}
+	else
+	{
+		m_delay = GameAudioRandomValueReal(m_eventInfo->m_delayMin, m_eventInfo->m_delayMax);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -377,9 +493,38 @@ AsciiString AudioEventRTS::getFilename()
 //-------------------------------------------------------------------------------------------------
 void AudioEventRTS::generatePlayInfo()
 {
-	m_pitchShift = GameAudioRandomValueReal(m_eventInfo->m_pitchShiftMin, m_eventInfo->m_pitchShiftMax);
-	m_volumeShift = GameAudioRandomValueReal(1.0f + m_eventInfo->m_volumeShift, 1.0f);	// volume shifts are between 0 and 1
-	m_loopCount = m_eventInfo->m_loopCount;
+	Real pitchLow = m_hasSubsoundPitchLow ? m_subsoundPitchLow : m_eventInfo->m_pitchShiftMin;
+	Real pitchHigh = m_hasSubsoundPitchHigh ? m_subsoundPitchHigh : m_eventInfo->m_pitchShiftMax;
+	if (pitchLow > pitchHigh)
+	{
+		const Real tmp = pitchLow;
+		pitchLow = pitchHigh;
+		pitchHigh = tmp;
+	}
+	m_pitchShift = GameAudioRandomValueReal(pitchLow, pitchHigh);
+	const Real volShift = m_hasSubsoundVolumeShift ? m_subsoundVolumeShift : m_eventInfo->m_volumeShift;
+	m_volumeShift = GameAudioRandomValueReal(1.0f + volShift, 1.0f);	// volume shifts are between 0 and 1
+	m_loopCount = m_forceLoop ? 0 : m_eventInfo->m_loopCount;
+	if (m_eventInfo->m_hasInitialDelay)
+	{
+		m_delay = GameAudioRandomValueReal(m_eventInfo->m_initialDelayMin, m_eventInfo->m_initialDelayMax);
+		m_useInitialDelayNext = TRUE;
+	}
+	else
+	{
+		m_useInitialDelayNext = FALSE;
+	}
+	m_minRangeShift = (m_eventInfo->m_minRangeShiftMin != 0.0f || m_eventInfo->m_minRangeShiftMax != 0.0f)
+		? GameAudioRandomValueReal(m_eventInfo->m_minRangeShiftMin, m_eventInfo->m_minRangeShiftMax)
+		: 0.0f;
+	m_maxRangeShift = (m_eventInfo->m_maxRangeShiftMin != 0.0f || m_eventInfo->m_maxRangeShiftMax != 0.0f)
+		? GameAudioRandomValueReal(m_eventInfo->m_maxRangeShiftMin, m_eventInfo->m_maxRangeShiftMax)
+		: 0.0f;
+	m_nonInterruptibleDurationMs = (m_eventInfo->m_nonInterruptibleTimeMinMs > 0.0f || m_eventInfo->m_nonInterruptibleTimeMaxMs > 0.0f)
+		? GameAudioRandomValueReal(m_eventInfo->m_nonInterruptibleTimeMinMs, m_eventInfo->m_nonInterruptibleTimeMaxMs)
+		: 0.0f;
+	if (BitIsSet(m_eventInfo->m_control, AC_FADE_ON_START))
+		m_shouldFade = TRUE;
 
 	m_portionToPlayNext = PP_Attack;
 	Int attackSize = m_eventInfo->m_attackSounds.size();
@@ -389,6 +534,8 @@ void AudioEventRTS::generatePlayInfo()
 		Int attackToPlay;
 		if (m_isLogicalAudio) {
 			attackToPlay = GameLogicRandomValueUnchanged(0, attackSize - 1);
+		} else if (!m_eventInfo->m_attackWeights.empty()) {
+			attackToPlay = pickWeightedSoundIndex(static_cast<size_t>(attackSize), m_eventInfo->m_attackWeights, -1);
 		} else {
 			attackToPlay = GameAudioRandomValue(0, attackSize - 1);
 		}
@@ -407,6 +554,8 @@ void AudioEventRTS::generatePlayInfo()
 		Int decayToPlay;
 		if (m_isLogicalAudio) {
 			decayToPlay = GameLogicRandomValueUnchanged(0, decaySize - 1);
+		} else if (!m_eventInfo->m_decayWeights.empty()) {
+			decayToPlay = pickWeightedSoundIndex(static_cast<size_t>(decaySize), m_eventInfo->m_decayWeights, -1);
 		} else {
 			decayToPlay = GameAudioRandomValue(0, decaySize - 1);
 		}
@@ -422,13 +571,95 @@ void AudioEventRTS::generatePlayInfo()
 //-------------------------------------------------------------------------------------------------
 Real AudioEventRTS::getPitchShift() const
 {
-	return m_pitchShift;
+	Real pitch = m_pitchShift * m_perFilePitchShift;
+	if (m_eventInfo && m_eventInfo->m_shrunkenPitchModifier != 1.0f && isOwnerShrunken())
+		pitch *= m_eventInfo->m_shrunkenPitchModifier;
+	return pitch;
 }
 
 //-------------------------------------------------------------------------------------------------
 Real AudioEventRTS::getVolumeShift() const
 {
-	return m_volumeShift;
+	Real vol = m_volumeShift * m_perFileVolumeShift * m_currentFileVolume;
+	if (m_eventInfo && m_eventInfo->m_shrunkenVolumeModifier != 1.0f && isOwnerShrunken())
+		vol *= m_eventInfo->m_shrunkenVolumeModifier;
+	return vol;
+}
+
+//-------------------------------------------------------------------------------------------------
+void AudioEventRTS::applySubsoundOverrides( const MultisoundSubsoundEntry &entry, Bool parentLoops )
+{
+	if (entry.m_hasVolume)
+		m_volume = entry.m_volume;
+	if (entry.m_hasPitchShiftLow)
+	{
+		m_hasSubsoundPitchLow = TRUE;
+		m_subsoundPitchLow = entry.m_pitchShiftLow;
+	}
+	if (entry.m_hasPitchShiftHigh)
+	{
+		m_hasSubsoundPitchHigh = TRUE;
+		m_subsoundPitchHigh = entry.m_pitchShiftHigh;
+	}
+	if (entry.m_hasVolumeShift)
+	{
+		m_hasSubsoundVolumeShift = TRUE;
+		m_subsoundVolumeShift = entry.m_volumeShift;
+	}
+	if (entry.m_hasPlayPercent)
+	{
+		m_hasSubsoundPlayPercent = TRUE;
+		m_subsoundPlayPercent = entry.m_playPercent;
+	}
+	if (parentLoops)
+		m_forceLoop = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real AudioEventRTS::getEffectivePlayPercent() const
+{
+	if (m_hasSubsoundPlayPercent)
+		return m_subsoundPlayPercent;
+	return m_eventInfo ? m_eventInfo->m_playPercent : 1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool AudioEventRTS::isOwnerShrunken() const
+{
+	static const Int shrinkBit = ModelConditionFlags::getSingleBitFromName("SHRINK_EFFECT");
+	if (shrinkBit < 0)
+		return FALSE;
+	const Drawable *draw = nullptr;
+	if (m_ownerType == OT_Object && TheGameLogic)
+	{
+		if (const Object *obj = TheGameLogic->findObjectByID(m_objectID))
+			draw = obj->getDrawable();
+	}
+	else if (m_ownerType == OT_Drawable && TheGameClient)
+	{
+		draw = TheGameClient->findDrawableByID(m_drawableID);
+	}
+	if (draw && draw->getModelConditionFlags().test(static_cast<ModelConditionFlagType>(shrinkBit)))
+		return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real AudioEventRTS::getEffectiveMinDistance() const
+{
+	if (!m_eventInfo)
+		return 0.0f;
+	const Real d = m_eventInfo->m_minDistance + m_minRangeShift;
+	return d > 0.0f ? d : 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real AudioEventRTS::getEffectiveMaxDistance() const
+{
+	if (!m_eventInfo)
+		return 0.0f;
+	const Real d = m_eventInfo->m_maxDistance + m_maxRangeShift;
+	return d > 0.0f ? d : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------

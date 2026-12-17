@@ -434,9 +434,13 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_instance.Make_Identity();
 	m_instanceIsIdentity = true;
 
-	//Real scaleFuzziness = thingTemplate->getInstanceScaleFuzziness();
-	//Real fuzzyScale = ( 1.0f + GameClientRandomValueReal( -scaleFuzziness, scaleFuzziness ));
-	m_instanceScale = thingTemplate->getAssetScale();// * fuzzyScale;
+	m_instanceScale = thingTemplate->getAssetScale();
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		const Real scaleFuzziness = thingTemplate->getInstanceScaleFuzziness();
+		if (scaleFuzziness > 0.0f)
+			m_instanceScale *= (1.0f + GameClientRandomValueReal(-scaleFuzziness, scaleFuzziness));
+	}
 
 	// initially not bound to an object
 	m_object = nullptr;

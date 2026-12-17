@@ -26,9 +26,13 @@
 
 #include "Common/AudioEventInfo.h"
 #include "Common/AudioHandleSpecialValues.h"
+#include "Common/AudioRandomValue.h"
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
+#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
@@ -69,18 +73,48 @@ void parseOverride(INI *ini, void *instance, void * /*store*/, const void * /*us
 {
 	RA3SoundSelectorClientUpdateModuleData *self = (RA3SoundSelectorClientUpdateModuleData *)instance;
 	RA3SoundSelectorClientUpdateModuleData::Override o;
-	ModelConditionFlags *into = &o.required;
+	enum Section { SEC_REQ_MC, SEC_EXC_MC, SEC_REQ_UP, SEC_EXC_UP };
+	Section sec = SEC_REQ_MC;
 	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
 	{
 		if (strcmp(token, "Required:") == 0)
-			into = &o.required;
+			sec = SEC_REQ_MC;
 		else if (strcmp(token, "Excluded:") == 0)
-			into = &o.excluded;
+			sec = SEC_EXC_MC;
+		else if (strcmp(token, "ReqUpgrade:") == 0)
+			sec = SEC_REQ_UP;
+		else if (strcmp(token, "ExcUpgrade:") == 0)
+			sec = SEC_EXC_UP;
+		else if (strcmp(token, "Chance:") == 0)
+		{
+			if (const char *v = ini->getNextTokenOrNull())
+			{
+				o.chance = (Real)atof(v);
+				o.hasChance = TRUE;
+			}
+		}
+		else if (strcmp(token, "Reroll:") == 0)
+		{
+			if (const char *v = ini->getNextTokenOrNull())
+				o.rerollEveryFrame = atoi(v) != 0 ? TRUE : FALSE;
+		}
+		else if (strcmp(token, "Priority:") == 0)
+		{
+			if (const char *v = ini->getNextTokenOrNull())
+			{
+				o.voicePriorityOverride = atoi(v);
+				o.hasVoicePriority = TRUE;
+			}
+		}
+		else if (sec == SEC_REQ_UP)
+			o.reqUpgrades.push_back(AsciiString(token));
+		else if (sec == SEC_EXC_UP)
+			o.excUpgrades.push_back(AsciiString(token));
 		else
 		{
 			const Int bit = ModelConditionFlags::getSingleBitFromName(token);
 			if (bit >= 0)
-				into->set((ModelConditionFlagType)bit);
+				(sec == SEC_EXC_MC ? o.excluded : o.required).set((ModelConditionFlagType)bit);
 		}
 	}
 	self->m_overrides.push_back(o);
@@ -98,20 +132,148 @@ void parseOverrideSound(INI *ini, void *instance, void * /*store*/, const void *
 	self->m_overrides.back().sounds[AsciiString(kind)] = sound;
 }
 
-/// an audio event's parts (Red Alert 3's Multisound: its subsounds; else itself) and whether each loops
-void partsOf(const AsciiString &name, std::vector<std::pair<AsciiString, Bool> > &out, Int depth = 0)
+void parseOverrideEva(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
 {
+	RA3SoundSelectorClientUpdateModuleData *self = (RA3SoundSelectorClientUpdateModuleData *)instance;
+	if (self->m_overrides.empty())
+		throw INI_INVALID_DATA;
+	const char *kind = ini->getNextToken();
+	const char *event = ini->getNextToken();
+	self->m_overrides.back().evaEvents[AsciiString(kind)] =
+		(event && strcmp(event, "NoEva") != 0) ? AsciiString(event) : AsciiString::TheEmptyString;
+}
+
+Bool objectHasSelectorUpgrade(const Object *obj, const AsciiString &upName)
+{
+	if (!obj || !TheUpgradeCenter || upName.isEmpty())
+		return FALSE;
+	const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(upName);
+	if (!ut)
+		return FALSE;
+	if (obj->hasUpgrade(ut))
+		return TRUE;
+	const Player *p = obj->getControllingPlayer();
+	return p && p->hasUpgradeComplete(ut) ? TRUE : FALSE;
+}
+
+Bool overrideMatchesObject(const Object *obj, const ModelConditionFlags &now,
+                           const RA3SoundSelectorClientUpdate *inst, size_t idx,
+                           const RA3SoundSelectorClientUpdateModuleData::Override &o)
+{
+	if (!now.testSetAndClear(o.required, o.excluded))
+		return FALSE;
+	for (size_t u = 0; u < o.reqUpgrades.size(); ++u)
+		if (!objectHasSelectorUpgrade(obj, o.reqUpgrades[u]))
+			return FALSE;
+	for (size_t u = 0; u < o.excUpgrades.size(); ++u)
+		if (objectHasSelectorUpgrade(obj, o.excUpgrades[u]))
+			return FALSE;
+	if (o.hasChance && inst && !inst->checkOverrideRoll(idx, o))
+		return FALSE;
+	return TRUE;
+}
+
+/// an audio event's parts (Red Alert 3's Multisound: its subsounds, honoring PLAY_ONE, LOOP & per-subsound overrides; else itself)
+void expandSoundParts(const AudioEventRTS &base, std::vector<std::pair<AudioEventRTS, Bool> > &out, Int depth = 0)
+{
+	const AsciiString &name = base.getEventName();
 	const AudioEventInfo *info = TheAudio ? TheAudio->findAudioEventInfo(name) : nullptr;
 	if (!info)
 		return;
+	base.setAudioEventInfo(info);
+	const Real playPct = base.getEffectivePlayPercent();
+	if (!base.getIsLogicalAudio() && playPct < 1.0f &&
+	    (playPct <= 0.0f || GameAudioRandomValueReal(0.0f, 0.9999f) >= playPct))
+		return;
+
+	if (!info->m_subsoundEntries.empty() && depth < 4)
+	{
+		const Bool parentLoops = (BitIsSet(info->m_control, AC_LOOP) || base.isForcedLoop()) ? TRUE : FALSE;
+		if (BitIsSet(info->m_control, AC_PLAY_ONE))
+		{
+			const size_t n = info->m_subsoundEntries.size();
+			Int picked = 0;
+			if (n > 1)
+			{
+				UnsignedInt total = 0;
+				size_t posCount = 0;
+				for (size_t i = 0; i < n; ++i)
+				{
+					const UnsignedInt w = info->m_subsoundEntries[i].m_weight;
+					if (w > 0)
+						++posCount;
+					if (static_cast<Int>(i) != info->m_lastMultisoundIndex)
+						total += w;
+				}
+				const Int avoid = (posCount > 1 && total > 0) ? info->m_lastMultisoundIndex : -1;
+				if (avoid < 0)
+				{
+					total = 0;
+					for (size_t i = 0; i < n; ++i)
+						total += info->m_subsoundEntries[i].m_weight;
+				}
+				if (total > 0)
+				{
+					UnsignedInt roll = static_cast<UnsignedInt>(GameAudioRandomValue(0, static_cast<Int>(total) - 1));
+					for (size_t i = 0; i < n; ++i)
+					{
+						if (static_cast<Int>(i) == avoid)
+							continue;
+						const UnsignedInt w = info->m_subsoundEntries[i].m_weight;
+						if (roll < w)
+						{
+							picked = static_cast<Int>(i);
+							break;
+						}
+						roll -= w;
+					}
+				}
+				else
+				{
+					picked = GameAudioRandomValue(0, static_cast<Int>(n) - 1);
+					if (picked == info->m_lastMultisoundIndex)
+						picked = (picked + 1) % static_cast<Int>(n);
+				}
+			}
+			info->m_lastMultisoundIndex = picked;
+			const MultisoundSubsoundEntry &entry = info->m_subsoundEntries[static_cast<size_t>(picked)];
+			if (entry.m_name != name)
+			{
+				AudioEventRTS part(base);
+				part.setEventName(entry.m_name);
+				part.setAudioEventInfo(nullptr);
+				part.applySubsoundOverrides(entry, parentLoops);
+				expandSoundParts(part, out, depth + 1);
+			}
+			return;
+		}
+		for (size_t i = 0; i < info->m_subsoundEntries.size(); ++i)
+		{
+			const MultisoundSubsoundEntry &entry = info->m_subsoundEntries[i];
+			if (entry.m_name == name)
+				continue;
+			AudioEventRTS part(base);
+			part.setEventName(entry.m_name);
+			part.setAudioEventInfo(nullptr);
+			part.applySubsoundOverrides(entry, parentLoops);
+			expandSoundParts(part, out, depth + 1);
+		}
+		return;
+	}
 	if (!info->m_subsounds.empty() && depth < 4)
 	{
 		for (size_t i = 0; i < info->m_subsounds.size(); ++i)
 			if (info->m_subsounds[i] != name)
-				partsOf(info->m_subsounds[i], out, depth + 1);
+			{
+				AudioEventRTS part(base);
+				part.setEventName(info->m_subsounds[i]);
+				part.setAudioEventInfo(nullptr);
+				expandSoundParts(part, out, depth + 1);
+			}
 		return;
 	}
-	out.push_back(std::make_pair(name, BitIsSet(info->m_control, AC_LOOP) ? TRUE : FALSE));
+	const Bool loops = (BitIsSet(info->m_control, AC_LOOP) || base.isForcedLoop()) ? TRUE : FALSE;
+	out.push_back(std::make_pair(base, loops));
 }
 } // namespace
 
@@ -120,14 +282,11 @@ void RA3PlaySoundParts(const AudioEventRTS &sound, std::vector<AudioHandle> *loo
 {
 	if (!TheAudio || sound.getEventName().isEmpty())
 		return;
-	std::vector<std::pair<AsciiString, Bool> > parts;
-	partsOf(sound.getEventName(), parts);
+	std::vector<std::pair<AudioEventRTS, Bool> > parts;
+	expandSoundParts(sound, parts);
 	for (size_t i = 0; i < parts.size(); ++i)
 	{
-		AudioEventRTS part(sound);
-		part.setEventName(parts[i].first);
-		part.setAudioEventInfo(nullptr);
-		const AudioHandle h = TheAudio->addAudioEvent(&part);
+		const AudioHandle h = TheAudio->addAudioEvent(&parts[i].first);
 		if (loops && parts[i].second && h >= AHSV_FirstHandle)
 			loops->push_back(h);
 	}
@@ -226,6 +385,7 @@ void RA3SoundSelectorClientUpdateModuleData::buildFieldParse(MultiIniFieldParse 
 	static const FieldParse dataFieldParse[] = {
 		{"Override", parseOverride, nullptr, 0},
 		{"Sound", parseOverrideSound, nullptr, 0},
+		{"Eva", parseOverrideEva, nullptr, 0},
 		{nullptr, nullptr, nullptr, 0}};
 	p.add(dataFieldParse);
 }
@@ -242,6 +402,31 @@ RA3SoundSelectorClientUpdate::~RA3SoundSelectorClientUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3SoundSelectorClientUpdate::checkOverrideRoll(size_t idx, const RA3SoundSelectorClientUpdateModuleData::Override &o) const
+{
+	if (!o.hasChance)
+		return TRUE;
+	if (o.chance <= 0.0f)
+		return FALSE;
+	if (o.chance >= 1.0f)
+		return TRUE;
+	if (o.rerollEveryFrame)
+		return GameClientRandomValueReal(0.0f, 1.0f) <= o.chance ? TRUE : FALSE;
+	if (m_initialRolls.size() <= idx)
+	{
+		const size_t oldSize = m_initialRolls.size();
+		m_initialRolls.resize(idx + 1, -1.0f);
+		for (size_t k = oldSize; k <= idx; ++k)
+			m_initialRolls[k] = GameClientRandomValueReal(0.0f, 1.0f);
+	}
+	else if (m_initialRolls[idx] < 0.0f)
+	{
+		m_initialRolls[idx] = GameClientRandomValueReal(0.0f, 1.0f);
+	}
+	return m_initialRolls[idx] <= o.chance ? TRUE : FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 const AudioEventRTS *RA3SoundSelectorClientUpdate::find(const Object *obj, const AsciiString &kind)
 {
 	if (!obj || kind.isEmpty())
@@ -254,12 +439,12 @@ const AudioEventRTS *RA3SoundSelectorClientUpdate::find(const Object *obj, const
 		{
 			if ((*m)->getModuleNameKey() != key)
 				continue;
-			const RA3SoundSelectorClientUpdateModuleData *d =
-				static_cast<const RA3SoundSelectorClientUpdate *>(*m)->getRA3SoundSelectorClientUpdateModuleData();
+			const RA3SoundSelectorClientUpdate *inst = static_cast<const RA3SoundSelectorClientUpdate *>(*m);
+			const RA3SoundSelectorClientUpdateModuleData *d = inst->getRA3SoundSelectorClientUpdateModuleData();
 			for (size_t i = 0; i < d->m_overrides.size(); ++i)
 			{
 				const RA3SoundSelectorClientUpdateModuleData::Override &o = d->m_overrides[i];
-				if (!now.testSetAndClear(o.required, o.excluded))
+				if (!overrideMatchesObject(obj, now, inst, i, o))
 					continue;
 				std::map<AsciiString, AudioEventRTS>::const_iterator it = o.sounds.find(kind);
 				if (it != o.sounds.end())
@@ -269,6 +454,66 @@ const AudioEventRTS *RA3SoundSelectorClientUpdate::find(const Object *obj, const
 	}
 	const AudioEventRTS *own = obj->getTemplate()->getPerUnitSound(kind);
 	return own && !own->getEventName().isEmpty() ? own : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SoundSelectorClientUpdate::findEva(const Object *obj, const char *type, AsciiString &outEvent)
+{
+	if (!obj || !type || !*type)
+		return FALSE;
+	const Drawable *draw = obj->getDrawable();
+	if (!draw)
+		return FALSE;
+	static const NameKeyType key = NAMEKEY("RA3SoundSelectorClientUpdate");
+	const ModelConditionFlags &now = draw->getModelConditionFlags();
+	const AsciiString kind(type);
+	for (ClientUpdateModule const **m = draw->getClientUpdateModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		const RA3SoundSelectorClientUpdate *inst = static_cast<const RA3SoundSelectorClientUpdate *>(*m);
+		const RA3SoundSelectorClientUpdateModuleData *d = inst->getRA3SoundSelectorClientUpdateModuleData();
+		for (size_t i = 0; i < d->m_overrides.size(); ++i)
+		{
+			const RA3SoundSelectorClientUpdateModuleData::Override &o = d->m_overrides[i];
+			if (o.evaEvents.empty() || !overrideMatchesObject(obj, now, inst, i, o))
+				continue;
+			std::map<AsciiString, AsciiString>::const_iterator it = o.evaEvents.find(kind);
+			if (it != o.evaEvents.end())
+			{
+				outEvent = it->second;
+				return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3SoundSelectorClientUpdate::voicePriorityOf(const Object *obj, Int basePriority)
+{
+	if (!obj)
+		return basePriority;
+	if (const Drawable *draw = obj->getDrawable())
+	{
+		static const NameKeyType key = NAMEKEY("RA3SoundSelectorClientUpdate");
+		const ModelConditionFlags &now = draw->getModelConditionFlags();
+		for (ClientUpdateModule const **m = draw->getClientUpdateModules(); m && *m; ++m)
+		{
+			if ((*m)->getModuleNameKey() != key)
+				continue;
+			const RA3SoundSelectorClientUpdate *inst = static_cast<const RA3SoundSelectorClientUpdate *>(*m);
+			const RA3SoundSelectorClientUpdateModuleData *d = inst->getRA3SoundSelectorClientUpdateModuleData();
+			for (size_t i = 0; i < d->m_overrides.size(); ++i)
+			{
+				const RA3SoundSelectorClientUpdateModuleData::Override &o = d->m_overrides[i];
+				if (!o.hasVoicePriority || !overrideMatchesObject(obj, now, inst, i, o))
+					continue;
+				return o.voicePriorityOverride;
+			}
+		}
+	}
+	return basePriority;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -48,6 +48,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (E128 12-01, NBM-15): Pathfinder::ra3Rules4Game
 
@@ -171,6 +172,17 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 						if (!t->isEffectivelyDead() && t->getTemplate()->isAnyKindOf(d->m_ra3FocusFireKindOf))
 							focus = t;
 			}
+		}
+		Coord3D groundPos;
+		if (d->m_ra3FireAtGround && TheTerrainLogic)
+		{
+			groundPos = *at;
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater(groundPos.x, groundPos.y, &waterZ))
+				groundPos.z = waterZ;
+			else
+				groundPos.z = TheTerrainLogic->getGroundHeight(groundPos.x, groundPos.y);
+			at = &groundPos;
 		}
 		// (GGC_RA3_EFFECTS=1: each in the log)
 		static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';

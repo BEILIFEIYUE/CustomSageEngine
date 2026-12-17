@@ -509,7 +509,15 @@ void SpecialPowerModule::startPowerRecharge()
 	{
 		if (!player)
 			return;
-		const Int frames = ra3ReloadFrames();
+		Int frames = ra3ReloadFrames();
+		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount())
+		{
+			Real scale = player->isRA3RedAlert() ? player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME) : 1.0f;
+			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+				scale *= pool->multiplier(RA3AttributeModifierPool::RECHARGE_TIME);
+			if (scale != 1.0f)
+				frames = (Int)(scale * (Real)frames);
+		}
 		const UnsignedInt reload = (UnsignedInt)( frames > 1 ? frames : 1 );
 		player->expressSpecialPowerReadyFrame( modData->m_specialPowerTemplate, TheGameLogic->getFrame() + reload );
 		m_ra3ChargeFrames = reload != modData->m_specialPowerTemplate->getReloadTime() ? reload : 0;
@@ -684,7 +692,7 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 		{
 			const Bool turnOld = GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
 			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
-			                   getObject(), nullptr);
+			                   getObject(), nullptr, nullptr);
 		}
 
 	// OpenCNC (Red Alert 3, R5.9): what it costs (the spy's bribe)
@@ -997,8 +1005,27 @@ void SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 	// get module data
 	const SpecialPowerModuleData *modData = getSpecialPowerModuleData();
 
-	// play our initiate sound if we have one
+	// play our initiate sound (or situational RA3 named voice, e.g. WhileUnderAttack) if we have one
 	AudioEventRTS audioEvent = *modData->m_specialPowerTemplate->getInitiateSound();
+	if (TheGlobalData->m_ra3Only)
+	{
+		const SpecialPowerTemplate *spt = modData->m_specialPowerTemplate;
+		const BodyModuleInterface *body = getObject()->getBodyModule();
+		const UnsignedInt *lastDmg = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+		const Bool underAttack = lastDmg != nullptr && *lastDmg != 0 && *lastDmg != 0xFFFFFFFFu &&
+			TheGameLogic->getFrame() <= *lastDmg + (UnsignedInt)(LOGICFRAMES_PER_SECOND * 5);
+		UnsignedInt vh = underAttack ? spt->getRA3VoiceHash(2) : 0u;
+		if (!vh)
+			vh = spt->getRA3VoiceHash(0);
+		if (vh != 0u)
+		{
+			char key[24];
+			snprintf(key, sizeof(key), "Named%08x", (unsigned)vh);
+			const AudioEventRTS *named = getObject()->getTemplate()->getPerUnitSound(AsciiString(key));
+			if (named != nullptr && !named->getEventName().isEmpty())
+				audioEvent = *named;
+		}
+	}
 	audioEvent.setObjectID(getObject()->getID());
 	TheAudio->addAudioEvent( &audioEvent );
 
@@ -1212,7 +1239,15 @@ Bool SpecialPowerModule::ra3SharedSyncOnCreation()
 	Player *player = getObject()->getControllingPlayer();
 	if( player != nullptr && !player->ra3HasSharedPowerTimer( sp ) )
 	{
-		const Int frames = ra3ReloadFrames();
+		Int frames = ra3ReloadFrames();
+		if( sp->ra3RespectRechargeDiscount() )
+		{
+			Real scale = player->isRA3RedAlert() ? player->getRA3RedAlertModifier( RA3AttributeModifierPool::RECHARGE_TIME ) : 1.0f;
+			if( const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( getObject() ) )
+				scale *= pool->multiplier( RA3AttributeModifierPool::RECHARGE_TIME );
+			if( scale != 1.0f )
+				frames = (Int)( scale * (Real)frames );
+		}
 		player->expressSpecialPowerReadyFrame( sp, TheGameLogic->getFrame() + ( startsReady() ? 0u : (UnsignedInt)( frames > 1 ? frames : 1 ) ) );
 	}
 	return TRUE;
@@ -1379,15 +1414,17 @@ Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerT
 				return refuse( s_why );
 			}
 		}
-		// L5 7205F0 (83C7B0's radius: RadiusCursorRadius): something within it its ObjectFilter takes, with the target's statuses
-		// and model states (as 6EC6D0 / 6EC750); 2D from the centres, the dead left out: STAND-IN
-		if( filterOn && sp->getRA3ObjectFilter() != nullptr && r != 0.0f && ThePartitionManager != nullptr )
+		// L5 7205F0 (83C7B0's radius: ReachableTargetsCircleDisplayRadius with FIND_REACHABLE_TARGETS, else RadiusCursorRadius):
+		// something within it its ObjectFilter takes, with the target's statuses and model states (as 6EC6D0 / 6EC750); 2D from the centres
+		const Real searchR = sp->getRA3SearchRadius();
+		if( filterOn && sp->getRA3ObjectFilter() != nullptr && searchR != 0.0f && ThePartitionManager != nullptr )
 		{
 			Bool found = FALSE;
-			SimpleObjectIterator *it = ThePartitionManager->iterateObjectsInRange( loc, r, FROM_CENTER_2D );
+			SimpleObjectIterator *it = ThePartitionManager->iterateObjectsInRange( loc, searchR, FROM_CENTER_2D );
 			MemoryPoolObjectHolder hold( it );
 			for( Object *o = it->first(); o != nullptr && !found; o = it->next() )
-				found = !o->isEffectivelyDead() && sp->getRA3ObjectFilter()->matches( o, user ) && sp->ra3TargetAllows( o ) && modelStatesAllow( o );
+				found = !o->isEffectivelyDead() && !( sp->ra3IgnoreSelfInFilter() && o == user ) &&
+						sp->getRA3ObjectFilter()->matches( o, user ) && sp->ra3TargetAllows( o ) && modelStatesAllow( o );
 			if( !found )
 				return refuse( "nothing there its ObjectFilter takes (NEEDS_OBJECT_FILTER; SPT-5)" );
 		}
@@ -1419,16 +1456,16 @@ Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerT
 					return refuse( s_why );
 				}
 		}
-		// L9 6EC330: PATHABLE_ONLY: where its user's locomotors go (with an AI and a locomotor; the ground layer: STAND-IN); then the
-		// circle (step max(1, r / 5); r <= 1 the centre): NOT_CLIFF_CELL no cliff off a bridge, PATHABLE_ONLY / NOT_ON_OBSTACLES no
-		// cell of type 4 / 5 / 6 (ours CELL_OBSTACLE / CELL_BRIDGE_IMPASSABLE / CELL_IMPASSABLE: STAND-IN)
-		if( terrainOn && ( sp->ra3PathableOnly() || sp->ra3NotCliffCell() || sp->ra3NotOnObstacles() ) && TheAI != nullptr && TheTerrainLogic != nullptr )
+		// L9 6EC330: PATHABLE_ONLY (skipped by PATHABLE_ONLY_NO_LOCOMOTOR_CHECK): where its user's locomotors go; then the
+		// circle (step max(1, r / 5); r <= 1 the centre): NOT_CLIFF_CELL no cliff off a bridge, PATHABLE_ONLY /
+		// PATHABLE_ONLY_NO_LOCOMOTOR_CHECK / NOT_ON_OBSTACLES no cell of type 4 / 5 / 6
+		if( terrainOn && ( sp->ra3PathableOnly() || sp->ra3PathableOnlyNoLoco() || sp->ra3NotCliffCell() || sp->ra3NotOnObstacles() ) && TheAI != nullptr && TheTerrainLogic != nullptr )
 		{
 			const AIUpdateInterface *ai = user->getAI();
-			if( sp->ra3PathableOnly() && ai != nullptr && ai->getCurLocomotor() != nullptr &&
+			if( sp->ra3PathableOnly() && !sp->ra3PathableOnlyNoLoco() && ai != nullptr && ai->getCurLocomotor() != nullptr &&
 				!TheAI->pathfinder()->validMovementPosition( user->getCrusherLevel() > 0, LAYER_GROUND, ai->getLocomotorSet(), loc ) )
 				return refuse( "not where its user can go (PATHABLE_ONLY; SPT-3)" );
-			const Bool cliff = sp->ra3NotCliffCell(), blocked = sp->ra3PathableOnly() || sp->ra3NotOnObstacles();
+			const Bool cliff = sp->ra3NotCliffCell(), blocked = sp->ra3PathableOnly() || sp->ra3PathableOnlyNoLoco() || sp->ra3NotOnObstacles();
 			const char *bad = nullptr;
 			ra3AnyInCircle( *loc, r, r / 5.0f > 1.0f ? r / 5.0f : 1.0f, [&]( Real x, Real y ) -> Bool
 			{
@@ -1447,6 +1484,29 @@ Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerT
 			} );
 			if( bad != nullptr )
 				return refuse( bad );
+		}
+		// NOT_ON_BRIDGE (7D9910:929-968: centre + 4 corners at +-2*r) and NOT_BENEATH_BRIDGE (7D9910:969-974)
+		if( terrainOn && TheTerrainLogic != nullptr )
+		{
+			if( sp->ra3NotOnBridge() )
+			{
+				const Real br = 2.0f * r;
+				const Real pts[5][2] = { { loc->x, loc->y }, { loc->x - br, loc->y - br }, { loc->x + br, loc->y - br },
+										 { loc->x - br, loc->y + br }, { loc->x + br, loc->y + br } };
+				for( int pi = 0; pi < ( r > 0.0f ? 5 : 1 ); ++pi )
+				{
+					Coord3D bp;
+					bp.set( pts[pi][0], pts[pi][1], loc->z );
+					if( ra3OnBridge( bp ) )
+						return refuse( "on a bridge (NOT_ON_BRIDGE)" );
+				}
+			}
+			if( sp->ra3NotBeneathBridge() )
+			{
+				for( Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext() )
+					if( b->isPointOnBridge( loc ) && b->getBridgeHeight( loc, nullptr ) > loc->z + 2.0f )
+						return refuse( "beneath a bridge (NOT_BENEATH_BRIDGE)" );
+			}
 		}
 		// L12 (992130 -> 98FEF0 == 1, E1): somebody of its player's sees it now (FOGGED_SHROUDED_CELLS_OK not set)
 		if( shroudOn && !sp->ra3FoggedCellsOK() && ThePartitionManager != nullptr && user->getControllingPlayer() != nullptr &&
@@ -1488,6 +1548,10 @@ Bool SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerT
 			return refuse( no );
 		if( stateOn && RA3WeaponStatuses::isOn( target, "OUT_OF_PHASE" ) )
 			return refuse( "its target is OUT_OF_PHASE (SPT-6)" );
+		if( terrainOn && sp->ra3NotOnBridge() && ( target->isKindOf( KINDOF_BRIDGE ) || ( target->getLayer() != LAYER_GROUND && ra3OnBridge( *target->getPosition() ) ) ) )
+			return refuse( "its target is on a bridge (NOT_ON_BRIDGE)" );
+		if( terrainOn && sp->ra3NotBeneathBridge() && ra3UnderBridge( target ) )
+			return refuse( "its target is beneath a bridge (NOT_BENEATH_BRIDGE)" );
 		if( ( no = dome( *target->getPosition() ) ) != nullptr )
 			return refuse( no );
 		return TRUE;

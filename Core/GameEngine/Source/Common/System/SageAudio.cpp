@@ -656,10 +656,25 @@ const MusicOutput *musicOutput()
 }
 
 // AudioFile (runtime layout): +4 subtitle {length, pointer}, +12 sample count, +16 sample rate,
-// +20 codec header pointer, +24 header size, +28 channels (byte)
+// +20 codec header pointer, +24 header size, +28 channels (byte).
+// AudioFileMP3Passthrough (runtime layout, 16 bytes): +4 subtitle {length, pointer}, +12 channels (byte), +13 isStreamed (byte).
 bool readAudioFileInfo(const Asset &a, AudioFileInfo &out)
 {
-	if (a.size < 29 || a.data == nullptr)
+	if (a.data == nullptr)
+		return false;
+	if (a.typeId == hash("AudioFileMP3Passthrough"))
+	{
+		if (a.size < 14)
+			return false;
+		out = AudioFileInfo();
+		out.channels = a.data[12];
+		const uint32_t len = a.u32(4);
+		const char *s = static_cast<const char *>(a.pointer(8));
+		if (s && a.u32(8) + len <= a.size)
+			out.subtitle.assign(s, strnlen(s, len));
+		return true;
+	}
+	if (a.size < 29)
 		return false;
 	out.samples = a.u32(12);
 	out.sampleRate = a.u32(16);
@@ -671,7 +686,7 @@ bool readAudioFileInfo(const Asset &a, AudioFileInfo &out)
 	const uint32_t len = a.u32(4);
 	const char *s = static_cast<const char *>(a.pointer(8));
 	if (s && a.u32(8) + len <= a.size)
-		out.subtitle.assign(s, len);
+		out.subtitle.assign(s, strnlen(s, len));
 	return true;
 }
 
@@ -765,6 +780,22 @@ bool decodeAudioFile(const Asset &audioFile, FileSource &files, DecodedAudio &ou
 		if (!refPackDecompress(raw.data(), raw.size(), plain, error))
 			return false;
 		raw.swap(plain);
+	}
+
+	if (audioFile.typeId == hash("AudioFileMP3Passthrough"))
+	{
+		if (!g_mpegDecoder)
+		{
+			error = "no MPEG decoder";
+			return false;
+		}
+		out.codec = "MP3Passthrough";
+		if (!g_mpegDecoder(raw.data(), raw.size(), out.pcm, out.channels, out.sampleRate))
+		{
+			error = "MP3 passthrough decode failed";
+			return false;
+		}
+		return true;
 	}
 
 	// the codec header: kept in the asset for streamed files, else at the start of the data
@@ -878,8 +909,9 @@ bool makePlayable(const uint8_t *header, size_t headerSize, const uint8_t *data,
 // AmbientStream: as AudioEvent up to +124, +128 Filename* (one AudioFile reference).
 namespace
 {
-const char *const kAudioPriority[] = {"LOWEST", "LOW", "NORMAL", "HIGH", "HIGH" /* HIGHEST */, "CRITICAL"};
+const char *const kAudioPriority[] = {"LOWEST", "LOW", "NORMAL", "HIGH", "HIGHEST", "CRITICAL"};
 const char *const kAudioType[] = {"UI", "WORLD", "SHROUDED", "VOICE", "PLAYER", "ALLIES", "ENEMIES", "EVERYONE"};
+const char *const kAudioVolumeSlider[] = {"SOUNDFX", "VOICE", "MUSIC", "AMBIENT", "MOVIE", "NONE"};
 std::string num(float v)
 {
 	char buf[32];
@@ -887,23 +919,45 @@ std::string num(float v)
 	return buf;
 }
 
-/// names of the assets a list of {reference (the element's text), weight...} items names
-std::string refNames(const TokenObject &t, const char *field)
+/// names, weights and volumes of a list of AudioFileRefWithWeight ({reference, weight, volume}) items
+struct WeightedRefList
 {
-	std::string out;
+	std::string names;
+	std::string weights;
+	std::string volumes;
+	bool hasNonDefaultWeight = false;
+	bool hasNonDefaultVolume = false;
+};
+
+WeightedRefList readWeightedRefs(const TokenObject &t, const char *field)
+{
+	WeightedRefList out;
 	for (const TokenObject &item : t.list(field))
 		if (const Asset *r = item.getRef("<text>"))
 		{
-			if (!out.empty())
-				out += ' ';
-			out += r->instanceName();
+			if (!out.names.empty())
+			{
+				out.names += ' ';
+				out.weights += ' ';
+				out.volumes += ' ';
+			}
+			out.names += r->instanceName();
+			const uint32_t w = item.has("Weight") ? item.getU32("Weight") : 1000u;
+			const float vol = item.has("Volume") ? item.getFloat("Volume") : 1.0f;
+			out.weights += std::to_string(w);
+			out.volumes += num(vol * 100.0f);
+			if (w != 1000u)
+				out.hasNonDefaultWeight = true;
+			if (vol < 0.9999f || vol > 1.0001f)
+				out.hasNonDefaultVolume = true;
 		}
 	return out;
 }
 } // namespace
 
-// AudioEvent, Multisound and AmbientStream are "Xml" types, read by field name (the game's compiled layout: Command &
-// Conquer 3's have no Shrunken* fields and shorter list items than Red Alert 3's)
+// AudioEvent(+Overridable), Multisound(+Overridable), AmbientStream, DialogEvent, MusicTrack (and MP3* variants) are
+// "Xml" types, read by field name (the game's compiled layout: Command & Conquer 3's have no Shrunken* fields and
+// shorter list items than Red Alert 3's)
 std::string audioEventIni(const Asset &a)
 {
 	if (a.data == nullptr)
@@ -912,30 +966,87 @@ std::string audioEventIni(const Asset &a)
 	if (!t.isStructure())
 		return std::string();
 	std::string s = std::string("AudioEvent ") + a.instanceName() + "\n";
-	if (a.typeId == hash("Multisound"))
+	const bool isMultisound = a.typeId == hash("Multisound") || a.typeId == hash("MultisoundOverridable");
+	if (isMultisound)
 	{
-		const std::string subs = refNames(t, "Subsound");
+		std::string subs, entries;
+		for (const TokenObject &item : t.list("Subsound"))
+			if (const Asset *r = item.getRef("<text>"))
+			{
+				if (!subs.empty())
+					subs += ' ';
+				subs += r->instanceName();
+				entries += std::string("  SubsoundEntry = ") + r->instanceName() +
+				           " Weight=" + std::to_string(item.has("Weight") ? item.getU32("Weight") : 1000u);
+				if (item.has("PitchShiftLow"))
+					entries += " PitchLow=" + num(item.getFloat("PitchShiftLow"));
+				if (item.has("PitchShiftHigh"))
+					entries += " PitchHigh=" + num(item.getFloat("PitchShiftHigh"));
+				if (item.has("Volume"))
+					entries += " Volume=" + num(item.getFloat("Volume") * 100.0f);
+				if (item.has("PlayPercent"))
+					entries += " PlayPercent=" + num(item.getFloat("PlayPercent") * 100.0f);
+				if (item.has("VolumeShift"))
+					entries += " VolumeShift=" + num(item.getFloat("VolumeShift") * 100.0f);
+				entries += "\n";
+			}
 		if (subs.empty())
 			return std::string();
-		s += "  Subsounds = " + subs + "\nEnd\n";
+		const bool loop = t.flagNamed("Control", "LOOP");
+		const bool playOne = t.flagNamed("Control", "PLAY_ONE");
+		std::string ctl;
+		if (loop)
+			ctl += "LOOP ";
+		if (playOne)
+			ctl += "PLAY_ONE ";
+		if (!ctl.empty())
+			s += "  Control = " + ctl.substr(0, ctl.size() - 1) + "\n";
+		if (loop)
+			s += "  LoopCount = 0\n";
+		s += "  Subsounds = " + subs + "\n";
+		s += entries;
+		s += "End\n";
 		return s;
 	}
-	// (R5.12 / T1) AmbientStream, DialogEvent (tutorial/campaign voiceovers) and MusicTrack: BaseSingleSound fields + Filename (one AudioFile reference)
-	const bool stream = a.typeId == hash("AmbientStream") || a.typeId == hash("DialogEvent") || a.typeId == hash("MusicTrack");
-	std::string sounds;
+	// (R5.12 / T1) AmbientStream, DialogEvent, MusicTrack (and MP3* mod variants): BaseSingleSound fields + Filename
+	const bool isAmbient = a.typeId == hash("AmbientStream") || a.typeId == hash("MP3AmbientStream");
+	const bool isDialog = a.typeId == hash("DialogEvent") || a.typeId == hash("MP3DialogEvent");
+	const bool isMusic = a.typeId == hash("MusicTrack") || a.typeId == hash("MP3MusicTrack");
+	const bool stream = isAmbient || isDialog || isMusic;
+	WeightedRefList soundsList;
 	if (stream)
 	{
 		if (const Asset *r = t.getRef("Filename"))
-			sounds = r->instanceName();
+			soundsList.names = r->instanceName();
 	}
 	else
-		sounds = refNames(t, "Sound");
-	if (sounds.empty())
+		soundsList = readWeightedRefs(t, "Sound");
+	if (soundsList.names.empty())
 		return std::string();
 	s += "  Volume = " + num(t.getFloat("Volume") * 100) + "\n";
 	s += "  VolumeShift = " + num(t.getFloat("VolumeShift") * 100) + "\n";
+	if (t.has("PerFileVolumeShift") && t.getFloat("PerFileVolumeShift") != 0.0f)
+		s += "  PerFileVolumeShift = " + num(t.getFloat("PerFileVolumeShift") * 100) + "\n";
 	s += "  MinVolume = " + num(t.getFloat("MinVolume") * 100) + "\n";
+	if (t.has("ShrunkenPitchModifier") && t.getFloat("ShrunkenPitchModifier") > 0.0f)
+		s += "  ShrunkenPitchModifier = " + num(t.getFloat("ShrunkenPitchModifier")) + "\n";
+	if (t.has("ShrunkenVolumeModifier") && t.getFloat("ShrunkenVolumeModifier") >= 0.0f)
+		s += "  ShrunkenVolumeModifier = " + num(t.getFloat("ShrunkenVolumeModifier") * 100) + "\n";
+	if (t.has("PlayPercent"))
+		s += "  PlayPercent = " + num(t.getFloat("PlayPercent") * 100) + "\n";
 	s += "  Limit = " + std::to_string(t.getU32("Limit")) + "\n";
+	for (uint32_t off : t.valueList("LimitGroup"))
+		if (const Asset *lg = a.reference(off))
+		{
+			int lim = 0;
+			if (lg->data)
+			{
+				const TokenObject lgt = TokenObject::root(*lg);
+				if (lgt.isStructure())
+					lim = lgt.getInt("Limit");
+			}
+			s += std::string("  LimitGroup = ") + lg->instanceName() + " " + std::to_string(lim) + "\n";
+		}
 	const uint32_t priority = t.getU32("Priority");
 	s += std::string("  Priority = ") + (priority < 6 ? kAudioPriority[priority] : "NORMAL") + "\n";
 	std::string type;
@@ -951,26 +1062,90 @@ std::string audioEventIni(const Asset &a)
 		ctl += "LOOP ";
 	if (!t.flagNamed("Control", "SEQUENTIAL"))
 		ctl += "RANDOM ";
+	if (!stream && t.flagNamed("Control", "ALL"))
+		ctl += "ALL ";
+	if (t.flagNamed("Control", "POSTDELAY"))
+		ctl += "POSTDELAY ";
 	if (t.flagNamed("Control", "INTERRUPT"))
 		ctl += "INTERRUPT ";
+	if (t.flagNamed("Control", "RANDOMSTART"))
+		ctl += "RANDOMSTART ";
+	if (t.flagNamed("Control", "SMART_LIMITING"))
+		ctl += "SMART_LIMITING ";
+	if (t.flagNamed("Control", "FADE_ON_KILL"))
+		ctl += "FADE_ON_KILL ";
+	if (t.flagNamed("Control", "FADE_ON_START"))
+		ctl += "FADE_ON_START ";
+	if (t.flagNamed("Control", "ALLOW_KILL_MID_FILE"))
+		ctl += "ALLOW_KILL_MID_FILE ";
+	if (t.flagNamed("Control", "IMMEDIATE_DECAY_ON_KILL"))
+		ctl += "IMMEDIATE_DECAY_ON_KILL ";
 	if (!ctl.empty())
 		s += "  Control = " + ctl.substr(0, ctl.size() - 1) + "\n";
 	if (loop)
 		s += "  LoopCount = 0\n";
+	uint32_t submix = isMusic ? 2u : isDialog ? 1u : isAmbient ? 3u : 0u;
+	if (t.has("SubmixSlider"))
+		submix = t.getU32("SubmixSlider");
+	if (submix < 6)
+		s += std::string("  SubmixSlider = ") + kAudioVolumeSlider[submix] + "\n";
+	for (const TokenObject &vm : t.list("VolumeSliderMultiplier"))
+	{
+		const uint32_t sl = vm.getU32("Slider");
+		if (sl < 6)
+			s += std::string("  VolumeSliderMultiplier = ") + kAudioVolumeSlider[sl] + " " + num(vm.getFloat("Multiplier")) + "\n";
+	}
 	s += "  MinRange = " + num(t.getFloat("MinRange")) + "\n";
 	s += "  MaxRange = " + num(t.getFloat("MaxRange")) + "\n";
 	if (t.getFloat("LowPassCutoff") > 0)
 		s += "  LowPassCutoff = " + num(t.getFloat("LowPassCutoff") * 100) + "\n";
+	if (t.has("ZoomedInOffscreenVolumePercent"))
+		s += "  ZoomedInOffscreenVolumePercent = " + num(t.getFloat("ZoomedInOffscreenVolumePercent") * 100) + "\n";
+	if (t.has("ZoomedInOffscreenMinVolumePercent"))
+		s += "  ZoomedInOffscreenMinVolumePercent = " + num(t.getFloat("ZoomedInOffscreenMinVolumePercent") * 100) + "\n";
+	if (t.has("ZoomedInOffscreenOcclusionPercent"))
+		s += "  ZoomedInOffscreenOcclusionPercent = " + num(t.getFloat("ZoomedInOffscreenOcclusionPercent") * 100) + "\n";
+	if (t.has("ReverbEffectLevel"))
+		s += "  ReverbEffectLevel = " + num(t.getFloat("ReverbEffectLevel") * 100) + "\n";
+	if (t.has("DryLevel"))
+		s += "  DryLevel = " + num(t.getFloat("DryLevel") * 100) + "\n";
 	if (const uint32_t p = t.offset("PitchShift"))
 		s += "  PitchShift = " + num(t.floatAt(p)) + " " + num(t.floatAt(p + 4)) + "\n";
+	if (const uint32_t p = t.offset("PerFilePitchShift"))
+		s += "  PerFilePitchShift = " + num(t.floatAt(p)) + " " + num(t.floatAt(p + 4)) + "\n";
 	if (const uint32_t p = t.offset("Delay"))
 		s += "  Delay = " + std::to_string(t.u32At(p)) + " " + std::to_string(t.u32At(p + 4)) + "\n";
-	s += "  Sounds = " + sounds + "\n";
-	const std::string attack = stream ? std::string() : refNames(t, "Attack"), decay = stream ? std::string() : refNames(t, "Decay");
-	if (!attack.empty())
-		s += "  Attack = " + attack + "\n";
-	if (!decay.empty())
-		s += "  Decay = " + decay + "\n";
+	if (const uint32_t p = t.offset("InitialDelay"))
+		s += "  InitialDelay = " + std::to_string(t.u32At(p)) + " " + std::to_string(t.u32At(p + 4)) + "\n";
+	if (const uint32_t p = t.offset("MinRangeShift"))
+		s += "  MinRangeShift = " + num(t.floatAt(p)) + " " + num(t.floatAt(p + 4)) + "\n";
+	if (const uint32_t p = t.offset("MaxRangeShift"))
+		s += "  MaxRangeShift = " + num(t.floatAt(p)) + " " + num(t.floatAt(p + 4)) + "\n";
+	if (const uint32_t p = t.offset("NonInterruptibleTime"))
+		s += "  NonInterruptibleTimeMs = " + num(t.floatAt(p) * 1000.0f) + " " + num(t.floatAt(p + 4) * 1000.0f) + "\n";
+	s += "  Sounds = " + soundsList.names + "\n";
+	if (soundsList.hasNonDefaultWeight)
+		s += "  SoundsWeights = " + soundsList.weights + "\n";
+	if (soundsList.hasNonDefaultVolume)
+		s += "  SoundsVolumes = " + soundsList.volumes + "\n";
+	const WeightedRefList attack = stream ? WeightedRefList() : readWeightedRefs(t, "Attack");
+	const WeightedRefList decay = stream ? WeightedRefList() : readWeightedRefs(t, "Decay");
+	if (!attack.names.empty())
+	{
+		s += "  Attack = " + attack.names + "\n";
+		if (attack.hasNonDefaultWeight)
+			s += "  AttackWeights = " + attack.weights + "\n";
+		if (attack.hasNonDefaultVolume)
+			s += "  AttackVolumes = " + attack.volumes + "\n";
+	}
+	if (!decay.names.empty())
+	{
+		s += "  Decay = " + decay.names + "\n";
+		if (decay.hasNonDefaultWeight)
+			s += "  DecayWeights = " + decay.weights + "\n";
+		if (decay.hasNonDefaultVolume)
+			s += "  DecayVolumes = " + decay.volumes + "\n";
+	}
 	s += "End\n";
 	return s;
 }
@@ -995,7 +1170,7 @@ unsigned audioEventDurationMs(const Asset &a)
 	const TokenObject t = TokenObject::root(a);
 	if (!t.isStructure())
 		return 0;
-	if (a.typeId == hash("Multisound"))
+	if (a.typeId == hash("Multisound") || a.typeId == hash("MultisoundOverridable"))
 	{
 		unsigned best = 0;
 		for (const TokenObject &item : t.list("Subsound"))
@@ -1007,7 +1182,9 @@ unsigned audioEventDurationMs(const Asset &a)
 			}
 		return best;
 	}
-	const bool stream = a.typeId == hash("AmbientStream") || a.typeId == hash("DialogEvent") || a.typeId == hash("MusicTrack");
+	const bool stream = a.typeId == hash("AmbientStream") || a.typeId == hash("MP3AmbientStream") ||
+	                    a.typeId == hash("DialogEvent") || a.typeId == hash("MP3DialogEvent") ||
+	                    a.typeId == hash("MusicTrack") || a.typeId == hash("MP3MusicTrack");
 	if (stream)
 		return audioFileDurationMs(t.getRef("Filename"));
 	unsigned best = 0;

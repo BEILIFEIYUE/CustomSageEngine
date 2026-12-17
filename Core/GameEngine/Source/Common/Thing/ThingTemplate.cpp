@@ -804,6 +804,25 @@ static void parsePrerequisiteDepFilter( INI* ini, void *instance, void * /*store
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (GameDependencyType.@ForbiddenModelConditions / @RequiredModelConditionsAny / @RequiredObjectStatusAny)
+static void parsePrerequisiteDepConditions( INI* ini, void *instance, void * /*store*/, const void* userData )
+{
+	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
+	ProductionPrerequisite prereq;
+	const intptr_t kind = reinterpret_cast<intptr_t>(userData);
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		if (kind == 1)
+			prereq.addRA3DepForbiddenCondition(AsciiString(token));
+		else if (kind == 2)
+			prereq.addRA3DepRequiredConditionAny(AsciiString(token));
+		else if (kind == 3)
+			prereq.addRA3DepRequiredStatusAny(AsciiString(token));
+	}
+	v->push_back(prereq);
+}
+
+//-------------------------------------------------------------------------------------------------
 void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, const void* userData )
 {
 	ThingTemplate* self = (ThingTemplate*)instance;
@@ -814,6 +833,9 @@ void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, c
 		{ "Science", parsePrerequisiteScience,	nullptr, 0 },
 		{ "Upgrade", parsePrerequisiteUpgrade,	nullptr, 0 },
 		{ "RA3ForbiddenUpgrade", parsePrerequisiteForbiddenUpgrade,	nullptr, 0 },	// (rules 4, MC-1 GD-8)
+		{ "RA3DepForbiddenConditions", parsePrerequisiteDepConditions, (const void *)1, 0 },
+		{ "RA3DepRequiredConditionsAny", parsePrerequisiteDepConditions, (const void *)2, 0 },
+		{ "RA3DepRequiredStatusAny", parsePrerequisiteDepConditions, (const void *)3, 0 },
 		{ "RA3AnyObject", parsePrerequisiteAnyObject,	nullptr, 0 },	// (rules 4, GD-1)
 		{ "RA3DepObjectFilter", parsePrerequisiteDepFilter,	nullptr, 0 },	// (rules 4, E91 11-29, GD-6)
 		{ nullptr, nullptr, nullptr, 0 }
@@ -1197,7 +1219,7 @@ ThingTemplate::ThingTemplate() :
 	m_maxSimultaneousOfType = 0;	// unlimited
   m_maxSimultaneousLinkKey = NAMEKEY_INVALID; // Not linked
   m_maxSimultaneousDeterminedBySuperweaponRestriction = false;
-	m_ra3HealthBoxHeight = 0.0f;
+	m_ra3HealthBoxHeight = -1.0f;
 	m_ra3SubGroupPriority = 500;
 	m_ra3PathPriority = 25;	// (rules 4, M3 commit D) the XSD's default
 	m_ra3MaxSimultaneousOfType = 0;	// (XSD fixes package 1, M-01) none given

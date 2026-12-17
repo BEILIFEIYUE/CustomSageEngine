@@ -115,11 +115,12 @@ struct View
 	float time = 0;             ///< seconds, for animated materials
 };
 
-/// an extra rotation of one pivot after the animation (turret yaw/pitch)
+/// an extra local transform (rotation + translation) of one pivot after the animation (turret yaw/pitch, recoil, wheels)
 struct BoneControl
 {
 	int pivot = -1;
 	float q[4] = {0, 0, 0, 1};
+	float t[3] = {0, 0, 0};
 };
 
 class Model
@@ -147,6 +148,17 @@ public:
 	/// the W3DHierarchy the model is skinned to (animations made for it fit)
 	const Sage::Asset *hierarchy() const;
 	bool isGltf() const;
+
+	struct CollisionBox
+	{
+		unsigned bone = 0;
+		std::string subObject;
+		float center[3] = {};
+		float extent[3] = {};
+		bool joypadPickingOnly = false;
+	};
+	size_t collisionBoxCount() const;
+	const CollisionBox *collisionBox(size_t i) const;
 
 	struct Impl;
 	Impl *impl = nullptr;

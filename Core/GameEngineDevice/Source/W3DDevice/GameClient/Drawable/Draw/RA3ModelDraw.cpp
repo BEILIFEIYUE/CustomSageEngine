@@ -66,6 +66,10 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E148 12-04: Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Scripts.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
@@ -129,7 +133,15 @@ enum AnimMode { MODE_MANUAL, MODE_LOOP, MODE_ONCE, MODE_LOOP_BACKWARDS, MODE_ONC
                 MODE_PLAY_TO_FRAME, MODE_MATCH_UNPACKING };
 enum ParseCondStateType { PARSE_NORMAL, PARSE_DEFAULT, PARSE_TRANSITION };
 enum AnimStateFlag { FLAG_RANDOMSTART = 1, FLAG_START_FRAME_FIRST = 2, FLAG_START_FRAME_LAST = 3,
-                     FLAG_RESTART_WHEN_COMPLETE = 4, FLAG_MAINTAIN_FRAME = 5 /* ..8 */ };
+                     FLAG_RESTART_WHEN_COMPLETE = 4, FLAG_MAINTAIN_FRAME = 5 /* ..8 */,
+                     FLAG_DO_NOT_PLAY_WHEN_UNPOWERED = 9, FLAG_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT = 10,
+                     FLAG_IGNORE_MOVEMENT_SPEED = 11 };
+
+struct DrawStatusRule
+{
+	std::vector<Int> need, forbid;
+	bool any = false;
+};
 
 struct Conditions
 {
@@ -161,19 +173,51 @@ struct WeaponBone
 	std::string bone;
 };
 
+struct FXEventEntry
+{
+	uint32_t fx = 0;                // FXList instance id
+	int frame = 0;
+	int frameStep = 0;
+	int frameStop = 0;
+	bool fireWhenSkipped = false;
+	bool onlyOnLand = false;
+	bool onlyOnWater = false;
+	std::string bone;
+};
+
+struct LuaEventEntry
+{
+	int frame = 0;
+	int trigger = 0;                // 0=TRIGGER_ONFRAME, 1=TRIGGER_ONSTATEENTER, 2=TRIGGER_ONSTATELEAVE
+	std::string data;
+};
+
+struct ModelVariation
+{
+	const RA3Render::Model *model = nullptr;
+	uint32_t container = 0;
+	bool extraMesh = false;
+};
+
 struct ModelState
 {
 	Conditions cond;
+	bool retainSubObjects = false;              // @RetainSubObjects (0x0090C3A0)
 	std::vector<ParticleBone> particles;
-	const RA3Render::Model *model = nullptr;    // nullptr: nothing drawn in this state
+	std::vector<FXEventEntry> fxEvents;         // ModelConditionState <FXEvent> (0x004837B0 +156, 0x00903020)
+	const RA3Render::Model *model = nullptr;    // nullptr: nothing drawn in this state (first primary model, for logic rest bones)
 	uint32_t container = 0;                     // its W3DContainer (the logic's bones come from it)
+	std::vector<ModelVariation> variations;     // multiple <Model Name ExtraMesh/> entries (0x008E8F90)
+	std::vector<ModelVariation> extraMeshes;    // <Model ExtraMesh="true"/> entries (0x009035F0)
 	std::string turret, pitch;
+	std::string skeleton, portraitImage, buttonImage, overrideTooltip;
+	std::vector<std::string> subObjects;
 	std::vector<RA3Render::TextureSwap> textures;
-	std::vector<WeaponBone> launchBones, fireFXBones;
+	std::vector<WeaponBone> launchBones, fireFXBones, recoilBones, muzzleFlashBones;
 	// (rules 4, E148 12-04, DRW-3: 9099C0 / 909240 / 9002A0) the weapon bones as the original keeps them: per slot ID a column by
 	// WeaponSlotType (PRIMARY_WEAPON = 0...), the default state's copied first and this state's cells written over it; a cell the
 	// data writes with no bone is "" (kept)
-	std::map<Int, std::vector<std::string>> launchTable, fireFXTable;
+	std::map<Int, std::vector<std::string>> launchTable, fireFXTable, recoilTable, muzzleFlashTable;
 	// (rules 4, E148 12-04, DRW-2) its Turret entries: TurretID (-1 when not written, the XSD's), TurretNameKey; the default's when
 	// it has none (STAND-IN, as R10.16: whether the original appends to the copied list, E0)
 	std::vector<std::pair<Int, std::string>> turrets;
@@ -190,15 +234,16 @@ struct ModelState
 	};
 	std::vector<TurretVisual> turretVisuals;
 	// OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0 / 90C0A0, E1) the bones the logic may find in this state
-	// (lower case): its weapon bones (launch, fire FX; recoil / muzzle flash are not read: STAND-IN), its Turret / TurretPitch names,
+	// (lower case): its weapon bones (launch, fire FX, and under ra3DrawXsdBonesOn recoil / muzzle flash), its Turret / TurretPitch names,
 	// the module's ExtraPublicBone; each also as <name>01..99 (isPublicBone); StandardPublicBone is empty in Red Alert 3's data
 	std::set<std::string> publicNames;
-	const RA3Render::Material *material = nullptr;  ///< (2026-10-30) its Material (null: the parts' own)
+	const RA3Render::Material *material = nullptr;  ///< (2026-10-30) its Material / FXShader (null: the parts' own)
 	/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39) its ShadowInfo when an ADDITIVE_DECAL / ALPHA_DECAL (Type 3 / 2; 0:
 	/// none): a texture laid on the ground under the object (the repair drones' ring of a selected war factory, naval yard,
 	/// airfield, crane; the Allied engineer's tent's healing range; the commandos' mark). Not taken from the default state
 	/// (STAND-IN: the data's decals are each in a module of their own, its default state without one)
 	int decalType = 0;
+	bool noShadow = false;
 	const Sage::Asset *decalTexture = nullptr;
 	float decalSizeX = 0, decalSizeY = 0, decalOffsetX = 0, decalOffsetY = 0, decalOpacity = 1;
 	float decalOpacityStart = 0, decalFadeIn = 0, decalFadeOut = 0, decalOpacityEnd = 0;
@@ -208,11 +253,21 @@ struct ModelState
 struct AnimEntry
 {
 	const Sage::W3DAnimationData *anim = nullptr;   // nullptr: the rest pose
+	std::string animName;                           // asset instanceName (CurDrawablePrevAnimation)
+	std::string nickName;                           // @AnimNickName (0x0042A420 +20)
 	int mode = MODE_LOOP;
 	float absoluteTime = 0;         // seconds for the whole animation (0: its own rate)
+	float distance = 0;             // @Distance (0x0042A420 +24, 0x008F3790: world units per cycle)
 	float speedMin = 1, speedMax = 1;
 	float priority = 1;             // (1.3.2) how likely it is picked among the state's (AnimationPriority: a weight)
 	float blendTime = 5;            // (V4, step 2) AnimationBlendTime: frames (of 30 a second) from the pose before
+	uint32_t flags = 0;             // @Flags on <Animation>, ORed into state flags
+	bool mustCompleteBlend = false; // @AnimationMustCompleteBlend
+	float fadeBeginFrame = -1.0f, fadeEndFrame = -1.0f;
+	bool fadingIn = false;
+	bool useWeaponTiming = false;   // @UseWeaponTiming (0x0090D620)
+	Int weaponTimingOrdering = 0;   // @WeaponTimingOrdering
+	Int weaponTimingSlotId = 1;     // @WeaponTimingSlotID
 };
 
 struct SubObjectCommand
@@ -235,22 +290,19 @@ struct TransitionBranch
 	std::string target;             // upper case
 };
 
-/// (2026-10-30, test5) an effect at a frame of a state's animation (AnimationState FXEvent: footprints, Yuriko's Psionic
-/// Blast, a statue's debris), at a bone (none: the object's place)
-struct FXEventEntry
-{
-	uint32_t fx = 0;                // FXList instance id
-	int frame = 0;
-	std::string bone;
-};
-
 struct AnimState
 {
 	Conditions cond;
 	std::vector<ParticleBone> particles;
 	std::vector<FXEventEntry> fxEvents;
+	std::vector<LuaEventEntry> luaEvents;
 	std::vector<AnimEntry> anims;   // one is picked at random
 	uint32_t flags = 0;             // AnimationStateFlag bits
+	uint32_t enteringStateFX = 0;   // @EnteringStateFX (0x00488CC0 +92, 0x0090C1B0)
+	bool shareAnimation = false;    // @ShareAnimation
+	bool allowRepeatInRandomPick = false; // @AllowRepeatInRandomPick (0x008E9030)
+	bool similarRestart = false;    // @SimilarRestart (0x0090C1B0)
+	std::string animNickName;       // @AnimNickName on AnimationState
 	std::vector<SubObjectCommand> script;
 	// (V4, step 3) StateName (upper case); a transition (PARSE_TRANSITION: played between two states when a state's
 	// script asks for it); the script's if chains that pick one by the state before (CurDrawablePrevAnimationState)
@@ -274,6 +326,13 @@ bool luaDrawScripts()
 	return !old;
 }
 
+/// GGC_RA3_DRAW_XSD_OLD=1, or not rules 4: tableBarrels and fillPublicNames keep launch+fireFX only (prior STAND-IN)
+bool ra3DrawXsdBonesOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DRAW_XSD_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
 /// (R5.12) a sound at frames of an animation (the GameObject's AnimationSoundClientBehavior: footsteps, a body falling)
 struct AnimSound
 {
@@ -290,18 +349,105 @@ struct DrawStates
 	std::vector<AnimSound> sounds;
 	int defaultAnim = -1;           // (rules 4, E148 12-04, DRW-5: 8E9240) the DEFAULT animation state, else the last with no conditions
 	std::string name;               // for the log: "AlliedConstructionYard/1"
+	std::string moduleTag;          // BaseModules.xsd @id (for CurDrawableHideModule / CurDrawableShowModule)
+	DrawStatusRule statusRule;      // BaseModules.xsd <ObjectStatusValidation>
+	bool isProp = false;            // W3DPropDraw: client model only, never answers logic WeaponBoneDrawInterface
 	std::string attachBone;         // (R10.10) AttachToBoneInAnotherModule: drawn at that bone of another draw module
-	bool disguise = false;          // (R10.15) InvertStealthOpacity: the disguise draw (what the object is disguised as)
-	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10: R51-78 / R51-89, the draw data's parse 493A50: +0xC5 AnimationsRequirePower
-	// (default 1), +0xCA UseFiringArcRotation (default 0), +0xCB Selectable (default 1), E2) for ANIM_PAUSE / DRAW_PICKABLE
-	bool animRequiresPower = true;  // AnimationsRequirePower
+	bool disguise = false;          // (R10.15) InvertStealthOpacity with empty default model: the Mirage tank's disguise draw
+	bool affectedByStealth = true;  // @AffectedByStealth (0x00493A50 +211, default true)
+	bool invertStealthOpacity = false; // @InvertStealthOpacity (0x00493A50 +212, default false)
+	bool okToChangeModelColor = false; // @OkToChangeModelColor (+196)
+	bool animRequiresPower = true;  // @AnimationsRequirePower (+197, default true)
+	bool useYAxisForTurretRotation = false; // @UseYAxisForTurretRotation (+198, default false)
+	bool trackMarksOnlyWhenCorneringQuickly = false; // @TrackMarksOnlyWhenCorneringQuickly (+199)
+	bool useProducerTexture = false; // @UseProducerTexture (+200)
+	bool noRotate = false;          // @NoRotate (+201, default false)
+	bool useFiringArcRotation = false; // @UseFiringArcRotation (+202, default false)
 	bool unpickable = false;        // UseFiringArcRotation, or Selectable false (8EF5B0's last test, 8E9980)
-	// (R10.18, the user's issue 26; RAU 1.0 E2: 0x008A6510 / 0x008A69C0 / 0x00886240 / 0x008AC250 / 0x00A2F4E0 / 0x00A2CF90)
-	// W3DDynamicsDraw BoneVolumes (object-space shape center, drag, mass) and ragdoll Joints (Parent/Child Frame + Swing/Twist Limits).
+	bool randomTextureFixedRandomIndex = false; // @RandomTextureFixedRandomIndex (+204)
+	bool particleBonesCheckDrawable = false;    // @ParticleBonesCheckDrawable (+205)
+	bool shadowForceDisable = false; // @ShadowForceDisable (+206)
+	bool noShadows = false;         // @NoShadows on W3DScriptedModelDrawModuleData
+	bool switchModelLODMode = false; // @SwitchModelLODMode (+207)
+	bool staticModelLODMode = false; // @StaticModelLODMode (+208)
+	bool showShadowWhileContained = false; // @ShowShadowWhileContained (+209)
+	bool multiPlayerOnly = false;   // @MultiPlayerOnly (+210)
+	bool highDetailOnly = false;    // @HighDetailOnly (+213)
+	int minLODRequired = 0;         // @MinLODRequired
+	float highDetailLODThreshold = 0.0f, lowDetailLODThreshold = 0.0f;
+	float recoilInitSpeed = 2.0f;   // @InitialRecoilSpeed (+16)
+	float recoilMaxDist = 3.0f;     // @MaxRecoilDistance (+20)
+	float recoilDamping = 0.4f;     // @RecoilDamping (+24)
+	float recoilSettle = 0.065f;    // @RecoilSettleSpeed (+28)
+	float alphaFadeOuter = 0.0f;    // @AlphaCameraFadeOuterRadius (+148)
+	float alphaFadeInner = 0.0f;    // @AlphaCameraFadeInnerRadius (+152)
+	float alphaAtInner = 1.0f;      // @AlphaCameraAtInnerRadius (+156, percentage 100% -> 1.0)
+	UnsignedInt birthFadeFrames = 0; // @BirthFadeTime (+160)
+	std::string trackMarksLeftBone, trackMarksRightBone;
+	const Sage::Asset *trackMarksTexture = nullptr;
+	const RA3Particles::Template *wadingParticleSys = nullptr;
+	uint32_t projectileFeedbackSlots = 0;
+	ModelConditionFlags dependencySharedFlags;
+	struct EmbedPortalEntry
+	{
+		int portalType = 0;
+		std::string bonePrefix;
+	};
+	std::vector<EmbedPortalEntry> embedPortals;
+	struct AttachModelOption
+	{
+		const RA3Render::Model *model = nullptr;
+		float probability = 1.0f;
+	};
+	struct AttachModelEntry
+	{
+		Conditions cond;
+		std::string bone;
+		int slot = 0;
+		std::vector<AttachModelOption> options;
+	};
+	std::vector<AttachModelEntry> attachModels;
+	// W3DTruckDraw & W3DTankDraw shared tread scrolling and terrain particles
+	struct TreadScrollEntry
+	{
+		std::string leftTrack, rightTrack;
+		float speedMult = 1.0f;
+		float pivotSpeedFrac = 0.6f;
+		float driveSpeedFrac = 0.2f;
+	};
+	struct TerrainParticleEntry
+	{
+		int terrainClass = 0;
+		Conditions reqCond;
+		ModelConditionFlags forbidCond;
+		const RA3Particles::Template *leftSys = nullptr;
+		const RA3Particles::Template *rightSys = nullptr;
+	};
+	bool isTruck = false;
+	std::string tireBones[16]; // 0..5 steered front pairs (LF,RF,LF2,RF2,MLF,MRF), 6..15 rear/mid pairs (LR,RR,LR2,RR2,MLR,MRR,MLM,MRM,MLM2,MRM2)
+	float tireRotMult = 1.0f;
+	float tireRotMultFront = 1.0f;
+	float powerslideRotAdd = 0.0f;
+	std::string cabBone, trailerBone;
+	float cabRotMult = 1.0f, trailerRotMult = 1.0f, rotDamping = 1.0f;
+	bool isTank = false;
+	struct ArticulationEntry
+	{
+		std::string bone, helperBone;
+	};
+	std::vector<ArticulationEntry> articulationBones;
+	std::vector<TreadScrollEntry> treadScrollMaps;
+	std::vector<TerrainParticleEntry> terrainParticles;
+	float terrainParticleAccelMult = 1.0f;
+	// W3DSpotlightDraw
+	bool isSpotlight = false;
+	float spotlightRefreshSec = 1.0f;
+	float spotlightSweepSec = 1.0f;
+	// W3DDynamicsDraw
 	struct DynamicsBone
 	{
 		std::string bone;
-		float mass = 1.0f, spin = 0.0f, bounce = 0.3f, friction = 0.5f, half = 2.0f;
+		float mass = 1.0f, spin = 0.0f, bounce = 0.3f, friction = 0.5f, staticFriction = 0.5f, half = 2.0f;
 		float linearDrag = 0.0f, angularDrag = 0.05f;
 		bool hasOffset = false;
 		float offset[3] = {0, 0, 0};
@@ -319,6 +465,10 @@ struct DrawStates
 		float inertiaOverride = 0.2f;
 	};
 	bool dynamics = false;
+	bool dynamicsInitiallyActive = true;
+	int dynamicsCollision = 0;
+	float dynamicsClearanceMaxHeight = 0.0f;
+	float dynamicsMaxLifetime = 0.0f;
 	std::vector<DynamicsBone> dynamicsBones;
 	std::vector<DynamicsJoint> dynamicsJoints;
 	float explodiness = 0, fling = 0, sapDelay = 0, sapTime = 0;
@@ -723,6 +873,67 @@ std::vector<std::string> extraPublicOf(const Sage::TokenObject &d)
 	return out;
 }
 
+void readDrawStatusRule(const Sage::TokenObject &module, DrawStatusRule &rule)
+{
+	const Sage::TokenObject v = module.object("ObjectStatusValidation");
+	if (!v.valid())
+		return;
+	const std::vector<uint32_t> need = v.getFlags("RequiredStatus", Sage::ObjectStatusWords);
+	const std::vector<uint32_t> forbid = v.getFlags("ForbiddenStatus", Sage::ObjectStatusWords);
+	for (const Sage::EnumName *e = Sage::ObjectStatusNames; e && e->name; ++e)
+		if (e->value >= 0)
+		{
+			const size_t w = (size_t)e->value / 32;
+			const uint32_t bit = 1u << (e->value % 32);
+			const Int canon = RA3WeaponStatuses::statusIndex(e->name);
+			if (canon < 0)
+				continue;
+			if (w < need.size() && (need[w] & bit))
+				rule.need.push_back(canon);
+			if (w < forbid.size() && (forbid[w] & bit))
+				rule.forbid.push_back(canon);
+		}
+	rule.any = !rule.need.empty() || !rule.forbid.empty();
+}
+
+bool drawStatusAllows(const DrawStatusRule &rule, const Object *obj)
+{
+	if (!rule.any || !obj || !TheGlobalData || !TheGlobalData->m_ra3Only)
+		return true;
+	static const Int isFiringIdx = RA3WeaponStatuses::statusIndex("IS_FIRING_WEAPON");
+	for (Int i : rule.need)
+		if (!RA3WeaponStatuses::isOn(obj, i) &&
+		    !(i == isFiringIdx && obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON)))
+			return false;
+	for (Int i : rule.forbid)
+		if (RA3WeaponStatuses::isOn(obj, i) ||
+		    (i == isFiringIdx && obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON)))
+			return false;
+	return true;
+}
+
+void readFXEvents(const Sage::TokenObject &st, std::vector<FXEventEntry> &out)
+{
+	static const bool fxEventOld = getenv("GGC_RA3_FXEVENT_OLD") && getenv("GGC_RA3_FXEVENT_OLD")[0] == '1';
+	if (fxEventOld)
+		return;
+	for (const Sage::TokenObject &ev : st.list("FXEvent"))
+	{
+		FXEventEntry fe;
+		const Sage::Asset *fx = reference(ev, "Effect", "FXList");
+		fe.fx = fx ? fx->instanceId : ev.getU32("Effect");
+		fe.frame = ev.getInt("Frame", 0);
+		fe.frameStep = ev.getInt("FrameStep", 0);
+		fe.frameStop = ev.getInt("FrameStop", 0);
+		fe.fireWhenSkipped = ev.getBool("FireWhenSkipped", false);
+		fe.onlyOnLand = ev.getBool("OnlyIfOnLand", false);
+		fe.onlyOnWater = ev.getBool("OnlyIfOnWater", false);
+		fe.bone = nameOrHash(ev, "Bone");
+		if (fe.fx)
+			out.push_back(fe);
+	}
+}
+
 /// (A3) a state's public names (ModelState::publicNames), once its bones are all read (the default's taken over)
 void fillPublicNames(ModelState &m, const std::vector<std::string> &extra)
 {
@@ -740,6 +951,21 @@ void fillPublicNames(ModelState &m, const std::vector<std::string> &extra)
 		for (const std::string &n : cells.second)
 			if (!n.empty())
 				m.publicNames.insert(lowerName(n));
+	if (ra3DrawXsdBonesOn())
+	{
+		for (const WeaponBone &b : m.recoilBones)
+			m.publicNames.insert(lowerName(b.bone));
+		for (const WeaponBone &b : m.muzzleFlashBones)
+			m.publicNames.insert(lowerName(b.bone));
+		for (const auto &cells : m.recoilTable)
+			for (const std::string &n : cells.second)
+				if (!n.empty())
+					m.publicNames.insert(lowerName(n));
+		for (const auto &cells : m.muzzleFlashTable)
+			for (const std::string &n : cells.second)
+				if (!n.empty())
+					m.publicNames.insert(lowerName(n));
+	}
 	for (const std::pair<Int, std::string> &t : m.turrets)
 		if (!t.second.empty())
 			m.publicNames.insert(lowerName(t.second));
@@ -762,6 +988,35 @@ bool isPublicBone(const ModelState &m, const char *name)
 	return k > 2 && isdigit((unsigned char)n[k - 1]) && isdigit((unsigned char)n[k - 2]) && m.publicNames.count(n.substr(0, k - 2)) > 0;
 }
 
+static void applyShadowInfo(const Sage::TokenObject &si, ModelState &m)
+{
+	if (!si.valid())
+		return;
+	const int type = (int)si.getInt("Type", 0);
+	if (type == 0)
+	{
+		m.noShadow = true;
+		return;
+	}
+	if (type >= 2 && type <= 6)
+	{
+		m.decalType = type;
+		m.decalTexture = reference(si, "Texture", "Texture");
+		m.decalSizeX = si.getFloat("SizeX");
+		m.decalSizeY = si.getFloat("SizeY");
+		m.decalOffsetX = si.getFloat("OffsetX");
+		m.decalOffsetY = si.getFloat("OffsetY");
+		m.decalOpacity = si.has("OpacityPeak") ? si.getFloat("OpacityPeak") : 1.0f;
+		m.decalOpacityStart = si.getFloat("OpacityStart", 0.0f);
+		m.decalFadeIn = si.getFloat("OpacityFadeInTime", 0.0f);
+		m.decalFadeOut = si.getFloat("OpacityFadeOutTime", 0.0f);
+		m.decalOpacityEnd = si.getFloat("OpacityEnd", 0.0f);
+		m.decalHouseColor = si.getBool("UseHouseColor");
+		m.decalLocalOnly = si.getBool("LocalPlayerOnly");
+		m.decalTurns = si.has("IsRotatingWithObject") ? si.getBool("IsRotatingWithObject") : true;
+	}
+}
+
 const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 {
 	const int slot = SageAssetManager::activeIsRau() ? 1 : 0;
@@ -778,26 +1033,220 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		ds.reset(new DrawStates);
 		ds->name = std::string(go->instanceName()) + "/" + std::to_string(index);
 		const Sage::TokenObject &d = draws[index];
+		ds->moduleTag = nameOrHash(d, "Tag");
+		if (ds->moduleTag.empty())
+			ds->moduleTag = nameOrHash(d, "id");
+		readDrawStatusRule(d, ds->statusRule);
+		const Sage::TokenObject goRoot = Sage::TokenObject::root(*go);
+		const Sage::TokenObject goShadow = single(goRoot, "ShadowInfo");
+		// W3DPropDraw / PropDraw (0x0042A780, 0x008E92E0): inherits DrawModuleData directly, single Model, falls back to GameObject ShadowInfo
+		if (d.isType("W3DPropDraw") || d.isType("PropDraw"))
+		{
+			ds->isProp = true;
+			ModelState m;
+			if (const Sage::Asset *c = reference(d, "Model", "W3DContainer"))
+			{
+				m.container = c->instanceId;
+				m.model = RA3Render::model(c->instanceId);
+				m.variations.push_back({m.model, m.container, false});
+			}
+			applyShadowInfo(goShadow, m);
+			ds->models.push_back(m);
+			const DrawStates *r = ds.get();
+			s_states[slot][key] = std::move(ds);
+			return r;
+		}
 		// (R10.10) a tech building's flag: at its main model's BoneFlag01
 		ds->attachBone = d.getString("AttachToBoneInAnotherModule");
-		// (R10.15) the Mirage tank's disguise draw: no model of its own, the disguise's (showDisguise)
-		ds->disguise = d.getBool("InvertStealthOpacity");
+		ds->affectedByStealth = d.getBool("AffectedByStealth", true);
+		ds->invertStealthOpacity = d.getBool("InvertStealthOpacity", false);
+		ds->okToChangeModelColor = d.getBool("OkToChangeModelColor", false);
 		// OpenCNC (rules 4, E260 12-14: R51-78 / R51-89, 493A50, E2) read for ANIM_PAUSE and DRAW_PICKABLE (used only under rules 4)
 		ds->animRequiresPower = d.getBool("AnimationsRequirePower", true);
-		ds->unpickable = d.getBool("UseFiringArcRotation") || !d.getBool("Selectable", true);
+		ds->useYAxisForTurretRotation = d.getBool("UseYAxisForTurretRotation", false);
+		ds->trackMarksOnlyWhenCorneringQuickly = d.getBool("TrackMarksOnlyWhenCorneringQuickly", false);
+		ds->useProducerTexture = d.getBool("UseProducerTexture", false);
+		ds->noRotate = d.getBool("NoRotate", false);
+		ds->useFiringArcRotation = d.getBool("UseFiringArcRotation", false);
+		ds->unpickable = ds->useFiringArcRotation || !d.getBool("Selectable", true);
+		ds->randomTextureFixedRandomIndex = d.getBool("RandomTextureFixedRandomIndex", false);
+		ds->particleBonesCheckDrawable = d.getBool("ParticleBonesCheckDrawable", false);
+		ds->shadowForceDisable = d.getBool("ShadowForceDisable", false);
+		ds->noShadows = d.getBool("NoShadows", false);
+		ds->switchModelLODMode = d.getBool("SwitchModelLODMode", false);
+		ds->staticModelLODMode = d.getBool("StaticModelLODMode", false);
+		ds->showShadowWhileContained = d.getBool("ShowShadowWhileContained", false);
+		ds->multiPlayerOnly = d.getBool("MultiPlayerOnly", false);
+		ds->highDetailOnly = d.getBool("HighDetailOnly", false);
+		ds->minLODRequired = d.getInt("MinLODRequired", 0);
+		ds->highDetailLODThreshold = d.getFloat("HighDetailLODThreshold", 0.0f);
+		ds->lowDetailLODThreshold = d.getFloat("LowDetailLODThreshold", 0.0f);
+		ds->recoilInitSpeed = d.getFloat("InitialRecoilSpeed", 2.0f);
+		ds->recoilMaxDist = d.getFloat("MaxRecoilDistance", 3.0f);
+		ds->recoilDamping = d.getFloat("RecoilDamping", 0.4f);
+		ds->recoilSettle = d.getFloat("RecoilSettleSpeed", 0.065f);
+		ds->alphaFadeOuter = d.getFloat("AlphaCameraFadeOuterRadius", 0.0f);
+		ds->alphaFadeInner = d.getFloat("AlphaCameraFadeInnerRadius", 0.0f);
+		ds->alphaAtInner = d.getFloat("AlphaCameraAtInnerRadius", 1.0f);
+		ds->birthFadeFrames = (UnsignedInt)std::max(0, (int)d.getInt("BirthFadeTime", 0));
+		ds->trackMarksTexture = reference(d, "TrackMarks", "Texture");
+		ds->trackMarksLeftBone = nameOrHash(d, "TrackMarksLeftBone");
+		ds->trackMarksRightBone = nameOrHash(d, "TrackMarksRightBone");
+		if (const Sage::Asset *wp = reference(d, "WadingParticleSys", "FXParticleSystemTemplate"))
+			ds->wadingParticleSys = RA3Particles::findTemplate(wp->instanceId);
+		else if (const uint32_t wpId = d.getU32("WadingParticleSys"))
+			ds->wadingParticleSys = RA3Particles::findTemplate(wpId);
+		{
+			const std::vector<uint32_t> pfb = d.getFlags("ProjectileBoneFeedbackEnabledSlots", 1);
+			if (!pfb.empty())
+				ds->projectileFeedbackSlots = pfb[0];
+			for (const std::string &fn : flagNames(d, "DependencySharedModelFlags", Sage::ModelConditionNames, Sage::ModelConditionWords))
+			{
+				const Int bit = fn.empty() ? -1 : engineCondition(fn.c_str());
+				if (bit >= 0)
+					ds->dependencySharedFlags.set(bit);
+			}
+		}
+		for (const Sage::TokenObject &ep : d.list("EmbedPortal"))
+		{
+			DrawStates::EmbedPortalEntry e;
+			e.portalType = ep.getInt("PortalType", 0);
+			e.bonePrefix = nameOrHash(ep, "BonePrefix");
+			ds->embedPortals.push_back(e);
+		}
+		for (const Sage::TokenObject &am : d.list("AttachModel"))
+		{
+			DrawStates::AttachModelEntry e;
+			for (const std::string &fn : flagNames(am, "FlagMask", Sage::ModelConditionNames, Sage::ModelConditionWords))
+			{
+				const Int bit = fn.empty() ? -1 : engineCondition(fn.c_str());
+				if (bit < 0)
+					e.cond.reachable = false;
+				else if (!e.cond.yes.test(bit))
+				{
+					e.cond.yes.set(bit);
+					++e.cond.count;
+				}
+			}
+			e.bone = nameOrHash(am, "Bone");
+			e.slot = am.getInt("Slot", 0);
+			for (const Sage::TokenObject &mo : am.list("Model"))
+			{
+				if (const Sage::Asset *mc = reference(mo, "Object", "W3DContainer"))
+					if (const RA3Render::Model *rm = RA3Render::model(mc->instanceId))
+						e.options.push_back({rm, std::max(0.0f, mo.getFloat("Probability", 1.0f))});
+			}
+			if (e.cond.reachable && !e.options.empty())
+				ds->attachModels.push_back(e);
+		}
 		// (rules 4, E154 12-05, the package 10 A3: DRW-4) its ExtraPublicBone
 		ds->extraPublic = extraPublicOf(d);
-		// (R10.18) a wreck's pieces
+		// Shared helper for W3DTruckDraw / W3DTankDraw TreadScrollingMap & TreadTerrainParticles
+		auto readTreadsAndTerrainParticles = [&](const Sage::TokenObject &mod)
+		{
+			for (const Sage::TokenObject &tm : mod.list("TreadScrollingMap"))
+			{
+				DrawStates::TreadScrollEntry te;
+				te.leftTrack = nameOrHash(tm, "LeftTrack");
+				te.rightTrack = nameOrHash(tm, "RightTrack");
+				te.speedMult = tm.getFloat("SpeedMultiplier", 1.0f);
+				te.pivotSpeedFrac = tm.getFloat("TreadPivotSpeedFraction", 0.6f);
+				te.driveSpeedFrac = tm.getFloat("TreadDriveSpeedFraction", 0.2f);
+				if (!te.leftTrack.empty() || !te.rightTrack.empty())
+					ds->treadScrollMaps.push_back(te);
+			}
+			if (const Sage::Asset *tpm = reference(mod, "TreadTerrainParticles", "TerrainParticleMapping"))
+			{
+				const Sage::TokenObject root = Sage::TokenObject::root(*tpm);
+				ds->terrainParticleAccelMult = root.getFloat("AccelerationMultiplier", 1.0f);
+				for (const Sage::TokenObject &en : root.list("Entry"))
+				{
+					DrawStates::TerrainParticleEntry pe;
+					pe.terrainClass = en.getInt("TerrainClass", 0);
+					for (const std::string &fn : flagNames(en, "RequiredModelConditions", Sage::ModelConditionNames, Sage::ModelConditionWords))
+					{
+						const Int bit = fn.empty() ? -1 : engineCondition(fn.c_str());
+						if (bit < 0)
+							pe.reqCond.reachable = false;
+						else
+							pe.reqCond.yes.set(bit);
+					}
+					for (const std::string &fn : flagNames(en, "ForbiddenModelConditions", Sage::ModelConditionNames, Sage::ModelConditionWords))
+					{
+						const Int bit = fn.empty() ? -1 : engineCondition(fn.c_str());
+						if (bit >= 0)
+							pe.forbidCond.set(bit);
+					}
+					if (const Sage::Asset *la = reference(en, "LeftTrackParticleSystem", "FXParticleSystemTemplate"))
+						pe.leftSys = RA3Particles::findTemplate(la->instanceId);
+					if (const Sage::Asset *ra = reference(en, "RightTrackParticleSystem", "FXParticleSystemTemplate"))
+						pe.rightSys = RA3Particles::findTemplate(ra->instanceId);
+					if (pe.reqCond.reachable && (pe.leftSys || pe.rightSys))
+						ds->terrainParticles.push_back(pe);
+				}
+			}
+		};
+		// W3DTruckDraw (0x00494510, 0x008EA2F0, 0x00910230)
+		if (d.isType("W3DTruckDraw") || d.isType("TruckDraw"))
+		{
+			ds->isTruck = true;
+			static const char *const TIRE_FIELDS[16] = {
+				"LeftFrontTireBone", "RightFrontTireBone", "LeftFrontTireBone2", "RightFrontTireBone2",
+				"MidLeftFrontTireBone", "MidRightFrontTireBone",
+				"LeftRearTireBone", "RightRearTireBone", "LeftRearTireBone2", "RightRearTireBone2",
+				"MidLeftRearTireBone", "MidRightRearTireBone",
+				"MidLeftMidTireBone", "MidRightMidTireBone", "MidLeftMidTireBone2", "MidRightMidTireBone2"
+			};
+			for (int ti = 0; ti < 16; ++ti)
+				ds->tireBones[ti] = nameOrHash(d, TIRE_FIELDS[ti]);
+			ds->tireRotMult = d.getFloat("TireRotationMultiplier", 1.0f);
+			ds->tireRotMultFront = d.has("TireRotationMultiplierFront") ? d.getFloat("TireRotationMultiplierFront", 1.0f) : ds->tireRotMult;
+			if (ds->tireRotMultFront == 1.0f && !d.has("TireRotationMultiplierFront"))
+				ds->tireRotMultFront = ds->tireRotMult;
+			ds->powerslideRotAdd = d.getFloat("PowerslideRotationAddition", 0.0f);
+			ds->cabBone = nameOrHash(d, "CabBone");
+			ds->trailerBone = nameOrHash(d, "TrailerBone");
+			ds->cabRotMult = d.getFloat("CabRotationMultiplier", 1.0f);
+			ds->trailerRotMult = d.getFloat("TrailerRotationMultiplier", 1.0f);
+			ds->rotDamping = d.getFloat("RotationDamping", 1.0f);
+			readTreadsAndTerrainParticles(d);
+		}
+		// W3DTankDraw (0x00494420, 0x00903A00, 0x008F8860)
+		if (d.isType("W3DTankDraw") || d.isType("TankDraw"))
+		{
+			ds->isTank = true;
+			for (const Sage::TokenObject &ab : d.list("ArticulationBone"))
+			{
+				DrawStates::ArticulationEntry ae;
+				ae.bone = nameOrHash(ab, "ArticulationBoneName");
+				ae.helperBone = nameOrHash(ab, "ArticulationHelperBoneName");
+				if (!ae.bone.empty() && !ae.helperBone.empty())
+					ds->articulationBones.push_back(ae);
+			}
+			readTreadsAndTerrainParticles(d);
+		}
+		// W3DSpotlightDraw (0x00494CE0, 0x008F8500, 0x008F81D0)
+		if (d.isType("W3DSpotlightDraw") || d.isType("SpotlightDraw"))
+		{
+			ds->isSpotlight = true;
+			ds->spotlightRefreshSec = std::max(0.05f, d.getFloat("RefreshTime", 1.0f));
+			ds->spotlightSweepSec = std::max(0.05f, d.getFloat("SweepTime", 1.0f));
+		}
+		// (R10.18) a wreck's pieces (W3DDynamicsDraw)
 		if (d.isType("DynamicsDraw") || d.isType("W3DDynamicsDraw"))
 		{
 			ds->dynamics = true;
+			ds->dynamicsInitiallyActive = d.getBool("InitiallyActive", true);
+			ds->dynamicsCollision = d.getInt("Collision", 0);
+			ds->dynamicsClearanceMaxHeight = d.getFloat("ClearanceMaxHeight", 0.0f);
 			ds->explodiness = d.getFloat("Explodiness");
 			ds->fling = d.getFloat("FlingPerturbation");
 			const Sage::TokenObject life = d.object("Lifetime");
 			if (life.valid())
 			{
-				ds->sapDelay = life.getFloat("Delay");
-				ds->sapTime = life.getFloat("FadeTime");
+				ds->sapDelay = life.has("UpdateDelay") ? life.getFloat("UpdateDelay") : life.getFloat("Delay");
+				ds->sapTime = life.has("FadeStart") ? life.getFloat("FadeStart") : life.getFloat("FadeTime");
+				ds->dynamicsMaxLifetime = life.getFloat("MaxLifetime", 0.0f);
 			}
 			auto readDynVec3 = [](const Sage::TokenObject &o, const char *field, float out[3]) -> bool
 			{
@@ -854,10 +1303,12 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				b.spin = bv.getFloat("Spinniness", 0.0f);
 				b.linearDrag = std::max(0.0f, std::min(1.0f, bv.getFloat("LinearDrag", 0.0f)));
 				b.angularDrag = std::max(0.0f, std::min(1.0f, bv.getFloat("AngularDrag", 0.05f)));
-				b.bounce = bv.getFloat("Bounciness", 0.3f);
-				b.friction = bv.getFloat("KineticFriction", 0.5f);
+				b.bounce = bv.has("Bounce") ? bv.getFloat("Bounce", 0.3f) : bv.getFloat("Bounciness", 0.3f);
+				b.friction = bv.has("DynamicFriction") ? bv.getFloat("DynamicFriction", 0.5f) : bv.getFloat("KineticFriction", 0.5f);
+				b.staticFriction = bv.getFloat("StaticFriction", b.friction);
 				const Sage::TokenObject box = bv.object("Box"), sphere = bv.object("Sphere");
 				const Sage::TokenObject capsule = bv.object("Capsule"), cylinder = bv.object("Cylinder");
+				const Sage::TokenObject triangle = bv.object("Triangle");
 				Sage::TokenObject shape;
 				if (box.valid())
 				{
@@ -872,12 +1323,17 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				else if (capsule.valid())
 				{
 					shape = capsule;
-					b.half = std::max(0.5f, capsule.getFloat("Radius", 1.0f));
+					b.half = std::max(0.5f, std::min(capsule.getFloat("Radius", 1.0f), std::max(0.5f, capsule.getFloat("HalfLength", capsule.getFloat("Radius", 1.0f)))));
 				}
 				else if (cylinder.valid())
 				{
 					shape = cylinder;
-					b.half = std::max(0.5f, cylinder.getFloat("Radius", 1.0f));
+					b.half = std::max(0.5f, std::min(cylinder.getFloat("Radius", 1.0f), std::max(0.5f, cylinder.getFloat("HalfLength", cylinder.getFloat("Radius", 1.0f)))));
+				}
+				else if (triangle.valid())
+				{
+					shape = triangle;
+					b.half = std::max(0.5f, bv.getFloat("EdgeRadius", 0.5f));
 				}
 				b.hasOffset = readDynVec3(shape, "Translation", b.offset) || readDynVec3(bv, "Translation", b.offset);
 				if (!readDynQuat(shape, "Rotation", b.rot))
@@ -901,8 +1357,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				const Sage::TokenObject frame = jv.object("Frame");
 				const Sage::TokenObject parent = frame.valid() ? frame.object("Parent") : jv.object("Parent");
 				const Sage::TokenObject child = frame.valid() ? frame.object("Child") : jv.object("Child");
-				j.parentBone = parent.valid() ? nameOrHash(parent, "BoneName") : std::string();
-				j.childBone = child.valid() ? nameOrHash(child, "BoneName") : std::string();
+				j.parentBone = parent.valid() ? nameOrHash(parent, "BoneName") : nameOrHash(jv, "BoneName1");
+				j.childBone = child.valid() ? nameOrHash(child, "BoneName2").empty() ? nameOrHash(child, "BoneName") : nameOrHash(child, "BoneName2") : nameOrHash(jv, "BoneName2");
 				if (j.parentBone.empty() || j.childBone.empty())
 					continue;
 				j.hasParentPos = readDynVec3(parent, "Position", j.parentPos);
@@ -927,16 +1383,50 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		{
 			ModelState m;
 			m.cond = readConditions(st);
+			m.retainSubObjects = st.getBool("RetainSubObjects", false);
+			m.skeleton = nameOrHash(st, "Skeleton");
+			m.portraitImage = st.getString("PortraitImage");
+			m.buttonImage = st.getString("ButtonImage");
+			m.overrideTooltip = st.getString("OverrideTooltip");
+			for (const Sage::TokenObject &so : st.list("SubObject"))
+			{
+				const std::string subName = nameOrHash(so, "SubObjectName");
+				if (!subName.empty())
+					m.subObjects.push_back(subName);
+			}
 			if (st.getInt("ParseCondStateType", PARSE_NORMAL) == PARSE_TRANSITION)
 				m.cond.reachable = false;
-			const Sage::TokenObject model = single(st, "Model");
-			bool inherit = !model.valid();
-			if (model.valid())
-				if (const Sage::Asset *c = reference(model, "Name", "W3DContainer"))
+			// Multiple <Model Name="..." ExtraMesh="..."/> entries (0x0041D8E0, 0x008E8F90, 0x009035F0)
+			std::vector<Sage::TokenObject> modelList = st.list("Model");
+			if (modelList.empty())
+			{
+				const Sage::TokenObject singleModel = st.object("Model");
+				if (singleModel.valid())
+					modelList.push_back(singleModel);
+			}
+			bool inherit = modelList.empty();
+			for (const Sage::TokenObject &mo : modelList)
+			{
+				const bool extra = mo.getBool("ExtraMesh", false);
+				const Sage::Asset *c = reference(mo, "Name", "W3DContainer");
+				const uint32_t cid = c ? c->instanceId : 0;
+				const RA3Render::Model *rm = cid ? RA3Render::model(cid) : nullptr;
+				if (extra)
 				{
-					m.container = c->instanceId;
-					m.model = RA3Render::model(c->instanceId);
+					if (rm)
+						m.extraMeshes.push_back({rm, cid, true});
 				}
+				else
+				{
+					m.variations.push_back({rm, cid, false});
+					if (!m.container && cid)
+					{
+						m.container = cid;
+						m.model = rm;
+					}
+				}
+			}
+			const Sage::TokenObject model = single(st, "Model");
 			// (2026-10-28) GGC_RA3_PARTICLEBONES=2: a model named that is not loaded, and what the name is
 			static const bool psbLog = getenv("GGC_RA3_PARTICLEBONES") && getenv("GGC_RA3_PARTICLEBONES")[0] == '2';
 			if (psbLog && model.valid() && !m.model)
@@ -958,12 +1448,17 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				m.pitch = nameOrHash(tu, "TurretPitch");
 			}
 			readParticleBones(st, m.particles);
+			readFXEvents(st, m.fxEvents);
 			readWeaponBones(st, "WeaponLaunchBone", m.launchBones);
 			readWeaponBones(st, "WeaponFireFXBone", m.fireFXBones);
+			readWeaponBones(st, "WeaponRecoilBone", m.recoilBones);
+			readWeaponBones(st, "WeaponMuzzleFlash", m.muzzleFlashBones);
 			// (rules 4, E148 12-04, DRW-2 / DRW-3) its Turret entries and weapon bone cells (written over the default's below)
-			std::vector<WeaponBone> ownLaunch, ownFireFX;
+			std::vector<WeaponBone> ownLaunch, ownFireFX, ownRecoil, ownMuzzle;
 			readWeaponCells(st, "WeaponLaunchBone", ownLaunch);
 			readWeaponCells(st, "WeaponFireFXBone", ownFireFX);
+			readWeaponCells(st, "WeaponRecoilBone", ownRecoil);
+			readWeaponCells(st, "WeaponMuzzleFlash", ownMuzzle);
 			{
 				std::vector<Sage::TokenObject> entries = st.list("Turret");
 				if (entries.empty() && tu.valid())
@@ -994,31 +1489,17 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			if (!materialOld)
 			{
 				const Sage::TokenObject mat = single(st, "Material");
-				if (mat.valid())
-					m.material = RA3Render::material(mat);
+				const Sage::TokenObject fxs = mat.valid() ? mat : single(st, "FXShader");
+				if (fxs.valid())
+					m.material = RA3Render::material(fxs);
 			}
-			// OpenCNC (E229 12-11, UI-3: issue 39; Uprising ShadowInfo dynamic decals Type 4 ALPHA_DECAL_DYNAMIC & Type 5
-			// ADDITIVE_DECAL_DYNAMIC, e.g. AlliedArtilleryVehicleSiegeMarker FXPacifier_Reticule)
+			// ModelConditionState ShadowInfo, falling back to GameObject ShadowInfo when !ds->noShadows (0x0090C3A0)
 			{
 				const Sage::TokenObject si = single(st, "ShadowInfo");
-				const int type = si.valid() ? (int)si.getInt("Type", 0) : 0;
-				if (type >= 2 && type <= 5)
-				{
-					m.decalType = type;
-					m.decalTexture = reference(si, "Texture", "Texture");
-					m.decalSizeX = si.getFloat("SizeX");
-					m.decalSizeY = si.getFloat("SizeY");
-					m.decalOffsetX = si.getFloat("OffsetX");
-					m.decalOffsetY = si.getFloat("OffsetY");
-					m.decalOpacity = si.has("OpacityPeak") ? si.getFloat("OpacityPeak") : 1.0f;
-					m.decalOpacityStart = si.getFloat("OpacityStart", 0.0f);
-					m.decalFadeIn = si.getFloat("OpacityFadeInTime", 0.0f);
-					m.decalFadeOut = si.getFloat("OpacityFadeOutTime", 0.0f);
-					m.decalOpacityEnd = si.getFloat("OpacityEnd", 0.0f);
-					m.decalHouseColor = si.getBool("UseHouseColor");
-					m.decalLocalOnly = si.getBool("LocalPlayerOnly");
-					m.decalTurns = si.has("IsRotatingWithObject") ? si.getBool("IsRotatingWithObject") : true;
-				}
+				if (si.valid())
+					applyShadowInfo(si, m);
+				else if (!ds->noShadows && goShadow.valid())
+					applyShadowInfo(goShadow, m);
 			}
 			// a state starts as the default one (as the engine's condition states do)
 			if (defaultModel >= 0)
@@ -1028,14 +1509,23 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				{
 					m.model = def.model;
 					m.container = def.container;
+					m.variations = def.variations;
+					if (m.extraMeshes.empty())
+						m.extraMeshes = def.extraMeshes;
 				}
 				if (m.launchBones.empty())
 					m.launchBones = def.launchBones;
 				if (m.fireFXBones.empty())
 					m.fireFXBones = def.fireFXBones;
+				if (m.recoilBones.empty())
+					m.recoilBones = def.recoilBones;
+				if (m.muzzleFlashBones.empty())
+					m.muzzleFlashBones = def.muzzleFlashBones;
 				// (rules 4, E148 12-04, DRW-3 / DRW-2: 9082F0) the default's tables first; its turrets when it names none
 				m.launchTable = def.launchTable;
 				m.fireFXTable = def.fireFXTable;
+				m.recoilTable = def.recoilTable;
+				m.muzzleFlashTable = def.muzzleFlashTable;
 				// OpenCNC (rules 4, E243 12-13, V1 TURRET_MERGE: 9099C0) the default's entries, its own written over the first of them
 				m.turretsMerged = def.turrets;
 				for (size_t k = 0; k < m.turrets.size() && k < m.turretsMerged.size(); ++k)
@@ -1059,11 +1549,15 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			// (rules 4, E148 12-04, DRW-3) this state's cells over the default's
 			writeWeaponCells(m.launchTable, ownLaunch);
 			writeWeaponCells(m.fireFXTable, ownFireFX);
+			writeWeaponCells(m.recoilTable, ownRecoil);
+			writeWeaponCells(m.muzzleFlashTable, ownMuzzle);
 			fillPublicNames(m, ds->extraPublic);	// (rules 4, E154 12-05, the package 10 A3)
 			if (m.cond.count == 0 && m.cond.reachable && defaultModel < 0)
 				defaultModel = (int)ds->models.size();
 			ds->models.push_back(m);
 		}
+		// (R10.15) the Mirage tank's disguise draw: InvertStealthOpacity on a module whose default state has no model of its own
+		ds->disguise = ds->invertStealthOpacity && (defaultModel < 0 || !ds->models[defaultModel].model);
 		for (const Sage::TokenObject &st : d.list("AnimationState"))
 		{
 			AnimState a;
@@ -1076,6 +1570,14 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			}
 			a.rawName = st.getString("StateName");
 			a.name = upperCase(a.rawName);
+			a.animNickName = st.getString("AnimNickName");
+			a.shareAnimation = st.getBool("ShareAnimation", false);
+			a.allowRepeatInRandomPick = st.getBool("AllowRepeatInRandomPick", false);
+			a.similarRestart = st.getBool("SimilarRestart", false);
+			if (const Sage::Asset *efx = reference(st, "EnteringStateFX", "FXList"))
+				a.enteringStateFX = efx->instanceId;
+			else
+				a.enteringStateFX = st.getU32("EnteringStateFX");
 			// (rules 4, E148 12-04, DRW-1 / DRW-5) the frame the logic's bones are read at; the default state
 			a.pristineFrame = st.getInt("FrameForPristineBonePositions", 0);
 			a.isDefault = st.getInt("ParseCondStateType", PARSE_NORMAL) == PARSE_DEFAULT;
@@ -1089,7 +1591,12 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			{
 				AnimEntry e;
 				if (const Sage::Asset *aa = reference(an, "AnimationName", "W3DAnimation"))
+				{
 					e.anim = RA3Render::animation(aa->instanceId);
+					if (aa->name)
+						e.animName = aa->name;
+				}
+				e.nickName = an.getString("AnimNickName");
 				e.mode = an.has("AnimationMode") ? an.getInt("AnimationMode", MODE_LOOP) : MODE_LOOP;
 				// (CC3, KW: the mode's name)
 				const std::string mode = an.isStructure() ? an.getString("AnimationMode") : std::string();
@@ -1098,11 +1605,25 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					const int v = ra3Value(Sage::Enums::RedAlert3::AnimationModeNames, upperCase(mode));
 					e.mode = v >= 0 ? v : MODE_LOOP;
 				}
+				for (const std::string &fn : flagNames(an, "Flags", Sage::AnimationStateFlagNames, Sage::AnimationStateFlagWords))
+				{
+					const int bit = ra3Value(Sage::Enums::RedAlert3::AnimationStateFlagNames, fn);
+					if (bit >= 0 && bit < 32)
+						e.flags |= 1u << bit;
+				}
 				e.absoluteTime = an.getFloat("AnimationAbsoluteTime", 0);
+				e.distance = an.getFloat("Distance", 0.0f);
 				e.speedMin = an.getFloat("AnimationSpeedFactorMin", 1);
 				e.speedMax = an.getFloat("AnimationSpeedFactorMax", 1);
 				e.priority = an.getNumber("AnimationPriority", 1);
 				e.blendTime = an.getFloat("AnimationBlendTime", 5);
+				e.mustCompleteBlend = an.getBool("AnimationMustCompleteBlend", false);
+				e.fadeBeginFrame = an.getFloat("FadeBeginFrame", -1.0f);
+				e.fadeEndFrame = an.getFloat("FadeEndFrame", -1.0f);
+				e.fadingIn = an.getBool("FadingIn", false);
+				e.useWeaponTiming = an.getBool("UseWeaponTiming", false);
+				e.weaponTimingOrdering = an.getInt("WeaponTimingOrdering", 0);
+				e.weaponTimingSlotId = an.getInt("WeaponTimingSlotID", 1);
 				if (e.priority < 0)
 					e.priority = 0;
 				a.anims.push_back(e);
@@ -1113,19 +1634,15 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				a.scriptId = RA3DrawScripts::compile(st.getString("Script"), ds->name + " " + (a.rawName.empty() ? std::string("state ") +
 				                                     std::to_string(ds->anims.size()) : a.rawName));
 			readParticleBones(st, a.particles);
-			// (2026-10-30) its FX events. GGC_RA3_FXEVENT_OLD=1: none, as before
-			static const bool fxEventOld = getenv("GGC_RA3_FXEVENT_OLD") && getenv("GGC_RA3_FXEVENT_OLD")[0] == '1';
-			if (!fxEventOld)
-				for (const Sage::TokenObject &ev : st.list("FXEvent"))
-				{
-					FXEventEntry fe;
-					const Sage::Asset *fx = reference(ev, "Effect", "FXList");
-					fe.fx = fx ? fx->instanceId : ev.getU32("Effect");
-					fe.frame = ev.getInt("Frame", 0);
-					fe.bone = ev.getString("Bone");
-					if (fe.fx)
-						a.fxEvents.push_back(fe);
-				}
+			readFXEvents(st, a.fxEvents);
+			for (const Sage::TokenObject &le : st.list("LuaEvent"))
+			{
+				LuaEventEntry lv;
+				lv.frame = le.getInt("Frame", 0);
+				lv.trigger = le.getInt("Trigger", 0);
+				lv.data = le.getString("Data");
+				a.luaEvents.push_back(lv);
+			}
 			if (!a.cond.reachable)
 				++unreachable;
 			ds->anims.push_back(a);
@@ -1616,16 +2133,23 @@ int tableBone(const std::map<Int, std::vector<std::string>> &table, Int slotId, 
 }
 
 /// (rules 4, E148 12-04, DRW-3 / DRW-6: 90A790, 8F7A40) a weapon's barrels: its cell (that very WeaponSlotType; past the column 0)
-/// of the launch and FireFX columns; <name>01, 02... in either, up to the first missing; none numbered: 1 if either bone itself is
-/// there; else 0. STAND-IN: the original counts the recoil and muzzle flash columns too, which we do not read
+/// of the launch, FireFX, and (under ra3DrawXsdBonesOn) Recoil and MuzzleFlash columns; <name>01, 02... in any, up to the first missing;
+/// none numbered: 1 if any bone itself is there; else 0
 Int tableBarrels(const ModelState &ms, Int slotId, Int ordering, const RestPose &rp)
 {
 	std::vector<std::string> names;
-	for (const std::map<Int, std::vector<std::string>> *t : {&ms.launchTable, &ms.fireFXTable})
+	auto addCol = [&](const std::map<Int, std::vector<std::string>> &t)
 	{
-		auto it = t->find(slotId);
-		if (it != t->end() && ordering >= 0 && ordering < (Int)it->second.size() && !it->second[ordering].empty())
+		auto it = t.find(slotId);
+		if (it != t.end() && ordering >= 0 && ordering < (Int)it->second.size() && !it->second[ordering].empty())
 			names.push_back(it->second[ordering]);
+	};
+	addCol(ms.launchTable);
+	addCol(ms.fireFXTable);
+	if (ra3DrawXsdBonesOn())
+	{
+		addCol(ms.recoilTable);
+		addCol(ms.muzzleFlashTable);
 	}
 	Int n = 0;
 	for (; n < 99; ++n)
@@ -1667,10 +2191,48 @@ struct Runtime
 	float animTime = 0;             // seconds into it (times the speed)
 	float speed = 1;
 	float startFrame = 0;
-	std::map<std::string, bool> permanent;      // sub-object -> shown
+	std::map<std::string, bool> permanent;      // sub-object -> shown (permanent across all states)
+	std::map<std::string, bool> stateSubObjects;// sub-object -> shown (cleared on ModelConditionState change unless RetainSubObjects: 0x0090C3A0)
 	bool terrainLike = false;                   // (R10.10) a TERRAIN_LIKE_GROUND_OBJECT: lifted over the ground
-	std::vector<SubObjectCommand> temporary;    // the animation state's, until it ends
+	bool scriptHidden = false;                  // CurDrawableHideModule / CurDrawableShowModule
+	uint32_t variationSeed = 0;                 // deterministic per-drawable model variation index (0x008E8F90)
+	UnsignedInt birthFrame = 0;                 // BirthFadeTime start frame
+	std::vector<SubObjectCommand> temporary;    // legacy non-Lua temporary sub-object overrides
+	std::vector<RA3DrawScripts::ModuleToggle> pendingModuleToggles;
+	std::vector<uint32_t> pendingEnteringFX;    // EnteringStateFX queued on state entry (0x0090C1B0)
+	std::string requestedAnimNick;              // Lua `return "AnimNickName"` (0x0090D620)
+	bool allowToContinue = false;               // CurDrawableAllowToContinue()
 	std::vector<std::string> scriptSounds;      // (2026-10-29) its scripts' CurDrawablePlaySound, played when next drawn
+	// Per-barrel recoil & muzzle flash state (0x0090B7C0)
+	struct RecoilSlot
+	{
+		Int slotId = 1, ordering = 0, barrel = 0;
+		std::string recoilBone, muzzleSubObj;
+		int state = 0;              // 0=idle, 1=recoiling(muzzle flash on), 2=settling
+		float dist = 0.0f, vel = 0.0f;
+	};
+	std::vector<RecoilSlot> recoils;
+	UnsignedInt lastWeaponShotFrame[RA3ModelDrawModuleData::MAX_WEAPON_SLOTS] = {};
+	// W3DTruckDraw & W3DTankDraw runtime state
+	float frontWheelRot = 0.0f, rearWheelRot = 0.0f;
+	float cabRot = 0.0f, trailerRot = 0.0f;
+	std::vector<std::pair<float, float>> treadUVs; // per TreadScrollEntry: (leftU, rightU) in [0..1)
+	float lastHeadingVec[2] = {1.0f, 0.0f};
+	struct ArticulationState
+	{
+		float q[4] = {0, 0, 0, 1};
+	};
+	std::vector<ArticulationState> articulations;
+	RA3Particles::SystemId terrainLeftSys = 0, terrainRightSys = 0;
+	const RA3Particles::Template *terrainLeftTmpl = nullptr, *terrainRightTmpl = nullptr;
+	// W3DSpotlightDraw runtime state (0x008F8500, 0x008F81D0)
+	bool spotlightActive = false;
+	ObjectID spotlightTarget = INVALID_ID;
+	float spotlightRefreshLeft = 0.0f, spotlightSweepElapsed = 0.0f;
+	float spotlightYaw = 0.0f, spotlightPitch = 0.0f;
+	float spotlightFromYaw = 0.0f, spotlightFromPitch = 0.0f;
+	// <AttachModel> chosen option per entry
+	std::vector<int> attachChoices;
 	std::vector<uint8_t> hidden;    // per part of the model
 	bool hiddenDirty = true;
 	// the particle systems of the states now: the system and where it is emitted from
@@ -1827,7 +2389,7 @@ static RA3Render::View scaledView(const RA3Render::View &view, float scale, cons
 
 /// (R7.8) how see-through and tinted the drawable is: its opacity (a building being placed, stealth); a tint only
 /// for a drawable of no object (what is being placed: red where it cannot be)
-void lookOf(const Drawable *draw, RA3Render::DrawOptions &options)
+void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &options)
 {
 	if (!draw)
 		return;
@@ -1842,7 +2404,16 @@ void lookOf(const Drawable *draw, RA3Render::DrawOptions &options)
 		if (o && (!options.shaderOverride || RA3Render::shaderOverridePriority(o) >= RA3Render::shaderOverridePriority(options.shaderOverride)))
 			options.shaderOverride = o;
 	}
-	const Real opacity = draw->getEffectiveOpacity();
+	Real opacity = draw->getEffectiveOpacity();
+	if (ds && (!ds->affectedByStealth || (ds->invertStealthOpacity && !ds->disguise)))
+	{
+		Drawable *mut = const_cast<Drawable *>(draw);
+		const Real explicitOp = mut->friend_getExplicitOpacity() * draw->ra3TimedOpacity();
+		if (!ds->affectedByStealth)
+			opacity = explicitOp;
+		else
+			opacity = explicitOp * (1.0f - mut->friend_getEffectiveStealthOpacity());
+	}
 	options.opacity = opacity < 0.0f ? 0.0f : opacity > 1.0f ? 1.0f : opacity;
 	// (2026-10-29, the user's issue) an object's too: Red Alert 3's tints multiply (its envelope rests at 1 1 1; Drawable's
 	// Red Alert 3 colours are its less one, so one is added back): an EMP or no power a quarter as bright, a sniped pilot's
@@ -1889,22 +2460,38 @@ RA3Render::Xform inverseOf(const RA3Render::Xform &x);
 void startAnimation(Runtime &r, bool keepTime)
 {
 	const AnimState *as = currentAnimState(r);
+	const int prevAnimIdx = r.anim;
 	r.anim = -1;
 	if (!as || as->anims.empty())
 		return;
-	// (1.3.2) picked by AnimationPriority, a weight: Command & Conquer 3's idle rifleman does his long fidgets (lying
-	// down, priority 1) now and then, not as often as looking about (80)
-	r.anim = 0;
-	if (as->anims.size() > 1)
+	// 0x0090D620: if the state's Lua <Script> returned an AnimNickName string, select that <Animation> first
+	int forced = -1;
+	if (!r.requestedAnimNick.empty())
 	{
+		for (size_t i = 0; i < as->anims.size(); ++i)
+			if (!as->anims[i].nickName.empty() && _stricmp(as->anims[i].nickName.c_str(), r.requestedAnimNick.c_str()) == 0)
+			{
+				forced = (int)i;
+				break;
+			}
+		r.requestedAnimNick.clear();
+	}
+	r.anim = forced >= 0 ? forced : 0;
+	if (forced < 0 && as->anims.size() > 1)
+	{
+		// 0x008E9030: avoid repeating previous index when AllowRepeatInRandomPick is false
+		const int avoid = (!as->allowRepeatInRandomPick && prevAnimIdx >= 0 && prevAnimIdx < (int)as->anims.size()) ? prevAnimIdx : -1;
 		float total = 0;
-		for (const AnimEntry &x : as->anims)
-			total += x.priority;
+		for (size_t i = 0; i < as->anims.size(); ++i)
+			if ((int)i != avoid)
+				total += as->anims[i].priority;
 		if (total > 0)
 		{
 			float pick = r.rand01() * total;
 			for (size_t i = 0; i < as->anims.size(); ++i)
 			{
+				if ((int)i == avoid)
+					continue;
 				r.anim = (int)i;
 				if (pick < as->anims[i].priority)
 					break;
@@ -1912,18 +2499,24 @@ void startAnimation(Runtime &r, bool keepTime)
 			}
 		}
 		else
+		{
 			r.anim = (int)(r.rand01() * as->anims.size()) % (int)as->anims.size();
+			if (r.anim == avoid)
+				r.anim = (r.anim + 1) % (int)as->anims.size();
+		}
 	}
 	const AnimEntry &e = as->anims[r.anim];
+	const uint32_t effFlags = as->flags | e.flags;
 	// (V4, step 2) blended in from the pose it had (AnimationBlendTime, in frames of 30 a second; Red Alert 3's default 5),
 	// unless the animation goes on where it was (MAINTAIN_FRAME_ACROSS_STATES) or the model changed (another skeleton);
 	// GGC_RA3_ANIM_BLEND=0: switched at once, as before
 	static const bool blending = !getenv("GGC_RA3_ANIM_BLEND") || getenv("GGC_RA3_ANIM_BLEND")[0] != '0';
-	r.blendLeft = 0;
+	if (!(e.mustCompleteBlend && r.blendLeft > 0.0f))
+		r.blendLeft = 0;
 	// (IDA round 8, 8.9.3) the blend's length is kept within 1 .. the new animation's frames - 1 (none for one shorter)
 	const float newFrames = e.anim && e.anim->frameCount ? (float)e.anim->frameCount : 0.0f;
 	const float blendTime = std::min(std::max(e.blendTime, 1.0f), newFrames - 1.0f);
-	if (blending && r.model && !r.model->isGltf() && !keepTime && e.blendTime > 0 && blendTime >= 1.0f && r.model && r.poseModel == r.model && !r.pivots.empty() &&
+	if (r.blendLeft <= 0.0f && blending && r.model && !r.model->isGltf() && !keepTime && e.blendTime > 0 && blendTime >= 1.0f && r.model && r.poseModel == r.model && !r.pivots.empty() &&
 	    r.pivots.size() == r.model->pivotCount() && !(r.states && r.states->dynamics))
 	{
 		const RA3Render::Xform toObject = inverseOf(r.poseWorld);
@@ -1946,11 +2539,11 @@ void startAnimation(Runtime &r, bool keepTime)
 		r.speed = 1;
 	const bool backwards = e.mode == MODE_LOOP_BACKWARDS || e.mode == MODE_ONCE_BACKWARDS;
 	r.startFrame = 0;
-	if (as->flags >> FLAG_RANDOMSTART & 1)
+	if (effFlags >> FLAG_RANDOMSTART & 1)
 		r.startFrame = r.rand01() * (frames - 1);
-	else if ((as->flags >> FLAG_START_FRAME_LAST & 1) && !backwards)
+	else if ((effFlags >> FLAG_START_FRAME_LAST & 1) && !backwards)
 		r.startFrame = frames - 1;
-	else if ((as->flags >> FLAG_START_FRAME_FIRST & 1) && backwards)
+	else if ((effFlags >> FLAG_START_FRAME_FIRST & 1) && backwards)
 		r.startFrame = frames - 1;
 	if (!keepTime)
 		r.animTime = 0;
@@ -2505,36 +3098,51 @@ void updateHidden(Runtime &r)
 		for (const auto &kv : r.permanent)
 			if (r.model->partIs(i, kv.first.c_str()))
 				hide = !kv.second;
+		for (const auto &kv : r.stateSubObjects)
+			if (r.model->partIs(i, kv.first.c_str()))
+				hide = !kv.second;
 		for (const SubObjectCommand &c : r.temporary)
 			if (r.model->partIs(i, c.name.c_str()))
 				hide = !c.show;
+		// 0x0090B7C0: WeaponMuzzleFlash sub-objects are shown only while their barrel is in recoil state 1
+		for (const Runtime::RecoilSlot &rc : r.recoils)
+			if (!rc.muzzleSubObj.empty() && r.model->partIs(i, rc.muzzleSubObj.c_str()))
+				hide = (rc.state != 1);
 		r.hidden[i] = hide ? 1 : 0;
 	}
 }
 
 /// (2026-10-29) a state's script run as Lua (RA3DrawScripts) after the state `prev` (its StateName): the parts it shows
-/// or hides for good at once, the others (while in the state) into `temporary` when given, its sounds queued when
-/// `sounds`; the transition it asks for (its index; -1 none)
-int runStateScript(Runtime &r, const AnimState &st, const AnimState *prev, std::vector<SubObjectCommand> *temporary, bool sounds)
+/// or hides for good at once, the others into `r.stateSubObjects`, its sounds queued when `sounds`; the transition it asks for (-1 none)
+int runStateScript(Runtime &r, const Drawable *draw, const AnimState &st, const AnimState *prev, int prevAnimIdx, float prevAnimFrac,
+                   std::vector<SubObjectCommand> *temporary, bool sounds)
 {
 	if (!st.scriptId || !r.states)
 		return -1;
+	RA3DrawScripts::Context ctx;
+	ctx.prevState = prev ? prev->rawName : std::string();
+	if (prev && prevAnimIdx >= 0 && prevAnimIdx < (int)prev->anims.size())
+		ctx.prevAnim = !prev->anims[prevAnimIdx].nickName.empty() ? prev->anims[prevAnimIdx].nickName : prev->anims[prevAnimIdx].animName;
+	ctx.prevAnimFraction = prevAnimFrac;
+	ctx.drawable = draw;
+	ctx.object = draw ? draw->getObject() : nullptr;
 	RA3DrawScripts::Result res;
-	RA3DrawScripts::run(st.scriptId, prev ? prev->rawName : std::string(), res);
+	RA3DrawScripts::run(st.scriptId, ctx, res);
 	for (const RA3DrawScripts::SubObject &c : res.subObjects)
 	{
 		if (c.permanent)
 			r.permanent[upperCase(c.name)] = c.show;
 		else if (temporary)
-		{
-			SubObjectCommand t;
-			t.name = upperCase(c.name);
-			t.show = c.show;
-			temporary->push_back(t);
-		}
+			r.stateSubObjects[upperCase(c.name)] = c.show;
 	}
 	if (!res.subObjects.empty())
 		r.hiddenDirty = true;
+	for (const RA3DrawScripts::ModuleToggle &mt : res.modules)
+		r.pendingModuleToggles.push_back(mt);
+	if (!res.animNickName.empty())
+		r.requestedAnimNick = res.animNickName;
+	if (res.allowToContinue)
+		r.allowToContinue = true;
 	if (sounds)
 		r.scriptSounds.insert(r.scriptSounds.end(), res.sounds.begin(), res.sounds.end());
 	int found = -1;
@@ -2555,25 +3163,117 @@ int runStateScript(Runtime &r, const AnimState &st, const AnimState *prev, std::
 			fprintf(stderr, " sound %s", snd.c_str());
 		if (!res.transition.empty())
 			fprintf(stderr, " transition %s%s", res.transition.c_str(), found < 0 ? " (none of that name)" : "");
+		if (!res.animNickName.empty())
+			fprintf(stderr, " nick %s", res.animNickName.c_str());
 		fprintf(stderr, "\n");
 	}
 	return found;
 }
 
+void buildStateRecoils(Runtime &r, const ModelState *m)
+{
+	r.recoils.clear();
+	if (!m || !r.model)
+		return;
+	std::set<std::pair<Int, Int>> keys;
+	for (const auto &kv : m->recoilTable)
+		for (size_t ord = 0; ord < kv.second.size(); ++ord)
+			if (!kv.second[ord].empty())
+				keys.insert({kv.first, (Int)ord});
+	for (const auto &kv : m->muzzleFlashTable)
+		for (size_t ord = 0; ord < kv.second.size(); ++ord)
+			if (!kv.second[ord].empty())
+				keys.insert({kv.first, (Int)ord});
+	for (const auto &so : keys)
+	{
+		std::string rBase, mBase;
+		auto itR = m->recoilTable.find(so.first);
+		if (itR != m->recoilTable.end() && so.second < (Int)itR->second.size())
+			rBase = itR->second[so.second];
+		auto itM = m->muzzleFlashTable.find(so.first);
+		if (itM != m->muzzleFlashTable.end() && so.second < (Int)itM->second.size())
+			mBase = itM->second[so.second];
+		auto subExists = [&](const std::string &sub) -> bool
+		{
+			if (sub.empty())
+				return false;
+			for (size_t pi = 0; pi < r.model->partCount(); ++pi)
+				if (r.model->partIs(pi, sub.c_str()))
+					return true;
+			return false;
+		};
+		int numbered = 0;
+		for (int b = 1; b <= 99; ++b)
+		{
+			char num[16];
+			snprintf(num, sizeof(num), "%02d", b);
+			const std::string rb = (!rBase.empty() && rBase[0] != '#') ? rBase + num : std::string();
+			const std::string mb = (!mBase.empty() && mBase[0] != '#') ? mBase + num : std::string();
+			const bool hasR = !rb.empty() && r.model->pivotIndex(rb) >= 0;
+			const bool hasM = subExists(mb);
+			if (!hasR && !hasM)
+				break;
+			Runtime::RecoilSlot rs;
+			rs.slotId = so.first;
+			rs.ordering = so.second;
+			rs.barrel = b - 1;
+			if (hasR)
+				rs.recoilBone = rb;
+			if (hasM)
+				rs.muzzleSubObj = mb;
+			r.recoils.push_back(rs);
+			++numbered;
+		}
+		if (numbered == 0)
+		{
+			const bool hasR = !rBase.empty() && r.model->pivotIndex(rBase) >= 0;
+			const bool hasM = subExists(mBase);
+			if (hasR || hasM)
+			{
+				Runtime::RecoilSlot rs;
+				rs.slotId = so.first;
+				rs.ordering = so.second;
+				rs.barrel = 0;
+				if (hasR)
+					rs.recoilBone = rBase;
+				if (hasM)
+					rs.muzzleSubObj = mBase;
+				r.recoils.push_back(rs);
+			}
+		}
+	}
+}
+
 /// the model and animation states for the drawable's conditions now
-void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelConditionFlags &now)
+void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData *d, const ModelConditionFlags &now)
 {
 	const int ms = bestState(r.states->models, now);
 	if (ms != r.modelState)
 	{
 		r.modelState = ms;
 		const ModelState *m = currentModelState(r);
+		// 0x0090C3A0 line 7678: clear non-permanent sub-object overrides unless RetainSubObjects is true
+		if (!(m && m->retainSubObjects))
+		{
+			r.stateSubObjects.clear();
+			r.temporary.clear();
+			r.hiddenDirty = true;
+		}
 		const RA3Render::Model *model = m ? m->model : nullptr;
+		if (m && m->variations.size() > 1)
+		{
+			const size_t idx = r.variationSeed % m->variations.size();
+			if (m->variations[idx].model)
+				model = m->variations[idx].model;
+		}
 		if (model != r.model)
 		{
 			r.model = model;
 			r.hiddenDirty = true;
 		}
+		buildStateRecoils(r, m);
+		if (!r.recoils.empty())
+			r.hiddenDirty = true;
 		r.particlesDirty = true;
 		r.decalStartSec = RA3Render::clientSeconds();
 		r.decalStartFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -2601,9 +3301,21 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 	if (as != logical)
 	{
 		const AnimState *old = currentAnimState(r);     // (a transition, when one is playing)
+		const int prevAnimIdx = r.anim;
+		float prevFrac = 0.0f;
+		if (old && prevAnimIdx >= 0 && prevAnimIdx < (int)old->anims.size())
+		{
+			const Sage::W3DAnimationData *pa = old->anims[prevAnimIdx].anim;
+			if (pa && pa->frameCount > 1)
+				prevFrac = std::max(0.0f, std::min(1.0f, r.lastPoseFrame / (float)(pa->frameCount - 1)));
+		}
 		r.animState = as;
 		r.pendingState = -1;
+		r.allowToContinue = false;
+		r.requestedAnimNick.clear();
 		const AnimState *st = currentAnimState(r);
+		if (st && st->enteringStateFX)
+			r.pendingEnteringFX.push_back(st->enteringStateFX);
 		// the same MAINTAIN_FRAME_ACROSS_STATES flag in both: the animation goes on from where it was
 		const uint32_t maintain = 0xFu << FLAG_MAINTAIN_FRAME;
 		bool keep = old && st && (old->flags & st->flags & maintain) != 0;
@@ -2614,7 +3326,9 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 		// (2026-10-29) the state's script (Lua): what it shows and hides, its sounds, the transition it asks for
 		std::vector<SubObjectCommand> scriptTemporary;
 		const bool lua = luaDrawScripts();
-		const int asked = lua && st ? runStateScript(r, *st, old, &scriptTemporary, true) : -1;
+		const int asked = lua && st ? runStateScript(r, draw, *st, old, prevAnimIdx, prevFrac, &scriptTemporary, true) : -1;
+		if (r.allowToContinue)
+			keep = true;
 		if (transitions && old && st && (lua || !st->chains.empty()))
 		{
 			const int t = lua ? asked : transitionFor(*r.states, *st, old->name);
@@ -2624,8 +3338,10 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 				r.animState = t;
 				keep = false;
 				const AnimState *ts = currentAnimState(r);
+				if (ts && ts->enteringStateFX)
+					r.pendingEnteringFX.push_back(ts->enteringStateFX);
 				if (lua)
-					runStateScript(r, *ts, old, nullptr, true);
+					runStateScript(r, draw, *ts, old, prevAnimIdx, prevFrac, nullptr, true);
 				else
 					for (const SubObjectCommand &c : ts->script)
 						if (c.permanent)
@@ -2647,17 +3363,17 @@ void updateStates(Runtime &r, const RA3ModelDrawModuleData *d, const ModelCondit
 			        e && e->anim && r.model && !RA3Render::canPlay(*r.model, e->anim) ? " (another skeleton: not played)" : "");
 			fflush(stderr);
 		}
-		r.temporary.clear();
-		if (lua)
-			r.temporary.swap(scriptTemporary);
-		else if (st)
+		if (!lua && st)
+		{
+			r.temporary.clear();
 			for (const SubObjectCommand &c : st->script)
 			{
 				if (c.permanent)
 					r.permanent[c.name] = c.show;
 				else
-					r.temporary.push_back(c);
+					r.stateSubObjects[c.name] = c.show;
 			}
+		}
 		r.hiddenDirty = true;
 	}
 	(void)d;
@@ -2756,6 +3472,18 @@ void stopParticles(Runtime &r)
 	for (const Runtime::ActiveParticles &p : r.particles)
 		RA3Particles::stop(p.id);
 	r.particles.clear();
+	if (r.terrainLeftSys)
+	{
+		RA3Particles::stop(r.terrainLeftSys);
+		r.terrainLeftSys = 0;
+		r.terrainLeftTmpl = nullptr;
+	}
+	if (r.terrainRightSys)
+	{
+		RA3Particles::stop(r.terrainRightSys);
+		r.terrainRightSys = 0;
+		r.terrainRightTmpl = nullptr;
+	}
 }
 
 /// (R5.12) the sounds at the frames the animation has passed since the last time (all of them on a new animation from
@@ -2792,25 +3520,32 @@ void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimat
 	}
 }
 
-/// (2026-10-30, test5) the state's FX events at the frames the animation has passed since the last time (as the sounds),
-/// at their bones as last posed (none, or no such bone: the object's place)
-void playFXEvents(Runtime &r, const Drawable *draw, const AnimState *as, const Sage::W3DAnimationData *anim, float frame)
+void playFXEventList(Runtime &r, const Drawable *draw, const std::vector<FXEventEntry> &events, float from, float frame, bool wrapped)
 {
-	const bool restarted = anim != r.fxAnim || r.animState != r.fxAnimState;
-	const float from = restarted ? -1.0f : r.fxFrame;
-	r.fxAnim = anim;
-	r.fxAnimState = r.animState;
-	r.fxFrame = frame;
-	if (!as || as->fxEvents.empty() || !draw || !TheRA3FXListPlayer || (!restarted && frame == from))
-		return;
-	if (draw->isDrawableEffectivelyHidden())
-		return;
-	const bool wrapped = !restarted && frame < from;
-	for (const FXEventEntry &e : as->fxEvents)
+	for (const FXEventEntry &e : events)
 	{
-		const float ff = (float)e.frame;
-		const bool passed = wrapped ? (ff > from || ff <= frame) : (ff > from && ff <= frame);
-		if (!passed)
+		auto shouldFireAt = [&](int targetFrame) -> bool
+		{
+			const float ff = (float)targetFrame;
+			if (from < 0.0f && e.fireWhenSkipped && ff <= frame)
+				return true;
+			return wrapped ? (ff > from || ff <= frame) : (ff > from && ff <= frame);
+		};
+		bool fire = false;
+		if (e.frameStep > 0 && e.frameStop > e.frame)
+		{
+			for (int tf = e.frame; tf <= e.frameStop; tf += e.frameStep)
+				if (shouldFireAt(tf))
+				{
+					fire = true;
+					break;
+				}
+		}
+		else
+		{
+			fire = shouldFireAt(e.frame);
+		}
+		if (!fire)
 			continue;
 		Matrix3D mtx = *draw->getTransformMatrix();
 		Coord3D pos = *draw->getPosition();
@@ -2822,8 +3557,39 @@ void playFXEvents(Runtime &r, const Drawable *draw, const AnimState *as, const S
 			pos.z = r.pivots[pivot].t[2];
 			mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
 		}
-		TheRA3FXListPlayer(e.fx, &pos, &mtx, draw->getObject(), nullptr);
+		if ((e.onlyOnWater || e.onlyOnLand) && TheTerrainLogic)
+		{
+			Real waterZ = 0;
+			const bool overWater = TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && pos.z <= waterZ + 1.0f;
+			if (e.onlyOnWater && !overWater)
+				continue;
+			if (e.onlyOnLand && overWater)
+				continue;
+		}
+		TheRA3FXListPlayer(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 	}
+}
+
+/// (2026-10-30, test5) the state's FX events at the frames the animation has passed since the last time (as the sounds),
+/// at their bones as last posed (none, or no such bone: the object's place)
+void playFXEvents(Runtime &r, const Drawable *draw, const ModelState *ms, const AnimState *as, const Sage::W3DAnimationData *anim, float frame)
+{
+	const bool restarted = anim != r.fxAnim || r.animState != r.fxAnimState;
+	const float from = restarted ? -1.0f : r.fxFrame;
+	r.fxAnim = anim;
+	r.fxAnimState = r.animState;
+	r.fxFrame = frame;
+	const bool hasMS = ms && !ms->fxEvents.empty();
+	const bool hasAS = as && !as->fxEvents.empty();
+	if ((!hasMS && !hasAS) || !draw || !TheRA3FXListPlayer || (!restarted && frame == from))
+		return;
+	if (draw->isDrawableEffectivelyHidden())
+		return;
+	const bool wrapped = !restarted && frame < from;
+	if (hasMS)
+		playFXEventList(r, draw, ms->fxEvents, from, frame, wrapped);
+	if (hasAS)
+		playFXEventList(r, draw, as->fxEvents, from, frame, wrapped);
 }
 
 /// (2026-10-28) the inverse of a rotation and translation
@@ -3178,27 +3944,111 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 	if (!posed || posed->poseFrame != s_frame)
 		poseNow();
 	Runtime &r = *static_cast<Runtime *>(m_runtime);
-	if (!r.model)
+	const Drawable *draw = getDrawable();
+	const Object *obj = draw ? draw->getObject() : nullptr;
+	if (!r.model || r.scriptHidden)
 		return;
+	const ModelState *ms = currentModelState(r);
+	if (r.states)
+	{
+		if (!drawStatusAllows(r.states->statusRule, obj))
+			return;
+		if (r.states->isSpotlight && !r.spotlightActive)
+			return;
+		if (pass == RENDER_SHADOW)
+		{
+			if (r.states->shadowForceDisable || r.states->noShadows || (ms && ms->noShadow))
+				return;
+			if (obj && obj->getContainedBy() != nullptr && !r.states->showShadowWhileContained)
+				return;
+		}
+	}
 	RA3Render::DrawOptions options;
 	options.hiddenParts = &r.hidden;
-	const ModelState *ms = currentModelState(r);
 	options.textures = ms && !ms->textures.empty() ? &ms->textures : nullptr;
 	options.material = ms ? ms->material : nullptr;
-	lookOf(getDrawable(), options);
+	lookOf(draw, r.states, options);
+	if (r.states)
+	{
+		// 0x008E9D10: AlphaCameraFadeInnerRadius / AlphaCameraFadeOuterRadius / AlphaCameraAtInnerRadius
+		if (r.states->alphaAtInner < 1.0f && r.states->alphaFadeOuter > 0.0f)
+		{
+			const Vector3 at = m_transform.Get_Translation();
+			const float dx = at.X - view.eye[0], dy = at.Y - view.eye[1];
+			const float dist = sqrtf(dx * dx + dy * dy);
+			float fade = 1.0f;
+			if (dist <= r.states->alphaFadeInner)
+				fade = r.states->alphaAtInner;
+			else if (dist < r.states->alphaFadeOuter)
+				fade = r.states->alphaAtInner + (1.0f - r.states->alphaAtInner) *
+				       ((dist - r.states->alphaFadeInner) / std::max(0.001f, r.states->alphaFadeOuter - r.states->alphaFadeInner));
+			options.opacity *= std::max(0.0f, std::min(1.0f, fade));
+		}
+		// BirthFadeTime (+160)
+		if (r.states->birthFadeFrames > 0 && TheGameLogic)
+		{
+			const UnsignedInt nowF = TheGameLogic->getFrame();
+			if (nowF < r.birthFrame + r.states->birthFadeFrames)
+				options.opacity *= (float)(nowF - r.birthFrame) / (float)r.states->birthFadeFrames;
+		}
+		// Dynamics MaxLifetime fade-out
+		if (r.states->dynamics && r.states->dynamicsMaxLifetime > 0.0f && r.dynamicsStarted)
+		{
+			if (r.dynamicsAge >= r.states->dynamicsMaxLifetime)
+				return;
+			if (r.states->sapTime > 0.0f && r.dynamicsAge > r.states->sapTime)
+			{
+				const float rem = std::max(0.0f, (r.states->dynamicsMaxLifetime - r.dynamicsAge) /
+				                  std::max(0.001f, r.states->dynamicsMaxLifetime - r.states->sapTime));
+				options.opacity *= std::min(1.0f, rem);
+			}
+		}
+	}
 	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 4, Q4.mp4 E3) the selection flash: the drawn colour times one plus it (not the
 	// shadow's or the outline's marks; RA3UIData::selectionFlash; GGC_RA3_SELECT_FLASH_OLD=1: none)
 	float selectFlash[3];
-	if (pass != RENDER_SHADOW && pass != RENDER_OUTLINE && RA3UIData::selectionFlash(getDrawable(), selectFlash))
+	if (pass != RENDER_SHADOW && pass != RENDER_OUTLINE && RA3UIData::selectionFlash(draw, selectFlash))
 		for (int k = 0; k < 3; ++k)
 			options.tint[k] *= 1.0f + selectFlash[k];
 	options.partScales = r.partScales.empty() ? nullptr : &r.partScales;
+	const RA3Render::View &useView = r.scale != 1.0f ? scaledView(view, r.scale, r.scaleOrigin) : view;
 	if (modelInView(view, *r.model, m_transform, pass == RENDER_SHADOW))
 	{
-		if (r.scale != 1.0f)
-			RA3Render::draw(*r.model, r.pivots, scaledView(view, r.scale, r.scaleOrigin), r.rgb, r.flashes, parts, &options);
-		else
-			RA3Render::draw(*r.model, r.pivots, view, r.rgb, r.flashes, parts, &options);
+		RA3Render::draw(*r.model, r.pivots, useView, r.rgb, r.flashes, parts, &options);
+		// ExtraMesh="true" companion models in the active ModelConditionState (0x009035F0)
+		if (ms && !ms->extraMeshes.empty())
+		{
+			RA3Render::DrawOptions extraOpt = options;
+			extraOpt.hiddenParts = nullptr;
+			extraOpt.partScales = nullptr;
+			for (const ModelVariation &em : ms->extraMeshes)
+				if (em.model && em.model->pivotCount() <= r.pivots.size())
+					RA3Render::draw(*em.model, r.pivots, useView, r.rgb, r.flashes, parts, &extraOpt);
+		}
+		// <AttachModel> attachments matching current conditions (0x008EE4F0)
+		if (r.states && !r.states->attachModels.empty() && draw)
+		{
+			const ModelConditionFlags mcf = drawStateConditions(draw->getDrawConditions());
+			RA3Render::DrawOptions attOpt = options;
+			attOpt.hiddenParts = nullptr;
+			attOpt.partScales = nullptr;
+			RA3Render::Pose attPose;
+			for (size_t ai = 0; ai < r.states->attachModels.size(); ++ai)
+			{
+				const DrawStates::AttachModelEntry &ae = r.states->attachModels[ai];
+				if (!mcf.testForAll(ae.cond.yes))
+					continue;
+				const int optIdx = (ai < r.attachChoices.size() && r.attachChoices[ai] >= 0 && r.attachChoices[ai] < (int)ae.options.size())
+				                 ? r.attachChoices[ai] : 0;
+				const RA3Render::Model *am = ae.options[optIdx].model;
+				if (!am)
+					continue;
+				const int bp = !ae.bone.empty() ? r.model->pivotIndex(ae.bone) : 0;
+				const RA3Render::Xform atXf = (bp >= 0 && (size_t)bp < r.pivots.size()) ? r.pivots[bp] : r.poseWorld;
+				RA3Render::pose(*am, atXf, nullptr, 0.0f, nullptr, 0, attPose);
+				RA3Render::draw(*am, attPose, useView, r.rgb, false, parts, &attOpt);
+			}
+		}
 	}
 }
 
@@ -3215,7 +4065,10 @@ void RA3ModelDraw::poseNow()
 	if (!r.resolved)
 	{
 		r.resolved = true;
-		r.random = 2654435761u * (draw ? (uint32_t)draw->getID() : 1u) + 12345u;
+		const uint32_t did = draw ? (uint32_t)draw->getID() : 1u;
+		r.random = 2654435761u * did + 12345u;
+		r.variationSeed = did * 1103515245u + 12345u;
+		r.birthFrame = TheGameLogic ? TheGameLogic->getFrame() : 0u;
 		if (d->m_gameObject.isNotEmpty() && d->m_drawModule >= 0)
 			r.states = drawStates(idOf(d->m_gameObject), d->m_drawModule);
 		if (d->m_gameObject.isNotEmpty())
@@ -3248,6 +4101,32 @@ void RA3ModelDraw::poseNow()
 			}
 			r.states = &r.legacy;
 		}
+		if (r.states && !r.states->attachModels.empty())
+		{
+			r.attachChoices.resize(r.states->attachModels.size(), 0);
+			for (size_t ai = 0; ai < r.states->attachModels.size(); ++ai)
+			{
+				const auto &opts = r.states->attachModels[ai].options;
+				float sum = 0.0f;
+				for (const auto &o : opts)
+					sum += o.probability;
+				if (sum > 0.0f && opts.size() > 1)
+				{
+					float pick = r.rand01() * sum;
+					for (size_t oi = 0; oi < opts.size(); ++oi)
+					{
+						r.attachChoices[ai] = (int)oi;
+						if (pick <= opts[oi].probability)
+							break;
+						pick -= opts[oi].probability;
+					}
+				}
+			}
+		}
+		if (r.states && !r.states->treadScrollMaps.empty())
+			r.treadUVs.assign(r.states->treadScrollMaps.size(), std::make_pair(0.0f, 0.0f));
+		if (r.states && !r.states->articulationBones.empty())
+			r.articulations.resize(r.states->articulationBones.size());
 	}
 	r.poseFrame = s_frame;
 	static bool audited = false;
@@ -3262,7 +4141,47 @@ void RA3ModelDraw::poseNow()
 	// the drawable's conditions; a building waiting for or under construction is "unpacking"
 	// (1.1: with the conditions only the drawing uses; the launch bones below are chosen without them)
 	// (E161 12-06, PT6-4) and the unpack (MODELCONDITION_STRUCTURE_UNPACKING) as the data's STRUCTURE_UNPACKING: drawStateConditions
-	updateStates(r, d, drawStateConditions(draw->getDrawConditions()));
+	updateStates(r, draw, d, drawStateConditions(draw->getDrawConditions()));
+	// Apply any CurDrawableHideModule / CurDrawableShowModule toggles requested by Lua scripts
+	if (!r.pendingModuleToggles.empty())
+	{
+		for (const RA3DrawScripts::ModuleToggle &mt : r.pendingModuleToggles)
+		{
+			if (mt.tag.empty() || (r.states && _stricmp(r.states->moduleTag.c_str(), mt.tag.c_str()) == 0))
+			{
+				r.scriptHidden = !mt.show;
+			}
+			else if (draw)
+			{
+				for (DrawModule **dm = const_cast<Drawable *>(draw)->getDrawModules(); *dm; ++dm)
+					if (RA3ModelDraw *other = dynamic_cast<RA3ModelDraw *>(*dm))
+					{
+						if (!other->m_runtime)
+							other->m_runtime = new Runtime;
+						Runtime &orun = *static_cast<Runtime *>(other->m_runtime);
+						const RA3ModelDrawModuleData *od = other->getRA3ModelDrawModuleData();
+						if (!orun.states && od->m_gameObject.isNotEmpty() && od->m_drawModule >= 0)
+							orun.states = drawStates(idOf(od->m_gameObject), od->m_drawModule);
+						if (orun.states && _stricmp(orun.states->moduleTag.c_str(), mt.tag.c_str()) == 0)
+							orun.scriptHidden = !mt.show;
+					}
+			}
+		}
+		r.pendingModuleToggles.clear();
+	}
+	// Play any EnteringStateFX queued when entering a new AnimationState (0x0090C1B0)
+	if (!r.pendingEnteringFX.empty())
+	{
+		if (TheRA3FXListPlayer && draw && !draw->isDrawableEffectivelyHidden())
+		{
+			Matrix3D mtx = *draw->getTransformMatrix();
+			Coord3D pos = *draw->getPosition();
+			for (uint32_t efx : r.pendingEnteringFX)
+				if (efx)
+					TheRA3FXListPlayer(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+		}
+		r.pendingEnteringFX.clear();
+	}
 	if (r.states->disguise)
 		showDisguise(r, draw, obj);
 	// (1.1) GGC_RA3_DRAWREPORT=1: the first time each kind of object's draw module is drawn, what it draws (every unit
@@ -3316,9 +4235,51 @@ void RA3ModelDraw::poseNow()
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78, 90EDAE -> 51E010 -> 8EED80, E2) stopped at its frame while
 	// its drawable may not animate (Drawable::ra3MayAnimate with this draw's AnimationsRequirePower), on from there after; the clock's own
 	// time kept as it is. GGC_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): it goes on, as before
-	if (draw && r.states && !draw->ra3MayAnimate(r.states->animRequiresPower))
+	const Real rawDt = dt;
+	const AnimState *asPre = currentAnimState(r);
+	const AnimEntry *aePre = (asPre && r.anim >= 0 && r.anim < (int)asPre->anims.size()) ? &asPre->anims[r.anim] : nullptr;
+	const uint32_t preFlags = (asPre ? asPre->flags : 0u) | (aePre ? aePre->flags : 0u);
+	const bool reqPower = (r.states && r.states->animRequiresPower) || ((preFlags >> FLAG_DO_NOT_PLAY_WHEN_UNPOWERED) & 1u) != 0;
+	if (draw && r.states && !draw->ra3MayAnimate(reqPower))
 		dt = 0.0f;
-	r.animTime += dt * r.speed;
+	// 0x008F3790: <Animation Distance="D"> scales playback rate with unit movement speed (or nominal max speed under IGNORE_MOVEMENT_SPEED);
+	// 0x0090D620: <Animation UseWeaponTiming="true"> scales playback rate to match weapon firing cycle
+	float speedMult = r.speed;
+	if (aePre && aePre->anim && aePre->anim->frameCount && obj)
+	{
+		const float aFrames = (float)aePre->anim->frameCount;
+		const float aRate = aePre->anim->frameRate ? (float)aePre->anim->frameRate : 30.0f;
+		if (aePre->distance > 0.001f)
+		{
+			float unitsPerSec = 0.0f;
+			if ((preFlags >> FLAG_IGNORE_MOVEMENT_SPEED) & 1u)
+			{
+				const AIUpdateInterface *ai = obj->getAI();
+				const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+				const BodyModuleInterface *body = obj->getBodyModule();
+				if (loco)
+					unitsPerSec = loco->getMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE) * (float)LOGICFRAMES_PER_SECOND;
+			}
+			else if (const PhysicsBehavior *phys = obj->getPhysics())
+			{
+				unitsPerSec = phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND;
+			}
+			speedMult = (unitsPerSec / aePre->distance) * (aFrames / aRate) * r.speed;
+		}
+		else if (aePre->useWeaponTiming)
+		{
+			const Int eSlot = engineSlotNow(d, obj, aePre->weaponTimingSlotId, aePre->weaponTimingOrdering);
+			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)(eSlot >= 0 ? eSlot : 0));
+			if (w && w->getTemplate())
+			{
+				const Real fireFrames = (Real)std::max(1u, w->getTemplate()->getRA3FiringDuration());
+				const float cycleSec = (float)fireFrames / (float)LOGICFRAMES_PER_SECOND;
+				if (cycleSec > 0.01f)
+					speedMult = (aFrames / aRate) / cycleSec;
+			}
+		}
+	}
+	r.animTime += dt * speedMult;
 	bool done = false;
 	float frame = animationFrame(r, obj, done);
 	const AnimState *as = currentAnimState(r);
@@ -3333,6 +4294,7 @@ void RA3ModelDraw::poseNow()
 	if (done && r.pendingState >= 0)
 	{
 		const AnimState *trans = as;
+		const int transAnimIdx = r.anim;
 		const int target = r.pendingState;
 		r.pendingState = -1;
 		r.animState = target;
@@ -3344,8 +4306,7 @@ void RA3ModelDraw::poseNow()
 			if (st && trans)
 			{
 				std::vector<SubObjectCommand> scriptTemporary;
-				t2 = runStateScript(r, *st, trans, &scriptTemporary, false);
-				r.temporary.swap(scriptTemporary);
+				t2 = runStateScript(r, draw, *st, trans, transAnimIdx, 1.0f, &scriptTemporary, false);
 				r.hiddenDirty = true;
 			}
 		}
@@ -3366,12 +4327,72 @@ void RA3ModelDraw::poseNow()
 		startAnimation(r, false);
 		frame = animationFrame(r, obj, done);
 	}
+	// Check weapon shots for per-barrel recoil & WeaponMuzzleFlash (0x0090B7C0)
+	if (obj && !r.recoils.empty() && TheGameLogic)
+	{
+		const UnsignedInt nowF = TheGameLogic->getFrame();
+		for (Int ws = 0; ws < RA3ModelDrawModuleData::MAX_WEAPON_SLOTS; ++ws)
+		{
+			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)ws);
+			const UnsignedInt shot = w ? w->getLastShotFrame() : 0u;
+			if (shot != 0 && shot != r.lastWeaponShotFrame[ws] && nowF - shot <= 2)
+			{
+				Int slotId = 1, ordering = 0;
+				ra3Weapon((WeaponSlotType)ws, slotId, ordering);
+				const Int barrel = draw ? draw->getLastFiredBarrel((WeaponSlotType)ws) : 0;
+				for (Runtime::RecoilSlot &rc : r.recoils)
+					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || barrel < 0))
+					{
+						rc.state = 1;
+						rc.vel = r.states ? r.states->recoilInitSpeed : 2.0f;
+						if (!rc.muzzleSubObj.empty())
+							r.hiddenDirty = true;
+					}
+			}
+			r.lastWeaponShotFrame[ws] = shot;
+		}
+	}
+	if (!r.recoils.empty() && rawDt > 0.0f && r.states)
+	{
+		const float step30 = std::min(4.0f, rawDt * 30.0f);
+		for (Runtime::RecoilSlot &rc : r.recoils)
+		{
+			if (rc.state == 1)
+			{
+				rc.dist += rc.vel * step30;
+				rc.vel *= powf(std::max(0.0f, r.states->recoilDamping), step30);
+				if (rc.dist >= r.states->recoilMaxDist)
+				{
+					rc.dist = r.states->recoilMaxDist;
+					rc.state = 2;
+					if (!rc.muzzleSubObj.empty())
+						r.hiddenDirty = true;
+				}
+				else if (rc.vel <= r.states->recoilSettle)
+				{
+					rc.state = 2;
+					if (!rc.muzzleSubObj.empty())
+						r.hiddenDirty = true;
+				}
+			}
+			else if (rc.state == 2)
+			{
+				rc.dist -= r.states->recoilSettle * step30;
+				if (rc.dist <= 0.0f)
+				{
+					rc.dist = 0.0f;
+					rc.vel = 0.0f;
+					rc.state = 0;
+				}
+			}
+		}
+	}
 	if (r.hiddenDirty)
 		updateHidden(r);
 	// (R5.12) its animation sounds
 	playAnimationSounds(r, draw, as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr, frame);
-	// (2026-10-30) its FX events
-	playFXEvents(r, draw, as, as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr, frame);
+	// (2026-10-30) its FX events (ModelConditionState + AnimationState)
+	playFXEvents(r, draw, currentModelState(r), as, as && r.anim >= 0 ? as->anims[r.anim].anim : nullptr, frame);
 	// (2026-10-29) its scripts' sounds (CurDrawablePlaySound)
 	if (!r.scriptSounds.empty())
 	{
@@ -3404,6 +4425,28 @@ void RA3ModelDraw::poseNow()
 	world.t[0] = t[0][3];
 	world.t[1] = t[1][3];
 	world.t[2] = t[2][3];
+	// 0x0090F820 lines 2439-2452: NoRotate & UseFiringArcRotation
+	if (r.states && (r.states->noRotate || r.states->useFiringArcRotation))
+	{
+		if (r.states->useFiringArcRotation && obj)
+			qaxis(0, 0, 1, obj->getOrientation(), world.q);
+		else
+		{
+			world.q[0] = world.q[1] = world.q[2] = 0.0f;
+			world.q[3] = 1.0f;
+		}
+	}
+	// 0x008F3850 lines 9219-9235: ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT (bit 10)
+	if (as && ((as->flags >> FLAG_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT) & 1u) != 0 && obj &&
+	    obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+	{
+		Real pct = obj->getConstructionPercent();
+		pct = pct < 0.0f ? 0.0f : pct > 100.0f ? 100.0f : pct;
+		const float topZ = r.model ? std::max(0.0f, r.model->center[2] + r.model->extent[2])
+		                           : (float)obj->getGeometryInfo().getMaxHeightAbovePosition();
+		if (topZ > 0.0f)
+			world.t[2] += ((float)pct * 0.01f - 1.0f) * topZ;
+	}
 	// (R10.10) a module drawn at a bone of another (AttachToBoneInAnotherModule: the tech buildings' flag on its pole)
 	if (!r.states->attachBone.empty() && draw)
 		for (const DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
@@ -3440,8 +4483,90 @@ void RA3ModelDraw::poseNow()
 		world.t[2] += lift;
 	}
 
+	// W3DSpotlightDraw (0x008F8500, 0x008F81D0): client-only target search & beam sweep
+	if (r.states && r.states->isSpotlight)
+	{
+		const bool canShine = obj && !obj->isEffectivelyDead() && (!draw || draw->ra3MayAnimate(true));
+		if (!canShine)
+		{
+			r.spotlightActive = false;
+			r.spotlightTarget = INVALID_ID;
+		}
+		else
+		{
+			r.spotlightRefreshLeft -= rawDt;
+			if (r.spotlightRefreshLeft <= 0.0f)
+			{
+				r.spotlightRefreshLeft = r.states->spotlightRefreshSec;
+				r.spotlightFromYaw = r.spotlightYaw;
+				r.spotlightFromPitch = r.spotlightPitch;
+				r.spotlightSweepElapsed = 0.0f;
+				r.spotlightTarget = INVALID_ID;
+				if (const AIUpdateInterface *ai = obj->getAI())
+					if (const Object *vic = ai->getCurrentVictim())
+						r.spotlightTarget = vic->getID();
+				if (r.spotlightTarget == INVALID_ID && TheGameClient && obj->getTeam())
+				{
+					const Coord3D *myPos = obj->getPosition();
+					const Real range = std::max(150.0f, (float)obj->getVisionRange());
+					const float rSq = range * range;
+					std::vector<ObjectID> candidates;
+					for (Drawable *cd = TheGameClient->firstDrawable(); cd; cd = cd->getNextDrawable())
+					{
+						const Object *co = cd->getObject();
+						if (!co || co == obj || co->isEffectivelyDead() || !co->getTeam())
+							continue;
+						if (obj->getRelationship(co) != ENEMIES)
+							continue;
+						const Coord3D *cp = co->getPosition();
+						const float dx = cp->x - myPos->x, dy = cp->y - myPos->y;
+						if (dx * dx + dy * dy <= rSq)
+							candidates.push_back(co->getID());
+					}
+					if (!candidates.empty())
+						r.spotlightTarget = candidates[(size_t)(r.rand01() * candidates.size()) % candidates.size()];
+				}
+				r.spotlightActive = (r.spotlightTarget != INVALID_ID);
+			}
+			if (r.spotlightActive && TheGameLogic)
+			{
+				const Object *tgt = TheGameLogic->findObjectByID(r.spotlightTarget);
+				if (!tgt || tgt->isEffectivelyDead())
+				{
+					r.spotlightActive = false;
+					r.spotlightTarget = INVALID_ID;
+				}
+				else
+				{
+					r.spotlightSweepElapsed = std::min(r.states->spotlightSweepSec, r.spotlightSweepElapsed + rawDt);
+					const float u = std::min(1.0f, r.spotlightSweepElapsed / std::max(0.05f, r.states->spotlightSweepSec));
+					const Coord3D *tp = tgt->getPosition();
+					const float dx = tp->x - world.t[0], dy = tp->y - world.t[1], dz = tp->z - world.t[2];
+					float goalYaw = atan2f(dy, dx) - obj->getOrientation();
+					while (goalYaw > 3.14159265f) goalYaw -= 6.28318530f;
+					while (goalYaw < -3.14159265f) goalYaw += 6.28318530f;
+					const float dxy = sqrtf(dx * dx + dy * dy);
+					const float goalPitch = atan2f(-dz, std::max(1.0f, dxy));
+					float dYaw = goalYaw - r.spotlightFromYaw;
+					while (dYaw > 3.14159265f) dYaw -= 6.28318530f;
+					while (dYaw < -3.14159265f) dYaw += 6.28318530f;
+					r.spotlightYaw = r.spotlightFromYaw + dYaw * u;
+					r.spotlightPitch = r.spotlightFromPitch + (goalPitch - r.spotlightFromPitch) * u;
+					float qy[4], qp[4], qyp[4], qw[4];
+					qaxis(0, 0, 1, r.spotlightYaw, qy);
+					qaxis(0, 1, 0, r.spotlightPitch, qp);
+					qmul(qy, qp, qyp);
+					qmul(world.q, qyp, qw);
+					memcpy(world.q, qw, sizeof(world.q));
+				}
+			}
+		}
+	}
+
 	// (2026-10-28) its state particle systems stop emitting while it is hidden or in the fog (a snapshot of it there)
-	const bool particlesHidden = m_obscured || !draw || draw->isDrawableEffectivelyHidden();
+	const bool moduleHidden = r.scriptHidden || (r.states && !drawStatusAllows(r.states->statusRule, obj)) ||
+	                          (r.states && r.states->isSpotlight && !r.spotlightActive);
+	const bool particlesHidden = m_obscured || moduleHidden || !draw || draw->isDrawableEffectivelyHidden();
 	if (!r.model)
 	{
 		// nothing drawn in this state; its particles come from the object's origin
@@ -3453,9 +4578,12 @@ void RA3ModelDraw::poseNow()
 	if (anim && !RA3Render::canPlay(*r.model, anim))
 		anim = nullptr;     // made for another skeleton (1.1.6: one whose pivots the model has by name is played)
 
-	// turret
-	BoneControl controls[20];
+	// turret, recoil, truck wheels, tank articulation
+	enum { MAX_CONTROLS = 64 };
+	BoneControl controls[MAX_CONTROLS];
 	unsigned controlCount = 0;
+	const float yawAxisY = (r.states && r.states->useYAxisForTurretRotation) ? 1.0f : 0.0f;
+	const float yawAxisZ = (r.states && r.states->useYAxisForTurretRotation) ? 0.0f : 1.0f;
 	if (obj && obj->getAI() && AIUpdateInterface::rauMultiTurretOn(obj) && r.turretPivots.size() >= 2)
 	{
 		for (const Runtime::TurretBonePair &bp : r.turretPivots)
@@ -3463,13 +4591,13 @@ void RA3ModelDraw::poseNow()
 			Real angle = 0, pitch = 0;
 			if (!obj->getAI()->ra3GetTurretRotAndPitchBySlotId(bp.id, &angle, &pitch))
 				continue;
-			if (bp.yawPivot >= 0 && controlCount < 19)
+			if (bp.yawPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
 				controls[controlCount].pivot = bp.yawPivot;
-				qaxis(0, 0, 1, angle - bp.artYaw, controls[controlCount].q);
+				qaxis(0, yawAxisY, yawAxisZ, angle - bp.artYaw, controls[controlCount].q);
 				++controlCount;
 			}
-			if (bp.pitchPivot >= 0 && controlCount < 19)
+			if (bp.pitchPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
 				controls[controlCount].pivot = bp.pitchPivot;
 				qaxis(0, 1, 0, -(pitch - bp.artPitch), controls[controlCount].q);
@@ -3482,13 +4610,13 @@ void RA3ModelDraw::poseNow()
 		Real angle = 0, pitch = 0;
 		if (obj->getAI()->getTurretRotAndPitch(TURRET_MAIN, &angle, &pitch))
 		{
-			if (r.turretPivot >= 0)
+			if (r.turretPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
 				controls[controlCount].pivot = r.turretPivot;
-				qaxis(0, 0, 1, angle, controls[controlCount].q);
+				qaxis(0, yawAxisY, yawAxisZ, angle, controls[controlCount].q);
 				++controlCount;
 			}
-			if (r.pitchPivot >= 0)
+			if (r.pitchPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
 				controls[controlCount].pivot = r.pitchPivot;
 				qaxis(0, 1, 0, -pitch, controls[controlCount].q);
@@ -3516,7 +4644,7 @@ void RA3ModelDraw::poseNow()
 				r.tableModel = r.model;
 				r.tablePivot = r.model->pivotIndex(bone.str());
 			}
-			if (r.tablePivot > 0)
+			if (r.tablePivot > 0 && controlCount < MAX_CONTROLS)
 			{
 				controls[controlCount].pivot = r.tablePivot;
 				qaxis(0, 0, 1, angle, controls[controlCount].q);
@@ -3525,8 +4653,246 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 
+	// 0x0090B7C0: WeaponRecoilBone local -X translation
+	for (const Runtime::RecoilSlot &rc : r.recoils)
+		if (rc.dist > 1e-4f && !rc.recoilBone.empty() && controlCount < MAX_CONTROLS)
+		{
+			const int rpiv = r.model->pivotIndex(rc.recoilBone);
+			if (rpiv > 0)
+			{
+				controls[controlCount].pivot = rpiv;
+				controls[controlCount].t[0] = -rc.dist;
+				++controlCount;
+			}
+		}
+
+	// W3DTruckDraw (0x00910230): 16 tire bones (spin + front steering + suspension Z) + CabBone / TrailerBone
+	if (r.states && r.states->isTruck && obj)
+	{
+		const PhysicsBehavior *phys = obj->getPhysics();
+		const AIUpdateInterface *ai = obj->getAI();
+		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		const TWheelInfo *wi = draw ? draw->getWheelInfo() : nullptr;
+		float speedPerSec = phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
+		float psAdd = (draw && draw->getModelConditionFlags().test(MODELCONDITION_MOVING) && wi && fabsf(wi->m_wheelAngle) > 0.2f)
+		            ? r.states->powerslideRotAdd : 0.0f;
+		if (loco && loco->isMovingBackwards())
+		{
+			speedPerSec = -speedPerSec;
+			psAdd = -psAdd;
+		}
+		if (rawDt > 0.0f)
+		{
+			r.frontWheelRot += r.states->tireRotMultFront * speedPerSec * rawDt;
+			r.rearWheelRot += r.states->tireRotMult * (speedPerSec + psAdd) * rawDt;
+			while (r.frontWheelRot > 3.14159265f) r.frontWheelRot -= 6.28318530f;
+			while (r.frontWheelRot < -3.14159265f) r.frontWheelRot += 6.28318530f;
+			while (r.rearWheelRot > 3.14159265f) r.rearWheelRot -= 6.28318530f;
+			while (r.rearWheelRot < -3.14159265f) r.rearWheelRot += 6.28318530f;
+		}
+		const float steer = wi ? (float)wi->m_wheelAngle : 0.0f;
+		if (!r.states->cabBone.empty())
+		{
+			const int cp = r.model->pivotIndex(r.states->cabBone);
+			if (cp > 0 && controlCount < MAX_CONTROLS)
+			{
+				const float wantCab = steer * r.states->cabRotMult;
+				r.cabRot += (wantCab - r.cabRot) * std::min(1.0f, r.states->rotDamping);
+				controls[controlCount].pivot = cp;
+				qaxis(0, 0, 1, r.cabRot, controls[controlCount].q);
+				++controlCount;
+			}
+		}
+		if (!r.states->trailerBone.empty())
+		{
+			const int tp = r.model->pivotIndex(r.states->trailerBone);
+			if (tp > 0 && controlCount < MAX_CONTROLS)
+			{
+				const float wantTr = -steer * r.states->trailerRotMult;
+				r.trailerRot += (wantTr - r.trailerRot) * std::min(1.0f, r.states->rotDamping);
+				controls[controlCount].pivot = tp;
+				qaxis(0, 0, 1, r.trailerRot, controls[controlCount].q);
+				++controlCount;
+			}
+		}
+		for (int ti = 0; ti < 16 && controlCount < MAX_CONTROLS; ++ti)
+		{
+			if (r.states->tireBones[ti].empty())
+				continue;
+			const int piv = r.model->pivotIndex(r.states->tireBones[ti]);
+			if (piv <= 0)
+				continue;
+			const bool front = ti < 6;
+			const bool left = (ti & 1) == 0;
+			controls[controlCount].pivot = piv;
+			if (wi)
+				controls[controlCount].t[2] = front ? (left ? wi->m_frontLeftHeightOffset : wi->m_frontRightHeightOffset)
+				                                    : (left ? wi->m_rearLeftHeightOffset : wi->m_rearRightHeightOffset);
+			if (front && fabsf(steer) > 1e-5f)
+			{
+				float qz[4], qy[4];
+				qaxis(0, 0, 1, steer, qz);
+				qaxis(0, 1, 0, r.frontWheelRot, qy);
+				qmul(qz, qy, controls[controlCount].q);
+			}
+			else
+			{
+				qaxis(0, 1, 0, front ? r.frontWheelRot : r.rearWheelRot, controls[controlCount].q);
+			}
+			++controlCount;
+		}
+	}
+
+	// W3DTankDraw (0x00903A00, 0x008F8860): ArticulationBone terrain-normal pitch alignment
+	if (r.states && r.states->isTank && !r.states->articulationBones.empty() && TheTerrainLogic)
+	{
+		const RestPose *rp = currentModelState(r) ? restPose(currentModelState(r)->container) : nullptr;
+		if (r.articulations.size() != r.states->articulationBones.size())
+			r.articulations.resize(r.states->articulationBones.size());
+		for (size_t ai = 0; ai < r.states->articulationBones.size() && controlCount < MAX_CONTROLS; ++ai)
+		{
+			const auto &ae = r.states->articulationBones[ai];
+			const int bp = r.model->pivotIndex(ae.bone);
+			const int hp = rp ? rp->find(ae.helperBone) : -1;
+			if (bp <= 0 || hp < 0)
+				continue;
+			float hw[3];
+			qrot(world.q, rp->pivots[hp].t, hw);
+			hw[0] += world.t[0];
+			hw[1] += world.t[1];
+			Coord3D nrm = {0, 0, 1};
+			TheTerrainLogic->getGroundHeight(hw[0], hw[1], &nrm);
+			// Project world terrain normal into object local X-Z plane (0x008F8860 lines 12811-12855, max 30 deg = sin 0.5)
+			float invW[4] = {-world.q[0], -world.q[1], -world.q[2], world.q[3]};
+			const float wn[3] = {nrm.x, nrm.y, nrm.z};
+			float ln[3];
+			qrot(invW, wn, ln);
+			float targetQ[4] = {0, 0, 0, 1};
+			if (ln[2] >= 0.1f)
+			{
+				const float xzLen = sqrtf(ln[0] * ln[0] + ln[2] * ln[2]);
+				if (xzLen > 1e-4f)
+				{
+					float sx = ln[0] / xzLen;
+					if (sx > 0.5f) sx = 0.5f;
+					if (sx < -0.5f) sx = -0.5f;
+					qaxis(0, 1, 0, -asinf(sx), targetQ);
+				}
+			}
+			// Smooth slerp/nlerp toward targetQ (0x008F8860 Flt_Op)
+			float &q0 = r.articulations[ai].q[0], &q1 = r.articulations[ai].q[1], &q2 = r.articulations[ai].q[2], &q3 = r.articulations[ai].q[3];
+			const float alpha = std::min(1.0f, std::max(0.15f, rawDt * 10.0f));
+			const float sgn = (q0 * targetQ[0] + q1 * targetQ[1] + q2 * targetQ[2] + q3 * targetQ[3]) < 0.0f ? -1.0f : 1.0f;
+			q0 += (targetQ[0] * sgn - q0) * alpha;
+			q1 += (targetQ[1] * sgn - q1) * alpha;
+			q2 += (targetQ[2] * sgn - q2) * alpha;
+			q3 += (targetQ[3] * sgn - q3) * alpha;
+			const float qn = sqrtf(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3);
+			if (qn > 1e-5f) { q0 /= qn; q1 /= qn; q2 /= qn; q3 /= qn; }
+			controls[controlCount].pivot = bp;
+			memcpy(controls[controlCount].q, r.articulations[ai].q, sizeof(controls[controlCount].q));
+			++controlCount;
+		}
+	}
+
 	const ModelConditionFlags &cond = draw->getModelConditionFlags();
 	pose(*r.model, world, anim, frame, controls, controlCount, r.pivots);
+	// W3DTruckDraw / W3DTankDraw TreadScrollingMap (0x008ED3B0 & 0x008E7B30 -> Objects*Tread vertex shader bone visibility UV offset!)
+	if (r.states && !r.states->treadScrollMaps.empty() && obj)
+	{
+		if (r.treadUVs.size() != r.states->treadScrollMaps.size())
+			r.treadUVs.assign(r.states->treadScrollMaps.size(), std::make_pair(0.0f, 0.0f));
+		const PhysicsBehavior *phys = obj->getPhysics();
+		const AIUpdateInterface *ai = obj->getAI();
+		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const float curSpd = phys ? (float)phys->getVelocityMagnitude() : 0.0f;
+		const float maxSpd = loco ? std::max(0.001f, (float)loco->getMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
+		const float spdFrac = curSpd / maxSpd;
+		const float backSign = (loco && loco->isMovingBackwards()) ? -1.0f : 1.0f;
+		const float hx = cosf(obj->getOrientation()), hy = sinf(obj->getOrientation());
+		const float hDot = r.lastHeadingVec[0] * hx + r.lastHeadingVec[1] * hy;
+		const float hCross = r.lastHeadingVec[0] * hy - r.lastHeadingVec[1] * hx;
+		const bool turning = (1.0f - hDot) > 0.0001f;
+		r.lastHeadingVec[0] = hx;
+		r.lastHeadingVec[1] = hy;
+		const float step30 = rawDt * 30.0f;
+		for (size_t ti = 0; ti < r.states->treadScrollMaps.size(); ++ti)
+		{
+			const auto &tm = r.states->treadScrollMaps[ti];
+			float &lu = r.treadUVs[ti].first, &ru = r.treadUVs[ti].second;
+			if (step30 > 0.0f)
+			{
+				if (turning && spdFrac < tm.pivotSpeedFrac)
+				{
+					const float d = tm.speedMult * (hCross >= 0.0f ? 0.75f : -0.75f) * step30;
+					lu = lu + d - floorf(lu + d);
+					ru = ru - d - floorf(ru - d);
+				}
+				else if (spdFrac >= tm.driveSpeedFrac)
+				{
+					const float d = tm.speedMult * backSign * spdFrac * step30;
+					lu = lu + d - floorf(lu + d);
+					ru = ru + d - floorf(ru + d);
+				}
+			}
+			const int lp = !tm.leftTrack.empty() ? r.model->pivotIndex(tm.leftTrack) : -1;
+			const int rpiv = !tm.rightTrack.empty() ? r.model->pivotIndex(tm.rightTrack) : -1;
+			if (lp >= 0 && (size_t)lp < r.pivots.size())
+				r.pivots[lp].visibility = lu;
+			if (rpiv >= 0 && (size_t)rpiv < r.pivots.size())
+				r.pivots[rpiv].visibility = ru;
+		}
+	}
+	// W3DTruckDraw / W3DTankDraw TreadTerrainParticles (0x008F3160 & 0x008F2FD0)
+	if (r.states && !r.states->terrainParticles.empty() && obj)
+	{
+		const PhysicsBehavior *phys = obj->getPhysics();
+		const float spd = phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
+		const RA3Particles::Template *wantL = nullptr, *wantR = nullptr;
+		if (!particlesHidden && spd > 0.1f)
+		{
+			const int tc = RA3TerrainRender::terrainClassAt(world.t[0], world.t[1]);
+			const ModelConditionFlags mcf = drawStateConditions(draw->getDrawConditions());
+			for (const auto &pe : r.states->terrainParticles)
+				if ((pe.terrainClass == tc || pe.terrainClass == 0) && mcf.testSetAndClear(pe.reqCond.yes, pe.forbidCond))
+				{
+					wantL = pe.leftSys;
+					wantR = pe.rightSys;
+					if (pe.terrainClass == tc)
+						break;
+				}
+		}
+		auto syncTrackSys = [&](RA3Particles::SystemId &sid, const RA3Particles::Template *&curT, const RA3Particles::Template *wantT, const std::string &boneName)
+		{
+			if (wantT != curT || (sid && !RA3Particles::alive(sid)))
+			{
+				if (sid) RA3Particles::stop(sid);
+				sid = 0;
+				curT = wantT;
+				if (wantT)
+				{
+					const int bp = !boneName.empty() ? r.model->pivotIndex(boneName) : -1;
+					const Xform at = (bp >= 0 && (size_t)bp < r.pivots.size()) ? r.pivots[bp] : world;
+					sid = RA3Particles::create(wantT, at);
+				}
+			}
+			else if (sid)
+			{
+				const int bp = !boneName.empty() ? r.model->pivotIndex(boneName) : -1;
+				const Xform at = (bp >= 0 && (size_t)bp < r.pivots.size()) ? r.pivots[bp] : world;
+				RA3Particles::move(sid, at);
+			}
+		};
+		const std::string &lBone = !r.states->trackMarksLeftBone.empty() ? r.states->trackMarksLeftBone
+		                         : (r.states->isTruck && !r.states->tireBones[6].empty()) ? r.states->tireBones[6]
+		                         : (!r.states->treadScrollMaps.empty() ? r.states->treadScrollMaps[0].leftTrack : std::string());
+		const std::string &rBone = !r.states->trackMarksRightBone.empty() ? r.states->trackMarksRightBone
+		                         : (r.states->isTruck && !r.states->tireBones[7].empty()) ? r.states->tireBones[7]
+		                         : (!r.states->treadScrollMaps.empty() ? r.states->treadScrollMaps[0].rightTrack : std::string());
+		syncTrackSys(r.terrainLeftSys, r.terrainLeftTmpl, wantL, lBone);
+		syncTrackSys(r.terrainRightSys, r.terrainRightTmpl, wantR, rBone);
+	}
 	// (V4, step 2) a new animation blends in from the pose before it: each pivot's rotation and place between the two by
 	// the share of the blend time gone
 	if (r.blendLeft > 0 && r.blendFrom.size() == r.pivots.size() && r.blendTotal > 0)
@@ -3583,13 +4949,20 @@ void RA3ModelDraw::poseNow()
 		r.lastPoseStep = !pe || pe->mode == MODE_MANUAL ? 0.0f : rate * (r.speed > 0 ? r.speed : 1.0f) * (back ? -1.0f : 1.0f);
 		r.lastPoseLoop = pe && (pe->mode == MODE_LOOP || pe->mode == MODE_LOOP_BACKWARDS || pe->mode == MODE_LOOP_PINGPONG);
 	}
-	// (R10.18) a wreck's pieces flying apart
+	// (R10.18) a wreck's pieces flying apart (InitiallyActive="false" waits until object is damaged/dying/rubble: 0x00902DD0)
 	if (r.states && r.states->dynamics)
 	{
-		const Vector3 at = m_transform.Get_Translation();
-		Coord3D pos;
-		pos.set(at.X, at.Y, at.Z);
-		runDynamics(r, *r.states, pos, world);
+		const bool activateDyn = r.states->dynamicsInitiallyActive || r.dynamicsStarted ||
+		                         !obj || obj->isEffectivelyDead() ||
+		                         cond.test(MODELCONDITION_DYING) || cond.test(MODELCONDITION_RUBBLE) ||
+		                         cond.test(MODELCONDITION_REALLY_DAMAGED);
+		if (activateDyn)
+		{
+			const Vector3 at = m_transform.Get_Translation();
+			Coord3D pos;
+			pos.set(at.X, at.Y, at.Z);
+			runDynamics(r, *r.states, pos, world);
+		}
 	}
 	updateParticles(r, draw, world, particlesHidden);
 	// (R7.8: a drawable of no object, what is being placed, in the local player's colour)
@@ -4716,7 +6089,9 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 		return FALSE;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
-	const int st = ds ? bestState(ds->models, stateConditions(condition)) : -1;
+	if (!ds || ds->isProp)
+		return FALSE;
+	const int st = bestState(ds->models, stateConditions(condition));
 	if (st < 0)
 		return FALSE;
 	const ModelState &ms = ds->models[st];
@@ -4801,7 +6176,9 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 		return 0;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
-	const int st = ds ? bestState(ds->models, stateConditions(condition)) : -1;
+	if (!ds || ds->isProp)
+		return 0;
+	const int st = bestState(ds->models, stateConditions(condition));
 	// OpenCNC (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) in the logic's pose, as
 	// the launch bones since 4A (logicPose: the first matching animation state's first animation at its FrameForPristineBonePositions;
 	// a building just put down: its rising animation's frame 0, under the ground, as the original's B-3). GGC_RA3_RESTBONE_FRAME_OLD=1:
@@ -4877,8 +6254,10 @@ Int RA3ModelDraw::getRestBonePositionsFor(const ModelConditionFlags& condition, 
 		return 0;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	if (!ds || ds->isProp)
+		return 0;
 	const ModelConditionFlags now = stateConditions(condition);
-	const int st = ds ? bestState(ds->models, now) : -1;
+	const int st = bestState(ds->models, now);
 	const RestPose *rp = st >= 0 ? logicPose(*ds, ds->models[st], now) : nullptr;
 	if (!rp)
 		return 0;
@@ -4931,7 +6310,9 @@ Int RA3ModelDraw::getBarrelCount(WeaponSlotType wslot) const
 		return 0;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
-	const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
+	if (!ds || ds->isProp)
+		return 0;
+	const int st = bestState(ds->models, stateConditions(draw->getModelConditionFlags()));
 	const RestPose *rp = st >= 0 ? restPose(ds->models[st].container) : nullptr;
 	if (!rp)
 		return 0;
@@ -4960,8 +6341,10 @@ Int RA3ModelDraw::getLaunchTurretPivot(const ModelConditionFlags& condition, Wea
 		return -1;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
 	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	if (!ds || ds->isProp)
+		return -1;
 	const ModelConditionFlags now = stateConditions(condition);
-	const int st = ds ? bestState(ds->models, now) : -1;
+	const int st = bestState(ds->models, now);
 	if (st < 0)
 		return -1;
 	const ModelState &ms = ds->models[st];
@@ -5263,7 +6646,7 @@ RA3GhostSnapshot *RA3GhostSnapshot::capture(Drawable *draw, Int playerIndex)
 		}
 		p.partScales = r.partScales;
 		RA3Render::DrawOptions look;
-		lookOf(draw, look);
+		lookOf(draw, r.states, look);
 		p.shaderOverride = look.shaderOverride;
 		p.opacity = look.opacity;
 		for (int k = 0; k < 3; ++k)

@@ -23,16 +23,34 @@
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 
 #include "Common/AudioEventRTS.h"
+#include "Common/DisabledTypes.h"
 #include "Common/GameAudio.h"
+#include "Common/GameUtility.h"
+#include "Common/GlobalData.h"
+#include "Common/ModelState.h"
+#include "Common/ObjectStatusTypes.h"
 #include "Common/PerfStats.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageEnums.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
+#include "Common/Team.h"
+#include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
+#include "GameClient/Display.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
+#include "GameClient/GameClient.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
+#include "W3DDevice/GameClient/CameraShakeSystem.h"
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
 #include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
@@ -45,6 +63,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <map>
 #include <set>
@@ -83,10 +102,13 @@ const size_t MAX_SYSTEMS = 2048;
 // FXParticleSystemTemplate ("Xml" group, tools/sage/layout.py): offsets inside the instance
 enum TemplateOffset
 {
-	T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_DRAWABLE = 20, T_PER_PARTICLE_ATTACHED = 28, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36,
+	T_PRIORITY = 4, T_SHADER = 8, T_TYPE = 12, T_TEXTURE = 16, T_DRAWABLE = 20, T_SLAVE_SYSTEM = 24,
+	T_PER_PARTICLE_ATTACHED = 28, T_SYSTEM_LIFETIME = 32, T_SORT_LEVEL = 36, T_EMITTER_SOUND = 40, T_SLAVE_POS_OFFSET = 44,
 	T_LIFETIME = 56, T_SIZE = 68, T_START_SIZE_RATE = 80, T_BURST_DELAY = 92, T_BURST_COUNT = 104,
 	T_INITIAL_DELAY = 116, T_ALPHAS = 128, T_COLORS = 132, T_WIND = 136, T_PHYSICS = 140, T_DRAW = 144,
-	T_VOLUME = 148, T_VELOCITY = 152, T_UPDATE = 164, T_IS_ONE_SHOT = 168, T_IS_GROUND_ALIGNED = 169, T_IS_EMIT_ABOVE_GROUND_ONLY = 170,
+	T_VOLUME = 148, T_VELOCITY = 152, T_EVENT = 156, T_UPDATE = 164,
+	T_IS_ONE_SHOT = 168, T_IS_GROUND_ALIGNED = 169, T_IS_EMIT_ABOVE_GROUND_ONLY = 170,
+	T_IS_UP_TOWARDS_EMITTER = 171, T_USE_MAX_HEIGHT = 172,
 	T_SIZE_BYTES = 176
 };
 enum ParticleType { TYPE_PARTICLE = 1, TYPE_DRAWABLE = 2, TYPE_STREAK = 3, TYPE_GPU_PARTICLE = 5, TYPE_SWARM = 7, TYPE_TRAIL = 8,
@@ -95,7 +117,7 @@ enum ShaderType { SHADER_ADDITIVE = 1, SHADER_ADDITIVE_ALPHA_TEST, SHADER_ALPHA,
                   SHADER_ADDITIVE_NO_DEPTH_TEST, SHADER_ALPHA_NO_DEPTH_TEST, SHADER_W3D_ALPHA };
 enum Distribution { DIST_CONSTANT, DIST_UNIFORM, DIST_GAUSSIAN, DIST_TRIANGULAR, DIST_LOW_BIAS, DIST_HIGH_BIAS };
 enum Geometry { GEOMETRY_SIMPLE_QUAD = 1, GEOMETRY_CENTERED_QUAD, GEOMETRY_TWO_CONCENTRIC_QUADS, GEOMETRY_TWO_QUADS };
-enum Volume { VOLUME_POINT, VOLUME_SPHERE, VOLUME_BOX, VOLUME_CYLINDER, VOLUME_LINE };
+enum Volume { VOLUME_POINT, VOLUME_SPHERE, VOLUME_BOX, VOLUME_CYLINDER, VOLUME_LINE, VOLUME_SPLINE, VOLUME_TERRAIN_FIRE };
 enum Velocity { VELOCITY_NONE, VELOCITY_ORTHO, VELOCITY_SPHERE, VELOCITY_HEMISPHERE, VELOCITY_CYLINDER, VELOCITY_OUTWARD };
 
 /// effects that draw GPU particles (converted and packed), by the hash of "<name>.fx"
@@ -190,23 +212,60 @@ struct Template
 	bool attachToBone = false;      // Physics ParticlesAttachToBone: the particles move with the emitter (its bone)
 	int bin = BIN_SCENE;
 	// (V3) WAVE_PARTICLE: each particle a wavefront on the sea (FXParticleEmissionVelocityWavefront: Velocity, Amplitude,
-	// InitialRadius; Shape CIRCLE)
+	// InitialRadius; Shape CIRCLE / LINE)
 	bool wave = false;
-	RandomValue waveSpeed, waveAmplitude, waveRadius;
+	int waveShape = 1;              // 1 CIRCLE, 2 LINE
+	RandomValue waveSpeed, waveAmplitude, waveRadius, waveLineWidth, waveLineAngle;
 	int rotationType = 1;           // FXParticleSystem_RotationType: 1 ROTATION_OFF, 2 ROTATE_AROUND_VELOCITY ...
 	RandomValue angle3[3], angularRate3[3], angularDamping, startSize3[3], sizeRate3[3], sizeDamping3[3];
+	// Top-level FXParticleSystemTemplate attributes
+	int priority = 0;
+	uint32_t slaveId = 0;
+	float slaveOffset[3] = {0, 0, 0};
+	mutable const Template *slave = nullptr;
+	mutable bool slaveLooked = false;
+	const Sage::Asset *emitterSound = nullptr;
+	bool upTowardsEmitter = false;
+	bool useMaxHeight = false;
+	// Particle.Wind (FXParticleWind)
+	int windMotion = 1;             // 1 NOT_USED, 2 PING_PONG, 3 CIRCULAR
+	float windStrength = 0, windFullDist = 0, windZeroDist = 0;
+	float windChangeMin = 0, windChangeMax = 0, windStartMin = 0, windStartMax = 0, windEndMin = 0, windEndMax = 0;
+	float windTurbAmp = 0, windTurbFreq = 0;
 	// Particle.Physics
 	float gravity = 0;
 	RandomValue damping;
 	float drift[3] = {0, 0, 0};
+	bool swirly = false;
+	bool swarmPhysics = false;
+	// Particle.Draw extra fields
+	bool sortParticles = false;
+	float sinkRate = 0;
+	bool multiRenderObjects = false;
+	bool sinkOnTerrainCollision = false;
+	std::vector<uint32_t> objectSetDrawables;
 	// Particle.Update
 	RandomValue sizeRate, sizeDamping, angleZ, rateZ, dampingZ, angleXY, rateXY, dampingXY;
 	// emission
 	int volume = VOLUME_POINT;
 	bool hollow = false;
-	float volumeValues[7] = {};     // sphere: radius; box: half size; cylinder: radius, length, offset; line: start, end
+	float volumeValues[7] = {};     // sphere: radius; box: half size; cylinder: radius, length, offset; line/spline: start, end
+	float cylinderRadiusRate = 0;
+	float terrainFireChance = 1.0f;
+	RandomValue terrainFireOffset[3];
 	int velocity = VELOCITY_NONE;
 	RandomValue velocityValues[3];
+	// Particle.Event (FXParticleEventLife / FXParticleEventCollision)
+	struct ParticleEvent
+	{
+		enum EventType { EVENT_LIFE, EVENT_COLLISION } type = EVENT_LIFE;
+		uint32_t fxListId = 0;
+		bool perParticle = false;
+		bool killAfter = false;
+		bool orientToTerrain = false;
+		RandomValue param;          // EventTime (frames) for Life; HeightOffset for Collision
+	};
+	std::vector<ParticleEvent> events;
 };
 
 namespace
@@ -220,6 +279,7 @@ struct Particle
 	float created;                  // particle clock frame
 	float seed;
 	SystemId attached = 0;          // (2026-10-28) its PerParticleAttachedSystem's system (attachSystems)
+	uint8_t eventFiredMask = 0;
 };
 
 struct System
@@ -243,6 +303,12 @@ struct System
 	float target[3] = {0, 0, 0};
 	float bolt[2][6] = {};          // (a Lightning system's waves: amplitude, frequency, phase at its start and its end)
 	float swarmSteps = 0;           // (a Swarm system's particles: the part of a step not yet taken)
+	SystemId slave = 0;             // SlaveSystem companion system
+	uint8_t sysEventFiredMask = 0;  // non-PerParticle event fired mask
+	float cylinderRadius = 0;       // evolving FXParticleEmissionVolumeCylinder radius (Radius + RadiusRate * age)
+	int windMotion = 1;
+	float windAngle = 0, windStart = 0, windEnd = 0, windRate = 0, windSteps = 0;
+	bool windForward = true;
 	float lastAt[3] = {0, 0, 0};    // (2026-10-29) where it was at the last update (the bursts since are spread from there)
 	bool fresh = true;              // (2026-10-29) not updated yet: made since the last frame (its first update ages it 0)
 	float rand01()
@@ -305,6 +371,36 @@ struct State
 	// (V3) the distortion's copy of the scene and its offsets (made at the view's size)
 	unsigned long long distortScene = 0, distortOffsets = 0;
 	unsigned distortWidth = 0, distortHeight = 0;
+	// AssetTypeFXList.xsd: CullTracking timestamps per FXList instanceId, AttachedModelFXNugget client attachments, and Laser/RayEffect client beams
+	std::map<uint32_t, std::deque<double>> fxCullTimes;
+	struct AttachedModel
+	{
+		DrawableID drawableId = INVALID_DRAWABLE_ID;
+		const RA3Render::Model *model = nullptr;
+		float localPos[3] = {0, 0, 0};
+		float localQuat[4] = {0, 0, 0, 1};
+		RA3Render::Xform worldWhere;
+		double expireClock = 0;
+		unsigned teamRGB = 0;
+	};
+	std::vector<AttachedModel> attachedModels;
+	struct FxBeam
+	{
+		float start[3] = {0, 0, 0};
+		float end[3] = {0, 0, 0};
+		double startClock = 0;
+		double expireClock = 0;
+		float width = 4.0f;
+		float color[4] = {1.0f, 0.6f, 0.3f, 1.0f};
+	};
+	std::vector<FxBeam> fxBeams;
+	struct PendingEventFX
+	{
+		uint32_t fxListId = 0;
+		RA3Render::Xform where;
+		int houseRGB = -1;
+	};
+	std::vector<PendingEventFX> pendingEventFX;
 };
 State g;
 
@@ -345,7 +441,13 @@ float frameOf(const Template &t)
 }
 
 void emitWaveCircle(const float center[3], float radius, float amplitude, float speed, float now);
+void emitWaveLine(const float center[3], const float q[4], float width, float lineAngle, float amplitude, float speed, float now);
 void updateWavePoints(float now);
+float dampedIntegral(float damping, float age);
+const Sage::Asset *referenced(const Sage::Asset &a, uint32_t slot, const char *type);
+const Sage::Asset *referencedAudio(const Sage::Asset &a, uint32_t slot);
+std::string stringAt(const Sage::Asset &a, uint32_t slot);
+void mtxToQuat(const Matrix3D &mtx, float outQ[4]);
 
 uint32_t u32(const Sage::Asset &a, uint32_t off)
 {
@@ -577,6 +679,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	t->name = a.instanceName();
 	if (!a.data || a.size < T_SIZE_BYTES)
 		return t;
+	t->priority = (int)u32(a, T_PRIORITY);
 	const int shader = (int)u32(a, T_SHADER);
 	t->rawShader = shader;
 	t->shaderType = shader == SHADER_ADDITIVE_NO_DEPTH_TEST ? SHADER_ADDITIVE
@@ -585,15 +688,23 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	t->noDepthTest = shader == SHADER_ADDITIVE_NO_DEPTH_TEST || shader == SHADER_ALPHA_NO_DEPTH_TEST;
 	const int type = (int)u32(a, T_TYPE);
 	t->texture = a.reference(T_TEXTURE);
+	t->slaveId = u32(a, T_SLAVE_SYSTEM);
+	for (int k = 0; k < 3; ++k)
+		t->slaveOffset[k] = f32(a, T_SLAVE_POS_OFFSET + 4 * k);
+	if (const uint32_t ep = follow(a, T_EMITTER_SOUND))
+		t->emitterSound = referencedAudio(a, ep);
 	t->systemLifetime = (float)u32(a, T_SYSTEM_LIFETIME);
 	t->sortLevel = (int)u32(a, T_SORT_LEVEL);
 	t->lifetime = randomAt(a, T_LIFETIME);
 	t->size = randomAt(a, T_SIZE);
+	const RandomValue startSizeRate = randomAt(a, T_START_SIZE_RATE);
 	t->burstDelay = randomAt(a, T_BURST_DELAY);
 	t->burstCount = randomAt(a, T_BURST_COUNT);
 	t->initialDelay = randomAt(a, T_INITIAL_DELAY);
 	t->oneShot = a.data[T_IS_ONE_SHOT] != 0;
 	t->aboveGroundOnly = a.data[T_IS_EMIT_ABOVE_GROUND_ONLY] != 0;
+	t->upTowardsEmitter = a.data[T_IS_UP_TOWARDS_EMITTER] != 0;
+	t->useMaxHeight = a.data[T_USE_MAX_HEIGHT] != 0;
 	t->damping.low = t->damping.high = 1;
 	t->sizeDamping.low = t->sizeDamping.high = 1;
 	t->dampingZ.low = t->dampingZ.high = 1;
@@ -601,16 +712,44 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	t->colorScale.low = t->colorScale.high = 1;
 	colorKeys(a, *t);
 
+	if (const uint32_t w = follow(a, T_WIND))
+	{
+		// FXParticleWind: Motion (+0: 1 NOT_USED, 2 PING_PONG, 3 CIRCULAR), Strength (+4), FullStrengthDist (+8),
+		// ZeroStrengthDist (+12), AngleChangeMin/Max (+16..20), PingPongStartAngleMin/Max (+24..28),
+		// PingPongEndAngleMin/Max (+32..36), TurbulenceAmplitude (+40), TurbulenceFrequency (+44)
+		const int wm = (int)u32(a, w);
+		t->windMotion = (wm >= 1 && wm <= 3) ? wm : 1;
+		t->windStrength = f32(a, w + 4);
+		t->windFullDist = f32(a, w + 8);
+		t->windZeroDist = f32(a, w + 12);
+		t->windChangeMin = f32(a, w + 16);
+		t->windChangeMax = f32(a, w + 20);
+		t->windStartMin = f32(a, w + 24);
+		t->windStartMax = f32(a, w + 28);
+		t->windEndMin = f32(a, w + 32);
+		t->windEndMax = f32(a, w + 36);
+		t->windTurbAmp = f32(a, w + 40);
+		t->windTurbFreq = f32(a, w + 44);
+	}
+
 	// polymorphic modules: the hash of the concrete type first
 	if (const uint32_t p = follow(a, T_PHYSICS))
+	{
 		if (u32(a, p) == Sage::hash("FXParticleDefaultPhysics"))
 		{
 			t->gravity = f32(a, p + 4);
 			t->damping = randomAt(a, p + 8);
 			for (int k = 0; k < 3; ++k)
 				t->drift[k] = f32(a, p + 20 + 4 * k);
+			t->swirly = p + 33 <= a.size && a.data[p + 32] != 0;
 			t->attachToBone = p + 34 <= a.size && a.data[p + 33] != 0;
 		}
+		else if (u32(a, p) == Sage::hash("FXParticleSwarmPhysics"))
+		{
+			t->swarmPhysics = true;
+			t->swarmAttract = f32(a, p + 4);
+		}
+	}
 	if (const uint32_t u = follow(a, T_UPDATE))
 		if (u32(a, u) == Sage::hash("FXParticleUpdateRenderObject"))
 		{
@@ -640,10 +779,27 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			t->rateXY = randomAt(a, u + 80);
 			t->dampingXY = randomAt(a, u + 92);
 		}
+	// StartSizeRate (+80) adds onto Update.SizeRate (0x006B61D0)
+	if (startSizeRate.low != 0.0f || startSizeRate.high != 0.0f)
+	{
+		if (t->sizeRate.low == 0.0f && t->sizeRate.high == 0.0f)
+			t->sizeRate = startSizeRate;
+		else
+		{
+			if (t->sizeRate.type == DIST_CONSTANT && startSizeRate.type != DIST_CONSTANT)
+			{
+				t->sizeRate.high = t->sizeRate.low;
+				t->sizeRate.type = startSizeRate.type;
+			}
+			t->sizeRate.low += startSizeRate.low;
+			t->sizeRate.high += (startSizeRate.type == DIST_CONSTANT ? startSizeRate.low : startSizeRate.high);
+		}
+	}
 	bool gpuDraw = false;
 	if (const uint32_t d = follow(a, T_DRAW))
 	{
-		if (u32(a, d) == Sage::hash("FXParticleDrawTrail"))
+		const uint32_t dh = u32(a, d);
+		if (dh == Sage::hash("FXParticleDrawTrail") || dh == Sage::hash("FXParticleDrawStreak"))
 		{
 			// TrailLife (frames), UTile, VTile, UScrollRate, VScrollRate
 			t->trail = true;
@@ -655,7 +811,40 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 				t->trailScroll[k] = f32(a, d + 16 + 4 * k);
 			}
 		}
-		if (u32(a, d) == Sage::hash("FXParticleDrawSwarm"))
+		if (dh == Sage::hash("FXParticleDrawRenderObject"))
+		{
+			// SinkRate (+4), ObjectSet {count @8, ptr @12} of 16-byte {RenderGroup string @0, NumObjects @8, Percent @12},
+			// MultiRenderObjects (+16), SinkOnTerrainCollision (+17)
+			t->sinkRate = f32(a, d + 4);
+			t->multiRenderObjects = d + 17 <= a.size && a.data[d + 16] != 0;
+			t->sinkOnTerrainCollision = d + 18 <= a.size && a.data[d + 17] != 0;
+			const uint32_t osCount = std::min(8u, u32(a, d + 8)), osArr = follow(a, d + 12);
+			for (uint32_t i = 0; osArr && i < osCount; ++i)
+			{
+				const uint32_t os = osArr + 16 * i;
+				const std::string grp = stringAt(a, os);
+				const int numObj = std::max(1, std::min(16, (int)u32(a, os + 8)));
+				if (grp.empty())
+					continue;
+				const uint32_t bareId = Sage::instanceHash(grp.c_str());
+				if (RA3Render::model(bareId))
+					t->objectSetDrawables.push_back(bareId);
+				for (int idx = 1; idx <= numObj; ++idx)
+				{
+					char cand[128];
+					snprintf(cand, sizeof(cand), "%s%02d", grp.c_str(), idx);
+					uint32_t cid = Sage::instanceHash(cand);
+					if (!RA3Render::model(cid))
+					{
+						snprintf(cand, sizeof(cand), "%s%d", grp.c_str(), idx);
+						cid = Sage::instanceHash(cand);
+					}
+					if (RA3Render::model(cid))
+						t->objectSetDrawables.push_back(cid);
+				}
+			}
+		}
+		if (dh == Sage::hash("FXParticleDrawSwarm"))
 		{
 			t->swarm = true;
 			t->swarmOpaqueSpeed = f32(a, d + 4);
@@ -709,7 +898,8 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			t->videoTexture[3] = (float)(int)u32(a, d + 24);
 			t->detailTexture = a.reference(d + 28);
 			t->speedMultiplier = f32(a, d + 32);
-			t->softParticles = a.data[d + 57] != 0;
+			t->sortParticles = d + 57 <= a.size && a.data[d + 56] != 0;
+			t->softParticles = d + 58 <= a.size && a.data[d + 57] != 0;
 			const int geometry = (int)u32(a, d + 36);
 			t->geometry = geometry >= GEOMETRY_SIMPLE_QUAD && geometry <= GEOMETRY_TWO_QUADS ? geometry : GEOMETRY_SIMPLE_QUAD;
 			for (int k = 0; k < 4; ++k)
@@ -719,7 +909,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	if (const uint32_t v = follow(a, T_VOLUME))
 	{
 		const uint32_t h = u32(a, v);
-		t->hollow = a.data[v + 4] != 0;
+		t->hollow = v + 5 <= a.size && a.data[v + 4] != 0;
 		if (h == Sage::hash("FXParticleEmissionVolumeSphere"))
 		{
 			t->volume = VOLUME_SPHERE;
@@ -735,15 +925,23 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 		{
 			t->volume = VOLUME_CYLINDER;
 			t->volumeValues[0] = f32(a, v + 8);      // radius
+			t->cylinderRadiusRate = f32(a, v + 12);  // radiusRate
 			t->volumeValues[1] = f32(a, v + 16);     // length
 			for (int k = 0; k < 3; ++k)
 				t->volumeValues[2 + k] = f32(a, v + 20 + 4 * k);     // offset
 		}
-		else if (h == Sage::hash("FXParticleEmissionVolumeLine"))
+		else if (h == Sage::hash("FXParticleEmissionVolumeLine") || h == Sage::hash("FXParticleEmissionVolumeSpline"))
 		{
-			t->volume = VOLUME_LINE;
+			t->volume = h == Sage::hash("FXParticleEmissionVolumeSpline") ? VOLUME_SPLINE : VOLUME_LINE;
 			for (int k = 0; k < 6; ++k)
 				t->volumeValues[k] = f32(a, v + 8 + 4 * k);
+		}
+		else if (h == Sage::hash("FXParticleEmissionVolumeTerrainFire"))
+		{
+			t->volume = VOLUME_TERRAIN_FIRE;
+			t->terrainFireChance = f32(a, v + 8);
+			for (int k = 0; k < 3; ++k)
+				t->terrainFireOffset[k] = randomAt(a, v + 12 + 12 * k);
 		}
 	}
 	if (const uint32_t v = follow(a, T_VELOCITY))
@@ -763,15 +961,45 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 		else if (h == Sage::hash("FXParticleEmissionVelocityWavefront"))
 		{
 			t->wave = true;
+			const int ws = (int)u32(a, v + 4);
+			t->waveShape = (ws == 2) ? 2 : 1;
 			t->waveSpeed = randomAt(a, v + 8);
 			t->waveAmplitude = randomAt(a, v + 20);
 			t->waveRadius = randomAt(a, v + 32);
+			t->waveLineWidth = randomAt(a, v + 44);
+			t->waveLineAngle = randomAt(a, v + 56);
 		}
 		else if (h == Sage::hash("FXParticleEmissionVelocityCylinder") || h == Sage::hash("FXParticleEmissionVelocityOutward"))
 		{
 			t->velocity = h == Sage::hash("FXParticleEmissionVelocityCylinder") ? VELOCITY_CYLINDER : VELOCITY_OUTWARD;
 			t->velocityValues[0] = randomAt(a, v + 4);
 			t->velocityValues[1] = randomAt(a, v + 16);
+		}
+	}
+	{
+		const uint32_t evCount = u32(a, T_EVENT), evList = follow(a, T_EVENT + 4);
+		for (uint32_t i = 0; evList && i < evCount && i < 8; ++i)
+		{
+			const uint32_t e = follow(a, evList + 4 * i);
+			if (!e)
+				continue;
+			const uint32_t eh = u32(a, e);
+			if (eh != Sage::hash("FXParticleEventLife") && eh != Sage::hash("FXParticleEventCollision"))
+				continue;
+			Template::ParticleEvent pe;
+			pe.type = eh == Sage::hash("FXParticleEventCollision") ? Template::ParticleEvent::EVENT_COLLISION
+			                                                       : Template::ParticleEvent::EVENT_LIFE;
+			if (const Sage::Asset *fxA = referenced(a, e + 4, "FXList"))
+				pe.fxListId = fxA->instanceId;
+			else
+				pe.fxListId = u32(a, e + 4);
+			pe.perParticle = e + 9 <= a.size && a.data[e + 8] != 0;
+			pe.killAfter = e + 10 <= a.size && a.data[e + 9] != 0;
+			pe.param = randomAt(a, e + 12);
+			if (pe.type == Template::ParticleEvent::EVENT_COLLISION)
+				pe.orientToTerrain = e + 25 <= a.size && a.data[e + 24] != 0;
+			if (pe.fxListId != 0 || pe.killAfter)
+				t->events.push_back(pe);
 		}
 	}
 	// (PARTICLE: Red Alert 3's CPU particles, the same values: drawn as GPU particles)
@@ -824,6 +1052,8 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 		const uint32_t v = u32(a, T_DRAWABLE);
 		if (v >= 1 && v <= a.refCount && a.refs)
 			t->drawable = a.refs[v - 1].instanceId;
+		if (t->drawable == 0 && !t->objectSetDrawables.empty())
+			t->drawable = t->objectSetDrawables[0];
 		t->drawn = t->drawable != 0 && RA3Render::model(t->drawable) != nullptr;
 	}
 	if (type == TYPE_DRAWABLE)
@@ -870,17 +1100,27 @@ void emit(System &s, float createdFrame)
 		break;
 	case VOLUME_CYLINDER:
 	{
-		const float a = 6.2831853f * s.rand01(), r = v[0] * (t.hollow ? 1.0f : sqrtf(s.rand01()));
+		const float baseR = s.cylinderRadius > 0.0f ? s.cylinderRadius : v[0];
+		const float a = 6.2831853f * s.rand01(), r = baseR * (t.hollow ? 1.0f : sqrtf(s.rand01()));
 		pos[0] = r * cosf(a) + v[2];
 		pos[1] = r * sinf(a) + v[3];
 		pos[2] = v[1] * s.rand01() + v[4];
 		break;
 	}
 	case VOLUME_LINE:
+	case VOLUME_SPLINE:
 	{
 		const float u = s.rand01();
 		for (int k = 0; k < 3; ++k)
 			pos[k] = v[k] + (v[3 + k] - v[k]) * u;
+		break;
+	}
+	case VOLUME_TERRAIN_FIRE:
+	{
+		if (t.terrainFireChance > 0.0f && t.terrainFireChance < 1.0f && s.rand01() > t.terrainFireChance)
+			return;
+		for (int k = 0; k < 3; ++k)
+			pos[k] = s.sample(t.terrainFireOffset[k]);
 		break;
 	}
 	default:
@@ -903,23 +1143,59 @@ void emit(System &s, float createdFrame)
 		break;
 	}
 	case VELOCITY_CYLINDER:
+	{
+		// FXParticleEmissionVelocityCylinder (0x006B9370): independent random azimuth in XY + Normal along Z
+		const float a = 6.2831853f * s.rand01();
+		const float radial = s.sample(t.velocityValues[0]), normal = s.sample(t.velocityValues[1]);
+		vel[0] = cosf(a) * radial;
+		vel[1] = sinf(a) * radial;
+		vel[2] = normal;
+		break;
+	}
 	case VELOCITY_OUTWARD:
 	{
-		// out from the volume's centre (in xy for the cylinder), plus the other speed along z
-		float d[3] = {pos[0], pos[1], t.velocity == VELOCITY_OUTWARD ? pos[2] : 0.0f};
-		float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-		if (len < 1e-4f)
-		{
-			const float a = 6.2831853f * s.rand01();
-			d[0] = cosf(a);
-			d[1] = sinf(a);
-			d[2] = 0;
-			len = 1;
-		}
+		// FXParticleEmissionVelocityOutward (0x006B74E0 / 0x006BCAD0): outward from emission volume geometry
 		const float speed = s.sample(t.velocityValues[0]), other = s.sample(t.velocityValues[1]);
-		for (int k = 0; k < 3; ++k)
-			vel[k] = d[k] / len * speed;
-		vel[2] += other;
+		if (t.volume == VOLUME_LINE || t.volume == VOLUME_SPLINE)
+		{
+			const float dx = v[3] - v[0], dy = v[4] - v[1];
+			const float len = sqrtf(dx * dx + dy * dy);
+			if (len > 1e-4f)
+			{
+				vel[0] = (dy / len) * speed;
+				vel[1] = (-dx / len) * speed;
+			}
+			vel[2] = other;
+		}
+		else if (t.volume == VOLUME_CYLINDER)
+		{
+			float dx = pos[0] - v[2], dy = pos[1] - v[3];
+			float len = sqrtf(dx * dx + dy * dy);
+			if (len < 1e-4f)
+			{
+				const float a = 6.2831853f * s.rand01();
+				dx = cosf(a);
+				dy = sinf(a);
+				len = 1.0f;
+			}
+			vel[0] = (dx / len) * speed;
+			vel[1] = (dy / len) * speed;
+			vel[2] = other;
+		}
+		else
+		{
+			float d[3] = {pos[0], pos[1], pos[2]};
+			float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+			if (len < 1e-4f)
+			{
+				unitVector(d, false);
+				len = 1.0f;
+			}
+			for (int k = 0; k < 3; ++k)
+				vel[k] = d[k] / len * speed;
+			if (t.volume == VOLUME_POINT)
+				vel[2] += other;
+		}
 		break;
 	}
 	default:
@@ -965,9 +1241,19 @@ void emit(System &s, float createdFrame)
 		}
 		else if (!rings)
 		{
-			const float radius = std::max(0.0f, s.sample(t.waveRadius)), speed = s.sample(t.waveSpeed);
+			const float speed = s.sample(t.waveSpeed);
 			const float amplitude = s.sample(t.waveAmplitude);
-			emitWaveCircle(p.position, radius, amplitude, speed, waveTime());
+			if (t.waveShape == 2)
+			{
+				const float width = std::max(0.0f, s.sample(t.waveLineWidth));
+				const float lAngle = s.sample(t.waveLineAngle);
+				emitWaveLine(p.position, s.where.q, width, lAngle, amplitude, speed, waveTime());
+			}
+			else
+			{
+				const float radius = std::max(0.0f, s.sample(t.waveRadius));
+				emitWaveCircle(p.position, radius, amplitude, speed, waveTime());
+			}
 		}
 		return;
 	}
@@ -1074,6 +1360,40 @@ void emitWaveCircle(const float center[3], float radius, float amplitude, float 
 	}
 }
 
+/// a LINE wavefront (Shape="LINE"): non-splitting points (angle = 0) spaced along LineWidth perpendicular to travel direction
+void emitWaveLine(const float center[3], const float q[4], float width, float lineAngle, float amplitude, float speed, float now)
+{
+	if (!(amplitude > 0) || !(speed > 0))
+		return;
+	const float localDir[3] = {cosf(lineAngle), sinf(lineAngle), 0.0f};
+	float worldDir[3];
+	RA3Render::qrot(q, localDir, worldDir);
+	float dirLen = sqrtf(worldDir[0] * worldDir[0] + worldDir[1] * worldDir[1]);
+	if (dirLen < 1e-4f)
+	{
+		worldDir[0] = localDir[0];
+		worldDir[1] = localDir[1];
+		dirLen = 1.0f;
+	}
+	const float dx = worldDir[0] / dirLen, dy = worldDir[1] / dirLen;
+	const float px = -dy, py = dx;
+	int n = std::max(1, (int)ceilf(width / WAVE_SPACING) + 1);
+	n = (int)std::min((size_t)n, WAVE_POINTS_MOST - std::min(WAVE_POINTS_MOST, liveWavePoints()));
+	for (int j = 0; j < n; ++j)
+	{
+		const float u = n > 1 ? ((float)j / (float)(n - 1) - 0.5f) * width : 0.0f;
+		State::WavePoint w;
+		w.start[0] = center[0] + px * u;
+		w.start[1] = center[1] + py * u;
+		w.velocity[0] = dx * speed;
+		w.velocity[1] = dy * speed;
+		w.amplitude = -amplitude;
+		w.created = now;
+		w.angle = 0.0f;
+		g.waveEnds.push(State::WaveEvent(now + 18.0f, addWavePoint(w)));
+	}
+}
+
 /// the points' splits, the LINE points' ends, the shores, till now (in that order, as Red Alert 3 does them)
 void updateWavePoints(float now)
 {
@@ -1172,6 +1492,8 @@ bool update(System &s, float dtFrames, float clockFrame)
 	const float before = s.age - dtFrames;
 	if (!s.stopped && !s.paused && t.drawn)
 	{
+		if (t.volume == VOLUME_CYLINDER && t.cylinderRadiusRate != 0.0f && dtFrames > 0.0f)
+			s.cylinderRadius = std::max(0.1f, s.cylinderRadius + t.cylinderRadiusRate * dtFrames);
 		while (s.nextBurst <= s.age && !(t.oneShot && s.bursts > 0) &&
 		       (t.systemLifetime <= 0 || s.nextBurst < s.start + t.systemLifetime))
 		{
@@ -1187,6 +1509,13 @@ bool update(System &s, float dtFrames, float clockFrame)
 			// Con_Flash): not over water (test3: no flashes while the power plant goes up on the bay, ours had two)
 			static const bool aboveGround = !getenv("GGC_RA3_ABOVE_GROUND_ONLY") || getenv("GGC_RA3_ABOVE_GROUND_ONLY")[0] != '0';
 			const bool skip = aboveGround && t.aboveGroundOnly && inWater(s.where.t[0], s.where.t[1]);
+			if (s.bursts == 0 && !skip && t.emitterSound && TheAudio)
+			{
+				AudioEventRTS sound(AsciiString(t.emitterSound->instanceName()));
+				const Coord3D pos = {s.where.t[0], s.where.t[1], s.where.t[2]};
+				sound.setPosition(&pos);
+				TheAudio->addAudioEvent(&sound);
+			}
 			for (int i = 0; i < count && i < 512 && !skip; ++i)
 				emit(s, created);
 			++s.bursts;
@@ -1207,6 +1536,208 @@ bool update(System &s, float dtFrames, float clockFrame)
 					p.velocity[k] += t.swarmAttract * (s.where.t[k] - p.position[k]);
 					p.position[k] += p.velocity[k];
 				}
+	}
+	else if (t.swarmPhysics && !t.attachToBone && t.swarmAttract != 0.0f)
+	{
+		// FXParticleSwarmPhysics paired with non-Swarm draw (e.g. Trail / GpuParticle): pull rendered trajectory toward emitter
+		s.swarmSteps += dtFrames;
+		const float dampMean = 0.5f * (t.damping.low + t.damping.high);
+		for (; s.swarmSteps >= 1.0f; s.swarmSteps -= 1.0f)
+			for (Particle &p : s.particles)
+			{
+				const float age = std::max(0.0f, clockFrame - p.created);
+				const float moved = dampedIntegral(dampMean, age);
+				for (int k = 0; k < 3; ++k)
+				{
+					const float cur = p.position[k] + p.velocity[k] * moved + t.drift[k] * age + (k == 2 ? 0.5f * t.gravity * age * age : 0.0f);
+					p.position[k] += t.swarmAttract * (s.where.t[k] - cur);
+				}
+			}
+	}
+	// FXParticleWind (0x006C3C60 / 0x006C3D40): PING_PONG (2) & CIRCULAR (3) wind displacement + turbulence
+	if ((s.windMotion == 2 || s.windMotion == 3) && !t.attachToBone && (t.windStrength != 0.0f || t.windTurbAmp > 0.0f))
+	{
+		s.windSteps += dtFrames;
+		const float dampMean = 0.5f * (t.damping.low + t.damping.high);
+		for (; s.windSteps >= 1.0f; s.windSteps -= 1.0f)
+		{
+			if (s.windMotion == 2)
+			{
+				const float halfSpan = 0.5f * (s.windEnd - s.windStart);
+				const float absHalf = fabsf(halfSpan);
+				const float mid = s.windStart + halfSpan;
+				const float step = absHalf > 1e-5f
+				                 ? std::max(0.005f, (1.0f - std::min(1.0f, fabsf(mid - s.windAngle) / absHalf)) * s.windRate)
+				                 : std::max(0.005f, s.windRate);
+				if (s.windForward)
+				{
+					s.windAngle += step;
+					if ((s.windEnd >= s.windStart && s.windAngle >= s.windEnd) || (s.windEnd < s.windStart && s.windAngle <= s.windEnd))
+					{
+						s.windForward = false;
+						s.windRate = t.windChangeMin + (t.windChangeMax - t.windChangeMin) * s.rand01();
+						s.windStart = t.windStartMin + (t.windStartMax - t.windStartMin) * s.rand01();
+					}
+				}
+				else
+				{
+					s.windAngle -= step;
+					if ((s.windEnd >= s.windStart && s.windAngle <= s.windStart) || (s.windEnd < s.windStart && s.windAngle >= s.windStart))
+					{
+						s.windForward = true;
+						s.windRate = t.windChangeMin + (t.windChangeMax - t.windChangeMin) * s.rand01();
+						s.windEnd = t.windEndMin + (t.windEndMax - t.windEndMin) * s.rand01();
+					}
+				}
+			}
+			else
+			{
+				s.windAngle = fmodf(s.windAngle + s.windRate, 6.2831853f);
+			}
+			const float wc = cosf(s.windAngle), ws = sinf(s.windAngle);
+			for (Particle &p : s.particles)
+			{
+				const float age = std::max(0.0f, clockFrame - p.created);
+				const float moved = dampedIntegral(dampMean, age);
+				const float cx = p.position[0] + p.velocity[0] * moved + t.drift[0] * age;
+				const float cy = p.position[1] + p.velocity[1] * moved + t.drift[1] * age;
+				const float cz = p.position[2] + p.velocity[2] * moved + t.drift[2] * age + 0.5f * t.gravity * age * age;
+				const float dx = cx - s.where.t[0], dy = cy - s.where.t[1], dz = cz - s.where.t[2];
+				const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+				if (t.windZeroDist > 0.0f && dist >= t.windZeroDist)
+					continue;
+				float atten = 1.0f;
+				if (t.windZeroDist > t.windFullDist && dist > t.windFullDist)
+					atten = 1.0f - (dist - t.windFullDist) / (t.windZeroDist - t.windFullDist);
+				const float pScale = 0.7f + 0.6f * (p.seed * 0.0625f);
+				const float disp = pScale * t.windStrength * atten;
+				p.position[0] += wc * disp;
+				p.position[1] += ws * disp;
+				if (t.windTurbAmp > 0.0f)
+				{
+					const float ta = cz * t.windTurbFreq + p.seed;
+					const float tb = (2.0f * s.rand01() - 1.0f) * t.windTurbAmp * atten;
+					p.position[0] += cosf(ta) * tb;
+					p.position[1] += sinf(ta) * tb;
+				}
+			}
+		}
+	}
+	// FXParticleDefaultPhysics.@Swirly (0x006B9C90): gentle helical curl around particle motion
+	if (t.swirly && !t.attachToBone && dtFrames > 0.0f && !s.particles.empty())
+	{
+		const float swirlStep = std::min(4.0f, dtFrames) * 0.15f;
+		for (Particle &p : s.particles)
+		{
+			const float age = std::max(0.0f, clockFrame - p.created);
+			const float phase = age * 0.25f + p.seed * 1.5707963f;
+			p.position[0] += cosf(phase) * swirlStep;
+			p.position[1] += sinf(phase) * swirlStep;
+		}
+	}
+	// FXParticleEventLife & FXParticleEventCollision (0x006C01F0 / 0x006C4A10)
+	if (!t.events.empty())
+	{
+		const int houseRGB = s.houseScale
+		                   ? (((int)std::min(255.0f, std::max(0.0f, s.house[0] * 255.0f)) << 16) |
+		                      ((int)std::min(255.0f, std::max(0.0f, s.house[1] * 255.0f)) << 8) |
+		                      (int)std::min(255.0f, std::max(0.0f, s.house[2] * 255.0f)))
+		                   : -1;
+		const float dampMean = 0.5f * (t.damping.low + t.damping.high);
+		for (size_t ei = 0; ei < t.events.size() && ei < 8; ++ei)
+		{
+			const Template::ParticleEvent &ev = t.events[ei];
+			const uint8_t bit = (uint8_t)(1u << ei);
+			if (!ev.perParticle && (s.sysEventFiredMask & bit))
+				continue;
+			if (!ev.perParticle && ev.type == Template::ParticleEvent::EVENT_LIFE)
+			{
+				uint32_t sr = 2654435761u * (s.id + (uint32_t)ei * 31u) + 17u;
+				sr = sr * 1664525u + 1013904223u;
+				const float evTime = ev.param.type == DIST_CONSTANT
+				                   ? ev.param.low
+				                   : ev.param.low + (ev.param.high - ev.param.low) * ((sr >> 8) / 16777216.0f);
+				if (s.age >= std::max(0.0f, evTime))
+				{
+					s.sysEventFiredMask |= bit;
+					if (ev.fxListId && g.pendingEventFX.size() < 32)
+					{
+						State::PendingEventFX pfx;
+						pfx.fxListId = ev.fxListId;
+						pfx.where = s.where;
+						pfx.houseRGB = houseRGB;
+						g.pendingEventFX.push_back(pfx);
+					}
+					if (ev.killAfter)
+						s.stopped = true;
+				}
+				continue;
+			}
+			for (Particle &p : s.particles)
+			{
+				if (ev.perParticle ? (p.eventFiredMask & bit) != 0 : (s.sysEventFiredMask & bit) != 0)
+					continue;
+				const float age = std::max(0.0f, clockFrame - p.created);
+				uint32_t pr = (uint32_t)(p.seed * 268435456.0f) * 2654435761u + (uint32_t)ei * 97u + 13u;
+				pr = pr * 1664525u + 1013904223u;
+				const float val = ev.param.type == DIST_CONSTANT
+				                ? ev.param.low
+				                : ev.param.low + (ev.param.high - ev.param.low) * ((pr >> 8) / 16777216.0f);
+				const float moved = dampedIntegral(dampMean, age);
+				const float cx = p.position[0] + p.velocity[0] * moved + t.drift[0] * age;
+				const float cy = p.position[1] + p.velocity[1] * moved + t.drift[1] * age;
+				const float cz = p.position[2] + p.velocity[2] * moved + t.drift[2] * age + 0.5f * t.gravity * age * age;
+				bool fired = false;
+				RA3Render::Xform fxWhere;
+				fxWhere.t[0] = cx;
+				fxWhere.t[1] = cy;
+				fxWhere.t[2] = cz;
+				if (ev.type == Template::ParticleEvent::EVENT_LIFE)
+				{
+					fired = age >= std::max(0.0f, val);
+				}
+				else if (TheTerrainLogic)
+				{
+					Coord3D normal = {0, 0, 1};
+					const float gz = TheTerrainLogic->getGroundHeight(cx, cy, ev.orientToTerrain ? &normal : nullptr);
+					if (cz <= gz + val)
+					{
+						fired = true;
+						fxWhere.t[2] = gz + val;
+						if (ev.orientToTerrain && normal.z < 0.9999f)
+						{
+							const float axisLen = sqrtf(normal.y * normal.y + normal.x * normal.x);
+							if (axisLen > 1e-5f)
+								RA3Render::qaxis(-normal.y / axisLen, normal.x / axisLen, 0.0f, acosf(std::max(-1.0f, std::min(1.0f, normal.z))), fxWhere.q);
+						}
+					}
+				}
+				if (fired)
+				{
+					if (ev.perParticle)
+						p.eventFiredMask |= bit;
+					else
+						s.sysEventFiredMask |= bit;
+					if (ev.fxListId && g.pendingEventFX.size() < 32)
+					{
+						State::PendingEventFX pfx;
+						pfx.fxListId = ev.fxListId;
+						pfx.where = fxWhere;
+						pfx.houseRGB = houseRGB;
+						g.pendingEventFX.push_back(pfx);
+					}
+					if (ev.killAfter)
+					{
+						if (ev.perParticle)
+							p.life = 0.0f;
+						else
+							s.stopped = true;
+					}
+					if (!ev.perParticle)
+						break;
+				}
+			}
+		}
 	}
 	// the dead go (and stop their attached systems)
 	size_t keep = 0;
@@ -1344,8 +1875,8 @@ float dampedSum(float damping, float n)
 unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View &view, unsigned budget)
 {
 	const Template &t = *s.t;
-	const RA3Render::Model *m = RA3Render::model(t.drawable);
-	if (!m)
+	const RA3Render::Model *baseModel = RA3Render::model(t.drawable);
+	if (!baseModel)
 		return 0;
 	static RA3Render::Pose pivots;
 	unsigned drawn = 0;
@@ -1353,6 +1884,13 @@ unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View 
 	{
 		if (drawn >= budget)
 			break;
+		const RA3Render::Model *m = baseModel;
+		if (t.multiRenderObjects && t.objectSetDrawables.size() > 1)
+		{
+			const size_t idx = (size_t)(p.seed * 997.0f) % t.objectSetDrawables.size();
+			if (const RA3Render::Model *alt = RA3Render::model(t.objectSetDrawables[idx]))
+				m = alt;
+		}
 		const float age = std::max(0.0f, clockFrame - p.created);
 		const float rel = p.life > 0 ? age / p.life : 1.0f;
 		const int seg = rel < t.timeKeys[1] ? 0 : rel < t.timeKeys[2] ? 1 : 2;
@@ -1385,6 +1923,12 @@ unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View 
 		for (int k = 0; k < 3; ++k)
 			w.t[k] = p.position[k] + p.velocity[k] * moved + t.drift[k] * age;
 		w.t[2] += 0.5f * t.gravity * age * age;
+		if (t.sinkOnTerrainCollision && TheTerrainLogic)
+		{
+			const float gz = TheTerrainLogic->getGroundHeight(w.t[0], w.t[1], nullptr);
+			if (w.t[2] < gz)
+				w.t[2] = t.sinkRate > 0.0f ? std::max(gz - 20.0f, gz - t.sinkRate * 0.1f * (gz - w.t[2])) : gz;
+		}
 		float qx[4], qy[4], qz[4], qyx[4], turn[4];
 		RA3Render::qaxis(1, 0, 0, angle[0], qx);
 		RA3Render::qaxis(0, 1, 0, angle[1], qy);
@@ -1985,14 +2529,15 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	if (t.detailTexture)
 		fx.texture("Particle.Draw.DetailTexture", RA3Render::assetTexture(t.detailTexture));
 
-	// the particles: 4 corners (5 with the centre), indexed
+	// the particles: 4 corners (5 with the centre, 9 for two concentric quads, 8 for geometry), indexed
 	static std::vector<Vertex> vertices;
 	static std::vector<uint32_t> indices;
 	vertices.clear();
 	indices.clear();
 	const bool centred = t.geometry == GEOMETRY_CENTERED_QUAD && !geometryParticles;
-	// (R10.16) a geometry particle: its two quads (corners 0-3, 4-7)
-	const unsigned corners = geometryParticles ? 8 : centred ? 5 : 4;
+	const bool concentric = t.geometry == GEOMETRY_TWO_CONCENTRIC_QUADS && !geometryParticles;
+	// (R10.16) a geometry particle: its two quads (corners 0-3, 4-7); TWO_CONCENTRIC_QUADS: 9 corners (CommonParticle.fxh)
+	const unsigned corners = geometryParticles ? 8 : concentric ? 9 : centred ? 5 : 4;
 	// SPIR-V GpuParticle*_spv0 evaluates age = Fma(Time, 30.0f, -CreationFrame). Round gpuFrameFloor down so
 	// (double)view.time * 30.0 - created >= 0 always holds (preventing negative birth age at large view.time),
 	// and round gpuFrameCeil up so boundary-ULP dead particles never exceed relativeAge = 1.0 on GPU.
@@ -2004,12 +2549,10 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	if ((double)gpuFrameCeil < exactGpuFrame)
 		gpuFrameCeil = std::nextafter(gpuFrameCeil, INFINITY);
 	vertices.reserve(total * corners);
-	indices.reserve(total * (centred || geometryParticles ? 12 : 6));
-	for (size_t i = 0; i < count; ++i)
-	for (const Particle &p : systems[i]->particles)
-	{
+	indices.reserve(total * (concentric ? 36 : (centred || geometryParticles ? 12 : 6)));
+	auto emitParticleVertices = [&](const Particle &p) {
 		if (p.life <= 0.0f || gpuFrameCeil - p.created >= p.life * (1.0f - 1e-5f))
-			continue;
+			return;
 		const float created = std::min(p.created, gpuFrameFloor);
 		const uint32_t first = (uint32_t)vertices.size();
 		for (unsigned c = 0; c < corners; ++c)
@@ -2029,6 +2572,16 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 			for (uint32_t k : QUADS)
 				indices.push_back(first + k);
 		}
+		else if (concentric)
+		{
+			static const uint32_t CONCENTRIC[36] = {
+				5, 6, 4, 6, 7, 4, 7, 8, 4, 8, 5, 4,
+				0, 1, 6, 0, 6, 5, 1, 2, 7, 1, 7, 6,
+				2, 3, 8, 2, 8, 7, 3, 0, 5, 3, 5, 8
+			};
+			for (uint32_t k : CONCENTRIC)
+				indices.push_back(first + k);
+		}
 		else if (centred)
 		{
 			static const uint32_t FAN[12] = {0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4};
@@ -2041,6 +2594,34 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 			for (uint32_t k : QUAD)
 				indices.push_back(first + k);
 		}
+	};
+	if (t.sortParticles && total > 1 && total <= MAX_PARTICLES_PER_SYSTEM)
+	{
+		static std::vector<std::pair<float, const Particle *>> sorted;
+		sorted.clear();
+		sorted.reserve(total);
+		const float dampMean = 0.5f * (t.damping.low + t.damping.high);
+		for (size_t i = 0; i < count; ++i)
+			for (const Particle &p : systems[i]->particles)
+			{
+				const float age = std::max(0.0f, gpuFrameFloor - p.created);
+				const float moved = dampedIntegral(dampMean, age);
+				const float dx = (p.position[0] + p.velocity[0] * moved + t.drift[0] * age) - view.eye[0];
+				const float dy = (p.position[1] + p.velocity[1] * moved + t.drift[1] * age) - view.eye[1];
+				const float dz = (p.position[2] + p.velocity[2] * moved + t.drift[2] * age + 0.5f * t.gravity * age * age) - view.eye[2];
+				sorted.push_back(std::make_pair(dx * dx + dy * dy + dz * dz, &p));
+			}
+		std::sort(sorted.begin(), sorted.end(), [](const std::pair<float, const Particle *> &a, const std::pair<float, const Particle *> &b) {
+			return a.first > b.first;
+		});
+		for (const auto &sp : sorted)
+			emitParticleVertices(*sp.second);
+	}
+	else
+	{
+		for (size_t i = 0; i < count; ++i)
+			for (const Particle &p : systems[i]->particles)
+				emitParticleVertices(p);
 	}
 	if (indices.empty())
 		return;
@@ -2145,6 +2726,21 @@ SystemId create(const Template *t, const RA3Render::Xform &where, float delayFra
 	s->random = 2654435761u * s->id + 977u;
 	s->start = s->nextBurst = std::max(0.0f, s->sample(t->initialDelay)) + std::max(0.0f, delayFrames);
 	s->lifeLimit = lifeFrames;
+	s->cylinderRadius = t->volumeValues[0];
+	s->windMotion = t->windMotion;
+	if (t->windMotion == 2)
+	{
+		s->windStart = t->windStartMin + (t->windStartMax - t->windStartMin) * s->rand01();
+		s->windEnd = t->windEndMin + (t->windEndMax - t->windEndMin) * s->rand01();
+		s->windRate = t->windChangeMin + (t->windChangeMax - t->windChangeMin) * s->rand01();
+		s->windAngle = s->windStart + (s->windEnd - s->windStart) * s->rand01();
+		s->windForward = s->rand01() >= 0.5f;
+	}
+	else if (t->windMotion == 3)
+	{
+		s->windRate = t->windChangeMin + (t->windChangeMax - t->windChangeMin) * s->rand01();
+		s->windAngle = 6.2831853f * s->rand01();
+	}
 	if (t->lightning)
 	{
 		// (IDA round 7, 7.9: LightningDrawModule, made with the system) each wave's start values, its end values the start
@@ -2213,7 +2809,307 @@ const Sage::Asset *referenced(const Sage::Asset &a, uint32_t slot, const char *t
 	return h ? SageAssetManager::findAny(Sage::hash(type), h) : nullptr;
 }
 
-void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &where, const float *target)
+const Sage::Asset *referencedAudio(const Sage::Asset &a, uint32_t slot)
+{
+	if (const Sage::Asset *r = a.reference(slot))
+		return r;
+	const uint32_t h = u32(a, slot);
+	if (!h)
+		return nullptr;
+	if (const Sage::Asset *r = SageAssetManager::findAny(Sage::hash("AudioEvent"), h))
+		return r;
+	if (const Sage::Asset *r = SageAssetManager::findAny(Sage::hash("Multisound"), h))
+		return r;
+	return SageAssetManager::findAny(Sage::hash("AudioEventOverridable"), h);
+}
+
+std::string stringAt(const Sage::Asset &a, uint32_t slot)
+{
+	const uint32_t len = u32(a, slot), p = follow(a, slot + 4);
+	if (len && p && p + len <= a.size)
+		return std::string((const char *)a.data + p, len);
+	return std::string();
+}
+
+uint32_t fxRandNext()
+{
+	static uint32_t s_rand = 12345u;
+	s_rand = s_rand * 1664525u + 1013904223u;
+	return s_rand;
+}
+
+float fxRand01()
+{
+	return (fxRandNext() >> 8) / 16777216.0f;
+}
+
+void mtxToQuat(const Matrix3D &mtx, float outQ[4])
+{
+	float rows[3][3];
+	for (int i = 0; i < 3; ++i)
+	{
+		float len = 0;
+		for (int k = 0; k < 3; ++k)
+		{
+			rows[i][k] = mtx[k][i];
+			len += rows[i][k] * rows[i][k];
+		}
+		len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
+		for (int k = 0; k < 3; ++k)
+			rows[i][k] *= len;
+	}
+	RA3Render::quatFromRows(rows, outQ);
+}
+
+bool lookupObjectBoneWorld(const Object *obj, const std::string &boneName, RA3Render::Xform &outWhere)
+{
+	if (!obj || boneName.empty())
+		return false;
+	Drawable *draw = obj->getDrawable();
+	if (!draw)
+		return false;
+	Coord3D bonePos;
+	Matrix3D boneMtx;
+	Int found = draw->getCurrentClientBonePositions(boneName.c_str(), 0, &bonePos, &boneMtx, 1);
+	if (found <= 0)
+		found = draw->getCurrentClientBonePositions(boneName.c_str(), 1, &bonePos, &boneMtx, 1);
+	if (found <= 0)
+		return false;
+	Coord3D worldPos;
+	Matrix3D worldMtx;
+	obj->convertBonePosToWorldPos(&bonePos, &boneMtx, &worldPos, &worldMtx);
+	outWhere.t[0] = worldPos.x;
+	outWhere.t[1] = worldPos.y;
+	outWhere.t[2] = worldPos.z;
+	mtxToQuat(worldMtx, outWhere.q);
+	return true;
+}
+
+Int fxEngineCondition(const char *ra3Name)
+{
+	if (!ra3Name || !*ra3Name)
+		return -1;
+	if (!strcmp(ra3Name, "STRUCTURE_UNPACKING"))
+		return MODELCONDITION_PARTIALLY_CONSTRUCTED;
+	return ModelConditionFlags::getSingleBitFromName(ra3Name);
+}
+
+bool checkNuggetModelConditions(const Sage::TokenObject &n, const char *field, const Object *obj, bool required)
+{
+	if (!obj)
+		return true;
+	const Drawable *draw = obj->getDrawable();
+	static const ModelConditionFlags s_emptyCond;
+	const ModelConditionFlags &cur = draw ? draw->getModelConditionFlags() : s_emptyCond;
+	const std::vector<uint32_t> bits = n.getFlags(field, Sage::ModelConditionWords);
+	for (size_t w = 0; w < bits.size(); ++w)
+	{
+		if (!bits[w])
+			continue;
+		for (int b = 0; b < 32; ++b)
+		{
+			if (!((bits[w] >> b) & 1u))
+				continue;
+			const char *name = Sage::enumName(Sage::ModelConditionNames, (int)(w * 32 + b));
+			const Int engBit = fxEngineCondition(name);
+			const bool has = engBit >= 0 && cur.test(engBit);
+			if (required && !has)
+				return false;
+			if (!required && has)
+				return false;
+		}
+	}
+	return true;
+}
+
+uint32_t rawGameObjectHash(const Object *obj)
+{
+	if (!obj || !obj->getTemplate())
+		return 0;
+	const char *tn = obj->getTemplate()->getName().str();
+	if (_strnicmp(tn, "RA3_", 4) == 0 || _strnicmp(tn, "RAU:", 4) == 0)
+		tn += 4;
+	return Sage::instanceHash(tn);
+}
+
+bool objHasRa3Kind(const Object *obj, int bit, const char *kindName)
+{
+	if (!obj || !obj->getTemplate())
+		return false;
+	const ThingTemplate *tt = obj->getTemplate();
+	if (tt->hasRA3KindOf())
+		return tt->hasRA3KindOfBit(bit);
+	if (kindName && *kindName)
+		if (SageAssetManager *mgr = SageAssetManager::forEngineName(tt->getName().str()))
+			return mgr->gameObjectKindOf(tt->getName().str(), kindName) != FALSE;
+	return false;
+}
+
+bool evalFxObjectFilter(const Sage::TokenObject &f, const Object *obj, const Object *refObj)
+{
+	if (!f.valid() || !obj)
+		return true;
+	const uint32_t objHash = rawGameObjectHash(obj);
+	for (uint32_t exId : f.ids("ExcludeThing"))
+		if (exId && exId == objHash)
+			return false;
+	const std::vector<uint32_t> exKinds = f.getFlags("Exclude", Sage::KindOfWords);
+	for (size_t w = 0; w < exKinds.size(); ++w)
+		if (exKinds[w])
+			for (int b = 0; b < 32; ++b)
+				if ((exKinds[w] >> b) & 1u)
+				{
+					const int bit = (int)(w * 32 + b);
+					if (objHasRa3Kind(obj, bit, Sage::enumName(Sage::KindOfNames, bit)))
+						return false;
+				}
+	const std::vector<uint32_t> exSt = f.getFlags("StatusBitFlagsExclude", Sage::ObjectStatusWords);
+	for (size_t w = 0; w < exSt.size(); ++w)
+		if (exSt[w])
+			for (int b = 0; b < 32; ++b)
+				if ((exSt[w] >> b) & 1u)
+					if (const char *sn = Sage::enumName(Sage::ObjectStatusNames, (int)(w * 32 + b)))
+					{
+						const Int sb = ObjectStatusMaskType::getSingleBitFromName(sn);
+						if (sb >= 0 && obj->getStatusBits().test(sb))
+							return false;
+					}
+	const std::vector<uint32_t> reqSt = f.getFlags("StatusBitFlags", Sage::ObjectStatusWords);
+	for (size_t w = 0; w < reqSt.size(); ++w)
+		if (reqSt[w])
+			for (int b = 0; b < 32; ++b)
+				if ((reqSt[w] >> b) & 1u)
+					if (const char *sn = Sage::enumName(Sage::ObjectStatusNames, (int)(w * 32 + b)))
+					{
+						const Int sb = ObjectStatusMaskType::getSingleBitFromName(sn);
+						if (sb < 0 || !obj->getStatusBits().test(sb))
+							return false;
+					}
+	const std::vector<uint32_t> relWords = f.getFlags("Relationship", 1);
+	const uint32_t rel = relWords.empty() ? 0u : relWords[0];
+	if (rel && refObj)
+	{
+		const bool samePlayer = refObj->getControllingPlayer() && refObj->getControllingPlayer() == obj->getControllingPlayer();
+		const Relationship r = refObj->getRelationship(obj);
+		bool relOk = false;
+		if ((rel & 1u) && r == ALLIES) relOk = true;
+		if ((rel & 2u) && r == ENEMIES) relOk = true;
+		if ((rel & 4u) && r == NEUTRAL) relOk = true;
+		if ((rel & 8u) && samePlayer) relOk = true;
+		if (!relOk)
+			return false;
+	}
+	const int rule = f.has("Rule") ? f.getInt("Rule", 3) : 3;
+	if (rule == 0) // UNPARSED
+		return false;
+	bool matchedThing = false;
+	const std::vector<uint32_t> incThings = f.ids("IncludeThing");
+	for (uint32_t id : incThings)
+		if (id && id == objHash)
+			matchedThing = true;
+	const std::vector<uint32_t> incKinds = f.getFlags("Include", Sage::KindOfWords);
+	bool anyIncKindBit = false, anyIncKindMatch = false, allIncKindMatch = true;
+	for (size_t w = 0; w < incKinds.size(); ++w)
+		if (incKinds[w])
+			for (int b = 0; b < 32; ++b)
+				if ((incKinds[w] >> b) & 1u)
+				{
+					anyIncKindBit = true;
+					const int bit = (int)(w * 32 + b);
+					if (objHasRa3Kind(obj, bit, Sage::enumName(Sage::KindOfNames, bit)))
+						anyIncKindMatch = true;
+					else
+						allIncKindMatch = false;
+				}
+	if (rule == 2) // ANY
+		return matchedThing || anyIncKindMatch;
+	if (rule == 1) // ALL
+	{
+		if (matchedThing)
+			return true;
+		if (anyIncKindBit)
+			return allIncKindMatch;
+		return incThings.empty();
+	}
+	// NONE (3)
+	if (matchedThing || anyIncKindMatch)
+		return false;
+	return true;
+}
+
+bool checkBaseFxNugget(const Sage::Asset &a, uint32_t n, uint32_t idx, std::vector<Sage::TokenObject> &items,
+                       const Object *primary, const Object *secondaryObj)
+{
+	if (n + 43 > a.size)
+		return true;
+	// Weather (+20): 6 = INVALID (any weather); 0 = NORMAL, 1 = SNOWY...
+	const int weather = (int)u32(a, n + 20);
+	if (weather != 6 && weather >= 0 && TheGlobalData && (int)TheGlobalData->m_weather != weather)
+		return false;
+
+	auto getTok = [&]() -> const Sage::TokenObject * {
+		if (items.empty())
+			items = Sage::TokenObject::root(a).list("NuggetList");
+		return idx < items.size() ? &items[idx] : nullptr;
+	};
+
+	if (primary)
+	{
+		// PlayIfSourceIsStealthed (+42, default false): skip if stealthed & undetected enemy/neutral to observed player
+		if (!a.data[n + 42])
+		{
+			const ObjectStatusMaskType &st = primary->getStatusBits();
+			if (st.test(OBJECT_STATUS_STEALTHED) && !st.test(OBJECT_STATUS_DETECTED) && !st.test(OBJECT_STATUS_DISGUISED))
+			{
+				const Player *obs = rts::getObservedOrLocalPlayer();
+				if (obs && primary->getTeam() && obs->getRelationship(primary->getTeam()) != ALLIES)
+					return false;
+			}
+		}
+		if (follow(a, n + 12))
+			if (const Sage::TokenObject *tok = getTok())
+				if (!checkNuggetModelConditions(*tok, "RequiredSourceModelConditions", primary, true))
+					return false;
+		if (follow(a, n + 16))
+			if (const Sage::TokenObject *tok = getTok())
+				if (!checkNuggetModelConditions(*tok, "ExcludedSourceModelConditions", primary, false))
+					return false;
+		if (follow(a, n + 28))
+			if (const Sage::TokenObject *tok = getTok())
+				if (!evalFxObjectFilter(tok->object("SourceObjectFilter"), primary, secondaryObj))
+					return false;
+		const uint32_t disCount = u32(a, n + 32), disArr = follow(a, n + 36);
+		for (uint32_t k = 0; disArr && k < disCount && k < 16; ++k)
+		{
+			const int dv = (int)u32(a, disArr + 4 * k);
+			if (const char *dn = Sage::enumName(Sage::DisabledTypeNames, dv))
+			{
+				const Int db = DisabledMaskType::getSingleBitFromName(dn);
+				if (db >= 0 && db < DISABLED_COUNT && primary->isDisabledByType((DisabledType)db))
+					return false;
+			}
+		}
+	}
+	if (secondaryObj)
+	{
+		if (follow(a, n + 4))
+			if (const Sage::TokenObject *tok = getTok())
+				if (!checkNuggetModelConditions(*tok, "RequiredSecondaryModelConditions", secondaryObj, true))
+					return false;
+		if (follow(a, n + 8))
+			if (const Sage::TokenObject *tok = getTok())
+				if (!checkNuggetModelConditions(*tok, "ExcludedSecondaryModelConditions", secondaryObj, false))
+					return false;
+		if (follow(a, n + 24))
+			if (const Sage::TokenObject *tok = getTok())
+				if (!evalFxObjectFilter(tok->object("SecondaryObjectFilter"), secondaryObj, primary))
+					return false;
+	}
+	return true;
+}
+
+void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &whereIn, const float *targetIn,
+                    const Object *primary, const Object *secondaryObj)
 {
 	const Sage::Asset *ta = referenced(a, n + 44, "FXParticleSystemTemplate");
 	const Template *t = ta ? findTemplate(ta->instanceId) : nullptr;
@@ -2221,32 +3117,106 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 		return;
 	int count = (int)u32(a, n + 48);
 	count = count < 1 ? 1 : count > 16 ? 16 : count;
+	const std::string createBone = stringAt(a, n + 52);
+	const std::string targetBone = stringAt(a, n + 60);
+	const float targetCoeff = f32(a, n + 68);
 	const float systemLife = f32(a, n + 72) * FRAMES_PER_SECOND;    // Time: seconds
+	const float rotAngles[3] = {f32(a, n + 76), f32(a, n + 80), f32(a, n + 84)};
 	float offset[3];
 	for (int k = 0; k < 3; ++k)
 		offset[k] = f32(a, n + 88 + 4 * k);
+	const uint32_t targetOffsetPtr = follow(a, n + 100);
 	const RandomValue radius = randomAt(a, n + 104), height = randomAt(a, n + 116), delay = randomAt(a, n + 128);
-	const bool orient = a.data[n + 140] != 0, atGround = a.data[n + 142] != 0;
-	const bool useTarget = a.data[n + 143] != 0 && target;     // (UseTarget: the system made at the target too)
-	static uint32_t random = 12345;
-	auto rand01 = []() {
-		random = random * 1664525u + 1013904223u;
-		return (random >> 8) / 16777216.0f;
-	};
-	auto sample = [&rand01](const RandomValue &v) { return v.type == DIST_CONSTANT ? v.low : v.low + (v.high - v.low) * rand01(); };
+	bool orient = a.data[n + 140] != 0;
+	const bool ricochet = a.data[n + 141] != 0;
+	const bool atGround = a.data[n + 142] != 0;
+	const bool rawUseTarget = a.data[n + 143] != 0;
+	const bool setTargetMatrix = a.data[n + 144] != 0;
+
+	RA3Render::Xform baseWhere = whereIn;
+	if (!createBone.empty())
+	{
+		const Object *boneOwner = (rawUseTarget && secondaryObj) ? secondaryObj : primary;
+		lookupObjectBoneWorld(boneOwner, createBone, baseWhere);
+	}
+
+	float targetPos[3] = {0, 0, 0};
+	bool hasTarget = false;
+	if (targetIn)
+	{
+		memcpy(targetPos, targetIn, sizeof(targetPos));
+		hasTarget = true;
+	}
+	else if (secondaryObj)
+	{
+		targetPos[0] = secondaryObj->getPosition()->x;
+		targetPos[1] = secondaryObj->getPosition()->y;
+		targetPos[2] = secondaryObj->getPosition()->z;
+		hasTarget = true;
+	}
+	if (!targetBone.empty() && secondaryObj)
+	{
+		RA3Render::Xform tbWhere;
+		if (lookupObjectBoneWorld(secondaryObj, targetBone, tbWhere))
+		{
+			memcpy(targetPos, tbWhere.t, sizeof(targetPos));
+			hasTarget = true;
+		}
+	}
+	if (hasTarget && targetOffsetPtr && targetOffsetPtr + 12 <= a.size)
+	{
+		for (int k = 0; k < 3; ++k)
+			targetPos[k] += f32(a, targetOffsetPtr + 4 * k);
+	}
+	if (ricochet && hasTarget)
+	{
+		const float dx = baseWhere.t[0] - targetPos[0];
+		const float dy = baseWhere.t[1] - targetPos[1];
+		if (dx * dx + dy * dy > 1e-6f)
+		{
+			RA3Render::qaxis(0, 0, 1, atan2f(dy, dx), baseWhere.q);
+			orient = true;
+		}
+	}
+	const bool useTarget = rawUseTarget && hasTarget;
+	auto sample = [](const RandomValue &v) { return v.type == DIST_CONSTANT ? v.low : v.low + (v.high - v.low) * fxRand01(); };
 	for (int i = 0; i < count; ++i)
 	{
-		RA3Render::Xform x = where;
+		RA3Render::Xform x = baseWhere;
 		if (!orient)
 		{
 			x.q[0] = x.q[1] = x.q[2] = 0;
 			x.q[3] = 1;
 		}
+		if (setTargetMatrix && hasTarget)
+		{
+			const float dx = targetPos[0] - x.t[0], dy = targetPos[1] - x.t[1], dz = targetPos[2] - x.t[2];
+			const float flat = sqrtf(dx * dx + dy * dy);
+			if (flat > 1e-5f || fabsf(dz) > 1e-5f)
+			{
+				float qYaw[4], qPitch[4];
+				RA3Render::qaxis(0, 0, 1, atan2f(dy, dx), qYaw);
+				RA3Render::qaxis(0, 1, 0, -atan2f(dz, flat), qPitch);
+				RA3Render::qmul(qYaw, qPitch, x.q);
+			}
+		}
+		if (rotAngles[0] != 0.0f || rotAngles[1] != 0.0f || rotAngles[2] != 0.0f)
+		{
+			static const float AXES[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+			for (int axis = 0; axis < 3; ++axis)
+				if (rotAngles[axis] != 0.0f)
+				{
+					float qr[4], tmp[4];
+					RA3Render::qaxis(AXES[axis][0], AXES[axis][1], AXES[axis][2], rotAngles[axis], qr);
+					RA3Render::qmul(x.q, qr, tmp);
+					memcpy(x.q, tmp, sizeof(x.q));
+				}
+		}
 		float off[3] = {offset[0], offset[1], offset[2]};
 		const float r = sample(radius);
 		if (r != 0)
 		{
-			const float angle = 6.2831853f * rand01();
+			const float angle = 6.2831853f * fxRand01();
 			off[0] += r * cosf(angle);
 			off[1] += r * sinf(angle);
 		}
@@ -2261,7 +3231,8 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 		if (System *s = useTarget ? findSystem(id) : nullptr)
 		{
 			s->aimed = true;
-			memcpy(s->target, target, sizeof(s->target));
+			for (int k = 0; k < 3; ++k)
+				s->target[k] = x.t[k] + targetCoeff * (targetPos[k] - x.t[k]);
 		}
 	}
 }
@@ -2367,21 +3338,69 @@ static void decalNugget(const Sage::TokenObject &n, const RA3Render::Xform &wher
 	RA3TerrainRender::addDecal(x, y, d);
 }
 
-void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, const float *target)
+void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, const float *target,
+                const Object *primary, const Object *secondaryObj)
 {
 	const Sage::Asset *a = SageAssetManager::findAny(Sage::hash("FXList"), fxListId);
 	if (!a || !a->data || a->size < 28 || depth > 4)
 		return;
+	SageAssetManager *ownerMgr = SageAssetManager::ownerOf(a);
+	Sage::ScopedGame sg(ownerMgr ? ownerMgr->game() : Sage::currentGame());
+
+	// FXList.@PlayEvenIfShrouded (+24, default false): check shroud when called directly outside FXList::doFX*
+	static const bool shroudOff = getenv("GGC_RA3_FX_SHROUD") && getenv("GGC_RA3_FX_SHROUD")[0] == '0';
+	const bool playEvenIfShrouded = a->data[24] != 0;
+	if (!shroudOff && !playEvenIfShrouded && ThePartitionManager)
+	{
+		if (const Player *obs = rts::getObservedOrLocalPlayer())
+		{
+			const Int pIdx = obs->getPlayerIndex();
+			if (primary)
+			{
+				if (primary->getShroudedStatus(pIdx) > OBJECTSHROUD_PARTIAL_CLEAR)
+					return;
+			}
+			else
+			{
+				const Coord3D c = {where.t[0], where.t[1], where.t[2]};
+				if (ThePartitionManager->getShroudStatusForPlayer(pIdx, &c) != CELLSHROUD_CLEAR)
+					return;
+			}
+		}
+	}
+
+	// FXList.@CullTracking (+4 Time sec), @CullTrackingMin (+8), @CullTrackingMax (+12) -- 0x0053A6F0
+	const float cullWindowSec = f32(*a, 4);
+	if (cullWindowSec > 0.0f)
+	{
+		const int cullMin = (int)u32(*a, 8), cullMax = (int)u32(*a, 12);
+		std::deque<double> &hist = g.fxCullTimes[a->instanceId];
+		while (!hist.empty() && g.clock - hist.front() > (double)cullWindowSec)
+			hist.pop_front();
+		const int cur = (int)hist.size();
+		if (cur > cullMax)
+			return;
+		if (cur > cullMin && cullMax > cullMin)
+		{
+			const float cullProb = (float)(cur - cullMin) / (float)(cullMax - cullMin);
+			if (fxRand01() < cullProb)
+				return;
+		}
+		hist.push_back(g.clock);
+	}
+
 	static const uint32_t PARTICLES = Sage::hash("ParticleSystemFXNugget"), SOUND = Sage::hash("SoundFXNugget"),
 	                      SHAKE = Sage::hash("ViewShakeFXNugget"), AT_BONE = Sage::hash("FXListAtBonePosFXNugget"),
-	                      SCORCH = Sage::hash("TerrainScorchFXNugget"), DECAL = Sage::hash("DynamicDecalFXNugget");
+	                      SCORCH = Sage::hash("TerrainScorchFXNugget"), DECAL = Sage::hash("DynamicDecalFXNugget"),
+	                      CAM_SHAKE_VOL = Sage::hash("CameraShakerVolumeFXNugget"), EVA_NUG = Sage::hash("EvaEventFXNugget"),
+	                      RAY_EFFECT = Sage::hash("RayEffectFXNugget"), LIGHT_PULSE = Sage::hash("LightPulseFXNugget"),
+	                      ATTACHED_MDL = Sage::hash("AttachedModelFXNugget"), SYS_BONE = Sage::hash("FXParticleSysBoneNugget"),
+	                      LASER_FX = Sage::hash("LaserFXNugget"), TINT_DRAW = Sage::hash("TintDrawableFXNugget"),
+	                      FORCE_FB = Sage::hash("ForceFeedbackFXNugget");
 	const uint32_t count = u32(*a, 16), list = follow(*a, 20);
-	std::vector<Sage::TokenObject> items;     // (through the layout, when a nugget needs it: DynamicDecal)
-	// (2026-10-29, test4) a nugget's OnlyIfOnLand (+41, every kind's): not on the water; a particle nugget's OnlyIfOnWater
-	// (+145): only there (the V4's explosion: its wake and water mist on the sea, its smoke on land; 72 such in the
-	// data). Where the list plays (the water there or not). GGC_RA3_FX_WATERLAND=0: every nugget anywhere, as before
+	std::vector<Sage::TokenObject> items;
 	static const bool waterLandOff = getenv("GGC_RA3_FX_WATERLAND") && getenv("GGC_RA3_FX_WATERLAND")[0] == '0';
-	int onWater = -1;   // (not looked yet)
+	int onWater = -1;
 	auto water = [&]() {
 		if (onWater < 0)
 			onWater = TheTerrainLogic && TheTerrainLogic->isUnderwater(where.t[0], where.t[1]) ? 1 : 0;
@@ -2397,19 +3416,52 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, con
 			continue;
 		if (!waterLandOff && type == PARTICLES && n + 146 <= a->size && a->data[n + 145] && !water())
 			continue;
+		if (!checkBaseFxNugget(*a, n, i, items, primary, secondaryObj))
+			continue;
+
 		if (type == PARTICLES)
-			particleNugget(*a, n, where, target);
+			particleNugget(*a, n, where, target, primary, secondaryObj);
 		else if (type == SOUND)
 		{
-			// the audio event, imported under its own name (Common/SageAudio.h)
-			const Sage::Asset *ev = referenced(*a, n + 44, "AudioEvent");
+			const Sage::Asset *ev = referencedAudio(*a, n + 44);
 			if (ev && TheAudio)
 			{
 				AudioEventRTS sound(AsciiString(ev->instanceName()));
+				if (primary && primary->getControllingPlayer())
+					sound.setPlayerIndex(primary->getControllingPlayer()->getPlayerIndex());
 				const Coord3D pos = {where.t[0], where.t[1], where.t[2]};
 				sound.setPosition(&pos);
 				TheAudio->addAudioEvent(&sound);
 			}
+		}
+		else if (type == EVA_NUG)
+		{
+			// EvaEventFXNugget (0x0053D790): +44 EvaEventOwner, +48 EvaEventAlly, +52 EvaEventEnemy
+			uint32_t slotOff = n + 44;
+			if (primary && primary->getControllingPlayer())
+			{
+				if (const Player *obs = rts::getObservedOrLocalPlayer())
+				{
+					if (obs == primary->getControllingPlayer())
+						slotOff = n + 44;
+					else if (primary->getTeam() && obs->getRelationship(primary->getTeam()) == ALLIES)
+						slotOff = n + 48;
+					else
+						slotOff = n + 52;
+				}
+			}
+			if (const Sage::Asset *ev = referenced(*a, slotOff, "EvaEvent"))
+				if (TheEva)
+					TheEva->playRA3(AsciiString(ev->instanceName()));
+		}
+		else if (type == CAM_SHAKE_VOL)
+		{
+			// CameraShakerVolumeFXNugget (0x005296C0): +44 Radius, +48 Duration (s), +52 Amplitude (rad)
+			const float radius = f32(*a, n + 44);
+			const float duration = f32(*a, n + 48);
+			const float amplitude = f32(*a, n + 52);
+			if (radius > 0.0f && duration > 0.0f && amplitude > 0.0f)
+				CameraShakerSystem.Add_Camera_Shake(Vector3(where.t[0], where.t[1], where.t[2]), radius, duration, amplitude);
 		}
 		else if (type == SHAKE)
 		{
@@ -2431,16 +3483,182 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, con
 		}
 		else if (type == AT_BONE)
 		{
-			// (at the place itself: the source's bones are not known here)
+			// FXListAtBonePosFXNugget (0x0053D840): +44 FX, +48 Bone
 			if (const Sage::Asset *fx = referenced(*a, n + 44, "FXList"))
-				playFXList(fx->instanceId, where, depth + 1, target);
+			{
+				const std::string bone = stringAt(*a, n + 48);
+				bool playedAtBone = false;
+				if (primary && primary->getDrawable() && !bone.empty())
+				{
+					Drawable *draw = primary->getDrawable();
+					Coord3D bonePos[40];
+					Matrix3D boneMtx[40];
+					for (Int startIdx = 0; startIdx <= 1; ++startIdx)
+					{
+						const Int found = draw->getCurrentClientBonePositions(bone.c_str(), startIdx, bonePos, boneMtx, 40);
+						for (Int bi = 0; bi < found; ++bi)
+						{
+							Coord3D wp;
+							Matrix3D wm;
+							primary->convertBonePosToWorldPos(&bonePos[bi], &boneMtx[bi], &wp, &wm);
+							RA3Render::Xform bw;
+							bw.t[0] = wp.x;
+							bw.t[1] = wp.y;
+							bw.t[2] = wp.z;
+							mtxToQuat(wm, bw.q);
+							playFXList(fx->instanceId, bw, depth + 1, target, primary, secondaryObj);
+							playedAtBone = true;
+						}
+					}
+				}
+				if (!playedAtBone)
+					playFXList(fx->instanceId, where, depth + 1, target, primary, secondaryObj);
+			}
+		}
+		else if (type == ATTACHED_MDL)
+		{
+			// AttachedModelFXNugget (0x005297A0): +44 Model (W3DContainer), +48 ExpireTimer (s), +52 RandomlyRotate (bool)
+			const Sage::Asset *mdlAsset = referenced(*a, n + 44, "W3DContainer");
+			const RA3Render::Model *mdl = mdlAsset ? RA3Render::model(mdlAsset->instanceId) : nullptr;
+			const float expireSec = f32(*a, n + 48);
+			const bool randRot = n + 53 <= a->size && a->data[n + 52] != 0;
+			if (mdl && expireSec > 0.0f && g.attachedModels.size() < 256)
+			{
+				State::AttachedModel am;
+				am.model = mdl;
+				am.expireClock = g.clock + (double)expireSec;
+				am.teamRGB = primary ? ((unsigned)primary->getIndicatorColor() & 0xFFFFFFu) : 0u;
+				RA3Render::Xform w = where;
+				if (randRot)
+				{
+					float qz[4], qy[4], qx[4], tmp[4];
+					RA3Render::qaxis(0, 0, 1, 6.2831853f * fxRand01(), qz);
+					RA3Render::qaxis(0, 1, 0, 6.2831853f * fxRand01(), qy);
+					RA3Render::qaxis(1, 0, 0, 6.2831853f * fxRand01(), qx);
+					RA3Render::qmul(qz, qy, tmp);
+					RA3Render::qmul(tmp, qx, w.q);
+				}
+				am.worldWhere = w;
+				if (primary && primary->getDrawable())
+				{
+					am.drawableId = primary->getDrawable()->getID();
+					RA3Render::Xform objXf;
+					objXf.t[0] = primary->getPosition()->x;
+					objXf.t[1] = primary->getPosition()->y;
+					objXf.t[2] = primary->getPosition()->z;
+					if (primary->getTransformMatrix())
+						mtxToQuat(*primary->getTransformMatrix(), objXf.q);
+					const float invObjQ[4] = {-objXf.q[0], -objXf.q[1], -objXf.q[2], objXf.q[3]};
+					const float diff[3] = {w.t[0] - objXf.t[0], w.t[1] - objXf.t[1], w.t[2] - objXf.t[2]};
+					RA3Render::qrot(invObjQ, diff, am.localPos);
+					RA3Render::qmul(invObjQ, w.q, am.localQuat);
+				}
+				g.attachedModels.push_back(am);
+			}
+		}
+		else if (type == TINT_DRAW)
+		{
+			// TintDrawableFXNugget (0x00529CD0): +44 PreColorTime, +48 PostColorTime, +52 SustainedColorTime, +64 Color RGB
+			if (primary && primary->getDrawable())
+			{
+				const float preSec = std::max(0.0f, f32(*a, n + 44));
+				const float postSec = std::max(0.0f, f32(*a, n + 48));
+				const float susSec = std::max(0.0f, f32(*a, n + 52));
+				RGBColor col = {f32(*a, n + 64), f32(*a, n + 68), f32(*a, n + 72)};
+				if (col.red > 1.0f || col.green > 1.0f || col.blue > 1.0f)
+				{
+					col.red /= 255.0f;
+					col.green /= 255.0f;
+					col.blue /= 255.0f;
+				}
+				const UnsignedInt attackFrames = (UnsignedInt)ceilf(preSec * LOGICFRAMES_PER_SECOND);
+				const UnsignedInt decayFrames = std::max<UnsignedInt>(1u, (UnsignedInt)ceilf(postSec * LOGICFRAMES_PER_SECOND));
+				const UnsignedInt sustainFrames = (UnsignedInt)ceilf(susSec * LOGICFRAMES_PER_SECOND);
+				primary->getDrawable()->colorFlash(&col, decayFrames, attackFrames, sustainFrames);
+			}
+		}
+		else if (type == LIGHT_PULSE)
+		{
+			// LightPulseFXNugget: +44 Radius, +48 RadiusAsPercentOfObjectSize, +52 IncreaseTime (ms), +56 DecreaseTime (ms), +60 Color RGB
+			float radius = f32(*a, n + 44);
+			const float pct = f32(*a, n + 48);
+			if (pct > 0.0f && primary)
+				radius = primary->getGeometryInfo().getBoundingCircleRadius() * pct;
+			if (radius > 0.0f && TheDisplay)
+			{
+				RGBColor col = {f32(*a, n + 60), f32(*a, n + 64), f32(*a, n + 68)};
+				if (col.red > 1.0f || col.green > 1.0f || col.blue > 1.0f)
+				{
+					col.red /= 255.0f;
+					col.green /= 255.0f;
+					col.blue /= 255.0f;
+				}
+				const UnsignedInt incFrames = std::max<UnsignedInt>(1u, (UnsignedInt)((u32(*a, n + 52) * LOGICFRAMES_PER_SECOND + 999u) / 1000u));
+				const UnsignedInt decFrames = std::max<UnsignedInt>(1u, (UnsignedInt)((u32(*a, n + 56) * LOGICFRAMES_PER_SECOND + 999u) / 1000u));
+				const Coord3D pos = {where.t[0], where.t[1], where.t[2]};
+				TheDisplay->createLightPulse(&pos, &col, 1.0f, radius, incFrames, decFrames);
+			}
+		}
+		else if (type == RAY_EFFECT || type == LASER_FX)
+		{
+			// RayEffectFXNugget (0x005295A0) & LaserFXNugget (0x00531380): client-only visual beam (0 GameLogic / DrawableID impact)
+			float sPos[3] = {where.t[0], where.t[1], where.t[2]};
+			float ePos[3] = {0, 0, 0};
+			bool validBeam = false;
+			if (type == RAY_EFFECT)
+			{
+				if (target || secondaryObj)
+				{
+					for (int k = 0; k < 3; ++k)
+						sPos[k] += f32(*a, n + 48 + 4 * k);
+					ePos[0] = (target ? target[0] : secondaryObj->getPosition()->x) + f32(*a, n + 60);
+					ePos[1] = (target ? target[1] : secondaryObj->getPosition()->y) + f32(*a, n + 64);
+					ePos[2] = (target ? target[2] : secondaryObj->getPosition()->z) + f32(*a, n + 68);
+					validBeam = true;
+				}
+			}
+			else
+			{
+				if (target || secondaryObj)
+				{
+					ePos[0] = target ? target[0] : secondaryObj->getPosition()->x;
+					ePos[1] = target ? target[1] : secondaryObj->getPosition()->y;
+					ePos[2] = target ? target[2] : secondaryObj->getPosition()->z;
+					validBeam = true;
+				}
+				else
+				{
+					for (int k = 0; k < 3; ++k)
+						ePos[k] = sPos[k] + f32(*a, n + 48 + 4 * k);
+					if (n + 61 <= a->size && a->data[n + 60])
+						for (int k = 0; k < 3; ++k)
+							std::swap(sPos[k], ePos[k]);
+					validBeam = true;
+				}
+			}
+			if (validBeam && g.fxBeams.size() < 128)
+			{
+				State::FxBeam bm;
+				memcpy(bm.start, sPos, sizeof(bm.start));
+				memcpy(bm.end, ePos, sizeof(bm.end));
+				bm.startClock = g.clock;
+				bm.expireClock = g.clock + 0.35;
+				g.fxBeams.push_back(bm);
+			}
+		}
+		else if (type == SYS_BONE || type == FORCE_FB)
+		{
+			// FXParticleSysBoneNugget (animation table nugget, doFX is nullsub 0x00637400) & ForceFeedbackFXNugget (gamepad rumble)
 		}
 		else if (s_unknownNuggets[type]++ == 0)
 		{
-			fprintf(stderr, "[ra3fx] %s: nugget %08X not played (light pulses, scorch marks, decals... not yet)\n",
-			        a->instanceName(), type);
+			fprintf(stderr, "[ra3fx] %s: nugget %08X not played\n", a->instanceName(), type);
 			fflush(stderr);
 		}
+
+		// FXNugget.@StopIfPlayed (+40): stop evaluating subsequent nuggets once a nugget passes filters and plays
+		if (n + 41 <= a->size && a->data[n + 40])
+			break;
 	}
 }
 
@@ -2448,7 +3666,8 @@ namespace
 {
 
 /// the engine's RA3FXList nugget plays Red Alert 3 FXLists through this
-void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *primary, const Coord3D *target)
+void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *primary,
+                   const Coord3D *target, const Object *secondaryObj)
 {
 	if (!pos)
 		return;
@@ -2457,26 +3676,11 @@ void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx
 	where.t[1] = pos->y;
 	where.t[2] = pos->z;
 	if (mtx)
-	{
-		float rows[3][3];
-		for (int i = 0; i < 3; ++i)
-		{
-			float len = 0;
-			for (int k = 0; k < 3; ++k)
-			{
-				rows[i][k] = (*mtx)[k][i];
-				len += rows[i][k] * rows[i][k];
-			}
-			len = len > 0 ? 1.0f / sqrtf(len) : 1.0f;
-			for (int k = 0; k < 3; ++k)
-				rows[i][k] *= len;
-		}
-		RA3Render::quatFromRows(rows, where.q);
-	}
+		mtxToQuat(*mtx, where.q);
 	const float at[3] = {target ? target->x : 0, target ? target->y : 0, target ? target->z : 0};
 	// (test4) the systems of UseHouseColor take the colour of the object it is played for
 	HouseColorScope house(primary ? (int)((unsigned)primary->getIndicatorColor() & 0xFFFFFFu) : -1);
-	playFXList(fxListId, where, 0, target ? at : nullptr);
+	playFXList(fxListId, where, 0, target ? at : nullptr, primary, secondaryObj);
 }
 
 struct InstallPlayer
@@ -2493,8 +3697,48 @@ static void attachSystems()
 	const size_t n = g.systems.size();
 	for (size_t i = 0; i < n; ++i)
 	{
-		System &s = *g.systems[i];
-		const Template &t = *s.t;
+		System *sp = g.systems[i].get();
+		const Template &t = *sp->t;
+		if (t.slaveId)
+		{
+			if (!t.slaveLooked)
+			{
+				t.slaveLooked = true;
+				t.slave = findTemplate(t.slaveId);
+				if (t.slave == &t)
+					t.slave = nullptr;
+			}
+			if (t.slave)
+			{
+				RA3Render::Xform slaveAt = sp->where;
+				float worldOff[3];
+				RA3Render::qrot(sp->where.q, t.slaveOffset, worldOff);
+				for (int k = 0; k < 3; ++k)
+					slaveAt.t[k] += worldOff[k];
+				if (sp->stopped)
+				{
+					if (sp->slave)
+						stop(sp->slave);
+				}
+				else
+				{
+					if (!sp->slave)
+					{
+						const int rgb = sp->houseScale
+						              ? (((int)std::min(255.0f, std::max(0.0f, sp->house[0] * 255.0f)) << 16) |
+						                 ((int)std::min(255.0f, std::max(0.0f, sp->house[1] * 255.0f)) << 8) |
+						                 (int)std::min(255.0f, std::max(0.0f, sp->house[2] * 255.0f)))
+						              : -1;
+						HouseColorScope hc(rgb);
+						sp->slave = create(t.slave, slaveAt, 0, sp->lifeLimit);
+					}
+					else
+						move(sp->slave, slaveAt);
+					if (sp->slave)
+						pause(sp->slave, sp->paused);
+				}
+			}
+		}
 		if (!t.attachedId)
 			continue;
 		if (!t.attachedLooked)
@@ -2506,14 +3750,14 @@ static void attachSystems()
 		}
 		if (!t.attached)
 			continue;
-		for (Particle &p : s.particles)
+		for (size_t pi = 0; pi < sp->particles.size(); ++pi)
 		{
 			RA3Render::Xform at;
-			memcpy(at.t, p.position, sizeof(at.t));
-			if (!p.attached)
-				p.attached = create(t.attached, at);
+			memcpy(at.t, sp->particles[pi].position, sizeof(at.t));
+			if (!sp->particles[pi].attached)
+				sp->particles[pi].attached = create(t.attached, at);
 			else
-				move(p.attached, at);
+				move(sp->particles[pi].attached, at);
 		}
 	}
 }
@@ -2559,10 +3803,56 @@ void render(CameraClass *camera)
 		for (size_t i = 0; i < g.systems.size(); ++i)
 			if (update(*g.systems[i], onGpuClock(*g.systems[i]->t) ? dtFrames * gpuParticleRate() : dtFrames, frameOf(*g.systems[i]->t)))
 				g.systems[keep++] = std::move(g.systems[i]);
+			else if (g.systems[i]->slave)
+				RA3Particles::stop(g.systems[i]->slave);
 		g.systems.resize(keep);
 	}
+	if (!g.pendingEventFX.empty())
+	{
+		std::vector<State::PendingEventFX> fired;
+		fired.swap(g.pendingEventFX);
+		for (const State::PendingEventFX &pfx : fired)
+		{
+			HouseColorScope hc(pfx.houseRGB);
+			playFXList(pfx.fxListId, pfx.where, 1);
+		}
+	}
 	attachSystems();
-	if (g.systems.empty())
+	// Prune expired AttachedModelFXNugget & Laser/RayEffectFXNugget entries
+	{
+		size_t keepM = 0;
+		for (size_t i = 0; i < g.attachedModels.size(); ++i)
+		{
+			State::AttachedModel &am = g.attachedModels[i];
+			if (!am.model || g.clock >= am.expireClock)
+				continue;
+			if (am.drawableId != INVALID_DRAWABLE_ID)
+			{
+				Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(am.drawableId) : nullptr;
+				if (!d)
+					continue;
+				RA3Render::Xform objXf;
+				objXf.t[0] = d->getPosition()->x;
+				objXf.t[1] = d->getPosition()->y;
+				objXf.t[2] = d->getPosition()->z;
+				if (d->getTransformMatrix())
+					mtxToQuat(*d->getTransformMatrix(), objXf.q);
+				float worldOff[3];
+				RA3Render::qrot(objXf.q, am.localPos, worldOff);
+				for (int k = 0; k < 3; ++k)
+					am.worldWhere.t[k] = objXf.t[k] + worldOff[k];
+				RA3Render::qmul(objXf.q, am.localQuat, am.worldWhere.q);
+			}
+			g.attachedModels[keepM++] = am;
+		}
+		g.attachedModels.resize(keepM);
+		size_t keepB = 0;
+		for (size_t i = 0; i < g.fxBeams.size(); ++i)
+			if (g.clock < g.fxBeams[i].expireClock)
+				g.fxBeams[keepB++] = g.fxBeams[i];
+		g.fxBeams.resize(keepB);
+	}
+	if (g.systems.empty() && g.attachedModels.empty() && g.fxBeams.empty())
 	{
 		RA3Render::setPointLights(std::vector<RA3Render::PointLight>());
 		return;
@@ -2681,6 +3971,73 @@ void render(CameraClass *camera)
 	softDepth = 0;
 	view.depthTexture = 0;
 	RA3Render::setPointLights(lights);
+	// Draw AttachedModelFXNugget client attachments (e.g. EXNINJASTAR shurikens) & RayEffect/LaserFXNugget client beams
+	if (!g.attachedModels.empty())
+	{
+		static RA3Render::Pose pivots;
+		for (const State::AttachedModel &am : g.attachedModels)
+		{
+			if (!am.model)
+				continue;
+			RA3Render::DrawOptions opt;
+			const double rem = am.expireClock - g.clock;
+			if (rem < 0.5)
+				opt.opacity = (float)std::max(0.0, rem * 2.0);
+			RA3Render::pose(*am.model, am.worldWhere, nullptr, 0.0f, nullptr, 0, pivots);
+			RA3Render::draw(*am.model, pivots, view, am.teamRGB, false, RA3Render::ALL_PARTS, &opt);
+		}
+	}
+	if (!g.fxBeams.empty())
+	{
+		static std::vector<TrailVertex> bVerts;
+		static std::vector<uint32_t> bIdx;
+		bVerts.clear();
+		bIdx.clear();
+		for (const State::FxBeam &bm : g.fxBeams)
+		{
+			const float along[3] = {bm.end[0] - bm.start[0], bm.end[1] - bm.start[1], bm.end[2] - bm.start[2]};
+			const float toEye[3] = {view.eye[0] - bm.start[0], view.eye[1] - bm.start[1], view.eye[2] - bm.start[2]};
+			float side[3] = {along[1] * toEye[2] - along[2] * toEye[1], along[2] * toEye[0] - along[0] * toEye[2],
+			                 along[0] * toEye[1] - along[1] * toEye[0]};
+			const float len = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+			if (len < 1e-5f)
+				continue;
+			for (int c = 0; c < 3; ++c)
+				side[c] = side[c] / len * (0.5f * bm.width);
+			const float dur = std::max(0.01f, (float)(bm.expireClock - bm.startClock));
+			const float fade = std::max(0.0f, std::min(1.0f, (float)(bm.expireClock - g.clock) / dur));
+			const uint32_t base = (uint32_t)bVerts.size();
+			const float *pts[2] = {bm.start, bm.end};
+			for (int p = 0; p < 2; ++p)
+				for (int e = 0; e < 2; ++e)
+				{
+					TrailVertex v;
+					for (int c = 0; c < 3; ++c)
+						v.position[c] = pts[p][c] + (e ? -side[c] : side[c]);
+					v.color[0] = bm.color[0] * fade;
+					v.color[1] = bm.color[1] * fade;
+					v.color[2] = bm.color[2] * fade;
+					v.color[3] = bm.color[3] * fade;
+					v.uv[0] = (float)e;
+					v.uv[1] = (float)p;
+					bVerts.push_back(v);
+				}
+			const uint32_t q[6] = {base, base + 1, base + 2, base + 1, base + 3, base + 2};
+			bIdx.insert(bIdx.end(), q, q + 6);
+		}
+		RA3Render::EffectDraw fx;
+		if (!bIdx.empty() && fx.begin("Trail", "Default", view))
+		{
+			fx.define("Draw.ShaderType", (float)SHADER_ADDITIVE);
+			fx.texture("Particle.Draw.Texture", RA3Render::solidTexture(0xFFFFFFFFu));
+			static const RA3Render::Attribute ATTRIBUTES[] = {
+				{"POSITION0", VK8_ATTR_FLOAT3, offsetof(TrailVertex, position)},
+				{"COLOR0", VK8_ATTR_FLOAT4, offsetof(TrailVertex, color)},
+				{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(TrailVertex, uv)},
+			};
+			fx.drawClient(ATTRIBUTES, 3, sizeof(TrailVertex), bVerts.data(), (unsigned)bVerts.size(), bIdx.data(), (unsigned)bIdx.size(), 4);
+		}
+	}
 	// (V3) the distortion (PostFX_Distortion.scrapeh): the scene so far copied; the Distorter particles (GPUParticleDistortion:
 	// the power plants' heat, the Proton Collider's shock) drawn into a texture of offsets (cleared to 0.5 0.5: none) -- here
 	// without the scene's depth, so they show through what is in front of them; the scene drawn again from the copy, each
@@ -3049,6 +4406,10 @@ void reset()
 {
 	// (the templates stay: the draw modules' states keep pointers to them)
 	g.systems.clear();
+	g.fxCullTimes.clear();
+	g.attachedModels.clear();
+	g.fxBeams.clear();
+	g.pendingEventFX.clear();
 	g.wavefronts.clear();
 	g.wavePoints.clear();
 	g.waveFree.clear();
@@ -3070,6 +4431,10 @@ namespace
 void forgetTemplates(const std::unordered_set<const Sage::Asset *> &)
 {
 	g.systems.clear();
+	g.attachedModels.clear();
+	g.fxBeams.clear();
+	g.pendingEventFX.clear();
+	g.fxCullTimes.clear();
 	g.templates.clear();
 }
 const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetTemplates), true);

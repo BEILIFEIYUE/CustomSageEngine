@@ -74,9 +74,11 @@
 
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (E128 12-01, the OCL package 1)
+#include "Common/SpecialPower.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
 
 
 #include "Common/CRCDebug.h"
@@ -861,6 +863,7 @@ public:
 			{ "LandMin",     INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_landMin) },
 			{ "LandMax",     INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_landMax) },
 			{ "Speed",       INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_speed) },
+			{ "Height",      INI::parseReal,        nullptr, offsetof(RA3FlingObjectNugget, m_height) },
 			{ "InitialDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3FlingObjectNugget, m_initialDelay) },
 			// OpenCNC (rules 4, E150 12-05, OC-7): the importer's keys, read under rules 4 (GGC_RA3_FLING_PRIMARY_OLD)
 			{ "RA3UsePrimaryForOffsets", INI::parseBool, nullptr, offsetof(RA3FlingObjectNugget, m_ra3UsePrimary) },
@@ -880,6 +883,7 @@ private:
 	Real m_angleMin, m_angleMax;
 	Real m_landMin, m_landMax;
 	Real m_speed;
+	Real m_height = 0.0f;
 	UnsignedInt m_initialDelay = 0;	///< (V3) frames: it waits that long, hidden, before it flies
 	Bool m_ra3UsePrimary = FALSE;	///< OpenCNC (rules 4, E150 12-05, OC-7) UsePrimaryObjectForOffsets
 	Bool m_ra3HasLand = FALSE;	///< (OC-7) DistanceAtTarget given (LandMin / LandMax)
@@ -1183,6 +1187,7 @@ public:
 			{ "DistanceFromTarget", INI::parseReal,        nullptr, offsetof(RA3StrafeAreaSquadNugget, m_distance) },
 			{ "InterOffset",        INI::parseCoord3D,     nullptr, offsetof(RA3StrafeAreaSquadNugget, m_interOffset) },
 			{ "IntraOffset",        INI::parseCoord3D,     nullptr, offsetof(RA3StrafeAreaSquadNugget, m_intraOffset) },
+			{ "MaintainOffsetToTarget", INI::parseBool,    nullptr, offsetof(RA3StrafeAreaSquadNugget, m_maintainOffset) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		RA3StrafeAreaSquadNugget* nugget = newInstance(RA3StrafeAreaSquadNugget);
@@ -1197,6 +1202,7 @@ private:
 	Real m_distance;
 	Coord3D m_interOffset;
 	Coord3D m_intraOffset;
+	Bool m_maintainOffset = TRUE;
 };
 EMPTY_DTOR(RA3StrafeAreaSquadNugget)
 
@@ -1297,19 +1303,60 @@ public:
 		m_offset.zero();
 	}
 
+	Bool ra3UpgradesAllow(const Object *sourceObj) const
+	{
+		if (m_ra3RequiredUpgrades.empty() && m_ra3ForbiddenUpgrades.empty())
+			return TRUE;
+		if (!sourceObj)
+			return m_ra3RequiredUpgrades.empty();
+		const Player *player = sourceObj->getControllingPlayer();
+		auto has = [&](const AsciiString &uName) -> Bool
+		{
+			const UpgradeTemplate *ut = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(uName) : nullptr;
+			if (!ut)
+				return FALSE;
+			if (ut->getUpgradeType() == UPGRADE_TYPE_PLAYER)
+				return player && player->hasUpgradeComplete(ut);
+			return sourceObj->hasUpgrade(ut);
+		};
+		for (const AsciiString &f : m_ra3ForbiddenUpgrades)
+			if (has(f))
+				return FALSE;
+		if (!m_ra3RequiredUpgrades.empty())
+		{
+			Bool any = FALSE;
+			for (const AsciiString &r : m_ra3RequiredUpgrades)
+				if (has(r))
+				{
+					any = TRUE;
+					break;
+				}
+			if (!any)
+				return FALSE;
+		}
+		return TRUE;
+	}
+
 	virtual Object* create(const Object* primary, const Object* secondary, UnsignedInt lifetimeFrames = 0 ) const override
 	{
 		if (primary)
 		{
 			if (m_skipIfSignificantlyAirborne && primary->isSignificantlyAboveTerrain())
 				return nullptr;
-			// OpenCNC (rules 4, E128 12-01, OC-1; 7CFBB0, E1) one kept for rules 4 only makes nothing else; one with orders goes to
-			// the place version (7CFE10) with the primary's place and the secondary's (CREATE_AT_TARGET with a secondary object:
-			// the original makes it there, without orders; ours as before, at the primary: STAND-IN, no such caller in the data)
+			if (!ra3UpgradesAllow(primary))
+				return nullptr;
+			// OpenCNC (rules 4, E128 12-01, OC-1; 7CFBB0 / Uprising 7E0D40, E1) one kept for rules 4 only makes nothing else; one with
+			// orders goes to the place version (7CFE10 / 7E0FC0) with the primary's place and the secondary's. CREATE_AT_TARGET with a
+			// secondary object creates at secondary unless CREATE_AT_SOURCE_IF_TARGET_REFLECTS and secondary has REFLECTING (7E0D40:4110)
 			if (m_ra3OrdersR4Only && !ra3OclMoveOn())
 				return nullptr;
-			if (m_ra3IssueMove && !(m_ra3CreateAtTarget && secondary != nullptr) && ra3OclMoveOn())
+			const Bool firePower = !m_ra3FireSpecialPower.isEmpty() && ra3OclMoveOn();
+			const Bool reflectToSource = m_ra3ReflectToSource && secondary != nullptr && RA3WeaponStatuses::isOn(secondary, "REFLECTING");
+			const Bool atSecondary = m_ra3CreateAtTarget && secondary != nullptr && !reflectToSource;
+			if ((m_ra3IssueMove || firePower) && !atSecondary && ra3OclMoveOn())
 				return create( primary, primary->getPosition(), secondary ? secondary->getPosition() : nullptr, INVALID_ANGLE, lifetimeFrames );
+			if (atSecondary)
+				return reallyCreate( secondary->getPosition(), secondary->getTransformMatrix(), secondary->getOrientation(), primary, lifetimeFrames );
 
 			return reallyCreate( primary->getPosition(), primary->getTransformMatrix(), primary->getOrientation(), primary, lifetimeFrames );
 		}
@@ -1326,6 +1373,8 @@ public:
 		{
 			// OpenCNC (rules 4, E128 12-01, OC-1) one kept for rules 4 only makes nothing else
 			if (m_ra3OrdersR4Only && !ra3OclMoveOn())
+				return nullptr;
+			if (!ra3UpgradesAllow(primaryObj))
 				return nullptr;
 			const Matrix3D *xfrm = nullptr;
 			if( angle == INVALID_ANGLE )
@@ -1350,9 +1399,11 @@ public:
 					at.z += turned.z - m_offset.z;
 				}
 			}
-			// OpenCNC (rules 4, E128 12-01, OC-1 / OC-3; 7CFE10, E1) the orders' loop over every object made (ra3GiveOrders)
-			const Bool moves = m_ra3IssueMove && ra3OclMoveOn();
-			const Bool orders = moves || (!m_ra3StatusFromParent.isEmpty() && primaryObj != nullptr && ra3OclInheritOn());
+			// OpenCNC (rules 4, E128 12-01, OC-1 / OC-3; 7CFE10 / 7E0FC0, E1) the orders' loop over every object made (ra3GiveOrders)
+			const Bool firePower = !m_ra3FireSpecialPower.isEmpty() && ra3OclMoveOn();
+			const Bool moves = (m_ra3IssueMove || firePower) && ra3OclMoveOn();
+			const Bool orders = moves || m_ra3OrientToSecondary ||
+								(!m_ra3StatusFromParent.isEmpty() && primaryObj != nullptr && ra3OclInheritOn());
 			std::vector<Object *> made;
 			Object *first = reallyCreate( &at, xfrm, angle, primaryObj, lifetimeFrames, orders ? &made : nullptr );
 			if (orders)
@@ -1408,18 +1459,41 @@ public:
 	/// (7CFE10) and its locomotor's z step (RA3FlungUpdate::ra3Descend), its HeightDieUpdate ending it
 	void ra3GiveOrders( const std::vector<Object *> &made, const Object *primaryObj, const Coord3D &from, const Coord3D &target ) const
 	{
-		const Bool moves = m_ra3IssueMove && ra3OclMoveOn();
+		const Bool firePower = !m_ra3FireSpecialPower.isEmpty() && ra3OclMoveOn();
+		const Bool moves = (m_ra3IssueMove || firePower) && ra3OclMoveOn();
 		const Bool copy = !m_ra3StatusFromParent.isEmpty() && primaryObj != nullptr && ra3OclInheritOn() &&
 						  RA3WeaponStatuses::isOn(primaryObj, m_ra3StatusFromParent.str());
+		const SpecialPowerTemplate *fireSpTmpl = (firePower && TheSpecialPowerStore)
+			? TheSpecialPowerStore->findSpecialPowerTemplate(m_ra3FireSpecialPower)
+			: nullptr;
 		for (Object *obj : made)
 		{
 			if (obj == nullptr || obj->isDestroyed())
 				continue;
 			if (copy)
 				RA3WeaponStatuses::set(obj, m_ra3StatusFromParent.str(), TRUE);
+			if (m_ra3OrientToSecondary)
+				obj->setOrientation(DETMATH_atan2(target.y - obj->getPosition()->y, target.x - obj->getPosition()->x) + m_ra3OrientOffset);
 			if (!moves)
 				continue;
+			Coord3D goal = target;
+			if (m_ra3MoveTargetUsesOffset)
+			{
+				goal.x += m_offset.x;
+				goal.y += m_offset.y;
+			}
 			AIUpdateInterface *ai = obj->getAI();
+			if (fireSpTmpl != nullptr)
+			{
+				SpecialPowerModuleInterface *mod = obj->getSpecialPowerModule(fireSpTmpl);
+				if (mod != nullptr)
+				{
+					mod->doSpecialPowerAtLocation(&goal, INVALID_ANGLE, 0);
+					if (m_ra3OrientToMoveDest)
+						obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
+					continue;
+				}
+			}
 			// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 7CFE10, E1; 744BA0 / 6FAF10, E1) FALL_TO_GROUND on one with its
 			// RA3FlungUpdate and its locomotor's z step (the balloon bombs, the rising balloon; GGC_RA3_HEIGHT_DIE_OLD unset): told to move to
 			// its own x, y on the ground as any (command 0, CMD_FROM_PLAYER), and its z goes by its locomotor's step (ra3Descend: the bomb
@@ -1429,23 +1503,22 @@ public:
 				RA3FlungUpdate *fall = RA3FlungUpdate::of(obj);
 				if (fall != nullptr && fall->ra3CanDescend())
 				{
-					Coord3D goal = *obj->getPosition();
-					goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
+					Coord3D downGoal = *obj->getPosition();
+					downGoal.z = TheTerrainLogic->getGroundHeight(downGoal.x, downGoal.y);
 					if (ai != nullptr)
-						ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
-					fall->ra3Descend(goal);
+						ai->aiMoveToPosition(&downGoal, CMD_FROM_PLAYER);
+					fall->ra3Descend(downGoal);
 					if (m_ra3OrientToMoveDest)
-						obj->setOrientation(DETMATH_atan2(target.y - obj->getPosition()->y, target.x - obj->getPosition()->x));
+						obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
 					continue;
 				}
 			}
 			if (m_ra3MoveToGround && m_ra3FallSpeed > 0.0f && RA3FlungUpdate::of(obj) != nullptr)
-				ra3Send(obj, from, target);
+				ra3Send(obj, from, goal);
 			else if (m_ra3StrafeMove && RA3StrafeAreaUpdate::of(obj) != nullptr)
-				ra3Send(obj, from, target);
+				ra3Send(obj, from, goal);
 			else if (ai != nullptr)
 			{
-				Coord3D goal = target;
 				if (m_ra3MoveToGround)
 				{
 					goal = *obj->getPosition();
@@ -1454,7 +1527,7 @@ public:
 				ai->aiMoveToPosition(&goal, CMD_FROM_PLAYER);
 			}
 			if (m_ra3OrientToMoveDest)
-				obj->setOrientation(DETMATH_atan2(target.y - obj->getPosition()->y, target.x - obj->getPosition()->x));
+				obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
 		}
 	}
 
@@ -1462,7 +1535,11 @@ public:
 	virtual void ra3LaterObjects( std::vector<AsciiString> &out ) const override
 	{
 		if (m_ra3OrdersR4Only && m_nameAreObjects)
+		{
 			out.insert(out.end(), m_names.begin(), m_names.end());
+			if (!m_putInContainer.isEmpty())
+				out.push_back(m_putInContainer);
+		}
 	}
 
 	static const FieldParse* getCommonFieldParse()
@@ -1543,6 +1620,30 @@ public:
 			{ "RA3NoProducer",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3NoProducer) },
 			{ "RA3MinForceYaw",	INI::parseAngleReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MinForceYaw) },
 			{ "RA3MaxForceYaw",	INI::parseAngleReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MaxForceYaw) },
+			{ "OkToChangeModelColor",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_okToChangeModelColor) },
+			{ "RA3CreateFX",	INI::parseFXList, nullptr, offsetof(GenericObjectCreationNugget, m_ra3CreateFX) },
+			{ "RA3MoveTargetUsesOffset",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MoveTargetUsesOffset) },
+			{ "RA3MoveEvacuate",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MoveEvacuate) },
+			{ "RA3FireSpecialPower",	INI::parseAsciiString, nullptr, offsetof(GenericObjectCreationNugget, m_ra3FireSpecialPower) },
+			{ "RA3ReflectToSource",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3ReflectToSource) },
+			{ "RA3OrientToSecondary",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3OrientToSecondary) },
+			{ "RA3InheritScriptingName",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3InheritScriptingName) },
+			{ "RA3DoNotTreatAsStructure",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3DoNotTreatAsStructure) },
+			{ "RA3CreatorsHealthAsBase",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3CreatorsHealthAsBase) },
+			{ "RA3CreatorsHealthPercent",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3CreatorsHealthPercent) },
+			{ "RA3DoNotCopyScale",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3DoNotCopyScale) },
+			{ "RA3StartingConditions",	INI::parseAsciiStringVectorAppend, nullptr, offsetof(GenericObjectCreationNugget, m_ra3StartingConditions) },
+			{ "RA3DestinationPlayer",	INI::parseAsciiString, nullptr, offsetof(GenericObjectCreationNugget, m_ra3DestinationPlayer) },
+			{ "RA3WaypointSpawn",	INI::parseAsciiString, nullptr, offsetof(GenericObjectCreationNugget, m_ra3WaypointSpawn) },
+			{ "RA3JustBuiltTime",	INI::parseDurationUnsignedInt, nullptr, offsetof(GenericObjectCreationNugget, m_ra3JustBuiltFrames) },
+			{ "RA3VeterancyLevel",	INI::parseInt, nullptr, offsetof(GenericObjectCreationNugget, m_ra3VeterancyLevel) },
+			{ "RA3UseUpgradedLocomotor",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3UseUpgradedLocomotor) },
+			{ "RA3VelocityScale",	INI::parseReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3VelocityScale) },
+			{ "RA3MinHordeDensity",	INI::parseReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MinHordeDensity) },
+			{ "RA3MaxHordeDensity",	INI::parseReal, nullptr, offsetof(GenericObjectCreationNugget, m_ra3MaxHordeDensity) },
+			{ "RA3ClampToGround",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_ra3ClampToGround) },
+			{ "RA3RequiredUpgrades",	INI::parseAsciiStringVectorAppend, nullptr, offsetof(GenericObjectCreationNugget, m_ra3RequiredUpgrades) },
+			{ "RA3ForbiddenUpgrades",	INI::parseAsciiStringVectorAppend, nullptr, offsetof(GenericObjectCreationNugget, m_ra3ForbiddenUpgrades) },
 			{ "CC3ScaleTiberiumField",	INI::parseBool, nullptr, offsetof(GenericObjectCreationNugget, m_cc3ScaleTiberiumField) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
@@ -1676,7 +1777,14 @@ protected:
 		BodyModuleInterface *body = obj->getBodyModule();
 		Real healthPercent = GameLogicRandomValueReal( m_minHealth, m_maxHealth );
 		if (body)
+		{
+			const BodyModuleInterface *srcBody = sourceObj ? sourceObj->getBodyModule() : nullptr;
+			if (m_ra3CreatorsHealthAsBase && srcBody && srcBody->getHealth() > 0.0f)
+				body->setMaxHealth(srcBody->getHealth());
+			if (m_ra3CreatorsHealthPercent && srcBody && srcBody->getMaxHealth() > 0.0f)
+				healthPercent = srcBody->getHealth() / srcBody->getMaxHealth();
 			body->setInitialHealth(healthPercent * 100.0f);
+		}
 
 		// If they have a SlavedUpdate, then I have to tell them who their daddy is from now on.
 		for (BehaviorModule** update = obj->getBehaviorModules(); *update; ++update)
@@ -1756,7 +1864,7 @@ protected:
       //Since the sneak attack is a structure created with an ocl, it bypasses a lot of the
       //goodness that it would have gotten from dozerAI::build( the normal way to make structures )
       // but, since it is a building... lets stamp it down in the pathfind map, here.
-      if ( obj->isKindOf( KINDOF_STRUCTURE ) )
+      if ( obj->isKindOf( KINDOF_STRUCTURE ) && !m_ra3DoNotTreatAsStructure )
       {
 	      // Flatten the terrain underneath the object, then adjust to the flattened height. jba.
 	      TheTerrainLogic->flattenTerrain(obj);
@@ -1776,7 +1884,7 @@ protected:
 
 		}
 
-		if( BitIsSet( m_disposition, ON_GROUND_ALIGNED ) )
+		if( BitIsSet( m_disposition, ON_GROUND_ALIGNED ) || m_ra3ClampToGround )
 		{
 			chunkPos.z = 99999.0f;
 			PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination(&chunkPos);
@@ -2062,6 +2170,32 @@ protected:
 				mine->setExperienceAndLevel(theirs->getCurrentExperience(), FALSE);
 			}
 		}
+		if (!obj->isDestroyed())
+		{
+			if (!m_ra3StatusFromParent.isEmpty() && sourceObj != nullptr && ra3OclInheritOn() &&
+				RA3WeaponStatuses::isOn(sourceObj, m_ra3StatusFromParent.str()))
+				RA3WeaponStatuses::set(obj, m_ra3StatusFromParent.str(), TRUE);
+			if (m_ra3VeterancyLevel > 0 && obj->getExperienceTracker() != nullptr)
+				obj->getExperienceTracker()->setVeterancyLevel((VeterancyLevel)m_ra3VeterancyLevel, FALSE);
+			for (const AsciiString &mcName : m_ra3StartingConditions)
+			{
+				const Int bit = ModelConditionFlags::getSingleBitFromName(mcName.str());
+				if (bit >= 0)
+					obj->setModelConditionState((ModelConditionFlagType)bit);
+			}
+			if (m_ra3JustBuiltFrames > 0)
+			{
+				const Int bit = ModelConditionFlags::getSingleBitFromName("JUST_BUILT");
+				if (bit >= 0)
+					RA3WeaponStatuses::setTimedCondition(obj, bit, TheGameLogic->getFrame() + m_ra3JustBuiltFrames);
+			}
+			if (m_ra3UseUpgradedLocomotor && obj->getAI() != nullptr)
+				obj->getAI()->chooseLocomotorSet(LOCOMOTORSET_NORMAL_UPGRADED);
+			if (m_ra3InheritScriptingName && m_debrisToGenerate == 1 && sourceObj != nullptr && !sourceObj->getName().isEmpty())
+				TheScriptEngine->transferObjectName(sourceObj->getName(), obj);
+			if (m_ra3CreateFX != nullptr)
+				FXList::doFXObj(m_ra3CreateFX, obj, sourceObj);
+		}
 	}
 
 	/// (OpenCNC, rules 4, E128 12-01, OC-1: ra3Made, when given, gets every object made, for the orders)
@@ -2080,6 +2214,20 @@ protected:
 
 		if( sourceObj && sourceObj->getControllingPlayer() )
 			debrisOwner = sourceObj->getControllingPlayer()->getDefaultTeam();
+		if (!m_ra3DestinationPlayer.isEmpty() && ThePlayerList)
+		{
+			if (Player *destP = ThePlayerList->findPlayerWithNameKey(NAMEKEY(m_ra3DestinationPlayer)))
+				debrisOwner = destP->getDefaultTeam();
+		}
+		Coord3D wpPos;
+		if (!m_ra3WaypointSpawn.isEmpty() && TheTerrainLogic)
+		{
+			if (const Waypoint *wp = TheTerrainLogic->getWaypointByName(m_ra3WaypointSpawn))
+			{
+				wpPos = *wp->getLocation();
+				pos = &wpPos;
+			}
+		}
 
 		Object* container = nullptr;
 		Object *firstObject = nullptr;
@@ -2291,6 +2439,29 @@ private:
 	Bool m_ra3NoProducer = FALSE;           ///< (OC-10) DONT_SET_PRODUCER (GGC_RA3_OCL_PRODUCER_OLD)
 	Real m_ra3MinForceYaw = 0.0f;           ///< (OC-5 (e)) MinForceYaw (radians; GGC_RA3_OCL_DRAWS_OLD)
 	Real m_ra3MaxForceYaw = 359.0f * (PI / 180.0f); ///< (OC-5 (e)) MaxForceYaw (the XSD's 359d)
+	const FXList *m_ra3CreateFX = nullptr;
+	Bool m_ra3MoveTargetUsesOffset = FALSE;
+	Bool m_ra3MoveEvacuate = FALSE;
+	AsciiString m_ra3FireSpecialPower;
+	Bool m_ra3ReflectToSource = FALSE;
+	Bool m_ra3OrientToSecondary = FALSE;
+	Bool m_ra3InheritScriptingName = FALSE;
+	Bool m_ra3DoNotTreatAsStructure = FALSE;
+	Bool m_ra3CreatorsHealthAsBase = FALSE;
+	Bool m_ra3CreatorsHealthPercent = FALSE;
+	Bool m_ra3DoNotCopyScale = FALSE;
+	std::vector<AsciiString> m_ra3StartingConditions;
+	AsciiString m_ra3DestinationPlayer;
+	AsciiString m_ra3WaypointSpawn;
+	UnsignedInt m_ra3JustBuiltFrames = 0;
+	Int m_ra3VeterancyLevel = 0;
+	Bool m_ra3UseUpgradedLocomotor = FALSE;
+	Real m_ra3VelocityScale = 1.0f;
+	Real m_ra3MinHordeDensity = 1.0f;
+	Real m_ra3MaxHordeDensity = 1.0f;
+	Bool m_ra3ClampToGround = FALSE;
+	std::vector<AsciiString> m_ra3RequiredUpgrades;
+	std::vector<AsciiString> m_ra3ForbiddenUpgrades;
 	Bool											m_cc3ScaleTiberiumField;	///< OpenCNC (multi-game 1.4.1): a Tiberium field with what the source had (SCALE_TIBERIUM_FIELD)
 	AudioEventRTS							m_bounceSound;
 	Bool											m_requiresLivePlayer;

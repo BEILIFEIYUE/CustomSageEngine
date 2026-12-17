@@ -31,10 +31,13 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #define DEFINE_DEATH_NAMES
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
 #include "Common/RandomValue.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E179 12-06, BHR-7)
 #include "GameLogic/AIPathfind.h"	// (BHR-7) Pathfinder::ra3Rules4Game
@@ -53,6 +56,12 @@
 		{ "MinLifetimeR4",				INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_ra3MinFramesR4 ) },	// (E179 12-06, BHR-7)
 		{ "MaxLifetimeR4",				INI::parseDurationUnsignedInt,		nullptr, offsetof( LifetimeUpdateModuleData, m_ra3MaxFramesR4 ) },	// (BHR-7)
 		{ "RA3LifetimeDeathNone",	INI::parseBool,	nullptr, offsetof( LifetimeUpdateModuleData, m_ra3DeathNone ) },	// (E188 / E194 12-07, R48C-7)
+		{ "RA3IgnoreProjectileState", INI::parseBool, nullptr, offsetof( LifetimeUpdateModuleData, m_ra3IgnoreProjectileState ) },
+		{ "RA3CountdownSound", INI::parseAsciiString, nullptr, offsetof( LifetimeUpdateModuleData, m_ra3CountdownSound ) },
+		{ "RA3CountdownCompleteSound", INI::parseAsciiString, nullptr, offsetof( LifetimeUpdateModuleData, m_ra3CountdownCompleteSound ) },
+		{ "RA3CountdownCompleteLeadFrames", INI::parseUnsignedInt, nullptr, offsetof( LifetimeUpdateModuleData, m_ra3CountdownCompleteLeadFrames ) },
+		{ "RA3CountdownIntervalFrames", INI::parseUnsignedInt, nullptr, offsetof( LifetimeUpdateModuleData, m_ra3CountdownIntervalFrames ) },
+		{ "RA3CountdownPlays", INI::parseInt, nullptr, offsetof( LifetimeUpdateModuleData, m_ra3CountdownPlays ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -83,7 +92,17 @@ LifetimeUpdate::LifetimeUpdate( Thing *thing, const ModuleData* moduleData ) : U
 			delay = calcSleepDelay(d->m_minFrames, d->m_maxFrames);
 	}
 
-	setWakeFrame(getObject(), UPDATE_SLEEP(delay));
+	m_countdownRemaining = d->m_ra3CountdownPlays;
+	if (m_countdownRemaining > 0 && (!d->m_ra3CountdownSound.isEmpty() || !d->m_ra3CountdownCompleteSound.isEmpty()))
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const UnsignedInt wake = scheduleNextCountdown(now);
+		setWakeFrame(getObject(), UPDATE_SLEEP(wake < delay ? wake : delay));
+	}
+	else
+	{
+		setWakeFrame(getObject(), UPDATE_SLEEP(delay));
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -96,8 +115,19 @@ LifetimeUpdate::~LifetimeUpdate()
 //-------------------------------------------------------------------------------------------------
 void LifetimeUpdate::setLifetimeRange( UnsignedInt minFrames, UnsignedInt maxFrames )
 {
+	const LifetimeUpdateModuleData* d = getLifetimeUpdateModuleData();
 	UnsignedInt delay = calcSleepDelay(minFrames, maxFrames);
-	setWakeFrame(getObject(), UPDATE_SLEEP(delay));
+	m_countdownRemaining = d->m_ra3CountdownPlays;
+	if (m_countdownRemaining > 0 && (!d->m_ra3CountdownSound.isEmpty() || !d->m_ra3CountdownCompleteSound.isEmpty()))
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const UnsignedInt wake = scheduleNextCountdown(now);
+		setWakeFrame(getObject(), UPDATE_SLEEP(wake < delay ? wake : delay));
+	}
+	else
+	{
+		setWakeFrame(getObject(), UPDATE_SLEEP(delay));
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -110,17 +140,77 @@ UnsignedInt LifetimeUpdate::calcSleepDelay(UnsignedInt minFrames, UnsignedInt ma
 	return delay;
 }
 
+UnsignedInt LifetimeUpdate::scheduleNextCountdown(UnsignedInt now)
+{
+	const LifetimeUpdateModuleData *d = getLifetimeUpdateModuleData();
+	if (m_countdownRemaining <= 0)
+	{
+		m_nextCountdownFrame = 0;
+		return m_dieFrame > now ? (m_dieFrame - now) : 1;
+	}
+	const UnsignedInt completeFrame = m_dieFrame > d->m_ra3CountdownCompleteLeadFrames
+		? (m_dieFrame - d->m_ra3CountdownCompleteLeadFrames)
+		: now;
+	const UnsignedInt spanBeforeComplete = (UnsignedInt)(m_countdownRemaining - 1) * d->m_ra3CountdownIntervalFrames;
+	m_nextCountdownFrame = completeFrame > spanBeforeComplete ? (completeFrame - spanBeforeComplete) : now;
+	if (m_nextCountdownFrame < now)
+		m_nextCountdownFrame = now;
+	return m_nextCountdownFrame > now ? (m_nextCountdownFrame - now) : 1;
+}
+
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime LifetimeUpdate::update()
 {
+	const LifetimeUpdateModuleData *ld = getLifetimeUpdateModuleData();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_nextCountdownFrame != 0 && now >= m_nextCountdownFrame)
+	{
+		const Bool isFinal = (now + ld->m_ra3CountdownCompleteLeadFrames >= m_dieFrame) || (m_countdownRemaining <= 1);
+		const AsciiString &sndName = isFinal && !ld->m_ra3CountdownCompleteSound.isEmpty()
+			? ld->m_ra3CountdownCompleteSound
+			: ld->m_ra3CountdownSound;
+		if (!sndName.isEmpty() && TheAudio)
+		{
+			AudioEventRTS ev(sndName, getObject()->getID());
+			ev.setPosition(getObject()->getPosition());
+			TheAudio->addAudioEvent(&ev);
+		}
+		--m_countdownRemaining;
+		if (isFinal || m_countdownRemaining <= 0)
+		{
+			m_nextCountdownFrame = 0;
+			m_countdownRemaining = 0;
+		}
+		else
+		{
+			m_nextCountdownFrame = now + (ld->m_ra3CountdownIntervalFrames > 0 ? ld->m_ra3CountdownIntervalFrames : 1);
+		}
+		if (m_dieFrame > now)
+		{
+			const UnsignedInt toDie = m_dieFrame - now;
+			if (m_nextCountdownFrame > now && (m_nextCountdownFrame - now) < toDie)
+				return UPDATE_SLEEP(m_nextCountdownFrame - now);
+			return UPDATE_SLEEP(toDie);
+		}
+	}
+
+	// OpenCNC (RAU 0x007EF020, +42 IgnoreProjectileState): if FALSE and object is in ballistic flung flight, wait until landing
+	if (!ld->m_ra3IgnoreProjectileState && Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
+	{
+		if (const PhysicsBehavior *phys = getObject()->getPhysics())
+			if (phys->ra3InFlight())
+				return UPDATE_SLEEP(1);
+	}
+
 	// Kill (NOT destroy) if time is up
 	// OpenCNC (Red Alert 3, 2026-10-31): with its own death (RA3DeathType; DEATH_NORMAL without one, as before)
 	// OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48C-7, cst48 (c); 7AAEB0 -> 79EA50(obj, 6, data +0x10, 0), the module
 	// data memset 0 = NONE when the data has no DeathType, E2) such a lifetime dies NONE. Its die modules (E194's census of the XML,
 	// E2: ALL or TOPPLED only, none naming NORMAL) go off as before: the import's ALL takes NONE in (whether the data's ALL holds bit 0:
 	// GGC_RA3_DIEMUX_LOG; the original's test with 0: E0, round 49). GGC_RA3_LIFETIME_NONE_OLD=1 (or not rules 4): as before
-	const LifetimeUpdateModuleData *ld = getLifetimeUpdateModuleData();
+	// OpenCNC (rules 4, E188 / E194 12-07)
 	DeathType ra3Death = ld->m_ra3DeathType;
 	if (ld->m_ra3DeathNone && Pathfinder::ra3Rules4Game())
 	{

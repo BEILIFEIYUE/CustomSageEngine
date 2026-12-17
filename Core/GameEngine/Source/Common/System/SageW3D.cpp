@@ -98,6 +98,7 @@ bool readMesh(const Asset &a, W3DMeshData &m, std::string &error)
 		m.sphereCenter[k] = r.f32(40 + 4 * k);
 	}
 	m.sphereRadius = r.f32(36);
+	m.hasAABTree = r.u32(88) != 0;
 	m.hidden = r.u8(92) != 0;
 	m.castShadow = r.u8(93) != 0;
 	m.sortLevel = r.u8(94);
@@ -290,6 +291,25 @@ bool readMesh(const Asset &a, W3DMeshData &m, std::string &error)
 		return false;
 	}
 	return true;
+}
+
+bool readCollisionBox(const Asset &a, W3DCollisionBoxData &out, std::string &error)
+{
+	Reader r(a);
+	out = W3DCollisionBoxData();
+	out.asset = &a;
+	if (!a.data || a.size < 29)
+	{
+		error = std::string(a.name ? a.name : "W3DCollisionBox") + ": truncated collision box";
+		return false;
+	}
+	for (int k = 0; k < 3; ++k)
+	{
+		out.center[k] = r.f32(4 + 4 * k);
+		out.extent[k] = r.f32(16 + 4 * k);
+	}
+	out.joypadPickingOnly = r.u8(28) != 0;
+	return r.ok;
 }
 
 bool readHierarchy(const Asset &a, std::vector<W3DPivot> &out, std::string &error)

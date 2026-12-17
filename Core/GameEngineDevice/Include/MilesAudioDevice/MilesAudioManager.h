@@ -70,6 +70,7 @@ struct PlayingAudio
 	Bool m_fade;
 	volatile Bool m_rerequestOnNextUpdate;
 	volatile Bool m_requestStop; // Let the audio finish but stop looping if it is looping
+	UnsignedInt m_startTimeMs;
 
 	PlayingAudio()
 		: m_sample(nullptr)
@@ -81,6 +82,7 @@ struct PlayingAudio
 		, m_fade(false)
 		, m_rerequestOnNextUpdate(false)
 		, m_requestStop(false)
+		, m_startTimeMs(0)
 	{}
 
 	Bool isPlaying() const

@@ -393,14 +393,14 @@ public:
 	virtual void doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const Real /*primarySpeed*/, const Coord3D *secondary, const Real /*overrideRadius*/ ) const override
 	{
 		if (TheRA3FXListPlayer && primary)
-			TheRA3FXListPlayer(id(), primary, primaryMtx, nullptr, secondary);
+			TheRA3FXListPlayer(id(), primary, primaryMtx, nullptr, secondary, nullptr);
 	}
 
 	virtual void doFXObj(const Object* primary, const Object* secondary = nullptr) const override
 	{
 		if (TheRA3FXListPlayer && primary)
 			TheRA3FXListPlayer(id(), primary->getPosition(), primary->getTransformMatrix(), primary,
-			                   secondary ? secondary->getPosition() : nullptr);
+			                   secondary ? secondary->getPosition() : nullptr, secondary);
 	}
 
 	static void parse(INI *ini, void *instance, void* /*store*/, const void* /*userData*/)
@@ -823,6 +823,11 @@ EMPTY_DTOR(FXListAtBonePosFXNugget)
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
+void FXList::parsePlayEvenIfShrouded(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
+{
+	INI::parseBool(ini, instance, &static_cast<FXList *>(instance)->m_playEvenIfShrouded, nullptr);
+}
+
 static const FieldParse TheFXListFieldParse[] =
 {
 	{ "Sound",											SoundFXNugget::parse, nullptr, 0},
@@ -834,11 +839,12 @@ static const FieldParse TheFXListFieldParse[] =
 	{ "ParticleSystem",							ParticleSystemFXNugget::parse, nullptr, 0},
 	{ "FXListAtBonePos",						FXListAtBonePosFXNugget::parse, nullptr, 0},
 	{ "RA3FXList",									RA3FXListNugget::parse, nullptr, 0},
+	{ "PlayEvenIfShrouded",					FXList::parsePlayEvenIfShrouded, nullptr, 0 },
 	{ nullptr, nullptr, nullptr, 0 }
 };
 
 //-------------------------------------------------------------------------------------------------
-FXList::FXList()
+FXList::FXList() : m_playEvenIfShrouded(FALSE)
 {
 }
 
@@ -856,6 +862,7 @@ void FXList::clear()
 		deleteInstance(*it);
 	}
 	m_nuggets.clear();
+	m_playEvenIfShrouded = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -863,7 +870,7 @@ void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const R
 {
 	const Int playerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 
-	if (ThePartitionManager->getShroudStatusForPlayer(playerIndex, primary) != CELLSHROUD_CLEAR)
+	if (!m_playEvenIfShrouded && ThePartitionManager->getShroudStatusForPlayer(playerIndex, primary) != CELLSHROUD_CLEAR)
 		return;
 
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
@@ -877,7 +884,7 @@ void FXList::doFXObj(const Object* primary, const Object* secondary) const
 {
 	const Int playerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 
-	if (primary && primary->getShroudedStatus(playerIndex) > OBJECTSHROUD_PARTIAL_CLEAR)
+	if (!m_playEvenIfShrouded && primary && primary->getShroudedStatus(playerIndex) > OBJECTSHROUD_PARTIAL_CLEAR)
 		return;	//the primary object is fogged or shrouded so don't bother with the effect.
 
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)

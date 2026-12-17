@@ -639,6 +639,28 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		h->displayName = t.getString("DisplayName");
 		h->typeDescription = t.getString("TypeDescription");
 		h->description = t.getString("Description");
+		h->displayNameTransformed = t.getString("DisplayNameTransformed");
+		h->typeDescriptionTransformed = t.getString("TypeDescriptionTransformed");
+		h->descriptionTransformed = t.getString("DescriptionTransformed");
+		auto weakImg = [&](const char *field) -> std::string
+		{
+			const uint32_t imgId = t.has(field) ? t.getU32(field) : 0;
+			const Asset *img = imgId ? findAsset("PackedTextureImage", imgId) : nullptr;
+			if (!img && imgId)
+				img = findAsset("OnDemandTextureImage", imgId);
+			return img ? std::string(img->instanceName()) : std::string();
+		};
+		h->buttonImageTransformed = weakImg("ButtonImageTransformed");
+		h->selectPortraitTransformed = weakImg("SelectPortraitTransformed");
+		if (t.has("UnitTypeIcon"))
+		{
+			const Asset *uti = t.getRef("UnitTypeIcon");
+			if (!uti)
+				uti = findAsset("UnitTypeIcon", t.getId("UnitTypeIcon"));
+			if (uti)
+				h->unitTypeIcon = uti->instanceName();
+		}
+		namesOf(t, "DisplayUpgrade", "UpgradeTemplate", h->displayUpgrades);
 		h->energy = t.getInt("EnergyProduction", 0);
 		const Sage::TokenObject dep = t.object("GameDependency");
 		if (dep.valid())

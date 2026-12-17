@@ -86,21 +86,47 @@ ArmorUpgrade::~ArmorUpgrade()
 //-------------------------------------------------------------------------------------------------
 void ArmorUpgrade::upgradeImplementation()
 {
-	// Very simple; just need to flag the Object as having the player upgrade, and the WeaponSet chooser
-	// will do the work of picking the right one from ini.  This comment is as long as the code.
-	// STILL IN PROGRESS
 	Object *obj = getObject();
 	if( !obj )
 		return;
 
+	const ArmorUpgradeModuleData *d = getArmorUpgradeModuleData();
+	if (d && d->m_ignoreArmorUpgrade)
+		return;
+
 	BodyModuleInterface* body = obj->getBodyModule();
 	if ( body )
-		body->setArmorSetFlag( ARMORSET_PLAYER_UPGRADE );
+	{
+		const ArmorSetType flag = d ? d->m_armorSetFlag : ARMORSET_PLAYER_UPGRADE;
+		if (d && d->m_killArmorUpgrade)
+			body->clearArmorSetFlag( flag );
+		else
+			body->setArmorSetFlag( flag );
+	}
 
 	// Unique case for AMERICA to test for upgrade to set flag
-	if(isTriggeredBy("Upgrade_AmericaChemicalSuits"))
+	if(isTriggeredBy("Upgrade_AmericaChemicalSuits") && obj->getDrawable())
 	{
 		obj->getDrawable()->setTerrainDecal(TERRAIN_DECAL_CHEMSUIT);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void ArmorUpgrade::ra3UndoUpgrade()
+{
+	Object *obj = getObject();
+	if (!obj)
+		return;
+	const ArmorUpgradeModuleData *d = getArmorUpgradeModuleData();
+	if (d && d->m_ignoreArmorUpgrade)
+		return;
+	if (BodyModuleInterface *body = obj->getBodyModule())
+	{
+		const ArmorSetType flag = d ? d->m_armorSetFlag : ARMORSET_PLAYER_UPGRADE;
+		if (d && d->m_killArmorUpgrade)
+			body->setArmorSetFlag(flag);
+		else
+			body->clearArmorSetFlag(flag);
 	}
 }
 

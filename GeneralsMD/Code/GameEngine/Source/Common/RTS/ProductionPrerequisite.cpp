@@ -78,6 +78,9 @@ void ProductionPrerequisite::init()
 	m_prereqSciences.clear();
 	m_prereqUpgrades.clear();
 	m_ra3ForbiddenUpgrades.clear();
+	m_ra3DepForbiddenConditions.clear();
+	m_ra3DepRequiredConditionsAny.clear();
+	m_ra3DepRequiredStatusAny.clear();
 	m_ra3AnyOf = FALSE;
 
 }
@@ -128,6 +131,13 @@ Bool ProductionPrerequisite::isSatisfiedByProducer(const Object *producer) const
 			if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(name))
 				if (u->getUpgradeType() == UPGRADE_TYPE_OBJECT && producer && producer->hasUpgrade(u))
 					return false;
+	// OpenCNC (GameDependencyType.@ForbiddenModelConditions / @RequiredModelConditionsAny / @RequiredObjectStatusAny, 0x004E2C10)
+	if ((!m_ra3DepForbiddenConditions.empty() || !m_ra3DepRequiredConditionsAny.empty() || !m_ra3DepRequiredStatusAny.empty()) &&
+	    UpgradeTemplate::ra3DepOn())
+	{
+		if (!UpgradeTemplate::ra3DepConditionsAllow(producer, m_ra3DepForbiddenConditions, m_ra3DepRequiredConditionsAny, m_ra3DepRequiredStatusAny))
+			return false;
+	}
 	return true;
 }
 

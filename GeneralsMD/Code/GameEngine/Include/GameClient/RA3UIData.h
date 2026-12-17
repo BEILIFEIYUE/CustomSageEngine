@@ -156,6 +156,9 @@ std::vector<Command> commandSetByName(const char *commandSetName, const char *fa
 struct ObjectHelp
 {
 	std::string displayName, typeDescription, description;
+	std::string displayNameTransformed, typeDescriptionTransformed, descriptionTransformed;
+	std::string buttonImageTransformed, selectPortraitTransformed, unitTypeIcon;
+	std::vector<std::string> displayUpgrades;
 	int energy = 0;
 	std::vector<std::string> requiredObjects, anyOfObjects, neededUpgrades;
 	std::vector<int> queues;

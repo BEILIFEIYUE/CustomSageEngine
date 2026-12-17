@@ -102,7 +102,15 @@ public:
 	{
 		ModelConditionFlags required;
 		ModelConditionFlags excluded;
+		std::vector<AsciiString> reqUpgrades;
+		std::vector<AsciiString> excUpgrades;
+		Real chance = 1.0f;
+		Bool hasChance = FALSE;
+		Bool rerollEveryFrame = FALSE;
+		Int voicePriorityOverride = 0;
+		Bool hasVoicePriority = FALSE;
 		std::map<AsciiString, AudioEventRTS> sounds;   ///< by kind
+		std::map<AsciiString, AsciiString> evaEvents;  ///< by ThingTemplateEvaEventType (empty = NoEva)
 	};
 	std::vector<Override> m_overrides;
 
@@ -125,4 +133,16 @@ public:
 	/// a unit's sound of a kind (VoiceSelect, VoiceSelectUnderFire, SoundMoveStart...): the one an override that holds
 	/// now gives, else its own (UnitSpecificSounds); nullptr when it has none
 	static const AudioEventRTS *find(const Object *obj, const AsciiString &kind);
+
+	/// ModelConditionEvaEventSelectorClientBehavior override lookup; returns TRUE if an active override maps `type`
+	/// (`outEvent` is empty when suppressed via NoEva)
+	static Bool findEva(const Object *obj, const char *type, AsciiString &outEvent);
+
+	/// effective VoicePriority for `obj`, honoring active VoicePriorityOverride when present
+	static Int voicePriorityOf(const Object *obj, Int basePriority);
+
+	Bool checkOverrideRoll(size_t idx, const RA3SoundSelectorClientUpdateModuleData::Override &o) const;
+
+private:
+	mutable std::vector<Real> m_initialRolls;
 };

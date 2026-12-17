@@ -101,6 +101,7 @@ struct W3DMeshData
 	unsigned geometryType = 0;
 	bool hidden = false;
 	bool castShadow = false;
+	bool hasAABTree = false;
 	unsigned sortLevel = 0;
 	float boundsMin[3] = {}, boundsMax[3] = {};
 	float sphereCenter[3] = {}, sphereRadius = 0;
@@ -149,7 +150,16 @@ struct W3DAnimationData
 	std::vector<W3DAnimChannel> channels;
 };
 
+struct W3DCollisionBoxData
+{
+	const Asset *asset = nullptr;
+	float center[3] = {};
+	float extent[3] = {};
+	bool joypadPickingOnly = false;
+};
+
 bool readMesh(const Asset &a, W3DMeshData &out, std::string &error);
+bool readCollisionBox(const Asset &a, W3DCollisionBoxData &out, std::string &error);
 /// decompresses every channel (timecoded keys are interpolated, delta channels expanded)
 bool readAnimation(const Asset &a, W3DAnimationData &out, std::string &error);
 bool readHierarchy(const Asset &a, std::vector<W3DPivot> &out, std::string &error);

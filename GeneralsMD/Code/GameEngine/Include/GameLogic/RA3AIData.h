@@ -53,6 +53,7 @@
 class Object;
 class Player;
 class SpecialPowerTemplate;
+namespace Sage { class TokenObject; }
 class ThingTemplate;
 class WeaponTemplate;
 class UpgradeTemplate;
@@ -159,6 +160,7 @@ public:
 	ObjectFilter() {}
 	explicit ObjectFilter(const Sage::XmlView &filter) { compile(filter); }
 	void compile(const Sage::XmlView &filter);
+	void compileToken(const Sage::TokenObject &filter);
 	Bool isSet() const { return m_set; }
 	/// the object passes, for that player (the relationships: the object's owner's to him; none: not checked)
 	Bool matches(const Object *obj, const Player *forPlayer) const;
@@ -470,6 +472,10 @@ struct SkAIInfo
 	Real outOfRangePenalty = 1.3f;
 	Bool hasOverrideDps = FALSE;
 	Real overrideDps = 0.0f;
+	Real dodgeSafetyDistance = 300.0f;
+	RA3Statuses dodgingReqStatus;
+	ObjectStatusMaskType dodgingReqEngineStatus;
+	ObjectFilter dodgeWithUnits;
 };
 const SkAIInfo &skaiOf(const ThingTemplate *t);
 /// (E152; scenarios' expect teamstate / teamseen) the skirmish AI team micromanager's state of the unit's team by the original's

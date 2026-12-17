@@ -2490,6 +2490,7 @@ public:
 	Bool m_primaryIsVictim = FALSE;
 	Bool m_attachToPrimary = FALSE;   ///< (R6.7) what it makes attaches to the primary object (ATTACH_TO_SOURCE: its AttachUpdate)
 	Bool m_ownedBySecondary = FALSE;  ///< (R6.7) ... and is the shooter's (OWNED_BY_SECONDARY_OBJECT)
+	Bool m_reflectToSource = FALSE;   ///< (Uprising) CREATE_AT_SOURCE_IF_TARGET_REFLECTS: create at source if victim has REFLECTING
 
 	static const FieldParse *fieldParse()
 	{
@@ -2502,6 +2503,7 @@ public:
 			{ "PrimaryIsVictim",  INI::parseBool, nullptr, offsetof( OCLEffect, m_primaryIsVictim ) },
 			{ "AttachToPrimary",  INI::parseBool, nullptr, offsetof( OCLEffect, m_attachToPrimary ) },
 			{ "OwnedBySecondary", INI::parseBool, nullptr, offsetof( OCLEffect, m_ownedBySecondary ) },
+			{ "ReflectToSource",  INI::parseBool, nullptr, offsetof( OCLEffect, m_reflectToSource ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2517,14 +2519,15 @@ public:
 		if (!m_ocl || !source)
 			return;
 		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		const Bool reflectToSource = m_reflectToSource && victim != nullptr && RA3WeaponStatuses::isOn(victim, "REFLECTING");
 		// (R6.7) the victim as the primary object: the objects are made at it, for its player
-		Object *primary = m_primaryIsVictim ? victim : source;
+		Object *primary = (m_primaryIsVictim && !reflectToSource) ? victim : source;
 		if (!primary)
 			return;
 		Coord3D pos;
-		if (m_primaryIsVictim)
+		if (m_primaryIsVictim && !reflectToSource)
 			pos = *victim->getPosition();
-		else if (!m_atTarget)
+		else if (!m_atTarget || reflectToSource)
 			pos = *source->getPosition();
 		else if (victim)
 			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), pos);

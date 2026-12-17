@@ -31,6 +31,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"	// RA3RunOffMapBehavior
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
@@ -70,6 +71,10 @@ void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Height", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_height) },
 		{ "ApexHeight", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_apexHeight) },
 		{ "EjectionFX", INI::parseFXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
+		{ "EjectionBoneName", INI::parseAsciiString, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneName) },
+		{ "EjectionBoneOffset", INI::parseCoord3D, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneOffset) },
+		{ "RunOffMapWhenDone", INI::parseBool, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_runOffMapWhenDone) },
+		{ "IgnoreTargetLocation", INI::parseBool, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ignoreTargetLocation) },
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_abilityOptions) },	// (the BUSY package, B4)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -103,8 +108,8 @@ Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 	ContainModuleInterface *contain = obj->getContain();
 	if (!contain || contain->getContainCount() == 0)
 		return FALSE;
-	m_targeted = targetObj != nullptr || targetPos != nullptr;
-	m_targetPos = targetObj ? *targetObj->getPosition() : targetPos ? *targetPos : *obj->getPosition();
+	m_targeted = !d->m_ignoreTargetLocation && (targetObj != nullptr || targetPos != nullptr);
+	m_targetPos = !m_targeted ? *obj->getPosition() : (targetObj ? *targetObj->getPosition() : (targetPos ? *targetPos : *obj->getPosition()));
 	m_state = m_targeted && d->m_startAbilityRange > 0.0f ? STATE_APPROACH : STATE_EJECTING;
 	m_nextEject = TheGameLogic->getFrame();
 	m_ejected = 0;
@@ -217,6 +222,15 @@ void RA3EjectPassengersUpdate::ejectOne()
 	f.landFrame = now + flight;
 	f.landPos = land;
 	f.fromPos = *obj->getPosition();
+	if (!d->m_ejectionBoneName.isEmpty() && obj->getDrawable())
+	{
+		Coord3D bonePos;
+		if (obj->getSingleLogicalBonePosition(d->m_ejectionBoneName.str(), &bonePos, nullptr))
+			f.fromPos = bonePos;
+	}
+	f.fromPos.x += d->m_ejectionBoneOffset.x;
+	f.fromPos.y += d->m_ejectionBoneOffset.y;
+	f.fromPos.z += d->m_ejectionBoneOffset.z;
 	f.startFrame = now;
 	f.fallFrame = f.landFrame;
 	f.topZ = land.z;
@@ -279,8 +293,18 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 	ContainModuleInterface *contain = obj->getContain();
 	if (obj->isEffectivelyDead() || !contain || contain->getContainCount() == 0)
 	{
-		if (m_moving && obj->getAI() && !obj->isEffectivelyDead())
-			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		if (!obj->isEffectivelyDead())
+		{
+			if (d->m_runOffMapWhenDone)
+			{
+				if (RA3RunOffMapBehavior *rom = RA3RunOffMapBehavior::of(obj))
+					rom->triggerRunOffMap();
+			}
+			else if (m_moving && obj->getAI())
+			{
+				RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+			}
+		}
 		m_state = STATE_IDLE;
 		return m_flying.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
 	}

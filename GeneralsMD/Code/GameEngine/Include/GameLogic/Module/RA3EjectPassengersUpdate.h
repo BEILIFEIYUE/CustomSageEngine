@@ -54,6 +54,10 @@ public:
 	Real m_height = 100.0f;
 	Real m_apexHeight = 0.0f;           ///< (the man-cannon) how much higher it goes on its way up
 	const FXList *m_ejectionFX = nullptr;
+	AsciiString m_ejectionBoneName;     ///< OpenCNC (RAU +276 EjectionBoneName)
+	Coord3D m_ejectionBoneOffset = { 0.0f, 0.0f, 0.0f }; ///< OpenCNC (RAU +284 EjectionBoneOffset)
+	Bool m_runOffMapWhenDone = FALSE;   ///< OpenCNC (RAU +288 RunOffMapWhenDone)
+	Bool m_ignoreTargetLocation = FALSE; ///< OpenCNC (RAU +289 IgnoreTargetLocation)
 
 	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (the BUSY package, B4) Options' bits (AbilityOptions; for M-13)
 	static void buildFieldParse(MultiIniFieldParse &p);

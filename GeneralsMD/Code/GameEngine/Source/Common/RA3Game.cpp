@@ -2972,7 +2972,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			target.z = TheTerrainLogic->getGroundHeight(target.x, target.y) + 10;
 		}
 		if (TheRA3FXListPlayer)
-			TheRA3FXListPlayer(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr, aimed ? &target : nullptr);
+			TheRA3FXListPlayer(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr, aimed ? &target : nullptr, nullptr);
 		scn("t=%u fx %s at %.0f %.0f", t, w[1].c_str(), pos.x, pos.y);
 		return;
 	}
@@ -6094,7 +6094,14 @@ void RA3Game::importAudio()
 	}
 	std::string ini;
 	unsigned events = 0, kept = 0, empty = 0;
-	for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
+	static const char *const kAudioAssetTypes[] = {
+		"AudioEvent", "AudioEventOverridable",
+		"Multisound", "MultisoundOverridable",
+		"AmbientStream", "MP3AmbientStream",
+		"DialogEvent", "MP3DialogEvent",
+		"MusicTrack", "MP3MusicTrack"
+	};
+	for (const char *type : kAudioAssetTypes)
 		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
 		{
 			if (TheAudio->findAudioEventInfo(a->instanceName()))
@@ -6142,7 +6149,7 @@ void RA3Game::importAudio()
 		Sage::ScopedGame sg(TheRauAssetManager->game());
 		std::string rauIni;
 		unsigned rauEvents = 0, rauKept = 0, rauEmpty = 0;
-		for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
+		for (const char *type : kAudioAssetTypes)
 			for (const Sage::Asset *a : TheRauAssetManager->database().all(Sage::hash(type)))
 			{
 				if (TheAudio->findAudioEventInfo(a->instanceName()))
@@ -6284,32 +6291,72 @@ void RA3Game::loadMapAssets(const AsciiString &mapName)
 	SageAssetManager::setMapManager(mapMgr);
 	Sage::ScopedGame sg(mapMgr->game());
 	mapMgr->loadMapStreams(folder);
-	// OpenCNC (T1): register any map-local audio/dialog/music events from the map stream (e.g. tutorial MT01_*..MT06_* voiceovers)
+	// OpenCNC (T1 / AssetTypeAudio.xsd): register map-local audio/dialog/music events AND apply map-level
+	// AudioEventOverridable / MultisoundOverridable overrides (restoring any prior map's overrides first).
 	if (TheAudio)
 	{
+		static std::map<std::string, AudioEventInfo *> s_mapAudioBackups;
+		for (auto &kv : s_mapAudioBackups)
+		{
+			if (AudioEventInfo *live = TheAudio->findAudioEventInfo(kv.first.c_str()))
+			{
+				const AsciiString keepName = live->m_audioName;
+				*live = *kv.second;
+				live->m_audioName = keepName;
+			}
+			deleteInstance(kv.second);
+		}
+		s_mapAudioBackups.clear();
+
+		static const char *const kMapAudioAssetTypes[] = {
+			"AudioEvent", "AudioEventOverridable",
+			"Multisound", "MultisoundOverridable",
+			"AmbientStream", "MP3AmbientStream",
+			"DialogEvent", "MP3DialogEvent",
+			"MusicTrack", "MP3MusicTrack"
+		};
 		std::string mapAudioIni;
-		unsigned added = 0;
-		for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
+		unsigned added = 0, overridden = 0;
+		for (const char *type : kMapAudioAssetTypes)
+		{
+			const bool isOverridableType = strcmp(type, "AudioEventOverridable") == 0 || strcmp(type, "MultisoundOverridable") == 0;
 			for (const Sage::Asset *a : mapMgr->database().all(Sage::hash(type)))
 			{
-				if (TheAudio->findAudioEventInfo(a->instanceName()))
+				if (a->data == nullptr || a->size == 0)
+					continue;
+				AudioEventInfo *existing = TheAudio->findAudioEventInfo(a->instanceName());
+				if (existing && !isOverridableType)
 					continue;
 				const std::string block = Sage::audioEventIni(*a);
 				if (block.empty())
 					continue;
+				if (existing)
+				{
+					if (s_mapAudioBackups.find(a->instanceName()) == s_mapAudioBackups.end())
+					{
+						AudioEventInfo *bak = newInstance(AudioEventInfo);
+						*bak = *existing;
+						s_mapAudioBackups[a->instanceName()] = bak;
+					}
+					++overridden;
+				}
+				else
+				{
+					++added;
+				}
 				mapAudioIni += block;
-				++added;
 			}
+		}
 		if (!mapAudioIni.empty())
 		{
 			try
 			{
 				loadIni("RA3:mapaudio", mapAudioIni);
-				say("map audio: %u events imported from %s", added, folder.str());
+				say("map audio: %u events imported, %u overridden from %s", added, overridden, folder.str());
 			}
 			catch (...)
 			{
-				say("map audio: the engine did not accept %u events from %s", added, folder.str());
+				say("map audio: the engine did not accept %u/%u events from %s", added, overridden, folder.str());
 			}
 		}
 	}

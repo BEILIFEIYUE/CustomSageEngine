@@ -37,7 +37,10 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (E260 12-14, EVA_DETECTED) Pathfinder::ra3Rules4Game
 #include "Common/BuildAssistant.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
+#include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 
 
@@ -251,6 +254,9 @@ Eva::Eva() :
 	m_ra3AvailableEvaKnown = FALSE;
 	m_ra3LastLook = 0;
 	m_ra3LookedFor = nullptr;
+	m_ra3FirstDamagePos.zero();
+	m_ra3FirstDamageFrame = 0;
+	m_ra3HasFirstDamage = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -302,6 +308,9 @@ void Eva::reset()
 	m_ra3AvailableEvaKnown = FALSE;
 	m_ra3LastLook = 0;
 	m_ra3LookedFor = nullptr;
+	m_ra3FirstDamagePos.zero();
+	m_ra3FirstDamageFrame = 0;
+	m_ra3HasFirstDamage = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -646,7 +655,18 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 		if (o->getShroudedStatus(me) != OBJECTSHROUD_CLEAR || (stealthed && !detected) || o->testStatus(OBJECT_STATUS_DISGUISED))
 			continue;
 		if (m_ra3Sighted.insert(o->getID()).second && !first)
-			playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+		{
+			AsciiString overrideEv;
+			if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
+			{
+				if (overrideEv.isNotEmpty())
+					playRA3(overrideEv);
+			}
+			else
+			{
+				playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+			}
+		}
 		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 EVA_DETECTED: R51-09 = R51B-30, E2: the three readers of an object's
 		// EvaEventArray (533100, 52FD40 / 531A50) are never asked for 17 detectedEnemy, 18 detectedAlly, 19 detectedOwner; a StealthDetectorUpdate
 		// (774B20 -> 4F9A00 -> 4DC260) plays its ping, its FX and soundStealthOff only) the original never announces a detected stealth unit:
@@ -708,6 +728,46 @@ void Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *own
 			playRA3(eva[i].second);
 }
 
+namespace
+{
+struct RA3SecondDamageAttrs
+{
+	AsciiString name;
+	Real scanRange = 200.0f;
+	UnsignedInt timeoutMs = 31000;
+};
+
+const RA3SecondDamageAttrs &ra3SecondDamageAttrsOf(const ThingTemplate *t)
+{
+	static std::map<const ThingTemplate *, RA3SecondDamageAttrs> s_cache;
+	static const RA3SecondDamageAttrs s_default;
+	if (!t || !TheSageAssetManager)
+		return s_default;
+	std::map<const ThingTemplate *, RA3SecondDamageAttrs>::const_iterator it = s_cache.find(t);
+	if (it != s_cache.end() && it->second.name == t->getName())
+		return it->second;
+	RA3SecondDamageAttrs a;
+	a.name = t->getName();
+	if (SageAssetManager *mgr = SageAssetManager::forEngineName(t->getName().str()))
+	{
+		Sage::ScopedGame sg(mgr->game());
+		Sage::AssetDatabase &db = mgr->database();
+		const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(t->getName().str()).c_str());
+		const Sage::Asset *go = listed ? db.find(listed->typeId, listed->instanceId) : nullptr;
+		if (go && db.ensureData(go))
+		{
+			const Sage::TokenObject root = Sage::TokenObject::root(*go);
+			a.scanRange = root.getFloat("EvaEventSecondDamageFarFromFirstScanRange", 200.0f);
+			const uint32_t rawTimeout = root.getU32("EvaEventSecondDamageFarFromFirstTimeoutMS", 31000u);
+			a.timeoutMs = (rawTimeout > 0 && rawTimeout < 2000u) ? (rawTimeout * 1000u / 15u) : rawTimeout;
+		}
+	}
+	RA3SecondDamageAttrs &slot = s_cache[t];
+	slot = a;
+	return slot;
+}
+} // namespace
+
 //-------------------------------------------------------------------------------------------------
 void Eva::playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType)
 {
@@ -717,7 +777,45 @@ void Eva::playRA3About(const Object *obj, const char *ownerType, const char *all
 		return;
 	const Relationship r = local->getRelationship(obj->getTeam());
 	const char *type = local == owner ? ownerType : r == ALLIES ? allyType : r == ENEMIES ? enemyType : nullptr;
-	playRA3Of(obj->getTemplate(), type, nullptr);
+	if (!type)
+		return;
+	AsciiString overrideEv;
+	if (RA3SoundSelectorClientUpdate::findEva(obj, type, overrideEv))
+	{
+		if (overrideEv.isNotEmpty())
+			playRA3(overrideEv);
+	}
+	else
+	{
+		playRA3Of(obj->getTemplate(), type, nullptr);
+	}
+	if (local == owner && TheGameLogic && strncmp(type, "damaged", 7) == 0)
+	{
+		const RA3SecondDamageAttrs &da = ra3SecondDamageAttrsOf(obj->getTemplate());
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const UnsignedInt timeoutFrames = (UnsignedInt)((Real)da.timeoutMs * ((Real)LOGICFRAMES_PER_SECOND / 1000.0f) + 0.5f);
+		const Coord3D *pos = obj->getPosition();
+		if (pos)
+		{
+			if (m_ra3HasFirstDamage && now >= m_ra3FirstDamageFrame && now - m_ra3FirstDamageFrame <= timeoutFrames)
+			{
+				const Real dx = pos->x - m_ra3FirstDamagePos.x;
+				const Real dy = pos->y - m_ra3FirstDamagePos.y;
+				if (dx * dx + dy * dy > da.scanRange * da.scanRange)
+				{
+					playRA3Of(obj->getTemplate(), "secondDamageFarFromFirstOwner", nullptr);
+					m_ra3FirstDamagePos = *pos;
+					m_ra3FirstDamageFrame = now;
+				}
+			}
+			else
+			{
+				m_ra3HasFirstDamage = TRUE;
+				m_ra3FirstDamagePos = *pos;
+				m_ra3FirstDamageFrame = now;
+			}
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

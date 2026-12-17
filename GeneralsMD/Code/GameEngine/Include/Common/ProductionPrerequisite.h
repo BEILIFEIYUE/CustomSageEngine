@@ -80,6 +80,9 @@ public:
 	/// data has none): a player upgrade the player has (isSatisfied), an object upgrade the factory has (isSatisfiedByProducer);
 	/// only under UpgradeTemplate::ra3DepOn
 	void addForbiddenUpgradePrereq( AsciiString upgrade ) { m_ra3ForbiddenUpgrades.push_back(upgrade); }
+	void addRA3DepForbiddenCondition( AsciiString cond ) { m_ra3DepForbiddenConditions.push_back(cond); }
+	void addRA3DepRequiredConditionAny( AsciiString cond ) { m_ra3DepRequiredConditionsAny.push_back(cond); }
+	void addRA3DepRequiredStatusAny( AsciiString st ) { m_ra3DepRequiredStatusAny.push_back(st); }
 	/// OpenCNC (rules 4, GD-1) its units are a GameDependency's ObjectFilter's things ("RA3AnyObject ="): counted as before (4DB800
 	/// -> 6FC510 counts its own way, GD-6), not with Player::ra3DepCountObjects (the RequiredObject's, 83B740)
 	void setRA3AnyOf( Bool on ) { m_ra3AnyOf = on; }
@@ -151,6 +154,9 @@ private:
 	ScienceVec									m_prereqSciences;
 	std::vector<AsciiString>		m_prereqUpgrades;		///< (OpenCNC) player upgrades it needs
 	std::vector<AsciiString>		m_ra3ForbiddenUpgrades;	///< (OpenCNC, rules 4, MC-1 GD-8) addForbiddenUpgradePrereq
+	std::vector<AsciiString>		m_ra3DepForbiddenConditions;	///< (OpenCNC, GameDependencyType.@ForbiddenModelConditions)
+	std::vector<AsciiString>		m_ra3DepRequiredConditionsAny;	///< (OpenCNC, GameDependencyType.@RequiredModelConditionsAny)
+	std::vector<AsciiString>		m_ra3DepRequiredStatusAny;	///< (OpenCNC, GameDependencyType.@RequiredObjectStatusAny)
 	Bool												m_ra3AnyOf;			///< (OpenCNC, rules 4, GD-1) setRA3AnyOf
 	/// (OpenCNC, rules 4, E91 11-29, GD-6) parseRA3DepFilter: the filter (none: it passes), whether it names ALLIES (its allies'
 	/// objects looked at too, when the player's own have none)
