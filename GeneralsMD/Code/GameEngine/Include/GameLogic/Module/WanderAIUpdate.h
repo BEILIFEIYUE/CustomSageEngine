@@ -60,3 +60,41 @@ protected:
 	virtual AIStateMachine* makeStateMachine() override;
 
 };
+
+//-------------------------------------------------------------------------------------------------
+class RA3AnimalAIUpdateModuleData : public AIUpdateModuleData
+{
+public:
+	Int m_fleeRadius = 20;
+	Int m_fleeDistance = 100;
+	Int m_wanderPercentage = 35;
+	Int m_minDistance = 15;
+	Int m_maxDistance = 50;
+	Int m_radius = 25;
+	UnsignedInt m_fleeUpdateFrames = 12;
+	UnsignedInt m_wanderUpdateFrames = 30;
+	Bool m_afraidOfCastles = TRUE;
+	Real m_initialFleeBlindlyRadius = 50.0f;
+
+	RA3AnimalAIUpdateModuleData() = default;
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3AnimalAIUpdate : public AIUpdateInterface
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AnimalAIUpdate, "RA3AnimalAIUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3AnimalAIUpdate, RA3AnimalAIUpdateModuleData )
+
+	virtual UpdateSleepTime update() override;
+
+public:
+	RA3AnimalAIUpdate( Thing *thing, const ModuleData *moduleData );
+
+private:
+	Bool m_hasHome = FALSE;
+	Coord3D m_homePos;
+	UnsignedInt m_nextFleeFrame = 0;
+	UnsignedInt m_nextWanderFrame = 0;
+	Bool m_fleeing = FALSE;
+};

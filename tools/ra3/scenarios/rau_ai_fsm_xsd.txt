@@ -1,0 +1,70 @@
+# rau_ai_fsm_xsd (2026-12-16; Full RA3/Uprising GameObject <AI>, Built-in State Machines & TargetChooser XSD restoration,
+# E2: 0x81CF70, 0x82CE30, 0x82CF90, 0x81FCF0, 0x81FE20, 0x810170, 0x800090, 0x80BCC0, 0x80BD40, 0x81BC20, 0x811000, 0x83C7F0).
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+# 1. Mode 16 GunshipJetAIStateMachine (AlliedGunshipAircraft): enters 16:10>1 (GunshipMoveToAttackObjectStateMachine) -> 16:10>91
+#    orbital LOCOMOTORSET_ATTACKING Collider broadside fire;
+# 2. CommandoTargetingCompareList (SovietDesolatorInfantry, WeaponCategory=RADIATION=5): TargetingCombatChainCompare prefers
+#    INFANTRY (UnitCategory=1) over a closer VEHICLE (UnitCategory=2) within Tolerance=30;
+# 3. Mode 12 DisguiseWhenIdleAIStateMachine (AlliedAntiVehicleVehicleTech3 Mirage Tank): native state machine & combat;
+# 4. Mode 10 OreMinerOffensiveStateMachine (JapanMiner): separated offensive miner root state machine;
+# 5. CanChaseAttack=false (JapanAntiStructureVehicle): drops runaway target without chasing when target exits weapon range.
+
+faction: Allies Soviet
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: anchor at 700 950
+
+# 1. Harbinger Gunship (Mode 16 GunshipJetAIStateMachine)
+0: spawn hb1 me AlliedGunshipAircraft near start -220 220 facing 0
+0: spawn pp1 enemy SovietPowerPlant near hb1 260 0 facing 180
+
+# 2. Desolator CommandoTargetingCompareList (RADIATION prefers INFANTRY over closer VEHICLE within Tolerance=30)
+0: spawn des1 me SovietDesolatorInfantry near start -220 -180 facing 0
+0: spawn veh1 enemy AlliedAntiVehicleVehicleTech1 near des1 98 18 facing 180
+0: spawn inf1 enemy AlliedAntiInfantryInfantry near des1 112 -18 facing 180
+
+# 3. Mirage Tank (Mode 12 DisguiseWhenIdleAIStateMachine) & JapanMiner (Mode 10 OreMinerOffensiveStateMachine)
+0: spawn mir1 me AlliedAntiVehicleVehicleTech3 near start 180 180 facing 0
+0: spawn ht1 enemy SovietAntiVehicleVehicleTech1 near mir1 130 0 facing 180
+0: spawn jm1 me JapanMiner near start 180 -180 facing 0
+
+# 4. Wave-Force Artillery (CanChaseAttack=false): target starts inside range (320) and drives out of range (> 420)
+0: spawn wf1 me JapanAntiStructureVehicle at 1800 900 facing 0
+0: spawn run1 enemy SovietAntiVehicleVehicleTech1 at 2120 900 facing 0
+
+0: everyone stance HOLD_FIRE
+2: all stop
+3: veh1 stop
+3: inf1 stop
+3: ht1 stop
+3: run1 stop
+
+# Enable Desolator auto-acquire (AGGRESSIVE), order Harbinger, Mirage Tank, and Wave-Force attacks:
+8: des1 stance AGGRESSIVE
+8: hb1 attack pp1
+8: mir1 attack ht1
+8: wf1 attack run1
+12: run1 move at 2550 900
+
+14: report hb1 mir1 jm1 wf1
+14: ifr4new GGC_RAU_AI_FSM_OLD expect hb1 fsm 16:10
+14: expect mir1 fsm 12:10
+14: ifr4new GGC_RAU_AI_FSM_OLD expect jm1 fsm 10:95
+14: ifr4old GGC_RAU_AI_FSM_OLD expect jm1 fsm 10:0
+
+25: report des1 inf1 veh1
+25: ifr4new GGC_RAU_AI_FSM_OLD expect des1 fsm 7:93>10
+25: ifr4new GGC_RAU_AI_FSM_OLD expect veh1 health = 480
+
+45: report des1 inf1 veh1 hb1 pp1 mir1 ht1 wf1 run1
+45: ifr4new GGC_RAU_AI_FSM_OLD expect inf1 dead
+45: ifr4old GGC_RAU_AI_FSM_OLD expect veh1 health < 480
+
+# By frame 95, run1 has driven out of Wave-Force range; with CanChaseAttack=false, wf1 stays near x=1800 instead of chasing
+95: report wf1 run1
+95: ifr4new GGC_RAU_AI_FSM_OLD expect wf1 near at 1800 900 25
+
+120: report hb1 pp1 mir1 ht1 des1 veh1
+120: expect pp1 health < 900
+120: expect ht1 dead
+125: quit

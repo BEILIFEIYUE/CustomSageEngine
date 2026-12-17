@@ -47,6 +47,7 @@ public:
 	Real										m_takeoffDistForMaxLift;					///< percent of distance from start (100%) to end (0%) that gives us max lift. Higher value lifts off sooner.
 	Real										m_minHeight;											///< how far off the ground to lift the drawable when taxiing
 	Real										m_parkingOffset;									///< tweaking the park loc
+	Real										m_ra3ParkingOffset;								///< OpenCNC (rules 4): native JetAIUpdateModuleData::ParkingOffset (+84)
 	Real										m_sneakyOffsetWhenAttacking;			///< our sneaky offset when attacking (or zero)
 	Bool										m_keepsParkingSpaceWhenAirborne;	///< if t, keeps its parking space reservation even when airborne
 	Bool										m_needsRunway;										///< if t, needs runways to takeoff/land
@@ -197,7 +198,7 @@ public:
 	LocomotorSetType friend_ra3DefaultLocomotorSet() const { return (LocomotorSetType)getJetAIUpdateModuleData()->m_ra3DefaultLocomotorSet; }
 	Real friend_getTakeoffDistForMaxLift() const { return getJetAIUpdateModuleData()->m_takeoffDistForMaxLift; }
 	Real friend_getMinHeight() const { return getJetAIUpdateModuleData()->m_minHeight; }
-	Real friend_getParkingOffset() const { return getJetAIUpdateModuleData()->m_parkingOffset; }
+	Real friend_getParkingOffset() const;
 	UnsignedInt friend_getTakeoffPause() const { return getJetAIUpdateModuleData()->m_takeoffPause; }
 	void friend_setGoalPath( std::vector<Coord3D>* path ) { getStateMachine()->setGoalPath(path); }
 	void friend_setTakeoffInProgress(Bool v) { setFlag(TAKEOFF_IN_PROGRESS, v); }

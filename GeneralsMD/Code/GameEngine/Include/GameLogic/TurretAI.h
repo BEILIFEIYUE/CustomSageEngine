@@ -31,6 +31,7 @@
 #include "Common/StateMachine.h"
 #include "Common/GameMemory.h"
 #include "Common/AsciiString.h"
+#include "GameLogic/WeaponEffect.h"
 #include <vector>
 
 const Real DEFAULT_TURN_RATE = 0.01f;
@@ -289,9 +290,18 @@ public:
 	Real						m_ra3VisionMult = 1.0f;
 	Real						m_ra3ScanDelay = -1.0f;
 	Bool						m_ra3ActiveInAbility = FALSE;
+	Bool						m_ra3CheckVisionRange = FALSE;
+	AsciiString					m_ra3CompareList;
+	struct RA3TurretVisionRule
+	{
+		Real mult = 1.0f;
+		WeaponObjectFilter filter;
+	};
+	std::vector<RA3TurretVisionRule> m_ra3VisionRules;
 	/// OpenCNC (Uprising RU1-13): WeaponSlot_Turret ForceRotateObjectToMaintainFiringArc (default TRUE; FALSE on Giga-Fortress sea corner turrets)
 	Bool						m_ra3ForceRotateHull = TRUE;
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
+	static void parseRA3TurretVisionRule(INI* ini, void *instance, void *store, const void* userData);
 
 	TurretAIData();
 	static void buildFieldParse(MultiIniFieldParse& p);

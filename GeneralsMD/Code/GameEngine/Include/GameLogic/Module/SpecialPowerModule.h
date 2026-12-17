@@ -122,6 +122,8 @@ public:
 	Bool				m_ra3IdleWhenStarting = FALSE;
 	/// OpenCNC (Uprising RU1-12, Grinder): SpecialPower DisabledTypesToIgnore="TEMPORARILY_BUSY"
 	Bool				m_ra3IgnoreTemporarilyBusy = FALSE;
+	Int					m_ra3MaxAircraftToRecall = 0;	///< RecallUnitsSpecialPower MaxAircraftToRecall (0 = unlimited)
+	Bool				m_ra3PlayReturnVoice = FALSE;	///< RecallUnitsSpecialPower PlayReturnVoiceFromRecalledUnit
 };
 
 //-------------------------------------------------------------------------------------------------

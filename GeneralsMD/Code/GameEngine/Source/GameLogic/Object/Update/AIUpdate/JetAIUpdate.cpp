@@ -2840,6 +2840,7 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 	m_takeoffDistForMaxLift = 0.0f;
 	m_minHeight = 0.0f;
 	m_parkingOffset = 0.0f;
+	m_ra3ParkingOffset = 0.0f;
 	m_sneakyOffsetWhenAttacking = 0.0f;
 	m_takeoffPause = 0;
 	m_attackingLoco = LOCOMOTORSET_NORMAL;
@@ -2871,6 +2872,7 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 		{ "TakeoffPause",									INI::parseDurationUnsignedInt, nullptr, offsetof( JetAIUpdateModuleData, m_takeoffPause ) },
 		{ "MinHeight",										INI::parseReal, nullptr, offsetof( JetAIUpdateModuleData, m_minHeight ) },
 		{ "ParkingOffset",								INI::parseReal, nullptr, offsetof( JetAIUpdateModuleData, m_parkingOffset ) },
+		{ "RA3ParkingOffset",							INI::parseReal, nullptr, offsetof( JetAIUpdateModuleData, m_ra3ParkingOffset ) },
 		{ "SneakyOffsetWhenAttacking",		INI::parseReal, nullptr, offsetof( JetAIUpdateModuleData, m_sneakyOffsetWhenAttacking ) },
 		{ "AttackLocomotorType",					INI::parseIndexList, TheLocomotorSetNames, offsetof( JetAIUpdateModuleData, m_attackingLoco ) },
 		{ "AttackLocomotorPersistTime",		INI::parseDurationUnsignedInt, nullptr, offsetof( JetAIUpdateModuleData, m_attackLocoPersistTime ) },
@@ -2894,6 +2896,18 @@ JetAIUpdateModuleData::JetAIUpdateModuleData()
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+
+//-------------------------------------------------------------------------------------------------
+Real JetAIUpdate::friend_getParkingOffset() const
+{
+	const JetAIUpdateModuleData *d = getJetAIUpdateModuleData();
+	if (d->m_ra3ParkingOffset != 0.0f && Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
+	{
+		return d->m_ra3ParkingOffset;
+	}
+	return d->m_parkingOffset;
+}
 
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* JetAIUpdate::makeStateMachine()

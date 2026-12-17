@@ -5871,6 +5871,7 @@ static void reportUnits()
 
 namespace { float s_skipMoveMinDistance = 10.0f; float s_formationMoveClusterRange = 200.0f; }	// (rules 4, F2) importGameData: UnitAISettings' SkipMoveMinDistance
 namespace { float s_dupIgnoreAI = 20.0f; float s_dupIgnoreHuman = 5.0f; float s_dupConsiderHuman = 100.0f; }	// (S-B) the Duplicate distances
+namespace { float s_scatterDistance = 35.0f; int s_attackMovementPersistFrames = 0; }
 
 void RA3Game::importGameData()
 {
@@ -5986,6 +5987,8 @@ void RA3Game::importGameData()
 		s_dupIgnoreAI = gd.unitAI.aiIgnoreDuplicateMoveCommandDistance;	// (S-B = SM-04 W-3a)
 		s_dupIgnoreHuman = gd.unitAI.humanIgnoreDuplicateMoveCommandDistance;
 		s_dupConsiderHuman = gd.unitAI.considerHumanDuplicateMoveCommandDistance;
+		s_scatterDistance = gd.unitAI.scatterDistance;
+		s_attackMovementPersistFrames = gd.unitAI.attackMovementPersistFrames;
 	}
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
@@ -7801,6 +7804,16 @@ float RA3Game::skipMoveMinDistance()
 float RA3Game::formationMoveClusterRange()
 {
 	return s_formationMoveClusterRange;
+}
+
+float RA3Game::scatterDistance()
+{
+	return s_scatterDistance;
+}
+
+int RA3Game::attackMovementPersistFrames()
+{
+	return s_attackMovementPersistFrames;
 }
 
 // (S-B = SM-04 W-3a) see RA3Game.h

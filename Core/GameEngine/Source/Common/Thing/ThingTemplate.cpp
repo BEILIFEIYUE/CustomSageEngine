@@ -318,6 +318,8 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3MaxSimultaneousOfType",	INI::parseUnsignedInt,				nullptr, offsetof( ThingTemplate, m_ra3MaxSimultaneousOfType ) },	// (XSD fixes package 1, M-01)
 	{ "RA3RefundValue",			INI::parseUnsignedInt,					nullptr, offsetof( ThingTemplate, m_ra3RefundValue ) },	// (XSD fixes package 1, M-08)
 	{ "RA3VisionScanMultiplier",	INI::parseReal,						nullptr, offsetof( ThingTemplate, m_ra3VisionScanMultiplier ) },	// (S-D, SM-10 (a))
+	{ "RA3UnitCategory",			INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3UnitCategory ) },
+	{ "RA3WeaponCategory",			INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3WeaponCategory ) },
 	{ "RA3ExperienceLevels",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3ExperienceLevels ) },	// (rules 4, E109 11-30, XP-1)
 	{ "RA3JustBuiltTime",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3JustBuiltTime ) },	// (rules 4, E148 12-04, GOA-1)
 	{ "RA3StartExperience",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3StartExperience ) },	// (rules 4, E151 12-05, XP-4)
@@ -1201,6 +1203,8 @@ ThingTemplate::ThingTemplate() :
 	m_ra3MaxSimultaneousOfType = 0;	// (XSD fixes package 1, M-01) none given
 	m_ra3RefundValue = 0;	// (XSD fixes package 1, M-08) none given
 	m_ra3VisionScanMultiplier = 1.0f;	// (S-D, SM-10 (a)) none given
+	m_ra3UnitCategory = -1;
+	m_ra3WeaponCategory = -1;
 	m_ra3ExperienceLevels = 0;	// (rules 4, E109 11-30, XP-1) none given: no limit
 	m_ra3JustBuiltTime = 0.0f;	// (rules 4, E148 12-04, GOA-1) none given
 	m_ra3StartExperience = 0;	// (rules 4, E151 12-05, XP-4) none given

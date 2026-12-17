@@ -198,9 +198,29 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		{ "RA3NoTargetChooser",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3NoChooser ) },	// (rules 4 in use, E267 12-16, AIM_HELD_SLOT)
 		{ "RA3WeaponSetActiveWhenDisabled",	AIUpdateModuleData::parseRA3WeaponSetActive,	nullptr, 0 },	// (Uprising RU1-13)
 		{ "RA3DefaultLocomotorSet",	INI::parseInt,	nullptr, offsetof( AIUpdateModuleData, m_ra3DefaultLocomotorSet ) },
+		{ "RA3CanChaseAttack",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3CanChaseAttack ) },
+		{ "RA3CheckVisionRange",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3CheckVisionRange ) },
+		{ "RA3CanOnlyAttackTargetsInFront",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3CanOnlyAttackTargetsInFront ) },
+		{ "RA3ComboLocoAttackDistance",	INI::parseReal,	nullptr, offsetof( AIUpdateModuleData, m_ra3ComboLocoAttackDistance ) },
+		{ "RA3StopChaseDistance",	INI::parseReal,	nullptr, offsetof( AIUpdateModuleData, m_ra3StopChaseDistance ) },
+		{ "RA3TargetingCompare",	INI::parseQuotedAsciiString,	nullptr, offsetof( AIUpdateModuleData, m_ra3CompareList ) },
+		{ "RA3ObjectVisionRule",	AIUpdateModuleData::parseRA3VisionRule,	nullptr, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void AIUpdateModuleData::parseRA3VisionRule(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	AIUpdateModuleData *self = static_cast<AIUpdateModuleData *>(instance);
+	const char *multTok = ini->getNextTokenOrNull();
+	if (multTok == nullptr)
+		return;
+	RA3VisionRangeRule rule;
+	rule.mult = (Real)atof(multTok);
+	rule.filter.parse(ini);
+	self->m_ra3VisionRules.push_back(rule);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2689,6 +2709,29 @@ UpdateSleepTime AIUpdateInterface::update()
 				left = (ENGAGED_TIMEOUT >> 1) + 1;
 			if (left < (UnsignedInt)subMachineSleep)
 				subMachineSleep = UPDATE_SLEEP(left);
+		}
+	}
+	if (m_ra3MovingPersistUntil != 0)
+	{
+		const UnsignedInt nowMv = TheGameLogic->getFrame();
+		Object *meMv = getObject();
+		if (meMv != nullptr && meMv->getDrawable() != nullptr && meMv->getDrawable()->getModelConditionFlags().test(MODELCONDITION_MOVING))
+		{
+			if (nowMv >= m_ra3MovingPersistUntil)
+			{
+				meMv->clearModelConditionState(MODELCONDITION_MOVING);
+				m_ra3MovingPersistUntil = 0;
+			}
+			else
+			{
+				const UnsignedInt left = m_ra3MovingPersistUntil - nowMv;
+				if (left < (UnsignedInt)subMachineSleep)
+					subMachineSleep = UPDATE_SLEEP(left);
+			}
+		}
+		else
+		{
+			m_ra3MovingPersistUntil = 0;
 		}
 	}
 
@@ -9764,6 +9807,50 @@ void AIUpdateInterface::ra3ScanFreezeEdge()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3CanChaseAttack() const
+{
+	return getAIUpdateModuleData()->m_ra3CanChaseAttack;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real AIUpdateInterface::ra3VisionMultiplierFor( const Object *candidate ) const
+{
+	const AIUpdateModuleData *d = getAIUpdateModuleData();
+	if ( d == nullptr || candidate == nullptr || d->m_ra3VisionRules.empty() )
+		return 1.0f;
+	for ( const AIUpdateModuleData::RA3VisionRangeRule &r : d->m_ra3VisionRules )
+		if ( !r.filter.isSet() || r.filter.matches( candidate, getObject() ) )
+			return r.mult;
+	return 1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3ClearMovingModelCondition()
+{
+	Object *obj = getObject();
+	if ( obj == nullptr )
+		return;
+	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	if ( !( aiFsmOld != nullptr && aiFsmOld[0] == '1' ) && Pathfinder::ra3Rules4Game() )
+	{
+		const Int persist15 = RA3Game::attackMovementPersistFrames();
+		const Bool attacking = obj->testStatus( OBJECT_STATUS_IS_ATTACKING ) ||
+			( obj->getDrawable() != nullptr && obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_ATTACKING ) );
+		if ( persist15 > 0 && attacking && obj->getDrawable() != nullptr &&
+			obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_MOVING ) )
+		{
+			const UnsignedInt scale = LOGICFRAMES_PER_SECOND > 15 ? (UnsignedInt)( LOGICFRAMES_PER_SECOND / 15 ) : 1u;
+			const UnsignedInt until = TheGameLogic->getFrame() + (UnsignedInt)persist15 * scale;
+			if ( m_ra3MovingPersistUntil == 0 )
+				m_ra3MovingPersistUntil = until;
+			return;
+		}
+	}
+	m_ra3MovingPersistUntil = 0;
+	obj->clearModelConditionState( MODELCONDITION_MOVING );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (rules 4, S-C3; R34-07, E1: 7FE4C0) whether the owner may pick targets itself: CanPickDynamicTargetType's bit 0x2
 	(ATTACK_MOVE) while it moves attacking (the owner's +0xB0 bit 25: STAND-IN, our attack move AI_ATTACK_MOVE_TO; r36),
 	its bit 0x4 (AGGRESSIVE_STANCE) on that stance, else CanPickDynamicTargets. Only for an object without a turret: one
@@ -9831,6 +9918,45 @@ private:
 	const Object *m_owner;
 };
 
+class PartitionFilterRA3ChooserGate : public PartitionFilter
+{
+public:
+	PartitionFilterRA3ChooserGate( const Object *owner, Real baseVision, Bool checkVisionRules, Bool frontOnly, PartitionFilter *inner )
+		: m_owner( owner ), m_baseVision( baseVision ), m_checkVisionRules( checkVisionRules ), m_frontOnly( frontOnly ), m_inner( inner ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		if ( m_inner != nullptr && !m_inner->allow( other ) )
+			return FALSE;
+		if ( m_frontOnly )
+		{
+			const Coord3D *dir = m_owner->getUnitDirectionVector2D();
+			const Real dx = other->getPosition()->x - m_owner->getPosition()->x;
+			const Real dy = other->getPosition()->y - m_owner->getPosition()->y;
+			if ( dx * dir->x + dy * dir->y < 0.0f )
+				return FALSE;
+		}
+		if ( m_checkVisionRules )
+		{
+			const AIUpdateInterface *ai = m_owner->getAI();
+			const Real mult = ai != nullptr ? ai->ra3VisionMultiplierFor( other ) : 1.0f;
+			const Real maxDist = m_baseVision * mult;
+			const Real distSq = ThePartitionManager->getDistanceSquared( m_owner, other, FROM_BOUNDINGSPHERE_2D );
+			if ( distSq > maxDist * maxDist )
+				return FALSE;
+		}
+		return TRUE;
+	}
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterRA3ChooserGate"; }
+#endif
+private:
+	const Object *m_owner;
+	Real m_baseVision;
+	Bool m_checkVisionRules;
+	Bool m_frontOnly;
+	PartitionFilter *m_inner;
+};
+
 Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius, PartitionFilter *ra3Filter )
 {
 	Object *obj = getObject();
@@ -9839,7 +9965,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	if (obj->isEffectivelyDead())
 		return nullptr;
 
-	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY)) {
+	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY) && !m_ra3ActiveTurretAllowInAbility) {
 		return nullptr;  // we are doing a special ability.  Shouldn't auto-acquire a target at this time.  jba.
 	}
 
@@ -9938,8 +10064,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 
 	// Use Guard Outer, which typically corresponds to the total range
 	// (OpenCNC, rules 4, r27 D D4-1 (b): the caller's radius for Red Alert 3's second scan, RA3FsmTable.cpp guardVictim)
+	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	const Bool rauChooserNew = Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
+	const Real baseVision = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+	const Real tplMult = rauChooserNew ? obj->getTemplate()->getRA3VisionScanMultiplier() : 1.0f;
 	Real rangeToFindWithin = ra3ScanRadius > 0.0f ? ra3ScanRadius
-		: TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+		: (baseVision * (tplMult > 1.0f ? tplMult : 1.0f));
 
 	if (rangeToFindWithin <= 0.0f)
 		return nullptr;
@@ -9996,7 +10126,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	// (OpenCNC, Red Alert 3: by the stance, for every player's units: only HOLD_POSITION stays within its range;
 	// GUARD and AGGRESSIVE go after what they see: setRA3Stance)
 	// (OpenCNC, rules 4, r27 D D4-1 (b): not with the second scan's radius: 80E700 tests no weapon range)
-	if (TheGlobalData->m_ra3Only ? (calledByAI && m_ra3Stance == RA3_STANCE_HOLD_POSITION && ra3ScanRadius <= 0.0f)
+	if (TheGlobalData->m_ra3Only ? (calledByAI && m_ra3Stance == RA3_STANCE_HOLD_POSITION && ra3ScanRadius <= 0.0f && !(rauChooserNew && d->m_ra3CheckVisionRange))
 			: (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN))
 	{
 		flags |= AI::WITHIN_ATTACK_RANGE;
@@ -10026,7 +10156,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		if (arcs)
 			ra3Filter = &ra3ArcAny;
 	}
-	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), ra3Filter);
+	const Bool useVisionRules = rauChooserNew && m_ra3ActiveScanTurret == nullptr && !d->m_ra3VisionRules.empty() &&
+		(ra3ScanRadius > 0.0f || tplMult > 1.0f);
+	const Bool frontOnly = rauChooserNew && m_ra3ActiveScanTurret == nullptr && d->m_ra3CanOnlyAttackTargetsInFront;
+	PartitionFilterRA3ChooserGate ra3ChooserGate(obj, baseVision, useVisionRules, frontOnly, ra3Filter);
+	PartitionFilter *finalFilter = (useVisionRules || frontOnly) ? &ra3ChooserGate : ra3Filter;
+	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), finalFilter);
 
 /*
 DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %s finds %s %08lx",
@@ -10932,6 +11067,18 @@ Bool AIUpdateInterface::hasLocomotorForSurface(LocomotorSurfaceType surfaceType)
 		return TRUE;
 	else
 		return FALSE;
+}
+
+// ------------------------------------------------------------------------------------------------
+Real AIUpdateInterface::ra3LocomotorSetCirclingRadius(LocomotorSetType set) const
+{
+	const AIUpdateModuleData *d = getAIUpdateModuleData();
+	if (d == nullptr)
+		return 0.0f;
+	const LocomotorTemplateVector *vec = d->findLocomotorTemplateVector(set);
+	if (vec != nullptr && !vec->empty() && (*vec)[0] != nullptr)
+		return (*vec)[0]->getCirclingRadius();
+	return 0.0f;
 }
 
 // ------------------------------------------------------------------------------------------------

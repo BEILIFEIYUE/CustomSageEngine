@@ -135,6 +135,8 @@ static void ra3ParseFilter( INI *ini, void *, void *store, const void * )
 		{ "RA3AreaModifierFilter",		ra3ParseFilter,									nullptr, offsetof( SpecialPowerModuleData, m_ra3AreaModifierFilter ) },
 		{ "RA3IgnoreTemporarilyBusy",	INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3IgnoreTemporarilyBusy ) },
 		{ "RA3IdleWhenStartingPower",	INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3IdleWhenStarting ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
+		{ "RA3MaxAircraftToRecall",		INI::parseInt,									nullptr, offsetof( SpecialPowerModuleData, m_ra3MaxAircraftToRecall ) },
+		{ "RA3PlayReturnVoice",			INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3PlayReturnVoice ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -773,17 +775,51 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	if (getSpecialPowerModuleData()->m_ra3RecallUnits)
 		if (Player *player = getObject()->getControllingPlayer())
 		{
-			struct Recall
+			const SpecialPowerModuleData *recallData = getSpecialPowerModuleData();
+			const Bool fsmNew = Pathfinder::ra3Rules4Game() &&
+				!(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1');
+			struct RecallCtx
 			{
-				static void each(Object *obj, void *airfield)
+				const Object *airfield;
+				Int maxCount;
+				Int recalled;
+				Object *firstRecalled;
+				static void each(Object *obj, void *userData)
 				{
-					if (obj->getProducerID() == static_cast<const Object *>(airfield)->getID() && !obj->isEffectivelyDead())
+					RecallCtx *ctx = static_cast<RecallCtx *>(userData);
+					if (ctx->maxCount > 0 && ctx->recalled >= ctx->maxCount)
+						return;
+					if (obj->getProducerID() == ctx->airfield->getID() && !obj->isEffectivelyDead())
 						if (AIUpdateInterface *ai = obj->getAI())
 							if (JetAIUpdate *jet = ai->getJetAIUpdate())
-								jet->ra3ReturnToBase();
+								if (!jet->ra3ParkedAtAirfield())
+								{
+									jet->ra3ReturnToBase();
+									++ctx->recalled;
+									if (ctx->firstRecalled == nullptr)
+										ctx->firstRecalled = obj;
+								}
 				}
 			};
-			player->iterateObjects(Recall::each, getObject());
+			RecallCtx ctx = {
+				getObject(),
+				fsmNew ? recallData->m_ra3MaxAircraftToRecall : 0,
+				0,
+				nullptr
+			};
+			player->iterateObjects(RecallCtx::each, &ctx);
+			if (fsmNew && recallData->m_ra3PlayReturnVoice && ctx.firstRecalled != nullptr)
+			{
+				const AudioEventRTS *voice = ctx.firstRecalled->getTemplate()->getVoiceEnter();
+				if (voice == nullptr || voice->getEventName().isEmpty())
+					voice = ctx.firstRecalled->getTemplate()->getVoiceMove();
+				if (voice != nullptr && voice->getEventName().isNotEmpty())
+				{
+					AudioEventRTS ev = *voice;
+					ev.setObjectID(ctx.firstRecalled->getID());
+					TheAudio->addAudioEvent(&ev);
+				}
+			}
 		}
 
 	createViewObject(location);

@@ -514,11 +514,27 @@ void TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3TurretVisionMultiplier",	INI::parseReal,	nullptr, offsetof( TurretAIData, m_ra3VisionMult ) },
 		{ "RA3TurretIdleScanDelay",	INI::parseReal,	nullptr, offsetof( TurretAIData, m_ra3ScanDelay ) },
 		{ "RA3ActiveWhenPerformingSpecialAbility",	INI::parseBool,	nullptr, offsetof( TurretAIData, m_ra3ActiveInAbility ) },
+		{ "RA3TurretCheckVisionRange",	INI::parseBool,	nullptr, offsetof( TurretAIData, m_ra3CheckVisionRange ) },
+		{ "RA3TurretTargetingCompare",	INI::parseQuotedAsciiString,	nullptr, offsetof( TurretAIData, m_ra3CompareList ) },
+		{ "RA3TurretVisionRule",	TurretAIData::parseRA3TurretVisionRule,	nullptr, 0 },
 		{ "RA3ForceRotateObjectToMaintainFiringArc",	INI::parseBool,	nullptr, offsetof( TurretAIData, m_ra3ForceRotateHull ) },	// OpenCNC (Uprising RU1-13)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
 
+}
+
+//----------------------------------------------------------------------------------------------------------
+void TurretAIData::parseRA3TurretVisionRule(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	TurretAIData *self = static_cast<TurretAIData *>(instance);
+	const char *multTok = ini->getNextTokenOrNull();
+	if (multTok == nullptr)
+		return;
+	RA3TurretVisionRule rule;
+	rule.mult = (Real)atof(multTok);
+	rule.filter.parse(ini);
+	self->m_ra3VisionRules.push_back(rule);
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -890,7 +906,21 @@ Bool TurretAI::ra3AssignedInReach(const Object *victim) const
 	const Object *owner = getOwner();
 	if (owner == nullptr || victim == nullptr)
 		return FALSE;
-	const Real mult = m_data->m_ra3VisionMult > 1.0f ? m_data->m_ra3VisionMult : 1.0f;
+	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	const Bool rulesNew = !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
+	Real mult = m_data->m_ra3VisionMult > 1.0f ? m_data->m_ra3VisionMult : 1.0f;
+	if (rulesNew && !m_data->m_ra3VisionRules.empty())
+	{
+		mult = 1.0f;
+		for (const TurretAIData::RA3TurretVisionRule &r : m_data->m_ra3VisionRules)
+		{
+			if (!r.filter.isSet() || r.filter.matches(victim, owner))
+			{
+				mult = r.mult;
+				break;
+			}
+		}
+	}
 	const Real reach = owner->getVisionRange() * mult + owner->getGeometryInfo().getBoundingCircleRadius()
 		+ victim->getGeometryInfo().getBoundingCircleRadius();
 	const Real dx = victim->getPosition()->x - owner->getPosition()->x, dy = victim->getPosition()->y - owner->getPosition()->y;
@@ -1040,9 +1070,20 @@ UnsignedInt TurretAI::ra3TargetStep(UnsignedInt now)
 		}
 		if (!keep && !barred && ai != nullptr && range > 0.0f && ra3TakesTarget())
 		{
+			const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+			const Bool rulesNew = !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
+			Real scanRange = range;
+			if (rulesNew && m_data->m_ra3CheckVisionRange)
+			{
+				const Real vis = owner->getVisionRange() * (m_data->m_ra3VisionMult > 1.0f ? m_data->m_ra3VisionMult : 1.0f);
+				if (vis > scanRange)
+					scanRange = vis;
+			}
 			PartitionFilterRA3OwnTurretArc arc( this );
-			Object *enemy = ai->getNextMoodTarget( FALSE, FALSE, range, &arc );
-			if (enemy != nullptr && !enemy->isEffectivelyDead() && reaches( enemy ))
+			ai->ra3SetActiveTurretScan( this, rulesNew && m_data->m_ra3ActiveInAbility, rulesNew ? m_data->m_ra3CompareList.str() : nullptr );
+			Object *enemy = ai->getNextMoodTarget( FALSE, FALSE, scanRange, &arc );
+			ai->ra3SetActiveTurretScan( nullptr, FALSE, nullptr );
+			if (enemy != nullptr && !enemy->isEffectivelyDead() && (reaches( enemy ) || (rulesNew && m_data->m_ra3CheckVisionRange)))
 			{
 				m_ra3OwnSet = TRUE;
 				setTurretTargetObject( enemy, FALSE );

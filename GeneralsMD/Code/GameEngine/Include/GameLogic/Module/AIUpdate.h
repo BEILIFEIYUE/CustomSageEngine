@@ -34,6 +34,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
 #include "GameLogic/RA3Push.h"	// OpenCNC (rules 4, M3)
+#include "GameLogic/WeaponEffect.h"
 
 class AIGroup;
 class AIStateMachine;
@@ -228,6 +229,18 @@ public:
 	/// RA3RotateToTargetWhenAiming: its own target chooser's RotateToTargetWhenAiming (the XSD's default false; the Riptide's true)
 	Bool                            m_ra3RotateToTarget;
 	Bool                            m_ra3NoChooser;	///< (E267 12-16, AIM_HELD_SLOT: R52A-24) RA3NoTargetChooser: its AI module has no UnitAITargetChooserData
+	Bool                            m_ra3CanChaseAttack = TRUE;	///< UnitAITargetChooserData/@CanChaseAttack (+32, 0x0080DB80 / EP1 0x0081BC20)
+	Bool                            m_ra3CheckVisionRange = FALSE;	///< UnitAITargetChooserData/@CheckVisionRange (+28, 0x007FE5D0)
+	Bool                            m_ra3CanOnlyAttackTargetsInFront = FALSE;	///< UnitAITargetChooserData/@CanOnlyAttackTargetsInFront (+33, 0x007FE650)
+	Real                            m_ra3ComboLocoAttackDistance = 80.0f;	///< AIUpdateModuleData/@ComboLocoAttackDistance (+48)
+	Real                            m_ra3StopChaseDistance = 500.0f;	///< AIUpdateModuleData/@StopChaseDistance
+	AsciiString                     m_ra3CompareList;	///< UnitAITargetChooserData/@TargetingCompareList (0x007FE3F0)
+	struct RA3VisionRangeRule
+	{
+		Real mult = 1.0f;
+		WeaponObjectFilter filter;
+	};
+	std::vector<RA3VisionRangeRule> m_ra3VisionRules;	///< UnitAITargetChooserData/<ObjectVisionRange> (0x0080E700)
 	/// OpenCNC (Uprising RU1-13, 0x00757BA0): WeaponSetUpdate ActiveWhenDisabledBy mask (default HELD; Grinder TEMPORARILY_BUSY HELD)
 	DisabledMaskType                m_ra3WeaponSetActiveMask;
 	Bool                            m_ra3WeaponSetActiveWhileBusy = FALSE;
@@ -249,6 +262,7 @@ public:
 	static void buildFieldParse(MultiIniFieldParse& p);
 	static void parseLocomotorSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseRA3WeaponSetActive( INI* ini, void *instance, void *store, const void* /*userData*/ );
+	static void parseRA3VisionRule( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 private:
 	static void parseTurret( INI* ini, void *instance, void *store, const void* /*userData*/ );
@@ -651,6 +665,7 @@ public:
 	// OpenCNC (Red Alert 3, R5.9): whether that locomotor set has one for where it is (air, or the water or the ground
 	// under it): a Sea-wing lands on the sea only. A set it does not have: TRUE (nothing changes)
 	Bool ra3LocomotorSetWorksHere(LocomotorSetType set) const;
+	Real ra3LocomotorSetCirclingRadius(LocomotorSetType set) const;
 	/// OpenCNC (rules 4, LC-3; r42_result_C one-Q1-3: 7EE570 / 7EE650 / 7EE5B0, E2 + E1) an aim state's enter: the set the
 	/// AI has kept and ATTACKING taken (none kept, LOCOMOTORSET_INVALID: it has none, it may not (LC-2), or not rules 4 /
 	/// GGC_RA3_ATTACKSET_AIM_OLD=1); its exit: the kept one back
@@ -695,6 +710,26 @@ public:
 	/// OpenCNC (rules 4, E103 11-30, AP1-7; R42A-9: 7D9F10 / 837E90, E1) the freeze noted now (ra3ScanFrozen, no scan): at each
 	/// AI update that runs and at status 25's edges (an ability's order and end). GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: nothing
 	void ra3ScanFreezeEdge();
+	Bool ra3CanChaseAttack() const;
+	Bool ra3CheckVisionRange() const { return getAIUpdateModuleData()->m_ra3CheckVisionRange; }
+	Bool ra3CanOnlyAttackTargetsInFront() const { return getAIUpdateModuleData()->m_ra3CanOnlyAttackTargetsInFront; }
+	Real getRA3ComboLocoAttackDistance() const { return getAIUpdateModuleData()->m_ra3ComboLocoAttackDistance; }
+	const AsciiString &getRA3CompareList() const { return getAIUpdateModuleData()->m_ra3CompareList; }
+	Real ra3VisionMultiplierFor( const Object *candidate ) const;
+	void ra3SetActiveTurretScan( const TurretAI *tur, Bool allowInAbility, const char *compareList )
+	{
+		m_ra3ActiveScanTurret = tur;
+		m_ra3ActiveTurretAllowInAbility = allowInAbility;
+		m_ra3ActiveTurretCompareList = compareList ? compareList : "";
+	}
+	const TurretAI *ra3ActiveScanTurret() const { return m_ra3ActiveScanTurret; }
+	const char *ra3ActiveCompareList() const
+	{
+		if ( m_ra3ActiveScanTurret != nullptr && !m_ra3ActiveTurretCompareList.isEmpty() )
+			return m_ra3ActiveTurretCompareList.str();
+		return getAIUpdateModuleData()->m_ra3CompareList.str();
+	}
+	void ra3ClearMovingModelCondition();	///< EP1 0x00811000: AttackMovementPersistFrames persistence on MODELCONDITION_MOVING
 
 	// This function will return a combination of MoodMatrixParameter flags.
 	UnsignedInt getMoodMatrixValue() const;
@@ -1397,6 +1432,10 @@ private:
 	};
 	RA3OrderClear m_ra3Oc;
 	UnsignedInt         m_ra3EngagedUntil = 0;      ///< (rules 4, E201 12-07, 8b-2 ENGAGED_MC: AI +0x270) ENGAGED's timer (saved, version 13)
+	UnsignedInt         m_ra3MovingPersistUntil = 0; ///< (EP1 0x00811000) AttackMovementPersistFrames timer for MODELCONDITION_MOVING
+	const TurretAI     *m_ra3ActiveScanTurret = nullptr;
+	Bool                m_ra3ActiveTurretAllowInAbility = FALSE;
+	AsciiString         m_ra3ActiveTurretCompareList;
 	UnsignedInt			m_ra3BusyClipUntil = 0;	///< (rules 4, E103 AP2-4) see ra3NoteClipBusy (0: none; not saved, not in the CRC)
 	Int				m_ra3BusyClipSlot = -1;	///< (rules 4, E103 AP2-4) its weapon's slot
 	// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) what this frame's AI update left to the fire round (ra3RunFireRound): written in phase 0,

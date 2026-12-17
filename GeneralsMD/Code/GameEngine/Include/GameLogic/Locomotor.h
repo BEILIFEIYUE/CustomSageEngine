@@ -196,6 +196,7 @@ public:
 	Bool getRA3UseTerrainSmoothing() const { return m_ra3UseTerrainSmoothing; }	///< (E194 12-07, PT7-1) the client's pose
 	Real getRA3WalkDistance() const { return m_ra3WalkDistance; }
 	Real getRA3CirclingRadius() const { return m_ra3CirclingRadius; }
+	Real getCirclingRadius() const { return m_circlingRadius != 0.0f ? m_circlingRadius : m_ra3CirclingRadius; }
 	Real getRA3AeleronCorrectionDegree() const { return m_ra3AeleronCorrectionDegree; }
 	Real getRA3AeleronCorrectionRate() const { return m_ra3AeleronCorrectionRate; }
 	Bool getRA3DontNegateDecelPitch() const { return m_ra3DontNegateDecelPitch; }

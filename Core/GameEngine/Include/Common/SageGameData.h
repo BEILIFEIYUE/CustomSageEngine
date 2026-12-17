@@ -84,6 +84,8 @@ struct GameDataIni
 		float aiIgnoreDuplicateMoveCommandDistance = 20;      ///< (SDK default 20)
 		float humanIgnoreDuplicateMoveCommandDistance = 5;    ///< (SDK default 5; Red Alert 3's data 2.0)
 		float considerHumanDuplicateMoveCommandDistance = 100; ///< (SDK default 100)
+		float scatterDistance = 35.0f;                         ///< (EP1 0x0083C7F0 +136, SDK default 35.0)
+		int attackMovementPersistFrames = 0;                   ///< (EP1 0x00811000 +140, EP1 default 2)
 	} unitAI;
 	std::vector<std::string> startingBuildings;   ///< GameObjects the factions start with
 	/// (R6.7) the secret protocols: every PlayerTech as a "Science" block (named RA3_<PlayerTech>, the ones it needs first),

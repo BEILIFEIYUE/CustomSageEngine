@@ -705,6 +705,10 @@ void ModuleFactory::init()
 	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's SlaughterHordeContain with the EngineerContain (RA3EngineerContain.h); last,
 	// so that the others' name keys stay
 	addModule( RA3SlaughterContain );
+	// OpenCNC (rules 4, RAU AI/FSM audit P2): appended last so all earlier module NameKeyTypes remain unchanged
+	addModule( RA3AnimalAIUpdate );
+	addModule( RA3RunOffMapBehavior );
+	addModule( RA3SetLocomotorSpeedUpdate );
 
 }
 
