@@ -552,9 +552,43 @@ int gObject(lua_State *L)
 		setBool(L, "canReverse", loco && loco->ra3CanReverseMove());
 		setBool(L, "reversing", ai->isRA3ReverseMove() != FALSE);
 	}
+	const Bool transformed = RA3WeaponStatuses::isOn(o, "TRANSFORMATION_TOGGLE_STATE");
+	setBool(L, "transformed", transformed != FALSE);
+	RA3UIData::ObjectHelp objHelp;
+	const bool hasObjHelp = RA3UIData::objectHelp(o->getTemplate()->getName().str(), objHelp);
 	AsciiString shown;
 	shown.translate(o->getTemplate()->getDisplayName());
+	if (transformed && hasObjHelp && !objHelp.displayNameTransformed.empty() && TheGameText)
+	{
+		Bool exists = FALSE;
+		const UnicodeString u = TheGameText->fetch(objHelp.displayNameTransformed.c_str(), &exists);
+		if (exists)
+			shown.translate(u);
+	}
 	setString(L, "displayName", shown.str());
+	{
+		const std::string &img = (transformed && hasObjHelp && !objHelp.buttonImageTransformed.empty())
+			? objHelp.buttonImageTransformed : std::string(o->getTemplate()->getRA3ButtonImage().str());
+		if (!img.empty())
+			setString(L, "image", img.c_str());
+		const std::string &port = (transformed && hasObjHelp && !objHelp.selectPortraitTransformed.empty())
+			? objHelp.selectPortraitTransformed : std::string(o->getTemplate()->getRA3Portrait().str());
+		if (!port.empty())
+			setString(L, "portrait", port.c_str());
+		if (hasObjHelp)
+		{
+			const std::string &td = (transformed && !objHelp.typeDescriptionTransformed.empty())
+				? objHelp.typeDescriptionTransformed : objHelp.typeDescription;
+			if (!td.empty())
+				setString(L, "typeDescription", td.c_str());
+			const std::string &desc = (transformed && !objHelp.descriptionTransformed.empty())
+				? objHelp.descriptionTransformed : objHelp.description;
+			if (!desc.empty())
+				setString(L, "description", desc.c_str());
+			if (!objHelp.unitTypeIcon.empty())
+				setString(L, "unitTypeIcon", objHelp.unitTypeIcon.c_str());
+		}
+	}
 	// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) the rows Red Alert 3 draws under its health bar,
 	// as the local player sees them ("bars": { kind ("production", "cargo", "ammoBar", "ammoPips"), queue, ratio, clip, left }:
 	// RA3UIData::overheadRows, 5282A0 / 528500 / 528680, E2); an ore node's ore left ("ore": { left, max }, money: the selection
@@ -825,22 +859,32 @@ int gCommands(lua_State *L)
 			if (!t->getRA3ButtonImage().isEmpty())
 				setString(L, "image", t->getRA3ButtonImage().str());
 		}
-		else if (b->getName().startsWith((std::string(Sage::nameTag()) + "CB_").c_str()))
+		else
 		{
-			// (an upgrade: its button's image, from its LogicCommand's button)
-			RA3UIData::Command rc;
-			if (RA3UIData::command(b->getName().str() + 6, rc) && !rc.states.empty() && !rc.states[0].image.empty())
-				setString(L, "image", rc.states[0].image.c_str());
-			// OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
-			// time (seconds)
-			if (!rc.states.empty())
+			const char *bn = b->getName().str();
+			const std::string tagCb = std::string(Sage::nameTag()) + "CB_";
+			const char *cbCmd = nullptr;
+			if (_strnicmp(bn, tagCb.c_str(), tagCb.size()) == 0)
+				cbCmd = bn + tagCb.size();
+			else if (_strnicmp(bn, "RA3CB_", 6) == 0 || _strnicmp(bn, "RAUCB_", 6) == 0)
+				cbCmd = bn + 6;
+			if (cbCmd)
 			{
-				setString(L, "title", rc.states[0].title.c_str());
-				setString(L, "description", rc.states[0].description.c_str());
-				setString(L, "typeDescription", rc.states[0].typeDescription.c_str());
+				// (an upgrade: its button's image, from its LogicCommand's button)
+				RA3UIData::Command rc;
+				if (RA3UIData::command(cbCmd, rc) && !rc.states.empty() && !rc.states[0].image.empty())
+					setString(L, "image", rc.states[0].image.c_str());
+				// OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
+				// time (seconds)
+				if (!rc.states.empty())
+				{
+					setString(L, "title", rc.states[0].title.c_str());
+					setString(L, "description", rc.states[0].description.c_str());
+					setString(L, "typeDescription", rc.states[0].typeDescription.c_str());
+				}
+				if (u && owner)
+					setNumber(L, "buildTime", u->calcTimeToBuild(owner) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
 			}
-			if (u && owner)
-				setNumber(L, "buildTime", u->calcTimeToBuild(owner) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
 		}
 		setInteger(L, "cost", cost);
 		setBool(L, "available", why == nullptr);
@@ -1010,6 +1054,52 @@ int gTemplate(lua_State *L)
 				setString(L, "typeDescription", help.typeDescription.c_str());
 			if (!help.description.empty())
 				setString(L, "description", help.description.c_str());
+			if (!help.displayNameTransformed.empty())
+			{
+				if (TheGameText)
+				{
+					Bool ex = FALSE;
+					const UnicodeString ut = TheGameText->fetch(help.displayNameTransformed.c_str(), &ex);
+					if (ex)
+					{
+						AsciiString tr;
+						tr.translate(ut);
+						setString(L, "displayNameTransformed", tr.str());
+					}
+					else
+						setString(L, "displayNameTransformed", help.displayNameTransformed.c_str());
+				}
+				else
+					setString(L, "displayNameTransformed", help.displayNameTransformed.c_str());
+			}
+			if (!help.typeDescriptionTransformed.empty())
+				setString(L, "typeDescriptionTransformed", help.typeDescriptionTransformed.c_str());
+			if (!help.descriptionTransformed.empty())
+				setString(L, "descriptionTransformed", help.descriptionTransformed.c_str());
+			if (!help.buttonImageTransformed.empty())
+				setString(L, "imageTransformed", help.buttonImageTransformed.c_str());
+			if (!help.selectPortraitTransformed.empty())
+				setString(L, "portraitTransformed", help.selectPortraitTransformed.c_str());
+			if (!help.unitTypeIcon.empty())
+				setString(L, "unitTypeIcon", help.unitTypeIcon.c_str());
+			if (!help.displayUpgrades.empty())
+			{
+				lua_createtable(L, static_cast<int>(help.displayUpgrades.size()), 0);
+				lua_Integer dn = 0;
+				for (const std::string &uname : help.displayUpgrades)
+				{
+					const std::string engine = Sage::definitionPrefix() + uname;
+					const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(engine.c_str()) : nullptr;
+					RA3UIData::UpgradeHelp uh;
+					lua_createtable(L, 0, 3);
+					setString(L, "name", engine.c_str());
+					if (RA3UIData::upgradeHelp(uname.c_str(), uh) && !uh.displayName.empty())
+						setString(L, "key", uh.displayName.c_str());
+					setBool(L, "met", me && u && me->hasUpgradeComplete(u));
+					lua_rawseti(L, -2, ++dn);
+				}
+				lua_setfield(L, -2, "displayUpgrades");
+			}
 			setInteger(L, "energy", help.energy);
 			lua_newtable(L);
 			lua_Integer n = 0;
@@ -3037,6 +3127,10 @@ int gTimers(lua_State *L)
 			setString(L, "power", t->getName().str());
 			if (!t->getRA3TimerImage().isEmpty())
 				setString(L, "image", t->getRA3TimerImage().str());
+			if (!t->getRA3DisplayName().isEmpty())
+				setString(L, "displayName", t->getRA3DisplayName().str());
+			if (!t->getRA3Description().isEmpty())
+				setString(L, "description", t->getRA3Description().str());
 			setNumber(L, "ready", sp->getPercentReady());
 			const UnsignedInt ready = sp->getReadyFrame();
 			const UnsignedInt left = ready > now ? ready - now : 0;
@@ -3245,7 +3339,7 @@ int gAbilities(lua_State *L)
 		return 1;
 	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(o->getTemplate()->getName().str()));
 	lua_Integer n = 0;
-	for (const RA3UIData::Command &c : RA3UIData::commandSet(o->getTemplate()->getName().str()))
+	for (const RA3UIData::Command &c : RA3UIData::commandSetByName(o->getCommandSetString().str(), o->getTemplate()->getName().str()))
 	{
 		lua_createtable(L, 0, 12);
 		setString(L, "command", c.name.c_str());
@@ -3716,7 +3810,7 @@ int gPowerMarkers(lua_State *L)
 		gMarkerPlayed = at.size();
 	for (; gMarkerPlayed < at.size(); ++gMarkerPlayed)
 		if (fx && TheRA3FXListPlayer)
-			TheRA3FXListPlayer(fx, &at[gMarkerPlayed], nullptr, nullptr, nullptr);
+			TheRA3FXListPlayer(fx, &at[gMarkerPlayed], nullptr, nullptr, nullptr, nullptr);
 	lua_pushinteger(L, static_cast<lua_Integer>(at.size()));
 	return 1;
 }
@@ -4862,7 +4956,18 @@ int cPower(lua_State *L)
 		Object *target = objectArg(L, 3);
 		if (!target)
 			return fail(L, "no such target");
-		RA3Commands::postPower(source, sp, nullptr, target, INVALID_ANGLE);
+		const ThingTemplate *tt = target->getTemplate();
+		const Bool isBridge = target->isKindOf(KINDOF_BRIDGE) ||
+			(tt && tt->hasRA3KindOf() && (tt->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit("BRIDGE")) ||
+										  tt->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit("BRIDGE_SEGMENT")) ||
+										  tt->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit("BRIDGE_ENDCAP"))));
+		if (sp->ra3TreatBridgesAsLocations() && isBridge)
+		{
+			const Coord3D at = *target->getPosition();
+			RA3Commands::postPower(source, sp, &at, nullptr, INVALID_ANGLE);
+		}
+		else
+			RA3Commands::postPower(source, sp, nullptr, target, INVALID_ANGLE);
 	}
 	else
 		RA3Commands::postPower(source, sp, nullptr, nullptr, INVALID_ANGLE);

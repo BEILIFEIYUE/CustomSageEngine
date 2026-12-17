@@ -1,0 +1,76 @@
+# rau_gigafortress (2026-12-16; RU1-15 / RU1-13 UnitUnpackUpdate + ForceRotateObjectToMaintainFiringArc,
+# E2: 0x752720, 0x76F5A0, 0x757760, 0x7574D0, 0x7F4650).
+# Uprising Phase 1B Giga-Fortress (JapanFortressShipEgg -> JapanFortressShip) verification on map_mp_2_feasel1_ep1:
+# 1. Nanocore unpacks on deep water into JapanFortressShip (UnitUnpackUpdate 20s = 300 frames, OVER_WATER, NO_ATTACK,
+#    IMMOBILE, pauses unpack while EMP-disabled and resumes cleanly);
+# 2. Sea-Fortress fires both main cannons (JapanFortressShipCannonWeapon) and missile pods (JapanFortressShipMissilePods
+#    and JapanFortressShipMissilePods_Aircraft);
+# 3. Transforms into flying Sky-Fortress (SpecialPower_JapanFortressShipTransformMode -> SET_SUPERSONIC) and fires
+#    God's Breath siege cannon (JapanFortressShipAirborneSeigeCannonWeapon -> JapanFortressShipSeigeCannonNode line).
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+
+faction: Japan Soviet
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: anchor at 2300 1500
+0: spawn egg me JapanFortressShipEgg at 2300 1500 facing 90 onwater
+0: spawn st1 enemy SovietAntiNavyShipTech1 at 2300 1740 facing 270 onwater
+0: spawn st_aft enemy SovietAntiNavyShipTech1 at 2300 1260 facing 90 onwater
+0: spawn ac1 enemy AlliedSupportAircraft at 2440 1690 facing 270
+0: spawn pp1 enemy SovietPowerPlant at 2820 1750 facing 270 onwater
+
+0: everyone stance HOLD_FIRE
+3: all stop
+4: st1 stop
+4: st_aft stop
+4: ac1 stop
+
+8: egg ability RA3_SpecialPower_UnpackReplaceSelf
+
+62: find gf JapanFortressShip at 2300 1500
+62: gf stance HOLD_FIRE
+63: report gf st1 ac1 pp1
+63: expect gf alive
+63: expect gf water
+63: expect gf status UNDER_CONSTRUCTION
+63: expect gf condition STRUCTURE_UNPACKING
+63: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf status NO_ATTACK
+63: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf status IMMOBILE
+# Egg replaces at frame ~10; UnpackTime=20s (300 frames) -> 310 without EMP; 25-frame EMP shifts completion to ~335
+70: gf disable EMP 25
+71: expect gf disabled EMP
+92: report gf
+92: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf constructed <= 21
+92: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf water
+325: report gf
+325: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf status UNDER_CONSTRUCTION
+345: report gf
+345: expect gf nostatus UNDER_CONSTRUCTION
+345: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf nostatus NO_ATTACK
+345: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf nostatus IMMOBILE
+345: expect gf weapon RA3_JapanFortressShipCannonWeapon
+345: ifr4new GGC_RAU_COMPAT_OLD expect gf weapon RA3_JapanFortressShipMissilePods
+
+# Sea-Fortress multi-turret simultaneous all-quadrant surface + aft + anti-air attack without hull rotation
+391: gf stance AGGRESSIVE
+392: measure gf vs st1
+392: gf attack st1
+455: measure gf report
+455: report gf st1 st_aft ac1
+455: expect st1 dead
+455: ifr4new GGC_RAU_MULTITURRET_OLD expect gf facing = 90
+455: ifr4new GGC_RAU_MULTITURRET_OLD expect st_aft dead
+458: gf attack ac1
+520: report gf ac1
+520: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect ac1 health < 650
+
+# Transform to flying Sky-Fortress and fire God's Breath cannon at pp1
+525: gf ability RA3_SpecialPower_JapanFortressShipTransformMode
+580: report gf pp1
+580: expect gf status TRANSFORMATION_TOGGLE_STATE
+580: expect gf locomotorset SET_SUPERSONIC
+580: expect gf airborne
+583: gf attack pp1
+680: report gf pp1
+680: expect pp1 health < 600
+685: quit

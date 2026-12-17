@@ -196,6 +196,23 @@ public:
 	Bool getRA3UseTerrainSmoothing() const { return m_ra3UseTerrainSmoothing; }	///< (E194 12-07, PT7-1) the client's pose
 	Real getRA3WalkDistance() const { return m_ra3WalkDistance; }
 	Real getRA3CirclingRadius() const { return m_ra3CirclingRadius; }
+	Real getCirclingRadius() const { return m_circlingRadius != 0.0f ? m_circlingRadius : m_ra3CirclingRadius; }
+	Real getRA3AeleronCorrectionDegree() const { return m_ra3AeleronCorrectionDegree; }
+	Real getRA3AeleronCorrectionRate() const { return m_ra3AeleronCorrectionRate; }
+	Bool getRA3DontNegateDecelPitch() const { return m_ra3DontNegateDecelPitch; }
+	Real getRA3LookAheadMult() const { return m_ra3LookAheadMult; }
+	Real getRA3AbsoluteMinHeightWorldSpace() const { return m_ra3AbsoluteMinHeightWorldSpace; }
+	Real getRA3SpeedBasedHeightOffset() const { return m_ra3SpeedBasedHeightOffset; }
+	Real getRA3PreferredAttackHeight() const { return m_ra3PreferredAttackHeight; }
+	Real getRA3PreferredHeightPitchingEpsilon() const { return m_ra3PreferredHeightPitchingEpsilon; }
+	Bool getRA3BrakeBeforeReorienting() const { return m_ra3BrakeBeforeReorienting; }
+	Bool getRA3IgnoreLowSpeedAngleMultiplier() const { return m_ra3IgnoreLowSpeedAngleMultiplier; }
+	Bool getRA3JetNoCircleWhileUsingSpecialPower() const { return m_ra3JetNoCircleWhileUsingSpecialPower; }
+	Real getRA3AttackPathClimbDistance() const { return m_ra3AttackPathClimbDistance; }
+	Real getRA3AttackPathDiveDistanceStart() const { return m_ra3AttackPathDiveDistanceStart; }
+	Real getRA3AttackPathDiveDistanceEnd() const { return m_ra3AttackPathDiveDistanceEnd; }
+	Real getRA3BounceKickTerrainMult(Int terrainClass) const;
+	static void parseRA3BounceKickTerrainMap(INI* ini, void *instance, void *store, const void* userData);
 
 private:
 
@@ -361,6 +378,27 @@ private:
 	Real											m_rudderCorrectionRate;
 	Real											m_elevatorCorrectionDegree;
 	Real											m_elevatorCorrectionRate;
+
+	struct RA3BounceKickTerrainEntry
+	{
+		Int terrainClass = 0;
+		Real multiplier = 1.0f;
+	};
+	Real											m_ra3AeleronCorrectionDegree = 0.0f;
+	Real											m_ra3AeleronCorrectionRate = 0.0f;
+	Bool											m_ra3DontNegateDecelPitch = FALSE;
+	std::vector<RA3BounceKickTerrainEntry>			m_ra3BounceKickTerrainMap;
+	Real											m_ra3LookAheadMult = 1.0f;
+	Real											m_ra3AbsoluteMinHeightWorldSpace = -1000.0f;
+	Real											m_ra3SpeedBasedHeightOffset = 0.0f;
+	Real											m_ra3PreferredAttackHeight = 0.0f;
+	Real											m_ra3PreferredHeightPitchingEpsilon = 10.0f;
+	Bool											m_ra3BrakeBeforeReorienting = FALSE;
+	Bool											m_ra3IgnoreLowSpeedAngleMultiplier = FALSE;
+	Bool											m_ra3JetNoCircleWhileUsingSpecialPower = FALSE;
+	Real											m_ra3AttackPathClimbDistance = 0.0f;
+	Real											m_ra3AttackPathDiveDistanceStart = 0.0f;
+	Real											m_ra3AttackPathDiveDistanceEnd = 0.0f;
 };
 
 typedef OVERRIDE<LocomotorTemplate> LocomotorTemplateOverride;
@@ -603,6 +641,13 @@ public:
 	/// (E257, SQUEEZE_BASESPEED) its template's undamaged top speed a frame (LocomotorTemplate::getActualMaxSpeed, private to the template:
 	/// no damage, no modifier, no cap; 758AE0's +8 over 15)
 	Real ra3BaseSpeed() const { return m_template->getActualMaxSpeed(); }
+	static Bool ra3LocoXsdOn(const Object *obj = nullptr);
+	Real getRA3SpeedHeightOffset() const { return m_ra3SpeedHeightOffset; }
+	void setRA3SpeedHeightOffset(Real off) { m_ra3SpeedHeightOffset = off; }
+	Real getRA3AeleronCorrectionDegree() const { return m_template->m_ra3AeleronCorrectionDegree; }
+	Real getRA3AeleronCorrectionRate() const { return m_template->m_ra3AeleronCorrectionRate; }
+	Bool getRA3DontNegateDecelPitch() const { return m_template->m_ra3DontNegateDecelPitch; }
+	Real getRA3BounceKickTerrainMult(const Coord3D *pos) const;
 
 protected:
 	Real getMaxSpeedOverride() const;
@@ -657,6 +702,9 @@ private:
 	void ra3WaterCrossing(const Object* obj);	///< OpenCNC (2026-10-30): its RA3WaterTransitionFX when its object crosses the water's surface
 	Bool ra3SeaStep(Object* obj, Coord3D& pos, Real target);	///< OpenCNC (E210 12-08, SEA_Z744) 744630's step; FALSE: the ResubmergeDelay lock held it (nothing done)
 	Real ra3SeaStepOf(Real d) const;	///< OpenCNC (E210 12-08, SEA_Z744) 6FAF10's step for d (T - z) left
+	void ra3UpdateSpeedHeightOffset(const Object *obj, const PhysicsBehavior *physics);
+	Real ra3EffectivePreferredHeight(const Object *obj, const Coord3D &pos, Real surfaceHt, Bool *outUsedLookAhead = nullptr);
+	Bool ra3ShouldSkipCircleForSpecialPower(const Object *obj) const;
 	PhysicsTurningType rotateObjAroundLocoPivot(Object* obj, const Coord3D& goalPos, Real maxTurnRate, Real *relAngle = nullptr);
 
 	Real getSurfaceHtAtPt(Real x, Real y);
@@ -740,6 +788,8 @@ private:
 	ObjectID m_ra3HoldOwner = INVALID_ID;
 	Bool m_ra3HoldHasCentre = FALSE;
 	Coord3D m_ra3HoldCentre;
+	Real m_ra3SpeedHeightOffset = 0.0f;
+	Int m_ra3AttackHeightState = 0;
 
 
 };

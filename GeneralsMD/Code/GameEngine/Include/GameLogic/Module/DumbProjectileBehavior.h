@@ -63,6 +63,7 @@ public:
 	Bool m_ra3DetonateOnApex = FALSE;		///< OpenCNC (Red Alert 3, R5.11): goes off at the top of its flight (DETONATE_ON_APEX: the V4's MIRV)
 	Real m_ra3MaxDistance = 0.0f;			///< OpenCNC (rules 4, E179 12-06, NBM-16) RA3MaxDistanceToTravel: past this way come it goes off (6E1190); 0: none
 	const FXList *m_ra3MaxDistanceFX = nullptr;	///< (NBM-16) RA3MaxDistanceReachedFX: where it is then (7D8670)
+	const FXList *m_ra3GroundHitFX = nullptr;	///< RAU 1.0 E2 (0x007F2AC0 -> 0x007F7F90, +172): BezierProjectile GroundHitFX
 	Bool m_ra3Torpedo = FALSE;				///< OpenCNC (Red Alert 3, R11.2 (6)): a torpedo (BezierProjectile Type=TORPEDO): it goes on under the sea's surface
 	Bool m_ra3StraightLine = FALSE;			///< OpenCNC (Red Alert 3, IDA round 9, 9.1.1): a straight shell (MoveInStraightLine, no Acceleration): a whole number of its frames
 	// OpenCNC (rules 4, E169 12-06, bomb47: claude_docs/pkg_bomb_1206.md) a BombProjectile with MoveToGround falls (GGC_RA3_BOMB_FALL_OLD):

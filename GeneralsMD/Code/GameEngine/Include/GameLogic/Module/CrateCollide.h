@@ -50,6 +50,8 @@ public:
 	Bool m_allowMultiPickup;				///< Can this crate be picked up by multiple objects on the same frame?
 	ScienceType m_pickupScience;		///< Can only be picked up by a unit whose player has this science
 	FXList *m_executeFX;						///< FXList to play when activated
+	AsciiString m_executeAudioEvent;		///< OpenCNC (RAU 0x006E5240, +104 ExecuteAudioEvent)
+	Bool m_killOnPickup;				///< OpenCNC (RAU 0x006E5240, +113 KillOnPickup, default TRUE)
 
 	AsciiString m_executionAnimationTemplate;				///< Anim2D to play at crate location
 	Real m_executeAnimationDisplayTimeInSeconds;		///< time to play animation for

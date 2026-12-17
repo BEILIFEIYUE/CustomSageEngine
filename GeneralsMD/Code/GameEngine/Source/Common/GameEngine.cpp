@@ -537,6 +537,16 @@ void GameEngine::init()
 			}
 			TheSageAssetManager = new SageAssetManager;
 			TheSageAssetManager->load(primaryDir, TheGlobalData->m_ra3ModSkuDef, TheGlobalData->m_ra3Language, FALSE);
+			if (!dualRau && TheSageAssetManager->game() == Sage::Game::Uprising && TheGlobalData->m_ra3AptDir.isNotEmpty())
+			{
+				AsciiString aptPath = TheGlobalData->m_ra3AptDir;
+				const char lastCh = aptPath.getLength() > 0 ? aptPath.getCharAt(aptPath.getLength() - 1) : '\0';
+				if (lastCh != '\\' && lastCh != '/')
+					aptPath.concat("\\");
+				aptPath.concat("Data\\Apt.big");
+				if (TheArchiveFileSystem->loadArchive(aptPath.str(), FALSE))
+					fprintf(stderr, "[ra3apt] mounted read-only fallback %s\n", aptPath.str());
+			}
 			if (dualRau)
 			{
 				AsciiString rauLang = TheGlobalData->m_ra3Language;

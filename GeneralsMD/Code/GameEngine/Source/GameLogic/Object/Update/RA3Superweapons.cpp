@@ -106,6 +106,7 @@ void RA3AttributeModifierAuraUpdateModuleData::buildFieldParse(MultiIniFieldPars
 		{ "Range", INI::parseReal, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_range) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_filter) },
 		{ "AllowSelf", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_allowSelf) },
+		{ "AllowPowerWhenAttacking", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_allowPowerWhenAttacking) },
 		// OpenCNC (rules 4, E101 11-30, the garrison aura package)
 		{ "RA3ContainedOnly", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3ContainedOnly) },
 		{ "RA3AttacheeOnly", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3AttacheeOnly) },
@@ -160,6 +161,8 @@ UpdateSleepTime RA3AttributeModifierAuraUpdate::update()
 		if (!on)
 			return ra3AuraSleep();
 	}
+	if (!d->m_allowPowerWhenAttacking && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
+		return ra3AuraSleep();
 	if (obj->isEffectivelyDead() && !(ra3Cond && d->m_ra3RunWhileDead))
 		return UPDATE_SLEEP_FOREVER;
 	// OpenCNC (rules 4, E101 11-30, AM-2; 756520, E1) its targets as the original's: ContainedOnly the riders of its container,

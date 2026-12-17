@@ -27,6 +27,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageAssetStream.h"
 #include "Common/SageEnums.h"
+#include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "Common/SageW3D.h"
 #include "Common/Thing.h"
@@ -71,6 +72,11 @@ bool logBeams()
 bool isRauDraw(const AsciiString &s)
 {
 	return TheRauAssetManager != nullptr && _strnicmp(s.str(), "RAU:", 4) == 0;
+}
+
+bool isUprisingDraw(const AsciiString &s)
+{
+	return isRauDraw(s) || (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::Uprising);
 }
 
 uint32_t idOf(const AsciiString &s)
@@ -195,7 +201,7 @@ void readRule(const Sage::TokenObject &module, StatusRule &rule)
 
 /// whether the module may draw now: the object's statuses now; without an object (or GGC_RA3_BEAM_STATUS_ONCE=1) the
 /// statuses it starts with (statusAllows)
-bool statusNow(const StatusRule &rule, bool atStart, const Object *obj)
+bool statusNow(const StatusRule &rule, bool atStart, const Object *obj, bool strictFiring = false)
 {
 	static const bool once = getenv("GGC_RA3_BEAM_STATUS_ONCE") && getenv("GGC_RA3_BEAM_STATUS_ONCE")[0] == '1';
 	static const Int isFiringIdx = RA3WeaponStatuses::statusIndex("IS_FIRING_WEAPON");
@@ -203,9 +209,11 @@ bool statusNow(const StatusRule &rule, bool atStart, const Object *obj)
 		return true;
 	if (once || !obj || !TheGlobalData->m_ra3Only)
 		return atStart;
+	// RAU 1.0 E2: ObjectStatusValidation::check (0x006FA8B0, called by 0x007CE360 and 0x00889B10) tests the
+	// exact IS_FIRING_WEAPON bit (not IS_ATTACKING, which remains set while a unit walks/chases).
 	for (Int i : rule.need)
 		if (!RA3WeaponStatuses::isOn(obj, i) &&
-		    !(i == isFiringIdx && (obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING))))
+		    !(i == isFiringIdx && (obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || (!strictFiring && obj->testStatus(OBJECT_STATUS_IS_ATTACKING)))))
 			return false;
 	for (Int i : rule.forbid)
 		if (RA3WeaponStatuses::isOn(obj, i) ||
@@ -309,19 +317,28 @@ struct ShaderFloat
 	std::string name;
 	float values[4] = {0, 0, 0, 0};
 	unsigned count = 0;
+	bool isDefine = false;
 };
 
 struct LaserLook
 {
+	std::string moduleId;
 	bool valid = false;             // with the statuses it starts with
-	StatusRule rule;                // (test4) its ObjectStatusValidation, looked at each time
+	bool isUprising = false;        // Uprising GameObject draw (1:1 RAU 1.0 E2 sweep & status rules)
+	StatusRule rule;                // (test4) W3DLaserDraw ObjectStatusValidation (0x00889B10)
+	StatusRule stateRule;           // RAU 1.0 E2: LaserState ObjectStatusValidation (0x007CE360 / 0x007CE4E0)
 	Int laserStateId = 0;
 	std::string effect = "Laser";
+	std::string techniqueName;
+	Int techniqueIndex = 0;
+	bool useDistortionShader = false;
 	float width = 5;
 	float uTile[2] = {1, 1}, vTile[2] = {1, 1}, uScroll[2] = {0, 0}, vScroll[2] = {0, 0};
+	int numFrames[2] = {1, 1};
+	float frameRate[2] = {30.0f, 30.0f};
 	float fadeIn = 0, fadeOut = 0;          // seconds
 	const Sage::Asset *texture[2] = {nullptr, nullptr};
-	std::vector<ShaderFloat> floats;        // the FXShader's Float constants (ColorEmissive...)
+	std::vector<ShaderFloat> floats;        // the FXShader's Float/Int/Bool constants (ColorEmissive...)
 	// the LaserState of that id
 	std::string originBone;
 	std::vector<const RA3Particles::Template *> endSystems, startSystems;
@@ -341,20 +358,27 @@ struct LaserLook
 	float sweepAngle = 0;                       // Uprising SWEEP_FROM_SOURCE_ON_ANGLE angle (radians)
 	uint32_t sweepOptions = 1;                  // SweepingLaserOptions: 1=HORIZONTAL, 2=VERTICAL, 4=MOVE_BACK_AND_FORTH, 8=FROM_SOURCE_ON_ANGLE
 	uint32_t sweepFX = 0;                       // the FXList's instance id
-	// Uprising W3DStreamDraw / StreamDraw (Desolator toxin stream: Stream.fx parabolic 3D tube)
+	// Uprising / RA3 W3DStreamDraw / StreamDraw (Desolator toxin stream: Stream.fx parabolic 3D tube)
 	bool isStream = false;
 	bool streamAdditive = false;
 	float streamVelocity = 100.0f;
 	float streamArcHeight = 0.0625f;
 	float streamUVWorldSize = 100.0f;
 	int streamTubeSides = 4;
+	int streamMaxSegments = 16;
 	float streamTubeRadius = 1.5f;
+	float streamOffsetMult = 1.0f;
+	uint32_t streamHitFX = 0;
 };
 
 struct Beam
 {
 	bool on = false;
 	bool systemsMade = false;
+	bool hitFXPlayed = false;
+	bool hasPrevFrom = false;
+	Coord3D prevFrom = {0, 0, 0};
+	float streamOffset[3] = {0, 0, 0};
 	WeaponSlotType wslot = PRIMARY_WEAPON;
 	ObjectID victim = INVALID_ID;
 	Coord3D target;
@@ -365,6 +389,9 @@ struct Beam
 	std::vector<RA3Particles::SystemId> endSystems, startSystems;
 	UnsignedInt nextSweepFX = 0;            // (test4) a sweeping one's next SweepFXList, a logic frame
 	bool sweepBack = false;                 // (IDA round 9, 9.5.1) a sweeping one's way across this time (at random)
+	bool hasSweepLine = false;              // RAU 1.0 E2 (0x007A7BC0): world-space sweepStart/sweepEnd frozen at activation
+	Coord3D sweepStart = {0, 0, 0};         // SweepingLaserStateModule +164..172
+	Coord3D sweepEnd = {0, 0, 0};           // SweepingLaserStateModule +176..184
 };
 
 struct LaserRuntime
@@ -377,14 +404,19 @@ struct LaserRuntime
 
 void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 {
-	Sage::ScopedGame sg(isRauDraw(d->m_gameObject) ? Sage::Game::Uprising : Sage::currentGame());
+	look.isUprising = isUprisingDraw(d->m_gameObject);
+	Sage::ScopedGame sg(look.isUprising ? Sage::Game::Uprising : Sage::currentGame());
 	const Sage::Asset *go = nullptr;
 	const Sage::TokenObject m = drawModuleOf(d, go);
 	if (!m.valid())
 		return;
+	look.moduleId = m.getString("Tag");
+	if (look.moduleId.empty())
+		look.moduleId = m.getString("id");
 	look.valid = statusAllows(Sage::TokenObject::root(*go), m);
 	readRule(m, look.rule);
 	look.isStream = m.isType("W3DStreamDraw") || m.isType("StreamDraw");
+	look.useDistortionShader = m.getBool("UseDistortionShader", false);
 	look.laserStateId = m.getInt(look.isStream ? "StreamStateID" : "LaserStateID", 0);
 	look.weaponSlotId = m.has("WeaponSlotID") ? m.getInt("WeaponSlotID", -1) : -1;
 	look.width = m.getFloat("LaserWidth", 5);
@@ -394,32 +426,40 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		look.streamVelocity = m.getFloat("Velocity", 100.0f);
 		look.streamArcHeight = m.getFloat("ArcHeightFactor", 0.0625f);
 		look.streamUVWorldSize = m.getFloat("UVWorldSize", 100.0f);
-		look.streamTubeSides = std::max(3, std::min(12, (int)m.getInt("NumTubeSides", 4)));
+		look.streamTubeSides = std::max(3, std::min(24, (int)m.getInt("NumTubeSides", 4)));
+		look.streamMaxSegments = std::max(4, std::min(64, (int)m.getInt("MaxSegments", (int)m.getInt("NumSegments", 16))));
 		look.streamTubeRadius = std::max(0.25f, m.getFloat("TubeRadius", 1.5f));
+		look.streamOffsetMult = m.getFloat("OffsetMult", 1.0f);
+		if (const Sage::Asset *hfx = referenceOf(m, "HitFx", "FXList"))
+			look.streamHitFX = hfx->instanceId;
 		const Sage::TokenObject ps = m.object("ParticleSystems");
 		if (ps.valid())
 			particleList(ps, "ParticleSys", look.endSystems);
 		else
 			particleList(m, "ParticleSys", look.endSystems);
 	}
-	static const char *const TILE[2][4] = {
-		{"Texture1_UTile", "Texture1_VTile", "Texture1_UScrollRate", "Texture1_VScrollRate"},
-		{"Texture2_UTile", "Texture2_VTile", "Texture2_UScrollRate", "Texture2_VScrollRate"}};
+	static const char *const TILE[2][6] = {
+		{"Texture1_UTile", "Texture1_VTile", "Texture1_UScrollRate", "Texture1_VScrollRate", "Texture1_NumFrames", "Texture1_FrameRate"},
+		{"Texture2_UTile", "Texture2_VTile", "Texture2_UScrollRate", "Texture2_VScrollRate", "Texture2_NumFrames", "Texture2_FrameRate"}};
 	for (int k = 0; k < 2; ++k)
 	{
 		look.uTile[k] = m.getFloat(TILE[k][0], 1);
 		look.vTile[k] = m.getFloat(TILE[k][1], 1);
 		look.uScroll[k] = m.getFloat(TILE[k][2], 0);
 		look.vScroll[k] = m.getFloat(TILE[k][3], 0);
+		look.numFrames[k] = std::max(1, (int)m.getInt(TILE[k][4], 1));
+		look.frameRate[k] = m.getFloat(TILE[k][5], 30.0f);
 	}
 	look.fadeIn = m.getFloat("FadeInTime", 0);
 	look.fadeOut = m.getFloat("FadeOutTime", 0);
-	// the material: Laser.fx with its textures and colour
+	// the material: Laser.fx / Stream.fx with its textures and constants
 	const Sage::TokenObject fx = m.object("FXShader");
 	if (fx.valid())
 	{
+		look.techniqueName = fx.getString("TechniqueName");
+		look.techniqueIndex = (Int)fx.getInt("TechniqueIndex", 0);
 		if (look.isStream)
-			look.streamAdditive = (fx.getInt("TechniqueIndex", 0) & 1) != 0;
+			look.streamAdditive = (look.techniqueIndex & 1) != 0;
 		std::string shader = fx.getString("ShaderName");
 		const size_t dot = shader.rfind('.');
 		if (dot != std::string::npos)
@@ -430,7 +470,7 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		if (constants.empty())
 		{
 			const Sage::TokenObject cs = fx.object("Constants");
-			for (const char *kind : {"Texture", "Float"})
+			for (const char *kind : {"Texture", "Float", "Int", "Bool"})
 				for (const Sage::TokenObject &c : cs.list(kind))
 					constants.push_back(c);
 		}
@@ -461,6 +501,28 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 				if (f.count)
 					look.floats.push_back(f);
 			}
+			else if (c.isType("FXShaderConstantInt"))
+			{
+				ShaderFloat f;
+				f.name = name;
+				f.isDefine = true;
+				if (c.has("Value"))
+				{
+					f.values[f.count++] = (float)c.getInt("Value", 0);
+					look.floats.push_back(f);
+				}
+			}
+			else if (c.isType("FXShaderConstantBool"))
+			{
+				ShaderFloat f;
+				f.name = name;
+				f.isDefine = true;
+				if (c.has("Value"))
+				{
+					f.values[f.count++] = c.getBool("Value", false) ? 1.0f : 0.0f;
+					look.floats.push_back(f);
+				}
+			}
 		}
 	}
 	// the LaserState / StreamState of the same id: where the beam starts, what burns at its ends
@@ -471,12 +533,17 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 			if (!(b.isType("StreamState") || b.isType("StreamStateModule")) || b.getInt("StreamId", 0) != look.laserStateId)
 				continue;
 			look.originBone = nameOrHash(b, "OriginBoneName");
+			if (!look.streamHitFX)
+				if (const Sage::Asset *hfx = referenceOf(b, "HitFx", "FXList"))
+					look.streamHitFX = hfx->instanceId;
 			break;
 		}
 		if (!(b.isType("LaserState") || b.isType("ConvergingLaserState") || b.isType("SweepingLaserState")) ||
 		    b.getInt("LaserId", 0) != look.laserStateId)
 			continue;
 		look.originBone = nameOrHash(b, "OriginBoneName");
+		if (look.isUprising)
+			readRule(b, look.stateRule);
 		particleList(b, "LaserEndParticleSystem", look.endSystems);
 		particleList(b, "LaserStartParticleSystem", look.startSystems);
 		if (b.isType("SweepingLaserState"))
@@ -594,16 +661,25 @@ struct StreamVertex
 	float normal[3];
 };
 
-bool drawStream(const LaserLook &look, const float from[3], const float to[3], float age, const RA3Render::View &view)
+bool drawStream(const LaserLook &look, const float from[3], const float to[3], const float midOffset[3], float age, const RA3Render::View &view)
 {
 	RA3Render::EffectDraw fx;
 	const char *tech = look.streamAdditive ? "Additive" : "Multiply";
 	const char *techM = look.streamAdditive ? "Additive_M" : "Multiply_M";
-	if (!fx.begin(look.effect.c_str(), tech, view) && !fx.begin(look.effect.c_str(), techM, view))
+	const bool begun = (!look.techniqueName.empty() && fx.begin(look.effect.c_str(), look.techniqueName.c_str(), view)) ||
+	                   fx.begin(look.effect.c_str(), tech, view) ||
+	                   fx.begin(look.effect.c_str(), techM, view);
+	if (!begun)
 		return false;
 	fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 	const float scrollTime = -age * (look.streamVelocity / std::max(1.0f, look.streamUVWorldSize));
 	fx.set("Time", &scrollTime, 1);
+	for (const ShaderFloat &f : look.floats)
+	{
+		if (f.isDefine)
+			fx.define(f.name.c_str(), f.values[0]);
+		fx.set(f.name.c_str(), f.values, f.count);
+	}
 	for (int k = 0; k < 2; ++k)
 		if (look.texture[k])
 			fx.texture(k == 0 ? "Texture1" : "Texture2", RA3Render::assetTexture(look.texture[k]));
@@ -612,8 +688,8 @@ bool drawStream(const LaserLook &look, const float from[3], const float to[3], f
 	if (dist < 1e-3f)
 		return false;
 	const float arcPeak = dist * look.streamArcHeight * 4.0f;
-	const int segs = 16;
-	const int sides = std::max(3, std::min(12, look.streamTubeSides));
+	const int segs = std::max(4, std::min(64, look.streamMaxSegments));
+	const int sides = std::max(3, std::min(24, look.streamTubeSides));
 	const int ringVerts = sides + 1;
 	static std::vector<StreamVertex> verts;
 	static std::vector<uint16_t> inds;
@@ -621,13 +697,17 @@ bool drawStream(const LaserLook &look, const float from[3], const float to[3], f
 	inds.resize((size_t)segs * (size_t)sides * 6u);
 	float accumLen = 0.0f;
 	float prevPt[3] = {from[0], from[1], from[2]};
+	const float bowX = midOffset ? midOffset[0] * 4.0f : 0.0f;
+	const float bowY = midOffset ? midOffset[1] * 4.0f : 0.0f;
+	const float bowZ = arcPeak + (midOffset ? midOffset[2] * 4.0f : 0.0f);
 	for (int i = 0; i <= segs; ++i)
 	{
 		const float s = (float)i / (float)segs;
+		const float arch = s * (1.0f - s);
 		const float pt[3] = {
-			from[0] + dx * s,
-			from[1] + dy * s,
-			from[2] + dz * s + arcPeak * s * (1.0f - s)
+			from[0] + dx * s + bowX * arch,
+			from[1] + dy * s + bowY * arch,
+			from[2] + dz * s + bowZ * arch
 		};
 		if (i > 0)
 		{
@@ -637,7 +717,7 @@ bool drawStream(const LaserLook &look, const float from[3], const float to[3], f
 			prevPt[1] = pt[1];
 			prevPt[2] = pt[2];
 		}
-		float tx = dx, ty = dy, tz = dz + arcPeak * (1.0f - 2.0f * s);
+		float tx = dx + bowX * (1.0f - 2.0f * s), ty = dy + bowY * (1.0f - 2.0f * s), tz = dz + bowZ * (1.0f - 2.0f * s);
 		float tlen = sqrtf(tx * tx + ty * ty + tz * tz);
 		if (tlen < 1e-5f)
 		{
@@ -713,17 +793,24 @@ bool drawStream(const LaserLook &look, const float from[3], const float to[3], f
 
 /// `age`: seconds since the beam lit; its textures scroll from there (U is clamped: an offset from the
 /// start of the game would leave the strip at the texture's edge)
-bool drawBeam(const LaserLook &look, const float from[3], const float to[3], float opacity, float age, const RA3Render::View &view)
+bool drawBeam(const LaserLook &look, const float from[3], const float to[3], const float *streamOffset, float opacity, float age, const RA3Render::View &view)
 {
 	if (look.isStream)
-		return drawStream(look, from, to, age, view);
+		return drawStream(look, from, to, streamOffset, age, view);
 	RA3Render::EffectDraw fx;
-	if (!fx.begin(look.effect.c_str(), "Default", view) && !fx.begin(look.effect.c_str(), "Default_M", view))
+	const bool begun = (!look.techniqueName.empty() && fx.begin(look.effect.c_str(), look.techniqueName.c_str(), view)) ||
+	                   fx.begin(look.effect.c_str(), "Default", view) ||
+	                   fx.begin(look.effect.c_str(), "Default_M", view);
+	if (!begun)
 		return false;
 	fx.setMatrix("World", RA3Render::Mat::identity(), 4);
 	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
 	for (const ShaderFloat &f : look.floats)
+	{
+		if (f.isDefine)
+			fx.define(f.name.c_str(), f.values[0]);
 		fx.set(f.name.c_str(), f.values, f.count);
+	}
 	for (int k = 0; k < 2; ++k)
 		if (look.texture[k])
 			fx.texture(k == 0 ? "Texture1" : "Texture2", RA3Render::assetTexture(look.texture[k]));
@@ -739,14 +826,24 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], flo
 	// scroll only, which ran it the right way but back to front
 	static const bool scrollOld = getenv("GGC_RA3_LASER_SCROLL_OLD") && getenv("GGC_RA3_LASER_SCROLL_OLD")[0] == '1';
 	const float alongSign = scrollOld ? 1.0f : -1.0f;
+	float frameBase[2] = {0.0f, 0.0f};
+	float frameScale[2] = {1.0f, 1.0f};
+	for (int k = 0; k < 2; ++k)
+		if (look.numFrames[k] > 1)
+		{
+			const int nf = look.numFrames[k];
+			const int curFrame = std::max(0, (int)(age * std::max(0.0f, look.frameRate[k]))) % nf;
+			frameScale[k] = 1.0f / (float)nf;
+			frameBase[k] = (float)curFrame * frameScale[k];
+		}
 	LaserVertex v[4];
 	for (int c = 0; c < 4; ++c)
 	{
 		memcpy(v[c].position, corners[c], sizeof(v[c].position));
 		const float across = c == 0 || c == 3 ? 0.0f : 1.0f, along = alongSign * (c < 2 ? 0.0f : length / 100.0f);
-		v[c].uv0[0] = across * look.uTile[0] + look.uScroll[0] * age;
+		v[c].uv0[0] = frameBase[0] + (across * look.uTile[0] + look.uScroll[0] * age) * frameScale[0];
 		v[c].uv0[1] = along * look.vTile[0] + look.vScroll[0] * age;
-		v[c].uv1[0] = across * look.uTile[1] + look.uScroll[1] * age;
+		v[c].uv1[0] = frameBase[1] + (across * look.uTile[1] + look.uScroll[1] * age) * frameScale[1];
 		v[c].uv1[1] = along * look.vTile[1] + look.vScroll[1] * age;
 		v[c].opacity = opacity;
 	}
@@ -764,10 +861,17 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], flo
 
 struct TracerLook
 {
+	std::string moduleId;
 	bool valid = false;
 	StatusRule rule;                // (test4) as LaserLook's
 	float minLength = 25, maxLength = 25, width = 8, minSpeed = 25, maxSpeed = 25, spread = 0;
 	float minRate = 0, maxRate = 0, life = 25;
+	bool hasSweepSpeed = false;
+	float sweepSpeed = 1.0f;
+	unsigned textureIndex = 0;
+	uint32_t emitFX = 0;
+	uint32_t hitFX = 0;
+	int combatChainCounter = 0;
 	Int ordering = 0, slotId = 1, engineSlot = -1;
 	const Sage::Asset *texture = nullptr;
 	bool additive = false;
@@ -779,6 +883,7 @@ struct Streak
 	float pos[3];
 	float dir[3];
 	float speed, length, age, life, travel, maxTravel;
+	bool hitPlayed = false;
 };
 
 struct TracerRuntime
@@ -822,6 +927,9 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 	const Sage::TokenObject m = drawModuleOf(d, go);
 	if (!m.valid())
 		return;
+	look.moduleId = m.getString("Tag");
+	if (look.moduleId.empty())
+		look.moduleId = m.getString("id");
 	look.valid = statusAllows(Sage::TokenObject::root(*go), m);
 	readRule(m, look.rule);
 	look.minLength = m.getFloat("MinLength", 25);
@@ -833,6 +941,14 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 	look.minRate = m.getFloat("MinTracersPerFrame", 0);
 	look.maxRate = m.getFloat("MaxTracersPerFrame", look.minRate);
 	look.life = m.getFloat("FrameLifeTime", 25);
+	look.hasSweepSpeed = m.has("SweepSpeed");
+	look.sweepSpeed = m.getFloat("SweepSpeed", 1.0f);
+	look.textureIndex = (unsigned)std::max<int64_t>(0, m.getInt("TextureIndex", 0));
+	if (const Sage::Asset *efx = referenceOf(m, "TracerEmitFx", "FXList"))
+		look.emitFX = efx->instanceId;
+	if (const Sage::Asset *hfx = referenceOf(m, "TracerHitFx", "FXList"))
+		look.hitFX = hfx->instanceId;
+	look.combatChainCounter = (int)m.getInt("CombatChainCounter", 0);
 	look.ordering = m.getInt("WeaponSlotType", 0);
 	look.slotId = m.getInt("WeaponSlotID", 1);
 	look.engineSlot = engineSlotOf(d, look.slotId, look.ordering);
@@ -864,16 +980,30 @@ void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj)
 	}
 	Coord3D to;
 	bool hasTarget = false;
+	float targetSweepRadius = 8.0f;
 	const AIUpdateInterface *ai = obj->getAI();
 	if (const Object *victim = ai ? ai->getCurrentVictim() : nullptr)
 	{
 		victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+		targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
 		hasTarget = true;
 	}
 	else if (const Coord3D *p = ai ? ai->getCurrentVictimPos() : nullptr)
 	{
 		to = *p;
 		hasTarget = true;
+	}
+	if (hasTarget && L.hasSweepSpeed && L.sweepSpeed != 0.0f)
+	{
+		const float tdx = to.x - from.x, tdy = to.y - from.y;
+		const float tlen2D = sqrtf(tdx * tdx + tdy * tdy);
+		if (tlen2D > 1e-3f)
+		{
+			const float phase = (r.lastTick / 1000.0f) * L.sweepSpeed * 3.14159265f + (float)(uint32_t)draw->getID();
+			const float lat = sinf(phase) * targetSweepRadius;
+			to.x += (-tdy / tlen2D) * lat;
+			to.y += (tdx / tlen2D) * lat;
+		}
 	}
 	float dir[3];
 	float distance = 1e9f;
@@ -922,7 +1052,14 @@ void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj)
 	if (keep)
 		s.life = 1e9f;
 	if (r.streaks.size() < 256)
+	{
 		r.streaks.push_back(s);
+		if (L.emitFX)
+		{
+			RA3Particles::HouseColorScope house(obj ? (int)((unsigned)obj->getIndicatorColor() & 0xFFFFFFu) : -1);
+			RA3Particles::playFXList(L.emitFX, xformAt(from));
+		}
+	}
 }
 
 struct TracerVertex
@@ -970,7 +1107,7 @@ void RA3LaserDraw::doDrawModule(const Matrix3D *transformMtx)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot)
+void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive)
 {
 	if (!m_state)
 		m_state = new LaserRuntime;
@@ -981,21 +1118,69 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 		readLaser(getRA3ModelDrawModuleData(), r.look);
 	}
 	const Object *owner = getDrawable() ? getDrawable()->getObject() : nullptr;
-	if (!statusNow(r.look.rule, r.look.valid, owner) || (laserId >= 0 && laserId != r.look.laserStateId))
+	static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
+	const bool rauStrict = r.look.isUprising && !rauCompatOld;
+	// RAU 1.0 E2: ActivateLaserNugget::fire (0x007D7790) activates LaserState before OpenCNC Weapon::privateFireWeapon
+	// calls ra3NoteFiring (Weapon.cpp:5003), so only LaserState's own stateRule enforces strictFiring here while
+	// W3DLaserDraw::updateLaser (0x00889B10) enforces strictFiring in renderAll on every render frame.
+	if (!statusNow(r.look.rule, r.look.valid, owner, false) ||
+	    (rauStrict && !statusNow(r.look.stateRule, true, owner, true)) ||
+	    (laserId >= 0 && laserId != r.look.laserStateId))
 		return;
-	// a weapon's beam (its LaserId) refreshes an active beam in place when already lit, or replaces an expired one;
-	// a node's (-1: RA3ScatterUpdate, one to each target) appends
+	// a weapon's beam (its LaserId) refreshes an active beam in place when already lit (unless OnlyIfInactive is true:
+	// Uprising Cryo Legionnaire's 0.1s spray keeps a 1.9s sweep running to completion without extending end), or replaces
+	// an expired one; a node's (-1: RA3ScatterUpdate, one to each target) appends
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	auto snapshotSweepLine = [&](Beam &bm)
+	{
+		if (!rauStrict || !r.look.sweeping || !owner)
+			return;
+		// RAU 1.0 E2: LaserStateModule::activate (0x007A7A00) sets m_sourcePos (+48..56) = owner->m_position
+		// and m_targetPos (+60..68) = victim center or target; SweepingLaserStateModule::activate (0x007A7BC0)
+		// computes and freezes m_sweepStart (+164..172) and m_sweepEnd (+176..184) in world space once at activation.
+		const Coord3D srcPos = *owner->getPosition();
+		Coord3D tgtPos = bm.target;
+		if (const Object *vic = bm.victim != INVALID_ID ? TheGameLogic->findObjectByID(bm.victim) : nullptr)
+			vic->getGeometryInfo().getCenterPosition(*vic->getPosition(), tgtPos);
+		const float dx = tgtPos.x - srcPos.x, dy = tgtPos.y - srcPos.y, dz = tgtPos.z - srcPos.z;
+		const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+		const float ux = len > 1e-4f ? dx / len : cosf(owner->getOrientation());
+		const float uy = len > 1e-4f ? dy / len : sinf(owner->getOrientation());
+		if ((r.look.sweepOptions & 2u) != 0)
+		{
+			// SWEEP_VERTICAL (0x007A7BC0 bit 2): target - dir2D*Radius -> target + dir2D*Radius
+			bm.sweepStart = {tgtPos.x - ux * r.look.sweepRadius, tgtPos.y - uy * r.look.sweepRadius, tgtPos.z};
+			bm.sweepEnd = {tgtPos.x + ux * r.look.sweepRadius, tgtPos.y + uy * r.look.sweepRadius, tgtPos.z};
+		}
+		else if ((r.look.sweepOptions & 1u) != 0)
+		{
+			// SWEEP_HORIZONTAL (0x007A7BC0 bit 1): target - perp*Radius -> target + perp*Radius, perp = (uy, -ux, 0)
+			bm.sweepStart = {tgtPos.x - uy * r.look.sweepRadius, tgtPos.y + ux * r.look.sweepRadius, tgtPos.z};
+			bm.sweepEnd = {tgtPos.x + uy * r.look.sweepRadius, tgtPos.y - ux * r.look.sweepRadius, tgtPos.z};
+		}
+		else
+		{
+			// SWEEP_FROM_SOURCE_ON_ANGLE (0x007A7BC0 else -> 0x006D79F0 getUnitDirectionVector2D):
+			// unit facing vector scaled by Radius (+48) and rotated in 2D by Angle (+52) from owner->m_position.
+			const float a = owner->getOrientation() + r.look.sweepAngle;
+			bm.sweepStart = srcPos;
+			bm.sweepEnd = {srcPos.x + cosf(a) * r.look.sweepRadius, srcPos.y + sinf(a) * r.look.sweepRadius, srcPos.z};
+		}
+		bm.hasSweepLine = true;
+	};
 	if (laserId >= 0)
 	{
 		if (!r.beams.empty() && r.beams.back().on && now < r.beams.back().end)
 		{
+			if (onlyIfInactive)
+				return;
 			Beam &b = r.beams.back();
 			b.wslot = wslot;
 			b.victim = victim;
 			b.target = target;
 			b.end = now + (frames ? frames : 1);
 			b.overShoot = overShoot;
+			snapshotSweepLine(b);
 			return;
 		}
 		for (Beam &old : r.beams)
@@ -1013,6 +1198,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	b.overShoot = overShoot;
 	b.sweepBack = (r.look.sweepOptions & 4u) != 0 &&
 	              ((((uint32_t)b.start * 2654435761u) ^ (owner ? (uint32_t)owner->getID() * 40503u : 0u)) >> 31 != 0);
+	snapshotSweepLine(b);
 	if (logBeams())
 	{
 		fprintf(stderr, "[ra3beams] laser %d of %s (slot %d) lit for %u frames to %.0f %.0f %.0f\n", laserId,
@@ -1043,7 +1229,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		if (!r)
 			continue;
 		const Object *owner = d->getDrawable() ? d->getDrawable()->getObject() : nullptr;
-		const bool allowed = statusNow(r->look.rule, r->look.valid, owner);
+		static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
+		const bool rauStrict = r->look.isUprising && !rauCompatOld;
+		const bool allowed = statusNow(r->look.rule, r->look.valid, owner, rauStrict);
 		if (allowed && r->look.converging)
 		{
 			const Drawable *draw = d->getDrawable();
@@ -1112,7 +1300,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		}
 		// (2026-10-28) a beam lit while the object attacks with a weapon that lights it (WeaponSlotID: the Javelin's
 		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
-		if (allowed && !r->look.converging && r->look.weaponSlotId >= 0)
+		const bool rauStreamSlave = !(getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+			!(getenv("GGC_RAU_STREAM_SLAVE_OLD") && getenv("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+		if (allowed && !r->look.converging && r->look.weaponSlotId >= 0 && !(r->look.isStream && rauStreamSlave))
 		{
 			const Drawable *draw = d->getDrawable();
 			const Object *obj = draw ? draw->getObject() : nullptr;
@@ -1147,11 +1337,35 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				r->beams.erase(r->beams.begin() + bi);
 				continue;
 			}
+			if (rauStrict && !statusNow(r->look.stateRule, true, owner, true))
+			{
+				stopBeamSystems(b);
+				r->beams.erase(r->beams.begin() + bi);
+				continue;
+			}
+			// RAU 1.0 E2: W3DLaserDraw::updateLaser (0x00889B10 -> 0x006FA8B0) checks ObjectStatusValidation every
+			// frame; when RequiredStatus (e.g. IS_FIRING_WEAPON) clears, it destroys start/end particle systems and
+			// hides the beam immediately so an active sweep never drags along when the unit walks/jumps away.
+			if (rauStrict && !allowed)
+			{
+				stopBeamSystems(b);
+				b.systemsMade = false;
+				++bi;
+				continue;
+			}
 			++bi;
 			// the ends: the bone; the target (where it is now while it lives), and OverShoot beyond
 			const Coord3D from = weaponOrigin(draw, b.wslot, r->look.originBone);
 			Coord3D to = b.target;
-			if (const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr)
+			const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr;
+			if (r->look.isStream && rauStreamSlave && b.victim != INVALID_ID && (!victim || victim->isEffectivelyDead()))
+			{
+				stopBeamSystems(b);
+				r->beams.erase(r->beams.begin() + (bi - 1));
+				--bi;
+				continue;
+			}
+			if (victim)
 				victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
 			// (R10.18) a converging beam: Radius off it at first, at its angle from the line to it, turning, to it at the end
 			if (b.converging)
@@ -1187,25 +1401,44 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 					float q = (float)(b.end > now ? b.end - now : 0) / span;
 					if (b.sweepBack)
 						q = 1.0f - q;
-					if ((r->look.sweepOptions & 8u) != 0)
+					if (b.hasSweepLine)
 					{
-						// Uprising SWEEP_FROM_SOURCE_ON_ANGLE (0x7A7EEC): sweeps from source outward along owner's facing rotated by Angle
+						// RAU 1.0 E2: SweepingLaserStateModule::computeCurrentTargetPos (0x006F3880):
+						// interpolates strictly between world-space frozen m_sweepStart (+164) and m_sweepEnd (+176)
+						// (never re-evaluated from live firing bone 'from'), then clamps Z to surface height.
+						to.x = b.sweepEnd.x + (b.sweepStart.x - b.sweepEnd.x) * q;
+						to.y = b.sweepEnd.y + (b.sweepStart.y - b.sweepEnd.y) * q;
+						to.z = b.sweepEnd.z + (b.sweepStart.z - b.sweepEnd.z) * q;
+						if (TheTerrainLogic)
+						{
+							Real seaZ = 0.0f;
+							to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+							if (TheTerrainLogic->isUnderwater(to.x, to.y, &seaZ) && seaZ > to.z)
+								to.z = seaZ;
+						}
+					}
+					else if ((r->look.sweepOptions & 8u) != 0)
+					{
 						const Object *ownerObj = draw->getObject();
-						const float base = ownerObj ? ownerObj->getOrientation() : atan2f(to.y - from.y, to.x - from.x);
+						const float base = ownerObj ? ownerObj->getOrientation() : 0.0f;
 						const float a = base + r->look.sweepAngle;
 						const float frac = 1.0f - q;
 						to.x = from.x + cosf(a) * (r->look.sweepRadius * frac);
 						to.y = from.y + sinf(a) * (r->look.sweepRadius * frac);
+						if (TheTerrainLogic)
+							to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
 					}
 					else if ((r->look.sweepOptions & 2u) != 0)
 					{
-						// Uprising SWEEP_VERTICAL (0x7A7D14): sweeps along horizontal line from target - dir*Radius to target + dir*Radius
+						// Uprising SWEEP_VERTICAL (RU1-09: 0x7A7BC0 / 0x6F3880, E2): sweeps along horizontal line from target - dir*Radius to target + dir*Radius
 						const float dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
 						const float len = sqrtf(dx * dx + dy * dy + dz * dz);
 						const float ux = len > 1e-4f ? dx / len : 1.0f, uy = len > 1e-4f ? dy / len : 0.0f;
 						const float k = r->look.sweepRadius * (1.0f - 2.0f * q);
 						to.x += ux * k;
 						to.y += uy * k;
+						if (TheTerrainLogic)
+							to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
 					}
 					else
 					{
@@ -1258,6 +1491,26 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				RA3Particles::move(id, xformAt(end));
 			for (RA3Particles::SystemId id : b.startSystems)
 				RA3Particles::move(id, xformAt(from));
+			if (r->look.isStream)
+			{
+				if (b.hasPrevFrom)
+				{
+					const float ddx = from.x - b.prevFrom.x, ddy = from.y - b.prevFrom.y, ddz = from.z - b.prevFrom.z;
+					b.streamOffset[0] = b.streamOffset[0] * 0.85f - ddx * (0.35f * r->look.streamOffsetMult);
+					b.streamOffset[1] = b.streamOffset[1] * 0.85f - ddy * (0.35f * r->look.streamOffsetMult);
+					b.streamOffset[2] = b.streamOffset[2] * 0.85f - ddz * (0.35f * r->look.streamOffsetMult);
+				}
+				b.prevFrom = from;
+				b.hasPrevFrom = true;
+				const float streamAge = (now - b.start) / (float)LOGICFRAMES_PER_SECOND;
+				if (r->look.streamHitFX && !b.hitFXPlayed && streamAge * std::max(1.0f, r->look.streamVelocity) >= length)
+				{
+					b.hitFXPlayed = true;
+					const Object *ownerObj = draw->getObject();
+					RA3Particles::HouseColorScope house(ownerObj ? (int)((unsigned)ownerObj->getIndicatorColor() & 0xFFFFFFu) : -1);
+					RA3Particles::playFXList(r->look.streamHitFX, xformAt(end));
+				}
+			}
 			if (draw->isDrawableEffectivelyHidden() || d->m_obscured || length < 1e-3f)
 				continue;
 			// fading in after it lights and out before it goes
@@ -1273,7 +1526,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				viewMade = true;
 				RA3TerrainRender::makeView(camera, view);
 			}
-			const bool drawn = drawBeam(r->look, f, t, opacity, age, view);
+			const bool drawn = drawBeam(r->look, f, t, b.streamOffset, opacity, age, view);
 			static int logged = 0;
 			if (logBeams() && logged < 30)
 			{
@@ -1401,6 +1654,16 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 				s.pos[k] += s.dir[k] * step;
 			s.travel += step;
 			s.age += frames;
+			if (!s.hitPlayed && s.travel >= s.maxTravel && s.maxTravel < 1e8f)
+			{
+				s.hitPlayed = true;
+				if (r.look.hitFX)
+				{
+					Coord3D hitPos = {s.pos[0], s.pos[1], s.pos[2]};
+					RA3Particles::HouseColorScope house(obj ? (int)((unsigned)obj->getIndicatorColor() & 0xFFFFFFu) : -1);
+					RA3Particles::playFXList(r.look.hitFX, xformAt(hitPos));
+				}
+			}
 			if (s.age < s.life && (s.travel < s.maxTravel || s.life > 1e8f))
 				r.streaks[keep++] = s;
 		}

@@ -654,6 +654,9 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		ai.aiIgnoreDuplicateMoveCommandDistance = ua.getFloat("AIIgnoreDuplicateMoveCommandDistance", 20.0f);
 		ai.humanIgnoreDuplicateMoveCommandDistance = ua.getFloat("HumanIgnoreDuplicateMoveCommandDistance", 5.0f);
 		ai.considerHumanDuplicateMoveCommandDistance = ua.getFloat("ConsiderHumanDuplicateMoveCommandDistance", 100.0f);
+		ai.scatterDistance = ua.getFloat("ScatterDistance", 35.0f);
+		ai.attackMovementPersistFrames = ua.has("AttackMovementPersistFrames") ? ua.getInt("AttackMovementPersistFrames", 2)
+		                                                                       : (currentGame() == Game::Uprising ? 2 : 0);
 	}
 
 	// --- AIData: the fields the engine's AIData has too. Times are milliseconds (the engine's durations),

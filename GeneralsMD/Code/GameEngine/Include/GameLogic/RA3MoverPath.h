@@ -1087,6 +1087,9 @@ struct RA3StepParams
 	bool halfTurn = false;			///< the AI's virtual +632 (half the turn)
 	float stepsPerSecond = 15.0f;	///< GameLogic_this[111] x flt_CDBC58
 	bool segmentTangent = false;	///< a test: the round-15 harness's tangent (the segment's direction) instead of 7159F0
+	float turnSizeScale = 1.0f;		///< 0x0070C700: COLLISION_GEOMETRY_SIZE_MULT (33) divides turnPerStep
+	bool ignoreLowSpeedAngleMultiplier = false;	///< EP1 +392 (0x007B36E0)
+	bool brakeBeforeReorienting = false;	///< +391 (0x00798760)
 };
 
 /// the object as the step sees it (its values at the step's start)
@@ -1130,6 +1133,7 @@ public:
 			legs(path, loco, p, obj, goal, remaining, a5, env);
 			break;
 		case RA3_APP_HOVER:
+		case RA3_APP_HOVER_TANK:
 			hover(path, loco, p, obj, goal, remaining, a5, env);
 			break;
 		case RA3_APP_WINGS:	// (rules 4, S-E3 = r26 D W-2: the native aircraft on the mover, RA3Mover::wingsOn)
@@ -1168,7 +1172,7 @@ public:
 				if (!(v33 <= v28 * 0.25f))
 					v31 = 0.0f;
 			}
-			else
+			else if (!p.ignoreLowSpeedAngleMultiplier)
 				v31 = v30 * 2.0f;
 		}
 		else
@@ -1600,13 +1604,19 @@ public:
 	static float accelPerStep(const RA3StepParams &p) { return perStep(p.maxSpeed, p.accelSeconds, p.accelCap, p.stepsPerSecond); }
 	static float brakePerStep(const RA3StepParams &p) { return perStep(p.maxSpeed, p.brakeSeconds, p.brakeCap, p.stepsPerSecond); }
 
-	/// 6FAA90: a whole turn over the steps of TurnTimeSeconds (none: a whole turn a step)
+	/// 6FAA90 / EP1 0x0070C700: a whole turn over the steps of TurnTimeSeconds (none: a whole turn a step), divided by
+	/// COLLISION_GEOMETRY_SIZE_MULT (33) when active
 	static float turnPerStep(const RA3StepParams &p)
 	{
 		const unsigned n = (unsigned)(long long)ceil((double)p.stepsPerSecond * (double)p.turnSeconds);
 		float r = RA3MoverMath::kTwoPi;
 		if (n)
 			r = (float)((double)RA3MoverMath::kTwoPi / (double)n);
+		if (p.turnSizeScale != 1.0f)
+		{
+			const float s = p.turnSizeScale >= 0.000099999997f ? p.turnSizeScale : 0.000099999997f;
+			r = r / s;
+		}
 		return r > p.turnCap ? p.turnCap : r;
 	}
 

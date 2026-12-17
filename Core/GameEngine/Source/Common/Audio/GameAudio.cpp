@@ -49,6 +49,7 @@
 #include "Common/AudioEventInfo.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/AudioHandleSpecialValues.h"
+#include "Common/AudioRandomValue.h"
 #include "Common/AudioRequest.h"
 #include "Common/AudioSettings.h"
 #include "Common/FileSystem.h"
@@ -402,8 +403,95 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 		}
 	}
 
-	// OpenCNC: an event made of other events (Red Alert 3 "Multisound") plays all of them
-	const std::vector<AsciiString> &subsounds = eventToAdd->getAudioEventInfo()->m_subsounds;
+	const AudioEventInfo *info = eventToAdd->getAudioEventInfo();
+	const Real playPct = eventToAdd->getEffectivePlayPercent();
+	if (!eventToAdd->getIsLogicalAudio() && playPct < 1.0f &&
+	    (playPct <= 0.0f || GameAudioRandomValueReal(0.0f, 0.9999f) >= playPct))
+	{
+		return AHSV_NoSound;
+	}
+
+	// OpenCNC (AssetTypeAudio.xsd): Red Alert 3 / Uprising Multisound (+MultisoundOverridable)
+	// supports Control="PLAY_ONE" (weighted random pick avoiding immediate repeat), Control="LOOP",
+	// and per-subsound overrides (Volume, VolumeShift, PlayPercent, PitchShiftLow/High).
+	if (!info->m_subsoundEntries.empty())
+	{
+		const Bool parentLoops = BitIsSet(info->m_control, AC_LOOP) ? TRUE : FALSE;
+		if (BitIsSet(info->m_control, AC_PLAY_ONE))
+		{
+			const size_t n = info->m_subsoundEntries.size();
+			Int picked = 0;
+			if (n > 1)
+			{
+				UnsignedInt total = 0;
+				size_t posCount = 0;
+				for (size_t i = 0; i < n; ++i)
+				{
+					const UnsignedInt w = info->m_subsoundEntries[i].m_weight;
+					if (w > 0)
+						++posCount;
+					if (static_cast<Int>(i) != info->m_lastMultisoundIndex)
+						total += w;
+				}
+				const Int avoid = (posCount > 1 && total > 0) ? info->m_lastMultisoundIndex : -1;
+				if (avoid < 0)
+				{
+					total = 0;
+					for (size_t i = 0; i < n; ++i)
+						total += info->m_subsoundEntries[i].m_weight;
+				}
+				if (total > 0)
+				{
+					UnsignedInt roll = static_cast<UnsignedInt>(GameAudioRandomValue(0, static_cast<Int>(total) - 1));
+					for (size_t i = 0; i < n; ++i)
+					{
+						if (static_cast<Int>(i) == avoid)
+							continue;
+						const UnsignedInt w = info->m_subsoundEntries[i].m_weight;
+						if (roll < w)
+						{
+							picked = static_cast<Int>(i);
+							break;
+						}
+						roll -= w;
+					}
+				}
+				else
+				{
+					picked = GameAudioRandomValue(0, static_cast<Int>(n) - 1);
+					if (picked == info->m_lastMultisoundIndex)
+						picked = (picked + 1) % static_cast<Int>(n);
+				}
+			}
+			info->m_lastMultisoundIndex = picked;
+			const MultisoundSubsoundEntry &entry = info->m_subsoundEntries[static_cast<size_t>(picked)];
+			if (entry.m_name == eventToAdd->getEventName())
+				return AHSV_NoSound;
+			AudioEventRTS part(*eventToAdd);
+			part.setEventName(entry.m_name);
+			part.setAudioEventInfo(nullptr);
+			part.applySubsoundOverrides(entry, parentLoops);
+			return addAudioEvent(&part);
+		}
+
+		AudioHandle first = AHSV_NoSound;
+		for (size_t i = 0; i < info->m_subsoundEntries.size(); ++i)
+		{
+			const MultisoundSubsoundEntry &entry = info->m_subsoundEntries[i];
+			if (entry.m_name == eventToAdd->getEventName())
+				continue;
+			AudioEventRTS part(*eventToAdd);
+			part.setEventName(entry.m_name);
+			part.setAudioEventInfo(nullptr);
+			part.applySubsoundOverrides(entry, parentLoops);
+			const AudioHandle h = addAudioEvent(&part);
+			if (first == AHSV_NoSound)
+				first = h;
+		}
+		return first;
+	}
+
+	const std::vector<AsciiString> &subsounds = info->m_subsounds;
 	if (!subsounds.empty())
 	{
 		AudioHandle first = AHSV_NoSound;
@@ -867,7 +955,8 @@ AudioEventInfo *AudioManager::newAudioEventInfo( AsciiString audioName )
 {
 	AudioEventInfo *eventInfo = findAudioEventInfo(audioName);
 	if (eventInfo) {
-		DEBUG_CRASH(("Requested add of '%s' multiple times. Is this intentional? - jkmcd", audioName.str()));
+		if (!TheGlobalData || !TheGlobalData->m_ra3Only)
+			DEBUG_CRASH(("Requested add of '%s' multiple times. Is this intentional? - jkmcd", audioName.str()));
 		return eventInfo;
 	}
 

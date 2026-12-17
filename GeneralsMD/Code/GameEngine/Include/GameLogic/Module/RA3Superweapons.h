@@ -106,6 +106,7 @@ public:
 	Real m_range = 0.0f;
 	WeaponObjectFilter m_filter;
 	Bool m_allowSelf = FALSE;
+	Bool m_allowPowerWhenAttacking = TRUE;	///< OpenCNC (RAU 0x00756520, +104 AllowPowerWhenAttacking)
 	// OpenCNC (rules 4, E101 11-30, the garrison aura package) the original's other fields (read only under rules 4)
 	Bool m_ra3ContainedOnly = FALSE;      ///< AffectContainedOnly (GGC_RA3_AURA_CONTAINED_OLD)
 	Bool m_ra3AttacheeOnly = FALSE;       ///< AffectAttacheeOnly (GGC_RA3_AURA_CONTAINED_OLD)

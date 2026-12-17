@@ -55,10 +55,19 @@ public:
 	AsciiString m_enemy;
 	const SpecialPowerTemplate *m_specialPower;
 	Bool m_justMonitorPercentReady;
+	Bool m_checkPlayerPowerVisibility;
 	UnsignedInt m_delay;            ///< logic frames
 	Bool m_onlyIfVisible;
+	Bool m_countAsFirstSighted;
 
-	RA3EvaAnnounceClientUpdateModuleData() : m_specialPower(nullptr), m_justMonitorPercentReady(FALSE), m_delay(0), m_onlyIfVisible(FALSE) {}
+	RA3EvaAnnounceClientUpdateModuleData() :
+		m_specialPower(nullptr),
+		m_justMonitorPercentReady(FALSE),
+		m_checkPlayerPowerVisibility(FALSE),
+		m_delay(0),
+		m_onlyIfVisible(FALSE),
+		m_countAsFirstSighted(FALSE)
+	{}
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 

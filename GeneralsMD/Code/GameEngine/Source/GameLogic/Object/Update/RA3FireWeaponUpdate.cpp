@@ -23,9 +23,11 @@
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
 
 #include "Common/LogicSwitch.h"	// (S-A3) GGC_RA3_TIME_TRUNC_OLD
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AIPathfind.h"	// (S-A3) Pathfinder::ra3Rules4Game
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -112,7 +114,24 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 		if (RA3WeaponStatuses::isOn(obj, st.str()))
 			return UPDATE_SLEEP_NONE;
 	if (const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr)
-		TheWeaponStore->createAndFireTempWeapon(wt, obj, obj->getPosition());
+	{
+		Object *parent = nullptr;
+		if (Sage::currentGame() == Sage::Game::Uprising &&
+		    !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+		    !(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1'))
+		{
+			if (const RA3AttachUpdate *att = RA3AttachUpdate::of(obj))
+			{
+				Object *p = att->getParentID() != INVALID_ID ? TheGameLogic->findObjectByID(att->getParentID()) : nullptr;
+				if (p != nullptr && !p->isEffectivelyDead())
+					parent = p;
+			}
+		}
+		if (parent != nullptr)
+			TheWeaponStore->createAndFireTempWeapon(wt, obj, parent);
+		else
+			TheWeaponStore->createAndFireTempWeapon(wt, obj, obj->getPosition());
+	}
 	if (d->m_oneShot)
 		return UPDATE_SLEEP_FOREVER;
 	return UPDATE_SLEEP(d->m_interval > 0 ? d->m_interval : 1);

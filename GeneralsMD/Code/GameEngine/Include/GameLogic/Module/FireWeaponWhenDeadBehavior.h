@@ -46,6 +46,7 @@ public:
 	const WeaponTemplate* m_deathWeapon;						///< fire this weapon when we are damaged
 	Bool									m_ra3AtDestination;				///< OpenCNC (Red Alert 3, R5.11): a projectile's, at where it was going (ContinueToBezierDestination: the V4's MIRV)
 	Bool									m_ra3KillerIsSource;			///< OpenCNC (Red Alert 3, R5.11): fired by its killer (UseMyKillerAsWeaponSource: a catalyst chain)
+	Bool									m_ra3FireAtGround;				///< OpenCNC (RAU 0x007A7030, +143 FireAtGround): snap fire Z to water/ground height
 	KindOfMaskType				m_ra3FocusFireKindOf;			///< OpenCNC (Red Alert 3, r26 D S-7): FocusFireKindOfFlag (7A0C90)
 	/// OpenCNC (rules 4, E128 12-01, NBM-15; 7A0C90, E1) WeaponFireProbability (RA3FireChance = <percentage> <deaths>): its
 	/// ChancePercentage and DeathType, in order
@@ -58,6 +59,7 @@ public:
 		m_deathWeapon = nullptr;
 		m_ra3AtDestination = false;
 		m_ra3KillerIsSource = false;
+		m_ra3FireAtGround = false;
 		m_ra3FocusFireKindOf.clear();
 	}
 
@@ -69,6 +71,7 @@ public:
 			{ "DeathWeapon", INI::parseWeaponTemplate,	nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_deathWeapon ) },
 			{ "RA3AtDestination", INI::parseBool, nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_ra3AtDestination ) },
 			{ "RA3KillerIsSource", INI::parseBool, nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_ra3KillerIsSource ) },
+			{ "RA3FireAtGround", INI::parseBool, nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_ra3FireAtGround ) },
 			{ "RA3FocusFireKindOf", KindOfMaskType::parseFromINI, nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_ra3FocusFireKindOf ) },
 			{ "RA3FireChance", FireWeaponWhenDeadBehaviorModuleData::parseRA3FireChance, nullptr, offsetof( FireWeaponWhenDeadBehaviorModuleData, m_ra3FireChance ) },
 			{ nullptr, nullptr, nullptr, 0 }

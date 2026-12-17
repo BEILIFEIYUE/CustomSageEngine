@@ -59,6 +59,8 @@ public:
 	Real									m_radius; //If non-zero, then it becomes a area effect.
 	Bool									m_affectsWholePlayer; ///< I have more than a range, I try to affect everything the player owns
 	Bool									m_skipSelfForHealing; ///< Don't heal myself.
+	Bool									m_healOnlyIfNotUnderAttack; ///< OpenCNC (RAU 0x00760850, +107 HealOnlyIfNotUnderAttack)
+	Bool									m_healOnlyIfNotInCombat;    ///< OpenCNC (RAU 0x00760850, +108 HealOnlyIfNotInCombat)
 	std::vector<AsciiString>	m_ra3RequiredStatus;	///< OpenCNC (Red Alert 3, R5.9): heals only while one of these Red Alert 3 statuses is on (RA3WeaponStatuses; the Tsunami tank's nano armor)
 	UnsignedInt						m_ra3HealingDelayR4;	///< OpenCNC (rules 4, E179 12-06, BHR-3) HealingDelayR4: HealingDelay as the original's frames (trunc, 4D45D0); UINT_MAX: none
 	UnsignedInt						m_ra3StartHealingDelayR4;	///< (BHR-3) StartHealingDelayR4: StartHealingDelay, the same
@@ -79,6 +81,8 @@ public:
 		m_unitHealPulseParticleSystemTmpl = nullptr;
 		m_affectsWholePlayer = FALSE;
 		m_skipSelfForHealing = FALSE;
+		m_healOnlyIfNotUnderAttack = FALSE;
+		m_healOnlyIfNotInCombat = FALSE;
 		m_ra3HealingDelayR4 = UINT_MAX;
 		m_ra3StartHealingDelayR4 = UINT_MAX;
 		SET_ALL_KINDOFMASK_BITS( m_kindOf );
@@ -101,6 +105,8 @@ public:
 			{ "StartHealingDelay",			INI::parseDurationUnsignedInt,				nullptr, offsetof( AutoHealBehaviorModuleData, m_startHealingDelay ) },
 			{ "AffectsWholePlayer",			INI::parseBool,												nullptr, offsetof( AutoHealBehaviorModuleData, m_affectsWholePlayer ) },
 			{ "SkipSelfForHealing",			INI::parseBool,												nullptr, offsetof( AutoHealBehaviorModuleData, m_skipSelfForHealing ) },
+			{ "HealOnlyIfNotUnderAttack", INI::parseBool,											nullptr, offsetof( AutoHealBehaviorModuleData, m_healOnlyIfNotUnderAttack ) },
+			{ "HealOnlyIfNotInCombat",	INI::parseBool,												nullptr, offsetof( AutoHealBehaviorModuleData, m_healOnlyIfNotInCombat ) },
 			{ "RA3RequiredStatus",			INI::parseAsciiStringVectorAppend,		nullptr, offsetof( AutoHealBehaviorModuleData, m_ra3RequiredStatus ) },
 			{ "HealingDelayR4",			INI::parseDurationUnsignedInt,				nullptr, offsetof( AutoHealBehaviorModuleData, m_ra3HealingDelayR4 ) },	// (E179 12-06, BHR-3)
 			{ "StartHealingDelayR4",			INI::parseDurationUnsignedInt,				nullptr, offsetof( AutoHealBehaviorModuleData, m_ra3StartHealingDelayR4 ) },	// (BHR-3)

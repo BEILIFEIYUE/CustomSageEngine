@@ -181,14 +181,33 @@ public:
 	Bool ra3NotInNanoswarm() const { return getFO()->m_ra3NotInNanoswarm; }
 	Bool ra3CannotLeaveEnclosure() const { return getFO()->m_ra3CannotLeaveEnclosure; }
 	Bool ra3NotWhileBeneathBridge() const { return getFO()->m_ra3NotWhileBeneathBridge; }
+	Bool ra3NotOnBridge() const { return getFO()->m_ra3NotOnBridge; }
+	Bool ra3NotBeneathBridge() const { return getFO()->m_ra3NotBeneathBridge; }
 	Bool ra3IgnoreMapExtents() const { return getFO()->m_ra3IgnoreMapExtents; }
 	Bool ra3WaterOK() const { return getFO()->m_ra3WaterOK; }
 	Bool ra3PathableOnly() const { return getFO()->m_ra3PathableOnly; }
+	Bool ra3PathableOnlyNoLoco() const { return getFO()->m_ra3PathableOnlyNoLoco; }
 	Bool ra3NotCliffCell() const { return getFO()->m_ra3NotCliffCell; }
 	Bool ra3NotOnObstacles() const { return getFO()->m_ra3NotOnObstacles; }
 	Bool ra3NoForbiddenModelStates() const { return getFO()->m_ra3NoForbiddenModelStates; }
 	Bool ra3CannotTargetSelf() const { return getFO()->m_ra3CannotTargetSelf; }
 	Real getRA3RadiusLogic() const { return getFO()->m_ra3RadiusLogic; }
+	Real getRA3SearchRadius() const { return getFO()->m_ra3FindReachableTargets ? getFO()->m_ra3ReachableTargetsRadius : getFO()->m_ra3RadiusLogic; }
+	Bool ra3RespectRechargeDiscount() const { return getFO()->m_ra3RespectRechargeDiscount; }
+	Bool ra3FindReachableTargets() const { return getFO()->m_ra3FindReachableTargets; }
+	Bool ra3IgnoreSelfInFilter() const { return getFO()->m_ra3IgnoreSelfInFilter; }
+	Bool ra3DisableForMultipleSelection() const { return getFO()->m_ra3DisableForMultipleSelection; }
+	Bool ra3TreatBridgesAsLocations() const { return getFO()->m_ra3TreatBridgesAsLocations; }
+	Bool ra3IsPlayerPower() const { return getFO()->m_ra3IsPlayerPower; }
+	Bool ra3KillSpecialObjects() const { return getFO()->m_ra3KillSpecialObjects; }
+	Bool ra3CheckSpecialPowerStoreCanUse() const { return getFO()->m_ra3CheckSpecialPowerStoreCanUse; }
+	Bool ra3UseChainedCommandMoney() const { return getFO()->m_ra3UseChainedCommandMoney; }
+	const AsciiString &getRA3DisplayName() const { return getFO()->m_ra3DisplayName; }
+	const AsciiString &getRA3Description() const { return getFO()->m_ra3Description; }
+	Int getRA3NumTargets() const { return getFO()->m_ra3NumTargets; }
+	Int getRA3RestrictionType() const { return getFO()->m_ra3RestrictionType; }
+	Bool getRA3WaypointModeTerminal() const { return getFO()->m_ra3WaypointModeTerminal; }
+	UnsignedInt getRA3VoiceHash(Int slot) const { return (slot >= 0 && slot < 8) ? getFO()->m_ra3VoiceHashes[slot] : 0u; }
 	const WeaponObjectFilter *getRA3ForbiddenObjectFilter() const { return getFO()->m_ra3ForbiddenObjectFilter; }
 	Real getRA3ForbiddenObjectRange() const { return getFO()->m_ra3ForbiddenObjectRange; }
 	const std::vector<AsciiString> &getRA3DisallowedTargetModelStates() const { return getFO()->m_ra3DisallowedTargetModelStates; }
@@ -243,25 +262,45 @@ private:
 	std::vector<AsciiString> m_ra3DepForbiddenConditions;	///< (model conditions, the engine's names)
 	std::vector<AsciiString> m_ra3DepRequiredConditionsAny;
 	std::vector<AsciiString> m_ra3DepRequiredStatusAny;	///< (Red Alert 3's statuses)
+	const WeaponObjectFilter *m_ra3DepObjectFilter;	///< GameDependency/ObjectFilter (Uprising 15 player powers)
 	Int	m_ra3TargetType;	///< OpenCNC (rules 4, E114 11-30): getRA3TargetType and the others after it
 	Bool	m_ra3FoggedCellsOK;
 	Bool	m_ra3NotInNanoswarm;
 	Bool	m_ra3CannotLeaveEnclosure;
 	Bool	m_ra3NotWhileBeneathBridge;
+	Bool	m_ra3NotOnBridge;
+	Bool	m_ra3NotBeneathBridge;
 	Bool	m_ra3IgnoreMapExtents;
 	Bool	m_ra3WaterOK;
 	Bool	m_ra3PathableOnly;
+	Bool	m_ra3PathableOnlyNoLoco;
 	Bool	m_ra3NotCliffCell;
 	Bool	m_ra3NotOnObstacles;
 	Bool	m_ra3NoForbiddenModelStates;
 	Bool	m_ra3CannotTargetSelf;
 	Real	m_ra3RadiusLogic;
+	Real	m_ra3ReachableTargetsRadius;
 	const WeaponObjectFilter *m_ra3ForbiddenObjectFilter;	///< (never freed: one per power)
 	Real	m_ra3ForbiddenObjectRange;
 	std::vector<AsciiString> m_ra3DisallowedTargetModelStates;	///< (model conditions, the engine's names)
 	Real	m_ra3CastRange[2];	///< MaxCastRange, MinCastRange (max < 0: not given)
 	Real	m_ra3ReloadSeconds;
 	Bool	m_ra3SharedSync;
+	Bool	m_ra3RespectRechargeDiscount;
+	Bool	m_ra3FindReachableTargets;
+	Bool	m_ra3IgnoreSelfInFilter;
+	Bool	m_ra3DisableForMultipleSelection;
+	Bool	m_ra3TreatBridgesAsLocations;
+	Bool	m_ra3IsPlayerPower;
+	Bool	m_ra3KillSpecialObjects;
+	Bool	m_ra3CheckSpecialPowerStoreCanUse;
+	Bool	m_ra3UseChainedCommandMoney;
+	AsciiString	m_ra3DisplayName;
+	AsciiString	m_ra3Description;
+	Int	m_ra3NumTargets;
+	Int	m_ra3RestrictionType;
+	Bool	m_ra3WaypointModeTerminal;
+	UnsignedInt	m_ra3VoiceHashes[8];
 
 	static const FieldParse m_specialPowerFieldParse[];		///< the parse table
 	static void parseRA3ObjectFilter( INI *ini, void *instance, void *store, const void *userData );

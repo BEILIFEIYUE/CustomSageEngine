@@ -77,7 +77,7 @@ public:
 	AsciiString m_turretPitchBone;
 	AsciiString m_moveAnimation;
 	AsciiString m_idleAnimation;
-	enum { MAX_WEAPON_SLOTS = 3 };
+	enum { MAX_WEAPON_SLOTS = 12 };
 	Int m_weaponSlotId[MAX_WEAPON_SLOTS];       ///< the RA3 weapon slot ID of engine slot n
 	Int m_weaponOrdering[MAX_WEAPON_SLOTS];     ///< and the weapon in it (WeaponSlotType: PRIMARY_WEAPON...)
 	Int m_weaponSlotCount;

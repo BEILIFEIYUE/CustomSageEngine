@@ -155,6 +155,7 @@ public:
 	UnsignedInt m_beamOptions = 0;          ///< bit 0: SWEEP_CRISSCROSS, bit 1: DIAGONAL_SWEEPING, bit 2: FIRES_MULTIPLE_LASERS
 	std::vector<Int> m_beamLaserIds;        ///< LaserState IDs lit during sweep (e.g. 101 102)
 	Bool m_beamDissipateOnDead = FALSE;     ///< DissapateWhenTargetDead
+	UnsignedInt m_minimumUnpackTime = 0;    ///< Uprising RU1-17 (0x0076E7E0): MinimumUnpackTimeAfterSpecialPowerInitiation frames
 
 	enum
 	{
@@ -265,6 +266,10 @@ public:
 	/// OpenCNC (rules 4, MC-1, R41A-17; pa30.c 7D8FA0, E1) what it becomes has UNPACKING for NewObjectUnpackTime (the original's
 	/// timed model condition: RA3WeaponStatuses::setTimedCondition): rules 4 unless GGC_RA3_REPLACE_UNPACK201_OLD=1
 	static Bool replaceUnpack201On();
+	/// OpenCNC (Uprising RU1-14 / RU1-17): GGC_RAU_COMPAT_OLD / GGC_RAU_PROJ_REPLACE_OLD gate
+	static Bool rauProjReplaceOn();
+	/// OpenCNC (Uprising RU1-17, 0x0073BD40 / 0x0075CE30): sets/clears SPECIAL_POWER_SELECTED status + model condition and notes selection frame
+	static void rauNotePowerSelected( Object *obj, const SpecialPowerTemplate *sp, Bool selected );
 	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it
 	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
 	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const
@@ -381,4 +386,5 @@ private:
 	UnsignedInt m_orderFrame = 0;	///< (RP11 (b)) the frame of its order
 	UnsignedInt m_beamStart = 0;	///< Uprising BeamSpecialAbilityUpdate trigger frame
 	UnsignedInt m_beamNextFire = 0;	///< Uprising BeamSpecialAbilityUpdate next damage frame
+	UnsignedInt m_powerSelectedFrame = 0;	///< Uprising RU1-17 (0x0073BD40): frame SPECIAL_POWER_SELECTED came on (0: none)
 };

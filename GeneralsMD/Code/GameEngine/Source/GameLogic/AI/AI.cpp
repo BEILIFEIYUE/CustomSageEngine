@@ -46,6 +46,7 @@
 #include "GameLogic/SidesList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/RA3Orders.h"	// (AI timing package) the AI players' waiting orders
+#include "GameLogic/TurretAI.h"
 #include "GameLogic/Weapon.h"
 
 extern void addIcon(const Coord3D *pos, Real width, Int numFramesDuration, RGBColor color);
@@ -750,6 +751,105 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	if (info == nullptr || info == TheScriptEngine->getDefaultAttackInfo())
 	{
+		const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+		const AIUpdateInterface *meAi = me->getAI();
+		const char *cmpSpec = (meAi != nullptr && Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1'))
+			? meAi->ra3ActiveCompareList() : nullptr;
+		if (cmpSpec != nullptr && cmpSpec[0] != '\0')
+		{
+			auto chainPref = [](Int uA, Int uB, Int p1, Int p2) -> Int
+			{
+				// Exact native 0x00800030: returns 1 if A preferred, 2 if B preferred, 0 if tie
+				auto rank = [p1, p2](Int u) -> Int { return u == p1 ? 0 : (u == p2 ? 1 : 2); };
+				const Int rA = rank(uA), rB = rank(uB);
+				return rA < rB ? 1 : (rB < rA ? 2 : 0);
+			};
+			auto combatChainCompare = [&chainPref](const Object *shooter, const Object *a, const Object *b) -> Int
+			{
+				const Int wCat = shooter->getTemplate()->getRA3WeaponCategory();
+				const Int uA = a->getTemplate()->getRA3UnitCategory();
+				const Int uB = b->getTemplate()->getRA3UnitCategory();
+				if (uA == uB)
+					return 0;
+				switch (wCat)
+				{
+					case 0: return chainPref(uA, uB, 1, 3); // GUN: INFANTRY > AIRCRAFT
+					case 1: return chainPref(uA, uB, 0, 1); // BLAST: STRUCTURE > INFANTRY
+					case 2: return chainPref(uA, uB, 2, 0); // CANNON: VEHICLE > STRUCTURE
+					case 3: return chainPref(uA, uB, 3, 2); // MISSILE: AIRCRAFT > VEHICLE
+					case 5: return chainPref(uA, uB, 1, 2); // RADIATION (EP1 Desolator): INFANTRY > VEHICLE
+					default: return 0;
+				}
+			};
+			auto inTurretArcCompare = [meAi](const Object *shooter, const Object *a, const Object *b) -> Int
+			{
+				const TurretAI *tur = meAi->ra3ActiveScanTurret();
+				const Real angA = ThePartitionManager->getRelativeAngle2D(shooter, a->getPosition());
+				const Real angB = ThePartitionManager->getRelativeAngle2D(shooter, b->getPosition());
+				const Bool inA = tur != nullptr ? tur->isRA3InArc(angA) : meAi->ra3AnyTurretInArc(angA);
+				const Bool inB = tur != nullptr ? tur->isRA3InArc(angB) : meAi->ra3AnyTurretInArc(angB);
+				if (inA == inB)
+					return 0;
+				return inA ? 1 : 2;
+			};
+			auto distanceCompare = [](const Object *shooter, const Object *a, const Object *b, Real tol) -> Int
+			{
+				if (tol <= 0.001f)
+					tol = 30.0f;
+				const Real invTolSq = 1.0f / (tol * tol);
+				const Coord3D *sp = shooter->getPosition();
+				const Coord3D *ap = a->getPosition();
+				const Coord3D *bp = b->getPosition();
+				const Real dxa = sp->x - ap->x, dya = sp->y - ap->y, dza = sp->z - ap->z;
+				const Real dxb = sp->x - bp->x, dyb = sp->y - bp->y, dzb = sp->z - bp->z;
+				const Int ba = (Int)((dxa * dxa + dya * dya + dza * dza) * invTolSq);
+				const Int bb = (Int)((dxb * dxb + dyb * dyb + dzb * dzb) * invTolSq);
+				if (ba == bb)
+					return 0;
+				return ba < bb ? 1 : 2;
+			};
+			auto betterCandidate = [&](const Object *cand, const Object *best) -> Bool
+			{
+				const char *p = cmpSpec;
+				while (*p)
+				{
+					while (*p == ' ' || *p == '+' || *p == ',')
+						++p;
+					if (!*p)
+						break;
+					const char *q = p;
+					while (*q && *q != ' ' && *q != '+' && *q != ',')
+						++q;
+					const size_t len = (size_t)(q - p);
+					Int res = 0;
+					if (len == 12 && strncmp(p, "COMBAT_CHAIN", 12) == 0)
+						res = combatChainCompare(me, cand, best);
+					else if (len == 13 && strncmp(p, "IN_TURRET_ARC", 13) == 0)
+						res = inTurretArcCompare(me, cand, best);
+					else if (len >= 8 && strncmp(p, "DISTANCE", 8) == 0)
+					{
+						Real tol = 30.0f;
+						if (len > 9 && p[8] == ':')
+							tol = (Real)atof(p + 9);
+						res = distanceCompare(me, cand, best, tol);
+					}
+					if (res != 0)
+						return res == 1;
+					p = q;
+				}
+				return ThePartitionManager->getDistanceSquared(me, cand, FROM_BOUNDINGSPHERE_2D) <
+					ThePartitionManager->getDistanceSquared(me, best, FROM_BOUNDINGSPHERE_2D);
+			};
+			ObjectIterator *cIter = ThePartitionManager->iterateObjectsInRange(me, range, FROM_BOUNDINGSPHERE_2D, filters, ITER_SORTED_NEAR_TO_FAR);
+			MemoryPoolObjectHolder cHolder(cIter);
+			Object *best = nullptr;
+			for (Object *cand = cIter->first(); cand; cand = cIter->next())
+			{
+				if (best == nullptr || betterCandidate(cand, best))
+					best = cand;
+			}
+			return best;
+		}
 		// No additional attack info, so just return the closest one.
 		Object* o = ThePartitionManager->getClosestObject( me, range, FROM_BOUNDINGSPHERE_2D, filters );
 		return o;

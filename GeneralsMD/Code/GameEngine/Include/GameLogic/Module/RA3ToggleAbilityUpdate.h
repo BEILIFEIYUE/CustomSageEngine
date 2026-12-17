@@ -73,7 +73,7 @@ public:
 		UnsignedInt ra3SwitchFrames = 15; ///< its UpdatePeriod's frames (truncated)
 		Bool ra3WakeLoseHealth = FALSE;   ///< its list names the LoseHealthUpdate
 		AsciiString ra3AIModule;          ///< (rules 4, E168 12-06, FIRSTMODULE) AIMODULE:<tag>, its AI module (AIUpdateModuleId), empty none
-		AsciiString activeGeometry;       ///< Uprising <ActiveGeometry>: GEOMETRY:<shapeName>
+		std::vector<AsciiString> activeGeometries; ///< Uprising <ActiveGeometry> list (RU1-10: 0x6FEBF0): GEOMETRY:<shapeName>
 	};
 
 	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;

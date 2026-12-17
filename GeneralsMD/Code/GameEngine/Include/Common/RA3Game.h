@@ -75,6 +75,9 @@ float formationMoveClusterRange();
 float dupIgnoreAIDistance();
 float dupIgnoreHumanDistance();
 float dupConsiderHumanDistance();
+/// UnitAISettings' ScatterDistance (0x0083C7F0, +136; default 35.0) and Uprising's AttackMovementPersistFrames (0x00811000, +140; default 2 in EP1, 0 in RA3)
+float scatterDistance();
+int attackMovementPersistFrames();
 /// the importer left these out of the definition of this engine template (and its own objects', "<name>: ..." items)
 void gapTemplate(const std::string &templateName, const std::vector<std::string> &items);
 /// an object of an imported template was made (RA3WeaponStatuses::onObjectCreated)

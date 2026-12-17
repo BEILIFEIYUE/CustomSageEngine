@@ -183,6 +183,8 @@ private:
 	UnsignedInt m_relationships;            ///< 1 allies, 2 enemies, 4 neutral, 8 same player
 	std::vector<AsciiString> m_includeThings;
 	std::vector<AsciiString> m_excludeThings;
+	std::vector<UnsignedInt> m_includeThingHashes;
+	std::vector<UnsignedInt> m_excludeThingHashes;
 	std::vector<AsciiString> m_ra3Status;          ///< (R5.9) Red Alert 3's statuses the engine does not have: all needed (R11.2 (1): one of them or of m_status)
 	std::vector<AsciiString> m_ra3StatusExclude;   ///< any rejects
 	std::vector<Int> m_conditions;                 ///< (R5.13) model conditions: all needed

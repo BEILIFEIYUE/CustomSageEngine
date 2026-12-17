@@ -56,6 +56,15 @@ static const char *const TheWeaponSlotTypeNames[] =
 	"PRIMARY",
 	"SECONDARY",
 	"TERTIARY",
+	"RA3_SLOT4",
+	"RA3_SLOT5",
+	"RA3_SLOT6",
+	"RA3_SLOT7",
+	"RA3_SLOT8",
+	"RA3_SLOT9",
+	"RA3_SLOT10",
+	"RA3_SLOT11",
+	"RA3_SLOT12",
 
 	nullptr
 };
@@ -66,6 +75,15 @@ static const LookupListRec TheWeaponSlotTypeNamesLookupList[] =
 	{ "PRIMARY",		PRIMARY_WEAPON },
 	{ "SECONDARY",	SECONDARY_WEAPON },
 	{ "TERTIARY",		TERTIARY_WEAPON },
+	{ "RA3_SLOT4",	RA3_WEAPON_4 },
+	{ "RA3_SLOT5",	RA3_WEAPON_5 },
+	{ "RA3_SLOT6",	RA3_WEAPON_6 },
+	{ "RA3_SLOT7",	RA3_WEAPON_7 },
+	{ "RA3_SLOT8",	RA3_WEAPON_8 },
+	{ "RA3_SLOT9",	RA3_WEAPON_9 },
+	{ "RA3_SLOT10",	RA3_WEAPON_10 },
+	{ "RA3_SLOT11",	RA3_WEAPON_11 },
+	{ "RA3_SLOT12",	RA3_WEAPON_12 },
 
 	{ nullptr, 0	}
 };

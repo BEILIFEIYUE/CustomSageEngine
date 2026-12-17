@@ -152,10 +152,14 @@ public:
 	Real m_wobble;							///< for wobbling
   Real m_yawModulator;        ///< for the swimmy soft hover of a helicopter
   Real m_pitchModulator;        ///< for the swimmy soft hover of a helicopter
+	Real m_rollModulator;				///< RA3 AeleronCorrectionDegree / Rate modulator (0x005214C0)
 	TWheelInfo m_wheelInfo;			///< Wheel offset & angle info for a wheeled type locomotor.
 	Coord3D m_ra3BankPos[3];			///< OpenCNC (E181 12-06, GGC_RA3_AIR_BANK_OLD) its last three logic frames' positions (51E800)
 	UnsignedInt m_ra3BankFrame;		///< the logic frame of the last of them
 	Int m_ra3BankCount;					///< how many there are (0..3)
+	Real m_ra3PrevMoverSpeed;		///< previous logic frame's RA3Mover speed
+	Real m_ra3MoverAccel;				///< current logic frame's RA3Mover forward accel
+	UnsignedInt m_ra3PrevMoverFrame;	///< logic frame of m_ra3PrevMoverSpeed
 
 	DrawableLocoInfo();
 };

@@ -232,6 +232,11 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3Projectile",						WeaponTemplate::parseRA3Projectile,			nullptr,							0 },
 	{ "RA3VetProjectile",					WeaponTemplate::parseRA3VetProjectile,		nullptr,							0 },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 	{ "RA3ScatterIndependently",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterIndependently) },
+	{ "RA3ScatterAlways",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScatterAlways) },
+	{ "RA3ProjectileSelfUsesPathfinder",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelfUsesPathfinder) },
+	{ "RA3UpdateBarrelConditions",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3UpdateBarrelConditions) },
+	{ "RA3FromUprising",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FromUprising) },
+	{ "RA3PreAttackWeapon",	INI::parseAsciiString,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackWeaponName) },
 	{ "RA3HitPercentage",	INI::parsePercentToReal,	nullptr,	offsetof(WeaponTemplate, m_ra3HitPercentage) },
 	{ "RA3IgnoresContactPoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoresContactPoints) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
@@ -344,6 +349,11 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_aimDelta											= 0.0f;
 	m_scatterRadius									= 0.0f;
 	m_ra3ScatterIndependently = FALSE;
+	m_ra3ScatterAlways = FALSE;
+	m_ra3ProjectileSelfUsesPathfinder = FALSE;
+	m_ra3UpdateBarrelConditions = FALSE;
+	m_ra3FromUprising = FALSE;
+	m_ra3PreAttackWeaponName.clear();
 	m_ra3ProjectileSelf = FALSE;
 	m_ra3HitStoredTarget = FALSE;
 	m_ra3ScaleRangeByAmmo = FALSE;
@@ -710,7 +720,12 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 		if (p.m_x == 0.0f && p.m_y == 0.0f && towards)
 		{
 			at = *towards;
-			if (i > 0 && m_ra3ScatterIndependently && aim && m_scatterRadius > 0.0f)
+			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+			const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+			const Bool rauScatterGate = m_ra3FromUprising && Pathfinder::ra3Rules4Game() &&
+				!(rauCompatOld && rauCompatOld[0] == '1') && !(rauWpnOld && rauWpnOld[0] == '1');
+			const Bool allowIndep = !rauScatterGate || victimObj == nullptr || m_ra3ScatterAlways;
+			if (i > 0 && m_ra3ScatterIndependently && allowIndep && aim && m_scatterRadius > 0.0f)
 			{
 				// (IDA round 15, 15.1.5) on the shooter's side of an object
 				Real ox, oy;
@@ -1763,13 +1778,28 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 
 		if (!sourceObj->isLogicallyVisible() &&									// if user watching cannot see us
 			!sourceObj->isKindOf(KINDOF_MINE) &&								// and not a mine (which always do the FX, even if hidden)...
-			!isPlayFXWhenStealthed()													// and not a weapon marked to playwhenstealthed
+			!isPlayFXWhenStealthed() &&											// and not a weapon marked to playwhenstealthed
+			!m_ra3UpdateBarrelConditions										// Uprising 0x786C90 +320: always update barrel model conditions
 			)
 		{
 			handled = TRUE;		// then let's just pretend like we did the fx by returning true
 		}
 		else
 		{
+			if (m_ra3UpdateBarrelConditions)
+			{
+				const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+				const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+				if (!(rauCompatOld && rauCompatOld[0] == '1') && !(rauWpnOld && rauWpnOld[0] == '1'))
+				{
+					ModelConditionFlags clearBarrels, setBarrel;
+					for (Int bi = 0; bi < 5; ++bi)
+						clearBarrels.set((ModelConditionFlagType)(MODELCONDITION_WEAPONBARREL_01 + bi));
+					const Int bIdx = specificBarrelToUse >= 0 ? (specificBarrelToUse % 5) : 0;
+					setBarrel.set((ModelConditionFlagType)(MODELCONDITION_WEAPONBARREL_01 + bIdx));
+					sourceObj->getDrawable()->clearAndSetModelConditionFlags(clearBarrels, setBarrel);
+				}
+			}
 			handled = sourceObj->getDrawable()->handleWeaponFireFX(wslot,
 																															specificBarrelToUse,
 																															fx,
@@ -2672,7 +2702,7 @@ static Bool ra3ReacqLog()
 		return;
 	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8) runs only while HELD is the most its object is disabled by: a change
 	// is seen when it runs again
-	if (!MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll(owner->getDisabledFlags()))
+	if (!AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
 		return;
 	const AIUpdateInterface *ai = owner->getAI();
 	ObjectID id = INVALID_ID;
@@ -2788,6 +2818,18 @@ void WeaponStore::createAndForceFireTempWeapon(const WeaponTemplate* wt, const O
 	ra3MarkTempWeapon(w, source);	// OpenCNC (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
 	w->loadAmmoNow(source);
 	w->forceFireWeaponAt(source, target);
+	deleteInstance(w);
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponStore::createAndForceFireTempWeapon(const WeaponTemplate* wt, const Object *source, const Coord3D* pos)
+{
+	if (wt == nullptr)
+		return;
+	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
+	ra3MarkTempWeapon(w, source);
+	w->loadAmmoNow(source);
+	w->forceFireWeapon(source, pos);
 	deleteInstance(w);
 }
 
@@ -5259,8 +5301,8 @@ Bool Weapon::ra3TargetSyncStep(Object *owner)
 				any = TRUE;
 	if (!any)
 		return FALSE;
-	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8) runs only while HELD is the most its object is disabled by
-	if (!MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll(owner->getDisabledFlags()))
+	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8, or Uprising ActiveWhenDisabledBy)
+	if (!AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
 		return TRUE;
 	const AIUpdateInterface *ai = owner->getAI();
 	ObjectID id = INVALID_ID;
@@ -5346,6 +5388,15 @@ Bool Weapon::ra3PointPreFireOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_POINT_PREFIRE_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool Weapon::rauPointPreFireOn() const
+{
+	if (m_template == nullptr || !m_template->isRA3FromUprising())
+		return FALSE;
+	const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+	return !(rauCompatOld != nullptr && rauCompatOld[0] == '1') && !(rauWpnOld != nullptr && rauWpnOld[0] == '1');
 }
 
 /// (E221) GGC_RA3_PREFIRE_LOG=1: [prefire] lines (prints only)
@@ -5523,8 +5574,8 @@ void Weapon::ra3PreFireStep( Object *owner )
 	const Bool abortOn = ra3PreFireAbortOn(), losOn = ra3LosPreFireCancelOn();
 	if( !abortOn && !losOn )
 		return;
-	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8) runs only while HELD is the most its object is disabled by: kept till then
-	if( !MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( owner->getDisabledFlags() ) )
+	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8, or Uprising ActiveWhenDisabledBy): kept till then
+	if( !AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled( owner ) )
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	for( Int k = 0; k < WEAPONSLOT_COUNT; ++k )
@@ -5695,6 +5746,18 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 		if( m_template->isLeechRangeWeapon() )
 		{
 			setLeechRangeActive( TRUE );
+		}
+		// RAU 1.0 E2: WeaponPreFireState::onEnter (0x007BE5C0) -> Weapon::preFireWeapon (0x007B5FA0)
+		// fires WeaponTemplate + 232 (PreAttackWeapon) via TemporaryWeapon::fire (0x007B5DD0 -> 0x007A6240, ignoreRanges=true) at victim or target point.
+		if( rauPointPreFireOn() && m_template->getRA3PreAttackWeaponName().isNotEmpty() && source != nullptr && TheWeaponStore != nullptr )
+		{
+			if( const WeaponTemplate *preTmpl = TheWeaponStore->findWeaponTemplate( m_template->getRA3PreAttackWeaponName() ) )
+			{
+				if( victim != nullptr )
+					TheWeaponStore->createAndForceFireTempWeapon( preTmpl, source, const_cast<Object *>( victim ) );
+				else if( s_ra3PreFirePoint != nullptr )
+					TheWeaponStore->createAndForceFireTempWeapon( preTmpl, source, s_ra3PreFirePoint );
+			}
 		}
 	}
 }
@@ -6009,12 +6072,18 @@ static void ra3SlotFirePoint( const Object *launcher, WeaponSlotType wslot, cons
 	Bool atNatural = FALSE;
 	if (natural != 0.0f && dx * dx + dy * dy > 0.0001f)
 	{
-		Real d = (Real)atan2( dy, dx ) - natural;
+		const Real boneAngle = (Real)atan2( dy, dx );
+		Real d = boneAngle - natural;
 		while (d > PI)
 			d -= 2.0f * PI;
 		while (d <= -PI)
 			d += 2.0f * PI;
-		atNatural = fabs( d ) < PI / 2.0f;
+		const Weapon *slotWpn = launcher->getWeaponInWeaponSlot( wslot );
+		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *rauMultiOld = GGC_LOGIC_ENV("GGC_RAU_MULTITURRET_OLD");
+		const Bool rauExactRest = slotWpn != nullptr && slotWpn->getTemplate()->isRA3FromUprising() &&
+			!(rauCompatOld != nullptr && rauCompatOld[0] == '1') && !(rauMultiOld != nullptr && rauMultiOld[0] == '1');
+		atNatural = rauExactRest ? (fabs( d ) < fabs( boneAngle )) : (fabs( d ) < PI / 2.0f);
 	}
 	static const Bool s_log = getenv("GGC_RA3_SLOT_TURRET_LOG") != nullptr && getenv("GGC_RA3_SLOT_TURRET_LOG")[0] == '1';
 	if (s_log)

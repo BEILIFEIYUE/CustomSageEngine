@@ -143,6 +143,9 @@ Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOn
 /// direction check passes (crushDirectionPasses: velocity, backwards). FALSE: not started (not under rules 4,
 /// GGC_RA3_CRUSH_KILLFLAG_OLD=1 (nothing looked at then), the direction, started already, dead)
 Bool ra3StartPendingCrush(Object *crusher, Object *victim, const Coord3D &velocity, Bool backwards);
+/// OpenCNC (GameObject XSD CrusherInfo, 0x007E1650): reduces the crusher's speed by the victim's CrushDecelerationPercent
+/// (or matching ExtraCrushKillDelays deceleratePct) on crush impact (gated behind GGC_RA3_GAMEOBJECT_XSD_OLD / GGC_RAU_COMPAT_OLD)
+void ra3ApplyCrushDeceleration(Object *crusher, const Object *victim);
 /// (GameLogic::update, each logic frame) the kept crushes whose time has come
 void ra3RunPendingCrushes();
 /// (GameLogic::reset) none kept

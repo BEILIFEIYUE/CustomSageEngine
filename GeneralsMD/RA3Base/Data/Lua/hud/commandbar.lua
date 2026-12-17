@@ -54,7 +54,7 @@ local PAGES = {
 bar.PAGES = PAGES
 
 local ICON_LABELS = { _Con = true, _Str = true, _Def = true, _Inf = true, _Veh = true, _Air = true, _Nav = true }
-local COLUMNS, SLOT_WIDTH, SLOT_HEIGHT, VISIBLE_ROWS = 3, 55, 52, 3
+local COLUMNS, SLOT_WIDTH, SLOT_HEIGHT, VISIBLE_ROWS = 3, 55, 52, 4
 local SUBTAB_WIDTH, VISIBLE_SUBTABS = 29, 5
 local PRODUCERS_EVERY = 250		-- ms between looks for the producers
 -- what the button shows besides its picture: hidden until it is wanted
@@ -677,7 +677,7 @@ local function help(slot)
   if cmd.kind == "upgrade" then
     spec = helpbox.upgradeSpec(cmd)
   else
-    spec = helpbox.objectSpec(cmd.name, { build = true, cost = cmd.cost })
+    spec = helpbox.objectSpec(cmd.name, { build = true, cost = cmd.cost, producer = slot.view and slot.view.producer })
   end
   if spec then
     local site = slot.view.list and slot.view.list.alive and slot.view.list:child("buttonHelpSite")

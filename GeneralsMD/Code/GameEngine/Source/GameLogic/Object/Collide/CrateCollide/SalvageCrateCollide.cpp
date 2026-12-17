@@ -64,8 +64,12 @@ Bool SalvageCrateCollide::isValidToExecute( const Object *other ) const
 	if( ! CrateCollide::isValidToExecute( other ) )
 		return FALSE;
 
-	// Only salvage units can pick up a Salvage crate
-	if( ! other->getTemplate()->isKindOf( KINDOF_SALVAGER ) )
+	const SalvageCrateCollideModuleData *md = getSalvageCrateCollideModuleData();
+	if (md && !md->m_allowAIPickup && other->getControllingPlayer() && other->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN)
+		return FALSE;
+
+	// Only salvage units can pick up a Salvage crate in Zero Hour; RA3/Uprising uses KindOf filter
+	if( (!md || !md->m_ra3AnyUnitPickup) && ! other->getTemplate()->isKindOf( KINDOF_SALVAGER ) )
 		return FALSE;
 
 	return TRUE;

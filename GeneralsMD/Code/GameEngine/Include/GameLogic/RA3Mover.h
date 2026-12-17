@@ -54,6 +54,8 @@ class RA3MoverGameEnv : public RA3MoverEnv
 {
 public:
 	virtual double randomTurnRadiusScale(float lo, float hi) override;
+	virtual bool isPassable(const RA3MoverVec &p, int layer, int surfaceMask) override;
+	virtual bool isLineClear(const RA3MoverVec &from, const RA3MoverVec &to, int layer, int surfaceMask, bool flag) override;
 	/// (the four-switch package B) the step's object's AI: its path's cursor (AIUpdateInterface::ra3PathStepped)
 	virtual void pathStepped(float speed) override;
 	Object *m_obj = nullptr;

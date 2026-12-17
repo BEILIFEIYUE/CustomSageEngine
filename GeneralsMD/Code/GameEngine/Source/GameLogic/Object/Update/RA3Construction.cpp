@@ -43,6 +43,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -2486,6 +2487,13 @@ static Bool ra3UnpackHeld(const Object *obj)
 	return RA3WeaponStatuses::isOn(obj, "LOADED_FROM_MAP") || RA3WeaponStatuses::isOn(obj, "IS_MOVING_TO_RALLY_POINT");
 }
 
+static Bool rauUnitUnpackOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *unpackOld = GGC_LOGIC_ENV("GGC_RAU_UNIT_UNPACK_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(unpackOld && unpackOld[0] == '1');
+}
+
 void RA3StructureUnpackUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -2537,11 +2545,16 @@ void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, 
 	RA3StructureUnpackUpdate *u = of(obj);
 	if (u == nullptr || !u->m_active)
 		return;
+	if (u->getRA3StructureUnpackUpdateModuleData()->m_unitUnpack && !rauUnitUnpackOn())
+		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (on)
 	{
 		u->m_paused = TRUE;
 		u->m_pauseFrame = now;
+		if (u->getRA3StructureUnpackUpdateModuleData()->m_unitUnpack)
+			if (AIUpdateInterface *ai = obj->getAI())
+				ai->ra3StartFreeze(FOREVER);
 		return;
 	}
 	u->m_paused = FALSE;
@@ -2606,10 +2619,28 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
 	if (getRA3StructureUnpackUpdateModuleData()->m_unitUnpack)
 	{
-		const UnsignedInt holdTime = m_frames > 0 ? m_frames :
-			ra3TruncTime(getRA3StructureUnpackUpdateModuleData()->m_unpackTime, getRA3StructureUnpackUpdateModuleData()->m_unpackTimeR4);
+		if (!rauUnitUnpackOn())
+		{
+			m_active = FALSE;
+			complete(obj, builder);
+			return;
+		}
+		// Uprising UnitUnpackUpdate (0x00752720 / 0x0076F5A0): settle on water (+OffsetHeightAboveWater) and set NO_ATTACK, NO_SPECIAL_ABILITY, IMMOBILE
+		RA3Buildability::settleOnWater(obj);
+		Real waterZ = 0.0f;
+		const Real offWater = getRA3StructureUnpackUpdateModuleData()->m_offsetHeightAboveWater;
+		if (offWater != 0.0f && TheTerrainLogic && TheTerrainLogic->isUnderwater(obj->getPosition()->x, obj->getPosition()->y, &waterZ))
+		{
+			Coord3D wp = *obj->getPosition();
+			wp.z = waterZ + offWater;
+			obj->setPosition(&wp);
+		}
+		obj->setStatus(MAKE_OBJECT_STATUS_MASK2(OBJECT_STATUS_NO_ATTACK, OBJECT_STATUS_IMMOBILE));
+		RA3WeaponStatuses::set(obj, "NO_ATTACK", TRUE);
+		RA3WeaponStatuses::set(obj, "NO_SPECIAL_ABILITY", TRUE);
+		RA3WeaponStatuses::set(obj, "IMMOBILE", TRUE);
 		if (AIUpdateInterface *ai = obj->getAI())
-			ai->ra3StartFreeze(TheGameLogic->getFrame() + (holdTime > 0 ? holdTime : 1u));
+			ai->ra3StartFreeze(TheGameLogic->getFrame() + 2u);
 	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
@@ -2629,7 +2660,22 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 	}
 	// (S-A3c; 775270, E1) paused (ra3NoteDisabled) or 134 / 149 on: nothing, asleep (a disable's end wakes it)
 	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(obj)))
+	{
+		if (getRA3StructureUnpackUpdateModuleData()->m_unitUnpack && rauUnitUnpackOn())
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic && TheTerrainLogic->isUnderwater(obj->getPosition()->x, obj->getPosition()->y, &waterZ))
+			{
+				Coord3D wp = *obj->getPosition();
+				wp.z = waterZ + getRA3StructureUnpackUpdateModuleData()->m_offsetHeightAboveWater;
+				obj->setPosition(&wp);
+				if (PhysicsBehavior *phys = obj->getPhysics())
+					phys->scrubVelocityZ(0.0f);
+			}
+			return UPDATE_SLEEP_NONE;
+		}
 		return UPDATE_SLEEP_FOREVER;
+	}
 	// (rules 4, E134) the yard's pause (ra3YardPause) under GGC_RA3_UNPACK_PAUSE_OLD=1 too
 	if (m_paused && RA3ConstructionQueue::ra3YardUnpackOn())
 		return UPDATE_SLEEP_FOREVER;
@@ -2651,7 +2697,23 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		m_ra3RampHealth = std::min(body->getMaxHealth(), m_ra3RampHealth + body->getMaxHealth() / frames);	// (E134)
 	if (byFrames ? elapsed < (UnsignedInt)frames : obj->getConstructionPercent() < 100.0f)
+	{
+		if (ud->m_unitUnpack && rauUnitUnpackOn())
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic && TheTerrainLogic->isUnderwater(obj->getPosition()->x, obj->getPosition()->y, &waterZ))
+			{
+				Coord3D wp = *obj->getPosition();
+				wp.z = waterZ + ud->m_offsetHeightAboveWater;
+				obj->setPosition(&wp);
+				if (PhysicsBehavior *phys = obj->getPhysics())
+					phys->scrubVelocityZ(0.0f);
+			}
+			if (AIUpdateInterface *ai = obj->getAI())
+				ai->ra3StartFreeze(now + 2u);
+		}
 		return UPDATE_SLEEP_NONE;
+	}
 	m_active = FALSE;
 	complete(obj, TheGameLogic->findObjectByID(m_builder));
 	return UPDATE_SLEEP_FOREVER;
@@ -2709,6 +2771,19 @@ Real RA3StructureUnpackUpdate::ra3UndamagedHealth() const
 void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 {
 	RA3WeaponStatuses::set(obj, "UNPACKING", FALSE);
+	if (const RA3StructureUnpackUpdate *u = of(obj))
+		if (u->getRA3StructureUnpackUpdateModuleData()->m_unitUnpack)
+		{
+			obj->clearStatus(MAKE_OBJECT_STATUS_MASK2(OBJECT_STATUS_NO_ATTACK, OBJECT_STATUS_IMMOBILE));
+			RA3WeaponStatuses::set(obj, "NO_ATTACK", FALSE);
+			RA3WeaponStatuses::set(obj, "NO_SPECIAL_ABILITY", FALSE);
+			RA3WeaponStatuses::set(obj, "IMMOBILE", FALSE);
+			RA3Buildability::settleOnWater(obj);
+			if (PhysicsBehavior *phys = obj->getPhysics())
+				phys->scrubVelocityZ(0.0f);
+			if (AIUpdateInterface *ai = obj->getAI())
+				ai->ra3ClearFreeze();
+		}
 	const Bool ra3WasBuilding = obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);	// (rules 4, E248 12-13, BUILT_POWER_CHARGE) put down under construction
 	obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 	// (S-A3c; 775270, E1) STRUCTURE_UNPACKING only; the old way the four

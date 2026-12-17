@@ -1201,6 +1201,8 @@ struct Model::Impl
 	Sage::Asset gltfAsset = {};
 	std::vector<std::unique_ptr<GltfClip>> gltfClips;
 	std::vector<Part> parts;
+	std::vector<size_t> partDrawOrder;          // indices into parts, stably ordered by ascending mesh.sortLevel
+	std::vector<Model::CollisionBox> collisionBoxes;
 	std::vector<Sage::W3DPivot> hierarchy;      // base pose of every pivot
 	const Sage::Asset *hierarchyAsset = nullptr;
 	/// (1.1.6) for animations made for another skeleton: its pivot i is the model's pivot remaps[skeleton][i] (by name;
@@ -1227,13 +1229,58 @@ std::string upper(std::string s)
 	return s;
 }
 
+/// Selects an FXShader technique matching MaterialFactory (0x009C1830):
+/// 1. Non-empty TechniqueName (unless it names an internal '_*' low-LOD fallback): find by name.
+/// 2. Empty TechniqueName: pick the TechniqueIndex-th public technique (skipping internal techniques starting with '_'),
+///    retrying with index 0 if TechniqueIndex is out of range, then falling back to "Default".
+const RA3FX::Technique *pickEffectTechnique(const RA3FX::Effect &effect, const std::string &techName, unsigned techIndex)
+{
+	if (!techName.empty() && techName[0] != '_')
+	{
+		for (unsigned t = 0; t < effect.techniqueCount; ++t)
+			if (_stricmp(effect.techniques[t].name, techName.c_str()) == 0 && effect.techniques[t].passCount)
+				return &effect.techniques[t];
+	}
+	if (techName.empty())
+	{
+		for (int attempt = 0; attempt < 2; ++attempt)
+		{
+			unsigned want = attempt == 0 ? techIndex : 0u;
+			for (unsigned t = 0; t < effect.techniqueCount; ++t)
+			{
+				const RA3FX::Technique &tech = effect.techniques[t];
+				if (!tech.name || tech.name[0] == '_')
+					continue;
+				if (want == 0)
+				{
+					if (tech.passCount)
+						return &tech;
+					break;
+				}
+				--want;
+			}
+			if (techIndex == 0)
+				break;
+		}
+	}
+	for (unsigned t = 0; t < effect.techniqueCount; ++t)
+		if (_stricmp(effect.techniques[t].name, "Default") == 0 && effect.techniques[t].passCount)
+			return &effect.techniques[t];
+	if (techIndex < effect.techniqueCount && effect.techniques[techIndex].passCount)
+		return &effect.techniques[techIndex];
+	for (unsigned t = 0; t < effect.techniqueCount; ++t)
+		if (effect.techniques[t].passCount)
+			return &effect.techniques[t];
+	return nullptr;
+}
+
 Model *loadModel(const Sage::Asset &c)
 {
 	Sage::W3DContainerData cont;
 	std::string err;
-	if (strncmp(c.name, "W3DMesh:", 8) == 0)
+	if (strncmp(c.name, "W3DMesh:", 8) == 0 || strncmp(c.name, "W3DCollisionBox:", 16) == 0)
 	{
-		// a model that is a single mesh (cliff walls, rocks): no hierarchy, one part on the root
+		// a model that is a single mesh or collision box (cliff walls, rocks): no hierarchy, one part on the root
 		Sage::W3DSubObject s;
 		s.bone = 0;
 		s.id = c.instanceName();
@@ -1258,7 +1305,29 @@ Model *loadModel(const Sage::Asset &c)
 	float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
 	for (const Sage::W3DSubObject &s : cont.subObjects)
 	{
-		if (!s.object || strncmp(s.object->name, "W3DMesh:", 8) != 0)
+		if (!s.object)
+			continue;
+		if (strncmp(s.object->name, "W3DCollisionBox:", 16) == 0)
+		{
+			Sage::W3DCollisionBoxData cbData;
+			if (Sage::readCollisionBox(*s.object, cbData, err))
+			{
+				Model::CollisionBox cb;
+				cb.bone = s.bone;
+				cb.subObject = upper(s.id);
+				for (int j = 0; j < 3; ++j)
+				{
+					cb.center[j] = cbData.center[j];
+					cb.extent[j] = cbData.extent[j];
+				}
+				cb.joypadPickingOnly = cbData.joypadPickingOnly;
+				im.collisionBoxes.push_back(cb);
+			}
+			else
+				say("%s", err.c_str());
+			continue;
+		}
+		if (strncmp(s.object->name, "W3DMesh:", 8) != 0)
 			continue;
 		Part part;
 		if (!Sage::readMesh(*s.object, part.mesh, err))
@@ -1370,17 +1439,7 @@ Model *loadModel(const Sage::Asset &c)
 			say("%s: effect %s is not converted, skipped", s.object->name, part.mesh.shaderName.c_str());
 			continue;
 		}
-		// (0.6) the other games' meshes name their technique (MuzzleFlash's Additive_M); the lower qualities they may
-		// name (_Default_L) are drawn with Default, as all of Red Alert 3's are
-		if (otherGame() && !part.mesh.techniqueName.empty() && part.mesh.techniqueName[0] != '_')
-			for (unsigned t = 0; t < part.effect->techniqueCount && !part.technique; ++t)
-				if (_stricmp(part.effect->techniques[t].name, part.mesh.techniqueName.c_str()) == 0)
-					part.technique = &part.effect->techniques[t];
-		for (unsigned t = 0; t < part.effect->techniqueCount && !part.technique; ++t)
-			if (_stricmp(part.effect->techniques[t].name, "Default") == 0)
-				part.technique = &part.effect->techniques[t];
-		if (!part.technique && part.mesh.techniqueIndex < part.effect->techniqueCount)
-			part.technique = &part.effect->techniques[part.mesh.techniqueIndex];
+		part.technique = pickEffectTechnique(*part.effect, part.mesh.techniqueName, part.mesh.techniqueIndex);
 		if (!part.technique || !part.technique->passCount)
 			continue;
 		for (unsigned t = 0; t < part.effect->techniqueCount && !part.shadowTechnique; ++t)
@@ -1445,6 +1504,60 @@ Model *loadModel(const Sage::Asset &c)
 		    untextured.empty() ? "" : "; no texture:", untextured.c_str());
 		im.parts.push_back(part);
 	}
+	// Precompute stable sortLevel draw order (0..32) so StaticSort parts draw in ascending SortLevel order (0x009CB080)
+	im.partDrawOrder.resize(im.parts.size());
+	for (size_t i = 0; i < im.parts.size(); ++i)
+		im.partDrawOrder[i] = i;
+	std::stable_sort(im.partDrawOrder.begin(), im.partDrawOrder.end(), [&](size_t a, size_t b) {
+		return im.parts[a].mesh.sortLevel < im.parts[b].mesh.sortLevel;
+	});
+	// If the model has no opaque unhidden parts (e.g. an all-blended FX model like JUEGG / SCMOVEHINT), take bounds from blended parts
+	if (lo[0] > hi[0] && !im.parts.empty())
+	{
+		for (const Part &part : im.parts)
+		{
+			if (part.flash || part.hidden)
+				continue;
+			const Mat w = part.mesh.element('i') || part.bone >= rest.size() ? Mat::identity() : toMat(rest[part.bone]);
+			for (int k = 0; k < 8; ++k)
+			{
+				const float p[3] = {k & 1 ? part.mesh.boundsMax[0] : part.mesh.boundsMin[0],
+				                    k & 2 ? part.mesh.boundsMax[1] : part.mesh.boundsMin[1],
+				                    k & 4 ? part.mesh.boundsMax[2] : part.mesh.boundsMin[2]};
+				for (int j = 0; j < 3; ++j)
+				{
+					const float q = p[0] * w.m[0][j] + p[1] * w.m[1][j] + p[2] * w.m[2][j] + w.m[3][j];
+					lo[j] = q < lo[j] ? q : lo[j];
+					hi[j] = q > hi[j] ? q : hi[j];
+				}
+			}
+		}
+	}
+	// Fallback bounds from W3DCollisionBox sub-objects (e.g. *_COL collision-only containers)
+	if (lo[0] > hi[0] && !im.collisionBoxes.empty())
+	{
+		for (int passJoypad = 0; passJoypad < 2 && lo[0] > hi[0]; ++passJoypad)
+		{
+			for (const Model::CollisionBox &cb : im.collisionBoxes)
+			{
+				if (passJoypad == 0 && cb.joypadPickingOnly)
+					continue;
+				const Mat w = cb.bone >= rest.size() ? Mat::identity() : toMat(rest[cb.bone]);
+				for (int k = 0; k < 8; ++k)
+				{
+					const float p[3] = {cb.center[0] + (k & 1 ? cb.extent[0] : -cb.extent[0]),
+					                    cb.center[1] + (k & 2 ? cb.extent[1] : -cb.extent[1]),
+					                    cb.center[2] + (k & 4 ? cb.extent[2] : -cb.extent[2])};
+					for (int j = 0; j < 3; ++j)
+					{
+						const float q = p[0] * w.m[0][j] + p[1] * w.m[1][j] + p[2] * w.m[2][j] + w.m[3][j];
+						lo[j] = q < lo[j] ? q : lo[j];
+						hi[j] = q > hi[j] ? q : hi[j];
+					}
+				}
+			}
+		}
+	}
 	// (2026-10-28) a model of bones only (the buildings' and vehicles' *_FX models: where their damage's smoke and fire
 	// go, ParticleSysBone): kept, nothing drawn; its bounds are its bones'. GGC_RA3_PSB_OLD=1: left out as before (what
 	// goes on its bones at the object's origin)
@@ -1459,7 +1572,7 @@ Model *loadModel(const Sage::Asset &c)
 			}
 		say("%s: bones only, %u pivots", c.name, (unsigned)im.hierarchy.size());
 	}
-	else if (im.parts.empty())
+	else if (im.parts.empty() && im.collisionBoxes.empty())
 	{
 		say("%s: nothing to draw", c.name);
 		delete m->impl;
@@ -1694,6 +1807,19 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 		}
 		return it->second ? texture(it->second) : 0;
 	}
+	if (strcmp(bind, "Terrain.DepthLutTexture") == 0 || strcmp(bind, "Water.DepthLutTexture") == 0 ||
+	    strcmp(bind, "Water.CausticsTexture") == 0)
+	{
+		auto it = g_fxTextures.find(bind);
+		if (it == g_fxTextures.end())
+		{
+			const char *name = strcmp(bind, "Water.CausticsTexture") == 0 ? "FXCaustics" : "FXDepthLut";
+			const Sage::Asset *a = SageAssetManager::findAny("Texture", name);
+			say("%s: %s", bind, a ? a->name : "no such texture");
+			it = g_fxTextures.emplace(bind, a).first;
+		}
+		return it->second ? texture(it->second) : 0;
+	}
 	return strcmp(bind, "Terrain.Cloud.Texture") == 0 ? (cloudOn ? texture(env.cloudTexture) : 0)
 	     : strcmp(bind, "Terrain.MacroTexture") == 0 ? texture(env.macroTexture) : 0;
 }
@@ -1740,9 +1866,11 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	Registers regs;
 	regs.reset(e);
-	// (0.6: the other games' meshes with bone weights have two bones a vertex)
+	// RAU 1.0 E2: W3DMesh::render (0x009B9820) -> uploadSkinningPalette (0x009B2030) sets Skeleton.NumJointsPerVertex
+	// (dword_D1B0B8, 0x009B6F60) to 2 whenever the W3DMesh carries 2-bone vertex weights (w0 + p1/n1 in RA3/Uprising).
+	const bool twoBones = part.mesh.element('w') != nullptr && (otherGame() || part.mesh.element('p', 1) != nullptr);
 	regs.setScalar(findParam(e, nullptr, "Sas.Skeleton.NumJointsPerVertex", nullptr),
-	               !skinned ? 0.0f : otherGame() && part.mesh.element('w') ? 2.0f : 1.0f);
+	               !skinned ? 0.0f : twoBones ? 2.0f : 1.0f);
 	const bool cloudOn = applyEnvironment(regs, e, view, false);
 	// (R10.19) the point lights that reach the model
 	if (!g_pointLights.empty())
@@ -1776,15 +1904,57 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// GGC_RA3_VISIBILITY_OLD=1: all as before
 	static const bool visibilityOld = getenv("GGC_RA3_VISIBILITY_OLD") && getenv("GGC_RA3_VISIBILITY_OLD")[0] == '1';
 	const bool fades = !visibilityOld && !skinned && e.name && strcmp(e.name, "DefaultW3D") == 0;
+	const bool treadEffect = e.name && strstr(e.name, "Tread") != nullptr;
 	if (fades && own.visibility > 0.001f && own.visibility < 0.999f)
 		regs.setScalar(findParam(e, nullptr, "WW3D.OpacityOverride", nullptr), own.visibility * (seeThrough ? options->opacity : 1.0f));
-	if (!skinned && own.visibility < (fades ? 0.001f : 0.5f))
+	if (!skinned && !treadEffect && own.visibility < (fades ? 0.001f : 0.5f))
 	{
 		if (part.logged && part.hiddenLogged++ % 300 == 0)
 			say("parts %s not drawn: its pivot %u is hidden (%u times)", part.subObject.c_str(), part.bone, part.hiddenLogged);
 		return;
 	}
 	Mat world = toMat(own);
+	// OpenCNC (AssetTypeW3D.xsd, MeshInstance::Render 0x009B9820 + Matrix3D::Obj_Look_At 0x009AD870):
+	// GeometryType == 2 (CameraAligned) & GeometryType == 3 (CameraOriented, e.g. JUEGG Empire Nanocore holograms, flares)
+	if (!skinned && (part.mesh.geometryType == 2 || part.mesh.geometryType == 3))
+	{
+		const float pos[3] = {world.m[3][0], world.m[3][1], world.m[3][2]};
+		float dir[3];
+		if (part.mesh.geometryType == 2 && view.hasCameraMatrices)
+		{
+			// ViewInverse.row[2] (camera +Z axis in world space, pointing toward camera plane)
+			dir[0] = view.viewMat.m[0][2];
+			dir[1] = view.viewMat.m[1][2];
+			dir[2] = view.viewMat.m[2][2];
+		}
+		else
+		{
+			// CameraOriented: target = ViewInverse.row[3] = view.eye
+			dir[0] = view.eye[0] - pos[0];
+			dir[1] = view.eye[1] - pos[1];
+			dir[2] = view.eye[2] - pos[2];
+		}
+		const float dx = dir[0], dy = dir[1], dz = dir[2];
+		const float d3 = sqrtf(dx * dx + dy * dy + dz * dz);
+		const float d2 = sqrtf(dx * dx + dy * dy);
+		const float cosPitch = d3 > 0.0f ? (d2 / d3) : 1.0f;
+		const float sinPitch = d3 > 0.0f ? (dz / d3) : 0.0f;
+		const float cosYaw = d2 > 0.0f ? (dx / d2) : 1.0f;
+		const float sinYaw = d2 > 0.0f ? (dy / d2) : 0.0f;
+		world = Mat::identity();
+		world.m[0][0] = cosYaw * cosPitch;
+		world.m[0][1] = sinYaw * cosPitch;
+		world.m[0][2] = sinPitch;
+		world.m[1][0] = -sinYaw;
+		world.m[1][1] = cosYaw;
+		world.m[1][2] = 0.0f;
+		world.m[2][0] = -cosYaw * sinPitch;
+		world.m[2][1] = -sinYaw * sinPitch;
+		world.m[2][2] = cosPitch;
+		world.m[3][0] = pos[0];
+		world.m[3][1] = pos[1];
+		world.m[3][2] = pos[2];
+	}
 	// (R10.18) a part drawn bigger or smaller about its pivot (the Athena's shield dome, its size the shield's)
 	if (scale != 1.0f && !skinned)
 		for (int r = 0; r < 3; ++r)
@@ -1810,13 +1980,28 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// last row); Red Alert 3's and Uprising's meshes as they were
 	const Sage::Game game = Sage::currentGame();
 	const bool tiberium = game != Sage::Game::RedAlert3 && game != Sage::Game::Uprising;
-	if (const RA3FX::Param *wvp = tiberium ? findParam(e, nullptr, nullptr, "WorldViewProjection") : nullptr)
+	const bool uprising = game == Sage::Game::Uprising;
+	if (const RA3FX::Param *wvp = (tiberium || uprising) ? findParam(e, nullptr, nullptr, "WorldViewProjection") : nullptr)
 		regs.setMatrix(wvp, world * view.viewProj, 4);
-	if (const RA3FX::Param *vi = tiberium ? findParam(e, nullptr, nullptr, "ViewInverse") : nullptr)
+	if (view.hasCameraMatrices)
+	{
+		if (const RA3FX::Param *vm = findParam(e, nullptr, nullptr, "View"))
+			regs.setMatrix(vm, view.viewMat, (int)vm->regs);
+		if (const RA3FX::Param *pm = findParam(e, nullptr, nullptr, "Projection"))
+			regs.setMatrix(pm, view.proj, 4);
+		if (const RA3FX::Param *pi = findParam(e, nullptr, nullptr, "ProjectionInverse"))
+		{
+			Mat projInv;
+			if (invert(view.proj, projInv))
+				regs.setMatrix(pi, projInv, 4);
+		}
+	}
+	if (const RA3FX::Param *vi = (tiberium || uprising) ? findParam(e, nullptr, nullptr, "ViewInverse") : nullptr)
 	{
 		Mat camera = Mat::identity();
-		for (int k = 0; k < 3; ++k)
-			camera.m[3][k] = view.eye[k];
+		if (!(uprising && view.hasCameraMatrices && invert(view.viewMat, camera)))
+			for (int k = 0; k < 3; ++k)
+				camera.m[3][k] = view.eye[k];
 		regs.setMatrix(vi, camera, 3);
 	}
 	if (const RA3FX::Param *bones = findParam(e, nullptr, "Sas.Skeleton.MeshToJointToWorld[*]", nullptr))
@@ -1857,6 +2042,8 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		// textures the engine binds
 		if (const VK8_Texture t = environmentTexture(e.samplers[s].bind, cloudOn, false))
 			ps.texture = t;
+		else if (!ps.texture && view.depthTexture && e.samplers[s].bind && strcmp(e.samplers[s].bind, "WW3D.DepthTexture") == 0)
+			ps.texture = view.depthTexture;
 		// (1.1) one the mesh does not give, or one not in the data (Kane's Wrath has some): no house colour, a flat
 		// normal, no specular; any other white (the default)
 		if (!ps.texture && !e.samplers[s].bind && e.samplers[s].texture)
@@ -2637,6 +2824,16 @@ const Sage::Asset *Model::hierarchy() const
 	return impl ? impl->hierarchyAsset : nullptr;
 }
 
+size_t Model::collisionBoxCount() const
+{
+	return impl ? impl->collisionBoxes.size() : 0;
+}
+
+const Model::CollisionBox *Model::collisionBox(size_t i) const
+{
+	return impl && i < impl->collisionBoxes.size() ? &impl->collisionBoxes[i] : nullptr;
+}
+
 bool Model::hasFlashes() const
 {
 	if (impl)
@@ -2685,10 +2882,14 @@ const Model *model(uint32_t containerId)
 	// some objects draw a single mesh as their model (cliff walls, rocks)
 	if (!c && mgr)
 		c = mgr->find(Sage::hash("W3DMesh"), containerId);
+	if (!c && mgr)
+		c = mgr->find(Sage::hash("W3DCollisionBox"), containerId);
 	if (!c)
 		c = SageAssetManager::findAny(Sage::hash("W3DContainer"), containerId);
 	if (!c)
 		c = SageAssetManager::findAny(Sage::hash("W3DMesh"), containerId);
+	if (!c)
+		c = SageAssetManager::findAny(Sage::hash("W3DCollisionBox"), containerId);
 	SageAssetManager *owner = c ? SageAssetManager::ownerOf(c) : mgr;
 	Sage::ScopedGame sg(owner ? owner->game() : Sage::currentGame());
 	Model *m = c ? loadModel(*c) : nullptr;
@@ -2917,7 +3118,8 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 			if (controls[c].pivot > 0 && size_t(controls[c].pivot) <= scene.nodes.size())
 			{
 				Gltf::Vec4 q; std::copy_n(controls[c].q,4,q.begin());
-				post[controls[c].pivot-1] = inverseBasis * Gltf::Matrix::trs({0,0,0},q,{1,1,1}) * basis;
+				Gltf::Vec3 tr = {controls[c].t[0], controls[c].t[1], controls[c].t[2]};
+				post[controls[c].pivot-1] = inverseBasis * Gltf::Matrix::trs(tr,q,{1,1,1}) * basis;
 			}
 		auto data = std::make_shared<GltfPoseData>();
 		data->pose = Gltf::sample(scene,clip,frame/30.0f,true,&post);
@@ -2998,9 +3200,10 @@ void pose(const Model &m, const Xform &world, const Sage::W3DAnimationData *anim
 		for (unsigned c = 0; c < controlCount; ++c)
 			if (controls[c].pivot == (int)i)
 			{
-				float q[4];
-				qmul(local.q, controls[c].q, q);
-				memcpy(local.q, q, sizeof(q));
+				Xform ctrl;
+				memcpy(ctrl.q, controls[c].q, sizeof(ctrl.q));
+				memcpy(ctrl.t, controls[c].t, sizeof(ctrl.t));
+				local = compose(local, ctrl);
 			}
 		local.visibility = vis[i];
 		const int parent = p.parent >= 0 && p.parent < (int)i ? p.parent : 0;
@@ -3153,16 +3356,11 @@ const Material *material(const Sage::TokenObject &fx)
 	if (m->effect)
 	{
 		const std::string tech = fx.getString("TechniqueName");
+		const unsigned techIdx = static_cast<unsigned>(fx.getInt("TechniqueIndex", 0));
+		m->technique = pickEffectTechnique(*m->effect, tech, techIdx);
 		for (unsigned k = 0; k < m->effect->techniqueCount; ++k)
-		{
-			const RA3FX::Technique &t = m->effect->techniques[k];
-			if (!m->technique && _stricmp(t.name, tech.empty() ? "Default" : tech.c_str()) == 0)
-				m->technique = &t;
-			if (_stricmp(t.name, "_CreateShadowMap") == 0)
-				m->shadowTechnique = &t;
-		}
-		if (!m->technique && m->effect->techniqueCount)
-			m->technique = &m->effect->techniques[0];
+			if (_stricmp(m->effect->techniques[k].name, "_CreateShadowMap") == 0 && m->effect->techniques[k].passCount)
+				m->shadowTechnique = &m->effect->techniques[k];
 	}
 	// the constants (a list of them, or by kind as the XML writes them)
 	std::vector<Sage::TokenObject> list = fx.list("Constants");
@@ -3342,16 +3540,20 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 		}
 		return;
 	}
-	for (int blended = 0; blended < 2; ++blended)   // opaque parts first
+	for (int blended = 0; blended < 2; ++blended)   // opaque parts first, then blended & StaticSort (SortLevel 0..32)
 	{
 		// (a see-through model: all of it with the blended parts, its opaque parts first)
 		if (!(pass & (seeThrough ? BLENDED_PARTS : blended ? BLENDED_PARTS : OPAQUE_PARTS)))
 			continue;
-		for (size_t i = 0; i < m.impl->parts.size(); ++i)
+		const size_t nParts = m.impl->parts.size();
+		const bool useOrder = blended != 0 && m.impl->partDrawOrder.size() == nParts;
+		for (size_t idx = 0; idx < nParts; ++idx)
 		{
+			const size_t i = useOrder ? m.impl->partDrawOrder[idx] : idx;
 			const Part &p = m.impl->parts[i];
 			const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
-			if (!isHidden && ((mat ? mat->blended : p.blended) || p.flash) == (blended != 0) && (!p.flash || showFlashes))
+			const bool inBlendedPass = (mat ? mat->blended : (p.blended || p.mesh.sortLevel > 0)) || p.flash;
+			if (!isHidden && inBlendedPass == (blended != 0) && (!p.flash || showFlashes))
 				drawShown(p);
 		}
 	}

@@ -1298,6 +1298,79 @@ void RA3AIPlayer::updateDodge()
 				say("%s: %s gets out of the way of a power at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
 				    u->getTemplate()->getName().str(), st.at.x, st.at.y);
 		}
+	// OpenCNC (GameObject XSD SkirmishAIInformation, 0x008C2750): map hazard objects with SKIRMISH_AI_ATTEMPT_TO_DODGE,
+	// honoring DodgeSafetyDistance, DodgingRequiredObjectStatus, and DodgeWithUnits (gated behind GGC_RA3_GAMEOBJECT_XSD_OLD / GGC_RAU_COMPAT_OLD)
+	{
+		const char *xsdOld1 = GGC_LOGIC_ENV("GGC_RA3_GAMEOBJECT_XSD_OLD");
+		const char *xsdOld2 = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		if (!dodgers.empty() && Pathfinder::ra3Rules4Game() && !(xsdOld1 && xsdOld1[0] == '1') && !(xsdOld2 && xsdOld2[0] == '1'))
+		{
+			static const Int s_dodgeBit = ThingTemplate::ra3KindOfBit("SKIRMISH_AI_ATTEMPT_TO_DODGE");
+			if (s_dodgeBit >= 0)
+			{
+				for (const Seen &s : m_seen)
+				{
+					const Object *hz = s.obj;
+					if (!hz || hz->isEffectivelyDead())
+						continue;
+					const ThingTemplate *ht = hz->getTemplate();
+					if (!ht || !ht->hasRA3KindOf() || !ht->hasRA3KindOfBit(s_dodgeBit))
+						continue;
+					const RA3AI::SkAIInfo &sk = RA3AI::skaiOf(ht);
+					if (!sk.present || sk.dodgeSafetyDistance <= 0.0f)
+						continue;
+					if (RA3AI::ra3StatusesFor(hz))
+					{
+						if ((sk.dodgingReqStatus.any() || sk.dodgingReqStatus.unknown) && !sk.dodgingReqStatus.anyOn(hz))
+							continue;
+					}
+					else if (sk.dodgingReqEngineStatus.any() && !hz->getStatusBits().testForAny(sk.dodgingReqEngineStatus))
+					{
+						continue;
+					}
+					const Coord3D *hpos = hz->getPosition();
+					if (!hpos)
+						continue;
+					for (Object *u : m_mine)
+					{
+						if (dodgers.find(u->getID()) == dodgers.end())
+							continue;
+						AIUpdateInterface *ai = u->getAI();
+						if (!ai || u->getContainedBy() || u->isKindOf(KINDOF_AIRCRAFT) || u->isKindOf(KINDOF_IMMOBILE) || u->isDisabled() ||
+						    RA3AI::usingPower(u) || m_dodging.count(u->getID()))
+							continue;
+						if (sk.dodgeWithUnits.isSet() && !sk.dodgeWithUnits.matches(u, hz->getControllingPlayer()))
+							continue;
+						const Real r = sk.dodgeSafetyDistance + radiusOf(u);
+						Real ux = u->getPosition()->x - hpos->x, uy = u->getPosition()->y - hpos->y;
+						const Real d2 = ux * ux + uy * uy;
+						if (d2 > r * r)
+							continue;
+						Real len = sqrtf(d2);
+						if (len < 1.0f)
+						{
+							ux = 1.0f;
+							uy = 0.0f;
+							len = 1.0f;
+						}
+						Coord3D go = *hpos;
+						go.x += ux / len * (r + 40.0f);
+						go.y += uy / len * (r + 40.0f);
+						Region3D extent;
+						TheTerrainLogic->getExtent(&extent);
+						go.x = std::min(std::max(go.x, extent.lo.x + 20.0f), extent.hi.x - 20.0f);
+						go.y = std::min(std::max(go.y, extent.lo.y + 20.0f), extent.hi.y - 20.0f);
+						go.z = TheTerrainLogic->getGroundHeight(go.x, go.y);
+						RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_AI_PLAYER, &go, CMD_FROM_AI);
+						m_dodging[u->getID()] = now + DODGE_HOLD;
+						if (tell && reportFrames())
+							say("%s: %s dodges hazard %s at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
+							    u->getTemplate()->getName().str(), ht->getName().str(), hpos->x, hpos->y);
+					}
+				}
+			}
+		}
+	}
 	if (dodgers.empty() || m_shots.empty())
 	{
 		m_shotSeen.clear();

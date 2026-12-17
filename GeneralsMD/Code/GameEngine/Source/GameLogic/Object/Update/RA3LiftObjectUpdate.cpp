@@ -32,6 +32,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Weapon.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
@@ -75,16 +76,38 @@ Bool ballisticLog()
 }
 } // namespace
 
+void RA3LiftObjectUpdateModuleData::parseModelStateFilter(INI *ini, void *, void *store, const void *)
+{
+	const char *condTok = ini->getNextToken();
+	if (!condTok)
+		return;
+	const Int bit = ModelConditionFlags::getSingleBitFromName(condTok);
+	if (bit < 0)
+		return;
+	ModelStateEntry e;
+	e.m_condition = (ModelConditionFlagType)bit;
+	e.m_filter.parse(ini);
+	static_cast<std::vector<ModelStateEntry> *>(store)->push_back(e);
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3LiftObjectUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
+		{ "LiftObjectLinkID", INI::parseInt, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_linkId) },
 		{ "LiftVelocity", INI::parseReal, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_liftVelocity) },
 		{ "MaxElevation", INI::parseReal, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_maxElevation) },
 		{ "MaxTimeLifted", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_maxTimeLifted) },
 		{ "TimeIncrement", INI::parseDurationReal, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_timeIncrement) },
+		{ "CrusherModifiesVelocity", INI::parseBool, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_crusherModifiesVelocity) },
+		{ "MaxStructureShakeVelocity", INI::parseReal, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_maxStructureShakeVelocity) },
+		{ "AirplaneCrashWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_airplaneCrashWeapon) },
+		{ "SoftLandingWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_softLandingWeapon) },
+		{ "ShakeIntensity", INI::parseReal, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_shakeIntensity) },
+		{ "ShakeRadius", INI::parseReal, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_shakeRadius) },
+		{ "ModelStateFilter", RA3LiftObjectUpdateModuleData::parseModelStateFilter, nullptr, offsetof(RA3LiftObjectUpdateModuleData, m_modelStates) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -110,6 +133,109 @@ RA3LiftObjectUpdate *RA3LiftObjectUpdate::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+RA3LiftObjectUpdate *RA3LiftObjectUpdate::ofLink(const Object *obj, Int linkId)
+{
+	if (!obj)
+		return nullptr;
+	RA3LiftObjectUpdate *fallback = nullptr;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+	{
+		if (RA3LiftObjectUpdate *lu = dynamic_cast<RA3LiftObjectUpdate *>(*m))
+		{
+			if (!fallback)
+				fallback = lu;
+			if (lu->getLinkId() == linkId)
+				return lu;
+		}
+	}
+	return fallback;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LiftObjectUpdate::applyModelStateForVictim(const Object *victim, Bool on)
+{
+	if (!victim)
+		return;
+	Object *owner = getObject();
+	const RA3LiftObjectUpdateModuleData *d = getRA3LiftObjectUpdateModuleData();
+	for (const RA3LiftObjectUpdateModuleData::ModelStateEntry &e : d->m_modelStates)
+	{
+		if (e.m_condition != MODELCONDITION_INVALID && (!e.m_filter.isSet() || e.m_filter.matches(victim, owner)))
+		{
+			if (on)
+				owner->setModelConditionState(e.m_condition);
+			else
+				owner->clearModelConditionState(e.m_condition);
+			break;
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LiftObjectUpdate::addAreaLifted(Object *victim)
+{
+	if (!victim || victim->isEffectivelyDead() || victim->isKindOf(KINDOF_STRUCTURE))
+		return;
+	const RA3LiftObjectUpdateModuleData *d = getRA3LiftObjectUpdateModuleData();
+	if (victim->isKindOf(KINDOF_AIRCRAFT) && victim->isAirborneTarget() && d->m_airplaneCrashWeapon)
+	{
+		TheWeaponStore->createAndFireTempWeapon(d->m_airplaneCrashWeapon, getObject(), victim);
+		return;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt until = now + (d->m_maxTimeLifted > 0 ? d->m_maxTimeLifted : 120);
+	for (AreaLiftedEntry &e : m_areaVictims)
+	{
+		if (e.id == victim->getID())
+		{
+			e.untilFrame = until;
+			setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+			return;
+		}
+	}
+	if (PhysicsBehavior *physics = ballisticPhysics(victim))
+		physics->ra3AbortFlight();
+	victim->setDisabled(DISABLED_HELD);
+	setLifted(victim, TRUE);
+	if (AIUpdateInterface *ai = victim->getAI())
+		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
+	applyModelStateForVictim(victim, TRUE);
+	AreaLiftedEntry entry;
+	entry.id = victim->getID();
+	entry.untilFrame = until;
+	m_areaVictims.push_back(entry);
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3LiftObjectUpdate::takeAllLifted(std::vector<ObjectID> &out)
+{
+	if (m_victim != INVALID_ID)
+	{
+		if (Object *v = TheGameLogic->findObjectByID(m_victim))
+		{
+			applyModelStateForVictim(v, FALSE);
+			v->clearDisabled(DISABLED_HELD);
+			setLifted(v, FALSE);
+			out.push_back(m_victim);
+		}
+		m_victim = INVALID_ID;
+	}
+	for (const AreaLiftedEntry &e : m_areaVictims)
+	{
+		if (Object *v = TheGameLogic->findObjectByID(e.id))
+		{
+			applyModelStateForVictim(v, FALSE);
+			v->clearDisabled(DISABLED_HELD);
+			setLifted(v, FALSE);
+			if (!v->isEffectivelyDead())
+				out.push_back(e.id);
+		}
+	}
+	m_areaVictims.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3LiftObjectUpdate::lift( Object *victim, UnsignedInt lifetime )
 {
 	if (!victim || victim->isEffectivelyDead() || victim->isKindOf(KINDOF_STRUCTURE) || victim->isAirborneTarget())
@@ -128,6 +254,7 @@ void RA3LiftObjectUpdate::lift( Object *victim, UnsignedInt lifetime )
 			physics->ra3AbortFlight();
 		victim->setDisabled(DISABLED_HELD);
 		setLifted(victim, TRUE);
+		applyModelStateForVictim(victim, TRUE);
 		if (AIUpdateInterface *ai = victim->getAI())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 	}
@@ -150,6 +277,10 @@ void RA3LiftObjectUpdate::letGo( Object *victim )
 	m_victim = INVALID_ID;
 	if (!victim)
 		return;
+	applyModelStateForVictim(victim, FALSE);
+	if (const WeaponTemplate *softWpn = getRA3LiftObjectUpdateModuleData()->m_softLandingWeapon)
+		if (!victim->isEffectivelyDead())
+			TheWeaponStore->createAndFireTempWeapon(softWpn, getObject(), victim);
 	// (P2) thrown with no velocity by its holder (771420 (0, holder, -, random heading)): straight down to the ground,
 	// turning to a random heading; held till it lands
 	if (PhysicsBehavior *physics = ballisticPhysics(victim))
@@ -251,7 +382,56 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 	}
 	else
 		m_victim = INVALID_ID;
-	return (m_victim == INVALID_ID && m_lowering == INVALID_ID) ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
+
+	for (size_t i = 0; i < m_areaVictims.size();)
+	{
+		Object *av = TheGameLogic->findObjectByID(m_areaVictims[i].id);
+		if (!av || av->isEffectivelyDead() || obj->isEffectivelyDead() || now >= m_areaVictims[i].untilFrame)
+		{
+			if (av)
+			{
+				applyModelStateForVictim(av, FALSE);
+				if (av->isEffectivelyDead())
+				{
+					av->clearDisabled(DISABLED_HELD);
+					setLifted(av, FALSE);
+				}
+				else
+				{
+					if (const WeaponTemplate *softWpn = d->m_softLandingWeapon)
+						TheWeaponStore->createAndFireTempWeapon(softWpn, obj, av);
+					if (PhysicsBehavior *phys = ballisticPhysics(av))
+					{
+						phys->ra3SetReleaseHeldOnLand();
+						Coord3D none;
+						none.zero();
+						phys->ra3LaunchWithVelocity(none, obj, nullptr, TRUE);
+					}
+					else
+					{
+						Coord3D p = *av->getPosition();
+						p.z = groundUnder(av);
+						av->setPosition(&p);
+						av->clearDisabled(DISABLED_HELD);
+						setLifted(av, FALSE);
+					}
+				}
+			}
+			m_areaVictims.erase(m_areaVictims.begin() + i);
+		}
+		else
+		{
+			Coord3D pos = *av->getPosition();
+			const Real ground = groundUnder(av);
+			if (pos.z < ground + top)
+			{
+				pos.z = pos.z + step < ground + top ? pos.z + step : ground + top;
+				av->setPosition(&pos);
+			}
+			++i;
+		}
+	}
+	return (m_victim == INVALID_ID && m_lowering == INVALID_ID && m_areaVictims.empty()) ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -273,6 +453,17 @@ void RA3LiftObjectUpdate::onDelete()
 			o->clearDisabled(DISABLED_HELD);
 			setLifted(o, FALSE);
 		}
+	for (const AreaLiftedEntry &e : m_areaVictims)
+		if (Object *o = TheGameLogic->findObjectByID(e.id))
+		{
+			applyModelStateForVictim(o, FALSE);
+			Coord3D pos = *o->getPosition();
+			pos.z = groundUnder(o);
+			o->setPosition(&pos);
+			o->clearDisabled(DISABLED_HELD);
+			setLifted(o, FALSE);
+		}
+	m_areaVictims.clear();
 	m_victim = m_lowering = INVALID_ID;
 	UpdateModule::onDelete();
 }

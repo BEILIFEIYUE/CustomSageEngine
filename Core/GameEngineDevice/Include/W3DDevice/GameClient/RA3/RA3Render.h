@@ -105,17 +105,22 @@ bool invert(const Mat &in, Mat &out);
 struct View
 {
 	Mat viewProj;               ///< world -> clip space (D3D conventions, z in 0..1)
+	Mat viewMat = Mat::identity();  ///< world -> view space (when hasCameraMatrices)
+	Mat proj = Mat::identity();     ///< view -> clip space (when hasCameraMatrices)
+	bool hasCameraMatrices = false;
+	unsigned long long depthTexture = 0;    ///< optional WW3D.DepthTexture (soft shields / FX meshes)
 	float eye[3] = {0, 0, 0};
 	unsigned x = 0, y = 0, width = 0, height = 0;   ///< viewport in pixels
 	float minZ = 0, maxZ = 1;
 	float time = 0;             ///< seconds, for animated materials
 };
 
-/// an extra rotation of one pivot after the animation (turret yaw/pitch)
+/// an extra local transform (rotation + translation) of one pivot after the animation (turret yaw/pitch, recoil, wheels)
 struct BoneControl
 {
 	int pivot = -1;
 	float q[4] = {0, 0, 0, 1};
+	float t[3] = {0, 0, 0};
 };
 
 class Model
@@ -143,6 +148,17 @@ public:
 	/// the W3DHierarchy the model is skinned to (animations made for it fit)
 	const Sage::Asset *hierarchy() const;
 	bool isGltf() const;
+
+	struct CollisionBox
+	{
+		unsigned bone = 0;
+		std::string subObject;
+		float center[3] = {};
+		float extent[3] = {};
+		bool joypadPickingOnly = false;
+	};
+	size_t collisionBoxCount() const;
+	const CollisionBox *collisionBox(size_t i) const;
 
 	struct Impl;
 	Impl *impl = nullptr;

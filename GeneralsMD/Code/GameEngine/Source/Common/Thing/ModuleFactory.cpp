@@ -152,6 +152,7 @@
 #include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/RA3Intel.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/Module/RA3BehaviorsPart5.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -705,6 +706,26 @@ void ModuleFactory::init()
 	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's SlaughterHordeContain with the EngineerContain (RA3EngineerContain.h); last,
 	// so that the others' name keys stay
 	addModule( RA3SlaughterContain );
+	// OpenCNC (rules 4, RAU AI/FSM audit P2): appended last so all earlier module NameKeyTypes remain unchanged
+	addModule( RA3AnimalAIUpdate );
+	addModule( RA3RunOffMapBehavior );
+	addModule( RA3SetLocomotorSpeedUpdate );
+	// OpenCNC (RA3 & Uprising Behaviors Audit Part 5): appended strictly last so all earlier module NameKeyTypes remain unchanged
+	addModule( RA3AddToLiftSpecialPower );
+	addModule( RA3FlingStoredSpecialPower );
+	addModule( RA3LureObjectsUpdate );
+	addModule( RA3AddToLureSpecialPower );
+	addModule( RA3ReactionFXOnDamage );
+	addModule( RA3GateOpenAndCloseBehavior );
+	addModule( RA3DynamicsCollideBehavior );
+	addModule( RA3AttributeCrateCollide );
+	addModule( RA3SpawnCrateUpdate );
+	addModule( RA3DistributeEnergyBehavior );
+	addModule( RA3EnergyDisablingBehavior );
+	addModule( RA3SelectiveVisibilityBehavior );
+	addModule( RA3UnitVisionBehavior );
+	addModule( RA3AudioLoopUpgrade );
+	addModule( RA3ActivatePowerOnCreate );
 
 }
 

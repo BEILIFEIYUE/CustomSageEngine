@@ -588,10 +588,16 @@ void makeView(CameraClass *camera, RA3Render::View &view)
 	camera->Get_View_Matrix(&v);
 	Matrix4x4 p;
 	camera->Get_Gfx_Projection_Matrix(&p);
-	const Matrix4x4 vp = p * Matrix4x4(v);     // column vectors: clip = P * V * world
+	const Matrix4x4 v4(v);
+	const Matrix4x4 vp = p * v4;                // column vectors: clip = P * V * world
 	for (int i = 0; i < 4; ++i)
 		for (int j = 0; j < 4; ++j)
+		{
 			view.viewProj.m[i][j] = vp[j][i];
+			view.viewMat.m[i][j] = v4[j][i];
+			view.proj.m[i][j] = p[j][i];
+		}
+	view.hasCameraMatrices = true;
 	const Vector3 eye = camera->Get_Position();
 	view.eye[0] = eye.X;
 	view.eye[1] = eye.Y;

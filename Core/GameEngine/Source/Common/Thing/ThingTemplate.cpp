@@ -304,6 +304,9 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3CrushWhileStationary",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushWhileStationary ) },
 	{ "RA3CannotCrushTarget",	INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3CannotCrushTarget ) },
 	{ "RA3CrushAircraftWhileStationary", INI::parseBool,				nullptr, offsetof( ThingTemplate, m_ra3CrushAircraftWhileStationary ) },
+	{ "RA3ShouldSquishOnCollide", INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3ShouldSquishOnCollide ) },
+	{ "RA3DecelerateForAllCollides", INI::parseBool,					nullptr, offsetof( ThingTemplate, m_ra3DecelerateForAllCollides ) },
+	{ "RA3ExtraCrushDelay",		ThingTemplate::parseRA3ExtraCrushDelay,	nullptr, 0 },
 	{ "RA3MinCrushVelocity",	INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3MinCrushVelocity ) },
 	{ "RA3Eva",								ThingTemplate::parseRA3Eva,					nullptr, 0 },
 	{ "RA3QueueType",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3QueueType ) },
@@ -315,6 +318,8 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3MaxSimultaneousOfType",	INI::parseUnsignedInt,				nullptr, offsetof( ThingTemplate, m_ra3MaxSimultaneousOfType ) },	// (XSD fixes package 1, M-01)
 	{ "RA3RefundValue",			INI::parseUnsignedInt,					nullptr, offsetof( ThingTemplate, m_ra3RefundValue ) },	// (XSD fixes package 1, M-08)
 	{ "RA3VisionScanMultiplier",	INI::parseReal,						nullptr, offsetof( ThingTemplate, m_ra3VisionScanMultiplier ) },	// (S-D, SM-10 (a))
+	{ "RA3UnitCategory",			INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3UnitCategory ) },
+	{ "RA3WeaponCategory",			INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3WeaponCategory ) },
 	{ "RA3ExperienceLevels",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3ExperienceLevels ) },	// (rules 4, E109 11-30, XP-1)
 	{ "RA3JustBuiltTime",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3JustBuiltTime ) },	// (rules 4, E148 12-04, GOA-1)
 	{ "RA3StartExperience",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3StartExperience ) },	// (rules 4, E151 12-05, XP-4)
@@ -799,6 +804,25 @@ static void parsePrerequisiteDepFilter( INI* ini, void *instance, void * /*store
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (GameDependencyType.@ForbiddenModelConditions / @RequiredModelConditionsAny / @RequiredObjectStatusAny)
+static void parsePrerequisiteDepConditions( INI* ini, void *instance, void * /*store*/, const void* userData )
+{
+	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
+	ProductionPrerequisite prereq;
+	const intptr_t kind = reinterpret_cast<intptr_t>(userData);
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		if (kind == 1)
+			prereq.addRA3DepForbiddenCondition(AsciiString(token));
+		else if (kind == 2)
+			prereq.addRA3DepRequiredConditionAny(AsciiString(token));
+		else if (kind == 3)
+			prereq.addRA3DepRequiredStatusAny(AsciiString(token));
+	}
+	v->push_back(prereq);
+}
+
+//-------------------------------------------------------------------------------------------------
 void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, const void* userData )
 {
 	ThingTemplate* self = (ThingTemplate*)instance;
@@ -809,6 +833,9 @@ void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, c
 		{ "Science", parsePrerequisiteScience,	nullptr, 0 },
 		{ "Upgrade", parsePrerequisiteUpgrade,	nullptr, 0 },
 		{ "RA3ForbiddenUpgrade", parsePrerequisiteForbiddenUpgrade,	nullptr, 0 },	// (rules 4, MC-1 GD-8)
+		{ "RA3DepForbiddenConditions", parsePrerequisiteDepConditions, (const void *)1, 0 },
+		{ "RA3DepRequiredConditionsAny", parsePrerequisiteDepConditions, (const void *)2, 0 },
+		{ "RA3DepRequiredStatusAny", parsePrerequisiteDepConditions, (const void *)3, 0 },
 		{ "RA3AnyObject", parsePrerequisiteAnyObject,	nullptr, 0 },	// (rules 4, GD-1)
 		{ "RA3DepObjectFilter", parsePrerequisiteDepFilter,	nullptr, 0 },	// (rules 4, E91 11-29, GD-6)
 		{ nullptr, nullptr, nullptr, 0 }
@@ -1192,12 +1219,14 @@ ThingTemplate::ThingTemplate() :
 	m_maxSimultaneousOfType = 0;	// unlimited
   m_maxSimultaneousLinkKey = NAMEKEY_INVALID; // Not linked
   m_maxSimultaneousDeterminedBySuperweaponRestriction = false;
-	m_ra3HealthBoxHeight = 0.0f;
+	m_ra3HealthBoxHeight = -1.0f;
 	m_ra3SubGroupPriority = 500;
 	m_ra3PathPriority = 25;	// (rules 4, M3 commit D) the XSD's default
 	m_ra3MaxSimultaneousOfType = 0;	// (XSD fixes package 1, M-01) none given
 	m_ra3RefundValue = 0;	// (XSD fixes package 1, M-08) none given
 	m_ra3VisionScanMultiplier = 1.0f;	// (S-D, SM-10 (a)) none given
+	m_ra3UnitCategory = -1;
+	m_ra3WeaponCategory = -1;
 	m_ra3ExperienceLevels = 0;	// (rules 4, E109 11-30, XP-1) none given: no limit
 	m_ra3JustBuiltTime = 0.0f;	// (rules 4, E148 12-04, GOA-1) none given
 	m_ra3StartExperience = 0;	// (rules 4, E151 12-05, XP-4) none given
@@ -1212,6 +1241,8 @@ ThingTemplate::ThingTemplate() :
 	m_ra3CrushWhileStationary = FALSE;
 	m_ra3CannotCrushTarget = FALSE;
 	m_ra3CrushAircraftWhileStationary = FALSE;
+	m_ra3ShouldSquishOnCollide = FALSE;
+	m_ra3DecelerateForAllCollides = FALSE;
 	m_ra3MinCrushVelocity = 0.01f;	// (the XSD's default, 1 %)
 	m_ra3KindOfExtra = 0;
 	m_hasRA3KindOf = FALSE;	// (base package 2a M-09) no RA3KindOf line (yet)
@@ -1436,6 +1467,38 @@ void ThingTemplate::parseRA3ExtraCrush( INI* ini, void *instance, void * /*store
 		e.filter = filterText.c_str();
 	if (!e.conditions.empty() || e.filter.isNotEmpty())
 		self->m_ra3ExtraCrush.push_back(e);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Uprising, RU1-03, 0x006D7F40 / 0x006D7FB0): "RA3ExtraCrushDelay = <delayMs> <decelerate> | <filter...>" */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3ExtraCrushDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	RA3ExtraCrushDelay e;
+	e.delayMs = INI::scanInt(ini->getNextToken());
+	e.deceleratePct = INI::scanReal(ini->getNextToken());
+	Bool inFilter = FALSE;
+	std::string filterText;
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		if (strcmp(token, "|") == 0)
+		{
+			inFilter = TRUE;
+			continue;
+		}
+		if (inFilter)
+		{
+			if (!filterText.empty())
+				filterText += ' ';
+			filterText += token;
+		}
+	}
+	if (!filterText.empty())
+	{
+		e.filter = filterText.c_str();
+		self->m_ra3ExtraCrushDelays.push_back(e);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

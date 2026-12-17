@@ -327,6 +327,18 @@ void AutoHealBehavior::pulseHealObject( Object *obj )
 		return;
 
 	const AutoHealBehaviorModuleData *data = getAutoHealBehaviorModuleData();
+	if (data->m_healOnlyIfNotInCombat && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
+		return;
+	if (data->m_healOnlyIfNotUnderAttack)
+	{
+		if (const BodyModuleInterface *body = obj->getBodyModule())
+		{
+			const UnsignedInt *lastTs = body->getLastDamageTimestamp();
+			if (lastTs && *lastTs != 0 &&
+				TheGameLogic->getFrame() < *lastTs + (ra3StartHealingDelay() > 0 ? ra3StartHealingDelay() : 30))
+				return;
+		}
+	}
 
 
 	if ( data->m_radius == 0.0f )

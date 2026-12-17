@@ -400,6 +400,7 @@ public:
 	Bool canCrushOrSquish(Object *otherObj, CrushSquishTestType testType = TEST_CRUSH_OR_SQUISH) const;
 	UnsignedByte getCrusherLevel() const;
 	UnsignedByte getCrusherLevelAgainst(const Object *victim) const;
+	Int getRA3CrushKillDelayMsAgainst(const Object *crusher) const;
 	UnsignedByte getCrushableLevel() const;
 
 	Bool hasUpgrade( const UpgradeTemplate *upgradeT ) const ;			///< does this object already have this upgrade

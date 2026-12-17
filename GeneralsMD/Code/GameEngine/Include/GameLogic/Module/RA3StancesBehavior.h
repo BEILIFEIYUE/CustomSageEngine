@@ -30,6 +30,7 @@
 #pragma once
 
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
@@ -74,4 +75,67 @@ public:
 
 private:
 	Int m_stance;	///< (R6.3) the stance of an object without an AI (a factory)
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3RunOffMapBehaviorModuleData : public UpdateModuleData
+{
+public:
+	Bool m_requiresSpecificTrigger = TRUE;
+	AsciiString m_waypointName;
+	Bool m_dieOnMap = FALSE;
+	Bool m_flyingOffMap = FALSE;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3RunOffMapBehavior : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3RunOffMapBehavior, "RA3RunOffMapBehavior" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3RunOffMapBehavior, RA3RunOffMapBehaviorModuleData )
+
+public:
+	RA3RunOffMapBehavior( Thing *thing, const ModuleData *moduleData );
+
+	static RA3RunOffMapBehavior *of(const Object *obj);
+	void triggerRunOffMap();
+
+	virtual UpdateSleepTime update() override;
+
+private:
+	Bool m_triggered = FALSE;
+	Bool m_orderIssued = FALSE;
+	Coord3D m_goalPos;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SetLocomotorSpeedUpdateModuleData : public UpdateModuleData
+{
+public:
+	Int m_type = 0;
+	Real m_speedToSet = 0.0f;
+	Real m_deltaPerUpdate = 0.0f;
+	Real m_otherScaredScanRangeMultiplier = 0.0f;
+	Real m_range = 0.0f;
+	UnsignedInt m_updatePeriod = 15;
+	Real m_visionArc = PI;
+	WeaponObjectFilter m_filter;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SetLocomotorSpeedUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SetLocomotorSpeedUpdate, "RA3SetLocomotorSpeedUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SetLocomotorSpeedUpdate, RA3SetLocomotorSpeedUpdateModuleData )
+
+public:
+	RA3SetLocomotorSpeedUpdate( Thing *thing, const ModuleData *moduleData );
+
+	virtual UpdateSleepTime update() override;
+
+private:
+	Real m_curSpeedCap = -1.0f;
 };

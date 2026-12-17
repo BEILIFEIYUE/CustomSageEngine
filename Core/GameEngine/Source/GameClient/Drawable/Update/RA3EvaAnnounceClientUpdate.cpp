@@ -27,6 +27,7 @@
 #include "Common/GameUtility.h"
 #include "Common/INI.h"
 #include "Common/Player.h"
+#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
@@ -44,8 +45,10 @@ void RA3EvaAnnounceClientUpdateModuleData::buildFieldParse(MultiIniFieldParse &p
 		{"Enemy", INI::parseAsciiString, nullptr, offsetof(RA3EvaAnnounceClientUpdateModuleData, m_enemy)},
 		{"SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3EvaAnnounceClientUpdateModuleData, m_specialPower)},
 		{"JustMonitorPercentReady", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceClientUpdateModuleData, m_justMonitorPercentReady)},
+		{"CheckPlayerPowerVisibility", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceClientUpdateModuleData, m_checkPlayerPowerVisibility)},
 		{"Delay", INI::parseUnsignedInt, nullptr, offsetof(RA3EvaAnnounceClientUpdateModuleData, m_delay)},
 		{"OnlyIfVisible", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceClientUpdateModuleData, m_onlyIfVisible)},
+		{"CountAsFirstSighted", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceClientUpdateModuleData, m_countAsFirstSighted)},
 		{nullptr, nullptr, nullptr, 0}};
 	p.add(dataFieldParse);
 }
@@ -78,7 +81,10 @@ void RA3EvaAnnounceClientUpdate::clientUpdate()
 		const SpecialPowerModuleInterface *sp = obj->getSpecialPowerModule(d->m_specialPower);
 		if (!sp)
 			return;
-		const Bool ready = d->m_justMonitorPercentReady ? sp->getPercentReady() >= 1.0f : sp->isReady();
+		Bool ready = d->m_justMonitorPercentReady ? sp->getPercentReady() >= 1.0f : sp->isReady();
+		if (ready && d->m_checkPlayerPowerVisibility && TheSpecialPowerStore &&
+		    !TheSpecialPowerStore->canUseSpecialPower(const_cast<Object *>(obj), d->m_specialPower))
+			ready = FALSE;
 		say = m_wasReady == 0 && ready;
 		m_wasReady = ready ? 1 : 0;
 	}
@@ -103,6 +109,8 @@ void RA3EvaAnnounceClientUpdate::clientUpdate()
 		return;
 	if (d->m_onlyIfVisible && obj->getShroudedStatus(local->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR)
 		return;
+	if (!d->m_specialPower && d->m_countAsFirstSighted)
+		TheEva->markRA3Sighted(obj->getID());
 	const Relationship r = local->getRelationship(obj->getTeam());
 	const AsciiString &what = local == owner ? d->m_owner : r == ALLIES ? d->m_ally : r == ENEMIES ? d->m_enemy : AsciiString::TheEmptyString;
 	if (what.isNotEmpty())

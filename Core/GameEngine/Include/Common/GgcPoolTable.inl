@@ -794,3 +794,6 @@
 { "ThumbnailManagerClass", 32, 32 },
 { "SmudgeSet", 32, 32 },
 { "Smudge", 128, 32 },
+{ "RA3AnimalAIUpdate", 64, 32 },
+{ "RA3RunOffMapBehavior", 64, 32 },
+{ "RA3SetLocomotorSpeedUpdate", 64, 32 },

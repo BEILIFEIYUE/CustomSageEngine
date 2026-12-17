@@ -1,0 +1,79 @@
+# rau_desolator (2026-12-16; RU1-23 / RU1-24 StreamStateModule + ActivateStreamNugget + SpawnedSlaveUpdate + SpawnBehavior,
+# E2: 0x730CF0, 0x763B00, 0x758D50, 0x755590, 0x70B950, 0x7C21E0).
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+# 1. Primary toxic spray (SovietDesolatorSpray -> ActivateStreamNugget + SlavesAttackNugget) commands watched
+#    DesolatorSprayDamageTrail slave to trail radiation pools (LineSegmentDamageUpdate) and attach toxic DoT;
+# 2. Toggle into Blat Gun (SpecialPower_DesolatorWeaponMode -> GENERIC_TOGGLE_STATE, killing active trail slave via
+#    KillSpawnsWhenObjectInvalid) fires corrosive Blat orb (DesolatorBlatGoo -> BLATTED + IRRADIATED + speed/armor debuff),
+#    unlocking primary toxic spray damage against BLATTED enemy structures upon toggling back.
+
+faction: Soviet Allies
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: anchor at 700 950
+
+# 1. Primary toxic stream + DesolatorSprayDamageTrail slave attack against infantry and vehicle
+0: spawn ds1 me SovietDesolatorInfantry near start -180 200 facing 0
+0: spawn pk1 enemy AlliedAntiInfantryInfantry near ds1 105 0 facing 180
+0: spawn gt1 enemy AlliedAntiVehicleVehicleTech1 near ds1 155 0 facing 180
+
+# 2. Toggle Blat Gun corrosive orb debuff on vehicle and structure, then toggle back to melt BLATTED structure
+0: spawn ds2 me SovietDesolatorInfantry near start -180 -190 facing 0
+0: spawn gt2 enemy AlliedAntiVehicleVehicleTech1 near ds2 145 35 facing 180
+0: spawn pp1 enemy AlliedPowerPlant near ds2 155 -35 facing 180
+
+0: everyone stance HOLD_FIRE
+3: all stop
+4: pk1 stop
+4: gt1 stop
+4: gt2 stop
+
+6: report ds1 ds2
+6: expect ds1 weapon RA3_SovietDesolatorSpray
+6: expect ds2 weapon RA3_SovietDesolatorSpray
+6: expect objects DesolatorSprayDamageTrail = 2
+
+8: ds1 attack pk1
+8: ds2 ability RA3_SpecialPower_DesolatorWeaponMode
+
+# Toggling ds2 to Blat Gun sets GENERIC_TOGGLE_STATE, swaps weapon to SovietBlatGun, and kills ds2's trail slave
+12: report ds2
+12: expect ds2 status GENERIC_TOGGLE_STATE
+12: expect ds2 weapon RA3_SovietBlatGun
+12: expect objects DesolatorSprayDamageTrail = 1
+
+14: ds2 attack gt2
+
+45: report ds1 pk1 gt1 ds2 gt2
+45: expect pk1 dead
+46: ds1 attack gt1
+
+# Verify Blat Gun orb spawned DesolatorBlatGoo on gt2: BLATTED + IRRADIATED + 50% speed / +100% radiation vuln modifier
+60: report ds2 gt2
+60: expect objects DesolatorBlatGoo >= 1
+60: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect gt2 status BLATTED
+60: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect gt2 status IRRADIATED
+60: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect gt2 modified AttributeModifier_SovietDesolatorInfantryBlatSlowdown
+
+# Fire Blat Gun at enemy structure pp1 so DesolatorBlatGoo sets BLATTED on pp1
+62: ds2 attack pp1
+
+112: report ds1 gt1 ds2 gt2 pp1
+112: expect gt1 status IRRADIATED
+112: expect gt1 health < 450
+112: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect pp1 status BLATTED
+112: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect pp1 modified AttributeModifier_SovietDesolatorInfantryBlatSlowdown
+
+# Toggle ds2 back to primary toxic spray (respawning its trail slave) and melt the BLATTED structure pp1
+115: ds2 ability RA3_SpecialPower_DesolatorWeaponMode
+120: report ds2 pp1
+120: expect ds2 nostatus GENERIC_TOGGLE_STATE
+120: expect ds2 weapon RA3_SovietDesolatorSpray
+120: expect objects DesolatorSprayDamageTrail = 2
+122: ds2 attack pp1
+
+220: report ds1 gt1 ds2 gt2 pp1
+220: expect gt1 health < 375
+220: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect pp1 dead
+220: ifr4old GGC_RAU_STREAM_SLAVE_OLD expect pp1 health = 1000
+225: quit

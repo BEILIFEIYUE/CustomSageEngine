@@ -812,10 +812,18 @@ void GeometryInfo::loadPostProcess()
 // ------------------------------------------------------------------------------------------------
 GeometryInfo GeometryInfo::filteredRA3ByName(Int activeNameKey) const
 {
-	if (!m_ra3Shapes || m_ra3Shapes->empty() || activeNameKey == (Int)NAMEKEY_INVALID)
+	if (activeNameKey == (Int)NAMEKEY_INVALID)
 		return *this;
-	static std::map<std::pair<const std::vector<RA3Shape> *, Int>, const std::vector<RA3Shape> *> s_cache;
-	const auto key = std::make_pair(m_ra3Shapes, activeNameKey);
+	std::vector<Int> keys(1, activeNameKey);
+	return filteredRA3ByNames(keys);
+}
+
+GeometryInfo GeometryInfo::filteredRA3ByNames(const std::vector<Int> &activeNameKeys) const
+{
+	if (!m_ra3Shapes || m_ra3Shapes->empty() || activeNameKeys.empty())
+		return *this;
+	static std::map<std::pair<const std::vector<RA3Shape> *, std::vector<Int>>, const std::vector<RA3Shape> *> s_cache;
+	const auto key = std::make_pair(m_ra3Shapes, activeNameKeys);
 	const std::vector<RA3Shape> *listPtr = nullptr;
 	auto it = s_cache.find(key);
 	if (it != s_cache.end())
@@ -826,8 +834,18 @@ GeometryInfo GeometryInfo::filteredRA3ByName(Int activeNameKey) const
 	{
 		std::vector<RA3Shape> filtered;
 		for (const RA3Shape &s : *m_ra3Shapes)
-			if (s.nameKey == (Int)NAMEKEY_INVALID || s.nameKey == activeNameKey)
+		{
+			Bool keep = (s.nameKey == (Int)NAMEKEY_INVALID);
+			if (!keep)
+				for (Int ak : activeNameKeys)
+					if (s.nameKey == ak)
+					{
+						keep = TRUE;
+						break;
+					}
+			if (keep)
 				filtered.push_back(s);
+		}
 		if (!filtered.empty())
 		{
 			ra3ShapeLists().push_back(filtered);

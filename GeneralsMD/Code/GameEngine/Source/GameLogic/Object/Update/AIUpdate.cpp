@@ -60,6 +60,7 @@
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Orders.h"
 #include "Common/RA3Game.h"	// (S-B) the Duplicate distances
+#include "Common/SageAssetManager.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"	// (S-A2) ra3GiveKeptCommand
 #include "Common/SpecialPower.h"	// (S-A2)
@@ -170,6 +171,12 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		{ "AltTurret",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[1]) },
 		// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) a Red Alert 3 object's third turret slot's own turret (the importer's)
 		{ "RA3Turret3",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[TURRET_RA3_THIRD]) },
+		{ "RA3Turret4",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[TURRET_RA3_4]) },
+		{ "RA3Turret5",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[TURRET_RA3_5]) },
+		{ "RA3Turret6",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[TURRET_RA3_6]) },
+		{ "RA3Turret7",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[TURRET_RA3_7]) },
+		{ "RA3Turret8",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[TURRET_RA3_8]) },
+		{ "RA3Turret9",									AIUpdateModuleData::parseTurret,	nullptr, offsetof(AIUpdateModuleData, m_turretData[TURRET_RA3_9]) },
 		{ "AutoAcquireEnemiesWhenIdle", INI::parseBitString32, TheAutoAcquireEnemiesNames, offsetof(AIUpdateModuleData, m_autoAcquireEnemiesWhenIdle) },
 		{ "MoodAttackCheckRate",				INI::parseDurationUnsignedInt,		nullptr, offsetof(AIUpdateModuleData, m_moodAttackCheckRate) },
 #ifdef ALLOW_SURRENDER
@@ -189,9 +196,59 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 		{ "RA3FirstAIModule",						INI::parseBool,										nullptr, offsetof( AIUpdateModuleData, m_ra3FirstAIModule ) },	// (rules 4, E168 12-06, FIRSTMODULE)
 		{ "RA3RotateToTargetWhenAiming",	INI::parseBool,									nullptr, offsetof( AIUpdateModuleData, m_ra3RotateToTarget ) },	// (rules 4 in use, E254 12-14, ROTATE_AIM)
 		{ "RA3NoTargetChooser",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3NoChooser ) },	// (rules 4 in use, E267 12-16, AIM_HELD_SLOT)
+		{ "RA3WeaponSetActiveWhenDisabled",	AIUpdateModuleData::parseRA3WeaponSetActive,	nullptr, 0 },	// (Uprising RU1-13)
+		{ "RA3DefaultLocomotorSet",	INI::parseInt,	nullptr, offsetof( AIUpdateModuleData, m_ra3DefaultLocomotorSet ) },
+		{ "RA3CanChaseAttack",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3CanChaseAttack ) },
+		{ "RA3CheckVisionRange",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3CheckVisionRange ) },
+		{ "RA3CanOnlyAttackTargetsInFront",	INI::parseBool,	nullptr, offsetof( AIUpdateModuleData, m_ra3CanOnlyAttackTargetsInFront ) },
+		{ "RA3ComboLocoAttackDistance",	INI::parseReal,	nullptr, offsetof( AIUpdateModuleData, m_ra3ComboLocoAttackDistance ) },
+		{ "RA3StopChaseDistance",	INI::parseReal,	nullptr, offsetof( AIUpdateModuleData, m_ra3StopChaseDistance ) },
+		{ "RA3TargetingCompare",	INI::parseQuotedAsciiString,	nullptr, offsetof( AIUpdateModuleData, m_ra3CompareList ) },
+		{ "RA3ObjectVisionRule",	AIUpdateModuleData::parseRA3VisionRule,	nullptr, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void AIUpdateModuleData::parseRA3VisionRule(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	AIUpdateModuleData *self = static_cast<AIUpdateModuleData *>(instance);
+	const char *multTok = ini->getNextTokenOrNull();
+	if (multTok == nullptr)
+		return;
+	RA3VisionRangeRule rule;
+	rule.mult = (Real)atof(multTok);
+	rule.filter.parse(ini);
+	self->m_ra3VisionRules.push_back(rule);
+}
+
+//-------------------------------------------------------------------------------------------------
+/*static*/ void AIUpdateModuleData::parseRA3WeaponSetActive(INI* ini, void *instance, void * /*store*/, const void* /*userData*/)
+{
+	AIUpdateModuleData *self = static_cast<AIUpdateModuleData *>(instance);
+	self->m_ra3WeaponSetActiveMask.clear();
+	self->m_ra3WeaponSetActiveWhileBusy = FALSE;
+	self->m_ra3HasWeaponSetActiveSpec = TRUE;
+	for (const char *token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull())
+	{
+		if (stricmp(token, "NONE") == 0)
+			continue;
+		if (stricmp(token, "TEMPORARILY_BUSY") == 0)
+		{
+			self->m_ra3WeaponSetActiveWhileBusy = TRUE;
+			continue;
+		}
+		Int bit = DisabledMaskType::getSingleBitFromName(token);
+		if (bit < 0)
+		{
+			AsciiString full;
+			full.format("DISABLED_%s", token);
+			bit = DisabledMaskType::getSingleBitFromName(full.str());
+		}
+		if (bit >= 0)
+			self->m_ra3WeaponSetActiveMask.set((DisabledType)bit, 1);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1165,6 +1222,12 @@ void AIUpdateInterface::onObjectCreated()
 			fprintf(stderr, "[fsm] %s %s mode %d\n", getObject()->getTemplate()->getName().str(), typeid(*m_stateMachine).name(),
 				getAIUpdateModuleData()->m_ra3MachineMode);	// (S3-0) the original's StateMachine mode (-1: not given)
 	}
+	if (Locomotor::ra3LocoXsdOn(getObject()) && getJetAIUpdate() == nullptr && getObject()->getAI() == this)
+	{
+		const Int defSet = getAIUpdateModuleData()->m_ra3DefaultLocomotorSet;
+		if (defSet > LOCOMOTORSET_NORMAL && defSet < LOCOMOTORSET_COUNT)
+			chooseLocomotorSet((LocomotorSetType)defSet);
+	}
 	applyRA3LocomotorState();	// (R11.1)
 }
 
@@ -1281,6 +1344,42 @@ Bool AIUpdateInterface::isTurretRA3InArc(WhichTurretType tur, Real bodyAngle) co
 	return tur == TURRET_INVALID || m_turretAI[tur] == nullptr || m_turretAI[tur]->isRA3InArc(bodyAngle);
 }
 
+Bool AIUpdateInterface::rauTurretArcForceOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *arcOld = GGC_LOGIC_ENV("GGC_RAU_TURRET_ARC_FORCE_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(arcOld && arcOld[0] == '1');
+}
+
+Bool AIUpdateInterface::ra3TurretForcesBodyRotate(WhichTurretType tur) const
+{
+	if (tur == TURRET_INVALID || m_turretAI[tur] == nullptr || !rauTurretArcForceOn())
+		return TRUE;
+	return m_turretAI[tur]->ra3ForcesBodyRotate();
+}
+
+Bool AIUpdateInterface::ra3WeaponSetAllowsDisabled() const
+{
+	const Object *obj = getObject();
+	const AIUpdateModuleData *d = getAIUpdateModuleData();
+	if (!rauTurretArcForceOn() || !d->m_ra3HasWeaponSetActiveSpec)
+		return MAKE_DISABLED_MASK(DISABLED_HELD).testForAll(obj->getDisabledFlags());
+	if (!d->m_ra3WeaponSetActiveMask.testForAll(obj->getDisabledFlags()))
+		return FALSE;
+	if (ra3FrozenNow() && !d->m_ra3WeaponSetActiveWhileBusy)
+		return FALSE;
+	return TRUE;
+}
+
+Bool AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(const Object *obj)
+{
+	if (obj == nullptr)
+		return FALSE;
+	if (const AIUpdateInterface *ai = obj->getAI())
+		return ai->ra3WeaponSetAllowsDisabled();
+	return MAKE_DISABLED_MASK(DISABLED_HELD).testForAll(obj->getDisabledFlags());
+}
+
 //=============================================================================
 /// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) AIUpdate.h: the slot turret whose Red Alert 3 slot ID the current
 /// weapon set gives the engine slot (WeaponTemplateSet's RA3SlotOf: the importer's); none (no such turret made: rules 3, the switch =1, a
@@ -1307,6 +1406,12 @@ Bool AIUpdateInterface::ra3SlotTurretAimedAt(WeaponSlotType wslot, const Object 
 	return t != nullptr && t->ra3SlotAimedAt(victim);
 }
 
+Bool AIUpdateInterface::ra3SlotTurretAimedAtPos(WeaponSlotType wslot, const Coord3D *pos) const
+{
+	const TurretAI *t = ra3SlotTurretFor(wslot);
+	return t != nullptr && t->ra3SlotAimedAtPos(pos);
+}
+
 /// (E254, SLOT_TURRET_AIM: 717480 gives the AI's target to every slot's turret, not looking at its arc, R51C-29-2, E1 + E2) RA3FsmTable's
 /// setAttackTarget; nullptr clears them (TurretAI::setTurretTargetObject: a slot turret takes it while a slot of its holds a weapon)
 void AIUpdateInterface::ra3SetSlotTurretTargets(Object *victim, Bool forceAttacking)
@@ -1314,6 +1419,13 @@ void AIUpdateInterface::ra3SetSlotTurretTargets(Object *victim, Bool forceAttack
 	for (int i = 0; i < MAX_TURRETS; ++i)
 		if (m_turretAI[i] != nullptr && m_turretAI[i]->isRA3SlotTurret())
 			m_turretAI[i]->setTurretTargetObject(victim, forceAttacking);
+}
+
+void AIUpdateInterface::ra3SetSlotTurretTargetPositions(const Coord3D *pos)
+{
+	for (int i = 0; i < MAX_TURRETS; ++i)
+		if (m_turretAI[i] != nullptr && m_turretAI[i]->isRA3SlotTurret())
+			m_turretAI[i]->setTurretTargetPosition(pos);
 }
 
 /// (E254, TURRET_ARC_PICK) TurretAI's look filter: an aim at bodyAngle (from the body's facing) inside any of its turrets' arcs
@@ -1405,6 +1517,48 @@ Bool AIUpdateInterface::ra3SlotTurretAngles(WeaponSlotType wslot, Real *angle, R
 	*pitch = t->getTurretPitch();
 	*natural = t->getNaturalTurretAngle();
 	return TRUE;
+}
+
+Bool AIUpdateInterface::rauMultiTurretOn(const Object *obj)
+{
+	if (obj == nullptr || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *multiOld = GGC_LOGIC_ENV("GGC_RAU_MULTITURRET_OLD");
+	if ((compatOld != nullptr && compatOld[0] == '1') || (multiOld != nullptr && multiOld[0] == '1'))
+		return FALSE;
+	return SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising;
+}
+
+Bool AIUpdateInterface::ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *angle, Real *pitch) const
+{
+	if (slotId > 0)
+	{
+		for (int t = 0; t < MAX_TURRETS; ++t)
+		{
+			if (m_turretAI[t] != nullptr && m_turretAI[t]->isRA3SlotTurret() && (Int)m_turretAI[t]->getRA3SlotTurretId() == slotId)
+			{
+				if (angle) *angle = m_turretAI[t]->getTurretAngle();
+				if (pitch) *pitch = m_turretAI[t]->getTurretPitch();
+				return TRUE;
+			}
+		}
+		const Object *obj = getObject();
+		if (obj != nullptr && m_turretAI[TURRET_MAIN] != nullptr && !m_turretAI[TURRET_MAIN]->isRA3SlotTurret())
+		{
+			for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+			{
+				if (obj->getRA3SlotIdOf((WeaponSlotType)i) == slotId && m_turretAI[TURRET_MAIN]->isWeaponSlotOnTurret((WeaponSlotType)i))
+				{
+					if (angle) *angle = m_turretAI[TURRET_MAIN]->getTurretAngle();
+					if (pitch) *pitch = m_turretAI[TURRET_MAIN]->getTurretPitch();
+					return TRUE;
+				}
+			}
+		}
+		return FALSE;
+	}
+	return getTurretRotAndPitch(TURRET_MAIN, angle, pitch);
 }
 
 /// (E267, SCAN: R52A-22, the slot fires at its turret record's target, the unit attacking or not, E1 + E3) each slot turret's own
@@ -1648,11 +1802,14 @@ Bool AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 	// OpenCNC (rules 4, R42C-3; 7A9750 copies the locomotor's +0xA8, E1) the ResubmergeDelay lock goes on to the new set's
 	// locomotor (Locomotor::ra3ResubmergeHoldOn)
 	const UnsignedInt ra3ResubmergeUntil = m_curLocomotor != nullptr ? m_curLocomotor->ra3ResubmergeUntil() : 0;
+	const Real ra3SpeedH = m_curLocomotor != nullptr ? m_curLocomotor->getRA3SpeedHeightOffset() : 0.0f;
 	if (chooseLocomotorSetExplicit(wst))
 	{
 		chooseGoodLocomotorFromCurrentSet();
 		if (m_curLocomotor != nullptr && Locomotor::ra3ResubmergeHoldOn())
 			m_curLocomotor->ra3SetResubmergeUntil(ra3ResubmergeUntil);
+		if (m_curLocomotor != nullptr && Locomotor::ra3LocoXsdOn(getObject()))
+			m_curLocomotor->setRA3SpeedHeightOffset(ra3SpeedH);
 		return TRUE;
 	}
 
@@ -1666,6 +1823,28 @@ Bool AIUpdateInterface::ra3LocomotorSetWorksHere(LocomotorSetType set) const
 	if (!templates || templates->empty())
 		return TRUE;
 	const Coord3D *pos = getObject()->getPosition();
+	if (Locomotor::ra3LocoXsdOn(getObject()) && TheAI != nullptr && TheAI->pathfinder() != nullptr)
+	{
+		for (const LocomotorTemplate *t : *templates)
+		{
+			if (t == nullptr)
+				continue;
+			if ((t->getSurfaceMask() & LOCOMOTORSURFACE_AIR) != 0)
+				return TRUE;
+			if (t->getRA3Surfaces() != 0)
+			{
+				if (TheAI->pathfinder()->ra3LocomotorTemplateWorksAt(getObject()->getLayer(), t, pos))
+					return TRUE;
+			}
+			else
+			{
+				const Bool water = TheTerrainLogic->isUnderwater(pos->x, pos->y);
+				if (t->getSurfaceMask() & (water ? LOCOMOTORSURFACE_WATER : LOCOMOTORSURFACE_GROUND))
+					return TRUE;
+			}
+		}
+		return FALSE;
+	}
 	const Bool water = TheTerrainLogic->isUnderwater(pos->x, pos->y);
 	for (const LocomotorTemplate *t : *templates)
 	{
@@ -1719,7 +1898,9 @@ void AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 {
 	Locomotor* prevLoco = m_curLocomotor;
 
-	Locomotor* newLoco = TheAI->pathfinder()->chooseBestLocomotorForPosition(getObject()->getLayer(), &m_locomotorSet, getObject()->getPosition());
+	Locomotor* newLoco = Locomotor::ra3LocoXsdOn(getObject())
+		? TheAI->pathfinder()->ra3ChooseBestLocomotor(getObject(), getObject()->getLayer(), &m_locomotorSet, getObject()->getPosition(), prevLoco)
+		: TheAI->pathfinder()->chooseBestLocomotorForPosition(getObject()->getLayer(), &m_locomotorSet, getObject()->getPosition());
 
 	if (newLoco == nullptr)
 	{
@@ -1754,6 +1935,8 @@ void AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 		m_curLocomotor->setNoSlowDownAsApproachingDest(FALSE);
 		// ditto for ultra-accuracy.
 		m_curLocomotor->setUltraAccurate(FALSE);
+		if (prevLoco != nullptr && Locomotor::ra3LocoXsdOn(getObject()))
+			m_curLocomotor->setRA3SpeedHeightOffset(prevLoco->getRA3SpeedHeightOffset());
 	}
 	applyRA3LocomotorState();
 }
@@ -2044,7 +2227,7 @@ static Bool ra3EngagedSleepOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
-namespace RA3FireRound { void heldRequest( Object *obj, Object *victim ); }	// (E252 12-14, KNOCK_AI_FREEZE: RA3FsmTable.cpp)
+namespace RA3FireRound { void heldRequest( Object *obj, Object *victim ); void fireNow( Object *obj, Object *victim, const Coord3D *pos ); }	// (E252 12-14, KNOCK_AI_FREEZE: RA3FsmTable.cpp)
 
 UpdateSleepTime AIUpdateInterface::update()
 {
@@ -2075,9 +2258,13 @@ UpdateSleepTime AIUpdateInterface::update()
 	// it). So a target the machine gives the turret this frame is aimed at from the next. GGC_RA3_FSM_TURRET_OLD=1: as
 	// Generals
 	Object *self = getObject();
-	auto turretsMayAct = [self]()
+	auto turretsMayAct = [this, self]()
 	{
-		return !self->isEffectivelyDead() && !self->isDisabledByType( DISABLED_PARALYZED ) &&
+		if (self->isEffectivelyDead())
+			return false;
+		if (rauTurretArcForceOn() && getAIUpdateModuleData()->m_ra3HasWeaponSetActiveSpec)
+			return ra3WeaponSetAllowsDisabled() == TRUE;
+		return !self->isDisabledByType( DISABLED_PARALYZED ) &&
 			!self->isDisabledByType( DISABLED_UNMANNED ) && !self->isDisabledByType( DISABLED_EMP ) &&
 			!self->isDisabledByType( DISABLED_SUBDUED ) && !self->isDisabledByType( DISABLED_HACKED );
 	};
@@ -2103,7 +2290,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	// (GGC_RA3_FIRE_ROUND_OLD=1) the owner's weapons whose shot's Fire is over enter their next state here, before anything fires (the
 	// turrets, the machine), not while disabled by more than HELD (the weapon set's mask 0x8). With the round: its first step
 	if (!ra3FireOn && Weapon::ra3EnterPending(self) != 0 && TheGameLogic->getFrame() >= Weapon::ra3EnterPending(self) &&
-		MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( self->getDisabledFlags() ))
+		ra3WeaponSetAllowsDisabled())
 		Weapon::ra3EnterStep(self);
 	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT / LOS-10-1 (b): 6F9100, the PreFire's own update in 7AD200 before
 	// 759DF0, E1 + E2) without the fire round (GGC_RA3_FIRE_ROUND_OLD=1) the weapon step here, before anything fires (STAND-IN: before the
@@ -2240,6 +2427,31 @@ UpdateSleepTime AIUpdateInterface::update()
 		// (S-A1 v3, B2; R34-04, E1+E2: a TEMPORARILY_BUSY unit's AI update, moving, firing and the stored command, does not
 		// run; STAND-IN: its physics and weapon set run on, the mover not stepped, STOP_DRIFT clears its velocity)
 		// (FIRE_ROUND) a frozen unit's turrets (run above, before: R34-04's STAND-IN, its weapon set runs on) in the round too
+		if (ra3FrozenNow() && rauTurretArcForceOn() && getAIUpdateModuleData()->m_ra3HasWeaponSetActiveSpec &&
+		    getAIUpdateModuleData()->m_ra3WeaponSetActiveWhileBusy && ra3WeaponSetAllowsDisabled())
+		{
+			Object *victim = getCurrentVictim();
+			if (victim != nullptr && !victim->isEffectivelyDead() && self->isAbleToAttack())
+			{
+				if (Weapon *cur = self->getCurrentWeapon())
+				{
+					if (cur->isWithinAttackRange(self, victim))
+					{
+						if (ra3FireOn)
+						{
+							m_ra3FireSet = TRUE;
+							m_ra3FireIndependent = TRUE;
+							m_ra3FireVictimID = victim->getID();
+							m_ra3FireHasPos = FALSE;
+						}
+						else
+						{
+							RA3FireRound::fireNow(self, victim, nullptr);
+						}
+					}
+				}
+			}
+		}
 		if (ra3FireOn && ra3FrozenNow())
 			ra3FireRoundEnqueue();
 		if (ra3FrozenNow())
@@ -2497,6 +2709,29 @@ UpdateSleepTime AIUpdateInterface::update()
 				left = (ENGAGED_TIMEOUT >> 1) + 1;
 			if (left < (UnsignedInt)subMachineSleep)
 				subMachineSleep = UPDATE_SLEEP(left);
+		}
+	}
+	if (m_ra3MovingPersistUntil != 0)
+	{
+		const UnsignedInt nowMv = TheGameLogic->getFrame();
+		Object *meMv = getObject();
+		if (meMv != nullptr && meMv->getDrawable() != nullptr && meMv->getDrawable()->getModelConditionFlags().test(MODELCONDITION_MOVING))
+		{
+			if (nowMv >= m_ra3MovingPersistUntil)
+			{
+				meMv->clearModelConditionState(MODELCONDITION_MOVING);
+				m_ra3MovingPersistUntil = 0;
+			}
+			else
+			{
+				const UnsignedInt left = m_ra3MovingPersistUntil - nowMv;
+				if (left < (UnsignedInt)subMachineSleep)
+					subMachineSleep = UPDATE_SLEEP(left);
+			}
+		}
+		else
+		{
+			m_ra3MovingPersistUntil = 0;
 		}
 	}
 
@@ -5589,6 +5824,12 @@ void AIUpdateInterface::ra3SwapTo( AIUpdateInterface *newAI, Int set )
 	newAI->ra3TakingOver();
 	if (set >= 0)
 		newAI->chooseLocomotorSet((LocomotorSetType)set);
+	else if (Locomotor::ra3LocoXsdOn(obj) && newAI->getJetAIUpdate() == nullptr)
+	{
+		const Int defSet = newAI->getAIUpdateModuleData()->m_ra3DefaultLocomotorSet;
+		if (defSet > LOCOMOTORSET_NORMAL && defSet < LOCOMOTORSET_COUNT)
+			newAI->chooseLocomotorSet((LocomotorSetType)defSet);
+	}
 	if (ra3StoredLog())
 		fprintf(stderr, "[ra3stored] frame %u object %u: AI module handed over (FIRSTMODULE), command %d %s\n", TheGameLogic->getFrame(),
 			(unsigned)obj->getID(), (int)t, give == 1 ? "given to the new module" : give == 2 ? "its object gone: idle given" : "not handed over");
@@ -6254,7 +6495,7 @@ void AIUpdateInterface::ra3RunFireRound()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (4-4; R48A-16, E2: 6F7B30's mask 0x8; R48T-13, E3: no weapon set update while disabled) dead, or disabled by anything but HELD:
 	// the whole round skipped this frame (not asleep: it comes again with its next AI update)
-	const Bool mayRun = MAKE_DISABLED_MASK( DISABLED_HELD ).testForAll( obj->getDisabledFlags() );
+	const Bool mayRun = ra3WeaponSetAllowsDisabled();
 	static const Bool s_log = getenv("GGC_RA3_FIRE_ROUND_LOG") != nullptr && getenv("GGC_RA3_FIRE_ROUND_LOG")[0] == '1';
 	if (s_log)
 		fprintf(stderr, "[fireround] f%u %u %s turrets %d set %d indep %d clip %d f14 %d from %.4f %.4f %.4f%s\n", now,
@@ -6421,6 +6662,14 @@ Bool AIUpdateInterface::ra3FrozenNow() const
 }
 
 //-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3ClearFreeze()
+{
+	m_ra3FreezeUntil = 0;
+	m_ra3FreezeAtFrom = 0;
+	m_ra3FreezeAtUntil = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (the BUSY package, B3) see AIUpdate.h */
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::ra3GiveKeptCommand()
@@ -6490,6 +6739,15 @@ Bool AIUpdateInterface::ra3KeepPowerOrder( const SpecialPowerTemplate *power, co
 	// ignores it: the import drops it), E2 gate + E1 path) in the frozen time (ra3FrozenNow, our stand-in for that disabled type) without 77 /
 	// 93 a power's order or a toggle's press is dropped: not kept, not switched, not run, the slot as it was (the HEAD kept it and pressed it
 	// again at the thaw: off the original). GGC_RA3_SP_DISABLED_GATE_OLD=1: kept, as before
+	if (ra3FrozenNow())
+	{
+		const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
+		if (!(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1'))
+			if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(power))
+				if (spm->ra3IgnoresTemporarilyBusy())
+					return FALSE;
+	}
 	if (!ignoring && ra3FrozenNow() && SpecialPowerModule::ra3DisabledGateOn())
 	{
 		if (ra3StoredLog())
@@ -9549,6 +9807,50 @@ void AIUpdateInterface::ra3ScanFreezeEdge()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool AIUpdateInterface::ra3CanChaseAttack() const
+{
+	return getAIUpdateModuleData()->m_ra3CanChaseAttack;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real AIUpdateInterface::ra3VisionMultiplierFor( const Object *candidate ) const
+{
+	const AIUpdateModuleData *d = getAIUpdateModuleData();
+	if ( d == nullptr || candidate == nullptr || d->m_ra3VisionRules.empty() )
+		return 1.0f;
+	for ( const AIUpdateModuleData::RA3VisionRangeRule &r : d->m_ra3VisionRules )
+		if ( !r.filter.isSet() || r.filter.matches( candidate, getObject() ) )
+			return r.mult;
+	return 1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIUpdateInterface::ra3ClearMovingModelCondition()
+{
+	Object *obj = getObject();
+	if ( obj == nullptr )
+		return;
+	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	if ( !( aiFsmOld != nullptr && aiFsmOld[0] == '1' ) && Pathfinder::ra3Rules4Game() )
+	{
+		const Int persist15 = RA3Game::attackMovementPersistFrames();
+		const Bool attacking = obj->testStatus( OBJECT_STATUS_IS_ATTACKING ) ||
+			( obj->getDrawable() != nullptr && obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_ATTACKING ) );
+		if ( persist15 > 0 && attacking && obj->getDrawable() != nullptr &&
+			obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_MOVING ) )
+		{
+			const UnsignedInt scale = LOGICFRAMES_PER_SECOND > 15 ? (UnsignedInt)( LOGICFRAMES_PER_SECOND / 15 ) : 1u;
+			const UnsignedInt until = TheGameLogic->getFrame() + (UnsignedInt)persist15 * scale;
+			if ( m_ra3MovingPersistUntil == 0 )
+				m_ra3MovingPersistUntil = until;
+			return;
+		}
+	}
+	m_ra3MovingPersistUntil = 0;
+	obj->clearModelConditionState( MODELCONDITION_MOVING );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** (rules 4, S-C3; R34-07, E1: 7FE4C0) whether the owner may pick targets itself: CanPickDynamicTargetType's bit 0x2
 	(ATTACK_MOVE) while it moves attacking (the owner's +0xB0 bit 25: STAND-IN, our attack move AI_ATTACK_MOVE_TO; r36),
 	its bit 0x4 (AGGRESSIVE_STANCE) on that stance, else CanPickDynamicTargets. Only for an object without a turret: one
@@ -9616,6 +9918,45 @@ private:
 	const Object *m_owner;
 };
 
+class PartitionFilterRA3ChooserGate : public PartitionFilter
+{
+public:
+	PartitionFilterRA3ChooserGate( const Object *owner, Real baseVision, Bool checkVisionRules, Bool frontOnly, PartitionFilter *inner )
+		: m_owner( owner ), m_baseVision( baseVision ), m_checkVisionRules( checkVisionRules ), m_frontOnly( frontOnly ), m_inner( inner ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		if ( m_inner != nullptr && !m_inner->allow( other ) )
+			return FALSE;
+		if ( m_frontOnly )
+		{
+			const Coord3D *dir = m_owner->getUnitDirectionVector2D();
+			const Real dx = other->getPosition()->x - m_owner->getPosition()->x;
+			const Real dy = other->getPosition()->y - m_owner->getPosition()->y;
+			if ( dx * dir->x + dy * dir->y < 0.0f )
+				return FALSE;
+		}
+		if ( m_checkVisionRules )
+		{
+			const AIUpdateInterface *ai = m_owner->getAI();
+			const Real mult = ai != nullptr ? ai->ra3VisionMultiplierFor( other ) : 1.0f;
+			const Real maxDist = m_baseVision * mult;
+			const Real distSq = ThePartitionManager->getDistanceSquared( m_owner, other, FROM_BOUNDINGSPHERE_2D );
+			if ( distSq > maxDist * maxDist )
+				return FALSE;
+		}
+		return TRUE;
+	}
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterRA3ChooserGate"; }
+#endif
+private:
+	const Object *m_owner;
+	Real m_baseVision;
+	Bool m_checkVisionRules;
+	Bool m_frontOnly;
+	PartitionFilter *m_inner;
+};
+
 Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius, PartitionFilter *ra3Filter )
 {
 	Object *obj = getObject();
@@ -9624,7 +9965,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	if (obj->isEffectivelyDead())
 		return nullptr;
 
-	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY)) {
+	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY) && !m_ra3ActiveTurretAllowInAbility) {
 		return nullptr;  // we are doing a special ability.  Shouldn't auto-acquire a target at this time.  jba.
 	}
 
@@ -9723,8 +10064,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 
 	// Use Guard Outer, which typically corresponds to the total range
 	// (OpenCNC, rules 4, r27 D D4-1 (b): the caller's radius for Red Alert 3's second scan, RA3FsmTable.cpp guardVictim)
+	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	const Bool rauChooserNew = Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
+	const Real baseVision = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+	const Real tplMult = rauChooserNew ? obj->getTemplate()->getRA3VisionScanMultiplier() : 1.0f;
 	Real rangeToFindWithin = ra3ScanRadius > 0.0f ? ra3ScanRadius
-		: TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+		: (baseVision * (tplMult > 1.0f ? tplMult : 1.0f));
 
 	if (rangeToFindWithin <= 0.0f)
 		return nullptr;
@@ -9781,7 +10126,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	// (OpenCNC, Red Alert 3: by the stance, for every player's units: only HOLD_POSITION stays within its range;
 	// GUARD and AGGRESSIVE go after what they see: setRA3Stance)
 	// (OpenCNC, rules 4, r27 D D4-1 (b): not with the second scan's radius: 80E700 tests no weapon range)
-	if (TheGlobalData->m_ra3Only ? (calledByAI && m_ra3Stance == RA3_STANCE_HOLD_POSITION && ra3ScanRadius <= 0.0f)
+	if (TheGlobalData->m_ra3Only ? (calledByAI && m_ra3Stance == RA3_STANCE_HOLD_POSITION && ra3ScanRadius <= 0.0f && !(rauChooserNew && d->m_ra3CheckVisionRange))
 			: (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN))
 	{
 		flags |= AI::WITHIN_ATTACK_RANGE;
@@ -9811,7 +10156,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		if (arcs)
 			ra3Filter = &ra3ArcAny;
 	}
-	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), ra3Filter);
+	const Bool useVisionRules = rauChooserNew && m_ra3ActiveScanTurret == nullptr && !d->m_ra3VisionRules.empty() &&
+		(ra3ScanRadius > 0.0f || tplMult > 1.0f);
+	const Bool frontOnly = rauChooserNew && m_ra3ActiveScanTurret == nullptr && d->m_ra3CanOnlyAttackTargetsInFront;
+	PartitionFilterRA3ChooserGate ra3ChooserGate(obj, baseVision, useVisionRules, frontOnly, ra3Filter);
+	PartitionFilter *finalFilter = (useVisionRules || frontOnly) ? &ra3ChooserGate : ra3Filter;
+	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), finalFilter);
 
 /*
 DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %s finds %s %08lx",
@@ -10717,6 +11067,18 @@ Bool AIUpdateInterface::hasLocomotorForSurface(LocomotorSurfaceType surfaceType)
 		return TRUE;
 	else
 		return FALSE;
+}
+
+// ------------------------------------------------------------------------------------------------
+Real AIUpdateInterface::ra3LocomotorSetCirclingRadius(LocomotorSetType set) const
+{
+	const AIUpdateModuleData *d = getAIUpdateModuleData();
+	if (d == nullptr)
+		return 0.0f;
+	const LocomotorTemplateVector *vec = d->findLocomotorTemplateVector(set);
+	if (vec != nullptr && !vec->empty() && (*vec)[0] != nullptr)
+		return (*vec)[0]->getCirclingRadius();
+	return 0.0f;
 }
 
 // ------------------------------------------------------------------------------------------------

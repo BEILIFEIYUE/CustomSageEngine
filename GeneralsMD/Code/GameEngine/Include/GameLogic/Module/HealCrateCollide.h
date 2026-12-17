@@ -32,16 +32,28 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "Common/Module.h"
 #include "GameLogic/Module/CrateCollide.h"
+#include "GameLogic/WeaponEffect.h"
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class Thing;
+
+//-------------------------------------------------------------------------------------------------
+class HealCrateCollideModuleData : public CrateCollideModuleData
+{
+public:
+	Real m_range; ///< < 0: Zero Hour whole-player heal; == 0: heal collider only; > 0: heal allies in Range matching m_filter
+	WeaponObjectFilter m_filter;
+
+	HealCrateCollideModuleData() : m_range(-1.0f) {}
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
 
 //-------------------------------------------------------------------------------------------------
 class HealCrateCollide : public CrateCollide
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( HealCrateCollide, "HealCrateCollide" )
-	MAKE_STANDARD_MODULE_MACRO( HealCrateCollide );
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( HealCrateCollide, HealCrateCollideModuleData );
 
 public:
 

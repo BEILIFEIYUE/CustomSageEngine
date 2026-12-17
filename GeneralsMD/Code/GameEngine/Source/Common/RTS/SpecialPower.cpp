@@ -33,9 +33,12 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/ProductionPrerequisite.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/WeaponEffect.h"
@@ -235,25 +238,52 @@ void SpecialPowerStore::parseSpecialPowerDefinition( INI *ini )
 	{ "RA3DepForbiddenConditions",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepForbiddenConditions ) },
 	{ "RA3DepRequiredConditionsAny",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepRequiredConditionsAny ) },
 	{ "RA3DepRequiredStatusAny",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepRequiredStatusAny ) },
+	{ "RA3DepObjectFilter",	SpecialPowerTemplate::parseRA3ObjectFilter,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DepObjectFilter ) },
 	{ "RA3TargetType",	INI::parseInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3TargetType ) },	// (rules 4, E114 11-30: ra3TargetValid)
 	{ "RA3FoggedCellsOK",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3FoggedCellsOK ) },
 	{ "RA3NotInNanoswarm",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotInNanoswarm ) },
 	{ "RA3CannotLeaveEnclosure",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3CannotLeaveEnclosure ) },
 	{ "RA3NotWhileBeneathBridge",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotWhileBeneathBridge ) },
+	{ "RA3NotOnBridge",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotOnBridge ) },
+	{ "RA3NotBeneathBridge",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotBeneathBridge ) },
 	{ "RA3IgnoreMapExtents",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3IgnoreMapExtents ) },
 	{ "RA3WaterOK",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3WaterOK ) },
 	{ "RA3PathableOnly",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3PathableOnly ) },
+	{ "RA3PathableOnlyNoLoco",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3PathableOnlyNoLoco ) },
 	{ "RA3NotCliffCell",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotCliffCell ) },
 	{ "RA3NotOnObstacles",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NotOnObstacles ) },
 	{ "RA3NoForbiddenModelStates",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NoForbiddenModelStates ) },
 	{ "RA3CannotTargetSelf",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3CannotTargetSelf ) },
 	{ "RA3RadiusLogic",	INI::parseReal,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3RadiusLogic ) },
+	{ "RA3ReachableTargetsRadius",	INI::parseReal,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ReachableTargetsRadius ) },
 	{ "RA3ForbiddenObjectFilter",	SpecialPowerTemplate::parseRA3ObjectFilter,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ForbiddenObjectFilter ) },
 	{ "RA3ForbiddenObjectRange",	INI::parseReal,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ForbiddenObjectRange ) },
 	{ "RA3DisallowedTargetModelStates",	INI::parseAsciiStringVector,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisallowedTargetModelStates ) },
 	{ "RA3CastRange",	SpecialPowerTemplate::parseRA3CastRange,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3CastRange ) },
 	{ "RA3ReloadSeconds",	INI::parseReal,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3ReloadSeconds ) },
 	{ "RA3SharedSync",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3SharedSync ) },
+	{ "RA3RespectRechargeDiscount",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3RespectRechargeDiscount ) },
+	{ "RA3FindReachableTargets",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3FindReachableTargets ) },
+	{ "RA3IgnoreSelfInFilter",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3IgnoreSelfInFilter ) },
+	{ "RA3DisableForMultipleSelection",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisableForMultipleSelection ) },
+	{ "RA3TreatBridgesAsLocations",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3TreatBridgesAsLocations ) },
+	{ "RA3IsPlayerPower",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3IsPlayerPower ) },
+	{ "RA3KillSpecialObjects",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3KillSpecialObjects ) },
+	{ "RA3CheckSpecialPowerStoreCanUse",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3CheckSpecialPowerStoreCanUse ) },
+	{ "RA3UseChainedCommandMoney",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3UseChainedCommandMoney ) },
+	{ "RA3DisplayName",	INI::parseAsciiString,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3DisplayName ) },
+	{ "RA3Description",	INI::parseAsciiString,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3Description ) },
+	{ "RA3NumTargets",	INI::parseInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3NumTargets ) },
+	{ "RA3RestrictionType",	INI::parseInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3RestrictionType ) },
+	{ "RA3WaypointModeTerminal",	INI::parseBool,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3WaypointModeTerminal ) },
+	{ "RA3VoiceInitiate",	INI::parseUnsignedInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3VoiceHashes[0] ) },
+	{ "RA3VoiceInitiateAfterMove",	INI::parseUnsignedInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3VoiceHashes[1] ) },
+	{ "RA3VoiceInitiateUnderAttack",	INI::parseUnsignedInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3VoiceHashes[2] ) },
+	{ "RA3VoiceInitiateAfterMoveUnderAttack",	INI::parseUnsignedInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3VoiceHashes[3] ) },
+	{ "RA3VoiceEnterState",	INI::parseUnsignedInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3VoiceHashes[4] ) },
+	{ "RA3VoiceEnterStateAfterMove",	INI::parseUnsignedInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3VoiceHashes[5] ) },
+	{ "RA3VoiceEnterStateUnderAttack",	INI::parseUnsignedInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3VoiceHashes[6] ) },
+	{ "RA3VoiceEnterStateAfterMoveUnderAttack",	INI::parseUnsignedInt,	nullptr,	offsetof( SpecialPowerTemplate, m_ra3VoiceHashes[7] ) },
 	{ nullptr,	nullptr, nullptr,	0 }
 
 };
@@ -278,26 +308,45 @@ SpecialPowerTemplate::SpecialPowerTemplate()
 	m_ra3ObjectFilter = nullptr;
 	m_ra3CannotBeScrambled = FALSE;	// (S-A5)
 	m_ra3DoNotReacquireTarget = FALSE;	// (E268 12-16, ABILITY_REACQUIRE)
+	m_ra3DepObjectFilter = nullptr;
 	// (rules 4, E114 11-30) ra3TargetValid's fields and the recharge's: not given
 	m_ra3TargetType = -1;
 	m_ra3FoggedCellsOK = FALSE;
 	m_ra3NotInNanoswarm = FALSE;
 	m_ra3CannotLeaveEnclosure = FALSE;
 	m_ra3NotWhileBeneathBridge = FALSE;
+	m_ra3NotOnBridge = FALSE;
+	m_ra3NotBeneathBridge = FALSE;
 	m_ra3IgnoreMapExtents = FALSE;
 	m_ra3WaterOK = FALSE;
 	m_ra3PathableOnly = FALSE;
+	m_ra3PathableOnlyNoLoco = FALSE;
 	m_ra3NotCliffCell = FALSE;
 	m_ra3NotOnObstacles = FALSE;
 	m_ra3NoForbiddenModelStates = FALSE;
 	m_ra3CannotTargetSelf = FALSE;
 	m_ra3RadiusLogic = 0.0f;
+	m_ra3ReachableTargetsRadius = 0.0f;
 	m_ra3ForbiddenObjectFilter = nullptr;
 	m_ra3ForbiddenObjectRange = 0.0f;
 	m_ra3CastRange[0] = -1.0f;
 	m_ra3CastRange[1] = 0.0f;
 	m_ra3ReloadSeconds = -1.0f;
 	m_ra3SharedSync = FALSE;
+	m_ra3RespectRechargeDiscount = FALSE;
+	m_ra3FindReachableTargets = FALSE;
+	m_ra3IgnoreSelfInFilter = FALSE;
+	m_ra3DisableForMultipleSelection = FALSE;
+	m_ra3TreatBridgesAsLocations = FALSE;
+	m_ra3IsPlayerPower = FALSE;
+	m_ra3KillSpecialObjects = FALSE;
+	m_ra3CheckSpecialPowerStoreCanUse = FALSE;
+	m_ra3UseChainedCommandMoney = FALSE;
+	m_ra3NumTargets = 1;
+	m_ra3RestrictionType = 0;
+	m_ra3WaypointModeTerminal = TRUE;
+	for (int i = 0; i < 8; ++i)
+		m_ra3VoiceHashes[i] = 0u;
 
 }
 
@@ -524,6 +573,43 @@ Bool SpecialPowerTemplate::ra3DepAllows( const Object *user ) const
 		if( tt && player )
 			player->ra3DepCountObjects( 1, &tt, &count, TRUE, TRUE );	// (rules 4, GD-1: 83B740)
 		if( count == 0 )
+			return FALSE;
+	}
+	if( t->m_ra3DepObjectFilter != nullptr && ProductionPrerequisite::ra3DepObjFilterOn() )
+	{
+		if( player == nullptr )
+			return FALSE;
+		struct SpDepFilterCtx
+		{
+			const WeaponObjectFilter *filter;
+			Int mine;
+			Bool found;
+			static void each( Object *obj, void *userData )
+			{
+				SpDepFilterCtx *a = static_cast<SpDepFilterCtx *>( userData );
+				if( a->found || obj->isEffectivelyDead() || obj->getStatusBits().test( OBJECT_STATUS_DESTROYED ) )
+					return;
+				const ThingTemplate *ot = obj->getTemplate();
+				if( ot->hasRA3KindOf() ? a->mine >= 0 && ot->hasRA3KindOfBit( a->mine ) : obj->isKindOf( KINDOF_MINE ) )
+					return;
+				if( obj->isDisabledByType( DISABLED_UNDERPOWERED ) )
+					return;
+				if( a->filter->matches( obj, nullptr ) )
+					a->found = TRUE;
+			}
+		};
+		SpDepFilterCtx ctx = { t->m_ra3DepObjectFilter, ThingTemplate::ra3KindOfBit( "MINE" ), FALSE };
+		player->iterateObjects( SpDepFilterCtx::each, &ctx );
+		if( !ctx.found && ( t->m_ra3DepObjectFilter->getRA3Relationships() & 1 ) != 0 && ThePlayerList != nullptr )
+		{
+			for( Int i = 0; i < ThePlayerList->getPlayerCount() && !ctx.found; ++i )
+			{
+				Player *p = ThePlayerList->getNthPlayer( i );
+				if( p != nullptr && p != player && player->getRelationship( p->getDefaultTeam() ) == ALLIES )
+					p->iterateObjects( SpDepFilterCtx::each, &ctx );
+			}
+		}
+		if( !ctx.found )
 			return FALSE;
 	}
 	return UpgradeTemplate::ra3DepConditionsAllow( user, t->m_ra3DepForbiddenConditions, t->m_ra3DepRequiredConditionsAny,

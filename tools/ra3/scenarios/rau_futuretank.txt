@@ -1,0 +1,77 @@
+# rau_futuretank (2026-12-16; RU1-19 / RU1-20 BeamSpecialAbilityUpdate + DamageSphereUpdate,
+# E2: 0x7D9060, 0x7D0330, 0x7BA440, 0x74B560, 0x7BA320, 0x781870, 0x7BC320, 0x79EC10, 0x6E9590).
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+# 1. Primary twin Neutron Scrambler (AlliedFutureTankNeutronScrambler -> expanding DamageSphereUpdate spheres)
+#    plus Heroic veterancy weapon swap (WEAPON_UPGRADED_02 -> AlliedFutureTankNeutronScrambler_Veteran);
+# 2. Riot Beam (SpecialPower_AlliedFutureTankLaserWeapon): 1s minimum unpack, primary weapon suppression while active,
+#    and dual crisscrossing diagonal lasers sweeping across and destroying a line of enemy vehicles and a structure.
+
+faction: Allies Soviet
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: anchor at 700 950
+
+# 1. Primary twin Neutron Scrambler splash + Heroic veteran weapon upgrade
+0: spawn ft1 me AlliedFutureTank near start -180 230 facing 0
+0: spawn pp1 enemy SovietPowerPlant near ft1 180 0 facing 180
+0: spawn hts enemy SovietAntiVehicleVehicleTech1 near pp1 0 110 facing 180
+
+# 2. Riot Beam sweeping across a line and lateral spread of enemy vehicles and a structure
+0: spawn ft2 me AlliedFutureTank near start -180 -210 facing 0
+0: spawn ev1 enemy SovietAntiVehicleVehicleTech1 near ft2 110 0 facing 180
+0: spawn ev2 enemy SovietAntiVehicleVehicleTech1 near ft2 195 -20 facing 180
+0: spawn ev3 enemy SovietAntiVehicleVehicleTech1 near ft2 195 20 facing 180
+0: spawn pp2 enemy SovietPowerPlant near ft2 210 0 facing 180
+
+0: everyone stance HOLD_FIRE
+3: all stop
+4: hts stop
+4: ev1 stop
+4: ev2 stop
+4: ev3 stop
+
+6: expect ft1 weapon RA3_AlliedFutureTankNeutronScrambler
+6: expect ft2 weapon RA3_AlliedFutureTankNeutronScrambler
+
+8: measure ft1 vs pp1
+8: ft1 attack pp1
+8: ft2 ability RA3_SpecialPower_AlliedFutureTankLaserWeapon near ft2 200 0
+
+# At frame 18 (0.67s into Riot Beam): MinimumUnpackTime=1s keeps ft2 unpacking while suppressing primary weapon
+18: report ft2 ev1 ev2 ev3 pp2
+18: expect ft2 still
+18: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ft2 status SPECIALABILITY_ACTIVE
+18: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ft2 noweapon RA3_AlliedFutureTankNeutronScrambler
+18: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ev1 health = 550
+18: ifr4old GGC_RAU_BEAM_ABILITY_OLD expect ev1 health < 550
+
+# At frame 30 (active Riot Beam sweep): USER_1 active condition + crisscrossing sweep damaging targets
+30: report ft2 ev1 ev2 ev3 pp2
+30: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ft2 condition USER_1
+
+# At frame 62: Riot Beam completed (1s unpack + 1s sweep + 1s pack); Neutron Scrambler spheres expanded (25 -> 180)
+62: measure ft1 report
+62: report ft1 pp1 hts ft2 ev1 ev2 ev3 pp2
+62: expect ev1 dead
+62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ev2 dead
+62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ev3 dead
+62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect pp2 dead
+62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ft2 weapon RA3_AlliedFutureTankNeutronScrambler
+62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect pp1 health < 850
+62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect hts health < 500
+62: ifr4old GGC_RAU_BEAM_ABILITY_OLD expect pp1 health > 900
+62: ifr4old GGC_RAU_BEAM_ABILITY_OLD expect hts health > 530
+
+# Promote ft1 to Heroic (level 3 -> WEAPON_UPGRADED_02 -> AlliedFutureTankNeutronScrambler_Veteran) and finish pp1
+65: ft1 stop
+66: ft1 level 3
+68: report ft1 pp1
+68: expect ft1 level = 3
+68: expect ft1 status WEAPON_UPGRADED_02
+68: expect ft1 weapon RA3_AlliedFutureTankNeutronScrambler_Veteran
+70: ft1 attack pp1
+
+275: report ft1 pp1 hts
+275: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect pp1 dead
+275: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect hts dead
+280: quit

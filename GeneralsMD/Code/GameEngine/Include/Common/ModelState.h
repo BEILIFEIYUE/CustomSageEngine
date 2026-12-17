@@ -335,6 +335,13 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_PACKING_TYPE_1,		///< OpenCNC (rules 4, E235 12-12, P2 MOVE_EXIT_PARALYZE): Red Alert 3's 202, n frames from a
 	// MovementSpecialPower's end with BusyDurationOnExit (7B58F0 -> 734FC0(0xCA, n), E2: the Imperial engineer's pant; RA3WeaponStatuses::
 	// setTimedCondition); for its model states
+	MODELCONDITION_WEAPONBARREL_01,		///< OpenCNC (Uprising RU1-16, 0x786C90 +320 UpdateBarrelModelConditions): bits 456..460
+	MODELCONDITION_WEAPONBARREL_02,
+	MODELCONDITION_WEAPONBARREL_03,
+	MODELCONDITION_WEAPONBARREL_04,
+	MODELCONDITION_WEAPONBARREL_05,
+	MODELCONDITION_SPECIAL_POWER_SELECTED,		///< OpenCNC (Uprising RU1-17, 0x73BD40 / 0x75CE30): bits 461..462
+	MODELCONDITION_SPECIAL_POWER_SELECTED_PENDING,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

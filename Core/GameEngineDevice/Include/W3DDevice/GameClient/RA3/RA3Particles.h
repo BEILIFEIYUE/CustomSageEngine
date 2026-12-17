@@ -43,6 +43,7 @@
 #include <cstdint>
 
 class CameraClass;
+class Object;
 
 namespace RA3Render
 {
@@ -89,7 +90,8 @@ struct HouseColorScope
 
 /// plays a Red Alert 3 FXList (asset instance id) at a place: its particle systems, sounds and view
 /// shakes (the engine's RA3FXList nugget, through TheRA3FXListPlayer)
-void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth = 0, const float *target = nullptr);
+void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth = 0, const float *target = nullptr,
+                const Object *primary = nullptr, const Object *secondaryObj = nullptr);
 
 /// emits and draws every system (from the scene, after the blended parts of the models)
 void render(CameraClass *camera);

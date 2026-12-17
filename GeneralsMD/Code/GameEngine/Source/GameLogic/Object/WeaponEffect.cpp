@@ -151,6 +151,8 @@ void WeaponObjectFilter::parseString(const char *text)
 			}
 			else if (strnicmp(name, "THING:", 6) == 0)
 				(minus ? m_excludeThings : m_includeThings).push_back(AsciiString(name + 6));
+			else if (strnicmp(name, "THINGHASH:", 10) == 0)
+				(minus ? m_excludeThingHashes : m_includeThingHashes).push_back((UnsignedInt)strtoul(name + 10, nullptr, 0));
 			else if (strnicmp(name, "CONDITION:", 10) == 0)
 			{
 				const Int bit = ModelConditionFlags::getSingleBitFromName(name + 10);
@@ -218,12 +220,26 @@ static Bool sameFilterThingName(const AsciiString &filterThing, const AsciiStrin
 	return _stricmp(a.c_str(), b.c_str()) == 0;
 }
 
+static Bool matchesFilterThingHash(const std::vector<UnsignedInt> &hashes, const AsciiString &victimName)
+{
+	if (hashes.empty())
+		return FALSE;
+	const std::string raw = Sage::dataObjectName(victimName.str());
+	const UnsignedInt h = Sage::instanceHash(raw.c_str());
+	for (UnsignedInt x : hashes)
+		if (x == h)
+			return TRUE;
+	return FALSE;
+}
+
 Bool WeaponObjectFilter::includesThing(const Object *victim) const
 {
-	if (m_includeThings.empty())
+	if (m_includeThings.empty() && m_includeThingHashes.empty())
 		return FALSE;
 	const ThingTemplate *tmpl = victim->getTemplate();
 	const AsciiString &name = tmpl->getName();
+	if (matchesFilterThingHash(m_includeThingHashes, name))
+		return TRUE;
 	for (const AsciiString &t : m_includeThings)
 		if (sameFilterThingName(t, name))
 			return TRUE;
@@ -296,6 +312,8 @@ Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) 
 		for (const AsciiString &t : m_excludeThings)
 			if (sameFilterThingName(t, name))
 				return FALSE;
+		if (matchesFilterThingHash(m_excludeThingHashes, name))
+			return FALSE;
 		// (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0) steps 4 and 5 by the object's every Red Alert 3 KindOf (RA3KindOf)
 		// and every KindOf the filter names (ra3KindsPass); GGC_RA3_KINDOF_OLD=1 (the victory filters: always), an object without
 		// RA3KindOf, or a name the game's table has not got: by the engine's, below (as before)
@@ -2255,11 +2273,13 @@ public:
 	Real m_radius = 0;
 	Real m_arc = 360;
 	UnsignedInt m_duration = 0;    ///< logic frames
-	Int m_type = -1;               ///< DisabledType (EMP, PARALYZED, UNMANNED, HELD); -1 none
-	Int m_remove = -1;             ///< the DisabledType it ends instead
+	static const Int kTypeTemporarilyBusy = -2;
+	Int m_type = -1;               ///< DisabledType (EMP, PARALYZED, UNMANNED, HELD), kTypeTemporarilyBusy (-2), or -1 none
+	Int m_remove = -1;             ///< the DisabledType (or kTypeTemporarilyBusy) it ends instead
 	const FXList *m_fx = nullptr;  ///< on each one it paralyses
 	WeaponObjectFilter m_filter;
 	Int m_ra3DurationFrames = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES) RA3DurationFrames: trunc(15 x s) (7CFA60); -1 none
+	Bool m_onlyAffectOwner = FALSE;	///< OpenCNC (Uprising RU1-12, Grinder): ParalyzeNugget OnlyAffectOwnerWhenTriggered="true"
 	/// (8f-1: NUGGET_FRAMES) its frames: RA3DurationFrames under the new way, else Duration's (its milliseconds rounded up)
 	UnsignedInt ra3Duration() const { return m_ra3DurationFrames >= 0 && ra3NuggetFramesOn() ? (UnsignedInt)m_ra3DurationFrames : m_duration; }
 
@@ -2272,6 +2292,11 @@ public:
 	{
 		const char *token = ini->getNextToken();
 		Int bit = -1;
+		if (stricmp(token, "TEMPORARILY_BUSY") == 0)
+		{
+			*static_cast<Int *>(store) = kTypeTemporarilyBusy;
+			return;
+		}
 		if (stricmp(token, "NONE") != 0)
 		{
 			bit = DisabledMaskType::getSingleBitFromName(token);
@@ -2299,6 +2324,7 @@ public:
 			{ "FX",       INI::parseFXList,              nullptr, offsetof( ParalyzeEffect, m_fx ) },
 			{ "Filter",   parseFilter,                   nullptr, offsetof( ParalyzeEffect, m_filter ) },
 			{ "RA3DurationFrames", INI::parseInt,  nullptr, offsetof( ParalyzeEffect, m_ra3DurationFrames ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
+			{ "OnlyAffectOwner", INI::parseBool,   nullptr, offsetof( ParalyzeEffect, m_onlyAffectOwner ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2309,13 +2335,31 @@ public:
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
-		forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
-		              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		auto applyTo = [&](Object *victim)
 		{
-			if (victim->isEffectivelyDead())
+			if (!victim || victim->isEffectivelyDead())
 				return;
-			if (m_remove >= 0 && victim->isDisabledByType((DisabledType)m_remove))
+			if (m_remove == kTypeTemporarilyBusy)
+			{
+				if (AIUpdateInterface *ai = victim->getAI())
+					ai->ra3ClearFreeze();
+			}
+			else if (m_remove >= 0 && victim->isDisabledByType((DisabledType)m_remove))
 				victim->clearDisabled((DisabledType)m_remove);
+			if (m_type == kTypeTemporarilyBusy)
+			{
+				const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+				const char *busyOld = GGC_LOGIC_ENV("GGC_RAU_PARALYZE_BUSY_OLD");
+				if (!(compatOld && compatOld[0] == '1') && !(busyOld && busyOld[0] == '1') && ra3Duration() > 0)
+				{
+					const UnsignedInt until = TheGameLogic->getFrame() + ra3Duration();
+					if (AIUpdateInterface *ai = victim->getAI())
+						ai->ra3StartFreeze(until);
+					if (m_fx)
+						FXList::doFXObj(m_fx, victim);
+				}
+				return;
+			}
 			if (m_type == DISABLED_UNMANNED && m_duration == 0)
 			{
 				// (R5.9) the pilot sniped (Natasha's pilot snipe): for good, the vehicle empty and neutral, as the
@@ -2352,6 +2396,29 @@ public:
 				victim->setDisabledUntil((DisabledType)m_type, until);
 			if (m_fx)
 				FXList::doFXObj(m_fx, victim);
+		};
+		if (m_onlyAffectOwner)
+		{
+			const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+			const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
+			if (!(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1'))
+			{
+				Bool triggered = FALSE;
+				forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
+				              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+				{
+					if (!victim->isEffectivelyDead())
+						triggered = TRUE;
+				});
+				if (triggered)
+					applyTo(TheGameLogic->findObjectByID(hit.sourceID));
+			}
+			return;
+		}
+		forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
+		              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+		{
+			applyTo(victim);
 		});
 	}
 };
@@ -2423,6 +2490,7 @@ public:
 	Bool m_primaryIsVictim = FALSE;
 	Bool m_attachToPrimary = FALSE;   ///< (R6.7) what it makes attaches to the primary object (ATTACH_TO_SOURCE: its AttachUpdate)
 	Bool m_ownedBySecondary = FALSE;  ///< (R6.7) ... and is the shooter's (OWNED_BY_SECONDARY_OBJECT)
+	Bool m_reflectToSource = FALSE;   ///< (Uprising) CREATE_AT_SOURCE_IF_TARGET_REFLECTS: create at source if victim has REFLECTING
 
 	static const FieldParse *fieldParse()
 	{
@@ -2435,6 +2503,7 @@ public:
 			{ "PrimaryIsVictim",  INI::parseBool, nullptr, offsetof( OCLEffect, m_primaryIsVictim ) },
 			{ "AttachToPrimary",  INI::parseBool, nullptr, offsetof( OCLEffect, m_attachToPrimary ) },
 			{ "OwnedBySecondary", INI::parseBool, nullptr, offsetof( OCLEffect, m_ownedBySecondary ) },
+			{ "ReflectToSource",  INI::parseBool, nullptr, offsetof( OCLEffect, m_reflectToSource ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2450,14 +2519,15 @@ public:
 		if (!m_ocl || !source)
 			return;
 		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		const Bool reflectToSource = m_reflectToSource && victim != nullptr && RA3WeaponStatuses::isOn(victim, "REFLECTING");
 		// (R6.7) the victim as the primary object: the objects are made at it, for its player
-		Object *primary = m_primaryIsVictim ? victim : source;
+		Object *primary = (m_primaryIsVictim && !reflectToSource) ? victim : source;
 		if (!primary)
 			return;
 		Coord3D pos;
-		if (m_primaryIsVictim)
+		if (m_primaryIsVictim && !reflectToSource)
 			pos = *victim->getPosition();
-		else if (!m_atTarget)
+		else if (!m_atTarget || reflectToSource)
 			pos = *source->getPosition();
 		else if (victim)
 			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), pos);
@@ -2932,14 +3002,16 @@ public:
 	Int m_laserId = 0;
 	UnsignedInt m_lifetime = 0;     ///< logic frames
 	Real m_overShoot = 0;
+	Bool m_onlyIfInactive = FALSE;  ///< Uprising ActivateLaserNugget OnlyIfInactive (RU1-09)
 
 	static const FieldParse *fieldParse()
 	{
 		static const FieldParse table[] =
 		{
-			{ "LaserId",   INI::parseInt,                    nullptr, offsetof( LaserEffect, m_laserId ) },
-			{ "Lifetime",  INI::parseDurationUnsignedInt,    nullptr, offsetof( LaserEffect, m_lifetime ) },
-			{ "OverShoot", INI::parseReal,                   nullptr, offsetof( LaserEffect, m_overShoot ) },
+			{ "LaserId",        INI::parseInt,                 nullptr, offsetof( LaserEffect, m_laserId ) },
+			{ "Lifetime",       INI::parseDurationUnsignedInt, nullptr, offsetof( LaserEffect, m_lifetime ) },
+			{ "OverShoot",      INI::parseReal,                nullptr, offsetof( LaserEffect, m_overShoot ) },
+			{ "OnlyIfInactive", INI::parseBool,                nullptr, offsetof( LaserEffect, m_onlyIfInactive ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2964,7 +3036,7 @@ public:
 		else
 			return;
 		// Uprising SweepingLaserStateModule (0x7CE640): run SweepWeapon logic even in headless mode
-		RA3SweepDamageUpdate::activateLaser(source, m_laserId, target, m_lifetime);
+		RA3SweepDamageUpdate::activateLaser(source, m_laserId, target, m_lifetime, m_onlyIfInactive);
 		Drawable *draw = source->getDrawable();
 		if (!draw)
 			return;
@@ -2981,7 +3053,7 @@ public:
 		}
 		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
-				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot);
+				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot, m_onlyIfInactive);
 	}
 };
 
@@ -3027,6 +3099,49 @@ public:
 			target = *hit.pos;
 		else
 			return;
+		ObjectID streamVictimID = victim ? victim->getID() : INVALID_ID;
+		const Bool rauStreamSlave = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+			!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+		if (rauStreamSlave)
+		{
+			// RAU 1.0 E2 StreamStateModule::activate (0x00763B00): when owner's SlaveWatcherBehavior has
+			// WatchingSpawnedSlave, the stream endpoint tracks the watched spawned slave (DesolatorSprayDamageTrail).
+			if (const RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(source))
+			{
+				if (watcher->isWatchingSpawnedSlave())
+				{
+					Object *watched = nullptr;
+					for (ObjectID sid : watcher->slaves())
+					{
+						Object *s = TheGameLogic->findObjectByID(sid);
+						if (s && !s->isEffectivelyDead())
+						{
+							watched = s;
+							break;
+						}
+					}
+					if (!watched)
+					{
+						std::vector<ObjectID> spawned;
+						SpawnBehavior::ra3SlavesOf(source, spawned);
+						for (ObjectID sid : spawned)
+						{
+							Object *s = TheGameLogic->findObjectByID(sid);
+							if (s && !s->isEffectivelyDead())
+							{
+								watched = s;
+								break;
+							}
+						}
+					}
+					if (watched)
+					{
+						streamVictimID = watched->getID();
+						watched->getGeometryInfo().getCenterPosition(*watched->getPosition(), target);
+					}
+				}
+			}
+		}
 		Drawable *draw = source->getDrawable();
 		if (!draw)
 			return;
@@ -3042,7 +3157,7 @@ public:
 		}
 		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
-				li->activateLaser(m_streamId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, 0.0f);
+				li->activateLaser(m_streamId, wslot, streamVictimID, target, m_lifetime, 0.0f);
 	}
 };
 

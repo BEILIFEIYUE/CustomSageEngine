@@ -49,6 +49,7 @@
 #include <map>	// OpenCNC (rules 4, E178 12-06) the protected ones
 
 class DamageInfo;
+class FXList;
 class SpecialPowerTemplate;
 class DumbProjectileBehavior;
 
@@ -74,6 +75,11 @@ public:
 	Real m_ra3ScanFrequency = -1.0f;	///< RA3ScanFrequency: ScanFrequency, seconds (below 0: not given)
 	Coord3D m_ra3Offset = { 0.0f, 0.0f, 0.0f };	///< RA3PositionOffset: the sphere's middle from its owner's position (6F5C50)
 	Bool m_ra3InitiallyActive = FALSE;	///< RA3InitiallyActive: no reader (no data sets it: STAND-IN)
+	// OpenCNC (RAU 0x007CAC80 / 0x007BD930 / 0x007BD6A0): YurikoShieldSphereUpdate reflection & hit FX
+	Bool m_yurikoReflect = FALSE;
+	const FXList *m_majorShieldHitFX = nullptr;
+	const FXList *m_minorShieldHitFX = nullptr;
+	std::vector<AsciiString> m_minorShieldDamageTypes;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -145,6 +151,7 @@ private:
 	void ra3Scan();				///< 7731D0: the ones it protects now
 	void ra3DropProtected();	///< 73E9F0: all of them let go
 	Bool ra3Absorb(const Object *victim, DamageInfo *damage, ObjectID shot, Bool shotHitShield);	///< 73EAE0
+	void ra3ReflectToSource(Object *source, Real amount, DamageType incomingType, const Coord3D *hitPos) const;	///< 7CAC80 / 7BD6A0
 	static void ra3SweepShot(Object *shot, DumbProjectileBehavior *dumb);	///< 772C40
 
 	UnsignedInt m_started;

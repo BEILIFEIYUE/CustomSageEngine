@@ -302,6 +302,24 @@ UpdateSleepTime SpawnBehavior::update()
 		ra3KillSlaves( "EMPed or underpowered" );
 		return UPDATE_SLEEP_NONE;
 	}
+	const Bool rauStreamSlave = !( GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1' ) &&
+		!( GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1' );
+	if ( getSpawnBehaviorModuleData()->m_ra3KillWhenInvalid && rauStreamSlave )
+	{
+		Bool statusValid = TRUE;
+		for ( const AsciiString &st : getSpawnBehaviorModuleData()->m_ra3RequiredStatus )
+			if ( !RA3WeaponStatuses::isOn( getObject(), st.str() ) )
+				statusValid = FALSE;
+		for ( const AsciiString &st : getSpawnBehaviorModuleData()->m_ra3ForbiddenStatus )
+			if ( RA3WeaponStatuses::isOn( getObject(), st.str() ) )
+				statusValid = FALSE;
+		if ( !statusValid )
+		{
+			if ( !m_spawnIDs.empty() )
+				ra3KillSlaves( "object status invalid" );
+			return UPDATE_SLEEP_NONE;
+		}
+	}
 
 	//EVERY FRAME
 	if ( m_aggregateHealth )
@@ -337,12 +355,13 @@ UpdateSleepTime SpawnBehavior::update()
 
 
 	//SPARSELY SOLVED
-	if (--m_framesToWait > 0)
+	const Bool fastUnitSpawn = md->m_ra3KillWhenInvalid && rauStreamSlave;
+	if (!fastUnitSpawn && --m_framesToWait > 0)
 	{
 		return UPDATE_SLEEP_NONE;
 	}
 
-	m_framesToWait = SPAWN_UPDATE_RATE;
+	m_framesToWait = fastUnitSpawn ? 1 : SPAWN_UPDATE_RATE;
 
 	//Go through the list and make a spawn for each number that is less than now's frame
 	if( shouldTryToSpawn() )
@@ -356,7 +375,7 @@ UpdateSleepTime SpawnBehavior::update()
 		{
 			Int replacementTime = *iterator;
 			UnsignedInt currentTime = TheGameLogic->getFrame();
-			if( currentTime > replacementTime )
+			if( fastUnitSpawn ? (currentTime >= (UnsignedInt)replacementTime) : (currentTime > (UnsignedInt)replacementTime) )
 			{
 				//If you create one, you pop the number off the list
 				if( createSpawn() )

@@ -542,6 +542,8 @@ File *SageAssetManager::openAudioFile(const Char *path)
 	const std::string id(name, path + len - 4 - name);
 	const Sage::Asset *a = m_db.find("AudioFile", id.c_str());
 	if (a == nullptr)
+		a = m_db.find("AudioFileMP3Passthrough", id.c_str());
+	if (a == nullptr)
 		return nullptr;
 
 	Sage::DecodedAudio audio;

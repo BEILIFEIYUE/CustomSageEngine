@@ -35,6 +35,7 @@
 
 // forward declarations ///////////////////////////////////////////////////////////////////////////
 struct AudioEventInfo;
+struct MultisoundSubsoundEntry;
 
 enum OwnerType CPP_11(: Int)
 {
@@ -147,6 +148,13 @@ public:
 	Bool getUninterruptible() const { return m_uninterruptible; }
 	void setUninterruptible( Bool uninterruptible ) { m_uninterruptible = uninterruptible; }
 
+	void applySubsoundOverrides( const MultisoundSubsoundEntry &entry, Bool parentLoops );
+	Real getEffectivePlayPercent() const;
+	Bool isOwnerShrunken() const;
+	Real getEffectiveMinDistance() const;
+	Real getEffectiveMaxDistance() const;
+	Real getNonInterruptibleDurationMs() const { return m_nonInterruptibleDurationMs; }
+	Bool isForcedLoop() const { return m_forceLoop; }
 
 	// This will retrieve the appropriate position based on type.
 	const Coord3D *getCurrentPosition();
@@ -197,6 +205,24 @@ protected:
 	Int m_playerIndex;							///< The index of the player who owns this sound. Used for sounds that should have an owner, but don't have an object, etc.
 
 	PortionToPlay m_portionToPlayNext;	///< Which portion (attack, sound, decay) should be played next?
+
+	// OpenCNC (AssetTypeAudio.xsd): per-file modifiers, range shifts, initial delay, non-interruptible time & subsound overrides
+	Real m_perFilePitchShift = 1.0f;
+	Real m_perFileVolumeShift = 1.0f;
+	Real m_currentFileVolume = 1.0f;
+	Real m_minRangeShift = 0.0f;
+	Real m_maxRangeShift = 0.0f;
+	Real m_nonInterruptibleDurationMs = 0.0f;
+	Bool m_useInitialDelayNext = FALSE;
+	Bool m_hasSubsoundPitchLow = FALSE;
+	Real m_subsoundPitchLow = 1.0f;
+	Bool m_hasSubsoundPitchHigh = FALSE;
+	Real m_subsoundPitchHigh = 1.0f;
+	Bool m_hasSubsoundVolumeShift = FALSE;
+	Real m_subsoundVolumeShift = 0.0f;
+	Bool m_hasSubsoundPlayPercent = FALSE;
+	Real m_subsoundPlayPercent = 1.0f;
+	Bool m_forceLoop = FALSE;
 };
 
 class DynamicAudioEventRTS : public MemoryPoolObject, public RefCountClass, public AudioEventRTS

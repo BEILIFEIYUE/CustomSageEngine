@@ -275,6 +275,10 @@ public:
 	/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST: R51-15 = R51B-49 / -50) the magnetic singularity's "may it step
 	/// there" (740A10): 690C20's footprint test at to and 6A7380's line query (0x3E) from where it is (RA3SqueezeFlingUpdate's pull)
 	Bool ra3SqueezeStepFits( const Object *obj, const Coord3D &to );
+	Bool ra3MoverCellPassable( const Object *obj, const Coord3D &p, Int layer, UnsignedInt ra3SurfaceMask ) const;
+	Bool ra3MoverLineClear( const Object *obj, const Coord3D &a, const Coord3D &b, Int layer, UnsignedInt ra3SurfaceMask, Bool checkMoving );
+	Locomotor* ra3ChooseBestLocomotor( const Object *obj, PathfindLayerEnum layer, LocomotorSet *locomotorSet, const Coord3D *pos, Locomotor *curLocomotor ) const;
+	Bool ra3LocomotorTemplateWorksAt( PathfindLayerEnum layer, const class LocomotorTemplate *lt, const Coord3D *pos ) const;
 	Bool ra3SearchStep( const Object *obj, PathfindCell *parentCell, const ICoord2D &newCoord, Bool centerInCell,
 		LocomotorSurfaceTypeMask surfaces, Bool isCrusher, RA3CellCtx &ctx );
 	void ra3OptimizePath( const Object *obj, Path *path );
@@ -786,6 +790,8 @@ private:
 	// map and the structures)
 	std::vector<RA3Cell>	m_ra3Cells;
 	Int						m_ra3X0, m_ra3Y0, m_ra3X1, m_ra3Y1;	///< their range, closed (our m_extent >> 1)
+	Real					m_ra3WadeWaterDepth = 0.0f;
+	Real					m_ra3DeepWaterDepth = 35.0f;
 	Bool ra3In( Int X, Int Y ) const { return !m_ra3Cells.empty() && X >= m_ra3X0 && X <= m_ra3X1 && Y >= m_ra3Y0 && Y <= m_ra3Y1; }
 	RA3Cell *ra3CellW( Int X, Int Y ) { return ra3In( X, Y ) ? &m_ra3Cells[(size_t)((Y - m_ra3Y0) * (m_ra3X1 - m_ra3X0 + 1) + (X - m_ra3X0))] : nullptr; }
 	void ra3BuildCells();
@@ -817,7 +823,8 @@ private:
 	std::vector<RA3G20Heap> m_ra3G20Heap;
 	Int ra3G20Gate( Int X, Int Y, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces = 0 ) const;
 	void ra3G20Box( const Object *obj, Int n, Int X, Int Y, Bool hasP, Int pX, Int pY, UnsignedInt unitFlags, Bool movingToo,
-		Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out, Int L = 1 );
+		Bool gateCount, Bool wholeBox, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, RA3G20Ctx &out, Int L = 1,
+		UnsignedInt ra3SurfOverride = 0 );
 	Bool ra3G20Line( const Object *obj, const Coord3D &a, const Coord3D &b, Bool anySuccess, Bool pinchCheck,
 		LocomotorSurfaceTypeMask surfaces, Bool *allyPassed, Int L = 1 );
 	Int ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3Surfaces = 0 ) const;

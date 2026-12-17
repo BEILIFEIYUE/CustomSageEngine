@@ -283,18 +283,15 @@ local function abilityRightClick()
   end
 end
 
--- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 36, Q36-2 E3) an object with no build bar page (nothing of its own to make:
--- the Allied outpost, AlliedOutpostCommandSet = Command_PurchaseAlliedTech2 alone, E2): its upgrade's button in the panel (its
--- UnitAbilityButtonTemplate's ObjectUpgrade / PlayerUpgrade: game.abilities' kind): ready when it can be researched or is queued,
--- its clock while it is researched. STAND-IN: the rule "no build bar page" (the original's choice among several buttons E0; a
--- construction yard's upgrade stays on the build bar, Q13)
+-- RAU 1.0 E2 (0x00B30CE0 + 0x00AEC020 + 0x00B30FF0 + 0x0072B220): SelectionDetails populates UnitAbilityButtonSlot1 in two passes
+-- over the selected object's live CommandSet (skipping structures under construction or selling): non-OBJECT_UPGRADE abilities first,
+-- then OBJECT_UPGRADE / PLAYER_UPGRADE with a UnitAbilityButtonTemplate (Empire barracks / Mecha Bay / naval yard Tech2 -> Tech3,
+-- Allied outpost / construction yard clearance).
 local function upgradeAbility(o)
-  local cmds = game.commands(o.id)
-  for _, c in ipairs(cmds) do
-    if c.queue and c.kind ~= "upgrade" then
-      return nil
-    end
+  if o.underConstruction or o.selling then
+    return nil
   end
+  local cmds = game.commands(o.id)
   for _, a in ipairs(game.abilities(o.id)) do
     if (a.kind == "ObjectUpgrade" or a.kind == "PlayerUpgrade") and a.upgrade and a.buttons and #a.buttons > 0 then
       for _, c in ipairs(cmds) do

@@ -2972,7 +2972,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			target.z = TheTerrainLogic->getGroundHeight(target.x, target.y) + 10;
 		}
 		if (TheRA3FXListPlayer)
-			TheRA3FXListPlayer(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr, aimed ? &target : nullptr);
+			TheRA3FXListPlayer(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr, aimed ? &target : nullptr, nullptr);
 		scn("t=%u fx %s at %.0f %.0f", t, w[1].c_str(), pos.x, pos.y);
 		return;
 	}
@@ -3938,7 +3938,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const Int set = ai ? (Int)ai->getCurLocomotorSetType() : -1;
 			static const char *const NAMES[] = {"SET_NORMAL", "SET_NORMAL_UPGRADED", "SET_FREEFALL", "SET_WANDER", "SET_PANIC",
 			                                    "SET_TAXIING", "SET_SUPERSONIC", "SET_SLUGGISH", "SET_ATTACKING",
-			                                    "SET_EXITING_PRODUCTION"};	// (P-D PF-15)
+			                                    "SET_EXITING_PRODUCTION", "SET_SPECIALABILITY_ACTIVE"};	// (P-D PF-15, RU1-18)
 			const char *now = set >= 0 && set < (Int)(sizeof(NAMES) / sizeof(NAMES[0])) ? NAMES[set] : "none";
 			snprintf(text, sizeof(text), "%s locomotorset %s (%s)", w[1].c_str(), w[3].c_str(), now);
 			expectResult(c, w[3] == now, text);
@@ -4264,20 +4264,23 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; a test aid, read only) turrettarget /
 		// turret2target / turret3target <cmp> <0|1>: its first / second / third turret holds an object target now (1) or none (0)
-		if ((what == "turrettarget" || what == "turret2target" || what == "turret3target") && w.size() >= 5)
+		if ((what == "turrettarget" ||
+		     (what.size() == 13 && what.compare(0, 6, "turret") == 0 && what.compare(7, 6, "target") == 0 &&
+		      what[6] >= '2' && what[6] <= '9')) && w.size() >= 5)
 		{
-			const WhichTurretType t = what == "turrettarget" ? TURRET_MAIN : (what == "turret2target" ? TURRET_ALT : TURRET_RA3_THIRD);
+			const WhichTurretType t = what == "turrettarget" ? TURRET_MAIN : (WhichTurretType)(TURRET_ALT + (what[6] - '2'));
 			const Real now = (o->getAI() != nullptr && o->getAI()->ra3TurretHoldsTarget(t)) ? 1.0f : 0.0f;
 			snprintf(text, sizeof(text), "%s %s %.0f %s %s", w[1].c_str(), what.c_str(), now, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM; a test aid, read only) turret2 / turret3 = <degrees>: its second / third turret's angle to
-		// its body (the slot turrets: AltTurret / RA3Turret3), as turret's; no such turret: the expectation fails
-		if ((what == "turret2" || what == "turret3") && w.size() >= 5)
+		// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM; a test aid, read only) turret2..turret9 = <degrees>: its Nth turret's angle to
+		// its body (the slot turrets: AltTurret / RA3Turret3..RA3Turret9), as turret's; no such turret: the expectation fails
+		if (what.size() == 7 && what.compare(0, 6, "turret") == 0 && what[6] >= '2' && what[6] <= '9' && w.size() >= 5)
 		{
 			Real tr = 0, tp = 0;
-			const Bool has = o->getAI() != nullptr && o->getAI()->getTurretRotAndPitch(what == "turret2" ? TURRET_ALT : TURRET_RA3_THIRD, &tr, &tp);
+			const WhichTurretType t = (WhichTurretType)(TURRET_ALT + (what[6] - '2'));
+			const Bool has = o->getAI() != nullptr && o->getAI()->getTurretRotAndPitch(t, &tr, &tp);
 			const Real now = tr * 180 / PI;
 			Real d = (Real)fmod(now - (Real)atof(w[4].c_str()) + 540.0, 360.0) - 180;
 			snprintf(text, sizeof(text), "%s %s %.1f %s %s%s", w[1].c_str(), what.c_str(), now, w[3].c_str(), w[4].c_str(), has ? "" : " (none)");
@@ -5459,6 +5462,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				Object *target = unitByName(w[2]);
 				if (target)
 					ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+				else if ((i = 2, parseWhere(w, i, pos)))
+				{
+					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+					scnDeckZ(pos, t, w[0], "attack");
+					ai->aiAttackPosition(&pos, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+				}
 			}
 			else if ((w[1] == "move" || w[1] == "attackmove") && (i = 2, parseWhere(w, i, pos)))
 			{
@@ -5862,6 +5871,7 @@ static void reportUnits()
 
 namespace { float s_skipMoveMinDistance = 10.0f; float s_formationMoveClusterRange = 200.0f; }	// (rules 4, F2) importGameData: UnitAISettings' SkipMoveMinDistance
 namespace { float s_dupIgnoreAI = 20.0f; float s_dupIgnoreHuman = 5.0f; float s_dupConsiderHuman = 100.0f; }	// (S-B) the Duplicate distances
+namespace { float s_scatterDistance = 35.0f; int s_attackMovementPersistFrames = 0; }
 
 void RA3Game::importGameData()
 {
@@ -5977,6 +5987,8 @@ void RA3Game::importGameData()
 		s_dupIgnoreAI = gd.unitAI.aiIgnoreDuplicateMoveCommandDistance;	// (S-B = SM-04 W-3a)
 		s_dupIgnoreHuman = gd.unitAI.humanIgnoreDuplicateMoveCommandDistance;
 		s_dupConsiderHuman = gd.unitAI.considerHumanDuplicateMoveCommandDistance;
+		s_scatterDistance = gd.unitAI.scatterDistance;
+		s_attackMovementPersistFrames = gd.unitAI.attackMovementPersistFrames;
 	}
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
@@ -6082,7 +6094,14 @@ void RA3Game::importAudio()
 	}
 	std::string ini;
 	unsigned events = 0, kept = 0, empty = 0;
-	for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
+	static const char *const kAudioAssetTypes[] = {
+		"AudioEvent", "AudioEventOverridable",
+		"Multisound", "MultisoundOverridable",
+		"AmbientStream", "MP3AmbientStream",
+		"DialogEvent", "MP3DialogEvent",
+		"MusicTrack", "MP3MusicTrack"
+	};
+	for (const char *type : kAudioAssetTypes)
 		for (const Sage::Asset *a : TheSageAssetManager->database().all(Sage::hash(type)))
 		{
 			if (TheAudio->findAudioEventInfo(a->instanceName()))
@@ -6130,7 +6149,7 @@ void RA3Game::importAudio()
 		Sage::ScopedGame sg(TheRauAssetManager->game());
 		std::string rauIni;
 		unsigned rauEvents = 0, rauKept = 0, rauEmpty = 0;
-		for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
+		for (const char *type : kAudioAssetTypes)
 			for (const Sage::Asset *a : TheRauAssetManager->database().all(Sage::hash(type)))
 			{
 				if (TheAudio->findAudioEventInfo(a->instanceName()))
@@ -6272,32 +6291,72 @@ void RA3Game::loadMapAssets(const AsciiString &mapName)
 	SageAssetManager::setMapManager(mapMgr);
 	Sage::ScopedGame sg(mapMgr->game());
 	mapMgr->loadMapStreams(folder);
-	// OpenCNC (T1): register any map-local audio/dialog/music events from the map stream (e.g. tutorial MT01_*..MT06_* voiceovers)
+	// OpenCNC (T1 / AssetTypeAudio.xsd): register map-local audio/dialog/music events AND apply map-level
+	// AudioEventOverridable / MultisoundOverridable overrides (restoring any prior map's overrides first).
 	if (TheAudio)
 	{
+		static std::map<std::string, AudioEventInfo *> s_mapAudioBackups;
+		for (auto &kv : s_mapAudioBackups)
+		{
+			if (AudioEventInfo *live = TheAudio->findAudioEventInfo(kv.first.c_str()))
+			{
+				const AsciiString keepName = live->m_audioName;
+				*live = *kv.second;
+				live->m_audioName = keepName;
+			}
+			deleteInstance(kv.second);
+		}
+		s_mapAudioBackups.clear();
+
+		static const char *const kMapAudioAssetTypes[] = {
+			"AudioEvent", "AudioEventOverridable",
+			"Multisound", "MultisoundOverridable",
+			"AmbientStream", "MP3AmbientStream",
+			"DialogEvent", "MP3DialogEvent",
+			"MusicTrack", "MP3MusicTrack"
+		};
 		std::string mapAudioIni;
-		unsigned added = 0;
-		for (const char *type : {"AudioEvent", "Multisound", "AmbientStream", "DialogEvent", "MusicTrack"})
+		unsigned added = 0, overridden = 0;
+		for (const char *type : kMapAudioAssetTypes)
+		{
+			const bool isOverridableType = strcmp(type, "AudioEventOverridable") == 0 || strcmp(type, "MultisoundOverridable") == 0;
 			for (const Sage::Asset *a : mapMgr->database().all(Sage::hash(type)))
 			{
-				if (TheAudio->findAudioEventInfo(a->instanceName()))
+				if (a->data == nullptr || a->size == 0)
+					continue;
+				AudioEventInfo *existing = TheAudio->findAudioEventInfo(a->instanceName());
+				if (existing && !isOverridableType)
 					continue;
 				const std::string block = Sage::audioEventIni(*a);
 				if (block.empty())
 					continue;
+				if (existing)
+				{
+					if (s_mapAudioBackups.find(a->instanceName()) == s_mapAudioBackups.end())
+					{
+						AudioEventInfo *bak = newInstance(AudioEventInfo);
+						*bak = *existing;
+						s_mapAudioBackups[a->instanceName()] = bak;
+					}
+					++overridden;
+				}
+				else
+				{
+					++added;
+				}
 				mapAudioIni += block;
-				++added;
 			}
+		}
 		if (!mapAudioIni.empty())
 		{
 			try
 			{
 				loadIni("RA3:mapaudio", mapAudioIni);
-				say("map audio: %u events imported from %s", added, folder.str());
+				say("map audio: %u events imported, %u overridden from %s", added, overridden, folder.str());
 			}
 			catch (...)
 			{
-				say("map audio: the engine did not accept %u events from %s", added, folder.str());
+				say("map audio: the engine did not accept %u/%u events from %s", added, overridden, folder.str());
 			}
 		}
 	}
@@ -7792,6 +7851,16 @@ float RA3Game::skipMoveMinDistance()
 float RA3Game::formationMoveClusterRange()
 {
 	return s_formationMoveClusterRange;
+}
+
+float RA3Game::scatterDistance()
+{
+	return s_scatterDistance;
+}
+
+int RA3Game::attackMovementPersistFrames()
+{
+	return s_attackMovementPersistFrames;
 }
 
 // (S-B = SM-04 W-3a) see RA3Game.h

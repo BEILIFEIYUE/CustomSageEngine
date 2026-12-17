@@ -53,6 +53,8 @@
 #include "Common/StatsCollector.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GameLOD.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageTokenized.h"
 
 #include "GameClient/InGameUI.h"
 #include "GameClient/CommandXlat.h"
@@ -447,6 +449,44 @@ static CanAttackResult canAnyForceAttack(const DrawableList *allSelected, const 
 // keep the engine's choice. Under fire: hurt by an enemy within the last 3 s; retreating: told to move while under fire
 // with an enemy within 500 (its AudioSettings' TimeSinceLastAttackForVoiceRetreatToCastle,
 // DistanceToLookForEnemiesForVoiceRetreatToCastle: the defaults); in battle: attacking. Reads only.
+struct RA3VoiceAttrs
+{
+	AsciiString name;
+	Real underFireDamageTime = 3.0f;
+	Real minZHigherGround = -1.0f;
+	Int voicePriority = 0;
+};
+
+static const RA3VoiceAttrs &ra3VoiceAttrsOf( const ThingTemplate *t )
+{
+	static std::map<const ThingTemplate *, RA3VoiceAttrs> s_cache;
+	static const RA3VoiceAttrs s_default;
+	if( !t || !TheSageAssetManager )
+		return s_default;
+	std::map<const ThingTemplate *, RA3VoiceAttrs>::const_iterator it = s_cache.find( t );
+	if( it != s_cache.end() && it->second.name == t->getName() )
+		return it->second;
+	RA3VoiceAttrs a;
+	a.name = t->getName();
+	if( SageAssetManager *mgr = SageAssetManager::forEngineName( t->getName().str() ) )
+	{
+		Sage::ScopedGame sg( mgr->game() );
+		Sage::AssetDatabase &db = mgr->database();
+		const Sage::Asset *listed = mgr->find( "GameObject", Sage::dataObjectName( t->getName().str() ).c_str() );
+		const Sage::Asset *go = listed ? db.find( listed->typeId, listed->instanceId ) : nullptr;
+		if( go && db.ensureData( go ) )
+		{
+			const Sage::TokenObject root = Sage::TokenObject::root( *go );
+			a.underFireDamageTime = root.getFloat( "VoiceSelectUnderFireDamageTime", 3.0f );
+			a.minZHigherGround = root.getFloat( "MinZIncreaseForVoiceMoveToHigherGround", -1.0f );
+			a.voicePriority = root.getInt( "VoicePriority", 0 );
+		}
+	}
+	RA3VoiceAttrs &slot = s_cache[t];
+	slot = a;
+	return slot;
+}
+
 static const AudioEventRTS *ra3NamedVoice( const Object *obj, const AsciiString &kind )
 {
 	const AudioEventRTS *v = RA3SoundSelectorClientUpdate::find( obj, kind );
@@ -458,7 +498,9 @@ static Bool ra3UnderFire( const Object *obj )
 	const BodyModuleInterface *body = obj->getBodyModule();
 	const UnsignedInt *last = body ? body->getLastDamageTimestamp() : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	if( !last || *last > now || now - *last > 3 * LOGICFRAMES_PER_SECOND )
+	const Real dmgSec = ra3VoiceAttrsOf( obj->getTemplate() ).underFireDamageTime;
+	const UnsignedInt maxFrames = dmgSec > 0.0f ? (UnsignedInt)( dmgSec * (Real)LOGICFRAMES_PER_SECOND + 0.5f ) : 0u;
+	if( !last || *last > now || now - *last > maxFrames )
 		return FALSE;
 	const DamageInfo *di = body->getLastDamageInfo();
 	const Player *me = obj->getControllingPlayer();
@@ -514,11 +556,19 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 					v = ra3NamedVoice( obj, "VoiceMoveLandToWater" );
 				else if( fromWater && !toWater )
 					v = ra3NamedVoice( obj, "VoiceMoveWaterToLand" );
+				if( !v )
+				{
+					const Real minZ = ra3VoiceAttrsOf( obj->getTemplate() ).minZHigherGround;
+					if( minZ > 0.0f && info->m_destination->z - at->z >= minZ )
+						v = ra3NamedVoice( obj, "VoiceMoveToHigherGround" );
+				}
 			}
 			return v ? v : ra3NamedVoice( obj, "VoiceMove" );
 
 		case GameMessage::MSG_DO_ATTACKMOVETO:
 			v = ra3NamedVoice( obj, "VoiceAttackAfterMoving" );
+			if( !v )
+				v = ra3NamedVoice( obj, "VoiceAttackMove" );
 			return v ? v : ra3NamedVoice( obj, "VoiceMove" );
 
 		case GameMessage::MSG_DO_ATTACK_OBJECT:
@@ -529,6 +579,12 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 				AsciiString name( "VoiceAttackUnit_" );
 				name.concat( target->getTemplate()->getName() );
 				v = ra3NamedVoice( obj, name );
+				if( !v )
+				{
+					AsciiString stateName( "VoiceEnterStateAttackUnit_" );
+					stateName.concat( target->getTemplate()->getName() );
+					v = ra3NamedVoice( obj, stateName );
+				}
 				if( !v && target->isKindOf( KINDOF_STRUCTURE ) )
 				{
 					const ContainModuleInterface *contain = target->getContain();
@@ -552,7 +608,14 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 				return nullptr;
 			AsciiString name( "VoiceEnterUnit_" );
 			name.concat( target->getTemplate()->getName() );
-			return ra3NamedVoice( obj, name );
+			v = ra3NamedVoice( obj, name );
+			if( !v )
+			{
+				AsciiString stateName( "VoiceEnterStateEnterUnit_" );
+				stateName.concat( target->getTemplate()->getName() );
+				v = ra3NamedVoice( obj, stateName );
+			}
+			return v;
 		}
 
 		case GameMessage::MSG_DOCK:
@@ -588,7 +651,40 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 	//priorities. For example, the voice move or voice crush. Voice move gets set
 	//when we have a null event -- but if any of the units can crush the specified
 	//target, then it changes to VoiceCrush.
-	for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
+	DrawableList prioritizedList;
+	const DrawableList *iterList = list;
+	if( TheGlobalData && TheGlobalData->m_ra3Only && list->size() > 1 )
+	{
+		Drawable *bestDraw = nullptr;
+		Int bestPri = -0x7fffffff;
+		for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
+		{
+			Object *cand = (*it) ? (*it)->getObject() : nullptr;
+			if( !cand || cand->isKindOf( KINDOF_IGNORED_IN_GUI ) )
+				continue;
+			if( const CC3HordeContain *horde = CC3HordeContain::of( cand ) )
+				if( Object *member = horde->getNearestMember( nullptr ) )
+					cand = member;
+			if( !cand->getTemplate() )
+				continue;
+			const Int pri = RA3SoundSelectorClientUpdate::voicePriorityOf( cand, ra3VoiceAttrsOf( cand->getTemplate() ).voicePriority );
+			if( !bestDraw || pri > bestPri )
+			{
+				bestDraw = *it;
+				bestPri = pri;
+			}
+		}
+		if( bestDraw && bestDraw != *list->begin() )
+		{
+			prioritizedList.push_back( bestDraw );
+			for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
+				if( *it != bestDraw )
+					prioritizedList.push_back( *it );
+			iterList = &prioritizedList;
+		}
+	}
+
+	for( DrawableListCIt it = iterList->begin(); it != iterList->end(); ++it )
 	{
 		Object *obj = (*it)->getObject();
 

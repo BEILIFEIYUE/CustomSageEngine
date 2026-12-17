@@ -269,6 +269,13 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"ATTACK_MOVING",
 	"JUST_BUILT",
 	"PACKING_TYPE_1",	// OpenCNC (rules 4, E235 12-12, P2 MOVE_EXIT_PARALYZE)
+	"WEAPONBARREL_01",	// OpenCNC (Uprising RU1-16, UpdateBarrelModelConditions)
+	"WEAPONBARREL_02",
+	"WEAPONBARREL_03",
+	"WEAPONBARREL_04",
+	"WEAPONBARREL_05",
+	"SPECIAL_POWER_SELECTED",	// OpenCNC (Uprising RU1-17, 0x73BD40 / 0x75CE30)
+	"SPECIAL_POWER_SELECTED_PENDING",
 
 	nullptr
 };
@@ -292,6 +299,9 @@ const char* const ArmorSetFlags::s_bitNameList[] =
 	"SHRINK_EFFECT",
 	"IN_SPIDER_HOLE",
 	"SHIELDBODY_ENABLED",
+	"ALTERNATE_FORMATION",
+	"MOUNTED",
+	"UNBESIEGEABLE",
 
 	nullptr
 };

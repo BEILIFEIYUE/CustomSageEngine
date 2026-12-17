@@ -56,6 +56,7 @@
 #include "GameLogic/GameLogic.h"		// for logic frame count
 #include "GameLogic/Object.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Mover.h"
 #include "GameLogic/AIPathfind.h"	// (E194 12-07, PT7-1) Pathfinder::ra3Rules4Game
 #include "GameClient/FXList.h"	// OpenCNC (E243 12-13, V1 CREATE_FX) FXList::doFXObj
 #include "GameLogic/Module/AIUpdate.h"
@@ -206,11 +207,15 @@ DrawableLocoInfo::DrawableLocoInfo()
 
   m_yawModulator = 0.0f;
   m_pitchModulator = 0.0f;
+	m_rollModulator = 0.0f;
 	m_ra3BankPos[0].zero();	// (E181 12-06, GGC_RA3_AIR_BANK_OLD)
 	m_ra3BankPos[1].zero();
 	m_ra3BankPos[2].zero();
 	m_ra3BankFrame = 0;
 	m_ra3BankCount = 0;
+	m_ra3PrevMoverSpeed = 0.0f;
+	m_ra3MoverAccel = 0.0f;
+	m_ra3PrevMoverFrame = ~0u;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -429,9 +434,13 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_instance.Make_Identity();
 	m_instanceIsIdentity = true;
 
-	//Real scaleFuzziness = thingTemplate->getInstanceScaleFuzziness();
-	//Real fuzzyScale = ( 1.0f + GameClientRandomValueReal( -scaleFuzziness, scaleFuzziness ));
-	m_instanceScale = thingTemplate->getAssetScale();// * fuzzyScale;
+	m_instanceScale = thingTemplate->getAssetScale();
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		const Real scaleFuzziness = thingTemplate->getInstanceScaleFuzziness();
+		if (scaleFuzziness > 0.0f)
+			m_instanceScale *= (1.0f + GameClientRandomValueReal(-scaleFuzziness, scaleFuzziness));
+	}
 
 	// initially not bound to an object
 	m_object = nullptr;
@@ -1781,6 +1790,12 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 			}
 			li->m_rollRate += (target - li->m_roll) * ROLL_STIFFNESS - li->m_rollRate * ROLL_DAMPING;
 			li->m_roll += li->m_rollRate * ra3Lt->getRA3UniformAxialDamping();
+			if (Locomotor::ra3LocoXsdOn(obj))
+			{
+				li->m_yawModulator += locomotor->getRudderCorrectionRate();
+				li->m_pitchModulator += locomotor->getElevatorCorrectionRate();
+				li->m_rollModulator += locomotor->getRA3AeleronCorrectionRate();
+			}
 			if (s_ra3BankLog != 0 && s_ra3BankLog == (Int)obj->getID())
 				fprintf(stderr, "[ra3bank] f%u %u %s target %.4f roll %.4f rate %.4f (factor %.3f, K %.3f, D %.3f, U %.3f)\n", frame,
 					(unsigned)obj->getID(), obj->getTemplate()->getName().str(), target, li->m_roll, li->m_rollRate,
@@ -1789,6 +1804,12 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 		info.m_totalRoll = li->m_roll;
 		info.m_totalPitch = 0.0f;
 		info.m_totalYaw = 0.0f;
+		if (Locomotor::ra3LocoXsdOn(obj))
+		{
+			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(li->m_yawModulator);
+			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(li->m_pitchModulator);
+			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(li->m_rollModulator);
+		}
 		info.m_totalZ = 0.0f;
 		return;
 	}
@@ -1862,9 +1883,13 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 	const Real RUDDER_CORRECTION_RATE     = locomotor->getRudderCorrectionRate();
 	const Real ELEVATOR_CORRECTION_DEGREE = locomotor->getElevatorCorrectionDegree();
 	const Real ELEVATOR_CORRECTION_RATE   = locomotor->getElevatorCorrectionRate();
+	const Real AELERON_CORRECTION_DEGREE  = locomotor->getRA3AeleronCorrectionDegree();
+	const Real AELERON_CORRECTION_RATE    = locomotor->getRA3AeleronCorrectionRate();
 
   info.m_totalYaw = RUDDER_CORRECTION_DEGREE * sin( m_locoInfo->m_yawModulator += RUDDER_CORRECTION_RATE );
   info.m_totalPitch += ELEVATOR_CORRECTION_DEGREE * cos( m_locoInfo->m_pitchModulator += ELEVATOR_CORRECTION_RATE );
+	if (AELERON_CORRECTION_DEGREE != 0.0f && Locomotor::ra3LocoXsdOn(obj))
+		info.m_totalRoll += AELERON_CORRECTION_DEGREE * sin( m_locoInfo->m_rollModulator += AELERON_CORRECTION_RATE );
 
 
 	info.m_totalZ = 0.0f;
@@ -2193,10 +2218,33 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
+		if (Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ai->getRA3Mover() != nullptr)
+		{
+			const UnsignedInt frame = TheGameLogic->getFrame();
+			const Real curSpd = ai->getRA3Mover()->getLoco().speed * (ai->isRA3ReverseMove() ? -1.0f : 1.0f);
+			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
+			{
+				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
+				m_locoInfo->m_ra3PrevMoverSpeed = curSpd;
+				m_locoInfo->m_ra3PrevMoverFrame = frame;
+			}
+			forwardAccel = m_locoInfo->m_ra3MoverAccel;
+		}
+		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
+			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
+	}
+	if (Locomotor::ra3LocoXsdOn(obj))
+	{
+		if (locomotor->getRudderCorrectionDegree() != 0.0f)
+			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
+		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
+			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
+		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
+			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
 	}
 
 	// limit recoil pitch and roll
@@ -2329,13 +2377,16 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 	}
 
 	// Bouncy.
-	Real curSpeed = physics->getVelocityMagnitude();
+	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ai->getRA3Mover() != nullptr;
+	Real curSpeed = useRA3MoverVis ? ai->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
 	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
 	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;
+		if (Locomotor::ra3LocoXsdOn(obj))
+			factor *= locomotor->getRA3BounceKickTerrainMult(pos);
 		if (fabs(m_locoInfo->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(m_locoInfo->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
 		{
 			// do the bouncy.
@@ -2394,10 +2445,33 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
+		if (useRA3MoverVis)
+		{
+			const UnsignedInt frame = TheGameLogic->getFrame();
+			const Real curSpd = ai->getRA3Mover()->getLoco().speed * (ai->isRA3ReverseMove() ? -1.0f : 1.0f);
+			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
+			{
+				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
+				m_locoInfo->m_ra3PrevMoverSpeed = curSpd;
+				m_locoInfo->m_ra3PrevMoverFrame = frame;
+			}
+			forwardAccel = m_locoInfo->m_ra3MoverAccel;
+		}
+		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
+			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
+	}
+	if (Locomotor::ra3LocoXsdOn(obj))
+	{
+		if (locomotor->getRudderCorrectionDegree() != 0.0f)
+			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
+		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
+			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
+		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
+			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
 	}
 
 	// limit acceleration pitch and roll
@@ -2433,7 +2507,7 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 		}	else {
 			newInfo.m_wheelAngle = 0;
 		}
-		if (physics->getForwardSpeed2D() < 0.0f) {
+		if (physics->getForwardSpeed2D() < 0.0f || (useRA3MoverVis && ai->isRA3ReverseMove())) {
 			// if we're moving backwards, the wheels rotate in the opposite direction.
 			newInfo.m_wheelAngle = -newInfo.m_wheelAngle;
 		}
@@ -2629,13 +2703,16 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 	}
 
 	// Bouncy.
-	Real curSpeed = physics->getVelocityMagnitude();
+	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ai->getRA3Mover() != nullptr;
+	Real curSpeed = useRA3MoverVis ? ai->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
 	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
 	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;
+		if (Locomotor::ra3LocoXsdOn(obj))
+			factor *= locomotor->getRA3BounceKickTerrainMult(pos);
 		if (fabs(m_locoInfo->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(m_locoInfo->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
 		{
 			// do the bouncy.
@@ -2706,10 +2783,33 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
+		if (useRA3MoverVis)
+		{
+			const UnsignedInt frame = TheGameLogic->getFrame();
+			const Real curSpd = ai->getRA3Mover()->getLoco().speed * (ai->isRA3ReverseMove() ? -1.0f : 1.0f);
+			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
+			{
+				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
+				m_locoInfo->m_ra3PrevMoverSpeed = curSpd;
+				m_locoInfo->m_ra3PrevMoverFrame = frame;
+			}
+			forwardAccel = m_locoInfo->m_ra3MoverAccel;
+		}
+		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
+			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
+	}
+	if (Locomotor::ra3LocoXsdOn(obj))
+	{
+		if (locomotor->getRudderCorrectionDegree() != 0.0f)
+			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
+		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
+			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
+		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
+			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
 	}
 
 	// limit acceleration pitch and roll
@@ -2745,7 +2845,7 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 		}	else {
 			newInfo.m_wheelAngle = 0;
 		}
-		if (physics->getForwardSpeed2D() < 0.0f) {
+		if (physics->getForwardSpeed2D() < 0.0f || (useRA3MoverVis && ai->isRA3ReverseMove())) {
 			// if we're moving backwards, the wheels rotate in the opposite direction.
 			newInfo.m_wheelAngle = -newInfo.m_wheelAngle;
 		}

@@ -1,0 +1,45 @@
+# rau_ronin (2026-12-16; RU1-11 LinearDamageUpdate, E2: 0x7C7D50, 0x7C7F10, 0x7BC690, 0x7053F0, 0x782280).
+# Uprising Phase 1B Steel Ronin (JapanSentinelVehicle) verification on map_mp_2_feasel1_ep1:
+# 1. Primary melee laser glaive attack (JapanSentinelVehicleLaserGlaiveWeapon) approaches and destroys front vehicle;
+# 2. Power wave ability (SpecialPower_TriggerLaserGlaiveBlast -> LinearDamageUpdate) hits front target and stops at
+#    blocking obstacle (SS_Door matching BlockingObjectFilter) before reaching the rear target behind the obstacle.
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+
+faction: Japan Soviet
+timebase: 15
+0: anchor at 700 950
+# 1. Primary laser glaive melee attack
+0: spawn sr1 me JapanSentinelVehicle near start -180 220 facing 0
+0: spawn ht1 enemy SovietAntiVehicleVehicleTech1 near sr1 65 0 facing 180
+
+# 2. Power wave hitting front target (+95) and blocked by SS_Door (+155) before rear target (+225)
+0: spawn sr2 me JapanSentinelVehicle near start -180 20 facing 0
+0: spawn ft1 enemy SovietAntiVehicleVehicleTech1 near sr2 55 0 facing 180
+0: spawn blk neutral SS_Door near sr2 155 0 facing 0 nosolid
+0: spawn rt1 enemy SovietAntiVehicleVehicleTech1 near sr2 225 0 facing 180
+
+# 3. Unblocked control lane at identical +225 distance proving wave reaches +225 when unblocked
+0: spawn sr3 me JapanSentinelVehicle near start -180 -180 facing 0
+0: spawn ut1 enemy SovietAntiVehicleVehicleTech1 near sr3 225 0 facing 180
+
+0: everyone stance HOLD_FIRE
+3: all stop
+4: ht1 stop
+4: ft1 stop
+4: rt1 stop
+4: ut1 stop
+6: ht1 health 35
+
+8: sr1 attack ht1
+# Aim beyond +225 (at +265) so the 0.01-damage Radius=1 trigger-point marker nugget lands clear of rt1 and ut1
+8: sr2 ability RA3_SpecialPower_TriggerLaserGlaiveBlast near sr2 265 0
+8: sr3 ability RA3_SpecialPower_TriggerLaserGlaiveBlast near sr3 265 0
+
+45: report sr1 ht1 sr2 ft1 blk rt1 sr3 ut1
+110: report sr1 ht1 sr2 ft1 blk rt1 sr3 ut1
+110: expect ht1 dead
+110: expect ft1 health < 550
+110: ifr4new GGC_RAU_LINEAR_FILTER_OLD expect ut1 health < 550
+110: ifr4new GGC_RAU_LINEAR_FILTER_OLD expect rt1 health = 550
+110: ifr4old GGC_RAU_LINEAR_FILTER_OLD expect ut1 health = 550
+115: quit

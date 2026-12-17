@@ -159,6 +159,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "BeamOptions", INI::parseUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_beamOptions) },
 		{ "BeamLaserIds", parseIntVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_beamLaserIds) },
 		{ "BeamDissipateWhenTargetDead", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_beamDissipateOnDead) },
+		{ "MinimumUnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_minimumUnpackTime) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -218,6 +219,33 @@ Bool RA3SpecialAbilityUpdate::scramble96On() { return abilitySwitchOn(GGC_LOGIC_
 // what it becomes)
 Bool RA3SpecialAbilityUpdate::specialWeaponMcOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_SPECIAL_WEAPON_MC_OLD")); }
 Bool RA3SpecialAbilityUpdate::replaceUnpack201On() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_UNPACK201_OLD")); }
+Bool RA3SpecialAbilityUpdate::rauProjReplaceOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *projOld = GGC_LOGIC_ENV("GGC_RAU_PROJ_REPLACE_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(projOld && projOld[0] == '1');
+}
+static Bool rauBeamAbilityOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *beamOld = GGC_LOGIC_ENV("GGC_RAU_BEAM_ABILITY_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(beamOld && beamOld[0] == '1');
+}
+void RA3SpecialAbilityUpdate::rauNotePowerSelected(Object *obj, const SpecialPowerTemplate *sp, Bool selected)
+{
+	if (!obj || (!rauProjReplaceOn() && !rauBeamAbilityOn()))
+		return;
+	RA3WeaponStatuses::set(obj, "SPECIAL_POWER_SELECTED", selected);
+	if (selected)
+		obj->setModelConditionState(MODELCONDITION_SPECIAL_POWER_SELECTED);
+	else
+		obj->clearModelConditionState(MODELCONDITION_SPECIAL_POWER_SELECTED);
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+		if (RA3SpecialAbilityUpdate *a = dynamic_cast<RA3SpecialAbilityUpdate *>(*m))
+			if (!sp || a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp)
+				a->m_powerSelectedFrame = selected ? now : 0u;
+}
 // OpenCNC (rules 4, result-A package 1) GGC_RA3_ABILITY_ACTIVE_OLD (R40A-3 / R41A-3: statuses 25 / 153 from the order, off at the end)
 static Bool abilityActiveOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_ACTIVE_OLD")); }
 // OpenCNC (rules 4, result-A package 3 A) GGC_RA3_REPLACE_BUSY_OLD (R40A-5 / R41B-3: the new unit frozen while it unpacks, not HELD)
@@ -700,6 +728,12 @@ void RA3SpecialAbilityUpdate::finish()
 	// 785870 clears too: no names of ours)
 	if (specialWeaponMcOn() && d->m_specialWeaponConditions.any())
 		getObject()->clearModelConditionFlags(d->m_specialWeaponConditions);
+	if (m_powerSelectedFrame != 0 && (d->m_beamDuration > 0 ? rauBeamAbilityOn() : rauProjReplaceOn()))
+	{
+		m_powerSelectedFrame = 0;
+		RA3WeaponStatuses::set(getObject(), "SPECIAL_POWER_SELECTED", FALSE);
+		getObject()->clearModelConditionState(MODELCONDITION_SPECIAL_POWER_SELECTED);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -914,7 +948,15 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			if (specialWeaponMcOn() && d->m_specialWeaponConditions.any())	// (rules 4, MC-1 L2: 76C3E0)
 				obj->setModelConditionFlags(d->m_specialWeaponConditions);
 			m_state = STATE_UNPACK;
-			m_stateEnd = now + d->m_unpackTime;
+			UnsignedInt unpackFrames = d->m_unpackTime;
+			if ((d->m_beamDuration > 0 ? rauBeamAbilityOn() : rauProjReplaceOn()) && d->m_minimumUnpackTime > 0 && optBit(31))
+			{
+				const UnsignedInt elapsedSel = (m_powerSelectedFrame > 0 && now >= m_powerSelectedFrame) ? (now - m_powerSelectedFrame) : 0u;
+				const UnsignedInt minLeft = d->m_minimumUnpackTime > elapsedSel ? (d->m_minimumUnpackTime - elapsedSel) : 0u;
+				if (minLeft > unpackFrames)
+					unpackFrames = minLeft;
+			}
+			m_stateEnd = now + unpackFrames;
 			startUnpackBusy(now);	// (S-A1 v3, B4)
 		}
 	}
@@ -961,7 +1003,15 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (specialWeaponMcOn() && d->m_specialWeaponConditions.any())	// (rules 4, MC-1 L2: 76C3E0)
 			obj->setModelConditionFlags(d->m_specialWeaponConditions);
 		m_state = STATE_UNPACK;
-		m_stateEnd = now + d->m_unpackTime;
+		UnsignedInt unpackFrames = d->m_unpackTime;
+		if ((d->m_beamDuration > 0 ? rauBeamAbilityOn() : rauProjReplaceOn()) && d->m_minimumUnpackTime > 0 && optBit(31))
+		{
+			const UnsignedInt elapsedSel = (m_powerSelectedFrame > 0 && now >= m_powerSelectedFrame) ? (now - m_powerSelectedFrame) : 0u;
+			const UnsignedInt minLeft = d->m_minimumUnpackTime > elapsedSel ? (d->m_minimumUnpackTime - elapsedSel) : 0u;
+			if (minLeft > unpackFrames)
+				unpackFrames = minLeft;
+		}
+		m_stateEnd = now + unpackFrames;
 		startUnpackBusy(now);	// (S-A1 v3, B4)
 	}
 	if (m_state == STATE_UNPACK)
@@ -995,7 +1045,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			}
 		// (R6.4) about to become a building: only where it may stand (else nothing happens)
 		// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, GGC_RA3_REPLACE_STRUCT_GATE_OLD) a STRUCTURE replacement (=1: CHECK_BUILD_ASSISTANT)
-		if (!d->m_replaceWith.empty() && replaceNeedsRoom(d) &&
+		const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf();
+		if (!d->m_replaceWith.empty() && !rauSelfProj && replaceNeedsRoom(d) &&
 		    !canReplaceHere())
 		{
 			if (logAbility())
@@ -1152,7 +1203,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		{
 		if (self)
 		{
-			if (d->m_projectileReplaceOCL != nullptr)
+			if (d->m_projectileReplaceOCL != nullptr && !rauProjReplaceOn())
 				ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
 			aimPoint(aim);
 			noTargetScatter(aim, target, m_atPos, d->m_weapon);	// (S-A2, B6)
@@ -1392,29 +1443,67 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			else if (m_atPos)
 				aimPoint(m_targetPos);
 			const Coord3D *pos = obj->getPosition();
-			const Real dx = m_targetPos.x - pos->x, dy = m_targetPos.y - pos->y;
-			const Real len = sqrtf(dx * dx + dy * dy);
-			const Real ux = len > 1e-4f ? dx / len : DETMATH_cosf(obj->getOrientation());
-			const Real uy = len > 1e-4f ? dy / len : DETMATH_sinf(obj->getOrientation());
-			const Real px = -uy, py = ux;
+			const Real dx = m_targetPos.x - pos->x, dy = m_targetPos.y - pos->y, dz = m_targetPos.z - pos->z;
+			const Real len2D = sqrtf(dx * dx + dy * dy);
+			const Real len3D = sqrtf(dx * dx + dy * dy + dz * dz);
+			const Real ux = len2D > 1e-4f ? dx / len2D : DETMATH_cosf(obj->getOrientation());
+			const Real uy = len2D > 1e-4f ? dy / len2D : DETMATH_sinf(obj->getOrientation());
+			const Real fx = len3D > 1e-4f ? dx / len3D : ux;
+			const Real fy = len3D > 1e-4f ? dy / len3D : uy;
+			const Real fz = len3D > 1e-4f ? dz / len3D : 0.0f;
+			// RAU 1.0 E2 (0x007BA440): right = normalize((fy, -fx, 0)), left = -right; BeamOptions (+280):
+			// 0x01 SWEEP_LEFT_TO_RIGHT (+right -> -right), 0x02 SWEEP_RIGHT_TO_LEFT (-right -> +right),
+			// 0x04 SWEEP_CRISSCROSS (alternating -right->+right and +right->-right), 0x08 DIAGONAL_SWEEPING (-fwd -> +fwd),
+			// 0x10 FIRES_MULTIPLE_LASERS (all LaserStates active & each endpoint fires WeaponTemplate in 0x007BA320).
+			const Real rx = uy, ry = -ux;
 			const Real span = (Real)std::max<UnsignedInt>(1u, d->m_beamDuration);
 			const Real frac = std::min(1.0f, std::max(0.0f, (Real)(now - m_beamStart) / span));
 			const Real s = 2.0f * frac - 1.0f;
 			const Real halfSweep = d->m_beamSweepDistance * 0.5f;
-			const Bool multi = (d->m_beamOptions & 4u) != 0 && !d->m_beamLaserIds.empty();
-			const size_t beamCount = !d->m_beamLaserIds.empty() ? d->m_beamLaserIds.size() : 1u;
+			const Bool beamNew = rauBeamAbilityOn();
+			const Bool multi = beamNew
+				? ((d->m_beamOptions & 0x10u) != 0 && !d->m_beamLaserIds.empty())
+				: ((d->m_beamOptions & 4u) != 0 && !d->m_beamLaserIds.empty());
+			const size_t beamCount = beamNew
+				? (multi ? d->m_beamLaserIds.size() : 1u)
+				: (!d->m_beamLaserIds.empty() ? d->m_beamLaserIds.size() : 1u);
 			const Bool fireNow = d->m_weapon != nullptr && now >= m_beamNextFire;
 			if (fireNow)
 				m_beamNextFire = now + std::max<UnsignedInt>(1u, d->m_beamDamageInterval);
 			Drawable *draw = obj->getDrawable();
 			for (size_t k = 0; k < beamCount; ++k)
 			{
-				const Real dirSign = ((d->m_beamOptions & 1u) != 0 && (k & 1u) != 0) ? -1.0f : 1.0f;
-				const Real lat = s * halfSweep * dirSign;
-				const Real lon = (d->m_beamOptions & 2u) != 0 ? s * halfSweep : 0.0f;
 				Coord3D pt = m_targetPos;
-				pt.x += px * lat + ux * lon;
-				pt.y += py * lat + uy * lon;
+				if (beamNew)
+				{
+					if (halfSweep > 0.0f)
+					{
+						Real rightSign = 0.0f;
+						if ((d->m_beamOptions & 2u) != 0)
+							rightSign = s; // -right -> +right
+						else if ((d->m_beamOptions & 1u) != 0)
+							rightSign = -s; // +right -> -right
+						else if ((d->m_beamOptions & 4u) != 0)
+							rightSign = ((k & 1u) == 0) ? s : -s; // crisscross
+						pt.x += rx * (rightSign * halfSweep);
+						pt.y += ry * (rightSign * halfSweep);
+						if ((d->m_beamOptions & 8u) != 0)
+						{
+							pt.x += fx * (s * halfSweep);
+							pt.y += fy * (s * halfSweep);
+							pt.z += fz * (s * halfSweep);
+						}
+					}
+				}
+				else
+				{
+					const Real px = -uy, py = ux;
+					const Real dirSign = ((d->m_beamOptions & 1u) != 0 && (k & 1u) != 0) ? -1.0f : 1.0f;
+					const Real lat = s * halfSweep * dirSign;
+					const Real lon = (d->m_beamOptions & 2u) != 0 ? s * halfSweep : 0.0f;
+					pt.x += px * lat + ux * lon;
+					pt.y += py * lat + uy * lon;
+				}
 				if (TheTerrainLogic)
 				{
 					Real sea = 0.0f;
@@ -1727,9 +1816,14 @@ Int RA3SpecialAbilityUpdate::replaceCode(const ThingTemplate *tt, Coord3D &at, R
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
 	const Object *obj = getObject();
-	UnsignedInt options = BuildAssistant::NO_OBJECT_OVERLAP | BuildAssistant::IGNORE_BUILDER;
+	const Bool overEnemies = rauProjReplaceOn() && (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_OVER_ENEMIES) != 0;
+	UnsignedInt options = BuildAssistant::IGNORE_BUILDER;
+	if (!overEnemies)
+		options |= BuildAssistant::NO_OBJECT_OVERLAP;
 	if (!(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_IGNORE_TERRAIN_RESTRICTIONS))
 		options |= BuildAssistant::TERRAIN_RESTRICTIONS;
+	if (overEnemies && RA3Buildability::footprintBlockedBy(tt, at, standAngle) != nullptr)
+		return (Int)LBC_OBJECTS_IN_THE_WAY;
 	return (Int)TheBuildAssistant->isLocationLegalToBuild(&at, tt, standAngle, options, obj, obj->getControllingPlayer());
 }
 
@@ -1970,8 +2064,9 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	const BodyModuleInterface *oldBody = obj->getBodyModule();
 	const Real oldHealthRatio = oldBody && oldBody->getMaxHealth() > 0.0f ? oldBody->getHealth() / oldBody->getMaxHealth() : 1.0f;
 	const VeterancyLevel oldVet = obj->getExperienceTracker() ? obj->getExperienceTracker()->getVeterancyLevel() : LEVEL_REGULAR;
+	const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf();
 	Coord3D pos = *obj->getPosition();
-	if (structure || hasUnitUnpack)
+	if ((structure || hasUnitUnpack) && !rauSelfProj)
 		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	Real waterZ = 0.0f;
@@ -2020,9 +2115,14 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		for (const UpgradeTemplate *u = TheUpgradeCenter->firstUpgradeTemplate(); u; u = u->friend_getNext())
 			if (u->getUpgradeType() == UPGRADE_TYPE_OBJECT && obj->hasUpgrade(u))
 				n->giveUpgrade(u);
-	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_TRANSFER_EXPERIENCE) && n->getExperienceTracker() && oldVet > LEVEL_REGULAR)
-		n->getExperienceTracker()->setVeterancyLevel(oldVet, FALSE);
-	if (d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf() && oldHealthRatio < 0.999f)
+	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_TRANSFER_EXPERIENCE) && n->getExperienceTracker())
+	{
+		if (rauProjReplaceOn() && obj->getExperienceTracker())
+			n->getExperienceTracker()->ra3TransferExperienceFrom(obj->getExperienceTracker(), FALSE);
+		else if (oldVet > LEVEL_REGULAR)
+			n->getExperienceTracker()->setVeterancyLevel(oldVet, FALSE);
+	}
+	if (rauProjReplaceOn() && d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf() && oldHealthRatio < 0.999f)
 		if (BodyModuleInterface *nb = n->getBodyModule())
 			nb->internalChangeHealth(nb->getMaxHealth() * oldHealthRatio - nb->getHealth());
 	if (logAbility())
@@ -2046,6 +2146,8 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		TheScriptEngine->transferObjectName(obj->getName(), n);
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
 		RA3Scripts::notifyObjectReplaced(obj, n);
+	if (rauProjReplaceOn() && d->m_projectileReplaceOCL != nullptr)
+		ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
 	TheGameLogic->destroyObject(obj);
 	if (structure || hasUnitUnpack)
 	{

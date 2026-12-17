@@ -1362,6 +1362,33 @@ UnsignedByte Object::getCrusherLevelAgainst(const Object *victim) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Int Object::getRA3CrushKillDelayMsAgainst(const Object *crusher) const
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *crushOld = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
+	if (crusher && !(compatOld && compatOld[0] == '1') && !(crushOld && crushOld[0] == '1'))
+	{
+		const std::vector<ThingTemplate::RA3ExtraCrushDelay> &extra = getTemplate()->getRA3ExtraCrushDelays();
+		for (const ThingTemplate::RA3ExtraCrushDelay &e : extra)
+		{
+			if (e.filter.isEmpty())
+				continue;
+			static std::map<std::string, WeaponObjectFilter> s_delayFilters;
+			std::map<std::string, WeaponObjectFilter>::iterator it = s_delayFilters.find(e.filter.str());
+			if (it == s_delayFilters.end())
+			{
+				WeaponObjectFilter f;
+				f.parseString(e.filter.str());
+				it = s_delayFilters.emplace(e.filter.str(), f).first;
+			}
+			if (it->second.matches(crusher, this))
+				return e.delayMs;
+		}
+	}
+	return getTemplate()->getRA3CrushKillDelayMs();
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedByte Object::getCrushableLevel() const
 {
 	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this))
@@ -1524,34 +1551,37 @@ static void ra3ApplyWeaponState(const Object *obj, Drawable *d, Byte *last, Int 
 		if (!on14)
 		{
 			ModelConditionFlags all;
-			for (Int j = 0; j < WEAPONSLOT_COUNT; ++j)
+			for (Int j = 0; j < 3; ++j)
 				all.set(FOP[j]);
 			d->clearModelConditionFlags(all);
 		}
 	}
-	ModelConditionFlags clr, set;
-	clr.set(PRE[slot]);
-	clr.set(FIR[slot]);
-	clr.set(BET[slot]);
-	clr.set(REL[slot]);
-	clr.set(USE[slot]);
-	clr.set(FOP[slot]);
-	clr.set(FORL[slot]);
-	if (n == 1)
-		set.set(PRE[slot]);
-	else if (n == 2)
-		set.set(FIR[slot]);
-	else if (n == 3)
-		set.set(BET[slot]);
-	else if (n == 5)
-		set.set(REL[slot]);
-	if (n != 0)
-		set.set(USE[slot]);
-	if (n == 1 || n == 2)
-		set.set(FOP[slot]);
-	if (n == 2 || n == 5)
-		set.set(FORL[slot]);
-	d->clearAndSetModelConditionFlags(clr, set);
+	if (slot < 3)
+	{
+		ModelConditionFlags clr, set;
+		clr.set(PRE[slot]);
+		clr.set(FIR[slot]);
+		clr.set(BET[slot]);
+		clr.set(REL[slot]);
+		clr.set(USE[slot]);
+		clr.set(FOP[slot]);
+		clr.set(FORL[slot]);
+		if (n == 1)
+			set.set(PRE[slot]);
+		else if (n == 2)
+			set.set(FIR[slot]);
+		else if (n == 3)
+			set.set(BET[slot]);
+		else if (n == 5)
+			set.set(REL[slot]);
+		if (n != 0)
+			set.set(USE[slot]);
+		if (n == 1 || n == 2)
+			set.set(FOP[slot]);
+		if (n == 2 || n == 5)
+			set.set(FORL[slot]);
+		d->clearAndSetModelConditionFlags(clr, set);
+	}
 	last[slot] = (Byte)(RA3_WSTATE_BASE + n);
 	static const Bool log = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
 	if (log && obj != nullptr)
@@ -4283,8 +4313,11 @@ Bool Object::isUsingAirborneLocomotor() const
 void Object::getHealthBoxPosition(Coord3D& pos) const
 {
 	pos = *getPosition();
-	// OpenCNC (R10.2): a Red Alert 3 object's over the highest of its shapes (the client's only)
-	pos.z += MAX(getGeometryInfo().getMaxHeightAbovePosition(), getTemplate()->getRA3HealthBoxHeight()) + 10;
+	// OpenCNC (R10.2 / 0x005277A0): a Red Alert 3 object's over the highest of its UsedForHealthBox shapes + HealthBoxHeightOffset
+	if (getTemplate()->getRA3HealthBoxHeight() >= 0.0f)
+		pos.z += getTemplate()->getRA3HealthBoxHeight();
+	else
+		pos.z += getGeometryInfo().getMaxHeightAbovePosition() + 10;
 	pos.add(m_healthBoxOffset);
 
 	// this needs to get moved to the mobspawnerupdate

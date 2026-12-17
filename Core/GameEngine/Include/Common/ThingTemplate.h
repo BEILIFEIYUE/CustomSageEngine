@@ -659,8 +659,18 @@ public:
 	/// (round 25 C c1, round 26 C 8 (c) c1') its CrusherInfo's CrushWeapon (nullptr: none)
 	const WeaponTemplate *getRA3CrushWeapon() const { return m_ra3CrushWeapon; }
 	Bool getRA3CrushWhileStationary() const { return m_ra3CrushWhileStationary; }
+	struct RA3ExtraCrushDelay
+	{
+		Int delayMs;
+		Real deceleratePct;
+		AsciiString filter;
+	};
+	const std::vector<RA3ExtraCrushDelay> &getRA3ExtraCrushDelays() const { return m_ra3ExtraCrushDelays; }
+	static void parseRA3ExtraCrushDelay( INI* ini, void *instance, void *store, const void* userData );
 	Bool getRA3CannotCrushTarget() const { return m_ra3CannotCrushTarget; }
 	Bool getRA3CrushAircraftWhileStationary() const { return m_ra3CrushAircraftWhileStationary; }
+	Bool getRA3ShouldSquishOnCollide() const { return m_ra3ShouldSquishOnCollide; }
+	Bool getRA3DecelerateForAllCollides() const { return m_ra3DecelerateForAllCollides; }
 	Real getRA3MinCrushVelocity() const { return m_ra3MinCrushVelocity; }
 	/// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): the EvaEvents by their type
 	/// (dieOwner, damagedOwner, productionStarted...; a type may have several). "RA3Eva = <type> <EvaEvent>"
@@ -693,6 +703,8 @@ public:
 	/// OpenCNC (Red Alert 3, rules 4; S-D, SM-10 (a)): its target chooser's multiple of the vision for the second scan
 	/// ("RA3VisionScanMultiplier = <x>": max(1, its ObjectVisionRange Ranges), the importer); 1.0: none given
 	Real getRA3VisionScanMultiplier() const { return m_ra3VisionScanMultiplier; }
+	Int getRA3UnitCategory() const { return m_ra3UnitCategory; }
+	Int getRA3WeaponCategory() const { return m_ra3WeaponCategory; }
 	/// OpenCNC (Red Alert 3, rules 4; E109 11-30, XP-1): how many ExperienceLevelTemplates it has from Rank 1 on
 	/// ("RA3ExperienceLevels = <n>", the importer: 1 or 4 in the data); 0: none given (no limit). ExperienceTracker keeps
 	/// its level below n under rules 4 (the original's 6DCD20 stops with no next level; GGC_RA3_VET_MISSING_RANK_OLD)
@@ -944,8 +956,11 @@ private:
 	Bool m_ra3CrushAllies;			///< OpenCNC (Red Alert 3): getRA3CrushAllies
 	const WeaponTemplate *m_ra3CrushWeapon;	///< OpenCNC (Red Alert 3): getRA3CrushWeapon
 	Bool m_ra3CrushWhileStationary;	///< OpenCNC (Red Alert 3): getRA3CrushWhileStationary
+	std::vector<RA3ExtraCrushDelay> m_ra3ExtraCrushDelays;	///< OpenCNC (Uprising, RU1-03): getRA3ExtraCrushDelays
 	Bool m_ra3CannotCrushTarget;	///< OpenCNC (Uprising): getRA3CannotCrushTarget
 	Bool m_ra3CrushAircraftWhileStationary;	///< OpenCNC (Uprising): getRA3CrushAircraftWhileStationary
+	Bool m_ra3ShouldSquishOnCollide;	///< OpenCNC (Uprising, RU1-03): getRA3ShouldSquishOnCollide
+	Bool m_ra3DecelerateForAllCollides;	///< OpenCNC (Uprising, RU1-03): getRA3DecelerateForAllCollides
 	Real m_ra3MinCrushVelocity;		///< OpenCNC (Red Alert 3): getRA3MinCrushVelocity
 	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva
 	AsciiString m_ra3QueueType;		///< OpenCNC (Red Alert 3): getRA3QueueType
@@ -957,6 +972,8 @@ private:
 	UnsignedInt m_ra3MaxSimultaneousOfType;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3MaxSimultaneousOfType
 	UnsignedInt m_ra3RefundValue;			///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3RefundValue
 	Real m_ra3VisionScanMultiplier;		///< OpenCNC (Red Alert 3, S-D): getRA3VisionScanMultiplier
+	Int m_ra3UnitCategory;				///< OpenCNC (RA3/EP1 GameObject/@UnitCategory, +356: -1 NONE, 0 STRUCTURE, 1 INFANTRY, 2 VEHICLE, 3 AIRCRAFT)
+	Int m_ra3WeaponCategory;			///< OpenCNC (RA3/EP1 GameObject/@WeaponCategory, +360: -1 NONE, 0 GUN, 1 BLAST, 2 CANNON, 3 MISSILE, 4 LIGHTNING, 5 RADIATION)
 	Int m_ra3ExperienceLevels;			///< OpenCNC (Red Alert 3, rules 4, XP-1): getRA3ExperienceLevels
 	Real m_ra3JustBuiltTime;			///< OpenCNC (Red Alert 3, rules 4, E148 GOA-1): getRA3JustBuiltTime
 	Int m_ra3StartExperience;			///< OpenCNC (Red Alert 3, rules 4, E151 XP-4): getRA3StartExperience

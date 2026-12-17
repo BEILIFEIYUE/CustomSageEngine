@@ -82,6 +82,8 @@ public:
 	static void ra3XferRA3( Xfer *xfer, Object *obj );
 	/// (R44A-22) a building turned to rubble: its experience 0, its scalar 1.0, level 0, then Rank 1 again (77DD90 -> 7437E0)
 	void ra3ResetToRankOne();
+	/// OpenCNC (Uprising RU1-14, 0x007F8A10 / 0x0075A100): transfer experience scalar, float XP, and veterancy level on ReplaceSelf
+	void ra3TransferExperienceFrom( const ExperienceTracker *src, Bool provideFeedback = TRUE );
 
 	// --------------- inherited from Snapshot interface --------------
 	virtual void crc( Xfer *xfer ) override;

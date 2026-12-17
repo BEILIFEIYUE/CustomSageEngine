@@ -31,6 +31,7 @@
 #include "Common/StateMachine.h"
 #include "Common/GameMemory.h"
 #include "Common/AsciiString.h"
+#include "GameLogic/WeaponEffect.h"
 #include <vector>
 
 const Real DEFAULT_TURN_RATE = 0.01f;
@@ -289,7 +290,18 @@ public:
 	Real						m_ra3VisionMult = 1.0f;
 	Real						m_ra3ScanDelay = -1.0f;
 	Bool						m_ra3ActiveInAbility = FALSE;
+	Bool						m_ra3CheckVisionRange = FALSE;
+	AsciiString					m_ra3CompareList;
+	struct RA3TurretVisionRule
+	{
+		Real mult = 1.0f;
+		WeaponObjectFilter filter;
+	};
+	std::vector<RA3TurretVisionRule> m_ra3VisionRules;
+	/// OpenCNC (Uprising RU1-13): WeaponSlot_Turret ForceRotateObjectToMaintainFiringArc (default TRUE; FALSE on Giga-Fortress sea corner turrets)
+	Bool						m_ra3ForceRotateHull = TRUE;
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
+	static void parseRA3TurretVisionRule(INI* ini, void *instance, void *store, const void* userData);
 
 	TurretAIData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -356,10 +368,12 @@ public:
 	Bool ra3TakesTarget() const;
 	/// (E254) a slot turret aimed at victim at its last update (this frame or the one before: 835540's "3 at this target")
 	Bool ra3SlotAimedAt(const Object *victim) const;
+	Bool ra3SlotAimedAtPos(const Coord3D *pos) const;
 	/// (E254) a slot turret's AIM: it turns (and pitches) at its target and notes when aimed; never a success (no FIRE state of its own)
 	StateReturnType ra3SlotAimUpdate();
 	/// (E254, TURRET_ARC_PICK) a turret with a MaxDeflection and no CanPickTargetsOutOfTurretAngle (80E250 filters its candidates)
 	Bool ra3PicksInArc() const { return m_data->m_ra3Deflects && !m_data->m_ra3PickOutOfArc; }
+	Bool ra3ForcesBodyRotate() const { return m_data->m_ra3ForceRotateHull; }
 	UnsignedInt m_ra3SlotAimFrame = 0;				///< (E254) the frame it was last aimed (TurretAI version 3)
 	ObjectID m_ra3SlotAimTarget = INVALID_ID;		///< (E254) at what (TurretAI version 3)
 	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets") its switches: GGC_RA3_SLOT_TURRET_DROP_OLD (835610: the

@@ -202,6 +202,9 @@ class Eva : public SubsystemInterface
 		Bool m_ra3AvailableEvaKnown;
 		UnsignedInt m_ra3LastLook;
 		const Player *m_ra3LookedFor;
+		Coord3D m_ra3FirstDamagePos;
+		UnsignedInt m_ra3FirstDamageFrame;
+		Bool m_ra3HasFirstDamage;
 
 		Bool m_enabled;
 
@@ -249,6 +252,7 @@ class Eva : public SubsystemInterface
 		void playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner);
 		/// ... by what the local player is to the object's owner: himself, an ally, an enemy (a type each; nullptr: none)
 		void playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType);
+		void markRA3Sighted(ObjectID id) { m_ra3Sighted.insert(id); }
 
     // Parse EvaMessage enum name in INI
     static void parseEvaMessageFromIni( INI * ini, void *instance, void *store, const void* userData );

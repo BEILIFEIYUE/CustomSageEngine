@@ -289,6 +289,18 @@ static const SageFsm::OrigCond s_conds[] = {
 	{0x7F23C0, 95, 3, 0xE46A19E5},	// HordeAIStateMachine 90
 	{0x7EDA50, 0, 0, 0xB8E13682},	// HordeAIStateMachine 96
 	{0x7F2430, 77, 0, 0x88ABEB17},	// HordeAIStateMachine 15
+	{0x81BBC0, 9999, 0, 0xE4D5CE58},	// GunshipJetAttackObjectStateMachine 1
+	{0x7FF920, 9999, 0, 0xD800E95F},	// GunshipJetAttackObjectStateMachine 1
+	{0x81BBC0, 9999, 0, 0xE4D5CE58},	// GunshipJetAttackObjectStateMachine 91
+	{0x7FF960, 9999, 0, 0x90323663},	// GunshipJetAttackObjectStateMachine 91
+	{0x7FDA00, 83, 0, 0x00000000},	// GunshipMoveToAttackObjectStateMachine 37
+	{0x7FDD10, 84, 157, 0x00000000},	// GunshipMoveToAttackObjectStateMachine 37
+	{0x7FDEB0, 83, 201, 0x00000000},	// GunshipMoveToAttackObjectStateMachine 37
+	{0x7FDA00, 83, 0, 0x00000000},	// GunshipMoveToAttackObjectStateMachine 86
+	{0x7FDD10, 84, 157, 0x00000000},	// GunshipMoveToAttackObjectStateMachine 86
+	{0x7FDEB0, 83, 201, 0x00000000},	// GunshipMoveToAttackObjectStateMachine 86
+	{0x7FDA00, 83, 0, 0x00000000},	// GunshipMoveToAttackPositionStateMachine 37
+	{0x7FDA00, 83, 0, 0x00000000},	// GunshipMoveToAttackPositionStateMachine 86
 };
 
 static const SageFsm::OrigRow s_rows[] = {
@@ -1037,6 +1049,27 @@ static const SageFsm::OrigRow s_rows[] = {
 	{68, "UnitAIPrepareForBoardingState", 0, 0, 283, 0, 0x7F7090},
 	{38, "UnitAIHordeExitGoalState", 0, 0, 283, 0, 0x7F6550},
 	{51, "UnitAIHordeExitGoalState", 0, 0, 283, 0, 0x7F6550},
+	// 83 GunshipJetAttackObjectStateMachine (82CE30, EP1)
+	{1002, "UnitAITakeOffState", 1, 9999, 283, 0, 0x000000},
+	{1, "AIGunshipMoveToAttackObjectState", 91, 9999, 283, 2, 0x81FCF0},
+	{91, "AIGunshipAimFireAtObjectState", 9998, 9999, 285, 2, 0x000000},
+	// 84 GunshipJetAttackPositionStateMachine (82CF90, EP1)
+	{1002, "UnitAITakeOffState", 1, 9999, 287, 0, 0x000000},
+	{1, "AIGunshipMoveToAttackPositionState", 92, 9999, 287, 0, 0x81FE20},
+	{92, "AIGunshipAimFireAtPositionState", 9998, 9999, 287, 0, 0x000000},
+	// 85 GunshipMoveToAttackObjectStateMachine (81FCF0, EP1)
+	{83, "UnitAIStartMoveState", 85, 9999, 287, 0, 0x000000},
+	{85, "AIGunshipCreateAttackPathState", 2000, 9999, 287, 0, 0x000000},
+	{2000, "UnitAIIsBlockedByWall", 10, 37, 287, 0, 0x000000},
+	{10, "UnitAIAttackBlockingObjectState", 83, 83, 287, 0, 0x000000},
+	{37, "UnitAIRotateToPathState", 86, 86, 287, 3, 0x000000},
+	{86, "UnitAIMoveOnPathState", 9998, 9999, 290, 3, 0x000000},
+	{84, "UnitAISetGoalPositionToTargetState", 83, 9999, 293, 0, 0x000000},
+	// 86 GunshipMoveToAttackPositionStateMachine (81FE20, EP1)
+	{83, "UnitAIStartMoveState", 85, 9999, 293, 0, 0x000000},
+	{85, "AIGunshipCreateAttackPathState", 37, 9999, 293, 0, 0x000000},
+	{37, "UnitAIRotateToPathState", 86, 86, 293, 1, 0x000000},
+	{86, "UnitAIMoveOnPathState", 9998, 9999, 294, 1, 0x000000},
 };
 
 static const SageFsm::OrigMachine s_machines[] = {
@@ -1122,13 +1155,18 @@ static const SageFsm::OrigMachine s_machines[] = {
 	{"ReturnForLandingStateMachine", "ReturnForLandingStateMachine", 0x812990, 0x0, 613, 8},
 	{"MoveToGoalDiveBombStateMachine", "MoveToGoalDiveBombStateMachine", 0x7FFB60, 0x0, 621, 1},
 	{"HordeAIStateMachine", "AIStateMachine", 0x80F5F0, 0x810BD0, 622, 41},
+	{"GunshipJetAIStateMachine", "AIStateMachine", 0x81CF70, 0x80F710, 103, 25},
+	{"GunshipJetAttackObjectStateMachine", "GunshipJetAttackObjectStateMachine", 0x82CE30, 0x0, 663, 3},
+	{"GunshipJetAttackPositionStateMachine", "GunshipJetAttackPositionStateMachine", 0x82CF90, 0x0, 666, 3},
+	{"GunshipMoveToAttackObjectStateMachine", "GunshipMoveToAttackObjectStateMachine", 0x81FCF0, 0x8036B0, 669, 7},
+	{"GunshipMoveToAttackPositionStateMachine", "GunshipMoveToAttackPositionStateMachine", 0x81FE20, 0x803970, 676, 4},
 };
 
 static const SageFsm::OrigTable s_table =
 {
-	"IDA 20261102T034441Z_b2 + 20261103T032232Z_b1 + 20261104T014247Z_b1234 + 20261104T153640Z_b1234 + 20261105T041536Z_b1234 + ra3",
-	s_machines, 82, s_rows, 663, s_conds, 283,
-	{ 28, 29, 20, 81, 21, 31, 18, 27, 24, 22, 23, -1, 30, 26, 25, 21, -1 },
+	"IDA 20261102T034441Z_b2 + 20261103T032232Z_b1 + 20261104T014247Z_b1234 + 20261104T153640Z_b1234 + 20261105T041536Z_b1234 + ra3 + ep1",
+	s_machines, 87, s_rows, 680, s_conds, 295,
+	{ 28, 29, 20, 81, 21, 31, 18, 27, 24, 22, 23, -1, 30, 26, 25, 21, 82 },
 	{
 		"AIStateMachine",
 		"CombinedHelicopterAIStateMachine",

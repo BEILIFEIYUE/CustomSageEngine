@@ -1,0 +1,125 @@
+# rau_tier1_low (2026-12-16; RU1-09 / RU1-10 / RU1-16, E2: 0x7A7BC0, 0x6F3880, 0x7D42D0, 0x786C90, 0x7B5FA0, 0x7F7F90).
+# Uprising Phase 1A 4 low-tier units verification on map_mp_2_feasel1_ep1:
+# 1. JapanArcherInfantry (Archer Maiden): primary energy bow + SpecialPower_ArcherArrowBarrage MIRV rain;
+# 2. SovietMortarcycle (Mortarcycle): Molotov attack + ToggleSovietMortarcycle into long-range mortar + death collapse/ragdolls;
+# 3. AlliedLegionnaireInfantry (Cryo Legionnaire): dual sweeping freeze spray (OnlyIfInactive) -> UNDER_FROZEN + CryoLeap landing stomp damage;
+# 4. AlliedArtilleryVehicle (Pacifier FAV): War Factory production/exit + land/water hover move + undeployed MG + deploy + PreAttack scanner beacon + 740-range SiegeArtillery barrage + undeploy + move.
+# Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
+
+faction: Allies Soviet
+timebase: 15
+0: money 20000
+0: anchor at 700 950
+0: find cy AlliedConstructionYard at 818 797
+0: spawn pp_a1 me AlliedPowerPlant at 300 650 facing 0
+0: spawn pp_a2 me AlliedPowerPlant at 300 520 facing 0
+0: spawn ref_a me AlliedRefinery at 300 380 facing 0
+0: spawn tech_a me AlliedTechStructure at 300 230 facing 0
+0: spawn wf1 me AlliedWarFactory at 660 360 facing 0
+# 1. Archer Maiden (bow + arrow barrage)
+0: spawn am1 me JapanArcherInfantry near start -220 220 facing 0
+0: spawn ec1 enemy SovietAntiInfantryInfantry near am1 140 0 facing 180
+0: spawn am2 me JapanArcherInfantry near start -220 120 facing 0
+0: spawn pp1 enemy SovietPowerPlant near am2 210 0 facing 180
+# 2. Mortarcycle (Molotov + Mortar toggle + collapse/ragdoll spawn)
+0: spawn mc1 me SovietMortarcycle near start -220 0 facing 0
+0: spawn ec2 enemy SovietAntiInfantryInfantry near mc1 130 0 facing 180
+0: spawn mc2 me SovietMortarcycle near start -220 -110 facing 0
+0: spawn pp2 enemy SovietPowerPlant near mc2 260 0 facing 180
+# 3. Cryo Legionnaire (freeze spray + CryoLeap)
+0: spawn cl1 me AlliedLegionnaireInfantry near start -220 -230 facing 0
+0: spawn ht1 enemy SovietAntiVehicleVehicleTech1 near cl1 110 0 facing 180
+0: spawn cl2 me AlliedLegionnaireInfantry near start -220 -340 facing 0
+0: spawn ec3 enemy SovietAntiInfantryInfantry near cl2 140 0 facing 180
+# 4. Pacifier FAV (undeployed MG + deploy + PreAttack beacon + long-range SiegeArtillery + undeploy + move)
+0: spawn pf1 me AlliedArtilleryVehicle near start 120 -260 facing 0
+0: spawn ht2 enemy SovietAntiVehicleVehicleTech1 near pf1 150 0 facing 180
+0: spawn pp3 enemy SovietPowerPlant near pf1 450 0 facing 180
+
+0: everyone stance HOLD_FIRE
+1: cy upgrade RA3_Upgrade_AlliedTech2
+1: wf1 upgrade RA3_Upgrade_AlliedTech2 from cy
+2: wf1 rally at 860 360
+2: wf1 produce AlliedArtilleryVehicle
+3: expect wf1 queue = 1
+3: am1 stop
+3: am2 stop
+3: mc1 stop
+3: mc2 stop
+3: cl1 stop
+3: cl2 stop
+3: pf1 stop
+4: ec1 stop
+4: ec2 stop
+4: ec3 stop
+4: ht1 stop
+4: ht2 stop
+
+8: am1 attack ec1
+8: am2 ability RA3_SpecialPower_ArcherArrowBarrage near pp1 0 0
+8: mc1 attack ec2
+8: mc2 ability RA3_SpecialPower_ToggleSovietMortarcycle
+8: cl1 attack ht1
+8: cl2 ability RA3_SpecialPower_TriggerCryoLeap near ec3 0 0
+8: pf1 attack ht2
+
+15: mc2 attack pp2
+35: report pf1 ht2
+35: expect ht2 health < 550
+# Deploy Pacifier FAV (2.0s = 30 frames unpack):
+40: pf1 ability RA3_SpecialPower_ToggleSiegeArtillery
+
+80: report pf1
+80: expect pf1 status DEPLOYED
+82: pf1 attack pp3
+
+135: report am1 ec1 am2 pp1 mc1 ec2 mc2 pp2 cl1 ht1 cl2 ec3 pf1 ht2
+135: expect ec1 dead
+135: expect pp1 health < 1000
+135: expect ec2 dead
+135: expect mc2 status GENERIC_TOGGLE_STATE
+135: expect pp2 health < 900
+135: expect ec3 health < 100
+138: ifr4new GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker >= 1
+138: ifr4old GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker = 0
+
+# Verify Mortarcycle death spawns bike collapse + 2x rider ragdolls:
+140: mc1 kill
+143: expect objects SovietMortarcycle_Collapse = 1
+143: expect objects SovietMortarcycleGuy_Collapse = 2
+
+# Undeploy Pacifier FAV after launching 5-round SiegeArtillery salvo:
+145: pf1 ability RA3_SpecialPower_ToggleSiegeArtillery
+220: report cl1 ht1 pf1 ht2 pp3
+220: expect ht1 status UNDER_FROZEN
+220: expect ht1 disabled SUBDUED
+220: expect pf1 nostatus DEPLOYED
+220: expect pp3 health < 200
+
+# Verify undeployed Pacifier FAV moves freely again, and War Factory produced Pacifier FAV exits, rallies, and moves onto water:
+221: measure pf1
+222: pf1 move at 820 560
+260: report pf1
+260: ifr4new GGC_RAU_TOGGLE_OLD expect pf1 moved > 90
+260: ifr4old GGC_RAU_TOGGLE_OLD expect pf1 moved < 5
+
+# Redeploy Pacifier FAV and attack bare ground position (Issue 8 ground-attack PreAttack marker):
+262: pf1 ability RA3_SpecialPower_ToggleSiegeArtillery
+302: expect pf1 status DEPLOYED
+302: expect objects AlliedArtilleryVehicleSiegeMarker = 0
+304: pf1 attack at 1320 560
+
+355: find pf_wf AlliedArtilleryVehicle at 860 360
+356: report pf_wf
+356: ifr4new GGC_RAU_TOGGLE_OLD expect pf_wf distance at 860 360 < 50
+356: ifr4old GGC_RAU_TOGGLE_OLD expect pf_wf distance at 860 360 > 150
+357: measure pf_wf
+358: pf_wf move at 1180 980
+362: ifr4new GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker >= 1
+362: ifr4old GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker = 0
+510: report pf_wf
+510: ifr4new GGC_RAU_TOGGLE_OLD expect pf_wf moved > 500
+510: ifr4old GGC_RAU_TOGGLE_OLD expect pf_wf moved < 5
+510: ifr4new GGC_RAU_TOGGLE_OLD expect pf_wf status OVER_WATER
+510: ifr4old GGC_RAU_TOGGLE_OLD expect pf_wf nostatus OVER_WATER
+515: quit
