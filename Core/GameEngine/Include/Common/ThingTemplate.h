@@ -794,6 +794,33 @@ public:
 	const RA3Freefall &getRA3Freefall() const { return m_ra3Freefall; }
 	static void parseRA3Freefall( INI* ini, void *instance, void *store, const void* userData );
 
+	/// OpenCNC: native SAGE 2.0 linear weapon slot specifications (eliminates exponential 2^N WeaponSet combinations,
+	/// 8-status cap, and 31-upgrade single-mutex limit when evaluated live by WeaponSet::updateWeaponSet).
+	struct RA3WeaponSlotEntry
+	{
+		Int ordering = 0;
+		AsciiString weaponName;
+		AsciiString upgradeName;
+		std::vector<AsciiString> requiredStatuses;
+		std::vector<AsciiString> forbiddenStatuses;
+	};
+	struct RA3WeaponSlotSpec
+	{
+		Int slotId = 0;
+		Bool isTurret = FALSE;
+		Bool interleaved = FALSE;
+		Int criteria = 0;
+		Bool checkCombinedAttached = FALSE;
+		std::vector<RA3WeaponSlotEntry> entries;
+	};
+	const std::vector<RA3WeaponSlotSpec> &getRA3WeaponSlots() const { return m_ra3WeaponSlots; }
+	Int getRA3MaxEngineWeaponSlots() const { return m_ra3MaxEngineWeaponSlots; }
+	Bool getRA3WeaponSlotChoice() const { return m_ra3WeaponSlotChoice; }
+	void clearRA3WeaponSlots() { m_ra3WeaponSlots.clear(); m_ra3WeaponSlotsCopiedFromDefault = FALSE; }
+	void addRA3WeaponSlot( const RA3WeaponSlotSpec &spec, Int maxEngineSlots = 3, Bool slotChoice = TRUE );
+	static void parseRA3WeaponSlot( INI* ini, void *instance, void *store, const void* userData );
+	static void parseRA3WeaponSlotEntry( INI* ini, void *instance, void *store, const void* userData );
+
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
 	const WeaponTemplateSetVector& getWeaponTemplateSets() const {return m_weaponTemplateSets;}
@@ -986,6 +1013,10 @@ private:
 	Bool m_hasRA3KindOf;				///< OpenCNC (base package 2a M-09): an RA3KindOf line was read
 	std::vector<AsciiString> m_ra3EquivalentTo;	///< OpenCNC (Red Alert 3, base package 2a M-45): isEquivalentTo
 	RA3Freefall m_ra3Freefall;			///< OpenCNC (Red Alert 3, bridges): getRA3Freefall
+	std::vector<RA3WeaponSlotSpec> m_ra3WeaponSlots;	///< OpenCNC: native SAGE 2.0 linear weapon slots
+	Int m_ra3MaxEngineWeaponSlots;		///< OpenCNC: max engine slots available for native evaluation (3 or 12)
+	Bool m_ra3WeaponSlotChoice;			///< OpenCNC: whether secondary slots keep alternative weapon entries
+	Bool m_ra3WeaponSlotsCopiedFromDefault;	///< OpenCNC: clears inherited native weapon slots on override
 
 
 };

@@ -29,6 +29,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -129,7 +130,7 @@ Bool VeterancyCrateCollide::executeCrateBehavior( Object *other )
  	AIUpdateInterface *ai = (AIUpdateInterface*)getObject()->getAIUpdateInterface();
 	const VeterancyCrateCollideModuleData *md = getVeterancyCrateCollideModuleData();
 
- 	if( md->m_isPilot && (!ai || ai->getGoalObject() != other) )
+	if ((TheGlobalData->m_ra3Only ? md->m_isPilot : TRUE) && (!ai || ai->getGoalObject() != other))
  	{
  		return false;
  	}
@@ -149,7 +150,9 @@ Bool VeterancyCrateCollide::executeCrateBehavior( Object *other )
 		PartitionFilterSamePlayer othersPlayerFilter( other->getControllingPlayer() );
 		PartitionFilterSameMapStatus filterMapStatus(other);
 		PartitionFilter *filters[] = { &othersPlayerFilter, &filterMapStatus, nullptr };
-		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( other->getPosition(), range, FROM_CENTER_2D, filters, ITER_FASTEST );
+		ObjectIterator *iter = TheGlobalData->m_ra3Only
+			? ThePartitionManager->iterateObjectsInRange( other->getPosition(), range, FROM_CENTER_2D, filters, ITER_FASTEST )
+			: ThePartitionManager->iterateObjectsInRange( other, range, FROM_CENTER_2D, filters, ITER_FASTEST );
 		MemoryPoolObjectHolder hold(iter);
 
 		for( Object *potentialObject = iter->first(); potentialObject; potentialObject = iter->next() )

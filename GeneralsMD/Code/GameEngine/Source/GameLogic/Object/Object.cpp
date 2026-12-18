@@ -64,6 +64,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (the push package P-C, Q5): GGC_LOGIC_ENV
+#include "Common/SageGame.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -438,6 +439,9 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		// (AIUpdateInterface::ra3FirstModuleOn); otherwise the object is as before (its JetAIUpdate the only AI module)
 		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->ra3IsFirstAIModuleData() && !AIUpdateInterface::ra3FirstModuleOn())
 			continue;
+		static const NameKeyType auxContainTag = NAMEKEY("ModuleTag_RA3AuxContain");
+		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->getModuleTagNameKey() == auxContainTag && !Object::ra3MultiContainOn())
+			continue;
 
 		BehaviorModule* newMod = (BehaviorModule*)TheModuleFactory->newModule(this, modName, mi.getNthData(modIdx), MODULETYPE_BEHAVIOR);
 		*curB++ = newMod;
@@ -452,8 +456,9 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		ContainModuleInterface* contain = newMod->getContain();
 		if (contain)
 		{
-			DEBUG_ASSERTCRASH(m_contain == nullptr, ("Duplicate containers"));
-			m_contain = contain;
+			if (m_contain == nullptr)
+				m_contain = contain;
+			m_contains.push_back(contain);
 		}
 
     StealthUpdate* stealth = (StealthUpdate*)newMod->getStealth();
@@ -743,7 +748,8 @@ Object::~Object()
 void Object::onContainedBy( Object *containedBy )
 {
 	setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
-	if (containedBy && containedBy->getContain()->isEnclosingContainerFor(this))
+	ContainModuleInterface *cm = containedBy ? containedBy->findContainingModule(this) : nullptr;
+	if (cm && cm->isEnclosingContainerFor(this))
 		setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
 	else
 		clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
@@ -821,12 +827,54 @@ const Object* Object::getEnclosingContainedBy() const
 {
 	for (const Object* child = this, *container = getContainedBy(); container; child = container, container = container->getContainedBy())
 	{
-		ContainModuleInterface* containModule = container->getContain();
+		ContainModuleInterface* containModule = container->findContainingModule(child);
 		if (containModule && containModule->isEnclosingContainerFor(child))
 			return container;
 	}
 
 	return nullptr;
+}
+
+Bool Object::ra3MultiContainOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MULTICONTAIN_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	if (TheGlobalData != nullptr && TheGlobalData->m_ra3Only && !Pathfinder::ra3Rules4Game() &&
+	    Sage::currentGame() == Sage::Game::RedAlert3)
+		return FALSE;
+	return TRUE;
+}
+
+ContainModuleInterface* Object::getContainFor( const Object *rider, Bool checkCapacity ) const
+{
+	if (m_contains.size() <= 1 || rider == nullptr)
+		return m_contain;
+	for (ContainModuleInterface *c : m_contains)
+		if (c != nullptr && c->ra3CanAlwaysEnter(rider) && c->isValidContainerFor(rider, FALSE))
+			return c;
+	for (ContainModuleInterface *c : m_contains)
+		if (c != nullptr && c->isRA3EngineerContain() && c->isValidContainerFor(rider, checkCapacity))
+			return c;
+	for (ContainModuleInterface *c : m_contains)
+		if (c != nullptr && c->isValidContainerFor(rider, checkCapacity))
+			return c;
+	return m_contain;
+}
+
+ContainModuleInterface* Object::findContainingModule( const Object *rider ) const
+{
+	if (m_contains.size() <= 1 || rider == nullptr)
+		return m_contain;
+	for (ContainModuleInterface *c : m_contains)
+	{
+		const ContainedItemsList *items = c ? c->getContainedItemsList() : nullptr;
+		if (items != nullptr)
+			for (ContainedItemsList::const_iterator it = items->begin(); it != items->end(); ++it)
+				if (*it == rider)
+					return c;
+	}
+	return m_contain;
 }
 
 const Object* Object::getOuterObject() const
@@ -859,7 +907,8 @@ void Object::onDestroy()
 		else
 #endif
 		{
-			m_containedBy->getContain()->removeFromContain(this);
+			if (ContainModuleInterface *cm = m_containedBy->findContainingModule(this))
+				cm->removeFromContain(this);
 		}
 	}
 
@@ -1156,6 +1205,8 @@ void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 			if (m_partitionData)
 				m_partitionData->makeDirty(true);
 		}
+
+		ra3RefreshNativeWeaponSet();
 
 	}
 
@@ -2193,8 +2244,9 @@ void Object::reactToTurretChange( WhichTurretType turret, Real oldRotation, Real
 
 	if( rotationChange )
 	{
-		if (getContain())
-			getContain()->containReactToTransformChange();
+		for (ContainModuleInterface *c : m_contains)
+			if (c)
+				c->containReactToTransformChange();
 	}
 }
 
@@ -2230,8 +2282,9 @@ void Object::reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPo
 		if (m_partitionData)
 			m_partitionData->makeDirty(true);
 
-		if (getContain())
-			getContain()->containReactToTransformChange();
+		for (ContainModuleInterface *c : m_contains)
+			if (c)
+				c->containReactToTransformChange();
 	}
 
 	if (posDiff)
@@ -2601,10 +2654,9 @@ Bool Object::isNonFactionStructure() const
 // TheSuperHackers @performance bobtista 13/11/2025 Use cached hero count for O(1) lookup instead of O(n) iteration.
 Bool Object::isHero() const
 {
-	ContainModuleInterface *contain = getContain();
-	if( contain )
+	for (ContainModuleInterface *contain : m_contains)
 	{
-		if( contain->getHeroUnitsContained() > 0 )
+		if( contain && contain->getHeroUnitsContained() > 0 )
 		{
 			return TRUE;
 		}
@@ -2862,12 +2914,10 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 			}
 		}
 
-		ContainModuleInterface *contain = getContain();
-		if ( contain )
+		for (ContainModuleInterface *contain : m_contains)
 		{
-			// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 in this branch, E1) not the engine's one rider but, as the
-			// container's data says, each (ra3PassDisabledToRiders). GGC_RA3_RIDER_DISABLE_OLD=1: friend_getRider, as before (none
-			// for Red Alert 3's containers)
+			if ( !contain )
+				continue;
 			if ( ra3RiderDisableOn() )
 				ra3PassDisabledToRiders( contain, type, frame, TRUE );
 			Object *rider = ra3RiderDisableOn() ? nullptr : (Object*)contain->friend_getRider();
@@ -3036,11 +3086,10 @@ Bool Object::clearDisabled( DisabledType type )
 	if ( ( ra3DisablePauseOn() || type != DISABLED_HELD ) && isDisabledByType( type ) )
 		pauseAllSpecialPowers( FALSE );
 
-	ContainModuleInterface *contain = getContain();
-	if ( contain )
+	for (ContainModuleInterface *contain : m_contains)
 	{
-		// We explicitly pass stuff in up in the set, so we need to turn it off if it is a forever type
-		// OpenCNC (rules 4, result-A package 3 C; 745A50, E1) as in the set, whatever the type's frame was (not FOREVER only)
+		if ( !contain )
+			continue;
 		if ( ra3RiderDisableOn() )
 			ra3PassDisabledToRiders( contain, type, 0, FALSE );
 		Object *rider = ra3RiderDisableOn() ? nullptr : (Object*)contain->friend_getRider();
@@ -3301,6 +3350,7 @@ void Object::updateUpgradeModules()
 			upgrade->attemptUpgrade( maskToCheck );
 		}
 	}
+	ra3RefreshNativeWeaponSet();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3981,6 +4031,15 @@ void Object::setRA3WeaponSetFlags(const WeaponSetFlags &which, const WeaponSetFl
 }
 
 //-------------------------------------------------------------------------------------------------
+void Object::ra3RefreshNativeWeaponSet()
+{
+	if (!m_modulesReady || !m_weaponSet.hasRA3InitializedSet())
+		return;
+	if (WeaponSet::ra3NativeWeaponSlotsOn() && !getTemplate()->getRA3WeaponSlots().empty())
+		m_weaponSet.updateWeaponSet(this);
+}
+
+//-------------------------------------------------------------------------------------------------
 void Object::clearWeaponSetFlag(WeaponSetType wst)
 {
 	m_curWeaponSetFlags.set(wst, 0);
@@ -4128,8 +4187,9 @@ Bool Object::isAbleToAttack() const
 
 	// if we're contained within a transport we cannot attack unless it specifically allows us
 	const Object *containedBy = getContainedBy();
-	DEBUG_ASSERTCRASH( (containedBy == nullptr) || (containedBy->getContain() != nullptr), ("A %s thinks they are contained by something with no contain module!", getTemplate()->getName().str() ) );
-	if( containedBy && containedBy->getContain() && !containedBy->getContain()->isPassengerAllowedToFire( getID() ) )
+	ContainModuleInterface * myContain = containedBy ? containedBy->findContainingModule(this) : nullptr;
+	DEBUG_ASSERTCRASH( (containedBy == nullptr) || (myContain != nullptr), ("A %s thinks they are contained by something with no contain module!", getTemplate()->getName().str() ) );
+	if( myContain && !myContain->isPassengerAllowedToFire( getID() ) )
 		return false;
 
 
@@ -5552,6 +5612,18 @@ Bool Object::affectedByUpgrade( const UpgradeTemplate *upgradeT ) const
 			return TRUE;
 		}
 	}
+	if (upgradeT != nullptr && WeaponSet::ra3NativeWeaponSlotsOn())
+	{
+		const std::vector<ThingTemplate::RA3WeaponSlotSpec> &slots = getTemplate()->getRA3WeaponSlots();
+		for (size_t s = 0; s < slots.size(); ++s)
+		{
+			for (size_t e = 0; e < slots[s].entries.size(); ++e)
+			{
+				if (slots[s].entries[e].upgradeName == upgradeT->getUpgradeName())
+					return TRUE;
+			}
+		}
+	}
 	return FALSE;
 
 }
@@ -5601,6 +5673,7 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 		if( upgrade->resetUpgrade( upgradeT->getUpgradeMask() ) && ra3UpgradeUndoOn() && !upgrade->ra3Permanent() )
 			upgrade->ra3UndoUpgrade();
 	}
+	ra3RefreshNativeWeaponSet();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -6124,7 +6197,7 @@ void Object::look()
 		if( !isDestroyed() && !isEffectivelyDead() )
 		{
 
-      ContainModuleInterface * contain = (getContainedBy() ? getContainedBy()->getContain() : nullptr);
+      ContainModuleInterface * contain = (getContainedBy() ? getContainedBy()->findContainingModule(this) : nullptr);
       if ( contain && !contain->isGarrisonable() )
           return;// dont look, 'cause you are in a tunnel, now
 			// GS 10-20 Need to expand that exception to all transports or else you get a perma reveal where
@@ -7412,11 +7485,13 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 		TheAudio->addAudioEvent(&defectorTimerSound);
 	}
 
-	ContainModuleInterface *ct = getContain();
-	if( ct  &&  ct->isKickOutOnCapture() )
+	for (ContainModuleInterface *ct : m_contains)
 	{
-		// Caves really really don't want to do this.
-		ct->removeAllContained( TRUE );
+		if( ct  &&  ct->isKickOutOnCapture() )
+		{
+			// Caves really really don't want to do this.
+			ct->removeAllContained( TRUE );
+		}
 	}
 
 	// if it has parking places, defect anything parked there.

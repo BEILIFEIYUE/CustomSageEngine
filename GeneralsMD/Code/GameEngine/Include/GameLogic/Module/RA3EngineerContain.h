@@ -126,6 +126,7 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
 	virtual Bool isRA3EngineerContain() const override { return TRUE; }
+	virtual Bool isKickOutOnCapture() override { return FALSE; }
 
 	virtual void onDelete() override;
 

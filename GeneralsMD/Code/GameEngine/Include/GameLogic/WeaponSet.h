@@ -191,6 +191,17 @@ public:
 
 	void clear();
 	void parseWeaponTemplateSet( INI* ini, const ThingTemplate* tt );
+	void buildFromRA3LiveSlots(
+		const ThingTemplate *tt,
+		const WeaponTemplate *const templates[WEAPONSLOT_COUNT],
+		const Int groups[WEAPONSLOT_COUNT],
+		const Int criteria[WEAPONSLOT_COUNT],
+		const Int slotIds[WEAPONSLOT_COUNT],
+		UnsignedInt hardpointMask,
+		UnsignedInt independentMask,
+		Bool grouped,
+		Bool noInterleaved );
+	Bool matchesRA3Layout( const WeaponTemplateSet &other ) const;
 	Bool testWeaponSetFlag( WeaponSetType wst ) const;
 	Bool isSharedReloadTime() const { return m_isReloadTimeShared; }
 	Bool isWeaponLockSharedAcrossSets() const {return m_isWeaponLockSharedAcrossSets; }
@@ -284,6 +295,10 @@ private:
 	// (ra3Reuse); deleted with the weapon set. Saved by version 4; not in the CRC
 	std::vector<Weapon *> m_ra3Cache;
 	Weapon *ra3Reuse(Weapon *old, const WeaponTemplate *t, WeaponSlotType wslot);
+	WeaponTemplateSet m_ra3LiveSets[2];
+	Byte m_ra3LiveSetIdx = 0;
+	Bool m_usingRA3LiveSet = FALSE;
+	static void evaluateRA3LiveSlots(const Object *obj, WeaponTemplateSet &outSet);
 
 	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
 
@@ -298,6 +313,8 @@ public:
 	WeaponSet();
 	~WeaponSet();
 
+	static Bool ra3NativeWeaponSlotsOn();
+	Bool hasRA3InitializedSet() const { return m_curWeaponTemplateSet != nullptr; }
 	void updateWeaponSet(const Object* obj);
 	void reloadAllAmmo(const Object *obj, Bool now);
 	Bool isOutOfAmmo() const;

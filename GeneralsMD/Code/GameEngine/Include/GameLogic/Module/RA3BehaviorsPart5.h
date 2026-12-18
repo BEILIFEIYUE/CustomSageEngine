@@ -19,8 +19,7 @@
 // ---------------------------------------------------------------------------
 // RA3BehaviorsPart5.h -- OpenCNC (Red Alert 3 & Uprising Behaviors Audit, Part 5):
 // IDA-verified runtime implementations for Uprising 1.0 & Red Alert 3 1.12
-// <Behaviors> modules using MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE so
-// GgcPoolTable.inl remains 100% unchanged:
+// <Behaviors> modules registered in GgcPoolTable.inl:
 //   - RA3AddToLiftSpecialPower     (AddObjectsToLiftUpdateSpecialPower, RAU 0x007D9010)
 //   - RA3FlingStoredSpecialPower   (FlingStoredObjectsSpecialPower, RAU 0x007F3F60)
 //   - RA3LureObjectsUpdate         (LureObjectsUpdate, RAU 0x007FA1C0 / 0x007FA460 / 0x007F9150)
@@ -78,7 +77,7 @@ public:
 
 class RA3AddToLiftSpecialPower : public SpecialPowerModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3AddToLiftSpecialPower, "RA3AddToLiftSpecialPower", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3AddToLiftSpecialPower, "RA3AddToLiftSpecialPower")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3AddToLiftSpecialPower, RA3AddToLiftSpecialPowerModuleData)
 
 public:
@@ -110,7 +109,7 @@ public:
 
 class RA3FlingStoredSpecialPower : public SpecialPowerModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3FlingStoredSpecialPower, "RA3FlingStoredSpecialPower", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3FlingStoredSpecialPower, "RA3FlingStoredSpecialPower")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3FlingStoredSpecialPower, RA3FlingStoredSpecialPowerModuleData)
 
 public:
@@ -148,7 +147,7 @@ public:
 
 class RA3LureObjectsUpdate : public UpdateModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3LureObjectsUpdate, "RA3LureObjectsUpdate", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3LureObjectsUpdate, "RA3LureObjectsUpdate")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3LureObjectsUpdate, RA3LureObjectsUpdateModuleData)
 
 public:
@@ -191,7 +190,7 @@ public:
 
 class RA3AddToLureSpecialPower : public SpecialPowerModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3AddToLureSpecialPower, "RA3AddToLureSpecialPower", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3AddToLureSpecialPower, "RA3AddToLureSpecialPower")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3AddToLureSpecialPower, RA3AddToLureSpecialPowerModuleData)
 
 public:
@@ -229,7 +228,7 @@ public:
 
 class RA3ReactionFXOnDamage : public DamageModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3ReactionFXOnDamage, "RA3ReactionFXOnDamage", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3ReactionFXOnDamage, "RA3ReactionFXOnDamage")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3ReactionFXOnDamage, RA3ReactionFXOnDamageModuleData)
 
 public:
@@ -264,7 +263,7 @@ public:
 
 class RA3GateOpenAndCloseBehavior : public UpdateModule, public CollideModuleInterface
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3GateOpenAndCloseBehavior, "RA3GateOpenAndCloseBehavior", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3GateOpenAndCloseBehavior, "RA3GateOpenAndCloseBehavior")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3GateOpenAndCloseBehavior, RA3GateOpenAndCloseBehaviorModuleData)
 
 public:
@@ -332,7 +331,7 @@ public:
 
 class RA3DynamicsCollideBehavior : public CollideModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3DynamicsCollideBehavior, "RA3DynamicsCollideBehavior", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3DynamicsCollideBehavior, "RA3DynamicsCollideBehavior")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3DynamicsCollideBehavior, RA3DynamicsCollideBehaviorModuleData)
 
 public:
@@ -374,7 +373,7 @@ public:
 
 class RA3AttributeCrateCollide : public CrateCollide
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3AttributeCrateCollide, "RA3AttributeCrateCollide", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3AttributeCrateCollide, "RA3AttributeCrateCollide")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3AttributeCrateCollide, RA3AttributeCrateCollideModuleData)
 
 public:
@@ -406,7 +405,7 @@ public:
 
 class RA3SpawnCrateUpdate : public UpdateModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3SpawnCrateUpdate, "RA3SpawnCrateUpdate", 16, 16)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3SpawnCrateUpdate, "RA3SpawnCrateUpdate")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3SpawnCrateUpdate, RA3SpawnCrateUpdateModuleData)
 
 public:
@@ -436,7 +435,7 @@ public:
 
 class RA3DistributeEnergyBehavior : public CreateModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3DistributeEnergyBehavior, "RA3DistributeEnergyBehavior", 16, 16)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3DistributeEnergyBehavior, "RA3DistributeEnergyBehavior")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3DistributeEnergyBehavior, RA3DistributeEnergyBehaviorModuleData)
 
 public:
@@ -464,7 +463,7 @@ public:
 
 class RA3EnergyDisablingBehavior : public CreateModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3EnergyDisablingBehavior, "RA3EnergyDisablingBehavior", 16, 16)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3EnergyDisablingBehavior, "RA3EnergyDisablingBehavior")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3EnergyDisablingBehavior, RA3EnergyDisablingBehaviorModuleData)
 
 public:
@@ -494,7 +493,7 @@ public:
 
 class RA3SelectiveVisibilityBehavior : public UpdateModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3SelectiveVisibilityBehavior, "RA3SelectiveVisibilityBehavior", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3SelectiveVisibilityBehavior, "RA3SelectiveVisibilityBehavior")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3SelectiveVisibilityBehavior, RA3SelectiveVisibilityBehaviorModuleData)
 
 public:
@@ -516,7 +515,7 @@ public:
 
 class RA3UnitVisionBehavior : public UpdateModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3UnitVisionBehavior, "RA3UnitVisionBehavior", 16, 16)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3UnitVisionBehavior, "RA3UnitVisionBehavior")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3UnitVisionBehavior, RA3UnitVisionBehaviorModuleData)
 
 public:
@@ -540,7 +539,7 @@ public:
 
 class RA3AudioLoopUpgrade : public UpgradeModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3AudioLoopUpgrade, "RA3AudioLoopUpgrade", 32, 32)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3AudioLoopUpgrade, "RA3AudioLoopUpgrade")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3AudioLoopUpgrade, RA3AudioLoopUpgradeModuleData)
 
 public:
@@ -571,7 +570,7 @@ public:
 
 class RA3ActivatePowerOnCreate : public CreateModule
 {
-	MEMORY_POOL_GLUE_WITH_EXPLICIT_CREATE(RA3ActivatePowerOnCreate, "RA3ActivatePowerOnCreate", 16, 16)
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3ActivatePowerOnCreate, "RA3ActivatePowerOnCreate")
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA(RA3ActivatePowerOnCreate, RA3ActivatePowerOnCreateModuleData)
 
 public:

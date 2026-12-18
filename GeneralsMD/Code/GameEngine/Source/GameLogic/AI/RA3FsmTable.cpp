@@ -7376,7 +7376,7 @@ public:
 		Object *goal = getMachineGoalObject();
 		if ( goal == nullptr )
 			return STATE_FAILURE;
-		if ( ContainModuleInterface *contain = goal->getContain() )
+		if ( ContainModuleInterface *contain = goal->getContainFor( obj, TRUE ) )
 		{
 			contain->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
 			m_entryToClear = goal->getID();
@@ -7400,7 +7400,7 @@ public:
 		// (ra3NearFootprint above); else the failure as before
 		if ( r == STATE_FAILURE )
 			if ( Object *goal = getMachineGoalObject() )
-				if ( ContainModuleInterface *contain = goal->getContain() )
+				if ( ContainModuleInterface *contain = goal->getContainFor( getMachineOwner() ) )
 				{
 					Object *obj = getMachineOwner();
 					if ( contain->ra3CanAlwaysEnter( obj ) && ra3NearFootprint( obj, goal ) )
@@ -7426,7 +7426,7 @@ public:
 		}
 		if ( m_entryToClear != INVALID_ID && !in54() )	// (S-C1) as the ignored object
 			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
-				if ( ContainModuleInterface *contain = goal->getContain() )
+				if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
 					contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
 		m_entryToClear = INVALID_ID;
 	}
@@ -7471,7 +7471,7 @@ public:
 			return STATE_SUCCESS;
 		// OpenCNC (rules 4, E216 12-08 (phase B 12-09), 9-3 SLAUGHTER; STAND-IN) one a Red Alert 3 SlaughterHordeContain takes (ra3CanAlwaysEnter: under its
 		// gate only) is taken where its move ended by the building (ra3NearFootprint above)
-		if ( ContainModuleInterface *contain = goal->getContain() )
+		if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
 			if ( contain->ra3CanAlwaysEnter( obj ) && ra3NearFootprint( obj, goal ) )
 			{
 				contain->addToContain( obj );
@@ -7483,7 +7483,7 @@ public:
 		const Real radius = goal->getGeometryInfo().getGeomType() == GEOMETRY_BOX ? goal->getGeometryInfo().getMinorRadius()
 			: goal->getGeometryInfo().getMajorRadius();
 		if ( dx * dx + dy * dy < radius * radius )
-			if ( ContainModuleInterface *contain = goal->getContain() )
+			if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
 			{
 				contain->addToContain( obj );
 				if ( obj->getContainedBy() == goal )
@@ -7517,7 +7517,7 @@ public:
 		m_entryToClear = INVALID_ID;
 		m_exited = FALSE;
 		Object *goal = getMachineGoalObject();
-		ContainModuleInterface *contain = goal ? goal->getContain() : nullptr;
+		ContainModuleInterface *contain = goal ? goal->findContainingModule( getMachineOwner() ) : nullptr;
 		if ( contain == nullptr )
 			return STATE_FAILURE;
 		// (rules 4, S-B3 B3-2 = SM-04 W-3a step 3; r35 R35-03 (1), E1: forget35.c 54-134, 802450 calls 6D94B0 at once with a
@@ -7543,7 +7543,8 @@ public:
 		const AIUpdateInterface *goalAI = goal->getAI();
 		if ( goalAI && goalAI->getAiFreeToExit( obj ) == WAIT_TO_EXIT )
 			return STATE_CONTINUE;
-		ExitInterface *door = goal->getContain() ? goal->getContain()->getContainExitInterface() : nullptr;
+		ContainModuleInterface *goalContain = goal->findContainingModule( obj );
+		ExitInterface *door = goalContain ? goalContain->getContainExitInterface() : nullptr;
 		if ( door == nullptr )
 			return STATE_FAILURE;
 #if !RETAIL_COMPATIBLE_CRC
@@ -7571,7 +7572,7 @@ public:
 		if ( m_entryToClear != INVALID_ID )
 		{
 			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
-				if ( ContainModuleInterface *contain = goal->getContain() )
+				if ( ContainModuleInterface *contain = goal->findContainingModule( obj ) )
 					contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
 			const Object *goal = getMachineGoalObject();
 			if ( goal && goal->getID() == m_entryToClear )

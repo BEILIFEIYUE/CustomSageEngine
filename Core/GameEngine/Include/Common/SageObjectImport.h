@@ -135,6 +135,472 @@ struct ImportOptions
 	/// prepareMap imports the map's objects and the later ones, not when the powers' objects are imported): an update module more only
 	/// then (the rising balloon's RA3FlungUpdate: it changes the order of the updates due in a frame, GameLogic's heap)
 	bool ra3Rules4 = false;
+	/// OpenCNC (SAGE 2.0 binary direct bind): populate Upgrade / SpecialPower / Armor / Locomotor descriptors in
+	/// ImportResult instead of formatting INI text blocks, so SageBinaryBinder binds TokenObject fields straight into
+	/// the engine template stores (false: legacy INI text output for stream_test or GGC_SAGE_INI_IMPORT_OLD=1)
+	bool directBinaryTemplates = false;
+};
+
+struct BinaryDependencyData
+{
+	std::vector<std::string> forbiddenUpgrades;
+	std::vector<std::string> forbiddenConditions;
+	std::vector<std::string> requiredConditionsAny;
+	std::vector<std::string> requiredStatusAny;
+};
+
+struct BinaryUpgradeItem
+{
+	std::string name;
+	uint32_t id = 0;
+	const Asset *asset = nullptr;
+	std::vector<std::string> requiredObjects;
+	std::vector<std::string> neededUpgrades;
+	BinaryDependencyData dep;
+	bool depNeedsItself = false;
+};
+
+struct BinarySpecialPowerItem
+{
+	std::string name;
+	uint32_t id = 0;
+	const Asset *asset = nullptr;
+	std::string requiredScience;
+	std::vector<std::string> forbiddenSciences;
+	std::vector<std::string> requiredObjects;
+	BinaryDependencyData dep;
+	std::vector<std::string> depNeededUpgrades;
+	std::vector<std::string> depRequiredObjects;
+	std::string depObjectFilter;
+	std::string objectFilter;
+	std::string forbiddenObjectFilter;
+	std::vector<std::string> disallowedTargetModelStates;
+};
+
+struct BinaryArmorItem
+{
+	std::string name;
+	const Asset *asset = nullptr;
+};
+
+struct BinaryLocomotorItem
+{
+	std::string name;
+	const Asset *asset = nullptr;
+	float speed = 0.0f;
+	float gravityMult = 1.0f;
+	bool squad = false;
+	std::string waterTransitionFxName;
+};
+
+struct BinaryFXListItem
+{
+	std::string name;
+	uint32_t fxListId = 0;
+	bool playEvenIfShrouded = false;
+};
+
+struct BinaryCommandButtonItem
+{
+	enum Kind
+	{
+		CMD_OBJECT_UPGRADE,
+		CMD_PLAYER_UPGRADE,
+		CMD_UNIT_BUILD,
+		CMD_DOZER_CONSTRUCT
+	};
+	std::string name;
+	Kind kind = CMD_UNIT_BUILD;
+	std::string targetName;
+};
+
+struct BinaryCommandSetItem
+{
+	std::string name;
+	std::vector<std::pair<int, std::string> > slots;
+};
+
+struct BinaryOCLAttackNugget
+{
+	int numberOfShots = 1;
+	int weaponSlot = 0;
+	float deliveryDecalRadius = 0.0f;
+};
+
+struct BinaryOCLStrafeNugget
+{
+	std::string objectName;
+	int count = 1;
+	float height = 0.0f;
+	float distanceFromTarget = 0.0f;
+	bool hasInterOffset = false;
+	float interX = 0.0f, interY = 0.0f, interZ = 0.0f;
+	bool hasIntraOffset = false;
+	float intraX = 0.0f, intraY = 0.0f, intraZ = 0.0f;
+	bool maintainOffsetToTarget = true;
+};
+
+struct BinaryOCLParabolicNugget
+{
+	std::string objectName;
+	uint32_t initialDelayMs = 0;
+	uint32_t approachTimeMs = 0;
+	float ra3InitialDelaySeconds = 0.0f;
+	float ra3ApproachSeconds = 0.0f;
+	float ra3ApproachRoll = 0.0f;
+	float ra3LeaveRoll = 0.0f;
+	float startDistance = 0.0f;
+	float endDistance = 0.0f;
+	float cruiseHeight = 0.0f;
+	float attackHeight = 0.0f;
+	bool hasOffset = false;
+	float offsetX = 0.0f, offsetY = 0.0f, offsetZ = 0.0f;
+	bool trackTarget = false;
+};
+
+struct BinaryOCLFlingNugget
+{
+	std::string objectName;
+	int count = 1;
+	bool hasOffset = false;
+	float offsetX = 0.0f, offsetY = 0.0f, offsetZ = 0.0f;
+	float distanceMin = 0.0f, distanceMax = 0.0f;
+	float angleMin = 0.0f, angleMax = 0.0f;
+	bool hasLandDistance = false;
+	float landMin = 0.0f, landMax = 0.0f;
+	bool ra3UsePrimaryForOffsets = false;
+	float speed = 1.0f;
+	float height = 0.0f;
+	bool hasInitialDelay = false;
+	uint32_t initialDelayMs = 0;
+};
+
+struct BinaryOCLCreateObjectNugget
+{
+	std::vector<std::string> objectNames;
+	std::string putInContainer;
+	std::string ra3CreateFX;
+	int count = 1;
+	bool hasOffset = false;
+	float offsetX = 0.0f, offsetY = 0.0f, offsetZ = 0.0f;
+	uint32_t dispositionMask = 0x1u;
+	bool ra3UseWaterSurface = false;
+	bool hasLifetime = false;
+	uint32_t minLifetimeMs = 0, maxLifetimeMs = 0;
+	bool hasInvulnerableTime = false;
+	uint32_t invulnerableTimeMs = 0;
+	bool hasHealth = false;
+	float minHealthFraction = 1.0f, maxHealthFraction = 1.0f;
+	bool skipIfSignificantlyAirborne = false;
+	bool containInsideSourceObject = false;
+	bool requiresLivePlayer = false;
+	bool cc3ScaleTiberiumField = false;
+	bool ra3StrafeMove = false;
+	float ra3FallSpeed = 0.0f;
+	bool ra3IssueMove = false;
+	bool ra3OrdersR4Only = false;
+	bool ra3CreateAtTarget = false;
+	bool ra3MoveToGround = false;
+	bool ra3OrientToMoveDest = false;
+	bool ra3MoveTargetUsesOffset = false;
+	bool ra3MoveEvacuate = false;
+	std::string ra3FireSpecialPower;
+	bool ra3ReflectToSource = false;
+	bool hasStartBusy = false;
+	uint32_t ra3StartBusyMs = 0;
+	bool ra3DisabledWhileBusy = false;
+	std::string ra3TempCondition;
+	uint32_t ra3TempConditionMs = 0;
+	bool ra3CopyUpgrades = false;
+	std::string ra3StatusFromParent;
+	bool ra3OrientToPrimary = false;
+	bool ra3OrientToSecondary = false;
+	bool hasOrientOffset = false;
+	float ra3OrientOffsetDeg = 0.0f;
+	bool ra3OffsetLocal = false;
+	bool orientInForceDirection = false;
+	bool okToChangeModelColor = false;
+	bool ra3InheritScriptingName = false;
+	bool ra3DoNotTreatAsStructure = false;
+	bool ra3CreatorsHealthAsBase = false;
+	bool ra3CreatorsHealthPercent = false;
+	bool ra3DoNotCopyScale = false;
+	bool spreadFormation = false;
+	float minDistanceAFormation = 0.0f, minDistanceBFormation = 0.0f, maxDistanceFormation = 0.0f;
+	bool fadeIn = false, fadeOut = false;
+	bool hasFadeTime = false;
+	uint32_t fadeTimeMs = 0;
+	std::string fadeSound;
+	std::vector<std::string> ra3StartingConditions;
+	std::string ra3DestinationPlayer;
+	std::string ra3WaypointSpawn;
+	bool hasJustBuiltTime = false;
+	uint32_t ra3JustBuiltMs = 0;
+	int ra3VeterancyLevel = 0;
+	bool ra3UseUpgradedLocomotor = false;
+	float ra3VelocityScale = 1.0f;
+	bool hasHordeDensity = false;
+	float ra3MinHordeDensity = 1.0f, ra3MaxHordeDensity = 1.0f;
+	bool ra3ClampToGround = false;
+	std::vector<std::string> ra3RequiredUpgrades;
+	std::vector<std::string> ra3ForbiddenUpgrades;
+	float ra3DispositionIntensity = 0.0f;
+	bool ra3PreserveLayer = false;
+	bool ra3NoProducer = false;
+	bool hasMinForceYaw = false;
+	float ra3MinForceYawDeg = 0.0f;
+	bool hasMaxForceYaw = false;
+	float ra3MaxForceYawDeg = 0.0f;
+	int ra3AngleMode = 0;
+	bool hasDispositionAngle = false;
+	float ra3DispositionAngleDeg = 0.0f;
+	bool hasRandomForce = false;
+	float minForceMagnitude = 0.0f, maxForceMagnitude = 0.0f;
+	float minForcePitchDeg = 0.0f, maxForcePitchDeg = 0.0f;
+};
+
+struct BinaryOCLItem
+{
+	std::string name;
+	bool chooseOne = false;
+	std::vector<std::string> fireWeapons;
+	std::vector<BinaryOCLAttackNugget> attacks;
+	std::vector<BinaryOCLStrafeNugget> strafes;
+	std::vector<BinaryOCLParabolicNugget> parabolics;
+	std::vector<BinaryOCLFlingNugget> flings;
+	std::vector<BinaryOCLCreateObjectNugget> creates;
+};
+
+struct BinaryWeaponDamageScalarSpec
+{
+	float scalarFraction = 1.0f;
+	bool hasRaw = false;
+	float ra3Raw = -1.0f;
+	std::string filter;
+};
+
+struct BinaryWeaponNuggetCheckSpec
+{
+	enum Kind
+	{
+		KIND_ATTACK = 0,
+		KIND_DAMAGE = 1,
+		KIND_PROJECTILE = 2,
+		KIND_CONTAINED = 3,
+		KIND_ALWAYS = 4,
+		KIND_NOT_ATTACK = 5
+	};
+	Kind kind = KIND_ATTACK;
+	std::vector<std::string> upgradeNames;
+	std::string filter;
+	float amount = 0.0f;
+	std::string damageType;
+	std::vector<std::pair<float, std::string> > scalars;
+	std::string warheadName;
+	std::string insideFilter;
+};
+
+struct BinaryWeaponEffectSpec
+{
+	enum Type
+	{
+		EFF_DAMAGE,
+		EFF_LINEDAMAGE,
+		EFF_WARHEAD,
+		EFF_SUPPRESSION,
+		EFF_SPECIALPOWER,
+		EFF_FX,
+		EFF_INFORMTARGET,
+		EFF_LASER,
+		EFF_STREAM,
+		EFF_SLAVESATTACK,
+		EFF_DELAYED,
+		EFF_UPGRADED,
+		EFF_OCL,
+		EFF_FIREONOBJECTS,
+		EFF_DOT,
+		EFF_ATTRIBUTEMODIFIER,
+		EFF_SHOCK,
+		EFF_PARALYZE,
+		EFF_ATTACH,
+		EFF_SECONDARYDAMAGE,
+		EFF_DAMAGECONTAINED,
+		EFF_LIFTOBJECT,
+		EFF_GRAPPLINGHOOK,
+		EFF_ACTIVATESWEEP
+	};
+	Type type = EFF_DAMAGE;
+	std::vector<std::string> ra3ForbiddenUpgrades;
+	bool ra3ForbiddenLeechHeld = false;
+	int ra3Switch = 0;
+	bool ra3SwitchNew = false;
+
+	float amount = 0.0f;
+	float radius = 0.0f;
+	float minRadius = 0.0f;
+	float taperOff = -1.0f;
+	float shockTaperOff = 0.0f;
+	bool hasArc = false;
+	float arcDeg = 360.0f;
+	bool arcInverted = false;
+	std::string damageType;
+	std::string deathType;
+	bool hasDamageFXType = false;
+	int damageFXType = -1;
+	std::string filter;
+	std::string secondFilter;
+	bool hasTestType = false;
+	int testType = 4;
+	bool hasMaxHeight = false;
+	float maxHeight = -1.0f;
+	bool hasMaxHeightAboveTerrain = false;
+	float maxHeightAboveTerrain = -1.0f;
+	bool hasMaxHealthPercent = false;
+	float maxHealthFraction = 0.0f;
+	bool hasHealShooter = false;
+	float healShooterFraction = 0.0f;
+	bool ra3LeechCrush = false;
+	float ra3HealMaxHealthFraction = 0.0f;
+	bool notifyOnKill = false;
+	bool killShooter = false;
+	bool radiusAffectsBridges = false;
+	bool forceFXPosition = false;
+	float width = 0.0f;
+	bool dynamic = false;
+	float overShoot = 0.0f;
+	float offsetAngleDeg = 0.0f;
+	float leadIn = 0.0f;
+	float leadOut = 0.0f;
+	std::vector<BinaryWeaponDamageScalarSpec> scalars;
+	std::string targetName;
+	std::string secondName;
+	std::vector<std::string> upgradeNames;
+	int maxUnits = 100;
+	uint32_t durationMs = 0;
+	bool hasDuration = false;
+	uint32_t intervalMs = 1000;
+	float suppressionDurationSec = 0.0f;
+	int ra3Frames1 = -1;
+	int ra3Frames2 = -1;
+	bool circle = false;
+	float zMult = 1.0f;
+	bool skipStunned = false;
+	bool atTarget = false;
+	bool attackVictim = false;
+	bool returnToSource = false;
+	bool primaryIsVictim = false;
+	bool attachToPrimary = false;
+	bool ownedBySecondary = false;
+	bool reflectToSource = false;
+	std::string paralyzeType = "NONE";
+	std::string removeParalyzeType = "NONE";
+	bool onlyAffectOwner = false;
+	float minFudge = 0.85f;
+	float maxFudge = 1.15f;
+	bool aliveOnly = true;
+	bool removeIfHealed = false;
+	bool ra3NuggetPower = false;
+	int beamId = 0;
+	bool onlyIfInactive = false;
+};
+
+struct BinaryWeaponItem
+{
+	struct ProjectileEntry
+	{
+		std::string name;
+		float x = 0.0f;
+		float y = 0.0f;
+	};
+	struct VetProjectileEntry
+	{
+		int index = 0;
+		int level = 0;
+		std::string name;
+	};
+	std::string name;
+	bool isSyntheticSubWeapon = false;
+	float primaryDamage = 0.0f;
+	float primaryDamageRadius = 0.0f;
+	float attackRange = 0.0f;
+	float minimumAttackRange = 0.0f;
+	bool hasAimDelta = false;
+	float acceptableAimDeltaDeg = 0.0f;
+	bool hasDamageAndDeathType = false;
+	std::string damageType;
+	std::string deathType;
+	float weaponSpeed = 99999.0f;
+	bool scaleWeaponSpeed = false;
+	float minWeaponSpeed = 99999.0f;
+	std::string projectileObject;
+	std::vector<ProjectileEntry> ra3Projectiles;
+	std::vector<VetProjectileEntry> ra3VetProjectiles;
+	bool projectilesCollideNone = false;
+	uint32_t radiusDamageAffectsMask = 0x04u;
+	bool hasAntiMask = false;
+	uint32_t antiMask = 0;
+	uint32_t forbiddenAntiMask = 0;
+
+	bool ra3MeleeWeapon = false;
+	bool ra3CanFireWhileMoving = false;
+	bool hasRA3ReAcquireDetail = false;
+	int ra3ReAcquireDetail = 1;
+	bool damageDealtAtSelfPosition = false;
+	bool ra3ProjectileSelf = false;
+	bool ra3ScaleRangeByAmmo = false;
+	bool ra3HitStoredTarget = false;
+	std::string ra3HitStoredFilter;
+	float scatterRadius = 0.0f;
+	bool ra3ScatterIndependently = false;
+	bool ra3FromUprising = false;
+	bool ra3ScatterAlways = false;
+	bool ra3ProjectileSelfUsesPathfinder = false;
+	bool ra3UpdateBarrelConditions = false;
+	std::string ra3PreAttackWeapon;
+	std::vector<std::string> ra3IncompatibleModifiers;
+	bool hasRA3HitPercentage = false;
+	float ra3HitPercentageFraction = 1.0f;
+	bool ra3IgnoresContactPoints = false;
+	std::vector<std::pair<float, std::string> > scatterRadiusVsType;
+	uint32_t ra3FiringDurationMs = 0;
+	uint32_t delayBetweenShotsMinMs = 0;
+	uint32_t delayBetweenShotsMaxMs = 0;
+	int clipSize = 0;
+	uint32_t clipReloadMinMs = 0;
+	uint32_t clipReloadMaxMs = 0;
+	int autoReloadsClip = 0;
+	bool hasRA3Times = false;
+	int ra3Times[4][2] = {};
+	uint32_t preAttackDelayMs = 0;
+	int preAttackType = 0;
+	int ra3PreAttackPer = 0;
+	bool ra3FinishAttackOnceStarted = false;
+	bool ra3AttackNeedsLineOfSight = false;
+	bool ra3LineOfSightFlag = false;
+	bool ra3IgnoreWallRelationship = false;
+	bool ra3HoldDuringReload = false;
+	bool ra3ForceEmptyEntireClip = false;
+	bool ra3ReloadWhenAttackStops = false;
+	bool ra3NotAttractedByMagnets = false;
+	bool ra3SyncAmmoOnActivate = false;
+	bool ra3CapableOfFollowingWaypoints = false;
+	bool ra3ChaseWeapon = false;
+	bool ra3InstantLoadClip = false;
+	float ra3RangeBonusMinHeight = 0.0f;
+	float ra3RangeBonus = 0.0f;
+	float ra3RangeBonusPerFoot = 0.0f;
+	float ra3RestrictedHeightRange = 0.0f;
+	bool ra3UseCenterForRangeCheck = false;
+	bool ra3ContactWeapon = false;
+	std::string fireSound;
+	std::string ra3FireSoundPerClip;
+	std::string ra3FiringLoopSound;
+	bool ra3FiringLoopSoundStopsOnReload = false;
+	std::string fireFX;
+	bool ra3NuggetsGiven = false;
+
+	std::vector<BinaryWeaponEffectSpec> effects;
+	std::vector<BinaryWeaponNuggetCheckSpec> nuggetChecks;
 };
 
 struct ImportResult
@@ -150,6 +616,15 @@ struct ImportResult
 	std::string upgradeIni;         ///< "Upgrade ..." blocks: the upgrades its modules wait for (R5.7)
 	std::string specialPowerIni;    ///< "SpecialPower ..." blocks: its abilities' templates (R5.9)
 	std::string commandIni;         ///< "CommandButton ..." and "CommandSet ..." blocks (R6.3), after the objects they name
+	std::vector<BinaryUpgradeItem> binaryUpgrades;
+	std::vector<BinarySpecialPowerItem> binarySpecialPowers;
+	std::vector<BinaryArmorItem> binaryArmors;
+	std::vector<BinaryLocomotorItem> binaryLocomotors;
+	std::vector<BinaryFXListItem> binaryFXLists;
+	std::vector<BinaryCommandButtonItem> binaryCommandButtons;
+	std::vector<BinaryCommandSetItem> binaryCommandSets;
+	std::vector<BinaryOCLItem> binaryOCLs;
+	std::vector<BinaryWeaponItem> binaryWeapons;
 	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
 	/// (R11.1) whose they are: from this index of skipped on, the items are this engine template's (the object's own,
 	/// a projectile's or a made object's, imported with it); before the first, the object's
@@ -177,6 +652,8 @@ bool importWeapon(const Asset &weapon, const ImportOptions &options, std::set<st
 std::string unitFacts(const Asset &gameObject, const ImportOptions &options, std::vector<const Asset *> &armors);
 /// an armor template as one JSON object: the scalar for each damage type, default, front / side / rear
 std::string armorFacts(const Asset &armor);
+/// maps a current-game SAGE DamageType integer to the engine DamageType token; sets *outIsStandIn when mapped via stand-in
+const char *mapEngineDamageType(int sageDamageType, bool *outIsStandIn = nullptr);
 
 /// (1.1) a GameObject's side, build cost and whether it is a building, read as unitFacts reads them (a scenario's
 /// lineup: every unit or building of a side). 3.1a: Tiberian Twilight's (and Red Alert 3's) side is a PlayerTemplate

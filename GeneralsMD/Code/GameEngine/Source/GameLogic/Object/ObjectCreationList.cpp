@@ -74,6 +74,7 @@
 
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (E128 12-01, the OCL package 1)
+#include "Common/SageBinaryBinder.h"
 #include "Common/SpecialPower.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -151,6 +152,7 @@ Object* ObjectCreationNugget::create( const Object *primaryObj, const Coord3D *p
 //-------------------------------------------------------------------------------------------------
 class FireWeaponNugget : public ObjectCreationNugget
 {
+	friend class ObjectCreationListStore;
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(FireWeaponNugget, "FireWeaponNugget")
 public:
 	virtual Int ra3OrderKind() const override { return 1; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
@@ -199,6 +201,7 @@ EMPTY_DTOR(FireWeaponNugget)
 //-------------------------------------------------------------------------------------------------
 class AttackNugget : public ObjectCreationNugget
 {
+	friend class ObjectCreationListStore;
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(AttackNugget, "AttackNugget")
 public:
 	virtual Int ra3OrderKind() const override { return 2; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
@@ -742,6 +745,7 @@ EMPTY_DTOR(ApplyRandomForceNugget)
 // a logic frame (its RA3FlungUpdate), where it dies.
 class RA3FlingObjectNugget : public ObjectCreationNugget
 {
+	friend class ObjectCreationListStore;
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3FlingObjectNugget, "RA3FlingObjectNugget")
 public:
 	virtual Int ra3OrderKind() const override { return 3; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
@@ -897,6 +901,7 @@ EMPTY_DTOR(RA3FlingObjectNugget)
 // start, Natasha) to the target. TrackTarget: at the object the power was used on (Natasha's bombing run).
 class RA3ParabolicCurveNugget : public ObjectCreationNugget
 {
+	friend class ObjectCreationListStore;
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3ParabolicCurveNugget, "RA3ParabolicCurveNugget")
 public:
 	virtual Int ra3OrderKind() const override { return 5; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
@@ -1046,6 +1051,7 @@ EMPTY_DTOR(RA3ParabolicCurveNugget)
 // makes them to the target. Each goes for its own point (MaintainOffsetToTarget) with its RA3StrafeAreaUpdate.
 class RA3StrafeAreaSquadNugget : public ObjectCreationNugget
 {
+	friend class ObjectCreationListStore;
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3StrafeAreaSquadNugget, "RA3StrafeAreaSquadNugget")
 public:
 	virtual Int ra3OrderKind() const override { return 4; }	///< OpenCNC (rules 4, E128 12-01, OC-8)
@@ -1248,6 +1254,7 @@ static void parseFrictionPerSec( INI* ini, void * /*instance*/, void *store, con
 //-------------------------------------------------------------------------------------------------
 class GenericObjectCreationNugget : public ObjectCreationNugget
 {
+	friend class ObjectCreationListStore;
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(GenericObjectCreationNugget, "GenericObjectCreationNugget")
 public:
 
@@ -2648,6 +2655,281 @@ void ObjectCreationListStore::ra3LaterObjects( std::vector<AsciiString> &out ) c
 	ObjectCreationList& ocl = TheObjectCreationListStore->m_ocls[key];
 	ocl.clear();
 	ini->initFromINI(&ocl, TheObjectCreationListFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+void ObjectCreationListStore::bindFromSageBinary(const Sage::BinaryOCLItem &item)
+{
+	NameKeyType key = TheNameKeyGenerator->nameToKey(item.name.c_str());
+	ObjectCreationList &ocl = m_ocls[key];
+	ocl.clear();
+	ocl.m_ra3ChooseOne = item.chooseOne ? TRUE : FALSE;
+
+	for (const std::string &wn : item.fireWeapons)
+	{
+		FireWeaponNugget *nugget = newInstance(FireWeaponNugget);
+		nugget->m_weapon = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(AsciiString(wn.c_str())) : nullptr;
+		ocl.addObjectCreationNugget(nugget);
+	}
+
+	for (const Sage::BinaryOCLAttackNugget &an : item.attacks)
+	{
+		AttackNugget *nugget = newInstance(AttackNugget);
+		nugget->m_numberOfShots = an.numberOfShots;
+		if (an.weaponSlot >= 0 && an.weaponSlot < 9)
+			nugget->m_weaponSlot = (WeaponSlotType)an.weaponSlot;
+		if (an.deliveryDecalRadius > 0.0f)
+			nugget->m_deliveryDecalRadius = SageBinaryBinder::iniQuantizeNum(an.deliveryDecalRadius);
+		ocl.addObjectCreationNugget(nugget);
+	}
+
+	for (const Sage::BinaryOCLStrafeNugget &sn : item.strafes)
+	{
+		RA3StrafeAreaSquadNugget *nugget = newInstance(RA3StrafeAreaSquadNugget);
+		nugget->m_objectName.set(sn.objectName.c_str());
+		nugget->m_count = sn.count;
+		nugget->m_height = SageBinaryBinder::iniQuantizeNum(sn.height);
+		nugget->m_distance = SageBinaryBinder::iniQuantizeNum(sn.distanceFromTarget);
+		if (sn.hasInterOffset)
+		{
+			nugget->m_interOffset.x = SageBinaryBinder::iniQuantizeNum(sn.interX);
+			nugget->m_interOffset.y = SageBinaryBinder::iniQuantizeNum(sn.interY);
+			nugget->m_interOffset.z = SageBinaryBinder::iniQuantizeNum(sn.interZ);
+		}
+		if (sn.hasIntraOffset)
+		{
+			nugget->m_intraOffset.x = SageBinaryBinder::iniQuantizeNum(sn.intraX);
+			nugget->m_intraOffset.y = SageBinaryBinder::iniQuantizeNum(sn.intraY);
+			nugget->m_intraOffset.z = SageBinaryBinder::iniQuantizeNum(sn.intraZ);
+		}
+		nugget->m_maintainOffset = sn.maintainOffsetToTarget ? TRUE : FALSE;
+		ocl.addObjectCreationNugget(nugget);
+	}
+
+	for (const Sage::BinaryOCLParabolicNugget &pn : item.parabolics)
+	{
+		RA3ParabolicCurveNugget *nugget = newInstance(RA3ParabolicCurveNugget);
+		nugget->m_objectName.set(pn.objectName.c_str());
+		nugget->m_initialDelay = SageBinaryBinder::msToFramesDuration(pn.initialDelayMs);
+		nugget->m_approachTime = SageBinaryBinder::msToFramesDuration(pn.approachTimeMs);
+		nugget->m_ra3InitialDelay = pn.ra3InitialDelaySeconds;
+		nugget->m_ra3ApproachTime = pn.ra3ApproachSeconds;
+		nugget->m_ra3ApproachRoll = pn.ra3ApproachRoll;
+		nugget->m_ra3LeaveRoll = pn.ra3LeaveRoll;
+		nugget->m_startDistance = SageBinaryBinder::iniQuantizeNum(pn.startDistance);
+		nugget->m_endDistance = SageBinaryBinder::iniQuantizeNum(pn.endDistance);
+		nugget->m_cruiseHeight = SageBinaryBinder::iniQuantizeNum(pn.cruiseHeight);
+		nugget->m_attackHeight = SageBinaryBinder::iniQuantizeNum(pn.attackHeight);
+		if (pn.hasOffset)
+		{
+			nugget->m_offset.x = SageBinaryBinder::iniQuantizeNum(pn.offsetX);
+			nugget->m_offset.y = SageBinaryBinder::iniQuantizeNum(pn.offsetY);
+			nugget->m_offset.z = SageBinaryBinder::iniQuantizeNum(pn.offsetZ);
+		}
+		nugget->m_trackTarget = pn.trackTarget ? TRUE : FALSE;
+		ocl.addObjectCreationNugget(nugget);
+	}
+
+	for (const Sage::BinaryOCLFlingNugget &fn : item.flings)
+	{
+		RA3FlingObjectNugget *nugget = newInstance(RA3FlingObjectNugget);
+		nugget->m_objectName.set(fn.objectName.c_str());
+		nugget->m_count = fn.count;
+		if (fn.hasOffset)
+		{
+			nugget->m_offset.x = SageBinaryBinder::iniQuantizeNum(fn.offsetX);
+			nugget->m_offset.y = SageBinaryBinder::iniQuantizeNum(fn.offsetY);
+			nugget->m_offset.z = SageBinaryBinder::iniQuantizeNum(fn.offsetZ);
+		}
+		nugget->m_distanceMin = SageBinaryBinder::iniQuantizeNum(fn.distanceMin);
+		nugget->m_distanceMax = SageBinaryBinder::iniQuantizeNum(fn.distanceMax);
+		nugget->m_angleMin = SageBinaryBinder::iniQuantizeNum(fn.angleMin);
+		nugget->m_angleMax = SageBinaryBinder::iniQuantizeNum(fn.angleMax);
+		if (fn.hasLandDistance)
+		{
+			nugget->m_landMin = SageBinaryBinder::iniQuantizeNum(fn.landMin);
+			nugget->m_landMax = SageBinaryBinder::iniQuantizeNum(fn.landMax);
+			nugget->m_ra3HasLand = TRUE;
+		}
+		if (fn.ra3UsePrimaryForOffsets)
+			nugget->m_ra3UsePrimary = TRUE;
+		nugget->m_speed = SageBinaryBinder::iniQuantizeNum(fn.speed);
+		if (fn.height != 0.0f)
+			nugget->m_height = SageBinaryBinder::iniQuantizeNum(fn.height);
+		if (fn.hasInitialDelay)
+			nugget->m_initialDelay = SageBinaryBinder::msToFramesDuration(fn.initialDelayMs);
+		ocl.addObjectCreationNugget(nugget);
+	}
+
+	for (const Sage::BinaryOCLCreateObjectNugget &cn : item.creates)
+	{
+		GenericObjectCreationNugget *nugget = newInstance(GenericObjectCreationNugget);
+		nugget->m_nameAreObjects = true;
+		for (size_t i = 0; i < cn.objectNames.size(); )
+		{
+			if (TheGlobalData && TheGlobalData->m_preloadAssets)
+				debrisModelNamesGlobalHack.push_back(AsciiString(cn.objectNames[i].c_str()));
+			nugget->m_names.push_back(AsciiString(cn.objectNames[i].c_str()));
+#if RETAIL_COMPATIBLE_CRC
+			i += 2;
+#else
+			++i;
+#endif
+		}
+		if (!cn.putInContainer.empty())
+			nugget->m_putInContainer.set(cn.putInContainer.c_str());
+		if (!cn.ra3CreateFX.empty())
+			nugget->m_ra3CreateFX = TheFXListStore ? TheFXListStore->findFXList(cn.ra3CreateFX.c_str()) : nullptr;
+		nugget->m_debrisToGenerate = cn.count;
+		if (cn.hasOffset)
+		{
+			nugget->m_offset.x = SageBinaryBinder::iniQuantizeNum(cn.offsetX);
+			nugget->m_offset.y = SageBinaryBinder::iniQuantizeNum(cn.offsetY);
+			nugget->m_offset.z = SageBinaryBinder::iniQuantizeNum(cn.offsetZ);
+		}
+		nugget->m_disposition = (DebrisDisposition)cn.dispositionMask;
+		if (cn.ra3UseWaterSurface)
+			nugget->m_ra3UseWaterSurface = TRUE;
+		if (cn.hasLifetime)
+		{
+			nugget->m_minFrames = SageBinaryBinder::msToFramesDuration(cn.minLifetimeMs);
+			nugget->m_maxFrames = SageBinaryBinder::msToFramesDuration(cn.maxLifetimeMs);
+		}
+		if (cn.hasInvulnerableTime)
+			nugget->m_invulnerableTime = SageBinaryBinder::msToFramesDuration(cn.invulnerableTimeMs);
+		if (cn.hasHealth)
+		{
+			nugget->m_minHealth = SageBinaryBinder::percentToReal(cn.minHealthFraction);
+			nugget->m_maxHealth = SageBinaryBinder::percentToReal(cn.maxHealthFraction);
+		}
+		if (cn.skipIfSignificantlyAirborne)
+			nugget->m_skipIfSignificantlyAirborne = TRUE;
+		if (cn.containInsideSourceObject)
+			nugget->m_containInsideSourceObject = TRUE;
+		if (cn.requiresLivePlayer)
+			nugget->m_requiresLivePlayer = TRUE;
+		if (cn.cc3ScaleTiberiumField)
+			nugget->m_cc3ScaleTiberiumField = TRUE;
+		if (cn.ra3StrafeMove)
+			nugget->m_ra3StrafeMove = TRUE;
+		if (cn.ra3FallSpeed > 0.0f)
+			nugget->m_ra3FallSpeed = SageBinaryBinder::velocityToPerFrame(cn.ra3FallSpeed);
+		if (cn.ra3IssueMove)
+			nugget->m_ra3IssueMove = TRUE;
+		if (cn.ra3OrdersR4Only)
+			nugget->m_ra3OrdersR4Only = TRUE;
+		if (cn.ra3CreateAtTarget)
+			nugget->m_ra3CreateAtTarget = TRUE;
+		if (cn.ra3MoveToGround)
+			nugget->m_ra3MoveToGround = TRUE;
+		if (cn.ra3OrientToMoveDest)
+			nugget->m_ra3OrientToMoveDest = TRUE;
+		if (cn.ra3MoveTargetUsesOffset)
+			nugget->m_ra3MoveTargetUsesOffset = TRUE;
+		if (cn.ra3MoveEvacuate)
+			nugget->m_ra3MoveEvacuate = TRUE;
+		if (!cn.ra3FireSpecialPower.empty())
+			nugget->m_ra3FireSpecialPower.set(cn.ra3FireSpecialPower.c_str());
+		if (cn.ra3ReflectToSource)
+			nugget->m_ra3ReflectToSource = TRUE;
+		if (cn.hasStartBusy)
+			nugget->m_ra3StartBusyFrames = SageBinaryBinder::msToFramesDuration(cn.ra3StartBusyMs);
+		if (cn.ra3DisabledWhileBusy)
+			nugget->m_ra3DisabledWhileBusy = TRUE;
+		if (!cn.ra3TempCondition.empty())
+		{
+			nugget->m_ra3TempCondition.set(cn.ra3TempCondition.c_str());
+			nugget->m_ra3TempConditionFrames = SageBinaryBinder::msToFramesDuration(cn.ra3TempConditionMs);
+		}
+		if (cn.ra3CopyUpgrades)
+			nugget->m_ra3CopyUpgrades = TRUE;
+		if (!cn.ra3StatusFromParent.empty())
+			nugget->m_ra3StatusFromParent.set(cn.ra3StatusFromParent.c_str());
+		if (cn.ra3OrientToPrimary)
+			nugget->m_ra3OrientToPrimary = TRUE;
+		if (cn.ra3OrientToSecondary)
+			nugget->m_ra3OrientToSecondary = TRUE;
+		if (cn.hasOrientOffset)
+			nugget->m_ra3OrientOffset = SageBinaryBinder::degToRad(cn.ra3OrientOffsetDeg);
+		if (cn.ra3OffsetLocal)
+			nugget->m_ra3OffsetLocal = TRUE;
+		if (cn.orientInForceDirection)
+			nugget->m_orientInForceDirection = TRUE;
+		if (cn.okToChangeModelColor)
+			nugget->m_okToChangeModelColor = TRUE;
+		if (cn.ra3InheritScriptingName)
+			nugget->m_ra3InheritScriptingName = TRUE;
+		if (cn.ra3DoNotTreatAsStructure)
+			nugget->m_ra3DoNotTreatAsStructure = TRUE;
+		if (cn.ra3CreatorsHealthAsBase)
+			nugget->m_ra3CreatorsHealthAsBase = TRUE;
+		if (cn.ra3CreatorsHealthPercent)
+			nugget->m_ra3CreatorsHealthPercent = TRUE;
+		if (cn.ra3DoNotCopyScale)
+			nugget->m_ra3DoNotCopyScale = TRUE;
+		if (cn.spreadFormation)
+		{
+			nugget->m_spreadFormation = TRUE;
+			nugget->m_minDistanceAFormation = SageBinaryBinder::iniQuantizeNum(cn.minDistanceAFormation);
+			nugget->m_minDistanceBFormation = SageBinaryBinder::iniQuantizeNum(cn.minDistanceBFormation);
+			nugget->m_maxDistanceFormation = SageBinaryBinder::iniQuantizeNum(cn.maxDistanceFormation);
+		}
+		if (cn.fadeIn)
+			nugget->m_fadeIn = TRUE;
+		if (cn.fadeOut)
+			nugget->m_fadeOut = TRUE;
+		if (cn.hasFadeTime)
+			nugget->m_fadeFrames = SageBinaryBinder::msToFramesDuration(cn.fadeTimeMs);
+		if (!cn.fadeSound.empty())
+			nugget->m_fadeSoundName.set(cn.fadeSound.c_str());
+		for (const std::string &mc : cn.ra3StartingConditions)
+			nugget->m_ra3StartingConditions.push_back(AsciiString(mc.c_str()));
+		if (!cn.ra3DestinationPlayer.empty())
+			nugget->m_ra3DestinationPlayer.set(cn.ra3DestinationPlayer.c_str());
+		if (!cn.ra3WaypointSpawn.empty())
+			nugget->m_ra3WaypointSpawn.set(cn.ra3WaypointSpawn.c_str());
+		if (cn.hasJustBuiltTime)
+			nugget->m_ra3JustBuiltFrames = SageBinaryBinder::msToFramesDuration(cn.ra3JustBuiltMs);
+		if (cn.ra3VeterancyLevel > 0)
+			nugget->m_ra3VeterancyLevel = cn.ra3VeterancyLevel;
+		if (cn.ra3UseUpgradedLocomotor)
+			nugget->m_ra3UseUpgradedLocomotor = TRUE;
+		if (cn.ra3VelocityScale != 1.0f)
+			nugget->m_ra3VelocityScale = SageBinaryBinder::iniQuantizeNum(cn.ra3VelocityScale);
+		if (cn.hasHordeDensity)
+		{
+			nugget->m_ra3MinHordeDensity = SageBinaryBinder::iniQuantizeNum(cn.ra3MinHordeDensity);
+			nugget->m_ra3MaxHordeDensity = SageBinaryBinder::iniQuantizeNum(cn.ra3MaxHordeDensity);
+		}
+		if (cn.ra3ClampToGround)
+			nugget->m_ra3ClampToGround = TRUE;
+		for (const std::string &ru : cn.ra3RequiredUpgrades)
+			nugget->m_ra3RequiredUpgrades.push_back(AsciiString(ru.c_str()));
+		for (const std::string &fu : cn.ra3ForbiddenUpgrades)
+			nugget->m_ra3ForbiddenUpgrades.push_back(AsciiString(fu.c_str()));
+		if (cn.ra3DispositionIntensity != 0.0f)
+			nugget->m_ra3DispositionIntensity = SageBinaryBinder::iniQuantizeNum(cn.ra3DispositionIntensity);
+		if (cn.ra3PreserveLayer)
+			nugget->m_ra3PreserveLayer = TRUE;
+		if (cn.ra3NoProducer)
+			nugget->m_ra3NoProducer = TRUE;
+		if (cn.hasMinForceYaw)
+			nugget->m_ra3MinForceYaw = SageBinaryBinder::degToRad(cn.ra3MinForceYawDeg);
+		if (cn.hasMaxForceYaw)
+			nugget->m_ra3MaxForceYaw = SageBinaryBinder::degToRad(cn.ra3MaxForceYawDeg);
+		if (cn.ra3AngleMode != 0)
+			nugget->m_ra3AngleMode = cn.ra3AngleMode;
+		if (cn.hasDispositionAngle)
+			nugget->m_ra3DispositionAngle = SageBinaryBinder::degToRad(cn.ra3DispositionAngleDeg);
+		if (cn.hasRandomForce)
+		{
+			nugget->m_minMag = SageBinaryBinder::iniQuantizeNum(cn.minForceMagnitude);
+			nugget->m_maxMag = SageBinaryBinder::iniQuantizeNum(cn.maxForceMagnitude);
+			nugget->m_minPitch = SageBinaryBinder::degToRad(cn.minForcePitchDeg);
+			nugget->m_maxPitch = SageBinaryBinder::degToRad(cn.maxForcePitchDeg);
+		}
+		ocl.addObjectCreationNugget(nugget);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

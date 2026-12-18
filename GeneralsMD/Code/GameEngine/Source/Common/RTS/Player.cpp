@@ -3563,7 +3563,26 @@ void Player::removeUpgrade( const UpgradeTemplate *upgradeTemplate )
 		m_upgradesCompleted.clear( oldMask );
 
 		if( upgrade->getStatus() == UPGRADE_STATUS_COMPLETE )
+		{
 			onUpgradeRemoved();
+			if (WeaponSet::ra3NativeWeaponSlotsOn())
+			{
+				for (PlayerTeamList::iterator it = m_playerTeamPrototypes.begin(); it != m_playerTeamPrototypes.end(); ++it)
+				{
+					for (DLINK_ITERATOR<Team> iter = (*it)->iterate_TeamInstanceList(); !iter.done(); iter.advance())
+					{
+						Team *team = iter.cur();
+						if (!team)
+							continue;
+						for (DLINK_ITERATOR<Object> iterObj = team->iterate_TeamMemberList(); !iterObj.done(); iterObj.advance())
+						{
+							if (Object *obj = iterObj.cur())
+								obj->ra3RefreshNativeWeaponSet();
+						}
+					}
+				}
+			}
+		}
 
 		deleteInstance(upgrade);
 

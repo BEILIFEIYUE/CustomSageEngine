@@ -488,6 +488,8 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 	const Int slot = ws->slotOf(status);
 	if (slot >= 0)
 		obj->setRA3WeaponSetFlag((WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot), on);
+	else
+		obj->ra3RefreshNativeWeaponSet();
 	return index >= 0 || slot >= 0;
 }
 
@@ -566,6 +568,23 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, const char *status)
 		return slot >= 0 && obj->testWeaponSetFlag((WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot));
 	}
 	return isOn(obj, index);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponStatuses::isOnForWeaponSlot(const Object *obj, const char *status)
+{
+	if (!obj || !status)
+		return FALSE;
+	const RA3WeaponStatuses *ws = obj->getRA3WeaponStatuses();
+	if (!ws)
+	{
+		const Int engineBit = ObjectStatusMaskType::getSingleBitFromName(status);
+		return engineBit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)engineBit);
+	}
+	for (const AsciiString &r4 : ws->getRA3WeaponStatusesModuleData()->m_rules4Statuses)
+		if (r4.compareNoCase(status) == 0 && !abilityWeaponSetOn())
+			return FALSE;
+	return isOn(obj, status);
 }
 
 //-------------------------------------------------------------------------------------------------

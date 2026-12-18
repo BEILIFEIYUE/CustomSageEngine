@@ -87,6 +87,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, E103: a reload's status 15)
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
+#include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 
 #include <cstdio>
@@ -3283,6 +3284,229 @@ void WeaponStore::postProcessLoad()
 	}
 #endif
 
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
+{
+	const AsciiString name(item.name.c_str());
+	WeaponTemplate *weapon = findWeaponTemplatePrivate(TheNameKeyGenerator->nameToKey(name));
+	if (!weapon)
+		weapon = newWeaponTemplate(name);
+	if (!weapon)
+		return;
+
+	weapon->m_primaryDamage = SageBinaryBinder::iniQuantizeNum(item.primaryDamage);
+	weapon->m_primaryDamageRadius = SageBinaryBinder::iniQuantizeNum(item.primaryDamageRadius);
+	if (item.attackRange > 0.0f)
+		weapon->m_attackRange = SageBinaryBinder::iniQuantizeNum(item.attackRange);
+	if (item.minimumAttackRange > 0.0f)
+		weapon->m_minimumAttackRange = SageBinaryBinder::iniQuantizeNum(item.minimumAttackRange);
+	if (item.hasAimDelta)
+		weapon->m_aimDelta = SageBinaryBinder::degToRad(item.acceptableAimDeltaDeg);
+	if (item.hasDamageAndDeathType)
+	{
+		if (!item.damageType.empty())
+		{
+			const Int bit = DamageTypeFlags::getSingleBitFromName(item.damageType.c_str());
+			if (bit >= 0)
+				weapon->m_damageType = (DamageType)bit;
+		}
+		if (!item.deathType.empty())
+		{
+			for (Int i = 0; TheDeathNames[i] != nullptr; ++i)
+			{
+				if (stricmp(item.deathType.c_str(), TheDeathNames[i]) == 0)
+				{
+					weapon->m_deathType = (DeathType)i;
+					break;
+				}
+			}
+		}
+	}
+	weapon->m_weaponSpeed = SageBinaryBinder::velocityToPerFrame(item.weaponSpeed);
+	if (item.scaleWeaponSpeed)
+	{
+		weapon->m_isScaleWeaponSpeed = TRUE;
+		weapon->m_minWeaponSpeed = SageBinaryBinder::velocityToPerFrame(item.minWeaponSpeed);
+	}
+	if (!item.projectileObject.empty())
+	{
+		weapon->m_projectileName.set(item.projectileObject.c_str());
+		if (weapon->m_projectileName.isNone())
+			weapon->m_projectileName.clear();
+	}
+	for (const Sage::BinaryWeaponItem::ProjectileEntry &pe : item.ra3Projectiles)
+	{
+		WeaponTemplate::RA3Projectile p;
+		p.m_name.set(pe.name.c_str());
+		p.m_x = SageBinaryBinder::iniQuantizeNum(pe.x);
+		p.m_y = SageBinaryBinder::iniQuantizeNum(pe.y);
+		weapon->m_ra3Projectiles.push_back(p);
+	}
+	for (const Sage::BinaryWeaponItem::VetProjectileEntry &vpe : item.ra3VetProjectiles)
+	{
+		WeaponTemplate::RA3VetProjectile p;
+		p.m_index = vpe.index;
+		p.m_level = vpe.level;
+		p.m_name.set(vpe.name.c_str());
+		weapon->m_ra3VetProjectiles.push_back(p);
+		ra3VetNames().push_back(p.m_name);
+	}
+	if (item.projectilesCollideNone)
+		weapon->m_collideMask = 0;
+	weapon->m_affectsMask = (Int)(item.radiusDamageAffectsMask ? item.radiusDamageAffectsMask : 0x04u);
+	if (item.hasAntiMask)
+	{
+		weapon->m_antiMask = (Int)item.antiMask;
+		weapon->m_forbiddenAntiMask = (Int)item.forbiddenAntiMask;
+	}
+
+	if (!item.isSyntheticSubWeapon)
+	{
+		if (item.ra3MeleeWeapon)
+			weapon->m_ra3MeleeWeapon = TRUE;
+		if (item.ra3CanFireWhileMoving)
+			weapon->m_ra3CanFireWhileMoving = TRUE;
+		if (item.hasRA3ReAcquireDetail)
+			weapon->m_ra3ReAcquire = item.ra3ReAcquireDetail;
+		if (item.damageDealtAtSelfPosition)
+			weapon->m_damageDealtAtSelfPosition = TRUE;
+		if (item.ra3ProjectileSelf)
+			weapon->m_ra3ProjectileSelf = TRUE;
+		if (item.ra3ScaleRangeByAmmo)
+			weapon->m_ra3ScaleRangeByAmmo = TRUE;
+		if (item.ra3HitStoredTarget)
+		{
+			weapon->m_ra3HitStoredTarget = TRUE;
+			if (!item.ra3HitStoredFilter.empty())
+				weapon->m_ra3HitStoredFilter = WeaponEffect::createFilterFromSageString(item.ra3HitStoredFilter.c_str());
+		}
+		if (item.scatterRadius > 0.0f)
+			weapon->m_scatterRadius = SageBinaryBinder::iniQuantizeNum(item.scatterRadius);
+		if (item.ra3ScatterIndependently)
+			weapon->m_ra3ScatterIndependently = TRUE;
+		if (item.ra3FromUprising)
+			weapon->m_ra3FromUprising = TRUE;
+		if (item.ra3ScatterAlways)
+			weapon->m_ra3ScatterAlways = TRUE;
+		if (item.ra3ProjectileSelfUsesPathfinder)
+			weapon->m_ra3ProjectileSelfUsesPathfinder = TRUE;
+		if (item.ra3UpdateBarrelConditions)
+			weapon->m_ra3UpdateBarrelConditions = TRUE;
+		if (!item.ra3PreAttackWeapon.empty())
+			weapon->m_ra3PreAttackWeaponName.set(item.ra3PreAttackWeapon.c_str());
+		for (const std::string &im : item.ra3IncompatibleModifiers)
+			weapon->m_ra3IncompatibleModifiers.push_back(AsciiString(im.c_str()));
+		if (item.hasRA3HitPercentage)
+			weapon->m_ra3HitPercentage = SageBinaryBinder::percentToReal(item.ra3HitPercentageFraction);
+		if (item.ra3IgnoresContactPoints)
+			weapon->m_ra3IgnoresContactPoints = TRUE;
+		for (const auto &sv : item.scatterRadiusVsType)
+		{
+			const Real r = SageBinaryBinder::iniQuantizeNum(sv.first);
+			weapon->m_scatterVsType.push_back(std::make_pair(r, WeaponEffect::createFilterFromSageString(sv.second.c_str())));
+		}
+		if (item.ra3FiringDurationMs > 0)
+			weapon->m_ra3FiringDuration = SageBinaryBinder::msToFramesDuration(item.ra3FiringDurationMs);
+		weapon->m_minDelayBetweenShots = (Int)SageBinaryBinder::msToFramesDuration(item.delayBetweenShotsMinMs);
+		weapon->m_maxDelayBetweenShots = (Int)SageBinaryBinder::msToFramesDuration(item.delayBetweenShotsMaxMs);
+		if (item.clipSize > 0)
+		{
+			weapon->m_clipSize = item.clipSize;
+			weapon->m_clipReloadTime = (Int)SageBinaryBinder::msToFramesDuration(item.clipReloadMinMs);
+			weapon->m_clipReloadTimeMax = (Int)SageBinaryBinder::msToFramesDuration(item.clipReloadMaxMs);
+			if (weapon->m_clipReloadTimeMax < weapon->m_clipReloadTime)
+				weapon->m_clipReloadTimeMax = weapon->m_clipReloadTime;
+			weapon->m_reloadType = (item.autoReloadsClip >= 0 && item.autoReloadsClip < WEAPON_RELOAD_COUNT)
+				? (WeaponReloadType)item.autoReloadsClip
+				: AUTO_RELOAD;
+		}
+		if (item.hasRA3Times)
+		{
+			for (Int i = 0; i < WeaponTemplate::RA3_TIME_COUNT; ++i)
+			{
+				for (Int j = 0; j < 2; ++j)
+					weapon->m_ra3Times[i][j] = item.ra3Times[i][j] > 0 ? (UnsignedInt)item.ra3Times[i][j] : 0u;
+				if (weapon->m_ra3Times[i][1] < weapon->m_ra3Times[i][0])
+					weapon->m_ra3Times[i][1] = weapon->m_ra3Times[i][0];
+			}
+			weapon->m_ra3TimesGiven = TRUE;
+		}
+		if (item.preAttackDelayMs > 0)
+		{
+			weapon->m_preAttackDelay = SageBinaryBinder::msToFramesDuration(item.preAttackDelayMs);
+			weapon->m_prefireType = (item.preAttackType >= 0 && item.preAttackType < PREFIRE_COUNT)
+				? (WeaponPrefireType)item.preAttackType
+				: PREFIRE_PER_ATTACK;
+			if (item.ra3PreAttackPer != 0)
+				weapon->m_ra3PreAttackPer = item.ra3PreAttackPer;
+		}
+		if (item.ra3FinishAttackOnceStarted)
+			weapon->m_ra3FinishAttack = TRUE;
+		if (item.ra3AttackNeedsLineOfSight)
+			weapon->m_ra3NeedsLineOfSight = TRUE;
+		if (item.ra3LineOfSightFlag)
+			weapon->m_ra3LineOfSightFlag = TRUE;
+		if (item.ra3IgnoreWallRelationship)
+			weapon->m_ra3IgnoreWallRelationship = TRUE;
+		if (item.ra3HoldDuringReload)
+			weapon->m_ra3HoldDuringReload = TRUE;
+		if (item.ra3ForceEmptyEntireClip)
+			weapon->m_ra3ForceEmptyClip = TRUE;
+		if (item.ra3ReloadWhenAttackStops)
+			weapon->m_ra3ReloadWhenStops = TRUE;
+		if (item.ra3NotAttractedByMagnets)
+			weapon->m_ra3NotAttracted = TRUE;
+		if (item.ra3SyncAmmoOnActivate)
+			weapon->m_ra3SyncAmmo = TRUE;
+		if (item.ra3CapableOfFollowingWaypoints)
+			weapon->m_ra3FollowsWaypoints = TRUE;
+		if (item.ra3ChaseWeapon)
+			weapon->m_ra3ChaseWeapon = TRUE;
+		if (item.ra3InstantLoadClip)
+			weapon->m_ra3InstantLoadClip = TRUE;
+		if (item.ra3RangeBonusMinHeight != 0.0f)
+			weapon->m_ra3RangeBonusMinHeight = SageBinaryBinder::iniQuantizeNum(item.ra3RangeBonusMinHeight);
+		if (item.ra3RangeBonus != 0.0f)
+			weapon->m_ra3RangeBonus = SageBinaryBinder::iniQuantizeNum(item.ra3RangeBonus);
+		if (item.ra3RangeBonusPerFoot != 0.0f)
+			weapon->m_ra3RangeBonusPerFoot = SageBinaryBinder::iniQuantizeNum(item.ra3RangeBonusPerFoot);
+		if (item.ra3RestrictedHeightRange != 0.0f)
+			weapon->m_ra3RestrictedHeightRange = SageBinaryBinder::iniQuantizeNum(item.ra3RestrictedHeightRange);
+		if (item.ra3UseCenterForRangeCheck)
+			weapon->m_ra3UseCenterForRange = TRUE;
+		if (item.ra3ContactWeapon)
+			weapon->m_ra3ContactWeapon = TRUE;
+
+		auto bindAudio = [](const std::string &sndName, AudioEventRTS &ev)
+		{
+			if (sndName.empty())
+				return;
+			if (stricmp(sndName.c_str(), "NoSound") != 0)
+				ev.setEventName(AsciiString(sndName.c_str()));
+			if (TheAudio)
+				TheAudio->getInfoForAudioEvent(&ev);
+		};
+		bindAudio(item.fireSound, weapon->m_fireSound);
+		bindAudio(item.ra3FireSoundPerClip, weapon->m_ra3FireSoundPerClip);
+		bindAudio(item.ra3FiringLoopSound, weapon->m_ra3FiringLoopSound);
+		if (item.ra3FiringLoopSoundStopsOnReload)
+			weapon->m_ra3FiringLoopSoundStopsOnReload = TRUE;
+		if (!item.fireFX.empty())
+		{
+			const FXList *fx = TheFXListStore ? TheFXListStore->findFXList(item.fireFX.c_str()) : nullptr;
+			for (Int i = LEVEL_FIRST; i <= LEVEL_LAST; ++i)
+				weapon->m_fireFXs[i] = fx;
+		}
+		if (item.ra3NuggetsGiven)
+			weapon->m_ra3NuggetsGiven = TRUE;
+	}
+
+	for (const Sage::BinaryWeaponEffectSpec &es : item.effects)
+		weapon->m_effects.push_back(WeaponEffect::createFromSageBinary(es));
+	for (const Sage::BinaryWeaponNuggetCheckSpec &ns : item.nuggetChecks)
+		weapon->m_ra3Nuggets.push_back(WeaponNuggetCheck::createFromSageBinary(ns));
 }
 
 //-------------------------------------------------------------------------------------------------

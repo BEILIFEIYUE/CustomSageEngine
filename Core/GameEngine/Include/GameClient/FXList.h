@@ -131,6 +131,7 @@ public:
 	void clear();
 
 	static void parsePlayEvenIfShrouded(INI *ini, void *instance, void *store, const void *userData);
+	void setPlayEvenIfShrouded(Bool play) { m_playEvenIfShrouded = play; }
 
 	/**
 		add a nugget to the list. It belongs to the FXList, who is responsible for freeing it.
@@ -208,6 +209,7 @@ public:
 	const FXList *findFXList( const char* name ) const;
 
 	static void parseFXListDefinition(INI* ini);
+	void bindRA3FXList(const char *name, UnsignedInt fxListId, Bool playEvenIfShrouded);
 
 private:
 

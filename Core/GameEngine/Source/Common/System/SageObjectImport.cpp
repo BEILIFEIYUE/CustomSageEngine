@@ -657,6 +657,7 @@ private:
 	}
 
 	std::string weapon(const Asset &w, int depth = 0);
+	std::string weaponBinary(const Asset &w, int depth);
 	std::string object(const Asset &go);
 	std::string createdObject(const Asset &go);
 	/// OpenCNC (rules 4, E82 11-29, MT-9) while set: what an OCL makes is only named (its engine names added here), not defined
@@ -727,6 +728,7 @@ private:
 	void ra3SqueezeKillLines(std::string &behaviors, const TokenObject &m);	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL; below)
 	std::string specialPowerPrevent(uint32_t id);
 	std::string dependencyKeys(const TokenObject &dep, const std::string &name, const char *tag);
+	void collectDependencyData(const TokenObject &dep, const std::string &name, const char *tag, BinaryDependencyData &out);
 	void appendObjectDepConditions(std::string &pre, const TokenObject &dep);
 	std::string upgradeMux(const TokenObject &m);
 	std::string container(const TokenObject &m, const std::string &id, const char *engineModule, bool slots,
@@ -764,6 +766,9 @@ private:
 	void ra3EmitAuraPart5Lines(std::string &behaviors, const TokenObject &m);
 	void ra3EmitEjectPart5Lines(std::string &behaviors, const TokenObject &m);
 	bool ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &part5Seq);
+	void ra3EmitNativeWeaponSlots(std::string &outLines, std::string &ra3TurretLater, std::set<std::string> &turretSlotWeapons,
+		std::vector<std::pair<std::string, std::string>> &hardpointAt, const std::vector<TokenObject> &weaponSetUpdates,
+		int maxEngineSlots, bool slotChoice, bool recordAllTurretNotes);
 };
 
 static std::string ra3TruncatedMs(float seconds, int minFrames);
@@ -780,6 +785,57 @@ std::string Importer::upgrade(uint32_t id)
 	if (done.count("U:" + name))
 		return name;
 	done.insert("U:" + name);
+	if (opt.directBinaryTemplates)
+	{
+		BinaryUpgradeItem item;
+		item.name = name;
+		item.id = id;
+		item.asset = u;
+		std::string reqLog, needLog;
+		if (u && u->data)
+		{
+			const TokenObject t = TokenObject::root(*u);
+			const TokenObject dep = t.object("GameDependency");
+			const bool prereqOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
+			if (dep.valid() && !prereqOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			{
+				for (const uint32_t off : dep.valueList("RequiredObject"))
+				{
+					if (const Asset *o = opt.find ? opt.find("GameObject", dep.u32At(off)) : nullptr)
+					{
+						const std::string on = objectName(o->instanceName());
+						item.requiredObjects.push_back(on);
+						reqLog += " " + on;
+					}
+				}
+				for (const uint32_t off : dep.valueList("NeededUpgrade"))
+				{
+					if (dep.u32At(off) != id)
+					{
+						const std::string un = upgrade(dep.u32At(off));
+						item.neededUpgrades.push_back(un);
+						needLog += " " + un;
+					}
+				}
+			}
+			if (dep.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			{
+				collectDependencyData(dep, name, "[ra3upgrade]", item.dep);
+				for (const uint32_t off : dep.valueList("NeededUpgrade"))
+				{
+					if (dep.u32At(off) == id)
+						item.depNeedsItself = true;
+				}
+			}
+		}
+		if (!reqLog.empty() || !needLog.empty())
+		{
+			fprintf(stderr, "[ra3upgrade] %s: requires%s, needs%s\n", name.c_str(),
+				reqLog.empty() ? " nothing" : reqLog.c_str(), needLog.empty() ? " nothing" : needLog.c_str());
+		}
+		res.binaryUpgrades.push_back(std::move(item));
+		return name;
+	}
 	uint32_t type = 1;
 	float buildTime = 0;
 	int32_t cost = 0;
@@ -851,6 +907,92 @@ std::string Importer::specialPower(uint32_t id)
 	if (opt.knowsSpecialPower && opt.knowsSpecialPower(name.c_str()))
 		return name;
 	const TokenObject t = sp && sp->data ? TokenObject::root(*sp) : TokenObject();
+	if (opt.directBinaryTemplates)
+	{
+		BinarySpecialPowerItem item;
+		item.name = name;
+		item.id = id;
+		item.asset = sp;
+		if (t.valid() && opt.knowsScience)
+		{
+			auto tech = [&](uint32_t tid) -> std::string
+			{
+				const Asset *pt = tid && opt.find ? opt.find("PlayerTech", tid) : nullptr;
+				const std::string n = pt ? opt.prefix + pt->instanceName() : std::string();
+				return !n.empty() && opt.knowsScience(n.c_str()) ? n : std::string();
+			};
+			item.requiredScience = tech(refId(t, "RequiredPlayerTech", "PlayerTech"));
+			if (!item.requiredScience.empty())
+			{
+				for (uint32_t off : t.valueList("ForbiddenPlayerTech"))
+				{
+					const std::string f = tech(refIdAt(t, off, "PlayerTech"));
+					if (!f.empty())
+						item.forbiddenSciences.push_back(f);
+				}
+				for (uint32_t ro : t.object("GameDependency").ids("RequiredObject"))
+				{
+					if (const Asset *go = opt.find ? opt.find("GameObject", ro) : nullptr)
+						item.requiredObjects.push_back(objectName(go->instanceName()));
+				}
+			}
+		}
+		if (t.valid() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+		{
+			const TokenObject dep = t.object("GameDependency");
+			if (dep.valid())
+			{
+				collectDependencyData(dep, name, "[ra3power]", item.dep);
+				for (const uint32_t off : dep.valueList("NeededUpgrade"))
+					item.depNeededUpgrades.push_back(upgrade(dep.u32At(off)));
+				if (item.requiredObjects.empty())
+				{
+					for (uint32_t ro : dep.ids("RequiredObject"))
+					{
+						if (const Asset *go = opt.find ? opt.find("GameObject", ro) : nullptr)
+							item.depRequiredObjects.push_back(objectName(go->instanceName()));
+					}
+				}
+				const TokenObject depFilter = dep.object("ObjectFilter");
+				if (depFilter.valid())
+				{
+					const int rule = depFilter.has("Rule") ? depFilter.getInt("Rule", 3) : 3;
+					bool included = !depFilter.valueList("IncludeThing").empty();
+					for (const uint32_t w : depFilter.getFlags("Include", KindOfWords))
+						included = included || w != 0;
+					if (rule == 1 || rule == 2 || (rule == 3 && included))
+						item.depObjectFilter = objectFilter(depFilter);
+				}
+			}
+			const TokenObject filter = t.object("ObjectFilter");
+			if (t.flagNamed("Flags", "NEEDS_OBJECT_FILTER") && filter.valid())
+				item.objectFilter = objectFilter(filter);
+			const TokenObject forbiddenFilter = t.object("ForbiddenObjectFilter");
+			if (t.flagNamed("Flags", "NO_FORBIDDEN_OBJECTS") && forbiddenFilter.valid())
+				item.forbiddenObjectFilter = objectFilter(forbiddenFilter);
+			if (t.flagNamed("Flags", "NO_FORBIDDEN_MODEL_STATES"))
+			{
+				bool known = true;
+				const std::string states = conditionNames(t, "DisallowedTargetModelStates", &known);
+				if (!known)
+					res.skipped.push_back("SpecialPowerTemplate/DisallowedTargetModelStates (a model condition the engine has not got)");
+				size_t p = 0;
+				while (p < states.size())
+				{
+					while (p < states.size() && states[p] == ' ')
+						++p;
+					size_t e = states.find(' ', p);
+					if (e == std::string::npos)
+						e = states.size();
+					if (e > p)
+						item.disallowedTargetModelStates.push_back(states.substr(p, e - p));
+					p = e + 1;
+				}
+			}
+		}
+		res.binarySpecialPowers.push_back(std::move(item));
+		return name;
+	}
 	const float reload = t.getFloat("ReloadTime");
 	// (R5.9) Money: what using it gives, < 0 costs (the spy's bribe: -1000)
 	const int32_t money = t.getInt("Money");
@@ -1250,6 +1392,64 @@ std::string Importer::dependencyKeys(const TokenObject &dep, const std::string &
 		fprintf(stderr, "%s %s: GameDependency%s\n", tag, name.c_str(), log.c_str());
 	return s;
 }
+
+void Importer::collectDependencyData(const TokenObject &dep, const std::string &name, const char *tag, BinaryDependencyData &out)
+{
+	auto pushTokens = [](const std::string &str, std::vector<std::string> &vec)
+	{
+		size_t p = 0;
+		while (p < str.size())
+		{
+			while (p < str.size() && str[p] == ' ')
+				++p;
+			size_t e = str.find(' ', p);
+			if (e == std::string::npos)
+				e = str.size();
+			if (e > p)
+				vec.push_back(str.substr(p, e - p));
+			p = e + 1;
+		}
+	};
+	std::string log, forbidden;
+	for (const uint32_t off : dep.valueList("ForbiddenUpgrade"))
+	{
+		const std::string u = upgrade(dep.u32At(off));
+		out.forbiddenUpgrades.push_back(u);
+		forbidden += " " + u;
+	}
+	if (!forbidden.empty())
+		log += " ForbiddenUpgrade" + forbidden + ";";
+	{
+		bool ok = true;
+		const std::string names = conditionNames(dep, "ForbiddenModelConditions", &ok);
+		if (!ok)
+			res.skipped.push_back("GameDependency/ForbiddenModelConditions (a model condition the engine has not got)");
+		if (!names.empty())
+		{
+			pushTokens(names, out.forbiddenConditions);
+			log += " ForbiddenModelConditions" + names + ";";
+		}
+	}
+	{
+		bool ok = true;
+		const std::string names = conditionNames(dep, "RequiredModelConditionsAny", &ok);
+		if (!ok)
+			res.skipped.push_back("GameDependency/RequiredModelConditionsAny (a model condition the engine has not got)");
+		if (!names.empty())
+		{
+			pushTokens(names, out.requiredConditionsAny);
+			log += " RequiredModelConditionsAny" + names + ";";
+		}
+	}
+	const std::string st = flagNames(dep.getFlags("RequiredObjectStatusAny", ObjectStatusWords), ObjectStatusNames);
+	if (!st.empty())
+	{
+		pushTokens(st, out.requiredStatusAny);
+		log += " RequiredObjectStatusAny " + st + ";";
+	}
+	if (!log.empty())
+		fprintf(stderr, "%s %s: GameDependency%s\n", tag, name.c_str(), log.c_str());
+}
 // (R5.7) the upgrade conditions of an upgrade module (Red Alert 3's and the engine's alike): the upgrades that start
 // it (TriggeredBy, any one unless RequiresAllTriggers) and those that keep it off (ConflictsWith)
 std::string Importer::upgradeMux(const TokenObject &m)
@@ -1306,11 +1506,1255 @@ bool Importer::damageOf(const Asset &w, float &damage, float &radius, int &dtype
 // G, the game speed factor, STAND-IN 1 (as S-A3)
 static int ra3NuggetTrunc(float seconds) { return seconds > 0.0f ? (int)(15.0 * (double)seconds) : 0; }
 static int ra3NuggetCeil(float seconds) { return seconds > 0.0f ? (int)ceil(15.0 * (double)seconds) : 0; }
+static uint32_t ra3TruncatedMsU32(float seconds, int minFrames);
+
+static void antiMaskBits(const TokenObject &t, uint32_t &outAnti, uint32_t &outForbidden)
+{
+	static const struct { const char *ra3; uint32_t bit; } ANTI_BITS[] = {
+		{"ANTI_GROUND", 0x100u}, {"ANTI_WATER", 0x200u}, {"ANTI_SUBMERGED", 0x400u},
+		{"ANTI_STRUCTURE", 0x800u}, {"ANTI_PROJECTILE", 0x04u}, {"ANTI_SMALL_MISSILE", 0x08u},
+		{"ANTI_AIRBORNE_VEHICLE", 0x01u}, {"ANTI_AIRBORNE_INFANTRY", 0x20u},
+		{"ANTI_BALLISTIC_MISSILE", 0x40u}, {"ANTI_MINE", 0x10u}, {"ANTI_PARACHUTE", 0x80u},
+		{"ANTI_LIFTED_GROUND_UNIT", 0x1000u}, {"ANTI_INFANTRY", 0x2000u}, {"ANTI_VEHICLE", 0x4000u},
+	};
+	outAnti = 0;
+	outForbidden = 0;
+	const std::vector<uint32_t> anti = antiMask(t);
+	for (const auto &a : ANTI_BITS)
+		if (flagSet(anti, enumValue(WeaponAntiNames, a.ra3)))
+			outAnti |= a.bit;
+	if (Sage::isRedAlert3Family() && t.has("ForbiddenAntiMask"))
+	{
+		const std::vector<uint32_t> forbidden = t.getFlags("ForbiddenAntiMask", WeaponAntiWords);
+		for (const auto &a : ANTI_BITS)
+			if (flagSet(forbidden, enumValue(WeaponAntiNames, a.ra3)))
+				outForbidden |= a.bit;
+	}
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+std::string Importer::weaponBinary(const Asset &w, int depth)
+{
+	const std::string name = opt.prefix + w.instanceName();
+	if (done.count("W:" + name) || depth > 4)
+		return name;
+	done.insert("W:" + name);
+	if (opt.knowsWeapon && opt.knowsWeapon(name.c_str()))
+		return name;
+	const TokenObject t = TokenObject::root(w);
+	float damage = 0, radius = 0;
+	int dtype = -1, death = 1;
+	damageOf(w, damage, radius, dtype, death, 0);
+	const bool disguiseNuggetOld = GGC_LOGIC_ENV("GGC_RA3_DISGUISE_NUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_NUGGET_OLD")[0] == '1';
+	auto filteredPower = [&](const TokenObject &n)
+	{
+		if (disguiseNuggetOld || !n.isType("SpecialPowerNugget") ||
+		    !(currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			return false;
+		const Asset *spa = ref(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
+		return spa && spa->data && TokenObject::root(*spa).flagNamed("Flags", "NEEDS_OBJECT_FILTER");
+	};
+	if (damage <= 0)
+	{
+		bool makes = false;
+		for (const TokenObject &n : t.list("Nuggets"))
+			makes |= n.isType("WeaponOCLNugget");
+		if (makes)
+			if (const Asset *hint = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate"))
+				damageOf(*hint, damage, radius, dtype, death, 1);
+		const bool zeroOld = GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
+		const bool ra3Holds = !zeroOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		const bool hinted = ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
+		for (const TokenObject &n : t.list("Nuggets"))
+		{
+			if (n.isType("AttachNugget"))
+				damage = std::max(damage, 1.0f);
+			else if (n.isType("GrapplingHookNugget") || n.isType("DamageContainedNugget"))
+				damage = std::max(damage, std::max(n.getFloat("Damage"), 1.0f));
+			else if (n.isType("StripMaxHealthPercentNugget"))
+				damage = std::max(damage, n.getFloat("AmountToStrip", 0.5f) * 1000.0f);
+			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
+				damage = std::max(damage, 1.0f);
+			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
+					 n.isType("SecondaryDamageNugget") ||
+					 (currentGame() == Game::Uprising && (n.isType("ActivateLaserNugget") ||
+					  n.isType("ActivateStreamNugget") || n.isType("SlavesAttackNugget"))))
+				damage = std::max(damage, 1.0f);
+			else if (n.isType("SpecialPowerNugget") && structuredGame(currentGame()) &&
+			         !powerFilter(refId(n, "SpecialPowerTemplate", "SpecialPowerTemplate")).empty())
+				damage = std::max(damage, 1.0f);
+			else if (n.isType("WeaponOCLNugget"))
+			{
+				bool atTarget = false;
+				OclOrders orders;
+				if (const Asset *o = ref(n, "WeaponOCL", "ObjectCreationList"))
+					if (!ocl(*o, atTarget, &orders).empty() && orders.attack)
+						damage = std::max(damage, 1.0f);
+			}
+			else if (n.isType("AttributeModifierNugget") && t.has("RequiredFiringObjectStatus"))
+				damage = std::max(damage, 1.0f);
+			else if (n.isType("ProjectileNugget"))
+			{
+				const bool warheadAttachOld = GGC_LOGIC_ENV("GGC_RA3_WARHEAD_ATTACH_OLD") && GGC_LOGIC_ENV("GGC_RA3_WARHEAD_ATTACH_OLD")[0] == '1';
+				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
+					for (const TokenObject &m : TokenObject::root(*wh).list("Nuggets"))
+						if (m.isType("WeaponOCLNugget") || (m.isType("AttachNugget") && !warheadAttachOld))
+							damage = std::max(damage, 1.0f);
+				if (const Asset *pr = ref(n, "ProjectileTemplate", "GameObject"))
+					for (const TokenObject &m : TokenObject::root(*pr).list("Behaviors"))
+						if (m.isType("FireWeaponWhenDeadBehavior"))
+							if (const Asset *dw = ref(m, "DeathWeapon", "WeaponTemplate"))
+							{
+								float dd = 0, dr = 0;
+								int dt = -1, de = 1;
+								damageOf(*dw, dd, dr, dt, de, 1);
+								damage = std::max(damage, std::max(dd, 1.0f));
+							}
+			}
+		}
+	}
+
+	auto clampMsU32 = [](float sec) -> uint32_t
+	{
+		const int ms = (int)roundf(sec * 1000.0f);
+		return ms > 0 ? (uint32_t)ms : 0u;
+	};
+
+	std::vector<BinaryWeaponEffectSpec> binEffects, binSavedEffects;
+	std::string projectileName;
+	const Asset *projectileAsset = nullptr;
+	std::vector<BinaryWeaponItem::ProjectileEntry> allProjectiles;
+	std::vector<BinaryWeaponItem::VetProjectileEntry> allVetProjectiles;
+	std::string warheadsDone;
+	int projectileCount = 0;
+	bool projectileOffsets = false, projectilesCollideThemselves = false;
+	std::map<int, std::vector<BinaryWeaponEffectSpec> > binDelayed, binSavedDelayed;
+	std::map<std::string, std::pair<std::vector<std::string>, std::vector<BinaryWeaponEffectSpec> > > binUpgraded;
+	std::string upgradeNamesKey;
+	std::vector<std::string> upgradeNamesVec;
+
+	const bool r4Weapon = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
+	const bool r4NugFrames = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD")[0] == '1');
+	const bool r4UpgOrder = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD")[0] == '1');
+	const bool r4VetProj = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD")[0] == '1');
+	const bool r4TestType = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD")[0] == '1');
+	const bool r4PowerNugget = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD")[0] == '1');
+	const bool r4DelayF = r4NugFrames || r4UpgOrder;
+	std::map<std::pair<int, int>, std::vector<BinaryWeaponEffectSpec> > binDelayedF, binSavedDelayedF;
+	std::vector<std::pair<std::string, std::vector<BinaryWeaponEffectSpec> > > binUpgOrdered, binUpgOrderedDelays, binSplitDelays;
+	int upgOrderedCount = 0;
+
+	auto flushUpgraded = [&]()
+	{
+		if (upgradeNamesKey.empty())
+			return;
+		auto &ugEntry = binUpgraded[upgradeNamesKey];
+		if (ugEntry.first.empty())
+			ugEntry.first = upgradeNamesVec;
+		ugEntry.second.insert(ugEntry.second.end(), binEffects.begin(), binEffects.end());
+		for (const auto &d : binDelayed)
+			ugEntry.second.insert(ugEntry.second.end(), d.second.begin(), d.second.end());
+		if (r4UpgOrder)
+		{
+			const std::string own = name + "_UpgO" + std::to_string(++upgOrderedCount);
+			std::vector<BinaryWeaponEffectSpec> body = binEffects;
+			for (const auto &d : binDelayedF)
+			{
+				const std::string later = own + "_Delay" + std::to_string(d.first.first) + "F" + std::to_string(d.first.second);
+				binUpgOrderedDelays.push_back(std::make_pair(later, d.second));
+				BinaryWeaponEffectSpec de;
+				de.type = BinaryWeaponEffectSpec::EFF_DELAYED;
+				de.durationMs = (uint32_t)d.first.first;
+				de.ra3Frames1 = r4NugFrames ? d.first.second : -1;
+				de.targetName = later;
+				body.push_back(std::move(de));
+			}
+			if (!body.empty())
+			{
+				binUpgOrdered.push_back(std::make_pair(own, std::move(body)));
+				BinaryWeaponEffectSpec ue;
+				ue.type = BinaryWeaponEffectSpec::EFF_UPGRADED;
+				ue.upgradeNames = upgradeNamesVec;
+				ue.targetName = own;
+				ue.ra3Switch = 2; // UPGNUG_ORDER
+				ue.ra3SwitchNew = true;
+				binSavedEffects.push_back(std::move(ue));
+			}
+		}
+		binEffects.swap(binSavedEffects);
+		binDelayed.swap(binSavedDelayed);
+		binSavedEffects.clear();
+		binSavedDelayed.clear();
+		binDelayedF.swap(binSavedDelayedF);
+		binSavedDelayedF.clear();
+		upgradeNamesKey.clear();
+		upgradeNamesVec.clear();
+	};
+
+	const bool ra3Rules = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
+	std::vector<BinaryWeaponNuggetCheckSpec> binNuggetChecks;
+	const bool powerNuggetsOld = GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
+	const bool hintedPower = ra3Rules && !powerNuggetsOld &&
+	                         ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
+	auto powerOfHint = [&](const TokenObject &) { return hintedPower; };
+
+	std::set<uint32_t> forbidHeld;
+	for (const TokenObject &n : t.list("Nuggets"))
+		if (n.isType("LeechPercentMaxHealthDamageNugget"))
+			for (uint32_t off : n.valueList("RequiredUpgrade"))
+				if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+					forbidHeld.insert(u);
+	std::string forbidNamesLog;
+	std::vector<std::string> forbidNamesVec;
+	bool forbidLeech = false;
+	size_t forbidFrom = 0;
+	std::map<int, size_t> forbidDelayedFrom;
+	std::map<std::pair<int, int>, size_t> forbidDelayedFFrom;
+	auto startForbidden = [&](const TokenObject &n)
+	{
+		forbidLeech = false;
+		forbidNamesLog.clear();
+		forbidNamesVec.clear();
+		forbidDelayedFrom.clear();
+		forbidDelayedFFrom.clear();
+		if (!ra3Rules)
+			return;
+		bool held = false;
+		for (uint32_t off : n.valueList("ForbiddenUpgrade"))
+			if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+			{
+				held |= forbidHeld.count(u) != 0;
+				const Asset *ua = opt.find ? opt.find("UpgradeTemplate", u) : nullptr;
+				const std::string un = opt.prefix + (ua ? std::string(ua->instanceName()) : "Upgrade_" + hex(u).substr(1));
+				forbidNamesLog += " " + un;
+				forbidNamesVec.push_back(un);
+			}
+		forbidLeech = held && !forbidNamesVec.empty();
+		forbidFrom = binEffects.size();
+		for (const auto &d : binDelayed)
+			forbidDelayedFrom[d.first] = d.second.size();
+		for (const auto &d : binDelayedF)
+			forbidDelayedFFrom[d.first] = d.second.size();
+	};
+	auto markForbidden = [&]()
+	{
+		if (forbidNamesVec.empty())
+			return;
+		int marked = 0;
+		auto markVec = [&](std::vector<BinaryWeaponEffectSpec> &vec, size_t from)
+		{
+			for (size_t i = std::min(from, vec.size()); i < vec.size(); ++i)
+			{
+				vec[i].ra3ForbiddenUpgrades = forbidNamesVec;
+				if (forbidLeech)
+					vec[i].ra3ForbiddenLeechHeld = true;
+				++marked;
+			}
+		};
+		markVec(binEffects, forbidFrom);
+		for (auto &d : binDelayed)
+		{
+			const auto f = forbidDelayedFrom.find(d.first);
+			markVec(d.second, f == forbidDelayedFrom.end() ? 0 : f->second);
+		}
+		for (auto &d : binDelayedF)
+		{
+			const auto f = forbidDelayedFFrom.find(d.first);
+			markVec(d.second, f == forbidDelayedFFrom.end() ? 0 : f->second);
+		}
+		if (marked == 0)
+			res.notes.push_back(std::string(w.name) + ": a nugget's ForbiddenUpgrade" + forbidNamesLog + ": no effect to mark");
+		forbidNamesLog.clear();
+		forbidNamesVec.clear();
+		forbidDelayedFrom.clear();
+		forbidDelayedFFrom.clear();
+	};
+
+	for (const TokenObject &n : t.list("Nuggets"))
+	{
+		if (ra3Rules)
+		{
+			BinaryWeaponNuggetCheckSpec nc;
+			nc.kind = BinaryWeaponNuggetCheckSpec::KIND_ATTACK;
+			if (n.isType("TintObjectsNugget") || n.isType("InformTargetNugget"))
+				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_NOT_ATTACK;
+			else if (n.isType("LuaEventNugget"))
+				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_ALWAYS;
+			else if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget") ||
+			         n.isType("DOTNugget") || n.isType("FireOnObjectsNugget") || n.isType("LeechPercentMaxHealthDamageNugget") ||
+			         n.isType("GrapplingHookNugget") || n.isType("DamageAndSpawnNugget"))
+				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_DAMAGE;
+			else if (n.isType("ProjectileNugget"))
+				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_PROJECTILE;
+			else if (n.isType("DamageContainedNugget"))
+				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_CONTAINED;
+			if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
+			{
+				for (uint32_t off : n.valueList("RequiredUpgrade"))
+					if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+						nc.upgradeNames.push_back(upgrade(u));
+				if (nc.upgradeNames.empty())
+					nc.upgradeNames.push_back("RA3_NO_SUCH_UPGRADE");
+			}
+			nc.filter = nuggetFilter(n);
+			if (nc.kind == BinaryWeaponNuggetCheckSpec::KIND_DAMAGE)
+			{
+				nc.amount = n.getFloat("Damage");
+				nc.damageType = damageType(n.getInt("DamageType"));
+				for (const TokenObject &sd : n.list("DamageScalarDetails"))
+				{
+					if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
+						continue;
+					const TokenObject sf = sd.object("Filter");
+					nc.scalars.push_back(std::make_pair(sd.getFloat("Scalar", 1.0f), sf.valid() ? objectFilter(sf) : std::string("ALL")));
+				}
+			}
+			else if (nc.kind == BinaryWeaponNuggetCheckSpec::KIND_PROJECTILE)
+			{
+				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
+					nc.warheadName = weapon(*wh, depth + 1);
+			}
+			else if (nc.kind == BinaryWeaponNuggetCheckSpec::KIND_CONTAINED)
+			{
+				const TokenObject inside = n.object("DamageObjectFilter");
+				if (inside.valid())
+					nc.insideFilter = objectFilter(inside);
+			}
+			binNuggetChecks.push_back(std::move(nc));
+		}
+		markForbidden();
+		flushUpgraded();
+		if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
+		{
+			std::string namesKey;
+			std::vector<std::string> namesVec;
+			for (uint32_t off : n.valueList("RequiredUpgrade"))
+				if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+				{
+					const std::string un = upgrade(u);
+					namesKey += " " + un;
+					namesVec.push_back(un);
+				}
+			if (namesKey.empty())
+			{
+				res.skipped.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " (needs an upgrade)");
+				continue;
+			}
+			upgradeNamesKey = std::move(namesKey);
+			upgradeNamesVec = std::move(namesVec);
+			binSavedEffects.swap(binEffects);
+			binSavedDelayed.swap(binDelayed);
+			binSavedDelayedF.swap(binDelayedF);
+		}
+		startForbidden(n);
+		const std::string filter = nuggetFilter(n);
+		bool skipStunned = false;
+		{
+			const std::vector<uint32_t> forbid = n.getFlags("ForbiddenTargetModelCondition", ModelConditionWords);
+			for (const EnumName *e = ModelConditionNames; e->name; ++e)
+				if (flagSet(forbid, e->value))
+				{
+					if (strncmp(e->name, "STUNNED", 7) == 0 && n.isType("MetaImpactNugget"))
+						skipStunned = true;
+					else
+						res.notes.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " ForbiddenTargetModelCondition " + e->name + " (not yet)");
+				}
+		}
+		if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget") ||
+			n.isType("LeechPercentMaxHealthDamageNugget"))
+		{
+			const bool line = n.isType("LineDamageNugget");
+			BinaryWeaponEffectSpec e;
+			e.type = line ? BinaryWeaponEffectSpec::EFF_LINEDAMAGE : BinaryWeaponEffectSpec::EFF_DAMAGE;
+			e.amount = n.getFloat("Damage");
+			e.radius = n.getFloat("Radius");
+			if (line)
+			{
+				e.width = n.getFloat("LineWidth");
+				e.dynamic = n.getBool("UseDynamicLineLength");
+				e.overShoot = n.getFloat("OverShootDistance");
+				e.offsetAngleDeg = n.getFloat("OffsetAngle") != 0.0f ? (n.getFloat("OffsetAngle") * 180.0f / kPi) : 0.0f;
+				e.leadIn = n.getFloat("LineLengthLeadIn");
+				e.leadOut = n.getFloat("LineLengthLeadOut");
+				if (n.has("PartitionFilterTestType"))
+				{
+					e.hasTestType = true;
+					e.testType = n.getInt("PartitionFilterTestType", 4);
+				}
+			}
+			else
+			{
+				e.minRadius = n.getFloat("MinRadius");
+				e.taperOff = n.getFloat("DamageTaperOff", -1.0f);
+				if (n.has("DamageArc") && n.getFloat("DamageArc", 2 * kPi) < 2 * kPi - 0.001f)
+				{
+					e.hasArc = true;
+					e.arcDeg = n.getFloat("DamageArc") * 180.0f / kPi;
+					e.arcInverted = n.getBool("DamageArcInverted");
+				}
+				if (n.has("PartitionFilterTestType"))
+				{
+					e.hasTestType = true;
+					e.testType = n.getInt("PartitionFilterTestType", 4);
+				}
+				std::string invalid = "ALL";
+				if (n.has("InvalidTargetStatus"))
+				{
+					const std::vector<uint32_t> st = n.getFlags("InvalidTargetStatus", ObjectStatusWords);
+					for (const EnumName *en = ObjectStatusNames; en->name; ++en)
+						if (flagSet(st, en->value))
+							invalid += std::string(" -STATUS:") + en->name;
+				}
+				else
+					invalid += " -STATUS:INSIDE_GARRISON -STATUS:UNATTACKABLE -STATUS:UNDER_IRON_CURTAIN";
+				e.secondFilter = std::move(invalid);
+			}
+			if (n.has("DamageMaxHeight") && n.getFloat("DamageMaxHeight", -1.0f) != -1.0f)
+			{
+				e.hasMaxHeight = true;
+				e.maxHeight = n.getFloat("DamageMaxHeight", -1.0f);
+			}
+			if (n.has("DamageMaxHeightAboveTerrain") && n.getFloat("DamageMaxHeightAboveTerrain", -1.0f) != -1.0f)
+			{
+				e.hasMaxHeightAboveTerrain = true;
+				e.maxHeightAboveTerrain = n.getFloat("DamageMaxHeightAboveTerrain", -1.0f);
+			}
+			e.damageType = damageType(n.getInt("DamageType"));
+			e.deathType = deathType(n.getInt("DeathType", 1));
+			e.hasDamageFXType = true;
+			e.damageFXType = n.getInt("DamageFXType");
+			e.filter = filter;
+			if (n.isType("LeechHealthDamageNugget"))
+			{
+				e.hasHealShooter = true;
+				e.healShooterFraction = n.getFloat("PercentDamageToHeal", 1.0f);
+			}
+			if (n.isType("LeechPercentMaxHealthDamageNugget"))
+			{
+				e.ra3LeechCrush = true;
+				e.ra3HealMaxHealthFraction = n.getFloat("PercentMaxHealthToTake", 0.0f);
+			}
+			e.notifyOnKill = n.getBool("NotifyOwnerOnVictimDeath");
+			e.killShooter = n.getBool("OnlyKillOwnerWhenTriggered");
+			e.radiusAffectsBridges = n.getBool("RadiusAffectsBridges");
+			e.forceFXPosition = n.getBool("ForceFXPositionToVictim");
+			for (const TokenObject &sd : n.list("DamageScalarDetails"))
+			{
+				if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
+					continue;
+				const TokenObject f = sd.object("Filter");
+				BinaryWeaponDamageScalarSpec sc;
+				sc.scalarFraction = sd.getFloat("Scalar", 1.0f);
+				sc.hasRaw = true;
+				sc.ra3Raw = sd.getFloat("Scalar", 1.0f);
+				sc.filter = f.valid() ? objectFilter(f) : std::string("ALL");
+				e.scalars.push_back(std::move(sc));
+			}
+			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000.0f);
+			if (r4DelayF && delayMs > 0)
+				binDelayedF[std::make_pair(delayMs, ra3NuggetTrunc(n.getFloat("DelayTimeSeconds")))].push_back(e);
+			if (delayMs > 0)
+				binDelayed[delayMs].push_back(std::move(e));
+			else
+				binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("ProjectileNugget"))
+		{
+			const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate");
+			const Asset *pr = ref(n, "ProjectileTemplate", "GameObject");
+			if (pr)
+			{
+				const std::string pName = projectile(*pr);
+				if (projectileName.empty())
+				{
+					projectileName = pName;
+					projectileAsset = pr;
+				}
+				float ox = 0.0f, oy = 0.0f;
+				if (const uint32_t off = n.offset("AttackOffset"))
+				{
+					ox = n.floatAt(off);
+					oy = n.floatAt(off + 4);
+				}
+				projectileOffsets |= ox != 0.0f || oy != 0.0f;
+				++projectileCount;
+				BinaryWeaponItem::ProjectileEntry pe;
+				pe.name = pName;
+				pe.x = ox;
+				pe.y = oy;
+				allProjectiles.push_back(std::move(pe));
+				if (r4VetProj)
+					for (const TokenObject &vp : n.list("VeterancyProjectiles"))
+						if (const Asset *vpr = ref(vp, "ProjectileTemplate", "GameObject"))
+						{
+							BinaryWeaponItem::VetProjectileEntry vpe;
+							vpe.index = projectileCount - 1;
+							vpe.level = vp.getInt("VeterancyLevel");
+							vpe.name = objectName(vpr->instanceName());
+							allVetProjectiles.push_back(std::move(vpe));
+						}
+				for (const TokenObject &m : TokenObject::root(*pr).list("Behaviors"))
+					if (m.isType("FireWeaponCollide"))
+						projectilesCollideThemselves = true;
+			}
+			if (wh)
+			{
+				const std::string warhead = weapon(*wh, depth + 1);
+				if ((" " + warheadsDone + " ").find(" " + warhead + " ") == std::string::npos)
+				{
+					warheadsDone += " " + warhead;
+					BinaryWeaponEffectSpec e;
+					e.type = BinaryWeaponEffectSpec::EFF_WARHEAD;
+					e.targetName = warhead;
+					e.filter = filter;
+					binEffects.push_back(std::move(e));
+				}
+			}
+		}
+		else if (n.isType("StripMaxHealthPercentNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_DAMAGE;
+			e.amount = 0.0f;
+			e.radius = 0.0f;
+			e.taperOff = -1.0f;
+			e.hasMaxHealthPercent = true;
+			e.maxHealthFraction = n.getFloat("AmountToStrip", 0.5f);
+			e.damageType = damageType(n.getInt("DamageType"));
+			e.deathType = deathType(n.getInt("DeathType", 1));
+			const bool stripFxOld = GGC_LOGIC_ENV("GGC_RA3_STRIP_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRIP_FX_OLD")[0] == '1';
+			if (n.has("DamageFXType") && !stripFxOld)
+			{
+				e.hasDamageFXType = true;
+				e.damageFXType = n.getInt("DamageFXType");
+			}
+			e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("DamageContainedNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_DAMAGECONTAINED;
+			e.amount = n.getFloat("Damage");
+			e.radius = n.getFloat("Radius");
+			e.maxUnits = n.getInt("MaxUnitsToDamage", 100);
+			e.damageType = damageType(n.getInt("DamageType"));
+			e.deathType = deathType(n.getInt("DeathType", 1));
+			e.filter = filter;
+			const TokenObject inside = n.object("DamageObjectFilter");
+			if (inside.valid())
+				e.secondFilter = objectFilter(inside);
+			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000.0f);
+			if (r4DelayF && delayMs > 0)
+				binDelayedF[std::make_pair(delayMs, ra3NuggetTrunc(n.getFloat("DelayTimeSeconds")))].push_back(e);
+			if (delayMs > 0)
+				binDelayed[delayMs].push_back(std::move(e));
+			else
+				binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("ActivateLiftObjectNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_LIFTOBJECT;
+			e.durationMs = clampMsU32(n.getFloat("Lifetime", 1.0f));
+			e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_ACTIVATESWEEP;
+			e.circle = n.isType("ActivateCircularDamageNugget");
+			e.durationMs = clampMsU32(n.getFloat("Lifetime", 1.0f));
+			e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("GrapplingHookNugget"))
+		{
+			BinaryWeaponEffectSpec e1;
+			e1.type = BinaryWeaponEffectSpec::EFF_DAMAGE;
+			e1.amount = n.getFloat("Damage");
+			e1.radius = n.getFloat("Radius");
+			e1.taperOff = -1.0f;
+			e1.damageType = damageType(n.getInt("DamageType"));
+			e1.deathType = deathType(n.getInt("DeathType", 1));
+			e1.filter = filter;
+			binEffects.push_back(std::move(e1));
+			BinaryWeaponEffectSpec e2;
+			e2.type = BinaryWeaponEffectSpec::EFF_GRAPPLINGHOOK;
+			e2.filter = filter;
+			binEffects.push_back(std::move(e2));
+		}
+		else if (n.isType("SecondaryDamageNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_SECONDARYDAMAGE;
+			e.amount = n.getNumber("Amount");
+			if (n.getFloat("Radius") > 0.0f)
+			{
+				e.radius = n.getFloat("Radius");
+				e.taperOff = n.getFloat("DamageTaperOff", -1.0f);
+			}
+			if (n.has("Arc") && n.getFloat("Arc", 2 * kPi) < 0.99f * 2 * kPi)
+			{
+				e.hasArc = true;
+				e.arcDeg = n.getFloat("Arc") * 180.0f / kPi;
+				e.arcInverted = n.getBool("ArcInverted");
+			}
+			if (n.has("PartitionFilterTestType"))
+			{
+				e.hasTestType = true;
+				e.testType = n.getInt("PartitionFilterTestType", 4);
+			}
+			e.secondFilter = "ALL -STATUS:INSIDE_GARRISON -STATUS:UNATTACKABLE -STATUS:IN_SHIELD_SPHERE";
+			e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("AttachNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_ATTACH;
+			e.filter = filter;
+			if (n.getFloat("Radius") > 0.0f)
+				e.radius = n.getFloat("Radius");
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("MetaImpactNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_SHOCK;
+			e.amount = n.getFloat("ShockWaveAmount");
+			e.radius = n.getFloat("ShockWaveRadius");
+			e.shockTaperOff = n.getFloat("ShockWaveTaperOff");
+			if (n.has("ShockWaveArc") && n.getFloat("ShockWaveArc", 2 * kPi) < 2 * kPi - 0.001f)
+			{
+				e.hasArc = true;
+				e.arcDeg = n.getFloat("ShockWaveArc") * 180.0f / kPi;
+				e.arcInverted = n.getBool("ShockWaveArcInverted");
+			}
+			e.zMult = n.getFloat("ShockWaveZMult", 1.0f);
+			e.skipStunned = skipStunned;
+			e.filter = filter;
+			{
+				const TokenObject kf = n.object("KillObjectFilter");
+				const std::string kill = kf.valid() && kf.has("Rule") && kf.getInt("Rule", 3) != 0 ? objectFilter(kf) : std::string();
+				if (!kill.empty())
+				{
+					e.secondFilter = kill;
+					res.notes.push_back(std::string(w.name) + ": MetaImpactNugget KillObjectFilter " + kill);
+				}
+			}
+			const int shockDelayMs = (int)roundf(n.getFloat("ShockwaveDelaySeconds") * 1000.0f);
+			if (r4DelayF && shockDelayMs > 0)
+				binDelayedF[std::make_pair(shockDelayMs, ra3NuggetCeil(n.getFloat("ShockwaveDelaySeconds")))].push_back(e);
+			if (shockDelayMs > 0)
+				binDelayed[shockDelayMs].push_back(std::move(e));
+			else
+				binEffects.push_back(std::move(e));
+			if (n.getFloat("ShockWaveSpeed") > 0 || n.getFloat("CyclonicFactor") != 0 ||
+			    n.getBool("InvertShockWave") || n.getBool("FlipDirection") || n.getBool("OnlyWhenJustDied") ||
+			    n.object("KillObjectFilter").valid())
+				res.notes.push_back(std::string(w.name) + ": MetaImpactNugget speed / cyclonic / inverted / kill filter (not yet)");
+		}
+		else if (n.isType("AttributeModifierNugget"))
+		{
+			auto modRef = [&](const char *field) -> std::string
+			{
+				if (const Asset *m = ref(n, field, "AttributeModifier"))
+					return Sage::modifierName(m->instanceName());
+				const uint32_t h = refId(n, field, "AttributeModifier");
+				return h ? Sage::modifierName(hex(h)) : std::string();
+			};
+			const std::string mod = modRef("AttributeModifierName"), owner = modRef("AttributeModifierOwnerName");
+			if (!mod.empty() || !owner.empty())
+			{
+				BinaryWeaponEffectSpec e;
+				e.type = BinaryWeaponEffectSpec::EFF_ATTRIBUTEMODIFIER;
+				e.targetName = mod;
+				e.secondName = owner;
+				if (n.getFloat("Radius") > 0.0f)
+					e.radius = n.getFloat("Radius");
+				if (r4TestType && n.has("PartitionFilterTestType"))
+				{
+					e.hasTestType = true;
+					e.testType = n.getInt("PartitionFilterTestType", 4);
+				}
+				if (n.has("DamageArc") && n.getFloat("DamageArc", 2 * kPi) < 2 * kPi - 0.001f)
+				{
+					e.hasArc = true;
+					e.arcDeg = n.getFloat("DamageArc") * 180.0f / kPi;
+				}
+				e.filter = filter;
+				binEffects.push_back(std::move(e));
+			}
+		}
+		else if (n.isType("WeaponOCLNugget"))
+		{
+			bool atTarget = false;
+			OclOrders orders;
+			const Asset *o = ref(n, "WeaponOCL", "ObjectCreationList");
+			const std::string oName = o ? ocl(*o, atTarget, &orders) : std::string();
+			if (!oName.empty())
+			{
+				BinaryWeaponEffectSpec e;
+				e.type = BinaryWeaponEffectSpec::EFF_OCL;
+				e.targetName = oName;
+				e.atTarget = atTarget;
+				e.attackVictim = orders.attack;
+				e.returnToSource = orders.returnToSource;
+				e.primaryIsVictim = n.getBool("TargetAsPrimaryObject", false);
+				e.attachToPrimary = orders.attach;
+				e.ownedBySecondary = orders.ownedBySecondary;
+				e.reflectToSource = orders.reflectToSource;
+				binEffects.push_back(std::move(e));
+			}
+			else
+				res.notes.push_back(std::string(w.name) + ": WeaponOCLNugget makes nothing the engine can (yet)");
+		}
+		else if (n.isType("ParalyzeNugget"))
+		{
+			auto type = [&](const char *field) -> const char *
+			{
+				const char *pt = n.has(field) ? enumName(ParalyzeEffectNames, n.getInt(field)) : nullptr;
+				if (!pt)
+					return "NONE";
+				if (strcmp(pt, "USER_PARALYZE") == 0 || strcmp(pt, "FROZEN") == 0)
+					return "PARALYZED";
+				if (strcmp(pt, "TEMPORARILY_BUSY") == 0)
+				{
+					const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+					const char *busyOld = GGC_LOGIC_ENV("GGC_RAU_PARALYZE_BUSY_OLD");
+					if (isUprisingData() && !(compatOld && compatOld[0] == '1') && !(busyOld && busyOld[0] == '1'))
+						return "TEMPORARILY_BUSY";
+					res.notes.push_back(std::string(w.name) + ": ParalyzeNugget " + field + " TEMPORARILY_BUSY (not yet: NONE)");
+					return "NONE";
+				}
+				return pt;
+			};
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_PARALYZE;
+			if (n.getFloat("Radius") > 0.0f)
+				e.radius = n.getFloat("Radius");
+			if (n.has("EffectArc") && n.getFloat("EffectArc", 2 * kPi) < 2 * kPi - 0.001f)
+			{
+				e.hasArc = true;
+				e.arcDeg = n.getFloat("EffectArc") * 180.0f / kPi;
+			}
+			e.durationMs = clampMsU32(n.getFloat("DurationSeconds"));
+			if (r4NugFrames)
+				e.ra3Frames1 = ra3NuggetTrunc(n.getFloat("DurationSeconds"));
+			e.paralyzeType = type("ParalyzeType");
+			e.removeParalyzeType = type("RemoveParalyzeType");
+			if (isUprisingData() && n.getBool("OnlyAffectOwnerWhenTriggered", false))
+			{
+				const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+				const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
+				if (!(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1'))
+					e.onlyAffectOwner = true;
+			}
+			if (const Asset *fx = ref(n, "ParalyzeFX", "FXList"))
+				e.targetName = fxList(*fx);
+			e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("SuppressionNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_SUPPRESSION;
+			e.radius = n.getFloat("Radius");
+			e.amount = n.getFloat("Suppression");
+			e.suppressionDurationSec = n.getFloat("DurationSeconds");
+			if (structuredGame(currentGame()))
+				e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("InformTargetNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_INFORMTARGET;
+			e.minFudge = n.getFloat("MinTimeToImpactFudgeFactor", 0.85f);
+			e.maxFudge = n.getFloat("MaxTimeToImpactFudgeFactor", 1.15f);
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("FireOnObjectsNugget"))
+		{
+			const Asset *sub = ref(n, "Weapon", "WeaponTemplate");
+			const TokenObject f = n.object("Filter");
+			if (!sub)
+				res.skipped.push_back(std::string(w.name) + ": FireOnObjectsNugget (no weapon)");
+			else
+			{
+				BinaryWeaponEffectSpec e;
+				e.type = BinaryWeaponEffectSpec::EFF_FIREONOBJECTS;
+				e.targetName = weapon(*sub, depth + 1);
+				e.radius = n.getFloat("Radius");
+				if (r4TestType && n.has("PartitionFilterTestType"))
+				{
+					e.hasTestType = true;
+					e.testType = n.getInt("PartitionFilterTestType", 4);
+				}
+				if (f.valid())
+					e.filter = objectFilter(f);
+				e.aliveOnly = n.getBool("VictimMustBeAlive", true);
+				binEffects.push_back(std::move(e));
+			}
+		}
+		else if (n.isType("DOTNugget"))
+		{
+			const float duration = n.getFloat("DamageDuration");
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_DOT;
+			e.amount = n.getFloat("Damage");
+			if (n.getFloat("Radius") > 0.0f)
+				e.radius = n.getFloat("Radius");
+			e.intervalMs = clampMsU32(n.getFloat("DamageInterval", 1.0f));
+			if (r4NugFrames)
+				e.ra3Frames1 = std::max(1, ra3NuggetTrunc(n.getFloat("DamageInterval", 1.0f)));
+			if (duration > 0.0f && duration < 3600.0f)
+			{
+				e.hasDuration = true;
+				e.durationMs = clampMsU32(duration);
+				if (r4NugFrames)
+					e.ra3Frames2 = ra3NuggetTrunc(duration);
+			}
+			e.damageType = damageType(n.getInt("DamageType"));
+			e.deathType = deathType(n.getInt("DeathType", 1));
+			e.removeIfHealed = n.getBool("RemoveIfHealed");
+			e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("TintObjectsNugget"))
+		{
+		}
+		else if (n.isType("SpecialPowerNugget") && (structuredGame(currentGame()) || powerOfHint(n) || filteredPower(n)))
+		{
+			const uint32_t sp = refId(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!sp)
+				res.skipped.push_back(std::string(w.name) + ": SpecialPowerNugget (no power)");
+			else
+			{
+				BinaryWeaponEffectSpec e;
+				e.type = BinaryWeaponEffectSpec::EFF_SPECIALPOWER;
+				e.targetName = specialPower(sp);
+				e.filter = structuredGame(currentGame()) || filteredPower(n) ? powerFilter(sp) : nuggetFilter(n);
+				binEffects.push_back(std::move(e));
+			}
+		}
+		else if (n.isType("SpecialPowerNugget") && r4PowerNugget)
+		{
+			const uint32_t sp = refId(n, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			const Asset *spa = sp && opt.find ? opt.find("SpecialPowerTemplate", sp) : nullptr;
+			if (!sp)
+				res.skipped.push_back(std::string(w.name) + ": SpecialPowerNugget (no power)");
+			else
+			{
+				BinaryWeaponEffectSpec e;
+				e.type = BinaryWeaponEffectSpec::EFF_SPECIALPOWER;
+				e.targetName = opt.prefix + (spa ? std::string(spa->instanceName()) : "SpecialPower_" + hex(sp).substr(1));
+				e.ra3NuggetPower = true;
+				e.filter = filter;
+				binEffects.push_back(std::move(e));
+			}
+		}
+		else if (n.isType("ActivateLaserNugget"))
+		{
+			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+			const char *rauSweepOld = GGC_LOGIC_ENV("GGC_RAU_SWEEP_LASER_OLD");
+			const bool rauSweep = isUprisingData() && !(rauCompatOld && rauCompatOld[0] == '1') && !(rauSweepOld && rauSweepOld[0] == '1');
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_LASER;
+			e.beamId = n.getInt("LaserId");
+			e.durationMs = rauSweep ? ra3TruncatedMsU32(n.getFloat("Lifetime", 1.0f), 1) : clampMsU32(n.getFloat("Lifetime", 1.0f));
+			e.overShoot = n.getFloat("OverShootDistance");
+			e.onlyIfInactive = rauSweep && n.getBool("OnlyIfInactive");
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("ActivateStreamNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_STREAM;
+			e.beamId = n.getInt("StreamId");
+			e.durationMs = clampMsU32(n.getFloat("Lifetime", 1.0f));
+			e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else if (n.isType("SlavesAttackNugget") || n.isType("SlaveAttackNugget"))
+		{
+			BinaryWeaponEffectSpec e;
+			e.type = BinaryWeaponEffectSpec::EFF_SLAVESATTACK;
+			e.filter = filter;
+			binEffects.push_back(std::move(e));
+		}
+		else
+			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
+	}
+	markForbidden();
+	flushUpgraded();
+
+	uint32_t affectsMask = 0;
+	{
+		const std::vector<uint32_t> aff = t.getFlags("RadiusDamageAffects", 1);
+		for (const EnumName *e = WeaponAffectsNames; e->name; ++e)
+			if (e->value < 7 && flagSet(aff, e->value))
+				affectsMask |= (1u << (unsigned)e->value);
+		if (affectsMask == 0)
+			affectsMask = 0x04u;
+	}
+	uint32_t mainAntiMask = 0, mainForbiddenAntiMask = 0;
+	antiMaskBits(t, mainAntiMask, mainForbiddenAntiMask);
+
+	auto emitSubWeapon = [&](const std::string &wn, std::vector<BinaryWeaponEffectSpec> subEffects, bool withAnti)
+	{
+		BinaryWeaponItem sw;
+		sw.name = wn;
+		sw.isSyntheticSubWeapon = true;
+		sw.primaryDamage = 0.0f;
+		sw.primaryDamageRadius = 0.0f;
+		sw.attackRange = 1.0f;
+		sw.weaponSpeed = 99999.0f;
+		sw.radiusDamageAffectsMask = affectsMask;
+		if (withAnti)
+		{
+			sw.hasAntiMask = true;
+			sw.antiMask = mainAntiMask;
+			sw.forbiddenAntiMask = mainForbiddenAntiMask;
+		}
+		sw.effects = std::move(subEffects);
+		res.binaryWeapons.push_back(std::move(sw));
+	};
+
+	{
+		int k = 0;
+		for (auto &u : binUpgraded)
+		{
+			if (u.second.second.empty())
+				continue;
+			const std::string withIt = name + "_Upg" + std::to_string(++k);
+			if (done.insert("W:" + withIt).second)
+				emitSubWeapon(withIt, u.second.second, false);
+			BinaryWeaponEffectSpec ue;
+			ue.type = BinaryWeaponEffectSpec::EFF_UPGRADED;
+			ue.upgradeNames = u.second.first;
+			ue.targetName = withIt;
+			if (r4UpgOrder)
+			{
+				ue.ra3Switch = 2; // UPGNUG_ORDER
+				ue.ra3SwitchNew = false;
+			}
+			binEffects.push_back(std::move(ue));
+		}
+	}
+
+	for (auto &d : binDelayed)
+	{
+		const std::string later = name + "_Delay" + std::to_string(d.first);
+		if (done.insert("W:" + later).second)
+			emitSubWeapon(later, d.second, true);
+		BinaryWeaponEffectSpec de;
+		de.type = BinaryWeaponEffectSpec::EFF_DELAYED;
+		de.durationMs = (uint32_t)d.first;
+		de.targetName = later;
+		if (r4NugFrames)
+		{
+			std::vector<int> frames;
+			for (const auto &g : binDelayedF)
+				if (g.first.first == d.first)
+					frames.push_back(g.first.second);
+			if (frames.size() == 1)
+			{
+				de.ra3Frames1 = frames[0];
+				binEffects.push_back(std::move(de));
+			}
+			else if (frames.size() > 1)
+			{
+				de.ra3Switch = 1; // NUGGET_FRAMES
+				de.ra3SwitchNew = false;
+				binEffects.push_back(std::move(de));
+				for (const int f : frames)
+				{
+					const std::string split = later + "F" + std::to_string(f);
+					binSplitDelays.push_back(std::make_pair(split, binDelayedF[std::make_pair(d.first, f)]));
+					BinaryWeaponEffectSpec sde;
+					sde.type = BinaryWeaponEffectSpec::EFF_DELAYED;
+					sde.durationMs = (uint32_t)d.first;
+					sde.ra3Frames1 = f;
+					sde.targetName = split;
+					sde.ra3Switch = 1; // NUGGET_FRAMES
+					sde.ra3SwitchNew = true;
+					binEffects.push_back(std::move(sde));
+				}
+			}
+			else
+				binEffects.push_back(std::move(de));
+		}
+		else
+			binEffects.push_back(std::move(de));
+	}
+
+	for (auto &u : binUpgOrdered)
+		if (!u.second.empty() && done.insert("W:" + u.first).second)
+			emitSubWeapon(u.first, std::move(u.second), false);
+	for (auto &u : binUpgOrderedDelays)
+		if (!u.second.empty() && done.insert("W:" + u.first).second)
+			emitSubWeapon(u.first, std::move(u.second), true);
+	for (auto &u : binSplitDelays)
+		if (!u.second.empty() && done.insert("W:" + u.first).second)
+			emitSubWeapon(u.first, std::move(u.second), true);
+
+	std::string fireFX;
+	if (const Asset *fx = ref(t, "FireFX", "FXList"))
+	{
+		if (depth == 0)
+			fireFX = fxList(*fx);
+		else
+		{
+			BinaryWeaponEffectSpec fxe;
+			fxe.type = BinaryWeaponEffectSpec::EFF_FX;
+			fxe.targetName = fxList(*fx);
+			binEffects.push_back(std::move(fxe));
+		}
+	}
+	if (binEffects.empty())
+		res.notes.push_back(std::string(w.name) + ": no effect the engine knows, the weapon does nothing where it hits");
+
+	BinaryWeaponItem item;
+	item.name = name;
+	item.primaryDamage = damage;
+	item.primaryDamageRadius = radius;
+	item.attackRange = t.getFloat("AttackRange");
+	item.minimumAttackRange = t.getFloat("MinimumAttackRange");
+	item.hasAimDelta = true;
+	item.acceptableAimDeltaDeg = t.getFloat("AcceptableAimDelta") * 180.0f / kPi;
+	const bool rangefinder = (currentGame() == Game::TiberiumWars || currentGame() == Game::KanesWrath) &&
+	                         t.getBool("LeechRangeWeapon") && damage <= 0;
+	item.hasDamageAndDeathType = true;
+	item.damageType = rangefinder ? std::string("UNRESISTABLE") : std::string(damageType(dtype));
+	item.deathType = deathType(death);
+
+	float speed = t.getFloat("WeaponSpeed", 99999.0f);
+	if (speed <= 0.0f)
+		speed = (t.getFloat("MinWeaponSpeed", 99999.0f) + t.getFloat("MaxWeaponSpeed", 99999.0f)) / 2.0f;
+	if (const Asset *pr = projectileAsset)
+		if (const float own = projectileSpeed(*pr, std::min(std::max(t.getFloat("AttackRange"), 100.0f), 300.0f)))
+			speed = own;
+	const bool speedOld = GGC_LOGIC_ENV("GGC_RA3_SPEED_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPEED_OLD")[0] == '1';
+	const bool instant = ra3Rules && !speedOld && projectileName.empty() && !t.getBool("ProjectileSelf");
+	if (instant)
+		speed = 99999.0f;
+	item.weaponSpeed = speed > 0.0f ? speed : 99999.0f;
+	if (t.getBool("ScaleWeaponSpeed") && t.has("MinWeaponSpeed") && !instant)
+	{
+		item.scaleWeaponSpeed = true;
+		item.minWeaponSpeed = t.getFloat("MinWeaponSpeed");
+	}
+	item.projectileObject = projectileName;
+	if (projectileCount > 1 || projectileOffsets)
+		item.ra3Projectiles = std::move(allProjectiles);
+	item.ra3VetProjectiles = std::move(allVetProjectiles);
+	item.projectilesCollideNone = projectilesCollideThemselves;
+	item.radiusDamageAffectsMask = affectsMask;
+
+	const bool meleeOld = GGC_LOGIC_ENV("GGC_RA3_MELEE_OLD") && GGC_LOGIC_ENV("GGC_RA3_MELEE_OLD")[0] == '1';
+	item.ra3MeleeWeapon = ra3Rules && t.getBool(meleeOld ? "ChaseWeapon" : "MeleeWeapon");
+	item.ra3CanFireWhileMoving = ra3Rules && t.getBool("CanFireWhileMoving");
+	if (ra3Rules)
+	{
+		item.hasRA3ReAcquireDetail = true;
+		item.ra3ReAcquireDetail = t.getInt("ReAcquireDetailType");
+	}
+	item.damageDealtAtSelfPosition = t.getBool("DamageDealtAtSelfPosition");
+	item.ra3ProjectileSelf = t.getBool("ProjectileSelf");
+	item.ra3ScaleRangeByAmmo = ra3Rules && t.getBool("ScaleAttackRangeByAmmoRemaining");
+	if (ra3Rules && t.getBool("HitStoredTarget"))
+	{
+		item.ra3HitStoredTarget = true;
+		const TokenObject hf = t.object("HitStoredObjectFilter");
+		if (hf.valid())
+			item.ra3HitStoredFilter = objectFilter(hf);
+	}
+	if (t.getFloat("ScatterRadius") > 0.0f)
+		item.scatterRadius = t.getFloat("ScatterRadius");
+	item.ra3ScatterIndependently = t.getBool("ScatterIndependently");
+
+	if (isUprisingData())
+	{
+		const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *wpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+		if (!(compatOld && compatOld[0] == '1') && !(wpnOld && wpnOld[0] == '1'))
+		{
+			item.ra3FromUprising = true;
+			item.ra3ScatterAlways = t.getBool("ScatterAlways");
+			item.ra3ProjectileSelfUsesPathfinder = t.getBool("ProjectileSelf") && t.getBool("ProjectileSelfUsesPathfinder", true);
+			item.ra3UpdateBarrelConditions = t.getBool("UpdateBarrelModelConditions");
+			if (const Asset *pre = ref(t, "PreAttackWeapon", "WeaponTemplate"))
+				item.ra3PreAttackWeapon = weapon(*pre, 1);
+		}
+	}
+
+	if (ra3Rules)
+	{
+		for (uint32_t off : t.valueList("IncompatibleAttributeModifier"))
+		{
+			const Asset *a = t.asset() ? t.asset()->reference(off) : nullptr;
+			if (!a && opt.find)
+				a = opt.find("AttributeModifier", t.u32At(off));
+			if (a)
+				item.ra3IncompatibleModifiers.push_back(Sage::modifierName(a->instanceName()));
+		}
+	}
+	if (t.getFloat("HitPercentage", 1.0f) < 1.0f)
+	{
+		item.hasRA3HitPercentage = true;
+		item.ra3HitPercentageFraction = t.getFloat("HitPercentage", 1.0f);
+	}
+	item.ra3IgnoresContactPoints = t.getBool("IgnoresContactPoints");
+	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
+	{
+		const TokenObject f = sv.object("Filter");
+		bool known = true;
+		const std::string need = conditionNames(sv, "RequiredModelConditions", &known);
+		if (!known)
+			continue;
+		std::string conditions;
+		for (size_t a = 0, b; a < need.size(); a = b)
+		{
+			while (a < need.size() && need[a] == ' ')
+				++a;
+			b = need.find(' ', a);
+			if (b == std::string::npos)
+				b = need.size();
+			if (b > a)
+				conditions += " +CONDITION:" + need.substr(a, b - a);
+		}
+		item.scatterRadiusVsType.push_back(std::make_pair(sv.getFloat("Radius"), (f.valid() ? objectFilter(f) : std::string("ALL")) + conditions));
+	}
+
+	auto ms = [&](const char *field, bool longest) -> float
+	{
+		const TokenObject d = t.object(field);
+		return d.valid() ? roundf(d.getFloat(longest ? "MaxSeconds" : "MinSeconds") * 1000.0f) : 0.0f;
+	};
+	const bool timeOld = GGC_LOGIC_ENV("GGC_RA3_TIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_TIME_OLD")[0] == '1';
+	const bool ra3Times = ra3Rules && !timeOld;
+	auto frames15 = [&](const char *field, bool longest) -> int
+	{
+		const TokenObject d = t.object(field);
+		const float sec = d.valid() ? d.getFloat(longest ? "MaxSeconds" : "MinSeconds") : 0.0f;
+		return sec > 0.0f ? (int)ceilf(15.0f * sec) * (LOGICFRAMES_PER_SECOND / 15) : 0;
+	};
+	auto msOfFrames = [](int frames) -> float { return (float)((frames * 1000) / LOGICFRAMES_PER_SECOND); };
+	const int prefire = t.getInt("PreAttackType");
+	const int aimFrames = (frames15("PreAttackDelay", false) + frames15("PreAttackDelay", true)) / 2;
+	const float preAttack = ra3Times ? msOfFrames(aimFrames) : roundf((ms("PreAttackDelay", false) + ms("PreAttackDelay", true)) / 2.0f);
+	const float aimPerShot = prefire == 0 ? preAttack : 0.0f;
+	const float aimPerClip = prefire <= 2 ? preAttack : 0.0f;
+	auto span = [&](const char *first, const char *then, bool longest, bool aims) -> float
+	{
+		if (ra3Times)
+			return msOfFrames(frames15(first, longest) + frames15(then, longest) + (aims ? aimFrames : 0));
+		return ms(first, longest) + ms(then, longest) + (aims ? preAttack : 0.0f);
+	};
+	{
+		const float firing = ra3Times ? msOfFrames((frames15("FiringDuration", false) + frames15("FiringDuration", true)) / 2)
+		                              : roundf((ms("FiringDuration", false) + ms("FiringDuration", true)) / 2.0f);
+		if (firing > 0.0f)
+			item.ra3FiringDurationMs = (uint32_t)(int)roundf(firing);
+	}
+	item.delayBetweenShotsMinMs = (uint32_t)std::max(0, (int)roundf(span("FiringDuration", "CoolDownDelayBetweenShots", false, aimPerShot > 0)));
+	item.delayBetweenShotsMaxMs = (uint32_t)std::max(0, (int)roundf(span("FiringDuration", "CoolDownDelayBetweenShots", true, aimPerShot > 0)));
+	const int clip = t.getInt("ClipSize");
+	if (clip > 0)
+	{
+		item.clipSize = clip;
+		item.clipReloadMinMs = (uint32_t)std::max(0, (int)roundf(span("FiringDuration", "ClipReloadTime", false, aimPerClip > 0)));
+		item.clipReloadMaxMs = (uint32_t)std::max(0, (int)roundf(span("FiringDuration", "ClipReloadTime", true, aimPerClip > 0)));
+		const int reloadType = t.getInt("AutoReloadsClip");
+		item.autoReloadsClip = (reloadType >= 0 && reloadType < 3) ? reloadType : 0;
+	}
+	const bool weaponTimeOld = GGC_LOGIC_ENV("GGC_RA3_WEAPONTIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONTIME_OLD")[0] == '1';
+	const bool segments = ra3Times && !weaponTimeOld;
+	if (segments)
+	{
+		auto orig = [&](const char *field, bool longest) -> int
+		{
+			const TokenObject d = t.object(field);
+			const float sec = d.valid() ? d.getFloat(longest ? "MaxSeconds" : "MinSeconds") : 0.0f;
+			return sec > 0.0f ? (int)ceilf(15.0f * sec) : 0;
+		};
+		static const char *const kTimeFields[4] = {"FiringDuration", "CoolDownDelayBetweenShots", "ClipReloadTime", "PreAttackDelay"};
+		item.hasRA3Times = true;
+		for (int ti = 0; ti < 4; ++ti)
+		{
+			item.ra3Times[ti][0] = orig(kTimeFields[ti], false);
+			item.ra3Times[ti][1] = orig(kTimeFields[ti], true);
+		}
+	}
+	if (preAttack > 0.0f)
+	{
+		item.preAttackDelayMs = (uint32_t)(int)roundf(preAttack);
+		if (!segments)
+			item.preAttackType = 1; // PREFIRE_PER_ATTACK
+		else
+		{
+			item.preAttackType = (prefire == 0) ? 0 : (prefire <= 2 ? 2 : 1);
+			if (prefire == 3 || prefire == 4)
+				item.ra3PreAttackPer = prefire;
+		}
+	}
+	item.ra3FinishAttackOnceStarted = ra3Rules && t.getBool("FinishAttackOnceStarted");
+	item.ra3AttackNeedsLineOfSight = ra3Rules && t.flagNamed("Flags", "ATTACK_NEEDS_LINE_OF_SIGHT");
+	const std::vector<uint32_t> wFlags = ra3Rules ? t.getFlags("Flags", 1) : std::vector<uint32_t>();
+	item.ra3LineOfSightFlag = ra3Rules && flagSet(wFlags, 4);
+	item.ra3IgnoreWallRelationship = ra3Rules && flagSet(wFlags, 10);
+	item.ra3HoldDuringReload = ra3Rules && t.getBool("HoldDuringReload");
+	item.ra3ForceEmptyEntireClip = ra3Rules && flagSet(wFlags, 9);
+	item.ra3ReloadWhenAttackStops = ra3Rules && flagSet(wFlags, 5);
+	item.ra3NotAttractedByMagnets = ra3Rules && flagSet(wFlags, 7);
+	item.ra3SyncAmmoOnActivate = ra3Rules && flagSet(wFlags, 1);
+	item.ra3CapableOfFollowingWaypoints = ra3Rules && t.getBool("CapableOfFollowingWaypoints");
+	item.ra3ChaseWeapon = ra3Rules && t.getBool("ChaseWeapon");
+	item.ra3InstantLoadClip = ra3Rules && t.getBool("InstantLoadClipOnActivate");
+	if (ra3Rules)
+	{
+		item.ra3RangeBonusMinHeight = t.getFloat("RangeBonusMinHeight");
+		item.ra3RangeBonus = t.getFloat("RangeBonus");
+		item.ra3RangeBonusPerFoot = t.getFloat("RangeBonusPerFoot");
+		item.ra3RestrictedHeightRange = t.getFloat("RestrictedHeightRange");
+		item.ra3UseCenterForRangeCheck = t.getBool("UseCenterForRangeCheck");
+		item.ra3ContactWeapon = t.getBool("ContactWeapon");
+	}
+	item.hasAntiMask = true;
+	item.antiMask = mainAntiMask;
+	item.forbiddenAntiMask = mainForbiddenAntiMask;
+	if (const Asset *fire = t.getRef("FireSound"))
+		item.fireSound = fire->instanceName();
+	if (const Asset *clipSnd = t.getRef("FireSoundPerClip"))
+		item.ra3FireSoundPerClip = clipSnd->instanceName();
+	if (const Asset *loop = t.getRef("FiringLoopSound"))
+	{
+		item.ra3FiringLoopSound = loop->instanceName();
+		if (!t.getBool("FiringLoopSoundContinuesDuringReload", true))
+			item.ra3FiringLoopSoundStopsOnReload = true;
+	}
+	item.fireFX = fireFX;
+	item.effects = std::move(binEffects);
+	if (ra3Rules)
+	{
+		item.ra3NuggetsGiven = true;
+		item.nuggetChecks = std::move(binNuggetChecks);
+	}
+	res.binaryWeapons.push_back(std::move(item));
+	return name;
+}
 
 // A RA3 weapon keeps its firing (range, aim, delays, clip, speed, projectile) and describes
 // what it does where it hits with Effect blocks (GameLogic/WeaponEffect.h), one per nugget.
 std::string Importer::weapon(const Asset &w, int depth)
 {
+	if (opt.directBinaryTemplates)
+		return weaponBinary(w, depth);
 	const std::string name = opt.prefix + w.instanceName();
 	if (done.count("W:" + name) || depth > 4)
 		return name;
@@ -2897,6 +4341,7 @@ std::string Importer::commandSet(const Asset &cs)
 	const int OBJECT_UPGRADE = enumValue(LogicCommandTypeNames, "OBJECT_UPGRADE");
 	const int PLAYER_UPGRADE = enumValue(LogicCommandTypeNames, "PLAYER_UPGRADE");
 	std::string set;
+	std::vector<std::pair<int, std::string> > setSlots;
 	int slot = 0;
 	for (uint32_t off : t.valueList("Cmd"))
 	{
@@ -2920,10 +4365,25 @@ std::string Importer::commandSet(const Asset &cs)
 			if (!done.count("B:" + button))
 			{
 				done.insert("B:" + button);
-				res.commandIni += "CommandButton " + button + "\n  Command = " + (type == OBJECT_UPGRADE ? "OBJECT_UPGRADE" : "PLAYER_UPGRADE") +
-				                  "\n  Upgrade = " + upgrade(up->instanceId) + "\nEnd\n\n";
+				const std::string upName = upgrade(up->instanceId);
+				if (opt.directBinaryTemplates)
+				{
+					BinaryCommandButtonItem b;
+					b.name = button;
+					b.kind = type == OBJECT_UPGRADE ? BinaryCommandButtonItem::CMD_OBJECT_UPGRADE : BinaryCommandButtonItem::CMD_PLAYER_UPGRADE;
+					b.targetName = upName;
+					res.binaryCommandButtons.push_back(std::move(b));
+				}
+				else
+				{
+					res.commandIni += "CommandButton " + button + "\n  Command = " + (type == OBJECT_UPGRADE ? "OBJECT_UPGRADE" : "PLAYER_UPGRADE") +
+					                  "\n  Upgrade = " + upName + "\nEnd\n\n";
+				}
 			}
-			set += "  " + std::to_string(slot) + " = " + button + "\n";
+			if (opt.directBinaryTemplates)
+				setSlots.push_back(std::make_pair(slot, button));
+			else
+				set += "  " + std::to_string(slot) + " = " + button + "\n";
 			continue;
 		}
 		if (type != UNIT_BUILD && type != YARD_CONSTRUCT)
@@ -2939,12 +4399,36 @@ std::string Importer::commandSet(const Asset &cs)
 		if (!done.count("B:" + button))
 		{
 			done.insert("B:" + button);
-			res.commandIni += "CommandButton " + button + "\n  Command = " + (type == YARD_CONSTRUCT ? "DOZER_CONSTRUCT" : "UNIT_BUILD") +
-			           "\n  Object = " + unit + "\nEnd\n\n";
+			if (opt.directBinaryTemplates)
+			{
+				BinaryCommandButtonItem b;
+				b.name = button;
+				b.kind = type == YARD_CONSTRUCT ? BinaryCommandButtonItem::CMD_DOZER_CONSTRUCT : BinaryCommandButtonItem::CMD_UNIT_BUILD;
+				b.targetName = unit;
+				res.binaryCommandButtons.push_back(std::move(b));
+			}
+			else
+			{
+				res.commandIni += "CommandButton " + button + "\n  Command = " + (type == YARD_CONSTRUCT ? "DOZER_CONSTRUCT" : "UNIT_BUILD") +
+				           "\n  Object = " + unit + "\nEnd\n\n";
+			}
 		}
 		if (type == YARD_CONSTRUCT)
 			constructionSets.insert(name);
-		set += "  " + std::to_string(slot) + " = " + button + "\n";
+		if (opt.directBinaryTemplates)
+			setSlots.push_back(std::make_pair(slot, button));
+		else
+			set += "  " + std::to_string(slot) + " = " + button + "\n";
+	}
+	if (opt.directBinaryTemplates)
+	{
+		if (setSlots.empty())
+			return std::string();
+		BinaryCommandSetItem csItem;
+		csItem.name = name;
+		csItem.slots = std::move(setSlots);
+		res.binaryCommandSets.push_back(std::move(csItem));
+		return name;
 	}
 	if (set.empty())
 		return std::string();
@@ -2975,6 +4459,15 @@ std::string Importer::fxList(const Asset &fx)
 				object(*go);
 		}
 	}
+	if (opt.directBinaryTemplates)
+	{
+		BinaryFXListItem item;
+		item.name = name;
+		item.fxListId = fx.instanceId;
+		item.playEvenIfShrouded = playEvenIfShrouded;
+		res.binaryFXLists.push_back(std::move(item));
+		return name;
+	}
 	res.fxListIni += "FXList " + name + "\n";
 	if (playEvenIfShrouded)
 		res.fxListIni += "  PlayEvenIfShrouded = Yes\n";
@@ -2984,6 +4477,7 @@ std::string Importer::fxList(const Asset &fx)
 
 // OpenCNC (rules 4, E128 12-01, the OCL package 1) the original's frames of a time, truncated (defined below)
 static std::string ra3TruncatedMs(float seconds, int minFrames);
+static uint32_t ra3TruncatedMsU32(float seconds, int minFrames);
 // OpenCNC (rules 4, E179 12-06, the seconds-to-frames package: BHR-7) a LifetimeUpdate's rules-4 times (defined below)
 void ra3LifetimeR4Lines(std::string &out, float minSeconds, float maxSeconds);
 // OpenCNC (rules 4, E188 / E194 12-07, the playtest package: R48C-7) a LifetimeUpdate dying NONE as the original's (defined below)
@@ -3018,6 +4512,24 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		const uint32_t off = n.offset(field);
 		return off ? "X:" + num(n.floatAt(off)) + " Y:" + num(n.floatAt(off + 4)) + " Z:" + num(n.floatAt(off + 8)) : std::string();
 	};
+	auto xyzRaw = [&](const TokenObject &n, const char *field, float &ox, float &oy, float &oz) -> bool
+	{
+		const uint32_t off = n.offset(field);
+		if (!off)
+			return false;
+		ox = n.floatAt(off);
+		oy = n.floatAt(off + 4);
+		oz = n.floatAt(off + 8);
+		return true;
+	};
+	auto clampMsU32 = [](float sec) -> uint32_t
+	{
+		const int ms = (int)roundf(sec * 1000.0f);
+		return ms > 0 ? (uint32_t)ms : 0u;
+	};
+	BinaryOCLItem binItem;
+	binItem.name = name;
+	bool hasAnyNugget = false;
 	std::string nuggets;
 	// FireWeapon (FireWeaponNugget): Weapon (WeaponRef) -> engine FireWeapon (ra3OrderKind 1)
 	for (const TokenObject &n : t.list("FireWeapon"))
@@ -3026,7 +4538,13 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		{
 			const std::string wn = weapon(*w);
 			if (!wn.empty())
-				nuggets += "  FireWeapon\n    Weapon = " + wn + "\n  End\n";
+			{
+				hasAnyNugget = true;
+				if (opt.directBinaryTemplates)
+					binItem.fireWeapons.push_back(wn);
+				else
+					nuggets += "  FireWeapon\n    Weapon = " + wn + "\n  End\n";
+			}
 		}
 	}
 	// Attack (AttackNugget): NumberOfShots, WeaponSlot, DeliveryDecalRadius -> engine Attack (ra3OrderKind 2)
@@ -3035,14 +4553,26 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		static const char *const SLOTS[] = {
 			"PRIMARY", "SECONDARY", "TERTIARY", "RA3_SLOT4", "RA3_SLOT5", "RA3_SLOT6", "RA3_SLOT7", "RA3_SLOT8", "RA3_SLOT9"};
 		const int ws = n.getInt("WeaponSlot", 0);
-		std::string c = "  Attack\n";
-		c += "    NumberOfShots = " + std::to_string(n.getU32("NumberOfShots") ? n.getU32("NumberOfShots") : 1u) + "\n";
-		if (ws >= 0 && ws < 9)
-			c += std::string("    WeaponSlot = ") + SLOTS[ws] + "\n";
-		if (n.getFloat("DeliveryDecalRadius") > 0.0f)
-			c += "    DeliveryDecalRadius = " + num(n.getFloat("DeliveryDecalRadius")) + "\n";
-		c += "  End\n";
-		nuggets += c;
+		hasAnyNugget = true;
+		if (opt.directBinaryTemplates)
+		{
+			BinaryOCLAttackNugget an;
+			an.numberOfShots = (int)(n.getU32("NumberOfShots") ? n.getU32("NumberOfShots") : 1u);
+			an.weaponSlot = (ws >= 0 && ws < 9) ? ws : 0;
+			an.deliveryDecalRadius = n.getFloat("DeliveryDecalRadius") > 0.0f ? n.getFloat("DeliveryDecalRadius") : 0.0f;
+			binItem.attacks.push_back(an);
+		}
+		else
+		{
+			std::string c = "  Attack\n";
+			c += "    NumberOfShots = " + std::to_string(n.getU32("NumberOfShots") ? n.getU32("NumberOfShots") : 1u) + "\n";
+			if (ws >= 0 && ws < 9)
+				c += std::string("    WeaponSlot = ") + SLOTS[ws] + "\n";
+			if (n.getFloat("DeliveryDecalRadius") > 0.0f)
+				c += "    DeliveryDecalRadius = " + num(n.getFloat("DeliveryDecalRadius")) + "\n";
+			c += "  End\n";
+			nuggets += c;
+		}
 	}
 	// (R6.7 (5)) StrafeAreaSquad (StrafeAreaNugget): CreateObject (a weak reference), Count, Height, DistanceFromTarget,
 	// InterOffset, IntraOffset (Vector3s), MaintainOffestToTarget: the engine's RA3StrafeAreaSquad (each plane always goes
@@ -3052,18 +4582,35 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		const Asset *go = opt.find ? opt.find("GameObject", n.getId("CreateObject")) : nullptr;
 		if (!go)
 			continue;
-		std::string c = "  RA3StrafeAreaSquad\n    ObjectName = " + createdObject(*go) + "\n";
-		c += "    Count = " + std::to_string(n.getU32("Count") ? n.getU32("Count") : 1u) + "\n";
-		c += "    Height = " + num(n.getFloat("Height")) + "\n    DistanceFromTarget = " + num(n.getFloat("DistanceFromTarget")) + "\n";
-		const std::string inter = xyz(n, "InterOffset"), intra = xyz(n, "IntraOffset");
-		if (!inter.empty())
-			c += "    InterOffset = " + inter + "\n";
-		if (!intra.empty())
-			c += "    IntraOffset = " + intra + "\n";
-		if (!n.getBool("MaintainOffestToTarget", true))
-			c += "    MaintainOffsetToTarget = No\n";
-		c += "  End\n";
-		nuggets += c;
+		const std::string objName = createdObject(*go);
+		hasAnyNugget = true;
+		if (opt.directBinaryTemplates)
+		{
+			BinaryOCLStrafeNugget sn;
+			sn.objectName = objName;
+			sn.count = (int)(n.getU32("Count") ? n.getU32("Count") : 1u);
+			sn.height = n.getFloat("Height");
+			sn.distanceFromTarget = n.getFloat("DistanceFromTarget");
+			sn.hasInterOffset = xyzRaw(n, "InterOffset", sn.interX, sn.interY, sn.interZ);
+			sn.hasIntraOffset = xyzRaw(n, "IntraOffset", sn.intraX, sn.intraY, sn.intraZ);
+			sn.maintainOffsetToTarget = n.getBool("MaintainOffestToTarget", true);
+			binItem.strafes.push_back(std::move(sn));
+		}
+		else
+		{
+			std::string c = "  RA3StrafeAreaSquad\n    ObjectName = " + objName + "\n";
+			c += "    Count = " + std::to_string(n.getU32("Count") ? n.getU32("Count") : 1u) + "\n";
+			c += "    Height = " + num(n.getFloat("Height")) + "\n    DistanceFromTarget = " + num(n.getFloat("DistanceFromTarget")) + "\n";
+			const std::string inter = xyz(n, "InterOffset"), intra = xyz(n, "IntraOffset");
+			if (!inter.empty())
+				c += "    InterOffset = " + inter + "\n";
+			if (!intra.empty())
+				c += "    IntraOffset = " + intra + "\n";
+			if (!n.getBool("MaintainOffestToTarget", true))
+				c += "    MaintainOffsetToTarget = No\n";
+			c += "  End\n";
+			nuggets += c;
+		}
 	}
 	// (R6.7 (4)) ParabolicCurve (ParabolicCurveNugget): Options (TRACK_TARGET_OBJECT), CreateObject (a weak reference),
 	// InitialDelay, ApproachTime (seconds), Start- and EndDistanceFromTarget, CruiseHeight, AttackHeight, ApproachRoll,
@@ -3073,23 +4620,46 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		const Asset *go = opt.find ? opt.find("GameObject", n.getId("CreateObject")) : nullptr;
 		if (!go)
 			continue;
-		std::string c = "  RA3ParabolicCurve\n    ObjectName = " + createdObject(*go) + "\n";
-		c += "    InitialDelay = " + num(roundf(n.getFloat("InitialDelay") * 1000)) + "\n";
-		c += "    ApproachTime = " + num(roundf(n.getFloat("ApproachTime") * 1000)) + "\n";
-		// OpenCNC (rules 4, E146 12-04, spec A / R46A-1: 73D8E0 keeps them as seconds, 7B9F60 rolls in radians) read only under rules 4
-		// (GGC_RA3_PP_CURVE_OLD)
-		c += "    RA3InitialDelaySeconds = " + rawNum(n.getFloat("InitialDelay")) + "\n    RA3ApproachSeconds = " + rawNum(n.getFloat("ApproachTime")) + "\n";
-		c += "    RA3ApproachRoll = " + rawNum(n.getFloat("ApproachRoll")) + "\n    RA3LeaveRoll = " + rawNum(n.getFloat("LeaveRoll")) + "\n";
-		c += "    StartDistance = " + num(n.getFloat("StartDistanceFromTarget")) + "\n    EndDistance = " +
-		     num(n.getFloat("EndDistanceFromTarget")) + "\n";
-		c += "    CruiseHeight = " + num(n.getFloat("CruiseHeight")) + "\n    AttackHeight = " + num(n.getFloat("AttackHeight")) + "\n";
-		const std::string offset = xyz(n, "Offset");
-		if (!offset.empty())
-			c += "    Offset = " + offset + "\n";
-		if (n.flagNamed("Options", "TRACK_TARGET_OBJECT"))
-			c += "    TrackTarget = Yes\n";
-		c += "  End\n";
-		nuggets += c;
+		const std::string objName = createdObject(*go);
+		hasAnyNugget = true;
+		if (opt.directBinaryTemplates)
+		{
+			BinaryOCLParabolicNugget pn;
+			pn.objectName = objName;
+			pn.initialDelayMs = clampMsU32(n.getFloat("InitialDelay"));
+			pn.approachTimeMs = clampMsU32(n.getFloat("ApproachTime"));
+			pn.ra3InitialDelaySeconds = n.getFloat("InitialDelay");
+			pn.ra3ApproachSeconds = n.getFloat("ApproachTime");
+			pn.ra3ApproachRoll = n.getFloat("ApproachRoll");
+			pn.ra3LeaveRoll = n.getFloat("LeaveRoll");
+			pn.startDistance = n.getFloat("StartDistanceFromTarget");
+			pn.endDistance = n.getFloat("EndDistanceFromTarget");
+			pn.cruiseHeight = n.getFloat("CruiseHeight");
+			pn.attackHeight = n.getFloat("AttackHeight");
+			pn.hasOffset = xyzRaw(n, "Offset", pn.offsetX, pn.offsetY, pn.offsetZ);
+			pn.trackTarget = n.flagNamed("Options", "TRACK_TARGET_OBJECT");
+			binItem.parabolics.push_back(std::move(pn));
+		}
+		else
+		{
+			std::string c = "  RA3ParabolicCurve\n    ObjectName = " + objName + "\n";
+			c += "    InitialDelay = " + num(roundf(n.getFloat("InitialDelay") * 1000)) + "\n";
+			c += "    ApproachTime = " + num(roundf(n.getFloat("ApproachTime") * 1000)) + "\n";
+			// OpenCNC (rules 4, E146 12-04, spec A / R46A-1: 73D8E0 keeps them as seconds, 7B9F60 rolls in radians) read only under rules 4
+			// (GGC_RA3_PP_CURVE_OLD)
+			c += "    RA3InitialDelaySeconds = " + rawNum(n.getFloat("InitialDelay")) + "\n    RA3ApproachSeconds = " + rawNum(n.getFloat("ApproachTime")) + "\n";
+			c += "    RA3ApproachRoll = " + rawNum(n.getFloat("ApproachRoll")) + "\n    RA3LeaveRoll = " + rawNum(n.getFloat("LeaveRoll")) + "\n";
+			c += "    StartDistance = " + num(n.getFloat("StartDistanceFromTarget")) + "\n    EndDistance = " +
+			     num(n.getFloat("EndDistanceFromTarget")) + "\n";
+			c += "    CruiseHeight = " + num(n.getFloat("CruiseHeight")) + "\n    AttackHeight = " + num(n.getFloat("AttackHeight")) + "\n";
+			const std::string offset = xyz(n, "Offset");
+			if (!offset.empty())
+				c += "    Offset = " + offset + "\n";
+			if (n.flagNamed("Options", "TRACK_TARGET_OBJECT"))
+				c += "    TrackTarget = Yes\n";
+			c += "  End\n";
+			nuggets += c;
+		}
 	}
 	// (R6.7 (3)) FlingObject (FlingObjectNugget): CreateObject (a weak reference), Speed (a Red Alert 3 logic frame: 1/15
 	// s), Count, Offset (a Vector3), DistanceFromTarget and AngleAroundTarget (RealRanges; degrees), DistanceAtTarget (a
@@ -3100,32 +4670,64 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		if (!go)
 			continue;
 		flung.insert(go->instanceId);
-		std::string c = "  RA3FlingObject\n    ObjectName = " + createdObject(*go) + "\n";
-		c += "    Count = " + std::to_string(n.getU32("Count") ? n.getU32("Count") : 1u) + "\n";
-		const std::string offset = xyz(n, "Offset");
-		if (!offset.empty())
-			c += "    Offset = " + offset + "\n";
-		const uint32_t dist = n.offset("DistanceFromTarget"), angle = n.offset("AngleAroundTarget");
-		c += "    DistanceMin = " + num(n.floatAt(dist)) + "\n    DistanceMax = " + num(n.floatAt(dist + 4)) + "\n";
-		c += "    AngleMin = " + num(n.floatAt(angle)) + "\n    AngleMax = " + num(n.floatAt(angle + 4)) + "\n";
-		if (const uint32_t at = n.offset("DistanceAtTarget"))
-			c += "    LandMin = " + num(n.floatAt(at)) + "\n    LandMax = " + num(n.floatAt(at + 4)) + "\n";
-		// OpenCNC (rules 4, E150 12-05, OC-7 / OC-5 (d); 75D740, E1) UsePrimaryObjectForOffsets; DistanceAtTarget given (without it the
-		// original lands at the centre and draws nothing); read only under rules 4 (GGC_RA3_FLING_PRIMARY_OLD)
-		if (n.getBool("UsePrimaryObjectForOffsets"))
-			c += "    RA3UsePrimaryForOffsets = Yes\n";
-		if (n.offset("DistanceAtTarget"))
-			c += "    RA3HasLandDistance = Yes\n";
-		// (P2) the curve's speed: a sample (a logic frame) as it is; GGC_RA3_BALLISTIC_OLD=1: halved, as when the logic ran
-		// at 30 frames a second (a straight flight)
-		c += "    Speed = " + num(n.getFloat("Speed") * (ballisticOldImport() ? 0.5f : 1.0f)) + "\n";
-		if (n.getFloat("Height") != 0.0f)
-			c += "    Height = " + num(n.getFloat("Height")) + "\n";
-		// (V3 of the comparison with the original) InitialDelay (seconds): the Proton Collider's five beams, one a second
-		if (n.getFloat("InitialDelay") > 0.0f)
-			c += "    InitialDelay = " + num(roundf(n.getFloat("InitialDelay") * 1000)) + "\n";
-		c += "  End\n";
-		nuggets += c;
+		const std::string objName = createdObject(*go);
+		hasAnyNugget = true;
+		if (opt.directBinaryTemplates)
+		{
+			BinaryOCLFlingNugget fn;
+			fn.objectName = objName;
+			fn.count = (int)(n.getU32("Count") ? n.getU32("Count") : 1u);
+			fn.hasOffset = xyzRaw(n, "Offset", fn.offsetX, fn.offsetY, fn.offsetZ);
+			const uint32_t dist = n.offset("DistanceFromTarget"), angle = n.offset("AngleAroundTarget");
+			fn.distanceMin = n.floatAt(dist);
+			fn.distanceMax = n.floatAt(dist + 4);
+			fn.angleMin = n.floatAt(angle);
+			fn.angleMax = n.floatAt(angle + 4);
+			if (const uint32_t at = n.offset("DistanceAtTarget"))
+			{
+				fn.hasLandDistance = true;
+				fn.landMin = n.floatAt(at);
+				fn.landMax = n.floatAt(at + 4);
+			}
+			fn.ra3UsePrimaryForOffsets = n.getBool("UsePrimaryObjectForOffsets");
+			fn.speed = n.getFloat("Speed") * (ballisticOldImport() ? 0.5f : 1.0f);
+			fn.height = n.getFloat("Height");
+			if (n.getFloat("InitialDelay") > 0.0f)
+			{
+				fn.hasInitialDelay = true;
+				fn.initialDelayMs = clampMsU32(n.getFloat("InitialDelay"));
+			}
+			binItem.flings.push_back(std::move(fn));
+		}
+		else
+		{
+			std::string c = "  RA3FlingObject\n    ObjectName = " + objName + "\n";
+			c += "    Count = " + std::to_string(n.getU32("Count") ? n.getU32("Count") : 1u) + "\n";
+			const std::string offset = xyz(n, "Offset");
+			if (!offset.empty())
+				c += "    Offset = " + offset + "\n";
+			const uint32_t dist = n.offset("DistanceFromTarget"), angle = n.offset("AngleAroundTarget");
+			c += "    DistanceMin = " + num(n.floatAt(dist)) + "\n    DistanceMax = " + num(n.floatAt(dist + 4)) + "\n";
+			c += "    AngleMin = " + num(n.floatAt(angle)) + "\n    AngleMax = " + num(n.floatAt(angle + 4)) + "\n";
+			if (const uint32_t at = n.offset("DistanceAtTarget"))
+				c += "    LandMin = " + num(n.floatAt(at)) + "\n    LandMax = " + num(n.floatAt(at + 4)) + "\n";
+			// OpenCNC (rules 4, E150 12-05, OC-7 / OC-5 (d); 75D740, E1) UsePrimaryObjectForOffsets; DistanceAtTarget given (without it the
+			// original lands at the centre and draws nothing); read only under rules 4 (GGC_RA3_FLING_PRIMARY_OLD)
+			if (n.getBool("UsePrimaryObjectForOffsets"))
+				c += "    RA3UsePrimaryForOffsets = Yes\n";
+			if (n.offset("DistanceAtTarget"))
+				c += "    RA3HasLandDistance = Yes\n";
+			// (P2) the curve's speed: a sample (a logic frame) as it is; GGC_RA3_BALLISTIC_OLD=1: halved, as when the logic ran
+			// at 30 frames a second (a straight flight)
+			c += "    Speed = " + num(n.getFloat("Speed") * (ballisticOldImport() ? 0.5f : 1.0f)) + "\n";
+			if (n.getFloat("Height") != 0.0f)
+				c += "    Height = " + num(n.getFloat("Height")) + "\n";
+			// (V3 of the comparison with the original) InitialDelay (seconds): the Proton Collider's five beams, one a second
+			if (n.getFloat("InitialDelay") > 0.0f)
+				c += "    InitialDelay = " + num(roundf(n.getFloat("InitialDelay") * 1000)) + "\n";
+			c += "  End\n";
+			nuggets += c;
+		}
 	}
 	bool first = true;
 	for (const TokenObject &n : t.list("CreateObject"))
@@ -3194,16 +4796,205 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		if (ordersR4Only && laterObjects == nullptr)
 			laterObjects = &namedOnly;
 		std::string names;
+		std::vector<std::string> objNamesVec;
 		for (uint32_t id : objects)
 			if (const Asset *go = opt.find ? opt.find("GameObject", id) : nullptr)
-				names += " " + createdObject(*go);
+			{
+				const std::string created = createdObject(*go);
+				objNamesVec.push_back(created);
+				names += " " + created;
+			}
 		std::string containerName;
 		if (const uint32_t cid = n.getId("PutInContainer"))
 			if (const Asset *cgo = opt.find ? opt.find("GameObject", cid) : nullptr)
 				containerName = createdObject(*cgo);
 		laterObjects = laterBefore;
-		if (names.empty())
+		if (objNamesVec.empty())
 			continue;
+		hasAnyNugget = true;
+		if (opt.directBinaryTemplates)
+		{
+			BinaryOCLCreateObjectNugget cn;
+			cn.objectNames = std::move(objNamesVec);
+			cn.putInContainer = containerName;
+			if (const Asset *cfx = n.getRef("CreateFX"))
+				cn.ra3CreateFX = fxList(*cfx);
+			cn.count = (int)(n.getU32("Count") ? n.getU32("Count") : 1u);
+			cn.hasOffset = xyzRaw(n, "Offset", cn.offsetX, cn.offsetY, cn.offsetZ);
+			static const std::pair<const char *, uint32_t> kDispBits[] = {
+				{"LIKE_EXISTING", 0x01u}, {"ON_GROUND_ALIGNED", 0x02u}, {"SEND_IT_FLYING", 0x04u}, {"SEND_IT_UP", 0x08u},
+				{"SEND_IT_OUT", 0x10u}, {"RANDOM_FORCE", 0x20u}, {"FLOATING", 0x40u}, {"INHERIT_VELOCITY", 0x80u}};
+			uint32_t dispMask = 0;
+			for (const auto &db : kDispBits)
+				if (disp(db.first))
+					dispMask |= db.second;
+			cn.dispositionMask = dispMask ? dispMask : 0x01u;
+			const bool oclWaterOld = GGC_LOGIC_ENV("GGC_RA3_OCL_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_OCL_WATER_OLD")[0] == '1';
+			cn.ra3UseWaterSurface = disp("USE_WATER_SURFACE") && !oclWaterOld;
+			if (n.getFloat("MaxLifetime") > 0)
+			{
+				cn.hasLifetime = true;
+				cn.minLifetimeMs = clampMsU32(n.getFloat("MinLifetime"));
+				cn.maxLifetimeMs = clampMsU32(n.getFloat("MaxLifetime"));
+			}
+			if (n.getFloat("InvulnerableTime") > 0)
+			{
+				cn.hasInvulnerableTime = true;
+				cn.invulnerableTimeMs = clampMsU32(n.getFloat("InvulnerableTime"));
+			}
+			const float minHealth = n.getFloat("MinHealth"), maxHealth = n.getFloat("MaxHealth");
+			if ((minHealth > 0 && minHealth < 1) || (maxHealth > 0 && maxHealth < 1))
+			{
+				cn.hasHealth = true;
+				cn.minHealthFraction = minHealth;
+				cn.maxHealthFraction = maxHealth;
+			}
+			cn.skipIfSignificantlyAirborne = option("SKIP_IF_SIGNIFICANTLY_AIRBORNE");
+			cn.containInsideSourceObject = option("CONTAIN_INSIDE_SOURCE_OBJECT");
+			cn.requiresLivePlayer = option("REQUIRES_LIVE_PLAYER");
+			cn.cc3ScaleTiberiumField = cc3Economy() && option("SCALE_TIBERIUM_FIELD");
+			cn.ra3StrafeMove = strafeMove;
+			cn.ra3FallSpeed = fallSpeed > 0 ? fallSpeed : 0.0f;
+			if (option("ISSUE_MOVE_AFTER_CREATION") || fireSpecialPower)
+			{
+				cn.ra3IssueMove = option("ISSUE_MOVE_AFTER_CREATION");
+				cn.ra3OrdersR4Only = ordersR4Only;
+				cn.ra3CreateAtTarget = option("CREATE_AT_TARGET");
+				cn.ra3MoveToGround = disp("FALL_TO_GROUND");
+				cn.ra3OrientToMoveDest = option("ORIENT_TOWARD_MOVE_DESTINATION");
+				cn.ra3MoveTargetUsesOffset = option("MOVE_TARGET_USES_OFFSET");
+				cn.ra3MoveEvacuate = option("MOVE_USES_EVACUATE_AND_EXIT");
+				if (fireSpecialPower)
+				{
+					const uint32_t spId = refId(n, "FireSpecialPowerTemplate", "SpecialPowerTemplate");
+					if (const Asset *sp = spId && opt.find ? opt.find("SpecialPowerTemplate", spId) : nullptr)
+						cn.ra3FireSpecialPower = ordersR4Only ? opt.prefix + sp->instanceName() : specialPower(spId);
+				}
+			}
+			cn.ra3ReflectToSource = option("CREATE_AT_SOURCE_IF_TARGET_REFLECTS");
+			if (option("CREATE_AT_TARGET") && !(option("ISSUE_MOVE_AFTER_CREATION") || fireSpecialPower))
+				cn.ra3CreateAtTarget = true;
+			if (n.getFloat("StartingBusyTime") > 0)
+			{
+				cn.hasStartBusy = true;
+				cn.ra3StartBusyMs = ra3TruncatedMsU32(n.getFloat("StartingBusyTime"), 0);
+			}
+			cn.ra3DisabledWhileBusy = n.getBool("DisabledWhileBusy");
+			if (n.getFloat("TempModelConditionTime") > 0)
+				if (const char *mc = enumName(ModelConditionNames, n.getInt("TempModelCondition", -1)))
+				{
+					cn.ra3TempCondition = mc;
+					cn.ra3TempConditionMs = ra3TruncatedMsU32(n.getFloat("TempModelConditionTime"), 0);
+				}
+			cn.ra3CopyUpgrades = option("COPY_CREATORS_UPGRADES");
+			if ((option("ISSUE_MOVE_AFTER_CREATION") || option("ISSUE_ATTACK_AFTER_CREATION") || isUprisingData()) && n.has("StatusToCopyFromParent"))
+				if (const char *st = enumName(ObjectStatusNames, n.getInt("StatusToCopyFromParent", -1)))
+					cn.ra3StatusFromParent = st;
+			if (option("ORIENT_IN_PRIMARY_DIRECTION") || option("ORIENT_IN_SECONDARY_DIRECTION"))
+			{
+				cn.ra3OrientToPrimary = option("ORIENT_IN_PRIMARY_DIRECTION");
+				cn.ra3OrientToSecondary = option("ORIENT_IN_SECONDARY_DIRECTION");
+				if (n.getFloat("OrientationOffset") != 0)
+				{
+					cn.hasOrientOffset = true;
+					cn.ra3OrientOffsetDeg = n.getFloat("OrientationOffset") * 180.0f / kPi;
+				}
+			}
+			cn.ra3OffsetLocal = option("OFFSET_IN_LOCAL_SPACE");
+			cn.orientInForceDirection = option("ORIENT_IN_FORCE_DIRECTION");
+			cn.okToChangeModelColor = option("OK_TO_CHANGE_MODEL_COLOR");
+			cn.ra3InheritScriptingName = option("INHERIT_SCRIPTING_NAME");
+			cn.ra3DoNotTreatAsStructure = option("DO_NOT_TREAT_AS_STRUCTURE");
+			cn.ra3CreatorsHealthAsBase = option("USE_CREATORS_HEALTH_AS_BASE");
+			cn.ra3CreatorsHealthPercent = option("USE_CREATORS_HEALTH_PERCENTAGE");
+			cn.ra3DoNotCopyScale = option("DO_NOT_COPY_SCALE");
+			if (option("SPREAD_FORMATION"))
+			{
+				cn.spreadFormation = true;
+				cn.minDistanceAFormation = n.getFloat("MinDistanceAFormation");
+				cn.minDistanceBFormation = n.getFloat("MinDistanceBFormation");
+				cn.maxDistanceFormation = n.getFloat("MaxDistanceFormation");
+			}
+			cn.fadeIn = option("FADE_IN");
+			cn.fadeOut = option("FADE_OUT");
+			if (n.getFloat("FadeTime") > 0)
+			{
+				cn.hasFadeTime = true;
+				cn.fadeTimeMs = clampMsU32(n.getFloat("FadeTime"));
+			}
+			if (const Asset *fs = n.getRef("FadeSound"))
+				cn.fadeSound = fs->instanceName();
+			if (n.has("StartingModelConditions"))
+			{
+				bool ok = true;
+				const std::string smc = conditionNames(n, "StartingModelConditions", &ok);
+				for (size_t p = 0; p < smc.size();)
+				{
+					while (p < smc.size() && smc[p] == ' ')
+						++p;
+					size_t e = p;
+					while (e < smc.size() && smc[e] != ' ')
+						++e;
+					if (e > p)
+						cn.ra3StartingConditions.push_back(smc.substr(p, e - p));
+					p = e;
+				}
+			}
+			cn.ra3DestinationPlayer = n.getString("DestinationPlayer");
+			cn.ra3WaypointSpawn = n.getString("WaypointSpawn");
+			if (n.getFloat("JustBuiltFrames") > 0)
+			{
+				cn.hasJustBuiltTime = true;
+				cn.ra3JustBuiltMs = ra3TruncatedMsU32(n.getFloat("JustBuiltFrames"), 0);
+			}
+			if (n.getInt("VeterancyLevel") > 0)
+				cn.ra3VeterancyLevel = n.getInt("VeterancyLevel");
+			cn.ra3UseUpgradedLocomotor = n.getBool("UseUpgradedLocomotor");
+			cn.ra3VelocityScale = n.getFloat("VelocityScale", 1.0f);
+			if (n.getFloat("MinHordeDensity", 1.0f) != 1.0f || n.getFloat("MaxHordeDensity", 1.0f) != 1.0f)
+			{
+				cn.hasHordeDensity = true;
+				cn.ra3MinHordeDensity = n.getFloat("MinHordeDensity", 1.0f);
+				cn.ra3MaxHordeDensity = n.getFloat("MaxHordeDensity", 1.0f);
+			}
+			cn.ra3ClampToGround = disp("CLAMP_TO_GROUND");
+			for (const uint32_t off : n.valueList("RequiredUpgrade"))
+				cn.ra3RequiredUpgrades.push_back(upgrade(refIdAt(n, off, "UpgradeTemplate")));
+			for (const uint32_t off : n.valueList("ForbiddenUpgrade"))
+				cn.ra3ForbiddenUpgrades.push_back(upgrade(refIdAt(n, off, "UpgradeTemplate")));
+			cn.ra3DispositionIntensity = n.getFloat("DispositionIntensity");
+			cn.ra3PreserveLayer = option("PRESERVE_LAYER");
+			cn.ra3NoProducer = option("DONT_SET_PRODUCER");
+			if (n.has("MinForceYaw"))
+			{
+				cn.hasMinForceYaw = true;
+				cn.ra3MinForceYawDeg = n.getFloat("MinForceYaw") * 180.0f / kPi;
+			}
+			if (n.has("MaxForceYaw"))
+			{
+				cn.hasMaxForceYaw = true;
+				cn.ra3MaxForceYawDeg = n.getFloat("MaxForceYaw") * 180.0f / kPi;
+			}
+			if (!disp("LIKE_EXISTING") && !disp("SPAWN_AROUND"))
+			{
+				cn.ra3AngleMode = disp("ABSOLUTE_ANGLE") ? 1 : disp("RELATIVE_ANGLE") ? 2 : 3;
+				if (n.getFloat("DispositionAngle") != 0)
+				{
+					cn.hasDispositionAngle = true;
+					cn.ra3DispositionAngleDeg = n.getFloat("DispositionAngle") * 180.0f / kPi;
+				}
+			}
+			if (disp("RANDOM_FORCE") && n.getFloat("MaxForceMagnitude") > 0)
+			{
+				cn.hasRandomForce = true;
+				cn.minForceMagnitude = n.getFloat("MinForceMagnitude");
+				cn.maxForceMagnitude = n.getFloat("MaxForceMagnitude");
+				cn.minForcePitchDeg = n.getFloat("MinForcePitch") * 180.0f / kPi;
+				cn.maxForcePitchDeg = n.getFloat("MaxForcePitch") * 180.0f / kPi;
+			}
+			binItem.creates.push_back(std::move(cn));
+			continue;
+		}
 		std::string c = "  CreateObject\n    ObjectNames =" + names + "\n";
 		if (!containerName.empty())
 			c += "    PutInContainer = " + containerName + "\n";
@@ -3424,10 +5215,18 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		c += "  End\n";
 		nuggets += c;
 	}
-	if (nuggets.empty())
+	if (!hasAnyNugget)
 		return std::string();
+	const bool chooseOne = t.flagNamed("Flags", "CHOOSE_ONE_CREATE_NUGGET_FROM_LIST");
+	if (opt.directBinaryTemplates)
+	{
+		binItem.chooseOne = chooseOne;
+		if (done.insert("C:" + name).second)
+			res.binaryOCLs.push_back(std::move(binItem));
+		return name;
+	}
 	// (R5.11) CHOOSE_ONE_CREATE_NUGGET_FROM_LIST (Flags): one of them at random (the engine's RA3ChooseOne)
-	if (t.flagNamed("Flags", "CHOOSE_ONE_CREATE_NUGGET_FROM_LIST"))
+	if (chooseOne)
 		nuggets = "  RA3ChooseOne = Yes\n" + nuggets;
 	if (done.insert("C:" + name).second)
 		res.oclIni += "ObjectCreationList " + name + "\n" + nuggets + "End\n\n";
@@ -3455,6 +5254,17 @@ static std::string ra3TruncatedMs(float seconds, int minFrames = 0)
 	const int frames = std::max(minFrames, seconds > 0.0f ? (int)(RA3_LOGIC_FPS * seconds) : 0);
 	// (R11.5 (6)) as many engine frames (Red Alert 3's 15 a second: the same; 30: twice as many) in milliseconds
 	return std::to_string((frames * (LOGICFRAMES_PER_SECOND / 15) * 1000) / LOGICFRAMES_PER_SECOND);
+}
+static uint32_t ra3TruncatedMsU32(float seconds, int minFrames = 0)
+{
+	if (!ra3TimesOn())
+	{
+		const int ms = (int)roundf(seconds * 1000.0f);
+		return ms > 0 ? (uint32_t)ms : 0u;
+	}
+	const int frames = std::max(minFrames, seconds > 0.0f ? (int)(RA3_LOGIC_FPS * seconds) : 0);
+	const int ms = (frames * (LOGICFRAMES_PER_SECOND / 15) * 1000) / LOGICFRAMES_PER_SECOND;
+	return ms > 0 ? (uint32_t)ms : 0u;
 }
 /// (the BUSY package, B4; the coordinator 11-18: one parse of an ability's Options for every ability block) Red Alert 3's
 /// and Uprising's Options bits as they are, by number ("AbilityOptions = 12 26 28": MUST_FINISH_ABILITY 12,
@@ -3854,6 +5664,11 @@ std::string Importer::armor(const Asset &a)
 	if (done.count("A:" + name))
 		return name;
 	done.insert("A:" + name);
+	if (opt.directBinaryTemplates)
+	{
+		res.binaryArmors.push_back({name, &a});
+		return name;
+	}
 	const TokenObject t = TokenObject::root(a);
 	std::string s = "Armor " + name + "\n";
 	s += "  Armor = DEFAULT " + num(t.getFloat("Default", 1) * 100) + "%\n";
@@ -4066,6 +5881,14 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	if (done.count("L:" + name))
 		return name;
 	done.insert("L:" + name);
+	if (opt.directBinaryTemplates)
+	{
+		const bool w2aOld = GGC_LOGIC_ENV("GGC_RA3_W2A_OLD") && GGC_LOGIC_ENV("GGC_RA3_W2A_OLD")[0] == '1';
+		const Asset *waterFx = w2aOld ? nullptr : ref(t, "WaterToAirTransitionFX", "FXList");
+		std::string waterFxName = waterFx ? fxList(*waterFx) : std::string();
+		res.binaryLocomotors.push_back({name, &l, speed, gravityMult, squad, std::move(waterFxName)});
+		return name;
+	}
 	const float damagedPct = f("MaxSpeedDamaged"), turnTime = f("TurnTimeSeconds"), turnTimeDamaged = f("TurnTimeDamagedSeconds"),
 	            accelS = f("AccelerationSeconds"), brakeS = f("BrakingSeconds");
 	// LocomotorSurface: GROUND, WATER, CLIFF, AIR, RUBBLE as the engine's; DEEP_WATER (the ships': R5.6) is water to the
@@ -5579,9 +7402,10 @@ bool ra3Slaughter(const TokenObject &t, TokenObject *out)
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-void ra3SlaughterHead(std::string &behaviors, const TokenObject &t)
+void ra3SlaughterHead(std::string &behaviors, const TokenObject &t, bool auxTag = false)
 {
-	behaviors += ra3Slaughter(t, nullptr) ? "  Behavior = RA3SlaughterContain ModuleTag_RA3Contain\n" : "  Behavior = RA3EngineerContain ModuleTag_RA3Contain\n";
+	const char *tag = auxTag ? "ModuleTag_RA3AuxContain\n" : "ModuleTag_RA3Contain\n";
+	behaviors += (ra3Slaughter(t, nullptr) ? "  Behavior = RA3SlaughterContain " : "  Behavior = RA3EngineerContain ") + std::string(tag);
 }
 
 /// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) the SlaughterHordeContain's keys for RA3SlaughterContain (RA3EngineerContain.h): its
@@ -8006,12 +9830,14 @@ std::string Importer::object(const Asset &go)
 	// (R5.8) the upgrades a passenger gives the object (SecondaryObjectListenerModule's ObjectEffectTuples: an
 	// ObjectFilter and the UpgradeSelf it gives; the IFV's weapon by who is inside), for its container: PassengerUpgrade
 	std::string passengerUpgrades;
-	bool hasContainer = false, hasListener = false, otherContainer = false;
+	const bool multiContainImport = !(GGC_LOGIC_ENV("GGC_RA3_MULTICONTAIN_OLD") && GGC_LOGIC_ENV("GGC_RA3_MULTICONTAIN_OLD")[0] == '1');
+	bool hasContainer = false, hasEngineerContain = false, hasListener = false, otherContainer = false;
 	for (const TokenObject &m : t.list("Behaviors"))
 		otherContainer |= m.isType("TransportContain") || m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain") ||
-		                  m.isType("HordeTransportContain") || m.isType("HordeGarrisonContain");
-	// (R6.9 (2)) its InfiltratorContains (one or more), for its RA3EngineerContain
-	const std::string infiltration = otherContainer ? std::string() : infiltratorLines(t);
+		                  m.isType("HordeTransportContain") || (m.isType("HordeGarrisonContain") && structuredGame(currentGame())) ||
+		                  (m.isType("TunnelContain") && structuredGame(currentGame()));
+	// (R6.9 (2)) its InfiltratorContains (one or more), for its RA3EngineerContain (co-exists as ModuleTag_RA3AuxContain when otherContainer)
+	const std::string infiltration = (otherContainer && !multiContainImport) ? std::string() : infiltratorLines(t);
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("SecondaryObjectListenerModule"))
 		{
@@ -8659,18 +10485,18 @@ std::string Importer::object(const Asset &go)
 		else if (m.isType("InfiltratorContain"))
 		{
 			// (R6.9 (2)) with the EngineerContain (infiltratorLines); one without: below
-			if (otherContainer)
+			if (otherContainer && !multiContainImport)
 				res.skipped.push_back("Behaviors/InfiltratorContain (it has another container)");
 		}
 		else if (m.isType("EngineerContain"))
 		{
 			// (R5.8) engineers capture it (an enemy's or neutral building) or repair it (his side's): RA3EngineerContain.
-			// One container per object: a transport's or garrison's goes first
-			if (otherContainer)
+			// Co-exists with a transport or garrison container via ModuleTag_RA3AuxContain when multiContainImport is on.
+			if (otherContainer && !multiContainImport)
 				res.skipped.push_back("Behaviors/EngineerContain (it has another container)");
 			else
 			{
-				ra3SlaughterHead(behaviors, t);	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) RA3SlaughterContain with a SlaughterHordeContain (not inlined)
+				ra3SlaughterHead(behaviors, t, otherContainer);	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) RA3SlaughterContain with a SlaughterHordeContain (not inlined)
 				const TokenObject cf = m.object("CanEnterFilter");
 				if (cf.valid())
 					behaviors += "    PassengerFilter = " + objectFilter(cf) + "\n";
@@ -8692,6 +10518,7 @@ std::string Importer::object(const Asset &go)
 				ra3SlaughterLines(behaviors, t);	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) its keys (not inlined)
 				behaviors += "  End\n";
 				hasContainer = true;
+				hasEngineerContain = true;
 			}
 		}
 		else if (m.isType("ActivateModuleSpecialPower") && structuredGame(currentGame()) &&
@@ -10286,12 +12113,33 @@ std::string Importer::object(const Asset &go)
 				oclName = std::string(nameTag()) + "OCL_Spawn_" + thing;
 				if (done.insert("C:" + oclName).second)
 				{
-					std::string c = "ObjectCreationList " + oclName + "\n  CreateObject\n    ObjectNames = " + thing +
-					                "\n    Count = 1\n    Disposition = LIKE_EXISTING\n";
 					const TokenObject offset = m.object("Offset");
-					if (offset.valid())
-						c += "    Offset = X:" + num(offset.getFloat("x")) + " Y:" + num(offset.getFloat("y")) + " Z:" + num(offset.getFloat("z")) + "\n";
-					res.oclIni += c + "  End\nEnd\n\n";
+					if (opt.directBinaryTemplates)
+					{
+						BinaryOCLItem item;
+						item.name = oclName;
+						BinaryOCLCreateObjectNugget cn;
+						cn.objectNames.push_back(thing);
+						cn.count = 1;
+						cn.dispositionMask = 0x01u;
+						if (offset.valid())
+						{
+							cn.hasOffset = true;
+							cn.offsetX = offset.getFloat("x");
+							cn.offsetY = offset.getFloat("y");
+							cn.offsetZ = offset.getFloat("z");
+						}
+						item.creates.push_back(std::move(cn));
+						res.binaryOCLs.push_back(std::move(item));
+					}
+					else
+					{
+						std::string c = "ObjectCreationList " + oclName + "\n  CreateObject\n    ObjectNames = " + thing +
+						                "\n    Count = 1\n    Disposition = LIKE_EXISTING\n";
+						if (offset.valid())
+							c += "    Offset = X:" + num(offset.getFloat("x")) + " Y:" + num(offset.getFloat("y")) + " Z:" + num(offset.getFloat("z")) + "\n";
+						res.oclIni += c + "  End\nEnd\n\n";
+					}
 				}
 			}
 			if (mux.empty() || oclName.empty())
@@ -11435,11 +13283,13 @@ std::string Importer::object(const Asset &go)
 		ocl(*bo, boAtTarget);
 		laterObjects = laterBefore;
 	}
-	// (R6.9 (2)) spies but no engineers
-	if (!infiltration.empty() && !hasContainer)
+	// (R6.9 (2)) spies but no engineers (primary when no other container, auxiliary ModuleTag_RA3AuxContain when garrison/transport exists)
+	if (!infiltration.empty() && !hasEngineerContain && (!hasContainer || multiContainImport))
 	{
-		behaviors += "  Behavior = RA3EngineerContain ModuleTag_RA3Contain\n    PassengerFilter = NONE\n" + infiltration + "  End\n";
+		const char *tag = hasContainer ? "ModuleTag_RA3AuxContain" : "ModuleTag_RA3Contain";
+		behaviors += std::string("  Behavior = RA3EngineerContain ") + tag + "\n    PassengerFilter = NONE\n" + infiltration + "  End\n";
 		hasContainer = true;
+		hasEngineerContain = true;
 	}
 	if (hasListener && !hasContainer)
 	{
@@ -11549,6 +13399,8 @@ std::string Importer::object(const Asset &go)
 			}
 	if (!abilityWeaponSetOld)
 		rauBeamAbilityDynamicStatuses(t, dynamicNames, rules4Names);
+	const bool nativeWeaponSlots = !(GGC_LOGIC_ENV("GGC_RA3_NATIVE_WEAPONSLOTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_NATIVE_WEAPONSLOTS_OLD")[0] == '1');
+	const bool skipComboWeaponSets = nativeWeaponSlots && currentGame() != Game::RedAlert3;
 	std::vector<std::string> dynamicStatuses;  // those this object's weapons depend on, in their flags' order
 	for (const std::string &name : dynamicNames)
 	{
@@ -11565,7 +13417,7 @@ std::string Importer::object(const Asset &go)
 			continue;
 		if (dynamicStatuses.size() < 8)
 			dynamicStatuses.push_back(name);
-		else
+		else if (!nativeWeaponSlots)
 			res.skipped.push_back("Weapon status " + name + " (more than 8)");
 	}
 	// (R5.9 (4)) every object has one: it also keeps all its Red Alert 3 statuses (those it starts with: Initial)
@@ -11692,16 +13544,31 @@ std::string Importer::object(const Asset &go)
 					const uint32_t u = refId(w, "Upgrade", "UpgradeTemplate");
 					if (u && std::find(weaponUpgrades.begin(), weaponUpgrades.end(), u) == weaponUpgrades.end())
 					{
-						if (weaponUpgrades.size() < 31)
+						if (skipComboWeaponSets)
+						{
+							upgrade(u);
 							weaponUpgrades.push_back(u);
+						}
+						else if (weaponUpgrades.size() < 31)
+						{
+							weaponUpgrades.push_back(u);
+						}
 						else
-							res.skipped.push_back("Weapon upgrade " + hex(u) + " (more than 31)");
+						{
+							if (nativeWeaponSlots)
+								upgrade(u);
+							else
+								res.skipped.push_back("Weapon upgrade " + hex(u) + " (more than 31)");
+						}
 					}
 				}
-	for (size_t k = 0; k < weaponUpgrades.size(); ++k)
-		behaviors += "  Behavior = RA3WeaponSetUpgrade ModuleTag_RA3WeaponSetUpgrade" + std::to_string(k + 1) + "\n    TriggeredBy = " +
-		             upgrade(weaponUpgrades[k]) + "\n    Index = " + std::to_string(k + 1) + "\n  End\n";
-	std::string weaponSets, turret, independent, controlled;
+	if (!skipComboWeaponSets)
+	{
+		for (size_t k = 0; k < weaponUpgrades.size(); ++k)
+			behaviors += "  Behavior = RA3WeaponSetUpgrade ModuleTag_RA3WeaponSetUpgrade" + std::to_string(k + 1) + "\n    TriggeredBy = " +
+			             upgrade(weaponUpgrades[k]) + "\n    Index = " + std::to_string(k + 1) + "\n  End\n";
+	}
+	std::string weaponSets, turret, independent, controlled, nativeSlotLines;
 	std::string ra3TurretLater;	// OpenCNC (rules 4 in use, E245 12-13, TURRET_LATER_WEAPONS) ra3TurretLaterNote's notes
 	// (rules 4 in use, r26 D S-6) the weapons of turret slots, and of hardpoint slots with their engine slot
 	std::set<std::string> turretSlotWeapons;
@@ -11710,8 +13577,14 @@ std::string Importer::object(const Asset &go)
 	std::vector<RA3Slot> ra3Slots;  // the first combination with weapons: the slot map, the turret
 	float turretScan = -1;          // (IDA round 15, 15.6.1) its turrets' target choosers' IdleScanDelay, the shortest; -1: none
 	float turretReacquire = 60.0f, turretStartup = 0.0f;	// (S-C3) of the chooser the shortest comes from
-	const unsigned upgradeChoices = (unsigned)weaponUpgrades.size() + 1;
-	for (unsigned comboAll = 0; comboAll < (1u << dynamicStatuses.size()) * upgradeChoices; ++comboAll)
+	const bool choiceOldForNative = GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD") && GGC_LOGIC_ENV("GGC_RA3_CHOICE_OLD")[0] == '1';
+	const bool slotChoiceForNative = !choiceOldForNative && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	if (nativeWeaponSlots && !weaponSetUpdates.empty())
+		ra3EmitNativeWeaponSlots(nativeSlotLines, ra3TurretLater, turretSlotWeapons, hardpointAt, weaponSetUpdates,
+			maxEngineSlots, slotChoiceForNative, skipComboWeaponSets);
+	const unsigned upgradeChoices = skipComboWeaponSets ? 1u : ((unsigned)weaponUpgrades.size() + 1u);
+	const unsigned totalCombos = skipComboWeaponSets ? 1u : ((1u << dynamicStatuses.size()) * upgradeChoices);
+	for (unsigned comboAll = 0; comboAll < totalCombos; ++comboAll)
 	{
 		const unsigned combo = comboAll / upgradeChoices, upgradeIndex = comboAll % upgradeChoices;
 		std::vector<uint32_t> st = status;
@@ -11731,10 +13604,33 @@ std::string Importer::object(const Asset &go)
 			else
 				st[bit / 32] &= ~(1u << (bit % 32));
 		}
-		const std::vector<RA3Slot> slots = slotsFor(st, comboAll == 0, upgradeIndex ? weaponUpgrades[upgradeIndex - 1] : 0);
-		const bool first = ra3Slots.empty() && !slots.empty();
+		const std::vector<RA3Slot> slots = slotsFor(st, comboAll == 0 && !nativeWeaponSlots, upgradeIndex ? weaponUpgrades[upgradeIndex - 1] : 0);
+		std::vector<RA3Slot> fallbackSlots;
+		if (skipComboWeaponSets && slots.empty())
+		{
+			for (const TokenObject &m : weaponSetUpdates)
+				for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+					for (const TokenObject &slot : m.list(slotKind))
+					{
+						RA3Slot rs;
+						rs.turret = strcmp(slotKind, "WeaponSlotHardpoint") != 0;
+						rs.id = slot.getU32("ID");
+						rs.interleaved = slot.getBool("AllowInterleavedFiring");
+						rs.criteria = slot.getInt("WeaponChoiceCriteria");
+						rs.turretSettings = slot.object("TurretSettings");
+						for (const TokenObject &w : slot.list("Weapon"))
+							if (const Asset *wt = ref(w, "Template", "WeaponTemplate"))
+								rs.weapons.push_back(std::make_pair(w.getInt("Ordering"), wt));
+						std::stable_sort(rs.weapons.begin(), rs.weapons.end(),
+							[](const std::pair<int, const Asset *> &a, const std::pair<int, const Asset *> &b) { return a.first < b.first; });
+						if (!rs.weapons.empty())
+							fallbackSlots.push_back(rs);
+					}
+		}
+		const std::vector<RA3Slot> &metaSlots = (!slots.empty() || !skipComboWeaponSets) ? slots : fallbackSlots;
+		const bool first = ra3Slots.empty() && !metaSlots.empty();
 		if (first)
-			ra3Slots = slots;
+			ra3Slots = metaSlots;
 		std::string weaponSet, setIndependent;
 		int used = 0;
 		// (R11.2 (5)) Red Alert 3, Uprising: each engine slot's RA3 slot and that slot's WeaponChoiceCriteria (a later slot's
@@ -11891,7 +13787,77 @@ std::string Importer::object(const Asset &go)
 				turret += "    End\n";
 			}
 		}
-		if (weaponSet.empty() && dynamicStatuses.empty() && weaponUpgrades.empty())
+		if (first && slots.empty() && !metaSlots.empty())
+		{
+			int metaUsed = 0;
+			for (size_t k = 0; k < metaSlots.size(); ++k)
+			{
+				const RA3Slot &rs = metaSlots[k];
+				for (size_t i = 0; i < rs.weapons.size() && metaUsed < maxEngineSlots; ++i)
+				{
+					if (!slotChoice && k > 0 && i > 0)
+						continue;
+					slotMap += " " + std::to_string(rs.id) + " " + std::to_string(rs.weapons[i].first);
+					if (rs.turret)
+						controlled += std::string(controlled.empty() ? "" : " ") + SLOTS[metaUsed];
+					++metaUsed;
+				}
+				const TokenObject &ts = rs.turretSettings;
+				if (rs.turret && ts.valid())
+				{
+					const TokenObject chooser = ts.object("TurretAITargetChooserData");
+					const float delay = chooser.valid() ? chooser.getFloat("IdleScanDelay", 0.8f) : 0.8f;
+					if (turretScan < 0 || delay < turretScan)
+					{
+						turretReacquire = chooser.valid() ? chooser.getFloat("ReacquireDelay", 60.0f) : 60.0f;
+						turretStartup = chooser.valid() ? chooser.getFloat("StartupDelay", 0.0f) : 0.0f;
+					}
+					turretScan = turretScan < 0 ? delay : std::min(turretScan, delay);
+				}
+				if (rs.turret && ts.valid() && turret.empty())
+				{
+					turret = "    Turret\n";
+					ra3MainTurretNote(turret, ra3TurretLater, rs.id, ts, this);
+					turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
+					const bool turretDataOld = GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD")[0] == '1';
+					if (!turretDataOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+					{
+						const float scanTime = ts.getFloat("MaxIdleScanTime"), scanAngle = ts.getFloat("MaxIdleScanAngle");
+						if (scanTime > 0 || scanAngle > 0)
+						{
+							turret += "      MinIdleScanInterval = " + num(roundf(ts.getFloat("MinIdleScanTime") * 1000)) + "\n";
+							turret += "      MaxIdleScanInterval = " + num(roundf(scanTime * 1000)) + "\n";
+							turret += "      MinIdleScanAngle = " + num(ts.getFloat("MinIdleScanAngle")) + "\n";
+							turret += "      MaxIdleScanAngle = " + num(scanAngle) + "\n";
+						}
+						turret += "      RA3IdleTurnRateModifier = " + num(ts.getFloat("IdleTurnRateModifier", 0.5f)) + "\n";
+						const float natural = ts.getFloat("NaturalTurretAngle");
+						if (natural != 0)
+							turret += "      NaturalTurretAngle = " + num(natural * 180.0f / kPi) + "\n";
+						const float cw = ts.getFloat("MaxDeflectionClockwise", kPi), acw = ts.getFloat("MaxDeflectionAntiClockwise", kPi);
+						if (cw < kPi - 1e-4f || acw < kPi - 1e-4f)
+							turret += "      RA3MaxDeflection = " + num(cw * 180.0f / kPi) + " " + num(acw * 180.0f / kPi) + "\n";
+						if (!ts.getBool("RecenterWhenOutOfTurnRange", true))
+							turret += "      RA3RecenterWhenOutOfTurnRange = No\n";
+						const std::string busy = flagNames(ts.getFlags("InvalidIdleScanObjectStatus", ObjectStatusWords), ObjectStatusNames);
+						if (!busy.empty())
+							turret += "      RA3InvalidIdleScanStatus = " + busy + "\n";
+						if (ts.getFloat("BlindFireDistance") > 0)
+							turret += "      RA3BlindFireDistance = " + num(ts.getFloat("BlindFireDistance")) + "\n";
+					}
+					if (ts.getBool("AllowsPitch"))
+					{
+						turret += "      AllowsPitch = Yes\n";
+						turret += "      TurretPitchRate = " + num(ts.getFloat("TurretPitchRate", 180)) + "\n";
+						turret += "      MinPhysicalPitch = " + num(ts.getFloat("MinimumPitch") * 180.0f / kPi) + "\n";
+					}
+					turret += "      ControlledWeaponSlots = @SLOTS@\n";
+					rauTurretSlotLines(turret, rs.id, weaponSetUpdates);
+					turret += "    End\n";
+				}
+			}
+		}
+		if (weaponSet.empty() && dynamicStatuses.empty() && weaponUpgrades.empty() && nativeSlotLines.empty())
 			continue;
 		weaponSets += "  WeaponSet\n    Conditions = " + (conditions.empty() ? std::string("None") : conditions) + "\n" + weaponSet;
 		if (!setIndependent.empty())
@@ -11924,8 +13890,8 @@ std::string Importer::object(const Asset &go)
 	}
 	ra3TurretLaterLine(turret, ra3TurretLater, controlled, hardpointAt);	// OpenCNC (rules 4 in use, E245 12-13, TURRET_LATER_WEAPONS)
 	ra3SlotTurretBlocks(turret, ra3TurretLater, weaponSetUpdates, res.skipped, this);	// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM)
-	rauPruneEmittedWeaponSkips(res.skipped, weaponSets, opt.prefix);
-	const std::string weaponSet = ra3Slots.empty() ? std::string() : weaponSets;
+	rauPruneEmittedWeaponSkips(res.skipped, weaponSets + nativeSlotLines, opt.prefix);
+	const std::string weaponSet = (ra3Slots.empty() && nativeSlotLines.empty()) ? std::string() : (nativeSlotLines + weaponSets);
 	s += weaponSet;
 
 	// --- body: every engine object needs one ---
@@ -12831,6 +14797,17 @@ std::string unitFacts(const Asset &go, const ImportOptions &opt, std::vector<con
 	return s + "}";
 }
 
+const char *mapEngineDamageType(int sageDamageType, bool *outIsStandIn)
+{
+	const char *n = enumName(DamageTypeNames, sageDamageType);
+	const char *standIn = engineDamageStandIn(n);
+	if (outIsStandIn)
+		*outIsStandIn = (standIn != nullptr);
+	if (standIn)
+		return standIn;
+	return n && strcmp(n, "ALL") != 0 ? n : "EXPLOSION";
+}
+
 std::string armorFacts(const Asset &a)
 {
 	const TokenObject t = TokenObject::root(a);
@@ -13404,6 +15381,8 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 {
 	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
 		return false;
+	if (!opt.ra3Rules4 && currentGame() != Game::Uprising)
+		return false;
 	if (GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1')
 		return false;
 
@@ -13898,6 +15877,113 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 	}
 
 	return false;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3EmitNativeWeaponSlots(std::string &outLines, std::string &ra3TurretLater, std::set<std::string> &turretSlotWeapons,
+	std::vector<std::pair<std::string, std::string>> &hardpointAt, const std::vector<TokenObject> &weaponSetUpdates,
+	int maxEngineSlots, bool slotChoice, bool recordAllTurretNotes)
+{
+	static const char *const SLOTS[] = {
+		"PRIMARY", "SECONDARY", "TERTIARY",
+		"RA3_SLOT4", "RA3_SLOT5", "RA3_SLOT6", "RA3_SLOT7", "RA3_SLOT8",
+		"RA3_SLOT9", "RA3_SLOT10", "RA3_SLOT11", "RA3_SLOT12"
+	};
+	const bool checkCombined = structuredGame(currentGame());
+	int slotOrdinal = 0;
+	int firstTurretId = -1;
+	for (const TokenObject &m : weaponSetUpdates)
+	{
+		for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+		{
+			for (const TokenObject &slot : m.list(slotKind))
+			{
+				const bool isTurret = strcmp(slotKind, "WeaponSlotHardpoint") != 0;
+				const uint32_t slotId = slot.getU32("ID");
+				const bool interleaved = slot.getBool("AllowInterleavedFiring");
+				const int criteria = slot.getInt("WeaponChoiceCriteria");
+				std::vector<std::string> entryLines;
+				std::vector<std::string> slotWeaponNames;
+
+				for (const TokenObject &w : slot.list("Weapon"))
+				{
+					const Asset *wt = ref(w, "Template", "WeaponTemplate");
+					if (!wt)
+						continue;
+					const std::string wName = weapon(*wt);
+					const uint32_t upgId = refId(w, "Upgrade", "UpgradeTemplate");
+					const std::string upgName = upgId ? upgrade(upgId) : std::string("-");
+					const std::vector<uint32_t> need = w.getFlags("ObjectStatus", ObjectStatusWords);
+					const std::vector<uint32_t> forbid = w.getFlags("ForbiddenObjectStatus", ObjectStatusWords);
+					bool impossible = false;
+					std::string conds;
+					for (int b = 0; b < (int)(ObjectStatusWords * 32); ++b)
+					{
+						if (flagSet(need, b))
+						{
+							const char *nm = enumName(ObjectStatusNames, b);
+							if (!nm)
+							{
+								impossible = true;
+								break;
+							}
+							conds += std::string(" +") + nm;
+						}
+					}
+					if (impossible)
+						continue;
+					for (int b = 0; b < (int)(ObjectStatusWords * 32); ++b)
+					{
+						if (flagSet(forbid, b))
+						{
+							if (const char *nm = enumName(ObjectStatusNames, b))
+								conds += std::string(" -") + nm;
+						}
+					}
+					const int ordering = w.getInt("Ordering");
+					entryLines.push_back("  RA3WeaponSlotEntry = " + std::to_string(ordering) + " " + wName + " " + upgName + conds + "\n");
+					slotWeaponNames.push_back(wName);
+				}
+
+				if (entryLines.empty())
+					continue;
+
+				outLines += "  RA3WeaponSlot = " + std::to_string(slotId) + (isTurret ? " TURRET " : " HARDPOINT ") +
+				            (interleaved ? "1 " : "0 ") + std::to_string(criteria) + " " + std::to_string(maxEngineSlots) +
+				            (slotChoice ? " 1 " : " 0 ") + (checkCombined ? "1\n" : "0\n");
+				for (const std::string &el : entryLines)
+					outLines += el;
+
+				if (recordAllTurretNotes)
+				{
+					if (isTurret && firstTurretId < 0)
+					{
+						firstTurretId = (int)slotId;
+						ra3TurretLater += "F " + std::to_string(slotId) + "\n";
+					}
+					const int approxIdx = std::min(slotOrdinal, maxEngineSlots - 1);
+					for (const std::string &wName : slotWeaponNames)
+					{
+						if (isTurret)
+						{
+							turretSlotWeapons.insert(wName);
+							ra3TurretLater += "T " + std::to_string(slotId) + " " + SLOTS[approxIdx] + " " + wName + "\n";
+							if ((int)slotId == firstTurretId && maxEngineSlots > 1)
+								ra3TurretLater += "T " + std::to_string(slotId) + " " + SLOTS[1] + " " + wName + "\n";
+						}
+						else
+						{
+							for (int sIdx = 0; sIdx < maxEngineSlots; ++sIdx)
+								hardpointAt.push_back(std::make_pair(wName, std::string(SLOTS[sIdx])));
+						}
+					}
+				}
+				++slotOrdinal;
+			}
+		}
+	}
 }
 
 } // namespace Sage

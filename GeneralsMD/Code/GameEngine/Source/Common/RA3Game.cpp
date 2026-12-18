@@ -70,6 +70,7 @@
 #include "GameClient/Mouse.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
+#include "Common/SageBinaryBinder.h"
 #include "Common/SageEnums.h"
 #include "Common/RA3OriginalReplay.h"
 #include "Common/OpenCNCRules.h"
@@ -4017,7 +4018,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (R5.8) whether that would take it now (its contain's rules: who, how many)
 			const Object *into = unitByName(w[3]);
-			ContainModuleInterface *ci = into ? into->getContain() : nullptr;
+			ContainModuleInterface *ci = into ? into->getContainFor(o, TRUE) : nullptr;
 			const bool can = ci && ci->isValidContainerFor(o, TRUE);
 			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
 			expectResult(c, what == "canenter" ? can : !can, text);
@@ -5605,6 +5606,7 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || GGC_LOGIC_ENV("RA3_IMPORT_ALL") != nullptr;
 	// OpenCNC (rules 4, E213 12-08, 9-4) a rules-4 game (set before prepareMap imports, as the bridges' rule above): Sage::ImportOptions::ra3Rules4
 	opt.ra3Rules4 = Pathfinder::ra3Rules4Game();
+	opt.directBinaryTemplates = (SageBinaryBinder::directBinaryOn() != FALSE);
 	// (R6.7) the secret protocols are the engine's sciences in Red Alert 3 mode (importGameData)
 	if (TheGlobalData->m_ra3Only && TheScienceStore)
 		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };
@@ -5637,6 +5639,8 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 struct CommandIni
 {
 	std::string name, text;
+	std::vector<Sage::BinaryCommandButtonItem> binaryButtons;
+	std::vector<Sage::BinaryCommandSetItem> binarySets;
 	bool loaded;
 };
 static std::vector<CommandIni> g_commandIni;
@@ -5651,6 +5655,8 @@ void RA3Game::importCommands(bool all)
 			c.loaded = true;
 			try
 			{
+				if (!c.binaryButtons.empty() || !c.binarySets.empty())
+					SageBinaryBinder::bindCommands(c.binaryButtons, c.binarySets);
 				loadIni(c.name, c.text);
 			}
 			catch (INIException &e)
@@ -5680,11 +5686,23 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 	}
 	try
 	{
-		const std::pair<const char *, const std::string *> parts[] = { { "upgrade", &r.upgradeIni }, { "specialpower", &r.specialPowerIni },
-			{ "fx", &r.fxListIni }, { "armor", &r.armorIni }, { "locomotor", &r.locomotorIni }, { "weapon", &r.weaponIni },
-			{ "projectile", &r.projectileIni }, { "ocl", &r.oclIni }, { "created", &r.createdIni }, { "object", &r.objectIni } };
-		for (const auto &p : parts)
-			loadIni("RA3:" + name + "." + p.first, *p.second);
+		SageBinaryBinder::bindUpgrades(r);
+		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
+		SageBinaryBinder::bindSpecialPowers(r, opt);
+		loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
+		SageBinaryBinder::bindFXLists(r);
+		loadIni("RA3:" + name + ".fx", r.fxListIni);
+		SageBinaryBinder::bindArmors(r);
+		loadIni("RA3:" + name + ".armor", r.armorIni);
+		SageBinaryBinder::bindLocomotors(r, opt);
+		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
+		SageBinaryBinder::bindWeapons(r);
+		loadIni("RA3:" + name + ".weapon", r.weaponIni);
+		loadIni("RA3:" + name + ".projectile", r.projectileIni);
+		SageBinaryBinder::bindOCLs(r);
+		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		loadIni("RA3:" + name + ".created", r.createdIni);
+		loadIni("RA3:" + name + ".object", r.objectIni);
 	}
 	catch (...)
 	{
@@ -5707,11 +5725,23 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	}
 	try
 	{
-		const std::pair<const char *, const std::string *> parts[] = { { "upgrade", &r.upgradeIni }, { "specialpower", &r.specialPowerIni },
-			{ "fx", &r.fxListIni }, { "armor", &r.armorIni }, { "locomotor", &r.locomotorIni }, { "weapon", &r.weaponIni },
-			{ "projectile", &r.projectileIni }, { "ocl", &r.oclIni }, { "created", &r.createdIni }, { "object", &r.objectIni } };
-		for (const auto &p : parts)
-			loadIni("RA3:" + name + "." + p.first, *p.second);
+		SageBinaryBinder::bindUpgrades(r);
+		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
+		SageBinaryBinder::bindSpecialPowers(r, opt);
+		loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
+		SageBinaryBinder::bindFXLists(r);
+		loadIni("RA3:" + name + ".fx", r.fxListIni);
+		SageBinaryBinder::bindArmors(r);
+		loadIni("RA3:" + name + ".armor", r.armorIni);
+		SageBinaryBinder::bindLocomotors(r, opt);
+		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
+		SageBinaryBinder::bindWeapons(r);
+		loadIni("RA3:" + name + ".weapon", r.weaponIni);
+		loadIni("RA3:" + name + ".projectile", r.projectileIni);
+		SageBinaryBinder::bindOCLs(r);
+		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		loadIni("RA3:" + name + ".created", r.createdIni);
+		loadIni("RA3:" + name + ".object", r.objectIni);
 	}
 	catch (...)
 	{
@@ -5769,24 +5799,44 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	};
 	try
 	{
+		part = "upgrade";
+		SageBinaryBinder::bindUpgrades(r);
 		load("upgrade", r.upgradeIni);
+		part = "specialpower";
+		SageBinaryBinder::bindSpecialPowers(r, opt);
 		load("specialpower", r.specialPowerIni);
+		part = "fx";
+		SageBinaryBinder::bindFXLists(r);
 		load("fx", r.fxListIni);
+		part = "armor";
+		SageBinaryBinder::bindArmors(r);
 		load("armor", r.armorIni);
+		part = "locomotor";
+		SageBinaryBinder::bindLocomotors(r, opt);
 		load("locomotor", r.locomotorIni);
+		part = "weapon";
+		SageBinaryBinder::bindWeapons(r);
 		load("weapon", r.weaponIni);
 		load("projectile", r.projectileIni);
 		// (R5.11: the OCLs before the objects they make, which may use them in turn when they die: a falling aircraft's wreck;
 		// an OCL names its objects, found when it runs)
+		part = "ocl";
+		SageBinaryBinder::bindOCLs(r);
 		load("ocl", r.oclIni);
 		load("created", r.createdIni);
 		load("object", r.objectIni);
 		part = "command";
 		// (R6.3: the command buttons name objects, which must be there; the control bar holds them, there once the game
 		// client is: RA3Game::importCommands)
-		if (!r.commandIni.empty())
+		if (!r.commandIni.empty() || !r.binaryCommandButtons.empty() || !r.binaryCommandSets.empty())
 		{
-			g_commandIni.push_back({"RA3:" + name + ".command", r.commandIni, false});
+			CommandIni cmdEntry;
+			cmdEntry.name = "RA3:" + name + ".command";
+			cmdEntry.text = r.commandIni;
+			cmdEntry.binaryButtons = std::move(r.binaryCommandButtons);
+			cmdEntry.binarySets = std::move(r.binaryCommandSets);
+			cmdEntry.loaded = false;
+			g_commandIni.push_back(std::move(cmdEntry));
 			if (TheControlBar)
 				RA3Game::importCommands();
 		}

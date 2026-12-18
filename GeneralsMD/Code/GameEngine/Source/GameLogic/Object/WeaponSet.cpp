@@ -45,6 +45,8 @@
 #include "Common/BitFlagsIO.h"
 #include "Common/RA3Game.h"
 #include "Common/RandomValue.h"
+#include "Common/SageGame.h"
+#include "Common/Upgrade.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "GameLogic/AI.h"
@@ -250,6 +252,53 @@ void WeaponTemplateSet::parseWeaponTemplateSet( INI* ini, const ThingTemplate* t
 }
 
 //-------------------------------------------------------------------------------------------------
+void WeaponTemplateSet::buildFromRA3LiveSlots(
+	const ThingTemplate *tt,
+	const WeaponTemplate *const templates[WEAPONSLOT_COUNT],
+	const Int groups[WEAPONSLOT_COUNT],
+	const Int criteria[WEAPONSLOT_COUNT],
+	const Int slotIds[WEAPONSLOT_COUNT],
+	UnsignedInt hardpointMask,
+	UnsignedInt independentMask,
+	Bool grouped,
+	Bool noInterleaved )
+{
+	clear();
+	m_thingTemplate = tt;
+	m_ra3HardpointSlots = hardpointMask;
+	m_independentSlots = independentMask;
+	m_ra3Grouped = grouped;
+	m_noInterleavedFiring = noInterleaved;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	{
+		m_template[i] = templates[i];
+		m_ra3Group[i] = groups[i];
+		m_ra3Criteria[i] = criteria[i];
+		m_ra3SlotId[i] = slotIds[i];
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponTemplateSet::matchesRA3Layout( const WeaponTemplateSet &other ) const
+{
+	if (m_thingTemplate != other.m_thingTemplate ||
+	    m_independentSlots != other.m_independentSlots ||
+	    m_noInterleavedFiring != other.m_noInterleavedFiring ||
+	    m_ra3Grouped != other.m_ra3Grouped ||
+	    m_ra3HardpointSlots != other.m_ra3HardpointSlots)
+		return FALSE;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	{
+		if (m_template[i] != other.m_template[i] ||
+		    m_ra3Group[i] != other.m_ra3Group[i] ||
+		    m_ra3Criteria[i] != other.m_ra3Criteria[i] ||
+		    m_ra3SlotId[i] != other.m_ra3SlotId[i])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool WeaponTemplateSet::testWeaponSetFlag( WeaponSetType wst ) const
 {
 	return m_types.test( wst );
@@ -311,16 +360,24 @@ void WeaponSet::xfer( Xfer *xfer )
 	XferVersion currentVersion = 3;
 	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 WEAPON_CACHE / MAGNET_MARK_WEAPON) version 4: and the interleaved slot's remembered
 	// weapon (E240-D5), each weapon's mark (7911D0 saves +0x3C, R51C-72-1, E2), the parked weapons (template, slot, the weapon, its mark);
-	// written only in a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on (the others write 3, as before)
-	if (xfer->getXferMode() != XFER_CRC && (Weapon::ra3WeaponCacheOn() || Weapon::ra3MagnetMarkWeaponOn()))
-		currentVersion = 4;
-	if (xfer->getXferMode() != XFER_CRC)
+	// written only in a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on (the others write 3, as before).
+	// Version 5: serializes all 12 weapon slots when slots 3..11 are occupied; XFER_LOAD must accept up to 6.
+	// Version 6: serializes live-evaluated native RA3 weapon slot layout when m_usingRA3LiveSet is active.
+	if (xfer->getXferMode() == XFER_LOAD)
 	{
+		currentVersion = 6;
+	}
+	else if (xfer->getXferMode() == XFER_SAVE)
+	{
+		if (Weapon::ra3WeaponCacheOn() || Weapon::ra3MagnetMarkWeaponOn())
+			currentVersion = 4;
 		Bool hasExtendedSlot = (m_filledWeaponSlotMask & ~0x7u) != 0;
 		for (Int i = 3; i < WEAPONSLOT_COUNT && !hasExtendedSlot; ++i)
 			hasExtendedSlot = (m_weapons[i] != nullptr);
 		if (hasExtendedSlot)
 			currentVersion = 5;
+		if (m_usingRA3LiveSet)
+			currentVersion = 6;
 	}
 #endif
 	XferVersion version = currentVersion;
@@ -328,19 +385,21 @@ void WeaponSet::xfer( Xfer *xfer )
 
 	if (xfer->getXferMode() == XFER_LOAD)
 	{
+		m_usingRA3LiveSet = FALSE;
 		AsciiString ttName;
 		WeaponSetFlags wsFlags;
 
 		xfer->xferAsciiString(&ttName);
 		wsFlags.xfer( xfer );
 
+		const ThingTemplate* tt = nullptr;
 		if (ttName.isEmpty())
 		{
 			m_curWeaponTemplateSet = nullptr;
 		}
 		else
 		{
-			const ThingTemplate* tt = TheThingFactory->findTemplate(ttName);
+			tt = TheThingFactory->findTemplate(ttName);
 			if (tt == nullptr)
 				throw INI_INVALID_DATA;
 
@@ -348,8 +407,48 @@ void WeaponSet::xfer( Xfer *xfer )
 			tt = static_cast<const ThingTemplate*>(tt->getFinalOverride());
 
 			m_curWeaponTemplateSet = tt->findWeaponTemplateSet(wsFlags);
-			if (m_curWeaponTemplateSet == nullptr)
+			if (m_curWeaponTemplateSet == nullptr && version < 6)
 				throw INI_INVALID_DATA;
+		}
+		if (version >= 6)
+		{
+			xfer->xferBool(&m_usingRA3LiveSet);
+			if (m_usingRA3LiveSet)
+			{
+				UnsignedInt hardpointMask = 0;
+				UnsignedInt independentMask = 0;
+				Bool grouped = FALSE;
+				Bool noInterleaved = FALSE;
+				xfer->xferUnsignedInt(&hardpointMask);
+				xfer->xferUnsignedInt(&independentMask);
+				xfer->xferBool(&grouped);
+				xfer->xferBool(&noInterleaved);
+				const WeaponTemplate *templates[WEAPONSLOT_COUNT] = {};
+				Int groups[WEAPONSLOT_COUNT];
+				Int criteria[WEAPONSLOT_COUNT];
+				Int slotIds[WEAPONSLOT_COUNT];
+				for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+				{
+					AsciiString wtName;
+					xfer->xferAsciiString(&wtName);
+					xfer->xferInt(&groups[i]);
+					xfer->xferInt(&criteria[i]);
+					xfer->xferInt(&slotIds[i]);
+					if (wtName.isNotEmpty())
+					{
+						templates[i] = TheWeaponStore->findWeaponTemplate(wtName);
+						if (templates[i] == nullptr)
+							throw INI_INVALID_DATA;
+					}
+				}
+				m_ra3LiveSetIdx = 0;
+				m_ra3LiveSets[0].buildFromRA3LiveSlots(tt, templates, groups, criteria, slotIds, hardpointMask, independentMask, grouped, noInterleaved);
+				m_curWeaponTemplateSet = &m_ra3LiveSets[0];
+			}
+			else if (tt != nullptr && m_curWeaponTemplateSet == nullptr)
+			{
+				throw INI_INVALID_DATA;
+			}
 		}
 	}
 	else if (xfer->getXferMode() == XFER_SAVE)
@@ -367,6 +466,36 @@ void WeaponSet::xfer( Xfer *xfer )
 		}
 		xfer->xferAsciiString(&ttName);
 		wsFlags.xfer( xfer );
+		if (version >= 6)
+		{
+			xfer->xferBool(&m_usingRA3LiveSet);
+			if (m_usingRA3LiveSet && m_curWeaponTemplateSet != nullptr)
+			{
+				UnsignedInt hardpointMask = 0;
+				for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+					if (m_curWeaponTemplateSet->isRA3HardpointSlot((WeaponSlotType)i))
+						hardpointMask |= (1u << i);
+				UnsignedInt independentMask = m_curWeaponTemplateSet->getIndependentSlots();
+				Bool grouped = m_curWeaponTemplateSet->hasRA3Groups();
+				Bool noInterleaved = m_curWeaponTemplateSet->isNoInterleavedFiring();
+				xfer->xferUnsignedInt(&hardpointMask);
+				xfer->xferUnsignedInt(&independentMask);
+				xfer->xferBool(&grouped);
+				xfer->xferBool(&noInterleaved);
+				for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+				{
+					const WeaponTemplate *wt = m_curWeaponTemplateSet->getNth((WeaponSlotType)i);
+					AsciiString wtName = wt ? wt->getName() : AsciiString::TheEmptyString;
+					Int grp = m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)i);
+					Int crit = m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)i);
+					Int slotId = m_curWeaponTemplateSet->getRA3SlotId((WeaponSlotType)i);
+					xfer->xferAsciiString(&wtName);
+					xfer->xferInt(&grp);
+					xfer->xferInt(&crit);
+					xfer->xferInt(&slotId);
+				}
+			}
+		}
 	}
 
 	const Int xferSlotCount = version >= 5 ? WEAPONSLOT_COUNT : 3;
@@ -410,6 +539,16 @@ void WeaponSet::xfer( Xfer *xfer )
 #endif
 	{
 		m_totalDamageTypeMask.xfer(xfer);// BitSet has built in xfer
+	}
+
+	// OpenCNC: include occupied extended weapon slots (3..11) in rules-4 XFER_CRC without altering 0..3-slot CRCs
+	if (xfer->getXferMode() == XFER_CRC && Pathfinder::ra3Rules4Game() && (m_filledWeaponSlotMask & ~0x7u) != 0)
+	{
+		for (Int i = 3; i < WEAPONSLOT_COUNT; ++i)
+		{
+			if (m_weapons[i] != nullptr)
+				xfer->xferSnapshot(m_weapons[i]);
+		}
 	}
 
 	// OpenCNC (rules 4, E253 12-14, version 4) see the version's note
@@ -494,10 +633,225 @@ Weapon *WeaponSet::ra3Reuse(Weapon *old, const WeaponTemplate *t, WeaponSlotType
 	return nullptr;
 }
 
+Bool WeaponSet::ra3NativeWeaponSlotsOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NATIVE_WEAPONSLOTS_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only)
+		return FALSE;
+	if (!Pathfinder::ra3Rules4Game() && Sage::currentGame() == Sage::Game::RedAlert3)
+		return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponSet::evaluateRA3LiveSlots(const Object *obj, WeaponTemplateSet &outSet)
+{
+	const ThingTemplate *tt = obj->getTemplate();
+	const std::vector<ThingTemplate::RA3WeaponSlotSpec> &specs = tt->getRA3WeaponSlots();
+	const Player *controller = obj->getControllingPlayer();
+
+	struct ActiveSlot
+	{
+		Int slotId = 0;
+		Bool isTurret = FALSE;
+		Bool interleaved = FALSE;
+		Int criteria = 0;
+		std::vector<const WeaponTemplate *> weapons;
+	};
+
+	auto entryStatusesPass = [&](const ThingTemplate::RA3WeaponSlotEntry &entry) -> Bool
+	{
+		for (size_t r = 0; r < entry.requiredStatuses.size(); ++r)
+			if (!RA3WeaponStatuses::isOnForWeaponSlot(obj, entry.requiredStatuses[r].str()))
+				return FALSE;
+		for (size_t f = 0; f < entry.forbiddenStatuses.size(); ++f)
+			if (RA3WeaponStatuses::isOnForWeaponSlot(obj, entry.forbiddenStatuses[f].str()))
+				return FALSE;
+		return TRUE;
+	};
+
+	auto entryRequiresCombined = [](const ThingTemplate::RA3WeaponSlotEntry &entry) -> Bool
+	{
+		for (size_t r = 0; r < entry.requiredStatuses.size(); ++r)
+			if (entry.requiredStatuses[r].compare("COMBINED_ATTACHED") == 0)
+				return TRUE;
+		return FALSE;
+	};
+
+	std::vector<ActiveSlot> activeSlots;
+	activeSlots.reserve(specs.size());
+
+	for (size_t s = 0; s < specs.size(); ++s)
+	{
+		const ThingTemplate::RA3WeaponSlotSpec &spec = specs[s];
+		Bool combinedOnly = FALSE;
+		if (spec.checkCombinedAttached && RA3WeaponStatuses::isOnForWeaponSlot(obj, "COMBINED_ATTACHED"))
+		{
+			for (size_t e = 0; e < spec.entries.size(); ++e)
+			{
+				if (entryRequiresCombined(spec.entries[e]) && entryStatusesPass(spec.entries[e]))
+				{
+					combinedOnly = TRUE;
+					break;
+				}
+			}
+		}
+
+		ActiveSlot active;
+		active.slotId = spec.slotId;
+		active.isTurret = spec.isTurret;
+		active.interleaved = spec.interleaved;
+		active.criteria = spec.criteria;
+
+		for (size_t e = 0; e < spec.entries.size(); ++e)
+		{
+			const ThingTemplate::RA3WeaponSlotEntry &entry = spec.entries[e];
+			if (entry.upgradeName.isNotEmpty())
+			{
+				const UpgradeTemplate *ut = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(entry.upgradeName) : nullptr;
+				if (ut == nullptr || (!obj->hasUpgrade(ut) && !(controller && controller->hasUpgradeComplete(ut))))
+					continue;
+			}
+			if (combinedOnly && !entryRequiresCombined(entry))
+				continue;
+			if (!entryStatusesPass(entry))
+				continue;
+			const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(entry.weaponName) : nullptr;
+			if (wt != nullptr)
+				active.weapons.push_back(wt);
+		}
+
+		if (!active.weapons.empty())
+			activeSlots.push_back(active);
+	}
+
+	const WeaponTemplate *templates[WEAPONSLOT_COUNT] = {};
+	Int groups[WEAPONSLOT_COUNT];
+	Int criteria[WEAPONSLOT_COUNT];
+	Int slotIds[WEAPONSLOT_COUNT];
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	{
+		groups[i] = -1;
+		criteria[i] = RA3_PREFER_MOST_DAMAGE;
+		slotIds[i] = 0;
+	}
+
+	UnsignedInt hardpointMask = 0;
+	UnsignedInt independentMask = 0;
+	const Int maxEngineSlots = std::min((Int)WEAPONSLOT_COUNT, std::max(1, tt->getRA3MaxEngineWeaponSlots()));
+	const Bool slotChoice = tt->getRA3WeaponSlotChoice();
+	const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const Bool rau3SlotCompress = (maxEngineSlots <= 3 && Sage::isUprisingData() && !(rauCompatOld && rauCompatOld[0] == '1'));
+
+	Int used = 0;
+	Int groupIdx = -1;
+	Int lastGroupK = -1;
+
+	for (size_t k = 0; k < activeSlots.size(); ++k)
+	{
+		const ActiveSlot &rs = activeSlots[k];
+		if (rau3SlotCompress && activeSlots.size() > 3 && k > 0 && !rs.weapons.empty())
+		{
+			auto samePod = [](const ActiveSlot &a, const ActiveSlot &b) -> Bool {
+				if (a.weapons.size() != b.weapons.size() || a.weapons.empty())
+					return FALSE;
+				for (size_t w = 0; w < a.weapons.size(); ++w)
+					if (a.weapons[w] != b.weapons[w])
+						return FALSE;
+				return TRUE;
+			};
+			Bool earlierTwin = FALSE;
+			for (size_t j = 0; j < k; ++j)
+				if (samePod(rs, activeSlots[j]))
+					earlierTwin = TRUE;
+			Int laterDistinctWeapons = 0;
+			for (size_t mIdx = k + 1; mIdx < activeSlots.size(); ++mIdx)
+			{
+				if (activeSlots[mIdx].weapons.empty())
+					continue;
+				Bool seenBefore = FALSE;
+				for (size_t j = 0; j < mIdx; ++j)
+					if (samePod(activeSlots[mIdx], activeSlots[j]))
+						seenBefore = TRUE;
+				if (!seenBefore)
+					laterDistinctWeapons += (Int)activeSlots[mIdx].weapons.size();
+			}
+			if (earlierTwin && (used >= 3 || used + (Int)rs.weapons.size() + laterDistinctWeapons > 3))
+				continue;
+		}
+		for (size_t i = 0; i < rs.weapons.size(); ++i)
+		{
+			if (rau3SlotCompress && i > 0 && used < 3)
+			{
+				Int laterDistinctPods = 0;
+				for (size_t mIdx = k + 1; mIdx < activeSlots.size(); ++mIdx)
+				{
+					if (activeSlots[mIdx].weapons.empty())
+						continue;
+					Bool seenBefore = FALSE;
+					for (size_t j = 0; j < mIdx; ++j)
+						if (!activeSlots[j].weapons.empty() && activeSlots[mIdx].weapons[0] == activeSlots[j].weapons[0])
+							seenBefore = TRUE;
+					if (!seenBefore)
+						++laterDistinctPods;
+				}
+				if (used + 1 + laterDistinctPods > 3)
+					continue;
+			}
+			if ((!slotChoice && k > 0 && i > 0) || used >= maxEngineSlots)
+				continue;
+			templates[used] = rs.weapons[i];
+			slotIds[used] = rs.slotId;
+			if (!rs.isTurret)
+				hardpointMask |= (1u << used);
+			if (k > 0)
+				independentMask |= (1u << used);
+			if (slotChoice)
+			{
+				if ((Int)k != lastGroupK)
+				{
+					lastGroupK = (Int)k;
+					++groupIdx;
+				}
+				groups[used] = groupIdx;
+				criteria[used] = (rs.criteria >= 0 && rs.criteria < RA3_WEAPON_CHOICE_COUNT) ? rs.criteria : 0;
+			}
+			++used;
+		}
+	}
+
+	const Bool noInterleaved = (!activeSlots.empty() && !activeSlots[0].interleaved);
+	const Bool grouped = (slotChoice && used > 0);
+	outSet.buildFromRA3LiveSlots(tt, templates, groups, criteria, slotIds, hardpointMask, independentMask, grouped, noInterleaved);
+}
+
 //-------------------------------------------------------------------------------------------------
 void WeaponSet::updateWeaponSet(const Object* obj)
 {
-	const WeaponTemplateSet* set = obj->getTemplate()->findWeaponTemplateSet(obj->getWeaponSetFlags());
+	const WeaponTemplateSet* set = nullptr;
+	if (ra3NativeWeaponSlotsOn() && !obj->getTemplate()->getRA3WeaponSlots().empty())
+	{
+		const Byte candidateIdx = (m_curWeaponTemplateSet == nullptr) ? 0 : (Byte)(1 - m_ra3LiveSetIdx);
+		WeaponTemplateSet &candidate = m_ra3LiveSets[candidateIdx];
+		evaluateRA3LiveSlots(obj, candidate);
+		if (m_curWeaponTemplateSet != nullptr && candidate.matchesRA3Layout(*m_curWeaponTemplateSet))
+		{
+			set = m_curWeaponTemplateSet;
+		}
+		else
+		{
+			m_ra3LiveSetIdx = candidateIdx;
+			m_usingRA3LiveSet = TRUE;
+			set = &candidate;
+		}
+	}
+	else
+	{
+		m_usingRA3LiveSet = FALSE;
+		set = obj->getTemplate()->findWeaponTemplateSet(obj->getWeaponSetFlags());
+	}
 	DEBUG_ASSERTCRASH(set, ("findWeaponSet should never return null"));
 	if (set && set != m_curWeaponTemplateSet)
 	{

@@ -94,6 +94,7 @@ class SpecialPowerTemplate : public Overridable
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SpecialPowerTemplate, "SpecialPowerTemplate" )
+	friend class SageBinaryBinder;
 
 public:
 
@@ -312,6 +313,7 @@ private:
 //-------------------------------------------------------------------------------------------------
 class SpecialPowerStore : public SubsystemInterface
 {
+	friend class SageBinaryBinder;
 
 public:
 

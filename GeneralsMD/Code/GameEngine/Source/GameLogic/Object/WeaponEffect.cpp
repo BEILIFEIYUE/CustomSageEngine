@@ -29,6 +29,7 @@
 #include "Common/INI.h"
 #include "Common/DrawModule.h"
 #include "Common/GlobalData.h"
+#include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -4042,6 +4043,425 @@ const WeaponObjectFilter *WeaponEffect::parseFilter(INI *ini)
 	return f;
 }
 
+const WeaponObjectFilter *WeaponEffect::createFilterFromSageString(const char *text)
+{
+	WeaponObjectFilter *f = new WeaponObjectFilter;
+	allFilters().push_back(f);
+	if (text && *text)
+		f->parseString(text);
+	return f;
+}
+
+namespace
+{
+
+void bindDamageTypeFromName(const std::string &name, DamageType &dst)
+{
+	if (name.empty())
+		return;
+	const Int bit = DamageTypeFlags::getSingleBitFromName(name.c_str());
+	if (bit >= 0)
+		dst = (DamageType)bit;
+}
+
+void bindDeathTypeFromName(const std::string &name, DeathType &dst)
+{
+	if (name.empty())
+		return;
+	for (Int i = 0; TheDeathNames[i] != nullptr; ++i)
+	{
+		if (stricmp(name.c_str(), TheDeathNames[i]) == 0)
+		{
+			dst = (DeathType)i;
+			return;
+		}
+	}
+}
+
+Int bindParalyzeTypeFromName(const std::string &name)
+{
+	if (name.empty() || stricmp(name.c_str(), "NONE") == 0)
+		return -1;
+	if (stricmp(name.c_str(), "TEMPORARILY_BUSY") == 0)
+		return ParalyzeEffect::kTypeTemporarilyBusy;
+	Int bit = DisabledMaskType::getSingleBitFromName(name.c_str());
+	if (bit < 0)
+	{
+		AsciiString full;
+		full.format("DISABLED_%s", name.c_str());
+		bit = DisabledMaskType::getSingleBitFromName(full.str());
+	}
+	return bit;
+}
+
+} // namespace
+
+WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectSpec &spec)
+{
+	WeaponEffect *created = nullptr;
+	switch (spec.type)
+	{
+	case Sage::BinaryWeaponEffectSpec::EFF_DAMAGE:
+	case Sage::BinaryWeaponEffectSpec::EFF_LINEDAMAGE:
+	{
+		DamageEffect *e = new DamageEffect;
+		e->m_line = (spec.type == Sage::BinaryWeaponEffectSpec::EFF_LINEDAMAGE) ? TRUE : FALSE;
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		if (e->m_line)
+		{
+			e->m_width = SageBinaryBinder::iniQuantizeNum(spec.width);
+			e->m_dynamic = spec.dynamic ? TRUE : FALSE;
+			if (spec.overShoot != 0.0f)
+				e->m_overShoot = SageBinaryBinder::iniQuantizeNum(spec.overShoot);
+			if (spec.offsetAngleDeg != 0.0f)
+				e->m_offsetAngle = SageBinaryBinder::iniQuantizeNum(spec.offsetAngleDeg);
+			if (spec.leadIn != 0.0f)
+				e->m_leadIn = SageBinaryBinder::iniQuantizeNum(spec.leadIn);
+			if (spec.leadOut != 0.0f)
+				e->m_leadOut = SageBinaryBinder::iniQuantizeNum(spec.leadOut);
+		}
+		else
+		{
+			if (spec.minRadius > 0.0f)
+				e->m_minRadius = SageBinaryBinder::iniQuantizeNum(spec.minRadius);
+			e->m_taperOff = SageBinaryBinder::iniQuantizeNum(spec.taperOff);
+			if (spec.hasArc)
+			{
+				e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+				e->m_arcInverted = spec.arcInverted ? TRUE : FALSE;
+			}
+			if (!spec.secondFilter.empty())
+				e->m_invalidStatus.parseString(spec.secondFilter.c_str());
+		}
+		if (spec.hasTestType)
+			e->m_testType = spec.testType;
+		if (spec.hasMaxHeight)
+			e->m_maxHeight = SageBinaryBinder::iniQuantizeNum(spec.maxHeight);
+		if (spec.hasMaxHeightAboveTerrain)
+			e->m_maxHeightAboveTerrain = SageBinaryBinder::iniQuantizeNum(spec.maxHeightAboveTerrain);
+		bindDamageTypeFromName(spec.damageType, e->m_damageType);
+		bindDeathTypeFromName(spec.deathType, e->m_deathType);
+		if (spec.hasDamageFXType)
+			e->m_damageFXType = spec.damageFXType;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		if (spec.hasMaxHealthPercent)
+			e->m_maxHealthFraction = SageBinaryBinder::percentToReal(spec.maxHealthFraction);
+		if (spec.hasHealShooter)
+			e->m_healShooter = SageBinaryBinder::percentToReal(spec.healShooterFraction);
+		if (spec.ra3LeechCrush)
+		{
+			e->m_ra3HealMaxHealth = SageBinaryBinder::percentToReal(spec.ra3HealMaxHealthFraction);
+			e->m_ra3LeechCrush = TRUE;
+		}
+		if (spec.notifyOnKill)
+			e->m_notifyOnKill = TRUE;
+		if (spec.killShooter)
+			e->m_killShooter = TRUE;
+		if (spec.radiusAffectsBridges)
+			e->m_radiusAffectsBridges = TRUE;
+		if (spec.forceFXPosition)
+			e->m_forceFXToVictim = TRUE;
+		for (const Sage::BinaryWeaponDamageScalarSpec &sc : spec.scalars)
+		{
+			DamageScalar ds;
+			ds.scalar = SageBinaryBinder::percentToReal(sc.scalarFraction);
+			if (sc.hasRaw)
+				ds.ra3Raw = sc.ra3Raw;
+			ds.filter.parseString(sc.filter.c_str());
+			e->m_scalars.push_back(std::move(ds));
+		}
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_WARHEAD:
+	{
+		WarheadEffect *e = new WarheadEffect;
+		e->m_weaponName.set(spec.targetName.c_str());
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SUPPRESSION:
+	{
+		SuppressionEffect *e = new SuppressionEffect;
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		e->m_duration = SageBinaryBinder::iniQuantizeNum(spec.suppressionDurationSec);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SPECIALPOWER:
+	{
+		SpecialPowerEffect *e = new SpecialPowerEffect;
+		e->m_powerName.set(spec.targetName.c_str());
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		e->m_ra3NuggetPower = spec.ra3NuggetPower ? TRUE : FALSE;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_FX:
+	{
+		FXEffect *e = new FXEffect;
+		if (!spec.targetName.empty())
+			e->m_fx = TheFXListStore ? TheFXListStore->findFXList(spec.targetName.c_str()) : nullptr;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_INFORMTARGET:
+	{
+		InformTargetEffect *e = new InformTargetEffect;
+		e->m_minFudge = SageBinaryBinder::iniQuantizeNum(spec.minFudge);
+		e->m_maxFudge = SageBinaryBinder::iniQuantizeNum(spec.maxFudge);
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_LASER:
+	{
+		LaserEffect *e = new LaserEffect;
+		e->m_laserId = spec.beamId;
+		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (spec.overShoot != 0.0f)
+			e->m_overShoot = SageBinaryBinder::iniQuantizeNum(spec.overShoot);
+		e->m_onlyIfInactive = spec.onlyIfInactive ? TRUE : FALSE;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_STREAM:
+	{
+		StreamEffect *e = new StreamEffect;
+		e->m_streamId = spec.beamId;
+		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SLAVESATTACK:
+	{
+		SlavesAttackEffect *e = new SlavesAttackEffect;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_DELAYED:
+	{
+		DelayedEffect *e = new DelayedEffect;
+		e->m_delay = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		e->m_weaponName.set(spec.targetName.c_str());
+		e->m_ra3DelayFrames = spec.ra3Frames1;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_UPGRADED:
+	{
+		UpgradedEffect *e = new UpgradedEffect;
+		for (const std::string &un : spec.upgradeNames)
+			e->m_upgradeNames.push_back(AsciiString(un.c_str()));
+		e->m_weaponName.set(spec.targetName.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_OCL:
+	{
+		OCLEffect *e = new OCLEffect;
+		e->m_oclName.set(spec.targetName.c_str());
+		e->m_atTarget = spec.atTarget ? TRUE : FALSE;
+		e->m_attackVictim = spec.attackVictim ? TRUE : FALSE;
+		e->m_returnToSource = spec.returnToSource ? TRUE : FALSE;
+		e->m_primaryIsVictim = spec.primaryIsVictim ? TRUE : FALSE;
+		e->m_attachToPrimary = spec.attachToPrimary ? TRUE : FALSE;
+		e->m_ownedBySecondary = spec.ownedBySecondary ? TRUE : FALSE;
+		e->m_reflectToSource = spec.reflectToSource ? TRUE : FALSE;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_FIREONOBJECTS:
+	{
+		FireOnObjectsEffect *e = new FireOnObjectsEffect;
+		e->m_weaponName.set(spec.targetName.c_str());
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		if (spec.hasTestType)
+			e->m_ra3TestType = spec.testType;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		e->m_aliveOnly = spec.aliveOnly ? TRUE : FALSE;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_DOT:
+	{
+		DOTEffect *e = new DOTEffect;
+		e->m_damage = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_interval = SageBinaryBinder::msToFramesDuration(spec.intervalMs);
+		if (spec.ra3Frames1 >= 0)
+			e->m_ra3IntervalFrames = spec.ra3Frames1;
+		if (spec.hasDuration)
+			e->m_duration = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (spec.ra3Frames2 >= 0)
+			e->m_ra3DurationFrames = spec.ra3Frames2;
+		bindDamageTypeFromName(spec.damageType, e->m_damageType);
+		bindDeathTypeFromName(spec.deathType, e->m_deathType);
+		e->m_removeIfHealed = spec.removeIfHealed ? TRUE : FALSE;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_ATTRIBUTEMODIFIER:
+	{
+		AttributeModifierEffect *e = new AttributeModifierEffect;
+		if (!spec.targetName.empty())
+			e->m_modifier.set(spec.targetName.c_str());
+		if (!spec.secondName.empty())
+			e->m_ownerModifier.set(spec.secondName.c_str());
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		if (spec.hasTestType)
+			e->m_ra3TestType = spec.testType;
+		if (spec.hasArc)
+			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SHOCK:
+	{
+		ShockEffect *e = new ShockEffect;
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_taperOff = SageBinaryBinder::iniQuantizeNum(spec.shockTaperOff);
+		if (spec.hasArc)
+		{
+			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+			e->m_arcInverted = spec.arcInverted ? TRUE : FALSE;
+		}
+		e->m_zMult = SageBinaryBinder::iniQuantizeNum(spec.zMult);
+		e->m_skipStunned = spec.skipStunned ? TRUE : FALSE;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		if (!spec.secondFilter.empty())
+			e->m_killFilter.parseString(spec.secondFilter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_PARALYZE:
+	{
+		ParalyzeEffect *e = new ParalyzeEffect;
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		if (spec.hasArc)
+			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+		e->m_duration = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (spec.ra3Frames1 >= 0)
+			e->m_ra3DurationFrames = spec.ra3Frames1;
+		e->m_type = bindParalyzeTypeFromName(spec.paralyzeType);
+		e->m_remove = bindParalyzeTypeFromName(spec.removeParalyzeType);
+		e->m_onlyAffectOwner = spec.onlyAffectOwner ? TRUE : FALSE;
+		if (!spec.targetName.empty())
+			e->m_fx = TheFXListStore ? TheFXListStore->findFXList(spec.targetName.c_str()) : nullptr;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_ATTACH:
+	{
+		AttachEffect *e = new AttachEffect;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SECONDARYDAMAGE:
+	{
+		SecondaryDamageEffect *e = new SecondaryDamageEffect;
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		if (spec.radius > 0.0f)
+		{
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+			e->m_taperOff = SageBinaryBinder::iniQuantizeNum(spec.taperOff);
+		}
+		if (spec.hasArc)
+		{
+			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+			e->m_arcInverted = spec.arcInverted ? TRUE : FALSE;
+		}
+		if (spec.hasTestType)
+			e->m_testType = spec.testType;
+		if (!spec.secondFilter.empty())
+			e->m_invalidStatus.parseString(spec.secondFilter.c_str());
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_DAMAGECONTAINED:
+	{
+		DamageContainedEffect *e = new DamageContainedEffect;
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_maxUnits = spec.maxUnits;
+		bindDamageTypeFromName(spec.damageType, e->m_damageType);
+		bindDeathTypeFromName(spec.deathType, e->m_deathType);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		if (!spec.secondFilter.empty())
+			e->m_inside.parseString(spec.secondFilter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_LIFTOBJECT:
+	{
+		LiftObjectEffect *e = new LiftObjectEffect;
+		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_GRAPPLINGHOOK:
+	{
+		GrapplingHookEffect *e = new GrapplingHookEffect;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_ACTIVATESWEEP:
+	{
+		ActivateSweepEffect *e = new ActivateSweepEffect;
+		e->m_circle = spec.circle ? TRUE : FALSE;
+		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	}
+	if (!created)
+		return const_cast<WeaponEffect *>(standard());
+	allEffects().push_back(created);
+	for (const std::string &fu : spec.ra3ForbiddenUpgrades)
+		created->ra3AddForbidden(AsciiString(fu.c_str()));
+	if (spec.ra3ForbiddenLeechHeld)
+		created->ra3SetLeechHeld();
+	if (spec.ra3Switch != 0)
+		created->ra3SetSwitch(spec.ra3Switch, spec.ra3SwitchNew ? TRUE : FALSE);
+	return created;
+}
+
 void WeaponEffect::deleteAll()
 {
 	for (WeaponEffect *e : allEffects())
@@ -4115,6 +4535,41 @@ WeaponNuggetCheck *WeaponNuggetCheck::parse(INI *ini)
 		}
 	DEBUG_ASSERTCRASH(known, ("unknown RA3Nugget kind '%s'", kind));
 	ini->initFromINI(n, nuggetCheckFieldParse());
+	return n;
+}
+
+//-------------------------------------------------------------------------------------------------
+WeaponNuggetCheck *WeaponNuggetCheck::createFromSageBinary(const Sage::BinaryWeaponNuggetCheckSpec &spec)
+{
+	WeaponNuggetCheck *n = new WeaponNuggetCheck;
+	allNuggetChecks().push_back(n);
+	n->m_kind = (Kind)(Int)spec.kind;
+	for (const std::string &un : spec.upgradeNames)
+		n->m_upgradeNames.push_back(AsciiString(un.c_str()));
+	if (!spec.filter.empty())
+		n->m_filter.parseString(spec.filter.c_str());
+	if (n->m_kind == KIND_DAMAGE)
+	{
+		n->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		bindDamageTypeFromName(spec.damageType, n->m_damageType);
+		for (const auto &sc : spec.scalars)
+		{
+			std::pair<Real, WeaponObjectFilter> d;
+			d.first = SageBinaryBinder::percentToReal(sc.first);
+			d.second.parseString(sc.second.c_str());
+			n->m_scalars.push_back(std::move(d));
+		}
+	}
+	else if (n->m_kind == KIND_PROJECTILE)
+	{
+		if (!spec.warheadName.empty())
+			n->m_warheadName.set(spec.warheadName.c_str());
+	}
+	else if (n->m_kind == KIND_CONTAINED)
+	{
+		if (!spec.insideFilter.empty())
+			n->m_inside.parseString(spec.insideFilter.c_str());
+	}
 	return n;
 }
 

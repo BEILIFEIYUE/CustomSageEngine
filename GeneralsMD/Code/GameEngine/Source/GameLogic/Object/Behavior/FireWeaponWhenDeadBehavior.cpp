@@ -174,7 +174,8 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 			}
 		}
 		Coord3D groundPos;
-		if (d->m_ra3FireAtGround && TheTerrainLogic)
+		if (d->m_ra3FireAtGround && TheTerrainLogic && Pathfinder::ra3Rules4Game() &&
+			!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 		{
 			groundPos = *at;
 			Real waterZ = 0.0f;

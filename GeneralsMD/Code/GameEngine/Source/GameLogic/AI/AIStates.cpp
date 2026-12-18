@@ -6956,7 +6956,7 @@ StateReturnType AIEnterState::onEnter()
 
 		m_goalPosition = *goal->getPosition();
 
-		ContainModuleInterface* contain = goal->getContain();
+		ContainModuleInterface* contain = goal->getContainFor(obj, TRUE);
 		if (contain)
 		{
 			contain->onObjectWantsToEnterOrExit(obj, WANTS_TO_ENTER);
@@ -7004,7 +7004,7 @@ void AIEnterState::onExit( StateExitType status )
 		Object* goal = TheGameLogic->findObjectByID(m_entryToClear);
 		if (goal)
 		{
-			ContainModuleInterface* contain = goal->getContain();
+			ContainModuleInterface* contain = goal->getContainFor(obj);
 			if (contain)
 			{
 				contain->onObjectWantsToEnterOrExit(obj, WANTS_NEITHER);
@@ -7118,7 +7118,7 @@ StateReturnType AIEnterState::update()
 					// This case is primarily to handle transports on the map border for scripted setup.
 					// The partition manager doesn't generate collisions in the border area, so we have to
 					// add ourselves.  jba.
-					ContainModuleInterface* contain = goal->getContain();
+					ContainModuleInterface* contain = goal->getContainFor(obj);
 					if (contain)
 					{
 						contain->addToContain(obj);
@@ -7171,7 +7171,7 @@ StateReturnType AIExitState::onEnter()
 	Object* goal = getMachineGoalObject();
 	if (goal)
 	{
-		ContainModuleInterface* contain = goal->getContain();
+		ContainModuleInterface* contain = goal->findContainingModule(obj);
 		if (contain)
 		{
 			contain->onObjectWantsToEnterOrExit(obj, WANTS_TO_EXIT);
@@ -7202,7 +7202,8 @@ StateReturnType AIExitState::update()
 
 		//GS.  The goal of unified ExitInterfaces dies a horrible death.  I can't ask Object for the exit,
 		// as removeFromContain is only in the Contain type.  I'm splitting the names in shame.
-		ExitInterface* goalExitInterface = goal->getContain() ? goal->getContain()->getContainExitInterface() : nullptr;
+		ContainModuleInterface* goalContain = goal->findContainingModule(obj);
+		ExitInterface* goalExitInterface = goalContain ? goalContain->getContainExitInterface() : nullptr;
 		if( goalExitInterface == nullptr )
 			return STATE_FAILURE;
 
@@ -7243,7 +7244,7 @@ void AIExitState::onExit( StateExitType status )
 		Object* goal = TheGameLogic->findObjectByID(m_entryToClear);
 		if (goal)
 		{
-			ContainModuleInterface* contain = goal->getContain();
+			ContainModuleInterface* contain = goal->findContainingModule(obj);
 			if (contain)
 			{
 				contain->onObjectWantsToEnterOrExit(obj, WANTS_NEITHER);
@@ -7292,7 +7293,7 @@ StateReturnType AIExitInstantlyState::onEnter()
 	Object* goal = getMachineGoalObject();
 	if (goal)
 	{
-		ContainModuleInterface* contain = goal->getContain();
+		ContainModuleInterface* contain = goal->findContainingModule(obj);
 		if (contain)
 		{
 			contain->onObjectWantsToEnterOrExit(obj, WANTS_TO_EXIT);
@@ -7303,7 +7304,7 @@ StateReturnType AIExitInstantlyState::onEnter()
 
 		//GS.  The goal of unified ExitInterfaces dies a horrible death.  I can't ask Object for the exit,
 		// as removeFromContain is only in the Contain type.  I'm splitting the names in shame.
-		ExitInterface* goalExitInterface = goal->getContain() ? goal->getContain()->getContainExitInterface() : nullptr;
+		ExitInterface* goalExitInterface = contain ? contain->getContainExitInterface() : nullptr;
 		if( goalExitInterface == nullptr )
 			return STATE_FAILURE;
 
@@ -7339,7 +7340,7 @@ void AIExitInstantlyState::onExit( StateExitType status )
 		Object* goal = TheGameLogic->findObjectByID(m_entryToClear);
 		if (goal)
 		{
-			ContainModuleInterface* contain = goal->getContain();
+			ContainModuleInterface* contain = goal->findContainingModule(obj);
 			if (contain)
 			{
 				contain->onObjectWantsToEnterOrExit(obj, WANTS_NEITHER);

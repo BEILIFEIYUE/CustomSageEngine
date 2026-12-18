@@ -510,7 +510,8 @@ void SpecialPowerModule::startPowerRecharge()
 		if (!player)
 			return;
 		Int frames = ra3ReloadFrames();
-		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount())
+		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount() && Pathfinder::ra3Rules4Game() &&
+			!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 		{
 			Real scale = player->isRA3RedAlert() ? player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME) : 1.0f;
 			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))

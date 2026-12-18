@@ -48,6 +48,7 @@ class WeaponTemplate;
 class INI;
 class ParticleSystemTemplate;
 enum NameKeyType CPP_11(: Int);
+namespace Sage { struct BinaryWeaponItem; }
 
 //-------------------------------------------------------------------------------------------------
 const Int NO_MAX_SHOTS_LIMIT = 0x7fffffff;
@@ -1506,6 +1507,7 @@ public:
 	void handleProjectileDetonation( const WeaponTemplate* w, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage = TRUE );
 
 	static void parseWeaponTemplateDefinition(INI* ini);
+	void bindFromSageBinary(const Sage::BinaryWeaponItem &item);
 
 	/// a weapon's damage (its effects) at a place on a later frame (OpenCNC: public for the Delayed effect, WeaponEffect.h)
 	void setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus);

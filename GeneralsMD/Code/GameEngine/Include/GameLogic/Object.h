@@ -300,6 +300,10 @@ public:
 
 	BodyModuleInterface* getBodyModule() const { return m_body; }
 	ContainModuleInterface* getContain() const { return m_contain; }
+	const std::vector<ContainModuleInterface *>& getContains() const { return m_contains; }
+	ContainModuleInterface* getContainFor( const Object *rider, Bool checkCapacity = FALSE ) const;
+	ContainModuleInterface* findContainingModule( const Object *rider ) const;
+	static Bool ra3MultiContainOn();
   StealthUpdate*          getStealth() const { return m_stealth; }
 	SpawnBehaviorInterface* getSpawnBehaviorInterface() const;
 	ProjectileUpdateInterface* getProjectileUpdateInterface() const;
@@ -595,6 +599,7 @@ public:
 	void clearWeaponSetFlag(WeaponSetType wst);
 	void setRA3WeaponSetFlag(WeaponSetType wst, Bool on);	///< OpenCNC (Red Alert 3): a flag without a model condition, when it changes
 	void setRA3WeaponSetFlags(const WeaponSetFlags &which, const WeaponSetFlags &on);	///< OpenCNC (R5.8): several of them at once
+	void ra3RefreshNativeWeaponSet();	///< OpenCNC: re-evaluates native linear weapon slots when status/upgrade changes
 	/// OpenCNC (Red Alert 3, R5.7): thrown down (a shockwave): it lies (STUNNED) until that frame, then gets up
 	/// (STUNNED_STANDING_UP) until it may act again (DISABLED_PARALYZED ends); checkDisabledStatus. Saved from Object's version 10 (E226 12-11).
 	void setRA3StandUpFrame(UnsignedInt frame) { m_ra3StandUpFrame = frame; }
@@ -893,6 +898,7 @@ private:
 
 	// cache these, for convenience
 	ContainModuleInterface*				m_contain;
+	std::vector<ContainModuleInterface *>	m_contains;
 	BodyModuleInterface*					m_body;
   StealthUpdate*                m_stealth;
 

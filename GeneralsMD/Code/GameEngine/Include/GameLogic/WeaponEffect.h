@@ -102,6 +102,7 @@ class WeaponTemplate;
 class WeaponBonus;
 struct Coord3D;
 struct RA3FixedVictim;	// OpenCNC (rules 4, E205 12-08, 8f-2: DELAY_VICTIMS) Weapon.h
+namespace Sage { struct BinaryWeaponEffectSpec; struct BinaryWeaponNuggetCheckSpec; }
 
 /// one landing shot
 struct WeaponHit
@@ -267,10 +268,14 @@ public:
 
 	/// parses "Effect = <type>" ... "End"; the new effect is kept until deleteAll()
 	static WeaponEffect *parse(INI *ini);
+	/// builds an effect directly from a SAGE 2.0 binary descriptor; kept until deleteAll()
+	static WeaponEffect *createFromSageBinary(const Sage::BinaryWeaponEffectSpec &spec);
 	/// the effect every weapon without Effect blocks runs (its standard fields)
 	static const WeaponEffect *standard();
 	/// parses a filter from the rest of the INI line (kept, like the effects, until deleteAll())
 	static const WeaponObjectFilter *parseFilter(INI *ini);
+	/// builds a filter from a space-separated string (kept until deleteAll())
+	static const WeaponObjectFilter *createFilterFromSageString(const char *text);
 	/// frees every parsed effect and filter (WeaponStore teardown)
 	static void deleteAll();
 	/// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7; GGC_RA3_INFORM_TARGET_OLD) a weapon fires (WeaponTemplate::fireWeaponTemplate, not a
@@ -348,6 +353,8 @@ public:
 
 	/// parses "RA3Nugget = <kind>" ... "End"; kept until WeaponEffect::deleteAll()
 	static WeaponNuggetCheck *parse(INI *ini);
+	/// builds an RA3Nugget check directly from a SAGE 2.0 binary descriptor; kept until WeaponEffect::deleteAll()
+	static WeaponNuggetCheck *createFromSageBinary(const Sage::BinaryWeaponNuggetCheckSpec &spec);
 	/// whether it counts as an attack and is legal against `victim` (`source`: the shooter, may be null)
 	Bool legalAttack(const Object *victim, const Object *source, Int depth) const;
 	Kind getKind() const { return m_kind; }

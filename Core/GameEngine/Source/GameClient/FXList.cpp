@@ -416,9 +416,13 @@ public:
 		((FXList*)instance)->addFXNugget(nugget);
 	}
 
+	void setDirectId(UnsignedInt v) { m_directId = v; }
+
 private:
 	UnsignedInt id() const
 	{
+		if (m_directId != 0)
+			return m_directId;
 		if (m_name.isEmpty())
 			return 0;
 		if (m_name.str()[0] == '#')
@@ -426,6 +430,7 @@ private:
 		return Sage::instanceHash(m_name.str());
 	}
 
+	UnsignedInt		m_directId = 0;
 	AsciiString		m_name;
 };
 EMPTY_DTOR(RA3FXListNugget)
@@ -935,6 +940,18 @@ const FXList *FXListStore::findFXList(const char* name) const
 	FXList& fxl = TheFXListStore->m_fxmap[key];
 	fxl.clear();
 	ini->initFromINI(&fxl, TheFXListFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+void FXListStore::bindRA3FXList(const char *name, UnsignedInt fxListId, Bool playEvenIfShrouded)
+{
+	NameKeyType key = TheNameKeyGenerator->nameToKey(name);
+	FXList &fxl = m_fxmap[key];
+	fxl.clear();
+	fxl.setPlayEvenIfShrouded(playEvenIfShrouded);
+	RA3FXListNugget *nugget = newInstance(RA3FXListNugget);
+	nugget->setDirectId(fxListId);
+	fxl.addFXNugget(nugget);
 }
 
 //-------------------------------------------------------------------------------------------------
