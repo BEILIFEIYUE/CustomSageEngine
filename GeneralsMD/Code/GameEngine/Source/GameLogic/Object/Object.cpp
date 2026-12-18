@@ -5788,6 +5788,15 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79F1CC-79F29C, E2) see onDie below
+static Bool ra3DeathEvaOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATH_EVA_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 /// Object level events that need to happen upon game death
 void Object::onDie( DamageInfo *damageInfo )
 {
@@ -5802,7 +5811,8 @@ void Object::onDie( DamageInfo *damageInfo )
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 
 	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): lost
-	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)
+	// (E272 12-18, DEATH_EVA: under rules 4 with GGC_RA3_DEATH_EVA_OLD unset, announced after the die modules by 79ECB0's five gates below)
+	if (!ra3DeathEvaOn() && TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)
 		TheEva->playRA3About(this, "dieOwner", "dieAlly", "dieEnemy");
 	if (TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
 	{
@@ -5849,6 +5859,20 @@ void Object::onDie( DamageInfo *damageInfo )
 	handlePartitionCellMaintenance();
 	if(m_team)
 		m_team->notifyTeamOfObjectDeath();
+	// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79ED48 / 79F1CC-79F29C, E2 + E1) announced iff all five hold:
+	// (1) killer != self (STAND-IN: keep != DEATH_SUICIDED too because sold/cancelled structures call kill(UNRESISTABLE, SUICIDED) with
+	//     sourceID == INVALID_ID), (2) deathType != DEATH_FADED (Precision Strike bomber fly-out), (3) not status 76 CLONED, (4) has a
+	//     drawable, (5) no killing weapon template or its ShouldPlayTargetDeadEvaEvent is true (false on Shinobi shuriken / sword)
+	if (ra3DeathEvaOn() && TheEva)
+	{
+		const WeaponTemplate *killWpn = RA3DamageWeaponScope::current();
+		if (!selfInflicted && damageInfo->in.m_deathType != DEATH_SUICIDED && damageInfo->in.m_deathType != DEATH_FADED &&
+		    !RA3WeaponStatuses::isOn(this, "CLONED") && getDrawable() != nullptr &&
+		    (killWpn == nullptr || killWpn->isRA3PlayTargetDeadEva()))
+		{
+			TheEva->playRA3About(this, "dieOwner", "dieAlly", "dieEnemy");
+		}
+	}
 #if RTS_GENERALS && RETAIL_COMPATIBLE_DATA
 	// Play death sound here.
 

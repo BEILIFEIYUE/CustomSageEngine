@@ -372,6 +372,10 @@ public:
 	static Bool ra3ReachOld();
 	/// (R11.2 (5)) GGC_RA3_CHOICE_OLD=1: Red Alert 3's weapon sets choose as Zero Hour's (chooseBestWeaponForTarget)
 	static Bool ra3ChoiceOld();
+	/// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16 / -17 / -18, rcu52 E2 + test29-1-p40 E3) a Red Alert 3 game of
+	/// rules 4 with GGC_RA3_FRIEND_WEAPON_TARGET_OLD not 1: player non-force attack asks each weapon's RadiusDamageAffects (ALLIES / ENEMIES)
+	/// and nuggets rather than rejecting non-enemies upfront, and returns NOT_POSSIBLE on non-force failure (plain arrow, not cant-attack)
+	static Bool ra3FriendWeaponTargetOn();
 	/// (R11.2 (5)) Red Alert 3: the weapon one of its slots (a group of engine slots) chooses against the victim, by the
 	/// slot's WeaponChoiceCriteria (the original's 0x79B8D0); -1 when the group has no weapon. `found`: one that can
 	/// target it (else the group's first, the original's 0x712FE0)

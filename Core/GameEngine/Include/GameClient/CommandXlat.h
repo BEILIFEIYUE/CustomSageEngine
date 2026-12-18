@@ -48,6 +48,8 @@ public:
 	/// OpenCNC (P-F PF-10, the scenario tool's "uimove"): the default move order on the ground at pos for the current
 	/// selection (handleDefaultMoveCommand), as a click (DO_COMMAND) or its cursor (DO_HINT), the team taken as there
 	GameMessage::Type ra3ScenarioMoveOrder( const Coord3D *pos, CommandEvaluateType type );
+	/// OpenCNC (E272 12-18, the scenario tool's "uiclick"): a right-click context order on draw/pos for the current selection
+	GameMessage::Type ra3ScenarioContextOrder( Drawable *draw, const Coord3D *pos, CommandEvaluateType type );
 
 private:
 

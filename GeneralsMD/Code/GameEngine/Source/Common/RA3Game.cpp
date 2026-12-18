@@ -103,6 +103,9 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/SlowDeathBehavior.h"
+
+// OpenCNC (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
+Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType) = nullptr;
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3Chrono.h"	// OpenCNC (rules 4, E146 12-04) the chrono stores' markers, imported last
@@ -3145,6 +3148,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u uimove %s at %.1f %.1f: %s %d", t, w[1].c_str(), at.x, at.y, m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
 		return;
 	}
+	// OpenCNC (E272 12-18, FRIEND_WEAPON_TARGET) uiclick <unit> <target>: the unit selected, a right-click on target through the interface
+	if (w[0] == "uiclick" && w.size() >= 3)
+	{
+		Object *o = unitByName(w[1]);
+		Object *target = unitByName(w[2]);
+		if (!o || !o->getDrawable() || !target || !target->getDrawable() || !TheInGameUI)
+		{
+			scn("t=%u uiclick %s %s: no such unit", t, w[1].c_str(), w[2].c_str());
+			return;
+		}
+		TheInGameUI->deselectAllDrawables();
+		TheInGameUI->selectDrawable(o->getDrawable());
+		RA3Commands::postSelect(std::vector<const Object *>{o});
+		static CommandTranslator s_uiClick;
+		const GameMessage::Type m = s_uiClick.ra3ScenarioContextOrder(target->getDrawable(), target->getPosition(), CommandTranslator::DO_COMMAND);
+		scn("t=%u uiclick %s %s: %s %d", t, w[1].c_str(), w[2].c_str(), m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
+		return;
+	}
 	if ((w[0] == "select" || w[0] == "camera") && w.size() >= 2)
 	{
 		// (R7.8 (4)) camera <where>: a place
@@ -3993,6 +4014,37 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const bool issued = m != GameMessage::MSG_DO_INVALID_HINT && m != GameMessage::MSG_INVALID;
 				snprintf(text, sizeof(text), "%s uimoveclient at %.1f %.1f %s (cursor %d)", w[1].c_str(), at.x, at.y, w[k].c_str(), (int)m);
 				expectResult(c, w[k] == "issued" ? issued : !issued, text);
+				return;
+			}
+		}
+		if (what == "uiattack" && w.size() >= 5)
+		{
+			// OpenCNC (E272 12-18, FRIEND_WEAPON_TARGET: read-only test aid, not in CRC) expect <unit> uiattack <target> yes|no|invalid
+			const Object *target = unitByName(w[3]);
+			const CanAttackResult res = (o && target) ? o->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_PLAYER)
+			                                          : ATTACKRESULT_NOT_POSSIBLE;
+			const char *got = (res == ATTACKRESULT_POSSIBLE || res == ATTACKRESULT_POSSIBLE_AFTER_MOVING) ? "yes"
+			                : (res == ATTACKRESULT_INVALID_SHOT) ? "invalid" : "no";
+			snprintf(text, sizeof(text), "%s uiattack %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(), got);
+			expectResult(c, target != nullptr && w[4] == got, text);
+			return;
+		}
+		if (what == "uipick" && w.size() >= 5)
+		{
+			// OpenCNC (E272 12-18, PICK_COLBOX: read-only test aid, not in CRC) expect <unit> uipick <where> <unit2>|none
+			size_t k = 3;
+			Coord3D at;
+			if (parseWhere(w, k, at) && k < w.size())
+			{
+				at.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(at.x, at.y) : 0.0f;
+				const Coord3D rayStart = {at.x, at.y, at.z + 400.0f};
+				const Coord3D rayEnd = {at.x, at.y, at.z - 50.0f};
+				Drawable *pickedDraw = TheRA3PickQuery ? TheRA3PickQuery(&rayStart, &rayEnd, PICK_TYPE_SELECTABLE) : nullptr;
+				const Object *pickedObj = pickedDraw ? pickedDraw->getObject() : nullptr;
+				const Object *wantObj = w[k] == "none" ? nullptr : unitByName(w[k]);
+				snprintf(text, sizeof(text), "uipick at %.1f %.1f %s (got %s)", at.x, at.y, w[k].c_str(),
+				         pickedObj ? pickedObj->getTemplate()->getName().str() : "none");
+				expectResult(c, TheRA3PickQuery != nullptr && pickedObj == wantObj && (wantObj != nullptr || w[k] == "none"), text);
 				return;
 			}
 		}

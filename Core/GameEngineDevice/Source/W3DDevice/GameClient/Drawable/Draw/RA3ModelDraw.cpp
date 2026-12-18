@@ -5817,10 +5817,53 @@ static Bool ghostPickable(Drawable *draw, UnsignedInt pickType)
 	return obj && (pickTypes(draw, obj) & pickType) != 0;
 }
 
+/// OpenCNC (rules 4, E272 12-18, PICK_COLBOX: R52-34 = R52C-10 / -12, pkt52 9AE2C0 -> 9A3190 -> 9A2270 & 5E5E60 / 8EF5B0, E2)
+static Bool ra3PickColBoxOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = getenv("GGC_RA3_PICK_COLBOX_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+/// (E272, PICK_COLBOX: 8EF5B0 + 5E5E60, pkt52 E2) 5E5E60's class priority when PICK_TYPE_SELECTABLE is asked:
+///   0 = own selectable monster / deployed mine / unmanned harvester (0xC2)
+///   1 = own selectable (0x82)
+///   2 = other's selectable monster / deployed mine / unmanned harvester (0x42)
+///   3 = selectable enemy (0x0A)
+///   4 = any other matching hit
+static Int ra3PickClassRank(const Drawable *draw, const Object *obj, UnsignedInt pickType)
+{
+	if ((pickType & PICK_TYPE_SELECTABLE) == 0 || !draw || !obj || (pickTypes(draw, obj) & PICK_TYPE_SELECTABLE) == 0)
+		return 4;
+	const ThingTemplate *t = getSelectionTemplate(draw);
+	int bitMonster = -1, bitDepMine = -1;
+	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
+	{
+		if (strcmp(e->name, "MONSTER") == 0)
+			bitMonster = e->value;
+		else if (strcmp(e->name, "DEPLOYED_MINE") == 0)
+			bitDepMine = e->value;
+	}
+	const Bool special40 = (t && ((bitMonster >= 0 && t->hasRA3KindOfBit(bitMonster)) ||
+	                              (bitDepMine >= 0 && t->hasRA3KindOfBit(bitDepMine)) ||
+	                              (t->isKindOf(KINDOF_HARVESTER) && obj->isDisabledByType(DISABLED_UNMANNED))));
+	if (obj->isLocallyControlled())
+		return special40 ? 0 : 1;
+	if (special40)
+		return 2;
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (me && obj->getTeam() && me->getRelationship(obj->getTeam()) == ENEMIES)
+		return 3;
+	return 4;
+}
+
 Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fraction, UnsignedInt pickType)
 {
+	const Bool colBoxOnly = ra3PickColBoxOn();
 	Drawable *best = nullptr, *bestUnit = nullptr;
 	Real bestT = 2, bestUnitT = 2;
+	Int bestRank = 5;
 	const Vector3 dir = end - start;
 	const Real dd = dir * dir;
 	if (dd <= 0)
@@ -5842,6 +5885,40 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 			continue;
 		const RA3Render::Model *model = rt ? rt->model : nullptr;
 		Real t = 2;
+		if (colBoxOnly)
+		{
+			// (E272, PICK_COLBOX: 9A3190 -> 9A2270 -> 939700, E2) only W3DCollisionBox sub-objects participate; a model without one
+			// (Mirage EXCloakingField, airfield doors/lights/FX, or a modelless drawable) never blocks a click
+			const size_t nBox = model ? model->collisionBoxCount() : 0;
+			if (nBox == 0)
+				continue;
+			Bool anyHit = FALSE;
+			for (size_t bi = 0; bi < nBox; ++bi)
+			{
+				const RA3Render::Model::CollisionBox *cb = model->collisionBox(bi);
+				if (!cb)
+					continue;
+				Matrix3D boxMtx = d->m_transform;
+				if (rt && cb->bone < rt->pivots.size())
+					boxMtx = toMatrix3D(rt->pivots[cb->bone]);
+				Real bt = 2;
+				if (segmentHitsBox(boxMtx, cb->center, cb->extent, start, dir, bt) && bt < t)
+				{
+					t = bt;
+					anyHit = TRUE;
+				}
+			}
+			if (!anyHit)
+				continue;
+			const Int rank = ra3PickClassRank(draw, obj, pickType);
+			if (rank < bestRank || (rank == bestRank && t < bestT))
+			{
+				bestRank = rank;
+				bestT = t;
+				best = draw;
+			}
+			continue;
+		}
 		if (model)
 		{
 			if (!segmentHitsBox(d->m_transform, model->center, model->extent, start, dir, t))
@@ -5880,14 +5957,28 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 	// (R11.4) a building in the fog is picked where the player last saw it (its drawable is not drawn; it may have
 	// changed since)
 	{
-		Real ghostT = bestT;
+		Real ghostT = colBoxOnly ? 2.0f : bestT;
 		if (Drawable *ghost = RA3GhostSnapshot::pick(start, dir, ghostT, ghostPickable, pickType))
 		{
-			best = ghost;
-			bestT = ghostT;
+			if (!colBoxOnly)
+			{
+				best = ghost;
+				bestT = ghostT;
+			}
+			else
+			{
+				const Object *gObj = ghost->getObject();
+				const Int gRank = ra3PickClassRank(ghost, gObj, pickType);
+				if (gRank < bestRank || (gRank == bestRank && ghostT < bestT))
+				{
+					bestRank = gRank;
+					bestT = ghostT;
+					best = ghost;
+				}
+			}
 		}
 	}
-	if (bestUnit)
+	if (!colBoxOnly && bestUnit)
 	{
 		best = bestUnit;
 		bestT = bestUnitT;
@@ -6477,8 +6568,32 @@ Bool RA3ModelDraw::boneWorld(const Drawable *draw, const char *bone, Matrix3D &o
 //-------------------------------------------------------------------------------------------------
 /** (R6.5) a part of the drawable's RA3 model shown or hidden for good (Drawable::showSubObject: SubObjectsUpgrade) */
 //-------------------------------------------------------------------------------------------------
+extern Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType);
+
+Drawable *RA3ModelDraw::scenarioPick(const Coord3D *start, const Coord3D *end, UnsignedInt pickType)
+{
+	if (!start || !end)
+		return nullptr;
+	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+	{
+		Drawable *draw = d->getDrawable();
+		if (!draw || draw->isDrawableEffectivelyHidden())
+			continue;
+		if (const Matrix3D *mtx = draw->getTransformMatrix())
+			d->doDrawModule(mtx);
+		d->poseNow();
+	}
+	Real frac = 1.0f;
+	return RA3ModelDraw::pick(Vector3(start->x, start->y, start->z), Vector3(end->x, end->y, end->z), &frac, pickType);
+}
+
 namespace
 {
+Drawable *scenarioPickRA3(const Coord3D *start, const Coord3D *end, UnsignedInt pickType)
+{
+	return RA3ModelDraw::scenarioPick(start, end, pickType);
+}
+
 void showSubObjectRA3(Drawable *draw, const AsciiString &name, Bool show)
 {
 	if (!draw || name.isEmpty())
@@ -6501,7 +6616,12 @@ Int subObjectShownRA3(const Drawable *draw, const AsciiString &name)
 
 struct InstallSubObjectShower
 {
-	InstallSubObjectShower() { TheRA3SubObjectShower = &showSubObjectRA3; TheRA3SubObjectQuery = &subObjectShownRA3; }
+	InstallSubObjectShower()
+	{
+		TheRA3SubObjectShower = &showSubObjectRA3;
+		TheRA3SubObjectQuery = &subObjectShownRA3;
+		TheRA3PickQuery = &scenarioPickRA3;
+	}
 } s_installSubObjectShower;
 } // namespace
 //-------------------------------------------------------------------------------------------------

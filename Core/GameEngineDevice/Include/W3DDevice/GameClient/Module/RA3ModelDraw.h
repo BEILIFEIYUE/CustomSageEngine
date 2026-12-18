@@ -175,6 +175,8 @@ public:
 	/// of that type (View.h PickType) may hit, as a W3D model's collision type says (W3DModelDraw: KindOf SELECTABLE,
 	/// SHRUBBERY, MINE, FORCEATTACKABLE, none CLICK_THROUGH or dead): not the trees, the rocks, the cliffs
 	static Drawable *pick(const Vector3 &start, const Vector3 &end, Real *fraction, UnsignedInt pickType);
+	/// (E272 12-18, PICK_COLBOX) poses active drawables and picks along start..end for headless scenario verification
+	static Drawable *scenarioPick(const Coord3D *start, const Coord3D *end, UnsignedInt pickType);
 	/// where a weapon's bone of a drawable's RA3 model is now in the world: its WeaponFireFXBone, else its
 	/// WeaponLaunchBone (beams, tracers: client only); false when it has none
 	static Bool weaponBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out);

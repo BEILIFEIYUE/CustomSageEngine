@@ -1,0 +1,44 @@
+# death_eva (rules 4, E272 12-18, the fifth cycle's no. 8 DEATH_EVA; GGC_RA3_DEATH_EVA_OLD; R52-39 = R52B-6, dev52: 79ECB0 79ED48 /
+# 79F1CC-79F29C announces unit lost iff killer != self, deathType != 17 FADED, not CLONED, has drawable, and killing weapon missing or
+# ShouldPlayTargetDeadEvaEvent true, E2 + E1).
+#  1. Precision Strike's AlliedSupersonicBomber finishes its curve and dies by DEATH_FADED: new: UnitLost = 0; =1: UnitLost = 1.
+#  2. Enemy Shinobi sh kills Tanya ty (ShouldPlayTargetDeadEvaEvent = false on shuriken and sword): new: TanyaLost = 0; =1: TanyaLost = 1.
+#  3. Enemy Tsunami tank tt kills AlliedMiner mn (ShouldPlayTargetDeadEvaEvent = true): HarvesterLost = 1 (and UnitLost +1) both ways.
+#  4. An AlliedSupersonicBomber bm2 killed by DEATH_NORMAL (not DEATH_FADED): under new, UnitLost steps 1 -> 2 (not suppressed by template).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Japan
+0: anchor at 1520 1980
+0: spawn ty me AlliedCommandoTech1 near start -400 -200 facing 0
+0: spawn mn me AlliedMiner near start -400 -450 facing 0
+0: spawn sh enemy JapanInfiltrationInfantry near ty 70 0 facing 180
+0: spawn tt enemy JapanAntiVehicleVehicleTech1 near mn 90 0 facing 180
+0: everyone stance HOLD_FIRE
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_PrecisionStrike
+4: all stop
+5: sh stop
+6: tt stop
+10: ty health 10
+10: mn health 3
+15: spellbook ability RA3_SpecialPowerPrecisionStrike near start -100 0
+30: expect objects AlliedSupersonicBomber = 1
+260: expect objects AlliedSupersonicBomber = 0
+265: ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 0
+265: ifr4old GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
+270: sh attack ty
+330: expect ty dead
+330: sh stop
+335: ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked TanyaLost = 0
+335: ifr4old GGC_RA3_DEATH_EVA_OLD expect evaasked TanyaLost = 1
+340: tt attack mn
+400: expect mn dead
+400: tt stop
+405: expect evaasked HarvesterLost = 1
+405: ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
+410: spawn bm2 me AlliedSupersonicBomber near start -200 100 facing 0
+415: bm2 kill
+420: expect bm2 dead
+425: ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 2
+430: quit

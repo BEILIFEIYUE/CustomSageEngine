@@ -440,6 +440,10 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 			const Relationship r = source->getRelationship(victim);
 			if (r == ENEMIES && !(affects & WEAPON_AFFECTS_ENEMIES))
 				return TRUE;
+			// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16, 713950 -> 6F9410, E2) an ally (other than self, handled
+			// above) needs ALLIES in RadiusDamageAffects, so normal enemy-only weapons never get an attack cursor on friendlies
+			if (source != victim && r == ALLIES && !(affects & WEAPON_AFFECTS_ALLIES) && WeaponSet::ra3FriendWeaponTargetOn())
+				return TRUE;
 			if (r == ALLIES && (affects & WEAPON_DOESNT_AFFECT_SIMILAR) && source->getTemplate()->isEquivalentTo(victim->getTemplate()))
 				return TRUE;
 			if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isAirborneTarget())
@@ -480,6 +484,7 @@ Bool WeaponTemplate::ra3NuggetsAllow(const Object *victim, const Object *source,
 
 // (R11.2 (8)) the projectile going off
 const RA3ProjectileEnd *RA3ProjectileEnd::s_current = nullptr;
+const WeaponTemplate *RA3DamageWeaponScope::s_current = nullptr;
 
 // OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header
 Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
@@ -1453,6 +1458,7 @@ public:
 		else if (hit.pos)
 			hitAt = *hit.pos;
 		RA3BuildingDestruction::HitScope hitScope(&damageInfo, hitAt);
+		RA3DamageWeaponScope weaponScope(hit.weapon);
 		victim->attemptDamage(&damageInfo);
 		// OpenCNC (rules 4, E132 12-01, NBM-5; GGC_RA3_INFORM_TARGET_OLD) TrackIncomingWeaponFireBehavior's hit (74D930: that shooter's
 		// incoming record off) and TrackDamage's (768FF0: the damage kept; STAND-IN: a damage nugget's only, "instant" = not a
@@ -3526,6 +3532,7 @@ public:
 				damageInfo.in.m_sourceID = creditID;
 				damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
 				damageInfo.in.m_amount = m_amount * (hit.bonus ? hit.bonus->getField(WeaponBonus::DAMAGE) : 1.0f);
+				RA3DamageWeaponScope weaponScope(hit.weapon);
 				o->attemptDamage(&damageInfo);
 			}
 		});

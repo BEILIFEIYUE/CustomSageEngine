@@ -563,6 +563,7 @@ struct BinaryWeaponItem
 	bool hasRA3HitPercentage = false;
 	float ra3HitPercentageFraction = 1.0f;
 	bool ra3IgnoresContactPoints = false;
+	bool ra3PlayTargetDeadEva = true;
 	std::vector<std::pair<float, std::string> > scatterRadiusVsType;
 	uint32_t ra3FiringDurationMs = 0;
 	uint32_t delayBetweenShotsMinMs = 0;

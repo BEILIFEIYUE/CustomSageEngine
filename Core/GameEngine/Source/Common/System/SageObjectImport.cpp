@@ -2632,6 +2632,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		item.ra3HitPercentageFraction = t.getFloat("HitPercentage", 1.0f);
 	}
 	item.ra3IgnoresContactPoints = t.getBool("IgnoresContactPoints");
+	item.ra3PlayTargetDeadEva = t.getBool("ShouldPlayTargetDeadEvaEvent", true);
 	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
 	{
 		const TokenObject f = sv.object("Filter");
@@ -3920,6 +3921,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (round 25 D section 8 (b) step 1, E1: the template's +294, 747810) aimed at the victim's position, not a contact point
 	if (t.getBool("IgnoresContactPoints"))
 		s += "  RA3IgnoresContactPoints = Yes\n";
+	// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 / 496930 +0x147, E2) default true; false on the Shinobi's weapons
+	if (!t.getBool("ShouldPlayTargetDeadEvaEvent", true))
+		s += "  RA3PlayTargetDeadEva = No\n";
 	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
 	{
 		const TokenObject f = sv.object("Filter");

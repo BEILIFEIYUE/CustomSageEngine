@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 试玩和光标（E272 PLAYTEST_CURSOR，施工次序 8；R52C-10 / -12 / -16 / -17 / -18、R52B-6）：点选只测 W3DCollisionBox（幻影力场不再挡鼠标）、友军目标走武器 RadiusDamageAffects（工程师 IFV 对己方车辆出攻击光标并直接点修、对步兵/建筑/敌军出普通箭头）、单位损失语音按原版五道门（轰炸机飞完消失和忍者暗杀不误报）
+
+- 做了什么（规则 4，三个开关，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_PICK_COLBOX_OLD`：`RA3ModelDraw::pick` 只对模型里带 `W3DCollisionBox` 的子盒按对应骨骼世界姿态做射线盒相交（`9AE2C0 -> 9A3190 -> 9A2270 -> 939700`）；无 `W3DCollisionBox` 的模型（如幻影坦克力场 `EXCloakingField`、机场门与特效面片）永远不命中；多个命中按 `5E5E60 / 8EF5B0` 类别次序（己方怪兽/地雷/无人矿车 `0xC2` -> 己方 `0x82` -> 他人怪兽类 `0x42` -> 敌方 `0x0A` -> 其余可选，同类取最近）挑出，并撤掉旧包围盒时代的「单位优先于建筑」补丁。
+  2. `GGC_RA3_FRIEND_WEAPON_TARGET_OLD`：`WeaponSet::getAbleToAttackSpecificObject` 对玩家非强制攻击不再预先拦掉盟友目标，交由每把武器自己的 `RadiusDamageAffects`（`WeaponTemplate::ra3EffectsRefuse` 同步补齐「盟友但武器未写 `ALLIES` 则拒」，防止普通武器对友军出攻击光标）和效果块判定（`83AEE0 -> 79A620 -> 747260 -> 713950`）；`Weapon::estimateWeaponDamage` 在 RA3 效果块已放行（如 `AAGA_RepairWeapon` 的维修修改器块不看血量）时不再因满血治疗预估为 0 把满血友方车辆判成不可打；非强制玩家悬停/右键若所有武器都不收（如工程师 IFV 指己方步兵、建筑或敌军）按 `B107E0` 返回 `NOT_POSSIBLE`（普通箭头/移动），不再显示禁打光标。
+  3. `GGC_RA3_DEATH_EVA_OLD`：`WeaponTemplate` 双通道直绑导入 `ShouldPlayTargetDeadEvaEvent`（缺省真；忍者手里剑与刀为假），`Object::onDie` 在死亡模块跑完后按 `79ECB0` 五道门（杀手不是自己、非 `DEATH_FADED`、非 `CLONED`、有 `Drawable`、致死武器为空或 `ShouldPlayTargetDeadEvaEvent` 为真；无归属卖楼自杀保留 `DEATH_SUICIDED` 替身门）播报损失语音。
+- 证据：`9AE2C0 / 9A3190 / 5E5E60 / 8EF5B0 / B107E0 / 83AEE0 / 747260 / 713950 / 79ECB0`（E2 + E1）+ `test29-1-p40` 工程师 IFV 光标与描边录屏（E3）。
+- 文件：14 个源码文件 + 4 个场景/文档文件；存档不变；没有新的内存池类。
+- 场景：新增 `pick_colbox`、`friend_weapon_target`、`death_eva`（`d` / `o` 全部 0 失败，二进制直绑与 INI 导入 CRC 完全一致）；库内 `ifv`、`evaplayer`、`evaobj`、`eva_detected`、`miragefield`、`precision_flat` 在 `d` / `o` 两档全部 0 失败、CRC 一致。
+
 ### 红警 3 · 禁用到期和共享计时（E271 DISABLE_SHARED，施工次序 7；R52B-11 / -12 / -13 / -14）：12 类禁用在截止帧的物体更新前当帧解除；日本超武等共享倒计时从完工起算、全部来源不可用时停表、拆光后删表重造重算
 
 - 做了什么（规则 4，三个开关，不设 = 新做法，设 1 = 原样）：

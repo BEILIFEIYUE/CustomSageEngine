@@ -586,6 +586,8 @@ public:
 	Bool isRA3UseCenterForRangeCheck() const { return m_ra3UseCenterForRange; }
 	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): aimed at the victim's position (IgnoresContactPoints)
 	Bool isRA3IgnoresContactPoints() const { return m_ra3IgnoresContactPoints; }
+	/// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 +0x147, E2) ShouldPlayTargetDeadEvaEvent
+	Bool isRA3PlayTargetDeadEva() const { return m_ra3PlayTargetDeadEva; }
 	Bool isRA3ContactWeapon() const { return m_ra3ContactWeapon; }
 	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
 	static Bool ra3Round14On();
@@ -802,6 +804,7 @@ private:
 	Real m_ra3HitPercentage = 1.0f;
 	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): IgnoresContactPoints (isRA3IgnoresContactPoints)
 	Bool m_ra3IgnoresContactPoints = FALSE;
+	Bool m_ra3PlayTargetDeadEva = TRUE;	///< (E272, DEATH_EVA) ShouldPlayTargetDeadEvaEvent (RA3PlayTargetDeadEva)
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
 	/// RA3SelfProjectileUpdate flies it, RA3SpecialAbilityUpdate)
 	Bool m_ra3ProjectileSelf;

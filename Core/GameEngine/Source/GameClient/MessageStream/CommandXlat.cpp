@@ -2652,6 +2652,16 @@ GameMessage::Type CommandTranslator::ra3ScenarioMoveOrder( const Coord3D *pos, C
 	return t;
 }
 
+// OpenCNC (E272 12-18, the scenario tool): a right-click context order on draw/pos for the current selection
+GameMessage::Type CommandTranslator::ra3ScenarioContextOrder( Drawable *draw, const Coord3D *pos, CommandEvaluateType type )
+{
+	const Bool had = m_teamExists;
+	m_teamExists = true;
+	const GameMessage::Type t = evaluateContextCommand( draw, pos, type );
+	m_teamExists = had;
+	return t;
+}
+
 GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, Drawable *drawableInWay, const Coord3D *pos, CommandEvaluateType type )
 {
 	GameMessage::Type msgType = GameMessage::MSG_INVALID;

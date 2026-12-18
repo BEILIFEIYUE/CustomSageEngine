@@ -240,6 +240,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3PreAttackWeapon",	INI::parseAsciiString,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackWeaponName) },
 	{ "RA3HitPercentage",	INI::parsePercentToReal,	nullptr,	offsetof(WeaponTemplate, m_ra3HitPercentage) },
 	{ "RA3IgnoresContactPoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoresContactPoints) },
+	{ "RA3PlayTargetDeadEva",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3PlayTargetDeadEva) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
 	{ "RA3HitStoredTarget",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HitStoredTarget) },
 	{ "RA3ScaleRangeByAmmo",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScaleRangeByAmmo) },
@@ -2575,6 +2576,7 @@ void WeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID, co
 				}
 			}
 
+			RA3DamageWeaponScope weaponScope(this);
 			curVictim->attemptDamage(&damageInfo);
 			//DEBUG_ASSERTLOG(damageInfo.out.m_noEffect, ("WeaponTemplate::dealDamageInternal: dealt to %s %08lx: attempted %f, actual %f (%f)",
 			//	curVictim->getTemplate()->getName().str(),curVictim,
@@ -3421,6 +3423,7 @@ void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
 			weapon->m_ra3HitPercentage = SageBinaryBinder::percentToReal(item.ra3HitPercentageFraction);
 		if (item.ra3IgnoresContactPoints)
 			weapon->m_ra3IgnoresContactPoints = TRUE;
+		weapon->m_ra3PlayTargetDeadEva = item.ra3PlayTargetDeadEva ? TRUE : FALSE;
 		for (const auto &sv : item.scatterRadiusVsType)
 		{
 			const Real r = SageBinaryBinder::iniQuantizeNum(sv.first);
@@ -4927,7 +4930,14 @@ Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimO
 	WeaponBonus bonus;
 	computeBonus(sourceObj, 0, bonus);
 
-	return m_template->estimateWeaponTemplateDamage(sourceObj, victimObj, victimPos, bonus);
+	const Real est = m_template->estimateWeaponTemplateDamage(sourceObj, victimObj, victimPos, bonus);
+	// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-17, 747260 -> 79C150 / 79C670, E2 + test29-1-p40 E3) when the
+	// importer gave RA3Nuggets, ra3EffectsRefuse above has already asked every DamageNugget's estimate (> 0, 0 on full-health healing) and
+	// every non-damage attack nugget's filter (AttributeModifierNugget on AAGA_RepairWeapon accepts a full-health friendly vehicle): do
+	// not let the legacy template-level healing estimate 0 reject a target an attack nugget accepted
+	if (est <= 0.0f && victimObj != nullptr && m_template->hasRA3Nuggets() && WeaponSet::ra3FriendWeaponTargetOn())
+		return 1.0f;
+	return est;
 }
 
 //-------------------------------------------------------------------------------------------------

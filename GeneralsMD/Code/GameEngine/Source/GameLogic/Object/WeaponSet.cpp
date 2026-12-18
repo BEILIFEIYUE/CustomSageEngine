@@ -1209,6 +1209,14 @@ Bool WeaponSet::ra3ChoiceOld()
 	return old;
 }
 
+Bool WeaponSet::ra3FriendWeaponTargetOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FRIEND_WEAPON_TARGET_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim);
 
 //-------------------------------------------------------------------------------------------------
@@ -1753,6 +1761,7 @@ CanAttackResult WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType attac
 	// if none of the above is true, we can't attack. sorry!
 	//
 	Relationship r = source->getRelationship(victim);
+	const Bool ra3FriendTarget = ra3FriendWeaponTargetOn();
 	if (r != ENEMIES &&
 			!isForcedAttack(attackType) &&
 // GS			!victim->isKindOf( KINDOF_BRIDGE_TOWER ) && // Repairing bridges cut 12/12/02, so attacking is too
@@ -1760,7 +1769,10 @@ CanAttackResult WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType attac
 	{
 		//Only reject this if the command is from a player. If scripts or AI order attacks, they don't
 		//care about relationships (and fixes broken scripts).
-		if( commandSource == CMD_FROM_PLAYER && (!victim->testScriptStatusBit( OBJECT_STATUS_SCRIPT_TARGETABLE ) || r == ALLIES) )
+		// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16, 83AEE0 -> 79A620 -> 713950, E2 + test29-1-p40 E3) an ally is
+		// passed on to the weapons' own RadiusDamageAffects (ALLIES) and nugget tests instead of being rejected here
+		if( commandSource == CMD_FROM_PLAYER && !(ra3FriendTarget && r == ALLIES) &&
+				(!victim->testScriptStatusBit( OBJECT_STATUS_SCRIPT_TARGETABLE ) || r == ALLIES) )
 		{
 			//Unless the object has a map property that sets it to be targetable (and not allied), then give up.
 			return ATTACKRESULT_NOT_POSSIBLE;
@@ -1782,11 +1794,14 @@ CanAttackResult WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType attac
 		if (victimContain)
 		{
 			const Player* victimApparentController = victimContain->getApparentControllingPlayer(source->getControllingPlayer());
-			if (victimApparentController && source->getTeam()->getRelationship(victimApparentController->getDefaultTeam()) != ENEMIES)
+			const Relationship appRel = (victimApparentController && source->getTeam())
+				? source->getTeam()->getRelationship(victimApparentController->getDefaultTeam()) : r;
+			if (victimApparentController && appRel != ENEMIES)
 			{
 				//Only reject this if the command is from a player. If scripts or AI order attacks, they don't
 				//care about relationships (and fixes broken scripts).
-				if( commandSource == CMD_FROM_PLAYER && (!victim->testScriptStatusBit( OBJECT_STATUS_SCRIPT_TARGETABLE ) || r == ALLIES) )
+				if( commandSource == CMD_FROM_PLAYER && !(ra3FriendTarget && appRel == ALLIES) &&
+						(!victim->testScriptStatusBit( OBJECT_STATUS_SCRIPT_TARGETABLE ) || r == ALLIES) )
 				{
 					//Unless the object has a map property that sets it to be targetable (and not allied), then give up.
 					return ATTACKRESULT_NOT_POSSIBLE;
@@ -1796,7 +1811,12 @@ CanAttackResult WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType attac
 	}
 
 	//Check if the shot itself is valid!
-	return getAbleToUseWeaponAgainstTarget( attackType, source, victim, victim->getPosition(), commandSource, specificSlot );
+	CanAttackResult shotRes = getAbleToUseWeaponAgainstTarget( attackType, source, victim, victim->getPosition(), commandSource, specificSlot );
+	// (E272, FRIEND_WEAPON_TARGET: R52-79 = R52C-18, B107E0 line 160 E2 + test29-1-p40 E3) outside force-attack mode, a player hover/click
+	// that no weapon accepts falls back to the plain arrow / move handler (NOT_POSSIBLE), never the cant-attack cursor (INVALID_SHOT)
+	if (ra3FriendTarget && commandSource == CMD_FROM_PLAYER && !isForcedAttack(attackType) && shotRes == ATTACKRESULT_INVALID_SHOT)
+		return ATTACKRESULT_NOT_POSSIBLE;
+	return shotRes;
 }
 
 //-------------------------------------------------------------------------------------------------

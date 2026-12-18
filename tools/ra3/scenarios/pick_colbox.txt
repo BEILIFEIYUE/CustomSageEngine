@@ -1,0 +1,21 @@
+# pick_colbox (rules 4, E272 12-18, the fifth cycle's no. 8 PICK_COLBOX; GGC_RA3_PICK_COLBOX_OLD; R52-34 = R52C-10 / -12, pkt52:
+# 9AE2C0 -> 9A3190 -> 9A2270 -> 939700 tests only W3DCollisionBox sub-objects bound to their BoneIndex; models with no W3DCollisionBox
+# such as the Mirage tank's EXCloakingField never hit; 5E5E60 picks by class 0xC2 -> 0x82 -> 0x42 -> 0x0A -> rest, E2).
+# Mirage tank mt toggles its cloaking field on, with a friendly Peacekeeper pk standing 80 away inside the field dome:
+#  - ray on open ground 60 east of mt inside the dome: new: hits nothing (none); =1: hits mt's huge dome box.
+#  - ray on pk inside the dome: new: hits pk; =1: hits mt's dome box when its top is higher than pk.
+#  - ray directly on mt's hull: hits mt both ways (AUAntiVehicleVehicleTech3_SKN has 1 W3DCollisionBox).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn mt me AlliedAntiVehicleVehicleTech3 near start -400 0 facing 0
+0: spawn pk me AlliedAntiInfantryInfantry near mt 80 0 facing 0
+0: everyone stance HOLD_FIRE
+3: all stop
+10: mt ability RA3_SpecialPower_ToggleMirageField
+25: expect mt uipick near mt 0 0 mt
+25: ifr4new GGC_RA3_PICK_COLBOX_OLD expect mt uipick near mt 60 0 none
+25: ifr4old GGC_RA3_PICK_COLBOX_OLD expect mt uipick near mt 60 0 mt
+25: ifr4new GGC_RA3_PICK_COLBOX_OLD expect mt uipick near pk 0 0 pk
+30: quit

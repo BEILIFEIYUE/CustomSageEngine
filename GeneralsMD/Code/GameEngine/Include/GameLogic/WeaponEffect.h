@@ -397,3 +397,16 @@ private:
 	mutable const WeaponTemplate *m_warhead = nullptr;
 	mutable std::vector<const class UpgradeTemplate *> m_upgrades;
 };
+
+/// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 record +0x10 -> +0x147 ShouldPlayTargetDeadEvaEvent, E2) the weapon
+/// template dealing the current attemptDamage call, so Object::onDie can suppress "Unit lost" for weapons with RA3PlayTargetDeadEva = No
+class RA3DamageWeaponScope
+{
+public:
+	explicit RA3DamageWeaponScope(const class WeaponTemplate *w) : m_prev(s_current) { s_current = w; }
+	~RA3DamageWeaponScope() { s_current = m_prev; }
+	static const class WeaponTemplate *current() { return s_current; }
+private:
+	const class WeaponTemplate *m_prev;
+	static const class WeaponTemplate *s_current;
+};
