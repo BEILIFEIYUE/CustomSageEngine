@@ -5880,6 +5880,23 @@ static void ra3SeaStepLines(std::string &s, const TokenObject &t)
 	s += "  RA3SeaMinZ = " + rawNum(t.getFloat("AbsoluteMinHeightWorldSpace", -1000.0f)) + "\n";
 }
 
+/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_BOUNCE; R52A-9: MovementSpecialPower's CollisionBounceHeight /
+/// CollisionBounceDistance / CollisionBounceSpeedScalar, the XSD's 20 / 50 / 0.5, E2) written when the data has them (the Shogun
+/// battleship's; the King Oni has none: the module's defaults), for RA3MovementAbilityUpdate's back-off at its 4th contact (read under
+/// rules 4 only). Red Alert 3, Uprising. Not inlined (Importer::object's stack)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3MovementBounceLines(std::string &s, const TokenObject &m)
+{
+	if (m.has("CollisionBounceHeight"))
+		s += "    CollisionBounceHeight = " + rawNum(m.getFloat("CollisionBounceHeight", 20.0f)) + "\n";
+	if (m.has("CollisionBounceDistance"))
+		s += "    CollisionBounceDistance = " + rawNum(m.getFloat("CollisionBounceDistance", 50.0f)) + "\n";
+	if (m.has("CollisionBounceSpeedScalar"))
+		s += "    CollisionBounceSpeedScalar = " + rawNum(m.getFloat("CollisionBounceSpeedScalar", 0.5f)) + "\n";
+}
+
 // LocomotorTemplate is an "Xml"-group type (plain structure), read by field name (the game's compiled layout)
 std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, bool squad)
 {
@@ -10822,6 +10839,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 							if (e->value == ls && ls >= 0 && strcmp(e->name, "INVALID") != 0)
 								behaviors += std::string("    LocomotorSet = SET_") + e->name + "\n";
 					}
+					ra3MovementBounceLines(behaviors, m);	// OpenCNC (rules 4, E269 12-16, RAM_BOUNCE: R52A-9)
 					behaviors += "  End\n";
 				}
 			}
@@ -17944,6 +17962,9 @@ static bool tryConvertRA3CombatAbilitySpec(BinaryModuleSpec &ms, const std::vect
 		else if (k == "Duration") { sp->hasDuration = true; sp->durationMs = parseU32Ms(toks[2]); }
 		else if (k == "BusyDurationOnExit") { sp->hasBusyOnExit = true; sp->busyOnExitMs = parseU32Ms(toks[2]); }
 		else if (k == "LocomotorSet") sp->locomotorSet = toks[2];
+		else if (k == "CollisionBounceHeight") { sp->hasCollisionBounceHeight = true; sp->collisionBounceHeight = (float)atof(toks[2].c_str()); }
+		else if (k == "CollisionBounceDistance") { sp->hasCollisionBounceDistance = true; sp->collisionBounceDistance = (float)atof(toks[2].c_str()); }
+		else if (k == "CollisionBounceSpeedScalar") { sp->hasCollisionBounceSpeedScalar = true; sp->collisionBounceSpeedScalar = (float)atof(toks[2].c_str()); }
 		else if (k == "ParentStatus") appendVec(toks, sp->parentStatus);
 		else if (k == "AttachedStatus") appendVec(toks, sp->attachedStatus);
 		else if (k == "AttachedConditions") appendVec(toks, sp->attachedConditions);

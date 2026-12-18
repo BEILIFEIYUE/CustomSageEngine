@@ -1,0 +1,33 @@
+# ram_bounce (rules 4, E269 12-16, the fifth cycle's no. 5: GGC_RA3_RAM_BOUNCE_OLD; diag/e269/dl/s_e269.py; r52_result_A 2 (3) = R52A-9,
+# 7C8A46-7C8B50, E2: at its 4th contact the ram is thrown back CollisionBounceDistance (the XSD's 50; the King Oni writes none) along
+# its facing, apex CollisionBounceHeight (20), 20 a frame (about 3 frames), then the idle order and the end). ram_move_object's set-up.
+#  new: at the 4th contact (T_C4) the King Oni leaves the ground and lands about 50 back from where it was (forecast: 11 .. 25 from t0
+#  at the contact, so 61 .. 75 after), idle there, the charge over.
+#  GGC_RA3_RAM_BOUNCE_OLD=1 (the other switches new): it stops where the 4th contact found it (the HEAD's end).
+# The process (rule 11-3): [ra3ability] "the 4th contact's back-off (757840): from ... to ..., apex 20.0, speed 20.0"; ko's z by the
+# frame (the reports: above 210 for the flight's frames, 210 again after); ko's distance from t0 by the frame.
+# NOT COVERED (E0, the recording R-E244-1): whether the four contacts are four frames running; how far the original's goes in.
+# PLACEHOLDERS (the calibration fills them): T_C4 the 4th contact's frame, T_AIR = T_C4 + 1, T_LAND the landing's frame + 1.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (flat, z 210); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: spawn ko me JapanAntiVehicleVehicleTech3 at 1100 2280 facing 0
+0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1260 2280 facing 180
+0: everyone stance HOLD_FIRE
+2: t0 stop
+3: measure t0
+every 1: within 10 60 report ko t0
+10: ko ability RA3_SpecialPower_TriggerRushAttack t0
+12: expect ko status SPECIALABILITY_ACTIVE
+38: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko nostatus SPECIALABILITY_ACTIVE
+39: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_BOUNCE_OLD expect ko z > 212
+40: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_BOUNCE_OLD expect ko z < 211
+40: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_BOUNCE_OLD expect ko distance t0 > 55
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_BOUNCE_OLD expect ko distance t0 > 55
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_BOUNCE_OLD expect ko distance t0 < 80
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_BOUNCE_OLD expect ko still
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_RAM_BOUNCE_OLD expect ko distance t0 < 36
+60: expect ko nostatus SPECIALABILITY_ACTIVE
+60: expect ko alive
+60: expect t0 alive
+61: quit

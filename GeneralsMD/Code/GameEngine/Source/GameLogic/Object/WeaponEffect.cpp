@@ -481,6 +481,28 @@ Bool WeaponTemplate::ra3NuggetsAllow(const Object *victim, const Object *source,
 // (R11.2 (8)) the projectile going off
 const RA3ProjectileEnd *RA3ProjectileEnd::s_current = nullptr;
 
+// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header
+Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
+{
+	if (victim == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PART_VICTIM_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	return victim->isKindOf(KINDOF_BRIDGE) || victim->isKindOf(KINDOF_BRIDGE_SEGMENT) || victim->isKindOf(KINDOF_BRIDGE_ENDCAP)
+		|| victim->isKindOf(KINDOF_BRIDGE_GATEHOUSE);
+}
+
+// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE): see the header
+ObjectID RA3StraightShot::s_target = INVALID_ID;
+Bool RA3StraightShot::gateOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_TARGET_GATE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 namespace
 {
 
@@ -2888,6 +2910,17 @@ public:
 			const WeaponObjectFilter *storedFilter = m_weapon->getRA3HitStoredFilter();
 			if (stored && m_weapon->isRA3HitStoredTarget() &&
 			    (!storedFilter || !storedFilter->isSet() || storedFilter->matches(stored, TheGameLogic->findObjectByID(hit.sourceID))))
+			{
+				inner.victimID = stored->getID();
+				inner.pos = stored->getPosition();
+			}
+			// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -2, r52_result_A 1: 7ABC50 / 7B0420 write
+			// the projectile's victim into the request's +0x1C when it passes 7192F0 (a bridge's part), 75A5D0 then moves the request
+			// to the victim's place and 7BE800 hits it with no distance or shape test, E2; E251-D9: ours blasted where the shell was
+			// with a radius of 1 and reached no part) the stored target a bridge's part of a shot counted direct (m_direct: fired at
+			// it; scattered or missed too, Weapon.cpp): the warhead on it, at its place. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: where the
+			// projectile is, as before
+			else if (stored && end->m_direct && RA3ProjectileEnd::ra3BridgePartDirect(stored))
 			{
 				inner.victimID = stored->getID();
 				inner.pos = stored->getPosition();

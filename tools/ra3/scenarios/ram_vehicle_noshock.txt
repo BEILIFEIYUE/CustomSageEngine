@@ -1,0 +1,54 @@
+# ram_vehicle_noshock (rules 4, E269 12-16, the fifth cycle's no. 5: GGC_RA3_SHOCK_TARGET_GATE_OLD; diag/e269/dl/s_e269.py;
+# r52_result_TC 2 = R52TC-4: 714170 asks each effect of the straight shot whether it takes the direct target (7141CC) and skips the
+# whole effect when it does not, E2; t52d 1330 / 1629 / 1857: the King Oni's ram at a Hammer, an Apocalypse and another vehicle ran
+# 790D80 and never 7BEEF0, E3). The rush weapon's data (Weapon.xml, E2): DamageNugget 50 radius 75 INFANTRY only, DamageNugget 500
+# radius 5, MetaImpact 89 radius 75 arc 180 INFANTRY only.
+# Part A: the King Oni ko charges an Apocalypse t0 160 east; i2 beside the Apocalypse's near side (ram_collide's i2: about 60 from it,
+# inside 75 of the King Oni where it meets it), i3 the same on the other side.
+#  new: t0 hurt by the 500; i2 / i3 neither thrown nor hurt (the two INFANTRY-only nuggets refuse the vehicle: not run).
+#  GGC_RA3_SHOCK_TARGET_GATE_OLD=1 (the other switches new): THE PLAN'S "first show that ours throws": i2 / i3 thrown and hurt by the 50
+#  (the calibration decides for each: the two circles of SHOCK_QUERY, the 180 arc).
+# Part B (the same game, 550 south, after part A): the King Oni kb charges a conscript c0 150 east, c1 20 beside it: both ways alike:
+#  c0 dead (the 500), c1 thrown (the direct target is infantry: every effect runs; t50e K, E3).
+# The process (rule 11-3): GGC_RA3_EFFECTS=1's "[ra3effects] ... its Shock effect refuses the straight shot's target N: not run
+# (714170)" and the same for its first Damage effect in part A, none in part B; [ra3ability] the first contact's frame.
+# PLACEHOLDERS: none of frame (the checks are late enough); the values of the =1 lines are the calibration's (EXPECT_I2, EXPECT_I3:
+# "> 1" or "= 0" as measured; if both measure "moved = 0" the infantry stand outside ours and must be moved nearer first).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (flat, z 210; part B at y 1730, shock_arc's infantry ground: NOT CHECKED flat as far
+# as x 1250: the calibration's reports show it); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: spawn ko me JapanAntiVehicleVehicleTech3 at 1100 2280 facing 0
+0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1260 2280 facing 180
+0: spawn i2 enemy SovietAntiInfantryInfantry at 1235 2335 facing 0
+0: spawn i3 enemy SovietAntiInfantryInfantry at 1235 2225 facing 0
+0: spawn kb me JapanAntiVehicleVehicleTech3 at 1100 1730 facing 0
+0: spawn c0 enemy SovietAntiInfantryInfantry at 1250 1730 facing 0
+0: spawn c1 enemy SovietAntiInfantryInfantry at 1250 1750 facing 0
+0: everyone stance HOLD_FIRE
+2: t0 stop
+2: i2 stop
+2: i3 stop
+2: c0 stop
+2: c1 stop
+3: measure t0
+3: measure i2
+3: measure i3
+3: measure c1
+every 1: within 10 40 report ko t0 i2 i3
+10: ko ability RA3_SpecialPower_TriggerRushAttack t0
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect t0 healthpct < 100
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_SHOCK_TARGET_GATE_OLD expect i2 moved = 0
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_SHOCK_TARGET_GATE_OLD expect i3 moved = 0
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_SHOCK_TARGET_GATE_OLD expect i2 healthpct = 100
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_SHOCK_TARGET_GATE_OLD expect i3 healthpct = 100
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_SHOCK_TARGET_GATE_OLD expect i2 moved > 1
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_SHOCK_TARGET_GATE_OLD expect i3 moved > 1
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_SHOCK_TARGET_GATE_OLD expect i2 healthpct < 100
+60: expect i2 alive
+60: expect i3 alive
+every 1: within 70 100 report kb c0 c1
+70: kb ability RA3_SpecialPower_TriggerRushAttack c0
+120: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect c0 dead
+120: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect c1 moved > 1
+121: quit

@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 鬼王冲撞和桥段（E269 RAM_BRIDGE，施工次序 5；R52A-1 / -4 / -5 / -7 / -8 / -9 / -10、R52TC-4）：冲撞移到目标物体并每帧自测接触对、第 4 次接触弹开、撞车不掀旁边步兵、炮弹打桥段直接算命中
+
+- 做了什么（规则 4，五个开关，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_RAM_MOVE_OBJECT_OLD`：冲撞对非建筑存活单位改为下`aiMoveToObject`并把目标设为忽略障碍（`7C8380 -> 73B320 + 71B320`），寻路终点不再被挪开；时间到或目标死亡结束时不下停止命令（`7C8870 / 7B58F0`）。目标是建筑时仍照旧移到位置（`717190` 抽接触点暂做替身）。
+  2. `GGC_RA3_RAM_BOUNCE_OLD`：第 4 次接触结束前沿朝向反方向弹开（`CollisionBounceDistance` 缺省 50、`CollisionBounceHeight` 20、`CollisionBounceSpeedScalar` 0.5 夹到 20/帧，`7C8A46-7C8B50 -> 691120 -> 757840`），同步支持纯字段二进制直绑（`SageBinaryBinder`）与 INI 导入对拍。
+  3. `GGC_RA3_BRIDGE_PART_VICTIM_OLD`：弹体结束时若原目标是桥的四类部件（`7192F0`），弹头直接把该部件作为直接受害者并挪到部件位置结算（`7ABDAD / 7B0809 -> 75A5D0`）；朝桥部件开火即使散布或未命中也计为直射（`75A7B2`）。
+  4. `GGC_RA3_SHOCK_TARGET_GATE_OLD`：冲撞第 1 次接触直射时（`714170 / 7141CC`），武器里过滤器拒收该直射目标的效果整个跳过，鬼王撞车辆时旁边步兵既不被掀翻也不吃步兵专属的 50 点伤害。
+  5. `GGC_RA3_RAM_CONTACT_PAIR_OLD`：分区接触表处理完后，上膛的冲撞每帧自测与目标的接触对（`isColliding` 或 `RA3Push::contactBound`），且每对每帧只计一次接触（`9980E0`）。
+- 证据：`7C8380 / 73B320 / 71B320 / 7C8A46 / 9980E0 / 7192F0 / 7ABDAD / 7B0809 / 75A7B2 / 714170`（E2）+ `t52e` 首次接触距离、`t52d` 撞车不出冲击波（E3）。
+- 文件：11 个源码文件 + 7 个场景/文档文件；存档不变；没有新的内存池类。
+- 场景：新增 `ram_move_object`、`ram_bounce`、`ram_timeout`、`ram_vehicle_noshock`、`bridge_part_victim`（`d` / `o` 均全绿，直绑与 INI 导入 CRC 完全一致）；库内恢复 `ram_collide` 四条 `PENDING E258-D10` 断言，`straight_line_bridge` 留红 5 行全部转绿（第 27 行按 `GGC_RA3_TEMP_AIM_BASE_OLD` 补齐 +1 帧拆行）。
+
 ### 红警 3 · 目标和前摇（E268 TARGET_PREFIRE，施工次序 4；R52TB-14 / -15 / -28、R52A-27 / -28）：前摇中途挨命令，目标当帧找不回就作废、找得回照打；技能放完对敌人接着打；收起来的武器照常走状态
 
 - 做了什么（规则 4，三个开关，不设 = 新做法，设 1 = 原样）：

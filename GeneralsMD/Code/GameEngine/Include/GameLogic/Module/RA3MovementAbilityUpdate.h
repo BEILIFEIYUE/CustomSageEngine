@@ -56,6 +56,12 @@ public:
 	ModelConditionFlags m_conditions;
 	std::vector<AsciiString> m_statuses;
 	Int m_locomotorSet = -1;            ///< LocomotorSetType, -1 none
+	/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_BOUNCE; R52A-9, the module data's +0x1DC / +0x1E0 / +0x1E4 with the XSD's
+	/// defaults, E2) CollisionBounceHeight / CollisionBounceDistance / CollisionBounceSpeedScalar: the back-off at the ram's 4th contact
+	/// (the King Oni writes none: 20 / 50 / 0.5; the Shogun battleship's: 0 / 25). Read under rules 4 only
+	Real m_ra3BounceHeight = 20.0f;
+	Real m_ra3BounceDistance = 50.0f;
+	Real m_ra3BounceSpeedScalar = 0.5f;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -91,6 +97,17 @@ public:
 	static void ra3OnContact(Object *obj, Object *other);
 	/// (E258, RAM_COLLIDE_FIRE) a Red Alert 3 game of rules 4, GGC_RA3_RAM_COLLIDE_FIRE_OLD not 1
 	static Bool ra3RamCollideFireOn();
+	/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5 "the King Oni's ram and the bridge parts") its switches, each a Red Alert 3
+	/// game of rules 4 and its GGC_RA3_*_OLD not 1: GGC_RA3_RAM_MOVE_OBJECT_OLD (the move to the object, the object ignored; the ends
+	/// without an idle order), GGC_RA3_RAM_BOUNCE_OLD (the back-off at the 4th contact), GGC_RA3_RAM_CONTACT_PAIR_OLD (its own pair
+	/// tested each frame, one contact a pair a frame)
+	static Bool ra3RamMoveObjectOn();
+	static Bool ra3RamBounceOn();
+	static Bool ra3RamContactPairOn();
+	/// (E269, RAM_CONTACT_PAIR; R52A-7: 9980E0 tests each pair once a frame, 6FBE70(other, 2), E2 + E3 t52e's 44.8 / 43.7 / 36.5; D0 3-B: our
+	/// partition's cells bring the pair in late or never) after the partition's contacts (PartitionManager::update): each armed ram whose
+	/// target was not reported this frame tests its own pair (ra3PairMeets) and takes the contact. Nothing while no ram is armed
+	static void ra3SweepRams();
 
 private:
 	enum State { STATE_IDLE, STATE_MOVING, STATE_BUSY };
@@ -110,4 +127,12 @@ private:
 	Bool m_ra3Counted = FALSE;	///< (rules 4, E258 12-14, RAM_COLLIDE_FIRE) armed for contacts (saved, version 2)
 	Bool m_ra3Fire = FALSE;	///< (E258) its one shot still to come (the module's +0x7E)
 	Int m_ra3Hits = 0;	///< (E258) its contacts with its target so far (the module's +0x80)
+	// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5)
+	Bool ra3MovesToObject() const;	///< (RAM_MOVE_OBJECT) armed, the new way, its target a living unit (not a STRUCTURE: STAND-IN, the HEAD's)
+	void ra3Bounce();	///< (RAM_BOUNCE) 7C8A46-7C8B50: thrown back before the 4th contact's idle order and end
+	Bool ra3PairMeets(Object *target);	///< (RAM_CONTACT_PAIR) its shape and its target's meet, or the contact bound holds
+	UnsignedInt m_ra3ContactFrame = 0;	///< (RAM_CONTACT_PAIR) the frame of its last contact taken (a frame's own: not saved)
+	Bool m_ra3EndNoIdle = FALSE;	///< (RAM_MOVE_OBJECT) set by update just before endMovement: this end gives no idle order (not saved)
+	ObjectID m_ra3ArmedID = INVALID_ID;	///< (RAM_CONTACT_PAIR) its object's ID in s_ra3RamIDs while armed (made again by ra3Arm at a load)
+	static std::vector<ObjectID> s_ra3RamIDs;	///< (RAM_CONTACT_PAIR) the armed rams' objects, by ID (ra3SweepRams)
 };

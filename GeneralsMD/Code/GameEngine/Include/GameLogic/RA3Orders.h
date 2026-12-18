@@ -91,6 +91,9 @@ void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
 /// command's source (AI+0x50), setState(96). FALSE: not there (no SageMachine, no native 96): nothing done
 Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID, Object *goal, CommandSourceType cmdSource);
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
+/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_MOVE_OBJECT; R52A-5: 71B320 command 1 with a target object, source 2) a
+/// module's move to an object (the ram's; its caller makes the object the AI's ignored one first): AICommandInterface::aiMoveToObject
+void aiMoveToObject(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource);
 /// (rules 4, e21_amove) a unit's ability (ORIGIN_ABILITY) sending it into its range: aiMoveToPosition with givingAbilityApproach
 void aiAbilityApproach(AIUpdateInterface *ai, const Coord3D *pos, CommandSourceType cmdSource);
 /// (rules 4, E218-SPOT 12-08, SPOT124) aiAbilityApproach to its approach spot, with givingAbilitySpot

@@ -2906,6 +2906,9 @@ void PartitionManager::update()
 		if (perfContactsStart != 0)
 			PerfStats::addSub(PerfStats::SUB_CONTACTS, perfCollideStart - perfContactsStart);
 		ctList.processContactList();
+		// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_CONTACT_PAIR; R52A-7, D0_result 3-B) the armed rams' own pairs the
+		// cells did not bring into the list (nothing while no ram is armed, or with GGC_RA3_RAM_CONTACT_PAIR_OLD=1)
+		RA3MovementAbilityUpdate::ra3SweepRams();
 		if (perfCollideStart != 0)
 			PerfStats::addSub(PerfStats::SUB_COLLIDE, PerfStats::now() - perfCollideStart);
 #ifdef INTENSE_DEBUG

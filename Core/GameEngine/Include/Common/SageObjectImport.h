@@ -2299,6 +2299,12 @@ struct BinaryRA3CombatAbilitySpec
 	bool hasBusyOnExit = false;
 	uint32_t busyOnExitMs = 0;
 	std::string locomotorSet;
+	bool hasCollisionBounceHeight = false;
+	float collisionBounceHeight = 20.0f;
+	bool hasCollisionBounceDistance = false;
+	float collisionBounceDistance = 50.0f;
+	bool hasCollisionBounceSpeedScalar = false;
+	float collisionBounceSpeedScalar = 0.5f;
 
 	// AttachUpdate
 	std::vector<std::string> parentStatus;

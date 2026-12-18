@@ -1,0 +1,42 @@
+# ram_move_object (rules 4, E269 12-16, the fifth cycle's no. 5: GGC_RA3_RAM_MOVE_OBJECT_OLD, GGC_RA3_RAM_CONTACT_PAIR_OLD;
+# diag/e269/dl/s_e269.py; r52_result_A 2 = R52A-5 / -7 / -8 / -10: the King Oni's charge is a move to the object with the object the
+# AI's ignored one (7C8380 mode 2 -> 73B320, 71B320; 6114D0 keeps the target's own place), the pair tested each frame (9980E0), E2 +
+# t52e's first contacts at 44.8 / 43.7 / 36.5, E3). ram_collide's ground: the King Oni ko charges an Apocalypse t0 160 east (heavy:
+# not crushed; BOX 25 x 18 facing it, the King Oni a CYLINDER of 20: the shapes meet from 45).
+#  new: ordered to the object; the first contact while the swept shapes meet (the calibration's T_C1, forecast t 20 .. 22, between 36
+#  and 48 from t0), the shot then (t0 hurt), three more contacts a frame each, the charge over at the 4th (T_C4 = T_C1 + 3); it gets
+#  nearer than the HEAD's 39 before that; t0 not pushed.
+#  GGC_RA3_RAM_MOVE_OBJECT_OLD=1 alone: the HEAD's move to the place stops 39 short (D0_result 3-A), but the pair is still tested: the
+#  shapes meet there (45 > 39), so the shot and the four contacts come where it stands.
+#  GGC_RA3_RAM_MOVE_OBJECT_OLD=1 GGC_RA3_RAM_CONTACT_PAIR_OLD=1 (the HEAD's): 39 short, no contact, no shot (E258-D10).
+# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "the ram moves to the object ... ignored (7C8380 mode 2)", "its own pair
+# with ... meets at D" (D the first contact's distance: must lie in 36 .. 48), "contact 1..4 with its target", by the frame.
+# PLACEHOLDERS (the calibration fills them): T_C1 the first contact's frame, T_C3 = T_C1 + 2.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (shock_arc's K ground: flat, z 210); without graphics: -headless
+# -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: spawn ko me JapanAntiVehicleVehicleTech3 at 1100 2280 facing 0
+0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1260 2280 facing 180
+0: everyone stance HOLD_FIRE
+2: t0 stop
+3: measure t0
+every 1: within 10 60 report ko t0
+10: ko ability RA3_SpecialPower_TriggerRushAttack t0
+12: expect ko status SPECIALABILITY_ACTIVE
+12: expect t0 healthpct = 100
+35: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_CONTACT_PAIR_OLD expect t0 healthpct < 100
+35: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_CONTACT_PAIR_OLD expect ko distance t0 > 36
+35: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_CONTACT_PAIR_OLD expect ko distance t0 < 48
+37: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko distance t0 < 36
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko nostatus SPECIALABILITY_ACTIVE
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect t0 healthpct < 100
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect t0 moved = 0
+# the HEAD's move with the pair still tested: the contacts where it stands, 39 short
+60: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4old GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_RAM_CONTACT_PAIR_OLD expect t0 healthpct < 100
+# the HEAD's: 39 short, no contact (E258-D10)
+60: ifr4old GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_RAM_CONTACT_PAIR_OLD expect t0 healthpct = 100
+60: ifr4old GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_RAM_CONTACT_PAIR_OLD ifr4old GGC_RA3_RAM_BOUNCE_OLD expect ko distance t0 > 38
+80: expect ko nostatus SPECIALABILITY_ACTIVE
+80: expect t0 alive
+81: quit

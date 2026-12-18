@@ -33,12 +33,14 @@ every 1: within 10 75 report ko t0 i2
 every 10: report ko t0 i1 i2
 10: ko ability RA3_SpecialPower_TriggerRushAttack t0
 12: expect ko status SPECIALABILITY_ACTIVE
-# PENDING E258-D10: T_END: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD expect ko nostatus SPECIALABILITY_ACTIVE
-# PENDING E258-D10: 80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD expect t0 healthpct < 100
+38: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko nostatus SPECIALABILITY_ACTIVE
+80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect t0 healthpct < 100
 80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect t0 healthpct = 100
-# PENDING E258-D10: 80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i2 moved > 1
+80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_SHOCK_TARGET_GATE_OLD expect i2 moved > 1
+80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_SHOCK_TARGET_GATE_OLD expect i2 moved = 0
 80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i2 moved = 0
-# PENDING E258-D10: 80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i1 healthpct < 100
+80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_SHOCK_TARGET_GATE_OLD expect i1 healthpct < 100
+80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_SHOCK_TARGET_GATE_OLD expect i1 healthpct = 100
 80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i1 healthpct = 100
 80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect i1 moved = 0
 80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i1 moved = 0

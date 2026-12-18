@@ -3090,6 +3090,9 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		for (const std::string &s : src.statuses) d->m_statuses.push_back(AsciiString(s.c_str()));
 		if (!src.locomotorSet.empty())
 			d->m_locomotorSet = indexInList(src.locomotorSet.c_str(), kBinderLocomotorSetNames);
+		if (src.hasCollisionBounceHeight) d->m_ra3BounceHeight = src.collisionBounceHeight;
+		if (src.hasCollisionBounceDistance) d->m_ra3BounceDistance = src.collisionBounceDistance;
+		if (src.hasCollisionBounceSpeedScalar) d->m_ra3BounceSpeedScalar = src.collisionBounceSpeedScalar;
 		break;
 	}
 	case Sage::BinaryRA3CombatAbilitySpec::RCA_ATTACH:

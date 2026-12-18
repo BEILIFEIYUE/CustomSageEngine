@@ -833,6 +833,22 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 					m_name.str(), m_effects[i]->getTypeName());
 			continue;
 		}
+		// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE; R52TC-4, 714170 / 7141CC, E3 + E2) a straight shot at
+		// an object (RA3StraightShot: the ram's first contact): an effect that refuses the direct target is not run at all, so the
+		// King Oni ramming a vehicle throws no infantry beside it (its MetaImpact takes INFANTRY alone) and its INFANTRY-only
+		// DamageNugget hurts none. GGC_RA3_SHOCK_TARGET_GATE_OLD=1: run, as before
+		if (hit.depth == 0 && hit.victimID != INVALID_ID && RA3StraightShot::target() == hit.victimID && RA3StraightShot::gateOn())
+		{
+			const Object *ra3Direct = TheGameLogic->findObjectByID(hit.victimID);
+			if (ra3Direct != nullptr
+				&& m_effects[i]->sayAbout(ra3Direct, TheGameLogic->findObjectByID(hit.sourceID), 0) == WeaponEffect::SAY_REFUSES)
+			{
+				if (logEffects)
+					fprintf(stderr, "[ra3effects] frame %u %s: its %s effect refuses the straight shot's target %u: not run (714170)\n",
+						TheGameLogic->getFrame(), m_name.str(), m_effects[i]->getTypeName(), (unsigned)hit.victimID);
+				continue;
+			}
+		}
 		WeaponEffect::ra3FixNote(m_effects[i]);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) (read only while a delayed run hands on its victims)
 		m_effects[i]->apply(hit);
 	}
@@ -2117,7 +2133,10 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
 			// (rules 4, round 24 D 24.10 (d), E1: only the original's request at an object carries its victim, +28) fired
 			// at an object and not scattered: its end may count the stored target as a direct hit (splashSpares)
-			pui->setRA3DirectShot(victimObj != nullptr && !(scatterRadius > 0.0f || ra3Missed));
+			// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-4, 75A7B2-75A7D9, E2: a scattered or missed
+			// request drops its victim, but not a bridge's part; the original's oddity, r52_result_A 17 no. 2: kept) fired at a bridge's
+			// part: direct whatever its scatter. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: as before
+			pui->setRA3DirectShot(victimObj != nullptr && (!(scatterRadius > 0.0f || ra3Missed) || RA3ProjectileEnd::ra3BridgePartDirect(victimObj)));
 		}
 		else
 		{

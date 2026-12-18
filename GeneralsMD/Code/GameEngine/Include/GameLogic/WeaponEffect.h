@@ -216,6 +216,11 @@ public:
 	~RA3ProjectileEnd() { s_current = m_outer; }
 	/// the one going off (the innermost), or nullptr
 	static const RA3ProjectileEnd *current() { return s_current; }
+	/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -4: 7192F0 = the template's KindOf one of 23
+	/// BRIDGE, 219 BRIDGE_SEGMENT, 256 BRIDGE_ENDCAP, 257 BRIDGE_GATEHOUSE, E2) victim is a bridge's part and the switch's new way holds
+	/// (a Red Alert 3 game of rules 4, GGC_RA3_BRIDGE_PART_VICTIM_OLD not 1): the projectile's end takes it as its warheads' direct
+	/// victim (7ABDAD-7ABDB8, 7B0809-7B0814), and a shot fired at it is direct however scattered (75A7B2-75A7D9)
+	static Bool ra3BridgePartDirect( const Object *victim );
 	ObjectID m_storedTarget;	///< what the shot was fired at, or INVALID_ID
 	const Coord3D *m_at;		///< where the projectile is
 	/// (rules 4, round 24 D 24.10 (d)) fired at an object and not scattered (the original's request at an object, +28):
@@ -232,6 +237,24 @@ public:
 private:
 	const RA3ProjectileEnd *m_outer;
 	static const RA3ProjectileEnd *s_current;
+};
+
+/** OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE; R52TC-4: 714170 asks each effect whether it takes the
+	* request's direct target first (7141CC) and skips the whole effect when it does not (7141D0), E2; t52d 1330 / 1629 / 1857: the King
+	* Oni's ram at a Hammer, an Apocalypse and another vehicle ran 790D80 and never 7BEEF0, E3) while one lives, a straight shot at an
+	* object runs its effects (Weapon::ra3FireStraight from the ram's first contact: 790F30 -> 790D80): WeaponTemplate::applyEffects
+	* does not run an effect of that weapon (depth 0) whose sayAbout refuses the target. Only this path: whether 714170 serves every
+	* request with a victim is not read (E269-D7). GGC_RA3_SHOCK_TARGET_GATE_OLD=1, or not rules 4: every effect runs, as before */
+class RA3StraightShot
+{
+public:
+	explicit RA3StraightShot( ObjectID target ) : m_outer( s_target ) { s_target = target; }
+	~RA3StraightShot() { s_target = m_outer; }
+	static ObjectID target() { return s_target; }
+	static Bool gateOn();
+private:
+	ObjectID m_outer;
+	static ObjectID s_target;
 };
 
 class WeaponEffect

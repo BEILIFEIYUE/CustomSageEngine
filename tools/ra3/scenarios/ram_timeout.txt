@@ -1,0 +1,22 @@
+# ram_timeout (rules 4, E269 12-16, the fifth cycle's no. 5: GGC_RA3_RAM_MOVE_OBJECT_OLD's ends; diag/e269/dl/s_e269.py; r52_result_A
+# 2 (4) = R52A-10, 7C8870 / 7B58F0, E2: the charge's time (10 x trunc(60 / 10) = 60 frames) over, its statuses, modifier and locomotor
+# set go back and the ignored object is cleared, but NO idle order is given: the King Oni goes on to its target at its own speed; the
+# original's oddity, r52_result_A 17 no. 3, kept). The King Oni ko charges an Apocalypse t0 too far to reach in 60 frames (11.33 a
+# frame: 680): ko at 1200 1420, t0 860 north at 1200 2280 on the west plateau.
+#  new: at t 72 the charge is over (no SPECIALABILITY_ACTIVE) and ko still moves toward t0, nearer by the frame.
+#  GGC_RA3_RAM_MOVE_OBJECT_OLD=1 (the HEAD's): the end's idle order: ko stands.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: spawn ko me JapanAntiVehicleVehicleTech3 at 1200 1420 facing 90
+0: spawn t0 enemy SovietAntiVehicleVehicleTech3 at 1200 2280 facing -90
+0: everyone stance HOLD_FIRE
+2: t0 stop
+every 5: within 10 90 report ko
+10: ko ability RA3_SpecialPower_TriggerRushAttack t0
+12: expect ko status SPECIALABILITY_ACTIVE
+72: expect ko nostatus SPECIALABILITY_ACTIVE
+75: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko moving
+75: ifr4old GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko still
+85: expect t0 healthpct = 100
+86: quit
