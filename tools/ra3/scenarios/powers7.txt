@@ -71,7 +71,8 @@ faction: Allies Soviet
 60: expect i2 dead
 # the Chronosphere: the tank there, as it stood (on open ground: R6.8 (3), a big rock there would kill it); the infantry
 # dies on the way (powers9.txt)
-35: expect c1 distance near start 340 -910 < 1
+35: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect c1 distance near start 340 -910 < 1
+35: ifr4new GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect c1 dead
 35: expect c2 dead
 # the Nanoswarm Hive: no shot through the dome, out or in
 50: expect objects NanoSwarmHiveEffect = 1

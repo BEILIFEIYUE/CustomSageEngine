@@ -787,6 +787,12 @@ void Player::update()
 	// OpenCNC (Red Alert 3, R6.7): the secret protocols' rank points
 	if (TheGlobalData->m_ra3Only)
 		updateRA3Protocols();
+	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7: SHARED_SYNC_BUILT / PP_SHAREDPAUSE) the shared timers' entries looked at
+	// each frame (ra3UpdateSharedPowerTimers). The original's place is the spell book's module update (6E40E0, among the objects'
+	// updates); ours the players' update (AI::update, after them, before the destroy list): the entries' values at the frame's end are
+	// the same, STAND-IN for the place
+	if (TheGlobalData->m_ra3Only)
+		ra3UpdateSharedPowerTimers();
 }
 
 //=============================================================================
@@ -3871,6 +3877,85 @@ Bool Player::ra3HasSharedPowerTimer( const SpecialPowerTemplate *temp ) const
 		if( it->m_templateID == temp->getID() )
 			return TRUE;
 	return FALSE;
+}
+
+namespace
+{
+/// (E271 12-16) Player::ra3UpdateSharedPowerTimers' count of one shared power's sources among the player's objects
+struct RA3SharedSourceCount
+{
+	UnsignedInt id = 0;     ///< the power's template
+	Int sources = 0;        ///< finished, not destroyed objects with a module of it
+	Int usable = 0;         ///< of them, those that may use it now
+};
+
+void ra3CountSharedSource( Object *obj, void *userData )
+{
+	RA3SharedSourceCount *c = static_cast<RA3SharedSourceCount *>( userData );
+	if( obj == nullptr || obj->isDestroyed() || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		return;
+	for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
+	{
+		const SpecialPowerModule *spm = dynamic_cast<const SpecialPowerModule *>( *m );
+		if( spm == nullptr || spm->getSpecialPowerTemplate() == nullptr || spm->getSpecialPowerTemplate()->getID() != c->id )
+			continue;
+		++c->sources;
+		if( spm->ra3SharedSourceUsable() )
+			++c->usable;
+	}
+}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7: SHARED_SYNC_BUILT / PP_SHAREDPAUSE): see Player.h. The original keeps a list
+	of sources in the spell book's PlayerPowerManager (77C710 adds one at its 720300: its finish, or its making / waking; 74C990 takes
+	one out); ours counts them each frame instead (STAND-IN: no list, nothing saved): an object of the player's, not destroyed, not
+	under construction, with a module of the power. A dying one counts till it is destroyed (when 74C990 is called for it: E1, not
+	traced). Not done: 74C990 leaves the entry when the leaving source's power is under way (its update interface's vt+96): the two
+	shared powers of a skirmish are OCL powers with nothing under way; STAND-IN.
+	6E40E0: sources, and 6E4070 finds none usable (70AA40) -> 83EBB0: the entry's frame + 1 when it is later than now.
+	GGC_RA3_SHARED_TIMER_LOG=1: [sharedtimer] an entry taken out; one held, once a second (prints only) */
+//-------------------------------------------------------------------------------------------------
+void Player::ra3UpdateSharedPowerTimers()
+{
+	if( m_specialPowerReadyTimerList.empty() || TheSpecialPowerStore == nullptr || !Pathfinder::ra3Rules4Game() )
+		return;
+	const Bool removeOn = SpecialPowerModule::ra3SharedBuiltOn();
+	const Bool pauseOn = SpecialPowerModule::ra3SharedPauseOn();
+	if( !removeOn && !pauseOn )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for( SpecialPowerReadyTimerListIterator it = m_specialPowerReadyTimerList.begin(); it != m_specialPowerReadyTimerList.end(); )
+	{
+		const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplateByID( it->m_templateID );
+		if( sp == nullptr || !sp->ra3SharedSync() )
+		{
+			++it;
+			continue;
+		}
+		RA3SharedSourceCount c;
+		c.id = it->m_templateID;
+		iterateObjects( ra3CountSharedSource, &c );
+		if( c.sources == 0 )
+		{
+			if( removeOn )
+			{
+				if( SpecialPowerModule::ra3SharedTimerLog() )
+					fprintf( stderr, "[sharedtimer] f%u player %d %s: removed (no source left; ready was %u)\n", now, (int)getPlayerIndex(),
+						sp->getName().str(), it->m_readyFrame );
+				it = m_specialPowerReadyTimerList.erase( it );
+				continue;
+			}
+		}
+		else if( pauseOn && c.usable == 0 && it->m_readyFrame > now )
+		{
+			++it->m_readyFrame;
+			if( SpecialPowerModule::ra3SharedTimerLog() && now % LOGICFRAMES_PER_SECOND == 0 )
+				fprintf( stderr, "[sharedtimer] f%u player %d %s: held (%d sources, none usable), ready %u\n", now, (int)getPlayerIndex(),
+					sp->getName().str(), c.sources, it->m_readyFrame );
+		}
+		++it;
+	}
 }
 
 

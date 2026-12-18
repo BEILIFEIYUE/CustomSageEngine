@@ -1,0 +1,36 @@
+# disable_expiry_swap (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY; GGC_RA3_DISABLE_EXPIRY_OLD; R52-37 = R52B-11, E2: the 12
+# types end by the same code, 745E10; the swap's paralysis is 7CABF0's 7AE860 with now + its fade-in, E1). pp_chronoswap's set-up: the
+# Chrono Swap of a Guardian s1 and a Peacekeeper s2 300 apart (pick at 31, T = 41): both gone at T, back swapped at T + 15 = 56,
+# PARALYZED trunc(15 x 0.75 x ceil(300 / 250)) = 22 frames, till F = 78. s1 is told to move at 65 (the message runs at 66, while
+# paralysed: kept); new: given by the AI update of 78; =1 (the HEAD): the paralysis lifted at the end of 78, given at 79. s2 is told
+# nothing: enabled at 78 both ways.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn s1 me AlliedAntiVehicleVehicleTech1 near start 0 600 facing 0
+0: spawn s2 me AlliedAntiInfantryInfantry near start 300 600 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+15: expect spellbook canuse RA3_SpecialPowerChronoSwapSelect
+30: spellbook uiability RA3_SpecialPowerChronoSwapSelect s1
+40: spellbook uiability RA3_SpecialPowerChronoSwapTeleport s2
+every 1: within 54 82 report s1 s2
+56: expect s1 distance near start 300 600 < 2
+56: expect s2 distance near start 0 600 < 2
+56: expect s1 disabled PARALYZED
+56: expect s2 disabled PARALYZED
+65: s1 move near s1 0 -300
+every 1: within 57 77 expect s1 disabled PARALYZED
+every 1: within 57 77 expect s2 disabled PARALYZED
+77: expect s1 remembered idle
+78: expect s1 enabled
+78: expect s2 enabled
+78: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect s1 remembered move
+78: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect s1 remembered idle
+79: expect s1 remembered move
+140: expect s1 distance near start 300 600 > 60
+141: quit

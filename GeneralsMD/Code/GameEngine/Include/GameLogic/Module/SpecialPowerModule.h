@@ -239,6 +239,23 @@ public:
 	/// (E248, BUILT_POWER_CHARGE) a building put down under construction is finished (RA3StructureUnpackUpdate::complete): each of its
 	/// powers that its constructor did not start (not a shared timer) starts its charge now, as the constructor does for one made whole
 	static void ra3ChargeOnBuilt( Object *obj );
+	/// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 SHARED_SYNC_BUILT: R52-38 = R52B-12 / -14, ppm52: the entry makers 845430 /
+	/// 8455D0 are called by 720300 only, whose callers are 737EA0 (a SPELL_BOOK's making), 737EC0 (the waking of one with 134) and 737EE0
+	/// (the finish of one without); the PlayerPowerManager makes none, E2 + E1; E248-D3) a Red Alert 3 game of rules 4 with
+	/// GGC_RA3_SHARED_SYNC_BUILT_OLD not 1 and ra3BuiltChargeOn: a shared timer's entry of a building put down under construction is
+	/// made at its finish (ra3ChargeOnBuilt) when its player has none, not at the module's making; without an entry the module is not
+	/// ready and asking makes none; the entry of a power no source is left of is taken out (Player::ra3UpdateSharedPowerTimers)
+	static Bool ra3SharedBuiltOn();
+	/// OpenCNC (rules 4, E271 12-16, PP_SHAREDPAUSE: R52B-13 / PPW-7 / R45A-5, pp45 6E40E0 -> 83EBB0, E2) a Red Alert 3 game of rules 4
+	/// with GGC_RA3_PP_SHAREDPAUSE_OLD not 1: a shared timer with sources of which none may be used stands still
+	/// (Player::ra3UpdateSharedPowerTimers)
+	static Bool ra3SharedPauseOn();
+	/// (E271, PP_SHAREDPAUSE; 6E4070 -> 70AA40, E1 + E2: the owner not dead, its disabled word 0, not DESTROYED, 70A610) its object may
+	/// use it now as a source of its shared timer: alive, no disabled type at all (HELD too), its conditions met. STAND-IN: 70AA40's
+	/// owner bit +0x471.0 and byte +0x300 are not named: ours "being sold"
+	Bool ra3SharedSourceUsable() const;
+	/// (E271) GGC_RA3_SHARED_TIMER_LOG=1: a shared entry made at a finish, taken out, held, a line each (prints only)
+	static Bool ra3SharedTimerLog();
 	/// (spec B: 6DD730(1) -> 70AB10) a new disabled type on its object, which has these disabled bits now: paused unless one of them is
 	/// one it ignores (RA3DisabledTypesToIgnore)
 	Bool ra3PausesFor( const DisabledMaskType &flags ) const;

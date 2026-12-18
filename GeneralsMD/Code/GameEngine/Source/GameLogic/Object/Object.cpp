@@ -3177,11 +3177,63 @@ Bool Object::clearDisabled( DisabledType type )
 
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11) see the header
+//-------------------------------------------------------------------------------------------------
+Bool Object::ra3DisableExpiryOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DISABLE_EXPIRY_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (E271, DISABLE_EXPIRY) TRUE while GameLogic's pass before the updates runs checkDisabledStatus for an object (ra3ExpireDisabled):
+/// the types only there. Not saved: set and cleared inside one call
+static Bool s_ra3ExpiryPass = FALSE;
+
+/// (E271, DISABLE_EXPIRY) GGC_RA3_DISABLE_EXPIRY_LOG=1: each type the pass takes off, a line (prints only)
+static Bool ra3DisableExpiryLog()
+{
+	static const Bool on = getenv("GGC_RA3_DISABLE_EXPIRY_LOG") != nullptr && getenv("GGC_RA3_DISABLE_EXPIRY_LOG")[0] == '1';
+	return on;
+}
+
+/// (E271, DISABLE_EXPIRY) see the header
+void Object::ra3ExpireDisabled()
+{
+	s_ra3ExpiryPass = TRUE;
+	checkDisabledStatus();
+	s_ra3ExpiryPass = FALSE;
+}
+//-------------------------------------------------------------------------------------------------
 //Checks any timers and clears disabled statii that have expired.
 //-------------------------------------------------------------------------------------------------
 void Object::checkDisabledStatus()
 {
 	UnsignedInt now = TheGameLogic->getFrame();
+	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52 745E10, E2) the pass before the
+	// frame's updates (ra3ExpireDisabled): as 745E10, each of the types whose frame has come (now >= it; 745E76 / 745E78) off by
+	// clearDisabled (745A50: the powers resumed, the riders', the statuses; the last one off: onDisabledEdge, 7191D0(1)), and nothing
+	// else. The knock-down's two frames below are ours by the recordings and stay with the frame's end (R52B-11); so does the PARALYZED a
+	// knock-down of the old way holds (GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1: ShockEffect's, its frame the knock-down's own). clearDisabled's
+	// own call of this function ("in case we just edged") comes here too while the pass runs
+	if (s_ra3ExpiryPass)
+	{
+		for (Int ra3T = 0; ra3T < DISABLED_COUNT; ++ra3T)
+		{
+			if (!m_disabledMask.test(ra3T) || now < m_disabledTillFrame[ra3T])
+				continue;
+			if (ra3T == DISABLED_PARALYZED && !ra3KnockNoDisableOn() && m_ra3KnockdownUntil != 0 &&
+				m_disabledTillFrame[ra3T] == m_ra3KnockdownUntil)
+				continue;
+			if (ra3DisableExpiryLog())
+				fprintf(stderr, "[disexp] f%u %u %s type %d off before the updates (till %u)\n", now, (unsigned)getID(),
+					getTemplate()->getName().str(), (int)ra3T, m_disabledTillFrame[ra3T]);
+			clearDisabled((DisabledType)ra3T);
+			m_disabledMask.set((DisabledType)ra3T, 0);
+		}
+		return;
+	}
 	// OpenCNC (Red Alert 3, R5.7): thrown down, it lies, then gets up (setRA3StandUpFrame); while it lies it is
 	// STUNNED (PhysicsUpdate keeps that when it lands in Red Alert 3 mode)
 	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE: no disable holds it; ra3KnockLies is the HEAD's DISABLED_PARALYZED test otherwise)

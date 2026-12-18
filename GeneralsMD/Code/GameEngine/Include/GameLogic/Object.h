@@ -730,6 +730,15 @@ public:
 
 	//Checks any timers and clears disabled statii that have expired.
 	void checkDisabledStatus();
+	/// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52: 745E10, called by Object_onFrame
+	/// 78E560 (78E5C8) at segment 1's end, before the frame's module updates, E2; t52a: a Guardian EMPed at 47958 till 48108, off in
+	/// 48108, E3) a Red Alert 3 game of rules 4 with GGC_RA3_DISABLE_EXPIRY_OLD not 1: the disabled types whose frame has come go off
+	/// before the frame's updates (GameLogic::update's pass: ra3ExpireDisabled), not at the frame's end
+	static Bool ra3DisableExpiryOn();
+	/// (E271, DISABLE_EXPIRY) that pass, for this object: each disabled type with now >= its frame cleared (clearDisabled: 745A50). The
+	/// knock-down's two frames (m_ra3StandUpFrame, m_ra3KnockdownUntil) are not looked at: they stay with the frame's end
+	/// (checkDisabledStatus), as the PARALYZED a knock-down of the old way holds
+	void ra3ExpireDisabled();
 
 	//When an AIAttackState is over, it needs to clean up any weapons that might be in leech range mode
 	//or else those weapons will have unlimited range!

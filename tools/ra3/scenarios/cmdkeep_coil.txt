@@ -41,12 +41,15 @@ every 1: within 48 74 report c3
 # A. c1 down t 41..60 while attacking
 40: c1 disable UNDERPOWERED 20
 every 1: within 41 59 expect c1 disabled UNDERPOWERED
-every 1: within 41 60 ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 attacking none   # (new: the tail clears it, no AI update)
+every 1: within 41 59 ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 attacking none   # (new: the tail clears it, no AI update)
+60: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 attacking none   # (=1: lifted at F's end)
+60: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 attacking ev   # (E271: lifted before F's AI update)
 50: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 fsm 5:94>10   # (the idle kept, not run: the attack as it was)
 50: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 fsm 5:94>0   # (=1: the idle run)
 50: expect c1 remembered none
 60: expect c1 enabled UNDERPOWERED   # (F: lifted at the end of 60)
-60: expect c1 remembered none   # (F: the AI update still blocked, nothing given)
+60: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect c1 remembered none   # (=1: the AI update still blocked, nothing given)
+60: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 remembered idle   # (E271: given in F)
 61: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 remembered idle   # (F + 1: the kept idle given by the AI update, through the entry)
 61: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect c1 remembered none
 # B. c2 down t 101..120, nothing to shoot
@@ -55,7 +58,8 @@ every 1: within 101 119 expect c2 disabled UNDERPOWERED
 110: expect c2 fsm 5:94>0
 110: expect c2 remembered none
 120: expect c2 enabled UNDERPOWERED
-120: expect c2 remembered none
+120: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect c2 remembered none
+120: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c2 remembered idle
 121: ifr4new GGC_RA3_DISABLED_CMD_KEEP_OLD expect c2 remembered idle
 121: ifr4old GGC_RA3_DISABLED_CMD_KEEP_OLD expect c2 remembered none
 121: expect c2 attacking none

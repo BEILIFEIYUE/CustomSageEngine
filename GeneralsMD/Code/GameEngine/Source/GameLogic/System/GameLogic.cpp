@@ -4545,6 +4545,23 @@ void GameLogic::update()
 	RA3Suppression::update();
 	LogicPhysics::ra3RunPendingCrushes();
 
+	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52, E2: 4F81F0 calls Object_onFrame
+	// 78E560 for each object at segment 1's end (4F89D3-4F89F1), whose first step is 745E10: each of the 12 disabled types with the
+	// frame >= its end frame off (745A50), 7191D0(1) when none is left; t52a 47958 -> 48108, E3) the disabled types whose frame has come
+	// go off here. This frame's order: the scripts, the terrain, the CRC, the commands, the AI players' orders, the first pathfinding
+	// batch, the suppression and the kept crushes (segment 1: a command of frame F still meets the unit disabled and is kept), then this
+	// pass, then the delayed records' hand-over and the shields' frame start, then every module's update (the AI's too: a unit disabled
+	// till frame F acts in F, its kept command given by F's AI update), the AI players, the destroy list, and the frame's end pass. The
+	// steps of 78E560 (745E10, the two timers judged with >, the records, the pose) run here step by step, not object by object:
+	// STAND-IN (every object's expiry, then every record). The pass at the frame's end stays for the knock-down's frames (ours by the
+	// recordings: not moved, R52B-11) and meets no type due but those this pass left to it. Red Alert 3's type 8 TEMPORARILY_BUSY is ours
+	// AIUpdateInterface::ra3StartFreeze, which ends in its frame's AI update already (>=); status 77's busy time (>) is not this.
+	// GGC_RA3_DISABLE_EXPIRY_OLD=1 (and rules 2 / 3): only the frame's end, a frame late, as before
+	if (Object::ra3DisableExpiryOn())
+		for (Object *ra3Obj = m_objList; ra3Obj; ra3Obj = ra3Obj->getNextObject())
+			if (ra3Obj->isDisabled())
+				ra3Obj->ra3ExpireDisabled();
+
 	// OpenCNC (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
 	// before the modules' updates, E1 + E2; claude_docs/pkg_shield_1206.md) every object's pose saved, then the shields' sweep of the
 	// projectiles; nothing unless rules 4 and GGC_RA3_SHIELD_SWEEP_OLD or GGC_RA3_MAGNET_PULL_OLD not 1

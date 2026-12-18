@@ -129,6 +129,16 @@
 
 ## 2026-11-06
 
+### 红警 3 · 禁用到期和共享计时（E271 DISABLE_SHARED，施工次序 7；R52B-11 / -12 / -13 / -14）：12 类禁用在截止帧的物体更新前当帧解除；日本超武等共享倒计时从完工起算、全部来源不可用时停表、拆光后删表重造重算
+
+- 做了什么（规则 4，三个开关，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_DISABLE_EXPIRY_OLD`：`GameLogic::update` 在命令与寻路之后、延迟记录交付与全体模块更新之前跑一遍 `Object::ra3ExpireDisabled`（`78E560 -> 745E10`），12 类禁用中 `now >= m_disabledTillFrame` 的在当帧更新前立即清除，使被禁用的单位在截止帧当帧交还存令并行动；击倒的两个计时（`m_ra3StandUpFrame`、`m_ra3KnockdownUntil`）照旧留在帧末。
+  2. `GGC_RA3_SHARED_SYNC_BUILT_OLD`（依赖 `BUILT_POWER_CHARGE` 新做法）：在建建筑上的 `SHARED_SYNC` 技能（如日本两座超武）在模块构造时不建共享计时条目，待建筑完工（`ra3ChargeOnBuilt`）且玩家尚无条目时才建（`737EE0 -> 720300`）；无条目时查询 `isReady / getPercentReady / getReadyFrame` 均视为未就绪且不当场建条目；当玩家名下已完工、未销毁的该技能来源数为 0 时删除共享条目（`74C990 -> 841F60`），重造从新完工起重新倒计时。
+  3. `GGC_RA3_PP_SHAREDPAUSE_OLD`：`Player::ra3UpdateSharedPowerTimers` 每帧检查共享计时条目：若存在已完工来源但全部不可用（有任一禁用位、死亡、在卖或条件不满足，`6E40E0 -> 6E4070 -> 70AA40`），且就绪帧仍在将来，则就绪帧 `+1`（`83EBB0`，倒计时停表）。
+- 证据：`78E560 / 745E10 / 720300 / 737EA0..EE0 / 6E40E0 / 70AA40 / 83EBB0 / 74C990 / 841F60`（E2 + E1）+ `t52a` 航母 EMP `47958 -> 48108` 当帧清（E3）。
+- 文件：7 个源码文件 + 11 个场景/文档文件；存档不变；没有新的内存池类。
+- 场景：新增 `disable_expiry_emp`、`disable_expiry_carrier`、`disable_expiry_swap`、`shared_built`；库内 `cmdkeep_emp`、`cmdkeep_coil`、`coil_targetsync`、`refine_step` 按 `GGC_RA3_DISABLE_EXPIRY_OLD` 拆行代批（同时补齐 `powers7`、`powers9` 按 `GGC_RA3_CHRONO_TERRAIN_KILL_OLD` 的单开关拆行），全部 23 趟 `d` / `o` / 单开关验收 0 失败。
+
 ### 红警 3 · 最后中队和坠毁残骸（E270 SQUAD_WRECK，施工次序 6；R52B-2 / -3 / -4 / -19 / -20 / -22）：最后中队从建造场一侧 3000 外飞来、多队按世界方向错开、进场点走通用飞机认领；空中基洛夫残骸加速下落再起爆
 
 - 做了什么（规则 4，六个开关，不设 = 新做法，设 1 = 原样）：

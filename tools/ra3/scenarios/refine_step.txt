@@ -39,16 +39,21 @@ timebase: 15
 381: rf disable EMP 5
 383: expect rf disabled EMP
 383: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 330   # (the EMP set after its 10th payment: none from its 11th frame)
-401: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 450   # (e234rk2: 25 frames paid)
+401: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 450   # (e234rk2: 25 frames paid)
+401: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 458   # (E271: test verb EMP 5 blocks 4 updates)
 401: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 500
-405: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 482   # (e234rk2: 29 paid)
+405: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 482   # (e234rk2: 29 paid)
+405: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 500   # (E271: finished 1 frame sooner)
 406: expect money = 500
 406: expect m1 cargo = 0
 # C: the mine emptied: 60 a trip
 407: nw ore 0
-574: expect money = 500
-574: expect m1 cargo = 60
-581: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 556
+574: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect money = 500
+574: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 508
+574: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect m1 cargo = 60
+574: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 52
+581: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 556
+581: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 560
 582: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 560
 582: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 0
 582: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 500
