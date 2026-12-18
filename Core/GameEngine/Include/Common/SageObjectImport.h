@@ -603,6 +603,444 @@ struct BinaryWeaponItem
 	std::vector<BinaryWeaponNuggetCheckSpec> nuggetChecks;
 };
 
+struct BinaryDrawModuleSpec
+{
+	std::string className;
+	std::string moduleTag;
+	std::string gameObjectTag;
+	int drawModuleIndex = 0;
+	std::string model;
+	std::string turretBone;
+	std::string turretPitchBone;
+	bool takesWeaponSlots = false;
+	std::vector<std::pair<int, int> > weaponSlots;
+};
+
+struct BinaryDieMuxSpec
+{
+	std::string deathTypesSpec;
+	std::vector<std::string> ra3ExemptStatus;
+	std::vector<std::string> ra3RequiredStatus;
+	std::vector<std::string> ra3UpgradeRequired;
+	std::vector<std::string> ra3UpgradeForbidden;
+};
+
+struct BinaryUpgradeMuxSpec
+{
+	std::vector<std::string> triggeredBy;
+	std::vector<std::string> conflictsWith;
+	bool requiresAllTriggers = false;
+	bool ra3Permanent = false;
+};
+
+struct BinaryBodyModuleSpec
+{
+	std::string className;
+	std::string moduleTag;
+	bool isInactive = false;
+	float maxHealth = 100.0f;
+	float initialHealth = 100.0f;
+	bool ra3PropBody = false;
+	bool ra3ProjPropBody = false;
+	float ra3ProjMaxHealth = 0.0f;
+	float ra3ProjInitialHealth = 0.0f;
+	bool isCC3Shield = false;
+	float shieldAmount = 0.0f;
+	std::string shieldArmor;
+	uint32_t shieldRechargeMs = 0;
+	std::string shieldActiveModelCondition;
+	std::string shieldEnabledFX;
+	std::string shieldDepleteFX;
+	std::string shieldRechargeEndFX;
+	std::string shieldTakeDamageFX;
+};
+
+struct BinaryDumbProjectileSpec
+{
+	float firstHeight = 0.0f;
+	float secondHeight = 0.0f;
+	bool hasFirstHeightMax = false;
+	float firstHeightMax = -1e30f;
+	bool hasSecondHeightMax = false;
+	float secondHeightMax = -1e30f;
+	float firstPercentIndentPct = 30.0f;
+	float secondPercentIndentPct = 70.0f;
+	bool hasRA3PercentIndentRaw = false;
+	float ra3FirstPercentIndentRaw = -1.0f;
+	float ra3SecondPercentIndentRaw = -1.0f;
+	float flightPathAdjustDistPerSec = 1000.0f;
+	bool hasRA3FlightPathAdjustRaw = false;
+	float ra3FlightPathAdjustRaw = -1.0f;
+	int ra3MaxPathPoints = 0;
+	float ra3AccelerationPerSecSq = 0.0f;
+	float ra3CurveFlattenMinDist = 0.0f;
+	float sidewaysDrift = 0.0f;
+	bool pingPongSidewaysDrift = false;
+	bool orientToFlightPath = true;
+	bool tumbleRandomly = false;
+	bool detonateCallsKill = false;
+	bool ra3DetonateOnApex = false;
+	bool ra3IgnoreContactPoints = false;
+	float ra3MaxDistance = 0.0f;
+	std::string ra3MaxDistanceFX;
+	bool ra3Torpedo = false;
+	std::string ra3GroundHitFX;
+	bool ra3StraightLine = false;
+	bool ra3BombFall = false;
+	float ra3BombInitialSpeed = 0.0f;
+	float ra3BombAccel = 0.0f;
+	float ra3BombTerminal = 0.0f;
+	float ra3BombForwardDamping = 1.0f;
+	float ra3BombRotSpeed = 0.0f;
+	float ra3BombTerminalRot = 0.0f;
+	float ra3MinDetonationHeight = 0.0f;
+	float ra3MinTargetDistance = 0.0f;
+	bool ra3LaunchAtTargetPos = false;
+	int ra3UpdateSM = -1;
+	float ra3LineMuzzle = 0.0f;
+	float ra3LineAccel = 0.0f;
+	float ra3LineTerminal = 0.0f;
+	float ra3LineMinTarget = 0.0f;
+	bool ra3LineAtTarget = false;
+};
+
+struct BinaryPhysicsSpec
+{
+	float mass = 1.0f;
+	float gravityMult = 1.0f;
+	bool killWhenRestingOnGround = false;
+	bool hasMinFallHeightForDamage = false;
+	float minFallHeightForDamage = 40.0f;
+	bool hasCurveHeights = false;
+	float firstHeight = 1.3f, secondHeight = 1.3f;
+	bool hasCurveIndents = false;
+	float firstIndent = 0.33f, secondIndent = 0.66f;
+	bool hasBounceHeights = false;
+	float bounceFirstHeight = 1.3f, bounceSecondHeight = 1.3f;
+	bool hasBounceIndents = false;
+	float bounceFirstIndent = 0.33f, bounceSecondIndent = 0.66f;
+	bool hasCurvePercentHeights = false;
+	float firstPercentHeight = 0.33f, secondPercentHeight = 0.66f;
+	float curveFlattenMinDist = 0.0f;
+	bool ignoreTerrainHeight = false;
+	bool tumbleRandomly = false;
+	bool hasMaxRotationVelocity = false;
+	float maxRotX = 360.0f, maxRotY = 360.0f, maxRotZ = 360.0f;
+	bool orientToFlightPath = false;
+	bool allowBouncing = false;
+	int bounceCount = 2;
+	std::string groundHitFX;
+};
+
+struct BinaryLifetimeSpec
+{
+	uint32_t minLifetimeMs = 0;
+	uint32_t maxLifetimeMs = 0;
+	bool hasR4 = false;
+	uint32_t minLifetimeR4Ms = 0;
+	uint32_t maxLifetimeR4Ms = 0;
+	bool ra3DeathNone = false;
+	std::string ra3DeathType;
+	bool ra3IgnoreProjectileState = false;
+	std::string ra3CountdownSound;
+	std::string ra3CountdownCompleteSound;
+	uint32_t ra3CountdownCompleteLeadFrames = 0;
+	uint32_t ra3CountdownIntervalFrames = 0;
+	int ra3CountdownPlays = 0;
+};
+
+struct BinaryFireWeaponCollideSpec
+{
+	std::string weaponName;
+	int where = 0;
+	bool fireOnce = false;
+	bool destroySelf = false;
+	bool notProducer = false;
+	std::vector<std::string> requiredStatus;
+	std::vector<std::string> forbiddenStatus;
+};
+
+struct BinaryFireWeaponWhenDeadSpec
+{
+	std::string deathWeaponName;
+	bool startsActive = true;
+	BinaryDieMuxSpec dieMux;
+	BinaryUpgradeMuxSpec upgradeMux;
+	bool ra3AtDestination = false;
+	bool ra3KillerIsSource = false;
+	bool ra3FireAtGround = false;
+	std::vector<std::string> ra3FocusFireKindOf;
+};
+
+struct BinaryFXListDieSpec
+{
+	std::string deathFXName;
+	bool orientToObject = true;
+	bool hasDieMux = false;
+	BinaryDieMuxSpec dieMux;
+};
+
+struct BinaryWeaponSetUpgradeSpec
+{
+	std::string triggeredBy;
+	int index = 0;
+};
+
+struct BinaryInvisibilityStealthSpec
+{
+	float ra3ReinvisibilityDelay = 0.5f;
+	bool friendlyOpacityFull = false;
+	bool ra3FieldFireStatus = false;
+};
+
+struct BinaryModuleSpec
+{
+	enum Kind
+	{
+		MOD_BODY,
+		MOD_EMPTY,
+		MOD_DUMB_PROJECTILE,
+		MOD_PHYSICS,
+		MOD_DIE_MUX_ONLY,
+		MOD_FXLIST_DIE,
+		MOD_LIFETIME,
+		MOD_FIRE_WEAPON_COLLIDE,
+		MOD_FIRE_WEAPON_WHEN_DEAD,
+		MOD_WEAPONSET_UPGRADE,
+		MOD_INVISIBILITY_STEALTH,
+		MOD_INI_SNIPPET
+	};
+	Kind kind = MOD_EMPTY;
+	int moduleType = 0; ///< 0 = MODULETYPE_BEHAVIOR, 1 = MODULETYPE_DRAW, 2 = MODULETYPE_CLIENT_UPDATE
+	std::string className;
+	std::string moduleTag;
+	BinaryBodyModuleSpec body;
+	BinaryDumbProjectileSpec dumbProjectile;
+	BinaryPhysicsSpec physics;
+	BinaryDieMuxSpec dieMux;
+	BinaryFXListDieSpec fxListDie;
+	BinaryLifetimeSpec lifetime;
+	BinaryFireWeaponCollideSpec fireWeaponCollide;
+	BinaryFireWeaponWhenDeadSpec fireWeaponWhenDead;
+	BinaryWeaponSetUpgradeSpec weaponSetUpgrade;
+	BinaryInvisibilityStealthSpec invisStealth;
+	std::string iniSnippet;
+};
+
+struct BinaryPrerequisiteSpec
+{
+	enum Kind
+	{
+		PREREQ_OBJECT,
+		PREREQ_ANY_OBJECT,
+		PREREQ_DEP_FILTER_ONLY,
+		PREREQ_UPGRADE,
+		PREREQ_FORBIDDEN_UPGRADE,
+		PREREQ_DEP_FORBIDDEN_CONDITIONS,
+		PREREQ_DEP_REQUIRED_CONDITIONS_ANY,
+		PREREQ_DEP_REQUIRED_STATUS_ANY
+	};
+	Kind kind = PREREQ_OBJECT;
+	std::vector<std::string> names;
+	std::string depObjectFilter;
+};
+
+struct BinaryArmorSetSpec
+{
+	std::vector<std::string> conditions;
+	std::string armorName;
+	uint32_t ra3DamageFX = 0;
+};
+
+struct BinaryWeaponSlotEntrySpec
+{
+	int ordering = 0;
+	std::string weaponName;
+	std::string upgradeName;
+	std::vector<std::string> requiredStatuses;
+	std::vector<std::string> forbiddenStatuses;
+};
+
+struct BinaryWeaponSlotSpec
+{
+	int slotId = 0;
+	bool isTurret = false;
+	bool interleaved = false;
+	int criteria = 0;
+	int maxEngineSlots = 3;
+	bool slotChoice = true;
+	bool checkCombined = false;
+	std::vector<BinaryWeaponSlotEntrySpec> entries;
+};
+
+struct BinaryWeaponSetSpec
+{
+	std::vector<std::string> conditions;
+	std::string weapons[12];
+	bool hasSlotOf[12] = {};
+	int slotId[12] = {};
+	bool isHardpoint[12] = {};
+	std::vector<std::string> independentSlots;
+	bool hasSlotGroups = false;
+	std::vector<int> slotGroups;
+	std::vector<int> slotCriteria;
+	bool noInterleavedFiring = false;
+};
+
+struct BinaryLocomotorSetSpec
+{
+	std::string setName;
+	std::vector<std::string> locomotorNames;
+};
+
+struct BinaryExtraCrushSpec
+{
+	int crusher = 0;
+	int crushable = 127;
+	std::vector<std::string> conditions;
+	std::string filter;
+};
+
+struct BinaryExtraCrushDelaySpec
+{
+	int delayMs = 0;
+	float deceleratePct = -1.0f;
+	std::string filter;
+};
+
+struct BinaryGeometryShapeSpec
+{
+	std::string type; ///< "SPHERE", "CYLINDER", "BOX"
+	float height = 10.0f;
+	float majorRadius = 10.0f;
+	float minorRadius = 10.0f;
+	float x = 0.0f, y = 0.0f, z = 0.0f;
+	std::string name;
+};
+
+struct BinaryFreefallSpec
+{
+	bool has = false;
+	float initialVelocity = 0.0f;
+	float acceleration = 1.0f;
+	float terminalVelocity = 15.0f;
+	std::vector<std::string> conditions;
+};
+
+struct BinaryObjectItem
+{
+	std::string name;
+	std::string displayNameLabel;
+
+	std::vector<BinaryDrawModuleSpec> draws;
+	std::vector<std::pair<std::string, std::string> > audioFields;
+	std::vector<std::pair<std::string, std::string> > perUnitSounds;
+	std::vector<std::pair<std::string, std::string> > perUnitFX;
+
+	std::vector<std::string> kindOfNames;
+	bool hasRA3KindOf = false;
+	std::vector<std::string> ra3KindOfNames;
+	std::vector<std::string> ra3KindOfExtraNames;
+	std::string editorSorting;
+
+	bool hasCrushLevels = false;
+	int crusherLevel = 0;
+	int crushableLevel = 255;
+	bool ra3CrushAllies = false;
+	std::string ra3CrushWeapon;
+	bool ra3CrushWhileStationary = false;
+	bool hasRA3MinCrushVelocity = false;
+	float ra3MinCrushVelocity = 0.01f;
+	bool hasRA3CrushKillDelay = false;
+	int ra3CrushKillDelayMs = -1;
+	bool hasRA3CrushDirectionCheck = false;
+	bool ra3CrushDirectionCheck = true;
+	bool hasRA3VehicleStyleCrush = false;
+	bool ra3VehicleStyleCrush = false;
+	bool ra3AllowAllyCrush = false;
+	bool ra3CannotCrushTarget = false;
+	bool ra3CrushAircraftWhileStationary = false;
+	bool ra3ShouldSquishOnCollide = false;
+	bool ra3DecelerateForAllCollides = false;
+	std::vector<BinaryExtraCrushDelaySpec> ra3ExtraCrushDelays;
+	std::vector<BinaryExtraCrushSpec> ra3ExtraCrush;
+
+	bool hasBuildTime = false;
+	float buildTime = 1.0f;
+	bool hasBuildCost = false;
+	int buildCost = 0;
+	std::string commandSet;
+
+	uint32_t ra3MaxSimultaneousOfType = 0;
+	uint32_t ra3RefundValue = 0;
+	float ra3JustBuiltTime = 0.0f;
+	bool ra3ConsumeStoreItem = false;
+	bool ra3StoreTemplateID = false;
+	std::vector<std::string> ra3EquivalentTo;
+
+	bool hasPlacementViewAngle = false;
+	float placementViewAngleDeg = 0.0f;
+	std::string ra3QueueType;
+	std::string ra3ButtonImage;
+	std::string ra3Portrait;
+	bool hasRA3SubGroupPriority = false;
+	int ra3SubGroupPriority = 500;
+	bool hasRA3PathPriority = false;
+	int ra3PathPriority = 25;
+	int ra3UnitCategory = -1;
+	int ra3WeaponCategory = -1;
+	bool hasScale = false;
+	float scale = 1.0f;
+	bool hasInstanceScaleFuzziness = false;
+	float instanceScaleFuzziness = 0.0f;
+	std::string ra3UnitIntroVideo;
+	std::string ra3UnitIntroAudio;
+	std::string radarPriority;
+	bool hasTransportSlotCount = false;
+	int transportSlotCount = 0;
+
+	bool hasVeterancy = false;
+	int experienceValue[4] = {};
+	int experienceRequired[4] = {};
+	bool isTrainable = false;
+	int ra3ExperienceLevels = 0;
+	int ra3StartExperience = 0;
+
+	std::vector<BinaryPrerequisiteSpec> prerequisites;
+	int energyProduction = 0;
+	int energyBonus = 0;
+	bool hasVisionRange = false;
+	float visionRange = 0.0f;
+	bool hasShroudClearingRange = false;
+	float shroudClearingRange = -1.0f;
+	bool hasRA3VisionScanMultiplier = false;
+	float ra3VisionScanMultiplier = 1.0f;
+
+	std::vector<BinaryArmorSetSpec> armorSets;
+	std::vector<BinaryWeaponSlotSpec> ra3WeaponSlots;
+	std::vector<BinaryWeaponSetSpec> weaponSets;
+
+	std::vector<BinaryModuleSpec> modules;
+	int bindLocomotorsAfterModuleIndex = -1;
+	std::vector<BinaryLocomotorSetSpec> locomotorSets;
+	BinaryFreefallSpec freefall;
+
+	bool hasGeometry = false;
+	bool isProjectileRawSphere = false;
+	std::string geometryType; ///< "SPHERE", "CYLINDER", "BOX"
+	bool geometryIsSmall = false;
+	float geometryMajorRadius = 1.0f;
+	float geometryMinorRadius = 1.0f;
+	float geometryHeight = 1.0f;
+	std::vector<BinaryGeometryShapeSpec> ra3Shapes;
+	struct ContactPt { float x = 0.0f, y = 0.0f, z = 0.0f; };
+	std::vector<ContactPt> ra3ContactPoints;
+	bool hasRA3HealthBoxHeight = false;
+	float ra3HealthBoxHeight = -1.0f;
+
+	std::vector<std::pair<std::string, std::string> > ra3Eva;
+};
+
 struct ImportResult
 {
 	std::string objectIni;          ///< "Object ..." block
@@ -625,6 +1063,9 @@ struct ImportResult
 	std::vector<BinaryCommandSetItem> binaryCommandSets;
 	std::vector<BinaryOCLItem> binaryOCLs;
 	std::vector<BinaryWeaponItem> binaryWeapons;
+	std::vector<BinaryObjectItem> binaryProjectiles;
+	std::vector<BinaryObjectItem> binaryCreatedObjects;
+	std::vector<BinaryObjectItem> binaryObjects;
 	std::vector<std::string> skipped;   ///< RA3 modules and fields with no engine counterpart
 	/// (R11.1) whose they are: from this index of skipped on, the items are this engine template's (the object's own,
 	/// a projectile's or a made object's, imported with it); before the first, the object's

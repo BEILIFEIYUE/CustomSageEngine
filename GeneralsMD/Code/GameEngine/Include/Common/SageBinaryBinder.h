@@ -56,7 +56,13 @@ public:
 	static void bindArmors(const Sage::ImportResult &r);
 	static void bindLocomotors(const Sage::ImportResult &r, const Sage::ImportOptions &opt);
 	static void bindWeapons(const Sage::ImportResult &r);
+	static void bindProjectiles(const Sage::ImportResult &r);
 	static void bindOCLs(const Sage::ImportResult &r);
+	static void bindCreatedObjects(const Sage::ImportResult &r);
+	static void bindObjects(const Sage::ImportResult &r);
 	static void bindCommands(const std::vector<Sage::BinaryCommandButtonItem> &buttons,
 	                         const std::vector<Sage::BinaryCommandSetItem> &sets);
+
+private:
+	static void bindObjectList(const std::vector<Sage::BinaryObjectItem> &items);
 };

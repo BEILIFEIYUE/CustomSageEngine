@@ -91,6 +91,7 @@ public:
 	/// ObjectFilter as a whole, written when the original asks it), on the line of its things (RA3AnyObject): read instead of
 	/// counting them under ra3DepObjFilterOn (isSatisfied)
 	void parseRA3DepFilter( INI *ini );
+	void setRA3DepFilterFromSageString( const std::string &filterSpec );
 	Bool hasRA3DepFilter() const { return m_ra3DepFilter != nullptr; }
 	/// rules 4 and GGC_RA3_DEP_OBJFILTER_OLD not set
 	static Bool ra3DepObjFilterOn();

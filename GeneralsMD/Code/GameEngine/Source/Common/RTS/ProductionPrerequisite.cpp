@@ -182,6 +182,14 @@ void ProductionPrerequisite::parseRA3DepFilter(INI *ini)
 	m_ra3DepFilter = f;
 }
 
+void ProductionPrerequisite::setRA3DepFilterFromSageString(const std::string &filterSpec)
+{
+	std::shared_ptr<WeaponObjectFilter> f = std::make_shared<WeaponObjectFilter>();
+	f->parseString(filterSpec.c_str());
+	m_ra3DepFilterAllies = (f->getRA3Relationships() & 1) != 0;
+	m_ra3DepFilter = f;
+}
+
 namespace
 {
 struct Ra3DepFilterArgs

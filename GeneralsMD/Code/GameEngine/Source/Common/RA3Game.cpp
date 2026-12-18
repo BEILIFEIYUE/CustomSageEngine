@@ -5698,10 +5698,13 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
+		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
 		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
+		SageBinaryBinder::bindObjects(r);
 		loadIni("RA3:" + name + ".object", r.objectIni);
 	}
 	catch (...)
@@ -5737,10 +5740,13 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
+		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
 		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
+		SageBinaryBinder::bindObjects(r);
 		loadIni("RA3:" + name + ".object", r.objectIni);
 	}
 	catch (...)
@@ -5817,13 +5823,19 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		part = "weapon";
 		SageBinaryBinder::bindWeapons(r);
 		load("weapon", r.weaponIni);
+		part = "projectile";
+		SageBinaryBinder::bindProjectiles(r);
 		load("projectile", r.projectileIni);
 		// (R5.11: the OCLs before the objects they make, which may use them in turn when they die: a falling aircraft's wreck;
 		// an OCL names its objects, found when it runs)
 		part = "ocl";
 		SageBinaryBinder::bindOCLs(r);
 		load("ocl", r.oclIni);
+		part = "created";
+		SageBinaryBinder::bindCreatedObjects(r);
 		load("created", r.createdIni);
+		part = "object";
+		SageBinaryBinder::bindObjects(r);
 		load("object", r.objectIni);
 		part = "command";
 		// (R6.3: the command buttons name objects, which must be there; the control bar holds them, there once the game

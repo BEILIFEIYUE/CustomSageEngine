@@ -157,6 +157,9 @@ public:
 	}
 
 	void set(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius);
+	/// OpenCNC (SAGE 2.0 binary direct bind): set raw geometry fields and optional multi-shape list without clamping minorRadius/height
+	void setRawFromSage(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius,
+		const std::vector<RA3Shape> *shapes = nullptr);
 
 	// bleah, icky but needed for legacy code
 	void setMajorRadius(Real majorRadius)

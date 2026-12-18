@@ -50,6 +50,7 @@ typedef ThingTemplateHashMap::iterator ThingTemplateHashMapIt;
 //-------------------------------------------------------------------------------------------------
 class ThingFactory : public SubsystemInterface
 {
+	friend class SageBinaryBinder;
 public:
 
 	ThingFactory();

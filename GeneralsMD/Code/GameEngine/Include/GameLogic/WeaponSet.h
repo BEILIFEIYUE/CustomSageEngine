@@ -153,6 +153,7 @@ enum WeaponSetConditionType CPP_11(: Int)
 //-------------------------------------------------------------------------------------------------
 class WeaponTemplateSet
 {
+	friend class SageBinaryBinder;
 private:
 	const ThingTemplate*		m_thingTemplate;	// needed for save/load
 	WeaponSetFlags					m_types;

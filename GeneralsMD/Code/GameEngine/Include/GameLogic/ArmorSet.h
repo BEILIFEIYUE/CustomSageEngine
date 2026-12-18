@@ -71,6 +71,7 @@ typedef BitFlags<ARMORSET_COUNT, struct ArmorSetFlagsTag> ArmorSetFlags;
 //-------------------------------------------------------------------------------------------------
 class ArmorTemplateSet
 {
+	friend class SageBinaryBinder;
 private:
 	ArmorSetFlags m_types;
 	const ArmorTemplate* m_template;

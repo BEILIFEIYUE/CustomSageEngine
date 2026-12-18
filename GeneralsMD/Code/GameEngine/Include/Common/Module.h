@@ -109,6 +109,10 @@ public:
 	virtual Bool isAiModuleData() const { return false; }
 	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) an AI module's data marked RA3FirstAIModule (AIUpdateModuleData)
 	virtual Bool ra3IsFirstAIModuleData() const { return false; }
+	/// OpenCNC (SAGE 2.0 binary direct bind): populate RA3ModelDrawModuleData across the GameEngine/GameEngineDevice boundary
+	virtual void initFromSageDraw(const AsciiString & /*gameObject*/, Int /*drawModule*/, const AsciiString & /*model*/,
+		const AsciiString & /*turretBone*/, const AsciiString & /*turretPitchBone*/,
+		const Int * /*weaponSlotIds*/, const Int * /*weaponOrderings*/, Int /*weaponSlotCount*/) {}
 
 	// ugh, hack
 	virtual const W3DModelDrawModuleData* getAsW3DModelDrawModuleData() const { return nullptr; }
