@@ -3385,6 +3385,8 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		if (!src.victimStatus.empty()) d->m_victimStatus = src.victimStatus.c_str();
 		if (src.hasRA3MinPull) d->m_ra3MinPull = SageBinaryBinder::iniQuantizeNum(src.ra3MinPull);
 		if (src.hasRA3MaxPull) d->m_ra3MaxPull = SageBinaryBinder::iniQuantizeNum(src.ra3MaxPull);
+		if (!src.scalableDrawModuleId.empty()) d->m_ra3ScalableDrawModuleId = src.scalableDrawModuleId.c_str();
+		if (!src.boneName.empty()) d->m_ra3ScaledBoneName = src.boneName.c_str();
 		break;
 	}
 	case Sage::BinaryRA3CombatAbilitySpec::RCA_PREMATURE_DISCHARGE:
@@ -5363,6 +5365,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		}
 		if (item.hasRA3HealthBoxHeight)
 			tt->m_ra3HealthBoxHeight = iniQuantizeNum(item.ra3HealthBoxHeight);
+		if (item.hasRA3HealthBoxOffset)
+			tt->m_ra3HealthBoxOffset = iniQuantizeNum(item.ra3HealthBoxOffset);
 		for (const auto &ev : item.ra3Eva)
 			tt->m_ra3Eva.push_back(std::make_pair(AsciiString(ev.first.c_str()), AsciiString(ev.second.c_str())));
 

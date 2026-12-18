@@ -687,6 +687,7 @@ public:
 	/// OpenCNC (Red Alert 3, R10.2): how high its health bar is (the top of the highest of its geometry's shapes, the
 	/// engine's geometry being only the first: a construction yard's is its 5-high deck); 0: the geometry's
 	Real getRA3HealthBoxHeight() const { return m_ra3HealthBoxHeight; }
+	Real getRA3HealthBoxOffset() const { return m_ra3HealthBoxOffset; }
 	/// OpenCNC (Red Alert 3, R11.3): its place among the kinds selected together (SubGroupPriority: the lower first; the
 	/// selection panel's subgroups, TAB the next); 500 if not given
 	Int getRA3SubGroupPriority() const { return m_ra3SubGroupPriority; }
@@ -995,6 +996,7 @@ private:
 	AsciiString m_ra3ButtonImage;	///< OpenCNC (Red Alert 3): getRA3ButtonImage
 	AsciiString m_ra3Portrait;		///< OpenCNC (Red Alert 3): getRA3Portrait
 	Real m_ra3HealthBoxHeight;		///< OpenCNC (Red Alert 3, R10.2): getRA3HealthBoxHeight
+	Real m_ra3HealthBoxOffset;		///< OpenCNC (rules 4, E273 12-18, HEALTHBOX_OFFSET: 5277A0 +0xC0 HealthBoxHeightOffset, default 10)
 	Int m_ra3SubGroupPriority;		///< OpenCNC (Red Alert 3, R11.3): getRA3SubGroupPriority
 	Int m_ra3PathPriority;			///< OpenCNC (Red Alert 3, rules 4 M3 commit D): getRA3PathPriority
 	UnsignedInt m_ra3MaxSimultaneousOfType;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3MaxSimultaneousOfType

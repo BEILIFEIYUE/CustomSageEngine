@@ -103,6 +103,7 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/SlowDeathBehavior.h"
+#include "GameClient/RA3GameAPI.h"
 
 // OpenCNC (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
 Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType) = nullptr;
@@ -3865,6 +3866,52 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			snprintf(text, sizeof(text), "%s %s%s%s (%s)", w[1].c_str(), what.c_str(), w.size() >= 4 && what != "drawn" && what != "undrawn" ? " " : "",
 						w.size() >= 4 && what != "drawn" && what != "undrawn" ? w[3].c_str() : "", d ? (v ? "yes" : "no") : "no drawable");
 			expectResult(c, d != nullptr && v == want, text);
+			return;
+		}
+		// OpenCNC (E273 12-18, visuals package; read-only test aids, not in CRC)
+		if (what == "hoveroutline" && w.size() >= 4)
+		{
+			const bool on = RA3UIData::hoverOutlined(o);
+			snprintf(text, sizeof(text), "%s hoveroutline %s (%s)", w[1].c_str(), w[3].c_str(), on ? "yes" : "no");
+			expectResult(c, (w[3] == "yes") == on, text);
+			return;
+		}
+		if (what == "healthboxz" && w.size() >= 5)
+		{
+			Coord3D hp;
+			o->getHealthBoxPosition(hp);
+			const Real dz = hp.z - o->getPosition()->z;
+			snprintf(text, sizeof(text), "%s healthboxz %.1f %s %s", w[1].c_str(), dz, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(dz, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "bhscale" && w.size() >= 5)
+		{
+			static const NameKeyType magnetKey = NAMEKEY("RA3MagneticEffectUpdate");
+			const RA3MagneticEffectUpdate *m = static_cast<const RA3MagneticEffectUpdate *>(o->findUpdateModule(magnetKey));
+			AsciiString modId, bone;
+			Real amt = -1.0f;
+			const Bool ok = m != nullptr && m->ra3ScaledBone(modId, bone, amt);
+			snprintf(text, sizeof(text), "%s bhscale %.1f (%s/%s) %s %s", w[1].c_str(), amt, modId.str(), bone.str(), w[3].c_str(), w[4].c_str());
+			expectResult(c, ok && compare(amt, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "rangecircles" && w.size() >= 6)
+		{
+			if (o->getDrawable() && TheInGameUI)
+			{
+				TheInGameUI->deselectAllDrawables();
+				TheInGameUI->selectDrawable(o->getDrawable());
+			}
+			const int wantMode = atoi(w[3].c_str());
+			std::vector<RA3PlacementGrid::RangeCircle> circles;
+			RA3PlacementGrid::rangeCircles(circles);
+			int cnt = 0;
+			for (const auto &rc : circles)
+				if (rc.mode == wantMode)
+					++cnt;
+			snprintf(text, sizeof(text), "%s rangecircles mode %d: %d %s %s", w[1].c_str(), wantMode, cnt, w[4].c_str(), w[5].c_str());
+			expectResult(c, compare((Real)cnt, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
 		if (what == "subobject" && w.size() >= 5)

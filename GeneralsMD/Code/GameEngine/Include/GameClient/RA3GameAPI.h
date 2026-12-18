@@ -276,6 +276,14 @@ struct Cell
 const std::vector<Cell> &cells();
 /// changes whenever the cells are set again
 unsigned version();
+/// OpenCNC (rules 4, E273 12-18, BUILD_RANGE_FRAME: R52-30 = R52C-1 / -2 / -3 + R51-36, ACDC70 / B109E0 / AA2FC0, E1 + E2)
+/// mode 0 = BuildTexture (ProjectedBuildabilityInfo union), mode 1 = DefenseTexture (same-WeaponCategory base defense / invisibility range)
+struct RangeCircle
+{
+	float x = 0.0f, y = 0.0f, r = 0.0f;
+	int mode = 0;
+};
+void rangeCircles(std::vector<RangeCircle> &out);
 }
 
 /// OpenCNC (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) Red Alert 3's placement assistance, the interface's only

@@ -64,4 +64,5 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+	Real getBroadcastRange() const { return getRA3InvisibilityBroadcastUpdateModuleData()->m_range; }
 };

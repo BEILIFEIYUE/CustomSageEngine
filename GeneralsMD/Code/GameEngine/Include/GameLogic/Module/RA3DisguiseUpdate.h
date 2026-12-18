@@ -94,6 +94,7 @@ public:
 	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
 	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
 	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_target != INVALID_ID; }
+	virtual Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const override { return sp != nullptr && getRA3DisguiseUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
 

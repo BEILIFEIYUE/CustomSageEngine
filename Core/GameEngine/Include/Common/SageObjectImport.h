@@ -2464,6 +2464,7 @@ struct BinaryRA3CombatAbilitySpec
 	std::vector<std::string> minorShieldDamageTypes;
 
 	std::string victimStatus;
+	std::string scalableDrawModuleId;
 	bool hasRA3MinPull = false;
 	float ra3MinPull = 4.0f;
 	bool hasRA3MaxPull = false;
@@ -2854,6 +2855,8 @@ struct BinaryObjectItem
 	std::vector<ContactPt> ra3ContactPoints;
 	bool hasRA3HealthBoxHeight = false;
 	float ra3HealthBoxHeight = -1.0f;
+	bool hasRA3HealthBoxOffset = false;
+	float ra3HealthBoxOffset = 10.0f;
 
 	std::vector<std::pair<std::string, std::string> > ra3Eva;
 };

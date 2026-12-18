@@ -313,6 +313,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3ButtonImage",				INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3ButtonImage ) },
 	{ "RA3Portrait",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3Portrait ) },
 	{ "RA3HealthBoxHeight",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxHeight ) },
+	{ "RA3HealthBoxOffset",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxOffset ) },
 	{ "RA3SubGroupPriority",	INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3SubGroupPriority ) },
 	{ "RA3PathPriority",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3PathPriority ) },	// (M3 commit D)
 	{ "RA3MaxSimultaneousOfType",	INI::parseUnsignedInt,				nullptr, offsetof( ThingTemplate, m_ra3MaxSimultaneousOfType ) },	// (XSD fixes package 1, M-01)
@@ -1222,6 +1223,7 @@ ThingTemplate::ThingTemplate() :
   m_maxSimultaneousLinkKey = NAMEKEY_INVALID; // Not linked
   m_maxSimultaneousDeterminedBySuperweaponRestriction = false;
 	m_ra3HealthBoxHeight = -1.0f;
+	m_ra3HealthBoxOffset = 10.0f;
 	m_ra3SubGroupPriority = 500;
 	m_ra3PathPriority = 25;	// (rules 4, M3 commit D) the XSD's default
 	m_ra3MaxSimultaneousOfType = 0;	// (XSD fixes package 1, M-01) none given

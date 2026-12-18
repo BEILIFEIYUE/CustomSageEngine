@@ -4425,11 +4425,25 @@ Bool Object::isUsingAirborneLocomotor() const
 void Object::getHealthBoxPosition(Coord3D& pos) const
 {
 	pos = *getPosition();
-	// OpenCNC (R10.2 / 0x005277A0): a Red Alert 3 object's over the highest of its UsedForHealthBox shapes + HealthBoxHeightOffset
+	// OpenCNC (R10.2 / E273 12-18, HEALTHBOX_OFFSET: R52-31 = R52C-6, 5277A0 / 52EA60, E2): over the highest of its UsedForHealthBox shapes +
+	// HealthBoxHeightOffset (default 10; GGC_RA3_HEALTHBOX_OFFSET_OLD=1: +10 when no RA3HealthBoxHeight)
+	static const Bool hbOffsetOld = getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD") && getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD")[0] == '1';
+	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
 	if (getTemplate()->getRA3HealthBoxHeight() >= 0.0f)
-		pos.z += getTemplate()->getRA3HealthBoxHeight();
+	{
+		if (hbOffsetNew)
+			pos.z += getTemplate()->getRA3HealthBoxHeight();
+		else
+			pos.z += std::max(0.0f, getTemplate()->getRA3HealthBoxHeight() - getTemplate()->getRA3HealthBoxOffset() + 10.0f);
+	}
+	else if (hbOffsetNew)
+	{
+		pos.z += std::max(0.0f, getGeometryInfo().getMaxHeightAbovePosition() + getTemplate()->getRA3HealthBoxOffset());
+	}
 	else
+	{
 		pos.z += getGeometryInfo().getMaxHeightAbovePosition() + 10;
+	}
 	pos.add(m_healthBoxOffset);
 
 	// this needs to get moved to the mobspawnerupdate

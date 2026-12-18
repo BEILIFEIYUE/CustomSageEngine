@@ -40,9 +40,10 @@ faction: Allies Soviet
 60: ifr4old GGC_RA3_RIFT_SHADER_OLD expect r1 undrawn
 60: ifr4old GGC_RA3_RIFT_SHADER_OLD expect r1 riftshader no
 130: ifr4new GGC_RA3_RIFT_SHADER_OLD expect r1 riftshader yes
-135: expect r1 nostatus MASKED
-135: expect r1 drawn
-135: expect r1 riftshader no
+135: ifr4new GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 dead
+135: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 nostatus MASKED
+135: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 drawn
+135: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 riftshader no
 # the Chronosphere's (no Shader): hidden either way
 131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 status MASKED
 131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 undrawn

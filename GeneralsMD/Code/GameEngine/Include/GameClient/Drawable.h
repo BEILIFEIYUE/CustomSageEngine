@@ -175,7 +175,7 @@ class TintEnvelope : public MemoryPoolObject, public Snapshot
 public:
 
 	TintEnvelope();
-	void update();  ///< does all the work
+	void update( Real stepMult = 1.0f );  ///< does all the work (E273 SELECT_FLASH_MULT: 2.0f -> 30 client steps/s in RA3)
 	void play(const RGBColor *peak,
 						UnsignedInt attackFrames = DEF_ATTACK_FRAMES,
 						UnsignedInt decayFrames = DEF_DECAY_FRAMES,

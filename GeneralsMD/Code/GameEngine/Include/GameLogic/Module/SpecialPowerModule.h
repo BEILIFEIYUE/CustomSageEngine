@@ -75,6 +75,8 @@ public:
 	virtual Bool startsReady() const = 0;
 	virtual Bool isScriptOnly() const = 0;
 	virtual Bool ra3IgnoresTemporarilyBusy() const { return FALSE; }
+	/// OpenCNC (rules 4, E273 12-18, CLOCK_RUNNING: R52-78 = R52C-19, 6D4AF0, E2) pause count > 0 (or shared timer held)
+	virtual Bool ra3IsCountdownPaused() const { return FALSE; }
 
 	//If the special power launches a construction site, we need to know the final product for placement purposes.
 	virtual const ThingTemplate* getReferenceThingTemplate() const = 0;
@@ -201,6 +203,7 @@ public:
 	virtual Bool startsReady() const override;
 	virtual Bool isScriptOnly() const override;
 	virtual Bool ra3IgnoresTemporarilyBusy() const override { return getSpecialPowerModuleData()->m_ra3IgnoreTemporarilyBusy; }
+	virtual Bool ra3IsCountdownPaused() const override;
 
 	//If the special power launches a construction site, we need to know the final product for placement purposes.
 	virtual const ThingTemplate* getReferenceThingTemplate() const override { return nullptr; }

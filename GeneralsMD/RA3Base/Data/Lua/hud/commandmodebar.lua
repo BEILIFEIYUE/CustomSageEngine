@@ -223,6 +223,9 @@ function commandmodebar.attach(stage, skin, faction, onObjectives)
         b.down = false
         show(b)
         if not b.enabled then
+          if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+            ui.sound("GuiFixedButtonClick")
+          end
           return
         end
         ui.sound("GuiFixedButtonClick")

@@ -50,7 +50,7 @@ local function current()
     local o = book and book > 0 and game.object(book)
     list = {}
     for _, pw in ipairs(o and o.powers or {}) do
-      list[#list + 1] = { name = pw.name, ready = pw.ready, readyIn = pw.readyIn, usable = pw.usable, source = book }
+      list[#list + 1] = { name = pw.name, ready = pw.ready, readyIn = pw.readyIn, paused = pw.paused, usable = pw.usable, source = book }
     end
   end
   local byName = {}
@@ -73,7 +73,7 @@ local function current()
             readyIn = math.max(readyIn, other.readyIn or 0)
           end
         end
-        out[#out + 1] = { name = pw.name, ready = ready, readyIn = readyIn, button = b, source = pw.source }
+        out[#out + 1] = { name = pw.name, ready = ready, readyIn = readyIn, paused = pw.paused, button = b, source = pw.source }
       end
     end
   end
@@ -237,7 +237,14 @@ local function setCount(n)
       end
     end
     if slot.bttn then
+      slot.bttn.clickDisabled = true
       slot.bttn:on("click", function()
+        if not slot.bttn.enabled then
+          if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+            ui.sound("GuiFixedButtonClick")
+          end
+          return
+        end
         powers.use(slot.power)
       end)
       slot.bttn:on("enter", function()
@@ -288,8 +295,9 @@ local function show(slot, power)
   for _, name in ipairs({ "timerOverlay0", "timerOverlay1" }) do
     local t = b:child(name)
     if t then
-      t.visible = not ready
-      if not ready then
+      local hidePausedZero = power.paused and (power.ready or 0) <= 0 and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_CLOCK_RUNNING_OLD"))
+      t.visible = not ready and not hidePausedZero
+      if t.visible then
         local f = math.floor((power.ready or 0) * 100 + 0.5) + 1
         if t.frame ~= f then
           t:gotoAndStop(f)

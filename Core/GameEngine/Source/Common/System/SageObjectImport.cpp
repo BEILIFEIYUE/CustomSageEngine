@@ -7842,6 +7842,27 @@ static void ra3MagneticEffectLines(std::string &behaviors, const TokenObject &m)
 {
 	behaviors += "    RA3MinPull = " + rawNum(m.getFloat("MinimumPullVelocity", 4)) + "\n";
 	behaviors += "    RA3MaxPull = " + rawNum(m.getFloat("MaximumPullVelocity", 20)) + "\n";
+	std::string drawId = m.getString("ScalableDrawModuleId");
+	bool printable = !drawId.empty();
+	for (char ch : drawId)
+		if ((unsigned char)ch < 32 || (unsigned char)ch > 126)
+			printable = false;
+	if (!printable)
+	{
+		drawId.clear();
+		const uint32_t h = m.getU32("ScalableDrawModuleId");
+		if (h != 0)
+		{
+			char buf[16];
+			snprintf(buf, sizeof(buf), "#%08X", h);
+			drawId = buf;
+		}
+	}
+	if (!drawId.empty())
+		behaviors += "    RA3ScalableDrawModuleId = " + drawId + "\n";
+	const std::string bone = m.getString("ScaledBoneName");
+	if (!bone.empty())
+		behaviors += "    RA3ScaledBoneName = " + bone + "\n";
 }
 
 #if defined(_MSC_VER)
@@ -14489,6 +14510,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	// (rules 4, IDA round 30 C 30.4.2, E1 + E2, correcting round 29 C's "no shapes") a template without a Geometry: none
 	// written, so the engine's default, a sphere of radius 1 (ThingTemplate); the original's at run time is the same, one
 	// SPHERE of height 1 and radius 1, active (7EC920 / 98C240), with no contact points (a bridge's shell, BaseBridge)
+	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && t.has("HealthBoxHeightOffset"))
+		s += "  RA3HealthBoxOffset = " + num(t.getFloat("HealthBoxHeightOffset", 10.0f)) + "\n";
 	// (R5.12) their sounds
 	s += soundClientBehaviors(t);
 	// (R6.8 (2)) what the announcer says about it
@@ -18051,7 +18074,8 @@ static bool tryConvertRA3CombatAbilitySpec(BinaryModuleSpec &ms, const std::vect
 			}
 			if (k == "Height") { sp->height = (float)atof(toks[2].c_str()); continue; }
 			if (k == "ApexHeight") { sp->apexHeight = (float)atof(toks[2].c_str()); continue; }
-			if (k == "EjectionBoneName" || k == "ShieldBone") { sp->boneName = toks[2]; continue; }
+			if (k == "EjectionBoneName" || k == "ShieldBone" || k == "RA3ScaledBoneName") { sp->boneName = toks[2]; continue; }
+			if (k == "RA3ScalableDrawModuleId") { sp->scalableDrawModuleId = toks[2]; continue; }
 			if (k == "EjectionBoneOffset" || k == "RA3PositionOffset") { sp->hasCoordOffset = true; parseCoord3DTokens(toks, 2, sp->offX, sp->offY, sp->offZ); continue; }
 			if (k == "RunOffMapWhenDone") { sp->runOffMapWhenDone = parseYesNoBool(toks[2]); continue; }
 			if (k == "IgnoreTargetLocation") { sp->ignoreTargetLocation = parseYesNoBool(toks[2]); continue; }
@@ -18679,6 +18703,11 @@ __declspec(noinline)
 #endif
 void Importer::collectGeometry(const TokenObject &t, const std::string &id, BinaryObjectItem &bin)
 {
+	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && t.has("HealthBoxHeightOffset"))
+	{
+		bin.hasRA3HealthBoxOffset = true;
+		bin.ra3HealthBoxOffset = t.getFloat("HealthBoxHeightOffset", 10.0f);
+	}
 	const TokenObject geo = t.object("Geometry");
 	if (!geo.valid())
 		return;

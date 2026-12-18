@@ -1312,6 +1312,9 @@ function bar.click(slot, right)
   -- (E227 12-11, UI-2: issue 13) a grey button's click (clickDisabled): only for what it is making (a building being built: held,
   -- cancelled); nothing else (the original's engine on a grey one's OnClicked: E0)
   if not slot.button.enabled and not m then
+    if not right and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD")) then
+      ui.sound("GuiFixedButtonClick")
+    end
     return
   end
   if cmd.kind == "upgrade" then

@@ -129,6 +129,23 @@
 
 ## 2026-11-06
 
+### 红警 3 · 画面和界面 10 项（E273 VISUALS_10，施工次序 9；0-CRC 纯显示对版；R52C-1 / -2 / -3 / -5 / -6 / -7 / -15 / -19 / -20 / -21 / -22 / -24 / -25）：建造范围与防御塔射程外轮廓圈、黑洞装甲按半径缩放 TORUS01、治疗图标来回播、血条锚点读 HealthBoxHeightOffset、EMP/低电只停带标志动画、技能进行中整块盖住且停表隐藏时钟、悬停敌军描边、选中闪光线性乘包络、协议点增加时才闪商店按钮、放楼虚影常置 BUILD_PLACEMENT_CURSOR 与着色器
+
+- 做了什么（规则 4，十个纯客户端/界面开关，逻辑 CRC 全 0 差，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_BUILD_RANGE_FRAME_OLD`：`RA3PlacementGrid::rangeCircles` 在摆楼或单选己方建造场/前哨/防御塔时收集本方与盟友 `ProjectedBuildabilityInfo` 建造圈（模式 0，摆楼时按 `areaTakes` 过滤）或同 `WeaponCategory` 攻击建筑射程+包围半径 / 隐形广播塔范围圈（模式 1），`RA3ModelDraw` 按 `AAAF20` 把多圆并集外边界弧段以 32 段切分、弦长 `<20 -> 10` / `>60 -> 30` 细分、片长 `×1.185` 用 `UIDecalCloud` 的 `BuildTexture` / `DefenseTexture` 贴地并染本地玩家阵营色。
+  2. `GGC_RA3_BLACKHOLE_SCALE_OLD`：双通道导入 `MagneticEffectUpdate` 的 `ScalableDrawModuleId`（兼容二进制 `Poid` `#%08X` 哈希）与 `ScaledBoneName`，`RA3ModelDraw::poseNow` 对突击驱逐舰 `ModuleTag_ShieldDraw` 下 `TORUS01` 子部件按开启时 `Radius / max(1, model->radius)`、关闭时 `0` 缩放（`723A10 / 8EED80`）。
+  3. `GGC_RA3_HEAL_ICON_SEQ_OLD`：`Drawable::ra3DrawHealIcon` 的帧序列从单向取模改为折返播放 `0..n-1, n-1..0`（`B135D0`）。
+  4. `GGC_RA3_HEALTHBOX_OFFSET_OLD`：`ThingTemplate` 双通道直绑 `HealthBoxHeightOffset`（缺省 `10.0f`），`Object::getHealthBoxPosition`（仅客户端三处读取）按该偏移定血条与状态图标高度（`7252B0`）。
+  5. `GGC_RA3_ANIM_POWER_FLAG_OLD`：`RA3ModelDraw::poseNow` 在仅因 `EMP` 或 `UNDERPOWERED` 触发停播、且当前 `AnimState` 未标 `DO_NOT_PLAY_WHEN_UNPOWERED` 时保持动画播放（`8EED80`，不改 `Drawable::ra3MayAnimate` 以免影响冻结等禁用）。
+  6. `GGC_RA3_CLOCK_RUNNING_OLD`：`RA3GameAPI::uiPowerState` 对运行中/激活中的技能把 `ready` 置 `0.0f`（整块遮罩，`6EBAF0`），并向 `pushPowers / gTimers / gPlayerPowers / gAbilities` 导出 `paused`（`6D4AF0`），`hud/{selection,powers}.lua` 在 `paused and ready <= 0` 时隐藏时钟遮罩。
+  7. `GGC_RA3_HOVER_ENEMY_OLD`：`RA3UIData::hoverOutlined` 对所有可选物体返回真，鼠标悬停敌军同样描外轮廓（`8EF5B0`）。
+  8. `GGC_RA3_SELECT_FLASH_MULT_OLD`：`m_selectionFlashEnvelope` 按每秒 30 步（`stepMult = 2.0f`）推进，`RA3UIData::selectionFlash` 返回线性 `peakRgb * f * (v / p)`（峰值 `1.5x`：1 步峰 + 1 步维持 + 4 步线性衰减，`5391B0`）。
+  9. `GGC_RA3_STORE_FLASH_OLD`：`hud/experience.lua` 仅在协议点数比上一次增加（`points > prevPoints`）时才点亮 `playerTechStoreButton` 闪烁、打开协议面板即停闪；`hud/{experience,powers,selection,commandmodebar,commandbar}.lua` 禁用按钮左键点击补播 `GuiFixedButtonClick`。
+  10. `GGC_RA3_GHOST_STATE_OLD`：新增模型条件 `MODELCONDITION_BUILD_PLACEMENT_CURSOR`，`RA3GameAPI` 的 `gGhost` 设 `0.45f` 不透明度（`C7DB40`）、同时置 `BUILD_PLACEMENT_CURSOR` 与水面上 `OVER_WATER`、并挂 `OrdersManagerSettings.BuildPlacementShader`（`ShaderOverride_BuildPlacementCursor`）；顺带将 `RA3ModelDraw::lookOf` 的 `RIFT_SHADER` 注释转正（`R52-33`）。
+- 证据：`AAAF20 / 723A10 / B135D0 / 7252B0 / 8EED80 / 6EBAF0 / 6D4AF0 / 8EF5B0 / 5391B0 / C7DB40`（E2 + E1）。
+- 文件：27 个 C++ 文件 + 5 个 Lua 文件 + 3 个场景/文档文件；存档不变；没有新的内存池类。
+- 场景：新增 `visuals_e273`（`d` 8/8、`o` 7/7，逻辑 CRC `E0DAAAA2 == E0DAAAA2`，直绑与 INI 导入 CRC 完全一致）；库内 `heal_icon`、`anim_pause`、`rift_shader`（补齐 `r1` 按 `GGC_RA3_CHRONO_TERRAIN_KILL_OLD` 的单开关拆行）、`magnet_order` 在 `d` / `o` 两档全部 0 失败且每条 `d == o` 0-CRC。
+
 ### 红警 3 · 试玩和光标（E272 PLAYTEST_CURSOR，施工次序 8；R52C-10 / -12 / -16 / -17 / -18、R52B-6）：点选只测 W3DCollisionBox（幻影力场不再挡鼠标）、友军目标走武器 RadiusDamageAffects（工程师 IFV 对己方车辆出攻击光标并直接点修、对步兵/建筑/敌军出普通箭头）、单位损失语音按原版五道门（轰炸机飞完消失和忍者暗杀不误报）
 
 - 做了什么（规则 4，三个开关，不设 = 新做法，设 1 = 原样）：

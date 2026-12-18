@@ -398,6 +398,31 @@ Bool SpecialPowerModule::isReady() const
 	* 0.2f = 20% ready
 	* etc ... */
 //-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3IsCountdownPaused() const
+{
+	if (m_pausedCount > 0)
+		return TRUE;
+	const SpecialPowerTemplate *sp = getSpecialPowerModuleData()->m_specialPowerTemplate;
+	const Object *obj = getObject();
+	const Player *player = obj ? obj->getControllingPlayer() : nullptr;
+	if (sp && sp->ra3SharedSync() && player && ra3SharedPauseOn())
+	{
+		if (ra3SharedBuiltOn() && !player->ra3HasSharedPowerTimer(sp))
+			return TRUE;
+		for (const Object *o = TheGameLogic ? TheGameLogic->getFirstObject() : nullptr; o; o = o->getNextObject())
+		{
+			if (o->getControllingPlayer() != player || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				continue;
+			const SpecialPowerModule *m = dynamic_cast<const SpecialPowerModule *>(o->getSpecialPowerModule(sp));
+			if (m != nullptr && m->ra3SharedSourceUsable())
+				return FALSE;
+		}
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Real SpecialPowerModule::getPercentReady() const
 {
 	if( m_pausedCount > 0 && m_pausedPercent == 1.0f )

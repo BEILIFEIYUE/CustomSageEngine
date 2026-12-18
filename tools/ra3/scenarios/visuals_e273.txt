@@ -1,0 +1,39 @@
+# visuals_e273 (rules 4, E273 12-18, the fifth cycle's no. 9 visuals package; 0-CRC display & UI parity; R52-30 / -31 / -32 / -40 / -51 / -52 / -78).
+# Verifies pure client/UI parity items and 0 logic CRC impact between d and o:
+#  - HEALTHBOX_OFFSET: AlliedWarFactory (HealthBoxHeightOffset 40): healthboxz > 70 (84.4) under new, < 70 (54.4, +10) under =1.
+#  - HOVER_ENEMY: enemy Hammer tank et hoveroutline yes under new, no under =1; own war factory wf hoveroutline yes both ways.
+#  - BLACKHOLE_SCALE: Assault Destroyer ad (ScalableDrawModuleId ModuleTag_ShieldDraw, ScaledBoneName TORUS01): bhscale 0 -> 200 on toggle.
+#  - BUILD_RANGE_FRAME: selecting cy gives 3 mode-0 circles (starting yard + cy + op, enemy ecy excluded; 0 under =1); selecting bd1 gives 2 mode-1 circles
+#    (bd1 + bd2 same WeaponCategory GUN, sp1 LIGHTNING and enemy ebd excluded; 0 under =1); selecting sp1 gives 1 mode-1 circle.
+# Logic frames (timebase 15); messages: on. Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn cy me AlliedConstructionYard near start -450 -300 facing 0
+0: spawn op me AlliedOutpost near start -150 -300 facing 0
+0: spawn wf me AlliedWarFactory near start -450 150 facing 0
+0: spawn bd1 me AlliedBaseDefense near start -150 150 facing 0
+0: spawn bd2 me AlliedBaseDefense near start -50 150 facing 0
+0: spawn sp1 me AlliedBaseDefenseAdvanced near start 50 150 facing 0
+0: spawn ad me AlliedAntiNavyShipTech1 at 2320 2280 facing 0
+0: spawn et enemy SovietAntiVehicleVehicleTech1 near start 400 150 facing 180
+0: spawn ecy enemy SovietConstructionYard near start 700 -300 facing 180
+0: spawn ebd enemy SovietBaseDefenseGround near start 700 150 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+4: et stop
+10: expect wf hoveroutline yes
+10: ifr4new GGC_RA3_HOVER_ENEMY_OLD expect et hoveroutline yes
+10: ifr4old GGC_RA3_HOVER_ENEMY_OLD expect et hoveroutline no
+10: ifr4new GGC_RA3_HEALTHBOX_OFFSET_OLD expect wf healthboxz > 70
+10: ifr4old GGC_RA3_HEALTHBOX_OFFSET_OLD expect wf healthboxz < 70
+10: ifr4new GGC_RA3_BUILD_RANGE_FRAME_OLD expect cy rangecircles 0 = 3
+10: ifr4old GGC_RA3_BUILD_RANGE_FRAME_OLD expect cy rangecircles 0 = 0
+10: ifr4new GGC_RA3_BUILD_RANGE_FRAME_OLD expect bd1 rangecircles 1 = 2
+10: ifr4old GGC_RA3_BUILD_RANGE_FRAME_OLD expect bd1 rangecircles 1 = 0
+10: ifr4new GGC_RA3_BUILD_RANGE_FRAME_OLD expect sp1 rangecircles 1 = 1
+10: expect ad bhscale = 0
+15: ad ability RA3_SpecialPower_ToggleMagneticArmor
+25: expect ad bhscale = 200
+30: quit
