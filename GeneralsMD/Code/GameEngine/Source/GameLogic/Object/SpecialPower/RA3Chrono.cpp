@@ -44,6 +44,7 @@
 #include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
+#include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/SageAssetManager.h"	// OpenCNC (E260 12-14, RIFT_SHADER) the ShaderOverride by name
 
@@ -1084,6 +1085,28 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 	// what lands on what (Telefrag: R6.8 (3)'s look round, STAND-IN for 7D4740's query by the store's Radius)
 	if (!back.empty())
 		arrived(back, j.link, j.mode, FALSE);
+	// OpenCNC (rules 4, IDA displacement package 1: 0x7D4740 tel45.c 497-515 -> 0x7A7FC0, E1 + E2): after Telefrag / Swap
+	// placement, each arrived unit runs 0x7A7FC0 (Pack_call440 cell gate on its 20-unit cell, KINDOF_HARVESTER exempted on
+	// ground cell type 4; for Swap, partner first at 500 then first pick at 514), dying by 0x79EA50(o, 1, 2, ownerID)
+	// (CRUSH / CRUSHED) when its destination terrain/water/obstacle is illegal. GGC_RA3_CHRONO_TERRAIN_KILL_OLD=1: HEAD.
+	if (!back.empty() && Pathfinder::ra3ChronoTerrainKillOn())
+	{
+		std::vector<ObjectID> checkOrder = back;
+		if (j.partner != INVALID_ID)
+			std::stable_partition(checkOrder.begin(), checkOrder.end(), [&j](ObjectID id) { return id == j.partner; });
+		for (ObjectID id : checkOrder)
+		{
+			Object *o = TheGameLogic->findObjectByID(id);
+			if (o && !o->isEffectivelyDead() && !TheAI->pathfinder()->ra3ChronoArrivalLegal(o))
+			{
+				if (logArrivals())
+					fprintf(stderr, "[ra3chrono] frame %u %s %u crushed by illegal arrival terrain at %.1f %.1f\n",
+					        TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID(),
+					        o->getPosition()->x, o->getPosition()->y);
+				ra3Kill(o, getObject());
+			}
+		}
+	}
 	// 7D9E50's end: the store's list and markers gone (754060), its place forgotten, its persistent object killed (7A7CA0)
 	if (store)
 	{

@@ -279,6 +279,22 @@ public:
 	Bool ra3MoverLineClear( const Object *obj, const Coord3D &a, const Coord3D &b, Int layer, UnsignedInt ra3SurfaceMask, Bool checkMoving );
 	Locomotor* ra3ChooseBestLocomotor( const Object *obj, PathfindLayerEnum layer, LocomotorSet *locomotorSet, const Coord3D *pos, Locomotor *curLocomotor ) const;
 	Bool ra3LocomotorTemplateWorksAt( PathfindLayerEnum layer, const class LocomotorTemplate *lt, const Coord3D *pos ) const;
+	/// OpenCNC (rules 4, IDA displacement package 1: ra3_1.12.game.i64 0x7A7FC0 -> 0x69BB70 -> 0x69BAB0 -> 0x696FC0, E1 + E2)
+	/// Chrono arrival cell legality (GGC_RA3_CHRONO_TERRAIN_KILL_OLD unset): non-IMMOBILE object with AI must pass 696FC0 on its
+	/// 20-unit cell and layer, with ground cell type 4 (structure obstacle) exempted for KINDOF_HARVESTER.
+	static Bool ra3ChronoTerrainKillOn();
+	Bool ra3ChronoArrivalLegal( const Object *obj ) const;
+	/// OpenCNC (rules 4, IDA displacement package 1: ra3_1.12.game.i64 0x7BA340 -> 0x70CEB0 -> 0x6EF430, E1 + E2)
+	/// Ballistic / parachute / forced-drop landing surface legality (GGC_RA3_LANDING_SURFACE_KILL_OLD unset): checks 0x70CEB0 on
+	/// the 20-unit cell (type 4 mapped to 1 underwater else 0; type 9 rechecked against shallow/deep water depth) and kills with
+	/// 0x79EA50(obj, DAMAGE_UNRESISTABLE, DEATH_NORMAL, killerID) when no locomotor in the active LocomotorSet supports it.
+	static Bool ra3LandingSurfaceKillOn();
+	Bool ra3HasLocomotorForSurfaceAt( const Object *obj, const Coord3D *posOverride = nullptr, Bool classifyPointLayer = TRUE ) const;
+	Bool ra3CheckLandingSurfaceOrKill( Object *obj, ObjectID killerID, Bool classifyPointLayer = TRUE ) const;
+	/// OpenCNC (rules 4, IDA displacement package 1: ra3_1.12.game.i64 TransportContain 0x708940 + 0x68B0B0, E1 + E2)
+	/// Rider exit terrain test on Red Alert 3's 20-unit cells (GGC_RA3_TRANSPORT_EXIT_SURF_OLD unset).
+	static Bool ra3TransportExitSurfOn();
+	Bool ra3TransportRiderCanExitAt( PathfindLayerEnum layer, const Locomotor *locomotor, const Coord3D *pos ) const;
 	Bool ra3SearchStep( const Object *obj, PathfindCell *parentCell, const ICoord2D &newCoord, Bool centerInCell,
 		LocomotorSurfaceTypeMask surfaces, Bool isCrusher, RA3CellCtx &ctx );
 	void ra3OptimizePath( const Object *obj, Path *path );

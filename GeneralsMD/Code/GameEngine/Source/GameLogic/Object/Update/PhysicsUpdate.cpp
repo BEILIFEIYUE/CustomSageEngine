@@ -45,6 +45,7 @@
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"	// (PF-05b: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -860,6 +861,11 @@ void PhysicsBehavior::ra3Finish(Bool keepMatrix)
 		if (TheWeaponStore && !obj->isDestroyed())
 			TheWeaponStore->createAndFireTempWeapon(w, from ? from : obj, obj);
 	}
+	// OpenCNC (rules 4, IDA displacement package 1: 0x7BA340 lines 564-573 -> 0x70CEB0, E1 + E2): after the landing weapon,
+	// non-IMMOBILE object with AI checks 0x70CEB0 (&reclassifyLayer = 1); no valid locomotor surface kills by 0x79EA50(6, 1,
+	// launcher). GGC_RA3_LANDING_SURFACE_KILL_OLD=1: HEAD.
+	if (TheAI && !obj->isDestroyed() && !obj->isEffectivelyDead())
+		TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(obj, f.launcher, TRUE);
 	f.launcher = INVALID_ID;
 }
 

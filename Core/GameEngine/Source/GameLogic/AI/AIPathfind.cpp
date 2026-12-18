@@ -52,8 +52,10 @@
 #include "GameClient/Line2D.h"
 
 #include "GameLogic/AI.h"
+#include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -14518,6 +14520,150 @@ Locomotor* Pathfinder::ra3ChooseBestLocomotor( const Object * /*obj*/, PathfindL
 	if (curLocomotor == nullptr)
 		return locomotorSet->getLocomotorAt( 0 );
 	return curLocomotor;
+}
+
+Bool Pathfinder::ra3ChronoTerrainKillOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_CHRONO_TERRAIN_KILL_OLD");
+	return TheGlobalData->m_ra3Only && ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, IDA displacement package 1: 0x7A7FC0 -> 0x69BB70 -> 0x69BAB0 -> 0x696FC0 + 0x690AD0, E1 + E2)
+Bool Pathfinder::ra3ChronoArrivalLegal( const Object *obj ) const
+{
+	if (obj == nullptr || obj->isKindOf( KINDOF_IMMOBILE ) || m_ra3Cells.empty())
+		return TRUE;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return TRUE;
+	const UnsignedInt ra3Surfaces = ai->getLocomotorSet().getValidRA3Surfaces();
+	if (ra3Surfaces == 0)
+		return TRUE;
+	const Coord3D &p = *obj->getPosition();
+	const Int X = REAL_TO_INT_FLOOR( p.x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( p.y * 0.050000001f );
+	const Int rawL = ra3LayersActive() ? ra3PointLayer( p ) : (Int)obj->getLayer();
+	const Int L = (rawL >= 2 && rawL <= 15 && m_ra3LayersBuilt) ? rawL : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	const ObjectID ignore = ai->getIgnoredObstacleID();
+	const LocomotorSurfaceTypeMask surf = ai->getLocomotorSet().getValidSurfaces();
+	if (c != nullptr && c->type != 5 && c->type != 6 && ra3G20GateC( c, ignore, surf, ra3Surfaces ) == 0)
+		return TRUE;
+	// 0x7A7FC0: 0x690AD0 ground cell type == 4 (structure obstacle) exempts KINDOF_HARVESTER (bit 17 = 0x20000)
+	const RA3Cell *gc = ra3Cell( X, Y );
+	if (gc != nullptr && gc->type == 4 && obj->isKindOf( KINDOF_HARVESTER ))
+		return TRUE;
+	return FALSE;
+}
+
+Bool Pathfinder::ra3LandingSurfaceKillOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LANDING_SURFACE_KILL_OLD");
+	return TheGlobalData->m_ra3Only && ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, IDA displacement package 1: 0x70CEB0 -> 0x6EF430, E1 + E2)
+Bool Pathfinder::ra3HasLocomotorForSurfaceAt( const Object *obj, const Coord3D *posOverride, Bool classifyPointLayer ) const
+{
+	if (obj == nullptr || obj->isKindOf( KINDOF_IMMOBILE ) || m_ra3Cells.empty())
+		return TRUE;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return TRUE;
+	const LocomotorSet &locomotorSet = ai->getLocomotorSet();
+	if (locomotorSet.getValidRA3Surfaces() == 0)
+		return TRUE;
+	const Coord3D &p = posOverride != nullptr ? *posOverride : *obj->getPosition();
+	Int rawL = (Int)obj->getLayer();
+	if (classifyPointLayer && ra3LayersActive())
+		rawL = ra3PointLayer( p );
+	const Int L = (rawL >= 2 && rawL <= 15 && m_ra3LayersBuilt) ? rawL : 1;
+	const Int X = REAL_TO_INT_FLOOR( p.x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( p.y * 0.050000001f );
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	Int cellType = c != nullptr ? (Int)c->type : 0;
+	const Int rawCellType = cellType;
+	if (cellType == 4)
+		cellType = TheTerrainLogic->isUnderwater( p.x, p.y ) ? 1 : 0;
+	const UnsignedInt mask = ra3CB122C( cellType );
+	const Locomotor *found = nullptr;
+	const Int count = locomotorSet.getLocomotorCount();
+	for (Int i = 0; i < count; ++i)
+	{
+		const Locomotor *cand = locomotorSet.getLocomotorAt( i );
+		if (cand == nullptr)
+			continue;
+		const UnsignedInt lsurf = cand->getLocomotorTemplate()->getRA3Surfaces();
+		if ((mask & lsurf) != 0)
+		{
+			found = cand;
+			break;
+		}
+	}
+	if (found == nullptr)
+		return FALSE;
+	if (rawCellType == 9)
+	{
+		Real waterZ = 0.0f, terrainZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater( p.x, p.y, &waterZ, &terrainZ ))
+		{
+			const Real depth = waterZ - terrainZ;
+			const Int subType = depth > m_ra3DeepWaterDepth ? 7 : (depth > m_ra3WadeWaterDepth ? 1 : 0);
+			if ((ra3CB122C( subType ) & locomotorSet.getValidRA3Surfaces()) == 0)
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+Bool Pathfinder::ra3CheckLandingSurfaceOrKill( Object *obj, ObjectID killerID, Bool classifyPointLayer ) const
+{
+	if (!ra3LandingSurfaceKillOn() || obj == nullptr || obj->isEffectivelyDead())
+		return TRUE;
+	if (ra3HasLocomotorForSurfaceAt( obj, nullptr, classifyPointLayer ))
+		return TRUE;
+	// 0x7BA340: 0x79EA50(obj, 6 = DAMAGE_UNRESISTABLE, 1 = DEATH_NORMAL, killerID)
+	BodyModuleInterface *body = obj->getBodyModule();
+	if (body != nullptr)
+	{
+		DamageInfo di;
+		di.in.m_damageType = DAMAGE_UNRESISTABLE;
+		di.in.m_deathType = DEATH_NORMAL;
+		di.in.m_sourceID = killerID;
+		di.in.m_amount = body->getMaxHealth();
+		di.in.m_kill = TRUE;
+		obj->attemptDamage( &di );
+	}
+	else
+	{
+		obj->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+	}
+	return FALSE;
+}
+
+Bool Pathfinder::ra3TransportExitSurfOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TRANSPORT_EXIT_SURF_OLD");
+	return TheGlobalData->m_ra3Only && ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, IDA displacement package 1: TransportContain 0x708940 + 0x68B0B0, E1 + E2)
+Bool Pathfinder::ra3TransportRiderCanExitAt( PathfindLayerEnum layer, const Locomotor *locomotor, const Coord3D *pos ) const
+{
+	if (locomotor == nullptr || pos == nullptr)
+		return FALSE;
+	const UnsignedInt lsurf = locomotor->getLocomotorTemplate()->getRA3Surfaces();
+	if (m_ra3Cells.empty() || lsurf == 0)
+		return const_cast<Pathfinder *>(this)->validMovementTerrain( layer, locomotor, pos );
+	const Int X = REAL_TO_INT_FLOOR( pos->x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( pos->y * 0.050000001f );
+	const Int L = ((Int)layer >= 2 && (Int)layer <= 15 && m_ra3LayersBuilt) ? (Int)layer : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	if (c == nullptr || c->type == 4 || c->type == 5 || c->type == 6)
+		return FALSE;
+	if (L >= 2 && c->layer >= 2 && c->type == 0)
+		return TRUE;
+	return (lsurf & ra3CB122C( (Int)c->type )) != 0;
 }
 
 // (6ADDD0, A 4.1 / 4.2) the window walk over the nodes v (mode 0: the path's nodes; ring 2: its optimized chain) from the

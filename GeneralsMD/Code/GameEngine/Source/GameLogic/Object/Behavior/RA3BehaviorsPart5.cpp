@@ -50,6 +50,8 @@
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 
@@ -273,7 +275,15 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 		{
 			Coord3D land = targetPos;
 			land.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(land.x, land.y) : land.z;
+			if (TheTerrainLogic && Pathfinder::ra3LandingSurfaceKillOn())
+			{
+				Real waterZ = 0.0f;
+				if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
+					land.z = waterZ;
+			}
 			victim->setPosition(&land);
+			if (TheAI && !victim->isEffectivelyDead())
+				TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(victim, caster ? caster->getID() : INVALID_ID, TRUE);
 		}
 	}
 }

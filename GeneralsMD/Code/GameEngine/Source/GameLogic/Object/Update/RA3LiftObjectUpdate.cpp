@@ -33,6 +33,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 
 namespace
@@ -41,7 +43,14 @@ const Real MAX_HEIGHT = 25.0f;   ///< (an air target above 30)
 
 Real groundUnder(const Object *o)
 {
-	return TheTerrainLogic->getGroundHeight(o->getPosition()->x, o->getPosition()->y);
+	Real z = TheTerrainLogic->getGroundHeight(o->getPosition()->x, o->getPosition()->y);
+	if (Pathfinder::ra3LandingSurfaceKillOn())
+	{
+		Real waterZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater(o->getPosition()->x, o->getPosition()->y, &waterZ) && waterZ > z)
+			z = waterZ;
+	}
+	return z;
 }
 
 /// (2026-10-30, test5) as the original: up to MaxElevationFromGround while she holds it (the warrior she held from f3746
@@ -414,6 +423,8 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 						av->setPosition(&p);
 						av->clearDisabled(DISABLED_HELD);
 						setLifted(av, FALSE);
+						if (TheAI && !av->isEffectivelyDead())
+							TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(av, obj->getID(), TRUE);
 					}
 				}
 			}
@@ -452,6 +463,8 @@ void RA3LiftObjectUpdate::onDelete()
 			o->setPosition(&pos);
 			o->clearDisabled(DISABLED_HELD);
 			setLifted(o, FALSE);
+			if (TheAI && !o->isEffectivelyDead())
+				TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
 		}
 	for (const AreaLiftedEntry &e : m_areaVictims)
 		if (Object *o = TheGameLogic->findObjectByID(e.id))
@@ -462,6 +475,8 @@ void RA3LiftObjectUpdate::onDelete()
 			o->setPosition(&pos);
 			o->clearDisabled(DISABLED_HELD);
 			setLifted(o, FALSE);
+			if (TheAI && !o->isEffectivelyDead())
+				TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
 		}
 	m_areaVictims.clear();
 	m_victim = m_lowering = INVALID_ID;

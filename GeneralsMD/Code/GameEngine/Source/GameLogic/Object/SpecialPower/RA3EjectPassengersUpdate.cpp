@@ -41,6 +41,7 @@
 #include <cmath>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E179 12-06, M-13's rest) Pathfinder::ra3Rules4Game
 
 //-------------------------------------------------------------------------------------------------
@@ -203,6 +204,12 @@ void RA3EjectPassengersUpdate::ejectOne()
 		land.y += r * DETMATH_sinf(angle);
 	}
 	land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
+	if (Pathfinder::ra3LandingSurfaceKillOn())
+	{
+		Real waterZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
+			land.z = waterZ;
+	}
 	// how long it is in the air: the man-cannon's flight at Speed (a Red Alert 3 frame is two of ours); a paratrooper's
 	// fall from Height at about 75 a second
 	UnsignedInt flight;
@@ -261,6 +268,9 @@ void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
 	setFlying(passenger, FALSE);
 	if (AIUpdateInterface *ai = passenger->getAI())
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+	// OpenCNC (rules 4, IDA displacement package 1: 0x7D3E80 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
+	if (TheAI && !passenger->isEffectivelyDead())
+		TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(passenger, getObject()->getID(), TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -22,6 +22,7 @@
 #include "Common/GlobalData.h"	// (rules 4, E101 11-30, the garrison aura package)
 #include "Common/LogicSwitch.h"
 #include "Common/ThingTemplate.h"
+#include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
@@ -337,7 +338,16 @@ void RA3GatherEjectUpdate::release(Bool crush)
 			{
 				Coord3D pos = *o->getPosition();
 				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+				if (Pathfinder::ra3LandingSurfaceKillOn())
+				{
+					Real waterZ = 0.0f;
+					if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z)
+						pos.z = waterZ;
+				}
 				o->setPosition(&pos);
+				// OpenCNC (rules 4, IDA displacement package 1: 0x7700B0 / 0x7B8C30 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
+				if (TheAI && !o->isEffectivelyDead())
+					TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
 			}
 		}
 }
