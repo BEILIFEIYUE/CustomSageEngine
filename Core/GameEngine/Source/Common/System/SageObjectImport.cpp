@@ -722,6 +722,8 @@ private:
 		const std::string &slotMap, BinaryObjectItem &bin);
 	void collectBodyModule(const TokenObject &t, bool spellBook, BinaryObjectItem &bin);
 	void appendModulesFromBlockText(BinaryObjectItem &bin, const std::string &blockText, int moduleType);
+	void collectSoundClientUpdates(const TokenObject &t, BinaryObjectItem &bin);
+	void collectEvaClientUpdates(const TokenObject &t, BinaryObjectItem &bin);
 	void collectCreateFX(const TokenObject &t, BinaryObjectItem &bin);
 	void collectGeometry(const TokenObject &t, const std::string &id, BinaryObjectItem &bin);
 	void collectEvaEvents(const TokenObject &t, BinaryObjectItem &bin);
@@ -14274,8 +14276,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		collectCreateFX(t, *binOut);
 		collectGeometry(t, id, *binOut);
-		appendModulesFromBlockText(*binOut, soundClientBehaviors(t), 2);
-		appendModulesFromBlockText(*binOut, evaClientUpdates(t), 2);
+		collectSoundClientUpdates(t, *binOut);
+		collectEvaClientUpdates(t, *binOut);
 		collectEvaEvents(t, *binOut);
 		for (const char *list : {"ClientBehaviors"})
 			for (const TokenObject &m : t.list(list))
@@ -15288,7 +15290,6 @@ __declspec(noinline)
 #endif
 void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObjectItem &bin)
 {
-	std::string earlyBlocks;
 	if (const uint32_t setId = refId(t, "CommandSet", "LogicCommandSet"))
 		if (const Asset *cs = opt.find ? opt.find("LogicCommandSet", setId) : nullptr)
 		{
@@ -15297,35 +15298,46 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 				bin.commandSet = set;
 			if (constructionSets.count(set))
 			{
-				std::string queues;
+				auto cqSpec = std::make_shared<BinaryConstructionQueueSpec>();
 				for (const TokenObject &m : t.list("Behaviors"))
 					if (m.isType("ProductionUpdate"))
 						if (const char *q = enumName(ProductionQueueTypeNames, m.getInt("Type", -1)))
 							if (strcmp(q, "INVALID") != 0)
-								queues += std::string(" ") + q;
-				earlyBlocks += "  Behavior = RA3ConstructionQueue ModuleTag_RA3Construction\n    Queues =" +
-				               (queues.empty() ? std::string(" MAIN_STRUCTURE") : queues) + "\n  End\n";
+								cqSpec->queues.push_back(q);
+				if (cqSpec->queues.empty())
+					cqSpec->queues.push_back("MAIN_STRUCTURE");
+				BinaryModuleSpec ms;
+				ms.kind = BinaryModuleSpec::MOD_CONSTRUCTION_QUEUE;
+				ms.moduleType = 0;
+				ms.className = "RA3ConstructionQueue";
+				ms.moduleTag = "ModuleTag_RA3Construction";
+				ms.ext = std::move(cqSpec);
+				bin.modules.push_back(std::move(ms));
 			}
 		}
 	const char *placement = enumName(BuildPlacementTypeNames, t.getInt("BuildPlacementTypeFlag", 0));
 	const char *queue = enumName(ProductionQueueTypeNames, t.getInt("ProductionQueueType", -1));
-	std::string areas;
+	std::vector<BinaryBuildabilitySpec::AreaSpec> areaSpecs;
 	for (const TokenObject &b : t.list("ProjectedBuildabilityInfo"))
 	{
 		const float rx = b.getFloat("Radius"), ry = b.has("RadiusY") ? b.getFloat("RadiusY") : rx;
-		std::string types;
+		std::vector<std::string> types;
 		const std::vector<uint32_t> flags = b.getFlags("BuildPlacementTypes", BuildPlacementTypeFlagsWords);
 		for (const EnumName *e = BuildPlacementTypeFlagsNames; e->name; ++e)
 			if (e->value > 0 && flagSet(flags, e->value))
-				types += std::string(" ") + e->name;
+				types.push_back(e->name);
 		if (types.empty() || rx <= 0)
 			continue;
-		std::string restriction;
+		BinaryBuildabilitySpec::AreaSpec area;
+		area.radiusX = rx;
+		area.radiusY = ry;
+		area.heightVariation = b.getFloat("AllowedBuildabilityHeightVariation", 50.0f);
+		area.types = std::move(types);
 		const TokenObject f = b.object("AllowedObjectFilter");
 		if (f.valid())
 		{
 			const int rule = f.getInt("Rule", 3);
-			std::string named[2];
+			std::vector<std::string> named[2];
 			const char *lists[2] = {"IncludeThing", "ExcludeThing"};
 			for (int k = 0; k < 2; ++k)
 				for (uint32_t off : f.valueList(lists[k]))
@@ -15334,39 +15346,50 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 					if (!a && opt.find)
 						a = opt.find("GameObject", f.u32At(off));
 					if (a)
-						named[k] += std::string(" ") + objectName(a->instanceName());
+						named[k].push_back(objectName(a->instanceName()));
 				}
 			const bool navalOld = GGC_LOGIC_ENV("GGC_RA3_NAVALAREA_OLD") && GGC_LOGIC_ENV("GGC_RA3_NAVALAREA_OLD")[0] == '1';
 			if (navalOld)
-				restriction = named[0].empty() ? std::string() : (rule == 2 ? " ONLY" : " EXCEPT") + named[0];
+			{
+				if (!named[0].empty())
+				{
+					area.only = (rule == 2);
+					area.objects = std::move(named[0]);
+				}
+			}
 			else if (rule != 1)
-				restriction = " ONLY" + named[0];
+			{
+				area.only = true;
+				area.objects = std::move(named[0]);
+			}
 			else if (!named[1].empty())
-				restriction = " EXCEPT" + named[1];
+			{
+				area.only = false;
+				area.objects = std::move(named[1]);
+			}
 		}
-		const float heightVariation = b.getFloat("AllowedBuildabilityHeightVariation", 50.0f);
-		const std::string height = heightVariation != 50.0f ? " HEIGHT " + num(heightVariation) : std::string();
-		areas += "    Area = " + num(rx) + " " + num(ry) + height + types + restriction + "\n";
+		areaSpecs.push_back(std::move(area));
 	}
 	const bool placed = placement && strcmp(placement, "INVALID") != 0;
 	const bool unitPlaced = hasKindOf(t, "UNIT_BUILT_LIKE_STRUCTURE");
-	if (placed || unitPlaced || !areas.empty())
+	if (placed || unitPlaced || !areaSpecs.empty())
 	{
-		earlyBlocks += "  Behavior = RA3Buildability ModuleTag_RA3Buildability\n";
+		auto bSpec = std::make_shared<BinaryBuildabilitySpec>();
 		if (placed)
-			earlyBlocks += std::string("    PlacementType = ") + placement + "\n";
+			bSpec->placementType = placement;
 		if (queue && strcmp(queue, "INVALID") != 0)
-			earlyBlocks += std::string("    QueueType = ") + queue + "\n";
+			bSpec->queueType = queue;
+		uint32_t buildOnMask = 0;
+		if (!hasKindOf(t, "CAN_NOT_BUILD_ON_LAND"))
+			buildOnMask |= 1u;
+		if (hasKindOf(t, "CAN_BUILD_ON_WATER"))
+			buildOnMask |= 2u;
+		if (hasKindOf(t, "CAN_BUILD_ON_DEEP_WATER"))
+			buildOnMask |= 4u;
+		if (buildOnMask != 1u)
 		{
-			std::string on;
-			if (!hasKindOf(t, "CAN_NOT_BUILD_ON_LAND"))
-				on += " LAND";
-			if (hasKindOf(t, "CAN_BUILD_ON_WATER"))
-				on += " WATER";
-			if (hasKindOf(t, "CAN_BUILD_ON_DEEP_WATER"))
-				on += " DEEP_WATER";
-			if (on != " LAND")
-				earlyBlocks += "    BuildOn =" + (on.empty() ? std::string(" NOWHERE") : on) + "\n";
+			bSpec->hasBuildOn = true;
+			bSpec->buildOnMask = buildOnMask;
 		}
 		for (const TokenObject &bm : t.list("Behaviors"))
 			if (bm.isType("StructurePlacementBehavior"))
@@ -15376,11 +15399,13 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 					continue;
 				const char *type = enumName(GeometryTypeNames, sh.getInt("Type"));
 				const uint32_t off = sh.offset("Offset");
-				earlyBlocks += std::string("    RA3RestrictedArea = ") +
-				     (type && !strcmp(type, "BOX") ? "BOX" : type && !strcmp(type, "CYLINDER") ? "CYLINDER" : "SPHERE") + " " +
-				     num(sh.getFloat("MajorRadius", 0)) + " " + num(sh.getFloat("MinorRadius", 0)) + " " + num(sh.getFloat("Height", 0)) +
-				     " " + num(off ? sh.floatAt(off) : 0.0f) + " " + num(off ? sh.floatAt(off + 4) : 0.0f) + " " +
-				     num(off ? sh.floatAt(off + 8) : 0.0f) + "\n";
+				bSpec->restrictedArea.shape = (type && !strcmp(type, "BOX")) ? 3 : ((type && !strcmp(type, "CYLINDER")) ? 2 : 1);
+				bSpec->restrictedArea.major = sh.getFloat("MajorRadius", 0);
+				bSpec->restrictedArea.minor = sh.getFloat("MinorRadius", 0);
+				bSpec->restrictedArea.height = sh.getFloat("Height", 0);
+				bSpec->restrictedArea.x = off ? sh.floatAt(off) : 0.0f;
+				bSpec->restrictedArea.y = off ? sh.floatAt(off + 4) : 0.0f;
+				bSpec->restrictedArea.z = off ? sh.floatAt(off + 8) : 0.0f;
 			}
 		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
 		{
@@ -15390,17 +15415,24 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 			{
 				const char *type = enumName(GeometryTypeNames, ps.getInt("Type"));
 				const uint32_t off = ps.offset("Offset");
-				earlyBlocks += std::string("    RA3PlacementShape = ") +
-				     (type && !strcmp(type, "BOX") ? "BOX" : type && !strcmp(type, "CYLINDER") ? "CYLINDER" : "SPHERE") + " " +
-				     num(ps.getFloat("MajorRadius", 0)) + " " + num(ps.getFloat("MinorRadius", 0)) + " " + num(ps.getFloat("Height", 0)) +
-				     " " + num(off ? ps.floatAt(off) : 0.0f) + " " + num(off ? ps.floatAt(off + 4) : 0.0f) + " " +
-				     num(off ? ps.floatAt(off + 8) : 0.0f) + "\n";
+				bSpec->placementShape.shape = (type && !strcmp(type, "BOX")) ? 3 : ((type && !strcmp(type, "CYLINDER")) ? 2 : 1);
+				bSpec->placementShape.major = ps.getFloat("MajorRadius", 0);
+				bSpec->placementShape.minor = ps.getFloat("MinorRadius", 0);
+				bSpec->placementShape.height = ps.getFloat("Height", 0);
+				bSpec->placementShape.x = off ? ps.floatAt(off) : 0.0f;
+				bSpec->placementShape.y = off ? ps.floatAt(off + 4) : 0.0f;
+				bSpec->placementShape.z = off ? ps.floatAt(off + 8) : 0.0f;
 			}
 		}
-		earlyBlocks += areas + "  End\n";
+		bSpec->areas = std::move(areaSpecs);
+		BinaryModuleSpec ms;
+		ms.kind = BinaryModuleSpec::MOD_BUILDABILITY;
+		ms.moduleType = 0;
+		ms.className = "RA3Buildability";
+		ms.moduleTag = "ModuleTag_RA3Buildability";
+		ms.ext = std::move(bSpec);
+		bin.modules.push_back(std::move(ms));
 	}
-	if (!earlyBlocks.empty())
-		appendModulesFromBlockText(bin, earlyBlocks, 0);
 }
 
 #if defined(_MSC_VER)
@@ -15851,6 +15883,2362 @@ void Importer::collectBodyModule(const TokenObject &t, bool spellBook, BinaryObj
 	}
 }
 
+static bool parseYesNoBool(const std::string &v)
+{
+	return _stricmp(v.c_str(), "Yes") == 0 || _stricmp(v.c_str(), "true") == 0 || v == "1";
+}
+
+static float parseFloatStripPct(const std::string &v)
+{
+	return (float)atof(v.c_str());
+}
+
+static uint32_t parseU32Ms(const std::string &v)
+{
+	const int n = atoi(v.c_str());
+	return n > 0 ? (uint32_t)n : 0u;
+}
+
+static void parseCoord3DTokens(const std::vector<std::string> &toks, size_t startIdx, float &ox, float &oy, float &oz)
+{
+	ox = oy = oz = 0.0f;
+	for (size_t i = startIdx; i < toks.size(); ++i)
+	{
+		const std::string &tk = toks[i];
+		if (tk.size() > 2 && (tk[0] == 'X' || tk[0] == 'x') && tk[1] == ':')
+			ox = (float)atof(tk.c_str() + 2);
+		else if (tk.size() > 2 && (tk[0] == 'Y' || tk[0] == 'y') && tk[1] == ':')
+			oy = (float)atof(tk.c_str() + 2);
+		else if (tk.size() > 2 && (tk[0] == 'Z' || tk[0] == 'z') && tk[1] == ':')
+			oz = (float)atof(tk.c_str() + 2);
+	}
+}
+
+static std::string joinRestTokens(const std::vector<std::string> &toks, size_t startIdx)
+{
+	std::string out;
+	for (size_t i = startIdx; i < toks.size(); ++i)
+	{
+		if (!out.empty())
+			out += ' ';
+		out += toks[i];
+	}
+	return out;
+}
+
+static std::string stripOuterQuotes(const std::string &s)
+{
+	if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
+		return s.substr(1, s.size() - 2);
+	return s;
+}
+
+static bool parseDieMuxKeyLine(const std::vector<std::string> &toks, BinaryDieMuxSpec &dm)
+{
+	if (toks.size() < 3 || toks[1] != "=")
+		return false;
+	const std::string &k = toks[0];
+	if (k == "DeathTypes")
+	{
+		dm.deathTypesSpec = joinRestTokens(toks, 2);
+		return true;
+	}
+	if (k == "VeterancyLevels")
+	{
+		dm.veterancyLevelsSpec = joinRestTokens(toks, 2);
+		return true;
+	}
+	if (k == "ExemptStatus")
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dm.exemptStatus.push_back(toks[i]);
+		return true;
+	}
+	if (k == "RequiredStatus")
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dm.requiredStatus.push_back(toks[i]);
+		return true;
+	}
+	if (k == "RA3ExemptStatus")
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dm.ra3ExemptStatus.push_back(toks[i]);
+		return true;
+	}
+	if (k == "RA3RequiredStatus")
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dm.ra3RequiredStatus.push_back(toks[i]);
+		return true;
+	}
+	if (k == "RA3UpgradeRequired")
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dm.ra3UpgradeRequired.push_back(toks[i]);
+		return true;
+	}
+	if (k == "RA3UpgradeForbidden")
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dm.ra3UpgradeForbidden.push_back(toks[i]);
+		return true;
+	}
+	return false;
+}
+
+static bool parseUpgradeMuxKeyLine(const std::vector<std::string> &toks, BinaryUpgradeMuxSpec &um)
+{
+	if (toks.size() < 3 || toks[1] != "=")
+		return false;
+	const std::string &k = toks[0];
+	if (k == "TriggeredBy")
+	{
+		um.triggeredBy.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			um.triggeredBy.push_back(toks[i]);
+		return true;
+	}
+	if (k == "ConflictsWith")
+	{
+		um.conflictsWith.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			um.conflictsWith.push_back(toks[i]);
+		return true;
+	}
+	if (k == "RemovesUpgrades")
+	{
+		um.removesUpgrades.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			um.removesUpgrades.push_back(toks[i]);
+		return true;
+	}
+	if (k == "FXListUpgrade")
+	{
+		um.fxListUpgrade = toks[2];
+		return true;
+	}
+	if (k == "RequiresAllTriggers")
+	{
+		um.requiresAllTriggers = parseYesNoBool(toks[2]);
+		return true;
+	}
+	if (k == "RA3Permanent")
+	{
+		um.ra3Permanent = parseYesNoBool(toks[2]);
+		return true;
+	}
+	return false;
+}
+
+static bool parseSpecialPowerBaseKeyLine(const std::vector<std::string> &toks, BinarySpecialPowerBaseSpec &sp)
+{
+	if (toks.size() < 3 || toks[1] != "=")
+		return false;
+	const std::string &k = toks[0];
+	if (k == "SpecialPowerTemplate") { sp.specialPowerTemplate = toks[2]; return true; }
+	if (k == "UpdateModuleStartsAttack") { sp.updateModuleStartsAttack = parseYesNoBool(toks[2]); return true; }
+	if (k == "StartsPaused") { sp.startsPaused = parseYesNoBool(toks[2]); return true; }
+	if (k == "StartsReady") { sp.startsReady = parseYesNoBool(toks[2]); return true; }
+	if (k == "InitiateSound") { sp.initiateSound = toks[2]; return true; }
+	if (k == "ScriptedSpecialPowerOnly") { sp.scriptedSpecialPowerOnly = parseYesNoBool(toks[2]); return true; }
+	if (k == "SelfAttributeModifier") { sp.selfAttributeModifier = toks[2]; return true; }
+	if (k == "RA3ReturnToProducer") { sp.ra3ReturnToProducer = parseYesNoBool(toks[2]); return true; }
+	if (k == "RA3RecallUnits") { sp.ra3RecallUnits = parseYesNoBool(toks[2]); return true; }
+	if (k == "RA3AreaModifier") { sp.ra3AreaModifier = toks[2]; return true; }
+	if (k == "RA3AreaModifierRange") { sp.ra3AreaModifierRange = (float)atof(toks[2].c_str()); return true; }
+	if (k == "RA3AreaModifierAffects")
+	{
+		sp.ra3AreaModifierAffects.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			sp.ra3AreaModifierAffects.push_back(toks[i]);
+		return true;
+	}
+	if (k == "RA3SelfOpacity") { sp.hasRA3SelfOpacity = true; sp.ra3SelfOpacity = (float)atof(toks[2].c_str()); return true; }
+	if (k == "RA3SelfOpacityTime") { sp.ra3SelfOpacityTimeMs = parseU32Ms(toks[2]); return true; }
+	if (k == "RA3DisabledTypesToIgnore")
+	{
+		sp.hasRA3DisabledTypesToIgnore = true;
+		sp.ra3DisabledTypesToIgnore.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			sp.ra3DisabledTypesToIgnore.push_back(toks[i]);
+		return true;
+	}
+	if (k == "RA3LeechTrigger") { sp.ra3LeechTrigger = toks[2]; return true; }
+	if (k == "RA3LeechFrom") { sp.ra3LeechFrom = toks[2]; return true; }
+	if (k == "RA3AreaModifierFilter") { sp.ra3AreaModifierFilter = joinRestTokens(toks, 2); return true; }
+	if (k == "RA3IgnoreTemporarilyBusy") { sp.ra3IgnoreTemporarilyBusy = parseYesNoBool(toks[2]); return true; }
+	if (k == "RA3IdleWhenStartingPower") { sp.ra3IdleWhenStartingPower = parseYesNoBool(toks[2]); return true; }
+	if (k == "RA3MaxAircraftToRecall") { sp.ra3MaxAircraftToRecall = atoi(toks[2].c_str()); return true; }
+	if (k == "RA3PlayReturnVoice") { sp.ra3PlayReturnVoice = parseYesNoBool(toks[2]); return true; }
+	return false;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inner)
+{
+	BinaryAIUpdateSpec::AIKind aiKind = BinaryAIUpdateSpec::AI_PLAIN;
+	if (ms.className == "AIUpdateInterface")
+		aiKind = BinaryAIUpdateSpec::AI_PLAIN;
+	else if (ms.className == "JetAIUpdate")
+		aiKind = BinaryAIUpdateSpec::AI_JET;
+	else if (ms.className == "SupplyTruckAIUpdate")
+		aiKind = BinaryAIUpdateSpec::AI_SUPPLY_TRUCK;
+	else if (ms.className == "RA3AnimalAIUpdate")
+		aiKind = BinaryAIUpdateSpec::AI_RA3_ANIMAL;
+	else
+		return false;
+
+	auto ai = std::make_shared<BinaryAIUpdateSpec>();
+	ai->aiKind = aiKind;
+	int activeTurret = -1;
+
+	size_t p = 0;
+	while (p < inner.size())
+	{
+		size_t eol = inner.find('\n', p);
+		if (eol == std::string::npos)
+			eol = inner.size();
+		const std::string line = inner.substr(p, eol - p);
+		p = eol + 1;
+		std::vector<std::string> toks;
+		splitSpaceTokens(line, toks);
+		if (toks.empty())
+			continue;
+
+		if (activeTurret >= 0)
+		{
+			if (toks.size() == 1 && toks[0] == "End")
+			{
+				activeTurret = -1;
+				continue;
+			}
+			if (toks.size() < 3 || toks[1] != "=")
+				return false;
+			BinaryTurretSpec &tu = ai->turrets[activeTurret];
+			const std::string &k = toks[0];
+			if (k == "TurretTurnRate") { tu.hasTurnRate = true; tu.turnRateDegPerSec = (float)atof(toks[2].c_str()); }
+			else if (k == "TurretPitchRate") { tu.hasPitchRate = true; tu.pitchRateDegPerSec = (float)atof(toks[2].c_str()); }
+			else if (k == "NaturalTurretAngle") { tu.hasNaturalAngle = true; tu.naturalTurretAngleDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "NaturalTurretPitch") { tu.hasNaturalPitch = true; tu.naturalTurretPitchDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "FirePitch") { tu.hasFirePitch = true; tu.firePitchDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "MinPhysicalPitch") { tu.hasMinPhysicalPitch = true; tu.minPhysicalPitchDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "GroundUnitPitch") { tu.hasGroundUnitPitch = true; tu.groundUnitPitchDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "TurretFireAngleSweep" && toks.size() >= 4) { tu.fireAngleSweeps.push_back(std::make_pair(toks[2], (float)atof(toks[3].c_str()))); }
+			else if (k == "TurretSweepSpeedModifier" && toks.size() >= 4) { tu.sweepSpeedModifiers.push_back(std::make_pair(toks[2], (float)atof(toks[3].c_str()))); }
+			else if (k == "ControlledWeaponSlots")
+			{
+				for (size_t i = 2; i < toks.size(); ++i)
+					tu.controlledWeaponSlots.push_back(toks[i]);
+			}
+			else if (k == "AllowsPitch") { tu.hasAllowsPitch = true; tu.allowsPitch = parseYesNoBool(toks[2]); }
+			else if (k == "MinIdleScanAngle") { tu.hasMinIdleScanAngle = true; tu.minIdleScanAngleDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "MaxIdleScanAngle") { tu.hasMaxIdleScanAngle = true; tu.maxIdleScanAngleDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "MinIdleScanInterval") { tu.hasMinIdleScanInterval = true; tu.minIdleScanIntervalMs = parseU32Ms(toks[2]); }
+			else if (k == "MaxIdleScanInterval") { tu.hasMaxIdleScanInterval = true; tu.maxIdleScanIntervalMs = parseU32Ms(toks[2]); }
+			else if (k == "RecenterTime") { tu.hasRecenterTime = true; tu.recenterTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "InitiallyDisabled") { tu.hasInitiallyDisabled = true; tu.initiallyDisabled = parseYesNoBool(toks[2]); }
+			else if (k == "FiresWhileTurning") { tu.hasFiresWhileTurning = true; tu.firesWhileTurning = parseYesNoBool(toks[2]); }
+			else if (k == "RA3IdleTurnRateModifier") { tu.hasRA3IdleTurnRate = true; tu.ra3IdleTurnRate = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3MaxDeflection" && toks.size() >= 4)
+			{
+				tu.ra3HasMaxDeflection = true;
+				tu.ra3DeflectionCWDeg = (float)atof(toks[2].c_str());
+				tu.ra3DeflectionACWDeg = (float)atof(toks[3].c_str());
+			}
+			else if (k == "RA3RecenterWhenOutOfTurnRange") { tu.hasRA3RecenterOutOfRange = true; tu.ra3RecenterOutOfRange = parseYesNoBool(toks[2]); }
+			else if (k == "RA3InvalidIdleScanStatus")
+			{
+				for (size_t i = 2; i < toks.size(); ++i)
+					tu.ra3InvalidIdleScanStatus.push_back(toks[i]);
+			}
+			else if (k == "RA3HardpointWeapons")
+			{
+				for (size_t i = 2; i < toks.size(); ++i)
+					tu.ra3HardpointWeapons.push_back(toks[i]);
+			}
+			else if (k == "RA3TurretWeapons")
+			{
+				for (size_t i = 2; i < toks.size(); ++i)
+					tu.ra3TurretWeapons.push_back(toks[i]);
+			}
+			else if (k == "RA3BlindFireDistance") { tu.hasRA3BlindFireDistance = true; tu.ra3BlindFireDistance = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3SlotTurret") { tu.ra3SlotTurret = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10); }
+			else if (k == "RA3CanPickTargetsOutOfTurretAngle") { tu.ra3PickOutOfArc = parseYesNoBool(toks[2]); }
+			else if (k == "RA3AcquireDynamicOutOfRange") { tu.ra3DynOutOfRange = parseYesNoBool(toks[2]); }
+			else if (k == "RA3TurretVisionMultiplier") { tu.hasRA3VisionMult = true; tu.ra3VisionMult = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3TurretIdleScanDelay") { tu.hasRA3ScanDelay = true; tu.ra3ScanDelay = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3ActiveWhenPerformingSpecialAbility") { tu.ra3ActiveInAbility = parseYesNoBool(toks[2]); }
+			else if (k == "RA3TurretCheckVisionRange") { tu.ra3CheckVisionRange = parseYesNoBool(toks[2]); }
+			else if (k == "RA3TurretTargetingCompare") { tu.ra3CompareList = stripOuterQuotes(toks[2]); }
+			else if (k == "RA3TurretVisionRule" && toks.size() >= 3)
+			{
+				tu.ra3VisionRules.push_back(std::make_pair((float)atof(toks[2].c_str()), joinRestTokens(toks, 3)));
+			}
+			else if (k == "RA3ForceRotateObjectToMaintainFiringArc") { tu.hasRA3ForceRotateHull = true; tu.ra3ForceRotateHull = parseYesNoBool(toks[2]); }
+			else
+				return false;
+			continue;
+		}
+
+		if (toks.size() == 1)
+		{
+			static const char *const TURRET_HEADERS[9] = {
+				"Turret", "AltTurret", "RA3Turret3", "RA3Turret4", "RA3Turret5",
+				"RA3Turret6", "RA3Turret7", "RA3Turret8", "RA3Turret9"
+			};
+			int tIdx = -1;
+			for (int i = 0; i < 9; ++i)
+				if (toks[0] == TURRET_HEADERS[i])
+					tIdx = i;
+			if (tIdx < 0 || ai->turrets[tIdx].present)
+				return false;
+			ai->turrets[tIdx].present = true;
+			activeTurret = tIdx;
+			continue;
+		}
+
+		if (toks.size() < 2 || toks[1] != "=")
+			return false;
+		const std::string &k = toks[0];
+		if (k == "RA3WeaponSetActiveWhenDisabled")
+		{
+			ai->ra3HasWeaponSetActiveSpec = true;
+			ai->ra3WeaponSetActiveTokens.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				ai->ra3WeaponSetActiveTokens.push_back(toks[i]);
+			continue;
+		}
+		if (toks.size() < 3)
+			return false;
+
+		if (k == "AutoAcquireEnemiesWhenIdle")
+		{
+			ai->hasAutoAcquire = true;
+			ai->autoAcquireTokens.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				ai->autoAcquireTokens.push_back(toks[i]);
+		}
+		else if (k == "MoodAttackCheckRate") { ai->hasMoodAttackCheckRate = true; ai->moodAttackCheckRateMs = parseU32Ms(toks[2]); }
+		else if (k == "ForbidPlayerCommands") { ai->hasForbidPlayerCommands = true; ai->forbidPlayerCommands = parseYesNoBool(toks[2]); }
+		else if (k == "TurretsLinked") { ai->hasTurretsLinked = true; ai->turretsLinked = parseYesNoBool(toks[2]); }
+		else if (k == "RA3MachineMode") { ai->hasRA3MachineMode = true; ai->ra3MachineMode = atoi(toks[2].c_str()); }
+		else if (k == "RA3IdleScanDelay") { ai->hasRA3IdleScanDelay = true; ai->ra3IdleScanDelay = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3ReacquireDelay") { ai->hasRA3ReacquireDelay = true; ai->ra3ReacquireDelay = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3StartupDelay") { ai->hasRA3StartupDelay = true; ai->ra3StartupDelay = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3SympathyRange") { ai->hasRA3SympathyRange = true; ai->ra3SympathyRange = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3CanPickDynamicTargets") { ai->hasRA3CanPickDynamicTargets = true; ai->ra3CanPickDynamicTargets = parseYesNoBool(toks[2]); }
+		else if (k == "RA3CanPickDynamicTargetType")
+		{
+			ai->hasRA3CanPickDynamicTargetTypes = true;
+			ai->ra3CanPickDynamicTargetTypes.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				ai->ra3CanPickDynamicTargetTypes.push_back(toks[i]);
+		}
+		else if (k == "RA3CanAutoAcquireNonAutoAcquirable") { ai->ra3CanAutoAcquireNonAutoAcquirable = parseYesNoBool(toks[2]); }
+		else if (k == "RA3FirstAIModule") { ai->ra3FirstAIModule = parseYesNoBool(toks[2]); }
+		else if (k == "RA3RotateToTargetWhenAiming") { ai->ra3RotateToTarget = parseYesNoBool(toks[2]); }
+		else if (k == "RA3NoTargetChooser") { ai->ra3NoChooser = parseYesNoBool(toks[2]); }
+		else if (k == "RA3DefaultLocomotorSet") { ai->hasRA3DefaultLocomotorSet = true; ai->ra3DefaultLocomotorSet = atoi(toks[2].c_str()); }
+		else if (k == "RA3CanChaseAttack") { ai->hasRA3CanChaseAttack = true; ai->ra3CanChaseAttack = parseYesNoBool(toks[2]); }
+		else if (k == "RA3CheckVisionRange") { ai->ra3CheckVisionRange = parseYesNoBool(toks[2]); }
+		else if (k == "RA3CanOnlyAttackTargetsInFront") { ai->ra3CanOnlyAttackTargetsInFront = parseYesNoBool(toks[2]); }
+		else if (k == "RA3ComboLocoAttackDistance") { ai->hasRA3ComboLocoAttackDistance = true; ai->ra3ComboLocoAttackDistance = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3StopChaseDistance") { ai->hasRA3StopChaseDistance = true; ai->ra3StopChaseDistance = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3TargetingCompare") { ai->ra3CompareList = stripOuterQuotes(toks[2]); }
+		else if (k == "RA3ObjectVisionRule") { ai->ra3VisionRules.push_back(std::make_pair((float)atof(toks[2].c_str()), joinRestTokens(toks, 3))); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_JET && k == "OutOfAmmoDamagePerSecond") { ai->hasOutOfAmmoDamage = true; ai->outOfAmmoDamagePct = parseFloatStripPct(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_JET && k == "NeedsRunway") { ai->hasNeedsRunway = true; ai->needsRunway = parseYesNoBool(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_JET && k == "KeepsParkingSpaceWhenAirborne") { ai->hasKeepsParkingSpace = true; ai->keepsParkingSpaceWhenAirborne = parseYesNoBool(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_JET && k == "RA3ParkingOffset") { ai->hasRA3ParkingOffset = true; ai->ra3ParkingOffset = (float)atof(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_JET && k == "RA3ReturnToBaseWhenVictimDead") { ai->ra3ReturnToBaseWhenVictimDead = parseYesNoBool(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_JET && k == "RA3TransportHelicopter") { ai->ra3TransportHelicopter = parseYesNoBool(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_JET && k == "RA3CirclesForAttack") { ai->ra3CirclesForAttack = parseYesNoBool(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "MaxBoxes") { ai->hasMaxBoxes = true; ai->maxBoxes = atoi(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "SupplyCenterActionDelay") { ai->hasCenterDelay = true; ai->centerDelayMs = parseU32Ms(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "SupplyWarehouseActionDelay") { ai->hasWarehouseDelay = true; ai->warehouseDelayMs = parseU32Ms(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "SupplyWarehouseScanDistance") { ai->hasWarehouseScanDistance = true; ai->warehouseScanDistance = (float)atof(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "RA3StartsGathering") { ai->ra3StartsGathering = parseYesNoBool(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "RA3ForbiddenStatus")
+		{
+			for (size_t i = 2; i < toks.size(); ++i)
+				ai->ra3ForbiddenStatus.push_back(toks[i]);
+		}
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "CC3HarvestTime") { ai->hasCC3HarvestTime = true; ai->cc3HarvestTimeMs = parseU32Ms(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "CC3HarvestNearRange") { ai->hasCC3HarvestNearRange = true; ai->cc3HarvestNearRange = (float)atof(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_SUPPLY_TRUCK && k == "RA3DeliveryCapacity") { ai->hasRA3DeliveryCapacity = true; ai->ra3DeliveryCapacity = atoi(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "FleeRadius") { ai->hasFleeRadius = true; ai->fleeRadius = atoi(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "FleeDistance") { ai->hasFleeDistance = true; ai->fleeDistance = atoi(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "WanderPercentage") { ai->hasWanderPercentage = true; ai->wanderPercentage = atoi(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "MinDistance") { ai->hasMinDistance = true; ai->minDistance = atoi(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "MaxDistance") { ai->hasMaxDistance = true; ai->maxDistance = atoi(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "Radius") { ai->hasAnimalRadius = true; ai->animalRadius = atoi(toks[2].c_str()); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "FleeUpdateTimer") { ai->hasFleeTimer = true; ai->fleeTimerMs = parseU32Ms(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "WanderUpdateTimer") { ai->hasWanderTimer = true; ai->wanderTimerMs = parseU32Ms(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "AfraidOfCastles") { ai->hasAfraidOfCastles = true; ai->afraidOfCastles = parseYesNoBool(toks[2]); }
+		else if (aiKind == BinaryAIUpdateSpec::AI_RA3_ANIMAL && k == "InitialFleeBlindlyRadius") { ai->hasInitialFleeBlindlyRadius = true; ai->initialFleeBlindlyRadius = (float)atof(toks[2].c_str()); }
+		else
+			return false;
+	}
+	if (activeTurret >= 0)
+		return false;
+	ms.kind = BinaryModuleSpec::MOD_AI_UPDATE;
+	ms.ext = std::move(ai);
+	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertStructureAndEconomyModuleSpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	if (ms.className == "RA3StructureUnpackUpdate")
+	{
+		auto sp = std::make_shared<BinaryStructureUnpackSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "UnpackTime") sp->unpackTimeMs = parseU32Ms(toks[2]);
+			else if (k == "UnpackTimeR4") { sp->hasUnpackTimeR4 = true; sp->unpackTimeR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "UnitUnpack") sp->unitUnpack = parseYesNoBool(toks[2]);
+			else if (k == "OffsetHeightAboveWater") sp->offsetHeightAboveWater = (float)atof(toks[2].c_str());
+			else if (k == "UnpackCompleteSound") sp->unpackCompleteSound = toks[2];
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_STRUCTURE_UNPACK;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	if (ms.className == "RA3StructureSellUpdate")
+	{
+		auto sp = std::make_shared<BinaryStructureSellSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "SellTime") sp->sellTimeMs = parseU32Ms(toks[2]);
+			else if (k == "SellTimeR4") { sp->hasSellTimeR4 = true; sp->sellTimeR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "ActiveCondition") sp->activeCondition = toks[2];
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_STRUCTURE_SELL;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	if (ms.className == "ProductionUpdate")
+	{
+		auto sp = std::make_shared<BinaryProductionUpdateSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "MaxQueueEntries") sp->maxQueueEntries = atoi(toks[2].c_str());
+			else if (k == "NumDoorAnimations") { sp->hasNumDoorAnimations = true; sp->numDoorAnimations = atoi(toks[2].c_str()); }
+			else if (k == "DoorOpeningTime") sp->doorOpeningTimeMs = parseU32Ms(toks[2]);
+			else if (k == "DoorWaitOpenTime") sp->doorWaitOpenTimeMs = parseU32Ms(toks[2]);
+			else if (k == "DoorCloseTime") sp->doorCloseTimeMs = parseU32Ms(toks[2]);
+			else if (k == "DoorOpeningTimeR4") { sp->hasDoorTimesR4 = true; sp->doorOpeningTimeR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "DoorWaitOpenTimeR4") { sp->hasDoorTimesR4 = true; sp->doorWaitOpenTimeR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "DoorCloseTimeR4") { sp->hasDoorTimesR4 = true; sp->doorCloseTimeR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "RA3GiveNoXP") sp->ra3GiveNoXP = parseYesNoBool(toks[2]);
+			else if (k == "RA3GiveUpgrade" && toks.size() >= 4) sp->ra3GiveUpgrades.push_back(std::make_pair(toks[2], toks[3]));
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_PRODUCTION_UPDATE;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	if (ms.className == "QueueProductionExitUpdate")
+	{
+		auto sp = std::make_shared<BinaryQueueExitSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "UnitCreatePoint") parseCoord3DTokens(toks, 2, sp->createX, sp->createY, sp->createZ);
+			else if (k == "NaturalRallyPoint") parseCoord3DTokens(toks, 2, sp->rallyX, sp->rallyY, sp->rallyZ);
+			else if (k == "ExitDelay") { sp->hasExitDelay = true; sp->exitDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "ExitDelayR4") { sp->hasExitDelayR4 = true; sp->exitDelayR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "AllowAirborneCreation") sp->allowAirborneCreation = parseYesNoBool(toks[2]);
+			else if (k == "InitialBurst") sp->initialBurst = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_QUEUE_EXIT;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	if (ms.className == "ParkingPlaceBehavior")
+	{
+		auto sp = std::make_shared<BinaryParkingPlaceSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "NumRows") sp->numRows = atoi(toks[2].c_str());
+			else if (k == "NumCols") sp->numCols = atoi(toks[2].c_str());
+			else if (k == "ApproachHeight") sp->approachHeight = (float)atof(toks[2].c_str());
+			else if (k == "HasRunways") sp->hasRunways = parseYesNoBool(toks[2]);
+			else if (k == "ParkInHangars") sp->parkInHangars = parseYesNoBool(toks[2]);
+			else if (k == "RA3Bones") sp->ra3Bones = parseYesNoBool(toks[2]);
+			else if (k == "RA3HelipadBone") sp->ra3HelipadBone = toks[2];
+			else if (k == "RA3LimitedProductionAircraftSpots") sp->ra3LimitedSpots = atoi(toks[2].c_str());
+			else if (k == "RA3QueueDistance") { sp->hasRA3QueueDistance = true; sp->ra3QueueDistance = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3ProducedAboveHeight") { sp->hasRA3ProducedAboveHeight = true; sp->ra3ProducedAboveHeight = (float)atof(toks[2].c_str()); }
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_PARKING_PLACE;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	if (ms.className == "SupplyCenterDockUpdate" || ms.className == "SupplyWarehouseDockUpdate")
+	{
+		auto sp = std::make_shared<BinaryDockUpdateSpec>();
+		sp->isWarehouse = (ms.className == "SupplyWarehouseDockUpdate");
+		static const char *const HINT_FLAGS[4] = { "NONE", "FACING_TOWARDS", "FACING_AWAY", "ALLOW_SHROUDED" };
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "NumberApproachPositions") { sp->hasNumberApproachPositions = true; sp->numberApproachPositions = atoi(toks[2].c_str()); }
+			else if (k == "AllowsPassthrough") { sp->hasAllowsPassthrough = true; sp->allowsPassthrough = parseYesNoBool(toks[2]); }
+			else if (k == "ApproachBonePrefix") sp->approachBonePrefix = toks[2];
+			else if (k == "RA3TurnTableBone") sp->ra3TurnTableBone = toks[2];
+			else if (k == "RA3PlacementInfo") sp->ra3PlacementInfo = parseYesNoBool(toks[2]);
+			else if (k == "RA3PlacementOffset") { sp->hasRA3PlacementOffset = true; parseCoord3DTokens(toks, 2, sp->ra3OffsetX, sp->ra3OffsetY, sp->ra3OffsetZ); }
+			else if (k == "RA3AssistedPlacement") sp->ra3AssistedPlacement = parseYesNoBool(toks[2]);
+			else if (k == "RA3PlacementAllowShrouded") { sp->hasRA3PlacementAllowShrouded = true; sp->ra3PlacementAllowShrouded = parseYesNoBool(toks[2]); }
+			else if (k == "RA3PlacementRestriction")
+			{
+				sp->hasRA3Restriction = true;
+				sp->ra3RestrictionRadius = (float)atof(toks[2].c_str());
+				const std::string rest = joinRestTokens(toks, 3);
+				sp->ra3RestrictionFilter = (rest == "-") ? std::string() : rest;
+			}
+			else if (k == "RA3PlacementHintObject" && toks.size() >= 6)
+			{
+				BinaryDockUpdateSpec::HintObjectSpec h;
+				h.displayObject = toks[2];
+				h.opacity = (float)atof(toks[3].c_str());
+				h.shaders = parseYesNoBool(toks[4]);
+				if (toks[5] != "-")
+					h.playerTemplate = toks[5];
+				const std::string rest = joinRestTokens(toks, 6);
+				h.filter = (rest == "-") ? std::string() : rest;
+				sp->ra3PlacementHints.push_back(std::move(h));
+			}
+			else if (k == "RA3PlacementHint")
+			{
+				uint32_t bits = 0;
+				for (size_t i = 2; i < toks.size(); ++i)
+					for (int b = 0; b < 4; ++b)
+						if (_stricmp(toks[i].c_str(), HINT_FLAGS[b]) == 0)
+							bits |= (1u << b);
+				sp->ra3PlacementHintFlags = bits;
+			}
+			else if (k == "RA3SnappingDistance") { sp->hasRA3SnappingDistance = true; sp->ra3SnappingDistance = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3PlacementRequirement")
+			{
+				const std::string rest = joinRestTokens(toks, 2);
+				sp->ra3PlacementRequirement = (rest == "-") ? std::string() : rest;
+			}
+			else if (!sp->isWarehouse && k == "GrantTemporaryStealth") { sp->hasGrantTemporaryStealth = true; sp->grantTemporaryStealthMs = parseU32Ms(toks[2]); }
+			else if (!sp->isWarehouse && k == "CC3MinDockTime") { sp->hasCC3MinDockTime = true; sp->cc3MinDockTimeMs = parseU32Ms(toks[2]); }
+			else if (sp->isWarehouse && k == "StartingBoxes") { sp->hasStartingBoxes = true; sp->startingBoxes = atoi(toks[2].c_str()); }
+			else if (sp->isWarehouse && k == "DeleteWhenEmpty") sp->deleteWhenEmpty = parseYesNoBool(toks[2]);
+			else if (sp->isWarehouse && k == "RA3DeliveryAmount") sp->ra3DeliveryAmount = atoi(toks[2].c_str());
+			else if (sp->isWarehouse && k == "RA3DeliveryAmountWhenEmpty") sp->ra3DeliveryAmountWhenEmpty = atoi(toks[2].c_str());
+			else if (sp->isWarehouse && k == "RA3CashMultiplier") { sp->hasRA3CashMultiplier = true; sp->ra3CashMultiplierPct = parseFloatStripPct(toks[2]); }
+			else if (sp->isWarehouse && k == "RA3ActionTime") { sp->hasRA3ActionTime = true; sp->ra3ActionTimeMs = parseU32Ms(toks[2]); }
+			else if (sp->isWarehouse && k == "RA3DeliveryTime") { sp->hasRA3DeliveryTime = true; sp->ra3DeliveryTimeMs = parseU32Ms(toks[2]); }
+			else if (sp->isWarehouse && k == "RA3MoveToExtractTime") { sp->hasRA3MoveToExtractTime = true; sp->ra3MoveToExtractTimeMs = parseU32Ms(toks[2]); }
+			else if (sp->isWarehouse && k == "RA3ExtractTime") { sp->hasRA3ExtractTime = true; sp->ra3ExtractTimeMs = parseU32Ms(toks[2]); }
+			else if (sp->isWarehouse && k == "RA3MoveToDeliverTime") { sp->hasRA3MoveToDeliverTime = true; sp->ra3MoveToDeliverTimeMs = parseU32Ms(toks[2]); }
+			else if (sp->isWarehouse && k == "RA3DeliveryCondition") sp->ra3DeliveryCondition = toks[2];
+			else if (sp->isWarehouse && k == "RA3ReturnCondition") sp->ra3ReturnCondition = toks[2];
+			else if (sp->isWarehouse && k == "RA3ExtractCondition") sp->ra3ExtractCondition = toks[2];
+			else if (sp->isWarehouse && k == "RA3MoveBackCondition") sp->ra3MoveBackCondition = toks[2];
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_DOCK_UPDATE;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	if (ms.className == "AutoDepositUpdate")
+	{
+		auto sp = std::make_shared<BinaryAutoDepositSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "DepositTiming") sp->depositTimingMs = parseU32Ms(toks[2]);
+			else if (k == "DepositAmount") sp->depositAmount = atoi(toks[2].c_str());
+			else if (k == "InitialCaptureBonus") sp->initialCaptureBonus = atoi(toks[2].c_str());
+			else if (k == "ActualMoney") sp->actualMoney = parseYesNoBool(toks[2]);
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_AUTO_DEPOSIT;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	return false;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	if (ms.className == "RA3AttributeModifierPool")
+	{
+		auto sp = std::make_shared<BinaryAttrModPoolSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 4 || toks[1] != "=") return false;
+			if (toks[0] == "LevelModifier") sp->levelModifiers.push_back(std::make_pair(atoi(toks[2].c_str()), toks[3]));
+			else if (toks[0] == "LevelUpgrade") sp->levelUpgrades.push_back(std::make_pair(atoi(toks[2].c_str()), toks[3]));
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_ATTR_MOD_POOL;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	if (ms.className == "RA3StancesBehavior")
+	{
+		auto sp = std::make_shared<BinaryStancesSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=" || toks[0] != "Stances") return false;
+			sp->stances.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				sp->stances.push_back(toks[i]);
+		}
+		ms.kind = BinaryModuleSpec::MOD_STANCES;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	if (ms.className == "RA3WeaponStatuses")
+	{
+		auto sp = std::make_shared<BinaryWeaponStatusesSpec>();
+		auto assignVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+		{
+			dst.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				dst.push_back(toks[i]);
+		};
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "Statuses") assignVec(toks, sp->statuses);
+			else if (k == "Initial") assignVec(toks, sp->initial);
+			else if (k == "Rules4Statuses") assignVec(toks, sp->rules4Statuses);
+			else if (k == "RA3ChargeFrames") sp->ra3ChargeFrames = atoi(toks[2].c_str());
+			else if (k == "RA3OverChargeFrames") sp->ra3OverChargeFrames = atoi(toks[2].c_str());
+			else if (k == "RA3OverChargePercent") sp->ra3OverChargePercent = (float)atof(toks[2].c_str());
+			else if (k == "RA3ChargeRequired") assignVec(toks, sp->ra3ChargeRequired);
+			else if (k == "RA3ChargeForbidden") assignVec(toks, sp->ra3ChargeForbidden);
+			else if (k == "RA3NotifyRadius") sp->ra3NotifyRadius = (float)atof(toks[2].c_str());
+			else if (k == "RA3NotifyMaxFriends") sp->ra3NotifyMax = atoi(toks[2].c_str());
+			else if (k == "RA3NotifyWeaponSlotType") sp->ra3NotifySlotType = atoi(toks[2].c_str());
+			else if (k == "RA3NotifyMobileFriends") sp->ra3NotifyMobile = parseYesNoBool(toks[2]);
+			else if (k == "RA3NotifyIgnoreDisabled") sp->ra3NotifyIgnoreDisabled = parseYesNoBool(toks[2]);
+			else if (k == "RA3NotifyFriends") assignVec(toks, sp->ra3NotifyFriends);
+			else if (k == "RA3AssistResponse") sp->ra3Assist = parseYesNoBool(toks[2]);
+			else if (k == "RA3AssistStatus") assignVec(toks, sp->ra3AssistStatus);
+			else if (k == "RA3AssistWeaponSlotType") sp->ra3AssistSlotType = atoi(toks[2].c_str());
+			else if (k == "RA3InvalidTargetsDeath") sp->ra3InvalidTargetsDeath = parseYesNoBool(toks[2]);
+			else if (k == "RA3InvalidStatus") assignVec(toks, sp->ra3InvalidStatus);
+			else if (k == "RA3Monitor") sp->ra3Monitor = parseYesNoBool(toks[2]);
+			else if (k == "RA3MonitorOptions") assignVec(toks, sp->ra3MonitorOptionNames);
+			else if (k == "RA3MonitorRequired") assignVec(toks, sp->ra3MonitorRequired);
+			else if (k == "RA3HitReaction") sp->ra3HitReact = parseYesNoBool(toks[2]);
+			else if (k == "RA3HitLightFrames") sp->ra3HitLightFrames = atoi(toks[2].c_str());
+			else if (k == "RA3HitMediumFrames") sp->ra3HitMediumFrames = atoi(toks[2].c_str());
+			else if (k == "RA3HitHeavyFrames") sp->ra3HitHeavyFrames = atoi(toks[2].c_str());
+			else if (k == "RA3HitLightThreshold") sp->ra3HitLight = (float)atof(toks[2].c_str());
+			else if (k == "RA3HitMediumThreshold") sp->ra3HitMedium = (float)atof(toks[2].c_str());
+			else if (k == "RA3HitHeavyThreshold") sp->ra3HitHeavy = (float)atof(toks[2].c_str());
+			else if (k == "RA3HitDeathTypes") { sp->hasRA3HitDeaths = true; sp->ra3HitDeathTypesSpec = joinRestTokens(toks, 2); }
+			else if (k == "RA3HitRequired") assignVec(toks, sp->ra3HitRequired);
+			else if (k == "RA3HitForbidden") assignVec(toks, sp->ra3HitForbidden);
+			else if (k == "RA3HitRotate") sp->ra3HitRotate = parseYesNoBool(toks[2]);
+			else if (k == "RA3HitIgnoreIdle") sp->ra3HitIgnoreIdle = parseYesNoBool(toks[2]);
+			else if (k == "RA3HitGoIdle") sp->ra3HitGoIdle = parseYesNoBool(toks[2]);
+			else if (k == "RA3AimWeapon") sp->ra3Aim = parseYesNoBool(toks[2]);
+			else if (k == "RA3AimLow") sp->ra3AimLow = (float)atof(toks[2].c_str());
+			else if (k == "RA3AimHigh") sp->ra3AimHigh = (float)atof(toks[2].c_str());
+			else if (k == "RA3AimNear") sp->ra3AimNear = (float)atof(toks[2].c_str());
+			else if (k == "RA3AimFar") sp->ra3AimFar = (float)atof(toks[2].c_str());
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_WEAPON_STATUSES;
+		ms.ext = std::move(sp);
+		return true;
+	}
+
+	BinaryUpgradeModuleSpec::SubKind subKind;
+	bool isUpgradeFamily = true;
+	if (ms.className == "PowerPlantUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_POWER_PLANT;
+	else if (ms.className == "SubObjectsUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_SUB_OBJECTS;
+	else if (ms.className == "ModelConditionUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_MODEL_CONDITION;
+	else if (ms.className == "CommandSetUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_COMMAND_SET;
+	else if (ms.className == "ObjectCreationUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_OBJECT_CREATION;
+	else if (ms.className == "UnpauseSpecialPowerUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER;
+	else if (ms.className == "ArmorUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_ARMOR;
+	else if (ms.className == "RA3StatusBitsUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_RA3_STATUS_BITS;
+	else if (ms.className == "RA3LevelUpUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_RA3_LEVEL_UP;
+	else if (ms.className == "RA3AttributeModifierUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_RA3_ATTRIBUTE_MODIFIER;
+	else if (ms.className == "RA3TechUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_RA3_TECH;
+	else if (ms.className == "RA3TechUpgradeReceiver") subKind = BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER;
+	else if (ms.className == "RA3AudioLoopUpgrade") subKind = BinaryUpgradeModuleSpec::UPG_RA3_AUDIO_LOOP;
+	else isUpgradeFamily = false;
+
+	if (isUpgradeFamily)
+	{
+		auto up = std::make_shared<BinaryUpgradeModuleSpec>();
+		up->subKind = subKind;
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			if (subKind != BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER && parseUpgradeMuxKeyLine(toks, up->mux))
+				continue;
+			const std::string &k = toks[0];
+			if (subKind == BinaryUpgradeModuleSpec::UPG_SUB_OBJECTS && k == "ShowSubObjects")
+			{
+				for (size_t i = 2; i < toks.size(); ++i) up->showSubObjects.push_back(toks[i]);
+			}
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_SUB_OBJECTS && k == "HideSubObjects")
+			{
+				for (size_t i = 2; i < toks.size(); ++i) up->hideSubObjects.push_back(toks[i]);
+			}
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_SUB_OBJECTS && k == "RA3HideSubObjectsOnRemove")
+				up->ra3HideOnRemove = parseYesNoBool(toks[2]);
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_SUB_OBJECTS && k == "RA3UnHideSubObjectsOnRemove")
+				up->ra3UnhideOnRemove = parseYesNoBool(toks[2]);
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_MODEL_CONDITION && k == "ConditionFlag")
+				up->conditionFlag = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_COMMAND_SET && k == "CommandSet")
+				up->newCommandSet = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_OBJECT_CREATION && k == "UpgradeObject")
+				up->upgradeObjectOCL = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER && k == "SpecialPowerTemplate")
+				up->specialPowerName = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_ARMOR && k == "ArmorSetFlag")
+				up->armorSetFlag = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_ARMOR && k == "KillArmorUpgrade")
+				up->killArmorUpgrade = parseYesNoBool(toks[2]);
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_ARMOR && k == "IgnoreArmorUpgrade")
+				up->ignoreArmorUpgrade = parseYesNoBool(toks[2]);
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_STATUS_BITS && k == "StatusToSet")
+			{
+				up->statusToSet.clear();
+				for (size_t i = 2; i < toks.size(); ++i) up->statusToSet.push_back(toks[i]);
+			}
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_STATUS_BITS && k == "StatusToClear")
+			{
+				up->statusToClear.clear();
+				for (size_t i = 2; i < toks.size(); ++i) up->statusToClear.push_back(toks[i]);
+			}
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_LEVEL_UP && k == "LevelsToGain")
+				up->levelsToGain = atoi(toks[2].c_str());
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_LEVEL_UP && k == "LevelCap")
+				up->levelCap = atoi(toks[2].c_str());
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_ATTRIBUTE_MODIFIER && k == "AttributeModifier")
+				up->attributeModifier = toks[2];
+			else if ((subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH || subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER) && k == "Radius")
+				up->radius = (float)atof(toks[2].c_str());
+			else if ((subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH || subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER) && k == "Rectangular")
+				up->rectangular = parseYesNoBool(toks[2]);
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH && k == "Objects")
+			{
+				up->objectsOrSources.clear();
+				for (size_t i = 2; i < toks.size(); ++i) up->objectsOrSources.push_back(toks[i]);
+			}
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER && k == "Upgrade")
+				up->receiverUpgrade = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER && k == "Sources")
+			{
+				up->objectsOrSources.clear();
+				for (size_t i = 2; i < toks.size(); ++i) up->objectsOrSources.push_back(toks[i]);
+			}
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_AUDIO_LOOP && k == "SoundToPlay")
+				up->soundToPlay = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_AUDIO_LOOP && k == "KillAfterMS")
+				up->killAfterMS = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_AUDIO_LOOP && k == "KillOnDeath")
+				up->killOnDeath = parseYesNoBool(toks[2]);
+			else
+				return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_UPGRADE_FAMILY;
+		ms.ext = std::move(up);
+		return true;
+	}
+	return false;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	if (ms.className == "RA3FireWeaponCollide")
+	{
+		BinaryFireWeaponCollideSpec fc;
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=")
+				return false;
+			const std::string &k = toks[0];
+			if (k == "Weapon") fc.weaponName = toks[2];
+			else if (k == "Where")
+				fc.where = _stricmp(toks[2].c_str(), "POSITION") == 0 ? 1 : _stricmp(toks[2].c_str(), "SELF") == 0 ? 2 : 0;
+			else if (k == "FireOnce") fc.fireOnce = parseYesNoBool(toks[2]);
+			else if (k == "DestroySelf") fc.destroySelf = parseYesNoBool(toks[2]);
+			else if (k == "NotProducer") fc.notProducer = parseYesNoBool(toks[2]);
+			else if (k == "RequiredStatus") { for (size_t i = 2; i < toks.size(); ++i) fc.requiredStatus.push_back(toks[i]); }
+			else if (k == "ForbiddenStatus") { for (size_t i = 2; i < toks.size(); ++i) fc.forbiddenStatus.push_back(toks[i]); }
+			else if (k == "RA3Own") fc.ra3Own = parseYesNoBool(toks[2]);
+			else if (k == "RA3MustBeMoving") fc.ra3MustBeMoving = parseYesNoBool(toks[2]);
+			else if (k == "OnlyWhileMoving") fc.onlyWhileMoving = parseYesNoBool(toks[2]);
+			else if (k == "WhenBeingCrushed") fc.whenBeingCrushed = parseYesNoBool(toks[2]);
+			else if (k == "OnlyFrontCollides") fc.onlyFrontCollides = parseYesNoBool(toks[2]);
+			else if (k == "DisableWhileFiring") fc.disableWhileFiring = parseYesNoBool(toks[2]);
+			else if (k == "NotWhileAttacking") fc.notWhileAttacking = parseYesNoBool(toks[2]);
+			else if (k == "CheckWeaponAimDelta") fc.checkAimDelta = parseYesNoBool(toks[2]);
+			else if (k == "EnemiesOnly") fc.enemiesOnly = parseYesNoBool(toks[2]);
+			else if (k == "StanceOnlyForbiddenWhileStationary") fc.stanceOnlyWhileStationary = parseYesNoBool(toks[2]);
+			else if (k == "ForbiddenStance") fc.forbiddenStance = toks[2];
+			else if (k == "FiringInterval") { fc.hasFiringInterval = true; fc.firingIntervalMs = parseU32Ms(toks[2]); }
+			else if (k == "FiringIntervalR4") fc.firingIntervalR4 = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "DisableType") fc.disableType = toks[2];
+			else if (k == "DisableDuration") { fc.hasDisableDuration = true; fc.disableDurationMs = parseU32Ms(toks[2]); }
+			else if (k == "AimDirection") { fc.hasAimDirection = true; fc.aimDirectionDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "AcceptableAimDelta") { fc.hasAcceptableAimDelta = true; fc.acceptableAimDeltaDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "TargetFilter") fc.targetFilter = joinRestTokens(toks, 2);
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_FIRE_WEAPON_COLLIDE;
+		ms.fireWeaponCollide = std::move(fc);
+		return true;
+	}
+	if (ms.className == "DestroyDie" || ms.className == "CrushDie")
+	{
+		BinaryDieMuxSpec dm;
+		for (const auto &toks : lines)
+			if (!parseDieMuxKeyLine(toks, dm))
+				return false;
+		ms.kind = BinaryModuleSpec::MOD_DIE_MUX_ONLY;
+		ms.dieMux = std::move(dm);
+		return true;
+	}
+	if (ms.className == "FXListDie")
+	{
+		BinaryFXListDieSpec fd;
+		for (const auto &toks : lines)
+		{
+			if (parseDieMuxKeyLine(toks, fd.dieMux)) { fd.hasDieMux = true; continue; }
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			if (toks[0] == "DeathFX") fd.deathFXName = toks[2];
+			else if (toks[0] == "OrientToObject") fd.orientToObject = parseYesNoBool(toks[2]);
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_FXLIST_DIE;
+		ms.fxListDie = std::move(fd);
+		return true;
+	}
+	if (ms.className == "CreateObjectDie")
+	{
+		auto cd = std::make_shared<BinaryCreateObjectDieSpec>();
+		for (const auto &toks : lines)
+		{
+			if (parseDieMuxKeyLine(toks, cd->dieMux)) continue;
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			if (toks[0] == "CreationList") cd->creationListName = toks[2];
+			else if (toks[0] == "TransferPreviousHealth") cd->transferPreviousHealth = parseYesNoBool(toks[2]);
+			else if (toks[0] == "TransferSelection") cd->transferSelection = parseYesNoBool(toks[2]);
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_CREATE_OBJECT_DIE;
+		ms.ext = std::move(cd);
+		return true;
+	}
+	if (ms.className == "FireWeaponWhenDeadBehavior")
+	{
+		BinaryFireWeaponWhenDeadSpec fw;
+		fw.startsActive = false;
+		for (const auto &toks : lines)
+		{
+			if (parseDieMuxKeyLine(toks, fw.dieMux)) continue;
+			if (parseUpgradeMuxKeyLine(toks, fw.upgradeMux)) continue;
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "StartsActive") fw.startsActive = parseYesNoBool(toks[2]);
+			else if (k == "DeathWeapon") fw.deathWeaponName = toks[2];
+			else if (k == "RA3AtDestination") fw.ra3AtDestination = parseYesNoBool(toks[2]);
+			else if (k == "RA3KillerIsSource") fw.ra3KillerIsSource = parseYesNoBool(toks[2]);
+			else if (k == "RA3FireAtGround") fw.ra3FireAtGround = parseYesNoBool(toks[2]);
+			else if (k == "RA3FocusFireKindOf")
+			{
+				fw.ra3FocusFireKindOf.clear();
+				for (size_t i = 2; i < toks.size(); ++i) fw.ra3FocusFireKindOf.push_back(toks[i]);
+			}
+			else if (k == "RA3FireChance" && toks.size() >= 4)
+			{
+				fw.ra3FireChance.push_back(std::make_pair(atoi(toks[2].c_str()), joinRestTokens(toks, 3)));
+			}
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_FIRE_WEAPON_WHEN_DEAD;
+		ms.fireWeaponWhenDead = std::move(fw);
+		return true;
+	}
+	if (ms.className == "LifetimeUpdate")
+	{
+		BinaryLifetimeSpec lt;
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "MinLifetime") lt.minLifetimeMs = parseU32Ms(toks[2]);
+			else if (k == "MaxLifetime") lt.maxLifetimeMs = parseU32Ms(toks[2]);
+			else if (k == "MinLifetimeR4") { lt.hasR4 = true; lt.minLifetimeR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "MaxLifetimeR4") { lt.hasR4 = true; lt.maxLifetimeR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "RA3DeathType" || k == "DeathType") lt.ra3DeathType = toks[2];
+			else if (k == "RA3LifetimeDeathNone") lt.ra3DeathNone = parseYesNoBool(toks[2]);
+			else if (k == "RA3IgnoreProjectileState") lt.ra3IgnoreProjectileState = parseYesNoBool(toks[2]);
+			else if (k == "RA3CountdownSound") lt.ra3CountdownSound = toks[2];
+			else if (k == "RA3CountdownCompleteSound") lt.ra3CountdownCompleteSound = toks[2];
+			else if (k == "RA3CountdownCompleteLeadFrames") lt.ra3CountdownCompleteLeadFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "RA3CountdownIntervalFrames") lt.ra3CountdownIntervalFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "RA3CountdownPlays") lt.ra3CountdownPlays = atoi(toks[2].c_str());
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_LIFETIME;
+		ms.lifetime = std::move(lt);
+		return true;
+	}
+	if (ms.className == "PhysicsBehavior")
+	{
+		BinaryPhysicsSpec ph;
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "Mass") ph.mass = (float)atof(toks[2].c_str());
+			else if (k == "GravityMult") ph.gravityMult = (float)atof(toks[2].c_str());
+			else if (k == "KillWhenRestingOnGround") ph.killWhenRestingOnGround = parseYesNoBool(toks[2]);
+			else if (k == "MinFallHeightForDamage") { ph.hasMinFallHeightForDamage = true; ph.minFallHeightForDamage = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3CurveHeights" && toks.size() >= 4) { ph.hasCurveHeights = true; ph.firstHeight = (float)atof(toks[2].c_str()); ph.secondHeight = (float)atof(toks[3].c_str()); }
+			else if (k == "RA3CurveIndents" && toks.size() >= 4) { ph.hasCurveIndents = true; ph.firstIndent = (float)atof(toks[2].c_str()); ph.secondIndent = (float)atof(toks[3].c_str()); }
+			else if (k == "RA3BounceHeights" && toks.size() >= 4) { ph.hasBounceHeights = true; ph.bounceFirstHeight = (float)atof(toks[2].c_str()); ph.bounceSecondHeight = (float)atof(toks[3].c_str()); }
+			else if (k == "RA3BounceIndents" && toks.size() >= 4) { ph.hasBounceIndents = true; ph.bounceFirstIndent = (float)atof(toks[2].c_str()); ph.bounceSecondIndent = (float)atof(toks[3].c_str()); }
+			else if (k == "RA3CurvePercentHeights" && toks.size() >= 4) { ph.hasCurvePercentHeights = true; ph.firstPercentHeight = (float)atof(toks[2].c_str()); ph.secondPercentHeight = (float)atof(toks[3].c_str()); }
+			else if (k == "RA3CurveFlattenMinDist") ph.curveFlattenMinDist = (float)atof(toks[2].c_str());
+			else if (k == "RA3IgnoreTerrainHeight") ph.ignoreTerrainHeight = parseYesNoBool(toks[2]);
+			else if (k == "RA3TumbleRandomly") ph.tumbleRandomly = parseYesNoBool(toks[2]);
+			else if (k == "RA3MaxRotationVelocity" && toks.size() >= 5) { ph.hasMaxRotationVelocity = true; ph.maxRotX = (float)atof(toks[2].c_str()); ph.maxRotY = (float)atof(toks[3].c_str()); ph.maxRotZ = (float)atof(toks[4].c_str()); }
+			else if (k == "RA3OrientToFlightPath") ph.orientToFlightPath = parseYesNoBool(toks[2]);
+			else if (k == "RA3AllowBouncing") ph.allowBouncing = parseYesNoBool(toks[2]);
+			else if (k == "RA3BounceCount") ph.bounceCount = atoi(toks[2].c_str());
+			else if (k == "RA3GroundHitFX") ph.groundHitFX = toks[2];
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_PHYSICS;
+		ms.physics = std::move(ph);
+		return true;
+	}
+	if (ms.className == "AutoHealBehavior")
+	{
+		auto ah = std::make_shared<BinaryAutoHealSpec>();
+		for (const auto &toks : lines)
+		{
+			if (parseUpgradeMuxKeyLine(toks, ah->mux)) continue;
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "StartsActive") ah->startsActive = parseYesNoBool(toks[2]);
+			else if (k == "SingleBurst") ah->singleBurst = parseYesNoBool(toks[2]);
+			else if (k == "HealingAmount") ah->healingAmount = atoi(toks[2].c_str());
+			else if (k == "HealingDelay") { ah->hasHealingDelay = true; ah->healingDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "StartHealingDelay") { ah->hasStartHealingDelay = true; ah->startHealingDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "Radius") ah->radius = (float)atof(toks[2].c_str());
+			else if (k == "AffectsWholePlayer") ah->affectsWholePlayer = parseYesNoBool(toks[2]);
+			else if (k == "SkipSelfForHealing") ah->skipSelfForHealing = parseYesNoBool(toks[2]);
+			else if (k == "HealOnlyIfNotUnderAttack") ah->healOnlyIfNotUnderAttack = parseYesNoBool(toks[2]);
+			else if (k == "HealOnlyIfNotInCombat") ah->healOnlyIfNotInCombat = parseYesNoBool(toks[2]);
+			else if (k == "RA3RequiredStatus") { for (size_t i = 2; i < toks.size(); ++i) ah->ra3RequiredStatus.push_back(toks[i]); }
+			else if (k == "HealingDelayR4") { ah->hasHealingDelayR4 = true; ah->healingDelayR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "StartHealingDelayR4") { ah->hasStartHealingDelayR4 = true; ah->startHealingDelayR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "KindOf") { ah->kindOf.clear(); for (size_t i = 2; i < toks.size(); ++i) ah->kindOf.push_back(toks[i]); }
+			else if (k == "ForbiddenKindOf") { ah->forbiddenKindOf.clear(); for (size_t i = 2; i < toks.size(); ++i) ah->forbiddenKindOf.push_back(toks[i]); }
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_AUTO_HEAL;
+		ms.ext = std::move(ah);
+		return true;
+	}
+	if (ms.className == "SpawnBehavior")
+	{
+		auto sb = std::make_shared<BinarySpawnBehaviorSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() >= 3 && toks[1] == "=")
+			{
+				const std::string &k = toks[0];
+				if (k == "RA3RequiredStatus") { for (size_t i = 2; i < toks.size(); ++i) sb->ra3RequiredStatus.push_back(toks[i]); continue; }
+				if (k == "RA3ForbiddenStatus") { for (size_t i = 2; i < toks.size(); ++i) sb->ra3ForbiddenStatus.push_back(toks[i]); continue; }
+			}
+			if (parseDieMuxKeyLine(toks, sb->dieMux)) { sb->hasDieMux = true; continue; }
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "SpawnNumber") sb->spawnNumber = atoi(toks[2].c_str());
+			else if (k == "SpawnReplaceDelay") sb->spawnReplaceDelayMs = parseU32Ms(toks[2]);
+			else if (k == "OneShot") sb->oneShot = parseYesNoBool(toks[2]);
+			else if (k == "CanReclaimOrphans") sb->canReclaimOrphans = parseYesNoBool(toks[2]);
+			else if (k == "AggregateHealth") sb->aggregateHealth = parseYesNoBool(toks[2]);
+			else if (k == "ExitByBudding") sb->exitByBudding = parseYesNoBool(toks[2]);
+			else if (k == "SpawnTemplateName") { for (size_t i = 2; i < toks.size(); ++i) sb->spawnTemplateNames.push_back(toks[i]); }
+			else if (k == "SpawnedRequireSpawner") sb->spawnedRequireSpawner = parseYesNoBool(toks[2]);
+			else if (k == "InitialBurst") sb->initialBurst = atoi(toks[2].c_str());
+			else if (k == "RA3SpawnInsideBuilding") sb->ra3SpawnInsideBuilding = parseYesNoBool(toks[2]);
+			else if (k == "RA3SpawnOnUnpack") sb->ra3SpawnOnUnpack = parseYesNoBool(toks[2]);
+			else if (k == "RA3KillOnDisabled") sb->ra3KillOnDisabled = parseYesNoBool(toks[2]);
+			else if (k == "RA3KillOnCaptured") sb->ra3KillOnCaptured = parseYesNoBool(toks[2]);
+			else if (k == "RA3KillWhenInvalid") sb->ra3KillWhenInvalid = parseYesNoBool(toks[2]);
+			else if (k == "SlavesHaveFreeWill") sb->slavesHaveFreeWill = parseYesNoBool(toks[2]);
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_SPAWN_BEHAVIOR;
+		ms.ext = std::move(sb);
+		return true;
+	}
+	if (ms.className == "RA3ChronoSpecialPower")
+	{
+		auto cp = std::make_shared<BinaryChronoPowerSpec>();
+		for (const auto &toks : lines)
+		{
+			if (parseSpecialPowerBaseKeyLine(toks, cp->base)) continue;
+			if (toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "Mode") cp->mode = (_stricmp(toks[2].c_str(), "TELEPORT") == 0) ? 1 : 0;
+			else if (k == "LinkID") cp->linkID = atoi(toks[2].c_str());
+			else if (k == "Radius") cp->radius = (float)atof(toks[2].c_str());
+			else if (k == "Filter") cp->filter = joinRestTokens(toks, 2);
+			else if (k == "RiftDelay") { cp->hasRiftDelay = true; cp->riftDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "RiftDuration") { cp->hasRiftDuration = true; cp->riftDurationMs = parseU32Ms(toks[2]); }
+			else if (k == "SwapDelay") { cp->hasSwapDelay = true; cp->swapDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "OCL") cp->oclName = toks[2];
+			else if (k == "Telefrag") cp->telefrag = toks[2];
+			else if (k == "InstaKillFilter") cp->instaKillFilter = joinRestTokens(toks, 2);
+			else if (k == "CollidesWith") cp->collidesWithFilter = joinRestTokens(toks, 2);
+			else if (k == "RA3InitialDelay") { cp->hasRA3InitialDelay = true; cp->ra3InitialDelay = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3DelayTime") cp->ra3DelayTime = (float)atof(toks[2].c_str());
+			else if (k == "RA3FadeInTime") cp->ra3FadeInTime = (float)atof(toks[2].c_str());
+			else if (k == "RA3FadeScale") cp->ra3FadeScale = (float)atof(toks[2].c_str());
+			else if (k == "RA3GetObjectsAtStore") cp->ra3GetObjectsAtStore = parseYesNoBool(toks[2]);
+			else if (k == "RA3TeleportOCL") cp->ra3TeleportOCL = toks[2];
+			else if (k == "RA3TargetMarker") cp->ra3TargetMarker = toks[2];
+			else if (k == "RA3RiftTeleport") cp->ra3RiftTeleport = parseYesNoBool(toks[2]);
+			else if (k == "RA3RiftShader") cp->ra3RiftShader = toks[2];
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_CHRONO_POWER;
+		ms.ext = std::move(cp);
+		return true;
+	}
+	if (ms.className == "RA3ToggleAbilityUpdate")
+	{
+		auto tg = std::make_shared<BinaryToggleAbilitySpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 2 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "State") { tg->stateLines.push_back(joinRestTokens(toks, 2)); continue; }
+			if (k == "AbilityOptions")
+			{
+				tg->abilityOptionBits.clear();
+				for (size_t i = 2; i < toks.size(); ++i)
+					tg->abilityOptionBits.push_back((uint32_t)strtoul(toks[i].c_str(), nullptr, 10));
+				continue;
+			}
+			if (toks.size() < 3) return false;
+			if (k == "SpecialPowerTemplate") tg->specialPowerTemplate = toks[2];
+			else if (k == "TriggerModifier") tg->triggerModifier = toks[2];
+			else if (k == "UnpackTime") { tg->hasUnpackTime = true; tg->unpackTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "PackTime") { tg->hasPackTime = true; tg->packTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "ReconstituteStoredCommand") tg->reconstitute = parseYesNoBool(toks[2]);
+			else if (k == "HandOverCommand") tg->handOver = parseYesNoBool(toks[2]);
+			else if (k == "ForceIdleAfterToggle") tg->forceIdleAfterToggle = parseYesNoBool(toks[2]);
+			else if (k == "RA3ReloadAllOnToggle") { tg->hasRA3ReloadAll = true; tg->ra3ReloadAll = parseYesNoBool(toks[2]); }
+			else if (k == "RA3TriggerModifierFrames") { tg->hasRA3TriggerModFrames = true; tg->ra3TriggerModFrames = atoi(toks[2].c_str()); }
+			else if (k == "RA3ReloadEntry") { for (size_t i = 2; i < toks.size(); ++i) tg->ra3ReloadEntries.push_back(toks[i]); }
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_TOGGLE_ABILITY;
+		ms.ext = std::move(tg);
+		return true;
+	}
+	if (ms.className == "RA3SpecialAbilityUpdate")
+	{
+		auto sa = std::make_shared<BinarySpecialAbilityUpdateSpec>();
+		auto appendVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+		{
+			for (size_t i = 2; i < toks.size(); ++i)
+				dst.push_back(toks[i]);
+		};
+		auto replaceVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+		{
+			dst.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				dst.push_back(toks[i]);
+		};
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 2 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "AbilityOptions")
+			{
+				sa->abilityOptionBits.clear();
+				for (size_t i = 2; i < toks.size(); ++i)
+					sa->abilityOptionBits.push_back((uint32_t)strtoul(toks[i].c_str(), nullptr, 10));
+				continue;
+			}
+			if (toks.size() < 3) return false;
+			if (k == "SpecialPowerTemplate") sa->specialPowerTemplate = toks[2];
+			else if (k == "Weapon") sa->weaponName = toks[2];
+			else if (k == "StartAbilityRange") { sa->hasStartAbilityRange = true; sa->startAbilityRange = (float)atof(toks[2].c_str()); }
+			else if (k == "UnpackTime") { sa->hasUnpackTime = true; sa->unpackTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "PackTime") { sa->hasPackTime = true; sa->packTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "BusyTime") { sa->hasBusyTime = true; sa->busyTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "UnpackConditions") replaceVec(toks, sa->unpackConditions);
+			else if (k == "ActiveConditions") replaceVec(toks, sa->activeConditions);
+			else if (k == "UnpackingConditions") replaceVec(toks, sa->unpackingConditions);
+			else if (k == "PackingConditions") replaceVec(toks, sa->packingConditions);
+			else if (k == "SpecialWeaponConditions") replaceVec(toks, sa->specialWeaponConditions);
+			else if (k == "FaceTarget") sa->faceTarget = parseYesNoBool(toks[2]);
+			else if (k == "WeaponSlotID") sa->weaponSlotId = atoi(toks[2].c_str());
+			else if (k == "WeaponSlotOrdering") sa->weaponSlotOrdering = atoi(toks[2].c_str());
+			else if (k == "TriggerSound") sa->triggerSound = toks[2];
+			else if (k == "TriggerStatus") appendVec(toks, sa->triggerStatus);
+			else if (k == "ExitClearStatus") appendVec(toks, sa->exitClearStatus);
+			else if (k == "DominateRadius") sa->dominateRadius = (float)atof(toks[2].c_str());
+			else if (k == "DominateFilter") sa->dominateFilter = joinRestTokens(toks, 2);
+			else if (k == "DominatedFX") sa->dominatedFX = toks[2];
+			else if (k == "ReplaceWith") appendVec(toks, sa->replaceWith);
+			else if (k == "ProjectileReplaceOCL") sa->projectileReplaceOCL = toks[2];
+			else if (k == "ReplaceUnpackTime") { sa->hasReplaceUnpackTime = true; sa->replaceUnpackTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "ReplaceOptions") replaceVec(toks, sa->replaceOptions);
+			else if (k == "Assemble") appendVec(toks, sa->assemble);
+			else if (k == "AssemblyTime") { sa->hasAssemblyTime = true; sa->assemblyTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "AssemblyCondition") sa->assemblyCondition = toks[2];
+			else if (k == "BusyDuringAssembly") sa->busyDuringAssembly = parseYesNoBool(toks[2]);
+			else if (k == "ChainedPower") sa->chainedPower = toks[2];
+			else if (k == "SwitchLocomotors") sa->switchLocomotors = toks[2];
+			else if (k == "LandingRange") sa->landingRange = (float)atof(toks[2].c_str());
+			else if (k == "Teleport") sa->teleport = parseYesNoBool(toks[2]);
+			else if (k == "TeleportMaxDistance") sa->teleportMaxDistance = (float)atof(toks[2].c_str());
+			else if (k == "TeleportHeight") sa->teleportHeight = (float)atof(toks[2].c_str());
+			else if (k == "SourceWeapon") sa->sourceWeapon = toks[2];
+			else if (k == "DestinationWeapon") sa->destinationWeapon = toks[2];
+			else if (k == "ReconstituteStoredCommand") sa->reconstitute = parseYesNoBool(toks[2]);
+			else if (k == "MustFinish") sa->mustFinish = parseYesNoBool(toks[2]);
+			else if (k == "BusyDuringUnpack") sa->busyDuringUnpack = parseYesNoBool(toks[2]);
+			else if (k == "BusyDuringPack") sa->busyDuringPack = parseYesNoBool(toks[2]);
+			else if (k == "BusyTimeR4") { sa->hasBusyTimeR4 = true; sa->busyTimeR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "FreezeTime") { sa->hasFreezeTime = true; sa->freezeTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "TriggerStatusR4") appendVec(toks, sa->triggerStatusR4);
+			else if (k == "ExitClearStatusR4") appendVec(toks, sa->exitClearStatusR4);
+			else if (k == "ParalyzeAbortTime") { sa->hasParalyzeAbortTime = true; sa->paralyzeAbortTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "ClearTriggerDistance") { sa->hasClearTriggerDistance = true; sa->clearTriggerDistance = (float)atof(toks[2].c_str()); }
+			else if (k == "BeamDuration") { sa->hasBeamDuration = true; sa->beamDurationMs = parseU32Ms(toks[2]); }
+			else if (k == "BeamSweepDistance") sa->beamSweepDistance = (float)atof(toks[2].c_str());
+			else if (k == "BeamDamageInterval") { sa->hasBeamDamageInterval = true; sa->beamDamageIntervalMs = parseU32Ms(toks[2]); }
+			else if (k == "BeamOptions") sa->beamOptions = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else if (k == "BeamLaserIds") { for (size_t i = 2; i < toks.size(); ++i) sa->beamLaserIds.push_back(atoi(toks[i].c_str())); }
+			else if (k == "BeamDissipateWhenTargetDead") sa->beamDissipateOnDead = parseYesNoBool(toks[2]);
+			else if (k == "MinimumUnpackTime") { sa->hasMinimumUnpackTime = true; sa->minimumUnpackTimeMs = parseU32Ms(toks[2]); }
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_SPECIAL_ABILITY_UPDATE;
+		ms.ext = std::move(sa);
+		return true;
+	}
+	if (ms.className == "SpecialAbility" || ms.className == "OCLSpecialPower")
+	{
+		auto sp = std::make_shared<BinarySpecialPowerModuleSpec>();
+		sp->isOCLPower = (ms.className == "OCLSpecialPower");
+		for (const auto &toks : lines)
+		{
+			if (parseSpecialPowerBaseKeyLine(toks, sp->base)) continue;
+			if (!sp->isOCLPower || toks.size() < 3 || toks[1] != "=") return false;
+			const std::string &k = toks[0];
+			if (k == "UpgradeOCL" && toks.size() >= 4) sp->upgradeOCLs.push_back(std::make_pair(toks[2], toks[3]));
+			else if (k == "OCL") sp->defaultOCL = toks[2];
+			else if (k == "CreateLocation") sp->createLocation = toks[2];
+			else if (k == "ReferenceObject") sp->referenceObject = toks[2];
+			else if (k == "OCLAdjustPositionToPassable") sp->adjustPositionToPassable = parseYesNoBool(toks[2]);
+			else if (k == "RA3DestinationOCL") sp->ra3DestinationOCL = toks[2];
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_SPECIAL_POWER_MODULE;
+		ms.ext = std::move(sp);
+		return true;
+	}
+	return false;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	BinaryContainFamilySpec::SubKind subKind;
+	if (ms.className == "TransportContain" || ms.className == "CC3HordeTransportContain")
+		subKind = BinaryContainFamilySpec::CNT_TRANSPORT;
+	else if (ms.className == "GarrisonContain" || ms.className == "CC3HordeGarrisonContain")
+		subKind = BinaryContainFamilySpec::CNT_GARRISON;
+	else if (ms.className == "CC3TunnelContain")
+		subKind = BinaryContainFamilySpec::CNT_CC3_TUNNEL;
+	else if (ms.className == "RA3EngineerContain")
+		subKind = BinaryContainFamilySpec::CNT_RA3_ENGINEER;
+	else if (ms.className == "RA3SlaughterContain")
+		subKind = BinaryContainFamilySpec::CNT_RA3_SLAUGHTER;
+	else if (ms.className == "CC3HordeContain")
+		subKind = BinaryContainFamilySpec::CNT_CC3_HORDE;
+	else
+		return false;
+
+	auto sp = std::make_shared<BinaryContainFamilySpec>();
+	sp->subKind = subKind;
+
+	if (subKind == BinaryContainFamilySpec::CNT_CC3_HORDE)
+	{
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=")
+				return false;
+			const std::string &k = toks[0];
+			if (k == "Member" && toks.size() >= 4)
+			{
+				BinaryContainFamilySpec::HordeMemberSpec m;
+				m.thing = toks[2];
+				m.count = atoi(toks[3].c_str());
+				sp->hordeMembers.push_back(std::move(m));
+			}
+			else if (k == "Rank" && toks.size() >= 4)
+			{
+				BinaryContainFamilySpec::HordeRankSpec r;
+				r.id = atoi(toks[2].c_str());
+				r.thing = toks[3];
+				for (size_t i = 4; i + 1 < toks.size(); i += 2)
+					r.places.push_back(std::make_pair((float)atof(toks[i].c_str()), (float)atof(toks[i + 1].c_str())));
+				sp->hordeRanks.push_back(std::move(r));
+			}
+			else if (k == "ReleaseRanks")
+			{
+				for (size_t i = 2; i < toks.size(); ++i)
+					sp->hordeReleaseRanks.push_back(atoi(toks[i].c_str()));
+			}
+			else if (k == "SlowHordeMovement")
+			{
+				sp->hasSlowHordeMovement = true;
+				sp->slowHordeMovement = parseYesNoBool(toks[2]);
+			}
+			else
+				return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_CONTAIN_FAMILY;
+		ms.ext = std::move(sp);
+		return true;
+	}
+
+	auto replaceVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+	{
+		dst.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			dst.push_back(toks[i]);
+	};
+	auto ensureInf = [&]() -> BinaryContainFamilySpec::InfiltrationSpec &
+	{
+		if (sp->infiltrations.empty())
+			sp->infiltrations.push_back(BinaryContainFamilySpec::InfiltrationSpec());
+		return sp->infiltrations.back();
+	};
+
+	for (const auto &toks : lines)
+	{
+		if (toks.size() < 2 || toks[1] != "=")
+			return false;
+		const std::string &k = toks[0];
+		if (k == "InfiltrateEva")
+		{
+			sp->hasInfiltrateEva = true;
+			sp->evaInfiltrating = (toks.size() >= 3 && toks[2] != "-") ? toks[2] : std::string();
+			sp->evaInfiltrated = (toks.size() >= 4 && toks[3] != "-") ? toks[3] : std::string();
+			continue;
+		}
+		if (toks.size() < 3)
+			return false;
+		// OpenContain base keys
+		if (k == "ContainMax") { sp->hasContainMax = true; sp->containMax = atoi(toks[2].c_str()); }
+		else if (k == "EnterSound") sp->enterSound = toks[2];
+		else if (k == "ExitSound") sp->exitSound = toks[2];
+		else if (k == "DamagePercentToUnits") { sp->hasDamagePercentToUnits = true; sp->damagePercentToUnitsPct = parseFloatStripPct(toks[2]); }
+		else if (k == "BurnedDeathToUnits") { sp->hasBurnedDeathToUnits = true; sp->burnedDeathToUnits = parseYesNoBool(toks[2]); }
+		else if (k == "AllowInsideKindOf") { sp->hasAllowInsideKindOf = true; replaceVec(toks, sp->allowInsideKindOf); }
+		else if (k == "ForbidInsideKindOf") { sp->hasForbidInsideKindOf = true; replaceVec(toks, sp->forbidInsideKindOf); }
+		else if (k == "PassengersAllowedToFire") { sp->hasPassengersAllowedToFire = true; sp->passengersAllowedToFire = parseYesNoBool(toks[2]); }
+		else if (k == "PassengersInTurret") { sp->hasPassengersInTurret = true; sp->passengersInTurret = parseYesNoBool(toks[2]); }
+		else if (k == "NumberOfExitPaths") { sp->hasNumberOfExitPaths = true; sp->numberOfExitPaths = atoi(toks[2].c_str()); }
+		else if (k == "DoorOpenTime") { sp->hasDoorOpenTime = true; sp->doorOpenTimeMs = parseU32Ms(toks[2]); }
+		else if (k == "WeaponBonusPassedToPassengers") { sp->hasWeaponBonusPassed = true; sp->weaponBonusPassedToPassengers = parseYesNoBool(toks[2]); }
+		else if (k == "AllowAlliesInside") { sp->hasAllowAlliesInside = true; sp->allowAlliesInside = parseYesNoBool(toks[2]); }
+		else if (k == "AllowEnemiesInside") { sp->hasAllowEnemiesInside = true; sp->allowEnemiesInside = parseYesNoBool(toks[2]); }
+		else if (k == "AllowNeutralInside") { sp->hasAllowNeutralInside = true; sp->allowNeutralInside = parseYesNoBool(toks[2]); }
+		else if (k == "AllowOwnPlayerInsideOverride") { sp->hasAllowOwnPlayerInside = true; sp->allowOwnPlayerInside = parseYesNoBool(toks[2]); }
+		else if (k == "PassengerFilter") sp->passengerFilter = joinRestTokens(toks, 2);
+		else if (k == "FirePointBone") sp->firePointBone = toks[2];
+		else if (k == "PassengerUpgrade" && toks.size() >= 4) sp->passengerUpgrades.push_back(std::make_pair(toks[2], joinRestTokens(toks, 3)));
+		else if (k == "RA3StatusWhileContaining") replaceVec(toks, sp->ra3StatusWhileContaining);
+		else if (k == "RA3PassDisabilityToRiders") { sp->hasRA3PassDisabilityToRiders = true; sp->ra3PassDisabilityToRiders = parseYesNoBool(toks[2]); }
+		else if (k == "RA3IgnoreDisabledBitsForRiders") { sp->hasRA3IgnoreDisabledBits = true; replaceVec(toks, sp->ra3IgnoreDisabledBits); }
+		// TransportContain keys
+		else if (k == "Slots") { sp->hasSlots = true; sp->slots = atoi(toks[2].c_str()); }
+		else if (k == "ScatterNearbyOnExit") { sp->hasScatterNearbyOnExit = true; sp->scatterNearbyOnExit = parseYesNoBool(toks[2]); }
+		else if (k == "OrientLikeContainerOnExit") { sp->hasOrientLikeContainerOnExit = true; sp->orientLikeContainerOnExit = parseYesNoBool(toks[2]); }
+		else if (k == "KeepContainerVelocityOnExit") { sp->hasKeepContainerVelocityOnExit = true; sp->keepContainerVelocityOnExit = parseYesNoBool(toks[2]); }
+		else if (k == "GoAggressiveOnExit") { sp->hasGoAggressiveOnExit = true; sp->goAggressiveOnExit = parseYesNoBool(toks[2]); }
+		else if (k == "ResetMoodCheckTimeOnExit") { sp->hasResetMoodCheckTimeOnExit = true; sp->resetMoodCheckTimeOnExit = parseYesNoBool(toks[2]); }
+		else if (k == "DestroyRidersWhoAreNotFreeToExit") { sp->hasDestroyRidersNotFree = true; sp->destroyRidersNotFree = parseYesNoBool(toks[2]); }
+		else if (k == "ExitBone") sp->exitBone = toks[2];
+		else if (k == "ExitPitchRate") { sp->hasExitPitchRate = true; sp->exitPitchRateDegPerSec = (float)atof(toks[2].c_str()); }
+		else if (k == "InitialPayload") { sp->initialPayloadName = toks[2]; sp->initialPayloadCount = toks.size() >= 4 ? atoi(toks[3].c_str()) : 1; }
+		else if (k == "HealthRegen%PerSec") { sp->hasHealthRegen = true; sp->healthRegenPctPerSec = (float)atof(toks[2].c_str()); }
+		else if (k == "ExitDelay") { sp->hasExitDelay = true; sp->exitDelayMs = parseU32Ms(toks[2]); }
+		else if (k == "ArmedRidersUpgradeMyWeaponSet") { sp->hasArmedRidersUpgrade = true; sp->armedRidersUpgradeWeaponSet = parseYesNoBool(toks[2]); }
+		else if (k == "DelayExitInAir") { sp->hasDelayExitInAir = true; sp->delayExitInAir = parseYesNoBool(toks[2]); }
+		// GarrisonContain & TunnelContain & CC3TunnelContain keys
+		else if (k == "MobileGarrison") { sp->hasMobileGarrison = true; sp->mobileGarrison = parseYesNoBool(toks[2]); }
+		else if (k == "HealObjects") { sp->hasHealObjects = true; sp->healObjects = parseYesNoBool(toks[2]); }
+		else if (k == "TimeForFullHeal") { sp->hasTimeForFullHeal = true; sp->timeForFullHealMs = (float)atof(toks[2].c_str()); }
+		else if (k == "InitialRoster") { sp->initialRosterName = toks[2]; sp->initialRosterCount = toks.size() >= 4 ? atoi(toks[3].c_str()) : 1; }
+		else if (k == "ImmuneToClearBuildingAttacks") { sp->hasImmuneToClearBuilding = true; sp->immuneToClearBuilding = parseYesNoBool(toks[2]); }
+		else if (k == "IsEnclosingContainer") { sp->hasIsEnclosingContainer = true; sp->isEnclosingContainer = parseYesNoBool(toks[2]); }
+		else if (k == "PassengersHoldFire") { sp->hasPassengersHoldFire = true; sp->passengersHoldFire = parseYesNoBool(toks[2]); }
+		else if (k == "ExitOffset") { sp->hasExitOffset = true; parseCoord3DTokens(toks, 2, sp->exitOffsetX, sp->exitOffsetY, sp->exitOffsetZ); }
+		// RA3EngineerContain & RA3SlaughterContain keys
+		else if (k == "FXForCapture") sp->fxForCapture = toks[2];
+		else if (k == "FXForRepair") sp->fxForRepair = toks[2];
+		else if (k == "EvaForCapture") sp->evaForCapture = toks[2];
+		else if (k == "EvaForRepair") sp->evaForRepair = toks[2];
+		else if (k == "InfiltratorFilter") sp->infiltratorFilter = joinRestTokens(toks, 2);
+		else if (k == "InfiltrateBlocked") { sp->hasInfiltrateBlocked = true; sp->infiltrateBlockedMs = parseU32Ms(toks[2]); }
+		else if (k == "InfiltrateFX") sp->infiltrateFX = toks[2];
+		else if (k == "Infiltrate")
+		{
+			BinaryContainFamilySpec::InfiltrationSpec inf;
+			inf.effect = toks[2];
+			sp->infiltrations.push_back(std::move(inf));
+		}
+		else if (k == "InfiltrateDuration") { auto &inf = ensureInf(); inf.hasDuration = true; inf.durationMs = atoi(toks[2].c_str()); }
+		else if (k == "InfiltrateUnitDuration") { auto &inf = ensureInf(); inf.hasUnitDuration = true; inf.unitDurationMs = atoi(toks[2].c_str()); }
+		else if (k == "InfiltrateAmount") { auto &inf = ensureInf(); inf.hasAmount = true; inf.amount = (float)atof(toks[2].c_str()); }
+		else if (k == "InfiltrateUnits") { ensureInf().unitsFilter = joinRestTokens(toks, 2); }
+		else if (k == "InfiltrateStructures") { ensureInf().structuresFilter = joinRestTokens(toks, 2); }
+		else if (k == "CaptureStatus") replaceVec(toks, sp->captureStatus);
+		else if (k == "InfiltrateStatus") replaceVec(toks, sp->infiltrateStatus);
+		else if (k == "RA3SlaughterFilter") sp->ra3SlaughterFilter = joinRestTokens(toks, 2);
+		else if (k == "RA3CashBackPercent") { sp->hasRA3CashBackPercent = true; sp->ra3CashBackPercent = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3SlaughterFX") sp->ra3SlaughterFX = toks[2];
+		else if (parseDieMuxKeyLine(toks, sp->dieMux)) { sp->hasDieMux = true; }
+		else
+			return false;
+	}
+	ms.kind = BinaryModuleSpec::MOD_CONTAIN_FAMILY;
+	ms.ext = std::move(sp);
+	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	BinarySlowDeathAndStructSpec::SubKind subKind;
+	if (ms.className == "SlowDeathBehavior") subKind = BinarySlowDeathAndStructSpec::SDS_SLOW_DEATH;
+	else if (ms.className == "RA3BuildingDestruction") subKind = BinarySlowDeathAndStructSpec::SDS_BUILDING_DESTRUCTION;
+	else if (ms.className == "RA3RepairUpdate") subKind = BinarySlowDeathAndStructSpec::SDS_REPAIR;
+	else if (ms.className == "RA3WallPiece") subKind = BinarySlowDeathAndStructSpec::SDS_WALL_PIECE;
+	else if (ms.className == "ToppleUpdate") subKind = BinarySlowDeathAndStructSpec::SDS_TOPPLE;
+	else if (ms.className == "MinefieldBehavior") subKind = BinarySlowDeathAndStructSpec::SDS_MINEFIELD;
+	else if (ms.className == "StealthUpdate") subKind = BinarySlowDeathAndStructSpec::SDS_STEALTH;
+	else if (ms.className == "StealthDetectorUpdate") subKind = BinarySlowDeathAndStructSpec::SDS_STEALTH_DETECTOR;
+	else if (ms.className == "RA3BridgeBuilderBehavior") subKind = BinarySlowDeathAndStructSpec::SDS_BRIDGE_BUILDER;
+	else return false;
+
+	auto sp = std::make_shared<BinarySlowDeathAndStructSpec>();
+	sp->subKind = subKind;
+	auto replaceVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+	{
+		dst.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			dst.push_back(toks[i]);
+	};
+	auto pushPhase = [](const std::vector<std::string> &toks, std::vector<BinarySlowDeathAndStructSpec::PhaseListEntry> &dst) -> bool
+	{
+		if (toks.size() < 4)
+			return false;
+		BinarySlowDeathAndStructSpec::PhaseListEntry e;
+		e.phase = toks[2];
+		for (size_t i = 3; i < toks.size(); ++i)
+			e.names.push_back(toks[i]);
+		dst.push_back(std::move(e));
+		return true;
+	};
+
+	for (const auto &toks : lines)
+	{
+		if (toks.size() < 3 || toks[1] != "=")
+			return false;
+		const std::string &k = toks[0];
+		switch (subKind)
+		{
+		case BinarySlowDeathAndStructSpec::SDS_SLOW_DEATH:
+			if (parseDieMuxKeyLine(toks, sp->dieMux)) { sp->hasDieMux = true; break; }
+			if (k == "SinkRate") { sp->hasSinkRate = true; sp->sinkRateUnitsPerSec = (float)atof(toks[2].c_str()); }
+			else if (k == "ProbabilityModifier") { sp->hasProbabilityModifier = true; sp->probabilityModifier = atoi(toks[2].c_str()); }
+			else if (k == "ModifierBonusPerOverkillPercent") { sp->hasModifierBonusPerOverkill = true; sp->modifierBonusPerOverkillPct = parseFloatStripPct(toks[2]); }
+			else if (k == "SinkDelay") { sp->hasSinkDelay = true; sp->sinkDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "SinkDelayVariance") { sp->hasSinkDelayVariance = true; sp->sinkDelayVarianceMs = parseU32Ms(toks[2]); }
+			else if (k == "DestructionDelay") { sp->hasDestructionDelay = true; sp->destructionDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "DestructionDelayVariance") { sp->hasDestructionDelayVariance = true; sp->destructionDelayVarianceMs = parseU32Ms(toks[2]); }
+			else if (k == "DestructionAltitude") { sp->hasDestructionAltitude = true; sp->destructionAltitude = (float)atof(toks[2].c_str()); }
+			else if (k == "FX") { if (!pushPhase(toks, sp->fxPhases)) return false; }
+			else if (k == "OCL") { if (!pushPhase(toks, sp->oclPhases)) return false; }
+			else if (k == "Weapon") { if (!pushPhase(toks, sp->weaponPhases)) return false; }
+			else if (k == "RA3Sound") { if (!pushPhase(toks, sp->ra3SoundPhases)) return false; }
+			else if (k == "FlingForce") { sp->hasFlingForce = true; sp->flingForce = (float)atof(toks[2].c_str()); }
+			else if (k == "FlingForceVariance") { sp->hasFlingForceVariance = true; sp->flingForceVariance = (float)atof(toks[2].c_str()); }
+			else if (k == "FlingPitch") { sp->hasFlingPitch = true; sp->flingPitchDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "FlingPitchVariance") { sp->hasFlingPitchVariance = true; sp->flingPitchVarianceDeg = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3DeathFlags") replaceVec(toks, sp->ra3DeathFlags);
+			else if (k == "RA3Fade") sp->ra3Fade = parseYesNoBool(toks[2]);
+			else if (k == "RA3FadeTime") { sp->hasRA3FadeTime = true; sp->ra3FadeTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "RA3FadeDelay") { sp->hasRA3FadeDelay = true; sp->ra3FadeDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "RA3ShipSlowDeath") { sp->hasRA3ShipSlowDeath = true; sp->ra3ShipSeconds = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3WreckDetonate") { sp->hasRA3WreckDetonate = true; sp->ra3WreckDetonate = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3SinkDelayR4") { sp->hasRA3SinkDelayR4 = true; sp->ra3SinkDelayR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "RA3DestructionDelayR4") { sp->hasRA3DestructionDelayR4 = true; sp->ra3DestructionDelayR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "RA3FadeDelayR4") { sp->hasRA3FadeDelayR4 = true; sp->ra3FadeDelayR4Ms = parseU32Ms(toks[2]); }
+			else if (k == "RA3SinkRatePerFrame") { sp->hasRA3SinkRatePerFrame = true; sp->ra3SinkRatePerFrame = (float)atof(toks[2].c_str()); }
+			else return false;
+			break;
+
+		case BinarySlowDeathAndStructSpec::SDS_BUILDING_DESTRUCTION:
+			if (parseDieMuxKeyLine(toks, sp->dieMux)) { sp->hasDieMux = true; break; }
+			if (k == "Item")
+			{
+				BinarySlowDeathAndStructSpec::DestructionItem it;
+				it.bonePrefix = toks[2];
+				if (toks.size() >= 4)
+					it.fx = toks[3];
+				sp->destructionItems.push_back(std::move(it));
+			}
+			else if (k == "RA3Debris")
+			{
+				BinarySlowDeathAndStructSpec::DebrisItem d;
+				d.bonePrefix = toks[2];
+				if (toks.size() >= 4 && _stricmp(toks[3].c_str(), "None") != 0)
+					d.object = toks[3];
+				if (toks.size() >= 5)
+				{
+					d.hasFling = true;
+					d.fling = (float)atof(toks[4].c_str());
+				}
+				sp->debrisItems.push_back(std::move(d));
+			}
+			else if (k == "RA3DebrisPerSecond") { sp->hasRA3DebrisPerSecond = true; sp->ra3DebrisPerSecond = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3DebrisDraw") { sp->hasRA3DebrisDraw = true; sp->ra3DebrisDraw = atoi(toks[2].c_str()); }
+			else return false;
+			break;
+
+		case BinarySlowDeathAndStructSpec::SDS_REPAIR:
+			if (k == "HealPerSecond") { sp->hasHealPerSecond = true; sp->healPerSecond = (float)atof(toks[2].c_str()); }
+			else if (k == "CostPercent" && toks.size() >= 6)
+			{
+				sp->hasCostPercent = true;
+				for (int i = 0; i < 4; ++i)
+					sp->costPercent[i] = (float)atof(toks[2 + i].c_str());
+			}
+			else if (k == "Toggleable") sp->toggleable = parseYesNoBool(toks[2]);
+			else return false;
+			break;
+
+		case BinarySlowDeathAndStructSpec::SDS_WALL_PIECE:
+			if (k == "Connects") replaceVec(toks, sp->wallConnects);
+			else if (k == "MaxSegments") { sp->hasMaxSegments = true; sp->maxSegments = atoi(toks[2].c_str()); }
+			else if (k == "SegmentCondition") sp->segmentCondition = toks[2];
+			else if (k == "SegmentStatus") sp->segmentStatus = toks[2];
+			else if (k == "StartAsSegment") sp->startAsSegment = parseYesNoBool(toks[2]);
+			else return false;
+			break;
+
+		case BinarySlowDeathAndStructSpec::SDS_TOPPLE:
+			if (k == "ToppleFX") sp->toppleFX = toks[2];
+			else if (k == "BounceFX") sp->bounceFX = toks[2];
+			else if (k == "StumpName") sp->stumpName = toks[2];
+			else if (k == "KillWhenStartToppling" || k == "KillWhenStartToppled") { sp->hasKillWhenStartToppling = true; sp->killWhenStartToppling = parseYesNoBool(toks[2]); }
+			else if (k == "KillWhenFinishedToppling" || k == "KillWhenToppled") { sp->hasKillWhenFinishedToppling = true; sp->killWhenFinishedToppling = parseYesNoBool(toks[2]); }
+			else if (k == "KillStumpWhenToppled") { sp->hasKillStumpWhenToppled = true; sp->killStumpWhenToppled = parseYesNoBool(toks[2]); }
+			else if (k == "ToppleLeftOrRightOnly") { sp->hasToppleLeftOrRightOnly = true; sp->toppleLeftOrRightOnly = parseYesNoBool(toks[2]); }
+			else if (k == "ReorientToppledRubble") { sp->hasReorientToppledRubble = true; sp->reorientToppledRubble = parseYesNoBool(toks[2]); }
+			else if (k == "InitialVelocityPercent") { sp->hasInitialVelocityPercent = true; sp->initialVelocityPct = parseFloatStripPct(toks[2]); }
+			else if (k == "InitialAccelPercent") { sp->hasInitialAccelPercent = true; sp->initialAccelPct = parseFloatStripPct(toks[2]); }
+			else if (k == "BounceVelocityPercent") { sp->hasBounceVelocityPercent = true; sp->bounceVelocityPct = parseFloatStripPct(toks[2]); }
+			else return false;
+			break;
+
+		case BinarySlowDeathAndStructSpec::SDS_MINEFIELD:
+			if (k == "DetonationWeapon") sp->detonationWeapon = toks[2];
+			else if (k == "DetonatedBy") replaceVec(toks, sp->detonatedBy);
+			else if (k == "StopsRegenAfterCreatorDies") { sp->hasStopsRegen = true; sp->stopsRegenAfterCreatorDies = parseYesNoBool(toks[2]); }
+			else if (k == "Regenerates") { sp->hasRegenerates = true; sp->regenerates = parseYesNoBool(toks[2]); }
+			else if (k == "WorkersDetonate") { sp->hasWorkersDetonate = true; sp->workersDetonate = parseYesNoBool(toks[2]); }
+			else if (k == "CreatorDeathCheckRate") { sp->hasCreatorDeathCheckRate = true; sp->creatorDeathCheckRateMs = parseU32Ms(toks[2]); }
+			else if (k == "ScootFromStartingPointTime") { sp->hasScootTime = true; sp->scootTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "NumVirtualMines") { sp->hasNumVirtualMines = true; sp->numVirtualMines = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10); }
+			else if (k == "RepeatDetonateMoveThresh") { sp->hasRepeatDetonateThresh = true; sp->repeatDetonateMoveThresh = (float)atof(toks[2].c_str()); }
+			else if (k == "DegenPercentPerSecondAfterCreatorDies") { sp->hasDegenPercent = true; sp->degenPctPerSec = parseFloatStripPct(toks[2]); }
+			else if (k == "CreationList") sp->creationList = toks[2];
+			else return false;
+			break;
+
+		case BinarySlowDeathAndStructSpec::SDS_STEALTH:
+			if (k == "StealthDelay") { sp->hasStealthDelay = true; sp->stealthDelayMs = parseU32Ms(toks[2]); }
+			else if (k == "MoveThresholdSpeed") { sp->hasMoveThresholdSpeed = true; sp->moveThresholdSpeed = (float)atof(toks[2].c_str()); }
+			else if (k == "StealthForbiddenConditions") replaceVec(toks, sp->stealthForbiddenConditions);
+			else if (k == "HintDetectableConditions") replaceVec(toks, sp->hintDetectableConditions);
+			else if (k == "RequiredStatus") replaceVec(toks, sp->stealthRequiredStatus);
+			else if (k == "ForbiddenStatus") replaceVec(toks, sp->stealthForbiddenStatus);
+			else if (k == "FriendlyOpacityMin") { sp->hasFriendlyOpacityMin = true; sp->friendlyOpacityMinPct = parseFloatStripPct(toks[2]); }
+			else if (k == "FriendlyOpacityMax") { sp->hasFriendlyOpacityMax = true; sp->friendlyOpacityMaxPct = parseFloatStripPct(toks[2]); }
+			else if (k == "PulseFrequency") { sp->hasPulseFrequency = true; sp->pulseFrequencyMs = parseU32Ms(toks[2]); }
+			else if (k == "DisguisesAsTeam") { sp->hasDisguisesAsTeam = true; sp->disguisesAsTeam = parseYesNoBool(toks[2]); }
+			else if (k == "RevealDistanceFromTarget") { sp->hasRevealDistance = true; sp->revealDistanceFromTarget = (float)atof(toks[2].c_str()); }
+			else if (k == "OrderIdleEnemiesToAttackMeUponReveal") { sp->hasOrderIdleEnemies = true; sp->orderIdleEnemies = parseYesNoBool(toks[2]); }
+			else if (k == "DisguiseFX") sp->disguiseFX = toks[2];
+			else if (k == "DisguiseRevealFX") sp->disguiseRevealFX = toks[2];
+			else if (k == "DisguiseTransitionTime") { sp->hasDisguiseTransitionTime = true; sp->disguiseTransitionMs = parseU32Ms(toks[2]); }
+			else if (k == "DisguiseRevealTransitionTime") { sp->hasDisguiseRevealTransitionTime = true; sp->disguiseRevealTransitionMs = parseU32Ms(toks[2]); }
+			else if (k == "InnateStealth") { sp->hasInnateStealth = true; sp->innateStealth = parseYesNoBool(toks[2]); }
+			else if (k == "UseRiderStealth") { sp->hasUseRiderStealth = true; sp->useRiderStealth = parseYesNoBool(toks[2]); }
+			else if (k == "EnemyDetectionEvaEvent") sp->enemyDetectionEvaEvent = toks[2];
+			else if (k == "OwnDetectionEvaEvent") sp->ownDetectionEvaEvent = toks[2];
+			else if (k == "BlackMarketCheckDelay") { sp->hasBlackMarketCheckDelay = true; sp->blackMarketCheckMs = parseU32Ms(toks[2]); }
+			else if (k == "GrantedBySpecialPower") { sp->hasGrantedBySpecialPower = true; sp->grantedBySpecialPower = parseYesNoBool(toks[2]); }
+			else if (k == "GrantKeptOnCommands") { sp->hasGrantKeptOnCommands = true; sp->grantKeptOnCommands = parseYesNoBool(toks[2]); }
+			else if (k == "RA3ReinvisibilityDelay") { sp->hasRA3ReinvisibilityDelay = true; sp->ra3ReinvisibilityDelay = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3DisguiseInstant") sp->ra3DisguiseInstant = parseYesNoBool(toks[2]);
+			else if (k == "RA3FieldFireStatus") sp->ra3FieldFireStatus = parseYesNoBool(toks[2]);
+			else return false;
+			break;
+
+		case BinarySlowDeathAndStructSpec::SDS_STEALTH_DETECTOR:
+			if (k == "DetectionRate") { sp->hasDetectionRate = true; sp->detectionRateMs = parseU32Ms(toks[2]); }
+			else if (k == "DetectionRange") { sp->hasDetectionRange = true; sp->detectionRange = (float)atof(toks[2].c_str()); }
+			else if (k == "InitiallyDisabled") sp->detectorInitiallyDisabled = parseYesNoBool(toks[2]);
+			else if (k == "PingSound") sp->pingSound = toks[2];
+			else if (k == "LoudPingSound") sp->loudPingSound = toks[2];
+			else if (k == "IRBeaconParticleSysName") sp->irBeaconParticleSys = toks[2];
+			else if (k == "IRParticleSysName") sp->irParticleSys = toks[2];
+			else if (k == "IRBrightParticleSysName") sp->irBrightParticleSys = toks[2];
+			else if (k == "IRGridParticleSysName") sp->irGridParticleSys = toks[2];
+			else if (k == "IRParticleSysBone") sp->irParticleSysBone = toks[2];
+			else if (k == "ExtraRequiredKindOf") replaceVec(toks, sp->extraRequiredKindOf);
+			else if (k == "ExtraForbiddenKindOf") replaceVec(toks, sp->extraForbiddenKindOf);
+			else if (k == "CanDetectWhileGarrisoned") sp->canDetectWhileGarrisoned = parseYesNoBool(toks[2]);
+			else if (k == "CanDetectWhileContained") sp->canDetectWhileContained = parseYesNoBool(toks[2]);
+			else return false;
+			break;
+
+		case BinarySlowDeathAndStructSpec::SDS_BRIDGE_BUILDER:
+			if (k == "EndCap") sp->endCap = toks[2];
+			else if (k == "EndCap2") sp->endCap2 = toks[2];
+			else if (k == "EndCapLen") sp->endCapLen = (float)atof(toks[2].c_str());
+			else if (k == "CenterPiece") sp->centerPiece = toks[2];
+			else if (k == "CenterPieceLen") sp->centerPieceLen = (float)atof(toks[2].c_str());
+			else if (k == "CenterPieceB") sp->centerPieceB = toks[2];
+			else if (k == "CenterPieceBLen") sp->centerPieceBLen = (float)atof(toks[2].c_str());
+			else if (k == "Width") sp->bridgeWidth = (float)atof(toks[2].c_str());
+			else if (k == "GateHouse") sp->gateHouse = toks[2];
+			else if (k == "GateHouse2") sp->gateHouse2 = toks[2];
+			else if (k == "DamageNeighborSegementsAtHealthPercent") { sp->hasDamageNeighborsAt = true; sp->damageNeighborsAt = (float)atof(toks[2].c_str()); }
+			else if (k == "PartDamageRangeMin") sp->partRangeMin = (float)atof(toks[2].c_str());
+			else if (k == "PartDamageRangeMax") sp->partRangeMax = (float)atof(toks[2].c_str());
+			else if (k == "PartDamageRangeModifier") sp->partRangeModifier = toks[2];
+			else return false;
+			break;
+		}
+	}
+	ms.kind = BinaryModuleSpec::MOD_SLOWDEATH_AND_STRUCT_FAMILY;
+	ms.ext = std::move(sp);
+	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertPart5AndCrateSpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	BinaryPart5AndCrateSpec::SubKind subKind;
+	bool isSP = false;
+	bool isCrate = false;
+	if (ms.className == "RA3AddToLiftSpecialPower") { subKind = BinaryPart5AndCrateSpec::P5C_ADD_TO_LIFT; isSP = true; }
+	else if (ms.className == "RA3FlingStoredSpecialPower") { subKind = BinaryPart5AndCrateSpec::P5C_FLING_STORED; isSP = true; }
+	else if (ms.className == "RA3LureObjectsUpdate") subKind = BinaryPart5AndCrateSpec::P5C_LURE_OBJECTS;
+	else if (ms.className == "RA3AddToLureSpecialPower") { subKind = BinaryPart5AndCrateSpec::P5C_ADD_TO_LURE; isSP = true; }
+	else if (ms.className == "RA3ReactionFXOnDamage") subKind = BinaryPart5AndCrateSpec::P5C_REACTION_FX;
+	else if (ms.className == "RA3GateOpenAndCloseBehavior") subKind = BinaryPart5AndCrateSpec::P5C_GATE_OPEN_CLOSE;
+	else if (ms.className == "RA3DynamicsCollideBehavior") subKind = BinaryPart5AndCrateSpec::P5C_DYNAMICS_COLLIDE;
+	else if (ms.className == "RA3SpawnCrateUpdate") subKind = BinaryPart5AndCrateSpec::P5C_SPAWN_CRATE;
+	else if (ms.className == "RA3DistributeEnergyBehavior") subKind = BinaryPart5AndCrateSpec::P5C_DISTRIBUTE_ENERGY;
+	else if (ms.className == "RA3SelectiveVisibilityBehavior") subKind = BinaryPart5AndCrateSpec::P5C_SELECTIVE_VISIBILITY;
+	else if (ms.className == "RA3UnitVisionBehavior") subKind = BinaryPart5AndCrateSpec::P5C_UNIT_VISION;
+	else if (ms.className == "RA3ActivatePowerOnCreate") subKind = BinaryPart5AndCrateSpec::P5C_ACTIVATE_POWER_ON_CREATE;
+	else if (ms.className == "RA3RunOffMapBehavior") subKind = BinaryPart5AndCrateSpec::P5C_RUN_OFF_MAP;
+	else if (ms.className == "RA3SetLocomotorSpeedUpdate") subKind = BinaryPart5AndCrateSpec::P5C_SET_LOCO_SPEED;
+	else if (ms.className == "HealCrateCollide") { subKind = BinaryPart5AndCrateSpec::P5C_HEAL_CRATE; isCrate = true; }
+	else if (ms.className == "MoneyCrateCollide") { subKind = BinaryPart5AndCrateSpec::P5C_MONEY_CRATE; isCrate = true; }
+	else if (ms.className == "VeterancyCrateCollide") { subKind = BinaryPart5AndCrateSpec::P5C_VETERANCY_CRATE; isCrate = true; }
+	else if (ms.className == "UnitCrateCollide") { subKind = BinaryPart5AndCrateSpec::P5C_UNIT_CRATE; isCrate = true; }
+	else if (ms.className == "SalvageCrateCollide") { subKind = BinaryPart5AndCrateSpec::P5C_SALVAGE_CRATE; isCrate = true; }
+	else if (ms.className == "ShroudCrateCollide") { subKind = BinaryPart5AndCrateSpec::P5C_SHROUD_CRATE; isCrate = true; }
+	else if (ms.className == "RA3AttributeCrateCollide") { subKind = BinaryPart5AndCrateSpec::P5C_ATTRIBUTE_CRATE; isCrate = true; }
+	else return false;
+
+	auto sp = std::make_shared<BinaryPart5AndCrateSpec>();
+	sp->subKind = subKind;
+	auto appendVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dst.push_back(toks[i]);
+	};
+	auto replaceVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+	{
+		dst.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			dst.push_back(toks[i]);
+	};
+
+	for (const auto &toks : lines)
+	{
+		if (toks.size() < 3 || toks[1] != "=")
+			return false;
+		if (isSP && parseSpecialPowerBaseKeyLine(toks, sp->spBase))
+			continue;
+		const std::string &k = toks[0];
+		if (isCrate)
+		{
+			if (k == "RequiredKindOf") { replaceVec(toks, sp->crateRequiredKindOf); continue; }
+			if (k == "ForbiddenKindOf") { replaceVec(toks, sp->crateForbiddenKindOf); continue; }
+			if (k == "ForbidOwnerPlayer") { sp->forbidOwnerPlayer = parseYesNoBool(toks[2]); continue; }
+			if (k == "BuildingPickup") { sp->buildingPickup = parseYesNoBool(toks[2]); continue; }
+			if (k == "HumanOnly") { sp->humanOnly = parseYesNoBool(toks[2]); continue; }
+			if (k == "AllowMultiPickup") { sp->allowMultiPickup = parseYesNoBool(toks[2]); continue; }
+			if (k == "PickupScience") { sp->pickupScience = toks[2]; continue; }
+			if (k == "ExecuteFX") { sp->executeFX = toks[2]; continue; }
+			if (k == "ExecuteAudioEvent") { sp->executeAudioEvent = toks[2]; continue; }
+			if (k == "KillOnPickup") { sp->hasKillOnPickup = true; sp->killOnPickup = parseYesNoBool(toks[2]); continue; }
+			if (k == "ExecuteAnimation") { sp->executeAnimation = toks[2]; continue; }
+			if (k == "ExecuteAnimationTime") { sp->executeAnimationTime = (float)atof(toks[2].c_str()); continue; }
+			if (k == "ExecuteAnimationZRise") { sp->executeAnimationZRise = (float)atof(toks[2].c_str()); continue; }
+			if (k == "ExecuteAnimationFades") { sp->hasExecuteAnimationFades = true; sp->executeAnimationFades = parseYesNoBool(toks[2]); continue; }
+		}
+
+		if (k == "LiftObjectLinkID") sp->liftLinkId = atoi(toks[2].c_str());
+		else if (k == "StoreObjectsLinkID") sp->storeLinkId = atoi(toks[2].c_str());
+		else if (k == "LureObjectLinkID") sp->lureLinkId = atoi(toks[2].c_str());
+		else if (k == "Radius") sp->radius = (float)atof(toks[2].c_str());
+		else if (k == "Filter") sp->filter = joinRestTokens(toks, 2);
+		else if (k == "OCL") sp->oclName = toks[2];
+		else if (k == "MinimumVelocity") sp->minVelocity = (float)atof(toks[2].c_str());
+		else if (k == "MaximumVelocity") sp->maxVelocity = (float)atof(toks[2].c_str());
+		else if (k == "ObjectMap" && toks.size() >= 4) sp->objectMap.push_back(std::make_pair(toks[2], toks[3]));
+		else if (k == "GuardRadiusMaxSqr") sp->guardRadiusMaxSqr = (float)atof(toks[2].c_str());
+		else if (k == "GuardAttackRange") sp->guardAttackRange = (float)atof(toks[2].c_str());
+		else if (k == "UpdateRate")
+		{
+			if (subKind == BinaryPart5AndCrateSpec::P5C_LURE_OBJECTS)
+				sp->updateRateRaw = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+			else
+				sp->updateRateMs = parseU32Ms(toks[2]);
+		}
+		else if (k == "GuardStatus") appendVec(toks, sp->guardStatus);
+		else if (k == "GuardMarkerObjectRef") sp->guardMarkerObject = toks[2];
+		else if (k == "GuardOffset")
+		{
+			BinaryPart5AndCrateSpec::Vec3 v;
+			parseCoord3DTokens(toks, 2, v.x, v.y, v.z);
+			sp->guardOffsets.push_back(v);
+		}
+		else if (k == "DisabledTypesToProcess") replaceVec(toks, sp->disabledTypesToProcess);
+		else if ((k == "DamageTrigger" || k == "HealingTrigger") && toks.size() >= 8)
+		{
+			BinaryPart5AndCrateSpec::ReactionTrigger tr;
+			tr.isHealing = (k == "HealingTrigger");
+			tr.threshold = (float)atof(toks[2].c_str());
+			tr.cooldownFrames = (uint32_t)atoi(toks[3].c_str());
+			tr.resetTimer = atoi(toks[4].c_str()) != 0;
+			if (toks[5] != "-") tr.voice = toks[5];
+			if (toks[6] != "-") tr.sound = toks[6];
+			tr.sourceFilter = joinRestTokens(toks, 7);
+			sp->reactionTriggers.push_back(std::move(tr));
+		}
+		else if (k == "ResetFrames") sp->resetFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "PercentOpenForPathing") sp->percentOpenForPathing = (float)atof(toks[2].c_str());
+		else if (k == "OpenByDefault") sp->openByDefault = parseYesNoBool(toks[2]);
+		else if (k == "RepelCollidingUnits") sp->repelCollidingUnits = parseYesNoBool(toks[2]);
+		else if (k == "SoundOpeningGateLoop") sp->soundOpeningLoop = toks[2];
+		else if (k == "SoundClosingGateLoop") sp->soundClosingLoop = toks[2];
+		else if (k == "SoundFinishedOpeningGate") sp->soundFinishedOpen = toks[2];
+		else if (k == "SoundFinishedClosingGate") sp->soundFinishedClose = toks[2];
+		else if (k == "HasDamage") sp->hasDamage = parseYesNoBool(toks[2]);
+		else if (k == "MaxMagnitude") sp->maxMagnitude = (float)atof(toks[2].c_str());
+		else if (k == "DamageAmount") sp->damageAmount = (float)atof(toks[2].c_str());
+		else if (k == "DamageRadius") sp->damageRadius = (float)atof(toks[2].c_str());
+		else if (k == "DamageType") sp->damageType = toks[2];
+		else if (k == "DeathType") sp->deathType = toks[2];
+		else if (k == "KillSelfOnImpact") sp->killSelfOnImpact = parseYesNoBool(toks[2]);
+		else if (k == "DamageFilter") sp->damageFilter = joinRestTokens(toks, 2);
+		else if (k == "HasAudio") sp->hasAudio = parseYesNoBool(toks[2]);
+		else if (k == "MinimumImpactVelocity") sp->minImpactVelocity = (float)atof(toks[2].c_str());
+		else if (k == "SoundBand" && toks.size() >= 5)
+		{
+			BinaryPart5AndCrateSpec::SoundBandSpec sb;
+			sb.minMagSqr = (float)atof(toks[2].c_str());
+			sb.maxMagSqr = (float)atof(toks[3].c_str());
+			sb.sound = toks[4];
+			sp->soundBands.push_back(std::move(sb));
+		}
+		else if (k == "EnableDynamicsOnCollide") sp->enableDynamicsOnCollide = parseYesNoBool(toks[2]);
+		else if (k == "Weight") sp->weight = (float)atof(toks[2].c_str());
+		else if (k == "MaxCrates") sp->maxCrates = atoi(toks[2].c_str());
+		else if (k == "CreateFrequency") sp->createFrequencyMs = parseU32Ms(toks[2]);
+		else if (k == "CrateLifetime") sp->crateLifetimeMs = parseU32Ms(toks[2]);
+		else if (k == "MapExclusionMargin") sp->mapExclusionMargin = (float)atof(toks[2].c_str());
+		else if (k == "BlockingUnitRange") sp->blockingUnitRange = (float)atof(toks[2].c_str());
+		else if (k == "BlockingStartPositionRange") sp->blockingStartRange = (float)atof(toks[2].c_str());
+		else if (k == "DeleteExpiredCrates") sp->deleteExpiredCrates = parseYesNoBool(toks[2]);
+		else if (k == "CrateList") appendVec(toks, sp->crateList);
+		else if (k == "BlockingFilter") sp->blockingFilter = joinRestTokens(toks, 2);
+		else if (k == "ComradePercentage") sp->comradePercentagePct = parseFloatStripPct(toks[2]);
+		else if (k == "AllowedMask") sp->allowedMask = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "SpecialPowerTemplate") sp->activateSpecialPower = toks[2];
+		else if (k == "RequiresSpecificTrigger") sp->requiresSpecificTrigger = parseYesNoBool(toks[2]);
+		else if (k == "RunOffMapWaypointName") sp->waypointName = toks[2];
+		else if (k == "DieOnMap") sp->dieOnMap = parseYesNoBool(toks[2]);
+		else if (k == "FlyingOffMap") sp->flyingOffMap = parseYesNoBool(toks[2]);
+		else if (k == "Type") sp->locoType = atoi(toks[2].c_str());
+		else if (k == "LocomotorSpeedToSet") sp->speedToSet = (float)atof(toks[2].c_str());
+		else if (k == "LocomotorDeltaPerUpdate") sp->deltaPerUpdate = (float)atof(toks[2].c_str());
+		else if (k == "OtherScaredScanRangeMultiplier") sp->otherScaredMultiplier = (float)atof(toks[2].c_str());
+		else if (k == "ObjectFilterRange") sp->locoRange = (float)atof(toks[2].c_str());
+		else if (k == "UpdatePeriod") sp->updatePeriodMs = parseU32Ms(toks[2]);
+		else if (k == "VisionArc") { sp->hasVisionArc = true; sp->visionArcDeg = (float)atof(toks[2].c_str()); }
+		else if (k == "Range") sp->healRange = (float)atof(toks[2].c_str());
+		else if (k == "MoneyProvided") sp->moneyProvided = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "EffectRange") sp->vetEffectRange = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "AddsOwnerVeterancy") sp->addsOwnerVeterancy = parseYesNoBool(toks[2]);
+		else if (k == "IsPilot") sp->isPilot = parseYesNoBool(toks[2]);
+		else if (k == "AffectsUpToLevel") sp->affectsUpToLevel = atoi(toks[2].c_str());
+		else if (k == "UnitCount") sp->unitCount = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "UnitName") sp->unitName = toks[2];
+		else if (k == "WeaponChance") sp->weaponChancePct = parseFloatStripPct(toks[2]);
+		else if (k == "LevelChance") sp->levelChancePct = parseFloatStripPct(toks[2]);
+		else if (k == "MoneyChance") sp->moneyChancePct = parseFloatStripPct(toks[2]);
+		else if (k == "MinMoney") sp->minMoney = atoi(toks[2].c_str());
+		else if (k == "MaxMoney") sp->maxMoney = atoi(toks[2].c_str());
+		else if (k == "LevelUpRadius") sp->levelUpRadius = (float)atof(toks[2].c_str());
+		else if (k == "AllowAIPickup") sp->allowAIPickup = parseYesNoBool(toks[2]);
+		else if (k == "RA3AnyUnitPickup") sp->ra3AnyUnitPickup = parseYesNoBool(toks[2]);
+		else if (k == "Mode") sp->crateMode = atoi(toks[2].c_str());
+		else if (k == "AttributeModifier") sp->attributeModifier = toks[2];
+		else if (k == "ApplyToSelf") sp->applyToSelf = parseYesNoBool(toks[2]);
+		else if (k == "AttributeCrateChance") sp->attrCrateChance = (float)atof(toks[2].c_str());
+		else if (k == "UnitCrateChance") sp->unitCrateChance = (float)atof(toks[2].c_str());
+		else if (k == "BombCrateChance") sp->bombCrateChance = (float)atof(toks[2].c_str());
+		else if (k == "HealCrateChance") sp->healCrateChance = (float)atof(toks[2].c_str());
+		else if (k == "MoneyCrateChance") sp->moneyCrateChance = (float)atof(toks[2].c_str());
+		else if (k == "ShroudCrateChance") sp->shroudCrateChance = (float)atof(toks[2].c_str());
+		else if (k == "VeterancyCrateChance") sp->vetCrateChance = (float)atof(toks[2].c_str());
+		else if (k == "RandomTemplates") appendVec(toks, sp->randomTemplates);
+		else return false;
+	}
+	ms.kind = BinaryModuleSpec::MOD_PART5_AND_CRATE_FAMILY;
+	ms.ext = std::move(sp);
+	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertRA3PowerDroneIntelSpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	BinaryRA3PowerDroneIntelSpec::SubKind subKind;
+	if (ms.className == "RA3DieOnProducerDeath") subKind = BinaryRA3PowerDroneIntelSpec::PDI_DIE_ON_PRODUCER_DEATH;
+	else if (ms.className == "RA3SlavedUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_SLAVED_UPDATE;
+	else if (ms.className == "RA3SlaveWatcher") subKind = BinaryRA3PowerDroneIntelSpec::PDI_SLAVE_WATCHER;
+	else if (ms.className == "RA3PassiveAreaEffect") subKind = BinaryRA3PowerDroneIntelSpec::PDI_PASSIVE_AREA_EFFECT;
+	else if (ms.className == "RA3AssignSlavesPower") subKind = BinaryRA3PowerDroneIntelSpec::PDI_ASSIGN_SLAVES_POWER;
+	else if (ms.className == "RA3FlungUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_FLUNG_UPDATE;
+	else if (ms.className == "RA3BombardAreaUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_BOMBARD_AREA;
+	else if (ms.className == "RA3SuckUpObjectsUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_SUCK_UP_OBJECTS;
+	else if (ms.className == "RA3SqueezeFlingUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_SQUEEZE_FLING;
+	else if (ms.className == "RA3DestroyObjectsUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_DESTROY_OBJECTS;
+	else if (ms.className == "RA3StrafeAreaUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_STRAFE_AREA;
+	else if (ms.className == "RA3StrafeChooser") subKind = BinaryRA3PowerDroneIntelSpec::PDI_STRAFE_CHOOSER;
+	else if (ms.className == "RA3LineSegmentDamageUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_LINE_SEGMENT_DAMAGE;
+	else if (ms.className == "RA3AttributeModifierAuraUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_ATTR_MOD_AURA;
+	else if (ms.className == "RA3GatherEjectUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_GATHER_EJECT;
+	else if (ms.className == "RA3EncloseUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_ENCLOSE_UPDATE;
+	else if (ms.className == "RA3MonitorSpecialPowerTimerUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_MONITOR_SP_TIMER;
+	else if (ms.className == "RA3CaptureAndGiveUpgrade") subKind = BinaryRA3PowerDroneIntelSpec::PDI_CAPTURE_AND_GIVE_UPGRADE;
+	else if (ms.className == "RA3MonitorConditionUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_MONITOR_CONDITION;
+	else return false;
+
+	auto sp = std::make_shared<BinaryRA3PowerDroneIntelSpec>();
+	sp->subKind = subKind;
+	auto appendVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dst.push_back(toks[i]);
+	};
+	auto replaceVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+	{
+		dst.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			dst.push_back(toks[i]);
+	};
+
+	for (const auto &toks : lines)
+	{
+		if (toks.size() < 3 || toks[1] != "=")
+			return false;
+		if (subKind == BinaryRA3PowerDroneIntelSpec::PDI_ASSIGN_SLAVES_POWER)
+		{
+			if (!parseSpecialPowerBaseKeyLine(toks, sp->spBase))
+				return false;
+			continue;
+		}
+		const std::string &k = toks[0];
+		if (k == "DieOnProducerDisabled") sp->dieOnProducerDisabled = parseYesNoBool(toks[2]);
+		else if (k == "LeashRange") sp->leashRange = (float)atof(toks[2].c_str());
+		else if (k == "GuardMaxRange") sp->guardMaxRange = (float)atof(toks[2].c_str());
+		else if (k == "GuardWanderRange") sp->guardWanderRange = (float)atof(toks[2].c_str());
+		else if (k == "AttackRange") sp->attackRange = (float)atof(toks[2].c_str());
+		else if (k == "DieOnMastersDeath") sp->dieOnMastersDeath = parseYesNoBool(toks[2]);
+		else if (k == "SpawnedSlave") sp->spawnedSlave = parseYesNoBool(toks[2]);
+		else if (k == "RemoveUpgrade") appendVec(toks, sp->removeUpgrades);
+		else if (k == "LetSlaveLive") sp->letSlaveLive = parseYesNoBool(toks[2]);
+		else if (k == "ForceSameTeam") sp->forceSameTeam = parseYesNoBool(toks[2]);
+		else if (k == "WatchingSpawnedSlave") sp->watchingSpawnedSlave = parseYesNoBool(toks[2]);
+		else if (k == "RequiredStatus") appendVec(toks, sp->requiredStatus);
+		else if (k == "ForbiddenStatus") appendVec(toks, sp->forbiddenStatus);
+		else if (k == "EffectRadius" || k == "Radius" || k == "Range") sp->radius = (float)atof(toks[2].c_str());
+		else if (k == "HealingPointsPerSecond") sp->pointsPerSecond = (float)atof(toks[2].c_str());
+		else if (k == "HealingPercentPerSecond") { sp->hasPercentPerSecond = true; sp->percentPerSecondPct = parseFloatStripPct(toks[2]); }
+		else if (k == "RA3HealingPercentRaw") { sp->hasRA3PercentRaw = true; sp->ra3PercentRaw = (float)atof(toks[2].c_str()); }
+		else if (k == "MaxBeneficiaries") sp->maxBeneficiaries = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "AffectAttached") sp->affectAttached = parseYesNoBool(toks[2]);
+		else if (k == "AffectWoundedOnly") sp->woundedOnly = parseYesNoBool(toks[2]);
+		else if (k == "NonStackable") sp->nonStackable = parseYesNoBool(toks[2]);
+		else if (k == "AffectContained") sp->affectContained = parseYesNoBool(toks[2]);
+		else if (k == "AffectUnderAttack") { sp->hasAffectUnderAttack = true; sp->affectUnderAttack = parseYesNoBool(toks[2]); }
+		else if (k == "Filter") sp->filter = joinRestTokens(toks, 2);
+		else if (k == "ContainerFilter" || k == "ChooserFilter" || k == "RA3KillFilter") sp->secondFilter = joinRestTokens(toks, 2);
+		else if (k == "HealFX" || k == "NodeFX" || k == "HitFX") sp->fxName = toks[2];
+		else if (k == "DisabledTypesToProcess") replaceVec(toks, sp->disabledTypes);
+		else if (k == "SurveyDelayFrames") { sp->hasSurveyDelayFrames = true; sp->surveyDelayFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10); }
+		else if (k == "OrientToFlight") { sp->hasOrientToFlight = true; sp->orientToFlight = parseYesNoBool(toks[2]); }
+		else if (k == "RA3FallStepSpeed") { sp->ra3FallStep = true; sp->ra3FallSpeed = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3FallStepDelta") sp->ra3FallDelta = (float)atof(toks[2].c_str());
+		else if (k == "RA3FallStepTime") sp->ra3FallTime = (float)atof(toks[2].c_str());
+		else if (k == "RA3FallStepEasing") sp->ra3FallEasing = (float)atof(toks[2].c_str());
+		else if (k == "RA3FallStepHeight") sp->ra3FallHeight = (float)atof(toks[2].c_str());
+		else if (k == "RA3FallStepDamping") sp->ra3FallDamping = (float)atof(toks[2].c_str());
+		else if (k == "RA3HeightDie" && toks.size() >= 7)
+		{
+			sp->ra3HeightDie = true;
+			sp->ra3HdTarget = (float)atof(toks[2].c_str());
+			sp->ra3HdDelay = (uint32_t)atoi(toks[3].c_str());
+			sp->ra3HdStructures = atoi(toks[4].c_str()) != 0;
+			sp->ra3HdMovingDown = atoi(toks[5].c_str()) != 0;
+			sp->ra3HdSnap = atoi(toks[6].c_str()) != 0;
+		}
+		else if (k == "Weapon") sp->weaponName = toks[2];
+		else if (k == "MaxShots") sp->maxShots = atoi(toks[2].c_str());
+		else if (k == "DelayMin") { sp->hasDelayMin = true; sp->delayMinMs = parseU32Ms(toks[2]); }
+		else if (k == "DelayMax") { sp->hasDelayMax = true; sp->delayMaxMs = parseU32Ms(toks[2]); }
+		else if (k == "SpreadMin") sp->spreadMin = (float)atof(toks[2].c_str());
+		else if (k == "SpreadMax") sp->spreadMax = (float)atof(toks[2].c_str());
+		else if (k == "RA3DelayFramesMin") { sp->hasRA3DelayFramesMin = true; sp->ra3DelayFramesMin = atoi(toks[2].c_str()); }
+		else if (k == "RA3DelayFramesMax") { sp->hasRA3DelayFramesMax = true; sp->ra3DelayFramesMax = atoi(toks[2].c_str()); }
+		else if (k == "RA3UsePlayerStore") sp->ra3UsePlayerStore = parseYesNoBool(toks[2]);
+		else if (k == "InitialDelay") { sp->hasInitialDelay = true; sp->initialDelayMs = parseU32Ms(toks[2]); }
+		else if (k == "Duration" || k == "Lifetime") { sp->hasDuration = true; sp->durationMs = parseU32Ms(toks[2]); }
+		else if (k == "DeathHeight") sp->deathHeight = (float)atof(toks[2].c_str());
+		else if (k == "LiftVelocity") sp->liftVelocity = (float)atof(toks[2].c_str());
+		else if (k == "DelayBetweenVictims") { sp->hasDelayBetweenVictims = true; sp->delayBetweenVictimsMs = parseU32Ms(toks[2]); }
+		else if (k == "EffectDistance") sp->effectDistance = (float)atof(toks[2].c_str());
+		else if (k == "GatherAcceleration") sp->gatherAcceleration = (float)atof(toks[2].c_str());
+		else if (k == "HeightOffGround") sp->heightOffGround = (float)atof(toks[2].c_str());
+		else if (k == "RA3ScanTime") { sp->hasRA3ScanTime = true; sp->ra3ScanTime = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3DelayTime") { sp->hasRA3DelayTime = true; sp->ra3DelayTime = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3ArmTemplate") sp->ra3ArmTemplate = toks[2];
+		else if (k == "PreattackDistance") sp->preattackDistance = (float)atof(toks[2].c_str());
+		else if (k == "UseTargetChooser") sp->useTargetChooser = parseYesNoBool(toks[2]);
+		else if (k == "RandomPositionOnOverflow") sp->randomPositionOnOverflow = parseYesNoBool(toks[2]);
+		else if (k == "RA3FleeStraightAhead") sp->ra3FleeStraightAhead = parseYesNoBool(toks[2]);
+		else if (k == "RA3MinRadius") sp->ra3MinRadius = (float)atof(toks[2].c_str());
+		else if (k == "RA3DivingFloor") sp->ra3DivingFloor = (float)atof(toks[2].c_str());
+		else if (k == "RA3JitterOffset") sp->ra3JitterOffset = (float)atof(toks[2].c_str());
+		else if (k == "RA3CannotIdle") sp->ra3CannotIdle = parseYesNoBool(toks[2]);
+		else if (k == "MaxAttacksPerTarget") sp->maxAttacksPerTarget = atoi(toks[2].c_str());
+		else if (k == "NodeLifetime") { sp->hasNodeLifetime = true; sp->nodeLifetimeMs = parseU32Ms(toks[2]); }
+		else if (k == "DamageInterval") { sp->hasDamageInterval = true; sp->damageIntervalMs = parseU32Ms(toks[2]); }
+		else if (k == "Distance") sp->distance = (float)atof(toks[2].c_str());
+		else if (k == "Damage") sp->damage = (float)atof(toks[2].c_str());
+		else if (k == "DamageType") sp->damageType = toks[2];
+		else if (k == "DeathType") sp->deathType = toks[2];
+		else if (k == "Tolerance") sp->tolerance = (float)atof(toks[2].c_str());
+		else if (k == "MaxHeight") sp->maxHeight = (float)atof(toks[2].c_str());
+		else if (k == "ForbiddenDamageStatus") appendVec(toks, sp->forbiddenDamageStatus);
+		else if (k == "Modifier") sp->modifier = toks[2];
+		else if (k == "RefreshDelay") { sp->hasRefreshDelay = true; sp->refreshDelayMs = parseU32Ms(toks[2]); }
+		else if (k == "AllowSelf") sp->allowSelf = parseYesNoBool(toks[2]);
+		else if (k == "AllowPowerWhenAttacking") { sp->hasAllowPowerWhenAttacking = true; sp->allowPowerWhenAttacking = parseYesNoBool(toks[2]); }
+		else if (k == "RA3ContainedOnly") sp->ra3ContainedOnly = parseYesNoBool(toks[2]);
+		else if (k == "RA3AttacheeOnly") sp->ra3AttacheeOnly = parseYesNoBool(toks[2]);
+		else if (k == "RA3HordeMembersOnly") sp->ra3HordeMembersOnly = parseYesNoBool(toks[2]);
+		else if (k == "RA3RequiredStatus") replaceVec(toks, sp->ra3RequiredStatus);
+		else if (k == "RA3RunWhileDead") sp->ra3RunWhileDead = parseYesNoBool(toks[2]);
+		else if (k == "RA3MaxActiveRank") { sp->hasRA3MaxActiveRank = true; sp->ra3MaxActiveRank = atoi(toks[2].c_str()); }
+		else if (k == "RA3AntiCategory") sp->ra3AntiCategory = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "RA3RefreshSeconds") { sp->hasRA3RefreshSeconds = true; sp->ra3RefreshSeconds = (float)atof(toks[2].c_str()); }
+		else if (k == "Slots") sp->slots = atoi(toks[2].c_str());
+		else if (k == "ScanTime") { sp->hasScanTime = true; sp->scanTimeMs = parseU32Ms(toks[2]); }
+		else if (k == "LiftOffGroundDistance") sp->liftOffGroundDistance = (float)atof(toks[2].c_str());
+		else if (k == "RotationSpeed") { sp->hasRotationSpeed = true; parseCoord3DTokens(toks, 2, sp->rotX, sp->rotY, sp->rotZ); }
+		else if (k == "UnitSpacing") { sp->hasUnitSpacing = true; parseCoord3DTokens(toks, 2, sp->spaceX, sp->spaceY, sp->spaceZ); }
+		else if (k == "RA3RingInnerRadius") { sp->hasRA3RingInnerRadius = true; sp->ra3RingInnerRadius = (float)atof(toks[2].c_str()); }
+		else if (k == "SpecialPowerTemplate") sp->specialPowerName = toks[2];
+		else if (k == "ReadyCondition" || k == "ModelConditionFlags") replaceVec(toks, sp->modelConditionNames);
+		else if (k == "Unification") sp->unificationAllies = (_stricmp(toks[2].c_str(), "ALLIED_PLAYERS") == 0);
+		else if (k == "UpgradeMap" && toks.size() >= 4) sp->upgradeGrants.push_back(std::make_pair(atoi(toks[2].c_str()), toks[3]));
+		else if (k == "PreDelay") { sp->hasPreDelay = true; sp->preDelayMs = parseU32Ms(toks[2]); }
+		else if (k == "PostDelay") { sp->hasPostDelay = true; sp->postDelayMs = parseU32Ms(toks[2]); }
+		else if (k == "DumpOre") sp->dumpOre = parseYesNoBool(toks[2]);
+		else if (k == "OCL") sp->oclName = toks[2];
+		else if (k == "LaterObject") appendVec(toks, sp->laterObjects);
+		else return false;
+	}
+	ms.kind = BinaryModuleSpec::MOD_RA3_POWER_DRONE_INTEL_FAMILY;
+	ms.ext = std::move(sp);
+	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertRA3CombatAbilitySpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	BinaryRA3CombatAbilitySpec::SubKind subKind;
+	if (ms.className == "RA3FireWeaponUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_FIRE_WEAPON;
+	else if (ms.className == "RA3ScatterUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_SCATTER;
+	else if (ms.className == "RA3MovementAbilityUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_MOVEMENT_ABILITY;
+	else if (ms.className == "RA3AttachUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_ATTACH;
+	else if (ms.className == "RA3EjectPassengersUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_EJECT_PASSENGERS;
+	else if (ms.className == "RA3TimeBeltUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_TIME_BELT;
+	else if (ms.className == "RA3LiftObjectUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_LIFT_OBJECT;
+	else if (ms.className == "RA3SelfProjectileUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_SELF_PROJECTILE;
+	else if (ms.className == "RA3GrapplingHookUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_GRAPPLING_HOOK;
+	else if (ms.className == "RA3DisguiseUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_DISGUISE;
+	else if (ms.className == "RA3InvisibilityBroadcastUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_INVISIBILITY_BROADCAST;
+	else if (ms.className == "RA3SweepDamageUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_SWEEP_DAMAGE;
+	else if (ms.className == "RA3ShieldSphereUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_SHIELD_SPHERE;
+	else if (ms.className == "RA3MagneticEffectUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_MAGNETIC_EFFECT;
+	else if (ms.className == "RA3PrematureDischargeUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_PREMATURE_DISCHARGE;
+	else if (ms.className == "RA3KillListener") subKind = BinaryRA3CombatAbilitySpec::RCA_KILL_LISTENER;
+	else if (ms.className == "RA3LoseHealthUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_LOSE_HEALTH;
+	else if (ms.className == "RA3SecondaryDamageTracker") subKind = BinaryRA3CombatAbilitySpec::RCA_SECONDARY_DAMAGE_TRACKER;
+	else if (ms.className == "RA3SpiderHoleUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_SPIDER_HOLE;
+	else return false;
+
+	auto sp = std::make_shared<BinaryRA3CombatAbilitySpec>();
+	sp->subKind = subKind;
+	auto appendVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+	{
+		for (size_t i = 2; i < toks.size(); ++i)
+			dst.push_back(toks[i]);
+	};
+	auto replaceVec = [](const std::vector<std::string> &toks, std::vector<std::string> &dst)
+	{
+		dst.clear();
+		for (size_t i = 2; i < toks.size(); ++i)
+			dst.push_back(toks[i]);
+	};
+
+	for (const auto &toks : lines)
+	{
+		if (toks.size() < 2 || toks[1] != "=")
+			return false;
+		const std::string &k = toks[0];
+		if (k == "AbilityOptions")
+		{
+			sp->abilityOptionBits.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				sp->abilityOptionBits.push_back((uint32_t)strtoul(toks[i].c_str(), nullptr, 10));
+			continue;
+		}
+		if (toks.size() < 3)
+			return false;
+		if (k == "SpecialPowerTemplate") sp->specialPowerTemplate = toks[2];
+		else if (k == "Weapon" || k == "SpecialWeapon" || k == "AirplaneCrashWeapon" || k == "GroundHitWeapon" || k == "SingleFireWeapon" || k == "SweepWeapon")
+			sp->weaponName = toks[2];
+		else if (k == "SoftLandingWeapon" || k == "ContinuousFireWeapon")
+			sp->secondWeaponName = toks[2];
+		else if (k == "AttachFX" || k == "EjectionFX" || k == "LeaveFX" || k == "GroundHitFX" || k == "SweepFX" || k == "MajorShieldHitFX")
+			sp->fxName = toks[2];
+		else if (k == "DetachFX" || k == "ReturnFX" || k == "MinorShieldHitFX")
+			sp->secondFXName = toks[2];
+		else if (k == "Modifier") sp->modifier = toks[2];
+		else if (k == "Filter") sp->filter = joinRestTokens(toks, 2);
+		else if (k == "BlockingFilter" || k == "InsideFilter") sp->secondFilter = joinRestTokens(toks, 2);
+		else if (k == "RequiredStatus") appendVec(toks, sp->requiredStatus);
+		else if (k == "ForbiddenStatus" || k == "PreventStatus") appendVec(toks, sp->forbiddenStatus);
+		else if (k == "Status") appendVec(toks, sp->statuses);
+		else if (k == "Conditions" || k == "SphereUnpackConditions") replaceVec(toks, sp->modelConditions);
+		else if (k == "ModelCondition") appendVec(toks, sp->modelConditions);
+		else if (k == "SphereActiveConditions") replaceVec(toks, sp->secondModelConditions);
+		else if (k == "InitialDelay" || k == "InitialAttachDelay" || k == "UnpackTime")
+		{
+			sp->hasInitialDelay = true;
+			sp->initialDelayMs = parseU32Ms(toks[2]);
+		}
+		else if (k == "InitialDelayR4") { sp->hasInitialDelayR4 = true; sp->initialDelayR4Ms = parseU32Ms(toks[2]); }
+		else if (k == "Interval" || k == "UpdatePeriod" || k == "UpdateDuration" || k == "ContinuousFireWeaponDelay")
+		{
+			sp->hasInterval = true;
+			sp->intervalMs = parseU32Ms(toks[2]);
+		}
+		else if (k == "OneShot") sp->oneShot = parseYesNoBool(toks[2]);
+		else if (k == "ActiveWhenDisabled") appendVec(toks, sp->activeWhenDisabled);
+		else if (k == "Amount") sp->amount = atoi(toks[2].c_str());
+		else if (k == "Delay" || k == "AutoDelay") { sp->hasDelay = true; sp->delayMs = parseU32Ms(toks[2]); }
+		else if (k == "LaserLifetime") { sp->hasLaserLifetime = true; sp->laserLifetimeMs = parseU32Ms(toks[2]); }
+		else if (k == "RA3Scatter3D") sp->ra3Scatter3D = parseYesNoBool(toks[2]);
+		else if (k == "Targeted") sp->targeted = parseYesNoBool(toks[2]);
+		else if (k == "Duration") { sp->hasDuration = true; sp->durationMs = parseU32Ms(toks[2]); }
+		else if (k == "BusyDurationOnExit") { sp->hasBusyOnExit = true; sp->busyOnExitMs = parseU32Ms(toks[2]); }
+		else if (k == "LocomotorSet") sp->locomotorSet = toks[2];
+		else if (k == "ParentStatus") appendVec(toks, sp->parentStatus);
+		else if (k == "AttachedStatus") appendVec(toks, sp->attachedStatus);
+		else if (k == "AttachedConditions") appendVec(toks, sp->attachedConditions);
+		else if (k == "ForbiddenParentStatus") appendVec(toks, sp->forbiddenParentStatus);
+		else if (k == "IgnoreForbiddenParentStatus") appendVec(toks, sp->ignoreForbiddenParentStatus);
+		else if (k == "Flags") replaceVec(toks, sp->attachFlags);
+		else if (k == "ParentStatusAttached") appendVec(toks, sp->parentStatusAttached);
+		else if (k == "ParentStatusToPrefer") appendVec(toks, sp->parentStatusToPrefer);
+		else if (k == "Range" || k == "BroadcastRange") sp->range = (float)atof(toks[2].c_str());
+		else if (k == "CloseEnoughRange") { sp->hasCloseEnoughRange = true; sp->closeEnoughRange = (float)atof(toks[2].c_str()); }
+		else if (k == "IdleScanDelay") { sp->hasIdleScanDelay = true; sp->idleScanDelayMs = parseU32Ms(toks[2]); }
+		else if (k == "MoneyOnParentDeath") { sp->hasMoneyOnParentDeath = true; sp->moneyOnParentDeathPct = parseFloatStripPct(toks[2]); }
+		else if (k == "MoneyRequiredStatus") appendVec(toks, sp->moneyRequiredStatus);
+		else if (k == "MoneyForbiddenStatus") appendVec(toks, sp->moneyForbiddenStatus);
+		else if (k == "FireConditionsOnParent") appendVec(toks, sp->fireConditionsOnParent);
+		else if (k == "PreventEnteringStatusOnParent") appendVec(toks, sp->preventEnteringStatusOnParent);
+		else if (k == "AllowTriggerOnAllies") sp->allowTriggerOnAllies = parseYesNoBool(toks[2]);
+		else if (k == "RA3LeechModifier") appendVec(toks, sp->ra3LeechModifiers);
+		else if (k == "RA3Flags") { sp->hasRA3Flags = true; sp->ra3Flags = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10); }
+		else if (k == "RA3NotLeechDamage") { sp->hasRA3NotLeechDamage = true; sp->ra3NotLeechDamageSpec = joinRestTokens(toks, 2); }
+		else if (k == "RA3NotLeechDeath") { sp->hasRA3NotLeechDeath = true; sp->ra3NotLeechDeathSpec = joinRestTokens(toks, 2); }
+		else if (k == "RA3ParentStatusToCopy") appendVec(toks, sp->ra3ParentStatusToCopy);
+		else if (k == "RA3ParentDeathType") sp->ra3ParentDeathType = toks[2];
+		else if (k == "RA3ForbiddenDeathType") sp->ra3ForbiddenDeathType = toks[2];
+		else if (k == "RA3NoDieIfStatus") appendVec(toks, sp->ra3NoDieIfStatus);
+		else if (k == "RA3BounceFrames") sp->ra3BounceFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "RA3BounceAmount") sp->ra3BounceAmount = (float)atof(toks[2].c_str());
+		else if (k == "StartAbilityRange") { sp->hasStartAbilityRange = true; sp->startAbilityRange = (float)atof(toks[2].c_str()); }
+		else
+		{
+			if (k == "TimePerPassenger") { sp->hasTimePerPassenger = true; sp->timePerPassengerMs = parseU32Ms(toks[2]); continue; }
+			if (k == "Speed")
+			{
+				if (subKind == BinaryRA3CombatAbilitySpec::RCA_SWEEP_DAMAGE)
+				{
+					sp->hasVelocitySpeed = true;
+					sp->velocitySpeedPerSec = (float)atof(toks[2].c_str());
+				}
+				else
+					sp->speed = (float)atof(toks[2].c_str());
+				continue;
+			}
+			if (k == "Height") { sp->height = (float)atof(toks[2].c_str()); continue; }
+			if (k == "ApexHeight") { sp->apexHeight = (float)atof(toks[2].c_str()); continue; }
+			if (k == "EjectionBoneName" || k == "ShieldBone") { sp->boneName = toks[2]; continue; }
+			if (k == "EjectionBoneOffset" || k == "RA3PositionOffset") { sp->hasCoordOffset = true; parseCoord3DTokens(toks, 2, sp->offX, sp->offY, sp->offZ); continue; }
+			if (k == "RunOffMapWhenDone") { sp->runOffMapWhenDone = parseYesNoBool(toks[2]); continue; }
+			if (k == "IgnoreTargetLocation") { sp->ignoreTargetLocation = parseYesNoBool(toks[2]); continue; }
+			if (k == "SnapshotInterval") { sp->hasSnapshotInterval = true; sp->snapshotIntervalMs = parseU32Ms(toks[2]); continue; }
+			if (k == "SnapshotIntervalR4") { sp->hasSnapshotIntervalR4 = true; sp->snapshotIntervalR4Ms = parseU32Ms(toks[2]); continue; }
+			if (k == "MaxTime") { sp->hasMaxTime = true; sp->maxTimeMs = parseU32Ms(toks[2]); continue; }
+			if (k == "TimeStepsBack") { sp->hasTimeStepsBack = true; sp->timeStepsBackMs = parseU32Ms(toks[2]); continue; }
+			if (k == "LiftObjectLinkID") { sp->linkId = atoi(toks[2].c_str()); continue; }
+			if (k == "LiftVelocity") { sp->liftVelocity = (float)atof(toks[2].c_str()); continue; }
+			if (k == "MaxElevation") { sp->maxElevation = (float)atof(toks[2].c_str()); continue; }
+			if (k == "MaxTimeLifted") { sp->hasMaxTimeLifted = true; sp->maxTimeLiftedMs = parseU32Ms(toks[2]); continue; }
+			if (k == "TimeIncrement") { sp->hasTimeIncrement = true; sp->timeIncrementMs = (float)atof(toks[2].c_str()); continue; }
+			if (k == "CrusherModifiesVelocity") { sp->hasCrusherModifiesVelocity = true; sp->crusherModifiesVelocity = parseYesNoBool(toks[2]); continue; }
+			if (k == "MaxStructureShakeVelocity") { sp->maxStructureShakeVelocity = (float)atof(toks[2].c_str()); continue; }
+			if (k == "ShakeIntensity") { sp->shakeIntensity = (float)atof(toks[2].c_str()); continue; }
+			if (k == "ShakeRadius") { sp->hasShakeRadius = true; sp->shakeRadius = (float)atof(toks[2].c_str()); continue; }
+			if (k == "ModelStateFilter" && toks.size() >= 4) { sp->modelStateFilters.push_back(std::make_pair(toks[2], joinRestTokens(toks, 3))); continue; }
+			if (k == "FirstHeight") { sp->firstHeight = (float)atof(toks[2].c_str()); continue; }
+			if (k == "FirstHeightMax") { sp->hasFirstHeightMax = true; sp->firstHeightMax = (float)atof(toks[2].c_str()); continue; }
+			if (k == "SecondHeight") { sp->secondHeight = (float)atof(toks[2].c_str()); continue; }
+			if (k == "SecondHeightMax") { sp->hasSecondHeightMax = true; sp->secondHeightMax = (float)atof(toks[2].c_str()); continue; }
+			if (k == "FirstPercentIndent") { sp->hasFirstPercentIndent = true; sp->firstPercentIndentPct = parseFloatStripPct(toks[2]); continue; }
+			if (k == "SecondPercentIndent") { sp->hasSecondPercentIndent = true; sp->secondPercentIndentPct = parseFloatStripPct(toks[2]); continue; }
+			if (k == "RA3FirstPercentIndentRaw") { sp->hasRA3FirstPercentIndentRaw = true; sp->ra3FirstPercentIndentRaw = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RA3SecondPercentIndentRaw") { sp->hasRA3SecondPercentIndentRaw = true; sp->ra3SecondPercentIndentRaw = (float)atof(toks[2].c_str()); continue; }
+			if (k == "FlightPathAdjustDistPerSecond") { sp->hasFlightPathAdjust = true; sp->flightPathAdjustPerSec = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RA3FlightPathAdjustRaw") { sp->hasRA3FlightPathAdjustRaw = true; sp->ra3FlightPathAdjustRaw = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RA3OrientToFlightPath") { sp->hasRA3OrientToFlightPath = true; sp->ra3OrientToFlightPath = parseYesNoBool(toks[2]); continue; }
+			if (k == "NoDetonate") { sp->noDetonate = parseYesNoBool(toks[2]); continue; }
+			if (k == "DetonateCallsKill") { sp->detonateCallsKill = parseYesNoBool(toks[2]); continue; }
+			if (k == "OnlyOnCollision") { sp->onlyOnCollision = parseYesNoBool(toks[2]); continue; }
+			if (k == "FinalStuckTime") { sp->hasFinalStuckTime = true; sp->finalStuckTimeMs = parseU32Ms(toks[2]); continue; }
+			if (k == "PullRate") { sp->pullRate = (float)atof(toks[2].c_str()); continue; }
+			if (k == "PropDisguise") { sp->propDisguise = toks[2]; continue; }
+			if (k == "PropScanRadius") { sp->propScanRadius = (float)atof(toks[2].c_str()); continue; }
+			if (k == "TerrainDisguise" && toks.size() >= 4) { sp->terrainDisguise.push_back(std::make_pair(atoi(toks[2].c_str()), toks[3])); continue; }
+			if (k == "AffectsSelf") { sp->affectsSelf = parseYesNoBool(toks[2]); continue; }
+			if (k == "Shape") { sp->sweepShape = toks[2]; continue; }
+			if (k == "LaserId") { sp->laserId = atoi(toks[2].c_str()); continue; }
+			if (k == "SweepOptions") { sp->sweepOptions = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10); continue; }
+			if (k == "SweepAngle") { sp->hasSweepAngle = true; sp->sweepAngleDeg = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RawSpeed") { sp->rawSpeed = (float)atof(toks[2].c_str()); continue; }
+			if (k == "StartOffset") { sp->startOffset = (float)atof(toks[2].c_str()); continue; }
+			if (k == "Radius") { sp->radius = (float)atof(toks[2].c_str()); continue; }
+			if (k == "Length") { sp->length = (float)atof(toks[2].c_str()); continue; }
+			if (k == "MaxRadius") { sp->maxRadius = (float)atof(toks[2].c_str()); continue; }
+			if (k == "ArcDistance") { sp->arcDistance = (float)atof(toks[2].c_str()); continue; }
+			if (k == "FXTimeout") { sp->hasFXTimeout = true; sp->fxTimeoutMs = parseU32Ms(toks[2]); continue; }
+			if (k == "SphereUnpackTime") { sp->hasSphereUnpackTime = true; sp->sphereUnpackTimeMs = parseU32Ms(toks[2]); continue; }
+			if (k == "SphereDuration") { sp->hasSphereDuration = true; sp->sphereDurationMs = parseU32Ms(toks[2]); continue; }
+			if (k == "SphereScanInterval") { sp->hasSphereScanInterval = true; sp->sphereScanIntervalMs = parseU32Ms(toks[2]); continue; }
+			if (k == "SphereExpansionPerSecond") { sp->sphereExpansionPerSec = (float)atof(toks[2].c_str()); continue; }
+			if (k == "SphereUnpackStatus") { appendVec(toks, sp->sphereUnpackStatus); continue; }
+			if (k == "SphereActiveStatus") { appendVec(toks, sp->sphereActiveStatus); continue; }
+			if (k == "OnlyOnWater") { sp->onlyOnWater = parseYesNoBool(toks[2]); continue; }
+			if (k == "FollowTerrain") { sp->hasFollowTerrain = true; sp->followTerrain = parseYesNoBool(toks[2]); continue; }
+			if (k == "SweepLocomotorNoWater") { sp->sweepLocomotorNoWater = parseYesNoBool(toks[2]); continue; }
+			if (k == "RadiusMin") { sp->radiusMin = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RadiusMax") { sp->radiusMax = (float)atof(toks[2].c_str()); continue; }
+			if (k == "MaxDamage") { sp->maxDamage = (float)atof(toks[2].c_str()); continue; }
+			if (k == "NotAbsorbed") { appendVec(toks, sp->notAbsorbed); continue; }
+			if (k == "ShieldSize") { sp->shieldSize = (float)atof(toks[2].c_str()); continue; }
+			if (k == "AlliesPass") { sp->alliesPass = parseYesNoBool(toks[2]); continue; }
+			if (k == "RA3DurationSeconds") { sp->hasRA3DurationSeconds = true; sp->ra3DurationSeconds = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RA3ScanFrequency") { sp->hasRA3ScanFrequency = true; sp->ra3ScanFrequency = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RA3InitiallyActive") { sp->ra3InitiallyActive = parseYesNoBool(toks[2]); continue; }
+			if (k == "YurikoReflect") { sp->yurikoReflect = parseYesNoBool(toks[2]); continue; }
+			if (k == "MinorShieldDamageTypes") { appendVec(toks, sp->minorShieldDamageTypes); continue; }
+			if (k == "VictimStatus") { sp->victimStatus = toks[2]; continue; }
+			if (k == "RA3MinPull") { sp->hasRA3MinPull = true; sp->ra3MinPull = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RA3MaxPull") { sp->hasRA3MaxPull = true; sp->ra3MaxPull = (float)atof(toks[2].c_str()); continue; }
+			if (k == "MinFraction") { sp->hasMinFraction = true; sp->minFractionPct = parseFloatStripPct(toks[2]); continue; }
+			if (k == "Upgrade" && toks.size() >= 4) { sp->killEntries.push_back(std::make_pair(toks[2], joinRestTokens(toks, 3))); continue; }
+			if (k == "DamagePerSecond") { sp->damagePerSecond = (float)atof(toks[2].c_str()); continue; }
+			if (k == "DeathType") { sp->deathType = toks[2]; continue; }
+			if (k == "RA3HealthTrigger") { sp->hasRA3HealthTrigger = true; sp->ra3HealthTrigger = (float)atof(toks[2].c_str()); continue; }
+			if (k == "DissipateAmount") { sp->dissipateAmount = (float)atof(toks[2].c_str()); continue; }
+			if (k == "MaxDamageClamp") { sp->hasMaxDamageClamp = true; sp->maxDamageClampPct = parseFloatStripPct(toks[2]); continue; }
+			if (k == "Effect" && toks.size() >= 4)
+			{
+				BinaryRA3CombatAbilitySpec::SecondaryDamageEffectSpec ef;
+				ef.fraction = (float)atof(toks[2].c_str());
+				if (_stricmp(toks[3].c_str(), "NONE") != 0)
+					ef.modifier = toks[3];
+				for (size_t i = 4; i < toks.size(); ++i)
+				{
+					if (_stricmp(toks[i].c_str(), "DISABLE") == 0) ef.disable = true;
+					else if (_stricmp(toks[i].c_str(), "ARMOR") == 0) ef.armor = true;
+					else if (_stricmp(toks[i].c_str(), "CANCEL") == 0) ef.cancel = true;
+					else if (_stricmp(toks[i].c_str(), "DIE") == 0) ef.die = true;
+				}
+				sp->sdtEffects.push_back(std::move(ef));
+				continue;
+			}
+			if (k == "ScanFrequency") { sp->hasScanFrequency = true; sp->scanFrequencyMs = parseU32Ms(toks[2]); continue; }
+			return false;
+		}
+	}
+	ms.kind = BinaryModuleSpec::MOD_RA3_COMBAT_ABILITY_FAMILY;
+	ms.ext = std::move(sp);
+	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
+{
+	BinaryCC3ModuleSpec::SubKind subKind;
+	bool isSPBase = false;
+	if (ms.className == "CC3CaptureBehavior") subKind = BinaryCC3ModuleSpec::CC3_CAPTURE;
+	else if (ms.className == "CC3CombineUpdate") subKind = BinaryCC3ModuleSpec::CC3_COMBINE;
+	else if (ms.className == "CC3UncombineSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_UNCOMBINE; isSPBase = true; }
+	else if (ms.className == "CC3CreateAndEnterSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_CREATE_AND_ENTER; isSPBase = true; }
+	else if (ms.className == "CC3MoveAndEvacuateSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_MOVE_AND_EVACUATE; isSPBase = true; }
+	else if (ms.className == "CC3DispatchSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_DISPATCH; isSPBase = true; }
+	else if (ms.className == "CC3HordeDispatchSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_HORDE_DISPATCH; isSPBase = true; }
+	else if (ms.className == "CC3TiberiumField") subKind = BinaryCC3ModuleSpec::CC3_TIBERIUM_FIELD;
+	else if (ms.className == "CC3DistributedMoney") subKind = BinaryCC3ModuleSpec::CC3_DISTRIBUTED_MONEY;
+	else if (ms.className == "CC3FindCoverBehavior") subKind = BinaryCC3ModuleSpec::CC3_FIND_COVER;
+	else if (ms.className == "CC3SuppressionUpdate") subKind = BinaryCC3ModuleSpec::CC3_SUPPRESSION;
+	else if (ms.className == "CC3TemporaryOwnerSpecialPower") { subKind = BinaryCC3ModuleSpec::CC3_TEMPORARY_OWNER; isSPBase = true; }
+	else return false;
+
+	auto sp = std::make_shared<BinaryCC3ModuleSpec>();
+	sp->subKind = subKind;
+
+	for (const auto &toks : lines)
+	{
+		if (toks.size() < 3 || toks[1] != "=")
+			return false;
+		if (isSPBase && parseSpecialPowerBaseKeyLine(toks, sp->spBase))
+			continue;
+		const std::string &k = toks[0];
+		if (k == "GrantMoney") sp->grantMoney = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "GrantMoneyOneTime") sp->grantMoneyOneTime = parseYesNoBool(toks[2]);
+		else if (k == "SlavedCaptureObject") sp->slavedCaptureObject = toks[2];
+		else if (k == "SpecialPowerTemplate") sp->specialPowerTemplate = toks[2];
+		else if (k == "Filter") sp->filter = joinRestTokens(toks, 2);
+		else if (k == "CloseEnough") { sp->hasCloseEnough = true; sp->closeEnough = (float)atof(toks[2].c_str()); }
+		else if (k == "UpgradeOCL" && toks.size() >= 4) sp->upgradeOCLs.push_back(std::make_pair(toks[2], toks[3]));
+		else if (k == "OCL") sp->defaultOCL = toks[2];
+		else if (k == "CreateLocation") sp->createLocation = toks[2];
+		else if (k == "ReferenceObject") sp->referenceObject = toks[2];
+		else if (k == "OCLAdjustPositionToPassable") sp->adjustPositionToPassable = parseYesNoBool(toks[2]);
+		else if (k == "RA3DestinationOCL") sp->ra3DestinationOCL = toks[2];
+		else if (k == "Power")
+		{
+			BinaryCC3ModuleSpec::DispatchPowerSpec dp;
+			dp.powerName = toks[2];
+			if (toks.size() >= 4)
+				dp.targetKind = toks[3];
+			sp->dispatchPowers.push_back(std::move(dp));
+		}
+		else if (k == "PowerFilter")
+		{
+			if (!sp->dispatchPowers.empty())
+				sp->dispatchPowers.back().filter = joinRestTokens(toks, 2);
+		}
+		else if (k == "Crystal") sp->crystal = toks[2];
+		else if (k == "CrystalBoxes") sp->crystalBoxes = atoi(toks[2].c_str());
+		else if (k == "CrystalBoxValue") sp->crystalBoxValue = atoi(toks[2].c_str());
+		else if (k == "CrystalStages") sp->crystalStages = atoi(toks[2].c_str());
+		else if (k == "StageTime") { sp->hasStageTime = true; sp->stageTimeMs = parseU32Ms(toks[2]); }
+		else if (k == "Radius") sp->radius = (float)atof(toks[2].c_str());
+		else if (k == "FieldResolution") sp->fieldResolution = (float)atof(toks[2].c_str());
+		else if (k == "SpawnOffset") sp->spawnOffset = (float)atof(toks[2].c_str());
+		else if (k == "StartingFieldMoney") sp->startingFieldMoney = atoi(toks[2].c_str());
+		else if (k == "MaxFieldMoney") sp->maxFieldMoney = atoi(toks[2].c_str());
+		else if (k == "CrystalGrowthRate") sp->crystalGrowthRate = atoi(toks[2].c_str());
+		else if (k == "KillWhenEmptyAndFinishedSpawning") sp->killWhenEmpty = parseYesNoBool(toks[2]);
+		else if (k == "AllowStartingFieldCrystalsToGrow") sp->allowStartingGrow = parseYesNoBool(toks[2]);
+		else if (k == "Capacity") sp->capacity = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
+		else if (k == "OnDieSpawnPercentage") { sp->hasOnDieSpawnPct = true; sp->onDieSpawnPct = parseFloatStripPct(toks[2]); }
+		else if (k == "RedistributeMoneyOnDeathType") sp->redistributeOnDeathType = toks[2];
+		else if (k == "CoverScanRange") sp->coverScanRange = (float)atof(toks[2].c_str());
+		else if (k == "AttributeModifierInCover") sp->coverModifier = toks[2];
+		else if (k == "Suppressability") sp->suppressability = (float)atof(toks[2].c_str());
+		else if (k == "UpdateDelay") { sp->hasUpdateDelay = true; sp->updateDelayMs = parseU32Ms(toks[2]); }
+		else if (k == "SuppressionDuration") { sp->hasSuppressionDuration = true; sp->suppressionDurationMs = parseU32Ms(toks[2]); }
+		else if (k == "AttributeModifierSuppressed") sp->suppressedModifier = toks[2];
+		else if (k == "AttributeModifierForceMove") sp->forceMoveModifier = toks[2];
+		else if (k == "IgnoreSuppressionObjectStatus")
+		{
+			sp->ignoreSuppressionStatus.clear();
+			for (size_t i = 2; i < toks.size(); ++i)
+				sp->ignoreSuppressionStatus.push_back(toks[i]);
+		}
+		else return false;
+	}
+	ms.kind = BinaryModuleSpec::MOD_CC3_FAMILY;
+	ms.ext = std::move(sp);
+	return true;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static bool tryConvertModuleSpecToBinary(BinaryModuleSpec &ms, const std::string &inner)
+{
+	if (ms.moduleType != 0)
+		return false;
+	if (tryConvertAIModuleSpec(ms, inner))
+		return true;
+	std::vector<std::vector<std::string> > lines;
+	size_t p = 0;
+	while (p < inner.size())
+	{
+		size_t eol = inner.find('\n', p);
+		if (eol == std::string::npos)
+			eol = inner.size();
+		const std::string line = inner.substr(p, eol - p);
+		p = eol + 1;
+		std::vector<std::string> toks;
+		splitSpaceTokens(line, toks);
+		if (!toks.empty())
+			lines.push_back(std::move(toks));
+	}
+	if (ms.className == "RA3WeaponSetUpgrade")
+	{
+		if (lines.size() == 2 && lines[0].size() == 3 && lines[0][0] == "TriggeredBy" && lines[0][1] == "=" &&
+		    lines[1].size() == 3 && lines[1][0] == "Index" && lines[1][1] == "=")
+		{
+			ms.kind = BinaryModuleSpec::MOD_WEAPONSET_UPGRADE;
+			ms.weaponSetUpgrade.triggeredBy = lines[0][2];
+			ms.weaponSetUpgrade.index = atoi(lines[1][2].c_str());
+			return true;
+		}
+	}
+	if (tryConvertStructureAndEconomyModuleSpec(ms, lines))
+		return true;
+	if (tryConvertPoolStatusesStancesUpgradeSpec(ms, lines))
+		return true;
+	if (tryConvertCombatAndAbilityModuleSpec(ms, lines))
+		return true;
+	if (tryConvertContainFamilySpec(ms, lines))
+		return true;
+	if (tryConvertSlowDeathAndStructSpec(ms, lines))
+		return true;
+	if (tryConvertPart5AndCrateSpec(ms, lines))
+		return true;
+	if (tryConvertRA3PowerDroneIntelSpec(ms, lines))
+		return true;
+	if (tryConvertRA3CombatAbilitySpec(ms, lines))
+		return true;
+	if (tryConvertCC3ModuleSpec(ms, lines))
+		return true;
+	return false;
+}
+
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
@@ -15910,28 +18298,292 @@ void Importer::appendModulesFromBlockText(BinaryObjectItem &bin, const std::stri
 		{
 			ms.kind = BinaryModuleSpec::MOD_EMPTY;
 		}
-		else if (ms.moduleType == 0 && ms.className == "RA3WeaponSetUpgrade")
-		{
-			std::vector<std::string> toks;
-			splitSpaceTokens(inner, toks);
-			if (toks.size() == 6 && toks[0] == "TriggeredBy" && toks[1] == "=" && toks[3] == "Index" && toks[4] == "=")
-			{
-				ms.kind = BinaryModuleSpec::MOD_WEAPONSET_UPGRADE;
-				ms.weaponSetUpgrade.triggeredBy = toks[2];
-				ms.weaponSetUpgrade.index = atoi(toks[5].c_str());
-			}
-			else
-			{
-				ms.kind = BinaryModuleSpec::MOD_INI_SNIPPET;
-				ms.iniSnippet = inner + "End\n";
-			}
-		}
-		else
+		else if (!tryConvertModuleSpecToBinary(ms, inner))
 		{
 			ms.kind = BinaryModuleSpec::MOD_INI_SNIPPET;
 			ms.iniSnippet = inner + "End\n";
 		}
 		bin.modules.push_back(std::move(ms));
+	}
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::collectSoundClientUpdates(const TokenObject &t, BinaryObjectItem &bin)
+{
+	int loops = 0, selectors = 0;
+	{
+		std::vector<std::pair<std::string, std::string> > named;
+		audioArrays(t, nullptr, named);
+		std::string loop, damaged;
+		for (const auto &n : named)
+		{
+			if (n.first == "SoundMoveLoop")
+				loop = n.second;
+			else if (n.first == "SoundMoveLoopDamaged")
+				damaged = n.second;
+		}
+		auto loopSpec = std::make_shared<BinaryAudioLoopClientSpec>();
+		if (!damaged.empty())
+		{
+			for (const char *how : {"DAMAGED", "REALLYDAMAGED"})
+			{
+				BinaryAudioLoopClientSpec::Entry e;
+				e.sound = damaged;
+				e.requiredFlags.push_back("MOVING");
+				e.requiredFlags.push_back(how);
+				e.excludedFlags.push_back("DYING");
+				loopSpec->entries.push_back(std::move(e));
+			}
+		}
+		if (!loop.empty())
+		{
+			BinaryAudioLoopClientSpec::Entry e;
+			e.sound = loop;
+			e.requiredFlags.push_back("MOVING");
+			e.excludedFlags.push_back("DYING");
+			loopSpec->entries.push_back(std::move(e));
+		}
+		if (!loopSpec->entries.empty())
+		{
+			BinaryModuleSpec ms;
+			ms.kind = BinaryModuleSpec::MOD_AUDIO_LOOP_CLIENT;
+			ms.moduleType = 2;
+			ms.className = "RA3AudioLoopClientUpdate";
+			ms.moduleTag = "ModuleTag_RA3MoveLoop";
+			ms.ext = std::move(loopSpec);
+			bin.modules.push_back(std::move(ms));
+		}
+	}
+	for (const TokenObject &m : t.list("ClientBehaviors"))
+	{
+		if (m.isType("ModelConditionAudioLoopClientBehavior"))
+		{
+			auto loopSpec = std::make_shared<BinaryAudioLoopClientSpec>();
+			for (const TokenObject &c : m.list("ModelConditionSound"))
+			{
+				bool ok = true;
+				const std::string req = conditionNames(c, "RequiredFlags", &ok), exc = conditionNames(c, "ExcludedFlags", nullptr);
+				if (!ok)
+					continue;
+				const Asset *ev = c.getRef("Sound");
+				BinaryAudioLoopClientSpec::Entry e;
+				if (ev)
+					e.sound = ev->instanceName();
+				splitSpaceTokens(req, e.requiredFlags);
+				splitSpaceTokens(exc, e.excludedFlags);
+				loopSpec->entries.push_back(std::move(e));
+			}
+			if (!loopSpec->entries.empty())
+			{
+				BinaryModuleSpec ms;
+				ms.kind = BinaryModuleSpec::MOD_AUDIO_LOOP_CLIENT;
+				ms.moduleType = 2;
+				ms.className = "RA3AudioLoopClientUpdate";
+				ms.moduleTag = "ModuleTag_RA3AudioLoop" + std::to_string(++loops);
+				ms.ext = std::move(loopSpec);
+				bin.modules.push_back(std::move(ms));
+			}
+		}
+		else if (m.isType("ModelConditionSoundSelectorClientBehavior"))
+		{
+			auto selSpec = std::make_shared<BinarySoundSelectorClientSpec>();
+			for (const TokenObject &o : m.list("Override"))
+			{
+				bool ok = true;
+				const std::string req = conditionNames(o, "RequiredFlags", &ok), exc = conditionNames(o, "ExcludedFlags", nullptr);
+				std::vector<std::pair<std::string, std::string> > named;
+				audioArrays(o, nullptr, named);
+				const bool hasVp = o.has("VoicePriorityOverride");
+				if (!ok || (named.empty() && !hasVp))
+					continue;
+				BinarySoundSelectorClientSpec::Override ov;
+				splitSpaceTokens(req, ov.requiredFlags);
+				splitSpaceTokens(exc, ov.excludedFlags);
+				if (hasVp)
+				{
+					ov.hasVoicePriority = true;
+					ov.voicePriorityOverride = o.getInt("VoicePriorityOverride");
+				}
+				ov.sounds = std::move(named);
+				selSpec->overrides.push_back(std::move(ov));
+			}
+			if (!selSpec->overrides.empty())
+			{
+				BinaryModuleSpec ms;
+				ms.kind = BinaryModuleSpec::MOD_SOUND_SELECTOR_CLIENT;
+				ms.moduleType = 2;
+				ms.className = "RA3SoundSelectorClientUpdate";
+				ms.moduleTag = "ModuleTag_RA3SoundSelector" + std::to_string(++selectors);
+				ms.ext = std::move(selSpec);
+				bin.modules.push_back(std::move(ms));
+			}
+		}
+		else if (m.isType("UpgradeSoundSelectorClientBehavior"))
+		{
+			auto selSpec = std::make_shared<BinarySoundSelectorClientSpec>();
+			for (const TokenObject &o : m.list("Override"))
+			{
+				bool ok = true;
+				const std::string req = conditionNames(o, "RequiredModelConditions", &ok);
+				const std::string exc = conditionNames(o, "ConflictingModelConditions", nullptr);
+				std::vector<std::string> reqUp, excUp;
+				for (uint32_t upId : o.ids("RequiredUpgrade"))
+					if (upId)
+						reqUp.push_back(upgrade(upId));
+				for (uint32_t upId : o.ids("ConflictingUpgrade"))
+					if (upId)
+						excUp.push_back(upgrade(upId));
+				std::vector<std::pair<std::string, std::string> > named;
+				audioArrays(o, nullptr, named);
+				const bool hasVp = o.has("VoicePriorityOverride");
+				if (!ok || (named.empty() && !hasVp))
+					continue;
+				BinarySoundSelectorClientSpec::Override ov;
+				splitSpaceTokens(req, ov.requiredFlags);
+				splitSpaceTokens(exc, ov.excludedFlags);
+				ov.reqUpgrades = std::move(reqUp);
+				ov.excUpgrades = std::move(excUp);
+				if (hasVp)
+				{
+					ov.hasVoicePriority = true;
+					ov.voicePriorityOverride = o.getInt("VoicePriorityOverride");
+				}
+				ov.sounds = std::move(named);
+				selSpec->overrides.push_back(std::move(ov));
+			}
+			if (!selSpec->overrides.empty())
+			{
+				BinaryModuleSpec ms;
+				ms.kind = BinaryModuleSpec::MOD_SOUND_SELECTOR_CLIENT;
+				ms.moduleType = 2;
+				ms.className = "RA3SoundSelectorClientUpdate";
+				ms.moduleTag = "ModuleTag_RA3SoundSelector" + std::to_string(++selectors);
+				ms.ext = std::move(selSpec);
+				bin.modules.push_back(std::move(ms));
+			}
+		}
+		else if (m.isType("RandomSoundSelectorClientBehavior"))
+		{
+			std::vector<std::pair<std::string, std::string> > named;
+			audioArrays(m, nullptr, named);
+			const bool hasVp = m.has("VoicePriorityOverride");
+			if (!named.empty() || hasVp)
+			{
+				auto selSpec = std::make_shared<BinarySoundSelectorClientSpec>();
+				BinarySoundSelectorClientSpec::Override ov;
+				ov.hasChance = true;
+				ov.chance = m.getFloat("Chance", 0.5f);
+				ov.rerollEveryFrame = m.getBool("RerollOnEveryFrame", false);
+				if (hasVp)
+				{
+					ov.hasVoicePriority = true;
+					ov.voicePriorityOverride = m.getInt("VoicePriorityOverride");
+				}
+				ov.sounds = std::move(named);
+				selSpec->overrides.push_back(std::move(ov));
+				BinaryModuleSpec ms;
+				ms.kind = BinaryModuleSpec::MOD_SOUND_SELECTOR_CLIENT;
+				ms.moduleType = 2;
+				ms.className = "RA3SoundSelectorClientUpdate";
+				ms.moduleTag = "ModuleTag_RA3SoundSelector" + std::to_string(++selectors);
+				ms.ext = std::move(selSpec);
+				bin.modules.push_back(std::move(ms));
+			}
+		}
+		else if (m.isType("ModelConditionEvaEventSelectorClientBehavior"))
+		{
+			static const char *const EVA_TYPES[] = {"dieOwner", "dieAlly", "dieEnemy", "soldOwner", "damagedOwner",
+				"damagedFromShroudedSourceOwner", "damagedByFireOwner", "secondDamageFarFromFirstOwner",
+				"secondDamageFarFromFirstScanRange", "secondDamageFarFromFirstTimeoutMS", "damagedAlly", "ambushed", "repairingOwner",
+				"enemyObjectSighted", "enemyObjectSightedAfterRespawn", "onFirstSightingEnemy", "onFirstSightingNonEnemy", "detectedEnemy",
+				"detectedAlly", "detectedOwner", "availableForProduction", "productionStarted", "productionComplete", "placementFailed",
+				"cannotBuildDueToFullBuildQueue", "buildOnHold", "buildCancelled", "promotedOwner", "manuallyPoweredOff",
+				"manuallyPoweredOn"};
+			auto selSpec = std::make_shared<BinarySoundSelectorClientSpec>();
+			for (const TokenObject &o : m.list("Override"))
+			{
+				bool ok = true;
+				const std::string req = conditionNames(o, "RequiredFlags", &ok), exc = conditionNames(o, "ExcludedFlags", nullptr);
+				if (!ok)
+					continue;
+				std::vector<std::pair<std::string, std::string> > evaPairs;
+				const TokenObject arr = o.object("EvaEventArray");
+				if (arr.valid())
+					for (const TokenObject &ee : arr.list("EvaEntry"))
+					{
+						const int type = ee.getInt("EvaType", -1);
+						if (type < 0 || type >= (int)(sizeof(EVA_TYPES) / sizeof(EVA_TYPES[0])))
+							continue;
+						const Asset *ev = ref(ee, "EvaEvent", "EvaEvent");
+						evaPairs.push_back(std::make_pair(std::string(EVA_TYPES[type]), ev ? std::string(ev->instanceName()) : std::string()));
+					}
+				if (evaPairs.empty())
+					continue;
+				BinarySoundSelectorClientSpec::Override ov;
+				splitSpaceTokens(req, ov.requiredFlags);
+				splitSpaceTokens(exc, ov.excludedFlags);
+				ov.evaEvents = std::move(evaPairs);
+				selSpec->overrides.push_back(std::move(ov));
+			}
+			if (!selSpec->overrides.empty())
+			{
+				BinaryModuleSpec ms;
+				ms.kind = BinaryModuleSpec::MOD_SOUND_SELECTOR_CLIENT;
+				ms.moduleType = 2;
+				ms.className = "RA3SoundSelectorClientUpdate";
+				ms.moduleTag = "ModuleTag_RA3SoundSelector" + std::to_string(++selectors);
+				ms.ext = std::move(selSpec);
+				bin.modules.push_back(std::move(ms));
+			}
+		}
+	}
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::collectEvaClientUpdates(const TokenObject &t, BinaryObjectItem &bin)
+{
+	int n = 0;
+	for (const TokenObject &m : t.list("ClientUpdates"))
+	{
+		const bool ready = m.isType("EvaAnnounceSpecialPowerReadyClientUpdate");
+		if (!ready && !m.isType("EvaAnnounceClientCreate"))
+			continue;
+		auto evSpec = std::make_shared<BinaryEvaAnnounceClientSpec>();
+		evSpec->owner = evaName(m, "AnnouncementEventOwner");
+		evSpec->ally = evaName(m, "AnnouncementEventAlly");
+		evSpec->enemy = evaName(m, "AnnouncementEventEnemy");
+		const bool says = !evSpec->owner.empty() || !evSpec->ally.empty() || !evSpec->enemy.empty();
+		if (ready)
+		{
+			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+			if (!spId)
+				continue;
+			evSpec->specialPowerName = specialPower(spId);
+			evSpec->justMonitorPercentReady = m.getBool("JustMonitorPercentReady");
+			evSpec->checkPlayerPowerVisibility = m.getBool("CheckPlayerPowerVisibility");
+		}
+		else
+		{
+			const int delay = m.getInt("DelayBeforeAnnouncementLogicFrames", 0);
+			if (delay > 0)
+				evSpec->delayFrames = (uint32_t)delay;
+			evSpec->onlyIfVisible = m.getBool("OnlyIfVisible");
+			evSpec->countAsFirstSighted = m.getBool("CountAsFirstSightedAnnouncement");
+		}
+		if (says)
+		{
+			BinaryModuleSpec ms;
+			ms.kind = BinaryModuleSpec::MOD_EVA_ANNOUNCE_CLIENT;
+			ms.moduleType = 2;
+			ms.className = "RA3EvaAnnounceClientUpdate";
+			ms.moduleTag = "ModuleTag_RA3Eva" + std::to_string(++n);
+			ms.ext = std::move(evSpec);
+			bin.modules.push_back(std::move(ms));
+		}
 	}
 }
 
