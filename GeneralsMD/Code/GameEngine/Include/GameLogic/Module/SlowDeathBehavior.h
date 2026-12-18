@@ -95,6 +95,12 @@ public:
 	UnsignedInt				m_ra3FadeDelay;		///< (frames)
 	Real							m_ra3ShipSeconds;	///< OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13) RA3ShipSlowDeath: a ShipSlowDeath, its DestructionDelay's seconds; below 0: not one
 	Real m_ra3WreckDetonate;	///< OpenCNC (rules 4, E258 12-14, WRECK_DETONATE) RA3WreckDetonate: its ProjectileUpdate's MinDetonationHeight; below 0: none
+	/// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 WRECK_FALL: R52-23 = R52B-20) RA3WreckFallAccel / RA3WreckFallTerminal /
+	/// RA3WreckFallDamping: that ProjectileUpdate's MoveToGround (Acceleration, TerminalVelocity, ForwardVelocityDamping as a fraction);
+	/// below 0: none
+	Real m_ra3WreckFallAccel;
+	Real m_ra3WreckFallTerminal;
+	Real m_ra3WreckFallDamping;
 	UnsignedInt				m_ra3SinkDelayR4;		///< OpenCNC (rules 4, E179 12-06, MCA-1; 7C4790 E1 + E2) RA3SinkDelayR4: the original's frames (trunc(15 x s)); UINT_MAX: none
 	UnsignedInt				m_ra3DestructionDelayR4;	///< (MCA-1) RA3DestructionDelayR4, the same
 	UnsignedInt				m_ra3FadeDelayR4;		///< (MCA-1) RA3FadeDelayR4, the same
@@ -167,6 +173,12 @@ public:
 	virtual Bool isDieApplicable(const DamageInfo *damageInfo) const override { return !ra3ShipInert() && getSlowDeathBehaviorModuleData()->m_dieMuxData.isDieApplicable(getObject(), damageInfo); }
 	/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: NBM-13 / R46B-16; claude_docs/pkg9_1205.md) GGC_RA3_SHIP_SLOWDEATH_OLD unset
 	static Bool ra3ShipOn();
+	/// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 WRECK_FALL: R52-23 = R52B-20; 777400 -> 7BB7D0, E1; the data, E2) an OCL's
+	/// INHERIT_VELOCITY on a wreck with RA3WreckFall*: its sideways speed = source's 2-D facing x source's locomotor's speed (0, or none:
+	/// 0.1) x VelocityScale, and it falls from its next update (update). STAND-IN: VelocityScale taken as 1 (the data's, for both
+	/// wrecks' OCLs; not imported); the locomotor's speed is its top for its damage state (the original's +0x38 "a frame's speed", E1).
+	/// Nothing for an object without such a module, under rules 3, or with GGC_RA3_WRECK_FALL_OLD=1
+	static void ra3WreckInherit( Object *wreck, const Object *source );
 
 protected:
 
@@ -193,6 +205,10 @@ private:
 	Bool				m_ra3ShipPending;		///< (rules 4, E153 12-05, NBM-13: 705020's +0x58) its own death due (the frame after birth)
 	Real				m_ra3ShipRate[2];		///< (rules 4, E153 12-05, NBM-13: 7D1DE0's +0x4C / +0x50) its turn a frame about x, about z
 	Bool m_ra3WreckDue;	///< (rules 4, E258 12-14, WRECK_DETONATE) found low: it goes off at the next update (saved, version 3)
+	Bool m_ra3FallArmed = FALSE;	///< (rules 4, E270 12-16, WRECK_FALL) ra3WreckInherit handed it its sideways speed: it falls (saved, version 4)
+	Real m_ra3FallSpeed = 0.0f;	///< (E270, WRECK_FALL) its fall a frame, from 0 (saved)
+	Real m_ra3FallVelX = 0.0f, m_ra3FallVelY = 0.0f;	///< (E270, WRECK_FALL) its sideways speed a frame (saved)
+	void ra3WreckFallStep();	///< (E270, WRECK_FALL: MoveToGround's step, as the bombs' 6EA600) a frame of its fall
 	Bool ra3ShipInert() const { return getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds >= 0.0f && !ra3ShipOn(); }
 	void ra3ShipTurn();	///< (rules 4, NBM-13: 7D1EB0) the frame's two turns
 };

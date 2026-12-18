@@ -83,6 +83,9 @@ SlowDeathBehaviorModuleData::SlowDeathBehaviorModuleData()
 	m_ra3FadeDelay = 0;
 	m_ra3ShipSeconds = -1.0f;	// (rules 4, E153 12-05, NBM-13) not a ShipSlowDeath
 	m_ra3WreckDetonate = -1.0f;	// (rules 4, E258 12-14, WRECK_DETONATE) none
+	m_ra3WreckFallAccel = -1.0f;	// (rules 4, E270 12-16, WRECK_FALL) none
+	m_ra3WreckFallTerminal = -1.0f;
+	m_ra3WreckFallDamping = -1.0f;
 	m_ra3SinkDelayR4 = UINT_MAX;			// (rules 4, E179 12-06, MCA-1) none
 	m_ra3DestructionDelayR4 = UINT_MAX;
 	m_ra3FadeDelayR4 = UINT_MAX;
@@ -174,6 +177,9 @@ static void parseRA3Sound( INI* ini, void *instance, void * /*store*/, const voi
 		{ "RA3FadeDelay",											INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeDelay) },
 		{ "RA3ShipSlowDeath",									INI::parseReal,										nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3ShipSeconds) },	// (E153 12-05, NBM-13)
 		{ "RA3WreckDetonate", INI::parseReal, nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3WreckDetonate) },	// (E258 12-14, WRECK_DETONATE)
+		{ "RA3WreckFallAccel", INI::parseReal, nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3WreckFallAccel) },	// (E270 12-16, WRECK_FALL)
+		{ "RA3WreckFallTerminal", INI::parseReal, nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3WreckFallTerminal) },
+		{ "RA3WreckFallDamping", INI::parseReal, nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3WreckFallDamping) },
 		{ "RA3SinkDelayR4",										INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3SinkDelayR4) },	// (E179 12-06, MCA-1)
 		{ "RA3DestructionDelayR4",						INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3DestructionDelayR4) },	// (MCA-1)
 		{ "RA3FadeDelayR4",										INI::parseDurationUnsignedInt,		nullptr, offsetof( SlowDeathBehaviorModuleData, m_ra3FadeDelayR4) },	// (MCA-1)
@@ -271,6 +277,31 @@ static Bool ra3SinkRateOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOWDEATH_SINKRATE_OLD");
 	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 "the Final Squadron and the wrecks": R52-23 = R52B-19 / -20, r52_result_B 7)
+	under WRECK_DETONATE's new way, each with its own switch not 1.
+	GGC_RA3_WRECK_REDRAW_OLD (R52B-19: 792F40 has no "begun already" test, 7D1DE0 draws after its base whatever the base did, E1 + E2):
+	a ShipSlowDeath begun again (the wreck going off: its second death) takes its two turn rates anew and draws their two signs
+	again; ours drew the module's pick alone, 2 draws short. (R52B-18: the going-off's death is 33, 7ABDD4's `push 21h`, "the shell
+	destroys itself", taken by DeathTypes ALL alone, E2 + E3: our DETONATED stands for it, the same for the wreck's four ALL modules;
+	E258-D7's "its name E0" closed, the comment only.)
+	GGC_RA3_WRECK_FALL_OLD (R52B-20: 7BB7D0 + MoveToGround, the bombs' formula BOMB_FALL, E1 + the data E2; the frames to be checked by
+	the recording R-E258-2): a wreck handed its maker's speed (ra3WreckInherit) falls, see ra3WreckFallStep. =1: it stays in the air and
+	its slow death takes it, as before */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3WreckDetonateOn();	// (below)
+static Bool ra3WreckLog();	// (below)
+static Bool ra3WreckRedrawOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WRECK_REDRAW_OLD");
+	return ra3WreckDetonateOn() && !(old != nullptr && old[0] == '1');
+}
+static Bool ra3WreckFallOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WRECK_FALL_OLD");
+	return ra3WreckDetonateOn() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -428,6 +459,24 @@ void SlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 		}
 
 	}
+	// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 WRECK_REDRAW: R52-23 = R52B-19; 792F40 -> 7C4790 skipped as begun -> 7D1DE0's
+	// draws all the same, E1 + E2) a ShipSlowDeath begun again (the wreck going off, SlowDeathBehavior::update's kill): its two turn
+	// rates anew, their signs by two draws, as the first time. GGC_RA3_WRECK_REDRAW_OLD=1: nothing, as before
+	else if (getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds >= 0.0f && ra3ShipOn() && ra3WreckRedrawOn())
+	{
+		const Real secs = getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds == 0.0f ? 1.0f : getSlowDeathBehaviorModuleData()->m_ra3ShipSeconds;
+		const Real frames = (Real)(15.0 * (double)secs);
+		const Real rate = (Real)(3.1415927 / (double)frames) * 0.5f;
+		m_ra3ShipRate[0] = rate;
+		m_ra3ShipRate[1] = rate;
+		if (GameLogicRandomValue(0, 1) == 1)
+			m_ra3ShipRate[0] = -0.0f - m_ra3ShipRate[0];
+		if (GameLogicRandomValue(0, 1) == 1)
+			m_ra3ShipRate[1] = -0.0f - m_ra3ShipRate[1];
+		if (ra3WreckLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u: begun again: its two turn signs drawn again (WRECK_REDRAW)\n", TheGameLogic->getFrame(),
+				getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID());
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -560,6 +609,10 @@ UpdateSleepTime SlowDeathBehavior::update()
 		if (!m_ra3WreckDue && getSlowDeathBehaviorModuleData()->m_ra3WreckDetonate >= 0.0f && !getObject()->isEffectivelyDead() &&
 			ra3WreckDetonateOn() && ra3WreckHeight(getObject()) <= getSlowDeathBehaviorModuleData()->m_ra3WreckDetonate)
 			m_ra3WreckDue = TRUE;
+		// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 WRECK_FALL: R52-23 = R52B-20; MoveToGround's update 7D3BE0: the height's
+		// test first, then the step, E1) not low: a frame of its fall, from the update after it was made. GGC_RA3_WRECK_FALL_OLD=1: not
+		if (m_ra3FallArmed && !m_ra3WreckDue && !getObject()->isEffectivelyDead() && ra3WreckFallOn())
+			ra3WreckFallStep();
 		if (!isSlowDeathActivated())
 			return UPDATE_SLEEP_FOREVER;
 		ra3ShipTurn();
@@ -710,6 +763,70 @@ void SlowDeathBehavior::ra3ShipTurn()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 WRECK_FALL: R52-23 = R52B-20, r52_result_B 7 (3); the bombs' 6EA600, R47 E1 + t24
+	E3 for the bombs; the wreck's own frames E1 + E2, the recording R-E258-2 to check: about 77 steps from 174 up) a frame of the wreck's
+	fall: its fall speed up by Acceleration (0.1) to TerminalVelocity (2.5), down by it; moved by its sideways speed, which then
+	loses ForwardVelocityDamping (5 %). Its turn (ra3ShipTurn) goes on. STAND-IN: the sideways step before the damping (the order E1) */
+//-------------------------------------------------------------------------------------------------
+void SlowDeathBehavior::ra3WreckFallStep()
+{
+	const SlowDeathBehaviorModuleData *d = getSlowDeathBehaviorModuleData();
+	if (d->m_ra3WreckFallAccel < 0.0f || d->m_ra3WreckFallTerminal < 0.0f)
+		return;
+	Object *obj = getObject();
+	m_ra3FallSpeed = m_ra3FallSpeed + d->m_ra3WreckFallAccel;
+	if (m_ra3FallSpeed > d->m_ra3WreckFallTerminal)
+		m_ra3FallSpeed = d->m_ra3WreckFallTerminal;
+	Coord3D pos = *obj->getPosition();
+	pos.x += m_ra3FallVelX;
+	pos.y += m_ra3FallVelY;
+	pos.z -= m_ra3FallSpeed;
+	if (d->m_ra3WreckFallDamping > 0.0f)
+	{
+		m_ra3FallVelX *= 1.0f - d->m_ra3WreckFallDamping;
+		m_ra3FallVelY *= 1.0f - d->m_ra3WreckFallDamping;
+	}
+	obj->setPosition(&pos);
+	if (ra3WreckLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: falls %.3f to %.2f %.2f %.2f, sideways %.3f %.3f (WRECK_FALL)\n", TheGameLogic->getFrame(),
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_ra3FallSpeed, pos.x, pos.y, pos.z, m_ra3FallVelX, m_ra3FallVelY);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (E270 12-16, WRECK_FALL: 777400 -> 7BB7D0, E1) see the header */
+//-------------------------------------------------------------------------------------------------
+void SlowDeathBehavior::ra3WreckInherit( Object *wreck, const Object *source )
+{
+	if (wreck == nullptr || source == nullptr || !ra3WreckFallOn())
+		return;
+	for (BehaviorModule **m = wreck->getBehaviorModules(); m != nullptr && *m != nullptr; ++m)
+	{
+		// (every SlowDeathBehaviorInterface is a SlowDeathBehavior: the one class with it)
+		SlowDeathBehaviorInterface *sdi = (*m)->getSlowDeathBehaviorInterface();
+		if (sdi == nullptr)
+			continue;
+		SlowDeathBehavior *sd = static_cast<SlowDeathBehavior *>(sdi);
+		const SlowDeathBehaviorModuleData *d = sd->getSlowDeathBehaviorModuleData();
+		if (d->m_ra3ShipSeconds < 0.0f || d->m_ra3WreckDetonate < 0.0f || d->m_ra3WreckFallAccel < 0.0f)
+			continue;
+		Real speed = 0.0f;
+		if (const AIUpdateInterface *ai = source->getAIUpdateInterface())
+			speed = ai->getCurLocomotorSpeed();
+		if (speed == 0.0f)
+			speed = 0.1f;
+		const Coord3D *dir = source->getUnitDirectionVector2D();
+		sd->m_ra3FallArmed = TRUE;
+		sd->m_ra3FallSpeed = 0.0f;
+		sd->m_ra3FallVelX = dir->x * speed;
+		sd->m_ra3FallVelY = dir->y * speed;
+		if (ra3WreckLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u: handed its maker %u's speed %.3f: sideways %.3f %.3f (WRECK_FALL)\n", TheGameLogic->getFrame(),
+				wreck->getTemplate()->getName().str(), (unsigned)wreck->getID(), (unsigned)source->getID(), speed, sd->m_ra3FallVelX, sd->m_ra3FallVelY);
+		return;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void SlowDeathBehavior::onDie( const DamageInfo *damageInfo )
 {
 	Object *obj = getObject();
@@ -787,6 +904,10 @@ void SlowDeathBehavior::xfer( Xfer *xfer )
 	// (OpenCNC, rules 4, E258 12-14, WRECK_DETONATE) version 3 saved in a rules-4 game with the switch's new way only, read back from any; the
 	// HEAD's 2 saved elsewhere (rules 3, GGC_RA3_WRECK_DETONATE_OLD=1: the HEAD's save)
 	XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || ra3WreckDetonateOn()) ? 3 : 2);
+	// (OpenCNC, rules 4, E270 12-16, WRECK_FALL) version 4: a falling wreck's state; saved in a rules-4 game with WRECK_FALL's new way
+	// only, read back from any (GGC_RA3_WRECK_FALL_OLD=1: the HEAD's 3 / 2 above)
+	if (xfer->getXferMode() == XFER_LOAD || ra3WreckFallOn())
+		currentVersion = (XferVersion)4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -818,6 +939,14 @@ void SlowDeathBehavior::xfer( Xfer *xfer )
 	// (OpenCNC, rules 4, E258 12-14, WRECK_DETONATE) due to go off
 	if (version >= 3)
 		xfer->xferBool( &m_ra3WreckDue );
+	// (OpenCNC, rules 4, E270 12-16, WRECK_FALL) its fall
+	if (version >= 4)
+	{
+		xfer->xferBool( &m_ra3FallArmed );
+		xfer->xferReal( &m_ra3FallSpeed );
+		xfer->xferReal( &m_ra3FallVelX );
+		xfer->xferReal( &m_ra3FallVelY );
+	}
 
 }
 

@@ -2301,6 +2301,9 @@ void bindSlowDeathAndStructData(const Sage::BinarySlowDeathAndStructSpec &src, M
 		if (src.hasRA3FadeDelay) sd->m_ra3FadeDelay = SageBinaryBinder::msToFramesDuration(src.ra3FadeDelayMs);
 		if (src.hasRA3ShipSlowDeath) sd->m_ra3ShipSeconds = SageBinaryBinder::iniQuantizeNum(src.ra3ShipSeconds);
 		if (src.hasRA3WreckDetonate) sd->m_ra3WreckDetonate = SageBinaryBinder::iniQuantizeNum(src.ra3WreckDetonate);
+		if (src.hasRA3WreckFallAccel) sd->m_ra3WreckFallAccel = SageBinaryBinder::iniQuantizeNum(src.ra3WreckFallAccel);
+		if (src.hasRA3WreckFallTerminal) sd->m_ra3WreckFallTerminal = SageBinaryBinder::iniQuantizeNum(src.ra3WreckFallTerminal);
+		if (src.hasRA3WreckFallDamping) sd->m_ra3WreckFallDamping = SageBinaryBinder::iniQuantizeNum(src.ra3WreckFallDamping);
 		if (src.hasRA3SinkDelayR4) sd->m_ra3SinkDelayR4 = SageBinaryBinder::msToFramesDuration(src.ra3SinkDelayR4Ms);
 		if (src.hasRA3DestructionDelayR4) sd->m_ra3DestructionDelayR4 = SageBinaryBinder::msToFramesDuration(src.ra3DestructionDelayR4Ms);
 		if (src.hasRA3FadeDelayR4) sd->m_ra3FadeDelayR4 = SageBinaryBinder::msToFramesDuration(src.ra3FadeDelayR4Ms);
@@ -3515,6 +3518,8 @@ void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, ModuleData *md)
 		oclSp->m_isOCLAdjustPositionToPassable = src.adjustPositionToPassable ? TRUE : FALSE;
 		if (!src.ra3DestinationOCL.empty() && TheObjectCreationListStore)
 			oclSp->m_ra3DestinationOCL = TheObjectCreationListStore->findObjectCreationList(src.ra3DestinationOCL.c_str());
+		if (src.hasRA3CreateLocationOffset) oclSp->m_ra3CreateOffset = SageBinaryBinder::iniQuantizeNum(src.ra3CreateLocationOffset);
+		if (!src.ra3NearestSecondary.empty()) oclSp->m_ra3NearestSecondary.parseString(src.ra3NearestSecondary.c_str());
 		break;
 	}
 	case Sage::BinaryCC3ModuleSpec::CC3_DISPATCH:
@@ -5214,6 +5219,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					oclSp->m_isOCLAdjustPositionToPassable = src.adjustPositionToPassable ? TRUE : FALSE;
 					if (!src.ra3DestinationOCL.empty() && TheObjectCreationListStore)
 						oclSp->m_ra3DestinationOCL = TheObjectCreationListStore->findObjectCreationList(src.ra3DestinationOCL.c_str());
+					if (src.hasRA3CreateLocationOffset) oclSp->m_ra3CreateOffset = SageBinaryBinder::iniQuantizeNum(src.ra3CreateLocationOffset);
+					if (!src.ra3NearestSecondary.empty()) oclSp->m_ra3NearestSecondary.parseString(src.ra3NearestSecondary.c_str());
 				}
 				break;
 			}

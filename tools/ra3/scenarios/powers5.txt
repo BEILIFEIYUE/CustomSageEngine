@@ -42,14 +42,19 @@ faction: Japan Allies
 21: expect f1 distance at 2140 2310 > 1300
 # (E259 12-14, STRAFE_SQUAD: R51-74, E3) one start for the five: f1 is the leader there (234.5 up over its ground); the dives later
 21: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect f1 height > 250
-21: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect f1 height > 230   # (E259: e259ak1 234.5)
+21: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 height > 230   # (E259: e259ak1 234.5)
+21: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 height > 95   # (E270: off-map SW start at PreferredHeight 100)
 150: expect objects JapanFinalSquadronAircraft = 5
 250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft = 0
-270: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft = 0
+270: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+510: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
 250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 400
-270: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 400
-250: expect a2 health < 450
-250: expect a3 health < 400
+270: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect a1 health < 400
+510: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect a1 health < 400
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD expect a2 health < 450
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD expect a3 health < 400
+510: ifr4new GGC_RA3_PP_SECONDARY_OLD expect a2 health < 450
+510: ifr4new GGC_RA3_PP_SECONDARY_OLD expect a3 health < 400
 250: expect a4 health = 150
 # (E213 12-08, 9-4 HEIGHT_DIE / OCP1-2: 7CFE10, 744BA0 / 6FAF10, 7AAAE0 E1) with GGC_RA3_HEIGHT_DIE_OLD unset the bombs come down by
 # their locomotor's step (2 a frame, about 175 frames from 350) and die 2 over the ground by their HeightDie: later than the HEAD's

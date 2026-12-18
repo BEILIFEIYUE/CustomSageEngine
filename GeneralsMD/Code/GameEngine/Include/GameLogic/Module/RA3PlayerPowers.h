@@ -603,6 +603,17 @@ public:
 	/// (E259, STRAFE_SQUAD: R51TE-3, E3: the steps 1.667, 3.333 ... 13.333 from the eighth, the first in the frame it was made) a squad's
 	/// plane: each update's step min(n / 8, 1) of its speed, n its steps with this one
 	void ra3SquadStart() { m_ra3Steps = 0; }
+	/// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 "the Final Squadron and the wrecks": R52-26 = R52B-2 / -4, r52_result_B 1-2 /
+	/// 1-3; 7AF3C0 / 740DF0 / 691690 E2, 693A00 / 68DC60 E1, t51e's ten planes 10 / 10 by that code's rule, E3) under STRAFE_SQUAD's new
+	/// way, each with its own switch not 1. GGC_RA3_STRAFE_INTER_WORLD_OLD: InterOffset in the world's axes, not turned by the way, added to
+	/// the making point and to the entry point; the planes' z the making point's ground + Height. GGC_RA3_STRAFE_CLAIM_OLD: a plane's
+	/// entry point is the units' own move-end pick (Pathfinder::ra3AirGoalSpread: the cell of 20, the laps from +x, other aircraft's
+	/// claims counting: another squad's planes, aircraft stopped there) and claimed, not the fit's formula of E259
+	static Bool ra3SquadWorldOn();
+	static Bool ra3SquadClaimOn();
+	/// (E270 12-16, PP_SECONDARY: R52B-3) TRUE while OCLSpecialPower makes its OCL from the offset start (OCLSpecialPower::ra3OffsetStart;
+	/// only under rules 4, GGC_RA3_PP_SECONDARY_OLD not 1): the OCL's primary place is where its objects are made, the secondary the target
+	static Bool s_ra3SecondaryMade;
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;

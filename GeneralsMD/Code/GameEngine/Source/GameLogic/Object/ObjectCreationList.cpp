@@ -79,6 +79,7 @@
 #include "Common/Upgrade.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SlowDeathBehavior.h"	// OpenCNC (rules 4, E270 12-16, WRECK_FALL) a wreck's sideways speed from its maker
 #include "GameLogic/Module/SpecialPowerModule.h"
 
 
@@ -1115,6 +1116,36 @@ public:
 			Coord3D start = squad;
 			start.x -= dirX * m_distance;
 			start.y -= dirY * m_distance;
+			// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6: R52-26 = R52B-2, 7AF526-7AF567 / 7AF700-7AF716, E2; R52B-1: the
+			// formation above is 7AF3C0's own, t51e 10 / 10, E2 + E3: E259's "the fit, its code E0" made final, the comment only)
+			// GGC_RA3_STRAFE_INTER_WORLD_OLD unset (ra3SquadWorldOn): InterOffset in the world's axes, not turned by the way, added to the
+			// making point and to the entry point (the data: L2's second squad, L3's two others); the planes' z the making point's ground
+			// + Height, not each start's. DistanceFromTarget (+0x10) and MaintainOffsetToTarget (+0x1C) have no reader in 7AF3C0 (E2): the
+			// 1500 below is the HEAD's start, used only without PP_SECONDARY's.
+			// (PP_SECONDARY: R52B-3, 7C8BB0 case 14) made by an OCLSpecialPower from its offset start (s_ra3SecondaryMade: rules 4,
+			// GGC_RA3_PP_SECONDARY_OLD not 1): the making point is the OCL's primary place (+ InterOffset), the way is not asked
+			const Bool ra3World = RA3StrafeAreaUpdate::ra3SquadWorldOn();
+			if (ra3World)
+			{
+				squad = *at;
+				squad.x += m_interOffset.x;
+				squad.y += m_interOffset.y;
+				start = squad;
+				start.x -= dirX * m_distance;
+				start.y -= dirY * m_distance;
+			}
+			if (RA3StrafeAreaUpdate::s_ra3SecondaryMade && primary != nullptr && secondary != nullptr)
+			{
+				start = *primary;
+				if (ra3World)
+				{
+					start.x += m_interOffset.x;
+					start.y += m_interOffset.y;
+				}
+				else
+					shift(start, m_interOffset, 1.0f);
+			}
+			const Real ra3StartZ = TheTerrainLogic->getGroundHeight(start.x, start.y) + m_height;
 			std::vector<Coord3D> points;
 			Object *lead = nullptr;
 			for (Int k = 0; k < m_count; ++k)
@@ -1131,6 +1162,8 @@ public:
 				from.x -= ox * ct - oy * st;
 				from.y -= ox * st + oy * ct;
 				from.z = TheTerrainLogic->getGroundHeight(from.x, from.y) + m_height;
+				if (ra3World)
+					from.z = ra3StartZ;	// (E270 12-16, STRAFE_INTER_WORLD: R52B-2) the making point's ground + Height
 				Coord3D aim = p2;
 				aim.x = 20.0f * floorf(p2.x / 20.0f + 0.5f) + 1.0f;
 				aim.y = 20.0f * floorf(p2.y / 20.0f + 0.5f) + 1.0f;
@@ -1151,6 +1184,23 @@ public:
 					continue;
 				obj->setProducer(primaryObj);
 				obj->setPosition(&from);
+				// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6: R52-26 = R52B-4, 740DF0 gives the AI a plain move (6114D0 -> 693A00
+				// -> 68DC60) and 691690 writes the claimed cell's point back to +0x3C, E2 + E1; t51e 10 / 10 by that rule, E3)
+				// GGC_RA3_STRAFE_CLAIM_OLD unset (ra3SquadClaimOn): its entry point is the units' move-end pick from P2 (E266's
+				// Pathfinder::ra3AirGoalSpread: its footprint's cell of 20, the point 20 X + 1 for the plane's 2 x 2; taken by another
+				// aircraft's claim: the laps from +x, the nearest of a lap) and claimed till its death: the squad's earlier planes,
+				// another squad's (L2 / L3) and any aircraft stopped there push it on. STAND-IN: none in the budget: the fit's point
+				// above, unclaimed (the original's answer there E0, as E266's)
+				if (RA3StrafeAreaUpdate::ra3SquadClaimOn() && TheAI != nullptr && TheAI->pathfinder() != nullptr)
+				{
+					Coord3D ra3Pick = p2;
+					if (TheAI->pathfinder()->ra3AirGoalSpread(obj, &ra3Pick))
+					{
+						aim.x = ra3Pick.x;
+						aim.y = ra3Pick.y;
+						points.back() = aim;
+					}
+				}
 				if (RA3StrafeAreaUpdate *strafe = RA3StrafeAreaUpdate::of(obj))
 				{
 					strafe->strafe(*at, aim, aim.x - from.x, aim.y - from.y, m_height, k);
@@ -1838,6 +1888,13 @@ protected:
 				objectPhysics->applyForce( sourcePhysics->getVelocity() );
 			}
 		}
+
+		// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 WRECK_FALL: R52-23 = R52B-20, 777400 -> the made object's ProjectileUpdate
+		// slot 22 7BB7D0, E1) INHERIT_VELOCITY on a wreck that falls (SovietBomberAircraft_Dying: a ShipSlowDeath with a MoveToGround
+		// ProjectileUpdate): its sideways speed from its maker (SlowDeathBehavior::ra3WreckInherit; nothing for any other object, and
+		// nothing with GGC_RA3_WRECK_FALL_OLD=1)
+		if( BitIsSet( m_disposition, INHERIT_VELOCITY ) && sourceObj )
+			SlowDeathBehavior::ra3WreckInherit( obj, sourceObj );
 
 		// OpenCNC (rules 4, E128 12-01, OC-4; 7BF320, E1) its facing by Red Alert 3's disposition: ABSOLUTE_ANGLE (DispositionAngle),
 		// RELATIVE_ANGLE (it + the primary's facing), none of them (not set: 0); the LIKE_EXISTING the importer wrote for these

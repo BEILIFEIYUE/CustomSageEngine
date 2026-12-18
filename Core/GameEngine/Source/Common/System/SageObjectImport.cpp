@@ -686,6 +686,8 @@ private:
 	void ra3FallStepLines(std::string &behaviors, const TokenObject &t, uint32_t id);
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
+	/// OpenCNC (rules 4, E270 12-16, PP_SECONDARY) an OCLSpecialPower's offset start as two lines (not inlined: Importer::object's frame)
+	std::string ra3OclOffsetLines(const TokenObject &m, int loc);
 	/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) a StrafeAreaTargetChooser as RA3StrafeChooser (not inlined: Importer::object's frame)
 	void ra3StrafeChooserModule(std::string &behaviors, const TokenObject &m);
 	std::string assistedPlacementKeys(const TokenObject &n);
@@ -7288,8 +7290,38 @@ void ra3WreckDetonateLine(std::string &e, const TokenObject &m, const TokenObjec
 		if (p.isType("ProjectileUpdate") && p.getInt("StateMachine", -1) == 0 && p.object("Movement").isType("ProjectileMoveToGround"))
 		{
 			e += "    RA3WreckDetonate = " + rawNum(p.getFloat("MinDetonationHeight")) + "\n";
+			// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 WRECK_FALL: R52-23 = R52B-20; the data, E2: Acceleration 0.1,
+			// TerminalVelocity 2.5, ForwardVelocityDamping 5 %) its MoveToGround's fall as the data holds it (the percent as its
+			// fraction). Read only under rules 4 (SlowDeathBehavior, GGC_RA3_WRECK_FALL_OLD); written whatever the rules
+			{
+				const TokenObject fall = p.object("Movement");
+				e += "    RA3WreckFallAccel = " + rawNum(fall.getFloat("Acceleration")) + "\n";
+				e += "    RA3WreckFallTerminal = " + rawNum(fall.getFloat("TerminalVelocity")) + "\n";
+				e += "    RA3WreckFallDamping = " + rawNum(fall.getFloat("ForwardVelocityDamping", 1.0f)) + "\n";
+			}
 			return;
 		}
+}
+
+/// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 PP_SECONDARY: R52-26 = R52B-3; 7C8BB0 case 14, E2; the data: PlayerSpellBook.xml's
+/// three Final Squadron modules, CreateLocationOffset 3000, NearestSecondaryObjectFilter SAME_PLAYER JapanConstructionYard, E2) an
+/// OCLSpecialPower whose CreateLocation is 14 (CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET): its
+/// RA3CreateLocationOffset and RA3NearestSecondary lines (the filter as objectFilter writes it); empty for any other. Read only under
+/// rules 4 (OCLSpecialPower::ra3OffsetStart, GGC_RA3_PP_SECONDARY_OLD); written whatever the rules (template data: the spell book is
+/// imported before a game's rules are known). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+std::string Importer::ra3OclOffsetLines(const TokenObject &m, int loc)
+{
+	std::string s;
+	if (loc != 14)
+		return s;
+	s += "    RA3CreateLocationOffset = " + rawNum(m.getFloat("CreateLocationOffset")) + "\n";
+	const TokenObject f = m.object("NearestSecondaryObjectFilter");
+	if (f.valid())
+		s += "    RA3NearestSecondary = " + objectFilter(f) + "\n";
+	return s;
 }
 
 /// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SELF_ADJUST: R51-84 = R51E-19, E2; under SHOCK_ARC: R51-61) a unit's own
@@ -12944,6 +12976,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    OCL = " + list + "\n";
 				behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1)
+				behaviors += ra3OclOffsetLines(m, loc);	// OpenCNC (rules 4, E270 12-16, PP_SECONDARY: R52B-3; a helper, not inlined)
 				// (R6.7 (5)) the Surveillance Sweep from the map's edge; the Final Squadron's planes find their own way in
 				behaviors += std::string("    CreateLocation = ") + (strcmp(where, "CREATE_AT_EDGE_ALONG_PATH_LINE") == 0 ?
 				             "RA3_CREATE_AT_EDGE_ALONG_PATH_LINE" : "CREATE_AT_LOCATION") + "\n";
@@ -17099,6 +17132,8 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "ReferenceObject") sp->referenceObject = toks[2];
 			else if (k == "OCLAdjustPositionToPassable") sp->adjustPositionToPassable = parseYesNoBool(toks[2]);
 			else if (k == "RA3DestinationOCL") sp->ra3DestinationOCL = toks[2];
+			else if (k == "RA3CreateLocationOffset") { sp->hasRA3CreateLocationOffset = true; sp->ra3CreateLocationOffset = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3NearestSecondary") sp->ra3NearestSecondary = joinRestTokens(toks, 2);
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_SPECIAL_POWER_MODULE;
@@ -17348,6 +17383,9 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 			else if (k == "RA3FadeDelay") { sp->hasRA3FadeDelay = true; sp->ra3FadeDelayMs = parseU32Ms(toks[2]); }
 			else if (k == "RA3ShipSlowDeath") { sp->hasRA3ShipSlowDeath = true; sp->ra3ShipSeconds = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3WreckDetonate") { sp->hasRA3WreckDetonate = true; sp->ra3WreckDetonate = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3WreckFallAccel") { sp->hasRA3WreckFallAccel = true; sp->ra3WreckFallAccel = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3WreckFallTerminal") { sp->hasRA3WreckFallTerminal = true; sp->ra3WreckFallTerminal = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3WreckFallDamping") { sp->hasRA3WreckFallDamping = true; sp->ra3WreckFallDamping = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3SinkDelayR4") { sp->hasRA3SinkDelayR4 = true; sp->ra3SinkDelayR4Ms = parseU32Ms(toks[2]); }
 			else if (k == "RA3DestructionDelayR4") { sp->hasRA3DestructionDelayR4 = true; sp->ra3DestructionDelayR4Ms = parseU32Ms(toks[2]); }
 			else if (k == "RA3FadeDelayR4") { sp->hasRA3FadeDelayR4 = true; sp->ra3FadeDelayR4Ms = parseU32Ms(toks[2]); }
@@ -18156,6 +18194,8 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 		else if (k == "ReferenceObject") sp->referenceObject = toks[2];
 		else if (k == "OCLAdjustPositionToPassable") sp->adjustPositionToPassable = parseYesNoBool(toks[2]);
 		else if (k == "RA3DestinationOCL") sp->ra3DestinationOCL = toks[2];
+		else if (k == "RA3CreateLocationOffset") { sp->hasRA3CreateLocationOffset = true; sp->ra3CreateLocationOffset = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3NearestSecondary") sp->ra3NearestSecondary = joinRestTokens(toks, 2);
 		else if (k == "Power")
 		{
 			BinaryCC3ModuleSpec::DispatchPowerSpec dp;

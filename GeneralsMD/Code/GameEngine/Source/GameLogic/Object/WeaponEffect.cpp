@@ -1778,6 +1778,14 @@ static Bool ra3ShockArcAxisOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_ARC_AXIS_OLD");
 	return ra3ShockArcOn() && !(old != nullptr && old[0] == '1');
 }
+/// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 under SHOCK_ARC_AXIS: R52-24 = R52B-22, 7BEF50's axis = the record's +8 less the
+/// +4 object's place, the kamikaze's +8 its own place on a unit as at a place, E2; R51TE-9's 10 / 10, E3) SHOCK_ARC_AXIS's new way,
+/// GGC_RA3_SHOCK_ARC_SELF_OLD=1: a flyer's arc on a unit with its vertex at the unit, its axis from the flyer to it, as before
+static Bool ra3ShockArcSelfOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_ARC_SELF_OLD");
+	return ra3ShockArcAxisOn() && !(old != nullptr && old[0] == '1');
+}
 /// (E258) GGC_RA3_SHOCK_CENTRE_LOG=1: SHOCK_QUERY's shooter circle too (prints only, an existing name)
 static Bool ra3ShockCentreLog()
 {
@@ -1926,6 +1934,14 @@ public:
 		const Real arc = m_arc * PI / 180.0f;
 		if (at == nullptr || arc >= 0.99f * 2.0f * PI)
 			return TRUE;
+		// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 SHOCK_ARC_SELF: R52-24 = R52B-22, E2 + E3) the source a ProjectileSelf
+		// flyer going off (the Final Squadron's plane): the vertex is the flyer's own place, on a unit as at a place, so the axis is
+		// its nose (below: the two the same -> ra3SourceXAxis). (R52B-21: 7B08D0 writes the nose from the step before, P(k-1) - P(k-2);
+		// ours the last step's, a frame's bend apart, nothing on the straight dive: E258-D6's "the setter E0" closed, STAND-IN for
+		// that one frame.) STAND-IN: the victims are still asked about where it hit (the record's +8 as the query's centre not
+		// changed here). GGC_RA3_SHOCK_ARC_SELF_OLD=1: the vertex where it hit, as before
+		if (source != nullptr && RA3SelfProjectileUpdate::isDetonating() && RA3SelfProjectileUpdate::of(source) != nullptr && ra3ShockArcSelfOn())
+			at = source->getPosition();
 		const Real vx = victim->getPosition()->x - at->x, vy = victim->getPosition()->y - at->y, vz = victim->getPosition()->z - at->z;
 		const Real v2 = vx * vx + vy * vy + vz * vz;
 		if (v2 <= 1e-4f)

@@ -22,7 +22,8 @@
 166: expect logicdraws >= 0
 every 10: report wk
 # gone 150 frames after its own death (new); =1 (cal: HEAD's)
-440: expect objects SovietBomberAircraft_Dying = 1
+440: ifr4old GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 1
+440: ifr4new GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 0
 480: ifr4new GGC_RA3_SHIP_SLOWDEATH_OLD expect objects SovietBomberAircraft_Dying = 0
 480: ifr4old GGC_RA3_SHIP_SLOWDEATH_OLD expect objects SovietBomberAircraft_Dying = 1
 485: quit

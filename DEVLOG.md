@@ -129,6 +129,18 @@
 
 ## 2026-11-06
 
+### 红警 3 · 最后中队和坠毁残骸（E270 SQUAD_WRECK，施工次序 6；R52B-2 / -3 / -4 / -19 / -20 / -22）：最后中队从建造场一侧 3000 外飞来、多队按世界方向错开、进场点走通用飞机认领；空中基洛夫残骸加速下落再起爆
+
+- 做了什么（规则 4，六个开关，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_PP_SECONDARY_OLD`：带 `CreateLocationOffset`（`CreateLocation = 14`，遭遇战中为最后中队三级）的 `OCLSpecialPower` 在「目标 + 3000 × 指向己方最近建造场（无则技能书）的三维单位向量」处造出并落到最近可走 20 格（`7C8BB0 -> 709D90 -> 6940E0`），航程从 1500 变为 3000（到点晚约 112 帧），同步支持 `SageBinaryBinder` 纯字段直绑与 INI 对拍。
+  2. `GGC_RA3_STRAFE_INTER_WORLD_OLD`：二级、三级多队之间的 `InterOffset` 按世界轴平移（不随航向旋转），造出点与进场点同时加上，飞机初始高度取造出点地面 + `Height`（`7AF526-7AF567 / 7AF700-7AF716`）。
+  3. `GGC_RA3_STRAFE_CLAIM_OLD`：每架飞机的进场点走 `Pathfinder::ra3AirGoalSpread` 通用飞机停点挑选并认领至死（`740DF0 -> 6114D0 -> 691690`），其他飞机已认领的格子会将其推开。
+  4. `GGC_RA3_WRECK_REDRAW_OLD`：残骸起爆再次进入 `ShipSlowDeath` 时重取两个翻滚转速并补抽两次符号签（`792F40 / 7D1DE0`）。
+  5. `GGC_RA3_WRECK_FALL_OLD`：经 OCL `INHERIT_VELOCITY` 造出的残骸（基洛夫 `_Dying`）每帧按 `MoveToGround` 公式加速下落（`Acceleration 0.1`、封顶 `2.5`、水平每帧衰减 `5%`，`777400 -> 7BB7D0 + 7D3BE0`），落至离地 12 以内触发起爆；同步支持 `SageBinaryBinder` 直绑。`SlowDeathBehavior` 存档版本在规则 4 新做法下升为 4。
+  6. `GGC_RA3_SHOCK_ARC_SELF_OLD`：自飞单位（最后中队神风机）撞击单位起爆时，冲击弧顶点取飞机自身位置、以机头为轴（`7BEF50`），与撞地一致。
+- 文件：11 个源码文件 + 14 个场景/文档文件；没有新的内存池类。
+- 场景：新增 `precision_flat`、`strafe_secondary`、`strafe_secondary_noyard`、`strafe_inter_l2`、`strafe_inter_l3`、`wreck_fall`；库内 `strafe_squad`、`strafe_chooser`、`strafe_fire_frame`、`strafe_noidle`、`strafe_overflow`、`powers5` 按 `GGC_RA3_PP_SECONDARY_OLD`（及海湾落水坦克 `GGC_RA3_LANDING_SURFACE_KILL_OLD`）单开关拆行，`kirov_wreck` 按 `GGC_RA3_WRECK_FALL_OLD` 拆行，`d` / `o` 全部 26 趟 0 失败，直绑与 INI 导入 CRC 完全一致。
+
 ### 红警 3 · 鬼王冲撞和桥段（E269 RAM_BRIDGE，施工次序 5；R52A-1 / -4 / -5 / -7 / -8 / -9 / -10、R52TC-4）：冲撞移到目标物体并每帧自测接触对、第 4 次接触弹开、撞车不掀旁边步兵、炮弹打桥段直接算命中
 
 - 做了什么（规则 4，五个开关，不设 = 新做法，设 1 = 原样）：

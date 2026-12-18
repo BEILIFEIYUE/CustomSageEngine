@@ -2489,6 +2489,22 @@ Bool RA3StrafeAreaUpdate::ra3SquadOn()
 }
 
 //-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6: R52-26 = R52B-2 / -3 / -4) see the header; each under STRAFE_SQUAD's new way
+Bool RA3StrafeAreaUpdate::s_ra3SecondaryMade = FALSE;
+
+Bool RA3StrafeAreaUpdate::ra3SquadWorldOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_INTER_WORLD_OLD");
+	return ra3SquadOn() && !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3StrafeAreaUpdate::ra3SquadClaimOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CLAIM_OLD");
+	return ra3SquadOn() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) STRAFE_FIRE_FRAME, under STRAFE_DIVE: t50e FS (r50_trace_result-cont
 	9, E3): C the plane asks its chooser, C+1 it enters state 2, C+2 790D80 fires (via 79BDE0, before the plane's state update), 10 / 10,
 	also when its state 2 was over at C+1 (1673, 1675); ours (E246 D1 6, E3): fired in state 2's first update (C+1), 10 / 10) a game of

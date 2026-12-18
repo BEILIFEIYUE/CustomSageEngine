@@ -28,16 +28,30 @@ every 1: report a1 a2 a3
 # the planes go one by one (new: the dives fired 105 / 107 / 109 / 110 / 116, gone 134 / 135 / 137 / 139 / 141, e259ak2 d) or near
 # together (=1: all fired at 100, gone 125 .. 128)
 130: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft = 5
-130: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft < 5
-140: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft > 0
-141: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect objects JapanFinalSquadronAircraft = 0
-250: expect objects JapanFinalSquadronAircraft = 0
-250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 371.10
-250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 371.30
-250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a2 health = 380   # (e259ak1 d: one dive at a2; =1 two)
-250: ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a3 health = 380
-250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 372.40
-250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 372.60
-250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a2 health = 280
-250: ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a3 health = 380
-260: quit
+130: ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft < 5
+140: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
+141: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+242: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 5
+252: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
+253: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+255: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect a2 health = 380
+255: ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect a3 health = 380
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 371.10
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 371.30
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 health = 380   # (e259ak1 d: one dive at a2; =1 two)
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 health = 380
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 gone
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 gone
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 372.40
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 372.60
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 health = 280
+250: ifr4old GGC_RA3_PP_SECONDARY_OLD ifr4old GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 health = 380
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health > 371.10
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD expect a1 health < 371.30
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 health = 380
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4old GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 health = 380
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a2 gone
+370: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_SQUAD_OLD ifr4new GGC_RA3_LANDING_SURFACE_KILL_OLD expect a3 gone
+375: quit

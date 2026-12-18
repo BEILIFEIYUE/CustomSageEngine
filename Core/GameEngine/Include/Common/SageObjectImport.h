@@ -1527,6 +1527,9 @@ struct BinarySpecialPowerModuleSpec
 	std::string referenceObject;
 	bool adjustPositionToPassable = false;
 	std::string ra3DestinationOCL;
+	bool hasRA3CreateLocationOffset = false;
+	float ra3CreateLocationOffset = 0.0f;
+	std::string ra3NearestSecondary;
 };
 
 // Stage 2E: Pure-field binary descriptors for all remaining long-tail Behavior families
@@ -1737,6 +1740,12 @@ struct BinarySlowDeathAndStructSpec
 	float ra3ShipSeconds = -1.0f;
 	bool hasRA3WreckDetonate = false;
 	float ra3WreckDetonate = -1.0f;
+	bool hasRA3WreckFallAccel = false;
+	float ra3WreckFallAccel = -1.0f;
+	bool hasRA3WreckFallTerminal = false;
+	float ra3WreckFallTerminal = -1.0f;
+	bool hasRA3WreckFallDamping = false;
+	float ra3WreckFallDamping = -1.0f;
 	bool hasRA3SinkDelayR4 = false;
 	uint32_t ra3SinkDelayR4Ms = 0;
 	bool hasRA3DestructionDelayR4 = false;
@@ -2522,6 +2531,9 @@ struct BinaryCC3ModuleSpec
 	std::string referenceObject;
 	bool adjustPositionToPassable = false;
 	std::string ra3DestinationOCL;
+	bool hasRA3CreateLocationOffset = false;
+	float ra3CreateLocationOffset = 0.0f;
+	std::string ra3NearestSecondary;
 
 	// CC3DispatchSpecialPower
 	struct DispatchPowerSpec

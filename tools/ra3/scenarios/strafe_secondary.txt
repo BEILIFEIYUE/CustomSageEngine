@@ -1,0 +1,47 @@
+# strafe_secondary (rules 4, E270 12-16, the fifth cycle's no. 6 PP_SECONDARY; diag/e270/dl/s_e270.py; R52-26 = R52B-3, r52_result_B 1-1:
+# 7C8BB0 case 14 -> 709D90 -> 6940E0, E2 + E1; t51e fs-1 / fs-2's ten planes, E3): the Final Squadron's planes are made at the target +
+# 3000 x the unit vector to the player's nearest JapanConstructionYard (so beyond the yard, seen from the target), on the nearest cell
+# of 20 to be walked (20 X + 2; off the grid: as it is), not 1500 behind the target along the way; they then fly 3000, not 1500.
+# The setting strafe_squad's (rank 1 at three tanks and two infantrymen, the click at start + (620, 330)); the yard at start. By the
+# rule: the start = the click - 3000 x (620, 330) / 702.35 = start + (-2028.3, -1079.6) (off the grid there: not snapped; the
+# calibration's [ra3power] line says). The leader is made there, 3000 from the click (the others at the start - R(t) o, within 85).
+#  new: the leader 3000 from the click at 21; the five come in the order of strafe_squad (k0, k2, k1 / k4, k3), about 112 frames later
+#       than strafe_squad's (1500 / 13.333);  =1 (GGC_RA3_PP_SECONDARY_OLD, the HEAD's): 1500 from the click, strafe_squad's frames.
+# The process (rule 11-3): GGC_RA3_CMD_LOG=1 [ra3power] "offset start: target .. secondary <the yard> .. raw .. -> .." (d; none in o);
+# GGC_RA3_STRAFE_LOG=1 [ra3strafe] "squad step" (each plane's start) and "preattack" (its C): diag/e259/tools/chksquad.py's checks
+# with the start of that line. The frames below marked PLACEHOLDER are the calibration's to fill (e270sk1).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+0: find cy JapanConstructionYard near start 0 0
+1: rankpoints 1440
+2: protocol PlayerTech_Japan_AdvancedMissilePacks
+3: protocol PlayerTech_Japan_FinalSquadron_Rank1
+10: spawn a1 enemy AlliedAntiVehicleVehicleTech1 near start 600 300 facing 180
+10: spawn a2 enemy AlliedAntiVehicleVehicleTech1 near start 650 300 facing 180
+10: spawn a3 enemy AlliedAntiVehicleVehicleTech1 near start 600 360 facing 180
+10: spawn i1 enemy AlliedAntiInfantryInfantry near start 640 360 facing 180
+10: spawn i2 enemy AlliedAntiInfantryInfantry near start 610 320 facing 180
+10: everyone stance HOLD_FIRE
+19: expect cy alive
+20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
+21: expect objects JapanFinalSquadronAircraft = 5
+21: find f1 JapanFinalSquadronAircraft near start 0 0
+21: ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 > 2990
+21: ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 < 3010
+21: ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 > 1490
+21: ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 < 1510
+21: ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 height > 95
+21: ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 height > 230
+every 1: within 200 260 report a1 a2 a3
+# =1: strafe_squad's (all five still there at 130, none at 141)
+130: expect objects JapanFinalSquadronAircraft = 5
+141: ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+# new: PLACEHOLDER frames (strafe_squad's 130 / 140 / 141 + about 112: the calibration's)
+242: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 5
+252: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
+253: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+370: expect objects JapanFinalSquadronAircraft = 0
+370: expect a1 health < 380
+375: quit

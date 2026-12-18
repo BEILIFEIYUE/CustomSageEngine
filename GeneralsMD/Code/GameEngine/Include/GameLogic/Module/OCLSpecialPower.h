@@ -32,6 +32,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "Common/Science.h"
+#include "GameLogic/WeaponEffect.h"	// OpenCNC (rules 4, E270 12-16, PP_SECONDARY) the nearest secondary object's filter
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class ObjectCreationList;
@@ -71,6 +72,12 @@ public:
 	const ObjectCreationList*	m_defaultOCL;
 	const ObjectCreationList*	m_ra3DestinationOCL;	///< OpenCNC (Red Alert 3, R6.7): made at the target too (DestinationOCL: a beacon)
 	OCLCreateLocType					m_createLoc;
+	/// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 PP_SECONDARY: R52-26 = R52B-3; the data: PlayerSpellBook.xml's three
+	/// ModuleTag_FinalSquadronL1..3, CreateLocation CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET,
+	/// CreateLocationOffset 3000, NearestSecondaryObjectFilter SAME_PLAYER JapanConstructionYard, E2) RA3CreateLocationOffset (0: not
+	/// that CreateLocation) and RA3NearestSecondary (the filter). Read only under rules 4 (OCLSpecialPower::ra3OffsetStart)
+	Real m_ra3CreateOffset = 0.0f;
+	WeaponObjectFilter m_ra3NearestSecondary;
 	Bool											m_isOCLAdjustPositionToPassable; ///< Adjust target to nearest Passable cell
 
 	//We need to know what the final product is going to be for script placement calculations
@@ -111,4 +118,10 @@ protected:
 	const ObjectCreationList* findOCL() const;
 	/// OpenCNC (rules 4, E133 12-01; 6940E0: r44_result_A-cont 8.5) a place put on the original's 20-unit pathfinding cell (+2)
 	static void ra3SnapToPathCell( Coord3D *p );
+	/// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 PP_SECONDARY: R52-26 = R52B-3; 7C8BB0 case 14 -> 709D90 -> 6940E0, E2 + E1;
+	/// t51e fs-1 / fs-2, E3) a Red Alert 3 game of rules 4 with GGC_RA3_PP_SECONDARY_OLD not 1
+	static Bool ra3SecondaryOn();
+	/// (E270, PP_SECONDARY) where its OCL's objects are made for the target: FALSE: no CreateLocationOffset, the switch 1, or the target
+	/// on the secondary object (nothing done: at the target, as before)
+	Bool ra3OffsetStart( const Coord3D &target, Coord3D *start ) const;
 };
