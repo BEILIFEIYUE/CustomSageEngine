@@ -1373,6 +1373,8 @@ int gLaunch(lua_State *L)
 	lua_setfield(L, -2, "map");
 	lua_pushboolean(L, g && g->m_headless);
 	lua_setfield(L, -2, "headless");
+	if (g && g->m_ra3UI.isNotEmpty())
+		setString(L, "ui", g->m_ra3UI.str());
 	// (E263 12-14) for the scripts: Esc as before (hud/pausemenu.lua), the mode changes logged and the in-game interface
 	// hidden when a load follows a game (main.lua)
 	{
@@ -2483,6 +2485,43 @@ int gLoadInfo(lua_State *L)
 	// color, progress (0..100), human, observer, local }, ... } } (the occupied slots); nil when there is none
 	if (!TheGameInfo)
 	{
+		if (RA3CampaignData5::isMissionActive())
+		{
+			const RA3CampaignData5::ActiveCampaignMission &cm = RA3CampaignData5::activeMission();
+			lua_createtable(L, 0, 10);
+			setBool(L, "campaign", true);
+			setBool(L, "network", false);
+			setString(L, "faction", cm.faction.c_str());
+			setInteger(L, "mission", cm.mission);
+			setString(L, "difficulty", cm.difficulty.c_str());
+			setString(L, "mapFile", cm.mapName.c_str());
+			if (!cm.displayName.empty())
+				setString(L, "map", cm.displayName.c_str());
+			else
+				setString(L, "map", cm.mapName.c_str());
+			if (!cm.commanderPortrait.empty())
+				setString(L, "commander", cm.commanderPortrait.c_str());
+			lua_createtable(L, 1, 0);
+			lua_createtable(L, 0, 9);
+			setInteger(L, "slot", 1);
+			setString(L, "name", "Commander");
+			setInteger(L, "team", 1);
+			const std::string facKey = "INI:Faction" + cm.faction;
+			Bool exists = FALSE;
+			const UnicodeString facLabel = TheGameText ? TheGameText->fetch(facKey.c_str(), &exists) : UnicodeString();
+			if (exists)
+				setUtf8(L, "faction", facLabel);
+			else
+				setString(L, "faction", cm.faction.c_str());
+			setString(L, "side", cm.faction.c_str());
+			setInteger(L, "progress", TheGameLogic ? TheGameLogic->getLoadProgress(0) : 0);
+			setBool(L, "human", true);
+			setBool(L, "observer", false);
+			setBool(L, "local", true);
+			lua_rawseti(L, -2, 1);
+			lua_setfield(L, -2, "players");
+			return 1;
+		}
 		if (RA3Tutorial::isActive())
 		{
 			const RA3Tutorial::State &st = RA3Tutorial::state();
@@ -2813,6 +2852,10 @@ int gEngagingContent(lua_State *L)
 	else if (TheGameInfo && TheGameInfo->getMap().isNotEmpty())
 	{
 		requested = TheGameInfo->getMap().str();
+	}
+	else if (RA3CampaignData5::isMissionActive())
+	{
+		requested = RA3CampaignData5::activeMission().mapName;
 	}
 	else if (RA3Tutorial::isActive())
 	{
@@ -3599,11 +3642,12 @@ int gGround(lua_State *L)
 	return 2;
 }
 
-/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0, E1)
+/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0 -> 4F6940 -> 4E7590, E1 + E2)
 /// game.canUnpack(unit, building, x, y, degrees) -> true, or nil and why: whether the unit's Unpack / AssembleStructure ability
 /// would put that building down there, turned so (RA3SpecialAbilityUpdate::unpackCode: the build assistant, the unit the
-/// builder). As the original's interface: where the unit's player does not see now (fogged or shrouded) everything but the
-/// shroud's code (LBC_SHROUD) counts as fine (STAND-IN: the original's code 9, meaning E0, not asked)
+/// builder). Where the unit's player does not see now (A94B00: shroud != CLEAR -> code != 5 && code != 9, where 4E7590 code 5 is
+/// slope LBC_NOT_FLAT_ENOUGH and code 9 is black shroud CELLSHROUD_SHROUDED / out of ground control), explored fog hides hidden
+/// blockers while black shroud, steep terrain, and off-map extent still fail (GGC_RA3_UI_PLACE_QUEUE_R3_OLD=1: as before)
 int gCanUnpack(lua_State *L)
 {
 	Object *unit = objectArg(L, 1);
@@ -3618,8 +3662,27 @@ int gCanUnpack(lua_State *L)
 	if (code < 0)
 		return fail(L, "it puts no such building down");
 	const Player *p = unit->getControllingPlayer();
-	const Bool seen = !p || !ThePartitionManager || ThePartitionManager->getShroudStatusForPlayer(p->getPlayerIndex(), &at) == CELLSHROUD_CLEAR;
-	if (code == LBC_OK || (!seen && code != LBC_SHROUD))
+	const CellShroudStatus shroud = (p && ThePartitionManager)
+		? ThePartitionManager->getShroudStatusForPlayer(p->getPlayerIndex(), &at)
+		: CELLSHROUD_CLEAR;
+	const Bool seen = (shroud == CELLSHROUD_CLEAR);
+	const char *uiR3Env = GGC_LOGIC_ENV("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+	const bool uiR3On = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(uiR3Env && uiR3Env[0] == '1');
+	bool ok = false;
+	if (uiR3On)
+	{
+		Region3D mapExtent;
+		const bool inMap = !TheTerrainLogic || (TheTerrainLogic->getMaximumPathfindExtent(&mapExtent), mapExtent.containsWithin(at.asCoord2D()));
+		if (seen)
+			ok = (code == LBC_OK);
+		else
+			ok = inMap && shroud != CELLSHROUD_SHROUDED && code != LBC_SHROUD && code != LBC_NOT_FLAT_ENOUGH;
+	}
+	else
+	{
+		ok = (code == LBC_OK || (!seen && code != LBC_SHROUD));
+	}
+	if (ok)
 	{
 		lua_pushboolean(L, 1);
 		return 1;
@@ -6443,6 +6506,52 @@ int gDeleteCampaignSave(lua_State *L)
 	return 1;
 }
 
+int gStartCampaignMission(lua_State *L)
+{
+	const char *fac = luaL_optstring(L, 1, "Soviet");
+	const int mis = static_cast<int>(luaL_optinteger(L, 2, 1));
+	const char *diff = luaL_optstring(L, 3, "medium");
+	AsciiString why;
+	if (!RA3CampaignData5::startMission(fac, mis, diff, why))
+		return fail(L, why.str());
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gRestartCampaignMission(lua_State *L)
+{
+	AsciiString why;
+	if (!RA3CampaignData5::restartMission(why))
+		return fail(L, why.str());
+	lua_pushboolean(L, 1);
+	return 1;
+}
+
+int gClearCampaignReturn(lua_State *L)
+{
+	RA3CampaignData5::clearReturnToMenu();
+	return 0;
+}
+
+int gCampaignMission(lua_State *L)
+{
+	const RA3CampaignData5::ActiveCampaignMission &cm = RA3CampaignData5::activeMission();
+	lua_createtable(L, 0, 12);
+	setBool(L, "active", cm.active);
+	setBool(L, "wasCampaign", cm.wasCampaign);
+	setBool(L, "lastWon", cm.lastWon);
+	setString(L, "faction", cm.faction.c_str());
+	setInteger(L, "mission", cm.mission);
+	setInteger(L, "missionCount", cm.missionCount);
+	setString(L, "difficulty", cm.difficulty.c_str());
+	setString(L, "mapName", cm.mapName.c_str());
+	setString(L, "displayNameKey", cm.displayNameKey.c_str());
+	setString(L, "displayName", cm.displayName.c_str());
+	setString(L, "commanderPortrait", cm.commanderPortrait.c_str());
+	setString(L, "commanderPersonality", cm.commanderPersonality.c_str());
+	return 1;
+}
+
 void pushScenarioPostGame(lua_State *L, const RA3Profile::ScenarioPostGameResult &pg)
 {
 	lua_createtable(L, 0, 21);
@@ -6989,6 +7098,10 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"campaignSaves", gCampaignSaves},
 	{"saveCampaignSlot", gSaveCampaignSlot},
 	{"deleteCampaignSave", gDeleteCampaignSave},
+	{"startCampaignMission", gStartCampaignMission},
+	{"restartCampaignMission", gRestartCampaignMission},
+	{"campaignMission", gCampaignMission},
+	{"clearCampaignReturn", gClearCampaignReturn},
 	{"scenarioCatalog", gScenarioCatalog},
 	{"scenarioState", gScenarioState},
 	{"selectScenario", gSelectScenario},
@@ -7197,6 +7310,12 @@ bool cornerOn()
 	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_CORNER_OLD"));
 }
 
+static bool uiPlaceQueueR3On()
+{
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game()
+	       && !switchSet(GGC_LOGIC_ENV("GGC_RA3_UI_PLACE_QUEUE_R3_OLD"));
+}
+
 void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> &out)
 {
 	out.clear();
@@ -7223,10 +7342,26 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 		Matrix3D::Transform_Vector(*node->getTransformMatrix(), in, &v);
 		Coord3D pos;
 		pos.set(v.X, v.Y, v.Z);
-		// AllowShrouded or seen (6FBA90 = 1; STAND-IN: our shroud status CLEAR), and no object its PlacementRestriction takes
-		// near (71BC40)
-		if (!d->m_ra3PlacementAllowShrouded && node->getShroudedStatus(player->getPlayerIndex()) != OBJECTSHROUD_CLEAR)
-			continue;
+		// AllowShrouded or seen (6FBA90 = 1: KindOf bit 54 ALWAYS_VISIBLE or non-human / shroud-off returns 1 immediately;
+		// else PartitionData shroud slot == OBJECTSHROUD_CLEAR), and no object its PlacementRestriction takes near (71BC40)
+		if (!d->m_ra3PlacementAllowShrouded)
+		{
+			bool nodeSeen = false;
+			if (uiPlaceQueueR3On())
+			{
+				static const Int s_alwaysVisBit = ThingTemplate::ra3KindOfBit("ALWAYS_VISIBLE");
+				const ThingTemplate *nt = node->getTemplate();
+				const bool alwaysVis = nt && nt->hasRA3KindOf() && s_alwaysVisBit >= 0 && nt->hasRA3KindOfBit(s_alwaysVisBit);
+				const bool playerUsesShroud = player->getPlayerType() == PLAYER_HUMAN && (!TheGlobalData || TheGlobalData->m_shroudOn);
+				nodeSeen = alwaysVis || !playerUsesShroud || node->getShroudedStatus(player->getPlayerIndex()) == OBJECTSHROUD_CLEAR;
+			}
+			else
+			{
+				nodeSeen = (node->getShroudedStatus(player->getPlayerIndex()) == OBJECTSHROUD_CLEAR);
+			}
+			if (!nodeSeen)
+				continue;
+		}
 		if (restricted(d->m_ra3PlacementRestriction, player, pos))
 			continue;
 		Hint h;
@@ -7267,16 +7402,8 @@ float snapAngle(float a)
 	return a;
 }
 
-void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
+static void snapCornerRadii(float a, float b, Coord3D &pos, float angle)
 {
-	// 4E0720 (E2 capstone): A, B the template's major and minor radius (a box; else the major for both), scale 1 (its +0x90:
-	// STAND-IN); its corner at (A, B) turned by the angle; 4DC9E0: that corner on the grid, each axis to (int)(q / 30 + 0.5) x 30
-	// (truncated), back; the building moved as its corner was. The grid as RA3BuildGrid's (RA3Construction.cpp: turned 45
-	// degrees, the map's playable height times sin 45 along its x; IDA round 12)
-	if (!t)
-		return;
-	const GeometryInfo &g = t->getTemplateGeometryInfo();
-	const float a = g.getMajorRadius(), b = g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : a;
 	const float c = cosf(angle), s = sinf(angle);
 	const float ox = c * a - s * b, oy = s * a + c * b;
 	const float x = pos.x + ox, y = pos.y + oy;
@@ -7287,6 +7414,26 @@ void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
 	const float u = qx - tx;
 	pos.x = h * (u + qy) - ox;
 	pos.y = h * (qy - u) - oy;
+}
+
+void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
+{
+	// 4E0720 (E1 + E2): A, B the template's major and minor radius (a box; else the major for both) multiplied by
+	// ThingTemplate +0x90 (+144) AssetScale (GGC_RA3_UI_PLACE_QUEUE_R3_OLD=1: scale 1, as before); its corner at (A, B)
+	// turned by the angle; 4DC9E0: that corner on the grid, each axis to (int)(q / 30 + 0.5) x 30 (truncated), back.
+	if (!t)
+		return;
+	const GeometryInfo &g = t->getTemplateGeometryInfo();
+	const float scale = uiPlaceQueueR3On() ? t->getAssetScale() : 1.0f;
+	const float a = g.getMajorRadius() * scale;
+	const float b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
+	snapCornerRadii(a, b, pos, angle);
+}
+
+void snapCornerWithScaleForTest(float majorR, float minorR, float assetScale, Coord3D &pos, float angle)
+{
+	const float scale = uiPlaceQueueR3On() ? assetScale : 1.0f;
+	snapCornerRadii(majorR * scale, minorR * scale, pos, angle);
 }
 
 bool snapToHint(const ThingTemplate *placed, const std::vector<Hint> &hints, Coord3D &pos, float &angle)

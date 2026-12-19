@@ -1997,19 +1997,36 @@ static Bool ra3SmoothOverlapOn()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (E194 12-07, PT7-1) the wheels' and the treads' ground pitch / roll (526BD0 = FOUR_WHEELS / TREADS): a Red Alert 3 locomotor
-	with UseTerrainSmoothing (the import's RA3UseTerrainSmoothing) under rules 4 takes ra3TerrainSmoothPose's (when it does not fall
-	back); the rest as before (the centre's normal x pi/2: Zero Hour's small-angle form, STAND-IN for 525AA0's asin). The client only
-	(the pose is drawn; no logic reads it: 0 CRC). GGC_RA3_WATER_WHEELS_OLD=1 (read once): as before. GGC_RA3_WHEELS_LOG=<template
-	names, a comma between> (a test aid, reads only, both ways): a [wheels] line each pose (the logic frame, id, position, the centre's ground angles,
-	the corners' angles, the body's pitch / roll before this step, the corners' heights, w = over the water) */
+static Bool ra3DrawSmoothDecalR3On()
+{
+	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Real Drawable::ra3CenterSmoothAngleForTest( Real dot )
+{
+	if (ra3DrawSmoothDecalR3On())
+	{
+		const Real clamped = dot > 1.0f ? 1.0f : (dot < -1.0f ? -1.0f : dot);
+		return asinf( clamped );
+	}
+	return dot * (PI / 2.0f);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (E194 12-07, PT7-1; Route 3 R3-3 0x525AA0 LABEL_17) the wheels' and the treads' ground pitch / roll (526BD0 =
+	FOUR_WHEELS / TREADS): a Red Alert 3 locomotor with UseTerrainSmoothing under rules 4 takes ra3TerrainSmoothPose's 4-corner
+	pose when valid, and on !UseTerrainSmoothing or corner height fallback takes 0x525AA0 LABEL_17's asinf(n . dir) / asinf(n . perp)
+	from the centre layer normal (GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD=1: Zero Hour's dot * pi/2, as before). Client only (0 CRC). */
 static void ra3TerrainSmoothGround( const Object *obj, const Locomotor *locomotor, const Coord3D *pos, const Coord3D *dir,
 	Real &groundPitch, Real &groundRoll, Real bodyPitch, Real bodyRoll, const char *kind )
 {
 	static const Bool s_old = getenv("GGC_RA3_WATER_WHEELS_OLD") != nullptr && getenv("GGC_RA3_WATER_WHEELS_OLD")[0] == '1';
 	static const char *s_log = getenv("GGC_RA3_WHEELS_LOG");
 	const Bool smoothing = locomotor->getLocomotorTemplate()->getRA3UseTerrainSmoothing();
-	const Bool on = smoothing && !s_old && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	const Bool rules4On = !s_old && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	const Bool on = smoothing && rules4On;
+	const Bool centerAsinOn = rules4On && ra3DrawSmoothDecalR3On();
 	Bool logIt = FALSE;
 	if (s_log != nullptr)	// (a comma-separated list of template names)
 	{
@@ -2022,7 +2039,7 @@ static void ra3TerrainSmoothGround( const Object *obj, const Locomotor *locomoto
 			p = e ? e + 1 : p + n;
 		}
 	}
-	if (!on && !logIt)
+	if (!on && !centerAsinOn && !logIt)
 		return;
 	Real pitch = groundPitch, roll = groundRoll, h[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	Bool water[4] = { FALSE, FALSE, FALSE, FALSE };
@@ -2036,6 +2053,18 @@ static void ra3TerrainSmoothGround( const Object *obj, const Locomotor *locomoto
 	{
 		groundPitch = pitch;
 		groundRoll = roll;
+	}
+	else if (centerAsinOn)
+	{
+		// IDA 0x525AA0 LABEL_17: centre layer normal -> pitch = asin(nx*dir.x + ny*dir.y), roll = asin(ny*dir.x - nx*dir.y)
+		Coord3D n = { 0.0f, 0.0f, 1.0f };
+		TheTerrainLogic->getLayerHeight( pos->x, pos->y, obj->getLayer(), &n );
+		Real sp = n.x * dir->x + n.y * dir->y;
+		Real sr = n.y * dir->x - n.x * dir->y;
+		sp = sp > 1.0f ? 1.0f : (sp < -1.0f ? -1.0f : sp);
+		sr = sr > 1.0f ? 1.0f : (sr < -1.0f ? -1.0f : sr);
+		groundPitch = asinf( sp );
+		groundRoll = asinf( sr );
 	}
 }
 

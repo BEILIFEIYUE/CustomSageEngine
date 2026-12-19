@@ -5778,6 +5778,12 @@ static bool stateDecalOn()
 	static const bool old = getenv("GGC_RA3_STATE_DECAL_OLD") && getenv("GGC_RA3_STATE_DECAL_OLD")[0] == '1';
 	return !old;
 }
+
+static bool drawSmoothDecalR3On()
+{
+	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
 /// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) GGC_RA3_AIM_CURSOR_WATER_OLD=1: the radius cursor on the ground under
 /// the sea, as before
 static bool aimCursorWaterOn()
@@ -5832,7 +5838,11 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				rgb[2] = (house & 0xFF) / 255.0f;
 			}
 			float curDecalOpacity = ms->decalOpacity;
-			if (ms->decalType == 4 || ms->decalType == 5)
+			// Play ShadowInfo OpacityStart -> OpacityPeak -> OpacityEnd envelope on decalType 1..5 whenever FadeIn/FadeOut is configured
+			// under GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD (unset); =1: decalType 4/5 only, as before (0 CRC).
+			const bool playFadeEnvelope = (ms->decalType == 4 || ms->decalType == 5)
+				|| (drawSmoothDecalR3On() && (ms->decalFadeIn > 0.0f || ms->decalFadeOut > 0.0f));
+			if (playFadeEnvelope)
 			{
 				static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
 				float ageSec = 0.0f;

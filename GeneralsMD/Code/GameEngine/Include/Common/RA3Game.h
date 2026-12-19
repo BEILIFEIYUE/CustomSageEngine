@@ -153,6 +153,7 @@ bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, i
 /// (R8) the difficulty and personality the front end chose for a slot's AI ("": none)
 const char *skirmishAIDifficulty(int slot);
 const char *skirmishAIPersonality(int slot);
+void setSkirmishAIPersonalityForTest(int slot, const char *personality);
 /// GameLogic::startNewGame, before the map is read: in Red Alert 3 mode the map's own assets
 /// (streams) are loaded
 void loadMapAssets(const AsciiString &mapName);

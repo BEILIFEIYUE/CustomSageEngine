@@ -129,6 +129,8 @@ void setHasRA3ScriptsForTest(Bool on);
 Int getCounterValue(const char *counterName);
 Bool evaluateConditionForTest(Condition *c);
 void executeActionForTest(ScriptAction *a);
+void setSidePersonalityForTest(const char *playerName, const char *personality);
+Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard);
 
 /// Audit summary of loaded scripts (sides, groups, scripts, conditions, actions, libraries, triggers, cameras)
 void reportLoadedScripts();

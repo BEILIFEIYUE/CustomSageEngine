@@ -318,6 +318,7 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 float snapAngle(float a);
 /// 544E40 (4E0720): the place moved so that the footprint's (+major, +minor) corner, turned by angle, is on the grid
 void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle);
+void snapCornerWithScaleForTest(float majorR, float minorR, float assetScale, Coord3D &pos, float angle);
 /// A867A0: the first hint within the building's SnappingDistance (3D): its place and angle; false: none
 bool snapToHint(const ThingTemplate *placed, const std::vector<Hint> &hints, Coord3D &pos, float &angle);
 /// B126E0, what game.snap does with a cursor's point (x, y; z made here: the ground, or the sea over it): the grid, then the

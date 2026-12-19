@@ -262,8 +262,10 @@ local controller = {}
 
 function controller.onShow(screen)
   local tut = game.tutorial and game.tutorial() or nil
-  local inTutorial = tut ~= nil and tut.active == true
-  s = { screen = screen, buttons = {}, inTutorial = inTutorial, objectives = {}, objectiveLines = {}, selectedObjective = 0 }
+  local cm = game.campaignMission and game.campaignMission() or nil
+  local inCampaign = cm ~= nil and cm.active == true
+  local inTutorial = (tut ~= nil and tut.active == true) or inCampaign
+  s = { screen = screen, buttons = {}, inTutorial = inTutorial, inCampaign = inCampaign, objectives = {}, objectiveLines = {}, selectedObjective = 0 }
   -- Uprising splits the top/bottom red bars and $APT:InGamePause title into igm_pausemenushared
   local bg = screen:child("backgroundMC")
   if bg and bg.loadMovie then
@@ -291,7 +293,9 @@ function controller.onShow(screen)
     { "settingsButton", "GUI:TacticalPauseDialogOptionsButton" },
     inTutorial and { "loadButton", "GUI:TacticalPauseDialogRestartButton", function()
       pausemenu.close()
-      if game.restartTutorial then
+      if inCampaign and game.restartCampaignMission then
+        game.restartCampaignMission()
+      elseif game.restartTutorial then
         game.restartTutorial()
       end
     end } or { "loadButton", "GUI:TacticalPauseDialogLoadButton" },

@@ -706,10 +706,17 @@ float clamp01(float v)
 	return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
 }
 
-/// how far the item of a queue type of an object is (5282A0: the queue's current item, else the one put down and unpacking; none:
-/// 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced: one unpacking counts); the
-/// rest: the object's one ProductionUpdate's first entry (STAND-IN: the engine has one queue for all; with two types, the Soviet
-/// naval yard's WATERCRAFT and UPGRADE, the first entry's kind picks its row, the other one idle)
+static bool uiPlaceQueueR3On()
+{
+	const char *v = getenv("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+/// how far the item of a queue type of an object is (5282A0 -> 717A60 -> 70F350: the queue's current item, else the one put
+/// down and unpacking; none: 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced:
+/// one unpacking counts); the rest: under GGC_RA3_UI_PLACE_QUEUE_R3_OLD (unset), the first active entry in ProductionUpdate
+/// matching that queue row (UPGRADE vs unit queue type, so a factory producing a unit and researching an upgrade at once reports
+/// both rows); =1: firstProduction() only, as before.
 float queueProgress(const Object *o, int queue, size_t types)
 {
 	if (queue == 0 || queue == 1)
@@ -725,7 +732,38 @@ float queueProgress(const Object *o, int queue, size_t types)
 			return 0.0f;
 		}
 	ProductionUpdateInterface *pu = const_cast<Object *>(o)->getProductionUpdateInterface();
-	const ProductionEntry *e = pu ? pu->firstProduction() : nullptr;
+	if (!pu)
+		return 0.0f;
+	if (uiPlaceQueueR3On())
+	{
+		const char *wantQName = RA3UIData::queueTypeName(queue);
+		auto matchesRow = [&](const ProductionEntry *e) -> bool
+		{
+			if (types > 1)
+			{
+				if (queue == 5)
+					return e->getProductionType() == PRODUCTION_UPGRADE;
+				if (e->getProductionType() != PRODUCTION_UNIT)
+					return false;
+				const ThingTemplate *ut = e->getProductionObject();
+				return !wantQName || !ut || ut->getRA3QueueType().isEmpty()
+				       || strcmp(ut->getRA3QueueType().str(), wantQName) == 0;
+			}
+			return true;
+		};
+		const ProductionEntry *fallbackHeld = nullptr;
+		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction(e))
+		{
+			if (!matchesRow(e))
+				continue;
+			if (!e->isRA3OnHold())
+				return wholePercent(e->getPercentComplete() * 0.01f);
+			if (!fallbackHeld)
+				fallbackHeld = e;
+		}
+		return fallbackHeld ? wholePercent(fallbackHeld->getPercentComplete() * 0.01f) : 0.0f;
+	}
+	const ProductionEntry *e = pu->firstProduction();
 	if (!e)
 		return 0.0f;
 	if (types > 1 && (e->getProductionType() == PRODUCTION_UPGRADE) != (queue == 5))

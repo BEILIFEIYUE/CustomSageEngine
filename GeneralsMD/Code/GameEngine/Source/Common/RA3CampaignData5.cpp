@@ -27,10 +27,16 @@
 
 #include "Common/RA3CampaignData5.h"
 
+#include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3Game.h"
+#include "Common/RA3Profile.h"
+#include "Common/RA3Tutorial.h"
+#include "Common/RandomValue.h"
 #include "Common/SageAssetDatabase.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageObjectImport.h"
@@ -43,9 +49,11 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/VictoryConditions.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
@@ -78,6 +86,9 @@ struct CampaignDataCache
 };
 
 CampaignDataCache g_cache;
+ActiveCampaignMission g_activeMission;
+bool g_pendingRestartMission = false;
+bool g_victoryRecorded = false;
 
 const std::vector<IntelDBEntrySpec> kEmptyIntelEntries;
 const std::vector<std::string> kEmptyIntelCategories;
@@ -145,6 +156,16 @@ Bool campaignData5On()
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_DATA_P5_OLD");
+	if (old && old[0] == '1')
+		return FALSE;
+	return TRUE;
+}
+
+Bool campaignMissionR3On()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_MISSION_R3_OLD");
 	if (old && old[0] == '1')
 		return FALSE;
 	return TRUE;
@@ -465,6 +486,263 @@ void clearHotSpotMarkers(bool destroyLiveObjects)
 		}
 	}
 	g_cache.hotSpotMarkers.clear();
+}
+
+namespace
+{
+
+std::string normalizeCampaignSide(const char *s)
+{
+	const std::string low = toLowerAscii(s);
+	if (low == "soviet" || low == "soviets" || low == "factionsoviet")
+		return "Soviet";
+	if (low == "allies" || low == "allied" || low == "factionallies")
+		return "Allies";
+	if (low == "japan" || low == "empire" || low == "factionjapan")
+		return "Japan";
+	if (low == "yuriko" || low == "factionyuriko")
+		return "Yuriko";
+	return s ? std::string(s) : std::string("Soviet");
+}
+
+std::string normalizeCampaignDiff(const char *s, GameDifficulty &outEngineDiff)
+{
+	const std::string low = toLowerAscii(s);
+	if (low == "easy" || low == "0")
+	{
+		outEngineDiff = DIFFICULTY_EASY;
+		return "easy";
+	}
+	if (low == "hard" || low == "brutal" || low == "2" || low == "3")
+	{
+		outEngineDiff = DIFFICULTY_HARD;
+		return "hard";
+	}
+	outEngineDiff = DIFFICULTY_NORMAL;
+	return "medium";
+}
+
+std::string resolveCampaignMapPath(const std::string &rawMap)
+{
+	if (rawMap.empty())
+		return std::string();
+	std::string norm = rawMap;
+	for (size_t i = 0; i < norm.size(); ++i)
+	{
+		if (norm[i] == '/')
+			norm[i] = '\\';
+	}
+	while (!norm.empty() && norm[0] == '\\')
+		norm.erase(norm.begin());
+
+	std::vector<std::string> candidates;
+	if (norm.size() > 4 && _stricmp(norm.c_str() + norm.size() - 4, ".map") == 0)
+	{
+		candidates.push_back(norm);
+	}
+	else
+	{
+		candidates.push_back(norm + ".map");
+		const size_t slash = norm.find_last_of('\\');
+		const std::string stem = (slash != std::string::npos) ? norm.substr(slash + 1) : norm;
+		if (!stem.empty())
+		{
+			candidates.push_back(norm + "\\" + stem + ".map");
+			candidates.push_back("data\\maps\\official\\" + stem + "\\" + stem + ".map");
+		}
+	}
+
+	for (size_t i = 0; i < candidates.size(); ++i)
+	{
+		const std::string &cand = candidates[i];
+		if (!TheFileSystem || TheFileSystem->doesFileExist(cand.c_str()))
+			return cand;
+		const std::string low = toLowerAscii(cand.c_str());
+		if (TheFileSystem->doesFileExist(low.c_str()))
+			return low;
+	}
+	return std::string();
+}
+
+} // namespace
+
+bool startMission(const char *faction, int mission1Based, const char *difficulty, AsciiString &why)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_MISSION_R3_OLD");
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (old && old[0] == '1'))
+	{
+		why = "campaign mission launcher disabled";
+		return false;
+	}
+	if (!TheGameLogic || TheGameLogic->isInGame() || !TheMessageStream || !TheWritableGlobalData)
+	{
+		why = "a game is going on";
+		return false;
+	}
+
+	const std::string wantSide = normalizeCampaignSide(faction);
+	const std::vector<RA3Profile::CampaignFaction> all = RA3Profile::campaigns();
+	const RA3Profile::CampaignFaction *chosenFaction = nullptr;
+	for (size_t i = 0; i < all.size(); ++i)
+	{
+		if (_stricmp(all[i].faction.c_str(), wantSide.c_str()) == 0)
+		{
+			chosenFaction = &all[i];
+			break;
+		}
+	}
+	if (!chosenFaction || chosenFaction->missions.empty())
+	{
+		why.format("no campaign faction %s", wantSide.c_str());
+		return false;
+	}
+	if (mission1Based < 1 || mission1Based > static_cast<int>(chosenFaction->missions.size()))
+	{
+		why.format("no mission %d for %s", mission1Based, wantSide.c_str());
+		return false;
+	}
+
+	const RA3Profile::CampaignMission &cm = chosenFaction->missions[static_cast<size_t>(mission1Based - 1)];
+	const std::string resolved = resolveCampaignMapPath(cm.mapName);
+	if (resolved.empty())
+	{
+		why.format("missing campaign map %s", cm.mapName.c_str());
+		return false;
+	}
+
+	GameDifficulty engineDiff = DIFFICULTY_NORMAL;
+	const std::string diffName = normalizeCampaignDiff(difficulty, engineDiff);
+
+	RA3Tutorial::beginMission(0);
+
+	g_activeMission = ActiveCampaignMission();
+	g_activeMission.active = true;
+	g_activeMission.wasCampaign = false;
+	g_activeMission.lastWon = false;
+	g_activeMission.faction = chosenFaction->faction;
+	g_activeMission.mission = mission1Based;
+	g_activeMission.missionCount = static_cast<int>(chosenFaction->missions.size());
+	g_activeMission.difficulty = diffName;
+	g_activeMission.mapName = resolved;
+	g_activeMission.displayNameKey = cm.displayNameKey;
+	g_activeMission.displayName = cm.displayName;
+	if (!cm.commanders.empty())
+	{
+		g_activeMission.commanderPortrait = cm.commanders[0].portrait;
+		g_activeMission.commanderPersonality = cm.commanders[0].personality;
+	}
+	g_victoryRecorded = false;
+
+	TheWritableGlobalData->m_mapName = resolved.c_str();
+	TheWritableGlobalData->m_shellMapOn = FALSE;
+	TheWritableGlobalData->m_playIntro = FALSE;
+	const UnsignedInt seed = GetTickCount();
+	InitRandom(seed);
+
+	RA3Game::noteStartPending();
+	GameMessage *msg = TheMessageStream->appendMessage(GameMessage::MSG_NEW_GAME);
+	msg->appendIntegerArgument(GAME_SINGLE_PLAYER);
+	msg->appendIntegerArgument(engineDiff);
+	msg->appendIntegerArgument(0);
+	if (!TheGlobalData->m_noFpsLimit)
+		msg->appendIntegerArgument(LOGICFRAMES_PER_SECOND);
+	fprintf(stderr, "[ra3campaign] starting %s mission %d (%s) on %s\n",
+	        g_activeMission.faction.c_str(), mission1Based, diffName.c_str(), resolved.c_str());
+	fflush(stderr);
+	return true;
+}
+
+bool restartMission(AsciiString &why)
+{
+	if (!g_activeMission.active || g_activeMission.mission < 1)
+	{
+		why = "not in a campaign mission";
+		return false;
+	}
+	if (!TheGameLogic || !TheGameLogic->isInGame() || !TheMessageStream)
+	{
+		why = "not in a game";
+		return false;
+	}
+	g_pendingRestartMission = true;
+	RA3Game::noteStartPending(true);
+	TheMessageStream->appendMessage(GameMessage::MSG_CLEAR_GAME_DATA);
+	return true;
+}
+
+void notifyMissionVictory()
+{
+	if (!g_activeMission.active || g_victoryRecorded)
+		return;
+	g_victoryRecorded = true;
+	g_activeMission.lastWon = true;
+	const bool inUiTest = TheGlobalData && !TheGlobalData->m_ra3UI.isEmpty();
+	const int nextMission = (g_activeMission.mission < g_activeMission.missionCount)
+		? (g_activeMission.mission + 1)
+		: g_activeMission.mission;
+	RA3Profile::setCampaignState(
+		g_activeMission.faction.c_str(),
+		nextMission,
+		g_activeMission.difficulty.c_str(),
+		1,
+		false,
+		inUiTest);
+}
+
+void update()
+{
+	if (!g_activeMission.active)
+	{
+		if (g_pendingRestartMission && TheGameLogic && !TheGameLogic->isInGame() && !TheGameLogic->isLoadingMap())
+		{
+			g_pendingRestartMission = false;
+			const std::string fac = g_activeMission.faction;
+			const int mis = g_activeMission.mission;
+			const std::string diff = g_activeMission.difficulty;
+			AsciiString why;
+			startMission(fac.c_str(), mis, diff.c_str(), why);
+		}
+		return;
+	}
+
+	if (!g_victoryRecorded && TheGameLogic && TheGameLogic->isInGame())
+	{
+		const char *sres = RA3Scripts::scriptVictoryResult();
+		if ((sres && strcmp(sres, "victory") == 0) ||
+		    (TheVictoryConditions && TheVictoryConditions->isLocalAlliedVictory()))
+		{
+			notifyMissionVictory();
+		}
+	}
+}
+
+void onGameReset()
+{
+	clearHotSpotMarkers(false);
+	g_cache.unlockedIntelLower.clear();
+	if (g_activeMission.active)
+	{
+		g_activeMission.active = false;
+		if (!g_pendingRestartMission)
+			g_activeMission.wasCampaign = true;
+		g_victoryRecorded = false;
+	}
+}
+
+void clearReturnToMenu()
+{
+	g_activeMission.wasCampaign = false;
+	g_activeMission.lastWon = false;
+}
+
+bool isMissionActive()
+{
+	return g_activeMission.active;
+}
+
+const ActiveCampaignMission &activeMission()
+{
+	return g_activeMission;
 }
 
 } // namespace RA3CampaignData5
