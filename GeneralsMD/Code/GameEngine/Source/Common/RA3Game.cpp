@@ -70,6 +70,8 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/RA3TacticalUIData.h"
+#include "GameClient/RA3VisualSettings6.h"
+#include "GameLogic/ScriptEngine.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
 #include "Common/SageBinaryBinder.h"
@@ -3833,6 +3835,109 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
 		return;
 	}
+	// (Phase 6 Visual Settings & Draw Parity) expect visualp6 <metric> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "visualp6")
+	{
+		Real val = 0.0f;
+		if (w[2] == "breeze_period")
+		{
+			val = TheScriptEngine ? (Real)TheScriptEngine->getBreezeInfo().m_breezePeriod : 0.0f;
+		}
+		else if (w[2] == "breeze_intensity")
+		{
+			val = TheScriptEngine ? (Real)TheScriptEngine->getBreezeInfo().m_intensity : 0.0f;
+		}
+		else if (RA3VisualSettings6::visualSettingsOn())
+		{
+			const RA3VisualSettings6::SummaryStats st = RA3VisualSettings6::summaryStats();
+			if (w[2] == "types")
+				val = (Real)st.loadedAssetTypes;
+			else if (w[2] == "contact_mappings")
+				val = (Real)st.contactMappings;
+			else if (w[2] == "lod_presets")
+				val = (Real)st.lodPresets;
+			else if (w[2] == "graphics_devices")
+				val = (Real)st.graphicsDevices;
+			else if (w[2] == "mesh_instances")
+				val = (Real)st.meshInstanceRules;
+			else if (w[2] == "water_settings")
+				val = (Real)st.waterSettings;
+			else if (w[2] == "autoparticle_groups")
+				val = (Real)st.autoParticleGroups;
+			else if (w[2] == "terrain_light_groups")
+				val = (Real)st.terrainLightGroups;
+			else if (w[2] == "w3d_max_tracks")
+				val = (Real)RA3VisualSettings6::w3dDeviceSettings().maxTerrainTracks;
+			else if (w[2] == "anim_sharing_cap")
+				val = (Real)RA3VisualSettings6::modelSettings().animationSharingCap;
+			else if (w[2] == "water_z")
+				val = (Real)RA3VisualSettings6::terrainVisualSettings().waterPosition[2];
+			else if (w[2] == "cloud_dark_rate")
+				val = (Real)RA3VisualSettings6::environmentSettings().darkeningRate;
+		}
+		char text[160];
+		snprintf(text, sizeof(text), "visualp6 %s %.4f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (Phase 6 Visual Settings & Draw Parity) expect visualstr <what> ... <want>
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "visualstr")
+	{
+		std::string got = "none";
+		const std::string &want = w.back();
+		if (w[2] == "ground_damage_fx")
+		{
+			if (RA3VisualSettings6::visualSettingsOn() && !RA3VisualSettings6::damageFXSettings().groundDamageFXName.empty())
+				got = RA3VisualSettings6::damageFXSettings().groundDamageFXName;
+		}
+		else if (w[2] == "autoparticle_prefix" && w.size() >= 5)
+		{
+			const int slot = atoi(w[3].c_str());
+			if (RA3VisualSettings6::visualSettingsOn() && slot >= 0 && slot < 7 &&
+			    !RA3VisualSettings6::autoParticles().entries[slot].particlePrefix.empty())
+			{
+				got = RA3VisualSettings6::autoParticles().entries[slot].particlePrefix;
+			}
+		}
+		else if (w[2] == "contact_fx" && w.size() >= 7)
+		{
+			const int tagA = atoi(w[3].c_str());
+			const int tagB = atoi(w[4].c_str());
+			const float force = (float)atof(w[5].c_str());
+			std::string fxName;
+			if (RA3VisualSettings6::lookupContactFX(tagA, tagB, force, &fxName) != 0 && !fxName.empty())
+				got = fxName;
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "visualstr %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
+		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
+		return;
+	}
+	// (Phase 6 DynamicsDraw & DynamicsUpdate) expect dynamicsp6 <gameObject> <field> <op> <val>
+	if (w[0] == "expect" && w.size() >= 6 && w[1] == "dynamicsp6")
+	{
+		Int drawPrio = -1, lodPrio = -1, boneTag = -1, updTag = -1, updPrio = -1;
+		const Bool ok = TheRA3DynamicsQuery != nullptr &&
+			TheRA3DynamicsQuery(w[2].c_str(), 0, &drawPrio, &lodPrio, &boneTag, &updTag, &updPrio);
+		Real val = -1.0f;
+		if (ok)
+		{
+			if (w[3] == "drawprio")
+				val = (Real)drawPrio;
+			else if (w[3] == "lodprio")
+				val = (Real)lodPrio;
+			else if (w[3] == "bonetag")
+				val = (Real)boneTag;
+			else if (w[3] == "updtag")
+				val = (Real)updTag;
+			else if (w[3] == "updprio")
+				val = (Real)updPrio;
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "dynamicsp6 %s %s %.1f %s %s", w[2].c_str(), w[3].c_str(), val, w[4].c_str(), w[5].c_str());
+		expectResult(c, compare(val, w[4], (Real)atof(w[5].c_str())), text);
+		return;
+	}
 	// (R6.2) the local player's (or the enemy's) power: what it makes, what it uses, the difference (since "mark power")
 	if (w[0] == "mark" && w.size() >= 2 && w[1] == "power")
 	{
@@ -4180,14 +4285,44 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "subobject" && w.size() >= 5)
 		{
-			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden": a part of its Red Alert 3
+			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden|unset": a part of its Red Alert 3
 			// model shown or hidden for good (TheRA3SubObjectQuery: the scripts' ObjectHideSubObjectPermanently, SubObjectsUpgrade;
-			// the client's, not in the CRC); one never set fails both
+			// the client's, not in the CRC); one never set fails shown/hidden and passes unset
 			const Drawable *d = o->getDrawable();
 			const Int v = d && TheRA3SubObjectQuery ? TheRA3SubObjectQuery(d, AsciiString(w[3].c_str())) : -1;
 			snprintf(text, sizeof(text), "%s subobject %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
 					 v < 0 ? "never set" : v ? "shown" : "hidden");
-			expectResult(c, v >= 0 && (w[4] == "shown" ? v == 1 : v == 0), text);
+			const bool match = w[4] == "unset" ? (v < 0) : (v >= 0 && (w[4] == "shown" ? v == 1 : v == 0));
+			expectResult(c, match, text);
+			return;
+		}
+		if (what == "destructionbone" && w.size() >= 5)
+		{
+			const Drawable *d = o->getDrawable();
+			const Int v = d && TheRA3DestructionBoneQuery ? TheRA3DestructionBoneQuery(d, 0, w[3].c_str()) : -1;
+			snprintf(text, sizeof(text), "%s destructionbone %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
+					 v < 0 ? "unset" : v ? "shown" : "hidden");
+			const bool match = w[4] == "unset" ? (v < 0) : (v >= 0 && (w[4] == "shown" ? v == 1 : v == 0));
+			expectResult(c, match, text);
+			return;
+		}
+		if (what == "brokenpieces" && w.size() >= 6)
+		{
+			const Drawable *d = o->getDrawable();
+			Int broken = 0;
+			if (d && TheRA3DestructionBoneQuery)
+			{
+				for (int bi = 1; bi <= 28; ++bi)
+				{
+					char boneBuf[128];
+					snprintf(boneBuf, sizeof(boneBuf), "%s%02d", w[3].c_str(), bi);
+					const Int v = TheRA3DestructionBoneQuery(d, 0, boneBuf);
+					if (v == 0)
+						++broken;
+				}
+			}
+			snprintf(text, sizeof(text), "%s brokenpieces %s %d %s %s", w[1].c_str(), w[3].c_str(), (int)broken, w[4].c_str(), w[5].c_str());
+			expectResult(c, compare((Real)broken, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
 		if ((what == "condition" || what == "nocondition") && w.size() >= 4)
@@ -5696,7 +5831,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "heal")
 			{
 				if (o->getBodyModule())
-					o->attemptHealing(o->getBodyModule()->getMaxHealth(), o);
+				{
+					const Real amt = w.size() >= 3 ? (Real)atof(w[2].c_str()) : o->getBodyModule()->getMaxHealth();
+					o->attemptHealing(amt, o);
+				}
 				continue;
 			}
 			if (w[1] == "health" && w.size() >= 3)
@@ -6468,6 +6606,7 @@ void RA3Game::importGameData()
 	}
 	RA3GlobalSettings1C::loadFromDatabase();
 	RA3TacticalUIData::reset();
+	RA3VisualSettings6::reset();
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
@@ -8255,6 +8394,7 @@ void RA3Game::reset()
 	RA3Movie::stop();
 	endPostGame();
 	RA3WeaponSounds::reset();
+	RA3VisualSettings6::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)

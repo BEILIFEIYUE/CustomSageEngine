@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 阶段 6 视觉设置、模型破碎、刚体优先级与接触特效及自动粒子全量接线收官（Phase 6：13 类全局视觉资产全量加载、BreezeInfo 10s 微风周期接线、DynamicsDraw DrawPriority/LODPriority 按 902890 EffectsLOD 裁剪与 DynamicsContactTagMapping 8ED6B0/8E4110/8DD3A0 水面/地面冲击特效、BuildingDestructionBehavior FillerMesh 与 703200/71BFD0/7A0810/6E1C40 逐块破碎隐藏与修复还原、AutoParticleSystemSettings 90BAC0 受损烟火骨点扫描、Drawable 5277A0/51EAE0 治疗扳手与弹药/乘客格绘制，0-CRC）
+
+- 做了什么（规则 4，两个新开关，阶段 6 全部 10 类未接线视觉资产 + 3 类环境/水面/光影单例共 13 类资产及核心绘制/破碎替身一次性收官，不设 = 原版 1.12 做法，设 1 = 原样）：
+  1. `GGC_RA3_VISUAL_SETTINGS_P6_OLD`：新增 `RA3VisualSettings6` 从二进制资产库加载全部 13 类全局视觉与硬件配置资产（`AutoParticleSystemSettings`、`BreezeInfo`、`DamageFXSettings`、`DynamicsContactTagMapping`、`Environment`、`GameLODPreset` × 4、`GraphicsHardware` `99E080`、`LightingSettings` 含 6 组 `LightingTimeGroup`、`MeshInstanceTemplate`、`ModelSettings`、`TerrainVisualSettings`、`W3DDeviceSettings`、`WaterSetting` × 4），并在 `ScriptEngine::reset` / `ScriptEngine::newMap` 接入 `TheBreezeInfo`（`BreezePeriod = 10s = 150` 帧、强度与摆幅），在 `RA3ModelDraw::updateEnvironment` 接入 `Settings_DefaultLighting` 兜底光照（E1 + E2）。
+  2. `GGC_RA3_DRAW_PARITY_P6_OLD`：补齐模型破碎、刚体裁剪/碰撞特效、受损自动烟火与战术头顶图标四项原版绘制契约：① 双通道直绑 `BuildingDestructionBehavior.FillerMesh`（`Poid` 32 位实例哈希，XSD 缺省 `"NEWSKIN_FILL"`）并在 `RA3Render::Model::partIs` 支持 `#XXXXXXXX` 哈希匹配，按 `703200`（初始化隐藏 `FillerMesh`）、`71BFD0`（受击碎块隐藏对应骨点并在模型真含该子网格 `6E1C40 -> 99E450` 时显露 `FillerMesh`）与 `7A0810 / 6D4250`（治疗跨过碎块阈值逐块显形、满血重隐 `FillerMesh`）闭环；② 解析 `DynamicsDraw.DrawPriority` / `LODPriority`、`BoneVolume.ContactTag` 与 `DynamicsUpdate.ContactTag / DrawPriority`，按 `902890` 对 `REMOVABLE` / `REMOVE_ONLY_IF_NEEDED` 执行 `EffectsLOD` 裁剪，并按 `8ED6B0`（入水 `WATER` 阈值）与 `8E4110 -> 8DD3A0`（落地法向冲量严格 `> MinForce`，缺省 `1.2`）触发 `DynamicsContactTagMapping` 特效（纯客户端 0-CRC）；③ 按 `90BAC0` 在模型进入 `DAMAGED / REALLY_DAMAGED / RUBBLE` 与 `AFLAME` 状态时扫描 `FXFIRE01..FXSMOKE03` / `FXAFLAME` 前缀骨点挂载 `AutoParticleSystemSettings` 粒子系统；④ 按 `5277A0 / 527900` 与 `51EAE0` 在 `Drawable` 落地红警 3 治疗脉冲图标与弹夹/装填乘客头顶格绘制（E1 + E2）。
+- 验证：新增 `tools/ra3/scenarios/phase6_visual_parity.txt`（`d` 45/45，`o` 20/20，`DIFFBIND` 双通道逻辑 CRC `E0DAAAA2 == E0DAAAA2` 完全一致），8 进程并行跑完 69 项全套回归（将军 5 场回放 0 差、红警 3 冻结规则 3 回放 3 场 `0/271` 差、25 个多游戏与对版场景双通道 `DIFFBIND=OK` 且 `0 [SNIPPET_FALLBACK]`、13 个 `ALL_OLD=1` 回退场景全绿，`bad=0`）。
+
 ### 红警 3 · 阶段 3 战术界面、光标、快捷键、快捷聊天与投影全量接线收官（Phase 3：79 类 UI 资产全量加载、21 款阵营/专属战术光标与 B107E0/B10E60/B110B0 优先级裁决、纳米虫群穹顶 7D1670 与海上驻军船 796D50 交互可达及 A8CF20 非空军拾箱门、B9A930 本地化快捷键显示格式化、拖拽选框/终点投影/建造网格/小地图圆点/浮动文字/字体基线与 228 条快捷聊天，0-CRC）
 
 - 做了什么（规则 4，三个新开关，严格客户端侧 0-CRC，阶段 3 全部 77 类未接线 UI 资产 + 2 类附属按钮资产共 79 类一次性接线收官，不设 = 原版 1.12 做法，设 1 = 原样）：

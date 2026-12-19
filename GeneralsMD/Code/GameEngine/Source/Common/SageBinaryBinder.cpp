@@ -2350,6 +2350,7 @@ void bindSlowDeathAndStructData(const Sage::BinarySlowDeathAndStructSpec &src, M
 		}
 		if (src.hasRA3DebrisPerSecond) bd->m_debrisPerSecond = SageBinaryBinder::iniQuantizeNum(src.ra3DebrisPerSecond);
 		if (src.hasRA3DebrisDraw) bd->m_debrisDraw = src.ra3DebrisDraw;
+		if (!src.ra3FillerMesh.empty()) bd->m_fillerMesh = src.ra3FillerMesh.c_str();
 		break;
 	}
 	case Sage::BinarySlowDeathAndStructSpec::SDS_REPAIR:

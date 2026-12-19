@@ -7536,6 +7536,51 @@ void ra3DebrisDrawLine(std::string &pieces, const TokenObject &t, const TokenObj
 		}
 }
 
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3FillerMeshLine(std::string &pieces, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	std::string name;
+	if (m.has("FillerMesh"))
+	{
+		std::string s = m.getString("FillerMesh");
+		bool printable = !s.empty();
+		for (char c : s)
+			if ((unsigned char)c < 32 || (unsigned char)c > 126)
+				printable = false;
+		if (printable)
+		{
+			name = s;
+		}
+		else
+		{
+			const uint32_t h = m.getU32("FillerMesh");
+			if (h == 0)
+				return;
+			if (h == instanceHash("NEWSKIN_FILL"))
+				name = "NEWSKIN_FILL";
+			else if (h == instanceHash("NEW_SKIN_FILL"))
+				name = "NEW_SKIN_FILL";
+			else
+			{
+				char buf[16];
+				snprintf(buf, sizeof(buf), "#%08X", h);
+				name = buf;
+			}
+		}
+	}
+	else
+	{
+		// BuildingDestructionBehavior.xsd:22 default="NEWSKIN_FILL"
+		name = "NEWSKIN_FILL";
+	}
+	if (!name.empty())
+		pieces += "    RA3FillerMesh = " + name + "\n";
+}
+
 /// OpenCNC (rules 4, E215 12-08, the 12-07 order's 9-2b SPAWN_KILL: R48B-3 spw48 1-3; the parser 48F9F0, data +86 / +88, E2) a SpawnBehavior's
 /// KillSpawnsOnDisabled / KillSpawnsOnCaptured (RA3KillOnDisabled / RA3KillOnCaptured, read only under rules 4: SpawnBehavior::ra3KillOn);
 /// written only when GGC_RA3_SPAWN_KILL_OLD is not 1. Red Alert 3, Uprising. Not written: SetPurchasePrice (+90: the slave's +0x430, whose
@@ -11646,6 +11691,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				if (!pieces.empty())
 					pieces += "    RA3DebrisPerSecond = " + rawNum(m.getFloat("MaxDebrisCloudsPerSecond", 2.0f)) + "\n";
 				ra3DebrisDrawLine(pieces, t, m);	// (rules 4, E154 12-05, the package 10 A2: DRW-9)
+				ra3FillerMeshLine(pieces, m);		// (Phase 6, 703200 / 6E1C40: BuildingDestructionBehavior FillerMesh Poid)
 				behaviors += "  Behavior = RA3BuildingDestruction ModuleTag_RA3Destruction" + std::to_string(++buildingDestructions) + "\n" +
 				             mux + items + pieces + "  End\n";
 			}
@@ -17787,6 +17833,7 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 			}
 			else if (k == "RA3DebrisPerSecond") { sp->hasRA3DebrisPerSecond = true; sp->ra3DebrisPerSecond = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3DebrisDraw") { sp->hasRA3DebrisDraw = true; sp->ra3DebrisDraw = atoi(toks[2].c_str()); }
+			else if (k == "RA3FillerMesh") { sp->ra3FillerMesh = toks[2]; }
 			else return false;
 			break;
 

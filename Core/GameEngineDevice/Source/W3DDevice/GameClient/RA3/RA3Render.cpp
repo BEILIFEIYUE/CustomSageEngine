@@ -2786,8 +2786,16 @@ bool Model::partIs(size_t i, const char *subObject) const
 {
 	if (!impl || i >= impl->parts.size() || !subObject || !*subObject)
 		return false;
-	// the whole id ("ABCONYARD_LIGHTS.FX_LIGHTS") or the part after the container's name
+	// the whole id ("ABCONYARD_LIGHTS.FX_LIGHTS") or the part after the container's name, or "#XXXXXXXX" Poid hash
 	const std::string &id = impl->parts[i].subObject;
+	if (subObject[0] == '#')
+	{
+		const uint32_t wantH = (uint32_t)strtoul(subObject + 1, nullptr, 16);
+		if (Sage::instanceHash(id.c_str()) == wantH)
+			return true;
+		const size_t dot = id.find('.');
+		return dot != std::string::npos && Sage::instanceHash(id.c_str() + dot + 1) == wantH;
+	}
 	const std::string want = upper(subObject);
 	if (id == want)
 		return true;

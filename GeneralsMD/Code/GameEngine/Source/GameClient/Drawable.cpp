@@ -59,6 +59,7 @@
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/AIPathfind.h"	// (E194 12-07, PT7-1) Pathfinder::ra3Rules4Game
 #include "GameClient/FXList.h"	// OpenCNC (E243 12-13, V1 CREATE_FX) FXList::doFXObj
+#include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -841,6 +842,9 @@ void Drawable::showSubObject( const AsciiString& name, Bool show )
 //-------------------------------------------------------------------------------------------------
 RA3SubObjectShower TheRA3SubObjectShower = nullptr;
 RA3SubObjectQuery TheRA3SubObjectQuery = nullptr;	// (E153 12-05, package 9B: LUA-3)
+RA3DestructionVisualHook TheRA3DestructionVisual = nullptr;
+RA3DestructionBoneQuery TheRA3DestructionBoneQuery = nullptr;
+RA3DynamicsQueryHook TheRA3DynamicsQuery = nullptr;
 
 #ifdef ALLOW_ANIM_INQUIRIES
 // srj sez: not sure if this is a good idea, for net sync reasons...
@@ -3760,7 +3764,9 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
 	if (old || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
 		return FALSE;
-	if (region == nullptr || !draw->ra3HealIconWanted() || !RA3UIData::overlayDrawer)
+	if (region == nullptr && !RA3VisualSettings6::drawParityOn())
+		return TRUE;
+	if (!draw->ra3HealIconWanted() || !RA3UIData::overlayDrawer)
 		return TRUE;
 	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
 	const std::vector<const Sage::Asset *> &seq = draw->isKindOf(KINDOF_VEHICLE) ? icons.repairVehicle : icons.healUnit;
@@ -3780,6 +3786,29 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 	}
 	if (!RA3UIData::packedImage(seq[seqIdx], texture, rect))
 		return TRUE;
+	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 527900 -> 5277A0 + 1 / display vt+0xEC, E1 + E2):
+	// project 3D anchor (getHealthBoxPosition) directly without requiring healthBarRegion, bottom = ic.y - 2.5f,
+	// and multiply icon scale by 1 / zoom.
+	if (RA3VisualSettings6::drawParityOn())
+	{
+		const Object *obj = draw->getObject();
+		if (!obj || !TheTacticalView)
+			return TRUE;
+		Coord3D anchor3D;
+		obj->getHealthBoxPosition(anchor3D);
+		ICoord2D screenAnchor;
+		if (!TheTacticalView->worldToScreen(&anchor3D, &screenAnchor))
+			return TRUE;
+		const Real invZoom = 1.0f / std::max(0.01f, TheTacticalView->getZoom());
+		const Real k = icons.healingIconScale * RA3UIData::interfaceScale() * invZoom;
+		const Real w = rect[2] * k, h = rect[3] * k;
+		const Real cx = static_cast<Real>(screenAnchor.x);
+		const Real bottom = static_cast<Real>(static_cast<Int>(static_cast<Real>(screenAnchor.y) - 2.5f));
+		const float uv[4] = {rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]};
+		const float box[4] = {cx - 0.5f * w, bottom - h, cx + 0.5f * w, bottom};
+		RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
+		return TRUE;
+	}
 	const Real k = icons.healingIconScale * RA3UIData::interfaceScale();
 	const Real w = rect[2] * k, h = rect[3] * k;
 	const Real cx = 0.5f * (region->lo.x + region->hi.x), bottom = region->lo.y - 2.5f;
@@ -4472,16 +4501,27 @@ Int ra3Pips(Int x, Int y, Int barWidth, Int clip, Int left)
 	if (!RA3UIData::overlayDrawer || clip <= 0 || !RA3UIData::packedImage(icons.ammoPipFrame, frameTexture, fr) ||
 	    !RA3UIData::packedImage(icons.ammoPip, pipTexture, pr))
 		return 0;
-	Real k = icons.ammoPipScale;
+	const Bool parityP6 = RA3VisualSettings6::drawParityOn();
+	const Real invZoom = (parityP6 && TheTacticalView) ? (1.0f / std::max(0.01f, TheTacticalView->getZoom())) : 1.0f;
+	Real k = parityP6 ? (RA3UIData::interfaceScale() * invZoom * icons.ammoPipScale) : icons.ammoPipScale;
 	Real fw = fr[2] * k, fh = fr[3] * k, pw = pr[2] * k, ph = pr[3] * k, gap = k;
 	Real cw = max(fw, pw), ch = max(fh, ph);
 	const Real total = clip * cw + (clip - 1) * gap;
 	if (total > barWidth && total > 0)
 	{
 		const Real f = barWidth / total;
-		fw *= f, fh *= f, pw *= f, ph *= f, cw *= f, ch *= f, gap *= f;
+		if (parityP6)
+		{
+			// 51EAE0 lines 173-180: narrows horizontal widths and horizontal spacing only; height and top pad stay unshrunk.
+			fw *= f, pw *= f, cw *= f, gap *= f;
+		}
+		else
+		{
+			fw *= f, fh *= f, pw *= f, ph *= f, cw *= f, ch *= f, gap *= f;
+		}
 	}
-	const Real top = y + gap;
+	const Real vGap = parityP6 ? k : gap;
+	const Real top = y + vGap;
 	for (Int i = 0; i < clip; ++i)
 	{
 		const Real cx = x + i * (cw + gap);
@@ -4495,7 +4535,7 @@ Int ra3Pips(Int x, Int y, Int barWidth, Int clip, Int left)
 			RA3UIData::overlayDrawer(pipTexture, puv, pbox, 0xFFFFFFFFu);
 		}
 	}
-	return static_cast<Int>(ceilf(gap + ch));
+	return static_cast<Int>(ceilf(vGap + ch));
 }
 
 /// the health bar and the rows under it (the health bar's own test before: seen, selected or under the mouse)

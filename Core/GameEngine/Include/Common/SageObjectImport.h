@@ -1818,6 +1818,7 @@ struct BinarySlowDeathAndStructSpec
 	float ra3DebrisPerSecond = 0.0f;
 	bool hasRA3DebrisDraw = false;
 	int ra3DebrisDraw = -1;
+	std::string ra3FillerMesh;
 
 	// RA3RepairUpdateModuleData & RA3WallPieceModuleData
 	bool hasHealPerSecond = false;

@@ -911,5 +911,13 @@ extern RA3SubObjectShower TheRA3SubObjectShower;
 /// set by RA3ModelDraw, null: none
 typedef Int (*RA3SubObjectQuery)(const Drawable *draw, const AsciiString &name);
 extern RA3SubObjectQuery TheRA3SubObjectQuery;
+/// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1): shows or hides a sub-object
+/// (FillerMesh, isBone=FALSE) or bone pivot (<BonePrefix><NN>, isBone=TRUE) on draw module drawIndex (0: first).
+typedef void (*RA3DestructionVisualHook)(Drawable *draw, Int drawIndex, const char *name, Bool isBone, Bool show);
+extern RA3DestructionVisualHook TheRA3DestructionVisual;
+typedef Int (*RA3DestructionBoneQuery)(const Drawable *draw, Int drawIndex, const char *boneName);
+extern RA3DestructionBoneQuery TheRA3DestructionBoneQuery;
+typedef Bool (*RA3DynamicsQueryHook)(const char *gameObjectName, Int drawIndex, Int *outDrawPrio, Int *outLodPrio, Int *outBoneContactTag, Int *outUpdateContactTag, Int *outUpdateDrawPrio);
+extern RA3DynamicsQueryHook TheRA3DynamicsQuery;
 
 #endif

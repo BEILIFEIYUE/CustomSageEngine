@@ -37,6 +37,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
+#include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
@@ -3467,6 +3468,7 @@ void RA3BuildingDestructionModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3Debris", RA3BuildingDestructionModuleData::parseDebris, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debris) },
 		{ "RA3DebrisPerSecond", INI::parseReal, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debrisPerSecond) },
 		{ "RA3DebrisDraw", INI::parseInt, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debrisDraw) },	// (rules 4, E154 12-05, A2)
+		{ "RA3FillerMesh", INI::parseAsciiString, nullptr, offsetof(RA3BuildingDestructionModuleData, m_fillerMesh) },	// (Phase 6, 703200 / 6E1C40)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -3677,6 +3679,21 @@ void RA3BuildingDestruction::setUp()
 	m_pieceHealth = body->getInitialHealth() / (Real)(m_pieces.size() + 1);
 	for (Piece &p : m_pieces)
 		p.health = m_pieceHealth;
+	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 -> 6E1C40, E1) on initial setup all pieces are intact:
+	// reset piece bone visibility to shown and hide FillerMesh on the associated draw module (0-CRC client visual).
+	if (!m_pieces.empty() && RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+	{
+		const RA3BuildingDestructionModuleData *md = getRA3BuildingDestructionModuleData();
+		Drawable *mutDraw = const_cast<Drawable *>(draw);
+		for (const Piece &p : m_pieces)
+		{
+			char boneBuf[128];
+			snprintf(boneBuf, sizeof(boneBuf), "%s%02d", items[p.item].bonePrefix.str(), (int)p.bone);
+			TheRA3DestructionVisual(mutDraw, md->m_debrisDraw, boneBuf, TRUE, TRUE);
+		}
+		if (md->m_fillerMesh.isNotEmpty())
+			TheRA3DestructionVisual(mutDraw, md->m_debrisDraw, md->m_fillerMesh.str(), FALSE, FALSE);
+	}
 	if (logDestruction() && !m_pieces.empty())
 	{
 		fprintf(stderr, "[ra3pieces] f=%u %s id=%u: %d pieces of %.4f (initial health %.1f)\n", TheGameLogic->getFrame(),
@@ -3759,6 +3776,19 @@ void RA3BuildingDestruction::breakPiece( Int index )
 	Piece &p = m_pieces[index];
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Object *obj = getObject();
+	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 71BFD0 lines 514-515 before rate check, E1):
+	// hide the broken piece bone (<BonePrefix><NN>, visibility=0) and show FillerMesh (6E1C40(..., 0), 0-CRC).
+	if (RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+	{
+		if (Drawable *draw = obj->getDrawable())
+		{
+			char boneBuf[128];
+			snprintf(boneBuf, sizeof(boneBuf), "%s%02d", d->m_debris[p.item].bonePrefix.str(), (int)p.bone);
+			TheRA3DestructionVisual(draw, d->m_debrisDraw, boneBuf, TRUE, FALSE);
+			if (d->m_fillerMesh.isNotEmpty())
+				TheRA3DestructionVisual(draw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, TRUE);
+		}
+	}
 	if (now < m_nextDebrisFrame)
 	{
 		if (logDestruction())
@@ -3815,6 +3845,32 @@ void RA3BuildingDestruction::onHealing( DamageInfo *damageInfo )
 			return;
 		}
 		p.health = m_pieceHealth;
+		// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 7A0810 -> 6D4250 -> 6E1C40, E1):
+		// restore healed piece bone visibility (1.0f), and once all pieces are back at full health hide FillerMesh again (0-CRC).
+		if (RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+		{
+			if (Drawable *mutDraw = const_cast<Drawable *>(obj->getDrawable()))
+			{
+				const RA3BuildingDestructionModuleData *d = getRA3BuildingDestructionModuleData();
+				char boneBuf[128];
+				snprintf(boneBuf, sizeof(boneBuf), "%s%02d", d->m_debris[p.item].bonePrefix.str(), (int)p.bone);
+				TheRA3DestructionVisual(mutDraw, d->m_debrisDraw, boneBuf, TRUE, TRUE);
+				if (d->m_fillerMesh.isNotEmpty())
+				{
+					Bool allIntact = TRUE;
+					for (const Piece &q : m_pieces)
+					{
+						if (q.health < m_pieceHealth)
+						{
+							allIntact = FALSE;
+							break;
+						}
+					}
+					if (allIntact)
+						TheRA3DestructionVisual(mutDraw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, FALSE);
+				}
+			}
+		}
 		const ObjectID had = p.debris;
 		Object *debris = had != INVALID_ID ? TheGameLogic->findObjectByID(had) : nullptr;
 		if (debris && !debris->isEffectivelyDead())
