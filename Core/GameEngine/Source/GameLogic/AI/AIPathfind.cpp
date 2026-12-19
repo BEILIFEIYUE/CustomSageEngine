@@ -817,16 +817,62 @@ void Pathfinder::noteWalkabilityChange( Object *obj, Bool insert )
 }
 
 #if !(RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING)
+Bool Pathfinder::ra3WaterStructObstacleOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WATER_STRUCT_OBSTACLE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+static Bool ra3ObjCanTakeWaterCell(const Object *obj, const ICoord2D &pos)
+{
+	if (obj == nullptr || TheTerrainLogic == nullptr)
+		return FALSE;
+	const ThingTemplate *t = obj->getTemplate();
+	if (t == nullptr)
+		return FALSE;
+	const Bool canWater = t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER);
+	const Bool canDeep = t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER);
+	if (!canWater && !canDeep)
+		return FALSE;
+	const Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	const Real wadeDepth = pf ? pf->ra3WadeWaterDepth() : 0.0f;
+	const Real deepDepth = pf ? pf->ra3DeepWaterDepth() : 35.0f;
+	const Real wx = ((Real)pos.x + 0.5f) * PATHFIND_CELL_SIZE_F;
+	const Real wy = ((Real)pos.y + 0.5f) * PATHFIND_CELL_SIZE_F;
+	Real waterZ = 0.0f, terrainZ = 0.0f;
+	if (!TheTerrainLogic->isUnderwater(wx, wy, &waterZ, &terrainZ))
+		return TRUE;
+	const Real depth = waterZ - terrainZ;
+	if (depth > deepDepth)
+		return canDeep;
+	if (depth > wadeDepth)
+		return canWater;
+	return TRUE;
+}
+
 /**
  * OpenCNC (Red Alert 3, bridges; IDA round 23 reader C, 23.7.1: 6A7900, E1): a cell under a bridge's centre piece or end
  * cap (waterOnly): a water cell alone is taken (the original's cell types 1 and 7 for the pieces' KindOf CAN_BUILD_ON_WATER
  * and CAN_BUILD_ON_DEEP_WATER; never land), and not for a dying piece's rubble (its cells stay water: it is gone at once);
- * else setTypeAsObstacle, as before
+ * (Route 1 Batch R1-3, 0x6A8EB0, E1 + E2: GGC_RA3_WATER_STRUCT_OBSTACLE_OLD) a water-buildable structure (!waterOnly) also
+ * stamps water cells whose water depth matches CAN_BUILD_ON_WATER / CAN_BUILD_ON_DEEP_WATER as CELL_OBSTACLE.
  */
 static Bool ra3StampCell(PathfindCell &cell, Object *obj, const ICoord2D &pos, Bool waterOnly)
 {
 	if (!waterOnly)
+	{
+		if (cell.getType() == PathfindCell::CELL_WATER && Pathfinder::ra3WaterStructObstacleOn() && ra3ObjCanTakeWaterCell(obj, pos))
+		{
+			cell.setType(PathfindCell::CELL_CLEAR);
+			if (cell.setTypeAsObstacle(obj, false, pos) && cell.getType() == PathfindCell::CELL_OBSTACLE)
+				return true;
+			cell.setType(PathfindCell::CELL_WATER);
+			return false;
+		}
 		return cell.setTypeAsObstacle(obj, false, pos);
+	}
 	if (cell.getType() != PathfindCell::CELL_WATER)
 		return false;
 	cell.setType(PathfindCell::CELL_CLEAR);	// (setTypeAsObstacle takes a clear cell)
@@ -836,12 +882,16 @@ static Bool ra3StampCell(PathfindCell &cell, Object *obj, const ICoord2D &pos, B
 	return false;
 }
 
-/** (23.7.1) a piece's cell taken off: water again (it took water cells alone; removeObstacle leaves a cell clear) */
+/** (23.7.1; Route 1 Batch R1-3 0x6A8EB0) a piece's or water structure's cell taken off: re-classify terrain/water cell */
 static Bool ra3UnstampCell(Int i, Int j, PathfindCell &cell, Object *obj, Bool waterOnly)
 {
 	if (!cell.removeObstacle(obj))
 		return false;
-	if (waterOnly)
+	const ThingTemplate *t = obj ? obj->getTemplate() : nullptr;
+	const Bool waterStruct = !waterOnly && Pathfinder::ra3WaterStructObstacleOn() && t != nullptr &&
+		(t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER) ||
+		 t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER));
+	if (waterOnly || waterStruct)
 		Pathfinder::classifyMapCell(i, j, &cell);
 	return true;
 }

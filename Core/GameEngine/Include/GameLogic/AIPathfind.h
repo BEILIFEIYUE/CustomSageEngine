@@ -395,6 +395,10 @@ public:
 	/// calculateZones / updateZonesForModify after the map's, the units the 20-unit search does not serve search our cells
 	/// without the zones; GGC_RA3_GENERALS_ZONES_OLD=1: Generals' zones as before
 	static Bool ra3NoGeneralsZones();
+	/// OpenCNC (Route 1 Batch R1-3, 0x6A8EB0 / 0x4F6490, E1 + E2) water-buildable structures stamp/unstamp water cells and check depth
+	static Bool ra3WaterStructObstacleOn();
+	Real ra3WadeWaterDepth() const { return m_ra3WadeWaterDepth; }
+	Real ra3DeepWaterDepth() const { return m_ra3DeepWaterDepth; }
 	/// (GZ2) rules 4 (GGC_RA3_GZ_QUICK_OLD unset): a quick path from a to b is 6AF940 (6AF3A0 + 68B050) for obj; else Generals'
 	/// zones' (clientSafeQuickDoesPathExist). site: who asks (the diagnosis's)
 	Bool ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,

@@ -246,8 +246,11 @@ public:
 	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
 	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign; STAND-IN: found in the object list's order, ours has no parent's list)
 	static void ra3TransferOnReplace(Object *oldObj, Object *newObj);
-	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached DEFECT_WHEN_PARENT_DEFECTS children
+	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached/chosen DEFECT_WHEN_PARENT_DEFECTS children
 	static void ra3OnParentTeamChanged(Object *parent, Team *newTeam);
+	/// OpenCNC (Route 1 Batch R1-3, GGC_RA3_ATTACH_DIE_SYNC_OLD: 79ECB0 -> 73BBC0 -> 7A9BE0(0), E1 + E2) synchronous parent-death detach/kill
+	static Bool ra3AttachDieSyncOn();
+	static void ra3OnParentDied(Object *parent, const DamageInfo *damageInfo);
 	/// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
 	/// taken at its next update (ra3PickAssigned). STAND-IN: one without a parent is not run at once, woken
 	void ra3Assign(Object *target);

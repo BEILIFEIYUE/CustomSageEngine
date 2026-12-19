@@ -5888,6 +5888,10 @@ void Object::onDie( DamageInfo *damageInfo )
 			die->onDie(damageInfo);
 	}
 
+	// OpenCNC (Route 1 Batch R1-3, GGC_RA3_ATTACH_DIE_SYNC_OLD: 0x79ECB0 lines 2053-2118 -> 0x73BBC0 -> 0x7A9BE0(0), E1 + E2)
+	// retail Object::onDie synchronously detaches/kills children in parent+0x4B8 right after DieModule::onDie
+	RA3AttachUpdate::ra3OnParentDied(this, damageInfo);
+
 	// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's centre piece: the bridge breaks there, after the
 	// piece's own die modules (its *_Dying, its DestroyDie): RA3BridgeBuilderBehavior::onPieceDied (7D1030)
 	if (isKindOf(KINDOF_BRIDGE_SEGMENT))

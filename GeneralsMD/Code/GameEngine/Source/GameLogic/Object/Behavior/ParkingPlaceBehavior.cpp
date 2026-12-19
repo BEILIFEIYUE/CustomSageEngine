@@ -1234,12 +1234,14 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 	{
 		CRCDEBUG_LOG(("Produced at helipad (door = %d)", exitDoor));
 		DEBUG_ASSERTCRASH(exitDoor == DOOR_NONE_NEEDED, ("Hmm, unlikely"));
+		const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(GGC_LOGIC_ENV("GGC_RA3_PARKING_HELIPAD_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PARKING_HELIPAD_EXIT_OLD")[0] == '1');
 		const Bool producedFromAbove = rauGunshipFsmOn() && newObj->getTemplate()->hasRA3KindOfBit(300);
-		Matrix3D mtx;
+		Matrix3D mtx(1);
 		Bool boneOk = !producedFromAbove && getObject()->getSingleLogicalBonePosition(helipadBone(), &ppinfo.hangarInternal, &mtx);
-		// (E265M 12-16) the Uprising merge's fallback below (the building's own place and facing when the bone is not found) is
-		// for an Uprising object only; a Red Alert 3 one as before the merge: the facing from the matrix whatever the bone's answer
-		if (boneOk || (!producedFromAbove &&
+		// OpenCNC (Route 1 Batch R1-3, GGC_RA3_PARKING_HELIPAD_EXIT_OLD: 0x74C0A0 lines 1251-1267, E1 + E2)
+		// retail 0x74C0A0 falls back to host position and host orientation whenever the helipad bone is missing.
+		if (boneOk || (!producedFromAbove && !ra3HelipadExitExact &&
 			SageAssetManager::gameForEngineName(newObj->getTemplate()->getName().str()) != Sage::Game::Uprising))
 		{
 			ppinfo.hangarInternalOrient = mtx.Get_Z_Rotation();
@@ -1259,7 +1261,7 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 				ppinfo.hangarInternal.z = getObject()->getPosition()->z + aboveH;
 				newObj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_AIRBORNE_TARGET));
 			}
-			else
+			else if (!ra3HelipadExitExact)
 			{
 				DEBUG_ASSERTCRASH(boneOk, ("Could not get bone!"));
 			}
@@ -1391,17 +1393,24 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 			}
 			else
 			{
-				// OpenCNC (Red Alert 3, IDA round 9, 9.2.2: 0x74C0A0) one made at the helipad with no rally point leaves it for
-				// the point QueueDistance (100: the data never sets it) ahead of the building, its own x axis (the Kirov, the
-				// Twinblade, the Cryocopter); before, it stayed over the helipad. GGC_RA3_HELI_EXIT_OLD=1: as before
+				// OpenCNC (Red Alert 3, IDA round 9, 9.2.2 + Route 1 Batch R1-3: 0x74C0A0 lines 1309-1327, E1 + E2)
+				// LEAVE_PARKING_ON_BUILD_COMPLETE (KindOf bit 267: Cryocopter, Twinblade, Kirov) leaves for local offset
+				// (m_ra3QueueDistance, 0, 0) transformed by 0x7E2BD0 (*getObject()->getTransformMatrix()).
 				const Bool heliExitOld = GGC_LOGIC_ENV("GGC_RA3_HELI_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_EXIT_OLD")[0] == '1';
-				if( TheGlobalData->m_ra3Only && !heliExitOld )
+				const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+					!(GGC_LOGIC_ENV("GGC_RA3_PARKING_HELIPAD_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PARKING_HELIPAD_EXIT_OLD")[0] == '1');
+				const Bool leaveOnComplete = !ra3HelipadExitExact ||
+					(rauGunshipFsmOn() && newObj->getTemplate()->hasRA3KindOfBit(300)) ||
+					!newObj->getTemplate()->hasRA3KindOf() ||
+					newObj->getTemplate()->hasRA3KindOfBit(267);
+				if( TheGlobalData->m_ra3Only && !heliExitOld && leaveOnComplete )
 				{
-					const Real RA3_QUEUE_DISTANCE = 100.0f;
-					Vector3 ahead( RA3_QUEUE_DISTANCE, 0.0f, 0.0f ), world;
+					const Real queueDist = ra3HelipadExitExact
+						? getParkingPlaceBehaviorModuleData()->m_ra3QueueDistance : 100.0f;
+					Vector3 ahead( queueDist, 0.0f, 0.0f ), world;
 					getObject()->getTransformMatrix()->Transform_Vector( *getObject()->getTransformMatrix(), ahead, &world );
 					Coord3D dest;
-					dest.set( world.X, world.Y, TheTerrainLogic->getGroundHeight( world.X, world.Y ) );
+					dest.set( world.X, world.Y, ra3HelipadExitExact ? world.Z : TheTerrainLogic->getGroundHeight( world.X, world.Y ) );
 					ai->aiMoveToPosition( &dest, CMD_FROM_AI );
 				}
 				else

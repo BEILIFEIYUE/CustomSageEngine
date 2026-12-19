@@ -759,14 +759,32 @@ Bool terrain30(Int i, Int j, Real tx, UnsignedInt buildOn, Bool plane, Int *X, I
 	return FALSE;
 }
 
-/// (R40C-17; 4F6490 / 4F6880 / 7EF570, E1) an object that keeps its footprint's cells from the next building: a live structure
-/// (STRUCTURE, not CLEARED_BY_BUILD), from its creation (under construction too). STAND-IN: the original's water test not made;
-/// its cells worked out when asked (from its place, angle and template: those of its creation)
+/// (R40C-17; 4F6490 / 4F6880 / 7EF570, E1 + E2; Route 1 Batch R1-3 GGC_RA3_WATER_STRUCT_OBSTACLE_OLD) an object that keeps its footprint's
+/// cells from the next building: a live structure (STRUCTURE, not CLEARED_BY_BUILD), from its creation (under construction too), passing
+/// 0x4F6490's water depth check against WadeWaterDepth / DeepWaterDepth and KindOf 264/265 when underwater.
 Bool takesCells(const Object *o)
 {
 	// (rules 4, E88 11-29, R41C-4; 79ECB0, E1) a dead one of KEEP_CLASSIFIED_WHEN_DEAD (129) too, until it is deleted
-	return (!o->isEffectivelyDead() || RA3Buildability::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
-	       !o->isKindOf(KINDOF_CLEARED_BY_BUILD);
+	if (!((!o->isEffectivelyDead() || RA3Buildability::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
+	      !o->isKindOf(KINDOF_CLEARED_BY_BUILD)))
+		return FALSE;
+	if (Pathfinder::ra3WaterStructObstacleOn() && TheTerrainLogic != nullptr)
+	{
+		const Coord3D *pos = o->getPosition();
+		Real waterZ = 0.0f, terrainZ = 0.0f;
+		if (pos != nullptr && TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ, &terrainZ))
+		{
+			const Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+			const Real wadeDepth = pf ? pf->ra3WadeWaterDepth() : 0.0f;
+			const Real deepDepth = pf ? pf->ra3DeepWaterDepth() : 35.0f;
+			const ThingTemplate *t = o->getTemplate();
+			const Real depth = waterZ - terrainZ;
+			if ((depth > deepDepth && (t == nullptr || !t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER))) ||
+			    (depth > wadeDepth && (t == nullptr || !t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER))))
+				return FALSE;
+		}
+	}
+	return TRUE;
 }
 
 /// (R40C-6; 4DFF50 through 4E7480, E1 + E2) a BLOCKED area's filter refuses that building: those its EXCEPT list names (or

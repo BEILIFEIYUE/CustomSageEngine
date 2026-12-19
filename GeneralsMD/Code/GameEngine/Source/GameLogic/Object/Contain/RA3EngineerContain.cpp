@@ -31,6 +31,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -174,12 +175,32 @@ Bool RA3EngineerContain::isInfiltrator( const Object *obj ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3EngineerContain::ra3InfiltrateContainExactOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+static Bool ra3ContainerUserParalyzed(const Object *us)
+{
+	if (us == nullptr)
+		return FALSE;
+	return us->isDisabledByType(DISABLED_PARALYZED) ||
+	       (Object::ra3FreezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
+	       RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
+}
+
+//-------------------------------------------------------------------------------------------------
 Int RA3EngineerContain::getInfiltratorEffectFor( const Object *obj ) const
 {
 	if (!isInfiltrator(obj))
 		return -1;
 	const Object *us = getObject();
 	if (!us || us->isEffectivelyDead() || us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || us->testStatus(OBJECT_STATUS_SOLD))
+		return -1;
+	if (ra3InfiltrateContainExactOn() && ra3ContainerUserParalyzed(us))
 		return -1;
 	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
 	return d->m_infiltrations.empty() ? -1 : d->m_infiltrations.front().effect;
@@ -188,10 +209,13 @@ Int RA3EngineerContain::getInfiltratorEffectFor( const Object *obj ) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3EngineerContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
+	const Bool exactOn = ra3InfiltrateContainExactOn();
 	// (R6.9 (2)) a spy: into an enemy's building that is up, not just infiltrated (InfiltrateBlocked)
 	if (isInfiltrator(obj))
 	{
 		const Object *us = getObject();
+		if (exactOn && ra3ContainerUserParalyzed(us))
+			return FALSE;
 		return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD) &&
 		       TheGameLogic->getFrame() >= m_blockedUntil && (!checkCapacity || getContainCount() == 0);
 	}
@@ -199,6 +223,10 @@ Bool RA3EngineerContain::isValidContainerFor( const Object *obj, Bool checkCapac
 		return FALSE;
 	const Object *us = getObject();
 	if (us->isEffectivelyDead() || us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || us->testStatus(OBJECT_STATUS_SOLD))
+		return FALSE;
+	if (exactOn && (ra3ContainerUserParalyzed(us) ||
+	                RA3WeaponStatuses::isOn(obj, "CLONED") ||
+	                RA3WeaponStatuses::isOn(obj, "OUT_OF_PHASE")))
 		return FALSE;
 	if (checkCapacity && getContainCount() > 0)
 		return FALSE;
@@ -247,8 +275,9 @@ UpdateSleepTime RA3EngineerContain::update()
 				removeFromContain(engineer);
 			continue;
 		}
+		Bool spyFlungKilled = FALSE;
 		if (!us->isEffectivelyDead() && isInfiltrator(engineer))
-			infiltrate(engineer);
+			spyFlungKilled = infiltrate(engineer);
 		else if (!us->isEffectivelyDead())
 		{
 			if (isFriendly(engineer))
@@ -291,8 +320,11 @@ UpdateSleepTime RA3EngineerContain::update()
 				}
 			}
 		}
-		removeFromContain(engineer);
-		TheGameLogic->destroyObject(engineer);
+		if (!spyFlungKilled)
+		{
+			removeFromContain(engineer);
+			TheGameLogic->destroyObject(engineer);
+		}
 	}
 	if (!m_lasting.empty())
 		updateInfiltrations();
@@ -302,14 +334,15 @@ UpdateSleepTime RA3EngineerContain::update()
 //-------------------------------------------------------------------------------------------------
 /** (R6.9 (2)) What the spy's getting in does to the building's player (RA3EngineerContain.h) */
 //-------------------------------------------------------------------------------------------------
-void RA3EngineerContain::infiltrate( Object *spy )
+Bool RA3EngineerContain::infiltrate( Object *spy )
 {
 	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
 	Object *us = getObject();
 	Player *victim = us->getControllingPlayer();
 	Player *thief = spy->getControllingPlayer();
 	if (!victim || !thief)
-		return;
+		return FALSE;
+	Bool spyFlungKilled = FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	m_blockedUntil = now + d->m_infiltrateBlocked;
 	FXList::doFXObj(d->m_infiltrateFX, us);
@@ -390,12 +423,57 @@ void RA3EngineerContain::infiltrate( Object *spy )
 				break;
 			}
 			case RA3EngineerContainModuleData::KILL:
-				us->kill();
+				if (ra3InfiltrateContainExactOn())
+				{
+					// OpenCNC (Route 1 Batch R1-3, 0x7C5E20 case 8 -> 0x7A54D0, E1 + E2: SovietCrane InfiltratorContainKill Amount=1.5)
+					// kills and flings the infiltrating spy (NOT the host building) and skips destroyObject so the body flies out.
+					if (!spyFlungKilled)
+					{
+						removeFromContain(spy);
+						spyFlungKilled = TRUE;
+					}
+					DamageInfo killInfo;
+					killInfo.in.m_damageType = DAMAGE_UNRESISTABLE;
+					killInfo.in.m_deathType = DEATH_NORMAL;
+					killInfo.in.m_sourceID = us->getID();
+					killInfo.in.m_amount = spy->getBodyModule() ? spy->getBodyModule()->getMaxHealth() : HUGE_DAMAGE_AMOUNT;
+					killInfo.in.m_kill = TRUE;
+					spy->attemptDamage(&killInfo);
+					if (PhysicsBehavior *physics = spy->getPhysics())
+					{
+						const Real rx = GameLogicRandomValueReal(-1.0f, 1.0f);
+						const Real ry = GameLogicRandomValueReal(-1.0f, 1.0f);
+						const Real lenSq = rx * rx + ry * ry + 1.0f;
+						const Real invLen = lenSq == 0.0f ? 0.0f : 1.0f / sqrtf(lenSq);
+						Coord3D vel;
+						vel.x = e.amount * (rx * invLen);
+						vel.y = e.amount * (ry * invLen);
+						vel.z = e.amount * invLen;
+						spy->setPosition(us->getPosition());
+						if (PhysicsBehavior::ra3Ballistic(spy))
+						{
+							physics->ra3LaunchWithVelocity(vel, nullptr, nullptr, FALSE);
+						}
+						else
+						{
+							physics->addVelocityTo(&vel);
+							Coord3D none;
+							none.zero();
+							physics->applyForce(&none);
+							physics->setAllowToFall(TRUE);
+						}
+					}
+				}
+				else
+				{
+					us->kill();
+				}
 				break;
 		}
 	}
 	if (!m_lasting.empty())
 		updateInfiltrations();
+	return spyFlungKilled;
 }
 
 //-------------------------------------------------------------------------------------------------
