@@ -774,6 +774,11 @@ public:
 	void setRA3IncomeMultiplier(Real m) { m_ra3IncomeMultiplier = m; }
 	/// OpenCNC (rules 4, E83 / Phase 1B-3; 83B0C0, E1 + E2) the player's low-power build/unpack speed rate
 	Real ra3PowerRate() const;
+	/// OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings 0x841590, SkirmishSettings 0x7DF870 / 0x79DCC0, E1 + E2)
+	Bool isRA3ShareResources() const { return m_ra3ShareResources; }
+	void setRA3ShareResources(Bool on) { m_ra3ShareResources = on; }
+	Int getRA3HandicapPercent() const { return m_ra3HandicapPercent; }
+	void setRA3HandicapPercent(Int pct) { m_ra3HandicapPercent = pct; }
 
 	/// reset the sciences to just the intrinsic ones from the playertemplate, if any.
 	void resetSciences();
@@ -872,6 +877,8 @@ private:
 	UnsignedInt						m_ra3RedAlertFrame;			///< (SAVE) OpenCNC (Red Alert 3, R6.9 (4)): when the red alert began (0: none)
 	std::vector<AsciiString>	m_ra3Store;	///< (SAVE, version 12) OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE): ra3StorePush
 	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier
+	Bool									m_ra3ShareResources = FALSE;	///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x841590)
+	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)
 
 	Bool									m_listInScoreScreen;	///< should this player be listed in the score screen or not.
 	Bool									m_unitsShouldHunt;

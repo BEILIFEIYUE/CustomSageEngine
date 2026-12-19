@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/GlobalData.h"	// (rules 4, E101 11-30, the garrison aura package)
 #include "Common/LogicSwitch.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -571,9 +572,28 @@ void RA3EncloseUpdate::onDelete()
 //-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::encloses(const Object *obj)
 {
-	if (s_domes.empty() || !obj)
+	if (!obj)
 		return FALSE;
 	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
+	if (RA3GlobalSettings1C::registeredObjSetOn())
+	{
+		const std::set<ObjectID> &enclosures = RA3GlobalSettings1C::globalObjectSet(RA3GlobalSettings1C::SET_ENCLOSURES);
+		for (ObjectID id : enclosures)
+		{
+			const Object *dome = TheGameLogic->findObjectByID(id);
+			const RA3EncloseUpdate *e = dome && dome != obj && !dome->isEffectivelyDead() ? static_cast<const RA3EncloseUpdate *>(dome->findUpdateModule(key)) : nullptr;
+			if (!e)
+				continue;
+			const RA3EncloseUpdateModuleData *d = e->getRA3EncloseUpdateModuleData();
+			if (d->m_filter.isSet() && !d->m_filter.matches(obj, dome))
+				continue;
+			if (distance2D(*obj->getPosition(), *dome->getPosition()) <= d->m_radius)
+				return TRUE;
+		}
+		return FALSE;
+	}
+	if (s_domes.empty())
+		return FALSE;
 	for (ObjectID id : s_domes)
 	{
 		const Object *dome = TheGameLogic->findObjectByID(id);
@@ -600,15 +620,17 @@ static Bool ra3DomeRingOn()
 //-------------------------------------------------------------------------------------------------
 const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 {
-	if (s_domes.empty())
-		return nullptr;
 	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
-	// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20: r44_result_A-cont 6-(a); 6A8EB0 -> 687C50, E1 + E2; GGC_RA3_SP_DOME_RING_OLD)
+	const Bool useRegSet = RA3GlobalSettings1C::registeredObjSetOn();
+	if (!useRegSet && s_domes.empty())
+		return nullptr;
+	// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20: r44_result_A-cont 6-(a); 6A8EB0 -> 687C50, E1 + E2; GGC_RA3_SP_DOME_RING_OLD;
+	// Phase 1C REGISTERED_OBJSET: 7C3880 -> 72BB90 2D squared distance over RegisteredObjectSet 52 ENCLOSURES, E1 + E2)
 	// the original's ground cells with 0x20000: set when a STRUCTURE with KindOf ENCLOSURE goes into the pathfinding map, those
 	// whose centre is within its RING shape's inner radius (MinorRadius x its scale); taken off when it goes. Ours: worked out
 	// now (a dome does not move): the place's 20-unit cell (trunc(x * 0.05f), as 6940E0), its centre half a cell in, within
-	// m_ra3RingInnerRadius of the dome (2D, <=); a dome without one none; of those that take it the nearest to the place
-	// (STAND-IN: 7C3880's comparer 7AFB60 and its registry 52 E0). STAND-IN: the scale 1, the shape at the dome's position, every
+	// m_ra3RingInnerRadius of the dome (2D, <=); a dome without one none; of those that take it the nearest to the place by 2D
+	// squared distance (ties broken by ascending ObjectID in set 52). STAND-IN: the scale 1, the shape at the dome's position, every
 	// place as on the ground layer
 	if (ra3DomeRingOn())
 	{
@@ -616,6 +638,27 @@ const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 		Coord3D centre;
 		centre.set((cx + 0.5f) * 20.0f, (cy + 0.5f) * 20.0f, 0.0f);
 		const Object *ring = nullptr;
+		Real ringDistSq = 0.0f;
+		if (useRegSet)
+		{
+			const std::set<ObjectID> &enclosures = RA3GlobalSettings1C::globalObjectSet(RA3GlobalSettings1C::SET_ENCLOSURES);
+			for (ObjectID id : enclosures)
+			{
+				const Object *dome = TheGameLogic->findObjectByID(id);
+				const RA3EncloseUpdate *e = dome && !dome->isEffectivelyDead() ? static_cast<const RA3EncloseUpdate *>(dome->findUpdateModule(key)) : nullptr;
+				const Real inner = e ? e->getRA3EncloseUpdateModuleData()->m_ra3RingInnerRadius : 0.0f;
+				if (inner <= 0.0f || distance2D(centre, *dome->getPosition()) > inner)
+					continue;
+				const Real dx = p.x - dome->getPosition()->x, dy = p.y - dome->getPosition()->y;
+				const Real dSq = dx * dx + dy * dy;
+				if (!ring || dSq < ringDistSq)
+				{
+					ring = dome;
+					ringDistSq = dSq;
+				}
+			}
+			return ring;
+		}
 		Real ringDistance = 0.0f;
 		for (ObjectID id : s_domes)
 		{
@@ -635,6 +678,26 @@ const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 	}
 	const Object *best = nullptr;
 	Real bestDistance = 0.0f;
+	if (useRegSet)
+	{
+		const std::set<ObjectID> &enclosures = RA3GlobalSettings1C::globalObjectSet(RA3GlobalSettings1C::SET_ENCLOSURES);
+		for (ObjectID id : enclosures)
+		{
+			const Object *dome = TheGameLogic->findObjectByID(id);
+			const RA3EncloseUpdate *e = dome && !dome->isEffectivelyDead() ? static_cast<const RA3EncloseUpdate *>(dome->findUpdateModule(key)) : nullptr;
+			if (!e)
+				continue;
+			const Real r = e->getRA3EncloseUpdateModuleData()->m_radius;
+			const Real dx = p.x - dome->getPosition()->x, dy = p.y - dome->getPosition()->y;
+			const Real dSq = dx * dx + dy * dy;
+			if (dSq <= r * r && (!best || dSq < bestDistance))
+			{
+				best = dome;
+				bestDistance = dSq;
+			}
+		}
+		return best;
+	}
 	for (ObjectID id : s_domes)
 	{
 		const Object *dome = TheGameLogic->findObjectByID(id);
@@ -654,21 +717,22 @@ const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 //-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::blocks(const Object *victim, const DamageInfo *damage)
 {
-	if (s_domes.empty() || !victim || !damage || damage->in.m_amount <= 0.0f)
+	const Bool useRegSet = RA3GlobalSettings1C::registeredObjSetOn();
+	if ((!useRegSet && s_domes.empty()) || !victim || !damage || damage->in.m_amount <= 0.0f)
 		return FALSE;
 	const Object *source = TheGameLogic->findObjectByID(damage->in.m_sourceID);
 	if (!source || source == victim)
 		return FALSE;
 	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
-	for (ObjectID id : s_domes)
+	auto checkDome = [&](ObjectID id) -> Bool
 	{
 		const Object *dome = TheGameLogic->findObjectByID(id);
 		const RA3EncloseUpdate *e = dome && !dome->isEffectivelyDead() ? static_cast<const RA3EncloseUpdate *>(dome->findUpdateModule(key)) : nullptr;
 		if (!e)
-			continue;
+			return FALSE;
 		const RA3EncloseUpdateModuleData *d = e->getRA3EncloseUpdateModuleData();
 		if (d->m_filter.isSet() && !d->m_filter.matches(victim, dome))
-			continue;
+			return FALSE;
 		const Bool victimIn = distance2D(*victim->getPosition(), *dome->getPosition()) <= d->m_radius;
 		const Bool sourceIn = distance2D(*source->getPosition(), *dome->getPosition()) <= d->m_radius;
 		if (victimIn != sourceIn)
@@ -690,7 +754,18 @@ Bool RA3EncloseUpdate::blocks(const Object *victim, const DamageInfo *damage)
 			}
 			return TRUE;
 		}
+		return FALSE;
+	};
+	if (useRegSet)
+	{
+		for (ObjectID id : RA3GlobalSettings1C::globalObjectSet(RA3GlobalSettings1C::SET_ENCLOSURES))
+			if (checkDome(id))
+				return TRUE;
+		return FALSE;
 	}
+	for (ObjectID id : s_domes)
+		if (checkDome(id))
+			return TRUE;
 	return FALSE;
 }
 

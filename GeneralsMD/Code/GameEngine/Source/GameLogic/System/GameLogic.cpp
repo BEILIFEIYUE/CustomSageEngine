@@ -56,6 +56,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/OpenCNCRules.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
@@ -500,6 +501,7 @@ void GameLogic::reset()
 	TheTerrainLogic->reset();
 	TheAI->reset();
 	TheScriptEngine->reset();
+	RA3GlobalSettings1C::clearObjectRegistry();
 
 	m_CRC = 0;
 	for(Int i = 0; i < MAX_SLOTS; ++i)
@@ -2518,6 +2520,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			}
 		}
 	}
+	RA3GlobalSettings1C::applyMatchSettings();
 	// update the loadscreen
 	updateLoadProgress(LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS);
 

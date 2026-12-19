@@ -22,6 +22,7 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/RA3Game.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Profile.h"
 #include "Common/RA3Tutorial.h"
 
@@ -3549,7 +3550,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w[0] == "money" && w.size() >= 2)
 	{
 		Player *me = scenarioPlayer();
-		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		Player *p = w.size() >= 3 ? ownerNamed(w[2], me) : me;
 		if (p && p->getMoney())
 		{
 			Money *m = p->getMoney();
@@ -3561,14 +3562,162 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if (w[0] == "expect" && w.size() >= 4 && w[1] == "money")
 	{
-		const bool enemy = w.size() >= 5 && w[2] == "enemy";
 		Player *me = scenarioPlayer();
-		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
+		Player *who = w.size() >= 5 ? ownerNamed(w[2], me) : nullptr;
+		const bool hasWho = who != nullptr || (w.size() >= 5 && w[2] == "enemy");
+		Player *p = hasWho ? who : me;
 		const Real money = p && p->getMoney() ? (Real)p->getMoney()->countMoney() : -1.0f;
-		const std::string &op = w[enemy ? 3 : 2], &value = w[enemy ? 4 : 3];
+		const std::string &op = w[hasWho ? 3 : 2], &value = w[hasWho ? 4 : 3];
 		char text[128];
-		snprintf(text, sizeof(text), "money%s %.0f %s %s", enemy ? " enemy" : "", money, op.c_str(), value.c_str());
+		snprintf(text, sizeof(text), "money%s %.0f %s %s", hasWho ? (std::string(" ") + w[2]).c_str() : "", money, op.c_str(), value.c_str());
 		expectResult(c, compare(money, op, (Real)atof(value.c_str())), text);
+		return;
+	}
+	// OpenCNC (rules 4, Phase 1C TEST-ONLY scenario helpers & read-only expect checks)
+	if (w[0] == "shareresources" && w.size() >= 2)
+	{
+		Player *p = w.size() >= 3 ? ownerNamed(w[2], me) : me;
+		if (p)
+			p->setRA3ShareResources((w[1] == "on" || w[1] == "1" || w[1] == "yes") ? TRUE : FALSE);
+		return;
+	}
+	if (w[0] == "handicap" && w.size() >= 2)
+	{
+		Player *p = w.size() >= 3 ? ownerNamed(w[2], me) : me;
+		if (p)
+			p->setRA3HandicapPercent(atoi(w[1].c_str()));
+		return;
+	}
+	if (w[0] == "relation" && w.size() >= 4)
+	{
+		Player *pa = ownerNamed(w[1], me);
+		Player *pb = ownerNamed(w[2], me);
+		if (pa && pb)
+		{
+			const Relationship r = w[3] == "allies" ? ALLIES : w[3] == "enemies" ? ENEMIES : NEUTRAL;
+			pa->setPlayerRelationship(pb, r);
+			pa->setTeamRelationship(pb->getDefaultTeam(), r);
+			pb->setPlayerRelationship(pa, r);
+			pb->setTeamRelationship(pa->getDefaultTeam(), r);
+		}
+		return;
+	}
+	if (w[0] == "playertype" && w.size() >= 3)
+	{
+		Player *p = ownerNamed(w[1], me);
+		if (p)
+			p->setPlayerType(w[2] == "human" ? PLAYER_HUMAN : PLAYER_COMPUTER, FALSE);
+		return;
+	}
+	if (w[0] == "gift" && w.size() >= 3)
+	{
+		Object *u = unitByName(w[1]);
+		Player *dst = ownerNamed(w[2], me);
+		if (u && dst && u->getControllingPlayer())
+			RA3GlobalSettings1C::giftObjects(u->getControllingPlayer(), dst, { u->getID() });
+		return;
+	}
+	if (w[0] == "cratespawner")
+	{
+		RA3GlobalSettings1C::spawnRandomCrateSpawner();
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "regset")
+	{
+		const Int setId = RA3GlobalSettings1C::findSetIdByName(w[2].c_str());
+		Player *who = (w[3] == "me" || w[3] == "enemy" || w[3] == "neutral" || (w[3].size() >= 2 && w[3][0] == 'p' && isdigit((unsigned char)w[3][1])))
+			? ownerNamed(w[3], me) : nullptr;
+		const size_t k = who ? 4 : 3;
+		if (w.size() >= k + 2 && (w[k] == "has" || w[k] == "lacks"))
+		{
+			const Object *u = unitByName(w[k + 1]);
+			bool present = false;
+			if (u && setId >= 0 && RA3GlobalSettings1C::registeredObjSetOn())
+			{
+				const std::set<ObjectID> &s = who
+					? RA3GlobalSettings1C::playerObjectSet(who->getPlayerIndex(), setId)
+					: RA3GlobalSettings1C::globalObjectSet(setId);
+				present = s.count(u->getID()) != 0;
+			}
+			const bool ok = w[k] == "has" ? present : !present;
+			char text[160];
+			snprintf(text, sizeof(text), "regset %s %s %s (%s)", w[2].c_str(), w[k].c_str(), w[k + 1].c_str(), present ? "has" : "lacks");
+			expectResult(c, ok, text);
+			return;
+		}
+		if (w.size() >= k + 2)
+		{
+			Real cnt = 0.0f;
+			if (setId >= 0 && RA3GlobalSettings1C::registeredObjSetOn())
+			{
+				const std::set<ObjectID> &s = who
+					? RA3GlobalSettings1C::playerObjectSet(who->getPlayerIndex(), setId)
+					: RA3GlobalSettings1C::globalObjectSet(setId);
+				cnt = (Real)s.size();
+			}
+			char text[160];
+			snprintf(text, sizeof(text), "regset %s %.0f %s %s", w[2].c_str(), cnt, w[k].c_str(), w[k + 1].c_str());
+			expectResult(c, compare(cnt, w[k], (Real)atof(w[k + 1].c_str())), text);
+			return;
+		}
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "buildtime")
+	{
+		const ThingTemplate *tt = findThing(w[2].c_str());
+		Player *who = (w.size() >= 6 && (w[3] == "me" || w[3] == "enemy" || (w[3].size() >= 2 && w[3][0] == 'p')))
+			? ownerNamed(w[3], me) : me;
+		const size_t k = (w.size() >= 6 && (w[3] == "me" || w[3] == "enemy" || (w[3].size() >= 2 && w[3][0] == 'p'))) ? 4 : 3;
+		const Real bt = (tt && who) ? (Real)tt->calcTimeToBuild(who) : -1.0f;
+		char text[160];
+		snprintf(text, sizeof(text), "buildtime %s %.0f %s %s", w[2].c_str(), bt, w[k].c_str(), w[k + 1].c_str());
+		expectResult(c, compare(bt, w[k], (Real)atof(w[k + 1].c_str())), text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 3 && w[1] == "ordersshader")
+	{
+		const RA3GlobalSettings1C::OrdersManagerData &om = RA3GlobalSettings1C::ordersManagerData();
+		const char *got = (RA3GlobalSettings1C::globalSettings1COn() && om.loaded && om.buildPlacementShader.isNotEmpty())
+			? om.buildPlacementShader.str() : "none";
+		char text[160];
+		snprintf(text, sizeof(text), "ordersshader %s (want %s)", got, w[2].c_str());
+		expectResult(c, _stricmp(got, w[2].c_str()) == 0, text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "runahead")
+	{
+		const Real slack = TheGlobalData ? (Real)TheGlobalData->m_networkRunAheadSlack : -1.0f;
+		char text[128];
+		snprintf(text, sizeof(text), "runahead %.0f %s %s", slack, w[2].c_str(), w[3].c_str());
+		expectResult(c, compare(slack, w[2], (Real)atof(w[3].c_str())), text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "projpath")
+	{
+		const RA3GlobalSettings1C::ProjectilePathData *pp = RA3GlobalSettings1C::globalSettings1COn()
+			? RA3GlobalSettings1C::findProjectilePath(w[2].c_str()) : nullptr;
+		const Real pts = pp ? (Real)pp->points.size() : 0.0f;
+		bool normOk = true;
+		if (pp && !pp->points.empty())
+		{
+			const auto &last = pp->points.back();
+			const Real nSq = last.x * last.x + last.y * last.y + last.z * last.z + last.w * last.w;
+			normOk = fabsf(nSq - 1.0f) < 0.01f;
+		}
+		char text[160];
+		snprintf(text, sizeof(text), "projpath %s %.0f %s %s (normOk=%d)", w[2].c_str(), pts, w[3].c_str(), w[4].c_str(), normOk ? 1 : 0);
+		expectResult(c, normOk && compare(pts, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "camodetect")
+	{
+		const Object *det = unitByName(w[2]);
+		const Object *self = unitByName(w[3]);
+		const bool hit = det && self && RA3GlobalSettings1C::globalSettings1COn() &&
+			RA3GlobalSettings1C::matchesCamouflageDetector(det, self);
+		const bool want = w[4] == "yes";
+		char text[160];
+		snprintf(text, sizeof(text), "camodetect %s %s %s", w[2].c_str(), w[3].c_str(), hit ? "yes" : "no");
+		expectResult(c, hit == want, text);
 		return;
 	}
 	// (R6.2) the local player's (or the enemy's) power: what it makes, what it uses, the difference (since "mark power")
@@ -4899,6 +5048,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				RA3SecondaryDamageTracker::add(o, (Real)atof(w[2].c_str()));
 				continue;
 			}
+			if (w[1] == "cheer")
+			{
+				if (RA3GlobalSettings1C::emotionTrackerOn())
+					RA3WeaponStatuses::ra3TriggerEmotion(o, RA3GlobalSettings1C::EMOTION_TYPE_CHEER);
+				else
+					o->setSpecialModelConditionState(MODELCONDITION_SPECIAL_CHEERING, LOGICFRAMES_PER_SECOND * 3);
+				continue;
+			}
 			if (w[1] == "hit" && w.size() >= 5)
 			{
 				// OpenCNC (rules 4, E187 12-07, NBM-6; a test's cheat) "<unit> hit <amount> <TYPE> <DEATH> [by <unit>]": as damage, with a
@@ -6153,6 +6310,7 @@ void RA3Game::importGameData()
 		s_scatterDistance = gd.unitAI.scatterDistance;
 		s_attackMovementPersistFrames = gd.unitAI.attackMovementPersistFrames;
 	}
+	RA3GlobalSettings1C::loadFromDatabase();
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
@@ -6427,6 +6585,17 @@ void RA3Game::importObjects()
 		g_quietImportFailures = false;
 		say("import all: %u GameObjects, %u imported, %u not accepted, %u there already", (unsigned)every.size(), ok, failed, there);
 	}
+}
+
+bool RA3Game::ensureObjectImported(const char *name)
+{
+	if (!name || !name[0] || !TheSageAssetManager || !TheThingFactory)
+		return false;
+	if (TheThingFactory->findTemplate(Sage::objectName(name).c_str(), FALSE))
+		return true;
+	Sage::ImportOptions opt = importOptions(TheSageAssetManager);
+	std::set<std::string> done;
+	return importOne(name, opt, done, false, TheSageAssetManager);
 }
 
 void RA3Game::loadMapAssets(const AsciiString &mapName)

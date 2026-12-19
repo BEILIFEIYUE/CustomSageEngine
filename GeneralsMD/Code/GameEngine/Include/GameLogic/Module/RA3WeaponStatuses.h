@@ -105,6 +105,9 @@ public:
 	Real m_ra3AimHigh = 0.4f;	///< AimHighThreshold
 	Real m_ra3AimNear = 0.0f;	///< AimNearDistance (AIM_NEAR: the engine has none, not used)
 	Real m_ra3AimFar = 0.0f;	///< AimFarDistance (AIM_FAR: the engine has none, not used)
+	// OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: 0x756AA0 / 0x73C500 / 0x4DB510 / 0x4DE410 / 0x4ED8E0, E1 + E2)
+	// EmotionTrackerUpdate hosted here so GgcPoolTable stays 790 and m_sleepyUpdates is unperturbed in rules-3 replays.
+	std::vector<AsciiString> m_ra3Emotions;	///< AddEmotion template names in authored order
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -234,6 +237,10 @@ public:
 	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 79EA10 / 78E360, E1) a leeched hit for it at the frame due: its update's first step
 	/// then (Object::attemptDamage); saved (version 13, not in the CRC)
 	static void ra3LeechQueue(Object *obj, const DamageInfoInput &in, UnsignedInt due);
+	/// OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: 0x756AA0 / 0x73C500 / 0x4DB510 / 0x4DE410 / 0x4ED8E0, E1 + E2)
+	static Bool ra3TriggerEmotion(Object *obj, Int emotionType);
+	static Bool ra3IsEmotionPreventingPlayerCommands(const Object *obj);
+	static Int ra3ActiveEmotionIndex(const Object *obj);
 
 private:
 	enum { STATUS_WORDS = 8 };	///< 256 bits: Red Alert 3 has 223 statuses
@@ -277,4 +284,10 @@ private:
 	std::vector<RA3LeechHit> m_ra3LeechHits;	///< (E214) ra3LeechQueue's, in order (saved, version 13; not in the CRC)
 	UnsignedInt ra3LeechFirstDue() const;	///< (E214) the first of them (0: none)
 	void ra3LeechDeliver(UnsignedInt now);	///< (E214) those due: to the object (Object::attemptDamage)
+	Int m_ra3EmotionActiveIdx = -1;	///< (rules 4, Phase 1C EMOTION_TRACKER) active index in m_ra3Emotions (-1: none; saved, version 14)
+	UnsignedInt m_ra3EmotionUntil = 0;	///< end frame of active emotion (0: none)
+	Bool m_ra3EmotionPreventPlayerCmds = FALSE;	///< AI+1094 PREVENT_PLAYER_COMMANDS while active
+	AsciiString m_ra3EmotionAddedMod;	///< active ATTRIBUTEMODIFIER_WHILE_EMOTION_ACTIVE modifier to remove on end
+	std::vector<UnsignedInt> m_ra3EmotionCooldownUntil;	///< per-entry DurationInactive cooldown end frame
+	void ra3EndEmotion();
 };

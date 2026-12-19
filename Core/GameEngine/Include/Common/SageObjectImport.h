@@ -722,6 +722,7 @@ struct BinaryDumbProjectileSpec
 	bool ra3LineAtTarget = false;
 	float ra3TargetVectorOffset = 0.0f;
 	bool ra3TargetOffsetAlongVec = false;
+	std::string ra3ProjectilePath;
 };
 
 struct BinaryPhysicsSpec
@@ -834,6 +835,7 @@ struct BinaryInvisibilityStealthSpec
 	float ra3ReinvisibilityDelay = 0.5f;
 	bool friendlyOpacityFull = false;
 	bool ra3FieldFireStatus = false;
+	bool ra3Camouflage = false;
 };
 
 // Stage 2D: Pure-field binary descriptors for complex ClientUpdate, AIUpdate + TurretAIData,
@@ -1289,6 +1291,7 @@ struct BinaryWeaponStatusesSpec
 	float ra3AimHigh = 0.4f;
 	float ra3AimNear = 0.0f;
 	float ra3AimFar = 0.0f;
+	std::vector<std::string> ra3Emotions;
 };
 
 struct BinaryStancesSpec
@@ -1918,6 +1921,7 @@ struct BinarySlowDeathAndStructSpec
 	float ra3ReinvisibilityDelay = -1.0f;
 	bool ra3DisguiseInstant = false;
 	bool ra3FieldFireStatus = false;
+	bool ra3Camouflage = false;
 
 	bool hasDetectionRate = false;
 	uint32_t detectionRateMs = 0;

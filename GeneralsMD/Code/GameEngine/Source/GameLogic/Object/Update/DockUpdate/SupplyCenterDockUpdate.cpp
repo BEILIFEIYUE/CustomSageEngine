@@ -210,8 +210,8 @@ void SupplyCenterDockUpdate::ra3FoldLoad( Object *docker )
 	* CashMultiplier 1, so units = money) taken, fewer when less is left; units < 0: all that is left, and its box with it (6E39B0 /
 	* 74BE80 at the end; the HEAD's action() drops the box with the load). Paid now: the amount x the player's harvester rate (the HEAD's
 	* (1 + the protocols' bonus) x the skirmish AI's cheat) with the fraction the money kept from before (Money::ra3Whole: 8493A0's +16,
-	* floor, the rest kept for the next), a deposit with its sound (8493A0's a9 = 1: one each) and the score. STAND-IN: the share-out to
-	* other players (841590) not done. The rate's parts (E234-RATE; E259 12-14: round 51 made them the original's, R51-57 = R51E-44,
+	* floor, the rest kept for the next), a deposit with its sound (8493A0's a9 = 1: one each), the score, and ResourceSettings share-out
+	* to allied ShareResources players (841590, category 2 HARVESTER). The rate's parts (E234-RATE; E259 12-14: round 51 made them the original's, R51-57 = R51E-44,
 	* 841250-84131E, E2: type 2 = (1 + 83EFD0's sum of the protocols, below 0 taken as 0) x the skirmish AI's table 886010, multiplied, as
 	* ours). (E259, REFINE_CARRYING: R51E-48, 71C8D0 E1) the step that empties the load drops its boxes then (CARRYING off) */
 // ------------------------------------------------------------------------------------------------
@@ -250,7 +250,7 @@ void SupplyCenterDockUpdate::ra3PayStep( Object *docker, Int units )
 		if( paid > 0 )
 		{
 			const Money::RA3NoCheatScope ra3NoCheat;	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) its rate has the AI's cheat already
-			owner->getMoney()->deposit( paid );
+			owner->getMoney()->depositRA3Category( paid, 2 );
 			owner->getScoreKeeper()->addMoneyEarned( paid );
 		}
 	}
@@ -319,7 +319,7 @@ Bool SupplyCenterDockUpdate::action( Object* docker, Object *drone )
 	{
 		Money *ownerPlayerMoney = ownerPlayer->getMoney();
 		const Money::RA3NoCheatScope ra3NoCheat;	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) a harvest: its rate has the AI's cheat already
-		ownerPlayerMoney->deposit(value);
+		ownerPlayerMoney->depositRA3Category(value, 2);
 		ownerPlayer->getScoreKeeper()->addMoneyEarned(value);
 
 

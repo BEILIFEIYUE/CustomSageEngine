@@ -33,6 +33,7 @@
 #include "Common/BuildAssistant.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/RA3Game.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Profile.h"
 #include "Common/RA3Tutorial.h"
 #include "Common/SageAssetManager.h"
@@ -3955,6 +3956,8 @@ const Sage::Asset *ghostPlacementShader()
 {
 	if (!TheSageAssetManager)
 		return nullptr;
+	if (RA3GlobalSettings1C::globalSettings1COn())
+		return RA3GlobalSettings1C::buildPlacementShaderAsset();
 	Sage::ScopedGame sg(TheSageAssetManager->game());
 	Sage::AssetDatabase &db = TheSageAssetManager->database();
 	if (const Sage::Asset *oms = TheSageAssetManager->find("OrdersManagerSettings", "OrdersManagerSettings"))

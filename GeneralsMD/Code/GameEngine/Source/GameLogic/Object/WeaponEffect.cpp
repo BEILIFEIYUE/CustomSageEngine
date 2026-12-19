@@ -189,6 +189,19 @@ Bool WeaponObjectFilter::relationshipAllows(const Object *victim, const Object *
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::relationshipAllowsPlayer(const Object *victim, const Player *sourcePlayer) const
+{
+	if (!m_relationships || !sourcePlayer)
+		return TRUE;
+	const Team *vt = victim ? victim->getTeam() : nullptr;
+	const Relationship r = vt ? sourcePlayer->getRelationship(vt) : NEUTRAL;
+	UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
+	if (victim && sourcePlayer == victim->getControllingPlayer())
+		bits |= 8u;
+	return (m_relationships & bits) != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool WeaponObjectFilter::conditionsAllow(const Object *victim) const
 {
 	if (m_conditions.empty() && m_conditionsExclude.empty())
@@ -448,6 +461,110 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 	// (R5.8) the relationships first: +THING takes those things among them (a base defense's RepairAllies
 	// EngineerContain: the allies' engineers, not the enemy's)
 	if (!relationshipAllows(victim, source))
+		return FALSE;
+	for (const AsciiString &t : m_includeThings)
+		if (sameFilterThingName(t, name))
+			return TRUE;
+	if (m_status.any() && !victim->getStatusBits().testForAll(m_status))
+		return FALSE;
+	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
+		return FALSE;
+	for (const AsciiString &st : m_ra3Status)
+		if (!RA3WeaponStatuses::isOn(victim, st.str()))
+			return FALSE;
+	for (const AsciiString &st : m_ra3StatusExclude)
+		if (RA3WeaponStatuses::isOn(victim, st.str()))
+			return FALSE;
+	if (!conditionsAllow(victim))
+		return FALSE;
+	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
+		return FALSE;
+	if (m_include.any())
+		return victim->isAnyKindOf(m_include);
+	return m_rule != RULE_NONE && m_rule != RULE_UNPARSED;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::matchesRA3Player(const Object *victim, const Player *sourcePlayer) const
+{
+	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
+	if (!relationshipAllowsPlayer(victim, sourcePlayer))
+		return FALSE;
+	const AsciiString &name = victim->getTemplate()->getName();
+	Bool named = FALSE;
+	if (old2)
+	{
+		for (const AsciiString &t : m_includeThings)
+			if (sameFilterThingName(t, name))
+				return TRUE;
+	}
+	else
+		named = includesThing(victim);
+	if (!named)
+	{
+		for (const AsciiString &t : m_excludeThings)
+			if (sameFilterThingName(t, name))
+				return FALSE;
+		if (matchesFilterThingHash(m_excludeThingHashes, name))
+			return FALSE;
+		const ThingTemplate *vt = victim->getTemplate();
+		const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
+		if (ra3Kinds && !ra3KindsPass(vt, old2))
+			return FALSE;
+		if (!ra3Kinds && m_exclude.any() && victim->isAnyKindOf(m_exclude))
+			return FALSE;
+		switch (ra3Kinds ? RULE_ALL : m_rule)
+		{
+			case RULE_ALL:
+				break;
+			case RULE_UNPARSED:
+				return FALSE;
+			case RULE_NONE:
+				if (!old2)
+				{
+					if (!m_include.any() || !victim->isKindOfMulti(m_include, KINDOFMASK_NONE))
+						return FALSE;
+					break;
+				}
+				// fall through
+			case RULE_ANY:
+			default:
+				if (!m_include.any() || !victim->isAnyKindOf(m_include))
+					return FALSE;
+				break;
+		}
+	}
+	if (m_status.any() || !m_ra3Status.empty())
+	{
+		Bool any = m_status.any() && victim->getStatusBits().testForAny(m_status);
+		for (size_t i = 0; !any && i < m_ra3Status.size(); ++i)
+			any = RA3WeaponStatuses::isOn(victim, m_ra3Status[i].str());
+		if (!any)
+			return FALSE;
+	}
+	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
+		return FALSE;
+	for (const AsciiString &st : m_ra3StatusExclude)
+		if (RA3WeaponStatuses::isOn(victim, st.str()))
+			return FALSE;
+	return conditionsAllow(victim);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool WeaponObjectFilter::matchesForPlayer(const Object *victim, const Player *sourcePlayer) const
+{
+	if (!m_set)
+		return TRUE;
+	if (!victim)
+		return FALSE;
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
+	if (!old && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+		return matchesRA3Player(victim, sourcePlayer);
+	const AsciiString &name = victim->getTemplate()->getName();
+	for (const AsciiString &t : m_excludeThings)
+		if (sameFilterThingName(t, name))
+			return FALSE;
+	if (!relationshipAllowsPlayer(victim, sourcePlayer))
 		return FALSE;
 	for (const AsciiString &t : m_includeThings)
 		if (sameFilterThingName(t, name))

@@ -5673,6 +5673,15 @@ std::string Importer::projectile(const Asset &go)
 			ra3BombFallLines(flight, m, move);
 			// OpenCNC (rules 4, E178 12-06, BOMB-9 / CONST-3) its StateMachine, a straight one's numbers: ra3ShotSweepLines
 			ra3ShotSweepLines(flight, m, move);
+			if (move.isType("BezierSplineProjectile") || move.isType("BezierSpline"))
+			{
+				for (uint32_t off : move.valueList("Path"))
+					if (const Asset *pp = refAt(go, off, "ProjectilePath"))
+					{
+						flight += std::string("    RA3ProjectilePath = ") + pp->instanceName() + "\n";
+						break;
+					}
+			}
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
 		{
@@ -8195,6 +8204,40 @@ static void ra3AimWeaponLines(std::string &behaviors, const TokenObject &t)
 			behaviors += "    RA3AimFar = " + rawNum(m.getFloat("AimFarDistance", 0)) + "\n";
 			return;
 		}
+}
+
+/// OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: 0x756AA0 / 0x73C500 / 0x4DB510 / 0x4DE410 / 0x4ED8E0, E1 + E2)
+/// EmotionTrackerUpdate AddEmotion references hosted on RA3WeaponStatuses (pool table stays 790). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3EmotionTrackerLines(std::string &behaviors, const TokenObject &t, const ImportOptions &opt)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("EmotionTrackerUpdate"))
+			continue;
+		const Asset *a = m.asset();
+		if (!a)
+			return;
+		std::string list;
+		for (uint32_t off : m.valueList("AddEmotion"))
+		{
+			const uint32_t v = m.u32At(off);
+			const Asset *et = nullptr;
+			if (v >= 1 && v <= a->refCount && a->refs && a->refs[v - 1].typeId == hash("EmotionTemplate"))
+				et = opt.find ? opt.find("EmotionTemplate", a->refs[v - 1].instanceId) : nullptr;
+			else if (v && opt.find)
+				et = opt.find("EmotionTemplate", v);
+			if (et && et->instanceName()[0] != '\0')
+				list += std::string(" ") + et->instanceName();
+		}
+		if (!list.empty())
+			behaviors += "    RA3Emotions =" + list + "\n";
+		return;
+	}
 }
 
 /// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) a SecondaryDamageTracker EffectInfo's
@@ -12244,6 +12287,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    HintDetectableConditions = " + hint + "\n";
 				behaviors += "    FriendlyOpacityMin = " + num(roundf(m.getFloat("OpacityMin", 0.4f) * 100)) + "%\n";
 				behaviors += "    FriendlyOpacityMax = " + num(roundf(m.getFloat("OpacityMax", 1.0f) * 100)) + "%\n";
+				if (n.valid() && n.getInt("InvisibilityType", 0) == 1)
+					behaviors += "    RA3Camouflage = Yes\n";
 				behaviors += "  End\n";
 			}
 		}
@@ -13860,6 +13905,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		ra3MonitorLines(behaviors, t);	// (rules 4, E154 12-06, the package 10D: BHR-11) its OCLMonitorUpdate
 		ra3HitReactionLines(behaviors, t);	// (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior
 		ra3AimWeaponLines(behaviors, t);	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1) its AimWeapon
+		ra3EmotionTrackerLines(behaviors, t, opt);	// (rules 4, Phase 1C EMOTION_TRACKER) its EmotionTrackerUpdate
 		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B: PPW-11, R45A-13; 7AAD90, E1) its InvalidTargetsDeathUpdate (InvalidStatus):
 		// kept by this module (no module of its own: the pool table stays 790); read only under rules 4 (GGC_RA3_PP_BEACONDEATH_OLD)
 		for (const TokenObject &m : t.list("Behaviors"))
@@ -15187,6 +15233,15 @@ std::string Importer::projectileBinary(const Asset &go)
 				flightSpec.ra3LineMinTarget = m.getFloat("MinTargetDistance");
 				if (flagSet(m.getFlags("Flags", 1), 0))
 					flightSpec.ra3LineAtTarget = true;
+			}
+			if (move.isType("BezierSplineProjectile") || move.isType("BezierSpline"))
+			{
+				for (uint32_t off : move.valueList("Path"))
+					if (const Asset *pp = refAt(go, off, "ProjectilePath"))
+					{
+						flightSpec.ra3ProjectilePath = pp->instanceName();
+						break;
+					}
 			}
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
@@ -16928,6 +16983,7 @@ static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const
 			else if (k == "RA3AimHigh") sp->ra3AimHigh = (float)atof(toks[2].c_str());
 			else if (k == "RA3AimNear") sp->ra3AimNear = (float)atof(toks[2].c_str());
 			else if (k == "RA3AimFar") sp->ra3AimFar = (float)atof(toks[2].c_str());
+			else if (k == "RA3Emotions") assignVec(toks, sp->ra3Emotions);
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_WEAPON_STATUSES;
@@ -17814,6 +17870,7 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 			else if (k == "RA3ReinvisibilityDelay") { sp->hasRA3ReinvisibilityDelay = true; sp->ra3ReinvisibilityDelay = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3DisguiseInstant") sp->ra3DisguiseInstant = parseYesNoBool(toks[2]);
 			else if (k == "RA3FieldFireStatus") sp->ra3FieldFireStatus = parseYesNoBool(toks[2]);
+			else if (k == "RA3Camouflage") sp->ra3Camouflage = parseYesNoBool(toks[2]);
 			else return false;
 			break;
 

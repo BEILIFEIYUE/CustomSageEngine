@@ -281,6 +281,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"PARKINGPLACE_HELIPAD_DOOR_OPEN",
 	"PARKINGPLACE_HELIPAD_DOOR_CLOSING",
 	"PARKINGPLACE_HELIPAD_DOOR_CLOSED",
+	"EMOTION_CELEBRATING",	// OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: bit 357)
 
 	nullptr
 };

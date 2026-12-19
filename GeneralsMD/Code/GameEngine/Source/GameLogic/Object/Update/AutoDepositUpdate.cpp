@@ -198,7 +198,7 @@ UpdateSleepTime AutoDepositUpdate::update()
 
 		if( modData->m_isActualMoney )
 		{
-			us->getControllingPlayer()->getMoney()->deposit( moneyAmount );
+			us->getControllingPlayer()->getMoney()->depositRA3Category( moneyAmount, 4 );
 			us->getControllingPlayer()->getScoreKeeper()->addMoneyEarned( modData->m_depositAmount);
 		}
 		if( ra3Parity && !modData->m_ra3GiveNoXP )

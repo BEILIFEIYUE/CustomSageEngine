@@ -46,8 +46,10 @@
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// (OpenCNC e4_grid20: GGC_LOGIC_ENV)
 #include "Common/RA3Game.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/OverchargeBehavior.h"
@@ -2849,6 +2851,11 @@ void AIGroup::groupCheer( CommandSourceType cmdSource )
 	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
 	{
 		Object *object = (*i);
+		if( RA3GlobalSettings1C::emotionTrackerOn() )
+		{
+			RA3WeaponStatuses::ra3TriggerEmotion( object, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
+			continue;
+		}
 		//This allows all special conditions states to reset after a specified delay. Assume
 		//only one works at a time (it'll clear any others).
 		object->setSpecialModelConditionState( MODELCONDITION_SPECIAL_CHEERING, LOGICFRAMES_PER_SECOND * 3 );

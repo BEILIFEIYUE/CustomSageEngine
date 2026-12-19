@@ -22,8 +22,10 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/RA3Game.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/SageEnums.h"
 #include "Common/Xfer.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -229,6 +231,8 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3AimHigh", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AimHigh) },
 		{ "RA3AimNear", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AimNear) },
 		{ "RA3AimFar", INI::parseReal, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AimFar) },
+		// OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: EmotionTrackerUpdate AddEmotion templates)
+		{ "RA3Emotions", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3Emotions) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -1262,7 +1266,152 @@ UnsignedInt RA3WeaponStatuses::nextDue(UnsignedInt first) const
 		first = m_ra3AimDue;
 	if (!m_ra3LeechHits.empty() && ra3LeechFirstDue() < first)	// (rules 4, E214 12-08, 9-2a ATTACH_ABSORB) the leeched hits too
 		first = ra3LeechFirstDue();
+	if (m_ra3EmotionUntil != 0 && m_ra3EmotionUntil < first)	// (rules 4, Phase 1C EMOTION_TRACKER)
+		first = m_ra3EmotionUntil;
 	return first;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponStatuses::ra3EndEmotion()
+{
+	if (m_ra3EmotionActiveIdx < 0)
+		return;
+	Object *obj = getObject();
+	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	const RA3GlobalSettings1C::EmotionTemplateData *tpl =
+		(m_ra3EmotionActiveIdx < (Int)d->m_ra3Emotions.size())
+			? RA3GlobalSettings1C::findEmotionTemplate(d->m_ra3Emotions[m_ra3EmotionActiveIdx].str())
+			: nullptr;
+	if (tpl && obj)
+	{
+		if (tpl->durationInactive > 0.0f && TheGameLogic)
+		{
+			if ((Int)m_ra3EmotionCooldownUntil.size() <= m_ra3EmotionActiveIdx)
+				m_ra3EmotionCooldownUntil.resize(d->m_ra3Emotions.size(), 0u);
+			const UnsignedInt cd = (UnsignedInt)(tpl->durationInactive * LOGICFRAMES_PER_SECONDS_REAL);
+			if (cd > 0)
+				m_ra3EmotionCooldownUntil[m_ra3EmotionActiveIdx] = TheGameLogic->getFrame() + cd;
+		}
+		for (Int bit : tpl->clearOnEnd)
+			obj->clearModelConditionState((ModelConditionFlagType)bit);
+		for (Int bit : tpl->setOnEnd)
+			obj->setModelConditionState((ModelConditionFlagType)bit);
+	}
+	if (obj && m_ra3EmotionAddedMod.isNotEmpty())
+	{
+		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+			pool->remove(m_ra3EmotionAddedMod);
+	}
+	m_ra3EmotionAddedMod.clear();
+	m_ra3EmotionPreventPlayerCmds = FALSE;
+	m_ra3EmotionActiveIdx = -1;
+	m_ra3EmotionUntil = 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponStatuses::ra3TriggerEmotion(Object *obj, Int emotionType)
+{
+	if (!obj || obj->isEffectivelyDead() || !RA3GlobalSettings1C::emotionTrackerOn() || !TheGameLogic)
+		return FALSE;
+	RA3WeaponStatuses *ws = obj->getRA3WeaponStatuses();
+	if (!ws)
+		return FALSE;
+	const RA3WeaponStatusesModuleData *d = ws->getRA3WeaponStatusesModuleData();
+	if (d->m_ra3Emotions.empty())
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (ws->m_ra3EmotionActiveIdx >= 0)
+	{
+		if (ws->m_ra3EmotionUntil != 0 && ws->m_ra3EmotionUntil <= now)
+			ws->ra3EndEmotion();
+		else
+			return FALSE;
+	}
+	const AIUpdateInterface *ai = obj->getAI();
+	const Player *pl = obj->getControllingPlayer();
+	const Bool isHuman = pl != nullptr && pl->getPlayerType() == PLAYER_HUMAN;
+	for (size_t i = 0; i < d->m_ra3Emotions.size(); ++i)
+	{
+		const RA3GlobalSettings1C::EmotionTemplateData *tpl =
+			RA3GlobalSettings1C::findEmotionTemplate(d->m_ra3Emotions[i].str());
+		if (!tpl || tpl->type != emotionType)
+			continue;
+		if (i < ws->m_ra3EmotionCooldownUntil.size() && now < ws->m_ra3EmotionCooldownUntil[i])
+			continue;
+		// Retail 0x4DB510: IGNORE_IF_IDLE (0x1) / IGNORE_IF_BUSY (0x2) require non-null AIUpdateInterface
+		if ((tpl->options & (RA3GlobalSettings1C::EMOTION_OPT_IGNORE_IF_IDLE | RA3GlobalSettings1C::EMOTION_OPT_IGNORE_IF_BUSY)) != 0)
+		{
+			if (!ai)
+				continue;
+			const Bool busy = !ai->isIdle() || ai->isMoving();
+			if (busy && (tpl->options & RA3GlobalSettings1C::EMOTION_OPT_IGNORE_IF_BUSY) != 0)
+				continue;
+			if (!busy && (tpl->options & RA3GlobalSettings1C::EMOTION_OPT_IGNORE_IF_IDLE) != 0)
+				continue;
+		}
+		if ((tpl->options & (RA3GlobalSettings1C::EMOTION_OPT_IGNORE_IF_AI | RA3GlobalSettings1C::EMOTION_OPT_IGNORE_IF_HUMAN)) != 0)
+		{
+			if (isHuman && (tpl->options & RA3GlobalSettings1C::EMOTION_OPT_IGNORE_IF_HUMAN) != 0)
+				continue;
+			if (!isHuman && (tpl->options & RA3GlobalSettings1C::EMOTION_OPT_IGNORE_IF_AI) != 0)
+				continue;
+		}
+		if (tpl->enemyThreatComparison == RA3GlobalSettings1C::EMOTION_THREAT_VALID_IF_BELOW && 0 > tpl->enemyThreat)
+			continue;
+		if (tpl->enemyThreatComparison == RA3GlobalSettings1C::EMOTION_THREAT_VALID_IF_ABOVE && 0 < tpl->enemyThreat)
+			continue;
+
+		// Activate first matching template (0x4DE410 + 0x4DE580)
+		ws->m_ra3EmotionActiveIdx = (Int)i;
+		const Int durFrames = (Int)(tpl->durationActive * LOGICFRAMES_PER_SECONDS_REAL);
+		ws->m_ra3EmotionUntil = durFrames > 0 ? (now + (UnsignedInt)durFrames) : (now + 1u);
+		// Retail 0x4DE410 quirk: AI+1094 (PREVENT_PLAYER_COMMANDS) is set ONLY when AIState is 1 or 3..5.
+		ws->m_ra3EmotionPreventPlayerCmds =
+			(ai != nullptr &&
+			 (tpl->aiState == 1 || (tpl->aiState >= 3 && tpl->aiState <= 5)) &&
+			 (tpl->options & RA3GlobalSettings1C::EMOTION_OPT_PREVENT_PLAYER_COMMANDS) != 0) ? TRUE : FALSE;
+		for (Int bit : tpl->clearOnStart)
+			obj->clearModelConditionState((ModelConditionFlagType)bit);
+		for (Int bit : tpl->setOnStart)
+			obj->setModelConditionState((ModelConditionFlagType)bit);
+		ws->m_ra3EmotionAddedMod.clear();
+		if (tpl->attributeModifier.isNotEmpty())
+		{
+			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+			{
+				const Bool whileActive = (tpl->options & RA3GlobalSettings1C::EMOTION_OPT_ATTRMOD_WHILE_ACTIVE) != 0;
+				const Int modFrames = whileActive ? 0 : (Int)(tpl->attributeModifierDuration * LOGICFRAMES_PER_SECONDS_REAL);
+				if (pool->add(tpl->attributeModifier, modFrames) && whileActive)
+					ws->m_ra3EmotionAddedMod = tpl->attributeModifier;
+			}
+		}
+		UnsignedInt due = ws->m_ra3EmotionUntil;
+		for (const std::pair<Int, UnsignedInt> &c : ws->m_timedConditions)
+			if (c.second < due)
+				due = c.second;
+		due = ws->nextDue(due);
+		if (due <= now)
+			due = now + 1u;
+		TheGameLogic->friend_awakenUpdateModule(obj, ws, due);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponStatuses::ra3IsEmotionPreventingPlayerCommands(const Object *obj)
+{
+	if (!obj || !RA3GlobalSettings1C::emotionTrackerOn())
+		return FALSE;
+	const RA3WeaponStatuses *ws = obj->getRA3WeaponStatuses();
+	return ws && ws->m_ra3EmotionActiveIdx >= 0 && ws->m_ra3EmotionPreventPlayerCmds;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3WeaponStatuses::ra3ActiveEmotionIndex(const Object *obj)
+{
+	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	return ws ? ws->m_ra3EmotionActiveIdx : -1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1481,6 +1630,13 @@ UpdateSleepTime RA3WeaponStatuses::update()
 	// place in the frame, not the original module's own (E0)
 	if (m_ra3AimDue != 0 && m_ra3AimDue <= now)
 		m_ra3AimDue = ra3AimStep();
+	if (m_ra3EmotionActiveIdx >= 0 && (getObject()->isEffectivelyDead() || (m_ra3EmotionUntil != 0 && m_ra3EmotionUntil <= now)))
+		ra3EndEmotion();
+	if (m_timedConditions.empty() && m_timedStatuses.empty() && m_ra3EmotionUntil != 0)	// (Phase 1C EMOTION_TRACKER)
+	{
+		const UnsignedInt due = nextDue(0xFFFFFFFFu);
+		return notify ? UPDATE_SLEEP_NONE : due > now ? UPDATE_SLEEP(due - now) : UPDATE_SLEEP_NONE;
+	}
 	if (m_timedConditions.empty() && m_timedStatuses.empty() && !m_ra3LeechHits.empty())	// (E214) then due again as nextDue says
 	{
 		const UnsignedInt due = nextDue(0xFFFFFFFFu);
@@ -1553,6 +1709,8 @@ UpdateSleepTime RA3WeaponStatuses::update()
 		next = m_ra3AimDue;
 	if (!m_ra3LeechHits.empty() && (next == 0 || ra3LeechFirstDue() < next))	// (rules 4, E214 12-08, 9-2a) the leeched hits
 		next = ra3LeechFirstDue();
+	if (m_ra3EmotionUntil != 0 && (next == 0 || m_ra3EmotionUntil < next))	// (rules 4, Phase 1C EMOTION_TRACKER)
+		next = m_ra3EmotionUntil;
 	return notify ? UPDATE_SLEEP_NONE : next ? UPDATE_SLEEP(next - now) : UPDATE_SLEEP_FOREVER;	// (E148 12-05, 4C: notify)
 }
 
@@ -1562,8 +1720,9 @@ DisabledMaskType RA3WeaponStatuses::getDisabledTypesToProcess() const
 	// (E103: or timed statuses; E148 12-05, 4C: or an initiator, 7C4400 runs for a disabled owner too)
 	// (E154 12-06, the package 10D: or a master that watches: its release when disabled is its own, 771250)
 	// (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 78E360 in its onFrame, E1) or leeched hits waiting: delivered whatever disables it
-	return m_timedConditions.empty() && m_timedStatuses.empty() && !ra3Notifies() && m_ra3MonitorDue == 0 && m_ra3LeechHits.empty() ? UpdateModule::getDisabledTypesToProcess()
-																										  : DISABLEDMASK_ALL;
+	return m_timedConditions.empty() && m_timedStatuses.empty() && !ra3Notifies() && m_ra3MonitorDue == 0 && m_ra3LeechHits.empty() && m_ra3EmotionUntil == 0
+		? UpdateModule::getDisabledTypesToProcess()
+		: DISABLEDMASK_ALL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1582,7 +1741,9 @@ void RA3WeaponStatuses::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 13;	// (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 13, the leech list and the leeched hits; before it: rules 4, E201 12-07, 8b-2 AIM_WEAPON: 12, the AimWeapon's next look; before it: rules 4, E187 12-07, the damage package NBM-6: 11, the HitReactionBehavior's until; before it: 10 = (rules 4, E178 12-06, R44C-7: 10, the protector list; before it: 9 (E154 12-06, the package 10D: the OCLMonitorUpdate's watch)))
+	const Bool saveV14 = xfer->getXferMode() == XFER_LOAD ||
+		(RA3GlobalSettings1C::emotionTrackerOn() && (m_ra3EmotionActiveIdx >= 0 || !m_ra3EmotionCooldownUntil.empty()));
+	XferVersion currentVersion = saveV14 ? 14 : 13;	// (rules 4, Phase 1C EMOTION_TRACKER: 14 when active; else 13 = E214 ATTACH_ABSORB)
 	// (version 8:	// (rules 4, E151 12-05, XP-3 / XP-4: 8, the experience tracker's Red Alert 3 part; before: (E145 12-04, BHR-2: 5, the charge; E150 12-05, the OCL package 2 6B: 6, the beacon; E148 12-05, 4C: 7, AttackAssist)))
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -1688,6 +1849,27 @@ void RA3WeaponStatuses::xfer( Xfer *xfer )
 			xfer->xferUnsignedInt( &h.due );
 			xfer->xferSnapshot( &h.in );
 		}
+	}
+	if (version >= 14)	// (rules 4, Phase 1C EMOTION_TRACKER)
+	{
+		xfer->xferInt( &m_ra3EmotionActiveIdx );
+		xfer->xferUnsignedInt( &m_ra3EmotionUntil );
+		xfer->xferBool( &m_ra3EmotionPreventPlayerCmds );
+		xfer->xferAsciiString( &m_ra3EmotionAddedMod );
+		UnsignedShort cds = (UnsignedShort)m_ra3EmotionCooldownUntil.size();
+		xfer->xferUnsignedShort( &cds );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_ra3EmotionCooldownUntil.assign(cds, 0u);
+		for (UnsignedInt &cd : m_ra3EmotionCooldownUntil)
+			xfer->xferUnsignedInt( &cd );
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_ra3EmotionActiveIdx = -1;
+		m_ra3EmotionUntil = 0;
+		m_ra3EmotionPreventPlayerCmds = FALSE;
+		m_ra3EmotionAddedMod.clear();
+		m_ra3EmotionCooldownUntil.clear();
 	}
 }
 

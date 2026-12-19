@@ -103,6 +103,7 @@ public:
 	Real m_ra3FlightPathAdjustRaw = -1.0f;
 	Real m_ra3TargetVectorOffset = 0.0f;	///< TargetVectorOffset (0x7D83F0 / 0x7D8670)
 	Bool m_ra3TargetOffsetAlongVec = FALSE;	///< Flags TARGET_OFFSET_ALONG_TARGET_VECTOR
+	AsciiString m_ra3ProjectilePath;		///< OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ProjectilePath 0x735180, E1 + E2)
 	Bool m_pingPongSidewaysDrift;	///< shots bend to alternate sides
 
 

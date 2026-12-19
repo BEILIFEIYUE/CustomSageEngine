@@ -64,6 +64,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (the push package P-C, Q5): GGC_LOGIC_ENV
+#include "Common/RA3GlobalSettings1C.h"	// OpenCNC (rules 4, Phase 1C: RegisteredObjectSet & HandicapPercent)
 #include "Common/SageGame.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
@@ -602,6 +603,8 @@ void Object::initObject()
 			controller->applyBattlePlanBonusesForObject( this );
 		}
 	}
+	RA3GlobalSettings1C::applyObjectHandicapModifier(this);
+	RA3GlobalSettings1C::onObjectAdded(this);
 
 
 	//For each special power module that we have, add it's type to the specialpower bits. This is
@@ -923,6 +926,7 @@ void Object::onDestroy()
 
 	//Have to remove ourself from looking as well.  RebuildHoleWorkers definitely hit here.
 	handlePartitionCellMaintenance();
+	RA3GlobalSettings1C::onObjectRemoved(this);
 }
 
 //=============================================================================
@@ -1060,6 +1064,7 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 		if (draw)
 			draw->changedTeam();
 	}
+	RA3GlobalSettings1C::onObjectTeamChanged(this);
 
 	// This can't just go in ::defect, because some things just do setTeam.  The act of
 	// setting a new team needs to tell the modules and do other important stuff.
@@ -2615,6 +2620,7 @@ void Object::setEffectivelyDead(Bool dead)
 	{
 		if( m_radarData )
 			TheRadar->removeObject( this );
+		RA3GlobalSettings1C::onObjectRemoved(this);
 	}
 }
 

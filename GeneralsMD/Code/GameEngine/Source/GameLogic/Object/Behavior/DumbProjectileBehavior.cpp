@@ -145,6 +145,7 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3FlightPathAdjustRaw",	INI::parseReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3FlightPathAdjustRaw ) },	// (E247 12-13, BEZIER_ADJUST)
 		{ "RA3TargetVectorOffset",	INI::parseReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3TargetVectorOffset ) },
 		{ "RA3TargetOffsetAlongVec", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3TargetOffsetAlongVec ) },
+		{ "RA3ProjectilePath", INI::parseAsciiString, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3ProjectilePath ) },
 
 
 		{ nullptr, nullptr, nullptr, 0 }

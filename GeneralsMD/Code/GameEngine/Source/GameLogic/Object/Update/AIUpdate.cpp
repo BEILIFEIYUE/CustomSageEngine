@@ -6989,6 +6989,8 @@ Bool AIUpdateInterface::ra3KeepToggleOrder( const SpecialPowerTemplate *power, U
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 {
+	if (parms->m_cmdSource == CMD_FROM_PLAYER && RA3WeaponStatuses::ra3IsEmotionPreventingPlayerCommands(getObject()))
+		return;
 	m_ra3AssistDropped = INVALID_ID;	// (rules 4, E202 12-07, 8b-3 ASSIST_EXACT: a new command; only ever set with the switch on)
 	if (parms->m_cmdSource == CMD_FROM_AI)
 		PerfStats::count(PerfStats::CNT_AI_COMMANDS);	// (e12_ai) -perfReport (reads only)

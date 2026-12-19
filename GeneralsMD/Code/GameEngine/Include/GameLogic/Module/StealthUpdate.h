@@ -103,6 +103,7 @@ public:
   Real          m_ra3ReinvisibilityDelay; ///< OpenCNC (rules 4, E88 11-29, R41C-7): the GameObject's ReinvisibilityDelay, seconds (< 0: none)
   Bool          m_ra3DisguiseInstant;     ///< OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9): a Red Alert 3 disguise, no transition
 	Bool m_ra3FieldFireStatus;	///< OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS): the Mirage field's (the importer's): its weapons' states at the frame's start
+	Bool m_ra3Camouflage;	///< OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: InvisibilityManagerSettings CamouflageDetectorObjectFilter, 0x4DF5F0, E1 + E2)
 
   StealthUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

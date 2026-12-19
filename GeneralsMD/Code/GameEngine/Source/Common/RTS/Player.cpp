@@ -401,6 +401,8 @@ void Player::init(const PlayerTemplate* pt)
 	m_ra3RedAlertFrame = 0;
 	m_ra3Store.clear();	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE)
 	m_ra3IncomeMultiplier = 1.0f;
+	m_ra3ShareResources = FALSE;
+	m_ra3HandicapPercent = 0;
 
 	m_isPreorder = FALSE;
 	m_isPlayerDead = FALSE;
@@ -4684,8 +4686,11 @@ void Player::xfer( Xfer *xfer )
 	// R6.9 (4): the red alert; the engine's games stay at 8)
 	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) 12: the player's store, written in a Red Alert 3 game of rules 4 only (a rules 2 / 3
 	// save byte for byte as before: 11); a Red Alert 3 game reads 9 .. 12 back
+	const Bool saveV13 = TheGlobalData->m_ra3Only &&
+		(xfer->getXferMode() == XFER_LOAD ||
+		 (Pathfinder::ra3Rules4Game() && (m_ra3ShareResources || m_ra3HandicapPercent != 0)));
 	const XferVersion currentVersion = TheGlobalData->m_ra3Only ?
-		(XferVersion)( xfer->getXferMode() == XFER_SAVE && !Pathfinder::ra3Rules4Game() ? 11 : 12 ) : 8;
+		(XferVersion)( saveV13 ? 13 : (xfer->getXferMode() == XFER_SAVE && !Pathfinder::ra3Rules4Game() ? 11 : 12) ) : 8;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5246,6 +5251,16 @@ void Player::xfer( Xfer *xfer )
 	}
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_ra3Store.clear();
+	if (version >= 13)
+	{
+		xfer->xferBool(&m_ra3ShareResources);
+		xfer->xferInt(&m_ra3HandicapPercent);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_ra3ShareResources = FALSE;
+		m_ra3HandicapPercent = 0;
+	}
 
 }
 

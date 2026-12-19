@@ -2462,6 +2462,7 @@ void bindSlowDeathAndStructData(const Sage::BinarySlowDeathAndStructSpec &src, M
 		if (src.hasRA3ReinvisibilityDelay) su->m_ra3ReinvisibilityDelay = SageBinaryBinder::iniQuantizeNum(src.ra3ReinvisibilityDelay);
 		su->m_ra3DisguiseInstant = src.ra3DisguiseInstant ? TRUE : FALSE;
 		su->m_ra3FieldFireStatus = src.ra3FieldFireStatus ? TRUE : FALSE;
+		su->m_ra3Camouflage = src.ra3Camouflage ? TRUE : FALSE;
 		break;
 	}
 	case Sage::BinarySlowDeathAndStructSpec::SDS_STEALTH_DETECTOR:
@@ -4226,6 +4227,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				dp->m_ra3IgnoreContactPoints = ps.ra3IgnoreContactPoints ? TRUE : FALSE;
 				dp->m_ra3TargetVectorOffset = ps.ra3TargetVectorOffset;
 				dp->m_ra3TargetOffsetAlongVec = ps.ra3TargetOffsetAlongVec ? TRUE : FALSE;
+				if (!ps.ra3ProjectilePath.empty())
+					dp->m_ra3ProjectilePath = ps.ra3ProjectilePath.c_str();
 				if (ps.ra3MaxDistance > 0.0f)
 				{
 					dp->m_ra3MaxDistance = ps.ra3MaxDistance;
@@ -4475,6 +4478,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				}
 				su->m_stealthLevel = STEALTH_NOT_WHILE_FIRING_PRIMARY | STEALTH_NOT_WHILE_FIRING_SECONDARY | STEALTH_NOT_WHILE_FIRING_TERTIARY;
 				su->m_ra3FieldFireStatus = ms.invisStealth.ra3FieldFireStatus ? TRUE : FALSE;
+				su->m_ra3Camouflage = ms.invisStealth.ra3Camouflage ? TRUE : FALSE;
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_AUDIO_LOOP_CLIENT:
@@ -4963,6 +4967,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				ws->m_ra3AimHigh = iniQuantizeNum(src.ra3AimHigh);
 				ws->m_ra3AimNear = iniQuantizeNum(src.ra3AimNear);
 				ws->m_ra3AimFar = iniQuantizeNum(src.ra3AimFar);
+				assignAsciiVec(src.ra3Emotions, ws->m_ra3Emotions);
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_STANCES:
