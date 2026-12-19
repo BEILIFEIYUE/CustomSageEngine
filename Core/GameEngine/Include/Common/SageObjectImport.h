@@ -2078,6 +2078,7 @@ struct BinaryPart5AndCrateSpec
 	float comradePercentagePct = 100.0f;
 	uint32_t allowedMask = 0xFFFFFFFFu;
 	uint32_t updateRateMs = 500;
+	uint32_t unitVisionFrames = 0;
 	std::string activateSpecialPower;
 
 	// RunOffMap / SetLocomotorSpeed

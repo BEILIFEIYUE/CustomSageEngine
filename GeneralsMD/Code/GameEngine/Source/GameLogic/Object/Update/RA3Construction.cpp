@@ -2521,6 +2521,7 @@ RA3StructureUnpackUpdate::RA3StructureUnpackUpdate( Thing *thing, const ModuleDa
 	m_startFrame = ~0u;	// (S-A3b)
 	m_paused = FALSE;	// (S-A3c)
 	m_pauseFrame = 0;
+	m_ra3BaseFrames = 0;
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -2568,6 +2569,7 @@ void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, 
 			u->m_startFrame += now - u->m_pauseFrame;
 		u->m_pauseFrame = 0;
 	}
+	u->ra3RecomputeForPower();
 	u->setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
@@ -2597,7 +2599,9 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	// (S-A3c; 758F70, E1) not with 134 / 149 on, not while paused
 	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(getObject())))
 		return;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
 	m_frames = frames;
+	m_ra3BaseFrames = frames > 0 ? frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
 	m_startFrame = TheGameLogic->getFrame();	// (S-A3b)
 	Object *obj = getObject();
 	obj->setConstructionPercent(0.0f);
@@ -2645,6 +2649,18 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 		RA3WeaponStatuses::set(obj, "IMMOBILE", TRUE);
 		if (AIUpdateInterface *ai = obj->getAI())
 			ai->ra3StartFreeze(TheGameLogic->getFrame() + 2u);
+	}
+	else
+	{
+		static const Sage::EnumName *s_kinds = nullptr;
+		static Int s_activateAfterUnpack = -1;
+		if (s_kinds != Sage::KindOfNames)
+		{
+			s_kinds = Sage::KindOfNames;
+			s_activateAfterUnpack = ThingTemplate::ra3KindOfBit("ACTIVATE_AFTER_UNPACK");
+		}
+		if (obj->getTemplate()->hasRA3KindOfBit(s_activateAfterUnpack))
+			ra3RecomputeForPower();
 	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
@@ -2760,7 +2776,31 @@ void RA3StructureUnpackUpdate::ra3YardResume()
 			m_startFrame += now - m_pauseFrame;
 		m_pauseFrame = 0;
 	}
+	ra3RecomputeForPower();
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+void RA3StructureUnpackUpdate::ra3RecomputeForPower()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	if (!m_active || m_paused || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	if (ud->m_unitUnpack)
+		return;
+	const UnsignedInt baseFrames = m_ra3BaseFrames > 0 ? m_ra3BaseFrames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	if (baseFrames == 0)
+		return;
+	Object *obj = getObject();
+	const Player *p = obj ? obj->getControllingPlayer() : nullptr;
+	const Real rate = p ? p->ra3PowerRate() : 1.0f;
+	const Real fraction = ra3Fraction();
+	const UnsignedInt newFrames = (UnsignedInt)((double)baseFrames + (1.0 - (double)rate) * (double)baseFrames);
+	m_frames = newFrames;
+	const UnsignedInt elapsedNew = (UnsignedInt)((double)newFrames * (double)fraction);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_startFrame = now > elapsedNew ? (now - elapsedNew) : 0u;
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
 Real RA3StructureUnpackUpdate::ra3UndamagedHealth() const
@@ -2846,7 +2886,9 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 	* 5: (rules 4, E147 12-04, RP11 12) at its full health (m_ra3FullHealth) */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 5;
+	const char *lowPowOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	const Bool lowPowOn = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(lowPowOld != nullptr && lowPowOld[0] == '1');
+	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || (lowPowOn && m_ra3BaseFrames > 0)) ? 6 : 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -2877,6 +2919,10 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3FullHealth );
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_ra3FullHealth = FALSE;
+	if (version >= 6)
+		xfer->xferUnsignedInt( &m_ra3BaseFrames );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3BaseFrames = m_frames;
 }
 
 void RA3StructureUnpackUpdate::loadPostProcess()

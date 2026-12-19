@@ -3712,42 +3712,74 @@ static Bool ra3PoweredKindOn()
 	return Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
-/// OpenCNC (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1) the low-power callback for one object, its player
+static Bool ra3UnpackLowPowerOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+Real Player::ra3PowerRate() const
+{
+	Real ratio = 1.0f;
+	if( m_energy.hasRA3EnergyDisablers() || TheGameLogic->getFrame() < m_energy.getPowerSabotagedTillFrame() )
+		ratio = 0.0f;
+	else if( m_energy.getConsumption() != 0 )
+	{
+		ratio = INT_TO_REAL( m_energy.getProduction() ) / INT_TO_REAL( m_energy.getConsumption() );
+		if( ratio > 1.0f )
+			ratio = 1.0f;
+	}
+	Real rate = 1.0f - ( 1.0f - ratio ) * TheGlobalData->m_LowEnergyPenaltyModifier;
+	if( rate <= TheGlobalData->m_MinLowEnergyProductionSpeed )
+		rate = TheGlobalData->m_MinLowEnergyProductionSpeed;
+	if( ratio < 1.0f && TheGlobalData->m_MaxLowEnergyProductionSpeed <= rate )
+		rate = TheGlobalData->m_MaxLowEnergyProductionSpeed;
+	if( rate <= 0.0f )
+		return 0.01f;
+	return rate;
+}
+
+/// OpenCNC (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1 + E2) the low-power callback for one object, its player
 /// low on power or not: (1) one its player switched off (Red Alert 3's status 107 USER_POWERED_DOWN; nothing of the data or the
 /// commands sets it) is left alone; (2) POWERED: disabled UNDERPOWERED (7C2E60 = 7AE860(6, FOREVER); Object::setDisabledUntil
 /// lifts it again for status 200) and the object scripts' OnPowerOutage (Lua event 19: the table at 558E00's order, E2), or
 /// enabled (745A50(6)) and OnPowerRestore (20) unless EMP'd; (3) else POWERED_POWERS_ONLY (166: the two airfields) keeps "low"
-/// (the original's object byte +0x300, its reader E0: RA3WeaponStatuses::setRA3PowersOnlyLow, kept only). STAND-IN: model
-/// condition 381 UNDERPOWERED (none of ours: the drawing's, MC-2); (4) ACTIVATE_AFTER_UNPACK (149) recomputing an unpack in
-/// progress by the player's power (6F6E80 / 6F6F20, 83B0C0 E0): not done (R41B-8)
+/// (the original's object byte +0x300, its reader E0: RA3WeaponStatuses::setRA3PowersOnlyLow, kept only); (4) (Phase 1B-3,
+/// GGC_RA3_UNPACK_LOWPOWER_OLD) ACTIVATE_AFTER_UNPACK (149) recomputes an unpack in progress by the player's power (6F6E80 / 6F6F20 / 83B0C0).
 static void ra3PowerDisable( Object *obj, Bool low )
 {
 	static const Sage::EnumName *s_kinds = nullptr;
 	static Int s_powersOnly = -1;
+	static Int s_activateAfterUnpack = -1;
 	if( s_kinds != Sage::KindOfNames )
 	{
 		s_kinds = Sage::KindOfNames;
 		s_powersOnly = ThingTemplate::ra3KindOfBit( "POWERED_POWERS_ONLY" );
+		s_activateAfterUnpack = ThingTemplate::ra3KindOfBit( "ACTIVATE_AFTER_UNPACK" );
 	}
-	if( RA3WeaponStatuses::isOn( obj, "USER_POWERED_DOWN" ) )
-		return;
-	if( obj->isKindOf( KINDOF_POWERED ) )
+	if( !RA3WeaponStatuses::isOn( obj, "USER_POWERED_DOWN" ) )
 	{
-		if( low )
+		if( obj->isKindOf( KINDOF_POWERED ) )
 		{
-			obj->setDisabled( DISABLED_UNDERPOWERED );
-			if( TheGlobalData->m_ra3Only )
-				RA3ObjectScripts::powerChanged( obj, FALSE );
+			if( low )
+			{
+				obj->setDisabled( DISABLED_UNDERPOWERED );
+				if( TheGlobalData->m_ra3Only )
+					RA3ObjectScripts::powerChanged( obj, FALSE );
+			}
+			else
+			{
+				obj->clearDisabled( DISABLED_UNDERPOWERED );
+				if( TheGlobalData->m_ra3Only && !obj->isDisabledByType( DISABLED_EMP ) )
+					RA3ObjectScripts::powerChanged( obj, TRUE );
+			}
 		}
-		else
-		{
-			obj->clearDisabled( DISABLED_UNDERPOWERED );
-			if( TheGlobalData->m_ra3Only && !obj->isDisabledByType( DISABLED_EMP ) )
-				RA3ObjectScripts::powerChanged( obj, TRUE );
-		}
+		else if( obj->getTemplate()->hasRA3KindOfBit( s_powersOnly ) )
+			RA3WeaponStatuses::setRA3PowersOnlyLow( obj, low );
 	}
-	else if( obj->getTemplate()->hasRA3KindOfBit( s_powersOnly ) )
-		RA3WeaponStatuses::setRA3PowersOnlyLow( obj, low );
+	if( ra3UnpackLowPowerOn() && obj->getTemplate()->hasRA3KindOfBit( s_activateAfterUnpack ) )
+		if( RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of( obj ) )
+			u->ra3RecomputeForPower();
 }
 static void doPowerDisable( Object *obj, void *userData )
 {

@@ -6232,6 +6232,12 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		s += "  TakeOffAndLandingSpeed = " + num(f("TakeOffAndLandingSpeed") * 15) + "\n";
 		if (f("EasingPercentage") > 0)
 			s += "  TakeOffAndLandingEasing = " + num(f("EasingPercentage") * 100) + "%\n";
+		const bool takeOffSlowOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD")[0] == '1';
+		if (!air && currentGame() == Game::RedAlert3 && !takeOffSlowOld)
+		{
+			s += "  RA3TakeOffAndLandingSlowDownDelta = " + num(f("TakeOffAndLandingSlowDownDelta")) + "\n";
+			s += "  RA3TakeOffAndLandingSlowDownTime = " + num(f("TakeOffAndLandingSlowDownTime")) + "\n";
+		}
 	}
 	// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) EasingPercentage as the data holds it, for TakeOffAndLandingEasing / RA3TakeOffAndLandingEasing
 	// (GGC_RA3_RAWPCT_EASING_OLD; LC-11)
@@ -9831,11 +9837,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	{
 		const std::vector<TokenObject> costs = resInfo.list("BuildCost");
 		if (!costs.empty())
-			s += "  BuildCost = " + num(costs[0].getNumber("Amount")) + "\n";
+			s += "  BuildCost = " + num(std::max(0.0f, std::min(65535.0f, (float)costs[0].getNumber("Amount")))) + "\n";
 	}
 	// (0.4) Command & Conquer 3's and Kane's Wrath's cost is the object's own field
 	else if (t.has("BuildCost"))
-		s += "  BuildCost = " + num(t.getNumber("BuildCost")) + "\n";
+		s += "  BuildCost = " + num(std::max(0.0f, std::min(65535.0f, (float)t.getNumber("BuildCost")))) + "\n";
 	// (R6.3) what it can make (its LogicCommandSet: the engine's CommandSet)
 	if (const uint32_t setId = refId(t, "CommandSet", "LogicCommandSet"))
 		if (const Asset *cs = opt.find ? opt.find("LogicCommandSet", setId) : nullptr)
@@ -17941,6 +17947,7 @@ static bool tryConvertPart5AndCrateSpec(BinaryModuleSpec &ms, const std::vector<
 			else
 				sp->updateRateMs = parseU32Ms(toks[2]);
 		}
+		else if (k == "UpdateRateFrames") sp->unitVisionFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "GuardStatus") appendVec(toks, sp->guardStatus);
 		else if (k == "GuardMarkerObjectRef") sp->guardMarkerObject = toks[2];
 		else if (k == "GuardOffset")
@@ -20293,7 +20300,13 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 {
 	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
 		return false;
-	if (!opt.ra3Rules4 && currentGame() != Game::Uprising)
+	const bool bootSafeRa3Part5 = currentGame() == Game::RedAlert3 && (
+		m.isType("HealCrateCollide") || m.isType("MoneyCrateCollide") || m.isType("VeterancyCrateCollide") ||
+		m.isType("UnitCrateCollide") || m.isType("SalvageCrateCollide") || m.isType("AttributeCrateCollide") ||
+		m.isType("RandomCrateCollide") || m.isType("CrateCollide") || m.isType("SpawnCrateUpdate") ||
+		m.isType("DistributeEnergyToAlliesBehavior") || m.isType("EnergyDisablingBehavior") ||
+		m.isType("UnitVisionBehavior") || m.isType("GateOpenAndCloseBehavior"));
+	if (!opt.ra3Rules4 && currentGame() != Game::Uprising && !bootSafeRa3Part5)
 		return false;
 	if (GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1')
 		return false;
@@ -20732,11 +20745,20 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 		return true;
 	}
 
-	// 14. UnitVisionBehavior (RAU 0x007435B0)
+	// 14. UnitVisionBehavior (RA3 0x72F0C0 / RAU 0x007435B0; UnitVisionBehavior.xsd UpdateRate is SageInt logic frames)
 	if (m.isType("UnitVisionBehavior"))
 	{
 		std::string e = "  Behavior = RA3UnitVisionBehavior ModuleTag_RA3UnitVision_" + tagSuf + "\n";
-		e += "    UpdateRate = " + num(roundf(m.getFloat("UpdateRate", 0.5f) * 1000.0f)) + "\n";
+		const bool infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD") && GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD")[0] == '1';
+		if (currentGame() == Game::RedAlert3 && !infOld)
+		{
+			const int rateFrames = m.getInt("UpdateRate", 1);
+			e += "    UpdateRateFrames = " + std::to_string(rateFrames > 0 ? rateFrames : 1) + "\n";
+		}
+		else
+		{
+			e += "    UpdateRate = " + num(roundf(m.getFloat("UpdateRate", 0.5f) * 1000.0f)) + "\n";
+		}
 		behaviors += e + "  End\n";
 		return true;
 	}

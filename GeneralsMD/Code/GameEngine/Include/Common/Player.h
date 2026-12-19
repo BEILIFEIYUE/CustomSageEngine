@@ -772,6 +772,8 @@ public:
 	/// 1 otherwise). Not saved: his AI sets it again (RA3AIPlayer)
 	Real getRA3IncomeMultiplier() const { return m_ra3IncomeMultiplier; }
 	void setRA3IncomeMultiplier(Real m) { m_ra3IncomeMultiplier = m; }
+	/// OpenCNC (rules 4, E83 / Phase 1B-3; 83B0C0, E1 + E2) the player's low-power build/unpack speed rate
+	Real ra3PowerRate() const;
 
 	/// reset the sciences to just the intrinsic ones from the playertemplate, if any.
 	void resetSciences();

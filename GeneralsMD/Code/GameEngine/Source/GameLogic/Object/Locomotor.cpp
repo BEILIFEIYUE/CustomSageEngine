@@ -3413,24 +3413,33 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 	// on the ground, a walking one rests (and sleeps)
 	if (!flies && d > -0.5f && fabs(physics->getVelocity()->z) < 0.01f)
 		return FALSE;
-	// OpenCNC (rules 4, S5 = SM-14b; IDA round 36 R36-09, E1: 6FAF10, used by 78D510 -> 744BA0 / 6FB020 / 744630 as
-	// "z += 6FAF10(...)"): a step of min(TakeOffAndLandingSpeed, EasingPercentage x what is left) towards the height, the
-	// percentage of the locomotor it has now (after a transformation: the new one's), and the rest at once within
-	// TakeOffAndLandingSlowDownDelta; the original changes z directly, without a velocity, so it never falls onto the
-	// ground and takes no falling damage. The original's test21 S5 (claude_docs/test21_s5_decode.md, E3): the Mecha Tengu
-	// down -30 a frame to the ground (land 100%), the Striker-VX -30 then 40% of what is left (land 40%), up by the air
-	// ones (50%, 40%), health unchanged. Here: the position's z changed, its z velocity scrubbed and this frame's gravity
-	// cancelled. STAND-IN: SlowDownTime not imported (the rest within the delta in one step, the original's
-	// dz / ceil(SlowDownTime x 15)); a locomotor without EasingPercentage keeps the way below (the original: v 0, dz / N).
-	// GGC_RA3_TAKEOFF_EASING_OLD=1: as before
+	// OpenCNC (rules 4, S5 = SM-14b; IDA round 36 R36-09, E1 + E2: 6FAF10, used by 78D510 -> 744BA0 / 6FB020 / 744630 as
+	// "z += 6FAF10(...)"): a step of min(TakeOffAndLandingSpeed, EasingPercentage x what is left) towards the height (or
+	// TakeOffAndLandingSpeed when EasingTakeOffAndLanding is false), and dz / max(1, ceil(SlowDownTime x 15)) when v == 0 or
+	// within TakeOffAndLandingSlowDownDelta (Phase 1B-3: GGC_RA3_TAKEOFF_SLOWDOWN_OLD; =1: one-step snap inside delta and
+	// easing > 0 gate, as before). GGC_RA3_TAKEOFF_EASING_OLD=1: as before
 	const Bool easingOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD")[0] == '1';
-	if (!easingOld && m_template->m_takeOffAndLandingEasing > 0.0f && Pathfinder::ra3Rules4Game())
+	const char *slowEnv = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD");
+	const Bool slowDownNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(slowEnv != nullptr && slowEnv[0] == '1');
+	if (!easingOld && (m_template->m_takeOffAndLandingEasing > 0.0f || (slowDownNew && m_template->m_takeOffAndLandingSpeed > 0.0f)) &&
+		Pathfinder::ra3Rules4Game())
 	{
 		const Real left = fabs(d);
-		const Real v = min(m_template->m_takeOffAndLandingSpeed, min(1.0f, ra3Easing(m_template->m_takeOffAndLandingEasing)) * left);	// (E153 12-05, ARP-8)
+		Real v = m_template->m_takeOffAndLandingSpeed;
+		if (m_template->m_takeOffAndLandingEasing > 0.0f)
+			v = min(v, min(1.0f, ra3Easing(m_template->m_takeOffAndLandingEasing)) * left);	// (E153 12-05, ARP-8)
 		Real move = d;
 		if (v > 0.0f && left > m_template->m_ra3TakeOffAndLandingSlowDownDelta)
+		{
 			move = d < 0.0f ? -v : v;
+		}
+		else if (slowDownNew)
+		{
+			Real slowFrames = ceilf(m_template->m_ra3TakeOffAndLandingSlowDownTime * 15.0f);
+			if (slowFrames <= 0.0001f)
+				slowFrames = 1.0f;
+			move = d / slowFrames;
+		}
 		Coord3D at = *pos;
 		at.z += move;
 		if (ra3LocoXsdOn(obj) && at.z < m_template->m_ra3AbsoluteMinHeightWorldSpace)

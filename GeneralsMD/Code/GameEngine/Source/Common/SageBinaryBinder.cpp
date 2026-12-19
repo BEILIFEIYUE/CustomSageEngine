@@ -851,6 +851,12 @@ void SageBinaryBinder::bindLocomotors(const Sage::ImportResult &r, const Sage::I
 			loco->m_takeOffAndLandingSpeed = velocityToPerFrame(f("TakeOffAndLandingSpeed") * 15.0f);
 			if (f("EasingPercentage") > 0.0f)
 				loco->m_takeOffAndLandingEasing = percentToReal(f("EasingPercentage"));
+			const bool takeOffSlowOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD")[0] == '1';
+			if (!air && Sage::currentGame() == Sage::Game::RedAlert3 && !takeOffSlowOld)
+			{
+				loco->m_ra3TakeOffAndLandingSlowDownDelta = iniQuantizeNum(f("TakeOffAndLandingSlowDownDelta"));
+				loco->m_ra3TakeOffAndLandingSlowDownTime = iniQuantizeNum(f("TakeOffAndLandingSlowDownTime"));
+			}
 		}
 		if (f("EasingPercentage") > 0.0f)
 			loco->m_ra3EasingRaw = f("EasingPercentage");
@@ -2674,7 +2680,7 @@ void bindPart5AndCrateData(const Sage::BinaryPart5AndCrateSpec &src, ModuleData 
 	case Sage::BinaryPart5AndCrateSpec::P5C_UNIT_VISION:
 	{
 		RA3UnitVisionBehaviorModuleData *d = static_cast<RA3UnitVisionBehaviorModuleData *>(md);
-		d->m_updateRate = SageBinaryBinder::msToFramesDuration(src.updateRateMs);
+		d->m_updateRate = src.unitVisionFrames > 0 ? src.unitVisionFrames : SageBinaryBinder::msToFramesDuration(src.updateRateMs);
 		break;
 	}
 	case Sage::BinaryPart5AndCrateSpec::P5C_ACTIVATE_POWER_ON_CREATE:

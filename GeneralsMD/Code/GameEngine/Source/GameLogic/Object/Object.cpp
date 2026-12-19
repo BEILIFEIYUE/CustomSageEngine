@@ -1077,6 +1077,8 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 	}
 	if( oldTeam && team && !restoring )
 		onCapture( oldTeam->getControllingPlayer(), team->getControllingPlayer() );
+	if( oldTeam && team )
+		RA3AttachUpdate::ra3OnParentTeamChanged( this, team );
 
 	//
 	// the team changed we have a change in priorities on the radar if we are

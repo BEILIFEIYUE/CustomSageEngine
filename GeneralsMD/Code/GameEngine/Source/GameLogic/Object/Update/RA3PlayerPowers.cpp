@@ -793,8 +793,7 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 	++m_shots;
 	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4, 722A60 -> 6F0C80 -> 600A80, E1 + E2) the next shot: one logic draw
 	// in [trunc(15 x Low), trunc(15 x High)] (lo >= hi: lo, no draw); 0: the next frame. GGC_RA3_BOMBARD_DRAW_OLD=1 (or no
-	// RA3DelayFramesMin): two draws, the second's, in ceil'd milliseconds, as before. STAND-IN: UsePlayerStore (asleep for good when the
-	// player's store says 0) not read
+	// RA3DelayFramesMin): two draws, the second's, in ceil'd milliseconds, as before. (UsePlayerStore implemented above under E241.)
 	if (ra3BombardDrawOn() && d->m_ra3DelayLo >= 0)
 	{
 		const UnsignedInt ra3Wait = ra3NextDelay();

@@ -1225,6 +1225,8 @@ Bool RA3AttributeCrateCollide::executeCrateBehavior(Object *other)
 	}
 	if (d->m_mode == RA3AttributeCrateCollideModuleData::MODE_RANDOM_CRATE)
 	{
+		const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
+		const Bool ra3Crate = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
 		const Real chances[7] = {
 			d->m_attrChance, d->m_unitChance, d->m_bombChance, d->m_healChance,
 			d->m_moneyChance, d->m_shroudChance, d->m_vetChance
@@ -1232,14 +1234,14 @@ Bool RA3AttributeCrateCollide::executeCrateBehavior(Object *other)
 		Real total = 0.0f;
 		for (int i = 0; i < 7; ++i)
 			total += std::max(0.0f, chances[i]);
-		int chosen = 4; // default MoneyCrate if all chances are 0
+		int chosen = ra3Crate ? 1 : 4; // 7B20C0: default UnitCrate (1) when all weights are 0; old: MoneyCrate (4)
 		if (total > 0.0f)
 		{
 			Real roll = GameLogicRandomValueReal(0.0f, total);
 			for (int i = 0; i < 7; ++i)
 			{
 				roll -= std::max(0.0f, chances[i]);
-				if (roll <= 0.0f)
+				if (ra3Crate ? (roll < 0.0f) : (roll <= 0.0f))
 				{
 					chosen = i;
 					break;
@@ -1250,10 +1252,32 @@ Bool RA3AttributeCrateCollide::executeCrateBehavior(Object *other)
 		{
 			if (const ThingTemplate *tmpl = TheThingFactory->findTemplate(d->m_randomTemplates[chosen]))
 			{
-				if (Object *spawned = TheThingFactory->newObject(tmpl, getObject()->getTeam()))
+				Team *spawnTeam = (ra3Crate && other && other->getControllingPlayer())
+					? other->getControllingPlayer()->getDefaultTeam()
+					: getObject()->getTeam();
+				if (Object *spawned = TheThingFactory->newObject(tmpl, spawnTeam))
 				{
 					spawned->setPosition(getObject()->getPosition());
-					spawned->onCollide(other, getObject()->getPosition(), nullptr);
+					if (ra3Crate)
+					{
+						for (BehaviorModule **m = spawned->getBehaviorModules(); m && *m; ++m)
+						{
+							if (CollideModuleInterface *cm = (*m)->getCollide())
+							{
+								if (CrateCollide *cc = dynamic_cast<CrateCollide *>(*m))
+								{
+									cc->ra3ExecuteDirect(other);
+									break;
+								}
+								(void)cm;
+							}
+						}
+						TheGameLogic->destroyObject(spawned);
+					}
+					else
+					{
+						spawned->onCollide(other, getObject()->getPosition(), nullptr);
+					}
 				}
 			}
 		}
@@ -1313,6 +1337,8 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 	const RA3SpawnCrateUpdateModuleData *d = getRA3SpawnCrateUpdateModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt freq = std::max<UnsignedInt>(1, d->m_createFrequency);
+	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
+	const Bool ra3Crate = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
 
 	for (size_t i = 0; i < m_crates.size();)
 	{
@@ -1322,7 +1348,8 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 			m_crates.erase(m_crates.begin() + i);
 			continue;
 		}
-		if (d->m_deleteExpiredCrates && m_crates[i].expireFrame != 0 && now >= m_crates[i].expireFrame)
+		const Bool expired = ra3Crate ? (now > m_crates[i].expireFrame) : (now >= m_crates[i].expireFrame);
+		if (d->m_deleteExpiredCrates && m_crates[i].expireFrame != 0 && expired)
 		{
 			TheGameLogic->destroyObject(c);
 			m_crates.erase(m_crates.begin() + i);
@@ -1341,6 +1368,76 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 		const Real maxY = extent.hi.y - d->m_mapExclusionMargin;
 		if (maxX > minX && maxY > minY)
 		{
+			if (ra3Crate)
+			{
+				// OpenCNC (Phase 1B-3: 773890 / 7736F0, E1 + E2) draw (x, y) first, validate passable ground cell + start pos + units;
+				// blocked -> retry next frame (return 1) without consuming CrateList draw
+				Coord3D pos;
+				pos.x = GameLogicRandomValueReal(minX, maxX);
+				pos.y = GameLogicRandomValueReal(minY, maxY);
+				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+				Bool blocked = FALSE;
+				if (TheAI && TheAI->pathfinder())
+				{
+					Coord3D cellCtr;
+					if (!TheAI->pathfinder()->ra3NearestStand20(LOCOMOTORSURFACE_GROUND, 1u, pos, 0.0f, cellCtr))
+						blocked = TRUE;
+				}
+				else if (TheTerrainLogic->isCliffCell(pos.x, pos.y) || TheTerrainLogic->isUnderwater(pos.x, pos.y))
+				{
+					blocked = TRUE;
+				}
+				if (!blocked && d->m_blockingStartRange > 0.0f)
+				{
+					const Real minSq = d->m_blockingStartRange * d->m_blockingStartRange;
+					for (Int sp = 1; sp <= 16; ++sp)
+					{
+						AsciiString wpName;
+						wpName.format("Player_%d_Start", sp);
+						if (const Waypoint *wp = TheTerrainLogic->getWaypointByName(wpName))
+						{
+							const Coord3D *wpos = wp->getLocation();
+							const Real dx = wpos->x - pos.x, dy = wpos->y - pos.y, dz = wpos->z - pos.z;
+							if (dx * dx + dy * dy + dz * dz < minSq)
+							{
+								blocked = TRUE;
+								break;
+							}
+						}
+					}
+				}
+				if (!blocked && d->m_blockingUnitRange > 0.0f)
+				{
+					PartitionFilterAlive filterAlive;
+					PartitionFilter *filters[] = { &filterAlive, nullptr };
+					ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, d->m_blockingUnitRange, FROM_CENTER_2D, filters);
+					MemoryPoolObjectHolder hold(iter);
+					for (Object *u = iter->first(); u; u = iter->next())
+					{
+						if (!d->m_blockingFilter.isSet() || d->m_blockingFilter.matches(u, getObject()))
+						{
+							blocked = TRUE;
+							break;
+						}
+					}
+				}
+				if (blocked)
+					return UPDATE_SLEEP(1);
+				const Int idx = GameLogicRandomValue(0, (Int)d->m_crateList.size() - 1);
+				if (const ThingTemplate *tmpl = TheThingFactory->findTemplate(d->m_crateList[idx]))
+				{
+					if (Object *cr = TheThingFactory->newObject(tmpl, getObject()->getTeam()))
+					{
+						cr->setPosition(&pos);
+						cr->setOrientation(GameLogicRandomValueReal(0.0f, 2.0f * PI));
+						SpawnedCrate sc;
+						sc.id = cr->getID();
+						sc.expireFrame = d->m_crateLifetime > 0 ? (now + d->m_crateLifetime) : 0;
+						m_crates.push_back(sc);
+					}
+				}
+				return UPDATE_SLEEP(freq);
+			}
 			const Int idx = GameLogicRandomValue(0, (Int)d->m_crateList.size() - 1);
 			if (const ThingTemplate *tmpl = TheThingFactory->findTemplate(d->m_crateList[idx]))
 			{
@@ -1438,8 +1535,12 @@ void RA3DistributeEnergyBehavior::grantToAlliesOf(Player *owner)
 	revokeAll();
 	if (!owner || !ThePlayerList || owner == ThePlayerList->getNeutralPlayer())
 		return;
+	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
+	const Bool ra3Inf = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
 	const Int baseProd = getObject()->getTemplate()->getEnergyProduction();
-	const Int bonus = (Int)floorf((Real)baseProd * getRA3DistributeEnergyBehaviorModuleData()->m_comradePercentage + 0.5f);
+	const Int bonus = ra3Inf
+		? (Int)((Real)baseProd * getRA3DistributeEnergyBehaviorModuleData()->m_comradePercentage)
+		: (Int)floorf((Real)baseProd * getRA3DistributeEnergyBehaviorModuleData()->m_comradePercentage + 0.5f);
 	if (bonus <= 0)
 		return;
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
@@ -1447,7 +1548,9 @@ void RA3DistributeEnergyBehavior::grantToAlliesOf(Player *owner)
 		Player *p = ThePlayerList->getNthPlayer(i);
 		if (!p || p == owner || p == ThePlayerList->getNeutralPlayer())
 			continue;
-		if (owner->getRelationship(p->getDefaultTeam()) == ALLIES)
+		const Bool isAlly = owner->getRelationship(p->getDefaultTeam()) == ALLIES &&
+			(!ra3Inf || p->getRelationship(owner->getDefaultTeam()) == ALLIES);
+		if (isAlly)
 		{
 			if (Energy *en = p->getEnergy())
 			{
@@ -1509,6 +1612,25 @@ void RA3EnergyDisablingBehavior::applyDisable(Player *p, Bool disable)
 {
 	if (!p || !p->getEnergy())
 		return;
+	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
+	const Bool ra3Inf = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
+	const UnsignedInt myId = getObject() ? (UnsignedInt)getObject()->getID() : 0u;
+	if (ra3Inf)
+	{
+		if (disable)
+		{
+			if (m_disabledPlayerIdx == p->getPlayerIndex())
+				return;
+			m_disabledPlayerIdx = p->getPlayerIndex();
+			p->getEnergy()->addRA3EnergyDisabler(myId);
+		}
+		else if (m_disabledPlayerIdx == p->getPlayerIndex())
+		{
+			m_disabledPlayerIdx = -1;
+			p->getEnergy()->removeRA3EnergyDisabler(myId);
+		}
+		return;
+	}
 	if (disable)
 	{
 		p->getEnergy()->setPowerSabotagedTillFrame(0x3FFFFFFFu);
@@ -1632,6 +1754,7 @@ void RA3UnitVisionBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "UpdateRate", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3UnitVisionBehaviorModuleData, m_updateRate) },
+		{ "UpdateRateFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3UnitVisionBehaviorModuleData, m_updateRate) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -1643,13 +1766,60 @@ RA3UnitVisionBehavior::RA3UnitVisionBehavior(Thing *thing, const ModuleData *mod
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
-RA3UnitVisionBehavior::~RA3UnitVisionBehavior() {}
+RA3UnitVisionBehavior::~RA3UnitVisionBehavior()
+{
+	clearSpied();
+}
+
+void RA3UnitVisionBehavior::clearSpied()
+{
+	if (m_spiedForPlayer >= 0 && !m_spied.empty() && TheGameLogic)
+	{
+		for (ObjectID id : m_spied)
+			if (Object *o = TheGameLogic->findObjectByID(id))
+				o->setVisionSpied(FALSE, m_spiedForPlayer);
+	}
+	m_spied.clear();
+	m_spiedForPlayer = -1;
+}
+
+void RA3UnitVisionBehavior::onDelete()
+{
+	clearSpied();
+	UpdateModule::onDelete();
+}
 
 UpdateSleepTime RA3UnitVisionBehavior::update()
 {
 	const RA3UnitVisionBehaviorModuleData *d = getRA3UnitVisionBehaviorModuleData();
 	Object *obs = getObject();
 	Player *owner = obs ? obs->getControllingPlayer() : nullptr;
+	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
+	const Bool ra3Inf = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
+	if (ra3Inf)
+	{
+		if (owner)
+		{
+			const Int pIdx = owner->getPlayerIndex();
+			if (m_spiedForPlayer >= 0 && m_spiedForPlayer != pIdx)
+				clearSpied();
+			m_spiedForPlayer = pIdx;
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE))
+					continue;
+				if (owner->getRelationship(o->getTeam()) == ENEMIES)
+				{
+					if (std::find(m_spied.begin(), m_spied.end(), o->getID()) == m_spied.end())
+					{
+						o->setVisionSpied(TRUE, pIdx);
+						m_spied.push_back(o->getID());
+					}
+				}
+			}
+		}
+		return UPDATE_SLEEP(std::max<UnsignedInt>(1, d->m_updateRate));
+	}
 	if (owner && ThePartitionManager)
 	{
 		const Int pIdx = owner->getPlayerIndex();
@@ -1673,9 +1843,25 @@ UpdateSleepTime RA3UnitVisionBehavior::update()
 void RA3UnitVisionBehavior::crc(Xfer *xfer) { UpdateModule::crc(xfer); }
 void RA3UnitVisionBehavior::xfer(Xfer *xfer)
 {
-	XferVersion v = 1;
-	xfer->xferVersion(&v, 1);
+	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || !m_spied.empty()) ? 2 : 1;
+	XferVersion v = currentVersion;
+	xfer->xferVersion(&v, currentVersion);
 	UpdateModule::xfer(xfer);
+	if (v >= 2)
+	{
+		xfer->xferInt(&m_spiedForPlayer);
+		UnsignedShort count = (UnsignedShort)m_spied.size();
+		xfer->xferUnsignedShort(&count);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_spied.resize(count);
+		for (UnsignedShort i = 0; i < count; ++i)
+			xfer->xferObjectID(&m_spied[i]);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_spiedForPlayer = -1;
+		m_spied.clear();
+	}
 }
 void RA3UnitVisionBehavior::loadPostProcess() { UpdateModule::loadPostProcess(); }
 

@@ -43,6 +43,9 @@
 #include "GameClient/InGameUI.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/AIPathfind.h"
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
@@ -78,6 +81,29 @@ Bool SalvageCrateCollide::isValidToExecute( const Object *other ) const
 //-------------------------------------------------------------------------------------------------
 Bool SalvageCrateCollide::executeCrateBehavior( Object *other )
 {
+	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
+	if( TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1') )
+	{
+		// OpenCNC (Phase 1B-3: 77E2E0 / 6E6F80, E1 + E2) unconditional [0, 1] draw vs LevelChance
+		const SalvageCrateCollideModuleData *md = getSalvageCrateCollideModuleData();
+		const Real roll = GameLogicRandomValueReal( 0.0f, 1.0f );
+		if( roll < md->m_levelChance )
+		{
+			if( eligibleForLevel( other ) )
+				doLevelGain( other );
+		}
+		else
+		{
+			doMoney( other );
+			AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateMoney;
+			soundToPlay.setObjectID( other->getID() );
+			TheAudio->addAudioEvent( &soundToPlay );
+		}
+		if( other && other->getControllingPlayer() )
+			other->getControllingPlayer()->getAcademyStats()->recordSalvageCollected();
+		return TRUE;
+	}
+
 	if( eligibleForArmorSet(other) )// No percent chance on this one, if you can get it, you get it.
 	{
 		doArmorSet(other);

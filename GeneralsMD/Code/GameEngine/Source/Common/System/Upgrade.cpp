@@ -296,31 +296,11 @@ Bool UpgradeTemplate::ra3DepConditionsAllow( const Object *o, const std::vector<
 //-------------------------------------------------------------------------------------------------
 /** Calculate the time it takes (in logic frames) for a player to build this UpgradeTemplate */
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E83 11-29, UG-2; 83B0C0, E1 + E2: SSE floats) the player's power rate as the original's: the ratio =
-	production / consumption, at most 1 (1 with no consumption; 0 while its power is sabotaged: STAND-IN for 83B0C0's list
-	at the power's +0x20 not empty); rate = 1 - (1 - ratio) x LowEnergyPenaltyModifier, at least MinLowEnergyProductionSpeed,
-	at most MaxLowEnergyProductionSpeed when the ratio is under 1; 0.01 when not over 0. The units' (ThingTemplate::
-	calcTimeToBuild) as before */
+/** OpenCNC (rules 4, E83 11-29 / Phase 1B-3, UG-2; 83B0C0, E1 + E2: SSE floats) delegates to Player::ra3PowerRate()
+	(includes EnergyDisabler +0x20 sabotage list). */
 static Real ra3PowerRate( const Player *player )
 {
-	const Energy *energy = player->getEnergy();
-	Real ratio = 1.0f;
-	if( TheGameLogic->getFrame() < energy->getPowerSabotagedTillFrame() )
-		ratio = 0.0f;
-	else if( energy->getConsumption() != 0 )
-	{
-		ratio = INT_TO_REAL( energy->getProduction() ) / INT_TO_REAL( energy->getConsumption() );
-		if( ratio > 1.0f )
-			ratio = 1.0f;
-	}
-	Real rate = 1.0f - ( 1.0f - ratio ) * TheGlobalData->m_LowEnergyPenaltyModifier;
-	if( rate <= TheGlobalData->m_MinLowEnergyProductionSpeed )
-		rate = TheGlobalData->m_MinLowEnergyProductionSpeed;
-	if( ratio < 1.0f && TheGlobalData->m_MaxLowEnergyProductionSpeed <= rate )
-		rate = TheGlobalData->m_MaxLowEnergyProductionSpeed;
-	if( rate <= 0.0f )
-		return 0.01f;
-	return rate;
+	return player->ra3PowerRate();
 }
 
 //-------------------------------------------------------------------------------------------------

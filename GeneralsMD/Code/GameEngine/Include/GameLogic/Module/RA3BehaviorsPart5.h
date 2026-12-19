@@ -524,6 +524,12 @@ public:
 	RA3UnitVisionBehavior(Thing *thing, const ModuleData *moduleData);
 
 	virtual UpdateSleepTime update() override;
+	virtual void onDelete() override;
+
+private:
+	void clearSpied();
+	Int m_spiedForPlayer = -1;
+	std::vector<ObjectID> m_spied;
 };
 
 // =================================================================================================

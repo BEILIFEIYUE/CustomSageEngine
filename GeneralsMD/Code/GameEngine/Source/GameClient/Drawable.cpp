@@ -5093,6 +5093,22 @@ void Drawable::reactToGeometryChange()
 }
 
 //-------------------------------------------------------------------------------------------------
+void Drawable::applyRA3Bounce(Real bounceAmount, Real bounceAngle)
+{
+	if (bounceAmount != 0.0f)
+	{
+		if (getObject())
+			bounceAngle -= getObject()->getOrientation();
+		bounceAngle += PI;
+		if (m_locoInfo)
+		{
+			m_locoInfo->m_accelerationPitchRate += bounceAmount * Cos(bounceAngle);
+			m_locoInfo->m_accelerationRollRate += bounceAmount * Sin(bounceAngle);
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, Real recoilAmount, Real recoilAngle, const Coord3D* victimPos, Real damageRadius)
 {
 	if (wslot >= 0 && wslot < WEAPONSLOT_COUNT)

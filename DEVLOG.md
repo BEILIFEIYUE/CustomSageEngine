@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 红警 3 · 阶段 1B 第三批（收官批）垂直升降减速、低电展开缩放、附着离体保令/即时叛变/颠簸倾角、水面高度致死、箱子克隆与渗透辅助对象原版还原（Phase 1B-3：非空军运动器垂直升降减速、ACTIVATE_AFTER_UNPACK 低电展开帧数实时缩放、AttachUpdate 非空袭离体不刷 Idle 保移动令与父体换队同步叛变及 Drawable 颠簸角速度、HeightDie 水面高度、UnitCrate 空类型克隆与 RandomCrate 全零权重兜底及 SpawnCrate 1 帧重试、EnergyDisabler 多实例 ID 列表与友军配电及 UnitVision 帧周期/删对象清视野）
+
+- 做了什么（规则 4，六个新开关，全部在二进制直绑 `SageBinaryBinder` 与 INI 导入 `SageObjectImport` 双通道直绑，至此阶段 1B 全部 3 批隐性基类替身与未读字段清零收官，不设 = 原版 1.12 做法，设 1 = 原样）：
+  1. `GGC_RA3_TAKEOFF_SLOWDOWN_OLD`：双通道直绑非空军 `Locomotor` 的 `RA3TakeOffAndLandingSlowDownDelta` / `RA3TakeOffAndLandingSlowDownTime`，`Locomotor::handleRA3TakeOffAndLanding` 按 `6FAF10` 实现无 `EasingTakeOffAndLanding` 时的线性直步及在 `SlowDownDelta` 内按 `d / max(1, ceil(SlowDownTime * 15))` 减速（E1 + E2）。
+  2. `GGC_RA3_UNPACK_LOWPOWER_OLD`：补齐 `Player::ra3PowerRate()`（`83B0C0`），在 `RA3StructureUnpackUpdate` 新增 `ra3RecomputeForPower()`（`6F6E80 / 6F6F20`，`XferVersion` 按需升至 6），对带 `ACTIVATE_AFTER_UNPACK` 的苏联现场展开建筑与盟军前哨站在放置、暂停恢复与电力状态跳变（`841E40`）时按 `baseFrames + (1 - rate) * baseFrames` 实时重算剩余展开帧数（E1 + E2）。
+  3. `GGC_RA3_ATTACH_PARITY_1B3_OLD`：消除 `RA3AttachUpdate` 三处替身：① `Object::setOrRestoreTeam` 转发 `ra3OnParentTeamChanged`（`7AEDB0 -> 7B7CA0`），带 `DEFECT_WHEN_PARENT_DEFECTS` 的挂附子体在父体换队当刻同步叛变；② `detach()` 按 `7A9BE0` 仅当 `m_ra3ParentAirborne`（父体 `AIRBORNE_TARGET`）且自身模板带 `ATTACH_ATTACK` 时才下 `aiIdle`（修复蜻蜓无人机 `MOVE_ORDER_FORCES_DETACH` 从地面载具下令移开时被 `aiIdle` 吞掉移动令停在原地的问题，`XferVersion` 按需升至 6）；③ `ra3BounceStep` 调用 `Drawable::applyRA3Bounce`（`6F0860 -> 51AEB0`，0-CRC）施加俯仰/横滚角速度冲击（E1 + E2）。
+  4. `GGC_RA3_HEIGHTDIE_WATER_OLD`：`HeightDieUpdate::update` 按 `7AAAE0` 在水面上方通过 `isUnderwater` 取水面 `waterZ` 代替海底高度计算致死阈值，并清理 `RA3PlayerPowers.cpp` 过期的 `BombardAreaUpdate.UsePlayerStore` 替身注释（E1 + E2）。
+  5. `GGC_RA3_CRATE_PARITY_OLD`：对齐箱子家族原版逻辑并放开启动期箱子/渗透辅助模块导入与 INI `BuildCost <= 65535` 截断：① `UnitCrateCollide`（`6E7010`）当 `UnitType=""` 时克隆拾取者自身模板并落在 `+(0, 20, 0)`（不抽 `findPositionAround` 随机数）；② `SalvageCrateCollide`（`77E2E0`）无条件抽取 `[0, 1]` 等级签；③ `RandomCrateCollide`（`7B20C0 / 6D5D80`）全权重为 0 时默认落入 `UnitCrate`，直接调 `CrateCollide::ra3ExecuteDirect` 并在当帧销毁临时辅助箱；④ `SpawnCrateUpdate`（`773890 / 7736F0`）改为先选点合法性校验、失败 `UPDATE_SLEEP(1)` 单帧重试并随机箱子朝向（E1 + E2）。
+  6. `GGC_RA3_INFILTRATE_HELPER_OLD`：① `Energy` 新增 `m_ra3EnergyDisablers` 多实例对象 ID 列表（`8503C0 / 849150`，`XferVersion` 按需升至 4），多枚间谍断电辅助对象并存时单枚到期不会提前恢复供电；② `DistributeEnergyToAlliesBehavior`（`6E2440 / 7B1240`）按互为盟友判定并做整数截断配电；③ `UnitVisionBehavior`（`72F0C0 / 72F000`）双绑整数帧 `UpdateRateFrames` 并在销毁时调用 `setVisionSpied(FALSE)` 清理间谍视野（E1 + E2）。
+- 验证：新增 `tools/ra3/scenarios/batch1b3_parity.txt`（`d` 21/21，`o` 21/21，`DIFFBIND` 双通道逻辑 CRC `6D5D5F5F == 6D5D5F5F` 完全一致），关联场景 `balloon_bomb`、`drone_repair`、`spy`、`timetrunc`、`unpackpause` 双档全绿，8 进程并行跑完 60 项全套回归（将军 5 场回放 0 差、红警 3 冻结规则 3 回放 3 场 `0/271` 差、22 个多游戏与对版场景双通道 `DIFFBIND=OK` 且 `0 [SNIPPET_FALLBACK]`、10 个 `ALL_OLD=1` 回退场景全绿）。
+
 ### 红警 3 · 阶段 1B 第二批武器、鱼叉、驻军清楼、门体阻挡、倾倒与客户端字段原版还原（Phase 1B-2：开火向敌方脉冲揭雾 RevealShroudOnFire、FireOnObjects 子武器对象/地面分支、天启鱼叉 KeepAliveObjectFilter 与碾压等级差秒杀/研磨分流、军犬/恐怖机器人贝塞尔前向落点偏移 TargetVectorOffset、闸门开关几何阻挡与推开、维和举盾进敌占楼互杀弹出 ContestableGarrisonContain、SpecialPower 扫描距离类型、ToppleUpdate 原版碾压与弹跳衰减、协议解锁 EVA 与奇点机械臂等 8 项客户端/纯绑定字段）
 
 - 做了什么（规则 4，九个新开关，全部在二进制直绑 `SageBinaryBinder` 与 INI 导入 `SageObjectImport` 双通道直绑，至此阶段 1 全部 41 项玩法相关未读 XML 作者字段 100% 接线完毕，不设 = 原版 1.12 做法，设 1 = 原样）：

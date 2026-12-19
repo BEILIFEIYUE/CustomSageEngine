@@ -517,6 +517,8 @@ public:
 	/// OpenCNC (rules 4, E148 12-04, DRW-2) WeaponBoneDrawInterface::getLaunchTurretPivot of the first module that answers (not -1)
 	/// for the conditions now; -1: none
 	Int ra3LaunchTurretPivot(WeaponSlotType wslot, Coord3D* turretPos) const;
+	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 51AEB0, E1 + E2) kick suspension pitch/roll angular rate (0-CRC client visual)
+	void applyRA3Bounce(Real bounceAmount, Real bounceAngle);
 
 	/**
 		This call says, "I want the current animation (if any) to take n frames to complete a single cycle".
