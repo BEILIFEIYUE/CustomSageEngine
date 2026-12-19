@@ -1788,6 +1788,10 @@ void Player::onUnitCreated( Object *factory, Object *unit )
 	// increment our scorekeeper
 	m_scoreKeeper.addObjectBuilt(unit);
 
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() &&
+	    (factory != nullptr || (TheGameLogic && TheGameLogic->getFrame() >= 1)))
+		RA3Scripts::notifyObjectBuilt(this, unit);
+
 	// ai notification callback
 	if( m_ai )
 		m_ai->onUnitProduced( factory, unit );
@@ -1877,6 +1881,10 @@ void Player::onStructureConstructionComplete( Object *builder, Object *structure
 		m_scoreKeeper.addObjectBuilt(structure);
 		m_scoreKeeper.addMoneySpent(structure->getTemplate()->calcCostToBuild(this));
 	}
+
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() &&
+	    (builder != nullptr || (TheGameLogic && TheGameLogic->getFrame() >= 1)))
+		RA3Scripts::notifyObjectBuilt(this, structure);
 
 	structure->friend_adjustPowerForPlayer(TRUE);
 

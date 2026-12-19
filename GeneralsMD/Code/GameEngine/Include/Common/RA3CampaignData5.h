@@ -1,0 +1,111 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3CampaignData5.h -- OpenCNC (rules 4, Phase 5): Red Alert 3 (1.12)
+// campaign & mission hotspot global data assets loaded from the binary
+// asset database (completing 245/245 RA3 1.12 asset-type accounting):
+//   1. IntelDB (0x1F9865CE, CnC3IntelDB, 110 entries)   [GGC_RA3_CAMPAIGN_DATA_P5_OLD]
+//   2. MissionHotSpotSettings (0xBD468ACC, 0x4D9020)    [GGC_RA3_CAMPAIGN_DATA_P5_OLD]
+//      + 0x4E3620 / 0x4F5F50 / 0x4F5E30 MissionHotSpotWaypointMarker lifecycle
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/GameType.h"
+
+#include <string>
+#include <vector>
+
+namespace RA3CampaignData5
+{
+
+struct IntelDBEntrySpec
+{
+	std::string categoryId;
+	std::string entryId;
+	std::string textureId;
+};
+
+struct HotSpotDecalComponentSpec
+{
+	std::string texture;
+	std::string texture2;
+	std::string styleName;
+	int style = 0;
+	float opacityMin = 1.0f;
+	float opacityMax = 1.0f;
+	float opacityPulsesPerSec = 0.0f;
+	float rotationMin = 0.0f;
+	float rotationMax = 0.0f;
+	float rotationDegPerSec = 0.0f;
+	float minRadius = 0.0f;
+	float maxRadius = 0.0f;
+	float radiusPulsesPerSec = 0.0f;
+	float posOffsetMin = 0.0f;
+	float posOffsetMax = 0.0f;
+	float posOffsetPulsesPerSec = 0.0f;
+	float r = 1.0f;
+	float g = 1.0f;
+	float b = 1.0f;
+};
+
+struct HotSpotSettingsSpec
+{
+	bool loaded = false;
+	std::string instanceName;
+	std::string waypointMarker;
+	std::vector<HotSpotDecalComponentSpec> components;
+};
+
+struct SummaryStats
+{
+	int loadedAssetTypes = 0; // out of 2 Phase 5 newly wired PC asset types
+	int intelEntries = 0;
+	int intelCategories = 0;
+	int unlockedIntelEntries = 0;
+	int hotSpotComponents = 0;
+	int activeHotSpotMarkers = 0;
+};
+
+Bool campaignData5On();
+
+void loadFromDatabase();
+void reset();
+
+SummaryStats summaryStats();
+
+// 1. IntelDB (0x1F9865CE)
+const std::vector<IntelDBEntrySpec> &intelEntries();
+const std::vector<std::string> &intelCategories();
+const IntelDBEntrySpec *findIntelEntry(const char *entryId);
+int countIntelEntriesInCategory(const char *categoryId);
+bool unlockIntelEntry(const char *entryId);
+bool isIntelEntryUnlocked(const char *entryId);
+void clearUnlockedIntel();
+
+// 2. MissionHotSpotSettings (0xBD468ACC) & MissionHotSpotManager (0x4E3620 / 0x4F5F50 / 0x4F5E30)
+const HotSpotSettingsSpec &hotSpotSettings();
+const char *waypointMarkerTemplateName();
+
+ObjectID syncHotSpotMarker(const char *hotSpotId, bool visible, bool hasPos, const Coord3D &pos,
+                           ObjectID linkedObjId, bool allowWithoutMapScripts = false);
+ObjectID hotSpotMarkerObject(const char *hotSpotId);
+void clearHotSpotMarkers(bool destroyLiveObjects = true);
+
+} // namespace RA3CampaignData5

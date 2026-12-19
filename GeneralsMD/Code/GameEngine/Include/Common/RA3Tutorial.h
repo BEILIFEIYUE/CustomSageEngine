@@ -122,6 +122,20 @@ struct AbilityRef
 	std::string command;		///< LogicCommand / CommandButton name ("Command_UnPackAlliedMCV", ...)
 };
 
+struct DisplayedTimer
+{
+	std::string key;			///< normalized timer/counter key
+	std::string rawName;		///< raw script timer/counter name
+	std::string labelKey;		///< CSF localized label ("SCRIPT:A01_TIMER_01")
+};
+
+struct DisplayedCounter
+{
+	std::string key;			///< normalized counter key
+	std::string rawName;		///< raw script counter name
+	std::string labelKey;		///< CSF localized label ("SCRIPT:A01_Javelin_Counter")
+};
+
 struct State
 {
 	bool active = false;		///< true while a tutorial mission (or preview) is running
@@ -172,6 +186,12 @@ struct State
 
 	std::set<std::string> propositions;		///< active UI_STATE_PROPOSITION_STATE names
 	std::set<std::string> triggeredEvents;	///< PLAYER_TRIGGERED_SCRIPT_EVENT names fired
+
+	bool countdownTimerDisplayEnabled = true;
+	std::vector<DisplayedTimer> displayedTimers;
+	std::vector<DisplayedCounter> displayedCounters;
+	std::string militaryCaption;
+	unsigned militaryCaptionExpireFrame = 0;
 };
 
 // --- Front-end catalogue & persistence ---
@@ -225,6 +245,7 @@ void setDisablePowerButton(const char *powerName, bool disable);
 
 void defineObjective(const char *id, const char *title, const char *description, const char *category, bool bonus);
 void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup = true);
+void setObjectiveCategory(const char *id, const char *category);
 void linkObjectiveObject(const char *id, ObjectID objectId);
 void linkObjectivePosition(const char *id, const Coord3D &pos);
 void unlinkObjective(const char *id);
@@ -232,10 +253,19 @@ void ackPopup(unsigned serial);
 
 void defineHotSpot(const char *id, const char *title, const char *description);
 void setHotSpotVisible(const char *id, bool visible);
+void setHotSpotActiveness(const char *id, bool active);
 void linkHotSpotObject(const char *id, ObjectID objectId);
 void linkHotSpotPosition(const char *id, const Coord3D &pos);
+void unlinkHotSpot(const char *id);
 bool activateHotSpot(const char *id);
 void deactivateHotSpot(const char *id);
+
+void showCountdownTimer(const char *timerName, const char *labelKey);
+void hideCountdownTimer(const char *timerName);
+void setCountdownTimerDisplayEnabled(bool enabled);
+void showCounter(const char *counterName, const char *labelKey);
+void hideCounter(const char *counterName);
+void showMilitaryCaption(const char *keyOrText, float durationSec);
 
 void setLetterbox(bool on, bool withRadar);
 void fadeToBlack(float seconds);

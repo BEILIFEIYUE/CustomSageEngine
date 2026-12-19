@@ -30,8 +30,10 @@
 
 class DataChunkInput;
 struct DataChunkInfo;
+class Condition;
 class Object;
 class Player;
+class ScriptAction;
 class ThingTemplate;
 class UpgradeTemplate;
 
@@ -109,13 +111,24 @@ const char *scriptVictoryResult();
 void onNewMap();
 void update();
 
+/// Whether Phase 5 campaign script extensions are active (!GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD under RA3 rules 4)
+Bool campaignScriptsP5On();
+
 /// Event notifications from game logic / commands / UI
-void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID);
+void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID, const Coord3D *targetPos = nullptr);
 void notifyObjectKilled(Object *victim, Object *killer);
+void notifyObjectDamaged(Object *victim, Object *attacker);
+void notifyObjectBuilt(Player *builderPlayer, Object *createdObj);
 void notifyObjectReplaced(Object *oldObj, Object *newObj);
 void notifyAudioPlayed(const AsciiString &eventName);
 void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3D *targetPos);
 void notifyHotSpotActivated(const AsciiString &id);
+
+/// Scenario / test helpers for deterministic condition & action verification
+void setHasRA3ScriptsForTest(Bool on);
+Int getCounterValue(const char *counterName);
+Bool evaluateConditionForTest(Condition *c);
+void executeActionForTest(ScriptAction *a);
 
 /// Audit summary of loaded scripts (sides, groups, scripts, conditions, actions, libraries, triggers, cameras)
 void reportLoadedScripts();

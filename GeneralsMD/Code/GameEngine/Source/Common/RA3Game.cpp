@@ -72,6 +72,7 @@
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/RA3AudioSettings4.h"
+#include "Common/RA3CampaignData5.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
@@ -4050,6 +4051,170 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
 		return;
 	}
+	// (Phase 5 Campaign Data, Victory KeepAlive & Map Script Engine commands)
+	if (w[0] == "campaign5" && w.size() >= 2)
+	{
+		if (w[1] == "scripts_on")
+			RA3Scripts::setHasRA3ScriptsForTest(TRUE);
+		else if (w[1] == "scripts_off")
+			RA3Scripts::setHasRA3ScriptsForTest(FALSE);
+		else if (w[1] == "intel_unlock" && w.size() >= 3)
+			RA3CampaignData5::unlockIntelEntry(w[2].c_str());
+		else if (w[1] == "intel_clear")
+			RA3CampaignData5::clearUnlockedIntel();
+		else if (w[1] == "hotspot_link_pos" && w.size() >= 5)
+		{
+			Coord3D pos = {(Real)atof(w[3].c_str()), (Real)atof(w[4].c_str()), 0.0f};
+			if (TheTerrainLogic)
+				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			RA3Tutorial::linkHotSpotPosition(w[2].c_str(), pos);
+		}
+		else if (w[1] == "hotspot_visible" && w.size() >= 4)
+			RA3Tutorial::setHotSpotVisible(w[2].c_str(), atoi(w[3].c_str()) != 0);
+		else if (w[1] == "hotspot_active" && w.size() >= 4)
+			RA3Tutorial::setHotSpotActiveness(w[2].c_str(), atoi(w[3].c_str()) != 0);
+		else if (w[1] == "hotspot_unlink" && w.size() >= 3)
+			RA3Tutorial::unlinkHotSpot(w[2].c_str());
+		else if (w[1] == "name_unit" && w.size() >= 4)
+		{
+			if (Object *u = unitByName(w[2]))
+			{
+				u->setName(AsciiString(w[3].c_str()));
+				if (TheScriptEngine)
+					TheScriptEngine->transferObjectName(AsciiString(w[3].c_str()), u);
+			}
+		}
+		else if (w[1] == "kill_player" && w.size() >= 3 && ThePlayerList)
+		{
+			Player *me = ThePlayerList->getLocalPlayer();
+			Player *target = (w[2] == "enemy") ? (me ? enemyOf(me) : nullptr) : me;
+			if (target)
+				target->killPlayer();
+		}
+		else if (w[1] == "act" && w.size() >= 3)
+		{
+			Parameter *parms[MAX_PARMS] = {nullptr};
+			Int np = 0;
+			for (size_t pi = 3; pi < w.size() && np < MAX_PARMS; ++pi)
+			{
+				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
+				Parameter *p = newInstance(Parameter)(Parameter::TEXT_STRING, 0);
+				p->friend_setString(AsciiString(tok));
+				p->friend_setInt(atoi(tok));
+				p->friend_setReal((Real)atof(tok));
+				parms[np++] = p;
+			}
+			ScriptAction *act = newInstance(ScriptAction)(ScriptAction::NO_OP);
+			act->friend_setRA3ForTest(w[2].c_str(), np, parms);
+			RA3Scripts::executeActionForTest(act);
+			deleteInstance(act);
+		}
+		return;
+	}
+	// (Phase 5 Campaign condition & numeric assertions) expect campaign5 <what> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "campaign5")
+	{
+		if (w[2] == "cond" && w.size() >= 6)
+		{
+			const size_t opIdx = w.size() - 2;
+			Parameter *parms[MAX_PARMS] = {nullptr};
+			Int np = 0;
+			for (size_t pi = 4; pi < opIdx && np < MAX_PARMS; ++pi)
+			{
+				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
+				Parameter *p = newInstance(Parameter)(Parameter::TEXT_STRING, 0);
+				p->friend_setString(AsciiString(tok));
+				p->friend_setInt(atoi(tok));
+				p->friend_setReal((Real)atof(tok));
+				parms[np++] = p;
+			}
+			Condition *cond = newInstance(Condition)(Condition::CONDITION_TRUE);
+			cond->friend_setRA3ForTest(w[3].c_str(), np, parms, FALSE);
+			const Real got = RA3Scripts::evaluateConditionForTest(cond) ? 1.0f : 0.0f;
+			deleteInstance(cond);
+			char text[192];
+			snprintf(text, sizeof(text), "campaign5 cond %s %.0f %s %s", w[3].c_str(), got, w[opIdx].c_str(), w[opIdx + 1].c_str());
+			expectResult(c, compare(got, w[opIdx], (Real)atof(w[opIdx + 1].c_str())), text);
+			return;
+		}
+		const RA3CampaignData5::SummaryStats st = RA3CampaignData5::summaryStats();
+		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *enemy = me ? enemyOf(me) : nullptr;
+		Real val = 0.0f;
+		if (w[2] == "types")
+			val = (Real)st.loadedAssetTypes;
+		else if (w[2] == "intel_entries")
+			val = (Real)st.intelEntries;
+		else if (w[2] == "intel_categories")
+			val = (Real)st.intelCategories;
+		else if (w[2] == "intel_unlocked")
+			val = (Real)st.unlockedIntelEntries;
+		else if (w[2] == "hotspot_components")
+			val = (Real)st.hotSpotComponents;
+		else if (w[2] == "hotspot_markers")
+			val = (Real)st.activeHotSpotMarkers;
+		else if (w[2] == "defeated_me")
+			val = (TheVictoryConditions && me && TheVictoryConditions->hasSinglePlayerBeenDefeated(me)) ? 1.0f : 0.0f;
+		else if (w[2] == "defeated_enemy")
+			val = (TheVictoryConditions && enemy && TheVictoryConditions->hasSinglePlayerBeenDefeated(enemy)) ? 1.0f : 0.0f;
+		else if (w[2] == "share_me")
+			val = (me && me->isRA3ShareResources()) ? 1.0f : 0.0f;
+		else if (w[2] == "power_me")
+			val = (me && me->getEnergy()) ? (Real)me->getEnergy()->getProduction() : 0.0f;
+		else if (w[2] == "timers_shown")
+			val = (Real)RA3Tutorial::state().displayedTimers.size();
+		else if (w[2] == "counters_shown")
+			val = (Real)RA3Tutorial::state().displayedCounters.size();
+		else if (w[2].compare(0, 8, "counter:") == 0)
+			val = (Real)RA3Scripts::getCounterValue(w[2].c_str() + 8);
+		else if (w[2].compare(0, 18, "hotspot_is_active:") == 0)
+			val = RA3Tutorial::isHotSpotActive(w[2].c_str() + 18) ? 1.0f : 0.0f;
+		else if (w[2].compare(0, 17, "objective_status:") == 0)
+		{
+			const char *wantId = w[2].c_str() + 17;
+			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+				if (_stricmp(ob.id.c_str(), wantId) == 0)
+					val = (Real)static_cast<int>(ob.status);
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "campaign5 %s %.2f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (Phase 5 Campaign string assertions) expect campaign5_str <what> <want>
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "campaign5_str")
+	{
+		const std::string &want = w[3];
+		std::string got = "none";
+		if (w[2] == "waypoint_marker")
+		{
+			const char *wm = RA3CampaignData5::waypointMarkerTemplateName();
+			if (wm && *wm)
+				got = wm;
+		}
+		else if (w[2].compare(0, 10, "intel_tex:") == 0)
+		{
+			if (const RA3CampaignData5::IntelDBEntrySpec *e = RA3CampaignData5::findIntelEntry(w[2].c_str() + 10))
+				if (!e->textureId.empty())
+					got = e->textureId;
+		}
+		else if (w[2].compare(0, 14, "objective_cat:") == 0)
+		{
+			const char *wantId = w[2].c_str() + 14;
+			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+				if (_stricmp(ob.id.c_str(), wantId) == 0 && !ob.category.empty())
+					got = ob.category;
+		}
+		else if (w[2] == "caption")
+		{
+			if (!RA3Tutorial::state().militaryCaption.empty())
+				got = RA3Tutorial::state().militaryCaption;
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "campaign5_str %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
+		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
+		return;
+	}
 	// (R6.2) the local player's (or the enemy's) power: what it makes, what it uses, the difference (since "mark power")
 	if (w[0] == "mark" && w.size() >= 2 && w[1] == "power")
 	{
@@ -6717,9 +6882,11 @@ void RA3Game::importGameData()
 		s_attackMovementPersistFrames = gd.unitAI.attackMovementPersistFrames;
 	}
 	RA3GlobalSettings1C::loadFromDatabase();
+	RA3CampaignData5::loadFromDatabase();
 	RA3TacticalUIData::reset();
 	RA3VisualSettings6::reset();
 	RA3AudioSettings4::reset();
+	RA3CampaignData5::reset();
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
@@ -8511,6 +8678,7 @@ void RA3Game::reset()
 	RA3WeaponSounds::reset();
 	RA3VisualSettings6::reset();
 	RA3AudioSettings4::reset();
+	RA3CampaignData5::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)

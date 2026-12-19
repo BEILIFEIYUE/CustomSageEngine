@@ -2469,6 +2469,13 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 		if (const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
 			RA3AudioSettings4::notifyCombatDamage(source, this, RA3DamageWeaponScope::current(), damageInfo->out.m_actualDamageDealt);
 	}
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() &&
+	    damageInfo->out.m_actualDamageDealt > 0.0f &&
+	    damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING)
+	{
+		if (Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
+			RA3Scripts::notifyObjectDamaged(this, source);
+	}
 
 }
 

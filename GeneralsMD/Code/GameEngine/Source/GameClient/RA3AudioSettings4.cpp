@@ -1906,6 +1906,59 @@ void setDynamicSystemEnabled(Bool enable)
 	g_cache.musicEnabled = (enable != FALSE);
 }
 
+Bool enableDefaultDynamicSystem()
+{
+	if (!pathMusicDynamicOn())
+		return FALSE;
+	ensureLoaded();
+	if (g_cache.activeStateSetId == 0)
+		setDynamicStateSet("Standard_Full");
+	g_cache.musicEnabled = (g_cache.activeStateSetId != 0);
+	return g_cache.musicEnabled ? TRUE : FALSE;
+}
+
+Bool resumeDynamicSystem()
+{
+	if (!pathMusicDynamicOn())
+		return FALSE;
+	ensureLoaded();
+	if (g_cache.activeStateSetId == 0)
+		setDynamicStateSet("Standard_Full");
+	if (g_cache.activeStateSetId == 0)
+		return FALSE;
+	g_cache.musicEnabled = true;
+	if (g_cache.currentStateId != 0)
+	{
+		std::map<uint32_t, DynamicStateDef>::const_iterator it = g_cache.states.find(g_cache.currentStateId);
+		if (it != g_cache.states.end() && !it->second.enterEvent.empty() && RA3Music::status().event.empty())
+			fireMusicEventInternal(it->second.enterEvent);
+	}
+	return TRUE;
+}
+
+void stopDynamicMusic(unsigned fadeMs)
+{
+	if (pathMusicDynamicOn())
+	{
+		ensureLoaded();
+		g_cache.musicEnabled = false;
+	}
+	RA3Music::stop(fadeMs);
+}
+
+void fadeDynamicMusic(Bool fadeIn, Real durationSec)
+{
+	const unsigned fadeMs = durationSec > 0.0f ? static_cast<unsigned>(durationSec * 1000.0f + 0.5f) : 0u;
+	if (fadeIn)
+	{
+		resumeDynamicSystem();
+	}
+	else
+	{
+		stopDynamicMusic(fadeMs);
+	}
+}
+
 Bool triggerPathMusicEvent(const char *eventName)
 {
 	if (!pathMusicDynamicOn() || !eventName || !*eventName)

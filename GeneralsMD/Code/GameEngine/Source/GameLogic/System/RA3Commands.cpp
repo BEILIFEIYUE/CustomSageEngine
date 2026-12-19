@@ -443,7 +443,10 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 				else
 					spm->doSpecialPower(0);
 				if (RA3Scripts::hasRA3Scripts())
-					RA3Scripts::notifySpecialPowerTriggered(player, powerName, o->getID());
+				{
+					const Coord3D *trigPos = (points || mode == 1) ? &at : ((mode == 2 && target) ? target->getPosition() : o->getPosition());
+					RA3Scripts::notifySpecialPowerTriggered(player, powerName, o->getID(), trigPos);
+				}
 			}
 			break;
 		}

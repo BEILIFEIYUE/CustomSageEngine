@@ -169,9 +169,13 @@ void notifyCombatDamage(const Object *attacker, const Object *victim, const Weap
 void notifyObjectKilled(const Object *victim, const Object *killer);
 void notifyEvaEventPlayed(const char *evaEventName, const Coord3D *pos = nullptr);
 
-// Script / scenario control over PathMusic dynamic state system (0x556600..0x556640).
+// Script / scenario control over PathMusic dynamic state system (0x5565F0..0x556640).
 Bool setDynamicStateSet(const char *stateSetName);
 void setDynamicSystemEnabled(Bool enable);
+Bool enableDefaultDynamicSystem();
+Bool resumeDynamicSystem();
+void stopDynamicMusic(unsigned fadeMs = 1000);
+void fadeDynamicMusic(Bool fadeIn, Real durationSec);
 Bool triggerPathMusicEvent(const char *eventName);
 Bool hasTriggeredPathMusicEvent(const char *eventName);
 

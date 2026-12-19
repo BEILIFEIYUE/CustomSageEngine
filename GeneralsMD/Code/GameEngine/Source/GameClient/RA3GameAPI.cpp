@@ -50,6 +50,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/RA3CampaignData5.h"
 #include "Common/Radar.h"
 #include "GameLogic/GhostObject.h"
 #include "Common/Recorder.h"
@@ -6902,6 +6903,50 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		setNumber(L, "delayDuration", qd.delayDurationSec);
 		setString(L, "closeTitle", qd.closeTitle.c_str());
 		setInteger(L, "rootMenuCount", static_cast<int>(qd.items.size()));
+		return 1;
+	}},
+	{"intelDB", [](lua_State *L) -> int {
+		if (!RA3CampaignData5::campaignData5On())
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		if (lua_isstring(L, 1))
+		{
+			const char *entryId = lua_tostring(L, 1);
+			if (lua_isboolean(L, 2) && lua_toboolean(L, 2))
+				RA3CampaignData5::unlockIntelEntry(entryId);
+			const RA3CampaignData5::IntelDBEntrySpec *e = RA3CampaignData5::findIntelEntry(entryId);
+			if (!e)
+			{
+				lua_pushnil(L);
+				return 1;
+			}
+			lua_createtable(L, 0, 4);
+			setString(L, "categoryId", e->categoryId.c_str());
+			setString(L, "entryId", e->entryId.c_str());
+			setString(L, "textureId", e->textureId.c_str());
+			setBool(L, "unlocked", RA3CampaignData5::isIntelEntryUnlocked(entryId));
+			return 1;
+		}
+		const RA3CampaignData5::SummaryStats st = RA3CampaignData5::summaryStats();
+		lua_createtable(L, 0, 4);
+		setInteger(L, "entryCount", st.intelEntries);
+		setInteger(L, "categoryCount", st.intelCategories);
+		setInteger(L, "unlockedCount", st.unlockedIntelEntries);
+		return 1;
+	}},
+	{"hotSpotSettings", [](lua_State *L) -> int {
+		if (!RA3CampaignData5::campaignData5On())
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		const RA3CampaignData5::HotSpotSettingsSpec &hs = RA3CampaignData5::hotSpotSettings();
+		lua_createtable(L, 0, 3);
+		setBool(L, "loaded", hs.loaded);
+		setString(L, "waypointMarker", hs.waypointMarker.c_str());
+		setInteger(L, "componentCount", static_cast<int>(hs.components.size()));
 		return 1;
 	}},
 	{"rallyMarkers", gRallyMarkers},
