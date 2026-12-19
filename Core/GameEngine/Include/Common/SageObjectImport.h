@@ -1106,6 +1106,8 @@ struct BinaryProductionUpdateSpec
 	uint32_t doorCloseTimeR4Ms = 0;
 	bool ra3GiveNoXP = false;
 	std::vector<std::pair<std::string, std::string> > ra3GiveUpgrades;
+	bool hasRA3NewObjectFadeInTime = false;
+	uint32_t ra3NewObjectFadeInTimeMs = 0;
 };
 
 struct BinaryQueueExitSpec
@@ -1134,6 +1136,13 @@ struct BinaryParkingPlaceSpec
 	float ra3QueueDistance = 100.0f;
 	bool hasRA3ProducedAboveHeight = false;
 	float ra3ProducedAboveHeight = 300.0f;
+	bool hasRA3DoorsUnpackOpen = false;
+	bool ra3DoorsUnpackOpen = true;
+	bool hasRA3DoorOpenTime = false;
+	uint32_t ra3DoorOpenTimeMs = 0;
+	bool hasRA3DoorCloseTime = false;
+	uint32_t ra3DoorCloseTimeMs = 0;
+	std::string ra3CanParkFilter;
 };
 
 struct BinaryDockUpdateSpec
@@ -1153,6 +1162,11 @@ struct BinaryDockUpdateSpec
 	bool allowsPassthrough = true;
 	std::string approachBonePrefix;
 	std::string ra3TurnTableBone;
+	bool ra3QueueDock = false;
+	std::string ra3DockStartBone;
+	std::string ra3DockActionBone;
+	std::string ra3DockEndBone;
+	std::string ra3DockingCondition;
 	bool ra3PlacementInfo = false;
 	bool hasRA3PlacementOffset = false;
 	float ra3OffsetX = 0.0f, ra3OffsetY = 0.0f, ra3OffsetZ = 0.0f;
@@ -1196,6 +1210,12 @@ struct BinaryDockUpdateSpec
 	std::string ra3ReturnCondition;
 	std::string ra3ExtractCondition;
 	std::string ra3MoveBackCondition;
+	int ra3MaxGatheredValue = 0;
+	bool hasRA3LowNotificationPercent = false;
+	float ra3LowNotificationPct = 0.0f;
+	std::string ra3LowNotificationEva;
+	std::string ra3DepletedNotificationEva;
+	std::string ra3DepletedAudio;
 };
 
 struct BinaryAutoDepositSpec
@@ -1204,6 +1224,11 @@ struct BinaryAutoDepositSpec
 	int depositAmount = 0;
 	int initialCaptureBonus = 0;
 	bool actualMoney = true;
+	bool hasRA3DepositTimingR4 = false;
+	uint32_t ra3DepositTimingR4Ms = 0;
+	bool ra3GiveNoXP = false;
+	bool ra3OnlyWhenGarrisoned = false;
+	bool ra3ActiveWhenRepairing = false;
 };
 
 struct BinaryAttrModPoolSpec
@@ -1367,6 +1392,9 @@ struct BinarySpawnBehaviorSpec
 	bool ra3KillWhenInvalid = false;
 	std::vector<std::string> ra3RequiredStatus;
 	std::vector<std::string> ra3ForbiddenStatus;
+	bool ra3SetPurchasePrice = false;
+	bool hasRA3FadeInTime = false;
+	uint32_t ra3FadeInTimeMs = 0;
 	bool slavesHaveFreeWill = false;
 	std::vector<std::string> spawnTemplateNames;
 	bool hasDieMux = false;

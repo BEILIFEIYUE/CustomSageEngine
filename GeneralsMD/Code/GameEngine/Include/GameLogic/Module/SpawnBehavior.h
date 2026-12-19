@@ -63,6 +63,8 @@ public:
 	Bool m_ra3KillWhenInvalid;					///< OpenCNC (Uprising RU1-24): KillSpawnsWhenObjectInvalid: kills active slaves when ObjectStatusValidation fails
 	std::vector<AsciiString> m_ra3RequiredStatus;
 	std::vector<AsciiString> m_ra3ForbiddenStatus;
+	Bool m_ra3SetPurchasePrice;					///< OpenCNC (rules 4, Phase 1B-1 PURCHASE_PRICE: 0x77CC40 +90, E1 + E2)
+	UnsignedInt m_ra3FadeInFrames;				///< OpenCNC (rules 4, Phase 1B-1 SPAWN_PRODUCE_FADE: 0x77CC40 +56, E1 + E2)
 	Bool m_slavesHaveFreeWill;						///< Slaves with free will don't attack when parent attacks.
 	DamageTypeFlags m_damageTypesToPropagateToSlaves;
 	std::vector<AsciiString> m_spawnTemplateNameData;
@@ -85,6 +87,8 @@ public:
 		m_ra3KillOnDisabled = FALSE;
 		m_ra3KillOnCaptured = FALSE;
 		m_ra3KillWhenInvalid = FALSE;
+		m_ra3SetPurchasePrice = FALSE;
+		m_ra3FadeInFrames = 0;
 		m_slavesHaveFreeWill = FALSE;
 	}
 
@@ -110,6 +114,8 @@ public:
 			{ "RA3KillWhenInvalid",			INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3KillWhenInvalid ) },
 			{ "RA3RequiredStatus",			INI::parseAsciiStringVectorAppend,nullptr, offsetof( SpawnBehaviorModuleData, m_ra3RequiredStatus ) },
 			{ "RA3ForbiddenStatus",			INI::parseAsciiStringVectorAppend,nullptr, offsetof( SpawnBehaviorModuleData, m_ra3ForbiddenStatus ) },
+			{ "RA3SetPurchasePrice",		INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_ra3SetPurchasePrice ) },
+			{ "RA3FadeInTime",				INI::parseDurationUnsignedInt,		nullptr, offsetof( SpawnBehaviorModuleData, m_ra3FadeInFrames ) },
 			{ "SlavesHaveFreeWill",				INI::parseBool,										nullptr, offsetof( SpawnBehaviorModuleData, m_slavesHaveFreeWill ) },
 			{ nullptr, nullptr, nullptr, 0 }
 

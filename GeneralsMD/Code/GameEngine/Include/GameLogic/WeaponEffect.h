@@ -156,6 +156,8 @@ public:
 	void parseString(const char *text);
 	/// whether `victim` passes (relationships from `source`, which may be null)
 	Bool matches(const Object *victim, const Object *source) const;
+	/// OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0x4DFF50 Template_eitherList, E1 + E2): template-level filter test
+	Bool matchesTemplate(const class ThingTemplate *vt, const class Player *victimPlayer, const Object *source) const;
 	Bool isSet() const { return m_set; }
 	/// (rules 4, E91 11-29, GD-6) its relationships: 1 allies, 2 enemies, 4 neutral, 8 same player
 	UnsignedInt getRA3Relationships() const { return m_relationships; }
@@ -172,6 +174,7 @@ private:
 	Bool conditionsAllow(const Object *victim) const;
 	/// (R11.2 (4)) whether +THING names the victim's thing, or one it is equivalent to
 	Bool includesThing(const Object *victim) const;
+	Bool includesThingTemplate(const class ThingTemplate *tmpl) const;
 	/// (rules 4, base package 2a M-09) steps 4 and 5 by the object's Red Alert 3 KindOfs (ThingTemplate::hasRA3KindOfBit)
 	Bool ra3KindsPass(const class ThingTemplate *vt, Bool old2) const;
 

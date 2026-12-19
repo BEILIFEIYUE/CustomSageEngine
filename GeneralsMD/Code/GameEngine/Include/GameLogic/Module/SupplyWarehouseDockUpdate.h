@@ -69,6 +69,12 @@ public:
 	ModelConditionFlagType m_ra3ReturnCondition;
 	ModelConditionFlagType m_ra3ExtractCondition;
 	ModelConditionFlagType m_ra3MoveBackCondition;
+	/// OpenCNC (rules 4, Phase 1B-1 ORENODE_NOTIFY: 0x71C990 + 0x6D48F0, E1 + E2) low/depleted notifications
+	Int m_ra3MaxGatheredValue;
+	Real m_ra3LowNotificationPercent;
+	AsciiString m_ra3LowNotificationEva;
+	AsciiString m_ra3DepletedNotificationEva;
+	AsciiString m_ra3DepletedAudio;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -164,5 +170,8 @@ protected:
 	Int m_ra3DeliverValue;				///< (M4) this delivery's worth (as action() reckons it)
 	Int m_ra3ValueGiven;				///< what 2003 has given of it frame by frame
 	Bool m_ra3Giving;					///< action() called by ra3NodeDeliver: the load only (not saved: within a call)
+	Int m_ra3GatheredValue;				///< (Phase 1B-1 ORENODE_NOTIFY: 0x71C990 this[5]) cumulative gathered ore value
+	Int m_ra3NotifyState;				///< (Phase 1B-1 ORENODE_NOTIFY: 0x71C990 this[9]) 0 -> 1 (low) -> 2 (depleted)
+	void ra3AdvanceGatheredAndNotify( Bool wasEmpty );
 
 };

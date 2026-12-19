@@ -3187,6 +3187,14 @@ Bool Object::ra3DisableExpiryOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+Bool Object::ra3PurchasePriceOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PURCHASE_PRICE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// (E271, DISABLE_EXPIRY) TRUE while GameLogic's pass before the updates runs checkDisabledStatus for an object (ra3ExpireDisabled):
 /// the types only there. Not saved: set and cleared inside one call
 static Bool s_ra3ExpiryPass = FALSE;
@@ -5168,7 +5176,7 @@ void Object::xfer( Xfer *xfer )
 #endif
 
 #else
-	const XferVersion currentVersion = 10;	// OpenCNC (rules 4, E226 12-11, KNOCKDOWN_NODISABLE): 10, the knock-down's frames
+	const XferVersion currentVersion = 11;	// OpenCNC (rules 4, Phase 1B-1 PURCHASE_PRICE): 11, m_ra3PurchasePrice
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -5624,6 +5632,15 @@ void Object::xfer( Xfer *xfer )
 	{
 		xfer->xferUnsignedInt(&m_ra3StandUpFrame);
 		xfer->xferUnsignedInt(&m_ra3KnockdownUntil);
+	}
+
+	if (version >= 11)
+	{
+		xfer->xferReal(&m_ra3PurchasePrice);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_ra3PurchasePrice = 0.0f;
 	}
 
 }

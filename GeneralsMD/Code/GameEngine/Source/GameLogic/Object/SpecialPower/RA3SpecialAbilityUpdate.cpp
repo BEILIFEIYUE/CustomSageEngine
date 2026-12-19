@@ -2064,6 +2064,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	const BodyModuleInterface *oldBody = obj->getBodyModule();
 	const Real oldHealthRatio = oldBody && oldBody->getMaxHealth() > 0.0f ? oldBody->getHealth() / oldBody->getMaxHealth() : 1.0f;
 	const VeterancyLevel oldVet = obj->getExperienceTracker() ? obj->getExperienceTracker()->getVeterancyLevel() : LEVEL_REGULAR;
+	const Real oldPurchasePrice = obj->getRA3PurchasePrice();
 	const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf();
 	Coord3D pos = *obj->getPosition();
 	if ((structure || hasUnitUnpack) && !rauSelfProj)
@@ -2089,6 +2090,8 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	}
 	Object *n = TheThingFactory->newObject(tt, obj->getTeam(),
 	                                       (structure || hasUnitUnpack) ? MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION) : ObjectStatusMaskType());
+	if (Object::ra3PurchasePriceOn())
+		n->setRA3PurchasePrice(oldPurchasePrice);
 	n->setProducer(obj);
 	n->setOrientation(angle);
 	n->setPosition(&pos);

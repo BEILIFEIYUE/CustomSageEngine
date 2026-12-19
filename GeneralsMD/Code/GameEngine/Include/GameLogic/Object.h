@@ -607,6 +607,11 @@ public:
 	/// (OpenCNC, 11-02) the frame a knock-down's paralysis ends (WeaponEffect's shock): kept when another source lets go
 	void setRA3KnockdownUntil(UnsignedInt frame) { m_ra3KnockdownUntil = frame; }
 	UnsignedInt getRA3KnockdownUntil() const { return m_ra3KnockdownUntil; }
+	/// OpenCNC (rules 4, Phase 1B-1 PURCHASE_PRICE: Object+0x430 / +1072, 7C1C90 / 7BA770 / 754B70 / 77CC40, E1 + E2)
+	/// purchase price recorded at creation/production/spawn (0.0f by default; saved from Object version 11)
+	void setRA3PurchasePrice(Real price) { m_ra3PurchasePrice = price; }
+	Real getRA3PurchasePrice() const { return m_ra3PurchasePrice; }
+	static Bool ra3PurchasePriceOn();
 	/// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10, r49_result_B-cont 9-1: 778D00 / 757840 / 757950 /
 	/// 757A10 / 771420 call no 7AE860 / 745A50 / 7274C0, E2; they set the model conditions STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP
 	/// only (+0xBC bits 4..6), lying trunc(+32 x 15), E1; t39b: a move given while it lies runs, E3 (E252 12-14, R51A-21: t39b, t22g-2's
@@ -879,6 +884,7 @@ private:
 	RA3WeaponStatuses *m_ra3WeaponStatuses = nullptr;	///< (OpenCNC) getRA3WeaponStatuses
 	UnsignedInt				m_ra3StandUpFrame = 0;	///< (OpenCNC) setRA3StandUpFrame
 	UnsignedInt				m_ra3KnockdownUntil = 0;	///< (OpenCNC) setRA3KnockdownUntil
+	Real					m_ra3PurchasePrice = 0.0f;	///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
 	Coord3D					m_ra3PoseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) ra3SavePose: the position saved (+0x1E8)
 	Coord3D					m_ra3PoseLast = { 0.0f, 0.0f, 0.0f };	///< (E178, SYS-2) the one saved before it (+0x21C)
 	UnsignedInt				m_ra3PoseStamp = 0;	///< (E178, SYS-2) the frame of the last save (+0x218)

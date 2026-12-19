@@ -439,7 +439,10 @@ UpdateSleepTime RA3AttachUpdate::update()
 		}
 		if (pays && parent && d->m_moneyOnParentDeath > 0.0f && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney())
 		{
-			const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parent->getTemplate()->friend_getBuildCost());
+			const Real parentPrice = Object::ra3PurchasePriceOn()
+				? parent->getRA3PurchasePrice()
+				: (Real)parent->getTemplate()->friend_getBuildCost();
+			const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
 			if (amount > 0)
 				obj->getControllingPlayer()->getMoney()->deposit(amount);
 		}
@@ -949,9 +952,10 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 			return UPDATE_SLEEP(m_nextScan - now);
 		m_nextScan = now + d->m_ra3IdleScanFrames;
 		const Bool byHealth = (d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) != 0;
+		const Bool usePurchasePrice = Object::ra3PurchasePriceOn();
 		Object *best = nullptr;
 		Bool bestOwn = FALSE, bestPreferred = FALSE, bestMarked = FALSE;
-		Real bestRatio = 0, bestDist = 0;
+		Real bestRatio = 0, bestPrice = 0, bestDist = 0;
 		const Real reach = d->m_range > 0 ? d->m_range + 100.0f : 1000.0f;
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(center, reach, FROM_CENTER_2D, nullptr);
 		MemoryPoolObjectHolder hold(iter);
@@ -968,6 +972,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 				if (hasStatus(o, st))
 					marked = TRUE;
 			const Real ratio = byHealth ? healthRatio(o) : 0.0f;
+			const Real price = usePurchasePrice ? o->getRA3PurchasePrice() : 0.0f;
 			const Real dist = distance2D(o, obj);
 			Bool better = TRUE;
 			if (best == nullptr)
@@ -976,6 +981,10 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 				better = own;
 			else if (preferred != bestPreferred)
 				better = preferred;
+			else if (usePurchasePrice && marked != bestMarked)
+				better = !marked;
+			else if (usePurchasePrice && byHealth && price != bestPrice)
+				better = price > bestPrice;
 			else if (ratio != bestRatio)
 				better = ratio < bestRatio;
 			else if (marked != bestMarked)
@@ -991,6 +1000,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 				bestPreferred = preferred;
 				bestMarked = marked;
 				bestRatio = ratio;
+				bestPrice = price;
 				bestDist = dist;
 			}
 		}

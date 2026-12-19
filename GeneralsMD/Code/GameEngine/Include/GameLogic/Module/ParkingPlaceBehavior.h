@@ -33,6 +33,7 @@
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
 
 class Player;	// OpenCNC (rules 4, R38-11 (3)): ra3AircraftSpotsFull
 
@@ -54,6 +55,16 @@ public:
 	Int						m_ra3LimitedSpots;	// OpenCNC (rules 4, R38-11 (3)): its LimitedProductionAircraftSpots, its share of its player's limit
 	Real					m_ra3QueueDistance;	// OpenCNC (rules 4, PD-2): its QueueDistance (the XSD's 100): the landing queue's points
 	Real					m_ra3ProducedAboveHeight;	// OpenCNC (Uprising RU1-22): ProducedAboveHeight (500 on AlliedAirfield) for PRODUCED_FROM_ABOVE
+	/// OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0x7623B0 / 0x74BF20 / 0x6E3BD0 / 0x6E3B60, E1 + E2)
+	Bool					m_ra3DoorsUnpackOpen;
+	UnsignedInt				m_ra3DoorOpenFrames;
+	UnsignedInt				m_ra3DoorCloseFrames;
+	WeaponObjectFilter		m_ra3CanParkFilter;
+
+	static void parseRA3CanParkFilter( INI *ini, void *instance, void * /*store*/, const void * /*userData*/ )
+	{
+		static_cast<ParkingPlaceBehaviorModuleData *>( instance )->m_ra3CanParkFilter.parse( ini );
+	}
 
 	ParkingPlaceBehaviorModuleData()
 	{
@@ -70,6 +81,9 @@ public:
 		m_ra3LimitedSpots = 0;
 		m_ra3QueueDistance = 100.0f;
 		m_ra3ProducedAboveHeight = 300.0f;
+		m_ra3DoorsUnpackOpen = TRUE;
+		m_ra3DoorOpenFrames = 0;
+		m_ra3DoorCloseFrames = 0;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -90,6 +104,10 @@ public:
 			{ "RA3LimitedProductionAircraftSpots", INI::parseInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3LimitedSpots ) },
 			{ "RA3QueueDistance", INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3QueueDistance ) },
 			{ "RA3ProducedAboveHeight", INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3ProducedAboveHeight ) },
+			{ "RA3DoorsUnpackOpen", INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3DoorsUnpackOpen ) },
+			{ "RA3DoorOpenTime", INI::parseDurationUnsignedInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3DoorOpenFrames ) },
+			{ "RA3DoorCloseTime", INI::parseDurationUnsignedInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3DoorCloseFrames ) },
+			{ "RA3CanParkFilter", parseRA3CanParkFilter, nullptr, 0 },
 //			{ "ExtraHealAmount4Helicopters",  INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_extraHealAmount4Helicopters ) },
 
 
@@ -194,6 +212,11 @@ public:
 	Bool ra3RequestLanding( Object *jet, Real parkingOffset, Coord3D *point );
 	/// (PD-2: 74C5F0, rally36.c 1348-1371, E1) id out of the landing queue (54's exit)
 	void ra3LeaveLandingQueue( ObjectID id );
+	/// OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0x6E3BD0 / 0x6E3B60 / 0x74BF20, E1 + E2)
+	static Bool ra3ParkingDoorsFilterOn();
+	Bool ra3CanParkObject( const Object *jet ) const;
+	Bool ra3HasEmptySpace() const;
+	void ra3TransitionDoor( Int doorIndex, Bool open );
 
 private:
 

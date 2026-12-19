@@ -129,6 +129,17 @@
 
 ## 2026-11-06
 
+### 红警 3 · 阶段 1B 第一批经济、停机坪与购买造价核心模块原版还原（Phase 1B-1：OreNode 枯竭/低储提示、QueueDock 动态排队骨骼与定时卸矿动画、Object+0x430 真实购买造价 m_ra3PurchasePrice、生产与刷出淡入、ParkingPlace 5×4 机库/直升机坪门模型条件与 CanParkHereFilter、AutoDepositUpdate 全字段对版）
+
+- 做了什么（规则 4，六个新开关，全部在二进制直绑 `SageBinaryBinder` 与 INI 导入 `SageObjectImport` 双通道直绑，不设 = 原版 1.12 做法，设 1 = 原样）：
+  1. `GGC_RA3_ORENODE_NOTIFY_OLD`：双通道直绑 `OreNodeBehavior` 的 `LowNotificationPercentage`、`LowNotificationEvaEventRef`、`DepletedNotificationEvaEventRef`、`DepletedNotificationAudioEventInfoRef`，按 `6D48F0 / 71C990` 在矿脉储量首次跌破百分比阈值时向进驻/建有矿场的所属玩家播报低储量 EVA，耗尽归零时播报枯竭 EVA 与 3D 枯竭音效（`XferVersion` 升至 2，E1 + E2）。
+  2. `GGC_RA3_QUEUEDOCK_BONES_OLD`：双通道直绑 `QueueDockBehavior`（`SupplyWarehouseDockUpdate` / `DockUpdate`）的 `DockStartBoneName`、`DockActionBoneName`、`DockEndBoneName`、`DockingAnimation`；按 `7047A0` 动态扫描最多 28 个排队等待骨骼槽位（如 `BONE_QUEUE01..06`），在卸矿/采矿动作期按 `800EC0 -> 74CA20` 触发定时 `MODELCONDITION_DOCKING_ACTIVE` 并抑制将军遗留的不定时 `DOCKING_BEGINNING` / `DOCKING_ENDING`（E1 + E2）。
+  3. `GGC_RA3_PURCHASE_PRICE_OLD`：还原 `Object+0x430`（`m_ra3PurchasePrice`，`Object::xfer` 升至版本 11）：双绑 `SpawnBehavior.SetPurchasePrice`，在 `ProductionUpdate`（`7BA770`）、`RA3Construction`（`7AB840`）、`BuildAssistant`（`754B70`）、`SpawnBehavior`（`77CC40`，矿场附赠矿车按模板造价写入 `1400`）、变形替换 `replaceSelf` / `ReplaceObjectUpgrade`（`7D8FA0 / 7BD650`）与地图/脚本生成处写入实际花费；`RA3StructureSellUpdate`（`544D10`，消除 `RA3SpecialAbilityUpdate.cpp:2953` 替身）、生产回扣 `MoneyGainAttachUpdate`（`6F3A20`）与维修无人机选目标比较器 `RA3AttachUpdate::ra3Scan`（`6F0670 / 700610`，同标记优先级下先修 `m_ra3PurchasePrice` 更高的高价伤车，消除 `RA3AttachUpdate.cpp:927` 替身）统一读取该字段（E1 + E2）。
+  4. `GGC_RA3_SPAWN_PRODUCE_FADE_OLD`：双通道直绑 `ProductionUpdate.NewObjectFadeInTime`（`7BA770`）与 `SpawnBehavior.FadeInTime`（`77CC40`），新产单位与刷出从属单位按帧数调用 `Drawable::fadeIn`（E1 + E2）。
+  5. `GGC_RA3_PARKING_DOORS_FILTER_OLD`：补齐 `MODELCONDITION_PARKINGPLACE_1..4_DOOR_{OPENING,OPEN,CLOSING,CLOSED}` 与 `MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_{OPENING,OPEN,CLOSING,CLOSED}` 共 20 个原版模型条件，双绑 `ParkingPlaceBehavior` 的 `DoorsUnpackOpen`、`DoorOpenTime`、`DoorCloseTime`、`CanParkHereFilter`；按 `7623B0 / 74BF20 / 762F20 / 7632D0 / 762C20 / 74C0A0` 在逻辑层驱动机库门开闭与直升机坪出舱定时脉冲（开启时停用 `Drawable.cpp` 客户端 R10.10 替身合成），并按子虚表 `6E3B60`（生产排队先放行 `PRODUCED_AT_HELIPAD`）与 `6E3DA0`（降落与进驻检查 `CanParkHereFilter`、`ALLIES` 含本方并拦截 `CLONED` / `SUMMONED` / 直升机类）在 `ParkingPlaceBehavior` 与 `ActionManager::canEnterObject` 精确把关（E1 + E2）。
+  6. `GGC_RA3_AUTODEPOSIT_PARITY_OLD`：双通道直绑 `AutoDepositUpdate` 的 `OnlyWhenGarrisoned`、`GiveNoXP` 与 `Flags`（`ACTIVE_WHEN_REPAIRING`），按 `798390` 实现截断帧周期 `trunc(DepositInterval)`、`MODELCONDITION_GARRISONED` 判定、维修中状态门、`RUBBLE` / `POST_COLLAPSE` 禁发与经验奖励控制（E1 + E2）。
+- 验证：新增 `tools/ra3/scenarios/batch1b1_parity.txt`（`d` 23/23，`o` 13/13，`DIFFBIND` 双通道逻辑 CRC `FFAFD21D == FFAFD21D` 完全一致），8 进程并行跑完 66 项全套回归（将军 5 场回放 0 差、红警 3 冻结规则 3 回放 3 场 `0/271` 差、24 个多游戏与对版场景双通道 `DIFFBIND=OK` 且 `0 [SNIPPET_FALLBACK]`、12 个 `ALL_OLD=1` 回退场景全绿）。
+
 ### 红警 3 · 武器余项 4 条（E275 WEAPON_PARITY_4，施工次序 11；WPN-8 / WC16-9 / WPN-6 / WC16-2 / WPN-15）：前摇武器 PreAttackWeapon、武器级开火状态门 Required/ForbiddenFiringObjectStatus、瞄准公开骨骼 PreferredTargetBone、忽略目标障碍 IGNORE_TARGET_AS_OBSTACLE
 
 - 做了什么（规则 4，四个新开关，双通道直绑 `BinaryWeaponSpec` + `Importer::weapon`，不设 = 新做法，设 1 = 原样）：

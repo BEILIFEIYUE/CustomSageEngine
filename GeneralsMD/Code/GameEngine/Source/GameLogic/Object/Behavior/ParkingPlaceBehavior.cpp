@@ -74,6 +74,98 @@ ParkingPlaceBehavior::~ParkingPlaceBehavior()
 }
 
 //-------------------------------------------------------------------------------------------------
+namespace
+{
+	static const ModelConditionFlagType kRA3ParkingDoorFlags[5][4] =
+	{
+		{ MODELCONDITION_PARKINGPLACE_1_DOOR_OPENING, MODELCONDITION_PARKINGPLACE_1_DOOR_OPEN, MODELCONDITION_PARKINGPLACE_1_DOOR_CLOSING, MODELCONDITION_PARKINGPLACE_1_DOOR_CLOSED },
+		{ MODELCONDITION_PARKINGPLACE_2_DOOR_OPENING, MODELCONDITION_PARKINGPLACE_2_DOOR_OPEN, MODELCONDITION_PARKINGPLACE_2_DOOR_CLOSING, MODELCONDITION_PARKINGPLACE_2_DOOR_CLOSED },
+		{ MODELCONDITION_PARKINGPLACE_3_DOOR_OPENING, MODELCONDITION_PARKINGPLACE_3_DOOR_OPEN, MODELCONDITION_PARKINGPLACE_3_DOOR_CLOSING, MODELCONDITION_PARKINGPLACE_3_DOOR_CLOSED },
+		{ MODELCONDITION_PARKINGPLACE_4_DOOR_OPENING, MODELCONDITION_PARKINGPLACE_4_DOOR_OPEN, MODELCONDITION_PARKINGPLACE_4_DOOR_CLOSING, MODELCONDITION_PARKINGPLACE_4_DOOR_CLOSED },
+		{ MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_OPENING, MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_OPEN, MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_CLOSING, MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_CLOSED }
+	};
+
+	static void ra3ClearDoorFlags( Object *obj, Int doorIndex )
+	{
+		if ( obj == nullptr || doorIndex < 0 || doorIndex >= 5 )
+			return;
+		ModelConditionFlags clr;
+		for ( Int c = 0; c < 4; ++c )
+			clr.set( kRA3ParkingDoorFlags[doorIndex][c] );
+		obj->clearModelConditionFlags( clr );
+	}
+}
+
+Bool ParkingPlaceBehavior::ra3ParkingDoorsFilterOn()
+{
+	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV( "GGC_RA3_PARKING_DOORS_FILTER_OLD" );
+	return !( v != nullptr && v[0] == '1' );
+}
+
+void ParkingPlaceBehavior::ra3TransitionDoor( Int doorIndex, Bool open )
+{
+	if ( doorIndex < 0 || doorIndex >= 5 )
+		return;
+	Object *obj = getObject();
+	Drawable *dr = obj ? obj->getDrawable() : nullptr;
+	if ( obj == nullptr )
+		return;
+	const ParkingPlaceBehaviorModuleData *d = getParkingPlaceBehaviorModuleData();
+	const Int transCol = open ? 0 : 2;
+	const Int steadyCol = transCol + 1;
+	const ModelConditionFlagType transFlag = kRA3ParkingDoorFlags[doorIndex][transCol];
+	const ModelConditionFlagType steadyFlag = kRA3ParkingDoorFlags[doorIndex][steadyCol];
+	const Bool alreadyTrans = dr != nullptr && dr->getModelConditionFlags().test( transFlag );
+	const Bool alreadySteady = dr != nullptr && dr->getModelConditionFlags().test( steadyFlag );
+	if ( !alreadyTrans && !alreadySteady )
+	{
+		ra3ClearDoorFlags( obj, doorIndex );
+		const UnsignedInt frames = open ? d->m_ra3DoorOpenFrames : d->m_ra3DoorCloseFrames;
+		if ( frames > 0 )
+			RA3WeaponStatuses::setTimedCondition( obj, transFlag, TheGameLogic->getFrame() + frames );
+		else
+			obj->setModelConditionState( transFlag );
+	}
+	if ( dr == nullptr || !dr->getModelConditionFlags().test( steadyFlag ) )
+		obj->setModelConditionState( steadyFlag );
+}
+
+Bool ParkingPlaceBehavior::ra3HasEmptySpace() const
+{
+	if ( !m_gotInfo )
+		return FALSE;
+	for ( std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
+	{
+		ObjectID id = it->m_objectInSpace;
+		if ( id != INVALID_ID )
+		{
+			Object *obj = TheGameLogic->findObjectByID( id );
+			if ( obj == nullptr || obj->isEffectivelyDead() )
+				id = INVALID_ID;
+		}
+		if ( id == INVALID_ID && it->m_reservedForExit == false )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+Bool ParkingPlaceBehavior::ra3CanParkObject( const Object *jet ) const
+{
+	if ( jet == nullptr || !m_gotInfo )
+		return FALSE;
+	if ( RA3WeaponStatuses::isOn( jet, "CLONED" ) )
+		return FALSE;
+	if ( !shouldReserveDoorWhenQueued( jet->getTemplate() ) )
+		return FALSE;
+	const ParkingPlaceBehaviorModuleData *d = getParkingPlaceBehaviorModuleData();
+	if ( d->m_ra3CanParkFilter.isSet() && !d->m_ra3CanParkFilter.matches( jet, getObject() ) )
+		return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, R6.6): the helipad's bone (its RA3HelipadBone, else HeliPark01) */
 //-------------------------------------------------------------------------------------------------
 const char *ParkingPlaceBehavior::helipadBone() const
@@ -173,6 +265,23 @@ void ParkingPlaceBehavior::buildInfo()
 	}
 
 	m_gotInfo = true;
+	if (d->m_ra3Bones && ra3ParkingDoorsFilterOn())
+	{
+		const Int hangarCount = std::min((Int)m_spaces.size(), 4);
+		for (Int doorIdx = 0; doorIdx <= hangarCount; ++doorIdx)
+		{
+			const Int tblDoor = doorIdx < hangarCount ? doorIdx : 4;
+			if (d->m_ra3DoorsUnpackOpen)
+			{
+				ra3TransitionDoor(tblDoor, FALSE);
+			}
+			else
+			{
+				ra3ClearDoorFlags(getObject(), tblDoor);
+				getObject()->setModelConditionState(kRA3ParkingDoorFlags[tblDoor][3]);
+			}
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -194,6 +303,8 @@ void ParkingPlaceBehavior::purgeDead()
 					it->m_postponedRunwayReservationForTakeoff = false;
 					if (pu)
 						pu->setHoldDoorOpen(it->m_door, false);
+					if (getParkingPlaceBehaviorModuleData()->m_ra3Bones && ra3ParkingDoorsFilterOn())
+						ra3TransitionDoor((Int)it->m_door, FALSE);
 				}
 			}
 		}
@@ -334,27 +445,15 @@ Bool ParkingPlaceBehavior::hasAvailableSpaceFor(const ThingTemplate* thing) cons
 	if (thing->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
 		return true;
 
-	for (std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); ++it)
+	if (ra3ParkingDoorsFilterOn())
 	{
-		ObjectID id = it->m_objectInSpace;
-
-		// since this is const, and we can't purge the dead safely, just peek and see if we have a dead thing.
-		if (id != INVALID_ID)
-		{
-			Object* obj = TheGameLogic->findObjectByID(id);
-			if (obj == nullptr || obj->isEffectivelyDead())
-			{
-				id = INVALID_ID;
-			}
-		}
-
-		if (id == INVALID_ID && it->m_reservedForExit == false)
-		{
-			return true;
-		}
+		const ParkingPlaceBehaviorModuleData *d = getParkingPlaceBehaviorModuleData();
+		if (d->m_ra3CanParkFilter.isSet() &&
+			!d->m_ra3CanParkFilter.matchesTemplate(thing, getObject()->getControllingPlayer(), getObject()))
+			return false;
 	}
 
-	return false;
+	return ra3HasEmptySpace();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -458,6 +557,12 @@ Bool ParkingPlaceBehavior::reserveSpace(ObjectID id, Real parkingOffset, Parking
 	}
 	buildInfo();
 	purgeDead();
+	if (ra3ParkingDoorsFilterOn() && id != INVALID_ID)
+	{
+		const Object *candidate = TheGameLogic->findObjectByID(id);
+		if (candidate && !ra3CanParkObject(candidate))
+			return false;
+	}
 
 	const ParkingPlaceBehaviorModuleData* d = getParkingPlaceBehaviorModuleData();
 
@@ -497,6 +602,8 @@ Bool ParkingPlaceBehavior::reserveSpace(ObjectID id, Real parkingOffset, Parking
 	ProductionUpdateInterface* pu = getObject()->getProductionUpdateInterface();
 	if (pu)
 		pu->setHoldDoorOpen(ppi->m_door, true);
+	if (d->m_ra3Bones && ra3ParkingDoorsFilterOn())
+		ra3TransitionDoor((Int)ppi->m_door, TRUE);
 
 	return true;
 }
@@ -577,6 +684,8 @@ void ParkingPlaceBehavior::releaseSpace(ObjectID id)
 			it->m_postponedRunwayReservationForTakeoff = false;
 			if (pu)
 				pu->setHoldDoorOpen(it->m_door, false);
+			if (getParkingPlaceBehaviorModuleData()->m_ra3Bones && ra3ParkingDoorsFilterOn())
+				ra3TransitionDoor((Int)it->m_door, FALSE);
 			break;
 		}
 	}
@@ -966,8 +1075,14 @@ Coord3D ParkingPlaceBehavior::ra3QueuePoint() const
 	added twice (the original appends; ours never asks twice in one 54) */
 Bool ParkingPlaceBehavior::ra3RequestLanding( Object *jet, Real parkingOffset, Coord3D *point )
 {
+	if ( ra3ParkingDoorsFilterOn() )
+	{
+		buildInfo();
+		if ( !ra3CanParkObject( jet ) )
+			return FALSE;
+	}
 	const ObjectID id = jet->getID();
-	if ( ( m_ra3LandingQueue.empty() && hasAvailableSpaceFor( jet->getTemplate() ) ) || hasReservedSpace( id ) )
+	if ( ( m_ra3LandingQueue.empty() && ( ra3ParkingDoorsFilterOn() ? ra3HasEmptySpace() : hasAvailableSpaceFor( jet->getTemplate() ) ) ) || hasReservedSpace( id ) )
 	{
 		PPInfo info;
 		*point = *getObject()->getPosition();
@@ -1052,6 +1167,16 @@ ExitDoorType ParkingPlaceBehavior::reserveDoorForExit( const ThingTemplate* objT
 	if (objType == nullptr || objType->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
 	{
 		return DOOR_NONE_NEEDED;
+	}
+
+	if (ra3ParkingDoorsFilterOn())
+	{
+		const ParkingPlaceBehaviorModuleData *d = getParkingPlaceBehaviorModuleData();
+		if (d->m_ra3CanParkFilter.isSet() &&
+			!d->m_ra3CanParkFilter.matchesTemplate(objType, getObject()->getControllingPlayer(), getObject()))
+		{
+			return DOOR_NONE_AVAILABLE;
+		}
 	}
 
 	// note that this never allocates a per-unit parking space, even if specificObject is null.
@@ -1141,6 +1266,37 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 		}
 		ppinfo.parkingSpace = ppinfo.hangarInternal;
 		ppinfo.parkingOrientation = ppinfo.hangarInternalOrient;
+		if (!producedFromAbove && getParkingPlaceBehaviorModuleData()->m_ra3Bones && ra3ParkingDoorsFilterOn())
+		{
+			const ParkingPlaceBehaviorModuleData *d = getParkingPlaceBehaviorModuleData();
+			Object *host = getObject();
+			Drawable *dr = host ? host->getDrawable() : nullptr;
+			if (host != nullptr)
+			{
+				const ModelConditionFlagType openTrans = kRA3ParkingDoorFlags[4][0];
+				const ModelConditionFlagType openSteady = kRA3ParkingDoorFlags[4][1];
+				const ModelConditionFlagType closeTrans = kRA3ParkingDoorFlags[4][2];
+				const ModelConditionFlagType closeSteady = kRA3ParkingDoorFlags[4][3];
+				if (dr == nullptr || (!dr->getModelConditionFlags().test(openTrans) && !dr->getModelConditionFlags().test(openSteady)))
+				{
+					ra3ClearDoorFlags(host, 4);
+					if (d->m_ra3DoorOpenFrames > 0)
+						RA3WeaponStatuses::setTimedCondition(host, openTrans, TheGameLogic->getFrame() + d->m_ra3DoorOpenFrames);
+					else
+						host->setModelConditionState(openTrans);
+				}
+				const UnsignedInt totalClose = d->m_ra3DoorOpenFrames + d->m_ra3DoorCloseFrames;
+				if (dr == nullptr || (!dr->getModelConditionFlags().test(closeTrans) && !dr->getModelConditionFlags().test(closeSteady)))
+				{
+					if (totalClose > 0)
+						RA3WeaponStatuses::setTimedCondition(host, closeTrans, TheGameLogic->getFrame() + totalClose);
+					else
+						host->setModelConditionState(closeTrans);
+				}
+				if (dr == nullptr || !dr->getModelConditionFlags().test(closeSteady))
+					host->setModelConditionState(closeSteady);
+			}
+		}
 	}
 	else
 	{

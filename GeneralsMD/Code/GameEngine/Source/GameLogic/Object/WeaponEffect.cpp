@@ -233,11 +233,10 @@ static Bool matchesFilterThingHash(const std::vector<UnsignedInt> &hashes, const
 	return FALSE;
 }
 
-Bool WeaponObjectFilter::includesThing(const Object *victim) const
+Bool WeaponObjectFilter::includesThingTemplate(const ThingTemplate *tmpl) const
 {
-	if (m_includeThings.empty() && m_includeThingHashes.empty())
+	if (!tmpl || (m_includeThings.empty() && m_includeThingHashes.empty()))
 		return FALSE;
-	const ThingTemplate *tmpl = victim->getTemplate();
 	const AsciiString &name = tmpl->getName();
 	if (matchesFilterThingHash(m_includeThingHashes, name))
 		return TRUE;
@@ -255,6 +254,68 @@ Bool WeaponObjectFilter::includesThing(const Object *victim) const
 		if (tmpl->isEquivalentTo(tt))
 			return TRUE;
 	return FALSE;
+}
+
+Bool WeaponObjectFilter::includesThing(const Object *victim) const
+{
+	return victim ? includesThingTemplate(victim->getTemplate()) : FALSE;
+}
+
+static Bool ra3KindOfNew();
+
+Bool WeaponObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *victimPlayer, const Object *source) const
+{
+	if (!m_set)
+		return TRUE;
+	if (!vt)
+		return FALSE;
+	if (m_relationships)
+	{
+		if (!source || !source->getControllingPlayer() || !victimPlayer)
+			return FALSE;
+		const Relationship r = source->getControllingPlayer()->getRelationship(victimPlayer->getDefaultTeam());
+		UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
+		if (source->getControllingPlayer() == victimPlayer)
+			bits |= 8u;
+		if ((m_relationships & bits) == 0)
+			return FALSE;
+	}
+	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
+	const AsciiString &name = vt->getName();
+	if (old2)
+	{
+		for (const AsciiString &t : m_includeThings)
+			if (sameFilterThingName(t, name))
+				return TRUE;
+	}
+	else if (includesThingTemplate(vt))
+	{
+		return TRUE;
+	}
+	for (const AsciiString &t : m_excludeThings)
+		if (sameFilterThingName(t, name))
+			return FALSE;
+	if (matchesFilterThingHash(m_excludeThingHashes, name))
+		return FALSE;
+	const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
+	if (ra3Kinds)
+		return ra3KindsPass(vt, old2);
+	if (m_exclude.any() && vt->isAnyKindOf(m_exclude))
+		return FALSE;
+	switch (m_rule)
+	{
+		case RULE_ALL:
+			return TRUE;
+		case RULE_UNPARSED:
+			return FALSE;
+		case RULE_NONE:
+			if (!old2)
+				return m_include.any() && vt->isKindOfMulti(m_include, KINDOFMASK_NONE);
+			// fall through
+		case RULE_ANY:
+		default:
+			return m_include.any() && vt->isAnyKindOf(m_include);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -55,6 +55,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
+#include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RailroadGuideAIUpdate.h"
 #include "GameLogic/Module/RailedTransportDockUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
@@ -611,6 +612,32 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 
 		if (!obj->isAboveTerrain())
 			return FALSE;
+
+		if (ParkingPlaceBehavior::ra3ParkingDoorsFilterOn())
+		{
+			for (BehaviorModule** i = objectToEnter->getBehaviorModules(); *i; ++i)
+			{
+				ParkingPlaceBehaviorInterface* pp = (*i)->getParkingPlaceBehaviorInterface();
+				if (pp == nullptr)
+					continue;
+				if (const ParkingPlaceBehavior *ppb = dynamic_cast<const ParkingPlaceBehavior *>(pp))
+				{
+					if (!ppb->ra3CanParkObject(obj))
+						continue;
+					if (ppb->hasReservedSpace(obj->getID()) || ppb->ra3HasEmptySpace())
+						return TRUE;
+					continue;
+				}
+				if (obj->getControllingPlayer() == objectToEnter->getControllingPlayer())
+				{
+					if (pp->hasReservedSpace(obj->getID()))
+						return TRUE;
+					if (pp->shouldReserveDoorWhenQueued(obj->getTemplate()) && pp->hasAvailableSpaceFor(obj->getTemplate()))
+						return TRUE;
+				}
+			}
+			return FALSE;
+		}
 
 		if( obj->getControllingPlayer() == objectToEnter->getControllingPlayer() )
 		{

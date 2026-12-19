@@ -62,6 +62,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
+#include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -4878,7 +4879,7 @@ ModelConditionFlags Drawable::getDrawConditions() const
 	// OpenCNC (Red Alert 3, R10.10): an airfield's hangar doors (PARKINGPLACE_<n>_DOOR_*): opening and closing as its doors
 	// do (DOOR_<n>_*: an aircraft coming out), open while the place has an aircraft, else closed (the original: one
 	// aircraft, three hangars shut)
-	if (obj && TheGlobalData->m_ra3Only)
+	if (obj && TheGlobalData->m_ra3Only && !ParkingPlaceBehavior::ra3ParkingDoorsFilterOn())
 		for (BehaviorModule **b = obj->getBehaviorModules(); b && *b; ++b)
 			if (const ParkingPlaceBehaviorInterface *pp = (*b)->getParkingPlaceBehaviorInterface())
 			{

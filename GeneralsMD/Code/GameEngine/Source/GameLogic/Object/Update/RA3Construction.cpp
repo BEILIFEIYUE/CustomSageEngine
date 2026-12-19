@@ -1751,6 +1751,8 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	// from the start, so its power and the rest come when it is finished)
 	TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
 	Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+	if (Object::ra3PurchasePriceOn())
+		obj->setRA3PurchasePrice((Real)(slot->ra3Cost > 0 ? slot->ra3Cost : what->calcCostToBuild(player)));
 	obj->setProducer(yard);
 	obj->setBuilder(yard);
 	obj->setPosition(&pos);
@@ -1995,6 +1997,8 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		}
 		TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
 		Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+		if (Object::ra3PurchasePriceOn())
+			obj->setRA3PurchasePrice((Real)((placed == 0 && slot->ra3Cost > 0) ? slot->ra3Cost : what->calcCostToBuild(player)));
 		obj->setProducer(yard);
 		obj->setBuilder(yard);
 		obj->setPosition(&pos);
@@ -2969,8 +2973,9 @@ static Bool ra3RefundHealthPay( Object *obj )
 	if (player == nullptr)
 		return TRUE;
 	// the base as update's: its refund value, else the SellPercentage of its cost; the data's RefundValue under rules 4 (M-08)
+	const Real recordedCost = Object::ra3PurchasePriceOn() ? obj->getRA3PurchasePrice() : (Real)obj->getTemplate()->calcCostToBuild(player);
 	UnsignedInt base = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-	                 REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);
+	                 REAL_TO_UNSIGNEDINT(recordedCost * TheGlobalData->m_sellPercentage);
 	if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
 		base = obj->getTemplate()->getRA3RefundValue();
 	Real share = 1.0f;
@@ -2995,8 +3000,9 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 	// (rules 4, G2-6) not when it was paid at the order (begin: ra3RefundHealthPay)
 	if (Player *player = ra3RefundHealthOn() ? nullptr : obj->getControllingPlayer())
 	{
+		const Real recordedCost = Object::ra3PurchasePriceOn() ? obj->getRA3PurchasePrice() : (Real)obj->getTemplate()->calcCostToBuild(player);
 		UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-		                     REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);
+		                     REAL_TO_UNSIGNEDINT(recordedCost * TheGlobalData->m_sellPercentage);
 		// (XSD fixes package 1, M-08) the data's RefundValue, under rules 4
 		if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
 			refund = obj->getTemplate()->getRA3RefundValue();

@@ -764,6 +764,18 @@ Bool SpawnBehavior::createSpawn()
 
 		//newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getControllingPlayer()->getDefaultTeam() );
 		newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getTeam() ); // just a little worried about this...
+		if ( newSpawn != nullptr )
+		{
+			if ( Object::ra3PurchasePriceOn() && md->m_ra3SetPurchasePrice && parent->getControllingPlayer() != nullptr )
+				newSpawn->setRA3PurchasePrice( (Real)m_spawnTemplate->calcCostToBuild( parent->getControllingPlayer() ) );
+			if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" )[0] == '1' ) &&
+				md->m_ra3FadeInFrames > 0 )
+			{
+				if ( Drawable *dr = newSpawn->getDrawable() )
+					dr->fadeIn( md->m_ra3FadeInFrames );
+			}
+		}
 
 		// Count this unit towards our score.
 #if RTS_GENERALS && defined(_MSC_VER) && _MSC_VER < 1300

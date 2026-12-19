@@ -2284,6 +2284,8 @@ void queueCoOpAIProductionForNewlyAllowedUnit(Player *aiPlayer, const ThingTempl
 				st.nextCoOpFallbackSpawnFrame = now + 45;
 				if (Object *spawned = TheThingFactory->newObject(unitTmpl, aiPlayer->getDefaultTeam()))
 				{
+					if (Object::ra3PurchasePriceOn())
+						spawned->setRA3PurchasePrice((Real)unitTmpl->calcCostToBuild(aiPlayer));
 					Coord3D spawnPos = *obj->getPosition();
 					const Real ang = obj->getOrientation();
 					spawnPos.x += 75.0f * Cos(ang);
@@ -3108,6 +3110,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				Object *obj = TheThingFactory->newObject(tmpl, team);
 				if (obj)
 				{
+					if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
+						obj->setRA3PurchasePrice((Real)tmpl->calcCostToBuild(obj->getControllingPlayer()));
 					Coord3D pos = *wp->getLocation();
 					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 					obj->setPosition(&pos);

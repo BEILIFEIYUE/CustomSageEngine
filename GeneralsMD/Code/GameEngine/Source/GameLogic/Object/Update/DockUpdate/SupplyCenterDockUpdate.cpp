@@ -37,6 +37,7 @@
 #include "Common/LogicSwitch.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E91 11-29, R42B-14: the refinery's PRODUCTION modifier)
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, Phase 1B-1 QUEUEDOCK_BONES: 0x74CA20 setTimedCondition)
 #include "GameLogic/GameLogic.h"	// (rules 4, E234 12-12, P1 REFINE_STEP: the frame in the log)
 #include <stdio.h>
 #include "GameClient/Color.h"
@@ -116,8 +117,17 @@ void SupplyCenterDockUpdate::onDockReached( Object* docker )
 	// (E260 12-14, the 51st round's: R51-57 = R51E-51, the turntable's turn is 734FC0(the refinery, its data +48 model state, D) at the
 	// enter 74CA20, timed and not lengthened, the crane's byte flipped at its end (6D5160), E1: our turn of the delay's frames is the same,
 	// a disable putting off the payment only; E234-TURN made final)
-	if( hasRA3TurnTable() && docker && docker->getAI() && docker->getAI()->getSupplyTruckAIInterface() )
-		ra3StartTurn( docker, docker->getAI()->getSupplyTruckAIInterface()->getActionDelayForDock( getObject() ) );
+	const UnsignedInt delay = ( docker && docker->getAI() && docker->getAI()->getSupplyTruckAIInterface() )
+		? docker->getAI()->getSupplyTruckAIInterface()->getActionDelayForDock( getObject() ) : 0;
+	if( hasRA3TurnTable() && docker && delay > 0 )
+		ra3StartTurn( docker, delay );
+	const DockUpdateModuleData *md = getSupplyCenterDockUpdateModuleData();
+	const char *qdOld = GGC_LOGIC_ENV("GGC_RA3_QUEUEDOCK_BONES_OLD");
+	if( md->m_ra3QueueDock && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( qdOld != nullptr && qdOld[0] == '1' ) )
+	{
+		if( md->m_ra3DockingCondition != MODELCONDITION_INVALID && delay > 0 )
+			RA3WeaponStatuses::setTimedCondition( getObject(), md->m_ra3DockingCondition, TheGameLogic->getFrame() + delay );
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -1,0 +1,105 @@
+# Phase 1B-1 positive/negative matrix scenario (rules 4, map_mp_2_feasel1)
+# Tests:
+#   1. GGC_RA3_PARKING_DOORS_FILTER_OLD (AlliedAirfield DoorsUnpackOpen=true vs SovietAirfield DoorsUnpackOpen=false,
+#      helipad door pulse on repair drone/Twinblade exit, CanParkHereFilter rejecting SUMMONED SovietSupportBomber & Twinblade/enemy)
+#   2. GGC_RA3_PURCHASE_PRICE_OLD (SetPurchasePrice=true free miner kickback=350; repair drone 0x6F0670 preferring higher
+#      purchase price Athena Cannon at 80% HP=320 over 3rd lower-price IFV at 50% HP)
+#   3. GGC_RA3_QUEUEDOCK_BONES_OLD + GGC_RA3_ORENODE_NOTIFY_OLD + GGC_RA3_SPAWN_PRODUCE_FADE_OLD + GGC_RA3_AUTODEPOSIT_PARITY_OLD
+#      (6-slot QueueDockBehavior without untimed DOCKING_ENDING, OilDerrick GiveNoXP=true ACTIVE_WHEN_REPAIRING)
+# Map: -ra3skirmish map_mp_2_feasel1
+timebase: 15
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 40000
+0: find ne OreNode at 1662 1456
+0: spawn cy me SovietConstructionYard near start -100 -380 facing 0
+0: spawn p1 me SovietPowerPlant near start 350 450 facing 0
+0: spawn p2 me SovietPowerPlant near start 480 450 facing 0
+0: spawn p3 me SovietPowerPlant near start 610 450 facing 0
+0: spawn af me AlliedAirfield near start 0 280 facing 225
+0: spawn sf me SovietAirfield near start -320 280 facing 225
+0: spawn sr me SovietRefinery near ne -180 60 facing 0
+0: spawn od neutral OilDerrick near start -420 -120 facing 0
+0: spawn eng me SovietEngineer near od -140 0 facing 0
+# Repair drone purchase-price priority test far from main base: 3 drones vs 3 cheap IFVs (50% HP) + 1 expensive Athena (80% HP = 320)
+0: spawn awf me AlliedWarFactory at 2500 2200 facing 0
+0: spawn ifv1 me AlliedAntiAirVehicleTech1 at 2620 2160 facing 0
+0: spawn ifv2 me AlliedAntiAirVehicleTech1 at 2620 2200 facing 0
+0: spawn ifv3 me AlliedAntiAirVehicleTech1 at 2620 2240 facing 0
+0: spawn ath me AlliedAntiStructureVehicle at 2650 2280 facing 0
+# Airborne aircraft for CanParkHereFilter positive/negative checks
+0: spawn ap me AlliedFighterAircraft at 1300 2100 facing 0
+0: spawn tw me SovietAntiGroundAircraft at 1200 2100 facing 0
+0: spawn eap enemy AlliedFighterAircraft at 1100 2100 facing 0
+0: everyone stance HOLD_FIRE
+1: rankpoints 720
+2: protocol PlayerTech_Soviet_ProductionKickbacks
+2: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
+2: ifv1 health 50
+2: ifv2 health 50
+2: ifv3 health 50
+2: ath health 80
+3: eng enter od
+
+# 1) ParkingPlace doors unpack state at t=5:
+# AlliedAirfield has DoorsUnpackOpen=true (DoorCloseTime=2s=30f): CLOSING + CLOSED active
+5: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSING
+5: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSED
+5: ifr4old GGC_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_1_DOOR_CLOSING
+5: ifr4old GGC_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_HELIPAD_DOOR_CLOSED
+# SovietAirfield has DoorsUnpackOpen=false: hangar doors directly CLOSED without CLOSING
+5: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect sf nocondition PARKINGPLACE_1_DOOR_CLOSING
+5: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect sf condition PARKINGPLACE_1_DOOR_CLOSED
+
+# 2) CanParkHereFilter positive & negative matrix (t=8..14, aircraft airborne):
+8: expect ap airborne
+8: expect ap mayenter af
+8: expect ap mayenter sf
+8: expect tw maynotenter sf
+8: expect eap maynotenter af
+10: spellbook ability RA3_SpecialPower_DesolatorBomb_Level1 at 3100 600 facing 0
+
+# 3) Repair drone purchase-price priority check at t=45:
+# Athena ($1400, 80% HP = 320.0) vs 3 IFVs ($600, 50% HP):
+# Under PURCHASE_PRICE new, one of the 3 drones picks Athena immediately so Athena heals > 321 HP;
+# under =1, all 3 drones pick the 3 IFVs first so Athena stays at 320.0 HP (< 321)!
+45: ifr4new GGC_RA3_PURCHASE_PRICE_OLD expect ath health > 321
+45: ifr4old GGC_RA3_PURCHASE_PRICE_OLD expect ath health < 321
+
+# 4) Free miner SetPurchasePrice=true kickback check (before queuing any production so money is exact):
+50: find sm SovietMiner near sr 0 0
+52: sm stop
+55: spellbook ability RA3_SpecialPower_ProductionKickbacks near sm 0 0
+70: money 10000
+# At t=70 (> 68f = 8 + 30 + 30): AlliedAirfield unpack CLOSING & initial repair drone helipad pulse have both expired into CLOSED
+70: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_1_DOOR_CLOSING
+70: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSED
+70: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_HELIPAD_DOOR_CLOSING
+70: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_HELIPAD_DOOR_CLOSED
+72: sm kill
+74: expect money = 10350
+
+# Queue a Twinblade on SovietAirfield and a Vindicator on AlliedAirfield after kickback check
+80: money 40000
+81: sf produce SovietAntiGroundAircraft
+81: af produce AlliedAntiGroundAircraft
+
+# 5) OilDerrick AutoDepositUpdate (GiveNoXP=true, DepositInterval=2s=30f): captured before t=100, experience remains 0
+120: expect od owner me
+120: expect od experience = 0
+
+# 6) Spawn a fresh refinery next to OreNode to verify QueueDockBehavior suppresses Generals' untimed DOCKING_ENDING
+130: spawn ar me AlliedRefinery near ne 180 60 facing 180
+# Summoned airborne SovietSupportBomber (flying after T+105=115, KindOf=AIRCRAFT SUMMONED): excluded by CanParkHereFilter Exclude="SUMMONED" under new, allowed under =1
+139: find sb SovietSupportBomber at 3100 600
+140: expect sb airborne
+140: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect sb maynotenter sf
+140: ifr4old GGC_RA3_PARKING_DOORS_FILTER_OLD expect sb mayenter sf
+141: sb kill
+# When Vindicator finishes at af (~t=310), hangar 1 opens (PARKINGPLACE_1_DOOR_OPEN) while hangar 2 stays CLOSED
+330: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_OPEN
+330: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_2_DOOR_CLOSED
+# Check QueueDockBehavior after miner completes first delivery (~t=380):
+390: ifr4new GGC_RA3_QUEUEDOCK_BONES_OLD expect ar nocondition DOCKING_ENDING
+390: ifr4new GGC_RA3_QUEUEDOCK_BONES_OLD expect ne nocondition DOCKING_ENDING
+400: quit

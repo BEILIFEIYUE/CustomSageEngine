@@ -40,6 +40,14 @@
 #include "GameLogic/AIPathfind.h"	// (the dock package: Pathfinder::ra3Rules4Game)
 #include "Common/PerfStats.h"	// (the dock package) -perfReport's counts (reads only)
 
+static Bool ra3QueueDockBonesOn()
+{
+	if( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_QUEUEDOCK_BONES_OLD");
+	return !( v != nullptr && v[0] == '1' );
+}
+
 // OpenCNC (Red Alert 3, the miner module) GGC_RA3_DOCK_LOG=1: a dock's steps (a docker reaching its places), for docks
 // with a turntable
 static void ra3DockLog( const Object *dock, const char *what, const Object *docker )
@@ -66,6 +74,8 @@ DockUpdateModuleData::DockUpdateModuleData()
 	m_ra3PlacementAllowShrouded = TRUE;	// (base package 1: the XSD's default)
 	m_ra3PlacementHintFlags = 0;
 	m_ra3SnappingDistance = 0.0f;
+	m_ra3QueueDock = FALSE;
+	m_ra3DockingCondition = MODELCONDITION_INVALID;
 }
 
 /*static*/ void DockUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
@@ -79,6 +89,11 @@ DockUpdateModuleData::DockUpdateModuleData()
 		{ "AllowsPassthrough"				,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_isAllowPassthrough ) },
 		{ "ApproachBonePrefix"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_approachBonePrefix ) },
 		{ "RA3TurnTableBone"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_ra3TurnTableBone ) },
+		{ "RA3QueueDock"				,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_ra3QueueDock ) },
+		{ "RA3DockStartBone"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_ra3DockStartBone ) },
+		{ "RA3DockActionBone"			,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_ra3DockActionBone ) },
+		{ "RA3DockEndBone"				,INI::parseAsciiString,	nullptr, offsetof( DockUpdateModuleData, m_ra3DockEndBone ) },
+		{ "RA3DockingCondition"			,ModelConditionFlags::parseSingleBitFromINI,	nullptr, offsetof( DockUpdateModuleData, m_ra3DockingCondition ) },
 		{ "RA3PlacementInfo"			,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementInfo ) },
 		{ "RA3PlacementOffset"			,INI::parseCoord3D,	nullptr, offsetof( DockUpdateModuleData, m_ra3PlacementOffset ) },
 		{ "RA3AssistedPlacement"		,INI::parseBool,	nullptr, offsetof( DockUpdateModuleData, m_ra3AssistedPlacement ) },
@@ -217,6 +232,12 @@ DockUpdate::~DockUpdate()
 {
 }
 
+void DockUpdate::onObjectCreated()
+{
+	if( m_positionsLoaded == FALSE && getDockUpdateModuleData()->m_ra3QueueDock && ra3QueueDockBonesOn() )
+		loadDockPositions();
+}
+
 /// OpenCNC (rules 4, F11 follow-up): with no active docker (and not crippled) this one becomes it; TRUE when it is it
 Bool DockUpdate::ra3ClaimDock( Object const* docker )
 {
@@ -259,6 +280,9 @@ void DockUpdate::ra3TakeDock( const Object *docker )
 
 Bool DockUpdate::isClearToApproach( Object const* docker ) const
 {
+	if( m_positionsLoaded == FALSE && getDockUpdateModuleData()->m_ra3QueueDock && ra3QueueDockBonesOn() )
+		const_cast<DockUpdate *>( this )->loadDockPositions();
+
 	// If we allow infinite approaches, we don't even need to look up.  Just say yes.
 	// The reserve code will handle appending a free spot to the end.
 	if( m_numberApproachPositions == DYNAMIC_APPROACH_VECTOR_FLAG )
@@ -426,7 +450,8 @@ void DockUpdate::getDockPosition( Object* docker, Coord3D *position )
 	// If I don't have a bone, you are fine where you are.
 	Coord3D zero;
 	zero.zero();
-	if( m_enterPosition == zero )
+	const Bool useOwnDockBone = getDockUpdateModuleData()->m_ra3QueueDock && ra3QueueDockBonesOn();
+	if( ( useOwnDockBone ? m_dockPosition : m_enterPosition ) == zero )
 	{
 		*position = *docker->getPosition();
 		return;
@@ -451,7 +476,8 @@ void DockUpdate::getExitPosition( Object* docker, Coord3D *position )
 	// If I don't have a bone, you are fine where you are.
 	Coord3D zero;
 	zero.zero();
-	if( m_enterPosition == zero )
+	const Bool useOwnExitBone = getDockUpdateModuleData()->m_ra3QueueDock && ra3QueueDockBonesOn();
+	if( ( useOwnExitBone ? m_exitPosition : m_enterPosition ) == zero )
 	{
 		*position = *docker->getPosition();
 		return;
@@ -482,10 +508,13 @@ void DockUpdate::onEnterReached( Object* docker )
 	if( hasRA3TurnTable() )
 		ra3DockLog( getObject(), "reached the entry", docker );
 	Object *me = getObject();
-	me->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING),
-																			MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING) );
-	docker->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING),
-																					MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING) );
+	if( !( getDockUpdateModuleData()->m_ra3QueueDock && ra3QueueDockBonesOn() ) )
+	{
+		me->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING),
+																				MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING) );
+		docker->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING),
+																						MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING) );
+	}
 	m_dockerInside = TRUE;
 
 	ObjectID dockerID = docker->getID();
@@ -504,20 +533,26 @@ void DockUpdate::onDockReached( Object* docker )
 {
 	if( hasRA3TurnTable() )
 		ra3DockLog( getObject(), "reached the dock", docker );
-	Object *me = getObject();
-	me->clearAndSetModelConditionState( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING_ACTIVE );
-	docker->clearAndSetModelConditionState( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING_ACTIVE );
+	if( !( getDockUpdateModuleData()->m_ra3QueueDock && ra3QueueDockBonesOn() ) )
+	{
+		Object *me = getObject();
+		me->clearAndSetModelConditionState( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING_ACTIVE );
+		docker->clearAndSetModelConditionState( MODELCONDITION_DOCKING_BEGINNING, MODELCONDITION_DOCKING_ACTIVE );
+	}
 }
 
 void DockUpdate::onExitReached( Object* docker )
 {
 	if( hasRA3TurnTable() )
 		ra3DockLog( getObject(), "reached the exit", docker );
-	Object *me = getObject();
-	me->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_ACTIVE, MODELCONDITION_DOCKING),
-																			MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING) );
-	docker->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_ACTIVE, MODELCONDITION_DOCKING),
-																					MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING) );
+	if( !( getDockUpdateModuleData()->m_ra3QueueDock && ra3QueueDockBonesOn() ) )
+	{
+		Object *me = getObject();
+		me->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_ACTIVE, MODELCONDITION_DOCKING),
+																				MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING) );
+		docker->clearAndSetModelConditionFlags( MAKE_MODELCONDITION_MASK2(MODELCONDITION_DOCKING_ACTIVE, MODELCONDITION_DOCKING),
+																						MAKE_MODELCONDITION_MASK(MODELCONDITION_DOCKING_ENDING) );
+	}
 	m_dockerInside = FALSE;
 
 	ObjectID dockerID = docker->getID();
@@ -829,6 +864,27 @@ void DockUpdate::loadDockPositions()
 		//from the assets, but the artists could not find the original max files, hence the code solution.
 		if( !obj->isKindOf( KINDOF_IGNORE_DOCKING_BONES ) )
 		{
+			const DockUpdateModuleData *md = getDockUpdateModuleData();
+			if( md->m_ra3QueueDock && ra3QueueDockBonesOn() )
+			{
+				if( md->m_ra3DockStartBone.isNotEmpty() )
+					myDrawable->getPristineBonePositions( md->m_ra3DockStartBone.str(), 0, &m_enterPosition, nullptr, 1 );
+				if( md->m_ra3DockActionBone.isNotEmpty() )
+					myDrawable->getPristineBonePositions( md->m_ra3DockActionBone.str(), 0, &m_dockPosition, nullptr, 1 );
+				if( md->m_ra3DockEndBone.isNotEmpty() )
+					myDrawable->getPristineBonePositions( md->m_ra3DockEndBone.str(), 0, &m_exitPosition, nullptr, 1 );
+				enum { RA3_MAX_QUEUE_BONES = 28 };
+				Coord3D approachBones[RA3_MAX_QUEUE_BONES] = {0};
+				const Int found = md->m_approachBonePrefix.isEmpty() ? 0
+					: myDrawable->getPristineBonePositions( md->m_approachBonePrefix.str(), 1, approachBones, nullptr, RA3_MAX_QUEUE_BONES );
+				m_numberApproachPositionBones = found;
+				m_numberApproachPositions = found;
+				m_approachPositions.assign( approachBones, approachBones + found );
+				m_approachPositionOwners.resize( found, INVALID_ID );
+				m_approachPositionReached.resize( found, FALSE );
+				m_positionsLoaded = TRUE;
+				return;
+			}
 
 			myDrawable->getPristineBonePositions( "DockStart", 0, &m_enterPosition, nullptr, 1);
 			myDrawable->getPristineBonePositions( "DockAction", 0, &m_dockPosition, nullptr, 1);

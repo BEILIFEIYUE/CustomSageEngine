@@ -324,6 +324,8 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 	Object *obj = TheThingFactory->newObject(tt, owner->getDefaultTeam());
 	if (!obj)
 		return nullptr;
+	if (Object::ra3PurchasePriceOn())
+		obj->setRA3PurchasePrice((Real)tt->calcCostToBuild(owner));
 	Coord3D pos = where;
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	obj->setOrientation(angle);

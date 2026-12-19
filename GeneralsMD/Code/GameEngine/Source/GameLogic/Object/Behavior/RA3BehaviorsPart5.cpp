@@ -237,9 +237,12 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 					const Real hpRatio = victim->getBodyModule() && victim->getBodyModule()->getMaxHealth() > 0.0f
 						? (victim->getBodyModule()->getHealth() / victim->getBodyModule()->getMaxHealth())
 						: 1.0f;
+					const Real oldPurchasePrice = victim->getRA3PurchasePrice();
 					Object *rep = TheThingFactory->newObject(repTmpl, tm);
 					if (rep)
 					{
+						if (Object::ra3PurchasePriceOn())
+							rep->setRA3PurchasePrice(oldPurchasePrice);
 						rep->setPosition(&oldPos);
 						rep->setOrientation(oldOri);
 						if (BodyModuleInterface *rb = rep->getBodyModule())

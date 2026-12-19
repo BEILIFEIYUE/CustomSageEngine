@@ -383,6 +383,8 @@ Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTe
 			startingStatus.set( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
 
 		Object *obj = TheThingFactory->newObject( what, owningPlayer->getDefaultTeam(), startingStatus );
+		if ( Object::ra3PurchasePriceOn() )
+			obj->setRA3PurchasePrice( (Real)what->calcCostToBuild( owningPlayer ) );
 		obj->setProducer(constructorObject);
 
 		// place on terrain surface

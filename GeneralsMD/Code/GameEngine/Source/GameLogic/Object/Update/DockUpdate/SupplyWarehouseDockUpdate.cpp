@@ -30,9 +30,12 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GlobalData.h"
+#include "Common/AudioEventRTS.h"
+#include "Common/GameAudio.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (rules 4, M4: GGC_LOGIC_ENV)
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
@@ -58,6 +61,8 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 	m_ra3ReturnCondition = MODELCONDITION_INVALID;
 	m_ra3ExtractCondition = MODELCONDITION_INVALID;
 	m_ra3MoveBackCondition = MODELCONDITION_INVALID;
+	m_ra3MaxGatheredValue = 0;
+	m_ra3LowNotificationPercent = 0.0f;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -83,6 +88,11 @@ SupplyWarehouseDockUpdateModuleData::SupplyWarehouseDockUpdateModuleData()
 		{ "RA3ReturnCondition",	ModelConditionFlags::parseSingleBitFromINI,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3ReturnCondition ) },
 		{ "RA3ExtractCondition",	ModelConditionFlags::parseSingleBitFromINI,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3ExtractCondition ) },
 		{ "RA3MoveBackCondition",	ModelConditionFlags::parseSingleBitFromINI,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3MoveBackCondition ) },
+		{ "RA3MaxGatheredValue",	INI::parseInt,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3MaxGatheredValue ) },
+		{ "RA3LowNotificationPercent",	INI::parsePercentToReal,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3LowNotificationPercent ) },
+		{ "RA3LowNotificationEva",	INI::parseAsciiString,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3LowNotificationEva ) },
+		{ "RA3DepletedNotificationEva",	INI::parseAsciiString,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3DepletedNotificationEva ) },
+		{ "RA3DepletedAudio",	INI::parseAsciiString,	nullptr, offsetof( SupplyWarehouseDockUpdateModuleData, m_ra3DepletedAudio ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -110,6 +120,8 @@ SupplyWarehouseDockUpdate::SupplyWarehouseDockUpdate( Thing *thing, const Module
 	m_ra3Giving = FALSE;
 	m_ra3RecentUser = INVALID_ID;	// (rules 4, M4)
 	m_ra3RecentFrame = 0;
+	m_ra3GatheredValue = 0;
+	m_ra3NotifyState = 0;
 }
 
 SupplyWarehouseDockUpdate::~SupplyWarehouseDockUpdate()
@@ -118,6 +130,7 @@ SupplyWarehouseDockUpdate::~SupplyWarehouseDockUpdate()
 
 void SupplyWarehouseDockUpdate::onObjectCreated()
 {
+	DockUpdate::onObjectCreated();
 	Drawable *draw = getObject()->getDrawable();
 	if( draw )
 	{
@@ -313,8 +326,61 @@ void SupplyWarehouseDockUpdate::ra3NodeDeliverStep()
 	}
 }
 
+static Bool ra3OreNodeNotifyOn()
+{
+	if( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ORENODE_NOTIFY_OLD");
+	return !( v != nullptr && v[0] == '1' );
+}
+
+void SupplyWarehouseDockUpdate::ra3AdvanceGatheredAndNotify( Bool wasEmpty )
+{
+	if( !ra3OreNodeNotifyOn() )
+		return;
+	const SupplyWarehouseDockUpdateModuleData *d = getSupplyWarehouseDockUpdateModuleData();
+	if( d->m_ra3MaxGatheredValue <= 0 )
+		return;
+	if( !wasEmpty && d->m_ra3DeliveryAmount > 0 )
+		m_ra3GatheredValue += d->m_ra3DeliveryAmount;
+	if( d->m_startingBoxesData > 0 && d->m_ra3DeliveryAmount > 0 && m_boxesStored >= 0 && m_boxesStored <= d->m_startingBoxesData )
+	{
+		const Int fromBoxes = ( d->m_startingBoxesData - m_boxesStored ) * d->m_ra3DeliveryAmount;
+		if( fromBoxes > m_ra3GatheredValue )
+			m_ra3GatheredValue = fromBoxes > d->m_ra3MaxGatheredValue ? d->m_ra3MaxGatheredValue : fromBoxes;
+	}
+	// 0x71C990 + 0x6D48F0: state 0 -> LowNotificationEvaEventRef; else state 1 -> DepletedNotificationEvaEventRef + audio
+	if( m_ra3NotifyState == 0 )
+	{
+		const double rem = 1.0 - (double)(UnsignedInt)m_ra3GatheredValue / (double)(UnsignedInt)d->m_ra3MaxGatheredValue;
+		if( (double)d->m_ra3LowNotificationPercent >= rem )
+		{
+			if( TheEva && d->m_ra3LowNotificationEva.isNotEmpty() )
+				TheEva->playRA3( d->m_ra3LowNotificationEva );
+			m_ra3NotifyState = 1;
+		}
+	}
+	else if( m_ra3NotifyState == 1 )
+	{
+		if( (UnsignedInt)m_ra3GatheredValue >= (UnsignedInt)d->m_ra3MaxGatheredValue )
+		{
+			if( TheEva && d->m_ra3DepletedNotificationEva.isNotEmpty() )
+				TheEva->playRA3( d->m_ra3DepletedNotificationEva );
+			if( TheAudio && d->m_ra3DepletedAudio.isNotEmpty() )
+			{
+				AudioEventRTS ev( d->m_ra3DepletedAudio );
+				ev.setObjectID( getObject()->getID() );
+				TheAudio->addAudioEvent( &ev );
+			}
+			m_ra3NotifyState = 2;
+		}
+	}
+}
+
 void SupplyWarehouseDockUpdate::ra3NodeDeliver()
 {
+	const SupplyWarehouseDockUpdateModuleData *d = getSupplyWarehouseDockUpdateModuleData();
+	const Bool wasEmpty = d->m_ra3DeliveryAmount > 0 && m_boxesStored == 0;
 	Object *miner = m_ra3DeliveryDocker != INVALID_ID ? TheGameLogic->findObjectByID( m_ra3DeliveryDocker ) : nullptr;
 	// (rules 4, T22C-5) the load to the miner waiting at the dock bone now (the last to take it), not the one it began with
 	if( ra3DockRegisterOn() && m_ra3WaitingMiner != INVALID_ID && !m_ra3Loaded && m_ra3WaitingMiner != m_ra3DeliveryDocker )
@@ -323,7 +389,11 @@ void SupplyWarehouseDockUpdate::ra3NodeDeliver()
 		ra3FinishTurn();
 	m_ra3DeliveryDocker = INVALID_ID;
 	if( miner == nullptr || miner->getID() != m_ra3WaitingMiner )
+	{
+		// 0x81F620 -> 0x71C990 runs at end of AI_deliverStep even if the miner left mid-load
+		ra3AdvanceGatheredAndNotify( wasEmpty );
 		return;
+	}
 	// (the miner's ore shows: it is no longer docked)
 	miner->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
 	// (81F620 -> 6D48C0(miner module, 0, 1), E1: loaded) the amounts as action() gives them; one that takes more (action()
@@ -434,9 +504,12 @@ Bool SupplyWarehouseDockUpdate::action( Object* docker, Object *drone )
 	if( ai && ai->gainOneBox( m_boxesStored ) )
 	{
 		if( ra3Value > 0 )
+		{
 			// OpenCNC (rules 4, M4; Q36 R36-04, 81F620: the amount / D each frame, the rest at the end, 71C990) when the mine's
 			// machine gives it (m_ra3Giving), what its 2003 has given frame by frame is in already
 			ai->ra3AddCargo( ra3Value - ( m_ra3Giving ? m_ra3ValueGiven : 0 ) );
+			ra3AdvanceGatheredAndNotify( ra3EmptyTrip );
+		}
 		if( m_boxesStored == 0 && getSupplyWarehouseDockUpdateModuleData()->m_deleteWhenEmpty )
 		{
 			TheGameLogic->destroyObject( getObject() );
@@ -537,6 +610,8 @@ void SupplyWarehouseDockUpdate::xfer( Xfer *xfer )
 		currentVersion = 2;
 	if( xfer->getXferMode() != XFER_CRC && m_ra3RecentFrame != 0 )
 		currentVersion = 3;
+	if( xfer->getXferMode() != XFER_CRC && ( m_ra3GatheredValue != 0 || m_ra3NotifyState != 0 ) )
+		currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -564,6 +639,11 @@ void SupplyWarehouseDockUpdate::xfer( Xfer *xfer )
 	{
 		xfer->xferObjectID( &m_ra3RecentUser );
 		xfer->xferUnsignedInt( &m_ra3RecentFrame );
+	}
+	if( version >= 4 )
+	{
+		xfer->xferInt( &m_ra3GatheredValue );
+		xfer->xferInt( &m_ra3NotifyState );
 	}
 
 }
