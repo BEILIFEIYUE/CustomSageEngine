@@ -48,6 +48,7 @@
 #include "Common/INI.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -245,6 +246,8 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3HitPercentage",	INI::parsePercentToReal,	nullptr,	offsetof(WeaponTemplate, m_ra3HitPercentage) },
 	{ "RA3IgnoresContactPoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoresContactPoints) },
 	{ "RA3PlayTargetDeadEva",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3PlayTargetDeadEva) },
+	{ "RA3RevealShroudOnFire",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3RevealShroudOnFire) },
+	{ "RA3VirtualDamage",	INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3VirtualDamage) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
 	{ "RA3HitStoredTarget",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HitStoredTarget) },
 	{ "RA3ScaleRangeByAmmo",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScaleRangeByAmmo) },
@@ -371,6 +374,8 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_ra3NuggetsGiven = FALSE;
 	m_ra3MeleeWeapon = FALSE;
 	m_ra3FiringLoopSoundStopsOnReload = FALSE;
+	m_ra3RevealShroudOnFire = FALSE;
+	m_ra3VirtualDamage = 0;
 	m_scatterTargetScalar						= 0.0f;
 	m_shockWaveAmount								= 0.0f;
 	m_shockWaveRadius								= 0.0f;
@@ -3552,6 +3557,9 @@ void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
 		if (item.ra3NuggetsGiven)
 			weapon->m_ra3NuggetsGiven = TRUE;
 	}
+	if (item.ra3RevealShroudOnFire)
+		weapon->m_ra3RevealShroudOnFire = TRUE;
+	weapon->m_ra3VirtualDamage = item.ra3VirtualDamage;
 
 	for (const Sage::BinaryWeaponEffectSpec &es : item.effects)
 		weapon->m_effects.push_back(WeaponEffect::createFromSageBinary(es));
@@ -5275,6 +5283,23 @@ Bool Weapon::privateFireWeapon(
 		}
 		const Real ra3ScalarBefore = s_ra3FireScalar;
 		s_ra3FireScalar = ra3Scalar;
+		// OpenCNC (rules 4, Phase 1B-2: WeaponTemplate::RevealShroudOnFire, 0x75A5D0 -> 0x6FBA90 -> 0x839170 -> 0x992EC0, E1/E2)
+		if (!isProjectileDetonation && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(GGC_LOGIC_ENV("GGC_RA3_REVEAL_SHROUD_FIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REVEAL_SHROUD_FIRE_OLD")[0] == '1') &&
+			m_template->isRA3RevealShroudOnFire() && sourceObj && victimObj && sourceObj->getRelationship(victimObj) == ENEMIES)
+		{
+			if (Player *vp = victimObj->getControllingPlayer())
+			{
+				const PlayerMaskType mask = ThePlayerList ? ThePlayerList->getPlayersWithRelationship(vp->getPlayerIndex(), ALLOW_SAME_PLAYER | ALLOW_ALLIES) : vp->getPlayerMask();
+				const Real r = std::max(1.0f, sourceObj->getGeometryInfo().getBoundingCircleRadius() * 0.5f);
+				const Coord3D *sp = sourceObj->getPosition();
+				if (sp && ThePartitionManager)
+				{
+					ThePartitionManager->doShroudReveal(sp->x, sp->y, r, mask);
+					ThePartitionManager->queueUndoShroudReveal(sp->x, sp->y, r, mask);
+				}
+			}
+		}
 		// OpenCNC (Red Alert 3, 2026-10-31, test5): a weapon whose projectile is its shooter (ProjectileSelf) fired in a
 		// plain attack: the shooter flies there itself, as with an ability's (RA3SelfProjectileUpdate: the Burst Drone told
 		// to attack, or force attack, a vehicle flies onto it and sticks, the original's f6442). GGC_RA3_SELF_ATTACK_OLD=1:

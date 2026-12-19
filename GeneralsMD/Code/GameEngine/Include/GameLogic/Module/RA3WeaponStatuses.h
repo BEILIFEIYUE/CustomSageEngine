@@ -69,6 +69,7 @@ public:
 	Bool m_ra3NotifyMobile = FALSE;	///< HasMobileFriends
 	Bool m_ra3NotifyIgnoreDisabled = FALSE;	///< IgnoreDisabledStatus
 	std::vector<AsciiString> m_ra3NotifyFriends;	///< AcceptableFriends' IncludeThing (STAND-IN: Relationship ALLIES, no other rule)
+	AsciiString m_ra3NotifyAssistModuleId;	///< AssistResponseModuleId
 	Bool m_ra3Assist = FALSE;	///< an AttackAssistResponseBehavior
 	std::vector<AsciiString> m_ra3AssistStatus;	///< its ObjectStatus (Red Alert 3's names)
 	Int m_ra3AssistSlotType = -1;	///< its WeaponSlotType (-1: none given)

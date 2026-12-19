@@ -467,6 +467,7 @@ struct BinaryWeaponEffectSpec
 	bool killShooter = false;
 	bool radiusAffectsBridges = false;
 	bool forceFXPosition = false;
+	bool notifyPreDamagePos = false;
 	float width = 0.0f;
 	bool dynamic = false;
 	float overShoot = 0.0f;
@@ -504,6 +505,9 @@ struct BinaryWeaponEffectSpec
 	bool ra3NuggetPower = false;
 	int beamId = 0;
 	bool onlyIfInactive = false;
+	bool hasFireOnVictimObject = false;
+	bool fireOnVictimObject = false;
+	std::string attachModuleId;
 };
 
 struct BinaryWeaponItem
@@ -605,6 +609,8 @@ struct BinaryWeaponItem
 	bool ra3FiringLoopSoundStopsOnReload = false;
 	std::string fireFX;
 	bool ra3NuggetsGiven = false;
+	bool ra3RevealShroudOnFire = false;
+	int ra3VirtualDamage = 0;
 
 	std::vector<BinaryWeaponEffectSpec> effects;
 	std::vector<BinaryWeaponNuggetCheckSpec> nuggetChecks;
@@ -714,6 +720,8 @@ struct BinaryDumbProjectileSpec
 	float ra3LineTerminal = 0.0f;
 	float ra3LineMinTarget = 0.0f;
 	bool ra3LineAtTarget = false;
+	float ra3TargetVectorOffset = 0.0f;
+	bool ra3TargetOffsetAlongVec = false;
 };
 
 struct BinaryPhysicsSpec
@@ -1253,6 +1261,7 @@ struct BinaryWeaponStatusesSpec
 	bool ra3NotifyMobile = false;
 	bool ra3NotifyIgnoreDisabled = false;
 	std::vector<std::string> ra3NotifyFriends;
+	std::string ra3NotifyAssistModuleId;
 	bool ra3Assist = false;
 	std::vector<std::string> ra3AssistStatus;
 	int ra3AssistSlotType = -1;
@@ -1337,6 +1346,7 @@ struct BinaryUpgradeModuleSpec
 	float radius = 0.0f;
 	bool rectangular = false;
 	std::vector<std::string> objectsOrSources;
+	std::string fxLineBoneName;
 	// RA3AudioLoopUpgrade
 	std::string soundToPlay;
 	uint32_t killAfterMS = 0;
@@ -1427,6 +1437,7 @@ struct BinarySpecialPowerBaseSpec
 	bool ra3IdleWhenStartingPower = false;
 	int ra3MaxAircraftToRecall = 0;
 	bool ra3PlayReturnVoice = false;
+	int ra3ObjectFilterDistType = 0;
 };
 
 struct BinaryChronoPowerSpec
@@ -1669,6 +1680,11 @@ struct BinaryContainFamilySpec
 	bool passengersHoldFire = false;
 	bool hasExitOffset = false;
 	float exitOffsetX = 0.0f, exitOffsetY = 0.0f, exitOffsetZ = 0.0f;
+	bool ra3Contestable = false;
+	std::vector<std::string> ra3RequiredClearingStatus;
+	std::vector<std::string> ra3ForbiddenContainerStatus;
+	bool hasRA3EjectSpeed = false;
+	float ra3EjectSpeed = 1.0f;
 
 	// RA3EngineerContainModuleData & RA3SlaughterContainModuleData
 	struct InfiltrationSpec
@@ -1833,6 +1849,10 @@ struct BinarySlowDeathAndStructSpec
 	float initialAccelPct = 1.0f;
 	bool hasBounceVelocityPercent = false;
 	float bounceVelocityPct = 30.0f;
+	bool hasRA3MinimumToppleSpeed = false;
+	float ra3MinimumToppleSpeed = 0.5f;
+	bool hasRA3CrushEqualLevelProps = false;
+	bool ra3CrushEqualLevelProps = false;
 
 	// MinefieldBehaviorModuleData
 	std::string detonationWeapon;
@@ -2024,6 +2044,8 @@ struct BinaryPart5AndCrateSpec
 	std::string soundClosingLoop;
 	std::string soundFinishedOpen;
 	std::string soundFinishedClose;
+	std::vector<std::string> geometriesForOpen;
+	std::vector<std::string> geometriesForClosed;
 
 	// DynamicsCollide
 	bool hasDamage = false;
@@ -2214,6 +2236,11 @@ struct BinaryRA3PowerDroneIntelSpec
 	bool hasRA3DelayTime = false;
 	float ra3DelayTime = 0.1f;
 	std::string ra3ArmTemplate;
+	bool hasRA3ModelLength = false;
+	float ra3ModelLength = 100.0f;
+	std::string ra3VictimShader;
+	struct ParticleBoneSpec { std::string srcBone; std::string dstBone; std::string particleSys; };
+	std::vector<ParticleBoneSpec> ra3Particles;
 
 	float preattackDistance = 0.0f;
 	bool useTargetChooser = false;
@@ -2254,6 +2281,7 @@ struct BinaryRA3PowerDroneIntelSpec
 	uint32_t ra3AntiCategory = 0;
 	bool hasRA3RefreshSeconds = false;
 	float ra3RefreshSeconds = -1.0f;
+	bool ra3ShowDebugCircle = false;
 
 	int slots = 5;
 	bool hasScanTime = false;
@@ -2382,6 +2410,7 @@ struct BinaryRA3CombatAbilitySpec
 	std::vector<std::string> ra3NoDieIfStatus;
 	uint32_t ra3BounceFrames = 0;
 	float ra3BounceAmount = 0.0f;
+	std::string ra3SourceId;
 
 	// EjectPassengers / TimeBelt / LiftObject
 	bool hasStartAbilityRange = false;
@@ -2445,7 +2474,16 @@ struct BinaryRA3CombatAbilitySpec
 	bool onlyOnCollision = false;
 	bool hasFinalStuckTime = false;
 	uint32_t finalStuckTimeMs = 0;
+	float ra3TargetVectorOffset = 0.0f;
+	bool ra3TargetOffsetAlongVec = false;
 	float pullRate = 50.0f;
+	std::string keepAliveFilter;
+	bool hasMinBounceDelay = false;
+	float minBounceDelaySec = 0.0f;
+	bool hasMaxBounceDelay = false;
+	float maxBounceDelaySec = 0.0f;
+	bool hasBouncePercentage = false;
+	float bouncePercentage = 0.0f;
 	std::string propDisguise;
 	float propScanRadius = 0.0f;
 	std::vector<std::pair<int, std::string> > terrainDisguise;

@@ -39,6 +39,7 @@
 #include "Common/GameType.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/MessageStream.h"
 #include "Common/MiscAudio.h"
 #include "Common/MultiplayerSettings.h"
@@ -72,6 +73,7 @@
 #include "GameClient/SelectionXlat.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -453,6 +455,7 @@ struct RA3VoiceAttrs
 {
 	AsciiString name;
 	Real underFireDamageTime = 3.0f;
+	Real underFireTimeout = 0.0f;
 	Real minZHigherGround = -1.0f;
 	Int voicePriority = 0;
 };
@@ -478,6 +481,7 @@ static const RA3VoiceAttrs &ra3VoiceAttrsOf( const ThingTemplate *t )
 		{
 			const Sage::TokenObject root = Sage::TokenObject::root( *go );
 			a.underFireDamageTime = root.getFloat( "VoiceSelectUnderFireDamageTime", 3.0f );
+			a.underFireTimeout = root.getFloat( "VoiceSelectUnderFireTimeout", 0.0f );
 			a.minZHigherGround = root.getFloat( "MinZIncreaseForVoiceMoveToHigherGround", -1.0f );
 			a.voicePriority = root.getInt( "VoicePriority", 0 );
 		}
@@ -537,11 +541,26 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 		case GameMessage::MSG_SELECT_TEAM8:
 		case GameMessage::MSG_SELECT_TEAM9:
 		case GameMessage::MSG_CREATE_SELECTED_GROUP:
-			if( ra3UnderFire( obj ) )
+		{
+			const char *visOld = GGC_LOGIC_ENV( "GGC_RA3_CLIENT_VISUAL_1B2_OLD" );
+			const Bool useTimeout = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!( visOld && visOld[0] == '1' );
+			Drawable *draw = obj ? obj->getDrawable() : nullptr;
+			const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+			if( ra3UnderFire( obj ) && ( !useTimeout || !draw || now >= draw->getRA3NextVoiceSelectUnderFireFrame() ) )
+			{
 				v = ra3NamedVoice( obj, "VoiceSelectUnderFire" );
+				if( v && useTimeout && draw )
+				{
+					const Real timeoutSec = ra3VoiceAttrsOf( obj->getTemplate() ).underFireTimeout;
+					if( timeoutSec > 0.0f )
+						draw->setRA3NextVoiceSelectUnderFireFrame( now + (UnsignedInt)( timeoutSec * (Real)LOGICFRAMES_PER_SECOND + 0.5f ) );
+				}
+			}
 			if( !v && obj->getAI() && obj->getAI()->isAttacking() )
 				v = ra3NamedVoice( obj, "VoiceSelectBattle" );
 			return v ? v : ra3NamedVoice( obj, "VoiceSelect" );
+		}
 
 		case GameMessage::MSG_DO_MOVETO:
 			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, 500.0f ) )

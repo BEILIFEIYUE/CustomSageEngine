@@ -405,6 +405,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_ra3TimedOpacityUntil = 0;
 	m_ra3CreateFXState = 0;	// OpenCNC (E243 12-13, V1 CREATE_FX)
 	m_ra3RiftShader = nullptr;	// OpenCNC (E260 12-14, RIFT_SHADER)
+	m_ra3NextVoiceSelectUnderFireFrame = 0;
 	m_terrainDecalType = TERRAIN_DECAL_NONE;
 
   m_fadeMode = FADING_NONE;

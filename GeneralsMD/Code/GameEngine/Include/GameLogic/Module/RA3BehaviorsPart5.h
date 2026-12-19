@@ -257,6 +257,8 @@ public:
 	AsciiString m_soundClosingLoop;
 	AsciiString m_soundFinishedOpen;
 	AsciiString m_soundFinishedClose;
+	std::vector<AsciiString> m_geometriesForOpen;
+	std::vector<AsciiString> m_geometriesForClosed;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

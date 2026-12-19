@@ -126,6 +126,7 @@ public:
 	Bool				m_ra3IgnoreTemporarilyBusy = FALSE;
 	Int					m_ra3MaxAircraftToRecall = 0;	///< RecallUnitsSpecialPower MaxAircraftToRecall (0 = unlimited)
 	Bool				m_ra3PlayReturnVoice = FALSE;	///< RecallUnitsSpecialPower PlayReturnVoiceFromRecalledUnit
+	Int					m_ra3ObjectFilterDistType = 0;	///< ObjectFilterDistType (0=CENTER_2D, 1=CIRCLE; 0x709FF0)
 };
 
 //-------------------------------------------------------------------------------------------------

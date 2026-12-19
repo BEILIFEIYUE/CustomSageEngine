@@ -368,6 +368,10 @@ public:
 	Real m_ra3DelayTime = 0.3f;             ///< RA3DelayTime: DelayBetweenVictimsTime, seconds (+0xC; Rand(1, trunc(15 x it)), 7DE8E0)
 	WeaponObjectFilter m_ra3KillFilter;     ///< RA3KillFilter: KillFilter (+0x98; none: nothing killed, 7CF1B0)
 	AsciiString m_ra3ArmTemplate;           ///< RA3ArmTemplate: ArmTemplate (+0x1C; an object made for each record, 7DDB60)
+	Real m_ra3ModelLength = 100.0f;         ///< RA3ModelLength: ModelLength (+0x24; arm drawn scale = dist / ModelLength, 0x7BC230)
+	AsciiString m_ra3VictimShader;          ///< RA3VictimShader: VictimShader
+	struct RA3ParticleBonePair { AsciiString srcBone; AsciiString dstBone; AsciiString particleSys; };
+	std::vector<RA3ParticleBonePair> m_ra3Particles; ///< ParticleData entries
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

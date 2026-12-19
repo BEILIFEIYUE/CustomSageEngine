@@ -117,6 +117,7 @@ void RA3AttributeModifierAuraUpdateModuleData::buildFieldParse(MultiIniFieldPars
 		{ "RA3MaxActiveRank", INI::parseInt, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3MaxActiveRank) },
 		{ "RA3AntiCategory", INI::parseUnsignedInt, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3AntiCategory) },
 		{ "RA3RefreshSeconds", INI::parseReal, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3RefreshSeconds) },
+		{ "RA3ShowDebugCircle", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3ShowDebugCircle) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);

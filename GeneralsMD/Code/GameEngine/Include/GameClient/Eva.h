@@ -198,6 +198,7 @@ class Eva : public SubsystemInterface
 		std::set<ObjectID> m_ra3Sighted;
 		std::set<ObjectID> m_ra3Detected;
 		std::set<const ThingTemplate *> m_ra3Available;
+		std::set<AsciiString> m_ra3AvailablePowers;
 		std::vector<const ThingTemplate *> m_ra3AvailableEva;
 		Bool m_ra3AvailableEvaKnown;
 		UnsignedInt m_ra3LastLook;

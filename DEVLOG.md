@@ -129,6 +129,20 @@
 
 ## 2026-11-06
 
+### 红警 3 · 阶段 1B 第二批武器、鱼叉、驻军清楼、门体阻挡、倾倒与客户端字段原版还原（Phase 1B-2：开火向敌方脉冲揭雾 RevealShroudOnFire、FireOnObjects 子武器对象/地面分支、天启鱼叉 KeepAliveObjectFilter 与碾压等级差秒杀/研磨分流、军犬/恐怖机器人贝塞尔前向落点偏移 TargetVectorOffset、闸门开关几何阻挡与推开、维和举盾进敌占楼互杀弹出 ContestableGarrisonContain、SpecialPower 扫描距离类型、ToppleUpdate 原版碾压与弹跳衰减、协议解锁 EVA 与奇点机械臂等 8 项客户端/纯绑定字段）
+
+- 做了什么（规则 4，九个新开关，全部在二进制直绑 `SageBinaryBinder` 与 INI 导入 `SageObjectImport` 双通道直绑，至此阶段 1 全部 41 项玩法相关未读 XML 作者字段 100% 接线完毕，不设 = 原版 1.12 做法，设 1 = 原样）：
+  1. `GGC_RA3_REVEAL_SHROUD_FIRE_OLD`：双通道直绑 `WeaponTemplate` 的 `RevealShroudOnFire`（V4、无畏舰、雅典娜、波能炮、质子撞击炮等 10 处为真）与 `VirtualDamage`；按 `75A5D0 -> 992EC0` 在向敌方目标开火瞬间对敌方玩家及其盟友在开火者位置做半径 `0.5 × boundingCircleRadius` 的脉冲揭雾（E1 + E2）。
+  2. `GGC_RA3_FIREON_VICTIM_OBJ_OLD`：双通道直绑 `FireOnObjectsNugget.FireOnVictimObject`（`7ADB90`：真按受害者对象开子武器、假按地面坐标开子武器）、`AttachNugget.AttachModuleId`（`742940` 按模块 `id` 精确匹配挂附模块）与 `DamageNugget.NotifyObserversOnPreDamageEffectPosition`（`7BE8D0`，E1 + E2）。
+  3. `GGC_RA3_HARPOON_KEEPALIVE_OLD`：双通道直绑 `GrapplingHookUpdate`（天启坦克鱼叉）的 `KeepAliveObjectFilter` 与拖行抖动三字段 `MinBounceDelay` / `MaxBounceDelay` / `BouncePercentage`；按 `7CD250` 在拖到跟前时先验 `KeepAliveObjectFilter`（不过则松钩休眠），仅当 `CrusherLevel > CrushableLevel`（如天启 30 拖铁锤 20）才触发 `SingleFireWeapon` 秒杀碾碎，对同级或更高抗碾单位/建筑（天启 30 拖天启 30 或船厂 31）跳过秒杀直接发 `ContinuousFireWeapon` 持续研磨，客户端按 `73CA90` 做拖行抖动（0-CRC，E1 + E2）。
+  4. `GGC_RA3_BEZIER_TARGET_OFFSET_OLD`：双通道直绑 `BezierProjectileBehavior` 的 `TargetVectorOffset` 与 `TARGET_OFFSET_ALONG_TARGET_VECTOR`（军犬与恐怖机器人配 `8`）；按 `7B0040 / 7D8670` 计算从目标指向起跳点的三维单位向量，把落点偏移至目标前方 `victimPos + dir * TargetVectorOffset` 并随目标移动同步变换（E1 + E2）。
+  5. `GGC_RA3_GATE_CLOSED_GEOM_OLD`：双通道直绑 `GateOpenAndCloseBehavior` 的 `GeometriesForOpen` / `GeometriesForClosed`；按 `7A1120 / 77C090` 在开关门跨越 `PercentOpenForPathing` 阈值时切换几何激活、更新寻路障碍图并在关门时推开门体碰撞单位（E1 + E2）。
+  6. `GGC_RA3_CONTEST_GARRISON_OLD`：双通道直绑 `ContestableGarrisonContain` 的 `RequiredClearingObjectStatus`（`CAN_CONTEST_GARRISON`）、`ForbiddenContainerObjectStatus`（缺省 `UNDER_IRON_CURTAIN`）与 `EjectSpeed`（`3`）；按 `71F240 / 71F2A0 / 7C5850 / 782700` 允许举盾维和步兵无视敌占与满员冲进未套铁幕的敌占驻军楼，进楼瞬间将首名非盟友存活驻军与清楼兵双双以 `UNRESISTABLE / NORMAL` 互记击杀并按 `EjectSpeed` 弹出尸体（E1 + E2）。
+  7. `GGC_RA3_SP_FILTER_DISTTYPE_OLD`：双通道直绑 `SpecialPowerModuleData.ObjectFilterDistType`（帝国纳米虫群配 `CIRCLE`）；按 `737F00 / 7B5A80` 在范围扫描目标时按配置选用 `FROM_BOUNDINGSPHERE_2D` 或 `FROM_CENTER_2D`（E1 + E2）。
+  8. `GGC_RA3_TOPPLE_UPDATE_PARITY_OLD`：双通道直绑 `ToppleUpdate` 的 `MinimumToppleSpeed`（缺省 `0.5`）与 `CrushEqualLevelProps`；按 `7BCC70 / 7AC320 / 7BC990` 执行原版碾压等级判定、起倒最低速度托底、非 `PROP` 移出寻路图以及每次弹跳累加 `0.025` 衰减（弹性下限 `0.05`，`XferVersion` 升至 2，E1 + E2）。
+  9. `GGC_RA3_CLIENT_VISUAL_1B2_OLD`：客户端表现与纯双绑 8 项（0-CRC）：`PlayerPowerManager.OnAvailableEvaEvent`（`71CF70 / 71CF00` 直接从二进制 `SpecialPowerTemplate` 解析 `RequiredPlayerTech` / `ForbiddenPlayerTech`，机密协议解锁时播报 EVA）、`LaserState.EndOffset`（`72C790` 鬼王/铁锤激光末端偏移）、`SqueezeFlingUpdate`（`7BC230` 奇点核心机械臂按 `ModelLength=190` 三维拉伸及 `ParticleData` / `VictimShader` 双绑）、`GameObject.VoiceSelectUnderFireTimeout`（`87C1D0 / 51B270` 挨打选中语音 10 秒冷却）、`ReconstituteStateSpecialAbility.UpdateModuleId` 按标签匹配 `StoreCurrentStateUpdate`，以及 `TechUpgrade.FXLineBoneName`、`NotifyWhenAttackingBehavior.AssistResponseModuleId`、`AttributeModifierAuraUpdate.ShowDebugCircle` 双绑（E1 + E2）。
+- 验证：新增 `tools/ra3/scenarios/batch1b2_parity.txt`（`d` 23/23，`o` 21/21，`DIFFBIND` 双通道逻辑 CRC `EE8C0C56 == EE8C0C56` 完全一致），8 进程并行跑完 57 项全套回归（将军 5 场回放 0 差、红警 3 冻结规则 3 回放 3 场 `0/271` 差、21 个多游戏与对版场景双通道 `DIFFBIND=OK` 且 `0 [SNIPPET_FALLBACK]`、9 个 `ALL_OLD=1` 回退场景全绿）。
+
 ### 红警 3 · 阶段 1B 第一批经济、停机坪与购买造价核心模块原版还原（Phase 1B-1：OreNode 枯竭/低储提示、QueueDock 动态排队骨骼与定时卸矿动画、Object+0x430 真实购买造价 m_ra3PurchasePrice、生产与刷出淡入、ParkingPlace 5×4 机库/直升机坪门模型条件与 CanParkHereFilter、AutoDepositUpdate 全字段对版）
 
 - 做了什么（规则 4，六个新开关，全部在二进制直绑 `SageBinaryBinder` 与 INI 导入 `SageObjectImport` 双通道直绑，不设 = 原版 1.12 做法，设 1 = 原样）：

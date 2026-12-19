@@ -576,6 +576,8 @@ public:
 	/// 539060; RA3ChronoUpdate sets it, its return clears it); nullptr: none. Not saved: only the look
 	void setRA3RiftShader( const Sage::Asset *shader ) { m_ra3RiftShader = shader; }
 	const Sage::Asset *getRA3RiftShader() const { return m_ra3RiftShader; }
+	UnsignedInt getRA3NextVoiceSelectUnderFireFrame() const { return m_ra3NextVoiceSelectUnderFireFrame; }
+	void setRA3NextVoiceSelectUnderFireFrame( UnsignedInt f ) { m_ra3NextVoiceSelectUnderFireFrame = f; }
 	void setEffectiveOpacity( Real pulseFactor, Real explicitOpacity = -1.0f );
 
 	// this is for the add'l pass fx which operates completely independently of the stealth opacity effects. Draw() does the fading every frame.
@@ -749,6 +751,7 @@ private:
 	UnsignedInt m_ra3TimedOpacityUntil;	///< until this logic frame; 0: not
 	Int m_ra3CreateFXState;				///< OpenCNC (E243 12-13, V1 CREATE_FX) ra3CreateFXState
 	const Sage::Asset *m_ra3RiftShader;	///< OpenCNC (E260 12-14, RIFT_SHADER) getRA3RiftShader
+	UnsignedInt m_ra3NextVoiceSelectUnderFireFrame;	///< VoiceSelectUnderFireTimeout cooldown (0-CRC client only)
 
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;

@@ -211,6 +211,7 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3NoDieIfStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3NoDieIfStatus) },
 		{ "RA3BounceFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceFrames) },
 		{ "RA3BounceAmount", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceAmount) },
+		{ "RA3SourceId", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3SourceId) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -243,6 +244,28 @@ RA3AttachUpdate *RA3AttachUpdate::of(const Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("RA3AttachUpdate");
 	return obj ? static_cast<RA3AttachUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3AttachUpdate *RA3AttachUpdate::ofId(const Object *obj, const AsciiString &sourceId)
+{
+	if (!obj)
+		return nullptr;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREON_VICTIM_OBJ_OLD");
+	if (sourceId.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1'))
+	{
+		static const NameKeyType key = NAMEKEY("RA3AttachUpdate");
+		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+		{
+			if ((*m)->getModuleNameKey() == key)
+			{
+				RA3AttachUpdate *au = static_cast<RA3AttachUpdate *>(*m);
+				if (au->getRA3AttachUpdateModuleData()->m_ra3SourceId == sourceId)
+					return au;
+			}
+		}
+	}
+	return of(obj);
 }
 
 //-------------------------------------------------------------------------------------------------

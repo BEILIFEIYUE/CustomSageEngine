@@ -57,6 +57,10 @@ public:
 	/// OpenCNC (Red Alert 3, R5.8): the passengers do not fire (NO_ATTACK in its ObjectStatusOfContained: the
 	/// Multigunner turret fires for them)
 	Bool m_passengersHoldFire;
+	Bool m_ra3Contestable = FALSE;	///< ContestableGarrisonContain (0x71F2A0 / 0x7C5850 / 0x782700)
+	std::vector<AsciiString> m_ra3RequiredClearingStatus;	///< RequiredClearingObjectStatus (CAN_CONTEST_GARRISON)
+	std::vector<AsciiString> m_ra3ForbiddenContainerStatus;	///< ForbiddenContainerObjectStatus (default UNDER_IRON_CURTAIN)
+	Real m_ra3EjectSpeed = 1.0f;	///< EjectSpeed (default 1.0)
 
 	InitialRoster		m_initialRoster;
 
@@ -75,6 +79,10 @@ public:
 			{ "ImmuneToClearBuildingAttacks", INI::parseBool, nullptr, offsetof( GarrisonContainModuleData, m_immuneToClearBuildingAttacks ) },
       { "IsEnclosingContainer", INI::parseBool, nullptr, offsetof( GarrisonContainModuleData, m_isEnclosingContainer ) },
 			{ "PassengersHoldFire", INI::parseBool, nullptr, offsetof( GarrisonContainModuleData, m_passengersHoldFire ) },
+			{ "RA3Contestable", INI::parseBool, nullptr, offsetof( GarrisonContainModuleData, m_ra3Contestable ) },
+			{ "RA3RequiredClearingStatus", INI::parseAsciiStringVector, nullptr, offsetof( GarrisonContainModuleData, m_ra3RequiredClearingStatus ) },
+			{ "RA3ForbiddenContainerStatus", INI::parseAsciiStringVector, nullptr, offsetof( GarrisonContainModuleData, m_ra3ForbiddenContainerStatus ) },
+			{ "RA3EjectSpeed", INI::parseReal, nullptr, offsetof( GarrisonContainModuleData, m_ra3EjectSpeed ) },
 
 			{ nullptr, nullptr, nullptr, 0 }
 		};
@@ -112,6 +120,9 @@ public:
 	virtual UpdateSleepTime update() override;						///< called once per frame
 
 	virtual Bool isValidContainerFor( const Object* obj, Bool checkCapacity) const override; // Garrison has an extra check forbidding any containment if ReallyDamaged
+	virtual Bool ra3CanAlwaysEnter( const Object *obj ) const override;
+	virtual void addToContain( Object *rider ) override;
+	Bool ra3CanContest( const Object *obj ) const;
 	virtual Bool isGarrisonable() const override { return true; }	///< can this unit be Garrisoned? (ick)
 	virtual Bool isBustable() const override { return TRUE; }	///< can this container get busted by a bunkerbuster
 	virtual Bool isImmuneToClearBuildingAttacks() const override { return getGarrisonContainModuleData()->m_immuneToClearBuildingAttacks; }

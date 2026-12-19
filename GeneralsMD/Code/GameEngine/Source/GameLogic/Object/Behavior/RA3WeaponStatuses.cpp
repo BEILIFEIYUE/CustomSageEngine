@@ -198,6 +198,7 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3NotifyMobileFriends", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyMobile) },
 		{ "RA3NotifyIgnoreDisabled", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyIgnoreDisabled) },
 		{ "RA3NotifyFriends", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyFriends) },
+		{ "RA3NotifyAssistModuleId", INI::parseAsciiString, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyAssistModuleId) },
 		{ "RA3AssistResponse", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3Assist) },
 		{ "RA3AssistStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AssistStatus) },
 		{ "RA3AssistWeaponSlotType", INI::parseInt, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AssistSlotType) },

@@ -183,6 +183,7 @@ public:
 	Real m_radius;
 	Bool m_rectangular;
 	std::vector<AsciiString> m_objects;
+	AsciiString m_fxLineBoneName;
 
 	RA3TechUpgradeModuleData() : m_radius(0), m_rectangular(FALSE) {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -238,6 +239,7 @@ public:
 	Real m_radius;
 	Bool m_rectangular;
 	std::vector<AsciiString> m_sources;
+	AsciiString m_fxLineBoneName;
 
 	RA3TechUpgradeReceiverModuleData() : m_radius(0), m_rectangular(FALSE) {}
 	static void buildFieldParse(MultiIniFieldParse &p);

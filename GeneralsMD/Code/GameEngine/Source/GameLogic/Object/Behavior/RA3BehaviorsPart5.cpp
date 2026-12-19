@@ -25,7 +25,9 @@
 
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
+#include "Common/GlobalData.h"
 #include "Common/INI.h"
+#include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -793,6 +795,8 @@ void RA3GateOpenAndCloseBehaviorModuleData::buildFieldParse(MultiIniFieldParse &
 		{ "SoundClosingGateLoop", INI::parseAsciiString, nullptr, offsetof(RA3GateOpenAndCloseBehaviorModuleData, m_soundClosingLoop) },
 		{ "SoundFinishedOpeningGate", INI::parseAsciiString, nullptr, offsetof(RA3GateOpenAndCloseBehaviorModuleData, m_soundFinishedOpen) },
 		{ "SoundFinishedClosingGate", INI::parseAsciiString, nullptr, offsetof(RA3GateOpenAndCloseBehaviorModuleData, m_soundFinishedClose) },
+		{ "GeometriesForOpen", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3GateOpenAndCloseBehaviorModuleData, m_geometriesForOpen) },
+		{ "GeometriesForClosed", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3GateOpenAndCloseBehaviorModuleData, m_geometriesForClosed) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -810,10 +814,24 @@ RA3GateOpenAndCloseBehavior::RA3GateOpenAndCloseBehavior(Thing *thing, const Mod
 
 RA3GateOpenAndCloseBehavior::~RA3GateOpenAndCloseBehavior() {}
 
+static Bool ra3GateClosedGeomOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GATE_CLOSED_GEOM_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+}
+
 void RA3GateOpenAndCloseBehavior::onObjectCreated()
 {
 	if (m_wantOpen)
+	{
 		applyPassableState(TRUE);
+		if (ra3GateClosedGeomOn() && TheAI && TheAI->pathfinder())
+			TheAI->pathfinder()->removeObjectFromPathfindMap(getObject());
+	}
+	else if (ra3GateClosedGeomOn() && TheAI && TheAI->pathfinder())
+	{
+		TheAI->pathfinder()->addObjectToPathfindMap(getObject());
+	}
 }
 
 void RA3GateOpenAndCloseBehavior::playSound(const AsciiString &sndName)
@@ -833,6 +851,52 @@ void RA3GateOpenAndCloseBehavior::applyPassableState(Bool passable)
 	m_passable = passable;
 	Object *obj = getObject();
 	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS), passable);
+	// OpenCNC (rules 4, Phase 1B-2: GateOpenAndCloseBehavior 0x7A1120 -> 0x77C090, E1/E2)
+	if (ra3GateClosedGeomOn() && TheAI && TheAI->pathfinder())
+	{
+		if (passable)
+		{
+			TheAI->pathfinder()->removeObjectFromPathfindMap(obj);
+		}
+		else
+		{
+			const RA3GateOpenAndCloseBehaviorModuleData *d = getRA3GateOpenAndCloseBehaviorModuleData();
+			if (d->m_repelCollidingUnits && ThePartitionManager)
+			{
+				const Coord3D *gp = obj->getPosition();
+				const Real gr = obj->getGeometryInfo().getBoundingCircleRadius();
+				SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(gp, gr + 25.0f, FROM_BOUNDINGSPHERE_2D);
+				MemoryPoolObjectHolder hold(iter);
+				for (Object *u = iter->first(); u; u = iter->next())
+				{
+					if (u == obj || u->isEffectivelyDead() || u->isKindOf(KINDOF_IMMOBILE) || u->isKindOf(KINDOF_STRUCTURE) || u->isAirborneTarget())
+						continue;
+					if (!ThePartitionManager->isColliding(obj, u))
+						continue;
+					Coord3D up = *u->getPosition();
+					Real dx = up.x - gp->x, dy = up.y - gp->y;
+					Real dist = sqrtf(dx * dx + dy * dy);
+					const Real pushTo = gr + u->getGeometryInfo().getBoundingCircleRadius() + 2.0f;
+					if (dist < 0.01f)
+					{
+						const Real ang = obj->getOrientation() + PI * 0.5f;
+						dx = Cos(ang);
+						dy = Sin(ang);
+						dist = 1.0f;
+					}
+					if (dist < pushTo)
+					{
+						up.x = gp->x + dx / dist * pushTo;
+						up.y = gp->y + dy / dist * pushTo;
+						if (TheTerrainLogic)
+							up.z = TheTerrainLogic->getGroundHeight(up.x, up.y);
+						u->setPosition(&up);
+					}
+				}
+			}
+			TheAI->pathfinder()->addObjectToPathfindMap(obj);
+		}
+	}
 }
 
 void RA3GateOpenAndCloseBehavior::setGateWantOpen(Bool wantOpen)

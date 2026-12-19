@@ -386,6 +386,7 @@ void RA3TechUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3TechUpgradeModuleData, m_radius) },
 		{ "Rectangular", INI::parseBool, nullptr, offsetof(RA3TechUpgradeModuleData, m_rectangular) },
+		{ "FXLineBoneName", INI::parseAsciiString, nullptr, offsetof(RA3TechUpgradeModuleData, m_fxLineBoneName) },
 		{ "Objects", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3TechUpgradeModuleData, m_objects) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -467,6 +468,7 @@ void RA3TechUpgradeReceiverModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Upgrade", INI::parseAsciiString, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_upgrade) },
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_radius) },
 		{ "Rectangular", INI::parseBool, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_rectangular) },
+		{ "FXLineBoneName", INI::parseAsciiString, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_fxLineBoneName) },
 		{ "Sources", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_sources) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};

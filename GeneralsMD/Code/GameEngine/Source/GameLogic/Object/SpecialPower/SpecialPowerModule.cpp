@@ -137,6 +137,7 @@ static void ra3ParseFilter( INI *ini, void *, void *store, const void * )
 		{ "RA3IdleWhenStartingPower",	INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3IdleWhenStarting ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 		{ "RA3MaxAircraftToRecall",		INI::parseInt,									nullptr, offsetof( SpecialPowerModuleData, m_ra3MaxAircraftToRecall ) },
 		{ "RA3PlayReturnVoice",			INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3PlayReturnVoice ) },
+		{ "RA3ObjectFilterDistType",	INI::parseInt,									nullptr, offsetof( SpecialPowerModuleData, m_ra3ObjectFilterDistType ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -786,7 +787,12 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 			neutral |= a.compareNoCase("NEUTRAL") == 0;
 		}
 		const Coord3D *at = location ? location : getObject()->getPosition();
-		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(at, md->m_ra3AreaModifierRange, FROM_CENTER_2D);
+		const char *distOld = GGC_LOGIC_ENV("GGC_RA3_SP_FILTER_DISTTYPE_OLD");
+		const Bool useDistType = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(distOld && distOld[0] == '1');
+		const DistanceCalculationType distType = (useDistType && md->m_ra3ObjectFilterDistType == 1)
+			? FROM_BOUNDINGSPHERE_2D : FROM_CENTER_2D;
+		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(at, md->m_ra3AreaModifierRange, distType);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o; o = iter->next())
 		{
