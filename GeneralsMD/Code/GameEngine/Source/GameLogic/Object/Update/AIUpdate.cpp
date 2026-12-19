@@ -2227,7 +2227,19 @@ static Bool ra3EngagedSleepOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
-namespace RA3FireRound { void heldRequest( Object *obj, Object *victim ); void fireNow( Object *obj, Object *victim, const Coord3D *pos ); }	// (E252 12-14, KNOCK_AI_FREEZE: RA3FsmTable.cpp)
+namespace RA3FireRound { void heldRequest( Object *obj, Object *victim, const Coord3D *pos = nullptr ); void fireNow( Object *obj, Object *victim, const Coord3D *pos ); }	// (E252 12-14, KNOCK_AI_FREEZE; E274 KNOCK_AI_WAKE: RA3FsmTable.cpp)
+
+static Bool ra3KnockWakeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_AI_WAKE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void AIUpdateInterface::ra3KnockWake()
+{
+	if (ra3KnockWakeOn())
+		wakeUpNow();
+}
 
 UpdateSleepTime AIUpdateInterface::update()
 {
@@ -2533,20 +2545,22 @@ UpdateSleepTime AIUpdateInterface::update()
 	// ground); the turrets go on (above), new shots do not. Landed, it goes on with what it was doing (7CE130: no
 	// idling)
 	const Bool ra3Aloft = ra3InFlightNow();
+	const Bool ra3KnockWake = ra3KnockWakeOn();
 	if (ra3Aloft)
 	{
 		destroyPath();
 		setLocomotorGoalNone();
+		if (ra3KnockWake)
+		{
+			TheAI->pathfinder()->removeGoal(getObject());
+			subMachineSleep = UPDATE_SLEEP_NONE;
+		}
 	}
 	// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05 = R51A-18, r51_result_A-cont 4-2 (b): 7A9870-7A99A0, called
-	// at 7DA106, E2) knocked down (the physics' +0xE0: lying and getting up; in the air the hold above): its machine is not updated; a state
-	// other than idle (the original's state number not 0) drops its path and its locomotor goal (6EFA70; AI vt+0x270: AI +0x224 = 0); its
-	// moving looks go (MC 143 MOVING, 157 BACKING_UP). Commands are taken as ever (787500 enters their state at once; once up, the move
-	// states' "no path" rows find a path again). The turrets and the weapons go on: the turrets by their own update; the base slot's request,
-	// which ours makes in the attack roots, asked here at the AI's victim while it attacks (RA3FireRound::heldRequest: the original's weapon
-	// set asks 759DF0 each frame outside the machine, E2 + E3; KNOCK_NOFIRE holds it while it lies, so it may fire getting up). STAND-INS:
-	// 69D5F0 (the object's +0x10C stopped, E0 name) left to the locomotor with no goal; the current state's vt+0x18 (E0) not done; one dying
-	// (+0x471 bit 0 -> setState(13)) left to the death check below; an attack on a place not asked; none woken by the knock-down (E0).
+	// at 7DA106, E2; E274 12-18, KNOCK_AI_WAKE: R52A-14 / -15 = R52-06, kfr52 E2: 778D00 wakes AI for next frame via 6EF560, 7A9870 calls
+	// 69D5F0 releasing goal claim even when idle and returns 1; current state vt+0x18 is no-op across 286/287 states, dying handled by death
+	// check -- promoted final) knocked down (the physics' +0xE0: lying and getting up; in the air the hold above): its machine is not updated; a
+	// state other than idle drops its path and locomotor goal; moving looks go (MC 143 MOVING, 157 BACKING_UP).
 	// GGC_RA3_KNOCK_AI_FREEZE_OLD=1: its machine runs, as before
 	const Bool ra3KnockFrozen = !ra3Aloft && getObject()->ra3KnockFreezesAi() && RA3StateMachine::usedFor(getObject()) &&
 		!getObject()->isEffectivelyDead();
@@ -2558,12 +2572,25 @@ UpdateSleepTime AIUpdateInterface::update()
 			destroyPath();
 			setLocomotorGoalNone();
 		}
+		if (ra3KnockWake)
+		{
+			TheAI->pathfinder()->removeGoal(getObject());
+			subMachineSleep = UPDATE_SLEEP_NONE;
+		}
 		getObject()->clearModelConditionState(MODELCONDITION_MOVING);
 		getObject()->clearModelConditionState(MODELCONDITION_BACKING_UP);
 		if (getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING))
+		{
 			if (Object *ra3Victim = getCurrentVictim())
+			{
 				if (!ra3Victim->isEffectivelyDead())
 					RA3FireRound::heldRequest(getObject(), ra3Victim);
+			}
+			else if (ra3KnockWake && getMachineStateID() == RA3States::ATTACK_POSITION && getStateMachine()->getGoalPosition() != nullptr)
+			{
+				RA3FireRound::heldRequest(getObject(), nullptr, getStateMachine()->getGoalPosition());
+			}
+		}
 		static const Bool s_knockLog = getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1';
 		if (s_knockLog)	// (prints only)
 			fprintf(stderr, "[ra3knock] frame %u %s %u: AI frozen (state %d%s)\n", TheGameLogic->getFrame(),
@@ -4965,7 +4992,8 @@ void AIUpdateInterface::ra3MoverNewPath(Path *path)
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E255 12-13, the fourth cycle's no. 5: MOVER_IMMOBILE; R51-86, r51_result_C-cont2, R51C-86-3, E2: 7DCFD0, the AI's
 	move each frame (AI vt+0x3D0), 7DD01F-7DD061 after its KindOf 4 test: status 51 IMMOBILE -> 1, no move; 52 IMMOBILE_ALLOW_ROTATE (53
-	PAUSING the same) -> 1 unless the locomotor's goal (AI+0x224) is 3, the angle) TRUE: doLocomotor does not move obj this frame: a Red
+	PAUSING the same) -> 1 unless the locomotor's goal (AI+0x224) is 3, the angle; E274 12-18, R52-49, E2: 7DCFD0 returns 1 immediately
+	leaving locomotor speed +0x38 intact with no friction slide -- E255-D1 promoted final) TRUE: doLocomotor does not move obj this frame: a Red
 	Alert 3 game of rules 4 with GGC_RA3_MOVER_IMMOBILE_OLD not 1, obj with Red Alert 3's status 51, or with 52 and its goal not an angle
 	(turning: m_locomotorGoalType ANGLE; GGC_RA3_MOVER_IMMOBILE_ROTATE_OLD=1: 52 not looked at). 53 PAUSING is our RA3Push's pause
 	(RA3Push::beforeStep: no path step), not looked at here. GGC_RA3_MOVER_IMMOBILE_LOG=1: [moverimmobile] each frame it holds one
@@ -5115,7 +5143,8 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 							m_doFinalPosition = FALSE;
 							break;
 						}
-						if (getPath() && (isDoingGroundMovement() || ra3WingsPath) && RA3Mover::handles(getObject(), m_curLocomotor))
+						const Bool ra3NoPhysPath = getObject()->getPhysics() == nullptr && Locomotor::ra3NoPhysicsMoverOn();
+						if (getPath() && (isDoingGroundMovement() || ra3WingsPath || ra3NoPhysPath) && RA3Mover::handles(getObject(), m_curLocomotor))
 						{
 							doRA3MoverStep(blocked);
 							m_doFinalPosition = FALSE;
@@ -7864,6 +7893,25 @@ void AIUpdateInterface::ra3OnThrown()
 		return;
 	if (getCurrentStateID() == AI_PANIC)
 		return;
+	// OpenCNC (rules 4, E274 12-18, THROWN_KEEP: R52C-32 = R52-71, 771420 -> 6D9380 current state vt+0x38, E2) all 8 states whose
+	// vt+0x38 returns true (AIPanic, AIWander, AIFollowWaypointPath / Exact / AsTeam, AIAttackFollowWaypointPath, AIAttackMoveTo on
+	// mode 0 AIStateMachine -- NOT UnitAI/JetAI's 33 UnitAIAttackMoveToGoalState / JetAIAttackMoveToGoalState -- and AIAttackArea)
+	// preserve stored commands when thrown. GGC_RA3_THROWN_KEEP_OLD=1: only AI_PANIC, as before
+	const char *thrownKeepOld = GGC_LOGIC_ENV("GGC_RA3_THROWN_KEEP_OLD");
+	if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(thrownKeepOld != nullptr && thrownKeepOld[0] == '1'))
+	{
+		const StateID ms = getMachineStateID();
+		const SageMachine *sm = dynamic_cast<const SageMachine *>(ra3RootMachine());
+		const Int mode = sm != nullptr ? sm->getMode() : -1;
+		if (ms == RA3States::PANIC || ms == RA3States::WANDER ||
+			ms == RA3States::FOLLOW_WAYPOINT_PATH || ms == RA3States::FOLLOW_WAYPOINT_PATH_AS_TEAM ||
+			ms == RA3States::FOLLOW_WAYPOINT_PATH_EXACT || ms == RA3States::FOLLOW_WAYPOINT_PATH_AS_TEAM_EXACT ||
+			ms == RA3States::FOLLOW_PATH_AS_TEAM ||
+			ms == RA3States::ATTACKFOLLOW_WAYPOINT_PATH || ms == RA3States::ATTACKFOLLOW_WAYPOINT_PATH_AS_TEAM ||
+			ms == RA3States::ATTACK_AREA ||
+			(ms == RA3States::ATTACK_MOVE_TO && mode == 0))
+			return;
+	}
 	// OpenCNC (rules 4, E252 12-14, THROWN_SLOT_DROP: R51-17, 76D5D0 then the 45's 787CC1 / 787D05, E2 + E1) both kept commands go, none
 	// given back, the last command run none (ra3ThrownSlotDropOn). =1: below, as before
 	if (ra3ThrownSlotDropOn())

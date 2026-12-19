@@ -1747,7 +1747,11 @@ private:
 	static Real currentSpeed( const Object *obj )
 	{
 		if ( obj->getPhysics() == nullptr )
+		{
+			if ( Locomotor::ra3NoPhysicsMoverOn() && obj->getAI() != nullptr && obj->getAI()->getRA3Mover() != nullptr )
+				return obj->getAI()->getRA3Mover()->getLoco().speed;
 			return 0.0f;
+		}
 		if ( nativeAircraftMove( obj ) )
 			return obj->getPhysics()->getVelocityMagnitude();
 		return obj->getPhysics()->getForwardSpeed2D();
@@ -10418,10 +10422,10 @@ namespace RA3FireRound
 /// frame outside the AI's machine (t51a 11977: every 7D9F10 first, 759DF0 after, E3), so a knocked-down unit's slots ask on while its machine
 /// is held: getting up (230) it may fire, E2) the attack roots' own request at the AI's victim (weaponSetFire: the turret's target, the base
 /// slot's request), for AIUpdateInterface::update while the machine is held; KNOCK_NOFIRE holds it while the unit is thrown or lies.
-/// STAND-IN: an attack on a place not asked (root 9's point is its goal, held with the machine)
-void heldRequest( Object *obj, Object *victim )
+/// (E274 12-18, KNOCK_AI_WAKE: R52A-15 = R52-06, E2: pos passed for attack-position root 9 too)
+void heldRequest( Object *obj, Object *victim, const Coord3D *pos = nullptr )
 {
-	weaponSetFire( obj, victim, nullptr, FALSE );
+	weaponSetFire( obj, victim, pos, FALSE );
 }
 
 /// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half from the fire round (AIUpdateInterface::ra3RunFireRound)

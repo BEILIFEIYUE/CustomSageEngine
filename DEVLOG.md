@@ -129,6 +129,21 @@
 
 ## 2026-11-06
 
+### 红警 3 · 零碎对版 8 项与第八节替身转正（E274 SMALL_PARITY_8，施工次序 10；R52TA-16 / R52A-14..-15 / R52A-35 / R52B-33 / R52B-26 / R52A-38..-39 / R52B-8 / R52C-32）：停机坪装弹只看 RTB 武器、击倒叫醒 AI 并释放终点认领、无物理光束走 RA3Mover、无人机随父死 7 帧检查、武器槽按 ID 排序、挤压四处例外修正、AI 作弊倍数取首条、抛飞保留存令 8 状态补齐
+
+- 做了什么（规则 4，七个新开关 + 沿用 `GGC_RA3_SQUEEZE_STEP_TEST_OLD`，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_RELOAD_1014_RTB_OLD`：`JetOrHeliReloadAmmoState`（`JetAIUpdate.cpp`）仅统计并补满 `AutoReloadsClip == RETURN_TO_BASE_TO_RELOAD` 武器，时长按 `t0 = (ceil(min*15) + ceil(max*15) + 1) >> 1` 及无符号整除 `(t0 * needed) / clipSize` 计算（`713020 / 7ECBA0`，E2 + E3）。
+  2. `GGC_RA3_KNOCK_AI_WAKE_OLD`：`ShockEffect` 击倒时调用 `ai->ra3KnockWake()`（`wakeUpNow()`，`6EF560`），`AIUpdateInterface::update()` 在抛飞与击倒冻结期保持 `UPDATE_SLEEP_NONE`、即使处于空闲态也调 `removeGoal`（`69D5F0`）释放终点认领，并对 `ATTACK_POSITION` 把目标点传入 `RA3FireRound::heldRequest`（`778D00 / 7A9870`，E2）。
+  3. `GGC_RA3_NOPHYS_MOVER_OLD`：无 `PhysicsBehavior` 的 HOVER 运动器（磁暴卫星光束 `MagneticSatelliteEffectLvl1..3`）接入 `RA3Mover`（`TurnTime 0.5 s` = 每帧最多 45°、`Speed 70` = 4.67/帧），在 `Locomotor::locoUpdate_ra3Mover` 中直接写回 `takePose` 变换矩阵与 `BehaviorZ` 高度，`RA3AIPowers::velocityOf` 读取移动器当帧速度（`777DC0 / 79CFA0 / 7DCFD0`，E2）。
+  4. `GGC_RA3_DRONE_DIE_INTERVAL_OLD`：`RA3DieOnProducerDeath` 检查生产者的睡眠周期由 `3` 帧改为 `7` 帧（`0.5 s -> trunc(7.5) = 7`，`7AA5F0`，E2）。
+  5. `GGC_RA3_SLOT_ID_ORDER_OLD`：`SageObjectImport.cpp` 的 `ra3ReloadEntryLines` 与 `ra3EmitNativeWeaponSlots` 对红警 3 武器槽按 `Hardpoint -> Turret -> HierarchicalTurret -> Contained` 初始顺序收集并按升序 `ID` 稳定排序（双刃直升机 1 号火箭槽排在 2 号机炮炮塔槽之前；不动 `slotsFor` 故规则 3 冻结回放 0 影响，`R52-53`，E2）。
+  6. `GGC_RA3_SQUEEZE_STEP_TEST_OLD`（沿用）：`ra3SqueezeStepFits`（`AIPathfind.cpp`）对齐 `690C20` 四处细节（认领者是 `HORDE` 且自身不是、所在容器仅豁免位置认领、同组仅豁免终点认领、穿敌方载具仅限起义时刻数据，E2）。
+  7. `GGC_RA3_AI_CHEAT_FIRST_OLD`：`RA3AIData.cpp` 的 `ResourceMultiplierCheat` 命中首个匹配难度即停（`886010`，战役协作电脑继承的父表排前生效，E2；顺带更正 E259-D6 遭遇战残酷电脑双倍收入注释）。
+  8. `GGC_RA3_THROWN_KEEP_OLD`：`AIUpdateInterface::ra3OnThrown()` 补齐 `vt+0x38` 为真的全部 8 类状态保留存令（`PANIC`、`WANDER`、`FOLLOW_WAYPOINT_PATH*`、`FOLLOW_PATH_AS_TEAM`、`ATTACKFOLLOW_WAYPOINT_PATH*`、`ATTACK_AREA` 及仅限 `mode == 0` 的 `ATTACK_MOVE_TO`，不含 `UnitAI/JetAI` 的 33 号状态，`771420 -> 6D9380`，E2）。
+  9. 第八节替身注释转正：`BIRTH_RELOAD_ALL`、`DELAY_THROWGATE` 容器半、`MOVER_IMMOBILE`、`E257-D2`、`SLAUGHTER_FROZEN` 光标、`REPLACE_NOROOM_PACK`、`SUCK_DESTROY`、`PP_CURVE_HAND_REACH`、`CANCEL_ABILITY_CMD`。
+- 库期望：`ai_magsat_steer` 44 行（光束 `t=975` 起步首帧转 45° 受 `79CFA0 slowForTurn` 减速只迈 `0.16`，`t=976` 起 `> 1`）按 `GGC_RA3_NOPHYS_MOVER_OLD` 拆行代批（已记入 `代批期望清单.md`）。
+- 验证：新增 `tools/ra3/scenarios/parity_e274.txt`（`d` 9/9，`o` 8/8，`DIFFBIND` `072B9936 == 072B9936`），关联库场景 `ai_magsat_steer`（27/27）、`air3_reload`（44/44）、`powers3`（37/37）、`slaves`（36/36）、`tossed`（5/5）、`knock_nodisable`（16/16）在 `d` / `o` 双模式下全绿且 `0 [SNIPPET_FALLBACK]`。
+
 ### 红警 3 · 画面和界面 10 项（E273 VISUALS_10，施工次序 9；0-CRC 纯显示对版；R52C-1 / -2 / -3 / -5 / -6 / -7 / -15 / -19 / -20 / -21 / -22 / -24 / -25）：建造范围与防御塔射程外轮廓圈、黑洞装甲按半径缩放 TORUS01、治疗图标来回播、血条锚点读 HealthBoxHeightOffset、EMP/低电只停带标志动画、技能进行中整块盖住且停表隐藏时钟、悬停敌军描边、选中闪光线性乘包络、协议点增加时才闪商店按钮、放楼虚影常置 BUILD_PLACEMENT_CURSOR 与着色器
 
 - 做了什么（规则 4，十个纯客户端/界面开关，逻辑 CRC 全 0 差，不设 = 新做法，设 1 = 原样）：

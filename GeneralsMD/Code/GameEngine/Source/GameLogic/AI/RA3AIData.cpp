@@ -995,10 +995,18 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 		}
 		p->openings.push_back(op);
 	}
-	// (lists the personality inherits come first: the last one for the difficulty is its own)
+	// (E274 12-18, AI_CHEAT_FIRST: R52B-8 = R52-28, 886010 / 49BDAE, E2 + compiled streams: inherited entries come first
+	// and 886010 returns the FIRST entry matching the difficulty, so skirmish personalities inherit CoopBasePersonality's
+	// Brutal 200% income -- already active -- and 53 campaign coop personalities keep Easy 100% / Brutal 200%. =1: last entry)
+	const char *cheatFirstOld = GGC_LOGIC_ENV("GGC_RA3_AI_CHEAT_FIRST_OLD");
+	const Bool cheatFirst = Pathfinder::ra3Rules4Game() && !(cheatFirstOld != nullptr && cheatFirstOld[0] == '1');
 	for (const Sage::XmlView &e : v.list("ResourceMultiplierCheat"))
 		if (e.flag("Difficulty", difficulty))
+		{
 			p->resourceMultiplier = e.real("Percentage", 1.0f);
+			if (cheatFirst)
+				break;
+		}
 	for (const Sage::XmlView &e : v.list("UnitCap"))
 		if (e.flag("Difficulty", difficulty))
 			p->unitCap = e.integer("Cap", -1);

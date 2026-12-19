@@ -1840,23 +1840,48 @@ public:
 		jetAI->friend_setUseSpecialReturnLoco(false);
 
 		m_reloadTime = 0;
+		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
+		const Bool rtb1014 = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
 		for (Int i = 0; i < WEAPONSLOT_COUNT;	++i)
 		{
 			const Weapon* w = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
 			if (w == nullptr)
 				continue;
+			// (rules 4, E274 12-18, RELOAD_1014_RTB: R52TA-16 = R52-09, 713020 / 7ECBA0, E2 + t52a 1006 3460->3610 E3) only
+			// RETURN_TO_BASE weapons count toward 1014's duration, with t0 = (ceil(min*15) + ceil(max*15) + 1) >> 1 and
+			// unsigned integer division (t0 * (clip - rounds)) / clip. =1: all weapons and signed rt, as before
+			if (rtb1014 && w->getReloadType() != RETURN_TO_BASE_TO_RELOAD)
+				continue;
 
-			// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 713020 reads +0x1C, full while it reloads, R51A-9, E2; t51b: a new plane's 1014 0 frames
-			// long, E3) the clip's rounds (Weapon::ra3ReadsClipRounds); =1: as before. STAND-IN: 713020's RETURN_TO_BASE weapons only and its
-			// rounding not made (R51A-9 / -10)
+			// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 713020 reads +0x1C, full while it reloads, R51A-9, E2; t51b + t52a E3:
+			// BIRTH_RELOAD_ALL confirmed final by R52-09) the clip's rounds (Weapon::ra3ReadsClipRounds); =1: as before
 			Int remaining = Weapon::ra3ReadsClipRounds(jet) ? (Int)w->ra3ClipRounds() : (Int)w->getRemainingAmmo();
 			Int clipSize = w->getClipSize();
-			Int rt = w->getClipReloadTime(jet);
-			if (clipSize > 0)
+			Int rt = 0;
+			if (rtb1014 && w->getTemplate()->hasRA3Times())
 			{
-				// bias by amount empty.
-				Int needed = clipSize - remaining;
-				rt = (rt * needed) / clipSize;
+				const UnsignedInt a = w->getTemplate()->getRA3TimeMin(WeaponTemplate::RA3_TIME_RELOAD);
+				const UnsignedInt b = w->getTemplate()->getRA3TimeMax(WeaponTemplate::RA3_TIME_RELOAD);
+				const UnsignedInt t0 = (a + b + 1u) >> 1;
+				if (clipSize > 0)
+				{
+					const UnsignedInt needed = remaining < clipSize ? (UnsignedInt)(clipSize - remaining) : 0u;
+					rt = (Int)((t0 * needed) / (UnsignedInt)clipSize);
+				}
+				else
+				{
+					rt = (Int)t0;
+				}
+			}
+			else
+			{
+				rt = w->getClipReloadTime(jet);
+				if (clipSize > 0)
+				{
+					// bias by amount empty.
+					Int needed = clipSize - remaining;
+					rt = (rt * needed) / clipSize;
+				}
 			}
 			if (rt > m_reloadTime)
 				m_reloadTime = rt;
@@ -1884,11 +1909,15 @@ public:
 		UnsignedInt doneFrame = m_reloadDoneFrame;
 		if (ra3FreezeStopsReload(jet))
 			doneFrame += RA3SecondaryDamageTracker::frozenFrames(jet) - m_ra3FrozenAtEnter;
+		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
+		const Bool rtb1014 = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
 		Bool allDone = true;
 		for (Int i = 0; i < WEAPONSLOT_COUNT;	++i)
 		{
 			Weapon* w = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
 			if (w == nullptr)
+				continue;
+			if (rtb1014 && w->getReloadType() != RETURN_TO_BASE_TO_RELOAD)
 				continue;
 
 			if (now >= doneFrame)

@@ -1864,9 +1864,9 @@ static const Int RA3_RESIST_KNOCKBACK = 10;
 /// only while +0x471 bit 0 (counted dead) is not set, then calls 778D00 when it still is not set or the record's push (+0x58) is above 0
 /// (78E3A1-78E3D6, BE8B30 = 0.0), E2; 778D00 asks the push, +0x5C and the physics, the heavy branch (7175A0) and RESIST_KNOCKBACK, no
 /// container, air nor dead gate, E1) under DELAY_RECORD, GGC_RA3_DELAY_THROWGATE_OLD not 1: a recorded throw at its frame throws one dead
-/// (the record's own damage too) as any other (ShockEffect::ra3ThrowRecorded); without physics none, as before. STAND-IN: one inside a
-/// container still not (778D00 asks no container, E1; but what its 771420 does with a rider is E0, and ours refuses to launch one:
-/// PhysicsBehavior::ra3LaunchWithVelocity)
+/// (the record's own damage too) as any other (ShockEffect::ra3ThrowRecorded); without physics none, as before. (E274 12-18, R52-45 =
+/// R52A-40, 771430-7714A0, E2: 771420 does not throw riders of a non-HORDE outermost container either -- promoted final, Red Alert 3 has no
+/// HORDE)
 static Bool ra3DelayThrowGateOn()
 {
 	if (!WeaponEffect::ra3DelayRecordOn())
@@ -2300,6 +2300,8 @@ public:
 			// (R5.7) it lies there until it gets up for StandTime (STUNNED, then STUNNED_STANDING_UP)
 			victim->setRA3StandUpFrame(until > m_standTime ? until - m_standTime : until);
 			victim->setRA3KnockdownUntil(until);
+			if (AIUpdateInterface *ai = victim->getAI())
+				ai->ra3KnockWake();	// (E274 12-18, KNOCK_AI_WAKE: R52A-14 = R52-06, 778D00 -> 6EF560, E2)
 			if (getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1')	// (E226 12-11: prints only)
 				fprintf(stderr, "[ra3knock] frame %u %s %u: knocked down: in the air %u, standing up from %u, up at %u%s\n",
 					TheGameLogic->getFrame(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(), flight,

@@ -7164,11 +7164,10 @@ void ra3MinerCapacityLine(std::string &out, const TokenObject &miner)
 
 /// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4), r49_result_C 2 (4); 78B830 puts
 /// each entry of a slot's data (+0x14, 72 bytes each) into one of 6 tables by its Ordering, a weapon template once a table, and 79A980
-/// goes slot by slot, table by table, E1 + E2) a Red Alert 3 or Uprising toggle's RA3ReloadEntry lines: every weapon of the object's
-/// WeaponSetUpdate slots, whatever status or upgrade it needs, in that order (the engine's weapon names; each defined by the weapon set's
-/// import). STAND-IN: the slots' order across their kinds (turrets, hardpoints, hierarchical turrets: the importer's own; the original's
-/// +0x37C list E0; the data's toggle units have one slot). Read only under rules 4 (RA3ToggleAbilityUpdate). Appended to out. Not inlined
-/// (Importer::object's frame)
+/// goes slot by slot, table by table, E1 + E2; E274 12-18, SLOT_ID_ORDER: R52B-26 = R52-53, 79A2D0 / 6DF2F0, E2: slots are pushed in order
+/// Hardpoint -> Turret -> HierarchicalTurret -> Contained and then stable-sorted by ascending slot ID; =1: Turret -> Hardpoint ->
+/// HierarchicalTurret without ID sort, as before) a Red Alert 3 or Uprising toggle's RA3ReloadEntry lines. Read only under rules 4
+/// (RA3ToggleAbilityUpdate). Appended to out. Not inlined (Importer::object's frame)
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
@@ -7176,31 +7175,47 @@ static void ra3ReloadEntryLines(std::string &out, const TokenObject &t, const Im
 {
 	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
 		return;
+	const bool slotIdOrder = currentGame() == Game::RedAlert3 &&
+		!(GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD")[0] == '1');
 	for (const TokenObject &m : t.list("Behaviors"))
 	{
 		if (!m.isType("WeaponSetUpdate"))
 			continue;
-		for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
-			for (const TokenObject &slot : m.list(slotKind))
-				for (int ordering = 0; ordering < 6; ++ordering)
+		std::vector<TokenObject> slots;
+		if (slotIdOrder)
+		{
+			for (const char *slotKind : {"WeaponSlotHardpoint", "WeaponSlotTurret", "WeaponSlotHierarchicalTurret", "WeaponSlotContained"})
+				for (const TokenObject &slot : m.list(slotKind))
+					slots.push_back(slot);
+			std::stable_sort(slots.begin(), slots.end(),
+				[](const TokenObject &a, const TokenObject &b) { return a.getU32("ID") < b.getU32("ID"); });
+		}
+		else
+		{
+			for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+				for (const TokenObject &slot : m.list(slotKind))
+					slots.push_back(slot);
+		}
+		for (const TokenObject &slot : slots)
+			for (int ordering = 0; ordering < 6; ++ordering)
+			{
+				std::vector<std::string> table;
+				for (const TokenObject &w : slot.list("Weapon"))
 				{
-					std::vector<std::string> table;
-					for (const TokenObject &w : slot.list("Weapon"))
-					{
-						if (w.getInt("Ordering") != ordering)
-							continue;
-						const Asset *wt = w.getRef("Template");
-						if (!wt && w.getU32("Template") && opt.find)
-							wt = opt.find("WeaponTemplate", w.getU32("Template"));
-						if (!wt)
-							continue;
-						const std::string name = opt.prefix + wt->instanceName();
-						if (std::find(table.begin(), table.end(), name) == table.end())
-							table.push_back(name);
-					}
-					for (const std::string &name : table)
-						out += "    RA3ReloadEntry = " + name + "\n";
+					if (w.getInt("Ordering") != ordering)
+						continue;
+					const Asset *wt = w.getRef("Template");
+					if (!wt && w.getU32("Template") && opt.find)
+						wt = opt.find("WeaponTemplate", w.getU32("Template"));
+					if (!wt)
+						continue;
+					const std::string name = opt.prefix + wt->instanceName();
+					if (std::find(table.begin(), table.end(), name) == table.end())
+						table.push_back(name);
 				}
+				for (const std::string &name : table)
+					out += "    RA3ReloadEntry = " + name + "\n";
+			}
 	}
 }
 
@@ -20421,14 +20436,32 @@ void Importer::ra3EmitNativeWeaponSlots(std::string &outLines, std::string &ra3T
 	const bool checkCombined = structuredGame(currentGame());
 	int slotOrdinal = 0;
 	int firstTurretId = -1;
+	const bool slotIdOrder = currentGame() == Game::RedAlert3 &&
+		!(GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD")[0] == '1');
 	for (const TokenObject &m : weaponSetUpdates)
 	{
-		for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+		struct NativeSlotItem { TokenObject slot; bool isTurret; uint32_t id; };
+		std::vector<NativeSlotItem> orderedSlots;
+		if (slotIdOrder)
 		{
-			for (const TokenObject &slot : m.list(slotKind))
+			for (const char *slotKind : {"WeaponSlotHardpoint", "WeaponSlotTurret", "WeaponSlotHierarchicalTurret", "WeaponSlotContained"})
+				for (const TokenObject &slot : m.list(slotKind))
+					orderedSlots.push_back({slot, strcmp(slotKind, "WeaponSlotHardpoint") != 0 && strcmp(slotKind, "WeaponSlotContained") != 0, slot.getU32("ID")});
+			std::stable_sort(orderedSlots.begin(), orderedSlots.end(),
+				[](const NativeSlotItem &a, const NativeSlotItem &b) { return a.id < b.id; });
+		}
+		else
+		{
+			for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHardpoint", "WeaponSlotHierarchicalTurret"})
+				for (const TokenObject &slot : m.list(slotKind))
+					orderedSlots.push_back({slot, strcmp(slotKind, "WeaponSlotHardpoint") != 0, slot.getU32("ID")});
+		}
+		for (const NativeSlotItem &nsi : orderedSlots)
+		{
 			{
-				const bool isTurret = strcmp(slotKind, "WeaponSlotHardpoint") != 0;
-				const uint32_t slotId = slot.getU32("ID");
+				const TokenObject &slot = nsi.slot;
+				const bool isTurret = nsi.isTurret;
+				const uint32_t slotId = nsi.id;
 				const bool interleaved = slot.getBool("AllowInterleavedFiring");
 				const int criteria = slot.getInt("WeaponChoiceCriteria");
 				std::vector<std::string> entryLines;

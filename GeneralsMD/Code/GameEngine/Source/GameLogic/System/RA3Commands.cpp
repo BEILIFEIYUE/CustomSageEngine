@@ -60,8 +60,9 @@ Int g_sender = -1;   // (test9) setSender: the player index messages are posted 
 /// packing up called off first (727AC0 -> 6F6040: RA3SpecialAbilityUpdate::ra3CancelForFreeze and RA3ToggleAbilityUpdate::
 /// ra3FlowCancelForFreeze, the cold's and the throw's own call off), before the gate (a press the gate refuses has called off all the same:
 /// the original's quirk). Not with 77 / 93 on (ours keeps the order: ra3KeepPowerOrder). The multi-place command (562 with the player's
-/// group, a7 = 0, 80520A) too. STAND-INs: AI+1094 not looked at (E0); the abilities before the toggles, not in the module order; an order
-/// kept and given later calls off nothing (81D5E0's record tried again: E0). GGC_RA3_CANCEL_ABILITY_CMD_OLD=1: none, as before
+/// group, a7 = 0, 80520A) too. (E274 12-18, R52-17 / R52-72, E2 + E1: AI+1094 is PREVENT_PLAYER_COMMANDS, unused on skirmish abilities;
+/// 81D5E0 retries queued records without calling 727AC0 until good -- E256-D3 / D13 promoted final; abilities run before toggles).
+/// GGC_RA3_CANCEL_ABILITY_CMD_OLD=1: none, as before
 void ra3CancelForPress(Object *o)
 {
 	if (o == nullptr || !RA3SpecialAbilityUpdate::ra3CancelCmdOn())

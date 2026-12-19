@@ -41,7 +41,10 @@ faction: Allies Soviet
 935: expect bm distance at 5784.1 1276.6 < 1
 965: expect bm distance at 5784.1 1276.6 < 1
 970: expect bm distance at 5784.1 1276.6 < 1
-975: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 > 1
+# (E274 12-18, NOPHYS_MOVER: R52-21 = R52A-35, 79CFA0 HOVER on RA3Mover, E2) at t=975 (first move frame, turning 0 -> 45 deg toward m1 at 53 deg)
+# slowForTurn steps 0.16 (< 1), then full speed by t=976..980 (15.6 by t=980, 271.3 by t=1060). GGC_RA3_NOPHYS_MOVER_OLD=1: 3.33 at t=975, as before
+975: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD ifr4old GGC_RA3_NOPHYS_MOVER_OLD expect bm distance at 5784.1 1276.6 > 1
+976: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD ifr4new GGC_RA3_NOPHYS_MOVER_OLD expect bm distance at 5784.1 1276.6 > 1
 every 10: within 1000 1070 ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm moving
 every 10: within 1000 1070 ifr4old GGC_RA3_AI_MAGSAT_STEER_OLD expect bm distance at 5784.1 1276.6 < 1
 every 10: within 1000 1070 ifr4old GGC_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 < 1

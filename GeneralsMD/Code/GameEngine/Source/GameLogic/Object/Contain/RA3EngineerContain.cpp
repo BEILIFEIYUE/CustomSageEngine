@@ -579,7 +579,8 @@ Bool RA3SlaughterContain::isValidContainerFor( const Object *obj, Bool checkCapa
 		// OpenCNC (rules 4, E241 12-13, group 2 no. 15 SLAUGHTER_FROZEN: R50-61, 750090 E2 + t50a c-c E3) disabled by any type (the full freeze,
 		// EMP, low power ...): not for a vehicle, so no enter order and one on its way gives up. (E260 12-14, the 51st round's: R51-21 =
 		// R51B-77, 6E7F90 (the container's vt+0x94, asked by the enter state 716480, the collision 751460 and the take 750090) refuses a crane
-		// with any disabled bit (6E7FAB-6E7FB4), E2, t51a c-c E3: the order side made final, E241-D1; the cursor's test still E0).
+		// with any disabled bit (6E7FAB-6E7FB4), E2, t51a c-c E3: the order side made final, E241-D1; E274 12-18, R52-66, E2: cursor asks
+		// the same vt+0x94 isValidContainerFor -- promoted final).
 		// GGC_RA3_SLAUGHTER_FROZEN_OLD=1: as before
 		if (slaughterFrozenOn() && us->isDisabled())
 			return FALSE;

@@ -1406,6 +1406,14 @@ void Locomotor::locoUpdate_moveTowardsAngle(Object* obj, Real goalAngle)
 	PhysicsBehavior *physics = obj->getPhysics();
 	if (physics == nullptr)
 	{
+		if (ra3NoPhysicsMoverOn())
+		{
+			Coord3D desiredPos = *obj->getPosition();
+			desiredPos.x += Cos(goalAngle) * 1000.0f;
+			desiredPos.y += Sin(goalAngle) * 1000.0f;
+			rotateTowardsPosition(obj, desiredPos);
+			return;
+		}
 		DEBUG_CRASH(("you can only apply Locomotors to objects with Physics"));
 		return;
 	}
@@ -1523,6 +1531,8 @@ void Locomotor::setPhysicsOptions(Object* obj)
 	PhysicsBehavior *physics = obj->getPhysics();
 	if (physics == nullptr)
 	{
+		if (ra3NoPhysicsMoveOn())
+			return;
 		DEBUG_CRASH(("you can only apply Locomotors to objects with Physics"));
 		return;
 	}
@@ -1869,6 +1879,12 @@ Bool Locomotor::ra3NoPhysicsMoveOn()
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+Bool Locomotor::ra3NoPhysicsMoverOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOPHYS_MOVER_OLD");
+	return ra3NoPhysicsMoveOn() && !(old != nullptr && old[0] == '1');
+}
+
 /** (E257, NOPHYS_LOCO) STAND-IN for the original's physics part of such an object (E0): a straight step on the plane toward the path's point,
 	the speed asked (its top speed at most: locoUpdate_moveTowardsPosition's clamp; the data's AccelerationSeconds / BrakingSeconds 0: no
 	ramp), no farther than the point; it faces its way (TurnTimeSeconds not used: the beam's draw does not turn, NoRotate); its height its
@@ -1928,47 +1944,55 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 	setFlag(MAINTAIN_POS_IS_VALID, false);
 	ra3HoldLeave();	// OpenCNC (rules 4, T22A-4: its next path, 7D7BA0 -> 75BEF0) out of its hold table
 	PhysicsBehavior *physics = obj->getPhysics();
-	if (physics == nullptr || mover == nullptr)
+	const Bool noPhysMover = physics == nullptr && ra3NoPhysicsMoverOn();
+	if ((physics == nullptr && !noPhysMover) || mover == nullptr)
 		return;
-	if (physics->getIsStunned())
+	if (physics != nullptr && physics->getIsStunned())
 		return;
 
 	// as locoUpdate_moveTowardsPosition: high enough over its surface to stay up 3 frames, it gets no motive (on the sea:
-	// over the water; RA3StandsOnWater: from the water's surface, SURFACEREL)
+	// over the water; RA3StandsOnWater: from the water's surface, SURFACEREL). (E274 NOPHYS_MOVER, R52-21: a no-physics
+	// object has no gravity curve and is never airborne)
 	Bool treatAsAirborne = false;
 	const Coord3D pos = *obj->getPosition();
-	Real heightAboveSurface = pos.z - TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer());
-	Real seaZ;
-	RA3Mover::countShared(RA3Mover::SHARED_SEA_LEVEL);
-	if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
-		heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn(obj) ? m_ra3SpeedHeightOffset : 0.0f));
-	else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater(obj) && obj->getLayer() == LAYER_GROUND)
+	if (!noPhysMover)
 	{
-		RA3Mover::countShared(RA3Mover::SHARED_SURFACE_REL);
-		const Bool surfaceRelOld = GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD")[0] == '1';
-		Real waterZ, floorZ;
-		if (!surfaceRelOld && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &floorZ))
-			heightAboveSurface = pos.z - waterZ;
+		Real heightAboveSurface = pos.z - TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer());
+		Real seaZ;
+		RA3Mover::countShared(RA3Mover::SHARED_SEA_LEVEL);
+		if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
+			heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn(obj) ? m_ra3SpeedHeightOffset : 0.0f));
+		else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater(obj) && obj->getLayer() == LAYER_GROUND)
+		{
+			RA3Mover::countShared(RA3Mover::SHARED_SURFACE_REL);
+			const Bool surfaceRelOld = GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SURFACEREL_OLD")[0] == '1';
+			Real waterZ, floorZ;
+			if (!surfaceRelOld && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ, &floorZ))
+				heightAboveSurface = pos.z - waterZ;
+		}
+		if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
+			heightAboveSurface -= obj->getCarrierDeckHeight();
+		if (heightAboveSurface > -(3*3)*TheGlobalData->m_gravity)
+			treatAsAirborne = true;
 	}
-	if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
-		heightAboveSurface -= obj->getCarrierDeckHeight();
-	if (heightAboveSurface > -(3*3)*TheGlobalData->m_gravity)
-		treatAsAirborne = true;
 
 	// driven by a locomotor (not pushed about)
 	Coord3D nullAccel;
 	nullAccel.zero();
-	physics->applyMotiveForce(&nullAccel);
+	if (physics != nullptr)
+		physics->applyMotiveForce(&nullAccel);
 	// (6FAD50's TURN_LEFT / TURN_RIGHT: the engine's turning flag of the frame before)
-	const Bool turning = physics->getTurning() != TURN_NONE;
-	physics->setTurning(TURN_NONE);
+	const Bool turning = physics != nullptr ? (physics->getTurning() != TURN_NONE) : (mover->getLoco().turnDir != 0);
+	if (physics != nullptr)
+		physics->setTurning(TURN_NONE);
 
 	Coord3D goalPos = pos;
 	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
 	{
 		// the step's values: the template's own (RA3*), the run-time caps (Loc36: the speed override, in
 		// getMaxSpeedForCondition; Loc40 / Loc44: the acceleration and braking overrides), a Red Alert 3 frame's units
-		const BodyDamageType bdt = obj->getBodyModule()->getDamageState();
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const BodyDamageType bdt = body ? body->getDamageState() : BODY_PRISTINE;
 		const Bool damaged = !IS_CONDITION_BETTER( bdt, TheGlobalData->m_movementPenaltyDamageState );
 		const AIUpdateInterface *ai = obj->getAI();
 		RA3MoverLoco &loco = mover->getLoco();
@@ -2006,9 +2030,40 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 			p.brakeBeforeReorienting = m_template->m_ra3BrakeBeforeReorienting != FALSE;
 		}
 		mover->step(obj, p, desiredSpeed, extraDistance, blocked, turning);
-		physics->ra3WakeForMoverPose();
 		goalPos = mover->getGoal();
-		physics->setTurning(loco.turnDir > 0 ? TURN_POSITIVE : (loco.turnDir < 0 ? TURN_NEGATIVE : TURN_NONE));
+		if (physics != nullptr)
+		{
+			physics->ra3WakeForMoverPose();
+			physics->setTurning(loco.turnDir > 0 ? TURN_POSITIVE : (loco.turnDir < 0 ? TURN_NEGATIVE : TURN_NONE));
+		}
+		else
+		{
+			// OpenCNC (rules 4, E274 12-18, NOPHYS_MOVER: R52-21 = R52A-35, 7DCFD0 writes pose directly via 7E3D00 / 7ADF20, E2)
+			Coord3D pose;
+			Real ax = 1.0f, ay = 0.0f;
+			if (mover->takePose(TheGameLogic->getFrame(), &pose, &ax, &ay))
+			{
+				Real z = pose.z;
+				switch (m_template->m_behaviorZ)
+				{
+					case Z_SURFACE_RELATIVE_HEIGHT:
+					case Z_FIXED_SURFACE_RELATIVE_HEIGHT:
+						z = getSurfaceHtAtPt(pose.x, pose.y) + m_template->m_preferredHeight;
+						break;
+					case Z_ABSOLUTE_HEIGHT:
+					case Z_FIXED_ABSOLUTE_HEIGHT:
+						z = m_template->m_preferredHeight;
+						break;
+					default:
+						break;
+				}
+				Matrix3D mtx;
+				mtx.Set(ax, -ay, 0.0f, pose.x,
+				        ay, ax, 0.0f, pose.y,
+				        0.0f, 0.0f, 1.0f, z);
+				obj->setTransformMatrix(&mtx);
+			}
+		}
 
 		// OVER_WATER, as locoUpdate_moveTowardsPosition (R5.12, R10.14)
 		// OpenCNC (rules 4, MC-1 L3) the original's 744000 (ra3OverWater744), the ship and hover locomotors too (on this mover
@@ -2037,8 +2092,11 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 	}
 
 	// the height: the sea's level, SUBMERGED / SURFACED, the lift (as the old mover: it must run every frame)
-	RA3Mover::countShared(RA3Mover::SHARED_BEHAVIOR_Z);
-	handleBehaviorZ(obj, physics, goalPos);
+	if (physics != nullptr)
+	{
+		RA3Mover::countShared(RA3Mover::SHARED_BEHAVIOR_Z);
+		handleBehaviorZ(obj, physics, goalPos);
+	}
 	// (777DC0 brakes by its speed: not Zero Hour's BRAKING, which moves the object straight to its goal)
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_BRAKING ) );
 }
@@ -3774,6 +3832,15 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 	PhysicsBehavior *physics = obj->getPhysics();
 	if (physics == nullptr)
 	{
+		if (ra3NoPhysicsMoverOn())
+		{
+			if (AIUpdateInterface *ai = obj->getAI())
+				if (RA3Mover *mover = ai->getRA3Mover())
+					mover->ra3HoverStop();
+			return TRUE;
+		}
+		if (ra3NoPhysicsMoveOn())
+			return TRUE;
 		DEBUG_CRASH(("you can only apply Locomotors to objects with Physics"));
 		return TRUE;
 	}

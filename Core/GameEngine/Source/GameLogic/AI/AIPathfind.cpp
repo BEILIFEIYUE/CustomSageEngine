@@ -11793,25 +11793,27 @@ Bool Pathfinder::ra3LineQuery( const Object *obj, const Coord3D &from, const Coo
 	return TRUE;
 }
 
-/** OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST: R51-15 = R51B-49 / -50; 740A10 740AB2-740AD9 E2, 690C20 E1 (gp27.c,
-	r24 C 24.4.2), 6A7380 / 68B140's block +36 = 0, +37 = 1, +38 = 0 -> 0x3E E1 + E2) the magnetic singularity's "may it step there" (740A10's
-	first half: both true -> 1; its second half's loop returns 0 on both ways out, never "yes": not done). 690C20 at to: the footprint
-	(6882A0's count, ra3FootprintN, on Red Alert 3's 20-unit cells, ra3Box; our four cells each) each cell on the grid, not 5 / 6
-	(impassable), not a structure's (4: 690C20's a3 is 0, no obstacle let through), and no one else's claim on it, the position claim (+24's
-	chain) nor the goal claim (+12's): not counted its own, the one it rides in (Object_resolveId1004), a HORDE's (+204 0x400; STAND-IN
-	whose: its own taken), an infantryman to a PATH_THROUGH_INFANTRY one (+204 0x8000000, +192 0x400), its group's (6DD310). Then the line
-	query from its place to to with 0x3E (ra3LineQuery: a standing friend, a friend of a priority not below, an enemy or a neutral it cannot
+/** OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST: R51-15 = R51B-49 / -50; 740A10 740AB2-740AD9 E2, 690C20 E2
+	(E274 12-18, R52-22 = R52A-38 / -39: 690E0B-690ECA), 6A7380 / 68B140's block +36 = 0, +37 = 1, +38 = 0 -> 0x3E E1 + E2) the magnetic
+	singularity's "may it step there" (740A10's first half: both true -> 1; its second half's loop returns 0 on both ways out, never "yes":
+	not done). 690C20 at to: the footprint (6882A0's count, ra3FootprintN, on Red Alert 3's 20-unit cells, ra3Box; our four cells each) each
+	cell on the grid, not 5 / 6 (impassable), not a structure's (4: 690C20's a3 is 0, no obstacle let through), and no one else's claim on
+	it, the position claim (+24's chain) nor the goal claim (+12's): not counted its own, the one it rides in on the position claim only
+	(Object_resolveId1004, not on +12), a HORDE claimant when obj itself is not HORDE (+204 0x400), an infantryman to a
+	PATH_THROUGH_INFANTRY one (+204 0x8000000, +192 0x400), its group's on the goal claim only (6DD310, not on +24). Then the line query
+	from its place to to with 0x3E (ra3LineQuery: a standing friend, a friend of a priority not below, an enemy or a neutral it cannot
 	crush and not its target, the ground, the layer; moving units not looked at). An EMPed victim stands: the pulled ones keep apart.
 	STAND-IN: the claims are ours (our 10-unit cells, one claimant each; the original's chains hold all); the cell bit 0x40000 for a human
 	player (6DD470) not mapped. Shares the footprint (ra3FootprintN / ra3Box) and the unit rule (ra3CellUnitRule) with the line query and
-	69FCF0's readings (R51-24, E244-D6 still open: ra3GoalFits on our cells) */
+	69FCF0's readings (R51-24, R52-69: 6D9430 is in the air, not moving) */
 Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 {
 	const ObjectID me = obj->getID();
 	const Object *rideIn = obj->getContainedBy();
 	const ThingTemplate *mt = obj->getTemplate();
 	const Bool horde = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
-	const Bool rauPtevOn = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+	const Bool rauPtevOn = Sage::isUprisingData() &&
+		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 		!(GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD")[0] == '1');
 	const Bool throughInfantry = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
 	const Bool throughEnemyVehicles = rauPtevOn && mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES );
@@ -11831,7 +11833,7 @@ Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 					const PathfindCell::CellType type = cell->getType();
 					if (type == PathfindCell::CELL_OBSTACLE || type == PathfindCell::CELL_BRIDGE_IMPASSABLE || type == PathfindCell::CELL_IMPASSABLE)
 						return FALSE;
-					if (cell->getFlags() == PathfindCell::NO_UNITS || horde)
+					if (cell->getFlags() == PathfindCell::NO_UNITS)
 						continue;
 					const ObjectID claims[2] = { cell->getPosUnit(), cell->getGoalUnit() };
 					for (Int k = 0; k < 2; ++k)
@@ -11839,13 +11841,17 @@ Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 						if (claims[k] == INVALID_ID || claims[k] == me)
 							continue;
 						Object *u = TheGameLogic->findObjectByID( claims[k] );
-						if (u == nullptr || u == rideIn)
+						if (u == nullptr)
+							continue;
+						if (k == 0 && u == rideIn)
+							continue;
+						if (!horde && u->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE ))
 							continue;
 						if (throughInfantry && u->isKindOf( KINDOF_INFANTRY ))
 							continue;
 						if (throughEnemyVehicles && u->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( u ) == ENEMIES)
 							continue;
-						if (myGroup != nullptr && u->getGroup() == myGroup)
+						if (k == 1 && myGroup != nullptr && u->getGroup() == myGroup)
 							continue;
 						return FALSE;
 					}
