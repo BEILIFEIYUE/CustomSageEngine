@@ -1456,8 +1456,13 @@ UnsignedInt WeaponSet::ra3ParkedEnterPending() const
 	UnsignedInt soonest = 0;
 	if (Weapon::ra3ParkedStepOn())
 		for (const Weapon *w : m_ra3Cache)
+		{
 			if (w->ra3EnterDueFrame() != 0 && (soonest == 0 || w->ra3EnterDueFrame() < soonest))
 				soonest = w->ra3EnterDueFrame();
+			const UnsignedInt readyDue = w->ra3ParkedReadyDueFrame();
+			if (readyDue != 0 && (soonest == 0 || readyDue < soonest))
+				soonest = readyDue;
+		}
 	return soonest;
 }
 

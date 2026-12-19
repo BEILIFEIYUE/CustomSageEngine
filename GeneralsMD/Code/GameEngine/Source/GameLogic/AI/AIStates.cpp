@@ -3748,6 +3748,11 @@ StateReturnType AIFollowPathState::update()
 		if (status == STATE_FAILURE && m_retryCount>0) {
 			// If we failed, & haven't reached retry limit, try again.  jba.
 			m_retryCount--;
+		}	else if (status == STATE_FAILURE && ai && Pathfinder::ra3ExitRallyReachOn() &&
+			static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH) {
+			// OpenCNC (rules 4, Route 1 R1-4 12-19: EXIT_RALLY_REACH; E265-D3 / E265-IDA-3: 8026D0 + 802690, E2)
+			// a failed leg exits 7 immediately with 9999 STATE_FAILURE (onExit clears 93 and ignoreObstacleID), never advancing to leg 2
+			return STATE_FAILURE;
 		}	else {
 			++m_index;
 			// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1: 84's 746B00 at each leg's end, E2 + E3) the

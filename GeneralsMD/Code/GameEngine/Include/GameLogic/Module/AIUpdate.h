@@ -946,6 +946,8 @@ public:
 	/// attack command at it, or the timer due and the look finds it: the PreFire goes on). ra3OrderClearDone: the weapon step is through
 	/// with it. GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1, or not rules 4: nothing noted, 0
 	void ra3NoteOrder( const AICommandParms *parms );
+	/// (Route 1 R1-4, ABILITY_POST_TARGET_EXACT: 787500 cases 0x55..0x57 -> 717480(owner, 0) + 7F56E0) notes a non-AI ability order entering 96
+	void ra3NoteSpecialPowerOrder( Object *assignedGoal, CommandSourceType cmdSource );
 	Int ra3OrderClearedFor( ObjectID aimed, UnsignedInt begun, UnsignedInt *note = nullptr );
 	void ra3OrderClearDone() { m_ra3Oc.clearAt = 0; }
 	/// (E268) the scan gave aimed back for the PreFire begun in frame begun, no command since, and it is still a target the unit can

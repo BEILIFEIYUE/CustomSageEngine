@@ -1,0 +1,517 @@
+# route1_b4_movement_parity: Route 1 Batch R1-4 positive/negative matrix verification
+# Covers all 4 IDA-verified retail RA3 1.12 contracts in Batch R1-4:
+# 1. GGC_RA3_EXIT_RALLY_REACH_OLD (0x7B6A00 + 0x76C880 + 0x73A380 + 0x8026D0)
+# 2. GGC_RA3_ENTER_DISABLED_HARVESTER_OLD (0x7F5850 lines 499-516 + 0x6D9B20 + 0x8022B0)
+# 3. GGC_RA3_AIR_SPREAD_FALLBACK_OLD (0x6114D0 -> 0x693A00 -> 0x6ACF10 -> 0x6B1B40)
+# 4. GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD (0x787500 + 0x830470 + 0x7EED50 + 0x7AD200 + 0x75A460)
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 100000
+0: money 100000 enemy
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+
+0: spawn sw1 me SovietWarFactory at 1100 1720 facing 0
+0: spawn blk1 me SovietPowerPlant at 1620 1720 facing 0
+0: spawn sw2 me SovietWarFactory at 1100 2020 facing 0
+0: spawn p1 me SovietPowerPlantAdvanced at 1100 2320 facing 90
+0: spawn p2 me SovietPowerPlantAdvanced at 1350 2320 facing 90
+0: spawn p3 me SovietPowerPlantAdvanced at 1100 2560 facing 90
+
+0: find ne OreNode at 1662 1456
+0: spawn em1 enemy SovietMiner at 1662 1456 facing 180
+0: spawn con1 me SovietAntiInfantryInfantry at 1540 1456 facing 0
+
+0: spawn af001 me AlliedSupportAircraft at 1961 2761 facing 0
+0: spawn af002 me AlliedSupportAircraft at 1961 2801 facing 0
+0: spawn af003 me AlliedSupportAircraft at 1961 2841 facing 0
+0: spawn af004 me AlliedSupportAircraft at 1961 2881 facing 0
+0: spawn af005 me AlliedSupportAircraft at 1961 2921 facing 0
+0: spawn af006 me AlliedSupportAircraft at 1961 2961 facing 0
+0: spawn af007 me AlliedSupportAircraft at 1961 3001 facing 0
+0: spawn af008 me AlliedSupportAircraft at 1961 3041 facing 0
+0: spawn af009 me AlliedSupportAircraft at 1961 3081 facing 0
+0: spawn af010 me AlliedSupportAircraft at 1961 3121 facing 0
+0: spawn af011 me AlliedSupportAircraft at 1961 3161 facing 0
+0: spawn af012 me AlliedSupportAircraft at 1961 3201 facing 0
+0: spawn af013 me AlliedSupportAircraft at 2001 2761 facing 0
+0: spawn af014 me AlliedSupportAircraft at 2001 2801 facing 0
+0: spawn af015 me AlliedSupportAircraft at 2001 2841 facing 0
+0: spawn af016 me AlliedSupportAircraft at 2001 2881 facing 0
+0: spawn af017 me AlliedSupportAircraft at 2001 2921 facing 0
+0: spawn af018 me AlliedSupportAircraft at 2001 2961 facing 0
+0: spawn af019 me AlliedSupportAircraft at 2001 3001 facing 0
+0: spawn af020 me AlliedSupportAircraft at 2001 3041 facing 0
+0: spawn af021 me AlliedSupportAircraft at 2001 3081 facing 0
+0: spawn af022 me AlliedSupportAircraft at 2001 3121 facing 0
+0: spawn af023 me AlliedSupportAircraft at 2001 3161 facing 0
+0: spawn af024 me AlliedSupportAircraft at 2001 3201 facing 0
+0: spawn af025 me AlliedSupportAircraft at 2041 2761 facing 0
+0: spawn af026 me AlliedSupportAircraft at 2041 2801 facing 0
+0: spawn af027 me AlliedSupportAircraft at 2041 2841 facing 0
+0: spawn af028 me AlliedSupportAircraft at 2041 2881 facing 0
+0: spawn af029 me AlliedSupportAircraft at 2041 2921 facing 0
+0: spawn af030 me AlliedSupportAircraft at 2041 2961 facing 0
+0: spawn af031 me AlliedSupportAircraft at 2041 3001 facing 0
+0: spawn af032 me AlliedSupportAircraft at 2041 3041 facing 0
+0: spawn af033 me AlliedSupportAircraft at 2041 3081 facing 0
+0: spawn af034 me AlliedSupportAircraft at 2041 3121 facing 0
+0: spawn af035 me AlliedSupportAircraft at 2041 3161 facing 0
+0: spawn af036 me AlliedSupportAircraft at 2041 3201 facing 0
+0: spawn af037 me AlliedSupportAircraft at 2081 2761 facing 0
+0: spawn af038 me AlliedSupportAircraft at 2081 2801 facing 0
+0: spawn af039 me AlliedSupportAircraft at 2081 2841 facing 0
+0: spawn af040 me AlliedSupportAircraft at 2081 2881 facing 0
+0: spawn af041 me AlliedSupportAircraft at 2081 2921 facing 0
+0: spawn af042 me AlliedSupportAircraft at 2081 2961 facing 0
+0: spawn af043 me AlliedSupportAircraft at 2081 3001 facing 0
+0: spawn af044 me AlliedSupportAircraft at 2081 3041 facing 0
+0: spawn af045 me AlliedSupportAircraft at 2081 3081 facing 0
+0: spawn af046 me AlliedSupportAircraft at 2081 3121 facing 0
+0: spawn af047 me AlliedSupportAircraft at 2081 3161 facing 0
+0: spawn af048 me AlliedSupportAircraft at 2081 3201 facing 0
+0: spawn af049 me AlliedSupportAircraft at 2121 2761 facing 0
+0: spawn af050 me AlliedSupportAircraft at 2121 2801 facing 0
+0: spawn af051 me AlliedSupportAircraft at 2121 2841 facing 0
+0: spawn af052 me AlliedSupportAircraft at 2121 2881 facing 0
+0: spawn af053 me AlliedSupportAircraft at 2121 2921 facing 0
+0: spawn af054 me AlliedSupportAircraft at 2121 2961 facing 0
+0: spawn af055 me AlliedSupportAircraft at 2121 3001 facing 0
+0: spawn af056 me AlliedSupportAircraft at 2121 3041 facing 0
+0: spawn af057 me AlliedSupportAircraft at 2121 3081 facing 0
+0: spawn af058 me AlliedSupportAircraft at 2121 3121 facing 0
+0: spawn af059 me AlliedSupportAircraft at 2121 3161 facing 0
+0: spawn af060 me AlliedSupportAircraft at 2121 3201 facing 0
+0: spawn af061 me AlliedSupportAircraft at 2161 2761 facing 0
+0: spawn af062 me AlliedSupportAircraft at 2161 2801 facing 0
+0: spawn af063 me AlliedSupportAircraft at 2161 2841 facing 0
+0: spawn af064 me AlliedSupportAircraft at 2161 2881 facing 0
+0: spawn af065 me AlliedSupportAircraft at 2161 2921 facing 0
+0: spawn af066 me AlliedSupportAircraft at 2161 2961 facing 0
+0: spawn af067 me AlliedSupportAircraft at 2161 3001 facing 0
+0: spawn af068 me AlliedSupportAircraft at 2161 3041 facing 0
+0: spawn af069 me AlliedSupportAircraft at 2161 3081 facing 0
+0: spawn af070 me AlliedSupportAircraft at 2161 3121 facing 0
+0: spawn af071 me AlliedSupportAircraft at 2161 3161 facing 0
+0: spawn af072 me AlliedSupportAircraft at 2161 3201 facing 0
+0: spawn af073 me AlliedSupportAircraft at 2201 2761 facing 0
+0: spawn af074 me AlliedSupportAircraft at 2201 2801 facing 0
+0: spawn af075 me AlliedSupportAircraft at 2201 2841 facing 0
+0: spawn af076 me AlliedSupportAircraft at 2201 2881 facing 0
+0: spawn af077 me AlliedSupportAircraft at 2201 2921 facing 0
+0: spawn af078 me AlliedSupportAircraft at 2201 2961 facing 0
+0: spawn af079 me AlliedSupportAircraft at 2201 3001 facing 0
+0: spawn af080 me AlliedSupportAircraft at 2201 3041 facing 0
+0: spawn af081 me AlliedSupportAircraft at 2201 3081 facing 0
+0: spawn af082 me AlliedSupportAircraft at 2201 3121 facing 0
+0: spawn af083 me AlliedSupportAircraft at 2201 3161 facing 0
+0: spawn af084 me AlliedSupportAircraft at 2201 3201 facing 0
+0: spawn af085 me AlliedSupportAircraft at 2241 2761 facing 0
+0: spawn af086 me AlliedSupportAircraft at 2241 2801 facing 0
+0: spawn af087 me AlliedSupportAircraft at 2241 2841 facing 0
+0: spawn af088 me AlliedSupportAircraft at 2241 2881 facing 0
+0: spawn af089 me AlliedSupportAircraft at 2241 2921 facing 0
+0: spawn af090 me AlliedSupportAircraft at 2241 2961 facing 0
+0: spawn af091 me AlliedSupportAircraft at 2241 3001 facing 0
+0: spawn af092 me AlliedSupportAircraft at 2241 3041 facing 0
+0: spawn af093 me AlliedSupportAircraft at 2241 3081 facing 0
+0: spawn af094 me AlliedSupportAircraft at 2241 3121 facing 0
+0: spawn af095 me AlliedSupportAircraft at 2241 3161 facing 0
+0: spawn af096 me AlliedSupportAircraft at 2241 3201 facing 0
+0: spawn af097 me AlliedSupportAircraft at 2281 2761 facing 0
+0: spawn af098 me AlliedSupportAircraft at 2281 2801 facing 0
+0: spawn af099 me AlliedSupportAircraft at 2281 2841 facing 0
+0: spawn af100 me AlliedSupportAircraft at 2281 2881 facing 0
+0: spawn af101 me AlliedSupportAircraft at 2281 2921 facing 0
+0: spawn af102 me AlliedSupportAircraft at 2281 2961 facing 0
+0: spawn af103 me AlliedSupportAircraft at 2281 3001 facing 0
+0: spawn af104 me AlliedSupportAircraft at 2281 3041 facing 0
+0: spawn af105 me AlliedSupportAircraft at 2281 3081 facing 0
+0: spawn af106 me AlliedSupportAircraft at 2281 3121 facing 0
+0: spawn af107 me AlliedSupportAircraft at 2281 3161 facing 0
+0: spawn af108 me AlliedSupportAircraft at 2281 3201 facing 0
+0: spawn af109 me AlliedSupportAircraft at 2321 2761 facing 0
+0: spawn af110 me AlliedSupportAircraft at 2321 2801 facing 0
+0: spawn af111 me AlliedSupportAircraft at 2321 2841 facing 0
+0: spawn af112 me AlliedSupportAircraft at 2321 2881 facing 0
+0: spawn af113 me AlliedSupportAircraft at 2321 2921 facing 0
+0: spawn af114 me AlliedSupportAircraft at 2321 2961 facing 0
+0: spawn af115 me AlliedSupportAircraft at 2321 3001 facing 0
+0: spawn af116 me AlliedSupportAircraft at 2321 3041 facing 0
+0: spawn af117 me AlliedSupportAircraft at 2321 3081 facing 0
+0: spawn af118 me AlliedSupportAircraft at 2321 3121 facing 0
+0: spawn af119 me AlliedSupportAircraft at 2321 3161 facing 0
+0: spawn af120 me AlliedSupportAircraft at 2321 3201 facing 0
+0: spawn af121 me AlliedSupportAircraft at 2361 2761 facing 0
+0: spawn af122 me AlliedSupportAircraft at 2361 2801 facing 0
+0: spawn af123 me AlliedSupportAircraft at 2361 2841 facing 0
+0: spawn af124 me AlliedSupportAircraft at 2361 2881 facing 0
+0: spawn af125 me AlliedSupportAircraft at 2361 2921 facing 0
+0: spawn af126 me AlliedSupportAircraft at 2361 2961 facing 0
+0: spawn af127 me AlliedSupportAircraft at 2361 3001 facing 0
+0: spawn af128 me AlliedSupportAircraft at 2361 3041 facing 0
+0: spawn af129 me AlliedSupportAircraft at 2361 3081 facing 0
+0: spawn af130 me AlliedSupportAircraft at 2361 3121 facing 0
+0: spawn af131 me AlliedSupportAircraft at 2361 3161 facing 0
+0: spawn af132 me AlliedSupportAircraft at 2361 3201 facing 0
+0: spawn af133 me AlliedSupportAircraft at 2401 2761 facing 0
+0: spawn af134 me AlliedSupportAircraft at 2401 2801 facing 0
+0: spawn af135 me AlliedSupportAircraft at 2401 2841 facing 0
+0: spawn af136 me AlliedSupportAircraft at 2401 2881 facing 0
+0: spawn af137 me AlliedSupportAircraft at 2401 2921 facing 0
+0: spawn af138 me AlliedSupportAircraft at 2401 2961 facing 0
+0: spawn af139 me AlliedSupportAircraft at 2401 3001 facing 0
+0: spawn af140 me AlliedSupportAircraft at 2401 3041 facing 0
+0: spawn af141 me AlliedSupportAircraft at 2401 3081 facing 0
+0: spawn af142 me AlliedSupportAircraft at 2401 3121 facing 0
+0: spawn af143 me AlliedSupportAircraft at 2401 3161 facing 0
+0: spawn af144 me AlliedSupportAircraft at 2401 3201 facing 0
+0: spawn bd1 me AlliedSupportAircraft at 1800 3005 facing 0
+0: spawn probe1 me AlliedSupportAircraft at 2660 3045 facing 0
+
+0: spawn cv1 me AlliedAntiStructureShip at 360 3300 facing 0
+0: spawn e1 enemy AlliedAntiVehicleVehicleTech1 at 820 3300 facing 180
+0: spawn cv2 me AlliedAntiStructureShip at 360 3750 facing 0
+0: spawn e2 enemy AlliedAntiVehicleVehicleTech1 at 820 3750 facing 180
+0: spawn cv3 me AlliedAntiStructureShip at 360 4200 facing 0
+0: spawn e3 enemy AlliedAntiVehicleVehicleTech1 at 820 4200 facing 180
+
+0: e1 stance HOLD_FIRE
+0: e2 stance HOLD_FIRE
+0: e3 stance HOLD_FIRE
+0: cv3 stance HOLD_FIRE
+0: con1 stance HOLD_FIRE
+
+1: cv1 charge RA3_SpecialPower_TriggerEMPCruiseMissle
+1: cv2 charge RA3_SpecialPower_TriggerEMPCruiseMissle
+1: cv3 charge RA3_SpecialPower_TriggerEMPCruiseMissle
+1: sw1 rally at 1620 1720
+1: sw2 rally at 5680 870
+1: af001 move at 1966 2761
+1: af002 move at 1966 2801
+1: af003 move at 1966 2841
+1: af004 move at 1966 2881
+1: af005 move at 1966 2921
+1: af006 move at 1966 2961
+1: af007 move at 1966 3001
+1: af008 move at 1966 3041
+1: af009 move at 1966 3081
+1: af010 move at 1966 3121
+1: af011 move at 1966 3161
+1: af012 move at 1966 3201
+1: af013 move at 2006 2761
+1: af014 move at 2006 2801
+1: af015 move at 2006 2841
+1: af016 move at 2006 2881
+1: af017 move at 2006 2921
+1: af018 move at 2006 2961
+1: af019 move at 2006 3001
+1: af020 move at 2006 3041
+1: af021 move at 2006 3081
+1: af022 move at 2006 3121
+1: af023 move at 2006 3161
+1: af024 move at 2006 3201
+1: af025 move at 2046 2761
+1: af026 move at 2046 2801
+1: af027 move at 2046 2841
+1: af028 move at 2046 2881
+1: af029 move at 2046 2921
+1: af030 move at 2046 2961
+1: af031 move at 2046 3001
+1: af032 move at 2046 3041
+1: af033 move at 2046 3081
+1: af034 move at 2046 3121
+1: af035 move at 2046 3161
+1: af036 move at 2046 3201
+1: af037 move at 2086 2761
+1: af038 move at 2086 2801
+1: af039 move at 2086 2841
+1: af040 move at 2086 2881
+1: af041 move at 2086 2921
+1: af042 move at 2086 2961
+1: af043 move at 2086 3001
+1: af044 move at 2086 3041
+1: af045 move at 2086 3081
+1: af046 move at 2086 3121
+1: af047 move at 2086 3161
+1: af048 move at 2086 3201
+1: af049 move at 2126 2761
+1: af050 move at 2126 2801
+1: af051 move at 2126 2841
+1: af052 move at 2126 2881
+1: af053 move at 2126 2921
+1: af054 move at 2126 2961
+1: af055 move at 2126 3001
+1: af056 move at 2126 3041
+1: af057 move at 2126 3081
+1: af058 move at 2126 3121
+1: af059 move at 2126 3161
+1: af060 move at 2126 3201
+1: af061 move at 2166 2761
+1: af062 move at 2166 2801
+1: af063 move at 2166 2841
+1: af064 move at 2166 2881
+1: af065 move at 2166 2921
+1: af066 move at 2166 2961
+1: af067 move at 2166 3001
+1: af068 move at 2166 3041
+1: af069 move at 2166 3081
+1: af070 move at 2166 3121
+1: af071 move at 2166 3161
+1: af072 move at 2166 3201
+1: af073 move at 2206 2761
+1: af074 move at 2206 2801
+1: af075 move at 2206 2841
+1: af076 move at 2206 2881
+1: af077 move at 2206 2921
+1: af078 move at 2206 2961
+1: af079 move at 2206 3001
+1: af080 move at 2206 3041
+1: af081 move at 2206 3081
+1: af082 move at 2206 3121
+1: af083 move at 2206 3161
+1: af084 move at 2206 3201
+1: af085 move at 2246 2761
+1: af086 move at 2246 2801
+1: af087 move at 2246 2841
+1: af088 move at 2246 2881
+1: af089 move at 2246 2921
+1: af090 move at 2246 2961
+1: af091 move at 2246 3001
+1: af092 move at 2246 3041
+1: af093 move at 2246 3081
+1: af094 move at 2246 3121
+1: af095 move at 2246 3161
+1: af096 move at 2246 3201
+1: af097 move at 2286 2761
+1: af098 move at 2286 2801
+1: af099 move at 2286 2841
+1: af100 move at 2286 2881
+1: af101 move at 2286 2921
+1: af102 move at 2286 2961
+1: af103 move at 2286 3001
+1: af104 move at 2286 3041
+1: af105 move at 2286 3081
+1: af106 move at 2286 3121
+1: af107 move at 2286 3161
+1: af108 move at 2286 3201
+1: af109 move at 2326 2761
+1: af110 move at 2326 2801
+1: af111 move at 2326 2841
+1: af112 move at 2326 2881
+1: af113 move at 2326 2921
+1: af114 move at 2326 2961
+1: af115 move at 2326 3001
+1: af116 move at 2326 3041
+1: af117 move at 2326 3081
+1: af118 move at 2326 3121
+1: af119 move at 2326 3161
+1: af120 move at 2326 3201
+1: af121 move at 2366 2761
+1: af122 move at 2366 2801
+1: af123 move at 2366 2841
+1: af124 move at 2366 2881
+1: af125 move at 2366 2921
+1: af126 move at 2366 2961
+1: af127 move at 2366 3001
+1: af128 move at 2366 3041
+1: af129 move at 2366 3081
+1: af130 move at 2366 3121
+1: af131 move at 2366 3161
+1: af132 move at 2366 3201
+1: af133 move at 2406 2761
+1: af134 move at 2406 2801
+1: af135 move at 2406 2841
+1: af136 move at 2406 2881
+1: af137 move at 2406 2921
+1: af138 move at 2406 2961
+1: af139 move at 2406 3001
+1: af140 move at 2406 3041
+1: af141 move at 2406 3081
+1: af142 move at 2406 3121
+1: af143 move at 2406 3161
+1: af144 move at 2406 3201
+1: bd1 move at 1805 3005
+1: probe1 move at 2665 3045
+2: sw1 produce SovietAntiVehicleVehicleTech1
+2: sw2 produce SovietAntiVehicleVehicleTech1
+10: cv1 attack e1
+10: cv2 attack e2
+20: em1 disable UNMANNED 1000
+21: expect em1 disabled UNMANNED
+22: con1 enter em1
+25: af001 move at 2761 2761
+25: af002 move at 2761 2801
+25: af003 move at 2761 2841
+25: af004 move at 2761 2881
+25: af005 move at 2761 2921
+25: af006 move at 2761 2961
+25: af007 move at 2761 3001
+25: af008 move at 2761 3041
+25: af009 move at 2761 3081
+25: af010 move at 2761 3121
+25: af011 move at 2761 3161
+25: af012 move at 2761 3201
+25: af013 move at 2801 2761
+25: af014 move at 2801 2801
+25: af015 move at 2801 2841
+25: af016 move at 2801 2881
+25: af017 move at 2801 2921
+25: af018 move at 2801 2961
+25: af019 move at 2801 3001
+25: af020 move at 2801 3041
+25: af021 move at 2801 3081
+25: af022 move at 2801 3121
+25: af023 move at 2801 3161
+25: af024 move at 2801 3201
+25: af025 move at 2841 2761
+25: af026 move at 2841 2801
+25: af027 move at 2841 2841
+25: af028 move at 2841 2881
+25: af029 move at 2841 2921
+25: af030 move at 2841 2961
+25: af031 move at 2841 3001
+25: af032 move at 2841 3041
+25: af033 move at 2841 3081
+25: af034 move at 2841 3121
+25: af035 move at 2841 3161
+25: af036 move at 2841 3201
+25: af037 move at 2881 2761
+25: af038 move at 2881 2801
+25: af039 move at 2881 2841
+25: af040 move at 2881 2881
+25: af041 move at 2881 2921
+25: af042 move at 2881 2961
+25: af043 move at 2881 3001
+25: af044 move at 2881 3041
+25: af045 move at 2881 3081
+25: af046 move at 2881 3121
+25: af047 move at 2881 3161
+25: af048 move at 2881 3201
+25: af049 move at 2921 2761
+25: af050 move at 2921 2801
+25: af051 move at 2921 2841
+25: af052 move at 2921 2881
+25: af053 move at 2921 2921
+25: af054 move at 2921 2961
+25: af055 move at 2921 3001
+25: af056 move at 2921 3041
+25: af057 move at 2921 3081
+25: af058 move at 2921 3121
+25: af059 move at 2921 3161
+25: af060 move at 2921 3201
+25: af061 move at 2961 2761
+25: af062 move at 2961 2801
+25: af063 move at 2961 2841
+25: af064 move at 2961 2881
+25: af065 move at 2961 2921
+25: af066 move at 2961 2961
+25: af067 move at 2961 3001
+25: af068 move at 2961 3041
+25: af069 move at 2961 3081
+25: af070 move at 2961 3121
+25: af071 move at 2961 3161
+25: af072 move at 2961 3201
+25: af073 move at 3001 2761
+25: af074 move at 3001 2801
+25: af075 move at 3001 2841
+25: af076 move at 3001 2881
+25: af077 move at 3001 2921
+25: af078 move at 3001 2961
+25: af079 move at 3001 3001
+25: af080 move at 3001 3041
+25: af081 move at 3001 3081
+25: af082 move at 3001 3121
+25: af083 move at 3001 3161
+25: af084 move at 3001 3201
+25: af085 move at 3041 2761
+25: af086 move at 3041 2801
+25: af087 move at 3041 2841
+25: af088 move at 3041 2881
+25: af089 move at 3041 2921
+25: af090 move at 3041 2961
+25: af091 move at 3041 3001
+25: af092 move at 3041 3041
+25: af093 move at 3041 3081
+25: af094 move at 3041 3121
+25: af095 move at 3041 3161
+25: af096 move at 3041 3201
+25: af097 move at 3081 2761
+25: af098 move at 3081 2801
+25: af099 move at 3081 2841
+25: af100 move at 3081 2881
+25: af101 move at 3081 2921
+25: af102 move at 3081 2961
+25: af103 move at 3081 3001
+25: af104 move at 3081 3041
+25: af105 move at 3081 3081
+25: af106 move at 3081 3121
+25: af107 move at 3081 3161
+25: af108 move at 3081 3201
+25: af109 move at 3121 2761
+25: af110 move at 3121 2801
+25: af111 move at 3121 2841
+25: af112 move at 3121 2881
+25: af113 move at 3121 2921
+25: af114 move at 3121 2961
+25: af115 move at 3121 3001
+25: af116 move at 3121 3041
+25: af117 move at 3121 3081
+25: af118 move at 3121 3121
+25: af119 move at 3121 3161
+25: af120 move at 3121 3201
+25: af121 move at 3161 2761
+25: af122 move at 3161 2801
+25: af123 move at 3161 2841
+25: af124 move at 3161 2881
+25: af125 move at 3161 2921
+25: af126 move at 3161 2961
+25: af127 move at 3161 3001
+25: af128 move at 3161 3041
+25: af129 move at 3161 3081
+25: af130 move at 3161 3121
+25: af131 move at 3161 3161
+25: af132 move at 3161 3201
+25: af133 move at 3201 2761
+25: af134 move at 3201 2801
+25: af135 move at 3201 2841
+25: af136 move at 3201 2881
+25: af137 move at 3201 2921
+25: af138 move at 3201 2961
+25: af139 move at 3201 3001
+25: af140 move at 3201 3041
+25: af141 move at 3201 3081
+25: af142 move at 3201 3121
+25: af143 move at 3201 3161
+25: af144 move at 3201 3201
+29: expect cv1 attacking e1
+29: expect cv2 attacking e2
+30: cv1 uiability RA3_SpecialPower_TriggerEMPCruiseMissle e1
+30: cv2 uiability RA3_SpecialPower_TriggerEMPCruiseMissle e2
+30: cv3 uiability RA3_SpecialPower_TriggerEMPCruiseMissle e3
+48: bd1 move at 3005 3005
+54: af079 move at 2200 3001
+54: af080 move at 2200 3041
+58: cv1 disable HELD 15
+60: probe1 move at 3005 3005
+66: report cv1 cv2 cv3
+66: ifr4new GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD expect cv1 attacking none
+66: ifr4old GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD expect cv1 attacking e1
+66: expect cv2 attacking e2
+66: expect cv3 attacking none
+170: find hm1 SovietAntiVehicleVehicleTech1 near sw1 0 0
+170: find hm2 SovietAntiVehicleVehicleTech1 near sw2 0 0
+210: report bd1 probe1 con1 em1
+210: ifr4new GGC_RA3_AIR_SPREAD_FALLBACK_OLD expect probe1 distance at 3001 3041 < 5
+210: ifr4old GGC_RA3_AIR_SPREAD_FALLBACK_OLD expect probe1 distance at 3001 3001 < 5
+210: ifr4new GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect con1 distance at 1628.5 1492.5 < 6
+210: ifr4old GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect con1 distance at 1628.5 1492.5 > 40
+220: expect e3 healthpct = 100
+360: report hm1 hm2
+360: expect hm1 distance at 1620 1720 < 130
+360: ifr4new GGC_RA3_EXIT_RALLY_REACH_OLD expect hm2 distance at 1221 2021 < 30
+360: ifr4old GGC_RA3_EXIT_RALLY_REACH_OLD expect hm2 distance at 1221 2021 > 400
+370: quit

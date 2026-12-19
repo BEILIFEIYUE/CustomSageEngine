@@ -6408,6 +6408,40 @@ void AIUpdateInterface::ra3NoteOrder( const AICommandParms *parms )
 	}
 }
 
+void AIUpdateInterface::ra3NoteSpecialPowerOrder( Object *assignedGoal, CommandSourceType cmdSource )
+{
+	if ( cmdSource == CMD_FROM_AI || !Weapon::ra3PreFireCmdClearOn() || !Weapon::ra3AbilityPostTargetExactOn() ||
+		 !RA3StateMachine::usedFor( getObject() ) )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool atObject = assignedGoal != nullptr;
+	RA3OrderClear &oc = m_ra3Oc;
+	oc.clearAt = now;
+	oc.attack = atObject;
+	oc.object = atObject ? assignedGoal->getID() : INVALID_ID;
+	oc.timer = ra3ScanTimerOn();
+	oc.setUp = m_ra3IdleFrames != ~0u;
+	oc.moodWas = m_nextMoodCheckTime;
+	oc.frozenWas = m_ra3FrozenSince;
+	oc.prevAttackAt = oc.attackAt;
+	oc.prevAttackObject = oc.attackObject;
+	oc.scansWas = oc.scans;
+	oc.dryAt = 0;
+	oc.dryGot = INVALID_ID;
+	oc.kept = INVALID_ID;
+	oc.keptBegun = 0;
+	if ( !atObject )
+	{
+		oc.attackAt = 0;
+		oc.attackObject = INVALID_ID;
+	}
+	else if ( oc.attackAt == 0 || oc.attackObject != oc.object )
+	{
+		oc.attackAt = now;
+		oc.attackObject = oc.object;
+	}
+}
+
 Int AIUpdateInterface::ra3OrderClearedFor( ObjectID aimed, UnsignedInt begun, UnsignedInt *note )
 {
 	RA3OrderClear &oc = m_ra3Oc;

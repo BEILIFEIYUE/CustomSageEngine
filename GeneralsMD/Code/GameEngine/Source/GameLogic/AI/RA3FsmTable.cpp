@@ -153,6 +153,7 @@
 #include "GameLogic/SageFsm.h"
 
 #include "Common/RA3Game.h"
+#include "Common/SageAssetManager.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -1453,21 +1454,44 @@ static Object *ra3ParkedAirfieldOf( const Object *goal )
 		return nullptr;
 	return TheGameLogic->findObjectByID( goal->getProducerID() );
 }
-/// (E266 12-16, ENTER_AIRFIELD) 7F5850: what 15 has its path ignore for this goal
+/// OpenCNC (rules 4, Route 1 R1-4 12-19: ENTER_DISABLED_HARVESTER; E266-D2, 7F5850 lines 499-516 + 6D9B20 + 8022B0, E2)
+/// 7F5850's second branch: goal is a disabled HARVESTER (*(goal+620) != 0) whose AI machine goal object is a REFINERY (131) or
+/// ORE_NODE (159) -> 15 ignores that refinery / ore node and keeps the harvester's point unadjusted (+124 = 0). =1: HEAD
+static Bool ra3EnterDisabledHarvesterOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENTER_DISABLED_HARVESTER_OLD");
+	return ra3EnterAirfieldOn() && !( v != nullptr && v[0] == '1' );
+}
+static Object *ra3DisabledHarvesterDockOf( const Object *goal )
+{
+	if ( goal == nullptr || !ra3EnterDisabledHarvesterOn() || !goal->isKindOf( KINDOF_HARVESTER ) || !goal->isDisabled() )
+		return nullptr;
+	AIUpdateInterface *goalAI = const_cast<Object *>( goal )->getAI();
+	StateMachine *sm = goalAI != nullptr ? goalAI->ra3RootMachine() : nullptr;
+	Object *dock = sm != nullptr ? sm->getGoalObject() : nullptr;
+	if ( dock == nullptr )
+		return nullptr;
+	const Bool isOreNode = dock->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_ORE_NODE );
+	const Bool isRefinery = dock->isKindOf( KINDOF_FS_SUPPLY_DROPZONE ) ||
+		( TheSageAssetManager != nullptr && TheSageAssetManager->gameObjectKindOf( dock->getTemplate()->getName().str(), "REFINERY" ) );
+	return ( isRefinery || isOreNode ) ? dock : nullptr;
+}
+/// (E266 12-16, ENTER_AIRFIELD; Route 1 R1-4 ENTER_DISABLED_HARVESTER) 7F5850: what 15 has its path ignore for this goal
 static Object *ra3EnterIgnored( Object *goal )
 {
-	Object *airfield = ra3ParkedAirfieldOf( goal );
-	return airfield != nullptr ? airfield : goal;
+	if ( Object *airfield = ra3ParkedAirfieldOf( goal ) )
+		return airfield;
+	if ( Object *dock = ra3DisabledHarvesterDockOf( goal ) )
+		return dock;
+	return goal;
 }
-/// (E266 12-16, ENTER_AIRFIELD) 85's "the goal object is the ignored one: the point as it is", for 15's move to an aircraft parked
-/// at its airfield (the ignored object the airfield, not the goal): the end is the aircraft's centre as it is (786940's point not
-/// snapped, the straight test through the airfield passes 786B46, E3), as the HEAD's rule gave it while the aircraft was the ignored
-/// one. 54's first step (the ignored object the aircraft, 7F6F4A) is the HEAD's: its route search stops at the nearest reachable
-/// cell outside the airfield's block (calibration e266pk0c). Every other goal: nothing
+/// (E266 12-16, ENTER_AIRFIELD; Route 1 R1-4 ENTER_DISABLED_HARVESTER) 85's "the goal object is the ignored one: the point as it is"
 static void ra3EnterAirfieldAdjust( const AIUpdateInterface *ai, const Object *goalObj, Bool &adjust )
 {
-	const Object *airfield = ra3ParkedAirfieldOf( goalObj );
-	if ( airfield != nullptr && ai->getIgnoredObstacleID() == airfield->getID() )
+	const Object *ignored = ra3ParkedAirfieldOf( goalObj );
+	if ( ignored == nullptr )
+		ignored = ra3DisabledHarvesterDockOf( goalObj );
+	if ( ignored != nullptr && ai->getIgnoredObstacleID() == ignored->getID() )
 		adjust = FALSE;
 }
 
@@ -6214,6 +6238,8 @@ static void ra3TargetAcquire( Object *obj, Bool autoOn, Bool attackMoveToo )
 	ai->setCurrentVictim( nullptr );
 	for ( Int t = 0; t < MAX_TURRETS; ++t )
 		ai->setTurretTargetObject( (WhichTurretType)t, nullptr, FALSE );
+	if ( Weapon::ra3AbilityPostTargetExactOn() )
+		ai->ra3SetSlotTurretTargets( nullptr, FALSE );
 }
 
 /// 95 UnitAIHoldFireState (enter 7EED50: 7053A0(owner, 0, 1), ra3TargetAcquire; update 8805C0) and the 0
@@ -9128,6 +9154,17 @@ static Bool ra3AbilityKeepsTarget( Object *owner, Object *goal )
 	const AIUpdateInterface *ai = owner->getAI();
 	if ( ai == nullptr || ai->getCurrentVictim() != goal || owner->isKindOf( KINDOF_HARVESTER ) )
 		return FALSE;
+	// OpenCNC (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D9 / D10, 830470 lines 1578-1595 + 7EED50, E2)
+	// 95 UnitAIHoldFireState never runs 830470 (and 7EED50 -> 7053A0 clears targets); 830470 also skips re-attack while disabled
+	if ( Weapon::ra3AbilityPostTargetExactOn() )
+	{
+		if ( ai->isRA3HoldFire() )
+			return FALSE;
+		if ( owner->isDisabledByType( DISABLED_PARALYZED ) || owner->isDisabledByType( DISABLED_HELD ) ||
+			owner->isDisabledByType( DISABLED_EMP ) || owner->isDisabledByType( DISABLED_SUBDUED ) ||
+			owner->isDisabledByType( DISABLED_UNMANNED ) )
+			return FALSE;
+	}
 	const Bool keeps = owner->getRelationship( goal ) == ENEMIES &&
 		owner->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, goal, CMD_FROM_AI ) != ATTACKRESULT_NOT_POSSIBLE;
 	static const bool tell = getenv( "GGC_RA3_ABILITY" ) && getenv( "GGC_RA3_ABILITY" )[0] == '1';

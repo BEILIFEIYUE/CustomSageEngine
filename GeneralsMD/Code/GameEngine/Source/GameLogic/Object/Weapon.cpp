@@ -4015,6 +4015,21 @@ static Bool s_ra3ParkedEntering = FALSE;
 	return ra3WeaponCacheOn() && !(old != nullptr && old[0] == '1');
 }
 
+/*static*/ Bool Weapon::ra3AbilityPostTargetExactOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+UnsignedInt Weapon::ra3ParkedReadyDueFrame() const
+{
+	if (!ra3AbilityPostTargetExactOn() || !ra3ParkedStepOn() || !ra3MagnetMarkWeaponOn())
+		return 0;
+	if (m_ra3MarkTo == INVALID_ID || m_ra3EnterDue != 0 || m_whenWeCanFireAgain <= m_ra3MarkFrame)
+		return 0;
+	return m_whenWeCanFireAgain;
+}
+
 /*static*/ void Weapon::ra3ParkedEnter(Weapon *w, const Object *owner)
 {
 	if (w == nullptr || owner == nullptr)
@@ -4038,6 +4053,8 @@ void Weapon::ra3ParkedReadyMark(const Object *owner)
 			keep ? "kept (MAGNETIZED)" : "let go");
 	if (!keep)
 		ra3MarkSet(INVALID_ID, 0);
+	else if (ra3AbilityPostTargetExactOn())
+		m_ra3MarkFrame = m_whenWeCanFireAgain;
 }
 
 Bool Weapon::ra3RequestHeld(const Object *owner) const

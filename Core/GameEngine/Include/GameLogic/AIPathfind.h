@@ -219,6 +219,15 @@ public:
 	/// Alert 3's cells, a cell fitting when no cell of its n x n box holds ANOTHER aircraft's goal claim (the cell data's +20: nothing
 	/// else is looked at), and claimed (n x n) till its next move, its landing or its death. GGC_RA3_AIR_GOAL_SPREAD_OLD=1: none of it
 	static Bool ra3AirGoalSpreadOn();
+	/// OpenCNC (rules 4, Route 1 R1-4 12-19: AIR_SPREAD_FALLBACK; E266-D4, 6114D0 -> 6D9BC0 -> 693A00 -> 6ACF10 -> 6B1B40, E2)
+	/// when the 400-cell spiral exhausts its budget, 6ACF10 snaps by odd/even footprint (3x3 scan) and 6B1B40 still claims list 2 (+20).
+	/// GGC_RA3_AIR_SPREAD_FALLBACK_OLD=1: returns FALSE unclaimed, as before
+	static Bool ra3AirSpreadFallbackOn();
+	/// OpenCNC (rules 4, Route 1 R1-4 12-19: EXIT_RALLY_REACH; E265-D2 / D3, 7B6A00 + 76C880 + 73A380 + 8026D0, E2)
+	/// GGC_RA3_EXIT_RALLY_REACH_OLD=1: Generals' isDoingGroundMovement + adjustDestination gate and neutral 7 leg advance on failure
+	static Bool ra3ExitRallyReachOn();
+	/// (Route 1 R1-4, 76C880 -> 73A380 Pack_Op) adjusts or appends the exit path's end ignoring factoryID; FALSE when hard-blocked
+	Bool ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, const LocomotorSet &locoSet, ObjectID factoryID );
 	/// (E266 12-16) the pick: *dest (the asked point) moved to the cell's point and claimed; FALSE: no cell in the budget, nothing done
 	Bool ra3AirGoalSpread( Object *obj, Coord3D *dest );
 	/// (E266 12-16) the claim: the n x n cells (ours: 2n x 2n) around the point's cell, the old claim given back first

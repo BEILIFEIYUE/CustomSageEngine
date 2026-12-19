@@ -1015,6 +1015,11 @@ public:
 	/// when it is due, and let their mark go at their Ready entry. Stepped only: none made that was not (E253-D3 / D6's STAND-INS gone;
 	/// "made when first needed" stays one)
 	static Bool ra3ParkedStepOn();
+	/// OpenCNC (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D5 / D9 / D10 / D12, 787500 + 830470 + 7AD200 + 75A460, E2)
+	/// GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD=1: HEAD
+	static Bool ra3AbilityPostTargetExactOn();
+	/// (Route 1 R1-4, 7AD200 + 75A460) frame when a marked parked weapon enters Ready so AIUpdate wakes on that exact frame (0: none)
+	UnsignedInt ra3ParkedReadyDueFrame() const;
 	/// (E268, PARKED_STEP) the frame its shot's Fire ends, its next state not entered yet (0: none)
 	UnsignedInt ra3EnterDueFrame() const { return m_ra3EnterDue; }
 	/// (E268, PARKED_STEP) a parked weapon's ra3EnterAfterFire: no fire request is held for it (759DF0 asks the chosen weapon only)

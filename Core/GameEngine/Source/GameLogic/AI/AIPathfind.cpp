@@ -13994,6 +13994,127 @@ static inline Real ra3G20PointOf( Int c, Bool odd ) { return ((Real)c + (odd ? 0
 // adjustGoalNearestRA3's way (aircraft claims alone too, on our cells): R52TA-11.
 // GGC_RA3_AIR_GOAL_SPREAD_OLD=1: never called, no such claim: the HEAD's
 Bool Pathfinder::ra3AirGoalSpreadOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL_SPREAD_OLD") ); }
+Bool Pathfinder::ra3AirSpreadFallbackOn()
+{
+	return ra3AirGoalSpreadOn() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_AIR_SPREAD_FALLBACK_OLD") );
+}
+Bool Pathfinder::ra3ExitRallyReachOn()
+{
+	return ra3Rules4Game() && AIUpdateInterface::ra3ExitLeg1On() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EXIT_RALLY_REACH_OLD") );
+}
+
+Bool Pathfinder::ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, const LocomotorSet &locoSet, ObjectID factoryID )
+{
+	if (exitPath.empty() || obj == nullptr)
+		return TRUE;
+	Coord3D pt = exitPath.back();
+	const Int n = ra3FootprintN( obj );
+	const Bool odd = (n & 1) != 0;
+	const Int h = n / 2;
+	const Int gL = ra3LayersActive() ? ra3PointLayer( pt ) : 1;
+	const Int cX = odd ? (Int)(pt.x * 0.05f) : (Int)(pt.x * 0.05f + 0.5f);
+	const Int cY = odd ? (Int)(pt.y * 0.05f) : (Int)(pt.y * 0.05f + 0.5f);
+	const UnsignedInt zsurf = ra3SurfMask( obj );
+	const Bool isAir = (zsurf & 0x10u) != 0 || obj->isKindOf( KINDOF_AIRCRAFT );
+	Bool pass440 = TRUE;
+	for (Int i = cX - h; i <= cX + h - 1 + (odd ? 1 : 0) && pass440; ++i)
+		for (Int j = cY - h; j <= cY + h - 1 + (odd ? 1 : 0); ++j)
+		{
+			const RA3Cell *b = ra3CellL( gL, i, j );
+			if (b == nullptr)
+			{
+				pass440 = FALSE;
+				break;
+			}
+			if (!isAir)
+			{
+				if (b->type == 2 || b->type == 5 || b->type == 6)
+				{
+					pass440 = FALSE;
+					break;
+				}
+				if (b->type == 4 && (b->owner == INVALID_ID || b->owner != factoryID))
+				{
+					pass440 = FALSE;
+					break;
+				}
+				if (zsurf != 0 && ra3G20GateC( b, factoryID, locoSet.getValidSurfaces(), zsurf ) != 0)
+				{
+					pass440 = FALSE;
+					break;
+				}
+			}
+		}
+	AIUpdateInterface *ai = obj->getAI();
+	auto trySpiral = [&]( Coord3D &cand, Bool allowRetry1084, Bool &hardOut ) -> Bool
+	{
+		const ObjectID oldIgn = ai != nullptr ? ai->getIgnoredObstacleID() : INVALID_ID;
+		if (ai != nullptr)
+			ai->ignoreObstacleID( factoryID );
+		Bool ok = isAir ? ra3AirGoalSpread( obj, &cand ) : ra3G20AdjustGoal( obj, locoSet, &cand, TRUE );
+		if (!ok && !isAir && allowRetry1084 && ai != nullptr && !ai->getRA3PushState().yieldRefused)
+		{
+			ai->getRA3PushState().yieldRefused = TRUE;
+			ok = ra3G20AdjustGoal( obj, locoSet, &cand, TRUE );
+			ai->getRA3PushState().yieldRefused = FALSE;
+			hardOut = !ok;
+		}
+		else if (!ok)
+		{
+			hardOut = TRUE;
+		}
+		if (ai != nullptr)
+			ai->ignoreObstacleID( oldIgn );
+		return ok;
+	};
+	Bool hardBlocked = FALSE;
+	Bool unitBlocked = FALSE;
+	Bool adjusted = FALSE;
+	if (!pass440)
+	{
+		adjusted = trySpiral( pt, TRUE, hardBlocked );
+	}
+	else if (!isAir)
+	{
+		Bool needAdjust = FALSE;
+		const Bool meHorde = obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+		for (Int i = cX - h; i <= cX + h - 1 + (odd ? 1 : 0) && !needAdjust; ++i)
+			for (Int j = cY - h; j <= cY + h - 1 + (odd ? 1 : 0) && !needAdjust; ++j)
+			{
+				const RA3Cell *b = ra3CellL( gL, i, j );
+				const PathfindLayerEnum bl = b != nullptr && b->layer >= 2 ? (PathfindLayerEnum)b->layer : LAYER_GROUND;
+				ObjectID ids[16];
+				const Int nu = ra3UnitsInCell( this, i, j, bl, ids, 16 );
+				for (Int k = 0; k < nu; ++k)
+				{
+					if (ids[k] == INVALID_ID || ids[k] == obj->getID())
+						continue;
+					const Object *u = TheGameLogic->findObjectByID( ids[k] );
+					if (u == nullptr || u->isEffectivelyDead())
+						continue;
+					// 73A380 + 6FB8D0: non-disabled ally/neutral (non-horde) is skipped; disabled or enemy (or horde) triggers spiral
+					const Bool hordeMismatch = meHorde || u->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+					if (!u->isDisabled() && !hordeMismatch && obj->getRelationship( u ) != ENEMIES)
+						continue;
+					needAdjust = TRUE;
+					break;
+				}
+			}
+		if (needAdjust)
+		{
+			adjusted = trySpiral( pt, FALSE, hardBlocked );
+			if (adjusted)
+				unitBlocked = TRUE;
+		}
+	}
+	if (!adjusted)
+		return !hardBlocked;
+	if (hasRally || unitBlocked)
+		exitPath.back() = pt;
+	else
+		exitPath.push_back( pt );
+	return TRUE;
+}
 
 void Pathfinder::ra3AirGoalUnclaim( Object *obj )
 {
@@ -14099,7 +14220,24 @@ Bool Pathfinder::ra3AirGoalSpread( Object *obj, Coord3D *dest )
 				break;
 			a3 += 2;
 			if (budget <= 0)
-				return FALSE;
+			{
+				if (!ra3AirSpreadFallbackOn())
+					return FALSE;
+				// 6114D0 -> 6ACF10 (3x3 scan around sX, sY, then snapped start cell) -> 6B1B40 (list 2 aircraft claim)
+				X = sX;
+				Y = sY;
+				Bool found3x3 = FALSE;
+				for (Int nx = sX - 1; nx <= sX + 1 && !found3x3; ++nx)
+					for (Int ny = sY - 1; ny <= sY + 1; ++ny)
+						if (fits( nx, ny ))
+						{
+							X = nx;
+							Y = ny;
+							found3x3 = TRUE;
+							break;
+						}
+				break;
+			}
 		}
 	}
 	if (RA3Push::logs( obj ))
