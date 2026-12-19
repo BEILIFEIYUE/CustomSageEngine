@@ -2401,6 +2401,7 @@ void RA3StrafeAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3JitterOffset", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3JitterOffset) },
 		// OpenCNC (rules 4, E236 12-12, L5 9-5 STRAFE_NOIDLE) Options' CANNOT_IDLE (the importer's)
 		{ "RA3CannotIdle", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3CannotIdle) },
+		{ "RA3ShotsPerFrame", INI::parseInt, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3ShotsPerFrame) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -2556,6 +2557,13 @@ static Bool ra3StrafeFireFrameOn()
 	return RA3StrafeAreaUpdate::ra3DiveOn() && !(old != nullptr && old[0] == '1');
 }
 
+/// OpenCNC (rules 4, Route 1 R1-1 STRAFE_DIVE_FLIGHT: 0x6F6830 / 0x6F68D0 / 0x744BA0 / 0x6FAF10 + 0x799CC0+127 ShotsToFirePerFrame, E1 + E2)
+static Bool ra3StrafeDiveFlightOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_DIVE_FLIGHT_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3StrafeAreaUpdate::ra3DiveOn() && !(old != nullptr && old[0] == '1');
+}
+
 namespace
 {
 /// OpenCNC (rules 4, E212 12-08, 9-5) GGC_RA3_STRAFE_LOG=1: [ra3strafe] (prints only; diag/e212/tools/chkstrafe.py)
@@ -2627,6 +2635,13 @@ void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real
 	}
 	if (m_speed <= 0.01f)
 		m_speed = 5.0f;
+	if (ra3StrafeDiveFlightOn() && getRA3StrafeAreaUpdateModuleData()->m_ra3DivingFloor > 0.0001f && m_height <= 0.0f)
+	{
+		Locomotor *loco = obj->getAI() ? obj->getAI()->getCurLocomotor() : nullptr;
+		if (loco != nullptr && loco->getPreferredHeight() > 0.0f)
+			m_height = loco->getPreferredHeight();
+	}
+	m_ra3Height = m_height;
 	// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.6; 740DF0 / 6F69C0, E1; GGC_RA3_SWEEP_PATHLINE_OLD) made
 	// at `from` and sent at its point with FLEE_STRAIGHT_AHEAD: its way out's end where the line from there through its point
 	// leaves the playable area (the original's 85BC70(+72, a = the start, b = P2)); without the bit the original's terrain +0x3C
@@ -2722,7 +2737,11 @@ void RA3StrafeAreaUpdate::attack()
 		}
 	}
 	else
-		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+	{
+		const Int shots = ra3StrafeDiveFlightOn() && d->m_ra3ShotsPerFrame > 1 ? d->m_ra3ShotsPerFrame : 1;
+		for (Int s = 0; s < shots; ++s)
+			TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+	}
 	m_phase = FLEEING;
 }
 
@@ -2940,7 +2959,11 @@ Bool RA3StrafeAreaUpdate::ra3StrafeShot(const WeaponTemplate *w)
 		}
 	}
 	else
-		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+	{
+		const Int shots = ra3StrafeDiveFlightOn() && d->m_ra3ShotsPerFrame > 1 ? d->m_ra3ShotsPerFrame : 1;
+		for (Int s = 0; s < shots; ++s)
+			TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
+	}
 	return FALSE;
 }
 
@@ -3060,7 +3083,35 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 	// straight on (at its point, then past it)
 	pos.x += m_dirX * speed;
 	pos.y += m_dirY * speed;
-	pos.z = groundUnder(pos) + m_height;
+	if (ra3StrafeDiveFlightOn() && d->m_ra3DivingFloor > 0.0001f)
+	{
+		// OpenCNC (rules 4, Route 1 R1-1 STRAFE_DIVE_FLIGHT: 0x6F6830 / 0x6F68D0 -> 0x744BA0 -> 0x6FAF10, E1 + E2):
+		// base is surface-relative (ground or water surface above it, 0x6FAE90); goal damped by PreferredHeightDamping,
+		// then stepped via 0x6FAF10 (AlliedSatelliteSweepShroudRevealer DivingFloor=50, PreferredHeight=200, Damping=0.1).
+		Real base = groundUnder(pos);
+		Real water = 0.0f;
+		if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &water) && water > base)
+			base = water;
+		const Real desiredH = (m_phase == RA3_STRAFING || m_phase == RA3_PULLING_UP) ? m_ra3Height : m_height;
+		Locomotor *loco = obj->getAI() ? obj->getAI()->getCurLocomotor() : nullptr;
+		const Real damping = (loco != nullptr && obj->testStatus(OBJECT_STATUS_AIRBORNE_TARGET) &&
+			loco->getLocomotorTemplate() != nullptr && loco->getLocomotorTemplate()->getRA3LookAheadMult() != 0.0f)
+			? loco->getPreferredHeightDamping() : 1.0f;
+		const Real goal = pos.z + (base + desiredH - pos.z) * damping;
+		const Real step = loco ? ra3Step6FAF10(goal - pos.z, loco->getRA3TakeOffAndLandingSpeed(),
+			loco->getRA3TakeOffAndLandingSlowDownDelta(), loco->getRA3TakeOffAndLandingSlowDownTime(),
+			loco->getRA3TakeOffAndLandingEasing()) : (goal - pos.z);
+		pos.z += step;
+		if (PhysicsBehavior *physics = obj->getPhysics())
+		{
+			physics->scrubVelocity2D(0.0f);
+			physics->scrubVelocityZ(0.0f);
+		}
+	}
+	else
+	{
+		pos.z = groundUnder(pos) + m_height;
+	}
 	obj->setPosition(&pos);
 	obj->setOrientation(DETMATH_atan2f(m_dirY, m_dirX));
 	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) off the map in states 2 / 3: taken away as when it flees (STAND-IN: the original's

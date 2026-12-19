@@ -426,6 +426,36 @@ static Bool toggleFlowOn()
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+/// OpenCNC (rules 4, Route 1 R1-1 TOGGLE_STATUS_EXACT: 0x73F6E0 sets 25 NO_AUTO_ACQUIRE & 153 SPECIALABILITY_ACTIVE on non-INSTANT AI units,
+/// 0x740440 sets 26 USING_ABILITY & 73 at Trigger, 0x773E10 clears 25/26/73/153 at Finish/abort while preserving state-owned statuses, E1 + E2)
+static Bool toggleStatusExactOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_STATUS_EXACT_OLD");
+	return TheGlobalData->m_ra3Only && toggleFlowOn() && !(v != nullptr && v[0] == '1');
+}
+
+static Bool toggleStateHasStatus( const RA3ToggleAbilityUpdateModuleData *d, Int state, const char *name )
+{
+	if (d == nullptr || state < 0 || state >= (Int)d->m_states.size())
+		return FALSE;
+	for (const AsciiString &s : d->m_states[state].statuses)
+		if (s.compareNoCase(name) == 0)
+			return TRUE;
+	return FALSE;
+}
+
+static void toggleClearFlowStatuses( Object *obj, const RA3ToggleAbilityUpdateModuleData *d, Int state )
+{
+	if (!toggleStatusExactOn())
+		return;
+	if (!toggleStateHasStatus(d, state, "NO_AUTO_ACQUIRE"))
+		RA3WeaponStatuses::set(obj, "NO_AUTO_ACQUIRE", FALSE);
+	if (!toggleStateHasStatus(d, state, "USING_ABILITY"))
+		RA3WeaponStatuses::set(obj, "USING_ABILITY", FALSE);
+	if (!toggleStateHasStatus(d, state, "SPECIALABILITY_ACTIVE"))
+		RA3WeaponStatuses::set(obj, "SPECIALABILITY_ACTIVE", FALSE);
+}
+
 /// (rules 4, R40D-5) status 73 while it unpacks or packs up (758730 / 774230)
 static const char *const RA3_FLOW_STATUS = "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING";
 
@@ -501,6 +531,12 @@ Bool RA3ToggleAbilityUpdate::ra3FlowPress( const SpecialPowerTemplate *sp )
 	if (toggleLog())
 		fprintf(stderr, "[ra3ability] frame %u %s %u: toggle pressed, %d to %d (unpack %u, pack %u, in 96 %d)\n", TheGameLogic->getFrame(),
 		  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)m_state, (int)next, d->m_unpackFrames, d->m_packFrames, (int)in96);
+	if (toggleStatusExactOn() && ai != nullptr && (d->m_abilityOptions[0] & (1u << 15)) == 0)
+	{
+		RA3WeaponStatuses::set(obj, "NO_AUTO_ACQUIRE", TRUE);
+		RA3WeaponStatuses::set(obj, "SPECIALABILITY_ACTIVE", TRUE);
+		ai->ra3ScanFreezeEdge();
+	}
 	if (d->m_unpackFrames > 0)
 	{
 		m_flowStage = RA3_FLOW_UNPACK;
@@ -534,6 +570,8 @@ void RA3ToggleAbilityUpdate::ra3FlowSwitch( Int next, Bool handOver, Bool atPres
 		m_flowEnd = TheGameLogic->getFrame() + d->m_packFrames;
 		obj->setModelConditionState(MODELCONDITION_PACKING);
 		RA3WeaponStatuses::set(obj, RA3_FLOW_STATUS, TRUE);
+		if (toggleStatusExactOn() && (d->m_abilityOptions[0] & (1u << 15)) == 0)
+			RA3WeaponStatuses::set(obj, "USING_ABILITY", TRUE);
 		if (atPress)
 			setWakeFrame(obj, UPDATE_SLEEP(d->m_packFrames));
 		return;
@@ -557,6 +595,7 @@ void RA3ToggleAbilityUpdate::ra3FlowDone( Bool handOver, Bool atPress )
 			fprintf(stderr, "[ra3ability] frame %u %s %u: toggle packed up\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 			  (unsigned)obj->getID());
 	}
+	toggleClearFlowStatuses(obj, d, m_state);
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the switch handed the object to another AI module (switchTo: 7AF220 gave it the command
 	// there, the old one's kept command cleared): nothing handed over or given back here (96's end, 773E10: nothing kept)
 	if (m_ra3Swapped)
@@ -595,6 +634,7 @@ void RA3ToggleAbilityUpdate::ra3FlowEnd()
 		  (unsigned)obj->getID(), (int)m_flowStage);
 	obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_PACKING, MODELCONDITION_UNPACKING));
 	RA3WeaponStatuses::set(obj, RA3_FLOW_STATUS, FALSE);
+	toggleClearFlowStatuses(obj, getRA3ToggleAbilityUpdateModuleData(), m_state);
 	m_flowStage = RA3_FLOW_NONE;
 }
 

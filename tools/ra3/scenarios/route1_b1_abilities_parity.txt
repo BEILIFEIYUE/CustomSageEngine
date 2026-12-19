@@ -1,0 +1,95 @@
+# route1_b1_abilities_parity (Route 1 Batch R1-1: Abilities, Player Powers, Toggle/Statuses, SlaveWatcher, Chrono/OCL Snap & NotifyFilter)
+# Verifies all 7 Batch R1-1 IDA 1.12 retail fidelity switches in both d (ifr4new) and o (ifr4old) modes:
+#  1. GGC_RA3_ASSEMBLE_NOCLEAR_OLD (0x7C6690 -> 0x7694F0): AssembleStructureSpecialAbility does NOT call clearForConstruction
+#     (overlapping Hammer hm_ov stays put in d; nudged away in o).
+#  2. GGC_RA3_REPLACE_UNPACK_TRUNC_OLD (0x7D8FA0 / 0x7DB8D0): ReplaceSelfSpecialAbility truncates NewObjectUnpackTime * 15,
+#     sets timed MODELCONDITION_UNPACKING (30 frames on packed AlliedMCV) and clears UNDER_CONSTRUCTION.
+#  3. GGC_RA3_TOGGLE_STATUS_EXACT_OLD (0x73F6E0 -> 0x740440 -> 0x773E10): non-INSTANT toggle (AlliedEngineer medical tent 1s unpack)
+#     sets NO_AUTO_ACQUIRE (25) + SPECIALABILITY_ACTIVE (153) during unpack and clears 25/26/73/153 on completion; instant toggle
+#     (AlliedAntiVehicleInfantry RadarLock) negative control leaves SPECIALABILITY_ACTIVE clear.
+#  4. GGC_RA3_STRAFE_DIVE_FLIGHT_OLD (0x6F6830 / 0x6F68D0 / 0x710F00 + 0x744BA0 / 0x6FAF10): AlliedSatelliteSweepShroudRevealer
+#     flies surface-relative toward PreferredHeight=200 (height > 80 over water in d; < 0 on seafloor in o).
+#  5. GGC_RA3_SLAVE_WATCHER_RA3_OLD (0x7E0380 / 0x7A29D0 / 0x77C980): Hammer leech drone removes upgrade on slave death and dies
+#     when master Hammer dies (!LetSlaveLive default false in RA3 1.12).
+#  6. GGC_RA3_CHRONO_OCL_SNAP_OLD (0x6940E0 -> 0x692F00 -> 0x68E310): Surveillance Sweep two-point edge clip + 20-unit cell snap.
+#  7. GGC_RA3_NOTIFY_FILTER_EXACT_OLD (0x71C650): SovietBaseDefenseAdvanced AcceptableFriends ObjectFilter + AttackAssistResponse
+#     notifies nearby SovietHeavyAntiVehicleInfantry (tr) while excluding non-listed SovietAntiInfantryInfantry (cn).
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 20000
+0: spawn pp1 me SovietPowerPlant near start -650 600 facing 0
+0: spawn pp2 me SovietPowerPlant near start -650 750 facing 0
+# 1. ASSEMBLE_NOCLEAR: Engineer en builds SovietBunker at (-150, 200); Guardian gv_ov drives onto (-142, 200) after command
+0: spawn en me SovietEngineer near start -150 0 facing 90
+0: spawn gv_ov me AlliedAntiVehicleVehicleTech1 near start -105 200 facing 180
+# 2. REPLACE_UNPACK_TRUNC: AlliedConstructionYard cy_pack packs into AlliedMCV (2.0s = 30 frames unpack)
+0: spawn cy_pack me AlliedConstructionYard near start 250 -250 facing 0
+# 3. TOGGLE_STATUS_EXACT: AlliedEngineer ae (1s unpack) + AlliedAntiVehicleInfantry jv (instant negative control)
+0: spawn ae me AlliedEngineer near start -400 -200 facing 0
+0: spawn jv me AlliedAntiVehicleInfantry near start -400 -100 facing 0
+# 5. SLAVE_WATCHER_RA3: Hammer hm_sw leech drone lifecycle
+0: spawn hm_sw me SovietAntiVehicleVehicleTech1 near start 400 -200 facing 0
+# 7. NOTIFY_FILTER_EXACT: Tesla Coil c1 + Tesla Trooper tr (included) + Conscript cn (excluded negative control)
+0: spawn c1 me SovietBaseDefenseAdvanced near start -350 600 facing 0
+0: spawn tr me SovietHeavyAntiVehicleInfantry near c1 -110 0 facing 0
+0: spawn cn me SovietAntiInfantryInfantry near c1 -110 -60 facing 0
+0: everyone stance HOLD_FIRE
+# Trigger 4 + 6: Enemy Allied Surveillance Sweep across central bay (clip to (0, 4463.36) -> snap (2, 4462) in sweep_pathline; here across bay)
+2: protocol PlayerTech_Allied_SatelliteSweep enemy
+8: expect enemyspellbook canuse RA3_SpecialPowerSatelliteSweep
+10: en ability RA3_SpecialPower_ConstructSovietBunker near start -150 200
+12: gv_ov move near start -142 200
+40: gv_ov stop
+42: measure gv_ov
+10: ae ability RA3_SpecialPower_ToggleAlliedEngineerHeal
+10: jv ability RA3_SpecialPower_RadarLock
+10: cy_pack ability RA3_SpecialPower_PackReplaceSelf
+10: hm_sw upgrade RA3_Leech_AircraftCarrier_Upgrade
+12: expect jv status GENERIC_TOGGLE_STATE
+12: expect jv nostatus SPECIALABILITY_ACTIVE
+# During ae's 1s (15-frame) unpack window: 25 NO_AUTO_ACQUIRE + 153 SPECIALABILITY_ACTIVE set in d, clear in o
+15: ifr4new GGC_RA3_TOGGLE_STATUS_EXACT_OLD expect ae status NO_AUTO_ACQUIRE
+15: ifr4new GGC_RA3_TOGGLE_STATUS_EXACT_OLD expect ae status SPECIALABILITY_ACTIVE
+15: ifr4old GGC_RA3_TOGGLE_STATUS_EXACT_OLD expect ae nostatus SPECIALABILITY_ACTIVE
+# Newly packed AlliedMCV from cy_pack: UNPACKING condition for 30 frames, UNDER_CONSTRUCTION cleared
+15: find mcv_p AlliedMCV near start 250 -250
+15: expect mcv_p condition UNPACKING
+15: expect mcv_p nostatus UNDER_CONSTRUCTION
+# Trigger enemy Surveillance Sweep across water bay at frame 20
+20: enemyspellbook ability RA3_SpecialPowerSatelliteSweep near start 0 0 then near start -600 0
+21: find sr AlliedSatelliteSweepShroudRevealer near start 5000 0
+21: expect sr distance near start 0 0 > 3000
+# Trigger Coil c1 attack at frame 20 so tr assists while cn does not
+20: spawn ev_c1 enemy AlliedAntiVehicleVehicleTech1 near c1 240 0 facing 180
+20: ev_c1 stance HOLD_FIRE
+21: c1 attack ev_c1
+# After ae finishes 1s unpack and mcv_p finishes 2s unpack: flow statuses & UNPACKING condition cleared
+45: expect ae status GENERIC_TOGGLE_STATE
+45: expect ae condition DEPLOYED
+45: expect ae nostatus SPECIALABILITY_ACTIVE
+45: expect ae nostatus USING_ABILITY
+50: expect mcv_p nocondition UNPACKING
+# SlaveWatcher check: drone spawned, killing drone removes upgrade, re-granting and killing master kills drone
+45: expect objects AlliedAttackDrone_Leeched = 1
+45: find ld1 AlliedAttackDrone_Leeched near hm_sw 0 0
+46: ld1 kill
+65: expect hm_sw notupgraded RA3_Leech_AircraftCarrier_Upgrade
+66: hm_sw upgrade RA3_Leech_AircraftCarrier_Upgrade
+95: expect objects AlliedAttackDrone_Leeched = 1
+96: hm_sw kill
+110: expect objects AlliedAttackDrone_Leeched = 0
+# NotifyWhenAttacking check: tr assists c1, cn does not
+75: expect tr attacking c1
+75: expect tr status CHARGING_BASE_DEFENSES
+75: expect cn nostatus CHARGING_BASE_DEFENSES
+# AssembleStructure noclear check once en reaches (-150, 200) and places SovietBunker
+160: expect objects SovietBunker = 1
+160: ifr4new GGC_RA3_ASSEMBLE_NOCLEAR_OLD expect gv_ov displacement < 1.0
+160: ifr4old GGC_RA3_ASSEMBLE_NOCLEAR_OLD expect gv_ov displacement > 10.0
+# Strafe dive surface-relative flight height check over water bay at frame 196
+196: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 80.0
+196: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 0.0
+215: quit

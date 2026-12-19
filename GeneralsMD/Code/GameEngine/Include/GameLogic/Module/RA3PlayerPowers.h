@@ -561,6 +561,7 @@ public:
 	/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36) Options' CANNOT_IDLE (bit 3; the importer's
 	/// RA3CannotIdle): the command "stop" not taken (ra3IgnoresIdle; read only under GGC_RA3_STRAFE_NOIDLE_OLD unset)
 	Bool m_ra3CannotIdle = FALSE;
+	Int m_ra3ShotsPerFrame = 1;	///< (Route 1 R1-1, 0x799CC0+127) ShotsToFirePerFrame (+48)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

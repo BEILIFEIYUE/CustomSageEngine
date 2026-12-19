@@ -129,6 +129,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ReplaceWith", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceWith) },
 		{ "ProjectileReplaceOCL", INI::parseObjectCreationList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_projectileReplaceOCL) },
 		{ "ReplaceUnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceUnpackTime) },
+		{ "RA3ReplaceUnpackFrames", INI::parseInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_ra3ReplaceUnpackFrames) },
 		{ "ReplaceOptions", RA3SpecialAbilityUpdateModuleData::parseReplaceOptions, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceOptions) },
 		{ "Assemble", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemble) },
 		{ "AssemblyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyTime) },
@@ -410,6 +411,13 @@ static Bool replaceNeedsRoom( const RA3SpecialAbilityUpdateModuleData *d )
 	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
 	return isPlacedLikeStructure(tt);
 }
+static Bool replaceUnpackTruncOn() { return TheGlobalData->m_ra3Only && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_UNPACK_TRUNC_OLD")); }
+static UnsignedInt ra3ReplaceUnpackFramesOf( const RA3SpecialAbilityUpdateModuleData *d )
+{
+	if (replaceUnpackTruncOn() && d->m_ra3ReplaceUnpackFrames >= 0)
+		return (UnsignedInt)d->m_ra3ReplaceUnpackFrames;
+	return d->m_replaceUnpackTime;
+}
 /// (E218, REPLACE_TRIGGER_BUSY) 7DB8D0's steps 1 and 3 on its unit: UNPACKING (as its stage begins), the busy time
 static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModuleData *d, UnsignedInt now, Bool stage )
 {
@@ -418,12 +426,13 @@ static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModule
 	if (stage)
 		RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
 	AIUpdateInterface *ai = obj->getAI();
-	const Bool busy = ai != nullptr && d->m_replaceUnpackTime > 0;
+	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
+	const Bool busy = ai != nullptr && unpackFrames > 0;
 	if (busy)
-		ai->ra3StartBusy(now + d->m_replaceUnpackTime);
+		ai->ra3StartBusy(now + unpackFrames);
 	if (logAbility())
 		fprintf(stderr, "[ra3ability] frame %u %s: its trigger's unit: %s%s till %u\n", now, obj->getTemplate()->getName().str(),
-			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + d->m_replaceUnpackTime : now);
+			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + unpackFrames : now);
 }
 
 /** OpenCNC (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3: the
@@ -457,6 +466,7 @@ static Bool replaceNoRoomPackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA
 	plays no announcer and goes on as with a building. STAND-IN: our clearForConstruction at the building's making stays (7694F0 has none:
 	ASSEMBLE_NOCLEAR, not done here). =1: the ground and the overlap looked at, no room: the building's announcer and the end, as before */
 static Bool assemblePlaceOptsOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD")); }
+static Bool assembleNoClearOn() { return TheGlobalData->m_ra3Only && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_NOCLEAR_OLD")); }
 /// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) see the header
 Bool RA3SpecialAbilityUpdate::ra3CancelCmdOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_CANCEL_ABILITY_CMD_OLD")); }
 
@@ -1997,7 +2007,9 @@ Object *RA3SpecialAbilityUpdate::assemble()
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	// (facing the way the builder came)
 	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
-	TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
+	// OpenCNC (rules 4, Route 1 R1-1 ASSEMBLE_NOCLEAR: 0x7C6690 -> 0x7694F0 spawns via Object_create without 0x54C820/0x85A650 clearForConstruction, E1 + E2)
+	if (!assembleNoClearOn())
+		TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
 	Object *b = TheThingFactory->newObject(tt, obj->getTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 	b->setProducer(obj);
 	b->setBuilder(obj);
@@ -2152,10 +2164,11 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	if (rauProjReplaceOn() && d->m_projectileReplaceOCL != nullptr)
 		ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
 	TheGameLogic->destroyObject(obj);
+	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
 	if (structure || hasUnitUnpack)
 	{
 		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(n))
-			unpack->begin(nullptr, d->m_replaceUnpackTime, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
+			unpack->begin(nullptr, unpackFrames, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
 		else
 			RA3StructureUnpackUpdate::complete(n, nullptr);
 	}
@@ -2165,7 +2178,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		for (BehaviorModule **m = n->getBehaviorModules(); *m; ++m)
 			if (CreateModuleInterface *create = (*m)->getCreate())
 				create->onBuildComplete();
-		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && d->m_replaceUnpackTime > 0)
+		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && unpackFrames > 0)
 		{
 			// OpenCNC (rules 4, result-A package 3 A; R40A-5 / R41B-3: pa30.c 7D8FA0, E1; ReplaceOptions bit 5 0x20 by the game's
 			// name table BDEC84-BDECB4, E2) the original's new object is TEMPORARILY_BUSY (8) for the unpack time, not HELD:
@@ -2173,18 +2186,22 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 			// end; the MCV out of its construction yard, 30 frames). STAND-IN: one without an AI held, as before.
 			// GGC_RA3_REPLACE_BUSY_OLD=1: HELD, as before
 			if (replaceBusyOn() && n->getAI() != nullptr)
-				n->getAI()->ra3StartFreeze(TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+				n->getAI()->ra3StartFreeze(TheGameLogic->getFrame() + unpackFrames);
 			else
-				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + unpackFrames);
 		}
 	}
-	// OpenCNC (rules 4, MC-1, R41A-17; pa30.c 7D8FA0, E1: NewObjectUnpackTime > 0: the new object's timed model condition 201 for
-	// that long, 734FC0) what it became has UNPACKING till then: SpecialPower_UnpackReplaceSelf / PackReplaceSelf forbid it (their
-	// GameDependency's ForbiddenModelConditions: SpecialPowerTemplate::ra3DepAllows), so it is not used again meanwhile.
-	// STAND-IN: the time as our frames (ReplaceUnpackTime, rounded up; the original's truncated); 7D8FA0's clearing of the new
-	// object's status 2 not done. GGC_RA3_REPLACE_UNPACK201_OLD=1: none
-	if (replaceUnpack201On() && d->m_replaceUnpackTime > 0)
-		RA3WeaponStatuses::setTimedCondition(n, MODELCONDITION_UNPACKING, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+	// OpenCNC (rules 4, MC-1, R41A-17 + Route 1 R1-1 REPLACE_UNPACK_TRUNC; pa30.c 7D8FA0, E1 + E2: NewObjectUnpackTime > 0 sets timed
+	// model condition 201 for truncated frames and clears status 2 UNDER_CONSTRUCTION). GGC_RA3_REPLACE_UNPACK201_OLD=1: none
+	if (replaceUnpack201On() && unpackFrames > 0)
+	{
+		RA3WeaponStatuses::setTimedCondition(n, MODELCONDITION_UNPACKING, TheGameLogic->getFrame() + unpackFrames);
+		if (replaceUnpackTruncOn() && RA3StructureUnpackUpdate::of(n) == nullptr)
+		{
+			n->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+			RA3WeaponStatuses::set(n, "UNDER_CONSTRUCTION", FALSE);
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

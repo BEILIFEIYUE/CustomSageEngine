@@ -112,6 +112,7 @@ public:
 	std::vector<AsciiString> m_replaceWith;	///< (R6.4) ReplaceSelfSpecialAbility: what it becomes (the first)
 	const ObjectCreationList *m_projectileReplaceOCL = nullptr; ///< Uprising ProjectileReplaceSelfSpecialAbility OtherObjectCreationList
 	UnsignedInt m_replaceUnpackTime = 0;		///< frames; 0: the new one's own
+	Int m_ra3ReplaceUnpackFrames = -1;		///< (Route 1 R1-1, 0x7D8FA0/0x7DB8D0) truncated (int)(seconds * 15.0f); -1: use m_replaceUnpackTime
 	UnsignedInt m_replaceOptions = 0;		///< REPLACE_* bits
 	std::vector<AsciiString> m_assemble;	///< (R6.4 (3)) AssembleStructureSpecialAbilityUpdate: the building it puts up there
 	UnsignedInt m_assemblyTime = 0;		///< frames it is under construction

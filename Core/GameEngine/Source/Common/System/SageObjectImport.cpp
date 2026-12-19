@@ -8339,6 +8339,9 @@ static void ra3StrafeDiveLines(std::string &behaviors, const TokenObject &m)
 	behaviors += "    RA3MinRadius = " + num(m.getFloat("MinRadius")) + "\n";
 	behaviors += "    RA3DivingFloor = " + num(m.getFloat("DivingFloor")) + "\n";
 	behaviors += "    RA3JitterOffset = " + num(m.getFloat("TargetJitterOffset")) + "\n";
+	const int shotsPerFrame = m.getInt("ShotsToFirePerFrame", 1);
+	if (shotsPerFrame > 1)
+		behaviors += "    RA3ShotsPerFrame = " + std::to_string(shotsPerFrame) + "\n";
 	// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36) Options bit 3 CANNOT_IDLE: RA3CannotIdle
 	// (read only under GGC_RA3_STRAFE_NOIDLE_OLD unset: RA3StrafeAreaUpdate::ra3IgnoresIdle)
 	if (m.getU32("Options") & 8u)
@@ -8713,7 +8716,10 @@ void Importer::ra3ProjectileReplaceModule(std::string &behaviors, const TokenObj
 		s += "    ProjectileReplaceOCL = " + ocl(*otherOcl, atTarget) + "\n";
 	}
 	if (m.getFloat("NewObjectUnpackTime") > 0.0f)
+	{
 		s += "    ReplaceUnpackTime = " + ms("NewObjectUnpackTime") + "\n";
+		s += "    RA3ReplaceUnpackFrames = " + std::to_string((int)(m.getFloat("NewObjectUnpackTime") * 15.0f)) + "\n";
+	}
 	static const char *const OPTIONS[] = {"COPY_TARGET_OBJECT", "IGNORE_TERRAIN_RESTRICTIONS", "COPY_UPGRADES",
 	                                      "DISABLE_DURING_REPLACE", "CHECK_BUILD_ASSISTANT",
 	                                      "DISABLE_NEW_OBJECT_DURING_UNPACK", "CLEAR_LOCATION",
@@ -12526,16 +12532,21 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		else if (m.isType("SlaveWatcherBehavior"))
 		{
 			const uint32_t up = refId(m, "RemoveUpgrade", "UpgradeTemplate");
+			const uint32_t grantUp = refId(m, "GrantUpgrade", "UpgradeTemplate");
 			// (E265M 12-16) the Uprising merge's fields (LetSlaveLive, ForceSameTeam, WatchingSpawnedSlave, the statuses): read for
-			// Uprising's objects only; Red Alert 3's watcher as before the merge (its RemoveUpgrade alone, none without one)
+			// Uprising's objects only; Red Alert 3's 0x7E0380/0x7A29D0/0x77C980/0x77CA90 fields are imported into separate RA3* keys
+			// gated under GGC_RA3_SLAVE_WATCHER_RA3_OLD so rules-3 sleepy-update heap order is 100% unchanged.
 			const bool rauWatcher = currentGame() == Game::Uprising;
+			const bool ra3Watcher = currentGame() == Game::RedAlert3;
 			const bool letLive = !rauWatcher || m.getBool("LetSlaveLive", true);
 			const bool forceTeam = rauWatcher && m.getBool("ForceSameTeam", false);
 			const bool watchSpawned = rauWatcher && m.getBool("WatchingSpawnedSlave", false);
+			const bool ra3LetLive = !ra3Watcher || m.getBool("LetSlaveLive", true);
+			const bool ra3ShareUp = ra3Watcher && m.getBool("ShareUpgrades", false);
 			const TokenObject v = m.object("ObjectStatusValidation");
 			const std::string req = rauWatcher && v.valid() ? flagNames(v.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
 			const std::string forb = rauWatcher && v.valid() ? flagNames(v.getFlags("ForbiddenStatus", ObjectStatusWords), ObjectStatusNames) : "";
-			if (!up && letLive && !forceTeam && !watchSpawned && req.empty() && forb.empty())
+			if (!up && !(ra3Watcher && grantUp) && letLive && !forceTeam && !watchSpawned && req.empty() && forb.empty())
 				res.skipped.push_back("Behaviors/SlaveWatcherBehavior (no RemoveUpgrade)");
 			else
 			{
@@ -12552,6 +12563,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    RequiredStatus = " + req + "\n";
 				if (!forb.empty())
 					behaviors += "    ForbiddenStatus = " + forb + "\n";
+				if (ra3Watcher && !ra3LetLive)
+					behaviors += "    RA3LetSlaveLive = No\n";
+				if (ra3ShareUp)
+					behaviors += "    RA3ShareUpgrades = Yes\n";
+				if (ra3Watcher && grantUp)
+					behaviors += "    RA3GrantUpgrade = " + upgrade(grantUp) + "\n";
 				behaviors += "  End\n";
 			}
 		}
@@ -12795,7 +12812,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    PackTime = " + ms("PackTime") + "\n";
 				behaviors += "    ReplaceWith = " + with + "\n";
 				if (m.getFloat("NewObjectUnpackTime") > 0)
+				{
 					behaviors += "    ReplaceUnpackTime = " + ms("NewObjectUnpackTime") + "\n";
+					behaviors += "    RA3ReplaceUnpackFrames = " + std::to_string((int)(m.getFloat("NewObjectUnpackTime") * 15.0f)) + "\n";
+				}
 				// (ReplaceSelfOptions, in their order)
 				static const char *const OPTIONS[] = {"COPY_TARGET_OBJECT", "IGNORE_TERRAIN_RESTRICTIONS", "COPY_UPGRADES",
 				                                      "DISABLE_DURING_REPLACE", "CHECK_BUILD_ASSISTANT",
@@ -14031,9 +14051,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					std::string friends;
 					const TokenObject f = m.object("AcceptableFriends");
 					if (f.valid())
+					{
 						for (uint32_t id : f.ids("IncludeThing"))
 							if (const Asset *g = opt.find ? opt.find("GameObject", id) : nullptr)
 								friends += " " + objectName(g->instanceName());
+						behaviors += "    RA3NotifyFilter = " + objectFilter(f) + "\n";
+					}
 					if (!friends.empty())
 						behaviors += "    RA3NotifyFriends =" + friends + "\n";
 					ra3NotifyAssistIdLine(behaviors, m);
@@ -17031,6 +17054,7 @@ static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const
 			else if (k == "RA3NotifyMobileFriends") sp->ra3NotifyMobile = parseYesNoBool(toks[2]);
 			else if (k == "RA3NotifyIgnoreDisabled") sp->ra3NotifyIgnoreDisabled = parseYesNoBool(toks[2]);
 			else if (k == "RA3NotifyFriends") assignVec(toks, sp->ra3NotifyFriends);
+			else if (k == "RA3NotifyFilter") sp->ra3NotifyFilter = joinRestTokens(toks, 2);
 			else if (k == "RA3NotifyAssistModuleId") sp->ra3NotifyAssistModuleId = toks[2];
 			else if (k == "RA3AssistResponse") sp->ra3Assist = parseYesNoBool(toks[2]);
 			else if (k == "RA3AssistStatus") assignVec(toks, sp->ra3AssistStatus);
@@ -17521,6 +17545,7 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "ReplaceWith") appendVec(toks, sa->replaceWith);
 			else if (k == "ProjectileReplaceOCL") sa->projectileReplaceOCL = toks[2];
 			else if (k == "ReplaceUnpackTime") { sa->hasReplaceUnpackTime = true; sa->replaceUnpackTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "RA3ReplaceUnpackFrames") { sa->hasRA3ReplaceUnpackFrames = true; sa->ra3ReplaceUnpackFrames = atoi(toks[2].c_str()); }
 			else if (k == "ReplaceOptions") replaceVec(toks, sa->replaceOptions);
 			else if (k == "Assemble") appendVec(toks, sa->assemble);
 			else if (k == "AssemblyTime") { sa->hasAssemblyTime = true; sa->assemblyTimeMs = parseU32Ms(toks[2]); }
@@ -18254,6 +18279,9 @@ static bool tryConvertRA3PowerDroneIntelSpec(BinaryModuleSpec &ms, const std::ve
 		else if (k == "WatchingSpawnedSlave") sp->watchingSpawnedSlave = parseYesNoBool(toks[2]);
 		else if (k == "RequiredStatus") appendVec(toks, sp->requiredStatus);
 		else if (k == "ForbiddenStatus") appendVec(toks, sp->forbiddenStatus);
+		else if (k == "RA3LetSlaveLive") { sp->hasRA3LetSlaveLive = true; sp->ra3LetSlaveLive = parseYesNoBool(toks[2]); }
+		else if (k == "RA3ShareUpgrades") sp->ra3ShareUpgrades = parseYesNoBool(toks[2]);
+		else if (k == "RA3GrantUpgrade") appendVec(toks, sp->ra3GrantUpgrades);
 		else if (k == "EffectRadius" || k == "Radius" || k == "Range") sp->radius = (float)atof(toks[2].c_str());
 		else if (k == "HealingPointsPerSecond") sp->pointsPerSecond = (float)atof(toks[2].c_str());
 		else if (k == "HealingPercentPerSecond") { sp->hasPercentPerSecond = true; sp->percentPerSecondPct = parseFloatStripPct(toks[2]); }
@@ -18323,6 +18351,7 @@ static bool tryConvertRA3PowerDroneIntelSpec(BinaryModuleSpec &ms, const std::ve
 		else if (k == "RA3DivingFloor") sp->ra3DivingFloor = (float)atof(toks[2].c_str());
 		else if (k == "RA3JitterOffset") sp->ra3JitterOffset = (float)atof(toks[2].c_str());
 		else if (k == "RA3CannotIdle") sp->ra3CannotIdle = parseYesNoBool(toks[2]);
+		else if (k == "RA3ShotsPerFrame") sp->ra3ShotsPerFrame = atoi(toks[2].c_str());
 		else if (k == "MaxAttacksPerTarget") sp->maxAttacksPerTarget = atoi(toks[2].c_str());
 		else if (k == "NodeLifetime") { sp->hasNodeLifetime = true; sp->nodeLifetimeMs = parseU32Ms(toks[2]); }
 		else if (k == "DamageInterval") { sp->hasDamageInterval = true; sp->damageIntervalMs = parseU32Ms(toks[2]); }

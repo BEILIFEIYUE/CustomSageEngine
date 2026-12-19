@@ -181,6 +181,11 @@ Bool derivedOn(const Object *obj, Int kind)
 /// OpenCNC (rules 4, E154 12-06, the package 10D: BHR-11) OCLMonitorUpdate's Options, by bit (the XSD's order: R45A-13)
 static const char *const RA3MonitorOptionNames[] = { "MASTER", "KILL_WHEN_RELEASED", "RELEASE_WHEN_MASTER_CHANGES_TARGET", nullptr };
 
+static void parseRA3NotifyFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
+
 void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -200,6 +205,7 @@ void RA3WeaponStatusesModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3NotifyMobileFriends", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyMobile) },
 		{ "RA3NotifyIgnoreDisabled", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyIgnoreDisabled) },
 		{ "RA3NotifyFriends", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyFriends) },
+		{ "RA3NotifyFilter", parseRA3NotifyFilter, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyFilter) },
 		{ "RA3NotifyAssistModuleId", INI::parseAsciiString, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3NotifyAssistModuleId) },
 		{ "RA3AssistResponse", INI::parseBool, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3Assist) },
 		{ "RA3AssistStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3WeaponStatusesModuleData, m_ra3AssistStatus) },
@@ -1108,12 +1114,19 @@ Bool RA3WeaponStatuses::assistOff(Object *responder)
 	return TRUE;
 }
 
-/** (4C) 71C650: the allies in NotifyRadius of the template names given (STAND-IN for AcceptableFriends: its IncludeThing, its
-	Relationship ALLIES), near to far; on: told while fewer than MaxFriendsToNotify; off: each one that stops, one fewer */
+static Bool ra3NotifyFilterExactOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_FILTER_EXACT_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/** (4C) 71C650: the friends in NotifyRadius matching AcceptableFriends (+32 ObjectFilter) and carrying AttackAssistResponseBehavior (vt+280),
+	near to far; on: told while fewer than MaxFriendsToNotify; off: each one that stops, one fewer */
 void RA3WeaponStatuses::ra3NotifyFriends(Bool on)
 {
 	Object *obj = getObject();
 	const RA3WeaponStatusesModuleData *d = getRA3WeaponStatusesModuleData();
+	const Bool exactFilter = ra3NotifyFilterExactOn();
 	PartitionFilterAlive filterAlive;
 	PartitionFilter *filters[] = { &filterAlive, nullptr };
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_ra3NotifyRadius, FROM_CENTER_2D, filters,
@@ -1121,14 +1134,29 @@ void RA3WeaponStatuses::ra3NotifyFriends(Bool on)
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *f = iter->first(); f != nullptr; f = iter->next())
 	{
-		if (f == obj || obj->getRelationship(f) != ALLIES)
+		if (f == obj)
 			continue;
-		Bool listed = FALSE;
-		for (const AsciiString &n : d->m_ra3NotifyFriends)
-			if (f->getTemplate()->getName() == n)
-				listed = TRUE;
-		if (!listed)
-			continue;
+		if (exactFilter)
+		{
+			if (f->isEffectivelyDead() || f->testStatus(OBJECT_STATUS_MASKED))
+				continue;
+			if (d->m_ra3NotifyFilter.isSet() && !d->m_ra3NotifyFilter.matches(f, obj))
+				continue;
+			const RA3WeaponStatuses *fws = f->getRA3WeaponStatuses();
+			if (fws == nullptr || !fws->getRA3WeaponStatusesModuleData()->m_ra3Assist)
+				continue;
+		}
+		else
+		{
+			if (obj->getRelationship(f) != ALLIES)
+				continue;
+			Bool listed = FALSE;
+			for (const AsciiString &n : d->m_ra3NotifyFriends)
+				if (f->getTemplate()->getName() == n)
+					listed = TRUE;
+			if (!listed)
+				continue;
+		}
 		if (on)
 		{
 			if (m_ra3NotifyCount >= d->m_ra3NotifyMax)

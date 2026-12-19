@@ -19,9 +19,13 @@ timebase: 15
 21: expect sr distance near start 0 0 > 3000
 every 15: report sr
 196: expect sr distance near start -600 0 < 100
-196: expect sr height > -29.50   # (e212ca2: d = o, the preferred heights logged only)
-196: expect sr height < -29.30
-200: expect sr height > -63.20
-200: expect sr height < -63.00
+196: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > -29.50   # (e212ca2: d = o, the preferred heights logged only)
+196: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < -29.30
+196: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 106.10   # (Route 1 R1-1: 744BA0 / 6FAF10 / 6F6830 / 6F68D0 surface-relative z step)
+196: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 106.30
+200: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > -63.20
+200: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < -63.00
+200: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 107.40
+200: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 107.60
 500: expect objects AlliedSatelliteSweepShroudRevealer = 0
 520: quit

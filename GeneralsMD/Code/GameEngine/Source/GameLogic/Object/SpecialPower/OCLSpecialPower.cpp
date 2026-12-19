@@ -398,6 +398,12 @@ void OCLSpecialPower::ra3DoSpecialPowerAtPoints( const Coord3D *points, Int coun
 	itself); then (cell x * 20 + 2, cell y * 20 + 2, the ground there) ([BE6630] 20.0, [BE6180] 2.0, E2). Our pathfinding
 	cells are 10: this point alone goes by 20 */
 // ------------------------------------------------------------------------------------------------
+static Bool ra3ChronoOclSnapOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CHRONO_OCL_SNAP_OLD" );
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
 void OCLSpecialPower::ra3SnapToPathCell( Coord3D *p )
 {
 	if( p == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr || TheTerrainLogic == nullptr )
@@ -422,21 +428,61 @@ void OCLSpecialPower::ra3SnapToPathCell( Coord3D *p )
 		return;
 	if( blocked( here ) )
 	{
-		Bool found = FALSE;
-		for( Int r = 1; r <= RA3_PATH_CELL_SEARCH && !found; ++r )
-			for( Int dy = -r; dy <= r && !found; ++dy )
-				for( Int dx = -r; dx <= r && !found; ++dx )
+		// OpenCNC (rules 4, Route 1 R1-1 CHRONO_OCL_SNAP: 0x6940E0 -> 0x692F00 -> 0x68E310 uses the 400-cell spiral lap min-d^2 search;
+		// if all 400 cells are unwalkable, 0x68E310 returns 0 and 0x6940E0 leaves *p untouched; =1: 5-ring box scan as before, E1 + E2)
+		if( ra3ChronoOclSnapOn() )
+		{
+			static const Int dirX[4] = { 1, 0, -1, 0 };
+			static const Int dirY[4] = { 0, 1, 0, -1 };
+			Int budget = 400, dx = 0, dy = 0, best = 0, bestX = cx, bestY = cy;
+			for( Int s = 1; best == 0 && budget > 0; s += 2 )
+			{
+				budget -= 2 + 4 * s;
+				for( Int run = 0; run < 4; ++run )
 				{
-					if( dx != -r && dx != r && dy != -r && dy != r )
-						continue;
-					const PathfindCell *c = cellOf( cx + dx, cy + dy );
-					if( c != nullptr && !blocked( c ) )
+					const Int len = run < 2 ? s : s + 1;
+					for( Int k = 0; k < len; ++k )
 					{
-						cx += dx;
-						cy += dy;
-						found = TRUE;
+						dx += dirX[run];
+						dy += dirY[run];
+						const Int d2 = dx * dx + dy * dy;
+						if( best == 0 || d2 < best )
+						{
+							const PathfindCell *c = cellOf( cx + dx, cy + dy );
+							if( c != nullptr && !blocked( c ) )
+							{
+								best = d2;
+								bestX = cx + dx;
+								bestY = cy + dy;
+							}
+						}
 					}
 				}
+			}
+			if( best != 0 )
+			{
+				cx = bestX;
+				cy = bestY;
+			}
+		}
+		else
+		{
+			Bool found = FALSE;
+			for( Int r = 1; r <= RA3_PATH_CELL_SEARCH && !found; ++r )
+				for( Int dy = -r; dy <= r && !found; ++dy )
+					for( Int dx = -r; dx <= r && !found; ++dx )
+					{
+						if( dx != -r && dx != r && dy != -r && dy != r )
+							continue;
+						const PathfindCell *c = cellOf( cx + dx, cy + dy );
+						if( c != nullptr && !blocked( c ) )
+						{
+							cx += dx;
+							cy += dy;
+							found = TRUE;
+						}
+					}
+		}
 	}
 	p->x = cx * 20.0f + 2.0f;
 	p->y = cy * 20.0f + 2.0f;
@@ -554,12 +600,19 @@ Bool OCLSpecialPower::ra3OffsetStart( const Coord3D &target, Coord3D *start ) co
 		second = *found->getPosition();
 	const Real ux = second.x - target.x, uy = second.y - target.y, uz = second.z - target.z;
 	const Real len = sqrtf( ux * ux + uy * uy + uz * uz );
-	if( len <= 0.001f )
-		return FALSE;
 	Coord3D at = target;
-	at.x += modData->m_ra3CreateOffset * ux / len;
-	at.y += modData->m_ra3CreateOffset * uy / len;
-	at.z += modData->m_ra3CreateOffset * uz / len;
+	if( len <= 0.001f )
+	{
+		if( !ra3ChronoOclSnapOn() )
+			return FALSE;
+		// OpenCNC (rules 4, Route 1 R1-1 CHRONO_OCL_SNAP: 0x709D90 sets unit scale v7 = 0 when len == 0 and still runs 0x6940E0 on target, E1 + E2)
+	}
+	else
+	{
+		at.x += modData->m_ra3CreateOffset * ux / len;
+		at.y += modData->m_ra3CreateOffset * uy / len;
+		at.z += modData->m_ra3CreateOffset * uz / len;
+	}
 	const Coord3D raw = at;
 	ra3SnapStartCell( &at );
 	static const Bool tell = getenv( "GGC_RA3_CMD_LOG" ) != nullptr && getenv( "GGC_RA3_CMD_LOG" )[0] == '1';
