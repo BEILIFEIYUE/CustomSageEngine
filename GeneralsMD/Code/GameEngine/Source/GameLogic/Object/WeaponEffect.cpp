@@ -3612,13 +3612,21 @@ public:
 // what is coming, as its weapon fires (WeaponTemplate::fireWeaponTemplate -> WeaponEffect::ra3InformAtFire; at its impact
 // nothing): the time to impact t = |shooter -> point| / WeaponSpeed (a frame's: our logic's frame is the original's; 0 for a
 // speed under 1e-4), arriving from now + (Int)(MinFudge x t) till now + (Int)(t x MaxFudge + 0.99), the damage its weapon would do
-// (an estimate for each); only those with TrackIncomingWeaponFireBehavior keep it (RA3AI::informTarget). STAND-IN: the point its
-// target's place, else the place fired at; those round it within the weapon's primary damage radius when its damage on the
-// target is above 1e-4 (75BC70's radius E0). =1 or not rules 4: nothing, as before (the importer writes MinFudge / MaxFudge
-// whatever the switch)
+// (an estimate for each); only those with TrackIncomingWeaponFireBehavior keep it (RA3AI::informTarget).
+// OpenCNC (rules 4, Route 1 R1-2 INFORM_TARGET_EXACT: 0x75BD90 vt 0xC2DAA0 -> 0x743400 -> 0x75BC70, E1 + E2):
+// requires victim != nullptr, informs victim unconditionally, then queries nugget's own Radius (+16) scaled by source's
+// AREA_OF_EFFECT (32) (and RANGE when DamageDealtAtSelfPosition) in 3D sphere excluding victim, dead, and KINDOF_INERT (89).
+// GGC_RA3_INFORM_TARGET_EXACT_OLD=1: old primaryDamageRadius & damage > 1e-4 stand-in.
+static Bool ra3InformTargetExactOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFORM_TARGET_EXACT_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 class InformTargetEffect : public WeaponEffect
 {
 public:
+	Real m_radius = 0.0f;
 	Real m_minFudge = 0.85f;
 	Real m_maxFudge = 1.15f;
 
@@ -3626,6 +3634,7 @@ public:
 	{
 		static const FieldParse table[] =
 		{
+			{ "Radius", INI::parseReal, nullptr, offsetof( InformTargetEffect, m_radius ) },
 			{ "MinFudge", INI::parseReal, nullptr, offsetof( InformTargetEffect, m_minFudge ) },
 			{ "MaxFudge", INI::parseReal, nullptr, offsetof( InformTargetEffect, m_maxFudge ) },
 			{ nullptr, nullptr, nullptr, 0 }
@@ -3638,7 +3647,13 @@ public:
 	virtual void apply(const WeaponHit &) const override {}   // (E132 12-01: told as it fires, informAtFire)
 	void informAtFire(const WeaponTemplate *w, const Object *source, Object *victim, const Coord3D *pos, const WeaponBonus &bonus) const
 	{
-		if (victim == nullptr && pos == nullptr)
+		const Bool exact = ra3InformTargetExactOn();
+		if (exact)
+		{
+			if (source == nullptr || victim == nullptr)
+				return;
+		}
+		else if (victim == nullptr && pos == nullptr)
 			return;
 		const Coord3D point = victim != nullptr ? *victim->getPosition() : *pos;
 		const Real speed = w->getWeaponSpeed();
@@ -3658,13 +3673,29 @@ public:
 			damage = w->estimateWeaponTemplateDamage(source, victim, nullptr, bonus);
 			RA3AI::informTarget(victim, source->getID(), w, damage, earliest, latest);
 		}
-		const Real radius = w->getPrimaryDamageRadius(bonus);
-		if ((victim != nullptr && damage <= 1.0e-4f) || radius <= 0.0f)
-			return;
+		Real radius = 0.0f;
+		if (exact)
+		{
+			radius = m_radius;
+			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(source))
+			{
+				radius *= pool->multiplier(RA3AttributeModifierPool::AREA_OF_EFFECT);
+				if (w->getDamageDealtAtSelfPosition())
+					radius *= pool->multiplier(RA3AttributeModifierPool::RANGE);
+			}
+			if (radius <= 1.0e-4f)
+				return;
+		}
+		else
+		{
+			radius = w->getPrimaryDamageRadius(bonus);
+			if ((victim != nullptr && damage <= 1.0e-4f) || radius <= 0.0f)
+				return;
+		}
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&point, radius, FROM_BOUNDINGSPHERE_3D);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o != nullptr; o = iter->next())
-			if (o != victim && !o->isEffectivelyDead())
+			if (o != victim && !o->isEffectivelyDead() && (!exact || !o->isKindOf(KINDOF_INERT)))
 				RA3AI::informTarget(o, source->getID(), w, w->estimateWeaponTemplateDamage(source, o, nullptr, bonus), earliest, latest);
 	}
 };
@@ -4467,6 +4498,8 @@ WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectS
 	case Sage::BinaryWeaponEffectSpec::EFF_INFORMTARGET:
 	{
 		InformTargetEffect *e = new InformTargetEffect;
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
 		e->m_minFudge = SageBinaryBinder::iniQuantizeNum(spec.minFudge);
 		e->m_maxFudge = SageBinaryBinder::iniQuantizeNum(spec.maxFudge);
 		created = e;

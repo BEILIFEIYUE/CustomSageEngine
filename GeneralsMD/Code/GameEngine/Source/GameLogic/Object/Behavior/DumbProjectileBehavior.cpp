@@ -45,6 +45,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DumbProjectileBehavior.h"
 #include "Common/OpenCNCRules.h"
+#include "Common/SageAssetManager.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E169 12-06, bomb47) the shields' sweep of a falling bomb
@@ -839,6 +840,21 @@ Bool DumbProjectileBehavior::projectileHandleCollision( Object *other )
 	if( m_ra3LineFlying && !m_ra3Captured )
 		return true;
 
+	// OpenCNC (rules 4, Route 1 R1-2 BEZIER_GROUND_IMPACT: 0x7D8670 -> 0x6E0E70 Height_dispatchChain, E1 + E2):
+	// Type == 0 (MISSILE, !m_ra3Torpedo) BezierProjectileBehavior never checks terrain or water height mid-curve;
+	// Type == 1 (TORPEDO, m_ra3Torpedo) only checks !isUnderwater (detonating if it exits water, passing while underwater).
+	const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
+	const Bool ra3BezierGroundNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(bezierGroundOld != nullptr && bezierGroundOld[0] == '1');
+	if (other == nullptr && ra3BezierGroundNew && d->m_ra3FlightPathAdjustRaw >= 0.0f && !m_flightPath.empty())
+	{
+		if (!d->m_ra3Torpedo)
+			return true;
+		const Coord3D *p = getObject()->getPosition();
+		if (TheTerrainLogic->isUnderwater(p->x, p->y))
+			return true;
+	}
+
 	// OpenCNC (Red Alert 3, R11.2 (6)): to a torpedo the sea's surface is no ground (Object's height is above the water);
 	// under it, it goes on to its target (a submerged submarine: the Riptide ACV's at the Akula). The sea's floor still
 	// is. GGC_RA3_TORPEDO_OLD=1: it goes off at the surface, as before
@@ -930,13 +946,23 @@ void DumbProjectileBehavior::detonate()
     return;
 
 	Object* obj = getObject();
-	// RAU 1.0 E2: BezierProjectileBehavior::handleImpact (0x007F2AC0 -> 0x007F7F90) plays moduleData + 172
-	// (GroundHitFX) via FXList::doFXObj (0x004DAE40) at the impact position when bounceCount == 0.
+	// RA3 1.12 (0x7C3640 +164, E1 + E2) & RAU 1.0 (0x007F2AC0 -> 0x007F7F90 +172, E2): BezierProjectileBehavior::handleImpact
+	// plays GroundHitFX at the impact position when bounceCount == 0.
 	if (const FXList *groundFX = getDumbProjectileBehaviorModuleData()->m_ra3GroundHitFX)
 	{
-		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-		if (!(rauCompatOld != nullptr && rauCompatOld[0] == '1'))
-			FXList::doFXPos(groundFX, obj->getPosition());
+		const Bool isRauObj = SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising;
+		if (isRauObj)
+		{
+			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+			if (!(rauCompatOld != nullptr && rauCompatOld[0] == '1'))
+				FXList::doFXPos(groundFX, obj->getPosition());
+		}
+		else
+		{
+			const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
+			if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(bezierGroundOld != nullptr && bezierGroundOld[0] == '1'))
+				FXList::doFXPos(groundFX, obj->getPosition());
+		}
 	}
 	if (m_detonationWeaponTmpl)
 	{

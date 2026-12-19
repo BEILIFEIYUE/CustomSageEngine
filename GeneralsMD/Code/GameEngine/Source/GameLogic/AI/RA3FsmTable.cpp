@@ -170,6 +170,7 @@
 #include "GameLogic/RA3WeaponSounds.h"	// (F3: the attack's end, as AIAttackState's)
 #include "GameLogic/Weapon.h"	// (F3: the firing stand-in, the ranges)
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/TurretAI.h"
 #include "GameLogic/PartitionManager.h"	// (F3: 7F4650's angle to the target)
 #include "Common/ModelState.h"	// (F3: 9's ATTACKING)
 #include "Common/AudioEventRTS.h"
@@ -2533,6 +2534,18 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// or lying (MC 228 / 229): no fire request, the exit of NO_ATTACK's (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
 	if ( obj->ra3KnockHoldsFire() )
 		return;
+	// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
+	{
+		WeaponSlotType curSlot = PRIMARY_WEAPON;
+		(void)obj->getCurrentWeapon( &curSlot );
+		if ( obj->getAI() != nullptr )
+		{
+			if ( !obj->getAI()->ra3WeaponSlotAllowsFireInAbility( curSlot ) )
+				return;
+		}
+		else if ( TurretAI::ra3AbilityActiveOn() && RA3WeaponStatuses::isOn( obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" ) )
+			return;
+	}
 	// OpenCNC (rules 4, E275 12-18, FIRE_STATUS: WPN-6, 759DF0 -> 6FEB30, E1 + E2) weapon firing status gate on shooter
 	if ( !weapon->getTemplate()->ra3FiringStatusAllows( obj ) )
 		return;
@@ -2562,7 +2575,7 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// request new this frame: its Ready sees it the next frame. GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
 	if ( weapon->ra3InterleaveFresh( obj ) )
 		return;
-	if ( victim && weapon->ra3WantsPreFire( victim ) )
+	if ( victim && weapon->ra3WantsPreFire( victim, obj ) )
 	{
 		// (round 24 D 24.7 (a)) the request a frame before its PreFire (Weapon::ra3PreFireRequestMatured)
 		if ( !weapon->ra3PreFireRequestMatured( obj, victim ) )
@@ -2576,7 +2589,7 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// synced, its PreFire, the shot 9857 (+38 after its request), E3; R50TA-18 the Athena / the Stingray at a point, E3) at a point too: its
 	// request a frame before, then its PreAttackDelay (Weapon::ra3WantsPreFireAt / ra3PreFireRequestMaturedAt / preFireWeaponAt; PER_TARGET:
 	// another point = another target, R50D-59). GGC_RA3_POINT_PREFIRE_OLD=1: none at a point, as before
-	if ( victim == nullptr && pos != nullptr && Weapon::ra3PointPreFireOn() && weapon->ra3WantsPreFireAt( pos ) )
+	if ( victim == nullptr && pos != nullptr && Weapon::ra3PointPreFireOn() && weapon->ra3WantsPreFireAt( pos, obj ) )
 	{
 		if ( !weapon->ra3PreFireRequestMaturedAt( obj, pos ) )
 			return;
@@ -4024,7 +4037,9 @@ public:
 		if ( AIUpdateInterface *ra3Ai = obj->getAI() )
 			ra3Ai->ra3AimExitSet( m_ra3KeptSet );
 		m_ra3KeptSet = (Int)LOCOMOTORSET_INVALID;
-		if ( Weapon *weapon = obj->getCurrentWeapon() )
+		if ( Weapon::ra3PreFirePerTargetSetOn() )
+			obj->ra3LeftAimAll();
+		else if ( Weapon *weapon = obj->getCurrentWeapon() )
 			weapon->ra3LeftAim();
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ) );
 	}

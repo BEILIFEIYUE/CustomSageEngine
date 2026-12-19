@@ -2309,6 +2309,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		{
 			BinaryWeaponEffectSpec e;
 			e.type = BinaryWeaponEffectSpec::EFF_INFORMTARGET;
+			e.radius = n.getFloat("Radius", 0.0f);
 			e.minFudge = n.getFloat("MinTimeToImpactFudgeFactor", 0.85f);
 			e.maxFudge = n.getFloat("MaxTimeToImpactFudgeFactor", 1.15f);
 			binEffects.push_back(std::move(e));
@@ -3612,9 +3613,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 		}
 		else if (n.isType("InformTargetNugget"))
 		{
-			// (rules 4, E132 12-01, NBM-5 / NUG-7: 742B60, E1) its time-to-impact fudge factors (InformTargetEffect reads them only under
-			// rules 4, GGC_RA3_INFORM_TARGET_OLD unset)
+			// (rules 4, E132 12-01, NBM-5 / NUG-7: 742B60, E1; Route 1 R1-2 INFORM_TARGET_EXACT: 75BD90 / C2DAA0 +16 Radius, E1 + E2)
 			effects += "  Effect = InformTarget\n";
+			const float rad = n.getFloat("Radius", 0.0f);
+			if (rad > 0.0f)
+				effects += "    Radius = " + num(rad) + "\n";
 			effects += "    MinFudge = " + num(n.getFloat("MinTimeToImpactFudgeFactor", 0.85f)) + "\n";
 			effects += "    MaxFudge = " + num(n.getFloat("MaxTimeToImpactFudgeFactor", 1.15f)) + "\n";
 			effects += "  End\n";
@@ -5647,9 +5650,12 @@ std::string Importer::projectile(const Asset &go)
 			const int BEZIER_TORPEDO = 1;
 			if (m.getInt("Type") == BEZIER_TORPEDO)
 				flight += "    RA3Torpedo = Yes\n";
-			// RAU 1.0 E2: BezierProjectileBehavior::handleImpact (0x007F2AC0 -> 0x007F7F90, moduleData + 172 GroundHitFX
-			// played via 0x004DAE40 when bounceCount == 0). Gated on Uprising so RA3 1.12 INI stays unchanged.
-			if (isUprisingData() && !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1'))
+			// RA3 1.12 (0x7C3640 +164, E1 + E2) & RAU 1.0 (0x007F2AC0 -> 0x007F7F90 +172, E2): BezierProjectileBehavior::handleImpact
+			// plays GroundHitFX at the impact position when bounceCount == 0.
+			const bool importGroundHitFX = isUprisingData()
+				? !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1')
+				: (currentGame() == Game::RedAlert3 && !(GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD")[0] == '1'));
+			if (importGroundHitFX)
 				if (const Asset *fx = ref(m, "GroundHitFX", "FXList"))
 					flight += "    RA3GroundHitFX = " + fxList(*fx) + "\n";
 		}
@@ -15287,7 +15293,10 @@ std::string Importer::projectileBinary(const Asset &go)
 			}
 			if (m.getInt("Type") == 1)
 				flightSpec.ra3Torpedo = true;
-			if (isUprisingData() && !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1'))
+			const bool importGroundHitFX = isUprisingData()
+				? !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1')
+				: (currentGame() == Game::RedAlert3 && !(GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD")[0] == '1'));
+			if (importGroundHitFX)
 				if (const Asset *fx = ref(m, "GroundHitFX", "FXList"))
 					flightSpec.ra3GroundHitFX = fxList(*fx);
 		}

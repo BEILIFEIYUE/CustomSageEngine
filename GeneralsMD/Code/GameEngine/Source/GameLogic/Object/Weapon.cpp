@@ -5530,7 +5530,7 @@ Bool Weapon::ra3PreFireRequestMatured( const Object *source, const Object *victi
 {
 	if ( GGC_LOGIC_ENV("GGC_RA3_PREFIRE_LATENCY_OLD") && GGC_LOGIC_ENV("GGC_RA3_PREFIRE_LATENCY_OLD")[0] == '1' )
 		return TRUE;
-	if ( !TheGlobalData->m_ra3Only || !m_template->hasRA3Times() || getStatus() != READY_TO_FIRE || !ra3WantsPreFire( victim ) )
+	if ( !TheGlobalData->m_ra3Only || !m_template->hasRA3Times() || getStatus() != READY_TO_FIRE || !ra3WantsPreFire( victim, source ) )
 		return TRUE;
 	if ( source == nullptr || OpenCNCRules::ruleSetOf( source ) != OpenCNCRules::RULESET_RA3 )
 		return TRUE;
@@ -5769,12 +5769,12 @@ void Weapon::ra3AimAtPoint( const Coord3D &pos )
 	m_ra3AimedPoint = pos;
 }
 
-Bool Weapon::ra3WantsPreFireAt( const Coord3D *pos ) const
+Bool Weapon::ra3WantsPreFireAt( const Coord3D *pos, const Object *source ) const
 {
 	if( pos == nullptr || !m_template->hasRA3Times() )
 		return FALSE;
 	Ra3PreFirePointScope scope( pos );
-	return ra3WantsPreFire( nullptr );
+	return ra3WantsPreFire( nullptr, source );
 }
 
 Bool Weapon::ra3PreFireRequestMaturedAt( const Object *source, const Coord3D *pos )
@@ -6038,7 +6038,7 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 	{
 		// (S3-2) Red Alert 3's PreFire: a random PreAttackDelay each time it aims (ra3WantsPreFire says when)
 		delay = 0;
-		if( ra3WantsPreFire( victim ) )
+		if( ra3WantsPreFire( victim, source ) )
 		{
 			WeaponBonus bonus;
 			computeBonus( source, 0, bonus );
@@ -6247,7 +6247,24 @@ Bool Weapon::isDamageWeapon() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::ra3WantsPreFire( const Object *victim ) const
+Bool Weapon::ra3PreFirePerTargetSetOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_PERTARGET_SET_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+Int Weapon::ra3ShotsAtTarget( const Object *victim, const Coord3D *pos ) const
+{
+	if (m_ra3ShotsAtAimed <= 0)
+		return 0;
+	if (victim != nullptr)
+		return hasRA3AimedAt( victim ) ? m_ra3ShotsAtAimed : 0;
+	if (pos != nullptr)
+		return ra3AimedAtPoint( pos ) ? m_ra3ShotsAtAimed : 0;
+	return 0;
+}
+
+Bool Weapon::ra3WantsPreFire( const Object *victim, const Object *source ) const
 {
 	if( !m_template->hasRA3Times() )
 		return victim && !hasRA3AimedAt( victim );
@@ -6276,11 +6293,25 @@ Bool Weapon::ra3WantsPreFire( const Object *victim ) const
 			// PER_TARGET as at an object with another point = another target (R50D-59: 6F8A80 compares the three parts exactly, E2); the
 			// rest as an object's that it has not aimed at
 			if( victim == nullptr && s_ra3PreFirePoint != nullptr )
-				return ( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
-					? !( ra3AimedAtPoint( s_ra3PreFirePoint ) && m_ra3ShotsAtAimed > 0 )
-					: fromReady && !ra3AimedAtPoint( s_ra3PreFirePoint );
+			{
+				if ( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
+				{
+					const Int fired = ( source != nullptr && ra3PreFirePerTargetSetOn() )
+						? source->ra3ShotsFiredAtTarget( nullptr, s_ra3PreFirePoint )
+						: ( ra3AimedAtPoint( s_ra3PreFirePoint ) ? m_ra3ShotsAtAimed : 0 );
+					return fired <= 0;
+				}
+				return fromReady && !ra3AimedAtPoint( s_ra3PreFirePoint );
+			}
 			if( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
-				return victim && !( hasRA3AimedAt( victim ) && m_ra3ShotsAtAimed > 0 );
+			{
+				if ( !victim )
+					return FALSE;
+				const Int fired = ( source != nullptr && ra3PreFirePerTargetSetOn() )
+					? source->ra3ShotsFiredAtTarget( victim, nullptr )
+					: ( hasRA3AimedAt( victim ) ? m_ra3ShotsAtAimed : 0 );
+				return fired <= 0;
+			}
 			return fromReady && victim && !hasRA3AimedAt( victim );
 	}
 }

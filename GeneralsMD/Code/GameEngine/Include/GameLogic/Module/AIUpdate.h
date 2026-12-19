@@ -775,6 +775,11 @@ public:
 	/// OpenCNC (rules 4, M2): Red Alert 3's mover of this unit (RA3Mover; made on its first move with physics' mover part
 	/// on and a first-batch locomotor; not saved), and a new path for it (Locomotor::ra3NewPath)
 	RA3Mover *getRA3Mover() const { return m_ra3Mover; }
+	/// OpenCNC (rules 4, Route 1 R1-2 COLLIDE_MOVING_LOCO: 0x7A3350 TARGET_MUST_BE_MOVING checks AI + CurLocomotor + *(float*)(loco+56) > 0.1f, E1)
+	Real ra3LocomotorCurrentSpeed() const;
+	Bool ra3LocomotorSpeedAbove( Real threshold ) const;
+	/// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
+	Bool ra3WeaponSlotAllowsFireInAbility( WeaponSlotType wslot ) const;
 	/// (rules 4, S-E1 = r26 D W-5) its mover, made if it has none yet (the winged hold's step)
 	RA3Mover *ra3MoverForHold();
 	/// (rules 4, S-E3 = SM-13 W-7) a circling jet (JetAI CirclesForAttack, the original's AI vt+592) on the winged mover

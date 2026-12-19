@@ -527,6 +527,8 @@ public:
 	void ra3ParkedStep() { m_weaponSet.ra3ParkedStep(this); }
 	UnsignedInt ra3ParkedEnterPending() const { return m_weaponSet.ra3ParkedEnterPending(); }
 	Weapon *ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken) { return m_weaponSet.ra3ParkedTake(name, taken); }
+	Int ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos) const { return m_weaponSet.ra3ShotsFiredAtTarget(victim, pos); }
+	void ra3LeftAimAll() { m_weaponSet.ra3LeftAimAll(); }
 	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet.getNthCommandSourceMask( wSlot ); }
 
 	// see if this current weapon set's weapons has shared reload times

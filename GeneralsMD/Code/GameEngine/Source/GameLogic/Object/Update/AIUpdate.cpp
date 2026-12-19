@@ -1580,6 +1580,8 @@ void AIUpdateInterface::ra3FireSlotTurretsOwn()
 		Object *own = m_turretAI[t]->ra3OwnTarget();
 		if (own == nullptr || own == had)
 			continue;
+		if (!m_turretAI[t]->ra3AllowsFireInAbility())
+			continue;
 		s_ra3OnlySlotTurret = (Int)m_turretAI[t]->getRA3SlotTurretId();
 		obj->fireIndependentWeapons(own);
 		s_ra3OnlySlotTurret = 0;
@@ -4818,6 +4820,43 @@ RA3Mover *AIUpdateInterface::ra3MoverForHold()
 	if (m_ra3Mover == nullptr)
 		m_ra3Mover = newInstance(RA3Mover);
 	return m_ra3Mover;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real AIUpdateInterface::ra3LocomotorCurrentSpeed() const
+{
+	if (m_curLocomotor == nullptr)
+		return 0.0f;
+	const Object *obj = getObject();
+	if (m_ra3Mover != nullptr && (RA3Mover::handles(obj, m_curLocomotor) || RA3Mover::wingsOn(obj) || RA3Mover::hoverFlyOn(obj, m_curLocomotor)))
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const Bool activeNow = m_ra3Mover->takePose(now, nullptr, nullptr, nullptr);
+		if (m_locomotorGoalType == NONE && !activeNow)
+			return 0.0f;
+		if (activeNow || m_ra3Mover->steppedBefore(now))
+			return m_ra3Mover->getLoco().speed;
+		return 0.0f;
+	}
+	return obj->getPhysics() != nullptr ? obj->getPhysics()->getVelocityMagnitude() : 0.0f;
+}
+
+Bool AIUpdateInterface::ra3LocomotorSpeedAbove( Real threshold ) const
+{
+	return m_curLocomotor != nullptr && ra3LocomotorCurrentSpeed() > threshold;
+}
+
+Bool AIUpdateInterface::ra3WeaponSlotAllowsFireInAbility( WeaponSlotType wslot ) const
+{
+	if (!TurretAI::ra3AbilityActiveOn())
+		return TRUE;
+	const Object *obj = getObject();
+	if (!RA3WeaponStatuses::isOn(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING"))
+		return TRUE;
+	for (int t = 0; t < MAX_TURRETS; ++t)
+		if (m_turretAI[t] != nullptr && m_turretAI[t]->ra3OwnsSlot(wslot))
+			return m_turretAI[t]->ra3AllowsFireInAbility();
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -9915,7 +9954,7 @@ Bool AIUpdateInterface::ra3MayPickDynamic() const
 	if ( d->m_ra3CanPickDynamicTargets )
 		return TRUE;
 	for ( Int i = 0; i < MAX_TURRETS; ++i )
-		if ( m_turretAI[i] != nullptr )
+		if ( m_turretAI[i] != nullptr && !( TurretAI::ra3AbilityActiveOn() && m_turretAI[i]->isRA3ActiveInAbility() ) )
 			return TRUE;
 	// OpenCNC (rules 4, result-A package 1, AP1-2b; R34-07 / r36: 7FE4C0 reads the owner's +0xB0 bit 25, the model condition 153,
 	// E1 + E2) attack-moving is the drawable's ATTACK_MOVING, not the AI state type (the STAND-IN before).

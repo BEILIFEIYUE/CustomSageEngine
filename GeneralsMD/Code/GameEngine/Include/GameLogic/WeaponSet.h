@@ -360,6 +360,9 @@ public:
 	void ra3ParkedStep(const Object *obj);
 	UnsignedInt ra3ParkedEnterPending() const;
 	Weapon *ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken);
+	/// OpenCNC (rules 4, Route 1 R1-2 PREFIRE_PERTARGET_SET: 0x7AD3E0 -> 0x711A80 -> 0x6F8A80 & 0x7EE5B0, E1 + E2)
+	Int ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos) const;
+	void ra3LeftAimAll();
 	void fireIndependentWeapons(Object *source, Object *victim);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);

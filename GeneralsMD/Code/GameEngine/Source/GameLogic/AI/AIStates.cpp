@@ -2869,8 +2869,13 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 	Object* source = getMachineOwner();
 	AIUpdateInterface* ai = source->getAI();
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) it leaves its aiming to move: a PER_TARGET weapon aims again after
-	if (TheGlobalData->m_ra3Only && source->getCurrentWeapon())
-		source->getCurrentWeapon()->ra3LeftAim();
+	if (TheGlobalData->m_ra3Only)
+	{
+		if (Weapon::ra3PreFirePerTargetSetOn())
+			source->ra3LeftAimAll();
+		else if (source->getCurrentWeapon())
+			source->getCurrentWeapon()->ra3LeftAim();
+	}
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
 		if (ai->getCurLocomotor())
@@ -3305,8 +3310,13 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 	Object* source = getMachineOwner();
 	AIUpdateInterface* ai = source->getAI();
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) it leaves its aiming to move: a PER_TARGET weapon aims again after
-	if (TheGlobalData->m_ra3Only && source->getCurrentWeapon())
-		source->getCurrentWeapon()->ra3LeftAim();
+	if (TheGlobalData->m_ra3Only)
+	{
+		if (Weapon::ra3PreFirePerTargetSetOn())
+			source->ra3LeftAimAll();
+		else if (source->getCurrentWeapon())
+			source->getCurrentWeapon()->ra3LeftAim();
+	}
 
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
@@ -5889,7 +5899,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
 	// that became the current weapon after the attack began (Tanya's charge, once she has attached herself)
 	// (S3-2) with Red Alert 3's times, when the original's weapon states aim (PreFire): Weapon::ra3WantsPreFire
-	if (TheGlobalData->m_ra3Only && victim && weapon->ra3WantsPreFire(victim))
+	if (TheGlobalData->m_ra3Only && victim && weapon->ra3WantsPreFire(victim, obj))
 	{
 		// (rules 4, round 24 D 24.7 (a)) the request a frame before its PreFire
 		if (!weapon->ra3PreFireRequestMatured(obj, victim))
@@ -5901,7 +5911,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	else if (TheGlobalData->m_ra3Only && victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() && weapon->rauPointPreFireOn())
 	{
 		const Coord3D *goalPos = getMachineGoalPosition();
-		if (weapon->ra3WantsPreFireAt(goalPos))
+		if (weapon->ra3WantsPreFireAt(goalPos, obj))
 		{
 			if (!weapon->ra3PreFireRequestMaturedAt(obj, goalPos))
 				return STATE_CONTINUE;
@@ -6426,8 +6436,13 @@ void AIAttackState::onExit( StateExitType status )
 
 	Object *obj = getMachineOwner();
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) the attack over: it left its aiming
-	if (TheGlobalData->m_ra3Only && obj->getCurrentWeapon())
-		obj->getCurrentWeapon()->ra3LeftAim();
+	if (TheGlobalData->m_ra3Only)
+	{
+		if (Weapon::ra3PreFirePerTargetSetOn())
+			obj->ra3LeftAimAll();
+		else if (obj->getCurrentWeapon())
+			obj->getCurrentWeapon()->ra3LeftAim();
+	}
 	// (rules 4, E251 12-14, AI_FIRE14: R51-08) 14 the weapon's: left as it is (the other three off as before)
 	if ( ra3AiFire14On() )
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK3( OBJECT_STATUS_IS_AIMING_WEAPON, OBJECT_STATUS_IS_ATTACKING, OBJECT_STATUS_IGNORING_STEALTH ) );

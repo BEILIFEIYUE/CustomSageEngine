@@ -1480,6 +1480,28 @@ Weapon *WeaponSet::ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> 
 	return nullptr;
 }
 
+Int WeaponSet::ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos) const
+{
+	Int total = 0;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		if (m_weapons[i] != nullptr)
+			total += m_weapons[i]->ra3ShotsAtTarget(victim, pos);
+	for (const Weapon *w : m_ra3Cache)
+		if (w != nullptr)
+			total += w->ra3ShotsAtTarget(victim, pos);
+	return total;
+}
+
+void WeaponSet::ra3LeftAimAll()
+{
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		if (m_weapons[i] != nullptr)
+			m_weapons[i]->ra3LeftAim();
+	for (Weapon *w : m_ra3Cache)
+		if (w != nullptr)
+			w->ra3LeftAim();
+}
+
 //-------------------------------------------------------------------------------------------------
 Bool WeaponSet::ra3ReachOld()
 {
@@ -1594,6 +1616,9 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 			if (!weapon || weapon->getStatus() != READY_TO_FIRE)
 				continue;
 			if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
+				continue;
+			// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
+			if (source->getAI() != nullptr && !source->getAI()->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)slot))
 				continue;
 			// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM / SLOT_BODY_AIM: 759DF0's slot aim) its turret aimed, or the body (ra3SlotAimPasses)
 			if (!ra3SlotAimPasses(m_curWeaponTemplateSet, source, slot, weapon, victim))

@@ -61,6 +61,7 @@
 #include "Common/Player.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/TurretAI.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
@@ -967,6 +968,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 					unpackFrames = minLeft;
 			}
 			m_stateEnd = now + unpackFrames;
+			if (TurretAI::ra3AbilityActiveOn() && unpackFrames > 0)
+				RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
 			startUnpackBusy(now);	// (S-A1 v3, B4)
 		}
 	}
@@ -1022,6 +1025,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				unpackFrames = minLeft;
 		}
 		m_stateEnd = now + unpackFrames;
+		if (TurretAI::ra3AbilityActiveOn() && unpackFrames > 0)
+			RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
 		startUnpackBusy(now);	// (S-A1 v3, B4)
 	}
 	if (m_state == STATE_UNPACK)
@@ -1036,6 +1041,11 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (now < m_stateEnd)
 			return UPDATE_SLEEP_NONE;
 		obj->clearModelConditionFlags(d->m_unpackingConditions);
+		if (TurretAI::ra3AbilityActiveOn())
+		{
+			RA3WeaponStatuses::set(obj, "USING_ABILITY", TRUE);
+			RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
+		}
 		// fire: at the target, the place, or where it stands; the power reloads from now
 		Object *target = m_target != INVALID_ID ? TheGameLogic->findObjectByID(m_target) : nullptr;
 		if (m_target != INVALID_ID && (!target || target->isEffectivelyDead()))

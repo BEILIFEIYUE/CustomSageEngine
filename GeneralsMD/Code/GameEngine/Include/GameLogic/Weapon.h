@@ -1168,7 +1168,7 @@ public:
 	Bool ra3PreAttackWeaponOn() const;
 	/// (E221, COIL-PT-1) ra3WantsPreFire for a point (no victim): PER_SHOT / PER_CLIP as at an object; PER_TARGET: another point = another
 	/// target (ra3AimedAtPoint, an exact compare: R50D-59, 6F8A80, E2); PER_POSITION none
-	Bool ra3WantsPreFireAt( const Coord3D *pos ) const;
+	Bool ra3WantsPreFireAt( const Coord3D *pos, const Object *source = nullptr ) const;
 	/// (E221, COIL-PT-1) ra3PreFireRequestMatured for a point (the request the frame before)
 	Bool ra3PreFireRequestMaturedAt( const Object *source, const Coord3D *pos );
 	/// (E221, COIL-PT-1) preFireWeapon for a point: its PreAttackDelay drawn as at an object, the point aimed at kept (ra3AimAtPoint)
@@ -1294,7 +1294,9 @@ public:
 	/// reload, a shot later than it could have been: the permission lapsed), and from CoolDown too when PER_SHOT;
 	/// PER_ATTACK (the original's PER_TARGET, PER_POSITION) only at another target (our guess). Once for each shot. Without
 	/// them: the first shot at another target, as before
-	Bool ra3WantsPreFire( const Object *victim ) const;
+	Bool ra3WantsPreFire( const Object *victim, const Object *source = nullptr ) const;
+	static Bool ra3PreFirePerTargetSetOn();
+	Int ra3ShotsAtTarget( const Object *victim, const Coord3D *pos ) const;
 	/// OpenCNC (rules 4, round 24 D 24.7 (a) change 1, fa24 E1: 7AD200 gives a weapon's request (+96) after every weapon
 	/// state machine of the slot has run, so Ready (75A460 / 6DC190) sees it, and goes to PreFire, the next frame): from
 	/// READY, a shot that aims (ra3WantsPreFire) may begin its PreFire only when the request was there the frame before
