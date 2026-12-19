@@ -103,6 +103,7 @@
 #include "GameLogic/Module/OpenContain.h"	// (rules 4, result-A package 3 C: ra3PassesDisabledToRiders)
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, result-A package 3 B / E)
 #include "GameLogic/Module/RA3AttachUpdate.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: ra3LeechDamage)
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -2460,6 +2461,13 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 				(int)source->testStatus(OBJECT_STATUS_STEALTHED), (int)source->testStatus(OBJECT_STATUS_CAN_STEALTH),
 				(int)source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON), (int)source->testStatus(OBJECT_STATUS_DETECTED), ownerType);
 		TheEva->playRA3About(this, ownerType, "damagedAlly", nullptr);
+	}
+
+	if (RA3AudioSettings4::pathMusicDynamicOn() && damageInfo->out.m_actualDamageDealt > 0.0f &&
+	    damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING)
+	{
+		if (const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
+			RA3AudioSettings4::notifyCombatDamage(source, this, RA3DamageWeaponScope::current(), damageInfo->out.m_actualDamageDealt);
 	}
 
 }
@@ -5857,6 +5865,12 @@ void Object::onDie( DamageInfo *damageInfo )
 	{
 		Object *killer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
 		RA3Scripts::notifyObjectKilled(this, killer);
+	}
+	if (RA3AudioSettings4::pathMusicDynamicOn() && damageInfo &&
+	    damageInfo->in.m_deathType != DEATH_SUICIDED && damageInfo->in.m_deathType != DEATH_FADED)
+	{
+		const Object *killer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+		RA3AudioSettings4::notifyObjectKilled(this, killer);
 	}
 
 	// FIRST, call our die modules.

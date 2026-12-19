@@ -52,12 +52,16 @@
 #include <map>
 #include <vector>
 
+class Drawable;
 class Object;
 class Thing;
 
 /// plays a sound part by part (Red Alert 3's Multisound: each of its subsounds, with the sound's owner); the handles of
 /// the looping parts go to loops (to stop them: TheAudio->removeAudioEvent each)
 void RA3PlaySoundParts(const AudioEventRTS &sound, std::vector<AudioHandle> *loops);
+
+/// Phase 4 LargeGroupAudioClientUpdate client hook (RA3AudioSettings4, 0-CRC)
+extern void (*TheRA3LargeGroupAudioUpdate)(const Drawable *draw, const UnsignedInt *keys, size_t keyCount, UnsignedShort unitWeight, Bool active);
 
 //-------------------------------------------------------------------------------------------------
 class RA3AudioLoopClientUpdateModuleData : public ClientUpdateModuleData
@@ -70,6 +74,8 @@ public:
 		ModelConditionFlags excluded;
 	};
 	std::vector<Entry> m_entries;
+	std::vector<UnsignedInt> m_largeGroupKeys;
+	UnsignedShort m_largeGroupWeight = 1;
 
 	RA3AudioLoopClientUpdateModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -92,6 +98,7 @@ private:
 
 	Int m_current;                      ///< the entry playing (-1: none)
 	std::vector<AudioHandle> m_loops;   ///< its looping parts (a Multisound's subsounds each have their own)
+	Bool m_registeredLargeGroup;        ///< registered in LargeGroupAudioMap driver
 };
 
 //-------------------------------------------------------------------------------------------------

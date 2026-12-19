@@ -44,6 +44,7 @@
 #include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/Module/RA3Construction.h"
 
 
@@ -586,8 +587,11 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 
 	// OpenCNC (Red Alert 3, R6.8 (2)): quiet for a while after it; the ones it blocks are no longer waiting
 	const EvaCheckInfo *played = storedIt->m_evaInfo;
+	const AsciiString playedName = played->m_ra3Name.isNotEmpty() ? played->m_ra3Name : messageToName(played->m_message);
 	if (TheRA3EvaObserver)
-		TheRA3EvaObserver(played->m_ra3Name.isNotEmpty() ? played->m_ra3Name : messageToName(played->m_message), TRUE);
+		TheRA3EvaObserver(playedName, TRUE);
+	if (playedName.isNotEmpty())
+		RA3AudioSettings4::notifyEvaEventPlayed(playedName.str(), nullptr);
 	if (played->m_framesQuiet > 0)
 		m_quietUntil = currentFrame + played->m_framesQuiet;
 	if (!played->m_ra3Blocks.empty()) {
@@ -661,15 +665,18 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 			continue;
 		if (m_ra3Sighted.insert(o->getID()).second && !first)
 		{
-			AsciiString overrideEv;
-			if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
+			if (RA3AudioSettings4::shouldAllowEnemySightedEva(o, m_localPlayer))
 			{
-				if (overrideEv.isNotEmpty())
-					playRA3(overrideEv);
-			}
-			else
-			{
-				playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+				AsciiString overrideEv;
+				if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
+				{
+					if (overrideEv.isNotEmpty())
+						playRA3(overrideEv);
+				}
+				else
+				{
+					playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+				}
 			}
 		}
 		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 EVA_DETECTED: R51-09 = R51B-30, E2: the three readers of an object's

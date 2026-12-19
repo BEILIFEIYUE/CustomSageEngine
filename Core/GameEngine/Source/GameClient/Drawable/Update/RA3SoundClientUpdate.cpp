@@ -69,6 +69,27 @@ void parseLoopFlags(INI *ini, void *instance, void * /*store*/, const void *user
 	conditionsFrom(ini, ini->getNextTokenOrNull(), userData ? e.excluded : e.required);
 }
 
+void parseLargeGroupKey(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
+{
+	RA3AudioLoopClientUpdateModuleData *self = (RA3AudioLoopClientUpdateModuleData *)instance;
+	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+	{
+		const UnsignedInt key = (UnsignedInt)strtoul(token, nullptr, 10);
+		if (key != 0)
+			self->m_largeGroupKeys.push_back(key);
+	}
+}
+
+void parseLargeGroupWeight(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
+{
+	RA3AudioLoopClientUpdateModuleData *self = (RA3AudioLoopClientUpdateModuleData *)instance;
+	if (const char *token = ini->getNextTokenOrNull())
+	{
+		const int w = atoi(token);
+		self->m_largeGroupWeight = (UnsignedShort)(w > 0 ? w : 1);
+	}
+}
+
 void parseOverride(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
 {
 	RA3SoundSelectorClientUpdateModuleData *self = (RA3SoundSelectorClientUpdateModuleData *)instance;
@@ -278,6 +299,9 @@ void expandSoundParts(const AudioEventRTS &base, std::vector<std::pair<AudioEven
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+void (*TheRA3LargeGroupAudioUpdate)(const Drawable *draw, const UnsignedInt *keys, size_t keyCount, UnsignedShort unitWeight, Bool active) = nullptr;
+
+//-------------------------------------------------------------------------------------------------
 void RA3PlaySoundParts(const AudioEventRTS &sound, std::vector<AudioHandle> *loops)
 {
 	if (!TheAudio || sound.getEventName().isEmpty())
@@ -300,13 +324,15 @@ void RA3AudioLoopClientUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{"Sound", parseLoopSound, nullptr, 0},
 		{"RequiredFlags", parseLoopFlags, nullptr, 0},
 		{"ExcludedFlags", parseLoopFlags, (const void *)1, 0},
+		{"LargeGroupKey", parseLargeGroupKey, nullptr, 0},
+		{"LargeGroupWeight", parseLargeGroupWeight, nullptr, 0},
 		{nullptr, nullptr, nullptr, 0}};
 	p.add(dataFieldParse);
 }
 
 //-------------------------------------------------------------------------------------------------
 RA3AudioLoopClientUpdate::RA3AudioLoopClientUpdate(Thing *thing, const ModuleData *moduleData) :
-	ClientUpdateModule(thing, moduleData), m_current(-1)
+	ClientUpdateModule(thing, moduleData), m_current(-1), m_registeredLargeGroup(FALSE)
 {
 }
 
@@ -319,6 +345,12 @@ RA3AudioLoopClientUpdate::~RA3AudioLoopClientUpdate()
 //-------------------------------------------------------------------------------------------------
 void RA3AudioLoopClientUpdate::stop()
 {
+	if (m_registeredLargeGroup)
+	{
+		if (TheRA3LargeGroupAudioUpdate)
+			TheRA3LargeGroupAudioUpdate(getDrawable(), nullptr, 0, 0, FALSE);
+		m_registeredLargeGroup = FALSE;
+	}
 	// the looping parts stop; a sound played once is left to finish
 	for (size_t i = 0; i < m_loops.size(); ++i)
 		if (TheAudio)
@@ -334,6 +366,11 @@ void RA3AudioLoopClientUpdate::clientUpdate()
 	if (!draw || !TheAudio)
 		return;
 	const RA3AudioLoopClientUpdateModuleData *d = getRA3AudioLoopClientUpdateModuleData();
+	if (!d->m_largeGroupKeys.empty() && TheRA3LargeGroupAudioUpdate)
+	{
+		TheRA3LargeGroupAudioUpdate(draw, d->m_largeGroupKeys.data(), d->m_largeGroupKeys.size(), d->m_largeGroupWeight, TRUE);
+		m_registeredLargeGroup = TRUE;
+	}
 	// (1.1: with the conditions only the drawing uses: turning, firing or pre-attacking ...)
 	const ModelConditionFlags now = draw->getDrawConditions();
 	Int which = -1;
@@ -345,7 +382,10 @@ void RA3AudioLoopClientUpdate::clientUpdate()
 		}
 	if (which == m_current)
 		return;
-	stop();
+	for (size_t i = 0; i < m_loops.size(); ++i)
+		if (TheAudio)
+			TheAudio->removeAudioEvent(m_loops[i]);
+	m_loops.clear();
 	m_current = which;
 	if (which < 0 || d->m_entries[which].sound.isEmpty())
 		return;
@@ -376,6 +416,7 @@ void RA3AudioLoopClientUpdate::loadPostProcess()
 	ClientUpdateModule::loadPostProcess();
 	m_loops.clear();
 	m_current = -1;
+	m_registeredLargeGroup = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -71,6 +71,7 @@
 #include "GameClient/Mouse.h"
 #include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3VisualSettings6.h"
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
@@ -3938,6 +3939,117 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare(val, w[4], (Real)atof(w[5].c_str())), text);
 		return;
 	}
+	// (Phase 4 PathMusic & Audio Settings) pathmusic set <StateSet> | enable | disable | event <EventName>
+	if (w[0] == "pathmusic" && w.size() >= 2)
+	{
+		if (w[1] == "set" && w.size() >= 3)
+			RA3AudioSettings4::setDynamicStateSet(w[2].c_str());
+		else if (w[1] == "enable")
+			RA3AudioSettings4::setDynamicSystemEnabled(TRUE);
+		else if (w[1] == "disable")
+			RA3AudioSettings4::setDynamicSystemEnabled(FALSE);
+		else if (w[1] == "event" && w.size() >= 3)
+			RA3AudioSettings4::triggerPathMusicEvent(w[2].c_str());
+		else if (w[1] == "camera" && w.size() >= 4 && TheTacticalView && TheTerrainLogic)
+		{
+			Coord3D at;
+			at.x = (Real)atof(w[2].c_str());
+			at.y = (Real)atof(w[3].c_str());
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			TheTacticalView->lookAt(&at);
+		}
+		return;
+	}
+	// (Phase 4 Audio & PathMusic numeric assertions) expect audiop4 <what> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "audiop4")
+	{
+		const RA3AudioSettings4::SummaryStats st = RA3AudioSettings4::summaryStats();
+		const RA3AudioSettings4::LargeGroupRuntimeStatus lg = RA3AudioSettings4::largeGroupStatus();
+		const RA3AudioSettings4::PathMusicDynamicStatus pm = RA3AudioSettings4::pathMusicStatus();
+		Real val = 0.0f;
+		if (w[2] == "types")
+			val = (Real)st.loadedAssetTypes;
+		else if (w[2] == "state_sets")
+			val = (Real)st.stateSets;
+		else if (w[2] == "states")
+			val = (Real)st.dynamicStates;
+		else if (w[2] == "transitions")
+			val = (Real)st.dynamicTransitions;
+		else if (w[2] == "event_sets")
+			val = (Real)st.eventSets;
+		else if (w[2] == "conditions")
+			val = (Real)st.conditionNuggets;
+		else if (w[2] == "audio_lods")
+			val = (Real)st.audioLODs;
+		else if (w[2] == "large_group_maps")
+			val = (Real)st.largeGroupMaps;
+		else if (w[2] == "eva_scan_range")
+			val = RA3AudioSettings4::audioSettingsOn() ? (Real)RA3AudioSettings4::evaSettings().enemySightedMaxVoicePositionScanRange : 0.0f;
+		else if (w[2] == "eva_jump_dist")
+			val = RA3AudioSettings4::audioSettingsOn() ? (Real)RA3AudioSettings4::evaSettings().minDistanceBetweenJumpToEvents : 0.0f;
+		else if (w[2] == "anim_dirty_dist")
+			val = RA3AudioSettings4::audioSettingsOn() ? (Real)RA3AudioSettings4::animationSoundSettings().minMicrophoneDistanceToDirty : 0.0f;
+		else if (w[2] == "lod_low_voices")
+		{
+			const RA3AudioSettings4::AudioLODEntry *lo = RA3AudioSettings4::audioSettingsOn() ? RA3AudioSettings4::audioLODByLevel(0) : nullptr;
+			val = lo ? (Real)lo->maxVoices : 0.0f;
+		}
+		else if (w[2] == "lod_high_voices")
+		{
+			const RA3AudioSettings4::AudioLODEntry *hi = RA3AudioSettings4::audioSettingsOn() ? RA3AudioSettings4::audioLODByLevel(1) : nullptr;
+			val = hi ? (Real)hi->maxVoices : 0.0f;
+		}
+		else if (w[2] == "lga_playing")
+			val = lg.anyPlaying ? 1.0f : 0.0f;
+		else if (w[2] == "lga_weight")
+			val = (Real)lg.activeMaxWeight;
+		else if (w[2] == "lga_starts")
+			val = (Real)lg.totalStarts;
+		else if (w[2] == "lga_stops")
+			val = (Real)lg.totalStops;
+		else if (w[2] == "lga_units")
+			val = (Real)lg.registeredUnits;
+		else if (w[2] == "pm_enabled")
+			val = pm.enabled ? 1.0f : 0.0f;
+		else if (w[2] == "pm_transitions")
+			val = (Real)pm.transitionCount;
+		else if (w[2] == "pm_events")
+			val = (Real)pm.eventCount;
+		char text[160];
+		snprintf(text, sizeof(text), "audiop4 %s %.2f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (Phase 4 PathMusic & LargeGroupAudio string/event assertions) expect pathmusic <what> <want>
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "pathmusic")
+	{
+		const RA3AudioSettings4::PathMusicDynamicStatus pm = RA3AudioSettings4::pathMusicStatus();
+		const RA3AudioSettings4::LargeGroupRuntimeStatus lg = RA3AudioSettings4::largeGroupStatus();
+		const std::string &want = w[3];
+		if (w[2] == "heard" || w[2] == "noheard")
+		{
+			const bool heard = RA3AudioSettings4::hasTriggeredPathMusicEvent(want.c_str()) != FALSE;
+			char text[192];
+			snprintf(text, sizeof(text), "pathmusic %s %s (heard=%d)", w[2].c_str(), want.c_str(), heard ? 1 : 0);
+			expectResult(c, w[2] == "heard" ? heard : !heard, text);
+			return;
+		}
+		std::string got = "none";
+		if (w[2] == "stateset" && !pm.stateSetName.empty())
+			got = pm.stateSetName;
+		else if (w[2] == "state" && !pm.currentStateName.empty())
+			got = pm.currentStateName;
+		else if (w[2] == "faction_event" && !pm.factionEventName.empty())
+			got = pm.factionEventName;
+		else if (w[2] == "last_event" && !pm.lastEventName.empty())
+			got = pm.lastEventName;
+		else if (w[2] == "lga_sound" && !lg.activeSoundName.empty())
+			got = lg.activeSoundName;
+		char text[192];
+		snprintf(text, sizeof(text), "pathmusic %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
+		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
+		return;
+	}
 	// (R6.2) the local player's (or the enemy's) power: what it makes, what it uses, the difference (since "mark power")
 	if (w[0] == "mark" && w.size() >= 2 && w[1] == "power")
 	{
@@ -6607,6 +6719,7 @@ void RA3Game::importGameData()
 	RA3GlobalSettings1C::loadFromDatabase();
 	RA3TacticalUIData::reset();
 	RA3VisualSettings6::reset();
+	RA3AudioSettings4::reset();
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
@@ -8212,6 +8325,8 @@ void RA3Game::update()
 	    && ((TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()) || TheGlobalData->m_ra3Apt.isNotEmpty()
 	        || TheGlobalData->m_ra3UI.isNotEmpty() || !TheGlobalData->m_headless))
 		TheWritableGlobalData->m_breakTheMovie = FALSE;
+	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
+		RA3AudioSettings4::update();
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
 	recordPostGame();	// (R7.7)
@@ -8395,6 +8510,7 @@ void RA3Game::reset()
 	endPostGame();
 	RA3WeaponSounds::reset();
 	RA3VisualSettings6::reset();
+	RA3AudioSettings4::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)

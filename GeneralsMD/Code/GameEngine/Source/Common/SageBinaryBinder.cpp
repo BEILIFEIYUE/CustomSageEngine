@@ -4498,6 +4498,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					bindModelConditions(es.excludedFlags, e.excluded);
 					al->m_entries.push_back(std::move(e));
 				}
+				al->m_largeGroupWeight = src.largeGroupWeight > 0 ? src.largeGroupWeight : 1;
+				al->m_largeGroupKeys.assign(src.largeGroupKeys.begin(), src.largeGroupKeys.end());
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_SOUND_SELECTOR_CLIENT:

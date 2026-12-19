@@ -213,6 +213,7 @@ const char *const MODULE_NAMES[] = {
 	"CrateCollide", "HealCrateCollide", "MoneyCrateCollide", "VeterancyCrateCollide", "UnitCrateCollide",
 	"SalvageCrateCollide", "AttributeCrateCollide", "RandomCrateCollide", "SpawnCrateUpdate",
 	"DistributeEnergyToAlliesBehavior", "EnergyDisablingBehavior", "UnitVisionBehavior",
+	"LargeGroupAudioClientUpdate",
 };
 
 /// a module container: a list of modules, or a single one
@@ -6841,6 +6842,34 @@ std::string Importer::soundClientBehaviors(const TokenObject &t)
 			if (!e.empty())
 				s += "  ClientUpdate = RA3SoundSelectorClientUpdate ModuleTag_RA3SoundSelector" + std::to_string(++selectors) + "\n" + e +
 				     "  End\n";
+		}
+	}
+	const bool audioP4Old = GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD")[0] == '1';
+	if (!audioP4Old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	{
+		int largeGroups = 0;
+		for (const TokenObject &m : t.list("ClientUpdates"))
+		{
+			if (!m.isType("LargeGroupAudioClientUpdate"))
+				continue;
+			const std::vector<uint32_t> keys = m.ids("Key");
+			if (keys.empty())
+				continue;
+			uint16_t unitWeight = 1;
+			if (const uint32_t wOff = m.offset("UnitWeight"))
+			{
+				if (m.isStructure())
+					unitWeight = (uint16_t)m.getU32("UnitWeight", 1);
+				else if (m.asset() && m.asset()->data && (uint64_t)wOff + 2 <= m.asset()->size)
+					unitWeight = (uint16_t)((uint32_t)m.asset()->data[wOff] | ((uint32_t)m.asset()->data[wOff + 1] << 8));
+			}
+			if (unitWeight == 0)
+				unitWeight = 1;
+			std::string e = "    LargeGroupWeight = " + std::to_string((unsigned)unitWeight) + "\n";
+			for (uint32_t k : keys)
+				if (k != 0)
+					e += "    LargeGroupKey = " + std::to_string(k) + "\n";
+			s += "  ClientUpdate = RA3AudioLoopClientUpdate ModuleTag_RA3LargeGroup" + std::to_string(++largeGroups) + "\n" + e + "  End\n";
 		}
 	}
 	return s;
@@ -19039,6 +19068,42 @@ void Importer::collectSoundClientUpdates(const TokenObject &t, BinaryObjectItem 
 				ms.ext = std::move(selSpec);
 				bin.modules.push_back(std::move(ms));
 			}
+		}
+	}
+	const bool audioP4Old = GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD")[0] == '1';
+	if (!audioP4Old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	{
+		int largeGroups = 0;
+		for (const TokenObject &m : t.list("ClientUpdates"))
+		{
+			if (!m.isType("LargeGroupAudioClientUpdate"))
+				continue;
+			std::vector<uint32_t> keys;
+			for (uint32_t k : m.ids("Key"))
+				if (k != 0)
+					keys.push_back(k);
+			if (keys.empty())
+				continue;
+			uint16_t unitWeight = 1;
+			if (const uint32_t wOff = m.offset("UnitWeight"))
+			{
+				if (m.isStructure())
+					unitWeight = (uint16_t)m.getU32("UnitWeight", 1);
+				else if (m.asset() && m.asset()->data && (uint64_t)wOff + 2 <= m.asset()->size)
+					unitWeight = (uint16_t)((uint32_t)m.asset()->data[wOff] | ((uint32_t)m.asset()->data[wOff + 1] << 8));
+			}
+			if (unitWeight == 0)
+				unitWeight = 1;
+			auto loopSpec = std::make_shared<BinaryAudioLoopClientSpec>();
+			loopSpec->largeGroupWeight = unitWeight;
+			loopSpec->largeGroupKeys = std::move(keys);
+			BinaryModuleSpec ms;
+			ms.kind = BinaryModuleSpec::MOD_AUDIO_LOOP_CLIENT;
+			ms.moduleType = 2;
+			ms.className = "RA3AudioLoopClientUpdate";
+			ms.moduleTag = "ModuleTag_RA3LargeGroup" + std::to_string(++largeGroups);
+			ms.ext = std::move(loopSpec);
+			bin.modules.push_back(std::move(ms));
 		}
 	}
 }

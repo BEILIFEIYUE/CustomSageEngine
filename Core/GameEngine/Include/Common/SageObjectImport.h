@@ -850,6 +850,8 @@ struct BinaryAudioLoopClientSpec
 		std::vector<std::string> excludedFlags;
 	};
 	std::vector<Entry> entries;
+	std::vector<uint32_t> largeGroupKeys;
+	uint16_t largeGroupWeight = 1;
 };
 
 struct BinarySoundSelectorClientSpec
