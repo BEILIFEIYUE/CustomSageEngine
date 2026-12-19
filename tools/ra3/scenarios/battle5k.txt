@@ -3,7 +3,7 @@
 # battle12's places (towards each start position); at frame 30 all of them attack-move to the middle, as in battle12.
 # Map: -ra3skirmish map_mp_12_feasel1 (as battle12, ai6v6). Without graphics (-headless -noFPSLimit) with -perfReport:
 # the logic frame's time, the physics (GGC_PERF_MODULES=1: PhysicsBehavior), the collisions ("contacts", "collide").
-# Two runs give the same CRCs. Generated (positions from battle12's; see the P5 entry of DEVLOG.md).
+# Two runs give the same CRCs. Generated (positions from battle12's; see the P5 entry of docs/DEVLOG.md).
 
 players: 12
 faction: Allied Soviet Japan Allied Soviet Japan Allied Soviet Japan Allied Soviet Japan

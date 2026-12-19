@@ -53,11 +53,15 @@ removed in favour of xmake.
 ## Repository docs
 
 - [`SETUP.md`](SETUP.md) — build and test setup (in Chinese)
-- [`64-bit-port-plan.md`](64-bit-port-plan.md) — the x64 port plan
-- [`CHANGES-2026-10-16.md`](CHANGES-2026-10-16.md) / [`CHANGES-2026-10-17.md`](CHANGES-2026-10-17.md) / [`CHANGES-2026-10-17-xmake.md`](CHANGES-2026-10-17-xmake.md) / [`CHANGES-2026-10-17-cleanup.md`](CHANGES-2026-10-17-cleanup.md) — change logs
-- [`DEVLOG.md`](DEVLOG.md) — development log
-- [`MEMORY-AUDIT-2026-10-17.md`](MEMORY-AUDIT-2026-10-17.md) — memory-management audit
 - [`TESTING.md`](TESTING.md) — testing notes
+- [`DEVLOG.md`](docs/DEVLOG.md) — development log
+- [`docs/plan/64-bit-port-plan.md`](docs/plan/64-bit-port-plan.md) — the x64 port plan
+- `docs/changes/` — change logs ([2026-10-16](docs/changes/CHANGES-2026-10-16.md), [2026-10-17](docs/changes/CHANGES-2026-10-17.md), [xmake](docs/changes/CHANGES-2026-10-17-xmake.md), [cleanup](docs/changes/CHANGES-2026-10-17-cleanup.md), [pointer](docs/changes/CHANGES-2026-10-17-ptr.md))
+- `docs/audits/` — [memory-management audit](docs/audits/MEMORY-AUDIT-2026-10-17.md)
+- `docs/navigation/` — [pathfinding redesign](docs/navigation/NAVIGATION-REDESIGN.md), [handoff](docs/navigation/NAVIGATION-HANDOFF.md), [collision audit](docs/navigation/PATHFINDING-COLLISION-AUDIT.md)
+- `docs/gltf/` — [glTF model support](docs/gltf/GLTF.md), [validation](docs/gltf/GLTF_VALIDATION.md)
+- `docs/handoff/` — handoff notes ([CC3 UI](docs/handoff/CC3-HANDOFF.md))
+- `docs/` also holds [stlport.diff](docs/stlport.diff) (historical VC6 patch)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution guidelines
 
 ## License & Legal Disclaimer

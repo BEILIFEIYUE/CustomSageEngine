@@ -55,7 +55,7 @@
 | `xmake/generated/` | `BuildVersion.h`、`GeneratedVersion.h`、`EABrowserDispatch/`、`EABrowserEngine/` |
 | `xmake/README.md` | 使用说明 |
 
-修改的文件：`DEVLOG.md`（增加本次记录）。没有改动任何源代码和 CMake 文件。
+修改的文件：`docs/DEVLOG.md`（增加本次记录）。没有改动任何源代码和 CMake 文件。
 
 ## 四、怎么用
 

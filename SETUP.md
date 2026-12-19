@@ -254,5 +254,5 @@ SDK 指 EA 发布的 [CnC_Modding_Support](https://github.com/electronicarts/CnC
 | CRC 检查、场景报"没有检查点"或"没有结果" | 录像、地图没放对，或者游戏没起来：看 `build/crccheck_local/<名字>.err`、`build/ra3test_local/<标签>/<场景>.err` |
 | test1 从第 2001 帧、6v6 从第 3701 帧起不同 | CPU 没有 FMA3，见"自己记基线" |
 | 游戏崩溃 | 崩溃信息在用户数据目录的 `ReleaseCrashInfo.txt`，转储在 `CrashDumps\`；没有转储时设 `GGC_CRASH_TRACE=1`（运行中）或 `GGC_EXIT_TRACE=1`（退出时），调用栈写到标准错误 |
-| 更多诊断开关 | `DEVLOG.md` 开头"运行方法"里的环境变量表 |
+| 更多诊断开关 | `docs/DEVLOG.md` 开头"运行方法"里的环境变量表 |
 | `TESTING.md` 里的 CMake、VC6 命令 | 那是上游的说明，OpenCNC 不适用 |

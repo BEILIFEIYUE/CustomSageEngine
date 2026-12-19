@@ -1,6 +1,6 @@
 # 开发日志：Zero Hour 64 位 + Vulkan 移植
 
-这里按时间记录每次修改，写清问题、原因、改法和对应提交。计划和里程碑见 `64-bit-port-plan.md`，单个提交的完整说明用 `git log` 查看。
+这里按时间记录每次修改，写清问题、原因、改法和对应提交。计划和里程碑见 `docs/plan/64-bit-port-plan.md`，单个提交的完整说明用 `git log` 查看。
 
 新条目追加在最上面。每条的格式：
 
@@ -15597,7 +15597,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **修改**：
   - 真 bug：WWAudio 声音句柄（`MILES_HANDLE` 改为 `uintptr_t`）、WWAudio 把对象指针存进 Miles 的 32 位用户数据槽（改用旁路表）、`On_Event` 指针参数、`GLM_GET_SELECTION`、线程句柄、`Except.cpp` 的 imagehlp 函数地址、注册表 `Key`、`Compare_EXE_Version` 的模块句柄、`surfaceclass` 像素指针、输入法候选列表、`huffencode` 指针差、调试输出地址格式。
   - 其余是"小整数借 `void*` 传递"，统一经 `intptr_t` 中转，行为不变。
-- **详细说明**：`CHANGES-2026-10-17-ptr.md`。
+- **详细说明**：`docs/changes/CHANGES-2026-10-17-ptr.md`。
 - **验证**：`xmake -r -w` 后 C4311、C4312、C4302 均为 0；全部重编 95 秒通过，16 个产物全部 x64，smoketest 通过，回放 80 秒正常。
 
 ### 删除 CMake、清理 DX8 残留、改用 xmake 自动编译
@@ -15606,7 +15606,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   - `scripts/win64/build-all.sh` 改用 xmake，新增 `smoketest.sh`；VS Code 配置改为 xmake 扩展。
   - 删除 DX8 残留 18 个：32 位导入库、没用到的 D3DX 网格/几何体/特效头文件、`extra/` 目录、EA 的 DX8 笔记。D3D8 接口本身保留（它是引擎和 Vulkan 后端之间的接口）。
   - 上游 32 位 CMake 工作流全部删除，`ci.yml` 改为 xmake x64 编译 + 产物检查 + Rust 单元测试。
-- **详细说明**：`CHANGES-2026-10-17-cleanup.md`。
+- **详细说明**：`docs/changes/CHANGES-2026-10-17-cleanup.md`。
 - **验证**：全部重编 98 秒通过，16 个产物全部 x64，smoketest 通过，回放 60 秒正常。新的 CI 要推送后才会第一次运行。
 
 ### 编译系统迁移到 xmake
@@ -15647,7 +15647,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   - 删除 `GameMemory.cpp`、`GameMemoryInit.cpp` 和 4 个池参数表 `.inl`。
   - 新增环境变量 `GGC_MEM_REPORT`：正常退出时写出每个池的用量 CSV。
 - **前置条件**：编译机要装 Rust（rustup 默认的 `x86_64-pc-windows-msvc`）。
-- **详细说明**：`CHANGES-2026-10-17.md`；审计清单：`MEMORY-AUDIT-2026-10-17.md`。
+- **详细说明**：`docs/changes/CHANGES-2026-10-17.md`；审计清单：`docs/audits/MEMORY-AUDIT-2026-10-17.md`。
 - **验证**：build-all 通过，11/11 PE32+；smoketest ALL CHECKS PASSED；回放 90 秒无崩溃；Rust 单元测试 11/11。
 
 ## 2026-10-16

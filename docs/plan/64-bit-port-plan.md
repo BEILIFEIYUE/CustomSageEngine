@@ -127,7 +127,7 @@ assertions, field-by-field diff against the authoritative Khronos `vulkan_core.h
 exact match).
 
 A same-day **post-deployment review** then found and fixed three latent defects (see
-`CHANGES-2026-10-16.md` §D5): `D3DXMatrixInverse` never replayed the column swaps of its
+`docs/changes/CHANGES-2026-10-16.md` §D5): `D3DXMatrixInverse` never replayed the column swaps of its
 full-pivot elimination — a wrong inverse for any view matrix whose pivot needs a column swap,
 with **20 engine call sites** (`TerrainTex.cpp`, `W3DShaderManager.cpp`, `W3DWater.cpp`);
 `D3DXGetFVFVertexSize` under-counted XYZBn blend weights by one (latent — no engine FVF uses
