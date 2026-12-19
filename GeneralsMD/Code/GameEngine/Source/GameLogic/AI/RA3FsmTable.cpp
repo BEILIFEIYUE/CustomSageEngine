@@ -2533,6 +2533,9 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// or lying (MC 228 / 229): no fire request, the exit of NO_ATTACK's (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
 	if ( obj->ra3KnockHoldsFire() )
 		return;
+	// OpenCNC (rules 4, E275 12-18, FIRE_STATUS: WPN-6, 759DF0 -> 6FEB30, E1 + E2) weapon firing status gate on shooter
+	if ( !weapon->getTemplate()->ra3FiringStatusAllows( obj ) )
+		return;
 	if ( !weaponSetSlotAimed( obj, victim, pos ) )	// (E254, SLOT_TURRET_AIM: a slot turret's aim, else the body's)
 		return;
 	// (f3d, IDA round 23 B 23.3.3) the first request's range: 747220 = 725950's object branch, as 81C350's
@@ -3326,8 +3329,15 @@ public:
 			return answer();
 		}
 		Coord3D spot;
-		if ( weapon == nullptr || runsAway )
-			ai->requestPath( &pos, FALSE );
+		// OpenCNC (rules 4, E275 12-18, TARGET_OBSTACLE: WPN-15, Flags bit 6 IGNORE_TARGET_AS_OBSTACLE, 82B930, E1 + E2) skip attackSpot
+		// and request a plain path straight to the target (Tanya's C4, range 1). GGC_RA3_TARGET_OBSTACLE_OLD=1: search attackSpot, as before
+		const Bool ignoreTargetObs = weapon != nullptr && WeaponTemplate::ra3TargetObstacleOn() &&
+			weapon->getTemplate()->isRA3IgnoreTargetAsObstacle();
+		if ( weapon == nullptr || runsAway || ignoreTargetObs )
+		{
+			Coord3D to = ( ignoreTargetObs && goalObj != nullptr ) ? *goalObj->getPosition() : pos;
+			ai->requestPath( &to, FALSE );
+		}
 		else if ( attackSpot( obj, goalObj, pos, &spot ) )
 			ai->requestPath( &spot, FALSE );
 		else if ( Pathfinder::ra3NoGeneralsZones() )
@@ -4096,6 +4106,15 @@ public:
 			return STATE_FAILURE;
 		if ( !isPosition() && attackMayNotChase( getMachineOwner(), goalOf( this ) ) )
 			return STATE_FAILURE;
+		// OpenCNC (rules 4, E275 12-18, TARGET_OBSTACLE: WPN-15, 7F6B40 -> 6D96F0, E1 + E2) set target as ignored obstacle for pathfinding
+		if ( !isPosition() && WeaponTemplate::ra3TargetObstacleOn() )
+		{
+			Object *obj = getMachineOwner();
+			const Weapon *w = obj != nullptr ? obj->getCurrentWeapon() : nullptr;
+			if ( w != nullptr && w->getTemplate()->isRA3IgnoreTargetAsObstacle() )
+				if ( AIUpdateInterface *ai = obj->getAI() )
+					ai->ignoreObstacle( goalOf( this ) );
+		}
 		return enterChild();
 	}
 	virtual StateReturnType update() override
@@ -4124,6 +4143,13 @@ public:
 		releaseChild();
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
+			if ( !isPosition() && WeaponTemplate::ra3TargetObstacleOn() )
+			{
+				const Weapon *w = obj->getCurrentWeapon();
+				if ( ( w != nullptr && w->getTemplate()->isRA3IgnoreTargetAsObstacle() ) ||
+					 ( goalOf( this ) != nullptr && ai->getIgnoredObstacleID() == goalOf( this )->getID() ) )
+					ai->ignoreObstacle( nullptr );
+			}
 			ai->destroyPath();
 			ai->friend_endingMove();
 		}

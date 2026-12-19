@@ -5807,7 +5807,11 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	Weapon *requested = obj->getCurrentWeapon();
 	const Coord3D *rauGoalPos = (victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() &&
 		requested != nullptr && requested->rauPointPreFireOn()) ? getMachineGoalPosition() : nullptr;
-	if ( rauGoalPos != nullptr )
+	if ( requested != nullptr && !requested->getTemplate()->ra3FiringStatusAllows( obj ) )
+	{
+		// (E275, FIRE_STATUS: 6FEB30) firing status blocks prefire too
+	}
+	else if ( rauGoalPos != nullptr )
 	{
 		if ( requested->ra3PreFireRequestMaturedAt( obj, rauGoalPos ) )
 			requested->preFireWeaponAt( obj, rauGoalPos );
@@ -5879,6 +5883,8 @@ StateReturnType AIAttackFireWeaponState::update()
 	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT: R50TA-2 t50a f-4, E3) a PreFire due now with the latch of the frame before goes off
 	// though the unit moves now (Weapon::ra3PreFireDueNow; =1: never)
 	if (weapon->ra3MoveGateBlocks(obj) && !weapon->ra3PreFireDueNow(obj))
+		return STATE_CONTINUE;
+	if (!weapon->getTemplate()->ra3FiringStatusAllows(obj))
 		return STATE_CONTINUE;
 	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
 	// that became the current weapon after the attack began (Tanya's charge, once she has attached herself)

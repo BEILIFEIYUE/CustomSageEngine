@@ -1,0 +1,84 @@
+# weapons_e275 (rules 4, E275 12-18, Cycle 5 #11: 4 weapon parity items):
+# 1. GGC_RA3_PREATTACK_WEAPON_OLD (WPN-8 / WC16-9, 7AD3E0 -> 79FAC0, E1 + E2): King Oni laser PreAttackWeapon fires melee shockwave
+#    at self position when pre-attack delay > 0, throwing enemy infantry within 75 in 135 deg front arc (allies, vehicles, rear infantry,
+#    and PER_TARGET second shot on same target untouched; damage radius is 1 so health not checked).
+# 2. GGC_RA3_FIRE_STATUS_OLD (WPN-6, 6FEB30, E1 + E2): airborne Jet Tengu cannot fire its ground machine gun (forbids AIRBORNE_TARGET);
+#    once landed back on the ground it fires normally.
+# 3. GGC_RA3_TARGET_BONE_OLD (WC16-2, 747810 -> 725D90, E1 + E2): Spectrum Tower link (AlliedBaseDefenseAdvancedPrismLink) targets
+#    public bone FX_WeaponA on the receiving tower without drawing 0..12345678.
+# 4. GGC_RA3_TARGET_OBSTACLE_OLD (WPN-15, Flags bit 6, 7F6B40 / 82B930, E1 + E2): Tanya C4 ignores target as obstacle and paths straight
+#    to diagonal vehicle without detouring via attackSpot.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: anchor at 1520 1980
+
+# --- Group 1: King Oni PreAttackWeapon ---
+0: spawn ko me JapanAntiVehicleVehicleTech3 near start -350 -450 facing 0
+0: spawn tk enemy AlliedAntiVehicleVehicleTech1 near ko 200 0 facing 180
+0: spawn ei_front enemy AlliedAntiInfantryInfantry near ko 45 0 facing 180
+0: spawn ei_back enemy AlliedAntiInfantryInfantry near ko -45 0 facing 0
+0: spawn fi_front me JapanAntiInfantryInfantry near ko 45 20 facing 0
+0: spawn ev_front enemy AlliedAntiAirVehicleTech1 near ko 50 -25 facing 180
+
+# --- Group 2: Jet Tengu Required/ForbiddenFiringObjectStatus ---
+0: spawn tg me JapanAntiInfantryVehicle near start -420 -140 facing 0
+0: spawn eg enemy SovietAntiInfantryInfantry near tg 120 0 facing 180
+
+# --- Group 4: Tanya IGNORE_TARGET_AS_OBSTACLE (far east, out of Spectrum Tower range) ---
+0: spawn ta me AlliedCommandoTech1 near start 250 -200 facing 0
+0: spawn hv enemy SovietAntiVehicleVehicleTech1 near ta 120 70 facing 180
+
+0: everyone stance HOLD_FIRE
+2: all stop
+
+# --- Group 3: Spectrum Tower PreferredTargetBone FX_WeaponA ---
+4: spawn pa me AlliedPowerPlant near start -250 600 facing 270
+4: spawn pb me AlliedPowerPlant near start -250 900 facing 270
+4: spawn p1 me AlliedBaseDefenseAdvanced near start -500 600 facing 0
+4: spawn p2 me AlliedBaseDefenseAdvanced near start -500 750 facing 0
+20: spawn p_ev enemy SovietAntiVehicleVehicleTech1 near p1 0 -330 facing 90
+20: p_ev stance HOLD_FIRE
+30: expect p2 attacking p1
+
+# Measure Group 1 bystanders and shooter before King Oni fires laser at tk
+9: measure ko
+9: measure ei_front
+9: measure ei_back
+9: measure fi_front
+9: measure ev_front
+10: ko attack tk
+every 5: tk heal
+# First shot pre-attack throws ei_front (d), leaves ei_back / fi_front / ev_front untouched
+25: ifr4new GGC_RA3_PREATTACK_WEAPON_OLD expect ei_front moved > 5
+25: ifr4old GGC_RA3_PREATTACK_WEAPON_OLD expect ei_front moved < 1
+25: expect ei_back moved < 1
+25: expect fi_front moved < 1
+25: expect ev_front moved < 1
+# Spawn second enemy infantry in front after first shot's pre-attack: PER_TARGET second shot on same tk has 0 pre-attack delay -> not thrown
+32: spawn ei_sec enemy AlliedAntiInfantryInfantry near ko 45 -10 facing 180
+32: ei_sec stance HOLD_FIRE
+33: ei_sec stop
+34: measure ei_sec
+115: expect ko shots >= 2
+115: expect ei_sec moved < 1
+
+# Group 2: Tengu transforms to air at t=5, airborne by t=45, ordered to attack ground Conscript eg at t=50
+5: tg ability RA3_SpecialPower_JAIV_Transform
+45: expect tg airborne
+50: tg attack eg
+85: ifr4new GGC_RA3_FIRE_STATUS_OLD expect eg health = 100
+85: ifr4old GGC_RA3_FIRE_STATUS_OLD expect eg health < 50
+# Transform back to ground once 15 s (225-frame) cooldown finishes at t=235
+235: tg stop
+240: tg ability RA3_SpecialPower_JAIV_Transform
+268: expect tg grounded
+270: ifr4new GGC_RA3_FIRE_STATUS_OLD tg attack eg
+295: ifr4new GGC_RA3_FIRE_STATUS_OLD expect eg health < 100
+
+# Group 4: Tanya straight-line C4 onto diagonal hv
+11: ta attack hv
+55: expect ta status ATTACHED
+150: expect hv dead
+
+300: quit

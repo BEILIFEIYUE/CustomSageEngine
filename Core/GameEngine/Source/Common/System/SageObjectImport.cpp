@@ -2611,12 +2611,39 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			item.ra3ProjectileSelfUsesPathfinder = t.getBool("ProjectileSelf") && t.getBool("ProjectileSelfUsesPathfinder", true);
 			item.ra3UpdateBarrelConditions = t.getBool("UpdateBarrelModelConditions");
 			if (const Asset *pre = ref(t, "PreAttackWeapon", "WeaponTemplate"))
-				item.ra3PreAttackWeapon = weapon(*pre, 1);
+				item.ra3PreAttackWeapon = weapon(*pre, depth + 1);
+		}
+	}
+	else if (currentGame() == Game::RedAlert3)
+	{
+		// OpenCNC (rules 4, E275 12-18, PREATTACK_WEAPON: WPN-8 / WC16-9, 7AD3E0 -> 79FAC0, E1 + E2) recursive import of PreAttackWeapon
+		const char *preWpnOld = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_WEAPON_OLD");
+		if (!(preWpnOld && preWpnOld[0] == '1'))
+		{
+			if (const Asset *pre = ref(t, "PreAttackWeapon", "WeaponTemplate"))
+				item.ra3PreAttackWeapon = weapon(*pre, depth + 1);
 		}
 	}
 
 	if (ra3Rules)
 	{
+		const std::string ptb = t.getString("PreferredTargetBone");
+		if (!ptb.empty())
+			item.ra3PreferredTargetBone = ptb;
+		if (t.has("RequiredFiringObjectStatus"))
+		{
+			const std::vector<uint32_t> req = t.getFlags("RequiredFiringObjectStatus", ObjectStatusWords);
+			for (const EnumName *en = ObjectStatusNames; en->name; ++en)
+				if (flagSet(req, en->value))
+					item.ra3RequiredFiringStatuses.push_back(en->name);
+		}
+		if (t.has("ForbiddenFiringObjectStatus"))
+		{
+			const std::vector<uint32_t> forb = t.getFlags("ForbiddenFiringObjectStatus", ObjectStatusWords);
+			for (const EnumName *en = ObjectStatusNames; en->name; ++en)
+				if (flagSet(forb, en->value))
+					item.ra3ForbiddenFiringStatuses.push_back(en->name);
+		}
 		for (uint32_t off : t.valueList("IncompatibleAttributeModifier"))
 		{
 			const Asset *a = t.asset() ? t.asset()->reference(off) : nullptr;
@@ -2734,6 +2761,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 	item.ra3HoldDuringReload = ra3Rules && t.getBool("HoldDuringReload");
 	item.ra3ForceEmptyEntireClip = ra3Rules && flagSet(wFlags, 9);
 	item.ra3ReloadWhenAttackStops = ra3Rules && flagSet(wFlags, 5);
+	item.ra3IgnoreTargetAsObstacle = ra3Rules && flagSet(wFlags, 6);
 	item.ra3NotAttractedByMagnets = ra3Rules && flagSet(wFlags, 7);
 	item.ra3SyncAmmoOnActivate = ra3Rules && flagSet(wFlags, 1);
 	item.ra3CapableOfFollowingWaypoints = ra3Rules && t.getBool("CapableOfFollowingWaypoints");
@@ -3899,10 +3927,42 @@ std::string Importer::weapon(const Asset &w, int depth)
 	if (t.getBool("ScatterIndependently"))
 		s += "  RA3ScatterIndependently = Yes\n";
 	rauWeaponExtraLines(s, t);
+	if (currentGame() == Game::RedAlert3)
+	{
+		const char *preWpnOld = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_WEAPON_OLD");
+		if (!(preWpnOld && preWpnOld[0] == '1'))
+		{
+			if (const Asset *pre = ref(t, "PreAttackWeapon", "WeaponTemplate"))
+				s += "  RA3PreAttackWeapon = " + weapon(*pre, depth + 1) + "\n";
+		}
+	}
 	// OpenCNC (rules 4, E101 11-30, the garrison aura package: AM-3; 6F9260 / 4D7410, E1) IncompatibleAttributeModifier: the
 	// modifiers whose Category its range fold leaves out (Weapon::computeBonus), read only under rules 4
 	if (ra3Rules)
 	{
+		const std::string ptb = t.getString("PreferredTargetBone");
+		if (!ptb.empty())
+			s += "  RA3PreferredTargetBone = " + ptb + "\n";
+		if (t.has("RequiredFiringObjectStatus"))
+		{
+			std::string reqLine;
+			const std::vector<uint32_t> req = t.getFlags("RequiredFiringObjectStatus", ObjectStatusWords);
+			for (const EnumName *en = ObjectStatusNames; en->name; ++en)
+				if (flagSet(req, en->value))
+					reqLine += std::string(" ") + en->name;
+			if (!reqLine.empty())
+				s += "  RA3RequiredFiringStatus =" + reqLine + "\n";
+		}
+		if (t.has("ForbiddenFiringObjectStatus"))
+		{
+			std::string forbLine;
+			const std::vector<uint32_t> forb = t.getFlags("ForbiddenFiringObjectStatus", ObjectStatusWords);
+			for (const EnumName *en = ObjectStatusNames; en->name; ++en)
+				if (flagSet(forb, en->value))
+					forbLine += std::string(" ") + en->name;
+			if (!forbLine.empty())
+				s += "  RA3ForbiddenFiringStatus =" + forbLine + "\n";
+		}
 		std::string incompatible;
 		for (uint32_t off : t.valueList("IncompatibleAttributeModifier"))
 		{
@@ -4070,6 +4130,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// request enters the Reload (Weapon::ra3EnterAfterFire, GGC_RA3_RELOAD_STOPS_OLD)
 	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 5))
 		s += "  RA3ReloadWhenAttackStops = Yes\n";
+	// OpenCNC (rules 4, E275 12-18, TARGET_OBSTACLE: WPN-15, Flags bit 6 IGNORE_TARGET_AS_OBSTACLE, +172 & 0x40, 7F6B40 / 82B930, E1 + E2)
+	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 6))
+		s += "  RA3IgnoreTargetAsObstacle = Yes\n";
 	// OpenCNC (rules 4, E178 12-06, WPN-19 / MCB1-5: Flags bit 7 NOT_ATTRACTED_BY_MAGNETS, the template's +172 & 0x80, 757060 E1; 189 of
 	// Weapon.xml's 337) a black hole armor does not turn the unit firing it on itself (RA3MagneticEffectUpdate, GGC_RA3_MAGNET_PULL_OLD)
 	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 7))

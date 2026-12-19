@@ -1248,6 +1248,10 @@ Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *vict
 		const Weapon *weapon = m_weapons[i];
 		if (!weapon)
 			continue;
+		// OpenCNC (rules 4, E275 12-18, FIRE_STATUS: WPN-6, 6FEB30, E1 + E2) both 79B8D0 candidate pick and 712FE0 fallback require
+		// RequiredFiringObjectStatus all held and ForbiddenFiringObjectStatus all clear (e.g. Jet Tengu ground gun forbids AIRBORNE_TARGET)
+		if (!weapon->getTemplate()->ra3FiringStatusAllows(obj))
+			continue;
 		if (first < 0)
 			first = i;
 		criteria = m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)i);
@@ -1496,6 +1500,8 @@ Bool WeaponSet::antiAllows(Int antiMask, Int forbiddenMask, Int victimMask)
 	ones (Red Alert 3), and, for Red Alert 3's weapons, not every one of its effects refusing it */
 static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim)
 {
+	if (!weapon->getTemplate()->ra3FiringStatusAllows(source))
+		return false;
 	const Int anti = weapon->getAntiMask(), forbidden = WeaponSet::ra3AntiOld() ? 0 : weapon->getForbiddenAntiMask();
 	const Int mask = getVictimAntiMask(victim, ((anti | forbidden) & WEAPON_ANTI_RA3_SURFACE) != 0);
 	if (!WeaponSet::antiAllows(anti, forbidden, mask))

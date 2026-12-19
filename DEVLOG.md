@@ -129,6 +129,15 @@
 
 ## 2026-11-06
 
+### 红警 3 · 武器余项 4 条（E275 WEAPON_PARITY_4，施工次序 11；WPN-8 / WC16-9 / WPN-6 / WC16-2 / WPN-15）：前摇武器 PreAttackWeapon、武器级开火状态门 Required/ForbiddenFiringObjectStatus、瞄准公开骨骼 PreferredTargetBone、忽略目标障碍 IGNORE_TARGET_AS_OBSTACLE
+
+- 做了什么（规则 4，四个新开关，双通道直绑 `BinaryWeaponSpec` + `Importer::weapon`，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_PREATTACK_WEAPON_OLD`：红警 3 在 `SageObjectImport.cpp` 递归双绑导入 `PreAttackWeapon -> RA3PreAttackWeapon`，`Weapon::preFireWeapon` 仅在前摇时长 `delay > 0` 时在开火者位置朝当前目标触发临时前摇武器（`7AD3E0 -> 79FAC0`；鬼王激光两级与锤子吸取激光蓄力首帧触发鬼王近战冲击波掀飞前弧 135° 半径 75 内敌方未倒地步兵，`PER_TARGET` 对同目标第二炮前摇时长为 0 不再掀；保持起义时刻 `rauPointPreFireOn` 逻辑不退化，E1 + E2）。
+  2. `GGC_RA3_FIRE_STATUS_OLD`：先量后改确认 `HEAD` 下天狗升空后下令打地面仍会开地面机枪；双绑导入 `RequiredFiringObjectStatus` / `ForbiddenFiringObjectStatus` 为 `RA3RequiredFiringStatus` / `RA3ForbiddenFiringStatus`，按 `6FEB30`（禁有任一即拒、要须全有）在 `WeaponSet::ra3ChooseInGroup`（含 `712FE0` 兜底）、`weaponTakes`、`RA3FsmTable::weaponSetFireNow`、`TurretAI` 与 `AIAttackFireWeaponState` 统一把关（天狗升空后禁开地面机枪，落地恢复，E1 + E2）。
+  3. `GGC_RA3_TARGET_BONE_OLD`：双绑导入 `PreferredTargetBone` 为 `RA3PreferredTargetBone`，`Weapon.cpp` 的 `ra3PickContactPoint` 在目标是建筑或 `IMMOBILE` 时先按 `747810 -> 725D90` 查公开骨骼（光棱塔连线 `AlliedBaseDefenseAdvancedPrismLink = FX_WeaponA`，实测由箱体侧面 `(0.0, 6.5, 24.7)` 精准移至塔顶棱镜骨 `(0.0, 0.0, 53.6)`），找到直接采用并跳过 `0..12345678` 随机数抽取（E1 + E2）。
+  4. `GGC_RA3_TARGET_OBSTACLE_OLD`：先量后改确认 `HEAD` 下谭雅斜向贴车末端会绕 `attackSpot` 折转到 60°；双绑导入武器 `Flags` 位 6 `IGNORE_TARGET_AS_OBSTACLE` 为 `RA3IgnoreTargetAsObstacle`，在 `RA3MoveToAttackState` 进入/退出设/清 `ignoreObstacle`（`7F6B40 / 803920`），并在 `RA3CreateAttackPathState` 跳过 `attackSpot` 直接向目标建普通路径（`82B930`，E1 + E2）。
+- 验证：新增 `tools/ra3/scenarios/weapons_e275.txt`（`d` 13/13，`o` 12/12，`DIFFBIND` 双路 CRC 完全一致），关联库场景 `c4`（9/9）、`prism_link`（3/3）、`prism_chain`（3/3）、`prism_scatter`（14/14）、`ram_collide`（9/9）在 `d` / `o` 双模式下全绿且 `0 [SNIPPET_FALLBACK]`。
+
 ### 红警 3 · 零碎对版 8 项与第八节替身转正（E274 SMALL_PARITY_8，施工次序 10；R52TA-16 / R52A-14..-15 / R52A-35 / R52B-33 / R52B-26 / R52A-38..-39 / R52B-8 / R52C-32）：停机坪装弹只看 RTB 武器、击倒叫醒 AI 并释放终点认领、无物理光束走 RA3Mover、无人机随父死 7 帧检查、武器槽按 ID 排序、挤压四处例外修正、AI 作弊倍数取首条、抛飞保留存令 8 状态补齐
 
 - 做了什么（规则 4，七个新开关 + 沿用 `GGC_RA3_SQUEEZE_STEP_TEST_OLD`，不设 = 新做法，设 1 = 原样）：

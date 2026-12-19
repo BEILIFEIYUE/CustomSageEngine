@@ -559,6 +559,10 @@ struct BinaryWeaponItem
 	bool ra3ProjectileSelfUsesPathfinder = false;
 	bool ra3UpdateBarrelConditions = false;
 	std::string ra3PreAttackWeapon;
+	std::string ra3PreferredTargetBone;
+	std::vector<std::string> ra3RequiredFiringStatuses;
+	std::vector<std::string> ra3ForbiddenFiringStatuses;
+	bool ra3IgnoreTargetAsObstacle = false;
 	std::vector<std::string> ra3IncompatibleModifiers;
 	bool hasRA3HitPercentage = false;
 	float ra3HitPercentageFraction = 1.0f;

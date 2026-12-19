@@ -238,6 +238,10 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3UpdateBarrelConditions",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3UpdateBarrelConditions) },
 	{ "RA3FromUprising",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FromUprising) },
 	{ "RA3PreAttackWeapon",	INI::parseAsciiString,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackWeaponName) },
+	{ "RA3PreferredTargetBone",	INI::parseAsciiString,	nullptr,	offsetof(WeaponTemplate, m_ra3PreferredTargetBone) },
+	{ "RA3RequiredFiringStatus",	INI::parseAsciiStringVector,	nullptr,	offsetof(WeaponTemplate, m_ra3RequiredFiringStatuses) },
+	{ "RA3ForbiddenFiringStatus",	INI::parseAsciiStringVector,	nullptr,	offsetof(WeaponTemplate, m_ra3ForbiddenFiringStatuses) },
+	{ "RA3IgnoreTargetAsObstacle",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoreTargetAsObstacle) },
 	{ "RA3HitPercentage",	INI::parsePercentToReal,	nullptr,	offsetof(WeaponTemplate, m_ra3HitPercentage) },
 	{ "RA3IgnoresContactPoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoresContactPoints) },
 	{ "RA3PlayTargetDeadEva",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3PlayTargetDeadEva) },
@@ -356,6 +360,10 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_ra3UpdateBarrelConditions = FALSE;
 	m_ra3FromUprising = FALSE;
 	m_ra3PreAttackWeaponName.clear();
+	m_ra3PreferredTargetBone.clear();
+	m_ra3RequiredFiringStatuses.clear();
+	m_ra3ForbiddenFiringStatuses.clear();
+	m_ra3IgnoreTargetAsObstacle = FALSE;
 	m_ra3ProjectileSelf = FALSE;
 	m_ra3HitStoredTarget = FALSE;
 	m_ra3ScaleRangeByAmmo = FALSE;
@@ -1555,6 +1563,18 @@ Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const Weapo
 		return FALSE;
 	const std::vector<Coord3D> &points = victim->getTemplate()->getRA3ContactPoints();
 	fixed = victim->isKindOf( KINDOF_STRUCTURE ) || victim->isKindOf( KINDOF_IMMOBILE );
+	// OpenCNC (rules 4, E275 12-18, TARGET_BONE: WC16-2, 747810 -> 725D90, E1 + E2) when target is a structure or immobile and the
+	// weapon specifies PreferredTargetBone (AlliedBaseDefenseAdvancedPrismLink = FX_WeaponA), look up the public bone first; if found,
+	// use it directly and skip the 0..12345678 random draw. GGC_RA3_TARGET_BONE_OLD=1: draw as before
+	if ( fixed && weapon != nullptr && weapon->getRA3PreferredTargetBone().isNotEmpty() && WeaponTemplate::ra3TargetBoneOn() )
+	{
+		Coord3D boneWorld;
+		if ( victim->getSingleLogicalBonePosition( weapon->getRA3PreferredTargetBone().str(), &boneWorld, nullptr ) )
+		{
+			ra3CpToLocal( victim, boneWorld, local );
+			return TRUE;
+		}
+	}
 	if ( !fixed && points.empty() )
 		return FALSE;
 	std::vector<RA3CpShape> shapes;
@@ -3417,6 +3437,14 @@ void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
 			weapon->m_ra3UpdateBarrelConditions = TRUE;
 		if (!item.ra3PreAttackWeapon.empty())
 			weapon->m_ra3PreAttackWeaponName.set(item.ra3PreAttackWeapon.c_str());
+		if (!item.ra3PreferredTargetBone.empty())
+			weapon->m_ra3PreferredTargetBone.set(item.ra3PreferredTargetBone.c_str());
+		for (const std::string &rs : item.ra3RequiredFiringStatuses)
+			weapon->m_ra3RequiredFiringStatuses.push_back(AsciiString(rs.c_str()));
+		for (const std::string &fs : item.ra3ForbiddenFiringStatuses)
+			weapon->m_ra3ForbiddenFiringStatuses.push_back(AsciiString(fs.c_str()));
+		if (item.ra3IgnoreTargetAsObstacle)
+			weapon->m_ra3IgnoreTargetAsObstacle = TRUE;
 		for (const std::string &im : item.ra3IncompatibleModifiers)
 			weapon->m_ra3IncompatibleModifiers.push_back(AsciiString(im.c_str()));
 		if (item.hasRA3HitPercentage)
@@ -5652,6 +5680,49 @@ Bool Weapon::rauPointPreFireOn() const
 	return !(rauCompatOld != nullptr && rauCompatOld[0] == '1') && !(rauWpnOld != nullptr && rauWpnOld[0] == '1');
 }
 
+Bool Weapon::ra3PreAttackWeaponOn() const
+{
+	if (rauPointPreFireOn())
+		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_WEAPON_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+Bool WeaponTemplate::ra3FireStatusOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRE_STATUS_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+Bool WeaponTemplate::ra3TargetBoneOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_BONE_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+Bool WeaponTemplate::ra3TargetObstacleOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_OBSTACLE_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+Bool WeaponTemplate::ra3FiringStatusAllows( const Object *source ) const
+{
+	if (source == nullptr || !ra3FireStatusOn())
+		return TRUE;
+	for (size_t f = 0; f < m_ra3ForbiddenFiringStatuses.size(); ++f)
+		if (RA3WeaponStatuses::isOnForWeaponSlot(source, m_ra3ForbiddenFiringStatuses[f].str()))
+			return FALSE;
+	for (size_t r = 0; r < m_ra3RequiredFiringStatuses.size(); ++r)
+		if (!RA3WeaponStatuses::isOnForWeaponSlot(source, m_ra3RequiredFiringStatuses[r].str()))
+			return FALSE;
+	return TRUE;
+}
+
 /// (E221) GGC_RA3_PREFIRE_LOG=1: [prefire] lines (prints only)
 static Bool ra3PreFireLog()
 {
@@ -6000,9 +6071,9 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 		{
 			setLeechRangeActive( TRUE );
 		}
-		// RAU 1.0 E2: WeaponPreFireState::onEnter (0x007BE5C0) -> Weapon::preFireWeapon (0x007B5FA0)
-		// fires WeaponTemplate + 232 (PreAttackWeapon) via TemporaryWeapon::fire (0x007B5DD0 -> 0x007A6240, ignoreRanges=true) at victim or target point.
-		if( rauPointPreFireOn() && m_template->getRA3PreAttackWeaponName().isNotEmpty() && source != nullptr && TheWeaponStore != nullptr )
+		// RAU 1.0 E2 (0x007BE5C0 -> 0x007B5FA0) & RA3 1.12 E1 + E2 (E275 PREATTACK_WEAPON: WPN-8 / WC16-9, 7AD3E0 -> 79FAC0):
+		// when pre-attack delay > 0, fires PreAttackWeapon as a temporary weapon from source toward victim / target point.
+		if( ra3PreAttackWeaponOn() && m_template->getRA3PreAttackWeaponName().isNotEmpty() && source != nullptr && TheWeaponStore != nullptr )
 		{
 			if( const WeaponTemplate *preTmpl = TheWeaponStore->findWeaponTemplate( m_template->getRA3PreAttackWeaponName() ) )
 			{
