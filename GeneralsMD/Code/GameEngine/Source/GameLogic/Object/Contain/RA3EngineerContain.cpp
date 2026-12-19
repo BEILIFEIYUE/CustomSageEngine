@@ -174,6 +174,18 @@ Bool RA3EngineerContain::isInfiltrator( const Object *obj ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Int RA3EngineerContain::getInfiltratorEffectFor( const Object *obj ) const
+{
+	if (!isInfiltrator(obj))
+		return -1;
+	const Object *us = getObject();
+	if (!us || us->isEffectivelyDead() || us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || us->testStatus(OBJECT_STATUS_SOLD))
+		return -1;
+	const RA3EngineerContainModuleData *d = getRA3EngineerContainModuleData();
+	return d->m_infiltrations.empty() ? -1 : d->m_infiltrations.front().effect;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3EngineerContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
 	// (R6.9 (2)) a spy: into an enemy's building that is up, not just infiltrated (InfiltrateBlocked)

@@ -69,6 +69,7 @@
 #include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
 #include "Common/SageBinaryBinder.h"
@@ -3720,6 +3721,118 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, hit == want, text);
 		return;
 	}
+	// (Phase 3 Tactical UI & Cursors) expect tacticalui <metric> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "tacticalui")
+	{
+		Real val = 0.0f;
+		if (RA3TacticalUIData::tacticalUIDataOn())
+		{
+			const RA3TacticalUIData::SummaryStats st = RA3TacticalUIData::summaryStats();
+			if (w[2] == "types")
+				val = (Real)st.wiredTypesLoaded;
+			else if (w[2] == "quickchat")
+				val = (Real)st.quickChatMessageCount;
+			else if (w[2] == "mappablekeys")
+				val = (Real)st.mappableKeyCount;
+			else if (w[2] == "fontdefaults")
+				val = (Real)st.fontDefaultCount;
+			else if (w[2] == "fonttranslations")
+				val = (Real)st.fontTranslationCount;
+			else if (w[2] == "hudgates")
+				val = (Real)st.hudHotKeyGateCount;
+			else if (w[2] == "tacticalcmds")
+				val = (Real)st.tacticalCommandTypeCount;
+			else if (w[2] == "buttonhelps")
+				val = (Real)st.tacticalButtonHelpCount;
+			else if (w[2] == "debughotkeys")
+				val = (Real)st.debugHotKeyCount;
+			else if (w[2] == "radardotunit")
+				val = (Real)RA3TacticalUIData::radarObjectsLayer().minUnitDotSize;
+			else if (w[2] == "radardotstruct")
+				val = (Real)RA3TacticalUIData::radarObjectsLayer().minStructureDotSize;
+			else if (w[2] == "radaricons")
+				val = (Real)RA3TacticalUIData::radarObjectsLayer().specialIcons.size();
+			else if (w[2] == "dragwidth")
+				val = (Real)RA3TacticalUIData::dragSelection().boxEdgeWidth;
+			else if (w[2] == "wallopacity")
+				val = (Real)RA3TacticalUIData::decalGrid().wallOpacity;
+			else if (w[2] == "fonttransy")
+			{
+				float tx = 0.0f, ty = 0.0f;
+				RA3TacticalUIData::fontTranslation("Red Alert Extended", tx, ty);
+				val = ty;
+			}
+			else if (w[2] == "powerslots")
+				val = (Real)RA3TacticalUIData::playerPowerSlots().size();
+			else if (w[2] == "abilityslots")
+				val = (Real)RA3TacticalUIData::unitAbilitySlots().size();
+			else if (w[2] == "groupslots")
+				val = (Real)RA3TacticalUIData::groupSelectionSlots().size();
+			else if (w[2] == "bookmarks")
+				val = (Real)RA3TacticalUIData::lookAt().bookmarks.size();
+		}
+		char text[160];
+		snprintf(text, sizeof(text), "tacticalui %s %.2f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (Phase 3 Tactical UI & Cursors) expect tacticalstr <what> <arg> <want>
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "tacticalstr")
+	{
+		std::string got = "none";
+		const std::string &want = w.back();
+		if (w[2] == "techsound")
+		{
+			got = RA3TacticalUIData::tacticalUIDataOn() ? RA3TacticalUIData::techPointAwardedSound() : "GuiPlayerTechPointEarned";
+		}
+		else if (w[2] == "hudgate" && w.size() >= 5)
+		{
+			if (RA3TacticalUIData::tacticalUIDataOn())
+			{
+				const std::string s = RA3TacticalUIData::hudElementHotKeySlot(w[3].c_str());
+				if (!s.empty()) got = s;
+			}
+		}
+		else if (w[2] == "sellcursor" && w.size() >= 6)
+		{
+			const bool valid = w[4] == "valid";
+			if (RA3TacticalUIData::tacticalCursorsOn())
+				got = RA3TacticalUIData::sellEngineCursorName(w[3].c_str(), valid);
+			else
+				got = valid ? (std::string("Sell") + w[3]) : (std::string("CantSell") + w[3]);
+		}
+		else if (w[2] == "repaircursor" && w.size() >= 5)
+		{
+			const bool valid = w[3] == "valid";
+			if (RA3TacticalUIData::tacticalCursorsOn())
+				got = RA3TacticalUIData::repairEngineCursorName(valid);
+			else
+				got = valid ? "DoRepair" : "CantRepair";
+		}
+		else if (w[2] == "hotkeyfmt" && w.size() >= 5)
+		{
+			if (RA3TacticalUIData::tacticalUIDataOn())
+			{
+				std::string fmt;
+				if (RA3TacticalUIData::formatHotKeySlotUtf8(w[3].c_str(), fmt) && !fmt.empty())
+					got = fmt;
+			}
+		}
+		else if (w[2] == "destmodel")
+		{
+			if (RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::destinationMarker().valid)
+				got = RA3TacticalUIData::destinationMarker().defaultRender.model;
+		}
+		else if (w[2] == "telestrator")
+		{
+			if (RA3TacticalUIData::tacticalUIDataOn())
+				got = RA3TacticalUIData::telestratorDrawCursor();
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "tacticalstr %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
+		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
+		return;
+	}
 	// (R6.2) the local player's (or the enemy's) power: what it makes, what it uses, the difference (since "mark power")
 	if (w[0] == "mark" && w.size() >= 2 && w[1] == "power")
 	{
@@ -4261,6 +4374,49 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const bool issued = m != GameMessage::MSG_DO_INVALID_HINT && m != GameMessage::MSG_INVALID;
 				snprintf(text, sizeof(text), "%s uimove at %.1f %.1f %s (cursor %d)", w[1].c_str(), at.x, at.y, w[k].c_str(), (int)m);
 				expectResult(c, w[k] == "issued" ? issued : !issued, text);
+				return;
+			}
+		}
+		if (what == "uiclickhint" && w.size() >= 5)
+		{
+			// (Phase 3, 0xA8CF20 / 0xB107E0 / 0xB10E60 / 0xB110B0 / 0xB11200) select o, evaluate right-click DO_HINT on target
+			const Object *target = unitByName(w[3]);
+			if (o && o->getDrawable() && target && target->getDrawable() && TheInGameUI)
+			{
+				TheInGameUI->deselectAllDrawables();
+				TheInGameUI->selectDrawable(o->getDrawable());
+				static CommandTranslator s_uiCtx;
+				const GameMessage::Type m = s_uiCtx.ra3ScenarioContextOrder(target->getDrawable(), target->getPosition(), CommandTranslator::DO_HINT);
+				const bool issued = m != GameMessage::MSG_DO_INVALID_HINT && m != GameMessage::MSG_INVALID;
+				if (w[4] == "issued" || w[4] == "refused")
+				{
+					snprintf(text, sizeof(text), "%s uiclickhint %s %s (msg %d)", w[1].c_str(), w[3].c_str(), w[4].c_str(), (int)m);
+					expectResult(c, w[4] == "issued" ? issued : !issued, text);
+					return;
+				}
+				Mouse::MouseCursor cur = Mouse::INVALID_MOUSE_CURSOR;
+				if (!RA3TacticalUIData::resolveTacticalHintCursor(m, target, cur))
+				{
+					switch (m)
+					{
+					case GameMessage::MSG_DO_ATTACK_OBJECT_HINT: cur = Mouse::ATTACK_OBJECT; break;
+					case GameMessage::MSG_DO_ATTACK_OBJECT_AFTER_MOVING_HINT: cur = Mouse::OUTRANGE; break;
+					case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT_HINT: cur = Mouse::FORCE_ATTACK_OBJECT; break;
+					case GameMessage::MSG_ENTER_HINT: cur = Mouse::ENTER_FRIENDLY; break;
+					case GameMessage::MSG_SABOTAGE_HINT:
+					case GameMessage::MSG_HIJACK_HINT: cur = Mouse::ENTER_AGGRESSIVELY; break;
+					case GameMessage::MSG_CAPTUREBUILDING_HINT: cur = Mouse::CAPTUREBUILDING; break;
+					case GameMessage::MSG_DOCK_HINT: cur = Mouse::DOCK; break;
+					case GameMessage::MSG_DO_MOVETO_HINT:
+					case GameMessage::MSG_DO_SALVAGE_HINT: cur = Mouse::MOVETO; break;
+					case GameMessage::MSG_DO_INVALID_HINT: cur = Mouse::GENERIC_INVALID; break;
+					default: cur = Mouse::NORMAL; break;
+					}
+				}
+				const char *gotName = Mouse::getCursorName(cur);
+				if (!gotName) gotName = "Invalid";
+				snprintf(text, sizeof(text), "%s uiclickhint %s = %s (want %s, msg %d)", w[1].c_str(), w[3].c_str(), gotName, w[4].c_str(), (int)m);
+				expectResult(c, _stricmp(gotName, w[4].c_str()) == 0, text);
 				return;
 			}
 		}
@@ -6311,6 +6467,7 @@ void RA3Game::importGameData()
 		s_attackMovementPersistFrames = gd.unitAI.attackMovementPersistFrames;
 	}
 	RA3GlobalSettings1C::loadFromDatabase();
+	RA3TacticalUIData::reset();
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",

@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3GameAPI.h"
+#include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/RA3HotKeys.h"
@@ -216,6 +217,12 @@ namespace
 /// SageGameData maps them (writeGameDataIni's cursors); -1 for one it does not have
 int engineCursor(const std::string &ra3)
 {
+	if (RA3TacticalUIData::tacticalCursorsOn())
+	{
+		const Mouse::MouseCursor mc = RA3TacticalUIData::engineCursorForRA3(ra3.c_str());
+		if (mc != Mouse::INVALID_MOUSE_CURSOR)
+			return mc;
+	}
 	struct Pair
 	{
 		const char *ra3;
@@ -6817,6 +6824,86 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"hotKeySlots", gHotKeySlots},
 	{"hotKeyEdit", gHotKeyEdit},
 	{"setHotKey", gSetHotKey},
+	{"hotKeyDisplay", [](lua_State *L) -> int {
+		if (!RA3TacticalUIData::tacticalUIDataOn())
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		const char *slot = luaL_optstring(L, 1, "");
+		std::string out;
+		if (!RA3TacticalUIData::formatHotKeySlotUtf8(slot, out))
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		lua_pushlstring(L, out.data(), out.size());
+		return 1;
+	}},
+	{"tacticalCursor", [](lua_State *L) -> int {
+		const char *mode = luaL_optstring(L, 1, "");
+		const char *faction = luaL_optstring(L, 2, "Allies");
+		const bool valid = lua_toboolean(L, 3) != 0;
+		std::string name;
+		if (_stricmp(mode, "sell") == 0)
+			name = RA3TacticalUIData::sellEngineCursorName(faction, valid);
+		else if (_stricmp(mode, "repair") == 0)
+			name = RA3TacticalUIData::repairEngineCursorName(valid);
+		if (name.empty())
+			lua_pushnil(L);
+		else
+			lua_pushlstring(L, name.data(), name.size());
+		return 1;
+	}},
+	{"tacticalUI", [](lua_State *L) -> int {
+		if (!RA3TacticalUIData::tacticalUIDataOn())
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		const RA3TacticalUIData::SummaryStats st = RA3TacticalUIData::summaryStats();
+		lua_createtable(L, 0, 12);
+		setInteger(L, "wiredTypesLoaded", static_cast<int>(st.wiredTypesLoaded));
+		setInteger(L, "quickChatCount", static_cast<int>(st.quickChatMessageCount));
+		setInteger(L, "mappableKeyCount", static_cast<int>(st.mappableKeyCount));
+		setInteger(L, "fontDefaultCount", static_cast<int>(st.fontDefaultCount));
+		setInteger(L, "fontTranslationCount", static_cast<int>(st.fontTranslationCount));
+		setInteger(L, "hudHotKeyGateCount", static_cast<int>(st.hudHotKeyGateCount));
+		setInteger(L, "tacticalCommandCount", static_cast<int>(st.tacticalCommandTypeCount));
+		setString(L, "techPointSound", RA3TacticalUIData::techPointAwardedSound().c_str());
+		setString(L, "fontDirectory", RA3TacticalUIData::fontDirectory().c_str());
+		setString(L, "telestratorCursor", RA3TacticalUIData::telestratorDrawCursor().c_str());
+		setInteger(L, "dragBoxColor", static_cast<int>(RA3TacticalUIData::dragSelection().boxColorARGB));
+		return 1;
+	}},
+	{"quickChat", [](lua_State *L) -> int {
+		if (!RA3TacticalUIData::tacticalUIDataOn())
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		if (lua_isstring(L, 1))
+		{
+			const RA3TacticalUIData::QuickChatMessageEntry *e = RA3TacticalUIData::findQuickChatMessage(lua_tostring(L, 1));
+			if (!e)
+			{
+				lua_pushnil(L);
+				return 1;
+			}
+			lua_createtable(L, 0, 3);
+			setString(L, "id", e->id.c_str());
+			setString(L, "messageText", e->messageText.c_str());
+			setString(L, "sound", e->sound.c_str());
+			return 1;
+		}
+		const RA3TacticalUIData::QuickChatDisplayData &qd = RA3TacticalUIData::quickChatDisplay();
+		lua_createtable(L, 0, 4);
+		setString(L, "closeKey", qd.closeKey.c_str());
+		setNumber(L, "delayDuration", qd.delayDurationSec);
+		setString(L, "closeTitle", qd.closeTitle.c_str());
+		setInteger(L, "rootMenuCount", static_cast<int>(qd.items.size()));
+		return 1;
+	}},
 	{"rallyMarkers", gRallyMarkers},
 	{"planning", gPlanning},
 	{"plan", gPlan},

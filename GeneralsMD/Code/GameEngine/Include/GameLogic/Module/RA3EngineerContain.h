@@ -127,6 +127,8 @@ public:
 	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
 	virtual Bool isRA3EngineerContain() const override { return TRUE; }
 	virtual Bool isKickOutOnCapture() override { return FALSE; }
+	/// (Phase 3, 0xB10E60) read-only UI query: returns primary InfiltrateEffect (0..8) when obj can infiltrate us, else -1
+	Int getInfiltratorEffectFor( const Object *obj ) const;
 
 	virtual void onDelete() override;
 

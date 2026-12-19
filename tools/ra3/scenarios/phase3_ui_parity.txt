@@ -1,0 +1,113 @@
+# Phase 3 positive/negative matrix scenario (rules 4, map_mp_2_feasel1)
+# Tests all 77+ Phase 3 tactical UI / cursor / hotkey / quick-chat / decal / font asset types
+# and all 3 Phase 3 switches in d (ifr4new) and o (ifr4old) modes (strictly 0-CRC):
+#   1. GGC_RA3_TACTICAL_UI_DATA_OLD:
+#      - All 77+ PC Phase 3 UI assets loaded (UIQuickChatMessage=228, MappableKey=92,
+#        FontDefaultSetting=3, FontTranslation=2 (-0.14), UIMouseHUDElementHotKeyGate=22,
+#        UIMouseTacticalCommand*>=17, UIRadarObjectsLayer MinUnitDotSize=3/MinStructureDotSize=5/3 icons,
+#        UIMouseDragSelectionFeedback BoxEdgeWidth=2, UIDecalGrid WallOpacity=0.75,
+#        UIDecalDestinationMarker Model=SCMoveHint, UIMouseTacticalTelestrator=TelestratorDraw,
+#        UIMouseTacticalPlayerTechStoreButton TechPointAwardedSound=U_PowerPointReceived,
+#        PlayerPower=15 slots, UnitAbility=6 slots, GroupSelection=10 groups, LookAt=8 bookmarks)
+#      - Hotkey formatter (0xB9A930 / 0x876D50): localized "(Q)" for SelectAll
+#   2. GGC_RA3_TACTICAL_CURSORS_OLD:
+#      - 0xB107E0 Attack priority: Natasha -> RA3CallAirstrike, Tanya -> PlaceRemoteCharge,
+#        Guardian Tank -> AttackObj
+#      - 0xB10E60 Enter priority: Allied Spy -> RA3InfiltrateEnergy (PowerPlant),
+#        RA3InfiltrateStealMoney (Refinery), RA3InfiltrateVisionStructure (ConYard),
+#        RA3InfiltrateVisionUnits (Barracks), RA3InfiltrateResetTimer (SuperWeapon)
+#      - 0xB110B0 GetCrate: ground tank on HealCrate -> RA3GetCrate
+#      - 0xB11200 MineOre: Harvester on OreNode -> RA3MineOre
+#      - 0xB11B70 / 0xB11C80 Sell & Repair faction cursor resolution
+#   3. GGC_RA3_UI_ENCLOSE_REACH_OLD:
+#      - 0x7D1670 Nano Swarm Hive (SET_ENCLOSURES=52) UI reach veto: ground tank outside dome
+#        refused UI move into dome, allowed outside dome; aircraft (Apollo Fighter) exempt!
+#      - 0xA8CF20 Non-AIR selection filter on neutral unattackable object: Apollo Fighter
+#        right-click move hint on neutral OreNode refused in d mode, ground tank issued!
+# Map: -ra3skirmish map_mp_2_feasel1
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 10000
+
+0: spawn hive1 me NanoSwarmHiveEffect at 1350 2050 facing 0
+0: spawn gt1 me AlliedAntiVehicleVehicleTech1 at 1580 2050 facing 0
+0: spawn apollo me AlliedFighterAircraft at 1580 2140 facing 0
+0: spawn spy1 me AlliedInfiltrationInfantry at 1640 2050 facing 0
+0: spawn tanya me AlliedCommandoTech1 at 1640 2100 facing 0
+0: spawn natasha me SovietCommandoTech1 at 1640 2150 facing 0
+0: spawn miner1 me AlliedMiner at 1700 2050 facing 0
+0: spawn crate1 neutral HealCrate at 1760 2050 facing 0
+0: spawn orenode1 neutral OreNode at 1840 2050 facing 0
+
+0: spawn epp enemy SovietPowerPlant at 2250 2000 facing 180
+0: spawn eref enemy SovietRefinery at 2250 2120 facing 180
+0: spawn ecy enemy SovietConstructionYard at 2380 2000 facing 180
+0: spawn erax enemy SovietBarracks at 2380 2120 facing 180
+0: spawn esw enemy SovietSuperWeapon at 2500 2060 facing 180
+0: everyone stance HOLD_FIRE
+1: all stop
+
+# --- 1) Phase 3 77+ Tactical UI Asset Types & Values ---
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui types >= 70
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui quickchat = 228
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui mappablekeys = 92
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui fontdefaults = 3
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui fonttranslations = 2
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui hudgates = 22
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui tacticalcmds >= 17
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui buttonhelps >= 20
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui radardotunit = 3
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui radardotstruct = 5
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui radaricons = 3
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui dragwidth = 2
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui wallopacity = 0.75
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui fonttransy < -0.13
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui powerslots = 15
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui abilityslots = 6
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui groupslots = 10
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui bookmarks = 8
+
+3: ifr4old GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui types = 0
+3: ifr4old GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalui quickchat = 0
+
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr techsound U_PowerPointReceived
+3: ifr4old GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr techsound GuiPlayerTechPointEarned
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr hudgate SellButton SellMode
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr hudgate OpenPlayerTechStoreButton OpenPlayerTechStore
+3: ifr4old GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr hudgate SellButton none
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr destmodel SCMoveHint
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr telestrator TelestratorDraw
+3: ifr4new GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr hotkeyfmt SelectAll (Q)
+3: ifr4old GGC_RA3_TACTICAL_UI_DATA_OLD expect tacticalstr hotkeyfmt SelectAll none
+
+# --- 2) Tactical Cursors (0xB107E0 / 0xB10E60 / 0xB110B0 / 0xB11200 / 0xB11B70 / 0xB11C80) ---
+4: expect tacticalstr sellcursor Soviet valid SellSoviet
+4: expect tacticalstr sellcursor Japan invalid CantSellJapan
+4: expect tacticalstr repaircursor valid DoRepair
+4: expect tacticalstr repaircursor invalid CantRepair
+
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect spy1 uiclickhint epp RA3InfiltrateEnergy
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect spy1 uiclickhint eref RA3InfiltrateStealMoney
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect spy1 uiclickhint ecy RA3InfiltrateVisionStructure
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect spy1 uiclickhint erax RA3InfiltrateVisionUnits
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect spy1 uiclickhint esw RA3InfiltrateResetTimer
+4: ifr4old GGC_RA3_TACTICAL_CURSORS_OLD expect spy1 uiclickhint epp EnterFriendly
+
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect natasha uiclickhint epp RA3CallAirstrike
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect tanya uiclickhint epp PlaceRemoteCharge
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect gt1 uiclickhint epp AttackObj
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect gt1 uiclickhint crate1 RA3GetCrate
+4: ifr4old GGC_RA3_TACTICAL_CURSORS_OLD expect gt1 uiclickhint crate1 Move
+4: ifr4new GGC_RA3_TACTICAL_CURSORS_OLD expect miner1 uiclickhint orenode1 RA3MineOre
+
+# --- 3) UI Enclose Reach Veto (0x7D1670) & Non-AIR Object Move Filter (0xA8CF20) ---
+5: expect gt1 uimove at 1350 2050 refused
+5: expect gt1 uimove at 1660 2200 issued
+5: expect apollo uimove at 1350 2050 issued
+
+5: ifr4new GGC_RA3_UI_ENCLOSE_REACH_OLD expect apollo uiclickhint crate1 refused
+5: ifr4old GGC_RA3_UI_ENCLOSE_REACH_OLD expect apollo uiclickhint crate1 issued
+5: expect gt1 uiclickhint crate1 issued
+
+8: quit

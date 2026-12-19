@@ -110,6 +110,13 @@ local CURSORS = {
 
 local function cursorAt(x, y)
   local _, can = target(x, y)
+  if game.tacticalCursor and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSORS_OLD")) then
+    local c = game.tacticalCursor(s.mode == "sell" and "sell" or "repair", s.faction, can)
+    if c then
+      ui.cursor(c)
+      return
+    end
+  end
   if s.mode == "sell" then
     ui.cursor((can and CURSORS.sell or CURSORS.cantSell)[s.faction] or "SellAllies")
   else

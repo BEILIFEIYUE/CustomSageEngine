@@ -48,6 +48,7 @@
 #include "GameClient/Mouse.h"
 #include "GameClient/RA3DrawScripts.h"
 #include "GameClient/RA3GameAPI.h"
+#include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/View.h"
 #include "GameClient/FXList.h"
@@ -5451,15 +5452,48 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 		indices.clear();
 		const float step = RA3PlacementGrid::CELL / STEPS;
 		const float gc = cosf(RA3PlacementGrid::ANGLE), gs = sinf(RA3PlacementGrid::ANGLE);
+		const bool useAssetGrid = RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::decalGrid().valid;
+		const RA3TacticalUIData::DecalGridData &dg = RA3TacticalUIData::decalGrid();
 		for (const RA3PlacementGrid::Cell &c : cells)
 		{
 			if (vertices.size() + (STEPS + 1) * (STEPS + 1) > 65535)
 				break;
 			const uint16_t first = (uint16_t)vertices.size();
 			float color[4];
-			for (int k = 0; k < 3; ++k)
-				color[k] = powf(GRID_COLORS[c.kind & 3][k] / 255.0f, 2.2f);
-			color[3] = GRID_OPACITY;
+			if (useAssetGrid)
+			{
+				const uint8_t *rgb = dg.secondary.legalColor;
+				float opac = dg.secondary.opacity;
+				if (c.kind == 1)
+				{
+					rgb = dg.secondary.invalidColor;
+					opac = dg.secondary.opacity;
+				}
+				else if (c.kind == 2)
+				{
+					rgb = dg.primary.legalColor;
+					opac = dg.primary.opacity;
+				}
+				else if (c.kind == 3)
+				{
+					rgb = dg.primary.invalidColor;
+					opac = dg.primary.opacity;
+				}
+				else if (c.kind == 4)
+				{
+					rgb = dg.wallColor;
+					opac = dg.wallOpacity;
+				}
+				for (int k = 0; k < 3; ++k)
+					color[k] = powf(rgb[k] / 255.0f, 2.2f);
+				color[3] = opac;
+			}
+			else
+			{
+				for (int k = 0; k < 3; ++k)
+					color[k] = powf(GRID_COLORS[c.kind & 3][k] / 255.0f, 2.2f);
+				color[3] = GRID_OPACITY;
+			}
 			for (int j = 0; j <= STEPS; ++j)
 				for (int i = 0; i <= STEPS; ++i)
 				{
@@ -5497,7 +5531,13 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 	if (generation != textureGeneration)
 	{
 		textureGeneration = generation;
-		texture = SageAssetManager::findAny("Texture", "DecalBuildableSegment");
+		const char *texName = "DecalBuildableSegment";
+		if (RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::decalGrid().valid &&
+		    !RA3TacticalUIData::decalGrid().primary.validTexture.empty())
+		{
+			texName = RA3TacticalUIData::decalGrid().primary.validTexture.c_str();
+		}
+		texture = SageAssetManager::findAny("Texture", texName);
 	}
 	static bool logged = false;
 	if (!logged)

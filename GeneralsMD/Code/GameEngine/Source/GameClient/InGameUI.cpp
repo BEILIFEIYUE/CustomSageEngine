@@ -76,6 +76,7 @@
 #include "GameClient/Shadow.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/RA3GameAPI.h"
+#include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3UI.h"
 
 #include "GameLogic/AIGuard.h"
@@ -2433,6 +2434,22 @@ void InGameUI::addMessageText( const UnicodeString& formattedMessage, const RGBC
 	Int i;
 	Color color1 = m_messageColor1;
 	Color color2 = m_messageColor2;
+	AsciiString msgFontName = m_messageFont;
+	Int msgPointSize = m_messagePointSize;
+	Bool msgBold = m_messageBold;
+	if (RA3TacticalUIData::tacticalUIDataOn())
+	{
+		const RA3TacticalUIData::MessageDisplayDataSpec &md = RA3TacticalUIData::messageDisplay();
+		if (md.valid)
+		{
+			color1 = GameMakeColor(md.color1[0], md.color1[1], md.color1[2], 255);
+			color2 = GameMakeColor(md.color2[0], md.color2[1], md.color2[2], 255);
+			if (!md.font.name.empty())
+				msgFontName = md.font.name.c_str();
+			msgPointSize = static_cast<Int>(md.font.size);
+			msgBold = md.font.bold ? TRUE : FALSE;
+		}
+	}
 
 	if (rgbColor)
 	{
@@ -2459,8 +2476,8 @@ void InGameUI::addMessageText( const UnicodeString& formattedMessage, const RGBC
 	m_uiMessages[ 0 ].fullText = formattedMessage;
 	m_uiMessages[ 0 ].timestamp = TheGameLogic->getFrame();
 	m_uiMessages[ 0 ].displayString = TheDisplayStringManager->newDisplayString();
-	m_uiMessages[ 0 ].displayString->setFont( TheFontLibrary->getFont( m_messageFont,
-																						TheGlobalLanguageData->adjustFontSize(m_messagePointSize), m_messageBold ) );
+	m_uiMessages[ 0 ].displayString->setFont( TheFontLibrary->getFont( msgFontName,
+																						TheGlobalLanguageData->adjustFontSize(msgPointSize), msgBold ) );
 	m_uiMessages[ 0 ].displayString->setText( m_uiMessages[ 0 ].fullText );
 
 	//
@@ -2967,6 +2984,20 @@ void InGameUI::createCommandHint( const GameMessage *msg )
 				{
 					setMouseCursor(Mouse::ARROW);
 					return;
+				}
+				if (RA3TacticalUIData::tacticalCursorsOn())
+				{
+					const Bool skipForLocalSelect =
+						(t == GameMessage::MSG_DO_MOVETO_HINT && !drawSelectable && srcObj && srcObj->isLocallyControlled() && srcObj->isKindOf(KINDOF_STRUCTURE)) ||
+						(t == GameMessage::MSG_DO_MOVETO_HINT && drawSelectable && obj->isLocallyControlled() && !obj->isKindOf(KINDOF_MINE)) ||
+						(t == GameMessage::MSG_DO_MOVETO_HINT && TheRadar->isRadarWindow(window) && !rts::localPlayerHasRadar()) ||
+						(t == GameMessage::MSG_DO_ATTACKMOVETO_HINT && drawSelectable && obj->isLocallyControlled());
+					Mouse::MouseCursor ra3Cur = Mouse::INVALID_MOUSE_CURSOR;
+					if (!skipForLocalSelect && RA3TacticalUIData::resolveTacticalHintCursor(t, obj, ra3Cur))
+					{
+						setMouseCursor(ra3Cur);
+						break;
+					}
 				}
 				switch (t)
 				{
@@ -5442,11 +5473,20 @@ void InGameUI::addFloatingText(const UnicodeString& text,const Coord3D *pos, Col
 		newFTD->m_text = text;
 		newFTD->m_dString->setText(text);
 
-
-		if(m_floatingTextTimeOut <= 0)
-			newFTD->m_frameTimeOut = TheGameLogic->getFrame() +  DEFAULT_FLOATING_TEXT_TIMEOUT;
-		else
-			newFTD->m_frameTimeOut = TheGameLogic->getFrame() +  m_floatingTextTimeOut;
+		Int timeoutFrames = m_floatingTextTimeOut <= 0 ? DEFAULT_FLOATING_TEXT_TIMEOUT : m_floatingTextTimeOut;
+		if (RA3TacticalUIData::tacticalUIDataOn())
+		{
+			const RA3TacticalUIData::FloatingTextDataSpec &ft = RA3TacticalUIData::floatingText();
+			if (ft.valid)
+			{
+				if (!ft.font.name.empty() && TheFontLibrary)
+					newFTD->m_dString->setFont(TheFontLibrary->getFont(AsciiString(ft.font.name.c_str()),
+					                                                   static_cast<Int>(ft.font.size),
+					                                                   ft.font.bold ? TRUE : FALSE));
+				timeoutFrames = std::max(1, REAL_TO_INT(ft.timeOutSec * LOGICFRAMES_PER_SECOND));
+			}
+		}
+		newFTD->m_frameTimeOut = TheGameLogic->getFrame() + timeoutFrames;
 
 		m_floatingTextList.push_front( newFTD ); // add to the list
 	}

@@ -163,6 +163,19 @@ function experience.attach(stage, onStore)
       helpbox.leave(store)
     end)
   end
+  if s.threat and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_UI_DATA_OLD")) then
+    local threatClip = s.threat
+    threatClip:on("enter", function()
+      helpbox.enter(threatClip, function()
+        local spec = helpbox.panelSpec("NAME:ThreatMeter", "DESC:ThreatMeter", nil)
+        spec.anchor = helpbox.siteAnchor(stage:child("helpSite"))
+        return spec
+      end)
+    end)
+    threatClip:on("leave", function()
+      helpbox.leave(threatClip)
+    end)
+  end
   return true
 end
 
@@ -225,7 +238,14 @@ function experience.update()
       setFlashing(true)
       local ui = require("ui")
       if ui and ui.sound then
-        ui.sound("GuiPlayerTechPointEarned")
+        local snd = "GuiPlayerTechPointEarned"
+        if game.tacticalUI and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_UI_DATA_OLD")) then
+          local tui = game.tacticalUI()
+          if tui and tui.techPointSound and tui.techPointSound ~= "" then
+            snd = tui.techPointSound
+          end
+        end
+        ui.sound(snd)
       end
     else
       s.prevPoints = points

@@ -56,6 +56,7 @@
 #include "Common/GameLOD.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageTokenized.h"
+#include "Common/RA3GlobalSettings1C.h"
 
 #include "GameClient/InGameUI.h"
 #include "GameClient/CommandXlat.h"
@@ -74,10 +75,13 @@
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3Superweapons.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Object.h"
@@ -1283,6 +1287,57 @@ static Bool ra3UiReachOn()
 	return !old && TheGlobalData->m_ra3Only && TheAI != nullptr && TheAI->pathfinder() != nullptr && Pathfinder::ra3Rules4Game();
 }
 
+static Bool ra3UiEncloseReachOn()
+{
+	const char *v = getenv("GGC_RA3_UI_ENCLOSE_REACH_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (Phase 3, 0x7D1670) UI enclosure reach veto: when GLOBAL set 52 (ENCLOSURES) is non-empty and obj is not airborne/aircraft,
+/// veto UI reach if obj and pos do not belong to the same Nano Swarm Hive dome.
+static Bool ra3UiEncloseVetoed( const Object *obj, const Coord3D *pos )
+{
+	if( obj == nullptr || pos == nullptr || !ra3UiEncloseReachOn() )
+		return FALSE;
+	if( RA3GlobalSettings1C::globalObjectSet( RA3GlobalSettings1C::SET_ENCLOSURES ).empty() )
+		return FALSE;
+	const AIUpdateInterface *ai = obj->getAI();
+	const Bool isAir = obj->isKindOf( KINDOF_AIRCRAFT ) ||
+		( ai != nullptr && ai->getCurLocomotor() != nullptr && ( ai->getCurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+		( ai != nullptr && ai->getCurLocomotor() == nullptr && ( ai->getLocomotorSet().getValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 );
+	if( isAir )
+		return FALSE;
+	const Object *srcDome = RA3EncloseUpdate::domeAt( *obj->getPosition() );
+	const Object *dstDome = RA3EncloseUpdate::domeAt( *pos );
+	return srcDome != dstDome;
+}
+
+/// (Phase 3, 0xA8CF20) at least one selected drawable is a locally controlled unit whose locomotor is not AIR and status is not CLONED (bit 76)
+static Bool ra3SelectionHasGroundOrNavalNonCloned()
+{
+	if( !TheInGameUI )
+		return FALSE;
+	const DrawableList *all = TheInGameUI->getAllSelectedDrawables();
+	if( !all )
+		return FALSE;
+	for( DrawableList::const_iterator it = all->begin(); it != all->end(); ++it )
+	{
+		const Object *obj = (*it) ? (*it)->getObject() : nullptr;
+		if( obj == nullptr || !obj->isLocallyControlled() )
+			continue;
+		const AIUpdateInterface *ai = obj->getAI();
+		const Bool isAir = ( ai != nullptr && ai->getCurLocomotor() != nullptr && ( ai->getCurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+			( ai != nullptr && ai->getCurLocomotor() == nullptr && ( ai->getLocomotorSet().getValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+			( ai == nullptr && obj->isKindOf( KINDOF_AIRCRAFT ) );
+		if( isAir )
+			continue;
+		if( RA3WeaponStatuses::isOn( obj, "CLONED" ) )
+			continue;
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /// (P-F PF-10) A87170 / A9A710: some selected unit reaches pos
 static Bool ra3SelectionCanReach( const Coord3D *pos )
 {
@@ -1311,6 +1366,21 @@ static Bool ra3SelectionCanReach( const Coord3D *pos )
 		const AIUpdateInterface *ai = obj->getAI();
 		if( ai == nullptr )
 			continue;
+		if( ra3UiEncloseVetoed( obj, pos ) )
+			continue;
+		if( ra3UiEncloseReachOn() && obj->getContain() != nullptr && obj->getTemplate() != nullptr && obj->getTemplate()->hasRA3KindOf() )
+		{
+			const Int garrisonBit = ThingTemplate::ra3KindOfBit( "GARRISON" );
+			const Int shipBit = ThingTemplate::ra3KindOfBit( "SHIP" );
+			if( garrisonBit >= 0 && shipBit >= 0 &&
+				obj->getTemplate()->hasRA3KindOfBit( garrisonBit ) && obj->getTemplate()->hasRA3KindOfBit( shipBit ) )
+			{
+				// (Phase 3, 0x796D50) TransportShipLocomotorForUnitInteraction: GROUND | WATER | DEEP_WATER (0x83u)
+				if( pf->ra3QuickReachInteraction( obj, LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_WATER, 0x83u, obj->getPosition(), pos, ignore ) )
+					return TRUE;
+				continue;
+			}
+		}
 		if( pf->ra3QuickReach( "ui", obj, ai->getLocomotorSet(), obj->getPosition(), pos, ignore ) )
 			return TRUE;
 	}
@@ -2702,6 +2772,8 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 	if( ra3UiReachOn() )
 	{
 		validQuickPath = ra3SelectionCanReach( ra3OnObject ? ra3Other->getPosition() : pos );
+		if( validQuickPath && ra3OnObject && ra3UiEncloseReachOn() && !ra3SelectionHasGroundOrNavalNonCloned() )
+			validQuickPath = FALSE;
 	}
 	else
 	// Make sure to only to the check if the shroud is CLEARED.  If it is fogged or shrouded, SKIP THE CHECK.  jba [3/11/2003]
@@ -2756,11 +2828,18 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 		const Bool ra3Place = other && TheGlobalData->m_ra3Only && !other->isLocallyControlled();
 		if ( draw == nullptr || ra3Place )
 		{
-			// OpenCNC (rules 4, P-F PF-10): on such an object the reach is to its position (A8CF20; its test of the selection --
-			// 6FBA30 / 6DDA90 / +0x88 bit 12 -- not read: STAND-IN)
-			s_ra3UiReachAt = ra3Place ? other->getPosition() : nullptr;
-			msgType = issueMoveToLocationCommand( pos, drawableInWay, type );
-			s_ra3UiReachAt = nullptr;
+			// OpenCNC (rules 4, P-F PF-10; Phase 3, 0xA8CF20): on such an object the reach is to its position, and at least one
+			// selected local unit must not be AIR and must not have CLONED status
+			if ( ra3Place && ra3UiReachOn() && ra3UiEncloseReachOn() && !ra3SelectionHasGroundOrNavalNonCloned() )
+			{
+				msgType = GameMessage::MSG_INVALID;
+			}
+			else
+			{
+				s_ra3UiReachAt = ra3Place ? other->getPosition() : nullptr;
+				msgType = issueMoveToLocationCommand( pos, drawableInWay, type );
+				s_ra3UiReachAt = nullptr;
+			}
 		}
 	}
 	else
