@@ -201,6 +201,7 @@ public:
 	std::vector<AsciiString> m_ra3NoDieIfStatus;    ///< (E214, FLAGS2: data +272) NoDieIfStatusActive
 	UnsignedInt m_ra3BounceFrames = 4;    ///< (E214, FLAGS2: data +308) trunc(BounceTimeout x 15) (the XSD's 0.33 s: 4)
 	Real m_ra3BounceAmount = 0.2f;        ///< (E214, FLAGS2: data +304) BounceAmount (the drawable's; not drawn)
+	AsciiString m_ra3SourceId;            ///< Original <AttachUpdate id="..."> tag or hash for AttachNugget.AttachModuleId
 
 	Bool scans() const { return (m_flags & (FIND_BEST_PARENT | SCAN_FOR_NEW_PARENT_WHEN_DETACHED)) != 0; }
 	Bool ra3Bit(Int bit) const { return ((m_ra3Flags >> bit) & 1u) != 0; }	///< (E214) one of RA3Flags' bits
@@ -220,6 +221,7 @@ public:
 
 	/// the object's attach module, if it has one
 	static RA3AttachUpdate *of(const Object *obj);
+	static RA3AttachUpdate *ofId(const Object *obj, const AsciiString &sourceId);
 
 	/// onto that parent (the Attach effect); FALSE when it cannot
 	Bool attachTo(Object *parent);
@@ -244,6 +246,8 @@ public:
 	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
 	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign; STAND-IN: found in the object list's order, ours has no parent's list)
 	static void ra3TransferOnReplace(Object *oldObj, Object *newObj);
+	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached DEFECT_WHEN_PARENT_DEFECTS children
+	static void ra3OnParentTeamChanged(Object *parent, Team *newTeam);
 	/// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
 	/// taken at its next update (ra3PickAssigned). STAND-IN: one without a parent is not run at once, woken
 	void ra3Assign(Object *target);
@@ -290,7 +294,7 @@ private:
 	UpdateSleepTime ra3ParentGone(Object *parent);
 	UpdateSleepTime ra3DieLaterStep();
 	Bool ra3NoDie() const;
-	void ra3BounceStep();
+	void ra3BounceStep(Object *parent);
 	void ra3CopyStatus(Object *parent);
 	void ra3Stick(Object *parent);
 	void ra3EachUpdate(Object *parent);
@@ -310,6 +314,7 @@ private:
 	UnsignedInt m_ra3BounceFrame = 0;     ///< the frame + 1 of its last bounce step (one a frame)
 	Bool m_ra3DieLater = FALSE;           ///< (73BC40's +0x4D) a death NoDieIfStatusActive holds off
 	UnsignedInt m_ra3ParentTeam = 0;      ///< (7B7CA0) its parent's team id as last seen (0: none yet)
+	Bool m_ra3ParentAirborne = FALSE;     ///< (Phase 1B-3: 7A9D30's +0x4E) parent had AIRBORNE_TARGET on last attached update
 	UnsignedInt m_ra3PickedAtOnce = 0;	///< OpenCNC (rules 4, E215 12-08, 9-2b) the frame + 1 of ra3AssignAtOnce's pick (its update off that frame); not saved (a frame's)
 };
 

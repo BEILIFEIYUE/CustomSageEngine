@@ -1,0 +1,84 @@
+# phase6_visual_parity (Phase 6: Visual Settings, Shaders, Particles & DynamicsDraw, 0-CRC).
+# Verifies all 13 global Phase 6 visual assets (GGC_RA3_VISUAL_SETTINGS_P6_OLD) and client draw parity
+# (GGC_RA3_DRAW_PARITY_P6_OLD) with positive + negative matrix assertions in both d and o modes:
+#  1. All 13 visual asset types loaded: AutoParticleSystemSettings (7 groups: FireS..SmokeL, Aflame),
+#     BreezeInfo (TheBreezeInfo: period 10s = 150 frames vs 75 default), DamageFXSettings (VehicleDamageFX),
+#     DynamicsContactTagMapping (3 mappings: MinForce 5.0 strict > check 0x8DD3A0), Environment,
+#     GameLODPreset (4), GraphicsHardware (>0), LightingSettings (6 terrain groups), MeshInstanceTemplate,
+#     ModelSettings (cap 100), TerrainVisualSettings (water z 7), W3DDeviceSettings (tracks 100), WaterSetting (4).
+#  2. DynamicsDraw & DynamicsUpdate authored fields: SovietPowerPlant_Debris (DrawPriority=0 REMOVABLE,
+#     LODPriority=4 ULTRA_HIGH, BoneVolume.ContactTag=7 DEBRIS) vs SovietPowerPlant_Collapse (DrawPriority=2
+#     MUST_BE_DRAWN, LODPriority=0 VERY_LOW) vs AlliedBarracks_Collapse (BoneVolume.ContactTag=0 NONE);
+#     AlliedAntiVehicleVehicleTech1 (DynamicsUpdate ContactTag=3 VEHICLE) vs AlliedAntiAirShip (-1 removed).
+#  3. BuildingDestructionBehavior FillerMesh (NEWSKIN_FILL) & piece bone visibility (0x703200 / 0x71BFD0 / 0x7A0810):
+#     AlliedBarracks hides NEWSKIN_FILL at spawn -> shows on piece break -> breaks 2nd piece inside 7-frame debris
+#     rate gate -> stays shown on partial repair (1 piece left broken) -> hides again on full repair;
+#     AlliedConstructionYard (omits FillerMesh in XML, inherits XSD default NEWSKIN_FILL) also hides NEWSKIN_FILL
+#     at spawn, while nonexistent sub-object NONEXISTENT_FILL stays unset.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn bk me AlliedBarracks near start 0 300 facing 270
+0: spawn cy me AlliedConstructionYard near start -450 -300 facing 0
+0: everyone stance HOLD_FIRE
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 types = 13
+5: ifr4old GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 types = 0
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 breeze_period = 150
+5: ifr4old GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 breeze_period = 75
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 contact_mappings = 3
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 lod_presets = 4
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 graphics_devices > 50
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 mesh_instances > 0
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 water_settings = 4
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 autoparticle_groups = 7
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 terrain_light_groups = 6
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 w3d_max_tracks = 100
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 anim_sharing_cap = 100
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 water_z = 7
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualp6 cloud_dark_rate = 300
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr ground_damage_fx VehicleDamageFX
+5: ifr4old GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr ground_damage_fx none
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr autoparticle_prefix 0 FireS
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr autoparticle_prefix 6 Aflame
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr contact_fx 7 1 10.0 FX_DebrisHitGround
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr contact_fx 7 1 5.0 none
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr contact_fx 7 1 2.0 none
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr contact_fx 2 7 100.0 FX_DebrisHitWater
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr contact_fx 3 4 2.0 FX_VehicleHitProp
+5: ifr4new GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr contact_fx 3 4 1.0 none
+5: ifr4old GGC_RA3_VISUAL_SETTINGS_P6_OLD expect visualstr contact_fx 7 1 10.0 none
+5: expect dynamicsp6 SovietPowerPlant_Debris drawprio = 0
+5: expect dynamicsp6 SovietPowerPlant_Debris lodprio = 4
+5: expect dynamicsp6 SovietPowerPlant_Debris bonetag = 7
+5: expect dynamicsp6 SovietPowerPlant_Collapse drawprio = 2
+5: expect dynamicsp6 SovietPowerPlant_Collapse lodprio = 0
+5: expect dynamicsp6 AlliedBarracks_Collapse bonetag = 0
+5: expect dynamicsp6 AlliedAntiVehicleVehicleTech1 updtag = 3
+5: expect dynamicsp6 AlliedAntiVehicleVehicleTech1 updprio = 0
+5: expect dynamicsp6 AlliedAntiAirShip updtag = -1
+5: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk subobject NEWSKIN_FILL hidden
+5: ifr4old GGC_RA3_DRAW_PARITY_P6_OLD expect bk subobject NEWSKIN_FILL unset
+5: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect cy subobject NEWSKIN_FILL hidden
+5: ifr4old GGC_RA3_DRAW_PARITY_P6_OLD expect cy subobject NEWSKIN_FILL unset
+5: expect bk subobject NONEXISTENT_FILL unset
+5: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk destructionbone BONE_CONTACT_POINT_01 shown
+5: ifr4old GGC_RA3_DRAW_PARITY_P6_OLD expect bk destructionbone BONE_CONTACT_POINT_01 unset
+5: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect cy destructionbone BONE_CONTACT_POINT_01 shown
+5: expect bk brokenpieces BONE_CONTACT_POINT_ = 0
+10: bk health 88
+11: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk subobject NEWSKIN_FILL shown
+11: ifr4old GGC_RA3_DRAW_PARITY_P6_OLD expect bk subobject NEWSKIN_FILL unset
+11: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk brokenpieces BONE_CONTACT_POINT_ = 1
+11: ifr4old GGC_RA3_DRAW_PARITY_P6_OLD expect bk brokenpieces BONE_CONTACT_POINT_ = 0
+16: bk health 76
+16: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk brokenpieces BONE_CONTACT_POINT_ = 2
+16: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk subobject NEWSKIN_FILL shown
+20: bk heal 120
+21: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk brokenpieces BONE_CONTACT_POINT_ = 1
+21: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk subobject NEWSKIN_FILL shown
+30: bk heal
+31: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk brokenpieces BONE_CONTACT_POINT_ = 0
+31: ifr4new GGC_RA3_DRAW_PARITY_P6_OLD expect bk subobject NEWSKIN_FILL hidden
+35: quit

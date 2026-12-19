@@ -57,6 +57,7 @@
 #include "Common/ThingSort.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (base package 2a) GGC_LOGIC_ENV
+#include "Common/RA3GlobalSettings1C.h"	// OpenCNC (rules 4, Phase 1C: SkirmishSettings HandicapBuildSpeed, 0x7DF870)
 #include "Common/SageEnums.h"	// OpenCNC (base package 2a M-09) the current game's KindOf names
 
 #include "GameClient/Drawable.h"
@@ -2061,6 +2062,7 @@ Int ThingTemplate::calcTimeToBuild( const Player* player) const
 	if (ra3Bonus != 0.0f)
 		factionModifier *= 1 + ra3Bonus;
 	buildTime *= factionModifier;
+	buildTime = RA3GlobalSettings1C::applyHandicapBuildSpeed(buildTime, player);
 
 #if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
 	if( player->buildsInstantly() )

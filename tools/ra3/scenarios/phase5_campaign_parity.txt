@@ -1,0 +1,166 @@
+# phase5_campaign_parity (Phase 5: Campaign Data, Victory KeepAlive 0x570FF0 Mode 3 & 100% Map Script Coverage, 0-CRC).
+# Verifies all 3 Phase 5 switches (GGC_RA3_CAMPAIGN_DATA_P5_OLD, GGC_RA3_VICTORY_KEEPALIVE_OLD,
+# GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD) across positive triggers, negative controls, and ALL_OLD=1 rollback:
+#  1. IntelDB (0x1F9865CE: 110 IntelDBEntry records across >= 5 categories, TextureId lookup & unlock state) and
+#     MissionHotSpotSettings (0xBD468ACC: WaypointMarker=MissionHotSpotWaypointMarker + 3 RadiusDecalComponent specs),
+#     plus 0x4E3620 / 0x4F5F50 / 0x4F5E30 MissionHotSpotWaypointMarker spawn/destroy in scripted missions.
+#  2. 0x570FF0 Mode 3 exact defeat / keep-alive contract (VictoryConditions.cpp):
+#     - Player+0x1260 structure table + VictoryStructureFilter(obj, player) keeps player alive;
+#     - RegisteredObjectSet 13 (SET_UNITS) + VictoryUnitFilter(obj, player) keeps player alive via AlliedMCV even after
+#       all structures are destroyed, whereas non-MCV units alone (AlliedMiner / infantry) do not;
+#     - 0x838E60 Player::isPlayerDead() (set by script PLAYER_KILL) defeats immediately even while structures remain.
+#  3. Phase 5 Campaign & Co-Op Script Conditions (0x59AF10) and Actions (0x5A2B40):
+#     - CURRENT_PLATFORM (PC=1, 360=0), PLAYER_IS_HUMAN_OR_AI_PERSONALITY (@me Human=1, @enemy Human=0);
+#     - Counter arithmetic & exact retail parameter order: INCREMENT_COUNTER (delta, counter), DECREMENT_COUNTER
+#       (delta, counter), COUNTER_MATH_VALUE, COUNTER_COUNTER, COUNTER_SECONDS (ceil(sec * 15));
+#     - SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER (0x5927A0) + NAMED_DAMAGE + combat attack/kill tracking
+#       (NAMED_ATTACKED_BY_PLAYER, PLAYER_HAS_KILLED_NAMED_UNIT);
+#     - PLAYER_SET_BASE_POWER (0x585BD0) + PLAYER_HAS_POWER / PLAYER_EXCESS_POWER_COMPARE_VALUE,
+#       PLAYER_SET_MONEY_CAP (0x584890), and PLAYER_TOGGLE_RESOURCE_SHARING (0x585F30 -> 0x841590);
+#     - HotSpot activeness (0x556B70 SET_MISSION_HOT_SPOT_ACTIVENESS without hiding visibility), Mission Objectives
+#       with category (0x592570), HUD Countdown Timers / Counters / Military Caption, and Dynamic PathMusic script
+#       actions (0x56EA10 PATH_MUSIC_ENABLE_SPECIFIC_DYNAMIC_SYSTEM, 0x556610 PATH_MUSIC_STOP_MUSIC).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn p1 me AlliedPowerPlant at 1200 1650 facing 0
+0: spawn miner1 me AlliedMiner at 1260 1720 facing 0
+0: spawn pk1 me AlliedAntiInfantryInfantry at 1310 1720 facing 0
+0: spawn mcv1 me AlliedMCV at 1360 1720 facing 0
+0: spawn s_pp enemy SovietPowerPlant at 1650 1960 facing 180
+0: spawn s_conscript enemy SovietAntiInfantryInfantry at 1330 1720 facing 180
+0: spawn hsm_seed neutral MissionHotSpotWaypointMarker at 200 200 facing 0
+0: everyone stance HOLD_FIRE
+4: remove hsm_seed
+
+# 1. Switch 1 (GGC_RA3_CAMPAIGN_DATA_P5_OLD): IntelDB + MissionHotSpotSettings + WaypointMarker lifecycle
+5: ifr4new GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 types = 2
+5: ifr4old GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 types = 0
+5: ifr4new GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 intel_entries = 110
+5: ifr4old GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 intel_entries = 0
+5: ifr4new GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 intel_categories >= 5
+5: ifr4new GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 hotspot_components = 3
+5: ifr4old GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 hotspot_components = 0
+5: ifr4new GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5_str waypoint_marker MissionHotSpotWaypointMarker
+5: ifr4old GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5_str waypoint_marker none
+5: ifr4new GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5_str intel_tex:221_EMP_Control_Center EMPControlCenter
+5: ifr4old GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5_str intel_tex:221_EMP_Control_Center none
+5: campaign5 intel_unlock 221_EMP_Control_Center
+5: ifr4new GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 intel_unlocked = 1
+5: ifr4old GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 intel_unlocked = 0
+# Negative control before scripts_on: non-scripted skirmish must NOT spawn MissionHotSpotWaypointMarker
+5: campaign5 hotspot_link_pos HotSpot_Skirmish 900 900
+5: campaign5 hotspot_visible HotSpot_Skirmish 1
+5: expect campaign5 hotspot_markers = 0
+5: campaign5 hotspot_visible HotSpot_Skirmish 0
+# Positive trigger under scripted mission (hasRA3Scripts=TRUE): visible hotspot at position spawns marker, hiding destroys it
+6: campaign5 scripts_on
+6: campaign5 hotspot_link_pos HotSpot_A 950 950
+6: campaign5 hotspot_visible HotSpot_A 1
+6: ifr4new GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 hotspot_markers = 1
+6: ifr4old GGC_RA3_CAMPAIGN_DATA_P5_OLD expect campaign5 hotspot_markers = 0
+7: campaign5 hotspot_visible HotSpot_A 0
+7: expect campaign5 hotspot_markers = 0
+
+# 2. Switch 3 (GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD): Platform, Personality, Counters, Combat, Power, Economy, HUD & PathMusic
+8: campaign5 name_unit miner1 Unit_Miner1
+8: campaign5 name_unit pk1 Unit_PK1
+8: campaign5 name_unit s_conscript Unit_EnemyConscript
+8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond CURRENT_PLATFORM PC = 1
+8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond CURRENT_PLATFORM 360 = 0
+8: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond CURRENT_PLATFORM PC = 0
+8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @me Human = 1
+8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Human = 0
+8: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @me Human = 0
+
+# Counter arithmetic & retail parameter order: INCREMENT_COUNTER <delta> <counter>, DECREMENT_COUNTER <delta> <counter>
+9: campaign5 act SET_COUNTER c_a 10
+9: expect campaign5 counter:c_a = 10
+9: campaign5 act INCREMENT_COUNTER 5 c_a
+9: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counter:c_a = 15
+9: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counter:c_a = 10
+9: campaign5 act DECREMENT_COUNTER 3 c_a
+9: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counter:c_a = 12
+9: campaign5 act COUNTER_MATH_VALUE c_a 2 3
+9: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counter:c_a = 36
+9: campaign5 act SET_COUNTER c_b 36
+9: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond COUNTER_COUNTER c_a 2 c_b = 1
+9: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond COUNTER_COUNTER c_a 2 c_b = 0
+# COUNTER_SECONDS: 36 frames >= ceil(2.0 * 15) = 30 frames (cmp 3 = GREATER_EQUAL), < ceil(3.0 * 15) = 45 frames
+9: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond COUNTER_SECONDS c_a 3 2.0 = 1
+9: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond COUNTER_SECONDS c_a 3 3.0 = 0
+
+# Unit health percentage counter (0x5927A0) & NAMED_DAMAGE + live combat attack/kill tracking
+10: campaign5 act SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER Unit_Miner1 c_hp
+10: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counter:c_hp = 100
+10: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counter:c_hp = 0
+10: miner1 damage 300 CANNON by s_pp
+10: campaign5 act SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER Unit_Miner1 c_hp2
+10: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counter:c_hp2 > 0
+10: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counter:c_hp2 < 100
+10: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond NAMED_ATTACKED_BY_PLAYER Unit_Miner1 @enemy = 1
+10: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond NAMED_ATTACKED_BY_PLAYER Unit_Miner1 @enemy = 0
+11: s_conscript hit 5000 GUN NORMAL by pk1
+12: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_HAS_KILLED_NAMED_UNIT @me Unit_EnemyConscript = 1
+12: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_HAS_KILLED_NAMED_UNIT @me Unit_EnemyConscript = 0
+
+# Player base power (0x585BD0), money cap (0x584890), and co-op resource sharing (0x585F30)
+13: campaign5 act PLAYER_SET_BASE_POWER @me 500
+13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 power_me >= 500
+13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_HAS_POWER @me = 1
+13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_EXCESS_POWER_COMPARE_VALUE @me 3 500 = 1
+13: money 10000
+13: campaign5 act PLAYER_SET_MONEY_CAP @me 4000
+13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect money = 4000
+13: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect money = 10000
+13: expect campaign5 share_me = 0
+13: campaign5 act PLAYER_TOGGLE_RESOURCE_SHARING @me 1
+13: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 share_me = 1
+13: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 share_me = 0
+
+# Mission HotSpot activeness, Objectives with category, HUD Timers/Counters/Caption & PathMusic script actions
+14: campaign5 act SET_MISSION_HOT_SPOT_ACTIVENESS HotSpot_A 1
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 hotspot_is_active:HotSpot_A = 1
+14: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 hotspot_is_active:HotSpot_A = 0
+14: campaign5 act SHOW_MISSION_OBJECTIVE Obj_Beachhead
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 objective_status:Obj_Beachhead = 1
+14: campaign5 act LINK_MISSION_OBJECTIVE_TO_OBJECT_WITH_CATEGORY Obj_Beachhead Unit_Miner1 1 Defend
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5_str objective_cat:Obj_Beachhead Protect
+14: campaign5 act MARK_MISSION_OBJECTIVE_COMPLETED Obj_Beachhead
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 objective_status:Obj_Beachhead = 2
+14: campaign5 act DISPLAY_COUNTDOWN_TIMER t_wave SCRIPT:A01_TIMER_01
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 timers_shown = 1
+14: campaign5 act HIDE_COUNTDOWN_TIMER t_wave
+14: expect campaign5 timers_shown = 0
+14: campaign5 act DISPLAY_COUNTER c_a SCRIPT:A01_COUNTER_01
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 counters_shown = 1
+14: campaign5 act SHOW_MILITARY_CAPTION SCRIPT:A01_HELPTEXT_06 8.0
+14: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5_str caption SCRIPT:A01_HELPTEXT_06
+14: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5_str caption none
+15: campaign5 act PATH_MUSIC_ENABLE_SPECIFIC_DYNAMIC_SYSTEM ThreatAndCombat_NoLeadIn
+15: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset ThreatAndCombat_NoLeadIn
+15: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect audiop4 pm_enabled = 1
+15: campaign5 act PATH_MUSIC_STOP_MUSIC
+15: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect audiop4 pm_enabled = 0
+
+# 3. Switch 2 (GGC_RA3_VICTORY_KEEPALIVE_OLD): 0x570FF0 Mode 3 StructureTable + SET_UNITS + 0x838E60 isPlayerDead
+16: expect campaign5 defeated_me = 0
+16: expect campaign5 defeated_enemy = 0
+# Remove all local structures while AlliedMCV (mcv1) remains in SET_UNITS -> VictoryUnitFilter keeps player alive!
+16: remove AlliedConstructionYard
+16: remove p1
+16: expect campaign5 defeated_me = 0
+# Remove AlliedMCV leaving only non-MCV units (miner1, pk1) -> player has no keep-alive structure or unit -> defeated=1;
+# then restore p2 on the same frame so skirmish continues cleanly.
+16: remove mcv1
+16: expect campaign5 defeated_me = 1
+16: spawn p2 me AlliedPowerPlant at 1200 1650 facing 0
+16: expect campaign5 defeated_me = 0
+# Final check (0x570FF0 -> 0x838E60 + script PLAYER_KILL): PLAYER_KILL kills @enemy and marks dead in d mode (1),
+# whereas under GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD=1 (o mode) @enemy remains undefeated (0).
+17: campaign5 act PLAYER_KILL @enemy
+17: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 defeated_enemy = 1
+17: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 defeated_enemy = 0
+18: quit

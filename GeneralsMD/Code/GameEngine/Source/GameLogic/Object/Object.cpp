@@ -64,6 +64,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (the push package P-C, Q5): GGC_LOGIC_ENV
+#include "Common/RA3GlobalSettings1C.h"	// OpenCNC (rules 4, Phase 1C: RegisteredObjectSet & HandicapPercent)
 #include "Common/SageGame.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
@@ -102,6 +103,7 @@
 #include "GameLogic/Module/OpenContain.h"	// (rules 4, result-A package 3 C: ra3PassesDisabledToRiders)
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, result-A package 3 B / E)
 #include "GameLogic/Module/RA3AttachUpdate.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: ra3LeechDamage)
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -602,6 +604,8 @@ void Object::initObject()
 			controller->applyBattlePlanBonusesForObject( this );
 		}
 	}
+	RA3GlobalSettings1C::applyObjectHandicapModifier(this);
+	RA3GlobalSettings1C::onObjectAdded(this);
 
 
 	//For each special power module that we have, add it's type to the specialpower bits. This is
@@ -923,6 +927,7 @@ void Object::onDestroy()
 
 	//Have to remove ourself from looking as well.  RebuildHoleWorkers definitely hit here.
 	handlePartitionCellMaintenance();
+	RA3GlobalSettings1C::onObjectRemoved(this);
 }
 
 //=============================================================================
@@ -1060,6 +1065,7 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 		if (draw)
 			draw->changedTeam();
 	}
+	RA3GlobalSettings1C::onObjectTeamChanged(this);
 
 	// This can't just go in ::defect, because some things just do setTeam.  The act of
 	// setting a new team needs to tell the modules and do other important stuff.
@@ -1077,6 +1083,8 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 	}
 	if( oldTeam && team && !restoring )
 		onCapture( oldTeam->getControllingPlayer(), team->getControllingPlayer() );
+	if( oldTeam && team )
+		RA3AttachUpdate::ra3OnParentTeamChanged( this, team );
 
 	//
 	// the team changed we have a change in priorities on the radar if we are
@@ -2455,6 +2463,20 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 		TheEva->playRA3About(this, ownerType, "damagedAlly", nullptr);
 	}
 
+	if (RA3AudioSettings4::pathMusicDynamicOn() && damageInfo->out.m_actualDamageDealt > 0.0f &&
+	    damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING)
+	{
+		if (const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
+			RA3AudioSettings4::notifyCombatDamage(source, this, RA3DamageWeaponScope::current(), damageInfo->out.m_actualDamageDealt);
+	}
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts() &&
+	    damageInfo->out.m_actualDamageDealt > 0.0f &&
+	    damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING)
+	{
+		if (Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
+			RA3Scripts::notifyObjectDamaged(this, source);
+	}
+
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2613,6 +2635,7 @@ void Object::setEffectivelyDead(Bool dead)
 	{
 		if( m_radarData )
 			TheRadar->removeObject( this );
+		RA3GlobalSettings1C::onObjectRemoved(this);
 	}
 }
 
@@ -3184,6 +3207,14 @@ Bool Object::ra3DisableExpiryOn()
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DISABLE_EXPIRY_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+Bool Object::ra3PurchasePriceOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PURCHASE_PRICE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -5168,7 +5199,7 @@ void Object::xfer( Xfer *xfer )
 #endif
 
 #else
-	const XferVersion currentVersion = 10;	// OpenCNC (rules 4, E226 12-11, KNOCKDOWN_NODISABLE): 10, the knock-down's frames
+	const XferVersion currentVersion = 11;	// OpenCNC (rules 4, Phase 1B-1 PURCHASE_PRICE): 11, m_ra3PurchasePrice
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -5626,6 +5657,15 @@ void Object::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt(&m_ra3KnockdownUntil);
 	}
 
+	if (version >= 11)
+	{
+		xfer->xferReal(&m_ra3PurchasePrice);
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_ra3PurchasePrice = 0.0f;
+	}
+
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5832,6 +5872,12 @@ void Object::onDie( DamageInfo *damageInfo )
 	{
 		Object *killer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
 		RA3Scripts::notifyObjectKilled(this, killer);
+	}
+	if (RA3AudioSettings4::pathMusicDynamicOn() && damageInfo &&
+	    damageInfo->in.m_deathType != DEATH_SUICIDED && damageInfo->in.m_deathType != DEATH_FADED)
+	{
+		const Object *killer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+		RA3AudioSettings4::notifyObjectKilled(this, killer);
 	}
 
 	// FIRST, call our die modules.

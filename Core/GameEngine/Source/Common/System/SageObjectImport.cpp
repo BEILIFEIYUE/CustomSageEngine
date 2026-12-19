@@ -213,6 +213,7 @@ const char *const MODULE_NAMES[] = {
 	"CrateCollide", "HealCrateCollide", "MoneyCrateCollide", "VeterancyCrateCollide", "UnitCrateCollide",
 	"SalvageCrateCollide", "AttributeCrateCollide", "RandomCrateCollide", "SpawnCrateUpdate",
 	"DistributeEnergyToAlliesBehavior", "EnergyDisablingBehavior", "UnitVisionBehavior",
+	"LargeGroupAudioClientUpdate",
 };
 
 /// a module container: a list of modules, or a single one
@@ -778,6 +779,10 @@ public:
 private:
 	void ra3EmitCategoryLines(std::string &s, const TokenObject &t);
 	void ra3EmitRecallExtraLines(std::string &behaviors, const TokenObject &m);
+	void ra3QueueDockBoneLines(std::string &out, const TokenObject &m);
+	void ra3OreNodeNotifyLines(std::string &out, const TokenObject &node);
+	void ra3ParkingDoorsFilterLines(std::string &out, const TokenObject &m);
+	void ra3AutoDepositBlock(std::string &behaviors, const TokenObject &m, int deposit, int bonus, std::vector<std::string> &skipped);
 	bool ra3EmitBehaviorP2Module(std::string &behaviors, const TokenObject &m);
 	bool ra3EmitAnimalAI(std::string &s, const TokenObject &t, const std::string &turret, bool &ai);
 	void ra3EmitLifetimePart5Lines(std::string &behaviors, const TokenObject &m);
@@ -787,6 +792,12 @@ private:
 	void ra3EmitShieldSpherePart5Lines(std::string &behaviors, const TokenObject &m);
 	void ra3EmitAuraPart5Lines(std::string &behaviors, const TokenObject &m);
 	void ra3EmitEjectPart5Lines(std::string &behaviors, const TokenObject &m);
+	void ra3GrapplingHookExtraLines(std::string &behaviors, const TokenObject &m);
+	void ra3TechUpgradeExtraLines(std::string &e, const TokenObject &m);
+	void ra3AttachSourceIdLine(std::string &behaviors, const TokenObject &m);
+	void ra3FindStoreCurrentState(const TokenObject &t, const TokenObject &m, float &interval, float &maxTime);
+	void ra3NotifyAssistIdLine(std::string &behaviors, const TokenObject &m);
+	void ra3SpecialPowerDistTypeLine(std::string &behaviors, const TokenObject &m);
 	bool ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &part5Seq);
 	void ra3EmitNativeWeaponSlots(std::string &outLines, std::string &ra3TurretLater, std::set<std::string> &turretSlotWeapons,
 		std::vector<std::pair<std::string, std::string>> &hardpointAt, const std::vector<TokenObject> &weaponSetUpdates,
@@ -1962,6 +1973,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			e.killShooter = n.getBool("OnlyKillOwnerWhenTriggered");
 			e.radiusAffectsBridges = n.getBool("RadiusAffectsBridges");
 			e.forceFXPosition = n.getBool("ForceFXPositionToVictim");
+			e.notifyPreDamagePos = n.getBool("NotifyObserversOnPreDamageEffectPosition");
 			for (const TokenObject &sd : n.list("DamageScalarDetails"))
 			{
 				if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
@@ -2141,6 +2153,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			e.filter = filter;
 			if (n.getFloat("Radius") > 0.0f)
 				e.radius = n.getFloat("Radius");
+			e.attachModuleId = nameOrHash(n, "AttachModuleId");
 			binEffects.push_back(std::move(e));
 		}
 		else if (n.isType("MetaImpactNugget"))
@@ -2320,6 +2333,8 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 				if (f.valid())
 					e.filter = objectFilter(f);
 				e.aliveOnly = n.getBool("VictimMustBeAlive", true);
+				e.hasFireOnVictimObject = true;
+				e.fireOnVictimObject = n.getBool("FireOnVictimObject", false);
 				binEffects.push_back(std::move(e));
 			}
 		}
@@ -2660,6 +2675,8 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 	}
 	item.ra3IgnoresContactPoints = t.getBool("IgnoresContactPoints");
 	item.ra3PlayTargetDeadEva = t.getBool("ShouldPlayTargetDeadEvaEvent", true);
+	item.ra3RevealShroudOnFire = t.getBool("RevealShroudOnFire", false);
+	item.ra3VirtualDamage = t.getInt("VirtualDamage", 0);
 	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
 	{
 		const TokenObject f = sv.object("Filter");
@@ -3263,6 +3280,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// another victim of its blast hit at its own position (WeaponEffect's DamageEffect)
 			if (n.getBool("ForceFXPositionToVictim"))
 				e += "    ForceFXPosition = Yes\n";
+			if (n.getBool("NotifyObserversOnPreDamageEffectPosition"))
+				e += "    NotifyPreDamagePos = Yes\n";
 			for (const TokenObject &sd : n.list("DamageScalarDetails"))
 			{
 				if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
@@ -3420,6 +3439,9 @@ std::string Importer::weapon(const Asset &w, int depth)
 			effects += "  Effect = Attach\n" + filterLine;
 			if (n.getFloat("Radius") > 0)
 				effects += "    Radius = " + num(n.getFloat("Radius")) + "\n";
+			const std::string attachModId = nameOrHash(n, "AttachModuleId");
+			if (!attachModId.empty())
+				effects += "    AttachModuleId = " + attachModId + "\n";
 			effects += "  End\n";
 		}
 		else if (n.isType("MetaImpactNugget"))
@@ -3621,6 +3643,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 				}
 				if (!n.getBool("VictimMustBeAlive", true))
 					effects += "    AliveOnly = No\n";
+				effects += std::string("    FireOnVictimObject = ") + (n.getBool("FireOnVictimObject", false) ? "Yes" : "No") + "\n";
 				effects += "  End\n";
 			}
 		}
@@ -3984,6 +4007,10 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 / 496930 +0x147, E2) default true; false on the Shinobi's weapons
 	if (!t.getBool("ShouldPlayTargetDeadEvaEvent", true))
 		s += "  RA3PlayTargetDeadEva = No\n";
+	if (t.getBool("RevealShroudOnFire", false))
+		s += "  RA3RevealShroudOnFire = Yes\n";
+	if (t.getInt("VirtualDamage", 0) != 0)
+		s += "  RA3VirtualDamage = " + std::to_string(t.getInt("VirtualDamage", 0)) + "\n";
 	for (const TokenObject &sv : t.list("ScatterRadiusVsType"))
 	{
 		const TokenObject f = sv.object("Filter");
@@ -5601,6 +5628,10 @@ std::string Importer::projectile(const Asset &go)
 			// (round 25 D section 8 (b) step 1, E1: the data's +8 & 0x4000, 7B0040) not to a contact point
 			if (flag("IGNORE_CONTACT_POINTS"))
 				flight += "    RA3IgnoreContactPoints = Yes\n";
+			if (m.getFloat("TargetVectorOffset") != 0.0f)
+				flight += "    RA3TargetVectorOffset = " + rawNum(m.getFloat("TargetVectorOffset")) + "\n";
+			if (flag("TARGET_OFFSET_ALONG_TARGET_VECTOR"))
+				flight += "    RA3TargetOffsetAlongVec = Yes\n";
 			// OpenCNC (rules 4, E179 12-06, NBM-16 / R34-20: 6E1190 / 7D8670, E1) MaxDistanceToTravel (the schema's 1000000: none; the data's
 			// 19 anti-air missiles 600 / 200) and MaxDistanceReachedFX: read by DumbProjectileBehavior under rules 4 (GGC_RA3_PROJ_MAXDIST_OLD)
 			{
@@ -5643,6 +5674,15 @@ std::string Importer::projectile(const Asset &go)
 			ra3BombFallLines(flight, m, move);
 			// OpenCNC (rules 4, E178 12-06, BOMB-9 / CONST-3) its StateMachine, a straight one's numbers: ra3ShotSweepLines
 			ra3ShotSweepLines(flight, m, move);
+			if (move.isType("BezierSplineProjectile") || move.isType("BezierSpline"))
+			{
+				for (uint32_t off : move.valueList("Path"))
+					if (const Asset *pp = refAt(go, off, "ProjectilePath"))
+					{
+						flight += std::string("    RA3ProjectilePath = ") + pp->instanceName() + "\n";
+						break;
+					}
+			}
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
 		{
@@ -6202,6 +6242,12 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		s += "  TakeOffAndLandingSpeed = " + num(f("TakeOffAndLandingSpeed") * 15) + "\n";
 		if (f("EasingPercentage") > 0)
 			s += "  TakeOffAndLandingEasing = " + num(f("EasingPercentage") * 100) + "%\n";
+		const bool takeOffSlowOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD")[0] == '1';
+		if (!air && currentGame() == Game::RedAlert3 && !takeOffSlowOld)
+		{
+			s += "  RA3TakeOffAndLandingSlowDownDelta = " + num(f("TakeOffAndLandingSlowDownDelta")) + "\n";
+			s += "  RA3TakeOffAndLandingSlowDownTime = " + num(f("TakeOffAndLandingSlowDownTime")) + "\n";
+		}
 	}
 	// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) EasingPercentage as the data holds it, for TakeOffAndLandingEasing / RA3TakeOffAndLandingEasing
 	// (GGC_RA3_RAWPCT_EASING_OLD; LC-11)
@@ -6798,6 +6844,34 @@ std::string Importer::soundClientBehaviors(const TokenObject &t)
 				     "  End\n";
 		}
 	}
+	const bool audioP4Old = GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD")[0] == '1';
+	if (!audioP4Old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	{
+		int largeGroups = 0;
+		for (const TokenObject &m : t.list("ClientUpdates"))
+		{
+			if (!m.isType("LargeGroupAudioClientUpdate"))
+				continue;
+			const std::vector<uint32_t> keys = m.ids("Key");
+			if (keys.empty())
+				continue;
+			uint16_t unitWeight = 1;
+			if (const uint32_t wOff = m.offset("UnitWeight"))
+			{
+				if (m.isStructure())
+					unitWeight = (uint16_t)m.getU32("UnitWeight", 1);
+				else if (m.asset() && m.asset()->data && (uint64_t)wOff + 2 <= m.asset()->size)
+					unitWeight = (uint16_t)((uint32_t)m.asset()->data[wOff] | ((uint32_t)m.asset()->data[wOff + 1] << 8));
+			}
+			if (unitWeight == 0)
+				unitWeight = 1;
+			std::string e = "    LargeGroupWeight = " + std::to_string((unsigned)unitWeight) + "\n";
+			for (uint32_t k : keys)
+				if (k != 0)
+					e += "    LargeGroupKey = " + std::to_string(k) + "\n";
+			s += "  ClientUpdate = RA3AudioLoopClientUpdate ModuleTag_RA3LargeGroup" + std::to_string(++largeGroups) + "\n" + e + "  End\n";
+		}
+	}
 	return s;
 }
 
@@ -7095,6 +7169,19 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	}
 	// the upgrades a passenger gives (the object's SecondaryObjectListenerModule)
 	s += passengerUpgrades;
+	if ((currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && m.isType("ContestableGarrisonContain"))
+	{
+		s += "    RA3Contestable = Yes\n";
+		const std::string reqClear = flagNames(m.getFlags("RequiredClearingObjectStatus", ObjectStatusWords), ObjectStatusNames);
+		if (!reqClear.empty())
+			s += "    RA3RequiredClearingStatus = " + reqClear + "\n";
+		const std::string forbCont = m.has("ForbiddenContainerObjectStatus")
+			? flagNames(m.getFlags("ForbiddenContainerObjectStatus", ObjectStatusWords), ObjectStatusNames)
+			: std::string("UNDER_IRON_CURTAIN");
+		if (!forbCont.empty())
+			s += "    RA3ForbiddenContainerStatus = " + forbCont + "\n";
+		s += "    RA3EjectSpeed = " + num(m.getFloat("EjectSpeed", 1.0f)) + "\n";
+	}
 	s += "  End\n";
 	(void)id;
 	return s;
@@ -7418,6 +7505,11 @@ void ra3SelfFlightLines(std::string &behaviors, const TokenObject &m, bool dontT
 	behaviors += "    RA3FlightPathAdjustRaw = " + rawNum(dontTrack ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond")) + "\n";
 	if (orient)
 		behaviors += "    RA3OrientToFlightPath = Yes\n";
+	if (m.getFloat("TargetVectorOffset") != 0.0f)
+		behaviors += "    RA3TargetVectorOffset = " + rawNum(m.getFloat("TargetVectorOffset")) + "\n";
+	const std::vector<uint32_t> flags = m.getFlags("Flags", BezierProjectileFlagWords);
+	if (flagSet(flags, enumValue(BezierProjectileFlagNames, "TARGET_OFFSET_ALONG_TARGET_VECTOR")))
+		behaviors += "    RA3TargetOffsetAlongVec = Yes\n";
 }
 
 /// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5) a LoseHealthUpdate's RA3HealthTrigger line (HealthTrigger as the data holds
@@ -7473,6 +7565,51 @@ void ra3DebrisDrawLine(std::string &pieces, const TokenObject &t, const TokenObj
 		}
 }
 
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void ra3FillerMeshLine(std::string &pieces, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	std::string name;
+	if (m.has("FillerMesh"))
+	{
+		std::string s = m.getString("FillerMesh");
+		bool printable = !s.empty();
+		for (char c : s)
+			if ((unsigned char)c < 32 || (unsigned char)c > 126)
+				printable = false;
+		if (printable)
+		{
+			name = s;
+		}
+		else
+		{
+			const uint32_t h = m.getU32("FillerMesh");
+			if (h == 0)
+				return;
+			if (h == instanceHash("NEWSKIN_FILL"))
+				name = "NEWSKIN_FILL";
+			else if (h == instanceHash("NEW_SKIN_FILL"))
+				name = "NEW_SKIN_FILL";
+			else
+			{
+				char buf[16];
+				snprintf(buf, sizeof(buf), "#%08X", h);
+				name = buf;
+			}
+		}
+	}
+	else
+	{
+		// BuildingDestructionBehavior.xsd:22 default="NEWSKIN_FILL"
+		name = "NEWSKIN_FILL";
+	}
+	if (!name.empty())
+		pieces += "    RA3FillerMesh = " + name + "\n";
+}
+
 /// OpenCNC (rules 4, E215 12-08, the 12-07 order's 9-2b SPAWN_KILL: R48B-3 spw48 1-3; the parser 48F9F0, data +86 / +88, E2) a SpawnBehavior's
 /// KillSpawnsOnDisabled / KillSpawnsOnCaptured (RA3KillOnDisabled / RA3KillOnCaptured, read only under rules 4: SpawnBehavior::ra3KillOn);
 /// written only when GGC_RA3_SPAWN_KILL_OLD is not 1. Red Alert 3, Uprising. Not written: SetPurchasePrice (+90: the slave's +0x430, whose
@@ -7484,6 +7621,14 @@ void ra3SpawnKillLines(std::string &out, const TokenObject &m)
 {
 	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
 		return;
+	if (currentGame() == Game::RedAlert3)
+	{
+		if (m.getBool("SetPurchasePrice", false))
+			out += "    RA3SetPurchasePrice = Yes\n";
+		const float fadeIn = m.getFloat("FadeInTime", 0.0f);
+		if (fadeIn > 0.0f)
+			out += "    RA3FadeInTime = " + ra3TruncatedMs(fadeIn) + "\n";
+	}
 	if (GGC_LOGIC_ENV("GGC_RA3_SPAWN_KILL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_KILL_OLD")[0] == '1')
 		return;
 	if (m.getBool("KillSpawnsOnDisabled", false))
@@ -7615,6 +7760,19 @@ void Importer::ra3SqueezeKillLines(std::string &behaviors, const TokenObject &m)
 		behaviors += "    RA3KillFilter = " + objectFilter(kf) + "\n";
 	if (const Asset *arm = ref(m, "ArmTemplate", "GameObject"))
 		behaviors += "    RA3ArmTemplate = " + objectName(arm->instanceName()) + "\n";
+	behaviors += "    RA3ModelLength = " + num(m.getFloat("ModelLength", 100.0f)) + "\n";
+	const std::string shader = nameOrHash(m, "VictimShader");
+	if (!shader.empty())
+		behaviors += "    RA3VictimShader = " + shader + "\n";
+	for (const TokenObject &pd : m.list("ParticleData"))
+	{
+		const std::string sb = nameOrHash(pd, "SourceBone");
+		const std::string db = nameOrHash(pd, "DestinationBone");
+		const Asset *ps = pd.getRef("ParticleSystem");
+		const std::string psName = ps ? std::string(ps->instanceName()) : nameOrHash(pd, "ParticleSystem");
+		if (!sb.empty() && !db.empty() && !psName.empty())
+			behaviors += "    RA3ParticleBone = " + sb + " " + db + " " + psName + "\n";
+	}
 }
 
 /// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 48EF6A, E2) an AttachUpdate's ModifierToLeechFromParent (the
@@ -8122,6 +8280,40 @@ static void ra3AimWeaponLines(std::string &behaviors, const TokenObject &t)
 		}
 }
 
+/// OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: 0x756AA0 / 0x73C500 / 0x4DB510 / 0x4DE410 / 0x4ED8E0, E1 + E2)
+/// EmotionTrackerUpdate AddEmotion references hosted on RA3WeaponStatuses (pool table stays 790). Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3EmotionTrackerLines(std::string &behaviors, const TokenObject &t, const ImportOptions &opt)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	for (const TokenObject &m : t.list("Behaviors"))
+	{
+		if (!m.isType("EmotionTrackerUpdate"))
+			continue;
+		const Asset *a = m.asset();
+		if (!a)
+			return;
+		std::string list;
+		for (uint32_t off : m.valueList("AddEmotion"))
+		{
+			const uint32_t v = m.u32At(off);
+			const Asset *et = nullptr;
+			if (v >= 1 && v <= a->refCount && a->refs && a->refs[v - 1].typeId == hash("EmotionTemplate"))
+				et = opt.find ? opt.find("EmotionTemplate", a->refs[v - 1].instanceId) : nullptr;
+			else if (v && opt.find)
+				et = opt.find("EmotionTemplate", v);
+			if (et && et->instanceName()[0] != '\0')
+				list += std::string(" ") + et->instanceName();
+		}
+		if (!list.empty())
+			behaviors += "    RA3Emotions =" + list + "\n";
+		return;
+	}
+}
+
 /// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) a SecondaryDamageTracker EffectInfo's
 /// entering effects the tracker did not take before: OnEnterCancelSpecialAbilities (" CANCEL") and Options DIE_ON_ENTER (its bit 0:
 /// " DIE"); read under rules 4 only (GGC_RA3_SDT_ENTER_OLD). Appended to the Effect line. Not inlined (Importer::object's frame)
@@ -8549,6 +8741,112 @@ void Importer::ra3ProjectileReplaceModule(std::string &behaviors, const TokenObj
 	if (const Asset *snd = m.getRef("TriggerSound"))
 		s += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
 	behaviors += s + "  End\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void ra3ProductionFadeLine(std::string &out, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3)
+		return;
+	const float fade = m.getFloat("NewObjectFadeInTime", 0.0f);
+	if (fade > 0.0f)
+		out += "    RA3NewObjectFadeInTime = " + ra3TruncatedMs(fade) + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3QueueDockBoneLines(std::string &out, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3)
+		return;
+	out += "    RA3QueueDock = Yes\n";
+	const std::string startBone = m.getString("DockStartBoneName");
+	const std::string actionBone = m.getString("DockActionBoneName");
+	const std::string endBone = m.getString("DockEndBoneName");
+	if (!startBone.empty())
+		out += "    RA3DockStartBone = " + startBone + "\n";
+	if (!actionBone.empty())
+		out += "    RA3DockActionBone = " + actionBone + "\n";
+	if (!endBone.empty())
+		out += "    RA3DockEndBone = " + endBone + "\n";
+	if (m.has("DockingAnimation"))
+		if (const char *cond = enumName(ModelConditionNames, m.getInt("DockingAnimation", -1)))
+			out += std::string("    RA3DockingCondition = ") + cond + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3OreNodeNotifyLines(std::string &out, const TokenObject &node)
+{
+	if (currentGame() != Game::RedAlert3)
+		return;
+	out += "    RA3MaxGatheredValue = " + std::to_string(node.getInt("MaximumGatheredValue", 20000)) + "\n";
+	if (node.has("LowNotificationPercentage"))
+		out += "    RA3LowNotificationPercent = " + num(node.getFloat("LowNotificationPercentage", 0.0f) * 100.0f) + "%\n";
+	const std::string lowEva = evaName(node, "LowNotificationEvaEventRef");
+	if (!lowEva.empty())
+		out += "    RA3LowNotificationEva = " + lowEva + "\n";
+	const std::string depEva = evaName(node, "DepletedNotificationEvaEventRef");
+	if (!depEva.empty())
+		out += "    RA3DepletedNotificationEva = " + depEva + "\n";
+	if (const Asset *snd = node.getRef("DepletedNotificationAudioEventInfoRef"))
+		out += std::string("    RA3DepletedAudio = ") + snd->instanceName() + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3ParkingDoorsFilterLines(std::string &out, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3)
+		return;
+	const bool unpackOpen = m.getBool("DoorsUnpackOpen", true);
+	out += std::string("    RA3DoorsUnpackOpen = ") + (unpackOpen ? "Yes" : "No") + "\n";
+	const float openSec = m.getFloat("DoorOpenTime", 0.0f);
+	if (openSec > 0.0f)
+		out += "    RA3DoorOpenTime = " + ra3TruncatedMs(openSec) + "\n";
+	const float closeSec = m.getFloat("DoorCloseTime", 0.0f);
+	if (closeSec > 0.0f)
+		out += "    RA3DoorCloseTime = " + ra3TruncatedMs(closeSec) + "\n";
+	const TokenObject filter = m.object("CanParkHereFilter");
+	if (filter.valid())
+		out += "    RA3CanParkFilter = " + objectFilter(filter) + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3AutoDepositBlock(std::string &behaviors, const TokenObject &m, int deposit, int bonus, std::vector<std::string> &skipped)
+{
+	const bool onlyGarrisoned = m.getBool("OnlyWhenGarrisoned", false);
+	const bool parityOld = GGC_LOGIC_ENV("GGC_RA3_AUTODEPOSIT_PARITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUTODEPOSIT_PARITY_OLD")[0] == '1';
+	if (onlyGarrisoned && (currentGame() != Game::RedAlert3 || parityOld))
+	{
+		skipped.push_back("Behaviors/AutoDepositUpdate (only when garrisoned)");
+		return;
+	}
+	behaviors += "  Behavior = AutoDepositUpdate ModuleTag_RA3AutoDeposit\n";
+	const float interval = m.getFloat("DepositInterval", 0.0f);
+	behaviors += "    DepositTiming = " + num(roundf(interval * 1000)) + "\n";
+	if (currentGame() == Game::RedAlert3)
+	{
+		if (interval > 0.0f)
+			behaviors += "    RA3DepositTimingR4 = " + ra3TruncatedMs(interval) + "\n";
+		if (m.getBool("GiveNoXP", false))
+			behaviors += "    RA3GiveNoXP = Yes\n";
+		if (onlyGarrisoned)
+			behaviors += "    RA3OnlyWhenGarrisoned = Yes\n";
+		if (flagSet(m.getFlags("Flags", 1), 1))
+			behaviors += "    RA3ActiveWhenRepairing = Yes\n";
+	}
+	behaviors += "    DepositAmount = " + std::to_string(deposit) + "\n";
+	behaviors += "    InitialCaptureBonus = " + std::to_string(bonus) + "\n";
+	behaviors += "    ActualMoney = Yes\n";
+	behaviors += "  End\n";
 }
 
 #if defined(_MSC_VER)
@@ -9656,11 +9954,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	{
 		const std::vector<TokenObject> costs = resInfo.list("BuildCost");
 		if (!costs.empty())
-			s += "  BuildCost = " + num(costs[0].getNumber("Amount")) + "\n";
+			s += "  BuildCost = " + num(std::max(0.0f, std::min(65535.0f, (float)costs[0].getNumber("Amount")))) + "\n";
 	}
 	// (0.4) Command & Conquer 3's and Kane's Wrath's cost is the object's own field
 	else if (t.has("BuildCost"))
-		s += "  BuildCost = " + num(t.getNumber("BuildCost")) + "\n";
+		s += "  BuildCost = " + num(std::max(0.0f, std::min(65535.0f, (float)t.getNumber("BuildCost")))) + "\n";
 	// (R6.3) what it can make (its LogicCommandSet: the engine's CommandSet)
 	if (const uint32_t setId = refId(t, "CommandSet", "LogicCommandSet"))
 		if (const Asset *cs = opt.find ? opt.find("LogicCommandSet", setId) : nullptr)
@@ -10916,6 +11214,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 						}
 					}
 				behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1: the Emperor's Rage's ranks 2 / 3)
+				ra3SpecialPowerDistTypeLine(behaviors, m);
 				// OpenCNC (rules 4, E146 12-04, spec B: SpecialPower.xsd DisabledTypesToIgnore +0x54, default HELD, 70AB10) the ones that are not
 				// HELD alone (the time belt's HELD PARALYZED, GenericUnpackPower's none), as the engine's names (USER_PARALYZED as PARALYZED,
 				// INFILTRATED as HACKED, TEMPORARILY_BUSY none); read only under rules 4 (GGC_RA3_PP_DISABLEPAUSE_OLD)
@@ -11006,6 +11305,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
 			if (!required.empty())
 				behaviors += "    RequiredStatus = " + required + "\n";
+			ra3GrapplingHookExtraLines(behaviors, m);
 			behaviors += "  End\n";
 		}
 		else if (m.isType("LinearDamageUpdate") || m.isType("CircularDamageUpdate"))
@@ -11331,6 +11631,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				placement += assistedPlacementKeys(n);
 			const std::string queue = m.getString("QueueBonePrefix");
 			const std::string table = m.getString("TurnTableBoneName");
+			ra3QueueDockBoneLines(placement, m);
 			// (the miner module: onto the turntable, inside the dock's shape: an ore mine's platform)
 			const std::string dockBones = std::string("    NumberApproachPositions = 5\n    AllowsPassthrough = ") +
 				(table.empty() ? "No" : "Yes") + "\n" +
@@ -11359,6 +11660,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				for (const auto &cs : craneStates)
 					if (const char *cond = node.has(cs.first) ? enumName(ModelConditionNames, node.getInt(cs.first, -1)) : nullptr)
 						behaviors += std::string("    ") + cs.second + " = " + cond + "\n";
+				ra3OreNodeNotifyLines(behaviors, node);
 				behaviors += "  End\n";
 				behaviors += "  Behavior = SupplyWarehouseCreate ModuleTag_RA3DockCreate\n  End\n";
 			}
@@ -11418,6 +11720,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				if (!pieces.empty())
 					pieces += "    RA3DebrisPerSecond = " + rawNum(m.getFloat("MaxDebrisCloudsPerSecond", 2.0f)) + "\n";
 				ra3DebrisDrawLine(pieces, t, m);	// (rules 4, E154 12-05, the package 10 A2: DRW-9)
+				ra3FillerMeshLine(pieces, m);		// (Phase 6, 703200 / 6E1C40: BuildingDestructionBehavior FillerMesh Poid)
 				behaviors += "  Behavior = RA3BuildingDestruction ModuleTag_RA3Destruction" + std::to_string(++buildingDestructions) + "\n" +
 				             mux + items + pieces + "  End\n";
 			}
@@ -11511,6 +11814,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 						if (required && provided)
 							behaviors += "    RA3GiveUpgrade = " + upgrade(required) + " " + upgrade(provided) + "\n";
 					}
+				ra3ProductionFadeLine(behaviors, m);
 				behaviors += "  End\n";
 			}
 		}
@@ -11695,6 +11999,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// landing queue's points round the airfield (ParkingPlaceBehavior::ra3QueuePoint, GGC_RA3_LANDING_QUEUE_OLD)
 			if (m.has("QueueDistance"))
 				behaviors += "    RA3QueueDistance = " + num(m.getFloat("QueueDistance")) + "\n";
+			ra3ParkingDoorsFilterLines(behaviors, m);
 			rauParkingProducedAboveLine(behaviors, m);
 			behaviors += "  End\n";
 		}
@@ -11735,6 +12040,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				e += "    Radius = " + num(m.getFloat("Radius")) + "\n";
 				if (m.getInt("DistanceType") == 1)
 					e += "    Rectangular = Yes\n";
+				ra3TechUpgradeExtraLines(e, m);
 				e += std::string(receiver ? "    Sources =" : "    Objects =") + names + "\n  End\n";
 				behaviors += e;
 			}
@@ -11758,17 +12064,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				deposit += (int)d.getU32("Amount");
 			for (const TokenObject &d : m.list("InitialCaptureBonus"))
 				bonus += (int)d.getU32("Amount");
-			if (m.getBool("OnlyWhenGarrisoned"))
-				res.skipped.push_back("Behaviors/AutoDepositUpdate (only when garrisoned)");
-			else
-			{
-				behaviors += "  Behavior = AutoDepositUpdate ModuleTag_RA3AutoDeposit\n";
-				behaviors += "    DepositTiming = " + num(roundf(m.getFloat("DepositInterval") * 1000)) + "\n";
-				behaviors += "    DepositAmount = " + std::to_string(deposit) + "\n";
-				behaviors += "    InitialCaptureBonus = " + std::to_string(bonus) + "\n";
-				behaviors += "    ActualMoney = Yes\n";
-				behaviors += "  End\n";
-			}
+			ra3AutoDepositBlock(behaviors, m, deposit, bonus, res.skipped);
 		}
 		else if (m.isType("BezierProjectileBehavior"))
 		{
@@ -12066,6 +12362,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    HintDetectableConditions = " + hint + "\n";
 				behaviors += "    FriendlyOpacityMin = " + num(roundf(m.getFloat("OpacityMin", 0.4f) * 100)) + "%\n";
 				behaviors += "    FriendlyOpacityMax = " + num(roundf(m.getFloat("OpacityMax", 1.0f) * 100)) + "%\n";
+				if (n.valid() && n.getInt("InvisibilityType", 0) == 1)
+					behaviors += "    RA3Camouflage = Yes\n";
 				behaviors += "  End\n";
 			}
 		}
@@ -12084,6 +12382,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				// without it flies after its parent (the repair drones; the burst drone, the terror drone have it)
 				"TELEPORT"};
 			behaviors += "  Behavior = RA3AttachUpdate ModuleTag_RA3Attach\n";
+			ra3AttachSourceIdLine(behaviors, m);
 			const std::string parentStatus = flagNames(m.getFlags("ParentStatus", ObjectStatusWords), ObjectStatusNames);
 			const std::string attachedStatus = flagNames(m.getFlags("AttachedObjectStatus", ObjectStatusWords), ObjectStatusNames);
 			const std::string forbidden = flagNames(m.getFlags("ForbiddenParentStatus", ObjectStatusWords), ObjectStatusNames);
@@ -12415,12 +12714,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// (R5.9) Tanya's time belt, with the StoreCurrentStateUpdate it reads: RA3TimeBeltUpdate
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			float interval = 0.25f, maxTime = 5.0f;
-			for (const TokenObject &other : t.list("Behaviors"))
-				if (other.isType("StoreCurrentStateUpdate"))
-				{
-					interval = other.getFloat("SleepTime", 0.25f);
-					maxTime = other.getFloat("MaxTime", 5.0f);
-				}
+			ra3FindStoreCurrentState(t, m, interval, maxTime);
 			if (!spId)
 				res.skipped.push_back("Behaviors/ReconstituteStateSpecialAbility (no template)");
 			else
@@ -13079,6 +13373,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 				behaviors += "    OCL = " + list + "\n";
 				behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1)
+				ra3SpecialPowerDistTypeLine(behaviors, m);
 				behaviors += ra3OclOffsetLines(m, loc);	// OpenCNC (rules 4, E270 12-16, PP_SECONDARY: R52B-3; a helper, not inlined)
 				// (R6.7 (5)) the Surveillance Sweep from the map's edge; the Final Squadron's planes find their own way in
 				behaviors += std::string("    CreateLocation = ") + (strcmp(where, "CREATE_AT_EDGE_ALONG_PATH_LINE") == 0 ?
@@ -13134,6 +13429,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			behaviors += std::string("    Mode = ") + (store ? "STORE" : "TELEPORT") + "\n";
 			behaviors += "    LinkID = " + std::to_string(link) + "\n";
 			behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1: the rift's ranks 2 / 3)
+			ra3SpecialPowerDistTypeLine(behaviors, m);
 			// OpenCNC (rules 4, E146 12-04, r45 2.1 / R45A-2: Store +464 TargetMarkerObjectRef, 76BA10) the marker it makes on each object it
 			// stores (the Chrono Swap's ChronoTargetMarker), by name: imported last by RA3Game's prepareMap (no template number moves); read
 			// only under rules 4 (GGC_RA3_PP_CHRONOMARKER_OLD)
@@ -13684,6 +13980,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		ra3MonitorLines(behaviors, t);	// (rules 4, E154 12-06, the package 10D: BHR-11) its OCLMonitorUpdate
 		ra3HitReactionLines(behaviors, t);	// (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior
 		ra3AimWeaponLines(behaviors, t);	// (rules 4, E201 12-07, 8b-2 AIM_WEAPON: MCB1-1) its AimWeapon
+		ra3EmotionTrackerLines(behaviors, t, opt);	// (rules 4, Phase 1C EMOTION_TRACKER) its EmotionTrackerUpdate
 		// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B: PPW-11, R45A-13; 7AAD90, E1) its InvalidTargetsDeathUpdate (InvalidStatus):
 		// kept by this module (no module of its own: the pool table stays 790); read only under rules 4 (GGC_RA3_PP_BEACONDEATH_OLD)
 		for (const TokenObject &m : t.list("Behaviors"))
@@ -13739,6 +14036,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 								friends += " " + objectName(g->instanceName());
 					if (!friends.empty())
 						behaviors += "    RA3NotifyFriends =" + friends + "\n";
+					ra3NotifyAssistIdLine(behaviors, m);
 				}
 				else if (m.isType("AttackAssistResponseBehavior"))
 				{
@@ -14955,6 +15253,8 @@ std::string Importer::projectileBinary(const Asset &go)
 			flightSpec.detonateCallsKill = flag("DETONATE_CALLS_KILL");
 			flightSpec.ra3DetonateOnApex = flag("DETONATE_ON_APEX");
 			flightSpec.ra3IgnoreContactPoints = flag("IGNORE_CONTACT_POINTS");
+			flightSpec.ra3TargetVectorOffset = m.getFloat("TargetVectorOffset");
+			flightSpec.ra3TargetOffsetAlongVec = flag("TARGET_OFFSET_ALONG_TARGET_VECTOR");
 			const float maxDistance = m.getFloat("MaxDistanceToTravel", 1000000.0f);
 			if (maxDistance > 0.0f && maxDistance < 1000000.0f)
 			{
@@ -15008,6 +15308,15 @@ std::string Importer::projectileBinary(const Asset &go)
 				flightSpec.ra3LineMinTarget = m.getFloat("MinTargetDistance");
 				if (flagSet(m.getFlags("Flags", 1), 0))
 					flightSpec.ra3LineAtTarget = true;
+			}
+			if (move.isType("BezierSplineProjectile") || move.isType("BezierSpline"))
+			{
+				for (uint32_t off : move.valueList("Path"))
+					if (const Asset *pp = refAt(go, off, "ProjectilePath"))
+					{
+						flightSpec.ra3ProjectilePath = pp->instanceName();
+						break;
+					}
 			}
 		}
 		else if (m.isType("LifetimeUpdate") && runsIntoThings)
@@ -16227,6 +16536,7 @@ static bool parseSpecialPowerBaseKeyLine(const std::vector<std::string> &toks, B
 	if (k == "RA3IdleWhenStartingPower") { sp.ra3IdleWhenStartingPower = parseYesNoBool(toks[2]); return true; }
 	if (k == "RA3MaxAircraftToRecall") { sp.ra3MaxAircraftToRecall = atoi(toks[2].c_str()); return true; }
 	if (k == "RA3PlayReturnVoice") { sp.ra3PlayReturnVoice = parseYesNoBool(toks[2]); return true; }
+	if (k == "RA3ObjectFilterDistType") { sp.ra3ObjectFilterDistType = atoi(toks[2].c_str()); return true; }
 	return false;
 }
 
@@ -16501,6 +16811,7 @@ static bool tryConvertStructureAndEconomyModuleSpec(BinaryModuleSpec &ms, const 
 			else if (k == "DoorCloseTimeR4") { sp->hasDoorTimesR4 = true; sp->doorCloseTimeR4Ms = parseU32Ms(toks[2]); }
 			else if (k == "RA3GiveNoXP") sp->ra3GiveNoXP = parseYesNoBool(toks[2]);
 			else if (k == "RA3GiveUpgrade" && toks.size() >= 4) sp->ra3GiveUpgrades.push_back(std::make_pair(toks[2], toks[3]));
+			else if (k == "RA3NewObjectFadeInTime") { sp->hasRA3NewObjectFadeInTime = true; sp->ra3NewObjectFadeInTimeMs = parseU32Ms(toks[2]); }
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_PRODUCTION_UPDATE;
@@ -16543,6 +16854,10 @@ static bool tryConvertStructureAndEconomyModuleSpec(BinaryModuleSpec &ms, const 
 			else if (k == "RA3LimitedProductionAircraftSpots") sp->ra3LimitedSpots = atoi(toks[2].c_str());
 			else if (k == "RA3QueueDistance") { sp->hasRA3QueueDistance = true; sp->ra3QueueDistance = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3ProducedAboveHeight") { sp->hasRA3ProducedAboveHeight = true; sp->ra3ProducedAboveHeight = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3DoorsUnpackOpen") { sp->hasRA3DoorsUnpackOpen = true; sp->ra3DoorsUnpackOpen = parseYesNoBool(toks[2]); }
+			else if (k == "RA3DoorOpenTime") { sp->hasRA3DoorOpenTime = true; sp->ra3DoorOpenTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "RA3DoorCloseTime") { sp->hasRA3DoorCloseTime = true; sp->ra3DoorCloseTimeMs = parseU32Ms(toks[2]); }
+			else if (k == "RA3CanParkFilter") sp->ra3CanParkFilter = joinRestTokens(toks, 2);
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_PARKING_PLACE;
@@ -16562,6 +16877,11 @@ static bool tryConvertStructureAndEconomyModuleSpec(BinaryModuleSpec &ms, const 
 			else if (k == "AllowsPassthrough") { sp->hasAllowsPassthrough = true; sp->allowsPassthrough = parseYesNoBool(toks[2]); }
 			else if (k == "ApproachBonePrefix") sp->approachBonePrefix = toks[2];
 			else if (k == "RA3TurnTableBone") sp->ra3TurnTableBone = toks[2];
+			else if (k == "RA3QueueDock") sp->ra3QueueDock = parseYesNoBool(toks[2]);
+			else if (k == "RA3DockStartBone") sp->ra3DockStartBone = toks[2];
+			else if (k == "RA3DockActionBone") sp->ra3DockActionBone = toks[2];
+			else if (k == "RA3DockEndBone") sp->ra3DockEndBone = toks[2];
+			else if (k == "RA3DockingCondition") sp->ra3DockingCondition = toks[2];
 			else if (k == "RA3PlacementInfo") sp->ra3PlacementInfo = parseYesNoBool(toks[2]);
 			else if (k == "RA3PlacementOffset") { sp->hasRA3PlacementOffset = true; parseCoord3DTokens(toks, 2, sp->ra3OffsetX, sp->ra3OffsetY, sp->ra3OffsetZ); }
 			else if (k == "RA3AssistedPlacement") sp->ra3AssistedPlacement = parseYesNoBool(toks[2]);
@@ -16616,6 +16936,11 @@ static bool tryConvertStructureAndEconomyModuleSpec(BinaryModuleSpec &ms, const 
 			else if (sp->isWarehouse && k == "RA3ReturnCondition") sp->ra3ReturnCondition = toks[2];
 			else if (sp->isWarehouse && k == "RA3ExtractCondition") sp->ra3ExtractCondition = toks[2];
 			else if (sp->isWarehouse && k == "RA3MoveBackCondition") sp->ra3MoveBackCondition = toks[2];
+			else if (sp->isWarehouse && k == "RA3MaxGatheredValue") sp->ra3MaxGatheredValue = atoi(toks[2].c_str());
+			else if (sp->isWarehouse && k == "RA3LowNotificationPercent") { sp->hasRA3LowNotificationPercent = true; sp->ra3LowNotificationPct = parseFloatStripPct(toks[2]); }
+			else if (sp->isWarehouse && k == "RA3LowNotificationEva") sp->ra3LowNotificationEva = toks[2];
+			else if (sp->isWarehouse && k == "RA3DepletedNotificationEva") sp->ra3DepletedNotificationEva = toks[2];
+			else if (sp->isWarehouse && k == "RA3DepletedAudio") sp->ra3DepletedAudio = toks[2];
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_DOCK_UPDATE;
@@ -16630,9 +16955,13 @@ static bool tryConvertStructureAndEconomyModuleSpec(BinaryModuleSpec &ms, const 
 			if (toks.size() < 3 || toks[1] != "=") return false;
 			const std::string &k = toks[0];
 			if (k == "DepositTiming") sp->depositTimingMs = parseU32Ms(toks[2]);
+			else if (k == "RA3DepositTimingR4") { sp->hasRA3DepositTimingR4 = true; sp->ra3DepositTimingR4Ms = parseU32Ms(toks[2]); }
 			else if (k == "DepositAmount") sp->depositAmount = atoi(toks[2].c_str());
 			else if (k == "InitialCaptureBonus") sp->initialCaptureBonus = atoi(toks[2].c_str());
 			else if (k == "ActualMoney") sp->actualMoney = parseYesNoBool(toks[2]);
+			else if (k == "RA3GiveNoXP") sp->ra3GiveNoXP = parseYesNoBool(toks[2]);
+			else if (k == "RA3OnlyWhenGarrisoned") sp->ra3OnlyWhenGarrisoned = parseYesNoBool(toks[2]);
+			else if (k == "RA3ActiveWhenRepairing") sp->ra3ActiveWhenRepairing = parseYesNoBool(toks[2]);
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_AUTO_DEPOSIT;
@@ -16702,6 +17031,7 @@ static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const
 			else if (k == "RA3NotifyMobileFriends") sp->ra3NotifyMobile = parseYesNoBool(toks[2]);
 			else if (k == "RA3NotifyIgnoreDisabled") sp->ra3NotifyIgnoreDisabled = parseYesNoBool(toks[2]);
 			else if (k == "RA3NotifyFriends") assignVec(toks, sp->ra3NotifyFriends);
+			else if (k == "RA3NotifyAssistModuleId") sp->ra3NotifyAssistModuleId = toks[2];
 			else if (k == "RA3AssistResponse") sp->ra3Assist = parseYesNoBool(toks[2]);
 			else if (k == "RA3AssistStatus") assignVec(toks, sp->ra3AssistStatus);
 			else if (k == "RA3AssistWeaponSlotType") sp->ra3AssistSlotType = atoi(toks[2].c_str());
@@ -16728,6 +17058,7 @@ static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const
 			else if (k == "RA3AimHigh") sp->ra3AimHigh = (float)atof(toks[2].c_str());
 			else if (k == "RA3AimNear") sp->ra3AimNear = (float)atof(toks[2].c_str());
 			else if (k == "RA3AimFar") sp->ra3AimFar = (float)atof(toks[2].c_str());
+			else if (k == "RA3Emotions") assignVec(toks, sp->ra3Emotions);
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_WEAPON_STATUSES;
@@ -16808,6 +17139,8 @@ static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const
 				up->radius = (float)atof(toks[2].c_str());
 			else if ((subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH || subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER) && k == "Rectangular")
 				up->rectangular = parseYesNoBool(toks[2]);
+			else if ((subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH || subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER) && k == "FXLineBoneName")
+				up->fxLineBoneName = toks[2];
 			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH && k == "Objects")
 			{
 				up->objectsOrSources.clear();
@@ -17064,6 +17397,8 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "RA3KillOnDisabled") sb->ra3KillOnDisabled = parseYesNoBool(toks[2]);
 			else if (k == "RA3KillOnCaptured") sb->ra3KillOnCaptured = parseYesNoBool(toks[2]);
 			else if (k == "RA3KillWhenInvalid") sb->ra3KillWhenInvalid = parseYesNoBool(toks[2]);
+			else if (k == "RA3SetPurchasePrice") sb->ra3SetPurchasePrice = parseYesNoBool(toks[2]);
+			else if (k == "RA3FadeInTime") { sb->hasRA3FadeInTime = true; sb->ra3FadeInTimeMs = parseU32Ms(toks[2]); }
 			else if (k == "SlavesHaveFreeWill") sb->slavesHaveFreeWill = parseYesNoBool(toks[2]);
 			else return false;
 		}
@@ -17387,6 +17722,10 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "IsEnclosingContainer") { sp->hasIsEnclosingContainer = true; sp->isEnclosingContainer = parseYesNoBool(toks[2]); }
 		else if (k == "PassengersHoldFire") { sp->hasPassengersHoldFire = true; sp->passengersHoldFire = parseYesNoBool(toks[2]); }
 		else if (k == "ExitOffset") { sp->hasExitOffset = true; parseCoord3DTokens(toks, 2, sp->exitOffsetX, sp->exitOffsetY, sp->exitOffsetZ); }
+		else if (k == "RA3Contestable") sp->ra3Contestable = parseYesNoBool(toks[2]);
+		else if (k == "RA3RequiredClearingStatus") replaceVec(toks, sp->ra3RequiredClearingStatus);
+		else if (k == "RA3ForbiddenContainerStatus") replaceVec(toks, sp->ra3ForbiddenContainerStatus);
+		else if (k == "RA3EjectSpeed") { sp->hasRA3EjectSpeed = true; sp->ra3EjectSpeed = (float)atof(toks[2].c_str()); }
 		// RA3EngineerContain & RA3SlaughterContain keys
 		else if (k == "FXForCapture") sp->fxForCapture = toks[2];
 		else if (k == "FXForRepair") sp->fxForRepair = toks[2];
@@ -17523,6 +17862,7 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 			}
 			else if (k == "RA3DebrisPerSecond") { sp->hasRA3DebrisPerSecond = true; sp->ra3DebrisPerSecond = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3DebrisDraw") { sp->hasRA3DebrisDraw = true; sp->ra3DebrisDraw = atoi(toks[2].c_str()); }
+			else if (k == "RA3FillerMesh") { sp->ra3FillerMesh = toks[2]; }
 			else return false;
 			break;
 
@@ -17559,6 +17899,8 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 			else if (k == "InitialVelocityPercent") { sp->hasInitialVelocityPercent = true; sp->initialVelocityPct = parseFloatStripPct(toks[2]); }
 			else if (k == "InitialAccelPercent") { sp->hasInitialAccelPercent = true; sp->initialAccelPct = parseFloatStripPct(toks[2]); }
 			else if (k == "BounceVelocityPercent") { sp->hasBounceVelocityPercent = true; sp->bounceVelocityPct = parseFloatStripPct(toks[2]); }
+			else if (k == "RA3MinimumToppleSpeed") { sp->hasRA3MinimumToppleSpeed = true; sp->ra3MinimumToppleSpeed = (float)atof(toks[2].c_str()); }
+			else if (k == "RA3CrushEqualLevelProps") { sp->hasRA3CrushEqualLevelProps = true; sp->ra3CrushEqualLevelProps = parseYesNoBool(toks[2]); }
 			else return false;
 			break;
 
@@ -17604,6 +17946,7 @@ static bool tryConvertSlowDeathAndStructSpec(BinaryModuleSpec &ms, const std::ve
 			else if (k == "RA3ReinvisibilityDelay") { sp->hasRA3ReinvisibilityDelay = true; sp->ra3ReinvisibilityDelay = (float)atof(toks[2].c_str()); }
 			else if (k == "RA3DisguiseInstant") sp->ra3DisguiseInstant = parseYesNoBool(toks[2]);
 			else if (k == "RA3FieldFireStatus") sp->ra3FieldFireStatus = parseYesNoBool(toks[2]);
+			else if (k == "RA3Camouflage") sp->ra3Camouflage = parseYesNoBool(toks[2]);
 			else return false;
 			break;
 
@@ -17737,6 +18080,7 @@ static bool tryConvertPart5AndCrateSpec(BinaryModuleSpec &ms, const std::vector<
 			else
 				sp->updateRateMs = parseU32Ms(toks[2]);
 		}
+		else if (k == "UpdateRateFrames") sp->unitVisionFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "GuardStatus") appendVec(toks, sp->guardStatus);
 		else if (k == "GuardMarkerObjectRef") sp->guardMarkerObject = toks[2];
 		else if (k == "GuardOffset")
@@ -17766,6 +18110,8 @@ static bool tryConvertPart5AndCrateSpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "SoundClosingGateLoop") sp->soundClosingLoop = toks[2];
 		else if (k == "SoundFinishedOpeningGate") sp->soundFinishedOpen = toks[2];
 		else if (k == "SoundFinishedClosingGate") sp->soundFinishedClose = toks[2];
+		else if (k == "GeometriesForOpen") appendVec(toks, sp->geometriesForOpen);
+		else if (k == "GeometriesForClosed") appendVec(toks, sp->geometriesForClosed);
 		else if (k == "HasDamage") sp->hasDamage = parseYesNoBool(toks[2]);
 		else if (k == "MaxMagnitude") sp->maxMagnitude = (float)atof(toks[2].c_str());
 		else if (k == "DamageAmount") sp->damageAmount = (float)atof(toks[2].c_str());
@@ -17959,6 +18305,16 @@ static bool tryConvertRA3PowerDroneIntelSpec(BinaryModuleSpec &ms, const std::ve
 		else if (k == "RA3ScanTime") { sp->hasRA3ScanTime = true; sp->ra3ScanTime = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3DelayTime") { sp->hasRA3DelayTime = true; sp->ra3DelayTime = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3ArmTemplate") sp->ra3ArmTemplate = toks[2];
+		else if (k == "RA3ModelLength") { sp->hasRA3ModelLength = true; sp->ra3ModelLength = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3VictimShader") sp->ra3VictimShader = toks[2];
+		else if (k == "RA3ParticleBone" && toks.size() >= 5)
+		{
+			BinaryRA3PowerDroneIntelSpec::ParticleBoneSpec pb;
+			pb.srcBone = toks[2];
+			pb.dstBone = toks[3];
+			pb.particleSys = toks[4];
+			sp->ra3Particles.push_back(std::move(pb));
+		}
 		else if (k == "PreattackDistance") sp->preattackDistance = (float)atof(toks[2].c_str());
 		else if (k == "UseTargetChooser") sp->useTargetChooser = parseYesNoBool(toks[2]);
 		else if (k == "RandomPositionOnOverflow") sp->randomPositionOnOverflow = parseYesNoBool(toks[2]);
@@ -17989,6 +18345,7 @@ static bool tryConvertRA3PowerDroneIntelSpec(BinaryModuleSpec &ms, const std::ve
 		else if (k == "RA3MaxActiveRank") { sp->hasRA3MaxActiveRank = true; sp->ra3MaxActiveRank = atoi(toks[2].c_str()); }
 		else if (k == "RA3AntiCategory") sp->ra3AntiCategory = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3RefreshSeconds") { sp->hasRA3RefreshSeconds = true; sp->ra3RefreshSeconds = (float)atof(toks[2].c_str()); }
+		else if (k == "RA3ShowDebugCircle") sp->ra3ShowDebugCircle = parseYesNoBool(toks[2]);
 		else if (k == "Slots") sp->slots = atoi(toks[2].c_str());
 		else if (k == "ScanTime") { sp->hasScanTime = true; sp->scanTimeMs = parseU32Ms(toks[2]); }
 		else if (k == "LiftOffGroundDistance") sp->liftOffGroundDistance = (float)atof(toks[2].c_str());
@@ -18135,6 +18492,7 @@ static bool tryConvertRA3CombatAbilitySpec(BinaryModuleSpec &ms, const std::vect
 		else if (k == "RA3NoDieIfStatus") appendVec(toks, sp->ra3NoDieIfStatus);
 		else if (k == "RA3BounceFrames") sp->ra3BounceFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3BounceAmount") sp->ra3BounceAmount = (float)atof(toks[2].c_str());
+		else if (k == "RA3SourceId") sp->ra3SourceId = toks[2];
 		else if (k == "StartAbilityRange") { sp->hasStartAbilityRange = true; sp->startAbilityRange = (float)atof(toks[2].c_str()); }
 		else
 		{
@@ -18182,11 +18540,17 @@ static bool tryConvertRA3CombatAbilitySpec(BinaryModuleSpec &ms, const std::vect
 			if (k == "FlightPathAdjustDistPerSecond") { sp->hasFlightPathAdjust = true; sp->flightPathAdjustPerSec = (float)atof(toks[2].c_str()); continue; }
 			if (k == "RA3FlightPathAdjustRaw") { sp->hasRA3FlightPathAdjustRaw = true; sp->ra3FlightPathAdjustRaw = (float)atof(toks[2].c_str()); continue; }
 			if (k == "RA3OrientToFlightPath") { sp->hasRA3OrientToFlightPath = true; sp->ra3OrientToFlightPath = parseYesNoBool(toks[2]); continue; }
+			if (k == "RA3TargetVectorOffset") { sp->ra3TargetVectorOffset = (float)atof(toks[2].c_str()); continue; }
+			if (k == "RA3TargetOffsetAlongVec") { sp->ra3TargetOffsetAlongVec = parseYesNoBool(toks[2]); continue; }
 			if (k == "NoDetonate") { sp->noDetonate = parseYesNoBool(toks[2]); continue; }
 			if (k == "DetonateCallsKill") { sp->detonateCallsKill = parseYesNoBool(toks[2]); continue; }
 			if (k == "OnlyOnCollision") { sp->onlyOnCollision = parseYesNoBool(toks[2]); continue; }
 			if (k == "FinalStuckTime") { sp->hasFinalStuckTime = true; sp->finalStuckTimeMs = parseU32Ms(toks[2]); continue; }
 			if (k == "PullRate") { sp->pullRate = (float)atof(toks[2].c_str()); continue; }
+			if (k == "KeepAliveFilter") { sp->keepAliveFilter = joinRestTokens(toks, 2); continue; }
+			if (k == "MinBounceDelay") { sp->hasMinBounceDelay = true; sp->minBounceDelaySec = (float)atof(toks[2].c_str()); continue; }
+			if (k == "MaxBounceDelay") { sp->hasMaxBounceDelay = true; sp->maxBounceDelaySec = (float)atof(toks[2].c_str()); continue; }
+			if (k == "BouncePercentage") { sp->hasBouncePercentage = true; sp->bouncePercentage = (float)atof(toks[2].c_str()); continue; }
 			if (k == "PropDisguise") { sp->propDisguise = toks[2]; continue; }
 			if (k == "PropScanRadius") { sp->propScanRadius = (float)atof(toks[2].c_str()); continue; }
 			if (k == "TerrainDisguise" && toks.size() >= 4) { sp->terrainDisguise.push_back(std::make_pair(atoi(toks[2].c_str()), toks[3])); continue; }
@@ -18704,6 +19068,42 @@ void Importer::collectSoundClientUpdates(const TokenObject &t, BinaryObjectItem 
 				ms.ext = std::move(selSpec);
 				bin.modules.push_back(std::move(ms));
 			}
+		}
+	}
+	const bool audioP4Old = GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD")[0] == '1';
+	if (!audioP4Old && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	{
+		int largeGroups = 0;
+		for (const TokenObject &m : t.list("ClientUpdates"))
+		{
+			if (!m.isType("LargeGroupAudioClientUpdate"))
+				continue;
+			std::vector<uint32_t> keys;
+			for (uint32_t k : m.ids("Key"))
+				if (k != 0)
+					keys.push_back(k);
+			if (keys.empty())
+				continue;
+			uint16_t unitWeight = 1;
+			if (const uint32_t wOff = m.offset("UnitWeight"))
+			{
+				if (m.isStructure())
+					unitWeight = (uint16_t)m.getU32("UnitWeight", 1);
+				else if (m.asset() && m.asset()->data && (uint64_t)wOff + 2 <= m.asset()->size)
+					unitWeight = (uint16_t)((uint32_t)m.asset()->data[wOff] | ((uint32_t)m.asset()->data[wOff + 1] << 8));
+			}
+			if (unitWeight == 0)
+				unitWeight = 1;
+			auto loopSpec = std::make_shared<BinaryAudioLoopClientSpec>();
+			loopSpec->largeGroupWeight = unitWeight;
+			loopSpec->largeGroupKeys = std::move(keys);
+			BinaryModuleSpec ms;
+			ms.kind = BinaryModuleSpec::MOD_AUDIO_LOOP_CLIENT;
+			ms.moduleType = 2;
+			ms.className = "RA3AudioLoopClientUpdate";
+			ms.moduleTag = "ModuleTag_RA3LargeGroup" + std::to_string(++largeGroups);
+			ms.ext = std::move(loopSpec);
+			bin.modules.push_back(std::move(ms));
 		}
 	}
 }
@@ -19958,6 +20358,89 @@ void Importer::ra3EmitAuraPart5Lines(std::string &behaviors, const TokenObject &
 		return;
 	if (!m.getBool("AllowPowerWhenAttacking", true))
 		behaviors += "    AllowPowerWhenAttacking = No\n";
+	if (m.getBool("ShowDebugCircle", false))
+		behaviors += "    RA3ShowDebugCircle = Yes\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3GrapplingHookExtraLines(std::string &behaviors, const TokenObject &m)
+{
+	const TokenObject ka = m.object("KeepAliveObjectFilter");
+	if (ka.valid())
+		behaviors += "    KeepAliveFilter = " + objectFilter(ka) + "\n";
+	if (m.has("MinBounceDelay"))
+		behaviors += "    MinBounceDelay = " + rawNum(m.getFloat("MinBounceDelay")) + "\n";
+	if (m.has("MaxBounceDelay"))
+		behaviors += "    MaxBounceDelay = " + rawNum(m.getFloat("MaxBounceDelay")) + "\n";
+	if (m.has("BouncePercentage"))
+		behaviors += "    BouncePercentage = " + rawNum(m.getFloat("BouncePercentage")) + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3TechUpgradeExtraLines(std::string &e, const TokenObject &m)
+{
+	const std::string bone = nameOrHash(m, "FXLineBoneName");
+	if (!bone.empty())
+		e += "    FXLineBoneName = " + bone + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3AttachSourceIdLine(std::string &behaviors, const TokenObject &m)
+{
+	const std::string srcId = nameOrHash(m, "id");
+	if (!srcId.empty())
+		behaviors += "    RA3SourceId = " + srcId + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3FindStoreCurrentState(const TokenObject &t, const TokenObject &m, float &interval, float &maxTime)
+{
+	const uint32_t wantU32 = m.getU32("UpdateModuleId");
+	const std::string wantName = nameOrHash(m, "UpdateModuleId");
+	bool matched = false;
+	for (const TokenObject &other : t.list("Behaviors"))
+	{
+		if (!other.isType("StoreCurrentStateUpdate"))
+			continue;
+		const bool exact = (wantU32 != 0 && other.getU32("id") == wantU32) ||
+		                   (!wantName.empty() && nameOrHash(other, "id") == wantName);
+		if (exact || !matched)
+		{
+			interval = other.getFloat("SleepTime", 0.25f);
+			maxTime = other.getFloat("MaxTime", 5.0f);
+			if (exact)
+				break;
+			matched = true;
+		}
+	}
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3NotifyAssistIdLine(std::string &behaviors, const TokenObject &m)
+{
+	const std::string assistId = nameOrHash(m, "AssistResponseModuleId");
+	if (!assistId.empty())
+		behaviors += "    RA3NotifyAssistModuleId = " + assistId + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3SpecialPowerDistTypeLine(std::string &behaviors, const TokenObject &m)
+{
+	const int dt = m.getInt("ObjectFilterDistType", 0);
+	if (dt != 0)
+		behaviors += "    RA3ObjectFilterDistType = " + std::to_string(dt) + "\n";
 }
 
 #if defined(_MSC_VER)
@@ -19986,7 +20469,13 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 {
 	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
 		return false;
-	if (!opt.ra3Rules4 && currentGame() != Game::Uprising)
+	const bool bootSafeRa3Part5 = currentGame() == Game::RedAlert3 && (
+		m.isType("HealCrateCollide") || m.isType("MoneyCrateCollide") || m.isType("VeterancyCrateCollide") ||
+		m.isType("UnitCrateCollide") || m.isType("SalvageCrateCollide") || m.isType("AttributeCrateCollide") ||
+		m.isType("RandomCrateCollide") || m.isType("CrateCollide") || m.isType("SpawnCrateUpdate") ||
+		m.isType("DistributeEnergyToAlliesBehavior") || m.isType("EnergyDisablingBehavior") ||
+		m.isType("UnitVisionBehavior") || m.isType("GateOpenAndCloseBehavior"));
+	if (!opt.ra3Rules4 && currentGame() != Game::Uprising && !bootSafeRa3Part5)
 		return false;
 	if (GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1')
 		return false;
@@ -20174,6 +20663,21 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 		for (const char *sndField : {"SoundOpeningGateLoop", "SoundClosingGateLoop", "SoundFinishedOpeningGate", "SoundFinishedClosingGate"})
 			if (const Asset *snd = m.getRef(sndField))
 				e += std::string("    ") + sndField + " = " + snd->instanceName() + "\n";
+		std::string openGeoms, closedGeoms;
+		for (uint32_t off : m.valueList("GeometriesForOpen"))
+		{
+			const std::string gs = m.stringAt(off);
+			if (!gs.empty()) openGeoms += " " + gs;
+		}
+		for (uint32_t off : m.valueList("GeometriesForClosed"))
+		{
+			const std::string gs = m.stringAt(off);
+			if (!gs.empty()) closedGeoms += " " + gs;
+		}
+		if (!openGeoms.empty())
+			e += "    GeometriesForOpen =" + openGeoms + "\n";
+		if (!closedGeoms.empty())
+			e += "    GeometriesForClosed =" + closedGeoms + "\n";
 		behaviors += e + "  End\n";
 		return true;
 	}
@@ -20410,11 +20914,20 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 		return true;
 	}
 
-	// 14. UnitVisionBehavior (RAU 0x007435B0)
+	// 14. UnitVisionBehavior (RA3 0x72F0C0 / RAU 0x007435B0; UnitVisionBehavior.xsd UpdateRate is SageInt logic frames)
 	if (m.isType("UnitVisionBehavior"))
 	{
 		std::string e = "  Behavior = RA3UnitVisionBehavior ModuleTag_RA3UnitVision_" + tagSuf + "\n";
-		e += "    UpdateRate = " + num(roundf(m.getFloat("UpdateRate", 0.5f) * 1000.0f)) + "\n";
+		const bool infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD") && GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD")[0] == '1';
+		if (currentGame() == Game::RedAlert3 && !infOld)
+		{
+			const int rateFrames = m.getInt("UpdateRate", 1);
+			e += "    UpdateRateFrames = " + std::to_string(rateFrames > 0 ? rateFrames : 1) + "\n";
+		}
+		else
+		{
+			e += "    UpdateRate = " + num(roundf(m.getFloat("UpdateRate", 0.5f) * 1000.0f)) + "\n";
+		}
 		behaviors += e + "  End\n";
 		return true;
 	}
@@ -20467,6 +20980,9 @@ bool Importer::ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObj
 		e += std::string("    KillStumpWhenToppled = ") + (m.getBool("KillStumpWhenToppled", false) ? "Yes" : "No") + "\n";
 		e += std::string("    ToppleLeftOrRightOnly = ") + (m.getBool("ToppleLeftOrRightOnly", false) ? "Yes" : "No") + "\n";
 		e += std::string("    ReorientToppledRubble = ") + (m.getBool("ReorientToppledRubble", false) ? "Yes" : "No") + "\n";
+		e += "    RA3MinimumToppleSpeed = " + num(m.getFloat("MinimumToppleSpeed", 0.5f)) + "\n";
+		if (m.getBool("CrushEqualLevelProps", false))
+			e += "    RA3CrushEqualLevelProps = Yes\n";
 		behaviors += e + "  End\n";
 		return true;
 	}

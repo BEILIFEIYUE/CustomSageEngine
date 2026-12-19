@@ -399,6 +399,9 @@ public:
 	/// zones' (clientSafeQuickDoesPathExist). site: who asks (the diagnosis's)
 	Bool ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,
 		ObjectID ignore = INVALID_ID );
+	/// (Phase 3, 0x796D50) UI reach query with explicit override surface mask (TransportShipLocomotorForUnitInteraction: GROUND|WATER|DEEP_WATER)
+	Bool ra3QuickReachInteraction( const Object *obj, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3SurfaceMask,
+		const Coord3D *a, const Coord3D *b, ObjectID ignore = INVALID_ID ) const;
 	/// OpenCNC (rules 4, E161 12-06, the playtest's issue 1: PT6-1) while one made with on TRUE is alive (the interface's reach query,
 	/// CommandXlat's ra3SelectionCanReach; GGC_RA3_UI_ZONEBUILD_OLD is read there), a level-1 table part asked for outside the
 	/// logic's update is made at once (ra3ZoneMayBuild): the same table the logic would make, so no logic answer changes

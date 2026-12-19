@@ -22,6 +22,7 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/RA3Game.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Profile.h"
 #include "Common/RA3Tutorial.h"
 
@@ -68,6 +69,11 @@
 #include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/RA3TacticalUIData.h"
+#include "GameClient/RA3VisualSettings6.h"
+#include "GameClient/RA3AudioSettings4.h"
+#include "Common/RA3CampaignData5.h"
+#include "GameLogic/ScriptEngine.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
 #include "Common/SageBinaryBinder.h"
@@ -324,6 +330,8 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 	Object *obj = TheThingFactory->newObject(tt, owner->getDefaultTeam());
 	if (!obj)
 		return nullptr;
+	if (Object::ra3PurchasePriceOn())
+		obj->setRA3PurchasePrice((Real)tt->calcCostToBuild(owner));
 	Coord3D pos = where;
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	obj->setOrientation(angle);
@@ -3547,7 +3555,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w[0] == "money" && w.size() >= 2)
 	{
 		Player *me = scenarioPlayer();
-		Player *p = w.size() >= 3 && w[2] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
+		Player *p = w.size() >= 3 ? ownerNamed(w[2], me) : me;
 		if (p && p->getMoney())
 		{
 			Money *m = p->getMoney();
@@ -3559,14 +3567,652 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if (w[0] == "expect" && w.size() >= 4 && w[1] == "money")
 	{
-		const bool enemy = w.size() >= 5 && w[2] == "enemy";
 		Player *me = scenarioPlayer();
-		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
+		Player *who = w.size() >= 5 ? ownerNamed(w[2], me) : nullptr;
+		const bool hasWho = who != nullptr || (w.size() >= 5 && w[2] == "enemy");
+		Player *p = hasWho ? who : me;
 		const Real money = p && p->getMoney() ? (Real)p->getMoney()->countMoney() : -1.0f;
-		const std::string &op = w[enemy ? 3 : 2], &value = w[enemy ? 4 : 3];
+		const std::string &op = w[hasWho ? 3 : 2], &value = w[hasWho ? 4 : 3];
 		char text[128];
-		snprintf(text, sizeof(text), "money%s %.0f %s %s", enemy ? " enemy" : "", money, op.c_str(), value.c_str());
+		snprintf(text, sizeof(text), "money%s %.0f %s %s", hasWho ? (std::string(" ") + w[2]).c_str() : "", money, op.c_str(), value.c_str());
 		expectResult(c, compare(money, op, (Real)atof(value.c_str())), text);
+		return;
+	}
+	// OpenCNC (rules 4, Phase 1C TEST-ONLY scenario helpers & read-only expect checks)
+	if (w[0] == "shareresources" && w.size() >= 2)
+	{
+		Player *p = w.size() >= 3 ? ownerNamed(w[2], me) : me;
+		if (p)
+			p->setRA3ShareResources((w[1] == "on" || w[1] == "1" || w[1] == "yes") ? TRUE : FALSE);
+		return;
+	}
+	if (w[0] == "handicap" && w.size() >= 2)
+	{
+		Player *p = w.size() >= 3 ? ownerNamed(w[2], me) : me;
+		if (p)
+			p->setRA3HandicapPercent(atoi(w[1].c_str()));
+		return;
+	}
+	if (w[0] == "relation" && w.size() >= 4)
+	{
+		Player *pa = ownerNamed(w[1], me);
+		Player *pb = ownerNamed(w[2], me);
+		if (pa && pb)
+		{
+			const Relationship r = w[3] == "allies" ? ALLIES : w[3] == "enemies" ? ENEMIES : NEUTRAL;
+			pa->setPlayerRelationship(pb, r);
+			pa->setTeamRelationship(pb->getDefaultTeam(), r);
+			pb->setPlayerRelationship(pa, r);
+			pb->setTeamRelationship(pa->getDefaultTeam(), r);
+		}
+		return;
+	}
+	if (w[0] == "playertype" && w.size() >= 3)
+	{
+		Player *p = ownerNamed(w[1], me);
+		if (p)
+			p->setPlayerType(w[2] == "human" ? PLAYER_HUMAN : PLAYER_COMPUTER, FALSE);
+		return;
+	}
+	if (w[0] == "gift" && w.size() >= 3)
+	{
+		Object *u = unitByName(w[1]);
+		Player *dst = ownerNamed(w[2], me);
+		if (u && dst && u->getControllingPlayer())
+			RA3GlobalSettings1C::giftObjects(u->getControllingPlayer(), dst, { u->getID() });
+		return;
+	}
+	if (w[0] == "cratespawner")
+	{
+		RA3GlobalSettings1C::spawnRandomCrateSpawner();
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "regset")
+	{
+		const Int setId = RA3GlobalSettings1C::findSetIdByName(w[2].c_str());
+		Player *who = (w[3] == "me" || w[3] == "enemy" || w[3] == "neutral" || (w[3].size() >= 2 && w[3][0] == 'p' && isdigit((unsigned char)w[3][1])))
+			? ownerNamed(w[3], me) : nullptr;
+		const size_t k = who ? 4 : 3;
+		if (w.size() >= k + 2 && (w[k] == "has" || w[k] == "lacks"))
+		{
+			const Object *u = unitByName(w[k + 1]);
+			bool present = false;
+			if (u && setId >= 0 && RA3GlobalSettings1C::registeredObjSetOn())
+			{
+				const std::set<ObjectID> &s = who
+					? RA3GlobalSettings1C::playerObjectSet(who->getPlayerIndex(), setId)
+					: RA3GlobalSettings1C::globalObjectSet(setId);
+				present = s.count(u->getID()) != 0;
+			}
+			const bool ok = w[k] == "has" ? present : !present;
+			char text[160];
+			snprintf(text, sizeof(text), "regset %s %s %s (%s)", w[2].c_str(), w[k].c_str(), w[k + 1].c_str(), present ? "has" : "lacks");
+			expectResult(c, ok, text);
+			return;
+		}
+		if (w.size() >= k + 2)
+		{
+			Real cnt = 0.0f;
+			if (setId >= 0 && RA3GlobalSettings1C::registeredObjSetOn())
+			{
+				const std::set<ObjectID> &s = who
+					? RA3GlobalSettings1C::playerObjectSet(who->getPlayerIndex(), setId)
+					: RA3GlobalSettings1C::globalObjectSet(setId);
+				cnt = (Real)s.size();
+			}
+			char text[160];
+			snprintf(text, sizeof(text), "regset %s %.0f %s %s", w[2].c_str(), cnt, w[k].c_str(), w[k + 1].c_str());
+			expectResult(c, compare(cnt, w[k], (Real)atof(w[k + 1].c_str())), text);
+			return;
+		}
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "buildtime")
+	{
+		const ThingTemplate *tt = findThing(w[2].c_str());
+		Player *who = (w.size() >= 6 && (w[3] == "me" || w[3] == "enemy" || (w[3].size() >= 2 && w[3][0] == 'p')))
+			? ownerNamed(w[3], me) : me;
+		const size_t k = (w.size() >= 6 && (w[3] == "me" || w[3] == "enemy" || (w[3].size() >= 2 && w[3][0] == 'p'))) ? 4 : 3;
+		const Real bt = (tt && who) ? (Real)tt->calcTimeToBuild(who) : -1.0f;
+		char text[160];
+		snprintf(text, sizeof(text), "buildtime %s %.0f %s %s", w[2].c_str(), bt, w[k].c_str(), w[k + 1].c_str());
+		expectResult(c, compare(bt, w[k], (Real)atof(w[k + 1].c_str())), text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 3 && w[1] == "ordersshader")
+	{
+		const RA3GlobalSettings1C::OrdersManagerData &om = RA3GlobalSettings1C::ordersManagerData();
+		const char *got = (RA3GlobalSettings1C::globalSettings1COn() && om.loaded && om.buildPlacementShader.isNotEmpty())
+			? om.buildPlacementShader.str() : "none";
+		char text[160];
+		snprintf(text, sizeof(text), "ordersshader %s (want %s)", got, w[2].c_str());
+		expectResult(c, _stricmp(got, w[2].c_str()) == 0, text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "runahead")
+	{
+		const Real slack = TheGlobalData ? (Real)TheGlobalData->m_networkRunAheadSlack : -1.0f;
+		char text[128];
+		snprintf(text, sizeof(text), "runahead %.0f %s %s", slack, w[2].c_str(), w[3].c_str());
+		expectResult(c, compare(slack, w[2], (Real)atof(w[3].c_str())), text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "projpath")
+	{
+		const RA3GlobalSettings1C::ProjectilePathData *pp = RA3GlobalSettings1C::globalSettings1COn()
+			? RA3GlobalSettings1C::findProjectilePath(w[2].c_str()) : nullptr;
+		const Real pts = pp ? (Real)pp->points.size() : 0.0f;
+		bool normOk = true;
+		if (pp && !pp->points.empty())
+		{
+			const auto &last = pp->points.back();
+			const Real nSq = last.x * last.x + last.y * last.y + last.z * last.z + last.w * last.w;
+			normOk = fabsf(nSq - 1.0f) < 0.01f;
+		}
+		char text[160];
+		snprintf(text, sizeof(text), "projpath %s %.0f %s %s (normOk=%d)", w[2].c_str(), pts, w[3].c_str(), w[4].c_str(), normOk ? 1 : 0);
+		expectResult(c, normOk && compare(pts, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "camodetect")
+	{
+		const Object *det = unitByName(w[2]);
+		const Object *self = unitByName(w[3]);
+		const bool hit = det && self && RA3GlobalSettings1C::globalSettings1COn() &&
+			RA3GlobalSettings1C::matchesCamouflageDetector(det, self);
+		const bool want = w[4] == "yes";
+		char text[160];
+		snprintf(text, sizeof(text), "camodetect %s %s %s", w[2].c_str(), w[3].c_str(), hit ? "yes" : "no");
+		expectResult(c, hit == want, text);
+		return;
+	}
+	// (Phase 3 Tactical UI & Cursors) expect tacticalui <metric> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "tacticalui")
+	{
+		Real val = 0.0f;
+		if (RA3TacticalUIData::tacticalUIDataOn())
+		{
+			const RA3TacticalUIData::SummaryStats st = RA3TacticalUIData::summaryStats();
+			if (w[2] == "types")
+				val = (Real)st.wiredTypesLoaded;
+			else if (w[2] == "quickchat")
+				val = (Real)st.quickChatMessageCount;
+			else if (w[2] == "mappablekeys")
+				val = (Real)st.mappableKeyCount;
+			else if (w[2] == "fontdefaults")
+				val = (Real)st.fontDefaultCount;
+			else if (w[2] == "fonttranslations")
+				val = (Real)st.fontTranslationCount;
+			else if (w[2] == "hudgates")
+				val = (Real)st.hudHotKeyGateCount;
+			else if (w[2] == "tacticalcmds")
+				val = (Real)st.tacticalCommandTypeCount;
+			else if (w[2] == "buttonhelps")
+				val = (Real)st.tacticalButtonHelpCount;
+			else if (w[2] == "debughotkeys")
+				val = (Real)st.debugHotKeyCount;
+			else if (w[2] == "radardotunit")
+				val = (Real)RA3TacticalUIData::radarObjectsLayer().minUnitDotSize;
+			else if (w[2] == "radardotstruct")
+				val = (Real)RA3TacticalUIData::radarObjectsLayer().minStructureDotSize;
+			else if (w[2] == "radaricons")
+				val = (Real)RA3TacticalUIData::radarObjectsLayer().specialIcons.size();
+			else if (w[2] == "dragwidth")
+				val = (Real)RA3TacticalUIData::dragSelection().boxEdgeWidth;
+			else if (w[2] == "wallopacity")
+				val = (Real)RA3TacticalUIData::decalGrid().wallOpacity;
+			else if (w[2] == "fonttransy")
+			{
+				float tx = 0.0f, ty = 0.0f;
+				RA3TacticalUIData::fontTranslation("Red Alert Extended", tx, ty);
+				val = ty;
+			}
+			else if (w[2] == "powerslots")
+				val = (Real)RA3TacticalUIData::playerPowerSlots().size();
+			else if (w[2] == "abilityslots")
+				val = (Real)RA3TacticalUIData::unitAbilitySlots().size();
+			else if (w[2] == "groupslots")
+				val = (Real)RA3TacticalUIData::groupSelectionSlots().size();
+			else if (w[2] == "bookmarks")
+				val = (Real)RA3TacticalUIData::lookAt().bookmarks.size();
+		}
+		char text[160];
+		snprintf(text, sizeof(text), "tacticalui %s %.2f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (Phase 3 Tactical UI & Cursors) expect tacticalstr <what> <arg> <want>
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "tacticalstr")
+	{
+		std::string got = "none";
+		const std::string &want = w.back();
+		if (w[2] == "techsound")
+		{
+			got = RA3TacticalUIData::tacticalUIDataOn() ? RA3TacticalUIData::techPointAwardedSound() : "GuiPlayerTechPointEarned";
+		}
+		else if (w[2] == "hudgate" && w.size() >= 5)
+		{
+			if (RA3TacticalUIData::tacticalUIDataOn())
+			{
+				const std::string s = RA3TacticalUIData::hudElementHotKeySlot(w[3].c_str());
+				if (!s.empty()) got = s;
+			}
+		}
+		else if (w[2] == "sellcursor" && w.size() >= 6)
+		{
+			const bool valid = w[4] == "valid";
+			if (RA3TacticalUIData::tacticalCursorsOn())
+				got = RA3TacticalUIData::sellEngineCursorName(w[3].c_str(), valid);
+			else
+				got = valid ? (std::string("Sell") + w[3]) : (std::string("CantSell") + w[3]);
+		}
+		else if (w[2] == "repaircursor" && w.size() >= 5)
+		{
+			const bool valid = w[3] == "valid";
+			if (RA3TacticalUIData::tacticalCursorsOn())
+				got = RA3TacticalUIData::repairEngineCursorName(valid);
+			else
+				got = valid ? "DoRepair" : "CantRepair";
+		}
+		else if (w[2] == "hotkeyfmt" && w.size() >= 5)
+		{
+			if (RA3TacticalUIData::tacticalUIDataOn())
+			{
+				std::string fmt;
+				if (RA3TacticalUIData::formatHotKeySlotUtf8(w[3].c_str(), fmt) && !fmt.empty())
+					got = fmt;
+			}
+		}
+		else if (w[2] == "destmodel")
+		{
+			if (RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::destinationMarker().valid)
+				got = RA3TacticalUIData::destinationMarker().defaultRender.model;
+		}
+		else if (w[2] == "telestrator")
+		{
+			if (RA3TacticalUIData::tacticalUIDataOn())
+				got = RA3TacticalUIData::telestratorDrawCursor();
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "tacticalstr %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
+		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
+		return;
+	}
+	// (Phase 6 Visual Settings & Draw Parity) expect visualp6 <metric> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "visualp6")
+	{
+		Real val = 0.0f;
+		if (w[2] == "breeze_period")
+		{
+			val = TheScriptEngine ? (Real)TheScriptEngine->getBreezeInfo().m_breezePeriod : 0.0f;
+		}
+		else if (w[2] == "breeze_intensity")
+		{
+			val = TheScriptEngine ? (Real)TheScriptEngine->getBreezeInfo().m_intensity : 0.0f;
+		}
+		else if (RA3VisualSettings6::visualSettingsOn())
+		{
+			const RA3VisualSettings6::SummaryStats st = RA3VisualSettings6::summaryStats();
+			if (w[2] == "types")
+				val = (Real)st.loadedAssetTypes;
+			else if (w[2] == "contact_mappings")
+				val = (Real)st.contactMappings;
+			else if (w[2] == "lod_presets")
+				val = (Real)st.lodPresets;
+			else if (w[2] == "graphics_devices")
+				val = (Real)st.graphicsDevices;
+			else if (w[2] == "mesh_instances")
+				val = (Real)st.meshInstanceRules;
+			else if (w[2] == "water_settings")
+				val = (Real)st.waterSettings;
+			else if (w[2] == "autoparticle_groups")
+				val = (Real)st.autoParticleGroups;
+			else if (w[2] == "terrain_light_groups")
+				val = (Real)st.terrainLightGroups;
+			else if (w[2] == "w3d_max_tracks")
+				val = (Real)RA3VisualSettings6::w3dDeviceSettings().maxTerrainTracks;
+			else if (w[2] == "anim_sharing_cap")
+				val = (Real)RA3VisualSettings6::modelSettings().animationSharingCap;
+			else if (w[2] == "water_z")
+				val = (Real)RA3VisualSettings6::terrainVisualSettings().waterPosition[2];
+			else if (w[2] == "cloud_dark_rate")
+				val = (Real)RA3VisualSettings6::environmentSettings().darkeningRate;
+		}
+		char text[160];
+		snprintf(text, sizeof(text), "visualp6 %s %.4f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (Phase 6 Visual Settings & Draw Parity) expect visualstr <what> ... <want>
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "visualstr")
+	{
+		std::string got = "none";
+		const std::string &want = w.back();
+		if (w[2] == "ground_damage_fx")
+		{
+			if (RA3VisualSettings6::visualSettingsOn() && !RA3VisualSettings6::damageFXSettings().groundDamageFXName.empty())
+				got = RA3VisualSettings6::damageFXSettings().groundDamageFXName;
+		}
+		else if (w[2] == "autoparticle_prefix" && w.size() >= 5)
+		{
+			const int slot = atoi(w[3].c_str());
+			if (RA3VisualSettings6::visualSettingsOn() && slot >= 0 && slot < 7 &&
+			    !RA3VisualSettings6::autoParticles().entries[slot].particlePrefix.empty())
+			{
+				got = RA3VisualSettings6::autoParticles().entries[slot].particlePrefix;
+			}
+		}
+		else if (w[2] == "contact_fx" && w.size() >= 7)
+		{
+			const int tagA = atoi(w[3].c_str());
+			const int tagB = atoi(w[4].c_str());
+			const float force = (float)atof(w[5].c_str());
+			std::string fxName;
+			if (RA3VisualSettings6::lookupContactFX(tagA, tagB, force, &fxName) != 0 && !fxName.empty())
+				got = fxName;
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "visualstr %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
+		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
+		return;
+	}
+	// (Phase 6 DynamicsDraw & DynamicsUpdate) expect dynamicsp6 <gameObject> <field> <op> <val>
+	if (w[0] == "expect" && w.size() >= 6 && w[1] == "dynamicsp6")
+	{
+		Int drawPrio = -1, lodPrio = -1, boneTag = -1, updTag = -1, updPrio = -1;
+		const Bool ok = TheRA3DynamicsQuery != nullptr &&
+			TheRA3DynamicsQuery(w[2].c_str(), 0, &drawPrio, &lodPrio, &boneTag, &updTag, &updPrio);
+		Real val = -1.0f;
+		if (ok)
+		{
+			if (w[3] == "drawprio")
+				val = (Real)drawPrio;
+			else if (w[3] == "lodprio")
+				val = (Real)lodPrio;
+			else if (w[3] == "bonetag")
+				val = (Real)boneTag;
+			else if (w[3] == "updtag")
+				val = (Real)updTag;
+			else if (w[3] == "updprio")
+				val = (Real)updPrio;
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "dynamicsp6 %s %s %.1f %s %s", w[2].c_str(), w[3].c_str(), val, w[4].c_str(), w[5].c_str());
+		expectResult(c, compare(val, w[4], (Real)atof(w[5].c_str())), text);
+		return;
+	}
+	// (Phase 4 PathMusic & Audio Settings) pathmusic set <StateSet> | enable | disable | event <EventName>
+	if (w[0] == "pathmusic" && w.size() >= 2)
+	{
+		if (w[1] == "set" && w.size() >= 3)
+			RA3AudioSettings4::setDynamicStateSet(w[2].c_str());
+		else if (w[1] == "enable")
+			RA3AudioSettings4::setDynamicSystemEnabled(TRUE);
+		else if (w[1] == "disable")
+			RA3AudioSettings4::setDynamicSystemEnabled(FALSE);
+		else if (w[1] == "event" && w.size() >= 3)
+			RA3AudioSettings4::triggerPathMusicEvent(w[2].c_str());
+		else if (w[1] == "camera" && w.size() >= 4 && TheTacticalView && TheTerrainLogic)
+		{
+			Coord3D at;
+			at.x = (Real)atof(w[2].c_str());
+			at.y = (Real)atof(w[3].c_str());
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			TheTacticalView->lookAt(&at);
+		}
+		return;
+	}
+	// (Phase 4 Audio & PathMusic numeric assertions) expect audiop4 <what> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "audiop4")
+	{
+		const RA3AudioSettings4::SummaryStats st = RA3AudioSettings4::summaryStats();
+		const RA3AudioSettings4::LargeGroupRuntimeStatus lg = RA3AudioSettings4::largeGroupStatus();
+		const RA3AudioSettings4::PathMusicDynamicStatus pm = RA3AudioSettings4::pathMusicStatus();
+		Real val = 0.0f;
+		if (w[2] == "types")
+			val = (Real)st.loadedAssetTypes;
+		else if (w[2] == "state_sets")
+			val = (Real)st.stateSets;
+		else if (w[2] == "states")
+			val = (Real)st.dynamicStates;
+		else if (w[2] == "transitions")
+			val = (Real)st.dynamicTransitions;
+		else if (w[2] == "event_sets")
+			val = (Real)st.eventSets;
+		else if (w[2] == "conditions")
+			val = (Real)st.conditionNuggets;
+		else if (w[2] == "audio_lods")
+			val = (Real)st.audioLODs;
+		else if (w[2] == "large_group_maps")
+			val = (Real)st.largeGroupMaps;
+		else if (w[2] == "eva_scan_range")
+			val = RA3AudioSettings4::audioSettingsOn() ? (Real)RA3AudioSettings4::evaSettings().enemySightedMaxVoicePositionScanRange : 0.0f;
+		else if (w[2] == "eva_jump_dist")
+			val = RA3AudioSettings4::audioSettingsOn() ? (Real)RA3AudioSettings4::evaSettings().minDistanceBetweenJumpToEvents : 0.0f;
+		else if (w[2] == "anim_dirty_dist")
+			val = RA3AudioSettings4::audioSettingsOn() ? (Real)RA3AudioSettings4::animationSoundSettings().minMicrophoneDistanceToDirty : 0.0f;
+		else if (w[2] == "lod_low_voices")
+		{
+			const RA3AudioSettings4::AudioLODEntry *lo = RA3AudioSettings4::audioSettingsOn() ? RA3AudioSettings4::audioLODByLevel(0) : nullptr;
+			val = lo ? (Real)lo->maxVoices : 0.0f;
+		}
+		else if (w[2] == "lod_high_voices")
+		{
+			const RA3AudioSettings4::AudioLODEntry *hi = RA3AudioSettings4::audioSettingsOn() ? RA3AudioSettings4::audioLODByLevel(1) : nullptr;
+			val = hi ? (Real)hi->maxVoices : 0.0f;
+		}
+		else if (w[2] == "lga_playing")
+			val = lg.anyPlaying ? 1.0f : 0.0f;
+		else if (w[2] == "lga_weight")
+			val = (Real)lg.activeMaxWeight;
+		else if (w[2] == "lga_starts")
+			val = (Real)lg.totalStarts;
+		else if (w[2] == "lga_stops")
+			val = (Real)lg.totalStops;
+		else if (w[2] == "lga_units")
+			val = (Real)lg.registeredUnits;
+		else if (w[2] == "pm_enabled")
+			val = pm.enabled ? 1.0f : 0.0f;
+		else if (w[2] == "pm_transitions")
+			val = (Real)pm.transitionCount;
+		else if (w[2] == "pm_events")
+			val = (Real)pm.eventCount;
+		char text[160];
+		snprintf(text, sizeof(text), "audiop4 %s %.2f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (Phase 4 PathMusic & LargeGroupAudio string/event assertions) expect pathmusic <what> <want>
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "pathmusic")
+	{
+		const RA3AudioSettings4::PathMusicDynamicStatus pm = RA3AudioSettings4::pathMusicStatus();
+		const RA3AudioSettings4::LargeGroupRuntimeStatus lg = RA3AudioSettings4::largeGroupStatus();
+		const std::string &want = w[3];
+		if (w[2] == "heard" || w[2] == "noheard")
+		{
+			const bool heard = RA3AudioSettings4::hasTriggeredPathMusicEvent(want.c_str()) != FALSE;
+			char text[192];
+			snprintf(text, sizeof(text), "pathmusic %s %s (heard=%d)", w[2].c_str(), want.c_str(), heard ? 1 : 0);
+			expectResult(c, w[2] == "heard" ? heard : !heard, text);
+			return;
+		}
+		std::string got = "none";
+		if (w[2] == "stateset" && !pm.stateSetName.empty())
+			got = pm.stateSetName;
+		else if (w[2] == "state" && !pm.currentStateName.empty())
+			got = pm.currentStateName;
+		else if (w[2] == "faction_event" && !pm.factionEventName.empty())
+			got = pm.factionEventName;
+		else if (w[2] == "last_event" && !pm.lastEventName.empty())
+			got = pm.lastEventName;
+		else if (w[2] == "lga_sound" && !lg.activeSoundName.empty())
+			got = lg.activeSoundName;
+		char text[192];
+		snprintf(text, sizeof(text), "pathmusic %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
+		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
+		return;
+	}
+	// (Phase 5 Campaign Data, Victory KeepAlive & Map Script Engine commands)
+	if (w[0] == "campaign5" && w.size() >= 2)
+	{
+		if (w[1] == "scripts_on")
+			RA3Scripts::setHasRA3ScriptsForTest(TRUE);
+		else if (w[1] == "scripts_off")
+			RA3Scripts::setHasRA3ScriptsForTest(FALSE);
+		else if (w[1] == "intel_unlock" && w.size() >= 3)
+			RA3CampaignData5::unlockIntelEntry(w[2].c_str());
+		else if (w[1] == "intel_clear")
+			RA3CampaignData5::clearUnlockedIntel();
+		else if (w[1] == "hotspot_link_pos" && w.size() >= 5)
+		{
+			Coord3D pos = {(Real)atof(w[3].c_str()), (Real)atof(w[4].c_str()), 0.0f};
+			if (TheTerrainLogic)
+				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			RA3Tutorial::linkHotSpotPosition(w[2].c_str(), pos);
+		}
+		else if (w[1] == "hotspot_visible" && w.size() >= 4)
+			RA3Tutorial::setHotSpotVisible(w[2].c_str(), atoi(w[3].c_str()) != 0);
+		else if (w[1] == "hotspot_active" && w.size() >= 4)
+			RA3Tutorial::setHotSpotActiveness(w[2].c_str(), atoi(w[3].c_str()) != 0);
+		else if (w[1] == "hotspot_unlink" && w.size() >= 3)
+			RA3Tutorial::unlinkHotSpot(w[2].c_str());
+		else if (w[1] == "name_unit" && w.size() >= 4)
+		{
+			if (Object *u = unitByName(w[2]))
+			{
+				u->setName(AsciiString(w[3].c_str()));
+				if (TheScriptEngine)
+					TheScriptEngine->transferObjectName(AsciiString(w[3].c_str()), u);
+			}
+		}
+		else if (w[1] == "kill_player" && w.size() >= 3 && ThePlayerList)
+		{
+			Player *me = ThePlayerList->getLocalPlayer();
+			Player *target = (w[2] == "enemy") ? (me ? enemyOf(me) : nullptr) : me;
+			if (target)
+				target->killPlayer();
+		}
+		else if (w[1] == "act" && w.size() >= 3)
+		{
+			Parameter *parms[MAX_PARMS] = {nullptr};
+			Int np = 0;
+			for (size_t pi = 3; pi < w.size() && np < MAX_PARMS; ++pi)
+			{
+				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
+				Parameter *p = newInstance(Parameter)(Parameter::TEXT_STRING, 0);
+				p->friend_setString(AsciiString(tok));
+				p->friend_setInt(atoi(tok));
+				p->friend_setReal((Real)atof(tok));
+				parms[np++] = p;
+			}
+			ScriptAction *act = newInstance(ScriptAction)(ScriptAction::NO_OP);
+			act->friend_setRA3ForTest(w[2].c_str(), np, parms);
+			RA3Scripts::executeActionForTest(act);
+			deleteInstance(act);
+		}
+		return;
+	}
+	// (Phase 5 Campaign condition & numeric assertions) expect campaign5 <what> <op> <val>
+	if (w[0] == "expect" && w.size() >= 5 && w[1] == "campaign5")
+	{
+		if (w[2] == "cond" && w.size() >= 6)
+		{
+			const size_t opIdx = w.size() - 2;
+			Parameter *parms[MAX_PARMS] = {nullptr};
+			Int np = 0;
+			for (size_t pi = 4; pi < opIdx && np < MAX_PARMS; ++pi)
+			{
+				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
+				Parameter *p = newInstance(Parameter)(Parameter::TEXT_STRING, 0);
+				p->friend_setString(AsciiString(tok));
+				p->friend_setInt(atoi(tok));
+				p->friend_setReal((Real)atof(tok));
+				parms[np++] = p;
+			}
+			Condition *cond = newInstance(Condition)(Condition::CONDITION_TRUE);
+			cond->friend_setRA3ForTest(w[3].c_str(), np, parms, FALSE);
+			const Real got = RA3Scripts::evaluateConditionForTest(cond) ? 1.0f : 0.0f;
+			deleteInstance(cond);
+			char text[192];
+			snprintf(text, sizeof(text), "campaign5 cond %s %.0f %s %s", w[3].c_str(), got, w[opIdx].c_str(), w[opIdx + 1].c_str());
+			expectResult(c, compare(got, w[opIdx], (Real)atof(w[opIdx + 1].c_str())), text);
+			return;
+		}
+		const RA3CampaignData5::SummaryStats st = RA3CampaignData5::summaryStats();
+		Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		Player *enemy = me ? enemyOf(me) : nullptr;
+		Real val = 0.0f;
+		if (w[2] == "types")
+			val = (Real)st.loadedAssetTypes;
+		else if (w[2] == "intel_entries")
+			val = (Real)st.intelEntries;
+		else if (w[2] == "intel_categories")
+			val = (Real)st.intelCategories;
+		else if (w[2] == "intel_unlocked")
+			val = (Real)st.unlockedIntelEntries;
+		else if (w[2] == "hotspot_components")
+			val = (Real)st.hotSpotComponents;
+		else if (w[2] == "hotspot_markers")
+			val = (Real)st.activeHotSpotMarkers;
+		else if (w[2] == "defeated_me")
+			val = (TheVictoryConditions && me && TheVictoryConditions->hasSinglePlayerBeenDefeated(me)) ? 1.0f : 0.0f;
+		else if (w[2] == "defeated_enemy")
+			val = (TheVictoryConditions && enemy && TheVictoryConditions->hasSinglePlayerBeenDefeated(enemy)) ? 1.0f : 0.0f;
+		else if (w[2] == "share_me")
+			val = (me && me->isRA3ShareResources()) ? 1.0f : 0.0f;
+		else if (w[2] == "power_me")
+			val = (me && me->getEnergy()) ? (Real)me->getEnergy()->getProduction() : 0.0f;
+		else if (w[2] == "timers_shown")
+			val = (Real)RA3Tutorial::state().displayedTimers.size();
+		else if (w[2] == "counters_shown")
+			val = (Real)RA3Tutorial::state().displayedCounters.size();
+		else if (w[2].compare(0, 8, "counter:") == 0)
+			val = (Real)RA3Scripts::getCounterValue(w[2].c_str() + 8);
+		else if (w[2].compare(0, 18, "hotspot_is_active:") == 0)
+			val = RA3Tutorial::isHotSpotActive(w[2].c_str() + 18) ? 1.0f : 0.0f;
+		else if (w[2].compare(0, 17, "objective_status:") == 0)
+		{
+			const char *wantId = w[2].c_str() + 17;
+			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+				if (_stricmp(ob.id.c_str(), wantId) == 0)
+					val = (Real)static_cast<int>(ob.status);
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "campaign5 %s %.2f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
+		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
+		return;
+	}
+	// (Phase 5 Campaign string assertions) expect campaign5_str <what> <want>
+	if (w[0] == "expect" && w.size() >= 4 && w[1] == "campaign5_str")
+	{
+		const std::string &want = w[3];
+		std::string got = "none";
+		if (w[2] == "waypoint_marker")
+		{
+			const char *wm = RA3CampaignData5::waypointMarkerTemplateName();
+			if (wm && *wm)
+				got = wm;
+		}
+		else if (w[2].compare(0, 10, "intel_tex:") == 0)
+		{
+			if (const RA3CampaignData5::IntelDBEntrySpec *e = RA3CampaignData5::findIntelEntry(w[2].c_str() + 10))
+				if (!e->textureId.empty())
+					got = e->textureId;
+		}
+		else if (w[2].compare(0, 14, "objective_cat:") == 0)
+		{
+			const char *wantId = w[2].c_str() + 14;
+			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+				if (_stricmp(ob.id.c_str(), wantId) == 0 && !ob.category.empty())
+					got = ob.category;
+		}
+		else if (w[2] == "caption")
+		{
+			if (!RA3Tutorial::state().militaryCaption.empty())
+				got = RA3Tutorial::state().militaryCaption;
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "campaign5_str %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
+		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
 		return;
 	}
 	// (R6.2) the local player's (or the enemy's) power: what it makes, what it uses, the difference (since "mark power")
@@ -3916,14 +4562,44 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "subobject" && w.size() >= 5)
 		{
-			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden": a part of its Red Alert 3
+			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden|unset": a part of its Red Alert 3
 			// model shown or hidden for good (TheRA3SubObjectQuery: the scripts' ObjectHideSubObjectPermanently, SubObjectsUpgrade;
-			// the client's, not in the CRC); one never set fails both
+			// the client's, not in the CRC); one never set fails shown/hidden and passes unset
 			const Drawable *d = o->getDrawable();
 			const Int v = d && TheRA3SubObjectQuery ? TheRA3SubObjectQuery(d, AsciiString(w[3].c_str())) : -1;
 			snprintf(text, sizeof(text), "%s subobject %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
 					 v < 0 ? "never set" : v ? "shown" : "hidden");
-			expectResult(c, v >= 0 && (w[4] == "shown" ? v == 1 : v == 0), text);
+			const bool match = w[4] == "unset" ? (v < 0) : (v >= 0 && (w[4] == "shown" ? v == 1 : v == 0));
+			expectResult(c, match, text);
+			return;
+		}
+		if (what == "destructionbone" && w.size() >= 5)
+		{
+			const Drawable *d = o->getDrawable();
+			const Int v = d && TheRA3DestructionBoneQuery ? TheRA3DestructionBoneQuery(d, 0, w[3].c_str()) : -1;
+			snprintf(text, sizeof(text), "%s destructionbone %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
+					 v < 0 ? "unset" : v ? "shown" : "hidden");
+			const bool match = w[4] == "unset" ? (v < 0) : (v >= 0 && (w[4] == "shown" ? v == 1 : v == 0));
+			expectResult(c, match, text);
+			return;
+		}
+		if (what == "brokenpieces" && w.size() >= 6)
+		{
+			const Drawable *d = o->getDrawable();
+			Int broken = 0;
+			if (d && TheRA3DestructionBoneQuery)
+			{
+				for (int bi = 1; bi <= 28; ++bi)
+				{
+					char boneBuf[128];
+					snprintf(boneBuf, sizeof(boneBuf), "%s%02d", w[3].c_str(), bi);
+					const Int v = TheRA3DestructionBoneQuery(d, 0, boneBuf);
+					if (v == 0)
+						++broken;
+				}
+			}
+			snprintf(text, sizeof(text), "%s brokenpieces %s %d %s %s", w[1].c_str(), w[3].c_str(), (int)broken, w[4].c_str(), w[5].c_str());
+			expectResult(c, compare((Real)broken, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
 		if ((what == "condition" || what == "nocondition") && w.size() >= 4)
@@ -4110,6 +4786,49 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const bool issued = m != GameMessage::MSG_DO_INVALID_HINT && m != GameMessage::MSG_INVALID;
 				snprintf(text, sizeof(text), "%s uimove at %.1f %.1f %s (cursor %d)", w[1].c_str(), at.x, at.y, w[k].c_str(), (int)m);
 				expectResult(c, w[k] == "issued" ? issued : !issued, text);
+				return;
+			}
+		}
+		if (what == "uiclickhint" && w.size() >= 5)
+		{
+			// (Phase 3, 0xA8CF20 / 0xB107E0 / 0xB10E60 / 0xB110B0 / 0xB11200) select o, evaluate right-click DO_HINT on target
+			const Object *target = unitByName(w[3]);
+			if (o && o->getDrawable() && target && target->getDrawable() && TheInGameUI)
+			{
+				TheInGameUI->deselectAllDrawables();
+				TheInGameUI->selectDrawable(o->getDrawable());
+				static CommandTranslator s_uiCtx;
+				const GameMessage::Type m = s_uiCtx.ra3ScenarioContextOrder(target->getDrawable(), target->getPosition(), CommandTranslator::DO_HINT);
+				const bool issued = m != GameMessage::MSG_DO_INVALID_HINT && m != GameMessage::MSG_INVALID;
+				if (w[4] == "issued" || w[4] == "refused")
+				{
+					snprintf(text, sizeof(text), "%s uiclickhint %s %s (msg %d)", w[1].c_str(), w[3].c_str(), w[4].c_str(), (int)m);
+					expectResult(c, w[4] == "issued" ? issued : !issued, text);
+					return;
+				}
+				Mouse::MouseCursor cur = Mouse::INVALID_MOUSE_CURSOR;
+				if (!RA3TacticalUIData::resolveTacticalHintCursor(m, target, cur))
+				{
+					switch (m)
+					{
+					case GameMessage::MSG_DO_ATTACK_OBJECT_HINT: cur = Mouse::ATTACK_OBJECT; break;
+					case GameMessage::MSG_DO_ATTACK_OBJECT_AFTER_MOVING_HINT: cur = Mouse::OUTRANGE; break;
+					case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT_HINT: cur = Mouse::FORCE_ATTACK_OBJECT; break;
+					case GameMessage::MSG_ENTER_HINT: cur = Mouse::ENTER_FRIENDLY; break;
+					case GameMessage::MSG_SABOTAGE_HINT:
+					case GameMessage::MSG_HIJACK_HINT: cur = Mouse::ENTER_AGGRESSIVELY; break;
+					case GameMessage::MSG_CAPTUREBUILDING_HINT: cur = Mouse::CAPTUREBUILDING; break;
+					case GameMessage::MSG_DOCK_HINT: cur = Mouse::DOCK; break;
+					case GameMessage::MSG_DO_MOVETO_HINT:
+					case GameMessage::MSG_DO_SALVAGE_HINT: cur = Mouse::MOVETO; break;
+					case GameMessage::MSG_DO_INVALID_HINT: cur = Mouse::GENERIC_INVALID; break;
+					default: cur = Mouse::NORMAL; break;
+					}
+				}
+				const char *gotName = Mouse::getCursorName(cur);
+				if (!gotName) gotName = "Invalid";
+				snprintf(text, sizeof(text), "%s uiclickhint %s = %s (want %s, msg %d)", w[1].c_str(), w[3].c_str(), gotName, w[4].c_str(), (int)m);
+				expectResult(c, _stricmp(gotName, w[4].c_str()) == 0, text);
 				return;
 			}
 		}
@@ -4897,6 +5616,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				RA3SecondaryDamageTracker::add(o, (Real)atof(w[2].c_str()));
 				continue;
 			}
+			if (w[1] == "cheer")
+			{
+				if (RA3GlobalSettings1C::emotionTrackerOn())
+					RA3WeaponStatuses::ra3TriggerEmotion(o, RA3GlobalSettings1C::EMOTION_TYPE_CHEER);
+				else
+					o->setSpecialModelConditionState(MODELCONDITION_SPECIAL_CHEERING, LOGICFRAMES_PER_SECOND * 3);
+				continue;
+			}
 			if (w[1] == "hit" && w.size() >= 5)
 			{
 				// OpenCNC (rules 4, E187 12-07, NBM-6; a test's cheat) "<unit> hit <amount> <TYPE> <DEATH> [by <unit>]": as damage, with a
@@ -5381,7 +6108,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "heal")
 			{
 				if (o->getBodyModule())
-					o->attemptHealing(o->getBodyModule()->getMaxHealth(), o);
+				{
+					const Real amt = w.size() >= 3 ? (Real)atof(w[2].c_str()) : o->getBodyModule()->getMaxHealth();
+					o->attemptHealing(amt, o);
+				}
 				continue;
 			}
 			if (w[1] == "health" && w.size() >= 3)
@@ -6151,6 +6881,12 @@ void RA3Game::importGameData()
 		s_scatterDistance = gd.unitAI.scatterDistance;
 		s_attackMovementPersistFrames = gd.unitAI.attackMovementPersistFrames;
 	}
+	RA3GlobalSettings1C::loadFromDatabase();
+	RA3CampaignData5::loadFromDatabase();
+	RA3TacticalUIData::reset();
+	RA3VisualSettings6::reset();
+	RA3AudioSettings4::reset();
+	RA3CampaignData5::reset();
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
@@ -6425,6 +7161,17 @@ void RA3Game::importObjects()
 		g_quietImportFailures = false;
 		say("import all: %u GameObjects, %u imported, %u not accepted, %u there already", (unsigned)every.size(), ok, failed, there);
 	}
+}
+
+bool RA3Game::ensureObjectImported(const char *name)
+{
+	if (!name || !name[0] || !TheSageAssetManager || !TheThingFactory)
+		return false;
+	if (TheThingFactory->findTemplate(Sage::objectName(name).c_str(), FALSE))
+		return true;
+	Sage::ImportOptions opt = importOptions(TheSageAssetManager);
+	std::set<std::string> done;
+	return importOne(name, opt, done, false, TheSageAssetManager);
 }
 
 void RA3Game::loadMapAssets(const AsciiString &mapName)
@@ -7745,6 +8492,8 @@ void RA3Game::update()
 	    && ((TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame()) || TheGlobalData->m_ra3Apt.isNotEmpty()
 	        || TheGlobalData->m_ra3UI.isNotEmpty() || !TheGlobalData->m_headless))
 		TheWritableGlobalData->m_breakTheMovie = FALSE;
+	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
+		RA3AudioSettings4::update();
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
 	recordPostGame();	// (R7.7)
@@ -7927,6 +8676,9 @@ void RA3Game::reset()
 	RA3Movie::stop();
 	endPostGame();
 	RA3WeaponSounds::reset();
+	RA3VisualSettings6::reset();
+	RA3AudioSettings4::reset();
+	RA3CampaignData5::reset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)

@@ -59,6 +59,12 @@ public:
 	/// facing in, the turntable (this bone of the dock's model, turned by the code) turns it about to face out while it is
 	/// served, and it drives out forward to DockEnd. Empty: none (the engine's docks)
 	AsciiString m_ra3TurnTableBone;
+	/// OpenCNC (rules 4, Phase 1B-1 QUEUEDOCK_BONES: 0x7047A0 / 0x74CA20, E1 + E2) QueueDockBehavior bone names & timed DockingAnimation
+	Bool m_ra3QueueDock;
+	AsciiString m_ra3DockStartBone;
+	AsciiString m_ra3DockActionBone;
+	AsciiString m_ra3DockEndBone;
+	ModelConditionFlagType m_ra3DockingCondition;
 	/// OpenCNC (rules 4, the dock package W1) the object's assisted placement (Red Alert 3's AssistedPlacementInfoBehavior:
 	/// RA3PlacementInfo, its SuggestedOffset RA3PlacementOffset; AssistedPlacementBehavior: RA3AssistedPlacement), for
 	/// DockCanGoDirect (81F0F0)
@@ -169,6 +175,7 @@ public:
 	virtual void onEnterReached( Object* docker ) override;			///< I have reached the Enter Point.
 	virtual void onDockReached( Object* docker ) override;				///< I have reached the Dock point
 	virtual void onExitReached( Object* docker ) override;				///< I have reached the exit.  You are no longer busy
+	virtual void onObjectCreated() override;
 
 	//The fact that action() is not here is intentional.  This object cannot exist.  You must
 	//derive off it and implement action().

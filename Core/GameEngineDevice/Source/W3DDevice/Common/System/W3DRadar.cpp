@@ -53,6 +53,7 @@
 #include "GameClient/Line2D.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameClient/Water.h"
+#include "GameClient/RA3TacticalUIData.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/Common/W3DRadar.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -742,6 +743,9 @@ void W3DRadar::renderObjectList( const RadarObject *listHead, TextureClass *text
 
 		// get the color we're going to draw in
 		Color argbColor = rObj->getColor();
+		const Bool useRa3Layer = RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::radarObjectsLayer().valid;
+		if (useRa3Layer && obj->isNeutralControlled())
+			argbColor = static_cast<Color>(RA3TacticalUIData::radarObjectsLayer().neutralColorARGB);
 
 		// adjust the alpha for stealth units so they "fade/blink" on the radar for the controller
 		// if( obj->getRadarPriority() == RADAR_PRIORITY_LOCAL_UNIT_ONLY )
@@ -765,6 +769,24 @@ void W3DRadar::renderObjectList( const RadarObject *listHead, TextureClass *text
 		}
 
 		const unsigned int pixelColor = ARGB_Color_To_WW3D_Color(surfaceDesc.Format, argbColor);
+
+		if (useRa3Layer)
+		{
+			const RA3TacticalUIData::RadarObjectsLayerSpec &layer = RA3TacticalUIData::radarObjectsLayer();
+			const Int dotSize = static_cast<Int>(obj->isKindOf(KINDOF_STRUCTURE) ? layer.minStructureDotSize : layer.minUnitDotSize);
+			const Int half = dotSize / 2;
+			for (Int dy = 0; dy < dotSize; ++dy)
+			{
+				for (Int dx = 0; dx < dotSize; ++dx)
+				{
+					const Int px = radarPoint.x - half + dx;
+					const Int py = radarPoint.y - half + dy;
+					if (legalRadarPoint(px, py))
+						surface->Draw_Pixel(px, py, pixelColor, bytesPerPixel, pBits, pitch);
+				}
+			}
+			continue;
+		}
 
 		// draw the blip, but make sure the points are legal
 		if( legalRadarPoint( radarPoint.x, radarPoint.y ) )

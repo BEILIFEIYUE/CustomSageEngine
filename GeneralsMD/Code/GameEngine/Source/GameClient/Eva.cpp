@@ -30,6 +30,9 @@
 
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/Science.h"
+#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/Object.h"
 #include "Common/Player.h"
@@ -41,6 +44,7 @@
 #include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/Module/RA3Construction.h"
 
 
@@ -304,6 +308,7 @@ void Eva::reset()
 	m_ra3Sighted.clear();
 	m_ra3Detected.clear();
 	m_ra3Available.clear();
+	m_ra3AvailablePowers.clear();
 	m_ra3AvailableEva.clear();
 	m_ra3AvailableEvaKnown = FALSE;
 	m_ra3LastLook = 0;
@@ -582,8 +587,11 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 
 	// OpenCNC (Red Alert 3, R6.8 (2)): quiet for a while after it; the ones it blocks are no longer waiting
 	const EvaCheckInfo *played = storedIt->m_evaInfo;
+	const AsciiString playedName = played->m_ra3Name.isNotEmpty() ? played->m_ra3Name : messageToName(played->m_message);
 	if (TheRA3EvaObserver)
-		TheRA3EvaObserver(played->m_ra3Name.isNotEmpty() ? played->m_ra3Name : messageToName(played->m_message), TRUE);
+		TheRA3EvaObserver(playedName, TRUE);
+	if (playedName.isNotEmpty())
+		RA3AudioSettings4::notifyEvaEventPlayed(playedName.str(), nullptr);
 	if (played->m_framesQuiet > 0)
 		m_quietUntil = currentFrame + played->m_framesQuiet;
 	if (!played->m_ra3Blocks.empty()) {
@@ -640,6 +648,7 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 		m_ra3Sighted.clear();
 		m_ra3Detected.clear();
 		m_ra3Available.clear();
+		m_ra3AvailablePowers.clear();
 	}
 	// the enemy objects he sees: not in the shroud or the fog, not stealthed without being detected, not disguised (as
 	// one of his own); a stealth unit he sees detected, once each time it is
@@ -656,15 +665,18 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 			continue;
 		if (m_ra3Sighted.insert(o->getID()).second && !first)
 		{
-			AsciiString overrideEv;
-			if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
+			if (RA3AudioSettings4::shouldAllowEnemySightedEva(o, m_localPlayer))
 			{
-				if (overrideEv.isNotEmpty())
-					playRA3(overrideEv);
-			}
-			else
-			{
-				playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+				AsciiString overrideEv;
+				if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
+				{
+					if (overrideEv.isNotEmpty())
+						playRA3(overrideEv);
+				}
+				else
+				{
+					playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+				}
 			}
 		}
 		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 EVA_DETECTED: R51-09 = R51B-30, E2: the three readers of an object's
@@ -711,6 +723,125 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 				playRA3Of(tt, "availableForProduction", nullptr);
 			}
 	m_ra3Available.swap(now);
+
+	// OpenCNC (rules 4, Phase 1B-2: PlayerPowerManagerBehavior::OnAvailableEvaEvent 0x71CF70, client-only 0-CRC)
+	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
+	if (Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1') && TheScienceStore)
+	{
+		const Object *book = m_localPlayer->getRA3SpellBook() != INVALID_ID
+			? TheGameLogic->findObjectByID(m_localPlayer->getRA3SpellBook()) : nullptr;
+		if (book && book->getTemplate())
+		{
+			struct PowerEvaPair
+			{
+				AsciiString powerName;
+				AsciiString evaEvent;
+				Bool hasReqTech;
+				ScienceType reqScience;
+				std::vector<ScienceType> forbiddenSciences;
+			};
+			static std::map<AsciiString, std::vector<PowerEvaPair> > s_bookCache;
+			const AsciiString bookName = book->getTemplate()->getName();
+			auto cit = s_bookCache.find(bookName);
+			if (cit == s_bookCache.end())
+			{
+				std::vector<PowerEvaPair> pairs;
+				if (SageAssetManager *mgr = SageAssetManager::forEngineName(bookName.str()))
+				{
+					Sage::ScopedGame sg(mgr->game());
+					Sage::AssetDatabase &db = mgr->database();
+					const char *sciPrefix = (mgr->game() == Sage::Game::Uprising) ? "RAU_" : "RA3_";
+					auto resolveRefAt = [&](const Sage::Asset *owner, uint32_t slot, const char *type) -> const Sage::Asset *
+					{
+						if (!owner || !owner->data || !slot || slot + 4 > owner->size)
+							return nullptr;
+						const uint32_t v = owner->u32(slot);
+						const uint32_t tid = Sage::hash(type);
+						if (v >= 1 && v <= owner->refCount && owner->refs && owner->refs[v - 1].typeId == tid)
+							return db.find(tid, owner->refs[v - 1].instanceId);
+						return v ? db.find(tid, v) : nullptr;
+					};
+					auto resolveRef = [&](const Sage::TokenObject &obj, const char *field, const char *type) -> const Sage::Asset *
+					{
+						if (const Sage::Asset *a = obj.getRef(field))
+							return a;
+						return resolveRefAt(obj.asset(), obj.offset(field), type);
+					};
+					auto techScience = [&](const Sage::Asset *pt) -> ScienceType
+					{
+						if (!pt)
+							return SCIENCE_INVALID;
+						const std::string sn = std::string(sciPrefix) + pt->instanceName();
+						return TheScienceStore->getScienceFromInternalName(AsciiString(sn.c_str()));
+					};
+					const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(bookName.str()).c_str());
+					const Sage::Asset *go = listed ? db.find(listed->typeId, listed->instanceId) : nullptr;
+					if (go && db.ensureData(go))
+					{
+						for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
+						{
+							if (!b.isType("PlayerPowerManagerBehavior") && !b.isType("PlayerPowerManager"))
+								continue;
+							std::string evaStr;
+							if (b.isStructure())
+							{
+								const Sage::XmlField *xf = b.view().field("OnAvailableEvaEvent");
+								if (xf && xf->value == Sage::XV_STRING)
+									evaStr = b.getString("OnAvailableEvaEvent");
+							}
+							if (evaStr.empty())
+							{
+								if (const Sage::Asset *ea = resolveRef(b, "OnAvailableEvaEvent", "EvaEvent"))
+									evaStr = ea->instanceName();
+							}
+							if (evaStr.empty())
+								continue;
+							const Sage::Asset *spa = resolveRef(b, "SpecialPowerTemplate", "SpecialPowerTemplate");
+							if (!spa || !db.ensureData(spa))
+								continue;
+							const Sage::TokenObject spt = Sage::TokenObject::root(*spa);
+							if (!spt.valid())
+								continue;
+							PowerEvaPair pep;
+							pep.powerName.set(spa->instanceName());
+							pep.evaEvent.set(evaStr.c_str());
+							pep.hasReqTech = spt.has("RequiredPlayerTech") ? TRUE : FALSE;
+							pep.reqScience = pep.hasReqTech ? techScience(resolveRef(spt, "RequiredPlayerTech", "PlayerTech")) : SCIENCE_INVALID;
+							for (uint32_t off : spt.valueList("ForbiddenPlayerTech"))
+							{
+								const ScienceType fs = techScience(resolveRefAt(spt.asset(), off, "PlayerTech"));
+								if (fs != SCIENCE_INVALID)
+									pep.forbiddenSciences.push_back(fs);
+							}
+							pairs.push_back(pep);
+						}
+					}
+				}
+				cit = s_bookCache.emplace(bookName, std::move(pairs)).first;
+			}
+			std::set<AsciiString> availNow;
+			for (const PowerEvaPair &pep : cit->second)
+			{
+				if (pep.hasReqTech && (pep.reqScience == SCIENCE_INVALID || !m_localPlayer->hasScience(pep.reqScience)))
+					continue;
+				Bool forbidden = FALSE;
+				for (ScienceType fs : pep.forbiddenSciences)
+				{
+					if (fs != SCIENCE_INVALID && m_localPlayer->hasScience(fs))
+					{
+						forbidden = TRUE;
+						break;
+					}
+				}
+				if (forbidden)
+					continue;
+				availNow.insert(pep.powerName);
+				if (!first && m_ra3AvailablePowers.find(pep.powerName) == m_ra3AvailablePowers.end())
+					playRA3(pep.evaEvent);
+			}
+			m_ra3AvailablePowers.swap(availNow);
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -41,6 +41,7 @@
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3UI.h"
 #include "GameClient/Display.h"			// (E182 12-07, the interface package: the overhead ammo pips)
+#include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/RA3UIData.h"
 #include "gfxprogram.h"
 #include "gfxtypes.h"
@@ -666,7 +667,18 @@ public:
 			clip.hi.x = clip.hi.y = 100000;
 		}
 		s->setClipRegion(&clip);
-		s->draw(static_cast<Int>(floorf(x + 0.5f)), static_cast<Int>(floorf(y0 + 0.5f)), color, shadow);
+		float drawX = x;
+		float drawY = y0;
+		if (RA3TacticalUIData::tacticalUIDataOn())
+		{
+			float tx = 0.0f, ty = 0.0f;
+			if (RA3TacticalUIData::fontTranslation(face.str(), tx, ty))
+			{
+				drawX += tx * size;
+				drawY += ty * size;
+			}
+		}
+		s->draw(static_cast<Int>(floorf(drawX + 0.5f)), static_cast<Int>(floorf(drawY + 0.5f)), color, shadow);
 	}
 
 	virtual void surface(const std::string &name, float x0, float y0, float x1, float y1) override

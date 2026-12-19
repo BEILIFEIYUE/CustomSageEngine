@@ -573,6 +573,7 @@ public:
 	void setActionType(ScriptActionType type);
 	const AsciiString& getRA3Name() const { return m_ra3Name; }
 	Bool isRA3Enabled() const { return m_ra3Enabled; }
+	void friend_setRA3ForTest(const char *ra3Name, Int numParms, Parameter *const *parms);
 
 public:
 	void setNextAction(ScriptAction *pAct) {m_nextAction = pAct;}
@@ -854,6 +855,20 @@ public:
 };
 EMPTY_DTOR(Parameter)
 
+inline void ScriptAction::friend_setRA3ForTest(const char *ra3Name, Int numParms, Parameter *const *parms)
+{
+	for (Int i = 0; i < m_numParms; ++i)
+	{
+		deleteInstance(m_parms[i]);
+		m_parms[i] = nullptr;
+	}
+	m_ra3Name = ra3Name ? ra3Name : "";
+	m_ra3Enabled = TRUE;
+	m_numParms = (numParms > MAX_PARMS) ? MAX_PARMS : (numParms < 0 ? 0 : numParms);
+	for (Int i = 0; i < m_numParms; ++i)
+		m_parms[i] = parms[i];
+}
+
 extern const char* const TheObjectFlagsNames[];
 
 //-------------------------------------------------------------------------------------------------
@@ -1017,6 +1032,20 @@ public:
 	const AsciiString& getRA3Name() const { return m_ra3Name; }
 	Bool isRA3Enabled() const { return m_ra3Enabled; }
 	Bool isRA3Inverted() const { return m_ra3Inverted; }
+	void friend_setRA3ForTest(const char *ra3Name, Int numParms, Parameter *const *parms, Bool inverted = FALSE)
+	{
+		for (Int i = 0; i < m_numParms; ++i)
+		{
+			deleteInstance(m_parms[i]);
+			m_parms[i] = nullptr;
+		}
+		m_ra3Name = ra3Name ? ra3Name : "";
+		m_ra3Enabled = TRUE;
+		m_ra3Inverted = inverted;
+		m_numParms = (numParms > MAX_PARMS) ? MAX_PARMS : (numParms < 0 ? 0 : numParms);
+		for (Int i = 0; i < m_numParms; ++i)
+			m_parms[i] = parms[i];
+	}
 
 public:
 	void setNextCondition(Condition *pScr) {m_nextAndCondition = pScr;}

@@ -75,6 +75,12 @@ bool thrownOld()
 	const bool old = GGC_LOGIC_ENV("GGC_RA3_THROWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_THROWN_OLD")[0] == '1';
 	return old;
 }
+
+Bool ra3BezierTargetOffsetOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BEZIER_TARGET_OFFSET_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -94,6 +100,8 @@ void RA3SelfProjectileUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "FlightPathAdjustDistPerSecond", INI::parseVelocityReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_adjustPerFrame) },
 		{ "RA3FlightPathAdjustRaw", INI::parseReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3AdjustRaw) },	// (E258 12-14, SELF_ADJUST)
 		{ "RA3OrientToFlightPath", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3OrientToPath) },	// (E258, under SHOCK_ARC)
+		{ "RA3TargetVectorOffset", INI::parseReal, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3TargetVectorOffset) },
+		{ "RA3TargetOffsetAlongVec", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_ra3TargetOffsetAlongVec) },
 		{ "NoDetonate", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_noDetonate) },
 		{ "DetonateCallsKill", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_detonateCallsKill) },
 		{ "OnlyOnCollision", INI::parseBool, nullptr, offsetof(RA3SelfProjectileUpdateModuleData, m_onlyOnCollision) },
@@ -112,6 +120,7 @@ RA3SelfProjectileUpdate::RA3SelfProjectileUpdate( Thing *thing, const ModuleData
 	m_from.zero();
 	m_to.zero();
 	m_ra3Step.zero();	// (rules 4, E258 12-14, under SHOCK_ARC)
+	m_ra3TargetVecLocal.zero();
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -225,6 +234,31 @@ Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object 
 	m_target = target ? target->getID() : INVALID_ID;
 	m_from = *obj->getPosition();
 	m_to = target ? *target->getPosition() : pos;
+	m_ra3HasTargetVecOffset = FALSE;
+	m_ra3TargetVecLocal.zero();
+	// OpenCNC (rules 4, Phase 1B-2: BezierProjectileBehavior TARGET_OFFSET_ALONG_TARGET_VECTOR 0x7D83F0, E1/E2)
+	if (target && ra3BezierTargetOffsetOn() && d->m_ra3TargetOffsetAlongVec && d->m_ra3TargetVectorOffset != 0.0f)
+	{
+		const Coord3D *tp = target->getPosition();
+		const Real vx = m_from.x - tp->x, vy = m_from.y - tp->y, vz = m_from.z - tp->z;
+		const Real vlenSq = vx * vx + vy * vy + vz * vz;
+		Coord3D worldAim = m_from;
+		if (vlenSq > 0.0001f)
+		{
+			const Real inv = 1.0f / sqrtf(vlenSq);
+			worldAim.x = tp->x + vx * inv * d->m_ra3TargetVectorOffset;
+			worldAim.y = tp->y + vy * inv * d->m_ra3TargetVectorOffset;
+			worldAim.z = tp->z + vz * inv * d->m_ra3TargetVectorOffset;
+		}
+		m_to = worldAim;
+		const Real ang = target->getOrientation();
+		const Real c = Cos(ang), sn = Sin(ang);
+		const Real ldx = worldAim.x - tp->x, ldy = worldAim.y - tp->y;
+		m_ra3TargetVecLocal.x = ldx * c + ldy * sn;
+		m_ra3TargetVecLocal.y = -ldx * sn + ldy * c;
+		m_ra3TargetVecLocal.z = worldAim.z - tp->z;
+		m_ra3HasTargetVecOffset = TRUE;
+	}
 	if (target && weapon->isRA3ProjectileSelfUsesPathfinder() && Pathfinder::ra3Rules4Game() &&
 		!target->isKindOf(KINDOF_INFANTRY) && !target->isAirborneTarget() && TheAI && TheAI->pathfinder() && obj->getAI())
 	{
@@ -237,6 +271,35 @@ Bool RA3SelfProjectileUpdate::launch(const WeaponTemplate *weapon, const Object 
 	m_firstHeight = d->m_firstHeightMax > d->m_firstHeight ? GameLogicRandomValueReal(d->m_firstHeight, d->m_firstHeightMax) : d->m_firstHeight;
 	m_secondHeight = d->m_secondHeightMax > d->m_secondHeight ? GameLogicRandomValueReal(d->m_secondHeight, d->m_secondHeightMax) : d->m_secondHeight;
 	m_done = 0;
+	if (m_ra3HasTargetVecOffset)
+	{
+		// OpenCNC (rules 4, Phase 1B-2: 0x77B6C0 lines 678 & 687 advance the first flight step on launch frame F, E1/E2)
+		Coord3D lp[4];
+		controlPoints(lp);
+		Real length = 0.0f;
+		Coord3D last = lp[0];
+		for (int i = 1; i <= 16; ++i)
+		{
+			const Real t = i / 16.0f, u = 1.0f - t;
+			Coord3D q;
+			q.x = u * u * u * lp[0].x + 3.0f * u * u * t * lp[1].x + 3.0f * u * t * t * lp[2].x + t * t * t * lp[3].x;
+			q.y = u * u * u * lp[0].y + 3.0f * u * u * t * lp[1].y + 3.0f * u * t * t * lp[2].y + t * t * t * lp[3].y;
+			q.z = u * u * u * lp[0].z + 3.0f * u * u * t * lp[1].z + 3.0f * u * t * t * lp[2].z + t * t * t * lp[3].z;
+			length += sqrtf((q.x - last.x) * (q.x - last.x) + (q.y - last.y) * (q.y - last.y) + (q.z - last.z) * (q.z - last.z));
+			last = q;
+		}
+		const Real speed = m_weapon && m_weapon->getWeaponSpeed() > 0.0f ? m_weapon->getWeaponSpeed() : 10.0f;
+		if (length > 0.001f)
+		{
+			Int nPts = (Int)ceilf(length / speed);
+			if (nPts < 2)
+				nPts = 2;
+			else if (nPts > 42)
+				nPts = 42;
+			if (nPts > 2)
+				m_done = 1.0f / (Real)(nPts - 1);
+		}
+	}
 	m_ra3Split = FALSE;	// (rules 4, E248 12-13, BITE_SPLIT: ra3FireHalf marks it)
 	m_ra3Step.zero();	// (rules 4, E258 12-14, under SHOCK_ARC: no step yet)
 	m_state = STATE_FLYING;
@@ -279,7 +342,7 @@ void RA3SelfProjectileUpdate::controlPoints(Coord3D p[4]) const
 //-------------------------------------------------------------------------------------------------
 /** Down where it came: on the ground (or the sea), its landing weapon and effect; then stuck a while */
 //-------------------------------------------------------------------------------------------------
-void RA3SelfProjectileUpdate::land()
+void RA3SelfProjectileUpdate::land(Bool releaseNow)
 {
 	const RA3SelfProjectileUpdateModuleData *d = getRA3SelfProjectileUpdateModuleData();
 	Object *obj = getObject();
@@ -293,6 +356,8 @@ void RA3SelfProjectileUpdate::land()
 		FXList::doFXPos(d->m_groundHitFX, &pos);
 	if (logFlight())
 		fprintf(stderr, "[ra3ability] frame %u %s lands at %.1f %.1f\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), pos.x, pos.y);
+	if (!releaseNow)
+		return;
 	if (d->m_finalStuckTime > 0)
 	{
 		m_state = STATE_STUCK;
@@ -400,7 +465,10 @@ UpdateSleepTime RA3SelfProjectileUpdate::update()
 	const Real ra3Cap = ra3SelfAdjustOn(d) ? d->m_ra3AdjustRaw : d->m_adjustPerFrame;
 	if (target && !target->isEffectivelyDead() && ra3Cap > 0.0f)
 	{
-		const Real dx = target->getPosition()->x - m_to.x, dy = target->getPosition()->y - m_to.y;
+		Coord3D goalPos = *target->getPosition();
+		if (m_ra3HasTargetVecOffset && ra3BezierTargetOffsetOn())
+			ra3ContactLocalToWorld(target, m_ra3TargetVecLocal, goalPos);
+		const Real dx = goalPos.x - m_to.x, dy = goalPos.y - m_to.y;
 		const Real moved = sqrtf(dx * dx + dy * dy);
 		if (moved > 0.01f)
 		{
@@ -429,7 +497,21 @@ UpdateSleepTime RA3SelfProjectileUpdate::update()
 		last = q;
 	}
 	const Real speed = m_weapon && m_weapon->getWeaponSpeed() > 0.0f ? m_weapon->getWeaponSpeed() : 10.0f;
-	m_done = length > 0.001f ? m_done + speed / length : 1.0f;
+	if (m_ra3HasTargetVecOffset && ra3BezierTargetOffsetOn() && length > 0.001f)
+	{
+		Int nPts = (Int)ceilf(length / speed);
+		if (nPts < 2)
+			nPts = 2;
+		else if (nPts > 42)
+			nPts = 42;
+		m_done += 1.0f / (Real)(nPts - 1);
+		if (m_done > 0.9999f)
+			m_done = 1.0f;
+	}
+	else
+	{
+		m_done = length > 0.001f ? m_done + speed / length : 1.0f;
+	}
 	if (m_done > 1.0f)
 		m_done = 1.0f;
 	const Real t = m_done, u = 1 - t;
@@ -446,22 +528,37 @@ UpdateSleepTime RA3SelfProjectileUpdate::update()
 	if (fx * fx + fy * fy > 0.0001f)
 		obj->setOrientation(DETMATH_atan2f(fy, fx));
 	obj->setPosition(&pos);
-	// running into its target
+	// running into its target (Phase 1B-2: 0x7D0C10 tests path point 3D distance against victim bounding sphere, not shooter+victim 2D circles)
 	if (target && !target->isEffectivelyDead() && !d->m_noDetonate)
 	{
-		const Real dx = target->getPosition()->x - pos.x, dy = target->getPosition()->y - pos.y;
-		const Real reach = circle2D(obj) + circle2D(target);
-		if (dx * dx + dy * dy <= reach * reach)
+		if (m_ra3HasTargetVecOffset && ra3BezierTargetOffsetOn())
 		{
-			detonate();
-			return UPDATE_SLEEP_FOREVER;
+			const Real dx = target->getPosition()->x - pos.x;
+			const Real dy = target->getPosition()->y - pos.y;
+			const Real dz = target->getPosition()->z - pos.z;
+			const Real reach = target->getGeometryInfo().getBoundingSphereRadius();
+			if (dx * dx + dy * dy + dz * dz <= reach * reach)
+			{
+				detonate();
+				return UPDATE_SLEEP_FOREVER;
+			}
+		}
+		else
+		{
+			const Real dx = target->getPosition()->x - pos.x, dy = target->getPosition()->y - pos.y;
+			const Real reach = circle2D(obj) + circle2D(target);
+			if (dx * dx + dy * dy <= reach * reach)
+			{
+				detonate();
+				return UPDATE_SLEEP_FOREVER;
+			}
 		}
 	}
 	if (m_done < 1.0f)
 		return UPDATE_SLEEP_NONE;
-	// at the end: down, and off if it goes off there
+	// at the end: down, and off if it goes off there (keep m_target/m_ra3Split alive until detonate() fires per 0x7B0420)
 	const Bool goesOff = !d->m_noDetonate && !d->m_onlyOnCollision;
-	land();
+	land(!goesOff || !ra3BezierTargetOffsetOn());
 	if (goesOff)
 	{
 		detonate();
@@ -495,7 +592,8 @@ void RA3SelfProjectileUpdate::crc( Xfer *xfer )
 void RA3SelfProjectileUpdate::xfer( Xfer *xfer )
 {
 	// (E248, BITE_SPLIT) version 2 saved in a rules-4 game only, read back from any; the HEAD's 1 saved elsewhere
-	XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 2 : 1);
+	// Version 3: m_ra3HasTargetVecOffset + m_ra3TargetVecLocal when GGC_RA3_BEZIER_TARGET_OFFSET_OLD is unset in rules 4
+	XferVersion currentVersion = (XferVersion)(xfer->getXferMode() == XFER_LOAD ? 3 : ra3BezierTargetOffsetOn() ? 3 : Pathfinder::ra3Rules4Game() ? 2 : 1);
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -513,6 +611,11 @@ void RA3SelfProjectileUpdate::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt( &m_stuckUntil );
 	if (version >= 2)
 		xfer->xferBool( &m_ra3Split );	// (E248, BITE_SPLIT)
+	if (version >= 3)
+	{
+		xfer->xferBool( &m_ra3HasTargetVecOffset );
+		xfer->xferCoord3D( &m_ra3TargetVecLocal );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

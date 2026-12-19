@@ -56,6 +56,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/OpenCNCRules.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
@@ -500,6 +501,7 @@ void GameLogic::reset()
 	TheTerrainLogic->reset();
 	TheAI->reset();
 	TheScriptEngine->reset();
+	RA3GlobalSettings1C::clearObjectRegistry();
 
 	m_CRC = 0;
 	for(Int i = 0; i < MAX_SLOTS; ++i)
@@ -585,6 +587,8 @@ static Object * placeObjectAtPosition(Int slotNum, AsciiString objectTemplateNam
 		slotNum, pTemplate->getDisplayName().str()));
 	if (obj)
 	{
+		if (Object::ra3PurchasePriceOn())
+			obj->setRA3PurchasePrice((Real)obj->getTemplate()->calcCostToBuild(pPlayer));
 		obj->setOrientation(obj->getTemplate()->getPlacementViewAngle());
 		obj->setPosition( &pos );
 
@@ -2117,6 +2121,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		Object *obj = TheThingFactory->newObject( thingTemplate, team ); //, OBJECT_STATUS_LOADING_FROM_MAP );
 		if( obj )
 		{
+			if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
+				obj->setRA3PurchasePrice((Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
 			Coord3D pos = *pMapObj->getLocation();
 			pos.z += TheTerrainLogic->getGroundHeight( pos.x, pos.y );
 
@@ -2352,6 +2358,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			Object *obj = TheThingFactory->newObject( thingTemplate, team ); //, OBJECT_STATUS_LOADING_FROM_MAP );
 			if( obj )
 			{
+				if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
+					obj->setRA3PurchasePrice((Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
 				if(pMapObj->getFlag(FLAG_DRAWS_IN_MIRROR) || obj->isKindOf(KINDOF_CAN_CAST_REFLECTIONS))
 				{
 					Drawable* draw = obj->getDrawable();
@@ -2512,6 +2520,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			}
 		}
 	}
+	RA3GlobalSettings1C::applyMatchSettings();
 	// update the loadscreen
 	updateLoadProgress(LOAD_PROGRESS_POST_INITIAL_NETWORK_BUILDINGS);
 

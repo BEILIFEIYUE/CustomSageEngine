@@ -4861,6 +4861,22 @@ Bool Pathfinder::ra3QuickReach( const char *site, const Object *obj, const Locom
 	return clientSafeQuickDoesPathExist( set, a, b );
 }
 
+Bool Pathfinder::ra3QuickReachInteraction( const Object *obj, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3SurfaceMask,
+	const Coord3D *a, const Coord3D *b, ObjectID ignore ) const
+{
+	if (obj == nullptr || a == nullptr || b == nullptr || m_ra3Cells.empty() || !m_ra3ZoneBuilt)
+		return FALSE;
+	static const Int immobile = RA3WeaponStatuses::statusIndex( "IMMOBILE" );
+	static const Int allowRotate = RA3WeaponStatuses::statusIndex( "IMMOBILE_ALLOW_ROTATE" );
+	if ((immobile >= 0 && RA3WeaponStatuses::isOn( obj, immobile )) || (allowRotate >= 0 && RA3WeaponStatuses::isOn( obj, allowRotate )))
+		return FALSE;
+	const Int cls = ra3ZoneClassMask( ra3SurfaceMask );
+	if (cls == -1)
+		return FALSE;
+	const Bool human = obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN;
+	return ra3FindChainReached( ra3PointFindChainCore( *a, *b, ignore, nullptr, surfaces, ra3SurfaceMask, cls, human ), obj );
+}
+
 //-------------------------------------------------------------------------------------------------
 // OpenCNC (GZ5 step 1, the coordinator 11-16) gzreads, reads only: each read of Generals' zones (PathfindZoneManager's
 // isPassable, clipIsPassable, getBlockZone, getEffectiveTerrainZone, getEffectiveZone: ggcGZRead) counted for the outermost user

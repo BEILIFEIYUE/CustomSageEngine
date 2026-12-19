@@ -77,9 +77,11 @@ void ReplaceObjectUpgrade::upgradeImplementation()
 	Int oldObjectSquadNumber;
 	Matrix3D myMatrix;
 	Team* myTeam;
+	Real oldPurchasePrice = 0.0f;
 
 	{
 		Object* me = getObject();
+		oldPurchasePrice = me->getRA3PurchasePrice();
 
 		myMatrix = *me->getTransformMatrix();
 		myTeam = me->getTeam();// Team implies player.  It is a subset.
@@ -101,6 +103,8 @@ void ReplaceObjectUpgrade::upgradeImplementation()
 	}
 
 	Object *replacementObject = TheThingFactory->newObject(replacementTemplate, myTeam);
+	if (Object::ra3PurchasePriceOn())
+		replacementObject->setRA3PurchasePrice(oldPurchasePrice);
 	replacementObject->setTransformMatrix(&myMatrix);
 	TheAI->pathfinder()->addObjectToPathfindMap( replacementObject );
 

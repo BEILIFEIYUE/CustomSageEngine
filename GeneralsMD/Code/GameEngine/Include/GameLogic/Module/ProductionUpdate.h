@@ -150,6 +150,7 @@ public:
 	UnsignedInt										m_ra3DoorClosingTimeR4;
 	Bool													m_ra3DoorTimesR4;							///< any of the three given
 	Bool													m_ra3GiveNoXP;								///< OpenCNC (rules 4, E151 12-05, XP-2): GiveNoXP (the import's RA3GiveNoXP)
+	UnsignedInt										m_ra3NewObjectFadeInFrames;		///< OpenCNC (rules 4, Phase 1B-1 SPAWN_PRODUCE_FADE: 0x7BA770, E1 + E2)
 
 	ProductionUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

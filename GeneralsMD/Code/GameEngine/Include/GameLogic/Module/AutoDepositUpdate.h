@@ -77,6 +77,18 @@ public:
 	Int m_initialCaptureBonus;
 	Bool m_isActualMoney;
 	std::list<upgradePair> m_upgradeBoost;
+	/// OpenCNC (rules 4, Phase 1B-1 AUTODEPOSIT_PARITY: 0x798390, E1 + E2)
+	UnsignedInt m_ra3DepositFrameR4;
+	Bool m_ra3HasDepositFrameR4;
+	Bool m_ra3GiveNoXP;
+	Bool m_ra3OnlyWhenGarrisoned;
+	Bool m_ra3ActiveWhenRepairing;
+
+	static void parseRA3DepositTimingR4( INI *ini, void *instance, void *store, const void *userData )
+	{
+		INI::parseDurationUnsignedInt( ini, instance, store, userData );
+		static_cast<AutoDepositUpdateModuleData *>( instance )->m_ra3HasDepositFrameR4 = TRUE;
+	}
 
 	AutoDepositUpdateModuleData()
 	{
@@ -85,6 +97,11 @@ public:
 		m_initialCaptureBonus = 0;
 		m_isActualMoney = TRUE;
 		m_upgradeBoost.clear();
+		m_ra3DepositFrameR4 = 0;
+		m_ra3HasDepositFrameR4 = FALSE;
+		m_ra3GiveNoXP = FALSE;
+		m_ra3OnlyWhenGarrisoned = FALSE;
+		m_ra3ActiveWhenRepairing = FALSE;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -93,9 +110,13 @@ public:
 		static const FieldParse dataFieldParse[] =
 		{
 			{ "DepositTiming",					INI::parseDurationUnsignedInt,		nullptr, offsetof( AutoDepositUpdateModuleData, m_depositFrame ) },
+			{ "RA3DepositTimingR4",				parseRA3DepositTimingR4,			nullptr, offsetof( AutoDepositUpdateModuleData, m_ra3DepositFrameR4 ) },
 			{ "DepositAmount",					INI::parseInt,		nullptr, offsetof( AutoDepositUpdateModuleData, m_depositAmount ) },
 			{ "InitialCaptureBonus",		INI::parseInt,		nullptr, offsetof( AutoDepositUpdateModuleData, m_initialCaptureBonus ) },
 			{ "ActualMoney",						INI::parseBool,		nullptr, offsetof( AutoDepositUpdateModuleData, m_isActualMoney ) },
+			{ "RA3GiveNoXP",						INI::parseBool,		nullptr, offsetof( AutoDepositUpdateModuleData, m_ra3GiveNoXP ) },
+			{ "RA3OnlyWhenGarrisoned",			INI::parseBool,		nullptr, offsetof( AutoDepositUpdateModuleData, m_ra3OnlyWhenGarrisoned ) },
+			{ "RA3ActiveWhenRepairing",			INI::parseBool,		nullptr, offsetof( AutoDepositUpdateModuleData, m_ra3ActiveWhenRepairing ) },
 			{ "UpgradedBoost",					parseUpgradePair,		nullptr, offsetof( AutoDepositUpdateModuleData, m_upgradeBoost ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};

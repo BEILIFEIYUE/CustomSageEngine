@@ -55,6 +55,10 @@
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: Pathfinder::ra3Rules4Game, the save's version)
 #include "Common/GlobalData.h"	// (E234: m_ra3Only, the save's version read back)
 #include "Common/LogicSwitch.h"	// (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: GGC_LOGIC_ENV)
+#include "Common/RA3GlobalSettings1C.h"	// OpenCNC (rules 4, Phase 1C: ResourceSettings SharedMoneyTransactionCategories, 0x841590)
+
+#include <cmath>
+#include <vector>
 
 // ------------------------------------------------------------------------------------------------
 UnsignedInt Money::withdraw(UnsignedInt amountToWithdraw, Bool playSound)
@@ -109,6 +113,55 @@ void Money::deposit(UnsignedInt amountToDeposit, Bool playSound, Bool trackIncom
 			player->getAcademyStats()->recordIncome();
 		}
 	}
+}
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings SharedMoneyTransactionCategories, 0x8493A0 / 0x841590, E1 + E2)
+	* When ResourceSettings sharing is active on the receiving player and `category` is in SharedMoneyTransactionCategories
+	* (HARVESTER = 2, AUTO_DEPOSIT = 4), collects allied players who also have ShareResources enabled. For N > 0 sharing allies:
+	*   allyShare = floor(amount / (N + 1)), ownShare = fmod(amount, N + 1) + allyShare. */
+// ------------------------------------------------------------------------------------------------
+void Money::depositRA3Category(UnsignedInt amountToDeposit, Int category, Bool playSound, Bool trackIncome)
+{
+	if (!RA3GlobalSettings1C::globalSettings1COn() || !ThePlayerList)
+	{
+		deposit(amountToDeposit, playSound, trackIncome);
+		return;
+	}
+	amountToDeposit = ra3CheatScaled(amountToDeposit);
+	if (amountToDeposit == 0)
+		return;
+	const RA3NoCheatScope noCheat;
+	Player *self = ThePlayerList->getNthPlayer(m_playerIndex);
+	if (self && self->isRA3ShareResources() && RA3GlobalSettings1C::isSharedMoneyCategory(category))
+	{
+		std::vector<Player *> allies;
+		const Int count = ThePlayerList->getPlayerCount();
+		for (Int i = 0; i < count; ++i)
+		{
+			Player *other = ThePlayerList->getNthPlayer(i);
+			if (!other || other == self || !other->isRA3ShareResources() || !other->getMoney())
+				continue;
+			if (self->getRelationship(other->getDefaultTeam()) == ALLIES)
+				allies.push_back(other);
+		}
+		if (!allies.empty())
+		{
+			const double denom = (double)(allies.size() + 1u);
+			const double allyShareF = std::floor((double)amountToDeposit / denom);
+			const UnsignedInt ownAmount = (UnsignedInt)(std::fmod((double)amountToDeposit, denom) + allyShareF);
+			const UnsignedInt allyAmount = (UnsignedInt)allyShareF;
+			if (ownAmount > 0)
+				deposit(ownAmount, playSound, trackIncome);
+			if (allyAmount > 0)
+			{
+				for (Player *ally : allies)
+					ally->getMoney()->deposit(allyAmount, playSound, trackIncome);
+			}
+			return;
+		}
+	}
+	deposit(amountToDeposit, playSound, trackIncome);
 }
 
 // ------------------------------------------------------------------------------------------------

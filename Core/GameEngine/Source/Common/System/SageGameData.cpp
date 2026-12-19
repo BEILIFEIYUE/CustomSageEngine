@@ -769,6 +769,18 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			{"CantRepair", "CantToggleRepair"},
 			// (2026-10-29) a power's aim (its button's ValidTargetCursor, AdditionalValidTargetCursor)
 			{"RA3ChronoSwapSelect", "ChronoSwapSelect"}, {"RA3ChronoSwapTeleport", "ChronoSwapTeleport"},
+			// (Phase 3 Tactical UI & Cursors) remaining retail MouseCursors.xml cursors
+			{"RA3ClearGarrison", "ClearGarrison"}, {"RA3CallAirstrike", "CallAirstrike"},
+			{"RA3GetCrate", "GetCrate"}, {"RA3MineOre", "MineOre"},
+			{"RA3ForceMoveTo", "ForceMoveTo"}, {"RA3ForceAttackMoveTo", "ForceAttackMoveTo"},
+			{"RA3ReverseMoveTo", "ReverseMoveTo"}, {"RA3ChargeDefenses", "ChargeDefenses"},
+			{"RA3TelestratorDraw", "TelestratorDraw"}, {"RA3PingRadar", "PingRadar"},
+			{"RA3EnterText", "EnterText"}, {"RA3PlaceMpBeaconAttached", "PlaceMpBeaconAttached"},
+			{"RA3PlaceAssaultBeacon", "PlaceAssaultBeacon"}, {"RA3PlaceAssaultBeaconAttached", "PlaceAssaultBeaconAttached"},
+			{"RA3PlaceHoldBeacon", "PlaceHoldBeacon"}, {"RA3PlaceHoldBeaconAttached", "PlaceHoldBeaconAttached"},
+			{"RA3InfiltrateVisionStructure", "Infiltrate_VisionStructure"}, {"RA3InfiltrateEnergy", "Infiltrate_Energy"},
+			{"RA3InfiltrateStealMoney", "Infiltrate_StealMoney"}, {"RA3InfiltrateVisionUnits", "Infiltrate_VisionUnits"},
+			{"RA3InfiltrateResetTimer", "Infiltrate_ResetTimer"},
 		};
 		auto file = [&db](const char *ra3, unsigned &directions) {
 			directions = 1;

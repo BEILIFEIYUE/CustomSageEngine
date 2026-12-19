@@ -116,6 +116,7 @@ public:
 	Int m_ra3MaxActiveRank = 0;           ///< MaxActiveRank, 0: none (GGC_RA3_AURA_COND_OLD)
 	UnsignedInt m_ra3AntiCategory = 0;    ///< AntiCategory, bit c: category c (GGC_RA3_AURA_COND_OLD)
 	Real m_ra3RefreshSeconds = -1.0f;     ///< RefreshDelay in seconds as the data holds it, -1: not given (GGC_RA3_AURA_STAGGER_OLD)
+	Bool m_ra3ShowDebugCircle = FALSE;    ///< ShowDebugCircle
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

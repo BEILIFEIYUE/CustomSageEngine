@@ -670,10 +670,16 @@ function helpbox.commandSpec(button, category, hotKeySlot)   -- (E225 12-11: hot
            description = str(button.description), hotKey = hotKeySlot and helpbox.hotKeyText(hotKeySlot) or nil }
 end
 
--- OpenCNC (E225 12-11, UI-1: Q7 / Q16) a hot key as the box shows it: TOOLTIP:HotKeyNameFormat ("(%s)") with the player's key of the
--- slot (game.hotKeys; its modifiers "Ctrl+", "Alt+", "Shift+": STAND-IN, E0); nil when the slot has none
+-- OpenCNC (E225 12-11, UI-1: Q7 / Q16; Phase 3, 0xB9A930 / 0x876D50) a hot key as the box shows it: TOOLTIP:HotKeyNameFormat ("(%s)")
+-- formatted via HOTKEY:Separator and HOTKEY:KEY_* (game.hotKeyDisplay when GGC_RA3_TACTICAL_UI_DATA_OLD unset); nil when unassigned
 function helpbox.hotKeyText(slot)
-  if not slot or not game.hotKeys then
+  if not slot then
+    return nil
+  end
+  if game.hotKeyDisplay and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_UI_DATA_OLD")) then
+    return game.hotKeyDisplay(slot)
+  end
+  if not game.hotKeys then
     return nil
   end
   for _, b in ipairs(game.hotKeys()) do

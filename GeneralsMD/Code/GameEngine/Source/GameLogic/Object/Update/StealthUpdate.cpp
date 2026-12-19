@@ -61,6 +61,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E88 11-29, R41C-7) GGC_LOGIC_ENV
+#include "Common/RA3GlobalSettings1C.h"	// OpenCNC (rules 4, Phase 1C: CamouflageDetectorObjectFilter, 0x4DF5F0)
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E88 11-29, R41C-7) Pathfinder::ra3Rules4Game
 #include "Common/SageAssetStream.h"	// OpenCNC (rules 4, E153 12-05, LUA-1) Sage::instanceHash
 #include "GameClient/RA3ObjectScripts.h"	// (rules 4, E153 12-05, LUA-1) the scripts' onDisguiseAs
@@ -91,6 +92,7 @@ StealthUpdateModuleData::StealthUpdateModuleData()
     m_ra3ReinvisibilityDelay = -1.0f;
     m_ra3DisguiseInstant = FALSE;	// OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT)
 	m_ra3FieldFireStatus = FALSE;	// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS)
+	m_ra3Camouflage = FALSE;	// OpenCNC (rules 4, Phase 1C: InvisibilityType CAMOUFLAGE)
 }
 
 
@@ -131,6 +133,8 @@ void StealthUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
     { "RA3DisguiseInstant",           INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3DisguiseInstant ) },
 	// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: R49A-5) the Mirage field's (the importer's): the default ForbiddenConditions, the weapons' states
 	{ "RA3FieldFireStatus",           INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3FieldFireStatus ) },
+	// OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: InvisibilityManagerSettings CamouflageDetectorObjectFilter, 0x4DF5F0)
+	{ "RA3Camouflage",                INI::parseBool,                 nullptr, offsetof( StealthUpdateModuleData, m_ra3Camouflage ) },
 
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -942,6 +946,27 @@ UpdateSleepTime StealthUpdate::update()
 		self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ) );
 
 		hintDetectableWhileUnstealthed();
+	}
+
+	// OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: InvisibilityManagerSettings CamouflageDetectorObjectFilter, 0x4DF5F0, E1 + E2)
+	const StealthUpdateModuleData *camoData = getStealthUpdateModuleData();
+	if (camoData->m_ra3Camouflage && RA3GlobalSettings1C::globalSettings1COn() &&
+	    self->getStatusBits().test(OBJECT_STATUS_STEALTHED) && m_detectionExpiresFrame <= now && ThePartitionManager)
+	{
+		const Real revealDist = camoData->m_revealDistanceFromTarget > 0.0f ? camoData->m_revealDistanceFromTarget : self->getVisionRange();
+		if (revealDist > 0.0f)
+		{
+			SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(self, revealDist, FROM_CENTER_2D, nullptr);
+			MemoryPoolObjectHolder hold(iter);
+			for (Object *other = iter->first(); other; other = iter->next())
+			{
+				if (RA3GlobalSettings1C::matchesCamouflageDetector(other, self))
+				{
+					markAsDetected();
+					break;
+				}
+			}
+		}
 	}
 
 	Bool detectedStatusChangedThisFrame = FALSE;

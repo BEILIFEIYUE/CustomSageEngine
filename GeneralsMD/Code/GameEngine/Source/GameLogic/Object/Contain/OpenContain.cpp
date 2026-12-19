@@ -968,6 +968,9 @@ void OpenContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *n
 
 	// last-minute change: don't allow units from multiple (different) players to occupy the same
 	// unit. so eject everyone else if they aren't controlled by the same player. (srj)
+	// OpenCNC (rules 4, Phase 1B-2: retail 0x751350 OpenContain_evictOther only evicts KINDOF_STEALTH_GARRISON occupants, E1)
+	const char *contestOld = GGC_LOGIC_ENV("GGC_RA3_CONTEST_GARRISON_OLD");
+	const Bool ra3StealthEvictOnly = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(contestOld && contestOld[0] == '1');
 	for( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
 	{
 		// save the rider...
@@ -978,7 +981,8 @@ void OpenContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *n
 		++it;
 
 		// call it
-		if( rider->getControllingPlayer() != other->getControllingPlayer() )
+		if( rider->getControllingPlayer() != other->getControllingPlayer() &&
+			(!ra3StealthEvictOnly || rider->isKindOf( KINDOF_STEALTH_GARRISON )) )
 		{
 			if( rider->getAI() )
 			{

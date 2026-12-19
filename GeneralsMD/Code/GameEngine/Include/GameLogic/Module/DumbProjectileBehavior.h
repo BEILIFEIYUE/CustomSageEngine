@@ -101,6 +101,9 @@ public:
 	/// OpenCNC (rules 4, E247 12-13, BEZIER_ADJUST) RA3FlightPathAdjustRaw: the data's FlightPathAdjustDistPerSecond as it is, a frame's cap
 	/// of the end's follow (7D8670 / 7D89F9, E2); -1: none (not a Red Alert 3 BezierProjectile)
 	Real m_ra3FlightPathAdjustRaw = -1.0f;
+	Real m_ra3TargetVectorOffset = 0.0f;	///< TargetVectorOffset (0x7D83F0 / 0x7D8670)
+	Bool m_ra3TargetOffsetAlongVec = FALSE;	///< Flags TARGET_OFFSET_ALONG_TARGET_VECTOR
+	AsciiString m_ra3ProjectilePath;		///< OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ProjectilePath 0x735180, E1 + E2)
 	Bool m_pingPongSidewaysDrift;	///< shots bend to alternate sides
 
 
@@ -224,6 +227,8 @@ private:
 	Coord3D								m_ra3LineStep;							///< its step
 	Coord3D								m_ra3LineGoal;							///< its target point
 	Bool m_ra3LineFlying = FALSE;	///< OpenCNC (rules 4, E211 12-08, 9-1) it flies its line (ra3LineFly), not the curve (saved, version 11)
+	Bool m_ra3HasTargetVecOffset = FALSE;	///< TargetVectorOffset local offset active (saved, version 12)
+	Coord3D m_ra3TargetVecLocal;	///< TargetVectorOffset in victim's local frame (saved, version 12)
 	WeaponBonusConditionFlags		m_extraBonusFlags;
 
   Bool                  m_hasDetonated;           ///<

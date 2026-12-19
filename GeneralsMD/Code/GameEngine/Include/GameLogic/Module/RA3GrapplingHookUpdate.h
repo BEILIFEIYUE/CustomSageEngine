@@ -35,6 +35,7 @@
 #pragma once
 
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
@@ -49,6 +50,10 @@ public:
 	const WeaponTemplate *m_continuousFire = nullptr;
 	UnsignedInt m_continuousDelay = 15;         ///< frames
 	std::vector<AsciiString> m_requiredStatus;  ///< Red Alert 3's (RA3WeaponStatuses)
+	WeaponObjectFilter m_keepAliveFilter;       ///< KeepAliveObjectFilter (0x76F7F0)
+	Real m_minBounceDelay = 0.0f;               ///< MinBounceDelay, seconds (0-CRC visual bounce)
+	Real m_maxBounceDelay = 0.0f;               ///< MaxBounceDelay, seconds (0-CRC visual bounce)
+	Real m_bouncePercentage = 0.0f;             ///< BouncePercentage, fraction (0-CRC visual bounce)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -80,4 +85,5 @@ private:
 	ObjectID m_victim;
 	Bool m_arrived;             ///< pulled in: the crush fired
 	UnsignedInt m_nextGrind;
+	UnsignedInt m_nextVisualBounce = 0; ///< 0-CRC client visual bounce timer (not in crc/xfer)
 };

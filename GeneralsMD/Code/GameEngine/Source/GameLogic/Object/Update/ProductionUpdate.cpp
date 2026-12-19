@@ -117,6 +117,7 @@ ProductionUpdateModuleData::ProductionUpdateModuleData()
 	m_ra3DoorClosingTimeR4 = 0;
 	m_ra3DoorTimesR4 = FALSE;
 	m_ra3GiveNoXP = FALSE;	// (rules 4, E151 12-05, XP-2)
+	m_ra3NewObjectFadeInFrames = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -175,6 +176,7 @@ void ProductionUpdateModuleData::parseAppendQuantityModifier( INI* ini, void *in
 		{ "DoorWaitOpenTimeR4", parseRA3DoorTimeR4, nullptr, offsetof( ProductionUpdateModuleData, m_ra3DoorWaitOpenTimeR4 ) },
 		{ "DoorCloseTimeR4", parseRA3DoorTimeR4, nullptr, offsetof( ProductionUpdateModuleData, m_ra3DoorClosingTimeR4 ) },
 		{ "RA3GiveNoXP", INI::parseBool, nullptr, offsetof( ProductionUpdateModuleData, m_ra3GiveNoXP ) },	// (rules 4, E151 12-05, XP-2)
+		{ "RA3NewObjectFadeInTime", INI::parseDurationUnsignedInt, nullptr, offsetof( ProductionUpdateModuleData, m_ra3NewObjectFadeInFrames ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -239,6 +241,14 @@ static Bool ra3JustBuiltHeldOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+static Bool ra3SpawnProduceFadeOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SPAWN_PRODUCE_FADE_OLD");
+	return !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1228,6 +1238,18 @@ UpdateSleepTime ProductionUpdate::update()
 																	creationBuilding->getControllingPlayer()->getDefaultTeam() );
 
 							newObj->setProducer(creationBuilding);
+							if (Object::ra3PurchasePriceOn())
+							{
+								const Int paidPrice = production->m_ra3Cost > 0
+									? production->m_ra3Cost
+									: production->m_objectToProduce->calcCostToBuild(creationBuilding->getControllingPlayer());
+								newObj->setRA3PurchasePrice((Real)paidPrice);
+							}
+							if (ra3SpawnProduceFadeOn() && d->m_ra3NewObjectFadeInFrames > 0)
+							{
+								if (Drawable *dr = newObj->getDrawable())
+									dr->fadeIn(d->m_ra3NewObjectFadeInFrames);
+							}
 
 							// OpenCNC (rules 4, E148 12-04, GOA-1: 7BA770 7BB3B4..7BB3F9 E2; R44A-13 t35d / t44m, R45B-7 test25-g E3) a new
 							// unit with a JustBuiltTime has MC JUST_BUILT and is HELD n = trunc(JustBuiltTime x 15) frames (single precision: the ore

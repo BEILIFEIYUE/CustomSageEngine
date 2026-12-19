@@ -171,6 +171,12 @@ bool ra3AttachLog()
 	static const bool on = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
 	return on;
 }
+
+Bool ra3AttachParity1B3On()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_PARITY_1B3_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -211,6 +217,7 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3NoDieIfStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3NoDieIfStatus) },
 		{ "RA3BounceFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceFrames) },
 		{ "RA3BounceAmount", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceAmount) },
+		{ "RA3SourceId", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3SourceId) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -243,6 +250,28 @@ RA3AttachUpdate *RA3AttachUpdate::of(const Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("RA3AttachUpdate");
 	return obj ? static_cast<RA3AttachUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3AttachUpdate *RA3AttachUpdate::ofId(const Object *obj, const AsciiString &sourceId)
+{
+	if (!obj)
+		return nullptr;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREON_VICTIM_OBJ_OLD");
+	if (sourceId.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1'))
+	{
+		static const NameKeyType key = NAMEKEY("RA3AttachUpdate");
+		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+		{
+			if ((*m)->getModuleNameKey() == key)
+			{
+				RA3AttachUpdate *au = static_cast<RA3AttachUpdate *>(*m);
+				if (au->getRA3AttachUpdateModuleData()->m_ra3SourceId == sourceId)
+					return au;
+			}
+		}
+	}
+	return of(obj);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -325,7 +354,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 	if (!chosen)
 	{
 		ra3Select(parent);
-		ra3BounceStep();
+		ra3BounceStep(parent);
 	}
 	// (rules 4, M-36; R39B-20, E1: 73B7F0) without TELEPORT it flies onto its parent (ra3Follow), it is not put there
 	if ((d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !ra3GateOn())
@@ -371,15 +400,27 @@ void RA3AttachUpdate::detach( Object *parent )
 	}
 	if (d->m_detachFX)
 		FXList::doFXObj(d->m_detachFX, obj);
-	// (rules 4, S-B3 B3-1 / B3-3; r35 R35-05, E1: 7A9BE0 -> 71BB40 cmd 0x59, +88 = 0, source 2) through 787500 as the
-	// original's 0x59: never remembered, never dropped, its frame stamped. STAND-IN: the original sends it only with +78
-	// set and the template's 0x80000 (else the physics only); ours always idles
-	const Bool ra3Entry = AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" );
-	AIUpdateInterface::Ra3DupOrderScope ra3Scope( ra3Entry );
-	AIUpdateInterface::Ra3DupDetachScope ra3As( ra3Entry );
-	if (AIUpdateInterface *ai = obj->getAI())
-		if (!obj->isEffectivelyDead())
-			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
+	// (rules 4, S-B3 B3-1 / B3-3; r35 R35-05, E1 + E2: 7A9BE0 -> 71BB40 cmd 0x59, +88 = 0, source 2) 7A9BE0 sends aiIdle only
+	// when +78 (m_ra3ParentAirborne) is set and the template has KindOf 275 ATTACH_ATTACK (+224 & 0x80000), else resets locomotor
+	// preferred height only (Phase 1B-3: GGC_RA3_ATTACH_PARITY_1B3_OLD; =1: always idles, as before)
+	Bool doIdle = TRUE;
+	if (ra3AttachParity1B3On())
+	{
+		const Int attachAttack = ThingTemplate::ra3KindOfBit("ATTACH_ATTACK");
+		doIdle = m_ra3ParentAirborne && attachAttack >= 0 && obj->getTemplate()->hasRA3KindOfBit(attachAttack);
+		if (!doIdle)
+			ra3HeightBack();
+	}
+	m_ra3ParentAirborne = FALSE;
+	if (doIdle)
+	{
+		const Bool ra3Entry = AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" );
+		AIUpdateInterface::Ra3DupOrderScope ra3Scope( ra3Entry );
+		AIUpdateInterface::Ra3DupDetachScope ra3As( ra3Entry );
+		if (AIUpdateInterface *ai = obj->getAI())
+			if (!obj->isEffectivelyDead())
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -439,7 +480,10 @@ UpdateSleepTime RA3AttachUpdate::update()
 		}
 		if (pays && parent && d->m_moneyOnParentDeath > 0.0f && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney())
 		{
-			const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parent->getTemplate()->friend_getBuildCost());
+			const Real parentPrice = Object::ra3PurchasePriceOn()
+				? parent->getRA3PurchasePrice()
+				: (Real)parent->getTemplate()->friend_getBuildCost();
+			const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
 			if (amount > 0)
 				obj->getControllingPlayer()->getMoney()->deposit(amount);
 		}
@@ -461,6 +505,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 		return afterDetach();
 	}
 	// (multi-game 1.3.17c2) a booby trap: off when someone would get past it, or its parent has what sets it off
+	m_ra3ParentAirborne = parent->testStatus(OBJECT_STATUS_AIRBORNE_TARGET) || RA3WeaponStatuses::isOn(parent, "AIRBORNE_TARGET");
 	if (d->m_specialWeapon && (m_triggered || setOffBy(parent)))
 	{
 		goOff(parent);
@@ -949,9 +994,10 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 			return UPDATE_SLEEP(m_nextScan - now);
 		m_nextScan = now + d->m_ra3IdleScanFrames;
 		const Bool byHealth = (d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) != 0;
+		const Bool usePurchasePrice = Object::ra3PurchasePriceOn();
 		Object *best = nullptr;
 		Bool bestOwn = FALSE, bestPreferred = FALSE, bestMarked = FALSE;
-		Real bestRatio = 0, bestDist = 0;
+		Real bestRatio = 0, bestPrice = 0, bestDist = 0;
 		const Real reach = d->m_range > 0 ? d->m_range + 100.0f : 1000.0f;
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(center, reach, FROM_CENTER_2D, nullptr);
 		MemoryPoolObjectHolder hold(iter);
@@ -968,6 +1014,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 				if (hasStatus(o, st))
 					marked = TRUE;
 			const Real ratio = byHealth ? healthRatio(o) : 0.0f;
+			const Real price = usePurchasePrice ? o->getRA3PurchasePrice() : 0.0f;
 			const Real dist = distance2D(o, obj);
 			Bool better = TRUE;
 			if (best == nullptr)
@@ -976,6 +1023,10 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 				better = own;
 			else if (preferred != bestPreferred)
 				better = preferred;
+			else if (usePurchasePrice && marked != bestMarked)
+				better = !marked;
+			else if (usePurchasePrice && byHealth && price != bestPrice)
+				better = price > bestPrice;
 			else if (ratio != bestRatio)
 				better = ratio < bestRatio;
 			else if (marked != bestMarked)
@@ -991,6 +1042,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 				bestPreferred = preferred;
 				bestMarked = marked;
 				bestRatio = ratio;
+				bestPrice = price;
 				bestDist = dist;
 			}
 		}
@@ -1316,12 +1368,11 @@ UpdateSleepTime RA3AttachUpdate::ra3DieLaterStep()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 6F0860, E1) ADD_BOUNCE_TO_PARENT, once a frame (STICK_TO_PARENT's follow):
-	its timer not 0: one less; 0: BounceTimeout's frames again and one logic draw Random(0, 2 pi) (600B10) -- the terror drone's 0.5 s: a
-	draw every 8 frames, the first at its choice. STAND-IN: the draw's angle and BounceAmount for the parent's drawable (51AEB0) not used:
-	no bounce drawn. GGC_RA3_ATTACH_BOUNCE_OLD=1 (the coordinator 12-08: FLAGS2's sub-switch): no draw, the rest of FLAGS2 as new */
+/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 6F0860 -> 51AEB0, E1 + E2) ADD_BOUNCE_TO_PARENT, once a frame (STICK_TO_PARENT's follow):
+	its timer not 0: one less; 0: BounceTimeout's frames again, one logic draw Random(0, 2 pi) (600B10), and kick parent's drawable suspension
+	pitch/roll angular rate (51AEB0: Drawable::applyRA3Bounce, Phase 1B-3 GGC_RA3_ATTACH_PARITY_1B3_OLD, 0-CRC). GGC_RA3_ATTACH_BOUNCE_OLD=1: no draw */
 //-------------------------------------------------------------------------------------------------
-void RA3AttachUpdate::ra3BounceStep()
+void RA3AttachUpdate::ra3BounceStep( Object *parent )
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	if (!d->ra3Bit(RA3AttachUpdateModuleData::RA3_ADD_BOUNCE_TO_PARENT) || !(d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) ||
@@ -1338,6 +1389,9 @@ void RA3AttachUpdate::ra3BounceStep()
 	}
 	m_ra3BounceTimer = d->m_ra3BounceFrames;
 	const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
+	if (parent && ra3AttachParity1B3On())
+		if (Drawable *dr = parent->getDrawable())
+			dr->applyRA3Bounce(d->m_ra3BounceAmount, angle);
 	if (ra3AttachLog())
 		fprintf(stderr, "[ra3att2] frame %u %u %s bounce draw %.4f (next in %u)\n", now, (unsigned)getObject()->getID(),
 			getObject()->getTemplate()->getName().str(), angle, (unsigned)d->m_ra3BounceFrames + 1);
@@ -1367,7 +1421,7 @@ void RA3AttachUpdate::ra3Stick( Object *parent )
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
-	ra3BounceStep();
+	ra3BounceStep(parent);
 	ra3CopyStatus(parent);
 	const Coord3D *at = parent->getPosition(), *me = obj->getPosition();
 	const Bool moved = at->x != me->x || at->y != me->y || at->z != me->z;
@@ -1495,6 +1549,30 @@ void RA3AttachUpdate::ra3TransferOnReplace( Object *oldObj, Object *newObj )
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3OnParentTeamChanged( Object *parent, Team *newTeam )
+{
+	if (parent == nullptr || newTeam == nullptr || !ra3AttachParity1B3On())
+		return;
+	const ObjectID parentId = parent->getID();
+	const UnsignedInt newTeamId = (UnsignedInt)newTeam->getID();
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o == parent || o->isEffectivelyDead())
+			continue;
+		RA3AttachUpdate *attach = of(o);
+		if (attach == nullptr || attach->m_parent != parentId || !attach->ra3Flags2On())
+			continue;
+		attach->m_ra3ParentTeam = newTeamId;
+		if (!attach->getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_DEFECT_WHEN_PARENT_DEFECTS) || o->getTeam() == newTeam)
+			continue;
+		if (ra3AttachLog())
+			fprintf(stderr, "[ra3att2] frame %u %u %s defects at once with %u %s\n", TheGameLogic->getFrame(), (unsigned)o->getID(),
+				o->getTemplate()->getName().str(), (unsigned)parentId, parent->getTemplate()->getName().str());
+		o->setTeam(newTeam);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::onDelete()
 {
 	// (its parent's statuses, if it goes while attached; its mark on the one it was going to)
@@ -1536,7 +1614,7 @@ void RA3AttachUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 5;	// OpenCNC (rules 4, E214 12-08, 9-2a: 5)
+	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || (ra3AttachParity1B3On() && m_ra3ParentAirborne)) ? 6 : 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -1563,6 +1641,10 @@ void RA3AttachUpdate::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3DieLater );
 		xfer->xferUnsignedInt( &m_ra3ParentTeam );
 	}
+	if (version >= 6)
+		xfer->xferBool( &m_ra3ParentAirborne );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3ParentAirborne = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

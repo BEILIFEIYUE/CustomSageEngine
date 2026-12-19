@@ -37,6 +37,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
+#include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
@@ -1751,6 +1752,8 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	// from the start, so its power and the rest come when it is finished)
 	TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
 	Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+	if (Object::ra3PurchasePriceOn())
+		obj->setRA3PurchasePrice((Real)(slot->ra3Cost > 0 ? slot->ra3Cost : what->calcCostToBuild(player)));
 	obj->setProducer(yard);
 	obj->setBuilder(yard);
 	obj->setPosition(&pos);
@@ -1995,6 +1998,8 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		}
 		TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
 		Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+		if (Object::ra3PurchasePriceOn())
+			obj->setRA3PurchasePrice((Real)((placed == 0 && slot->ra3Cost > 0) ? slot->ra3Cost : what->calcCostToBuild(player)));
 		obj->setProducer(yard);
 		obj->setBuilder(yard);
 		obj->setPosition(&pos);
@@ -2517,6 +2522,7 @@ RA3StructureUnpackUpdate::RA3StructureUnpackUpdate( Thing *thing, const ModuleDa
 	m_startFrame = ~0u;	// (S-A3b)
 	m_paused = FALSE;	// (S-A3c)
 	m_pauseFrame = 0;
+	m_ra3BaseFrames = 0;
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -2564,6 +2570,7 @@ void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, 
 			u->m_startFrame += now - u->m_pauseFrame;
 		u->m_pauseFrame = 0;
 	}
+	u->ra3RecomputeForPower();
 	u->setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
@@ -2593,7 +2600,9 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	// (S-A3c; 758F70, E1) not with 134 / 149 on, not while paused
 	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(getObject())))
 		return;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
 	m_frames = frames;
+	m_ra3BaseFrames = frames > 0 ? frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
 	m_startFrame = TheGameLogic->getFrame();	// (S-A3b)
 	Object *obj = getObject();
 	obj->setConstructionPercent(0.0f);
@@ -2641,6 +2650,18 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 		RA3WeaponStatuses::set(obj, "IMMOBILE", TRUE);
 		if (AIUpdateInterface *ai = obj->getAI())
 			ai->ra3StartFreeze(TheGameLogic->getFrame() + 2u);
+	}
+	else
+	{
+		static const Sage::EnumName *s_kinds = nullptr;
+		static Int s_activateAfterUnpack = -1;
+		if (s_kinds != Sage::KindOfNames)
+		{
+			s_kinds = Sage::KindOfNames;
+			s_activateAfterUnpack = ThingTemplate::ra3KindOfBit("ACTIVATE_AFTER_UNPACK");
+		}
+		if (obj->getTemplate()->hasRA3KindOfBit(s_activateAfterUnpack))
+			ra3RecomputeForPower();
 	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
@@ -2756,7 +2777,31 @@ void RA3StructureUnpackUpdate::ra3YardResume()
 			m_startFrame += now - m_pauseFrame;
 		m_pauseFrame = 0;
 	}
+	ra3RecomputeForPower();
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+void RA3StructureUnpackUpdate::ra3RecomputeForPower()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	if (!m_active || m_paused || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	if (ud->m_unitUnpack)
+		return;
+	const UnsignedInt baseFrames = m_ra3BaseFrames > 0 ? m_ra3BaseFrames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	if (baseFrames == 0)
+		return;
+	Object *obj = getObject();
+	const Player *p = obj ? obj->getControllingPlayer() : nullptr;
+	const Real rate = p ? p->ra3PowerRate() : 1.0f;
+	const Real fraction = ra3Fraction();
+	const UnsignedInt newFrames = (UnsignedInt)((double)baseFrames + (1.0 - (double)rate) * (double)baseFrames);
+	m_frames = newFrames;
+	const UnsignedInt elapsedNew = (UnsignedInt)((double)newFrames * (double)fraction);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_startFrame = now > elapsedNew ? (now - elapsedNew) : 0u;
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
 Real RA3StructureUnpackUpdate::ra3UndamagedHealth() const
@@ -2842,7 +2887,9 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 	* 5: (rules 4, E147 12-04, RP11 12) at its full health (m_ra3FullHealth) */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 5;
+	const char *lowPowOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	const Bool lowPowOn = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(lowPowOld != nullptr && lowPowOld[0] == '1');
+	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || (lowPowOn && m_ra3BaseFrames > 0)) ? 6 : 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -2873,6 +2920,10 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3FullHealth );
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_ra3FullHealth = FALSE;
+	if (version >= 6)
+		xfer->xferUnsignedInt( &m_ra3BaseFrames );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3BaseFrames = m_frames;
 }
 
 void RA3StructureUnpackUpdate::loadPostProcess()
@@ -2969,8 +3020,9 @@ static Bool ra3RefundHealthPay( Object *obj )
 	if (player == nullptr)
 		return TRUE;
 	// the base as update's: its refund value, else the SellPercentage of its cost; the data's RefundValue under rules 4 (M-08)
+	const Real recordedCost = Object::ra3PurchasePriceOn() ? obj->getRA3PurchasePrice() : (Real)obj->getTemplate()->calcCostToBuild(player);
 	UnsignedInt base = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-	                 REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);
+	                 REAL_TO_UNSIGNEDINT(recordedCost * TheGlobalData->m_sellPercentage);
 	if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
 		base = obj->getTemplate()->getRA3RefundValue();
 	Real share = 1.0f;
@@ -2995,8 +3047,9 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 	// (rules 4, G2-6) not when it was paid at the order (begin: ra3RefundHealthPay)
 	if (Player *player = ra3RefundHealthOn() ? nullptr : obj->getControllingPlayer())
 	{
+		const Real recordedCost = Object::ra3PurchasePriceOn() ? obj->getRA3PurchasePrice() : (Real)obj->getTemplate()->calcCostToBuild(player);
 		UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-		                     REAL_TO_UNSIGNEDINT(obj->getTemplate()->calcCostToBuild(player) * TheGlobalData->m_sellPercentage);
+		                     REAL_TO_UNSIGNEDINT(recordedCost * TheGlobalData->m_sellPercentage);
 		// (XSD fixes package 1, M-08) the data's RefundValue, under rules 4
 		if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
 			refund = obj->getTemplate()->getRA3RefundValue();
@@ -3415,6 +3468,7 @@ void RA3BuildingDestructionModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3Debris", RA3BuildingDestructionModuleData::parseDebris, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debris) },
 		{ "RA3DebrisPerSecond", INI::parseReal, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debrisPerSecond) },
 		{ "RA3DebrisDraw", INI::parseInt, nullptr, offsetof(RA3BuildingDestructionModuleData, m_debrisDraw) },	// (rules 4, E154 12-05, A2)
+		{ "RA3FillerMesh", INI::parseAsciiString, nullptr, offsetof(RA3BuildingDestructionModuleData, m_fillerMesh) },	// (Phase 6, 703200 / 6E1C40)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -3625,6 +3679,21 @@ void RA3BuildingDestruction::setUp()
 	m_pieceHealth = body->getInitialHealth() / (Real)(m_pieces.size() + 1);
 	for (Piece &p : m_pieces)
 		p.health = m_pieceHealth;
+	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 -> 6E1C40, E1) on initial setup all pieces are intact:
+	// reset piece bone visibility to shown and hide FillerMesh on the associated draw module (0-CRC client visual).
+	if (!m_pieces.empty() && RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+	{
+		const RA3BuildingDestructionModuleData *md = getRA3BuildingDestructionModuleData();
+		Drawable *mutDraw = const_cast<Drawable *>(draw);
+		for (const Piece &p : m_pieces)
+		{
+			char boneBuf[128];
+			snprintf(boneBuf, sizeof(boneBuf), "%s%02d", items[p.item].bonePrefix.str(), (int)p.bone);
+			TheRA3DestructionVisual(mutDraw, md->m_debrisDraw, boneBuf, TRUE, TRUE);
+		}
+		if (md->m_fillerMesh.isNotEmpty())
+			TheRA3DestructionVisual(mutDraw, md->m_debrisDraw, md->m_fillerMesh.str(), FALSE, FALSE);
+	}
 	if (logDestruction() && !m_pieces.empty())
 	{
 		fprintf(stderr, "[ra3pieces] f=%u %s id=%u: %d pieces of %.4f (initial health %.1f)\n", TheGameLogic->getFrame(),
@@ -3707,6 +3776,19 @@ void RA3BuildingDestruction::breakPiece( Int index )
 	Piece &p = m_pieces[index];
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Object *obj = getObject();
+	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 71BFD0 lines 514-515 before rate check, E1):
+	// hide the broken piece bone (<BonePrefix><NN>, visibility=0) and show FillerMesh (6E1C40(..., 0), 0-CRC).
+	if (RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+	{
+		if (Drawable *draw = obj->getDrawable())
+		{
+			char boneBuf[128];
+			snprintf(boneBuf, sizeof(boneBuf), "%s%02d", d->m_debris[p.item].bonePrefix.str(), (int)p.bone);
+			TheRA3DestructionVisual(draw, d->m_debrisDraw, boneBuf, TRUE, FALSE);
+			if (d->m_fillerMesh.isNotEmpty())
+				TheRA3DestructionVisual(draw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, TRUE);
+		}
+	}
 	if (now < m_nextDebrisFrame)
 	{
 		if (logDestruction())
@@ -3763,6 +3845,32 @@ void RA3BuildingDestruction::onHealing( DamageInfo *damageInfo )
 			return;
 		}
 		p.health = m_pieceHealth;
+		// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 7A0810 -> 6D4250 -> 6E1C40, E1):
+		// restore healed piece bone visibility (1.0f), and once all pieces are back at full health hide FillerMesh again (0-CRC).
+		if (RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+		{
+			if (Drawable *mutDraw = const_cast<Drawable *>(obj->getDrawable()))
+			{
+				const RA3BuildingDestructionModuleData *d = getRA3BuildingDestructionModuleData();
+				char boneBuf[128];
+				snprintf(boneBuf, sizeof(boneBuf), "%s%02d", d->m_debris[p.item].bonePrefix.str(), (int)p.bone);
+				TheRA3DestructionVisual(mutDraw, d->m_debrisDraw, boneBuf, TRUE, TRUE);
+				if (d->m_fillerMesh.isNotEmpty())
+				{
+					Bool allIntact = TRUE;
+					for (const Piece &q : m_pieces)
+					{
+						if (q.health < m_pieceHealth)
+						{
+							allIntact = FALSE;
+							break;
+						}
+					}
+					if (allIntact)
+						TheRA3DestructionVisual(mutDraw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, FALSE);
+				}
+			}
+		}
 		const ObjectID had = p.debris;
 		Object *debris = had != INVALID_ID ? TheGameLogic->findObjectByID(had) : nullptr;
 		if (debris && !debris->isEffectivelyDead())

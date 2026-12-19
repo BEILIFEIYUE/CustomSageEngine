@@ -1,0 +1,132 @@
+# Phase 1B-3 positive/negative matrix scenario (rules 4, map_mp_2_feasel1)
+# Tests:
+#   1. GGC_RA3_UNPACK_LOWPOWER_OLD (0x841E40 / 0x6F6E80 / 0x6F6F20 / 0x83B0C0):
+#      ACTIVATE_AFTER_UNPACK Soviet structure on-site unpack scales total frames by 1 + (1 - ra3PowerRate())
+#      during brownout (SovietBarracks 10s = 150 base frames -> >220 frames in brownout), vs 150 frames when powered.
+#   2. GGC_RA3_INFILTRATE_HELPER_OLD (0x8503C0 / 0x849150):
+#      Energy::m_ra3EnergyDisablers multi-instance ID list keeps player in hacked brownout when 1 of 2 active
+#      EnergyDisabler helper objects dies, restoring power only after the second EnergyDisabler also dies.
+#   3. GGC_RA3_HEIGHTDIE_WATER_OLD (0x7AAAE0):
+#      HeightDieUpdate / RA3HeightDie uses waterZ via isUnderwater over deep water so JapanBalloonBomb detonates
+#      at waterZ + 2 over deep water.
+#   4. GGC_RA3_CRATE_PARITY_OLD (0x6E7010 / 0x7B20C0 / 0x6D5D80):
+#      UnitCrate (UnitType="") clones the picker's template at +(0, 20, 0), and RandomCrate (all weights 0)
+#      defaults to UnitCrate via ra3ExecuteDirect and cleans up its temporary helper crate.
+#   5. GGC_RA3_ATTACH_PARITY_1B3_OLD (0x7A9BE0):
+#      AttachUpdate::detach sends aiIdle only when m_ra3ParentAirborne && ATTACH_ATTACK, so a Burst Drone
+#      (JapanScoutInfantry, MOVE_ORDER_FORCES_DETACH) ordered off a ground vehicle keeps moving to its goal.
+# Map: -ra3skirmish map_mp_2_feasel1
+timebase: 15
+faction: Soviet Japan
+0: anchor at 1520 1980
+0: money 40000
+
+# 1) Soviet Construction Yard + 4 Tesla Coils (4 x -75 = -300 power vs 2 ConYards +100 -> deep brownout)
+0: spawn cy me SovietConstructionYard at 1270 2080 facing 270
+0: spawn td1 me SovietBaseDefenseAdvanced at 3100 1800 facing 0
+0: spawn td2 me SovietBaseDefenseAdvanced at 3180 1800 facing 0
+0: spawn td3 me SovietBaseDefenseAdvanced at 3260 1800 facing 0
+0: spawn td4 me SovietBaseDefenseAdvanced at 3340 1800 facing 0
+
+# 3) Deep water setup at (420, 2150) (waterZ = 200, seafloor < 175): Tsunami drops Balloon Bomb on target ship
+0: spawn ts me JapanAntiVehicleVehicleTech1 at 420 1980 facing 90 onwater
+0: spawn et enemy AlliedAntiAirShip at 420 2220 facing 270 onwater
+
+# 4) UnitCrate and RandomCrate on flat open grass east of anchor (z = 210):
+0: spawn uc1 neutral UnitCrate at 2050 2050 facing 0
+0: spawn rc1 neutral RandomCrate at 2050 2200 facing 0
+0: spawn ht1 me SovietAntiVehicleVehicleTech1 at 1930 2050 facing 0
+0: spawn ht2 me SovietAntiVehicleVehicleTech1 at 1930 2200 facing 0
+
+# 5) Burst Drone + enemy Hammer Tank on flat grass south of anchor:
+0: spawn bd me JapanScoutInfantry at 1350 1550 facing 0
+0: spawn eht enemy SovietAntiVehicleVehicleTech1 at 1500 1550 facing 180
+
+# Put everyone on HOLD_FIRE AFTER spawning so enemy Hammer Tank & Hydrofoil do not shoot Burst Drone / Balloon Bomb
+0: everyone stance HOLD_FIRE
+2: all stop
+2: et stop
+2: eht stop
+
+# Verify initial brownout on Tesla Coil (SovietBaseDefenseAdvanced, POWERED)
+5: expect td1 disabled UNDERPOWERED
+
+# 1a) Build & place sb1 (SovietBarracks, UnpackTime = 10s = 150 base frames; under brownout -> >= 225 frames)
+5: cy build SovietBarracks
+8: expect cy construct SovietBarracks ready
+10: cy place sb1 SovietBarracks at 1270 2300 facing 270
+12: expect sb1 status UNDER_CONSTRUCTION
+
+# 3) Drop JapanBalloonBomb over deep water at (420, 2220), then move target ship out of the way
+12: ts fire RA3_JapanBalloonBombDropWeapon et
+12: find wb JapanBalloonBomb near et 0 0
+13: et move at 420 2550
+
+# 4) Drive ht1 into UnitCrate and ht2 into RandomCrate
+15: ht1 move at 2050 2050
+15: ht2 move at 2050 2200
+
+# 5) Attach Burst Drone to ground vehicle eht
+15: bd ability RA3_SpecialPower_JapanScoutInfantryAttachWeapon eht
+
+# Check Burst Drone attached by t=75, then issue move order 260 units north (MOVE_ORDER_FORCES_DETACH)
+75: expect bd alive
+75: expect eht status VEHICLE_ATTACHED
+76: bd move at 1500 1810
+
+# Check Crate pickups by t=95:
+# - Under new: uc1 + rc1 are both picked up & destroyed, cloning 2 extra Hammer Tanks (3 + 2 = 5 total), temp UnitCrate = 0
+# - Under =1: UnitCrate (UnitType="") fails executeCrateBehavior (uc1 stays unpicked, objects UnitCrate = 1) and
+#             RandomCrate falls back to MoneyCrate (0 extra Hammer Tanks -> 3 total)
+95: expect objects RandomCrate = 0
+95: ifr4new GGC_RA3_CRATE_PARITY_OLD expect objects UnitCrate = 0
+95: ifr4new GGC_RA3_CRATE_PARITY_OLD expect objects SovietAntiVehicleVehicleTech1 = 5
+95: ifr4old GGC_RA3_CRATE_PARITY_OLD expect objects UnitCrate = 1
+95: ifr4old GGC_RA3_CRATE_PARITY_OLD expect objects SovietAntiVehicleVehicleTech1 = 3
+
+# Check Burst Drone move-after-detach at t=140:
+# - Under new: kept move order to (1500, 1810), now > 180 away from eht (1500, 1550)
+# - Under =1: detach() sent aiIdle, wiping out move order -> idling beside eht (< 60 away)
+140: expect eht nostatus VEHICLE_ATTACHED
+140: ifr4new GGC_RA3_ATTACH_PARITY_1B3_OLD expect bd distance eht > 180
+140: ifr4old GGC_RA3_ATTACH_PARITY_1B3_OLD expect bd distance eht < 60
+
+# Check sb1 brownout unpack at t=190 (180 frames after placement at t=10):
+# - Under new (>= 225 frames -> finishes around t=245..265): still UNDER_CONSTRUCTION at t=190!
+# - Under =1 (150 frames -> finished at t=160): already finished (nostatus UNDER_CONSTRUCTION) at t=190!
+190: ifr4new GGC_RA3_UNPACK_LOWPOWER_OLD expect sb1 status UNDER_CONSTRUCTION
+190: ifr4old GGC_RA3_UNPACK_LOWPOWER_OLD expect sb1 nostatus UNDER_CONSTRUCTION
+
+# 3) Check JapanBalloonBomb over deep water at t=195 (detonated at waterZ 200 + 2):
+195: expect wb dead
+
+# By t=275: sb1 brownout unpack has finished in both modes
+275: expect sb1 nostatus UNDER_CONSTRUCTION
+
+# 1b) Negative control for UNPACK_LOWPOWER: spawn 2 Super Reactors (+1000 power -> full power!), place sb2 -> finishes in 150 frames in BOTH modes!
+276: spawn sr1 me SovietPowerPlantAdvanced at 3100 1600 facing 0
+276: spawn sr2 me SovietPowerPlantAdvanced at 3250 1600 facing 0
+280: expect td1 enabled
+280: cy build SovietBarracks
+283: expect cy construct SovietBarracks ready
+285: cy place sb2 SovietBarracks at 1510 2310 facing 270
+287: expect sb2 status UNDER_CONSTRUCTION
+420: expect sb2 status UNDER_CONSTRUCTION
+445: expect sb2 nostatus UNDER_CONSTRUCTION
+
+# 2) GGC_RA3_INFILTRATE_HELPER_OLD multi-EnergyDisabler positive/negative matrix:
+# Spawn two EnergyDisabler helpers for me at t=450 -> td1 becomes UNDERPOWERED
+450: spawn ed1 me EnergyDisabler at 2900 1600 facing 0
+450: spawn ed2 me EnergyDisabler at 2950 1600 facing 0
+453: expect td1 disabled UNDERPOWERED
+# Kill ONLY ed1 at t=455 while ed2 remains alive (EnergyDisabler lifetime is 10s = 150 frames):
+455: ed1 kill
+# At t=460:
+# - Under new: ed2 is still in m_ra3EnergyDisablers -> td1 stays disabled UNDERPOWERED!
+# - Under =1: ed1::onDelete cleared m_ra3EnergyDisabled prematurely -> td1 erroneously enabled!
+460: ifr4new GGC_RA3_INFILTRATE_HELPER_OLD expect td1 disabled UNDERPOWERED
+460: ifr4old GGC_RA3_INFILTRATE_HELPER_OLD expect td1 enabled
+# Negative control: kill ed2 at t=465 -> m_ra3EnergyDisablers becomes empty -> td1 becomes enabled in BOTH modes!
+465: ed2 kill
+470: expect td1 enabled
+475: quit

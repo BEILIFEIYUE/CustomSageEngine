@@ -21,10 +21,14 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
+#include "Common/RandomValue.h"
 #include "Common/Xfer.h"
 #include "Common/DrawModule.h"
 #include "GameClient/Drawable.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
@@ -35,6 +39,17 @@
 
 #include <cmath>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+
+static void parseGrappleFilter(INI *ini, void *, void *store, const void *)
+{
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
+
+static Bool ra3HarpoonKeepAliveOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HARPOON_KEEPALIVE_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+}
 
 //-------------------------------------------------------------------------------------------------
 void RA3GrapplingHookUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -47,6 +62,10 @@ void RA3GrapplingHookUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ContinuousFireWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_continuousFire) },
 		{ "ContinuousFireWeaponDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_continuousDelay) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_requiredStatus) },
+		{ "KeepAliveFilter", parseGrappleFilter, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_keepAliveFilter) },
+		{ "MinBounceDelay", INI::parseReal, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_minBounceDelay) },
+		{ "MaxBounceDelay", INI::parseReal, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_maxBounceDelay) },
+		{ "BouncePercentage", INI::parseReal, nullptr, offsetof(RA3GrapplingHookUpdateModuleData, m_bouncePercentage) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -112,6 +131,7 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 		return;
 	m_victim = victim->getID();
 	m_arrived = FALSE;
+	m_nextVisualBounce = 0;
 	victim->setDisabled(DISABLED_HELD);
 	// (R11.1 (2)) Red Alert 3's statuses for it: the vehicle IS_BEING_DRAGGED (it cannot pack or unpack), the tank
 	// GRAPPLE_UPDATE_ACTIVE
@@ -167,12 +187,43 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 			pos.y += dy / dist * step;
 			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 			victim->setPosition(&pos);
+			// OpenCNC (rules 4, Phase 1B-2: GrapplingHookUpdate visual bounce timer 0x73CA90, client-only 0-CRC)
+			if (ra3HarpoonKeepAliveOn() && d->m_bouncePercentage > 0.0f && d->m_maxBounceDelay > 0.0f &&
+				victim->getDrawable() != nullptr && now >= m_nextVisualBounce)
+			{
+				const Real delaySec = GameClientRandomValueReal(d->m_minBounceDelay, d->m_maxBounceDelay);
+				const UnsignedInt delayFrames = (UnsignedInt)(delaySec * LOGICFRAMES_PER_SECOND);
+				m_nextVisualBounce = now + (delayFrames > 0 ? delayFrames : 1u);
+			}
 			return UPDATE_SLEEP_NONE;
 		}
-		m_arrived = TRUE;
-		if (d->m_singleFire)
-			TheWeaponStore->createAndForceFireTempWeapon(d->m_singleFire, obj, victim);
-		m_nextGrind = now;
+		// OpenCNC (rules 4, Phase 1B-2: GrapplingHookUpdate arrival 0x7CD250, E1/E2)
+		if (ra3HarpoonKeepAliveOn())
+		{
+			if (d->m_keepAliveFilter.isSet() && !d->m_keepAliveFilter.matches(victim, obj))
+			{
+				release(victim);
+				return UPDATE_SLEEP_FOREVER;
+			}
+			m_arrived = TRUE;
+			if (d->m_singleFire && obj->getCrusherLevel() > victim->getCrushableLevel())
+				TheWeaponStore->createAndForceFireTempWeapon(d->m_singleFire, obj, victim);
+			m_nextGrind = now;
+		}
+		else
+		{
+			m_arrived = TRUE;
+			if (d->m_singleFire)
+				TheWeaponStore->createAndForceFireTempWeapon(d->m_singleFire, obj, victim);
+			m_nextGrind = now;
+		}
+	}
+	else if (ra3HarpoonKeepAliveOn() && d->m_bouncePercentage > 0.0f && d->m_maxBounceDelay > 0.0f &&
+		victim->getDrawable() != nullptr && now >= m_nextVisualBounce)
+	{
+		const Real delaySec = GameClientRandomValueReal(d->m_minBounceDelay, d->m_maxBounceDelay);
+		const UnsignedInt delayFrames = (UnsignedInt)(delaySec * LOGICFRAMES_PER_SECOND);
+		m_nextVisualBounce = now + (delayFrames > 0 ? delayFrames : 1u);
 	}
 	if (d->m_continuousFire && now >= m_nextGrind)
 	{

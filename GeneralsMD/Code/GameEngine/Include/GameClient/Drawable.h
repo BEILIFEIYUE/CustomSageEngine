@@ -517,6 +517,8 @@ public:
 	/// OpenCNC (rules 4, E148 12-04, DRW-2) WeaponBoneDrawInterface::getLaunchTurretPivot of the first module that answers (not -1)
 	/// for the conditions now; -1: none
 	Int ra3LaunchTurretPivot(WeaponSlotType wslot, Coord3D* turretPos) const;
+	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 51AEB0, E1 + E2) kick suspension pitch/roll angular rate (0-CRC client visual)
+	void applyRA3Bounce(Real bounceAmount, Real bounceAngle);
 
 	/**
 		This call says, "I want the current animation (if any) to take n frames to complete a single cycle".
@@ -576,6 +578,8 @@ public:
 	/// 539060; RA3ChronoUpdate sets it, its return clears it); nullptr: none. Not saved: only the look
 	void setRA3RiftShader( const Sage::Asset *shader ) { m_ra3RiftShader = shader; }
 	const Sage::Asset *getRA3RiftShader() const { return m_ra3RiftShader; }
+	UnsignedInt getRA3NextVoiceSelectUnderFireFrame() const { return m_ra3NextVoiceSelectUnderFireFrame; }
+	void setRA3NextVoiceSelectUnderFireFrame( UnsignedInt f ) { m_ra3NextVoiceSelectUnderFireFrame = f; }
 	void setEffectiveOpacity( Real pulseFactor, Real explicitOpacity = -1.0f );
 
 	// this is for the add'l pass fx which operates completely independently of the stealth opacity effects. Draw() does the fading every frame.
@@ -749,6 +753,7 @@ private:
 	UnsignedInt m_ra3TimedOpacityUntil;	///< until this logic frame; 0: not
 	Int m_ra3CreateFXState;				///< OpenCNC (E243 12-13, V1 CREATE_FX) ra3CreateFXState
 	const Sage::Asset *m_ra3RiftShader;	///< OpenCNC (E260 12-14, RIFT_SHADER) getRA3RiftShader
+	UnsignedInt m_ra3NextVoiceSelectUnderFireFrame;	///< VoiceSelectUnderFireTimeout cooldown (0-CRC client only)
 
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;
@@ -906,5 +911,13 @@ extern RA3SubObjectShower TheRA3SubObjectShower;
 /// set by RA3ModelDraw, null: none
 typedef Int (*RA3SubObjectQuery)(const Drawable *draw, const AsciiString &name);
 extern RA3SubObjectQuery TheRA3SubObjectQuery;
+/// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1): shows or hides a sub-object
+/// (FillerMesh, isBone=FALSE) or bone pivot (<BonePrefix><NN>, isBone=TRUE) on draw module drawIndex (0: first).
+typedef void (*RA3DestructionVisualHook)(Drawable *draw, Int drawIndex, const char *name, Bool isBone, Bool show);
+extern RA3DestructionVisualHook TheRA3DestructionVisual;
+typedef Int (*RA3DestructionBoneQuery)(const Drawable *draw, Int drawIndex, const char *boneName);
+extern RA3DestructionBoneQuery TheRA3DestructionBoneQuery;
+typedef Bool (*RA3DynamicsQueryHook)(const char *gameObjectName, Int drawIndex, Int *outDrawPrio, Int *outLodPrio, Int *outBoneContactTag, Int *outUpdateContactTag, Int *outUpdateDrawPrio);
+extern RA3DynamicsQueryHook TheRA3DynamicsQuery;
 
 #endif

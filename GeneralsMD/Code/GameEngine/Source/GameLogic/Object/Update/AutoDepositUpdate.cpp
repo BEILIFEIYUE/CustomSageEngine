@@ -53,12 +53,16 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BuildAssistant.h"
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Thing.h"
 #include "Common/ThingTemplate.h"
 #include "Common/INI.h"
 #include "Common/RandomValue.h"
 #include "Common/Player.h"
 #include "Common/Xfer.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -99,9 +103,22 @@ void parseUpgradePair( INI *ini, void *instance, void *store, const void *userDa
 //-----------------------------------------------------------------------------
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
+static Bool ra3AutoDepositParityOn()
+{
+	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AUTODEPOSIT_PARITY_OLD");
+	return !( v != nullptr && v[0] == '1' );
+}
+
+static UnsignedInt ra3AutoDepositIntervalFrames( const AutoDepositUpdateModuleData *d )
+{
+	return ( ra3AutoDepositParityOn() && d->m_ra3HasDepositFrameR4 ) ? d->m_ra3DepositFrameR4 : d->m_depositFrame;
+}
+
 AutoDepositUpdate::AutoDepositUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateModule( thing, moduleData )
 {
-	m_depositOnFrame = TheGameLogic->getFrame() + getAutoDepositUpdateModuleData()->m_depositFrame;
+	m_depositOnFrame = TheGameLogic->getFrame() + ra3AutoDepositIntervalFrames( getAutoDepositUpdateModuleData() );
 	m_awardInitialCaptureBonus = FALSE;
 	m_initialized = FALSE;
 }
@@ -116,7 +133,7 @@ AutoDepositUpdate::~AutoDepositUpdate()
 //-------------------------------------------------------------------------------------------------
 void AutoDepositUpdate::awardInitialCaptureBonus( Player *player )
 {
-	m_depositOnFrame = TheGameLogic->getFrame() + getAutoDepositUpdateModuleData()->m_depositFrame;
+	m_depositOnFrame = TheGameLogic->getFrame() + ra3AutoDepositIntervalFrames( getAutoDepositUpdateModuleData() );
 	if(!player || !m_awardInitialCaptureBonus || getAutoDepositUpdateModuleData()->m_initialCaptureBonus <= 0)
 		return;
 
@@ -143,6 +160,9 @@ void AutoDepositUpdate::awardInitialCaptureBonus( Player *player )
 UpdateSleepTime AutoDepositUpdate::update()
 {
 	const AutoDepositUpdateModuleData *modData = getAutoDepositUpdateModuleData();
+	const Bool ra3Parity = ra3AutoDepositParityOn();
+	if( !ra3Parity && modData->m_ra3OnlyWhenGarrisoned )
+		return UPDATE_SLEEP_NONE;
 /// @todo srj use SLEEPY_UPDATE here
 	if( TheGameLogic->getFrame() >= m_depositOnFrame)
 	{
@@ -152,21 +172,40 @@ UpdateSleepTime AutoDepositUpdate::update()
 			m_awardInitialCaptureBonus = TRUE;
 			m_initialized = TRUE;
 		}
-		m_depositOnFrame = TheGameLogic->getFrame() + modData->m_depositFrame;
+		m_depositOnFrame = TheGameLogic->getFrame() + ra3AutoDepositIntervalFrames( modData );
 
-		if(getObject()->isNeutralControlled() || modData->m_depositAmount <= 0 )
+		Object *us = getObject();
+		if( ra3Parity )
+		{
+			// 0x798390: (!OnlyWhenGarrisoned || MC GARRISONED) && ((Flags & ACTIVE_WHEN_REPAIRING) || !repairing) && !(RUBBLE|POST_COLLAPSE)
+			const Drawable *draw = us->getDrawable();
+			if( modData->m_ra3OnlyWhenGarrisoned && ( draw == nullptr || !draw->getModelConditionFlags().test( MODELCONDITION_GARRISONED ) ) )
+				return UPDATE_SLEEP_NONE;
+			if( !modData->m_ra3ActiveWhenRepairing && us->testStatus( OBJECT_STATUS_UNDERGOING_REPAIR ) )
+				return UPDATE_SLEEP_NONE;
+			if( draw != nullptr && ( draw->getModelConditionFlags().test( MODELCONDITION_RUBBLE ) || draw->getModelConditionFlags().test( MODELCONDITION_POST_COLLAPSE ) ) )
+				return UPDATE_SLEEP_NONE;
+		}
+
+		if(us->isNeutralControlled() || modData->m_depositAmount <= 0 )
 			return UPDATE_SLEEP_NONE;
 
 		// makes sure that buildings under construction do not get a bonus CCB
-		if( getObject()->getConstructionPercent() != CONSTRUCTION_COMPLETE )
+		if( us->getConstructionPercent() != CONSTRUCTION_COMPLETE )
 			return UPDATE_SLEEP_NONE;
 
 		int moneyAmount = modData->m_depositAmount + getUpgradedSupplyBoost();
 
 		if( modData->m_isActualMoney )
 		{
-			getObject()->getControllingPlayer()->getMoney()->deposit( moneyAmount );
-			getObject()->getControllingPlayer()->getScoreKeeper()->addMoneyEarned( modData->m_depositAmount);
+			us->getControllingPlayer()->getMoney()->depositRA3Category( moneyAmount, 4 );
+			us->getControllingPlayer()->getScoreKeeper()->addMoneyEarned( modData->m_depositAmount);
+		}
+		if( ra3Parity && !modData->m_ra3GiveNoXP )
+		{
+			ExperienceTracker *xp = us->getExperienceTracker();
+			if( xp != nullptr && xp->isAcceptingExperiencePoints() )
+				xp->addExperiencePoints( modData->m_depositAmount, TRUE );
 		}
 
 		if (moneyAmount > 0 && getObject()->isLogicallyVisible())

@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/RA3Tutorial.h"
+#include "Common/RA3CampaignData5.h"
 #include "Common/RA3Profile.h"
 #include "Common/RA3Game.h"	// (E263 12-14) noteStartPending
 
@@ -405,6 +406,7 @@ void beginMission(int index1Based)
 
 void resetMissionState()
 {
+	RA3CampaignData5::clearHotSpotMarkers(false);
 	const bool keepWas = g_state.wasTutorial;
 	const int keepLast = g_state.lastLesson;
 	g_state = State();
@@ -437,6 +439,11 @@ void update()
 	{
 		g_state.subtitle.clear();
 		g_state.subtitleExpireFrame = 0;
+	}
+	if (!g_state.militaryCaption.empty() && g_state.militaryCaptionExpireFrame > 0 && frame >= g_state.militaryCaptionExpireFrame)
+	{
+		g_state.militaryCaption.clear();
+		g_state.militaryCaptionExpireFrame = 0;
 	}
 
 	if (!g_state.active)
@@ -476,6 +483,7 @@ void update()
 
 void onGameReset()
 {
+	RA3CampaignData5::clearHotSpotMarkers(false);
 	if (g_state.active)
 	{
 		if (g_state.radarMoviePlaying)
@@ -488,6 +496,17 @@ void onGameReset()
 			g_state.lastLesson = lesson;
 		}
 		g_victoryRecorded = false;
+	}
+	else
+	{
+		g_state.hotSpots.clear();
+		g_state.objectives.clear();
+		g_state.popups.clear();
+		g_state.displayedTimers.clear();
+		g_state.displayedCounters.clear();
+		g_state.militaryCaption.clear();
+		g_state.militaryCaptionExpireFrame = 0;
+		g_state.countdownTimerDisplayEnabled = true;
 	}
 }
 
@@ -799,9 +818,26 @@ void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup)
 	}
 }
 
+void setObjectiveCategory(const char *id, const char *category)
+{
+	Objective *obj = findObjective(id);
+	if (!obj && id && *id)
+	{
+		defineObjective(id, id, "", category, false);
+		return;
+	}
+	if (obj && category && *category)
+		obj->category = normalizeCategory(category);
+}
+
 void linkObjectiveObject(const char *id, ObjectID objectId)
 {
 	Objective *obj = findObjective(id);
+	if (!obj && id && *id)
+	{
+		defineObjective(id, id, "", "Attack", false);
+		obj = findObjective(id);
+	}
 	if (!obj)
 		return;
 	obj->objectId = objectId;
@@ -811,6 +847,11 @@ void linkObjectiveObject(const char *id, ObjectID objectId)
 void linkObjectivePosition(const char *id, const Coord3D &pos)
 {
 	Objective *obj = findObjective(id);
+	if (!obj && id && *id)
+	{
+		defineObjective(id, id, "", "Attack", false);
+		obj = findObjective(id);
+	}
 	if (!obj)
 		return;
 	obj->objectId = INVALID_ID;
@@ -868,27 +909,68 @@ void setHotSpotVisible(const char *id, bool visible)
 		hs->visible = visible;
 		if (!visible)
 			hs->active = false;
+		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
+	}
+}
+
+void setHotSpotActiveness(const char *id, bool active)
+{
+	// IDA 0x556B70 (SET_MISSION_HOT_SPOT_ACTIVENESS): updates +49 active flag without hiding +48 visible.
+	HotSpot *hs = findHotSpot(id);
+	if (!hs && active && id && *id)
+	{
+		defineHotSpot(id, id, "");
+		hs = findHotSpot(id);
+	}
+	if (hs)
+	{
+		hs->active = active;
+		if (active)
+			RA3Scripts::notifyHotSpotActivated(AsciiString(id ? id : ""));
 	}
 }
 
 void linkHotSpotObject(const char *id, ObjectID objectId)
 {
 	HotSpot *hs = findHotSpot(id);
+	if (!hs && id && *id)
+	{
+		defineHotSpot(id, id, "");
+		hs = findHotSpot(id);
+	}
 	if (hs)
 	{
 		hs->objectId = objectId;
 		hs->hasPos = false;
+		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	}
 }
 
 void linkHotSpotPosition(const char *id, const Coord3D &pos)
 {
 	HotSpot *hs = findHotSpot(id);
+	if (!hs && id && *id)
+	{
+		defineHotSpot(id, id, "");
+		hs = findHotSpot(id);
+	}
 	if (hs)
 	{
 		hs->objectId = INVALID_ID;
 		hs->hasPos = true;
 		hs->pos = pos;
+		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
+	}
+}
+
+void unlinkHotSpot(const char *id)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (hs)
+	{
+		hs->objectId = INVALID_ID;
+		hs->hasPos = false;
+		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	}
 }
 
@@ -899,6 +981,7 @@ bool activateHotSpot(const char *id)
 		return false;
 	hs->active = true;
 	hs->visible = false;
+	RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	RA3Scripts::notifyHotSpotActivated(AsciiString(id ? id : ""));
 	return true;
 }
@@ -908,6 +991,91 @@ void deactivateHotSpot(const char *id)
 	HotSpot *hs = findHotSpot(id);
 	if (hs)
 		hs->active = false;
+}
+
+static std::string normalizeTimerCounterKey(const char *raw)
+{
+	std::string out = toLowerAscii(raw);
+	while (!out.empty() && out.front() == '/')
+		out.erase(out.begin());
+	return out;
+}
+
+void showCountdownTimer(const char *timerName, const char *labelKey)
+{
+	const std::string k = normalizeTimerCounterKey(timerName);
+	if (k.empty())
+		return;
+	for (size_t i = 0; i < g_state.displayedTimers.size(); ++i)
+	{
+		if (g_state.displayedTimers[i].key == k)
+		{
+			g_state.displayedTimers[i].rawName = timerName ? timerName : "";
+			g_state.displayedTimers[i].labelKey = labelKey ? labelKey : "";
+			return;
+		}
+	}
+	DisplayedTimer dt;
+	dt.key = k;
+	dt.rawName = timerName ? timerName : "";
+	dt.labelKey = labelKey ? labelKey : "";
+	g_state.displayedTimers.push_back(std::move(dt));
+}
+
+void hideCountdownTimer(const char *timerName)
+{
+	const std::string k = normalizeTimerCounterKey(timerName);
+	if (k.empty())
+		return;
+	for (size_t i = g_state.displayedTimers.size(); i-- > 0;)
+		if (g_state.displayedTimers[i].key == k)
+			g_state.displayedTimers.erase(g_state.displayedTimers.begin() + static_cast<ptrdiff_t>(i));
+}
+
+void setCountdownTimerDisplayEnabled(bool enabled)
+{
+	g_state.countdownTimerDisplayEnabled = enabled;
+}
+
+void showCounter(const char *counterName, const char *labelKey)
+{
+	const std::string k = normalizeTimerCounterKey(counterName);
+	if (k.empty())
+		return;
+	for (size_t i = 0; i < g_state.displayedCounters.size(); ++i)
+	{
+		if (g_state.displayedCounters[i].key == k)
+		{
+			g_state.displayedCounters[i].rawName = counterName ? counterName : "";
+			g_state.displayedCounters[i].labelKey = labelKey ? labelKey : "";
+			return;
+		}
+	}
+	DisplayedCounter dc;
+	dc.key = k;
+	dc.rawName = counterName ? counterName : "";
+	dc.labelKey = labelKey ? labelKey : "";
+	g_state.displayedCounters.push_back(std::move(dc));
+}
+
+void hideCounter(const char *counterName)
+{
+	const std::string k = normalizeTimerCounterKey(counterName);
+	if (k.empty())
+		return;
+	for (size_t i = g_state.displayedCounters.size(); i-- > 0;)
+		if (g_state.displayedCounters[i].key == k)
+			g_state.displayedCounters.erase(g_state.displayedCounters.begin() + static_cast<ptrdiff_t>(i));
+}
+
+void showMilitaryCaption(const char *keyOrText, float durationSec)
+{
+	g_state.militaryCaption = keyOrText ? keyOrText : "";
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const UnsignedInt durFrames = durationSec > 0.0f
+		? static_cast<UnsignedInt>(durationSec * LOGICFRAMES_PER_SECOND + 0.5f)
+		: static_cast<UnsignedInt>(5 * LOGICFRAMES_PER_SECOND);
+	g_state.militaryCaptionExpireFrame = g_state.militaryCaption.empty() ? 0u : (now + durFrames);
 }
 
 void setLetterbox(bool on, bool withRadar)

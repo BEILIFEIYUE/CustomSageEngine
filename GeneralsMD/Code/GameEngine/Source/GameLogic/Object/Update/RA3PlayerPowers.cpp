@@ -793,8 +793,7 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 	++m_shots;
 	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4, 722A60 -> 6F0C80 -> 600A80, E1 + E2) the next shot: one logic draw
 	// in [trunc(15 x Low), trunc(15 x High)] (lo >= hi: lo, no draw); 0: the next frame. GGC_RA3_BOMBARD_DRAW_OLD=1 (or no
-	// RA3DelayFramesMin): two draws, the second's, in ceil'd milliseconds, as before. STAND-IN: UsePlayerStore (asleep for good when the
-	// player's store says 0) not read
+	// RA3DelayFramesMin): two draws, the second's, in ceil'd milliseconds, as before. (UsePlayerStore implemented above under E241.)
 	if (ra3BombardDrawOn() && d->m_ra3DelayLo >= 0)
 	{
 		const UnsignedInt ra3Wait = ra3NextDelay();
@@ -1042,6 +1041,22 @@ void RA3SuckUpObjectsUpdate::loadPostProcess()
 // ================================================================================================
 
 //-------------------------------------------------------------------------------------------------
+static void parseSqueezeParticleBone(INI *ini, void *instance, void *, const void *)
+{
+	RA3SqueezeFlingUpdateModuleData *d = static_cast<RA3SqueezeFlingUpdateModuleData *>(instance);
+	const char *sb = ini->getNextTokenOrNull();
+	const char *db = ini->getNextTokenOrNull();
+	const char *ps = ini->getNextTokenOrNull();
+	if (sb && db && ps)
+	{
+		RA3SqueezeFlingUpdateModuleData::RA3ParticleBonePair p;
+		p.srcBone = sb;
+		p.dstBone = db;
+		p.particleSys = ps;
+		d->m_ra3Particles.push_back(std::move(p));
+	}
+}
+
 void RA3SqueezeFlingUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
@@ -1057,6 +1072,9 @@ void RA3SqueezeFlingUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3DelayTime", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3DelayTime) },
 		{ "RA3KillFilter", parseFilter, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3KillFilter) },
 		{ "RA3ArmTemplate", INI::parseAsciiString, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3ArmTemplate) },
+		{ "RA3ModelLength", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3ModelLength) },
+		{ "RA3VictimShader", INI::parseAsciiString, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3VictimShader) },
+		{ "RA3ParticleBone", parseSqueezeParticleBone, nullptr, 0 },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -1639,6 +1657,20 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 	const Coord3D at = *getObject()->getPosition();
 	arm->setPosition(&at);
 	arm->setOrientation(DETMATH_atan2f(r.pos.y - at.y, r.pos.x - at.x));
+	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1'))
+	{
+		const RA3SqueezeFlingUpdateModuleData *d = getRA3SqueezeFlingUpdateModuleData();
+		if (Drawable *armDraw = arm->getDrawable())
+		{
+			if (d->m_ra3ModelLength > 0.01f)
+			{
+				const Real dx = r.pos.x - at.x, dy = r.pos.y - at.y, dz = r.pos.z - at.z;
+				const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
+				armDraw->setInstanceScale(std::max(0.01f, dist / d->m_ra3ModelLength));
+			}
+		}
+	}
 }
 
 /// (E224) 7BC460 -> 758E60 (E2): its victim still there: 745A50(it, 2) (EMP cleared, whatever its mode), the shader off (not done), its

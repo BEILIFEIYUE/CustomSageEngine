@@ -143,6 +143,9 @@ void DumbProjectileBehaviorModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "RA3MaxPathPoints",			INI::parseInt,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3MaxPathPoints ) },
 		{ "RA3CurveFlattenMinDist",	INI::parseReal,						nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3CurveFlattenMinDist ) },
 		{ "RA3FlightPathAdjustRaw",	INI::parseReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3FlightPathAdjustRaw ) },	// (E247 12-13, BEZIER_ADJUST)
+		{ "RA3TargetVectorOffset",	INI::parseReal,	nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3TargetVectorOffset ) },
+		{ "RA3TargetOffsetAlongVec", INI::parseBool, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3TargetOffsetAlongVec ) },
+		{ "RA3ProjectilePath", INI::parseAsciiString, nullptr, offsetof( DumbProjectileBehaviorModuleData, m_ra3ProjectilePath ) },
 
 
 		{ nullptr, nullptr, nullptr, 0 }
@@ -165,6 +168,8 @@ DumbProjectileBehavior::DumbProjectileBehavior( Thing *thing, const ModuleData* 
 	m_ra3HasLocalAim = FALSE;
 	m_ra3AimFixed = FALSE;
 	m_ra3LocalAim.zero();
+	m_ra3HasTargetVecOffset = FALSE;
+	m_ra3TargetVecLocal.zero();
 	m_detonationWeaponTmpl = nullptr;
 	m_lifespanFrame = 0;
 	m_flightPath.clear();
@@ -431,27 +436,60 @@ void DumbProjectileBehavior::projectileFireAtObjectOrPosition( const Object *vic
 	Real minWeaponSpeed = detWeap ? detWeap->getMinWeaponSpeed() : 0.0f;
 
 	// if an object, aim at the center, not the ground part
+	const char *ra3TargetVecOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_TARGET_OFFSET_OLD");
+	const Bool ra3TargetVecOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(ra3TargetVecOld && ra3TargetVecOld[0] == '1');
+	m_ra3HasTargetVecOffset = FALSE;
+	m_ra3TargetVecLocal.zero();
 	Coord3D victimPosToUse;
 	if (victim)
 	{
-		victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), victimPosToUse);
-		// OpenCNC (rules 4; round 24 D 24.8 (b) change 1) to its Red Alert 3 shape (the gatehouse's kiosk: ra3AimAtGeometry)
-		Coord3D ra3Aim;
-		if (ra3AimAtGeometry(victim, ra3Aim))
-			victimPosToUse = ra3Aim;
-		// OpenCNC (rules 4, round 25 D section 8 (b) step 1) to a contact point, when the rule gives one (ra3PickAim)
-		// OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 TEMP_AIM_BASE: R51-12, Weapon::ra3AimsAtBase) a temporary weapon's (not an
-		// ability's): at the victim's position and following it there (local (0, 0, 0), not fixed), no contact point drawn
-		const Weapon *ra3Firing = Weapon::ra3FiringNow();
-		if (ra3Firing != nullptr && ra3Firing->ra3AimsAtBase())
+		if (ra3TargetVecOn && d->m_ra3TargetOffsetAlongVec)
 		{
-			victimPosToUse = *victim->getPosition();
+			const Coord3D *pp = projectile->getPosition();
+			const Coord3D *tp = victim->getPosition();
+			const Real vx = pp->x - tp->x, vy = pp->y - tp->y, vz = pp->z - tp->z;
+			const Real vlenSq = vx * vx + vy * vy + vz * vz;
+			victimPosToUse = *pp;
+			if (vlenSq > 0.0001f)
+			{
+				const Real inv = 1.0f / sqrtf(vlenSq);
+				victimPosToUse.x = tp->x + vx * inv * d->m_ra3TargetVectorOffset;
+				victimPosToUse.y = tp->y + vy * inv * d->m_ra3TargetVectorOffset;
+				victimPosToUse.z = tp->z + vz * inv * d->m_ra3TargetVectorOffset;
+			}
+			const Real ang = victim->getOrientation();
+			const Real c = Cos(ang), sn = Sin(ang);
+			const Real ldx = victimPosToUse.x - tp->x, ldy = victimPosToUse.y - tp->y;
+			m_ra3TargetVecLocal.x = ldx * c + ldy * sn;
+			m_ra3TargetVecLocal.y = -ldx * sn + ldy * c;
+			m_ra3TargetVecLocal.z = victimPosToUse.z - tp->z;
+			m_ra3HasTargetVecOffset = TRUE;
 			m_ra3HasLocalAim = TRUE;
-			m_ra3AimFixed = FALSE;
-			m_ra3LocalAim.zero();
+			m_ra3AimFixed = victim->isKindOf(KINDOF_STRUCTURE) || victim->isKindOf(KINDOF_IMMOBILE);
+			m_ra3LocalAim = m_ra3TargetVecLocal;
 		}
 		else
-			ra3PickAim(victim, detWeap, victimPosToUse);
+		{
+			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), victimPosToUse);
+			// OpenCNC (rules 4; round 24 D 24.8 (b) change 1) to its Red Alert 3 shape (the gatehouse's kiosk: ra3AimAtGeometry)
+			Coord3D ra3Aim;
+			if (ra3AimAtGeometry(victim, ra3Aim))
+				victimPosToUse = ra3Aim;
+			// OpenCNC (rules 4, round 25 D section 8 (b) step 1) to a contact point, when the rule gives one (ra3PickAim)
+			// OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 TEMP_AIM_BASE: R51-12, Weapon::ra3AimsAtBase) a temporary weapon's (not an
+			// ability's): at the victim's position and following it there (local (0, 0, 0), not fixed), no contact point drawn
+			const Weapon *ra3Firing = Weapon::ra3FiringNow();
+			if (ra3Firing != nullptr && ra3Firing->ra3AimsAtBase())
+			{
+				victimPosToUse = *victim->getPosition();
+				m_ra3HasLocalAim = TRUE;
+				m_ra3AimFixed = FALSE;
+				m_ra3LocalAim.zero();
+			}
+			else
+				ra3PickAim(victim, detWeap, victimPosToUse);
+		}
 	}
 	else
 	{
@@ -1993,7 +2031,11 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 	// 9: (OpenCNC, rules 4, E178 12-06) the shields' sweep and the black hole armors' pull
 	// 10: (OpenCNC, rules 4, E179 12-06, NBM-16) the way it has come (MaxDistanceToTravel)
 	// 11: (OpenCNC, rules 4, E211 12-08, 9-1 STRAIGHT_PROJ) a straight shot flying its line (ra3LineFly)
-	XferVersion currentVersion = 11;
+	// 12: (OpenCNC, rules 4, Phase 1B-2) TARGET_OFFSET_ALONG_TARGET_VECTOR state
+	const char *ra3TargetVecOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_TARGET_OFFSET_OLD");
+	const Bool ra3TargetVecOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(ra3TargetVecOld && ra3TargetVecOld[0] == '1');
+	XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || ra3TargetVecOn) ? 12 : 11);
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -2101,6 +2143,11 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 		xfer->xferReal( &m_ra3Travelled );	// (E179 12-06, NBM-16)
 	if( version >= 11 )
 		xfer->xferBool( &m_ra3LineFlying );	// (E211 12-08, 9-1)
+	if( version >= 12 )
+	{
+		xfer->xferBool( &m_ra3HasTargetVecOffset );
+		xfer->xferCoord3D( &m_ra3TargetVecLocal );
+	}
 
 }
 

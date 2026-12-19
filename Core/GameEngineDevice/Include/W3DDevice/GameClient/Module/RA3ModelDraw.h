@@ -186,6 +186,10 @@ public:
 	void showPart(const char *name, Bool show);
 	/// (E153 12-05, package 9B Lua: LUA-3) a part shown (1) or hidden (0) for good by showPart, -1 never set
 	Int partShown(const char *name) const;
+	/// (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) sets or queries bone visibility override
+	void setDestructionBone(const char *boneName, Bool show);
+	Int destructionBoneShown(const char *boneName) const;
+	Bool hasSubObject(const char *name) const;
 	/// (R10.11) whether a drawable's RA3 models may show in the camera's view (their bounds where the drawable is now);
 	/// true for one not drawn yet (its model not known), one drawn otherwise. For the drawables of the wider region of
 	/// Red Alert 3's view (W3DView::getAxisAlignedViewRegion) outside Zero Hour's

@@ -30,6 +30,7 @@
 #include "Common/SageAudio.h"
 #include "Common/SagePathMusic.h"
 #include "Common/file.h"
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/GameLogic.h"
 
 #include <algorithm>
@@ -448,9 +449,9 @@ void Music::update()
 		m_fading.clear();
 		return;
 	}
-	// a game starting stops the music
+	// a game starting stops shell music only when the in-game dynamic PathMusic state machine is disabled
 	const bool inGame = TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame();
-	if (inGame && !m_wasInGame && !m_event.empty())
+	if (inGame && !m_wasInGame && !m_event.empty() && !RA3AudioSettings4::pathMusicDynamicOn())
 		stop(FADE_MS);
 	m_wasInGame = inGame;
 

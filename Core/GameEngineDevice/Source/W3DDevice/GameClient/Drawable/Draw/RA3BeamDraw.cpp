@@ -24,6 +24,7 @@
 #include "Common/GameCommon.h"
 #include "Common/Geometry.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAssetStream.h"
 #include "Common/SageEnums.h"
@@ -35,6 +36,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -369,6 +371,8 @@ struct LaserLook
 	float streamTubeRadius = 1.5f;
 	float streamOffsetMult = 1.0f;
 	uint32_t streamHitFX = 0;
+	bool hasEndOffset = false;
+	float endOffset[3] = {0.0f, 0.0f, 0.0f};
 };
 
 struct Beam
@@ -542,6 +546,14 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		    b.getInt("LaserId", 0) != look.laserStateId)
 			continue;
 		look.originBone = nameOrHash(b, "OriginBoneName");
+		const Sage::TokenObject eo = b.object("EndOffset");
+		if (eo.valid())
+		{
+			look.endOffset[0] = eo.getFloat("x", 0.0f);
+			look.endOffset[1] = eo.getFloat("y", 0.0f);
+			look.endOffset[2] = eo.getFloat("z", 0.0f);
+			look.hasEndOffset = (look.endOffset[0] != 0.0f || look.endOffset[1] != 0.0f || look.endOffset[2] != 0.0f);
+		}
 		if (look.isUprising)
 			readRule(b, look.stateRule);
 		particleList(b, "LaserEndParticleSystem", look.endSystems);
@@ -1367,6 +1379,28 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			}
 			if (victim)
 				victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+			// OpenCNC (rules 4, Phase 1B-2: LaserState::EndOffset 0x72C790, client-only 0-CRC)
+			if (r->look.hasEndOffset && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD") && GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD")[0] == '1'))
+			{
+				const float edx = to.x - from.x, edy = to.y - from.y, edz = to.z - from.z;
+				const float elen = sqrtf(edx * edx + edy * edy + edz * edz);
+				if (elen > 1.0f)
+				{
+					const float fx = edx / elen, fy = edy / elen, fz = edz / elen;
+					// Orthonormal basis: fwd = (fx, fy, fz), side = normalize(cross((0,0,1), fwd)) = (-fy, fx, 0)/hlen
+					float sx = -fy, sy = fx, sz = 0.0f;
+					const float slen = sqrtf(sx * sx + sy * sy);
+					if (slen > 1e-4f) { sx /= slen; sy /= slen; }
+					else { sx = 0.0f; sy = 1.0f; }
+					const float ux = sy * fz - sz * fy;
+					const float uy = sz * fx - sx * fz;
+					const float uz = sx * fy - sy * fx;
+					to.x += fx * r->look.endOffset[0] + sx * r->look.endOffset[1] + ux * r->look.endOffset[2];
+					to.y += fy * r->look.endOffset[0] + sy * r->look.endOffset[1] + uy * r->look.endOffset[2];
+					to.z += fz * r->look.endOffset[0] + sz * r->look.endOffset[1] + uz * r->look.endOffset[2];
+				}
+			}
 			// (R10.18) a converging beam: Radius off it at first, at its angle from the line to it, turning, to it at the end
 			if (b.converging)
 			{

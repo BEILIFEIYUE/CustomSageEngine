@@ -68,6 +68,8 @@ public:
 	Real m_adjustPerFrame = 0.0f;       ///< FlightPathAdjustDistPerSecond, a frame's
 	Real m_ra3AdjustRaw = -1.0f;	///< OpenCNC (rules 4, E258 12-14, SELF_ADJUST) RA3FlightPathAdjustRaw: the data's value as it is, a frame's cap; below 0 none
 	Bool m_ra3OrientToPath = FALSE;	///< (E258, under SHOCK_ARC) RA3OrientToFlightPath: the data's ORIENT_TO_FLIGHT_PATH (its nose along its flight)
+	Real m_ra3TargetVectorOffset = 0.0f;	///< TargetVectorOffset (0x7D83F0 / 0x7D8670)
+	Bool m_ra3TargetOffsetAlongVec = FALSE;	///< Flags TARGET_OFFSET_ALONG_TARGET_VECTOR
 	Bool m_noDetonate = FALSE;
 	Bool m_detonateCallsKill = FALSE;
 	Bool m_onlyOnCollision = FALSE;
@@ -139,7 +141,7 @@ private:
 
 	void controlPoints(Coord3D p[4]) const;
 	void detonate();
-	void land();
+	void land(Bool releaseNow = TRUE);
 	void release();
 
 	Int m_state;
@@ -152,5 +154,7 @@ private:
 	Real m_done;                ///< 0..1 of the way
 	UnsignedInt m_stuckUntil;
 	Bool m_ra3Split = FALSE;	///< (rules 4, E248 12-13, BITE_SPLIT) this flight's nuggets but its warheads went off at the fire (saved, version 2)
+	Bool m_ra3HasTargetVecOffset = FALSE;	///< TargetVectorOffset local offset active (saved, version 3)
+	Coord3D m_ra3TargetVecLocal;	///< TargetVectorOffset in target's local frame (saved, version 3)
 	Coord3D m_ra3Step;	///< (rules 4, E258 12-14, under SHOCK_ARC) its last frame's step (ra3FlightAxis; not saved: each step sets it before it goes off)
 };
