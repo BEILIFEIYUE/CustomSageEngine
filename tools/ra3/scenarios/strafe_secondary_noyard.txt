@@ -1,0 +1,26 @@
+# strafe_secondary_noyard (rules 4, E270 12-16, the fifth cycle's no. 6 PP_SECONDARY; R52-26 = R52B-3: 7C8BB0 case 14, no object passing
+# NearestSecondaryObjectFilter -> the spell book's own place, E2): strafe_secondary with the player's construction yard killed first:
+# the planes are made at the click + 3000 x the unit vector to the spell book (the calibration's [ra3power] line names "secondary 0 at
+# <the book's place>": where our spell book is, the map's origin in the original, is the calibration's to say; a different place is a
+# DEFERRED row, not a fix here).
+#  new: the leader 3000 from the click (or as the grid's snap leaves it); =1: 1500.
+# PLACEHOLDER: the frames after 21 (the calibration's). A STAND-IN's note: a yard effectively dead is not taken (E0).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+faction: Japan Allies
+timebase: 15
+0: anchor at 1520 1980
+0: find cy JapanConstructionYard near start 0 0
+1: rankpoints 1440
+3: protocol PlayerTech_Japan_FinalSquadron_Rank1
+5: spawn k1 me JapanAntiInfantryInfantry near start 300 0 facing 0
+10: spawn a1 enemy AlliedAntiVehicleVehicleTech1 near start 600 300 facing 180
+10: everyone stance HOLD_FIRE
+12: cy kill
+18: expect objects JapanConstructionYard = 0
+20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
+21: expect objects JapanFinalSquadronAircraft = 5
+21: find f1 JapanFinalSquadronAircraft near start 620 330
+21: ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 > 2900
+21: ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 < 1510
+400: expect objects JapanFinalSquadronAircraft = 0
+405: quit

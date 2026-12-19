@@ -1478,7 +1478,11 @@ void Drawable::updateDrawable(Real timeScale)
 	  m_colorTintEnvelope->update(); // defector fx, disable fx, etc...
 
 	if (m_selectionFlashEnvelope)
-		m_selectionFlashEnvelope->update(); // selection flashing
+	{
+		static const Bool flashMultOld = getenv("GGC_RA3_SELECT_FLASH_MULT_OLD") && getenv("GGC_RA3_SELECT_FLASH_MULT_OLD")[0] == '1';
+		const Bool flash30Hz = !flashMultOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+		m_selectionFlashEnvelope->update( flash30Hz ? 2.0f : 1.0f ); // selection flashing (53A730: 30 client steps/s in RA3)
+	}
 
 	//If we have an ambient sound, and we aren't currently playing it, attempt to play it now.
   // However, if the attached sound is a one-shot (non-looping) sound, don't restart it -- only
@@ -3762,7 +3766,17 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 		return TRUE;
 	const Sage::Asset *texture = nullptr;
 	float rect[4];
-	if (!RA3UIData::packedImage(seq[TheGameLogic->getFrame() % seq.size()], texture, rect))
+	// OpenCNC (rules 4, E273 12-18, HEAL_ICON_SEQ: R52-31 = R52C-5, 527900 -> 51A4D0, E2 + E3) ping-pong sequence: k = frame % 2n,
+	// k >= n -> 2n - 1 - k (15 images/s; GGC_RA3_HEAL_ICON_SEQ_OLD=1: frame % n)
+	static const Bool seqOld = getenv("GGC_RA3_HEAL_ICON_SEQ_OLD") && getenv("GGC_RA3_HEAL_ICON_SEQ_OLD")[0] == '1';
+	const size_t n = seq.size();
+	size_t seqIdx = TheGameLogic->getFrame() % n;
+	if (!seqOld && n > 0)
+	{
+		const size_t k = static_cast<size_t>(TheGameLogic->getFrame()) % (2 * n);
+		seqIdx = k >= n ? 2 * n - 1 - k : k;
+	}
+	if (!RA3UIData::packedImage(seq[seqIdx], texture, rect))
 		return TRUE;
 	const Real k = icons.healingIconScale * RA3UIData::interfaceScale();
 	const Real w = rect[2] * k, h = rect[3] * k;
@@ -6425,10 +6439,10 @@ void TintEnvelope::setDecayFrames( UnsignedInt frames )
 }
 
 //-------------------------------------------------------------------------------------------------
-void TintEnvelope::update()
+void TintEnvelope::update( Real stepMult )
 {
 	// TheSuperHackers @tweak The tint time step is now decoupled from the render update.
-	const Real timeScale = TheFramePacer->getActualLogicTimeScaleOverFpsRatio();
+	const Real timeScale = TheFramePacer->getActualLogicTimeScaleOverFpsRatio() * stepMult;
 
 	switch ( m_envState )
 	{

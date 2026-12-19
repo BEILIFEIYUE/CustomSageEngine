@@ -24,7 +24,8 @@ players: 1
 10: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b2p4
 every 1: within 10 25 report b2p4
 14: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 healthpct = 100
-15: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 healthpct < 100   # (e211ca2: launch f12, 4 steps, past its point f16, off f17 = t 15, on its point)
+15: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4old GGC_RA3_TEMP_AIM_BASE_OLD expect b2p4 healthpct < 100   # (e211ca2: launch f12, 4 steps, past its point f16, off f17 = t 15, on its point)
+16: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect b2p4 healthpct < 100   # (E251 / E269: TEMP_AIM_BASE aims at the victim's base, +1 step = t 16)
 40: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p4 healthpct < 100
 40: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2p6 healthpct < 100
 40: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b2g0 healthpct < 100

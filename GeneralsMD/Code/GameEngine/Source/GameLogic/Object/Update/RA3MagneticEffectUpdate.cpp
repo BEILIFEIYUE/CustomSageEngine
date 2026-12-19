@@ -65,6 +65,8 @@ void RA3MagneticEffectUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		// OpenCNC (rules 4, E178 12-06: the importer's ra3MagneticEffectLines)
 		{ "RA3MinPull", INI::parseReal, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3MinPull) },
 		{ "RA3MaxPull", INI::parseReal, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3MaxPull) },
+		{ "RA3ScalableDrawModuleId", INI::parseAsciiString, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3ScalableDrawModuleId) },
+		{ "RA3ScaledBoneName", INI::parseAsciiString, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3ScaledBoneName) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -79,6 +81,25 @@ RA3MagneticEffectUpdate::RA3MagneticEffectUpdate( Thing *thing, const ModuleData
 //-------------------------------------------------------------------------------------------------
 RA3MagneticEffectUpdate::~RA3MagneticEffectUpdate()
 {
+}
+
+Bool RA3MagneticEffectUpdate::ra3ScaledBone(AsciiString &drawModuleId, AsciiString &boneName, Real &amount) const
+{
+	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
+	if (d == nullptr || d->m_ra3ScalableDrawModuleId.isEmpty() || d->m_ra3ScaledBoneName.isEmpty())
+		return FALSE;
+	drawModuleId = d->m_ra3ScalableDrawModuleId;
+	boneName = d->m_ra3ScaledBoneName;
+	Bool active = m_ra3Active;
+	if (!ra3PullOn())
+	{
+		const Object *obj = getObject();
+		active = obj != nullptr && !obj->isEffectivelyDead();
+		for (size_t i = 0; active && i < d->m_requiredStatus.size(); ++i)
+			active = RA3WeaponStatuses::isOn(obj, d->m_requiredStatus[i].str());
+	}
+	amount = active ? d->m_radius : 0.0f;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

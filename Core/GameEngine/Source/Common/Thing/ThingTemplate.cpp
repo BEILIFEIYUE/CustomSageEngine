@@ -313,6 +313,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3ButtonImage",				INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3ButtonImage ) },
 	{ "RA3Portrait",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3Portrait ) },
 	{ "RA3HealthBoxHeight",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxHeight ) },
+	{ "RA3HealthBoxOffset",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxOffset ) },
 	{ "RA3SubGroupPriority",	INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3SubGroupPriority ) },
 	{ "RA3PathPriority",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3PathPriority ) },	// (M3 commit D)
 	{ "RA3MaxSimultaneousOfType",	INI::parseUnsignedInt,				nullptr, offsetof( ThingTemplate, m_ra3MaxSimultaneousOfType ) },	// (XSD fixes package 1, M-01)
@@ -331,6 +332,8 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
 	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
 	{ "RA3Freefall",				ThingTemplate::parseRA3Freefall,	nullptr, 0 },
+	{ "RA3WeaponSlot",			ThingTemplate::parseRA3WeaponSlot,	nullptr, 0 },
+	{ "RA3WeaponSlotEntry",		ThingTemplate::parseRA3WeaponSlotEntry,	nullptr, 0 },
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -1220,6 +1223,7 @@ ThingTemplate::ThingTemplate() :
   m_maxSimultaneousLinkKey = NAMEKEY_INVALID; // Not linked
   m_maxSimultaneousDeterminedBySuperweaponRestriction = false;
 	m_ra3HealthBoxHeight = -1.0f;
+	m_ra3HealthBoxOffset = 10.0f;
 	m_ra3SubGroupPriority = 500;
 	m_ra3PathPriority = 25;	// (rules 4, M3 commit D) the XSD's default
 	m_ra3MaxSimultaneousOfType = 0;	// (XSD fixes package 1, M-01) none given
@@ -1250,6 +1254,9 @@ ThingTemplate::ThingTemplate() :
 		m_ra3KindOf[k] = 0;
 	m_crusherLevel = 0;			//Unspecified, this object is unable to crush anything!
 	m_crushableLevel = 255; //Unspecified, this object is unable to be crushed by anything!
+	m_ra3MaxEngineWeaponSlots = 3;
+	m_ra3WeaponSlotChoice = TRUE;
+	m_ra3WeaponSlotsCopiedFromDefault = FALSE;
 
 }
 
@@ -1547,6 +1554,72 @@ void ThingTemplate::parseRA3Freefall( INI* ini, void *instance, void * /*store*/
 }
 
 //-------------------------------------------------------------------------------------------------
+void ThingTemplate::addRA3WeaponSlot( const RA3WeaponSlotSpec &spec, Int maxEngineSlots, Bool slotChoice )
+{
+	if (m_ra3WeaponSlotsCopiedFromDefault)
+	{
+		m_ra3WeaponSlotsCopiedFromDefault = FALSE;
+		m_ra3WeaponSlots.clear();
+	}
+	m_ra3MaxEngineWeaponSlots = maxEngineSlots;
+	m_ra3WeaponSlotChoice = slotChoice;
+	m_ra3WeaponSlots.push_back(spec);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: "RA3WeaponSlot = <slotId> <TURRET|HARDPOINT> <interleaved 0|1> <criteria 0..5> <maxEngineSlots> <slotChoice 0|1> <combined 0|1>" */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3WeaponSlot( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	RA3WeaponSlotSpec spec;
+	spec.slotId = INI::scanInt(ini->getNextToken());
+	const char *kind = ini->getNextToken();
+	spec.isTurret = (stricmp(kind, "HARDPOINT") != 0);
+	spec.interleaved = (INI::scanInt(ini->getNextToken()) != 0);
+	spec.criteria = INI::scanInt(ini->getNextToken());
+	const Int maxEngineSlots = INI::scanInt(ini->getNextToken());
+	const Bool slotChoice = (INI::scanInt(ini->getNextToken()) != 0);
+	const char *combTok = ini->getNextTokenOrNull();
+	spec.checkCombinedAttached = (combTok != nullptr && INI::scanInt(combTok) != 0);
+	self->addRA3WeaponSlot(spec, maxEngineSlots, slotChoice);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC: "RA3WeaponSlotEntry = <ordering> <weaponName> <upgradeName|-> [+<reqStatus>... -<forbidStatus>...]" */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseRA3WeaponSlotEntry( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	if (self->m_ra3WeaponSlots.empty())
+		return;
+	RA3WeaponSlotEntry entry;
+	entry.ordering = INI::scanInt(ini->getNextToken());
+	entry.weaponName = ini->getNextToken();
+	const char *upg = ini->getNextToken();
+	if (strcmp(upg, "-") != 0)
+		entry.upgradeName = upg;
+	for (const char *token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull())
+	{
+		if (token[0] == '+' && token[1] != '\0')
+			entry.requiredStatuses.push_back(AsciiString(token + 1));
+		else if (token[0] == '-' && token[1] != '\0')
+			entry.forbiddenStatuses.push_back(AsciiString(token + 1));
+	}
+	std::vector<RA3WeaponSlotEntry> &entries = self->m_ra3WeaponSlots.back().entries;
+	std::vector<RA3WeaponSlotEntry>::iterator pos = entries.end();
+	for (std::vector<RA3WeaponSlotEntry>::iterator it = entries.begin(); it != entries.end(); ++it)
+	{
+		if (entry.ordering < it->ordering)
+		{
+			pos = it;
+			break;
+		}
+	}
+	entries.insert(pos, entry);
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (Red Alert 3, rules 4, base package 2a M-09): "RA3KindOf = <names>": every KindOf of the object, by the current
 	* game's table (ra3KindOfBit; a name not in it is left out) */
 //-------------------------------------------------------------------------------------------------
@@ -1632,6 +1705,7 @@ void ThingTemplate::setCopiedFromDefault()
 {
 	m_armorCopiedFromDefault = true;
 	m_weaponsCopiedFromDefault = true;
+	m_ra3WeaponSlotsCopiedFromDefault = TRUE;
 	m_behaviorModuleInfo.setCopiedFromDefault(true);
 	m_drawModuleInfo.setCopiedFromDefault(true);
 	m_clientUpdateModuleInfo.setCopiedFromDefault(true);
@@ -1780,6 +1854,14 @@ Bool ThingTemplate::canPossiblyHaveAnyWeapon() const
 	{
 		if (it->hasAnyWeapons())
 			return true;
+	}
+	for (size_t s = 0; s < m_ra3WeaponSlots.size(); ++s)
+	{
+		for (size_t e = 0; e < m_ra3WeaponSlots[s].entries.size(); ++e)
+		{
+			if (m_ra3WeaponSlots[s].entries[e].weaponName.isNotEmpty())
+				return true;
+		}
 	}
 	return false;
 }

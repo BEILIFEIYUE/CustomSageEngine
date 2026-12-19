@@ -1090,6 +1090,11 @@ bool RA3UIData::hoverOutlined(const Object *o)
 		return false;
 	if (o->isLocallyControlled())
 		return true;
+	// OpenCNC (rules 4, E273 12-18, HOVER_ENEMY: R52-52 = R52C-24, test29-1-p40 E3) any selectable object under the mouse gets a hover
+	// outline (white, or red when attackable); GGC_RA3_HOVER_ENEMY_OLD=1: local and neutral only, as before
+	static const bool hoverEnemyOld = getenv("GGC_RA3_HOVER_ENEMY_OLD") && getenv("GGC_RA3_HOVER_ENEMY_OLD")[0] == '1';
+	if (!hoverEnemyOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		return true;
 	static const bool old = getenv("GGC_RA3_OUTLINE_NEUTRAL_OLD") && getenv("GGC_RA3_OUTLINE_NEUTRAL_OLD")[0] == '1';
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	return !old && me && o->getTeam() && me->getRelationship(o->getTeam()) == NEUTRAL;
@@ -1099,6 +1104,7 @@ bool RA3UIData::hoverOutlined(const Object *o)
 bool RA3UIData::selectionFlash(const Drawable *d, float out[3])
 {
 	static const bool old = getenv("GGC_RA3_SELECT_FLASH_OLD") && getenv("GGC_RA3_SELECT_FLASH_OLD")[0] == '1';
+	static const bool multOld = getenv("GGC_RA3_SELECT_FLASH_MULT_OLD") && getenv("GGC_RA3_SELECT_FLASH_MULT_OLD")[0] == '1';
 	const Object *o = d && !old ? d->getObject() : nullptr;
 	const Vector3 *c = o ? d->getSelectionColor() : nullptr;
 	if (!c || !TheGlobalData)
@@ -1108,17 +1114,28 @@ bool RA3UIData::selectionFlash(const Drawable *d, float out[3])
 	peak.setFromInt(TheGlobalData->m_selectionFlashHouseColor ? o->getIndicatorColor() : 0xffffffff);
 	const Real f = TheGlobalData->m_selectionFlashSaturationFactor;
 	const Real p[3] = {peak.red * f - f * 0.5f, peak.green * f - f * 0.5f, peak.blue * f - f * 0.5f};
+	const Real peakRgb[3] = {peak.red, peak.green, peak.blue};
 	const Real v[3] = {c->X, c->Y, c->Z};
+	const bool linearMult = !multOld && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
 	bool any = false;
 	for (int k = 0; k < 3; ++k)
 	{
-		// (the envelope: the peak at once, then down to none in 4 logic frames; here at the peak while it is above three quarters of
-		// it, then down to none by a quarter: about 0.13 s and 0.13 s, as Q4)
 		Real g = 0.0f;
 		if (p[k] != 0.0f)
 		{
-			const Real a = 2.0f * (v[k] / p[k] - 0.25f);
-			g = p[k] * (a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a);
+			if (linearMult)
+			{
+				// (E273 12-18, SELECT_FLASH_MULT: R52-52 = R52C-25, 5261A0 / 52E844 / 529450(color, 0, 4, 1), E2) peak multiplier
+				// 1 + SelectionFlashSaturationFactor (1.5), linear 4-step decay back to 1 at 30 client steps/s
+				const Real ratio = v[k] / p[k];
+				const Real clamped = ratio < 0.0f ? 0.0f : ratio > 1.0f ? 1.0f : ratio;
+				g = peakRgb[k] * f * clamped;
+			}
+			else
+			{
+				const Real a = 2.0f * (v[k] / p[k] - 0.25f);
+				g = p[k] * (a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a);
+			}
 		}
 		out[k] = static_cast<float>(g);
 		any = any || g != 0.0f;

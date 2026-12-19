@@ -810,6 +810,14 @@ void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, 
 	ai->aiMoveToPosition(pos, cmdSource);
 }
 
+// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_MOVE_OBJECT): see the header. Not kept in the AI player's list (a module's)
+void aiMoveToObject(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource)
+{
+	logOrder(ai, origin, "move to object", cmdSource);
+	const ModuleOrder moduleOrder(origin);
+	ai->aiMoveToObject(obj, cmdSource);
+}
+
 void aiAbilityApproach(AIUpdateInterface *ai, const Coord3D *pos, CommandSourceType cmdSource)
 {
 	logOrder(ai, ORIGIN_ABILITY, "move", cmdSource);

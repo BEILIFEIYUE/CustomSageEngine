@@ -1,0 +1,52 @@
+# disable_expiry_emp (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY; diag/e271/dl/s_e271.py; GGC_RA3_DISABLE_EXPIRY_OLD;
+# R52-37 = R52B-11, dxp52: 745E10, called by Object_onFrame 78E560 at segment 1's end, before the frame's module updates, E2; t52a: the
+# carrier's EMP on the Guardian 1112, 7AE860(type 2, till 48108) at 47958 = 150 frames, off in 48108, E3). A disabled type whose frame F
+# has come goes off before F's updates: the unit acts in F. Before (=1, the HEAD): only at F's end, it acts from F + 1.
+# The test verb's EMP of 150 frames at t 20 (given at the end of frame 20: on in the updates of 21 .. 169; F = 170):
+#  g1 (a Guardian) told to move east at 100: kept (DISABLED_CMD_KEEP); new: given by the AI update of 170 (remembered move at 170); =1: at 171.
+#  g3 (a Guardian) told at 100 to attack the Hammer e1 300 east: kept; new: its target e1 at 170; =1: at 171.
+#  g4 (a Guardian) EMPed with no command: enabled at 170 both ways, still.
+#  g2 (a Guardian) HELD 150 (the AI's own type): its move run at once both ways (a guard).
+# The scenario's expect lines run at the frame's end: "enabled at 170" holds both ways (the HEAD lifts it at the end of 170); what tells
+# the two apart is what the AI update of 170 did.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without
+# graphics: -headless -noFPSLimit.
+faction: Allies Soviet
+timebase: 15
+0: anchor at 1520 1980
+0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -450 0 facing 0
+0: spawn g2 me AlliedAntiVehicleVehicleTech1 near start -450 -150 facing 0
+0: spawn g3 me AlliedAntiVehicleVehicleTech1 near start -450 -300 facing 0
+0: spawn g4 me AlliedAntiVehicleVehicleTech1 near start -450 -450 facing 0
+0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near g3 300 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+4: e1 stop
+10: measure g1
+20: g1 disable EMP 150
+20: g3 disable EMP 150
+20: g4 disable EMP 150
+20: g2 disable HELD 150
+100: g1 move near g1 300 0
+100: g2 move near g2 300 0
+100: g3 attack e1
+every 1: within 165 175 report g1 g2 g3 g4
+every 15: report g1 g2 g3 g4 e1
+every 1: within 21 169 expect g1 disabled EMP
+every 1: within 21 169 expect g1 still
+every 1: within 101 169 expect g3 attacking none
+169: expect g1 remembered idle
+# F = 170: off before the updates (new) / at the frame's end (=1)
+170: expect g1 enabled EMP
+170: expect g3 enabled EMP
+170: expect g4 enabled EMP
+170: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect g1 remembered move
+170: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect g1 remembered idle
+170: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect g3 attacking e1
+170: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect g3 attacking none
+171: expect g1 remembered move
+171: expect g3 attacking e1
+240: expect g1 distance at 1070 1980 > 100
+240: expect g4 still
+240: expect g2 distance at 1370 1830 > 290
+241: quit

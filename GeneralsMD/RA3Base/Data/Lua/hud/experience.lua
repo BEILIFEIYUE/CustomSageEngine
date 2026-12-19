@@ -130,6 +130,9 @@ function experience.attach(stage, onStore)
       if tut and tut.isElementDisabled and tut.isElementDisabled("OpenPlayerTechStoreButton") then
         return
       end
+      if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+        setFlashing(false)
+      end
       if onStore then
         onStore()
       end
@@ -211,13 +214,30 @@ function experience.update()
       flash.visible = true   -- (E225 12-11: its frames show it or not, "_on" / "_off": setFlashing below)
     end
   end
-  -- (E225 12-11, UI-1: issue 38) flashing while there are points to spend and something to buy; the arrows going round
-  s.buyLook = (s.buyLook or 0) - 1
-  if s.flashPoints ~= points or s.buyLook <= 0 then
-    s.flashPoints, s.buyLook = points, BUY_EVERY
-    s.canBuy = points > 0 and canBuy()
+  -- (E273 12-18, STORE_FLASH: R52-51 = R52C-20, ABD860 / ABD920, E2) flash starts only when protocol points increase, and stops
+  -- when opening the tech store; GGC_RA3_STORE_FLASH_OLD=1: flash while points > 0 and canBuy(), as before
+  if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+    if s.prevPoints == nil then
+      s.prevPoints = points
+    elseif points > s.prevPoints then
+      s.prevPoints = points
+      setFlashing(false)
+      setFlashing(true)
+      local ui = require("ui")
+      if ui and ui.sound then
+        ui.sound("GuiPlayerTechPointEarned")
+      end
+    else
+      s.prevPoints = points
+    end
+  else
+    s.buyLook = (s.buyLook or 0) - 1
+    if s.flashPoints ~= points or s.buyLook <= 0 then
+      s.flashPoints, s.buyLook = points, BUY_EVERY
+      s.canBuy = points > 0 and canBuy()
+    end
+    setFlashing(s.canBuy == true)
   end
-  setFlashing(s.canBuy == true)
   arrowsUpdate()
 end
 

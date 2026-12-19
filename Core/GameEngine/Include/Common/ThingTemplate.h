@@ -346,6 +346,7 @@ class ThingTemplate : public Overridable
 {
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(ThingTemplate, "ThingTemplatePool" )
+	friend class SageBinaryBinder;
 
 private:
 
@@ -686,6 +687,7 @@ public:
 	/// OpenCNC (Red Alert 3, R10.2): how high its health bar is (the top of the highest of its geometry's shapes, the
 	/// engine's geometry being only the first: a construction yard's is its 5-high deck); 0: the geometry's
 	Real getRA3HealthBoxHeight() const { return m_ra3HealthBoxHeight; }
+	Real getRA3HealthBoxOffset() const { return m_ra3HealthBoxOffset; }
 	/// OpenCNC (Red Alert 3, R11.3): its place among the kinds selected together (SubGroupPriority: the lower first; the
 	/// selection panel's subgroups, TAB the next); 500 if not given
 	Int getRA3SubGroupPriority() const { return m_ra3SubGroupPriority; }
@@ -793,6 +795,33 @@ public:
 	};
 	const RA3Freefall &getRA3Freefall() const { return m_ra3Freefall; }
 	static void parseRA3Freefall( INI* ini, void *instance, void *store, const void* userData );
+
+	/// OpenCNC: native SAGE 2.0 linear weapon slot specifications (eliminates exponential 2^N WeaponSet combinations,
+	/// 8-status cap, and 31-upgrade single-mutex limit when evaluated live by WeaponSet::updateWeaponSet).
+	struct RA3WeaponSlotEntry
+	{
+		Int ordering = 0;
+		AsciiString weaponName;
+		AsciiString upgradeName;
+		std::vector<AsciiString> requiredStatuses;
+		std::vector<AsciiString> forbiddenStatuses;
+	};
+	struct RA3WeaponSlotSpec
+	{
+		Int slotId = 0;
+		Bool isTurret = FALSE;
+		Bool interleaved = FALSE;
+		Int criteria = 0;
+		Bool checkCombinedAttached = FALSE;
+		std::vector<RA3WeaponSlotEntry> entries;
+	};
+	const std::vector<RA3WeaponSlotSpec> &getRA3WeaponSlots() const { return m_ra3WeaponSlots; }
+	Int getRA3MaxEngineWeaponSlots() const { return m_ra3MaxEngineWeaponSlots; }
+	Bool getRA3WeaponSlotChoice() const { return m_ra3WeaponSlotChoice; }
+	void clearRA3WeaponSlots() { m_ra3WeaponSlots.clear(); m_ra3WeaponSlotsCopiedFromDefault = FALSE; }
+	void addRA3WeaponSlot( const RA3WeaponSlotSpec &spec, Int maxEngineSlots = 3, Bool slotChoice = TRUE );
+	static void parseRA3WeaponSlot( INI* ini, void *instance, void *store, const void* userData );
+	static void parseRA3WeaponSlotEntry( INI* ini, void *instance, void *store, const void* userData );
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -967,6 +996,7 @@ private:
 	AsciiString m_ra3ButtonImage;	///< OpenCNC (Red Alert 3): getRA3ButtonImage
 	AsciiString m_ra3Portrait;		///< OpenCNC (Red Alert 3): getRA3Portrait
 	Real m_ra3HealthBoxHeight;		///< OpenCNC (Red Alert 3, R10.2): getRA3HealthBoxHeight
+	Real m_ra3HealthBoxOffset;		///< OpenCNC (rules 4, E273 12-18, HEALTHBOX_OFFSET: 5277A0 +0xC0 HealthBoxHeightOffset, default 10)
 	Int m_ra3SubGroupPriority;		///< OpenCNC (Red Alert 3, R11.3): getRA3SubGroupPriority
 	Int m_ra3PathPriority;			///< OpenCNC (Red Alert 3, rules 4 M3 commit D): getRA3PathPriority
 	UnsignedInt m_ra3MaxSimultaneousOfType;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3MaxSimultaneousOfType
@@ -986,6 +1016,10 @@ private:
 	Bool m_hasRA3KindOf;				///< OpenCNC (base package 2a M-09): an RA3KindOf line was read
 	std::vector<AsciiString> m_ra3EquivalentTo;	///< OpenCNC (Red Alert 3, base package 2a M-45): isEquivalentTo
 	RA3Freefall m_ra3Freefall;			///< OpenCNC (Red Alert 3, bridges): getRA3Freefall
+	std::vector<RA3WeaponSlotSpec> m_ra3WeaponSlots;	///< OpenCNC: native SAGE 2.0 linear weapon slots
+	Int m_ra3MaxEngineWeaponSlots;		///< OpenCNC: max engine slots available for native evaluation (3 or 12)
+	Bool m_ra3WeaponSlotChoice;			///< OpenCNC: whether secondary slots keep alternative weapon entries
+	Bool m_ra3WeaponSlotsCopiedFromDefault;	///< OpenCNC: clears inherited native weapon slots on override
 
 
 };

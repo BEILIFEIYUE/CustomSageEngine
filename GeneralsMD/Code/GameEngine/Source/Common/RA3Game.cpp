@@ -70,6 +70,7 @@
 #include "GameClient/Mouse.h"
 #include "GameClient/View.h"
 #include "Common/Upgrade.h"
+#include "Common/SageBinaryBinder.h"
 #include "Common/SageEnums.h"
 #include "Common/RA3OriginalReplay.h"
 #include "Common/OpenCNCRules.h"
@@ -102,6 +103,10 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/SlowDeathBehavior.h"
+#include "GameClient/RA3GameAPI.h"
+
+// OpenCNC (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
+Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType) = nullptr;
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3Chrono.h"	// OpenCNC (rules 4, E146 12-04) the chrono stores' markers, imported last
@@ -3144,6 +3149,24 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u uimove %s at %.1f %.1f: %s %d", t, w[1].c_str(), at.x, at.y, m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
 		return;
 	}
+	// OpenCNC (E272 12-18, FRIEND_WEAPON_TARGET) uiclick <unit> <target>: the unit selected, a right-click on target through the interface
+	if (w[0] == "uiclick" && w.size() >= 3)
+	{
+		Object *o = unitByName(w[1]);
+		Object *target = unitByName(w[2]);
+		if (!o || !o->getDrawable() || !target || !target->getDrawable() || !TheInGameUI)
+		{
+			scn("t=%u uiclick %s %s: no such unit", t, w[1].c_str(), w[2].c_str());
+			return;
+		}
+		TheInGameUI->deselectAllDrawables();
+		TheInGameUI->selectDrawable(o->getDrawable());
+		RA3Commands::postSelect(std::vector<const Object *>{o});
+		static CommandTranslator s_uiClick;
+		const GameMessage::Type m = s_uiClick.ra3ScenarioContextOrder(target->getDrawable(), target->getPosition(), CommandTranslator::DO_COMMAND);
+		scn("t=%u uiclick %s %s: %s %d", t, w[1].c_str(), w[2].c_str(), m == GameMessage::MSG_INVALID ? "refused" : "issued", (int)m);
+		return;
+	}
 	if ((w[0] == "select" || w[0] == "camera") && w.size() >= 2)
 	{
 		// (R7.8 (4)) camera <where>: a place
@@ -3845,6 +3868,52 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, d != nullptr && v == want, text);
 			return;
 		}
+		// OpenCNC (E273 12-18, visuals package; read-only test aids, not in CRC)
+		if (what == "hoveroutline" && w.size() >= 4)
+		{
+			const bool on = RA3UIData::hoverOutlined(o);
+			snprintf(text, sizeof(text), "%s hoveroutline %s (%s)", w[1].c_str(), w[3].c_str(), on ? "yes" : "no");
+			expectResult(c, (w[3] == "yes") == on, text);
+			return;
+		}
+		if (what == "healthboxz" && w.size() >= 5)
+		{
+			Coord3D hp;
+			o->getHealthBoxPosition(hp);
+			const Real dz = hp.z - o->getPosition()->z;
+			snprintf(text, sizeof(text), "%s healthboxz %.1f %s %s", w[1].c_str(), dz, w[3].c_str(), w[4].c_str());
+			expectResult(c, compare(dz, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "bhscale" && w.size() >= 5)
+		{
+			static const NameKeyType magnetKey = NAMEKEY("RA3MagneticEffectUpdate");
+			const RA3MagneticEffectUpdate *m = static_cast<const RA3MagneticEffectUpdate *>(o->findUpdateModule(magnetKey));
+			AsciiString modId, bone;
+			Real amt = -1.0f;
+			const Bool ok = m != nullptr && m->ra3ScaledBone(modId, bone, amt);
+			snprintf(text, sizeof(text), "%s bhscale %.1f (%s/%s) %s %s", w[1].c_str(), amt, modId.str(), bone.str(), w[3].c_str(), w[4].c_str());
+			expectResult(c, ok && compare(amt, w[3], (Real)atof(w[4].c_str())), text);
+			return;
+		}
+		if (what == "rangecircles" && w.size() >= 6)
+		{
+			if (o->getDrawable() && TheInGameUI)
+			{
+				TheInGameUI->deselectAllDrawables();
+				TheInGameUI->selectDrawable(o->getDrawable());
+			}
+			const int wantMode = atoi(w[3].c_str());
+			std::vector<RA3PlacementGrid::RangeCircle> circles;
+			RA3PlacementGrid::rangeCircles(circles);
+			int cnt = 0;
+			for (const auto &rc : circles)
+				if (rc.mode == wantMode)
+					++cnt;
+			snprintf(text, sizeof(text), "%s rangecircles mode %d: %d %s %s", w[1].c_str(), wantMode, cnt, w[4].c_str(), w[5].c_str());
+			expectResult(c, compare((Real)cnt, w[4], (Real)atof(w[5].c_str())), text);
+			return;
+		}
 		if (what == "subobject" && w.size() >= 5)
 		{
 			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden": a part of its Red Alert 3
@@ -3995,6 +4064,37 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				return;
 			}
 		}
+		if (what == "uiattack" && w.size() >= 5)
+		{
+			// OpenCNC (E272 12-18, FRIEND_WEAPON_TARGET: read-only test aid, not in CRC) expect <unit> uiattack <target> yes|no|invalid
+			const Object *target = unitByName(w[3]);
+			const CanAttackResult res = (o && target) ? o->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_PLAYER)
+			                                          : ATTACKRESULT_NOT_POSSIBLE;
+			const char *got = (res == ATTACKRESULT_POSSIBLE || res == ATTACKRESULT_POSSIBLE_AFTER_MOVING) ? "yes"
+			                : (res == ATTACKRESULT_INVALID_SHOT) ? "invalid" : "no";
+			snprintf(text, sizeof(text), "%s uiattack %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(), got);
+			expectResult(c, target != nullptr && w[4] == got, text);
+			return;
+		}
+		if (what == "uipick" && w.size() >= 5)
+		{
+			// OpenCNC (E272 12-18, PICK_COLBOX: read-only test aid, not in CRC) expect <unit> uipick <where> <unit2>|none
+			size_t k = 3;
+			Coord3D at;
+			if (parseWhere(w, k, at) && k < w.size())
+			{
+				at.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(at.x, at.y) : 0.0f;
+				const Coord3D rayStart = {at.x, at.y, at.z + 400.0f};
+				const Coord3D rayEnd = {at.x, at.y, at.z - 50.0f};
+				Drawable *pickedDraw = TheRA3PickQuery ? TheRA3PickQuery(&rayStart, &rayEnd, PICK_TYPE_SELECTABLE) : nullptr;
+				const Object *pickedObj = pickedDraw ? pickedDraw->getObject() : nullptr;
+				const Object *wantObj = w[k] == "none" ? nullptr : unitByName(w[k]);
+				snprintf(text, sizeof(text), "uipick at %.1f %.1f %s (got %s)", at.x, at.y, w[k].c_str(),
+				         pickedObj ? pickedObj->getTemplate()->getName().str() : "none");
+				expectResult(c, TheRA3PickQuery != nullptr && pickedObj == wantObj && (wantObj != nullptr || w[k] == "none"), text);
+				return;
+			}
+		}
 		if (what == "uimove" && w.size() >= 5)
 		{
 			// (P-F PF-10) the unit selected: the interface's cursor for a move on the ground there (DO_HINT)
@@ -4017,7 +4117,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (R5.8) whether that would take it now (its contain's rules: who, how many)
 			const Object *into = unitByName(w[3]);
-			ContainModuleInterface *ci = into ? into->getContain() : nullptr;
+			ContainModuleInterface *ci = into ? into->getContainFor(o, TRUE) : nullptr;
 			const bool can = ci && ci->isValidContainerFor(o, TRUE);
 			snprintf(text, sizeof(text), "%s %s %s", w[1].c_str(), what.c_str(), w[3].c_str());
 			expectResult(c, what == "canenter" ? can : !can, text);
@@ -5605,6 +5705,7 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || GGC_LOGIC_ENV("RA3_IMPORT_ALL") != nullptr;
 	// OpenCNC (rules 4, E213 12-08, 9-4) a rules-4 game (set before prepareMap imports, as the bridges' rule above): Sage::ImportOptions::ra3Rules4
 	opt.ra3Rules4 = Pathfinder::ra3Rules4Game();
+	opt.directBinaryTemplates = (SageBinaryBinder::directBinaryOn() != FALSE);
 	// (R6.7) the secret protocols are the engine's sciences in Red Alert 3 mode (importGameData)
 	if (TheGlobalData->m_ra3Only && TheScienceStore)
 		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };
@@ -5637,6 +5738,8 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 struct CommandIni
 {
 	std::string name, text;
+	std::vector<Sage::BinaryCommandButtonItem> binaryButtons;
+	std::vector<Sage::BinaryCommandSetItem> binarySets;
 	bool loaded;
 };
 static std::vector<CommandIni> g_commandIni;
@@ -5651,6 +5754,8 @@ void RA3Game::importCommands(bool all)
 			c.loaded = true;
 			try
 			{
+				if (!c.binaryButtons.empty() || !c.binarySets.empty())
+					SageBinaryBinder::bindCommands(c.binaryButtons, c.binarySets);
 				loadIni(c.name, c.text);
 			}
 			catch (INIException &e)
@@ -5680,11 +5785,26 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 	}
 	try
 	{
-		const std::pair<const char *, const std::string *> parts[] = { { "upgrade", &r.upgradeIni }, { "specialpower", &r.specialPowerIni },
-			{ "fx", &r.fxListIni }, { "armor", &r.armorIni }, { "locomotor", &r.locomotorIni }, { "weapon", &r.weaponIni },
-			{ "projectile", &r.projectileIni }, { "ocl", &r.oclIni }, { "created", &r.createdIni }, { "object", &r.objectIni } };
-		for (const auto &p : parts)
-			loadIni("RA3:" + name + "." + p.first, *p.second);
+		SageBinaryBinder::bindUpgrades(r);
+		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
+		SageBinaryBinder::bindSpecialPowers(r, opt);
+		loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
+		SageBinaryBinder::bindFXLists(r);
+		loadIni("RA3:" + name + ".fx", r.fxListIni);
+		SageBinaryBinder::bindArmors(r);
+		loadIni("RA3:" + name + ".armor", r.armorIni);
+		SageBinaryBinder::bindLocomotors(r, opt);
+		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
+		SageBinaryBinder::bindWeapons(r);
+		loadIni("RA3:" + name + ".weapon", r.weaponIni);
+		SageBinaryBinder::bindProjectiles(r);
+		loadIni("RA3:" + name + ".projectile", r.projectileIni);
+		SageBinaryBinder::bindOCLs(r);
+		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		SageBinaryBinder::bindCreatedObjects(r);
+		loadIni("RA3:" + name + ".created", r.createdIni);
+		SageBinaryBinder::bindObjects(r);
+		loadIni("RA3:" + name + ".object", r.objectIni);
 	}
 	catch (...)
 	{
@@ -5707,11 +5827,26 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	}
 	try
 	{
-		const std::pair<const char *, const std::string *> parts[] = { { "upgrade", &r.upgradeIni }, { "specialpower", &r.specialPowerIni },
-			{ "fx", &r.fxListIni }, { "armor", &r.armorIni }, { "locomotor", &r.locomotorIni }, { "weapon", &r.weaponIni },
-			{ "projectile", &r.projectileIni }, { "ocl", &r.oclIni }, { "created", &r.createdIni }, { "object", &r.objectIni } };
-		for (const auto &p : parts)
-			loadIni("RA3:" + name + "." + p.first, *p.second);
+		SageBinaryBinder::bindUpgrades(r);
+		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
+		SageBinaryBinder::bindSpecialPowers(r, opt);
+		loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
+		SageBinaryBinder::bindFXLists(r);
+		loadIni("RA3:" + name + ".fx", r.fxListIni);
+		SageBinaryBinder::bindArmors(r);
+		loadIni("RA3:" + name + ".armor", r.armorIni);
+		SageBinaryBinder::bindLocomotors(r, opt);
+		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
+		SageBinaryBinder::bindWeapons(r);
+		loadIni("RA3:" + name + ".weapon", r.weaponIni);
+		SageBinaryBinder::bindProjectiles(r);
+		loadIni("RA3:" + name + ".projectile", r.projectileIni);
+		SageBinaryBinder::bindOCLs(r);
+		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		SageBinaryBinder::bindCreatedObjects(r);
+		loadIni("RA3:" + name + ".created", r.createdIni);
+		SageBinaryBinder::bindObjects(r);
+		loadIni("RA3:" + name + ".object", r.objectIni);
 	}
 	catch (...)
 	{
@@ -5769,24 +5904,50 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	};
 	try
 	{
+		part = "upgrade";
+		SageBinaryBinder::bindUpgrades(r);
 		load("upgrade", r.upgradeIni);
+		part = "specialpower";
+		SageBinaryBinder::bindSpecialPowers(r, opt);
 		load("specialpower", r.specialPowerIni);
+		part = "fx";
+		SageBinaryBinder::bindFXLists(r);
 		load("fx", r.fxListIni);
+		part = "armor";
+		SageBinaryBinder::bindArmors(r);
 		load("armor", r.armorIni);
+		part = "locomotor";
+		SageBinaryBinder::bindLocomotors(r, opt);
 		load("locomotor", r.locomotorIni);
+		part = "weapon";
+		SageBinaryBinder::bindWeapons(r);
 		load("weapon", r.weaponIni);
+		part = "projectile";
+		SageBinaryBinder::bindProjectiles(r);
 		load("projectile", r.projectileIni);
 		// (R5.11: the OCLs before the objects they make, which may use them in turn when they die: a falling aircraft's wreck;
 		// an OCL names its objects, found when it runs)
+		part = "ocl";
+		SageBinaryBinder::bindOCLs(r);
 		load("ocl", r.oclIni);
+		part = "created";
+		SageBinaryBinder::bindCreatedObjects(r);
 		load("created", r.createdIni);
+		part = "object";
+		SageBinaryBinder::bindObjects(r);
 		load("object", r.objectIni);
 		part = "command";
 		// (R6.3: the command buttons name objects, which must be there; the control bar holds them, there once the game
 		// client is: RA3Game::importCommands)
-		if (!r.commandIni.empty())
+		if (!r.commandIni.empty() || !r.binaryCommandButtons.empty() || !r.binaryCommandSets.empty())
 		{
-			g_commandIni.push_back({"RA3:" + name + ".command", r.commandIni, false});
+			CommandIni cmdEntry;
+			cmdEntry.name = "RA3:" + name + ".command";
+			cmdEntry.text = r.commandIni;
+			cmdEntry.binaryButtons = std::move(r.binaryCommandButtons);
+			cmdEntry.binarySets = std::move(r.binaryCommandSets);
+			cmdEntry.loaded = false;
+			g_commandIni.push_back(std::move(cmdEntry));
 			if (TheControlBar)
 				RA3Game::importCommands();
 		}

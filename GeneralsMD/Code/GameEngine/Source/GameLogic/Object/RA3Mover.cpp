@@ -256,6 +256,11 @@ Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 	// aircraft path (hoverFlyOn): its path steps (79CFA0), its curve and its arrival are this mover's, before M-26's test below
 	if (hoverFlyOn( obj, loco ))
 		return TRUE;
+	// OpenCNC (rules 4, E274 12-18, NOPHYS_MOVER: R52-21 = R52A-35, 777DC0 / 79CFA0 / 7DCFD0, E2) a no-physics HOVER
+	// locomotor (MagneticSatelliteEffectLvl1..3) runs on RA3Mover too. GGC_RA3_NOPHYS_MOVER_OLD=1: ra3StepWithoutPhysics
+	if (obj->getPhysics() == nullptr && Locomotor::ra3NoPhysicsMoverOn() &&
+		loco->getLocomotorTemplate()->getRA3Appearance() == RA3_APP_HOVER)
+		return TRUE;
 	if ((loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0 && !ra3HoverAirOld())
 		return FALSE;
 	switch (loco->getLocomotorTemplate()->getRA3Appearance())

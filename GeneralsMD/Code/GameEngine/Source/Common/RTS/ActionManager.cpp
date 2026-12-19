@@ -669,7 +669,7 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 #endif
 
 	// make sure our objectToEnter has a contain module.
-	ContainModuleInterface *contain = objectToEnter->getContain();
+	ContainModuleInterface *contain = objectToEnter->getContainFor(obj, mode == CHECK_CAPACITY);
 	if( !contain )
 	{
 		return FALSE;

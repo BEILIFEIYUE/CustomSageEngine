@@ -83,6 +83,23 @@ public:
 	Int m_weaponSlotCount;
 
 	RA3ModelDrawModuleData() : m_drawModule(-1), m_weaponSlotCount(0) {}
+	virtual void initFromSageDraw(const AsciiString &gameObject, Int drawModule, const AsciiString &model,
+		const AsciiString &turretBone, const AsciiString &turretPitchBone,
+		const Int *weaponSlotIds, const Int *weaponOrderings, Int weaponSlotCount) override
+	{
+		m_gameObject = gameObject;
+		m_drawModule = drawModule;
+		m_model = model;
+		m_turretBone = turretBone;
+		m_turretPitchBone = turretPitchBone;
+		m_weaponSlotCount = 0;
+		for (Int i = 0; i < weaponSlotCount && i < MAX_WEAPON_SLOTS; ++i)
+		{
+			m_weaponSlotId[i] = weaponSlotIds[i];
+			m_weaponOrdering[i] = weaponOrderings[i];
+			m_weaponSlotCount = i + 1;
+		}
+	}
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseWeaponSlots(INI *ini, void *instance, void *store, const void *userData);
 };
@@ -158,6 +175,8 @@ public:
 	/// of that type (View.h PickType) may hit, as a W3D model's collision type says (W3DModelDraw: KindOf SELECTABLE,
 	/// SHRUBBERY, MINE, FORCEATTACKABLE, none CLICK_THROUGH or dead): not the trees, the rocks, the cliffs
 	static Drawable *pick(const Vector3 &start, const Vector3 &end, Real *fraction, UnsignedInt pickType);
+	/// (E272 12-18, PICK_COLBOX) poses active drawables and picks along start..end for headless scenario verification
+	static Drawable *scenarioPick(const Coord3D *start, const Coord3D *end, UnsignedInt pickType);
 	/// where a weapon's bone of a drawable's RA3 model is now in the world: its WeaponFireFXBone, else its
 	/// WeaponLaunchBone (beams, tracers: client only); false when it has none
 	static Bool weaponBoneWorld(const Drawable *draw, WeaponSlotType wslot, Int barrel, Matrix3D &out);

@@ -671,9 +671,9 @@ static Bool ra3SuckDestroyOn()
 
 /// (E257, SUCK_DESTROY) 759260 after the store's push (ra3StoreSucked): each object of its +0x4B8 list destroyed (4EE150), then the object
 /// itself (4EE150), never 79EA50: no damage, no death (its die modules: no husk, no death FX / OCL / weapon, no EVA; no score, no
-/// experience to anyone), only its modules' deletion (our destroyObject: a container's riders go with it, OpenContain::onDelete; the
-/// original's contain module on 4EE150 E0). STAND-IN: +0x4B8 taken as the objects attached to it (RA3AttachUpdate's parent: the terror
-/// drone in it, the burst drone on it, a repair drone at it); what else that list holds E0. =1: o->kill(), as before
+/// experience to anyone), only its modules' deletion (our destroyObject: a container's riders go with it, OpenContain::onDelete; E274 12-18,
+/// R52-20, 767AD0 across 9 container vtables, E2: riders ejected and destroyed via 4EE150 in the same frame, and +0x4B8 confirmed as the
+/// single-level attached list -- E257-D3 promoted final). =1: o->kill(), as before
 static void ra3SuckDone(Object *o)
 {
 	if (!ra3SuckDestroyOn())
@@ -2093,7 +2093,8 @@ Bool ra3CurveHandLog()
 	the distance in XY less the bomber's bounding radius (558CC0, +0x120; at least 0) within its reach less 5 (713770: the AttackRange less
 	5 with the height term, BE6684 = 5.0: the AttackRange less 10; UseCenterForRangeCheck: centre to centre); t51n 1038 / 1046 handed at
 	+76 (100.496 within 101.18, not at +75's 113.932); the weapon fires at its second slot update after the hand (1038 +78, 1046 +77 by
-	the two modules' order in the frame, E0: ours 1038's, STAND-IN), both at 77.05 from T, the shot asking no range (R51-06)) a game of
+	the two modules' order in the frame; E274 12-18, R52-29, E3 + E2: both orders occur in retail depending on template module order, ours
+	matches 1038 -- E259-D3 promoted final), both at 77.05 from T, the shot asking no range (R51-06)) a game of
 	rules 4 with GGC_RA3_PP_CURVE_HAND_OLD and GGC_RA3_PP_CURVE_HAND_REACH_OLD unset. The Precision Strike (150: within 151.18) and the
 	Desolator bomb (300: 301.18) the same way (R51B-7: 7576E0 has no argument by the OCL) */
 Bool ra3CurveHandReachOn()
@@ -2486,6 +2487,22 @@ Bool RA3StrafeAreaUpdate::ra3SquadOn()
 	// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 STRAFE_SQUAD: R51-74 = R51TE-1..-3, E3)
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_SQUAD_OLD");
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6: R52-26 = R52B-2 / -3 / -4) see the header; each under STRAFE_SQUAD's new way
+Bool RA3StrafeAreaUpdate::s_ra3SecondaryMade = FALSE;
+
+Bool RA3StrafeAreaUpdate::ra3SquadWorldOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_INTER_WORLD_OLD");
+	return ra3SquadOn() && !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3StrafeAreaUpdate::ra3SquadClaimOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CLAIM_OLD");
+	return ra3SquadOn() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -42,6 +42,7 @@
 #include "GameLogic/Module/RA3PlayerPowers.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E150 12-05, the OCL package 2 6B) InvalidTargetsDeathUpdate
 #include "Common/GlobalData.h"	// (rules 4, E133 12-01: the path line)
+#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E270 12-16, PP_SECONDARY) GGC_LOGIC_ENV
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
@@ -108,6 +109,13 @@ static void parseOCLUpgradePair( INI* ini, void * /*instance*/, void *store, con
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E270 12-16, PP_SECONDARY) RA3NearestSecondary: the rest of the line is the filter (the importer's objectFilter)
+static void parseRA3NearestSecondary( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ )
+{
+	static_cast<WeaponObjectFilter *>( store )->parse( ini );
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 /* static */ void OCLSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse& p)
 {
@@ -121,6 +129,9 @@ static void parseOCLUpgradePair( INI* ini, void * /*instance*/, void *store, con
 		{ "ReferenceObject", INI::parseAsciiString, nullptr, offsetof( OCLSpecialPowerModuleData, m_referenceThingName ) },
 		{ "OCLAdjustPositionToPassable", INI::parseBool, nullptr, offsetof( OCLSpecialPowerModuleData, m_isOCLAdjustPositionToPassable ) },
 		{ "RA3DestinationOCL", INI::parseObjectCreationList, nullptr, offsetof( OCLSpecialPowerModuleData, m_ra3DestinationOCL ) },
+		// OpenCNC (rules 4, E270 12-16, PP_SECONDARY: R52B-3) the importer's two lines for 7C8BB0's case 14
+		{ "RA3CreateLocationOffset", INI::parseReal, nullptr, offsetof( OCLSpecialPowerModuleData, m_ra3CreateOffset ) },
+		{ "RA3NearestSecondary", parseRA3NearestSecondary, nullptr, offsetof( OCLSpecialPowerModuleData, m_ra3NearestSecondary ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -231,6 +242,17 @@ void OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 			break;
 		case CREATE_AT_LOCATION:
 			// this is the case where the special power stuff originates at the location of the mouse click
+			// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 PP_SECONDARY: R52-26 = R52B-3; 7C8BB0 case 14, E2) the importer's
+			// CREATE_AT_OFFSET_FROM_TARGET_ALONG_SECONDARY_OBJECT_VECTOR_AND_MOVE_TO_TARGET (RA3CreateLocationOffset: the Final Squadron's
+			// three): its OCL from the offset start (ra3OffsetStart) to the target, position 1 the start, position 2 the target.
+			// GGC_RA3_PP_SECONDARY_OLD=1: at the target, as before (the squad finds its own start, 1500 behind)
+			if( ra3OffsetStart( targetCoord, &creationCoord ) )
+			{
+				RA3StrafeAreaUpdate::s_ra3SecondaryMade = TRUE;
+				ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+				RA3StrafeAreaUpdate::s_ra3SecondaryMade = FALSE;
+				break;
+			}
 			creationCoord = targetCoord;
 			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
@@ -419,6 +441,134 @@ void OCLSpecialPower::ra3SnapToPathCell( Coord3D *p )
 	p->x = cx * 20.0f + 2.0f;
 	p->y = cy * 20.0f + 2.0f;
 	p->z = TheTerrainLogic->getGroundHeight( p->x, p->y );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 PP_SECONDARY: R52-26 = R52B-3, r52_result_B 1-1) see the header */
+// ------------------------------------------------------------------------------------------------
+Bool OCLSpecialPower::ra3SecondaryOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PP_SECONDARY_OLD" );
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** (E270 12-16, PP_SECONDARY: 6940E0, E2 + E1 (68E310's laps as 68D810's, r52_result_B 1-1 (3)); t51e fs-2's (47, 58) -> (48, 58), R52B-5,
+	E3 by the command list) a start put on the original's pathfinding cell of 20: the cell (trunc(x * 0.05f), trunc(y * 0.05f)); off
+	the grid: left as it is; a cell not to be walked -> the nearest that is: the laps round it (+x s, +y s, -x s + 1, -y s + 1 steps,
+	s = 1, 3, 5 ...: the first step +x; the nearest of a whole lap, the first of equals); then (20 X + 2, 20 Y + 2, the ground there).
+	STAND-IN: "not to be walked" is ours (one of our four ground cells in it water / cliff / obstacle / an impassable bridge; the
+	original's +0xC with 0x40000 or its low 4 bits 1 / 2 / 4 / 5); 400 cells looked at, none: the cell itself (E0).
+	ra3SnapToPathCell (E133, the Surveillance Sweep's) keeps its own rings: not changed here */
+// ------------------------------------------------------------------------------------------------
+static void ra3SnapStartCell( Coord3D *p )
+{
+	if( p == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr || TheTerrainLogic == nullptr )
+		return;
+	const Int cx = (Int)( p->x * 0.05f ), cy = (Int)( p->y * 0.05f );
+	// -1: off the grid; 0: to be walked; 1: not
+	auto state = []( Int x, Int y ) -> Int
+	{
+		if( x < 0 || y < 0 )
+			return -1;
+		Int barred = 0;
+		for( Int k = 0; k < 4; ++k )
+		{
+			Coord3D c;
+			c.set( x * 20.0f + ( ( k & 1 ) != 0 ? 15.0f : 5.0f ), y * 20.0f + ( ( k & 2 ) != 0 ? 15.0f : 5.0f ), 0.0f );
+			const PathfindCell *cell = TheAI->pathfinder()->getCell( LAYER_GROUND, &c );
+			if( cell == nullptr )
+				return -1;
+			const Int t = (Int)cell->getType();
+			if( t == PathfindCell::CELL_WATER || t == PathfindCell::CELL_CLIFF || t == PathfindCell::CELL_OBSTACLE ||
+				t == PathfindCell::CELL_BRIDGE_IMPASSABLE )
+				barred = 1;
+		}
+		return barred;
+	};
+	const Int here = state( cx, cy );
+	if( here < 0 )
+		return;
+	Int X = cx, Y = cy;
+	if( here != 0 )
+	{
+		static const Int dirX[4] = { 1, 0, -1, 0 };
+		static const Int dirY[4] = { 0, 1, 0, -1 };
+		Int budget = 400, dx = 0, dy = 0, best = 0;
+		for( Int s = 1; best == 0 && budget > 0; s += 2 )
+		{
+			budget -= 2 + 4 * s;
+			for( Int run = 0; run < 4; ++run )
+			{
+				const Int len = run < 2 ? s : s + 1;
+				for( Int k = 0; k < len; ++k )
+				{
+					dx += dirX[run];
+					dy += dirY[run];
+					const Int d2 = dx * dx + dy * dy;
+					if( ( best == 0 || d2 < best ) && state( cx + dx, cy + dy ) == 0 )
+					{
+						best = d2;
+						X = cx + dx;
+						Y = cy + dy;
+					}
+				}
+			}
+		}
+	}
+	p->x = X * 20.0f + 2.0f;
+	p->y = Y * 20.0f + 2.0f;
+	p->z = TheTerrainLogic->getGroundHeight( p->x, p->y );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** (E270 12-16, PP_SECONDARY: 7C8BB0 case 14 -> 709D90, E2) the secondary object: the one passing NearestSecondaryObjectFilter (from the
+	spell book: SAME_PLAYER JapanConstructionYard) whose centre is nearest the target in the plane, no radius; none: the spell book's
+	own place. The start: the target + CreateLocationOffset x the 3-D unit vector (the secondary - the target), then on its cell
+	(ra3SnapStartCell). STAND-IN: one effectively dead is not taken, equals go to the first in the objects' order (both E0); the
+	target on the secondary (no vector): FALSE, at the target as before (E0) */
+// ------------------------------------------------------------------------------------------------
+Bool OCLSpecialPower::ra3OffsetStart( const Coord3D &target, Coord3D *start ) const
+{
+	const OCLSpecialPowerModuleData *modData = getOCLSpecialPowerModuleData();
+	if( start == nullptr || modData->m_ra3CreateOffset <= 0.0f || !ra3SecondaryOn() || TheGameLogic == nullptr )
+		return FALSE;
+	const Object *book = getObject();
+	Coord3D second = *book->getPosition();
+	Object *found = nullptr;
+	Real best = 0.0f;
+	if( modData->m_ra3NearestSecondary.isSet() )
+		for( Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )
+		{
+			if( o == book || o->isEffectivelyDead() || !modData->m_ra3NearestSecondary.matches( o, book ) )
+				continue;
+			const Real dx = o->getPosition()->x - target.x, dy = o->getPosition()->y - target.y;
+			const Real d2 = dx * dx + dy * dy;
+			if( found == nullptr || d2 < best )
+			{
+				found = o;
+				best = d2;
+			}
+		}
+	if( found != nullptr )
+		second = *found->getPosition();
+	const Real ux = second.x - target.x, uy = second.y - target.y, uz = second.z - target.z;
+	const Real len = sqrtf( ux * ux + uy * uy + uz * uz );
+	if( len <= 0.001f )
+		return FALSE;
+	Coord3D at = target;
+	at.x += modData->m_ra3CreateOffset * ux / len;
+	at.y += modData->m_ra3CreateOffset * uy / len;
+	at.z += modData->m_ra3CreateOffset * uz / len;
+	const Coord3D raw = at;
+	ra3SnapStartCell( &at );
+	static const Bool tell = getenv( "GGC_RA3_CMD_LOG" ) != nullptr && getenv( "GGC_RA3_CMD_LOG" )[0] == '1';
+	if( tell )
+		fprintf( stderr, "[ra3power] frame %u: %s: offset start: target %.2f %.2f, secondary %u at %.2f %.2f, raw %.2f %.2f -> %.2f %.2f %.2f (PP_SECONDARY)\n",
+				 TheGameLogic->getFrame(), getPowerName().str(), target.x, target.y, found != nullptr ? (unsigned)found->getID() : 0u,
+				 second.x, second.y, raw.x, raw.y, at.x, at.y, at.z );
+	*start = at;
+	return TRUE;
 }
 
 // ------------------------------------------------------------------------------------------------

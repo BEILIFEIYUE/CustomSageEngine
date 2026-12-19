@@ -52,8 +52,10 @@
 #include "GameClient/Line2D.h"
 
 #include "GameLogic/AI.h"
+#include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -11791,25 +11793,27 @@ Bool Pathfinder::ra3LineQuery( const Object *obj, const Coord3D &from, const Coo
 	return TRUE;
 }
 
-/** OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST: R51-15 = R51B-49 / -50; 740A10 740AB2-740AD9 E2, 690C20 E1 (gp27.c,
-	r24 C 24.4.2), 6A7380 / 68B140's block +36 = 0, +37 = 1, +38 = 0 -> 0x3E E1 + E2) the magnetic singularity's "may it step there" (740A10's
-	first half: both true -> 1; its second half's loop returns 0 on both ways out, never "yes": not done). 690C20 at to: the footprint
-	(6882A0's count, ra3FootprintN, on Red Alert 3's 20-unit cells, ra3Box; our four cells each) each cell on the grid, not 5 / 6
-	(impassable), not a structure's (4: 690C20's a3 is 0, no obstacle let through), and no one else's claim on it, the position claim (+24's
-	chain) nor the goal claim (+12's): not counted its own, the one it rides in (Object_resolveId1004), a HORDE's (+204 0x400; STAND-IN
-	whose: its own taken), an infantryman to a PATH_THROUGH_INFANTRY one (+204 0x8000000, +192 0x400), its group's (6DD310). Then the line
-	query from its place to to with 0x3E (ra3LineQuery: a standing friend, a friend of a priority not below, an enemy or a neutral it cannot
+/** OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST: R51-15 = R51B-49 / -50; 740A10 740AB2-740AD9 E2, 690C20 E2
+	(E274 12-18, R52-22 = R52A-38 / -39: 690E0B-690ECA), 6A7380 / 68B140's block +36 = 0, +37 = 1, +38 = 0 -> 0x3E E1 + E2) the magnetic
+	singularity's "may it step there" (740A10's first half: both true -> 1; its second half's loop returns 0 on both ways out, never "yes":
+	not done). 690C20 at to: the footprint (6882A0's count, ra3FootprintN, on Red Alert 3's 20-unit cells, ra3Box; our four cells each) each
+	cell on the grid, not 5 / 6 (impassable), not a structure's (4: 690C20's a3 is 0, no obstacle let through), and no one else's claim on
+	it, the position claim (+24's chain) nor the goal claim (+12's): not counted its own, the one it rides in on the position claim only
+	(Object_resolveId1004, not on +12), a HORDE claimant when obj itself is not HORDE (+204 0x400), an infantryman to a
+	PATH_THROUGH_INFANTRY one (+204 0x8000000, +192 0x400), its group's on the goal claim only (6DD310, not on +24). Then the line query
+	from its place to to with 0x3E (ra3LineQuery: a standing friend, a friend of a priority not below, an enemy or a neutral it cannot
 	crush and not its target, the ground, the layer; moving units not looked at). An EMPed victim stands: the pulled ones keep apart.
 	STAND-IN: the claims are ours (our 10-unit cells, one claimant each; the original's chains hold all); the cell bit 0x40000 for a human
 	player (6DD470) not mapped. Shares the footprint (ra3FootprintN / ra3Box) and the unit rule (ra3CellUnitRule) with the line query and
-	69FCF0's readings (R51-24, E244-D6 still open: ra3GoalFits on our cells) */
+	69FCF0's readings (R51-24, R52-69: 6D9430 is in the air, not moving) */
 Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 {
 	const ObjectID me = obj->getID();
 	const Object *rideIn = obj->getContainedBy();
 	const ThingTemplate *mt = obj->getTemplate();
 	const Bool horde = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
-	const Bool rauPtevOn = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+	const Bool rauPtevOn = Sage::isUprisingData() &&
+		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 		!(GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD")[0] == '1');
 	const Bool throughInfantry = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
 	const Bool throughEnemyVehicles = rauPtevOn && mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES );
@@ -11829,7 +11833,7 @@ Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 					const PathfindCell::CellType type = cell->getType();
 					if (type == PathfindCell::CELL_OBSTACLE || type == PathfindCell::CELL_BRIDGE_IMPASSABLE || type == PathfindCell::CELL_IMPASSABLE)
 						return FALSE;
-					if (cell->getFlags() == PathfindCell::NO_UNITS || horde)
+					if (cell->getFlags() == PathfindCell::NO_UNITS)
 						continue;
 					const ObjectID claims[2] = { cell->getPosUnit(), cell->getGoalUnit() };
 					for (Int k = 0; k < 2; ++k)
@@ -11837,13 +11841,17 @@ Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 						if (claims[k] == INVALID_ID || claims[k] == me)
 							continue;
 						Object *u = TheGameLogic->findObjectByID( claims[k] );
-						if (u == nullptr || u == rideIn)
+						if (u == nullptr)
+							continue;
+						if (k == 0 && u == rideIn)
+							continue;
+						if (!horde && u->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE ))
 							continue;
 						if (throughInfantry && u->isKindOf( KINDOF_INFANTRY ))
 							continue;
 						if (throughEnemyVehicles && u->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( u ) == ENEMIES)
 							continue;
-						if (myGroup != nullptr && u->getGroup() == myGroup)
+						if (k == 1 && myGroup != nullptr && u->getGroup() == myGroup)
 							continue;
 						return FALSE;
 					}
@@ -14518,6 +14526,150 @@ Locomotor* Pathfinder::ra3ChooseBestLocomotor( const Object * /*obj*/, PathfindL
 	if (curLocomotor == nullptr)
 		return locomotorSet->getLocomotorAt( 0 );
 	return curLocomotor;
+}
+
+Bool Pathfinder::ra3ChronoTerrainKillOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_CHRONO_TERRAIN_KILL_OLD");
+	return TheGlobalData->m_ra3Only && ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, IDA displacement package 1: 0x7A7FC0 -> 0x69BB70 -> 0x69BAB0 -> 0x696FC0 + 0x690AD0, E1 + E2)
+Bool Pathfinder::ra3ChronoArrivalLegal( const Object *obj ) const
+{
+	if (obj == nullptr || obj->isKindOf( KINDOF_IMMOBILE ) || m_ra3Cells.empty())
+		return TRUE;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return TRUE;
+	const UnsignedInt ra3Surfaces = ai->getLocomotorSet().getValidRA3Surfaces();
+	if (ra3Surfaces == 0)
+		return TRUE;
+	const Coord3D &p = *obj->getPosition();
+	const Int X = REAL_TO_INT_FLOOR( p.x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( p.y * 0.050000001f );
+	const Int rawL = ra3LayersActive() ? ra3PointLayer( p ) : (Int)obj->getLayer();
+	const Int L = (rawL >= 2 && rawL <= 15 && m_ra3LayersBuilt) ? rawL : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	const ObjectID ignore = ai->getIgnoredObstacleID();
+	const LocomotorSurfaceTypeMask surf = ai->getLocomotorSet().getValidSurfaces();
+	if (c != nullptr && c->type != 5 && c->type != 6 && ra3G20GateC( c, ignore, surf, ra3Surfaces ) == 0)
+		return TRUE;
+	// 0x7A7FC0: 0x690AD0 ground cell type == 4 (structure obstacle) exempts KINDOF_HARVESTER (bit 17 = 0x20000)
+	const RA3Cell *gc = ra3Cell( X, Y );
+	if (gc != nullptr && gc->type == 4 && obj->isKindOf( KINDOF_HARVESTER ))
+		return TRUE;
+	return FALSE;
+}
+
+Bool Pathfinder::ra3LandingSurfaceKillOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LANDING_SURFACE_KILL_OLD");
+	return TheGlobalData->m_ra3Only && ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, IDA displacement package 1: 0x70CEB0 -> 0x6EF430, E1 + E2)
+Bool Pathfinder::ra3HasLocomotorForSurfaceAt( const Object *obj, const Coord3D *posOverride, Bool classifyPointLayer ) const
+{
+	if (obj == nullptr || obj->isKindOf( KINDOF_IMMOBILE ) || m_ra3Cells.empty())
+		return TRUE;
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai == nullptr)
+		return TRUE;
+	const LocomotorSet &locomotorSet = ai->getLocomotorSet();
+	if (locomotorSet.getValidRA3Surfaces() == 0)
+		return TRUE;
+	const Coord3D &p = posOverride != nullptr ? *posOverride : *obj->getPosition();
+	Int rawL = (Int)obj->getLayer();
+	if (classifyPointLayer && ra3LayersActive())
+		rawL = ra3PointLayer( p );
+	const Int L = (rawL >= 2 && rawL <= 15 && m_ra3LayersBuilt) ? rawL : 1;
+	const Int X = REAL_TO_INT_FLOOR( p.x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( p.y * 0.050000001f );
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	Int cellType = c != nullptr ? (Int)c->type : 0;
+	const Int rawCellType = cellType;
+	if (cellType == 4)
+		cellType = TheTerrainLogic->isUnderwater( p.x, p.y ) ? 1 : 0;
+	const UnsignedInt mask = ra3CB122C( cellType );
+	const Locomotor *found = nullptr;
+	const Int count = locomotorSet.getLocomotorCount();
+	for (Int i = 0; i < count; ++i)
+	{
+		const Locomotor *cand = locomotorSet.getLocomotorAt( i );
+		if (cand == nullptr)
+			continue;
+		const UnsignedInt lsurf = cand->getLocomotorTemplate()->getRA3Surfaces();
+		if ((mask & lsurf) != 0)
+		{
+			found = cand;
+			break;
+		}
+	}
+	if (found == nullptr)
+		return FALSE;
+	if (rawCellType == 9)
+	{
+		Real waterZ = 0.0f, terrainZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater( p.x, p.y, &waterZ, &terrainZ ))
+		{
+			const Real depth = waterZ - terrainZ;
+			const Int subType = depth > m_ra3DeepWaterDepth ? 7 : (depth > m_ra3WadeWaterDepth ? 1 : 0);
+			if ((ra3CB122C( subType ) & locomotorSet.getValidRA3Surfaces()) == 0)
+				return FALSE;
+		}
+	}
+	return TRUE;
+}
+
+Bool Pathfinder::ra3CheckLandingSurfaceOrKill( Object *obj, ObjectID killerID, Bool classifyPointLayer ) const
+{
+	if (!ra3LandingSurfaceKillOn() || obj == nullptr || obj->isEffectivelyDead())
+		return TRUE;
+	if (ra3HasLocomotorForSurfaceAt( obj, nullptr, classifyPointLayer ))
+		return TRUE;
+	// 0x7BA340: 0x79EA50(obj, 6 = DAMAGE_UNRESISTABLE, 1 = DEATH_NORMAL, killerID)
+	BodyModuleInterface *body = obj->getBodyModule();
+	if (body != nullptr)
+	{
+		DamageInfo di;
+		di.in.m_damageType = DAMAGE_UNRESISTABLE;
+		di.in.m_deathType = DEATH_NORMAL;
+		di.in.m_sourceID = killerID;
+		di.in.m_amount = body->getMaxHealth();
+		di.in.m_kill = TRUE;
+		obj->attemptDamage( &di );
+	}
+	else
+	{
+		obj->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
+	}
+	return FALSE;
+}
+
+Bool Pathfinder::ra3TransportExitSurfOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TRANSPORT_EXIT_SURF_OLD");
+	return TheGlobalData->m_ra3Only && ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, IDA displacement package 1: TransportContain 0x708940 + 0x68B0B0, E1 + E2)
+Bool Pathfinder::ra3TransportRiderCanExitAt( PathfindLayerEnum layer, const Locomotor *locomotor, const Coord3D *pos ) const
+{
+	if (locomotor == nullptr || pos == nullptr)
+		return FALSE;
+	const UnsignedInt lsurf = locomotor->getLocomotorTemplate()->getRA3Surfaces();
+	if (m_ra3Cells.empty() || lsurf == 0)
+		return const_cast<Pathfinder *>(this)->validMovementTerrain( layer, locomotor, pos );
+	const Int X = REAL_TO_INT_FLOOR( pos->x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( pos->y * 0.050000001f );
+	const Int L = ((Int)layer >= 2 && (Int)layer <= 15 && m_ra3LayersBuilt) ? (Int)layer : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	if (c == nullptr || c->type == 4 || c->type == 5 || c->type == 6)
+		return FALSE;
+	if (L >= 2 && c->layer >= 2 && c->type == 0)
+		return TRUE;
+	return (lsurf & ra3CB122C( (Int)c->type )) != 0;
 }
 
 // (6ADDD0, A 4.1 / 4.2) the window walk over the nodes v (mode 0: the path's nodes; ring 2: its optimized chain) from the

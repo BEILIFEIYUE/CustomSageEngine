@@ -90,7 +90,9 @@
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"    // OpenCNC (E121 11-30, BTN-1) placedBuilding, unpackCode
+#include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"         // (E121) INSIDE_GARRISON
 #include "GameClient/FXList.h"                          // (E121, BTN-2) TheRA3FXListPlayer: the target marker's FXList
 #include "GameNetwork/GameInfo.h"
@@ -377,6 +379,35 @@ void pushPlayer(lua_State *L, Player *p)
 	setBool(L, "observer", p->isPlayerObserver() != FALSE);
 }
 
+/// OpenCNC (rules 4, E273 12-18, CLOCK_RUNNING: R52-78 = R52C-19, A86DB0 / 6EBAF0 / 6D4AF0, E2 + E3)
+bool clockRunningOn()
+{
+	static const bool old = getenv("GGC_RA3_CLOCK_RUNNING_OLD") && getenv("GGC_RA3_CLOCK_RUNNING_OLD")[0] == '1';
+	return !old && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+}
+
+void uiPowerState(const Object *o, const SpecialPowerModuleInterface *sp, Real &outReady, bool &outPaused, bool &outRunning)
+{
+	outReady = sp ? sp->getPercentReady() : 0.0f;
+	outPaused = false;
+	outRunning = false;
+	if (!o || !sp || !clockRunningOn())
+		return;
+	outPaused = sp->ra3IsCountdownPaused() != FALSE;
+	const SpecialPowerTemplate *tpl = sp->getSpecialPowerTemplate();
+	for (BehaviorModule **m = o->getBehaviorModules(); tpl && m && *m; ++m)
+	{
+		const SpecialPowerUpdateInterface *spu = (*m)->getSpecialPowerUpdateInterface();
+		if (spu && spu->ra3IsForPower(tpl) && spu->isActive())
+		{
+			outRunning = true;
+			break;
+		}
+	}
+	if (outRunning)
+		outReady = 0.0f;
+}
+
 /// an object's powers (its special power modules): name, how ready, how long until it is
 void pushPowers(lua_State *L, Object *o)
 {
@@ -388,9 +419,14 @@ void pushPowers(lua_State *L, Object *o)
 		SpecialPowerModuleInterface *sp = (*m)->getSpecialPower();
 		if (!sp || !sp->getSpecialPowerTemplate())
 			continue;
-		lua_createtable(L, 0, 4);
+		Real pctReady = 0.0f;
+		bool isPaused = false, isRunning = false;
+		uiPowerState(o, sp, pctReady, isPaused, isRunning);
+		lua_createtable(L, 0, 6);
 		setString(L, "name", sp->getSpecialPowerTemplate()->getName().str());
-		setNumber(L, "ready", sp->getPercentReady());
+		setNumber(L, "ready", pctReady);
+		setBool(L, "paused", isPaused);
+		setBool(L, "running", isRunning);
 		// (R7.6) whether its player may use it (its protocol bought, not a higher rank, what it needs there)
 		setBool(L, "usable", TheSpecialPowerStore && TheSpecialPowerStore->canUseSpecialPower(o, sp->getSpecialPowerTemplate()));
 		const UnsignedInt ready = sp->getReadyFrame();
@@ -3131,7 +3167,11 @@ int gTimers(lua_State *L)
 				setString(L, "displayName", t->getRA3DisplayName().str());
 			if (!t->getRA3Description().isEmpty())
 				setString(L, "description", t->getRA3Description().str());
-			setNumber(L, "ready", sp->getPercentReady());
+			Real pctReady = 0.0f;
+			bool isPaused = false, isRunning = false;
+			uiPowerState(o, sp, pctReady, isPaused, isRunning);
+			setNumber(L, "ready", pctReady);
+			setBool(L, "paused", isPaused);
 			const UnsignedInt ready = sp->getReadyFrame();
 			const UnsignedInt left = ready > now ? ready - now : 0;
 			setInteger(L, "readyIn", static_cast<lua_Integer>(left));
@@ -3281,10 +3321,14 @@ int gPlayerPowers(lua_State *L)
 		SpecialPowerModuleInterface *spm = source ? source->getSpecialPowerModule(sp) : nullptr;
 		if (!spm)
 			continue;
-		lua_createtable(L, 0, 5);
+		lua_createtable(L, 0, 6);
 		setString(L, "name", engine.c_str());
 		setInteger(L, "source", static_cast<lua_Integer>(source->getID()));
-		setNumber(L, "ready", spm->getPercentReady());
+		Real pctReady = 0.0f;
+		bool isPaused = false, isRunning = false;
+		uiPowerState(source, spm, pctReady, isPaused, isRunning);
+		setNumber(L, "ready", pctReady);
+		setBool(L, "paused", isPaused);
 		const UnsignedInt ready = spm->getReadyFrame();
 		setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
 		setBool(L, "usable", scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheSpecialPowerStore->canUseSpecialPower(source, sp) != FALSE);
@@ -3396,7 +3440,12 @@ int gAbilities(lua_State *L)
 			if (spm)
 			{
 				const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
-				setNumber(L, "ready", spm->getPercentReady());
+				Real pctReady = 0.0f;
+				bool isPaused = false, isRunning = false;
+				uiPowerState(o, spm, pctReady, isPaused, isRunning);
+				setNumber(L, "ready", pctReady);
+				setBool(L, "paused", isPaused);
+				setBool(L, "running", isRunning);
 				const UnsignedInt ready = spm->getReadyFrame();
 				setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
 				setBool(L, "usable", scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheSpecialPowerStore->canUseSpecialPower(o, sp) != FALSE);
@@ -3895,6 +3944,34 @@ bool ghostWaterOn()
 	return !old;
 }
 
+/// OpenCNC (rules 4, E273 12-18, GHOST_STATE: R52-51 = R52C-21, A8D3F0 / B126E0, E2)
+bool ghostStateOn()
+{
+	static const bool old = getenv("GGC_RA3_GHOST_STATE_OLD") && getenv("GGC_RA3_GHOST_STATE_OLD")[0] == '1';
+	return !old && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+}
+
+const Sage::Asset *ghostPlacementShader()
+{
+	if (!TheSageAssetManager)
+		return nullptr;
+	Sage::ScopedGame sg(TheSageAssetManager->game());
+	Sage::AssetDatabase &db = TheSageAssetManager->database();
+	if (const Sage::Asset *oms = TheSageAssetManager->find("OrdersManagerSettings", "OrdersManagerSettings"))
+		if (const Sage::Asset *full = db.find(oms->typeId, oms->instanceId))
+			if (db.ensureData(full))
+			{
+				const Sage::TokenObject root = Sage::TokenObject::root(*full);
+				const uint32_t off = root.offset("BuildPlacementShader");
+				if (off)
+				{
+					if (const Sage::Asset *ref = full->reference(off))
+						return ref;
+				}
+			}
+	return TheSageAssetManager->find("ShaderOverride", "ShaderOverride_BuildPlacementCursor");
+}
+
 int gGhost(lua_State *L)
 {
 	if (lua_isnoneornil(L, 1))
@@ -3918,7 +3995,16 @@ int gGhost(lua_State *L)
 		d = TheThingFactory->newDrawable(t, DRAWABLE_STATUS_NO_STATE_PARTICLES);
 		if (!d)
 			return fail(L, "it cannot be drawn");
-		d->setDrawableOpacity(TheGlobalData->m_objectPlacementOpacity);
+		if (ghostStateOn())
+		{
+			d->setDrawableOpacity(0.45f);	// (A8D3F0 -> C7DB40: 0.45)
+			d->setModelConditionState(MODELCONDITION_BUILD_PLACEMENT_CURSOR);
+			d->setRA3RiftShader(ghostPlacementShader());
+		}
+		else
+		{
+			d->setDrawableOpacity(TheGlobalData->m_objectPlacementOpacity);
+		}
 		gGhostId = d->getID();
 		gGhostDrawable = d;
 		gGhostOf = t;
@@ -3931,6 +4017,8 @@ int gGhost(lua_State *L)
 	// for OVER_WATER, which RA3Buildability::settleOnWater sets on the building itself) the ghost on the sea takes OVER_WATER, on land
 	// not. BUILD_PLACEMENT_CURSOR (the placement states of 37 buildings' data) not set: the engine has no such condition, and who sets
 	// it in the original is E0 (IDA). GGC_RA3_GHOST_WATER_OLD=1: never, as before
+	if (ghostStateOn())
+		d->setModelConditionState(MODELCONDITION_BUILD_PLACEMENT_CURSOR);
 	if (ghostWaterOn())
 	{
 		Real seaZ = 0;
@@ -6663,6 +6751,28 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"debugPause", gDebugPause},
 	{"debugStep", gDebugStep},
 	{"debugText", gDebugText},
+	{"ruleSwitch", [](lua_State *L) -> int {
+		const char *envName = luaL_checkstring(L, 1);
+		const char *v = envName ? getenv(envName) : nullptr;
+		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+		lua_pushboolean(L, on ? 1 : 0);
+		return 1;
+	}},
+	{"rangeCircles", [](lua_State *L) -> int {
+		std::vector<RA3PlacementGrid::RangeCircle> circles;
+		RA3PlacementGrid::rangeCircles(circles);
+		lua_createtable(L, static_cast<int>(circles.size()), 0);
+		for (size_t i = 0; i < circles.size(); ++i)
+		{
+			lua_createtable(L, 0, 4);
+			setNumber(L, "x", circles[i].x);
+			setNumber(L, "y", circles[i].y);
+			setNumber(L, "r", circles[i].r);
+			setInteger(L, "mode", circles[i].mode);
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		return 1;
+	}},
 	{"debugDrawn", gDebugDrawn},
 	{"debugWindowShot", gDebugWindowShot},
 	{"powerButton", gPowerButton},
@@ -7184,6 +7294,165 @@ bool judge(const ThingTemplate *t, Player *player, const Coord3D &at, float angl
 	}
 	gGridKey = GridKey();	// (game.grid makes its own again)
 	return cellCheck;
+}
+
+static bool buildRangeFrameOn()
+{
+	static const bool old = getenv("GGC_RA3_BUILD_RANGE_FRAME_OLD") && getenv("GGC_RA3_BUILD_RANGE_FRAME_OLD")[0] == '1';
+	return !old && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+}
+
+static Int ra3KindBitByName(const char *want)
+{
+	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name != nullptr; ++e)
+		if (strcmp(e->name, want) == 0)
+			return e->value;
+	return -1;
+}
+
+static Real defenseWeaponRadiusOf(const Object *o)
+{
+	if (!o)
+		return 0.0f;
+	Real best = 0.0f;
+	for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		if (const Weapon *w = o->getWeaponInWeaponSlot((WeaponSlotType)s))
+			best = std::max(best, w->getAttackRange(o));
+	return best > 0.0f ? o->getGeometryInfo().getBoundingCircleRadius() + best : 0.0f;
+}
+
+static Real templateDefenseWeaponRadiusOf(const ThingTemplate *t)
+{
+	if (!t)
+		return 0.0f;
+	const WeaponTemplateSet *ws = t->findWeaponTemplateSet(WeaponSetFlags());
+	Real best = 0.0f;
+	if (ws)
+		for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+			if (const WeaponTemplate *wt = ws->getNth((WeaponSlotType)s))
+				best = std::max(best, wt->getAttackRange(WeaponBonus()));
+	return best > 0.0f ? t->getTemplateGeometryInfo().getBoundingCircleRadius() + best : 0.0f;
+}
+
+void rangeCircles(std::vector<RangeCircle> &out)
+{
+	out.clear();
+	if (!buildRangeFrameOn() || !TheGameLogic || !TheGameLogic->isInGame() || !TheInGameUI)
+		return;
+	Player *me = localPlayer();
+	if (!me)
+		return;
+	static Int s_conYardBit = -2, s_outpostBit = -2, s_broadcastInvisBit = -2;
+	if (s_conYardBit == -2)
+	{
+		s_conYardBit = ra3KindBitByName("CONSTRUCTION_YARD");
+		s_outpostBit = ra3KindBitByName("OUTPOST");
+		s_broadcastInvisBit = ra3KindBitByName("BROADCASTS_INVISIBILITY");
+	}
+
+	Drawable *gd = ghost();
+	if (gd != nullptr && gGhostOf != nullptr)
+	{
+		const bool anyRange = (gGridKey.what == gGhostOf && gGridKey.yard == INVALID_ID && gridUnpackAnyRangeOn());
+		const RA3BuildabilityModuleData *placedBd = RA3Buildability::dataOf(gGhostOf);
+		const AsciiString placementType = placedBd ? placedBd->m_placementType : AsciiString::TheEmptyString;
+		if (!anyRange)
+		{
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !o->getControllingPlayer())
+					continue;
+				if (o->getControllingPlayer() != me && (!o->getTeam() || me->getRelationship(o->getTeam()) != ALLIES))
+					continue;
+				const RA3BuildabilityModuleData *bd = RA3Buildability::dataOf(o->getTemplate());
+				if (!bd || bd->m_areas.empty() || bd->m_areas[0].radiusX <= 0.0f)
+					continue;
+				if (placementType.isNotEmpty() && !RA3Buildability::areaTakes(bd->m_areas[0], gGhostOf, placementType))
+					continue;
+				RangeCircle rc;
+				rc.x = o->getPosition()->x;
+				rc.y = o->getPosition()->y;
+				rc.r = bd->m_areas[0].radiusX;
+				rc.mode = 0;
+				out.push_back(rc);
+			}
+		}
+		if (placedBd && !placedBd->m_areas.empty() && placedBd->m_areas[0].radiusX > 0.0f)
+		{
+			RangeCircle rc;
+			rc.x = gd->getPosition()->x;
+			rc.y = gd->getPosition()->y;
+			rc.r = placedBd->m_areas[0].radiusX;
+			rc.mode = 0;
+			out.push_back(rc);
+		}
+		if (gGhostOf->isKindOf(KINDOF_STRUCTURE) && gGhostOf->isKindOf(KINDOF_CAN_ATTACK))
+		{
+			const Int wCat = gGhostOf->getRA3WeaponCategory();
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || o->getControllingPlayer() != me)
+					continue;
+				if (!o->isKindOf(KINDOF_STRUCTURE) || !o->isKindOf(KINDOF_CAN_ATTACK) || o->getTemplate()->getRA3WeaponCategory() != wCat)
+					continue;
+				const Real rad = defenseWeaponRadiusOf(o);
+				if (rad > 0.0f)
+					out.push_back(RangeCircle{o->getPosition()->x, o->getPosition()->y, rad, 1});
+			}
+			const Real ghostRad = templateDefenseWeaponRadiusOf(gGhostOf);
+			if (ghostRad > 0.0f)
+				out.push_back(RangeCircle{gd->getPosition()->x, gd->getPosition()->y, ghostRad, 1});
+		}
+		return;
+	}
+
+	if (TheInGameUI->getSelectCount() != 1)
+		return;
+	const Drawable *selDraw = TheInGameUI->getAllSelectedDrawables()->front();
+	const Object *sel = selDraw ? selDraw->getObject() : nullptr;
+	if (!sel || sel->isEffectivelyDead() || sel->getControllingPlayer() != me || sel->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;
+	const ThingTemplate *st = sel->getTemplate();
+	const bool isYardOrOutpost = (s_conYardBit >= 0 && st->hasRA3KindOfBit(s_conYardBit)) ||
+	                             (s_outpostBit >= 0 && st->hasRA3KindOfBit(s_outpostBit)) ||
+	                             (RA3ConstructionQueue::of(sel) != nullptr);
+	if (isYardOrOutpost)
+	{
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !o->getControllingPlayer())
+				continue;
+			if (o->getControllingPlayer() != me && (!o->getTeam() || me->getRelationship(o->getTeam()) != ALLIES))
+				continue;
+			const RA3BuildabilityModuleData *bd = RA3Buildability::dataOf(o->getTemplate());
+			if (!bd || bd->m_areas.empty() || bd->m_areas[0].radiusX <= 0.0f)
+				continue;
+			out.push_back(RangeCircle{o->getPosition()->x, o->getPosition()->y, bd->m_areas[0].radiusX, 0});
+		}
+		return;
+	}
+	if (sel->isKindOf(KINDOF_STRUCTURE) && sel->isKindOf(KINDOF_CAN_ATTACK))
+	{
+		const Int wCat = st->getRA3WeaponCategory();
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || o->getControllingPlayer() != me)
+				continue;
+			if (!o->isKindOf(KINDOF_STRUCTURE) || !o->isKindOf(KINDOF_CAN_ATTACK) || o->getTemplate()->getRA3WeaponCategory() != wCat)
+				continue;
+			const Real rad = defenseWeaponRadiusOf(o);
+			if (rad > 0.0f)
+				out.push_back(RangeCircle{o->getPosition()->x, o->getPosition()->y, rad, 1});
+		}
+		return;
+	}
+	if (s_broadcastInvisBit >= 0 && st->hasRA3KindOfBit(s_broadcastInvisBit))
+	{
+		static const NameKeyType invisKey = NAMEKEY("RA3InvisibilityBroadcastUpdate");
+		const RA3InvisibilityBroadcastUpdate *ib = static_cast<const RA3InvisibilityBroadcastUpdate *>(sel->findUpdateModule(invisKey));
+		if (ib && ib->getBroadcastRange() > 0.0f)
+			out.push_back(RangeCircle{sel->getPosition()->x, sel->getPosition()->y, ib->getBroadcastRange(), 1});
+	}
 }
 }
 //-------------------------------------------------------------------------------------------------

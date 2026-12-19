@@ -67,6 +67,8 @@ class Object;
 	loads. This isn't really a problem, because all you really need to do to "override" one is to
 	specify a different one.
 */
+namespace Sage { struct BinaryOCLItem; }
+
 class ObjectCreationNugget : public MemoryPoolObject
 {
 	MEMORY_POOL_GLUE_ABC(ObjectCreationNugget)
@@ -219,6 +221,7 @@ public:
 	const ObjectCreationList *findObjectCreationList(const char* name) const;
 
 	static void parseObjectCreationListDefinition(INI* ini);
+	void bindFromSageBinary(const Sage::BinaryOCLItem &item);
 
 	void addObjectCreationNugget(ObjectCreationNugget* nugget);
 

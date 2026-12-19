@@ -61,10 +61,14 @@ faction: Allies Soviet
 56: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
 56: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled HELD
 130: expect r1 status MASKED
-131: expect r1 nostatus MASKED
-131: expect r1 distance near start 800 300 < 2
-145: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
-146: expect r1 enabled
+# (IDA displacement package 1, CHRONO_TERRAIN_KILL: 0x7D4740 -> 0x7A7FC0, E1 + E2) near start 800 300 (2320, 2280) is in the
+# central bay of map_mp_2_feasel1: r1 (a Hammer tank, land-only) dies by CRUSH / CRUSHED when the rift puts it back on water;
+# GGC_RA3_CHRONO_TERRAIN_KILL_OLD=1: survives on water as before (HEAD).
+131: ifr4new GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 dead
+131: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 nostatus MASKED
+131: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 distance near start 800 300 < 2
+145: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
+146: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 enabled
 1840: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
 1840: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftTeleportLvl1
 1855: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1

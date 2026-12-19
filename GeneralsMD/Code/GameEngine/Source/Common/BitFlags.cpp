@@ -276,6 +276,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"WEAPONBARREL_05",
 	"SPECIAL_POWER_SELECTED",	// OpenCNC (Uprising RU1-17, 0x73BD40 / 0x75CE30)
 	"SPECIAL_POWER_SELECTED_PENDING",
+	"BUILD_PLACEMENT_CURSOR",	// OpenCNC (rules 4, E273 12-18, GHOST_STATE: R52-51)
 
 	nullptr
 };

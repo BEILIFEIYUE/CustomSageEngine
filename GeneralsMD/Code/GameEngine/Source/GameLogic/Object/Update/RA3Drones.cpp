@@ -50,8 +50,13 @@
 
 namespace
 {
-// how often it looks at its producer
+// how often it looks at its producer (E274 12-18, DRONE_DIE_INTERVAL: R52B-33 = R52-59, 7AA5F0 SleepInterval default 0.5s -> trunc(7.5) = 7, E2)
 const UnsignedInt CHECK_FRAMES = 3;
+static UnsignedInt ra3DroneDieFrames()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRONE_DIE_INTERVAL_OLD");
+	return (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1')) ? 7u : CHECK_FRAMES;
+}
 // how often a slave looks at its master, a watcher at its slaves
 const UnsignedInt SLAVE_FRAMES = 10;
 
@@ -117,7 +122,7 @@ void RA3DieOnProducerDeathModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3DieOnProducerDeath::RA3DieOnProducerDeath( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	setWakeFrame(getObject(), UPDATE_SLEEP(CHECK_FRAMES));
+	setWakeFrame(getObject(), UPDATE_SLEEP(ra3DroneDieFrames()));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -142,7 +147,7 @@ UpdateSleepTime RA3DieOnProducerDeath::update()
 		obj->kill();
 		return UPDATE_SLEEP_FOREVER;
 	}
-	return UPDATE_SLEEP(CHECK_FRAMES);
+	return UPDATE_SLEEP(ra3DroneDieFrames());
 }
 
 //-------------------------------------------------------------------------------------------------

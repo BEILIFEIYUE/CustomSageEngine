@@ -1,0 +1,61 @@
+# shared_built (rules 4, E271 12-16, the fifth cycle's no. 7: SHARED_SYNC_BUILT / PP_SHAREDPAUSE; diag/e271/dl/s_e271.py;
+# GGC_RA3_SHARED_SYNC_BUILT_OLD, GGC_RA3_PP_SHAREDPAUSE_OLD; R52-38 = R52B-12 / -13 / -14, ppm52 + pp45, E2 + E1: a SHARED_SYNC power's
+# entry is made by 720300 only (737EA0 a SPELL_BOOK's making, 737EC0 the waking of one with 134, 737EE0 the finish of one without); the
+# spell book's PlayerPowerManager makes none, holds the entry while it has sources of which none is usable (6E40E0 -> 83EBB0: + 1 a
+# frame), and takes it out when the last source leaves (74C990 -> 841F60)).
+# The Psionic Decimator (JapanSuperWeaponAdvanced, RA3_SpecialPowerTelekineticProjectorDevice, R = 5400 frames = 6 min) built from core:
+#  1. core e1 unpacks at TU = 60, finished at TF = 465 (logic 467): new: 0 charged before TF, < 1% at 470; =1: > 5% at 400 and 470.
+#  2. pd UNDERPOWERED for 300 frames at TP = 1300 (held 299 frames, logic 1303..1601): new: still < 17% at 1605; PP_SHAREDPAUSE_OLD=1: > 20%.
+#  3. pd killed at TK = 1700 (removed at logic 1703); core e2 unpacks at 1760, finished at TF2 = 2165 (logic 2167): new: < 1% at 2170; =1: > 30%.
+#  4. second source pd3 spawned beside pd2 at 2500, pd2 killed at 2900: entry stays on pd3 (> 13% at 2910 both ways).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Japan Soviet
+0: anchor at 1520 1980
+0: money 200000
+0: spawn pp1 me JapanPowerPlant near start -500 -300 facing 0
+0: spawn pp2 me JapanPowerPlant near start -500 -150 facing 0
+0: spawn pp3 me JapanPowerPlant near start -500 0 facing 0
+0: spawn pp4 me JapanPowerPlant near start -500 150 facing 0
+0: spawn pp5 me JapanPowerPlant near start -500 300 facing 0
+0: spawn pp6 me JapanPowerPlant near start -500 450 facing 0
+0: spawn pp7 me JapanPowerPlant near start -500 600 facing 0
+0: spawn pp8 me JapanPowerPlant near start -500 750 facing 0
+0: spawn e1 me JapanSuperWeaponAdvancedEgg near start -200 450 facing 0
+10: expect power enough
+every 75: report pd pd2 pd3
+# 1. core unpacks at 60, finished at TF = 465 (logic 467)
+60: e1 ability RA3_SpecialPower_UnpackReplaceSelf at 1295 2454
+100: find pd JapanSuperWeaponAdvanced at 1295 2454
+100: expect pd status UNDER_CONSTRUCTION
+100: expect pd notready RA3_SpecialPowerTelekineticProjectorDevice
+400: expect pd status UNDER_CONSTRUCTION
+400: ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice = 0
+400: ifr4old GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 5
+470: expect pd nostatus UNDER_CONSTRUCTION
+470: expect power enough
+470: expect pd notready RA3_SpecialPowerTelekineticProjectorDevice
+470: ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice < 1
+470: ifr4old GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 5
+# 2. held while its only source is underpowered (1300..1600, 299 held frames)
+1299: ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 15
+1300: pd disable UNDERPOWERED 300
+1301: expect pd disabled UNDERPOWERED
+1605: expect pd enabled UNDERPOWERED
+1605: ifr4new GGC_RA3_PP_SHAREDPAUSE_OLD ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice < 17
+1605: ifr4old GGC_RA3_PP_SHAREDPAUSE_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 20
+# 3. killed: the entry gone; built again: the countdown anew (TF2 = 2165)
+1700: pd kill
+1705: spawn e2 me JapanSuperWeaponAdvancedEgg near start -200 450 facing 0
+1760: e2 ability RA3_SpecialPower_UnpackReplaceSelf at 1295 2454
+1800: find pd2 JapanSuperWeaponAdvanced at 1295 2454
+1800: expect pd2 notready RA3_SpecialPowerTelekineticProjectorDevice
+2170: expect pd2 nostatus UNDER_CONSTRUCTION
+2170: ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd2 charged RA3_SpecialPowerTelekineticProjectorDevice < 1
+2170: ifr4old GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd2 charged RA3_SpecialPowerTelekineticProjectorDevice > 30
+# 4. two sources (pd2 + spawned pd3), one killed: the entry stays
+2500: spawn pd3 me JapanSuperWeaponAdvanced near start -300 1200 facing 0
+2510: expect power enough
+2900: pd2 kill
+2910: expect pd3 charged RA3_SpecialPowerTelekineticProjectorDevice > 13
+2920: quit

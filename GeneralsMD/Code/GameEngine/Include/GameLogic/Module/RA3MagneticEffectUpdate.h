@@ -54,6 +54,8 @@ public:
 	// ra3MagneticEffectLines: a Red Alert 3 logic frame's distances)
 	Real m_ra3MinPull = 4.0f;	///< RA3MinPull
 	Real m_ra3MaxPull = 20.0f;	///< RA3MaxPull
+	AsciiString m_ra3ScalableDrawModuleId;	///< (E273 12-18, BLACKHOLE_SCALE: R52-40, 45B642 +8 ScalableDrawModuleId)
+	AsciiString m_ra3ScaledBoneName;		///< (E273 12-18, BLACKHOLE_SCALE: R52-40, 45B6F0 +0xC ScaledBoneName)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -84,6 +86,8 @@ public:
 	UnsignedInt ra3Pulls() const { return m_ra3Pulls; }
 	UnsignedInt ra3Reached() const { return m_ra3Reached; }
 	UnsignedInt ra3Negated() const { return m_ra3Negated; }
+	/// (E273 12-18, BLACKHOLE_SCALE: R52-40, 798CE0 / 757010 -> 527650, E2) client bone scaling: active -> Radius, inactive -> 0
+	Bool ra3ScaledBone(AsciiString &drawModuleId, AsciiString &boneName, Real &amount) const;
 	/// (MCB1-5: 757060's slot target) the owner of the armor that turned the unit's weapon on itself this frame or the last, while it is
 	/// on; else none (Object::fireCurrentWeapon fires at it)
 	/// (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: R50-33 / R50-35, 757060 / 75A460 / 75A5D0 E2; t50a b E3)

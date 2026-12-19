@@ -64,6 +64,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (the push package P-C, Q5): GGC_LOGIC_ENV
+#include "Common/SageGame.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -438,6 +439,9 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		// (AIUpdateInterface::ra3FirstModuleOn); otherwise the object is as before (its JetAIUpdate the only AI module)
 		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->ra3IsFirstAIModuleData() && !AIUpdateInterface::ra3FirstModuleOn())
 			continue;
+		static const NameKeyType auxContainTag = NAMEKEY("ModuleTag_RA3AuxContain");
+		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->getModuleTagNameKey() == auxContainTag && !Object::ra3MultiContainOn())
+			continue;
 
 		BehaviorModule* newMod = (BehaviorModule*)TheModuleFactory->newModule(this, modName, mi.getNthData(modIdx), MODULETYPE_BEHAVIOR);
 		*curB++ = newMod;
@@ -452,8 +456,9 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		ContainModuleInterface* contain = newMod->getContain();
 		if (contain)
 		{
-			DEBUG_ASSERTCRASH(m_contain == nullptr, ("Duplicate containers"));
-			m_contain = contain;
+			if (m_contain == nullptr)
+				m_contain = contain;
+			m_contains.push_back(contain);
 		}
 
     StealthUpdate* stealth = (StealthUpdate*)newMod->getStealth();
@@ -743,7 +748,8 @@ Object::~Object()
 void Object::onContainedBy( Object *containedBy )
 {
 	setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNSELECTABLE ) );
-	if (containedBy && containedBy->getContain()->isEnclosingContainerFor(this))
+	ContainModuleInterface *cm = containedBy ? containedBy->findContainingModule(this) : nullptr;
+	if (cm && cm->isEnclosingContainerFor(this))
 		setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
 	else
 		clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_MASKED ) );
@@ -821,12 +827,54 @@ const Object* Object::getEnclosingContainedBy() const
 {
 	for (const Object* child = this, *container = getContainedBy(); container; child = container, container = container->getContainedBy())
 	{
-		ContainModuleInterface* containModule = container->getContain();
+		ContainModuleInterface* containModule = container->findContainingModule(child);
 		if (containModule && containModule->isEnclosingContainerFor(child))
 			return container;
 	}
 
 	return nullptr;
+}
+
+Bool Object::ra3MultiContainOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MULTICONTAIN_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	if (TheGlobalData != nullptr && TheGlobalData->m_ra3Only && !Pathfinder::ra3Rules4Game() &&
+	    Sage::currentGame() == Sage::Game::RedAlert3)
+		return FALSE;
+	return TRUE;
+}
+
+ContainModuleInterface* Object::getContainFor( const Object *rider, Bool checkCapacity ) const
+{
+	if (m_contains.size() <= 1 || rider == nullptr)
+		return m_contain;
+	for (ContainModuleInterface *c : m_contains)
+		if (c != nullptr && c->ra3CanAlwaysEnter(rider) && c->isValidContainerFor(rider, FALSE))
+			return c;
+	for (ContainModuleInterface *c : m_contains)
+		if (c != nullptr && c->isRA3EngineerContain() && c->isValidContainerFor(rider, checkCapacity))
+			return c;
+	for (ContainModuleInterface *c : m_contains)
+		if (c != nullptr && c->isValidContainerFor(rider, checkCapacity))
+			return c;
+	return m_contain;
+}
+
+ContainModuleInterface* Object::findContainingModule( const Object *rider ) const
+{
+	if (m_contains.size() <= 1 || rider == nullptr)
+		return m_contain;
+	for (ContainModuleInterface *c : m_contains)
+	{
+		const ContainedItemsList *items = c ? c->getContainedItemsList() : nullptr;
+		if (items != nullptr)
+			for (ContainedItemsList::const_iterator it = items->begin(); it != items->end(); ++it)
+				if (*it == rider)
+					return c;
+	}
+	return m_contain;
 }
 
 const Object* Object::getOuterObject() const
@@ -859,7 +907,8 @@ void Object::onDestroy()
 		else
 #endif
 		{
-			m_containedBy->getContain()->removeFromContain(this);
+			if (ContainModuleInterface *cm = m_containedBy->findContainingModule(this))
+				cm->removeFromContain(this);
 		}
 	}
 
@@ -1156,6 +1205,8 @@ void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 			if (m_partitionData)
 				m_partitionData->makeDirty(true);
 		}
+
+		ra3RefreshNativeWeaponSet();
 
 	}
 
@@ -2193,8 +2244,9 @@ void Object::reactToTurretChange( WhichTurretType turret, Real oldRotation, Real
 
 	if( rotationChange )
 	{
-		if (getContain())
-			getContain()->containReactToTransformChange();
+		for (ContainModuleInterface *c : m_contains)
+			if (c)
+				c->containReactToTransformChange();
 	}
 }
 
@@ -2230,8 +2282,9 @@ void Object::reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPo
 		if (m_partitionData)
 			m_partitionData->makeDirty(true);
 
-		if (getContain())
-			getContain()->containReactToTransformChange();
+		for (ContainModuleInterface *c : m_contains)
+			if (c)
+				c->containReactToTransformChange();
 	}
 
 	if (posDiff)
@@ -2601,10 +2654,9 @@ Bool Object::isNonFactionStructure() const
 // TheSuperHackers @performance bobtista 13/11/2025 Use cached hero count for O(1) lookup instead of O(n) iteration.
 Bool Object::isHero() const
 {
-	ContainModuleInterface *contain = getContain();
-	if( contain )
+	for (ContainModuleInterface *contain : m_contains)
 	{
-		if( contain->getHeroUnitsContained() > 0 )
+		if( contain && contain->getHeroUnitsContained() > 0 )
 		{
 			return TRUE;
 		}
@@ -2862,12 +2914,10 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 			}
 		}
 
-		ContainModuleInterface *contain = getContain();
-		if ( contain )
+		for (ContainModuleInterface *contain : m_contains)
 		{
-			// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 in this branch, E1) not the engine's one rider but, as the
-			// container's data says, each (ra3PassDisabledToRiders). GGC_RA3_RIDER_DISABLE_OLD=1: friend_getRider, as before (none
-			// for Red Alert 3's containers)
+			if ( !contain )
+				continue;
 			if ( ra3RiderDisableOn() )
 				ra3PassDisabledToRiders( contain, type, frame, TRUE );
 			Object *rider = ra3RiderDisableOn() ? nullptr : (Object*)contain->friend_getRider();
@@ -3036,11 +3086,10 @@ Bool Object::clearDisabled( DisabledType type )
 	if ( ( ra3DisablePauseOn() || type != DISABLED_HELD ) && isDisabledByType( type ) )
 		pauseAllSpecialPowers( FALSE );
 
-	ContainModuleInterface *contain = getContain();
-	if ( contain )
+	for (ContainModuleInterface *contain : m_contains)
 	{
-		// We explicitly pass stuff in up in the set, so we need to turn it off if it is a forever type
-		// OpenCNC (rules 4, result-A package 3 C; 745A50, E1) as in the set, whatever the type's frame was (not FOREVER only)
+		if ( !contain )
+			continue;
 		if ( ra3RiderDisableOn() )
 			ra3PassDisabledToRiders( contain, type, 0, FALSE );
 		Object *rider = ra3RiderDisableOn() ? nullptr : (Object*)contain->friend_getRider();
@@ -3128,11 +3177,63 @@ Bool Object::clearDisabled( DisabledType type )
 
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11) see the header
+//-------------------------------------------------------------------------------------------------
+Bool Object::ra3DisableExpiryOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DISABLE_EXPIRY_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (E271, DISABLE_EXPIRY) TRUE while GameLogic's pass before the updates runs checkDisabledStatus for an object (ra3ExpireDisabled):
+/// the types only there. Not saved: set and cleared inside one call
+static Bool s_ra3ExpiryPass = FALSE;
+
+/// (E271, DISABLE_EXPIRY) GGC_RA3_DISABLE_EXPIRY_LOG=1: each type the pass takes off, a line (prints only)
+static Bool ra3DisableExpiryLog()
+{
+	static const Bool on = getenv("GGC_RA3_DISABLE_EXPIRY_LOG") != nullptr && getenv("GGC_RA3_DISABLE_EXPIRY_LOG")[0] == '1';
+	return on;
+}
+
+/// (E271, DISABLE_EXPIRY) see the header
+void Object::ra3ExpireDisabled()
+{
+	s_ra3ExpiryPass = TRUE;
+	checkDisabledStatus();
+	s_ra3ExpiryPass = FALSE;
+}
+//-------------------------------------------------------------------------------------------------
 //Checks any timers and clears disabled statii that have expired.
 //-------------------------------------------------------------------------------------------------
 void Object::checkDisabledStatus()
 {
 	UnsignedInt now = TheGameLogic->getFrame();
+	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52 745E10, E2) the pass before the
+	// frame's updates (ra3ExpireDisabled): as 745E10, each of the types whose frame has come (now >= it; 745E76 / 745E78) off by
+	// clearDisabled (745A50: the powers resumed, the riders', the statuses; the last one off: onDisabledEdge, 7191D0(1)), and nothing
+	// else. The knock-down's two frames below are ours by the recordings and stay with the frame's end (R52B-11); so does the PARALYZED a
+	// knock-down of the old way holds (GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1: ShockEffect's, its frame the knock-down's own). clearDisabled's
+	// own call of this function ("in case we just edged") comes here too while the pass runs
+	if (s_ra3ExpiryPass)
+	{
+		for (Int ra3T = 0; ra3T < DISABLED_COUNT; ++ra3T)
+		{
+			if (!m_disabledMask.test(ra3T) || now < m_disabledTillFrame[ra3T])
+				continue;
+			if (ra3T == DISABLED_PARALYZED && !ra3KnockNoDisableOn() && m_ra3KnockdownUntil != 0 &&
+				m_disabledTillFrame[ra3T] == m_ra3KnockdownUntil)
+				continue;
+			if (ra3DisableExpiryLog())
+				fprintf(stderr, "[disexp] f%u %u %s type %d off before the updates (till %u)\n", now, (unsigned)getID(),
+					getTemplate()->getName().str(), (int)ra3T, m_disabledTillFrame[ra3T]);
+			clearDisabled((DisabledType)ra3T);
+			m_disabledMask.set((DisabledType)ra3T, 0);
+		}
+		return;
+	}
 	// OpenCNC (Red Alert 3, R5.7): thrown down, it lies, then gets up (setRA3StandUpFrame); while it lies it is
 	// STUNNED (PhysicsUpdate keeps that when it lands in Red Alert 3 mode)
 	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE: no disable holds it; ra3KnockLies is the HEAD's DISABLED_PARALYZED test otherwise)
@@ -3301,6 +3402,7 @@ void Object::updateUpgradeModules()
 			upgrade->attemptUpgrade( maskToCheck );
 		}
 	}
+	ra3RefreshNativeWeaponSet();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3981,6 +4083,15 @@ void Object::setRA3WeaponSetFlags(const WeaponSetFlags &which, const WeaponSetFl
 }
 
 //-------------------------------------------------------------------------------------------------
+void Object::ra3RefreshNativeWeaponSet()
+{
+	if (!m_modulesReady || !m_weaponSet.hasRA3InitializedSet())
+		return;
+	if (WeaponSet::ra3NativeWeaponSlotsOn() && !getTemplate()->getRA3WeaponSlots().empty())
+		m_weaponSet.updateWeaponSet(this);
+}
+
+//-------------------------------------------------------------------------------------------------
 void Object::clearWeaponSetFlag(WeaponSetType wst)
 {
 	m_curWeaponSetFlags.set(wst, 0);
@@ -4128,8 +4239,9 @@ Bool Object::isAbleToAttack() const
 
 	// if we're contained within a transport we cannot attack unless it specifically allows us
 	const Object *containedBy = getContainedBy();
-	DEBUG_ASSERTCRASH( (containedBy == nullptr) || (containedBy->getContain() != nullptr), ("A %s thinks they are contained by something with no contain module!", getTemplate()->getName().str() ) );
-	if( containedBy && containedBy->getContain() && !containedBy->getContain()->isPassengerAllowedToFire( getID() ) )
+	ContainModuleInterface * myContain = containedBy ? containedBy->findContainingModule(this) : nullptr;
+	DEBUG_ASSERTCRASH( (containedBy == nullptr) || (myContain != nullptr), ("A %s thinks they are contained by something with no contain module!", getTemplate()->getName().str() ) );
+	if( myContain && !myContain->isPassengerAllowedToFire( getID() ) )
 		return false;
 
 
@@ -4313,11 +4425,25 @@ Bool Object::isUsingAirborneLocomotor() const
 void Object::getHealthBoxPosition(Coord3D& pos) const
 {
 	pos = *getPosition();
-	// OpenCNC (R10.2 / 0x005277A0): a Red Alert 3 object's over the highest of its UsedForHealthBox shapes + HealthBoxHeightOffset
+	// OpenCNC (R10.2 / E273 12-18, HEALTHBOX_OFFSET: R52-31 = R52C-6, 5277A0 / 52EA60, E2): over the highest of its UsedForHealthBox shapes +
+	// HealthBoxHeightOffset (default 10; GGC_RA3_HEALTHBOX_OFFSET_OLD=1: +10 when no RA3HealthBoxHeight)
+	static const Bool hbOffsetOld = getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD") && getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD")[0] == '1';
+	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
 	if (getTemplate()->getRA3HealthBoxHeight() >= 0.0f)
-		pos.z += getTemplate()->getRA3HealthBoxHeight();
+	{
+		if (hbOffsetNew)
+			pos.z += getTemplate()->getRA3HealthBoxHeight();
+		else
+			pos.z += std::max(0.0f, getTemplate()->getRA3HealthBoxHeight() - getTemplate()->getRA3HealthBoxOffset() + 10.0f);
+	}
+	else if (hbOffsetNew)
+	{
+		pos.z += std::max(0.0f, getGeometryInfo().getMaxHeightAbovePosition() + getTemplate()->getRA3HealthBoxOffset());
+	}
 	else
+	{
 		pos.z += getGeometryInfo().getMaxHeightAbovePosition() + 10;
+	}
 	pos.add(m_healthBoxOffset);
 
 	// this needs to get moved to the mobspawnerupdate
@@ -5552,6 +5678,18 @@ Bool Object::affectedByUpgrade( const UpgradeTemplate *upgradeT ) const
 			return TRUE;
 		}
 	}
+	if (upgradeT != nullptr && WeaponSet::ra3NativeWeaponSlotsOn())
+	{
+		const std::vector<ThingTemplate::RA3WeaponSlotSpec> &slots = getTemplate()->getRA3WeaponSlots();
+		for (size_t s = 0; s < slots.size(); ++s)
+		{
+			for (size_t e = 0; e < slots[s].entries.size(); ++e)
+			{
+				if (slots[s].entries[e].upgradeName == upgradeT->getUpgradeName())
+					return TRUE;
+			}
+		}
+	}
 	return FALSE;
 
 }
@@ -5601,6 +5739,7 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 		if( upgrade->resetUpgrade( upgradeT->getUpgradeMask() ) && ra3UpgradeUndoOn() && !upgrade->ra3Permanent() )
 			upgrade->ra3UndoUpgrade();
 	}
+	ra3RefreshNativeWeaponSet();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5663,6 +5802,15 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 }
 
 //-------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79F1CC-79F29C, E2) see onDie below
+static Bool ra3DeathEvaOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATH_EVA_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
 /// Object level events that need to happen upon game death
 void Object::onDie( DamageInfo *damageInfo )
 {
@@ -5677,7 +5825,8 @@ void Object::onDie( DamageInfo *damageInfo )
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 
 	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): lost
-	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)
+	// (E272 12-18, DEATH_EVA: under rules 4 with GGC_RA3_DEATH_EVA_OLD unset, announced after the die modules by 79ECB0's five gates below)
+	if (!ra3DeathEvaOn() && TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)
 		TheEva->playRA3About(this, "dieOwner", "dieAlly", "dieEnemy");
 	if (TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
 	{
@@ -5724,6 +5873,20 @@ void Object::onDie( DamageInfo *damageInfo )
 	handlePartitionCellMaintenance();
 	if(m_team)
 		m_team->notifyTeamOfObjectDeath();
+	// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79ED48 / 79F1CC-79F29C, E2 + E1) announced iff all five hold:
+	// (1) killer != self (STAND-IN: keep != DEATH_SUICIDED too because sold/cancelled structures call kill(UNRESISTABLE, SUICIDED) with
+	//     sourceID == INVALID_ID), (2) deathType != DEATH_FADED (Precision Strike bomber fly-out), (3) not status 76 CLONED, (4) has a
+	//     drawable, (5) no killing weapon template or its ShouldPlayTargetDeadEvaEvent is true (false on Shinobi shuriken / sword)
+	if (ra3DeathEvaOn() && TheEva)
+	{
+		const WeaponTemplate *killWpn = RA3DamageWeaponScope::current();
+		if (!selfInflicted && damageInfo->in.m_deathType != DEATH_SUICIDED && damageInfo->in.m_deathType != DEATH_FADED &&
+		    !RA3WeaponStatuses::isOn(this, "CLONED") && getDrawable() != nullptr &&
+		    (killWpn == nullptr || killWpn->isRA3PlayTargetDeadEva()))
+		{
+			TheEva->playRA3About(this, "dieOwner", "dieAlly", "dieEnemy");
+		}
+	}
 #if RTS_GENERALS && RETAIL_COMPATIBLE_DATA
 	// Play death sound here.
 
@@ -6124,7 +6287,7 @@ void Object::look()
 		if( !isDestroyed() && !isEffectivelyDead() )
 		{
 
-      ContainModuleInterface * contain = (getContainedBy() ? getContainedBy()->getContain() : nullptr);
+      ContainModuleInterface * contain = (getContainedBy() ? getContainedBy()->findContainingModule(this) : nullptr);
       if ( contain && !contain->isGarrisonable() )
           return;// dont look, 'cause you are in a tunnel, now
 			// GS 10-20 Need to expand that exception to all transports or else you get a perma reveal where
@@ -7412,11 +7575,13 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 		TheAudio->addAudioEvent(&defectorTimerSound);
 	}
 
-	ContainModuleInterface *ct = getContain();
-	if( ct  &&  ct->isKickOutOnCapture() )
+	for (ContainModuleInterface *ct : m_contains)
 	{
-		// Caves really really don't want to do this.
-		ct->removeAllContained( TRUE );
+		if( ct  &&  ct->isKickOutOnCapture() )
+		{
+			// Caves really really don't want to do this.
+			ct->removeAllContained( TRUE );
+		}
 	}
 
 	// if it has parking places, defect anything parked there.

@@ -1,0 +1,32 @@
+# disable_expiry_carrier (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY; GGC_RA3_DISABLE_EXPIRY_OLD; R52-37 = R52B-11, E2;
+# r52_result_TB-cont 6, t52a, E3: the carrier's EMP cruise missile launched at 47872, lands at 47958 on the Guardian 1112:
+# 7AE860(type 2, till 48108) = 150 frames; the bit off in 48108 by 745E10, that frame). The real weapon (ability_target_leak's set-up:
+# the carrier cv fires its EMP missile at my own Guardian f1): f1 is EMPed from the landing frame TL till TL + 150 = F; told to move
+# while EMPed, the move is kept and given by the AI update of F (new) / of F + 1 (=1).
+# Logic frames (timebase 15); "messages: on" (a line's command runs the frame after it). Map: -ra3skirmish map_mp_2_feasel1 (the sea
+# west of the first start); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: spawn cv me AlliedAntiStructureShip at 360 1950 facing 0
+0: spawn f1 me AlliedAntiVehicleVehicleTech1 at 1080 1950 facing 90
+0: f1 stance HOLD_FIRE
+0: cv stance HOLD_FIRE
+1: cv charge RA3_SpecialPower_TriggerEMPCruiseMissle
+30: cv uiability RA3_SpecialPower_TriggerEMPCruiseMissle f1
+every 15: report cv f1
+every 1: within 80 170 report f1
+every 1: within 230 320 report f1
+# (placeholder TL = 120) EMPed 150 frames
+125: expect f1 disabled EMP
+200: f1 move near f1 0 300
+every 1: within 202 269 expect f1 disabled EMP
+every 1: within 202 269 expect f1 still
+269: expect f1 remembered idle
+270: expect f1 enabled EMP
+270: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect f1 remembered move
+270: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect f1 remembered idle
+271: expect f1 remembered move
+360: expect f1 distance at 1080 1950 > 100
+361: quit

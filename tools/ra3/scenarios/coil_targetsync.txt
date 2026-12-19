@@ -79,7 +79,8 @@ every 1: within 41 59 expect c1 disabled UNDERPOWERED
 110: ev2 stance HOLD_FIRE
 every 1: within 101 119 expect c2 disabled UNDERPOWERED
 180: expect c2 shots >= 1   # (not stuck: the cache had none, the original's 9246 -> 9247)
-180: expect c2 shotframe = 160   # (the same new and old)
+180: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect c2 shotframe = 160   # (=1: lifted at 120's end, acquired at 121)
+180: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect c2 shotframe = 159   # (E271: lifted before 120's AI update, acquired at 120)
 # P. c3: a force attack at the same ev3 at once (R47A-3's prediction, E1)
 61: expect c3 attacking ev3
 100: c3 forceattack ev3

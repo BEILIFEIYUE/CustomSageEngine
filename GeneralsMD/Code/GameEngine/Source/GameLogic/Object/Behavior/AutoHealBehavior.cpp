@@ -327,9 +327,11 @@ void AutoHealBehavior::pulseHealObject( Object *obj )
 		return;
 
 	const AutoHealBehaviorModuleData *data = getAutoHealBehaviorModuleData();
-	if (data->m_healOnlyIfNotInCombat && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
+	const Bool ra3BehaviorsNew = Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1');
+	if (ra3BehaviorsNew && data->m_healOnlyIfNotInCombat && obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
 		return;
-	if (data->m_healOnlyIfNotUnderAttack)
+	if (ra3BehaviorsNew && data->m_healOnlyIfNotUnderAttack)
 	{
 		if (const BodyModuleInterface *body = obj->getBodyModule())
 		{

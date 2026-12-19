@@ -191,9 +191,12 @@ local function setUpCommands(root)
       if clip then
         local b = { clip = clip, image = image, name = name }
         s.commands[name] = b
+        clip.clickDisabled = true
         clip:on("click", function()
           if clip.enabled then
             order(name)
+          elseif not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+            ui.sound("GuiFixedButtonClick")
           end
         end)
         clip:on("enter", function()
@@ -314,6 +317,9 @@ end
 local function useAbility()
   local a = s.ability
   if not a or not s.abilityReady then
+    if a and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD")) then
+      ui.sound("GuiFixedButtonClick")
+    end
     return
   end
   -- (R10.10) a building's own unit (UNIT_BUILD: the refinery's ore collector): made by the first selected one
@@ -504,7 +510,9 @@ local function showAbility(a)
       -- (R10.11) a unit being made (UNIT_BUILD: the refinery's ore collector): how far it is, the button still usable
       -- (E227 12-11, UI-2: the playtest 12-09 issue 42, Q42 E3) the clock only for what is being made or a power recharging; not
       -- usable otherwise (an empty transport's evacuate, issue 45's paratroopers, a building that cannot make one now): grey alone
-      t.visible = a.progress ~= nil or (a.power ~= nil and (a.ready or 0) < 1)
+      -- (E273 12-18, CLOCK_RUNNING: R52-78 = R52C-19, A86DB0, E2 + E3) paused with progress <= 0 hides the clock; active power has ready = 0
+      local hidePausedZero = a.paused and (a.ready or 0) <= 0 and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_CLOCK_RUNNING_OLD"))
+      t.visible = a.progress ~= nil or (a.power ~= nil and (a.ready or 0) < 1 and not hidePausedZero)
       if t.visible then
         local f = math.floor((a.progress or a.ready or 0) * 100 + 0.5) + 1
         if t.frame ~= f then

@@ -227,6 +227,7 @@ public:
 	const UpgradeTemplate *friend_getPrev() const { return m_prev; }
 	void friend_setUpgradeMask( UpgradeMaskType mask ) { m_upgradeMask = mask; }
 	void friend_makeVeterancyUpgrade(VeterancyLevel v);
+	friend class SageBinaryBinder;
 
 protected:
 
@@ -266,6 +267,7 @@ protected:
 //-------------------------------------------------------------------------------------------------
 class UpgradeCenter : public SubsystemInterface
 {
+	friend class SageBinaryBinder;
 
 public:
 

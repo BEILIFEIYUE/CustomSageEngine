@@ -1747,7 +1747,11 @@ private:
 	static Real currentSpeed( const Object *obj )
 	{
 		if ( obj->getPhysics() == nullptr )
+		{
+			if ( Locomotor::ra3NoPhysicsMoverOn() && obj->getAI() != nullptr && obj->getAI()->getRA3Mover() != nullptr )
+				return obj->getAI()->getRA3Mover()->getLoco().speed;
 			return 0.0f;
+		}
 		if ( nativeAircraftMove( obj ) )
 			return obj->getPhysics()->getVelocityMagnitude();
 		return obj->getPhysics()->getForwardSpeed2D();
@@ -2528,6 +2532,9 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, 759DF0's third gate 759E21-759E36, E2) thrown
 	// or lying (MC 228 / 229): no fire request, the exit of NO_ATTACK's (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
 	if ( obj->ra3KnockHoldsFire() )
+		return;
+	// OpenCNC (rules 4, E275 12-18, FIRE_STATUS: WPN-6, 759DF0 -> 6FEB30, E1 + E2) weapon firing status gate on shooter
+	if ( !weapon->getTemplate()->ra3FiringStatusAllows( obj ) )
 		return;
 	if ( !weaponSetSlotAimed( obj, victim, pos ) )	// (E254, SLOT_TURRET_AIM: a slot turret's aim, else the body's)
 		return;
@@ -3322,8 +3329,15 @@ public:
 			return answer();
 		}
 		Coord3D spot;
-		if ( weapon == nullptr || runsAway )
-			ai->requestPath( &pos, FALSE );
+		// OpenCNC (rules 4, E275 12-18, TARGET_OBSTACLE: WPN-15, Flags bit 6 IGNORE_TARGET_AS_OBSTACLE, 82B930, E1 + E2) skip attackSpot
+		// and request a plain path straight to the target (Tanya's C4, range 1). GGC_RA3_TARGET_OBSTACLE_OLD=1: search attackSpot, as before
+		const Bool ignoreTargetObs = weapon != nullptr && WeaponTemplate::ra3TargetObstacleOn() &&
+			weapon->getTemplate()->isRA3IgnoreTargetAsObstacle();
+		if ( weapon == nullptr || runsAway || ignoreTargetObs )
+		{
+			Coord3D to = ( ignoreTargetObs && goalObj != nullptr ) ? *goalObj->getPosition() : pos;
+			ai->requestPath( &to, FALSE );
+		}
 		else if ( attackSpot( obj, goalObj, pos, &spot ) )
 			ai->requestPath( &spot, FALSE );
 		else if ( Pathfinder::ra3NoGeneralsZones() )
@@ -4092,6 +4106,15 @@ public:
 			return STATE_FAILURE;
 		if ( !isPosition() && attackMayNotChase( getMachineOwner(), goalOf( this ) ) )
 			return STATE_FAILURE;
+		// OpenCNC (rules 4, E275 12-18, TARGET_OBSTACLE: WPN-15, 7F6B40 -> 6D96F0, E1 + E2) set target as ignored obstacle for pathfinding
+		if ( !isPosition() && WeaponTemplate::ra3TargetObstacleOn() )
+		{
+			Object *obj = getMachineOwner();
+			const Weapon *w = obj != nullptr ? obj->getCurrentWeapon() : nullptr;
+			if ( w != nullptr && w->getTemplate()->isRA3IgnoreTargetAsObstacle() )
+				if ( AIUpdateInterface *ai = obj->getAI() )
+					ai->ignoreObstacle( goalOf( this ) );
+		}
 		return enterChild();
 	}
 	virtual StateReturnType update() override
@@ -4120,6 +4143,13 @@ public:
 		releaseChild();
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
+			if ( !isPosition() && WeaponTemplate::ra3TargetObstacleOn() )
+			{
+				const Weapon *w = obj->getCurrentWeapon();
+				if ( ( w != nullptr && w->getTemplate()->isRA3IgnoreTargetAsObstacle() ) ||
+					 ( goalOf( this ) != nullptr && ai->getIgnoredObstacleID() == goalOf( this )->getID() ) )
+					ai->ignoreObstacle( nullptr );
+			}
 			ai->destroyPath();
 			ai->friend_endingMove();
 		}
@@ -7376,7 +7406,7 @@ public:
 		Object *goal = getMachineGoalObject();
 		if ( goal == nullptr )
 			return STATE_FAILURE;
-		if ( ContainModuleInterface *contain = goal->getContain() )
+		if ( ContainModuleInterface *contain = goal->getContainFor( obj, TRUE ) )
 		{
 			contain->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
 			m_entryToClear = goal->getID();
@@ -7400,7 +7430,7 @@ public:
 		// (ra3NearFootprint above); else the failure as before
 		if ( r == STATE_FAILURE )
 			if ( Object *goal = getMachineGoalObject() )
-				if ( ContainModuleInterface *contain = goal->getContain() )
+				if ( ContainModuleInterface *contain = goal->getContainFor( getMachineOwner() ) )
 				{
 					Object *obj = getMachineOwner();
 					if ( contain->ra3CanAlwaysEnter( obj ) && ra3NearFootprint( obj, goal ) )
@@ -7426,7 +7456,7 @@ public:
 		}
 		if ( m_entryToClear != INVALID_ID && !in54() )	// (S-C1) as the ignored object
 			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
-				if ( ContainModuleInterface *contain = goal->getContain() )
+				if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
 					contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
 		m_entryToClear = INVALID_ID;
 	}
@@ -7471,7 +7501,7 @@ public:
 			return STATE_SUCCESS;
 		// OpenCNC (rules 4, E216 12-08 (phase B 12-09), 9-3 SLAUGHTER; STAND-IN) one a Red Alert 3 SlaughterHordeContain takes (ra3CanAlwaysEnter: under its
 		// gate only) is taken where its move ended by the building (ra3NearFootprint above)
-		if ( ContainModuleInterface *contain = goal->getContain() )
+		if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
 			if ( contain->ra3CanAlwaysEnter( obj ) && ra3NearFootprint( obj, goal ) )
 			{
 				contain->addToContain( obj );
@@ -7483,7 +7513,7 @@ public:
 		const Real radius = goal->getGeometryInfo().getGeomType() == GEOMETRY_BOX ? goal->getGeometryInfo().getMinorRadius()
 			: goal->getGeometryInfo().getMajorRadius();
 		if ( dx * dx + dy * dy < radius * radius )
-			if ( ContainModuleInterface *contain = goal->getContain() )
+			if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
 			{
 				contain->addToContain( obj );
 				if ( obj->getContainedBy() == goal )
@@ -7517,7 +7547,7 @@ public:
 		m_entryToClear = INVALID_ID;
 		m_exited = FALSE;
 		Object *goal = getMachineGoalObject();
-		ContainModuleInterface *contain = goal ? goal->getContain() : nullptr;
+		ContainModuleInterface *contain = goal ? goal->findContainingModule( getMachineOwner() ) : nullptr;
 		if ( contain == nullptr )
 			return STATE_FAILURE;
 		// (rules 4, S-B3 B3-2 = SM-04 W-3a step 3; r35 R35-03 (1), E1: forget35.c 54-134, 802450 calls 6D94B0 at once with a
@@ -7543,7 +7573,8 @@ public:
 		const AIUpdateInterface *goalAI = goal->getAI();
 		if ( goalAI && goalAI->getAiFreeToExit( obj ) == WAIT_TO_EXIT )
 			return STATE_CONTINUE;
-		ExitInterface *door = goal->getContain() ? goal->getContain()->getContainExitInterface() : nullptr;
+		ContainModuleInterface *goalContain = goal->findContainingModule( obj );
+		ExitInterface *door = goalContain ? goalContain->getContainExitInterface() : nullptr;
 		if ( door == nullptr )
 			return STATE_FAILURE;
 #if !RETAIL_COMPATIBLE_CRC
@@ -7571,7 +7602,7 @@ public:
 		if ( m_entryToClear != INVALID_ID )
 		{
 			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
-				if ( ContainModuleInterface *contain = goal->getContain() )
+				if ( ContainModuleInterface *contain = goal->findContainingModule( obj ) )
 					contain->onObjectWantsToEnterOrExit( obj, WANTS_NEITHER );
 			const Object *goal = getMachineGoalObject();
 			if ( goal && goal->getID() == m_entryToClear )
@@ -10417,10 +10448,10 @@ namespace RA3FireRound
 /// frame outside the AI's machine (t51a 11977: every 7D9F10 first, 759DF0 after, E3), so a knocked-down unit's slots ask on while its machine
 /// is held: getting up (230) it may fire, E2) the attack roots' own request at the AI's victim (weaponSetFire: the turret's target, the base
 /// slot's request), for AIUpdateInterface::update while the machine is held; KNOCK_NOFIRE holds it while the unit is thrown or lies.
-/// STAND-IN: an attack on a place not asked (root 9's point is its goal, held with the machine)
-void heldRequest( Object *obj, Object *victim )
+/// (E274 12-18, KNOCK_AI_WAKE: R52A-15 = R52-06, E2: pos passed for attack-position root 9 too)
+void heldRequest( Object *obj, Object *victim, const Coord3D *pos = nullptr )
 {
-	weaponSetFire( obj, victim, nullptr, FALSE );
+	weaponSetFire( obj, victim, pos, FALSE );
 }
 
 /// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half from the fire round (AIUpdateInterface::ra3RunFireRound)

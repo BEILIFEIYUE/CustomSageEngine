@@ -48,6 +48,7 @@ class WeaponTemplate;
 class INI;
 class ParticleSystemTemplate;
 enum NameKeyType CPP_11(: Int);
+namespace Sage { struct BinaryWeaponItem; }
 
 //-------------------------------------------------------------------------------------------------
 const Int NO_MAX_SHOTS_LIMIT = 0x7fffffff;
@@ -534,6 +535,12 @@ public:
 	/// PER_ATTACK stands for (0: neither)
 	Int getRA3PreAttackPer() const { return m_ra3PreAttackPer; }
 	const AsciiString& getRA3PreAttackWeaponName() const { return m_ra3PreAttackWeaponName; }
+	const AsciiString& getRA3PreferredTargetBone() const { return m_ra3PreferredTargetBone; }
+	Bool isRA3IgnoreTargetAsObstacle() const { return m_ra3IgnoreTargetAsObstacle; }
+	Bool ra3FiringStatusAllows( const Object *source ) const;
+	static Bool ra3FireStatusOn();
+	static Bool ra3TargetBoneOn();
+	static Bool ra3TargetObstacleOn();
 	/// OpenCNC (IDA round 14, 14.2.1): FinishAttackOnceStarted (Weapon::ra3Finishing)
 	Bool isRA3FinishAttackOnceStarted() const { return m_ra3FinishAttack; }
 	/// OpenCNC (F3-3, IDA round 22 A 22.1.5): Flags ATTACK_NEEDS_LINE_OF_SIGHT (the template's +172 bit 4): the attack
@@ -585,6 +592,8 @@ public:
 	Bool isRA3UseCenterForRangeCheck() const { return m_ra3UseCenterForRange; }
 	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): aimed at the victim's position (IgnoresContactPoints)
 	Bool isRA3IgnoresContactPoints() const { return m_ra3IgnoresContactPoints; }
+	/// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 +0x147, E2) ShouldPlayTargetDeadEvaEvent
+	Bool isRA3PlayTargetDeadEva() const { return m_ra3PlayTargetDeadEva; }
 	Bool isRA3ContactWeapon() const { return m_ra3ContactWeapon; }
 	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
 	static Bool ra3Round14On();
@@ -796,11 +805,16 @@ private:
 	Bool m_ra3ProjectileSelfUsesPathfinder = FALSE; ///< Uprising ProjectileSelfUsesPathfinder (RU1-16: 0x786C90 +336)
 	Bool m_ra3UpdateBarrelConditions = FALSE;       ///< Uprising UpdateBarrelModelConditions (RU1-16: 0x786C90 +320)
 	Bool m_ra3FromUprising = FALSE;                 ///< Uprising WeaponTemplate source tag for ScatterAlways gate
-	AsciiString m_ra3PreAttackWeaponName;           ///< RAU 1.0 E2 (0x007BE5C0 -> 0x007B5FA0, +232): PreAttackWeapon
+	AsciiString m_ra3PreAttackWeaponName;           ///< RAU 1.0 / E275 PREATTACK_WEAPON (7AD3E0 -> 79FAC0): PreAttackWeapon
+	AsciiString m_ra3PreferredTargetBone;           ///< (E275, TARGET_BONE: 747810 -> 725D90) PreferredTargetBone
+	std::vector<AsciiString> m_ra3RequiredFiringStatuses;  ///< (E275, FIRE_STATUS: 6FEB30) RequiredFiringObjectStatus
+	std::vector<AsciiString> m_ra3ForbiddenFiringStatuses; ///< (E275, FIRE_STATUS: 6FEB30) ForbiddenFiringObjectStatus
+	Bool m_ra3IgnoreTargetAsObstacle = FALSE;       ///< (E275, TARGET_OBSTACLE: Flags bit 6, 7F6B40 / 82B930)
 	/// OpenCNC (Red Alert 3, IDA round 15, 15.1.2-3): HitPercentage (below 1: a roll a shot, unless it scatters; RA3HitPercentage)
 	Real m_ra3HitPercentage = 1.0f;
 	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): IgnoresContactPoints (isRA3IgnoresContactPoints)
 	Bool m_ra3IgnoresContactPoints = FALSE;
+	Bool m_ra3PlayTargetDeadEva = TRUE;	///< (E272, DEATH_EVA) ShouldPlayTargetDeadEvaEvent (RA3PlayTargetDeadEva)
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its
 	/// RA3SelfProjectileUpdate flies it, RA3SpecialAbilityUpdate)
 	Bool m_ra3ProjectileSelf;
@@ -1146,6 +1160,8 @@ public:
 	static Bool ra3PointPreFireOn();
 	/// RAU 1.0 E2 (0x007BE5C0 -> 0x007B5FA0): Uprising ground-position PreFire + PreAttackWeapon (gated off by GGC_RAU_COMPAT_OLD / GGC_RAU_WEAPON_MISC_OLD)
 	Bool rauPointPreFireOn() const;
+	/// OpenCNC (rules 4, E275 12-18, PREATTACK_WEAPON: WPN-8 / WC16-9, 7AD3E0 -> 79FAC0, E1 + E2) Uprising's above, or Red Alert 3 rules 4 with GGC_RA3_PREATTACK_WEAPON_OLD not 1
+	Bool ra3PreAttackWeaponOn() const;
 	/// (E221, COIL-PT-1) ra3WantsPreFire for a point (no victim): PER_SHOT / PER_CLIP as at an object; PER_TARGET: another point = another
 	/// target (ra3AimedAtPoint, an exact compare: R50D-59, 6F8A80, E2); PER_POSITION none
 	Bool ra3WantsPreFireAt( const Coord3D *pos ) const;
@@ -1506,6 +1522,7 @@ public:
 	void handleProjectileDetonation( const WeaponTemplate* w, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage = TRUE );
 
 	static void parseWeaponTemplateDefinition(INI* ini);
+	void bindFromSageBinary(const Sage::BinaryWeaponItem &item);
 
 	/// a weapon's damage (its effects) at a place on a later frame (OpenCNC: public for the Delayed effect, WeaponEffect.h)
 	void setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* pos, UnsignedInt whichFrame, ObjectID sourceID, ObjectID victimID, const WeaponBonus& bonus);

@@ -131,6 +131,7 @@ class LocomotorTemplate : public Overridable
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( LocomotorTemplate, "LocomotorTemplate"  )
 	friend class Locomotor;
+	friend class SageBinaryBinder;
 
 public:
 
@@ -636,7 +637,11 @@ public:
 	/// GGC_RA3_NOPHYS_LOCO_OLD not 1: a locomotor whose object has no physics moves it all the same (ra3StepWithoutPhysics; the magnetic
 	/// satellite's beam), and the computer's steering reads its way (RA3AIPowers velocityOf)
 	static Bool ra3NoPhysicsMoveOn();
-	/// (E257, NOPHYS_LOCO) locoUpdate_moveTowardsPosition's step for an object with no physics: STAND-IN for the original's physics part
+	/// OpenCNC (rules 4, E274 12-18, NOPHYS_MOVER: R52-21 = R52A-35, 777DC0 / 79CFA0 / 7DCFD0 never read +0x378 physics, E2) under
+	/// ra3NoPhysicsMoveOn with GGC_RA3_NOPHYS_MOVER_OLD not 1: a no-physics HOVER locomotor (MagneticSatelliteEffectLvl1..3) runs on
+	/// RA3Mover (TurnTime 0.5 s = 45 deg/frame, Speed 70 = 4.67/frame) and writes its pose directly
+	static Bool ra3NoPhysicsMoverOn();
+	/// (E257, NOPHYS_LOCO) locoUpdate_moveTowardsPosition's step for an object with no physics (used when GGC_RA3_NOPHYS_MOVER_OLD=1)
 	void ra3StepWithoutPhysics(Object* obj, const Coord3D& goalPos, Real desiredSpeed);
 	/// (E257, SQUEEZE_BASESPEED) its template's undamaged top speed a frame (LocomotorTemplate::getActualMaxSpeed, private to the template:
 	/// no damage, no modifier, no cap; 758AE0's +8 over 15)
@@ -803,6 +808,7 @@ private:
 //-------------------------------------------------------------------------------------------------
 class LocomotorStore : public SubsystemInterface
 {
+	friend class SageBinaryBinder;
 public:
 
 	LocomotorStore();

@@ -31,6 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/ThingFactory.h"
@@ -45,6 +46,7 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/TransportContain.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
 
@@ -588,6 +590,31 @@ Bool TransportContain::isSpecificRiderFreeToExit(Object* specificObject)
 		return FALSE;
 	}
 #endif
+
+  // OpenCNC (rules 4, IDA displacement package 1: ra3_1.12.game.i64 TransportContain 0x708940 + 0x68B0B0, E1 + E2):
+  // airborne transports do not kick riders out mid-air (24218); ground-layer (layer 1) transports underwater cannot unload
+  // any rider (24234); otherwise 0x68B0B0 checks Red Alert 3's 20-unit cell against the rider's current locomotor surfaces.
+  // GGC_RA3_TRANSPORT_EXIT_SURF_OLD=1: Generals' airborne pass and 10-unit validMovementTerrain (HEAD).
+  if (Pathfinder::ra3TransportExitSurfOn())
+  {
+    if (me->isUsingAirborneLocomotor())
+      return FALSE;
+    const Coord3D *myPosition = me->getPosition();
+    const PathfindLayerEnum layer = TheAI->pathfinder()->ra3LayerPickOn()
+      ? (PathfindLayerEnum)TheAI->pathfinder()->ra3LayerOfPoint(*myPosition)
+      : me->getLayer();
+    if (layer == LAYER_GROUND && TheTerrainLogic->isUnderwater(myPosition->x, myPosition->y))
+      return FALSE;
+    const AIUpdateInterface *riderAI = specificObject->getAIUpdateInterface();
+    if (!riderAI)
+      return FALSE;
+    const Locomotor *hisLocomotor = riderAI->getCurLocomotor();
+    if (hisLocomotor == nullptr)
+      return FALSE;
+    if (!TheAI->pathfinder()->ra3TransportRiderCanExitAt(layer, hisLocomotor, myPosition))
+      return FALSE;
+    return TRUE;
+  }
 
   // I can always kick people out if I am in the air, I know what I'm doing
   if (me->isUsingAirborneLocomotor())

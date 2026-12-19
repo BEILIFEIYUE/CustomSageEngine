@@ -445,8 +445,8 @@ static Bool replaceNoRoomUnpackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_
 	GGC_RA3_REPLACE_NOROOM_PACK_OLD: under REPLACE_STRUCT_GATE's way a no-room trigger leaves the ability on for its PackTime
 	(STATE_NOROOM_PACK: its unit in 96, UNPACKING on with REPLACE_NOROOM_UNPACK), then the announcer, UNPACKING off (finish), the end;
 	a command or the cold meanwhile calls it off quietly (callOff, ra3CancelForFreeze: 102 Pack's). This replaces REPLACE_NOROOM_UNPACK's
-	STAND-IN (the end in the trigger's update). STAND-INs: the end at the trigger + PackTime (one frame more or not: E1); no packing
-	conditions / BUSY_DURING_PACK for the wait; no command given back at that end (773E10(1, 0)'s done branch for a ReplaceSelf: E0).
+	STAND-IN (the end in the trigger's update). (E274 12-18, R52-16, t52a 17637->17667, E3 + E2: end at trigger + PackTime and no command
+	given back on ReplaceSelf confirmed exact -- promoted final; packing conditions / BUSY_DURING_PACK unused on MCV / cores).
 	=1: the end in the trigger's update, as before */
 static Bool replaceNoRoomPackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_NOROOM_PACK_OLD")); }
 /** OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 ASSEMBLE_PLACE_OPTS: R51-81 = R51E-63 / -64 / -66, 7C6690: 7C67CC push 1A20h ->

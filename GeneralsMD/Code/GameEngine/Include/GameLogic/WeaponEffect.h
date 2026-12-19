@@ -102,6 +102,7 @@ class WeaponTemplate;
 class WeaponBonus;
 struct Coord3D;
 struct RA3FixedVictim;	// OpenCNC (rules 4, E205 12-08, 8f-2: DELAY_VICTIMS) Weapon.h
+namespace Sage { struct BinaryWeaponEffectSpec; struct BinaryWeaponNuggetCheckSpec; }
 
 /// one landing shot
 struct WeaponHit
@@ -215,6 +216,11 @@ public:
 	~RA3ProjectileEnd() { s_current = m_outer; }
 	/// the one going off (the innermost), or nullptr
 	static const RA3ProjectileEnd *current() { return s_current; }
+	/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -4: 7192F0 = the template's KindOf one of 23
+	/// BRIDGE, 219 BRIDGE_SEGMENT, 256 BRIDGE_ENDCAP, 257 BRIDGE_GATEHOUSE, E2) victim is a bridge's part and the switch's new way holds
+	/// (a Red Alert 3 game of rules 4, GGC_RA3_BRIDGE_PART_VICTIM_OLD not 1): the projectile's end takes it as its warheads' direct
+	/// victim (7ABDAD-7ABDB8, 7B0809-7B0814), and a shot fired at it is direct however scattered (75A7B2-75A7D9)
+	static Bool ra3BridgePartDirect( const Object *victim );
 	ObjectID m_storedTarget;	///< what the shot was fired at, or INVALID_ID
 	const Coord3D *m_at;		///< where the projectile is
 	/// (rules 4, round 24 D 24.10 (d)) fired at an object and not scattered (the original's request at an object, +28):
@@ -231,6 +237,24 @@ public:
 private:
 	const RA3ProjectileEnd *m_outer;
 	static const RA3ProjectileEnd *s_current;
+};
+
+/** OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE; R52TC-4: 714170 asks each effect whether it takes the
+	* request's direct target first (7141CC) and skips the whole effect when it does not (7141D0), E2; t52d 1330 / 1629 / 1857: the King
+	* Oni's ram at a Hammer, an Apocalypse and another vehicle ran 790D80 and never 7BEEF0, E3) while one lives, a straight shot at an
+	* object runs its effects (Weapon::ra3FireStraight from the ram's first contact: 790F30 -> 790D80): WeaponTemplate::applyEffects
+	* does not run an effect of that weapon (depth 0) whose sayAbout refuses the target. Only this path: whether 714170 serves every
+	* request with a victim is not read (E269-D7). GGC_RA3_SHOCK_TARGET_GATE_OLD=1, or not rules 4: every effect runs, as before */
+class RA3StraightShot
+{
+public:
+	explicit RA3StraightShot( ObjectID target ) : m_outer( s_target ) { s_target = target; }
+	~RA3StraightShot() { s_target = m_outer; }
+	static ObjectID target() { return s_target; }
+	static Bool gateOn();
+private:
+	ObjectID m_outer;
+	static ObjectID s_target;
 };
 
 class WeaponEffect
@@ -267,10 +291,14 @@ public:
 
 	/// parses "Effect = <type>" ... "End"; the new effect is kept until deleteAll()
 	static WeaponEffect *parse(INI *ini);
+	/// builds an effect directly from a SAGE 2.0 binary descriptor; kept until deleteAll()
+	static WeaponEffect *createFromSageBinary(const Sage::BinaryWeaponEffectSpec &spec);
 	/// the effect every weapon without Effect blocks runs (its standard fields)
 	static const WeaponEffect *standard();
 	/// parses a filter from the rest of the INI line (kept, like the effects, until deleteAll())
 	static const WeaponObjectFilter *parseFilter(INI *ini);
+	/// builds a filter from a space-separated string (kept until deleteAll())
+	static const WeaponObjectFilter *createFilterFromSageString(const char *text);
 	/// frees every parsed effect and filter (WeaponStore teardown)
 	static void deleteAll();
 	/// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7; GGC_RA3_INFORM_TARGET_OLD) a weapon fires (WeaponTemplate::fireWeaponTemplate, not a
@@ -348,6 +376,8 @@ public:
 
 	/// parses "RA3Nugget = <kind>" ... "End"; kept until WeaponEffect::deleteAll()
 	static WeaponNuggetCheck *parse(INI *ini);
+	/// builds an RA3Nugget check directly from a SAGE 2.0 binary descriptor; kept until WeaponEffect::deleteAll()
+	static WeaponNuggetCheck *createFromSageBinary(const Sage::BinaryWeaponNuggetCheckSpec &spec);
 	/// whether it counts as an attack and is legal against `victim` (`source`: the shooter, may be null)
 	Bool legalAttack(const Object *victim, const Object *source, Int depth) const;
 	Kind getKind() const { return m_kind; }
@@ -366,4 +396,17 @@ private:
 	mutable Bool m_resolved = FALSE;
 	mutable const WeaponTemplate *m_warhead = nullptr;
 	mutable std::vector<const class UpgradeTemplate *> m_upgrades;
+};
+
+/// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 record +0x10 -> +0x147 ShouldPlayTargetDeadEvaEvent, E2) the weapon
+/// template dealing the current attemptDamage call, so Object::onDie can suppress "Unit lost" for weapons with RA3PlayTargetDeadEva = No
+class RA3DamageWeaponScope
+{
+public:
+	explicit RA3DamageWeaponScope(const class WeaponTemplate *w) : m_prev(s_current) { s_current = w; }
+	~RA3DamageWeaponScope() { s_current = m_prev; }
+	static const class WeaponTemplate *current() { return s_current; }
+private:
+	const class WeaponTemplate *m_prev;
+	static const class WeaponTemplate *s_current;
 };

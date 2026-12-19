@@ -39,6 +39,7 @@
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
+#include "Common/ModuleFactory.h"
 #include "Common/SageAssetManager.h"
 #include "Common/Science.h"
 #include "Common/SpecialPower.h"
@@ -410,6 +411,29 @@ UnsignedInt INI::loadFromMemory( AsciiString name, const char *text, size_t leng
 	s_xfer = pXfer;
 	prepMemory(name, text, length, loadType);
 	return parsePrepared();
+}
+
+//-------------------------------------------------------------------------------------------------
+ModuleData *INI::loadModuleDataFromSnippet( AsciiString name, const char *text, size_t length,
+	const AsciiString &moduleClass, Int moduleType, const AsciiString &moduleTag )
+{
+	setFPMode();
+	s_xfer = nullptr;
+	prepMemory(name, text, length, INI_LOAD_OVERWRITE);
+	try
+	{
+		#ifdef DEBUG_CRASHING
+		strlcpy(m_curBlockStart, moduleClass.str(), ARRAY_SIZE(m_curBlockStart));
+		#endif
+		ModuleData *md = TheModuleFactory->newModuleDataFromINI(this, moduleClass, (ModuleType)moduleType, moduleTag);
+		unPrepFile();
+		return md;
+	}
+	catch (...)
+	{
+		unPrepFile();
+		throw;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

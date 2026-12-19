@@ -171,7 +171,7 @@ Bool neutralKind(Int kind)
 /// (R8.7) an engineer for that building: one it takes to capture it (RA3EngineerContain)
 Bool capturesIt(const Object *unit, const Object *target)
 {
-	const ContainModuleInterface *c = target ? target->getContain() : nullptr;
+	const ContainModuleInterface *c = target ? target->getContainFor(unit, TRUE) : nullptr;
 	return c && c->isRA3EngineerContain() && c->isValidContainerFor(unit, TRUE);
 }
 

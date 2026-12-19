@@ -129,6 +129,91 @@
 
 ## 2026-11-06
 
+### 红警 3 · 武器余项 4 条（E275 WEAPON_PARITY_4，施工次序 11；WPN-8 / WC16-9 / WPN-6 / WC16-2 / WPN-15）：前摇武器 PreAttackWeapon、武器级开火状态门 Required/ForbiddenFiringObjectStatus、瞄准公开骨骼 PreferredTargetBone、忽略目标障碍 IGNORE_TARGET_AS_OBSTACLE
+
+- 做了什么（规则 4，四个新开关，双通道直绑 `BinaryWeaponSpec` + `Importer::weapon`，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_PREATTACK_WEAPON_OLD`：红警 3 在 `SageObjectImport.cpp` 递归双绑导入 `PreAttackWeapon -> RA3PreAttackWeapon`，`Weapon::preFireWeapon` 仅在前摇时长 `delay > 0` 时在开火者位置朝当前目标触发临时前摇武器（`7AD3E0 -> 79FAC0`；鬼王激光两级与锤子吸取激光蓄力首帧触发鬼王近战冲击波掀飞前弧 135° 半径 75 内敌方未倒地步兵，`PER_TARGET` 对同目标第二炮前摇时长为 0 不再掀；保持起义时刻 `rauPointPreFireOn` 逻辑不退化，E1 + E2）。
+  2. `GGC_RA3_FIRE_STATUS_OLD`：先量后改确认 `HEAD` 下天狗升空后下令打地面仍会开地面机枪；双绑导入 `RequiredFiringObjectStatus` / `ForbiddenFiringObjectStatus` 为 `RA3RequiredFiringStatus` / `RA3ForbiddenFiringStatus`，按 `6FEB30`（禁有任一即拒、要须全有）在 `WeaponSet::ra3ChooseInGroup`（含 `712FE0` 兜底）、`weaponTakes`、`RA3FsmTable::weaponSetFireNow`、`TurretAI` 与 `AIAttackFireWeaponState` 统一把关（天狗升空后禁开地面机枪，落地恢复，E1 + E2）。
+  3. `GGC_RA3_TARGET_BONE_OLD`：双绑导入 `PreferredTargetBone` 为 `RA3PreferredTargetBone`，`Weapon.cpp` 的 `ra3PickContactPoint` 在目标是建筑或 `IMMOBILE` 时先按 `747810 -> 725D90` 查公开骨骼（光棱塔连线 `AlliedBaseDefenseAdvancedPrismLink = FX_WeaponA`，实测由箱体侧面 `(0.0, 6.5, 24.7)` 精准移至塔顶棱镜骨 `(0.0, 0.0, 53.6)`），找到直接采用并跳过 `0..12345678` 随机数抽取（E1 + E2）。
+  4. `GGC_RA3_TARGET_OBSTACLE_OLD`：先量后改确认 `HEAD` 下谭雅斜向贴车末端会绕 `attackSpot` 折转到 60°；双绑导入武器 `Flags` 位 6 `IGNORE_TARGET_AS_OBSTACLE` 为 `RA3IgnoreTargetAsObstacle`，在 `RA3MoveToAttackState` 进入/退出设/清 `ignoreObstacle`（`7F6B40 / 803920`），并在 `RA3CreateAttackPathState` 跳过 `attackSpot` 直接向目标建普通路径（`82B930`，E1 + E2）。
+- 验证：新增 `tools/ra3/scenarios/weapons_e275.txt`（`d` 13/13，`o` 12/12，`DIFFBIND` 双路 CRC 完全一致），关联库场景 `c4`（9/9）、`prism_link`（3/3）、`prism_chain`（3/3）、`prism_scatter`（14/14）、`ram_collide`（9/9）在 `d` / `o` 双模式下全绿且 `0 [SNIPPET_FALLBACK]`。
+
+### 红警 3 · 零碎对版 8 项与第八节替身转正（E274 SMALL_PARITY_8，施工次序 10；R52TA-16 / R52A-14..-15 / R52A-35 / R52B-33 / R52B-26 / R52A-38..-39 / R52B-8 / R52C-32）：停机坪装弹只看 RTB 武器、击倒叫醒 AI 并释放终点认领、无物理光束走 RA3Mover、无人机随父死 7 帧检查、武器槽按 ID 排序、挤压四处例外修正、AI 作弊倍数取首条、抛飞保留存令 8 状态补齐
+
+- 做了什么（规则 4，七个新开关 + 沿用 `GGC_RA3_SQUEEZE_STEP_TEST_OLD`，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_RELOAD_1014_RTB_OLD`：`JetOrHeliReloadAmmoState`（`JetAIUpdate.cpp`）仅统计并补满 `AutoReloadsClip == RETURN_TO_BASE_TO_RELOAD` 武器，时长按 `t0 = (ceil(min*15) + ceil(max*15) + 1) >> 1` 及无符号整除 `(t0 * needed) / clipSize` 计算（`713020 / 7ECBA0`，E2 + E3）。
+  2. `GGC_RA3_KNOCK_AI_WAKE_OLD`：`ShockEffect` 击倒时调用 `ai->ra3KnockWake()`（`wakeUpNow()`，`6EF560`），`AIUpdateInterface::update()` 在抛飞与击倒冻结期保持 `UPDATE_SLEEP_NONE`、即使处于空闲态也调 `removeGoal`（`69D5F0`）释放终点认领，并对 `ATTACK_POSITION` 把目标点传入 `RA3FireRound::heldRequest`（`778D00 / 7A9870`，E2）。
+  3. `GGC_RA3_NOPHYS_MOVER_OLD`：无 `PhysicsBehavior` 的 HOVER 运动器（磁暴卫星光束 `MagneticSatelliteEffectLvl1..3`）接入 `RA3Mover`（`TurnTime 0.5 s` = 每帧最多 45°、`Speed 70` = 4.67/帧），在 `Locomotor::locoUpdate_ra3Mover` 中直接写回 `takePose` 变换矩阵与 `BehaviorZ` 高度，`RA3AIPowers::velocityOf` 读取移动器当帧速度（`777DC0 / 79CFA0 / 7DCFD0`，E2）。
+  4. `GGC_RA3_DRONE_DIE_INTERVAL_OLD`：`RA3DieOnProducerDeath` 检查生产者的睡眠周期由 `3` 帧改为 `7` 帧（`0.5 s -> trunc(7.5) = 7`，`7AA5F0`，E2）。
+  5. `GGC_RA3_SLOT_ID_ORDER_OLD`：`SageObjectImport.cpp` 的 `ra3ReloadEntryLines` 与 `ra3EmitNativeWeaponSlots` 对红警 3 武器槽按 `Hardpoint -> Turret -> HierarchicalTurret -> Contained` 初始顺序收集并按升序 `ID` 稳定排序（双刃直升机 1 号火箭槽排在 2 号机炮炮塔槽之前；不动 `slotsFor` 故规则 3 冻结回放 0 影响，`R52-53`，E2）。
+  6. `GGC_RA3_SQUEEZE_STEP_TEST_OLD`（沿用）：`ra3SqueezeStepFits`（`AIPathfind.cpp`）对齐 `690C20` 四处细节（认领者是 `HORDE` 且自身不是、所在容器仅豁免位置认领、同组仅豁免终点认领、穿敌方载具仅限起义时刻数据，E2）。
+  7. `GGC_RA3_AI_CHEAT_FIRST_OLD`：`RA3AIData.cpp` 的 `ResourceMultiplierCheat` 命中首个匹配难度即停（`886010`，战役协作电脑继承的父表排前生效，E2；顺带更正 E259-D6 遭遇战残酷电脑双倍收入注释）。
+  8. `GGC_RA3_THROWN_KEEP_OLD`：`AIUpdateInterface::ra3OnThrown()` 补齐 `vt+0x38` 为真的全部 8 类状态保留存令（`PANIC`、`WANDER`、`FOLLOW_WAYPOINT_PATH*`、`FOLLOW_PATH_AS_TEAM`、`ATTACKFOLLOW_WAYPOINT_PATH*`、`ATTACK_AREA` 及仅限 `mode == 0` 的 `ATTACK_MOVE_TO`，不含 `UnitAI/JetAI` 的 33 号状态，`771420 -> 6D9380`，E2）。
+  9. 第八节替身注释转正：`BIRTH_RELOAD_ALL`、`DELAY_THROWGATE` 容器半、`MOVER_IMMOBILE`、`E257-D2`、`SLAUGHTER_FROZEN` 光标、`REPLACE_NOROOM_PACK`、`SUCK_DESTROY`、`PP_CURVE_HAND_REACH`、`CANCEL_ABILITY_CMD`。
+- 库期望：`ai_magsat_steer` 44 行（光束 `t=975` 起步首帧转 45° 受 `79CFA0 slowForTurn` 减速只迈 `0.16`，`t=976` 起 `> 1`）按 `GGC_RA3_NOPHYS_MOVER_OLD` 拆行代批（已记入 `代批期望清单.md`）。
+- 验证：新增 `tools/ra3/scenarios/parity_e274.txt`（`d` 9/9，`o` 8/8，`DIFFBIND` `072B9936 == 072B9936`），关联库场景 `ai_magsat_steer`（27/27）、`air3_reload`（44/44）、`powers3`（37/37）、`slaves`（36/36）、`tossed`（5/5）、`knock_nodisable`（16/16）在 `d` / `o` 双模式下全绿且 `0 [SNIPPET_FALLBACK]`。
+
+### 红警 3 · 画面和界面 10 项（E273 VISUALS_10，施工次序 9；0-CRC 纯显示对版；R52C-1 / -2 / -3 / -5 / -6 / -7 / -15 / -19 / -20 / -21 / -22 / -24 / -25）：建造范围与防御塔射程外轮廓圈、黑洞装甲按半径缩放 TORUS01、治疗图标来回播、血条锚点读 HealthBoxHeightOffset、EMP/低电只停带标志动画、技能进行中整块盖住且停表隐藏时钟、悬停敌军描边、选中闪光线性乘包络、协议点增加时才闪商店按钮、放楼虚影常置 BUILD_PLACEMENT_CURSOR 与着色器
+
+- 做了什么（规则 4，十个纯客户端/界面开关，逻辑 CRC 全 0 差，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_BUILD_RANGE_FRAME_OLD`：`RA3PlacementGrid::rangeCircles` 在摆楼或单选己方建造场/前哨/防御塔时收集本方与盟友 `ProjectedBuildabilityInfo` 建造圈（模式 0，摆楼时按 `areaTakes` 过滤）或同 `WeaponCategory` 攻击建筑射程+包围半径 / 隐形广播塔范围圈（模式 1），`RA3ModelDraw` 按 `AAAF20` 把多圆并集外边界弧段以 32 段切分、弦长 `<20 -> 10` / `>60 -> 30` 细分、片长 `×1.185` 用 `UIDecalCloud` 的 `BuildTexture` / `DefenseTexture` 贴地并染本地玩家阵营色。
+  2. `GGC_RA3_BLACKHOLE_SCALE_OLD`：双通道导入 `MagneticEffectUpdate` 的 `ScalableDrawModuleId`（兼容二进制 `Poid` `#%08X` 哈希）与 `ScaledBoneName`，`RA3ModelDraw::poseNow` 对突击驱逐舰 `ModuleTag_ShieldDraw` 下 `TORUS01` 子部件按开启时 `Radius / max(1, model->radius)`、关闭时 `0` 缩放（`723A10 / 8EED80`）。
+  3. `GGC_RA3_HEAL_ICON_SEQ_OLD`：`Drawable::ra3DrawHealIcon` 的帧序列从单向取模改为折返播放 `0..n-1, n-1..0`（`B135D0`）。
+  4. `GGC_RA3_HEALTHBOX_OFFSET_OLD`：`ThingTemplate` 双通道直绑 `HealthBoxHeightOffset`（缺省 `10.0f`），`Object::getHealthBoxPosition`（仅客户端三处读取）按该偏移定血条与状态图标高度（`7252B0`）。
+  5. `GGC_RA3_ANIM_POWER_FLAG_OLD`：`RA3ModelDraw::poseNow` 在仅因 `EMP` 或 `UNDERPOWERED` 触发停播、且当前 `AnimState` 未标 `DO_NOT_PLAY_WHEN_UNPOWERED` 时保持动画播放（`8EED80`，不改 `Drawable::ra3MayAnimate` 以免影响冻结等禁用）。
+  6. `GGC_RA3_CLOCK_RUNNING_OLD`：`RA3GameAPI::uiPowerState` 对运行中/激活中的技能把 `ready` 置 `0.0f`（整块遮罩，`6EBAF0`），并向 `pushPowers / gTimers / gPlayerPowers / gAbilities` 导出 `paused`（`6D4AF0`），`hud/{selection,powers}.lua` 在 `paused and ready <= 0` 时隐藏时钟遮罩。
+  7. `GGC_RA3_HOVER_ENEMY_OLD`：`RA3UIData::hoverOutlined` 对所有可选物体返回真，鼠标悬停敌军同样描外轮廓（`8EF5B0`）。
+  8. `GGC_RA3_SELECT_FLASH_MULT_OLD`：`m_selectionFlashEnvelope` 按每秒 30 步（`stepMult = 2.0f`）推进，`RA3UIData::selectionFlash` 返回线性 `peakRgb * f * (v / p)`（峰值 `1.5x`：1 步峰 + 1 步维持 + 4 步线性衰减，`5391B0`）。
+  9. `GGC_RA3_STORE_FLASH_OLD`：`hud/experience.lua` 仅在协议点数比上一次增加（`points > prevPoints`）时才点亮 `playerTechStoreButton` 闪烁、打开协议面板即停闪；`hud/{experience,powers,selection,commandmodebar,commandbar}.lua` 禁用按钮左键点击补播 `GuiFixedButtonClick`。
+  10. `GGC_RA3_GHOST_STATE_OLD`：新增模型条件 `MODELCONDITION_BUILD_PLACEMENT_CURSOR`，`RA3GameAPI` 的 `gGhost` 设 `0.45f` 不透明度（`C7DB40`）、同时置 `BUILD_PLACEMENT_CURSOR` 与水面上 `OVER_WATER`、并挂 `OrdersManagerSettings.BuildPlacementShader`（`ShaderOverride_BuildPlacementCursor`）；顺带将 `RA3ModelDraw::lookOf` 的 `RIFT_SHADER` 注释转正（`R52-33`）。
+- 证据：`AAAF20 / 723A10 / B135D0 / 7252B0 / 8EED80 / 6EBAF0 / 6D4AF0 / 8EF5B0 / 5391B0 / C7DB40`（E2 + E1）。
+- 文件：27 个 C++ 文件 + 5 个 Lua 文件 + 3 个场景/文档文件；存档不变；没有新的内存池类。
+- 场景：新增 `visuals_e273`（`d` 8/8、`o` 7/7，逻辑 CRC `E0DAAAA2 == E0DAAAA2`，直绑与 INI 导入 CRC 完全一致）；库内 `heal_icon`、`anim_pause`、`rift_shader`（补齐 `r1` 按 `GGC_RA3_CHRONO_TERRAIN_KILL_OLD` 的单开关拆行）、`magnet_order` 在 `d` / `o` 两档全部 0 失败且每条 `d == o` 0-CRC。
+
+### 红警 3 · 试玩和光标（E272 PLAYTEST_CURSOR，施工次序 8；R52C-10 / -12 / -16 / -17 / -18、R52B-6）：点选只测 W3DCollisionBox（幻影力场不再挡鼠标）、友军目标走武器 RadiusDamageAffects（工程师 IFV 对己方车辆出攻击光标并直接点修、对步兵/建筑/敌军出普通箭头）、单位损失语音按原版五道门（轰炸机飞完消失和忍者暗杀不误报）
+
+- 做了什么（规则 4，三个开关，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_PICK_COLBOX_OLD`：`RA3ModelDraw::pick` 只对模型里带 `W3DCollisionBox` 的子盒按对应骨骼世界姿态做射线盒相交（`9AE2C0 -> 9A3190 -> 9A2270 -> 939700`）；无 `W3DCollisionBox` 的模型（如幻影坦克力场 `EXCloakingField`、机场门与特效面片）永远不命中；多个命中按 `5E5E60 / 8EF5B0` 类别次序（己方怪兽/地雷/无人矿车 `0xC2` -> 己方 `0x82` -> 他人怪兽类 `0x42` -> 敌方 `0x0A` -> 其余可选，同类取最近）挑出，并撤掉旧包围盒时代的「单位优先于建筑」补丁。
+  2. `GGC_RA3_FRIEND_WEAPON_TARGET_OLD`：`WeaponSet::getAbleToAttackSpecificObject` 对玩家非强制攻击不再预先拦掉盟友目标，交由每把武器自己的 `RadiusDamageAffects`（`WeaponTemplate::ra3EffectsRefuse` 同步补齐「盟友但武器未写 `ALLIES` 则拒」，防止普通武器对友军出攻击光标）和效果块判定（`83AEE0 -> 79A620 -> 747260 -> 713950`）；`Weapon::estimateWeaponDamage` 在 RA3 效果块已放行（如 `AAGA_RepairWeapon` 的维修修改器块不看血量）时不再因满血治疗预估为 0 把满血友方车辆判成不可打；非强制玩家悬停/右键若所有武器都不收（如工程师 IFV 指己方步兵、建筑或敌军）按 `B107E0` 返回 `NOT_POSSIBLE`（普通箭头/移动），不再显示禁打光标。
+  3. `GGC_RA3_DEATH_EVA_OLD`：`WeaponTemplate` 双通道直绑导入 `ShouldPlayTargetDeadEvaEvent`（缺省真；忍者手里剑与刀为假），`Object::onDie` 在死亡模块跑完后按 `79ECB0` 五道门（杀手不是自己、非 `DEATH_FADED`、非 `CLONED`、有 `Drawable`、致死武器为空或 `ShouldPlayTargetDeadEvaEvent` 为真；无归属卖楼自杀保留 `DEATH_SUICIDED` 替身门）播报损失语音。
+- 证据：`9AE2C0 / 9A3190 / 5E5E60 / 8EF5B0 / B107E0 / 83AEE0 / 747260 / 713950 / 79ECB0`（E2 + E1）+ `test29-1-p40` 工程师 IFV 光标与描边录屏（E3）。
+- 文件：14 个源码文件 + 4 个场景/文档文件；存档不变；没有新的内存池类。
+- 场景：新增 `pick_colbox`、`friend_weapon_target`、`death_eva`（`d` / `o` 全部 0 失败，二进制直绑与 INI 导入 CRC 完全一致）；库内 `ifv`、`evaplayer`、`evaobj`、`eva_detected`、`miragefield`、`precision_flat` 在 `d` / `o` 两档全部 0 失败、CRC 一致。
+
+### 红警 3 · 禁用到期和共享计时（E271 DISABLE_SHARED，施工次序 7；R52B-11 / -12 / -13 / -14）：12 类禁用在截止帧的物体更新前当帧解除；日本超武等共享倒计时从完工起算、全部来源不可用时停表、拆光后删表重造重算
+
+- 做了什么（规则 4，三个开关，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_DISABLE_EXPIRY_OLD`：`GameLogic::update` 在命令与寻路之后、延迟记录交付与全体模块更新之前跑一遍 `Object::ra3ExpireDisabled`（`78E560 -> 745E10`），12 类禁用中 `now >= m_disabledTillFrame` 的在当帧更新前立即清除，使被禁用的单位在截止帧当帧交还存令并行动；击倒的两个计时（`m_ra3StandUpFrame`、`m_ra3KnockdownUntil`）照旧留在帧末。
+  2. `GGC_RA3_SHARED_SYNC_BUILT_OLD`（依赖 `BUILT_POWER_CHARGE` 新做法）：在建建筑上的 `SHARED_SYNC` 技能（如日本两座超武）在模块构造时不建共享计时条目，待建筑完工（`ra3ChargeOnBuilt`）且玩家尚无条目时才建（`737EE0 -> 720300`）；无条目时查询 `isReady / getPercentReady / getReadyFrame` 均视为未就绪且不当场建条目；当玩家名下已完工、未销毁的该技能来源数为 0 时删除共享条目（`74C990 -> 841F60`），重造从新完工起重新倒计时。
+  3. `GGC_RA3_PP_SHAREDPAUSE_OLD`：`Player::ra3UpdateSharedPowerTimers` 每帧检查共享计时条目：若存在已完工来源但全部不可用（有任一禁用位、死亡、在卖或条件不满足，`6E40E0 -> 6E4070 -> 70AA40`），且就绪帧仍在将来，则就绪帧 `+1`（`83EBB0`，倒计时停表）。
+- 证据：`78E560 / 745E10 / 720300 / 737EA0..EE0 / 6E40E0 / 70AA40 / 83EBB0 / 74C990 / 841F60`（E2 + E1）+ `t52a` 航母 EMP `47958 -> 48108` 当帧清（E3）。
+- 文件：7 个源码文件 + 11 个场景/文档文件；存档不变；没有新的内存池类。
+- 场景：新增 `disable_expiry_emp`、`disable_expiry_carrier`、`disable_expiry_swap`、`shared_built`；库内 `cmdkeep_emp`、`cmdkeep_coil`、`coil_targetsync`、`refine_step` 按 `GGC_RA3_DISABLE_EXPIRY_OLD` 拆行代批（同时补齐 `powers7`、`powers9` 按 `GGC_RA3_CHRONO_TERRAIN_KILL_OLD` 的单开关拆行），全部 23 趟 `d` / `o` / 单开关验收 0 失败。
+
+### 红警 3 · 最后中队和坠毁残骸（E270 SQUAD_WRECK，施工次序 6；R52B-2 / -3 / -4 / -19 / -20 / -22）：最后中队从建造场一侧 3000 外飞来、多队按世界方向错开、进场点走通用飞机认领；空中基洛夫残骸加速下落再起爆
+
+- 做了什么（规则 4，六个开关，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_PP_SECONDARY_OLD`：带 `CreateLocationOffset`（`CreateLocation = 14`，遭遇战中为最后中队三级）的 `OCLSpecialPower` 在「目标 + 3000 × 指向己方最近建造场（无则技能书）的三维单位向量」处造出并落到最近可走 20 格（`7C8BB0 -> 709D90 -> 6940E0`），航程从 1500 变为 3000（到点晚约 112 帧），同步支持 `SageBinaryBinder` 纯字段直绑与 INI 对拍。
+  2. `GGC_RA3_STRAFE_INTER_WORLD_OLD`：二级、三级多队之间的 `InterOffset` 按世界轴平移（不随航向旋转），造出点与进场点同时加上，飞机初始高度取造出点地面 + `Height`（`7AF526-7AF567 / 7AF700-7AF716`）。
+  3. `GGC_RA3_STRAFE_CLAIM_OLD`：每架飞机的进场点走 `Pathfinder::ra3AirGoalSpread` 通用飞机停点挑选并认领至死（`740DF0 -> 6114D0 -> 691690`），其他飞机已认领的格子会将其推开。
+  4. `GGC_RA3_WRECK_REDRAW_OLD`：残骸起爆再次进入 `ShipSlowDeath` 时重取两个翻滚转速并补抽两次符号签（`792F40 / 7D1DE0`）。
+  5. `GGC_RA3_WRECK_FALL_OLD`：经 OCL `INHERIT_VELOCITY` 造出的残骸（基洛夫 `_Dying`）每帧按 `MoveToGround` 公式加速下落（`Acceleration 0.1`、封顶 `2.5`、水平每帧衰减 `5%`，`777400 -> 7BB7D0 + 7D3BE0`），落至离地 12 以内触发起爆；同步支持 `SageBinaryBinder` 直绑。`SlowDeathBehavior` 存档版本在规则 4 新做法下升为 4。
+  6. `GGC_RA3_SHOCK_ARC_SELF_OLD`：自飞单位（最后中队神风机）撞击单位起爆时，冲击弧顶点取飞机自身位置、以机头为轴（`7BEF50`），与撞地一致。
+- 文件：11 个源码文件 + 14 个场景/文档文件；没有新的内存池类。
+- 场景：新增 `precision_flat`、`strafe_secondary`、`strafe_secondary_noyard`、`strafe_inter_l2`、`strafe_inter_l3`、`wreck_fall`；库内 `strafe_squad`、`strafe_chooser`、`strafe_fire_frame`、`strafe_noidle`、`strafe_overflow`、`powers5` 按 `GGC_RA3_PP_SECONDARY_OLD`（及海湾落水坦克 `GGC_RA3_LANDING_SURFACE_KILL_OLD`）单开关拆行，`kirov_wreck` 按 `GGC_RA3_WRECK_FALL_OLD` 拆行，`d` / `o` 全部 26 趟 0 失败，直绑与 INI 导入 CRC 完全一致。
+
+### 红警 3 · 鬼王冲撞和桥段（E269 RAM_BRIDGE，施工次序 5；R52A-1 / -4 / -5 / -7 / -8 / -9 / -10、R52TC-4）：冲撞移到目标物体并每帧自测接触对、第 4 次接触弹开、撞车不掀旁边步兵、炮弹打桥段直接算命中
+
+- 做了什么（规则 4，五个开关，不设 = 新做法，设 1 = 原样）：
+  1. `GGC_RA3_RAM_MOVE_OBJECT_OLD`：冲撞对非建筑存活单位改为下`aiMoveToObject`并把目标设为忽略障碍（`7C8380 -> 73B320 + 71B320`），寻路终点不再被挪开；时间到或目标死亡结束时不下停止命令（`7C8870 / 7B58F0`）。目标是建筑时仍照旧移到位置（`717190` 抽接触点暂做替身）。
+  2. `GGC_RA3_RAM_BOUNCE_OLD`：第 4 次接触结束前沿朝向反方向弹开（`CollisionBounceDistance` 缺省 50、`CollisionBounceHeight` 20、`CollisionBounceSpeedScalar` 0.5 夹到 20/帧，`7C8A46-7C8B50 -> 691120 -> 757840`），同步支持纯字段二进制直绑（`SageBinaryBinder`）与 INI 导入对拍。
+  3. `GGC_RA3_BRIDGE_PART_VICTIM_OLD`：弹体结束时若原目标是桥的四类部件（`7192F0`），弹头直接把该部件作为直接受害者并挪到部件位置结算（`7ABDAD / 7B0809 -> 75A5D0`）；朝桥部件开火即使散布或未命中也计为直射（`75A7B2`）。
+  4. `GGC_RA3_SHOCK_TARGET_GATE_OLD`：冲撞第 1 次接触直射时（`714170 / 7141CC`），武器里过滤器拒收该直射目标的效果整个跳过，鬼王撞车辆时旁边步兵既不被掀翻也不吃步兵专属的 50 点伤害。
+  5. `GGC_RA3_RAM_CONTACT_PAIR_OLD`：分区接触表处理完后，上膛的冲撞每帧自测与目标的接触对（`isColliding` 或 `RA3Push::contactBound`），且每对每帧只计一次接触（`9980E0`）。
+- 证据：`7C8380 / 73B320 / 71B320 / 7C8A46 / 9980E0 / 7192F0 / 7ABDAD / 7B0809 / 75A7B2 / 714170`（E2）+ `t52e` 首次接触距离、`t52d` 撞车不出冲击波（E3）。
+- 文件：11 个源码文件 + 7 个场景/文档文件；存档不变；没有新的内存池类。
+- 场景：新增 `ram_move_object`、`ram_bounce`、`ram_timeout`、`ram_vehicle_noshock`、`bridge_part_victim`（`d` / `o` 均全绿，直绑与 INI 导入 CRC 完全一致）；库内恢复 `ram_collide` 四条 `PENDING E258-D10` 断言，`straight_line_bridge` 留红 5 行全部转绿（第 27 行按 `GGC_RA3_TEMP_AIM_BASE_OLD` 补齐 +1 帧拆行）。
+
 ### 红警 3 · 目标和前摇（E268 TARGET_PREFIRE，施工次序 4；R52TB-14 / -15 / -28、R52A-27 / -28）：前摇中途挨命令，目标当帧找不回就作废、找得回照打；技能放完对敌人接着打；收起来的武器照常走状态
 
 - 做了什么（规则 4，三个开关，不设 = 新做法，设 1 = 原样）：

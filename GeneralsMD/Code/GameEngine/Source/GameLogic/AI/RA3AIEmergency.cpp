@@ -114,7 +114,7 @@ Real healthOf(const Object *o)
 /// an engineer that could capture that building (RA3EngineerContain)
 Bool capturesIt(const Object *unit, const Object *target)
 {
-	const ContainModuleInterface *c = target ? target->getContain() : nullptr;
+	const ContainModuleInterface *c = target ? target->getContainFor(unit, TRUE) : nullptr;
 	return c && c->isRA3EngineerContain() && c->isValidContainerFor(unit, TRUE);
 }
 

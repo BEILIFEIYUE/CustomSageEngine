@@ -963,6 +963,8 @@ void OpenContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *n
 	// (huh huh, he said "enter")
 	if (ai->getEnterTarget() != getObject())
 		return;
+	if (getObject()->getContains().size() > 1 && getObject()->getContainFor(other, FALSE) != this)
+		return;
 
 	// last-minute change: don't allow units from multiple (different) players to occupy the same
 	// unit. so eject everyone else if they aren't controlled by the same player. (srj)

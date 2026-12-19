@@ -36,6 +36,7 @@
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class ArmorStore;
+class SageBinaryBinder;
 
 //-------------------------------------------------------------------------------------------------
 /**
@@ -46,6 +47,7 @@ class ArmorStore;
 class ArmorTemplate
 {
 	friend class ArmorStore;	// parses the RA3 scalars by offset
+	friend class SageBinaryBinder;
 public:
 
 	ArmorTemplate();
@@ -129,6 +131,7 @@ private:
 //-------------------------------------------------------------------------------------------------
 class ArmorStore : public SubsystemInterface
 {
+	friend class SageBinaryBinder;
 
 public:
 

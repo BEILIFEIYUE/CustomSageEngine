@@ -362,6 +362,13 @@ public:
 	/// OpenCNC (rules 4, E114 11-30, SPT-10 / R43A-6; 845430 / 8455D0: an entry made only when there is none) whether the player
 	/// has a shared timer entry for that power
 	Bool ra3HasSharedPowerTimer( const SpecialPowerTemplate *temp ) const;
+	/// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7: SHARED_SYNC_BUILT / PP_SHAREDPAUSE; R52-38 = R52B-13 / -14: the spell book's
+	/// PlayerPowerManager, its update 6E40E0 -> 83EBB0 each frame and its source's leaving 74C990 -> 841F60, pp45 / ppm52, E2 + E1) each
+	/// frame (update), for each shared timer entry of Red Alert 3's: its sources are the player's objects, finished and not destroyed,
+	/// with a module of that power; none left: the entry taken out (SpecialPowerModule::ra3SharedBuiltOn; built again, it counts from
+	/// that finish); some, none of them usable (ra3SharedSourceUsable) and the entry's frame still to come: the frame + 1
+	/// (ra3SharedPauseOn: the countdown stands). Nothing outside rules 4 or with both switches 1
+	void ra3UpdateSharedPowerTimers();
 	void addNewSharedSpecialPowerTimer( const SpecialPowerTemplate *temp, UnsignedInt frame );
 
 

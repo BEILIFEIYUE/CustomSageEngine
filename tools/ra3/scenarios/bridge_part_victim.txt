@@ -1,0 +1,44 @@
+# bridge_part_victim (rules 4, E269 12-16, the fifth cycle's no. 5: GGC_RA3_BRIDGE_PART_VICTIM_OLD; diag/e269/dl/s_e269.py;
+# r52_result_A 1 = R52A-1 / -2 / -4: a projectile's end writes its victim into the damage request when it is a bridge's part (7192F0:
+# KindOf BRIDGE / BRIDGE_SEGMENT / BRIDGE_ENDCAP / BRIDGE_GATEHOUSE; 7ABDAD the straight line's, 7B0809 the curve's), the request then
+# goes to the part's place and hits it with no distance test (75A5D0, 7BE800), and the part passes it to the whole bridge, E2; the
+# Apocalypse force-firing at a centre piece breaks the bridge in test9.2, E3). straight_line_bridge's ground (bridge 2, the low one).
+#  g1 a Guardian (a straight line's shell) at centre piece 4, as straight_line_bridge 27-31 (its lines are not copied: that scenario
+#  turns green as it is); h1 a Hammer (a curve's shell: the other caller, 7B0420) at centre piece 6 from the same bank, 12 frames on.
+#  new: each shell's warhead takes its part as the direct victim at the part's place: the part and through it the whole bridge hurt.
+#  GGC_RA3_BRIDGE_PART_VICTIM_OLD=1 (the HEAD's): the warhead goes off where the shell is, a blast of radius 1 on no object: g1's
+#  hurts nothing (E251-D9); h1's as measured (EXPECT_H1_OLD: its curve may end touching the piece).
+# The process (rule 11-3): GGC_RA3_EFFECTS=1's "[ra3effects] frame N warhead ... at a projectile's end: on its stored target" (new) /
+# "where it is" (=1); GGC_RA3_BRIDGE_SPLASH_LOG=1's "blast on ... : direct (the shot's target)"; the health of parts 4 / 6 / 0 by the
+# frame.
+# NOT COVERED here: the scattered shot's half (75A7B2-75A7D9: fired at a bridge's part a scattered shell is direct too): no weapon of
+# the library scatters at a STRUCTURE part; the calibration looks for one (a ScatterRadiusVsType taking BRIDGE kinds) and adds a line
+# or leaves it to the code's reading.
+# PLACEHOLDERS: T_G1 g1's shell's frame + 1 (straight_line_bridge: 15), T_H1 h1's shell's frame + 1, EXPECT_P6_NEW ("< N", N part 6's health after
+# g1's shell and before h1's (straight_line_bridge's 880 of 1000 for part 4)), EXPECT_H1_OLD ("= N" as measured).
+# Map: -ra3skirmish map_mp_2_feasel5 (bridge 2: bridge_break.txt); without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allied Soviet
+players: 1
+0: report bridges
+0: name b2s bridge 2 part shell
+0: name b2g0 bridge 2 part 0
+0: name b2p4 bridge 2 part 4
+0: name b2p6 bridge 2 part 6
+1: spawn g1 me AlliedAntiVehicleVehicleTech1 at 1655.0 3020.0 facing 63
+1: spawn h1 me SovietAntiVehicleVehicleTech1 at 1625.0 3040.0 facing 63
+2: expect g1 land
+5: all stop
+9: expect b2p4 healthpct = 100
+10: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b2p4
+every 1: within 10 60 report b2p4 b2p6
+16: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p4 healthpct < 100
+20: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p6 healthpct < 100
+20: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2g0 healthpct < 100
+20: ifr4old GGC_RA3_BRIDGE_PART_VICTIM_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect b2p4 healthpct = 100
+22: h1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon b2p6
+31: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p6 health < 880
+60: ifr4new GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p6 health < 880
+60: ifr4old GGC_RA3_BRIDGE_PART_VICTIM_OLD expect b2p6 health = 1000
+60: expect b2s alive
+61: quit

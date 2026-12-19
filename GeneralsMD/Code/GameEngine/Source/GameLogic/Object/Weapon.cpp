@@ -87,6 +87,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, E103: a reload's status 15)
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
+#include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 
 #include <cstdio>
@@ -237,8 +238,13 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3UpdateBarrelConditions",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3UpdateBarrelConditions) },
 	{ "RA3FromUprising",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3FromUprising) },
 	{ "RA3PreAttackWeapon",	INI::parseAsciiString,	nullptr,	offsetof(WeaponTemplate, m_ra3PreAttackWeaponName) },
+	{ "RA3PreferredTargetBone",	INI::parseAsciiString,	nullptr,	offsetof(WeaponTemplate, m_ra3PreferredTargetBone) },
+	{ "RA3RequiredFiringStatus",	INI::parseAsciiStringVector,	nullptr,	offsetof(WeaponTemplate, m_ra3RequiredFiringStatuses) },
+	{ "RA3ForbiddenFiringStatus",	INI::parseAsciiStringVector,	nullptr,	offsetof(WeaponTemplate, m_ra3ForbiddenFiringStatuses) },
+	{ "RA3IgnoreTargetAsObstacle",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoreTargetAsObstacle) },
 	{ "RA3HitPercentage",	INI::parsePercentToReal,	nullptr,	offsetof(WeaponTemplate, m_ra3HitPercentage) },
 	{ "RA3IgnoresContactPoints",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3IgnoresContactPoints) },
+	{ "RA3PlayTargetDeadEva",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3PlayTargetDeadEva) },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
 	{ "RA3HitStoredTarget",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HitStoredTarget) },
 	{ "RA3ScaleRangeByAmmo",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScaleRangeByAmmo) },
@@ -354,6 +360,10 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_ra3UpdateBarrelConditions = FALSE;
 	m_ra3FromUprising = FALSE;
 	m_ra3PreAttackWeaponName.clear();
+	m_ra3PreferredTargetBone.clear();
+	m_ra3RequiredFiringStatuses.clear();
+	m_ra3ForbiddenFiringStatuses.clear();
+	m_ra3IgnoreTargetAsObstacle = FALSE;
 	m_ra3ProjectileSelf = FALSE;
 	m_ra3HitStoredTarget = FALSE;
 	m_ra3ScaleRangeByAmmo = FALSE;
@@ -831,6 +841,22 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 				fprintf(stderr, "[ra3effects] frame %u %s: its %s effect is forbidden by an upgrade\n", TheGameLogic->getFrame(),
 					m_name.str(), m_effects[i]->getTypeName());
 			continue;
+		}
+		// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE; R52TC-4, 714170 / 7141CC, E3 + E2) a straight shot at
+		// an object (RA3StraightShot: the ram's first contact): an effect that refuses the direct target is not run at all, so the
+		// King Oni ramming a vehicle throws no infantry beside it (its MetaImpact takes INFANTRY alone) and its INFANTRY-only
+		// DamageNugget hurts none. GGC_RA3_SHOCK_TARGET_GATE_OLD=1: run, as before
+		if (hit.depth == 0 && hit.victimID != INVALID_ID && RA3StraightShot::target() == hit.victimID && RA3StraightShot::gateOn())
+		{
+			const Object *ra3Direct = TheGameLogic->findObjectByID(hit.victimID);
+			if (ra3Direct != nullptr
+				&& m_effects[i]->sayAbout(ra3Direct, TheGameLogic->findObjectByID(hit.sourceID), 0) == WeaponEffect::SAY_REFUSES)
+			{
+				if (logEffects)
+					fprintf(stderr, "[ra3effects] frame %u %s: its %s effect refuses the straight shot's target %u: not run (714170)\n",
+						TheGameLogic->getFrame(), m_name.str(), m_effects[i]->getTypeName(), (unsigned)hit.victimID);
+				continue;
+			}
 		}
 		WeaponEffect::ra3FixNote(m_effects[i]);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS) (read only while a delayed run hands on its victims)
 		m_effects[i]->apply(hit);
@@ -1537,6 +1563,18 @@ Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const Weapo
 		return FALSE;
 	const std::vector<Coord3D> &points = victim->getTemplate()->getRA3ContactPoints();
 	fixed = victim->isKindOf( KINDOF_STRUCTURE ) || victim->isKindOf( KINDOF_IMMOBILE );
+	// OpenCNC (rules 4, E275 12-18, TARGET_BONE: WC16-2, 747810 -> 725D90, E1 + E2) when target is a structure or immobile and the
+	// weapon specifies PreferredTargetBone (AlliedBaseDefenseAdvancedPrismLink = FX_WeaponA), look up the public bone first; if found,
+	// use it directly and skip the 0..12345678 random draw. GGC_RA3_TARGET_BONE_OLD=1: draw as before
+	if ( fixed && weapon != nullptr && weapon->getRA3PreferredTargetBone().isNotEmpty() && WeaponTemplate::ra3TargetBoneOn() )
+	{
+		Coord3D boneWorld;
+		if ( victim->getSingleLogicalBonePosition( weapon->getRA3PreferredTargetBone().str(), &boneWorld, nullptr ) )
+		{
+			ra3CpToLocal( victim, boneWorld, local );
+			return TRUE;
+		}
+	}
 	if ( !fixed && points.empty() )
 		return FALSE;
 	std::vector<RA3CpShape> shapes;
@@ -2116,7 +2154,10 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
 			// (rules 4, round 24 D 24.10 (d), E1: only the original's request at an object carries its victim, +28) fired
 			// at an object and not scattered: its end may count the stored target as a direct hit (splashSpares)
-			pui->setRA3DirectShot(victimObj != nullptr && !(scatterRadius > 0.0f || ra3Missed));
+			// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-4, 75A7B2-75A7D9, E2: a scattered or missed
+			// request drops its victim, but not a bridge's part; the original's oddity, r52_result_A 17 no. 2: kept) fired at a bridge's
+			// part: direct whatever its scatter. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: as before
+			pui->setRA3DirectShot(victimObj != nullptr && (!(scatterRadius > 0.0f || ra3Missed) || RA3ProjectileEnd::ra3BridgePartDirect(victimObj)));
 		}
 		else
 		{
@@ -2555,6 +2596,7 @@ void WeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID, co
 				}
 			}
 
+			RA3DamageWeaponScope weaponScope(this);
 			curVictim->attemptDamage(&damageInfo);
 			//DEBUG_ASSERTLOG(damageInfo.out.m_noEffect, ("WeaponTemplate::dealDamageInternal: dealt to %s %08lx: attempted %f, actual %f (%f)",
 			//	curVictim->getTemplate()->getName().str(),curVictim,
@@ -3283,6 +3325,238 @@ void WeaponStore::postProcessLoad()
 	}
 #endif
 
+}
+
+//-------------------------------------------------------------------------------------------------
+void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
+{
+	const AsciiString name(item.name.c_str());
+	WeaponTemplate *weapon = findWeaponTemplatePrivate(TheNameKeyGenerator->nameToKey(name));
+	if (!weapon)
+		weapon = newWeaponTemplate(name);
+	if (!weapon)
+		return;
+
+	weapon->m_primaryDamage = SageBinaryBinder::iniQuantizeNum(item.primaryDamage);
+	weapon->m_primaryDamageRadius = SageBinaryBinder::iniQuantizeNum(item.primaryDamageRadius);
+	if (item.attackRange > 0.0f)
+		weapon->m_attackRange = SageBinaryBinder::iniQuantizeNum(item.attackRange);
+	if (item.minimumAttackRange > 0.0f)
+		weapon->m_minimumAttackRange = SageBinaryBinder::iniQuantizeNum(item.minimumAttackRange);
+	if (item.hasAimDelta)
+		weapon->m_aimDelta = SageBinaryBinder::degToRad(item.acceptableAimDeltaDeg);
+	if (item.hasDamageAndDeathType)
+	{
+		if (!item.damageType.empty())
+		{
+			const Int bit = DamageTypeFlags::getSingleBitFromName(item.damageType.c_str());
+			if (bit >= 0)
+				weapon->m_damageType = (DamageType)bit;
+		}
+		if (!item.deathType.empty())
+		{
+			for (Int i = 0; TheDeathNames[i] != nullptr; ++i)
+			{
+				if (stricmp(item.deathType.c_str(), TheDeathNames[i]) == 0)
+				{
+					weapon->m_deathType = (DeathType)i;
+					break;
+				}
+			}
+		}
+	}
+	weapon->m_weaponSpeed = SageBinaryBinder::velocityToPerFrame(item.weaponSpeed);
+	if (item.scaleWeaponSpeed)
+	{
+		weapon->m_isScaleWeaponSpeed = TRUE;
+		weapon->m_minWeaponSpeed = SageBinaryBinder::velocityToPerFrame(item.minWeaponSpeed);
+	}
+	if (!item.projectileObject.empty())
+	{
+		weapon->m_projectileName.set(item.projectileObject.c_str());
+		if (weapon->m_projectileName.isNone())
+			weapon->m_projectileName.clear();
+	}
+	for (const Sage::BinaryWeaponItem::ProjectileEntry &pe : item.ra3Projectiles)
+	{
+		WeaponTemplate::RA3Projectile p;
+		p.m_name.set(pe.name.c_str());
+		p.m_x = SageBinaryBinder::iniQuantizeNum(pe.x);
+		p.m_y = SageBinaryBinder::iniQuantizeNum(pe.y);
+		weapon->m_ra3Projectiles.push_back(p);
+	}
+	for (const Sage::BinaryWeaponItem::VetProjectileEntry &vpe : item.ra3VetProjectiles)
+	{
+		WeaponTemplate::RA3VetProjectile p;
+		p.m_index = vpe.index;
+		p.m_level = vpe.level;
+		p.m_name.set(vpe.name.c_str());
+		weapon->m_ra3VetProjectiles.push_back(p);
+		ra3VetNames().push_back(p.m_name);
+	}
+	if (item.projectilesCollideNone)
+		weapon->m_collideMask = 0;
+	weapon->m_affectsMask = (Int)(item.radiusDamageAffectsMask ? item.radiusDamageAffectsMask : 0x04u);
+	if (item.hasAntiMask)
+	{
+		weapon->m_antiMask = (Int)item.antiMask;
+		weapon->m_forbiddenAntiMask = (Int)item.forbiddenAntiMask;
+	}
+
+	if (!item.isSyntheticSubWeapon)
+	{
+		if (item.ra3MeleeWeapon)
+			weapon->m_ra3MeleeWeapon = TRUE;
+		if (item.ra3CanFireWhileMoving)
+			weapon->m_ra3CanFireWhileMoving = TRUE;
+		if (item.hasRA3ReAcquireDetail)
+			weapon->m_ra3ReAcquire = item.ra3ReAcquireDetail;
+		if (item.damageDealtAtSelfPosition)
+			weapon->m_damageDealtAtSelfPosition = TRUE;
+		if (item.ra3ProjectileSelf)
+			weapon->m_ra3ProjectileSelf = TRUE;
+		if (item.ra3ScaleRangeByAmmo)
+			weapon->m_ra3ScaleRangeByAmmo = TRUE;
+		if (item.ra3HitStoredTarget)
+		{
+			weapon->m_ra3HitStoredTarget = TRUE;
+			if (!item.ra3HitStoredFilter.empty())
+				weapon->m_ra3HitStoredFilter = WeaponEffect::createFilterFromSageString(item.ra3HitStoredFilter.c_str());
+		}
+		if (item.scatterRadius > 0.0f)
+			weapon->m_scatterRadius = SageBinaryBinder::iniQuantizeNum(item.scatterRadius);
+		if (item.ra3ScatterIndependently)
+			weapon->m_ra3ScatterIndependently = TRUE;
+		if (item.ra3FromUprising)
+			weapon->m_ra3FromUprising = TRUE;
+		if (item.ra3ScatterAlways)
+			weapon->m_ra3ScatterAlways = TRUE;
+		if (item.ra3ProjectileSelfUsesPathfinder)
+			weapon->m_ra3ProjectileSelfUsesPathfinder = TRUE;
+		if (item.ra3UpdateBarrelConditions)
+			weapon->m_ra3UpdateBarrelConditions = TRUE;
+		if (!item.ra3PreAttackWeapon.empty())
+			weapon->m_ra3PreAttackWeaponName.set(item.ra3PreAttackWeapon.c_str());
+		if (!item.ra3PreferredTargetBone.empty())
+			weapon->m_ra3PreferredTargetBone.set(item.ra3PreferredTargetBone.c_str());
+		for (const std::string &rs : item.ra3RequiredFiringStatuses)
+			weapon->m_ra3RequiredFiringStatuses.push_back(AsciiString(rs.c_str()));
+		for (const std::string &fs : item.ra3ForbiddenFiringStatuses)
+			weapon->m_ra3ForbiddenFiringStatuses.push_back(AsciiString(fs.c_str()));
+		if (item.ra3IgnoreTargetAsObstacle)
+			weapon->m_ra3IgnoreTargetAsObstacle = TRUE;
+		for (const std::string &im : item.ra3IncompatibleModifiers)
+			weapon->m_ra3IncompatibleModifiers.push_back(AsciiString(im.c_str()));
+		if (item.hasRA3HitPercentage)
+			weapon->m_ra3HitPercentage = SageBinaryBinder::percentToReal(item.ra3HitPercentageFraction);
+		if (item.ra3IgnoresContactPoints)
+			weapon->m_ra3IgnoresContactPoints = TRUE;
+		weapon->m_ra3PlayTargetDeadEva = item.ra3PlayTargetDeadEva ? TRUE : FALSE;
+		for (const auto &sv : item.scatterRadiusVsType)
+		{
+			const Real r = SageBinaryBinder::iniQuantizeNum(sv.first);
+			weapon->m_scatterVsType.push_back(std::make_pair(r, WeaponEffect::createFilterFromSageString(sv.second.c_str())));
+		}
+		if (item.ra3FiringDurationMs > 0)
+			weapon->m_ra3FiringDuration = SageBinaryBinder::msToFramesDuration(item.ra3FiringDurationMs);
+		weapon->m_minDelayBetweenShots = (Int)SageBinaryBinder::msToFramesDuration(item.delayBetweenShotsMinMs);
+		weapon->m_maxDelayBetweenShots = (Int)SageBinaryBinder::msToFramesDuration(item.delayBetweenShotsMaxMs);
+		if (item.clipSize > 0)
+		{
+			weapon->m_clipSize = item.clipSize;
+			weapon->m_clipReloadTime = (Int)SageBinaryBinder::msToFramesDuration(item.clipReloadMinMs);
+			weapon->m_clipReloadTimeMax = (Int)SageBinaryBinder::msToFramesDuration(item.clipReloadMaxMs);
+			if (weapon->m_clipReloadTimeMax < weapon->m_clipReloadTime)
+				weapon->m_clipReloadTimeMax = weapon->m_clipReloadTime;
+			weapon->m_reloadType = (item.autoReloadsClip >= 0 && item.autoReloadsClip < WEAPON_RELOAD_COUNT)
+				? (WeaponReloadType)item.autoReloadsClip
+				: AUTO_RELOAD;
+		}
+		if (item.hasRA3Times)
+		{
+			for (Int i = 0; i < WeaponTemplate::RA3_TIME_COUNT; ++i)
+			{
+				for (Int j = 0; j < 2; ++j)
+					weapon->m_ra3Times[i][j] = item.ra3Times[i][j] > 0 ? (UnsignedInt)item.ra3Times[i][j] : 0u;
+				if (weapon->m_ra3Times[i][1] < weapon->m_ra3Times[i][0])
+					weapon->m_ra3Times[i][1] = weapon->m_ra3Times[i][0];
+			}
+			weapon->m_ra3TimesGiven = TRUE;
+		}
+		if (item.preAttackDelayMs > 0)
+		{
+			weapon->m_preAttackDelay = SageBinaryBinder::msToFramesDuration(item.preAttackDelayMs);
+			weapon->m_prefireType = (item.preAttackType >= 0 && item.preAttackType < PREFIRE_COUNT)
+				? (WeaponPrefireType)item.preAttackType
+				: PREFIRE_PER_ATTACK;
+			if (item.ra3PreAttackPer != 0)
+				weapon->m_ra3PreAttackPer = item.ra3PreAttackPer;
+		}
+		if (item.ra3FinishAttackOnceStarted)
+			weapon->m_ra3FinishAttack = TRUE;
+		if (item.ra3AttackNeedsLineOfSight)
+			weapon->m_ra3NeedsLineOfSight = TRUE;
+		if (item.ra3LineOfSightFlag)
+			weapon->m_ra3LineOfSightFlag = TRUE;
+		if (item.ra3IgnoreWallRelationship)
+			weapon->m_ra3IgnoreWallRelationship = TRUE;
+		if (item.ra3HoldDuringReload)
+			weapon->m_ra3HoldDuringReload = TRUE;
+		if (item.ra3ForceEmptyEntireClip)
+			weapon->m_ra3ForceEmptyClip = TRUE;
+		if (item.ra3ReloadWhenAttackStops)
+			weapon->m_ra3ReloadWhenStops = TRUE;
+		if (item.ra3NotAttractedByMagnets)
+			weapon->m_ra3NotAttracted = TRUE;
+		if (item.ra3SyncAmmoOnActivate)
+			weapon->m_ra3SyncAmmo = TRUE;
+		if (item.ra3CapableOfFollowingWaypoints)
+			weapon->m_ra3FollowsWaypoints = TRUE;
+		if (item.ra3ChaseWeapon)
+			weapon->m_ra3ChaseWeapon = TRUE;
+		if (item.ra3InstantLoadClip)
+			weapon->m_ra3InstantLoadClip = TRUE;
+		if (item.ra3RangeBonusMinHeight != 0.0f)
+			weapon->m_ra3RangeBonusMinHeight = SageBinaryBinder::iniQuantizeNum(item.ra3RangeBonusMinHeight);
+		if (item.ra3RangeBonus != 0.0f)
+			weapon->m_ra3RangeBonus = SageBinaryBinder::iniQuantizeNum(item.ra3RangeBonus);
+		if (item.ra3RangeBonusPerFoot != 0.0f)
+			weapon->m_ra3RangeBonusPerFoot = SageBinaryBinder::iniQuantizeNum(item.ra3RangeBonusPerFoot);
+		if (item.ra3RestrictedHeightRange != 0.0f)
+			weapon->m_ra3RestrictedHeightRange = SageBinaryBinder::iniQuantizeNum(item.ra3RestrictedHeightRange);
+		if (item.ra3UseCenterForRangeCheck)
+			weapon->m_ra3UseCenterForRange = TRUE;
+		if (item.ra3ContactWeapon)
+			weapon->m_ra3ContactWeapon = TRUE;
+
+		auto bindAudio = [](const std::string &sndName, AudioEventRTS &ev)
+		{
+			if (sndName.empty())
+				return;
+			if (stricmp(sndName.c_str(), "NoSound") != 0)
+				ev.setEventName(AsciiString(sndName.c_str()));
+			if (TheAudio)
+				TheAudio->getInfoForAudioEvent(&ev);
+		};
+		bindAudio(item.fireSound, weapon->m_fireSound);
+		bindAudio(item.ra3FireSoundPerClip, weapon->m_ra3FireSoundPerClip);
+		bindAudio(item.ra3FiringLoopSound, weapon->m_ra3FiringLoopSound);
+		if (item.ra3FiringLoopSoundStopsOnReload)
+			weapon->m_ra3FiringLoopSoundStopsOnReload = TRUE;
+		if (!item.fireFX.empty())
+		{
+			const FXList *fx = TheFXListStore ? TheFXListStore->findFXList(item.fireFX.c_str()) : nullptr;
+			for (Int i = LEVEL_FIRST; i <= LEVEL_LAST; ++i)
+				weapon->m_fireFXs[i] = fx;
+		}
+		if (item.ra3NuggetsGiven)
+			weapon->m_ra3NuggetsGiven = TRUE;
+	}
+
+	for (const Sage::BinaryWeaponEffectSpec &es : item.effects)
+		weapon->m_effects.push_back(WeaponEffect::createFromSageBinary(es));
+	for (const Sage::BinaryWeaponNuggetCheckSpec &ns : item.nuggetChecks)
+		weapon->m_ra3Nuggets.push_back(WeaponNuggetCheck::createFromSageBinary(ns));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4684,7 +4958,14 @@ Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimO
 	WeaponBonus bonus;
 	computeBonus(sourceObj, 0, bonus);
 
-	return m_template->estimateWeaponTemplateDamage(sourceObj, victimObj, victimPos, bonus);
+	const Real est = m_template->estimateWeaponTemplateDamage(sourceObj, victimObj, victimPos, bonus);
+	// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-17, 747260 -> 79C150 / 79C670, E2 + test29-1-p40 E3) when the
+	// importer gave RA3Nuggets, ra3EffectsRefuse above has already asked every DamageNugget's estimate (> 0, 0 on full-health healing) and
+	// every non-damage attack nugget's filter (AttributeModifierNugget on AAGA_RepairWeapon accepts a full-health friendly vehicle): do
+	// not let the legacy template-level healing estimate 0 reject a target an attack nugget accepted
+	if (est <= 0.0f && victimObj != nullptr && m_template->hasRA3Nuggets() && WeaponSet::ra3FriendWeaponTargetOn())
+		return 1.0f;
+	return est;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5399,6 +5680,49 @@ Bool Weapon::rauPointPreFireOn() const
 	return !(rauCompatOld != nullptr && rauCompatOld[0] == '1') && !(rauWpnOld != nullptr && rauWpnOld[0] == '1');
 }
 
+Bool Weapon::ra3PreAttackWeaponOn() const
+{
+	if (rauPointPreFireOn())
+		return TRUE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_WEAPON_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+Bool WeaponTemplate::ra3FireStatusOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRE_STATUS_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+Bool WeaponTemplate::ra3TargetBoneOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_BONE_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+Bool WeaponTemplate::ra3TargetObstacleOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_OBSTACLE_OLD");
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+Bool WeaponTemplate::ra3FiringStatusAllows( const Object *source ) const
+{
+	if (source == nullptr || !ra3FireStatusOn())
+		return TRUE;
+	for (size_t f = 0; f < m_ra3ForbiddenFiringStatuses.size(); ++f)
+		if (RA3WeaponStatuses::isOnForWeaponSlot(source, m_ra3ForbiddenFiringStatuses[f].str()))
+			return FALSE;
+	for (size_t r = 0; r < m_ra3RequiredFiringStatuses.size(); ++r)
+		if (!RA3WeaponStatuses::isOnForWeaponSlot(source, m_ra3RequiredFiringStatuses[r].str()))
+			return FALSE;
+	return TRUE;
+}
+
 /// (E221) GGC_RA3_PREFIRE_LOG=1: [prefire] lines (prints only)
 static Bool ra3PreFireLog()
 {
@@ -5747,9 +6071,9 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 		{
 			setLeechRangeActive( TRUE );
 		}
-		// RAU 1.0 E2: WeaponPreFireState::onEnter (0x007BE5C0) -> Weapon::preFireWeapon (0x007B5FA0)
-		// fires WeaponTemplate + 232 (PreAttackWeapon) via TemporaryWeapon::fire (0x007B5DD0 -> 0x007A6240, ignoreRanges=true) at victim or target point.
-		if( rauPointPreFireOn() && m_template->getRA3PreAttackWeaponName().isNotEmpty() && source != nullptr && TheWeaponStore != nullptr )
+		// RAU 1.0 E2 (0x007BE5C0 -> 0x007B5FA0) & RA3 1.12 E1 + E2 (E275 PREATTACK_WEAPON: WPN-8 / WC16-9, 7AD3E0 -> 79FAC0):
+		// when pre-attack delay > 0, fires PreAttackWeapon as a temporary weapon from source toward victim / target point.
+		if( ra3PreAttackWeaponOn() && m_template->getRA3PreAttackWeaponName().isNotEmpty() && source != nullptr && TheWeaponStore != nullptr )
 		{
 			if( const WeaponTemplate *preTmpl = TheWeaponStore->findWeaponTemplate( m_template->getRA3PreAttackWeaponName() ) )
 			{

@@ -373,6 +373,11 @@ Bool SpecialPowerModule::isReady() const
 		Player *player = getObject()->getControllingPlayer();
 		if ( player )
 		{
+			// OpenCNC (rules 4, E271 12-16, SHARED_SYNC_BUILT: R52B-12) no entry yet (its building not finished, ra3SharedSyncOnCreation):
+			// not ready, and none made by the asking (getOrStartSpecialPowerReadyFrame would make one ready now)
+			if ( modData->m_specialPowerTemplate->ra3SharedSync() && ra3SharedBuiltOn() &&
+			     !player->ra3HasSharedPowerTimer( modData->m_specialPowerTemplate ) )
+				return FALSE;
 			// (OpenCNC rules 4, E114 11-30, SPT-10) a shared timer of Red Alert 3's: its player's entry, not while paused (its pause
 			// is not carried to the entry: STAND-IN, the original's for a shared timer E0)
 			if ( modData->m_specialPowerTemplate->ra3SharedSync() )
@@ -392,6 +397,31 @@ Bool SpecialPowerModule::isReady() const
 	* 0.5f = 50% ready
 	* 0.2f = 20% ready
 	* etc ... */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3IsCountdownPaused() const
+{
+	if (m_pausedCount > 0)
+		return TRUE;
+	const SpecialPowerTemplate *sp = getSpecialPowerModuleData()->m_specialPowerTemplate;
+	const Object *obj = getObject();
+	const Player *player = obj ? obj->getControllingPlayer() : nullptr;
+	if (sp && sp->ra3SharedSync() && player && ra3SharedPauseOn())
+	{
+		if (ra3SharedBuiltOn() && !player->ra3HasSharedPowerTimer(sp))
+			return TRUE;
+		for (const Object *o = TheGameLogic ? TheGameLogic->getFirstObject() : nullptr; o; o = o->getNextObject())
+		{
+			if (o->getControllingPlayer() != player || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				continue;
+			const SpecialPowerModule *m = dynamic_cast<const SpecialPowerModule *>(o->getSpecialPowerModule(sp));
+			if (m != nullptr && m->ra3SharedSourceUsable())
+				return FALSE;
+		}
+		return TRUE;
+	}
+	return FALSE;
+}
+
 //-------------------------------------------------------------------------------------------------
 Real SpecialPowerModule::getPercentReady() const
 {
@@ -431,6 +461,10 @@ Real SpecialPowerModule::getPercentReady() const
 		Player *player = getObject()->getControllingPlayer();
 		if ( player )
 		{
+			// OpenCNC (rules 4, E271 12-16, SHARED_SYNC_BUILT) no entry yet: nothing of its charge, none made by the asking
+			if ( modData->m_specialPowerTemplate->ra3SharedSync() && ra3SharedBuiltOn() &&
+			     !player->ra3HasSharedPowerTimer( modData->m_specialPowerTemplate ) )
+				return 0.0f;
 			// (OpenCNC rules 4, E114 11-30, SPT-10) a shared timer of Red Alert 3's: its player's entry
 			if ( modData->m_specialPowerTemplate->ra3SharedSync() )
 				readyFrame = player->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
@@ -510,7 +544,8 @@ void SpecialPowerModule::startPowerRecharge()
 		if (!player)
 			return;
 		Int frames = ra3ReloadFrames();
-		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount())
+		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount() && Pathfinder::ra3Rules4Game() &&
+			!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 		{
 			Real scale = player->isRA3RedAlert() ? player->getRA3RedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME) : 1.0f;
 			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
@@ -1228,7 +1263,8 @@ Int SpecialPowerModule::ra3ReloadFrames() const
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E114 11-30, SPT-10 / R43A-6; 720300 -> 845430 keep = 1, 8455D0 with the data's byte +445, E1): see
 	SpecialPowerModule.h. The entry: ready now + max(1, its frames) (ra3ReloadFrames; RESPECT_RECHARGE_TIME_DISCOUNT, data 0: not
-	scaled), now when it StartsReady; left as it is when the player has one (never removed, E0). STAND-IN: an object taken over
+	scaled), now when it StartsReady; left as it is when the player has one (E271 12-16, R52B-14: taken out when its last source is
+	gone, 74C990 -> 841F60, E1 + E2: Player::ra3UpdateSharedPowerTimers; never before that). STAND-IN: an object taken over
 	(720300's other way) is not looked at */
 //-------------------------------------------------------------------------------------------------
 Bool SpecialPowerModule::ra3SharedSyncOnCreation()
@@ -1236,6 +1272,13 @@ Bool SpecialPowerModule::ra3SharedSyncOnCreation()
 	const SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	if( sp == nullptr || !sp->ra3SharedSync() )
 		return FALSE;
+	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 SHARED_SYNC_BUILT: R52-38 = R52B-12, ppm52, E2 + E1: 720300 comes from
+	// 737EA0 for a SPELL_BOOK at its making, 737EC0 at the waking of one with 134 LOADED_FROM_MAP, 737EE0 at the finish of one without;
+	// the spell book's PlayerPowerManager makes no entry) a building put down under construction: not now, at its finish
+	// (ra3ChargeOnBuilt), so the two Japanese superweapons count down from their finish. One made whole (the spell book, a map's object,
+	// a spawned one): now, as before. GGC_RA3_SHARED_SYNC_BUILT_OLD=1: now, whatever its construction, as before
+	if( ra3SharedBuiltOn() && getObject()->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		return TRUE;
 	Player *player = getObject()->getControllingPlayer();
 	if( player != nullptr && !player->ra3HasSharedPowerTimer( sp ) )
 	{
@@ -1253,6 +1296,35 @@ Bool SpecialPowerModule::ra3SharedSyncOnCreation()
 	return TRUE;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7: SHARED_SYNC_BUILT, PP_SHAREDPAUSE): see SpecialPowerModule.h */
+//-------------------------------------------------------------------------------------------------
+Bool SpecialPowerModule::ra3SharedBuiltOn()
+{
+	if( !ra3BuiltChargeOn() )
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SHARED_SYNC_BUILT_OLD" );
+	return !( old != nullptr && old[0] == '1' );
+}
+
+Bool SpecialPowerModule::ra3SharedPauseOn()
+{
+	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PP_SHAREDPAUSE_OLD" );
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+}
+
+Bool SpecialPowerModule::ra3SharedTimerLog()
+{
+	static const Bool on = getenv( "GGC_RA3_SHARED_TIMER_LOG" ) != nullptr && getenv( "GGC_RA3_SHARED_TIMER_LOG" )[0] == '1';
+	return on;
+}
+
+Bool SpecialPowerModule::ra3SharedSourceUsable() const
+{
+	const Object *obj = getObject();
+	return obj != nullptr && !obj->isEffectivelyDead() && !obj->isDestroyed() && !obj->getDisabledFlags().any() &&
+	       !obj->testStatus( OBJECT_STATUS_SOLD ) && ra3ConditionsAllow( nullptr );
+}
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BUILT_POWER_CHARGE): see SpecialPowerModule.h */
 //-------------------------------------------------------------------------------------------------
@@ -1285,6 +1357,25 @@ void SpecialPowerModule::ra3ChargeOnBuilt( Object *obj )
 	{
 		SpecialPowerModule *spm = dynamic_cast<SpecialPowerModule *>( *m );
 		const SpecialPowerTemplate *sp = spm != nullptr ? spm->getSpecialPowerTemplate() : nullptr;
+		// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 SHARED_SYNC_BUILT: R52-38 = R52B-12, 737EE0 -> 720300 -> 845430 keep = 1 /
+		// 8455D0, E2 + E1) a shared timer's entry made here, at the finish, when its player has none (its constructor made none:
+		// ra3SharedSyncOnCreation): ready now + max(1, its frames), now when it StartsReady, as there; one there already (another
+		// source's) is left as it is. GGC_RA3_SHARED_SYNC_BUILT_OLD=1: made at the module's making, as before
+		if( sp != nullptr && sp->ra3SharedSync() && ra3SharedBuiltOn() )
+		{
+			Player *ra3Player = obj->getControllingPlayer();
+			if( ra3Player != nullptr && !ra3Player->ra3HasSharedPowerTimer( sp ) )
+			{
+				const Int ra3Frames = spm->ra3ReloadFrames();
+				ra3Player->expressSpecialPowerReadyFrame( sp, TheGameLogic->getFrame() +
+					( spm->startsReady() ? 0u : (UnsignedInt)( ra3Frames > 1 ? ra3Frames : 1 ) ) );
+				if( ra3SharedTimerLog() )
+					fprintf( stderr, "[sharedtimer] f%u player %d %s: made at the finish of %u %s, ready %u\n", TheGameLogic->getFrame(),
+						(int)ra3Player->getPlayerIndex(), sp->getName().str(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(),
+						spm->getReadyFrame() );
+			}
+			continue;
+		}
 		if( sp == nullptr || sp->ra3SharedSync() || sp->isSharedNSync() )
 			continue;
 		spm->startPowerRecharge();
@@ -1762,6 +1853,13 @@ UnsignedInt SpecialPowerModule::getReadyFrame() const
 		if ( obj )
 		{
 			Player *player = getObject()->getControllingPlayer();
+			// OpenCNC (rules 4, E271 12-16, SHARED_SYNC_BUILT) no entry yet: a whole charge away, none made by the asking
+			if ( player && getSpecialPowerTemplate()->ra3SharedSync() && ra3SharedBuiltOn() &&
+			     !player->ra3HasSharedPowerTimer( getSpecialPowerTemplate() ) )
+			{
+				const Int ra3Frames = ra3ReloadFrames();
+				return TheGameLogic->getFrame() + (UnsignedInt)( ra3Frames > 1 ? ra3Frames : 1 );
+			}
 			if ( player )
 				return player->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
 		}

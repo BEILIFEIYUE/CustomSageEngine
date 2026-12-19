@@ -60,6 +60,7 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"
+#include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "Common/FramePacer.h"
@@ -2250,6 +2251,7 @@ struct Runtime
 	uint32_t random = 1;
 	UnsignedInt lastRenderTime = 0;
 	UnsignedInt lastAnimFrame = 0;  // (GGC_RA3_LOGIC_CLOCK=1) the logic frame the animation was last advanced at
+	bool animPaused = false;        // (E273 12-18, ANIM_POWER_FLAG: 8EED80's paused state)
 	// the pose of the frame being drawn, from its opaque pass, reused by its blended pass
 	UnsignedInt poseFrame = 0;
 	RA3Render::Pose pivots;
@@ -2396,8 +2398,8 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 	// (R10.15, the user's issue 18) frozen, the Iron Curtain, the Chronal Rift: its attribute modifiers' Shader
 	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(draw->getObject()))
 		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
-	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87, 539060, E2) out of time in the Chronal Rift: the rift's
-	// ShaderOverride (RA3ChronoUpdate sets it). STAND-IN: against an attribute modifier's by Priority, the higher (of equal ones the rift's)
+	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87, 539060 / R52-33 520460, E2) out of time in the Chronal Rift
+	// (or a placement ghost's BuildPlacementShader): against an attribute modifier's by Priority, the higher (of equal ones the later-pushed)
 	if (const Sage::Asset *rift = draw->getRA3RiftShader())
 	{
 		const RA3Render::ShaderOverride *o = RA3Render::shaderOverride(rift);
@@ -4239,9 +4241,29 @@ void RA3ModelDraw::poseNow()
 	const AnimState *asPre = currentAnimState(r);
 	const AnimEntry *aePre = (asPre && r.anim >= 0 && r.anim < (int)asPre->anims.size()) ? &asPre->anims[r.anim] : nullptr;
 	const uint32_t preFlags = (asPre ? asPre->flags : 0u) | (aePre ? aePre->flags : 0u);
-	const bool reqPower = (r.states && r.states->animRequiresPower) || ((preFlags >> FLAG_DO_NOT_PLAY_WHEN_UNPOWERED) & 1u) != 0;
-	if (draw && r.states && !draw->ra3MayAnimate(reqPower))
-		dt = 0.0f;
+	// OpenCNC (rules 4, E273 12-18, ANIM_POWER_FLAG: R52-32 = R52C-7, 51E010 -> 8EED80, E2) 8EED80 skips toggling pause when the current
+	// AnimationState lacks bit 9 DO_NOT_PLAY_WHEN_UNPOWERED and the object has EMP (2) or UNDERPOWERED (6); GGC_RA3_ANIM_POWER_FLAG_OLD=1: HEAD
+	static const bool animPowerFlagOld = getenv("GGC_RA3_ANIM_POWER_FLAG_OLD") && getenv("GGC_RA3_ANIM_POWER_FLAG_OLD")[0] == '1';
+	if (!animPowerFlagOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const bool mayAnim = !draw || !r.states || draw->ra3MayAnimate(r.states->animRequiresPower) != FALSE;
+		const bool wantPaused = !mayAnim;
+		if (wantPaused != r.animPaused)
+		{
+			const bool hasDoNotPlay = ((preFlags >> FLAG_DO_NOT_PLAY_WHEN_UNPOWERED) & 1u) != 0;
+			const bool empOrLowPower = obj && (obj->isDisabledByType(DISABLED_EMP) || obj->isDisabledByType(DISABLED_UNDERPOWERED));
+			if (hasDoNotPlay || !empOrLowPower)
+				r.animPaused = wantPaused;
+		}
+		if (r.animPaused)
+			dt = 0.0f;
+	}
+	else
+	{
+		const bool reqPower = (r.states && r.states->animRequiresPower) || ((preFlags >> FLAG_DO_NOT_PLAY_WHEN_UNPOWERED) & 1u) != 0;
+		if (draw && r.states && !draw->ra3MayAnimate(reqPower))
+			dt = 0.0f;
+	}
 	// 0x008F3790: <Animation Distance="D"> scales playback rate with unit movement speed (or nominal max speed under IGNORE_MOVEMENT_SPEED);
 	// 0x0090D620: <Animation UseWeaponTiming="true"> scales playback rate to match weapon firing cycle
 	float speedMult = r.speed;
@@ -4989,6 +5011,7 @@ void RA3ModelDraw::poseNow()
 	// shield's size, growing with it
 	r.partScales.clear();
 	if (obj && r.model)
+	{
 		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 			if (const RA3ShieldSphereUpdate *shield = dynamic_cast<const RA3ShieldSphereUpdate *>(*m))
 			{
@@ -5003,6 +5026,33 @@ void RA3ModelDraw::poseNow()
 				}
 				break;
 			}
+		// OpenCNC (rules 4, E273 12-18, BLACKHOLE_SCALE: R52-40 = R52C-15, 798CE0 / 757010 -> 527650, E2) scale ScaledBoneName (TORUS01)
+		// on ScalableDrawModuleId (ModuleTag_ShieldDraw) by (active ? Radius : 0) / max(1, model->radius)
+		static const bool bhScaleOld = getenv("GGC_RA3_BLACKHOLE_SCALE_OLD") && getenv("GGC_RA3_BLACKHOLE_SCALE_OLD")[0] == '1';
+		if (!bhScaleOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && r.states && !r.states->moduleTag.empty())
+		{
+			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+				if (const RA3MagneticEffectUpdate *mag = dynamic_cast<const RA3MagneticEffectUpdate *>(*m))
+				{
+					AsciiString modId, boneName;
+					Real amount = 0.0f;
+					if (mag->ra3ScaledBone(modId, boneName, amount) && _stricmp(r.states->moduleTag.c_str(), modId.str()) == 0)
+					{
+						const int pivot = r.model->pivotIndex(boneName.str());
+						if (pivot >= 0)
+						{
+							const float s = amount > 0.0f ? (float)(amount / std::max(1.0f, r.model->radius)) : 0.0f;
+							if (r.partScales.empty())
+								r.partScales.assign(r.model->partCount(), 1.0f);
+							for (size_t i = 0; i < r.partScales.size(); ++i)
+								if (r.model->partUnder(i, pivot))
+									r.partScales[i] = s;
+						}
+					}
+					break;
+				}
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5606,6 +5656,195 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 						  decalIndices.data(), (unsigned)decalIndices.size(), 2);
 		}
 	}
+	// OpenCNC (rules 4, E273 12-18, BUILD_RANGE_FRAME: R52-30 + R51-36, ACDC70 / B109E0 / AA2FC0 + AAF820 / AAF710 / AAAF20, E1 + E2)
+	// union outer contour of ProjectedBuildabilityInfo circles (mode 0: BuildTexture) and defense / invisibility circles (mode 1: DefenseTexture)
+	if (camera && TheTerrainLogic && RA3Render::ready())
+	{
+		std::vector<RA3PlacementGrid::RangeCircle> circles;
+		RA3PlacementGrid::rangeCircles(circles);
+		if (!circles.empty())
+		{
+			static const Sage::Asset *cloudTex[2] = {nullptr, nullptr};
+			static UnsignedInt cloudGen = ~0u;
+			SageAssetManager *mapMgr = SageAssetManager::mapManager();
+			const UnsignedInt gen = mapMgr ? mapMgr->mapStreamsGeneration() : 0;
+			if (gen != cloudGen)
+			{
+				cloudGen = gen;
+				cloudTex[0] = cloudTex[1] = nullptr;
+				if (TheSageAssetManager)
+				{
+					Sage::ScopedGame sg(TheSageAssetManager->game());
+					Sage::AssetDatabase &db = TheSageAssetManager->database();
+					if (const Sage::Asset *dc = TheSageAssetManager->find("UIDecalCloud", "UIDecalCloud"))
+						if (const Sage::Asset *full = db.find(dc->typeId, dc->instanceId))
+							if (db.ensureData(full))
+							{
+								const Sage::TokenObject root = Sage::TokenObject::root(*full);
+								const char *fields[2] = {"BuildTexture", "DefenseTexture"};
+								for (int m = 0; m < 2; ++m)
+									if (const uint32_t off = root.offset(fields[m]))
+										cloudTex[m] = full->reference(off);
+							}
+				}
+				if (!cloudTex[0])
+					cloudTex[0] = SageAssetManager::findAny("Texture", "DecalCloudSegment");
+				if (!cloudTex[1])
+					cloudTex[1] = cloudTex[0];
+			}
+			const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+			RGBColor house;
+			house.setFromInt(me ? me->getPlayerColor() : 0xffffffff);
+			float col[4] = {powf(house.red, 2.2f), powf(house.green, 2.2f), powf(house.blue, 2.2f), 0.85f};
+			RA3Render::View cloudView;
+			viewOf(camera, cloudView);
+			static const RA3Render::Attribute CLOUD_ATTRS[] = {
+				{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
+				{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
+				{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
+			};
+			const float kTwoPi = 6.2831853f;
+			const float HALF_WIDTH = 4.5f;
+			static std::vector<GridVertex> cVerts;
+			static std::vector<uint16_t> cIdx;
+			for (int mode = 0; mode < 2; ++mode)
+			{
+				cVerts.clear();
+				cIdx.clear();
+				for (size_t ci = 0; ci < circles.size(); ++ci)
+				{
+					const auto &c = circles[ci];
+					if (c.mode != mode || c.r <= 1.0f)
+						continue;
+					bool coveredAll = false;
+					std::vector<std::pair<float, float>> blocked;
+					for (size_t cj = 0; cj < circles.size(); ++cj)
+					{
+						if (cj == ci || circles[cj].mode != mode)
+							continue;
+						const auto &o = circles[cj];
+						const float dx = o.x - c.x, dy = o.y - c.y;
+						const float d = sqrtf(dx * dx + dy * dy);
+						if (d + c.r <= o.r + 0.05f)
+						{
+							if (o.r > c.r + 0.05f || cj < ci)
+							{
+								coveredAll = true;
+								break;
+							}
+						}
+						if (d >= c.r + o.r - 0.05f || d + o.r <= c.r + 0.05f || d < 0.001f)
+							continue;
+						const float cosA = std::max(-1.0f, std::min(1.0f, (c.r * c.r + d * d - o.r * o.r) / (2.0f * c.r * d)));
+						const float half = acosf(cosA);
+						float mid = atan2f(dy, dx);
+						if (mid < 0.0f)
+							mid += kTwoPi;
+						const float a0 = mid - half, a1 = mid + half;
+						if (a0 < 0.0f)
+						{
+							blocked.push_back({a0 + kTwoPi, kTwoPi});
+							blocked.push_back({0.0f, a1});
+						}
+						else if (a1 > kTwoPi)
+						{
+							blocked.push_back({a0, kTwoPi});
+							blocked.push_back({0.0f, a1 - kTwoPi});
+						}
+						else
+						{
+							blocked.push_back({a0, a1});
+						}
+					}
+					if (coveredAll)
+						continue;
+					std::sort(blocked.begin(), blocked.end());
+					std::vector<std::pair<float, float>> merged;
+					for (const auto &iv : blocked)
+					{
+						if (merged.empty() || iv.first > merged.back().second + 1e-4f)
+							merged.push_back(iv);
+						else
+							merged.back().second = std::max(merged.back().second, iv.second);
+					}
+					std::vector<std::pair<float, float>> exposed;
+					float cur = 0.0f;
+					for (const auto &iv : merged)
+					{
+						if (iv.first > cur + 1e-3f)
+							exposed.push_back({cur, iv.first});
+						cur = std::max(cur, iv.second);
+					}
+					if (kTwoPi > cur + 1e-3f)
+						exposed.push_back({cur, kTwoPi});
+					for (const auto &arc : exposed)
+					{
+						const float span = arc.second - arc.first;
+						if (span <= 1e-3f)
+							continue;
+						int segs = std::max(1, (int)floorf(span / (kTwoPi * 0.03125f) + 0.5f));
+						const float dTheta0 = span / segs;
+						const float chord0 = 2.0f * c.r * sinf(0.5f * dTheta0);
+						if (chord0 < 20.0f)
+							segs = std::max(1, (int)floorf(span * c.r / 10.0f + 0.5f));
+						else if (chord0 > 60.0f)
+							segs = std::max(1, (int)floorf(span * c.r / 30.0f + 0.5f));
+						const float dtArc = span / segs;
+						for (int s = 0; s < segs; ++s)
+						{
+							if (cVerts.size() + 4 > 65535)
+								break;
+							const float t0 = arc.first + s * dtArc, t1 = t0 + dtArc;
+							const float p0x = c.x + c.r * cosf(t0), p0y = c.y + c.r * sinf(t0);
+							const float p1x = c.x + c.r * cosf(t1), p1y = c.y + c.r * sinf(t1);
+							const float mx = 0.5f * (p0x + p1x), my = 0.5f * (p0y + p1y);
+							float tx = p1x - p0x, ty = p1y - p0y;
+							const float len = sqrtf(tx * tx + ty * ty);
+							if (len < 1e-3f)
+								continue;
+							tx /= len;
+							ty /= len;
+							const float nx = -ty, ny = tx;
+							const float halfLen = 0.5f * len * 1.185f;
+							const uint16_t base = (uint16_t)cVerts.size();
+							const float corners[4][4] = {
+								{mx - tx * halfLen - nx * HALF_WIDTH, my - ty * halfLen - ny * HALF_WIDTH, 0.0f, 0.0f},
+								{mx + tx * halfLen - nx * HALF_WIDTH, my + ty * halfLen - ny * HALF_WIDTH, 1.0f, 0.0f},
+								{mx + tx * halfLen + nx * HALF_WIDTH, my + ty * halfLen + ny * HALF_WIDTH, 1.0f, 1.0f},
+								{mx - tx * halfLen + nx * HALF_WIDTH, my - ty * halfLen + ny * HALF_WIDTH, 0.0f, 1.0f},
+							};
+							for (int q = 0; q < 4; ++q)
+							{
+								GridVertex gv;
+								Real gz = TheTerrainLogic->getGroundHeight(corners[q][0], corners[q][1]), seaZ = 0;
+								if (TheTerrainLogic->isUnderwater(corners[q][0], corners[q][1], &seaZ) && seaZ > gz)
+									gz = seaZ;
+								gv.position[0] = corners[q][0];
+								gv.position[1] = corners[q][1];
+								gv.position[2] = gz + 0.7f;
+								gv.uv[0] = corners[q][2];
+								gv.uv[1] = corners[q][3];
+								memcpy(gv.color, col, sizeof(gv.color));
+								cVerts.push_back(gv);
+							}
+							const uint16_t quad[6] = {base, (uint16_t)(base + 1), (uint16_t)(base + 2), base, (uint16_t)(base + 2), (uint16_t)(base + 3)};
+							cIdx.insert(cIdx.end(), quad, quad + 6);
+						}
+					}
+				}
+				if (cIdx.empty())
+					continue;
+				RA3Render::EffectDraw fx;
+				if (!fx.begin("Decal", "Alpha", cloudView))
+					continue;
+				fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+				fx.setMatrix("WorldViewProjection", cloudView.viewProj, 4);
+				const unsigned long long tex = cloudTex[mode] ? RA3Render::assetTexture(cloudTex[mode]) : 0;
+				fx.texture("BaseSampler", tex ? tex : RA3Render::solidTexture(0xFFFFFFFF));
+				fx.drawClient(CLOUD_ATTRS, 3, sizeof(GridVertex), cVerts.data(), (unsigned)cVerts.size(), cIdx.data(), (unsigned)cIdx.size(), 2);
+			}
+		}
+	}
 	const std::vector<RA3UIData::DecalComponent> &parts = RA3AimCursor::components();
 	const float radius = RA3AimCursor::radius();
 	if (parts.empty() || radius <= 0 || !camera || !TheTacticalView || !TheMouse || !TheTerrainLogic || !RA3Render::ready())
@@ -5817,10 +6056,53 @@ static Bool ghostPickable(Drawable *draw, UnsignedInt pickType)
 	return obj && (pickTypes(draw, obj) & pickType) != 0;
 }
 
+/// OpenCNC (rules 4, E272 12-18, PICK_COLBOX: R52-34 = R52C-10 / -12, pkt52 9AE2C0 -> 9A3190 -> 9A2270 & 5E5E60 / 8EF5B0, E2)
+static Bool ra3PickColBoxOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = getenv("GGC_RA3_PICK_COLBOX_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+/// (E272, PICK_COLBOX: 8EF5B0 + 5E5E60, pkt52 E2) 5E5E60's class priority when PICK_TYPE_SELECTABLE is asked:
+///   0 = own selectable monster / deployed mine / unmanned harvester (0xC2)
+///   1 = own selectable (0x82)
+///   2 = other's selectable monster / deployed mine / unmanned harvester (0x42)
+///   3 = selectable enemy (0x0A)
+///   4 = any other matching hit
+static Int ra3PickClassRank(const Drawable *draw, const Object *obj, UnsignedInt pickType)
+{
+	if ((pickType & PICK_TYPE_SELECTABLE) == 0 || !draw || !obj || (pickTypes(draw, obj) & PICK_TYPE_SELECTABLE) == 0)
+		return 4;
+	const ThingTemplate *t = getSelectionTemplate(draw);
+	int bitMonster = -1, bitDepMine = -1;
+	for (const Sage::EnumName *e = Sage::KindOfNames; e && e->name; ++e)
+	{
+		if (strcmp(e->name, "MONSTER") == 0)
+			bitMonster = e->value;
+		else if (strcmp(e->name, "DEPLOYED_MINE") == 0)
+			bitDepMine = e->value;
+	}
+	const Bool special40 = (t && ((bitMonster >= 0 && t->hasRA3KindOfBit(bitMonster)) ||
+	                              (bitDepMine >= 0 && t->hasRA3KindOfBit(bitDepMine)) ||
+	                              (t->isKindOf(KINDOF_HARVESTER) && obj->isDisabledByType(DISABLED_UNMANNED))));
+	if (obj->isLocallyControlled())
+		return special40 ? 0 : 1;
+	if (special40)
+		return 2;
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (me && obj->getTeam() && me->getRelationship(obj->getTeam()) == ENEMIES)
+		return 3;
+	return 4;
+}
+
 Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fraction, UnsignedInt pickType)
 {
+	const Bool colBoxOnly = ra3PickColBoxOn();
 	Drawable *best = nullptr, *bestUnit = nullptr;
 	Real bestT = 2, bestUnitT = 2;
+	Int bestRank = 5;
 	const Vector3 dir = end - start;
 	const Real dd = dir * dir;
 	if (dd <= 0)
@@ -5842,6 +6124,40 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 			continue;
 		const RA3Render::Model *model = rt ? rt->model : nullptr;
 		Real t = 2;
+		if (colBoxOnly)
+		{
+			// (E272, PICK_COLBOX: 9A3190 -> 9A2270 -> 939700, E2) only W3DCollisionBox sub-objects participate; a model without one
+			// (Mirage EXCloakingField, airfield doors/lights/FX, or a modelless drawable) never blocks a click
+			const size_t nBox = model ? model->collisionBoxCount() : 0;
+			if (nBox == 0)
+				continue;
+			Bool anyHit = FALSE;
+			for (size_t bi = 0; bi < nBox; ++bi)
+			{
+				const RA3Render::Model::CollisionBox *cb = model->collisionBox(bi);
+				if (!cb)
+					continue;
+				Matrix3D boxMtx = d->m_transform;
+				if (rt && cb->bone < rt->pivots.size())
+					boxMtx = toMatrix3D(rt->pivots[cb->bone]);
+				Real bt = 2;
+				if (segmentHitsBox(boxMtx, cb->center, cb->extent, start, dir, bt) && bt < t)
+				{
+					t = bt;
+					anyHit = TRUE;
+				}
+			}
+			if (!anyHit)
+				continue;
+			const Int rank = ra3PickClassRank(draw, obj, pickType);
+			if (rank < bestRank || (rank == bestRank && t < bestT))
+			{
+				bestRank = rank;
+				bestT = t;
+				best = draw;
+			}
+			continue;
+		}
 		if (model)
 		{
 			if (!segmentHitsBox(d->m_transform, model->center, model->extent, start, dir, t))
@@ -5880,14 +6196,28 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 	// (R11.4) a building in the fog is picked where the player last saw it (its drawable is not drawn; it may have
 	// changed since)
 	{
-		Real ghostT = bestT;
+		Real ghostT = colBoxOnly ? 2.0f : bestT;
 		if (Drawable *ghost = RA3GhostSnapshot::pick(start, dir, ghostT, ghostPickable, pickType))
 		{
-			best = ghost;
-			bestT = ghostT;
+			if (!colBoxOnly)
+			{
+				best = ghost;
+				bestT = ghostT;
+			}
+			else
+			{
+				const Object *gObj = ghost->getObject();
+				const Int gRank = ra3PickClassRank(ghost, gObj, pickType);
+				if (gRank < bestRank || (gRank == bestRank && ghostT < bestT))
+				{
+					bestRank = gRank;
+					bestT = ghostT;
+					best = ghost;
+				}
+			}
 		}
 	}
-	if (bestUnit)
+	if (!colBoxOnly && bestUnit)
 	{
 		best = bestUnit;
 		bestT = bestUnitT;
@@ -6477,8 +6807,32 @@ Bool RA3ModelDraw::boneWorld(const Drawable *draw, const char *bone, Matrix3D &o
 //-------------------------------------------------------------------------------------------------
 /** (R6.5) a part of the drawable's RA3 model shown or hidden for good (Drawable::showSubObject: SubObjectsUpgrade) */
 //-------------------------------------------------------------------------------------------------
+extern Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType);
+
+Drawable *RA3ModelDraw::scenarioPick(const Coord3D *start, const Coord3D *end, UnsignedInt pickType)
+{
+	if (!start || !end)
+		return nullptr;
+	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
+	{
+		Drawable *draw = d->getDrawable();
+		if (!draw || draw->isDrawableEffectivelyHidden())
+			continue;
+		if (const Matrix3D *mtx = draw->getTransformMatrix())
+			d->doDrawModule(mtx);
+		d->poseNow();
+	}
+	Real frac = 1.0f;
+	return RA3ModelDraw::pick(Vector3(start->x, start->y, start->z), Vector3(end->x, end->y, end->z), &frac, pickType);
+}
+
 namespace
 {
+Drawable *scenarioPickRA3(const Coord3D *start, const Coord3D *end, UnsignedInt pickType)
+{
+	return RA3ModelDraw::scenarioPick(start, end, pickType);
+}
+
 void showSubObjectRA3(Drawable *draw, const AsciiString &name, Bool show)
 {
 	if (!draw || name.isEmpty())
@@ -6501,7 +6855,12 @@ Int subObjectShownRA3(const Drawable *draw, const AsciiString &name)
 
 struct InstallSubObjectShower
 {
-	InstallSubObjectShower() { TheRA3SubObjectShower = &showSubObjectRA3; TheRA3SubObjectQuery = &subObjectShownRA3; }
+	InstallSubObjectShower()
+	{
+		TheRA3SubObjectShower = &showSubObjectRA3;
+		TheRA3SubObjectQuery = &subObjectShownRA3;
+		TheRA3PickQuery = &scenarioPickRA3;
+	}
 } s_installSubObjectShower;
 } // namespace
 //-------------------------------------------------------------------------------------------------

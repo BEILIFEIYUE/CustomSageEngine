@@ -157,6 +157,27 @@ void GeometryInfo::set(GeometryType type, Bool isSmall, Real height, Real majorR
 }
 
 //-----------------------------------------------------------------------------
+void GeometryInfo::setRawFromSage(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius,
+	const std::vector<RA3Shape> *shapes)
+{
+	m_type = type;
+	m_isSmall = isSmall;
+	m_height = height;
+	m_majorRadius = majorRadius;
+	m_minorRadius = minorRadius;
+	if (shapes != nullptr && !shapes->empty())
+	{
+		ra3ShapeLists().push_back(*shapes);
+		m_ra3Shapes = &ra3ShapeLists().back();
+	}
+	else
+	{
+		m_ra3Shapes = nullptr;
+	}
+	calcBoundingStuff();
+}
+
+//-----------------------------------------------------------------------------
 static Real calcDotProduct(const Coord3D& a, const Coord3D& b)
 {
 	return a.x*b.x + a.y*b.y + a.z*b.z;

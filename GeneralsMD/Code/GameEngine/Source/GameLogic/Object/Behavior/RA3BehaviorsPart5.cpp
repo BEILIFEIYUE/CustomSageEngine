@@ -50,6 +50,8 @@
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 
@@ -273,7 +275,15 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 		{
 			Coord3D land = targetPos;
 			land.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(land.x, land.y) : land.z;
+			if (TheTerrainLogic && Pathfinder::ra3LandingSurfaceKillOn())
+			{
+				Real waterZ = 0.0f;
+				if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
+					land.z = waterZ;
+			}
 			victim->setPosition(&land);
+			if (TheAI && !victim->isEffectivelyDead())
+				TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(victim, caster ? caster->getID() : INVALID_ID, TRUE);
 		}
 	}
 }
@@ -528,6 +538,19 @@ void RA3LureObjectsUpdate::xfer(Xfer *xfer)
 	XferVersion v = 1;
 	xfer->xferVersion(&v, 1);
 	UpdateModule::xfer(xfer);
+	UnsignedShort count = (UnsignedShort)m_lured.size();
+	xfer->xferUnsignedShort(&count);
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_lured.resize(count);
+	for (UnsignedShort i = 0; i < count; ++i)
+	{
+		xfer->xferObjectID(&m_lured[i].victimId);
+		xfer->xferObjectID(&m_lured[i].markerId);
+		TeamID tid = m_lured[i].origTeam ? m_lured[i].origTeam->getID() : TEAM_ID_INVALID;
+		xfer->xferUser(&tid, sizeof(tid));
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_lured[i].origTeam = (tid != TEAM_ID_INVALID && TheTeamFactory) ? TheTeamFactory->findTeamByID(tid) : nullptr;
+	}
 }
 void RA3LureObjectsUpdate::loadPostProcess() { UpdateModule::loadPostProcess(); }
 
@@ -742,6 +765,12 @@ void RA3ReactionFXOnDamage::xfer(Xfer *xfer)
 	XferVersion v = 1;
 	xfer->xferVersion(&v, 1);
 	DamageModule::xfer(xfer);
+	UnsignedShort count = (UnsignedShort)m_readyFrames.size();
+	xfer->xferUnsignedShort(&count);
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_readyFrames.resize(count, 0);
+	for (UnsignedShort i = 0; i < count; ++i)
+		xfer->xferUnsignedInt(&m_readyFrames[i]);
 }
 void RA3ReactionFXOnDamage::loadPostProcess() { DamageModule::loadPostProcess(); }
 
@@ -912,6 +941,10 @@ void RA3GateOpenAndCloseBehavior::xfer(Xfer *xfer)
 	XferVersion v = 1;
 	xfer->xferVersion(&v, 1);
 	UpdateModule::xfer(xfer);
+	xfer->xferReal(&m_openPercent);
+	xfer->xferBool(&m_wantOpen);
+	xfer->xferBool(&m_passable);
+	xfer->xferUnsignedInt(&m_autoCloseFrame);
 }
 void RA3GateOpenAndCloseBehavior::loadPostProcess() { UpdateModule::loadPostProcess(); }
 
@@ -1066,6 +1099,7 @@ void RA3DynamicsCollideBehavior::xfer(Xfer *xfer)
 	XferVersion v = 1;
 	xfer->xferVersion(&v, 1);
 	CollideModule::xfer(xfer);
+	xfer->xferUnsignedInt(&m_lastImpactFrame);
 }
 void RA3DynamicsCollideBehavior::loadPostProcess() { CollideModule::loadPostProcess(); }
 
@@ -1286,6 +1320,15 @@ void RA3SpawnCrateUpdate::xfer(Xfer *xfer)
 	XferVersion v = 1;
 	xfer->xferVersion(&v, 1);
 	UpdateModule::xfer(xfer);
+	UnsignedShort count = (UnsignedShort)m_crates.size();
+	xfer->xferUnsignedShort(&count);
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_crates.resize(count);
+	for (UnsignedShort i = 0; i < count; ++i)
+	{
+		xfer->xferObjectID(&m_crates[i].id);
+		xfer->xferUnsignedInt(&m_crates[i].expireFrame);
+	}
 }
 void RA3SpawnCrateUpdate::loadPostProcess() { UpdateModule::loadPostProcess(); }
 
@@ -1373,6 +1416,15 @@ void RA3DistributeEnergyBehavior::xfer(Xfer *xfer)
 	XferVersion v = 1;
 	xfer->xferVersion(&v, 1);
 	CreateModule::xfer(xfer);
+	UnsignedShort count = (UnsignedShort)m_granted.size();
+	xfer->xferUnsignedShort(&count);
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_granted.resize(count);
+	for (UnsignedShort i = 0; i < count; ++i)
+	{
+		xfer->xferInt(&m_granted[i].first);
+		xfer->xferInt(&m_granted[i].second);
+	}
 }
 void RA3DistributeEnergyBehavior::loadPostProcess() { CreateModule::loadPostProcess(); }
 
@@ -1438,6 +1490,7 @@ void RA3EnergyDisablingBehavior::xfer(Xfer *xfer)
 	XferVersion v = 1;
 	xfer->xferVersion(&v, 1);
 	CreateModule::xfer(xfer);
+	xfer->xferInt(&m_disabledPlayerIdx);
 }
 void RA3EnergyDisablingBehavior::loadPostProcess() { CreateModule::loadPostProcess(); }
 

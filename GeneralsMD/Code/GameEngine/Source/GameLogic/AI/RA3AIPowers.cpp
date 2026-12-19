@@ -66,6 +66,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Mover.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -226,10 +227,10 @@ Coord3D velocityOf(const Object *o)
 	const PhysicsBehavior *p = o->getPhysics();
 	if (p != nullptr)
 		v = *p->getVelocity();
-	// OpenCNC (rules 4, E257 12-14, NOPHYS_LOCO: R51-30 = R51C-30-3, 6FD340 the moved place over the frames, E1 + E2) one with no physics its
-	// locomotor moves (the magnetic satellite's beam: Locomotor::ra3StepWithoutPhysics): its top speed toward its path's end while its AI
-	// moves, none while it stands. STAND-IN: not 6FD340's pose history (the step it takes is toward that end at that speed: an AIR path is
-	// straight); after it stops 6FD340 still reads its last step's (E0 how long). =1: zero, as before
+	// OpenCNC (rules 4, E257 12-14, NOPHYS_LOCO: R51-30 = R51C-30-3, 6FD340 the moved place over the frames, E1 + E2; E274 12-18,
+	// NOPHYS_MOVER: R52-21 = R52A-35, 78E560 saves pose each frame so 6FD340 returns 0 at S+2 after stopping at S, at most 1 frame from
+	// ours -- E257-D2 promoted final, E2) one with no physics its locomotor moves (the magnetic satellite's beam): its mover speed (or top
+	// speed under GGC_RA3_NOPHYS_MOVER_OLD=1) toward its path's end while its AI moves, none while it stands. =1: zero, as before
 	else if (Locomotor::ra3NoPhysicsMoveOn())
 		if (AIUpdateInterface *ai = const_cast<Object *>(o)->getAI())
 			if (ai->isMoving() && ai->getPath() != nullptr && ai->getPath()->getLastNode() != nullptr)
@@ -238,7 +239,8 @@ Coord3D velocityOf(const Object *o)
 				const Coord3D &end = *ai->getPath()->getLastNode()->getPosition();
 				const Real dx = end.x - at.x, dy = end.y - at.y;
 				const Real d = sqrtf(dx * dx + dy * dy);
-				const Real s = ai->getCurLocomotorSpeed();
+				const Real s = (Locomotor::ra3NoPhysicsMoverOn() && ai->getRA3Mover() != nullptr) ?
+					ai->getRA3Mover()->getLoco().speed : ai->getCurLocomotorSpeed();
 				if (d > 0.0f)
 				{
 					v.x = dx / d * s;

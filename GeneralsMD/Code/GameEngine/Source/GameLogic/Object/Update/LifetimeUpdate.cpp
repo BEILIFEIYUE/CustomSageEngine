@@ -117,7 +117,10 @@ void LifetimeUpdate::setLifetimeRange( UnsignedInt minFrames, UnsignedInt maxFra
 {
 	const LifetimeUpdateModuleData* d = getLifetimeUpdateModuleData();
 	UnsignedInt delay = calcSleepDelay(minFrames, maxFrames);
-	m_countdownRemaining = d->m_ra3CountdownPlays;
+	const Bool countdownOn = Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1');
+	m_countdownRemaining = countdownOn ? d->m_ra3CountdownPlays : 0;
+	m_nextCountdownFrame = 0;
 	if (m_countdownRemaining > 0 && (!d->m_ra3CountdownSound.isEmpty() || !d->m_ra3CountdownCompleteSound.isEmpty()))
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
@@ -243,6 +246,10 @@ void LifetimeUpdate::xfer( Xfer *xfer )
 
 	// version
 	XferVersion currentVersion = 1;
+	if (xfer->getXferMode() == XFER_LOAD)
+		currentVersion = 2;
+	else if (xfer->getXferMode() == XFER_SAVE && (m_countdownRemaining != 0 || m_nextCountdownFrame != 0))
+		currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -251,6 +258,11 @@ void LifetimeUpdate::xfer( Xfer *xfer )
 
 	// die frame
 	xfer->xferUnsignedInt( &m_dieFrame );
+	if (version >= 2)
+	{
+		xfer->xferInt( &m_countdownRemaining );
+		xfer->xferUnsignedInt( &m_nextCountdownFrame );
+	}
 
 }
 

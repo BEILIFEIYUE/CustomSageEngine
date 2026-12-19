@@ -1,0 +1,47 @@
+# friend_weapon_target (rules 4, E272 12-18, the fifth cycle's no. 8 FRIEND_WEAPON_TARGET; GGC_RA3_FRIEND_WEAPON_TARGET_OLD;
+# R52-79 = R52C-16 / -17 / -18, rcu52: B107E0 / B0FBA0 -> 83AEE0 -> 79A620 -> 759420 -> 747260 -> 713950, E2 + test29-1-p40 E3).
+# Engineer IFV (AAGA_RepairWeapon: RadiusDamageAffects ALLIES, +VEHICLE heal and repair modifier nuggets):
+#  - full-HP friendly Guardian gt_full and damaged friendly Guardian gt_hurt: uiattack yes (new), no (=1);
+#  - friendly infantry pk and friendly building pp: uiattack no both ways;
+#  - enemy Hammer tank et: uiattack no (plain arrow / move, new), invalid (cant-attack cursor, =1);
+#  - normal enemy-only unit cs (Conscript): uiattack no on friendly gt_full, yes on enemy et both ways;
+#  - UI right-click "uiclick ifv gt_hurt" repairs gt_hurt under new, refused under =1;
+#  - UI right-click "uiclick ifv et" moves ifv toward et under new, refused under =1.
+# Logic frames (timebase 15); messages: on (player orders). Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn ifv me AlliedAntiAirVehicleTech1 near start -400 -150 facing 0
+0: spawn eng me AlliedEngineer near ifv -50 0 facing 0
+0: spawn gt_full me AlliedAntiVehicleVehicleTech1 near ifv 120 -60 facing 180
+0: spawn gt_hurt me AlliedAntiVehicleVehicleTech1 near ifv 120 60 facing 180
+0: spawn pk me AlliedAntiInfantryInfantry near ifv 120 140 facing 180
+0: spawn pp me AlliedPowerPlant near start -550 -350 facing 0
+0: spawn cs me SovietAntiInfantryInfantry near ifv 0 -200 facing 0
+0: spawn et enemy SovietAntiVehicleVehicleTech1 near ifv 150 -200 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+4: et stop
+5: eng enter ifv
+40: expect ifv passengers = 1
+40: gt_hurt health 40
+42: expect gt_hurt health < 250
+45: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv uiattack gt_hurt yes
+45: ifr4old GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv uiattack gt_hurt no
+45: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv uiattack gt_full yes
+45: ifr4old GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv uiattack gt_full no
+45: expect ifv uiattack pk no
+45: expect ifv uiattack pp no
+45: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv uiattack et no
+45: ifr4old GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv uiattack et invalid
+45: expect cs uiattack gt_full no
+45: expect cs uiattack et yes
+50: uiclick ifv gt_hurt
+140: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect gt_hurt health > 300
+140: ifr4old GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect gt_hurt health < 250
+145: ifv stop
+150: uiclick ifv et
+195: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv near et < 120
+195: ifr4old GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv near et > 150
+200: quit

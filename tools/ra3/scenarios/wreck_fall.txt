@@ -1,0 +1,42 @@
+# wreck_fall (rules 4, E270 12-16, the fifth cycle's no. 6 WRECK_FALL / WRECK_REDRAW; diag/e270/dl/s_e270.py; R52-23 = R52B-19 / -20,
+# r52_result_B 7: 777400 -> 7BB7D0 and MoveToGround's step (the bombs' BOMB_FALL formula), E1 + the data E2 (SovietBomberAircraft_Dying:
+# Acceleration 0.1, TerminalVelocity 2.5, ForwardVelocityDamping 5 %, MinDetonationHeight 12); the frames NOT yet seen in a recording:
+# R-E258-2 is to check them): a Kirov killed in the air (kirov_wreck's setting) leaves its _Dying wreck where it was; the wreck falls:
+# each update the height's test first, then its fall speed up 0.1 to 2.5; by the rule from H above the ground: 25 steps for the
+# first 32.5, then 2.5 a step till H <= 12 (from 174: about 77 steps), then off at the next update as WRECK_DETONATE's (the _Collapse,
+# SovietBomberAircraftDeathWeapon 500 r 50 on what is under it). Three conscripts of ours: c1 under the Kirov, c2 40 north, c3 80 east.
+#  new: the wreck lower each report, gone about 80 frames after the kill (PLACEHOLDER frames: the calibration's), one Collapse, c1
+#       and c2 dead, c3 alive; the going-off draws 3 (the pick + two turn signs: WRECK_REDRAW; GGC_RANDOM_LOG's count, the calibration)
+#  =1 (GGC_RA3_WRECK_FALL_OLD, the HEAD's): it stays in the air, its slow death takes it at about 310 (kirov_wreck), no Collapse,
+#       all three alive.
+# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "handed its maker's speed", "falls <v> to <x y z>" each frame (z down by
+# 0.1, 0.2 ... 2.5), "the wreck goes off (WRECK_DETONATE), <= 12 above the ground", "begun again: its two turn signs drawn again".
+# The Kirov stands still when killed (its sideways speed = its facing x its locomotor's speed all the same: the log's line; c1's
+# place allows for the drift: PLACEHOLDER, the calibration moves c1 / c2 under where it lands).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (kirov_wreck's flat grass); without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: spawn kv enemy SovietBomberAircraft near start -420 0 facing 0
+0: spawn c1 me SovietAntiInfantryInfantry near start -381 0 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near start -381 35 facing 0
+0: spawn c3 me SovietAntiInfantryInfantry near start -290 0 facing 0
+0: everyone stance HOLD_FIRE
+5: all stop
+150: expect kv airborne
+160: kv kill
+162: expect objects SovietBomberAircraft_Dying = 1
+162: find wk SovietBomberAircraft_Dying near start -420 0
+162: expect wk height > 100
+every 5: within 160 260 report wk c1 c2 c3
+# PLACEHOLDER frames below (the calibration's: the kill + 2 + about 77 + 1)
+205: ifr4new GGC_RA3_WRECK_FALL_OLD expect wk height < 100
+205: ifr4old GGC_RA3_WRECK_FALL_OLD expect wk height > 100
+235: ifr4new GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 1
+250: ifr4new GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 0
+250: ifr4new GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Collapse = 1
+250: ifr4old GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 1
+250: ifr4old GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Collapse = 0
+260: ifr4new GGC_RA3_WRECK_FALL_OLD expect c1 dead
+260: ifr4old GGC_RA3_WRECK_FALL_OLD expect c1 alive
+260: expect c3 alive
+265: quit

@@ -1,0 +1,29 @@
+# precision_flat (E270 12-16, the fifth cycle's no. 6; diag/e265d0/D0_result.md 2, R52-19: the Precision Strike's chain is whole; in
+# curve_hand_reach / pp_curve the bomb "ran into the ground" 60 short and 70 up, on the high ground west of start + (600, -400), and
+# its 50 blast reached nothing; on flat ground (D0's precflat, the HEAD's program, E3 ours): "goes off at 2040.0 1980.0 210.0", the
+# tank on the point takes 575.0 and dies, one beside it 510.8). No code of this package: a scenario on flat ground with the damage
+# lines the two library scenarios could not have. Whether the original's Bezier bomb runs into the terrain on its way is an IDA
+# question (E0), not answered here.
+# The setting curve_hand_reach's with the point at start + (520, 0); c1 on the point, c2 beside it (D0's two tanks; c2's place and
+# the 510.8 are the calibration's to confirm: PLACEHOLDER lines marked).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+8: expect spellbook canuse RA3_SpecialPowerPrecisionStrike
+10: spawn c1 enemy SovietAntiVehicleVehicleTech1 near start 520 0 facing 0
+10: spawn c2 enemy SovietAntiVehicleVehicleTech1 near start 520 30 facing 0
+10: everyone stance HOLD_FIRE
+20: spellbook ability RA3_SpecialPowerPrecisionStrike near start 520 0 facing 0
+every 1: within 55 80 report c1 c2
+40: expect objects AlliedSupersonicBomber = 1
+59: expect c1 alive
+# (the bomb out at logic 62, off at about 67: D0's frames)
+100: expect c1 dead
+100: expect c2 health < 600
+120: quit

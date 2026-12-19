@@ -302,6 +302,7 @@ static_assert(ARRAY_SIZE(CommandButtonMappedBorderTypeNames) == COMMAND_BUTTON_B
 //-------------------------------------------------------------------------------------------------
 class CommandButton : public Overridable
 {
+	friend class SageBinaryBinder;
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CommandButton, "CommandButton" );
 
@@ -420,6 +421,7 @@ enum { MAX_BUILD_QUEUE_BUTTONS = 9 };// physical button count for the build queu
 enum { MAX_SPECIAL_POWER_SHORTCUTS = 11};
 class CommandSet : public Overridable
 {
+	friend class SageBinaryBinder;
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CommandSet, "CommandSet" )
 
@@ -650,6 +652,7 @@ enum ControlBarStages CPP_11(: Int)
 //-------------------------------------------------------------------------------------------------
 class ControlBar : public SubsystemInterface
 {
+	friend class SageBinaryBinder;
 
 public:
 

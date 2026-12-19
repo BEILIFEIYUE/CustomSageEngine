@@ -29,6 +29,7 @@
 #include "Common/INI.h"
 #include "Common/DrawModule.h"
 #include "Common/GlobalData.h"
+#include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -439,6 +440,10 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 			const Relationship r = source->getRelationship(victim);
 			if (r == ENEMIES && !(affects & WEAPON_AFFECTS_ENEMIES))
 				return TRUE;
+			// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16, 713950 -> 6F9410, E2) an ally (other than self, handled
+			// above) needs ALLIES in RadiusDamageAffects, so normal enemy-only weapons never get an attack cursor on friendlies
+			if (source != victim && r == ALLIES && !(affects & WEAPON_AFFECTS_ALLIES) && WeaponSet::ra3FriendWeaponTargetOn())
+				return TRUE;
 			if (r == ALLIES && (affects & WEAPON_DOESNT_AFFECT_SIMILAR) && source->getTemplate()->isEquivalentTo(victim->getTemplate()))
 				return TRUE;
 			if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isAirborneTarget())
@@ -479,6 +484,29 @@ Bool WeaponTemplate::ra3NuggetsAllow(const Object *victim, const Object *source,
 
 // (R11.2 (8)) the projectile going off
 const RA3ProjectileEnd *RA3ProjectileEnd::s_current = nullptr;
+const WeaponTemplate *RA3DamageWeaponScope::s_current = nullptr;
+
+// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header
+Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
+{
+	if (victim == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PART_VICTIM_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	return victim->isKindOf(KINDOF_BRIDGE) || victim->isKindOf(KINDOF_BRIDGE_SEGMENT) || victim->isKindOf(KINDOF_BRIDGE_ENDCAP)
+		|| victim->isKindOf(KINDOF_BRIDGE_GATEHOUSE);
+}
+
+// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE): see the header
+ObjectID RA3StraightShot::s_target = INVALID_ID;
+Bool RA3StraightShot::gateOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_TARGET_GATE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
 
 namespace
 {
@@ -1430,6 +1458,7 @@ public:
 		else if (hit.pos)
 			hitAt = *hit.pos;
 		RA3BuildingDestruction::HitScope hitScope(&damageInfo, hitAt);
+		RA3DamageWeaponScope weaponScope(hit.weapon);
 		victim->attemptDamage(&damageInfo);
 		// OpenCNC (rules 4, E132 12-01, NBM-5; GGC_RA3_INFORM_TARGET_OLD) TrackIncomingWeaponFireBehavior's hit (74D930: that shooter's
 		// incoming record off) and TrackDamage's (768FF0: the damage kept; STAND-IN: a damage nugget's only, "instant" = not a
@@ -1755,6 +1784,14 @@ static Bool ra3ShockArcAxisOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_ARC_AXIS_OLD");
 	return ra3ShockArcOn() && !(old != nullptr && old[0] == '1');
 }
+/// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 under SHOCK_ARC_AXIS: R52-24 = R52B-22, 7BEF50's axis = the record's +8 less the
+/// +4 object's place, the kamikaze's +8 its own place on a unit as at a place, E2; R51TE-9's 10 / 10, E3) SHOCK_ARC_AXIS's new way,
+/// GGC_RA3_SHOCK_ARC_SELF_OLD=1: a flyer's arc on a unit with its vertex at the unit, its axis from the flyer to it, as before
+static Bool ra3ShockArcSelfOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_ARC_SELF_OLD");
+	return ra3ShockArcAxisOn() && !(old != nullptr && old[0] == '1');
+}
 /// (E258) GGC_RA3_SHOCK_CENTRE_LOG=1: SHOCK_QUERY's shooter circle too (prints only, an existing name)
 static Bool ra3ShockCentreLog()
 {
@@ -1827,9 +1864,9 @@ static const Int RA3_RESIST_KNOCKBACK = 10;
 /// only while +0x471 bit 0 (counted dead) is not set, then calls 778D00 when it still is not set or the record's push (+0x58) is above 0
 /// (78E3A1-78E3D6, BE8B30 = 0.0), E2; 778D00 asks the push, +0x5C and the physics, the heavy branch (7175A0) and RESIST_KNOCKBACK, no
 /// container, air nor dead gate, E1) under DELAY_RECORD, GGC_RA3_DELAY_THROWGATE_OLD not 1: a recorded throw at its frame throws one dead
-/// (the record's own damage too) as any other (ShockEffect::ra3ThrowRecorded); without physics none, as before. STAND-IN: one inside a
-/// container still not (778D00 asks no container, E1; but what its 771420 does with a rider is E0, and ours refuses to launch one:
-/// PhysicsBehavior::ra3LaunchWithVelocity)
+/// (the record's own damage too) as any other (ShockEffect::ra3ThrowRecorded); without physics none, as before. (E274 12-18, R52-45 =
+/// R52A-40, 771430-7714A0, E2: 771420 does not throw riders of a non-HORDE outermost container either -- promoted final, Red Alert 3 has no
+/// HORDE)
 static Bool ra3DelayThrowGateOn()
 {
 	if (!WeaponEffect::ra3DelayRecordOn())
@@ -1903,6 +1940,14 @@ public:
 		const Real arc = m_arc * PI / 180.0f;
 		if (at == nullptr || arc >= 0.99f * 2.0f * PI)
 			return TRUE;
+		// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6 SHOCK_ARC_SELF: R52-24 = R52B-22, E2 + E3) the source a ProjectileSelf
+		// flyer going off (the Final Squadron's plane): the vertex is the flyer's own place, on a unit as at a place, so the axis is
+		// its nose (below: the two the same -> ra3SourceXAxis). (R52B-21: 7B08D0 writes the nose from the step before, P(k-1) - P(k-2);
+		// ours the last step's, a frame's bend apart, nothing on the straight dive: E258-D6's "the setter E0" closed, STAND-IN for
+		// that one frame.) STAND-IN: the victims are still asked about where it hit (the record's +8 as the query's centre not
+		// changed here). GGC_RA3_SHOCK_ARC_SELF_OLD=1: the vertex where it hit, as before
+		if (source != nullptr && RA3SelfProjectileUpdate::isDetonating() && RA3SelfProjectileUpdate::of(source) != nullptr && ra3ShockArcSelfOn())
+			at = source->getPosition();
 		const Real vx = victim->getPosition()->x - at->x, vy = victim->getPosition()->y - at->y, vz = victim->getPosition()->z - at->z;
 		const Real v2 = vx * vx + vy * vy + vz * vz;
 		if (v2 <= 1e-4f)
@@ -2255,6 +2300,8 @@ public:
 			// (R5.7) it lies there until it gets up for StandTime (STUNNED, then STUNNED_STANDING_UP)
 			victim->setRA3StandUpFrame(until > m_standTime ? until - m_standTime : until);
 			victim->setRA3KnockdownUntil(until);
+			if (AIUpdateInterface *ai = victim->getAI())
+				ai->ra3KnockWake();	// (E274 12-18, KNOCK_AI_WAKE: R52A-14 = R52-06, 778D00 -> 6EF560, E2)
 			if (getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1')	// (E226 12-11: prints only)
 				fprintf(stderr, "[ra3knock] frame %u %s %u: knocked down: in the air %u, standing up from %u, up at %u%s\n",
 					TheGameLogic->getFrame(), victim->getTemplate()->getName().str(), (unsigned)victim->getID(), flight,
@@ -2891,6 +2938,17 @@ public:
 				inner.victimID = stored->getID();
 				inner.pos = stored->getPosition();
 			}
+			// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -2, r52_result_A 1: 7ABC50 / 7B0420 write
+			// the projectile's victim into the request's +0x1C when it passes 7192F0 (a bridge's part), 75A5D0 then moves the request
+			// to the victim's place and 7BE800 hits it with no distance or shape test, E2; E251-D9: ours blasted where the shell was
+			// with a radius of 1 and reached no part) the stored target a bridge's part of a shot counted direct (m_direct: fired at
+			// it; scattered or missed too, Weapon.cpp): the warhead on it, at its place. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: where the
+			// projectile is, as before
+			else if (stored && end->m_direct && RA3ProjectileEnd::ra3BridgePartDirect(stored))
+			{
+				inner.victimID = stored->getID();
+				inner.pos = stored->getPosition();
+			}
 			else if (end->m_at)
 			{
 				inner.victimID = INVALID_ID;
@@ -3476,6 +3534,7 @@ public:
 				damageInfo.in.m_sourceID = creditID;
 				damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
 				damageInfo.in.m_amount = m_amount * (hit.bonus ? hit.bonus->getField(WeaponBonus::DAMAGE) : 1.0f);
+				RA3DamageWeaponScope weaponScope(hit.weapon);
 				o->attemptDamage(&damageInfo);
 			}
 		});
@@ -4042,6 +4101,425 @@ const WeaponObjectFilter *WeaponEffect::parseFilter(INI *ini)
 	return f;
 }
 
+const WeaponObjectFilter *WeaponEffect::createFilterFromSageString(const char *text)
+{
+	WeaponObjectFilter *f = new WeaponObjectFilter;
+	allFilters().push_back(f);
+	if (text && *text)
+		f->parseString(text);
+	return f;
+}
+
+namespace
+{
+
+void bindDamageTypeFromName(const std::string &name, DamageType &dst)
+{
+	if (name.empty())
+		return;
+	const Int bit = DamageTypeFlags::getSingleBitFromName(name.c_str());
+	if (bit >= 0)
+		dst = (DamageType)bit;
+}
+
+void bindDeathTypeFromName(const std::string &name, DeathType &dst)
+{
+	if (name.empty())
+		return;
+	for (Int i = 0; TheDeathNames[i] != nullptr; ++i)
+	{
+		if (stricmp(name.c_str(), TheDeathNames[i]) == 0)
+		{
+			dst = (DeathType)i;
+			return;
+		}
+	}
+}
+
+Int bindParalyzeTypeFromName(const std::string &name)
+{
+	if (name.empty() || stricmp(name.c_str(), "NONE") == 0)
+		return -1;
+	if (stricmp(name.c_str(), "TEMPORARILY_BUSY") == 0)
+		return ParalyzeEffect::kTypeTemporarilyBusy;
+	Int bit = DisabledMaskType::getSingleBitFromName(name.c_str());
+	if (bit < 0)
+	{
+		AsciiString full;
+		full.format("DISABLED_%s", name.c_str());
+		bit = DisabledMaskType::getSingleBitFromName(full.str());
+	}
+	return bit;
+}
+
+} // namespace
+
+WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectSpec &spec)
+{
+	WeaponEffect *created = nullptr;
+	switch (spec.type)
+	{
+	case Sage::BinaryWeaponEffectSpec::EFF_DAMAGE:
+	case Sage::BinaryWeaponEffectSpec::EFF_LINEDAMAGE:
+	{
+		DamageEffect *e = new DamageEffect;
+		e->m_line = (spec.type == Sage::BinaryWeaponEffectSpec::EFF_LINEDAMAGE) ? TRUE : FALSE;
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		if (e->m_line)
+		{
+			e->m_width = SageBinaryBinder::iniQuantizeNum(spec.width);
+			e->m_dynamic = spec.dynamic ? TRUE : FALSE;
+			if (spec.overShoot != 0.0f)
+				e->m_overShoot = SageBinaryBinder::iniQuantizeNum(spec.overShoot);
+			if (spec.offsetAngleDeg != 0.0f)
+				e->m_offsetAngle = SageBinaryBinder::iniQuantizeNum(spec.offsetAngleDeg);
+			if (spec.leadIn != 0.0f)
+				e->m_leadIn = SageBinaryBinder::iniQuantizeNum(spec.leadIn);
+			if (spec.leadOut != 0.0f)
+				e->m_leadOut = SageBinaryBinder::iniQuantizeNum(spec.leadOut);
+		}
+		else
+		{
+			if (spec.minRadius > 0.0f)
+				e->m_minRadius = SageBinaryBinder::iniQuantizeNum(spec.minRadius);
+			e->m_taperOff = SageBinaryBinder::iniQuantizeNum(spec.taperOff);
+			if (spec.hasArc)
+			{
+				e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+				e->m_arcInverted = spec.arcInverted ? TRUE : FALSE;
+			}
+			if (!spec.secondFilter.empty())
+				e->m_invalidStatus.parseString(spec.secondFilter.c_str());
+		}
+		if (spec.hasTestType)
+			e->m_testType = spec.testType;
+		if (spec.hasMaxHeight)
+			e->m_maxHeight = SageBinaryBinder::iniQuantizeNum(spec.maxHeight);
+		if (spec.hasMaxHeightAboveTerrain)
+			e->m_maxHeightAboveTerrain = SageBinaryBinder::iniQuantizeNum(spec.maxHeightAboveTerrain);
+		bindDamageTypeFromName(spec.damageType, e->m_damageType);
+		bindDeathTypeFromName(spec.deathType, e->m_deathType);
+		if (spec.hasDamageFXType)
+			e->m_damageFXType = spec.damageFXType;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		if (spec.hasMaxHealthPercent)
+			e->m_maxHealthFraction = SageBinaryBinder::percentToReal(spec.maxHealthFraction);
+		if (spec.hasHealShooter)
+			e->m_healShooter = SageBinaryBinder::percentToReal(spec.healShooterFraction);
+		if (spec.ra3LeechCrush)
+		{
+			e->m_ra3HealMaxHealth = SageBinaryBinder::percentToReal(spec.ra3HealMaxHealthFraction);
+			e->m_ra3LeechCrush = TRUE;
+		}
+		if (spec.notifyOnKill)
+			e->m_notifyOnKill = TRUE;
+		if (spec.killShooter)
+			e->m_killShooter = TRUE;
+		if (spec.radiusAffectsBridges)
+			e->m_radiusAffectsBridges = TRUE;
+		if (spec.forceFXPosition)
+			e->m_forceFXToVictim = TRUE;
+		for (const Sage::BinaryWeaponDamageScalarSpec &sc : spec.scalars)
+		{
+			DamageScalar ds;
+			ds.scalar = SageBinaryBinder::percentToReal(sc.scalarFraction);
+			if (sc.hasRaw)
+				ds.ra3Raw = sc.ra3Raw;
+			ds.filter.parseString(sc.filter.c_str());
+			e->m_scalars.push_back(std::move(ds));
+		}
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_WARHEAD:
+	{
+		WarheadEffect *e = new WarheadEffect;
+		e->m_weaponName.set(spec.targetName.c_str());
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SUPPRESSION:
+	{
+		SuppressionEffect *e = new SuppressionEffect;
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		e->m_duration = SageBinaryBinder::iniQuantizeNum(spec.suppressionDurationSec);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SPECIALPOWER:
+	{
+		SpecialPowerEffect *e = new SpecialPowerEffect;
+		e->m_powerName.set(spec.targetName.c_str());
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		e->m_ra3NuggetPower = spec.ra3NuggetPower ? TRUE : FALSE;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_FX:
+	{
+		FXEffect *e = new FXEffect;
+		if (!spec.targetName.empty())
+			e->m_fx = TheFXListStore ? TheFXListStore->findFXList(spec.targetName.c_str()) : nullptr;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_INFORMTARGET:
+	{
+		InformTargetEffect *e = new InformTargetEffect;
+		e->m_minFudge = SageBinaryBinder::iniQuantizeNum(spec.minFudge);
+		e->m_maxFudge = SageBinaryBinder::iniQuantizeNum(spec.maxFudge);
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_LASER:
+	{
+		LaserEffect *e = new LaserEffect;
+		e->m_laserId = spec.beamId;
+		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (spec.overShoot != 0.0f)
+			e->m_overShoot = SageBinaryBinder::iniQuantizeNum(spec.overShoot);
+		e->m_onlyIfInactive = spec.onlyIfInactive ? TRUE : FALSE;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_STREAM:
+	{
+		StreamEffect *e = new StreamEffect;
+		e->m_streamId = spec.beamId;
+		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SLAVESATTACK:
+	{
+		SlavesAttackEffect *e = new SlavesAttackEffect;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_DELAYED:
+	{
+		DelayedEffect *e = new DelayedEffect;
+		e->m_delay = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		e->m_weaponName.set(spec.targetName.c_str());
+		e->m_ra3DelayFrames = spec.ra3Frames1;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_UPGRADED:
+	{
+		UpgradedEffect *e = new UpgradedEffect;
+		for (const std::string &un : spec.upgradeNames)
+			e->m_upgradeNames.push_back(AsciiString(un.c_str()));
+		e->m_weaponName.set(spec.targetName.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_OCL:
+	{
+		OCLEffect *e = new OCLEffect;
+		e->m_oclName.set(spec.targetName.c_str());
+		e->m_atTarget = spec.atTarget ? TRUE : FALSE;
+		e->m_attackVictim = spec.attackVictim ? TRUE : FALSE;
+		e->m_returnToSource = spec.returnToSource ? TRUE : FALSE;
+		e->m_primaryIsVictim = spec.primaryIsVictim ? TRUE : FALSE;
+		e->m_attachToPrimary = spec.attachToPrimary ? TRUE : FALSE;
+		e->m_ownedBySecondary = spec.ownedBySecondary ? TRUE : FALSE;
+		e->m_reflectToSource = spec.reflectToSource ? TRUE : FALSE;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_FIREONOBJECTS:
+	{
+		FireOnObjectsEffect *e = new FireOnObjectsEffect;
+		e->m_weaponName.set(spec.targetName.c_str());
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		if (spec.hasTestType)
+			e->m_ra3TestType = spec.testType;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		e->m_aliveOnly = spec.aliveOnly ? TRUE : FALSE;
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_DOT:
+	{
+		DOTEffect *e = new DOTEffect;
+		e->m_damage = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_interval = SageBinaryBinder::msToFramesDuration(spec.intervalMs);
+		if (spec.ra3Frames1 >= 0)
+			e->m_ra3IntervalFrames = spec.ra3Frames1;
+		if (spec.hasDuration)
+			e->m_duration = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (spec.ra3Frames2 >= 0)
+			e->m_ra3DurationFrames = spec.ra3Frames2;
+		bindDamageTypeFromName(spec.damageType, e->m_damageType);
+		bindDeathTypeFromName(spec.deathType, e->m_deathType);
+		e->m_removeIfHealed = spec.removeIfHealed ? TRUE : FALSE;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_ATTRIBUTEMODIFIER:
+	{
+		AttributeModifierEffect *e = new AttributeModifierEffect;
+		if (!spec.targetName.empty())
+			e->m_modifier.set(spec.targetName.c_str());
+		if (!spec.secondName.empty())
+			e->m_ownerModifier.set(spec.secondName.c_str());
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		if (spec.hasTestType)
+			e->m_ra3TestType = spec.testType;
+		if (spec.hasArc)
+			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SHOCK:
+	{
+		ShockEffect *e = new ShockEffect;
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_taperOff = SageBinaryBinder::iniQuantizeNum(spec.shockTaperOff);
+		if (spec.hasArc)
+		{
+			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+			e->m_arcInverted = spec.arcInverted ? TRUE : FALSE;
+		}
+		e->m_zMult = SageBinaryBinder::iniQuantizeNum(spec.zMult);
+		e->m_skipStunned = spec.skipStunned ? TRUE : FALSE;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		if (!spec.secondFilter.empty())
+			e->m_killFilter.parseString(spec.secondFilter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_PARALYZE:
+	{
+		ParalyzeEffect *e = new ParalyzeEffect;
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		if (spec.hasArc)
+			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+		e->m_duration = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (spec.ra3Frames1 >= 0)
+			e->m_ra3DurationFrames = spec.ra3Frames1;
+		e->m_type = bindParalyzeTypeFromName(spec.paralyzeType);
+		e->m_remove = bindParalyzeTypeFromName(spec.removeParalyzeType);
+		e->m_onlyAffectOwner = spec.onlyAffectOwner ? TRUE : FALSE;
+		if (!spec.targetName.empty())
+			e->m_fx = TheFXListStore ? TheFXListStore->findFXList(spec.targetName.c_str()) : nullptr;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_ATTACH:
+	{
+		AttachEffect *e = new AttachEffect;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		if (spec.radius > 0.0f)
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_SECONDARYDAMAGE:
+	{
+		SecondaryDamageEffect *e = new SecondaryDamageEffect;
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		if (spec.radius > 0.0f)
+		{
+			e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+			e->m_taperOff = SageBinaryBinder::iniQuantizeNum(spec.taperOff);
+		}
+		if (spec.hasArc)
+		{
+			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+			e->m_arcInverted = spec.arcInverted ? TRUE : FALSE;
+		}
+		if (spec.hasTestType)
+			e->m_testType = spec.testType;
+		if (!spec.secondFilter.empty())
+			e->m_invalidStatus.parseString(spec.secondFilter.c_str());
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_DAMAGECONTAINED:
+	{
+		DamageContainedEffect *e = new DamageContainedEffect;
+		e->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_maxUnits = spec.maxUnits;
+		bindDamageTypeFromName(spec.damageType, e->m_damageType);
+		bindDeathTypeFromName(spec.deathType, e->m_deathType);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		if (!spec.secondFilter.empty())
+			e->m_inside.parseString(spec.secondFilter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_LIFTOBJECT:
+	{
+		LiftObjectEffect *e = new LiftObjectEffect;
+		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_GRAPPLINGHOOK:
+	{
+		GrapplingHookEffect *e = new GrapplingHookEffect;
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_ACTIVATESWEEP:
+	{
+		ActivateSweepEffect *e = new ActivateSweepEffect;
+		e->m_circle = spec.circle ? TRUE : FALSE;
+		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	}
+	if (!created)
+		return const_cast<WeaponEffect *>(standard());
+	allEffects().push_back(created);
+	for (const std::string &fu : spec.ra3ForbiddenUpgrades)
+		created->ra3AddForbidden(AsciiString(fu.c_str()));
+	if (spec.ra3ForbiddenLeechHeld)
+		created->ra3SetLeechHeld();
+	if (spec.ra3Switch != 0)
+		created->ra3SetSwitch(spec.ra3Switch, spec.ra3SwitchNew ? TRUE : FALSE);
+	return created;
+}
+
 void WeaponEffect::deleteAll()
 {
 	for (WeaponEffect *e : allEffects())
@@ -4115,6 +4593,41 @@ WeaponNuggetCheck *WeaponNuggetCheck::parse(INI *ini)
 		}
 	DEBUG_ASSERTCRASH(known, ("unknown RA3Nugget kind '%s'", kind));
 	ini->initFromINI(n, nuggetCheckFieldParse());
+	return n;
+}
+
+//-------------------------------------------------------------------------------------------------
+WeaponNuggetCheck *WeaponNuggetCheck::createFromSageBinary(const Sage::BinaryWeaponNuggetCheckSpec &spec)
+{
+	WeaponNuggetCheck *n = new WeaponNuggetCheck;
+	allNuggetChecks().push_back(n);
+	n->m_kind = (Kind)(Int)spec.kind;
+	for (const std::string &un : spec.upgradeNames)
+		n->m_upgradeNames.push_back(AsciiString(un.c_str()));
+	if (!spec.filter.empty())
+		n->m_filter.parseString(spec.filter.c_str());
+	if (n->m_kind == KIND_DAMAGE)
+	{
+		n->m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+		bindDamageTypeFromName(spec.damageType, n->m_damageType);
+		for (const auto &sc : spec.scalars)
+		{
+			std::pair<Real, WeaponObjectFilter> d;
+			d.first = SageBinaryBinder::percentToReal(sc.first);
+			d.second.parseString(sc.second.c_str());
+			n->m_scalars.push_back(std::move(d));
+		}
+	}
+	else if (n->m_kind == KIND_PROJECTILE)
+	{
+		if (!spec.warheadName.empty())
+			n->m_warheadName.set(spec.warheadName.c_str());
+	}
+	else if (n->m_kind == KIND_CONTAINED)
+	{
+		if (!spec.insideFilter.empty())
+			n->m_inside.parseString(spec.insideFilter.c_str());
+	}
 	return n;
 }
 

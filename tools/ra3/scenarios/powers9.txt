@@ -59,10 +59,11 @@ faction: Allies Soviet
 80: expect r1 status MASKED
 90: spawn g1 me AlliedAntiVehicleVehicleTech1 near start 800 300 facing 0
 90: g1 stance HOLD_FIRE
-225: expect r1 nostatus MASKED
+225: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 nostatus MASKED
 230: expect g1 dead
-230: expect r1 alive
-230: expect r1 health < 100
+230: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 alive
+230: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 health < 100
+230: ifr4new GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 dead
 # the vacuum: lifted and dragged
 280: expect objects VacuumBombEffect = 1
 290: expect v3 disabled HELD

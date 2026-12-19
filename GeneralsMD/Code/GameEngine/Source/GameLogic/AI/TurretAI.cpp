@@ -246,6 +246,8 @@ public:
 			// (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
 			if ( obj->ra3KnockHoldsFire() )
 				return STATE_CONTINUE;
+			if ( obj->getCurrentWeapon() && !obj->getCurrentWeapon()->getTemplate()->ra3FiringStatusAllows( obj ) )
+				return STATE_CONTINUE;
 			// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) the view to the target blocked: no
 			// request, no shot this frame (RA3LosShot::blocks). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
 			if ( RA3LosShot::blocks( obj, victim, obj->getCurrentWeapon() ) )
@@ -1432,7 +1434,7 @@ static void ra3BlindFireLog( const Object *obj, const Weapon *weapon, const Obje
 static void ra3BlindFireShot( TurretAI *turret, Object *obj, Weapon *weapon, Object *victim, const Coord3D *pos )
 {
 	weapon->setMaxShotCount( NO_MAX_SHOTS_LIMIT );
-	if ( weapon->getStatus() != READY_TO_FIRE )
+	if ( weapon->getStatus() != READY_TO_FIRE || !weapon->getTemplate()->ra3FiringStatusAllows( obj ) )
 		return;
 	if ( victim == nullptr && pos != nullptr && weapon->rauPointPreFireOn() )
 	{

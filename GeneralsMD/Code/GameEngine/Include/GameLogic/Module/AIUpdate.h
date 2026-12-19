@@ -1181,6 +1181,8 @@ public:
 	StateID getCurrentStateID() const { return getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() ); }
 	/// (S3-0) the current state's own number in its machine (Red Alert 3's numbering in an RA3StateMachine)
 	StateID getMachineStateID() const { return getStateMachine()->getCurrentStateID(); }
+	/// OpenCNC (rules 4, E274 12-18, KNOCK_AI_WAKE: R52A-14 = R52-06, 778D00 -> AI vt+0x2B0 = 6EF560, E2) wake for the next frame
+	void ra3KnockWake();
 /// @ todo -- srj sez: JBA NUKE THIS CODE, IT IS EVIL
 	void friend_addToWaypointGoalPath( const Coord3D *pathPoint ) { getStateMachine()->addToGoalPath(pathPoint); }
 

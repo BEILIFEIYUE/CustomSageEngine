@@ -199,6 +199,7 @@ public:
 	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
 	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
 	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE; }
+	virtual Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const override { return sp != nullptr && getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
 	/// (S3-3, IDA round 11 11.6) a command of the player's or a script's has come (AIUpdateInterface::aiDoCommand): the
