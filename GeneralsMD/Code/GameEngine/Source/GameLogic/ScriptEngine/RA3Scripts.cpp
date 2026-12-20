@@ -64,6 +64,8 @@
 #include "GameClient/Eva.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/LookAtXlat.h"
+#include "Common/LogicSwitch.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Music.h"
@@ -4158,6 +4160,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "LOCK_CAMERA_SCROLL")
 	{
 		st.cameraScrollLocked = actBool(a, 0);
+		if (st.cameraScrollLocked && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		{
+			const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			if (!(uiOld != nullptr && uiOld[0] == '1'))
+				TheLookAtTranslator->stopScrolling();
+		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 

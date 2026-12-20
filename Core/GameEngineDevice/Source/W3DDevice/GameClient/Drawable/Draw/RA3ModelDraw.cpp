@@ -3367,7 +3367,12 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			}
 		}
 	}
-	const int as = bestState(r.states->anims, now);
+	const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+	const bool animFirstOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(animFirstOld != nullptr && animFirstOld[0] == '1');
+	const int as = animFirstOn
+		? firstMatch(r.states->anims, now, r.states->defaultAnim)
+		: bestState(r.states->anims, now);
 	const int logical = r.pendingState >= 0 ? r.pendingState : r.animState;
 	if (as != logical)
 	{
@@ -5722,7 +5727,10 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 				for (int k = 0; k < 3; ++k)
 					color[k] *= color[3];
 			}
-			const bool halfTileUv = RA3PlacementGrid::footprintExitGridOn();
+			const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			const bool fullCellUv = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(uiInputCamOld != nullptr && uiInputCamOld[0] == '1');
+			const bool halfTileUv = RA3PlacementGrid::footprintExitGridOn() && !fullCellUv;
 			const float uBase = halfTileUv && (c.gj & 1) ? 0.5f : 0.0f;
 			const float vBase = halfTileUv && (c.gi & 1) ? 0.5f : 0.0f;
 			const float uvScale = halfTileUv ? 0.5f : 1.0f;
@@ -6296,6 +6304,20 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 						const RA3ModelDraw *md = dynamic_cast<const RA3ModelDraw *>(*dm);
 						if (!md)
 							continue;
+						const char *techLineOld = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
+						const bool fixTechBoneSpace = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+							!(techLineOld != nullptr && techLineOld[0] == '1');
+						if (fixTechBoneSpace)
+						{
+							Matrix3D bm;
+							if (md->namedBone(boneName.str(), bm))
+							{
+								const Vector3 wp = bm.Get_Translation();
+								out.set(wp.X, wp.Y, wp.Z);
+								return;
+							}
+							continue;
+						}
 						const Runtime *rt = static_cast<const Runtime *>(md->m_runtime);
 						if (rt && rt->model && !rt->pivots.empty())
 						{

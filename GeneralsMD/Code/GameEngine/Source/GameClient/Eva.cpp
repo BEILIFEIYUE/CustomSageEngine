@@ -509,6 +509,9 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 {
 	// First pass, remove all the objects that can check after this frame.
 	EvaCheckVecIt it;
+	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+	const Bool ra3EvaFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(evaFixOld != nullptr && evaFixOld[0] == '1');
 	for (it = m_checks.begin(); it != m_checks.end(); /* empty */) {
 		// These are requests that will be available next frame because they've played.
 		if (it->m_timeForNextCheck <= currentFrame + 1 && it->m_alreadyPlayed) {
@@ -517,7 +520,10 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 		}
 
 		// These are requests that never got a chance to play and have since expired.
-		if (it->m_triggeredOnFrame + it->m_evaInfo->m_framesToExpire <= currentFrame && !it->m_alreadyPlayed) {
+		// (IDA 0x00539760: play-before-expire so ExpirationTime=0 events queued on GameLogic frame F survive Eva::update on F+1)
+		const UnsignedInt expireAt = it->m_triggeredOnFrame + it->m_evaInfo->m_framesToExpire;
+		const Bool expired = ra3EvaFix ? (expireAt < currentFrame) : (expireAt <= currentFrame);
+		if (expired && !it->m_alreadyPlayed) {
 			it = m_checks.erase(it);
 			continue;
 		}
@@ -572,6 +578,18 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 				m_evaSpeech.setEventName(storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames[soundToPlay]);
 			}
       break;
+		}
+	}
+	if (ra3EvaFix && m_evaSpeech.getEventName().isEmpty() && _strnicmp(side.str(), "RAU", 3) == 0) {
+		const AsciiString baseSide(side.str() + 3);
+		for (Int i = 0; i < numSides; ++i) {
+			if (baseSide.compareNoCase(storedIt->m_evaInfo->m_evaSideSounds[i].m_side) == 0) {
+				if (!storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.empty()) {
+					Int soundToPlay = GameClientRandomValue(0, storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.size() - 1);
+					m_evaSpeech.setEventName(storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames[soundToPlay]);
+				}
+				break;
+			}
 		}
 	}
 
@@ -691,18 +709,34 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 	// what he can build now: what one of his finished buildings that make things (a factory, a construction yard) has a
 	// command for, its prerequisites there (BuildAssistant::isPossibleToMakeUnit; not counting money or how many of it he
 	// may have)
-	if (!m_ra3AvailableEvaKnown)
+	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+	const Bool ra3EvaFix = Pathfinder::ra3Rules4Game() && !(evaFixOld != nullptr && evaFixOld[0] == '1');
+	std::vector<Object *> producers;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_localPlayer && !o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+		    (o->getProductionUpdateInterface() || RA3ConstructionQueue::of(o)))
+			producers.push_back(o);
+	if (ra3EvaFix)
+	{
+		if (TheControlBar)
+		{
+			for (Object *o : producers)
+				if (!o->getCommandSetString().isEmpty())
+					TheControlBar->findCommandSet(o->getCommandSetString());
+		}
+		m_ra3AvailableEva.clear();
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			if (tt->hasRA3Eva("availableForProduction"))
+				m_ra3AvailableEva.push_back(tt);
+		m_ra3AvailableEvaKnown = TRUE;
+	}
+	else if (!m_ra3AvailableEvaKnown)
 	{
 		m_ra3AvailableEvaKnown = TRUE;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
 			if (tt->hasRA3Eva("availableForProduction"))
 				m_ra3AvailableEva.push_back(tt);
 	}
-	std::vector<Object *> producers;
-	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
-		if (o->getControllingPlayer() == m_localPlayer && !o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
-		    (o->getProductionUpdateInterface() || RA3ConstructionQueue::of(o)))
-			producers.push_back(o);
 	std::set<const ThingTemplate *> now;
 	for (const ThingTemplate *tt : m_ra3AvailableEva)
 		for (Object *o : producers)

@@ -11465,8 +11465,11 @@ Path *Pathfinder::ra3HoldPathToSurfaces( const Object *obj, Path *path, Bool clo
 			return FALSE;
 		return ra3G20GateC( cell, INVALID_ID, 0, mask ) != 0;
 	};
+	const char *navalG20Old = GGC_LOGIC_ENV("GGC_RA3_NAVAL_GRID20_PATH_OLD");
+	const Bool scanAllSegments = TheGlobalData && TheGlobalData->m_ra3Only && ra3Rules4Game() &&
+		!(navalG20Old != nullptr && navalG20Old[0] == '1');
 	const Coord3D *end = path->getLastNode()->getPosition();
-	if ( !refused( end->x, end->y ) )
+	if ( !scanAllSegments && !refused( end->x, end->y ) )
 		return path;
 	PathNode *first = path->getFirstNode();
 	Path *held = newInstance(Path);
@@ -13970,7 +13973,17 @@ Bool Pathfinder::ra3Grid20On( const Object *obj, LocomotorSurfaceTypeMask surfac
 {
 	if (obj == nullptr || m_ra3Cells.empty() || ra3Grid20Old() || (obj->getLayer() != LAYER_GROUND && !(forSearch && m_ra3LayersBuilt)))
 		return FALSE;
-	if ((surfaces & LOCOMOTORSURFACE_GROUND) == 0)
+	const char *navalG20Old = GGC_LOGIC_ENV("GGC_RA3_NAVAL_GRID20_PATH_OLD");
+	const Bool navalG20 = TheGlobalData && TheGlobalData->m_ra3Only && ra3Rules4Game() &&
+		!(navalG20Old != nullptr && navalG20Old[0] == '1');
+	if (navalG20)
+	{
+		if ((surfaces & LOCOMOTORSURFACE_AIR) != 0)
+			return FALSE;
+		if ((surfaces & (LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_WATER)) == 0)
+			return FALSE;
+	}
+	else if ((surfaces & LOCOMOTORSURFACE_GROUND) == 0)
 		return FALSE;
 	return ra3E1R4( obj );
 }

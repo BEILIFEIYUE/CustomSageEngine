@@ -32,6 +32,7 @@
 #define DEFINE_SHADOW_NAMES
 
 #include "Common/RA3Game.h"
+#include "Common/LogicSwitch.h"
 #include "Common/ActionManager.h"
 #include "Common/FramePacer.h"
 #include "Common/GameAudio.h"
@@ -72,6 +73,7 @@
 #include "GameClient/Display.h"
 #include "GameClient/WindowLayout.h"
 #include "GameClient/LookAtXlat.h"
+#include "GameClient/SelectionInfo.h"
 #include "GameClient/SelectionXlat.h"
 #include "GameClient/CommandXlat.h"
 #include "GameClient/Shadow.h"
@@ -548,6 +550,13 @@ Bool InGameUI::ra3TacticalCursorChainOn()
 	return (env && env[0] == '1') ? FALSE : TRUE;
 }
 
+static Bool ra3UiSelCursorOverlayOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	return (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
+}
+
 void InGameUI::refreshRA3WorldCursor()
 {
 	if (!ra3TacticalCursorChainOn() || !TheMouse || !TheGameClient || m_isScrolling || m_isSelecting)
@@ -563,6 +572,7 @@ void InGameUI::refreshRA3WorldCursor()
 		return;
 	}
 
+	const Bool selCurFix = ra3UiSelCursorOverlayOn();
 	const MouseIO *io = TheMouse->getMouseStatus();
 	Coord3D worldPos = {0.0f, 0.0f, 0.0f};
 	if (!TheGlobalData || !TheGlobalData->m_headless)
@@ -570,7 +580,18 @@ void InGameUI::refreshRA3WorldCursor()
 		Drawable *draw = nullptr;
 		if (io && TheTacticalView)
 		{
-			draw = TheTacticalView->pickDrawable(&io->pos, FALSE, PICK_TYPE_SELECTABLE);
+			if (selCurFix)
+			{
+				const Bool forceAtk = isInForceAttackMode();
+				draw = TheTacticalView->pickDrawable(&io->pos, forceAtk, (PickType)getPickTypesForContext(forceAtk));
+				const Object *pickedObj = draw ? draw->getObject() : nullptr;
+				if (!pickedObj || (pickedObj->isEffectivelyDead() && !pickedObj->isKindOf(KINDOF_ALWAYS_SELECTABLE)))
+					draw = nullptr;
+			}
+			else
+			{
+				draw = TheTacticalView->pickDrawable(&io->pos, FALSE, PICK_TYPE_SELECTABLE);
+			}
 			TheTacticalView->screenToTerrain(&io->pos, &worldPos);
 		}
 		if (draw)
@@ -647,6 +668,37 @@ void InGameUI::refreshRA3WorldCursor()
 		break;
 	}
 
+	if (selCurFix && hintType == GameMessage::MSG_DO_MOVETO_HINT &&
+	    !isInAttackMoveToMode() && !isInForceMoveToMode() && !isInRA3ReverseMoveMode())
+	{
+		if (effDraw && CanSelectDrawable(effDraw, FALSE) && effObj && effObj->isLocallyControlled() && !effObj->isKindOf(KINDOF_MINE))
+		{
+			setMouseCursor(Mouse::SELECTING);
+			return;
+		}
+		Bool anyLocal = FALSE, anyMobile = FALSE;
+		if (const DrawableList *selList = getAllSelectedDrawables())
+		{
+			for (const Drawable *d : *selList)
+			{
+				const Object *u = d ? d->getObject() : nullptr;
+				if (!u || !u->isLocallyControlled())
+					continue;
+				anyLocal = TRUE;
+				if (!u->isKindOf(KINDOF_STRUCTURE))
+				{
+					anyMobile = TRUE;
+					break;
+				}
+			}
+		}
+		if (anyLocal && !anyMobile)
+		{
+			setMouseCursor((effDraw && CanSelectDrawable(effDraw, FALSE)) ? Mouse::SELECTING : Mouse::ARROW);
+			return;
+		}
+	}
+
 	if (hintType != GameMessage::MSG_INVALID && RA3TacticalUIData::tacticalCursorsOn())
 	{
 		Mouse::MouseCursor ra3Cur = Mouse::INVALID_MOUSE_CURSOR;
@@ -654,6 +706,26 @@ void InGameUI::refreshRA3WorldCursor()
 		{
 			setMouseCursor(ra3Cur);
 			return;
+		}
+	}
+	if (selCurFix && hintType != GameMessage::MSG_INVALID)
+	{
+		switch (hintType)
+		{
+		case GameMessage::MSG_DO_MOVETO_HINT: setMouseCursor(Mouse::MOVETO); return;
+		case GameMessage::MSG_DO_ATTACKMOVETO_HINT: setMouseCursor(Mouse::ATTACKMOVETO); return;
+		case GameMessage::MSG_ADD_WAYPOINT_HINT: setMouseCursor(Mouse::WAYPOINT); return;
+		case GameMessage::MSG_DO_ATTACK_OBJECT_HINT: setMouseCursor(Mouse::ATTACK_OBJECT); return;
+		case GameMessage::MSG_DO_FORCE_ATTACK_OBJECT_HINT: setMouseCursor(Mouse::FORCE_ATTACK_OBJECT); return;
+		case GameMessage::MSG_DO_FORCE_ATTACK_GROUND_HINT: setMouseCursor(Mouse::FORCE_ATTACK_GROUND); return;
+		case GameMessage::MSG_ENTER_HINT: setMouseCursor(Mouse::ENTER_FRIENDLY); return;
+		case GameMessage::MSG_DOCK_HINT: setMouseCursor(Mouse::DOCK); return;
+		case GameMessage::MSG_GET_REPAIRED_HINT: setMouseCursor(Mouse::GET_REPAIRED); return;
+		case GameMessage::MSG_GET_HEALED_HINT: setMouseCursor(Mouse::GET_HEALED); return;
+		case GameMessage::MSG_DO_REPAIR_HINT: setMouseCursor(Mouse::DO_REPAIR); return;
+		case GameMessage::MSG_RESUME_CONSTRUCTION_HINT: setMouseCursor(Mouse::RESUME_CONSTRUCTION); return;
+		case GameMessage::MSG_CAPTUREBUILDING_HINT: setMouseCursor(Mouse::CAPTUREBUILDING); return;
+		default: break;
 		}
 	}
 	if (effDraw && CanSelectDrawable(effDraw, FALSE))
@@ -3117,12 +3189,29 @@ void InGameUI::createCommandHint( const GameMessage *msg )
 		drawSelectable = false;
 	}
 
-	// Note: These are only non-null if there is exactly one thing selected.
+	// Note: In Generals these were only non-null if there was exactly one thing selected;
+	// in RA3 multi-selection (GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD), pick a representative controllable local unit.
 	const Drawable *srcDraw = nullptr;
 	const Object *srcObj = nullptr;
+	Bool allSelectedAreStructures = TRUE;
 	if (getSelectCount() == 1) {
 		srcDraw = getAllSelectedDrawables()->front();
 		srcObj = (srcDraw ? srcDraw->getObject() : nullptr);
+		allSelectedAreStructures = (srcObj && srcObj->isKindOf(KINDOF_STRUCTURE)) ? TRUE : FALSE;
+	} else if (ra3UiSelCursorOverlayOn() && getSelectCount() > 1 && getAllSelectedDrawables()) {
+		for (const Drawable *d : *getAllSelectedDrawables()) {
+			const Object *u = d ? d->getObject() : nullptr;
+			if (!u)
+				continue;
+			if (u->isLocallyControlled()) {
+				if (!srcObj || (srcObj->isKindOf(KINDOF_STRUCTURE) && !u->isKindOf(KINDOF_STRUCTURE))) {
+					srcDraw = d;
+					srcObj = u;
+				}
+				if (!u->isKindOf(KINDOF_STRUCTURE))
+					allSelectedAreStructures = FALSE;
+			}
+		}
 	}
 
 	switch (m_mouseMode)
@@ -3140,7 +3229,7 @@ void InGameUI::createCommandHint( const GameMessage *msg )
 					const Bool inGroundOrderMode = ra3TacticalCursorChainOn() &&
 						(isInAttackMoveToMode() || isInForceMoveToMode() || isInRA3ReverseMoveMode());
 					const Bool skipForLocalSelect =
-						(t == GameMessage::MSG_DO_MOVETO_HINT && !inGroundOrderMode && !drawSelectable && srcObj && srcObj->isLocallyControlled() && srcObj->isKindOf(KINDOF_STRUCTURE)) ||
+						(t == GameMessage::MSG_DO_MOVETO_HINT && !inGroundOrderMode && !drawSelectable && srcObj && srcObj->isLocallyControlled() && allSelectedAreStructures) ||
 						(t == GameMessage::MSG_DO_MOVETO_HINT && !inGroundOrderMode && drawSelectable && obj->isLocallyControlled() && !obj->isKindOf(KINDOF_MINE)) ||
 						(t == GameMessage::MSG_DO_MOVETO_HINT && TheRadar->isRadarWindow(window) && !rts::localPlayerHasRadar()) ||
 						(t == GameMessage::MSG_DO_ATTACKMOVETO_HINT && !inGroundOrderMode && drawSelectable && obj->isLocallyControlled());
@@ -3955,7 +4044,15 @@ Bool InGameUI::isAllSelectedKindOf( KindOfType kindOf ) const
 void InGameUI::setInputEnabled( Bool enable )
 {
 	if(!enable)
+	{
 		setSelecting( FALSE );
+		if (TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		{
+			const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			if (!(uiOld != nullptr && uiOld[0] == '1'))
+				TheLookAtTranslator->stopScrolling();
+		}
+	}
 
 	Bool wasEnabled = m_inputEnabled;
 

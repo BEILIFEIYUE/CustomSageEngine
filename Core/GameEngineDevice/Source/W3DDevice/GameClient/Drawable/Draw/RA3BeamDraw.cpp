@@ -848,15 +848,29 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], con
 			frameScale[k] = 1.0f / (float)nf;
 			frameBase[k] = (float)curFrame * frameScale[k];
 		}
+	const char *laserUvOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+	const bool retailLaserV = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(laserUvOld != nullptr && laserUvOld[0] == '1');
 	LaserVertex v[4];
 	for (int c = 0; c < 4; ++c)
 	{
 		memcpy(v[c].position, corners[c], sizeof(v[c].position));
-		const float across = c == 0 || c == 3 ? 0.0f : 1.0f, along = alongSign * (c < 2 ? 0.0f : length / 100.0f);
+		const float across = c == 0 || c == 3 ? 0.0f : 1.0f;
 		v[c].uv0[0] = frameBase[0] + (across * look.uTile[0] + look.uScroll[0] * age) * frameScale[0];
-		v[c].uv0[1] = along * look.vTile[0] + look.vScroll[0] * age;
 		v[c].uv1[0] = frameBase[1] + (across * look.uTile[1] + look.uScroll[1] * age) * frameScale[1];
-		v[c].uv1[1] = along * look.vTile[1] + look.vScroll[1] * age;
+		if (retailLaserV)
+		{
+			// IDA 0x005CC400 (W3DLaserManager::fillVertexBuffer): V spans [vTile + vScroll*age -> vScroll*age]
+			// independent of beam world length so pulse/core overlays never sample random spots on short/medium shots.
+			v[c].uv0[1] = (c < 2 ? look.vTile[0] : 0.0f) + look.vScroll[0] * age;
+			v[c].uv1[1] = (c < 2 ? look.vTile[1] : 0.0f) + look.vScroll[1] * age;
+		}
+		else
+		{
+			const float along = alongSign * (c < 2 ? 0.0f : length / 100.0f);
+			v[c].uv0[1] = along * look.vTile[0] + look.vScroll[0] * age;
+			v[c].uv1[1] = along * look.vTile[1] + look.vScroll[1] * age;
+		}
 		v[c].opacity = opacity;
 	}
 	static const uint16_t QUAD[6] = {0, 1, 2, 0, 2, 3};
@@ -1478,7 +1492,10 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			// RAU 1.0 E2: W3DLaserDraw::updateLaser (0x00889B10 -> 0x006FA8B0) checks ObjectStatusValidation every
 			// frame; when RequiredStatus (e.g. IS_FIRING_WEAPON) clears, it destroys start/end particle systems and
 			// hides the beam immediately so an active sweep never drags along when the unit walks/jumps away.
-			if (rauStrict && !allowed)
+			const char *laserUvOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+			const bool ra3LaserGate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(laserUvOld != nullptr && laserUvOld[0] == '1');
+			if ((rauStrict || ra3LaserGate) && !allowed)
 			{
 				stopBeamSystems(b);
 				b.systemsMade = false;

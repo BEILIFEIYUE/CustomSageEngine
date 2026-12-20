@@ -36,20 +36,24 @@
 260: report ak tg
 260: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -9
 260: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -9
-260: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -8.9272
+260: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4old GGC_RA3_NAVAL_GRID20_PATH_OLD expect ak height = -8.9272
+260: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_NAVAL_GRID20_PATH_OLD expect ak height = -9
 260: expect ak status SURFACED
 260: expect ak nostatus SUBMERGED
 280: ak stop
 281: report ak
 281: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -9
 281: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -9
-281: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -8.9272
+281: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4old GGC_RA3_NAVAL_GRID20_PATH_OLD expect ak height = -8.9272
+281: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_NAVAL_GRID20_PATH_OLD expect ak height = -9
 400: report ak tg
 400: measure ak report
 400: expect ak shots > 0
 400: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
 400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
-400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -27.1301
+400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4old GGC_RA3_NAVAL_GRID20_PATH_OLD expect ak height = -27.1301
+400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_NAVAL_GRID20_PATH_OLD expect ak height > -22.1
+400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_NAVAL_GRID20_PATH_OLD expect ak height < -21.9
 400: expect ak status SUBMERGED
 # (R11.2 (6)) the Desolator's radiation field (its weapon: what is on land, on the water, buildings) hurts the Stingray
 # on the water, not the submerged Akula

@@ -914,6 +914,38 @@ Bool attackAntiMaskOld()
 /// Ours: the weapon's masks (R11.2 (3) / (4): RequiredAntiMask = getAntiMask, ForbiddenAntiMask = getForbiddenAntiMask,
 /// 711780 = the weapon set's getVictimAntiMask) through WeaponSet::antiMaskTakes, as the weapon set's choice (79B8D0)
 /// has them. Mask_gate7 (+301) not ours. GGC_RA3_ATTACK_ANTIMASK_OLD=1: always
+Bool weaponPointAntiTakes( const Weapon *weapon, const Coord3D *at )
+{
+	if ( weapon == nullptr || at == nullptr || attackAntiMaskOld() )
+		return true;
+	const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() ||
+	     (waterAntiOld != nullptr && waterAntiOld[0] == '1') )
+		return true;
+	if ( (weapon->getAntiMask() & WEAPON_ANTI_RA3_SURFACE) == 0 )
+		return true;
+	const Bool onWater = TheTerrainLogic && TheTerrainLogic->isUnderwater( at->x, at->y );
+	const WeaponAntiMaskType ptMask = onWater ? WEAPON_ANTI_WATER : (WeaponAntiMaskType)(WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND);
+	return (weapon->getAntiMask() & ptMask) != 0 && (weapon->getForbiddenAntiMask() & ptMask) == 0;
+}
+
+Bool anySlotTakesPoint( const Object *obj, const Coord3D *at )
+{
+	if ( obj == nullptr || at == nullptr )
+		return true;
+	Bool hasAnyWeapon = FALSE;
+	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	{
+		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		if ( w == nullptr )
+			continue;
+		hasAnyWeapon = TRUE;
+		if ( weaponPointAntiTakes( w, at ) )
+			return true;
+	}
+	return !hasAnyWeapon;
+}
+
 Bool weaponAntiTakes( const Weapon *weapon, const Object *target )
 {
 	if ( weapon == nullptr || target == nullptr || attackAntiMaskOld() )
@@ -2345,7 +2377,8 @@ Bool attackPositionOutOfRange( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const Weapon *weapon = obj->getCurrentWeapon();
-	return !( weapon != nullptr && pointInRange( weapon, obj, obj->getPosition(), state->getMachineGoalPosition() ) );
+	const Coord3D *goalPos = state->getMachineGoalPosition();
+	return !( weapon != nullptr && weaponPointAntiTakes( weapon, goalPos ) && pointInRange( weapon, obj, obj->getPosition(), goalPos ) );
 }
 
 /// 7F22B0 (8233C0's 92 -> 9999; IDA round 22 A 22.1.1 / change 9, f3e22.c E1 for its structure, E0 for what the
@@ -2358,6 +2391,13 @@ Bool attackPositionOutOfRange( State *state, Int arg )
 /// the owner not able to attack at all (Object::isAbleToAttack, F3-1)
 Bool attackPositionNotAllowed( State *state, Int arg )
 {
+	const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	     !(waterAntiOld != nullptr && waterAntiOld[0] == '1') )
+	{
+		if ( !anySlotTakesPoint( state->getMachineOwner(), state->getMachineGoalPosition() ) )
+			return true;
+	}
 	if ( !attackRegionOld() )
 		return false;
 	return !state->getMachineOwner()->isAbleToAttack();
@@ -3030,6 +3070,8 @@ Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
 	// (f3d, IDA round 23 B 23.3.3) 804620 -> 7421B0 -> 725950's object branch from the cell's place
 	if ( s.target )
 		return objectInRange( s.weapon, s.obj, &from, s.target );
+	if ( !weaponPointAntiTakes( s.weapon, &s.at ) )
+		return false;
 	return pointInRange( s.weapon, s.obj, &from, &s.at );
 }
 

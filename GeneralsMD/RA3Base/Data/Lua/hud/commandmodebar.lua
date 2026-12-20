@@ -129,16 +129,45 @@ local function cursorAt(x, y)
   end
 end
 
+local function rmbScrollAllowed()
+  return game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+end
+
+local function rmbDragExceeded(rd, x, y)
+  if not rd then
+    return false
+  end
+  local tol = (game and game.dragTolerance and game.dragTolerance()) or 25
+  local dx, dy = x - rd.x, y - rd.y
+  return dx * dx + dy * dy > tol * tol
+end
+
 local function input(event, x, y)
   if not s or not s.mode then
     return false
   end
   if event == "move" then
+    if s.rightDown and rmbDragExceeded(s.rightDown, x, y) then
+      s.rightDown.dragged = true
+    end
     cursorAt(x, y)
     return false
-  elseif event == "press" or event == "rightPress" then
+  elseif event == "press" then
+    return true
+  elseif event == "rightPress" then
+    if rmbScrollAllowed() then
+      s.rightDown = { x = x, y = y, dragged = false }
+      return false
+    end
     return true
   elseif event == "rightRelease" then
+    if rmbScrollAllowed() then
+      local rd = s.rightDown
+      s.rightDown = nil
+      if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+        return false
+      end
+    end
     commandmodebar.setMode(nil)
     return true
   elseif event == "release" then

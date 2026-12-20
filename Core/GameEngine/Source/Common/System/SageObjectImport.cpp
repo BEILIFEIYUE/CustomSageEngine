@@ -2012,12 +2012,14 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 					ox = n.floatAt(off);
 					oy = n.floatAt(off + 4);
 				}
-				projectileOffsets |= ox != 0.0f || oy != 0.0f;
+				const int barrelOv = n.has("SpecificBarrelOverride") ? n.getInt("SpecificBarrelOverride", -1) : -1;
+				projectileOffsets |= ox != 0.0f || oy != 0.0f || barrelOv >= 0;
 				++projectileCount;
 				BinaryWeaponItem::ProjectileEntry pe;
 				pe.name = pName;
 				pe.x = ox;
 				pe.y = oy;
+				pe.barrelOverride = barrelOv;
 				allProjectiles.push_back(std::move(pe));
 				if (r4VetProj)
 					for (const TokenObject &vp : n.list("VeterancyProjectiles"))
@@ -3320,9 +3322,11 @@ std::string Importer::weapon(const Asset &w, int depth)
 					ox = n.floatAt(off);
 					oy = n.floatAt(off + 4);
 				}
-				projectileOffsets |= ox != 0.0f || oy != 0.0f;
+				const int barrelOv = n.has("SpecificBarrelOverride") ? n.getInt("SpecificBarrelOverride", -1) : -1;
+				projectileOffsets |= ox != 0.0f || oy != 0.0f || barrelOv >= 0;
 				++projectileCount;
-				ra3Projectiles += "  RA3Projectile = " + name + " " + num(ox) + " " + num(oy) + "\n";
+				ra3Projectiles += "  RA3Projectile = " + name + " " + num(ox) + " " + num(oy) +
+					(barrelOv >= 0 ? (" " + std::to_string(barrelOv)) : std::string()) + "\n";
 				// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE; NUG-4 / R44C-21, 6F9C50 E1 + E2) its VeterancyProjectiles: "RA3VetProjectile =
 				// <its index among the weapon's projectiles> <VeterancyLevel: the game's enum, 0 REGULAR .. 3 HEROIC> <object>" each (the first
 				// whose level is the shooter's is fired: WeaponTemplate::ra3VetProjectile); the objects imported last (RA3Game::prepareMap: the

@@ -79,6 +79,13 @@ Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
 		// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
 		// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
 		// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
+		const char *kirovZOld = GGC_LOGIC_ENV("GGC_RA3_KIROV_KINEMATIC_Z_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(kirovZOld != nullptr && kirovZOld[0] == '1') &&
+		    loco && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0 &&
+		    (loco->getLegalSurfaces() & LOCOMOTORSURFACE_WATER) == 0 &&
+		    TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
+			groundZ = seaZ;
 		const Bool padOld = GGC_LOGIC_ENV("GGC_RA3_PAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_OLD")[0] == '1';
 		if (!padOld && ai && obj->isKindOf(KINDOF_AIRCRAFT) && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
 			if (Object *producer = TheGameLogic->findObjectByID(obj->getProducerID()))

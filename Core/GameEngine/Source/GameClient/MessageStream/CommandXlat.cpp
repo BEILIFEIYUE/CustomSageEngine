@@ -72,6 +72,8 @@
 #include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/SelectionXlat.h"
+#include "GameClient/RA3UI.h"
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/AIPathfind.h"
@@ -4540,6 +4542,13 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 			m_rightMouseUpAnchor = msg->getArgument( 0 )->pixel;
 			m_rightMouseUpTimeMs = (UnsignedInt) msg->getArgument( 2 )->integer;
 
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
+
 			//Kris: July 7, 2003. Added this code to deselect build placement mode when right clicked. This fixes
 			//a bug where you couldn't cancel the sneak attack mode via right click. This only happened when you
 			//didn't have anything selected which is possible via the shortcut bar. Normally, it would get deselected
@@ -4557,6 +4566,12 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		//-----------------------------------------------------------------------------
 		case GameMessage::MSG_MOUSE_RIGHT_DOUBLE_CLICK:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
 			if( TheGlobalData->m_useAlternateMouse && TheGlobalData->m_doubleClickAttackMove )
 			{
 				// create the message and append arguments for a guard location
@@ -4578,6 +4593,12 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		}
 		case GameMessage::MSG_MOUSE_RIGHT_CLICK:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
 			// OpenCNC (R10.1): GGC_CLICK_LOG=1: each right click as the orders see it
 			static const Bool s_clickLog = getenv("GGC_CLICK_LOG") != nullptr;
 			if (s_clickLog)

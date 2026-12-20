@@ -866,16 +866,25 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			icons.unitTypeIconScale = v.real("UnitTypeIconScale", 0.6f);
 			// OpenCNC (E260 12-14, HEAL_ICON: R51-35 = 527900, E2) the heal / repair icons: each sequence's images (the ImageSequence's
 			// Image references, in order), the scale, the time (read for any game; drawn under rules 4 only: Drawable.cpp)
-			for (int k = 0; k < 2; ++k)
-				if (const Asset *seq = v.ref(k == 0 ? "HealUnitIconImageSequence" : "RepairVehicleIconImageSequence"))
+			for (int k = 0; k < 3; ++k)
+			{
+				const char *seqField = (k == 0) ? "HealUnitIconImageSequence"
+				                     : (k == 1) ? "RepairVehicleIconImageSequence"
+				                                : "RepairIconImageSequence";
+				std::vector<const Sage::Asset *> &dst = (k == 0) ? icons.healUnit
+				                                      : (k == 1) ? icons.repairVehicle
+				                                                 : icons.repairStructure;
+				if (const Asset *seq = v.ref(seqField))
 				{
 					const Sage::XmlView sv = seq->data ? Sage::XmlView::of(seq, *layout) : Sage::XmlView();
 					if (sv.valid())
 						for (uint32_t off : sv.itemOffsets("Image"))
 							if (const Asset *img = seq->reference(off))
-								(k == 0 ? icons.healUnit : icons.repairVehicle).push_back(img);
+								dst.push_back(img);
 				}
+			}
 			icons.healingIconScale = v.real("HealingIconScale", 1.0f);
+			icons.statusIconScale = v.real("StatusIconScale", 1.0f);
 			icons.healingIconDisplayTime = v.real("HealingIconDisplayTime", 0.0f);
 		}
 	}

@@ -1,0 +1,133 @@
+# playtest19_parity: End-to-end positive & negative matrix verification for Playtest-19 switches (rules 4, map_mp_2_feasel1).
+# Verifies both retail (d) and rollback (*_OLD=1, o) behavior plus negative controls:
+# - GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD (#18, #19, #25, #31, User-2): RMB drag scroll during placement, letterbox state export
+# - GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD (#21, #22a, #22b, #34): Multi-unit Page 0 grouped count buttons, LMB refine & RMB remove
+# - GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD (#29): Soviet BuildTime=0 on-site completion announcement & NewConstructionOptions
+# - GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD (#41, User-1): 45-deg rotated ConYard rectangular tech range, multi-source fallback & helpbox prereqs
+# - GGC_RA3_KIROV_KINEMATIC_Z_OLD (#32): ReallyDamaged Kirov (LiftDamaged=80%) maintains altitude over water instead of sinking
+# - GGC_RA3_WATER_ANTIMASK_SWEEP_OLD (#33): Dolphin cannot attack amphibious unit on dry land, still hits water targets
+# - GGC_RA3_PROJ_BARREL_OVERRIDE_OLD (#35): Akula SuperTorpedos fires twin parallel torpedoes without self-detonating on launch
+# - GGC_RA3_NAVAL_GRID20_PATH_OLD (#37): Pure naval ship uses 20-unit RA3 water grid without beaching
+# - GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD (#38): BaseVehicle (ShockwaveResistance=90) resists ShockWaveAmount=50 while infantry (0) is thrown
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 100000
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: lua tests.game.playtest19
+
+# 1. #41 & User-1 & #29: 45-deg rotated Allied ConYard + corner WarFactory (dx=700, dy=0 -> local 495 <= 600, world 700 > 600) + far WarFactory (dx=920 -> local 650 > 600)
+0: spawn cy_rot me AlliedConstructionYard at 1520 1980 facing -45
+0: spawn wf_corner me AlliedWarFactory at 2220 1980 facing -45
+0: spawn wf_far me AlliedWarFactory at 2440 1980 facing -45
+0: spawn op_backup me AlliedOutpost at 2120 1880 facing -45
+0: spawn cy_sov me SovietConstructionYard at 1120 2320 facing -45
+
+# 2. #32: ReallyDamaged Kirov (<= 10% health) over open water
+0: spawn kirov1 me SovietBomberAircraft at 5050 960 facing 0
+
+# 3. #33: Dolphin in deep water near shore vs enemy amphibious Stingray on dry land (negative control: enemy Stingray in water)
+0: spawn dolphin1 me AlliedAntiNavalScout at 760 1550 facing 0
+0: spawn sting_land enemy SovietAntiNavyShipTech1 at 920 1550 facing 180
+0: spawn sting_water enemy SovietAntiNavyShipTech1 at 620 1550 facing 0
+
+# 4. #35: Akula SuperTorpedos twin parallel barrels vs two targets ahead in open sea
+0: spawn akula1 me SovietAntiNavyShipTech2 at 4600 1350 facing 0
+0: spawn torp_tgt_l enemy AlliedAntiAirShip at 4850 1365 facing 180
+0: spawn torp_tgt_r enemy AlliedAntiAirShip at 4850 1335 facing 180
+
+# 5. #37: Pure naval ship moving toward inland target stops cleanly on water
+0: spawn nav_ship me AlliedAntiAirShip at 4500 850 facing 0
+0: spawn inland_mk me AlliedEngineer at 1250 1500 facing 0
+
+# 6. #38: ShockwaveResistance threshold (50 vs Vehicle 90 and Infantry 0)
+0: spawn pk_veh me AlliedAntiInfantryInfantry at 1520 1600 facing 0
+0: spawn tank_res enemy SovietAntiVehicleVehicleTech1 at 1580 1600 facing 90
+0: spawn pk_inf me AlliedAntiInfantryInfantry at 1520 1450 facing 0
+0: spawn inf_res enemy SovietAntiInfantryInfantry at 1540 1450 facing 0
+
+0: everyone stance HOLD_FIRE
+2: all stop
+3: kirov1 health 8
+3: kirov1 move at 5350 960
+3: akula1 charge RA3_SpecialPower_SuperTorpedos
+4: measure tank_res
+4: measure inf_res
+
+# Trigger #38 shockwave tests
+5: pk_veh attack tank_res
+5: pk_inf attack inf_res
+
+# Trigger #41 tech clearance on 45-deg ConYard
+6: cy_rot upgrade RA3_Upgrade_AlliedTech2
+7: ifr4new GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD expect wf_corner upgraded RA3_Upgrade_AlliedTech2
+7: ifr4old GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD expect wf_corner notupgraded RA3_Upgrade_AlliedTech2
+7: expect wf_far notupgraded RA3_Upgrade_AlliedTech2
+
+# Trigger #41 multi-source fallback: upgrade backup Outpost
+8: op_backup upgrade RA3_Upgrade_AlliedTech2
+
+# Trigger #29 Allied building construction complete
+10: cy_rot build AlliedPowerPlant
+
+# Trigger #33 Dolphin vs dry-land amphibious Stingray
+12: expect sting_land land
+12: expect dolphin1 water
+13: dolphin1 attack sting_land
+
+# Trigger #35 Akula twin SuperTorpedos
+15: akula1 ability RA3_SpecialPower_SuperTorpedos at 5200 1350
+
+# Trigger #37 naval path toward inland point
+16: nav_ship move near inland_mk 0 50
+
+# Check #38 at frame 35 (Vehicle unmoved in d, thrown in o; Infantry thrown in both!)
+35: ifr4new GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect tank_res moved = 0
+35: ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect tank_res moved > 10
+35: expect inf_res moved > 10
+36: pk_veh stop
+36: pk_inf stop
+
+# Check #33 at frame 45: Dolphin did NOT shoot dry-land amphibious Stingray in d mode (shot it in o mode!); then test negative control on water target!
+45: ifr4new GGC_RA3_WATER_ANTIMASK_SWEEP_OLD expect sting_land health = 450
+45: ifr4new GGC_RA3_WATER_ANTIMASK_SWEEP_OLD expect dolphin1 shots = 0
+45: ifr4old GGC_RA3_WATER_ANTIMASK_SWEEP_OLD expect sting_land health < 450
+46: dolphin1 stop
+47: dolphin1 attack sting_water
+
+# Check #35 at frame 60: Both left and right targets in path of twin SuperTorpedos take damage in d mode!
+60: report torp_tgt_l torp_tgt_r
+60: ifr4new GGC_RA3_PROJ_BARREL_OVERRIDE_OLD expect torp_tgt_l health < 600
+60: ifr4new GGC_RA3_PROJ_BARREL_OVERRIDE_OLD expect torp_tgt_r health < 600
+
+# Check #33 negative control at frame 115: Dolphin DOES hit water Stingray in both d and o!
+115: expect sting_water health < 450
+116: dolphin1 stop
+
+# Check #29: AlliedPowerPlant finishes around frame 162, plays BuildingConstructionComplete, and placing it unlocks NewConstructionOptions!
+175: expect eva BuildingConstructionComplete >= 1
+176: cy_rot place al_pp AlliedPowerPlant at 1660 1980 facing -45
+
+# Check #32 at frame 180: ReallyDamaged Kirov maintains flight altitude over water in d mode (sinks in o mode!)
+180: report kirov1
+180: ifr4new GGC_RA3_KIROV_KINEMATIC_Z_OLD expect kirov1 height > 150
+180: ifr4old GGC_RA3_KIROV_KINEMATIC_Z_OLD expect kirov1 height < 140
+
+# Test #41 multi-source fallback when cy_rot is destroyed at frame 185: wf_corner keeps Tech2 from op_backup in d mode!
+185: cy_rot kill
+190: ifr4new GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD expect wf_corner upgraded RA3_Upgrade_AlliedTech2
+190: expect evaasked NewConstructionOptions >= 1
+
+# Test #29 Soviet BuildTime=0 on-site construction complete (after Eva TimeBetweenEvents cooldown):
+# Should NOT queue BuildingConstructionComplete at build click (frame 208) in d mode, and SHOULD play it upon on-site completion (frame 375)!
+205: cy_sov build SovietPowerPlant
+208: ifr4new GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD expect evaasked BuildingConstructionComplete = 1
+208: ifr4old GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD expect evaasked BuildingConstructionComplete = 2
+210: cy_sov place sov_pp SovietPowerPlant at 980 2320 facing -45
+375: expect sov_pp nostatus UNDER_CONSTRUCTION
+375: ifr4new GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD expect evaasked BuildingConstructionComplete >= 2
+375: ifr4new GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD expect eva BuildingConstructionComplete >= 2
+375: expect nav_ship water
+380: quit

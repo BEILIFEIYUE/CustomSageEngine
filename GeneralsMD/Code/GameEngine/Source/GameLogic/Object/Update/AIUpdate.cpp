@@ -1917,8 +1917,17 @@ void AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 		else
 		{
 			/* this can happen for a newly-created object, which might come into being in
-				the middle of an obstacle. for now, we just fake it and choose a ground locomotor. */
-			newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_GROUND);
+				the middle of an obstacle (e.g. a naval yard). Prefer water locomotor when over water. */
+			const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+			const Coord3D *curPos = getObject()->getPosition();
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(animFirstOld != nullptr && animFirstOld[0] == '1') &&
+			    TheTerrainLogic && curPos && TheTerrainLogic->isUnderwater(curPos->x, curPos->y))
+			{
+				newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_WATER);
+			}
+			if (newLoco == nullptr)
+				newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_GROUND);
 		}
 	}
 

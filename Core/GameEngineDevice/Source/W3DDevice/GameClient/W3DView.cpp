@@ -78,6 +78,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"									///< @todo This should be TerrainVisual (client side)
 #include "Common/AudioEventInfo.h"
+#include "Common/LogicSwitch.h"
 
 #include "W3DDevice/Common/W3DConvert.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -616,19 +617,66 @@ void W3DView::calcCameraAreaConstraints()
 		offset = std::min(offset, (mapRegion.hi.x - mapRegion.lo.x) / 2);
 		offset = std::min(offset, (mapRegion.hi.y - mapRegion.lo.y) / 2);
 
-		// OpenCNC: Red Alert 3's camera is higher and sees further around itself than Zero Hour's, and its
-		// maps' borders are narrower: the view is kept on the map, border included (beyond it there is
-		// no terrain, only the edge of the world)
+		// OpenCNC: Red Alert 3's camera constraint (IDA 0x005DF7C0, GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD):
+		// queries TheTerrainLogic->getExtent(&mapRegion), projects screen center (0.5w, 0.5h) and 95% bottom
+		// (0.5w, 0.95h) onto z = m_pos.z, sets uniform margin = hypot(cx - bx, cy - by) (0 if NaN or > 0.25 * hi.x).
+		const char *camOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		const Bool ra3RetailCam = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(camOld != nullptr && camOld[0] == '1');
+		Real retailMargin = 0.0f;
+		if (ra3RetailCam)
+		{
+			const Real groundZ = m_pos.z;
+			ICoord2D sc;
+			sc.x = static_cast<Int>(0.5f * static_cast<Real>(getWidth()) + static_cast<Real>(m_originX));
+			sc.y = static_cast<Int>(0.5f * static_cast<Real>(getHeight()) + static_cast<Real>(m_originY));
+			Vector3 r0, r1;
+			getPickRay(&sc, &r0, &r1);
+			Real cx = 0.0f, cy = 0.0f;
+			if (r0.Z != r1.Z)
+			{
+				cx = ((r1.X - r0.X) / (r1.Z - r0.Z)) * (groundZ - r0.Z) + r0.X;
+				cy = ((r1.Y - r0.Y) / (r1.Z - r0.Z)) * (groundZ - r0.Z) + r0.Y;
+			}
+			sc.y = static_cast<Int>(0.94999999f * static_cast<Real>(getHeight()) + static_cast<Real>(m_originY));
+			getPickRay(&sc, &r0, &r1);
+			Real bx = 0.0f, by = 0.0f;
+			if (r0.Z != r1.Z)
+			{
+				bx = ((r1.X - r0.X) / (r1.Z - r0.Z)) * (groundZ - r0.Z) + r0.X;
+				by = ((r1.Y - r0.Y) / (r1.Z - r0.Z)) * (groundZ - r0.Z) + r0.Y;
+			}
+			const double d = std::sqrt(static_cast<double>(cx - bx) * static_cast<double>(cx - bx) +
+			                           static_cast<double>(cy - by) * static_cast<double>(cy - by));
+			retailMargin = std::isnan(d) ? 0.0f : static_cast<Real>(d);
+			if (retailMargin > mapRegion.hi.x * 0.25f)
+				retailMargin = 0.0f;
+		}
+
 		Region3D ra3Region;
-		const Bool ra3 = TheGlobalData->m_ra3Only && calcCameraAreaOnMap(ra3Region);
+		const Bool ra3 = TheGlobalData->m_ra3Only && !ra3RetailCam && calcCameraAreaOnMap(ra3Region);
 
 		// Revert the 3D camera transform.
 		m_3DCamera->Set_Transform(prevCameraTransform);
 
-		m_cameraAreaConstraints.lo.x = mapRegion.lo.x + offset;
-		m_cameraAreaConstraints.hi.x = mapRegion.hi.x - offset;
-		m_cameraAreaConstraints.lo.y = mapRegion.lo.y + offset;
-		m_cameraAreaConstraints.hi.y = mapRegion.hi.y - offset;
+		if (ra3RetailCam)
+		{
+			m_cameraAreaConstraints.lo.x = mapRegion.lo.x + retailMargin;
+			m_cameraAreaConstraints.hi.x = mapRegion.hi.x - retailMargin;
+			m_cameraAreaConstraints.lo.y = mapRegion.lo.y + retailMargin;
+			m_cameraAreaConstraints.hi.y = mapRegion.hi.y - retailMargin;
+			if (m_cameraAreaConstraints.lo.x > m_cameraAreaConstraints.hi.x)
+				m_cameraAreaConstraints.lo.x = m_cameraAreaConstraints.hi.x = (mapRegion.lo.x + mapRegion.hi.x) * 0.5f;
+			if (m_cameraAreaConstraints.lo.y > m_cameraAreaConstraints.hi.y)
+				m_cameraAreaConstraints.lo.y = m_cameraAreaConstraints.hi.y = (mapRegion.lo.y + mapRegion.hi.y) * 0.5f;
+		}
+		else
+		{
+			m_cameraAreaConstraints.lo.x = mapRegion.lo.x + offset;
+			m_cameraAreaConstraints.hi.x = mapRegion.hi.x - offset;
+			m_cameraAreaConstraints.lo.y = mapRegion.lo.y + offset;
+			m_cameraAreaConstraints.hi.y = mapRegion.hi.y - offset;
+		}
 		if (ra3)
 		{
 			m_cameraAreaConstraints.lo.x = ra3Region.lo.x;

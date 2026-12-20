@@ -624,12 +624,20 @@ function helpbox.objectSpec(name, opts)
   opts = opts or {}
   local spec = { kind = "object", title = t.displayName, type = str(t.typeDescription), description = str(t.description) }
   if opts.build then
-    if t.prereqMet == false and t.prerequisites and #t.prerequisites > 0 then
-      spec.prereqs = {}
+    local checkAllPrereqs = game and game.ruleSwitch and game.ruleSwitch("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD") == true
+    local list, anyUnmet = nil, false
+    if t.prerequisites and #t.prerequisites > 0 and (t.prereqMet == false or checkAllPrereqs) then
+      list = {}
       for _, p in ipairs(t.prerequisites) do
         local met = p.met or (opts.producer and game.hasUpgrade and game.hasUpgrade(opts.producer, p.name) == true) or false
-        spec.prereqs[#spec.prereqs + 1] = { text = p.displayName or str(p.key) or p.name, met = met }
+        if not met then
+          anyUnmet = true
+        end
+        list[#list + 1] = { text = p.displayName or str(p.key) or p.name, met = met }
       end
+    end
+    if list and (t.prereqMet == false or anyUnmet) then
+      spec.prereqs = list
     else
       spec.cost = opts.cost or t.cost or 0
       local p = me()

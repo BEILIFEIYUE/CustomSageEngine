@@ -613,6 +613,10 @@ Int WeaponTemplate::getRA3PreAttackFrames(Real preAttackBonus) const
 	p.m_name = ini->getNextToken();
 	p.m_x = INI::scanReal(ini->getNextToken());
 	p.m_y = INI::scanReal(ini->getNextToken());
+	if (const char *barrelTok = ini->getNextTokenOrNull())
+		p.m_barrelOverride = INI::scanInt(barrelTok);
+	else
+		p.m_barrelOverride = -1;
 	self->m_ra3Projectiles.push_back(p);
 }
 
@@ -769,7 +773,11 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 				m_name.str(), (unsigned)projectile->getID(), src->x, src->y, src->z, at.x, at.y, at.z);
 		if (pui)
 		{
-			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, specificBarrelToUse, this, m_projectileExhausts[v]);
+			const char *barrelOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD");
+			const Bool useBarrelOverride = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(barrelOld != nullptr && barrelOld[0] == '1') && p.m_barrelOverride >= 0;
+			const Int barrelIdx = useBarrelOverride ? p.m_barrelOverride : specificBarrelToUse;
+			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, barrelIdx, this, m_projectileExhausts[v]);
 			// (R11.2 (8)) what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd)
 			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
 		}
@@ -1267,7 +1275,21 @@ Bool WeaponTemplate::shouldProjectileCollideWith(
 			requiredMask |= WEAPON_COLLIDE_STRUCTURES;
 	}
 	if (thingWeCollidedWith->isKindOf(KINDOF_SHRUBBERY))					requiredMask |= WEAPON_COLLIDE_SHRUBBERY;
-	if (thingWeCollidedWith->isKindOf(KINDOF_PROJECTILE))					requiredMask |= WEAPON_COLLIDE_PROJECTILE;
+	if (thingWeCollidedWith->isKindOf(KINDOF_PROJECTILE))
+	{
+		const char *barrelOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(barrelOld != nullptr && barrelOld[0] == '1'))
+		{
+			Int projMask = WEAPON_COLLIDE_PROJECTILE;
+			if (thingWeCollidedWith->isKindOf(KINDOF_SMALL_MISSILE))
+				projMask |= WEAPON_COLLIDE_SMALL_MISSILES;
+			if (thingWeCollidedWith->isKindOf(KINDOF_BALLISTIC_MISSILE))
+				projMask |= WEAPON_COLLIDE_BALLISTIC_MISSILES;
+			return (getProjectileCollideMask() & projMask) != 0;
+		}
+		requiredMask |= WEAPON_COLLIDE_PROJECTILE;
+	}
 	if (thingWeCollidedWith->getTemplate()->getFenceWidth() > 0)	requiredMask |= WEAPON_COLLIDE_WALLS;
 	if (thingWeCollidedWith->isKindOf(KINDOF_SMALL_MISSILE))			requiredMask |= WEAPON_COLLIDE_SMALL_MISSILES;			//All missiles are also projectiles!
 	if (thingWeCollidedWith->isKindOf(KINDOF_BALLISTIC_MISSILE))	requiredMask |= WEAPON_COLLIDE_BALLISTIC_MISSILES;	//All missiles are also projectiles!
@@ -3391,6 +3413,7 @@ void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
 		p.m_name.set(pe.name.c_str());
 		p.m_x = SageBinaryBinder::iniQuantizeNum(pe.x);
 		p.m_y = SageBinaryBinder::iniQuantizeNum(pe.y);
+		p.m_barrelOverride = pe.barrelOverride;
 		weapon->m_ra3Projectiles.push_back(p);
 	}
 	for (const Sage::BinaryWeaponItem::VetProjectileEntry &vpe : item.ra3VetProjectiles)

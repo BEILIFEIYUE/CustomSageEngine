@@ -1380,11 +1380,19 @@ Real Locomotor::getBraking() const
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool ra3KirovKinematicZOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_KIROV_KINEMATIC_Z_OLD");
+	return (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
+}
+
 Real Locomotor::getMaxLift(BodyDamageType condition) const
 {
 	Real lift;
 
-	if( IS_CONDITION_BETTER( condition, TheGlobalData->m_movementPenaltyDamageState ) )
+	if( IS_CONDITION_BETTER( condition, TheGlobalData->m_movementPenaltyDamageState ) ||
+	    (ra3KirovKinematicZOn() && (m_template->m_surfaces & LOCOMOTORSURFACE_AIR) != 0 && m_template->m_liftDamaged < m_template->m_lift) )
 		lift = m_template->m_lift;
 	else
 		lift = m_template->m_liftDamaged;
@@ -3430,7 +3438,8 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 	const Bool easingOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD")[0] == '1';
 	const char *slowEnv = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD");
 	const Bool slowDownNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(slowEnv != nullptr && slowEnv[0] == '1');
-	const Bool droneZ = RA3Mover::droneHoverMoverOn(obj, this) && m_template->m_ra3TakeOffAndLandingSpeed > 0.0f;
+	const Bool droneZ = (RA3Mover::droneHoverMoverOn(obj, this) || (ra3KirovKinematicZOn() && RA3Mover::hoverFlyOn(obj, this))) &&
+	                    m_template->m_ra3TakeOffAndLandingSpeed > 0.0f;
 	const Real tolSpeed = droneZ ? m_template->m_ra3TakeOffAndLandingSpeed : m_template->m_takeOffAndLandingSpeed;
 	if (!easingOld && (m_template->m_takeOffAndLandingEasing > 0.0f || (slowDownNew && tolSpeed > 0.0f)) &&
 		Pathfinder::ra3Rules4Game())
@@ -3523,7 +3532,8 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 	// OpenCNC (Red Alert 3, R5.9): the Japanese transformers take off and land at their own pace;
 	// (rules 4, Allies playtest #1a; 78D510 -> 744BA0 -> 6FAF10, E2) RepairDrone airborne HOVER steps Z kinematically by RA3TakeOffAndLandingSpeed
 	if (((m_template->m_takeOffAndLandingSpeed > 0.0f && LogicPhysics::ownTakeOffAndLanding(obj)) ||
-		 (RA3Mover::droneHoverMoverOn(obj, this) && m_template->m_ra3TakeOffAndLandingSpeed > 0.0f)) &&
+		 ((RA3Mover::droneHoverMoverOn(obj, this) || (ra3KirovKinematicZOn() && RA3Mover::hoverFlyOn(obj, this))) &&
+		  m_template->m_ra3TakeOffAndLandingSpeed > 0.0f)) &&
 		(m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT || m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE) &&
 		!obj->isDisabledByType(DISABLED_HELD))
 		return handleRA3TakeOffAndLanding(obj, physics);

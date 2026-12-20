@@ -43,6 +43,8 @@
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3Music.h"
 #include "GameLogic/GameLogic.h"	// (E263 12-14)
+#include "GameLogic/AIPathfind.h"
+#include "Common/LogicSwitch.h"
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -73,6 +75,7 @@ const double DEGREES = 180.0 / 3.14159265358979323846;	// in a radian
 std::unique_ptr<RA3UI> g_instance;
 Bool g_scriptedMouse = FALSE;	///< (R7.6) RA3UI::scriptedMouse
 Bool g_mouseOverInterface = FALSE;	///< (2026-10-29) RA3UI::mouseOverInterface
+Bool g_worldCaptured = FALSE;	///< RA3UI::worldCaptured
 
 /// (R7.8 (6)) RA3_SNAPSHOTS="<ms>:<name>,...": the window's picture (VK8_DUMP_DIR\<name>.bmp) at those times after the
 /// -ra3ui script started (the window tests' screens, at each resolution)
@@ -1263,6 +1266,10 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"win32", aWin32},
 	{"cursor", aCursor},
 	{"skin", aSkin},	// (E264 12-15)
+	{"worldCaptured", [](lua_State *L) -> int {
+		g_worldCaptured = lua_toboolean(L, 1) != 0 ? TRUE : FALSE;
+		return 0;
+	}},
 	{nullptr, nullptr},
 };
 
@@ -1322,6 +1329,13 @@ public:
 				const ICoord2D p = msg->getArgument(0)->pixel;
 				ui->mouseMove(p.x, p.y);
 				used = ui->mouseRightButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP);
+				if (used && msg->getType() == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP && TheLookAtTranslator &&
+					TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+				{
+					const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+					if (!(uiOld != nullptr && uiOld[0] == '1'))
+						TheLookAtTranslator->stopScrolling();
+				}
 				// (R10.11) GGC_CLICK_LOG=1: the right button the interface takes
 				static const Bool clickLog = getenv("GGC_CLICK_LOG") != nullptr;
 				if (clickLog && used)
@@ -1424,6 +1438,7 @@ void RA3UI::opened(RA3Lua &lua, void *self)
 //-------------------------------------------------------------------------------------------------
 void RA3UI::bind()
 {
+	g_worldCaptured = FALSE;
 	lua_State *L = m_lua->state();
 	if (!L)
 		return;
@@ -1799,6 +1814,12 @@ Bool RA3UI::mouseOverInterface()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3UI::worldCaptured()
+{
+	return g_worldCaptured;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3UI::tacticalMessagePosition(Int &outX, Int &outY, Bool &outHidden)
 {
 	outHidden = FALSE;
@@ -1827,6 +1848,7 @@ Bool RA3UI::tacticalMessagePosition(Int &outX, Int &outY, Bool &outHidden)
 void RA3UI::shutdown()
 {
 	RA3Music::shutdown();
+	g_worldCaptured = FALSE;
 	g_tried = true;
 	if (!g_instance)
 		return;

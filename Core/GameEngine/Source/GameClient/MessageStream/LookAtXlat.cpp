@@ -52,6 +52,39 @@
 #include "GameLogic/GameLogic.h"
 
 #include "Common/GlobalData.h"			// for camera pitch angle only
+#include "Common/LogicSwitch.h"
+#include "Common/RA3Tutorial.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Scripts.h"
+#include "GameLogic/ScriptEngine.h"
+
+namespace
+{
+bool uiInputCamLetterboxOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(v != nullptr && v[0] == '1');
+}
+
+bool isLookAtScrollBlocked()
+{
+	if (!uiInputCamLetterboxOn())
+		return false;
+	if (TheGameLogic && TheGameLogic->isGamePaused())
+		return true;
+	if (TheInGameUI && !TheInGameUI->getInputEnabled())
+		return true;
+	const RA3Tutorial::State &tut = RA3Tutorial::state();
+	if (tut.inputDisabled || tut.letterbox)
+		return true;
+	if (RA3Scripts::isCameraScrollLocked())
+		return true;
+	if (TheScriptEngine && TheScriptEngine->isLetterBoxActive())
+		return true;
+	return false;
+}
+} // namespace
 
 LookAtTranslator *TheLookAtTranslator = nullptr;
 
@@ -84,7 +117,7 @@ static Mouse::MouseCursor prevCursor = Mouse::ARROW;
 //-----------------------------------------------------------------------------
 void LookAtTranslator::setScrolling(ScrollType scrollType)
 {
-	if (!TheInGameUI->getInputEnabled())
+	if (!TheInGameUI->getInputEnabled() || isLookAtScrollBlocked())
 		return;
 
 	prevCursor = TheMouse->getMouseCursor();
@@ -99,6 +132,13 @@ void LookAtTranslator::setScrolling(ScrollType scrollType)
 //-----------------------------------------------------------------------------
 void LookAtTranslator::stopScrolling()
 {
+	if (uiInputCamLetterboxOn())
+	{
+		m_rmbPending = false;
+		m_isRotating = false;
+		if (!m_isScrolling)
+			return;
+	}
 	m_isScrolling = false;
 	TheInGameUI->setScrolling( FALSE );
 	TheTacticalView->setMouseLock( FALSE );
@@ -122,6 +162,8 @@ void LookAtTranslator::stopScrolling()
 //-----------------------------------------------------------------------------
 Bool LookAtTranslator::canScrollAtScreenEdge() const
 {
+	if (isLookAtScrollBlocked())
+		return false;
 	if (!TheMouse->isCursorCaptured())
 		return false;
 
@@ -245,6 +287,18 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				break;
 			}
 
+			if (isLookAtScrollBlocked())
+			{
+				if (!isPressed)
+				{
+					for (Int i = 0; i < 4; ++i)
+						scrollDir[i] = false;
+				}
+				if (m_isScrolling)
+					stopScrolling();
+				break;
+			}
+
 			if (TheInGameUI->isSelecting() || (m_isScrolling && m_scrollType != SCROLL_KEY))
 				break;
 
@@ -274,6 +328,12 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 
 			m_anchor = msg->getArgument( 0 )->pixel;
 			m_currentPos = msg->getArgument( 0 )->pixel;
+
+			if (isLookAtScrollBlocked())
+			{
+				m_rmbPending = false;
+				break;
+			}
 
 			const Bool userWantsRMBScroll = !TheGlobalData->m_useAlternateMouse || TheGlobalData->m_useRightMouseScrollWithAlternateMouse;
 
@@ -306,6 +366,8 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 		//-----------------------------------------------------------------------------
 		case GameMessage::MSG_RAW_MOUSE_MIDDLE_BUTTON_DOWN:
 		{
+			if (isLookAtScrollBlocked())
+				break;
 			const UnsignedInt now = timeGetTime();
 			m_lastMouseMoveTimeMsec = now;
 			m_middleButtonDownTimeMsec = now;
@@ -354,6 +416,15 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				m_lastMouseMoveTimeMsec = timeGetTime();
 
 			m_currentPos = msg->getArgument( 0 )->pixel;
+
+			if (isLookAtScrollBlocked())
+			{
+				m_rmbPending = false;
+				m_isRotating = false;
+				if (m_isScrolling)
+					stopScrolling();
+				break;
+			}
 
 			// OpenCNC (R10.1): the right button held and the mouse moved further than a click may: the view is dragged from
 			// here on (from here: it starts slowly)
@@ -453,6 +524,8 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 		//-----------------------------------------------------------------------------
 		case GameMessage::MSG_RAW_MOUSE_WHEEL:
 		{
+			if (isLookAtScrollBlocked())
+				break;
 			m_lastMouseMoveTimeMsec = timeGetTime();
 
 			const Real spin = msg->getArgument( 1 )->real;
@@ -477,7 +550,7 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 		{
 			Coord2D offset = {0, 0};
 
-			if (m_isScrolling && !TheInGameUI->isScrolling())
+			if (m_isScrolling && (!TheInGameUI->isScrolling() || isLookAtScrollBlocked()))
 			{
 				// If we've been forced to stop scrolling (script action?)
 				TheInGameUI->setScrollAmount(offset);

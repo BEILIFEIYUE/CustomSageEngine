@@ -790,6 +790,7 @@ private:
 		AsciiString m_name;
 		Real m_x;
 		Real m_y;
+		Int m_barrelOverride = -1;
 	};
 	std::vector<RA3Projectile> m_ra3Projectiles;
 	/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) "RA3VetProjectile = <index> <level> <object>" (ra3VetProjectile)

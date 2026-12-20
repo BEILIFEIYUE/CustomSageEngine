@@ -1875,8 +1875,11 @@ UpdateSleepTime RA3ConstructionQueue::update()
 		if (s.progress >= 1.0f)
 		{
 			s.progress = 1.0f;
-			// (R6.9 (3)) the announcer: construction complete
-			if (TheEva)
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
+			// (R6.9 (3)) the announcer: construction complete (for BuildTime 0 on-site buildings, announce when on-site unpack reaches 100%)
+			if (TheEva && !deferOnSiteComplete)
 				TheEva->playRA3Of(s.what, "productionComplete", player);
 		}
 		else
@@ -2353,8 +2356,11 @@ void RA3ConstructionQueue::ra3StepQueues()
 		if (s.progress >= 1.0f)
 		{
 			s.progress = 1.0f;
-			// (R6.9 (3)) the announcer: construction complete
-			if (TheEva)
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
+			// (R6.9 (3)) the announcer: construction complete (for BuildTime 0 on-site buildings, announce when on-site unpack reaches 100%)
+			if (TheEva && !deferOnSiteComplete)
 				TheEva->playRA3Of(s.what, "productionComplete", player);
 		}
 	}
@@ -2414,6 +2420,10 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 	}
 	if (p >= 100.0f)
 	{
+		const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+		if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(evaOld != nullptr && evaOld[0] == '1') && RA3WallPiece::of(b) == nullptr)
+			TheEva->playRA3Of(b->getTemplate(), "productionComplete", player);
 		ra3ClearSlot(s);
 		refreshConstructing();
 	}
@@ -3078,7 +3088,16 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 		// E1) its powers' charge from its finish (its constructor skipped them: under construction; Red Alert 3's data has no
 		// SpecialPowerCreate). GGC_RA3_BUILT_POWER_CHARGE_OLD=1: not (ready at once, as before)
 		if (ra3WasBuilding)
+		{
 			SpecialPowerModule::ra3ChargeOnBuilt(obj);
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const char *tname = obj->getTemplate() ? obj->getTemplate()->getName().str() : "";
+			const Bool isEmpireEggStructure = (builder == nullptr && RA3ConstructionQueue::of(obj) == nullptr &&
+			                                   (_strnicmp(tname, "Japan", 5) == 0 || _strnicmp(tname, "RAU_Japan", 9) == 0));
+			if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(evaOld != nullptr && evaOld[0] == '1') && obj->isKindOf(KINDOF_STRUCTURE) && isEmpireEggStructure)
+				TheEva->playRA3Of(obj->getTemplate(), "productionComplete", player);
+		}
 	}
 	if (const RA3StructureUnpackUpdate *u = of(obj))
 		if (u->getRA3StructureUnpackUpdateModuleData()->m_unpackCompleteSound.isNotEmpty() && TheAudio)

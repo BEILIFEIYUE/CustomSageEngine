@@ -36,6 +36,8 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
+#include "Common/LogicSwitch.h"
+#include "GameLogic/AIPathfind.h"
 
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
@@ -1034,6 +1036,12 @@ GameMessageDisposition SelectionTranslator::onMouseLeftClick(MAYBE_UNUSED const 
 	}
 
 	TheInGameUI->clearAttackMoveToMode();
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+		if (!(selCurOld != nullptr && selCurOld[0] == '1'))
+			TheInGameUI->refreshRA3WorldCursor();
+	}
 
 	return DESTROY_MESSAGE;
 }
@@ -1083,6 +1091,12 @@ GameMessageDisposition SelectionTranslator::onRawMouseLeftButtonUp(MAYBE_UNUSED 
 				{
 					TheInGameUI->deselectAllDrawables();
 					m_lastGroupSelGroup = -1;
+					if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+					{
+						const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+						if (!(selCurOld != nullptr && selCurOld[0] == '1'))
+							TheInGameUI->refreshRA3WorldCursor();
+					}
 				}
 				else
 				{
@@ -1115,6 +1129,13 @@ GameMessageDisposition SelectionTranslator::onRawMouseRightButtonUp(MAYBE_UNUSED
 	const ICoord2D anchor = msg->getArgument( 0 )->pixel;
 	const UnsignedInt timeMs = (UnsignedInt) msg->getArgument( 2 )->integer;
 	const Coord3D cameraPos = TheTacticalView->getPosition();
+
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+	{
+		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		if (!(uiOld != nullptr && uiOld[0] == '1'))
+			return KEEP_MESSAGE;
+	}
 
 	// right click behavior (not right drag)
 	if (TheMouse->isClick(

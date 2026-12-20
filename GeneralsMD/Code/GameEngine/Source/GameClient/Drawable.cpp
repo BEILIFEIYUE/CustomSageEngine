@@ -58,6 +58,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/AIPathfind.h"	// (E194 12-07, PT7-1) Pathfinder::ra3Rules4Game
+#include "Common/LogicSwitch.h"
 #include "GameClient/FXList.h"	// OpenCNC (E243 12-13, V1 CREATE_FX) FXList::doFXObj
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -3258,6 +3259,26 @@ void Drawable::getInterpolatedPosition(Coord3D* pos) const
 	pos->z = from.Z + dz * phase;
 }
 
+static Bool ra3UiSelCursorOverlayOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+static void ra3GetInterpolatedHealthBoxPosition(const Drawable *draw, const Object *obj, Coord3D &p)
+{
+	obj->getHealthBoxPosition(p);
+	if (ra3UiSelCursorOverlayOn() && draw != nullptr)
+	{
+		Coord3D interp;
+		draw->getInterpolatedPosition(&interp);
+		const Coord3D *raw = obj->getPosition();
+		p.x += interp.x - raw->x;
+		p.y += interp.y - raw->y;
+		p.z += interp.z - raw->z;
+	}
+}
+
 // ------------------------------------------------------------------------------------------------
 /** Compute the health bar region based on the health of the object and the
 	* zoom level of the camera */
@@ -3274,7 +3295,7 @@ static Bool computeHealthRegion( const Drawable *draw, IRegion2D& region )
 		return FALSE;
 
 	Coord3D p;
-	obj->getHealthBoxPosition(p);
+	ra3GetInterpolatedHealthBoxPosition(draw, obj, p);
 	ICoord2D screenCenter;
 	if( !TheTacticalView->worldToScreen( &p, &screenCenter ) )
 		return FALSE;
@@ -3757,7 +3778,7 @@ void Drawable::drawUIText()
 		//draw an F, here
 		Coord3D p;
 		ICoord2D screenCenter;
-		obj->getHealthBoxPosition(p);
+		ra3GetInterpolatedHealthBoxPosition(this, obj, p);
 		if( ! TheTacticalView->worldToScreen( &p, &screenCenter ) )
 			return;
 
@@ -3795,10 +3816,23 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 		return FALSE;
 	if (region == nullptr && !RA3VisualSettings6::drawParityOn())
 		return TRUE;
-	if (!draw->ra3HealIconWanted() || !RA3UIData::overlayDrawer)
+	if (!RA3UIData::overlayDrawer)
+		return TRUE;
+	const Object *obj = draw->getObject();
+	Bool structureRepair = FALSE;
+	if (ra3UiSelCursorOverlayOn() && obj != nullptr && obj->isKindOf(KINDOF_STRUCTURE) &&
+	    !obj->isKindOf(KINDOF_NO_HEAL_ICON) && !obj->isEffectivelyDead() &&
+	    obj->testStatus(OBJECT_STATUS_UNDERGOING_REPAIR) && !obj->testStatus(OBJECT_STATUS_SOLD))
+	{
+		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		if (!me || obj->getControllingPlayer() == me || (obj->getTeam() != nullptr && me->getRelationship(obj->getTeam()) == ALLIES))
+			structureRepair = TRUE;
+	}
+	if (!structureRepair && !draw->ra3HealIconWanted())
 		return TRUE;
 	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
-	const std::vector<const Sage::Asset *> &seq = draw->isKindOf(KINDOF_VEHICLE) ? icons.repairVehicle : icons.healUnit;
+	const std::vector<const Sage::Asset *> &seq = structureRepair ? icons.repairStructure
+	                                            : (draw->isKindOf(KINDOF_VEHICLE) ? icons.repairVehicle : icons.healUnit);
 	if (seq.empty())
 		return TRUE;
 	const Sage::Asset *texture = nullptr;
@@ -3815,21 +3849,21 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 	}
 	if (!RA3UIData::packedImage(seq[seqIdx], texture, rect))
 		return TRUE;
+	const Real iconScale = structureRepair ? icons.statusIconScale : icons.healingIconScale;
 	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 527900 -> 5277A0 + 1 / display vt+0xEC, E1 + E2):
 	// project 3D anchor (getHealthBoxPosition) directly without requiring healthBarRegion, bottom = ic.y - 2.5f,
 	// and multiply icon scale by 1 / zoom.
 	if (RA3VisualSettings6::drawParityOn())
 	{
-		const Object *obj = draw->getObject();
 		if (!obj || !TheTacticalView)
 			return TRUE;
 		Coord3D anchor3D;
-		obj->getHealthBoxPosition(anchor3D);
+		ra3GetInterpolatedHealthBoxPosition(draw, obj, anchor3D);
 		ICoord2D screenAnchor;
 		if (!TheTacticalView->worldToScreen(&anchor3D, &screenAnchor))
 			return TRUE;
 		const Real invZoom = 1.0f / std::max(0.01f, TheTacticalView->getZoom());
-		const Real k = icons.healingIconScale * RA3UIData::interfaceScale() * invZoom;
+		const Real k = iconScale * RA3UIData::interfaceScale() * invZoom;
 		const Real w = rect[2] * k, h = rect[3] * k;
 		const Real cx = static_cast<Real>(screenAnchor.x);
 		const Real bottom = static_cast<Real>(static_cast<Int>(static_cast<Real>(screenAnchor.y) - 2.5f));
@@ -3838,7 +3872,7 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 		RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
 		return TRUE;
 	}
-	const Real k = icons.healingIconScale * RA3UIData::interfaceScale();
+	const Real k = iconScale * RA3UIData::interfaceScale();
 	const Real w = rect[2] * k, h = rect[3] * k;
 	const Real cx = 0.5f * (region->lo.x + region->hi.x), bottom = region->lo.y - 2.5f;
 	const float uv[4] = {rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]};
@@ -4452,7 +4486,7 @@ void Drawable::drawVeterancy( const IRegion2D *healthBarRegion )
 
 	Coord3D p;
 	ICoord2D screenCenter;
-	obj->getHealthBoxPosition(p);
+	ra3GetInterpolatedHealthBoxPosition(this, obj, p);
 	if( !TheTacticalView->worldToScreen( &p, &screenCenter ) )
 		return;
 

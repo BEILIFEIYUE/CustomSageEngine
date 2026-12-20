@@ -517,6 +517,7 @@ struct BinaryWeaponItem
 		std::string name;
 		float x = 0.0f;
 		float y = 0.0f;
+		int barrelOverride = -1;
 	};
 	struct VetProjectileEntry
 	{

@@ -1093,12 +1093,20 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 		static const Int SUBMERGED = RA3WeaponStatuses::statusIndex("SUBMERGED");
 		static const Int SURFACED = RA3WeaponStatuses::statusIndex("SURFACED");
 		static const Int SURFACED_IMMOBILE = RA3WeaponStatuses::statusIndex("SURFACED_IMMOBILE");
+		static const Int OVER_WATER_ST = RA3WeaponStatuses::statusIndex("OVER_WATER");
+		const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+		const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 		const AIUpdateInterface *ai = victim->getAI();
 		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		const Bool posIsWater = TheTerrainLogic && pos && TheTerrainLogic->isUnderwater(pos->x, pos->y);
+		const Bool locoOnWaterNow = (loco && loco->isRA3OnWater()) &&
+			(!waterAntiFix || posIsWater || RA3WeaponStatuses::isOn(victim, OVER_WATER_ST) ||
+			 (loco->getLegalSurfaces() & LOCOMOTORSURFACE_GROUND) == 0);
 		if (RA3WeaponStatuses::isOn(victim, SUBMERGED))
 			mask |= WEAPON_ANTI_SUBMERGED;
 		else if (RA3WeaponStatuses::isOn(victim, SURFACED) || RA3WeaponStatuses::isOn(victim, SURFACED_IMMOBILE) ||
-		         (loco && loco->isRA3OnWater()))
+		         locoOnWaterNow)
 			mask |= WEAPON_ANTI_WATER;
 		else if (victim->isKindOf(KINDOF_STRUCTURE))
 			return mask | WEAPON_ANTI_STRUCTURE |
@@ -1899,6 +1907,9 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 	//First determine if we are attacking an object or the ground and get the
 	//appropriate weapon anti mask.
 	WeaponAntiMaskType targetAntiMask;
+	const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 	if( victim )
 	{
 		//Attacking a specific object -- get the victim's anti weapon mask!
@@ -1909,11 +1920,20 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 	}
 	else
 	{
-		//Attacking the ground so this is obvious.
+		//Attacking the ground/water coordinate (IDA 0x007421B0: water point -> ANTI_WATER, dry land -> ANTI_GROUND | ANTI_LAND).
 		targetAntiMask = WEAPON_ANTI_GROUND;
-		// OpenCNC: Red Alert 3's weapons that can hit land or water units may fire at the ground
 		if (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE)
-			targetAntiMask = (WeaponAntiMaskType)(targetAntiMask | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER);
+		{
+			if (waterAntiFix && pos != nullptr)
+			{
+				const Bool posOnWater = TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y);
+				targetAntiMask = posOnWater ? WEAPON_ANTI_WATER : (WeaponAntiMaskType)(WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND);
+			}
+			else
+			{
+				targetAntiMask = (WeaponAntiMaskType)(targetAntiMask | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER);
+			}
+		}
 	}
 
 
@@ -1989,10 +2009,30 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 		if ((m_totalAntiMask & targetAntiMask) == 0)
 			return ATTACKRESULT_INVALID_SHOT;
 
-		//If we don't have a victim, we are force attacking a position. Because
-		//of the weapon mask check preceding this, the attack is possible!
+		//If we don't have a victim, we are force attacking a position.
 		if( !victim )
+		{
+			if (waterAntiFix && (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE) != 0 && !ra3AntiOld())
+			{
+				Int pFirst = isCurWeaponLocked() ? m_curWeapon : (specificSlot != (WeaponSlotType)-1 ? specificSlot : WEAPONSLOT_COUNT - 1);
+				Int pLast  = isCurWeaponLocked() ? m_curWeapon : (specificSlot != (WeaponSlotType)-1 ? specificSlot : PRIMARY_WEAPON);
+				Bool anySlotTakesPos = FALSE;
+				for (Int i = pFirst; i >= pLast; --i)
+				{
+					const Weapon *w = m_weapons[i];
+					if (!w)
+						continue;
+					if ((w->getAntiMask() & targetAntiMask) != 0 && (w->getForbiddenAntiMask() & targetAntiMask) == 0)
+					{
+						anySlotTakesPos = TRUE;
+						break;
+					}
+				}
+				if (!anySlotTakesPos)
+					return ATTACKRESULT_INVALID_SHOT;
+			}
 			return okResult;
+		}
 
 		if (!isAnyWithinTargetPitch(source, victim))
 			return ATTACKRESULT_INVALID_SHOT;

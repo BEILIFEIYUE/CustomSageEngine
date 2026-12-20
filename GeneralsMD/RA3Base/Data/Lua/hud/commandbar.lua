@@ -621,6 +621,10 @@ end
 -- (R10.17, the user's issue 28) a production building selected (one of the player's, a page's producer): its page (its
 -- first queue's, as for its upgrades) and its sub-tab, as in the original; once for each new selection (then the
 -- player's own tab stays), the first producer of the selection
+local function multiChosenOn()
+  return game and game.uiSelCursorOverlay and game.uiSelCursorOverlay() == true
+end
+
 local function followSelection()
   local sel = game.selection()
   local key = table.concat(sel, ",")
@@ -652,6 +656,9 @@ local function followSelection()
         return
       end
     end
+  end
+  if multiChosenOn() and #sel > 1 and s.chosen and #s.chosen > 0 then
+    bar.select(0)
   end
 end
 
@@ -867,11 +874,67 @@ end
 local function chosenNow()
   local me = game.localPlayer()
   local sel = game.selection()
-  local o = #sel == 1 and game.object(sel[1]) or nil
-  if o and o.owner == me then
-    return { sel[1] }
+  if not multiChosenOn() then
+    local o = #sel == 1 and game.object(sel[1]) or nil
+    if o and o.owner == me then
+      return { sel[1] }
+    end
+    return {}
   end
-  return {}
+  local groups, byTemplate = {}, {}
+  for _, id in ipairs(sel) do
+    local o = game.object(id)
+    if o and o.owner == me and o.template then
+      local g = byTemplate[o.template]
+      if not g then
+        g = { id = id, template = o.template, ids = {}, health = 0, maxHealth = 0 }
+        byTemplate[o.template] = g
+        groups[#groups + 1] = g
+      end
+      g.ids[#g.ids + 1] = id
+      g.health = g.health + (o.health or 0)
+      g.maxHealth = g.maxHealth + (o.maxHealth or 0)
+    end
+  end
+  return groups
+end
+
+local function chosenHelp(list, slot)
+  if not (slot and slot.template and slot.button and slot.button.alive) then
+    return nil
+  end
+  local spec = helpbox.objectSpec(slot.template)
+  if spec then
+    local site = list and list.alive and list:child("buttonHelpSite")
+    local _, top = slot.button:bounds()
+    spec.anchor = helpbox.siteAnchor(site, top)
+    if not spec.anchor and top then
+      local x0 = list and list.alive and list:bounds()
+      spec.anchor = x0 and { x = x0, y = top, corner = "topRight" } or nil
+    end
+  end
+  return spec
+end
+
+local function clickChosenSlot(slot, right)
+  if not (slot and slot.ids and #slot.ids > 0) then
+    return
+  end
+  if not right then
+    game.select(slot.ids)
+    return
+  end
+  local drop = {}
+  for _, id in ipairs(slot.ids) do
+    drop[id] = true
+  end
+  local keep = {}
+  for _, id in ipairs(game.selection()) do
+    if not drop[id] then
+      keep[#keep + 1] = id
+    end
+  end
+  game.select(keep)
 end
 
 local function refreshChosen(page)
@@ -888,21 +951,82 @@ local function refreshChosen(page)
   if not stage then
     return
   end
-  local id = s.chosen and s.chosen[1]
-  local slot = page.chosenSlots[1]
-  if not id and slot then
-    if slot.button.alive then
-      slot.button:remove()
-    end
-    page.chosenSlots = {}
-    return
-  end
-  if id and not (slot and slot.button.alive) then
-    local b = stage:attach("CommandListButtonStage", "chosen0")
-    if not b or not b:loadMovie("standardcommandbutton") then
+  if not multiChosenOn() then
+    local id = s.chosen and s.chosen[1]
+    local slot = page.chosenSlots[1]
+    if not id and slot then
+      if slot.button.alive then
+        slot.button:remove()
+      end
+      page.chosenSlots = {}
       return
     end
-    b.x, b.y = 0, 0
+    if id and not (slot and slot.button.alive) then
+      local b = stage:attach("CommandListButtonStage", "chosen0")
+      if not b or not b:loadMovie("standardcommandbutton") then
+        return
+      end
+      b.x, b.y = 0, 0
+      s.skin(b)
+      for _, name in ipairs(EXTRAS) do
+        local extra = b:child(name)
+        if extra then
+          extra.visible = false
+        end
+      end
+      slot = { button = b, states = {} }
+      page.chosenSlots = { slot }
+    end
+    local o = id and game.object(id)
+    if not o then
+      return
+    end
+    local b = slot.button
+    slot.id = id
+    setState(b, slot.states, "state", "_up", true)
+    s.images = s.images or {}
+    local image = s.images[o.template]
+    if image == nil then
+      local t = game.template(o.template)
+      image = t and t.image or false
+      s.images[o.template] = image
+    end
+    local pic = b:child("image")
+    if pic and image and pic.image ~= image then
+      pic.image = image
+    end
+    local health = b:child("healthBar")
+    if health then
+      health.visible = true
+      local pct = (o.maxHealth or 0) > 0 and o.health / o.maxHealth * 100 or 0
+      local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
+      if health.frame ~= f then
+        health:gotoAndStop(f)
+      end
+    end
+    return
+  end
+
+  local groups = s.chosen or {}
+  local totalCount = 0
+  for _, g in ipairs(groups) do
+    totalCount = totalCount + #g.ids
+  end
+  while #page.chosenSlots > #groups do
+    local removed = table.remove(page.chosenSlots)
+    if removed.button.alive then
+      helpbox.leave(removed.button)
+      removed.button:remove()
+    end
+  end
+  while #page.chosenSlots < #groups do
+    local i = #page.chosenSlots
+    local b = stage:attach("CommandListButtonStage", "chosen" .. i)
+    if not b or not b:loadMovie("standardcommandbutton") then
+      break
+    end
+    b.x = (i % COLUMNS) * SLOT_WIDTH
+    b.y = math.floor(i / COLUMNS) * SLOT_HEIGHT
     s.skin(b)
     for _, name in ipairs(EXTRAS) do
       local extra = b:child(name)
@@ -910,47 +1034,75 @@ local function refreshChosen(page)
         extra.visible = false
       end
     end
-    slot = { button = b, states = {} }
-    page.chosenSlots = { slot }
+    local slot = { button = b, states = {} }
+    b:on("click", function()
+      clickChosenSlot(slot, false)
+    end)
+    b:on("rightClick", function()
+      clickChosenSlot(slot, true)
+    end)
+    b:on("enter", function()
+      rollover(slot, true)
+      helpbox.enter(b, function()
+        return chosenHelp(list, slot)
+      end)
+    end)
+    b:on("leave", function()
+      rollover(slot, false)
+      helpbox.leave(b)
+    end)
+    page.chosenSlots[#page.chosenSlots + 1] = slot
   end
-  local o = id and game.object(id)
-  if not o then
-    return
-  end
-  local b = slot.button
-  slot.id = id
-  setState(b, slot.states, "state", "_up", true)
   s.images = s.images or {}
-  local image = s.images[o.template]
-  if image == nil then
-    local t = game.template(o.template)
-    image = t and t.image or false
-    s.images[o.template] = image
-  end
-  local pic = b:child("image")
-  if pic and image and pic.image ~= image then
-    pic.image = image
-  end
-  local health = b:child("healthBar")
-  if health then
-    health.visible = true
-    local pct = (o.maxHealth or 0) > 0 and o.health / o.maxHealth * 100 or 0
-    local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
-    if health.frame ~= f then
-      health:gotoAndStop(f)
+  for i, g in ipairs(groups) do
+    local slot = page.chosenSlots[i]
+    if not (slot and slot.button.alive) then
+      break
+    end
+    local b = slot.button
+    slot.id, slot.ids, slot.template = g.id, g.ids, g.template
+    setState(b, slot.states, "state", "_up", true)
+    local image = s.images[g.template]
+    if image == nil then
+      local t = game.template(g.template)
+      image = t and t.image or false
+      s.images[g.template] = image
+    end
+    local pic = b:child("image")
+    if pic and image and pic.image ~= image then
+      pic.image = image
+    end
+    local health = b:child("healthBar")
+    if health then
+      health.visible = true
+      local pct = (g.maxHealth or 0) > 0 and g.health / g.maxHealth * 100 or 0
+      local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
+      if health.frame ~= f then
+        health:gotoAndStop(f)
+      end
+    end
+    local number = b:child("numberText")
+    if number then
+      local text = totalCount > 1 and tostring(#g.ids) or nil
+      number.visible = text ~= nil
+      local field = text and atDepth(number, 1)
+      if field and field.text ~= text then
+        field.text = text
+      end
     end
   end
 end
 
--- (E227 12-11, tests) the selection's page's button (one or none) and the object it shows
+-- (E227 12-11, tests) the selection's page's buttons, first object IDs, and category counts
 function bar.chosen()
   local page = s and s.pages[0]
-  local out, ids = {}, {}
+  local out, ids, counts = {}, {}, {}
   for _, slot in ipairs(page and page.chosenSlots or {}) do
     out[#out + 1] = slot.button
     ids[#ids + 1] = slot.id
+    counts[#counts + 1] = slot.ids and #slot.ids or (slot.id and 1 or 0)
   end
-  return out, ids
+  return out, ids, counts
 end
 
 local function refreshPage()
@@ -1149,8 +1301,24 @@ local function wallLine(p, x, y)
   l.count, l.good = game.wallGhost(p.yard, p.name, l.x, l.y, l.tx, l.ty)
 end
 
+local function rmbScrollAllowed()
+  return game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+end
+
+local function rmbDragExceeded(rd, x, y)
+  if not rd then
+    return false
+  end
+  local tol = (game and game.dragTolerance and game.dragTolerance()) or 25
+  local dx, dy = x - rd.x, y - rd.y
+  return dx * dx + dy * dy > tol * tol
+end
+
 local function wallInput(p, event, x, y)
   if event == "move" then
+    if p.rightDown and rmbDragExceeded(p.rightDown, x, y) then
+      p.rightDown.dragged = true
+    end
     if p.line then
       wallLine(p, x, y)
     else
@@ -1165,8 +1333,19 @@ local function wallInput(p, event, x, y)
     end
     return true
   elseif event == "rightPress" then
+    if rmbScrollAllowed() then
+      p.rightDown = { x = x, y = y, dragged = false }
+      return false
+    end
     return true
   elseif event == "rightRelease" then
+    if rmbScrollAllowed() then
+      local rd = p.rightDown
+      p.rightDown = nil
+      if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+        return false
+      end
+    end
     bar.cancelPlacing()
     return true
   elseif event == "release" then
@@ -1191,6 +1370,9 @@ local function placingInput(event, x, y)
     return wallInput(p, event, x, y)   -- (E229 12-11, UI-3: issue 49) a wall's line
   end
   if event == "move" then
+    if p.rightDown and rmbDragExceeded(p.rightDown, x, y) then
+      p.rightDown.dragged = true
+    end
     if p.drag then
       dragTurn(p, x, y)
     else
@@ -1200,9 +1382,22 @@ local function placingInput(event, x, y)
   elseif event == "press" and game.dragRotate and game.dragRotate() and p.ghost then
     p.drag = { x = p.ghost.x, y = p.ghost.y, mx = x, my = y }
     return true
-  elseif event == "press" or event == "rightPress" then
+  elseif event == "press" then
+    return true
+  elseif event == "rightPress" then
+    if rmbScrollAllowed() then
+      p.rightDown = { x = x, y = y, dragged = false }
+      return false
+    end
     return true
   elseif event == "rightRelease" then
+    if rmbScrollAllowed() then
+      local rd = p.rightDown
+      p.rightDown = nil
+      if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+        return false
+      end
+    end
     bar.cancelPlacing()
     return true
   elseif event == "release" then
@@ -1472,8 +1667,8 @@ function bar.update(ms)
     s.since = 0
     findProducers()
   end
+  s.chosen = chosenNow()   -- (E227 12-11, UI-2: issue 8; Playtest-19 #21: compute before followSelection)
   followSelection()
-  s.chosen = chosenNow()   -- (E227 12-11, UI-2: issue 8)
   s.ready = readyToPlace()
   reconcileSelectedTab()
   refreshTabs()

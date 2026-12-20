@@ -43,14 +43,45 @@ local function lost()
   cursor(nil)
 end
 
+local function rmbScrollAllowed()
+  return game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+end
+
+local function rmbDragExceeded(rd, x, y)
+  if not rd then
+    return false
+  end
+  local tol = (game and game.dragTolerance and game.dragTolerance()) or 25
+  local dx, dy = x - rd.x, y - rd.y
+  return dx * dx + dy * dy > tol * tol
+end
+
 local function input(event, x, y)
   local a = current
   if not a then
     return false
   end
-  if event == "press" or event == "rightPress" then
+  if event == "move" then
+    if a.rightDown and rmbDragExceeded(a.rightDown, x, y) then
+      a.rightDown.dragged = true
+    end
+    return false
+  elseif event == "press" then
+    return true
+  elseif event == "rightPress" then
+    if rmbScrollAllowed() then
+      a.rightDown = { x = x, y = y, dragged = false }
+      return false
+    end
     return true
   elseif event == "rightRelease" then
+    if rmbScrollAllowed() then
+      local rd = a.rightDown
+      a.rightDown = nil
+      if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+        return false
+      end
+    end
     aim.cancel()
     return true
   elseif event == "release" then

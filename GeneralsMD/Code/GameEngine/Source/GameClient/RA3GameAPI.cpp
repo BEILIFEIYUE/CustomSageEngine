@@ -93,6 +93,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3Upgrades.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -3605,7 +3606,12 @@ int gHasUpgrade(lua_State *L)
 	Object *o = objectArg(L, 1);
 	const UpgradeTemplate *u = upgradeArg(L, 2);
 	Player *owner = o ? o->getControllingPlayer() : nullptr;
-	lua_pushboolean(L, o && u && (u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? owner && owner->hasUpgradeComplete(u) : o->hasUpgrade(u)));
+	const char *techFixOld = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
+	const bool checkSourceBroken = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(techFixOld != nullptr && techFixOld[0] == '1');
+	lua_pushboolean(L, o && u && (u->getUpgradeType() == UPGRADE_TYPE_PLAYER
+		? (owner && owner->hasUpgradeComplete(u))
+		: (o->hasUpgrade(u) && !(checkSourceBroken && RA3TechUpgradeReceiver::ra3SourceBrokenFor(o, u)))));
 	return 1;
 }
 
@@ -5300,7 +5306,26 @@ int cBuyProtocol(lua_State *L)
 
 int cSelect(lua_State *L)
 {
-	RA3Commands::postSelect(objectsArg(L, 1));
+	const std::vector<const Object *> objects = objectsArg(L, 1);
+	const bool clientOnly = lua_toboolean(L, 2) != 0;
+	const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	const bool syncClientUI = clientOnly || (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(selCurOld != nullptr && selCurOld[0] == '1'));
+	if (syncClientUI && TheInGameUI)
+	{
+		TheInGameUI->deselectAllDrawables();
+		for (const Object *o : objects)
+			if (o && o->getDrawable())
+				TheInGameUI->selectDrawable(o->getDrawable());
+		if (InGameUI::ra3TacticalCursorChainOn())
+			TheInGameUI->refreshRA3WorldCursor();
+	}
+	if (clientOnly)
+	{
+		lua_pushboolean(L, 1);
+		return 1;
+	}
+	RA3Commands::postSelect(objects);
 	return posted(L);
 }
 
@@ -5894,6 +5919,20 @@ int gTutorial(lua_State *L)
 	else
 	{
 		setString(L, "subtitle", "");
+	}
+	const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	const bool exportPresentationAlways = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(uiInputCamOld != nullptr && uiInputCamOld[0] == '1');
+	if (exportPresentationAlways)
+	{
+		setBool(L, "letterbox", st.letterbox);
+		setBool(L, "letterboxRadar", st.letterboxRadar);
+		setNumber(L, "fadeAlpha", RA3Tutorial::currentFadeAlpha());
+		setBool(L, "inputDisabled", st.inputDisabled);
+		setBool(L, "uiHidden", st.uiHidden);
+		setString(L, "radarMovie", st.radarMovie.c_str());
+		setBool(L, "radarMoviePlaying", st.radarMoviePlaying);
+		pushStringSet(L, "finishedVideos", st.finishedVideos);
 	}
 	if (!st.active)
 		return 1;
@@ -7309,6 +7348,24 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"startTutorial", gStartTutorial},
 	{"restartTutorial", gRestartTutorial},
 	{"tutorial", gTutorial},
+	{"uiInputCamLetterbox", [](lua_State *L) -> int {
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(v != nullptr && v[0] == '1');
+		lua_pushboolean(L, on ? 1 : 0);
+		return 1;
+	}},
+	{"uiSelCursorOverlay", [](lua_State *L) -> int {
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(v != nullptr && v[0] == '1');
+		lua_pushboolean(L, on ? 1 : 0);
+		return 1;
+	}},
+	{"dragTolerance", [](lua_State *L) -> int {
+		lua_pushinteger(L, (TheMouse && TheMouse->m_dragTolerance > 0) ? static_cast<lua_Integer>(TheMouse->m_dragTolerance) : 25);
+		return 1;
+	}},
 	{"clearTutorialReturn", gClearTutorialReturn},
 	{"ackTutorialPopup", gAckTutorialPopup},
 	{"setTutorialProposition", gSetTutorialProposition},

@@ -197,8 +197,9 @@ struct OverlayIcons
 	/// OpenCNC (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, its 51C6D0 / 51C6E0 / 51C6F0 / 51C720 read the settings' +0x30 / +0x34 /
 	/// +0x58 / +0x5C, E2) HealUnitIconImageSequence's and RepairVehicleIconImageSequence's images (their ImageSequence's Image list, in
 	/// order), HealingIconScale (a fraction), HealingIconDisplayTime (seconds)
-	std::vector<const Sage::Asset *> healUnit, repairVehicle;
+	std::vector<const Sage::Asset *> healUnit, repairVehicle, repairStructure;
 	float healingIconScale = 1.0f;
+	float statusIconScale = 1.0f;
 	float healingIconDisplayTime = 0.0f;
 	bool valid = false;							///< the asset is there
 };
