@@ -139,6 +139,8 @@ static void ra3ParseFilter( INI *ini, void *, void *store, const void * )
 		{ "RA3MaxAircraftToRecall",		INI::parseInt,									nullptr, offsetof( SpecialPowerModuleData, m_ra3MaxAircraftToRecall ) },
 		{ "RA3PlayReturnVoice",			INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3PlayReturnVoice ) },
 		{ "RA3ObjectFilterDistType",	INI::parseInt,									nullptr, offsetof( SpecialPowerModuleData, m_ra3ObjectFilterDistType ) },
+		{ "RA3SetModelCondition",		INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3SetModelCondition ) },
+		{ "RA3SetModelConditionTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( SpecialPowerModuleData, m_ra3SetModelConditionTime ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -773,6 +775,16 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 	if (md->m_ra3SelfOpacityTime > 0 && !timedOpacityOld)
 		if (Drawable *draw = getObject()->getDrawable())
 			draw->setRA3TimedOpacity(md->m_ra3SelfOpacity, TheGameLogic->getFrame() + md->m_ra3SelfOpacityTime);
+	const char *laserOrdOld = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+	const Bool spTimedMcOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(laserOrdOld != nullptr && laserOrdOld[0] == '1');
+	if (spTimedMcOn && md->m_ra3SetModelConditionTime > 0 && md->m_ra3SetModelCondition.isNotEmpty())
+		if (Drawable *draw = getObject()->getDrawable())
+		{
+			const Int bit = ModelConditionFlags::getSingleBitFromName(md->m_ra3SetModelCondition.str());
+			if (bit >= 0)
+				draw->setRA3TimedModelCondition((ModelConditionFlagType)bit, TheGameLogic->getFrame() + md->m_ra3SetModelConditionTime);
+		}
 
 	if (md->m_ra3AreaModifier.isNotEmpty() && md->m_ra3AreaModifierRange > 0.0f)
 	{

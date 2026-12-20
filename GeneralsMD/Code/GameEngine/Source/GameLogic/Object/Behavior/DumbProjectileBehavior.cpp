@@ -43,6 +43,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/DumbProjectileBehavior.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/SageAssetManager.h"
@@ -1307,7 +1308,12 @@ void DumbProjectileBehavior::ra3GoOff7ABC50( const Coord3D &at, const char *why,
 	if( d->m_ra3UpdateSM == 1 && !m_ra3Magnetized )
 	{
 		where = m_ra3LineOn ? m_ra3LineGoal : m_flightPathEnd;
-		if( const Object *victim = TheGameLogic->findObjectByID( m_victimID ) )
+		const Object *victim = TheGameLogic->findObjectByID( m_victimID );
+		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+		if (victim != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(victim, "NOT_IN_WORLD"))
+			victim = nullptr;
+		if( victim != nullptr )
 		{
 			// OpenCNC (rules 4, E211 12-08, 9-1: R48C-5, 7ABC50 E1 mx27) put on its target point first, on its victim only when their
 			// geometries do not meet there (6FBE70; STAND-IN: as they are now, the original's look-ahead frames E0); GGC_RA3_STRAIGHT_PROJ_OLD=1:

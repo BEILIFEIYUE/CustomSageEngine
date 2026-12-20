@@ -405,6 +405,8 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_effectiveStealthOpacity = 1.0f;
 	m_ra3TimedOpacity = 1.0f;
 	m_ra3TimedOpacityUntil = 0;
+	m_ra3TimedModelCondition = MODELCONDITION_INVALID;
+	m_ra3TimedModelConditionUntil = 0;
 	m_ra3CreateFXState = 0;	// OpenCNC (E243 12-13, V1 CREATE_FX)
 	m_ra3RiftShader = nullptr;	// OpenCNC (E260 12-14, RIFT_SHADER)
 	m_ra3NextVoiceSelectUnderFireFrame = 0;
@@ -3265,6 +3267,19 @@ static Bool ra3UiSelCursorOverlayOn()
 	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+// OpenCNC (Playtest-6 #1) GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: a miner's load drawn by its boxes, as before
+static Bool ra3MinerDockOreDrawOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_MINER_DOCK_ORE_DRAW_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+static Bool ra3ContainPipsRepairAnchorOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
 static void ra3GetInterpolatedHealthBoxPosition(const Drawable *draw, const Object *obj, Coord3D &p)
 {
 	obj->getHealthBoxPosition(p);
@@ -3277,6 +3292,21 @@ static void ra3GetInterpolatedHealthBoxPosition(const Drawable *draw, const Obje
 		p.y += interp.y - raw->y;
 		p.z += interp.z - raw->z;
 	}
+}
+
+/// Retail 0x00527850 (called by 0x00528860 for structure Repair/Power/Infiltrated status icons):
+/// pos.z + HealthBoxHeightOffset + 0.25f * maxHealthBoxShapeHeight (on building body, not 1.0f rooftop).
+static void ra3GetInterpolatedStatusIconPosition(const Drawable *draw, const Object *obj, Coord3D &p)
+{
+	p = *obj->getPosition();
+	if (ra3UiSelCursorOverlayOn() && draw != nullptr)
+		draw->getInterpolatedPosition(&p);
+	const ThingTemplate *tt = obj->getTemplate();
+	const Real hbOffset = tt ? tt->getRA3HealthBoxOffset() : 10.0f;
+	const Real shapeTop = (tt && tt->getRA3HealthBoxHeight() >= 0.0f)
+		? std::max(0.0f, tt->getRA3HealthBoxHeight() - hbOffset)
+		: std::max(0.0f, obj->getGeometryInfo().getMaxHeightAbovePosition());
+	p.z += hbOffset + 0.25f * shapeTop;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -3857,8 +3887,12 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 	{
 		if (!obj || !TheTacticalView)
 			return TRUE;
+		const Bool bodyCentered = structureRepair && ra3ContainPipsRepairAnchorOn();
 		Coord3D anchor3D;
-		ra3GetInterpolatedHealthBoxPosition(draw, obj, anchor3D);
+		if (bodyCentered)
+			ra3GetInterpolatedStatusIconPosition(draw, obj, anchor3D);
+		else
+			ra3GetInterpolatedHealthBoxPosition(draw, obj, anchor3D);
 		ICoord2D screenAnchor;
 		if (!TheTacticalView->worldToScreen(&anchor3D, &screenAnchor))
 			return TRUE;
@@ -3866,8 +3900,16 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 		const Real k = iconScale * RA3UIData::interfaceScale() * invZoom;
 		const Real w = rect[2] * k, h = rect[3] * k;
 		const Real cx = static_cast<Real>(screenAnchor.x);
-		const Real bottom = static_cast<Real>(static_cast<Int>(static_cast<Real>(screenAnchor.y) - 2.5f));
 		const float uv[4] = {rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]};
+		if (bodyCentered)
+		{
+			// Retail 0x00528860 lines 427-430: vertically centered on 0x00527850 anchor
+			const Real y0 = static_cast<Real>(screenAnchor.y) - 0.5f * h;
+			const float box[4] = {cx - 0.5f * w, y0, cx + 0.5f * w, y0 + h};
+			RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
+			return TRUE;
+		}
+		const Real bottom = static_cast<Real>(static_cast<Int>(static_cast<Real>(screenAnchor.y) - 2.5f));
 		const float box[4] = {cx - 0.5f * w, bottom - h, cx + 0.5f * w, bottom};
 		RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
 		return TRUE;
@@ -4625,7 +4667,9 @@ Int ra3ContainPips(const Object *obj, Int x, Int y, Int barWidth)
 	Real gap = 1.5f * k; // 0x51EDC0 line 547: v12 = v9 * 1.5
 	const Int n = static_cast<Int>(slots.size());
 	const Real total = n * fw + (n - 1) * gap;
-	if (total > barWidth && total > 0.0f)
+	// Retail 0x0051EDC0 never shrinks contain/garrison pips to barWidth (unlike 0x0051EAE0 ammo pips);
+	// shrinking crushed 5-slot Riptide ACV (HealthBar Length=40) pips to ~50% linear size.
+	if (!ra3ContainPipsRepairAnchorOn() && total > barWidth && total > 0.0f)
 	{
 		const Real f = barWidth / total;
 		k *= f;
@@ -5074,6 +5118,9 @@ const GeometryInfo& Drawable::getDrawableGeometryInfo() const
 ModelConditionFlags Drawable::getDrawConditions() const
 {
 	ModelConditionFlags now = m_conditionState;
+	if (m_ra3TimedModelCondition != MODELCONDITION_INVALID && m_ra3TimedModelConditionUntil != 0 &&
+	    TheGameLogic && TheGameLogic->getFrame() < m_ra3TimedModelConditionUntil)
+		now.set(m_ra3TimedModelCondition);
 	const Object *obj = getObject();
 	const Bool moving = now.test(MODELCONDITION_MOVING);
 	if (const PhysicsBehavior *phys = obj ? obj->getPhysics() : nullptr)
@@ -5156,8 +5203,29 @@ ModelConditionFlags Drawable::getDrawConditions() const
 		}
 		else if (const AIUpdateInterface *ai = obj->getAI())
 			if (const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface())
-				if (truck->getMaxBoxes() > 0)
+			{
+				// OpenCNC (Playtest-6 #1, 0x71C8D0 -> 0x5292B0, E1) a miner's load as the original shows it: CARRYING with any,
+				// MONEY_STORED_AMOUNT_1..4 all set at once (> 0, >= 1/4, >= 1/2, >= 3/4 of its DeliveryCapacity), from what
+				// its load is worth frame by frame (the mine's loading, the refinery's unloading; the Japanese miner has
+				// AMOUNT_1 only); GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: one of them by the boxes, as before
+				if (ra3MinerDockOreDrawOn() && truck->ra3DeliveryCapacity() > 0)
+				{
+					const Real load = (Real)truck->ra3Cargo() / (Real)truck->ra3DeliveryCapacity();
+					if (load > 0)
+					{
+						now.set(MODELCONDITION_CARRYING);
+						now.set(MODELCONDITION_MONEY_STORED_AMOUNT_1);
+						if (load >= 0.25f)
+							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_2);
+						if (load >= 0.5f)
+							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_3);
+						if (load >= 0.75f)
+							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_4);
+					}
+				}
+				else if (truck->getMaxBoxes() > 0)
 					full = (Real)truck->getNumberBoxes() / (Real)truck->getMaxBoxes();
+			}
 		if (full > 0)
 			now.set(full > 0.75f ? MODELCONDITION_MONEY_STORED_AMOUNT_4 : full > 0.5f ? MODELCONDITION_MONEY_STORED_AMOUNT_3 :
 			        full > 0.25f ? MODELCONDITION_MONEY_STORED_AMOUNT_2 : MODELCONDITION_MONEY_STORED_AMOUNT_1);

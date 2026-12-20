@@ -765,6 +765,10 @@ Bool terrain30(Int i, Int j, Real tx, UnsignedInt buildOn, Bool plane, Int *X, I
 /// 0x4F6490's water depth check against WadeWaterDepth / DeepWaterDepth and KindOf 264/265 when underwater.
 Bool takesCells(const Object *o)
 {
+	const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD"))
+		return FALSE;
 	// (rules 4, E88 11-29, R41C-4; 79ECB0, E1) a dead one of KEEP_CLASSIFIED_WHEN_DEAD (129) too, until it is deleted
 	if (!((!o->isEffectivelyDead() || RA3Buildability::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
 	      !o->isKindOf(KINDOF_CLEARED_BY_BUILD)))
@@ -1135,6 +1139,10 @@ const Object *RA3Buildability::restrictedBy(const ThingTemplate *what, const Coo
 	{
 		if (o->isEffectivelyDead())
 			continue;
+		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD"))
+			continue;
 		theirs.clear();
 		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
 		if (d && d->m_restrictedArea.shape != 0)
@@ -1183,6 +1191,10 @@ const Object *RA3Buildability::restrictedCellAt(const Coord3D &pos)
 	for (Object *o = iter->first(); o; o = iter->next())
 	{
 		if (o->isEffectivelyDead())
+			continue;
+		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD"))
 			continue;
 		theirs.clear();
 		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
@@ -1994,6 +2006,10 @@ static Bool ra3ClearOfObjects(const ThingTemplate *what, const Coord3D &pos, Rea
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *them = iter->first(); them; them = iter->next())
 	{
+		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(them, "NOT_IN_WORLD"))
+			continue;
 		if ((yardOld && them == builder) || TheBuildAssistant->ra3IsRemovableForConstruction(them) || them->isKindOf(KINDOF_MINE) ||
 		    them->isKindOf(KINDOF_INERT))
 			continue;
@@ -2090,6 +2106,10 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 				MemoryPoolObjectHolder cHold(cIter);
 				for (Object *them = cIter->first(); them; them = cIter->next())
 				{
+					const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+					if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+					    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(them, "NOT_IN_WORLD"))
+						continue;
 					if ((yardOld && them == yard) || TheBuildAssistant->ra3IsRemovableForConstruction(them) ||
 					    them->isKindOf(KINDOF_MINE) || them->isKindOf(KINDOF_INERT) || them->isAirborneTarget())
 						continue;

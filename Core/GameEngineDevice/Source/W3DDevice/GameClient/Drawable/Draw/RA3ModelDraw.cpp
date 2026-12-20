@@ -6384,72 +6384,156 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				resolveTechBone(dst, tl.receiverBone, p2);
 				const float dx = p2.x - p0.x, dy = p2.y - p0.y, dz = p2.z - p0.z;
 				const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-				if (dist < 1.0f || lVerts.size() + 66 > 65535)
+				const char *techShaderOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SHADER_OLD");
+				const bool techShaderNew = !(techShaderOldEnv && techShaderOldEnv[0] == '1');
+				const size_t vertsNeeded = techShaderNew ? 100u : 50u;
+				if (dist < 1.0f || lVerts.size() + vertsNeeded > 65535)
 					continue;
 				// 0x5F3D40 lines 1659-1675: quadratic Bezier control point P1 = 0.5*(P0 + P2) + (0, 0, 0.1 * dist)
 				const float p1x = 0.5f * (p0.x + p2.x);
 				const float p1y = 0.5f * (p0.y + p2.y);
 				const float p1z = 0.5f * (p0.z + p2.z) + 0.1f * dist;
 				const Color hc = src->getIndicatorColor();
-				const float col[4] = {
-					std::min(1.0f, ((hc >> 16) & 0xFF) / 255.0f * 0.85f + 0.25f),
-					std::min(1.0f, ((hc >> 8) & 0xFF) / 255.0f * 0.85f + 0.35f),
-					std::min(1.0f, (hc & 0xFF) / 255.0f * 0.85f + 0.35f),
-					0.9f
-				};
 				const int SEGS = 24;
-				const float HALF_W = 2.2f;
-				const float uvTiles = std::max(1.0f, dist / 45.0f);
-				const float scroll = -sec * 1.6f;
-				const uint16_t base = (uint16_t)lVerts.size();
-				for (int s = 0; s <= SEGS; ++s)
+				if (techShaderNew)
 				{
-					const float t = (float)s / (float)SEGS;
-					const float omt = 1.0f - t;
-					const float px = omt * omt * p0.x + 2.0f * omt * t * p1x + t * t * p2.x;
-					const float py = omt * omt * p0.y + 2.0f * omt * t * p1y + t * t * p2.y;
-					const float pz = omt * omt * p0.z + 2.0f * omt * t * p1z + t * t * p2.z;
-					float tx = 2.0f * omt * (p1x - p0.x) + 2.0f * t * (p2.x - p1x);
-					float ty = 2.0f * omt * (p1y - p0.y) + 2.0f * t * (p2.y - p1y);
-					float tz = 2.0f * omt * (p1z - p0.z) + 2.0f * t * (p2.z - p1z);
-					const float tLen = sqrtf(tx * tx + ty * ty + tz * tz);
-					if (tLen > 1e-4f) { tx /= tLen; ty /= tLen; tz /= tLen; }
-					const float vx = lineView.eye[0] - px, vy = lineView.eye[1] - py, vz = lineView.eye[2] - pz;
-					float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
-					const float sLen = sqrtf(sx * sx + sy * sy + sz * sz);
-					if (sLen > 1e-4f) { sx /= sLen; sy /= sLen; sz /= sLen; }
-					else { sx = -ty; sy = tx; sz = 0.0f; }
-					const float u = t * uvTiles + scroll;
-					for (int side = 0; side < 2; ++side)
+					// Retail ConnectionLine.fx + 0x5F3D40:
+					// LineWidth = 10.0f (HALF_W = 5.0f), UVWorldSize = 150.0f, TextureScrollSpeed = 4.0f,
+					// U = 0..1 across width, V = t * (LineLength / 150.0f) along length with AddressU/V = Wrap,
+					// dual scrolling additive layers: uv0 (-Time * 4.0) + uv1 (-Time * 0.2 * 4.0), pure HouseColor.
+					const float col[4] = {
+						((hc >> 16) & 0xFF) / 255.0f,
+						((hc >> 8) & 0xFF) / 255.0f,
+						(hc & 0xFF) / 255.0f,
+						1.0f
+					};
+					float arcLen = 0.0f;
+					float prevX = p0.x, prevY = p0.y, prevZ = p0.z;
+					for (int s = 1; s <= SEGS; ++s)
 					{
-						GridVertex gv;
-						const float sgn = side == 0 ? -HALF_W : HALF_W;
-						gv.position[0] = px + sx * sgn;
-						gv.position[1] = py + sy * sgn;
-						gv.position[2] = pz + sz * sgn;
-						gv.uv[0] = u;
-						gv.uv[1] = (float)side;
-						memcpy(gv.color, col, sizeof(col));
-						lVerts.push_back(gv);
+						const float t = (float)s / (float)SEGS;
+						const float omt = 1.0f - t;
+						const float px = omt * omt * p0.x + 2.0f * omt * t * p1x + t * t * p2.x;
+						const float py = omt * omt * p0.y + 2.0f * omt * t * p1y + t * t * p2.y;
+						const float pz = omt * omt * p0.z + 2.0f * omt * t * p1z + t * t * p2.z;
+						const float sdx = px - prevX, sdy = py - prevY, sdz = pz - prevZ;
+						arcLen += sqrtf(sdx * sdx + sdy * sdy + sdz * sdz);
+						prevX = px; prevY = py; prevZ = pz;
 					}
-					if (s < SEGS)
+					const float HALF_W = 5.0f;
+					const float vTiles = std::max(0.1f, arcLen / 150.0f);
+					const float scrolls[2] = { -sec * 4.0f, -sec * 0.8f };
+					for (int layer = 0; layer < 2; ++layer)
 					{
-						const uint16_t i0 = (uint16_t)(base + s * 2);
-						const uint16_t quad[6] = {i0, (uint16_t)(i0 + 2), (uint16_t)(i0 + 3), i0, (uint16_t)(i0 + 3), (uint16_t)(i0 + 1)};
-						lIdx.insert(lIdx.end(), quad, quad + 6);
+						const uint16_t base = (uint16_t)lVerts.size();
+						for (int s = 0; s <= SEGS; ++s)
+						{
+							const float t = (float)s / (float)SEGS;
+							const float omt = 1.0f - t;
+							const float px = omt * omt * p0.x + 2.0f * omt * t * p1x + t * t * p2.x;
+							const float py = omt * omt * p0.y + 2.0f * omt * t * p1y + t * t * p2.y;
+							const float pz = omt * omt * p0.z + 2.0f * omt * t * p1z + t * t * p2.z;
+							float tx = 2.0f * omt * (p1x - p0.x) + 2.0f * t * (p2.x - p1x);
+							float ty = 2.0f * omt * (p1y - p0.y) + 2.0f * t * (p2.y - p1y);
+							float tz = 2.0f * omt * (p1z - p0.z) + 2.0f * t * (p2.z - p1z);
+							const float tLen = sqrtf(tx * tx + ty * ty + tz * tz);
+							if (tLen > 1e-4f) { tx /= tLen; ty /= tLen; tz /= tLen; }
+							const float vx = lineView.eye[0] - px, vy = lineView.eye[1] - py, vz = lineView.eye[2] - pz;
+							float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+							const float sLen = sqrtf(sx * sx + sy * sy + sz * sz);
+							if (sLen > 1e-4f) { sx /= sLen; sy /= sLen; sz /= sLen; }
+							else { sx = -ty; sy = tx; sz = 0.0f; }
+							const float vCoord = t * vTiles + scrolls[layer];
+							for (int side = 0; side < 2; ++side)
+							{
+								GridVertex gv;
+								const float sgn = side == 0 ? -HALF_W : HALF_W;
+								gv.position[0] = px + sx * sgn;
+								gv.position[1] = py + sy * sgn;
+								gv.position[2] = pz + sz * sgn;
+								gv.uv[0] = (float)side;
+								gv.uv[1] = vCoord;
+								memcpy(gv.color, col, sizeof(col));
+								lVerts.push_back(gv);
+							}
+							if (s < SEGS)
+							{
+								const uint16_t i0 = (uint16_t)(base + s * 2);
+								const uint16_t quad[6] = {i0, (uint16_t)(i0 + 2), (uint16_t)(i0 + 3), i0, (uint16_t)(i0 + 3), (uint16_t)(i0 + 1)};
+								lIdx.insert(lIdx.end(), quad, quad + 6);
+							}
+						}
+					}
+				}
+				else
+				{
+					const float col[4] = {
+						std::min(1.0f, ((hc >> 16) & 0xFF) / 255.0f * 0.85f + 0.25f),
+						std::min(1.0f, ((hc >> 8) & 0xFF) / 255.0f * 0.85f + 0.35f),
+						std::min(1.0f, (hc & 0xFF) / 255.0f * 0.85f + 0.35f),
+						0.9f
+					};
+					const float HALF_W = 2.2f;
+					const float uvTiles = std::max(1.0f, dist / 45.0f);
+					const float scroll = -sec * 1.6f;
+					const uint16_t base = (uint16_t)lVerts.size();
+					for (int s = 0; s <= SEGS; ++s)
+					{
+						const float t = (float)s / (float)SEGS;
+						const float omt = 1.0f - t;
+						const float px = omt * omt * p0.x + 2.0f * omt * t * p1x + t * t * p2.x;
+						const float py = omt * omt * p0.y + 2.0f * omt * t * p1y + t * t * p2.y;
+						const float pz = omt * omt * p0.z + 2.0f * omt * t * p1z + t * t * p2.z;
+						float tx = 2.0f * omt * (p1x - p0.x) + 2.0f * t * (p2.x - p1x);
+						float ty = 2.0f * omt * (p1y - p0.y) + 2.0f * t * (p2.y - p1y);
+						float tz = 2.0f * omt * (p1z - p0.z) + 2.0f * t * (p2.z - p1z);
+						const float tLen = sqrtf(tx * tx + ty * ty + tz * tz);
+						if (tLen > 1e-4f) { tx /= tLen; ty /= tLen; tz /= tLen; }
+						const float vx = lineView.eye[0] - px, vy = lineView.eye[1] - py, vz = lineView.eye[2] - pz;
+						float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+						const float sLen = sqrtf(sx * sx + sy * sy + sz * sz);
+						if (sLen > 1e-4f) { sx /= sLen; sy /= sLen; sz /= sLen; }
+						else { sx = -ty; sy = tx; sz = 0.0f; }
+						const float u = t * uvTiles + scroll;
+						for (int side = 0; side < 2; ++side)
+						{
+							GridVertex gv;
+							const float sgn = side == 0 ? -HALF_W : HALF_W;
+							gv.position[0] = px + sx * sgn;
+							gv.position[1] = py + sy * sgn;
+							gv.position[2] = pz + sz * sgn;
+							gv.uv[0] = u;
+							gv.uv[1] = (float)side;
+							memcpy(gv.color, col, sizeof(col));
+							lVerts.push_back(gv);
+						}
+						if (s < SEGS)
+						{
+							const uint16_t i0 = (uint16_t)(base + s * 2);
+							const uint16_t quad[6] = {i0, (uint16_t)(i0 + 2), (uint16_t)(i0 + 3), i0, (uint16_t)(i0 + 3), (uint16_t)(i0 + 1)};
+							lIdx.insert(lIdx.end(), quad, quad + 6);
+						}
 					}
 				}
 			}
 			if (!lIdx.empty())
 			{
+				static const RA3Render::Attribute TECH_ATTRS[] = {
+					{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
+					{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
+					{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
+				};
+				const char *techShaderOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SHADER_OLD");
+				const bool techShaderNew = !(techShaderOldEnv && techShaderOldEnv[0] == '1');
 				RA3Render::EffectDraw fx;
-				if (fx.begin("Decal", "Add", lineView))
+				if (techShaderNew && fx.begin("LineRenderers", "Additive", lineView))
 				{
-					static const RA3Render::Attribute TECH_ATTRS[] = {
-						{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
-						{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
-						{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
-					};
+					fx.setMatrix("Projection", lineView.viewProj, 4);
+					fx.texture("Texture0", streamTex ? streamTex : RA3Render::solidTexture(0xFFFFFFFF));
+					fx.drawClient(TECH_ATTRS, 3, sizeof(GridVertex), lVerts.data(), (unsigned)lVerts.size(), lIdx.data(), (unsigned)lIdx.size(), 2);
+				}
+				else if (fx.begin("Decal", "Add", lineView))
+				{
 					fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 					fx.setMatrix("WorldViewProjection", lineView.viewProj, 4);
 					fx.texture("BaseSampler", streamTex ? streamTex : RA3Render::solidTexture(0xFFFFFFFF));
@@ -6594,6 +6678,11 @@ static Bool ra3DrawPickableOn()
 /// order; selectable as it is now, setSelectable; nothing for the dead and rubble, but bridges)
 static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
 {
+	const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(riftColOld != nullptr && riftColOld[0] == '1') &&
+	    obj->getStatusBits().test(OBJECT_STATUS_NO_COLLISIONS) && obj->getStatusBits().test(OBJECT_STATUS_MASKED))
+		return 0;
 	// (R10.14, the user's issue 25) disguised (a Mirage tank as a tree: its drawable is the tree's, StealthUpdate), its
 	// own player still picks it as what it is: by its own template's KindOf (the others, as what it looks like)
 	const ThingTemplate *t = getSelectionTemplate(draw);   // GameClient/SelectionInfo.h

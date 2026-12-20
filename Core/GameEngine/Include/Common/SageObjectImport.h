@@ -1445,6 +1445,8 @@ struct BinarySpecialPowerBaseSpec
 	int ra3MaxAircraftToRecall = 0;
 	bool ra3PlayReturnVoice = false;
 	int ra3ObjectFilterDistType = 0;
+	std::string ra3SetModelCondition;
+	uint32_t ra3SetModelConditionTimeMs = 0;
 };
 
 struct BinaryChronoPowerSpec

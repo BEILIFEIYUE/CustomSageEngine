@@ -607,7 +607,9 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 	// itself without SELF; an enemy only with ENEMIES; one like the shooter among its allies not with NOT_SIMILAR; one in
 	// the air not with NOT_AIRBORNE (the Spectrum tower's link at an enemy). GGC_RA3_AFFECTS_OLD=1: not looked at
 	const Bool affectsOld = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD")[0] == '1';
-	const Bool forced = WeaponSet::ra3IsSourceForceAttacking(source, isForced);
+	const Bool hoverClickGate = WeaponSet::ra3ForceAttackHoverClickOn() && !(source != nullptr && source->isKindOf(KINDOF_PROJECTILE));
+	const Bool forced = hoverClickGate ? (WeaponSet::ra3ForceAttackFriendOn() && isForced)
+	                                   : WeaponSet::ra3IsSourceForceAttacking(source, isForced);
 	if (m_ra3NuggetsGiven && !legalOld && victim && depth <= 8 && !WeaponSet::ra3ReachOld() &&
 	    TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
 	{
@@ -3292,9 +3294,46 @@ public:
 		if (!source)
 			return;
 		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
+		const char *laserOrdOld = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+		const Bool laserTargetNew = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(laserOrdOld != nullptr && laserOrdOld[0] == '1');
+		const char *targetBone = nullptr;
+		Coord3D localTarget = {0.0f, 0.0f, 0.0f};
+		Bool hasLocalTarget = FALSE;
 		Coord3D target;
 		if (victim)
+		{
 			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), target);
+			if (laserTargetNew)
+			{
+				if (hit.weapon && hit.weapon->getRA3PreferredTargetBone().isNotEmpty())
+				{
+					targetBone = hit.weapon->getRA3PreferredTargetBone().str();
+					Coord3D bonePos;
+					if (victim->getSingleLogicalBonePosition(targetBone, &bonePos, nullptr))
+						target = bonePos;
+				}
+				const Weapon *firing = Weapon::ra3FiringNow();
+				Coord3D keptLocal;
+				Bool keptFixed = FALSE;
+				if (targetBone == nullptr && firing != nullptr && firing->getTemplate() == hit.weapon &&
+					firing->ra3TakeAim(victim, keptLocal, keptFixed))
+				{
+					ra3ContactLocalToWorld(victim, keptLocal, target);
+					localTarget = keptLocal;
+					hasLocalTarget = TRUE;
+				}
+				else
+				{
+					Vector3 vLocal;
+					Matrix3D::Inverse_Transform_Vector(*victim->getTransformMatrix(), Vector3(target.x, target.y, target.z), &vLocal);
+					localTarget.x = vLocal.X;
+					localTarget.y = vLocal.Y;
+					localTarget.z = vLocal.Z;
+					hasLocalTarget = TRUE;
+				}
+			}
+		}
 		else if (hit.pos)
 			target = *hit.pos;
 		else
@@ -3317,7 +3356,8 @@ public:
 		}
 		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
-				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot, m_onlyIfInactive);
+				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot,
+					m_onlyIfInactive, targetBone, hasLocalTarget ? &localTarget : nullptr);
 	}
 };
 
@@ -4140,7 +4180,26 @@ WeaponEffect *parseInto(INI *ini)
 void WeaponEffect::ra3InformAtFire(const WeaponTemplate *w, const std::vector<const WeaponEffect *> &effects, const Object *source,
 								   Object *victim, const Coord3D *pos, const WeaponBonus &bonus)
 {
-	if (w == nullptr || source == nullptr || !RA3AI::informTargetNew())
+	if (w == nullptr || source == nullptr)
+		return;
+	const char *laserOrdOld = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+	const Bool laserAtFire = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(laserOrdOld != nullptr && laserOrdOld[0] == '1') && w->getProjectileTemplate() != nullptr;
+	if (laserAtFire)
+	{
+		WeaponHit hit;
+		hit.weapon = w;
+		hit.sourceID = source->getID();
+		hit.victimID = victim ? victim->getID() : INVALID_ID;
+		hit.pos = pos;
+		hit.bonus = &bonus;
+		hit.isProjectileDetonation = FALSE;
+		hit.depth = 0;
+		for (const WeaponEffect *e : effects)
+			if (const LaserEffect *le = dynamic_cast<const LaserEffect *>(e))
+				le->apply(hit);
+	}
+	if (!RA3AI::informTargetNew())
 		return;
 	for (const WeaponEffect *e : effects)
 		if (const InformTargetEffect *it = dynamic_cast<const InformTargetEffect *>(e))

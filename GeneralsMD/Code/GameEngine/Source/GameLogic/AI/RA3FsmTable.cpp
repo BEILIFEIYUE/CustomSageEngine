@@ -7104,6 +7104,11 @@ SupplyWarehouseDockUpdate *nodeDrivenDock( SageState *state )
 class RA3DockActionState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3DockActionState, "RA3DockActionState" )
+	static Bool minerDockOreDrawOn()
+	{
+		const char *v = GGC_LOGIC_ENV( "GGC_RA3_MINER_DOCK_ORE_DRAW_OLD" );
+		return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	}
 public:
 	RA3DockActionState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_next( 0 ) { }
 	virtual StateReturnType onEnter() override
@@ -7111,7 +7116,14 @@ public:
 		if ( goalDock( this ) == nullptr )
 			return STATE_FAILURE;
 		if ( getDef().param == 1 )
+		{
 			RA3WeaponStatuses::set( getMachineOwner(), "IMMOBILE_ALLOW_ROTATE", TRUE );
+			// OpenCNC (Playtest-6 #1, 800EC0: Flag_set40(miner, 0xB7), E1) the miner's DOCKING_ACTIVE too: its load gone from
+			// it as the refinery's arm takes it (its Draw_Ore's DOCKING_ACTIVE state, before the MONEY_STORED ones);
+			// GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: the refinery's only, as before
+			if ( minerDockOreDrawOn() )
+				getMachineOwner()->setModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+		}
 		else if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
 			if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->ra3RootMachine() ) )
 				root->setRA3OreNode( getMachineGoalObject()->getID() );
@@ -7153,7 +7165,12 @@ public:
 	virtual void onExit( StateExitType status ) override
 	{
 		if ( getDef().param == 1 )
+		{
 			RA3WeaponStatuses::set( getMachineOwner(), "IMMOBILE_ALLOW_ROTATE", FALSE );
+			// OpenCNC (Playtest-6 #1, 800FD0, E1) and its DOCKING_ACTIVE off
+			if ( minerDockOreDrawOn() )
+				getMachineOwner()->clearModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
+		}
 		// OpenCNC (rules 4, M4; 7EDF60, E1: +56 cleared) the miner no longer waits (whoever drives the crane now: a wait set
 		// while the mine's machine drove it is not left behind; nothing to clear else)
 		if ( SupplyWarehouseDockUpdate *node = craneDock( this ) )

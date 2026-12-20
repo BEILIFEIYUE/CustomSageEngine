@@ -31,6 +31,7 @@
 #include "GameClient/RA3Plan.h"
 
 #include "Common/ActionManager.h"
+#include "Common/DrawModule.h"
 #include "Common/LogicSwitch.h"
 #include "Common/BuildAssistant.h"
 #include "Common/MultiplayerSettings.h"
@@ -92,6 +93,7 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3Upgrades.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
@@ -584,6 +586,7 @@ int gObject(lua_State *L)
 	// (R10.16) its main turret's angle to the hull and pitch (degrees; none: no turret), the weapon it uses now
 	if (AIUpdateInterface *ai = o->getAI())
 	{
+		setBool(L, "idle", ai->isIdle() != FALSE);
 		Real turn = 0, pitch = 0;
 		if (ai->getTurretRotAndPitch(TURRET_MAIN, &turn, &pitch))
 		{
@@ -3825,7 +3828,16 @@ int gCanPlace(lua_State *L)
 DrawableID gGhostId = INVALID_DRAWABLE_ID;
 const Drawable *gGhostDrawable = nullptr;
 const ThingTemplate *gGhostOf = nullptr;
+DrawableID gGhostRallyId = INVALID_DRAWABLE_ID;
+const Drawable *gGhostRallyDrawable = nullptr;
+Coord3D gGhostRallyLocal = {0.0f, 0.0f, 0.0f};
 const RGBColor GHOST_REFUSED = {1.0f, 0.0f, 0.0f};
+
+bool ghostRallyRefinementGridOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_GHOST_RALLY_REFINEMENT_GRID_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
 
 Drawable *ghost()
 {
@@ -3834,15 +3846,26 @@ Drawable *ghost()
 	return d && d == gGhostDrawable && !d->getObject() && d->getTemplate() == gGhostOf ? d : nullptr;
 }
 
+Drawable *ghostRally()
+{
+	Drawable *d = TheGameClient && gGhostRallyId != INVALID_DRAWABLE_ID ? TheGameClient->findDrawableByID(gGhostRallyId) : nullptr;
+	return d && d == gGhostRallyDrawable && !d->getObject() ? d : nullptr;
+}
+
 void dropGrid();
 
 void dropGhost()
 {
 	if (Drawable *d = ghost())
 		TheGameClient->destroyDrawable(d);
+	if (Drawable *rd = ghostRally())
+		TheGameClient->destroyDrawable(rd);
 	gGhostId = INVALID_DRAWABLE_ID;
 	gGhostDrawable = nullptr;
 	gGhostOf = nullptr;
+	gGhostRallyId = INVALID_DRAWABLE_ID;
+	gGhostRallyDrawable = nullptr;
+	gGhostRallyLocal.zero();
 	dropGrid();
 }
 
@@ -4166,6 +4189,45 @@ int gGhost(lua_State *L)
 		gGhostId = d->getID();
 		gGhostDrawable = d;
 		gGhostOf = t;
+		if (ghostRallyRefinementGridOn())
+		{
+			// Retail 0x00A94DA0 -> 0x00A8D5F0: spawn companion RallyPointMarker preview ghost when
+			// QueueProductionExitUpdate::NaturalRallyPoint has |NaturalRallyPoint|^2 > 0.0001f, offset by +20 along normalize(NaturalRallyPoint).
+			const ModuleInfo &mi = t->getBehaviorModuleInfo();
+			const QueueProductionExitUpdateModuleData *qmd = nullptr;
+			for (Int i = 0; i < mi.getCount(); ++i)
+			{
+				if ((qmd = dynamic_cast<const QueueProductionExitUpdateModuleData *>(mi.getNthData(i))) != nullptr)
+					break;
+			}
+			if (qmd)
+			{
+				const Real nx = qmd->m_naturalRallyPoint.x;
+				const Real ny = qmd->m_naturalRallyPoint.y;
+				const Real nz = qmd->m_naturalRallyPoint.z;
+				const Real lenSq = nx * nx + ny * ny + nz * nz;
+				if (lenSq > 0.0001f)
+				{
+					const Real invLen = 1.0f / sqrtf(lenSq);
+					gGhostRallyLocal.x = nx + nx * invLen * 20.0f;
+					gGhostRallyLocal.y = ny + ny * invLen * 20.0f;
+					gGhostRallyLocal.z = nz + nz * invLen * 20.0f;
+					Sage::ScopedGame sg(gameForPlayerOrName(localPlayer()));
+					const ThingTemplate *marker = TheThingFactory->findTemplate(Sage::objectName("RallyPointMarker").c_str(), FALSE);
+					if (!marker)
+						marker = TheThingFactory->findTemplate("RallyPointMarker", FALSE);
+					if (marker)
+					{
+						if (Drawable *rd = TheThingFactory->newDrawable(marker, DRAWABLE_STATUS_NO_STATE_PARTICLES))
+						{
+							rd->setDrawableOpacity(ghostStateOn() ? 0.45f : TheGlobalData->m_objectPlacementOpacity);
+							gGhostRallyId = rd->getID();
+							gGhostRallyDrawable = rd;
+						}
+					}
+				}
+			}
+		}
 	}
 	Coord3D at = ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3));
 	at.z = surface(at.x, at.y);   // (on the sea: on it, as it will float there)
@@ -4185,12 +4247,29 @@ int gGhost(lua_State *L)
 		else
 			d->clearModelConditionState(MODELCONDITION_OVER_WATER);
 	}
-	d->setOrientation(static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES));
-	d->colorTint(lua_isnoneornil(L, 5) || lua_toboolean(L, 5) ? nullptr : &GHOST_REFUSED);
+	const Real angleRad = static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES);
+	const bool placeOk = lua_isnoneornil(L, 5) || lua_toboolean(L, 5);
+	d->setOrientation(angleRad);
+	d->colorTint(placeOk ? nullptr : &GHOST_REFUSED);
+	Drawable *rd = ghostRally();
+	Coord3D rallyAt = at;
+	if (rd)
+	{
+		const Real cs = cosf(angleRad), sn = sinf(angleRad);
+		rallyAt.x = at.x + gGhostRallyLocal.x * cs - gGhostRallyLocal.y * sn;
+		rallyAt.y = at.y + gGhostRallyLocal.x * sn + gGhostRallyLocal.y * cs;
+		rallyAt.z = surface(rallyAt.x, rallyAt.y);
+		rd->setPosition(&rallyAt);
+		rd->setOrientation(angleRad);
+		rd->colorTint(placeOk ? nullptr : &GHOST_REFUSED);
+	}
 	lua_pushboolean(L, 1);
 	// (E229 12-11) and whether it floats (its OVER_WATER: the tests')
 	lua_pushboolean(L, d->getModelConditionFlags().test(MODELCONDITION_OVER_WATER) ? 1 : 0);
-	return 2;
+	lua_pushboolean(L, rd != nullptr ? 1 : 0);
+	lua_pushnumber(L, rallyAt.x);
+	lua_pushnumber(L, rallyAt.y);
+	return 5;
 }
 
 // --- (R10.12) Red Alert 3's placement grid (RA3PlacementGrid, RA3GameAPI.h) -------------------------------------------
@@ -7360,6 +7439,75 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 			!(v != nullptr && v[0] == '1');
 		lua_pushboolean(L, on ? 1 : 0);
+		return 1;
+	}},
+	{"ghostRallyRefinementGrid", [](lua_State *L) -> int {
+		lua_pushboolean(L, ghostRallyRefinementGridOn() ? 1 : 0);
+		return 1;
+	}},
+	{"containPips", [](lua_State *L) -> int {
+		const ObjectID id = static_cast<ObjectID>(luaL_checkinteger(L, 1));
+		const Object *o = TheGameLogic ? TheGameLogic->findObjectByID(id) : nullptr;
+		bool isGarrison = false;
+		std::vector<RA3UIData::ContainPipSlot> slots;
+		const bool shown = o && RA3UIData::containPipsOf(o, isGarrison, slots);
+		lua_pushboolean(L, shown ? 1 : 0);
+		lua_pushinteger(L, static_cast<lua_Integer>(slots.size()));
+		lua_pushboolean(L, isGarrison ? 1 : 0);
+		return 3;
+	}},
+	{"activeLaser", [](lua_State *L) -> int {
+		const ObjectID id = static_cast<ObjectID>(luaL_checkinteger(L, 1));
+		const Int laserId = static_cast<Int>(luaL_optinteger(L, 2, -1));
+		const Object *o = TheGameLogic ? TheGameLogic->findObjectByID(id) : nullptr;
+		Drawable *draw = o ? o->getDrawable() : nullptr;
+		Coord3D tgt = {0.0f, 0.0f, 0.0f};
+		if (draw)
+		{
+			for (DrawModule **dm = draw->getDrawModules(); dm && *dm; ++dm)
+			{
+				if (const LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
+				{
+					if (li->getActiveLaserTarget(laserId, tgt))
+					{
+						lua_pushboolean(L, 1);
+						lua_pushnumber(L, tgt.x);
+						lua_pushnumber(L, tgt.y);
+						lua_pushnumber(L, tgt.z);
+						return 4;
+					}
+				}
+			}
+		}
+		lua_pushboolean(L, 0);
+		return 1;
+	}},
+	{"drawConditions", [](lua_State *L) -> int {
+		const ObjectID id = static_cast<ObjectID>(luaL_checkinteger(L, 1));
+		const Object *o = TheGameLogic ? TheGameLogic->findObjectByID(id) : nullptr;
+		const Drawable *draw = o ? o->getDrawable() : nullptr;
+		if (!draw)
+			return 0;
+		const ModelConditionFlags dc = draw->getDrawConditions();
+		const int n = lua_gettop(L);
+		for (int i = 2; i <= n; ++i)
+		{
+			const char *name = luaL_checkstring(L, i);
+			const Int bit = ModelConditionFlags::getSingleBitFromName(name);
+			lua_pushboolean(L, (bit >= 0 && dc.test(bit)) ? 1 : 0);
+		}
+		return n >= 2 ? (n - 1) : 0;
+	}},
+	{"canAttackObject", [](lua_State *L) -> int {
+		const ObjectID srcId = static_cast<ObjectID>(luaL_checkinteger(L, 1));
+		const ObjectID dstId = static_cast<ObjectID>(luaL_checkinteger(L, 2));
+		const bool forced = lua_toboolean(L, 3) != 0;
+		const Object *src = TheGameLogic ? TheGameLogic->findObjectByID(srcId) : nullptr;
+		const Object *dst = TheGameLogic ? TheGameLogic->findObjectByID(dstId) : nullptr;
+		const CanAttackResult res = (src && dst)
+			? src->getAbleToAttackSpecificObject(forced ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET, dst, CMD_FROM_PLAYER)
+			: ATTACKRESULT_NOT_POSSIBLE;
+		lua_pushboolean(L, res != ATTACKRESULT_NOT_POSSIBLE ? 1 : 0);
 		return 1;
 	}},
 	{"dragTolerance", [](lua_State *L) -> int {

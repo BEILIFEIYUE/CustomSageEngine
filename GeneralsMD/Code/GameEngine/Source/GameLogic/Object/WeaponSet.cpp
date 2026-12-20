@@ -1233,6 +1233,28 @@ Bool WeaponSet::ra3ForceAttackFriendOn()
 	return !(v != nullptr && v[0] == '1');
 }
 
+Bool WeaponSet::ra3ForceAttackHoverClickOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FORCE_ATTACK_HOVER_CLICK_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+Bool WeaponSet::ra3IsTargetForceAttacked(const Object *source, const Object *victim)
+{
+	if (!ra3ForceAttackFriendOn() || source == nullptr)
+		return FALSE;
+	if (!ra3IsSourceForceAttacking(source, FALSE))
+		return FALSE;
+	if (!ra3ForceAttackHoverClickOn())
+		return TRUE;
+	const AIUpdateInterface *ai = source->getAI();
+	if (!ai)
+		return TRUE;
+	return victim != nullptr && (victim == ai->getCurrentVictim() || victim == const_cast<AIUpdateInterface *>(ai)->getGoalObject());
+}
+
 Bool WeaponSet::ra3IsSourceForceAttacking(const Object *source, Bool explicitForced)
 {
 	if (!ra3ForceAttackFriendOn())
@@ -1314,7 +1336,7 @@ Int WeaponSet::ra3ChooseInGroup(Int group, const Object *obj, const Object *vict
 		else
 		if (weapon->getStatus() == OUT_OF_AMMO && !weapon->getAutoReloadsClip())
 			continue;
-		if (!weaponTakes(weapon, obj, victim))
+		if (!weaponTakes(weapon, obj, victim, ra3IsTargetForceAttacked(obj, victim)))
 			continue;
 		const Bool ready = m_curWeaponTemplateSet->isNoInterleavedFiring() ? weapon->getStatus() != OUT_OF_AMMO
 		                                                                    : weapon->getStatus() == READY_TO_FIRE;
@@ -1683,7 +1705,7 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 			continue;
 		if (weapon->getStatus() != READY_TO_FIRE)
 			continue;
-		if (!weaponTakes(weapon, source, victim))
+		if (!weaponTakes(weapon, source, victim, ra3IsTargetForceAttacked(source, victim)))
 			continue;
 		if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
 			continue;
@@ -2225,7 +2247,7 @@ Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victi
 
 		// weapon not allowed to target this kind of thing.
 		// OpenCNC (R11.2 (3)): nor one Red Alert 3 forbids it (ForbiddenAntiMask), nor one whose effects all refuse it
-		if (!weaponTakes(weapon, obj, victim))
+		if (!weaponTakes(weapon, obj, victim, ra3IsTargetForceAttacked(obj, victim)))
 			continue;
 
 		if (!weapon->isWithinTargetPitch(obj, victim))

@@ -1432,6 +1432,10 @@ void bindSpecialPowerBaseData(const Sage::BinarySpecialPowerBaseSpec &src, Speci
 		dst->m_ra3SelfOpacity = SageBinaryBinder::iniQuantizeNum(src.ra3SelfOpacity);
 	if (src.ra3SelfOpacityTimeMs != 0)
 		dst->m_ra3SelfOpacityTime = SageBinaryBinder::msToFramesDuration(src.ra3SelfOpacityTimeMs);
+	if (!src.ra3SetModelCondition.empty())
+		dst->m_ra3SetModelCondition = src.ra3SetModelCondition.c_str();
+	if (src.ra3SetModelConditionTimeMs != 0)
+		dst->m_ra3SetModelConditionTime = SageBinaryBinder::msToFramesDuration(src.ra3SetModelConditionTimeMs);
 	if (src.hasRA3DisabledTypesToIgnore)
 	{
 		dst->m_ra3DisabledTypesToIgnore.clear();

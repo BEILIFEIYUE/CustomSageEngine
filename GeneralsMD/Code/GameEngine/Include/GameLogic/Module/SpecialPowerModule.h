@@ -127,6 +127,8 @@ public:
 	Int					m_ra3MaxAircraftToRecall = 0;	///< RecallUnitsSpecialPower MaxAircraftToRecall (0 = unlimited)
 	Bool				m_ra3PlayReturnVoice = FALSE;	///< RecallUnitsSpecialPower PlayReturnVoiceFromRecalledUnit
 	Int					m_ra3ObjectFilterDistType = 0;	///< ObjectFilterDistType (0=CENTER_2D, 1=CIRCLE; 0x709FF0)
+	AsciiString			m_ra3SetModelCondition;			///< SpecialPower SetModelCondition (e.g. USER_7 on Javelin RadarLock)
+	UnsignedInt			m_ra3SetModelConditionTime = 0;	///< SpecialPower SetModelConditionTime (logic frames)
 };
 
 //-------------------------------------------------------------------------------------------------

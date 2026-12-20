@@ -347,6 +347,7 @@ void runAIProduction(const AIOrder &o)
 }
 Int s_abilityApproach = 0;	// (e21_amove) RA3Orders::givingAbilityApproach
 Int s_abilitySpot = 0;	// (rules 4, E218-SPOT 12-08, SPOT124) RA3Orders::givingAbilitySpot
+Int s_attachOrSlaveOrders = 0;	// (Playtest-11 #4) RA3Orders::givingAttachOrSlaveOrder
 
 /// while a module's own order is given (RA3Orders::givingModuleOrder); and the AI player's (givingAIPlayerOrder)
 struct ModuleOrder
@@ -354,6 +355,7 @@ struct ModuleOrder
 	Bool on;
 	Bool aiPlayer;
 	Bool slave;	///< (S-B) ORIGIN_SLAVE
+	Bool attachOrSlave;
 	explicit ModuleOrder(RA3Orders::Origin origin)
 		: on(origin != RA3Orders::ORIGIN_AI_PLAYER && origin != RA3Orders::ORIGIN_SQUAD),
 		  aiPlayer(origin == RA3Orders::ORIGIN_AI_PLAYER)
@@ -365,6 +367,9 @@ struct ModuleOrder
 		slave = origin == RA3Orders::ORIGIN_SLAVE;	// (S-B)
 		if (slave)
 			++s_slaveOrders;
+		attachOrSlave = (origin == RA3Orders::ORIGIN_ATTACH || origin == RA3Orders::ORIGIN_SLAVE);
+		if (attachOrSlave)
+			++s_attachOrSlaveOrders;
 	}
 	~ModuleOrder()
 	{
@@ -374,6 +379,8 @@ struct ModuleOrder
 			--s_aiPlayerOrders;
 		if (slave)
 			--s_slaveOrders;
+		if (attachOrSlave)
+			--s_attachOrSlaveOrders;
 	}
 };
 }
@@ -389,6 +396,11 @@ Bool givingModuleOrder()
 Bool givingSlaveOrder()
 {
 	return s_slaveOrders > 0;
+}
+
+Bool givingAttachOrSlaveOrder()
+{
+	return s_attachOrSlaveOrders > 0;
 }
 
 Bool givingAIPlayerOrder()

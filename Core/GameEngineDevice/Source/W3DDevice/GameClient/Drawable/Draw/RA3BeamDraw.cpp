@@ -396,7 +396,49 @@ struct Beam
 	bool hasSweepLine = false;              // RAU 1.0 E2 (0x007A7BC0): world-space sweepStart/sweepEnd frozen at activation
 	Coord3D sweepStart = {0, 0, 0};         // SweepingLaserStateModule +164..172
 	Coord3D sweepEnd = {0, 0, 0};           // SweepingLaserStateModule +176..184
+	std::string targetBone;                 // Retail 0x747810 -> 0x725D90 PreferredTargetBone (e.g. FX_WeaponA)
+	bool hasLocalTarget = false;            // Retail 0x77C3C0 -> 0x6FEDD0 Float_xform3 victim-local aim point
+	Coord3D localTarget = {0, 0, 0};
 };
+
+bool laserTargetBoneOrderingOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+void resolveBeamVictimTarget(const Beam &b, const Object *victim, Coord3D &to)
+{
+	if (!victim)
+		return;
+	if (laserTargetBoneOrderingOn())
+	{
+		if (!b.targetBone.empty())
+		{
+			Matrix3D bm;
+			if (victim->getDrawable() && RA3ModelDraw::boneWorld(victim->getDrawable(), b.targetBone.c_str(), bm))
+			{
+				to.x = bm.Get_X_Translation();
+				to.y = bm.Get_Y_Translation();
+				to.z = bm.Get_Z_Translation();
+				return;
+			}
+			if (victim->getSingleLogicalBonePosition(b.targetBone.c_str(), &to, nullptr))
+				return;
+		}
+		if (b.hasLocalTarget)
+		{
+			const Matrix3D *tm = victim->getTransformMatrix();
+			Vector3 w;
+			Matrix3D::Transform_Vector(*tm, Vector3(b.localTarget.x, b.localTarget.y, b.localTarget.z), &w);
+			to.x = w.X;
+			to.y = w.Y;
+			to.z = w.Z;
+			return;
+		}
+	}
+	victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+}
 
 struct LaserRuntime
 {
@@ -1237,7 +1279,7 @@ void RA3LaserDraw::doDrawModule(const Matrix3D *transformMtx)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive)
+void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive, const char* targetBone, const Coord3D* localTarget)
 {
 	if (!m_state)
 		m_state = new LaserRuntime;
@@ -1308,6 +1350,10 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 			b.wslot = wslot;
 			b.victim = victim;
 			b.target = target;
+			b.targetBone = targetBone ? targetBone : "";
+			b.hasLocalTarget = localTarget != nullptr;
+			if (localTarget)
+				b.localTarget = *localTarget;
 			b.end = now + (frames ? frames : 1);
 			b.overShoot = overShoot;
 			snapshotSweepLine(b);
@@ -1323,6 +1369,10 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	b.wslot = wslot;
 	b.victim = victim;
 	b.target = target;
+	b.targetBone = targetBone ? targetBone : "";
+	b.hasLocalTarget = localTarget != nullptr;
+	if (localTarget)
+		b.localTarget = *localTarget;
 	b.start = now;
 	b.end = b.start + (frames ? frames : 1);
 	b.overShoot = overShoot;
@@ -1335,6 +1385,33 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 		        getDrawable() ? getDrawable()->getTemplate()->getName().str() : "?", (int)wslot, frames, target.x, target.y, target.z);
 		fflush(stderr);
 	}
+}
+
+Bool RA3LaserDraw::getActiveLaserTarget(Int laserId, Coord3D& outTarget) const
+{
+	const LaserRuntime *r = static_cast<const LaserRuntime *>(m_state);
+	if (!r || !TheGameLogic)
+		return FALSE;
+	if (laserId >= 0 && r->look.laserStateId != laserId)
+		return FALSE;
+	const Object *owner = getDrawable() ? getDrawable()->getObject() : nullptr;
+	static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
+	const bool rauStrict = r->look.isUprising && !rauCompatOld;
+	if (!statusNow(r->look.rule, r->look.valid, owner, rauStrict))
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (const Beam &b : r->beams)
+	{
+		if (!b.on || now >= b.end)
+			continue;
+		Coord3D to = b.target;
+		const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr;
+		if (victim)
+			resolveBeamVictimTarget(b, victim, to);
+		outTarget = to;
+		return TRUE;
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1434,7 +1511,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			!(getenv("GGC_RAU_STREAM_SLAVE_OLD") && getenv("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
 		const bool laserRangeGate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 			!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
-		if (allowed && !r->look.converging && r->look.weaponSlotId >= 0 && !(r->look.isStream && rauStreamSlave))
+		// Retail LaserStateModule (0x7C3A40 / 0x7C3B30) only lights when activated by ActivateLaserNugget (or Sweeping/Converging);
+		// never pre-light during PreAttackDelay (e.g. Javelin RadarLock 3.5s lock-on or Spectrum Tower 1.0s charge).
+		if (!laserTargetBoneOrderingOn() && allowed && !r->look.converging && r->look.weaponSlotId >= 0 && !(r->look.isStream && rauStreamSlave))
 		{
 			const Drawable *draw = d->getDrawable();
 			const Object *obj = draw ? draw->getObject() : nullptr;
@@ -1515,7 +1594,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				continue;
 			}
 			if (victim)
-				victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+				resolveBeamVictimTarget(b, victim, to);
 			// OpenCNC (rules 4, Phase 1B-2: LaserState::EndOffset 0x72C790, client-only 0-CRC)
 			if (r->look.hasEndOffset && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 				!(GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD") && GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD")[0] == '1'))
