@@ -31,6 +31,7 @@
 #include "Common/SageXmlView.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GlobalData.h"	// (E231 12-12, UI-4: the selection flash's SelectionFlashSaturationFactor)
+#include "Common/LogicSwitch.h"
 #include "GameClient/Display.h"	// (E231 12-12, UI-4: the health bar's scale)
 #include "GameClient/Drawable.h"	// (E231 12-12, UI-4: the selection flash)
 #include "GameLogic/GameLogic.h"
@@ -1023,6 +1024,11 @@ bool RA3UIData::containPipsOf(const Object *o, bool &outIsGarrison, std::vector<
 	const ContainModuleInterface *contain = const_cast<Object *>(o)->getContain();
 	const OpenContain *oc = contain ? dynamic_cast<const OpenContain *>(contain) : nullptr;
 	if (!oc || !oc->ra3ShowsPips())
+		return false;
+	const char *pipsOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
+	const bool pipsParityOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(pipsOld != nullptr && pipsOld[0] == '1');
+	if (pipsParityOn && contain->isRA3EngineerContain())
 		return false;
 	const Int maxSlots = contain->getContainMax();
 	if (maxSlots <= 0 || maxSlots > 20)

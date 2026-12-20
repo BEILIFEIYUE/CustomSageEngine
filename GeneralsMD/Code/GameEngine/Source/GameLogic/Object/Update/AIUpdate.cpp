@@ -7608,7 +7608,10 @@ void AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSource
 	const char *abilityMoveOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_MOVE_OLD");
 	const Bool abilityOrder = !(abilityMoveOld != nullptr && abilityMoveOld[0] == '1') && RA3Orders::givingAbilityApproach()
 		&& (OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE));
-	if (!isIdle() && cmdSource == CMD_FROM_AI && !aiPlayerOrder && !abilityOrder) {
+	const char *droneIdleOld = GGC_LOGIC_ENV("GGC_RA3_DRONE_DETACH_IDLE_OLD");
+	const Bool droneModuleOrder = !(droneIdleOld != nullptr && droneIdleOld[0] == '1') && RA3Orders::givingAttachOrSlaveOrder()
+		&& TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	if (!isIdle() && cmdSource == CMD_FROM_AI && !aiPlayerOrder && !abilityOrder && !droneModuleOrder) {
 		// This is an internally generated move to, and we are in a non-idle state. [8/19/2003]
 		// Our state could be the source of this command, so
 		// Move for 20 seconds [8/19/2003]

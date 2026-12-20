@@ -570,6 +570,7 @@ public:
 	/// smoke bomb). Not saved: only the look, for seconds
 	void setRA3TimedOpacity( Real opacity, UnsignedInt untilFrame ) { m_ra3TimedOpacity = opacity; m_ra3TimedOpacityUntil = untilFrame; }
 	Real ra3TimedOpacity() const;
+	void setRA3TimedModelCondition( ModelConditionFlagType mc, UnsignedInt untilFrame ) { m_ra3TimedModelCondition = mc; m_ra3TimedModelConditionUntil = untilFrame; }
 	/// OpenCNC (E243 12-13, V1 CREATE_FX) its object's onCreate effects (UnitSpecificFX RA3CreateFX<n>, rules 4): 0 not looked at yet (its
 	/// first update plays them), 1 none played (none, or not rules 4, or GGC_RA3_CREATE_FX_OLD=1, or a loaded drawable), 2 played. Not
 	/// saved: only the look
@@ -752,6 +753,8 @@ private:
 	Real m_effectiveStealthOpacity;			///< opacity actually used to render with, after the pulse and stuff.
 	Real m_ra3TimedOpacity;					///< OpenCNC (Red Alert 3): see-through this much (setRA3TimedOpacity)
 	UnsignedInt m_ra3TimedOpacityUntil;	///< until this logic frame; 0: not
+	ModelConditionFlagType m_ra3TimedModelCondition;	///< OpenCNC (Red Alert 3): SpecialPower SetModelCondition (0-CRC draw only)
+	UnsignedInt m_ra3TimedModelConditionUntil;	///< until this logic frame; 0: not
 	Int m_ra3CreateFXState;				///< OpenCNC (E243 12-13, V1 CREATE_FX) ra3CreateFXState
 	const Sage::Asset *m_ra3RiftShader;	///< OpenCNC (E260 12-14, RIFT_SHADER) getRA3RiftShader
 	UnsignedInt m_ra3NextVoiceSelectUnderFireFrame;	///< VoiceSelectUnderFireTimeout cooldown (0-CRC client only)

@@ -195,7 +195,8 @@ class LaserBeamDrawInterface
 {
 public:
 	/// laserId: the LaserState's id (a weapon's beam, replaces the one before), or -1 (one more beam: a Prism node's)
-	virtual void activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive = FALSE) = 0;
+	virtual void activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive = FALSE, const char* targetBone = nullptr, const Coord3D* localTarget = nullptr) = 0;
+	virtual Bool getActiveLaserTarget(Int laserId, Coord3D& outTarget) const { (void)laserId; (void)outTarget; return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------

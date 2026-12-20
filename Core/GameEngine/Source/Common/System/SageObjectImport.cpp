@@ -11199,6 +11199,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					if (const Asset *am = ref(m, "AttributeModifier", "AttributeModifier"))
 						appendTaggedModifier(behaviors, "    SelfAttributeModifier = ", am, 0, "\n");
 				ra3IdleWhenStartingLine(behaviors, m);	// OpenCNC (rules 4, E204 12-08, 8f-1: POWER_NUGGET) not inlined (Importer::object's frame)
+				if (m.has("SetModelCondition") && m.getFloat("SetModelConditionTime", 0.0f) > 0.0f)
+					if (const char *mc = enumName(ModelConditionNames, m.getInt("SetModelCondition", -1)))
+					{
+						behaviors += std::string("    RA3SetModelCondition = ") + mc + "\n";
+						behaviors += "    RA3SetModelConditionTime = " + num(roundf(m.getFloat("SetModelConditionTime", 0.0f) * 1000.0f)) + "\n";
+					}
 				// (2026-10-31, test5) the TimedOpacityUpdate it switches on (its Modules' ModuleId): the object see-through
 				// that much for Duration (the Shinobi's smoke bomb: half for 10 s; the original's f5304-5455)
 				if (m.isType("ActivateModuleSpecialPower"))
@@ -16570,6 +16576,8 @@ static bool parseSpecialPowerBaseKeyLine(const std::vector<std::string> &toks, B
 	}
 	if (k == "RA3SelfOpacity") { sp.hasRA3SelfOpacity = true; sp.ra3SelfOpacity = (float)atof(toks[2].c_str()); return true; }
 	if (k == "RA3SelfOpacityTime") { sp.ra3SelfOpacityTimeMs = parseU32Ms(toks[2]); return true; }
+	if (k == "RA3SetModelCondition") { sp.ra3SetModelCondition = toks[2]; return true; }
+	if (k == "RA3SetModelConditionTime") { sp.ra3SetModelConditionTimeMs = parseU32Ms(toks[2]); return true; }
 	if (k == "RA3DisabledTypesToIgnore")
 	{
 		sp.hasRA3DisabledTypesToIgnore = true;

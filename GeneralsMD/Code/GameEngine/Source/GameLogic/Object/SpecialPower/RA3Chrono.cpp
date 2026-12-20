@@ -31,6 +31,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3Chrono.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
@@ -958,6 +959,12 @@ static Bool ra3RiftShaderOn()
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+static Bool ra3ChronoRiftPhaseCollideOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
 /// (E260, RIFT_SHADER: R51-87 = R51C-87; 7CAA70 7CABC7-7CABE1, E2: with its data's Shader the drawable 75D0B0 has just hidden is shown again
 /// (529280(0)) and drawn with that ShaderOverride (539060)) what the teleport has just taken out of time drawn with it: shown, its look the
 /// ShaderOverride of that name (the client's: Drawable::setRA3RiftShader; RA3ModelDraw's lookOf). Not saved (a game loaded in the rift:
@@ -1140,6 +1147,17 @@ void RA3ChronoUpdate::ra3Vanish(Job &j, Object *o)
 	if (body)
 		body->setIndestructible(TRUE);
 	o->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), TRUE);
+	if (ra3ChronoRiftPhaseCollideOn())
+	{
+		// Retail 0x007CAA70 -> 0x0075D0B0: sets NOT_IN_WORLD (bit 55) + NO_COLLISIONS and removes pathfind footprint & unit cell claims.
+		RA3WeaponStatuses::setByEngine(o, "NOT_IN_WORLD", TRUE);
+		if (TheAI && TheAI->pathfinder())
+		{
+			TheAI->pathfinder()->removeObjectFromPathfindMap(o);
+			TheAI->pathfinder()->removePos(o);
+			TheAI->pathfinder()->removeGoal(o);
+		}
+	}
 	o->setDisabled(DISABLED_PARALYZED);
 	TheGameLogic->deselectObject(o, PLAYERMASK_ALL, TRUE);
 	if (AIUpdateInterface *ai = o->getAI())
@@ -1151,6 +1169,9 @@ void RA3ChronoUpdate::ra3Vanish(Job &j, Object *o)
 void RA3ChronoUpdate::ra3Appear(Object *o, const Coord3D &to, UnsignedInt frames, Bool wasIndestructible)
 {
 	// 7CABF0: back in the world there, PARALYZED again till now + its fade-in (745A50, then 7AE860 with that frame)
+	const Bool phaseCollide = ra3ChronoRiftPhaseCollideOn() && RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD");
+	if (ra3ChronoRiftPhaseCollideOn())
+		RA3WeaponStatuses::setByEngine(o, "NOT_IN_WORLD", FALSE);
 	o->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), FALSE);
 	if (Drawable *draw = o->getDrawable())
 		draw->setDrawableHidden(FALSE);
@@ -1160,6 +1181,11 @@ void RA3ChronoUpdate::ra3Appear(Object *o, const Coord3D &to, UnsignedInt frames
 	if (BodyModuleInterface *body = o->getBodyModule())
 		body->setIndestructible(wasIndestructible);
 	o->setPosition(&to);
+	if (phaseCollide && TheAI && TheAI->pathfinder())
+	{
+		TheAI->pathfinder()->addObjectToPathfindMap(o);
+		TheAI->pathfinder()->updatePos(o, o->getPosition());
+	}
 	o->clearDisabled(DISABLED_PARALYZED);
 	if (frames > 0 && !o->isEffectivelyDead())
 		o->setDisabledUntil(DISABLED_PARALYZED, TheGameLogic->getFrame() + frames);

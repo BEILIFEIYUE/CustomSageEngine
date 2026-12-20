@@ -968,6 +968,18 @@ StateReturnType AIStateMachine::setTemporaryState( StateID newStateID, Int frame
 	newStateID = machineStateFor(newStateID);
 	// extract the state associated with the given ID
 	State *newState = internalGetState( newStateID );
+	// Retail 0x00787500 / 0x00810BD0 has no Generals temporary-state override; aliasing m_temporaryState == m_currentState
+	// on a singleton SageState destroys m_currentState->m_child on temporary-state exit and leaves m_currentState stuck forever.
+	const char *droneIdleOld = GGC_LOGIC_ENV("GGC_RA3_DRONE_DETACH_IDLE_OLD");
+	if (!(droneIdleOld != nullptr && droneIdleOld[0] == '1') &&
+	    TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    newState != nullptr && newStateID == getCurrentStateID())
+	{
+		if (m_temporaryState && m_temporaryState != newState)
+			m_temporaryState->onExit(EXIT_RESET);
+		m_temporaryState = nullptr;
+		return setState(newStateID);
+	}
 #ifdef STATE_MACHINE_DEBUG
 	if (getWantsDebugOutput())
 	{

@@ -116,6 +116,10 @@ RA3EngineerContainModuleData::RA3EngineerContainModuleData() : m_fxForCapture(nu
 	m_infiltrateBlocked(0), m_infiltrateFX(nullptr)
 {
 	m_containMax = 1;
+	// Retail 0x007DFDA0: EngineerContain / InfiltratorContain are BehaviorModules (not OpenContain) and never have ShowPips.
+	const char *pipsOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
+	if (!(pipsOld && pipsOld[0] == '1'))
+		m_ra3ShowPips = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

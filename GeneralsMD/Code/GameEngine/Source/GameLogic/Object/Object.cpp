@@ -1587,7 +1587,45 @@ static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
 /// FIRING_OR_PREATTACK / FIRING_OR_RELOADING of it off, then n's: 1 PREATTACK, 2 FIRING, 3 BETWEEN_FIRING_SHOTS, 5 RELOADING; not 0:
 /// USING_WEAPON (STAND-IN: no WEAPONSLOTID_0n, the engine has none); 1 / 2 FIRING_OR_PREATTACK; 2 / 5 FIRING_OR_RELOADING. Before it,
 /// 727740 on 1 / 2 when 14 comes on (STAND-IN for 14: no slot in 1 / 2 till now): FIRING_OR_PREATTACK off for every letter
-static void ra3ApplyWeaponState(const Object *obj, Drawable *d, Byte *last, Int slot, Int n)
+static Bool ra3LaserTargetBoneOrderingOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// Retail 0x00713310 indexes _A/_B/_C weapon model condition flags by the weapon's XML Ordering
+/// (PRIMARY_WEAPON=0 -> _A, SECONDARY_WEAPON=1 -> _B, TERTIARY_WEAPON=2 -> _C), not the packed engine slot index.
+static Int ra3WeaponOrderingLetter(const Object *obj, Int engineSlot)
+{
+	if (!ra3LaserTargetBoneOrderingOn() || obj == nullptr || engineSlot < 0 || engineSlot >= WEAPONSLOT_COUNT)
+		return engineSlot;
+	const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)engineSlot);
+	if (w == nullptr || w->getTemplate() == nullptr)
+		return engineSlot;
+	const std::vector<ThingTemplate::RA3WeaponSlotSpec> &specs = obj->getTemplate()->getRA3WeaponSlots();
+	if (specs.empty())
+		return engineSlot;
+	const Int wantSlotId = obj->getRA3SlotIdOf((WeaponSlotType)engineSlot);
+	const AsciiString &wName = w->getTemplate()->getName();
+	if (wantSlotId > 0)
+	{
+		for (size_t s = 0; s < specs.size(); ++s)
+		{
+			if (specs[s].slotId != wantSlotId)
+				continue;
+			for (size_t e = 0; e < specs[s].entries.size(); ++e)
+				if (specs[s].entries[e].weaponName == wName && specs[s].entries[e].ordering >= 0 && specs[s].entries[e].ordering < 3)
+					return specs[s].entries[e].ordering;
+		}
+	}
+	for (size_t s = 0; s < specs.size(); ++s)
+		for (size_t e = 0; e < specs[s].entries.size(); ++e)
+			if (specs[s].entries[e].weaponName == wName && specs[s].entries[e].ordering >= 0 && specs[s].entries[e].ordering < 3)
+				return specs[s].entries[e].ordering;
+	return engineSlot;
+}
+
+static void ra3ApplyWeaponState(const Object *obj, Drawable *d, Byte *last, Int slot, Int n, Int letterOverride = -1)
 {
 	static const ModelConditionFlagType PRE[3] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C};
 	static const ModelConditionFlagType FIR[3] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C};
@@ -1601,6 +1639,7 @@ static void ra3ApplyWeaponState(const Object *obj, Drawable *d, Byte *last, Int 
 		MODELCONDITION_FIRING_OR_RELOADING_C};
 	if (d == nullptr || slot < 0 || slot >= WEAPONSLOT_COUNT)
 		return;
+	const Int letter = letterOverride >= 0 ? letterOverride : ra3WeaponOrderingLetter(obj, slot);
 	if (n == 1 || n == 2)
 	{
 		Bool on14 = FALSE;
@@ -1615,37 +1654,37 @@ static void ra3ApplyWeaponState(const Object *obj, Drawable *d, Byte *last, Int 
 			d->clearModelConditionFlags(all);
 		}
 	}
-	if (slot < 3)
+	if (letter >= 0 && letter < 3)
 	{
 		ModelConditionFlags clr, set;
-		clr.set(PRE[slot]);
-		clr.set(FIR[slot]);
-		clr.set(BET[slot]);
-		clr.set(REL[slot]);
-		clr.set(USE[slot]);
-		clr.set(FOP[slot]);
-		clr.set(FORL[slot]);
+		clr.set(PRE[letter]);
+		clr.set(FIR[letter]);
+		clr.set(BET[letter]);
+		clr.set(REL[letter]);
+		clr.set(USE[letter]);
+		clr.set(FOP[letter]);
+		clr.set(FORL[letter]);
 		if (n == 1)
-			set.set(PRE[slot]);
+			set.set(PRE[letter]);
 		else if (n == 2)
-			set.set(FIR[slot]);
+			set.set(FIR[letter]);
 		else if (n == 3)
-			set.set(BET[slot]);
+			set.set(BET[letter]);
 		else if (n == 5)
-			set.set(REL[slot]);
+			set.set(REL[letter]);
 		if (n != 0)
-			set.set(USE[slot]);
+			set.set(USE[letter]);
 		if (n == 1 || n == 2)
-			set.set(FOP[slot]);
+			set.set(FOP[letter]);
 		if (n == 2 || n == 5)
-			set.set(FORL[slot]);
+			set.set(FORL[letter]);
 		d->clearAndSetModelConditionFlags(clr, set);
 	}
 	last[slot] = (Byte)(RA3_WSTATE_BASE + n);
 	static const Bool log = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
 	if (log && obj != nullptr)
 		fprintf(stderr, "[wmc] f%u %u %s slot %c state %d\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
-			obj->getTemplate()->getName().str(), (char)('A' + slot), n);
+			obj->getTemplate()->getName().str(), (char)('A' + (letter >= 0 && letter < 3 ? letter : slot)), n);
 }
 
 //=============================================================================
@@ -6058,6 +6097,9 @@ void Object::adjustModelConditionForWeaponStatus()
 	if (m_drawable && ra3WeaponStateMcOn())
 	{
 		const UnsignedInt nowMc = TheGameLogic->getFrame();
+		const Bool orderingOn = ra3LaserTargetBoneOrderingOn();
+		Int letterActiveState[3] = {0, 0, 0};
+		Bool letterPresent[3] = {FALSE, FALSE, FALSE};
 		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
 		{
 			const Weapon *w = m_weaponSet.getWeaponInWeaponSlot((WeaponSlotType)i);
@@ -6072,14 +6114,71 @@ void Object::adjustModelConditionForWeaponStatus()
 			// between: our status says ready once the aiming time is over)
 			if (n == 0 && w->isRA3PreFired() && m_lastWeaponCondition[i] == (Byte)(RA3_WSTATE_BASE + 1))
 				n = 1;
+			const Int letter = orderingOn ? ra3WeaponOrderingLetter(this, i) : i;
+			if (letter >= 0 && letter < 3)
+			{
+				letterPresent[letter] = TRUE;
+				if (n != 0)
+					letterActiveState[letter] = n;
+			}
 			if (m_lastWeaponCondition[i] == (Byte)(RA3_WSTATE_BASE + n))
 				continue;
 			ra3KeepWeaponStateBefore();	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: the states as at the frame's start)
-			ra3ApplyWeaponState(this, m_drawable, m_lastWeaponCondition, i, n);
+			// When two engine slots share the same retail Ordering letter (e.g. ground PRIMARY + AA PRIMARY),
+			// do not let a Ready slot overwrite an active non-Ready sibling slot's model condition on that letter.
+			if (orderingOn && n == 0 && letter >= 0 && letter < 3)
+			{
+				Bool siblingBusy = FALSE;
+				for (Int j = 0; j < WEAPONSLOT_COUNT; ++j)
+				{
+					if (j == i)
+						continue;
+					const Weapon *wj = m_weaponSet.getWeaponInWeaponSlot((WeaponSlotType)j);
+					if (wj && ra3WeaponOrderingLetter(this, j) == letter && ra3WeaponStateOf(wj, nowMc) != 0)
+					{
+						siblingBusy = TRUE;
+						break;
+					}
+				}
+				if (siblingBusy)
+				{
+					m_lastWeaponCondition[i] = (Byte)(RA3_WSTATE_BASE + n);
+					ra3NoteWeaponState(i);
+					continue;
+				}
+			}
+			ra3ApplyWeaponState(this, m_drawable, m_lastWeaponCondition, i, n, letter);
 			ra3NoteWeaponState( i );	// (E233)
 			// (the drawing, as before) the PreFire's animation over the time it takes
 			if (n == 1 && w->getPreAttackFinishedFrame() > nowMc)
 				m_drawable->setAnimationLoopDuration(w->getPreAttackFinishedFrame() - nowMc);
+		}
+		if (orderingOn)
+		{
+			// Clear any _A/_B/_C weapon flags left behind by a weapon set toggle (e.g. Javelin switching RadarLock _B <-> normal _A).
+			static const ModelConditionFlagType ALL_WMC[3][7] = {
+				{MODELCONDITION_PREATTACK_A, MODELCONDITION_FIRING_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_RELOADING_A, MODELCONDITION_USING_WEAPON_A, MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_RELOADING_A},
+				{MODELCONDITION_PREATTACK_B, MODELCONDITION_FIRING_B, MODELCONDITION_BETWEEN_FIRING_SHOTS_B, MODELCONDITION_RELOADING_B, MODELCONDITION_USING_WEAPON_B, MODELCONDITION_FIRING_OR_PREATTACK_B, MODELCONDITION_FIRING_OR_RELOADING_B},
+				{MODELCONDITION_PREATTACK_C, MODELCONDITION_FIRING_C, MODELCONDITION_BETWEEN_FIRING_SHOTS_C, MODELCONDITION_RELOADING_C, MODELCONDITION_USING_WEAPON_C, MODELCONDITION_FIRING_OR_PREATTACK_C, MODELCONDITION_FIRING_OR_RELOADING_C}
+			};
+			ModelConditionFlags orphanClr;
+			Bool anyOrphan = FALSE;
+			for (Int L = 0; L < 3; ++L)
+			{
+				if (!letterPresent[L] || letterActiveState[L] == 0)
+				{
+					for (Int f = 0; f < 7; ++f)
+					{
+						if (m_drawable->getModelConditionFlags().test(ALL_WMC[L][f]))
+						{
+							orphanClr.set(ALL_WMC[L][f]);
+							anyOrphan = TRUE;
+						}
+					}
+				}
+			}
+			if (anyOrphan)
+				m_drawable->clearModelConditionFlags(orphanClr);
 		}
 		return;
 	}

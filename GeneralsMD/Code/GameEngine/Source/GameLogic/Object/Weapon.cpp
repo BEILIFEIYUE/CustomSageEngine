@@ -2464,6 +2464,10 @@ void WeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID, co
 
 		for (; curVictim != nullptr; curVictim = iter ? iter->nextWithNumeric(&curVictimDistSqr) : nullptr)
 		{
+			const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(curVictim, "NOT_IN_WORLD"))
+				continue;
 			Bool killSelf = false;
 			// OpenCNC (Red Alert 3, bridges, commit 4b; test15's C2): a Red Alert 3 bridge's part is hurt only as the shot's
 			// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; Generals: never)

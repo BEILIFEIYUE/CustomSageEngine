@@ -1,0 +1,95 @@
+# playtest11_parity: End-to-end positive & negative matrix verification for Playtest-11 switches (rules 4, map_mp_2_feasel1).
+# Verifies both retail (d), dual-binding (ini DIFFBIND), and rollback (*_OLD=1, o) behavior plus negative controls:
+# - GGC_RA3_TECH_LINE_SHADER_OLD (#1): ConnectionLine.fx LineWidth=10, UVWorldSize=150, Wrap dual-layer scroll
+# - GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD (#2, #6, #9): EngineerContain/InfiltratorContain no ShowPips, ACV 5 unshrunk pips, structure repair anchor
+# - GGC_RA3_GHOST_RALLY_REFINEMENT_GRID_OLD (#3, #7): 4-col 52x52 SelectionRefinementPage grid, production placement ghost RallyPointMarker
+# - GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD (#5, #10): Spectrum Tower PrismLink PreferredTargetBone="FX_WeaponA", Javelin RadarLock no PreAttackDelay laser + USER_7/PREATTACK_B/FIRING_B
+# - GGC_RA3_FORCE_ATTACK_HOVER_CLICK_OLD (#11): Force-attacking unit does not report non-forced canAttack on friendly bystanders, still damages forced friendly target
+# - GGC_RA3_DRONE_DETACH_IDLE_OLD (#4): AlliedWarFactoryRepairDrone returns to idle state after detaching from healed vehicle
+# - GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD (#8): Chrono Rift phased-out target loses collision/pathfind/placement footprint and restores on return
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 100000
+0: reveal
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: lua tests.game.playtest11
+
+# Base & containers (#2, #3, #7, #9)
+0: spawn cy1 me AlliedConstructionYard at 1520 1980 facing -45
+0: spawn pp1 me AlliedPowerPlant at 1420 2080 facing -45
+0: spawn pp2 me AlliedPowerPlant at 1420 1980 facing -45
+0: spawn pp3 me AlliedPowerPlant at 1420 1880 facing -45
+0: spawn bk1 me AlliedBarracks at 1600 2120 facing -45
+0: spawn acv1 me AlliedAntiInfantryVehicle at 1680 2120 facing 0
+0: spawn u_pk me AlliedAntiInfantryInfantry at 1350 2150 facing 0
+0: spawn u_eng me AlliedEngineer at 1370 2150 facing 0
+0: spawn u_dog me AlliedScoutInfantry at 1390 2150 facing 0
+
+# #4: AlliedWarFactory + damaged tank for RepairDrone attach -> heal -> detach -> idle
+0: spawn wf1 me AlliedWarFactory at 1180 2260 facing 0
+0: spawn tank_dmg me AlliedAntiVehicleVehicleTech1 at 1255 2260 facing 0
+
+# #5: Spectrum Tower pair (st_assist links to st_main's FX_WeaponA crystal at z ~ +53.6)
+0: spawn st_main me AlliedBaseDefenseAdvanced at 1820 1640 facing 0
+0: spawn st_assist me AlliedBaseDefenseAdvanced at 1755 1640 facing 0
+0: spawn st_enemy enemy SovietConstructionYard at 1960 1640 facing 180
+
+# #8: Chrono Rift target structure blocking unit walk & building placement
+0: spawn rift_pp enemy SovietPowerPlant at 1700 1980 facing -45
+0: spawn walker_tk me AlliedAntiVehicleVehicleTech1 at 1570 1980 facing 0
+
+# #10: Javelin Soldier RadarLock vs high-HP enemy target
+0: spawn jav1 me AlliedAntiVehicleInfantry at 1520 1480 facing 0
+0: spawn jav_tgt enemy SovietConstructionYard at 1680 1480 facing 180
+
+# #11: Force-attacking tank vs forced friendly target + bystander friendly unit
+0: spawn fa_tank me AlliedAntiVehicleVehicleTech1 at 2120 2150 facing 0
+0: spawn ally_forced me AlliedConstructionYard at 2240 2150 facing 180
+0: spawn ally_bystander me AlliedAntiVehicleVehicleTech1 at 2120 2235 facing 0
+
+0: everyone stance HOLD_FIRE
+1: rankpoints 3240
+2: protocol PlayerTech_Allied_HighTechnology
+3: protocol PlayerTech_Allied_ChronoSwap
+4: protocol PlayerTech_Allied_SatelliteSweep
+5: protocol PlayerTech_Allied_PrecisionStrike
+6: protocol PlayerTech_Allied_ChronoRift_Rank1
+6: tank_dmg health 88
+
+# Start #11 force-attack, #5 Spectrum Tower attack + link, and #8 Chrono Rift Lvl1
+10: fa_tank forceattack ally_forced
+10: st_main attack st_enemy
+10: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 at 1700 1980
+10: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 at 1700 1980
+
+# Start #10 Javelin RadarLock toggle (frame 20 -> USER_7) and attack (frame 25 -> 3.5s = 52f PreAttackDelay -> fires around frame 78)
+20: jav1 ability RA3_SpecialPower_RadarLock
+25: jav1 attack jav_tgt
+
+# At frame 32 rift_pp is phased out in Chrono Rift (frames ~26..100): order walker_tk directly onto rift_pp's center (1700, 1980)
+32: expect rift_pp status MASKED
+33: walker_tk move at 1700 1980
+
+# At frame 55 (mid-PreAttackDelay of jav1): jav_tgt must still be unhurt (5000 HP, 0 missiles fired during 3.5s lock-on!)
+55: expect jav_tgt health = 5000
+
+# At frame 70: walker_tk reached inside phased-out rift_pp's footprint in d mode (blocked outside in o mode!), then move walker_tk clear before rift return
+70: report walker_tk rift_pp
+72: walker_tk move at 1570 1980
+
+# At frame 115: jav1 finished 3.5s PreAttackDelay and is rapid-firing RadarLock missiles; fa_tank damaged ally_forced while ally_bystander is untouched; st_enemy took amplified prism damage
+115: expect jav_tgt health < 5000
+115: expect ally_forced health < 5000
+115: expect ally_bystander health = 480
+115: expect st_enemy health < 5000
+115: expect tank_dmg health = 480
+
+# Also verify #11 click/normal attack command from force-attacking fa_tank onto ally_bystander does NOT damage ally_bystander in d mode!
+120: fa_tank attack ally_bystander
+155: ifr4new GGC_RA3_FORCE_ATTACK_HOVER_CLICK_OLD expect ally_bystander health = 480
+
+170: quit

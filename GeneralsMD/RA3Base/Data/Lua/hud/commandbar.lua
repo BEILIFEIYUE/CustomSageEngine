@@ -55,6 +55,7 @@ bar.PAGES = PAGES
 
 local ICON_LABELS = { _Con = true, _Str = true, _Def = true, _Inf = true, _Veh = true, _Air = true, _Nav = true }
 local COLUMNS, SLOT_WIDTH, SLOT_HEIGHT, VISIBLE_ROWS = 3, 55, 52, 4
+local CHOSEN_COLUMNS, CHOSEN_SLOT_WIDTH, CHOSEN_SLOT_HEIGHT, CHOSEN_VISIBLE_ROWS = 4, 52, 52, 5
 local SUBTAB_WIDTH, VISIBLE_SUBTABS = 29, 5
 local PRODUCERS_EVERY = 250		-- ms between looks for the producers
 -- what the button shows besides its picture: hidden until it is wanted
@@ -625,6 +626,10 @@ local function multiChosenOn()
   return game and game.uiSelCursorOverlay and game.uiSelCursorOverlay() == true
 end
 
+local function refinementFourColsOn()
+  return game and game.ghostRallyRefinementGrid and game.ghostRallyRefinementGrid() == true
+end
+
 local function followSelection()
   local sel = game.selection()
   local key = table.concat(sel, ",")
@@ -937,6 +942,25 @@ local function clickChosenSlot(slot, right)
   game.select(keep)
 end
 
+local function scrollChosen(page, rows)
+  local cols = refinementFourColsOn() and CHOSEN_COLUMNS or COLUMNS
+  local slotH = refinementFourColsOn() and CHOSEN_SLOT_HEIGHT or SLOT_HEIGHT
+  local visRows = refinementFourColsOn() and CHOSEN_VISIBLE_ROWS or VISIBLE_ROWS
+  local slots = page.chosenSlots or {}
+  local most = math.max(0, math.ceil(#slots / cols) - visRows)
+  page.chosenScroll = math.max(0, math.min(most, (page.chosenScroll or 0) + rows))
+  local stage = page.chosenList and page.chosenList:child("buttonStage")
+  if stage then
+    stage.y = (page.chosenStageY or 8) - page.chosenScroll * slotH
+  end
+  for i, slot in ipairs(slots) do
+    local row = math.floor((i - 1) / cols)
+    if slot.button.alive then
+      slot.button.visible = row >= page.chosenScroll and row < page.chosenScroll + visRows
+    end
+  end
+end
+
 local function refreshChosen(page)
   local list = page.chosenList
   if not (list and list.alive) then
@@ -945,7 +969,12 @@ local function refreshChosen(page)
       return
     end
     s.skin(list)
-    page.chosenList, page.chosenSlots = list, {}
+    local bstage = list:child("buttonStage")
+    page.chosenList, page.chosenSlots, page.chosenScroll = list, {}, 0
+    page.chosenStageY = bstage and bstage.y or 8
+    list:on("wheel", function(_, notches)
+      scrollChosen(page, notches > 0 and -1 or 1)
+    end)
   end
   local stage = list:child("buttonStage")
   if not stage then
@@ -1007,6 +1036,10 @@ local function refreshChosen(page)
     return
   end
 
+  local fourCols = refinementFourColsOn()
+  local cols = fourCols and CHOSEN_COLUMNS or COLUMNS
+  local slotW = fourCols and CHOSEN_SLOT_WIDTH or SLOT_WIDTH
+  local slotH = fourCols and CHOSEN_SLOT_HEIGHT or SLOT_HEIGHT
   local groups = s.chosen or {}
   local totalCount = 0
   for _, g in ipairs(groups) do
@@ -1025,8 +1058,8 @@ local function refreshChosen(page)
     if not b or not b:loadMovie("standardcommandbutton") then
       break
     end
-    b.x = (i % COLUMNS) * SLOT_WIDTH
-    b.y = math.floor(i / COLUMNS) * SLOT_HEIGHT
+    b.x = (i % cols) * slotW
+    b.y = math.floor(i / cols) * slotH
     s.skin(b)
     for _, name in ipairs(EXTRAS) do
       local extra = b:child(name)
@@ -1060,6 +1093,8 @@ local function refreshChosen(page)
       break
     end
     local b = slot.button
+    b.x = ((i - 1) % cols) * slotW
+    b.y = math.floor((i - 1) / cols) * slotH
     slot.id, slot.ids, slot.template = g.id, g.ids, g.template
     setState(b, slot.states, "state", "_up", true)
     local image = s.images[g.template]
@@ -1091,6 +1126,7 @@ local function refreshChosen(page)
       end
     end
   end
+  scrollChosen(page, 0)
 end
 
 -- (E227 12-11, tests) the selection's page's buttons, first object IDs, and category counts
