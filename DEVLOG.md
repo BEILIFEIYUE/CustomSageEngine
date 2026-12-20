@@ -129,6 +129,13 @@
 
 ## 2026-11-06
 
+### 红警 3 · 实机体验 Playtest-6 三项原版对版修复（800EC0/800FD0/5292B0 矿车进精炼厂 DockAction 即置 DOCKING_ACTIVE 车斗矿块消失 + 按载矿价值累加 CARRYING 与 MONEY_STORED_AMOUNT_1..4、HelpBox.tac HelpEnergyMeter 电量框按文字实宽右对齐排版、帮助框文本块高度不再二次除视口缩放 + 描边 + 多行中文 2 单位行距）
+
+- 做了什么（规则 4，三个新开关，不设 = 原版 1.12 做法，设 1 = 原样；本批原定 6 项，升级 EVA / 侧边栏 / 展开进度条 3 项按要求暂缓，IDA 取证结果留在 scratch\pt6_ida_report.md）：
+  1. `GGC_RA3_MINER_DOCK_ORE_DRAW_OLD`（问题 #1：矿车在精炼厂倒矿时车上矿消失的位置与精炼厂提矿动画不符）：原版 `0x800EC0`（UnitAIDeliverToRefineryState::onEnter）除给精炼厂置定时 DOCKING_ACTIVE 外还对矿车自身 `Flag_set40(0xB7)` 置 DOCKING_ACTIVE，`0x800FD0` 清除；三阵营矿车 `ModuleTag_Draw_Ore` 的 DOCKING_ACTIVE 空矿态排在 MONEY_STORED 之前，进入 DockAction 当帧车斗矿块即消失、交由精炼厂机械臂提起，驶出时不再重播 TRANS_Unload。`0x71C8D0 -> 0x5292B0` 按 `Cargo / DeliveryCapacity` 累加置 CARRYING 与 MONEY_STORED_AMOUNT_1..4（> 0、>= 1/4、>= 1/2、>= 3/4），帝国矿车（只定义 AMOUNT_1）终于显示载矿，矿脉装矿也补上 TRANS_Fill。改在 `RA3FsmTable.cpp`（RA3DockActionState 精炼厂分支进出置/清矿车 DOCKING_ACTIVE）与 `Drawable.cpp`（矿量模型条件按载矿价值逐帧累加）。模型条件只在绘制体上，逻辑 CRC 不变。
+  2. `GGC_RA3_HELPBOX_METER_LAYOUT_OLD`（问题 #5：电量框 `能源生产5:0`）：原版 `HelpBox.apt` char 96 四个字段均右对齐，`HelpBox.tac` 载入时 autoSize 后把标签右对齐到 labelX + 最宽标签、数值右对齐到 valueX + 最宽数值（valueX = labelX + labelWidth + margin 2），背景按此宽度并隐藏。我们原来固定 110 宽、数值右边界只比标签多 2 单位，数字压在全角冒号上。`helpbox.lua` 改为每次排版按字段实测 textWidth（未绘制时按字数估算）动态放置，外框随之伸缩。
+  3. `GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD`（问题 #6：单位说明框文字挤压、末行压住底框）：`RA3Apt.cpp` 写入的 textHeight 已是舞台单位，`helpbox.lua` 又除了一次视口缩放 k，1080p 下文本块只剩 71 %（2K 53 %、4K 35 %），第二行被底框截住。改为不再二次相除（`helpbox.blockHeight`）；按 HelpBox.tac 给各块文字追加 `&Outline` 描边；估算行数时认显式换行；`RA3Apt` 给自动换行字段传入 Flash EditText 默认 2 舞台单位行距（`RA3AptCanvas::textLeading`），`RA3AptRender` 对按中日文断行的文本逐行绘制并按行距排开、实测尺寸含行距。
+- 验证：新增 `tools/ra3/scenarios/playtest6_parity.txt` + `GeneralsMD/RA3Base/Data/Lua/tests/game/playtest6.lua` 正反例场景（`d` 4/4，`ini` 4/4，`DIFFBIND=OK` 逻辑 CRC `FBF24480`，`o` 4/4；d 下矿车出现累加矿量与 DockAction 的 DOCKING_ACTIVE、电量框数值右缘距标签右缘 ≥ 6、1080p 文本块高度 = textHeight；o 下与 HEAD 一致）；`-ra3luatest` 66/66；8 进程并行跑全套 106 项回归，唯一失败是本场景 o 模式在全部旧开关（含 `GGC_RA3_QUEUEDOCK_BONES_OLD=1`，Generals 的 DockUpdate 本来就会给矿车置 DOCKING_ACTIVE）下的断言过严，修正断言后单独重跑 bad=0，其余 ZH / 红警 3 回放 / 场景 / DIFFBIND 全部通过。
 ### 红警 3 · 实机体验 11 项原版对版修复收官（Playtest-11：5F3D40/ConnectionLine.fx 科技连线全宽双层循环滚动高光消除虚影、7DFDA0/528860/527850/51EDC0 建筑工程师/忍者容器禁画载员格 + 建筑维修扳手纵向居中本体 + 激流 ACV 五格原尺寸载员格不压缩、TacticalHUDSelectionRefinementPage 4x5 单位分类栏 + A94DA0/A8D5F0/A94BA0 产厂摆放虚影默认集结点旗标、787500/810BD0 维修蜂脱离载具后消除临时状态自别名死锁回归 Idle 绕厂巡航、747810/725D90/77C3C0 光谱塔联机光束精确命中 FX_WeaponA 棱镜骨 + 713310/75A5D0 标枪兵激光锁定 3.5s 瞄准期禁提前出激光并补齐 USER_7/PREATTACK_B/FIRING_B 全套动作、7CAA70/7CABF0 时空裂缝放逐期间完整移除建筑/单位碰撞箱与寻路摆放占地并在返场时恢复、83AEE0/713950/79B8D0 强制攻击中悬停/普攻旁侧友军不出攻击光标且不误伤，0-CRC）
 
 - 做了什么（规则 4，七个新开关，全部基于 `ra3_1.12.game.i64` 无头 IDA 9 + Hex-Rays 与原版 XML/FX/APT 实锤，不设 = 原版 1.12 做法，设 1 = 原样）：

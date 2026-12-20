@@ -2387,6 +2387,11 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			float gutter = 2.0f * scaleOf(m);
 			if (x1 - x0 <= 2 * gutter || y1 - y0 <= 2 * gutter)
 				gutter = 0;
+			// OpenCNC (Playtest-6 #6: the help box's Chinese lines touched, Flash's EditText lines 2 units apart) a wrapped
+			// field's lines its leading apart; GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: none, as before
+			static const bool leadingOld = getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") && getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD")[0] == '1';
+			if ((c >> 24) != 0 && TheGlobalData && TheGlobalData->m_ra3Only && !leadingOld && (ch.wordWrap || ch.multiline))
+				canvas.textLeading(2.0f * scaleOf(m));
 			if ((c >> 24) != 0)
 				canvas.text(text, font, height, c, x0 + gutter, y0 + gutter, x1 - gutter, y1 - gutter, ch.align,
 				            ch.wordWrap || ch.multiline, style);

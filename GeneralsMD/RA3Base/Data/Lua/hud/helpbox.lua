@@ -59,6 +59,10 @@ local TIME_X = 62            -- HelpBuildTime beside HelpCost (05: its clock 101
 local LINE = 14              -- a line of 12-unit text (05: 21 pixels apart)
 local TEXT_EXTRA = 2         -- a text block over its lines
 local METER = 52
+-- OpenCNC (Playtest-6 #5) the meter's labels' left (the movie's labelX 4 + its content's 5 less our content's FRAME) and the
+-- gap from a label's text to the widest number's (its margin 2 + the autoSize'd fields' gutters 4: E2)
+local METER_LABEL_X = 8
+local METER_GAP = 6
 -- (E225 12-11 phase B: the pictures' last line on the frame) the box's bottom margin as HelpBox's contentBottomMargin: its height
 -- 20 less contentSizer's bottom (1 + 14) = 5 with the frame's line (E2; was 1 + the frame, E182's STAND-IN)
 local BOTTOM = 4             -- under the last block, above the frame's line
@@ -183,9 +187,33 @@ local function find(block, path)
 end
 
 local function setText(field, text)
+  -- OpenCNC (Playtest-6 #6, HelpBox.tac: each block's text + "&outline", E2) drawn outlined as the original's;
+  -- GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: plain, as before
+  if text and text ~= "" and helpbox.typographyOn() and not text:find("&[Oo]utline$") then
+    text = text .. "&Outline"
+  end
   if field and field.text ~= text then
     field.text = text or ""
   end
+end
+
+-- OpenCNC (Playtest-6 #5 / #6) the retail typography of the box (cached per call: game.ruleSwitch reads its switch)
+function helpbox.typographyOn()
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") == true
+end
+
+function helpbox.meterLayoutOn()
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_METER_LAYOUT_OLD") == true
+end
+
+-- OpenCNC (Playtest-6 #6) a text block's height from its field's textHeight h (k: the window's scale of the movie). The field's
+-- textHeight is in the movie's units already (RA3Apt.cpp: drawn height / the matrix's scale + 4): not divided by k again (at
+-- 1080p the block was 71 % of its text, the last line under the frame); GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: divided, as before
+function helpbox.blockHeight(h, k)
+  if helpbox.typographyOn() or not k or k <= 0 then
+    return math.ceil(h)
+  end
+  return math.ceil(h / k)
 end
 
 -- lines a text takes in a field of 12-unit text 198 wide: what it took when drawn (its textHeight), else counted (a wide
@@ -196,13 +224,20 @@ local function linesOf(field, text)
     return math.max(1, math.floor((h - 4) / LINE + 0.5))
   end
   local width, i, n = 0, 1, #(text or "")
+  local lines = 1
   while i <= n do
     local c = text:byte(i)
     local len = c >= 0xF0 and 4 or c >= 0xE0 and 3 or c >= 0xC0 and 2 or 1
-    width = width + (len >= 3 and 12 or 6)
+    if c == 10 and helpbox.typographyOn() then
+      -- OpenCNC (Playtest-6 #6) an explicit line break starts a line (GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: not counted)
+      lines = lines + math.max(0, math.ceil(width / 194) - 1)
+      lines, width = lines + 1, 0
+    else
+      width = width + (len >= 3 and 12 or 6)
+    end
     i = i + len
   end
-  return math.max(1, math.ceil(width / 194))
+  return math.max(1, lines - 1 + math.ceil(width / 194))
 end
 
 local function add(export, name)
@@ -236,10 +271,7 @@ local function textBlock(export, frame, text, color)
     local h = b.field and b.field.textHeight
     if h and h > 0 then
       local W, H = ui.viewport()
-      local k = math.min(W / s.W, H / s.H)   -- (E225 12-11: its movie's stage)
-      if k > 0 then
-        return math.ceil(h / k)
-      end
+      return helpbox.blockHeight(h, math.min(W / s.W, H / s.H))   -- (E225 12-11: its movie's stage)
     end
     return linesOf(b.field, b.text) * LINE + TEXT_EXTRA
   end
@@ -354,8 +386,10 @@ local function meterBlock(spec)
   end
   field("productionLabelField", ui.string("TOOLTIP:EnergyMeterProductionLabel") or "Energy Production:")
   field("consumptionLabelField", ui.string("TOOLTIP:EnergyMeterConsumptionLabel") or "Energy Consumption:")
+  local values = {}
   for _, name in ipairs({ "productionValueField", "consumptionValueField" }) do
     local f = field(name, tostring(name == "productionValueField" and spec.production or spec.consumption))
+    values[#values + 1] = f
     if f then
       f.x = METER_WIDTH - 2 * FRAME - 4 - 47    -- (right-aligned, the box as narrow as 07's)
     end
@@ -366,6 +400,56 @@ local function meterBlock(spec)
   end
   b.height = function()
     return METER
+  end
+  -- OpenCNC (Playtest-6 #5, HelpBox.tac HelpEnergyMeter's onLoad: the four fields autoSize'd, the labels right-aligned to
+  -- labelX + the wider label, the numbers right-aligned to valueX + the wider number (valueX = labelX + labelWidth + its
+  -- margin 2), the background as wide as that and hidden, the box around it; E2) each layout, from the widths as drawn
+  -- (a field not drawn yet: its letters counted); the fields keep their movie bounds (align 1: the text's right edge is
+  -- the field's x + its right bound less the gutter: 96 for a label, 45 for a number); GGC_RA3_HELPBOX_METER_LAYOUT_OLD=1:
+  -- the fixed 110-unit box, as before (the numbers on the labels' colons)
+  if not helpbox.meterLayoutOn() then
+    return
+  end
+  local labels = { o:child("productionLabelField"), o:child("consumptionLabelField") }
+  if back then
+    back.visible = false
+  end
+  local function widthOf(f)
+    local w = f and f.textWidth
+    if w and w > 0 then
+      return w
+    end
+    w = 0
+    local t = f and f.text or ""
+    t = t:gsub("&[Oo]utline$", "")
+    for _, c in utf8.codes(t) do
+      w = w + (c >= 0x2E80 and 14 or 8)
+    end
+    return w
+  end
+  b.place = function()
+    local lw, vw = 0, 0
+    for _, f in ipairs(labels) do
+      lw = math.max(lw, widthOf(f))
+    end
+    for _, f in ipairs(values) do
+      vw = math.max(vw, widthOf(f))
+    end
+    -- (the movie's labelX 4 in its content 5 in from the box's edge; ours at FRAME: 8 here)
+    local labelRight = METER_LABEL_X + lw
+    local valueRight = labelRight + METER_GAP + vw
+    for _, f in ipairs(labels) do
+      if f and f.alive then
+        f.x = labelRight - 96
+      end
+    end
+    for _, f in ipairs(values) do
+      if f and f.alive then
+        f.x = valueRight - 45
+      end
+    end
+    -- the box: its frame, the content, the numbers' gutter (4), the box's right margin (5)
+    b.width = math.ceil(FRAME + valueRight + 4 + 5)
   end
 end
 
@@ -443,6 +527,13 @@ local function layout(spec)
     end
   end
   local w = spec.kind == "meter" and METER_WIDTH or WIDTH
+  if spec.kind == "meter" then
+    for _, b in ipairs(s.blocks) do
+      if b.width then
+        w = b.width   -- (Playtest-6 #5: as wide as its text)
+      end
+    end
+  end
   local h = y + 2 * FRAME + BOTTOM
   local f = s.frames
   if s.background then

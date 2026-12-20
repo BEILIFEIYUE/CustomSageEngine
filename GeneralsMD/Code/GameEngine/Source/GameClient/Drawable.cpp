@@ -3267,6 +3267,13 @@ static Bool ra3UiSelCursorOverlayOn()
 	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
+// OpenCNC (Playtest-6 #1) GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: a miner's load drawn by its boxes, as before
+static Bool ra3MinerDockOreDrawOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_MINER_DOCK_ORE_DRAW_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
 static Bool ra3ContainPipsRepairAnchorOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
@@ -5196,8 +5203,29 @@ ModelConditionFlags Drawable::getDrawConditions() const
 		}
 		else if (const AIUpdateInterface *ai = obj->getAI())
 			if (const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface())
-				if (truck->getMaxBoxes() > 0)
+			{
+				// OpenCNC (Playtest-6 #1, 0x71C8D0 -> 0x5292B0, E1) a miner's load as the original shows it: CARRYING with any,
+				// MONEY_STORED_AMOUNT_1..4 all set at once (> 0, >= 1/4, >= 1/2, >= 3/4 of its DeliveryCapacity), from what
+				// its load is worth frame by frame (the mine's loading, the refinery's unloading; the Japanese miner has
+				// AMOUNT_1 only); GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: one of them by the boxes, as before
+				if (ra3MinerDockOreDrawOn() && truck->ra3DeliveryCapacity() > 0)
+				{
+					const Real load = (Real)truck->ra3Cargo() / (Real)truck->ra3DeliveryCapacity();
+					if (load > 0)
+					{
+						now.set(MODELCONDITION_CARRYING);
+						now.set(MODELCONDITION_MONEY_STORED_AMOUNT_1);
+						if (load >= 0.25f)
+							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_2);
+						if (load >= 0.5f)
+							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_3);
+						if (load >= 0.75f)
+							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_4);
+					}
+				}
+				else if (truck->getMaxBoxes() > 0)
 					full = (Real)truck->getNumberBoxes() / (Real)truck->getMaxBoxes();
+			}
 		if (full > 0)
 			now.set(full > 0.75f ? MODELCONDITION_MONEY_STORED_AMOUNT_4 : full > 0.5f ? MODELCONDITION_MONEY_STORED_AMOUNT_3 :
 			        full > 0.25f ? MODELCONDITION_MONEY_STORED_AMOUNT_2 : MODELCONDITION_MONEY_STORED_AMOUNT_1);

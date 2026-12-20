@@ -342,7 +342,11 @@ public:
 			if (m_frame - it->second.used > 120)
 			{
 				if (TheDisplayStringManager)
+				{
 					TheDisplayStringManager->freeDisplayString(it->second.string);
+					for (size_t l = 0; l < it->second.lines.size(); ++l)
+						TheDisplayStringManager->freeDisplayString(it->second.lines[l]);
+				}
 				it = m_texts.erase(it);
 			}
 			else
@@ -386,6 +390,12 @@ public:
 		width = m_lastTextWidth;
 		height = m_lastTextHeight;
 		return m_lastTextKnown;
+	}
+
+	// OpenCNC (Playtest-6 #6) the next text()'s leading (window pixels)
+	virtual void textLeading(float pixels) override
+	{
+		m_textLeading = pixels;
 	}
 
 	// OpenCNC (E182 12-07, the interface package: R47D-11, the overhead ammo pips: RA3UIData::overlayDrawer) a part of a texture over
@@ -579,6 +589,9 @@ public:
 	                  float x1, float y1, unsigned align, bool wrap, unsigned style) override
 	{
 		m_lastTextKnown = false;	// (E182 12-07: lastTextSize)
+		// OpenCNC (Playtest-6 #6) the leading given for this text (RA3AptPlayer: its field's 2 units), used once
+		const int leading = m_textLeading > 0 ? static_cast<int>(floorf(m_textLeading + 0.5f)) : 0;
+		m_textLeading = 0;
 		if (!TheDisplayStringManager || !TheFontLibrary || height < 1)
 			return;
 		// (R10.7) the language's fonts for the interface's (the locale stream's FontSubstitution: the Chinese data's
@@ -603,7 +616,7 @@ public:
 			points = 1;
 		const int wrapWidth = wrap ? static_cast<int>(x1 - x0) : 0;
 		char key[128];
-		snprintf(key, sizeof(key), "%s|%d|%d|%d|%u|", face.str(), points, bold ? 1 : 0, wrapWidth, align);
+		snprintf(key, sizeof(key), "%s|%d|%d|%d|%u|%d|", face.str(), points, bold ? 1 : 0, wrapWidth, align, leading);
 		AsciiString a;
 		a.translate(text);
 		const std::string k = std::string(key) + a.str();
@@ -627,11 +640,88 @@ public:
 				if (align == 2)
 					t.string->setWordWrapCentered(TRUE);	// (a centred field: each line centred, as Render2DSentenceClass does)
 				t.string->setText(ra3CjkLines(*t.string, text, wrapWidth));
+				// OpenCNC (Playtest-6 #6: Flash's EditText lines a leading apart, the Chinese font's lines touched) its lines
+				// each a string of their own, drawn the leading apart (none given: the one string, as before)
+				if (leading > 0)
+				{
+					const UnicodeString broken = t.string->getText();
+					const WideChar *p = broken.str();
+					const int n = broken.getLength();
+					int from = 0;
+					for (int i = 0; i <= n; ++i)
+					{
+						if (i < n && p[i] != L'\n')
+							continue;
+						UnicodeString line;
+						for (int j = from; j < i; ++j)
+							line.concat(p[j]);
+						from = i + 1;
+						DisplayString *ls = TheDisplayStringManager->newDisplayString();
+						if (!ls)
+							break;
+						ls->setFont(TheFontLibrary->getFont(face, points, bold));
+						ls->setAlignLineStart(align == 0 ? TRUE : FALSE);
+						ls->setText(line);
+						t.lines.push_back(ls);
+					}
+					t.leading = leading;
+				}
 			}
 			it = m_texts.insert(std::make_pair(k, t)).first;
 		}
 		it->second.used = m_frame;
 		DisplayString *s = it->second.string;
+		// OpenCNC (Playtest-6 #6) its lines one by one, the leading apart: each aligned in the field, the size theirs
+		if (it->second.lines.size() > 1)
+		{
+			const std::vector<DisplayString *> &lines = it->second.lines;
+			Int widest = 0, total = 0;
+			for (size_t l = 0; l < lines.size(); ++l)
+			{
+				Int lw = 0, lh = 0;
+				lines[l]->getSize(&lw, &lh);
+				if (lh <= 0)
+					lh = lines[l]->getFont() ? lines[l]->getFont()->height : 0;
+				widest = lw > widest ? lw : widest;
+				total += lh + (l > 0 ? it->second.leading : 0);
+			}
+			m_lastTextWidth = static_cast<float>(widest);
+			m_lastTextHeight = static_cast<float>(total);
+			m_lastTextKnown = true;
+			const Color lineShadow = style ? (color & 0xff000000u) : 0;
+			IRegion2D lineClip;
+			if (m_textClipOn)
+				lineClip = m_textClip;
+			else
+			{
+				lineClip.lo.x = lineClip.lo.y = -100000;
+				lineClip.hi.x = lineClip.hi.y = 100000;
+			}
+			float tx = 0.0f, ty = 0.0f;
+			if (RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::fontTranslation(face.str(), tx, ty))
+			{
+				tx *= size;
+				ty *= size;
+			}
+			float lineY = y0;
+			for (size_t l = 0; l < lines.size(); ++l)
+			{
+				Int lw = 0, lh = 0;
+				lines[l]->getSize(&lw, &lh);
+				if (lh <= 0)
+					lh = lines[l]->getFont() ? lines[l]->getFont()->height : 0;
+				float lineX = x0;
+				if (align == 1)
+					lineX = x1 - static_cast<float>(lw);
+				else if (align == 2)
+					lineX = (x0 + x1 - static_cast<float>(lw)) * 0.5f;
+				lines[l]->setClipRegion(&lineClip);
+				lines[l]->draw(static_cast<Int>(floorf(lineX + tx + 0.5f)), static_cast<Int>(floorf(lineY + ty + 0.5f)), color,
+				               lineShadow);
+				lineY += static_cast<float>(lh + it->second.leading);
+			}
+			return;
+		}
 		// OpenCNC (E182 12-07, the interface package: the tooltip's blocks sized to their text) its size as drawn (its lines wrapped)
 		{
 			Int drawnWidth = 0, drawnHeight = 0;
@@ -715,6 +805,8 @@ private:
 		DisplayString *string = nullptr;
 		unsigned used = 0;
 		bool broken = false;	// OpenCNC (E225 12-11, UI-1) its lines broken here (ra3CjkLines)
+		std::vector<DisplayString *> lines;	// OpenCNC (Playtest-6 #6) those lines, each its own, when a leading was given
+		int leading = 0;
 	};
 
 	const Atlas &atlas(const Sage::Asset *a)
@@ -852,6 +944,7 @@ private:
 	bool m_inLayer = false;
 	bool m_gray = false;		///< (R10.12) the textured triangles in shades of grey (grayscale)
 	bool m_lastTextKnown = false;	///< (E182 12-07) lastTextSize: what text() drew last
+	float m_textLeading = 0;	///< OpenCNC (Playtest-6 #6) textLeading: the next text()'s
 	float m_lastTextWidth = 0, m_lastTextHeight = 0;
 	unsigned m_savedLevel = 0;
 	bool m_savedStencilCleared = false;

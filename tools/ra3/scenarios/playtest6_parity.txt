@@ -1,0 +1,21 @@
+# playtest6_parity: Playtest-6 retail parity (rules 4, map_mp_2_feasel1), d (retail), ini (DIFFBIND) and o (*_OLD=1) runs:
+# - GGC_RA3_MINER_DOCK_ORE_DRAW_OLD (#1): 0x800EC0 / 0x800FD0 the miner's DOCKING_ACTIVE at the refinery's DockAction; 0x71C8D0 ->
+#   0x5292B0 CARRYING and MONEY_STORED_AMOUNT_1..4 set together by its load of DeliveryCapacity
+# - GGC_RA3_HELPBOX_METER_LAYOUT_OLD (#5): HelpBox.tac HelpEnergyMeter laid out by its texts' widths
+# - GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD (#6): a text block's height not divided by the window's scale twice; outline; leading
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 40000
+0: reveal
+0: lua tests.game.playtest6
+0: find ne OreNode at 1662 1456
+0: spawn cy me AlliedConstructionYard at 1520 1980 facing -45
+0: spawn p1 me AlliedPowerPlant at 1420 2080 facing -45
+0: spawn p2 me AlliedPowerPlant at 1420 1980 facing -45
+0: spawn ar me AlliedRefinery near ne 180 60 facing 180
+0: everyone stance HOLD_FIRE
+480: quit

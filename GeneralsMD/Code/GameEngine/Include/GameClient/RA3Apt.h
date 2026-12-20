@@ -116,6 +116,9 @@ public:
 	/// OpenCNC (E182 12-07, the interface package: the tooltip's blocks sized to their text) the size (window pixels) of what the
 	/// last call of text drew, its lines wrapped; false: not known
 	virtual bool lastTextSize(float &width, float &height) const { return false; }
+	/// OpenCNC (Playtest-6 #6) the space (window pixels) between the lines of the next call of text()'s wrapped text (Flash's
+	/// EditText leading); 0: none
+	virtual void textLeading(float pixels) {}
 	/// (R7.7) what is drawn until endLayer goes into a picture of the window's size instead (a clip placed in 3D: drawn
 	/// flat, then put in the window in perspective); false if the device cannot (it is then drawn as it is)
 	virtual bool beginLayer() { return false; }
