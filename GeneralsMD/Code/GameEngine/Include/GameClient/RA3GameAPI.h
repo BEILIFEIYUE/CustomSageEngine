@@ -255,8 +255,8 @@ enum Target { TARGET_POSITION = 0, TARGET_OBJECT = 1, TARGET_EITHER = 2 };
 /// object it decides (from the first one selected), not `relations`
 void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter,
                 const SpecialPowerTemplate *powerTmpl = nullptr, ObjectID sourceID = (ObjectID)0);
-/// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none), -1 when nothing is aimed
-int pointer(const Object *hovered);
+/// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none; worldPos: terrain/water aim point), -1 when nothing is aimed
+int pointer(const Object *hovered, const Coord3D *worldPos = nullptr);
 bool aiming();
 /// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) a building's
 /// ghost (game.ghost) or a wall line's (game.wallGhost) is shown: InGameUI::setMouseCursor takes Mouse::NONE over the world (over
@@ -268,11 +268,12 @@ namespace RA3PlacementGrid
 {
 const float CELL = 30.0f;
 const float ANGLE = 0.785398163f;   ///< 45 degrees
-enum Kind { NEAR_FREE = 0, NEAR_BLOCKED = 1, FOOT_FREE = 2, FOOT_BLOCKED = 3 };
+enum Kind { NEAR_FREE = 0, NEAR_BLOCKED = 1, FOOT_FREE = 2, FOOT_BLOCKED = 3, WALL = 4 };
 struct Cell
 {
 	float u, v;              ///< its corner nearest the origin, along the grid's axes (multiples of CELL): in the map
 	                         ///< x = u cos ANGLE - v sin ANGLE, y = u sin ANGLE + v cos ANGLE
+	short gi = 0, gj = 0;    ///< logic 30-unit grid cell indices (i, j) for 2x2 DecalBuildableSegment quadrant UV
 	unsigned char kind;      ///< Kind
 };
 /// the cells shown now (none: no grid)
@@ -294,6 +295,7 @@ struct RangeBox
 };
 void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx);
 bool buildCloudBoxAddOn();
+bool footprintExitGridOn();
 }
 
 /// OpenCNC (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) Red Alert 3's placement assistance, the interface's only

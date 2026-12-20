@@ -7077,6 +7077,8 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	s += std::string("    AllowAlliesInside = ") + (m.getBool("AllowAlliesInside", true) ? "Yes" : "No") + "\n";
 	s += std::string("    AllowEnemiesInside = ") + (m.getBool("AllowEnemiesInside", true) ? "Yes" : "No") + "\n";
 	s += std::string("    AllowNeutralInside = ") + (m.getBool("AllowNeutralInside", true) ? "Yes" : "No") + "\n";
+	if (!m.getBool("ShowPips", true))
+		s += "    RA3ShowPips = No\n";
 	if (m.getBool("AllowOwnPlayerInsideOverride", false))
 		s += "    AllowOwnPlayerInsideOverride = Yes\n";
 	// OpenCNC (rules 4, result-A package 3 C; R41B-4: the parser 489950, +0x8D / +0x24, E1) a disable of the container passed on
@@ -15687,10 +15689,21 @@ void Importer::collectObjectHeaderAndCrush(const Asset &go, const TokenObject &t
 			const int wCat = t.getInt("WeaponCategory", -1);
 			if (wCat >= 0)
 				bin.ra3WeaponCategory = wCat;
-			if (t.has("Scale") && t.getFloat("Scale", 1.0f) != 1.0f)
+			float sc = 1.0f;
+			if (t.isStructure())
+				sc = t.getFloat("Scale", 1.0f);
+			else if (t.fieldType("Scale") == hash("SageReal"))
+				sc = t.getNumber("Scale", 1.0f);
+			else
+			{
+				const TokenObject scObj = t.object("Scale");
+				if (scObj.valid() && scObj.fieldType("x") == hash("SageReal"))
+					sc = scObj.getNumber("x", 1.0f);
+			}
+			if (t.has("Scale") && sc > 0.01f && sc < 100.0f && fabsf(sc - 1.0f) > 1e-4f)
 			{
 				bin.hasScale = true;
-				bin.scale = t.getFloat("Scale", 1.0f);
+				bin.scale = sc;
 			}
 			if (t.getFloat("InstanceScaleFuzziness", 0.0f) != 0.0f)
 			{
@@ -17732,6 +17745,7 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "RA3StatusWhileContaining") replaceVec(toks, sp->ra3StatusWhileContaining);
 		else if (k == "RA3PassDisabilityToRiders") { sp->hasRA3PassDisabilityToRiders = true; sp->ra3PassDisabilityToRiders = parseYesNoBool(toks[2]); }
 		else if (k == "RA3IgnoreDisabledBitsForRiders") { sp->hasRA3IgnoreDisabledBits = true; replaceVec(toks, sp->ra3IgnoreDisabledBits); }
+		else if (k == "RA3ShowPips") { sp->hasRA3ShowPips = true; sp->ra3ShowPips = parseYesNoBool(toks[2]); }
 		// TransportContain keys
 		else if (k == "Slots") { sp->hasSlots = true; sp->slots = atoi(toks[2].c_str()); }
 		else if (k == "ScatterNearbyOnExit") { sp->hasScatterNearbyOnExit = true; sp->scatterNearbyOnExit = parseYesNoBool(toks[2]); }
@@ -20169,8 +20183,19 @@ void Importer::ra3EmitCategoryLines(std::string &s, const TokenObject &t)
 	const int wCat = t.getInt("WeaponCategory", -1);
 	if (wCat >= 0)
 		s += "  RA3WeaponCategory = " + std::to_string(wCat) + "\n";
-	if (t.has("Scale") && t.getFloat("Scale", 1.0f) != 1.0f)
-		s += "  Scale = " + num(t.getFloat("Scale", 1.0f)) + "\n";
+	float sc = 1.0f;
+	if (t.isStructure())
+		sc = t.getFloat("Scale", 1.0f);
+	else if (t.fieldType("Scale") == hash("SageReal"))
+		sc = t.getNumber("Scale", 1.0f);
+	else
+	{
+		const TokenObject scObj = t.object("Scale");
+		if (scObj.valid() && scObj.fieldType("x") == hash("SageReal"))
+			sc = scObj.getNumber("x", 1.0f);
+	}
+	if (t.has("Scale") && sc > 0.01f && sc < 100.0f && fabsf(sc - 1.0f) > 1e-4f)
+		s += "  Scale = " + num(sc) + "\n";
 	if (t.getFloat("InstanceScaleFuzziness", 0.0f) != 0.0f)
 		s += "  InstanceScaleFuzziness = " + num(t.getFloat("InstanceScaleFuzziness")) + "\n";
 }
@@ -20498,6 +20523,8 @@ void Importer::ra3EmitEjectPart5Lines(std::string &behaviors, const TokenObject 
 		behaviors += "    RunOffMapWhenDone = Yes\n";
 	if (m.getBool("IgnoreTargetLocation", false))
 		behaviors += "    IgnoreTargetLocation = Yes\n";
+	if (m.getFloat("Radius", 0.0f) != 0.0f)
+		behaviors += "    Radius = " + num(m.getFloat("Radius", 0.0f)) + "\n";
 }
 
 #if defined(_MSC_VER)

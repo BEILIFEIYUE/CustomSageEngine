@@ -14774,6 +14774,41 @@ Bool Pathfinder::ra3ChronoArrivalLegal( const Object *obj ) const
 	return FALSE;
 }
 
+Bool Pathfinder::ra3EjectSurfaceFifoOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_EJECT_SURFACE_FIFO_OLD");
+	return TheGlobalData->m_ra3Only && ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, Allied Playtest-17 #7: 0x7D3E80 -> 0x6EAD20 -> 0x69BB70 -> 0x69BAB0 -> 0x696FC0, E1 + E2)
+Bool Pathfinder::ra3EjectDropCellLegal( const Object *caster, const Object *passenger, const Coord3D &dropPos ) const
+{
+	if (caster == nullptr || passenger == nullptr || m_ra3Cells.empty())
+		return TRUE;
+	if (ra3LayersActive())
+	{
+		const Int casterLayer1 = (Int)caster->getLayer() >= 2 ? (Int)caster->getLayer() : 1;
+		if (ra3PointLayer( *caster->getPosition() ) != casterLayer1)
+			return FALSE;
+	}
+	const AIUpdateInterface *ai = passenger->getAI();
+	if (ai == nullptr)
+		return FALSE;
+	const Int X = REAL_TO_INT_FLOOR( dropPos.x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( dropPos.y * 0.050000001f );
+	const Int rawL = ra3LayersActive() ? ra3PointLayer( dropPos ) : 1;
+	const Int L = (rawL >= 2 && rawL <= 15 && m_ra3LayersBuilt) ? rawL : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	if (c == nullptr || c->type == 5 || c->type == 6)
+		return FALSE;
+	const ObjectID ignore = ai->getIgnoredObstacleID();
+	const LocomotorSurfaceTypeMask surf = ai->getLocomotorSet().getValidSurfaces();
+	const UnsignedInt ra3Surfaces = ai->getLocomotorSet().getValidRA3Surfaces();
+	if (ra3G20GateC( c, ignore, surf, ra3Surfaces ) != 0)
+		return FALSE;
+	return TRUE;
+}
+
 Bool Pathfinder::ra3LandingSurfaceKillOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LANDING_SURFACE_KILL_OLD");

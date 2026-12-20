@@ -293,6 +293,10 @@ public:
 	/// 20-unit cell and layer, with ground cell type 4 (structure obstacle) exempted for KINDOF_HARVESTER.
 	static Bool ra3ChronoTerrainKillOn();
 	Bool ra3ChronoArrivalLegal( const Object *obj ) const;
+	/// OpenCNC (rules 4, Allied Playtest-17 #7: ra3_1.12.game.i64 0x7D3E80 -> 0x6EAD20 -> 0x69BB70 -> 0x69BAB0 -> 0x696FC0, E1 + E2)
+	/// EjectPassengers drop-cell surface & structure gate on the front FIFO passenger (GGC_RA3_EJECT_SURFACE_FIFO_OLD unset).
+	static Bool ra3EjectSurfaceFifoOn();
+	Bool ra3EjectDropCellLegal( const Object *caster, const Object *passenger, const Coord3D &dropPos ) const;
 	/// OpenCNC (rules 4, IDA displacement package 1: ra3_1.12.game.i64 0x7BA340 -> 0x70CEB0 -> 0x6EF430, E1 + E2)
 	/// Ballistic / parachute / forced-drop landing surface legality (GGC_RA3_LANDING_SURFACE_KILL_OLD unset): checks 0x70CEB0 on
 	/// the 20-unit cell (type 4 mapped to 1 underwater else 0; type 9 rechecked against shallow/deep water depth) and kills with

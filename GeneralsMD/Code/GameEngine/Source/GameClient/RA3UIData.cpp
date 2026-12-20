@@ -38,6 +38,8 @@
 #include "GameLogic/AIPathfind.h"	// OpenCNC (E260 12-14, HEALTHBAR_SCALE) Pathfinder::ra3Rules4Game
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/GarrisonContain.h"
+#include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
@@ -652,13 +654,45 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		};
 		h->buttonImageTransformed = weakImg("ButtonImageTransformed");
 		h->selectPortraitTransformed = weakImg("SelectPortraitTransformed");
-		if (t.has("UnitTypeIcon"))
+		if (const uint32_t utiSlot = t.offset("UnitTypeIcon"))
 		{
 			const Asset *uti = t.getRef("UnitTypeIcon");
 			if (!uti)
+				uti = refAsset(*go, utiSlot, "UnitTypeIcon");
+			if (!uti)
 				uti = findAsset("UnitTypeIcon", t.getId("UnitTypeIcon"));
 			if (uti)
+			{
 				h->unitTypeIcon = uti->instanceName();
+				mgr->database().ensureData(uti);
+				if (uti->data)
+				{
+					const Sage::TokenObject ut = Sage::TokenObject::root(*uti);
+					const Asset *img = ut.getRef("Image");
+					if (!img)
+					{
+						const uint32_t imgSlot = ut.isStructure() ? 4u : ut.offset("Image");
+						if (imgSlot)
+						{
+							img = refAsset(*uti, imgSlot, "PackedTextureImage");
+							if (!img)
+								img = refAsset(*uti, imgSlot, "OnDemandTextureImage");
+						}
+					}
+					if (img)
+					{
+						mgr->database().ensureData(img);
+						h->unitTypeIconAsset = img;
+						h->unitTypeIconImage = img->instanceName();
+					}
+					const Sage::TokenObject off = ut.object("Offset");
+					if (off.valid())
+					{
+						h->unitTypeIconOffX = off.getNumber("x", 0.0f);
+						h->unitTypeIconOffY = off.getNumber("y", 0.0f);
+					}
+				}
+			}
 		}
 		namesOf(t, "DisplayUpgrade", "UpgradeTemplate", h->displayUpgrades);
 		h->energy = t.getInt("EnergyProduction", 0);
@@ -823,6 +857,13 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			icons.ammoPipFrame = v.ref("AmmoPipFrameImage");
 			icons.ammoPipScale = v.real("AmmoPipScale", 1.0f);
 			icons.ammoPipRange = v.integer("AmmoPipRange", 10);
+			icons.containPip = v.ref("ContainPipImage");
+			icons.containPipFrame = v.ref("ContainPipFrameImage");
+			icons.garrisonPipFrame = v.ref("GarrisonPipImage");
+			icons.unitTypeIconBg = v.ref("UnitTypeIconBackgroundImage");
+			icons.containPipScale = v.real("ContainPipScale", 0.6f);
+			icons.garrisonPipScale = v.real("GarrisonPipScale", 0.6f);
+			icons.unitTypeIconScale = v.real("UnitTypeIconScale", 0.6f);
 			// OpenCNC (E260 12-14, HEAL_ICON: R51-35 = 527900, E2) the heal / repair icons: each sequence's images (the ImageSequence's
 			// Image references, in order), the scale, the time (read for any game; drawn under rules 4 only: Drawable.cpp)
 			for (int k = 0; k < 2; ++k)
@@ -941,6 +982,75 @@ bool RA3UIData::panelAmmo(const Object *o, int &clip, int &left)
 		}
 	}
 	return false;
+}
+
+bool RA3UIData::overlayPipsTypeIconOn()
+{
+	const char *v = getenv("GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+bool RA3UIData::unitTypeIconOf(const Object *o, const Sage::Asset *&outImage, float &outOffX, float &outOffY)
+{
+	outImage = nullptr;
+	outOffX = outOffY = 0.0f;
+	if (!o || !o->getTemplate())
+		return false;
+	const ObjectHelp *h = helpOf(o->getTemplate()->getName().str());
+	if (!h || !h->unitTypeIconAsset)
+		return false;
+	outImage = h->unitTypeIconAsset;
+	outOffX = h->unitTypeIconOffX;
+	outOffY = h->unitTypeIconOffY;
+	return true;
+}
+
+bool RA3UIData::containPipsOf(const Object *o, bool &outIsGarrison, std::vector<ContainPipSlot> &outSlots)
+{
+	outIsGarrison = false;
+	outSlots.clear();
+	if (!o || o->isEffectivelyDead())
+		return false;
+	const ContainModuleInterface *contain = const_cast<Object *>(o)->getContain();
+	const OpenContain *oc = contain ? dynamic_cast<const OpenContain *>(contain) : nullptr;
+	if (!oc || !oc->ra3ShowsPips())
+		return false;
+	const Int maxSlots = contain->getContainMax();
+	if (maxSlots <= 0 || maxSlots > 20)
+		return false;
+	const bool isGarr = dynamic_cast<const GarrisonContain *>(oc) != nullptr;
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (me && !me->isPlayerObserver() && o->getControllingPlayer() != me && me->getRelationship(o->getTeam()) != ALLIES)
+	{
+		// Enemy non-garrison transports (e.g. disguised Sudden Transport) do not reveal their passenger pips to enemies
+		if (!isGarr)
+			return false;
+	}
+	outIsGarrison = isGarr;
+	outSlots.assign(static_cast<size_t>(maxSlots), ContainPipSlot());
+	const ContainedItemsList *items = contain->getContainedItemsList();
+	if (items)
+	{
+		size_t idx = 0;
+		for (ContainedItemsList::const_iterator it = items->begin(); it != items->end() && idx < outSlots.size(); ++it)
+		{
+			const Object *rider = *it;
+			if (!rider)
+				continue;
+			const Sage::Asset *icon = nullptr;
+			float ox = 0.0f, oy = 0.0f;
+			unitTypeIconOf(rider, icon, ox, oy);
+			const Int slotSpan = std::max(1, rider->getTransportSlotCount());
+			for (Int s = 0; s < slotSpan && idx < outSlots.size(); ++s, ++idx)
+			{
+				outSlots[idx].occupied = true;
+				outSlots[idx].icon = icon;
+				outSlots[idx].offX = ox;
+				outSlots[idx].offY = oy;
+			}
+		}
+	}
+	return true;
 }
 
 //-------------------------------------------------------------------------------------------------

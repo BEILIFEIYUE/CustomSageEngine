@@ -54,6 +54,7 @@
 #include "GameLogic/Module/DeletionUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"	// (rules 4, G-17) ra3HoldWhileLeaving
 #include "GameLogic/Module/JetAIUpdate.h"
+#include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
@@ -827,9 +828,27 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 			const SpecialPowerModuleData *recallData = getSpecialPowerModuleData();
 			const Bool fsmNew = Pathfinder::ra3Rules4Game() &&
 				!(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1');
+			const char *recallParkOld = GGC_LOGIC_ENV("GGC_RA3_RECALL_PARKABLE_ONLY_OLD");
+			const Bool recallParkOnly = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(recallParkOld != nullptr && recallParkOld[0] == '1');
+			const ParkingPlaceBehavior *airfieldPPB = nullptr;
+			if (recallParkOnly)
+				for (BehaviorModule **m = getObject()->getBehaviorModules(); m && *m; ++m)
+					if (const ParkingPlaceBehavior *ppb = dynamic_cast<const ParkingPlaceBehavior *>(*m))
+					{
+						airfieldPPB = ppb;
+						break;
+					}
+			const Bool airfieldValid = !recallParkOnly ||
+				(!getObject()->isEffectivelyDead() &&
+				 !getObject()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+				 !getObject()->isDisabled() &&
+				 airfieldPPB != nullptr);
 			struct RecallCtx
 			{
 				const Object *airfield;
+				const ParkingPlaceBehavior *airfieldPPB;
+				Bool recallParkOnly;
 				Int maxCount;
 				Int recalled;
 				Object *firstRecalled;
@@ -839,6 +858,10 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 					if (ctx->maxCount > 0 && ctx->recalled >= ctx->maxCount)
 						return;
 					if (obj->getProducerID() == ctx->airfield->getID() && !obj->isEffectivelyDead())
+					{
+						if (ctx->recallParkOnly &&
+						    (obj->isDisabled() || ctx->airfieldPPB == nullptr || !ctx->airfieldPPB->ra3CanParkObject(obj)))
+							return;
 						if (AIUpdateInterface *ai = obj->getAI())
 							if (JetAIUpdate *jet = ai->getJetAIUpdate())
 								if (!jet->ra3ParkedAtAirfield())
@@ -848,15 +871,19 @@ void SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 									if (ctx->firstRecalled == nullptr)
 										ctx->firstRecalled = obj;
 								}
+					}
 				}
 			};
 			RecallCtx ctx = {
 				getObject(),
+				airfieldPPB,
+				recallParkOnly,
 				fsmNew ? recallData->m_ra3MaxAircraftToRecall : 0,
 				0,
 				nullptr
 			};
-			player->iterateObjects(RecallCtx::each, &ctx);
+			if (airfieldValid)
+				player->iterateObjects(RecallCtx::each, &ctx);
 			if (fsmNew && recallData->m_ra3PlayReturnVoice && ctx.firstRecalled != nullptr)
 			{
 				const AudioEventRTS *voice = ctx.firstRecalled->getTemplate()->getVoiceEnter();

@@ -50,6 +50,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (rules 4, SM-17) LOSE_STEALTH_ON_TRIGGER
+#include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -59,6 +60,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/TurretAI.h"
@@ -413,6 +415,7 @@ static Bool replaceNeedsRoom( const RA3SpecialAbilityUpdateModuleData *d )
 	return isPlacedLikeStructure(tt);
 }
 static Bool replaceUnpackTruncOn() { return TheGlobalData->m_ra3Only && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_UNPACK_TRUNC_OLD")); }
+static Bool replaceSelfWaterVoiceOn() { return TheGlobalData->m_ra3Only && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACESELF_WATER_VOICE_OLD")); }
 static UnsignedInt ra3ReplaceUnpackFramesOf( const RA3SpecialAbilityUpdateModuleData *d )
 {
 	if (replaceUnpackTruncOn() && d->m_ra3ReplaceUnpackFrames >= 0)
@@ -548,6 +551,9 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 			if (ai->ra3KeepPowerOrder(specialPowerTemplate, targetObj, targetPos, s_orderAngle, commandOptions))
 				return TRUE;
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
+		return FALSE;
+	if (spMinRangeCursorOn() && targetObj == nullptr && targetPos != nullptr &&
+	    !isValidTargetLocation(getObject(), specialPowerTemplate, *targetPos))
 		return FALSE;
 	m_target = targetObj ? targetObj->getID() : INVALID_ID;
 	m_atPos = targetPos != nullptr && !targetObj;
@@ -1715,8 +1721,50 @@ void RA3SpecialAbilityUpdate::onCommand(Object *obj)
 	if (fsmOld() || !obj)
 		return;
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+	{
 		if (RA3SpecialAbilityUpdate *a = dynamic_cast<RA3SpecialAbilityUpdate *>(*m))
 			a->callOff();
+		else if (RA3EjectPassengersUpdate *e = dynamic_cast<RA3EjectPassengersUpdate *>(*m))
+			e->callOffOnCommand();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::spMinRangeCursorOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SP_MIN_RANGE_CURSOR_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, Allied Playtest-17 #8: ra3_1.12.game.i64 0x007385D0 -> 0x00558D20, E1 + E2)
+Bool RA3SpecialAbilityUpdate::isValidTargetLocation( const Object *caster, const SpecialPowerTemplate *sp, const Coord3D &targetPos )
+{
+	if (caster == nullptr || sp == nullptr)
+		return TRUE;
+	for (BehaviorModule **m = caster->getBehaviorModules(); m && *m; ++m)
+	{
+		const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m);
+		if (a == nullptr || !a->ra3IsForPower(sp))
+			continue;
+		const RA3SpecialAbilityUpdateModuleData *d = a->getRA3SpecialAbilityUpdateModuleData();
+		if (d->m_weapon == nullptr)
+			continue;
+		const Real dx = caster->getPosition()->x - targetPos.x;
+		const Real dy = caster->getPosition()->y - targetPos.y;
+		const Real edge = std::max(0.0f, sqrtf(dx * dx + dy * dy) - caster->getGeometryInfo().getBoundingCircleRadius());
+		const Real edgeSq = edge * edge;
+		const Real minR = std::max(0.0f, d->m_weapon->getMinimumAttackRange() - 5.0f);
+		if (minR * minR > edgeSq)
+			return FALSE;
+		if (caster->isKindOf(KINDOF_IMMOBILE))
+		{
+			const Real maxR = std::max(0.0f, d->m_weapon->getUnmodifiedAttackRange() - 5.0f);
+			if (edgeSq > maxR * maxR)
+				return FALSE;
+		}
+	}
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2093,10 +2141,11 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	Real waterZ = 0.0f;
-	// (E265M 12-16) the Uprising merge's: what an Uprising object becomes only (a Red Alert 3 one at the ground's height, as
-	// before the merge)
-	if (!structure && SageAssetManager::gameForEngineName(tt->getName().str()) == Sage::Game::Uprising &&
-		TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z)
+	const Bool waterSurfaceSpawn = !structure &&
+		(SageAssetManager::gameForEngineName(tt->getName().str()) == Sage::Game::Uprising || replaceSelfWaterVoiceOn()) &&
+		TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z &&
+		(!replaceSelfWaterVoiceOn() || obj->getPosition()->z >= waterZ - 2.0f);
+	if (waterSurfaceSpawn)
 		pos.z = waterZ + (unitUnpackData ? unitUnpackData->m_offsetHeightAboveWater : 0.0f);
 	const Real angle = replaceAngle();
 	// (its place cleared: shrubs gone, units told to move off)
@@ -2117,6 +2166,21 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	n->setProducer(obj);
 	n->setOrientation(angle);
 	n->setPosition(&pos);
+	if (waterSurfaceSpawn && replaceSelfWaterVoiceOn())
+	{
+		n->setModelConditionState(MODELCONDITION_OVER_WATER);
+		RA3WeaponStatuses::set(n, "OVER_WATER", TRUE);
+	}
+	if (replaceSelfWaterVoiceOn() && TheAudio && ThePlayerList && player == ThePlayerList->getLocalPlayer())
+	{
+		const AudioEventRTS *voice = n->getTemplate()->getVoiceCreated();
+		if (voice != nullptr && voice->getEventName().isNotEmpty())
+		{
+			AudioEventRTS ev = *voice;
+			ev.setObjectID(n->getID());
+			TheAudio->addAudioEvent(&ev);
+		}
+	}
 	if (hasUnitUnpack)
 	{
 		RA3Buildability::settleOnWater(n);

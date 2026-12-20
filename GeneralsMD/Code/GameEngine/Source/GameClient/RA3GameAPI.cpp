@@ -93,6 +93,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
@@ -171,8 +172,33 @@ bool hidePointerOn()
 	static const bool old = getenv("GGC_RA3_AIM_HIDE_POINTER_OLD") && getenv("GGC_RA3_AIM_HIDE_POINTER_OLD")[0] == '1';
 	return !old;
 }
+const Object *resolveAimSource()
+{
+	const Object *source = nullptr;
+	if (s_sourceID != INVALID_ID && TheGameLogic)
+		source = TheGameLogic->findObjectByID(s_sourceID);
+	if (!source)
+	{
+		const DrawableList *list = TheInGameUI ? TheInGameUI->getAllSelectedDrawables() : nullptr;
+		source = list && !list->empty() && list->front() ? list->front()->getObject() : nullptr;
+	}
+	if (!source)
+	{
+		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		if (me && TheGameLogic && me->getRA3SpellBook() != INVALID_ID)
+			source = TheGameLogic->findObjectByID(me->getRA3SpellBook());
+	}
+	return source;
 }
-int pointer(const Object *hovered)
+bool validAimLocation(const Coord3D *worldPos)
+{
+	if (!RA3SpecialAbilityUpdate::spMinRangeCursorOn() || !worldPos || !s_powerTmpl)
+		return true;
+	const Object *src = resolveAimSource();
+	return !src || RA3SpecialAbilityUpdate::isValidTargetLocation(src, s_powerTmpl, *worldPos) != FALSE;
+}
+}
+int pointer(const Object *hovered, const Coord3D *worldPos)
 {
 	if (s_valid < 0)
 		return -1;
@@ -196,32 +222,21 @@ int pointer(const Object *hovered)
 	}
 	if (InGameUI::ra3TacticalCursorChainOn())
 	{
+		const int bad = s_invalid >= 0 ? s_invalid : s_valid;
 		if (s_target == TARGET_POSITION)
-			return s_valid;
+			return validAimLocation(worldPos) ? s_valid : bad;
 		if (!hovered || hovered->isEffectivelyDead())
 		{
 			if (s_target == TARGET_EITHER)
-				return s_valid;
-			return s_invalid >= 0 ? s_invalid : s_valid;
+				return validAimLocation(worldPos) ? s_valid : bad;
+			return bad;
 		}
+		const Coord3D *fallbackPos = worldPos ? worldPos : hovered->getPosition();
 		if (s_filter)
 		{
-			const Object *source = nullptr;
-			if (s_sourceID != INVALID_ID && TheGameLogic)
-				source = TheGameLogic->findObjectByID(s_sourceID);
-			if (!source)
-			{
-				const DrawableList *list = TheInGameUI ? TheInGameUI->getAllSelectedDrawables() : nullptr;
-				source = list && !list->empty() && list->front() ? list->front()->getObject() : nullptr;
-			}
-			if (!source)
-			{
-				const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
-				if (me && TheGameLogic && me->getRA3SpellBook() != INVALID_ID)
-					source = TheGameLogic->findObjectByID(me->getRA3SpellBook());
-			}
+			const Object *source = resolveAimSource();
 			if (!s_filter->matches(hovered, source))
-				return (s_target == TARGET_EITHER) ? s_valid : (s_invalid >= 0 ? s_invalid : s_valid);
+				return (s_target == TARGET_EITHER && validAimLocation(fallbackPos)) ? s_valid : bad;
 		}
 		else if (s_relations)
 		{
@@ -229,10 +244,10 @@ int pointer(const Object *hovered)
 			const Relationship r = me ? me->getRelationship(hovered->getTeam()) : NEUTRAL;
 			const unsigned bit = r == ENEMIES ? 1u : r == ALLIES ? 4u : 2u;
 			if (!(s_relations & bit))
-				return (s_target == TARGET_EITHER) ? s_valid : (s_invalid >= 0 ? s_invalid : s_valid);
+				return (s_target == TARGET_EITHER && validAimLocation(fallbackPos)) ? s_valid : bad;
 		}
 		if (s_powerTmpl && !s_powerTmpl->ra3TargetAllows(hovered))
-			return (s_target == TARGET_EITHER) ? s_valid : (s_invalid >= 0 ? s_invalid : s_valid);
+			return (s_target == TARGET_EITHER && validAimLocation(fallbackPos)) ? s_valid : bad;
 		return s_valid;
 	}
 	if (s_target != TARGET_OBJECT)
@@ -640,6 +655,14 @@ int gObject(lua_State *L)
 	if (const AIUpdateInterface *ai = o->getAI())
 	{
 		setString(L, "stance", AIUpdateInterface::ra3StanceName(ai->getRA3Stance()));
+		if (const RA3StancesBehavior *sb = RA3StancesBehavior::of(o))
+		{
+			lua_createtable(L, 0, 4);
+			for (Int st = 0; st < AIUpdateInterface::RA3_STANCE_COUNT; ++st)
+				if (sb->allows(st))
+					setBool(L, AIUpdateInterface::ra3StanceName(st), true);
+			lua_setfield(L, -2, "stances");
+		}
 		// (R11.3) whether its locomotor now drives backwards for the reverse move order; whether it is doing so
 		const Locomotor *loco = ai->getCurLocomotor();
 		setBool(L, "canReverse", loco && loco->ra3CanReverseMove());
@@ -680,6 +703,8 @@ int gObject(lua_State *L)
 				setString(L, "description", desc.c_str());
 			if (!objHelp.unitTypeIcon.empty())
 				setString(L, "unitTypeIcon", objHelp.unitTypeIcon.c_str());
+			if (!objHelp.unitTypeIconImage.empty())
+				setString(L, "unitTypeIconImage", objHelp.unitTypeIconImage.c_str());
 		}
 	}
 	// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) the rows Red Alert 3 draws under its health bar,
@@ -1093,8 +1118,10 @@ int gPick(lua_State *L)
 /// puts a wall piece down alone, as before)
 bool wallDragOn()
 {
-	static const bool old = getenv("GGC_RA3_WALL_DRAG_OLD") && getenv("GGC_RA3_WALL_DRAG_OLD")[0] == '1';
-	return !old;
+	if (RA3WallPiece::wallBuilderConnectOn())
+		return false;
+	const char *v = getenv("GGC_RA3_WALL_DRAG_OLD");
+	return !(v && v[0] == '1');
 }
 
 int gTemplate(lua_State *L)
@@ -1175,6 +1202,8 @@ int gTemplate(lua_State *L)
 				setString(L, "portraitTransformed", help.selectPortraitTransformed.c_str());
 			if (!help.unitTypeIcon.empty())
 				setString(L, "unitTypeIcon", help.unitTypeIcon.c_str());
+			if (!help.unitTypeIconImage.empty())
+				setString(L, "unitTypeIconImage", help.unitTypeIconImage.c_str());
 			if (!help.displayUpgrades.empty())
 			{
 				lua_createtable(L, static_cast<int>(help.displayUpgrades.size()), 0);
@@ -3535,6 +3564,7 @@ int gAbilities(lua_State *L)
 				continue;
 			}
 			setString(L, "power", engine.c_str());
+			setInteger(L, "source", static_cast<lua_Integer>(o->getID()));
 			const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str())) : nullptr;
 			SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
 			if (spm)
@@ -4394,22 +4424,35 @@ bool gridUnpackAnyRangeOn()
 void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player *player, std::vector<RA3PlacementGrid::Judged> *judged,
 				   bool anyRange = false)
 {
-	std::vector<std::pair<Int, Int> > foot, around, all;
+	std::vector<std::pair<Int, Int> > foot, exitFoot, around, wallAuto, all;
 	RA3Buildability::footprintCells(t, at, angle, foot);
+	RA3Buildability::exitCells(t, at, angle, exitFoot);
 	RA3Buildability::displayCells(t, at, angle, around);
+	if (RA3WallPiece::wallBuilderConnectOn() && RA3WallPiece::dataOf(t))
+		RA3WallPiece::previewAutoConnectCells(t, at, player, wallAuto);
 	all = foot;
+	all.insert(all.end(), exitFoot.begin(), exitFoot.end());
 	all.insert(all.end(), around.begin(), around.end());
+	for (const std::pair<Int, Int> &wc : wallAuto)
+		all.push_back(wc);
 	std::sort(all.begin(), all.end(), [](const std::pair<Int, Int> &a, const std::pair<Int, Int> &b)
 	          { return a.second != b.second ? a.second < b.second : a.first < b.first; });
+	all.erase(std::unique(all.begin(), all.end()), all.end());
 	std::sort(foot.begin(), foot.end());
-	std::vector<UnsignedByte> codes;
+	std::sort(exitFoot.begin(), exitFoot.end());
+	std::vector<UnsignedByte> codes, exitCodes;
 	RA3Buildability::cellVerdicts(t, player, at, angle, all, codes, anyRange ? TRUE : FALSE);	// (E229 12-11: anyRange, issue 21)
+	if (!exitFoot.empty())
+		RA3Buildability::exitCellVerdicts(t, at, angle, exitFoot, exitCodes);
 	const UnsignedInt buildOn = RA3Buildability::buildOnOf(t);
 	const bool cell20 = RA3Buildability::cell20On() != FALSE;
 	Region3D extent;
 	TheTerrainLogic->getExtent(&extent);
 	static std::vector<const Object *> blockers;
-	blockersNear(at, t->getTemplateGeometryInfo().getBoundingCircleRadius() + 90.0f + 3 * GRID, player, blockers);
+	Real blockerReach = t->getTemplateGeometryInfo().getBoundingCircleRadius() + 90.0f + 3 * GRID;
+	if (!exitFoot.empty())
+		blockerReach += 120.0f;
+	blockersNear(at, blockerReach, player, blockers);
 	const Real tx = RA3Buildability::gridTranslation(), S = 0.70710677f;
 	const Int me = player ? player->getPlayerIndex() : -1;
 	std::vector<RA3PlacementGrid::Cell> &cells = RA3PlacementGrid::s_cells;
@@ -4421,13 +4464,19 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 	for (size_t k = 0; k < all.size(); ++k)
 	{
 		const Int i = all[k].first, j = all[k].second;
-		const bool under = std::binary_search(foot.begin(), foot.end(), all[k]);
+		const bool primaryUnder = std::binary_search(foot.begin(), foot.end(), all[k]);
+		const auto exitIt = std::lower_bound(exitFoot.begin(), exitFoot.end(), all[k]);
+		const bool exitUnder = !primaryUnder && exitIt != exitFoot.end() && *exitIt == all[k];
+		const bool under = primaryUnder || exitUnder;
+		const bool isWallAuto = !under && std::binary_search(wallAuto.begin(), wallAuto.end(), all[k]);
 		// (its centre on the map: the logic's grid, qx = 30 i + 15, qy = 30 j + 15; this grid's u along qy, v against qx)
 		const Real du = 30.0f * i + 15.0f - tx, qy = 30.0f * j + 15.0f;
 		const Real x = S * (du + qy), y = S * (qy - du);
 		const Real u0 = GRID * j, v0 = -GRID * (i + 1);
-		int code = codes[k];
-		if (code == 0 && !(cell20 ? cellClearOf(u0, v0, blockers) : cellFree(u0, v0, buildOn, extent, blockers)))
+		int code = exitUnder ? exitCodes[static_cast<size_t>(exitIt - exitFoot.begin())] : codes[k];
+		if (isWallAuto)
+			code = 0;
+		else if (code == 0 && !(cell20 ? cellClearOf(u0, v0, blockers) : cellFree(u0, v0, buildOn, extent, blockers)))
 			code = 1;
 		int kind = -1;
 		if (!(x < extent.lo.x || x > extent.hi.x || y < extent.lo.y || y > extent.hi.y))
@@ -4440,11 +4489,16 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 				if (ThePartitionManager->getShroudStatusForPlayer(me, cx, cy) != CELLSHROUD_CLEAR)
 					bad = false;
 			}
-			kind = under ? (bad ? RA3PlacementGrid::FOOT_BLOCKED : RA3PlacementGrid::FOOT_FREE)
-			             : (bad ? RA3PlacementGrid::NEAR_BLOCKED : RA3PlacementGrid::NEAR_FREE);
+			if (isWallAuto)
+				kind = RA3PlacementGrid::WALL;
+			else
+				kind = under ? (bad ? RA3PlacementGrid::FOOT_BLOCKED : RA3PlacementGrid::FOOT_FREE)
+				             : (bad ? RA3PlacementGrid::NEAR_BLOCKED : RA3PlacementGrid::NEAR_FREE);
 			RA3PlacementGrid::Cell cell;
 			cell.u = u0;
 			cell.v = v0 + gridShift();
+			cell.gi = static_cast<short>(i);
+			cell.gj = static_cast<short>(j);
 			cell.kind = static_cast<unsigned char>(kind);
 			cells.push_back(cell);
 			++gGridCounts[0];
@@ -4529,6 +4583,8 @@ void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Pl
 			RA3PlacementGrid::Cell cell;
 			cell.u = u0;
 			cell.v = gridDrawOn() ? v0 + gridShift() : v0;	// (BASE1-5: in the map turned by ANGLE, as the drawing takes it)
+			cell.gi = static_cast<short>(-j - 1);
+			cell.gj = static_cast<short>(i);
 			cell.kind = static_cast<unsigned char>(under ? (ok ? RA3PlacementGrid::FOOT_FREE : RA3PlacementGrid::FOOT_BLOCKED)
 			                                             : (free ? RA3PlacementGrid::NEAR_FREE : RA3PlacementGrid::NEAR_BLOCKED));
 			cells.push_back(cell);
@@ -7015,11 +7071,49 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	}},
 	{"aimPointer", [](lua_State *L) -> int {
 		const Object *hovered = lua_isnoneornil(L, 1) ? nullptr : objectArg(L, 1);
-		const int p = RA3AimCursor::pointer(hovered);
+		Coord3D wp;
+		const Coord3D *wpPtr = nullptr;
+		if (lua_isnumber(L, 2) && lua_isnumber(L, 3))
+		{
+			wp.x = static_cast<Real>(lua_tonumber(L, 2));
+			wp.y = static_cast<Real>(lua_tonumber(L, 3));
+			wp.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(wp.x, wp.y) : 0.0f;
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic && TheTerrainLogic->isUnderwater(wp.x, wp.y, &waterZ) && waterZ > wp.z)
+				wp.z = waterZ;
+			wpPtr = &wp;
+		}
+		const int p = RA3AimCursor::pointer(hovered, wpPtr);
 		if (p >= 0 && p < Mouse::NUM_MOUSE_CURSORS)
 			lua_pushstring(L, Mouse::getCursorName(static_cast<Mouse::MouseCursor>(p)));
 		else
 			lua_pushnil(L);
+		return 1;
+	}},
+	{"powerLocationValid", [](lua_State *L) -> int {
+		const Object *source = objectArg(L, 1);
+		const char *power = lua_isstring(L, 2) ? lua_tostring(L, 2) : nullptr;
+		const SpecialPowerTemplate *sp = nullptr;
+		if (power && TheSpecialPowerStore)
+		{
+			Sage::ScopedGame sg(gameForPlayerOrName(localPlayer(), power));
+			sp = TheSpecialPowerStore->findSpecialPowerTemplate(power);
+			if (!sp)
+				sp = TheSpecialPowerStore->findSpecialPowerTemplate((Sage::definitionPrefix() + power).c_str());
+		}
+		if (!source || !sp || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !RA3SpecialAbilityUpdate::spMinRangeCursorOn())
+		{
+			lua_pushboolean(L, 1);
+			return 1;
+		}
+		Coord3D wp;
+		wp.x = static_cast<Real>(lua_tonumber(L, 3));
+		wp.y = static_cast<Real>(lua_tonumber(L, 4));
+		wp.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(wp.x, wp.y) : 0.0f;
+		Real waterZ = 0.0f;
+		if (TheTerrainLogic && TheTerrainLogic->isUnderwater(wp.x, wp.y, &waterZ) && waterZ > wp.z)
+			wp.z = waterZ;
+		lua_pushboolean(L, RA3SpecialAbilityUpdate::isValidTargetLocation(source, sp, wp) != FALSE);
 		return 1;
 	}},
 	{"tacticalMessagePos", [](lua_State *L) -> int {
@@ -7560,15 +7654,24 @@ static void snapCornerRadii(float a, float b, Coord3D &pos, float angle)
 
 void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
 {
-	// 4E0720 (E1 + E2): A, B the template's major and minor radius (a box; else the major for both) multiplied by
-	// ThingTemplate +0x90 (+144) AssetScale (GGC_RA3_UI_PLACE_QUEUE_R3_OLD=1: scale 1, as before); its corner at (A, B)
-	// turned by the angle; 4DC9E0: that corner on the grid, each axis to (int)(q / 30 + 0.5) x 30 (truncated), back.
+	// 4E0720 (E1 + E2): A, B from PlacementShape if present (+104), else composite GeometryInfo +36/+40 (max |offset|+radius
+	// across shapes), multiplied by ThingTemplate +0x90 (+144) AssetScale (GGC_RA3_UI_PLACE_QUEUE_R3_OLD=1: scale 1, as before);
+	// its corner at (A, B) turned by the angle; 4DC9E0: that corner on the grid, each axis to (int)(q / 30 + 0.5) x 30, back.
 	if (!t)
 		return;
 	const GeometryInfo &g = t->getTemplateGeometryInfo();
 	const float scale = uiPlaceQueueR3On() ? t->getAssetScale() : 1.0f;
-	const float a = g.getMajorRadius() * scale;
-	const float b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
+	float a = g.getMajorRadius() * scale;
+	float b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
+	if (RA3Buildability::footprintExitGridOn())
+	{
+		const RA3BuildabilityModuleData *pd = RA3Buildability::dataOf(t);
+		if (pd && pd->m_placementShape.shape != 0)
+		{
+			a = pd->m_placementShape.major * scale;
+			b = (pd->m_placementShape.shape == 3 ? pd->m_placementShape.minor : pd->m_placementShape.major) * scale;
+		}
+	}
 	snapCornerRadii(a, b, pos, angle);
 }
 
@@ -7762,6 +7865,11 @@ bool buildCloudBoxAddOn()
 {
 	const char *v = getenv("GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+bool footprintExitGridOn()
+{
+	return RA3Buildability::footprintExitGridOn() != FALSE;
 }
 
 static void appendBuildAreaBoxes(const RA3BuildabilityModuleData *bd, const Coord3D &pos, Real heading, Real tx,

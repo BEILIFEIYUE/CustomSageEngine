@@ -1851,6 +1851,12 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 /// sets it while a target that runs away is in reach), alive and a target (AI+1156 or the weapon set's: ours the AI's
 /// current victim), the top speed is at most the target's locomotor speed (+56: ours its Red Alert 3 mover's step).
 /// Where 75C8C0 takes it against the reverse speed: not known (ours after). GGC_RA3_ATTACK_FIREMOVE_OFF=1: not capped
+static Bool ra3LocoStopSpeedZeroOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
 static Real ra3MatchTargetsSpeed(const Object *obj, Real top)
 {
 	const Bool off = GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIREMOVE_OFF") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_FIREMOVE_OFF")[0] == '1';
@@ -1861,9 +1867,12 @@ static Real ra3MatchTargetsSpeed(const Object *obj, Real top)
 	const Object *target = ai ? ai->getCurrentVictim() : nullptr;
 	const AIUpdateInterface *targetAI = target ? target->getAI() : nullptr;
 	const RA3Mover *targetMover = targetAI ? targetAI->getRA3Mover() : nullptr;
-	if (targetMover == nullptr || targetMover->getLoco().speed >= top)
+	if (targetMover == nullptr)
 		return top;
-	return targetMover->getLoco().speed;
+	const Real tgtSpeed = (ra3LocoStopSpeedZeroOn() && !targetAI->isMoving()) ? 0.0f : targetMover->getLoco().speed;
+	if (tgtSpeed >= top)
+		return top;
+	return tgtSpeed;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3843,6 +3852,14 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 		if (AIUpdateInterface *ai = obj->getAI())
 			if (RA3Mover *mover = ai->getRA3Mover())
 				mover->ra3H0Drop();
+	// OpenCNC (rules 4, Allied Playtest-17 #10: ra3_1.12.game.i64 0x7D8120 -> 0x778800, E1 + E2)
+	// maintainCurrentPosition zeros Locomotor+56 (m_loco.speed = 0.0f) for non-winged locomotors (ground/water/hover),
+	// whereas winged aircraft use maintainCurrentPositionWings to circle at cruising speed.
+	// GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD=1: only HOVER fliers zeroed m_loco.speed, as before.
+	if (ra3LocoStopSpeedZeroOn() && !RA3Mover::wingsOn(obj))
+		if (AIUpdateInterface *ai = obj->getAI())
+			if (RA3Mover *mover = ai->getRA3Mover())
+				mover->ra3HoverStop();
 
 	m_donutTimer = TheGameLogic->getFrame()+DONUT_TIME_DELAY_SECONDS*LOGICFRAMES_PER_SECOND;
 	setFlag(IS_BRAKING, false);

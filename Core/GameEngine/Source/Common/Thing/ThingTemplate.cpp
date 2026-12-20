@@ -1218,6 +1218,7 @@ ThingTemplate::ThingTemplate() :
 	m_occlusionDelay = TheGlobalData->m_defaultOcclusionDelay;
 
 	m_structureRubbleHeight = 0;
+	m_assetScale = 1.0f;
 	m_instanceScaleFuzziness = 0;
 	m_threatValue = 0;
 	m_maxSimultaneousOfType = 0;	// unlimited

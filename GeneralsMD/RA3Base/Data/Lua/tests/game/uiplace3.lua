@@ -219,7 +219,7 @@ local steps = {
       if not p or p.name ~= "AlliedWallPiece" then
         return false
       end
-      if OLD then
+      if OLD or (game.ruleSwitch and game.ruleSwitch("GGC_RA3_WALL_BUILDER_CONNECT_OLD")) then
         return p.wall == nil
       end
       return p.wall == true
@@ -253,7 +253,7 @@ local steps = {
         local p = bar.placing()
         memo.log = string.format("game.wallGhost: %s pieces, %s would stand; placing wall %s", tostring(n), tostring(good), tostring(p and p.wall))
         scenario.log("ui_place3: " .. memo.log)
-        if OLD then
+        if OLD or (game.ruleSwitch and game.ruleSwitch("GGC_RA3_WALL_BUILDER_CONNECT_OLD")) then
           return p ~= nil and p.wall == nil
         end
         return p ~= nil and p.wall == true and (n or 0) >= 3 and (good or 0) >= 2
@@ -272,7 +272,7 @@ local steps = {
       local line = p and p.line
       memo.log = line and string.format("a line of %s pieces, %s would stand", tostring(line.count), tostring(line.good)) or "no line"
       scenario.log("ui_place3: dragged: " .. memo.log)
-      if OLD then
+      if OLD or (game.ruleSwitch and game.ruleSwitch("GGC_RA3_WALL_BUILDER_CONNECT_OLD")) then
         return p ~= nil and line == nil
       end
       return line ~= nil and (line.count or 0) >= 3 and (line.good or 0) >= 2
@@ -288,6 +288,26 @@ local steps = {
             local t = game.template("AlliedWallPiece")
             local gx, gy, ga = game.snap("AlliedWallPiece", l.ax, l.ay, t and t.placementAngle or 0)
             game.place(cy, "AlliedWallPiece", gx or l.ax, gy or l.ay, ga or (t and t.placementAngle) or 0)
+          elseif game.ruleSwitch and game.ruleSwitch("GGC_RA3_WALL_BUILDER_CONNECT_OLD") then
+            local t = game.template("AlliedWallPiece")
+            local ang = t and t.placementAngle or 0
+            local gx1, gy1, ga1 = game.snap("AlliedWallPiece", l.ax, l.ay, ang)
+            gx1, gy1, ga1 = gx1 or l.ax, gy1 or l.ay, ga1 or ang
+            -- Second hub 4 cells (+84.85, +84.85) or (-84.85, +84.85) along grid axis so WallBuilderBehavior auto-connects!
+            local dirs = { {84.853, 84.853}, {-84.853, 84.853}, {-84.853, -84.853}, {84.853, -84.853} }
+            local gx2, gy2, ga2 = nil, nil, ga1
+            for _, dv in ipairs(dirs) do
+              local cx, cy2, ca = game.snap("AlliedWallPiece", gx1 + dv[1], gy1 + dv[2], ang)
+              if cx and game.canPlace(cy, "AlliedWallPiece", cx, cy2, ca) then
+                gx2, gy2, ga2 = cx, cy2, ca
+                break
+              end
+            end
+            game.place(cy, "AlliedWallPiece", gx1, gy1, ga1)
+            if gx2 then
+              memo.gx2, memo.gy2, memo.ga2 = gx2, gy2, ga2
+              l.bx, l.by = gx2, gy2
+            end
           else
             game.placeWall(cy, "AlliedWallPiece", l.ax, l.ay, l.bx, l.by)
           end
@@ -295,6 +315,14 @@ local steps = {
         else
           ui.input.release()
         end
+        return false
+      end
+      if memo.gx2 and not memo.placed2 and game.frame() - memo.from >= 80 then
+        local _, cy = obj("cy")
+        memo.placed2 = true
+        game.build(cy, "AlliedWallPiece")
+        game.place(cy, "AlliedWallPiece", memo.gx2, memo.gy2, memo.ga2)
+        bar.cancelPlacing()
         return false
       end
       if game.frame() - memo.from < 90 then

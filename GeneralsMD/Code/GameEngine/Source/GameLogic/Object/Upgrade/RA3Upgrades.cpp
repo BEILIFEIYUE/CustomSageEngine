@@ -409,6 +409,35 @@ Bool RA3TechUpgrade::within(const Object *from, const Coord3D &pos, Real radius,
 	return dx * dx + dy * dy <= radius * radius;
 }
 
+const AsciiString &RA3TechUpgrade::sourceBoneNameFor( const Object *sourceObj, const UpgradeTemplate *u )
+{
+	if (sourceObj != nullptr)
+	{
+		const AsciiString *fallback = nullptr;
+		for (BehaviorModule **m = sourceObj->getBehaviorModules(); m && *m; ++m)
+		{
+			const RA3TechUpgrade *tu = dynamic_cast<const RA3TechUpgrade *>(*m);
+			if (tu == nullptr)
+				continue;
+			const RA3TechUpgradeModuleData *d = tu->getRA3TechUpgradeModuleData();
+			if (d->m_fxLineBoneName.isEmpty())
+				continue;
+			if (fallback == nullptr)
+				fallback = &d->m_fxLineBoneName;
+			if (u != nullptr)
+			{
+				UpgradeMaskType activation, conflicting;
+				d->m_upgradeMuxData.getUpgradeActivationMasks(activation, conflicting);
+				if (activation.testForAny(u->getUpgradeMask()))
+					return d->m_fxLineBoneName;
+			}
+		}
+		if (fallback != nullptr)
+			return *fallback;
+	}
+	return AsciiString::TheEmptyString;
+}
+
 void RA3TechUpgrade::upgradeImplementation()
 {
 	const RA3TechUpgradeModuleData *d = getRA3TechUpgradeModuleData();
@@ -606,6 +635,45 @@ Bool RA3TechUpgradeReceiver::ra3SourceBrokenFor(const Object *obj, const Upgrade
 		return FALSE;
 	const RA3TechUpgradeReceiver *r = ra3ReceiverFor(obj, u);
 	return r && r->ra3SourceBroken();
+}
+
+void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnectionLine> &out)
+{
+	out.clear();
+	if (!TheGameLogic || !ThePlayerList || !ra3TechSourceOn())
+		return;
+	struct PairCollector
+	{
+		std::vector<TechConnectionLine> *out;
+		static void visit(Object *obj, void *userData)
+		{
+			if (!obj || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				return;
+			PairCollector *pc = static_cast<PairCollector *>(userData);
+			eachReceiver(obj, [&](RA3TechUpgradeReceiver *r)
+			{
+				const ObjectID srcID = r->ra3SourceID();
+				if (srcID == INVALID_ID || r->ra3SourceBroken())
+					return;
+				const Object *src = TheGameLogic->findObjectByID(srcID);
+				if (!src || src->isEffectivelyDead())
+					return;
+				for (const TechConnectionLine &existing : *pc->out)
+					if (existing.sourceID == srcID && existing.receiverID == obj->getID())
+						return;
+				TechConnectionLine line;
+				line.sourceID = srcID;
+				line.receiverID = obj->getID();
+				line.sourceBone = RA3TechUpgrade::sourceBoneNameFor(src, r->ra3Upgrade());
+				line.receiverBone = r->fxLineBoneName();
+				pc->out->push_back(line);
+			});
+		}
+	};
+	PairCollector pc = { &out };
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		if (Player *p = ThePlayerList->getNthPlayer(i))
+			p->iterateObjects(PairCollector::visit, &pc);
 }
 
 Bool RA3TechUpgradeReceiver::ra3FindSource()

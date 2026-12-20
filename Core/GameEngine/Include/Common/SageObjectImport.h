@@ -1639,6 +1639,8 @@ struct BinaryContainFamilySpec
 	bool ra3PassDisabilityToRiders = false;
 	bool hasRA3IgnoreDisabledBits = false;
 	std::vector<std::string> ra3IgnoreDisabledBits;
+	bool hasRA3ShowPips = false;
+	bool ra3ShowPips = true;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
 

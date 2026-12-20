@@ -53,6 +53,7 @@ public:
 	Real m_speed = 10.0f;               ///< per Red Alert 3 frame
 	Real m_height = 100.0f;
 	Real m_apexHeight = 0.0f;           ///< (the man-cannon) how much higher it goes on its way up
+	Real m_radius = 0.0f;               ///< OpenCNC (0x7D3E80 md+248 Radius)
 	const FXList *m_ejectionFX = nullptr;
 	AsciiString m_ejectionBoneName;     ///< OpenCNC (RAU +276 EjectionBoneName)
 	Coord3D m_ejectionBoneOffset = { 0.0f, 0.0f, 0.0f }; ///< OpenCNC (RAU +284 EjectionBoneOffset)
@@ -91,6 +92,7 @@ public:
 	virtual UpdateSleepTime update() override;
 
 	static Bool hiddenFlight();   ///< (GGC_RA3_EJECT_HIDDEN=1: those in the air hidden, as before)
+	void callOffOnCommand();      ///< OpenCNC (0x773E10): cancel active/blocked eject sequence when unit receives a new command
 
 private:
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_EJECTING };
@@ -108,7 +110,7 @@ private:
 	};
 	void moveFlying(Object *passenger, const Flying &f, UnsignedInt now) const;
 
-	void ejectOne();
+	Bool ejectOne();
 	void land(Object *passenger, const Coord3D &pos);
 
 	Int m_state;
@@ -117,6 +119,9 @@ private:
 	UnsignedInt m_nextEject;
 	UnsignedInt m_ejected;        ///< this time
 	Bool m_moving;
+	Real m_ejectAngle = 0.0f;     ///< OpenCNC (0x753320 / 0x7D3E80 +188)
+	Real m_stepAngle = 0.0f;      ///< OpenCNC (0x753320 / 0x7D3E80 +192 = 2*pi / initialContainCount)
+	Bool m_cooldownTriggered = FALSE; ///< OpenCNC (0x7D3E80 markChannelC4)
 	UnsignedInt m_walkFrom = 0;	///< (rules 4, SM-17) when its walk into range was given (not saved: Red Alert 3 has no saves yet)
 	std::vector<Flying> m_flying;
 };

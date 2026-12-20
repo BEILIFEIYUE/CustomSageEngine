@@ -2118,6 +2118,8 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, ModuleData 
 		oc->m_ra3PassDisabilityToRiders = src.ra3PassDisabilityToRiders ? TRUE : FALSE;
 	if (src.hasRA3IgnoreDisabledBits)
 		bindBitFlagsTokens(src.ra3IgnoreDisabledBits, oc->m_ra3IgnoreDisabledForRiders);
+	if (src.hasRA3ShowPips)
+		oc->m_ra3ShowPips = src.ra3ShowPips ? TRUE : FALSE;
 	if (src.hasDieMux)
 		bindDieMuxData(src.dieMux, oc->m_dieMuxData);
 
@@ -3231,6 +3233,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		d->m_speed = SageBinaryBinder::iniQuantizeNum(src.speed);
 		d->m_height = SageBinaryBinder::iniQuantizeNum(src.height);
 		d->m_apexHeight = SageBinaryBinder::iniQuantizeNum(src.apexHeight);
+		d->m_radius = SageBinaryBinder::iniQuantizeNum(src.radius);
 		if (!src.fxName.empty() && TheFXListStore) d->m_ejectionFX = TheFXListStore->findFXList(src.fxName.c_str());
 		if (!src.boneName.empty()) d->m_ejectionBoneName = src.boneName.c_str();
 		if (src.hasCoordOffset)

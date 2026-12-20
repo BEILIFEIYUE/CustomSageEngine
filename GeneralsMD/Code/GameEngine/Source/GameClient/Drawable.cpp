@@ -4567,6 +4567,113 @@ Int ra3Pips(Int x, Int y, Int barWidth, Int clip, Int left)
 	return static_cast<Int>(ceilf(vGap + ch));
 }
 
+/// OpenCNC (Allied Playtest-17 #5, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0, E1 + E2)
+/// overhead passenger/garrison pip slots (ContainPipFrame / GarrisonPipFrame, occupied = 0xFFFFFFFF + rider UnitTypeIcon, empty = 0xFF464646)
+Int ra3ContainPips(const Object *obj, Int x, Int y, Int barWidth)
+{
+	if (!RA3UIData::overlayPipsTypeIconOn() || !RA3UIData::overlayDrawer)
+		return 0;
+	bool isGarrison = false;
+	std::vector<RA3UIData::ContainPipSlot> slots;
+	if (!RA3UIData::containPipsOf(obj, isGarrison, slots) || slots.empty())
+		return 0;
+	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
+	const Sage::Asset *frameImg = isGarrison ? (icons.garrisonPipFrame ? icons.garrisonPipFrame : icons.containPipFrame)
+	                                         : (icons.containPipFrame ? icons.containPipFrame : icons.garrisonPipFrame);
+	const Sage::Asset *frameTex = nullptr;
+	float fr[4];
+	if (!RA3UIData::packedImage(frameImg, frameTex, fr))
+		return 0;
+	const Real invZoom = TheTacticalView ? (1.0f / std::max(0.01f, TheTacticalView->getZoom())) : 1.0f;
+	const Real scale = isGarrison ? icons.garrisonPipScale : icons.containPipScale;
+	Real k = RA3UIData::interfaceScale() * invZoom * scale;
+	Real fw = fr[2] * k, fh = fr[3] * k;
+	Real gap = 1.5f * k; // 0x51EDC0 line 547: v12 = v9 * 1.5
+	const Int n = static_cast<Int>(slots.size());
+	const Real total = n * fw + (n - 1) * gap;
+	if (total > barWidth && total > 0.0f)
+	{
+		const Real f = barWidth / total;
+		k *= f;
+		fw *= f;
+		fh *= f;
+		gap *= f;
+	}
+	const Real top = static_cast<Real>(y) + std::max(0.0f, 0.5f * k);
+	const float fuv[4] = {fr[0], fr[1], fr[0] + fr[2], fr[1] + fr[3]};
+	for (Int i = 0; i < n; ++i)
+	{
+		const Real cx = static_cast<Real>(x) + i * (fw + gap);
+		const float fbox[4] = {cx, top, cx + fw, top + fh};
+		const RA3UIData::ContainPipSlot &sl = slots[static_cast<size_t>(i)];
+		if (sl.occupied)
+		{
+			RA3UIData::overlayDrawer(frameTex, fuv, fbox, 0xFFFFFFFFu);
+			const Sage::Asset *riderImg = sl.icon ? sl.icon : icons.containPip;
+			const Sage::Asset *riderTex = nullptr;
+			float ir[4];
+			if (RA3UIData::packedImage(riderImg, riderTex, ir))
+			{
+				const Real iw = ir[2] * k, ih = ir[3] * k;
+				const Real ix = cx + (fw - iw) * 0.5f + sl.offX * k;
+				const Real iy = top + (fh - ih) * 0.5f + sl.offY * k;
+				const float iuv[4] = {ir[0], ir[1], ir[0] + ir[2], ir[1] + ir[3]};
+				const float ibox[4] = {ix, iy, ix + iw, iy + ih};
+				RA3UIData::overlayDrawer(riderTex, iuv, ibox, 0xFFFFFFFFu);
+			}
+		}
+		else
+		{
+			// 0x51EDC0 line 594: -12171706 = 0xFF464646
+			RA3UIData::overlayDrawer(frameTex, fuv, fbox, 0xFF464646u);
+		}
+	}
+	return static_cast<Int>(ceilf(fh + 2.0f * k));
+}
+
+/// OpenCNC (Allied Playtest-17 #12, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051F1C0, E1 + E2)
+/// overhead UnitTypeIcon badge (UnitTypeIconBackground + UnitTypeIcon.Image) drawn beneath the bar stack on the left,
+/// shifting x right and narrowing remaining width w for any ammo pips beside it.
+void ra3UnitTypeBadge(const Object *obj, Int &x, Int y, Int &w)
+{
+	if (!RA3UIData::overlayPipsTypeIconOn() || !RA3UIData::overlayDrawer || w <= 4)
+		return;
+	const Sage::Asset *iconImg = nullptr;
+	float offX = 0.0f, offY = 0.0f;
+	if (!RA3UIData::unitTypeIconOf(obj, iconImg, offX, offY))
+		return;
+	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
+	const Sage::Asset *bgTex = nullptr, *iconTex = nullptr;
+	float br[4], ir[4];
+	if (!RA3UIData::packedImage(icons.unitTypeIconBg, bgTex, br) || !RA3UIData::packedImage(iconImg, iconTex, ir))
+		return;
+	const Real invZoom = TheTacticalView ? (1.0f / std::max(0.01f, TheTacticalView->getZoom())) : 1.0f;
+	Real k = RA3UIData::interfaceScale() * invZoom * icons.unitTypeIconScale;
+	Real bgW = br[2] * k;
+	if (bgW > static_cast<Real>(w) && bgW > 0.0f)
+	{
+		k *= static_cast<Real>(w) / bgW;
+		bgW = static_cast<Real>(w);
+	}
+	const Real bgH = br[3] * k;
+	const Real bx = static_cast<Real>(x) - k;
+	const Real by = static_cast<Real>(y) - k;
+	const float buv[4] = {br[0], br[1], br[0] + br[2], br[1] + br[3]};
+	const float bbox[4] = {bx, by, bx + bgW, by + bgH};
+	RA3UIData::overlayDrawer(bgTex, buv, bbox, 0xFFFFFFFFu);
+
+	const Real iw = ir[2] * k, ih = ir[3] * k;
+	const Real ix = bx + (bgW - iw) * 0.5f + offX * k;
+	const Real iy = by + (bgH - ih) * 0.5f + offY * k;
+	const float iuv[4] = {ir[0], ir[1], ir[0] + ir[2], ir[1] + ir[3]};
+	const float ibox[4] = {ix, iy, ix + iw, iy + ih};
+	RA3UIData::overlayDrawer(iconTex, iuv, ibox, 0xFFFFFFFFu);
+
+	const Int shift = static_cast<Int>(ceilf(bgW));
+	x += shift;
+	w = std::max(0, w - shift);
+}
+
 /// the health bar and the rows under it (the health bar's own test before: seen, selected or under the mouse)
 void ra3DrawBars(const Object *obj, const IRegion2D *region)
 {
@@ -4582,7 +4689,7 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	static const Color ORE[3] = {GameMakeColor(255, 255, 198, 255), GameMakeColor(255, 255, 6, 255), GameMakeColor(128, 128, 0, 255)};
 	static const Color WHITE[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(200, 200, 200, 255), GameMakeColor(150, 150, 150, 255)};
 	const Real ratio = health / maxHealth;
-	const Int x = region->lo.x, w = region->hi.x - region->lo.x;
+	Int x = region->lo.x, w = region->hi.x - region->lo.x;
 	Int y = region->lo.y;
 	// (BEC2C0 / BEC2BC: the floats 2/3 and 1/3, compared with >=)
 	ra3Bar(x, y, w, RA3_BAR_HEIGHT, ratio, ratio >= 2.0f / 3.0f ? GREEN : ratio >= 1.0f / 3.0f ? YELLOW : RED);
@@ -4591,15 +4698,33 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 		return;
 	std::vector<RA3UIData::BarRow> rows;
 	RA3UIData::overheadRows(obj, rows);
+	// 0x005389D0 order: PRODUCTION -> CONTAIN_PIPS (0x51EDC0) -> CARGO -> UNIT_TYPE_ICON (0x51F1C0) -> AMMO (0x528680)
 	for (const RA3UIData::BarRow &r : rows)
 	{
+		if (r.kind != RA3UIData::BarRow::PRODUCTION)
+			continue;
+		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, BLUE);
+		y += RA3_BAR_HEIGHT + 1;
+	}
+	y += ra3ContainPips(obj, x, y, w);
+	for (const RA3UIData::BarRow &r : rows)
+	{
+		if (r.kind != RA3UIData::BarRow::CARGO)
+			continue;
+		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, ORE);
+		y += RA3_BAR_HEIGHT + 1;
+	}
+	ra3UnitTypeBadge(obj, x, y, w);
+	for (const RA3UIData::BarRow &r : rows)
+	{
+		if (r.kind == RA3UIData::BarRow::PRODUCTION || r.kind == RA3UIData::BarRow::CARGO)
+			continue;
 		if (r.kind == RA3UIData::BarRow::AMMO_PIPS)
 		{
 			y += ra3Pips(x, y, w, r.clip, r.left);
 			continue;
 		}
-		const Color *c = r.kind == RA3UIData::BarRow::PRODUCTION ? BLUE : r.kind == RA3UIData::BarRow::CARGO ? ORE : WHITE;
-		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, c);
+		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, WHITE);
 		y += RA3_BAR_HEIGHT + 1;
 	}
 }

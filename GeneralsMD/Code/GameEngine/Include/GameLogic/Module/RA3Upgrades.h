@@ -200,6 +200,8 @@ public:
 
 	/// whether a place is within its reach of that object (a circle, or a square)
 	static Bool within(const Object *from, const Coord3D &pos, Real radius, Bool rectangular);
+	const AsciiString &fxLineBoneName() const { return getRA3TechUpgradeModuleData()->m_fxLineBoneName; }
+	static const AsciiString &sourceBoneNameFor( const Object *sourceObj, const UpgradeTemplate *u );
 
 	/// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 7ACFD0 / 7AD0D0, E1) `obj`'s disable of that type came on or went off
 	/// (Object::setDisabledUntil / clearDisabled): a tech source (one with this module) EMP'd or paralysed: the receivers whose
@@ -279,6 +281,15 @@ public:
 	Bool ra3FindSource();
 	ObjectID ra3SourceID() const { return m_ra3SourceID; }
 	void ra3SetSource( ObjectID id ) { m_ra3SourceID = id; }
+	const AsciiString &fxLineBoneName() const { return getRA3TechUpgradeReceiverModuleData()->m_fxLineBoneName; }
+	struct TechConnectionLine
+	{
+		ObjectID sourceID;
+		ObjectID receiverID;
+		AsciiString sourceBone;
+		AsciiString receiverBone;
+	};
+	static void collectActiveConnectionLines( std::vector<TechConnectionLine> &out );
 
 private:
 	ObjectID m_ra3SourceID;	///< (GD-5; the module's +0x34) where it took its upgrade from; INVALID_ID: none

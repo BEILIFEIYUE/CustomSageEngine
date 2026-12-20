@@ -672,6 +672,8 @@ void InGameUI::setMouseCursor(Mouse::MouseCursor c)
 	if (RA3AimCursor::aiming() && c != Mouse::SCROLL && !RA3UI::mouseOverInterface() && TheGameClient)
 	{
 		const Drawable *hovered = nullptr;
+		Coord3D aimWorldPos = {0.0f, 0.0f, 0.0f};
+		Bool hasAimWorldPos = FALSE;
 		if (ra3TacticalCursorChainOn() && TheTacticalView && (!TheGlobalData || !TheGlobalData->m_headless))
 		{
 			const MouseIO *mio = TheMouse->getMouseStatus();
@@ -681,13 +683,20 @@ void InGameUI::setMouseCursor(Mouse::MouseCursor c)
 				if (picked && picked->getObject() && picked->getObject()->isKindOf(KINDOF_IGNORED_IN_GUI))
 					picked = CC3HordeMemberUpdate::standIn(picked);
 				hovered = picked;
+				if (TheTacticalView->screenToTerrain(&mio->pos, &aimWorldPos))
+				{
+					Real waterZ = 0.0f;
+					if (TheTerrainLogic && TheTerrainLogic->isUnderwater(aimWorldPos.x, aimWorldPos.y, &waterZ) && waterZ > aimWorldPos.z)
+						aimWorldPos.z = waterZ;
+					hasAimWorldPos = TRUE;
+				}
 			}
 		}
 		else
 		{
 			hovered = TheGameClient->findDrawableByID(m_mousedOverDrawableID);
 		}
-		const Int p = RA3AimCursor::pointer(hovered ? hovered->getObject() : nullptr);
+		const Int p = RA3AimCursor::pointer(hovered ? hovered->getObject() : nullptr, hasAimWorldPos ? &aimWorldPos : nullptr);
 		if (p > Mouse::NONE && p < Mouse::NUM_MOUSE_CURSORS)
 			c = (Mouse::MouseCursor)p;
 		// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) none while a radius cursor is drawn (RA3AimCursor::pointer's

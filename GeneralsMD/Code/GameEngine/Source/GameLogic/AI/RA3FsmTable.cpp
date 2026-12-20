@@ -2151,6 +2151,10 @@ Bool targetRunsAway( const Object *obj, const Object *target )
 	}
 	if ( fx * dx + fy * dy < 0.25f )
 		return false;
+	const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD" );
+	if ( TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(stopOld != nullptr && stopOld[0] == '1') &&
+		!ai->isMoving() )
+		return false;
 	const BodyModuleInterface *body = target->getBodyModule();
 	const Real top = loco->getMaxSpeedForCondition( body ? body->getDamageState() : BODY_PRISTINE );
 	return mover->getLoco().speed > top * 0.25f;
@@ -4084,6 +4088,33 @@ public:
 		else if ( Weapon *weapon = obj->getCurrentWeapon() )
 			weapon->ra3LeftAim();
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ) );
+		// OpenCNC (Allied Playtest-17 #3, GGC_RA3_DEFENSE_STOP_CLEAR_OLD: 0x00717480 / 0x007F6090, E1 + E2)
+		// root aim states (mode 5 OffensiveStructureAIStateMachine 10 / 11 / 9) must clear FORCE_ATTACKING and turret/slot-turret targets on exit.
+		if ( dynamic_cast<SageChildMachine *>( getMachine() ) == nullptr &&
+		     TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() )
+		{
+			const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_DEFENSE_STOP_CLEAR_OLD" );
+			if ( !( stopOld != nullptr && stopOld[0] == '1' ) )
+			{
+				if ( aim() == AIM_FORCE_OBJECT )
+					RA3WeaponStatuses::set( obj, "FORCE_ATTACKING", FALSE );
+				RA3WeaponStatuses::assistStop( obj );
+				if ( AIUpdateInterface *ai = obj->getAI() )
+				{
+					ai->setCurrentVictim( nullptr );
+					for ( Int i = 0; i < MAX_TURRETS; ++i )
+					{
+						ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
+						ai->setTurretTargetPosition( (WhichTurretType)i, nullptr );
+					}
+					ai->ra3SetSlotTurretTargets( nullptr, FALSE );
+					ai->ra3SetSlotTurretTargetPositions( nullptr );
+				}
+				obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
+				obj->clearRA3WeaponFiringConditions();
+				RA3WeaponSounds::stop( obj );
+			}
+		}
 	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -4379,6 +4410,15 @@ void endAttack( Object *obj )
 		ai->setCurrentVictim( nullptr );
 		for ( Int i = 0; i < MAX_TURRETS; ++i )
 			ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
+		if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() )
+		{
+			const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_DEFENSE_STOP_CLEAR_OLD" );
+			if ( !( stopOld != nullptr && stopOld[0] == '1' ) )
+			{
+				ai->ra3SetSlotTurretTargets( nullptr, FALSE );
+				ai->ra3SetSlotTurretTargetPositions( nullptr );
+			}
+		}
 	}
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
 	obj->clearRA3WeaponFiringConditions();
@@ -6311,7 +6351,19 @@ public:
 	virtual void onExit( StateExitType status ) override
 	{
 		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
+		{
 			ai->setCurrentVictim( nullptr );
+			if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() )
+			{
+				const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_DEFENSE_STOP_CLEAR_OLD" );
+				if ( !( stopOld != nullptr && stopOld[0] == '1' ) )
+				{
+					for ( Int i = 0; i < MAX_TURRETS; ++i )
+						ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
+					ai->ra3SetSlotTurretTargets( nullptr, FALSE );
+				}
+			}
+		}
 		releaseChild();
 	}
 protected:

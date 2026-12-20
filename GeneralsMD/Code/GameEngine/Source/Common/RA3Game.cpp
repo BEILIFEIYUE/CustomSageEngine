@@ -2772,18 +2772,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const char *why = cq->whyNotHere(tt, at, angle);
 		std::vector<RA3PlacementGrid::Judged> cells;
 		const bool judged = RA3PlacementGrid::judge(tt, owner, at, angle, why == nullptr, cells);
-		static const char *const KINDS[] = {"NF", "NB", "FF", "FB"};
-		Int count[4] = {0, 0, 0, 0};
+		static const char *const KINDS[] = {"NF", "NB", "FF", "FB", "WL"};
+		Int count[5] = {0, 0, 0, 0, 0};
 		for (const RA3PlacementGrid::Judged &one : cells)
 		{
-			if (one.kind >= 0 && one.kind < 4)
+			if (one.kind >= 0 && one.kind < 5)
 				++count[one.kind];
 			fprintf(stderr, "[ra3grid] cell %d %d %s code %d %s\n", one.i, one.j, one.foot ? "foot" : "near", one.code,
-			        one.kind >= 0 && one.kind < 4 ? KINDS[one.kind] : "none");
+			        one.kind >= 0 && one.kind < 5 ? KINDS[one.kind] : "none");
 		}
-		scn("t=%u placegrid %s at %.2f %.2f facing %.1f: %s grid, %d cells: FF %d FB %d NF %d NB %d; %s%s", t, w[2].c_str(), at.x, at.y,
+		scn("t=%u placegrid %s at %.2f %.2f facing %.1f: %s grid, %d cells: FF %d FB %d NF %d NB %d WL %d; %s%s", t, w[2].c_str(), at.x, at.y,
 		    (Real)atof(w[5].c_str()), judged ? "the original's" : "the old", (int)cells.size(), count[2], count[3],
-		    count[0], count[1], why ? "refused: " : "may stand", why ? why : "");
+		    count[0], count[1], count[4], why ? "refused: " : "may stand", why ? why : "");
 		for (size_t k = 6; k < w.size();)
 		{
 			char text[200];
@@ -2792,7 +2792,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const int ci = atoi(w[k + 1].c_str()), cj = atoi(w[k + 2].c_str());
 				const char *got = "none";
 				for (const RA3PlacementGrid::Judged &one : cells)
-					if (one.i == ci && one.j == cj && one.kind >= 0 && one.kind < 4)
+					if (one.i == ci && one.j == cj && one.kind >= 0 && one.kind < 5)
 						got = KINDS[one.kind];
 				snprintf(text, sizeof(text), "placegrid %s cell %d %d %s (it is %s)", w[2].c_str(), ci, cj, w[k + 3].c_str(), got);
 				expectResult(c, w[k + 3] == got, text);
@@ -2801,7 +2801,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			else if (w[k] == "count" && k + 2 < w.size())
 			{
 				int n = -1;
-				for (int q = 0; q < 4; ++q)
+				for (int q = 0; q < 5; ++q)
 					if (w[k + 1] == KINDS[q])
 						n = count[q];
 				snprintf(text, sizeof(text), "placegrid %s count %s %s (it is %d)", w[2].c_str(), w[k + 1].c_str(), w[k + 2].c_str(), n);

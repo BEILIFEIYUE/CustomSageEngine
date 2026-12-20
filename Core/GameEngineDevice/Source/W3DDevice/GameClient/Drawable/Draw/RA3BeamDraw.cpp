@@ -1418,6 +1418,8 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
 		const bool rauStreamSlave = !(getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 			!(getenv("GGC_RAU_STREAM_SLAVE_OLD") && getenv("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+		const bool laserRangeGate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
 		if (allowed && !r->look.converging && r->look.weaponSlotId >= 0 && !(r->look.isStream && rauStreamSlave))
 		{
 			const Drawable *draw = d->getDrawable();
@@ -1427,8 +1429,22 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			const Weapon *w = obj ? obj->getCurrentWeapon(&slot) : nullptr;
 			const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
 			const Coord3D *at = victim ? victim->getPosition() : ai ? ai->getCurrentVictimPos() : nullptr;
-			if (at && !obj->isEffectivelyDead() && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && w &&
-			    weaponLights(w->getTemplate(), r->look.laserStateId))
+			bool mayLight = at && !obj->isEffectivelyDead() && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && w &&
+			                weaponLights(w->getTemplate(), r->look.laserStateId);
+			if (mayLight && laserRangeGate)
+			{
+				const bool slotMatch = (r->look.weaponSlotId <= 0) || ((Int)slot + 1 == r->look.weaponSlotId);
+				const bool inRange = victim ? (w->isWithinAttackRange(obj, victim) != FALSE) : (w->isWithinAttackRange(obj, at) != FALSE);
+				const ModelConditionFlags &dc = draw->getDrawConditions();
+				const bool activeEngage =
+					obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) ||
+					dc.test(MODELCONDITION_PREATTACK_A) || dc.test(MODELCONDITION_PREATTACK_B) || dc.test(MODELCONDITION_PREATTACK_C) ||
+					dc.test(MODELCONDITION_FIRING_A) || dc.test(MODELCONDITION_FIRING_B) || dc.test(MODELCONDITION_FIRING_C) ||
+					dc.test(MODELCONDITION_USING_WEAPON_A) || dc.test(MODELCONDITION_USING_WEAPON_B) || dc.test(MODELCONDITION_USING_WEAPON_C) ||
+					(w->getLastShotFrame() > 0 && now <= w->getLastShotFrame() + w->getClipReloadTime(obj) + 2u);
+				mayLight = slotMatch && inRange && activeEngage;
+			}
+			if (mayLight)
 			{
 				if (r->beams.empty())
 				{

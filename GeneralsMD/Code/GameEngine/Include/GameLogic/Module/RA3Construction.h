@@ -197,6 +197,15 @@ public:
 	/// (R40C-1) the placement grid's cells of that building's footprint there (RA3BuildGrid::footprint: its PlacementShape
 	/// under rules 4, R40C-5), in the original's order (by j, then by i)
 	static void footprintCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out);
+	/// OpenCNC (Allied Playtest-17 #2, GGC_RA3_FOOTPRINT_EXIT_GRID_OLD: 0x004D9430 / 0x004F6940 / 0x004F6490, E1 + E2)
+	/// whether retail PlacementShape/multi-shape corner snap, DecalBuildableSegment 2x2 half-UV, and QueueProductionExitUpdate exit cells are active
+	static Bool footprintExitGridOn();
+	/// (0x004D9430, E1 + E2) extra placement-grid cells of QueueProductionExitUpdate's exit box (create->rally midpoint, MajorRadius=len, MinorRadius=15)
+	/// outside primary footprintCells, in (j, i) order
+	static void exitCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out);
+	/// (0x004F6940 a6 | 0x18800, E1 + E2) verdicts for QueueProductionExitUpdate exit cells (skips build-area range 0x800, ore BLOCKED 0x8000, and Chain-2 restricted 0x10000)
+	static void exitCellVerdicts(const ThingTemplate *what, const Coord3D &pos, Real angle,
+	                             const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out);
 	/// (R40C-1; 4F6940, E1) the display cells round it: the cells of the circle of its bounding radius (ours: its geometry's
 	/// bounding circle, STAND-IN, R40C-16) + BuildabilityDisplayRadius (90; BuildabilityDisplayShape CYLINDER) whose centres
 	/// are in it, less its footprint's, by j then i
@@ -268,6 +277,9 @@ public:
 	/// once put down, its entry kept till then (GGC_RA3_YARD_UNPACK_OLD=1, or YARD_PAY's: as before)
 	static Bool ra3YardPayOn();
 	static Bool ra3YardUnpackOn();
+	/// OpenCNC (Allied Playtest-17 #1, GGC_RA3_INSTANT_BUILD_PLACE_OLD: 0x723F50 / 0x70F440, E1 + E2)
+	/// BuildTime <= 0 buildings become immediately ready on start() so 1 click enters placement mode
+	static Bool instantBuildPlaceOn();
 	/// (E134; 757AD0, E2) the player's left click on the building's button (MSG_RA3_CONSTRUCT): under ra3YardPayOn one paused
 	/// (the yard's queue: its unpacking building; one on hold) goes on first, nothing queued then; else start
 	const char *ra3LeftClick(const ThingTemplate *what);
@@ -516,12 +528,23 @@ public:
 
 	static RA3WallPiece *of(const Object *obj);
 	static const RA3WallPieceModuleData *dataOf(const ThingTemplate *t);
+	/// OpenCNC (Allied Playtest-17 #4, GGC_RA3_WALL_BUILDER_CONNECT_OLD: 0x793400 / 0x71DAF0 / 0x6E6900 / 0x77DAF0 / 0x764990 / 0x77DA30, E1 + E2)
+	static Bool wallBuilderConnectOn();
 	/// how far apart the pieces of a line are (the piece's diameter)
 	static Real spacingOf(const ThingTemplate *t);
 	/// the player's pieces round a place look again whether they are segments or posts
 	static void refreshAround(Player *player, const Coord3D &pos, Real radius);
+	/// (0x77DA30, E1 + E2) grid cells (i, j) of intermediate wall segments that would auto-connect if `what` were placed at `pos`
+	static void previewAutoConnectCells(const ThingTemplate *what, const Coord3D &pos, Player *player,
+	                                    std::vector<std::pair<Int, Int> > &outCells);
+	/// (0x793400 -> 0x77DAF0, E1 + E2) auto-connect newly placed wall hub `hub` to aligned hubs within MaxNumSegments * 2 * MajorRadius
+	static void autoConnectPlacedHub(Object *hub, Object *yard);
 
 	Bool isSegment() const { return m_segment; }
+	/// (0x746730 / 0x7467A0 / 0x7A3130, E1 + E2) propagate yard unpack pause, resume, and cancel+refund to spawned intermediate wall segments
+	void pauseSpawnedSegments();
+	void resumeSpawnedSegments();
+	void cancelSpawnedSegments();
 	/// a segment between two others in a line, else a post
 	void refresh();
 	/// just put down: next frame (once the partition knows it) it and its neighbours look again
@@ -538,6 +561,8 @@ private:
 	void setSegment(Bool segment);
 
 	Bool m_segment;
+	ObjectID m_neighbors[4];
+	std::vector<ObjectID> m_spawnedSegments;
 };
 
 //-------------------------------------------------------------------------------------------------

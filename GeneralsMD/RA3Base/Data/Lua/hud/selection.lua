@@ -397,6 +397,23 @@ local function useAbility()
         aim.start(a.power, aimed, nil, nil, a)
         return
       end
+      local groundTarget = not (a.target ~= "position" and at.object)
+      if groundTarget and game.ruleSwitch and game.ruleSwitch("GGC_RA3_SP_MIN_RANGE_CURSOR_OLD") and game.powerLocationValid then
+        local validUsers = {}
+        for _, id in ipairs(users) do
+          if game.powerLocationValid(id, a.power, x, y) then
+            validUsers[#validUsers + 1] = id
+          end
+        end
+        if #validUsers == 0 then
+          aim.start(a.power, aimed, nil, nil, a)
+          return
+        end
+        for _, id in ipairs(validUsers) do
+          game.power(id, a.power, x, y)
+        end
+        return
+      end
       for _, id in ipairs(users) do
         if a.target ~= "position" and at.object then
           game.power(id, a.power, at.object)
@@ -924,6 +941,9 @@ function selection.update(ms)
   intro = intro and intro.unitIntro ~= nil
   for name, b in pairs(s.commands) do
     local enabled = units and WORKING[name] == true and (name ~= "reverseMoveButton" or reverse)
+    if enabled and STANCES[name] and first.stances and game.ruleSwitch and game.ruleSwitch("GGC_RA3_DEFENSE_STOP_CLEAR_OLD") then
+      enabled = first.stances[STANCES[name]] == true
+    end
     if name == "unitIntroButton" then
       enabled = intro
     end

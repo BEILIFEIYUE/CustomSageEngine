@@ -95,6 +95,7 @@ public:
 	/// RA3IgnoreDisabledBitsForRiders)
 	Bool m_ra3PassDisabilityToRiders;
 	DisabledMaskType m_ra3IgnoreDisabledForRiders;
+	Bool m_ra3ShowPips;	///< OpenCNC (Allied Playtest-17 #5, OpenContain.xsd:72 default true) ShowPips overhead passenger/garrison pip frames
 
 	OpenContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -129,6 +130,7 @@ public:
 	/// type goes on to the riders: RA3PassDisabilityToRiders and not one of RA3IgnoreDisabledBitsForRiders (the engineer's
 	/// container has neither: never, 7A8B80)
 	Bool ra3PassesDisabledToRiders( DisabledType type ) const;
+	Bool ra3ShowsPips() const { return getOpenContainModuleData()->m_ra3ShowPips; }
 
 	virtual void onDie( const DamageInfo *damageInfo ) override;  ///< the die callback
 	virtual void onDelete() override;	///< Last possible moment cleanup

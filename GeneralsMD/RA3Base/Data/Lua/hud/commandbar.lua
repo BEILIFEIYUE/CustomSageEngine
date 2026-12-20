@@ -1360,6 +1360,17 @@ function bar.click(slot, right)
       game.hold(id, cmd.name, false)
     elseif not m then
       game.build(id, cmd.name)
+      -- OpenCNC (Allied Playtest-17 #1, GGC_RA3_INSTANT_BUILD_PLACE_OLD: 0x723F50 / 0x70F440, E1 + E2)
+      -- BuildTime <= 0 buildings (WallPiece, Soviet structures) enter placement mode on 1 click.
+      if game.ruleSwitch and game.ruleSwitch("GGC_RA3_INSTANT_BUILD_PLACE_OLD") then
+        local t = game.template(cmd.name)
+        if t and (t.buildTime or 1) <= 0 then
+          bar.place(id, cmd.name)
+          if s and s.placing then
+            s.placing.pendingFrames = 3
+          end
+        end
+      end
     end
   else
     -- (rules 4, E90 11-29, R42C-9b; the original's 6DA800 / 6DA780 / 757C10) a unit by its type, the game deciding: right
@@ -1483,9 +1494,16 @@ function bar.update(ms)
       end
     end
     if not ready then
-      bar.cancelPlacing()
-    elseif p.mouse and not (p.drag and p.drag.turning) then	-- (BASE1-6: a turned one stays)
-      showGhost(p, p.mouse.x, p.mouse.y)
+      if p.pendingFrames and p.pendingFrames > 0 then
+        p.pendingFrames = p.pendingFrames - 1
+      else
+        bar.cancelPlacing()
+      end
+    else
+      p.pendingFrames = nil
+      if p.mouse and not (p.drag and p.drag.turning) then	-- (BASE1-6: a turned one stays)
+        showGhost(p, p.mouse.x, p.mouse.y)
+      end
     end
   end
 end

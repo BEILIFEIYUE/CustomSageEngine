@@ -71,6 +71,7 @@ void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Speed", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_speed) },
 		{ "Height", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_height) },
 		{ "ApexHeight", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_apexHeight) },
+		{ "Radius", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_radius) },
 		{ "EjectionFX", INI::parseFXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
 		{ "EjectionBoneName", INI::parseAsciiString, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneName) },
 		{ "EjectionBoneOffset", INI::parseCoord3D, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneOffset) },
@@ -115,6 +116,10 @@ Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 	m_nextEject = TheGameLogic->getFrame();
 	m_ejected = 0;
 	m_moving = FALSE;
+	const UnsignedInt initCount = contain->getContainCount();
+	m_ejectAngle = 0.0f;
+	m_stepAngle = initCount > 0 ? (2.0f * PI / (Real)initCount) : 0.0f;
+	m_cooldownTriggered = FALSE;
 	if (ra3EjectRestore(d))	// (rules 4, E179 12-06, M-13's rest: the family's 0x55)
 		if (AIUpdateInterface *ai = obj->getAI())
 			ai->ra3StoreCommand();
@@ -129,6 +134,18 @@ Bool RA3EjectPassengersUpdate::hiddenFlight()
 {
 	const Bool hidden = GGC_LOGIC_ENV("GGC_RA3_EJECT_HIDDEN") && GGC_LOGIC_ENV("GGC_RA3_EJECT_HIDDEN")[0] == '1';
 	return hidden;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::callOffOnCommand()
+{
+	if (!Pathfinder::ra3EjectSurfaceFifoOn() || m_state == STATE_IDLE)
+		return;
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	if (RA3SpecialAbilityUpdate::optParseOn() && ((d->m_abilityOptions[0] >> 12) & 1u) != 0)
+		return;
+	m_state = STATE_IDLE;
+	m_moving = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -184,31 +201,60 @@ void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, U
 //-------------------------------------------------------------------------------------------------
 /** The next passenger out: to the place (spread around it), or below it */
 //-------------------------------------------------------------------------------------------------
-void RA3EjectPassengersUpdate::ejectOne()
+Bool RA3EjectPassengersUpdate::ejectOne()
 {
 	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
 	Object *obj = getObject();
 	ContainModuleInterface *contain = obj->getContain();
 	const ContainedItemsList *items = contain ? contain->getContainedItemsList() : nullptr;
 	if (!items || items->empty())
-		return;
+		return FALSE;
 	Object *passenger = items->front();
-	contain->removeFromContain(passenger, TRUE);
 	const UnsignedInt now = TheGameLogic->getFrame();
-	// (around the place: each one a little apart; the first in the middle)
+	const Bool fifoGate = Pathfinder::ra3EjectSurfaceFifoOn();
 	Coord3D land = m_targeted ? m_targetPos : *obj->getPosition();
-	if (m_ejected > 0)
+	if (fifoGate)
 	{
-		const Real angle = (Real)m_ejected * 2.4f, r = 12.0f + 4.0f * (Real)(m_ejected % 4);
-		land.x += r * DETMATH_cosf(angle);
-		land.y += r * DETMATH_sinf(angle);
+		if (!m_cooldownTriggered)
+		{
+			if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
+				spm->markSpecialPowerTriggered(&m_targetPos);
+			m_cooldownTriggered = TRUE;
+		}
+		if (d->m_radius != 0.0f)
+		{
+			land.x += d->m_radius * DETMATH_cosf(m_ejectAngle);
+			land.y += d->m_radius * DETMATH_sinf(m_ejectAngle);
+		}
+		m_ejectAngle += m_stepAngle;
+		land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
+		if (Pathfinder::ra3LandingSurfaceKillOn())
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
+				land.z = waterZ;
+		}
+		if (TheAI && !TheAI->pathfinder()->ra3EjectDropCellLegal(obj, passenger, land))
+			return FALSE;
+		contain->removeFromContain(passenger, TRUE);
 	}
-	land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
-	if (Pathfinder::ra3LandingSurfaceKillOn())
+	else
 	{
-		Real waterZ = 0.0f;
-		if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
-			land.z = waterZ;
+		contain->removeFromContain(passenger, TRUE);
+		// (around the place: each one a little apart; the first in the middle)
+		if (m_ejected > 0)
+		{
+			const Real angle = (Real)m_ejected * 2.4f, r = 12.0f + 4.0f * (Real)(m_ejected % 4);
+			land.x += r * DETMATH_cosf(angle);
+			land.y += r * DETMATH_sinf(angle);
+		}
+		land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
+		if (Pathfinder::ra3LandingSurfaceKillOn())
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
+				land.z = waterZ;
+		}
 	}
 	// how long it is in the air: the man-cannon's flight at Speed (a Red Alert 3 frame is two of ours); a paratrooper's
 	// fall from Height at about 75 a second
@@ -255,10 +301,11 @@ void RA3EjectPassengersUpdate::ejectOne()
 	m_flying.push_back(f);
 	if (!hiddenFlight())
 		moveFlying(passenger, f, now);
-	if (m_ejected == 0)
+	if (!fifoGate && m_ejected == 0)
 		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
 			spm->markSpecialPowerTriggered(&m_targetPos);
 	++m_ejected;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -359,14 +406,16 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 	}
 	if (m_state == STATE_EJECTING && now >= m_nextEject)
 	{
-		ejectOne();
-		m_nextEject = now + (d->m_timePerPassenger > 0 ? d->m_timePerPassenger : 1);
-		if (contain->getContainCount() == 0)
+		if (ejectOne())
 		{
-			m_state = STATE_IDLE;
-			// OpenCNC (rules 4, E179 12-06, M-13's rest) the last one out: the kept command given back (773E10 -> 76D5D0)
-			if (ra3EjectRestore(d))
-				RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);
+			m_nextEject = now + (d->m_timePerPassenger > 0 ? d->m_timePerPassenger : 1);
+			if (contain->getContainCount() == 0)
+			{
+				m_state = STATE_IDLE;
+				// OpenCNC (rules 4, E179 12-06, M-13's rest) the last one out: the kept command given back (773E10 -> 76D5D0)
+				if (ra3EjectRestore(d))
+					RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);
+			}
 		}
 	}
 	return UPDATE_SLEEP_NONE;

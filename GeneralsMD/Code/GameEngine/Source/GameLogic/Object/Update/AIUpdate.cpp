@@ -7799,6 +7799,27 @@ void AIUpdateInterface::privateIdle(CommandSourceType cmdSource)
 	getStateMachine()->clear();
 	getStateMachine()->setState( AI_IDLE );
 	setLastCommandSource( cmdSource );
+	// OpenCNC (Allied Playtest-17 #3, GGC_RA3_DEFENSE_STOP_CLEAR_OLD: 0x00787500 -> 0x00717480(owner, 0), E1 + E2)
+	// non-AI idle/stop commands clear main victim, all turret/slot-turret object & ground targets, and FORCE_ATTACKING.
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && cmdSource != CMD_FROM_AI)
+	{
+		const char *stopOld = GGC_LOGIC_ENV("GGC_RA3_DEFENSE_STOP_CLEAR_OLD");
+		if (!(stopOld != nullptr && stopOld[0] == '1'))
+		{
+			Object *me = getObject();
+			setCurrentVictim(nullptr);
+			for (Int t = 0; t < MAX_TURRETS; ++t)
+			{
+				setTurretTargetObject((WhichTurretType)t, nullptr, FALSE);
+				setTurretTargetPosition((WhichTurretType)t, nullptr);
+			}
+			ra3SetSlotTurretTargets(nullptr, FALSE);
+			ra3SetSlotTurretTargetPositions(nullptr);
+			RA3WeaponStatuses::set(me, "FORCE_ATTACKING", FALSE);
+			me->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_ATTACKING));
+			me->clearRA3WeaponFiringConditions();
+		}
+	}
 
 	ContainModuleInterface *contain = getObject()->getContain();
 	if (contain)
