@@ -1442,8 +1442,8 @@ void RA3AttachUpdate::ra3Stick( Object *parent )
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) each update with its parent: m_lastHitMine = the parent's last hit's death is its
-	ParentDeathTypeToListenFor; (R48B-2 8; 7AEDB0 -> 7B7CA0, E1) the parent's team changed: with DEFECT_WHEN_PARENT_DEFECTS it goes with it.
-	STAND-IN: the original forwards the parent's change at once; ours sees it at its next update and takes the team (setTeam) */
+	ParentDeathTypeToListenFor; (R48B-2 8; 7AEDB0 -> 7B7CA0, E1 + E2) the parent's team changed: with DEFECT_WHEN_PARENT_DEFECTS it goes with it
+	(synchronously forwarded via ra3OnParentTeamChanged for both attached and chosen children under GGC_RA3_ATTACH_DIE_SYNC_OLD). */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3EachUpdate( Object *parent )
 {
@@ -1549,10 +1549,112 @@ void RA3AttachUpdate::ra3TransferOnReplace( Object *oldObj, Object *newObj )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::ra3AttachDieSyncOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_DIE_SYNC_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageInfo )
+{
+	if (parent == nullptr || !ra3AttachDieSyncOn())
+		return;
+	const ObjectID parentId = parent->getID();
+	const Bool syncOn = TRUE;
+	std::vector<ObjectID> childIds;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o == parent || o->isEffectivelyDead())
+			continue;
+		RA3AttachUpdate *attach = of(o);
+		if (attach != nullptr && (attach->m_parent == parentId || (syncOn && attach->m_goingTo == parentId)))
+			childIds.push_back(o->getID());
+	}
+	for (ObjectID cid : childIds)
+	{
+		Object *o = TheGameLogic->findObjectByID(cid);
+		if (o == nullptr || o == parent || o->isEffectivelyDead())
+			continue;
+		RA3AttachUpdate *attach = of(o);
+		if (attach == nullptr)
+			continue;
+		const RA3AttachUpdateModuleData *d = attach->getRA3AttachUpdateModuleData();
+		const DamageInfo *di = damageInfo != nullptr ? damageInfo :
+			(parent->getBodyModule() ? parent->getBodyModule()->getLastDamageInfo() : nullptr);
+		if (attach->m_parent == parentId)
+		{
+			Bool pays = TRUE;
+			if (RA3WeaponStatuses::engineStatuses())
+			{
+				for (const AsciiString &st : d->m_moneyForbiddenStatus)
+					if (hasStatus(parent, st))
+						pays = FALSE;
+				if (!d->m_moneyRequiredStatus.empty())
+				{
+					Bool any = FALSE;
+					for (const AsciiString &st : d->m_moneyRequiredStatus)
+						any = any || hasStatus(parent, st);
+					pays = pays && any;
+				}
+			}
+			if (pays && d->m_moneyOnParentDeath > 0.0f && o->getControllingPlayer() && o->getControllingPlayer()->getMoney())
+			{
+				const Real parentPrice = Object::ra3PurchasePriceOn()
+					? parent->getRA3PurchasePrice()
+					: (Real)parent->getTemplate()->friend_getBuildCost();
+				const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
+				if (amount > 0)
+					o->getControllingPlayer()->getMoney()->deposit(amount);
+			}
+			if (attach->ra3Flags2On())
+			{
+				Bool listened = attach->m_lastHitMine;
+				if (di != nullptr)
+					listened = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
+				attach->detach(parent);
+				attach->ra3AfterDetach(0, listened);
+			}
+			else
+			{
+				Bool mine = attach->m_lastHitMine;
+				if (di != nullptr)
+					mine = di->in.m_sourceID == o->getID();
+				attach->detach(parent);
+				if (!mine && (d->m_flags & RA3AttachUpdateModuleData::DIE_WHEN_PARENT_DIES_FROM_NOT_ME))
+					o->kill();
+			}
+		}
+		else if (attach->m_goingTo == parentId)
+		{
+			attach->claim(parent, FALSE);
+			attach->ra3Unregister(parent);
+			attach->m_goingTo = INVALID_ID;
+			attach->m_ra3HasOrder = FALSE;
+			if (attach->ra3GateOn())
+				attach->ra3HeightBack();
+			if (attach->ra3Flags2On())
+			{
+				Bool listened = attach->m_lastHitMine;
+				if (di != nullptr)
+					listened = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
+				const Bool dies = d->ra3Bit(RA3AttachUpdateModuleData::RA3_DIE_WHEN_DETACH_ALWAYS) ||
+					(d->ra3Bit(RA3AttachUpdateModuleData::RA3_DIE_WHEN_PARENT_DIES_FROM_NOT_ME) && !listened);
+				if (dies)
+					attach->ra3AfterDetach(0, listened);
+			}
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3OnParentTeamChanged( Object *parent, Team *newTeam )
 {
 	if (parent == nullptr || newTeam == nullptr || !ra3AttachParity1B3On())
 		return;
+	const Bool includeGoingTo = ra3AttachDieSyncOn();
 	const ObjectID parentId = parent->getID();
 	const UnsignedInt newTeamId = (UnsignedInt)newTeam->getID();
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
@@ -1560,7 +1662,7 @@ void RA3AttachUpdate::ra3OnParentTeamChanged( Object *parent, Team *newTeam )
 		if (o == parent || o->isEffectivelyDead())
 			continue;
 		RA3AttachUpdate *attach = of(o);
-		if (attach == nullptr || attach->m_parent != parentId || !attach->ra3Flags2On())
+		if (attach == nullptr || (attach->m_parent != parentId && (!includeGoingTo || attach->m_goingTo != parentId)) || !attach->ra3Flags2On())
 			continue;
 		attach->m_ra3ParentTeam = newTeamId;
 		if (!attach->getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_DEFECT_WHEN_PARENT_DEFECTS) || o->getTeam() == newTeam)

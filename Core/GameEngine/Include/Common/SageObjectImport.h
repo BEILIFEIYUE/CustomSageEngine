@@ -517,6 +517,7 @@ struct BinaryWeaponItem
 		std::string name;
 		float x = 0.0f;
 		float y = 0.0f;
+		int barrelOverride = -1;
 	};
 	struct VetProjectileEntry
 	{
@@ -1265,6 +1266,7 @@ struct BinaryWeaponStatusesSpec
 	bool ra3NotifyMobile = false;
 	bool ra3NotifyIgnoreDisabled = false;
 	std::vector<std::string> ra3NotifyFriends;
+	std::string ra3NotifyFilter;
 	std::string ra3NotifyAssistModuleId;
 	bool ra3Assist = false;
 	std::vector<std::string> ra3AssistStatus;
@@ -1524,6 +1526,8 @@ struct BinarySpecialAbilityUpdateSpec
 	std::string projectileReplaceOCL;
 	bool hasReplaceUnpackTime = false;
 	uint32_t replaceUnpackTimeMs = 0;
+	bool hasRA3ReplaceUnpackFrames = false;
+	int ra3ReplaceUnpackFrames = 0;
 	std::vector<std::string> replaceOptions;
 	std::vector<std::string> assemble;
 	bool hasAssemblyTime = false;
@@ -1636,6 +1640,8 @@ struct BinaryContainFamilySpec
 	bool ra3PassDisabilityToRiders = false;
 	bool hasRA3IgnoreDisabledBits = false;
 	std::vector<std::string> ra3IgnoreDisabledBits;
+	bool hasRA3ShowPips = false;
+	bool ra3ShowPips = true;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
 
@@ -2175,6 +2181,10 @@ struct BinaryRA3PowerDroneIntelSpec
 	bool watchingSpawnedSlave = false;
 	std::vector<std::string> requiredStatus;
 	std::vector<std::string> forbiddenStatus;
+	bool hasRA3LetSlaveLive = false;
+	bool ra3LetSlaveLive = true;
+	bool ra3ShareUpgrades = false;
+	std::vector<std::string> ra3GrantUpgrades;
 	float radius = 0.0f;
 	float pointsPerSecond = 0.0f;
 	bool hasPercentPerSecond = false;
@@ -2258,6 +2268,7 @@ struct BinaryRA3PowerDroneIntelSpec
 	float ra3DivingFloor = 0.0f;
 	float ra3JitterOffset = 0.0f;
 	bool ra3CannotIdle = false;
+	int ra3ShotsPerFrame = 1;
 	int maxAttacksPerTarget = 1;
 
 	bool hasNodeLifetime = false;

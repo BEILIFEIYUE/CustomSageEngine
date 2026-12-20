@@ -129,6 +129,8 @@ public:
 	virtual Bool isKickOutOnCapture() override { return FALSE; }
 	/// (Phase 3, 0xB10E60) read-only UI query: returns primary InfiltrateEffect (0..8) when obj can infiltrate us, else -1
 	Int getInfiltratorEffectFor( const Object *obj ) const;
+	/// OpenCNC (Route 1 Batch R1-3, GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD: 0x7A54D0 / 0x7C5E20 / 0x6E87D0 / 0x7673A0, E1 + E2)
+	static Bool ra3InfiltrateContainExactOn();
 
 	virtual void onDelete() override;
 
@@ -137,8 +139,8 @@ private:
 	Bool isFriendly( const Object *engineer ) const;
 	/// (R6.9 (2)) a spy (InfiltratorFilter takes him, an enemy)
 	Bool isInfiltrator( const Object *obj ) const;
-	/// (R6.9 (2)) what his getting in does
-	void infiltrate( Object *spy );
+	/// (R6.9 (2)) what his getting in does; returns TRUE when KILL already removed+killed+flung spy (0x7A54D0 / 0x7C5E20)
+	Bool infiltrate( Object *spy );
 	/// (R6.9 (2)) the effects that last: their end, and what to undo then
 	void updateInfiltrations();
 	void endInfiltration( size_t i );

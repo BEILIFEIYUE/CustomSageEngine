@@ -1383,15 +1383,21 @@ UpdateSleepTime ProductionUpdate::update()
 				upgrade->getUpgradeName(),
 				us->getID());
 
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const Bool ra3EvaCompleteAlways = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(evaOld != nullptr && evaOld[0] == '1');
 			// print a message to the local player, if it wants one
-			if( us->isLocallyViewed() && !upgrade->getDisplayNameLabel().isEmpty() )
+			if( us->isLocallyViewed() && (!upgrade->getDisplayNameLabel().isEmpty() || ra3EvaCompleteAlways) )
 			{
-				UnicodeString msg;
-				UnicodeString format = TheGameText->fetch( "UPGRADE:UpgradeComplete" );
-				UnicodeString upgradeName = TheGameText->fetch( upgrade->getDisplayNameLabel().str() );
+				if( !upgrade->getDisplayNameLabel().isEmpty() )
+				{
+					UnicodeString msg;
+					UnicodeString format = TheGameText->fetch( "UPGRADE:UpgradeComplete" );
+					UnicodeString upgradeName = TheGameText->fetch( upgrade->getDisplayNameLabel().str() );
 
-				msg.format( format.str(), upgradeName.str() );
-				TheInGameUI->message( msg );
+					msg.format( format.str(), upgradeName.str() );
+					TheInGameUI->message( msg );
+				}
 
 				// upgrades are a more rare event, play a nifty radar event thingy
 				TheRadar->createEvent( us->getPosition(), RADAR_EVENT_UPGRADE );

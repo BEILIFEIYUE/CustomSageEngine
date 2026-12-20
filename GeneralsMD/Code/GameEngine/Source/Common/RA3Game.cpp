@@ -2772,18 +2772,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const char *why = cq->whyNotHere(tt, at, angle);
 		std::vector<RA3PlacementGrid::Judged> cells;
 		const bool judged = RA3PlacementGrid::judge(tt, owner, at, angle, why == nullptr, cells);
-		static const char *const KINDS[] = {"NF", "NB", "FF", "FB"};
-		Int count[4] = {0, 0, 0, 0};
+		static const char *const KINDS[] = {"NF", "NB", "FF", "FB", "WL"};
+		Int count[5] = {0, 0, 0, 0, 0};
 		for (const RA3PlacementGrid::Judged &one : cells)
 		{
-			if (one.kind >= 0 && one.kind < 4)
+			if (one.kind >= 0 && one.kind < 5)
 				++count[one.kind];
 			fprintf(stderr, "[ra3grid] cell %d %d %s code %d %s\n", one.i, one.j, one.foot ? "foot" : "near", one.code,
-			        one.kind >= 0 && one.kind < 4 ? KINDS[one.kind] : "none");
+			        one.kind >= 0 && one.kind < 5 ? KINDS[one.kind] : "none");
 		}
-		scn("t=%u placegrid %s at %.2f %.2f facing %.1f: %s grid, %d cells: FF %d FB %d NF %d NB %d; %s%s", t, w[2].c_str(), at.x, at.y,
+		scn("t=%u placegrid %s at %.2f %.2f facing %.1f: %s grid, %d cells: FF %d FB %d NF %d NB %d WL %d; %s%s", t, w[2].c_str(), at.x, at.y,
 		    (Real)atof(w[5].c_str()), judged ? "the original's" : "the old", (int)cells.size(), count[2], count[3],
-		    count[0], count[1], why ? "refused: " : "may stand", why ? why : "");
+		    count[0], count[1], count[4], why ? "refused: " : "may stand", why ? why : "");
 		for (size_t k = 6; k < w.size();)
 		{
 			char text[200];
@@ -2792,7 +2792,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const int ci = atoi(w[k + 1].c_str()), cj = atoi(w[k + 2].c_str());
 				const char *got = "none";
 				for (const RA3PlacementGrid::Judged &one : cells)
-					if (one.i == ci && one.j == cj && one.kind >= 0 && one.kind < 4)
+					if (one.i == ci && one.j == cj && one.kind >= 0 && one.kind < 5)
 						got = KINDS[one.kind];
 				snprintf(text, sizeof(text), "placegrid %s cell %d %d %s (it is %s)", w[2].c_str(), ci, cj, w[k + 3].c_str(), got);
 				expectResult(c, w[k + 3] == got, text);
@@ -2801,7 +2801,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			else if (w[k] == "count" && k + 2 < w.size())
 			{
 				int n = -1;
-				for (int q = 0; q < 4; ++q)
+				for (int q = 0; q < 5; ++q)
 					if (w[k + 1] == KINDS[q])
 						n = count[q];
 				snprintf(text, sizeof(text), "placegrid %s count %s %s (it is %d)", w[2].c_str(), w[k + 1].c_str(), w[k + 2].c_str(), n);
@@ -4091,6 +4091,43 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (target)
 				target->killPlayer();
 		}
+		else if (w[1] == "set_difficulty" && w.size() >= 3 && TheScriptEngine)
+		{
+			GameDifficulty gd = DIFFICULTY_NORMAL;
+			if (_stricmp(w[2].c_str(), "easy") == 0 || w[2] == "0")
+				gd = DIFFICULTY_EASY;
+			else if (_stricmp(w[2].c_str(), "hard") == 0 || w[2] == "2")
+				gd = DIFFICULTY_HARD;
+			TheScriptEngine->setGlobalDifficulty(gd);
+		}
+		else if (w[1] == "set_personality" && w.size() >= 4)
+		{
+			const char *who = (w[2] == "@me") ? "<Local Player>" : (w[2] == "@enemy") ? "<This Player's Enemy>" : w[2].c_str();
+			RA3Scripts::setSidePersonalityForTest(who, w[3].c_str());
+		}
+		else if (w[1] == "set_skirmish_personality" && w.size() >= 4)
+		{
+			const int slot = atoi(w[2].c_str());
+			RA3Game::setSkirmishAIPersonalityForTest(slot, (w[3] == "clear") ? "" : w[3].c_str());
+		}
+		else if (w[1] == "queue_unit" && w.size() >= 4)
+		{
+			Object *fac = unitByName(w[2]);
+			const ThingTemplate *ut = findThing(w[3].c_str());
+			ProductionUpdateInterface *pu = fac ? fac->getProductionUpdateInterface() : nullptr;
+			if (pu && ut)
+				pu->queueCreateUnit(ut, pu->requestUniqueUnitID());
+		}
+		else if (w[1] == "queue_upgrade" && w.size() >= 4)
+		{
+			Object *fac = unitByName(w[2]);
+			const UpgradeTemplate *upg = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(AsciiString(w[3].c_str())) : nullptr;
+			if (!upg && TheUpgradeCenter)
+				upg = TheUpgradeCenter->findUpgrade(AsciiString((Sage::definitionPrefix() + w[3]).c_str()));
+			ProductionUpdateInterface *pu = fac ? fac->getProductionUpdateInterface() : nullptr;
+			if (pu && upg)
+				pu->queueUpgrade(upg);
+		}
 		else if (w[1] == "act" && w.size() >= 3)
 		{
 			Parameter *parms[MAX_PARMS] = {nullptr};
@@ -4169,6 +4206,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			val = (Real)RA3Scripts::getCounterValue(w[2].c_str() + 8);
 		else if (w[2].compare(0, 18, "hotspot_is_active:") == 0)
 			val = RA3Tutorial::isHotSpotActive(w[2].c_str() + 18) ? 1.0f : 0.0f;
+		else if (w[2] == "diff_script_easy")
+			val = RA3Scripts::evalDifficultyScriptForTest(TRUE, FALSE, FALSE) ? 1.0f : 0.0f;
+		else if (w[2] == "diff_script_normal")
+			val = RA3Scripts::evalDifficultyScriptForTest(FALSE, TRUE, FALSE) ? 1.0f : 0.0f;
+		else if (w[2] == "diff_script_hard")
+			val = RA3Scripts::evalDifficultyScriptForTest(FALSE, FALSE, TRUE) ? 1.0f : 0.0f;
 		else if (w[2].compare(0, 17, "objective_status:") == 0)
 		{
 			const char *wantId = w[2].c_str() + 17;
@@ -4213,6 +4256,45 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		char text[192];
 		snprintf(text, sizeof(text), "campaign5_str %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());
 		expectResult(c, _stricmp(got.c_str(), want.c_str()) == 0, text);
+		return;
+	}
+	// (Route 3 Phase 3 & Phase 6 0-CRC Client UI / Drawable assertions) expect route3_ui <what> ... <op> <val>
+	if (w[0] == "expect" && w.size() >= 6 && w[1] == "route3_ui")
+	{
+		Real val = 0.0f;
+		const size_t opIdx = w.size() - 2;
+		if (w[2] == "snap_x" && w.size() >= 10)
+		{
+			Coord3D pos = {(Real)atof(w[6].c_str()), (Real)atof(w[7].c_str()), 0.0f};
+			RA3PlacementAssist::snapCornerWithScaleForTest((float)atof(w[3].c_str()), (float)atof(w[4].c_str()),
+			                                               (float)atof(w[5].c_str()), pos, 0.0f);
+			val = pos.x;
+		}
+		else if (w[2] == "row_ratio" && w.size() >= 7)
+		{
+			const Object *fac = unitByName(w[3]);
+			const int wantQ = atoi(w[4].c_str());
+			if (fac)
+			{
+				std::vector<RA3UIData::BarRow> rows;
+				RA3UIData::overheadRows(fac, rows);
+				for (size_t ri = 0; ri < rows.size(); ++ri)
+				{
+					if (rows[ri].kind == RA3UIData::BarRow::PRODUCTION && rows[ri].queue == wantQ)
+					{
+						val = rows[ri].ratio;
+						break;
+					}
+				}
+			}
+		}
+		else if (w[2] == "smooth_asin" && w.size() >= 6)
+		{
+			val = Drawable::ra3CenterSmoothAngleForTest((Real)atof(w[3].c_str()));
+		}
+		char text[192];
+		snprintf(text, sizeof(text), "route3_ui %s %.4f %s %s", w[2].c_str(), val, w[opIdx].c_str(), w[opIdx + 1].c_str());
+		expectResult(c, compare(val, w[opIdx], (Real)atof(w[opIdx + 1].c_str())), text);
 		return;
 	}
 	// (R6.2) the local player's (or the enemy's) power: what it makes, what it uses, the difference (since "mark power")
@@ -7977,6 +8059,12 @@ const char *RA3Game::skirmishAIPersonality(int slot)
 	return slot >= 0 && slot < MAX_SLOTS ? g_aiPersonality[slot].str() : "";
 }
 
+void RA3Game::setSkirmishAIPersonalityForTest(int slot, const char *personality)
+{
+	if (slot >= 0 && slot < MAX_SLOTS)
+		g_aiPersonality[slot] = personality ? personality : "";
+}
+
 namespace
 {
 bool g_mapReported = false;
@@ -8324,14 +8412,22 @@ void endPostGame()
 	RA3Game::PostGame &pg = g_postGame;
 	pg.over = true;
 	if (pg.frames > 0 && TheGlobalData && !TheGlobalData->m_headless && TheGlobalData->m_ra3Scenario.isEmpty()
-	    && !RA3Tutorial::isActive() && !(TheRecorder && TheRecorder->isPlaybackMode()))
+	    && (!RA3Tutorial::isActive() || RA3CampaignData5::isMissionActive()) && !(TheRecorder && TheRecorder->isPlaybackMode()))
 	{
 		for (const RA3Game::PostGamePlayer &r : pg.players)
 		{
 			if (r.local && r.human && !r.side.empty())
 			{
 				RA3Profile::MatchRecord rec;
-				rec.bucket = (TheGameInfo && TheGameInfo != TheSkirmishGameInfo) ? "unranked" : "skirmish";
+				if (RA3CampaignData5::isMissionActive())
+				{
+					rec.bucket = "campaign";
+					rec.campaignMission = true;
+				}
+				else
+				{
+					rec.bucket = (TheGameInfo && TheGameInfo != TheSkirmishGameInfo) ? "unranked" : "skirmish";
+				}
 				rec.side = r.side;
 				rec.won = r.won;
 				rec.seconds = static_cast<int>(pg.frames / LOGICFRAMES_PER_SECOND);
@@ -8498,7 +8594,10 @@ void RA3Game::update()
 		updateScenario();
 	recordPostGame();	// (R7.7)
 	if (TheGlobalData->m_ra3Only)
+	{
 		RA3Tutorial::update();
+		RA3CampaignData5::update();
+	}
 	// (R5.12) the weapons' firing loops that should stop
 	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame())
 		RA3WeaponSounds::update();
@@ -8678,7 +8777,7 @@ void RA3Game::reset()
 	RA3WeaponSounds::reset();
 	RA3VisualSettings6::reset();
 	RA3AudioSettings4::reset();
-	RA3CampaignData5::reset();
+	RA3CampaignData5::onGameReset();
 	if (g_scn.started && !g_scn.finished)
 		scn("game ended: expectations %u passed, %u failed", g_scn.passed, g_scn.failed);
 	// (R11.1) the gap log of the game that ended (nothing when it was written already, or nothing happened)

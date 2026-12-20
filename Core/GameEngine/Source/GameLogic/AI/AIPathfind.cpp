@@ -817,16 +817,62 @@ void Pathfinder::noteWalkabilityChange( Object *obj, Bool insert )
 }
 
 #if !(RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING)
+Bool Pathfinder::ra3WaterStructObstacleOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WATER_STRUCT_OBSTACLE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+static Bool ra3ObjCanTakeWaterCell(const Object *obj, const ICoord2D &pos)
+{
+	if (obj == nullptr || TheTerrainLogic == nullptr)
+		return FALSE;
+	const ThingTemplate *t = obj->getTemplate();
+	if (t == nullptr)
+		return FALSE;
+	const Bool canWater = t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER);
+	const Bool canDeep = t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER);
+	if (!canWater && !canDeep)
+		return FALSE;
+	const Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	const Real wadeDepth = pf ? pf->ra3WadeWaterDepth() : 0.0f;
+	const Real deepDepth = pf ? pf->ra3DeepWaterDepth() : 35.0f;
+	const Real wx = ((Real)pos.x + 0.5f) * PATHFIND_CELL_SIZE_F;
+	const Real wy = ((Real)pos.y + 0.5f) * PATHFIND_CELL_SIZE_F;
+	Real waterZ = 0.0f, terrainZ = 0.0f;
+	if (!TheTerrainLogic->isUnderwater(wx, wy, &waterZ, &terrainZ))
+		return TRUE;
+	const Real depth = waterZ - terrainZ;
+	if (depth > deepDepth)
+		return canDeep;
+	if (depth > wadeDepth)
+		return canWater;
+	return TRUE;
+}
+
 /**
  * OpenCNC (Red Alert 3, bridges; IDA round 23 reader C, 23.7.1: 6A7900, E1): a cell under a bridge's centre piece or end
  * cap (waterOnly): a water cell alone is taken (the original's cell types 1 and 7 for the pieces' KindOf CAN_BUILD_ON_WATER
  * and CAN_BUILD_ON_DEEP_WATER; never land), and not for a dying piece's rubble (its cells stay water: it is gone at once);
- * else setTypeAsObstacle, as before
+ * (Route 1 Batch R1-3, 0x6A8EB0, E1 + E2: GGC_RA3_WATER_STRUCT_OBSTACLE_OLD) a water-buildable structure (!waterOnly) also
+ * stamps water cells whose water depth matches CAN_BUILD_ON_WATER / CAN_BUILD_ON_DEEP_WATER as CELL_OBSTACLE.
  */
 static Bool ra3StampCell(PathfindCell &cell, Object *obj, const ICoord2D &pos, Bool waterOnly)
 {
 	if (!waterOnly)
+	{
+		if (cell.getType() == PathfindCell::CELL_WATER && Pathfinder::ra3WaterStructObstacleOn() && ra3ObjCanTakeWaterCell(obj, pos))
+		{
+			cell.setType(PathfindCell::CELL_CLEAR);
+			if (cell.setTypeAsObstacle(obj, false, pos) && cell.getType() == PathfindCell::CELL_OBSTACLE)
+				return true;
+			cell.setType(PathfindCell::CELL_WATER);
+			return false;
+		}
 		return cell.setTypeAsObstacle(obj, false, pos);
+	}
 	if (cell.getType() != PathfindCell::CELL_WATER)
 		return false;
 	cell.setType(PathfindCell::CELL_CLEAR);	// (setTypeAsObstacle takes a clear cell)
@@ -836,12 +882,16 @@ static Bool ra3StampCell(PathfindCell &cell, Object *obj, const ICoord2D &pos, B
 	return false;
 }
 
-/** (23.7.1) a piece's cell taken off: water again (it took water cells alone; removeObstacle leaves a cell clear) */
+/** (23.7.1; Route 1 Batch R1-3 0x6A8EB0) a piece's or water structure's cell taken off: re-classify terrain/water cell */
 static Bool ra3UnstampCell(Int i, Int j, PathfindCell &cell, Object *obj, Bool waterOnly)
 {
 	if (!cell.removeObstacle(obj))
 		return false;
-	if (waterOnly)
+	const ThingTemplate *t = obj ? obj->getTemplate() : nullptr;
+	const Bool waterStruct = !waterOnly && Pathfinder::ra3WaterStructObstacleOn() && t != nullptr &&
+		(t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER) ||
+		 t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER));
+	if (waterOnly || waterStruct)
 		Pathfinder::classifyMapCell(i, j, &cell);
 	return true;
 }
@@ -11415,8 +11465,11 @@ Path *Pathfinder::ra3HoldPathToSurfaces( const Object *obj, Path *path, Bool clo
 			return FALSE;
 		return ra3G20GateC( cell, INVALID_ID, 0, mask ) != 0;
 	};
+	const char *navalG20Old = GGC_LOGIC_ENV("GGC_RA3_NAVAL_GRID20_PATH_OLD");
+	const Bool scanAllSegments = TheGlobalData && TheGlobalData->m_ra3Only && ra3Rules4Game() &&
+		!(navalG20Old != nullptr && navalG20Old[0] == '1');
 	const Coord3D *end = path->getLastNode()->getPosition();
-	if ( !refused( end->x, end->y ) )
+	if ( !scanAllSegments && !refused( end->x, end->y ) )
 		return path;
 	PathNode *first = path->getFirstNode();
 	Path *held = newInstance(Path);
@@ -11619,7 +11672,15 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 			}
 			continue;
 		}
-		// a friend: looked at when it stands at its goal cell (6DD350), or any with movingToo (the search: +129)
+		// a friend: looked at when it stands at its goal cell (6DD350), or any with movingToo (the search: +129);
+		// OpenCNC (rules 4, Allies playtest #3; GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD) as with non-allies above, the unit's own goal
+		// transport (e.g. a parked Century Bomber while State 15 ignores the AlliedAirfield) does not block its passengers
+		if (ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD")[0] == '1'))
+		{
+			const Object *goal = ai != nullptr ? const_cast<AIUpdateInterface *>( ai )->getGoalObject() : nullptr;
+			if (goal != nullptr && (u == goal || u == goal->getContainedBy()))
+				continue;
+		}
 		const Bool standing = RA3Push::standsAtGoal( u );
 		if (!standing && !movingToo)
 			continue;
@@ -13912,7 +13973,17 @@ Bool Pathfinder::ra3Grid20On( const Object *obj, LocomotorSurfaceTypeMask surfac
 {
 	if (obj == nullptr || m_ra3Cells.empty() || ra3Grid20Old() || (obj->getLayer() != LAYER_GROUND && !(forSearch && m_ra3LayersBuilt)))
 		return FALSE;
-	if ((surfaces & LOCOMOTORSURFACE_GROUND) == 0)
+	const char *navalG20Old = GGC_LOGIC_ENV("GGC_RA3_NAVAL_GRID20_PATH_OLD");
+	const Bool navalG20 = TheGlobalData && TheGlobalData->m_ra3Only && ra3Rules4Game() &&
+		!(navalG20Old != nullptr && navalG20Old[0] == '1');
+	if (navalG20)
+	{
+		if ((surfaces & LOCOMOTORSURFACE_AIR) != 0)
+			return FALSE;
+		if ((surfaces & (LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_WATER)) == 0)
+			return FALSE;
+	}
+	else if ((surfaces & LOCOMOTORSURFACE_GROUND) == 0)
 		return FALSE;
 	return ra3E1R4( obj );
 }
@@ -13944,6 +14015,127 @@ static inline Real ra3G20PointOf( Int c, Bool odd ) { return ((Real)c + (odd ? 0
 // adjustGoalNearestRA3's way (aircraft claims alone too, on our cells): R52TA-11.
 // GGC_RA3_AIR_GOAL_SPREAD_OLD=1: never called, no such claim: the HEAD's
 Bool Pathfinder::ra3AirGoalSpreadOn() { return ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL_SPREAD_OLD") ); }
+Bool Pathfinder::ra3AirSpreadFallbackOn()
+{
+	return ra3AirGoalSpreadOn() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_AIR_SPREAD_FALLBACK_OLD") );
+}
+Bool Pathfinder::ra3ExitRallyReachOn()
+{
+	return ra3Rules4Game() && AIUpdateInterface::ra3ExitLeg1On() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EXIT_RALLY_REACH_OLD") );
+}
+
+Bool Pathfinder::ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, const LocomotorSet &locoSet, ObjectID factoryID )
+{
+	if (exitPath.empty() || obj == nullptr)
+		return TRUE;
+	Coord3D pt = exitPath.back();
+	const Int n = ra3FootprintN( obj );
+	const Bool odd = (n & 1) != 0;
+	const Int h = n / 2;
+	const Int gL = ra3LayersActive() ? ra3PointLayer( pt ) : 1;
+	const Int cX = odd ? (Int)(pt.x * 0.05f) : (Int)(pt.x * 0.05f + 0.5f);
+	const Int cY = odd ? (Int)(pt.y * 0.05f) : (Int)(pt.y * 0.05f + 0.5f);
+	const UnsignedInt zsurf = ra3SurfMask( obj );
+	const Bool isAir = (zsurf & 0x10u) != 0 || obj->isKindOf( KINDOF_AIRCRAFT );
+	Bool pass440 = TRUE;
+	for (Int i = cX - h; i <= cX + h - 1 + (odd ? 1 : 0) && pass440; ++i)
+		for (Int j = cY - h; j <= cY + h - 1 + (odd ? 1 : 0); ++j)
+		{
+			const RA3Cell *b = ra3CellL( gL, i, j );
+			if (b == nullptr)
+			{
+				pass440 = FALSE;
+				break;
+			}
+			if (!isAir)
+			{
+				if (b->type == 2 || b->type == 5 || b->type == 6)
+				{
+					pass440 = FALSE;
+					break;
+				}
+				if (b->type == 4 && (b->owner == INVALID_ID || b->owner != factoryID))
+				{
+					pass440 = FALSE;
+					break;
+				}
+				if (zsurf != 0 && ra3G20GateC( b, factoryID, locoSet.getValidSurfaces(), zsurf ) != 0)
+				{
+					pass440 = FALSE;
+					break;
+				}
+			}
+		}
+	AIUpdateInterface *ai = obj->getAI();
+	auto trySpiral = [&]( Coord3D &cand, Bool allowRetry1084, Bool &hardOut ) -> Bool
+	{
+		const ObjectID oldIgn = ai != nullptr ? ai->getIgnoredObstacleID() : INVALID_ID;
+		if (ai != nullptr)
+			ai->ignoreObstacleID( factoryID );
+		Bool ok = isAir ? ra3AirGoalSpread( obj, &cand ) : ra3G20AdjustGoal( obj, locoSet, &cand, TRUE );
+		if (!ok && !isAir && allowRetry1084 && ai != nullptr && !ai->getRA3PushState().yieldRefused)
+		{
+			ai->getRA3PushState().yieldRefused = TRUE;
+			ok = ra3G20AdjustGoal( obj, locoSet, &cand, TRUE );
+			ai->getRA3PushState().yieldRefused = FALSE;
+			hardOut = !ok;
+		}
+		else if (!ok)
+		{
+			hardOut = TRUE;
+		}
+		if (ai != nullptr)
+			ai->ignoreObstacleID( oldIgn );
+		return ok;
+	};
+	Bool hardBlocked = FALSE;
+	Bool unitBlocked = FALSE;
+	Bool adjusted = FALSE;
+	if (!pass440)
+	{
+		adjusted = trySpiral( pt, TRUE, hardBlocked );
+	}
+	else if (!isAir)
+	{
+		Bool needAdjust = FALSE;
+		const Bool meHorde = obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+		for (Int i = cX - h; i <= cX + h - 1 + (odd ? 1 : 0) && !needAdjust; ++i)
+			for (Int j = cY - h; j <= cY + h - 1 + (odd ? 1 : 0) && !needAdjust; ++j)
+			{
+				const RA3Cell *b = ra3CellL( gL, i, j );
+				const PathfindLayerEnum bl = b != nullptr && b->layer >= 2 ? (PathfindLayerEnum)b->layer : LAYER_GROUND;
+				ObjectID ids[16];
+				const Int nu = ra3UnitsInCell( this, i, j, bl, ids, 16 );
+				for (Int k = 0; k < nu; ++k)
+				{
+					if (ids[k] == INVALID_ID || ids[k] == obj->getID())
+						continue;
+					const Object *u = TheGameLogic->findObjectByID( ids[k] );
+					if (u == nullptr || u->isEffectivelyDead())
+						continue;
+					// 73A380 + 6FB8D0: non-disabled ally/neutral (non-horde) is skipped; disabled or enemy (or horde) triggers spiral
+					const Bool hordeMismatch = meHorde || u->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+					if (!u->isDisabled() && !hordeMismatch && obj->getRelationship( u ) != ENEMIES)
+						continue;
+					needAdjust = TRUE;
+					break;
+				}
+			}
+		if (needAdjust)
+		{
+			adjusted = trySpiral( pt, FALSE, hardBlocked );
+			if (adjusted)
+				unitBlocked = TRUE;
+		}
+	}
+	if (!adjusted)
+		return !hardBlocked;
+	if (hasRally || unitBlocked)
+		exitPath.back() = pt;
+	else
+		exitPath.push_back( pt );
+	return TRUE;
+}
 
 void Pathfinder::ra3AirGoalUnclaim( Object *obj )
 {
@@ -14049,7 +14241,24 @@ Bool Pathfinder::ra3AirGoalSpread( Object *obj, Coord3D *dest )
 				break;
 			a3 += 2;
 			if (budget <= 0)
-				return FALSE;
+			{
+				if (!ra3AirSpreadFallbackOn())
+					return FALSE;
+				// 6114D0 -> 6ACF10 (3x3 scan around sX, sY, then snapped start cell) -> 6B1B40 (list 2 aircraft claim)
+				X = sX;
+				Y = sY;
+				Bool found3x3 = FALSE;
+				for (Int nx = sX - 1; nx <= sX + 1 && !found3x3; ++nx)
+					for (Int ny = sY - 1; ny <= sY + 1; ++ny)
+						if (fits( nx, ny ))
+						{
+							X = nx;
+							Y = ny;
+							found3x3 = TRUE;
+							break;
+						}
+				break;
+			}
 		}
 	}
 	if (RA3Push::logs( obj ))
@@ -14576,6 +14785,41 @@ Bool Pathfinder::ra3ChronoArrivalLegal( const Object *obj ) const
 	if (gc != nullptr && gc->type == 4 && obj->isKindOf( KINDOF_HARVESTER ))
 		return TRUE;
 	return FALSE;
+}
+
+Bool Pathfinder::ra3EjectSurfaceFifoOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_EJECT_SURFACE_FIFO_OLD");
+	return TheGlobalData->m_ra3Only && ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+// OpenCNC (rules 4, Allied Playtest-17 #7: 0x7D3E80 -> 0x6EAD20 -> 0x69BB70 -> 0x69BAB0 -> 0x696FC0, E1 + E2)
+Bool Pathfinder::ra3EjectDropCellLegal( const Object *caster, const Object *passenger, const Coord3D &dropPos ) const
+{
+	if (caster == nullptr || passenger == nullptr || m_ra3Cells.empty())
+		return TRUE;
+	if (ra3LayersActive())
+	{
+		const Int casterLayer1 = (Int)caster->getLayer() >= 2 ? (Int)caster->getLayer() : 1;
+		if (ra3PointLayer( *caster->getPosition() ) != casterLayer1)
+			return FALSE;
+	}
+	const AIUpdateInterface *ai = passenger->getAI();
+	if (ai == nullptr)
+		return FALSE;
+	const Int X = REAL_TO_INT_FLOOR( dropPos.x * 0.050000001f );
+	const Int Y = REAL_TO_INT_FLOOR( dropPos.y * 0.050000001f );
+	const Int rawL = ra3LayersActive() ? ra3PointLayer( dropPos ) : 1;
+	const Int L = (rawL >= 2 && rawL <= 15 && m_ra3LayersBuilt) ? rawL : 1;
+	const RA3Cell *c = L >= 2 ? ra3CellL( L, X, Y ) : ra3Cell( X, Y );
+	if (c == nullptr || c->type == 5 || c->type == 6)
+		return FALSE;
+	const ObjectID ignore = ai->getIgnoredObstacleID();
+	const LocomotorSurfaceTypeMask surf = ai->getLocomotorSet().getValidSurfaces();
+	const UnsignedInt ra3Surfaces = ai->getLocomotorSet().getValidRA3Surfaces();
+	if (ra3G20GateC( c, ignore, surf, ra3Surfaces ) != 0)
+		return FALSE;
+	return TRUE;
 }
 
 Bool Pathfinder::ra3LandingSurfaceKillOn()
@@ -15531,7 +15775,14 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	auto kY = [&]( Int k ) -> Int { return m_ra3Y0 + (k % WH) / W; };
 	auto kL = [&]( Int k ) -> Int { return k / WH + 1; };
 	const Bool layersOn = ra3LayersActive();	// (e6_r30)
-	const Bool zoneOn = ra3Rules4Game() && !ra3ZoneOld();
+	const Bool ignoreRouteFix = ra3Rules4Game() && ignore != INVALID_ID &&
+		!(GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD")[0] == '1');
+	const RA3Cell *rawStartCell = layersOn ? ra3CellL( sL, sX, sY ) : ra3Cell( sX, sY );
+	const RA3Cell *rawGoalCell = layersOn ? ra3CellL( gL, gX, gY ) : ra3Cell( gX, gY );
+	const Bool ignoreStructureInvolved = ignoreRouteFix &&
+		((rawStartCell != nullptr && rawStartCell->type == 4 && rawStartCell->owner == ignore) ||
+		 (rawGoalCell != nullptr && rawGoalCell->type == 4 && rawGoalCell->owner == ignore));
+	const Bool zoneOn = ra3Rules4Game() && !ra3ZoneOld() && !ignoreStructureInvolved;
 	const UnsignedInt rsurf = ra3SurfMask( TheGameLogic->findObjectByID( who ) );	// (e7_surf: 696FC0 / 688C70 on Red Alert 3's bits)
 	const Int cls = rsurf != 0 ? ra3ZoneClassMask( rsurf ) : ra3ZoneClass( surfaces );
 	auto dist = []( Int ax, Int ay, Int bx, Int by ) -> Int
@@ -15540,8 +15791,8 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 		return 10 * (dx > dy ? dx : dy) + 4 * (dx > dy ? dy : dx);
 	};
 	// 696CF0: the start's cell of type 4 (+181 = 0) or the goal's cell: no search (no callback: no route, +169 = 1, no record)
-	const RA3Cell *startCell = layersOn ? ra3CellL( sL, sX, sY ) : ra3Cell( sX, sY );
-	const Bool type4 = startCell != nullptr && startCell->type == 4;
+	const RA3Cell *startCell = rawStartCell;
+	const Bool type4 = startCell != nullptr && startCell->type == 4 && !(ignoreRouteFix && startCell->owner == ignore);
 	if (type4 || (sX == gX && sY == gY && sL == gL))
 	{
 		R.r181 = !type4;
@@ -15567,7 +15818,11 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 		auto cellT = [&]( Int X, Int Y ) -> Int
 		{
 			const RA3Cell *q = layersOn ? ra3CellL( gL, X, Y ) : ra3Cell( X, Y );
-			return q != nullptr ? (Int)q->type : -1;
+			if (q == nullptr)
+				return -1;
+			if (ignoreRouteFix && q->type == 4 && q->owner == ignore)
+				return 0;
+			return (Int)q->type;
 		};
 		if (cellT( gX, gY ) == 4)
 		{
@@ -17454,6 +17709,11 @@ Bool Pathfinder::ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid 
 					if (!target)
 						return FALSE;
 					continue;
+				}
+				if (ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD")[0] == '1'))
+				{
+					if (goal != nullptr && (u == goal || u == goal->getContainedBy()))
+						continue;
 				}
 				// a friend, standing or moving, of any PathPriority (E3, trace 20261111T215126Z f24724: the Hammer's point 40 ahead
 				// refused for c7, a conscript, in its 2 x 2 box)

@@ -143,6 +143,7 @@ function powers.use(power)
   clearMarkers()
   s.aimed = power.name
   s.aimStep = nil
+  local aimInfo = power.source and { source = power.source } or nil
   -- (the user's superweapon fix) one place for each of its powers in turn (the Chronosphere: what to take, then where),
   -- each pick with its own radius cursor; (E121, BTN-3) each by its step's TargetType (the Chrono Swap's two: objects)
   local steps = power.button.steps
@@ -157,12 +158,12 @@ function powers.use(power)
       if step <= #steps then
         s.aimed = power.name
         s.aimStep = step
-        aim.start(power.name, pick, nil, step)
+        aim.start(power.name, pick, nil, step, aimInfo)
       else
         s.aimStep = nil
       end
     end
-    aim.start(power.name, pick, nil, 1)
+    aim.start(power.name, pick, nil, 1, aimInfo)
     return true
   end
   -- (E121 11-30, BTN-2; r43_result_A-cont 8-3, R43A-14: B1B780 / B149B0, E1; T24-9, E3) a power picked TargetCount times (the
@@ -184,7 +185,7 @@ function powers.use(power)
         if game.powerMarkers then
           game.powerMarkers(power.name, points)
         end
-        aim.start(power.name, pick, nil, #points + 1)
+        aim.start(power.name, pick, nil, #points + 1, aimInfo)
         return
       end
       s.aimStep = nil
@@ -195,19 +196,19 @@ function powers.use(power)
       end
       game.power(power.source, power.name, points[1][1], points[1][2], nil, more)
     end
-    aim.start(power.name, pick, nil, 1)
+    aim.start(power.name, pick, nil, 1, aimInfo)
     return true
   end
   local function one(x, y, at)
     local t = aimedAt(power.name, power.button.targetType, power.source, x, y, at)
     if not t then
       s.aimed = power.name
-      aim.start(power.name, one)
+      aim.start(power.name, one, nil, nil, aimInfo)
       return
     end
     send(power.source, power.name, t)
   end
-  aim.start(power.name, one)
+  aim.start(power.name, one, nil, nil, aimInfo)
   return true
 end
 

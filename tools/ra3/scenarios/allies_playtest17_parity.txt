@@ -1,0 +1,204 @@
+# allies_playtest17_parity: Allied Playtest-17 retail parity verification (rules 4, map_mp_2_feasel1).
+# Covers all 17 Allied gameplay/UI/audio/rendering fixes and their 11 GGC_RA3_*_OLD switches in d and o modes:
+#  1. GGC_RA3_INSTANT_BUILD_PLACE_OLD (0x723F50 + commandbar.lua): 1-click BuildTime=0 placement cursor entry.
+#  2. GGC_RA3_FOOTPRINT_EXIT_GRID_OLD (0x4D9430 + 0x4E0720 + 0x4F6940): 1x1 AlliedBaseDefense/AlliedWallPiece snap & factory exit-space cells.
+#  3. GGC_RA3_DEFENSE_STOP_CLEAR_OLD (0x787500 -> 0x717480): AlliedBaseDefense Stop clears WeaponSlotTurret assigned targets.
+#  4. GGC_RA3_WALL_BUILDER_CONNECT_OLD (0x793400 -> 0x71DAF0 + 0x77DA30): WallBuilderBehavior hub auto-connection & WL preview cells.
+#  5/6/12. GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD (0x51EDC0 + 0x51F1C0 + 0xAAAF20): ShowPips, UnitTypeIcon, and untinted square-segment defense range ring.
+#  7. GGC_RA3_EJECT_SURFACE_FIFO_OLD (0x7D3E80 -> 0x6EAD20 -> 0x696FC0): Century Bomber water FIFO gate & no-building paradrop gate.
+#  8. GGC_RA3_SP_MIN_RANGE_CURSOR_OLD (0x7385D0 -> 0x558D20): Aircraft Carrier EMP 200 min-range ground GenericInvalid cursor & cast rejection.
+#  9/14/15/16/17. GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD: Cryocopter out-of-range laser gate, FXLineBoneName FX_TechStream, EXMagneticShield sphereRadius, WeaponRecoilBone 0x90B7C0, TruckDraw tread rotation 0x910230.
+# 10. GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD (0x7D8120 -> 0x778800): Stopped movers zero m_loco.speed so Engineer-IFV & Jammer-Hydrofoil do not hug targets dead ahead.
+# 11. GGC_RA3_RECALL_PARKABLE_ONLY_OLD (0x755010): Airfield RecallAllAircraft only recalls parkable jets, leaving Cryocopters unaffected.
+# 13. GGC_RA3_REPLACESELF_WATER_VOICE_OLD (0x7D8FA0): Water ConstructionYard packing into MCV spawns on water surface (OVER_WATER) + plays VoiceCreated.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 100000
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+
+# --- #1, #2, #4, #14: Land ConstructionYard + TechUpgradeReceiver AlliedBarracks on flat grass ---
+0: spawn cy_land me AlliedConstructionYard at 1520 1980 facing -45
+0: spawn bar_tech me AlliedBarracks at 1583.64 2243.64 facing -135
+
+# --- #3 & #6: AlliedBaseDefense Stop cease-fire test (in its retail default HOLD_POSITION stance) ---
+0: spawn tur1 me AlliedBaseDefense at 1360 1820 facing 0
+0: spawn tur_tgt me AlliedAntiVehicleVehicleTech1 at 1490 1820 facing 180
+
+# --- #7: Airfield on open flat grass + 2x2 AlliedConstructionYard block (240x240 solid STRUCTURE cells) for no-building paradrop ---
+0: spawn af_drop me AlliedAirfield at 1220 2320 facing -45
+0: spawn cb_w_block me AlliedBomberAircraft at 1200 2300 facing 0
+0: spawn cb_w_ok me AlliedBomberAircraft at 1240 2300 facing 0
+0: spawn cb_bldg me AlliedBomberAircraft at 1200 2340 facing 0
+0: spawn pk_w1 me AlliedAntiInfantryInfantry at 1295 2245 facing 135
+0: spawn tn_w2 me AlliedCommandoTech1 at 1320 2215 facing 135
+0: spawn tn_ok1 me AlliedCommandoTech1 at 1285 2385 facing -135
+0: spawn pk_ok2 me AlliedAntiInfantryInfantry at 1315 2405 facing -135
+0: spawn tn_bldg me AlliedCommandoTech1 at 1270 2225 facing 135
+0: spawn bldg_drop1 me AlliedConstructionYard at 1980 2280 facing -45
+0: spawn bldg_drop2 me AlliedConstructionYard at 2100 2280 facing -45
+0: spawn bldg_drop3 me AlliedConstructionYard at 1980 2400 facing -45
+0: spawn bldg_drop4 me AlliedConstructionYard at 2100 2400 facing -45
+
+# --- #8: Aircraft Carrier EMP min-range 200 ground cursor & valid close ship ---
+0: spawn carrier1 me AlliedAntiStructureShip at 5450 960 facing 0
+0: spawn enemy_ship enemy SovietAntiNavyShipTech1 at 5570 960 facing 180
+
+# --- #9, #15, #16, #17: Cryocopter out-of-range force-attack, Assault Destroyer MagneticShield, Guardian Tank treads/recoil ---
+0: spawn cryo_fa me AlliedSupportAircraft at 1460 1690 facing 180
+0: spawn cryo_ally me AlliedAntiVehicleVehicleTech1 at 1060 1690 facing 0
+0: spawn ad_mag me AlliedAntiNavyShipTech1 at 5050 660 facing 0
+0: spawn gt_tread me AlliedAntiVehicleVehicleTech1 at 1120 1980 facing 0
+0: spawn gt_dummy me AlliedAntiVehicleVehicleTech1 at 1240 1980 facing 180
+
+# --- #10A: Engineer-IFV on flat grass repairing a friendly tank that drove forward and stopped ---
+0: spawn ifv_rep me AlliedAntiAirVehicleTech1 at 1120 1830 facing 0
+0: spawn eng_ifv me AlliedEngineer at 1070 1830 facing 0
+0: spawn ifv_ally me AlliedAntiVehicleVehicleTech1 at 1180 1830 facing 0
+
+# --- #10B: Hydrofoil weapon-jammer beam (AttackRange=300) attacking an enemy ship that moved to dist 380 and stopped ---
+0: spawn hf1 me AlliedAntiAirShip at 4880 820 facing 0
+0: spawn hf_tgt enemy SovietAntiNavyShipTech1 at 5160 820 facing 0
+
+# --- #11: Airfield RecallAllAircraft (Vindicator vs Cryocopter) ---
+0: spawn af_rec me AlliedAirfield at 940 2060 facing -45
+
+# --- #13: Water AlliedConstructionYard packing into AlliedMCV ---
+0: spawn cy_wat me AlliedConstructionYard at 5180 1060 facing -45
+
+0: everyone stance HOLD_FIRE
+0: lua tests.game.allies_playtest17
+
+# Upgrade Airfield for Tech2/Tech3, charge Carrier EMP, set tur1 to retail default HOLD_POSITION, stop units cleanly, load IFV & park bombers
+1: cy_land upgrade RA3_Upgrade_AlliedTech2
+1: cy_land upgrade RA3_Upgrade_AlliedTech3
+1: bar_tech upgrade RA3_Upgrade_AlliedTech2 from cy_land
+1: af_rec upgrade RA3_Upgrade_AlliedTech2 from cy_land
+1: carrier1 charge RA3_SpecialPower_TriggerEMPCruiseMissle
+3: all stop
+4: tur1 stance HOLD_POSITION
+5: af_rec produce AlliedAntiGroundAircraft
+5: af_rec produce AlliedSupportAircraft
+6: eng_ifv enter ifv_rep
+7: cb_w_block enter af_drop
+8: cb_w_ok enter af_drop
+9: cb_bldg enter af_drop
+
+# --- Verify #2: 1x1 AlliedBaseDefense & AlliedWallPiece, plus exit cells on AlliedBarracks (10 vs 9) & AlliedWarFactory (18 vs 16) ---
+10: placegrid cy_land AlliedBaseDefense 1420 2080 -135 foot 1
+10: placegrid cy_land AlliedWallPiece 1420 2080 -135 foot 1
+10: ifr4new GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBarracks 1420 2080 -135 foot 10
+10: ifr4old GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBarracks 1420 2080 -135 foot 9
+10: ifr4new GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedWarFactory 1520 2220 -135 foot 18
+10: ifr4old GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedWarFactory 1520 2220 -135 foot 16
+# Live AlliedBarracks bar_tech at (1583.64, 2243.64, facing -135) reserves its front exit cell (1562.43, 2180.00) in d mode (free in o mode)!
+11: ifr4new GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBaseDefense 1562.43 2180.00 -135 place no
+11: ifr4old GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBaseDefense 1562.43 2180.00 -135 place yes
+
+# Drive UI selections for Lua HUD verification steps (#1 at t=13, #3/#5/#6/#12 at t=36, #8 at t=52)
+13: select cy_land
+
+# --- Start #3: AlliedBaseDefense force-attacks friendly tur_tgt, then Stop at frame 45 & heal to full (480) at frame 50 ---
+15: tur1 forceattack tur_tgt
+40: expect tur_tgt health < 460
+45: tur1 stop
+50: tur_tgt heal
+
+# --- Start #10A & #10B: Move targets dead ahead out of range so they build speed and stop ---
+15: ifv_ally move at 1260 1830
+15: hf_tgt move at 5260 820
+16: hf1 ability RA3_SpecialPower_ToggleWeaponScrambler
+16: ad_mag ability RA3_SpecialPower_ToggleMagneticArmor
+16: gt_tread move at 1150 1980
+36: select tur1
+45: expect ifv_rep passengers = 1
+48: ifv_ally health 40
+50: expect ifv_ally health < 250
+52: select carrier1
+66: uiclick ifv_rep ifv_ally
+67: hf1 attack hf_tgt
+68: gt_tread forceattack gt_dummy
+69: cryo_fa forceattack cryo_ally
+
+# --- Verify #3: AlliedBaseDefense ceased fire after Stop in d mode (kept shooting in o mode because TurretAI kept target) ---
+90: ifr4new GGC_RA3_DEFENSE_STOP_CLEAR_OLD expect tur_tgt health = 480
+90: ifr4old GGC_RA3_DEFENSE_STOP_CLEAR_OLD expect tur_tgt health < 460
+91: tur_tgt kill
+
+# --- Load Century Bombers in exact FIFO order once parked on af_drop ---
+70: expect cb_w_block status PARKED_AT_AIRFIELD
+70: expect cb_w_ok status PARKED_AT_AIRFIELD
+70: expect cb_bldg status PARKED_AT_AIRFIELD
+72: pk_w1 enter cb_w_block
+73: tn_ok1 enter cb_w_ok
+74: tn_bldg enter cb_bldg
+148: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_block passengers = 1
+148: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_ok passengers = 1
+148: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_bldg passengers = 1
+150: tn_w2 enter cb_w_block
+151: pk_ok2 enter cb_w_ok
+
+# --- Verify #13: Water AlliedConstructionYard packs into AlliedMCV ON WATER SURFACE immediately ---
+100: expect cy_wat water
+102: cy_wat ability RA3_SpecialPower_PackReplaceSelf
+108: expect cy_wat gone
+108: find mcv_wat AlliedMCV near start 3660 -920
+108: ifr4new GGC_RA3_REPLACESELF_WATER_VOICE_OLD expect mcv_wat condition OVER_WATER
+108: ifr4old GGC_RA3_REPLACESELF_WATER_VOICE_OLD expect mcv_wat nocondition OVER_WATER
+
+# --- Verify #10A & #10B: Engineer-IFV & Jammer-Hydrofoil stop at max weapon range instead of hugging stopped targets ---
+155: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv_ally health > 280
+155: ifr4new GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD expect ifv_rep distance ifv_ally > 38
+155: expect hf_tgt modified AttributeMod_WeaponScrambler
+155: ifr4new GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD expect hf1 distance hf_tgt > 220
+155: ifr4old GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD expect hf1 distance hf_tgt < 180
+
+# --- Place Wall Hub #1 after Lua step #1 finishes, wait 5s (80 frames) for unpack, then place Hub #2 4 cells away ---
+140: cy_land build AlliedWallPiece
+142: cy_land place wh1 AlliedWallPiece at 1418.38 2081.80 facing -135
+226: expect wh1 nostatus UNDER_CONSTRUCTION
+228: cy_land build AlliedWallPiece
+230: ifr4new GGC_RA3_WALL_BUILDER_CONNECT_OLD placegrid cy_land AlliedWallPiece 1503.23 2166.65 -135 count WL 3
+232: cy_land place wh2 AlliedWallPiece at 1503.23 2166.65 facing -135
+236: ifr4new GGC_RA3_WALL_BUILDER_CONNECT_OLD expect objects AlliedWallPiece = 5
+236: ifr4old GGC_RA3_WALL_BUILDER_CONNECT_OLD expect objects AlliedWallPiece = 2
+
+# --- Fly loaded Century Bombers over 240x240 bldg_drop1..4 block (2040, 2340) and over bay water (~1450, 800) for #7 ---
+256: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_block passengers = 2
+256: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_ok passengers = 2
+258: cb_bldg move at 2500 2340
+259: cb_w_block move at 1420 700
+260: cb_w_ok move at 1580 700
+# cb_bldg crosses the 240x240 solid structure block (x=1920..2160, y=2220..2460) around t=366:
+366: cb_bldg ability RA3_SpecialPower_EjectPassengersUntargeted
+374: ifr4new GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_bldg passengers = 1
+374: ifr4old GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_bldg passengers = 0
+# cb_w_block & cb_w_ok reach deep bay water (y < 1000) around t=400:
+400: cb_w_block ability RA3_SpecialPower_EjectPassengersUntargeted
+401: cb_w_ok ability RA3_SpecialPower_EjectPassengersUntargeted
+# Over bay water:
+# - cb_w_block has Peacekeeper (#1) then Tanya (#2) -> drops 0 in d mode (passengers = 2)!
+# - cb_w_ok has Tanya (#1, amphibious!) then Peacekeeper (#2) -> drops Tanya and stops at Peacekeeper in d mode (passengers = 1)!
+410: ifr4new GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_block passengers = 2
+410: ifr4old GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_block passengers < 2
+410: ifr4new GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_ok passengers = 1
+410: ifr4old GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_ok passengers = 0
+412: cb_w_block move at 1420 600
+413: cb_w_ok move at 1580 600
+
+# --- Verify #11: Airfield RecallAllAircraft recalls Vindicator, NOT Cryocopter (after 15s + 15s = 450f production) ---
+470: find vi_rec AlliedAntiGroundAircraft near af_rec 0 0
+470: find cr_rec AlliedSupportAircraft near af_rec 0 0
+472: vi_rec move at 1280 2160
+473: cr_rec move at 1180 2160
+535: expect vi_rec distance at 1280 2160 < 120
+535: expect cr_rec distance at 1180 2160 < 40
+540: af_rec ability RA3_SpecialPower_RecallAllAircraft
+600: ifr4new GGC_RA3_RECALL_PARKABLE_ONLY_OLD expect cr_rec distance at 1180 2160 < 40
+600: ifr4old GGC_RA3_RECALL_PARKABLE_ONLY_OLD expect cr_rec distance at 1180 2160 > 120
+660: expect vi_rec status PARKED_AT_AIRFIELD
+
+670: quit

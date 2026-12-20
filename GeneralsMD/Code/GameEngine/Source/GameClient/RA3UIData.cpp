@@ -38,6 +38,8 @@
 #include "GameLogic/AIPathfind.h"	// OpenCNC (E260 12-14, HEALTHBAR_SCALE) Pathfinder::ra3Rules4Game
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/GarrisonContain.h"
+#include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
@@ -652,13 +654,45 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		};
 		h->buttonImageTransformed = weakImg("ButtonImageTransformed");
 		h->selectPortraitTransformed = weakImg("SelectPortraitTransformed");
-		if (t.has("UnitTypeIcon"))
+		if (const uint32_t utiSlot = t.offset("UnitTypeIcon"))
 		{
 			const Asset *uti = t.getRef("UnitTypeIcon");
 			if (!uti)
+				uti = refAsset(*go, utiSlot, "UnitTypeIcon");
+			if (!uti)
 				uti = findAsset("UnitTypeIcon", t.getId("UnitTypeIcon"));
 			if (uti)
+			{
 				h->unitTypeIcon = uti->instanceName();
+				mgr->database().ensureData(uti);
+				if (uti->data)
+				{
+					const Sage::TokenObject ut = Sage::TokenObject::root(*uti);
+					const Asset *img = ut.getRef("Image");
+					if (!img)
+					{
+						const uint32_t imgSlot = ut.isStructure() ? 4u : ut.offset("Image");
+						if (imgSlot)
+						{
+							img = refAsset(*uti, imgSlot, "PackedTextureImage");
+							if (!img)
+								img = refAsset(*uti, imgSlot, "OnDemandTextureImage");
+						}
+					}
+					if (img)
+					{
+						mgr->database().ensureData(img);
+						h->unitTypeIconAsset = img;
+						h->unitTypeIconImage = img->instanceName();
+					}
+					const Sage::TokenObject off = ut.object("Offset");
+					if (off.valid())
+					{
+						h->unitTypeIconOffX = off.getNumber("x", 0.0f);
+						h->unitTypeIconOffY = off.getNumber("y", 0.0f);
+					}
+				}
+			}
 		}
 		namesOf(t, "DisplayUpgrade", "UpgradeTemplate", h->displayUpgrades);
 		h->energy = t.getInt("EnergyProduction", 0);
@@ -706,10 +740,17 @@ float clamp01(float v)
 	return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
 }
 
-/// how far the item of a queue type of an object is (5282A0: the queue's current item, else the one put down and unpacking; none:
-/// 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced: one unpacking counts); the
-/// rest: the object's one ProductionUpdate's first entry (STAND-IN: the engine has one queue for all; with two types, the Soviet
-/// naval yard's WATERCRAFT and UPGRADE, the first entry's kind picks its row, the other one idle)
+static bool uiPlaceQueueR3On()
+{
+	const char *v = getenv("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+/// how far the item of a queue type of an object is (5282A0 -> 717A60 -> 70F350: the queue's current item, else the one put
+/// down and unpacking; none: 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced:
+/// one unpacking counts); the rest: under GGC_RA3_UI_PLACE_QUEUE_R3_OLD (unset), the first active entry in ProductionUpdate
+/// matching that queue row (UPGRADE vs unit queue type, so a factory producing a unit and researching an upgrade at once reports
+/// both rows); =1: firstProduction() only, as before.
 float queueProgress(const Object *o, int queue, size_t types)
 {
 	if (queue == 0 || queue == 1)
@@ -725,7 +766,38 @@ float queueProgress(const Object *o, int queue, size_t types)
 			return 0.0f;
 		}
 	ProductionUpdateInterface *pu = const_cast<Object *>(o)->getProductionUpdateInterface();
-	const ProductionEntry *e = pu ? pu->firstProduction() : nullptr;
+	if (!pu)
+		return 0.0f;
+	if (uiPlaceQueueR3On())
+	{
+		const char *wantQName = RA3UIData::queueTypeName(queue);
+		auto matchesRow = [&](const ProductionEntry *e) -> bool
+		{
+			if (types > 1)
+			{
+				if (queue == 5)
+					return e->getProductionType() == PRODUCTION_UPGRADE;
+				if (e->getProductionType() != PRODUCTION_UNIT)
+					return false;
+				const ThingTemplate *ut = e->getProductionObject();
+				return !wantQName || !ut || ut->getRA3QueueType().isEmpty()
+				       || strcmp(ut->getRA3QueueType().str(), wantQName) == 0;
+			}
+			return true;
+		};
+		const ProductionEntry *fallbackHeld = nullptr;
+		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction(e))
+		{
+			if (!matchesRow(e))
+				continue;
+			if (!e->isRA3OnHold())
+				return wholePercent(e->getPercentComplete() * 0.01f);
+			if (!fallbackHeld)
+				fallbackHeld = e;
+		}
+		return fallbackHeld ? wholePercent(fallbackHeld->getPercentComplete() * 0.01f) : 0.0f;
+	}
+	const ProductionEntry *e = pu->firstProduction();
 	if (!e)
 		return 0.0f;
 	if (types > 1 && (e->getProductionType() == PRODUCTION_UPGRADE) != (queue == 5))
@@ -785,18 +857,34 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			icons.ammoPipFrame = v.ref("AmmoPipFrameImage");
 			icons.ammoPipScale = v.real("AmmoPipScale", 1.0f);
 			icons.ammoPipRange = v.integer("AmmoPipRange", 10);
+			icons.containPip = v.ref("ContainPipImage");
+			icons.containPipFrame = v.ref("ContainPipFrameImage");
+			icons.garrisonPipFrame = v.ref("GarrisonPipImage");
+			icons.unitTypeIconBg = v.ref("UnitTypeIconBackgroundImage");
+			icons.containPipScale = v.real("ContainPipScale", 0.6f);
+			icons.garrisonPipScale = v.real("GarrisonPipScale", 0.6f);
+			icons.unitTypeIconScale = v.real("UnitTypeIconScale", 0.6f);
 			// OpenCNC (E260 12-14, HEAL_ICON: R51-35 = 527900, E2) the heal / repair icons: each sequence's images (the ImageSequence's
 			// Image references, in order), the scale, the time (read for any game; drawn under rules 4 only: Drawable.cpp)
-			for (int k = 0; k < 2; ++k)
-				if (const Asset *seq = v.ref(k == 0 ? "HealUnitIconImageSequence" : "RepairVehicleIconImageSequence"))
+			for (int k = 0; k < 3; ++k)
+			{
+				const char *seqField = (k == 0) ? "HealUnitIconImageSequence"
+				                     : (k == 1) ? "RepairVehicleIconImageSequence"
+				                                : "RepairIconImageSequence";
+				std::vector<const Sage::Asset *> &dst = (k == 0) ? icons.healUnit
+				                                      : (k == 1) ? icons.repairVehicle
+				                                                 : icons.repairStructure;
+				if (const Asset *seq = v.ref(seqField))
 				{
 					const Sage::XmlView sv = seq->data ? Sage::XmlView::of(seq, *layout) : Sage::XmlView();
 					if (sv.valid())
 						for (uint32_t off : sv.itemOffsets("Image"))
 							if (const Asset *img = seq->reference(off))
-								(k == 0 ? icons.healUnit : icons.repairVehicle).push_back(img);
+								dst.push_back(img);
 				}
+			}
 			icons.healingIconScale = v.real("HealingIconScale", 1.0f);
+			icons.statusIconScale = v.real("StatusIconScale", 1.0f);
 			icons.healingIconDisplayTime = v.real("HealingIconDisplayTime", 0.0f);
 		}
 	}
@@ -903,6 +991,75 @@ bool RA3UIData::panelAmmo(const Object *o, int &clip, int &left)
 		}
 	}
 	return false;
+}
+
+bool RA3UIData::overlayPipsTypeIconOn()
+{
+	const char *v = getenv("GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+bool RA3UIData::unitTypeIconOf(const Object *o, const Sage::Asset *&outImage, float &outOffX, float &outOffY)
+{
+	outImage = nullptr;
+	outOffX = outOffY = 0.0f;
+	if (!o || !o->getTemplate())
+		return false;
+	const ObjectHelp *h = helpOf(o->getTemplate()->getName().str());
+	if (!h || !h->unitTypeIconAsset)
+		return false;
+	outImage = h->unitTypeIconAsset;
+	outOffX = h->unitTypeIconOffX;
+	outOffY = h->unitTypeIconOffY;
+	return true;
+}
+
+bool RA3UIData::containPipsOf(const Object *o, bool &outIsGarrison, std::vector<ContainPipSlot> &outSlots)
+{
+	outIsGarrison = false;
+	outSlots.clear();
+	if (!o || o->isEffectivelyDead())
+		return false;
+	const ContainModuleInterface *contain = const_cast<Object *>(o)->getContain();
+	const OpenContain *oc = contain ? dynamic_cast<const OpenContain *>(contain) : nullptr;
+	if (!oc || !oc->ra3ShowsPips())
+		return false;
+	const Int maxSlots = contain->getContainMax();
+	if (maxSlots <= 0 || maxSlots > 20)
+		return false;
+	const bool isGarr = dynamic_cast<const GarrisonContain *>(oc) != nullptr;
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (me && !me->isPlayerObserver() && o->getControllingPlayer() != me && me->getRelationship(o->getTeam()) != ALLIES)
+	{
+		// Enemy non-garrison transports (e.g. disguised Sudden Transport) do not reveal their passenger pips to enemies
+		if (!isGarr)
+			return false;
+	}
+	outIsGarrison = isGarr;
+	outSlots.assign(static_cast<size_t>(maxSlots), ContainPipSlot());
+	const ContainedItemsList *items = contain->getContainedItemsList();
+	if (items)
+	{
+		size_t idx = 0;
+		for (ContainedItemsList::const_iterator it = items->begin(); it != items->end() && idx < outSlots.size(); ++it)
+		{
+			const Object *rider = *it;
+			if (!rider)
+				continue;
+			const Sage::Asset *icon = nullptr;
+			float ox = 0.0f, oy = 0.0f;
+			unitTypeIconOf(rider, icon, ox, oy);
+			const Int slotSpan = std::max(1, rider->getTransportSlotCount());
+			for (Int s = 0; s < slotSpan && idx < outSlots.size(); ++s, ++idx)
+			{
+				outSlots[idx].occupied = true;
+				outSlots[idx].icon = icon;
+				outSlots[idx].offX = ox;
+				outSlots[idx].offY = oy;
+			}
+		}
+	}
+	return true;
 }
 
 //-------------------------------------------------------------------------------------------------

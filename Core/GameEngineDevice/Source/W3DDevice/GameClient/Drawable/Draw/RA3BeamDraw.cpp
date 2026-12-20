@@ -848,15 +848,29 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], con
 			frameScale[k] = 1.0f / (float)nf;
 			frameBase[k] = (float)curFrame * frameScale[k];
 		}
+	const char *laserUvOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+	const bool retailLaserV = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(laserUvOld != nullptr && laserUvOld[0] == '1');
 	LaserVertex v[4];
 	for (int c = 0; c < 4; ++c)
 	{
 		memcpy(v[c].position, corners[c], sizeof(v[c].position));
-		const float across = c == 0 || c == 3 ? 0.0f : 1.0f, along = alongSign * (c < 2 ? 0.0f : length / 100.0f);
+		const float across = c == 0 || c == 3 ? 0.0f : 1.0f;
 		v[c].uv0[0] = frameBase[0] + (across * look.uTile[0] + look.uScroll[0] * age) * frameScale[0];
-		v[c].uv0[1] = along * look.vTile[0] + look.vScroll[0] * age;
 		v[c].uv1[0] = frameBase[1] + (across * look.uTile[1] + look.uScroll[1] * age) * frameScale[1];
-		v[c].uv1[1] = along * look.vTile[1] + look.vScroll[1] * age;
+		if (retailLaserV)
+		{
+			// IDA 0x005CC400 (W3DLaserManager::fillVertexBuffer): V spans [vTile + vScroll*age -> vScroll*age]
+			// independent of beam world length so pulse/core overlays never sample random spots on short/medium shots.
+			v[c].uv0[1] = (c < 2 ? look.vTile[0] : 0.0f) + look.vScroll[0] * age;
+			v[c].uv1[1] = (c < 2 ? look.vTile[1] : 0.0f) + look.vScroll[1] * age;
+		}
+		else
+		{
+			const float along = alongSign * (c < 2 ? 0.0f : length / 100.0f);
+			v[c].uv0[1] = along * look.vTile[0] + look.vScroll[0] * age;
+			v[c].uv1[1] = along * look.vTile[1] + look.vScroll[1] * age;
+		}
 		v[c].opacity = opacity;
 	}
 	static const uint16_t QUAD[6] = {0, 1, 2, 0, 2, 3};
@@ -908,6 +922,8 @@ struct TracerRuntime
 	uint32_t random = 1;
 	DWORD lastTick = 0;
 	Int slotNow = -1;           // (2026-10-28) the engine slot its weapon is in now (RA3ModelDraw::engineSlotNow)
+	Coord3D lastTargetPos = {0.0f, 0.0f, 0.0f};
+	bool hasLastTarget = false;
 
 	float rand01()
 	{
@@ -978,7 +994,86 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 	}
 }
 
-void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj)
+bool tracerTargetLossOn()
+{
+	const char *v = getenv("GGC_RA3_TRACER_TARGET_LOSS_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+bool resolveTracerTarget(const Object *obj, const Weapon *w, Coord3D &to, float &targetSweepRadius)
+{
+	targetSweepRadius = 8.0f;
+	if (!obj || obj->isEffectivelyDead() || obj->isDestroyed())
+		return false;
+	if (obj->isDisabled() && !obj->isDisabledByType(DISABLED_HELD))
+		return false;
+	if (w && !w->ra3TargetLost())
+	{
+		const ObjectID aimedID = w->ra3AimedTargetID();
+		if (aimedID != INVALID_ID && TheGameLogic)
+		{
+			if (const Object *victim = TheGameLogic->findObjectByID(aimedID))
+			{
+				if (!victim->isEffectivelyDead() && !victim->isDestroyed())
+				{
+					victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+					targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
+					return true;
+				}
+			}
+		}
+	}
+	const AIUpdateInterface *ai = obj->getAI();
+	if (const Object *victim = ai ? ai->getCurrentVictim() : nullptr)
+	{
+		if (!victim->isEffectivelyDead() && !victim->isDestroyed())
+		{
+			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+			targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
+			return true;
+		}
+	}
+	if (ai)
+	{
+		ObjectID syncID = INVALID_ID;
+		Coord3D syncPos = {0.0f, 0.0f, 0.0f};
+		const Int kind = ai->ra3SyncTarget(syncID, syncPos);
+		if (kind == 1 && syncID != INVALID_ID && TheGameLogic)
+		{
+			if (const Object *victim = TheGameLogic->findObjectByID(syncID))
+			{
+				if (!victim->isEffectivelyDead() && !victim->isDestroyed())
+				{
+					victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+					targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
+					return true;
+				}
+			}
+		}
+		else if (kind == 2)
+		{
+			to = syncPos;
+			return true;
+		}
+		if (const Coord3D *p = ai->getCurrentVictimPos())
+		{
+			to = *p;
+			return true;
+		}
+	}
+	if (w && (w->ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)))
+	{
+		Coord3D pt = {0.0f, 0.0f, 0.0f};
+		if (w->ra3AimedTargetPoint(pt))
+		{
+			to = pt;
+			return true;
+		}
+	}
+	return false;
+}
+
+void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj, const Weapon *w = nullptr, bool onShotFrame = false)
 {
 	const TracerLook &L = r.look;
 	const WeaponSlotType slot = (WeaponSlotType)(r.slotNow >= 0 ? r.slotNow : L.engineSlot);
@@ -993,17 +1088,40 @@ void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj)
 	Coord3D to;
 	bool hasTarget = false;
 	float targetSweepRadius = 8.0f;
-	const AIUpdateInterface *ai = obj->getAI();
-	if (const Object *victim = ai ? ai->getCurrentVictim() : nullptr)
+	const bool strictLoss = tracerTargetLossOn();
+	if (strictLoss)
 	{
-		victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
-		targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
-		hasTarget = true;
+		hasTarget = resolveTracerTarget(obj, w, to, targetSweepRadius);
+		if (hasTarget)
+		{
+			r.lastTargetPos = to;
+			r.hasLastTarget = true;
+		}
+		else if (onShotFrame && r.hasLastTarget)
+		{
+			to = r.lastTargetPos;
+			hasTarget = true;
+		}
+		else
+		{
+			// 0x8EFAA0 / 0x8EFCF0: never blind-fire tracers along hull root X-axis to 1e9f when target is lost
+			return;
+		}
 	}
-	else if (const Coord3D *p = ai ? ai->getCurrentVictimPos() : nullptr)
+	else
 	{
-		to = *p;
-		hasTarget = true;
+		const AIUpdateInterface *ai = obj->getAI();
+		if (const Object *victim = ai ? ai->getCurrentVictim() : nullptr)
+		{
+			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+			targetSweepRadius = std::max(4.0f, victim->getGeometryInfo().getMajorRadius() * 0.5f);
+			hasTarget = true;
+		}
+		else if (const Coord3D *p = ai ? ai->getCurrentVictimPos() : nullptr)
+		{
+			to = *p;
+			hasTarget = true;
+		}
 	}
 	if (hasTarget && L.hasSweepSpeed && L.sweepSpeed != 0.0f)
 	{
@@ -1314,6 +1432,8 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
 		const bool rauStreamSlave = !(getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 			!(getenv("GGC_RAU_STREAM_SLAVE_OLD") && getenv("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+		const bool laserRangeGate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
 		if (allowed && !r->look.converging && r->look.weaponSlotId >= 0 && !(r->look.isStream && rauStreamSlave))
 		{
 			const Drawable *draw = d->getDrawable();
@@ -1323,8 +1443,22 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			const Weapon *w = obj ? obj->getCurrentWeapon(&slot) : nullptr;
 			const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
 			const Coord3D *at = victim ? victim->getPosition() : ai ? ai->getCurrentVictimPos() : nullptr;
-			if (at && !obj->isEffectivelyDead() && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && w &&
-			    weaponLights(w->getTemplate(), r->look.laserStateId))
+			bool mayLight = at && !obj->isEffectivelyDead() && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && w &&
+			                weaponLights(w->getTemplate(), r->look.laserStateId);
+			if (mayLight && laserRangeGate)
+			{
+				const bool slotMatch = (r->look.weaponSlotId <= 0) || ((Int)slot + 1 == r->look.weaponSlotId);
+				const bool inRange = victim ? (w->isWithinAttackRange(obj, victim) != FALSE) : (w->isWithinAttackRange(obj, at) != FALSE);
+				const ModelConditionFlags &dc = draw->getDrawConditions();
+				const bool activeEngage =
+					obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) ||
+					dc.test(MODELCONDITION_PREATTACK_A) || dc.test(MODELCONDITION_PREATTACK_B) || dc.test(MODELCONDITION_PREATTACK_C) ||
+					dc.test(MODELCONDITION_FIRING_A) || dc.test(MODELCONDITION_FIRING_B) || dc.test(MODELCONDITION_FIRING_C) ||
+					dc.test(MODELCONDITION_USING_WEAPON_A) || dc.test(MODELCONDITION_USING_WEAPON_B) || dc.test(MODELCONDITION_USING_WEAPON_C) ||
+					(w->getLastShotFrame() > 0 && now <= w->getLastShotFrame() + w->getClipReloadTime(obj) + 2u);
+				mayLight = slotMatch && inRange && activeEngage;
+			}
+			if (mayLight)
 			{
 				if (r->beams.empty())
 				{
@@ -1358,7 +1492,10 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			// RAU 1.0 E2: W3DLaserDraw::updateLaser (0x00889B10 -> 0x006FA8B0) checks ObjectStatusValidation every
 			// frame; when RequiredStatus (e.g. IS_FIRING_WEAPON) clears, it destroys start/end particle systems and
 			// hides the beam immediately so an active sweep never drags along when the unit walks/jumps away.
-			if (rauStrict && !allowed)
+			const char *laserUvOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+			const bool ra3LaserGate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(laserUvOld != nullptr && laserUvOld[0] == '1');
+			if ((rauStrict || ra3LaserGate) && !allowed)
 			{
 				stopBeamSystems(b);
 				b.systemsMade = false;
@@ -1658,25 +1795,47 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 		// pistol, RA3 slot 4, is in no slot of the default set); else the default set's slot
 		r.slotNow = TheGlobalData->m_ra3Only ? RA3ModelDraw::engineSlotNow(d->getRA3ModelDrawModuleData(), obj, r.look.slotId, r.look.ordering) : -1;
 		const Int slot = r.slotNow >= 0 ? r.slotNow : r.look.engineSlot;
-		if (!statusNow(r.look.rule, r.look.valid, obj) || slot < 0)
+		const bool strictLoss = tracerTargetLossOn();
+		const bool canEmit = statusNow(r.look.rule, r.look.valid, obj) && slot >= 0;
+		if (!canEmit && !strictLoss)
 			continue;
 		const float frames = r.lastTick ? std::min(0.25f, (tick - r.lastTick) / 1000.0f) * CLIENT_FPS : 0.0f;
 		r.lastTick = tick;
 		// a streak for each shot, and more while the weapon keeps firing
-		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)slot))
+		if (!canEmit)
+		{
+			r.pending = 0;
+			r.hasLastTarget = false;
+		}
+		else if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)slot))
 		{
 			const UnsignedInt shot = w->getLastShotFrame();
+			Coord3D liveTo;
+			float liveSweep = 8.0f;
+			const bool hasLiveTarget = !strictLoss || resolveTracerTarget(obj, w, liveTo, liveSweep);
+			if (strictLoss && hasLiveTarget)
+			{
+				r.lastTargetPos = liveTo;
+				r.hasLastTarget = true;
+			}
 			if (shot != r.lastShot && shot != 0 && now - shot < 5)
-				spawnStreak(r, draw, obj);
+				spawnStreak(r, draw, obj, w, true);
 			r.lastShot = shot;
-			if (shot != 0 && now - shot <= 9)
+			const bool stillFiring = !strictLoss ||
+				(hasLiveTarget && !w->ra3TargetLost() &&
+				 (w->ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)));
+			if (shot != 0 && now - shot <= 9 && stillFiring)
 			{
 				r.pending += frames * (r.look.minRate + (r.look.maxRate - r.look.minRate) * r.rand01());
 				for (; r.pending >= 1; r.pending -= 1)
-					spawnStreak(r, draw, obj);
+					spawnStreak(r, draw, obj, w, false);
 			}
 			else
+			{
 				r.pending = 0;
+				if (strictLoss && !hasLiveTarget)
+					r.hasLastTarget = false;
+			}
 		}
 		// flight
 		size_t keep = 0;

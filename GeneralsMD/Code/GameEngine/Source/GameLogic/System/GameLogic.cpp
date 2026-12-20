@@ -83,6 +83,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/LookAtXlat.h"
 #include "GameClient/LoadScreen.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/Mouse.h"
@@ -5525,6 +5526,13 @@ void GameLogic::setGamePaused( Bool paused, Bool pauseMusic, Bool pauseInput )
 void GameLogic::pauseGameLogic(Bool paused)
 {
 	m_gamePaused = paused;
+
+	if (paused && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		if (!(uiOld != nullptr && uiOld[0] == '1'))
+			TheLookAtTranslator->stopScrolling();
+	}
 
 	if (!paused && m_logicTimeScaleEnabledMemory)
 	{

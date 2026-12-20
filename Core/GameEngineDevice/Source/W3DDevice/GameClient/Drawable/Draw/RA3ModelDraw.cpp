@@ -64,6 +64,7 @@
 #include "GameLogic/Module/RA3DisguiseUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3Upgrades.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "Common/FramePacer.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -2236,7 +2237,7 @@ struct Runtime
 		float dist = 0.0f, vel = 0.0f;
 	};
 	std::vector<RecoilSlot> recoils;
-	UnsignedInt lastWeaponShotFrame[RA3ModelDrawModuleData::MAX_WEAPON_SLOTS] = {};
+	UnsignedInt lastWeaponShotFrame[WEAPONSLOT_COUNT] = {};
 	// W3DTruckDraw & W3DTankDraw runtime state
 	float frontWheelRot = 0.0f, rearWheelRot = 0.0f;
 	float cabRot = 0.0f, trailerRot = 0.0f;
@@ -3303,7 +3304,7 @@ void buildStateRecoils(Runtime &r, const ModelState *m)
 				Runtime::RecoilSlot rs;
 				rs.slotId = so.first;
 				rs.ordering = so.second;
-				rs.barrel = 0;
+				rs.barrel = -1;
 				if (hasR)
 					rs.recoilBone = rBase;
 				if (hasM)
@@ -3366,7 +3367,12 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			}
 		}
 	}
-	const int as = bestState(r.states->anims, now);
+	const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+	const bool animFirstOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(animFirstOld != nullptr && animFirstOld[0] == '1');
+	const int as = animFirstOn
+		? firstMatch(r.states->anims, now, r.states->defaultAnim)
+		: bestState(r.states->anims, now);
 	const int logical = r.pendingState >= 0 ? r.pendingState : r.animState;
 	if (as != logical)
 	{
@@ -4494,10 +4500,13 @@ void RA3ModelDraw::poseNow()
 		frame = animationFrame(r, obj, done);
 	}
 	// Check weapon shots for per-barrel recoil & WeaponMuzzleFlash (0x0090B7C0)
+	const bool modelRecoilFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
 	if (obj && !r.recoils.empty() && TheGameLogic)
 	{
 		const UnsignedInt nowF = TheGameLogic->getFrame();
-		for (Int ws = 0; ws < RA3ModelDrawModuleData::MAX_WEAPON_SLOTS; ++ws)
+		const Int maxWs = modelRecoilFix ? (Int)WEAPONSLOT_COUNT : (Int)RA3ModelDrawModuleData::MAX_WEAPON_SLOTS;
+		for (Int ws = 0; ws < maxWs; ++ws)
 		{
 			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)ws);
 			const UnsignedInt shot = w ? w->getLastShotFrame() : 0u;
@@ -4507,7 +4516,7 @@ void RA3ModelDraw::poseNow()
 				ra3Weapon((WeaponSlotType)ws, slotId, ordering);
 				const Int barrel = draw ? draw->getLastFiredBarrel((WeaponSlotType)ws) : 0;
 				for (Runtime::RecoilSlot &rc : r.recoils)
-					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || barrel < 0))
+					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || rc.barrel < 0 || barrel < 0))
 					{
 						rc.state = 1;
 						rc.vel = r.states ? r.states->recoilInitSpeed : 2.0f;
@@ -4534,7 +4543,7 @@ void RA3ModelDraw::poseNow()
 					if (!rc.muzzleSubObj.empty())
 						r.hiddenDirty = true;
 				}
-				else if (rc.vel <= r.states->recoilSettle)
+				else if (modelRecoilFix ? (fabsf(rc.vel) < 0.01f) : (rc.vel <= r.states->recoilSettle))
 				{
 					rc.state = 2;
 					if (!rc.muzzleSubObj.empty())
@@ -4847,10 +4856,19 @@ void RA3ModelDraw::poseNow()
 			speedPerSec = -speedPerSec;
 			psAdd = -psAdd;
 		}
+		const float frontRotMult = (modelRecoilFix && r.states->tireRotMultFront == 1.0f)
+			? r.states->tireRotMult
+			: r.states->tireRotMultFront;
 		if (rawDt > 0.0f)
 		{
-			r.frontWheelRot += r.states->tireRotMultFront * speedPerSec * rawDt;
-			r.rearWheelRot += r.states->tireRotMult * (speedPerSec + psAdd) * rawDt;
+			if (modelRecoilFix && frontRotMult == 0.0f)
+				r.frontWheelRot = 0.0f;
+			else
+				r.frontWheelRot += frontRotMult * speedPerSec * rawDt;
+			if (modelRecoilFix && r.states->tireRotMult == 0.0f)
+				r.rearWheelRot = 0.0f;
+			else
+				r.rearWheelRot += r.states->tireRotMult * (speedPerSec + psAdd) * rawDt;
 			while (r.frontWheelRot > 3.14159265f) r.frontWheelRot -= 6.28318530f;
 			while (r.frontWheelRot < -3.14159265f) r.frontWheelRot += 6.28318530f;
 			while (r.rearWheelRot > 3.14159265f) r.rearWheelRot -= 6.28318530f;
@@ -4894,7 +4912,8 @@ void RA3ModelDraw::poseNow()
 			if (wi)
 				controls[controlCount].t[2] = front ? (left ? wi->m_frontLeftHeightOffset : wi->m_frontRightHeightOffset)
 				                                    : (left ? wi->m_rearLeftHeightOffset : wi->m_rearRightHeightOffset);
-			if (front && fabsf(steer) > 1e-5f)
+			const bool canSteer = !modelRecoilFix || r.states->tireRotMult != 0.0f || frontRotMult != 0.0f;
+			if (front && canSteer && fabsf(steer) > 1e-5f)
 			{
 				float qz[4], qy[4];
 				qaxis(0, 0, 1, steer, qz);
@@ -5176,15 +5195,15 @@ void RA3ModelDraw::poseNow()
 				const int pivot = size > 0.0f && shield->getShieldBone().isNotEmpty() ? r.model->pivotIndex(shield->getShieldBone().str()) : -1;
 				if (pivot >= 0)
 				{
-					r.partScales.assign(r.model->partCount(), 1.0f);
+					r.partScales.assign(r.model->partCount(), modelRecoilFix ? -1.0f : 1.0f);
 					for (size_t i = 0; i < r.partScales.size(); ++i)
 						if (r.model->partUnder(i, pivot))
 							r.partScales[i] = (float)size;
 				}
 				break;
 			}
-		// OpenCNC (rules 4, E273 12-18, BLACKHOLE_SCALE: R52-40 = R52C-15, 798CE0 / 757010 -> 527650, E2) scale ScaledBoneName (TORUS01)
-		// on ScalableDrawModuleId (ModuleTag_ShieldDraw) by (active ? Radius : 0) / max(1, model->radius)
+		// OpenCNC (rules 4, E273 12-18 + Allied Playtest-17 #15, BLACKHOLE_SCALE: 798CE0 / 757010 -> 527650, E1 + E2)
+		// scale ScaledBoneName (TORUS01) on ScalableDrawModuleId (ModuleTag_ShieldDraw) by (active ? Radius : 0) / max(1, model->sphereRadius)
 		static const bool bhScaleOld = getenv("GGC_RA3_BLACKHOLE_SCALE_OLD") && getenv("GGC_RA3_BLACKHOLE_SCALE_OLD")[0] == '1';
 		if (!bhScaleOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && r.states && !r.states->moduleTag.empty())
 		{
@@ -5198,9 +5217,10 @@ void RA3ModelDraw::poseNow()
 						const int pivot = r.model->pivotIndex(boneName.str());
 						if (pivot >= 0)
 						{
-							const float s = amount > 0.0f ? (float)(amount / std::max(1.0f, r.model->radius)) : 0.0f;
+							const float denom = std::max(1.0f, modelRecoilFix ? r.model->sphereRadius : r.model->radius);
+							const float s = amount > 0.0f ? (float)(amount / denom) : (modelRecoilFix ? 0.0f : 0.0001f);
 							if (r.partScales.empty())
-								r.partScales.assign(r.model->partCount(), 1.0f);
+								r.partScales.assign(r.model->partCount(), modelRecoilFix ? -1.0f : 1.0f);
 							for (size_t i = 0; i < r.partScales.size(); ++i)
 								if (r.model->partUnder(i, pivot))
 									r.partScales[i] = s;
@@ -5700,6 +5720,20 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 					color[k] = powf(GRID_COLORS[c.kind & 3][k] / 255.0f, 2.2f);
 				color[3] = GRID_OPACITY;
 			}
+			// OpenCNC (rules 4, Allies Playtest #2, GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xA89DD0 ShadowType = 3 SHADOW_ADDITIVE_DECAL, E2)
+			// pre-multiply RGB by opacity for additive decal blending so grid lines never darken terrain with black fringes
+			if (RA3PlacementGrid::buildCloudBoxAddOn())
+			{
+				for (int k = 0; k < 3; ++k)
+					color[k] *= color[3];
+			}
+			const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			const bool fullCellUv = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(uiInputCamOld != nullptr && uiInputCamOld[0] == '1');
+			const bool halfTileUv = RA3PlacementGrid::footprintExitGridOn() && !fullCellUv;
+			const float uBase = halfTileUv && (c.gj & 1) ? 0.5f : 0.0f;
+			const float vBase = halfTileUv && (c.gi & 1) ? 0.5f : 0.0f;
+			const float uvScale = halfTileUv ? 0.5f : 1.0f;
 			for (int j = 0; j <= STEPS; ++j)
 				for (int i = 0; i <= STEPS; ++i)
 				{
@@ -5712,8 +5746,8 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 					v.position[0] = x;
 					v.position[1] = y;
 					v.position[2] = z + 0.5f;
-					v.uv[0] = (float)i / STEPS;
-					v.uv[1] = (float)j / STEPS;
+					v.uv[0] = uBase + uvScale * ((float)i / STEPS);
+					v.uv[1] = vBase + uvScale * ((float)j / STEPS);
 					memcpy(v.color, color, sizeof(v.color));
 					vertices.push_back(v);
 				}
@@ -5756,7 +5790,7 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 	RA3Render::View view;
 	viewOf(camera, view);
 	RA3Render::EffectDraw fx;
-	if (!fx.begin("Decal", "Alpha", view))
+	if (!fx.begin("Decal", RA3PlacementGrid::buildCloudBoxAddOn() ? "Add" : "Alpha", view))
 		return;
 	fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
@@ -5777,6 +5811,12 @@ static bool stateDecalOn()
 {
 	static const bool old = getenv("GGC_RA3_STATE_DECAL_OLD") && getenv("GGC_RA3_STATE_DECAL_OLD")[0] == '1';
 	return !old;
+}
+
+static bool drawSmoothDecalR3On()
+{
+	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 /// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) GGC_RA3_AIM_CURSOR_WATER_OLD=1: the radius cursor on the ground under
 /// the sea, as before
@@ -5832,7 +5872,11 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				rgb[2] = (house & 0xFF) / 255.0f;
 			}
 			float curDecalOpacity = ms->decalOpacity;
-			if (ms->decalType == 4 || ms->decalType == 5)
+			// Play ShadowInfo OpacityStart -> OpacityPeak -> OpacityEnd envelope on decalType 1..5 whenever FadeIn/FadeOut is configured
+			// under GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD (unset); =1: decalType 4/5 only, as before (0 CRC).
+			const bool playFadeEnvelope = (ms->decalType == 4 || ms->decalType == 5)
+				|| (drawSmoothDecalR3On() && (ms->decalFadeIn > 0.0f || ms->decalFadeOut > 0.0f));
+			if (playFadeEnvelope)
 			{
 				static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
 				float ageSec = 0.0f;
@@ -5906,9 +5950,14 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	// union outer contour of ProjectedBuildabilityInfo circles (mode 0: BuildTexture) and defense / invisibility circles (mode 1: DefenseTexture)
 	if (camera && TheTerrainLogic && RA3Render::ready())
 	{
+		const bool boxAddOn = RA3PlacementGrid::buildCloudBoxAddOn();
 		std::vector<RA3PlacementGrid::RangeCircle> circles;
 		RA3PlacementGrid::rangeCircles(circles);
-		if (!circles.empty())
+		std::vector<RA3PlacementGrid::RangeBox> boxes;
+		float boxGridTx = 0.0f;
+		if (boxAddOn)
+			RA3PlacementGrid::rangeBoxes(boxes, boxGridTx);
+		if (!circles.empty() || !boxes.empty())
 		{
 			static const Sage::Asset *cloudTex[2] = {nullptr, nullptr};
 			static UnsignedInt cloudGen = ~0u;
@@ -5942,6 +5991,13 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			RGBColor house;
 			house.setFromInt(me ? me->getPlayerColor() : 0xffffffff);
 			float col[4] = {powf(house.red, 2.2f), powf(house.green, 2.2f), powf(house.blue, 2.2f), 0.85f};
+			if (boxAddOn)
+			{
+				for (int k = 0; k < 3; ++k)
+					col[k] *= col[3];
+			}
+			Region3D mapExt;
+			TheTerrainLogic->getExtent(&mapExt);
 			RA3Render::View cloudView;
 			viewOf(camera, cloudView);
 			static const RA3Render::Attribute CLOUD_ATTRS[] = {
@@ -5953,10 +6009,144 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			const float HALF_WIDTH = 4.5f;
 			static std::vector<GridVertex> cVerts;
 			static std::vector<uint16_t> cIdx;
+			const bool defenseRingFix = RA3UIData::overlayPipsTypeIconOn();
 			for (int mode = 0; mode < 2; ++mode)
 			{
+				// OpenCNC (Allied Playtest-17 #6, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x00AAAF20 line 1828 & 1873, E1 + E2)
+				// mode 1 DefenseTexture skips houseColor tint (`if (this[5] != 1) setColor(houseColor)`) so defense rings stay bright white.
+				float modeCol[4] = {col[0], col[1], col[2], col[3]};
+				if (defenseRingFix && mode == 1)
+				{
+					modeCol[0] = modeCol[1] = modeCol[2] = 1.0f;
+					modeCol[3] = 1.0f;
+				}
 				cVerts.clear();
 				cIdx.clear();
+				if (boxAddOn && mode == 0)
+				{
+					// OpenCNC (rules 4, Allies Playtest #2, GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xB109E0 -> 0xAB4070 [vt 0xC7E88C] ->
+					// 0xAAF820 -> 0xAAB2E0, E2): mode 0 BuildTexture is the outer union contour of ProjectedBuildabilityInfo 30-unit
+					// 45-degree placement-grid rectangles, rendered as 30x30 inward-fading additive DecalCloudSegment quads.
+					auto gridToWorld = [boxGridTx](float qx, float qy, float &wx, float &wy)
+					{
+						static const float kSqrtHalf = 0.70710677f;
+						const float u = qx - boxGridTx;
+						wx = kSqrtHalf * (u + qy);
+						wy = kSqrtHalf * (qy - u);
+					};
+					auto coveredByAny = [&boxes](int ci, int cj) -> bool
+					{
+						for (const auto &b : boxes)
+							if (ci >= b.ilo && ci < b.ihi && cj >= b.jlo && cj < b.jhi)
+								return true;
+						return false;
+					};
+					auto emitBoxSeg = [&](float p0x, float p0y, float p1x, float p1y, float baseZ, float heightVar)
+					{
+						if (cVerts.size() + 4 > 65535)
+							return;
+						const float mx = 0.5f * (p0x + p1x), my = 0.5f * (p0y + p1y);
+						float tx = p1x - p0x, ty = p1y - p0y;
+						const float len = sqrtf(tx * tx + ty * ty);
+						if (len < 1e-3f)
+							return;
+						tx /= len;
+						ty /= len;
+						const float nx = -ty, ny = tx; // inward normal (CCW p0 -> p1)
+						const float cx = mx + nx * (0.5f * len), cy = my + ny * (0.5f * len);
+						if (cx <= mapExt.lo.x || cx >= mapExt.hi.x || cy <= mapExt.lo.y || cy >= mapExt.hi.y)
+							return;
+						Real cgz = TheTerrainLogic->getGroundHeight(cx, cy), csea = 0;
+						if (TheTerrainLogic->isUnderwater(cx, cy, &csea) && csea > cgz)
+							cgz = csea;
+						if (heightVar >= 0.0f && fabsf(cgz - baseZ) > heightVar)
+							return;
+						const float halfLen = 0.5f * len * 1.05f;
+						const float inWidth = len;
+						const uint16_t base = (uint16_t)cVerts.size();
+						const float corners[4][4] = {
+							{mx - tx * halfLen, my - ty * halfLen, 0.0f, 0.0f},
+							{mx + tx * halfLen, my + ty * halfLen, 1.0f, 0.0f},
+							{mx + tx * halfLen + nx * inWidth, my + ty * halfLen + ny * inWidth, 1.0f, 1.0f},
+							{mx - tx * halfLen + nx * inWidth, my - ty * halfLen + ny * inWidth, 0.0f, 1.0f},
+						};
+						for (int q = 0; q < 4; ++q)
+						{
+							GridVertex gv;
+							Real gz = TheTerrainLogic->getGroundHeight(corners[q][0], corners[q][1]), seaZ = 0;
+							if (TheTerrainLogic->isUnderwater(corners[q][0], corners[q][1], &seaZ) && seaZ > gz)
+								gz = seaZ;
+							gv.position[0] = corners[q][0];
+							gv.position[1] = corners[q][1];
+							gv.position[2] = gz + 0.7f;
+							gv.uv[0] = corners[q][2];
+							gv.uv[1] = corners[q][3];
+							memcpy(gv.color, col, sizeof(gv.color));
+							cVerts.push_back(gv);
+						}
+						const uint16_t quad[6] = {base, (uint16_t)(base + 1), (uint16_t)(base + 2), base, (uint16_t)(base + 2), (uint16_t)(base + 3)};
+						cIdx.insert(cIdx.end(), quad, quad + 6);
+					};
+					struct EdgeKey
+					{
+						int side, i, j;
+						bool operator<(const EdgeKey &o) const
+						{
+							if (side != o.side) return side < o.side;
+							if (i != o.i) return i < o.i;
+							return j < o.j;
+						}
+						bool operator==(const EdgeKey &o) const { return side == o.side && i == o.i && j == o.j; }
+					};
+					std::vector<EdgeKey> emitted;
+					auto takeEdge = [&emitted](int side, int i, int j) -> bool
+					{
+						EdgeKey k{side, i, j};
+						for (const auto &e : emitted)
+							if (e == k)
+								return false;
+						emitted.push_back(k);
+						return true;
+					};
+					for (const auto &b : boxes)
+					{
+						for (int i = b.ilo; i < b.ihi; ++i)
+						{
+							if (!coveredByAny(i, b.jlo - 1) && takeEdge(0, i, b.jlo))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * i, 30.0f * b.jlo, x0, y0);
+								gridToWorld(30.0f * (i + 1), 30.0f * b.jlo, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+							if (!coveredByAny(i, b.jhi) && takeEdge(2, i, b.jhi))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * (i + 1), 30.0f * b.jhi, x0, y0);
+								gridToWorld(30.0f * i, 30.0f * b.jhi, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+						}
+						for (int j = b.jlo; j < b.jhi; ++j)
+						{
+							if (!coveredByAny(b.ihi, j) && takeEdge(1, b.ihi, j))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * b.ihi, 30.0f * j, x0, y0);
+								gridToWorld(30.0f * b.ihi, 30.0f * (j + 1), x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+							if (!coveredByAny(b.ilo - 1, j) && takeEdge(3, b.ilo, j))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * b.ilo, 30.0f * (j + 1), x0, y0);
+								gridToWorld(30.0f * b.ilo, 30.0f * j, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+						}
+					}
+				}
+				else
 				for (size_t ci = 0; ci < circles.size(); ++ci)
 				{
 					const auto &c = circles[ci];
@@ -6051,13 +6241,16 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 							tx /= len;
 							ty /= len;
 							const float nx = -ty, ny = tx;
-							const float halfLen = 0.5f * len * 1.185f;
+							const float halfLen = 0.5f * len * 1.1851852f;
+							// (0x00AAAF20 lines 1840-1854, E1 + E2): square decal of size (len * 1.1851852)^2 centered at (r - 0.5 * len)
+							const float outOff = defenseRingFix ? (halfLen - 0.5f * len) : HALF_WIDTH;
+							const float inOff = defenseRingFix ? (halfLen + 0.5f * len) : HALF_WIDTH;
 							const uint16_t base = (uint16_t)cVerts.size();
 							const float corners[4][4] = {
-								{mx - tx * halfLen - nx * HALF_WIDTH, my - ty * halfLen - ny * HALF_WIDTH, 0.0f, 0.0f},
-								{mx + tx * halfLen - nx * HALF_WIDTH, my + ty * halfLen - ny * HALF_WIDTH, 1.0f, 0.0f},
-								{mx + tx * halfLen + nx * HALF_WIDTH, my + ty * halfLen + ny * HALF_WIDTH, 1.0f, 1.0f},
-								{mx - tx * halfLen + nx * HALF_WIDTH, my - ty * halfLen + ny * HALF_WIDTH, 0.0f, 1.0f},
+								{mx - tx * halfLen - nx * outOff, my - ty * halfLen - ny * outOff, 0.0f, 0.0f},
+								{mx + tx * halfLen - nx * outOff, my + ty * halfLen - ny * outOff, 1.0f, 0.0f},
+								{mx + tx * halfLen + nx * inOff, my + ty * halfLen + ny * inOff, 1.0f, 1.0f},
+								{mx - tx * halfLen + nx * inOff, my - ty * halfLen + ny * inOff, 0.0f, 1.0f},
 							};
 							for (int q = 0; q < 4; ++q)
 							{
@@ -6070,7 +6263,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 								gv.position[2] = gz + 0.7f;
 								gv.uv[0] = corners[q][2];
 								gv.uv[1] = corners[q][3];
-								memcpy(gv.color, col, sizeof(gv.color));
+								memcpy(gv.color, modeCol, sizeof(gv.color));
 								cVerts.push_back(gv);
 							}
 							const uint16_t quad[6] = {base, (uint16_t)(base + 1), (uint16_t)(base + 2), base, (uint16_t)(base + 2), (uint16_t)(base + 3)};
@@ -6081,13 +6274,187 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				if (cIdx.empty())
 					continue;
 				RA3Render::EffectDraw fx;
-				if (!fx.begin("Decal", "Alpha", cloudView))
+				if (!fx.begin("Decal", boxAddOn ? "Add" : "Alpha", cloudView))
 					continue;
 				fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 				fx.setMatrix("WorldViewProjection", cloudView.viewProj, 4);
 				const unsigned long long tex = cloudTex[mode] ? RA3Render::assetTexture(cloudTex[mode]) : 0;
 				fx.texture("BaseSampler", tex ? tex : RA3Render::solidTexture(0xFFFFFFFF));
 				fx.drawClient(CLOUD_ATTRS, 3, sizeof(GridVertex), cVerts.data(), (unsigned)cVerts.size(), cIdx.data(), (unsigned)cIdx.size(), 2);
+			}
+		}
+	}
+	// OpenCNC (rules 4, Allied Playtest-17 #14: ConnectionLineManager 0x5F7260 -> 0x5F3D40 + FX_TechStream, E1 + E2)
+	// Draw TechUpgrade -> TechUpgradeReceiver connection stream between FXLineBoneName (fx_bone_upgrade_dish) bones.
+	if (camera && TheGameLogic && ThePlayerList && RA3Render::ready() && TheGlobalData && TheGlobalData->m_ra3Only &&
+	    Pathfinder::ra3Rules4Game() && !(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1'))
+	{
+		std::vector<RA3TechUpgradeReceiver::TechConnectionLine> techLines;
+		RA3TechUpgradeReceiver::collectActiveConnectionLines(techLines);
+		if (!techLines.empty())
+		{
+			auto resolveTechBone = [](const Object *obj, const AsciiString &boneName, Coord3D &out)
+			{
+				const Drawable *draw = obj ? obj->getDrawable() : nullptr;
+				if (draw && boneName.isNotEmpty())
+				{
+					const Matrix3D *dmtx = draw->getTransformMatrix();
+					for (const DrawModule *const *dm = draw->getDrawModules(); dm && *dm; ++dm)
+					{
+						const RA3ModelDraw *md = dynamic_cast<const RA3ModelDraw *>(*dm);
+						if (!md)
+							continue;
+						const char *techLineOld = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
+						const bool fixTechBoneSpace = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+							!(techLineOld != nullptr && techLineOld[0] == '1');
+						if (fixTechBoneSpace)
+						{
+							Matrix3D bm;
+							if (md->namedBone(boneName.str(), bm))
+							{
+								const Vector3 wp = bm.Get_Translation();
+								out.set(wp.X, wp.Y, wp.Z);
+								return;
+							}
+							continue;
+						}
+						const Runtime *rt = static_cast<const Runtime *>(md->m_runtime);
+						if (rt && rt->model && !rt->pivots.empty())
+						{
+							const int piv = rt->model->pivotIndex(boneName.str());
+							if (piv >= 0 && (size_t)piv < rt->pivots.size())
+							{
+								const RA3Render::Xform &xf = rt->pivots[piv];
+								Vector3 wp;
+								Matrix3D::Transform_Vector(md->m_transform, Vector3(xf.t[0], xf.t[1], xf.t[2]), &wp);
+								out.set(wp.X, wp.Y, wp.Z);
+								return;
+							}
+						}
+						const RA3ModelDrawModuleData *mdd = md->getRA3ModelDrawModuleData();
+						if (dmtx && mdd && mdd->m_gameObject.isNotEmpty() && mdd->m_drawModule >= 0)
+						{
+							Sage::ScopedGame sg(gameForDrawTag(mdd->m_gameObject));
+							const DrawStates *ds = drawStates(idOf(mdd->m_gameObject), mdd->m_drawModule);
+							const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
+							const RestPose *rp = (st >= 0 && ds) ? restPose(ds->models[st].container) : nullptr;
+							const int piv = rp ? rp->find(boneName.str()) : -1;
+							if (rp && piv >= 0)
+							{
+								Vector3 wp;
+								Matrix3D::Transform_Vector(*dmtx, Vector3(rp->pivots[piv].t[0], rp->pivots[piv].t[1], rp->pivots[piv].t[2]), &wp);
+								out.set(wp.X, wp.Y, wp.Z);
+								return;
+							}
+						}
+					}
+				}
+				out = *obj->getPosition();
+				out.z += 0.5f * obj->getGeometryInfo().getMaxHeightAbovePosition();
+			};
+			RA3Render::View lineView;
+			viewOf(camera, lineView);
+			SageAssetManager *mgr = SageAssetManager::active();
+			const Sage::Asset *streamAsset = mgr ? mgr->find("Texture", "FX_TechStream") : nullptr;
+			if (!streamAsset)
+				streamAsset = SageAssetManager::findAny(Sage::hash("Texture"), Sage::hash("FX_TechStream"));
+			const unsigned long long streamTex = streamAsset ? RA3Render::assetTexture(streamAsset) : 0;
+			const Player *localP = ThePlayerList->getLocalPlayer();
+			const Int localIdx = localP ? localP->getPlayerIndex() : 0;
+			const float sec = (float)RA3Render::clientSeconds();
+			static std::vector<GridVertex> lVerts;
+			static std::vector<uint16_t> lIdx;
+			lVerts.clear();
+			lIdx.clear();
+			for (const auto &tl : techLines)
+			{
+				const Object *src = TheGameLogic->findObjectByID(tl.sourceID);
+				const Object *dst = TheGameLogic->findObjectByID(tl.receiverID);
+				if (!src || !dst || src->isEffectivelyDead() || dst->isEffectivelyDead())
+					continue;
+				if (src->testStatus(OBJECT_STATUS_STEALTHED) && !src->testStatus(OBJECT_STATUS_DETECTED) &&
+				    src->getControllingPlayer() != localP)
+					continue;
+				if (ThePartitionManager && localP &&
+				    src->getShroudedStatus(localIdx) >= OBJECTSHROUD_FOGGED &&
+				    dst->getShroudedStatus(localIdx) >= OBJECTSHROUD_FOGGED)
+					continue;
+				Coord3D p0, p2;
+				resolveTechBone(src, tl.sourceBone, p0);
+				resolveTechBone(dst, tl.receiverBone, p2);
+				const float dx = p2.x - p0.x, dy = p2.y - p0.y, dz = p2.z - p0.z;
+				const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+				if (dist < 1.0f || lVerts.size() + 66 > 65535)
+					continue;
+				// 0x5F3D40 lines 1659-1675: quadratic Bezier control point P1 = 0.5*(P0 + P2) + (0, 0, 0.1 * dist)
+				const float p1x = 0.5f * (p0.x + p2.x);
+				const float p1y = 0.5f * (p0.y + p2.y);
+				const float p1z = 0.5f * (p0.z + p2.z) + 0.1f * dist;
+				const Color hc = src->getIndicatorColor();
+				const float col[4] = {
+					std::min(1.0f, ((hc >> 16) & 0xFF) / 255.0f * 0.85f + 0.25f),
+					std::min(1.0f, ((hc >> 8) & 0xFF) / 255.0f * 0.85f + 0.35f),
+					std::min(1.0f, (hc & 0xFF) / 255.0f * 0.85f + 0.35f),
+					0.9f
+				};
+				const int SEGS = 24;
+				const float HALF_W = 2.2f;
+				const float uvTiles = std::max(1.0f, dist / 45.0f);
+				const float scroll = -sec * 1.6f;
+				const uint16_t base = (uint16_t)lVerts.size();
+				for (int s = 0; s <= SEGS; ++s)
+				{
+					const float t = (float)s / (float)SEGS;
+					const float omt = 1.0f - t;
+					const float px = omt * omt * p0.x + 2.0f * omt * t * p1x + t * t * p2.x;
+					const float py = omt * omt * p0.y + 2.0f * omt * t * p1y + t * t * p2.y;
+					const float pz = omt * omt * p0.z + 2.0f * omt * t * p1z + t * t * p2.z;
+					float tx = 2.0f * omt * (p1x - p0.x) + 2.0f * t * (p2.x - p1x);
+					float ty = 2.0f * omt * (p1y - p0.y) + 2.0f * t * (p2.y - p1y);
+					float tz = 2.0f * omt * (p1z - p0.z) + 2.0f * t * (p2.z - p1z);
+					const float tLen = sqrtf(tx * tx + ty * ty + tz * tz);
+					if (tLen > 1e-4f) { tx /= tLen; ty /= tLen; tz /= tLen; }
+					const float vx = lineView.eye[0] - px, vy = lineView.eye[1] - py, vz = lineView.eye[2] - pz;
+					float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+					const float sLen = sqrtf(sx * sx + sy * sy + sz * sz);
+					if (sLen > 1e-4f) { sx /= sLen; sy /= sLen; sz /= sLen; }
+					else { sx = -ty; sy = tx; sz = 0.0f; }
+					const float u = t * uvTiles + scroll;
+					for (int side = 0; side < 2; ++side)
+					{
+						GridVertex gv;
+						const float sgn = side == 0 ? -HALF_W : HALF_W;
+						gv.position[0] = px + sx * sgn;
+						gv.position[1] = py + sy * sgn;
+						gv.position[2] = pz + sz * sgn;
+						gv.uv[0] = u;
+						gv.uv[1] = (float)side;
+						memcpy(gv.color, col, sizeof(col));
+						lVerts.push_back(gv);
+					}
+					if (s < SEGS)
+					{
+						const uint16_t i0 = (uint16_t)(base + s * 2);
+						const uint16_t quad[6] = {i0, (uint16_t)(i0 + 2), (uint16_t)(i0 + 3), i0, (uint16_t)(i0 + 3), (uint16_t)(i0 + 1)};
+						lIdx.insert(lIdx.end(), quad, quad + 6);
+					}
+				}
+			}
+			if (!lIdx.empty())
+			{
+				RA3Render::EffectDraw fx;
+				if (fx.begin("Decal", "Add", lineView))
+				{
+					static const RA3Render::Attribute TECH_ATTRS[] = {
+						{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
+						{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
+						{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
+					};
+					fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+					fx.setMatrix("WorldViewProjection", lineView.viewProj, 4);
+					fx.texture("BaseSampler", streamTex ? streamTex : RA3Render::solidTexture(0xFFFFFFFF));
+					fx.drawClient(TECH_ATTRS, 3, sizeof(GridVertex), lVerts.data(), (unsigned)lVerts.size(), lIdx.data(), (unsigned)lIdx.size(), 2);
+				}
 			}
 		}
 	}

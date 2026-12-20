@@ -2136,7 +2136,12 @@ Bool JetAIUpdate::ra3PadPosition( Coord3D *pos )
 		return FALSE;
 	if ( jet->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 	{
-		*pos = m_landingPosForHelipadStuff;
+		const char *recallOld = GGC_LOGIC_ENV( "GGC_RA3_RECALL_PARKABLE_ONLY_OLD" );
+		if ( TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(recallOld != nullptr && recallOld[0] == '1') &&
+			m_landingPosForHelipadStuff.x == 0.0f && m_landingPosForHelipadStuff.y == 0.0f && m_landingPosForHelipadStuff.z == 0.0f )
+			*pos = *jet->getPosition();
+		else
+			*pos = m_landingPosForHelipadStuff;
 		return TRUE;
 	}
 	ParkingPlaceBehaviorInterface::PPInfo ppinfo;

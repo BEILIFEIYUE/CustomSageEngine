@@ -656,6 +656,7 @@ public:
   Real friend_getStealthOpacity() { return m_stealthOpacity; }
   Real friend_getExplicitOpacity() { return m_explicitOpacity; }
   Real friend_getEffectiveStealthOpacity() { return m_effectiveStealthOpacity; }
+  static Real ra3CenterSmoothAngleForTest( Real dot );
 
 protected:
 

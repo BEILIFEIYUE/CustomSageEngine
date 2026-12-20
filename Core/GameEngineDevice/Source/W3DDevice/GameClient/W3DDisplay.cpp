@@ -2530,8 +2530,14 @@ void W3DDisplay::renderLetterBox(UnsignedInt currentTime)
 			Int height = (Int)(getHeight() * 0.12f * m_letterBoxFadeLevel);
 			TheTacticalView->setOrigin(0, height);
 #else
-			drawFillRect( 0, 0, m_width, (m_height-(9.0f/16.0f * m_width))*0.5f, lbcolor );
-			drawFillRect( 0, m_height-(m_height-(9.0f/16.0f * m_width))*0.5f, m_width, m_height, lbcolor );
+			Int barH = (Int)((m_height - (9.0f / 16.0f * m_width)) * 0.5f);
+			if (TheGlobalData && TheGlobalData->m_ra3Only && barH < (Int)(m_height * 0.12f))
+				barH = (Int)(m_height * 0.12f);
+			if (barH > 0)
+			{
+				drawFillRect( 0, 0, m_width, barH, lbcolor );
+				drawFillRect( 0, m_height - barH, m_width, m_height, lbcolor );
+			}
 #endif
 		}
 		else
@@ -2549,8 +2555,15 @@ void W3DDisplay::renderLetterBox(UnsignedInt currentTime)
 				Int height = (Int)(getHeight() * 0.12f * m_letterBoxFadeLevel);
 				TheTacticalView->setOrigin(0, height);
 #else
-				drawFillRect( 0, 0, m_width, (m_height-(9.0f/16.0f * m_width))*0.5f, lbcolor );
-				//drawFillRect( 0, m_height-(m_height-(9.0f/16.0f * m_width))*0.5f, m_width, m_height, lbcolor );
+				Int barH = (Int)((m_height - (9.0f / 16.0f * m_width)) * 0.5f);
+				if (TheGlobalData && TheGlobalData->m_ra3Only && barH < (Int)(m_height * 0.12f))
+					barH = (Int)(m_height * 0.12f);
+				if (barH > 0)
+				{
+					drawFillRect( 0, 0, m_width, barH, lbcolor );
+					if (TheGlobalData && TheGlobalData->m_ra3Only)
+						drawFillRect( 0, m_height - barH, m_width, m_height, lbcolor );
+				}
 #endif
 			}
 			else

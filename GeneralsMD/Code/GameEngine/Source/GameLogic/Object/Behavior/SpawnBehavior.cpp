@@ -731,9 +731,12 @@ Bool SpawnBehavior::createSpawn()
 	ExitDoorType exitDoor = DOOR_NONE_NEEDED;
 	if( exitInterface == nullptr )
 	{
-		// (E265M 12-16) the Uprising merge's spawn at its parent: an Uprising parent's only (a Red Alert 3 one's: none, as before)
-		if( !TheGlobalData->m_ra3Only ||
-			SageAssetManager::gameForEngineName( parent->getTemplate()->getName().str() ) != Sage::Game::Uprising )
+		// OpenCNC (Route 1 Batch R1-3, GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD: 0x77CC40 lines 74-82 / 198-202, E1 + E2)
+		// Red Alert 3 1.12 SovietCrane and *RepairBay structures have SpawnBehavior with no ExitInterface and spawn at parent origin/facing.
+		const Bool ra3AllowNoExit = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(GGC_LOGIC_ENV("GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD")[0] == '1');
+		if( !ra3AllowNoExit && (!TheGlobalData->m_ra3Only ||
+			SageAssetManager::gameForEngineName( parent->getTemplate()->getName().str() ) != Sage::Game::Uprising) )
 		{
 			DEBUG_ASSERTCRASH( exitInterface != nullptr, ("Something cannot have SpawnBehavior without an exit interface") );
 			return FALSE;
@@ -885,13 +888,17 @@ Bool SpawnBehavior::createSpawn()
 		else
 		{
 			exitInterface->exitObjectViaDoor( newSpawn, exitDoor );
-			// OpenCNC (rules 4, SM-14 E3; r31_rec_M3.md 0 item 1 / 2, E3: the airfields' repair drones are born at the building's
-			// origin, at its z, not at the pad bone) SpawnInsideBuilding: there, after the exit's own placement (STAND-IN: the
-			// facing as the exit gave it). GGC_RA3_SPAWN_INSIDE_OLD=1: the exit's point, as before
+			// OpenCNC (rules 4, SM-14 E3; r31_rec_M3.md 0 item 1 / 2, E3; Route 1 Batch R1-3 0x77CC40 / 0x74C0A0, E1 + E2)
+			// SpawnInsideBuilding: born at the building's origin, and under GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD unset with parent's orientation too.
 			if ( md->m_ra3SpawnInsideBuilding && Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_SPAWN_INSIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_INSIDE_OLD")[0] == '1' ) )
 			{
 				Coord3D at = *parent->getPosition();
 				newSpawn->setPosition( &at );
+				if ( TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
+					!( GGC_LOGIC_ENV("GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD")[0] == '1' ) )
+				{
+					newSpawn->setOrientation( parent->getOrientation() );
+				}
 			}
 		}
 

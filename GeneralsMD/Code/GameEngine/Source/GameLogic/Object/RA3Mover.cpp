@@ -32,6 +32,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"	// (S-E2c: PhysicsBehavior::getForwardSpeed2D)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/RA3PushGame.h"
@@ -161,7 +162,7 @@ void RA3Mover::setPath( Path *path, const Object *obj )
 	if (obj && !points.empty())
 	{
 		AIUpdateInterface *ra3Ai = const_cast<Object *>(obj)->getAI();
-		if (ra3Ai != nullptr && hoverFlyOn( obj, ra3Ai->getCurLocomotor() ))
+		if (ra3Ai != nullptr && (hoverFlyOn( obj, ra3Ai->getCurLocomotor() ) || (wingsNoEndBrakeOn() && wingsOn( obj ))))
 			for (size_t k = 1; k < points.size(); ++k)
 				points[k].z = points[0].z;
 	}
@@ -320,6 +321,33 @@ Bool RA3Mover::wingSpeedCarry( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3Mover::droneHoverMoverOn( const Object *obj, const Locomotor *loco )
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DRONE_HOVER_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DRONE_HOVER_MOVER_OLD")[0] == '1';
+	const Bool hoverOld = GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD")[0] == '1';
+	if (old || hoverOld || obj == nullptr || loco == nullptr)
+		return FALSE;
+	if (!Pathfinder::ra3Rules4Game() || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
+		return FALSE;
+	if (loco->getLocomotorTemplate()->getRA3Appearance() != RA3_APP_HOVER || (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) == 0)
+		return FALSE;
+	if (loco->getRA3TakeOffAndLandingSpeed() <= 0.0f)
+		return FALSE;
+	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
+	if (ai == nullptr || ai->getJetAIUpdate() != nullptr)
+		return FALSE;
+	const SageMachine *m = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
+	return m != nullptr && m->getMode() == 7;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3Mover::wingsNoEndBrakeOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WINGS_NO_END_BRAKE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E181 12-06, the aircraft move package; see RA3Mover.h). wingsOn's test (a rules-4 game, physics' mover part,
 	significantly above the ground, the root machine of an aircraft mode 1 / 2 / 4 / 13 / 14 / 15: taking off and landing stay
 	JetAIUpdate's, SM-14) with a HOVER locomotor that may fly. Each template it holds for is logged once (stderr) */
@@ -328,6 +356,8 @@ Bool RA3Mover::hoverFlyOn( const Object *obj, const Locomotor *loco )
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD")[0] == '1';
 	if (old || obj == nullptr || loco == nullptr)
 		return FALSE;
+	if (droneHoverMoverOn( obj, loco ))
+		return TRUE;
 	if (loco->getLocomotorTemplate()->getRA3Appearance() != RA3_APP_HOVER || (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) == 0)
 		return FALSE;
 	if (!Pathfinder::ra3Rules4Game() || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ) || !obj->isSignificantlyAboveTerrain())
@@ -692,6 +722,24 @@ static Bool returnNoBrake( const Object *obj )
 	return m != nullptr && m->getMode() == 14 && m->getCurrentStateID() == 54;
 }
 
+static Bool wingsAirNoEndBrake( const Object *obj )
+{
+	if (!RA3Mover::wingsNoEndBrakeOn() || !RA3Mover::wingsOn( obj ))
+		return FALSE;
+	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
+	if (const JetAIUpdate *jet = ai != nullptr ? ai->getJetAIUpdate() : nullptr)
+		if (jet->friend_isTakeoffOrLandingInProgress())
+			return FALSE;
+	if (const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr)
+	{
+		char desc[96] = "";
+		m->describePath( desc, (Int)sizeof(desc) );
+		if (strstr( desc, ":1019" ) != nullptr || strstr( desc, ":1013" ) != nullptr || strstr( desc, ":1010" ) != nullptr)
+			return FALSE;
+	}
+	return TRUE;
+}
+
 //-------------------------------------------------------------------------------------------------
 void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Real extraDistance, Bool blocked, Bool turning )
 {
@@ -716,8 +764,9 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 			m_loco.speed = obj->getPhysics()->getForwardSpeed2D();
 		m_loco.hasCandidate = false;
 		// OpenCNC (rules 4, E181 12-06, the aircraft move package) a HOVER flier right after its take-off goes on from the speed
-		// carried there (ra3CarrySpeed; STAND-IN, t47q-a 983 f1785, E3)
-		if (p.appearance == RA3_APP_HOVER && m_carrySpeed >= 0.0f && frame <= m_carryFrame + 2 && obj->getAI() != nullptr &&
+		// carried there (ra3CarrySpeed; STAND-IN, t47q-a 983 f1785, E3); RepairDrone carries speed across 1..3-frame SlavedUpdate/AttachUpdate ticks
+		const UnsignedInt carryGap = (obj->getAI() != nullptr && droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() )) ? 3u : 2u;
+		if (p.appearance == RA3_APP_HOVER && m_carrySpeed >= 0.0f && frame <= m_carryFrame + carryGap && obj->getAI() != nullptr &&
 			hoverFlyOn( obj, obj->getAI()->getCurLocomotor() ))
 			m_loco.speed = m_carrySpeed;
 		m_carrySpeed = -1.0f;
@@ -781,7 +830,7 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	// OpenCNC (rules 4, F-18) mode 14's 54 (returnNoBrake; its units are winged ones on this mover): no braking for the
 	// path's end (777DC0's Loc64 0x10, RA3_LOCO_NO_END_BRAKING; who sets it in the original is not known: STAND-IN for
 	// "804220's 1 does not brake")
-	if (p.appearance == RA3_APP_WINGS && returnNoBrake( obj ))
+	if (p.appearance == RA3_APP_WINGS && (returnNoBrake( obj ) || wingsAirNoEndBrake( obj )))
 		m_loco.flags |= (unsigned)RA3_LOCO_NO_END_BRAKING;
 	else
 		m_loco.flags &= ~(unsigned)RA3_LOCO_NO_END_BRAKING;

@@ -242,7 +242,33 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 				fprintf(stderr, "[exit] f%u %u %s: HELD cleared at its exit (EXIT_HELD_CLEAR)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
 					(unsigned)newObj->getID(), newObj->getTemplate()->getName().str());
 		}
-		if (m_rallyPointExists)
+		if (Pathfinder::ra3ExitRallyReachOn())
+		{
+			// OpenCNC (rules 4, Route 1 R1-4 12-19: EXIT_RALLY_REACH; E265-D2 / E265-IDA-1: 7B6A00 + 76C880 + 73A380, E2)
+			// 6AF940 tests door->rally with factoryID ignored; rally pushed first; non-HARVESTER runs 76C880 (Pack_Op ignoring
+			// factoryID), popping rally only when !76C880 && !6AF940. =1: Generals' isDoingGroundMovement + adjustDestination
+			const Bool hasRally = m_rallyPointExists && !newObj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_HORDE);
+			Bool rallyReach = TRUE;
+			if (hasRally)
+			{
+				if (ai != nullptr)
+					rallyReach = TheAI->pathfinder()->ra3QuickReach("exit_rally", newObj, ai->getLocomotorSet(),
+						&exitPath.front(), &m_rallyPoint, creationObject->getID());
+				exitPath.push_back(m_rallyPoint);
+			}
+			if (ai != nullptr && !newObj->isKindOf(KINDOF_HARVESTER))
+			{
+				if (!TheAI->pathfinder()->ra3ExitPackAdjust(exitPath, hasRally, newObj, ai->getLocomotorSet(), creationObject->getID())
+					&& hasRally && !rallyReach)
+				{
+					exitPath.pop_back();
+					TheAI->pathfinder()->ra3ExitPackAdjust(exitPath, FALSE, newObj, ai->getLocomotorSet(), creationObject->getID());
+				}
+			}
+			if (!hasRally && exitPath.size() == 1)
+				exitPath.push_back(exitPath.front());
+		}
+		else if (m_rallyPointExists)
 		{
 			tmp = m_rallyPoint;
 			if (ai && ai->isDoingGroundMovement())

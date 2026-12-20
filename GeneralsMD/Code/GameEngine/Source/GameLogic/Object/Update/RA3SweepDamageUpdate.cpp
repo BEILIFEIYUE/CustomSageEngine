@@ -22,10 +22,14 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
 
+#include "Common/GlobalData.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3SweepDamageUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -215,6 +219,13 @@ static Real rauBlockerRayDist(const Coord3D &origin, const Coord3D &dir, Real ma
 	return std::max(0.01f, along - r);
 }
 
+static Bool ra3WaterSweepShoreStopOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	return (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
+}
+
 static Bool rauLinearFilterOn()
 {
 	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
@@ -348,10 +359,33 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 	m_endFrame = m_startFrame + span;
 	m_done = 0.0f;
 	m_maxBlockDist = 0.0f;
-	if (rauLin && effLength > 0.0f)
+	const Bool waterShoreStop = !d->m_circle && ra3WaterSweepShoreStopOn();
+	if ((rauLin || waterShoreStop) && effLength > 0.0f)
 	{
 		Real bestBlock = effLength + 1.0f;
-		if (d->m_locomotorNoWater && TheTerrainLogic)
+		if (waterShoreStop && TheTerrainLogic)
+		{
+			const AIUpdateInterface *ai = obj->getAI();
+			const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+			const LocomotorSurfaceTypeMask surf = loco ? loco->getLegalSurfaces() : 0;
+			const Bool waterOnlyCaster = (surf & LOCOMOTORSURFACE_WATER) != 0 &&
+			                             (surf & (LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_AIR)) == 0;
+			if (waterOnlyCaster)
+			{
+				// IDA 0x007B9A90: linear sweep stops when caster's locomotor cannot traverse the terrain (shoreline).
+				for (Real t = 5.0f; t <= effLength; t += 5.0f)
+				{
+					const Real px = m_origin.x + m_dir.x * t, py = m_origin.y + m_dir.y * t;
+					Real waterZ = 0.0f;
+					if (!TheTerrainLogic->isUnderwater(px, py, &waterZ) || waterZ <= TheTerrainLogic->getGroundHeight(px, py))
+					{
+						bestBlock = std::min(bestBlock, std::max(0.01f, t));
+						break;
+					}
+				}
+			}
+		}
+		if (rauLin && d->m_locomotorNoWater && TheTerrainLogic)
 		{
 			for (Real t = 0.0f; t <= effLength; t += 5.0f)
 			{
@@ -364,7 +398,7 @@ void RA3SweepDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 				}
 			}
 		}
-		if (d->m_blockingFilter.isSet() && ThePartitionManager)
+		if (rauLin && d->m_blockingFilter.isSet() && ThePartitionManager)
 		{
 			Coord3D midPt;
 			midPt.set(m_origin.x + m_dir.x * (effLength * 0.5f), m_origin.y + m_dir.y * (effLength * 0.5f), m_origin.z);
@@ -666,7 +700,8 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 		// (once a Red Alert 3 frame: as many rings as the original whatever the logic's rate; Red Alert 3 mode runs at its
 		// 15 a second, every frame)
 		const UnsignedInt perOriginal = LOGICFRAMES_PER_SECOND / 15 > 1 ? (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15) : 1u;
-		const Real fxCap = (rauLin && m_maxBlockDist > 0.0f && reach > m_maxBlockDist) ? m_maxBlockDist : reach;
+		const Bool shoreBlock = ra3WaterSweepShoreStopOn();
+		const Real fxCap = ((rauLin || shoreBlock) && m_maxBlockDist > 0.0f && reach > m_maxBlockDist) ? m_maxBlockDist : reach;
 		if (fxCap > m_done && (now - m_startFrame) % perOriginal == 0)
 			playFront(fxCap);
 		const Real mid = (m_done + fxCap) * 0.5f;
@@ -674,6 +709,7 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 		scan = (fxCap - m_done) * 0.5f + effRadius;
 	}
 	const Bool rauLin = !d->m_circle && rauLinearFilterOn();
+	const Bool shoreBlock = !d->m_circle && ra3WaterSweepShoreStopOn();
 	Real lineRangeMult = 1.0f;
 	if (rauLin)
 		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
@@ -687,7 +723,7 @@ UpdateSleepTime RA3SweepDamageUpdate::update()
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&center, scan + 50.0f, FROM_CENTER_2D, nullptr);
 	MemoryPoolObjectHolder hold(iter);
 	Bool blocked = FALSE;
-	if (rauLin && m_maxBlockDist > 0.0f && reach >= m_maxBlockDist)
+	if ((rauLin || shoreBlock) && m_maxBlockDist > 0.0f && reach >= m_maxBlockDist)
 	{
 		reach = m_maxBlockDist;
 		blocked = TRUE;

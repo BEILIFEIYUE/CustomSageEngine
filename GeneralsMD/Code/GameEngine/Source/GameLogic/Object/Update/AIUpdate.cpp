@@ -1580,6 +1580,8 @@ void AIUpdateInterface::ra3FireSlotTurretsOwn()
 		Object *own = m_turretAI[t]->ra3OwnTarget();
 		if (own == nullptr || own == had)
 			continue;
+		if (!m_turretAI[t]->ra3AllowsFireInAbility())
+			continue;
 		s_ra3OnlySlotTurret = (Int)m_turretAI[t]->getRA3SlotTurretId();
 		obj->fireIndependentWeapons(own);
 		s_ra3OnlySlotTurret = 0;
@@ -1915,8 +1917,17 @@ void AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 		else
 		{
 			/* this can happen for a newly-created object, which might come into being in
-				the middle of an obstacle. for now, we just fake it and choose a ground locomotor. */
-			newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_GROUND);
+				the middle of an obstacle (e.g. a naval yard). Prefer water locomotor when over water. */
+			const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+			const Coord3D *curPos = getObject()->getPosition();
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(animFirstOld != nullptr && animFirstOld[0] == '1') &&
+			    TheTerrainLogic && curPos && TheTerrainLogic->isUnderwater(curPos->x, curPos->y))
+			{
+				newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_WATER);
+			}
+			if (newLoco == nullptr)
+				newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_GROUND);
 		}
 	}
 
@@ -4821,6 +4832,43 @@ RA3Mover *AIUpdateInterface::ra3MoverForHold()
 }
 
 //-------------------------------------------------------------------------------------------------
+Real AIUpdateInterface::ra3LocomotorCurrentSpeed() const
+{
+	if (m_curLocomotor == nullptr)
+		return 0.0f;
+	const Object *obj = getObject();
+	if (m_ra3Mover != nullptr && (RA3Mover::handles(obj, m_curLocomotor) || RA3Mover::wingsOn(obj) || RA3Mover::hoverFlyOn(obj, m_curLocomotor)))
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const Bool activeNow = m_ra3Mover->takePose(now, nullptr, nullptr, nullptr);
+		if (m_locomotorGoalType == NONE && !activeNow)
+			return 0.0f;
+		if (activeNow || m_ra3Mover->steppedBefore(now))
+			return m_ra3Mover->getLoco().speed;
+		return 0.0f;
+	}
+	return obj->getPhysics() != nullptr ? obj->getPhysics()->getVelocityMagnitude() : 0.0f;
+}
+
+Bool AIUpdateInterface::ra3LocomotorSpeedAbove( Real threshold ) const
+{
+	return m_curLocomotor != nullptr && ra3LocomotorCurrentSpeed() > threshold;
+}
+
+Bool AIUpdateInterface::ra3WeaponSlotAllowsFireInAbility( WeaponSlotType wslot ) const
+{
+	if (!TurretAI::ra3AbilityActiveOn())
+		return TRUE;
+	const Object *obj = getObject();
+	if (!RA3WeaponStatuses::isOn(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING"))
+		return TRUE;
+	for (int t = 0; t < MAX_TURRETS; ++t)
+		if (m_turretAI[t] != nullptr && m_turretAI[t]->ra3OwnsSlot(wslot))
+			return m_turretAI[t]->ra3AllowsFireInAbility();
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, M2): doLocomotor's path move with Red Alert 3's mover. 7DCFD0's path case: the speed it wants (its
 	top speed at most), held down while blocked (x 0.95 a frame from the blocked speed) and let up after (from 0.3 of it,
 	x 1.4 a frame) -- Zero Hour's bump limit with the original's numbers; then Locomotor::locoUpdate_ra3Mover (7D7BA0).
@@ -6369,6 +6417,40 @@ void AIUpdateInterface::ra3NoteOrder( const AICommandParms *parms )
 	}
 }
 
+void AIUpdateInterface::ra3NoteSpecialPowerOrder( Object *assignedGoal, CommandSourceType cmdSource )
+{
+	if ( cmdSource == CMD_FROM_AI || !Weapon::ra3PreFireCmdClearOn() || !Weapon::ra3AbilityPostTargetExactOn() ||
+		 !RA3StateMachine::usedFor( getObject() ) )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool atObject = assignedGoal != nullptr;
+	RA3OrderClear &oc = m_ra3Oc;
+	oc.clearAt = now;
+	oc.attack = atObject;
+	oc.object = atObject ? assignedGoal->getID() : INVALID_ID;
+	oc.timer = ra3ScanTimerOn();
+	oc.setUp = m_ra3IdleFrames != ~0u;
+	oc.moodWas = m_nextMoodCheckTime;
+	oc.frozenWas = m_ra3FrozenSince;
+	oc.prevAttackAt = oc.attackAt;
+	oc.prevAttackObject = oc.attackObject;
+	oc.scansWas = oc.scans;
+	oc.dryAt = 0;
+	oc.dryGot = INVALID_ID;
+	oc.kept = INVALID_ID;
+	oc.keptBegun = 0;
+	if ( !atObject )
+	{
+		oc.attackAt = 0;
+		oc.attackObject = INVALID_ID;
+	}
+	else if ( oc.attackAt == 0 || oc.attackObject != oc.object )
+	{
+		oc.attackAt = now;
+		oc.attackObject = oc.object;
+	}
+}
+
 Int AIUpdateInterface::ra3OrderClearedFor( ObjectID aimed, UnsignedInt begun, UnsignedInt *note )
 {
 	RA3OrderClear &oc = m_ra3Oc;
@@ -7726,6 +7808,27 @@ void AIUpdateInterface::privateIdle(CommandSourceType cmdSource)
 	getStateMachine()->clear();
 	getStateMachine()->setState( AI_IDLE );
 	setLastCommandSource( cmdSource );
+	// OpenCNC (Allied Playtest-17 #3, GGC_RA3_DEFENSE_STOP_CLEAR_OLD: 0x00787500 -> 0x00717480(owner, 0), E1 + E2)
+	// non-AI idle/stop commands clear main victim, all turret/slot-turret object & ground targets, and FORCE_ATTACKING.
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && cmdSource != CMD_FROM_AI)
+	{
+		const char *stopOld = GGC_LOGIC_ENV("GGC_RA3_DEFENSE_STOP_CLEAR_OLD");
+		if (!(stopOld != nullptr && stopOld[0] == '1'))
+		{
+			Object *me = getObject();
+			setCurrentVictim(nullptr);
+			for (Int t = 0; t < MAX_TURRETS; ++t)
+			{
+				setTurretTargetObject((WhichTurretType)t, nullptr, FALSE);
+				setTurretTargetPosition((WhichTurretType)t, nullptr);
+			}
+			ra3SetSlotTurretTargets(nullptr, FALSE);
+			ra3SetSlotTurretTargetPositions(nullptr);
+			RA3WeaponStatuses::set(me, "FORCE_ATTACKING", FALSE);
+			me->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_ATTACKING));
+			me->clearRA3WeaponFiringConditions();
+		}
+	}
 
 	ContainModuleInterface *contain = getObject()->getContain();
 	if (contain)
@@ -9915,7 +10018,7 @@ Bool AIUpdateInterface::ra3MayPickDynamic() const
 	if ( d->m_ra3CanPickDynamicTargets )
 		return TRUE;
 	for ( Int i = 0; i < MAX_TURRETS; ++i )
-		if ( m_turretAI[i] != nullptr )
+		if ( m_turretAI[i] != nullptr && !( TurretAI::ra3AbilityActiveOn() && m_turretAI[i]->isRA3ActiveInAbility() ) )
 			return TRUE;
 	// OpenCNC (rules 4, result-A package 1, AP1-2b; R34-07 / r36: 7FE4C0 reads the owner's +0xB0 bit 25, the model condition 153,
 	// E1 + E2) attack-moving is the drawable's ATTACK_MOVING, not the AI state type (the STAND-IN before).

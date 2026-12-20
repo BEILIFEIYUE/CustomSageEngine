@@ -55,6 +55,7 @@ public:
 	void setScreenEdgeScrollMode(ScreenEdgeScrollMode mode);
 
 	void resetModes(); //Used when disabling input, so when we reenable it we aren't stuck in a mode.
+	void stopScrolling();
 
 private:
 	enum
@@ -86,7 +87,6 @@ private:
 	UnsignedInt m_lastMouseMoveTimeMsec;				// real-time in milliseconds when mouse last moved
 
 	void setScrolling( ScrollType scrollType );
-	void stopScrolling();
 	Bool canScrollAtScreenEdge() const;
 };
 

@@ -1590,6 +1590,28 @@ Model *loadModel(const Sage::Asset &c)
 	m->radius = 0.5f * sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
 	if (m->radius < 1)
 		m->radius = 1;
+	// Compute W3D ObjSpaceRadius (+112, read by 0x00527650 ScaleBoneByRadius): union of sub-mesh bounding spheres
+	float maxSphereR = 0.0f;
+	for (int passBlend = 0; passBlend < 2 && maxSphereR <= 0.0f; ++passBlend)
+	{
+		for (const Part &part : im.parts)
+		{
+			if (part.flash || part.hidden || (passBlend == 0 && part.blended))
+				continue;
+			if (part.mesh.sphereRadius <= 0.0f)
+				continue;
+			const Mat w = part.mesh.element('i') || part.bone >= rest.size() ? Mat::identity() : toMat(rest[part.bone]);
+			const float *sc = part.mesh.sphereCenter;
+			float wc[3];
+			for (int j = 0; j < 3; ++j)
+				wc[j] = sc[0] * w.m[0][j] + sc[1] * w.m[1][j] + sc[2] * w.m[2][j] + w.m[3][j];
+			const float dx = wc[0] - m->center[0], dy = wc[1] - m->center[1], dz = wc[2] - m->center[2];
+			const float r = sqrtf(dx * dx + dy * dy + dz * dz) + part.mesh.sphereRadius;
+			if (r > maxSphereR)
+				maxSphereR = r;
+		}
+	}
+	m->sphereRadius = maxSphereR >= 1.0f ? maxSphereR : m->radius;
 	say("%s: %u parts, %u pivots, centre %.1f %.1f %.1f, radius %.1f", c.name, (unsigned)im.parts.size(),
 	    (unsigned)im.hierarchy.size(), m->center[0], m->center[1], m->center[2], m->radius);
 	return m.release();
@@ -3479,7 +3501,7 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 	auto scaleOf = [&](const Part &p) -> float
 	{
 		const size_t i = (size_t)(&p - m.impl->parts.data());
-		return scales && i < scales->size() && (*scales)[i] > 0.0f ? (*scales)[i] : 1.0f;
+		return scales && i < scales->size() && (*scales)[i] >= 0.0f ? (*scales)[i] : 1.0f;
 	};
 	// (R10.15) a part as the override draws it (or as it is)
 	auto drawShown = [&](const Part &p)

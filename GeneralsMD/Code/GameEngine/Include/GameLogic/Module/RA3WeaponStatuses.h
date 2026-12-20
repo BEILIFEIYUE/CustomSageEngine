@@ -44,6 +44,7 @@
 
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Damage.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB) the leeched hits
+#include "GameLogic/WeaponEffect.h"	// (Route 1 R1-1 NOTIFY_FILTER_EXACT: WeaponObjectFilter m_ra3NotifyFilter)
 
 #include <vector>
 
@@ -68,7 +69,8 @@ public:
 	Int m_ra3NotifySlotType = 0;	///< WeaponSlotType (STAND-IN: WeaponSlotID not compared, ours a slot a type)
 	Bool m_ra3NotifyMobile = FALSE;	///< HasMobileFriends
 	Bool m_ra3NotifyIgnoreDisabled = FALSE;	///< IgnoreDisabledStatus
-	std::vector<AsciiString> m_ra3NotifyFriends;	///< AcceptableFriends' IncludeThing (STAND-IN: Relationship ALLIES, no other rule)
+	std::vector<AsciiString> m_ra3NotifyFriends;	///< AcceptableFriends' IncludeThing (STAND-IN when GGC_RA3_NOTIFY_FILTER_EXACT_OLD=1)
+	WeaponObjectFilter m_ra3NotifyFilter;	///< (Route 1 R1-1 NOTIFY_FILTER_EXACT: 0x71C650 full AcceptableFriends ObjectFilter)
 	AsciiString m_ra3NotifyAssistModuleId;	///< AssistResponseModuleId
 	Bool m_ra3Assist = FALSE;	///< an AttackAssistResponseBehavior
 	std::vector<AsciiString> m_ra3AssistStatus;	///< its ObjectStatus (Red Alert 3's names)

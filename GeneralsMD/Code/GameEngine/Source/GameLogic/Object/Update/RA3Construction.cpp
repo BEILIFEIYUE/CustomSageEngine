@@ -46,6 +46,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: ra3WakeOnUnpack)
@@ -759,14 +760,32 @@ Bool terrain30(Int i, Int j, Real tx, UnsignedInt buildOn, Bool plane, Int *X, I
 	return FALSE;
 }
 
-/// (R40C-17; 4F6490 / 4F6880 / 7EF570, E1) an object that keeps its footprint's cells from the next building: a live structure
-/// (STRUCTURE, not CLEARED_BY_BUILD), from its creation (under construction too). STAND-IN: the original's water test not made;
-/// its cells worked out when asked (from its place, angle and template: those of its creation)
+/// (R40C-17; 4F6490 / 4F6880 / 7EF570, E1 + E2; Route 1 Batch R1-3 GGC_RA3_WATER_STRUCT_OBSTACLE_OLD) an object that keeps its footprint's
+/// cells from the next building: a live structure (STRUCTURE, not CLEARED_BY_BUILD), from its creation (under construction too), passing
+/// 0x4F6490's water depth check against WadeWaterDepth / DeepWaterDepth and KindOf 264/265 when underwater.
 Bool takesCells(const Object *o)
 {
 	// (rules 4, E88 11-29, R41C-4; 79ECB0, E1) a dead one of KEEP_CLASSIFIED_WHEN_DEAD (129) too, until it is deleted
-	return (!o->isEffectivelyDead() || RA3Buildability::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
-	       !o->isKindOf(KINDOF_CLEARED_BY_BUILD);
+	if (!((!o->isEffectivelyDead() || RA3Buildability::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
+	      !o->isKindOf(KINDOF_CLEARED_BY_BUILD)))
+		return FALSE;
+	if (Pathfinder::ra3WaterStructObstacleOn() && TheTerrainLogic != nullptr)
+	{
+		const Coord3D *pos = o->getPosition();
+		Real waterZ = 0.0f, terrainZ = 0.0f;
+		if (pos != nullptr && TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ, &terrainZ))
+		{
+			const Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+			const Real wadeDepth = pf ? pf->ra3WadeWaterDepth() : 0.0f;
+			const Real deepDepth = pf ? pf->ra3DeepWaterDepth() : 35.0f;
+			const ThingTemplate *t = o->getTemplate();
+			const Real depth = waterZ - terrainZ;
+			if ((depth > deepDepth && (t == nullptr || !t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER))) ||
+			    (depth > wadeDepth && (t == nullptr || !t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER))))
+				return FALSE;
+		}
+	}
+	return TRUE;
 }
 
 /// (R40C-6; 4DFF50 through 4E7480, E1 + E2) a BLOCKED area's filter refuses that building: those its EXCEPT list names (or
@@ -1058,6 +1077,47 @@ void RA3Buildability::snapToGrid(Coord3D &pos, Real &angle)
 	* from the object's creation (not from a step of its unpacking), that the new building's own area is not looked at; the
 	* area's height not looked at; objects further than 400 from the place not looked at (the data's areas reach 144 from
 	* their object). GGC_RA3_REFINERY_ZONE_OLD=1: no area, as before */
+/// OpenCNC (Allied Playtest-17 #2, GGC_RA3_FOOTPRINT_EXIT_GRID_OLD: 0x004D9430 / 0x004F6940 / 0x004F6490 / 0x004E0720, E1 + E2)
+Bool RA3Buildability::footprintExitGridOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_EXIT_GRID_OLD");
+	return !(v && v[0] == '1');
+}
+
+/// (0x004D9430 StructureUnpackU_Math, E1 + E2): QueueProductionExitUpdate's exit box in world space:
+/// center = pos + rot(angle, create + 0.5 * (rally - create)), MajorRadius = |rally - create|, MinorRadius = 15.0f, Height = 15.0f.
+static Bool ra3ExitBoxOf(const ThingTemplate *what, const Coord3D &pos, Real angle, Coord3D &outAt, Real &outMajor, Real &outMinor)
+{
+	if (!what || !RA3Buildability::footprintExitGridOn())
+		return FALSE;
+	const ModuleInfo &mi = what->getBehaviorModuleInfo();
+	const QueueProductionExitUpdateModuleData *qmd = nullptr;
+	for (Int i = 0; i < mi.getCount(); ++i)
+	{
+		if ((qmd = dynamic_cast<const QueueProductionExitUpdateModuleData *>(mi.getNthData(i))) != nullptr)
+			break;
+	}
+	if (!qmd)
+		return FALSE;
+	const Real dx = qmd->m_naturalRallyPoint.x - qmd->m_unitCreatePoint.x;
+	const Real dy = qmd->m_naturalRallyPoint.y - qmd->m_unitCreatePoint.y;
+	const Real dz = qmd->m_naturalRallyPoint.z - qmd->m_unitCreatePoint.z;
+	const Real len = sqrtf(dx * dx + dy * dy + dz * dz);
+	if (!(len > 0.001f))
+		return FALSE;
+	const Real lx = qmd->m_unitCreatePoint.x + 0.5f * dx;
+	const Real ly = qmd->m_unitCreatePoint.y + 0.5f * dy;
+	const Real cs = DETMATH_cosf(angle), sn = DETMATH_sinf(angle);
+	outAt.x = pos.x + lx * cs - ly * sn;
+	outAt.y = pos.y + lx * sn + ly * cs;
+	outAt.z = pos.z + qmd->m_unitCreatePoint.z + 0.5f * dz;
+	outMajor = len;
+	outMinor = 15.0f;
+	return TRUE;
+}
+
 const Object *RA3Buildability::restrictedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
 {
 	const bool zoneOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD")[0] == '1';
@@ -1068,24 +1128,35 @@ const Object *RA3Buildability::restrictedBy(const ThingTemplate *what, const Coo
 	RA3BuildGrid::footprint(what, pos, angle, tx, mine);
 	if (mine.empty())
 		return nullptr;
+	const Bool checkExit = footprintExitGridOn();
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, 400.0f, FROM_CENTER_2D);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *o = iter->first(); o; o = iter->next())
 	{
 		if (o->isEffectivelyDead())
 			continue;
-		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
-		if (!d || d->m_restrictedArea.shape == 0)
-			continue;
-		const RA3BuildabilityModuleData::RestrictedArea &a = d->m_restrictedArea;
-		const Real oa = o->getOrientation();
-		const Real cs = DETMATH_cosf(oa), sn = DETMATH_sinf(oa);
-		Coord3D at = *o->getPosition();
-		at.x += a.x * cs - a.y * sn;
-		at.y += a.x * sn + a.y * cs;
 		theirs.clear();
-		RA3BuildGrid::addShape(a.shape == 3 ? GEOMETRY_BOX : a.shape == 2 ? GEOMETRY_CYLINDER : GEOMETRY_SPHERE, a.major, a.minor, at, oa,
-		                       tx, theirs);
+		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
+		if (d && d->m_restrictedArea.shape != 0)
+		{
+			const RA3BuildabilityModuleData::RestrictedArea &a = d->m_restrictedArea;
+			const Real oa = o->getOrientation();
+			const Real cs = DETMATH_cosf(oa), sn = DETMATH_sinf(oa);
+			Coord3D at = *o->getPosition();
+			at.x += a.x * cs - a.y * sn;
+			at.y += a.x * sn + a.y * cs;
+			RA3BuildGrid::addShape(a.shape == 3 ? GEOMETRY_BOX : a.shape == 2 ? GEOMETRY_CYLINDER : GEOMETRY_SPHERE, a.major, a.minor, at, oa,
+			                       tx, theirs);
+		}
+		if (checkExit && RA3BuildGrid::takesCells(o))
+		{
+			Coord3D exitAt;
+			Real exitMaj = 0.0f, exitMin = 0.0f;
+			if (ra3ExitBoxOf(o->getTemplate(), *o->getPosition(), o->getOrientation(), exitAt, exitMaj, exitMin))
+				RA3BuildGrid::addShape(GEOMETRY_BOX, exitMaj, exitMin, exitAt, o->getOrientation(), tx, theirs);
+		}
+		if (theirs.empty())
+			continue;
 		for (const std::pair<Int, Int> &cell : mine)
 			if (std::find(theirs.begin(), theirs.end(), cell) != theirs.end())
 				return o;
@@ -1105,6 +1176,7 @@ const Object *RA3Buildability::restrictedCellAt(const Coord3D &pos)
 	Real qx, qy;
 	RA3BuildGrid::toGrid(pos.x, pos.y, tx, qx, qy);
 	const std::pair<Int, Int> cell((Int)floorf(qx / 30.0f), (Int)floorf(qy / 30.0f));
+	const Bool checkExit = footprintExitGridOn();
 	RA3BuildGrid::Cells theirs;
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, 400.0f, FROM_CENTER_2D);
 	MemoryPoolObjectHolder hold(iter);
@@ -1112,19 +1184,27 @@ const Object *RA3Buildability::restrictedCellAt(const Coord3D &pos)
 	{
 		if (o->isEffectivelyDead())
 			continue;
-		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
-		if (!d || d->m_restrictedArea.shape == 0)
-			continue;
-		const RA3BuildabilityModuleData::RestrictedArea &a = d->m_restrictedArea;
-		const Real oa = o->getOrientation();
-		const Real cs = DETMATH_cosf(oa), sn = DETMATH_sinf(oa);
-		Coord3D at = *o->getPosition();
-		at.x += a.x * cs - a.y * sn;
-		at.y += a.x * sn + a.y * cs;
 		theirs.clear();
-		RA3BuildGrid::addShape(a.shape == 3 ? GEOMETRY_BOX : a.shape == 2 ? GEOMETRY_CYLINDER : GEOMETRY_SPHERE, a.major, a.minor, at, oa,
-		                       tx, theirs);
-		if (std::find(theirs.begin(), theirs.end(), cell) != theirs.end())
+		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
+		if (d && d->m_restrictedArea.shape != 0)
+		{
+			const RA3BuildabilityModuleData::RestrictedArea &a = d->m_restrictedArea;
+			const Real oa = o->getOrientation();
+			const Real cs = DETMATH_cosf(oa), sn = DETMATH_sinf(oa);
+			Coord3D at = *o->getPosition();
+			at.x += a.x * cs - a.y * sn;
+			at.y += a.x * sn + a.y * cs;
+			RA3BuildGrid::addShape(a.shape == 3 ? GEOMETRY_BOX : a.shape == 2 ? GEOMETRY_CYLINDER : GEOMETRY_SPHERE, a.major, a.minor, at, oa,
+			                       tx, theirs);
+		}
+		if (checkExit && RA3BuildGrid::takesCells(o))
+		{
+			Coord3D exitAt;
+			Real exitMaj = 0.0f, exitMin = 0.0f;
+			if (ra3ExitBoxOf(o->getTemplate(), *o->getPosition(), o->getOrientation(), exitAt, exitMaj, exitMin))
+				RA3BuildGrid::addShape(GEOMETRY_BOX, exitMaj, exitMin, exitAt, o->getOrientation(), tx, theirs);
+		}
+		if (!theirs.empty() && std::find(theirs.begin(), theirs.end(), cell) != theirs.end())
 			return o;
 	}
 	return nullptr;
@@ -1181,6 +1261,58 @@ void RA3Buildability::footprintCells(const ThingTemplate *what, const Coord3D &p
 	RA3BuildGrid::sortJI(out);
 }
 
+void RA3Buildability::exitCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
+{
+	out.clear();
+	if (!what || !TheTerrainLogic || !footprintExitGridOn())
+		return;
+	Coord3D exitAt;
+	Real exitMaj = 0.0f, exitMin = 0.0f;
+	if (!ra3ExitBoxOf(what, pos, angle, exitAt, exitMaj, exitMin))
+		return;
+	const Real tx = RA3BuildGrid::translation();
+	RA3BuildGrid::Cells raw, foot;
+	RA3BuildGrid::addShape(GEOMETRY_BOX, exitMaj, exitMin, exitAt, angle, tx, raw);
+	RA3BuildGrid::footprint(what, pos, angle, tx, foot);
+	for (const std::pair<Int, Int> &c : raw)
+		if (!std::binary_search(foot.begin(), foot.end(), c))
+			out.push_back(c);
+	RA3BuildGrid::sortJI(out);
+}
+
+void RA3Buildability::exitCellVerdicts(const ThingTemplate *what, const Coord3D &pos, Real /*angle*/,
+                                       const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out)
+{
+	out.assign(cells.size(), 0);
+	if (cells.empty() || !what || !TheTerrainLogic)
+		return;
+	const UnsignedInt buildOn = buildOnOf(what);
+	const Real tx = RA3BuildGrid::translation();
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	const Bool cell20 = cell20On(), plane = planeOn();
+	const Real reach = what->getTemplateGeometryInfo().getBoundingCircleRadius() + DISPLAY_RADIUS + 300.0f;
+	RA3BuildGrid::Cells taken, dummyBlocked;
+	// (0x004F6940 a6 | 0x18800, E1 + E2): exit cells skip 0x800 (build-area range), 0x8000 (ore BLOCKED), and 0x10000 (Chain-2 restricted);
+	// they STILL check Chain-1 primary footprints (taken), map corners, slope (3.0), and 30->20 terrain.
+	RA3BuildGrid::gatherKept(what, pos, reach, tx, footprintBlockOn(), FALSE, taken, dummyBlocked);
+	for (size_t k = 0; k < cells.size(); ++k)
+	{
+		const Int i = cells[k].first, j = cells[k].second;
+		Int X = 0, Y = 0;
+		UnsignedByte code = 0;
+		if (std::binary_search(taken.begin(), taken.end(), cells[k]))
+			code = 1;
+		else if (!RA3BuildGrid::cornersInside(i, j, tx, extent))
+			code = 1;
+		else if (!RA3BuildGrid::cellFlat(i, j, tx))
+			code = 2;
+		else if (cell20 && RA3BuildGrid::terrain30(i, j, tx, buildOn, plane, &X, &Y))
+			code = 1;
+		out[k] = code;
+	}
+}
+
 void RA3Buildability::displayCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
 {
 	out.clear();
@@ -1188,11 +1320,21 @@ void RA3Buildability::displayCells(const ThingTemplate *what, const Coord3D &pos
 		return;
 	const Real tx = RA3BuildGrid::translation();
 	const Real r = what->getTemplateGeometryInfo().getBoundingCircleRadius() + DISPLAY_RADIUS;
-	RA3BuildGrid::Cells all, foot;
+	RA3BuildGrid::Cells all, foot, ex;
 	RA3BuildGrid::addShape(GEOMETRY_CYLINDER, r, r, pos, angle, tx, all);
 	RA3BuildGrid::footprint(what, pos, angle, tx, foot);
+	if (footprintExitGridOn())
+	{
+		Coord3D exitAt;
+		Real exitMaj = 0.0f, exitMin = 0.0f;
+		if (ra3ExitBoxOf(what, pos, angle, exitAt, exitMaj, exitMin))
+		{
+			RA3BuildGrid::addShape(GEOMETRY_BOX, exitMaj, exitMin, exitAt, angle, tx, ex);
+			std::sort(ex.begin(), ex.end());
+		}
+	}
 	for (const std::pair<Int, Int> &c : all)
-		if (!std::binary_search(foot.begin(), foot.end(), c))
+		if (!std::binary_search(foot.begin(), foot.end(), c) && !std::binary_search(ex.begin(), ex.end(), c))
 			out.push_back(c);
 	RA3BuildGrid::sortJI(out);
 }
@@ -1453,6 +1595,14 @@ Bool RA3ConstructionQueue::ra3YardUnpackOn()
 	return !(old != nullptr && old[0] == '1');
 }
 
+Bool RA3ConstructionQueue::instantBuildPlaceOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INSTANT_BUILD_PLACE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 namespace
 {
 /// (E134, STAND-IN: the original pays by its update arrays' order, t44y: 976 before 977) every queue, so that a player's
@@ -1576,6 +1726,13 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	slot->ra3Paid = 0;
 	slot->ra3Placed = INVALID_ID;
 	slot->ra3Entry = ++slot->ra3NextEntry;
+	// OpenCNC (Allied Playtest-17 #1, GGC_RA3_INSTANT_BUILD_PLACE_OLD: 0x723F50 / 0x70F440, E1 + E2)
+	// BuildTime <= 0 structures require 0 payment before placement and are 100% ready immediately on queue creation.
+	if (instantBuildPlaceOn() && ra3YardUnpackOn() && what->calcTimeToBuild(player) <= 0)
+	{
+		slot->ra3P = 100.0f;
+		slot->progress = 1.0f;
+	}
 	setWakeFrame(yard, UPDATE_SLEEP_NONE);
 	refreshConstructing();
 	// (R6.9 (3)) the announcer: its construction started (its EvaEventArray)
@@ -1718,8 +1875,11 @@ UpdateSleepTime RA3ConstructionQueue::update()
 		if (s.progress >= 1.0f)
 		{
 			s.progress = 1.0f;
-			// (R6.9 (3)) the announcer: construction complete
-			if (TheEva)
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
+			// (R6.9 (3)) the announcer: construction complete (for BuildTime 0 on-site buildings, announce when on-site unpack reaches 100%)
+			if (TheEva && !deferOnSiteComplete)
 				TheEva->playRA3Of(s.what, "productionComplete", player);
 		}
 		else
@@ -1784,6 +1944,9 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 		unpack->begin(yard, 0, what->calcTimeToBuild(player) <= 0 ? RA3StructureUnpackUpdate::RA3_FULLHP_SOVIET : RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, E147 RP11 12)
 	else
 		RA3StructureUnpackUpdate::complete(obj, yard);
+	// OpenCNC (Allied Playtest-17 #4, GGC_RA3_WALL_BUILDER_CONNECT_OLD: 0x793400 -> 0x77DAF0, E1 + E2)
+	if (RA3WallPiece::wallBuilderConnectOn() && RA3WallPiece::of(obj))
+		RA3WallPiece::autoConnectPlacedHub(obj, yard);
 	if (placed)
 		*placed = obj;
 	return nullptr;
@@ -1839,6 +2002,11 @@ static Bool ra3ClearOfObjects(const ThingTemplate *what, const Coord3D &pos, Rea
 			return FALSE;
 		if (them->isKindOf(KINDOF_IMMOBILE))
 		{
+			// (0x004F6940, E1 + E2): grid-registered structures are checked on the 30x30 placement grid by footprintBlockedBy;
+			// adjacent 1x1 cell centers (30 * 0.70710677f -> dist^2 = 899.99997f < (15+15)^2 = 900.0f) must not false-collide here.
+			if ((RA3Buildability::footprintExitGridOn() || (RA3WallPiece::wallBuilderConnectOn() && RA3WallPiece::of(them))) &&
+			    footprintBlockOn() && RA3BuildGrid::takesCells(them))
+				continue;
 			tallShapes(them->getGeometryInfo(), *them->getPosition(), them->getOrientation(), theirs);
 			for (const auto &a : mine)
 				for (const auto &b : theirs)
@@ -1892,6 +2060,50 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: our rule refuses (a footprint cell of %s %u), the original put it there\n",
 		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, other->getTemplate()->getName().str(),
 		        (unsigned)other->getID());
+	}
+	// OpenCNC (Allied Playtest-17 #2, GGC_RA3_FOOTPRINT_EXIT_GRID_OLD: 0x004F6940 -> 0x004D9430 with a6 | 0x18800, E1 + E2)
+	// QueueProductionExitUpdate exit cells must not overlap another structure's primary footprint, map edge, steep slope, restricted 20-unit terrain, or immobile/enemy blockers.
+	if (RA3Buildability::footprintExitGridOn() && !original)
+	{
+		std::vector<std::pair<Int, Int> > exitFoot;
+		RA3Buildability::exitCells(what, pos, angle, exitFoot);
+		if (!exitFoot.empty())
+		{
+			std::vector<UnsignedByte> exitCodes;
+			RA3Buildability::exitCellVerdicts(what, pos, angle, exitFoot, exitCodes);
+			for (UnsignedByte ec : exitCodes)
+			{
+				if (ec == 2)
+					return "the ground is not free: exit space is not flat enough";
+				if (ec != 0)
+					return "the ground is not free: exit space is blocked";
+			}
+			const Real tx = RA3Buildability::gridTranslation();
+			static const GeometryInfo cellGeom(GEOMETRY_BOX, FALSE, 1.0f, 14.0f, 14.0f);
+			const Bool yardOld = GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
+			for (const std::pair<Int, Int> &ec : exitFoot)
+			{
+				Coord3D cPos;
+				RA3BuildGrid::toWorld(30.0f * ec.first + 15.0f, 30.0f * ec.second + 15.0f, tx, cPos.x, cPos.y);
+				cPos.z = TheTerrainLogic->getGroundHeight(cPos.x, cPos.y);
+				SimpleObjectIterator *cIter = ThePartitionManager->iterateObjectsInRange(&cPos, 45.0f, FROM_BOUNDINGSPHERE_2D);
+				MemoryPoolObjectHolder cHold(cIter);
+				for (Object *them = cIter->first(); them; them = cIter->next())
+				{
+					if ((yardOld && them == yard) || TheBuildAssistant->ra3IsRemovableForConstruction(them) ||
+					    them->isKindOf(KINDOF_MINE) || them->isKindOf(KINDOF_INERT) || them->isAirborneTarget())
+						continue;
+					const Relationship rel = yard ? yard->getRelationship(them) : NEUTRAL;
+					if (them->isKindOf(KINDOF_IMMOBILE) || them->isDisabled() || rel == ENEMIES)
+					{
+						cPos.z = them->getPosition()->z;
+						if (ThePartitionManager->geomCollidesWithGeom(&cPos, cellGeom, 0.785398163f, them->getPosition(),
+						                                              them->getGeometryInfo(), them->getOrientation()))
+							return "the ground is not free: something is in the exit space";
+					}
+				}
+			}
+		}
 	}
 	struct OriginalsPlace
 	{
@@ -2144,8 +2356,11 @@ void RA3ConstructionQueue::ra3StepQueues()
 		if (s.progress >= 1.0f)
 		{
 			s.progress = 1.0f;
-			// (R6.9 (3)) the announcer: construction complete
-			if (TheEva)
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
+			// (R6.9 (3)) the announcer: construction complete (for BuildTime 0 on-site buildings, announce when on-site unpack reaches 100%)
+			if (TheEva && !deferOnSiteComplete)
 				TheEva->playRA3Of(s.what, "productionComplete", player);
 		}
 	}
@@ -2182,7 +2397,12 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 		{
 			s.ra3Gate = 0;
 			if (aau && u && !u->ra3YardPaused())
+			{
+				if (RA3WallPiece::wallBuilderConnectOn())
+					if (RA3WallPiece *wp = RA3WallPiece::of(b))
+						wp->pauseSpawnedSegments();
 				u->ra3YardPause();
+			}
 			return;
 		}
 		money->withdraw(need, FALSE);
@@ -2192,11 +2412,18 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 	s.progress = p / 100.0f;
 	if (aau && u && u->ra3YardPaused() && s.ra3Gate == 0)
 	{
+		if (RA3WallPiece::wallBuilderConnectOn())
+			if (RA3WallPiece *wp = RA3WallPiece::of(b))
+				wp->resumeSpawnedSegments();
 		u->ra3YardResume();
 		s.ra3Gate = s.ra3Entry;
 	}
 	if (p >= 100.0f)
 	{
+		const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+		if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(evaOld != nullptr && evaOld[0] == '1') && RA3WallPiece::of(b) == nullptr)
+			TheEva->playRA3Of(b->getTemplate(), "productionComplete", player);
 		ra3ClearSlot(s);
 		refreshConstructing();
 	}
@@ -2262,6 +2489,9 @@ Bool RA3ConstructionQueue::ra3Resume757(const ThingTemplate *what)
 			if (RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b))
 				if (u->ra3YardPaused())
 				{
+					if (RA3WallPiece::wallBuilderConnectOn())
+						if (RA3WallPiece *wp = RA3WallPiece::of(b))
+							wp->resumeSpawnedSegments();
 					u->ra3YardResume();
 					changed = TRUE;
 				}
@@ -2310,6 +2540,9 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
 	RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b);
 	if (a != 3 && !(u && u->ra3YardPaused()))
 	{
+		if (RA3WallPiece::wallBuilderConnectOn())
+			if (RA3WallPiece *wp = RA3WallPiece::of(b))
+				wp->pauseSpawnedSegments();
 		if (u)
 			u->ra3YardPause();
 		return;
@@ -2328,6 +2561,10 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
 		TheEva->playRA3Of(s.what, "buildCancelled", player);
 	ra3ClearSlot(s);
 	refreshConstructing();
+	// (0x7ABA60 -> 0x7A3130, E1 + E2): cancel and refund spawned intermediate wall segments before killing hub
+	if (RA3WallPiece::wallBuilderConnectOn())
+		if (RA3WallPiece *wp = RA3WallPiece::of(b))
+			wp->cancelSpawnedSegments();
 	b->kill(DAMAGE_UNRESISTABLE, DEATH_PRODUCTION_CANCELLED);
 }
 
@@ -2851,7 +3088,16 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 		// E1) its powers' charge from its finish (its constructor skipped them: under construction; Red Alert 3's data has no
 		// SpecialPowerCreate). GGC_RA3_BUILT_POWER_CHARGE_OLD=1: not (ready at once, as before)
 		if (ra3WasBuilding)
+		{
 			SpecialPowerModule::ra3ChargeOnBuilt(obj);
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const char *tname = obj->getTemplate() ? obj->getTemplate()->getName().str() : "";
+			const Bool isEmpireEggStructure = (builder == nullptr && RA3ConstructionQueue::of(obj) == nullptr &&
+			                                   (_strnicmp(tname, "Japan", 5) == 0 || _strnicmp(tname, "RAU_Japan", 9) == 0));
+			if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(evaOld != nullptr && evaOld[0] == '1') && obj->isKindOf(KINDOF_STRUCTURE) && isEmpireEggStructure)
+				TheEva->playRA3Of(obj->getTemplate(), "productionComplete", player);
+		}
 	}
 	if (const RA3StructureUnpackUpdate *u = of(obj))
 		if (u->getRA3StructureUnpackUpdateModuleData()->m_unpackCompleteSound.isNotEmpty() && TheAudio)
@@ -3274,11 +3520,21 @@ void RA3WallPieceModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3WallPiece::RA3WallPiece( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
 	m_segment = FALSE;
+	for (Int i = 0; i < 4; ++i)
+		m_neighbors[i] = INVALID_ID;
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
 RA3WallPiece::~RA3WallPiece()
 {
+}
+
+Bool RA3WallPiece::wallBuilderConnectOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_WALL_BUILDER_CONNECT_OLD");
+	return !(v && v[0] == '1');
 }
 
 RA3WallPiece *RA3WallPiece::of(const Object *obj)
@@ -3373,6 +3629,174 @@ std::vector<Object *> wallPiecesNear(Player *player, const Coord3D &pos, Real ra
 		player->iterateObjects(findWallPiece, &q);
 	return q.found;
 }
+
+/// (0x004E0720 AptRenderItem_Math_4E0720, E1 + E2): snap template corner onto 30-unit placement grid
+void ra3SnapWallCorner(const ThingTemplate *t, Coord3D &pos, Real angle)
+{
+	if (!t)
+		return;
+	const GeometryInfo &g = t->getTemplateGeometryInfo();
+	const Real scale = t->getAssetScale();
+	Real a = g.getMajorRadius() * scale;
+	Real b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
+	if (RA3Buildability::footprintExitGridOn())
+	{
+		const RA3BuildabilityModuleData *pd = RA3Buildability::dataOf(t);
+		if (pd && pd->m_placementShape.shape != 0)
+		{
+			a = pd->m_placementShape.major * scale;
+			b = (pd->m_placementShape.shape == 3 ? pd->m_placementShape.minor : pd->m_placementShape.major) * scale;
+		}
+	}
+	const Real c = DETMATH_cosf(angle), s = DETMATH_sinf(angle);
+	const Real ox = c * a - s * b, oy = s * a + c * b;
+	const Real x = pos.x + ox, y = pos.y + oy;
+	const Real h = 0.70710677f, tx = RA3Buildability::gridTranslation();
+	Real qx = (-h * y + h * x) + tx, qy = h * x + h * y;
+	qx = (Real)((Int)(qx * (1.0f / 30.0f) + 0.5f) * 30);
+	qy = (Real)((Int)(qy * (1.0f / 30.0f) + 0.5f) * 30);
+	const Real u = qx - tx;
+	pos.x = h * (u + qy) - ox;
+	pos.y = h * (qy - u) - oy;
+}
+
+Bool wallTemplateConnectsTo(const ThingTemplate *what, const RA3WallPieceModuleData *wd, const Object *other, const Player *player, const Object *ignoreSelf)
+{
+	if (!what || !wd || !other || other == ignoreSelf || other->isEffectivelyDead() || other->testStatus(OBJECT_STATUS_SOLD) || !RA3WallPiece::of(other))
+		return FALSE;
+	if (other->getControllingPlayer() != player)
+		return FALSE;
+	if (wd->m_connects.empty())
+		return other->getTemplate()->isEquivalentTo(what);
+	for (const AsciiString &n : wd->m_connects)
+		if (n.compareNoCase(other->getTemplate()->getName()) == 0)
+			return TRUE;
+	return FALSE;
+}
+
+/// (0x006E6900 AptMath_FloatCalc_6E6900, E1 + E2): check 4-axis 45-degree grid alignment from hubPos to targetPos -> dir in {0..3}
+Bool wallCheck4DirAlign(const Coord3D &hubPos, const Coord3D &targetPos, Int &outDir)
+{
+	const Real dx = targetPos.x - hubPos.x;
+	const Real dy = targetPos.y - hubPos.y;
+	if (dx * dx + dy * dy < 0.0001f)
+		return FALSE;
+	Real ang = DETMATH_atan2f(dy, dx) - 0.785398163f;
+	while (ang > PI)
+		ang -= 2.0f * PI;
+	while (ang <= -PI)
+		ang += 2.0f * PI;
+	const Real eps = 0.002f;
+	const Real halfPi = 0.5f * PI;
+	if (ang > -eps && ang < eps)
+	{
+		outDir = 3;
+		return TRUE;
+	}
+	if (ang > halfPi - eps && ang < halfPi + eps)
+	{
+		outDir = 0;
+		return TRUE;
+	}
+	if (ang > PI - eps || ang < -PI + eps)
+	{
+		outDir = 2;
+		return TRUE;
+	}
+	if (ang > -halfPi - eps && ang < -halfPi + eps)
+	{
+		outDir = 1;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/// (0x004F6940 with flags 788512 = 0xC0820, E1 + E2): legality test for an intermediate wall segment cell
+Bool wallSegmentLegalAt(const ThingTemplate *what, const Coord3D &pt, Real segAngle, Player *player,
+                        const Object *ignoreHub, const Object *targetHub)
+{
+	if (!what || !player || !TheTerrainLogic || !TheBuildAssistant)
+		return FALSE;
+	if (RA3Buildability::restrictedBy(what, pt, segAngle))
+		return FALSE;
+	if (RA3Buildability::oreBlockedBy(what, pt, segAngle))
+		return FALSE;
+	if (const Object *fb = RA3Buildability::footprintBlockedBy(what, pt, segAngle))
+	{
+		if (fb != ignoreHub && fb != targetHub)
+			return FALSE;
+	}
+	LegalBuildCode lbc = TheBuildAssistant->isLocationLegalToBuild(
+	    &pt, what, segAngle, BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, ignoreHub, player);
+	if (lbc == LBC_OK)
+		return TRUE;
+	if (lbc == LBC_OBJECTS_IN_THE_WAY)
+	{
+		const bool foundations = !GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS") || GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS")[0] != '0';
+		if (foundations && ra3ClearOfObjects(what, pt, segAngle, ignoreHub) &&
+		    TheBuildAssistant->isLocationLegalToBuild(&pt, what, segAngle, BuildAssistant::TERRAIN_RESTRICTIONS, ignoreHub, player) == LBC_OK)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// (0x00764990 AptRenderItem_Op_764990, E1 + E2): trace intermediate segments from targetHub toward hubPos
+Bool wallTraceSegments(const ThingTemplate *what, const RA3WallPieceModuleData *wd, const Coord3D &hubPos,
+                       const Object *targetHub, Player *player, const Object *ignoreHub,
+                       Real &outAngle, std::vector<Coord3D> &outPts)
+{
+	outPts.clear();
+	if (!what || !wd || !targetHub)
+		return FALSE;
+	const Coord3D *tp = targetHub->getPosition();
+	const Real vx = hubPos.x - tp->x;
+	const Real vy = hubPos.y - tp->y;
+	const Real d2 = vx * vx + vy * vy;
+	if (d2 < 0.0001f)
+		return FALSE;
+	const Real dist = sqrtf(d2);
+	const Real step = 2.0f * what->getTemplateGeometryInfo().getMajorRadius();
+	if (!(step > 0.001f))
+		return FALSE;
+	const Int nSteps = (Int)(dist / step + 0.5f);
+	if (wd->m_maxSegments > 0 && nSteps > wd->m_maxSegments)
+		return FALSE;
+	outAngle = DETMATH_atan2f(vy, vx);
+	if (nSteps <= 1)
+		return TRUE;
+	const Real invDist = 1.0f / dist;
+	const Real stepX = (vx * invDist) * step;
+	const Real stepY = (vy * invDist) * step;
+	outPts.reserve(nSteps - 1);
+	for (Int k = 1; k < nSteps; ++k)
+	{
+		Coord3D pt;
+		pt.x = tp->x + stepX * (Real)k;
+		pt.y = tp->y + stepY * (Real)k;
+		pt.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(pt.x, pt.y) : tp->z;
+		ra3SnapWallCorner(what, pt, outAngle);
+		pt.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(pt.x, pt.y) : tp->z;
+		if (!wallSegmentLegalAt(what, pt, outAngle, player, ignoreHub, targetHub))
+		{
+			outPts.clear();
+			return FALSE;
+		}
+		outPts.push_back(pt);
+	}
+	return TRUE;
+}
+
+Int wallOppositeDir(Int dir)
+{
+	switch (dir)
+	{
+		case 0: return 1;
+		case 1: return 0;
+		case 2: return 3;
+		case 3: return 2;
+		default: return -1;
+	}
+}
 } // namespace
 
 void RA3WallPiece::refresh()
@@ -3416,6 +3840,195 @@ void RA3WallPiece::refreshAround(Player *player, const Coord3D &pos, Real radius
 			w->refresh();
 }
 
+void RA3WallPiece::previewAutoConnectCells(const ThingTemplate *what, const Coord3D &pos, Player *player,
+                                          std::vector<std::pair<Int, Int> > &outCells)
+{
+	outCells.clear();
+	if (!wallBuilderConnectOn() || !what || !player || !TheTerrainLogic)
+		return;
+	const RA3WallPieceModuleData *wd = dataOf(what);
+	if (!wd || wd->m_maxSegments <= 0)
+		return;
+	const Real radius = 2.0f * what->getTemplateGeometryInfo().getMajorRadius() * (Real)wd->m_maxSegments + 1.0f;
+	const Real tx = RA3Buildability::gridTranslation();
+	std::vector<Object *> cands = wallPiecesNear(player, pos, radius);
+	std::sort(cands.begin(), cands.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
+	std::vector<Coord3D> pts;
+	std::vector<std::pair<Int, Int> > segFoot;
+	for (Object *cand : cands)
+	{
+		if (!wallTemplateConnectsTo(what, wd, cand, player, nullptr))
+			continue;
+		Int dir = -1;
+		if (!wallCheck4DirAlign(pos, *cand->getPosition(), dir))
+			continue;
+		Real segAngle = 0.0f;
+		if (!wallTraceSegments(what, wd, pos, cand, player, nullptr, segAngle, pts))
+			continue;
+		for (const Coord3D &pt : pts)
+		{
+			RA3Buildability::footprintCells(what, pt, segAngle, segFoot);
+			outCells.insert(outCells.end(), segFoot.begin(), segFoot.end());
+		}
+	}
+	(void)tx;
+	std::sort(outCells.begin(), outCells.end());
+	outCells.erase(std::unique(outCells.begin(), outCells.end()), outCells.end());
+}
+
+void RA3WallPiece::autoConnectPlacedHub(Object *hub, Object *yard)
+{
+	if (!wallBuilderConnectOn() || !hub)
+		return;
+	RA3WallPiece *hubWp = of(hub);
+	if (!hubWp)
+		return;
+	const ThingTemplate *what = hub->getTemplate();
+	const RA3WallPieceModuleData *wd = hubWp->getRA3WallPieceModuleData();
+	Player *player = hub->getControllingPlayer();
+	if (!what || !wd || !player || wd->m_maxSegments <= 0)
+		return;
+	const Coord3D hubPos = *hub->getPosition();
+	const Real radius = 2.0f * what->getTemplateGeometryInfo().getMajorRadius() * (Real)wd->m_maxSegments + 1.0f;
+	std::vector<Object *> cands = wallPiecesNear(player, hubPos, radius);
+	std::sort(cands.begin(), cands.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
+	const UnsignedInt costPerPiece = (UnsignedInt)what->calcCostToBuild(player);
+	std::vector<Coord3D> pts;
+	for (Object *targetHub : cands)
+	{
+		if (!wallTemplateConnectsTo(what, wd, targetHub, player, hub))
+			continue;
+		RA3WallPiece *targetWp = of(targetHub);
+		if (!targetWp)
+			continue;
+		Int dir = -1;
+		if (!wallCheck4DirAlign(hubPos, *targetHub->getPosition(), dir))
+			continue;
+		Real segAngle = 0.0f;
+		if (!wallTraceSegments(what, wd, hubPos, targetHub, player, hub, segAngle, pts))
+			continue;
+		const UnsignedInt totalCost = costPerPiece * (UnsignedInt)pts.size();
+		if (totalCost > player->getMoney()->countMoney())
+			continue;
+		std::vector<Object *> spawned;
+		spawned.reserve(pts.size());
+		for (Coord3D pt : pts)
+		{
+			TheBuildAssistant->clearForConstruction(what, &pt, segAngle, player);
+			Object *seg = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+			if (!seg)
+				continue;
+			if (Object::ra3PurchasePriceOn())
+				seg->setRA3PurchasePrice((Real)costPerPiece);
+			if (yard)
+			{
+				seg->setProducer(yard);
+				seg->setBuilder(yard);
+			}
+			seg->setPosition(&pt);
+			seg->setOrientation(segAngle);
+			TheTerrainLogic->flattenTerrain(seg);
+			pt.z = TheTerrainLogic->getGroundHeight(pt.x, pt.y);
+			seg->setPosition(&pt);
+			TheAI->pathfinder()->addObjectToPathfindMap(seg);
+			player->onStructureCreated(yard, seg);
+			if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(seg))
+				unpack->begin(yard, 0, RA3StructureUnpackUpdate::RA3_FULLHP_WALL);
+			else
+				RA3StructureUnpackUpdate::complete(seg, yard);
+			if (RA3WallPiece *segWp = of(seg))
+				segWp->setSegment(TRUE);
+			spawned.push_back(seg);
+			hubWp->m_spawnedSegments.push_back(seg->getID());
+		}
+		if (totalCost > 0)
+			player->getMoney()->withdraw(totalCost, FALSE);
+		// (0x006E6750 WallBuilderBehav_dispatchChain, E1 + E2): link 4-dir neighbor chain between targetHub, spawned[0..N-1], and hub
+		const Int opp = wallOppositeDir(dir);
+		if (spawned.empty())
+		{
+			if (dir >= 0 && dir < 4)
+				targetWp->m_neighbors[dir] = hub->getID();
+			if (opp >= 0 && opp < 4)
+				hubWp->m_neighbors[opp] = targetHub->getID();
+		}
+		else
+		{
+			for (size_t idx = 0; idx < spawned.size(); ++idx)
+			{
+				RA3WallPiece *segWp = of(spawned[idx]);
+				if (!segWp)
+					continue;
+				if (idx == 0)
+				{
+					if (dir >= 0 && dir < 4)
+					{
+						targetWp->m_neighbors[dir] = spawned[0]->getID();
+						segWp->m_neighbors[dir] = targetHub->getID();
+					}
+				}
+				else if (dir >= 0 && dir < 4)
+				{
+					segWp->m_neighbors[dir] = spawned[idx - 1]->getID();
+				}
+				if (idx + 1 == spawned.size())
+				{
+					if (opp >= 0 && opp < 4)
+					{
+						hubWp->m_neighbors[opp] = spawned[idx]->getID();
+						segWp->m_neighbors[opp] = hub->getID();
+					}
+				}
+				else if (opp >= 0 && opp < 4)
+				{
+					segWp->m_neighbors[opp] = spawned[idx + 1]->getID();
+				}
+			}
+		}
+		// (0x0077DAF0 lines 1296-1297, E1 + E2): both endpoints are hubs (posts), clearing WALL_SEGMENT on targetHub (e.g. T-junction)
+		targetWp->setSegment(FALSE);
+		hubWp->setSegment(FALSE);
+	}
+}
+
+void RA3WallPiece::pauseSpawnedSegments()
+{
+	for (ObjectID id : m_spawnedSegments)
+		if (Object *seg = id != INVALID_ID ? TheGameLogic->findObjectByID(id) : nullptr)
+			if (!seg->isEffectivelyDead())
+				if (RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(seg))
+					u->ra3YardPause();
+}
+
+void RA3WallPiece::resumeSpawnedSegments()
+{
+	for (ObjectID id : m_spawnedSegments)
+		if (Object *seg = id != INVALID_ID ? TheGameLogic->findObjectByID(id) : nullptr)
+			if (!seg->isEffectivelyDead())
+				if (RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(seg))
+					u->ra3YardResume();
+}
+
+void RA3WallPiece::cancelSpawnedSegments()
+{
+	Object *hub = getObject();
+	Player *player = hub ? hub->getControllingPlayer() : nullptr;
+	const UnsignedInt cost = (hub && player) ? (UnsignedInt)hub->getTemplate()->calcCostToBuild(player) : 0;
+	for (ObjectID id : m_spawnedSegments)
+	{
+		if (id == INVALID_ID)
+			continue;
+		Object *seg = TheGameLogic->findObjectByID(id);
+		if (seg && !seg->isEffectivelyDead())
+		{
+			seg->kill(DAMAGE_UNRESISTABLE, DEATH_PRODUCTION_CANCELLED);
+			if (player && cost > 0)
+				player->getMoney()->deposit(cost, FALSE, FALSE);
+		}
+	}
+	m_spawnedSegments.clear();
+}
+
 void RA3WallPiece::wake()
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP(1));
@@ -3430,6 +4043,46 @@ UpdateSleepTime RA3WallPiece::update()
 
 void RA3WallPiece::onDie( const DamageInfo * /*damageInfo*/ )
 {
+	if (wallBuilderConnectOn())
+	{
+		const ObjectID myId = getObject()->getID();
+		Bool hadLinkedNeighbor = FALSE;
+		for (Int d = 0; d < 4; ++d)
+		{
+			const ObjectID nid = m_neighbors[d];
+			m_neighbors[d] = INVALID_ID;
+			if (nid == INVALID_ID)
+				continue;
+			hadLinkedNeighbor = TRUE;
+			Object *nb = TheGameLogic->findObjectByID(nid);
+			RA3WallPiece *nbWp = nb && !nb->isEffectivelyDead() ? of(nb) : nullptr;
+			if (!nbWp)
+				continue;
+			for (Int k = 0; k < 4; ++k)
+				if (nbWp->m_neighbors[k] == myId)
+					nbWp->m_neighbors[k] = INVALID_ID;
+			// A remaining neighbor with <= 1 surviving link becomes a post (hub)
+			Int aliveLinks = 0;
+			for (Int k = 0; k < 4; ++k)
+			{
+				if (nbWp->m_neighbors[k] != INVALID_ID)
+				{
+					Object *other = TheGameLogic->findObjectByID(nbWp->m_neighbors[k]);
+					if (other && !other->isEffectivelyDead())
+						++aliveLinks;
+					else
+						nbWp->m_neighbors[k] = INVALID_ID;
+				}
+			}
+			const Bool straightTwo = (aliveLinks == 2) &&
+			    ((nbWp->m_neighbors[0] != INVALID_ID && nbWp->m_neighbors[1] != INVALID_ID) ||
+			     (nbWp->m_neighbors[2] != INVALID_ID && nbWp->m_neighbors[3] != INVALID_ID));
+			if (!straightTwo && nbWp->m_segment)
+				nbWp->setSegment(FALSE);
+		}
+		if (hadLinkedNeighbor)
+			return;
+	}
 	// (it is dead now: its neighbours look again without it)
 	refreshAround(getObject()->getControllingPlayer(), *getObject()->getPosition(), spacingOf(getObject()->getTemplate()) * 1.5f);
 }
@@ -3442,14 +4095,26 @@ void RA3WallPiece::crc( Xfer *xfer )
 
 /** Xfer method
 	* Version Info:
-	* 1: Initial version: a segment or a post */
+	* 1: Initial version: a segment or a post
+	* 2: 4-dir neighbors and spawned intermediate wall segments */
 void RA3WallPiece::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferBool( &m_segment );
+	if (version >= 2)
+	{
+		for (Int i = 0; i < 4; ++i)
+			xfer->xferObjectID( &m_neighbors[i] );
+		UnsignedShort n = (UnsignedShort)m_spawnedSegments.size();
+		xfer->xferUnsignedShort( &n );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_spawnedSegments.assign(n, INVALID_ID);
+		for (UnsignedShort i = 0; i < n; ++i)
+			xfer->xferObjectID( &m_spawnedSegments[i] );
+	}
 }
 
 void RA3WallPiece::loadPostProcess()

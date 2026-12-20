@@ -26,6 +26,7 @@
 #include "GameClient/RA3TacticalUIData.h"
 
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
@@ -1817,9 +1818,21 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 				}
 			}
 		}
+		if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI->isInRA3ReverseMoveMode())
+		{
+			outCursor = cursorOf(g_ui.cmdReverseMoveCursor, Mouse::RA3_REVERSE_MOVETO);
+			return true;
+		}
 		if (TheInGameUI->isInForceMoveToMode())
 		{
 			outCursor = cursorOf(g_ui.cmdForceMoveCursor, Mouse::RA3_FORCE_MOVETO);
+			return true;
+		}
+		const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(selCurOld != nullptr && selCurOld[0] == '1'))
+		{
+			outCursor = cursorOf(g_ui.cmdMoveForward, Mouse::MOVETO);
 			return true;
 		}
 	}
@@ -1830,6 +1843,38 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 		outCursor = cursorOf(forced ? g_ui.cmdAttackMoveForced : g_ui.cmdAttackMoveNormal,
 		                     forced ? Mouse::RA3_FORCE_ATTACKMOVETO : Mouse::ATTACKMOVETO);
 		return true;
+	}
+
+	const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(selCurOld != nullptr && selCurOld[0] == '1'))
+	{
+		if (hintType == GameMessage::MSG_ADD_WAYPOINT_HINT)
+		{
+			outCursor = Mouse::WAYPOINT;
+			return true;
+		}
+		if (hintType == GameMessage::MSG_GET_REPAIRED_HINT)
+		{
+			outCursor = Mouse::GET_REPAIRED;
+			return true;
+		}
+		if (hintType == GameMessage::MSG_GET_HEALED_HINT)
+		{
+			outCursor = Mouse::GET_HEALED;
+			return true;
+		}
+		if (hintType == GameMessage::MSG_DO_REPAIR_HINT || hintType == GameMessage::MSG_RESUME_CONSTRUCTION_HINT)
+		{
+			outCursor = cursorOf(g_ui.cmdRepairValid,
+			                     hintType == GameMessage::MSG_RESUME_CONSTRUCTION_HINT ? Mouse::RESUME_CONSTRUCTION : Mouse::DO_REPAIR);
+			return true;
+		}
+		if (hintType == GameMessage::MSG_DO_INVALID_HINT)
+		{
+			outCursor = Mouse::GENERIC_INVALID;
+			return true;
+		}
 	}
 
 	return false;

@@ -39,6 +39,7 @@
 #include "GameLogic/RA3AIPlayer.h"	// (item 5) RA3AI::unpacksOf
 #include "GameLogic/Object.h"
 #include "GameLogic/SageFsm.h"	// (F7: order96)
+#include "GameLogic/Weapon.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -788,6 +789,15 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 	if (root == INVALID_STATE_ID || !machine->isNative(root))
 		return FALSE;
 	logOrder(ai, origin, "special power (96)", cmdSource);
+	// OpenCNC (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D5 / E268-IDA-1: 787500 lines 1039-1048 + 7F56E0, E2)
+	// 787500 clears the target on every non-AI order (0x55..0x57 included); 96's entry 7F56E0 writes goal back unless DO_NOT_REACQUIRE_TARGET
+	if (!givingModuleOrder() && cmdSource != CMD_FROM_AI && Weapon::ra3AbilityPostTargetExactOn() && Weapon::ra3PreFireCmdClearOn())
+	{
+		const SpecialPowerTemplate *sp = (powerID != 0 && TheSpecialPowerStore != nullptr)
+			? TheSpecialPowerStore->findSpecialPowerTemplateByID(powerID) : nullptr;
+		Object *assigned = (goal != nullptr && !(sp != nullptr && sp->ra3DoNotReacquireTarget())) ? goal : nullptr;
+		ai->ra3NoteSpecialPowerOrder(assigned, cmdSource);
+	}
 	const ModuleOrder moduleOrder(origin);
 	// 787EC0: vt+56 / 76D500 / vt+60 (the goal), 6018B0 (machine+112), AI+0x50, setState(96)
 	machine->setGoalObject(goal);

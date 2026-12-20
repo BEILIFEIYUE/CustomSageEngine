@@ -338,6 +338,9 @@ function ui.capture(fn, lost)
 	local before = captureLost
 	capture, captureLost = fn, lost
 	captured = {}
+	if apt and apt.worldCaptured then
+		apt.worldCaptured(fn ~= nil)
+	end
 	if before then
 		call(before)
 	end

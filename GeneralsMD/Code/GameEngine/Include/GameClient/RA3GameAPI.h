@@ -239,6 +239,8 @@ void open(lua_State *L);
 /// drawn on the ground under the mouse (RA3ModelDraw::renderRadiusCursor); set by game.aimCursor(power), none again by
 /// game.aimCursor()
 class WeaponObjectFilter;
+class SpecialPowerTemplate;
+enum ObjectID CPP_11(: Int);
 namespace RA3AimCursor
 {
 const std::vector<RA3UIData::DecalComponent> &components();
@@ -251,9 +253,10 @@ float radius();     ///< the power's RadiusCursorRadius
 enum Target { TARGET_POSITION = 0, TARGET_OBJECT = 1, TARGET_EITHER = 2 };
 /// (2026-10-30) `filter`: the power's ObjectFilter (SpecialPowerTemplate::getRA3ObjectFilter), when it has one: over an
 /// object it decides (from the first one selected), not `relations`
-void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter);
-/// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none), -1 when nothing is aimed
-int pointer(const Object *hovered);
+void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter,
+                const SpecialPowerTemplate *powerTmpl = nullptr, ObjectID sourceID = (ObjectID)0);
+/// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none; worldPos: terrain/water aim point), -1 when nothing is aimed
+int pointer(const Object *hovered, const Coord3D *worldPos = nullptr);
 bool aiming();
 /// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) a building's
 /// ghost (game.ghost) or a wall line's (game.wallGhost) is shown: InGameUI::setMouseCursor takes Mouse::NONE over the world (over
@@ -265,11 +268,12 @@ namespace RA3PlacementGrid
 {
 const float CELL = 30.0f;
 const float ANGLE = 0.785398163f;   ///< 45 degrees
-enum Kind { NEAR_FREE = 0, NEAR_BLOCKED = 1, FOOT_FREE = 2, FOOT_BLOCKED = 3 };
+enum Kind { NEAR_FREE = 0, NEAR_BLOCKED = 1, FOOT_FREE = 2, FOOT_BLOCKED = 3, WALL = 4 };
 struct Cell
 {
 	float u, v;              ///< its corner nearest the origin, along the grid's axes (multiples of CELL): in the map
 	                         ///< x = u cos ANGLE - v sin ANGLE, y = u sin ANGLE + v cos ANGLE
+	short gi = 0, gj = 0;    ///< logic 30-unit grid cell indices (i, j) for 2x2 DecalBuildableSegment quadrant UV
 	unsigned char kind;      ///< Kind
 };
 /// the cells shown now (none: no grid)
@@ -284,6 +288,14 @@ struct RangeCircle
 	int mode = 0;
 };
 void rangeCircles(std::vector<RangeCircle> &out);
+struct RangeBox
+{
+	int ilo = 0, jlo = 0, ihi = 0, jhi = 0;
+	float baseZ = 0.0f, heightVar = 50.0f;
+};
+void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx);
+bool buildCloudBoxAddOn();
+bool footprintExitGridOn();
 }
 
 /// OpenCNC (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) Red Alert 3's placement assistance, the interface's only
@@ -318,6 +330,7 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 float snapAngle(float a);
 /// 544E40 (4E0720): the place moved so that the footprint's (+major, +minor) corner, turned by angle, is on the grid
 void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle);
+void snapCornerWithScaleForTest(float majorR, float minorR, float assetScale, Coord3D &pos, float angle);
 /// A867A0: the first hint within the building's SnappingDistance (3D): its place and angle; false: none
 bool snapToHint(const ThingTemplate *placed, const std::vector<Hint> &hints, Coord3D &pos, float &angle);
 /// B126E0, what game.snap does with a cursor's point (x, y; z made here: the ground, or the sea over it): the grid, then the

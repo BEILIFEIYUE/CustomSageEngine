@@ -470,8 +470,6 @@ function objectivesbriefing.play()
     return false
   end
   stopLastVo()
-  -- Front-end UI build: persist campaign progress & autosave slot without loading actual 3D game map,
-  -- then show the mission's EngagingContent load screen (feg_m_load) before returning to Main Menu
   if game.setCampaignState then
     game.setCampaignState({
       faction = s.faction,
@@ -480,6 +478,23 @@ function objectivesbriefing.play()
       hasContinue = true,
       markLaunched = true,
     })
+  end
+  local launch = (game.launch and game.launch()) or {}
+  local uiScript = tostring(launch.ui or "")
+  local dryRunUiTest = (uiScript == "tests/shell/campaign" or uiScript == "tests/shell/rau_campaign_challenge")
+  if not dryRunUiTest and game.startCampaignMission then
+    local ok = game.startCampaignMission(s.faction, s.mission, s.difficulty)
+    if ok then
+      s.launched = true
+      if shell.has("engagingload") then
+        return shell.go("engagingload", {
+          mapName = (s.missionData and s.missionData.mapName) or "",
+          faction = s.faction,
+          mission = s.mission,
+        })
+      end
+      return true
+    end
   end
   s.launched = true
   if shell.has("engagingload") then

@@ -1,0 +1,136 @@
+# allies_playtest9_parity: Allied Playtest-9 retail parity verification (rules 4, map_mp_2_feasel1).
+# Covers all 9 Allied gameplay/UI/audio/rendering fixes and their 8 GGC_RA3_*_OLD switches in d and o modes:
+#  1. GGC_RA3_DRONE_HOVER_MOVER_OLD (0x79CFA0 + 0x7A9D30): RepairDrone smooth RA3Mover hover & 3.0/frame Z tracking.
+#  2. GGC_RA3_WINGS_NO_END_BRAKE_OLD (0x812610 + 0x815B10): Allied winged aircraft enter circling at cruise speed (no 0 brake).
+#  3. GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD (0x7F5850 + 0x699DC0 + 0x76F3B0): Infantry on/behind AlliedAirfield route onto pad & board Century Bomber.
+#  4. GGC_RA3_FORCE_ATTACK_FRIEND_OLD (0x6FB7D0 + 0x713950 + 0x78CDE0 + 0x790D80): Force-attack damages friendly units & structures; normal attack does not.
+#  5. GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD (0xAAB2E0 + 0xA89DD0): 45-degree 40x40 square buildable grid range & additive decal cloud.
+#  6. GGC_RA3_TRACER_TARGET_LOSS_OLD (0xADF480): TracerModelDraw mid-burst target death / loss clean cutoff.
+#  7. GGC_RA3_PATHMUSIC_DECODE_OLD (0xB86A50 + 0xB85AB0 + 0xB86DD0): SetPlayerAllied + Base 1-based sample decode (0..731).
+#  8. GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD: ChronoSwap 0-selection object/ground/structure cursor chain, AttackMove mode/button/hotkey, bottom-left messageSurface.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 100000
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+
+# --- UI / ChronoSwap / AttackMove / Square Build Range / PathMusic / messageSurface (driven by Lua) ---
+0: spawn cy1 me AlliedConstructionYard at 1520 1980 facing 315
+0: spawn cs1 me AlliedAntiVehicleVehicleTech1 at 1660 1980 facing 0
+0: spawn cs2 me AlliedAntiVehicleVehicleTech1 at 1660 2030 facing 0
+0: spawn am1 me AlliedAntiVehicleVehicleTech1 at 1720 1920 facing 0
+
+# --- Bug #1a: RepairDrone smooth hover & tracking ---
+0: spawn dwf me AlliedWarFactory at 1220 2180 facing 270
+0: spawn dt1 me AlliedAntiVehicleVehicleTech1 at 1220 2330 facing 0
+
+# --- Bug #1b: Vindicator cruise-speed transition into circle (no zero-speed pause) ---
+0: spawn vi1 me AlliedAntiGroundAircraft at 1100 1600 facing 0
+
+# --- Bug #3: 5 Peacekeepers boarding parked Century Bomber across AlliedAirfield (including bk1 starting inside airfield pad cells & SE edge blocked) ---
+0: spawn af1 me AlliedAirfield at 5512.52 1742.39 facing 225
+0: spawn ap1 me AlliedPowerPlant at 5595 1660 facing 225
+0: spawn ap2 me AlliedPowerPlant at 5525 1615 facing 225
+0: spawn ap3 me AlliedPowerPlant at 5635 1730 facing 225
+0: spawn bk1 me AlliedAntiInfantryInfantry at 5485 1775 facing 0
+0: spawn bk2 me AlliedAntiInfantryInfantry at 5435 1845 facing 0
+0: spawn bk3 me AlliedAntiInfantryInfantry at 5420 1860 facing 0
+0: spawn bk4 me AlliedAntiInfantryInfantry at 5435 1875 facing 0
+0: spawn bk5 me AlliedAntiInfantryInfantry at 5450 1845 facing 0
+
+# --- Bug #4: Force-attack friendly unit & structure vs normal-attack negative control ---
+0: spawn fa_tank me AlliedAntiVehicleVehicleTech1 at 2050 2200 facing 0
+0: spawn fa_ally_tank me AlliedAntiVehicleVehicleTech1 at 2140 2200 facing 180
+0: spawn fa_pk me AlliedAntiInfantryInfantry at 2050 2280 facing 0
+0: spawn fa_ally_pk me AlliedAntiInfantryInfantry at 2085 2280 facing 180
+0: spawn fa_prod me AlliedAntiVehicleVehicleTech1 at 2050 2350 facing 0
+0: spawn fwf1 me AlliedPowerPlant at 2160 2350 facing 0
+0: spawn na_tank me AlliedAntiVehicleVehicleTech1 at 2050 2440 facing 0
+0: spawn na_ally me AlliedAntiVehicleVehicleTech1 at 2140 2440 facing 180
+
+# --- Bug #5 (+ Bug #4 AA force-attack): Apollo Fighter TracerModelDraw burst kills airborne target mid-stream ---
+0: spawn ap_tr me AlliedFighterAircraft at 1350 1550 facing 180
+0: spawn vi_tr me AlliedFighterAircraft at 1250 1550 facing 0
+
+0: everyone stance HOLD_FIRE
+0: lua tests.game.allies_playtest9
+
+1: rankpoints 3240
+1: dt1 health 35
+1: af1 upgrade RA3_Upgrade_AlliedTech2 from ap1
+1: af1 upgrade RA3_Upgrade_AlliedTech3 from ap1
+2: protocol PlayerTech_Allied_HighTechnology
+2: af1 produce AlliedBomberAircraft
+3: protocol PlayerTech_Allied_ChronoSwap
+
+# Bug #6: Allied dynamic music startup
+10: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic faction_event SetPlayerAllied
+10: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state BaseBuilding
+
+# Bug #4: Force-attack friendlies vs normal attack negative control
+60: fa_tank forceattack fa_ally_tank
+62: fa_pk forceattack fa_ally_pk
+64: fa_prod forceattack fwf1
+66: na_tank attack na_ally
+70: select none
+
+# Bug #5: Apollo tracer burst force-attacks airborne low-HP friendly Apollo and kills it mid-stream
+88: vi_tr health 10
+90: expect vi1 height > 165
+90: expect ap_tr height > 165
+90: expect vi_tr height > 165
+92: ap_tr forceattack vi_tr
+95: select none
+
+# Bug #1b: Vindicator move 360 units north -> arrives around t=134 and enters circle without braking to 0
+100: vi1 move at 1100 1960
+100: dt1 move at 1220 2365
+105: select none
+130: measure vi1
+142: measure vi1 report
+142: ifr4new GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 speed > 120
+142: ifr4old GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 speed < 90
+
+165: ifr4new GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect vi_tr dead
+165: expect ap_tr alive
+
+# Verify Bug #4 results at t=200
+200: ifr4new GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect fa_ally_tank health < 400
+200: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD ifr4old GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect fa_ally_tank health = 480
+200: expect fa_ally_pk dead
+200: ifr4new GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect fwf1 health < 900
+200: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD ifr4old GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect fwf1 health = 1000
+200: expect na_ally health = 480
+201: fa_tank stop
+201: fa_pk stop
+201: fa_prod stop
+205: select none
+
+# Verify Bug #1a RepairDrone attachment, smooth hover, and full repair
+220: group dr AlliedWarFactoryRepairDrone
+220: expect dt1 health > 180
+# Select am1 on client UI so Lua tests AttackMove hotkey, button highlight, ForceAttackMove, and execution
+230: select am1
+450: expect dt1 health = 480
+
+# Verify Bug #3 boarding parked Century Bomber across AlliedAirfield (bordered on SE by base power plants)
+400: find cb1 AlliedBomberAircraft near af1 0 0
+400: expect cb1 status PARKED_AT_AIRFIELD
+400: expect cb1 passengers = 0
+420: bk1 enter cb1
+420: bk2 enter cb1
+420: bk3 enter cb1
+420: bk4 enter cb1
+420: bk5 enter cb1
+505: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers = 5
+505: ifr4old GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers < 5
+560: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers = 5
+560: expect cb1 status PARKED_AT_AIRFIELD
+
+# Verify Bug #8 AttackMove moved am1 east
+580: expect am1 distance at 1980 1920 < 80
+
+600: quit

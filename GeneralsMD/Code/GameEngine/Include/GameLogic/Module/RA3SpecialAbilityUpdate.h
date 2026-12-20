@@ -112,6 +112,7 @@ public:
 	std::vector<AsciiString> m_replaceWith;	///< (R6.4) ReplaceSelfSpecialAbility: what it becomes (the first)
 	const ObjectCreationList *m_projectileReplaceOCL = nullptr; ///< Uprising ProjectileReplaceSelfSpecialAbility OtherObjectCreationList
 	UnsignedInt m_replaceUnpackTime = 0;		///< frames; 0: the new one's own
+	Int m_ra3ReplaceUnpackFrames = -1;		///< (Route 1 R1-1, 0x7D8FA0/0x7DB8D0) truncated (int)(seconds * 15.0f); -1: use m_replaceUnpackTime
 	UnsignedInt m_replaceOptions = 0;		///< REPLACE_* bits
 	std::vector<AsciiString> m_assemble;	///< (R6.4 (3)) AssembleStructureSpecialAbilityUpdate: the building it puts up there
 	UnsignedInt m_assemblyTime = 0;		///< frames it is under construction
@@ -247,6 +248,10 @@ public:
 	static Bool s_reexecDelay;	///< (S-A1b) see setReexecDelay (within one call: not saved)
 	/// (the BUSY package, B4) rules 4 unless GGC_RA3_ABILITY_OPTPARSE_OLD=1: its Options from AbilityOptions
 	static Bool optParseOn();
+	/// OpenCNC (rules 4, Allied Playtest-17 #8: ra3_1.12.game.i64 0x007385D0 -> 0x00558D20, E1 + E2)
+	/// WeaponFireSpecialAbilityUpdate::isValidTargetLocation min/max range gate for ground targeting (GGC_RA3_SP_MIN_RANGE_CURSOR_OLD unset).
+	static Bool spMinRangeCursorOn();
+	static Bool isValidTargetLocation( const Object *caster, const SpecialPowerTemplate *sp, const Coord3D &targetPos );
 	/// OpenCNC (rules 4, SM-17; IDA R34-14, E1 + E2) the Options' approach and range bits (FAIL_WITH_INVALID_APPROACH 30,
 	/// USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK 20, LOSE_STEALTH_ON_TRIGGER 9) and the walk into range of the ability machine
 	/// 8107C0 (its 1 / 110: no 10 s give-up): rules 4 with OPTPARSE unless GGC_RA3_ABILITY_RANGEBITS_OLD=1 (RA3EjectPassengersUpdate

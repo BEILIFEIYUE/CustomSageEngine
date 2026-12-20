@@ -64,6 +64,8 @@
 #include "GameClient/Eva.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/LookAtXlat.h"
+#include "Common/LogicSwitch.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Music.h"
@@ -302,6 +304,7 @@ struct MapScriptState
 	std::map<Int, std::string> aiPrioritySchemes;
 	std::set<Int> coopAllowedPlayers;
 	std::set<Int> skirmishAIActivePlayers;
+	std::map<Int, std::string> testPlayerPersonalities;
 	Int subroutineDepth = 0;
 
 	std::set<std::string> loggedUnknownConditions;
@@ -394,6 +397,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.aiPrioritySchemes.clear();
 	st.coopAllowedPlayers.clear();
 	st.skirmishAIActivePlayers.clear();
+	st.testPlayerPersonalities.clear();
 	st.subroutineDepth = 0;
 	st.loggedUnknownConditions.clear();
 	st.loggedUnknownActions.clear();
@@ -494,9 +498,13 @@ Player *resolvePlayer(const AsciiString &rawName)
 		return st.currentSidePlayer ? st.currentSidePlayer : ThePlayerList->getLocalPlayer();
 	if (rawName.compareNoCase("<Local Player>") == 0 || rawName.compareNoCase("<1st Human Player>") == 0)
 		return ThePlayerList->getLocalPlayer();
-	if (rawName.compareNoCase("<This Player's Enemy>") == 0)
+	if (rawName.compareNoCase("<This Player's Enemy>") == 0
+	    || (RA3CampaignData5::campaignMissionR3On()
+	        && (rawName.compareNoCase("<This Player's Enemies>") == 0 || rawName.compareNoCase("<1st Human Player's Enemies>") == 0)))
 	{
-		Player *me = st.currentSidePlayer ? st.currentSidePlayer : ThePlayerList->getLocalPlayer();
+		Player *me = (rawName.compareNoCase("<1st Human Player's Enemies>") == 0)
+			? ThePlayerList->getLocalPlayer()
+			: (st.currentSidePlayer ? st.currentSidePlayer : ThePlayerList->getLocalPlayer());
 		if (me)
 		{
 			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
@@ -578,6 +586,59 @@ void resolveTargetPlayers(const AsciiString &rawName, std::vector<Player *> &out
 				if (p->getPlayerType() == PLAYER_COMPUTER)
 					out.push_back(p);
 		return;
+	}
+	if (RA3CampaignData5::campaignMissionR3On())
+	{
+		auto firstHumanPlayer = [&]() -> Player *
+		{
+			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				if (Player *p = ThePlayerList->getNthPlayer(i))
+					if (p->getPlayerType() == PLAYER_HUMAN)
+						return p;
+			return ThePlayerList->getLocalPlayer();
+		};
+		if (rawName.compareNoCase("<1st Human Player's Allies incl Self>") == 0
+		    || rawName.compareNoCase("<1st Human Player's Allies>") == 0)
+		{
+			const bool inclSelf = (rawName.compareNoCase("<1st Human Player's Allies incl Self>") == 0);
+			if (Player *hp = firstHumanPlayer())
+			{
+				for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				{
+					Player *other = ThePlayerList->getNthPlayer(i);
+					if (!other)
+						continue;
+					if (other == hp)
+					{
+						if (inclSelf)
+							out.push_back(other);
+					}
+					else if (other->getDefaultTeam() && hp->getRelationship(other->getDefaultTeam()) == ALLIES)
+					{
+						out.push_back(other);
+					}
+				}
+			}
+			return;
+		}
+		if (rawName.compareNoCase("<This Player's Enemies>") == 0
+		    || rawName.compareNoCase("<1st Human Player's Enemies>") == 0)
+		{
+			const MapScriptState &st = state();
+			Player *refP = (rawName.compareNoCase("<1st Human Player's Enemies>") == 0)
+				? firstHumanPlayer()
+				: (st.currentSidePlayer ? st.currentSidePlayer : ThePlayerList->getLocalPlayer());
+			if (refP)
+			{
+				for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				{
+					Player *other = ThePlayerList->getNthPlayer(i);
+					if (other && other != refP && other->getDefaultTeam() && refP->getRelationship(other->getDefaultTeam()) == ENEMIES)
+						out.push_back(other);
+				}
+			}
+			return;
+		}
 	}
 	if (Player *p = resolvePlayer(rawName))
 		out.push_back(p);
@@ -1708,7 +1769,8 @@ Bool evaluateRawRA3Condition(Condition *c)
 
 		if (sym == "PLAYER_IS_HUMAN_OR_AI_PERSONALITY")
 		{
-			// IDA 0x58A450: "Human" checks human controller; otherwise matches AI personality name.
+			// IDA 0x58A450: "Human" checks human controller; otherwise matches that specific player's AI personality
+			// (AIPlayer + 2224 AIPersonalityDefinition instance name).
 			Player *p = resolvePlayer(paramStr(c, 0));
 			const AsciiString &want = paramStr(c, 1);
 			if (!p || want.isEmpty())
@@ -1717,6 +1779,78 @@ Bool evaluateRawRA3Condition(Condition *c)
 				return (p->getPlayerType() == PLAYER_HUMAN) ? TRUE : FALSE;
 			if (p->getPlayerType() != PLAYER_COMPUTER)
 				return FALSE;
+			if (RA3CampaignData5::campaignMissionR3On())
+			{
+				auto stripPersPrefix = [](const char *s) -> const char *
+				{
+					if (!s)
+						return "";
+					const char *lastColon = strrchr(s, ':');
+					const char *lastSlash = strrchr(s, '/');
+					const char *tail = s;
+					if (lastColon && lastColon + 1 > tail)
+						tail = lastColon + 1;
+					if (lastSlash && lastSlash + 1 > tail)
+						tail = lastSlash + 1;
+					return tail;
+				};
+				auto persMatch = [&](const char *have, const char *wanted) -> bool
+				{
+					if (!have || !*have || !wanted || !*wanted)
+						return false;
+					if (_stricmp(have, wanted) == 0)
+						return true;
+					return _stricmp(stripPersPrefix(have), stripPersPrefix(wanted)) == 0;
+				};
+
+				auto ovIt = st.testPlayerPersonalities.find(p->getPlayerIndex());
+				if (ovIt != st.testPlayerPersonalities.end() && !ovIt->second.empty())
+					return persMatch(ovIt->second.c_str(), want.str()) ? TRUE : FALSE;
+
+				const AsciiString pName = TheNameKeyGenerator
+					? TheNameKeyGenerator->keyToName(p->getPlayerNameKey())
+					: AsciiString::TheEmptyString;
+
+				if (TheSidesList && pName.isNotEmpty())
+				{
+					const NameKeyType aiPersKey = NAMEKEY("aiPersonality");
+					for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
+					{
+						SidesInfo *si = TheSidesList->getSideInfo(i);
+						if (!si || !si->getDict())
+							continue;
+						const AsciiString sidePName = si->getDict()->getAsciiString(TheKey_playerName);
+						if (sidePName.compareNoCase(pName.str()) == 0)
+						{
+							Bool exists = FALSE;
+							const AsciiString dictPers = si->getDict()->getAsciiString(aiPersKey, &exists);
+							if (exists && dictPers.isNotEmpty() && persMatch(dictPers.str(), want.str()))
+								return TRUE;
+							break;
+						}
+					}
+				}
+
+				if (RA3CampaignData5::isMissionActive()
+				    && !RA3CampaignData5::activeMission().commanderPersonality.empty()
+				    && (pName.compareNoCase("Player_2") == 0 || pName.compareNoCase("Player2") == 0))
+				{
+					if (persMatch(RA3CampaignData5::activeMission().commanderPersonality.c_str(), want.str()))
+						return TRUE;
+				}
+
+				if (_strnicmp(pName.str(), "player", 6) == 0 && std::isdigit(static_cast<unsigned char>(pName.str()[6])))
+				{
+					const int slot = atoi(pName.str() + 6);
+					if (slot >= 0 && slot < 8)
+					{
+						const char *pers = RA3Game::skirmishAIPersonality(slot);
+						if (persMatch(pers, want.str()))
+							return TRUE;
+					}
+				}
+				return FALSE;
+			}
 			for (int slot = 0; slot < 8; ++slot)
 			{
 				const char *pers = RA3Game::skirmishAIPersonality(slot);
@@ -2623,6 +2757,25 @@ void updateSequentialRuns()
 	}
 }
 
+Bool scriptMatchesDifficulty(const Script *s)
+{
+	// IDA 0x5959F0 + 0x56F720 + 0x599960: Script stores m_easy(+39), m_normal(+40), m_hard(+41)
+	// checked against ScriptEngine::getGlobalDifficulty() during script & subroutine evaluation.
+	if (!s || !RA3CampaignData5::campaignMissionR3On())
+		return TRUE;
+	const GameDifficulty diff = TheScriptEngine ? TheScriptEngine->getGlobalDifficulty() : DIFFICULTY_NORMAL;
+	switch (diff)
+	{
+		case DIFFICULTY_EASY:
+			return s->isEasy();
+		case DIFFICULTY_HARD:
+			return s->isHard();
+		case DIFFICULTY_NORMAL:
+		default:
+			return s->isNormal();
+	}
+}
+
 void evaluateAndRunScriptList(Script *head)
 {
 	if (!TheGameLogic)
@@ -2632,7 +2785,7 @@ void evaluateAndRunScriptList(Script *head)
 
 	for (Script *s = head; s; s = s->getNext())
 	{
-		if (!s->isActive() || s->isSubroutine())
+		if (!s->isActive() || s->isSubroutine() || !scriptMatchesDifficulty(s))
 			continue;
 
 		if (s->getDelayEvalSeconds() > 0)
@@ -3646,6 +3799,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "VICTORY_SCREEN")
 	{
 		st.scriptResult = "victory";
+		if (RA3CampaignData5::campaignMissionR3On())
+			RA3CampaignData5::notifyMissionVictory();
 		if (RA3Tutorial::isActive() && RA3Tutorial::state().lesson >= 1)
 			RA3Tutorial::setLessonCompleted(RA3Tutorial::state().lesson, true, false);
 		if (st.pendingExitFrame == 0)
@@ -3656,6 +3811,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "QUICKVICTORY")
 	{
 		st.scriptResult = "victory";
+		if (RA3CampaignData5::campaignMissionR3On())
+			RA3CampaignData5::notifyMissionVictory();
 		if (RA3Tutorial::isActive() && RA3Tutorial::state().lesson >= 1)
 			RA3Tutorial::setLessonCompleted(RA3Tutorial::state().lesson, true, false);
 		st.pendingExitFrame = now + 1;
@@ -4003,6 +4160,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "LOCK_CAMERA_SCROLL")
 	{
 		st.cameraScrollLocked = actBool(a, 0);
+		if (st.cameraScrollLocked && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		{
+			const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			if (!(uiOld != nullptr && uiOld[0] == '1'))
+				TheLookAtTranslator->stopScrolling();
+		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -5636,18 +5799,90 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			{
 				Player *subOwner = nullptr;
 				Script *sub = findScriptByNameAllSides(actStr(a, 0), &subOwner);
-				if (sub && sub->isActive())
+				if (sub && sub->isActive() && scriptMatchesDifficulty(sub))
 				{
 					Player *savedSide = st.currentSidePlayer;
 					if (subOwner)
 						st.currentSidePlayer = subOwner;
 					++st.subroutineDepth;
 					if (sub->getOrCondition() == nullptr || evaluateScriptOrConditions(sub))
+					{
+						if (RA3CampaignData5::campaignMissionR3On() && sub->isOneShot())
+							sub->setActive(false);
 						executeActionChainImmediate(sub->getAction());
+					}
 					else if (sub->getFalseAction() != nullptr)
+					{
+						if (RA3CampaignData5::campaignMissionR3On() && sub->isOneShot())
+							sub->setActive(false);
 						executeActionChainImmediate(sub->getFalseAction());
+					}
 					--st.subroutineDepth;
 					st.currentSidePlayer = savedSide;
+				}
+				else if (!sub && RA3CampaignData5::campaignMissionR3On() && TheSidesList)
+				{
+					const std::string targetKey = normalizeScriptKey(actStr(a, 0));
+					auto findGroupInTree = [&](ScriptGroup *head, auto &&selfRef) -> ScriptGroup *
+					{
+						for (ScriptGroup *g = head; g; g = g->getNext())
+						{
+							if (normalizeScriptKey(g->getName()) == targetKey)
+								return g;
+							if (g->getFirstChildGroup())
+								if (ScriptGroup *found = selfRef(g->getFirstChildGroup(), selfRef))
+									return found;
+						}
+						return nullptr;
+					};
+					ScriptGroup *grp = nullptr;
+					Player *grpOwner = nullptr;
+					for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
+					{
+						SidesInfo *si = TheSidesList->getSideInfo(i);
+						ScriptList *sl = si ? si->getScriptList() : nullptr;
+						if (!sl)
+							continue;
+						if (ScriptGroup *hit = findGroupInTree(sl->getScriptGroup(), findGroupInTree))
+						{
+							Player *sideP = resolvePlayer(si->getDict()->getAsciiString(TheKey_playerName));
+							if (!sideP && ThePlayerList && i < ThePlayerList->getPlayerCount())
+								sideP = ThePlayerList->getNthPlayer(i);
+							if (sideP == st.currentSidePlayer || !grp)
+							{
+								grp = hit;
+								grpOwner = sideP;
+								if (sideP == st.currentSidePlayer)
+									break;
+							}
+						}
+					}
+					if (grp && grp->isActive() && grp->isSubroutine())
+					{
+						Player *savedSide = st.currentSidePlayer;
+						if (grpOwner)
+							st.currentSidePlayer = grpOwner;
+						++st.subroutineDepth;
+						for (Script *gs = grp->getScript(); gs; gs = gs->getNext())
+						{
+							if (!gs->isActive() || !scriptMatchesDifficulty(gs))
+								continue;
+							if (gs->getOrCondition() == nullptr || evaluateScriptOrConditions(gs))
+							{
+								if (gs->isOneShot())
+									gs->setActive(false);
+								executeActionChainImmediate(gs->getAction());
+							}
+							else if (gs->getFalseAction() != nullptr)
+							{
+								if (gs->isOneShot())
+									gs->setActive(false);
+								executeActionChainImmediate(gs->getFalseAction());
+							}
+						}
+						--st.subroutineDepth;
+						st.currentSidePlayer = savedSide;
+					}
 				}
 			}
 			return ActiveSeqRun::WAIT_NONE;
@@ -8773,6 +9008,30 @@ Bool evaluateConditionForTest(Condition *c)
 void executeActionForTest(ScriptAction *a)
 {
 	executeSingleRA3Action(a, nullptr);
+}
+
+void setSidePersonalityForTest(const char *playerName, const char *personality)
+{
+	Player *p = resolvePlayer(AsciiString(playerName ? playerName : ""));
+	if (!p)
+		return;
+	MapScriptState &st = state();
+	if (!personality || !*personality || _stricmp(personality, "clear") == 0)
+		st.testPlayerPersonalities.erase(p->getPlayerIndex());
+	else
+		st.testPlayerPersonalities[p->getPlayerIndex()] = personality;
+}
+
+Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard)
+{
+	Script *s = newInstance(Script);
+	s->setActive(true);
+	s->setEasy(easy != FALSE);
+	s->setNormal(normal != FALSE);
+	s->setHard(hard != FALSE);
+	const Bool matches = scriptMatchesDifficulty(s);
+	deleteInstance(s);
+	return matches;
 }
 
 void notifyObjectReplaced(Object *oldObj, Object *newObj)

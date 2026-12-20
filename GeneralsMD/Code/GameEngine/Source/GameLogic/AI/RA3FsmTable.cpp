@@ -153,6 +153,7 @@
 #include "GameLogic/SageFsm.h"
 
 #include "Common/RA3Game.h"
+#include "Common/SageAssetManager.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -170,6 +171,7 @@
 #include "GameLogic/RA3WeaponSounds.h"	// (F3: the attack's end, as AIAttackState's)
 #include "GameLogic/Weapon.h"	// (F3: the firing stand-in, the ranges)
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/TurretAI.h"
 #include "GameLogic/PartitionManager.h"	// (F3: 7F4650's angle to the target)
 #include "Common/ModelState.h"	// (F3: 9's ATTACKING)
 #include "Common/AudioEventRTS.h"
@@ -912,6 +914,38 @@ Bool attackAntiMaskOld()
 /// Ours: the weapon's masks (R11.2 (3) / (4): RequiredAntiMask = getAntiMask, ForbiddenAntiMask = getForbiddenAntiMask,
 /// 711780 = the weapon set's getVictimAntiMask) through WeaponSet::antiMaskTakes, as the weapon set's choice (79B8D0)
 /// has them. Mask_gate7 (+301) not ours. GGC_RA3_ATTACK_ANTIMASK_OLD=1: always
+Bool weaponPointAntiTakes( const Weapon *weapon, const Coord3D *at )
+{
+	if ( weapon == nullptr || at == nullptr || attackAntiMaskOld() )
+		return true;
+	const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() ||
+	     (waterAntiOld != nullptr && waterAntiOld[0] == '1') )
+		return true;
+	if ( (weapon->getAntiMask() & WEAPON_ANTI_RA3_SURFACE) == 0 )
+		return true;
+	const Bool onWater = TheTerrainLogic && TheTerrainLogic->isUnderwater( at->x, at->y );
+	const WeaponAntiMaskType ptMask = onWater ? WEAPON_ANTI_WATER : (WeaponAntiMaskType)(WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND);
+	return (weapon->getAntiMask() & ptMask) != 0 && (weapon->getForbiddenAntiMask() & ptMask) == 0;
+}
+
+Bool anySlotTakesPoint( const Object *obj, const Coord3D *at )
+{
+	if ( obj == nullptr || at == nullptr )
+		return true;
+	Bool hasAnyWeapon = FALSE;
+	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	{
+		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		if ( w == nullptr )
+			continue;
+		hasAnyWeapon = TRUE;
+		if ( weaponPointAntiTakes( w, at ) )
+			return true;
+	}
+	return !hasAnyWeapon;
+}
+
 Bool weaponAntiTakes( const Weapon *weapon, const Object *target )
 {
 	if ( weapon == nullptr || target == nullptr || attackAntiMaskOld() )
@@ -1398,7 +1432,7 @@ static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 {
 	if ( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD")[0] == '1' )
 		return FALSE;
-	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, ai->getCurLocomotor() ) )
+	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, ai->getCurLocomotor() ) || RA3Mover::droneHoverMoverOn( obj, ai->getCurLocomotor() ) )
 		return FALSE;
 	goal->x = 20.0f * floorf( goal->x / 20.0f + 0.5f ) + 1.0f;
 	goal->y = 20.0f * floorf( goal->y / 20.0f + 0.5f ) + 1.0f;
@@ -1445,28 +1479,65 @@ static Bool ra3EnterAirfieldOn()
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_OLD");
 	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
+static Bool ra3EnterAirfieldRouteOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD");
+	return ra3EnterAirfieldOn() && !( v != nullptr && v[0] == '1' );
+}
 static Object *ra3ParkedAirfieldOf( const Object *goal )
 {
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 	if ( goal == nullptr || !ra3EnterAirfieldOn() || !goal->isKindOf( KINDOF_AIRCRAFT ) || parked < 0 || !RA3WeaponStatuses::isOn( goal, parked ) )
 		return nullptr;
+	if ( ra3EnterAirfieldRouteOn() )
+	{
+		AIUpdateInterface *goalAI = const_cast<Object *>( goal )->getAI();
+		StateMachine *sm = goalAI != nullptr ? goalAI->ra3RootMachine() : nullptr;
+		Object *af = sm != nullptr ? sm->getGoalObject() : nullptr;
+		if ( af != nullptr && ( af->isKindOf( KINDOF_FS_AIRFIELD ) ||
+			( TheSageAssetManager != nullptr && TheSageAssetManager->gameObjectKindOf( af->getTemplate()->getName().str(), "AIRFIELD" ) ) ) )
+			return af;
+	}
 	return TheGameLogic->findObjectByID( goal->getProducerID() );
 }
-/// (E266 12-16, ENTER_AIRFIELD) 7F5850: what 15 has its path ignore for this goal
+/// OpenCNC (rules 4, Route 1 R1-4 12-19: ENTER_DISABLED_HARVESTER; E266-D2, 7F5850 lines 499-516 + 6D9B20 + 8022B0, E2)
+/// 7F5850's second branch: goal is a disabled HARVESTER (*(goal+620) != 0) whose AI machine goal object is a REFINERY (131) or
+/// ORE_NODE (159) -> 15 ignores that refinery / ore node and keeps the harvester's point unadjusted (+124 = 0). =1: HEAD
+static Bool ra3EnterDisabledHarvesterOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENTER_DISABLED_HARVESTER_OLD");
+	return ra3EnterAirfieldOn() && !( v != nullptr && v[0] == '1' );
+}
+static Object *ra3DisabledHarvesterDockOf( const Object *goal )
+{
+	if ( goal == nullptr || !ra3EnterDisabledHarvesterOn() || !goal->isKindOf( KINDOF_HARVESTER ) || !goal->isDisabled() )
+		return nullptr;
+	AIUpdateInterface *goalAI = const_cast<Object *>( goal )->getAI();
+	StateMachine *sm = goalAI != nullptr ? goalAI->ra3RootMachine() : nullptr;
+	Object *dock = sm != nullptr ? sm->getGoalObject() : nullptr;
+	if ( dock == nullptr )
+		return nullptr;
+	const Bool isOreNode = dock->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_ORE_NODE );
+	const Bool isRefinery = dock->isKindOf( KINDOF_FS_SUPPLY_DROPZONE ) ||
+		( TheSageAssetManager != nullptr && TheSageAssetManager->gameObjectKindOf( dock->getTemplate()->getName().str(), "REFINERY" ) );
+	return ( isRefinery || isOreNode ) ? dock : nullptr;
+}
+/// (E266 12-16, ENTER_AIRFIELD; Route 1 R1-4 ENTER_DISABLED_HARVESTER) 7F5850: what 15 has its path ignore for this goal
 static Object *ra3EnterIgnored( Object *goal )
 {
-	Object *airfield = ra3ParkedAirfieldOf( goal );
-	return airfield != nullptr ? airfield : goal;
+	if ( Object *airfield = ra3ParkedAirfieldOf( goal ) )
+		return airfield;
+	if ( Object *dock = ra3DisabledHarvesterDockOf( goal ) )
+		return dock;
+	return goal;
 }
-/// (E266 12-16, ENTER_AIRFIELD) 85's "the goal object is the ignored one: the point as it is", for 15's move to an aircraft parked
-/// at its airfield (the ignored object the airfield, not the goal): the end is the aircraft's centre as it is (786940's point not
-/// snapped, the straight test through the airfield passes 786B46, E3), as the HEAD's rule gave it while the aircraft was the ignored
-/// one. 54's first step (the ignored object the aircraft, 7F6F4A) is the HEAD's: its route search stops at the nearest reachable
-/// cell outside the airfield's block (calibration e266pk0c). Every other goal: nothing
+/// (E266 12-16, ENTER_AIRFIELD; Route 1 R1-4 ENTER_DISABLED_HARVESTER) 85's "the goal object is the ignored one: the point as it is"
 static void ra3EnterAirfieldAdjust( const AIUpdateInterface *ai, const Object *goalObj, Bool &adjust )
 {
-	const Object *airfield = ra3ParkedAirfieldOf( goalObj );
-	if ( airfield != nullptr && ai->getIgnoredObstacleID() == airfield->getID() )
+	const Object *ignored = ra3ParkedAirfieldOf( goalObj );
+	if ( ignored == nullptr )
+		ignored = ra3DisabledHarvesterDockOf( goalObj );
+	if ( ignored != nullptr && ai->getIgnoredObstacleID() == ignored->getID() )
 		adjust = FALSE;
 }
 
@@ -1752,6 +1823,8 @@ private:
 				return obj->getAI()->getRA3Mover()->getLoco().speed;
 			return 0.0f;
 		}
+		if ( obj->getAI() != nullptr && RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) && obj->getAI()->getRA3Mover() != nullptr )
+			return obj->getAI()->getRA3Mover()->getLoco().speed;
 		if ( nativeAircraftMove( obj ) )
 			return obj->getPhysics()->getVelocityMagnitude();
 		return obj->getPhysics()->getForwardSpeed2D();
@@ -1763,6 +1836,8 @@ private:
 		const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVE86_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE86_EXIT_OLD")[0] == '1';
 		if ( old || obj->getAI() == nullptr )
 			return false;
+		if ( RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) )
+			return true;
 		const SageMachine *m = dynamic_cast<const SageMachine *>( const_cast<Object *>( obj )->getAI()->ra3RootMachine() );
 		return m != nullptr && aircraftNative( m->getMode() );
 	}
@@ -2108,6 +2183,10 @@ Bool targetRunsAway( const Object *obj, const Object *target )
 	}
 	if ( fx * dx + fy * dy < 0.25f )
 		return false;
+	const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD" );
+	if ( TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(stopOld != nullptr && stopOld[0] == '1') &&
+		!ai->isMoving() )
+		return false;
 	const BodyModuleInterface *body = target->getBodyModule();
 	const Real top = loco->getMaxSpeedForCondition( body ? body->getDamageState() : BODY_PRISTINE );
 	return mover->getLoco().speed > top * 0.25f;
@@ -2298,7 +2377,8 @@ Bool attackPositionOutOfRange( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const Weapon *weapon = obj->getCurrentWeapon();
-	return !( weapon != nullptr && pointInRange( weapon, obj, obj->getPosition(), state->getMachineGoalPosition() ) );
+	const Coord3D *goalPos = state->getMachineGoalPosition();
+	return !( weapon != nullptr && weaponPointAntiTakes( weapon, goalPos ) && pointInRange( weapon, obj, obj->getPosition(), goalPos ) );
 }
 
 /// 7F22B0 (8233C0's 92 -> 9999; IDA round 22 A 22.1.1 / change 9, f3e22.c E1 for its structure, E0 for what the
@@ -2311,6 +2391,13 @@ Bool attackPositionOutOfRange( State *state, Int arg )
 /// the owner not able to attack at all (Object::isAbleToAttack, F3-1)
 Bool attackPositionNotAllowed( State *state, Int arg )
 {
+	const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	     !(waterAntiOld != nullptr && waterAntiOld[0] == '1') )
+	{
+		if ( !anySlotTakesPoint( state->getMachineOwner(), state->getMachineGoalPosition() ) )
+			return true;
+	}
 	if ( !attackRegionOld() )
 		return false;
 	return !state->getMachineOwner()->isAbleToAttack();
@@ -2533,6 +2620,18 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// or lying (MC 228 / 229): no fire request, the exit of NO_ATTACK's (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
 	if ( obj->ra3KnockHoldsFire() )
 		return;
+	// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
+	{
+		WeaponSlotType curSlot = PRIMARY_WEAPON;
+		(void)obj->getCurrentWeapon( &curSlot );
+		if ( obj->getAI() != nullptr )
+		{
+			if ( !obj->getAI()->ra3WeaponSlotAllowsFireInAbility( curSlot ) )
+				return;
+		}
+		else if ( TurretAI::ra3AbilityActiveOn() && RA3WeaponStatuses::isOn( obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" ) )
+			return;
+	}
 	// OpenCNC (rules 4, E275 12-18, FIRE_STATUS: WPN-6, 759DF0 -> 6FEB30, E1 + E2) weapon firing status gate on shooter
 	if ( !weapon->getTemplate()->ra3FiringStatusAllows( obj ) )
 		return;
@@ -2562,7 +2661,7 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// request new this frame: its Ready sees it the next frame. GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
 	if ( weapon->ra3InterleaveFresh( obj ) )
 		return;
-	if ( victim && weapon->ra3WantsPreFire( victim ) )
+	if ( victim && weapon->ra3WantsPreFire( victim, obj ) )
 	{
 		// (round 24 D 24.7 (a)) the request a frame before its PreFire (Weapon::ra3PreFireRequestMatured)
 		if ( !weapon->ra3PreFireRequestMatured( obj, victim ) )
@@ -2576,7 +2675,7 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// synced, its PreFire, the shot 9857 (+38 after its request), E3; R50TA-18 the Athena / the Stingray at a point, E3) at a point too: its
 	// request a frame before, then its PreAttackDelay (Weapon::ra3WantsPreFireAt / ra3PreFireRequestMaturedAt / preFireWeaponAt; PER_TARGET:
 	// another point = another target, R50D-59). GGC_RA3_POINT_PREFIRE_OLD=1: none at a point, as before
-	if ( victim == nullptr && pos != nullptr && Weapon::ra3PointPreFireOn() && weapon->ra3WantsPreFireAt( pos ) )
+	if ( victim == nullptr && pos != nullptr && Weapon::ra3PointPreFireOn() && weapon->ra3WantsPreFireAt( pos, obj ) )
 	{
 		if ( !weapon->ra3PreFireRequestMaturedAt( obj, pos ) )
 			return;
@@ -2971,6 +3070,8 @@ Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
 	// (f3d, IDA round 23 B 23.3.3) 804620 -> 7421B0 -> 725950's object branch from the cell's place
 	if ( s.target )
 		return objectInRange( s.weapon, s.obj, &from, s.target );
+	if ( !weaponPointAntiTakes( s.weapon, &s.at ) )
+		return false;
 	return pointInRange( s.weapon, s.obj, &from, &s.at );
 }
 
@@ -4024,9 +4125,38 @@ public:
 		if ( AIUpdateInterface *ra3Ai = obj->getAI() )
 			ra3Ai->ra3AimExitSet( m_ra3KeptSet );
 		m_ra3KeptSet = (Int)LOCOMOTORSET_INVALID;
-		if ( Weapon *weapon = obj->getCurrentWeapon() )
+		if ( Weapon::ra3PreFirePerTargetSetOn() )
+			obj->ra3LeftAimAll();
+		else if ( Weapon *weapon = obj->getCurrentWeapon() )
 			weapon->ra3LeftAim();
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ) );
+		// OpenCNC (Allied Playtest-17 #3, GGC_RA3_DEFENSE_STOP_CLEAR_OLD: 0x00717480 / 0x007F6090, E1 + E2)
+		// root aim states (mode 5 OffensiveStructureAIStateMachine 10 / 11 / 9) must clear FORCE_ATTACKING and turret/slot-turret targets on exit.
+		if ( dynamic_cast<SageChildMachine *>( getMachine() ) == nullptr &&
+		     TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() )
+		{
+			const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_DEFENSE_STOP_CLEAR_OLD" );
+			if ( !( stopOld != nullptr && stopOld[0] == '1' ) )
+			{
+				if ( aim() == AIM_FORCE_OBJECT )
+					RA3WeaponStatuses::set( obj, "FORCE_ATTACKING", FALSE );
+				RA3WeaponStatuses::assistStop( obj );
+				if ( AIUpdateInterface *ai = obj->getAI() )
+				{
+					ai->setCurrentVictim( nullptr );
+					for ( Int i = 0; i < MAX_TURRETS; ++i )
+					{
+						ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
+						ai->setTurretTargetPosition( (WhichTurretType)i, nullptr );
+					}
+					ai->ra3SetSlotTurretTargets( nullptr, FALSE );
+					ai->ra3SetSlotTurretTargetPositions( nullptr );
+				}
+				obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
+				obj->clearRA3WeaponFiringConditions();
+				RA3WeaponSounds::stop( obj );
+			}
+		}
 	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -4322,6 +4452,15 @@ void endAttack( Object *obj )
 		ai->setCurrentVictim( nullptr );
 		for ( Int i = 0; i < MAX_TURRETS; ++i )
 			ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
+		if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() )
+		{
+			const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_DEFENSE_STOP_CLEAR_OLD" );
+			if ( !( stopOld != nullptr && stopOld[0] == '1' ) )
+			{
+				ai->ra3SetSlotTurretTargets( nullptr, FALSE );
+				ai->ra3SetSlotTurretTargetPositions( nullptr );
+			}
+		}
 	}
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
 	obj->clearRA3WeaponFiringConditions();
@@ -6199,6 +6338,8 @@ static void ra3TargetAcquire( Object *obj, Bool autoOn, Bool attackMoveToo )
 	ai->setCurrentVictim( nullptr );
 	for ( Int t = 0; t < MAX_TURRETS; ++t )
 		ai->setTurretTargetObject( (WhichTurretType)t, nullptr, FALSE );
+	if ( Weapon::ra3AbilityPostTargetExactOn() )
+		ai->ra3SetSlotTurretTargets( nullptr, FALSE );
 }
 
 /// 95 UnitAIHoldFireState (enter 7EED50: 7053A0(owner, 0, 1), ra3TargetAcquire; update 8805C0) and the 0
@@ -6252,7 +6393,19 @@ public:
 	virtual void onExit( StateExitType status ) override
 	{
 		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
+		{
 			ai->setCurrentVictim( nullptr );
+			if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() )
+			{
+				const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_DEFENSE_STOP_CLEAR_OLD" );
+				if ( !( stopOld != nullptr && stopOld[0] == '1' ) )
+				{
+					for ( Int i = 0; i < MAX_TURRETS; ++i )
+						ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
+					ai->ra3SetSlotTurretTargets( nullptr, FALSE );
+				}
+			}
+		}
 		releaseChild();
 	}
 protected:
@@ -7451,7 +7604,7 @@ public:
 		{
 			if ( !in54() )	// (S-C1) inside 54 it is 54's (its cleanup)
 				ai->ignoreObstacle( nullptr );
-			if ( ai->getCurLocomotor() )
+			if ( ai->getCurLocomotor() && !( ra3EnterAirfieldRouteOn() && in54() ) )
 				ai->getCurLocomotor()->setAllowInvalidPosition( false );
 		}
 		if ( m_entryToClear != INVALID_ID && !in54() )	// (S-C1) as the ignored object
@@ -7848,7 +8001,11 @@ public:
 			return STATE_FAILURE;
 		m_waitFirst = captureWaitNearFor( obj, goal );
 		if ( AIUpdateInterface *ai = obj->getAI() )
-			ai->ignoreObstacle( goal );
+		{
+			ai->ignoreObstacle( ra3EnterAirfieldRouteOn() ? ra3EnterIgnored( goal ) : goal );
+			if ( ra3EnterAirfieldRouteOn() && ai->getIgnoredObstacleID() != goal->getID() && ai->getCurLocomotor() )
+				ai->getCurLocomotor()->setAllowInvalidPosition( true );
+		}
 		if ( ContainModuleInterface *contain = goal->getContain() )
 		{
 			contain->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
@@ -7867,7 +8024,11 @@ public:
 		m_entryToClear = INVALID_ID;
 		releaseChild();
 		if ( AIUpdateInterface *ai = obj->getAI() )
+		{
 			ai->ignoreObstacle( nullptr );
+			if ( ra3EnterAirfieldRouteOn() && ai->getCurLocomotor() )
+				ai->getCurLocomotor()->setAllowInvalidPosition( false );
+		}
 	}
 protected:
 	virtual void prepareChild( SageChildMachine *child ) override
@@ -9113,6 +9274,17 @@ static Bool ra3AbilityKeepsTarget( Object *owner, Object *goal )
 	const AIUpdateInterface *ai = owner->getAI();
 	if ( ai == nullptr || ai->getCurrentVictim() != goal || owner->isKindOf( KINDOF_HARVESTER ) )
 		return FALSE;
+	// OpenCNC (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D9 / D10, 830470 lines 1578-1595 + 7EED50, E2)
+	// 95 UnitAIHoldFireState never runs 830470 (and 7EED50 -> 7053A0 clears targets); 830470 also skips re-attack while disabled
+	if ( Weapon::ra3AbilityPostTargetExactOn() )
+	{
+		if ( ai->isRA3HoldFire() )
+			return FALSE;
+		if ( owner->isDisabledByType( DISABLED_PARALYZED ) || owner->isDisabledByType( DISABLED_HELD ) ||
+			owner->isDisabledByType( DISABLED_EMP ) || owner->isDisabledByType( DISABLED_SUBDUED ) ||
+			owner->isDisabledByType( DISABLED_UNMANNED ) )
+			return FALSE;
+	}
 	const Bool keeps = owner->getRelationship( goal ) == ENEMIES &&
 		owner->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, goal, CMD_FROM_AI ) != ATTACKRESULT_NOT_POSSIBLE;
 	static const bool tell = getenv( "GGC_RA3_ABILITY" ) && getenv( "GGC_RA3_ABILITY" )[0] == '1';

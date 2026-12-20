@@ -88,6 +88,7 @@ OpenContainModuleData::OpenContainModuleData()
 	m_allowOwnPlayerInside = FALSE;
 	m_ra3PassDisabilityToRiders = FALSE;
 	m_ra3IgnoreDisabledForRiders = MAKE_DISABLED_MASK2( DISABLED_UNDERPOWERED, DISABLED_EMP );
+	m_ra3ShowPips = TRUE;
 	m_firePointBone = "FIREPOINT";
 }
 
@@ -138,6 +139,7 @@ void parsePassengerUpgrade(INI *ini, void *, void *store, const void *)
 		{ "RA3StatusWhileContaining",	INI::parseAsciiStringVector,	nullptr, offsetof( OpenContainModuleData, m_ra3StatusWhileContaining ) },
 		{ "RA3PassDisabilityToRiders",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_ra3PassDisabilityToRiders ) },
 		{ "RA3IgnoreDisabledBitsForRiders",	DisabledMaskType::parseFromINI,	nullptr, offsetof( OpenContainModuleData, m_ra3IgnoreDisabledForRiders ) },
+		{ "RA3ShowPips",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_ra3ShowPips ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);

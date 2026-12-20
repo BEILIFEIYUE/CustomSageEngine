@@ -112,6 +112,21 @@ local function coverViewport(obj)
   obj.scaleY = (h / scale + 8) / 100
 end
 
+local function coverStageViewport(obj)
+  if not obj or not obj.alive then
+    return
+  end
+  local w, h = ui.viewport()
+  local scale = math.min(w / 1365, h / 768)
+  if scale <= 0 then
+    return
+  end
+  obj.x = -(w - 1365 * scale) * 0.5 / scale - 2
+  obj.y = -(h - 768 * scale) * 0.5 / scale - 2
+  obj.scaleX = (w / scale + 4) / 1365
+  obj.scaleY = (h / scale + 4) / 768
+end
+
 local function windowToLocal(clip, wx, wy)
   if not clip or not clip.alive then
     return wx, wy
@@ -894,7 +909,8 @@ local function updatePresentation(tut)
   if not screen or not screen.alive then
     return
   end
-  local active = tut and tut.active
+  local presAlways = game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+  local active = tut ~= nil and (tut.active == true or presAlways)
 
   -- 1. Fade to/from black
   local fade = s.fadeSurface
@@ -930,11 +946,17 @@ local function updatePresentation(tut)
     if wantLB ~= s.letterboxOn then
       s.letterboxOn = wantLB
       if wantLB then
+        if presAlways then
+          coverStageViewport(lb)
+        end
         lb.visible = true
         lb:gotoAndPlay("_fadeIn")
       else
         lb:gotoAndPlay("_fadeOut")
       end
+    end
+    if presAlways and lb.visible then
+      coverStageViewport(lb)
     end
     if not wantLB and lb.visible and lb.frame <= 2 then
       lb.visible = false
@@ -1063,7 +1085,8 @@ function tutorial.update(ms)
       clearFlashes()
     end
     updateCoopPanel(nil)
-    updatePresentation(nil)
+    local presAlways = game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+    updatePresentation(presAlways and tut or nil)
     return
   end
 

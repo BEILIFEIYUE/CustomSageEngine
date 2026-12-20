@@ -157,6 +157,9 @@ public:
 	Bool m_watchingSpawnedSlave = FALSE;
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
+	Bool m_ra3LetSlaveLive = TRUE;		///< (Route 1 R1-1 SLAVE_WATCHER_RA3: 0x7A29D0 +17) RA3 1.12 LetSlaveLive (Hammer Tank false)
+	Bool m_ra3ShareUpgrades = FALSE;	///< (Route 1 R1-1 SLAVE_WATCHER_RA3: 0x77C980/0x77CA90 +16) RA3 1.12 ShareUpgrades
+	std::vector<AsciiString> m_ra3GrantUpgrades; ///< (Route 1 R1-1 SLAVE_WATCHER_RA3: 0x77C980 +8) RA3 1.12 GrantUpgrade
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -181,6 +184,7 @@ public:
 
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
 	virtual UpdateSleepTime update() override;
+	virtual void onDelete( void ) override;
 
 private:
 	std::vector<ObjectID> m_slaves;

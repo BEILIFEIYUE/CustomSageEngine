@@ -1,0 +1,107 @@
+# route1_b2_weapons_parity (Route 1 Batch R1-2: Bezier GroundHitFX/Impact, Turret Ability/HoldFire+AttackMove, WeaponSet PER_TARGET, Collide Loco Speed & InformTargetNugget)
+# Verifies Batch R1-2 IDA 1.12 retail fidelity switches in both d (ifr4new) and o (ifr4old) modes:
+#  1. GGC_RA3_TURRET_ABILITY_ACTIVE_OLD (0x6FB7A0 / 0x759DF0 / 0x7FE520 / 0x837E90 / 0x758730 / 0x740440):
+#     (a) E267-D5: AlliedAntiStructureShip (ActiveWhenPerformingSpecialAbility=true) keeps its dynamic turret target and launches
+#         SkyKnight drones right through unpacking/firing/packing its Blackout EMP Cruise Missile (status 73 active), whereas
+#         SovietAntiNavyShipTech1 Stingray (ActiveWhenPerformingSpecialAbility=false, negative control) has status 73 active and
+#         its Tesla turret barred by 0x6FB7A0 throughout its 3s (1s unpack + 2s pack) Tesla Nova ability.
+#     (b) E267-D11: HOLD_FIRE stance bars Sickle slot-turret auto-acquire when stationary (negative control), while allowing
+#         slot-turret auto-acquire during Attack-Move (MODELCONDITION_ATTACK_MOVING bit 153).
+#  2. GGC_RA3_PREFIRE_PERTARGET_SET_OLD (0x7AD3E0 -> 0x711A80 -> 0x6F8A80 & 0x7EE5B0, E221-PT-SET):
+#     King Oni promoted to Heroic mid-attack swaps BeamWeapon -> BeamWeapon_Veteran (parking BeamWeapon in m_ra3Cache) and skips
+#     duplicate PreAttackDelay (fires at f51 < f54 in d; delayed past f54 in o); stopping and re-attacking clears all WeaponSet/cached
+#     shot counts via ra3LeftAimAll so PreAttackDelay runs again (negative control still in PreFire at f88, hits by f108).
+#  3. GGC_RA3_INFORM_TARGET_EXACT_OLD (0x75BD90 vt 0xC2DAA0 -> 0x743400 -> 0x75BC70) & GGC_RA3_BEZIER_GROUND_IMPACT_OLD (0x6E0E70 / 0x7C3640):
+#     V4 Bezier rocket (with GroundHitFX="FX_SOV_V4Explosion" and <InformTargetNugget/> Radius=0) informs direct victim ts_hit, does NOT
+#     inform splash bystander ts_byst or ground-fire bystander ts_gnd in d (both informed in o via primaryDamageRadius stand-in), and
+#     flies cleanly over cliff slope to detonate with GroundHitFX and destroy ts_hit.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+timebase: 15
+messages: on
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: anchor at 1520 1980
+
+# --- Group 1: Aircraft Carrier (ActiveWhenPerformingSpecialAbility=true) vs Stingray (false, negative control) ---
+0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
+0: spawn pp_cv1 enemy SovietPowerPlant at 900 2200 facing 180
+0: spawn pp_cv2 enemy SovietPowerPlant at 900 2450 facing 180
+0: spawn sr_neg me SovietAntiNavyShipTech1 at 380 3700 facing 0
+
+# --- Group 2: Sickle HOLD_FIRE stationary (negative control) vs HOLD_FIRE + Attack-Move (MC 153) ---
+0: spawn sk_hf me SovietAntiInfantryVehicle near start -450 -420 facing 90
+0: spawn ev_hf enemy AlliedAntiVehicleVehicleTech1 near sk_hf 60 -60 facing 0
+0: spawn sk_am me SovietAntiInfantryVehicle near start -220 -420 facing 0
+0: spawn ev_am1 enemy AlliedAntiVehicleVehicleTech1 near sk_am 55 55 facing 180
+0: spawn ev_am2 enemy AlliedAntiVehicleVehicleTech1 near sk_am -65 -65 facing 0
+
+# --- Group 3: King Oni WeaponSet + m_ra3Cache PRE_ATTACK_PER_TARGET ---
+0: spawn ko me JapanAntiVehicleVehicleTech3 near start 150 -350 facing 0
+0: spawn ap_ko enemy SovietAntiVehicleVehicleTech3 near ko 125 0 facing 180
+
+# --- Group 4: V4 Bezier GroundHitFX + InformTargetNugget exact victim/Radius ---
+0: spawn v4_a me SovietAntiStructureVehicle near start 200 350 facing 0
+0: spawn ts_hit enemy JapanAntiVehicleVehicleTech1 near v4_a 260 0 facing 180
+0: spawn ts_byst enemy JapanAntiVehicleVehicleTech1 near v4_a 260 30 facing 180
+0: spawn v4_g me SovietAntiStructureVehicle near start 200 540 facing 0
+0: spawn ts_gnd enemy JapanAntiVehicleVehicleTech1 near v4_g 260 15 facing 180
+
+0: everyone stance HOLD_FIRE
+0: cv stance AGGRESSIVE
+0: sr_neg stance AGGRESSIVE
+2: sk_hf stop
+2: sk_am stop
+2: ko stop
+2: v4_a stop
+2: v4_g stop
+
+# Group 1a: Stingray triggers 3s Tesla Nova at f2 (15f unpack + 30f pack = f3..48); spawn ev_sr at f20 during PackTime (status 73 active)
+2: sr_neg ability RA3_SpecialPower_TeslaNova
+12: ifr4new GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect sr_neg status SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING
+12: ifr4old GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect sr_neg nostatus SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING
+20: spawn ev_sr enemy AlliedAntiNavyShipTech1 at 610 3700 facing 180
+20: ev_sr stance HOLD_FIRE
+32: expect sr_neg turret1target = 0
+32: expect ev_sr healthpct = 100
+68: expect ev_sr healthpct < 100
+# Group 1b: Aircraft Carrier triggers Blackout EMP at f15 (f16..46) and retains turret1target + launches >= 2 SkyKnight drones while status 73 is active
+15: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle pp_cv2
+25: ifr4new GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect cv status SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING
+25: ifr4old GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect cv nostatus SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING
+44: expect cv turret1target = 1
+44: expect objects AlliedAttackDrone >= 2
+
+# Group 2: sk_hf stationary on HOLD_FIRE never auto-acquires; sk_am on HOLD_FIRE given attackmove engages closer ev_am1 with hull while rear-right slot turret2 engages ev_am2 in d
+6: sk_am attackmove near sk_am 140 0
+75: expect sk_hf turret2target = 0
+75: expect ev_hf healthpct = 100
+75: expect ev_am1 healthpct < 100
+75: ifr4new GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect ev_am2 healthpct < 100
+75: ifr4old GGC_RA3_TURRET_ABILITY_ACTIVE_OLD expect ev_am2 healthpct = 100
+
+# Group 3: King Oni fires shot 1 at ap_ko (~f26), heals ap_ko and promotes ko to Heroic (level 3) at f39
+9: measure ko
+10: ko attack ap_ko
+37: expect ko shots >= 1
+38: ap_ko heal
+39: ko level 3
+54: ifr4new GGC_RA3_PREFIRE_PERTARGET_SET_OLD expect ap_ko healthpct < 100
+54: ifr4old GGC_RA3_PREFIRE_PERTARGET_SET_OLD expect ap_ko healthpct = 100
+72: expect ap_ko healthpct < 100
+# Negative control: leaving aim (ko stop) calls ra3LeftAimAll so re-attacking ap_ko pays PreAttackDelay again
+74: ko stop
+76: ap_ko heal
+78: ko attack ap_ko
+88: expect ap_ko healthpct = 100
+108: expect ap_ko healthpct < 100
+
+# Group 4: V4 direct fire at ts_hit (with bystander ts_byst 30 away) and ground fire 15 away from ts_gnd
+10: v4_a attack ts_hit
+11: v4_g attackground near v4_g 260 0
+30: expect ts_hit incoming 120 > 50
+30: ifr4new GGC_RA3_INFORM_TARGET_EXACT_OLD expect ts_byst incoming 120 < 1
+30: ifr4old GGC_RA3_INFORM_TARGET_EXACT_OLD expect ts_byst incoming 120 > 50
+30: ifr4new GGC_RA3_INFORM_TARGET_EXACT_OLD expect ts_gnd incoming 120 < 1
+30: ifr4old GGC_RA3_INFORM_TARGET_EXACT_OLD expect ts_gnd incoming 120 > 50
+105: expect ts_hit dead
+
+115: quit

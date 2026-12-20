@@ -360,6 +360,9 @@ public:
 	void ra3ParkedStep(const Object *obj);
 	UnsignedInt ra3ParkedEnterPending() const;
 	Weapon *ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken);
+	/// OpenCNC (rules 4, Route 1 R1-2 PREFIRE_PERTARGET_SET: 0x7AD3E0 -> 0x711A80 -> 0x6F8A80 & 0x7EE5B0, E1 + E2)
+	Int ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos) const;
+	void ra3LeftAimAll();
 	void fireIndependentWeapons(Object *source, Object *victim);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);
@@ -376,6 +379,9 @@ public:
 	/// rules 4 with GGC_RA3_FRIEND_WEAPON_TARGET_OLD not 1: player non-force attack asks each weapon's RadiusDamageAffects (ALLIES / ENEMIES)
 	/// and nuggets rather than rejecting non-enemies upfront, and returns NOT_POSSIBLE on non-force failure (plain arrow, not cant-attack)
 	static Bool ra3FriendWeaponTargetOn();
+	/// OpenCNC (rules 4, Allies Playtest #4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x713950 -> 0x6F9410, 0x790D80 -> 0x6FB7D0, 0x78CDE0, E2)
+	static Bool ra3ForceAttackFriendOn();
+	static Bool ra3IsSourceForceAttacking(const Object *source, Bool explicitForced = FALSE);
 	/// (R11.2 (5)) Red Alert 3: the weapon one of its slots (a group of engine slots) chooses against the victim, by the
 	/// slot's WeaponChoiceCriteria (the original's 0x79B8D0); -1 when the group has no weapon. `found`: one that can
 	/// target it (else the group's first, the original's 0x712FE0)

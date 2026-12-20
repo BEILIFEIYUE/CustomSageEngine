@@ -2118,6 +2118,8 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, ModuleData 
 		oc->m_ra3PassDisabilityToRiders = src.ra3PassDisabilityToRiders ? TRUE : FALSE;
 	if (src.hasRA3IgnoreDisabledBits)
 		bindBitFlagsTokens(src.ra3IgnoreDisabledBits, oc->m_ra3IgnoreDisabledForRiders);
+	if (src.hasRA3ShowPips)
+		oc->m_ra3ShowPips = src.ra3ShowPips ? TRUE : FALSE;
 	if (src.hasDieMux)
 		bindDieMuxData(src.dieMux, oc->m_dieMuxData);
 
@@ -2821,6 +2823,9 @@ void bindRA3PowerDroneIntelData(const Sage::BinaryRA3PowerDroneIntelSpec &src, M
 		d->m_watchingSpawnedSlave = src.watchingSpawnedSlave ? TRUE : FALSE;
 		for (const std::string &s : src.requiredStatus) d->m_requiredStatus.push_back(AsciiString(s.c_str()));
 		for (const std::string &s : src.forbiddenStatus) d->m_forbiddenStatus.push_back(AsciiString(s.c_str()));
+		if (src.hasRA3LetSlaveLive) d->m_ra3LetSlaveLive = src.ra3LetSlaveLive ? TRUE : FALSE;
+		d->m_ra3ShareUpgrades = src.ra3ShareUpgrades ? TRUE : FALSE;
+		for (const std::string &u : src.ra3GrantUpgrades) d->m_ra3GrantUpgrades.push_back(AsciiString(u.c_str()));
 		break;
 	}
 	case Sage::BinaryRA3PowerDroneIntelSpec::PDI_PASSIVE_AREA_EFFECT:
@@ -2946,6 +2951,7 @@ void bindRA3PowerDroneIntelData(const Sage::BinaryRA3PowerDroneIntelSpec &src, M
 		d->m_ra3DivingFloor = SageBinaryBinder::iniQuantizeNum(src.ra3DivingFloor);
 		d->m_ra3JitterOffset = SageBinaryBinder::iniQuantizeNum(src.ra3JitterOffset);
 		d->m_ra3CannotIdle = src.ra3CannotIdle ? TRUE : FALSE;
+		d->m_ra3ShotsPerFrame = src.ra3ShotsPerFrame;
 		break;
 	}
 	case Sage::BinaryRA3PowerDroneIntelSpec::PDI_STRAFE_CHOOSER:
@@ -3227,6 +3233,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		d->m_speed = SageBinaryBinder::iniQuantizeNum(src.speed);
 		d->m_height = SageBinaryBinder::iniQuantizeNum(src.height);
 		d->m_apexHeight = SageBinaryBinder::iniQuantizeNum(src.apexHeight);
+		d->m_radius = SageBinaryBinder::iniQuantizeNum(src.radius);
 		if (!src.fxName.empty() && TheFXListStore) d->m_ejectionFX = TheFXListStore->findFXList(src.fxName.c_str());
 		if (!src.boneName.empty()) d->m_ejectionBoneName = src.boneName.c_str();
 		if (src.hasCoordOffset)
@@ -4931,6 +4938,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				ws->m_ra3NotifyMobile = src.ra3NotifyMobile ? TRUE : FALSE;
 				ws->m_ra3NotifyIgnoreDisabled = src.ra3NotifyIgnoreDisabled ? TRUE : FALSE;
 				assignAsciiVec(src.ra3NotifyFriends, ws->m_ra3NotifyFriends);
+				if (!src.ra3NotifyFilter.empty())
+					ws->m_ra3NotifyFilter.parseString(src.ra3NotifyFilter.c_str());
 				if (!src.ra3NotifyAssistModuleId.empty())
 					ws->m_ra3NotifyAssistModuleId = src.ra3NotifyAssistModuleId.c_str();
 				ws->m_ra3Assist = src.ra3Assist ? TRUE : FALSE;
@@ -5212,6 +5221,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					sa->m_projectileReplaceOCL = TheObjectCreationListStore->findObjectCreationList(src.projectileReplaceOCL.c_str());
 				if (src.hasReplaceUnpackTime)
 					sa->m_replaceUnpackTime = msToFramesDuration(src.replaceUnpackTimeMs);
+				if (src.hasRA3ReplaceUnpackFrames)
+					sa->m_ra3ReplaceUnpackFrames = src.ra3ReplaceUnpackFrames;
 				if (!src.replaceOptions.empty())
 				{
 					UnsignedInt rbits = 0;

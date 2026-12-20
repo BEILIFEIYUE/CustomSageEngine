@@ -50,6 +50,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (rules 4, SM-17) LOSE_STEALTH_ON_TRIGGER
+#include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3SelfProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -59,8 +60,10 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "Common/Player.h"
+#include "Common/PlayerList.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/TurretAI.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
@@ -129,6 +132,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ReplaceWith", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceWith) },
 		{ "ProjectileReplaceOCL", INI::parseObjectCreationList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_projectileReplaceOCL) },
 		{ "ReplaceUnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceUnpackTime) },
+		{ "RA3ReplaceUnpackFrames", INI::parseInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_ra3ReplaceUnpackFrames) },
 		{ "ReplaceOptions", RA3SpecialAbilityUpdateModuleData::parseReplaceOptions, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceOptions) },
 		{ "Assemble", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemble) },
 		{ "AssemblyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyTime) },
@@ -410,6 +414,14 @@ static Bool replaceNeedsRoom( const RA3SpecialAbilityUpdateModuleData *d )
 	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
 	return isPlacedLikeStructure(tt);
 }
+static Bool replaceUnpackTruncOn() { return TheGlobalData->m_ra3Only && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_UNPACK_TRUNC_OLD")); }
+static Bool replaceSelfWaterVoiceOn() { return TheGlobalData->m_ra3Only && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACESELF_WATER_VOICE_OLD")); }
+static UnsignedInt ra3ReplaceUnpackFramesOf( const RA3SpecialAbilityUpdateModuleData *d )
+{
+	if (replaceUnpackTruncOn() && d->m_ra3ReplaceUnpackFrames >= 0)
+		return (UnsignedInt)d->m_ra3ReplaceUnpackFrames;
+	return d->m_replaceUnpackTime;
+}
 /// (E218, REPLACE_TRIGGER_BUSY) 7DB8D0's steps 1 and 3 on its unit: UNPACKING (as its stage begins), the busy time
 static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModuleData *d, UnsignedInt now, Bool stage )
 {
@@ -418,12 +430,13 @@ static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModule
 	if (stage)
 		RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
 	AIUpdateInterface *ai = obj->getAI();
-	const Bool busy = ai != nullptr && d->m_replaceUnpackTime > 0;
+	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
+	const Bool busy = ai != nullptr && unpackFrames > 0;
 	if (busy)
-		ai->ra3StartBusy(now + d->m_replaceUnpackTime);
+		ai->ra3StartBusy(now + unpackFrames);
 	if (logAbility())
 		fprintf(stderr, "[ra3ability] frame %u %s: its trigger's unit: %s%s till %u\n", now, obj->getTemplate()->getName().str(),
-			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + d->m_replaceUnpackTime : now);
+			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + unpackFrames : now);
 }
 
 /** OpenCNC (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3: the
@@ -457,6 +470,7 @@ static Bool replaceNoRoomPackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA
 	plays no announcer and goes on as with a building. STAND-IN: our clearForConstruction at the building's making stays (7694F0 has none:
 	ASSEMBLE_NOCLEAR, not done here). =1: the ground and the overlap looked at, no room: the building's announcer and the end, as before */
 static Bool assemblePlaceOptsOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD")); }
+static Bool assembleNoClearOn() { return TheGlobalData->m_ra3Only && abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_NOCLEAR_OLD")); }
 /// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) see the header
 Bool RA3SpecialAbilityUpdate::ra3CancelCmdOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_CANCEL_ABILITY_CMD_OLD")); }
 
@@ -537,6 +551,9 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 			if (ai->ra3KeepPowerOrder(specialPowerTemplate, targetObj, targetPos, s_orderAngle, commandOptions))
 				return TRUE;
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
+		return FALSE;
+	if (spMinRangeCursorOn() && targetObj == nullptr && targetPos != nullptr &&
+	    !isValidTargetLocation(getObject(), specialPowerTemplate, *targetPos))
 		return FALSE;
 	m_target = targetObj ? targetObj->getID() : INVALID_ID;
 	m_atPos = targetPos != nullptr && !targetObj;
@@ -957,6 +974,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 					unpackFrames = minLeft;
 			}
 			m_stateEnd = now + unpackFrames;
+			if (TurretAI::ra3AbilityActiveOn() && unpackFrames > 0)
+				RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
 			startUnpackBusy(now);	// (S-A1 v3, B4)
 		}
 	}
@@ -1012,6 +1031,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				unpackFrames = minLeft;
 		}
 		m_stateEnd = now + unpackFrames;
+		if (TurretAI::ra3AbilityActiveOn() && unpackFrames > 0)
+			RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
 		startUnpackBusy(now);	// (S-A1 v3, B4)
 	}
 	if (m_state == STATE_UNPACK)
@@ -1026,6 +1047,11 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (now < m_stateEnd)
 			return UPDATE_SLEEP_NONE;
 		obj->clearModelConditionFlags(d->m_unpackingConditions);
+		if (TurretAI::ra3AbilityActiveOn())
+		{
+			RA3WeaponStatuses::set(obj, "USING_ABILITY", TRUE);
+			RA3WeaponStatuses::set(obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", TRUE);
+		}
 		// fire: at the target, the place, or where it stands; the power reloads from now
 		Object *target = m_target != INVALID_ID ? TheGameLogic->findObjectByID(m_target) : nullptr;
 		if (m_target != INVALID_ID && (!target || target->isEffectivelyDead()))
@@ -1695,8 +1721,50 @@ void RA3SpecialAbilityUpdate::onCommand(Object *obj)
 	if (fsmOld() || !obj)
 		return;
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+	{
 		if (RA3SpecialAbilityUpdate *a = dynamic_cast<RA3SpecialAbilityUpdate *>(*m))
 			a->callOff();
+		else if (RA3EjectPassengersUpdate *e = dynamic_cast<RA3EjectPassengersUpdate *>(*m))
+			e->callOffOnCommand();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SpecialAbilityUpdate::spMinRangeCursorOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SP_MIN_RANGE_CURSOR_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, Allied Playtest-17 #8: ra3_1.12.game.i64 0x007385D0 -> 0x00558D20, E1 + E2)
+Bool RA3SpecialAbilityUpdate::isValidTargetLocation( const Object *caster, const SpecialPowerTemplate *sp, const Coord3D &targetPos )
+{
+	if (caster == nullptr || sp == nullptr)
+		return TRUE;
+	for (BehaviorModule **m = caster->getBehaviorModules(); m && *m; ++m)
+	{
+		const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m);
+		if (a == nullptr || !a->ra3IsForPower(sp))
+			continue;
+		const RA3SpecialAbilityUpdateModuleData *d = a->getRA3SpecialAbilityUpdateModuleData();
+		if (d->m_weapon == nullptr)
+			continue;
+		const Real dx = caster->getPosition()->x - targetPos.x;
+		const Real dy = caster->getPosition()->y - targetPos.y;
+		const Real edge = std::max(0.0f, sqrtf(dx * dx + dy * dy) - caster->getGeometryInfo().getBoundingCircleRadius());
+		const Real edgeSq = edge * edge;
+		const Real minR = std::max(0.0f, d->m_weapon->getMinimumAttackRange() - 5.0f);
+		if (minR * minR > edgeSq)
+			return FALSE;
+		if (caster->isKindOf(KINDOF_IMMOBILE))
+		{
+			const Real maxR = std::max(0.0f, d->m_weapon->getUnmodifiedAttackRange() - 5.0f);
+			if (edgeSq > maxR * maxR)
+				return FALSE;
+		}
+	}
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1997,7 +2065,9 @@ Object *RA3SpecialAbilityUpdate::assemble()
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	// (facing the way the builder came)
 	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
-	TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
+	// OpenCNC (rules 4, Route 1 R1-1 ASSEMBLE_NOCLEAR: 0x7C6690 -> 0x7694F0 spawns via Object_create without 0x54C820/0x85A650 clearForConstruction, E1 + E2)
+	if (!assembleNoClearOn())
+		TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
 	Object *b = TheThingFactory->newObject(tt, obj->getTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 	b->setProducer(obj);
 	b->setBuilder(obj);
@@ -2071,10 +2141,11 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	Real waterZ = 0.0f;
-	// (E265M 12-16) the Uprising merge's: what an Uprising object becomes only (a Red Alert 3 one at the ground's height, as
-	// before the merge)
-	if (!structure && SageAssetManager::gameForEngineName(tt->getName().str()) == Sage::Game::Uprising &&
-		TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z)
+	const Bool waterSurfaceSpawn = !structure &&
+		(SageAssetManager::gameForEngineName(tt->getName().str()) == Sage::Game::Uprising || replaceSelfWaterVoiceOn()) &&
+		TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z &&
+		(!replaceSelfWaterVoiceOn() || obj->getPosition()->z >= waterZ - 2.0f);
+	if (waterSurfaceSpawn)
 		pos.z = waterZ + (unitUnpackData ? unitUnpackData->m_offsetHeightAboveWater : 0.0f);
 	const Real angle = replaceAngle();
 	// (its place cleared: shrubs gone, units told to move off)
@@ -2095,6 +2166,21 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	n->setProducer(obj);
 	n->setOrientation(angle);
 	n->setPosition(&pos);
+	if (waterSurfaceSpawn && replaceSelfWaterVoiceOn())
+	{
+		n->setModelConditionState(MODELCONDITION_OVER_WATER);
+		RA3WeaponStatuses::set(n, "OVER_WATER", TRUE);
+	}
+	if (replaceSelfWaterVoiceOn() && TheAudio && ThePlayerList && player == ThePlayerList->getLocalPlayer())
+	{
+		const AudioEventRTS *voice = n->getTemplate()->getVoiceCreated();
+		if (voice != nullptr && voice->getEventName().isNotEmpty())
+		{
+			AudioEventRTS ev = *voice;
+			ev.setObjectID(n->getID());
+			TheAudio->addAudioEvent(&ev);
+		}
+	}
 	if (hasUnitUnpack)
 	{
 		RA3Buildability::settleOnWater(n);
@@ -2152,10 +2238,11 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	if (rauProjReplaceOn() && d->m_projectileReplaceOCL != nullptr)
 		ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
 	TheGameLogic->destroyObject(obj);
+	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
 	if (structure || hasUnitUnpack)
 	{
 		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(n))
-			unpack->begin(nullptr, d->m_replaceUnpackTime, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
+			unpack->begin(nullptr, unpackFrames, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
 		else
 			RA3StructureUnpackUpdate::complete(n, nullptr);
 	}
@@ -2165,7 +2252,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		for (BehaviorModule **m = n->getBehaviorModules(); *m; ++m)
 			if (CreateModuleInterface *create = (*m)->getCreate())
 				create->onBuildComplete();
-		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && d->m_replaceUnpackTime > 0)
+		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && unpackFrames > 0)
 		{
 			// OpenCNC (rules 4, result-A package 3 A; R40A-5 / R41B-3: pa30.c 7D8FA0, E1; ReplaceOptions bit 5 0x20 by the game's
 			// name table BDEC84-BDECB4, E2) the original's new object is TEMPORARILY_BUSY (8) for the unpack time, not HELD:
@@ -2173,18 +2260,22 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 			// end; the MCV out of its construction yard, 30 frames). STAND-IN: one without an AI held, as before.
 			// GGC_RA3_REPLACE_BUSY_OLD=1: HELD, as before
 			if (replaceBusyOn() && n->getAI() != nullptr)
-				n->getAI()->ra3StartFreeze(TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+				n->getAI()->ra3StartFreeze(TheGameLogic->getFrame() + unpackFrames);
 			else
-				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + unpackFrames);
 		}
 	}
-	// OpenCNC (rules 4, MC-1, R41A-17; pa30.c 7D8FA0, E1: NewObjectUnpackTime > 0: the new object's timed model condition 201 for
-	// that long, 734FC0) what it became has UNPACKING till then: SpecialPower_UnpackReplaceSelf / PackReplaceSelf forbid it (their
-	// GameDependency's ForbiddenModelConditions: SpecialPowerTemplate::ra3DepAllows), so it is not used again meanwhile.
-	// STAND-IN: the time as our frames (ReplaceUnpackTime, rounded up; the original's truncated); 7D8FA0's clearing of the new
-	// object's status 2 not done. GGC_RA3_REPLACE_UNPACK201_OLD=1: none
-	if (replaceUnpack201On() && d->m_replaceUnpackTime > 0)
-		RA3WeaponStatuses::setTimedCondition(n, MODELCONDITION_UNPACKING, TheGameLogic->getFrame() + d->m_replaceUnpackTime);
+	// OpenCNC (rules 4, MC-1, R41A-17 + Route 1 R1-1 REPLACE_UNPACK_TRUNC; pa30.c 7D8FA0, E1 + E2: NewObjectUnpackTime > 0 sets timed
+	// model condition 201 for truncated frames and clears status 2 UNDER_CONSTRUCTION). GGC_RA3_REPLACE_UNPACK201_OLD=1: none
+	if (replaceUnpack201On() && unpackFrames > 0)
+	{
+		RA3WeaponStatuses::setTimedCondition(n, MODELCONDITION_UNPACKING, TheGameLogic->getFrame() + unpackFrames);
+		if (replaceUnpackTruncOn() && RA3StructureUnpackUpdate::of(n) == nullptr)
+		{
+			n->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+			RA3WeaponStatuses::set(n, "UNDER_CONSTRUCTION", FALSE);
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

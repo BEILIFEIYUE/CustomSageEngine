@@ -219,6 +219,15 @@ public:
 	/// Alert 3's cells, a cell fitting when no cell of its n x n box holds ANOTHER aircraft's goal claim (the cell data's +20: nothing
 	/// else is looked at), and claimed (n x n) till its next move, its landing or its death. GGC_RA3_AIR_GOAL_SPREAD_OLD=1: none of it
 	static Bool ra3AirGoalSpreadOn();
+	/// OpenCNC (rules 4, Route 1 R1-4 12-19: AIR_SPREAD_FALLBACK; E266-D4, 6114D0 -> 6D9BC0 -> 693A00 -> 6ACF10 -> 6B1B40, E2)
+	/// when the 400-cell spiral exhausts its budget, 6ACF10 snaps by odd/even footprint (3x3 scan) and 6B1B40 still claims list 2 (+20).
+	/// GGC_RA3_AIR_SPREAD_FALLBACK_OLD=1: returns FALSE unclaimed, as before
+	static Bool ra3AirSpreadFallbackOn();
+	/// OpenCNC (rules 4, Route 1 R1-4 12-19: EXIT_RALLY_REACH; E265-D2 / D3, 7B6A00 + 76C880 + 73A380 + 8026D0, E2)
+	/// GGC_RA3_EXIT_RALLY_REACH_OLD=1: Generals' isDoingGroundMovement + adjustDestination gate and neutral 7 leg advance on failure
+	static Bool ra3ExitRallyReachOn();
+	/// (Route 1 R1-4, 76C880 -> 73A380 Pack_Op) adjusts or appends the exit path's end ignoring factoryID; FALSE when hard-blocked
+	Bool ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, const LocomotorSet &locoSet, ObjectID factoryID );
 	/// (E266 12-16) the pick: *dest (the asked point) moved to the cell's point and claimed; FALSE: no cell in the budget, nothing done
 	Bool ra3AirGoalSpread( Object *obj, Coord3D *dest );
 	/// (E266 12-16) the claim: the n x n cells (ours: 2n x 2n) around the point's cell, the old claim given back first
@@ -284,6 +293,10 @@ public:
 	/// 20-unit cell and layer, with ground cell type 4 (structure obstacle) exempted for KINDOF_HARVESTER.
 	static Bool ra3ChronoTerrainKillOn();
 	Bool ra3ChronoArrivalLegal( const Object *obj ) const;
+	/// OpenCNC (rules 4, Allied Playtest-17 #7: ra3_1.12.game.i64 0x7D3E80 -> 0x6EAD20 -> 0x69BB70 -> 0x69BAB0 -> 0x696FC0, E1 + E2)
+	/// EjectPassengers drop-cell surface & structure gate on the front FIFO passenger (GGC_RA3_EJECT_SURFACE_FIFO_OLD unset).
+	static Bool ra3EjectSurfaceFifoOn();
+	Bool ra3EjectDropCellLegal( const Object *caster, const Object *passenger, const Coord3D &dropPos ) const;
 	/// OpenCNC (rules 4, IDA displacement package 1: ra3_1.12.game.i64 0x7BA340 -> 0x70CEB0 -> 0x6EF430, E1 + E2)
 	/// Ballistic / parachute / forced-drop landing surface legality (GGC_RA3_LANDING_SURFACE_KILL_OLD unset): checks 0x70CEB0 on
 	/// the 20-unit cell (type 4 mapped to 1 underwater else 0; type 9 rechecked against shallow/deep water depth) and kills with
@@ -395,6 +408,10 @@ public:
 	/// calculateZones / updateZonesForModify after the map's, the units the 20-unit search does not serve search our cells
 	/// without the zones; GGC_RA3_GENERALS_ZONES_OLD=1: Generals' zones as before
 	static Bool ra3NoGeneralsZones();
+	/// OpenCNC (Route 1 Batch R1-3, 0x6A8EB0 / 0x4F6490, E1 + E2) water-buildable structures stamp/unstamp water cells and check depth
+	static Bool ra3WaterStructObstacleOn();
+	Real ra3WadeWaterDepth() const { return m_ra3WadeWaterDepth; }
+	Real ra3DeepWaterDepth() const { return m_ra3DeepWaterDepth; }
 	/// (GZ2) rules 4 (GGC_RA3_GZ_QUICK_OLD unset): a quick path from a to b is 6AF940 (6AF3A0 + 68B050) for obj; else Generals'
 	/// zones' (clientSafeQuickDoesPathExist). site: who asks (the diagnosis's)
 	Bool ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,

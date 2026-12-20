@@ -613,6 +613,10 @@ Int WeaponTemplate::getRA3PreAttackFrames(Real preAttackBonus) const
 	p.m_name = ini->getNextToken();
 	p.m_x = INI::scanReal(ini->getNextToken());
 	p.m_y = INI::scanReal(ini->getNextToken());
+	if (const char *barrelTok = ini->getNextTokenOrNull())
+		p.m_barrelOverride = INI::scanInt(barrelTok);
+	else
+		p.m_barrelOverride = -1;
 	self->m_ra3Projectiles.push_back(p);
 }
 
@@ -769,7 +773,11 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 				m_name.str(), (unsigned)projectile->getID(), src->x, src->y, src->z, at.x, at.y, at.z);
 		if (pui)
 		{
-			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, specificBarrelToUse, this, m_projectileExhausts[v]);
+			const char *barrelOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD");
+			const Bool useBarrelOverride = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(barrelOld != nullptr && barrelOld[0] == '1') && p.m_barrelOverride >= 0;
+			const Int barrelIdx = useBarrelOverride ? p.m_barrelOverride : specificBarrelToUse;
+			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, barrelIdx, this, m_projectileExhausts[v]);
 			// (R11.2 (8)) what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd)
 			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
 		}
@@ -1267,7 +1275,21 @@ Bool WeaponTemplate::shouldProjectileCollideWith(
 			requiredMask |= WEAPON_COLLIDE_STRUCTURES;
 	}
 	if (thingWeCollidedWith->isKindOf(KINDOF_SHRUBBERY))					requiredMask |= WEAPON_COLLIDE_SHRUBBERY;
-	if (thingWeCollidedWith->isKindOf(KINDOF_PROJECTILE))					requiredMask |= WEAPON_COLLIDE_PROJECTILE;
+	if (thingWeCollidedWith->isKindOf(KINDOF_PROJECTILE))
+	{
+		const char *barrelOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(barrelOld != nullptr && barrelOld[0] == '1'))
+		{
+			Int projMask = WEAPON_COLLIDE_PROJECTILE;
+			if (thingWeCollidedWith->isKindOf(KINDOF_SMALL_MISSILE))
+				projMask |= WEAPON_COLLIDE_SMALL_MISSILES;
+			if (thingWeCollidedWith->isKindOf(KINDOF_BALLISTIC_MISSILE))
+				projMask |= WEAPON_COLLIDE_BALLISTIC_MISSILES;
+			return (getProjectileCollideMask() & projMask) != 0;
+		}
+		requiredMask |= WEAPON_COLLIDE_PROJECTILE;
+	}
 	if (thingWeCollidedWith->getTemplate()->getFenceWidth() > 0)	requiredMask |= WEAPON_COLLIDE_WALLS;
 	if (thingWeCollidedWith->isKindOf(KINDOF_SMALL_MISSILE))			requiredMask |= WEAPON_COLLIDE_SMALL_MISSILES;			//All missiles are also projectiles!
 	if (thingWeCollidedWith->isKindOf(KINDOF_BALLISTIC_MISSILE))	requiredMask |= WEAPON_COLLIDE_BALLISTIC_MISSILES;	//All missiles are also projectiles!
@@ -2017,7 +2039,8 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			}
 			if( inflictDamage )
 			{
-				dealDamageInternal( sourceID, damageID, &projectileDestination, bonus, isProjectileDetonation );
+				dealDamageInternal( sourceID, damageID, &projectileDestination, bonus, isProjectileDetonation, INVALID_ID,
+					WeaponSet::ra3IsSourceForceAttacking( sourceObj ) );
 			}
 			return TheGameLogic->getFrame();
 		}
@@ -2047,8 +2070,9 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 				const Bool forcedOld = GGC_LOGIC_ENV("GGC_RA3_FORCED_RADIUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_FORCED_RADIUS_OLD")[0] == '1';
 				const Bool ra3 = TheGlobalData->m_ra3Only;
 				const ObjectID intendedID = getDamageDealtAtSelfPosition() && ra3 && !selfPosOld && (forcedOld || selfPosOld) ? victimID : INVALID_ID;
-				const Bool forced = ra3 && !selfPosOld && !forcedOld && sourceObj && sourceObj->getAI() &&
-					sourceObj->getAI()->getAIStateType() == AI_FORCE_ATTACK_OBJECT;
+				const Bool forced = (ra3 && !selfPosOld && !forcedOld && sourceObj && sourceObj->getAI() &&
+					sourceObj->getAI()->getAIStateType() == AI_FORCE_ATTACK_OBJECT) ||
+					WeaponSet::ra3IsSourceForceAttacking(sourceObj);
 				// OpenCNC (rules 4, E48 11-27, M-31; R39-01 (a), E1 + t22g-2 E3: the Peacekeepers' shotgun hits on a building at
 				// the building's position, the weapon's target) centred on the shooter, its damage has no victim: the object it
 				// was fired at kept for where it lands on a building's pieces (RA3BuildingDestruction; data only)
@@ -2959,10 +2983,10 @@ void WeaponStore::update()
 			if (ddi->m_ra3End)
 			{
 				RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt, ddi->m_ra3Direct);
-				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation, INVALID_ID, ddi->m_ra3Forced);
 			}
 			else
-				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation, INVALID_ID, ddi->m_ra3Forced);
 			WeaponEffect::ra3FixReplay(nullptr);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
 			ddi = m_weaponDDI.erase(ddi);
 		}
@@ -3015,10 +3039,10 @@ void WeaponStore::ra3DeliverRecords( UnsignedInt now )
 		if (ddi->m_ra3End)
 		{
 			RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt, ddi->m_ra3Direct);
-			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation, INVALID_ID, ddi->m_ra3Forced);
 		}
 		else
-			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation, INVALID_ID, ddi->m_ra3Forced);
 		WeaponEffect::ra3FixReplay(nullptr);
 		ddi = m_weaponDDI.erase(ddi);
 	}
@@ -3268,6 +3292,7 @@ void WeaponStore::setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* 
 	wi.m_ra3StoredTarget = end ? end->m_storedTarget : INVALID_ID;
 	wi.m_ra3EndAt = end && end->m_at ? *end->m_at : *pos;
 	wi.m_ra3Direct = end ? end->m_direct : FALSE;
+	wi.m_ra3Forced = WeaponSet::ra3IsSourceForceAttacking(TheGameLogic ? TheGameLogic->findObjectByID(sourceID) : nullptr);
 	m_weaponDDI.push_back(wi);
 }
 
@@ -3388,6 +3413,7 @@ void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
 		p.m_name.set(pe.name.c_str());
 		p.m_x = SageBinaryBinder::iniQuantizeNum(pe.x);
 		p.m_y = SageBinaryBinder::iniQuantizeNum(pe.y);
+		p.m_barrelOverride = pe.barrelOverride;
 		weapon->m_ra3Projectiles.push_back(p);
 	}
 	for (const Sage::BinaryWeaponItem::VetProjectileEntry &vpe : item.ra3VetProjectiles)
@@ -4015,6 +4041,21 @@ static Bool s_ra3ParkedEntering = FALSE;
 	return ra3WeaponCacheOn() && !(old != nullptr && old[0] == '1');
 }
 
+/*static*/ Bool Weapon::ra3AbilityPostTargetExactOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+UnsignedInt Weapon::ra3ParkedReadyDueFrame() const
+{
+	if (!ra3AbilityPostTargetExactOn() || !ra3ParkedStepOn() || !ra3MagnetMarkWeaponOn())
+		return 0;
+	if (m_ra3MarkTo == INVALID_ID || m_ra3EnterDue != 0 || m_whenWeCanFireAgain <= m_ra3MarkFrame)
+		return 0;
+	return m_whenWeCanFireAgain;
+}
+
 /*static*/ void Weapon::ra3ParkedEnter(Weapon *w, const Object *owner)
 {
 	if (w == nullptr || owner == nullptr)
@@ -4038,6 +4079,8 @@ void Weapon::ra3ParkedReadyMark(const Object *owner)
 			keep ? "kept (MAGNETIZED)" : "let go");
 	if (!keep)
 		ra3MarkSet(INVALID_ID, 0);
+	else if (ra3AbilityPostTargetExactOn())
+		m_ra3MarkFrame = m_whenWeCanFireAgain;
 }
 
 Bool Weapon::ra3RequestHeld(const Object *owner) const
@@ -4949,7 +4992,7 @@ Real Weapon::getAttackDistance(const Object *source, const Object *victimObj, co
 }
 
 //-------------------------------------------------------------------------------------------------
-Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos)
+Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos, Bool isForced)
 {
 	if (!m_template)
 		return 0.0f;
@@ -4960,7 +5003,7 @@ Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimO
 		return 0.0f;
 
 	// (R11.2 (3)) Red Alert 3: nothing against what all of its effects refuse
-	if (victimObj && m_template->ra3EffectsRefuse(victimObj, sourceObj))
+	if (victimObj && m_template->ra3EffectsRefuse(victimObj, sourceObj, 0, isForced))
 		return 0.0f;
 
 	WeaponBonus bonus;
@@ -5530,7 +5573,7 @@ Bool Weapon::ra3PreFireRequestMatured( const Object *source, const Object *victi
 {
 	if ( GGC_LOGIC_ENV("GGC_RA3_PREFIRE_LATENCY_OLD") && GGC_LOGIC_ENV("GGC_RA3_PREFIRE_LATENCY_OLD")[0] == '1' )
 		return TRUE;
-	if ( !TheGlobalData->m_ra3Only || !m_template->hasRA3Times() || getStatus() != READY_TO_FIRE || !ra3WantsPreFire( victim ) )
+	if ( !TheGlobalData->m_ra3Only || !m_template->hasRA3Times() || getStatus() != READY_TO_FIRE || !ra3WantsPreFire( victim, source ) )
 		return TRUE;
 	if ( source == nullptr || OpenCNCRules::ruleSetOf( source ) != OpenCNCRules::RULESET_RA3 )
 		return TRUE;
@@ -5769,12 +5812,12 @@ void Weapon::ra3AimAtPoint( const Coord3D &pos )
 	m_ra3AimedPoint = pos;
 }
 
-Bool Weapon::ra3WantsPreFireAt( const Coord3D *pos ) const
+Bool Weapon::ra3WantsPreFireAt( const Coord3D *pos, const Object *source ) const
 {
 	if( pos == nullptr || !m_template->hasRA3Times() )
 		return FALSE;
 	Ra3PreFirePointScope scope( pos );
-	return ra3WantsPreFire( nullptr );
+	return ra3WantsPreFire( nullptr, source );
 }
 
 Bool Weapon::ra3PreFireRequestMaturedAt( const Object *source, const Coord3D *pos )
@@ -6038,7 +6081,7 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 	{
 		// (S3-2) Red Alert 3's PreFire: a random PreAttackDelay each time it aims (ra3WantsPreFire says when)
 		delay = 0;
-		if( ra3WantsPreFire( victim ) )
+		if( ra3WantsPreFire( victim, source ) )
 		{
 			WeaponBonus bonus;
 			computeBonus( source, 0, bonus );
@@ -6247,7 +6290,24 @@ Bool Weapon::isDamageWeapon() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Weapon::ra3WantsPreFire( const Object *victim ) const
+Bool Weapon::ra3PreFirePerTargetSetOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_PERTARGET_SET_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+Int Weapon::ra3ShotsAtTarget( const Object *victim, const Coord3D *pos ) const
+{
+	if (m_ra3ShotsAtAimed <= 0)
+		return 0;
+	if (victim != nullptr)
+		return hasRA3AimedAt( victim ) ? m_ra3ShotsAtAimed : 0;
+	if (pos != nullptr)
+		return ra3AimedAtPoint( pos ) ? m_ra3ShotsAtAimed : 0;
+	return 0;
+}
+
+Bool Weapon::ra3WantsPreFire( const Object *victim, const Object *source ) const
 {
 	if( !m_template->hasRA3Times() )
 		return victim && !hasRA3AimedAt( victim );
@@ -6276,11 +6336,25 @@ Bool Weapon::ra3WantsPreFire( const Object *victim ) const
 			// PER_TARGET as at an object with another point = another target (R50D-59: 6F8A80 compares the three parts exactly, E2); the
 			// rest as an object's that it has not aimed at
 			if( victim == nullptr && s_ra3PreFirePoint != nullptr )
-				return ( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
-					? !( ra3AimedAtPoint( s_ra3PreFirePoint ) && m_ra3ShotsAtAimed > 0 )
-					: fromReady && !ra3AimedAtPoint( s_ra3PreFirePoint );
+			{
+				if ( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
+				{
+					const Int fired = ( source != nullptr && ra3PreFirePerTargetSetOn() )
+						? source->ra3ShotsFiredAtTarget( nullptr, s_ra3PreFirePoint )
+						: ( ra3AimedAtPoint( s_ra3PreFirePoint ) ? m_ra3ShotsAtAimed : 0 );
+					return fired <= 0;
+				}
+				return fromReady && !ra3AimedAtPoint( s_ra3PreFirePoint );
+			}
 			if( WeaponTemplate::ra3Round14On() && m_template->getRA3PreAttackPer() == 3 )
-				return victim && !( hasRA3AimedAt( victim ) && m_ra3ShotsAtAimed > 0 );
+			{
+				if ( !victim )
+					return FALSE;
+				const Int fired = ( source != nullptr && ra3PreFirePerTargetSetOn() )
+					? source->ra3ShotsFiredAtTarget( victim, nullptr )
+					: ( hasRA3AimedAt( victim ) ? m_ra3ShotsAtAimed : 0 );
+				return fired <= 0;
+			}
 			return fromReady && victim && !hasRA3AimedAt( victim );
 	}
 }

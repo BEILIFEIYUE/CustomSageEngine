@@ -72,6 +72,8 @@
 #include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/SelectionXlat.h"
+#include "GameClient/RA3UI.h"
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/AIPathfind.h"
@@ -567,6 +569,8 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 		}
 
 		case GameMessage::MSG_DO_MOVETO:
+		case GameMessage::MSG_DO_FORCEMOVETO:
+		case GameMessage::MSG_RA3_REVERSE_MOVE:
 			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, 500.0f ) )
 				v = ra3NamedVoice( obj, "VoiceRetreat" );
 			// (an amphibious unit) from land into the water, or out of it
@@ -805,6 +809,8 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 				break;
 
 			case GameMessage::MSG_DO_MOVETO:
+			case GameMessage::MSG_DO_FORCEMOVETO:
+			case GameMessage::MSG_RA3_REVERSE_MOVE:
 			case GameMessage::MSG_DO_ATTACKMOVETO:
 			case GameMessage::MSG_GET_REPAIRED:
 			case GameMessage::MSG_GET_HEALED:
@@ -1274,11 +1280,11 @@ static Object *iNeedAHero()
 // selected drawables in turn (A9A710) and stops at the first that can; none can: no order at all -- the forbidden cursor,
 // no message, no voice (r31 T1: 6670 times, E3; the user's test19-2: the room closed by 22 power plants, F1). A9A710:
 // no object, a STRUCTURE, not mobile (717410) or no AI: skipped; the point not seen by the local player (our shroud not
-// CLEAR, off the map too): the owner of the point's cell of type 4 (690B30) is ignored, its +0xF8 taken as set (E2: 7C1D99
-// clears it, 735C90 sets it, not exported: STAND-IN); 7D1670's enclose veto: none (no EncloseBehavior of ours: STAND-IN);
-// 796D50 -> 6AF940 = Pathfinder::ra3QuickReach (6AF3A0 on the level-1 zones, which keep the structures: what the
-// hierarchical search asks too), with the unit's own locomotor set (a loaded transport ship's
-// TransportShipLocomotorForUnitInteraction: not ours, STAND-IN). Rules 4 (Pathfinder::ra3Rules4Game); GGC_RA3_UI_REACH_OLD=1:
+// CLEAR, off the map too): the owner of the point's cell of type 4 (690B30) is ignored when live and registered in partition
+// (E1 + E2: *(obj+248) != 0 in A9A710 / 735C90, GGC_RA3_UI_PLACE_QUEUE_R3_OLD); 7D1670's enclose veto (ra3UiEncloseVetoed,
+// GGC_RA3_UI_ENCLOSE_REACH_OLD); 796D50 -> 6AF940 = Pathfinder::ra3QuickReach (6AF3A0 on the level-1 zones, which keep the
+// structures: what the hierarchical search asks too), with TransportShipLocomotorForUnitInteraction for ship garrisons.
+// Rules 4 (Pathfinder::ra3Rules4Game); GGC_RA3_UI_REACH_OLD=1:
 // Generals' test (the shroud passes; isQuickPathAvailable without the structures) for the cursor only and the order always
 // given, as before. Client only (no CRC); but an order refused is not in the replay
 static Bool ra3UiReachOn()
@@ -1355,7 +1361,20 @@ static Bool ra3SelectionCanReach( const Coord3D *pos )
 	{
 		const Pathfinder::RA3Cell *c = pf->ra3Cell( (Int)( pos->x * 0.05f ), (Int)( pos->y * 0.05f ) );
 		if( c != nullptr && c->type == 4 && c->owner != INVALID_ID )
-			ignore = c->owner;
+		{
+			const char *uiR3Env = getenv("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+			const Bool uiR3On = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(uiR3Env != nullptr && uiR3Env[0] == '1');
+			if( uiR3On )
+			{
+				const Object *ownerObj = TheGameLogic ? TheGameLogic->findObjectByID( c->owner ) : nullptr;
+				if( ownerObj != nullptr && ownerObj->friend_getConstPartitionData() != nullptr )
+					ignore = c->owner;
+			}
+			else
+			{
+				ignore = c->owner;
+			}
+		}
 	}
 	const DrawableList *all = TheInGameUI->getAllSelectedDrawables();
 	for( DrawableList::const_iterator it = all->begin(); it != all->end(); ++it )
@@ -1451,7 +1470,8 @@ GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *
 		PickAndPlayInfo info;
 		info.m_drawTarget = drawableInWay;
 		info.m_destination = pos;
-		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_MOVETO, &info );
+		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(),
+			InGameUI::ra3TacticalCursorChainOn() ? msgType : GameMessage::MSG_DO_MOVETO, &info );
 	}
 
 	if(TheStatsCollector)
@@ -2025,7 +2045,8 @@ void CommandTranslator::resolveContextTarget( Drawable *&draw, Object *&obj, Dra
 		obj = nullptr;
 	}
 
-	if ( TheInGameUI->isInForceMoveToMode() )
+	if ( TheInGameUI->isInForceMoveToMode() ||
+		(InGameUI::ra3TacticalCursorChainOn() && (TheInGameUI->isInAttackMoveToMode() || TheInGameUI->isInRA3ReverseMoveMode())) )
 	{
 		//Nulling out the draw and obj pointer will force the remainder of this code to evaluate
 		//a position interaction.
@@ -2847,6 +2868,10 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 		if( !validQuickPath )
 		{
 			msgType = GameMessage::MSG_DO_INVALID_HINT;
+		}
+		else if( InGameUI::ra3TacticalCursorChainOn() && TheInGameUI->isInAttackMoveToMode() )
+		{
+			msgType = GameMessage::MSG_DO_ATTACKMOVETO_HINT;
 		}
 		else if( TheInGameUI->isInWaypointMode() )
 		{
@@ -4517,6 +4542,13 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 			m_rightMouseUpAnchor = msg->getArgument( 0 )->pixel;
 			m_rightMouseUpTimeMs = (UnsignedInt) msg->getArgument( 2 )->integer;
 
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
+
 			//Kris: July 7, 2003. Added this code to deselect build placement mode when right clicked. This fixes
 			//a bug where you couldn't cancel the sneak attack mode via right click. This only happened when you
 			//didn't have anything selected which is possible via the shortcut bar. Normally, it would get deselected
@@ -4534,6 +4566,12 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		//-----------------------------------------------------------------------------
 		case GameMessage::MSG_MOUSE_RIGHT_DOUBLE_CLICK:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
 			if( TheGlobalData->m_useAlternateMouse && TheGlobalData->m_doubleClickAttackMove )
 			{
 				// create the message and append arguments for a guard location
@@ -4555,6 +4593,12 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		}
 		case GameMessage::MSG_MOUSE_RIGHT_CLICK:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
 			// OpenCNC (R10.1): GGC_CLICK_LOG=1: each right click as the orders see it
 			static const Bool s_clickLog = getenv("GGC_CLICK_LOG") != nullptr;
 			if (s_clickLog)

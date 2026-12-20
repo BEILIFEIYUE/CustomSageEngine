@@ -528,9 +528,23 @@ void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
 	const Bool rift = mode() == 0 && d->m_riftDuration > 0 && ra3HasTeleportData() && !ra3RiftSplit();
 	if (mode() == 0 && !rift)
 	{
-		// 7B61A0: the place stored, what the Filter takes within Radius stored (the old markers and list gone first); its OCL there (the
-		// Chronosphere's persistent sphere: kept, 7A7CA0 kills it; one made before is left: STAND-IN, E0)
-		m_ra3Fx = INVALID_ID;
+		// OpenCNC (rules 4, Route 1 R1-1 CHRONO_OCL_SNAP: 0x7B61A0 line 122 checks `if (!ptr2[32])` before spawning OCL so re-selecting
+		// the Chronosphere store point reuses/preserves the single persistent sphere handle until 0x7A7CA0 kills it, instead of dropping
+		// m_ra3Fx and leaking an orphan persistent sphere; if the old sphere died meanwhile, allow recreating it; =1: reset m_ra3Fx as before, E1 + E2)
+		const char *chronoSnapOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_OCL_SNAP_OLD");
+		const Bool keepSphere = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(chronoSnapOld != nullptr && chronoSnapOld[0] == '1');
+		if (!keepSphere)
+		{
+			m_ra3Fx = INVALID_ID;
+		}
+		else if (m_ra3Fx != INVALID_ID)
+		{
+			Object *fxObj = TheGameLogic->findObjectByID(m_ra3Fx);
+			if (fxObj == nullptr || fxObj->isEffectivelyDead())
+				m_ra3Fx = INVALID_ID;
+			else
+				fxObj->setPosition(&loc);
+		}
 		ra3StoreAt(loc);
 		if (logArrivals() && ra3RiftSplit())	// (E219) the rift's store: the pick only (B-RIFT1)
 			fprintf(stderr, "[ra3chrono] frame %u the rift's store picks at %.1f %.1f: %u stored, nothing sent\n", TheGameLogic->getFrame(),

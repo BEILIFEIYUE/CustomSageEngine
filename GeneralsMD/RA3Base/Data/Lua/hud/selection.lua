@@ -70,7 +70,8 @@ local WORKING = { attackMoveButton = true, stopButton = true, aggressiveStanceBu
                   forceMoveButton = true, reverseMoveButton = true, waypointModeButton = true,
                   planningModeButton = true, unitIntroButton = true }
 -- (R11.3) the orders' keys by their slots (DefaultHotKeys)
-local ORDER_SLOTS = { AttackMove = "attackMoveButton", Stop = "stopButton", ReverseMove = "reverseMoveButton",
+local ORDER_SLOTS = { AttackMove = "attackMoveButton", ForceAttackMove = "attackMoveButton",
+                      Stop = "stopButton", ReverseMove = "reverseMoveButton",
                       ForceMove = "forceMoveButton", StanceAggressive = "aggressiveStanceButton",
                       StanceGuard = "guardStanceButton", StanceHoldPosition = "holdGroundStanceButton",
                       StanceHoldFire = "holdFireStanceButton" }
@@ -130,29 +131,49 @@ local function order(name)
     game.select(ids)
     game.stop()
   elseif name == "attackMoveButton" then
-    aim.start("attackMove", function(x, y)
-      game.select(ids)
-      game.attackMove(x, y)
-    end)
+    if aim.what() == "attackMove" then
+      s.forceAttackMove = false
+      game.commandMode("forceAttack", s.ctrl == true)
+      aim.cancel()
+    else
+      aim.start("attackMove", function(x, y)
+        s.forceAttackMove = false
+        game.commandMode("forceAttack", s.ctrl == true)
+        game.select(ids)
+        game.attackMove(x, y)
+      end, "attackMove")
+    end
   elseif name == "forceAttackButton" then
-    aim.start("forceAttack", function(x, y, at)
-      game.select(ids)
-      if at.object then
-        game.forceAttack(at.object)
-      else
-        game.forceAttackGround(x, y)
-      end
-    end, "forceAttack")
+    if aim.what() == "forceAttack" then
+      aim.cancel()
+    else
+      aim.start("forceAttack", function(x, y, at)
+        game.select(ids)
+        if at.object then
+          game.forceAttack(at.object)
+        else
+          game.forceAttackGround(x, y)
+        end
+      end, "forceAttack")
+    end
   elseif name == "forceMoveButton" then
-    aim.start("forceMove", function(x, y)
-      game.select(ids)
-      game.forceMove(x, y)
-    end, "forceMove")
+    if aim.what() == "forceMove" then
+      aim.cancel()
+    else
+      aim.start("forceMove", function(x, y)
+        game.select(ids)
+        game.forceMove(x, y)
+      end, "forceMove")
+    end
   elseif name == "reverseMoveButton" then
-    aim.start("reverseMove", function(x, y)
-      game.select(ids)
-      game.reverseMove(x, y)
-    end)
+    if aim.what() == "reverseMove" then
+      aim.cancel()
+    else
+      aim.start("reverseMove", function(x, y)
+        game.select(ids)
+        game.reverseMove(x, y)
+      end, "reverseMove")
+    end
   elseif name == "waypointModeButton" then
     s.waypoints = not s.waypoints
     game.commandMode("waypoint", s.waypoints or s.alt)
@@ -374,6 +395,23 @@ local function useAbility()
     local function aimed(x, y, at)
       if a.target == "object" and not at.object then
         aim.start(a.power, aimed, nil, nil, a)
+        return
+      end
+      local groundTarget = not (a.target ~= "position" and at.object)
+      if groundTarget and game.ruleSwitch and game.ruleSwitch("GGC_RA3_SP_MIN_RANGE_CURSOR_OLD") and game.powerLocationValid then
+        local validUsers = {}
+        for _, id in ipairs(users) do
+          if game.powerLocationValid(id, a.power, x, y) then
+            validUsers[#validUsers + 1] = id
+          end
+        end
+        if #validUsers == 0 then
+          aim.start(a.power, aimed, nil, nil, a)
+          return
+        end
+        for _, id in ipairs(validUsers) do
+          game.power(id, a.power, x, y)
+        end
         return
       end
       for _, id in ipairs(users) do
@@ -734,6 +772,11 @@ function selection.update(ms)
     s.flags = #flags > 0 or nil
   end
   if #ids == 0 then
+    local what = aim.what()
+    if what == "attackMove" or what == "forceAttack" or what == "forceMove" or what == "reverseMove" or what == "rallyPoint" then
+      aim.cancel()
+    end
+    s.units = false
     -- OpenCNC (E182 12-07, PT6-C2 / R47D-10) an ore node selected alone (nobody's): its portrait, name, health and ore left (B207C0
     -- gives the panel the selected object's, E2); nothing to order
     local selected = game.selection()
@@ -883,12 +926,24 @@ function selection.update(ms)
     reverse = reverse or o.canReverse == true
   end
   s.units = units
+  local aimWhat = aim.what()
+  if aimWhat ~= "attackMove" and s.forceAttackMove then
+    s.forceAttackMove = false
+    game.commandMode("forceAttack", s.ctrl == true or aimWhat == "forceAttack")
+  end
+  if not units and (aimWhat == "attackMove" or aimWhat == "forceAttack" or aimWhat == "forceMove" or aimWhat == "reverseMove") then
+    aim.cancel()
+    aimWhat = nil
+  end
   s.enabled = {}
   local planning = game.planning()
   local intro = templateOf(first.template)
   intro = intro and intro.unitIntro ~= nil
   for name, b in pairs(s.commands) do
     local enabled = units and WORKING[name] == true and (name ~= "reverseMoveButton" or reverse)
+    if enabled and STANCES[name] and first.stances and game.ruleSwitch and game.ruleSwitch("GGC_RA3_DEFENSE_STOP_CLEAR_OLD") then
+      enabled = first.stances[STANCES[name]] == true
+    end
     if name == "unitIntroButton" then
       enabled = intro
     end
@@ -896,7 +951,11 @@ function selection.update(ms)
       enabled = false
     end
     local lit = units and (STANCES[name] == stance or (name == "waypointModeButton" and s.waypoints == true) or
-                           (name == "planningModeButton" and planning))
+                           (name == "planningModeButton" and planning) or
+                           (name == "attackMoveButton" and aimWhat == "attackMove") or
+                           (name == "forceAttackButton" and (aimWhat == "forceAttack" or s.ctrl == true)) or
+                           (name == "forceMoveButton" and aimWhat == "forceMove") or
+                           (name == "reverseMoveButton" and aimWhat == "reverseMove"))
     s.enabled[name] = enabled
     showCommand(b, enabled, lit)
   end
@@ -930,7 +989,7 @@ function selection.key(name, down, repeated, ctrl, alt, slot)
   -- mode); not taken (the game's own key map sees them too)
   if slot == "ForceAttack" then
     s.ctrl = down
-    game.commandMode("forceAttack", down)
+    game.commandMode("forceAttack", down or aim.what() == "forceAttack" or (aim.what() == "attackMove" and s.forceAttackMove == true))
     return false
   end
   if slot == "WaypointMode" then
@@ -960,6 +1019,10 @@ function selection.key(name, down, repeated, ctrl, alt, slot)
       return false
     end
     if down and not repeated and s.enabled and s.enabled[button] then
+      if slot == "ForceAttackMove" then
+        s.forceAttackMove = aim.what() ~= "attackMove"
+        game.commandMode("forceAttack", s.forceAttackMove or s.ctrl == true)
+      end
       order(button)
     end
     return true

@@ -225,12 +225,15 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		return;
 	if (d->m_ra3MustBeMoving)
 	{
-		// (E265M 12-16) the Uprising merge's IS_MOVING / isMoving: for an Uprising object's collide only (a Red Alert 3 one's:
-		// the other's speed alone, as before the merge)
+		// OpenCNC (rules 4, Route 1 R1-2 COLLIDE_MOVING_LOCO: 0x7A3350 TARGET_MUST_BE_MOVING checks AI + CurLocomotor + *(float*)(loco+56) > 0.1f, E1)
 		const Bool rauWay = SageAssetManager::gameForEngineName(me->getTemplate()->getName().str()) == Sage::Game::Uprising;
-		const Bool otherMoving = (rauWay && (RA3WeaponStatuses::isOn(other, "IS_MOVING") ||
-								 (other->getAI() != nullptr && other->getAI()->isMoving()))) ||
-		                         (other->getPhysics() != nullptr && other->getPhysics()->getVelocityMagnitude() > 0.1f);
+		const char *locoOld = GGC_LOGIC_ENV("GGC_RA3_COLLIDE_MOVING_LOCO_OLD");
+		const Bool ra3LocoSpeed = !rauWay && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(locoOld != nullptr && locoOld[0] == '1');
+		const Bool otherMoving = ra3LocoSpeed
+			? (other->getAI() != nullptr && other->getAI()->ra3LocomotorSpeedAbove(0.1f))
+			: ((rauWay && (RA3WeaponStatuses::isOn(other, "IS_MOVING") ||
+			               (other->getAI() != nullptr && other->getAI()->isMoving()))) ||
+			   (other->getPhysics() != nullptr && other->getPhysics()->getVelocityMagnitude() > 0.1f));
 		if (!otherMoving)
 			return;
 	}

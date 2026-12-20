@@ -83,12 +83,39 @@ struct SummaryStats
 	int activeHotSpotMarkers = 0;
 };
 
+struct ActiveCampaignMission
+{
+	bool active = false;
+	bool wasCampaign = false;
+	bool lastWon = false;
+	std::string faction;
+	int mission = 0;
+	int missionCount = 0;
+	std::string difficulty;
+	std::string mapName;
+	std::string displayNameKey;
+	std::string displayName;
+	std::string commanderPortrait;
+	std::string commanderPersonality;
+};
+
 Bool campaignData5On();
+Bool campaignMissionR3On();
 
 void loadFromDatabase();
 void reset();
+void update();
+void onGameReset();
 
 SummaryStats summaryStats();
+
+// 3. Single-Player 3D Campaign Mission Launcher & Completion Flow (Route 3, GGC_RA3_CAMPAIGN_MISSION_R3_OLD)
+bool startMission(const char *faction, int mission1Based, const char *difficulty, class AsciiString &why);
+bool restartMission(class AsciiString &why);
+void notifyMissionVictory();
+void clearReturnToMenu();
+bool isMissionActive();
+const ActiveCampaignMission &activeMission();
 
 // 1. IntelDB (0x1F9865CE)
 const std::vector<IntelDBEntrySpec> &intelEntries();

@@ -1093,12 +1093,20 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 		static const Int SUBMERGED = RA3WeaponStatuses::statusIndex("SUBMERGED");
 		static const Int SURFACED = RA3WeaponStatuses::statusIndex("SURFACED");
 		static const Int SURFACED_IMMOBILE = RA3WeaponStatuses::statusIndex("SURFACED_IMMOBILE");
+		static const Int OVER_WATER_ST = RA3WeaponStatuses::statusIndex("OVER_WATER");
+		const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+		const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 		const AIUpdateInterface *ai = victim->getAI();
 		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		const Bool posIsWater = TheTerrainLogic && pos && TheTerrainLogic->isUnderwater(pos->x, pos->y);
+		const Bool locoOnWaterNow = (loco && loco->isRA3OnWater()) &&
+			(!waterAntiFix || posIsWater || RA3WeaponStatuses::isOn(victim, OVER_WATER_ST) ||
+			 (loco->getLegalSurfaces() & LOCOMOTORSURFACE_GROUND) == 0);
 		if (RA3WeaponStatuses::isOn(victim, SUBMERGED))
 			mask |= WEAPON_ANTI_SUBMERGED;
 		else if (RA3WeaponStatuses::isOn(victim, SURFACED) || RA3WeaponStatuses::isOn(victim, SURFACED_IMMOBILE) ||
-		         (loco && loco->isRA3OnWater()))
+		         locoOnWaterNow)
 			mask |= WEAPON_ANTI_WATER;
 		else if (victim->isKindOf(KINDOF_STRUCTURE))
 			return mask | WEAPON_ANTI_STRUCTURE |
@@ -1217,7 +1225,41 @@ Bool WeaponSet::ra3FriendWeaponTargetOn()
 	return !(v != nullptr && v[0] == '1');
 }
 
-static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim);
+Bool WeaponSet::ra3ForceAttackFriendOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FORCE_ATTACK_FRIEND_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+Bool WeaponSet::ra3IsSourceForceAttacking(const Object *source, Bool explicitForced)
+{
+	if (!ra3ForceAttackFriendOn())
+		return FALSE;
+	if (explicitForced)
+		return TRUE;
+	if (source != nullptr && source->isKindOf(KINDOF_PROJECTILE))
+	{
+		ObjectID launcherID = source->getProducerID();
+		for (BehaviorModule **u = const_cast<Object *>(source)->getBehaviorModules(); u && *u; ++u)
+			if (ProjectileUpdateInterface *pui = (*u)->getProjectileUpdateInterface())
+			{
+				if (pui->projectileGetLauncherID() != INVALID_ID)
+					launcherID = pui->projectileGetLauncherID();
+				break;
+			}
+		source = (launcherID != INVALID_ID && TheGameLogic) ? TheGameLogic->findObjectByID(launcherID) : nullptr;
+	}
+	if (source == nullptr)
+		return FALSE;
+	if (RA3WeaponStatuses::isOn(source, "FORCE_ATTACKING"))
+		return TRUE;
+	const AIUpdateInterface *ai = source->getAI();
+	return ai != nullptr && (ai->getAIStateType() == AI_FORCE_ATTACK_OBJECT || ai->getAIStateType() == AI_ATTACK_POSITION);
+}
+
+static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim, Bool isForced = FALSE);
 
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (5)) Red Alert 3: what one of its weapon slots chooses (IDA round 5: 0x79B8D0, 0x712FE0, 0x6DED20, 0x6F8B60).
@@ -1456,8 +1498,13 @@ UnsignedInt WeaponSet::ra3ParkedEnterPending() const
 	UnsignedInt soonest = 0;
 	if (Weapon::ra3ParkedStepOn())
 		for (const Weapon *w : m_ra3Cache)
+		{
 			if (w->ra3EnterDueFrame() != 0 && (soonest == 0 || w->ra3EnterDueFrame() < soonest))
 				soonest = w->ra3EnterDueFrame();
+			const UnsignedInt readyDue = w->ra3ParkedReadyDueFrame();
+			if (readyDue != 0 && (soonest == 0 || readyDue < soonest))
+				soonest = readyDue;
+		}
 	return soonest;
 }
 
@@ -1480,6 +1527,28 @@ Weapon *WeaponSet::ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> 
 	return nullptr;
 }
 
+Int WeaponSet::ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos) const
+{
+	Int total = 0;
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		if (m_weapons[i] != nullptr)
+			total += m_weapons[i]->ra3ShotsAtTarget(victim, pos);
+	for (const Weapon *w : m_ra3Cache)
+		if (w != nullptr)
+			total += w->ra3ShotsAtTarget(victim, pos);
+	return total;
+}
+
+void WeaponSet::ra3LeftAimAll()
+{
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		if (m_weapons[i] != nullptr)
+			m_weapons[i]->ra3LeftAim();
+	for (Weapon *w : m_ra3Cache)
+		if (w != nullptr)
+			w->ra3LeftAim();
+}
+
 //-------------------------------------------------------------------------------------------------
 Bool WeaponSet::ra3ReachOld()
 {
@@ -1498,7 +1567,7 @@ Bool WeaponSet::antiAllows(Int antiMask, Int forbiddenMask, Int victimMask)
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (3)) whether a weapon may target the victim: one of its RequiredAntiMask classes, none of its ForbiddenAntiMask
 	ones (Red Alert 3), and, for Red Alert 3's weapons, not every one of its effects refusing it */
-static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim)
+static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim, Bool isForced)
 {
 	if (!weapon->getTemplate()->ra3FiringStatusAllows(source))
 		return false;
@@ -1506,7 +1575,7 @@ static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object
 	const Int mask = getVictimAntiMask(victim, ((anti | forbidden) & WEAPON_ANTI_RA3_SURFACE) != 0);
 	if (!WeaponSet::antiAllows(anti, forbidden, mask))
 		return false;
-	return !weapon->getTemplate()->ra3EffectsRefuse(victim, source);
+	return !weapon->getTemplate()->ra3EffectsRefuse(victim, source, 0, isForced);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1594,6 +1663,9 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 			if (!weapon || weapon->getStatus() != READY_TO_FIRE)
 				continue;
 			if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
+				continue;
+			// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
+			if (source->getAI() != nullptr && !source->getAI()->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)slot))
 				continue;
 			// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM / SLOT_BODY_AIM: 759DF0's slot aim) its turret aimed, or the body (ra3SlotAimPasses)
 			if (!ra3SlotAimPasses(m_curWeaponTemplateSet, source, slot, weapon, victim))
@@ -1835,6 +1907,9 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 	//First determine if we are attacking an object or the ground and get the
 	//appropriate weapon anti mask.
 	WeaponAntiMaskType targetAntiMask;
+	const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 	if( victim )
 	{
 		//Attacking a specific object -- get the victim's anti weapon mask!
@@ -1845,11 +1920,20 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 	}
 	else
 	{
-		//Attacking the ground so this is obvious.
+		//Attacking the ground/water coordinate (IDA 0x007421B0: water point -> ANTI_WATER, dry land -> ANTI_GROUND | ANTI_LAND).
 		targetAntiMask = WEAPON_ANTI_GROUND;
-		// OpenCNC: Red Alert 3's weapons that can hit land or water units may fire at the ground
 		if (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE)
-			targetAntiMask = (WeaponAntiMaskType)(targetAntiMask | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER);
+		{
+			if (waterAntiFix && pos != nullptr)
+			{
+				const Bool posOnWater = TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y);
+				targetAntiMask = posOnWater ? WEAPON_ANTI_WATER : (WeaponAntiMaskType)(WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND);
+			}
+			else
+			{
+				targetAntiMask = (WeaponAntiMaskType)(targetAntiMask | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER);
+			}
+		}
 	}
 
 
@@ -1925,10 +2009,30 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 		if ((m_totalAntiMask & targetAntiMask) == 0)
 			return ATTACKRESULT_INVALID_SHOT;
 
-		//If we don't have a victim, we are force attacking a position. Because
-		//of the weapon mask check preceding this, the attack is possible!
+		//If we don't have a victim, we are force attacking a position.
 		if( !victim )
+		{
+			if (waterAntiFix && (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE) != 0 && !ra3AntiOld())
+			{
+				Int pFirst = isCurWeaponLocked() ? m_curWeapon : (specificSlot != (WeaponSlotType)-1 ? specificSlot : WEAPONSLOT_COUNT - 1);
+				Int pLast  = isCurWeaponLocked() ? m_curWeapon : (specificSlot != (WeaponSlotType)-1 ? specificSlot : PRIMARY_WEAPON);
+				Bool anySlotTakesPos = FALSE;
+				for (Int i = pFirst; i >= pLast; --i)
+				{
+					const Weapon *w = m_weapons[i];
+					if (!w)
+						continue;
+					if ((w->getAntiMask() & targetAntiMask) != 0 && (w->getForbiddenAntiMask() & targetAntiMask) == 0)
+					{
+						anySlotTakesPos = TRUE;
+						break;
+					}
+				}
+				if (!anySlotTakesPos)
+					return ATTACKRESULT_INVALID_SHOT;
+			}
 			return okResult;
+		}
 
 		if (!isAnyWithinTargetPitch(source, victim))
 			return ATTACKRESULT_INVALID_SHOT;
@@ -1955,12 +2059,13 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 		// with ForbiddenAntiMask)
 		// (GGC_RA3_ANTI_OLD=1: as before)
 		const Bool ra3Set = (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE) != 0 && !ra3AntiOld();
+		const Bool forcedAttack = isForcedAttack(attackType);
 		for( Int i = first; i >= last ; --i )
 		{
 			Weapon *weapon = m_weapons[ i ];
-			if (weapon && ra3Set && !weaponTakes(weapon, source, victim))
+			if (weapon && ra3Set && !weaponTakes(weapon, source, victim, forcedAttack))
 				continue;
-			if (weapon && weapon->estimateWeaponDamage( source, victim ))
+			if (weapon && weapon->estimateWeaponDamage( source, victim, forcedAttack ))
 			{
 				//Kris: Aug 22, 2003
 				//Surgical fix so Jarmen Kell doesn't get a targeting cursor on enemy vehicles unless he is in snipe mode.
