@@ -239,6 +239,8 @@ void open(lua_State *L);
 /// drawn on the ground under the mouse (RA3ModelDraw::renderRadiusCursor); set by game.aimCursor(power), none again by
 /// game.aimCursor()
 class WeaponObjectFilter;
+class SpecialPowerTemplate;
+enum ObjectID CPP_11(: Int);
 namespace RA3AimCursor
 {
 const std::vector<RA3UIData::DecalComponent> &components();
@@ -251,7 +253,8 @@ float radius();     ///< the power's RadiusCursorRadius
 enum Target { TARGET_POSITION = 0, TARGET_OBJECT = 1, TARGET_EITHER = 2 };
 /// (2026-10-30) `filter`: the power's ObjectFilter (SpecialPowerTemplate::getRA3ObjectFilter), when it has one: over an
 /// object it decides (from the first one selected), not `relations`
-void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter);
+void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter,
+                const SpecialPowerTemplate *powerTmpl = nullptr, ObjectID sourceID = (ObjectID)0);
 /// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none), -1 when nothing is aimed
 int pointer(const Object *hovered);
 bool aiming();
@@ -284,6 +287,13 @@ struct RangeCircle
 	int mode = 0;
 };
 void rangeCircles(std::vector<RangeCircle> &out);
+struct RangeBox
+{
+	int ilo = 0, jlo = 0, ihi = 0, jhi = 0;
+	float baseZ = 0.0f, heightVar = 50.0f;
+};
+void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx);
+bool buildCloudBoxAddOn();
 }
 
 /// OpenCNC (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) Red Alert 3's placement assistance, the interface's only

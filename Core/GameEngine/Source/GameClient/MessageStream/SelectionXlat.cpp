@@ -691,6 +691,13 @@ GameMessageDisposition SelectionTranslator::onMouseoverDrawableHint(MAYBE_UNUSED
 		return KEEP_MESSAGE;
 	}
 
+	if (InGameUI::ra3TacticalCursorChainOn() &&
+	    (TheInGameUI->isInForceAttackMode() || TheInGameUI->isInAttackMoveToMode() ||
+	     TheInGameUI->isInForceMoveToMode() || TheInGameUI->isInRA3ReverseMoveMode()))
+	{
+		return KEEP_MESSAGE;
+	}
+
 	GameMessage::Type msgType = TheGameClient->evaluateContextCommand(draw, draw->getPosition(), CommandTranslator::EVALUATE_ONLY);
 	if( msgType != GameMessage::MSG_INVALID )
 	{
@@ -717,11 +724,17 @@ GameMessageDisposition SelectionTranslator::onMouseoverDrawableHint(MAYBE_UNUSED
 	{
 		if( CanSelectDrawable( draw, FALSE ) )
 		{
-			TheMouse->setCursor(Mouse::SELECTING);
+			if (InGameUI::ra3TacticalCursorChainOn())
+				TheInGameUI->setMouseCursor(Mouse::SELECTING);
+			else
+				TheMouse->setCursor(Mouse::SELECTING);
 		}
 		else
 		{
-			TheMouse->setCursor( Mouse::ARROW );
+			if (InGameUI::ra3TacticalCursorChainOn())
+				TheInGameUI->setMouseCursor(Mouse::ARROW);
+			else
+				TheMouse->setCursor( Mouse::ARROW );
 		}
 	}
 

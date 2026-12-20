@@ -3421,11 +3421,13 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 	const Bool easingOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_EASING_OLD")[0] == '1';
 	const char *slowEnv = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD");
 	const Bool slowDownNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(slowEnv != nullptr && slowEnv[0] == '1');
-	if (!easingOld && (m_template->m_takeOffAndLandingEasing > 0.0f || (slowDownNew && m_template->m_takeOffAndLandingSpeed > 0.0f)) &&
+	const Bool droneZ = RA3Mover::droneHoverMoverOn(obj, this) && m_template->m_ra3TakeOffAndLandingSpeed > 0.0f;
+	const Real tolSpeed = droneZ ? m_template->m_ra3TakeOffAndLandingSpeed : m_template->m_takeOffAndLandingSpeed;
+	if (!easingOld && (m_template->m_takeOffAndLandingEasing > 0.0f || (slowDownNew && tolSpeed > 0.0f)) &&
 		Pathfinder::ra3Rules4Game())
 	{
 		const Real left = fabs(d);
-		Real v = m_template->m_takeOffAndLandingSpeed;
+		Real v = tolSpeed;
 		if (m_template->m_takeOffAndLandingEasing > 0.0f)
 			v = min(v, min(1.0f, ra3Easing(m_template->m_takeOffAndLandingEasing)) * left);	// (E153 12-05, ARP-8)
 		Real move = d;
@@ -3461,7 +3463,7 @@ Bool Locomotor::handleRA3TakeOffAndLanding(Object* obj, PhysicsBehavior *physics
 		const Real eased = step * min(1.0f, 0.1f / easing);
 		step = max(eased, min(step, 0.5f));
 	}
-	step = min(step, m_template->m_takeOffAndLandingSpeed);
+	step = min(step, tolSpeed);
 	const Real wantVelZ = d < 0.0f ? -step : step;
 	Coord3D force;
 	force.x = 0.0f;
@@ -3509,8 +3511,10 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 	if (m_template->m_ra3WaterTransitionFX && LogicPhysics::waterCrossingFX(obj))
 		ra3WaterCrossing(obj);
 
-	// OpenCNC (Red Alert 3, R5.9): the Japanese transformers take off and land at their own pace
-	if (m_template->m_takeOffAndLandingSpeed > 0.0f && LogicPhysics::ownTakeOffAndLanding(obj) &&
+	// OpenCNC (Red Alert 3, R5.9): the Japanese transformers take off and land at their own pace;
+	// (rules 4, Allies playtest #1a; 78D510 -> 744BA0 -> 6FAF10, E2) RepairDrone airborne HOVER steps Z kinematically by RA3TakeOffAndLandingSpeed
+	if (((m_template->m_takeOffAndLandingSpeed > 0.0f && LogicPhysics::ownTakeOffAndLanding(obj)) ||
+		 (RA3Mover::droneHoverMoverOn(obj, this) && m_template->m_ra3TakeOffAndLandingSpeed > 0.0f)) &&
 		(m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT || m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE) &&
 		!obj->isDisabledByType(DISABLED_HELD))
 		return handleRA3TakeOffAndLanding(obj, physics);
@@ -3827,7 +3831,11 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 	if (RA3Mover::hoverFlyOn(obj, this))
 		if (AIUpdateInterface *ai = obj->getAI())
 			if (RA3Mover *mover = ai->getRA3Mover())
+			{
+				if (RA3Mover::droneHoverMoverOn(obj, this) && mover->getLoco().speed > 0.0f)
+					mover->ra3CarrySpeed(mover->getLoco().speed);
 				mover->ra3HoverStop();
+			}
 	// OpenCNC (rules 4, E197 12-07, the miner's facing 8e; R48A-19, E2: 7D8120 -> 778800 clears Loc64 0x2000 for every locomotor) any unit
 	// with a mover: the facing 7159F0 took at its path's first node dropped (its next path takes the facing it has then); speed and
 	// braking as they were. GGC_RA3_MOVER_H0_CLEAR_OLD=1: only the HOVER fliers' above, as before

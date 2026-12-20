@@ -11669,7 +11669,15 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 			}
 			continue;
 		}
-		// a friend: looked at when it stands at its goal cell (6DD350), or any with movingToo (the search: +129)
+		// a friend: looked at when it stands at its goal cell (6DD350), or any with movingToo (the search: +129);
+		// OpenCNC (rules 4, Allies playtest #3; GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD) as with non-allies above, the unit's own goal
+		// transport (e.g. a parked Century Bomber while State 15 ignores the AlliedAirfield) does not block its passengers
+		if (ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD")[0] == '1'))
+		{
+			const Object *goal = ai != nullptr ? const_cast<AIUpdateInterface *>( ai )->getGoalObject() : nullptr;
+			if (goal != nullptr && (u == goal || u == goal->getContainedBy()))
+				continue;
+		}
 		const Bool standing = RA3Push::standsAtGoal( u );
 		if (!standing && !movingToo)
 			continue;
@@ -15719,7 +15727,14 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 	auto kY = [&]( Int k ) -> Int { return m_ra3Y0 + (k % WH) / W; };
 	auto kL = [&]( Int k ) -> Int { return k / WH + 1; };
 	const Bool layersOn = ra3LayersActive();	// (e6_r30)
-	const Bool zoneOn = ra3Rules4Game() && !ra3ZoneOld();
+	const Bool ignoreRouteFix = ra3Rules4Game() && ignore != INVALID_ID &&
+		!(GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD")[0] == '1');
+	const RA3Cell *rawStartCell = layersOn ? ra3CellL( sL, sX, sY ) : ra3Cell( sX, sY );
+	const RA3Cell *rawGoalCell = layersOn ? ra3CellL( gL, gX, gY ) : ra3Cell( gX, gY );
+	const Bool ignoreStructureInvolved = ignoreRouteFix &&
+		((rawStartCell != nullptr && rawStartCell->type == 4 && rawStartCell->owner == ignore) ||
+		 (rawGoalCell != nullptr && rawGoalCell->type == 4 && rawGoalCell->owner == ignore));
+	const Bool zoneOn = ra3Rules4Game() && !ra3ZoneOld() && !ignoreStructureInvolved;
 	const UnsignedInt rsurf = ra3SurfMask( TheGameLogic->findObjectByID( who ) );	// (e7_surf: 696FC0 / 688C70 on Red Alert 3's bits)
 	const Int cls = rsurf != 0 ? ra3ZoneClassMask( rsurf ) : ra3ZoneClass( surfaces );
 	auto dist = []( Int ax, Int ay, Int bx, Int by ) -> Int
@@ -15728,8 +15743,8 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 		return 10 * (dx > dy ? dx : dy) + 4 * (dx > dy ? dy : dx);
 	};
 	// 696CF0: the start's cell of type 4 (+181 = 0) or the goal's cell: no search (no callback: no route, +169 = 1, no record)
-	const RA3Cell *startCell = layersOn ? ra3CellL( sL, sX, sY ) : ra3Cell( sX, sY );
-	const Bool type4 = startCell != nullptr && startCell->type == 4;
+	const RA3Cell *startCell = rawStartCell;
+	const Bool type4 = startCell != nullptr && startCell->type == 4 && !(ignoreRouteFix && startCell->owner == ignore);
 	if (type4 || (sX == gX && sY == gY && sL == gL))
 	{
 		R.r181 = !type4;
@@ -15755,7 +15770,11 @@ void Pathfinder::ra3G20RouteR29( ObjectID who, Bool extend, Int sX, Int sY, Int 
 		auto cellT = [&]( Int X, Int Y ) -> Int
 		{
 			const RA3Cell *q = layersOn ? ra3CellL( gL, X, Y ) : ra3Cell( X, Y );
-			return q != nullptr ? (Int)q->type : -1;
+			if (q == nullptr)
+				return -1;
+			if (ignoreRouteFix && q->type == 4 && q->owner == ignore)
+				return 0;
+			return (Int)q->type;
 		};
 		if (cellT( gX, gY ) == 4)
 		{
@@ -17642,6 +17661,11 @@ Bool Pathfinder::ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid 
 					if (!target)
 						return FALSE;
 					continue;
+				}
+				if (ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD")[0] == '1'))
+				{
+					if (goal != nullptr && (u == goal || u == goal->getContainedBy()))
+						continue;
 				}
 				// a friend, standing or moving, of any PathPriority (E3, trace 20261111T215126Z f24724: the Hammer's point 40 ahead
 				// refused for c7, a conscript, in its 2 x 2 box)

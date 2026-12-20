@@ -109,6 +109,11 @@ local CURSORS = {
 }
 
 local function cursorAt(x, y)
+  local chainOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD")
+  if chainOn and ui.hover and ui.hover() then
+    ui.cursor(nil)
+    return
+  end
   local _, can = target(x, y)
   if game.tacticalCursor and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSORS_OLD")) then
     local c = game.tacticalCursor(s.mode == "sell" and "sell" or "repair", s.faction, can)
@@ -271,6 +276,9 @@ function commandmodebar.update()
   end
   if not enabled and s.mode then
     commandmodebar.setMode(nil)
+  elseif s.mode and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD")) then
+    local x, y = ui.mouse()
+    cursorAt(x, y)
   end
 end
 

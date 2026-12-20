@@ -567,6 +567,8 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 		}
 
 		case GameMessage::MSG_DO_MOVETO:
+		case GameMessage::MSG_DO_FORCEMOVETO:
+		case GameMessage::MSG_RA3_REVERSE_MOVE:
 			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, 500.0f ) )
 				v = ra3NamedVoice( obj, "VoiceRetreat" );
 			// (an amphibious unit) from land into the water, or out of it
@@ -805,6 +807,8 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 				break;
 
 			case GameMessage::MSG_DO_MOVETO:
+			case GameMessage::MSG_DO_FORCEMOVETO:
+			case GameMessage::MSG_RA3_REVERSE_MOVE:
 			case GameMessage::MSG_DO_ATTACKMOVETO:
 			case GameMessage::MSG_GET_REPAIRED:
 			case GameMessage::MSG_GET_HEALED:
@@ -1464,7 +1468,8 @@ GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *
 		PickAndPlayInfo info;
 		info.m_drawTarget = drawableInWay;
 		info.m_destination = pos;
-		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_MOVETO, &info );
+		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(),
+			InGameUI::ra3TacticalCursorChainOn() ? msgType : GameMessage::MSG_DO_MOVETO, &info );
 	}
 
 	if(TheStatsCollector)
@@ -2038,7 +2043,8 @@ void CommandTranslator::resolveContextTarget( Drawable *&draw, Object *&obj, Dra
 		obj = nullptr;
 	}
 
-	if ( TheInGameUI->isInForceMoveToMode() )
+	if ( TheInGameUI->isInForceMoveToMode() ||
+		(InGameUI::ra3TacticalCursorChainOn() && (TheInGameUI->isInAttackMoveToMode() || TheInGameUI->isInRA3ReverseMoveMode())) )
 	{
 		//Nulling out the draw and obj pointer will force the remainder of this code to evaluate
 		//a position interaction.
@@ -2860,6 +2866,10 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 		if( !validQuickPath )
 		{
 			msgType = GameMessage::MSG_DO_INVALID_HINT;
+		}
+		else if( InGameUI::ra3TacticalCursorChainOn() && TheInGameUI->isInAttackMoveToMode() )
+		{
+			msgType = GameMessage::MSG_DO_ATTACKMOVETO_HINT;
 		}
 		else if( TheInGameUI->isInWaypointMode() )
 		{

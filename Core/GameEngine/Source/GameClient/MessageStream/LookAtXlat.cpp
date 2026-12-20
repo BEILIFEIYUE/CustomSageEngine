@@ -102,7 +102,15 @@ void LookAtTranslator::stopScrolling()
 	m_isScrolling = false;
 	TheInGameUI->setScrolling( FALSE );
 	TheTacticalView->setMouseLock( FALSE );
-	TheMouse->setCursor(prevCursor);
+	if (InGameUI::ra3TacticalCursorChainOn())
+	{
+		TheInGameUI->setMouseCursor(prevCursor);
+		TheInGameUI->refreshRA3WorldCursor();
+	}
+	else
+	{
+		TheMouse->setCursor(prevCursor);
+	}
 	m_scrollType = SCROLL_NONE;
 
 	// increment the stats if we have a stats collector

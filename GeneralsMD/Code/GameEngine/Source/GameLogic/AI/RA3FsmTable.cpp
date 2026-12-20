@@ -1400,7 +1400,7 @@ static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 {
 	if ( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD")[0] == '1' )
 		return FALSE;
-	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, ai->getCurLocomotor() ) )
+	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, ai->getCurLocomotor() ) || RA3Mover::droneHoverMoverOn( obj, ai->getCurLocomotor() ) )
 		return FALSE;
 	goal->x = 20.0f * floorf( goal->x / 20.0f + 0.5f ) + 1.0f;
 	goal->y = 20.0f * floorf( goal->y / 20.0f + 0.5f ) + 1.0f;
@@ -1447,11 +1447,25 @@ static Bool ra3EnterAirfieldOn()
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_OLD");
 	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
+static Bool ra3EnterAirfieldRouteOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD");
+	return ra3EnterAirfieldOn() && !( v != nullptr && v[0] == '1' );
+}
 static Object *ra3ParkedAirfieldOf( const Object *goal )
 {
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 	if ( goal == nullptr || !ra3EnterAirfieldOn() || !goal->isKindOf( KINDOF_AIRCRAFT ) || parked < 0 || !RA3WeaponStatuses::isOn( goal, parked ) )
 		return nullptr;
+	if ( ra3EnterAirfieldRouteOn() )
+	{
+		AIUpdateInterface *goalAI = const_cast<Object *>( goal )->getAI();
+		StateMachine *sm = goalAI != nullptr ? goalAI->ra3RootMachine() : nullptr;
+		Object *af = sm != nullptr ? sm->getGoalObject() : nullptr;
+		if ( af != nullptr && ( af->isKindOf( KINDOF_FS_AIRFIELD ) ||
+			( TheSageAssetManager != nullptr && TheSageAssetManager->gameObjectKindOf( af->getTemplate()->getName().str(), "AIRFIELD" ) ) ) )
+			return af;
+	}
 	return TheGameLogic->findObjectByID( goal->getProducerID() );
 }
 /// OpenCNC (rules 4, Route 1 R1-4 12-19: ENTER_DISABLED_HARVESTER; E266-D2, 7F5850 lines 499-516 + 6D9B20 + 8022B0, E2)
@@ -1777,6 +1791,8 @@ private:
 				return obj->getAI()->getRA3Mover()->getLoco().speed;
 			return 0.0f;
 		}
+		if ( obj->getAI() != nullptr && RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) && obj->getAI()->getRA3Mover() != nullptr )
+			return obj->getAI()->getRA3Mover()->getLoco().speed;
 		if ( nativeAircraftMove( obj ) )
 			return obj->getPhysics()->getVelocityMagnitude();
 		return obj->getPhysics()->getForwardSpeed2D();
@@ -1788,6 +1804,8 @@ private:
 		const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVE86_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE86_EXIT_OLD")[0] == '1';
 		if ( old || obj->getAI() == nullptr )
 			return false;
+		if ( RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) )
+			return true;
 		const SageMachine *m = dynamic_cast<const SageMachine *>( const_cast<Object *>( obj )->getAI()->ra3RootMachine() );
 		return m != nullptr && aircraftNative( m->getMode() );
 	}
@@ -7492,7 +7510,7 @@ public:
 		{
 			if ( !in54() )	// (S-C1) inside 54 it is 54's (its cleanup)
 				ai->ignoreObstacle( nullptr );
-			if ( ai->getCurLocomotor() )
+			if ( ai->getCurLocomotor() && !( ra3EnterAirfieldRouteOn() && in54() ) )
 				ai->getCurLocomotor()->setAllowInvalidPosition( false );
 		}
 		if ( m_entryToClear != INVALID_ID && !in54() )	// (S-C1) as the ignored object
@@ -7889,7 +7907,11 @@ public:
 			return STATE_FAILURE;
 		m_waitFirst = captureWaitNearFor( obj, goal );
 		if ( AIUpdateInterface *ai = obj->getAI() )
-			ai->ignoreObstacle( goal );
+		{
+			ai->ignoreObstacle( ra3EnterAirfieldRouteOn() ? ra3EnterIgnored( goal ) : goal );
+			if ( ra3EnterAirfieldRouteOn() && ai->getIgnoredObstacleID() != goal->getID() && ai->getCurLocomotor() )
+				ai->getCurLocomotor()->setAllowInvalidPosition( true );
+		}
 		if ( ContainModuleInterface *contain = goal->getContain() )
 		{
 			contain->onObjectWantsToEnterOrExit( obj, WANTS_TO_ENTER );
@@ -7908,7 +7930,11 @@ public:
 		m_entryToClear = INVALID_ID;
 		releaseChild();
 		if ( AIUpdateInterface *ai = obj->getAI() )
+		{
 			ai->ignoreObstacle( nullptr );
+			if ( ra3EnterAirfieldRouteOn() && ai->getCurLocomotor() )
+				ai->getCurLocomotor()->setAllowInvalidPosition( false );
+		}
 	}
 protected:
 	virtual void prepareChild( SageChildMachine *child ) override

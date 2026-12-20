@@ -364,12 +364,12 @@ Bool WeaponObjectFilter::ra3KindsPass(const ThingTemplate *vt, Bool old2) const
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (1)) The original's seven steps (WeaponEffect.h); (R11.2 (4)) as the original's code has them */
 //-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) const
+Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source, Bool ignoreRelationship) const
 {
 	// (R11.2 (4)) GGC_RA3_FILTER2_OLD=1: as R11.2 (1)
 	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
-	// 1 the relationships
-	if (!relationshipAllows(victim, source))
+	// 1 the relationships (0x78CDE0: bypassed when forced and m_relationships != 0)
+	if (!ignoreRelationship && !relationshipAllows(victim, source))
 		return FALSE;
 	// 2 +THING accepts (the original: the thing test is passed, the statuses still count), 3 -THING rejects
 	const AsciiString &name = victim->getTemplate()->getName();
@@ -444,7 +444,7 @@ Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source) 
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) const
+Bool WeaponObjectFilter::matches(const Object *victim, const Object *source, Bool ignoreRelationship) const
 {
 	if (!m_set)
 		return TRUE;
@@ -453,14 +453,14 @@ Bool WeaponObjectFilter::matches(const Object *victim, const Object *source) con
 	// (R11.2 (1)) Red Alert 3 and Uprising: the original's seven steps; GGC_RA3_FILTER_OLD=1: as before
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
 	if (!old && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
-		return matchesRA3(victim, source);
+		return matchesRA3(victim, source, ignoreRelationship);
 	const AsciiString &name = victim->getTemplate()->getName();
 	for (const AsciiString &t : m_excludeThings)
 		if (sameFilterThingName(t, name))
 			return FALSE;
 	// (R5.8) the relationships first: +THING takes those things among them (a base defense's RepairAllies
 	// EngineerContain: the allies' engineers, not the enemy's)
-	if (!relationshipAllows(victim, source))
+	if (!ignoreRelationship && !relationshipAllows(victim, source))
 		return FALSE;
 	for (const AsciiString &t : m_includeThings)
 		if (sameFilterThingName(t, name))
@@ -600,13 +600,14 @@ WeaponEffect::Say WeaponEffect::byFilter(const WeaponObjectFilter &filter, const
 	acts on it, or has no filter, is enough. GGC_RA3_REACH_OLD=1, and the other games: never refused (as before).
 	(R11.2 (4)) a weapon with the importer's RA3Nuggets: refused when none of its nuggets is legal against it and counts
 	as an attack (WeaponNuggetCheck, the original's rule); GGC_RA3_LEGAL_OLD=1: by its effects, as R11.2 (3) */
-Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source, Int depth) const
+Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source, Int depth, Bool isForced) const
 {
 	const Bool legalOld = GGC_LOGIC_ENV("GGC_RA3_LEGAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_LEGAL_OLD")[0] == '1';
 	// (R11.2 (5)) and before the nuggets, whom the weapon affects (its RadiusDamageAffects, the original's 0x713950): not
 	// itself without SELF; an enemy only with ENEMIES; one like the shooter among its allies not with NOT_SIMILAR; one in
 	// the air not with NOT_AIRBORNE (the Spectrum tower's link at an enemy). GGC_RA3_AFFECTS_OLD=1: not looked at
 	const Bool affectsOld = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD")[0] == '1';
+	const Bool forced = WeaponSet::ra3IsSourceForceAttacking(source, isForced);
 	if (m_ra3NuggetsGiven && !legalOld && victim && depth <= 8 && !WeaponSet::ra3ReachOld() &&
 	    TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
 	{
@@ -616,18 +617,21 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 			if (source == victim && !(affects & WEAPON_AFFECTS_SELF))
 				return TRUE;
 			const Relationship r = source->getRelationship(victim);
-			if (r == ENEMIES && !(affects & WEAPON_AFFECTS_ENEMIES))
+			// OpenCNC (rules 4, Allies Playtest #4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x713950 -> 0x6F9410 Mask_byCompare, E2)
+			// when forced (lv1 & 1), Mask_byCompare returns true immediately, bypassing ALLIES / ENEMIES / NEUTRALS bits while
+			// preserving SELF, NOT_SIMILAR, and NOT_AIRBORNE checks.
+			if (!forced && r == ENEMIES && !(affects & WEAPON_AFFECTS_ENEMIES))
 				return TRUE;
 			// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16, 713950 -> 6F9410, E2) an ally (other than self, handled
 			// above) needs ALLIES in RadiusDamageAffects, so normal enemy-only weapons never get an attack cursor on friendlies
-			if (source != victim && r == ALLIES && !(affects & WEAPON_AFFECTS_ALLIES) && WeaponSet::ra3FriendWeaponTargetOn())
+			if (!forced && source != victim && r == ALLIES && !(affects & WEAPON_AFFECTS_ALLIES) && WeaponSet::ra3FriendWeaponTargetOn())
 				return TRUE;
 			if (r == ALLIES && (affects & WEAPON_DOESNT_AFFECT_SIMILAR) && source->getTemplate()->isEquivalentTo(victim->getTemplate()))
 				return TRUE;
 			if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isAirborneTarget())
 				return TRUE;
 		}
-		return !ra3NuggetsAllow(victim, source, depth);
+		return !ra3NuggetsAllow(victim, source, depth, forced);
 	}
 	if (!victim || m_effects.empty() || depth > 8 || WeaponSet::ra3ReachOld())
 		return FALSE;
@@ -650,12 +654,12 @@ Bool WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (4)) whether one of its nuggets is legal against `victim` and counts as an attack (none: it can) */
 //-------------------------------------------------------------------------------------------------
-Bool WeaponTemplate::ra3NuggetsAllow(const Object *victim, const Object *source, Int depth) const
+Bool WeaponTemplate::ra3NuggetsAllow(const Object *victim, const Object *source, Int depth, Bool isForced) const
 {
 	if (m_ra3Nuggets.empty())
 		return TRUE;
 	for (const WeaponNuggetCheck *n : m_ra3Nuggets)
-		if (n->legalAttack(victim, source, depth))
+		if (n->legalAttack(victim, source, depth, isForced))
 			return TRUE;
 	return FALSE;
 }
@@ -768,7 +772,10 @@ Bool weaponAffects(const WeaponHit &hit, const Object *source, const Object *vic
 	if (!source || victim == primaryVictim)
 		return TRUE;
 	const Int affects = hit.weapon->getAffectsMask();
-	if (victim == source || source->getProducerID() == victim->getID())
+	const Bool sameProducerSelf = WeaponSet::ra3ForceAttackFriendOn()
+		? (source->isKindOf(KINDOF_PROJECTILE) && source->getProducerID() == victim->getID())
+		: (source->getProducerID() == victim->getID());
+	if (victim == source || sameProducerSelf)
 		return (affects & WEAPON_AFFECTS_SELF) != 0;
 	if (hit.forced)
 		return TRUE;
@@ -1106,9 +1113,10 @@ void ra3BlastVictims(const WeaponHit &hit, const WeaponObjectFilter &filter, Rea
 	if (logVictims)
 		fprintf(stderr, "[ra3effects] %s: blast %.1f (test %d) at %.1f %.1f %.1f%s\n", hit.weapon ? hit.weapon->getName().str() : "?",
 		        ways.radius, ways.testType, pos->x, pos->y, pos->z, primaryVictim ? " (a target)" : "");
+	const Bool ignoreRel = hit.forced && WeaponSet::ra3ForceAttackFriendOn() && filter.getRA3Relationships() != 0;
 	if (primaryVictim)
 	{
-		const Bool matches = filter.matches(primaryVictim, source);
+		const Bool matches = filter.matches(primaryVictim, source, ignoreRel);
 		const Bool heights = ra3HeightsAllow(ways.maxHeight, ways.maxHeightAboveTerrain, source, primaryVictim);
 		const Bool ok = matches && heights && inTheArc(primaryVictim);
 		if (logVictims)
@@ -1147,7 +1155,7 @@ void ra3BlastVictims(const WeaponHit &hit, const WeaponObjectFilter &filter, Rea
 		{
 			if (!weaponAffects(hit, source, victim, intended))
 				why = "not affected (RadiusDamageAffects)";
-			else if (!filter.matches(victim, source))
+			else if (!filter.matches(victim, source, ignoreRel))
 				why = "filtered out";
 			else if (!inTheArc(victim))
 				why = "outside the arc";
@@ -1403,6 +1411,7 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 	}
 	// (test9) centred on the shooter: the object fired at is still the one RadiusDamageAffects always lets through
 	const Object *intended = primaryVictim ? primaryVictim : hit.intendedID ? TheGameLogic->findObjectByID(hit.intendedID) : nullptr;
+	const Bool ignoreRel = hit.forced && WeaponSet::ra3ForceAttackFriendOn() && filter.getRA3Relationships() != 0;
 	for (; victim != nullptr; victim = iter ? iter->nextWithNumeric(&distSqr) : nullptr)
 	{
 		if (atSelf && distSqr > radius * radius)
@@ -1421,7 +1430,7 @@ void forEachVictim(const WeaponHit &hit, Real radius, const WeaponObjectFilter &
 				continue;
 		}
 		const Bool affects = weaponAffects(hit, source, victim, intended);
-		const Bool matches = affects && filter.matches(victim, source);
+		const Bool matches = affects && filter.matches(victim, source, ignoreRel);
 		const Bool arcOk = matches && (ways != nullptr && ways->arcNew ? ra3DamageInArc(source, pos, victim, arc, arcInverted)
 		                                                               : inArc(source, victim, arc, arcInverted));
 		if (logVictims)
@@ -4877,7 +4886,7 @@ void WeaponNuggetCheck::resolve() const
 //-------------------------------------------------------------------------------------------------
 /** WeaponEffect.h; the original: 0x747260, 0x78CDE0 and each kind's own check */
 //-------------------------------------------------------------------------------------------------
-Bool WeaponNuggetCheck::legalAttack(const Object *victim, const Object *source, Int depth) const
+Bool WeaponNuggetCheck::legalAttack(const Object *victim, const Object *source, Int depth, Bool isForced) const
 {
 	if (m_kind == KIND_NOT_ATTACK)
 		return FALSE;
@@ -4899,7 +4908,8 @@ Bool WeaponNuggetCheck::legalAttack(const Object *victim, const Object *source, 
 	// no shooter: legal
 	if (!source)
 		return TRUE;
-	if (m_filter.isSet() && !m_filter.matches(victim, source))
+	const Bool ignoreRel = isForced && WeaponSet::ra3ForceAttackFriendOn() && m_filter.getRA3Relationships() != 0;
+	if (m_filter.isSet() && !m_filter.matches(victim, source, ignoreRel))
 		return FALSE;
 	switch (m_kind)
 	{
@@ -4935,7 +4945,7 @@ Bool WeaponNuggetCheck::legalAttack(const Object *victim, const Object *source, 
 				return TRUE;
 			if (!WeaponSet::antiMaskTakes(m_warhead->getAntiMask(), victim, m_warhead->getForbiddenAntiMask()))
 				return FALSE;
-			return depth >= MAX_WARHEAD_DEPTH || !m_warhead->hasRA3Nuggets() || m_warhead->ra3NuggetsAllow(victim, source, depth + 1);
+			return depth >= MAX_WARHEAD_DEPTH || !m_warhead->hasRA3Nuggets() || m_warhead->ra3NuggetsAllow(victim, source, depth + 1, isForced);
 		case KIND_CONTAINED:
 		{
 			// one of those inside it passes Inside

@@ -21,6 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3TacticalUIData.h"
+#include "GameClient/RA3UI.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/KeyDefs.h"
 #include "GameClient/RA3HotKeys.h"
@@ -61,6 +62,7 @@
 #include "Common/Upgrade.h"
 #include "Common/UserPreferences.h"	// OpenCNC (E243 12-13, V1 SKIRMISH_REMEMBER)
 #include "GameClient/ControlBar.h"
+#include "GameClient/CommandXlat.h"
 #include "GameClient/DebugMode.h"
 #include "GameClient/Display.h"
 #include "GameClient/Drawable.h"
@@ -142,14 +144,19 @@ namespace
 int s_valid = -1, s_invalid = -1, s_target = TARGET_POSITION;
 unsigned s_relations = 0;
 const WeaponObjectFilter *s_filter = nullptr;
+const SpecialPowerTemplate *s_powerTmpl = nullptr;
+ObjectID s_sourceID = INVALID_ID;
 }
-void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter)
+void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter,
+                const SpecialPowerTemplate *powerTmpl, ObjectID sourceID)
 {
 	s_valid = valid;
 	s_invalid = invalid;
 	s_target = target;
 	s_relations = relations;
 	s_filter = filter;
+	s_powerTmpl = powerTmpl;
+	s_sourceID = sourceID;
 }
 bool aiming()
 {
@@ -186,6 +193,47 @@ int pointer(const Object *hovered)
 		fprintf(stderr, "[ra3ui] aiming over %s (relationship %d), target kind %d, relations %u\n",
 		        hovered ? hovered->getTemplate()->getName().str() : "nothing", hovered && me ? (int)me->getRelationship(hovered->getTeam()) : -1,
 		        s_target, s_relations);
+	}
+	if (InGameUI::ra3TacticalCursorChainOn())
+	{
+		if (s_target == TARGET_POSITION)
+			return s_valid;
+		if (!hovered || hovered->isEffectivelyDead())
+		{
+			if (s_target == TARGET_EITHER)
+				return s_valid;
+			return s_invalid >= 0 ? s_invalid : s_valid;
+		}
+		if (s_filter)
+		{
+			const Object *source = nullptr;
+			if (s_sourceID != INVALID_ID && TheGameLogic)
+				source = TheGameLogic->findObjectByID(s_sourceID);
+			if (!source)
+			{
+				const DrawableList *list = TheInGameUI ? TheInGameUI->getAllSelectedDrawables() : nullptr;
+				source = list && !list->empty() && list->front() ? list->front()->getObject() : nullptr;
+			}
+			if (!source)
+			{
+				const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+				if (me && TheGameLogic && me->getRA3SpellBook() != INVALID_ID)
+					source = TheGameLogic->findObjectByID(me->getRA3SpellBook());
+			}
+			if (!s_filter->matches(hovered, source))
+				return (s_target == TARGET_EITHER) ? s_valid : (s_invalid >= 0 ? s_invalid : s_valid);
+		}
+		else if (s_relations)
+		{
+			const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+			const Relationship r = me ? me->getRelationship(hovered->getTeam()) : NEUTRAL;
+			const unsigned bit = r == ENEMIES ? 1u : r == ALLIES ? 4u : 2u;
+			if (!(s_relations & bit))
+				return (s_target == TARGET_EITHER) ? s_valid : (s_invalid >= 0 ? s_invalid : s_valid);
+		}
+		if (s_powerTmpl && !s_powerTmpl->ra3TargetAllows(hovered))
+			return (s_target == TARGET_EITHER) ? s_valid : (s_invalid >= 0 ? s_invalid : s_valid);
+		return s_valid;
 	}
 	if (s_target != TARGET_OBJECT)
 		return s_valid;
@@ -4544,30 +4592,38 @@ int gAimCursor(lua_State *L)
 		else
 		{
 			SageAssetManager *mgr = SageAssetManager::active();
-			const std::string stripped = Sage::stripDefinitionPrefix(power);
+			const char *targetPowerName = (InGameUI::ra3TacticalCursorChainOn() && aimed) ? aimed->getName().str() : power;
+			const std::string stripped = Sage::stripDefinitionPrefix(targetPowerName);
 			const Sage::Asset *spa = mgr ? mgr->find("SpecialPowerTemplate", stripped.c_str()) : nullptr;
 			const int tt = spa && spa->data ? Sage::TokenObject::root(*spa).getInt("TargetType", 0) : 0;
 			target = tt == 2 ? RA3AimCursor::TARGET_OBJECT : tt == 3 ? RA3AimCursor::TARGET_EITHER : RA3AimCursor::TARGET_POSITION;
 		}
 		const unsigned relations = lua_isinteger(L, 4) ? static_cast<unsigned>(lua_tointeger(L, 4)) & 7u : 0u;
+		const ObjectID sourceID = (InGameUI::ra3TacticalCursorChainOn() && lua_isinteger(L, 5))
+		                              ? static_cast<ObjectID>(lua_tointeger(L, 5))
+		                              : INVALID_ID;
 		// (2026-10-30, test6) the power's ObjectFilter, when it has one, decides over an object. GGC_RA3_AIM_FILTER_OLD=1:
 		// the relationships only, as before
 		static const bool filterOld = getenv("GGC_RA3_AIM_FILTER_OLD") && getenv("GGC_RA3_AIM_FILTER_OLD")[0] == '1';
 		if (!pointerOld)
 			RA3AimCursor::setPointer(engineCursor(valid), engineCursor(invalid), target, relations,
-			                         aimed && !filterOld ? aimed->getRA3ObjectFilter() : nullptr);
+			                         aimed && !filterOld ? aimed->getRA3ObjectFilter() : nullptr,
+			                         InGameUI::ra3TacticalCursorChainOn() ? aimed : nullptr,
+			                         sourceID);
 		static std::set<std::string> toldPointer;
 		if (toldPointer.insert(power).second)
 			fprintf(stderr, "[ra3ui] aim cursors of %s: %s over a target, %s elsewhere, aimed at %s\n", power, valid.c_str(),
 			        invalid.c_str(), target == RA3AimCursor::TARGET_OBJECT ? "an object" : target == RA3AimCursor::TARGET_EITHER ? "either" : "a place");
 	}
 	else
-		RA3AimCursor::setPointer(-1, -1, RA3AimCursor::TARGET_POSITION, 0, nullptr);
+		RA3AimCursor::setPointer(-1, -1, RA3AimCursor::TARGET_POSITION, 0, nullptr, nullptr, INVALID_ID);
 	RA3AimCursor::set(c, c.empty() ? 0.0f : radius);
 	// OpenCNC (E229 12-11, UI-3: issue 35) nothing aimed now: a cursor hidden for the radius cursor comes back (nothing else sets
 	// one until the mouse moves); GGC_RA3_AIM_HIDE_POINTER_OLD=1: never hidden, nothing to do
 	if (RA3AimCursor::hidePointerOn() && !RA3AimCursor::aiming() && TheMouse && TheMouse->getMouseCursor() == Mouse::NONE)
 		TheMouse->setCursor(Mouse::ARROW);
+	if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI)
+		TheInGameUI->refreshRA3WorldCursor();
 	lua_pushboolean(L, !c.empty());
 	return 1;
 }
@@ -4794,13 +4850,30 @@ int gCommandMode(lua_State *L)
 		}
 		else if (!strcmp(name, "forceMove"))
 			TheInGameUI->setForceMoveMode(on);
+		else if (!strcmp(name, "attackMove"))
+		{
+			if (InGameUI::ra3TacticalCursorChainOn())
+				TheInGameUI->setAttackMoveToMode(on);
+		}
+		else if (!strcmp(name, "reverseMove"))
+		{
+			if (InGameUI::ra3TacticalCursorChainOn())
+				TheInGameUI->setRA3ReverseMoveMode(on);
+		}
 		else
 			return luaL_error(L, "no such command mode: %s", name);
+		if (InGameUI::ra3TacticalCursorChainOn())
+			TheInGameUI->refreshRA3WorldCursor();
 	}
-	lua_createtable(L, 0, 3);
+	lua_createtable(L, 0, 5);
 	setBool(L, "forceAttack", TheInGameUI->isInForceAttackMode() != FALSE);
 	setBool(L, "waypoint", (RA3Plan::chainMode() ? RA3Plan::queueing() : TheInGameUI->isInWaypointMode()) != FALSE);
 	setBool(L, "forceMove", TheInGameUI->isInForceMoveToMode() != FALSE);
+	if (InGameUI::ra3TacticalCursorChainOn())
+	{
+		setBool(L, "attackMove", TheInGameUI->isInAttackMoveToMode() != FALSE);
+		setBool(L, "reverseMove", TheInGameUI->isInRA3ReverseMoveMode() != FALSE);
+	}
 	return 1;
 }
 
@@ -5183,7 +5256,14 @@ int cMove(lua_State *L)
 
 int cAttackMove(lua_State *L)
 {
-	RA3Commands::postAttackMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	RA3Commands::postAttackMoveTo(dest);
+	if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
+	{
+		PickAndPlayInfo info;
+		info.m_destination = &dest;
+		pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_ATTACKMOVETO, &info);
+	}
 	return posted(L);
 }
 
@@ -5199,18 +5279,35 @@ int cForceAttack(lua_State *L)
 {
 	NEED_OBJECT(target, 1);
 	RA3Commands::postForceAttack(target);
+	if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
+	{
+		PickAndPlayInfo info;
+		info.m_air = target->isAirborneTarget();
+		info.m_drawTarget = target->getDrawable();
+		pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_FORCE_ATTACK_OBJECT, &info);
+	}
 	return posted(L);
 }
 
 int cForceAttackGround(lua_State *L)
 {
-	RA3Commands::postForceAttackGround(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	RA3Commands::postForceAttackGround(dest);
+	if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
+		pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_FORCE_ATTACK_GROUND);
 	return posted(L);
 }
 
 int cForceMove(lua_State *L)
 {
-	RA3Commands::postForceMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	RA3Commands::postForceMoveTo(dest);
+	if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
+	{
+		PickAndPlayInfo info;
+		info.m_destination = &dest;
+		pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_FORCEMOVETO, &info);
+	}
 	return posted(L);
 }
 
@@ -5222,7 +5319,14 @@ int cAddWaypoint(lua_State *L)
 
 int cReverseMove(lua_State *L)
 {
-	RA3Commands::postReverseMoveTo(ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2)));
+	const Coord3D dest = ground(luaL_checknumber(L, 1), luaL_checknumber(L, 2));
+	RA3Commands::postReverseMoveTo(dest);
+	if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI && TheGlobalData && !TheGlobalData->m_headless)
+	{
+		PickAndPlayInfo info;
+		info.m_destination = &dest;
+		pickAndPlayUnitVoiceResponse(TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_RA3_REVERSE_MOVE, &info);
+	}
 	return posted(L);
 }
 
@@ -6893,6 +6997,44 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		}
 		return 1;
 	}},
+	{"rangeBoxes", [](lua_State *L) -> int {
+		std::vector<RA3PlacementGrid::RangeBox> boxes;
+		float gridTx = 0.0f;
+		RA3PlacementGrid::rangeBoxes(boxes, gridTx);
+		lua_createtable(L, static_cast<int>(boxes.size()), 0);
+		for (size_t i = 0; i < boxes.size(); ++i)
+		{
+			lua_createtable(L, 0, 4);
+			setInteger(L, "ilo", boxes[i].ilo);
+			setInteger(L, "ihi", boxes[i].ihi);
+			setInteger(L, "jlo", boxes[i].jlo);
+			setInteger(L, "jhi", boxes[i].jhi);
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		return 1;
+	}},
+	{"aimPointer", [](lua_State *L) -> int {
+		const Object *hovered = lua_isnoneornil(L, 1) ? nullptr : objectArg(L, 1);
+		const int p = RA3AimCursor::pointer(hovered);
+		if (p >= 0 && p < Mouse::NUM_MOUSE_CURSORS)
+			lua_pushstring(L, Mouse::getCursorName(static_cast<Mouse::MouseCursor>(p)));
+		else
+			lua_pushnil(L);
+		return 1;
+	}},
+	{"tacticalMessagePos", [](lua_State *L) -> int {
+		Int mx = 0, my = 0;
+		Bool hidden = FALSE;
+		if (!RA3UI::tacticalMessagePosition(mx, my, hidden))
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		lua_pushinteger(L, mx);
+		lua_pushinteger(L, my);
+		lua_pushboolean(L, hidden != FALSE);
+		return 3;
+	}},
 	{"debugDrawn", gDebugDrawn},
 	{"debugWindowShot", gDebugWindowShot},
 	{"powerButton", gPowerButton},
@@ -7614,6 +7756,110 @@ static Real templateDefenseWeaponRadiusOf(const ThingTemplate *t)
 			if (const WeaponTemplate *wt = ws->getNth((WeaponSlotType)s))
 				best = std::max(best, wt->getAttackRange(WeaponBonus()));
 	return best > 0.0f ? t->getTemplateGeometryInfo().getBoundingCircleRadius() + best : 0.0f;
+}
+
+bool buildCloudBoxAddOn()
+{
+	const char *v = getenv("GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+static void appendBuildAreaBoxes(const RA3BuildabilityModuleData *bd, const Coord3D &pos, Real heading, Real tx,
+                                 const ThingTemplate *filterWhat, const AsciiString &placementType,
+                                 std::vector<RangeBox> &out)
+{
+	if (!bd)
+		return;
+	static const Real SQRT_HALF = 0.70710677f;
+	static const Real INV_CELL = 1.0f / 30.0f;
+	static const Real EDGE = 0.51f;
+	const Real qx = (-SQRT_HALF * pos.y + SQRT_HALF * pos.x) + tx;
+	const Real qy = SQRT_HALF * pos.x + SQRT_HALF * pos.y;
+	Real d = heading - 0.785398163f;
+	while (d > 3.14159265f)
+		d -= 6.2831853f;
+	while (d <= -3.14159265f)
+		d += 6.2831853f;
+	const Real cs = fabsf(cosf(d)), sn = fabsf(sinf(d));
+	for (const RA3BuildabilityModuleData::Area &a : bd->m_areas)
+	{
+		if (a.radiusX <= 0.0f)
+			continue;
+		const Real ry = a.radiusY > 0.0f ? a.radiusY : a.radiusX;
+		if (filterWhat && placementType.isNotEmpty() && !RA3Buildability::areaTakes(a, filterWhat, placementType))
+			continue;
+		const Real hx = sn * a.radiusX + cs * ry, hy = cs * a.radiusX + sn * ry;
+		RangeBox rb;
+		rb.ilo = static_cast<int>(ceilf((qx - hx) * INV_CELL - EDGE));
+		rb.jlo = static_cast<int>(ceilf((qy - hy) * INV_CELL - EDGE));
+		rb.ihi = static_cast<int>((qx + hx) * INV_CELL + EDGE);
+		rb.jhi = static_cast<int>((qy + hy) * INV_CELL + EDGE);
+		rb.baseZ = pos.z;
+		rb.heightVar = a.heightVariation;
+		if (rb.ihi > rb.ilo && rb.jhi > rb.jlo)
+			out.push_back(rb);
+	}
+}
+
+void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx)
+{
+	out.clear();
+	outGridTx = 0.0f;
+	if (!buildCloudBoxAddOn() || !buildRangeFrameOn() || !TheGameLogic || !TheGameLogic->isInGame() || !TheInGameUI || !TheTerrainLogic)
+		return;
+	Player *me = localPlayer();
+	if (!me)
+		return;
+	outGridTx = RA3Buildability::gridTranslation();
+	static Int s_conYardBit = -2, s_outpostBit = -2;
+	if (s_conYardBit == -2)
+	{
+		s_conYardBit = ra3KindBitByName("CONSTRUCTION_YARD");
+		s_outpostBit = ra3KindBitByName("OUTPOST");
+	}
+	Drawable *gd = ghost();
+	if (gd != nullptr && gGhostOf != nullptr)
+	{
+		const bool anyRange = (gGridKey.what == gGhostOf && gGridKey.yard == INVALID_ID && gridUnpackAnyRangeOn());
+		const RA3BuildabilityModuleData *placedBd = RA3Buildability::dataOf(gGhostOf);
+		const AsciiString placementType = placedBd ? placedBd->m_placementType : AsciiString::TheEmptyString;
+		if (!anyRange)
+		{
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !o->getControllingPlayer())
+					continue;
+				if (o->getControllingPlayer() != me && (!o->getTeam() || me->getRelationship(o->getTeam()) != ALLIES))
+					continue;
+				appendBuildAreaBoxes(RA3Buildability::dataOf(o->getTemplate()), *o->getPosition(), o->getOrientation(),
+				                     outGridTx, gGhostOf, placementType, out);
+			}
+		}
+		if (placedBd)
+			appendBuildAreaBoxes(placedBd, *gd->getPosition(), gd->getOrientation(), outGridTx, nullptr, AsciiString::TheEmptyString, out);
+		return;
+	}
+	if (TheInGameUI->getSelectCount() != 1)
+		return;
+	const Drawable *selDraw = TheInGameUI->getAllSelectedDrawables()->front();
+	const Object *sel = selDraw ? selDraw->getObject() : nullptr;
+	if (!sel || sel->isEffectivelyDead() || sel->getControllingPlayer() != me || sel->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;
+	const ThingTemplate *st = sel->getTemplate();
+	const bool isYardOrOutpost = (s_conYardBit >= 0 && st->hasRA3KindOfBit(s_conYardBit)) ||
+	                             (s_outpostBit >= 0 && st->hasRA3KindOfBit(s_outpostBit)) ||
+	                             (RA3ConstructionQueue::of(sel) != nullptr);
+	if (!isYardOrOutpost)
+		return;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !o->getControllingPlayer())
+			continue;
+		if (o->getControllingPlayer() != me && (!o->getTeam() || me->getRelationship(o->getTeam()) != ALLIES))
+			continue;
+		appendBuildAreaBoxes(RA3Buildability::dataOf(o->getTemplate()), *o->getPosition(), o->getOrientation(),
+		                     outGridTx, nullptr, AsciiString::TheEmptyString, out);
+	}
 }
 
 void rangeCircles(std::vector<RangeCircle> &out)

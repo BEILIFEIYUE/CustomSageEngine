@@ -96,6 +96,13 @@ public:
 	/// its locomotor's Red Alert 3 appearance HOVER with the AIR surface, in the air on the native aircraft path (wingsOn's test).
 	/// A Red Alert 3 game of rules 4. GGC_RA3_HOVER_FLY_MOVER_OLD=1: never (Zero Hour's flight, as before)
 	static Bool hoverFlyOn( const Object *obj, const Locomotor *loco );
+	/// OpenCNC (rules 4, Allies playtest #1a; 7DCFD0 -> 7D7BA0 -> 79CFA0 + 78D510 -> 744BA0 -> 6FAF10, E2) non-JetAIUpdate UnitAI
+	/// (mode 7) airborne HOVER drone with RA3TakeOffAndLandingSpeed > 0 (BaseRepairDroneLocomotor) on this mover.
+	/// GGC_RA3_DRONE_HOVER_MOVER_OLD=1: never
+	static Bool droneHoverMoverOn( const Object *obj, const Locomotor *loco );
+	/// OpenCNC (rules 4, Allies playtest #1b; 73ABC0 / 786C80 / 7D02D0 / 800260, E2) Locomotor+64 bit 0x10 NO_END_BRAKING on WINGS
+	/// aircraft except during JetAILandingApproachState (1019). GGC_RA3_WINGS_NO_END_BRAKE_OLD=1: only mode 14 state 54
+	static Bool wingsNoEndBrakeOn();
 	/// (the aircraft move package; 7D8120's HOVER branch, E1: Locomotor+56 = 0, its +64 bit 1 off; 778800 from it clears +64 bit
 	/// 0x2000, R48A 5-3, E2) its speed 0, no end braking, the facing 7159F0 took at its path's first node dropped
 	void ra3HoverStop();

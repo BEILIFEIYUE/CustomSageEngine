@@ -627,10 +627,10 @@ public:
 	Int getForbiddenAntiMask() const { return m_forbiddenAntiMask; }
 	/// OpenCNC (R11.2 (3)): Red Alert 3's weapons: whether every effect that says (a filter, the warhead's) refuses the
 	/// targeted object (a dog's bite at a tank: each of its nuggets excludes VEHICLE); then it cannot target it
-	Bool ra3EffectsRefuse(const Object *victim, const Object *source, Int depth = 0) const;
+	Bool ra3EffectsRefuse(const Object *victim, const Object *source, Int depth = 0, Bool isForced = FALSE) const;
 	/// OpenCNC (R11.2 (4)): Red Alert 3's weapons: whether one of its nuggets is legal against the object and counts as an
 	/// attack (WeaponNuggetCheck; one without nuggets: always)
-	Bool ra3NuggetsAllow(const Object *victim, const Object *source, Int depth = 0) const;
+	Bool ra3NuggetsAllow(const Object *victim, const Object *source, Int depth = 0, Bool isForced = FALSE) const;
 	/// whether the importer gave its nuggets (RA3Nuggets = Yes, then an RA3Nugget block for each)
 	Bool hasRA3Nuggets() const { return m_ra3NuggetsGiven; }
 	/// OpenCNC (R11.2 (5)): Red Alert 3's minimum range as its slots choose by it (MinimumAttackRange - 5, at least 0)
@@ -926,9 +926,9 @@ public:
 		decide which weapon should be used when a unit has multiple weapons.) Note that it DOES NOT
 		take weapon range into account -- it ASSUMES that the victim is within range!
 	*/
-	Real estimateWeaponDamage(const Object *source, const Object *target)
+	Real estimateWeaponDamage(const Object *source, const Object *target, Bool isForced = FALSE)
 	{
-		return estimateWeaponDamage(source, target, nullptr);
+		return estimateWeaponDamage(source, target, nullptr, isForced);
 	}
 
 	Real estimateWeaponDamage(const Object *source, const Coord3D* pos)
@@ -1291,6 +1291,8 @@ public:
 	/// OpenCNC (Red Alert 3): this weapon has aimed (preFireWeapon) or fired at that object since it last aimed at or
 	/// fired at another
 	Bool hasRA3AimedAt( const Object *victim ) const;
+	ObjectID ra3AimedTargetID() const { return m_ra3TargetLost ? INVALID_ID : m_ra3AimedAt; }
+	Bool ra3AimedTargetPoint( Coord3D &outPos ) const { if ( !m_ra3AimedPointOn || m_ra3TargetLost ) return FALSE; outPos = m_ra3AimedPoint; return TRUE; }
 	/// its aiming was cut short: it aims again (OpenCNC (rules 4, E221 12-12, 10'-a COIL-PT-1): at a point too, m_ra3AimedPointOn)
 	void clearRA3Aim() { m_ra3AimedAt = INVALID_ID; m_ra3PreFired = FALSE; m_ra3AimedPointOn = FALSE; }
 	Bool isRA3PreFired() const { return m_ra3PreFired; }	///< (S3-2) aimed, not fired yet (Red Alert 3's times only)
@@ -1423,7 +1425,7 @@ protected:
 		ObjectID* projectileID,
 		Bool inflictDamage
 	);
-	Real estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos);
+	Real estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos, Bool isForced = FALSE);
 	void reloadWithBonus(const Object *source, const WeaponBonus& bonus, Bool loadInstantly);
 
 	void processRequestAssistance( const Object *requestingObject, Object *victimObject ); ///< Weapons can call for extra attacks from nearby objects
@@ -1616,6 +1618,7 @@ private:
 		Bool m_ra3HasFixed = FALSE;
 		Bool m_ra3Record = FALSE;	///< OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE) delivered by ra3DeliverRecords (F+T+1)
 		UnsignedInt m_ra3HitFrame = 0;	///< (E222, DELAY_RECORD) the hit's frame F
+		Bool m_ra3Forced = FALSE;	///< (rules 4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x790D80 -> 0x6FB7D0) force-attack flag at shot/detonation
 	};
 
 	std::vector<WeaponTemplate*> m_weaponTemplateVector;

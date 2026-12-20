@@ -155,7 +155,7 @@ public:
 	/// reads space-separated filter tokens directly
 	void parseString(const char *text);
 	/// whether `victim` passes (relationships from `source`, which may be null)
-	Bool matches(const Object *victim, const Object *source) const;
+	Bool matches(const Object *victim, const Object *source, Bool ignoreRelationship = FALSE) const;
 	/// OpenCNC (rules 4, Phase 1C REGISTERED_OBJSET / GIFT: 0x4FBA30 / 0x4E9D10, E1 + E2): player-sourced filter test
 	Bool matchesForPlayer(const Object *victim, const class Player *sourcePlayer) const;
 	/// OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0x4DFF50 Template_eitherList, E1 + E2): template-level filter test
@@ -169,7 +169,7 @@ public:
 
 private:
 	/// (R11.2 (1)) the original's seven steps (Red Alert 3, Uprising)
-	Bool matchesRA3(const Object *victim, const Object *source) const;
+	Bool matchesRA3(const Object *victim, const Object *source, Bool ignoreRelationship = FALSE) const;
 	Bool matchesRA3Player(const Object *victim, const class Player *sourcePlayer) const;
 	/// the relationships from the source's player (step 1)
 	Bool relationshipAllows(const Object *victim, const Object *source) const;
@@ -386,7 +386,7 @@ public:
 	/// builds an RA3Nugget check directly from a SAGE 2.0 binary descriptor; kept until WeaponEffect::deleteAll()
 	static WeaponNuggetCheck *createFromSageBinary(const Sage::BinaryWeaponNuggetCheckSpec &spec);
 	/// whether it counts as an attack and is legal against `victim` (`source`: the shooter, may be null)
-	Bool legalAttack(const Object *victim, const Object *source, Int depth) const;
+	Bool legalAttack(const Object *victim, const Object *source, Int depth, Bool isForced = FALSE) const;
 	Kind getKind() const { return m_kind; }
 
 	Kind m_kind = KIND_ATTACK;

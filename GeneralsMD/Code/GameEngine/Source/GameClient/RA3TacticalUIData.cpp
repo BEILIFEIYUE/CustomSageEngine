@@ -1817,6 +1817,11 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 				}
 			}
 		}
+		if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI->isInRA3ReverseMoveMode())
+		{
+			outCursor = cursorOf(g_ui.cmdReverseMoveCursor, Mouse::RA3_REVERSE_MOVETO);
+			return true;
+		}
 		if (TheInGameUI->isInForceMoveToMode())
 		{
 			outCursor = cursorOf(g_ui.cmdForceMoveCursor, Mouse::RA3_FORCE_MOVETO);

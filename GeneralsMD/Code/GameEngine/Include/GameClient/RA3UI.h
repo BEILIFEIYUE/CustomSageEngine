@@ -81,6 +81,8 @@ public:
 	static Bool isScriptedMouse();
 	/// (2026-10-29) the mouse over the interface (the last move it took); not over the world
 	static Bool mouseOverInterface();
+	/// TacticalHUD.apt main.messageSurface window coordinates for bottom-left UIMessageDisplay
+	static Bool tacticalMessagePosition(Int &outX, Int &outY, Bool &outHidden);
 
 private:
 	static void opened(RA3Lua &lua, void *self);

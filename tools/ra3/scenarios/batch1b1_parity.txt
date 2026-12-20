@@ -59,12 +59,14 @@ faction: Soviet Allies
 8: expect eap maynotenter af
 10: spellbook ability RA3_SpecialPower_DesolatorBomb_Level1 at 3100 600 facing 0
 
-# 3) Repair drone purchase-price priority check at t=45:
+# 3) Repair drone purchase-price priority check at t=45 (old hover) / t=60 (RA3Mover 777DC0 attach at f52):
 # Athena ($1400, 80% HP = 320.0) vs 3 IFVs ($600, 50% HP):
 # Under PURCHASE_PRICE new, one of the 3 drones picks Athena immediately so Athena heals > 321 HP;
 # under =1, all 3 drones pick the 3 IFVs first so Athena stays at 320.0 HP (< 321)!
-45: ifr4new GGC_RA3_PURCHASE_PRICE_OLD expect ath health > 321
+45: ifr4old GGC_RA3_DRONE_HOVER_MOVER_OLD ifr4new GGC_RA3_PURCHASE_PRICE_OLD expect ath health > 321
 45: ifr4old GGC_RA3_PURCHASE_PRICE_OLD expect ath health < 321
+60: ifr4new GGC_RA3_DRONE_HOVER_MOVER_OLD ifr4new GGC_RA3_PURCHASE_PRICE_OLD expect ath health > 321
+60: ifr4old GGC_RA3_PURCHASE_PRICE_OLD expect ath health < 321
 
 # 4) Free miner SetPurchasePrice=true kickback check (before queuing any production so money is exact):
 50: find sm SovietMiner near sr 0 0

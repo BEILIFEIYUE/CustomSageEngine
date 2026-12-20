@@ -2017,7 +2017,8 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			}
 			if( inflictDamage )
 			{
-				dealDamageInternal( sourceID, damageID, &projectileDestination, bonus, isProjectileDetonation );
+				dealDamageInternal( sourceID, damageID, &projectileDestination, bonus, isProjectileDetonation, INVALID_ID,
+					WeaponSet::ra3IsSourceForceAttacking( sourceObj ) );
 			}
 			return TheGameLogic->getFrame();
 		}
@@ -2047,8 +2048,9 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 				const Bool forcedOld = GGC_LOGIC_ENV("GGC_RA3_FORCED_RADIUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_FORCED_RADIUS_OLD")[0] == '1';
 				const Bool ra3 = TheGlobalData->m_ra3Only;
 				const ObjectID intendedID = getDamageDealtAtSelfPosition() && ra3 && !selfPosOld && (forcedOld || selfPosOld) ? victimID : INVALID_ID;
-				const Bool forced = ra3 && !selfPosOld && !forcedOld && sourceObj && sourceObj->getAI() &&
-					sourceObj->getAI()->getAIStateType() == AI_FORCE_ATTACK_OBJECT;
+				const Bool forced = (ra3 && !selfPosOld && !forcedOld && sourceObj && sourceObj->getAI() &&
+					sourceObj->getAI()->getAIStateType() == AI_FORCE_ATTACK_OBJECT) ||
+					WeaponSet::ra3IsSourceForceAttacking(sourceObj);
 				// OpenCNC (rules 4, E48 11-27, M-31; R39-01 (a), E1 + t22g-2 E3: the Peacekeepers' shotgun hits on a building at
 				// the building's position, the weapon's target) centred on the shooter, its damage has no victim: the object it
 				// was fired at kept for where it lands on a building's pieces (RA3BuildingDestruction; data only)
@@ -2959,10 +2961,10 @@ void WeaponStore::update()
 			if (ddi->m_ra3End)
 			{
 				RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt, ddi->m_ra3Direct);
-				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation, INVALID_ID, ddi->m_ra3Forced);
 			}
 			else
-				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+				ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation, INVALID_ID, ddi->m_ra3Forced);
 			WeaponEffect::ra3FixReplay(nullptr);	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DELAY_VICTIMS)
 			ddi = m_weaponDDI.erase(ddi);
 		}
@@ -3015,10 +3017,10 @@ void WeaponStore::ra3DeliverRecords( UnsignedInt now )
 		if (ddi->m_ra3End)
 		{
 			RA3ProjectileEnd end(ddi->m_ra3StoredTarget, &ddi->m_ra3EndAt, ddi->m_ra3Direct);
-			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation, INVALID_ID, ddi->m_ra3Forced);
 		}
 		else
-			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation);
+			ddi->m_delayedWeapon->dealDamageInternal(ddi->m_delaySourceID, ddi->m_delayIntendedVictimID, &ddi->m_delayDamagePos, ddi->m_bonus, isProjectileDetonation, INVALID_ID, ddi->m_ra3Forced);
 		WeaponEffect::ra3FixReplay(nullptr);
 		ddi = m_weaponDDI.erase(ddi);
 	}
@@ -3268,6 +3270,7 @@ void WeaponStore::setDelayedDamage(const WeaponTemplate *weapon, const Coord3D* 
 	wi.m_ra3StoredTarget = end ? end->m_storedTarget : INVALID_ID;
 	wi.m_ra3EndAt = end && end->m_at ? *end->m_at : *pos;
 	wi.m_ra3Direct = end ? end->m_direct : FALSE;
+	wi.m_ra3Forced = WeaponSet::ra3IsSourceForceAttacking(TheGameLogic ? TheGameLogic->findObjectByID(sourceID) : nullptr);
 	m_weaponDDI.push_back(wi);
 }
 
@@ -4966,7 +4969,7 @@ Real Weapon::getAttackDistance(const Object *source, const Object *victimObj, co
 }
 
 //-------------------------------------------------------------------------------------------------
-Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos)
+Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimObj, const Coord3D* victimPos, Bool isForced)
 {
 	if (!m_template)
 		return 0.0f;
@@ -4977,7 +4980,7 @@ Real Weapon::estimateWeaponDamage(const Object *sourceObj, const Object *victimO
 		return 0.0f;
 
 	// (R11.2 (3)) Red Alert 3: nothing against what all of its effects refuse
-	if (victimObj && m_template->ra3EffectsRefuse(victimObj, sourceObj))
+	if (victimObj && m_template->ra3EffectsRefuse(victimObj, sourceObj, 0, isForced))
 		return 0.0f;
 
 	WeaponBonus bonus;

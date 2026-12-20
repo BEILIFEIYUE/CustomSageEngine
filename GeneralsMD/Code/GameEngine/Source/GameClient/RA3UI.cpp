@@ -1799,6 +1799,31 @@ Bool RA3UI::mouseOverInterface()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3UI::tacticalMessagePosition(Int &outX, Int &outY, Bool &outHidden)
+{
+	outHidden = FALSE;
+	if (!g_instance || !g_instance->m_player)
+		return FALSE;
+	RA3AptClip *root = g_instance->m_player->root("tacticalhud");
+	if (!root)
+		return FALSE;
+	RA3AptObject *mainObj = root->find("main");
+	if (!mainObj || !mainObj->clip)
+		return FALSE;
+	RA3AptObject *surf = mainObj->clip->find("messageSurface");
+	if (!surf)
+		return FALSE;
+	if (!mainObj->visible || !surf->visible || ((mainObj->color >> 24) == 0u) || ((surf->color >> 24) == 0u))
+		outHidden = TRUE;
+	float wx = 0.0f, wy = 0.0f;
+	if (!g_instance->m_player->toWindow(*surf, 0.0f, 0.0f, wx, wy))
+		return FALSE;
+	outX = static_cast<Int>(floorf(wx + 0.5f));
+	outY = static_cast<Int>(floorf(wy + 0.5f));
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3UI::shutdown()
 {
 	RA3Music::shutdown();

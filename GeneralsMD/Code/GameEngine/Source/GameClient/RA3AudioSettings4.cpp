@@ -276,6 +276,7 @@ struct Cache
 	bool musicInitialized = false;
 	bool musicEnabled = false;
 	UnsignedInt levelStartFrame = 0;
+	UnsignedInt lastMusicStepFrame = 0;
 	uint32_t activeStateSetId = 0;
 	uint32_t currentStateId = 0;
 	std::string factionEventName;
@@ -850,6 +851,14 @@ bool evalCondition(uint32_t condId, UnsignedInt nowFrame, const Player *observed
 	return res;
 }
 
+bool pathMusicDecodeOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return false;
+	const char *env = std::getenv("GGC_RA3_PATHMUSIC_DECODE_OLD");
+	return !(env && env[0] == '1');
+}
+
 std::string lookupPlayerFactionMusicEvent(const Player *p)
 {
 	if (!p)
@@ -872,7 +881,64 @@ std::string lookupPlayerFactionMusicEvent(const Player *p)
 	if (_strnicmp(sideStr, "RAU", 3) == 0 && sideStr[3] != '\0')
 		sideStr += 3;
 
-	const Sage::Asset *pt = db.find("PlayerTemplate", sideStr);
+	const Sage::Asset *pt = nullptr;
+	if (pathMusicDecodeOn())
+	{
+		// RA3 PlayerTemplate instance names are "FactionAllies", "FactionSoviet", "FactionJapan" (RA3Game.cpp:7755),
+		// whereas Player::getSide() is "Allies", "Soviet", "Japan".
+		if (p->getPlayerTemplate())
+		{
+			std::string ptName = Sage::stripDefinitionPrefix(p->getPlayerTemplate()->getName().str());
+			if (_strnicmp(ptName.c_str(), "RAU", 3) == 0 && ptName.size() > 3)
+				ptName.erase(0, 3);
+			if (!ptName.empty())
+				pt = db.find("PlayerTemplate", ptName.c_str());
+		}
+		if (!pt)
+		{
+			const std::string prefixed = std::string("Faction") + sideStr;
+			pt = db.find("PlayerTemplate", prefixed.c_str());
+		}
+		if (!pt)
+			pt = db.find("PlayerTemplate", sideStr);
+		if (!pt)
+		{
+			for (const Sage::Asset *listed : db.all(Sage::hash("PlayerTemplate")))
+			{
+				const Sage::Asset *cand = newestAsset(db, listed);
+				if (!cand)
+					continue;
+				const Sage::XmlView cv = Sage::XmlView::of(cand, *layout);
+				if (!cv.valid())
+					continue;
+				const std::string candSide = cv.string("Side");
+				if (!candSide.empty() && _stricmp(candSide.c_str(), sideStr) == 0)
+				{
+					pt = cand;
+					break;
+				}
+			}
+		}
+		if (pt && db.ensureData(pt))
+		{
+			const Sage::XmlView v = Sage::XmlView::of(pt, *layout);
+			if (v.valid())
+			{
+				const std::string ev = resolveRefName(db, v, "FactionDataPathMusicEvent", "PathMusicEvent");
+				if (!ev.empty())
+					return ev;
+			}
+		}
+		if (_stricmp(sideStr, "Allies") == 0)
+			return "SetPlayerAllied";
+		if (_stricmp(sideStr, "Soviet") == 0)
+			return "SetPlayerSoviet";
+		if (_stricmp(sideStr, "Japan") == 0)
+			return "SetPlayerJapan";
+		return std::string();
+	}
+
+	pt = db.find("PlayerTemplate", sideStr);
 	if (!pt || !db.ensureData(pt))
 		return std::string();
 	const Sage::XmlView v = Sage::XmlView::of(pt, *layout);
@@ -1607,12 +1673,48 @@ void ensureLoaded()
 	}
 }
 
+void resetMatchMusicRuntime()
+{
+	g_cache.musicInitialized = false;
+	g_cache.musicEnabled = false;
+	g_cache.levelStartFrame = 0;
+	g_cache.lastMusicStepFrame = 0;
+	g_cache.activeStateSetId = 0;
+	g_cache.currentStateId = 0;
+	g_cache.factionEventName.clear();
+	g_cache.lastEventName.clear();
+	g_cache.engagements.clear();
+	g_cache.scoredKills.clear();
+	g_cache.recentEva.clear();
+	for (std::map<uint32_t, DynamicStateDef>::iterator it = g_cache.states.begin(); it != g_cache.states.end(); ++it)
+	{
+		it->second.everEntered = false;
+		it->second.everExited = false;
+		it->second.lastEnterFrame = 0;
+		it->second.lastExitFrame = 0;
+	}
+	for (std::map<uint32_t, ConditionNode>::iterator it = g_cache.conditions.begin(); it != g_cache.conditions.end(); ++it)
+	{
+		it->second.hasCachedEval = false;
+		it->second.nextEvalFrame = 0;
+		it->second.firstHitFrame = 0;
+		it->second.hitObjectIds.clear();
+	}
+}
+
 void update()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !TheGameLogic ||
 	    !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
+	{
+		if (g_cache.musicInitialized && pathMusicDecodeOn())
+			resetMatchMusicRuntime();
 		return;
+	}
 	const UnsignedInt nowFrame = TheGameLogic->getFrame();
+	if (g_cache.musicInitialized && nowFrame < g_cache.lastMusicStepFrame && pathMusicDecodeOn())
+		resetMatchMusicRuntime();
+	g_cache.lastMusicStepFrame = nowFrame;
 	stepDynamicMusic(nowFrame);
 	stepLargeGroupAudio();
 }

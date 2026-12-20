@@ -73,9 +73,22 @@ public:
 	};
 	struct Node
 	{
-		bool marker = false;   ///< plays nothing
-		int sample = -1;       ///< the sample it plays
+		bool marker = false;        ///< plays nothing (rawSample <= 0)
+		int sample = -1;            ///< 0-based index into m_samples
+		int16_t rawSample = 0;      ///< 0xB86A50: s16 at node+0 (1..N sample, 0/-1/-2/-3 markers)
+		uint8_t trackIdx = 0;       ///< node+2 bits 0..4
+		uint8_t section = 0;        ///< node+0 bits 21..26
+		uint8_t repeatCount = 0;    ///< node+0 bits 27..31 (-1 loop marker count; >=16 infinite)
+		uint16_t partId = 0;        ///< u16 at node+8
+		uint16_t routerIdx = 0;     ///< node+4 bits 0..11 (1-based into m_routers; 0 = none)
+		uint32_t subEventId = 0;    ///< u32 at node+12 (low 24 bits: sub-event hash for -3 marker)
+		bool randomMarker0 = false; ///< (u32(node+4) & 0xE0000) == 0x20000
 		std::vector<Branch> branches;
+	};
+	struct RouterEntry
+	{
+		int16_t fromDest = -1;
+		uint16_t toDest = 0;
 	};
 	struct Action
 	{
@@ -84,6 +97,9 @@ public:
 		unsigned op = 0;
 		unsigned flag = 0;
 		uint8_t payload[4] = {0, 0, 0, 0};
+		uint32_t w0 = 0;       ///< raw action word 0 (track mask)
+		uint32_t w1 = 0;       ///< raw action word 1 (kind / operand modes / ifKind / cmpOp)
+		uint32_t w2 = 0;       ///< raw action word 2 (payload)
 	};
 	struct Event
 	{
@@ -96,20 +112,28 @@ public:
 		uint32_t ms = 0;
 	};
 
+	static bool pathMusicDecodeNewOn();
+
 	bool load(const uint8_t *data, size_t size, std::string &error);
 
 	const std::vector<Node> &nodes() const { return m_nodes; }
 	const std::vector<Event> &events() const { return m_events; }
 	const std::vector<Sample> &samples() const { return m_samples; }
 	const std::vector<std::string> &variables() const { return m_variables; }
+	const std::vector<int> &variableInitValues() const { return m_varInit; }
+	const std::vector<std::vector<RouterEntry>> &routers() const { return m_routers; }
 	/// the event of a PathMusicEvent's EventNameHash; -1 when there is none
 	int findEvent(uint32_t nameHash) const;
+	/// 0xB869D0: router table redirect when transitioning from fromNode to destNode
+	int routeTarget(int fromNode, int destNode) const;
 
 private:
 	std::vector<Node> m_nodes;
 	std::vector<Event> m_events;
 	std::vector<Sample> m_samples;
 	std::vector<std::string> m_variables;
+	std::vector<int> m_varInit;
+	std::vector<std::vector<RouterEntry>> m_routers;
 };
 
 /// where the music is: its variables (kept from event to event)
@@ -117,17 +141,29 @@ class PathMusicState
 {
 public:
 	explicit PathMusicState(const PathMusicMap &map);
-	/// runs an event's actions (the first track's): the node it goes to, -1 when it names none
+	/// runs an event's actions (the first track's): the node it goes to, -1 when it names none, -2 when explicitly stopped
 	int trigger(int event, unsigned (*random)(unsigned below));
 	/// the node after one (control: the value the branches are chosen by); -1 at the end of a path
 	int next(int node, int control = 127) const;
 	/// from a node on: the first node that plays a sample (markers passed); -1 when the path ends
 	int playable(int node, int control = 127) const;
+	/// 0xB868C0 + 0xB86DD0 stateful step from current playing node to next playable sample node
+	int stepNext(unsigned (*random)(unsigned below));
 	int variable(size_t i) const { return i < m_vars.size() ? m_vars[i] : 0; }
+	int currentNode() const { return m_curNode; }
+	int control() const { return m_control; }
 
 private:
+	int triggerDepth(int event, unsigned (*random)(unsigned below), int depth);
+	int branchNext(int node, int controlVal, bool commit);
+	int resolvePlayable(int fromNode, int targetNode, int controlVal, bool commit, unsigned (*random)(unsigned below), int depth);
+
 	const PathMusicMap &m_map;
 	std::vector<int> m_vars;
+	int m_curNode = -1;
+	int m_control = 0;
+	int m_loopNode = -1;
+	int m_loopLeft = 0;
 };
 
 /// a Pathfinder track file (MUS): where its sounds are

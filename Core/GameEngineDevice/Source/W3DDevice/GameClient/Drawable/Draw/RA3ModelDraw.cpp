@@ -5700,6 +5700,13 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 					color[k] = powf(GRID_COLORS[c.kind & 3][k] / 255.0f, 2.2f);
 				color[3] = GRID_OPACITY;
 			}
+			// OpenCNC (rules 4, Allies Playtest #2, GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xA89DD0 ShadowType = 3 SHADOW_ADDITIVE_DECAL, E2)
+			// pre-multiply RGB by opacity for additive decal blending so grid lines never darken terrain with black fringes
+			if (RA3PlacementGrid::buildCloudBoxAddOn())
+			{
+				for (int k = 0; k < 3; ++k)
+					color[k] *= color[3];
+			}
 			for (int j = 0; j <= STEPS; ++j)
 				for (int i = 0; i <= STEPS; ++i)
 				{
@@ -5756,7 +5763,7 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 	RA3Render::View view;
 	viewOf(camera, view);
 	RA3Render::EffectDraw fx;
-	if (!fx.begin("Decal", "Alpha", view))
+	if (!fx.begin("Decal", RA3PlacementGrid::buildCloudBoxAddOn() ? "Add" : "Alpha", view))
 		return;
 	fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
@@ -5916,9 +5923,14 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	// union outer contour of ProjectedBuildabilityInfo circles (mode 0: BuildTexture) and defense / invisibility circles (mode 1: DefenseTexture)
 	if (camera && TheTerrainLogic && RA3Render::ready())
 	{
+		const bool boxAddOn = RA3PlacementGrid::buildCloudBoxAddOn();
 		std::vector<RA3PlacementGrid::RangeCircle> circles;
 		RA3PlacementGrid::rangeCircles(circles);
-		if (!circles.empty())
+		std::vector<RA3PlacementGrid::RangeBox> boxes;
+		float boxGridTx = 0.0f;
+		if (boxAddOn)
+			RA3PlacementGrid::rangeBoxes(boxes, boxGridTx);
+		if (!circles.empty() || !boxes.empty())
 		{
 			static const Sage::Asset *cloudTex[2] = {nullptr, nullptr};
 			static UnsignedInt cloudGen = ~0u;
@@ -5952,6 +5964,13 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			RGBColor house;
 			house.setFromInt(me ? me->getPlayerColor() : 0xffffffff);
 			float col[4] = {powf(house.red, 2.2f), powf(house.green, 2.2f), powf(house.blue, 2.2f), 0.85f};
+			if (boxAddOn)
+			{
+				for (int k = 0; k < 3; ++k)
+					col[k] *= col[3];
+			}
+			Region3D mapExt;
+			TheTerrainLogic->getExtent(&mapExt);
 			RA3Render::View cloudView;
 			viewOf(camera, cloudView);
 			static const RA3Render::Attribute CLOUD_ATTRS[] = {
@@ -5967,6 +5986,131 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			{
 				cVerts.clear();
 				cIdx.clear();
+				if (boxAddOn && mode == 0)
+				{
+					// OpenCNC (rules 4, Allies Playtest #2, GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xB109E0 -> 0xAB4070 [vt 0xC7E88C] ->
+					// 0xAAF820 -> 0xAAB2E0, E2): mode 0 BuildTexture is the outer union contour of ProjectedBuildabilityInfo 30-unit
+					// 45-degree placement-grid rectangles, rendered as 30x30 inward-fading additive DecalCloudSegment quads.
+					auto gridToWorld = [boxGridTx](float qx, float qy, float &wx, float &wy)
+					{
+						static const float kSqrtHalf = 0.70710677f;
+						const float u = qx - boxGridTx;
+						wx = kSqrtHalf * (u + qy);
+						wy = kSqrtHalf * (qy - u);
+					};
+					auto coveredByAny = [&boxes](int ci, int cj) -> bool
+					{
+						for (const auto &b : boxes)
+							if (ci >= b.ilo && ci < b.ihi && cj >= b.jlo && cj < b.jhi)
+								return true;
+						return false;
+					};
+					auto emitBoxSeg = [&](float p0x, float p0y, float p1x, float p1y, float baseZ, float heightVar)
+					{
+						if (cVerts.size() + 4 > 65535)
+							return;
+						const float mx = 0.5f * (p0x + p1x), my = 0.5f * (p0y + p1y);
+						float tx = p1x - p0x, ty = p1y - p0y;
+						const float len = sqrtf(tx * tx + ty * ty);
+						if (len < 1e-3f)
+							return;
+						tx /= len;
+						ty /= len;
+						const float nx = -ty, ny = tx; // inward normal (CCW p0 -> p1)
+						const float cx = mx + nx * (0.5f * len), cy = my + ny * (0.5f * len);
+						if (cx <= mapExt.lo.x || cx >= mapExt.hi.x || cy <= mapExt.lo.y || cy >= mapExt.hi.y)
+							return;
+						Real cgz = TheTerrainLogic->getGroundHeight(cx, cy), csea = 0;
+						if (TheTerrainLogic->isUnderwater(cx, cy, &csea) && csea > cgz)
+							cgz = csea;
+						if (heightVar >= 0.0f && fabsf(cgz - baseZ) > heightVar)
+							return;
+						const float halfLen = 0.5f * len * 1.05f;
+						const float inWidth = len;
+						const uint16_t base = (uint16_t)cVerts.size();
+						const float corners[4][4] = {
+							{mx - tx * halfLen, my - ty * halfLen, 0.0f, 0.0f},
+							{mx + tx * halfLen, my + ty * halfLen, 1.0f, 0.0f},
+							{mx + tx * halfLen + nx * inWidth, my + ty * halfLen + ny * inWidth, 1.0f, 1.0f},
+							{mx - tx * halfLen + nx * inWidth, my - ty * halfLen + ny * inWidth, 0.0f, 1.0f},
+						};
+						for (int q = 0; q < 4; ++q)
+						{
+							GridVertex gv;
+							Real gz = TheTerrainLogic->getGroundHeight(corners[q][0], corners[q][1]), seaZ = 0;
+							if (TheTerrainLogic->isUnderwater(corners[q][0], corners[q][1], &seaZ) && seaZ > gz)
+								gz = seaZ;
+							gv.position[0] = corners[q][0];
+							gv.position[1] = corners[q][1];
+							gv.position[2] = gz + 0.7f;
+							gv.uv[0] = corners[q][2];
+							gv.uv[1] = corners[q][3];
+							memcpy(gv.color, col, sizeof(gv.color));
+							cVerts.push_back(gv);
+						}
+						const uint16_t quad[6] = {base, (uint16_t)(base + 1), (uint16_t)(base + 2), base, (uint16_t)(base + 2), (uint16_t)(base + 3)};
+						cIdx.insert(cIdx.end(), quad, quad + 6);
+					};
+					struct EdgeKey
+					{
+						int side, i, j;
+						bool operator<(const EdgeKey &o) const
+						{
+							if (side != o.side) return side < o.side;
+							if (i != o.i) return i < o.i;
+							return j < o.j;
+						}
+						bool operator==(const EdgeKey &o) const { return side == o.side && i == o.i && j == o.j; }
+					};
+					std::vector<EdgeKey> emitted;
+					auto takeEdge = [&emitted](int side, int i, int j) -> bool
+					{
+						EdgeKey k{side, i, j};
+						for (const auto &e : emitted)
+							if (e == k)
+								return false;
+						emitted.push_back(k);
+						return true;
+					};
+					for (const auto &b : boxes)
+					{
+						for (int i = b.ilo; i < b.ihi; ++i)
+						{
+							if (!coveredByAny(i, b.jlo - 1) && takeEdge(0, i, b.jlo))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * i, 30.0f * b.jlo, x0, y0);
+								gridToWorld(30.0f * (i + 1), 30.0f * b.jlo, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+							if (!coveredByAny(i, b.jhi) && takeEdge(2, i, b.jhi))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * (i + 1), 30.0f * b.jhi, x0, y0);
+								gridToWorld(30.0f * i, 30.0f * b.jhi, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+						}
+						for (int j = b.jlo; j < b.jhi; ++j)
+						{
+							if (!coveredByAny(b.ihi, j) && takeEdge(1, b.ihi, j))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * b.ihi, 30.0f * j, x0, y0);
+								gridToWorld(30.0f * b.ihi, 30.0f * (j + 1), x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+							if (!coveredByAny(b.ilo - 1, j) && takeEdge(3, b.ilo, j))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * b.ilo, 30.0f * (j + 1), x0, y0);
+								gridToWorld(30.0f * b.ilo, 30.0f * j, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+						}
+					}
+				}
+				else
 				for (size_t ci = 0; ci < circles.size(); ++ci)
 				{
 					const auto &c = circles[ci];
@@ -6091,7 +6235,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				if (cIdx.empty())
 					continue;
 				RA3Render::EffectDraw fx;
-				if (!fx.begin("Decal", "Alpha", cloudView))
+				if (!fx.begin("Decal", boxAddOn ? "Add" : "Alpha", cloudView))
 					continue;
 				fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 				fx.setMatrix("WorldViewProjection", cloudView.viewProj, 4);

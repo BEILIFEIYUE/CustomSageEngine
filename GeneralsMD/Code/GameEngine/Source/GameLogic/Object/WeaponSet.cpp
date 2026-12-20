@@ -1217,7 +1217,41 @@ Bool WeaponSet::ra3FriendWeaponTargetOn()
 	return !(v != nullptr && v[0] == '1');
 }
 
-static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim);
+Bool WeaponSet::ra3ForceAttackFriendOn()
+{
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_FORCE_ATTACK_FRIEND_OLD");
+	return !(v != nullptr && v[0] == '1');
+}
+
+Bool WeaponSet::ra3IsSourceForceAttacking(const Object *source, Bool explicitForced)
+{
+	if (!ra3ForceAttackFriendOn())
+		return FALSE;
+	if (explicitForced)
+		return TRUE;
+	if (source != nullptr && source->isKindOf(KINDOF_PROJECTILE))
+	{
+		ObjectID launcherID = source->getProducerID();
+		for (BehaviorModule **u = const_cast<Object *>(source)->getBehaviorModules(); u && *u; ++u)
+			if (ProjectileUpdateInterface *pui = (*u)->getProjectileUpdateInterface())
+			{
+				if (pui->projectileGetLauncherID() != INVALID_ID)
+					launcherID = pui->projectileGetLauncherID();
+				break;
+			}
+		source = (launcherID != INVALID_ID && TheGameLogic) ? TheGameLogic->findObjectByID(launcherID) : nullptr;
+	}
+	if (source == nullptr)
+		return FALSE;
+	if (RA3WeaponStatuses::isOn(source, "FORCE_ATTACKING"))
+		return TRUE;
+	const AIUpdateInterface *ai = source->getAI();
+	return ai != nullptr && (ai->getAIStateType() == AI_FORCE_ATTACK_OBJECT || ai->getAIStateType() == AI_ATTACK_POSITION);
+}
+
+static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim, Bool isForced = FALSE);
 
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (5)) Red Alert 3: what one of its weapon slots chooses (IDA round 5: 0x79B8D0, 0x712FE0, 0x6DED20, 0x6F8B60).
@@ -1525,7 +1559,7 @@ Bool WeaponSet::antiAllows(Int antiMask, Int forbiddenMask, Int victimMask)
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (3)) whether a weapon may target the victim: one of its RequiredAntiMask classes, none of its ForbiddenAntiMask
 	ones (Red Alert 3), and, for Red Alert 3's weapons, not every one of its effects refusing it */
-static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim)
+static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object *victim, Bool isForced)
 {
 	if (!weapon->getTemplate()->ra3FiringStatusAllows(source))
 		return false;
@@ -1533,7 +1567,7 @@ static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object
 	const Int mask = getVictimAntiMask(victim, ((anti | forbidden) & WEAPON_ANTI_RA3_SURFACE) != 0);
 	if (!WeaponSet::antiAllows(anti, forbidden, mask))
 		return false;
-	return !weapon->getTemplate()->ra3EffectsRefuse(victim, source);
+	return !weapon->getTemplate()->ra3EffectsRefuse(victim, source, 0, isForced);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1985,12 +2019,13 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 		// with ForbiddenAntiMask)
 		// (GGC_RA3_ANTI_OLD=1: as before)
 		const Bool ra3Set = (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE) != 0 && !ra3AntiOld();
+		const Bool forcedAttack = isForcedAttack(attackType);
 		for( Int i = first; i >= last ; --i )
 		{
 			Weapon *weapon = m_weapons[ i ];
-			if (weapon && ra3Set && !weaponTakes(weapon, source, victim))
+			if (weapon && ra3Set && !weaponTakes(weapon, source, victim, forcedAttack))
 				continue;
-			if (weapon && weapon->estimateWeaponDamage( source, victim ))
+			if (weapon && weapon->estimateWeaponDamage( source, victim, forcedAttack ))
 			{
 				//Kris: Aug 22, 2003
 				//Surgical fix so Jarmen Kell doesn't get a targeting cursor on enemy vehicles unless he is in snipe mode.

@@ -23,7 +23,7 @@ local current = nil
 local function cursor(what, step, at)
   if game and game.aimCursor then
     if at then
-      game.aimCursor(what, step, at.target, at.relations)
+      game.aimCursor(what, step, at.target, at.relations, at.source)
     else
       game.aimCursor(what, step)
     end
