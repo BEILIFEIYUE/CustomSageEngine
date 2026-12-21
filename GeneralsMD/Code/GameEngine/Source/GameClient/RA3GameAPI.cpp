@@ -81,6 +81,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Commands.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
@@ -6391,7 +6392,62 @@ int gTutorial(lua_State *L)
 	setBool(L, "inputDisabled", st.inputDisabled);
 	setBool(L, "uiHidden", st.uiHidden);
 	setBool(L, "coopAIEnabled", st.coopAIEnabled);
-	setString(L, "coopAIOrder", st.coopAIOrder.c_str());
+	const char *coopOrderStr = st.coopAIOrder.c_str();
+	std::string coopPortraitStr;
+	if (RA3CampaignData5::isMissionActive() && !RA3CampaignData5::activeMission().commanderPortrait.empty())
+		coopPortraitStr = RA3CampaignData5::activeMission().commanderPortrait;
+	if (st.lesson == 0 && RA3AI::campaignSkirmishAINew() && ThePlayerList && TheGameLogic && TheGameLogic->isInGame())
+	{
+		Player *local = ThePlayerList->getLocalPlayer();
+		const RA3AIPlayer *coopAI = nullptr;
+		for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+		{
+			Player *cand = ThePlayerList->getNthPlayer(pi);
+			if (!cand || cand == local || cand->getPlayerType() != PLAYER_COMPUTER)
+				continue;
+			if (local && local->getRelationship(cand->getDefaultTeam()) != ALLIES)
+				continue;
+			const RA3AIPlayer *ai = RA3AIPlayer::of(cand);
+			if (!ai)
+				continue;
+			const AsciiString pName = TheNameKeyGenerator ? TheNameKeyGenerator->keyToName(cand->getPlayerNameKey()) : AsciiString::TheEmptyString;
+			if (_stricmp(pName.str(), "Player_2") == 0 || ai->isCoopAllowed())
+			{
+				coopAI = ai;
+				if (_stricmp(pName.str(), "Player_2") == 0)
+					break;
+			}
+		}
+		if (coopAI)
+		{
+			switch (coopAI->strategicDirective())
+			{
+				case RA3AIPlayer::DIR_ASSAULT:       coopOrderStr = "assault"; break;
+				case RA3AIPlayer::DIR_HOLD_POSITION: coopOrderStr = "holdPosition"; break;
+				case RA3AIPlayer::DIR_HOLD_OBJECT:   coopOrderStr = "holdObject"; break;
+				default:                             coopOrderStr = "normal"; break;
+			}
+			if (coopPortraitStr.empty() && coopAI->getPersonality() && coopAI->getPersonality()->name && *coopAI->getPersonality()->name)
+			{
+				const char *pn = coopAI->getPersonality()->name;
+				static const struct { const char *sub; const char *portrait; } MAP[] = {
+					{"AlliedSquadronLeader", "Giles"}, {"AlliedFirstAssault", "Warren"}, {"AlliedSpecialForces", "Lissette"},
+					{"SovietHeavyArmor", "Oleg"}, {"SovietShockSpecialist", "Moskvin"}, {"SovietAirMarshall", "Zhana"},
+					{"JapanAmbushDivision", "Shinzo"}, {"JapanMechaWarfare", "Kenji"}, {"JapanFleetCommand", "Naomi"}
+				};
+				for (const auto &m : MAP)
+				{
+					if (strstr(pn, m.sub) != nullptr)
+					{
+						coopPortraitStr = m.portrait;
+						break;
+					}
+				}
+			}
+		}
+	}
+	setString(L, "coopAIOrder", coopOrderStr);
+	setString(L, "coopCommanderPortrait", coopPortraitStr.c_str());
 	if (st.coopAIHasTarget)
 	{
 		setNumber(L, "coopAITargetX", st.coopAITargetPos.x);
@@ -7075,8 +7131,9 @@ int gStartCampaignMission(lua_State *L)
 	const char *fac = luaL_optstring(L, 1, "Soviet");
 	const int mis = static_cast<int>(luaL_optinteger(L, 2, 1));
 	const char *diff = luaL_optstring(L, 3, "medium");
+	const char *cmdr = luaL_optstring(L, 4, nullptr);
 	AsciiString why;
-	if (!RA3CampaignData5::startMission(fac, mis, diff, why))
+	if (!RA3CampaignData5::startMission(fac, mis, diff, why, cmdr))
 		return fail(L, why.str());
 	lua_pushboolean(L, 1);
 	return 1;
@@ -7100,7 +7157,7 @@ int gClearCampaignReturn(lua_State *L)
 int gCampaignMission(lua_State *L)
 {
 	const RA3CampaignData5::ActiveCampaignMission &cm = RA3CampaignData5::activeMission();
-	lua_createtable(L, 0, 12);
+	lua_createtable(L, 0, 14);
 	setBool(L, "active", cm.active);
 	setBool(L, "wasCampaign", cm.wasCampaign);
 	setBool(L, "lastWon", cm.lastWon);
@@ -7113,6 +7170,33 @@ int gCampaignMission(lua_State *L)
 	setString(L, "displayName", cm.displayName.c_str());
 	setString(L, "commanderPortrait", cm.commanderPortrait.c_str());
 	setString(L, "commanderPersonality", cm.commanderPersonality.c_str());
+	setString(L, "commanderOverridePersonality", cm.commanderOverridePersonality.c_str());
+	lua_newtable(L);
+	if (ThePlayerList && TheGameLogic && TheGameLogic->isInGame())
+	{
+		int aiIdx = 0;
+		for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+		{
+			Player *p = ThePlayerList->getNthPlayer(pi);
+			const RA3AIPlayer *ai = p ? RA3AIPlayer::of(p) : nullptr;
+			if (!ai)
+				continue;
+			lua_createtable(L, 0, 10);
+			const AsciiString pName = TheNameKeyGenerator ? TheNameKeyGenerator->keyToName(p->getPlayerNameKey()) : AsciiString::TheEmptyString;
+			setString(L, "name", pName.str());
+			setString(L, "side", p->getSide().str());
+			setString(L, "personality", (ai->getPersonality() && ai->getPersonality()->name) ? ai->getPersonality()->name : "");
+			setInteger(L, "level", ai->getLevel());
+			setBool(L, "active", ai->isActive() != FALSE);
+			setBool(L, "campaignMode", ai->isCampaignMode() != FALSE);
+			setBool(L, "coopAllowed", ai->isCoopAllowed() != FALSE);
+			setBool(L, "buildStarted", ai->isBuildStarted() != FALSE);
+			setBool(L, "paused", ai->isSkirmishAIPaused() != FALSE);
+			setInteger(L, "directive", ai->strategicDirective());
+			lua_rawseti(L, -2, ++aiIdx);
+		}
+	}
+	lua_setfield(L, -2, "aiPlayers");
 	return 1;
 }
 

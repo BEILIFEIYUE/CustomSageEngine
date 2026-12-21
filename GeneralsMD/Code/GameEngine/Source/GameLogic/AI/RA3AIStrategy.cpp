@@ -70,12 +70,14 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -159,7 +161,8 @@ Bool isDone(Int kind)
 {
 	return isAttack(kind) || kind == RA3AI::TK_STATIC_DEFENSE || kind == RA3AI::TK_SIMPLE_DEFENSE ||
 	       kind == RA3AI::TK_REACTIVE_DEFENSE || kind == RA3AI::TK_ROAMING_DEFENSE || kind == RA3AI::TK_HUNT ||
-	       kind == RA3AI::TK_NULL || kind == RA3AI::TK_ENGINEER || isExpansion(kind) || kind == RA3AI::TK_GARRISON_BUILDING;
+	       kind == RA3AI::TK_NULL || kind == RA3AI::TK_ENGINEER || isExpansion(kind) || kind == RA3AI::TK_GARRISON_BUILDING ||
+	       (RA3AI::campaignSkirmishAINew() && kind == RA3AI::TK_SCRIPTED);
 }
 
 /// (R8.7) a target no one has (a tech building, a building no one is in, a husk: neutral)
@@ -202,6 +205,35 @@ Bool RA3AIPlayer::baseOf( const Player *p, Coord3D &pos ) const
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::sortEnemies()
 {
+	if (RA3AI::campaignSkirmishAINew() && m_ra3ScriptedEnemyOverride)
+	{
+		// Preserve scripted priorities (SKIRMISH_AI_SET_ENEMY_PLAYER_PRIORITY / SET_FAVORED_ENEMY), pruning only dead/inactive players
+		struct Entry { Int player; Int prio; };
+		std::vector<Entry> active;
+		for (const auto &kv : m_scriptedEnemyPriorities)
+		{
+			if (kv.second <= 0)
+				continue;
+			Player *p = ThePlayerList ? ThePlayerList->getNthPlayer(kv.first) : nullptr;
+			if (!p || p == m_player || !p->isPlayerActive() || p->isPlayerDead() || p == ThePlayerList->getNeutralPlayer())
+				continue;
+			active.push_back({kv.first, kv.second});
+		}
+		std::stable_sort(active.begin(), active.end(), [](const Entry &a, const Entry &b) {
+			return a.prio != b.prio ? a.prio > b.prio : a.player < b.player;
+		});
+		m_enemies.clear();
+		for (const Entry &e : active)
+			m_enemies.push_back(e.player);
+		m_primaryEnemies = 0;
+		if (!active.empty())
+		{
+			const Int top = active.front().prio;
+			while (m_primaryEnemies < static_cast<Int>(active.size()) && active[m_primaryEnemies].prio == top)
+				++m_primaryEnemies;
+		}
+		return;
+	}
 	// the enemy players that have something; by the personality's sorting for the difficulty
 	Coord3D home;
 	const Bool haveHome = baseCenter(home);
@@ -250,6 +282,194 @@ void RA3AIPlayer::sortEnemies()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3AIPlayer::findTargetSpot( const RA3AI::TargetDef &def, Coord3D &outPos, Object *&outObj,
+                                  const std::vector<ObjectID> &used )
+{
+	outObj = nullptr;
+	if (!RA3AI::campaignSkirmishAINew())
+		return FALSE;
+	Coord3D home;
+	const Bool haveHome = baseCenter(home);
+	auto isUsed = [&used](ObjectID id) {
+		return id != INVALID_ID && std::find(used.begin(), used.end(), id) != used.end();
+	};
+	switch (def.kind)
+	{
+		case RA3AI::T_BEACON:
+		{
+			ObjectID tid = INVALID_ID;
+			Coord3D pos = {0.0f, 0.0f, 0.0f};
+			Bool ok = getBeaconTarget(def.beaconType, tid, pos);
+			if (!ok)
+			{
+				for (const RA3AIPlayer *ally : livePlayers())
+				{
+					if (!ally || ally == this || !ally->m_player || !ally->m_player->getDefaultTeam())
+						continue;
+					if (m_player->getRelationship(ally->m_player->getDefaultTeam()) != ALLIES)
+						continue;
+					if (ally->getBeaconTarget(def.beaconType, tid, pos))
+					{
+						ok = TRUE;
+						break;
+					}
+				}
+			}
+			if (!ok)
+				return FALSE;
+			if (tid != INVALID_ID)
+			{
+				Object *t = TheGameLogic ? TheGameLogic->findObjectByID(tid) : nullptr;
+				if (!t || t->isEffectivelyDead() || isUsed(tid))
+					return FALSE;
+				outObj = t;
+				outPos = *t->getPosition();
+				return TRUE;
+			}
+			outPos = pos;
+			return TRUE;
+		}
+		case RA3AI::T_WAYPOINT:
+		{
+			if (def.targetName.isEmpty() || !TheTerrainLogic)
+				return FALSE;
+			Waypoint *wp = TheTerrainLogic->getWaypointByName(def.targetName);
+			if (!wp)
+				return FALSE;
+			outPos = *wp->getLocation();
+			return TRUE;
+		}
+		case RA3AI::T_POINT:
+		{
+			if (!haveHome)
+				return FALSE;
+			outPos = home;
+			return TRUE;
+		}
+		case RA3AI::T_NAMED_OBJECT:
+		{
+			if (def.targetName.isEmpty())
+				return FALSE;
+			Object *o = RA3Scripts::findNamedObject(def.targetName.str());
+			if (!o || o->isEffectivelyDead() || isUsed(o->getID()))
+				return FALSE;
+			outObj = o;
+			outPos = *o->getPosition();
+			return TRUE;
+		}
+		case RA3AI::T_TEAM:
+		{
+			if (def.targetName.isEmpty())
+				return FALSE;
+			if (TheTeamFactory)
+			{
+				if (::Team *tm = TheTeamFactory->findTeam(def.targetName))
+				{
+					for (DLINK_ITERATOR<Object> it = tm->iterate_TeamMemberList(); !it.done(); it.advance())
+					{
+						Object *o = it.cur();
+						if (o && !o->isEffectivelyDead() && !isUsed(o->getID()))
+						{
+							outObj = o;
+							outPos = *o->getPosition();
+							return TRUE;
+						}
+					}
+				}
+			}
+			std::vector<Object *> members;
+			if (collectAITeamMembers(def.targetName.str(), members))
+			{
+				for (Object *o : members)
+					if (o && !o->isEffectivelyDead() && !isUsed(o->getID()))
+					{
+						outObj = o;
+						outPos = *o->getPosition();
+						return TRUE;
+					}
+			}
+			return FALSE;
+		}
+		case RA3AI::T_BRIDGE:
+		{
+			for (const Seen &s : m_seen)
+			{
+				Object *o = s.obj;
+				if (!o || !o->isKindOf(KINDOF_BRIDGE) || isUsed(o->getID()))
+					continue;
+				const BodyModuleInterface *body = o->getBodyModule();
+				const Bool broken = !body || body->getHealth() <= 0.0f || o->isEffectivelyDead();
+				if (broken != def.destroyed)
+					continue;
+				outObj = o;
+				outPos = *o->getPosition();
+				return TRUE;
+			}
+			return FALSE;
+		}
+		case RA3AI::T_CRATE:
+		{
+			static const Int ra3CrateBit = ThingTemplate::ra3KindOfBit("CRATE");
+			Object *best = nullptr;
+			Real bestD = 0.0f;
+			for (const Seen &s : m_seen)
+			{
+				Object *o = s.obj;
+				if (!o || o->isEffectivelyDead() || isUsed(o->getID()))
+					continue;
+				const Bool isCrate = o->isKindOf(KINDOF_CRATE) ||
+					(ra3CrateBit >= 0 && o->getTemplate() && o->getTemplate()->hasRA3KindOfBit(ra3CrateBit));
+				if (!isCrate)
+					continue;
+				const Real d = haveHome ? distance2(*o->getPosition(), home) : 0.0f;
+				if (haveHome && d > def.searchRange * def.searchRange)
+					continue;
+				if (!best || d < bestD)
+				{
+					best = o;
+					bestD = d;
+				}
+			}
+			if (!best)
+				return FALSE;
+			outObj = best;
+			outPos = *best->getPosition();
+			return TRUE;
+		}
+		case RA3AI::T_HELP:
+		{
+			const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+			const UnsignedInt window = 10 * LOGICFRAMES_PER_SECOND;
+			Object *best = nullptr;
+			Real bestD = 0.0f;
+			for (const Seen &s : m_seen)
+			{
+				Object *o = s.obj;
+				if (s.relation != 1 || !o || o->isEffectivelyDead() || !o->isKindOf(KINDOF_STRUCTURE) || isUsed(o->getID()))
+					continue;
+				const BodyModuleInterface *body = o->getBodyModule();
+				const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr;
+				if (!hit || *hit == 0 || now > *hit + window)
+					continue;
+				const Real d = haveHome ? distance2(*o->getPosition(), home) : 0.0f;
+				if (!best || d < bestD)
+				{
+					best = o;
+					bestD = d;
+				}
+			}
+			if (!best)
+				return FALSE;
+			outObj = best;
+			outPos = *best->getPosition();
+			return TRUE;
+		}
+		default:
+			return FALSE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *> &out, size_t want,
                                const std::vector<ObjectID> &used, Bool expansion )
 {
@@ -257,6 +477,16 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 	// ore mine to expand to (the base's nanocores are told where by the build manager: RA3AIBase.cpp)
 	const Int kind = def.kind == RA3AI::T_UNPACK_PLACEMENT && expansion ? static_cast<Int>(RA3AI::T_EXPANSION) : def.kind;
 	out.clear();
+	if (RA3AI::campaignSkirmishAINew() &&
+	    (kind == RA3AI::T_BEACON || kind == RA3AI::T_NAMED_OBJECT || kind == RA3AI::T_TEAM ||
+	     kind == RA3AI::T_BRIDGE || kind == RA3AI::T_CRATE || kind == RA3AI::T_HELP))
+	{
+		Coord3D spot;
+		Object *obj = nullptr;
+		if (findTargetSpot(def, spot, obj, used) && obj != nullptr)
+			out.push_back(obj);
+		return;
+	}
 	Coord3D home;
 	// (rules 4, KO-1) the kinds by Red Alert 3's bits: a vital kind the game's table has not got, nothing is one (a
 	// template without RA3KindOf: as before, each below)
@@ -319,6 +549,13 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 				continue;
 			if (std::find(used.begin(), used.end(), o->getID()) != used.end())
 				continue;
+			if (s.relation == 2 && RA3AI::campaignSkirmishAINew() && m_ra3ScriptedEnemyOverride)
+			{
+				// Scripted enemy priority table: 0-priority / cleared players are never targeted
+				const Player *owner = o->getControllingPlayer();
+				if (!owner || std::find(m_enemies.begin(), m_enemies.end(), owner->getPlayerIndex()) == m_enemies.end())
+					continue;
+			}
 			if (primaryOnly && s.relation == 2)
 			{
 				const Player *owner = o->getControllingPlayer();
@@ -408,6 +645,8 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 	std::vector<Found> found;
 	if (special)
 		searchSpecial(found);
+	else if (RA3AI::campaignSkirmishAINew() && m_ra3ScriptedEnemyOverride && enemy && m_enemies.empty())
+		return;	// all enemy priorities cleared to 0
 	else
 		search(enemy && def.primaryEnemiesOnly && m_primaryEnemies > 0, found);
 	if (found.empty() && enemy && !def.primaryEnemiesOnly && m_primaryEnemies > 0)
@@ -488,7 +727,7 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 Bool RA3AIPlayer::teamTakes( const RA3AI::TeamDef &team, const Object *unit, const Object *target ) const
 {
 	if (unit->isEffectivelyDead() || unit->isKindOf(KINDOF_STRUCTURE) || unit->isKindOf(KINDOF_PROJECTILE) || !unit->getAI() ||
-	    unit->getControllingPlayer() != m_player || unit->isDisabled())
+	    unit->getControllingPlayer() != m_player || unit->isDisabled() || !isUnitRecruitable(unit))
 		return FALSE;
 	// (rules 4, KO-1) IncludeKindOf / ExcludeKindOf by Red Alert 3's bits (the names the engine has not got: FIGHTER_AIRCRAFT,
 	// SIEGE_WEAPON, MCV, ...); a unit without RA3KindOf: the engine's, as before
@@ -675,7 +914,7 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 	const Operation &op = m_ops[i];
 	const RA3AI::TacticDef &tac = m_personality->strategicStates[op.state]->tactics[op.tactic];
 	AIUpdateInterface *ai = unit->getAI();
-	if (!ai || tac.kind == RA3AI::TK_NULL || unit->getContainedBy())
+	if (!ai || tac.kind == RA3AI::TK_NULL || (RA3AI::campaignSkirmishAINew() && tac.kind == RA3AI::TK_SCRIPTED) || unit->getContainedBy())
 		return;
 	// (R8.8) out of the way of a shot, of an enemy's power, for now
 	if (m_dodging.count(unit->getID()))
@@ -704,15 +943,27 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		home = *unit->getPosition();
 	Object *target = op.target != INVALID_ID ? TheGameLogic->findObjectByID(op.target) : nullptr;
 	const Coord3D &at = target ? *target->getPosition() : op.at;
-	// (waiting for the team: between the base and the target)
+	// (waiting for the team: between the base and the target, or at GatherWaypoint when specified)
 	auto gather = [&]()
 	{
 		Coord3D place = home;
-		const Real dx = at.x - home.x, dy = at.y - home.y, d = sqrtf(dx * dx + dy * dy);
-		if (d > GATHER_DISTANCE)
+		Bool hasWp = FALSE;
+		if (RA3AI::campaignSkirmishAINew() && !tac.gatherWaypoint.isEmpty() && TheTerrainLogic)
 		{
-			place.x += dx / d * GATHER_DISTANCE;
-			place.y += dy / d * GATHER_DISTANCE;
+			if (Waypoint *wp = TheTerrainLogic->getWaypointByName(tac.gatherWaypoint))
+			{
+				place = *wp->getLocation();
+				hasWp = TRUE;
+			}
+		}
+		if (!hasWp)
+		{
+			const Real dx = at.x - home.x, dy = at.y - home.y, d = sqrtf(dx * dx + dy * dy);
+			if (d > GATHER_DISTANCE)
+			{
+				place.x += dx / d * GATHER_DISTANCE;
+				place.y += dy / d * GATHER_DISTANCE;
+			}
 		}
 		place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
 		if (distance2(*unit->getPosition(), place) > 150.0f * 150.0f && mayOrder(unit, AICMD_MOVE_TO_POSITION, nullptr, &place))
@@ -851,10 +1102,12 @@ void RA3AIPlayer::updateStrategy()
 				used.push_back(op.target);
 		return used;
 	};
-	auto newTarget = [&](Int state) -> Object *
+	auto pickTarget = [&](Int state, Object *&outObj, Coord3D &outPos, Int &outKind, Int &outBeacon) -> Bool
 	{
+		outObj = nullptr;
+		outKind = -1;
+		outBeacon = -1;
 		const RA3AI::StateDef &st = *p.strategicStates[state];
-		// (R8.7) an expansion (its tactic for the difficulty, one with an expander to make)
 		Bool expansion = FALSE;
 		for (const RA3AI::TacticDef &tac : st.tactics)
 			if ((tac.difficulties & (1 << m_level)) && isExpansion(tac.kind))
@@ -866,11 +1119,36 @@ void RA3AIPlayer::updateStrategy()
 		std::vector<Object *> found;
 		for (const RA3AI::StateDef::Target &t : st.targets)
 		{
-			findTargets(*t.def, found, 1, targetsUsed(state, t.def->unique), expansion);
+			const std::vector<ObjectID> used = targetsUsed(state, t.def->unique);
+			if (RA3AI::campaignSkirmishAINew() &&
+			    (t.def->kind == RA3AI::T_BEACON || t.def->kind == RA3AI::T_WAYPOINT || t.def->kind == RA3AI::T_POINT))
+			{
+				if (findTargetSpot(*t.def, outPos, outObj, used))
+				{
+					outKind = t.def->kind;
+					outBeacon = t.def->beaconType;
+					return TRUE;
+				}
+				continue;
+			}
+			findTargets(*t.def, found, 1, used, expansion);
 			if (!found.empty())
-				return found.front();
+			{
+				outObj = found.front();
+				outPos = *outObj->getPosition();
+				outKind = t.def->kind;
+				outBeacon = t.def->beaconType;
+				return TRUE;
+			}
 		}
-		return nullptr;
+		return FALSE;
+	};
+	auto newTarget = [&](Int state) -> Object *
+	{
+		Object *obj = nullptr;
+		Coord3D pos;
+		Int kind = -1, beacon = -1;
+		return pickTarget(state, obj, pos, kind, beacon) ? obj : nullptr;
 	};
 	// (R8.9) a rampage's next target: the enemy (a building, not a wall; or one that can attack) nearest the middle of its
 	// units, within RAMPAGE_RADIUS, that one of them can attack
@@ -935,12 +1213,22 @@ void RA3AIPlayer::updateStrategy()
 					t.members.erase(t.members.begin() + k);
 			}
 		if (op.target == INVALID_ID)
+		{
+			// (Phase 2) A location-only beacon operation ends once the beacon/directive clears
+			if (RA3AI::campaignSkirmishAINew() && op.targetKind == RA3AI::T_BEACON && !hasBeacon(op.beaconKind))
+				endOperation(i, tac.end == RA3AI::TE_RETURN_HOME_AND_DISBAND);
 			continue;
+		}
 		const Object *target = TheGameLogic->findObjectByID(op.target);
 		Bool gone = !target || target->isEffectivelyDead();
 		const RA3AI::StateDef &st = *p.strategicStates[op.state];
-		const Int kind = st.targets.empty() ? RA3AI::T_COUNT : st.targets.front().def->kind;
-		if (!gone && !tac.targetless)
+		const Int kind = op.targetKind >= 0 ? op.targetKind : (st.targets.empty() ? RA3AI::T_COUNT : st.targets.front().def->kind);
+		if (!gone && RA3AI::campaignSkirmishAINew() && kind == RA3AI::T_BEACON && !hasBeacon(op.beaconKind))
+			gone = TRUE;
+		if (!gone && !tac.targetless &&
+		    !(RA3AI::campaignSkirmishAINew() && (kind == RA3AI::T_BEACON || kind == RA3AI::T_NAMED_OBJECT ||
+		                                         kind == RA3AI::T_TEAM || kind == RA3AI::T_BRIDGE ||
+		                                         kind == RA3AI::T_CRATE || kind == RA3AI::T_HELP)))
 		{
 			// (an enemy's that is not an enemy's any more: a building captured, sold; R8.7: no one's that is someone's,
 			// an ore mine someone has a refinery at)
@@ -1014,15 +1302,22 @@ void RA3AIPlayer::updateStrategy()
 		if (tactic < 0 || !isDone(st.tactics[tactic].kind))
 			continue;
 		const RA3AI::TacticDef &tac = st.tactics[tactic];
-		Int count = 0;
+		Int count = 0, inactiveCount = 0;
 		for (const Operation &op : m_ops)
-			count += op.state == static_cast<Int>(i) ? 1 : 0;
+			if (op.state == static_cast<Int>(i))
+			{
+				++count;
+				if (!op.started)
+					++inactiveCount;
+			}
 		const Bool targetless = tac.targetless || st.targets.empty();
 		Int most = targetless ? 1 : std::max(st.maxTargets, 1);
 		if (st.maxCopies >= 0)
 			most = std::min(most, st.maxCopies);
 		while (count < most)
 		{
+			if (RA3AI::campaignSkirmishAINew() && st.maxInactiveCopies >= 0 && inactiveCount >= st.maxInactiveCopies)
+				break;
 			Operation op;
 			op.state = static_cast<Int>(i);
 			op.tactic = tactic;
@@ -1036,11 +1331,15 @@ void RA3AIPlayer::updateStrategy()
 			op.next = now;
 			if (!targetless)
 			{
-				Object *t = newTarget(static_cast<Int>(i));
-				if (!t)
+				Object *t = nullptr;
+				Coord3D tPos = home;
+				Int tKind = -1, tBeacon = -1;
+				if (!pickTarget(static_cast<Int>(i), t, tPos, tKind, tBeacon))
 					break;
-				op.target = t->getID();
-				op.at = *t->getPosition();
+				op.target = t ? t->getID() : INVALID_ID;
+				op.at = tPos;
+				op.targetKind = tKind;
+				op.beaconKind = tBeacon;
 			}
 			for (size_t k = 0; k < tac.teams.size(); ++k)
 				if (!tac.teams[k].baseDefenseTeam)
@@ -1049,6 +1348,7 @@ void RA3AIPlayer::updateStrategy()
 				break;
 			m_ops.push_back(op);
 			++count;
+			++inactiveCount;
 			if (reportFrames() && tac.kind != RA3AI::TK_NULL)
 			{
 				const Object *t = TheGameLogic->findObjectByID(op.target);
@@ -1157,7 +1457,8 @@ void RA3AIPlayer::updateStrategy()
 			if (e >= 0)
 			{
 				// (one of its CreateUnits: as many as it may have, whatever the template takes)
-				if (created[e] >= def.create[e].maxUnits || u->isEffectivelyDead() || u->isDisabled() || u->getContainedBy())
+				if (created[e] >= def.create[e].maxUnits || u->isEffectivelyDead() || u->isDisabled() || u->getContainedBy() ||
+				    !isUnitRecruitable(u))
 					continue;
 			}
 			else
@@ -1201,7 +1502,9 @@ void RA3AIPlayer::updateStrategy()
 		}
 		// (R8.6) what it lacks of its CreateUnits: made for it (one at a time of each, not more than it lacks); R8.7: short
 		// of money, kept for it from the production
-		if (!op.started)
+		const Bool canTeamBuild = !(m_campaignMode && RA3AI::campaignSkirmishAINew()) ||
+		                          (m_buildStarted && m_mgrEnabled[MGR_TEAM_BUILDER] && m_mgrEnabled[MGR_UNIT_BUILDER]);
+		if (!op.started && canTeamBuild)
 			for (size_t e = 0; e < def.create.size(); ++e)
 				if (created[e] < def.create[e].minUnits && created[e] + making(def.create[e].thing) < def.create[e].minUnits &&
 				    makeFor(def.create[e].thing) < 0)

@@ -566,7 +566,8 @@ std::string resolveCampaignMapPath(const std::string &rawMap)
 
 } // namespace
 
-bool startMission(const char *faction, int mission1Based, const char *difficulty, AsciiString &why)
+bool startMission(const char *faction, int mission1Based, const char *difficulty, AsciiString &why,
+                  const char *commanderOverride)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_MISSION_R3_OLD");
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (old && old[0] == '1'))
@@ -628,8 +629,72 @@ bool startMission(const char *faction, int mission1Based, const char *difficulty
 	g_activeMission.displayName = cm.displayName;
 	if (!cm.commanders.empty())
 	{
-		g_activeMission.commanderPortrait = cm.commanders[0].portrait;
-		g_activeMission.commanderPersonality = cm.commanders[0].personality;
+		size_t chosenIdx = 0;
+		bool matched = false;
+		if (commanderOverride && *commanderOverride)
+		{
+			char *endPtr = nullptr;
+			const long oneBased = strtol(commanderOverride, &endPtr, 10);
+			if (endPtr && *endPtr == '\0' && oneBased >= 1 && static_cast<size_t>(oneBased) <= cm.commanders.size())
+			{
+				chosenIdx = static_cast<size_t>(oneBased - 1);
+				matched = true;
+			}
+			else
+			{
+				for (size_t ci = 0; ci < cm.commanders.size(); ++ci)
+				{
+					const RA3Profile::CampaignCommander &cc = cm.commanders[ci];
+					if (_stricmp(cc.portrait.c_str(), commanderOverride) == 0 ||
+					    _stricmp(cc.personality.c_str(), commanderOverride) == 0 ||
+					    _stricmp(cc.name.c_str(), commanderOverride) == 0)
+					{
+						chosenIdx = ci;
+						matched = true;
+						break;
+					}
+				}
+			}
+		}
+		g_activeMission.commanderPortrait = cm.commanders[chosenIdx].portrait;
+		g_activeMission.commanderPersonality = cm.commanders[chosenIdx].personality;
+		if (commanderOverride && *commanderOverride)
+		{
+			if (matched && chosenIdx > 0)
+			{
+				g_activeMission.commanderOverridePersonality = cm.commanders[chosenIdx].personality;
+			}
+			else if (!matched)
+			{
+				g_activeMission.commanderPersonality = commanderOverride;
+				g_activeMission.commanderOverridePersonality = commanderOverride;
+				static const struct { const char *key; const char *portrait; } KNOWN[] = {
+					{"giles", "Giles"}, {"alliedsquadronleader", "Giles"},
+					{"warren", "Warren"}, {"alliedfirstassault", "Warren"},
+					{"lissette", "Lissette"}, {"alliedspecialforces", "Lissette"},
+					{"oleg", "Oleg"}, {"sovietheavyarmor", "Oleg"},
+					{"moskvin", "Moskvin"}, {"sovietshockspecialist", "Moskvin"},
+					{"zhana", "Zhana"}, {"sovietairmarshall", "Zhana"},
+					{"shinzo", "Shinzo"}, {"japanambushdivision", "Shinzo"},
+					{"kenji", "Kenji"}, {"japanmechawarfare", "Kenji"},
+					{"naomi", "Naomi"}, {"japanfleetcommand", "Naomi"}
+				};
+				const std::string low = toLowerAscii(commanderOverride);
+				for (const auto &k : KNOWN)
+				{
+					if (low.find(k.key) != std::string::npos)
+					{
+						g_activeMission.commanderPortrait = k.portrait;
+						break;
+					}
+				}
+			}
+		}
+	}
+	else if (commanderOverride && *commanderOverride)
+	{
+		g_activeMission.commanderPersonality = commanderOverride;
+		g_activeMission.commanderOverridePersonality = commanderOverride;
 	}
 	g_victoryRecorded = false;
 
@@ -699,8 +764,9 @@ void update()
 			const std::string fac = g_activeMission.faction;
 			const int mis = g_activeMission.mission;
 			const std::string diff = g_activeMission.difficulty;
+			const std::string cmdr = g_activeMission.commanderOverridePersonality;
 			AsciiString why;
-			startMission(fac.c_str(), mis, diff.c_str(), why);
+			startMission(fac.c_str(), mis, diff.c_str(), why, cmdr.empty() ? nullptr : cmdr.c_str());
 		}
 		return;
 	}

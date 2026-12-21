@@ -70,6 +70,7 @@
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Scripts.h"
 
 #include "GameLogic/Module/AIUpdate.h"
@@ -4672,6 +4673,11 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		if (getAIUpdateInterface())
 		{
 			getAIUpdateInterface()->setIsRecruitable(valBool);
+		}
+		if (RA3AI::campaignSkirmishAINew())
+		{
+			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(getControllingPlayer()))
+				ra3ai->transferUnit(this, valBool);
 		}
 	}
 

@@ -127,6 +127,11 @@ struct RA3Kinds
 };
 /// (rules 4, KO-1) rules 4 and GGC_RA3_AI_KINDOF_OLD not set
 Bool aiKindOfNew();
+/// OpenCNC (rules 4, Phase 2 SkirmishAI & Campaign AI; GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD) rules 4 and switch not 1:
+/// single-player/campaign SkirmishAI instantiation, SidesInfo aiPersonality & 9 manager difficulty bitmasks,
+/// explicit AI recruitable pool, scripted enemy priorities & base/rebuild/repair controls, AIScriptedTactic,
+/// Co-Commander strategic directives & beacons, and remaining XML data fields
+Bool campaignSkirmishAINew();
 /// (rules 4, KO-1) whether the AI's KindOf lists judge this template by Red Alert 3's bits (aiKindOfNew, it has RA3KindOf)
 Bool ra3KindsFor(const ThingTemplate *t);
 /// (rules 4, KO-1) a flag set of the data (a KindOf list: its names) by Red Alert 3's bits
@@ -275,6 +280,13 @@ struct TargetDef
 	Bool underAttack = FALSE;
 	Bool unique = FALSE;					///< RequireUniqueTarget
 	Real minDistanceFromEnemy = 0.0f;
+	// (Phase 2, RA3AILayout.inl AITargetingHeuristic) Beacon (+148), Name (+152), Destroyed (+192), ConyardEntrance (+172/+176), BuildingPlacementDistance (+184)
+	Int beaconType = -1;					///< AIBeaconType (-1 Invalid/any, 0 Assault, 1 HoldPosition, 2 HoldObject)
+	AsciiString targetName;					///< Name (NamedObject, Waypoint, Team)
+	Bool destroyed = FALSE;					///< Destroyed (Bridge)
+	Real minDistanceFromConyardEntrance = 0.0f;
+	Real ignoreConyardEntranceTime = 0.0f;
+	std::vector<Real> placementDistances;	///< BuildingPlacementDistance
 };
 const char *targetKindName(Int k);
 /// OpenCNC (rules 4, E132 12-01, AIK-3) a target heuristic's statuses on the object (all vital, no forbidden one: by Red Alert 3's
@@ -340,6 +352,25 @@ struct MicroDef
 		Real min = 0.0f, max = 0.0f;    ///< (seconds) MinimumDelay, MaximumDelay
 	};
 	std::vector<PowerDelay> powerDelays;
+	// (Phase 2, RA3AILayout.inl AIMicroManagerData) remaining XSD fields
+	Real passiveSearchDistance = 200.0f;	///< PassiveTargetSearchDistance (+24)
+	Real maxTeamIdleDistanceChange = 50.0f;	///< MaxTeamIdleDistanceChange (+12)
+	Real retreatMinDistanceToFallback = 300.0f;	///< RetreatMinDistanceToFallback (+64)
+	Real retreatSpeedBuffer = 0.0f;			///< RetreatSpeedBuffer (+68)
+	Real maxSecondaryDamageFraction = 0.25f;///< MaxSecondaryDamageFraction (+128)
+	Bool reverseMove = FALSE;				///< ReverseMove (+169)
+	Bool enterBaseDefenses = FALSE;			///< EnterBaseDefenses (+172)
+	Bool enterBaseDefensesWhenIdle = FALSE;	///< EnterBaseDefensesWhenIdle (+173)
+	Bool canCollectCratesWhenIdle = FALSE;	///< CanCollectCratesWhenIdle (+175)
+	struct TargetBias
+	{
+		const ThingTemplate *unit = nullptr;
+		Real healthMult = 1.0f;
+		Real damageMult = 1.0f;
+		Real healthOverride = -1.0f;
+		Real damageOverride = -1.0f;
+	};
+	std::vector<TargetBias> targetBiases;	///< TargetBias (+136)
 };
 /// a micromanager, compiled once a game (nullptr: none)
 const MicroDef *microOf(const Sage::Asset *asset);
@@ -434,6 +465,9 @@ struct AbilityDef
 	const ThingTemplate *updateObject = nullptr;    ///< (rules 4, E149 12-05, spec E) AISpecialPowerInfo UpdateObject (the beam)
 	Real startRange = 10000000.0f;             ///< the unit's ability module of the power: its StartAbilityRange (+12, E2; the XSD's default) ...
 	const WeaponTemplate *specialWeapon = nullptr;    ///< ... its SpecialWeapon
+	const char *nextLogicCommand = "";         ///< (Phase 2) NextLogicCommand (+128)
+	ObjectFilter objectFilter;                 ///< (Phase 2) AISpecialPowerInfo ObjectFilter (+156)
+	Bool toggleShortRangeForcesTarget = FALSE; ///< (Phase 2) SpecialPowerWeapon ToggleShortRangeTargetForcesTarget (+27)
 };
 /// the abilities of a thing the AI knows how to use (its command set's), compiled once a game
 const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t);
@@ -518,12 +552,15 @@ struct TeamDef
 	Int moves = MOVES_LAND | MOVES_WATER | MOVES_AMPHIBIOUS | MOVES_AIR;	///< AllowedLocomotorTypes
 	ObjectFilter filter;
 	Bool baseDefenseTeam = FALSE;
+	Int registeredObjectSet = 0;			///< (Phase 2) RegisteredObjectSet (+108)
+	Real baseDefenseMaxDistance = -1.0f;	///< (Phase 2) BaseDefenseMaxDistance (+112)
 	/// (R8.6) CreateUnits: units of a kind it has besides (made for it when there are none to take): a transport, ...
 	struct Create
 	{
 		const ThingTemplate *thing = nullptr;
 		Int minUnits = 1;
 		Int maxUnits = 1;
+		Int experienceLevel = 1;			///< (Phase 2) ExperienceLevel (+12)
 	};
 	std::vector<Create> create;
 };
@@ -551,6 +588,7 @@ struct TacticDef
 	Real leashSlack = 1.5f;					///< CombatLeashSlack
 	Real updateTime = 1.0f;					///< seconds
 	Bool useTransports = TRUE;
+	AsciiString gatherWaypoint;				///< (Phase 2) GatherWaypoint (+40)
 	std::vector<TeamDef> teams;
 };
 
@@ -566,6 +604,9 @@ struct StateDef
 	// (R8.5) a strategic state's
 	Int maxTargets = 1;
 	Int maxCopies = -1;						///< (R8.7) MaxRunningCopies (-1: no limit but MaxTargets)
+	Int maxInactiveCopies = -1;				///< (Phase 2) MaxInactiveCopies (+20; -1: no limit)
+	Int pathfindingCheckType = 0;			///< (Phase 2) PathfindingCheckType (+24: 0 None, 1 Quick, 2 Full)
+	Int cannotAttackTargetReaction = 0;		///< (Phase 2) CannotAttackTargetReaction (+28)
 	struct Target
 	{
 		const TargetDef *def;
@@ -637,6 +678,29 @@ struct Personality
 	Bool usePlayerPowers = TRUE;
 	Bool repairBuildings = FALSE;
 	ObjectFilter countAsStructure;			///< CountAsStructureForBuildPurposesFilter
+	// (Phase 2, RA3AILayout.inl AIPersonalityDefinition) Co-Op, beacon radii, build/choice ranges & flags
+	Bool skirmishPersonality = FALSE;		///< SkirmishPersonality (+508)
+	Bool coopPersonality = FALSE;			///< CoopPersonality (+509)
+	Bool canBuildInAlliedBuildRadii = FALSE;///< CanBuildInAlliedBuildRadii (+511)
+	Bool handleNoPower = FALSE;				///< EmergencyManagerHandleNoPowerAtDifficulty (+108)
+	Real secondsTillTargetsExpire = 14.0f;	///< SecondsTillTargetsExpire (+20)
+	Real buildTechEfficiencyThreshold = 0.0f;
+	Real buildTechMinPowerAdvantage = 0.0f;
+	Real buildExtraFactoryMinTime = 0.0f;
+	Int maxStrategicTargets = 20;			///< MaxStrategicTargets (+188)
+	Real assaultBeaconRadius = 250.0f;		///< AssaultBeaconRadius (+192)
+	Real holdObjectBeaconRadius = 200.0f;	///< HoldObjectBeaconRadius (+196)
+	Real holdPositionBeaconRadius = 250.0f;	///< HoldPositionBeaconRadius (+200)
+	Real coopMonitorUpdateTime = 1.0f;		///< CoopMonitorUpdateTime (+232)
+	Real structureSaveChance = 0.0f;		///< StructureSaveChanceEasy/Medium/Hard (+160..168)
+	Real buildDelayMin = -1.0f;				///< BuildDelayRange.MinDelay
+	Real buildDelayMax = -1.0f;				///< BuildDelayRange.MaxDelay
+	Int unitChoiceShape = 0;				///< UnitBuilderUnitChoiceStrategy.Shape (0 BEST, 1 MIDDLE, 2 WORST, 3 FLAT)
+	Real unitChoiceStdDev = 0.25f;			///< UnitBuilderUnitChoiceStrategy.StandardDeviation
+	Real adaptiveMinEff = 0.0f, adaptiveMaxEff = 1.0f;
+	Real adaptiveMinStdDev = 0.0f, adaptiveMaxStdDev = 0.5f;
+	Real unitEvalMinDelay = -1.0f, unitEvalMaxDelay = -1.0f;
+	Bool useAllAvailableQueues = FALSE;		///< UnitBuilderEvaluationDelayRange.UseAllAvailableQueues
 };
 
 /// a side's things the AI asks for by their part (ArmyDefinition)
@@ -648,10 +712,12 @@ struct Army
 	const ThingTemplate *energyProducer = nullptr;
 	const ThingTemplate *primaryCollector = nullptr;	///< what it needs to have an income
 	const ThingTemplate *primaryThingToBuild = nullptr;	///< what it builds to get one again
+	const ThingTemplate *secondaryCollector = nullptr;	///< (Phase 2) SecondaryResourceNodeCollector (+36)
 	const ThingTemplate *vehicleRepair = nullptr;
 	const ThingTemplate *navalRepair = nullptr;
 	const ThingTemplate *aircraftRepair = nullptr;
 	const ThingTemplate *wall = nullptr;
+	std::vector<const ThingTemplate *> techStructures;	///< (Phase 2) TechStructure (+56)
 };
 /// a side's ("Allies", ...); nullptr: none
 const Army *army(const char *side);

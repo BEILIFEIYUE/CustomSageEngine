@@ -349,12 +349,69 @@ local function processMapCues()
   end
 end
 
+local function applyCommander(which)
+  if not s or not s.missionData then
+    return false
+  end
+  local list = s.missionData.commanders or {}
+  if #list == 0 then
+    return false
+  end
+  local picked, pickedIdx = nil, nil
+  if type(which) == "number" then
+    if which >= 1 and which <= #list then
+      picked, pickedIdx = list[which], which
+    end
+  elseif type(which) == "string" and which ~= "" then
+    local low = which:lower()
+    for i, cc in ipairs(list) do
+      if tostring(cc.portrait or ""):lower() == low
+         or tostring(cc.personality or ""):lower() == low
+         or tostring(cc.name or ""):lower() == low then
+        picked, pickedIdx = cc, i
+        break
+      end
+    end
+  end
+  if not picked then
+    return false
+  end
+  s.commander = picked
+  s.commanderIndex = pickedIdx
+  s.commanderExplicit = (pickedIdx and pickedIdx > 1) or false
+  if s.portraitClip and s.portraitClip.alive then
+    s.portraitClip.image = (picked.portrait ~= "" and picked.portrait) or nil
+  end
+  if s.panelCoCommanders and s.panelCoCommanders.alive then
+    local tfCoName = s.panelCoCommanders:child("CoCommanderName")
+    if tfCoName and tfCoName.kind == "text" then
+      tfCoName.text = ((picked.name) or "") .. "&Outline"
+    end
+  end
+  if s.aiDescList then
+    local wrapped = wrapLines(picked.description or "", AI_WIDTH, AI_FONT)
+    s.aiDescList:setColumn(1, wrapped)
+    s.aiDescList:refresh()
+  end
+  if s.commanderPanelMC and s.commanderPanelMC.alive then
+    local tfCo = s.commanderPanelMC:child("co_commanderNameTF")
+    if tfCo and tfCo.kind == "text" then
+      tfCo.text = picked.name or ""
+    end
+  end
+  return true
+end
+
 function objectivesbriefing.selectTab(tab)
   return applyTab(tab)
 end
 
 function objectivesbriefing.selectDifficulty(diff)
   return applyDifficulty(diff)
+end
+
+function objectivesbriefing.selectCommander(which)
+  return applyCommander(which)
 end
 
 function objectivesbriefing.replayMap()
@@ -483,7 +540,12 @@ function objectivesbriefing.play()
   local uiScript = tostring(launch.ui or "")
   local dryRunUiTest = (uiScript == "tests/shell/campaign" or uiScript == "tests/shell/rau_campaign_challenge")
   if not dryRunUiTest and game.startCampaignMission then
-    local ok = game.startCampaignMission(s.faction, s.mission, s.difficulty)
+    local cmdrOverride = nil
+    if s.commanderExplicit and s.commander then
+      cmdrOverride = (s.commander.personality and s.commander.personality ~= "" and s.commander.personality)
+                     or s.commander.portrait
+    end
+    local ok = game.startCampaignMission(s.faction, s.mission, s.difficulty, cmdrOverride)
     if ok then
       s.launched = true
       if shell.has("engagingload") then
@@ -528,6 +590,8 @@ function objectivesbriefing.onShow(screen, args)
     difficulty = diff,
     missionData = mv,
     commander = commander,
+    commanderIndex = commander and 1 or 0,
+    commanderExplicit = false,
     tab = "objectives",
     mapLoaded = false,
     mapScreen = nil,
@@ -865,6 +929,7 @@ function objectivesbriefing.state()
     mapFrame = (s.mcMapClip and s.mcMapClip.alive and s.mcMapClip.frame) or 0,
     commanderName = s.commander and s.commander.name or nil,
     commanderPortrait = s.commander and s.commander.portrait or nil,
+    commanderCount = (s.missionData and s.missionData.commanders and #s.missionData.commanders) or 0,
     objectiveCount = (s.missionData and s.missionData.objectives and #s.missionData.objectives) or 0,
     mapCueCount = (s.mapCues and #s.mapCues) or 0,
     lastVoPlayed = s.lastVoPlayed,

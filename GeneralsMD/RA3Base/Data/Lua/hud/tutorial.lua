@@ -833,8 +833,10 @@ local function ensureCoopPanel()
     local portrait = atDepth(ctrl:child("portrait"), 1)
     if portrait then
       portrait.imageFits = true
-      -- Allied Co-Commander Warren / Soviet Oleg portrait fallback
+      -- Default fallback (Tutorial Lesson 6 Allied Co-Commander Warren); updated dynamically per campaign mission
       portrait.image = "Warren_Portrait"
+      s.coopPortraitClip = portrait
+      s.coopPortraitImage = "Warren_Portrait"
     end
     for _, def in ipairs(COOP_BUTTONS) do
       local holder = ctrl:child(def.holder)
@@ -880,6 +882,17 @@ local function ensureCoopPanel()
   end
 end
 
+local function resolveCoopPortraitImage(raw)
+  local base = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if base == "" then
+    return "Warren_Portrait"
+  end
+  if base:sub(-9):lower() == "_portrait" then
+    return base
+  end
+  return base .. "_Portrait"
+end
+
 local function updateCoopPanel(tut)
   if not s or not s.coopStage or not s.coopStage.alive then
     return
@@ -887,6 +900,13 @@ local function updateCoopPanel(tut)
   local want = tut and tut.active and tut.coopAIEnabled == true
   if want then
     ensureCoopPanel()
+    if s.coopPortraitClip and s.coopPortraitClip.alive then
+      local wantImg = resolveCoopPortraitImage(tut.coopCommanderPortrait)
+      if wantImg ~= s.coopPortraitImage then
+        s.coopPortraitClip.image = wantImg
+        s.coopPortraitImage = wantImg
+      end
+    end
     if not s.coopShown then
       s.coopShown = true
       s.coopStage.visible = true

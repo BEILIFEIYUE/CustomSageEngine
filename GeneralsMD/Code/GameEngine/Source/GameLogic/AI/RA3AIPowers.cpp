@@ -914,6 +914,13 @@ void RA3AIPlayer::ra3EnemyTable( Bool first )
 {
 	if (!pairOrderNew() || m_personality == nullptr)
 		return;
+	if (RA3AI::campaignSkirmishAINew() && m_ra3ScriptedEnemyOverride)
+	{
+		m_ra3EnemyTable.erase(std::remove_if(m_ra3EnemyTable.begin(), m_ra3EnemyTable.end(),
+											 [this](const RA3EnemyRank &e) { return !ra3EnemyValid(ThePlayerList->getNthPlayer(e.player)); }),
+							  m_ra3EnemyTable.end());
+		return;
+	}
 	if (first || m_ra3EnemyMode < 0)
 	{
 		static const char *const FIELDS[] = {"EnemySortingEasyDifficulty", "EnemySortingMediumDifficulty", "EnemySortingHardDifficulty",
@@ -1400,6 +1407,8 @@ void RA3AIPlayer::usePlayerPowers()
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::updateRedAlert()
 {
+	if (m_campaignMode && RA3AI::campaignSkirmishAINew())
+		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const RA3AI::Personality &p = *m_personality;
 	look();

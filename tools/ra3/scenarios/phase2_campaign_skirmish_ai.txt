@@ -1,0 +1,131 @@
+# phase2_campaign_skirmish_ai (Phase 2 / Route 2: IDA-Backed Campaign & Co-Commander SkirmishAI Parity, 0-CRC).
+# Verifies GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD across positive triggers, negative controls, and =1 rollback:
+#  1. Campaign SkirmishAI initialization (0x00844850 / 0x008D5650): m_campaignMode, m_buildStarted=0, m_useRepairs=0,
+#     SidesInfo personality resolution, and live PLAYER_IS_HUMAN_OR_AI_PERSONALITY query.
+#  2. Per-manager toggles (PLAYER_AI_CHANGEBASEBUILDER, PLAYER_AI_CHANGETEAMBUILDER, PLAYER_AI_CHANGETACTICAL) and pause
+#     (PLAYER_TOGGLE_SKIRMISH_AI: 0 -> paused=1, 1 -> paused=0).
+#  3. Explicit campaign recruitability pool (m_recruitableUnits): pre-placed/spawned units are NOT hijacked until
+#     UNIT_AI_TRANSFER / SKIRMISH_AI_TRANSFER_ALL / UNIT_AI_TRANSFER_ALL; SKIRMISH_AI_TRANSFER_ALL keeps buildStarted=0
+#     while UNIT_AI_TRANSFER_ALL / SKIRMISH_AI_START sets buildStarted=1.
+#  4. Repairs (SKIRMISH_AI_USE_REPAIRS) & Structure Rebuild System (SKIRMISH_AI_USE_REBUILD_SYSTEM + scan).
+#  5. AIEnemyManager scripted enemy priorities (515..520, 459 SKIRMISH_AI_SET_FAVORED_ENEMY -> prio 10) & build-enemy
+#     mask (523..526 SKIRMISH_AI_DONT_CONSIDER_ENEMY_WHEN_BUILDING / SKIRMISH_AI_CONSIDER_ALL_ENEMIES_WHEN_BUILDING).
+#  6. Co-Commander (CoopAI) permission (567 PLAYER_ALLOWED_TOBE_COOPAI), Strategic Directives & Beacons, and 0x008A9A00
+#     auto-completion monitor (30s enemy-clear completion for Assault + target-death completion for HoldObject).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn p1 me AlliedPowerPlant at 1200 1650 facing 0
+0: spawn s_pp enemy SovietPowerPlant at 1650 1960 facing 180
+0: spawn s_unit1 enemy SovietAntiInfantryInfantry at 1700 1920 facing 180
+0: everyone stance HOLD_FIRE
+
+# 1. Switch enemy RA3AIPlayer into campaign mode (medium=1, SovietBalanced -> 1SovietBalanced) after frame-1 start
+3: campaign5 scripts_on
+3: campaign5 name_unit s_unit1 Unit_SUnit1
+3: campaign5 ai_init_campaign @enemy 1 SovietBalanced
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_campaign = 1
+3: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_campaign = 0
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_active = 1
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_build_started = 0
+3: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_build_started = 1
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_repairs = 0
+3: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_repairs = 1
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5_str ai_personality 1SovietBalanced
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy 1SovietBalanced = 1
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy SovietBalanced = 1
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy AlliedFirstAssault = 0
+
+# 2. Per-manager toggles & PLAYER_TOGGLE_SKIRMISH_AI (0 = pause, 1 = enable)
+4: expect campaign5 ai_mgr:0 = 1
+4: campaign5 act PLAYER_AI_CHANGEBASEBUILDER @enemy 0
+4: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_mgr:0 = 0
+4: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_mgr:0 = 1
+4: campaign5 act PLAYER_AI_CHANGEBASEBUILDER @enemy 1
+4: expect campaign5 ai_mgr:0 = 1
+4: campaign5 act PLAYER_AI_CHANGETEAMBUILDER @enemy 0
+4: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_mgr:6 = 0
+4: campaign5 act PLAYER_AI_CHANGETEAMBUILDER @enemy 1
+4: expect campaign5 ai_mgr:6 = 1
+4: campaign5 act PLAYER_TOGGLE_SKIRMISH_AI @enemy 0
+4: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_paused = 1
+4: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_paused = 0
+4: campaign5 act PLAYER_TOGGLE_SKIRMISH_AI @enemy 1
+4: expect campaign5 ai_paused = 0
+
+# 3. Explicit campaign recruitability pool & build startup semantics
+5: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 0
+5: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 1
+5: expect campaign5 ai_recruit_count = 0
+5: campaign5 act UNIT_AI_TRANSFER Unit_SUnit1 1
+5: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 1
+5: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruit_count = 1
+5: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_build_started = 0
+5: campaign5 act UNIT_AI_TRANSFER Unit_SUnit1 0
+5: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 0
+5: expect campaign5 ai_recruit_count = 0
+# SKIRMISH_AI_TRANSFER_ALL transfers mobile units without starting AIBuildManager
+6: campaign5 act SKIRMISH_AI_TRANSFER_ALL @enemy 1
+6: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruit_count >= 1
+6: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_build_started = 0
+6: campaign5 act SKIRMISH_AI_TRANSFER_ALL @enemy 0
+6: expect campaign5 ai_recruit_count = 0
+# UNIT_AI_TRANSFER_ALL(..., 1) transfers mobile units AND starts AIBuildManager
+6: campaign5 act UNIT_AI_TRANSFER_ALL @enemy 1
+6: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruit_count >= 1
+6: expect campaign5 ai_build_started = 1
+
+# 4. Repairs & Structure Rebuild System
+7: campaign5 act SKIRMISH_AI_USE_REPAIRS @enemy 1
+7: expect campaign5 ai_repairs = 1
+7: campaign5 act SKIRMISH_AI_USE_REBUILD_SYSTEM @enemy 1
+7: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_rebuild = 1
+7: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_rebuild = 0
+7: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_rebuild_slots >= 1
+
+# 5. AIEnemyManager scripted priorities & build-enemy mask
+8: expect campaign5 ai_has_enemy_prio = 0
+8: campaign5 act SKIRMISH_AI_SET_ENEMY_PLAYER_PRIORITY @enemy @me 85
+8: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_has_enemy_prio = 1
+8: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_enemy_prio_me = 85
+8: campaign5 act SKIRMISH_AI_SET_FAVORED_ENEMY @enemy @me
+8: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_enemy_prio_me = 10
+8: campaign5 act SKIRMISH_AI_USE_DEFAULT_ENEMY_PLAYER_PRIORITY_SCHEME @enemy NearestFirst_AllowTies
+8: expect campaign5 ai_has_enemy_prio = 0
+8: expect campaign5 ai_consider_me = 1
+8: campaign5 act SKIRMISH_AI_DONT_CONSIDER_ENEMY_WHEN_BUILDING @enemy @me
+8: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_consider_me = 0
+8: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_consider_me = 1
+8: campaign5 act SKIRMISH_AI_CONSIDER_ALL_ENEMIES_WHEN_BUILDING @enemy
+8: expect campaign5 ai_consider_me = 1
+
+# 6. Co-Commander (CoopAI) directives, beacons, and 0x008A9A00 auto-completion monitor
+10: campaign5 act PLAYER_ALLOWED_TOBE_COOPAI @enemy 1
+10: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_coop_allowed = 1
+# Disable building/tactical managers so background production doesn't perturb the empty beacon corner
+10: campaign5 act PLAYER_AI_CHANGETACTICAL @enemy 0
+10: campaign5 act PLAYER_AI_CHANGEBASEBUILDER @enemy 0
+10: campaign5 act PLAYER_AI_CHANGE_ECONOMY_MANAGER @enemy 0
+10: campaign5 act PLAYER_AI_CHANGEUNITBUILDER @enemy 0
+# Place Assault directive at empty map corner (400, 400): active immediately, must NOT complete before 30s (450 frames)
+10: campaign5 ai_coop_order @enemy assault 400 400
+10: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_directive = 1
+10: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_beacon:0 = 1
+10: expect campaign5 ai_beacon:1 = 0
+200: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_directive = 1
+# After > 30s (10 + 450 + 60 = frame 520), 30s enemy-clear monitor auto-completes back to DIR_NORMAL (0)
+520: expect campaign5 ai_directive = 0
+520: expect campaign5 ai_beacon = 0
+
+# HoldObject target-death auto-completion
+525: spawn hold_obj neutral AlliedPowerPlant at 500 500 facing 0
+526: campaign5 ai_coop_order @enemy holdObject hold_obj
+526: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_directive = 3
+526: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_beacon:2 = 1
+530: remove hold_obj
+575: expect campaign5 ai_directive = 0
+575: expect campaign5 ai_beacon = 0
+580: quit
