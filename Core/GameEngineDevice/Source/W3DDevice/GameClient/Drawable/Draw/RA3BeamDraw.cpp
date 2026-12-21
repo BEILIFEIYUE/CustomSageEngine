@@ -256,6 +256,21 @@ RA3Render::Xform xformAt(const Coord3D &p)
 	return x;
 }
 
+RA3Render::Xform xformAtDir(const Coord3D &p, const Coord3D &dirToFace)
+{
+	RA3Render::Xform x = xformAt(p);
+	const float dx = dirToFace.x, dy = dirToFace.y, dz = dirToFace.z;
+	const float flat = sqrtf(dx * dx + dy * dy);
+	if (flat > 1e-4f || fabsf(dz) > 1e-4f)
+	{
+		float qYaw[4], qPitch[4];
+		RA3Render::qaxis(0, 0, 1, atan2f(dy, dx), qYaw);
+		RA3Render::qaxis(0, 1, 0, -atan2f(dz, flat), qPitch);
+		RA3Render::qmul(qYaw, qPitch, x.q);
+	}
+	return x;
+}
+
 /// the engine slot of an RA3 weapon (slot ID, WeaponSlotType), -1 when the object has not got it
 Int engineSlotOf(const RA3ModelDrawModuleData *d, Int slotId, Int ordering)
 {
@@ -408,7 +423,7 @@ bool laserTargetBoneOrderingOn()
 	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-void resolveBeamVictimTarget(const Beam &b, const Object *victim, Coord3D &to)
+void resolveBeamVictimTarget(const Beam &b, const Object *victim, const Coord3D *from, Coord3D &to)
 {
 	if (!victim)
 		return;
@@ -438,7 +453,39 @@ void resolveBeamVictimTarget(const Beam &b, const Object *victim, Coord3D &to)
 			return;
 		}
 	}
-	victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), to);
+	const GeometryInfo &geom = victim->getGeometryInfo();
+	geom.getCenterPosition(*victim->getPosition(), to);
+	// OpenCNC (Soviet Playtest-20 S3): when no TargetBone or LocalTarget was provided (e.g. Apocalypse Magnetic Harpoon beam on
+	// structures/vehicles), project the laser impact point onto the outer front hull surface facing `from` so LaserEndParticleSystem
+	// (Sov_Apoc_TB_End/End02/End03/Light/EndDust/Glow) renders visibly on the target armor instead of buried inside opaque meshes!
+	const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+	if (from != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(apocOld != nullptr && apocOld[0] == '1'))
+	{
+		const Real dx = from->x - to.x, dy = from->y - to.y;
+		const Real flat = sqrtf(dx * dx + dy * dy);
+		Real r = 0.0f;
+		if (geom.getGeomType() == GEOMETRY_BOX)
+		{
+			const Real ux = flat > 1e-3f ? dx / flat : 1.0f, uy = flat > 1e-3f ? dy / flat : 0.0f;
+			const Real c = Cos(victim->getOrientation()), sn = Sin(victim->getOrientation());
+			const Real lx = fabsf(ux * c + uy * sn);
+			const Real ly = fabsf(-ux * sn + uy * c);
+			const Real tx = lx > 1e-4f ? geom.getMajorRadius() / lx : 1e9f;
+			const Real ty = ly > 1e-4f ? geom.getMinorRadius() / ly : 1e9f;
+			r = (tx < ty ? tx : ty);
+		}
+		else
+		{
+			r = geom.getMajorRadius();
+		}
+		if (flat > r && r > 1.0f)
+		{
+			const Real push = r * 0.92f;
+			to.x += (dx / flat) * push;
+			to.y += (dy / flat) * push;
+		}
+	}
 }
 
 struct LaserRuntime
@@ -1420,7 +1467,7 @@ Bool RA3LaserDraw::getActiveLaserTarget(Int laserId, Coord3D& outTarget) const
 		Coord3D to = b.target;
 		const Object *victim = b.victim != INVALID_ID ? TheGameLogic->findObjectByID(b.victim) : nullptr;
 		if (victim)
-			resolveBeamVictimTarget(b, victim, to);
+			resolveBeamVictimTarget(b, victim, nullptr, to);
 		outTarget = to;
 		return TRUE;
 	}
@@ -1607,7 +1654,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				continue;
 			}
 			if (victim)
-				resolveBeamVictimTarget(b, victim, to);
+				resolveBeamVictimTarget(b, victim, &from, to);
 			// OpenCNC (rules 4, Phase 1B-2: LaserState::EndOffset 0x72C790, client-only 0-CRC)
 			if (r->look.hasEndOffset && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 				!(GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD") && GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD")[0] == '1'))
@@ -1737,6 +1784,13 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			end.x = t[0];
 			end.y = t[1];
 			end.z = t[2];
+			const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+			const bool orientBeamEnds = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(apocOld != nullptr && apocOld[0] == '1');
+			const Coord3D toFrom = {from.x - end.x, from.y - end.y, from.z - end.z};
+			const Coord3D toEnd = {end.x - from.x, end.y - from.y, end.z - from.z};
+			const RA3Render::Xform endXf = orientBeamEnds ? xformAtDir(end, toFrom) : xformAt(end);
+			const RA3Render::Xform startXf = orientBeamEnds ? xformAtDir(from, toEnd) : xformAt(from);
 			if (!b.systemsMade)
 			{
 				b.systemsMade = true;
@@ -1744,16 +1798,16 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				const Object *owner = draw->getObject();
 				RA3Particles::HouseColorScope house(owner ? (int)((unsigned)owner->getIndicatorColor() & 0xFFFFFFu) : -1);
 				for (const RA3Particles::Template *s : r->look.endSystems)
-					if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(end)))
+					if (RA3Particles::SystemId id = RA3Particles::create(s, endXf))
 						b.endSystems.push_back(id);
 				for (const RA3Particles::Template *s : r->look.startSystems)
-					if (RA3Particles::SystemId id = RA3Particles::create(s, xformAt(from)))
+					if (RA3Particles::SystemId id = RA3Particles::create(s, startXf))
 						b.startSystems.push_back(id);
 			}
 			for (RA3Particles::SystemId id : b.endSystems)
-				RA3Particles::move(id, xformAt(end));
+				RA3Particles::move(id, endXf);
 			for (RA3Particles::SystemId id : b.startSystems)
-				RA3Particles::move(id, xformAt(from));
+				RA3Particles::move(id, startXf);
 			if (r->look.isStream)
 			{
 				if (b.hasPrevFrom)
@@ -1913,8 +1967,11 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 			if (shot != r.lastShot && shot != 0 && now - shot < 5)
 				spawnStreak(r, draw, obj, w, true);
 			r.lastShot = shot;
+			const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
+			const bool gateReload = !(hammerMgOld != nullptr && hammerMgOld[0] == '1') &&
+				TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
 			const bool stillFiring = !strictLoss ||
-				(hasLiveTarget && !w->ra3TargetLost() &&
+				(hasLiveTarget && !w->ra3TargetLost() && !(gateReload && w->ra3MachineStateNow() == 5) &&
 				 (w->ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)));
 			if (shot != 0 && now - shot <= 9 && stillFiring)
 			{

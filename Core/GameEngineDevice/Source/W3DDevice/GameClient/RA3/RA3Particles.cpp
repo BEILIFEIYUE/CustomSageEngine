@@ -322,11 +322,17 @@ struct System
 	}
 	float sample(const RandomValue &v)
 	{
+		if (v.type == DIST_CONSTANT)
+			return v.low;
+		// Retail 0x00600B10 (Rand_rangeReal): when low >= high (e.g. Bullfrog ManCannon SovietZuckovManCannon6
+		// StartSizeRate Low="100" High="-0.5"), returns high (-0.5) immediately without interpolating 100 -> -0.5!
+		static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+		if (!manCannonOld && v.low >= v.high)
+			return v.high;
 		const float u = rand01();
 		float f = u;
 		switch (v.type)
 		{
-		case DIST_CONSTANT: return v.low;
 		case DIST_TRIANGULAR: f = 0.5f * (u + rand01()); break;
 		case DIST_GAUSSIAN: f = (u + rand01() + rand01()) / 3.0f; break;
 		case DIST_LOW_BIAS: f = u * u; break;
@@ -894,6 +900,9 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 				if (fx.size() > 3 && _stricmp(fx.c_str() + fx.size() - 3, ".fx") == 0)
 					fx.resize(fx.size() - 3);
 				t->effect.clear();
+				static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+				if (!manCannonOld && _stricmp(fx.c_str(), "GPUParticleLitAccumLight") == 0)
+					fx = "GPUParticleLit";
 				for (const char *e : GPU_EFFECTS)
 					if (_stricmp(e, fx.c_str()) == 0)
 						t->effect = e;
@@ -1063,7 +1072,14 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			t->drawable = a.refs[v - 1].instanceId;
 		if (t->drawable == 0 && !t->objectSetDrawables.empty())
 			t->drawable = t->objectSetDrawables[0];
-		t->drawn = t->drawable != 0 && RA3Render::model(t->drawable) != nullptr;
+		const RA3Render::Model *dmdl = t->drawable != 0 ? RA3Render::model(t->drawable) : nullptr;
+		t->drawn = dmdl != nullptr;
+		// OpenCNC (Soviet Playtest-20 S10): TYPE_DRAWABLE particles whose W3D mesh uses DistortingObject.fx / LaserDistortion.fx
+		// (e.g. FXMagneticBeamPulse -> FX_SU_MAGNETICBEAM1 whose Texture_0 is a distortion normal map) must route to
+		// BIN_DISTORTION (g.distortOffsets -> PostFX_Distortion) instead of rendering raw normal-map RGB onto BIN_SCENE!
+		static const bool magSatDistortOld = getenv("GGC_RA3_MAGSAT_DISTORT_OLD") && getenv("GGC_RA3_MAGSAT_DISTORT_OLD")[0] == '1';
+		if (!magSatDistortOld && dmdl && RA3Render::modelIsDistorter(*dmdl))
+			t->bin = BIN_DISTORTION;
 	}
 	if (type == TYPE_DRAWABLE)
 		fprintf(stderr, "[ra3particles] %s: type %d, drawable %08x (type %08x), model %s\n", t->name.c_str(), type, t->drawable,
@@ -1508,7 +1524,22 @@ bool update(System &s, float dtFrames, float clockFrame)
 	if (!s.stopped && !s.paused && t.drawn)
 	{
 		if (t.volume == VOLUME_CYLINDER && t.cylinderRadiusRate != 0.0f && dtFrames > 0.0f)
-			s.cylinderRadius = std::max(0.1f, s.cylinderRadius + t.cylinderRadiusRate * dtFrames);
+		{
+			// OpenCNC (Soviet Playtest-20 S12: 0x006C1060 / 0x00A14320): FXParticleEmissionVolumeCylinder::update only expands
+			// cylinderRadius during the active emission window [s.start, s.start + systemLifetime], NOT while waiting in
+			// InitialDelay (e.g. SovietToxicHit_Embers InitialDelay=15 frames, Radius=10, RadiusRate=5, SystemLifetime=1 was
+			// growing to 10 + 15*5 = 85 before its first burst!).
+			static const bool delayRadiusOld = getenv("GGC_RA3_PARTICLE_DELAY_RADIUS_OLD") && getenv("GGC_RA3_PARTICLE_DELAY_RADIUS_OLD")[0] == '1';
+			float activeDt = dtFrames;
+			if (!delayRadiusOld)
+			{
+				const float activeStart = std::max(before, s.start);
+				const float activeEnd = t.systemLifetime > 0.0f ? std::min(s.age, s.start + t.systemLifetime) : s.age;
+				activeDt = std::max(0.0f, activeEnd - activeStart);
+			}
+			if (activeDt > 0.0f)
+				s.cylinderRadius = std::max(0.1f, s.cylinderRadius + t.cylinderRadiusRate * activeDt);
+		}
 		while (s.nextBurst <= s.age && !(t.oneShot && s.bursts > 0) &&
 		       (t.systemLifetime <= 0 || s.nextBurst < s.start + t.systemLifetime))
 		{
@@ -3206,8 +3237,11 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 	}
 	if (ricochet && hasTarget)
 	{
-		const float dx = baseWhere.t[0] - targetPos[0];
-		const float dy = baseWhere.t[1] - targetPos[1];
+		// OpenCNC (Soviet Playtest-20 S5): ActiveBody::ra3DamageFX passes secondaryObj = shooter (targetPos) and baseWhere = hitPos;
+		// Ricochet="true" (BulletHitAlliesSpark/Flash in FX_BulletHitSoviet) sprays OUTWARD from the hit surface toward the shooter!
+		static const bool hammerMgOld = getenv("GGC_RA3_HAMMER_MG_HITFX_OLD") && getenv("GGC_RA3_HAMMER_MG_HITFX_OLD")[0] == '1';
+		const float dx = hammerMgOld ? (baseWhere.t[0] - targetPos[0]) : (targetPos[0] - baseWhere.t[0]);
+		const float dy = hammerMgOld ? (baseWhere.t[1] - targetPos[1]) : (targetPos[1] - baseWhere.t[1]);
 		if (dx * dx + dy * dy > 1e-6f)
 		{
 			RA3Render::qaxis(0, 0, 1, atan2f(dy, dx), baseWhere.q);
@@ -3215,7 +3249,12 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 		}
 	}
 	const bool useTarget = rawUseTarget && hasTarget;
-	auto sample = [](const RandomValue &v) { return v.type == DIST_CONSTANT ? v.low : v.low + (v.high - v.low) * fxRand01(); };
+	static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+	auto sample = [](const RandomValue &v) {
+		if (v.type == DIST_CONSTANT) return v.low;
+		if (!manCannonOld && v.low >= v.high) return v.high;
+		return v.low + (v.high - v.low) * fxRand01();
+	};
 	for (int i = 0; i < count; ++i)
 	{
 		RA3Render::Xform x = baseWhere;
@@ -4106,8 +4145,17 @@ void render(CameraClass *camera)
 				size_t end = i + 1;
 				while (end < distorters.size() && distorters[end]->t == distorters[i]->t)
 					++end;
-				target.time = (float)clockOf(*distorters[i]->t);
-				drawSystems(&distorters[i], end - i, target, viewMat, proj, projInverse);
+				if (distorters[i]->t->drawable)
+				{
+					unsigned budget = 400;
+					for (size_t k = i; k < end && budget > 0; ++k)
+						budget -= drawDrawables(*distorters[k], frameOf(*distorters[k]->t), target, budget);
+				}
+				else
+				{
+					target.time = (float)clockOf(*distorters[i]->t);
+					drawSystems(&distorters[i], end - i, target, viewMat, proj, projInverse);
+				}
 				i = end;
 			}
 			RA3Render::endTarget();

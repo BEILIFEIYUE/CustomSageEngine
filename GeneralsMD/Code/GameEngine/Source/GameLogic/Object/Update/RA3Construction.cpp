@@ -19,6 +19,7 @@
 // RA3Construction.cpp -- Red Alert 3's construction yards and the buildings they put down (RA3Construction.h, R6.4)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
 
 #include "Common/AudioEventRTS.h"
@@ -3295,7 +3296,11 @@ static Bool ra3RefundHealthPay( Object *obj )
 	if (const BodyModuleInterface *body = obj->getBodyModule())
 		if (body->getMaxHealth() > 0.0f)
 			share = body->getHealth() / body->getMaxHealth();
-	player->getMoney()->deposit(REAL_TO_UNSIGNEDINT((Real)base * share), TRUE, FALSE);
+	const UnsignedInt refund = REAL_TO_UNSIGNEDINT((Real)base * share);
+	player->getMoney()->deposit(refund, TRUE, FALSE);
+	// OpenCNC (Soviet Playtest-20 S20b: retail 0x0054E400 -> 0x007524C0 -> 0x0086A630 "+$%d" floating callout on structure sell)
+	if (refund > 0 && TheInGameUI)
+		TheInGameUI->addRA3CashFloatingText(obj, (Int)refund, player);
 	return TRUE;
 }
 
@@ -3320,6 +3325,8 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 		if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
 			refund = obj->getTemplate()->getRA3RefundValue();
 		player->getMoney()->deposit(refund, TRUE, FALSE);
+		if (refund > 0 && TheInGameUI)
+			TheInGameUI->addRA3CashFloatingText(obj, (Int)refund, player);
 	}
 	if (ProductionUpdateInterface *pui = obj->getProductionUpdateInterface())
 		pui->cancelAndRefundAllProduction();

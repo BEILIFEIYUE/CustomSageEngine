@@ -886,6 +886,7 @@ int gObject(lua_State *L)
 	}
 	// OpenCNC (E243 12-13, V1 CREATE_FX) its onCreate effects ("createFx": 0 not looked at yet, 1 none played, 2 played; -1 no drawable)
 	setInteger(L, "createFx", o->getDrawable() ? o->getDrawable()->ra3CreateFXState() : -1);
+	setBool(L, "locomotorTaxiing", o->getDrawable() && o->getDrawable()->getDrawConditions().test(MODELCONDITION_LOCOMOTOR_TAXIING));
 	{
 		Real shieldRatio = 0.0f;
 		if (RA3ShieldSphereUpdate::activeShieldRatioOf(o, shieldRatio))
@@ -7435,6 +7436,27 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		const char *v = envName ? getenv(envName) : nullptr;
 		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 		lua_pushboolean(L, on ? 1 : 0);
+		return 1;
+	}},
+	{"floatingTexts", [](lua_State *L) -> int {
+		lua_newtable(L);
+		if (!TheInGameUI)
+			return 1;
+		int idx = 0;
+		for (const FloatingTextData *ftd : TheInGameUI->getFloatingTextList())
+		{
+			if (!ftd)
+				continue;
+			lua_createtable(L, 0, 5);
+			AsciiString utf8;
+			utf8.translate(ftd->m_text);
+			setString(L, "text", utf8.str());
+			setNumber(L, "x", ftd->m_pos3D.x);
+			setNumber(L, "y", ftd->m_pos3D.y);
+			setNumber(L, "z", ftd->m_pos3D.z);
+			setInteger(L, "timeout", (int)ftd->m_frameTimeOut);
+			lua_rawseti(L, -2, ++idx);
+		}
 		return 1;
 	}},
 	{"rangeCircles", [](lua_State *L) -> int {

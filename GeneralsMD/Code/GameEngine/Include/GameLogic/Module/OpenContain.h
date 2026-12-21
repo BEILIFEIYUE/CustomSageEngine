@@ -96,6 +96,9 @@ public:
 	Bool m_ra3PassDisabilityToRiders;
 	DisabledMaskType m_ra3IgnoreDisabledForRiders;
 	Bool m_ra3ShowPips;	///< OpenCNC (Allied Playtest-17 #5, OpenContain.xsd:72 default true) ShowPips overhead passenger/garrison pip frames
+	AsciiString m_ra3SlingBone;			///< OpenCNC (Soviet Playtest-20 S1: PassengerData SlingUnderBone="true" BonePrefix, 0x007C6060)
+	Int m_ra3SlingMax;					///< MaxPassengers for SlingUnderBone PassengerData slot (Twinblade = 1)
+	WeaponObjectFilter m_ra3SlingFilter;///< Filter for SlingUnderBone PassengerData slot (Twinblade = NONE +VEHICLE)
 
 	OpenContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -131,6 +134,7 @@ public:
 	/// container has neither: never, 7A8B80)
 	Bool ra3PassesDisabledToRiders( DisabledType type ) const;
 	Bool ra3ShowsPips() const { return getOpenContainModuleData()->m_ra3ShowPips; }
+	Bool isRA3SlingRider( const Object *obj ) const;
 
 	virtual void onDie( const DamageInfo *damageInfo ) override;  ///< the die callback
 	virtual void onDelete() override;	///< Last possible moment cleanup

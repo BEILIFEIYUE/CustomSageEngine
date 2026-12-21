@@ -7150,16 +7150,28 @@ StateReturnType AIEnterState::update()
 				if (goal->getGeometryInfo().getGeomType()!=GEOMETRY_BOX) {
 					radius = goal->getGeometryInfo().getMajorRadius();
 				}
+				const char *twinVehOld = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
+				const Bool ra3Enter = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+					!(twinVehOld != nullptr && twinVehOld[0] == '1');
+				if (ra3Enter)
+					radius += obj->getGeometryInfo().getBoundingCircleRadius() + 5.0f;
 				Bool closeEnough = dx*dx+dy*dy < sqr(radius);
 				if (closeEnough) {
-					// Grab the container and force ourselves into it.
-					// This case is primarily to handle transports on the map border for scripted setup.
-					// The partition manager doesn't generate collisions in the border area, so we have to
-					// add ourselves.  jba.
-					ContainModuleInterface* contain = goal->getContainFor(obj);
-					if (contain)
+					static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+					const Bool goalAirborne = ra3Enter && goal->isKindOf( KINDOF_AIRCRAFT ) &&
+						!(parked >= 0 && RA3WeaponStatuses::isOn( goal, parked )) &&
+						(goal->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || goal->isSignificantlyAboveTerrain());
+					if (!goalAirborne)
 					{
-						contain->addToContain(obj);
+						// Grab the container and force ourselves into it.
+						// This case is primarily to handle transports on the map border for scripted setup.
+						// The partition manager doesn't generate collisions in the border area, so we have to
+						// add ourselves.  jba.
+						ContainModuleInterface* contain = goal->getContainFor(obj, ra3Enter ? TRUE : FALSE);
+						if (contain)
+						{
+							contain->addToContain(obj);
+						}
 					}
 				}
 			}

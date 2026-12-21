@@ -32,6 +32,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
+#include "GameClient/InGameUI.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
@@ -186,6 +187,71 @@ Bool ra3AttachSparkEvaOn()
 	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
+Bool ra3AttachGeometryTopOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_GEOMETRY_TOP_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *parent, Coord3D &out)
+{
+	out = *parent->getPosition();
+	if (!ra3AttachGeometryTopOn())
+		return;
+	// OpenCNC (Soviet Playtest-20 S19: retail 0x0070D990 + 0x006FDB80 + 0x00985C70):
+	// Compute full multi-shape 3D AABB across GeometryInfo::getRA3Shapes() (so multi-shape buildings like
+	// AlliedConstructionYard / SovietConstructionYard whose Shape[0] is a Height=5.0 foundation slab use their true
+	// 3D AABB XY center and full tower top height = 84.9 / 72.9 instead of 5.0!).
+	const GeometryInfo &g = parent->getGeometryInfo();
+	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	const Bool useGeom = d && ((d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) != 0 ||
+	                           (d->m_ra3HasFlags && (d->m_ra3Flags & (1u << 6)) != 0));
+	if (shapes != nullptr && !shapes->empty())
+	{
+		const Real ang = parent->getOrientation();
+		const Real c = Cos(ang), sn = Sin(ang);
+		Real minX = 1.0e9f, maxX = -1.0e9f, minY = 1.0e9f, maxY = -1.0e9f, maxH = 0.0f;
+		for (size_t i = 0; i < shapes->size(); ++i)
+		{
+			const GeometryInfo::RA3Shape &s = (*shapes)[i];
+			const Real cx = out.x + c * s.x - sn * s.y;
+			const Real cy = out.y + sn * s.x + c * s.y;
+			Real extX = s.majorRadius, extY = s.majorRadius, topZ = s.z + s.height;
+			if (s.type == GEOMETRY_BOX)
+			{
+				extX = fabsf(c) * s.majorRadius + fabsf(sn) * s.minorRadius;
+				extY = fabsf(sn) * s.majorRadius + fabsf(c) * s.minorRadius;
+			}
+			else if (s.type == GEOMETRY_SPHERE)
+			{
+				topZ = s.z + s.majorRadius;
+			}
+			if (cx - extX < minX) minX = cx - extX;
+			if (cx + extX > maxX) maxX = cx + extX;
+			if (cy - extY < minY) minY = cy - extY;
+			if (cy + extY > maxY) maxY = cy + extY;
+			if (topZ > maxH) maxH = topZ;
+		}
+		if (parent->isKindOf(KINDOF_STRUCTURE) && maxX >= minX && maxY >= minY)
+		{
+			out.x = 0.5f * (minX + maxX);
+			out.y = 0.5f * (minY + maxY);
+		}
+		if (useGeom)
+			out.z += maxH;
+		return;
+	}
+	if (parent->isKindOf(KINDOF_STRUCTURE))
+	{
+		Coord3D center;
+		g.getCenterPosition(*parent->getPosition(), center);
+		out.x = center.x;
+		out.y = center.y;
+	}
+	if (useGeom)
+		out.z += g.getMaxHeightAbovePosition();
+}
+
 void playAttachParentEva(const Object *parent, const AsciiString &ownerEv, const AsciiString &allyEv, const AsciiString &enemyEv)
 {
 	if (!ra3AttachSparkEvaOn() || !TheEva || !ThePlayerList || !parent)
@@ -317,7 +383,16 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 	if (parent)
 	{
 		for (const AsciiString &st : d->m_parentStatus)
+		{
 			setStatus(parent, st, on);
+			if (!on && st.compareNoCase("IRRADIATED") == 0)
+			{
+				const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
+				if (TheGlobalData && TheGlobalData->m_ra3Only && !(tintOld != nullptr && tintOld[0] == '1'))
+					if (Drawable *pdraw = parent->getDrawable())
+						pdraw->clearRA3CustomTint();
+			}
+		}
 		for (const AsciiString &st : d->m_parentStatusAttached)
 			setStatus(parent, st, on);
 	}
@@ -393,7 +468,11 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 	}
 	// (rules 4, M-36; R39B-20, E1: 73B7F0) without TELEPORT it flies onto its parent (ra3Follow), it is not put there
 	if ((d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !ra3GateOn())
-		obj->setPosition(parent->getPosition());
+	{
+		Coord3D stickAt;
+		ra3ComputeStickPos(d, parent, stickAt);
+		obj->setPosition(&stickAt);
+	}
 	if (d->m_attachFX)
 		FXList::doFXObj(d->m_attachFX, obj);
 	playAttachParentEva(parent, d->m_ra3ParentOwnerAttachEva, d->m_ra3ParentAllyAttachEva, d->m_ra3ParentEnemyAttachEva);
@@ -521,7 +600,11 @@ UpdateSleepTime RA3AttachUpdate::update()
 				: (Real)parent->getTemplate()->friend_getBuildCost();
 			const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
 			if (amount > 0)
+			{
 				obj->getControllingPlayer()->getMoney()->deposit(amount);
+				if (TheInGameUI)
+					TheInGameUI->addRA3CashFloatingText(parent, (Int)amount, obj->getControllingPlayer());
+			}
 		}
 		// of its doing: it lets go; else (DIE_WHEN_PARENT_DIES_FROM_NOT_ME) it dies with it
 		// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 reason 0, E1) DIE_WHEN_DETACH_ALWAYS, or DIE_WHEN_PARENT_DIES_FROM_NOT_ME
@@ -633,7 +716,9 @@ UpdateSleepTime RA3AttachUpdate::update()
 			ra3Stick(parent);
 		else
 		{
-			obj->setPosition(parent->getPosition());
+			Coord3D stickAt;
+			ra3ComputeStickPos(d, parent, stickAt);
+			obj->setPosition(&stickAt);
 			obj->setOrientation(parent->getOrientation());
 		}
 	}
@@ -1465,8 +1550,10 @@ void RA3AttachUpdate::ra3Stick( Object *parent )
 	Object *obj = getObject();
 	ra3BounceStep(parent);
 	ra3CopyStatus(parent);
-	const Coord3D *at = parent->getPosition(), *me = obj->getPosition();
-	const Bool moved = at->x != me->x || at->y != me->y || at->z != me->z;
+	Coord3D stickAt;
+	ra3ComputeStickPos(d, parent, stickAt);
+	const Coord3D *me = obj->getPosition();
+	const Bool moved = stickAt.x != me->x || stickAt.y != me->y || stickAt.z != me->z;
 	const Bool align = d->ra3Bit(RA3AttachUpdateModuleData::RA3_TELEPORT_AND_ALIGN_WITH_PARENT);
 	Bool turn = FALSE;
 	if (align)
@@ -1476,7 +1563,7 @@ void RA3AttachUpdate::ra3Stick( Object *parent )
 	}
 	if (moved || turn)
 	{
-		obj->setPosition(at);
+		obj->setPosition(&stickAt);
 		if (align)
 			obj->setOrientation(parent->getOrientation());
 	}
@@ -1649,7 +1736,11 @@ void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageI
 					: (Real)parent->getTemplate()->friend_getBuildCost();
 				const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
 				if (amount > 0)
+				{
 					o->getControllingPlayer()->getMoney()->deposit(amount);
+					if (TheInGameUI)
+						TheInGameUI->addRA3CashFloatingText(parent, (Int)amount, o->getControllingPlayer());
+				}
 			}
 			if (attach->ra3Flags2On())
 			{

@@ -89,6 +89,7 @@ OpenContainModuleData::OpenContainModuleData()
 	m_ra3PassDisabilityToRiders = FALSE;
 	m_ra3IgnoreDisabledForRiders = MAKE_DISABLED_MASK2( DISABLED_UNDERPOWERED, DISABLED_EMP );
 	m_ra3ShowPips = TRUE;
+	m_ra3SlingMax = 0;
 	m_firePointBone = "FIREPOINT";
 }
 
@@ -140,6 +141,9 @@ void parsePassengerUpgrade(INI *ini, void *, void *store, const void *)
 		{ "RA3PassDisabilityToRiders",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_ra3PassDisabilityToRiders ) },
 		{ "RA3IgnoreDisabledBitsForRiders",	DisabledMaskType::parseFromINI,	nullptr, offsetof( OpenContainModuleData, m_ra3IgnoreDisabledForRiders ) },
 		{ "RA3ShowPips",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_ra3ShowPips ) },
+		{ "RA3SlingBone",	INI::parseAsciiString,	nullptr, offsetof( OpenContainModuleData, m_ra3SlingBone ) },
+		{ "RA3SlingMax",	INI::parseInt,	nullptr, offsetof( OpenContainModuleData, m_ra3SlingMax ) },
+		{ "RA3SlingFilter",	parsePassengerFilter,	nullptr, offsetof( OpenContainModuleData, m_ra3SlingFilter ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -295,9 +299,9 @@ void OpenContain::addOrRemoveObjFromWorld(Object* obj, Bool add)
 		// remove rider from partition manager
 		ThePartitionManager->unRegisterObject( obj );
 
-		// hide the drawable associated with rider
+		// hide the drawable associated with rider (except RA3 SlingUnderBone external cargo, 0x007C6060)
 		if( obj->getDrawable() )
-			obj->getDrawable()->setDrawableHidden( true );
+			obj->getDrawable()->setDrawableHidden( isRA3SlingRider( obj ) ? false : true );
 
 		// remove object from pathfind map
 		TheAI->pathfinder()->removeObjectFromPathfindMap( obj );
@@ -1084,13 +1088,28 @@ static Bool ra3GarrisonParkedBars( const Object *us )
 // ------------------------------------------------------------------------------------------------
 /** Check to see if we are a valid container for 'obj' */
 // ------------------------------------------------------------------------------------------------
+Bool OpenContain::isRA3SlingRider(const Object *obj) const
+{
+	if (obj == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	const OpenContainModuleData *modData = getOpenContainModuleData();
+	return modData->m_ra3SlingBone.isNotEmpty() && modData->m_ra3SlingFilter.isSet() &&
+	       modData->m_ra3SlingFilter.matches(obj, getObject());
+}
+
 Bool OpenContain::isValidContainerFor(const Object* obj, Bool checkCapacity) const
 {
 	const Object *us = getObject();
 	const OpenContainModuleData *modData = getOpenContainModuleData();
+	const char *twinVehOld = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
+	const Bool ra3FilterOverridesAllowKind = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(twinVehOld != nullptr && twinVehOld[0] == '1') && modData->m_passengerFilter.isSet();
 
 	// if we have any kind of masks set then we must make that check
-	if (obj->isAnyKindOf( modData->m_allowInsideKindOf ) == FALSE ||
+	if ((!ra3FilterOverridesAllowKind && obj->isAnyKindOf( modData->m_allowInsideKindOf ) == FALSE) ||
 			obj->isAnyKindOf( modData->m_forbidInsideKindOf ) == TRUE)
 	{
 		return false;
@@ -1098,6 +1117,16 @@ Bool OpenContain::isValidContainerFor(const Object* obj, Bool checkCapacity) con
 	// (OpenCNC, Red Alert 3) its PassengerFilter
 	if (modData->m_passengerFilter.isSet() && !modData->m_passengerFilter.matches(obj, us))
 		return false;
+	// Retail 0x007C6060: PassengerData per-subslot MaxPassengers (e.g. Twinblade SlingUnderBone allows max 1 vehicle)
+	if (checkCapacity && isRA3SlingRider(obj) && modData->m_ra3SlingMax > 0)
+	{
+		Int slungCount = 0;
+		for (ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it)
+			if (*it != obj && isRA3SlingRider(*it))
+				++slungCount;
+		if (slungCount >= modData->m_ra3SlingMax)
+			return false;
+	}
 	// OpenCNC (rules 4, E266 12-16, GARRISON_PARKED; R52TA-9: 71F570) an aircraft of KindOf 251 not parked at its airfield takes no one
 	if (ra3GarrisonParkedBars( us ))
 		return false;
@@ -1441,6 +1470,23 @@ void OpenContain::redeployOccupants()
 //-------------------------------------------------------------------------------------------------
 void OpenContain::putObjAtNextFirePoint( Object *obj )
 {
+	// Retail 0x007C6060 / 0x00782F30: SlingUnderBone external rider hangs visibly under BonePrefix (e.g. BONE_GARRISON for Twinblade)
+	if ( obj != nullptr && isRA3SlingRider( obj ) )
+	{
+		const OpenContainModuleData *modData = getOpenContainModuleData();
+		Coord3D bonePos = *getObject()->getPosition();
+		Matrix3D boneMtx = *getObject()->getTransformMatrix();
+		if ( !getObject()->getSingleLogicalBonePosition( modData->m_ra3SlingBone.str(), &bonePos, &boneMtx ) )
+		{
+			AsciiString numbered( modData->m_ra3SlingBone );
+			numbered.concat( "01" );
+			getObject()->getSingleLogicalBonePosition( numbered.str(), &bonePos, &boneMtx );
+		}
+		obj->setTransformMatrix( &boneMtx );
+		if ( Drawable *d = obj->getDrawable() )
+			d->setDrawableHidden( false );
+		return;
+	}
 
 	//
 	// first, if we need to load the 3D point data from the art do so, if we've already

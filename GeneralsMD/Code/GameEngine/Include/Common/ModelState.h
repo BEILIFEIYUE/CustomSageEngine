@@ -353,6 +353,7 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_BUILD_VARIATION_TWO,	///< OpenCNC (rules 4, RA3 1.12 parity: bit 412 BUILD_VARIATION_TWO)
 	MODELCONDITION_IMPENDING_DOOM,		///< OpenCNC (rules 4, RA3 1.12 parity: bit 390 IMPENDING_DOOM - Yuriko lift low-HP infantry flail)
 	MODELCONDITION_LANDING,				///< OpenCNC (rules 4, RA3 1.12 parity: LANDING - Twinblade transport landing animation/sound)
+	MODELCONDITION_LOCOMOTOR_TAXIING,	///< OpenCNC (rules 4, RA3 1.12 parity S15: bit 394 LOCOMOTOR_TAXIING - suppresses MiG idle hover sway on airfield)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

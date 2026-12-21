@@ -965,6 +965,10 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			return UPDATE_SLEEP_NONE;
 		}
 		// (S3-3) there: the unit waits for the ability (busy, not idle: the old way idle when it had moved)
+		// TODO(S7 - AUDIT MARK ONLY, DO NOT MODIFY): Previous fd37d6b13 hack skips waitForIt() for instantUntargetedShot so
+		// Akula's SuperTorpedos does not clear an active force-attack order. In retail RA3 1.12, ModuleTag_SuperTorpedosUpdate
+		// (WeaponFireSpecialAbilityUpdate) has BusyForDuration="1.0s" and ClipSize="2" / FiringDuration="1s", preserving/resuming
+		// the unit's attack state across the ability's busy window rather than skipping BusyForDuration altogether.
 		const char *akulaOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_SUPERTORPEDO_OLD");
 		const Bool instantUntargetedShot = !(akulaOld != nullptr && akulaOld[0] == '1') &&
 			TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
@@ -2057,6 +2061,12 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool bunkerGridAngleOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BUNKER_GRID_ANGLE_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 Bool RA3SpecialAbilityUpdate::canAssembleThere() const
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -2065,8 +2075,16 @@ Bool RA3SpecialAbilityUpdate::canAssembleThere() const
 	Coord3D pos;
 	if (!tt || !aimPoint(pos))
 		return FALSE;
+	const Bool gridAngle = bunkerGridAngleOn();
+	if (gridAngle)
+		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	// OpenCNC (Soviet Playtest-20 S18: 0x007C6690 / 0x00AD4500 AssembleStructure placement angle):
+	// Use the player's placement ghost angle (m_angle, snapped to RA3's 45-deg map grid) or the building's
+	// PlacementViewAngle (225 deg for SovietBunker), NOT atan2(pos - engineerPos)!
+	const Real angle = gridAngle
+		? (m_angle != INVALID_ANGLE ? m_angle : replaceAngleFor(INVALID_ANGLE))
+		: DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
 	// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 ASSEMBLE_PLACE_OPTS: R51-81 = R51E-63, 7C67CC push 1A20h -> 5535F0, E2 + E1) the
 	// original's options: neither the ground (bit 0) nor the overlap (bit 2): the map's extent only (isLocationLegalToBuild's own first test;
 	// KindOf CANNOT_BUILD_NEAR_SUPPLIES's distance after it: none of Red Alert 3's buildings), and a building not a STRUCTURE put up whatever
@@ -2100,9 +2118,14 @@ Object *RA3SpecialAbilityUpdate::assemble()
 	Coord3D pos;
 	if (!tt || !player || !aimPoint(pos))
 		return nullptr;
+	const Bool gridAngle = bunkerGridAngleOn();
+	if (gridAngle)
+		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-	// (facing the way the builder came)
-	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	// (S18: map grid placement angle / PlacementViewAngle instead of engineer approach bearing)
+	const Real angle = gridAngle
+		? (m_angle != INVALID_ANGLE ? m_angle : replaceAngleFor(INVALID_ANGLE))
+		: DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
 	// OpenCNC (rules 4, Route 1 R1-1 ASSEMBLE_NOCLEAR: 0x7C6690 -> 0x7694F0 spawns via Object_create without 0x54C820/0x85A650 clearForConstruction, E1 + E2)
 	if (!assembleNoClearOn())
 		TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
@@ -2152,7 +2175,8 @@ Real RA3SpecialAbilityUpdate::replaceAngleFor(Real asked) const
 	// (R10.10) a building stands at its PlacementViewAngle (the MCV's construction yard: 315 degrees), whichever way
 	// what it was faced; else as that
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
-	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
+	const ThingTemplate *tt = !d->m_replaceWith.empty() ? TheThingFactory->findTemplate(d->m_replaceWith.front())
+		: (bunkerGridAngleOn() && !d->m_assemble.empty() ? TheThingFactory->findTemplate(d->m_assemble.front()) : nullptr);
 	return tt && tt->isKindOf(KINDOF_STRUCTURE) && tt->getPlacementViewAngle() != 0.0f ? tt->getPlacementViewAngle()
 	                                                                                    : getObject()->getOrientation();
 }

@@ -1432,11 +1432,19 @@ void WeaponSet::ra3InterleavePick(const Object *obj)
 		m_ra3IlMem = cur;
 	const Int mem = m_ra3IlMem;
 	Int pick = -1;
-	// 78B622-78B666: the remembered one there, not in its Reload, and the current one or not Ready
+	// 78B622-78B666: the remembered one there, not in its Reload, and the current one or not Ready (or mid-clip burst:
+	// Retail 0x0078B5F0 checks `v3 != v2 && !Slot_or999(v5)`, where Slot_or999 != 0 whenever a multi-round clip weapon
+	// like Hammer Tank's Leech_AutoCannon ClipSize=5 has fired >=1 round in its current clip and is in state 0 between shots!)
+	const char *hammerIlOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_INTERLEAVE_OLD");
+	const Bool keepMidClip = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(hammerIlOld != nullptr && hammerIlOld[0] == '1');
 	if (inSlot(mem))
 	{
-		const Int s = m_weapons[mem]->ra3MachineStateNow();
-		if (s != 5 && (mem == cur || s != 0))
+		const Weapon *mw = m_weapons[mem];
+		const Int s = mw->ra3MachineStateNow();
+		const Int clipCap = mw->getTemplate() ? mw->getTemplate()->getClipSize() : 0;
+		const Bool midClip = keepMidClip && clipCap > 1 && mw->getRemainingAmmo() > 0 && (Int)mw->getRemainingAmmo() < clipCap;
+		if (s != 5 && (mem == cur || s != 0 || midClip))
 			pick = mem;
 	}
 	// 78B668-78B68E: else the current one when Ready
@@ -1632,6 +1640,8 @@ static Bool ra3SlotAimPasses(const WeaponTemplateSet *set, Object *source, Int s
 				weapon->getName().str(), (unsigned)victim->getID(), aimed ? "aimed: fires" : "not aimed: held");
 		return aimed;
 	}
+	if (ai != nullptr && !set->isRA3HardpointSlot((WeaponSlotType)slot) && AIUpdateInterface::rauMultiTurretOn(source))
+		return ai->ra3MainTurretSlotAimedAt((WeaponSlotType)slot, victim);
 	const char *bodyOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
 	if (!set->isRA3HardpointSlot((WeaponSlotType)slot) || (bodyOld != nullptr && bodyOld[0] == '1'))
 		return TRUE;
@@ -1669,18 +1679,19 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 	if (!independent || !source || !victim || victim->isEffectivelyDead())
 		return;
 	auto group = [independent](Int slot) { return (independent >> slot & 1) ? slot + 1 : 0; };
+	const Bool onlySlotOwn = (AIUpdateInterface::s_ra3OnlySlotTurret != 0 && AIUpdateInterface::rauMultiTurretOn(source));
 	// (R11.2 (5)) Red Alert 3's slots: each fires the weapon it chooses (ra3ChooseInGroup)
 	if (m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld())
 	{
 		const Int current = m_curWeaponTemplateSet->getRA3Group(m_curWeapon);
 		for (Int g = 0; g < WEAPONSLOT_COUNT; ++g)
 		{
-			if (g == current)
+			if (!onlySlotOwn && g == current)
 				continue;
 			Bool chosen = FALSE;
 			const CommandSourceType indepCmdSrc = ra3IsTargetForceAttacked(source, victim) ? CMD_FROM_PLAYER : CMD_FROM_AI;
 			const Int slot = ra3ChooseInGroup(g, source, victim, indepCmdSrc, chosen);
-			if (!chosen || slot == m_curWeapon)
+			if (!chosen || (!onlySlotOwn && slot == m_curWeapon))
 				continue;
 			Weapon *weapon = m_weapons[slot];
 			if (!weapon || weapon->getStatus() != READY_TO_FIRE)
@@ -1702,7 +1713,7 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
 	{
 		Weapon *weapon = m_weapons[slot];
-		if (!weapon || slot == m_curWeapon || group(slot) == currentGroup)
+		if (!weapon || (!onlySlotOwn && (slot == m_curWeapon || group(slot) == currentGroup)))
 			continue;
 		if (weapon->getStatus() != READY_TO_FIRE)
 			continue;

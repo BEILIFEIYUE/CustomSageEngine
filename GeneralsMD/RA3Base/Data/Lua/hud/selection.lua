@@ -375,9 +375,11 @@ local function useAbility()
   -- AssembleStructure ability places its building (a.place: hud/commandbar.lua's placing: the ghost, the grid, snapped, turned
   -- by a drag; may it stand there: game.canUnpack), one unit selected and not in a garrison; put down: the command at that place
   -- with its angle. STAND-IN: more selected (the original's E0) aim at a place as before
-  if a.place and #s.ids == 1 then
-    local o = game.object(s.ids[1])
-    if o and not o.insideGarrison and bar.placeFrom and bar.placeFrom(s.ids[1], a.place, a.power) then
+  local bunkerGridOn = not (game.ruleSwitch and not game.ruleSwitch("GGC_RA3_BUNKER_GRID_ANGLE_OLD"))
+  if a.place and (#s.ids == 1 or bunkerGridOn) then
+    local leadId = s.lead or s.ids[1]
+    local o = leadId and game.object(leadId) or nil
+    if o and not o.insideGarrison and bar.placeFrom and bar.placeFrom(leadId, a.place, a.power) then
       return
     end
   end

@@ -4356,6 +4356,32 @@ void RA3ModelDraw::poseNow()
 	}
 	if (r.states->disguise)
 		showDisguise(r, draw, obj);
+	else if (draw && draw->getRA3StoreReplacementTemplate().isNotEmpty())
+	{
+		// OpenCNC (Soviet Playtest-20 S17: 0x0077C770 ReplaceDrawModuleBehavior / ModuleTag_RandomDraw):
+		// when Orbital Refuse consumes a stored victim template from StoreTemplateIDBehavior, swap the empty
+		// ModuleTag_RandomDraw model to the popped unit's default model!
+		const char *orbOld = GGC_LOGIC_ENV("GGC_RA3_ORBITAL_STORE_MODEL_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(orbOld != nullptr && orbOld[0] == '1'))
+		{
+			const ModelState *ms = currentModelState(r);
+			const bool isRandomDraw = (r.states && _stricmp(r.states->moduleTag.c_str(), "ModuleTag_RandomDraw") == 0) ||
+			                          (ms == nullptr || ms->model == nullptr);
+			if (isRandomDraw && TheThingFactory)
+			{
+				const ThingTemplate *rep = TheThingFactory->findTemplate(draw->getRA3StoreReplacementTemplate());
+				if (const RA3Render::Model *want = defaultModelOf(rep))
+				{
+					if (want != r.model)
+					{
+						r.model = want;
+						r.hiddenDirty = true;
+						r.particlesDirty = true;
+					}
+				}
+			}
+		}
+	}
 	// (1.1) GGC_RA3_DRAWREPORT=1: the first time each kind of object's draw module is drawn, what it draws (every unit
 	// and building has its model: tools/ra3/scenarios/cc3_all_*.txt)
 	static const bool drawReport = getenv("GGC_RA3_DRAWREPORT") && getenv("GGC_RA3_DRAWREPORT")[0] == '1';
@@ -7057,11 +7083,31 @@ static bool ra3SlotIsTurret(uint32_t gameObjectId, Int slotId)
 	return turret;
 }
 
+static bool rauOrderingInSlot(uint32_t gameObjectId, Int wantSlotId, const WeaponTemplate *wt, Int &ordering);
+
 Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *obj, Int slotId, Int ordering)
 {
 	if (!d || !obj || d->m_gameObject.isEmpty())
 		return -1;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
+	const char *sickleOld = GGC_LOGIC_ENV("GGC_RA3_SICKLE_MULTITURRET_OLD");
+	const bool exactSlotId = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(sickleOld != nullptr && sickleOld[0] == '1');
+	if (exactSlotId && slotId > 0)
+	{
+		// OpenCNC (Soviet Playtest-20 S4): when multiple slots share the same WeaponTemplate (e.g. Sickle slots 1, 2, 3 all use
+		// SovietAntiInfantryVehicleChaingun), ra3SlotOfWeapon collapsed all 3 onto slotId=1 so turrets 2 and 3 never fired FX/tracers!
+		for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		{
+			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)s);
+			if (w && obj->getRA3SlotIdOf((WeaponSlotType)s) == slotId)
+			{
+				Int ord = -1;
+				if (ordering < 0 || (rauOrderingInSlot(idOf(d->m_gameObject), slotId, w->getTemplate(), ord) && ord == ordering))
+					return s;
+			}
+		}
+	}
 	for (Int s = 0; s < RA3ModelDrawModuleData::MAX_WEAPON_SLOTS; ++s)
 	{
 		const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)s);

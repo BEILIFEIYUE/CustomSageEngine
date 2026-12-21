@@ -2139,6 +2139,12 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, ModuleData 
 		bindBitFlagsTokens(src.ra3IgnoreDisabledBits, oc->m_ra3IgnoreDisabledForRiders);
 	if (src.hasRA3ShowPips)
 		oc->m_ra3ShowPips = src.ra3ShowPips ? TRUE : FALSE;
+	if (!src.ra3SlingBone.empty())
+		oc->m_ra3SlingBone.set(src.ra3SlingBone.c_str());
+	if (src.ra3SlingMax > 0)
+		oc->m_ra3SlingMax = src.ra3SlingMax;
+	if (!src.ra3SlingFilter.empty())
+		oc->m_ra3SlingFilter.parseString(src.ra3SlingFilter.c_str());
 	if (src.hasDieMux)
 		bindDieMuxData(src.dieMux, oc->m_dieMuxData);
 

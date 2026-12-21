@@ -1057,6 +1057,11 @@ void DumbProjectileBehavior::ra3LineLaunch( const Coord3D &aim )
 	// before. GGC_RA3_LINE_BONE_AXIS_OLD=1, the shields' sweep line only (GGC_RA3_STRAIGHT_PROJ_OLD=1) or rules 2 / 3: as before
 	if( !d->m_ra3LineAtTarget && ra3LineFlightOn() && !ra3LineBoneAxisOld() )
 	{
+		// TODO(S7 - AUDIT MARK ONLY, DO NOT MODIFY): Previous fd37d6b13 hack snaps underwater StraightLineProjectile Z to waterZ
+		// when (waterZ - p->z) > 12 && aim.z >= waterZ - 2.0f. In retail RA3 1.12, SovietAntiNavyShipTech2SuperTorpedoProjectile
+		// stays submerged at its torpedo-tube launch depth and collides with both submarines and surface ships via KindOf="-NO_COLLIDE",
+		// FireWeaponCollide (ALLIES ENEMIES NEUTRAL STRUCTURES WALLS), and a tall vertical BOX (20x20x100, Offset z=-50), fired as a
+		// parallel pair (AttackOffset x=5000, y=+-150, ClipSize=2) and stopping on terrain/shoreline collision.
 		const char *akulaOld = GGC_LOGIC_ENV( "GGC_RA3_AKULA_SUPERTORPEDO_OLD" );
 		Real waterZ = 0.0f;
 		if( !( akulaOld != nullptr && akulaOld[0] == '1' ) && TheTerrainLogic != nullptr &&

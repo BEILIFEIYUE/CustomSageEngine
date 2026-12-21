@@ -498,6 +498,10 @@ EMPTY_DTOR(JetOrHeliCirclingDeadAirfieldState)
 	Success: it is down (no longer flying)
 	Failure: reset
 */
+static Real ra3VerticalStep( const Locomotor *loco, Real left );
+static void ra3HoldAt( Object *jet, const Coord3D &at );
+static Bool ra3SlideToward( Coord3D &at, const Coord3D &to, const Locomotor *loco );
+
 class RA3LandHereState : public State
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3LandHereState, "RA3LandHereState")
@@ -554,6 +558,9 @@ public:
 		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
 		const Bool heliBoardOld = (GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') ||
 			(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1');
+		const char *twinVehOld = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
+		const Bool exactDescent = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(twinVehOld != nullptr && twinVehOld[0] == '1');
 		if (!heliBoardOld && Pathfinder::ra3Rules4Game())
 		{
 			const ContainModuleInterface *contain = jet->getContain();
@@ -564,6 +571,24 @@ public:
 			if (loco != nullptr && loco->getRA3TakeOffAndLandingSpeed() > 0.0f)
 			{
 				Coord3D at = *jet->getPosition();
+				if (exactDescent)
+				{
+					// Retail 0x006FAF10 + 0x007F3660: slide XY over landing spot, step Z with TakeOffAndLandingEasing /
+					// SlowDownDelta / SlowDownTime, and set locomotor explicit goal to current `at` (NOT ground `m_dest`,
+					// which caused GravityMultiplier=30 free-fall on top of vStep!).
+					const Bool over = ra3SlideToward(at, m_dest, loco);
+					const Real leftZ = fabs(at.z - m_dest.z);
+					const Real vStep = ra3VerticalStep(loco, leftZ);
+					if (leftZ <= vStep || leftZ <= 0.01f)
+						at.z = m_dest.z;
+					else
+						at.z += (m_dest.z > at.z) ? vStep : -vStep;
+					jetAI->setLocomotorGoalPositionExplicit(at);
+					ra3HoldAt(jet, at);
+					if (over && fabs(at.z - m_dest.z) <= 1.0f)
+						return STATE_SUCCESS;
+					return STATE_CONTINUE;
+				}
 				const Real dx = m_dest.x - at.x, dy = m_dest.y - at.y, d2d = sqrtf(dx * dx + dy * dy);
 				const Real hStep = loco->getMaxSpeedForCondition(BODY_PRISTINE);
 				if (hStep > 0.0f && d2d > hStep)

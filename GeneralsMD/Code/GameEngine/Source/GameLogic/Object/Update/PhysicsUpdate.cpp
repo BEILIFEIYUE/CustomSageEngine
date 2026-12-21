@@ -2428,6 +2428,17 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 	// crushed but by its exceptions, an UNMANNED victim (not crusher) the vehicles' exception; Generals' otherwise
 	Bool selfCrushingOther = LogicPhysics::ra3MayCrush( crusherMe, crusheeOther, crusherMe->canCrushOrSquish( crusheeOther, TEST_CRUSH_ONLY ) );
 	Bool selfBeingCrushed = LogicPhysics::ra3MayCrush( crusheeOther, crusherMe, crusheeOther->canCrushOrSquish( crusherMe, TEST_CRUSH_ONLY ) );
+	// OpenCNC (Soviet Playtest-20 S3: 0x007CD250 / 0x0079C1F0) Apocalypse GrapplingHookUpdate handles front-grinder crush via
+	// SovietHarpoonCrushWeapon (DelayTimeSeconds="1s") + SovietHarpoonGrindWeapon (25 dmg / 0.25s); suppress instant roadkill crush
+	// while either vehicle is active in a harpoon grapple so a decelerating Apocalypse does not insta-kill its hooked target at 0.0s.
+	const char *apocRewriteOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(apocRewriteOld != nullptr && apocRewriteOld[0] == '1'))
+	{
+		if (RA3WeaponStatuses::isOn(crusherMe, "GRAPPLE_UPDATE_ACTIVE") || RA3WeaponStatuses::isOn(crusheeOther, "IS_BEING_DRAGGED"))
+			selfCrushingOther = FALSE;
+		if (RA3WeaponStatuses::isOn(crusheeOther, "GRAPPLE_UPDATE_ACTIVE") || RA3WeaponStatuses::isOn(crusherMe, "IS_BEING_DRAGGED"))
+			selfBeingCrushed = FALSE;
+	}
 
 	if( selfCrushingOther && selfBeingCrushed )
 	{

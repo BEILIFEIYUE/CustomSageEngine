@@ -30,13 +30,16 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"	// (S-A3) GGC_RA3_TIME_TRUNC_OLD
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
@@ -171,14 +174,30 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 		transform->Transform_Vector( *transform, loc, &loc );
 
 		Bool creationInAir = FALSE;
-		if( TheTerrainLogic )
+		Real waterZ = 0.0f;
+		const char *akulaDiveOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_EXIT_DIVE_OLD");
+		const Bool ra3WaterSurfaceExit = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(akulaDiveOld != nullptr && akulaDiveOld[0] == '1');
+		// OpenCNC (Soviet Playtest-20 S8: 0x007B6A00 QueueProductionExitUpdate::exitObjectViaDoor)
+		// Retail checks TerrainLogic::isUnderwater first and places naval exits on the water surface (waterZ), so submarines
+		// like Akula (PreferredHeight=-40, SEA_LEVEL_SMOOTH_Z) emerge at the Naval Yard surface and smoothly dive down
+		// via Locomotor::ra3SeaStep + STATE_FromBreach (USER_4) instead of snapping to the seabed (-45).
+		if (ra3WaterSurfaceExit && TheTerrainLogic && TheTerrainLogic->isUnderwater( loc.X, loc.Y, &waterZ ) && !md->m_allowAirborneCreationData)
 		{
-			if( loc.Z != TheTerrainLogic->getGroundHeight( loc.X, loc.Y ) )
-				creationInAir = TRUE;
+			loc.Z = waterZ;
+			creationInAir = FALSE;
 		}
-		// make sure the point is on the terrain
-		if( creationInAir && !md->m_allowAirborneCreationData )
-			loc.Z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight( loc.X, loc.Y ) : 0.0f;
+		else
+		{
+			if( TheTerrainLogic )
+			{
+				if( loc.Z != TheTerrainLogic->getGroundHeight( loc.X, loc.Y ) )
+					creationInAir = TRUE;
+			}
+			// make sure the point is on the terrain
+			if( creationInAir && !md->m_allowAirborneCreationData )
+				loc.Z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight( loc.X, loc.Y ) : 0.0f;
+		}
 
 		// we need it in Coord3D form
 		createPoint.x = loc.X;
@@ -187,6 +206,15 @@ void QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorType 
 
 		newObj->setPosition( &createPoint );
 		newObj->setOrientation( exitAngle );
+		if (ra3WaterSurfaceExit && TheTerrainLogic && TheTerrainLogic->isUnderwater( createPoint.x, createPoint.y, &waterZ ))
+		{
+			if (AIUpdateInterface *newAI = newObj->getAI())
+				if (const Locomotor *loco = newAI->getCurLocomotor())
+					if (loco->ra3SeaStepOn() && loco->getPreferredHeight() < -5.0f)
+					{
+						newObj->setModelConditionState( MODELCONDITION_USER_4 );
+					}
+		}
 
 		//
 		// Objects that are created in the air from producers that are in the air get

@@ -1406,6 +1406,14 @@ Bool AIUpdateInterface::ra3SlotTurretAimedAt(WeaponSlotType wslot, const Object 
 	return t != nullptr && t->ra3SlotAimedAt(victim);
 }
 
+Bool AIUpdateInterface::ra3MainTurretSlotAimedAt(WeaponSlotType wslot, const Object *victim) const
+{
+	const TurretAI *t = m_turretAI[TURRET_MAIN];
+	if (t == nullptr || t->isRA3SlotTurret() || !t->isWeaponSlotOnTurret(wslot))
+		return TRUE;
+	return t->ra3SlotAimedAt(victim);
+}
+
 Bool AIUpdateInterface::ra3SlotTurretAimedAtPos(WeaponSlotType wslot, const Coord3D *pos) const
 {
 	const TurretAI *t = ra3SlotTurretFor(wslot);
@@ -1527,7 +1535,23 @@ Bool AIUpdateInterface::rauMultiTurretOn(const Object *obj)
 	const char *multiOld = GGC_LOGIC_ENV("GGC_RAU_MULTITURRET_OLD");
 	if ((compatOld != nullptr && compatOld[0] == '1') || (multiOld != nullptr && multiOld[0] == '1'))
 		return FALSE;
-	return SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising;
+	if (SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising)
+		return TRUE;
+	// OpenCNC (Soviet Playtest-20 S4: 0x007AD200 / 0x007655B0 WeaponSetUpdate::update independent multi-turret slots in base RA3 1.12,
+	// e.g. SovietAntiInfantryVehicle Sickle 3 independent chaingun turrets ID=1,2,3)
+	const char *sickleOld = GGC_LOGIC_ENV("GGC_RA3_SICKLE_MULTITURRET_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && !(sickleOld != nullptr && sickleOld[0] == '1'))
+	{
+		Int slotTurrets = 0;
+		if (const AIUpdateInterface *ai = obj->getAI())
+		{
+			for (int t = 0; t < MAX_TURRETS; ++t)
+				if (ai->m_turretAI[t] != nullptr && ai->m_turretAI[t]->isRA3SlotTurret())
+					++slotTurrets;
+		}
+		return slotTurrets >= 2;
+	}
+	return FALSE;
 }
 
 Bool AIUpdateInterface::ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *angle, Real *pitch) const
@@ -1573,16 +1597,34 @@ void AIUpdateInterface::ra3FireSlotTurretsOwn()
 	if (obj->getIndependentWeaponSlots() == 0)
 		return;
 	const Object *had = obj->testStatus(OBJECT_STATUS_IS_ATTACKING) ? getCurrentVictim() : nullptr;
+	const Bool multiOn = rauMultiTurretOn(obj);
 	for (int t = 0; t < MAX_TURRETS; ++t)
 	{
-		if (m_turretAI[t] == nullptr || !m_turretAI[t]->isRA3SlotTurret())
+		if (m_turretAI[t] == nullptr)
+			continue;
+		Int slotId = 0;
+		if (m_turretAI[t]->isRA3SlotTurret())
+		{
+			slotId = (Int)m_turretAI[t]->getRA3SlotTurretId();
+		}
+		else if (multiOn && t == TURRET_MAIN)
+		{
+			for (Int ws = 0; ws < WEAPONSLOT_COUNT; ++ws)
+				if (m_turretAI[t]->isWeaponSlotOnTurret((WeaponSlotType)ws))
+				{
+					slotId = obj->getRA3SlotIdOf((WeaponSlotType)ws);
+					if (slotId > 0)
+						break;
+				}
+		}
+		if (slotId <= 0)
 			continue;
 		Object *own = m_turretAI[t]->ra3OwnTarget();
 		if (own == nullptr || own == had)
 			continue;
 		if (!m_turretAI[t]->ra3AllowsFireInAbility())
 			continue;
-		s_ra3OnlySlotTurret = (Int)m_turretAI[t]->getRA3SlotTurretId();
+		s_ra3OnlySlotTurret = slotId;
 		obj->fireIndependentWeapons(own);
 		s_ra3OnlySlotTurret = 0;
 	}
@@ -3019,8 +3061,15 @@ UpdateSleepTime AIUpdateInterface::update()
 		{
 			const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
 			const Bool allowIndepPos = !(multiPosOld != nullptr && multiPosOld[0] == '1') && getCurrentVictimPos() != nullptr;
-			if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft &&
-			    (getCurrentVictim() != nullptr || allowIndepPos))
+			Bool hasSlotOwnTarget = FALSE;
+			if (!ra3Aloft && obj->getIndependentWeaponSlots() != 0 && rauMultiTurretOn(obj))
+			{
+				for (int t = 0; t < MAX_TURRETS; ++t)
+					if (m_turretAI[t] != nullptr && m_turretAI[t]->ra3OwnTarget() != nullptr)
+						hasSlotOwnTarget = TRUE;
+			}
+			if (obj->getIndependentWeaponSlots() != 0 && !ra3Aloft &&
+			    ((obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && (getCurrentVictim() != nullptr || allowIndepPos)) || hasSlotOwnTarget))
 			{
 				m_ra3FireIndependent = TRUE;
 				subMachineSleep = UPDATE_SLEEP_NONE;

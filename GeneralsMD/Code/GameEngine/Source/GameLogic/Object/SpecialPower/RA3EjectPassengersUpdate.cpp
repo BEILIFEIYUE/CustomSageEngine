@@ -282,23 +282,44 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	}
 	else
 		flight = (UnsignedInt)(d->m_height / 2.5f) + 1;
+	const char *manCannonOld = GGC_LOGIC_ENV("GGC_RA3_MANCANNON_FX_BONE_OLD");
+	const Bool exactBoneFX = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(manCannonOld != nullptr && manCannonOld[0] == '1');
+	Matrix3D ejectMtx = *obj->getTransformMatrix();
+	Coord3D bonePos = *obj->getPosition();
+	Bool hasEjectBone = FALSE;
+	if (!d->m_ejectionBoneName.isEmpty() && obj->getDrawable())
+	{
+		if (obj->getSingleLogicalBonePosition(d->m_ejectionBoneName.str(), &bonePos, &ejectMtx))
+			hasEjectBone = TRUE;
+	}
 	if (d->m_ejectionFX)
-		FXList::doFXObj(d->m_ejectionFX, obj);
+	{
+		if (exactBoneFX && hasEjectBone)
+			FXList::doFXPos(d->m_ejectionFX, &bonePos, &ejectMtx);
+		else
+			FXList::doFXObj(d->m_ejectionFX, obj);
+	}
 	setFlying(passenger, TRUE);
 	Flying f;
 	f.id = passenger->getID();
 	f.landFrame = now + flight;
 	f.landPos = land;
-	f.fromPos = *obj->getPosition();
-	if (!d->m_ejectionBoneName.isEmpty() && obj->getDrawable())
+	f.fromPos = hasEjectBone ? bonePos : *obj->getPosition();
+	if (exactBoneFX && hasEjectBone)
 	{
-		Coord3D bonePos;
-		if (obj->getSingleLogicalBonePosition(d->m_ejectionBoneName.str(), &bonePos, nullptr))
-			f.fromPos = bonePos;
+		Vector3 worldOff;
+		Matrix3D::Transform_Vector(ejectMtx, Vector3(d->m_ejectionBoneOffset.x, d->m_ejectionBoneOffset.y, d->m_ejectionBoneOffset.z), &worldOff);
+		f.fromPos.x = worldOff.X;
+		f.fromPos.y = worldOff.Y;
+		f.fromPos.z = worldOff.Z;
 	}
-	f.fromPos.x += d->m_ejectionBoneOffset.x;
-	f.fromPos.y += d->m_ejectionBoneOffset.y;
-	f.fromPos.z += d->m_ejectionBoneOffset.z;
+	else
+	{
+		f.fromPos.x += d->m_ejectionBoneOffset.x;
+		f.fromPos.y += d->m_ejectionBoneOffset.y;
+		f.fromPos.z += d->m_ejectionBoneOffset.z;
+	}
 	f.startFrame = now;
 	f.fallFrame = f.landFrame;
 	f.topZ = land.z;

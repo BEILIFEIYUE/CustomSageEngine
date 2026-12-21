@@ -353,9 +353,18 @@ const char *engineDeath(const char *ra3)
 	                                   "STABBED", "IRRADIATED", "BITTEN", "CATALYST", "SHATTERED", "FADED",
 	                                   "INTERNAL_DESTRUCTION", "KNOCKBACK", "SUPERNATURAL", "PRODUCTION_CANCELLED"};
 	if (ra3)
+	{
 		for (const char *s : SAME)
 			if (strcmp(s, ra3) == 0)
 				return s;
+		// OpenCNC (Soviet Playtest-20 S14: 0x007A9BE0 / 0x0073BC40 ForbiddenParentStatusDieDeathType="EXTRA_1" vs
+		// ModuleTag_DeathWeapon DeathTypesForbidden="EXTRA_1" on SovietRadiationTracker): map RA3 EXTRA_1 to unused
+		// engine DEATH_EXTRA_2 so repairing an irradiated unit detaches cleanly without firing SovietRadiationSecondaryWeapon!
+		const char *irradRepairOld = GGC_LOGIC_ENV("GGC_RA3_IRRADIATE_REPAIR_DEATH_OLD");
+		if (strcmp(ra3, "EXTRA_1") == 0 && !(irradRepairOld != nullptr && irradRepairOld[0] == '1') &&
+		    (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			return "EXTRA_2";
+	}
 	return nullptr;
 }
 
@@ -2381,6 +2390,37 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		}
 		else if (n.isType("TintObjectsNugget"))
 		{
+			const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
+			if (!(tintOld != nullptr && tintOld[0] == '1') && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			{
+				BinaryWeaponEffectSpec e;
+				e.type = BinaryWeaponEffectSpec::EFF_TINTOBJECTS;
+				e.radius = n.getFloat("Radius", 0.0f);
+				e.preColorSec = n.getFloat("PreColorTime", 2.0f);
+				e.postColorSec = n.getFloat("PostColorTime", 2.0f);
+				e.sustainedColorSec = n.getFloat("SustainedColorTime", 1.0f);
+				e.frequency = n.getFloat("Frequency", 1.0f);
+				e.amplitude = n.getFloat("Amplitude", 1.0f);
+				e.tintR = 0.5f; e.tintG = 0.0f; e.tintB = 0.5f;
+				const TokenObject col = n.object("Color");
+				if (col.valid())
+				{
+					e.tintR = col.has("R") ? col.getFloat("R") : col.getFloat("r");
+					e.tintG = col.has("G") ? col.getFloat("G") : col.getFloat("g");
+					e.tintB = col.has("B") ? col.getFloat("B") : col.getFloat("b");
+				}
+				else if (const uint32_t coff = n.offset("Color"))
+				{
+					if (const Asset *a = n.asset(); a && coff + 12 <= a->size)
+					{
+						e.tintR = n.floatAt(coff);
+						e.tintG = n.floatAt(coff + 4);
+						e.tintB = n.floatAt(coff + 8);
+					}
+				}
+				e.filter = nuggetFilter(n);
+				binEffects.push_back(std::move(e));
+			}
 		}
 		else if (n.isType("SpecialPowerNugget") && (structuredGame(currentGame()) || powerOfHint(n) || filteredPower(n)))
 		{
@@ -3712,7 +3752,40 @@ std::string Importer::weapon(const Asset &w, int depth)
 		}
 		else if (n.isType("TintObjectsNugget"))
 		{
-			// (a colour on what it hits: drawing, R7)
+			const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
+			if (!(tintOld != nullptr && tintOld[0] == '1') && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			{
+				float tr = 0.5f, tg = 0.0f, tb = 0.5f;
+				const TokenObject col = n.object("Color");
+				if (col.valid())
+				{
+					tr = col.has("R") ? col.getFloat("R") : col.getFloat("r");
+					tg = col.has("G") ? col.getFloat("G") : col.getFloat("g");
+					tb = col.has("B") ? col.getFloat("B") : col.getFloat("b");
+				}
+				else if (const uint32_t coff = n.offset("Color"))
+				{
+					if (const Asset *a = n.asset(); a && coff + 12 <= a->size)
+					{
+						tr = n.floatAt(coff);
+						tg = n.floatAt(coff + 4);
+						tb = n.floatAt(coff + 8);
+					}
+				}
+				effects += "  Effect = TintObjects\n";
+				if (n.getFloat("Radius", 0.0f) > 0.0f)
+					effects += "    Radius = " + num(n.getFloat("Radius", 0.0f)) + "\n";
+				effects += "    PreColorTime = " + num(n.getFloat("PreColorTime", 2.0f)) + "\n";
+				effects += "    PostColorTime = " + num(n.getFloat("PostColorTime", 2.0f)) + "\n";
+				effects += "    SustainedColorTime = " + num(n.getFloat("SustainedColorTime", 1.0f)) + "\n";
+				effects += "    Frequency = " + num(n.getFloat("Frequency", 1.0f)) + "\n";
+				effects += "    Amplitude = " + num(n.getFloat("Amplitude", 1.0f)) + "\n";
+				effects += "    TintColor = R:" + num(tr) + " G:" + num(tg) + " B:" + num(tb) + "\n";
+				const std::string f = nuggetFilter(n);
+				if (!f.empty())
+					effects += "    Filter = " + f + "\n";
+				effects += "  End\n";
+			}
 		}
 		else if (n.isType("SpecialPowerNugget") && (structuredGame(currentGame()) || powerOfHint(n) || filteredPower(n)))
 		{
@@ -7179,6 +7252,17 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 		{
 			const std::string prefix = nameOrHash(pd, "BonePrefix");
 			const TokenObject f = pd.object("Filter");
+			if (pd.getBool("SlingUnderBone", false) && !prefix.empty() && prefix != "NONE" && prefix[0] != '#' && f.valid())
+			{
+				const std::string sf = objectFilter(f);
+				if (!sf.empty())
+				{
+					s += "    RA3SlingBone = " + prefix + "\n";
+					s += "    RA3SlingMax = " + std::to_string(std::max(1, (int)pd.getInt("MaxPassengers", 1))) + "\n";
+					s += "    RA3SlingFilter = " + sf + "\n";
+				}
+				continue;
+			}
 			const int rule = f.valid() && f.has("Rule") ? f.getInt("Rule", 3) : 3;
 			const bool includes = rule == 3 && f.valid() && structuredGame(currentGame()) &&
 			                      objectFilter(f).find('+') != std::string::npos;
@@ -9334,10 +9418,14 @@ static void ra3SlotOfLine(std::string &weaponSet, const char *slot, uint32_t id,
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-static void ra3TurretChooserLines(std::string &turret, const TokenObject &chooser)
+static void ra3TurretChooserLines(std::string &turret, const TokenObject &chooser, bool emitDefaultDelay = false)
 {
 	if (!chooser.valid())
+	{
+		if (emitDefaultDelay)
+			turret += "      RA3TurretIdleScanDelay = 0.8\n";
 		return;
+	}
 	if (chooser.getBool("CanAcquireDynamicIfAssignedOutOfRange"))
 		turret += "      RA3AcquireDynamicOutOfRange = Yes\n";
 	if (chooser.getBool("ActiveWhenPerformingSpecialAbility"))
@@ -9355,14 +9443,14 @@ static void ra3TurretChooserLines(std::string &turret, const TokenObject &choose
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-static void ra3ChooserArcLine(std::string &turret, const TokenObject &ts, Importer *imp = nullptr)
+static void ra3ChooserArcLine(std::string &turret, const TokenObject &ts, Importer *imp = nullptr, bool emitDefaultDelay = false)
 {
 	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
 		return;
 	const TokenObject chooser = ts.object("TurretAITargetChooserData");
 	if (chooser.valid() && chooser.getBool("CanPickTargetsOutOfTurretAngle"))
 		turret += "      RA3CanPickTargetsOutOfTurretAngle = Yes\n";
-	ra3TurretChooserLines(turret, chooser);	// (E267 12-16)
+	ra3TurretChooserLines(turret, chooser, emitDefaultDelay);	// (E267 12-16; S4 multi-turret XSD default 0.8s)
 	if (imp)
 		imp->ra3EmitTurretExtraChooserLines(turret, ts);
 }
@@ -9376,17 +9464,41 @@ static bool rauMultiTurretSlotsOn()
 	return !(compatOld && compatOld[0] == '1') && !(multiOld && multiOld[0] == '1');
 }
 
+// OpenCNC (Soviet Playtest-20 S4: retail 0x0080DF10 / 0x007E7BB0): base RA3 multi-turret objects (e.g. SovietAntiInfantryVehicle
+// Sickle with 3 WeaponSlotTurret entries whose TurretSettings omit child <TurretAITargetChooserData>, relying on XSD default
+// IdleScanDelay="0.8s" and ForceRotateObjectToMaintainFiringArc="false"). Gated to objects with >= 2 turret slots so single-turret
+// units keep identical scan timing. GGC_RA3_SICKLE_MULTITURRET_OLD=1 restores legacy single-turret behavior.
+static bool ra3BaseMultiTurretObjectOn(const std::vector<TokenObject> &weaponSetUpdates)
+{
+	if (currentGame() != Game::RedAlert3)
+		return false;
+	const char *sickleOld = GGC_LOGIC_ENV("GGC_RA3_SICKLE_MULTITURRET_OLD");
+	if (sickleOld && sickleOld[0] == '1')
+		return false;
+	std::set<uint32_t> turretIds;
+	for (const TokenObject &m : weaponSetUpdates)
+		for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHierarchicalTurret"})
+			for (const TokenObject &slot : m.list(slotKind))
+				if (slot.object("TurretSettings").valid())
+					turretIds.insert(slot.getU32("ID"));
+	return turretIds.size() >= 2;
+}
+
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
 static void rauTurretSlotLines(std::string &block, uint32_t slotId, const std::vector<TokenObject> &weaponSetUpdates)
 {
-	if (currentGame() != Game::Uprising)
+	const bool ra3Multi = ra3BaseMultiTurretObjectOn(weaponSetUpdates);
+	if (currentGame() != Game::Uprising && !ra3Multi)
 		return;
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *arcOld = GGC_LOGIC_ENV("GGC_RAU_TURRET_ARC_FORCE_OLD");
-	if ((compatOld && compatOld[0] == '1') || (arcOld && arcOld[0] == '1'))
-		return;
+	if (!ra3Multi)
+	{
+		const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *arcOld = GGC_LOGIC_ENV("GGC_RAU_TURRET_ARC_FORCE_OLD");
+		if ((compatOld && compatOld[0] == '1') || (arcOld && arcOld[0] == '1'))
+			return;
+	}
 	TokenObject targetSlot;
 	for (const TokenObject &m : weaponSetUpdates)
 		for (const char *slotKind : {"WeaponSlotTurret", "WeaponSlotHierarchicalTurret"})
@@ -9397,7 +9509,7 @@ static void rauTurretSlotLines(std::string &block, uint32_t slotId, const std::v
 		return;
 	if (targetSlot.has("ForceRotateObjectToMaintainFiringArc") && !targetSlot.getBool("ForceRotateObjectToMaintainFiringArc", true))
 		block += "      RA3ForceRotateObjectToMaintainFiringArc = No\n";
-	if (rauMultiTurretSlotsOn())
+	if (rauMultiTurretSlotsOn() || ra3Multi)
 		return;
 	std::vector<uint32_t> myTemplates;
 	for (const TokenObject &w : targetSlot.list("Weapon"))
@@ -9467,10 +9579,10 @@ static void rauTurretSlotLines(std::string &block, uint32_t slotId, const std::v
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-static void ra3MainTurretNote(std::string &turret, std::string &notes, uint32_t id, const TokenObject &ts, Importer *imp = nullptr)
+static void ra3MainTurretNote(std::string &turret, std::string &notes, uint32_t id, const TokenObject &ts, Importer *imp = nullptr, bool emitDefaultDelay = false)
 {
 	notes += "M " + std::to_string(id) + "\n";
-	ra3ChooserArcLine(turret, ts, imp);
+	ra3ChooserArcLine(turret, ts, imp, emitDefaultDelay);
 }
 
 /// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: R51-29 = R51C-29-1..4, the original's every WeaponSlotTurret
@@ -9577,7 +9689,7 @@ static void ra3SlotTurretBlocks(std::string &turret, const std::string &notes, c
 		}
 		b += "      ControlledWeaponSlots =" + slotsOf[k].substr(0, slotsOf[k].size() - 1) + "\n";
 		b += "      RA3SlotTurret = " + ids[k] + "\n";
-		ra3ChooserArcLine(b, ts, imp);
+		ra3ChooserArcLine(b, ts, imp, ra3BaseMultiTurretObjectOn(weaponSetUpdates) || rauMultiTurretSlotsOn());
 		rauTurretSlotLines(b, (uint32_t)strtoul(ids[k].c_str(), nullptr, 10), weaponSetUpdates);
 		b += "    End\n";
 		turret += b;
@@ -11375,7 +11487,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    SingleFireWeapon = " + weapon(*w1) + "\n";
 			if (const Asset *w2 = ref(m, "ContinuousFireWeapon", "WeaponTemplate"))
 				behaviors += "    ContinuousFireWeapon = " + weapon(*w2) + "\n";
-			behaviors += "    ContinuousFireWeaponDelay = " + ra3TruncatedMs(m.getFloat("ContinuousFireWeaponDelay", 0.5f)) + "\n";
+			const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+			const std::string contDelay = (!(apocOld != nullptr && apocOld[0] == '1') && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+				? num(roundf(m.getFloat("ContinuousFireWeaponDelay", 0.5f) * 1000.0f))
+				: ra3TruncatedMs(m.getFloat("ContinuousFireWeaponDelay", 0.5f));
+			behaviors += "    ContinuousFireWeaponDelay = " + contDelay + "\n";
 			const TokenObject validation = m.object("ObjectStatusValidation");
 			const std::string required = validation.valid() ? flagNames(validation.getFlags("RequiredStatus", ObjectStatusWords), ObjectStatusNames) : "";
 			if (!required.empty())
@@ -14395,7 +14511,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			if (first && rs.turret && ts.valid() && turret.empty())
 			{
 				turret = "    Turret\n";
-				ra3MainTurretNote(turret, ra3TurretLater, rs.id, ts, this);	// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM / TURRET_ARC_PICK)
+				ra3MainTurretNote(turret, ra3TurretLater, rs.id, ts, this, ra3BaseMultiTurretObjectOn(weaponSetUpdates) || rauMultiTurretSlotsOn());	// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM / TURRET_ARC_PICK)
 				turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
 				// (S3-2, IDA round 11 11.9, round 13 13.6) Red Alert 3's turret when idle: Idle waits MinIdleScanTime to
 				// MaxIdleScanTime, Scan turns up to MaxIdleScanAngle either side of its natural angle, Hold 2 s, Recenter; idle
@@ -14470,7 +14586,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				if (rs.turret && ts.valid() && turret.empty())
 				{
 					turret = "    Turret\n";
-					ra3MainTurretNote(turret, ra3TurretLater, rs.id, ts, this);
+					ra3MainTurretNote(turret, ra3TurretLater, rs.id, ts, this, ra3BaseMultiTurretObjectOn(weaponSetUpdates) || rauMultiTurretSlotsOn());
 					turret += "      TurretTurnRate = " + num(ts.getFloat("TurretTurnRate", 180)) + "\n";
 					const bool turretDataOld = GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRETDATA_OLD")[0] == '1';
 					if (!turretDataOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
@@ -17849,6 +17965,9 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "RA3PassDisabilityToRiders") { sp->hasRA3PassDisabilityToRiders = true; sp->ra3PassDisabilityToRiders = parseYesNoBool(toks[2]); }
 		else if (k == "RA3IgnoreDisabledBitsForRiders") { sp->hasRA3IgnoreDisabledBits = true; replaceVec(toks, sp->ra3IgnoreDisabledBits); }
 		else if (k == "RA3ShowPips") { sp->hasRA3ShowPips = true; sp->ra3ShowPips = parseYesNoBool(toks[2]); }
+		else if (k == "RA3SlingBone") sp->ra3SlingBone = toks[2];
+		else if (k == "RA3SlingMax") sp->ra3SlingMax = atoi(toks[2].c_str());
+		else if (k == "RA3SlingFilter") sp->ra3SlingFilter = joinRestTokens(toks, 2);
 		// TransportContain keys
 		else if (k == "Slots") { sp->hasSlots = true; sp->slots = atoi(toks[2].c_str()); }
 		else if (k == "ScatterNearbyOnExit") { sp->hasScatterNearbyOnExit = true; sp->scatterNearbyOnExit = parseYesNoBool(toks[2]); }

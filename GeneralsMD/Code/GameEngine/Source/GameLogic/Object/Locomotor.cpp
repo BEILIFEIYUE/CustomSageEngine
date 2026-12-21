@@ -3189,6 +3189,12 @@ Bool Locomotor::ra3SeaStep(Object* obj, Coord3D& pos, Real target)
 	{
 		RA3WeaponStatuses::set(obj, "SUBMERGED", under);
 		RA3WeaponStatuses::set(obj, "SURFACED", !under);
+		const char *akulaDiveOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_EXIT_DIVE_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && !(akulaDiveOld != nullptr && akulaDiveOld[0] == '1'))
+		{
+			if (under && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) == FALSE)
+				obj->clearModelConditionState(MODELCONDITION_USER_4);
+		}
 	}
 	if (seaLog)
 		fprintf(stderr, "[ra3sea] frame %u id %u %s z %.4f -> %.4f step %.4f T %.4f S %.4f lock %u %s%s\n", now, (unsigned)obj->getID(),
@@ -3610,6 +3616,9 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 						const Bool under = fabs(pos.z - (seaZ + m_template->m_ra3WaterSurfaceOffset)) >= 0.1f;
 						RA3WeaponStatuses::set(obj, "SUBMERGED", under);
 						RA3WeaponStatuses::set(obj, "SURFACED", !under);
+						const char *akulaDiveOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_EXIT_DIVE_OLD");
+						if (TheGlobalData && TheGlobalData->m_ra3Only && !(akulaDiveOld != nullptr && akulaDiveOld[0] == '1') && under)
+							obj->clearModelConditionState(MODELCONDITION_USER_4);
 					}
 				} else if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ)) {
 					pos.z = waterZ + speedZOff;

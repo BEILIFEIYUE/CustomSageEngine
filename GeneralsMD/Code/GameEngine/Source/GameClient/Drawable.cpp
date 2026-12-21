@@ -1122,6 +1122,55 @@ void Drawable::colorFlash( const RGBColor* color, UnsignedInt decayFrames, Unsig
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+Bool Drawable::hasActiveRA3Tint() const
+{
+	if (testTintStatus(TINT_STATUS_DISABLED) || testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) ||
+	    testTintStatus(TINT_STATUS_FRENZY) || testTintStatus(TINT_STATUS_RA3_UNMANNED))
+		return TRUE;
+	return m_colorTintEnvelope != nullptr && m_colorTintEnvelope->isEffective();
+}
+
+//-------------------------------------------------------------------------------------------------
+void Drawable::playRA3CustomTint( const RGBColor *multColor, Real preSec, Real postSec, Real sustainSec, Real frequency, Real amplitude )
+{
+	if (!multColor || hasActiveRA3Tint())
+		return;
+	if (m_colorTintEnvelope == nullptr)
+		m_colorTintEnvelope = newInstance(TintEnvelope);
+	// Retail 0x006DCAE0 / 0x0052E280: shaders multiply by (1 + envelopeColor), so retail multiplicative (R,G,B) -> delta (R-1, G-1, B-1);
+	// TintEnvelope steps at 30 client Hz (stepMult = 2.0f at 15Hz logic, matching selection flash 0x0053A730).
+	RGBColor delta;
+	delta.red   = multColor->red   - 1.0f;
+	delta.green = multColor->green - 1.0f;
+	delta.blue  = multColor->blue  - 1.0f;
+	m_ra3CustomTintBaseDelta = delta;
+	m_ra3CustomTintFreq = frequency;
+	m_ra3CustomTintAmp = amplitude;
+	m_ra3CustomTintPhase = 0.0f;
+	m_ra3CustomTintActive = TRUE;
+	const UnsignedInt attackFrames  = (UnsignedInt)ceilf(std::max(0.0f, preSec) * 30.0f);
+	const UnsignedInt decayFrames   = std::max<UnsignedInt>(1u, (UnsignedInt)ceilf(std::max(0.0f, postSec) * 30.0f));
+	const UnsignedInt sustainFrames = (UnsignedInt)ceilf(std::max(0.0f, sustainSec) * 30.0f);
+	m_colorTintEnvelope->play(&delta, attackFrames, decayFrames, sustainFrames);
+}
+
+//-------------------------------------------------------------------------------------------------
+void Drawable::clearRA3CustomTint()
+{
+	if (!m_ra3CustomTintActive)
+		return;
+	m_ra3CustomTintActive = FALSE;
+	m_ra3CustomTintFreq = 0.0f;
+	m_ra3CustomTintAmp = 0.0f;
+	if (m_colorTintEnvelope != nullptr &&
+	    !testTintStatus(TINT_STATUS_DISABLED) && !testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) &&
+	    !testTintStatus(TINT_STATUS_FRENZY) && !testTintStatus(TINT_STATUS_RA3_UNMANNED))
+	{
+		m_colorTintEnvelope->release();
+	}
+}
+
 // ------------------------------------------------------------------------------------------------
 /** Tint a drawable a specified color */
 // ------------------------------------------------------------------------------------------------
@@ -1137,12 +1186,6 @@ void Drawable::colorTint( const RGBColor* color )
 		if (m_colorTintEnvelope == nullptr)
 			m_colorTintEnvelope = newInstance(TintEnvelope);
 
-		const char *ghostOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && !(ghostOld && ghostOld[0] == '1'))
-		{
-			const RGBColor zero = {0.0f, 0.0f, 0.0f};
-			m_colorTintEnvelope->play(&zero, 0, 0, 0);
-		}
 		// remove the tint applied to the object
 		m_colorTintEnvelope->rest();
 	}
@@ -1483,12 +1526,20 @@ void Drawable::updateDrawable(Real timeScale)
 		}
 		else
 		{
-			// NO TINTING SHOULD BE PRESENT
-			if (m_colorTintEnvelope == nullptr)
-				m_colorTintEnvelope = newInstance(TintEnvelope);
-			m_colorTintEnvelope->release(); // head on back to normal, now
+			// NO TINTING SHOULD BE PRESENT (unless a custom RA3 TintObjectsNugget envelope is active)
+			if (!m_ra3CustomTintActive)
+			{
+				if (m_colorTintEnvelope == nullptr)
+					m_colorTintEnvelope = newInstance(TintEnvelope);
+				m_colorTintEnvelope->release(); // head on back to normal, now
+			}
 		}
 
+	}
+	else if (testTintStatus(TINT_STATUS_DISABLED) || testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) ||
+	         testTintStatus(TINT_STATUS_FRENZY) || testTintStatus(TINT_STATUS_RA3_UNMANNED))
+	{
+		m_ra3CustomTintActive = FALSE;
 	}
 
 	m_prevTintStatus = m_tintStatus;//for next frame
@@ -1500,7 +1551,29 @@ void Drawable::updateDrawable(Real timeScale)
 	}
 
 	if (m_colorTintEnvelope)
-	  m_colorTintEnvelope->update(); // defector fx, disable fx, etc...
+	{
+		const Bool flash30Hz = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && m_ra3CustomTintActive;
+		m_colorTintEnvelope->update( flash30Hz ? 2.0f : 1.0f ); // defector fx, disable fx, RA3 TintObjectsNugget (30 client steps/s)...
+		if (m_ra3CustomTintActive)
+		{
+			if (!m_colorTintEnvelope->isEffective())
+			{
+				m_ra3CustomTintActive = FALSE;
+			}
+			else if (m_ra3CustomTintFreq > 0.0f && m_ra3CustomTintAmp != 0.0f)
+			{
+				// Retail 0x0052E280: sinusoidal modulation around custom tint color during sustain/fade
+				const Real dtSec = (1.0f / (Real)LOGICFRAMES_PER_SECOND);
+				m_ra3CustomTintPhase += dtSec * m_ra3CustomTintFreq * 6.2831853f;
+				const Real osc = 1.0f + sinf(m_ra3CustomTintPhase) * m_ra3CustomTintAmp;
+				RGBColor modPeak;
+				modPeak.red   = (m_ra3CustomTintBaseDelta.red   + 1.0f) * osc - 1.0f;
+				modPeak.green = (m_ra3CustomTintBaseDelta.green + 1.0f) * osc - 1.0f;
+				modPeak.blue  = (m_ra3CustomTintBaseDelta.blue  + 1.0f) * osc - 1.0f;
+				m_colorTintEnvelope->setModulatedColor(&modPeak);
+			}
+		}
+	}
 
 	if (m_selectionFlashEnvelope)
 	{
@@ -5310,8 +5383,21 @@ ModelConditionFlags Drawable::getDrawConditions() const
 		if (obj->isAirborneTarget())
 			now.set(MODELCONDITION_FLYING);
 		if (const AIUpdateInterface *ai = obj->getAI())
+		{
 			if (ai->getCurLocomotorSetType() == LOCOMOTORSET_NORMAL_UPGRADED)
 				now.set(MODELCONDITION_LOCOMOTOR_NORMAL_UPGRADED);
+		}
+	}
+	if (obj && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	{
+		if (const AIUpdateInterface *ai = obj->getAI())
+		{
+			// OpenCNC (Soviet Playtest-20 S15: retail bit 394 LOCOMOTOR_TAXIING, 0x00BE0F20)
+			// Suppresses MiG (SovietFighterAircraft) airborne hover/sway idle animation while parked/taxiing on airfield!
+			const char *migParkedOld = GGC_LOGIC_ENV("GGC_RA3_MIG_PARKED_ANIM_OLD");
+			if (!(migParkedOld != nullptr && migParkedOld[0] == '1') && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
+				now.set(MODELCONDITION_LOCOMOTOR_TAXIING);
+		}
 	}
 	if (const AIUpdateInterface *ai = obj ? obj->getAI() : nullptr)
 		if (const Object *victim = ai->getCurrentVictim())
@@ -6792,25 +6878,6 @@ void TintEnvelope::play(const RGBColor *peak, UnsignedInt attackFrames, Unsigned
 {
 	setPeakColor( peak );
 
-	const char *ghostOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD");
-	if (attackFrames == 0 && TheGlobalData && TheGlobalData->m_ra3Only && !(ghostOld && ghostOld[0] == '1'))
-	{
-		m_currentColor = m_peakColor;
-		setDecayFrames( decayFrames );
-		m_sustainCounter = sustainAtPeak;
-		if (m_peakColor.Length() <= FADE_RATE_EPSILON && sustainAtPeak == 0)
-		{
-			m_envState = ENVELOPE_STATE_REST;
-			m_affect = FALSE;
-		}
-		else
-		{
-			m_envState = sustainAtPeak ? ENVELOPE_STATE_SUSTAIN : ENVELOPE_STATE_DECAY;
-			m_affect = TRUE;
-		}
-		return;
-	}
-
 	setAttackFrames( attackFrames );
 	setDecayFrames( decayFrames );
 
@@ -6883,9 +6950,6 @@ void TintEnvelope::update( Real stepMult )
 
 			if (attackRate.Length() > delta.Length() || delta.Length() <= FADE_RATE_EPSILON)
 			{
-				const char *ghostOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD");
-				if (TheGlobalData && TheGlobalData->m_ra3Only && !(ghostOld && ghostOld[0] == '1'))
-					m_currentColor = m_peakColor;
 				// We are at the peak
 				if ( m_sustainCounter )
 				{

@@ -191,6 +191,8 @@ float waterTimeRate();
 /// a model by W3DContainer instance id or name; loaded once, nullptr when it cannot be drawn
 const Model *model(uint32_t containerId);
 const Model *model(const char *name);
+/// true when any mesh part of the model renders with DistortingObject.fx or LaserDistortion.fx (screen-space offset normal map)
+bool modelIsDistorter(const Model &m);
 /// animations: by W3DAnimation instance id; all animations of a hierarchy
 const Sage::W3DAnimationData *animation(uint32_t animationId);
 const Sage::W3DAnimationData *animation(const Model &model, const char *name);

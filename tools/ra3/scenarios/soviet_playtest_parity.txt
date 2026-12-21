@@ -167,9 +167,12 @@ faction: Soviet Allies
 112: measure tb_tr
 113: tb_tr move near tb_tr 0 300
 
-# S12: Once apoc_vic dies in the grinder, WEAPONSTATE_ONE clears cleanly!
+# S12 (updated per Soviet Playtest-2 S3 retail ToggleState XML): while Harpoon toggle remains active, WEAPONSTATE_ONE stays set,
+# and clears cleanly once Harpoon toggle is switched off!
 120: expect apoc_vic dead
-125: expect apoc nocondition WEAPONSTATE_ONE
+122: expect apoc condition WEAPONSTATE_ONE
+123: apoc ability RA3_SpecialPower_Harpoon
+126: expect apoc nocondition WEAPONSTATE_ONE
 
 # S9B: Force-attacking Akula stayed in force-attack after SuperTorpedos and fired regular torpedoes too (1200 -> 760)!
 130: measure ak_fa report

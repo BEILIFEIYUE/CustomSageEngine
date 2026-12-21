@@ -1877,7 +1877,7 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 
 void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
               unsigned teamRGB, const DrawOptions *options, const RA3FX::Effect *effect = nullptr, unsigned passIndex = 0,
-              float scale = 1.0f, const std::vector<Sage::ShaderConstant> *constants = nullptr, int ghostPass = 0)
+              float scale = 1.0f, const std::vector<Sage::ShaderConstant> *constants = nullptr)
 {
 	const std::vector<TextureSwap> *swaps = options ? options->textures : nullptr;
 	const RA3FX::Effect &e = effect ? *effect : *part.effect;
@@ -1895,9 +1895,7 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	               !skinned ? 0.0f : twoBones ? 2.0f : 1.0f);
 	const bool cloudOn = applyEnvironment(regs, e, view, false);
 	// (R10.19) the point lights that reach the model
-	static const bool ghostShaderOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD") && getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD")[0] == '1';
-	const bool seeThroughGhost = !ghostShaderOld && effect != nullptr && options && options->opacity < 0.999f;
-	if (!g_pointLights.empty() && !seeThroughGhost)
+	if (!g_pointLights.empty())
 		applyPointLights(regs, e, g_lightFocus, g_lightFocusRadius);
 
 	if (part.logged && part.loggedTeams.insert(teamRGB).second)
@@ -2060,33 +2058,11 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 					if (sw.original == tex->instanceId && sw.replacement)
 						tex = sw.replacement;
 			for (unsigned s = 0; s < e.samplerCount; ++s)
-				if (e.samplers[s].texture &&
-				    (_stricmp(e.samplers[s].texture, k.name.c_str()) == 0 ||
-				     (!ghostShaderOld && effect && _stricmp(k.name.c_str(), "Texture_0") == 0 && _stricmp(e.samplers[s].texture, "DiffuseTexture") == 0)))
+				if (e.samplers[s].texture && _stricmp(e.samplers[s].texture, k.name.c_str()) == 0)
 					d.samplers[e.samplers[s].binding - 1].texture = texture(tex);
 			continue;
 		}
 		setConstant(regs, e, k);
-	}
-	// Preserve original part's AlphaTestEnable (e.g. BuildingsSoviet.fx hardcodes AlphaTestEnable="true" in pass states
-	// without a mesh constant) when overridden by ShaderOverride_BuildPlacementCursor (ObjectsGeneric.fx)
-	if (!ghostShaderOld && effect && part.effect && part.technique && part.technique->passCount)
-	{
-		Registers origRegs;
-		origRegs.reset(*part.effect);
-		for (const Sage::ShaderConstant &k : constants ? *constants : part.mesh.constants)
-			if (k.kind != Sage::ShaderConstant::TEXTURE)
-				setConstant(origRegs, *part.effect, k);
-		const bool origAlphaTest = evalState(part.technique->passes[0], "AlphaTestEnable", origRegs, (int)origRegs.value("AlphaTestEnable")) != 0;
-		if (origAlphaTest)
-		{
-			regs.setScalar(findParam(e, "AlphaTestEnable", nullptr, nullptr), 1.0f);
-			bool foundNamed = false;
-			for (auto &nm : regs.named)
-				if (nm.first == "AlphaTestEnable") { nm.second = 1.0f; foundNamed = true; break; }
-			if (!foundNamed)
-				regs.named.emplace_back("AlphaTestEnable", 1.0f);
-		}
 	}
 	for (unsigned s = 0; s < e.samplerCount; ++s)
 	{
@@ -2135,29 +2111,6 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		d.state.srcBlend = 14;    // D3DBLEND_BLENDFACTOR
 		d.state.destBlend = 15;   // D3DBLEND_INVBLENDFACTOR
 		d.state.textureFactor = (a > 255 ? 255u : a) << 24 | 0xFFFFFFu;
-	}
-	if (ghostPass == 1)
-	{
-		// Depth-only pre-pass for see-through ShaderOverride ghosts (eliminates internal wall & coplanar Z-fighting)
-		d.state.colorWriteMask = 0;
-		d.state.alphaBlendEnable = 0;
-		d.state.zEnable = 1;
-		d.state.zWriteEnable = 1;
-		d.state.zFunc = 2;        // D3DCMP_LESS
-	}
-	else if (ghostPass == 2)
-	{
-		// Front-surface single-blend pass at pre-pass depth, guarded by stencil bit 0x01 (leaving VK8_OUTLINE_MASK 0xC0 intact)
-		d.state.zEnable = 1;
-		d.state.zWriteEnable = 0;
-		d.state.zFunc = 3;        // D3DCMP_EQUAL
-		d.state.stencilEnable = 1;
-		d.state.stencilFunc = 6;  // D3DCMP_NOTEQUAL
-		d.state.stencilFail = d.state.stencilZFail = 1;   // D3DSTENCILOP_KEEP
-		d.state.stencilPass = 3;  // D3DSTENCILOP_REPLACE
-		d.state.stencilRef = 1;
-		d.state.stencilMask = 1;
-		d.state.stencilWriteMask = 1;
 	}
 
 	// (R10.4) the outlines' marks: over the part's own pixels (as it was drawn: the same shaders, the same depth), the
@@ -2985,6 +2938,19 @@ bool ready()
 	return g_api->IsReady() != 0;
 }
 
+bool modelIsDistorter(const Model &m)
+{
+	if (!m.impl)
+		return false;
+	for (const Part &p : m.impl->parts)
+	{
+		if (p.effect && p.effect->name &&
+		    (_stricmp(p.effect->name, "DistortingObject") == 0 || _stricmp(p.effect->name, "LaserDistortion") == 0))
+			return true;
+	}
+	return false;
+}
+
 const Model *model(uint32_t containerId)
 {
 	const int slot = SageAssetManager::activeIsRau() ? 1 : 0;
@@ -3595,17 +3561,17 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 		return scales && i < scales->size() && (*scales)[i] >= 0.0f ? (*scales)[i] : 1.0f;
 	};
 	// (R10.15) a part as the override draws it (or as it is)
-	auto drawShown = [&](const Part &p, int ghostPass = 0)
+	auto drawShown = [&](const Part &p)
 	{
 		if (mat)
 		{
 			for (unsigned k = 0; k < mat->technique->passCount; ++k)
-				drawPart(p, *mat->technique, pivots, view, teamRGB, options, mat->effect, k, scaleOf(p), &mat->constants, ghostPass);
+				drawPart(p, *mat->technique, pivots, view, teamRGB, options, mat->effect, k, scaleOf(p), &mat->constants);
 			return;
 		}
 		if (!over)
 		{
-			drawPart(p, *p.technique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p), nullptr, ghostPass);
+			drawPart(p, *p.technique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p));
 			return;
 		}
 		const RA3FX::Effect *e = nullptr;
@@ -3613,7 +3579,7 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 		// (its every pass: the frozen look is the object, then the ice added over it)
 		if (overridden(*over, p, e, t))
 			for (unsigned k = 0; k < t->passCount; ++k)
-				drawPart(p, *t, pivots, view, teamRGB, options, e, k, scaleOf(p), nullptr, ghostPass);
+				drawPart(p, *t, pivots, view, teamRGB, options, e, k, scaleOf(p));
 	};
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
@@ -3659,27 +3625,6 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 			if (!isHidden && !p.flash && p.shadowTechnique)
 				drawPart(p, *p.shadowTechnique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p));
 		}
-		return;
-	}
-	static const bool ghostShaderOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD") && getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD")[0] == '1';
-	const bool ghostTwoPass = !ghostShaderOld && seeThrough && over != nullptr && (pass & BLENDED_PARTS) != 0;
-	if (ghostTwoPass)
-	{
-		const size_t nParts = m.impl->parts.size();
-		for (int gPass = 1; gPass <= 2; ++gPass)
-			for (int blended = 0; blended < 2; ++blended)
-			{
-				const bool useOrder = blended != 0 && m.impl->partDrawOrder.size() == nParts;
-				for (size_t idx = 0; idx < nParts; ++idx)
-				{
-					const size_t i = useOrder ? m.impl->partDrawOrder[idx] : idx;
-					const Part &p = m.impl->parts[i];
-					const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
-					const bool inBlendedPass = (p.blended || p.mesh.sortLevel > 0) || p.flash;
-					if (!isHidden && inBlendedPass == (blended != 0) && (!p.flash || showFlashes))
-						drawShown(p, gPass);
-				}
-			}
 		return;
 	}
 	for (int blended = 0; blended < 2; ++blended)   // opaque parts first, then blended & StaticSort (SortLevel 0..32)

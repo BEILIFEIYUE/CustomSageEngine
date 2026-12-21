@@ -287,6 +287,7 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"BUILD_VARIATION_TWO",	// OpenCNC (rules 4, RA3 1.12 parity: bit 412)
 	"IMPENDING_DOOM",		// OpenCNC (rules 4, RA3 1.12 parity: bit 390)
 	"LANDING",				// OpenCNC (rules 4, RA3 1.12 parity: Twinblade transport landing)
+	"LOCOMOTOR_TAXIING",	// OpenCNC (rules 4, RA3 1.12 parity S15: bit 394 LOCOMOTOR_TAXIING)
 
 	nullptr
 };

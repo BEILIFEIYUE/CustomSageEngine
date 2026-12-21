@@ -1621,6 +1621,22 @@ public:
 			ra3Rec->amount = amount;
 			return;
 		}
+		// OpenCNC (Soviet Playtest-20 S3: retail 0x0079C1F0 CrushDamageNugget::canAffect):
+		// SovietHarpoonCrushWeapon (DelayTimeSeconds="1s", Damage=999999 CRUSH) cancels its delayed crush if the
+		// Apocalypse Tank released, died, got EMP'd, or switched targets before the 1.0s grinder delay completes!
+		if (m_damageType == DAMAGE_CRUSH && hit.weapon != nullptr &&
+		    strstr(hit.weapon->getName().str(), "HarpoonCrush") != nullptr)
+		{
+			const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(apocOld != nullptr && apocOld[0] == '1'))
+			{
+				const Object *crushOwner = TheGameLogic->findObjectByID(creditID);
+				const RA3GrapplingHookUpdate *gh = crushOwner ? RA3GrapplingHookUpdate::of(crushOwner) : nullptr;
+				if (!gh || gh->getHooked() != victim->getID())
+					return;
+			}
+		}
 		DamageInfo damageInfo;
 		damageInfo.in.m_damageType = m_damageType;
 		damageInfo.in.m_deathType = m_deathType;
@@ -4146,6 +4162,94 @@ public:
 	}
 };
 
+// --- TintObjects: Red Alert 3's TintObjectsNugget (0x00469300 -> 0x00714890 -> 0x006DCAE0 -> 0x0052E280) ----------
+class TintObjectsEffect : public WeaponEffect
+{
+public:
+	WeaponObjectFilter m_filter;
+	Real m_radius = 0.0f;
+	Real m_preColorSec = 2.0f;
+	Real m_postColorSec = 2.0f;
+	Real m_sustainedColorSec = 1.0f;
+	Real m_frequency = 1.0f;
+	Real m_amplitude = 1.0f;
+	RGBColor m_tintColor = {0.5f, 0.0f, 0.5f};
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static void parseTintColorFloats(INI *ini, void *, void *store, const void *)
+	{
+		RGBColor *c = static_cast<RGBColor *>(store);
+		for (Int i = 0; i < 3; ++i)
+		{
+			const char *tok = ini->getNextTokenOrNull();
+			if (!tok)
+				break;
+			if ((tok[0] == 'R' || tok[0] == 'r') && tok[1] == ':')
+				c->red = (Real)atof(tok + 2);
+			else if ((tok[0] == 'G' || tok[0] == 'g') && tok[1] == ':')
+				c->green = (Real)atof(tok + 2);
+			else if ((tok[0] == 'B' || tok[0] == 'b') && tok[1] == ':')
+				c->blue = (Real)atof(tok + 2);
+		}
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Filter", parseFilter, nullptr, offsetof( TintObjectsEffect, m_filter ) },
+			{ "Radius", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_radius ) },
+			{ "PreColorTime", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_preColorSec ) },
+			{ "PostColorTime", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_postColorSec ) },
+			{ "SustainedColorTime", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_sustainedColorSec ) },
+			{ "Frequency", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_frequency ) },
+			{ "Amplitude", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_amplitude ) },
+			{ "TintColor", parseTintColorFloats, nullptr, offsetof( TintObjectsEffect, m_tintColor ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "TintObjects"; }
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
+		if (!TheGlobalData || !TheGlobalData->m_ra3Only || (tintOld != nullptr && tintOld[0] == '1'))
+			return;
+		if (ra3ForbiddenFor(hit))
+			return;
+		auto tintOne = [&](Object *v, Object *src)
+		{
+			if (!v || v->isEffectivelyDead())
+				return;
+			if (m_filter.isSet() && !m_filter.matches(v, src))
+				return;
+			if (Drawable *dr = v->getDrawable())
+				dr->playRA3CustomTint(&m_tintColor, m_preColorSec, m_postColorSec, m_sustainedColorSec, m_frequency, m_amplitude);
+			if (const ContainModuleInterface *contain = v->getContain())
+			{
+				if (const ContainedItemsList *items = contain->getContainedItemsList())
+				{
+					for (Object *rider : *items)
+					{
+						if (!rider || rider->isEffectivelyDead())
+							continue;
+						if (m_filter.isSet() && !m_filter.matches(rider, src))
+							continue;
+						if (Drawable *rdr = rider->getDrawable())
+							rdr->playRA3CustomTint(&m_tintColor, m_preColorSec, m_postColorSec, m_sustainedColorSec, m_frequency, m_amplitude);
+					}
+				}
+			}
+		};
+		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *src, ObjectID, const Coord3D *)
+		{
+			tintOne(victim, src);
+		});
+	}
+};
+
 /// (XSD fixes package 1, M-14) "RA3ForbiddenUpgrade = <upgrade> ..." in any effect's block: WeaponEffect::ra3AddForbidden
 template <class T>
 void parseRA3Forbidden(INI *ini, void *instance, void *, const void *)
@@ -4277,6 +4381,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<SecondaryDamageEffect>(ini);
 	if (stricmp(type, "DamageContained") == 0)
 		return parseInto<DamageContainedEffect>(ini);
+	if (stricmp(type, "TintObjects") == 0)
+		return parseInto<TintObjectsEffect>(ini);
 	if (stricmp(type, "LiftObject") == 0)
 		return parseInto<LiftObjectEffect>(ini);
 	if (stricmp(type, "GrapplingHook") == 0)
@@ -4840,6 +4946,23 @@ WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectS
 		ActivateSweepEffect *e = new ActivateSweepEffect;
 		e->m_circle = spec.circle ? TRUE : FALSE;
 		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_TINTOBJECTS:
+	{
+		TintObjectsEffect *e = new TintObjectsEffect;
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_preColorSec = SageBinaryBinder::iniQuantizeNum(spec.preColorSec);
+		e->m_postColorSec = SageBinaryBinder::iniQuantizeNum(spec.postColorSec);
+		e->m_sustainedColorSec = SageBinaryBinder::iniQuantizeNum(spec.sustainedColorSec);
+		e->m_frequency = SageBinaryBinder::iniQuantizeNum(spec.frequency);
+		e->m_amplitude = SageBinaryBinder::iniQuantizeNum(spec.amplitude);
+		e->m_tintColor.red = SageBinaryBinder::iniQuantizeNum(spec.tintR);
+		e->m_tintColor.green = SageBinaryBinder::iniQuantizeNum(spec.tintG);
+		e->m_tintColor.blue = SageBinaryBinder::iniQuantizeNum(spec.tintB);
 		if (!spec.filter.empty())
 			e->m_filter.parseString(spec.filter.c_str());
 		created = e;

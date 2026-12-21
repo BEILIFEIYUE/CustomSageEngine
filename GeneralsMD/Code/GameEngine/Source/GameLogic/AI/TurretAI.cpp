@@ -1074,7 +1074,7 @@ UnsignedInt TurretAI::ra3TargetStep(UnsignedInt now)
 	const Bool abilityActiveNew = ra3AbilityActiveOn();
 	const Bool carrierMainIndependent = !isRA3SlotTurret() && abilityActiveNew && m_data->m_ra3ActiveInAbility &&
 		ownerAi != nullptr && !ownerAi->ra3HullCanPickDynamicTargets();
-	const Bool rauMainIndependent = !isRA3SlotTurret() && ownerAi != nullptr && !ownerAi->ra3HullCanPickDynamicTargets() &&
+	const Bool rauMainIndependent = !isRA3SlotTurret() && ownerAi != nullptr &&
 		AIUpdateInterface::rauMultiTurretOn( owner );
 	if ((isRA3SlotTurret() || rauMainIndependent || carrierMainIndependent) ? ( goal != nullptr && !own ) : !m_ra3Dropped)
 		return wake;
@@ -1367,6 +1367,8 @@ Bool TurretAI::isWeaponSlotOnTurret(WeaponSlotType wslot) const
 	// aims is not another turret's by RA3TurretWeapons (E245, by name: the Sickle's and the Shogun's later slots hold the first slot's weapon).
 	// With it =1 no slot turret is made: as before
 	if (isRA3SlotTurret())
+		return FALSE;
+	if (AIUpdateInterface::rauMultiTurretOn(m_owner) && ra3SlotTurretAims(m_owner, wslot))
 		return FALSE;
 	if ((m_data->m_turretWeaponSlots & (1 << wslot)) == 0 && ra3SlotTurretAims(m_owner, wslot))
 		return FALSE;

@@ -429,7 +429,8 @@ struct BinaryWeaponEffectSpec
 		EFF_DAMAGECONTAINED,
 		EFF_LIFTOBJECT,
 		EFF_GRAPPLINGHOOK,
-		EFF_ACTIVATESWEEP
+		EFF_ACTIVATESWEEP,
+		EFF_TINTOBJECTS
 	};
 	Type type = EFF_DAMAGE;
 	std::vector<std::string> ra3ForbiddenUpgrades;
@@ -488,6 +489,14 @@ struct BinaryWeaponEffectSpec
 	bool circle = false;
 	float zMult = 1.0f;
 	bool skipStunned = false;
+	float preColorSec = 0.0f;
+	float postColorSec = 0.0f;
+	float sustainedColorSec = 0.0f;
+	float frequency = 0.0f;
+	float amplitude = 0.0f;
+	float tintR = 1.0f;
+	float tintG = 1.0f;
+	float tintB = 1.0f;
 	bool atTarget = false;
 	bool attackVictim = false;
 	bool returnToSource = false;
@@ -1660,6 +1669,9 @@ struct BinaryContainFamilySpec
 	std::vector<std::string> ra3IgnoreDisabledBits;
 	bool hasRA3ShowPips = false;
 	bool ra3ShowPips = true;
+	std::string ra3SlingBone;
+	int ra3SlingMax = 0;
+	std::string ra3SlingFilter;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
 

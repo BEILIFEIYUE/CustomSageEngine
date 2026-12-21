@@ -5814,6 +5814,40 @@ void InGameUI::addFloatingText(const UnicodeString& text,const Coord3D *pos, Col
 }
 
 //-------------------------------------------------------------------------------------------------
+void InGameUI::addRA3CashFloatingText(const Object *whereObj, Int amount, const Player *cashOwner)
+{
+	if (whereObj == nullptr || cashOwner == nullptr || amount <= 0 || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return;
+	const char *cashOld = GGC_LOGIC_ENV("GGC_RA3_CASH_FLOATING_TEXT_OLD");
+	if (cashOld != nullptr && cashOld[0] == '1')
+		return;
+	// 0-CRC visibility guard (0x0086A630): show when local player is the earner, or when the object is visible to the observed/local player
+	const Player *localP = rts::getObservedOrLocalPlayer();
+	if (localP != nullptr && localP != cashOwner)
+	{
+		const Int pIdx = localP->getPlayerIndex();
+		if (whereObj->getShroudedStatus(pIdx) > OBJECTSHROUD_PARTIAL_CLEAR)
+			return;
+		if (whereObj->testStatus(OBJECT_STATUS_STEALTHED) && !whereObj->testStatus(OBJECT_STATUS_DETECTED) &&
+		    localP->getRelationship(whereObj->getTeam()) != ALLIES)
+			return;
+	}
+	UnicodeString text;
+	UnicodeString fmt = TheGameText ? TheGameText->fetch("GUI:AddCash") : UnicodeString::TheEmptyString;
+	if (!fmt.isEmpty() && wcschr(fmt.str(), L'%') != nullptr)
+		text.format(fmt.str(), amount);
+	else
+		text.format(L"+$%d", amount);
+	Coord3D pos = *whereObj->getPosition();
+	whereObj->getGeometryInfo().getCenterPosition(*whereObj->getPosition(), pos);
+	pos.z = whereObj->getPosition()->z + whereObj->getGeometryInfo().getMaxHeightAbovePosition() + 10.0f;
+	const Color rawCol = cashOwner->getPlayerColor();
+	UnsignedByte r = 255, g = 220, b = 64, a = 230;
+	GameGetColorComponents(rawCol, &r, &g, &b, &a);
+	addFloatingText(text, &pos, GameMakeColor(r, g, b, 230));
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 #if defined(RTS_DEBUG)
 inline Bool isClose(Real a, Real b) { return fabs(a-b) <= 1.0f; }
@@ -5936,7 +5970,14 @@ void InGameUI::drawFloatingText()
 			ftd->m_dString &&
 			ThePartitionManager->getShroudStatusForPlayer(playerIndex, pCX, pCY) == CELLSHROUD_CLEAR )
 		{
-			pos.y -= ftd->m_frameCount * m_floatingTextMoveUpSpeed;
+			Real risePerFrame = m_floatingTextMoveUpSpeed;
+			if (RA3TacticalUIData::tacticalUIDataOn())
+			{
+				const RA3TacticalUIData::FloatingTextDataSpec &ft = RA3TacticalUIData::floatingText();
+				if (ft.valid && ft.moveUpSpeed > 0.0f)
+					risePerFrame = std::max(1.0f, ft.moveUpSpeed / (Real)LOGICFRAMES_PER_SECOND);
+			}
+			pos.y -= REAL_TO_INT(ftd->m_frameCount * risePerFrame);
 			Color dropColor;
 			UnsignedByte r, g, b, a;
 			Int width;

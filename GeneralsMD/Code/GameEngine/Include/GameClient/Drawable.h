@@ -185,6 +185,12 @@ public:
 	void rest()    { m_envState = ENVELOPE_STATE_REST; } // goes away now!
 	Bool isEffective() const { return m_affect; }
 	const Vector3* getColor() const { return &m_currentColor; }
+	void setModulatedColor( const RGBColor *c )
+	{
+		m_peakColor.Set( c->red, c->green, c->blue );
+		if ( m_envState == ENVELOPE_STATE_SUSTAIN )
+			m_currentColor.Set( c->red, c->green, c->blue );
+	}
 
 protected:
 
@@ -579,6 +585,12 @@ public:
 	/// 539060; RA3ChronoUpdate sets it, its return clears it); nullptr: none. Not saved: only the look
 	void setRA3RiftShader( const Sage::Asset *shader ) { m_ra3RiftShader = shader; }
 	const Sage::Asset *getRA3RiftShader() const { return m_ra3RiftShader; }
+	void setRA3StoreReplacementTemplate( const AsciiString &name ) { m_ra3StoreReplacementTemplate = name; }
+	const AsciiString &getRA3StoreReplacementTemplate() const { return m_ra3StoreReplacementTemplate; }
+	/// OpenCNC (Soviet Playtest-20 S13/S14: 0x006DCAE0 / 0x0052E280 TintObjectsNugget custom tint envelope, 0-CRC client visual)
+	void playRA3CustomTint( const RGBColor *multColor, Real preSec, Real postSec, Real sustainSec, Real frequency = 0.0f, Real amplitude = 0.0f );
+	void clearRA3CustomTint();
+	Bool hasActiveRA3Tint() const;
 	UnsignedInt getRA3NextVoiceSelectUnderFireFrame() const { return m_ra3NextVoiceSelectUnderFireFrame; }
 	void setRA3NextVoiceSelectUnderFireFrame( UnsignedInt f ) { m_ra3NextVoiceSelectUnderFireFrame = f; }
 	void setEffectiveOpacity( Real pulseFactor, Real explicitOpacity = -1.0f );
@@ -757,6 +769,12 @@ private:
 	UnsignedInt m_ra3TimedModelConditionUntil;	///< until this logic frame; 0: not
 	Int m_ra3CreateFXState;				///< OpenCNC (E243 12-13, V1 CREATE_FX) ra3CreateFXState
 	const Sage::Asset *m_ra3RiftShader;	///< OpenCNC (E260 12-14, RIFT_SHADER) getRA3RiftShader
+	AsciiString m_ra3StoreReplacementTemplate;	///< OpenCNC (Soviet Playtest-20 S17: 0x0077C770 ReplaceDrawModuleBehavior)
+	Bool m_ra3CustomTintActive = FALSE;
+	Real m_ra3CustomTintFreq = 0.0f;
+	Real m_ra3CustomTintAmp = 0.0f;
+	Real m_ra3CustomTintPhase = 0.0f;
+	RGBColor m_ra3CustomTintBaseDelta = {0.0f, 0.0f, 0.0f};
 	UnsignedInt m_ra3NextVoiceSelectUnderFireFrame;	///< VoiceSelectUnderFireTimeout cooldown (0-CRC client only)
 
 	Real m_decalOpacityFadeTarget;
