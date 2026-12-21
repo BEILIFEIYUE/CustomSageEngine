@@ -102,7 +102,7 @@ local function setUp()
     if not x then
       return
     end
-    if aim.what() then
+    if aim.what() and game.ruleSwitch and not game.ruleSwitch("GGC_RA3_RADAR_AIM_PAN_OLD") then
       aim.at(x, y)
       return
     end

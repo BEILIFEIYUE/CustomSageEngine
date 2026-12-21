@@ -102,6 +102,8 @@
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"    // OpenCNC (E121 11-30, BTN-1) placedBuilding, unpackCode
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
+#include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"         // (E121) INSIDE_GARRISON
 #include "GameClient/FXList.h"                          // (E121, BTN-2) TheRA3FXListPlayer: the target marker's FXList
 #include "GameNetwork/GameInfo.h"
@@ -149,8 +151,13 @@ int s_valid = -1, s_invalid = -1, s_target = TARGET_POSITION;
 unsigned s_relations = 0;
 const WeaponObjectFilter *s_filter = nullptr;
 const SpecialPowerTemplate *s_powerTmpl = nullptr;
+const SpecialPowerModuleData *s_moduleData = nullptr;
 ObjectID s_sourceID = INVALID_ID;
+ObjectID s_hoveredID = INVALID_ID;
+Coord3D s_aimWorldPos = {0.0f, 0.0f, 0.0f};
+bool s_hasAimWorldPos = false;
 }
+namespace { const Object *resolveAimSource(); }
 void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter,
                 const SpecialPowerTemplate *powerTmpl, ObjectID sourceID)
 {
@@ -161,6 +168,18 @@ void setPointer(int valid, int invalid, int target, unsigned relations, const We
 	s_filter = filter;
 	s_powerTmpl = powerTmpl;
 	s_sourceID = sourceID;
+	s_moduleData = nullptr;
+	if (valid < 0)
+	{
+		s_hoveredID = INVALID_ID;
+		s_hasAimWorldPos = false;
+	}
+	else if (s_powerTmpl)
+	{
+		if (const Object *src = resolveAimSource())
+			if (SpecialPowerModuleInterface *spm = const_cast<Object *>(src)->getSpecialPowerModule(s_powerTmpl))
+				s_moduleData = spm->ra3GetModuleData();
+	}
 }
 bool aiming()
 {
@@ -205,6 +224,16 @@ int pointer(const Object *hovered, const Coord3D *worldPos)
 {
 	if (s_valid < 0)
 		return -1;
+	s_hoveredID = hovered ? hovered->getID() : INVALID_ID;
+	if (worldPos)
+	{
+		s_aimWorldPos = *worldPos;
+		s_hasAimWorldPos = true;
+	}
+	else
+	{
+		s_hasAimWorldPos = false;
+	}
 	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35; the user's report of the original, E3: "while the circle is shown
 	// the original's mouse cursor is not drawn") while the power's radius cursor is drawn under the mouse (game.aimCursor gave it
 	// parts and a radius): no cursor (Mouse::NONE, InGameUI::setMouseCursor takes it; over the interface its own). STAND-IN: over
@@ -275,6 +304,90 @@ int pointer(const Object *hovered, const Coord3D *worldPos)
 			return s_invalid >= 0 ? s_invalid : s_valid;
 	}
 	return s_valid;
+}
+
+unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Coord3D *worldPos)
+{
+	const char *hlOld = GGC_LOGIC_ENV("GGC_RA3_CANAFFECT_HIGHLIGHT_OLD");
+	if (!obj || obj->isEffectivelyDead() || !aiming() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
+	    !Pathfinder::ra3Rules4Game() || (hlOld != nullptr && hlOld[0] == '1'))
+		return 0;
+	if (obj->isKindOf(KINDOF_INERT) || obj->isKindOf(KINDOF_IGNORED_IN_GUI) || obj->isKindOf(KINDOF_PROJECTILE))
+		return 0;
+	const ThingTemplate *tt = obj->getTemplate();
+	if (tt && tt->hasRA3KindOf())
+	{
+		static Int s_sbBit = -2, s_optPropBit = -2, s_passBit = -2;
+		if (s_sbBit == -2)
+		{
+			s_sbBit = ThingTemplate::ra3KindOfBit("SPELL_BOOK");
+			s_optPropBit = ThingTemplate::ra3KindOfBit("OPTIMIZED_PROP");
+			s_passBit = ThingTemplate::ra3KindOfBit("PASS_THROUGH");
+		}
+		if ((s_sbBit >= 0 && tt->hasRA3KindOfBit(s_sbBit)) ||
+		    (s_optPropBit >= 0 && tt->hasRA3KindOfBit(s_optPropBit)) ||
+		    (s_passBit >= 0 && tt->hasRA3KindOfBit(s_passBit)))
+			return 0;
+	}
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	const Relationship rel = (me && obj->getTeam())
+		? (me->getDefaultTeam() ? me->getDefaultTeam()->getRelationship(obj->getTeam()) : me->getRelationship(obj->getTeam()))
+		: NEUTRAL;
+	if (me)
+	{
+		if (obj->getShroudedStatus(me->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR)
+			return 0;
+		if (rel == ENEMIES && obj->testStatus(OBJECT_STATUS_STEALTHED) &&
+		    !obj->testStatus(OBJECT_STATUS_DETECTED) && !obj->testStatus(OBJECT_STATUS_DISGUISED))
+			return 0;
+	}
+	const Object *source = resolveAimSource();
+	const SpecialPowerModuleData *md = s_moduleData;
+	if (!md && source && s_powerTmpl)
+		if (SpecialPowerModuleInterface *spm = const_cast<Object *>(source)->getSpecialPowerModule(s_powerTmpl))
+			md = spm->ra3GetModuleData();
+	if (s_radius > 0.0f)
+	{
+		if (!worldPos)
+			return 0;
+		const Coord3D *op = obj->getPosition();
+		const Real dx = op->x - worldPos->x, dy = op->y - worldPos->y;
+		Real dist = sqrtf(dx * dx + dy * dy);
+		if (md && md->m_ra3ObjectFilterDistType == 1)
+			dist = std::max(0.0f, dist - obj->getGeometryInfo().getMajorRadius());
+		if (dist > s_radius)
+			return 0;
+	}
+	else
+	{
+		if (!hovered || obj != hovered)
+			return 0;
+	}
+	if (md && md->m_ra3HasCanAffectFilter && !md->m_ra3CanAffectFilter.matches(obj, source))
+		return 0;
+	if (s_filter)
+	{
+		if (!s_filter->matches(obj, source))
+			return 0;
+	}
+	else if (s_relations)
+	{
+		const unsigned bit = rel == ENEMIES ? 1u : rel == ALLIES ? 4u : 2u;
+		if (!(s_relations & bit))
+			return 0;
+	}
+	if (s_powerTmpl && !s_powerTmpl->ra3TargetAllows(obj))
+		return 0;
+	// RA3Render::OUTLINE_ATTACK = 0xC0 (red), RA3Render::OUTLINE_HOVER = 0x80 (white)
+	return rel == ENEMIES ? 0xC0u : 0x80u;
+}
+
+unsigned highlightOutlineFor(const Object *obj)
+{
+	if (RA3UI::mouseOverInterface())
+		return 0;
+	const Object *hovered = (s_hoveredID != INVALID_ID && TheGameLogic) ? TheGameLogic->findObjectByID(s_hoveredID) : nullptr;
+	return evaluateHighlightFor(obj, hovered, s_hasAimWorldPos ? &s_aimWorldPos : nullptr);
 }
 }
 
@@ -773,6 +886,20 @@ int gObject(lua_State *L)
 	}
 	// OpenCNC (E243 12-13, V1 CREATE_FX) its onCreate effects ("createFx": 0 not looked at yet, 1 none played, 2 played; -1 no drawable)
 	setInteger(L, "createFx", o->getDrawable() ? o->getDrawable()->ra3CreateFXState() : -1);
+	{
+		Real shieldRatio = 0.0f;
+		if (RA3ShieldSphereUpdate::activeShieldRatioOf(o, shieldRatio))
+			setNumber(L, "shieldRatio", shieldRatio);
+		const char *tbOld = GGC_LOGIC_ENV("GGC_RA3_TIMEBOMB_BAR_OLD");
+		const Int tbBit = ThingTemplate::ra3KindOfBit("TIME_BOMB");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(tbOld != nullptr && tbOld[0] == '1') && o->getTemplate() && o->getTemplate()->hasRA3KindOf() &&
+		    tbBit >= 0 && o->getTemplate()->hasRA3KindOfBit(tbBit))
+		{
+			if (const LifetimeUpdate *lu = static_cast<const LifetimeUpdate *>(o->findUpdateModule(NAMEKEY("LifetimeUpdate"))))
+				setNumber(L, "timeBombRatio", lu->getLifetimeProgress());
+		}
+	}
 	pushPowers(L, o);
 	lua_setfield(L, -2, "powers");
 	// (multi-game 1.3.4) a Command & Conquer 3 squad: its members (IDs); a member: its squad
@@ -3576,7 +3703,27 @@ int gPlayerPowers(lua_State *L)
 		setBool(L, "paused", isPaused);
 		const UnsignedInt ready = spm->getReadyFrame();
 		setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
-		setBool(L, "usable", scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheSpecialPowerStore->canUseSpecialPower(source, sp) != FALSE);
+		const bool usable = scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheSpecialPowerStore->canUseSpecialPower(source, sp) != FALSE;
+		setBool(L, "usable", usable);
+		const char *packGreyOld = GGC_LOGIC_ENV("GGC_RA3_POWERS_MCV_PACK_GREY_OLD");
+		const bool packGreyOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(packGreyOld != nullptr && packGreyOld[0] == '1');
+		bool visible = usable;
+		if (packGreyOn)
+		{
+			const ScienceType reqSci = sp->getRequiredScience();
+			visible = (reqSci == SCIENCE_INVALID || p->hasScience(reqSci) != FALSE);
+			if (visible)
+			{
+				for (ScienceType fs : sp->getRA3ForbiddenSciences())
+					if (p->hasScience(fs))
+					{
+						visible = false;
+						break;
+					}
+			}
+		}
+		setBool(L, "visible", visible);
 		lua_rawseti(L, -2, ++n);
 	}
 	return 1;
@@ -4372,7 +4519,10 @@ int gGhost(lua_State *L)
 		rallyAt.y = at.y + gGhostRallyLocal.x * sn + gGhostRallyLocal.y * cs;
 		rallyAt.z = surface(rallyAt.x, rallyAt.y);
 		rd->setPosition(&rallyAt);
-		rd->setOrientation(angleRad);
+		const char *refRallyOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_RALLY_OLD");
+		const bool keepFlagUnrotated = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(refRallyOld != nullptr && refRallyOld[0] == '1');
+		rd->setOrientation(keepFlagUnrotated ? 0.0f : angleRad);
 		rd->colorTint(placeOk ? nullptr : &GHOST_REFUSED);
 	}
 	lua_pushboolean(L, 1);
@@ -4837,6 +4987,14 @@ int gAimCursor(lua_State *L)
 		static const bool pointerOld = getenv("GGC_RA3_AIM_POINTER_OLD") && getenv("GGC_RA3_AIM_POINTER_OLD")[0] == '1';
 		std::string valid, invalid;
 		RA3UIData::powerAimCursors(power, step, valid, invalid);
+		{
+			const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+			if (!strcmp(power, "rallyPoint") && TheGlobalData && TheGlobalData->m_ra3Only &&
+			    Pathfinder::ra3Rules4Game() && !(hudResetOld != nullptr && hudResetOld[0] == '1'))
+			{
+				valid = "SetRallyPoint";
+			}
+		}
 		int target = RA3AimCursor::TARGET_POSITION;
 		const char *kind = lua_isstring(L, 3) ? lua_tostring(L, 3) : nullptr;
 		if (kind)
@@ -5459,6 +5617,17 @@ int cPower(lua_State *L)
 	}
 	else
 		RA3Commands::postPower(source, sp, nullptr, nullptr, INVALID_ANGLE);
+	return posted(L);
+}
+
+int cCancelPower(lua_State *L)
+{
+	NEED_OBJECT(source, 1);
+	const char *name = luaL_checkstring(L, 2);
+	const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
+	if (!sp)
+		return fail(L, "no such power");
+	RA3Commands::postCancelPower(source, sp);
 	return posted(L);
 }
 
@@ -7320,6 +7489,55 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 			lua_pushnil(L);
 		return 1;
 	}},
+	{"aimHighlightedTargets", [](lua_State *L) -> int {
+		const Object *hovered = lua_isnoneornil(L, 1) ? nullptr : objectArg(L, 1);
+		Coord3D wp;
+		const Coord3D *wpPtr = nullptr;
+		if (lua_isnumber(L, 2) && lua_isnumber(L, 3))
+		{
+			wp.x = static_cast<Real>(lua_tonumber(L, 2));
+			wp.y = static_cast<Real>(lua_tonumber(L, 3));
+			wp.z = surface(wp.x, wp.y);
+			wpPtr = &wp;
+		}
+		lua_newtable(L);
+		if (!TheGameLogic)
+			return 1;
+		lua_Integer idx = 0;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			const unsigned mark = wpPtr || hovered
+				? RA3AimCursor::evaluateHighlightFor(o, hovered, wpPtr)
+				: RA3AimCursor::highlightOutlineFor(o);
+			if (mark != 0)
+			{
+				lua_createtable(L, 0, 2);
+				setInteger(L, "id", static_cast<lua_Integer>(o->getID()));
+				setString(L, "outline", mark == 0xC0u ? "attack" : "hover");
+				lua_rawseti(L, -2, ++idx);
+			}
+		}
+		return 1;
+	}},
+	{"mouseOverHud", [](lua_State *L) -> int {
+		lua_pushboolean(L, RA3UI::mouseOverInterface() ? 1 : 0);
+		return 1;
+	}},
+	{"messageFontPointSize", [](lua_State *L) -> int {
+		const Int h = static_cast<Int>(luaL_optinteger(L, 1, 0));
+		lua_pushinteger(L, RA3TacticalUIData::scaledMessageFontPointSize(h));
+		return 1;
+	}},
+	{"ghostRallyAngle", [](lua_State *L) -> int {
+		Drawable *rd = ghostRally();
+		if (!rd)
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		lua_pushnumber(L, rd->getOrientation() * DEGREES);
+		return 1;
+	}},
 	{"powerLocationValid", [](lua_State *L) -> int {
 		const Object *source = objectArg(L, 1);
 		const char *power = lua_isstring(L, 2) ? lua_tostring(L, 2) : nullptr;
@@ -7381,6 +7599,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"repair", cRepair},
 	{"stance", cStance},
 	{"power", cPower},
+	{"cancelPower", cCancelPower},
 	{"rally", cRally},
 	{"buyProtocol", cBuyProtocol},
 	{"select", cSelect},
@@ -7980,6 +8199,24 @@ void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
 	const float scale = uiPlaceQueueR3On() ? t->getAssetScale() : 1.0f;
 	float a = g.getMajorRadius() * scale;
 	float b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
+	const char *specSnapOld = GGC_LOGIC_ENV("GGC_RA3_SPECTRUM_SNAP_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(specSnapOld != nullptr && specSnapOld[0] == '1') && g.getRA3Shapes() && !g.getRA3Shapes()->empty())
+	{
+		float maxA = 0.0f, maxB = 0.0f;
+		for (const GeometryInfo::RA3Shape &sh : *g.getRA3Shapes())
+		{
+			const float rx = fabsf(sh.x) + sh.majorRadius;
+			const float ry = fabsf(sh.y) + (sh.type == GEOMETRY_BOX ? sh.minorRadius : sh.majorRadius);
+			if (rx > maxA) maxA = rx;
+			if (ry > maxB) maxB = ry;
+		}
+		if (maxA > 0.0f && maxB > 0.0f)
+		{
+			a = maxA * scale;
+			b = maxB * scale;
+		}
+	}
 	if (RA3Buildability::footprintExitGridOn())
 	{
 		const RA3BuildabilityModuleData *pd = RA3Buildability::dataOf(t);

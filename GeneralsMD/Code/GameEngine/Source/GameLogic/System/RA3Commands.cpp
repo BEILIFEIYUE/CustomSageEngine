@@ -36,6 +36,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3Chrono.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
@@ -365,6 +366,16 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplateByID(
 				static_cast<UnsignedInt>(msg->getArgument(1)->integer));
 			const Int mode = msg->getArgument(2)->integer;
+			if (mode == -1)
+			{
+				SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+				what = sp ? sp->getName().str() : "?";
+				if (!sp || !spm)
+					why = !sp ? "no such power" : "it has not got it";
+				else if (RA3ChronoSpecialPower *chronoSp = dynamic_cast<RA3ChronoSpecialPower *>(spm))
+					chronoSp->ra3Refund();
+				break;
+			}
 			Coord3D at = msg->getArgument(3)->location;
 			Object *target = mode == 2 ? TheGameLogic->findObjectByID(msg->getArgument(4)->objectID) : nullptr;
 			const Real angle = msg->getArgument(5)->real;
@@ -712,6 +723,22 @@ void RA3Commands::postPower(const Object *source, const SpecialPowerTemplate *po
 			for (const Coord3D &c : *more)
 				m->appendLocationArgument(c);
 		}
+	}
+}
+
+void RA3Commands::postCancelPower(const Object *source, const SpecialPowerTemplate *power)
+{
+	if (!power)
+		return;
+	if (GameMessage *m = post(GameMessage::MSG_RA3_POWER))
+	{
+		const Coord3D none = {0, 0, 0};
+		m->appendObjectIDArgument(idOf(source));
+		m->appendIntegerArgument(static_cast<Int>(power->getID()));
+		m->appendIntegerArgument(-1);
+		m->appendLocationArgument(none);
+		m->appendObjectIDArgument(INVALID_ID);
+		m->appendRealArgument(INVALID_ANGLE);
 	}
 }
 

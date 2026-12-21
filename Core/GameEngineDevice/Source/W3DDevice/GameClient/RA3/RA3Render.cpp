@@ -1930,11 +1930,12 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	static const bool japanPlatOld = getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD") && getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD")[0] == '1';
 	const bool japanBuildupFade = !japanPlatOld && e.name &&
 		(strcmp(e.name, "BuildingsJapanBuildup") == 0 || strcmp(e.name, "BasicW3DHolographic") == 0);
-	const bool fades = !visibilityOld && !skinned && e.name &&
-		(strcmp(e.name, "DefaultW3D") == 0 || japanBuildupFade);
+	const RA3FX::Param *opacityParam = findParam(e, nullptr, "WW3D.OpacityOverride", nullptr);
+	const bool fades = !visibilityOld && !skinned &&
+		(opacityParam != nullptr || (e.name && (strcmp(e.name, "DefaultW3D") == 0 || japanBuildupFade)));
 	const bool treadEffect = e.name && strstr(e.name, "Tread") != nullptr;
-	if (fades && own.visibility > 0.001f && own.visibility < 0.999f)
-		regs.setScalar(findParam(e, nullptr, "WW3D.OpacityOverride", nullptr), own.visibility * (seeThrough ? options->opacity : 1.0f));
+	if (fades && opacityParam != nullptr && own.visibility > 0.001f && own.visibility < 0.999f)
+		regs.setScalar(opacityParam, own.visibility * (seeThrough ? options->opacity : 1.0f));
 	const float visCutoff = (fades || (!japanPlatOld && e.name && strncmp(e.name, "BuildingsJapan", 14) == 0)) ? 0.001f : 0.5f;
 	if (!skinned && !treadEffect && own.visibility < visCutoff)
 	{

@@ -204,6 +204,22 @@ Real RA3ShieldSphereUpdate::getDrawnSize() const
 	return radius > 0.0f && d->m_radiusMax > 0.0f ? d->m_shieldSize * radius / d->m_radiusMax : 0.0f;
 }
 
+Bool RA3ShieldSphereUpdate::activeShieldRatioOf(const Object *obj, Real &outRatio)
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SHIELD_BAR_OLD");
+	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
+	    !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
+		return FALSE;
+	const RA3ShieldSphereUpdate *s = findActiveShieldOn(const_cast<Object *>(obj));
+	if (!s || !s->isActive())
+		return FALSE;
+	const Real maxDmg = ra3AbsorbOn() ? s->ra3Max() : s->getRA3ShieldSphereUpdateModuleData()->m_maxDamage;
+	if (maxDmg <= 0.0f || s->m_absorbed >= maxDmg)
+		return FALSE;
+	outRatio = std::max(0.0f, std::min(1.0f, (maxDmg - s->m_absorbed) / maxDmg));
+	return TRUE;
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Its statuses on or off: Red Alert 3's (RA3WeaponStatuses), and the engine's of that name; (R10.18, the user's issue 24)
 	* its ModelCondition with them (the Athena's animation state for it shows its dome, ATHENASHIELD) */

@@ -798,6 +798,7 @@ private:
 	void ra3FindStoreCurrentState(const TokenObject &t, const TokenObject &m, float &interval, float &maxTime);
 	void ra3NotifyAssistIdLine(std::string &behaviors, const TokenObject &m);
 	void ra3SpecialPowerDistTypeLine(std::string &behaviors, const TokenObject &m);
+	void ra3SpecialPowerCanAffectLine(std::string &behaviors, const TokenObject &m);
 	bool ra3EmitBehaviorPart5Module(std::string &behaviors, const TokenObject &m, const TokenObject &t, int &part5Seq);
 	void ra3EmitNativeWeaponSlots(std::string &outLines, std::string &ra3TurretLater, std::set<std::string> &turretSlotWeapons,
 		std::vector<std::pair<std::string, std::string>> &hardpointAt, const std::vector<TokenObject> &weaponSetUpdates,
@@ -1318,6 +1319,14 @@ void Importer::ra3RiftTeleportModule(std::string &behaviors, const TokenObject &
 		if (!f.empty())
 			e += "    Filter = " + f + "\n";
 	}
+	ra3SpecialPowerDistTypeLine(e, m);
+	ra3SpecialPowerCanAffectLine(e, m);
+	if (const Asset *ifx = ref(m, "InitiateFX", "FXList"))
+		e += "    RA3InitiateFX = " + fxList(*ifx) + "\n";
+	if (const Asset *tfx = ref(update, "TriggerFX", "FXList"))
+		e += "    RA3TriggerFX = " + fxList(*tfx) + "\n";
+	if (const Asset *tgfx = ref(update, "TargetFX", "FXList"))
+		e += "    RA3TargetFX = " + fxList(*tgfx) + "\n";
 	e += "    RA3InitialDelay = " + rawNum(update.getFloat("InitialDelayTime")) + "\n";
 	e += "    RA3DelayTime = " + rawNum(update.getFloat("DelayTime")) + "\n";
 	e += "    RA3FadeInTime = " + rawNum(update.getFloat("FadeInTime")) + "\n";
@@ -11280,6 +11289,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					}
 				behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1: the Emperor's Rage's ranks 2 / 3)
 				ra3SpecialPowerDistTypeLine(behaviors, m);
+				ra3SpecialPowerCanAffectLine(behaviors, m);
 				// OpenCNC (rules 4, E146 12-04, spec B: SpecialPower.xsd DisabledTypesToIgnore +0x54, default HELD, 70AB10) the ones that are not
 				// HELD alone (the time belt's HELD PARALYZED, GenericUnpackPower's none), as the engine's names (USER_PARALYZED as PARALYZED,
 				// INFILTRATED as HACKED, TEMPORARILY_BUSY none); read only under rules 4 (GGC_RA3_PP_DISABLEPAUSE_OLD)
@@ -13469,6 +13479,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    OCL = " + list + "\n";
 				behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1)
 				ra3SpecialPowerDistTypeLine(behaviors, m);
+				ra3SpecialPowerCanAffectLine(behaviors, m);
 				behaviors += ra3OclOffsetLines(m, loc);	// OpenCNC (rules 4, E270 12-16, PP_SECONDARY: R52B-3; a helper, not inlined)
 				// (R6.7 (5)) the Surveillance Sweep from the map's edge; the Final Squadron's planes find their own way in
 				behaviors += std::string("    CreateLocation = ") + (strcmp(where, "CREATE_AT_EDGE_ALONG_PATH_LINE") == 0 ?
@@ -13525,6 +13536,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			behaviors += "    LinkID = " + std::to_string(link) + "\n";
 			behaviors += leechKeys(m);	// OpenCNC (rules 4, E146 12-04, PPW-1: the rift's ranks 2 / 3)
 			ra3SpecialPowerDistTypeLine(behaviors, m);
+			ra3SpecialPowerCanAffectLine(behaviors, m);
+			if (const Asset *ifx = ref(m, "InitiateFX", "FXList"))
+				behaviors += "    RA3InitiateFX = " + fxList(*ifx) + "\n";
 			// OpenCNC (rules 4, E146 12-04, r45 2.1 / R45A-2: Store +464 TargetMarkerObjectRef, 76BA10) the marker it makes on each object it
 			// stores (the Chrono Swap's ChronoTargetMarker), by name: imported last by RA3Game's prepareMap (no template number moves); read
 			// only under rules 4 (GGC_RA3_PP_CHRONOMARKER_OLD)
@@ -13584,6 +13598,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				if (update.getBool("GetObjectsCurrentlyAtStorePosition"))
 					behaviors += "    RA3GetObjectsAtStore = Yes\n";
 				behaviors += ra3RiftShaderLine(update);	// OpenCNC (rules 4, E260 12-14, RIFT_SHADER: the rift's store that carries it out)
+				if (const Asset *tfx = ref(update, "TriggerFX", "FXList"))
+					behaviors += "    RA3TriggerFX = " + fxList(*tfx) + "\n";
+				if (const Asset *tgfx = ref(update, "TargetFX", "FXList"))
+					behaviors += "    RA3TargetFX = " + fxList(*tgfx) + "\n";
 			}
 			if (update.valid() && store == rift)
 			{
@@ -16651,6 +16669,7 @@ static bool parseSpecialPowerBaseKeyLine(const std::vector<std::string> &toks, B
 	if (k == "RA3MaxAircraftToRecall") { sp.ra3MaxAircraftToRecall = atoi(toks[2].c_str()); return true; }
 	if (k == "RA3PlayReturnVoice") { sp.ra3PlayReturnVoice = parseYesNoBool(toks[2]); return true; }
 	if (k == "RA3ObjectFilterDistType") { sp.ra3ObjectFilterDistType = atoi(toks[2].c_str()); return true; }
+	if (k == "RA3CanAffectFilter") { sp.ra3CanAffectFilter = joinRestTokens(toks, 2); return true; }
 	return false;
 }
 
@@ -17268,6 +17287,18 @@ static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const
 				up->objectsOrSources.clear();
 				for (size_t i = 2; i < toks.size(); ++i) up->objectsOrSources.push_back(toks[i]);
 			}
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER && k == "RadarDrawModule")
+				up->radarDrawModule = toks[2];
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER && k == "RadarRotateSpeed")
+			{
+				up->hasRadarRotateSpeed = true;
+				up->radarRotateSpeed = (float)atof(toks[2].c_str());
+			}
+			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_TECH_RECEIVER && k == "RadarRotateOffset")
+			{
+				up->hasRadarRotateOffset = true;
+				up->radarRotateOffset = (float)atof(toks[2].c_str());
+			}
 			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_AUDIO_LOOP && k == "SoundToPlay")
 				up->soundToPlay = toks[2];
 			else if (subKind == BinaryUpgradeModuleSpec::UPG_RA3_AUDIO_LOOP && k == "KillAfterMS")
@@ -17549,6 +17580,9 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "RA3TargetMarker") cp->ra3TargetMarker = toks[2];
 			else if (k == "RA3RiftTeleport") cp->ra3RiftTeleport = parseYesNoBool(toks[2]);
 			else if (k == "RA3RiftShader") cp->ra3RiftShader = toks[2];
+			else if (k == "RA3InitiateFX") cp->ra3InitiateFX = toks[2];
+			else if (k == "RA3TriggerFX") cp->ra3TriggerFX = toks[2];
+			else if (k == "RA3TargetFX") cp->ra3TargetFX = toks[2];
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_CHRONO_POWER;
@@ -20524,6 +20558,16 @@ void Importer::ra3TechUpgradeExtraLines(std::string &e, const TokenObject &m)
 	const std::string bone = nameOrHash(m, "FXLineBoneName");
 	if (!bone.empty())
 		e += "    FXLineBoneName = " + bone + "\n";
+	if (m.isType("TechUpgradeReceiver") && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+	{
+		const std::string drawMod = nameOrHash(m, "RadarDrawModule");
+		if (!drawMod.empty())
+			e += "    RadarDrawModule = " + drawMod + "\n";
+		if (m.has("RadarRotateSpeed"))
+			e += "    RadarRotateSpeed = " + rawNum(m.getFloat("RadarRotateSpeed", 0.1f)) + "\n";
+		if (m.has("RadarRotateOffset"))
+			e += "    RadarRotateOffset = " + rawNum(m.getFloat("RadarRotateOffset", 0.0f)) + "\n";
+	}
 }
 
 #if defined(_MSC_VER)
@@ -20579,6 +20623,25 @@ void Importer::ra3SpecialPowerDistTypeLine(std::string &behaviors, const TokenOb
 	const int dt = m.getInt("ObjectFilterDistType", 0);
 	if (dt != 0)
 		behaviors += "    RA3ObjectFilterDistType = " + std::to_string(dt) + "\n";
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::ra3SpecialPowerCanAffectLine(std::string &behaviors, const TokenObject &m)
+{
+	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
+		return;
+	const uint32_t filterId = refId(m, "CanAffectObjectFilter", "ObjectFilterAsset");
+	const Asset *fa = filterId && opt.find ? opt.find("ObjectFilterAsset", filterId) : ref(m, "CanAffectObjectFilter", "ObjectFilterAsset");
+	if (!fa && opt.find)
+		fa = opt.find("ObjectFilterAsset", hash("GenericSpecialPowerObjectFilter"));
+	if (fa)
+	{
+		const std::string f = objectFilterAsset(*fa);
+		if (!f.empty())
+			behaviors += "    RA3CanAffectFilter = " + f + "\n";
+	}
 }
 
 #if defined(_MSC_VER)

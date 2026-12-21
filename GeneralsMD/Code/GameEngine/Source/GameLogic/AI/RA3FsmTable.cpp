@@ -7730,7 +7730,9 @@ public:
 		if ( dx * dx + dy * dy < radius * radius )
 		{
 			const Bool heliBoardOld = GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1';
+			static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 			if ( !heliBoardOld && Pathfinder::ra3Rules4Game() && goal->isKindOf( KINDOF_AIRCRAFT ) &&
+			     !( parked >= 0 && RA3WeaponStatuses::isOn( goal, parked ) ) &&
 			     ( goal->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || goal->isSignificantlyAboveTerrain() ) )
 				return STATE_CONTINUE;
 			if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )

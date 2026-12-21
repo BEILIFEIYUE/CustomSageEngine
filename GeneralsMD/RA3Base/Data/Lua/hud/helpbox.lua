@@ -56,6 +56,7 @@ local TITLE = 21
 local ROW = 22               -- HelpCost, HelpBuildTime, a ChecklistItem
 local HEADING = 21           -- HelpPrerequisites: its items under it
 local TIME_X = 62            -- HelpBuildTime beside HelpCost (05: its clock 101 pixels in)
+local ENERGY_X = 132         -- HelpEnergy beside HelpBuildTime (0x00AD8B50 / HelpBox.swf)
 local LINE = 14              -- a line of 12-unit text (05: 21 pixels apart)
 local TEXT_EXTRA = 2         -- a text block over its lines
 local METER = 52
@@ -320,12 +321,19 @@ local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E
 end
 
 local function costBlocks(spec)
+  local energyBgOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HELPBOX_ENERGY_BG_OLD")
   local cost = add("HelpCost", "cost")
   if cost then
     local f = find(cost.object, "textClip.field")
     setText(f, tostring(spec.cost))
     if f then
       f.textColor = spec.afford == false and CANT_AFFORD or nil
+    end
+    if energyBgOn then
+      local bg = cost.object:child("background")
+      if bg then
+        bg.scaleX = (WIDTH - 2 * FRAME) / 100
+      end
     end
     cost.height = function()
       return ROW
@@ -336,8 +344,30 @@ local function costBlocks(spec)
     if t then
       local secs = math.floor(spec.time + 0.5)
       setText(find(t.object, "textClip.field"), string.format("%d:%02d", math.floor(secs / 60), secs % 60))
+      if energyBgOn then
+        local bg = t.object:child("background")
+        if bg then
+          bg.visible = false
+        end
+      end
       t.beside = true
       t.x = TIME_X
+    end
+  end
+  if energyBgOn and spec.energy and spec.energy > 0 then
+    local e = add("HelpEnergy", "energy")
+    if e then
+      local ef = find(e.object, "textClip.field")
+      setText(ef, tostring(spec.energy))
+      if ef then
+        ef.textColor = spec.energyAfford == false and CANT_AFFORD or nil
+      end
+      local bg = e.object:child("background")
+      if bg then
+        bg.visible = false
+      end
+      e.beside = true
+      e.x = ENERGY_X
     end
   end
 end
@@ -580,7 +610,8 @@ end
 
 local function keyOf(spec)
   local parts = { spec.kind or "", spec.title or "", spec.category or "", tostring(spec.cost), tostring(spec.afford),
-                  tostring(spec.time), spec.type or "", spec.description or "", spec.hint or "", tostring(spec.production),
+                  tostring(spec.time), tostring(spec.energy), tostring(spec.energyAfford),
+                  spec.type or "", spec.description or "", spec.hint or "", tostring(spec.production),
                   tostring(spec.consumption), spec.hotKey or "", tostring(spec.acquired), spec.acquiredText or "" }   -- (E225)
   for _, p in ipairs(spec.prereqs or {}) do
     parts[#parts + 1] = (p.text or "") .. (p.met and "+" or "-")
@@ -734,6 +765,10 @@ function helpbox.objectSpec(name, opts)
       local p = me()
       spec.afford = not p or (p.money or 0) >= spec.cost
       spec.time = t.buildTime
+      if (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HELPBOX_ENERGY_BG_OLD")) and (t.energy or 0) < 0 then
+        spec.energy = -t.energy
+        spec.energyAfford = not p or ((p.powerProduced or 0) - (p.powerConsumed or 0)) >= spec.energy
+      end
     end
   end
   return spec

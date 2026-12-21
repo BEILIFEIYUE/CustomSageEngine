@@ -172,13 +172,17 @@ function hud.onShow(screen)
   end)
   timers.attach(hud.parts["tacticalhudspecialpowertimers"])
   -- the protocol store: the experience panel's button, (R11.3) the OpenPlayerTechStore key (` ) open or close it
-  hud.toggleStore = function()
+  hud.toggleStore = function(viaHotkey)
     if tutorial.isElementDisabled("OpenPlayerTechStoreButton") then
       return
     end
     local p = game.player()
     if techstore.isOpen() then
-      techstore.close()
+      if viaHotkey and techstore.confirm and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD")) then
+        techstore.confirm()
+      else
+        techstore.close()
+      end
     elseif p and not p.observer then
       techstore.open(faction, skin)
     end
@@ -275,7 +279,7 @@ function hud.onKey(screen, key, down, repeated, shift, caps, ctrl, alt, slot)
     end
     if slot == "OpenPlayerTechStore" then
       if down and not repeated and hud.toggleStore then
-        hud.toggleStore()
+        hud.toggleStore(true)
       end
       return true
     end

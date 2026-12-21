@@ -1464,6 +1464,15 @@ void bindSpecialPowerBaseData(const Sage::BinarySpecialPowerBaseSpec &src, Speci
 	dst->m_ra3MaxAircraftToRecall = src.ra3MaxAircraftToRecall;
 	dst->m_ra3PlayReturnVoice = src.ra3PlayReturnVoice ? TRUE : FALSE;
 	dst->m_ra3ObjectFilterDistType = src.ra3ObjectFilterDistType;
+	if (!src.ra3CanAffectFilter.empty())
+	{
+		dst->m_ra3CanAffectFilter.parseString(src.ra3CanAffectFilter.c_str());
+		dst->m_ra3HasCanAffectFilter = TRUE;
+	}
+	if (!src.ra3SetModelCondition.empty())
+		dst->m_ra3SetModelCondition = src.ra3SetModelCondition.c_str();
+	if (src.ra3SetModelConditionTimeMs > 0)
+		dst->m_ra3SetModelConditionTime = SageBinaryBinder::msToFramesDuration(src.ra3SetModelConditionTimeMs);
 }
 
 UnsignedInt abilityMsToFrames(uint32_t ms)
@@ -1841,6 +1850,12 @@ void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, ModuleData 
 		rc->m_rectangular = src.rectangular ? TRUE : FALSE;
 		if (!src.fxLineBoneName.empty())
 			rc->m_fxLineBoneName = src.fxLineBoneName.c_str();
+		if (!src.radarDrawModule.empty())
+			rc->m_radarDrawModule = src.radarDrawModule.c_str();
+		if (src.hasRadarRotateSpeed)
+			rc->m_radarRotateSpeed = src.radarRotateSpeed;
+		if (src.hasRadarRotateOffset)
+			rc->m_radarRotateOffset = src.radarRotateOffset;
 		assignAsciiVec(src.objectsOrSources, rc->m_sources);
 		return;
 	}
@@ -5135,6 +5150,12 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				cp->m_ra3RiftTeleport = src.ra3RiftTeleport ? TRUE : FALSE;
 				if (!src.ra3RiftShader.empty())
 					cp->m_ra3RiftShader = src.ra3RiftShader.c_str();
+				if (!src.ra3InitiateFX.empty() && TheFXListStore)
+					cp->m_ra3InitiateFX = TheFXListStore->findFXList(src.ra3InitiateFX.c_str());
+				if (!src.ra3TriggerFX.empty() && TheFXListStore)
+					cp->m_ra3TriggerFX = TheFXListStore->findFXList(src.ra3TriggerFX.c_str());
+				if (!src.ra3TargetFX.empty() && TheFXListStore)
+					cp->m_ra3TargetFX = TheFXListStore->findFXList(src.ra3TargetFX.c_str());
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_TOGGLE_ABILITY:

@@ -827,10 +827,14 @@ function selection.update(ms)
       order[#order + 1] = o.template
     end
   end
+  local subSortOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
   table.sort(order, function(a, b)
     local ka, kb = kinds[a], kinds[b]
     if ka.priority ~= kb.priority then
       return ka.priority < kb.priority
+    end
+    if subSortOn and a ~= b then
+      return a < b
     end
     return ka.at < kb.at
   end)
@@ -1084,6 +1088,10 @@ end
 -- (R11.3) the subgroups (templates, in order) and the current one's index
 function selection.subgroups()
   return s and s.subgroups or {}, s and s.sub or 0
+end
+
+function selection.activeSubgroup()
+  return s and s.subgroups and s.sub and s.subgroups[s.sub] or nil
 end
 
 -- (R11.3) how a command button is shown: "Normal_up", "Highlighted_up" (lit), "Normal_disabled", ...

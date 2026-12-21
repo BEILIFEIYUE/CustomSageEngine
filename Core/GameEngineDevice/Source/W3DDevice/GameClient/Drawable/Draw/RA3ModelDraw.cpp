@@ -2203,6 +2203,7 @@ struct Runtime
 	int modelState = -1, animState = -1;
 	int pendingState = -1;          // (V4, step 3) while a transition plays (animState): the state after it
 	const RA3Render::Model *model = nullptr;
+	bool deferClearModel = false;   // keep previous model during transition to a Model=None state (Mirage TRANS_FromField)
 	int turretPivot = -1, pitchPivot = -1;
 	struct TurretBonePair
 	{
@@ -3318,6 +3319,11 @@ void buildStateRecoils(Runtime &r, const ModelState *m)
 /// the model and animation states for the drawable's conditions now
 void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData *d, const ModelConditionFlags &now)
 {
+	const char *mirageFadeOld = GGC_LOGIC_ENV("GGC_RA3_MIRAGE_FIELD_FADE_OLD");
+	const bool mirageFadeOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(mirageFadeOld != nullptr && mirageFadeOld[0] == '1');
+	const RA3Render::Model *prevModel = r.model;
+	bool clearedModelThisStep = false;
 	const int ms = bestState(r.states->models, now);
 	if (ms != r.modelState)
 	{
@@ -3337,8 +3343,11 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			if (m->variations[idx].model)
 				model = m->variations[idx].model;
 		}
+		r.deferClearModel = false;
 		if (model != r.model)
 		{
+			if (!model && prevModel && mirageFadeOn)
+				clearedModelThisStep = true;
 			r.model = model;
 			r.hiddenDirty = true;
 		}
@@ -3425,6 +3434,17 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			}
 		}
 		startAnimation(r, keep);
+		if (clearedModelThisStep && r.pendingState >= 0 && prevModel)
+		{
+			const AnimState *ts = currentAnimState(r);
+			const Sage::W3DAnimationData *ta = (ts && r.anim >= 0 && r.anim < (int)ts->anims.size()) ? ts->anims[r.anim].anim : nullptr;
+			if (ta && RA3Render::canPlay(*prevModel, ta))
+			{
+				r.model = prevModel;
+				r.deferClearModel = true;
+				r.hiddenDirty = true;
+			}
+		}
 		r.particlesDirty = true;
 		// GGC_RA3_STATES=1: every state change in the log
 		static const bool logStates = getenv("GGC_RA3_STATES") && getenv("GGC_RA3_STATES")[0] == '1';
@@ -4489,6 +4509,16 @@ void RA3ModelDraw::poseNow()
 			r.pendingState = target;
 			r.animState = t2;
 		}
+		else if (r.deferClearModel)
+		{
+			const ModelState *cms = currentModelState(r);
+			if (!cms || !cms->model)
+			{
+				r.model = nullptr;
+				r.hiddenDirty = true;
+			}
+			r.deferClearModel = false;
+		}
 		startAnimation(r, false);
 		r.particlesDirty = true;
 		as = currentAnimState(r);
@@ -4823,6 +4853,23 @@ void RA3ModelDraw::poseNow()
 			{
 				controls[controlCount].pivot = r.tablePivot;
 				qaxis(0, 0, 1, angle, controls[controlCount].q);
+				++controlCount;
+			}
+		}
+	}
+
+	// Retail 1.12 TechUpgradeReceiver::update (0x00741BA0): rotate RadarDrawModule's FXLineBoneName toward active tech source
+	if (obj && r.states && !r.states->moduleTag.empty() && controlCount < MAX_CONTROLS)
+	{
+		AsciiString radarBone;
+		Real radarAngle = 0.0f;
+		if (RA3TechUpgradeReceiver::stepRadarForDrawModule(obj, r.states->moduleTag.c_str(), radarBone, radarAngle))
+		{
+			const int rpiv = r.model->pivotIndex(radarBone.str());
+			if (rpiv > 0)
+			{
+				controls[controlCount].pivot = rpiv;
+				qaxis(0, 0, 1, radarAngle, controls[controlCount].q);
 				++controlCount;
 			}
 		}
@@ -5577,6 +5624,11 @@ static unsigned outlineOf(const Drawable *draw)
 	const Drawable *self = CC3HordeMemberUpdate::standIn(draw);
 	if (self != draw)
 		obj = self->getObject();
+	if (obj)
+	{
+		if (const unsigned aimHighlight = RA3AimCursor::highlightOutlineFor(obj))
+			return aimHighlight;
+	}
 	if (TheInGameUI && TheMouse && TheInGameUI->getMousedOverDrawableID() == self->getID())
 	{
 		const Mouse::MouseCursor cursor = TheMouse->getMouseCursor();

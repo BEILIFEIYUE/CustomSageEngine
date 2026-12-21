@@ -38,6 +38,7 @@
 
 local ui = require("ui")
 local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the buttons' tooltips
+local selectionMod = nil
 
 local bar = {}
 
@@ -890,12 +891,21 @@ local function chosenNow()
     return {}
   end
   local groups, byTemplate = {}, {}
-  for _, id in ipairs(sel) do
+  for idx, id in ipairs(sel) do
     local o = game.object(id)
     if o and o.owner == me and o.template then
       local g = byTemplate[o.template]
       if not g then
-        g = { id = id, template = o.template, ids = {}, health = 0, maxHealth = 0 }
+        local t = game.template(o.template)
+        g = {
+          id = id,
+          template = o.template,
+          ids = {},
+          health = 0,
+          maxHealth = 0,
+          priority = t and t.subGroupPriority or 500,
+          at = idx,
+        }
         byTemplate[o.template] = g
         groups[#groups + 1] = g
       end
@@ -903,6 +913,17 @@ local function chosenNow()
       g.health = g.health + (o.health or 0)
       g.maxHealth = g.maxHealth + (o.maxHealth or 0)
     end
+  end
+  if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD") then
+    table.sort(groups, function(a, b)
+      if a.priority ~= b.priority then
+        return a.priority < b.priority
+      end
+      if a.template ~= b.template then
+        return a.template < b.template
+      end
+      return a.at < b.at
+    end)
   end
   return groups
 end
@@ -1126,6 +1147,20 @@ local function refreshChosen(page)
       local field = text and atDepth(number, 1)
       if field and field.text ~= text then
         field.text = text
+      end
+    end
+    local subHighlightOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
+    if subHighlightOn and not selectionMod then
+      selectionMod = require("hud.selection")
+    end
+    local activeSub = subHighlightOn and selectionMod and selectionMod.activeSubgroup and selectionMod.activeSubgroup() or nil
+    local highlighted = subHighlightOn and (#groups > 1 or totalCount > 1) and ((activeSub and g.template == activeSub) or (not activeSub and i == 1))
+    local overlay = b:child("selectedOverlay")
+    if overlay and (slot.selected ~= highlighted or slot.overlay ~= overlay.id) then
+      slot.selected, slot.overlay = highlighted, overlay.id
+      overlay.visible = highlighted
+      if highlighted then
+        overlay:gotoAndPlay("_show")
       end
     end
   end

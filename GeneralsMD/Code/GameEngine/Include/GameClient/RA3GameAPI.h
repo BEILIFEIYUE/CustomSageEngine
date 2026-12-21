@@ -258,6 +258,8 @@ void setPointer(int valid, int invalid, int target, unsigned relations, const We
 /// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none; worldPos: terrain/water aim point), -1 when nothing is aimed
 int pointer(const Object *hovered, const Coord3D *worldPos = nullptr);
 bool aiming();
+/// Retail 1.12 CanAffectObjectFilter target highlight while aiming (0x00AB2450 / 0x00709FD0): returns RA3Render::OUTLINE_* or 0
+unsigned highlightOutlineFor(const Object *obj);
 /// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) a building's
 /// ghost (game.ghost) or a wall line's (game.wallGhost) is shown: InGameUI::setMouseCursor takes Mouse::NONE over the world (over
 /// the interface its own: STAND-IN, as E229's). Never under GGC_RA3_PLACE_HIDE_POINTER_OLD=1

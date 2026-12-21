@@ -132,6 +132,8 @@ public:
 
 	Real getRadius() const;
 	Real getAbsorbed() const { return m_absorbed; }
+	/// Retail 1.12 0x005285A0 / 0x00523F80: remaining shield fraction (0..1] while shield dome is active
+	static Bool activeShieldRatioOf(const Object *obj, Real &outRatio);
 	/// (R10.18) how big its dome is drawn now: ShieldSize at RadiusMax, as the radius grows (0: down); for the eye
 	Real getDrawnSize() const;
 	const AsciiString &getShieldBone() const { return getRA3ShieldSphereUpdateModuleData()->m_shieldBone; }

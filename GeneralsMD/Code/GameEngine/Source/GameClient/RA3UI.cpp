@@ -933,7 +933,15 @@ int aMouse(lua_State *L)
 {
 	const lua_Number x = luaL_checknumber(L, 1);
 	const lua_Number y = luaL_checknumber(L, 2);
-	lua_pushboolean(L, playerOf(L).mouseMove(static_cast<int>(floor(x)), static_cast<int>(floor(y))));
+	const Bool over = playerOf(L).mouseMove(static_cast<int>(floor(x)), static_cast<int>(floor(y))) ? TRUE : FALSE;
+	g_mouseOverInterface = over;
+	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(hudResetOld != nullptr && hudResetOld[0] == '1') && TheInGameUI)
+	{
+		TheInGameUI->refreshRA3WorldCursor();
+	}
+	lua_pushboolean(L, over != FALSE);
 	return 1;
 }
 
@@ -1187,9 +1195,14 @@ int aCursor(lua_State *L)
 		lua_pushboolean(L, 0);
 		return 1;
 	}
+	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	const Bool hudResetOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(hudResetOld != nullptr && hudResetOld[0] == '1');
 	if (lua_isnoneornil(L, 1))
 	{
 		TheMouse->setCursorOverride(Mouse::INVALID_MOUSE_CURSOR);
+		if (hudResetOn && TheInGameUI)
+			TheInGameUI->refreshRA3WorldCursor();
 		lua_pushboolean(L, 1);
 		return 1;
 	}
@@ -1199,7 +1212,15 @@ int aCursor(lua_State *L)
 		lua_pushboolean(L, 0);
 		return 1;
 	}
-	TheMouse->setCursorOverride(static_cast<Mouse::MouseCursor>(index));
+	const Mouse::MouseCursor mc = static_cast<Mouse::MouseCursor>(index);
+	TheMouse->setCursorOverride(mc);
+	if (hudResetOn)
+	{
+		if (g_mouseOverInterface && TheInGameUI)
+			TheInGameUI->setMouseCursor(Mouse::ARROW);
+		else
+			TheMouse->setCursor(mc);
+	}
 	lua_pushboolean(L, 1);
 	return 1;
 }
@@ -1569,7 +1590,14 @@ Bool RA3UI::mouseMove(Int x, Int y)
 		return g_mouseOverInterface = FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
-	return g_mouseOverInterface = used;
+	g_mouseOverInterface = used;
+	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(hudResetOld != nullptr && hudResetOld[0] == '1') && TheInGameUI)
+	{
+		TheInGameUI->refreshRA3WorldCursor();
+	}
+	return g_mouseOverInterface;
 }
 
 //-------------------------------------------------------------------------------------------------

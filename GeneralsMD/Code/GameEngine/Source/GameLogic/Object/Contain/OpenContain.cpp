@@ -1011,7 +1011,9 @@ void OpenContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *n
 
 	const Bool heliBoardOld = (GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') ||
 		(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1');
+	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 	if (!heliBoardOld && Pathfinder::ra3Rules4Game() && getObject()->isKindOf( KINDOF_AIRCRAFT ) &&
+	    !(parked >= 0 && RA3WeaponStatuses::isOn( getObject(), parked )) &&
 	    (getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || getObject()->isSignificantlyAboveTerrain()))
 		return;
 

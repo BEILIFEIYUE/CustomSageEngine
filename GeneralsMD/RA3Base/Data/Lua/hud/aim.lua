@@ -38,9 +38,23 @@ local function mode(a, on)
 end
 
 local function lost()
+  local onCancel = current and current.onCancel
+  if current then
+    current.onCancel = nil
+  end
   mode(current, false)
   current = nil
   cursor(nil)
+  if onCancel then
+    onCancel()
+  end
+end
+
+local function finishPick()
+  if current then
+    current.onCancel = nil
+    aim.cancel()
+  end
 end
 
 local function rmbScrollAllowed()
@@ -87,7 +101,7 @@ local function input(event, x, y)
   elseif event == "release" then
     local at = game.pick(x, y)
     if at.x then
-      aim.cancel()	-- (first: what it does may aim again)
+      finishPick()	-- (first: what it does may aim again)
       a.fn(at.x, at.y, at)
     end
     return true
@@ -95,9 +109,9 @@ local function input(event, x, y)
   return false
 end
 
-function aim.start(what, fn, clickMode, step, at)
+function aim.start(what, fn, clickMode, step, at, onCancel)
   aim.cancel()
-  current = { what = what, fn = fn, mode = clickMode }
+  current = { what = what, fn = fn, mode = clickMode, onCancel = onCancel }
   ui.capture(input, lost)
   cursor(what, step, at)
   mode(current, true)
@@ -105,10 +119,15 @@ end
 
 function aim.cancel()
   if current then
+    local onCancel = current.onCancel
+    current.onCancel = nil
     mode(current, false)
     current = nil
     ui.capture(nil)
     cursor(nil)
+    if onCancel then
+      onCancel()
+    end
   end
 end
 
@@ -117,7 +136,7 @@ function aim.at(x, y, picked)
   if not a then
     return false
   end
-  aim.cancel()
+  finishPick()
   a.fn(x, y, picked or { x = x, y = y })
   return true
 end

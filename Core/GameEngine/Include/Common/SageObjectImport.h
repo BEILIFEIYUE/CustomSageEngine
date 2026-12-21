@@ -1361,6 +1361,11 @@ struct BinaryUpgradeModuleSpec
 	bool rectangular = false;
 	std::vector<std::string> objectsOrSources;
 	std::string fxLineBoneName;
+	std::string radarDrawModule;
+	bool hasRadarRotateSpeed = false;
+	float radarRotateSpeed = 0.1f;
+	bool hasRadarRotateOffset = false;
+	float radarRotateOffset = 0.0f;
 	// RA3AudioLoopUpgrade
 	std::string soundToPlay;
 	uint32_t killAfterMS = 0;
@@ -1452,6 +1457,7 @@ struct BinarySpecialPowerBaseSpec
 	int ra3MaxAircraftToRecall = 0;
 	bool ra3PlayReturnVoice = false;
 	int ra3ObjectFilterDistType = 0;
+	std::string ra3CanAffectFilter;
 	std::string ra3SetModelCondition;
 	uint32_t ra3SetModelConditionTimeMs = 0;
 };
@@ -1483,6 +1489,9 @@ struct BinaryChronoPowerSpec
 	std::string ra3TargetMarker;
 	bool ra3RiftTeleport = false;
 	std::string ra3RiftShader;
+	std::string ra3InitiateFX;
+	std::string ra3TriggerFX;
+	std::string ra3TargetFX;
 };
 
 struct BinaryToggleAbilitySpec

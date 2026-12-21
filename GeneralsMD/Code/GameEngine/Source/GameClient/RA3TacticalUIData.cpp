@@ -33,6 +33,7 @@
 #include "Common/SageXmlView.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/Display.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/KeyDefs.h"
@@ -1854,6 +1855,15 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 			outCursor = Mouse::WAYPOINT;
 			return true;
 		}
+		if (hintType == GameMessage::MSG_SET_RALLY_POINT_HINT)
+		{
+			const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+			if (!(hudResetOld != nullptr && hudResetOld[0] == '1'))
+			{
+				outCursor = cursorOf(g_ui.cmdSetRallyCursor, Mouse::SET_RALLY_POINT);
+				return true;
+			}
+		}
 		if (hintType == GameMessage::MSG_GET_REPAIRED_HINT)
 		{
 			outCursor = Mouse::GET_REPAIRED;
@@ -2104,6 +2114,16 @@ bool formatHotKeySlotUtf8(const char *slot, std::string &outUtf8)
 	}
 	outUtf8 = wideToUtf8(u);
 	return !outUtf8.empty();
+}
+
+Int scaledMessageFontPointSize(Int displayHeight)
+{
+	ensureLoaded();
+	const Int basePx = g_ui.message.valid ? static_cast<Int>(g_ui.message.font.size) : 12;
+	const Int h = displayHeight > 0 ? displayHeight
+	                                : ((TheDisplay && TheDisplay->getHeight() > 0) ? TheDisplay->getHeight() : 768);
+	const Real px = static_cast<Real>(basePx) * (static_cast<Real>(h) / 768.0f);
+	return std::max<Int>(6, static_cast<Int>(REAL_TO_INT_FLOOR(px * 0.75f + 0.5f)));
 }
 
 } // namespace RA3TacticalUIData

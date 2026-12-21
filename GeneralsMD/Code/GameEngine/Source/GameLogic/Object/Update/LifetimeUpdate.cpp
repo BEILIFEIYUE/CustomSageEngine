@@ -139,8 +139,21 @@ UnsignedInt LifetimeUpdate::calcSleepDelay(UnsignedInt minFrames, UnsignedInt ma
 {
 	UnsignedInt delay = GameLogicRandomValue( minFrames, maxFrames );
 	if (delay < 1) delay = 1;
-	m_dieFrame = TheGameLogic->getFrame() + delay;
+	m_startFrame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	m_dieFrame = m_startFrame + delay;
 	return delay;
+}
+
+Real LifetimeUpdate::getLifetimeProgress() const
+{
+	if (!TheGameLogic || m_dieFrame <= m_startFrame)
+		return 1.0f;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now >= m_dieFrame)
+		return 1.0f;
+	if (now <= m_startFrame)
+		return 0.0f;
+	return static_cast<Real>(now - m_startFrame) / static_cast<Real>(m_dieFrame - m_startFrame);
 }
 
 UnsignedInt LifetimeUpdate::scheduleNextCountdown(UnsignedInt now)

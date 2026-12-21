@@ -381,4 +381,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 bool formatHotKeySlot(const char *slot, UnicodeString &outText);
 bool formatHotKeySlotUtf8(const char *slot, std::string &outUtf8);
 
+/// Retail 1.12 0x00A8ACA0: scale UIMessageDisplay.Font.Size (768p reference pixels) to GDI 96-DPI point size
+Int scaledMessageFontPointSize(Int displayHeight = 0);
+
 } // namespace RA3TacticalUIData

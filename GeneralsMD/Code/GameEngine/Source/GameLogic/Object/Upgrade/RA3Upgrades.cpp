@@ -523,6 +523,9 @@ void RA3TechUpgradeReceiverModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_radius) },
 		{ "Rectangular", INI::parseBool, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_rectangular) },
 		{ "FXLineBoneName", INI::parseAsciiString, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_fxLineBoneName) },
+		{ "RadarDrawModule", INI::parseAsciiString, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_radarDrawModule) },
+		{ "RadarRotateSpeed", INI::parseReal, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_radarRotateSpeed) },
+		{ "RadarRotateOffset", INI::parseReal, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_radarRotateOffset) },
 		{ "Sources", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3TechUpgradeReceiverModuleData, m_sources) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -736,6 +739,91 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 		if (Player *p = ThePlayerList->getNthPlayer(i))
 			p->iterateObjects(PairCollector::visit, &pc);
+}
+
+Bool RA3TechUpgradeReceiver::stepRadarForDrawModule( const Object *obj, const char *drawModuleTag, AsciiString &outBone, Real &outAngle )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_TECH_RADAR_TURN_OLD");
+	if (!obj || !drawModuleTag || !drawModuleTag[0] || !TheGlobalData || !TheGlobalData->m_ra3Only ||
+	    !Pathfinder::ra3Rules4Game() || !TheGameLogic || (v != nullptr && v[0] == '1'))
+		return FALSE;
+
+	RA3TechUpgradeReceiver *holder = nullptr;
+	RA3TechUpgradeReceiver *active = nullptr;
+	const Object *activeSrc = nullptr;
+	eachReceiver(obj, [&](RA3TechUpgradeReceiver *r)
+	{
+		const RA3TechUpgradeReceiverModuleData *d = r->getRA3TechUpgradeReceiverModuleData();
+		if (d->m_radarDrawModule.isEmpty() || d->m_fxLineBoneName.isEmpty() ||
+		    _stricmp(d->m_radarDrawModule.str(), drawModuleTag) != 0)
+			return;
+		if (!holder)
+			holder = r;
+		if (!active && r->ra3SourceID() != INVALID_ID && !r->ra3SourceBroken())
+		{
+			if (const Object *src = TheGameLogic->findObjectByID(r->ra3SourceID()))
+				if (!src->isEffectivelyDead())
+				{
+					active = r;
+					activeSrc = src;
+				}
+		}
+	});
+	if (!holder)
+		return FALSE;
+
+	const RA3TechUpgradeReceiverModuleData *d = (active ? active : holder)->getRA3TechUpgradeReceiverModuleData();
+	outBone = d->m_fxLineBoneName;
+	if (!activeSrc)
+	{
+		if (holder->m_radarStepFrame == 0)
+			return FALSE;
+		outAngle = holder->m_radarAngle;
+		return TRUE;
+	}
+
+	// Retail 1.12 TechUpgradeReceiver::update (0x00741BA0): step FX_RADAR bone Z-rotation toward active tech source
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (holder->m_radarTrackID != activeSrc->getID())
+	{
+		holder->m_radarTrackID = activeSrc->getID();
+		holder->m_radarPrevSign = 0.0f;
+	}
+	if (holder->m_radarStepFrame != now)
+	{
+		holder->m_radarStepFrame = now;
+		const Coord3D *myPos = obj->getPosition();
+		const Coord3D *srcPos = activeSrc->getPosition();
+		const Real dx = srcPos->x - myPos->x;
+		const Real dy = srcPos->y - myPos->y;
+		const Real dz = srcPos->z - myPos->z;
+		const Real lenSq = dx * dx + dy * dy + dz * dz;
+		if (lenSq > 1e-6f)
+		{
+			const Real invLen = 1.0f / sqrtf(lenSq);
+			const Real nx = dx * invLen;
+			const Real ny = dy * invLen;
+			const Real testAngle = d->m_radarRotateOffset + holder->m_radarAngle;
+			const Real dot = -nx * sinf(testAngle) + ny * cosf(testAngle);
+			const Real prev = holder->m_radarPrevSign;
+			const Bool crossed = (prev < 0.0f && dot > 0.0f) || (prev > 0.0f && dot < 0.0f);
+			if (!crossed)
+			{
+				if (dot < 0.0f)
+				{
+					holder->m_radarAngle += d->m_radarRotateSpeed;
+					holder->m_radarPrevSign = -1.0f;
+				}
+				else
+				{
+					holder->m_radarAngle -= d->m_radarRotateSpeed;
+					holder->m_radarPrevSign = 1.0f;
+				}
+			}
+		}
+	}
+	outAngle = holder->m_radarAngle;
+	return TRUE;
 }
 
 Bool RA3TechUpgradeReceiver::ra3FindSource()

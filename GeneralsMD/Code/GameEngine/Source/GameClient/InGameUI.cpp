@@ -578,6 +578,15 @@ void InGameUI::refreshRA3WorldCursor()
 	if (!TheGlobalData || !TheGlobalData->m_headless)
 	{
 		Drawable *draw = nullptr;
+		const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+		const Bool hudResetOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(hudResetOld != nullptr && hudResetOld[0] == '1');
+		if (hudResetOn && RA3UI::mouseOverInterface())
+		{
+			m_mousedOverDrawableID = INVALID_DRAWABLE_ID;
+			setMouseCursor(Mouse::ARROW);
+			return;
+		}
 		if (io && TheTacticalView)
 		{
 			if (selCurFix)
@@ -664,6 +673,9 @@ void InGameUI::refreshRA3WorldCursor()
 	case GameMessage::MSG_CAPTUREBUILDING:
 		hintType = GameMessage::MSG_CAPTUREBUILDING_HINT;
 		break;
+	case GameMessage::MSG_SET_RALLY_POINT:
+		hintType = GameMessage::MSG_SET_RALLY_POINT_HINT;
+		break;
 	default:
 		break;
 	}
@@ -725,6 +737,7 @@ void InGameUI::refreshRA3WorldCursor()
 		case GameMessage::MSG_DO_REPAIR_HINT: setMouseCursor(Mouse::DO_REPAIR); return;
 		case GameMessage::MSG_RESUME_CONSTRUCTION_HINT: setMouseCursor(Mouse::RESUME_CONSTRUCTION); return;
 		case GameMessage::MSG_CAPTUREBUILDING_HINT: setMouseCursor(Mouse::CAPTUREBUILDING); return;
+		case GameMessage::MSG_SET_RALLY_POINT_HINT: setMouseCursor(Mouse::SET_RALLY_POINT); return;
 		default: break;
 		}
 	}
@@ -738,6 +751,18 @@ void InGameUI::setMouseCursor(Mouse::MouseCursor c)
 {
 	if (!TheMouse)
 		return;
+
+	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	const Bool hudResetOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(hudResetOld != nullptr && hudResetOld[0] == '1');
+	if (hudResetOn && RA3UI::mouseOverInterface() && c != Mouse::SCROLL)
+	{
+		const Mouse::MouseCursor savedOverride = TheMouse->getCursorOverride();
+		TheMouse->setCursorOverride(Mouse::INVALID_MOUSE_CURSOR);
+		TheMouse->setCursor(Mouse::ARROW);
+		TheMouse->setCursorOverride(savedOverride);
+		return;
+	}
 
 	// OpenCNC (Red Alert 3, 2026-10-29): a power or an ability aimed through the interface (game.aimCursor): its button's
 	// cursors over the world, the valid one over what it can be aimed at, else the invalid one (the stop sign)
@@ -2659,6 +2684,7 @@ void InGameUI::addMessageText( const UnicodeString& formattedMessage, const RGBC
 	AsciiString msgFontName = m_messageFont;
 	Int msgPointSize = m_messagePointSize;
 	Bool msgBold = m_messageBold;
+	Bool ra3DirectMsgPointSize = FALSE;
 	if (RA3TacticalUIData::tacticalUIDataOn())
 	{
 		const RA3TacticalUIData::MessageDisplayDataSpec &md = RA3TacticalUIData::messageDisplay();
@@ -2668,7 +2694,17 @@ void InGameUI::addMessageText( const UnicodeString& formattedMessage, const RGBC
 			color2 = GameMakeColor(md.color2[0], md.color2[1], md.color2[2], 255);
 			if (!md.font.name.empty())
 				msgFontName = md.font.name.c_str();
-			msgPointSize = static_cast<Int>(md.font.size);
+			const char *fontScaleOld = GGC_LOGIC_ENV("GGC_RA3_MSG_FONT_SCALE_OLD");
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(fontScaleOld != nullptr && fontScaleOld[0] == '1'))
+			{
+				msgPointSize = RA3TacticalUIData::scaledMessageFontPointSize();
+				ra3DirectMsgPointSize = TRUE;
+			}
+			else
+			{
+				msgPointSize = static_cast<Int>(md.font.size);
+			}
 			msgBold = md.font.bold ? TRUE : FALSE;
 		}
 	}
@@ -2699,7 +2735,7 @@ void InGameUI::addMessageText( const UnicodeString& formattedMessage, const RGBC
 	m_uiMessages[ 0 ].timestamp = TheGameLogic->getFrame();
 	m_uiMessages[ 0 ].displayString = TheDisplayStringManager->newDisplayString();
 	m_uiMessages[ 0 ].displayString->setFont( TheFontLibrary->getFont( msgFontName,
-																						TheGlobalLanguageData->adjustFontSize(msgPointSize), msgBold ) );
+																						ra3DirectMsgPointSize ? msgPointSize : TheGlobalLanguageData->adjustFontSize(msgPointSize), msgBold ) );
 	m_uiMessages[ 0 ].displayString->setText( m_uiMessages[ 0 ].fullText );
 
 	//
@@ -2849,6 +2885,15 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
 		}
 
 		window = window->winGetParent();
+	}
+	{
+		const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(hudResetOld != nullptr && hudResetOld[0] == '1') && RA3UI::mouseOverInterface())
+		{
+			underWindow = true;
+			m_mousedOverDrawableID = INVALID_DRAWABLE_ID;
+		}
 	}
 	if (underWindow)
 	{
@@ -3179,6 +3224,14 @@ void InGameUI::createCommandHint( const GameMessage *msg )
 		}
 
 		window = window->winGetParent();
+	}
+	{
+		const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(hudResetOld != nullptr && hudResetOld[0] == '1') && RA3UI::mouseOverInterface())
+		{
+			underWindow = true;
+		}
 	}
 
 	//Add basic logic to determine if we can select a unit (or hint)

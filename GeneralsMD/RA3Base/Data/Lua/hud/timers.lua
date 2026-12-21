@@ -32,6 +32,9 @@ end
 
 local function timeText(t)
   if (t.ready or 0) >= 1 then
+    if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TIMER_ZERO_TEXT_OLD") then
+      return "0:00"
+    end
     return readyText()
   end
   local secs = math.max(0, math.ceil(t.seconds or 0))
