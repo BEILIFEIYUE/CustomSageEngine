@@ -837,6 +837,15 @@ void PhysicsBehavior::ra3Finish(Bool keepMatrix)
 		f.releaseHeld = FALSE;
 		obj->clearDisabled(DISABLED_HELD);
 		RA3WeaponStatuses::set(obj, "LIFTED_INTO_AIR", FALSE);
+		// OpenCNC (Empire Playtest-2 E7, IDA 0x007D6100 / 0x007D6370 -> 0x00745A50): letGo() launches dropped units on a ballistic
+		// fall with STUNNED_FLAILING still active in mid-air; clear STUNNED_FLAILING and IMPENDING_DOOM once the fall finishes/aborts.
+		const char *flailClearOld = GGC_LOGIC_ENV("GGC_RA3_YURIKO_DROP_FLAIL_CLEAR_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(flailClearOld != nullptr && flailClearOld[0] == '1'))
+		{
+			obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+			obj->clearModelConditionState(MODELCONDITION_IMPENDING_DOOM);
+		}
 	}
 	if (keepMatrix)
 	{

@@ -77,6 +77,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/UnitTrace.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"	// OpenCNC (rules 4, E236 12-12, L5 9-5 STRAFE_NOIDLE)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -1537,18 +1538,24 @@ Bool AIUpdateInterface::rauMultiTurretOn(const Object *obj)
 		return FALSE;
 	if (SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising)
 		return TRUE;
-	// OpenCNC (Soviet Playtest-20 S4: 0x007AD200 / 0x007655B0 WeaponSetUpdate::update independent multi-turret slots in base RA3 1.12,
-	// e.g. SovietAntiInfantryVehicle Sickle 3 independent chaingun turrets ID=1,2,3)
+	// OpenCNC (Soviet Playtest-20 S4 + Empire Playtest-2 E5: 0x007AD200 / 0x0079A2D0 / 0x007AD3C0 WeaponSetUpdate::update independent
+	// multi-turret slots in base RA3 1.12, matching SageObjectImport::ra3BaseMultiTurretObjectOn turretIds.size() >= 2 so 2-turret units
+	// like JapanAntiStructureShip Shogun Battleship activate both TurretA and TurretB independently and simultaneously on broadside).
 	const char *sickleOld = GGC_LOGIC_ENV("GGC_RA3_SICKLE_MULTITURRET_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && !(sickleOld != nullptr && sickleOld[0] == '1'))
 	{
+		const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+		const Bool allow2Plus = !(multi2Old != nullptr && multi2Old[0] == '1');
 		Int slotTurrets = 0;
-		if (const AIUpdateInterface *ai = obj->getAI())
+		const AIUpdateInterface *ai = obj->getAI();
+		if (ai != nullptr)
 		{
 			for (int t = 0; t < MAX_TURRETS; ++t)
 				if (ai->m_turretAI[t] != nullptr && ai->m_turretAI[t]->isRA3SlotTurret())
 					++slotTurrets;
 		}
+		if (allow2Plus)
+			return slotTurrets >= 1 && ai != nullptr && ai->m_turretAI[TURRET_MAIN] != nullptr;
 		return slotTurrets >= 2;
 	}
 	return FALSE;
@@ -2618,7 +2625,7 @@ UpdateSleepTime AIUpdateInterface::update()
 	// keeps its state but neither runs it nor moves: its path and move requests go (it finds its way again on the
 	// ground); the turrets go on (above), new shots do not. Landed, it goes on with what it was doing (7CE130: no
 	// idling)
-	const Bool ra3Aloft = ra3InFlightNow();
+	const Bool ra3Aloft = ra3InFlightNow() || RA3LiftObjectUpdate::isCrashingAirborne(getObject());
 	const Bool ra3KnockWake = ra3KnockWakeOn();
 	if (ra3Aloft)
 	{
@@ -3078,7 +3085,19 @@ UpdateSleepTime AIUpdateInterface::update()
 		else
 		if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft)
 		{
-			if (Object *victim = getCurrentVictim())
+			const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+			const Bool atGroundPos = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(multi2Old != nullptr && multi2Old[0] == '1') && getStateMachine() != nullptr &&
+				getStateMachine()->getGoalObject() == nullptr && getAIStateType() == AI_ATTACK_POSITION;
+			if (atGroundPos)
+			{
+				if (const Coord3D *vPos = getCurrentVictimPos())
+				{
+					obj->fireIndependentWeapons(vPos);
+					subMachineSleep = UPDATE_SLEEP_NONE;
+				}
+			}
+			else if (Object *victim = getCurrentVictim())
 			{
 				obj->fireIndependentWeapons(victim);
 				subMachineSleep = UPDATE_SLEEP_NONE;
@@ -5165,6 +5184,18 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 	if (getObject()->isKindOf(KINDOF_IMMOBILE))
 		return UPDATE_SLEEP_FOREVER;
 
+	if (RA3LiftObjectUpdate::isCrashingAirborne(getObject()))
+	{
+		if (PhysicsBehavior *phys = getObject()->getPhysics())
+		{
+			phys->scrubVelocity2D(0.0f);
+			phys->scrubVelocityZ(0.0f);
+		}
+		if (m_ra3Mover != nullptr)
+			m_ra3Mover->ra3HoverStop();
+		return UPDATE_SLEEP_NONE;
+	}
+
 	// OpenCNC (rules 4, E255 12-13, the fourth cycle's no. 5: MOVER_IMMOBILE; R51-86, 7DCFD0 7DD01F-7DD061, E2) Red Alert 3's status 51
 	// IMMOBILE (52 IMMOBILE_ALLOW_ROTATE unless turning): no move this frame (ra3MoverImmobileHolds); the move under way is kept (86
 	// holds while immobile, RA3FsmTable ra3Immobile: the original's 813800), so an Athena whose shield goes up on the move stops from the
@@ -6751,7 +6782,18 @@ void AIUpdateInterface::ra3RunFireRound()
 	}
 	if (indep && !obj->isEffectivelyDead() && obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
 	{
-		if (Object *victim = getCurrentVictim())
+		const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+		const Bool atGroundPos = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(multi2Old != nullptr && multi2Old[0] == '1') && getStateMachine() != nullptr &&
+			getStateMachine()->getGoalObject() == nullptr && getAIStateType() == AI_ATTACK_POSITION;
+		if (atGroundPos)
+		{
+			if (hasPos)
+				obj->fireIndependentWeapons(&firePos);
+			else if (const Coord3D *vPos = getCurrentVictimPos())
+				obj->fireIndependentWeapons(vPos);
+		}
+		else if (Object *victim = getCurrentVictim())
 			obj->fireIndependentWeapons(victim);
 		else if (hasPos)
 			obj->fireIndependentWeapons(&firePos);
@@ -8919,6 +8961,13 @@ void AIUpdateInterface::privateAttackPosition( const Coord3D *pos, Int maxShotsT
 	//When this isn't set, the move aborts before getting into firing range, thus deadlocks.
 	getStateMachine()->setGoalObject( nullptr );
 
+	const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1'))
+	{
+		getObject()->chooseBestWeaponForTarget(nullptr, PREFER_MOST_DAMAGE, cmdSource);
+	}
+
 	// do this after setting it as the current state, as the max-shots-to-fire is reset in AttackState::onEnter()
 	weapon = getObject()->getCurrentWeapon();
 	if (weapon)
@@ -9623,7 +9672,11 @@ const Coord3D *AIUpdateInterface::getCurrentVictimPos() const
 {
 	if (getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING))
 	{
-		if (m_currentVictimID == INVALID_ID)
+		const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+		const Bool atGroundPos = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(multi2Old != nullptr && multi2Old[0] == '1') && getStateMachine() != nullptr &&
+			getStateMachine()->getGoalObject() == nullptr && getAIStateType() == AI_ATTACK_POSITION;
+		if (m_currentVictimID == INVALID_ID || atGroundPos)
 		{
 			return getStateMachine()->getGoalPosition();
 		}

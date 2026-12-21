@@ -705,6 +705,14 @@ void WeaponSet::evaluateRA3LiveSlots(const Object *obj, WeaponTemplateSet &outSe
 		active.interleaved = spec.interleaved;
 		active.criteria = spec.criteria;
 
+		const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
+		const Bool dedupOrdering = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1');
+		// OpenCNC (Empire Playtest-2 E3, IDA 0x007AD200 -> 0x007768A0 / 0x0079B8D0 _this+148[0..5]): each WeaponSlot holds at most ONE
+		// active weapon per Ordering (0..5), where a later matching conditional <Weapon> (e.g. JapanAntiInfantryInfantryWeaponBonzai on
+		// WEAPON_UPGRADED_02) overwrites an earlier unconditional <Weapon> sharing Ordering="PRIMARY_WEAPON".
+		Int orderingPos[6] = { -1, -1, -1, -1, -1, -1 };
+
 		for (size_t e = 0; e < spec.entries.size(); ++e)
 		{
 			const ThingTemplate::RA3WeaponSlotEntry &entry = spec.entries[e];
@@ -720,7 +728,18 @@ void WeaponSet::evaluateRA3LiveSlots(const Object *obj, WeaponTemplateSet &outSe
 				continue;
 			const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(entry.weaponName) : nullptr;
 			if (wt != nullptr)
-				active.weapons.push_back(wt);
+			{
+				if (dedupOrdering && entry.ordering >= 0 && entry.ordering < 6 && orderingPos[entry.ordering] >= 0)
+				{
+					active.weapons[(size_t)orderingPos[entry.ordering]] = wt;
+				}
+				else
+				{
+					if (dedupOrdering && entry.ordering >= 0 && entry.ordering < 6)
+						orderingPos[entry.ordering] = (Int)active.weapons.size();
+					active.weapons.push_back(wt);
+				}
+			}
 		}
 
 		if (!active.weapons.empty())
@@ -903,6 +922,22 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 					m_ra3Cache.push_back(m_weapons[k]);
 					ra3CacheNote(obj, m_weapons[k], "parked");
 				}
+		// OpenCNC (Empire Playtest-2 E6, JapanAntiAirShip.xml): when an RA3 weapon set transitions (e.g. Sky-Wing ordering B gun ->
+		// Sea-Wing ordering A missiles), clear orphaned _A/_B/_C weapon firing/using model conditions from replaced slots.
+		const char *seawingTracerOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_TRACER_SLOT_OLD");
+		if (before != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1'))
+		{
+			Bool anySlotChanged = FALSE;
+			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+				if ((m_weapons[k] ? m_weapons[k]->getTemplate() : nullptr) != set->getNth((WeaponSlotType)k))
+				{
+					anySlotChanged = TRUE;
+					break;
+				}
+			if (anySlotChanged)
+				const_cast<Object *>(obj)->clearRA3WeaponFiringConditions();
+		}
 		for (Int i = WEAPONSLOT_COUNT - 1; i >= PRIMARY_WEAPON ; --i)
 		{
 			Weapon *old = m_weapons[i];
@@ -2071,13 +2106,25 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 	const Object *containedBy = source->getContainedBy();
 	Bool hasAWeaponInRange = FALSE;
 	Bool hasAWeapon				 = FALSE;
-	for (Int slot = 0; slot < WEAPONSLOT_COUNT - 1; ++slot)
+	const char *ykAirOld = GGC_LOGIC_ENV("GGC_RA3_YURIKO_AIRBORNE_KILL_OLD");
+	const Bool ra3AllSlotsRange = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(ykAirOld != nullptr && ykAirOld[0] == '1');
+	const Int slotEnd = ra3AllSlotsRange ? (Int)WEAPONSLOT_COUNT : (Int)(WEAPONSLOT_COUNT - 1);
+	for (Int slot = 0; slot < slotEnd; ++slot)
 	{
-		Weapon *weaponToTestForRange = m_weapons[ m_curWeapon ];
+		if (ra3AllSlotsRange && specificSlot != (WeaponSlotType)-1 && slot != (Int)specificSlot)
+			continue;
+		Weapon *weaponToTestForRange = ra3AllSlotsRange ? m_weapons[ slot ] : m_weapons[ m_curWeapon ];
 		if ( weaponToTestForRange )
 		{
 			hasAWeapon = TRUE;
-			if ((m_totalAntiMask & targetAntiMask) == 0)//we don't care to check for this weapon
+			if (ra3AllSlotsRange)
+			{
+				if ((weaponToTestForRange->getAntiMask() & targetAntiMask) == 0 ||
+				    (!ra3AntiOld() && (weaponToTestForRange->getForbiddenAntiMask() & targetAntiMask) != 0))
+					continue;
+			}
+			else if ((m_totalAntiMask & targetAntiMask) == 0)//we don't care to check for this weapon
 				continue;
 
 			Bool handled = FALSE;

@@ -35,6 +35,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/GameClient.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Object.h"
@@ -1400,7 +1401,11 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	};
 	if (laserId >= 0)
 	{
-		if (!r.beams.empty() && r.beams.back().on && now < r.beams.back().end)
+		const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
+		const bool seamlessRenew = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(laserFrameOld != nullptr && laserFrameOld[0] == '1');
+		if (!r.beams.empty() && r.beams.back().on &&
+		    (seamlessRenew && !onlyIfInactive ? (now <= r.beams.back().end) : (now < r.beams.back().end)))
 		{
 			if (onlyIfInactive)
 				return;
@@ -1459,7 +1464,10 @@ Bool RA3LaserDraw::getActiveLaserTarget(Int laserId, Coord3D& outTarget) const
 	const bool rauStrict = r->look.isUprising && !rauCompatOld;
 	if (!statusNow(r->look.rule, r->look.valid, owner, rauStrict))
 		return FALSE;
-	const UnsignedInt now = TheGameLogic->getFrame();
+	const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
+	const bool useClientFrame = TheGameClient != nullptr && TheGlobalData && TheGlobalData->m_ra3Only &&
+		Pathfinder::ra3Rules4Game() && !(laserFrameOld != nullptr && laserFrameOld[0] == '1');
+	const UnsignedInt now = useClientFrame ? TheGameClient->getFrame() : TheGameLogic->getFrame();
 	for (const Beam &b : r->beams)
 	{
 		if (!b.on || now >= b.end)
@@ -1481,7 +1489,14 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		return;
 	RA3Render::View view;
 	bool viewMade = false;
-	const UnsignedInt now = TheGameLogic->getFrame();
+	// OpenCNC (Empire Playtest-2 E2, IDA 0x00761D30 / 0x007C3A40 / 0x005CC400): GameLogic::update post-increments m_frame at the end of
+	// each tick after setting TheGameClient->setFrame(now), so a 2-frame (0.1s) continuous beam like JapanAntiVehicleInfantryTech3LockDownGun
+	// (shot at F=100 -> b.end=102, next shot due on logic tick 102) must test against TheGameClient->getFrame() (101 after tick 101) rather
+	// than post-incremented TheGameLogic->getFrame() (already 102 before tick 102 runs), preventing 50%-duty-cycle 7.5 Hz strobe flicker.
+	const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
+	const bool useClientFrame = TheGameClient != nullptr && TheGlobalData && TheGlobalData->m_ra3Only &&
+		Pathfinder::ra3Rules4Game() && !(laserFrameOld != nullptr && laserFrameOld[0] == '1');
+	const UnsignedInt now = useClientFrame ? TheGameClient->getFrame() : TheGameLogic->getFrame();
 	for (RA3LaserDraw *d = s_firstLaser; d; d = d->m_next)
 	{
 		// (R10.18) a converging beam lights by itself: read what it is first
@@ -1939,8 +1954,13 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 		}
 		// (2026-10-28) its weapon where the object's weapon set has it now (a weapon set for an upgrade: the IFV's spy
 		// pistol, RA3 slot 4, is in no slot of the default set); else the default set's slot
+		// OpenCNC (Empire Playtest-2 E6, JapanAntiAirShip.xml:696-698 TracerModelDraw WeaponSlotType="SECONDARY_WEAPON"):
+		// never fall back to baked r.look.engineSlot when engineSlotNow returns -1 for an inactive weapon ordering (e.g. Sea-Wing in water).
 		r.slotNow = TheGlobalData->m_ra3Only ? RA3ModelDraw::engineSlotNow(d->getRA3ModelDrawModuleData(), obj, r.look.slotId, r.look.ordering) : -1;
-		const Int slot = r.slotNow >= 0 ? r.slotNow : r.look.engineSlot;
+		const char *seawingTracerOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_TRACER_SLOT_OLD");
+		const bool strictRa3Slot = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			d->getRA3ModelDrawModuleData()->m_gameObject.isNotEmpty() && !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1');
+		const Int slot = r.slotNow >= 0 ? r.slotNow : (strictRa3Slot ? -1 : r.look.engineSlot);
 		const bool strictLoss = tracerTargetLossOn();
 		const bool canEmit = statusNow(r.look.rule, r.look.valid, obj) && slot >= 0;
 		if (!canEmit && !strictLoss)

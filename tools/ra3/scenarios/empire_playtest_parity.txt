@@ -87,13 +87,13 @@ faction: Japan Allies
 11: expect jpp_wat status UNDER_CONSTRUCTION
 11: expect jpp_wat condition OVER_WATER
 
-# E3: Imperial Warrior Banzai + force-attack ground -> uses Bonzai katana (WEAPON_UPGRADED_02 + USER_1) without FIRING_A rifle
+# E3: Imperial Warrior Banzai + force-attack ground -> uses Bonzai katana (WEAPON_UPGRADED_02 + USER_1, 1-shot 1.0s melee swing at range 15, NOT 5-shot rifle burst at range 150)
 8: iw ability RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
 13: measure iw
-15: iw attackground near iw 15 0
+15: iw attackground near iw 80 0
 24: expect iw status WEAPON_UPGRADED_02
 24: expect iw condition USER_1
-28: expect iw nocondition FIRING_A
+24: expect iw shots == 0
 
 # E16: Japan Engineer sprint (10s = 150 frames -> BusyDurationOnExit 3s = 45 frames at frame ~160..200)
 8: jeng ability RA3_SpecialPower_JapanEngineerSprint
@@ -133,10 +133,10 @@ faction: Japan Allies
 12: shogun attack shogun_rear
 
 # --- Mid-run Checks ---
-# E3: Imperial Warrior swung katana on ground without FIRING_A rifle
+# E3: Imperial Warrior ran up to melee range of ground point (+80) and swung katana (1..2 shots, never 5-shot rifle burst from range 150)
 45: measure iw report
-45: expect iw shots > 0
-45: expect iw nocondition FIRING_A
+45: expect iw shots >= 1
+45: expect iw shots <= 2
 
 # E6: gt_vic is lifted, STUNNED_FLAILING, and animation is NOT paused despite HELD/disabled
 45: expect gt_vic status LIFTED_INTO_AIR

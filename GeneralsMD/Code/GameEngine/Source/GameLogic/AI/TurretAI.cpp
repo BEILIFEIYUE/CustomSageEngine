@@ -1641,6 +1641,14 @@ void TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )
 //----------------------------------------------------------------------------------------------------------
 void TurretAI::setTurretTargetPosition( const Coord3D* pos )
 {
+	const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+	if (!m_ra3OwnSet && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(multi2Old != nullptr && multi2Old[0] == '1'))
+	{
+		m_ra3Assigned = INVALID_ID;
+		m_ra3Dropped = FALSE;
+		m_ra3OwnHeld = FALSE;
+	}
 	const Bool rauSlotPos = isRA3SlotTurret() &&
 		(TurretAI::ra3SlotTurretsOn() ||
 		 (!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
@@ -2295,6 +2303,24 @@ StateReturnType TurretAIAimTurretState::update()
 
 	// For now, we require that we're within range before we can successfully exit the AIM state,
 	// and move into the FIRE state.
+	const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+	if (!m_ra3Busy && AIUpdateInterface::rauMultiTurretOn(obj) && !(multi2Old != nullptr && multi2Old[0] == '1'))
+	{
+		if (turnAlignedToNemesis && pitchAlignedToNemesis && targetType == TARGET_OBJECT && enemyForDistanceCheckOnly != nullptr)
+		{
+			turret->m_ra3SlotAimFrame = TheGameLogic->getFrame();
+			turret->m_ra3SlotAimTarget = enemyForDistanceCheckOnly->getID();
+		}
+		else if (turnAlignedToNemesis && pitchAlignedToNemesis && targetType == TARGET_POSITION)
+		{
+			turret->m_ra3SlotAimFrame = TheGameLogic->getFrame();
+			turret->m_ra3SlotAimTarget = INVALID_ID;
+		}
+		else
+		{
+			turret->m_ra3SlotAimTarget = INVALID_ID;
+		}
+	}
 	if (turnAlignedToNemesis && pitchAlignedToNemesis &&
 		((enemyForDistanceCheckOnly && curWeapon->isWithinAttackRange(obj, enemyForDistanceCheckOnly)) ||
 		 (!enemyForDistanceCheckOnly && curWeapon->isWithinAttackRange(obj, &enemyPosition))))

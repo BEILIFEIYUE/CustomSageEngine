@@ -103,6 +103,7 @@
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"    // OpenCNC (E121 11-30, BTN-1) placedBuilding, unpackCode
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"         // (E121) INSIDE_GARRISON
 #include "GameClient/FXList.h"                          // (E121, BTN-2) TheRA3FXListPlayer: the target marker's FXList
@@ -888,6 +889,9 @@ int gObject(lua_State *L)
 	setInteger(L, "createFx", o->getDrawable() ? o->getDrawable()->ra3CreateFXState() : -1);
 	setBool(L, "locomotorTaxiing", o->getDrawable() && o->getDrawable()->getDrawConditions().test(MODELCONDITION_LOCOMOTOR_TAXIING));
 	{
+		Real droneShieldRatio = 0.0f;
+		if (RA3AttachUpdate::activeAbsorbDroneRatioOf(o, droneShieldRatio))
+			setNumber(L, "droneShieldRatio", droneShieldRatio);
 		Real shieldRatio = 0.0f;
 		if (RA3ShieldSphereUpdate::activeShieldRatioOf(o, shieldRatio))
 			setNumber(L, "shieldRatio", shieldRatio);

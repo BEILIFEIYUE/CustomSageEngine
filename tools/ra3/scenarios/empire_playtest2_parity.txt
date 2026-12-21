@@ -1,0 +1,232 @@
+# empire_playtest2_parity: Automated RA3 1.12 parity verification for Empire Playtest-2 items E1-E9 (rules 4, map_mp_2_feasel1).
+# Verifies binary (bin) and INI (ini, GGC_RA3_BIN_BIND=0) dual-channel parity across:
+# - E1: Point Defense Drones extra second health bar UI (0x005389D0 -> 0x00538890 ABSORB_ALL_DAMAGE cyan bar + droneShieldRatio)
+# - E2: Rocket Angel Paralysis Whip continuous laser rendering without alternating-frame strobe flicker (TheGameClient->getFrame())
+# - E3: Imperial Warrior Banzai (F) force-attacking ground overwrites Ordering=PRIMARY_WEAPON with Bonzai katana (0 rifle shots at range)
+# - E4: Yuriko AirborneKiller slam-crashes & insta-kills non-KINDOF_AIRCRAFT airborne units (Rocket Angel, Chopper-VX) AND moving planes (Apollo)
+# - E5: Shogun Battleship 2-turret independent auto-acquire (front & rear simultaneously = 6 shells), 6-shell broadside salvo, & 180-deg rear ground fire
+# - E6: Sea-Wing in water uses only AA missile launcher (no Sky-Wing tracer fallback, no stuck USING_WEAPON_B, 0 ground shots)
+# - E7: Unit dropped by Yuriko clears STUNNED_FLAILING & IMPENDING_DOOM on ballistic landing and moves normally without flailing animation
+# - E8: HelpBox contentLeftMargin = 5 (HelpBox.apt char 107) indents HelpPrerequisites yellow checkbox 4.5 units inside border with full-bleed bands
+# - E9: Chopper-VX force-attacking ground -> pressing F to land -> immediately aborts ground force-attack with 0 AA shots fired after landing
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Japan Allies
+0: anchor at 1520 1980
+0: money 50000
+0: lua tests.game.empire_playtest2_parity
+
+# Base structures for E8 HelpBox prerequisites check & protocols
+0: spawn jcy me JapanConstructionYard near start 50 700 facing 225
+0: spawn jpp me JapanPowerPlant near start -120 700 facing 225
+0: spawn jbar me JapanBarracks near start 220 700 facing 225
+
+# E1: Tsunami Tank receiving Point Defense Drones + Guardian Tank firing 1 shell to damage drone shield
+0: spawn tsunami_pdd me JapanAntiVehicleVehicleTech1 near start -320 340 facing 0
+0: spawn gt_pdd_shooter enemy AlliedAntiVehicleVehicleTech1 near tsunami_pdd 140 0 facing 180
+
+# E2: Rocket Angel Paralysis Whip continuous beam vs Guardian Tank
+0: spawn ra_whip me JapanAntiVehicleInfantryTech3 near start -320 -120 facing 0
+0: spawn gt_whip_vic enemy AlliedAntiVehicleVehicleTech1 near ra_whip 110 0 facing 180
+
+# E3: Imperial Warrior Banzai force-attacking ground on clear flat terrain at distance 80 (inside Rifle 150, outside Katana 15)
+0: spawn iw_banzai me JapanAntiInfantryInfantry near start -350 180 facing 0
+
+# E4: Yuriko anti-air slam-crash vs Rocket Angel (INFANTRY airborne), Chopper-VX (TRANSFORMER VEHICLE airborne), & moving Apollo (AIRCRAFT)
+0: spawn yk_aa1 me JapanCommandoTech1 near start 480 -180 facing 0
+0: spawn enemy_ra_air enemy JapanAntiVehicleInfantryTech3 near yk_aa1 110 0 facing 180
+0: spawn yk_aa2 me JapanCommandoTech1 near start 480 60 facing 0
+0: spawn enemy_vx_air enemy JapanAntiAirVehicleTech1 near yk_aa2 110 0 facing 180
+0: spawn yk_aa3 me JapanCommandoTech1 near start 480 320 facing 0
+0: spawn enemy_af enemy AlliedAirfield near yk_aa3 450 250 facing 225
+0: spawn enemy_apollo enemy AlliedFighterAircraft near yk_aa3 130 60 facing 180
+
+# E5A: Shogun Battleship idle dynamic auto-acquire on BOTH front (+360 N) and rear (-360 S) targets simultaneously (with Burst Drone spotters!)
+0: spawn shogun_idle me JapanAntiStructureShip at 380 1550 facing 90 onwater
+0: spawn shog_auto_front enemy AlliedAntiStructureShip at 380 1910 facing 270 onwater
+0: spawn shog_auto_rear enemy AlliedAntiStructureShip at 380 1190 facing 90 onwater
+0: spawn spot_front me JapanScoutInfantry at 340 1830 facing 90 onwater
+0: spawn spot_rear me JapanScoutInfantry at 340 1270 facing 270 onwater
+
+# E5B: Shogun Battleship broadside 6-shell dual-turret salvo (90 deg starboard, +380 E, with Burst Drone spotter)
+0: spawn shogun_broad me JapanAntiStructureShip at 300 1020 facing 90 onwater
+0: spawn shog_broad_vic enemy AlliedAntiStructureShip at 680 1020 facing 180 onwater
+0: spawn spot_broad me JapanScoutInfantry at 520 1020 facing 0 onwater
+
+# E5C: Shogun Battleship 180-deg astern force-attack ground (-400 S) -> TurretB fires 3 shells immediately with 0 deg hull turn!
+0: spawn shogun_rear_gnd me JapanAntiStructureShip at 680 1320 facing 90 onwater
+
+# E6: Sea-Wing in water (post-Sky-Wing transform while firing _B) -> must have 1 weapon, no USING_WEAPON_B / FIRING_B, 0 ground shots
+0: spawn seawing1 me JapanAntiAirShip at 260 2180 facing 90 onwater
+0: spawn sw_gnd_vic enemy AlliedAntiNavyShipTech1 at 420 2180 facing 270 onwater
+
+# E7: Yuriko lifts ground tank (STUNNED_FLAILING on), stops after 2 pulses -> upon ballistic landing STUNNED_FLAILING clears and tank moves normally
+0: spawn yk_drop me JapanCommandoTech1 near start 820 -180 facing 0
+0: spawn gt_drop_vic enemy AlliedAntiVehicleVehicleTech1 near yk_drop 90 0 facing 180
+
+# E9: Striker-VX transforms to Chopper-VX -> force-attacks ground -> presses F while force-attacking ground -> aborts ground attack with 0 shots on ground
+0: spawn vx_e9 me JapanAntiAirVehicleTech1 near start 820 220 facing 0
+
+0: tsunami_pdd stance HOLD_FIRE
+0: gt_pdd_shooter stance HOLD_FIRE
+0: ra_whip stance HOLD_FIRE
+0: gt_whip_vic stance HOLD_FIRE
+0: iw_banzai stance HOLD_FIRE
+0: yk_aa1 stance HOLD_FIRE
+0: enemy_ra_air stance HOLD_FIRE
+0: yk_aa2 stance HOLD_FIRE
+0: enemy_vx_air stance HOLD_FIRE
+0: yk_aa3 stance HOLD_FIRE
+0: enemy_apollo stance HOLD_FIRE
+0: shogun_idle stance HOLD_FIRE
+0: shog_auto_front stance HOLD_FIRE
+0: shog_auto_rear stance HOLD_FIRE
+0: spot_front stance HOLD_FIRE
+0: spot_rear stance HOLD_FIRE
+0: shogun_broad stance HOLD_FIRE
+0: shog_broad_vic stance HOLD_FIRE
+0: spot_broad stance HOLD_FIRE
+0: shogun_rear_gnd stance HOLD_FIRE
+0: seawing1 stance HOLD_FIRE
+0: sw_gnd_vic stance HOLD_FIRE
+0: yk_drop stance HOLD_FIRE
+0: gt_drop_vic stance HOLD_FIRE
+0: vx_e9 stance HOLD_FIRE
+
+# Unlock Empire EnhancedKamikaze -> PointDefenseDrones protocol chain for E1
+1: rankpoints 1500
+2: protocol PlayerTech_Japan_EnhancedKamikaze
+3: protocol PlayerTech_Japan_PointDefenseDrones
+
+4: all stop
+5: gt_pdd_shooter stop
+5: gt_whip_vic stop
+5: enemy_ra_air stop
+5: enemy_vx_air stop
+5: shog_auto_front stop
+5: shog_auto_rear stop
+5: shog_broad_vic stop
+5: sw_gnd_vic stop
+5: gt_drop_vic stop
+
+# Enable HOLD_POSITION on shogun_idle at frame 8 so both TurretA and TurretB independently auto-acquire front & rear targets!
+7: measure shogun_idle
+8: shogun_idle stance HOLD_POSITION
+
+# E1: Cast Point Defense Drones (LOCATION target!) on tsunami_pdd, then have gt_pdd_shooter fire 1 shell at tsunami_pdd and stop
+7: expect spellbook canuse RA3_SpecialPower_PointDefenseDrones
+8: spellbook ability RA3_SpecialPower_PointDefenseDrones near tsunami_pdd 0 0
+20: gt_pdd_shooter attack tsunami_pdd
+38: gt_pdd_shooter stop
+
+# E2: Toggle Rocket Angel whip and attack gt_whip_vic
+8: ra_whip ability RA3_SpecialPower_ToggleLockDownGun
+16: ra_whip attack gt_whip_vic
+
+# E3: Activate Banzai on iw_banzai, measure shots, and force-attack ground 80 units ahead (outside melee 15, inside rifle 150)
+8: iw_banzai ability RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+13: measure iw_banzai
+15: iw_banzai attackground near iw_banzai 80 0
+23: expect iw_banzai status WEAPON_UPGRADED_02
+23: expect iw_banzai condition USER_1
+23: expect iw_banzai shots == 0
+27: expect iw_banzai shots == 0
+
+# E4: Transform enemy_vx_air to Chopper-VX, fly enemy_apollo across yk_aa3, and engage all 3 airborne targets with Yurikos!
+8: enemy_vx_air ability RA3_SpecialPower_JAAVT1_Transform
+12: enemy_apollo move near yk_aa3 -120 40
+16: expect enemy_apollo airborne
+17: yk_aa3 attack enemy_apollo
+34: expect enemy_ra_air airborne
+35: yk_aa1 attack enemy_ra_air
+34: expect enemy_vx_air airborne
+35: yk_aa2 attack enemy_vx_air
+
+# E5B & E5C: Broadside dual-turret 6-shell salvo on shog_broad_vic (+380 E) & 180-deg astern ground force-attack (-380 S)!
+12: measure shogun_broad vs shog_broad_vic
+14: shogun_broad attack shog_broad_vic
+12: measure shogun_rear_gnd
+14: shogun_rear_gnd attackground at 680 920
+
+# E6 & E9: Transform seawing1 to Sky-Wing and vx_e9 to Chopper-VX at t=8 (15s = 225-frame ReloadTime -> ready to transform back at t=235)
+8: seawing1 ability RA3_SpecialPower_JAAS_Transform
+8: vx_e9 ability RA3_SpecialPower_JAAVT1_Transform
+34: expect seawing1 airborne
+34: expect vx_e9 airborne
+
+# E7: Yuriko lifts gt_drop_vic for 2 pulses (t=14..20), verifies LIFTED_INTO_AIR + STUNNED_FLAILING while aloft, then drops and lands cleanly
+14: yk_drop attack gt_drop_vic
+20: yk_drop stop
+24: expect gt_drop_vic status LIFTED_INTO_AIR
+24: expect gt_drop_vic condition STUNNED_FLAILING
+
+# Mid-run checks:
+# E3: Imperial Warrior closed distance (> 50) to ground spot and swung melee Katana (1..2 swings, never 5+ rifle shots!)
+46: measure iw_banzai report
+46: expect iw_banzai displacement > 50
+46: expect iw_banzai shots >= 1
+46: expect iw_banzai shots <= 2
+
+# E5A, E5B, E5C: After initial 7..8s clip load (frame 160, before a 2nd 7..8s reload can finish at ~230):
+# - shogun_idle fired BOTH TurretA (front +360 N) AND TurretB (rear -360 S) simultaneously (3 + 3 = 6 shells!)
+# - shogun_broad fired BOTH TurretA AND TurretB on 90-deg starboard broadside simultaneously (3 + 3 = 6 shells!)
+# - shogun_rear_gnd fired TurretB 180-deg astern at water ground point (3 shells!) without turning hull!
+160: measure shogun_idle report
+160: expect shogun_idle shots >= 6
+160: measure shogun_broad report
+160: expect shogun_broad shots >= 6
+160: measure shogun_rear_gnd report
+160: expect shogun_rear_gnd shots >= 3
+
+# E7: By frame 56 gt_drop_vic has landed from ballistic drop -> STUNNED_FLAILING & LIFTED_INTO_AIR cleared, moves normally!
+56: expect gt_drop_vic nostatus LIFTED_INTO_AIR
+56: expect gt_drop_vic nocondition STUNNED_FLAILING
+56: expect gt_drop_vic nocondition IMPENDING_DOOM
+57: measure gt_drop_vic
+58: gt_drop_vic move near gt_drop_vic 0 110
+
+# E4: All 3 airborne targets (Rocket Angel, Chopper-VX, and moving Apollo Fighter) slam-crashed & insta-killed by Yuriko!
+80: expect enemy_apollo dead
+95: expect enemy_ra_air dead
+95: expect enemy_vx_air dead
+
+# E7: Dropped tank moved normally (> 45 units) without flailing condition!
+105: measure gt_drop_vic report
+105: expect gt_drop_vic displacement > 45
+105: expect gt_drop_vic nocondition STUNNED_FLAILING
+
+# E6 & E9: Engage ground targets in air mode at t=218, confirm airborne firing, then press F at t=236 (after 15s=225f cooldown) WHILE attacking!
+217: measure seawing1 vs sw_gnd_vic
+218: seawing1 attack sw_gnd_vic
+217: measure vx_e9
+218: vx_e9 attackground near vx_e9 120 0
+
+234: measure seawing1 report
+234: expect seawing1 shots >= 1
+234: measure vx_e9 report
+234: expect vx_e9 shots >= 1
+
+236: seawing1 ability RA3_SpecialPower_JAAS_Transform
+236: vx_e9 ability RA3_SpecialPower_JAAVT1_Transform
+
+# Once seawing1 is back in water and vx_e9 has landed (frame 265), verify conditions/statuses, measure shots, and test ground force-attack rejection!
+265: expect seawing1 grounded
+265: expect seawing1 nocondition USING_WEAPON_B
+265: expect seawing1 nocondition FIRING_B
+265: measure seawing1
+266: seawing1 attackground at 420 2180
+
+265: expect vx_e9 grounded
+265: expect vx_e9 nostatus TRANSFORMATION_TOGGLE_STATE
+265: measure vx_e9
+272: vx_e9 attackground near vx_e9 120 0
+
+# Zero shots fired at ground/water by water Sea-Wing or landed Striker-VX!
+290: measure seawing1 report
+290: expect seawing1 shots == 0
+290: measure vx_e9 report
+290: expect vx_e9 shots == 0
+
+296: quit

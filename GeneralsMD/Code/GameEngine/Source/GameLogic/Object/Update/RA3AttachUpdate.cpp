@@ -1350,6 +1350,43 @@ void RA3AttachUpdate::ra3Unregister( Object *parent )
 		RA3SecondaryDamageTracker::ra3SetLeechDrone(parent, INVALID_ID);
 }
 
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Empire Playtest-2 E1, IDA 0x005389D0 -> 0x00538890 Object_scanFlag400000): scans parent's attached children for the first
+	living child whose AttachUpdateModuleData Flags (+264) has bit 22 (0x400000 = ABSORB_ALL_DAMAGE, JapanPointDefenseDrone.xml) and
+	returns child->getHealth() / child->getMaxHealth() when > 0. GGC_RA3_PDD_HEALTH_BAR_OLD=1: disabled. */
+//-------------------------------------------------------------------------------------------------
+Bool RA3AttachUpdate::activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio)
+{
+	outRatio = 0.0f;
+	const char *pddOld = GGC_LOGIC_ENV("GGC_RA3_PDD_HEALTH_BAR_OLD");
+	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
+	    !Pathfinder::ra3Rules4Game() || (pddOld != nullptr && pddOld[0] == '1'))
+		return FALSE;
+	const std::vector<ObjectID> *list = RA3WeaponStatuses::ra3Leechers(obj);
+	if (!list || list->empty())
+		return FALSE;
+	for (ObjectID id : *list)
+	{
+		const Object *child = TheGameLogic ? TheGameLogic->findObjectByID(id) : nullptr;
+		if (!child || child->isEffectivelyDead())
+			continue;
+		const RA3AttachUpdate *au = RA3AttachUpdate::of(child);
+		if (!au || !au->getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_ABSORB_ALL_DAMAGE))
+			continue;
+		if (!au->ra3HasParent() || (au->getParentID() != obj->getID() && !au->isGoingTo()))
+			continue;
+		const BodyModuleInterface *body = child->getBodyModule();
+		const Real maxH = body ? body->getMaxHealth() : 0.0f;
+		const Real curH = body ? body->getHealth() : 0.0f;
+		if (maxH > 0.0f && curH > 0.0f)
+		{
+			outRatio = curH / maxH;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /// OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 LEECH_HEAL: R50-06 = R50B-5 / R50B-7; 7D2341-7D2347 skip type 6 only, E2)
 /// GGC_RA3_LEECH_HEAL_OLD: a HEALING hit (a weapon's: the modules' healing never comes through attemptDamage, ours as the original's 745630)
 /// goes through the leech list as any other, the drone's DamageTypesToNotLeech deciding (the point defence drone's CRUSH UNRESISTABLE:

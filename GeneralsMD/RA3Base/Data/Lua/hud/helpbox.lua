@@ -49,9 +49,11 @@ local helpbox = {}
 -- the box and its blocks, in the movie's units (the HUD's); the movie's own sizes where it has them (the title's sizer 21, the
 -- cost's and the time's 22, a prerequisite 22 under the heading's 21, the meter 50), the rest measured on the screenshots (about
 -- 1.5 window pixels a unit there; E3, STAND-IN: pkg_ui_1206.md 2.3)
-local WIDTH = 204            -- (03 / 05: 307 pixels; the descriptions' field 198 wide at 4)
+local WIDTH = 204            -- (03 / 05: 307 pixels; the descriptions' field 198 wide at 4; 206 with retail 5-unit contentLeftMargin)
+local RETAIL_WIDTH = 206     -- (Empire Playtest-2 E8, HelpBox.apt char 107: contentLeftMargin 5 + contentSizer 196 + contentRightMargin 5)
 local METER_WIDTH = 110      -- (07 / 08: 165)
 local FRAME = 1              -- (its lines)
+local CONTENT_LEFT = 5       -- (HelpBox.apt char 107: contentSizer & contentStage placed at tx = 5, ty = 1)
 local TITLE = 21
 local ROW = 22               -- HelpCost, HelpBuildTime, a ChecklistItem
 local HEADING = 21           -- HelpPrerequisites: its items under it
@@ -139,7 +141,7 @@ function helpbox.attach(stage, stageW, stageH)   -- (E225 12-11: its movie's sta
       c.visible = false
     end
   end
-  s.content.x, s.content.y = FRAME, FRAME
+  s.content.x, s.content.y = helpbox.contentLeft(), FRAME
   return true
 end
 
@@ -205,6 +207,21 @@ end
 
 function helpbox.meterLayoutOn()
   return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_METER_LAYOUT_OLD") == true
+end
+
+-- OpenCNC (Empire Playtest-2 E8, HelpBox.apt char 107 & bytecode 0x4099..0x41ad, 0x4a8f, 0x4d5f, 0x56de): retail contentStage._x = 5
+-- (so HelpPrerequisites ChecklistItem yellow checkbox at local x = -0.5 sits at box.x = 4.5, 3.5 units inside frameLeft) while full-bleed
+-- title/cost background bands shift back by FRAME - contentStage._x (-4) to span w - 2 * FRAME. GGC_RA3_HELPBOX_CONTENT_MARGIN_OLD=1: 1 / 204
+function helpbox.contentMarginOn()
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_CONTENT_MARGIN_OLD") == true
+end
+
+function helpbox.contentLeft()
+  return helpbox.contentMarginOn() and CONTENT_LEFT or FRAME
+end
+
+function helpbox.boxWidth()
+  return helpbox.contentMarginOn() and RETAIL_WIDTH or WIDTH
 end
 
 -- OpenCNC (Playtest-6 #6) a text block's height from its field's textHeight h (k: the window's scale of the movie). The field's
@@ -285,7 +302,18 @@ local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E
     return
   end
   b.object:gotoAndStop(frame)
+  local cx = helpbox.contentLeft()
+  local shift = FRAME - cx
   local mc = b.object:child("textMC")
+  if export == "CommandHelpTitle" and frame ~= "None" and shift ~= 0 then
+    local icon = b.object:child("categoryIcon")
+    if icon then
+      icon.x = icon.x + shift
+    end
+    if mc then
+      mc.x = mc.x + shift
+    end
+  end
   if mc then
     -- (E225 12-11, UI-1: Q7 / Q16) its hot key shown when it has one ("_noHotKey": the script's HideHotKeyText)
     mc:gotoAndStop(hotKey and 1 or "_noHotKey")
@@ -312,6 +340,7 @@ local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E
   end
   local band = b.object:child("background")
   if band then
+    band.x = shift
     band.scaleX = width / 100
     band.color = bandColor or TITLE_BAND   -- (E225 12-11: an ability's by its kind, Q16)
   end
@@ -332,7 +361,8 @@ local function costBlocks(spec)
     if energyBgOn then
       local bg = cost.object:child("background")
       if bg then
-        bg.scaleX = (WIDTH - 2 * FRAME) / 100
+        bg.x = FRAME - helpbox.contentLeft()
+        bg.scaleX = (helpbox.boxWidth() - 2 * FRAME) / 100
       end
     end
     cost.height = function()
@@ -417,15 +447,17 @@ local function meterBlock(spec)
   field("productionLabelField", ui.string("TOOLTIP:EnergyMeterProductionLabel") or "Energy Production:")
   field("consumptionLabelField", ui.string("TOOLTIP:EnergyMeterConsumptionLabel") or "Energy Consumption:")
   local values = {}
+  local initCx = helpbox.contentLeft()
   for _, name in ipairs({ "productionValueField", "consumptionValueField" }) do
     local f = field(name, tostring(name == "productionValueField" and spec.production or spec.consumption))
     values[#values + 1] = f
     if f then
-      f.x = METER_WIDTH - 2 * FRAME - 4 - 47    -- (right-aligned, the box as narrow as 07's)
+      f.x = METER_WIDTH - initCx - FRAME - 4 - 47    -- (right-aligned, the box as narrow as 07's)
     end
   end
   local back = o:child("background")
   if back then
+    back.x = FRAME - initCx
     back.scaleX = (METER_WIDTH - 2 * FRAME) / 100
   end
   b.height = function()
@@ -465,8 +497,9 @@ local function meterBlock(spec)
     for _, f in ipairs(values) do
       vw = math.max(vw, widthOf(f))
     end
-    -- (the movie's labelX 4 in its content 5 in from the box's edge; ours at FRAME: 8 here)
-    local labelRight = METER_LABEL_X + lw
+    -- (the movie's labelX 4 in its content 5 in from the box's edge; ours at FRAME: 8, at CONTENT_LEFT=5: 4)
+    local cx = helpbox.contentLeft()
+    local labelRight = (METER_LABEL_X + FRAME - cx) + lw
     local valueRight = labelRight + METER_GAP + vw
     for _, f in ipairs(labels) do
       if f and f.alive then
@@ -478,8 +511,8 @@ local function meterBlock(spec)
         f.x = valueRight - 45
       end
     end
-    -- the box: its frame, the content, the numbers' gutter (4), the box's right margin (5)
-    b.width = math.ceil(FRAME + valueRight + 4 + 5)
+    -- the box: its content left, the content, the numbers' gutter (4), the box's right margin (5)
+    b.width = math.ceil(cx + valueRight + 4 + 5)
   end
 end
 
@@ -505,7 +538,7 @@ end
 -- the blocks of a spec, made anew
 local function build(spec)
   clear()
-  local inner = (spec.kind == "meter" and METER_WIDTH or WIDTH) - 2 * FRAME
+  local inner = (spec.kind == "meter" and METER_WIDTH or helpbox.boxWidth()) - 2 * FRAME
   if spec.kind == "meter" then
     meterBlock(spec)
   elseif spec.kind == "command" then
@@ -543,6 +576,7 @@ end
 
 -- the blocks one under the other (HelpBuildTime beside HelpCost), the box around them; its size
 local function layout(spec)
+  s.content.x = helpbox.contentLeft()
   local y, last = 0, 0
   for _, b in ipairs(s.blocks) do
     if b.place then
@@ -556,7 +590,7 @@ local function layout(spec)
       y = y + (b.height and b.height() or 0)
     end
   end
-  local w = spec.kind == "meter" and METER_WIDTH or WIDTH
+  local w = spec.kind == "meter" and METER_WIDTH or helpbox.boxWidth()
   if spec.kind == "meter" then
     for _, b in ipairs(s.blocks) do
       if b.width then

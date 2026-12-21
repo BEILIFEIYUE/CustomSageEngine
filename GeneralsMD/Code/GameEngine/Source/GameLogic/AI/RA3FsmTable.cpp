@@ -923,7 +923,14 @@ Bool weaponPointAntiTakes( const Weapon *weapon, const Coord3D *at )
 	     (waterAntiOld != nullptr && waterAntiOld[0] == '1') )
 		return true;
 	if ( (weapon->getAntiMask() & WEAPON_ANTI_RA3_SURFACE) == 0 )
+	{
+		// OpenCNC (Empire Playtest-2 E9, IDA 0x00759DF0): position targets strictly require ANTI_GROUND (bit 0 = WEAPON_ANTI_LAND)
+		// or ANTI_WATER (bit 1 = WEAPON_ANTI_WATER); pure-AA weapons (e.g. Striker-VX ground mode, Sea-Wing water mode) must return false.
+		const char *strictOld = GGC_LOGIC_ENV("GGC_RA3_POINT_ANTIMASK_STRICT_OLD");
+		if ( !(strictOld != nullptr && strictOld[0] == '1') )
+			return (weapon->getAntiMask() & (WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER)) != 0;
 		return true;
+	}
 	const Bool onWater = TheTerrainLogic && TheTerrainLogic->isUnderwater( at->x, at->y );
 	const WeaponAntiMaskType ptMask = onWater ? WEAPON_ANTI_WATER : (WeaponAntiMaskType)(WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND);
 	return (weapon->getAntiMask() & ptMask) != 0 && (weapon->getForbiddenAntiMask() & ptMask) == 0;
@@ -2451,11 +2458,20 @@ const SageFsm::CondDef FORCE_ATTACK_MOVE_CONDS[] =
 	{ &forceAttackNotAllowed,     (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F2320)" },
 	{ &attackInRange,             91,                                 1, "in range (81C350)" },
 };
+static Bool attackPositionAimNotAllowedFirst( State *state, Int arg )
+{
+	const char *strictOld = GGC_LOGIC_ENV("GGC_RA3_POINT_ANTIMASK_STRICT_OLD");
+	if ( !(strictOld != nullptr && strictOld[0] == '1') )
+		return attackPositionNotAllowed( state, arg );
+	return false;
+}
+
 /// 8233C0's 92 (C5A7D8, round 11 E2)
 const SageFsm::CondDef ATTACK_POSITION_AIM_CONDS[] =
 {
-	{ &attackPositionOutOfRange,  1,                                  0, "out of range, weapon idle (81C5E0)" },
-	{ &attackPositionNotAllowed,  (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F22B0)" },
+	{ &attackPositionAimNotAllowedFirst, (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack point (0x00759DF0)" },
+	{ &attackPositionOutOfRange,         1,                                  0, "out of range, weapon idle (81C5E0)" },
+	{ &attackPositionNotAllowed,         (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F22B0)" },
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -2653,6 +2669,12 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// OpenCNC (rules 4, E275 12-18, FIRE_STATUS: WPN-6, 759DF0 -> 6FEB30, E1 + E2) weapon firing status gate on shooter
 	if ( !weapon->getTemplate()->ra3FiringStatusAllows( obj ) )
 		return;
+	if ( victim == nullptr && pos != nullptr )
+	{
+		const char *strictOld = GGC_LOGIC_ENV("GGC_RA3_POINT_ANTIMASK_STRICT_OLD");
+		if ( !(strictOld != nullptr && strictOld[0] == '1') && !weaponPointAntiTakes( weapon, pos ) )
+			return;
+	}
 	if ( !weaponSetSlotAimed( obj, victim, pos ) )	// (E254, SLOT_TURRET_AIM: a slot turret's aim, else the body's)
 		return;
 	// (f3d, IDA round 23 B 23.3.3) the first request's range: 747220 = 725950's object branch, as 81C350's
@@ -4145,6 +4167,13 @@ public:
 			return STATE_CONTINUE;
 		}
 		Real tolerance = 0.0f, turnBy = 0.0f;
+		if ( position && ai != nullptr && TurretAI::ra3SlotTurretsOn() && AIUpdateInterface::rauMultiTurretOn( obj ) )
+		{
+			const char *multiPosOld = GGC_LOGIC_ENV( "GGC_RA3_MULTI_TURRET_POS_OLD" );
+			const char *multi2Old = GGC_LOGIC_ENV( "GGC_RA3_MULTITURRET_2PLUS_OLD" );
+			if ( !( multiPosOld != nullptr && multiPosOld[0] == '1' ) && !( multi2Old != nullptr && multi2Old[0] == '1' ) )
+				ai->ra3SetSlotTurretTargetPositions( at );
+		}
 		const Bool turning = aimTurn( this, at, &tolerance, &turnBy, position );
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ), turning );
 		if ( turning )
@@ -4442,7 +4471,7 @@ const SageFsm::CondDef ATTACK_POSITION_MOVE_CONDS[] =
 const SageFsm::StateDef ATTACK_POSITION_ROWS[] =
 {
 	{ 92, "UnitAIAimFireAtPositionState",    &makeAimFire,      AIM_POSITION, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE,
-		ATTACK_POSITION_AIM_CONDS, 2, nullptr, 0 },
+		ATTACK_POSITION_AIM_CONDS, (UnsignedByte)( sizeof(ATTACK_POSITION_AIM_CONDS) / sizeof(ATTACK_POSITION_AIM_CONDS[0]) ), nullptr, 0 },
 	{ 1,  "UnitAIMoveToAttackPositionState", &makeMoveToAttack, AIM_POSITION, 92, EXIT_MACHINE_WITH_FAILURE,
 		ATTACK_POSITION_MOVE_CONDS, 1, &MOVE_TO_ATTACK_POSITION_MACHINE, 0 },
 };

@@ -248,6 +248,9 @@ public:
 	/// list (RA3WeaponStatuses::ra3Leechers) in order; TRUE: an absorber took the hit (the victim takes nothing). FALSE at once without a list
 	/// or with GGC_RA3_ATTACH_ABSORB_OLD=1
 	static Bool ra3LeechDamage(Object *victim, DamageInfo *damageInfo);
+	/// OpenCNC (Empire Playtest-2 E1, IDA 0x005389D0 -> 0x00538890 Object_scanFlag400000): first living attached child with
+	/// RA3_ABSORB_ALL_DAMAGE (bit 22, 0x400000, e.g. JapanPointDefenseDrone), returning health / maxHealth (> 0) for the second health bar.
+	static Bool activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio);
 	static Bool ra3AbsorbOn();	///< (E214) a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_ABSORB_OLD not 1
 	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
 	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign; STAND-IN: found in the object list's order, ours has no parent's list)

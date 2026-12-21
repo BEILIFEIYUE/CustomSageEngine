@@ -72,6 +72,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-5: a top speed of 0)
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/StickyBombUpdate.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
@@ -4883,6 +4884,7 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	static const Color BLUE[3] = {GameMakeColor(201, 237, 253, 255), GameMakeColor(1, 166, 255, 255), GameMakeColor(0, 118, 181, 255)};
 	static const Color ORE[3] = {GameMakeColor(255, 255, 198, 255), GameMakeColor(255, 255, 6, 255), GameMakeColor(128, 128, 0, 255)};
 	static const Color WHITE[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(200, 200, 200, 255), GameMakeColor(150, 150, 150, 255)};
+	static const Color PDD_SHIELD[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(187, 232, 255, 255), GameMakeColor(98, 200, 255, 255)};
 	static const Color SHIELD[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(249, 255, 0, 255), GameMakeColor(255, 128, 0, 255)};
 	const Real ratio = health / maxHealth;
 	Int x = region->lo.x, w = region->hi.x - region->lo.x;
@@ -4892,6 +4894,13 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	y += RA3_BAR_HEIGHT + 1;
 	if (obj->isEffectivelyDead())
 		return;
+	// 0x005389D0 -> 0x00538890 (Object_scanFlag400000) -> 0x0052CE00 (CDBA44..CDBA4F cyan gradient), before ShieldSphereUpdate (0x00528070)
+	Real pddRatio = 0.0f;
+	if (RA3AttachUpdate::activeAbsorbDroneRatioOf(obj, pddRatio))
+	{
+		ra3Bar(x, y, w, RA3_BAR_HEIGHT, pddRatio, PDD_SHIELD);
+		y += RA3_BAR_HEIGHT + 1;
+	}
 	Real shieldRatio = 0.0f;
 	if (RA3ShieldSphereUpdate::activeShieldRatioOf(obj, shieldRatio))
 	{
