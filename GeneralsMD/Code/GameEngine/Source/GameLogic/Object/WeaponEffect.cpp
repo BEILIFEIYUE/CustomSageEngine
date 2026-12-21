@@ -43,6 +43,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/ActiveBody.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
@@ -779,9 +780,13 @@ Bool weaponAffects(const WeaponHit &hit, const Object *source, const Object *vic
 		: (source->getProducerID() == victim->getID());
 	if (victim == source || sameProducerSelf)
 		return (affects & WEAPON_AFFECTS_SELF) != 0;
+	if ((affects & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->getID() != hit.victimID && victim->isAirborneTarget())
+		return FALSE;
+	const Relationship r = victim->getRelationship(source);
+	if (r == ALLIES && (affects & WEAPON_DOESNT_AFFECT_SIMILAR) && source->getTemplate()->isEquivalentTo(victim->getTemplate()))
+		return FALSE;
 	if (hit.forced)
 		return TRUE;
-	const Relationship r = victim->getRelationship(source);
 	const Int required = r == ALLIES ? WEAPON_AFFECTS_ALLIES : r == ENEMIES ? WEAPON_AFFECTS_ENEMIES : WEAPON_AFFECTS_NEUTRALS;
 	return (affects & required) != 0;
 }
@@ -1616,6 +1621,22 @@ public:
 			ra3Rec->amount = amount;
 			return;
 		}
+		// OpenCNC (Soviet Playtest-20 S3: retail 0x0079C1F0 CrushDamageNugget::canAffect):
+		// SovietHarpoonCrushWeapon (DelayTimeSeconds="1s", Damage=999999 CRUSH) cancels its delayed crush if the
+		// Apocalypse Tank released, died, got EMP'd, or switched targets before the 1.0s grinder delay completes!
+		if (m_damageType == DAMAGE_CRUSH && hit.weapon != nullptr &&
+		    strstr(hit.weapon->getName().str(), "HarpoonCrush") != nullptr)
+		{
+			const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(apocOld != nullptr && apocOld[0] == '1'))
+			{
+				const Object *crushOwner = TheGameLogic->findObjectByID(creditID);
+				const RA3GrapplingHookUpdate *gh = crushOwner ? RA3GrapplingHookUpdate::of(crushOwner) : nullptr;
+				if (!gh || gh->getHooked() != victim->getID())
+					return;
+			}
+		}
 		DamageInfo damageInfo;
 		damageInfo.in.m_damageType = m_damageType;
 		damageInfo.in.m_deathType = m_deathType;
@@ -1768,6 +1789,8 @@ public:
 			}
 			deal(hit, victim, amount, dist, source, creditID);
 		}, rules4 ? &ways : nullptr);
+		if (hit.victimID == INVALID_ID && hit.pos != nullptr && m_damageFXType >= 0)
+			ActiveBody::ra3PlayGroundDamageFX(m_damageFXType, m_amount, TheGameLogic->findObjectByID(hit.sourceID), *hit.pos);
 	}
 
 	/** (rules 4, e13_dmgc; IDA round 31 C p1 4 / 4.1, E2: 742CE0 / 726090 / 9974A0 / 994920 / 996D30; GGC_RA3_LINEDMG_OLD=0)
@@ -1804,7 +1827,8 @@ public:
 		}
 		const Real dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
 		const Real len2 = dx * dx + dy * dy + dz * dz;
-		const Real w2 = m_width * 0.5f;
+		const Real chargeWidthScale = (Weapon::ra3ChargeScalarOn() && m_damageType != DAMAGE_HEALING) ? Weapon::ra3FireScalarNow() : 1.0f;
+		const Real w2 = m_width * 0.5f * chargeWidthScale;
 		const ObjectID creditID = creditOf(source, hit.sourceID);
 		const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
 		const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
@@ -2679,6 +2703,7 @@ public:
 	Real m_arc = 360;
 	WeaponObjectFilter m_filter;
 	Int m_ra3TestType = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) RA3TestType: its PartitionFilterTestType; -1 none
+	Int m_damageFXType = -1;
 
 	static void parseFilter(INI *ini, void *instance, void *store, const void *)
 	{
@@ -2695,6 +2720,7 @@ public:
 			{ "Arc",           INI::parseReal,        nullptr, offsetof( AttributeModifierEffect, m_arc ) },
 			{ "Filter",        parseFilter,           nullptr, offsetof( AttributeModifierEffect, m_filter ) },
 			{ "RA3TestType",   INI::parseInt,     nullptr, offsetof( AttributeModifierEffect, m_ra3TestType ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
+			{ "DamageFXType",  INI::parseInt,     nullptr, offsetof( AttributeModifierEffect, m_damageFXType ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -2709,13 +2735,24 @@ public:
 		RA3VictimTestScope ra3Test(m_ra3TestType);	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
 		if (m_modifier.isNotEmpty())
 			forEachVictim(hit, m_radius, m_filter, m_arc, FALSE,
-			              [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
+			              [&](Object *victim, Real, Object *source, ObjectID, const Coord3D *)
 			{
 				if (victim->isEffectivelyDead())
 					return;
 				if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
 					any |= pool->add(m_modifier);
+				if (m_damageFXType >= 0 && victim->getBodyModule())
+				{
+					DamageInfo di;
+					di.in.m_sourceID = source ? source->getID() : hit.sourceID;
+					di.in.m_damageType = DAMAGE_UNRESISTABLE;
+					di.in.m_amount = 0.0f;
+					di.in.m_ra3DamageFXType = m_damageFXType;
+					victim->attemptDamage(&di);
+				}
 			});
+		if (hit.victimID == INVALID_ID && hit.pos != nullptr && m_damageFXType >= 0)
+			ActiveBody::ra3PlayGroundDamageFX(m_damageFXType, 0.0f, TheGameLogic->findObjectByID(hit.sourceID), *hit.pos);
 		// the shooter's own (the dog holding on, the drone in the tank): when it reached one
 		if (m_ownerModifier.isNotEmpty() && (any || m_modifier.isEmpty()))
 			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(hit.sourceID)))
@@ -3269,6 +3306,7 @@ public:
 	UnsignedInt m_lifetime = 0;     ///< logic frames
 	Real m_overShoot = 0;
 	Bool m_onlyIfInactive = FALSE;  ///< Uprising ActivateLaserNugget OnlyIfInactive (RU1-09)
+	const FXList *m_hitGroundFX = nullptr;
 
 	static const FieldParse *fieldParse()
 	{
@@ -3278,6 +3316,7 @@ public:
 			{ "Lifetime",       INI::parseDurationUnsignedInt, nullptr, offsetof( LaserEffect, m_lifetime ) },
 			{ "OverShoot",      INI::parseReal,                nullptr, offsetof( LaserEffect, m_overShoot ) },
 			{ "OnlyIfInactive", INI::parseBool,                nullptr, offsetof( LaserEffect, m_onlyIfInactive ) },
+			{ "HitGroundFX",    INI::parseFXList,              nullptr, offsetof( LaserEffect, m_hitGroundFX ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -3335,7 +3374,11 @@ public:
 			}
 		}
 		else if (hit.pos)
+		{
 			target = *hit.pos;
+			if (m_hitGroundFX)
+				FXList::doFXPos(m_hitGroundFX, hit.pos);
+		}
 		else
 			return;
 		// Uprising SweepingLaserStateModule (0x7CE640): run SweepWeapon logic even in headless mode
@@ -3354,10 +3397,11 @@ public:
 				break;
 			}
 		}
+		const Real widthScalar = Weapon::ra3ChargeScalarOn() ? Weapon::ra3FireScalarNow() : 1.0f;
 		for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 			if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
 				li->activateLaser(m_laserId, wslot, victim ? victim->getID() : INVALID_ID, target, m_lifetime, m_overShoot,
-					m_onlyIfInactive, targetBone, hasLocalTarget ? &localTarget : nullptr);
+					m_onlyIfInactive, targetBone, hasLocalTarget ? &localTarget : nullptr, widthScalar);
 	}
 };
 
@@ -4118,6 +4162,94 @@ public:
 	}
 };
 
+// --- TintObjects: Red Alert 3's TintObjectsNugget (0x00469300 -> 0x00714890 -> 0x006DCAE0 -> 0x0052E280) ----------
+class TintObjectsEffect : public WeaponEffect
+{
+public:
+	WeaponObjectFilter m_filter;
+	Real m_radius = 0.0f;
+	Real m_preColorSec = 2.0f;
+	Real m_postColorSec = 2.0f;
+	Real m_sustainedColorSec = 1.0f;
+	Real m_frequency = 1.0f;
+	Real m_amplitude = 1.0f;
+	RGBColor m_tintColor = {0.5f, 0.0f, 0.5f};
+
+	static void parseFilter(INI *ini, void *, void *store, const void *)
+	{
+		static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	}
+	static void parseTintColorFloats(INI *ini, void *, void *store, const void *)
+	{
+		RGBColor *c = static_cast<RGBColor *>(store);
+		for (Int i = 0; i < 3; ++i)
+		{
+			const char *tok = ini->getNextTokenOrNull();
+			if (!tok)
+				break;
+			if ((tok[0] == 'R' || tok[0] == 'r') && tok[1] == ':')
+				c->red = (Real)atof(tok + 2);
+			else if ((tok[0] == 'G' || tok[0] == 'g') && tok[1] == ':')
+				c->green = (Real)atof(tok + 2);
+			else if ((tok[0] == 'B' || tok[0] == 'b') && tok[1] == ':')
+				c->blue = (Real)atof(tok + 2);
+		}
+	}
+	static const FieldParse *fieldParse()
+	{
+		static const FieldParse table[] =
+		{
+			{ "Filter", parseFilter, nullptr, offsetof( TintObjectsEffect, m_filter ) },
+			{ "Radius", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_radius ) },
+			{ "PreColorTime", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_preColorSec ) },
+			{ "PostColorTime", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_postColorSec ) },
+			{ "SustainedColorTime", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_sustainedColorSec ) },
+			{ "Frequency", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_frequency ) },
+			{ "Amplitude", INI::parseReal, nullptr, offsetof( TintObjectsEffect, m_amplitude ) },
+			{ "TintColor", parseTintColorFloats, nullptr, offsetof( TintObjectsEffect, m_tintColor ) },
+			{ nullptr, nullptr, nullptr, 0 }
+		};
+		return table;
+	}
+	virtual const char *getTypeName() const override { return "TintObjects"; }
+	virtual void apply(const WeaponHit &hit) const override
+	{
+		const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
+		if (!TheGlobalData || !TheGlobalData->m_ra3Only || (tintOld != nullptr && tintOld[0] == '1'))
+			return;
+		if (ra3ForbiddenFor(hit))
+			return;
+		auto tintOne = [&](Object *v, Object *src)
+		{
+			if (!v || v->isEffectivelyDead())
+				return;
+			if (m_filter.isSet() && !m_filter.matches(v, src))
+				return;
+			if (Drawable *dr = v->getDrawable())
+				dr->playRA3CustomTint(&m_tintColor, m_preColorSec, m_postColorSec, m_sustainedColorSec, m_frequency, m_amplitude);
+			if (const ContainModuleInterface *contain = v->getContain())
+			{
+				if (const ContainedItemsList *items = contain->getContainedItemsList())
+				{
+					for (Object *rider : *items)
+					{
+						if (!rider || rider->isEffectivelyDead())
+							continue;
+						if (m_filter.isSet() && !m_filter.matches(rider, src))
+							continue;
+						if (Drawable *rdr = rider->getDrawable())
+							rdr->playRA3CustomTint(&m_tintColor, m_preColorSec, m_postColorSec, m_sustainedColorSec, m_frequency, m_amplitude);
+					}
+				}
+			}
+		};
+		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *src, ObjectID, const Coord3D *)
+		{
+			tintOne(victim, src);
+		});
+	}
+};
+
 /// (XSD fixes package 1, M-14) "RA3ForbiddenUpgrade = <upgrade> ..." in any effect's block: WeaponEffect::ra3AddForbidden
 template <class T>
 void parseRA3Forbidden(INI *ini, void *instance, void *, const void *)
@@ -4249,6 +4381,8 @@ WeaponEffect *WeaponEffect::parse(INI *ini)
 		return parseInto<SecondaryDamageEffect>(ini);
 	if (stricmp(type, "DamageContained") == 0)
 		return parseInto<DamageContainedEffect>(ini);
+	if (stricmp(type, "TintObjects") == 0)
+		return parseInto<TintObjectsEffect>(ini);
 	if (stricmp(type, "LiftObject") == 0)
 		return parseInto<LiftObjectEffect>(ini);
 	if (stricmp(type, "GrapplingHook") == 0)
@@ -4589,6 +4723,8 @@ WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectS
 		if (spec.overShoot != 0.0f)
 			e->m_overShoot = SageBinaryBinder::iniQuantizeNum(spec.overShoot);
 		e->m_onlyIfInactive = spec.onlyIfInactive ? TRUE : FALSE;
+		if (!spec.hitGroundFX.empty())
+			e->m_hitGroundFX = TheFXListStore ? TheFXListStore->findFXList(spec.hitGroundFX.c_str()) : nullptr;
 		created = e;
 		break;
 	}
@@ -4691,6 +4827,8 @@ WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectS
 			e->m_ra3TestType = spec.testType;
 		if (spec.hasArc)
 			e->m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+		if (spec.hasDamageFXType)
+			e->m_damageFXType = spec.damageFXType;
 		if (!spec.filter.empty())
 			e->m_filter.parseString(spec.filter.c_str());
 		created = e;
@@ -4808,6 +4946,23 @@ WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectS
 		ActivateSweepEffect *e = new ActivateSweepEffect;
 		e->m_circle = spec.circle ? TRUE : FALSE;
 		e->m_lifetime = SageBinaryBinder::msToFramesDuration(spec.durationMs);
+		if (!spec.filter.empty())
+			e->m_filter.parseString(spec.filter.c_str());
+		created = e;
+		break;
+	}
+	case Sage::BinaryWeaponEffectSpec::EFF_TINTOBJECTS:
+	{
+		TintObjectsEffect *e = new TintObjectsEffect;
+		e->m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+		e->m_preColorSec = SageBinaryBinder::iniQuantizeNum(spec.preColorSec);
+		e->m_postColorSec = SageBinaryBinder::iniQuantizeNum(spec.postColorSec);
+		e->m_sustainedColorSec = SageBinaryBinder::iniQuantizeNum(spec.sustainedColorSec);
+		e->m_frequency = SageBinaryBinder::iniQuantizeNum(spec.frequency);
+		e->m_amplitude = SageBinaryBinder::iniQuantizeNum(spec.amplitude);
+		e->m_tintColor.red = SageBinaryBinder::iniQuantizeNum(spec.tintR);
+		e->m_tintColor.green = SageBinaryBinder::iniQuantizeNum(spec.tintG);
+		e->m_tintColor.blue = SageBinaryBinder::iniQuantizeNum(spec.tintB);
 		if (!spec.filter.empty())
 			e->m_filter.parseString(spec.filter.c_str());
 		created = e;

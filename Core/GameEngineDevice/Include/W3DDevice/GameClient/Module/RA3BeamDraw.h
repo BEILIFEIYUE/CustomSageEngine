@@ -72,7 +72,7 @@ public:
 	virtual void reactToGeometryChange() override {}
 
 	virtual LaserBeamDrawInterface* getLaserBeamDrawInterface() override { return this; }
-	virtual void activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive = FALSE, const char* targetBone = nullptr, const Coord3D* localTarget = nullptr) override;
+	virtual void activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive = FALSE, const char* targetBone = nullptr, const Coord3D* localTarget = nullptr, Real widthScalar = 1.0f) override;
 	virtual Bool getActiveLaserTarget(Int laserId, Coord3D& outTarget) const override;
 
 	/// draws the beams alight this frame (from the scene's flush, after the particles)

@@ -83,6 +83,8 @@ void postStance(const std::vector<const Object *> &objects, Int stance);
 /// themselves (extraPoints); none: the message as before
 void postPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle,
 			   const std::vector<Coord3D> *more = nullptr);
+/// Cancel/refund a 2-stage Chrono store selection when the player aborts stage-2 aiming (0x007B6240 / 0x004F23E0 case 595)
+void postCancelPower(const Object *source, const SpecialPowerTemplate *power);
 /// (rules 4, E114 11-30, round 2) the same from the scenario tool: a 7th argument 1, so that a TargetType that does not fit is
 /// refused (SpecialPowerModule::ra3TargetValid); (E121 11-30, STP-20) the interface's too now (BTN-3): the 7th argument not read
 /// (E133 12-01) more: the places after the first (the scenario tool's "then"), after the 7th argument as postPower's

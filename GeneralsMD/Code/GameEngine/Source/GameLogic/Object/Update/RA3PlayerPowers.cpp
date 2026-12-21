@@ -716,6 +716,13 @@ void RA3BombardAreaUpdate::ra3StoreConsumeOnBirth(Object *obj)
 	if (p == nullptr || p->ra3StoreCount() == 0)
 		return;
 	const AsciiString name = p->ra3StorePop();
+	const char *orbOld = GGC_LOGIC_ENV("GGC_RA3_ORBITAL_STORE_MODEL_OLD");
+	if (name.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(orbOld != nullptr && orbOld[0] == '1'))
+	{
+		if (Drawable *dr = obj->getDrawable())
+			dr->setRA3StoreReplacementTemplate(name);
+	}
 	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: born, store of player %d gives %s (%u left)\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 			obj->getTemplate()->getName().str(), (int)p->getPlayerIndex(), name.str(), p->ra3StoreCount());

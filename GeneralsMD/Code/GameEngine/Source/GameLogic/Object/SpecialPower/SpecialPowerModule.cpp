@@ -107,6 +107,12 @@ static void ra3ParseFilter( INI *ini, void *, void *store, const void * )
 	static_cast<WeaponObjectFilter *>( store )->parse( ini );
 }
 
+static void ra3ParseCanAffectFilter( INI *ini, void *instance, void *store, const void * )
+{
+	static_cast<SpecialPowerModuleData *>( instance )->m_ra3HasCanAffectFilter = TRUE;
+	static_cast<WeaponObjectFilter *>( store )->parse( ini );
+}
+
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 /* static */ void SpecialPowerModuleData::buildFieldParse(MultiIniFieldParse& p)
@@ -139,6 +145,7 @@ static void ra3ParseFilter( INI *ini, void *, void *store, const void * )
 		{ "RA3MaxAircraftToRecall",		INI::parseInt,									nullptr, offsetof( SpecialPowerModuleData, m_ra3MaxAircraftToRecall ) },
 		{ "RA3PlayReturnVoice",			INI::parseBool,									nullptr, offsetof( SpecialPowerModuleData, m_ra3PlayReturnVoice ) },
 		{ "RA3ObjectFilterDistType",	INI::parseInt,									nullptr, offsetof( SpecialPowerModuleData, m_ra3ObjectFilterDistType ) },
+		{ "RA3CanAffectFilter",			ra3ParseCanAffectFilter,						nullptr, offsetof( SpecialPowerModuleData, m_ra3CanAffectFilter ) },
 		{ "RA3SetModelCondition",		INI::parseAsciiString,					nullptr, offsetof( SpecialPowerModuleData, m_ra3SetModelCondition ) },
 		{ "RA3SetModelConditionTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( SpecialPowerModuleData, m_ra3SetModelConditionTime ) },
 		{ nullptr, nullptr, nullptr, 0 }

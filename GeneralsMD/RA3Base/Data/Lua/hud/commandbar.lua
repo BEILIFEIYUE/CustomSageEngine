@@ -38,6 +38,7 @@
 
 local ui = require("ui")
 local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the buttons' tooltips
+local selectionMod = nil
 
 local bar = {}
 
@@ -205,14 +206,36 @@ local function buildDisabledByTutorial(name)
   return tut ~= nil and tut.isBuildDisabled ~= nil and tut.isBuildDisabled(name)
 end
 
+local function contextTabAlwaysOn()
+  return not (game.ruleSwitch and not game.ruleSwitch("GGC_RA3_CONTEXT_TAB_ALWAYS_OLD"))
+end
+
 local function tabSelectable(k)
   if not s or not s.pages[k] or tabDisabledByTutorial(k) then
     return false
   end
   if k == 0 then
+    -- OpenCNC (Soviet Playtest-20 S11: retail 0x00AF1860 / 0x00AE56B0 CommandBar::UpdateContextTab):
+    -- Tab 0 (SelectionRefinementTab / Functional Tab) is NEVER disabled even when nothing is selected;
+    -- it starts at "_selected" (showing an empty SelectionRefinementPage) and goes to "_up" (clickable)
+    -- when the player switches to another build tab!
+    if contextTabAlwaysOn() then
+      return true
+    end
     return s.chosen ~= nil and #s.chosen > 0
   end
   return #s.pages[k].producers > 0
+end
+
+local function updateTabOutline()
+  if not s or not s.tabs or not s.tabs.alive or not contextTabAlwaysOn() then
+    return
+  end
+  local outline = s.tabs:child("tabOutline")
+  if outline and outline.alive and s.selected ~= nil and s.lastOutline ~= s.selected then
+    s.lastOutline = s.selected
+    outline:gotoAndPlay("_" .. tostring(s.selected))
+  end
 end
 
 local function refreshTabs()
@@ -233,6 +256,7 @@ local function refreshTabs()
       setFlashing(tab, s.tabFlash, k, k ~= 0 and s.ready ~= nil and s.ready[k].any == true)
     end
   end
+  updateTabOutline()
 end
 
 function bar.select(k)
@@ -261,6 +285,10 @@ local function reconcileSelectedTab()
     old.stage.visible = false
   end
   s.selected = nil
+  if contextTabAlwaysOn() and tabSelectable(0) then
+    bar.select(0)
+    return
+  end
   for k = 1, 6 do
     if tabSelectable(k) then
       bar.select(k)
@@ -589,7 +617,8 @@ local function findProducers()
             s.carry[id][k] = n
             s.live[id] = true
           end
-          if not o.underConstruction and not o.selling then
+          local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+          if not o.underConstruction and not o.selling and not (gateUnpack and o.unpacking) then
             table.insert(found[k], id)
           end
         end
@@ -846,10 +875,12 @@ local function making(id)
       out[e.name] = { count = 1, progress = e.progress, held = e.held, ready = e.ready, building = true }
     end
   end
+  local eggUiOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_EGG_QUEUE_UI_OLD")
   for i, e in ipairs(game.queue(id)) do
     local m = out[e.name]
     if not m then
-      m = { count = 0, progress = 0, held = false, upgrade = e.kind == "upgrade" }
+      local isStructQueue = eggUiOn and (e.queue == "MAIN_STRUCTURE" or e.queue == "OTHER_STRUCTURE")
+      m = { count = 0, progress = 0, held = false, upgrade = e.kind == "upgrade", building = isStructQueue }
       out[e.name] = m
     end
     m.count = m.count + 1
@@ -887,12 +918,21 @@ local function chosenNow()
     return {}
   end
   local groups, byTemplate = {}, {}
-  for _, id in ipairs(sel) do
+  for idx, id in ipairs(sel) do
     local o = game.object(id)
     if o and o.owner == me and o.template then
       local g = byTemplate[o.template]
       if not g then
-        g = { id = id, template = o.template, ids = {}, health = 0, maxHealth = 0 }
+        local t = game.template(o.template)
+        g = {
+          id = id,
+          template = o.template,
+          ids = {},
+          health = 0,
+          maxHealth = 0,
+          priority = t and t.subGroupPriority or 500,
+          at = idx,
+        }
         byTemplate[o.template] = g
         groups[#groups + 1] = g
       end
@@ -900,6 +940,17 @@ local function chosenNow()
       g.health = g.health + (o.health or 0)
       g.maxHealth = g.maxHealth + (o.maxHealth or 0)
     end
+  end
+  if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD") then
+    table.sort(groups, function(a, b)
+      if a.priority ~= b.priority then
+        return a.priority < b.priority
+      end
+      if a.template ~= b.template then
+        return a.template < b.template
+      end
+      return a.at < b.at
+    end)
   end
   return groups
 end
@@ -1123,6 +1174,20 @@ local function refreshChosen(page)
       local field = text and atDepth(number, 1)
       if field and field.text ~= text then
         field.text = text
+      end
+    end
+    local subHighlightOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
+    if subHighlightOn and not selectionMod then
+      selectionMod = require("hud.selection")
+    end
+    local activeSub = subHighlightOn and selectionMod and selectionMod.activeSubgroup and selectionMod.activeSubgroup() or nil
+    local highlighted = subHighlightOn and (#groups > 1 or totalCount > 1) and ((activeSub and g.template == activeSub) or (not activeSub and i == 1))
+    local overlay = b:child("selectedOverlay")
+    if overlay and (slot.selected ~= highlighted or slot.overlay ~= overlay.id) then
+      slot.selected, slot.overlay = highlighted, overlay.id
+      overlay.visible = highlighted
+      if highlighted then
+        overlay:gotoAndPlay("_show")
       end
     end
   end
@@ -1678,7 +1743,11 @@ function bar.attach(stage, skin)
       end)
     end
   end
-  refreshTabs()
+  if contextTabAlwaysOn() and tabSelectable(0) then
+    bar.select(0)
+  else
+    refreshTabs()
+  end
 end
 
 function bar.detach()
@@ -1753,8 +1822,8 @@ function bar.hotKey(slot, down, repeated)
   local k = PAGE_SLOTS[slot]
   if k then
     local page = s.pages[k]
-    if down and not repeated and page and page.stage and k == 0 and s.chosen and #s.chosen > 0 then
-      bar.select(0)   -- (E227 12-11, UI-2: issue 8) the selection's page by its key (SelectionRefinementPageSlot, E2)
+    if down and not repeated and page and page.stage and k == 0 and tabSelectable(0) then
+      bar.select(0)   -- (E227 12-11, UI-2: issue 8; S11) the selection's page by its key (SelectionRefinementPageSlot, E2)
     elseif down and not repeated and page and page.stage and k ~= 0 and #page.producers > 0 then
       if s.selected == k and #page.producers > 1 then
         local at = 1

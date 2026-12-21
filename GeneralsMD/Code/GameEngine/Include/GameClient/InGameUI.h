@@ -527,6 +527,9 @@ public:  // ********************************************************************
 
 	// Floating Test Methods
 	virtual void addFloatingText(const UnicodeString& text,const Coord3D * pos, Color color);
+	/// OpenCNC (Soviet Playtest-20 S16/S20: 0x0086A630 / 0x007A6B00 / 0x007524C0, 0-CRC client UI floating "+$%d" callout)
+	void addRA3CashFloatingText(const Object *whereObj, Int amount, const Player *cashOwner);
+	const FloatingTextList &getFloatingTextList() const { return m_floatingTextList; }
 
 	// Drawable caption stuff
 	AsciiString	getDrawableCaptionFontName()	{ return m_drawableCaptionFont; }

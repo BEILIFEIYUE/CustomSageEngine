@@ -49,7 +49,9 @@
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// (S-11) frozenFrames
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Mover.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -496,6 +498,10 @@ EMPTY_DTOR(JetOrHeliCirclingDeadAirfieldState)
 	Success: it is down (no longer flying)
 	Failure: reset
 */
+static Real ra3VerticalStep( const Locomotor *loco, Real left );
+static void ra3HoldAt( Object *jet, const Coord3D &at );
+static Bool ra3SlideToward( Coord3D &at, const Coord3D &to, const Locomotor *loco );
+
 class RA3LandHereState : public State
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3LandHereState, "RA3LandHereState")
@@ -523,6 +529,7 @@ public:
 		if( !jetAI )
 			return STATE_FAILURE;
 		jetAI->friend_setLandingInProgress(true);
+		jet->setModelConditionState(MODELCONDITION_LANDING);
 		jet->getPhysics()->scrubVelocity2D(0);
 		jetAI->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 		Locomotor* loco = jetAI->getCurLocomotor();
@@ -549,6 +556,65 @@ public:
 		if (jet->isEffectivelyDead())
 			return STATE_FAILURE;
 		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
+		const Bool heliBoardOld = (GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') ||
+			(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1');
+		const char *twinVehOld = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
+		const Bool exactDescent = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(twinVehOld != nullptr && twinVehOld[0] == '1');
+		if (!heliBoardOld && Pathfinder::ra3Rules4Game())
+		{
+			const ContainModuleInterface *contain = jet->getContain();
+			const Bool waiting = contain && contain->hasObjectsWantingToEnterOrExit();
+			if (!waiting && jetAI->friend_getPendingCommandType() != AICMD_EVACUATE && jetAI->friend_getPendingCommandType() != AICMD_EXIT)
+				return STATE_FAILURE;
+			const Locomotor *loco = jetAI->getCurLocomotor();
+			if (loco != nullptr && loco->getRA3TakeOffAndLandingSpeed() > 0.0f)
+			{
+				Coord3D at = *jet->getPosition();
+				if (exactDescent)
+				{
+					// Retail 0x006FAF10 + 0x007F3660: slide XY over landing spot, step Z with TakeOffAndLandingEasing /
+					// SlowDownDelta / SlowDownTime, and set locomotor explicit goal to current `at` (NOT ground `m_dest`,
+					// which caused GravityMultiplier=30 free-fall on top of vStep!).
+					const Bool over = ra3SlideToward(at, m_dest, loco);
+					const Real leftZ = fabs(at.z - m_dest.z);
+					const Real vStep = ra3VerticalStep(loco, leftZ);
+					if (leftZ <= vStep || leftZ <= 0.01f)
+						at.z = m_dest.z;
+					else
+						at.z += (m_dest.z > at.z) ? vStep : -vStep;
+					jetAI->setLocomotorGoalPositionExplicit(at);
+					ra3HoldAt(jet, at);
+					if (over && fabs(at.z - m_dest.z) <= 1.0f)
+						return STATE_SUCCESS;
+					return STATE_CONTINUE;
+				}
+				const Real dx = m_dest.x - at.x, dy = m_dest.y - at.y, d2d = sqrtf(dx * dx + dy * dy);
+				const Real hStep = loco->getMaxSpeedForCondition(BODY_PRISTINE);
+				if (hStep > 0.0f && d2d > hStep)
+				{
+					at.x += dx * hStep / d2d;
+					at.y += dy * hStep / d2d;
+				}
+				else
+				{
+					at.x = m_dest.x;
+					at.y = m_dest.y;
+				}
+				const Real leftZ = fabs(at.z - m_dest.z);
+				const Real vStep = loco->getRA3TakeOffAndLandingSpeed();
+				if (leftZ <= vStep)
+					at.z = m_dest.z;
+				else
+					at.z += (m_dest.z > at.z) ? vStep : -vStep;
+				jet->setPosition(&at);
+				if (PhysicsBehavior *phys = jet->getPhysics())
+				{
+					phys->scrubVelocity2D(0.0f);
+					phys->scrubVelocityZ(0.0f);
+				}
+			}
+		}
 		jetAI->setLocomotorGoalPositionExplicit(m_dest);
 		const Real THRESH = 3.0f;
 		const Coord3D *at = jet->getPosition();
@@ -564,6 +630,7 @@ public:
 		JetAIUpdate* jetAI = (JetAIUpdate*)jet->getAIUpdateInterface();
 		if (!jetAI)
 			return;
+		jet->clearModelConditionState(MODELCONDITION_LANDING);
 		jetAI->friend_setLandingInProgress(false);
 		Locomotor* loco = jetAI->getCurLocomotor();
 		if (loco)
@@ -3008,6 +3075,30 @@ void JetAIUpdate::ra3SetFlying( Bool flying )
 }
 
 //-------------------------------------------------------------------------------------------------
+void JetAIUpdate::ra3TakingOver()
+{
+	getProducerLocation();
+	const Bool airMoverOld = (GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD")[0] == '1') ||
+		(GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1');
+	if (airMoverOld || !Pathfinder::ra3Rules4Game())
+		return;
+	Object *obj = getObject();
+	m_ra3Hover = FALSE;
+	m_ra3HoverPos.zero();
+	m_ra3BornRise = FALSE;
+	m_ra3LandedHere = FALSE;
+	setFlag(TAKEOFF_IN_PROGRESS, false);
+	setFlag(LANDING_IN_PROGRESS, false);
+	setFlag(HAS_PENDING_COMMAND, false);
+	setFlag(ALLOW_AIR_LOCO, true);
+	if (Locomotor *curLoco = getCurLocomotor())
+		curLoco->startMove();
+	if (RA3Mover *mover = getRA3Mover())
+		mover->ra3HoverStop();
+	ra3SetFlying(!obj->isKindOf(KINDOF_AIRCRAFT) || obj->isSignificantlyAboveTerrain());
+}
+
+//-------------------------------------------------------------------------------------------------
 JetAIUpdate::~JetAIUpdate()
 {
 	if (m_lockonDrawable)
@@ -3298,6 +3389,14 @@ UpdateSleepTime JetAIUpdate::update()
 			friend_setAllowAirLoco(true);
 			chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 		}
+	}
+	if (Pathfinder::ra3Rules4Game() && !m_ra3Flying && !m_ra3LandedHere &&
+	    !getFlag(TAKEOFF_IN_PROGRESS) && !getFlag(LANDING_IN_PROGRESS) &&
+	    getFlag(ALLOW_AIR_LOCO) && jet->isSignificantlyAboveTerrain() &&
+	    !(GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD")[0] == '1') &&
+	    !(GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1'))
+	{
+		ra3SetFlying(TRUE);
 	}
 
 	// srj sez: not 100% sure on this. calling RELOAD_AMMO "idle" allows us to get healed while reloading,
@@ -3925,6 +4024,21 @@ void JetAIUpdate::aiDoCommand(const AICommandParms* parms)
 		return;
 	}
 
+	if (getFlag(LANDING_IN_PROGRESS) &&
+	    getJetAIUpdateModuleData()->m_ra3TransportHelicopter &&
+	    getStateMachine()->aiStateTypeOf(getStateMachine()->getCurrentStateID()) == RA3_LAND_HERE &&
+	    parms->m_cmdSource == CMD_FROM_PLAYER &&
+	    parms->m_cmd != AICMD_EVACUATE && parms->m_cmd != AICMD_EXIT && parms->m_cmd != AICMD_IDLE &&
+	    Pathfinder::ra3Rules4Game() &&
+	    !(GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') &&
+	    !(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1'))
+	{
+		getStateMachine()->clear();
+		friend_setLandingInProgress(false);
+		friend_setAllowAirLoco(true);
+		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+	}
+
 	if (getFlag(TAKEOFF_IN_PROGRESS) || getFlag(LANDING_IN_PROGRESS))
 	{
 		// have to wait for takeoff or landing to complete, just store the sucker
@@ -4076,8 +4190,18 @@ void JetAIUpdate::friend_setAllowAirLoco(Bool allowAirLoco)
 void JetAIUpdate::friend_ra3SetLandedHere()
 {
 	setFlag(ALLOW_AIR_LOCO, false);
-	chooseLocomotorSet(LOCOMOTORSET_TAXIING);
+	if (!chooseLocomotorSet(LOCOMOTORSET_TAXIING))
+		chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 	m_ra3LandedHere = TRUE;
+	const Bool heliBoardOld = (GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') ||
+		(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1');
+	if (!heliBoardOld && Pathfinder::ra3Rules4Game())
+	{
+		ra3SetFlying(FALSE);
+		Object *obj = getObject();
+		obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_AIRBORNE_TARGET));
+		RA3WeaponStatuses::setByEngine(obj, "AIRBORNE_TARGET", FALSE);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

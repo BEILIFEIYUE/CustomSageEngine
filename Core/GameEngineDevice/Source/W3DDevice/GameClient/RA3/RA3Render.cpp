@@ -1925,11 +1925,17 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// pass then blends by it); hidden only when it is gone. The other effects' parts: hidden below half, as before.
 	// GGC_RA3_VISIBILITY_OLD=1: all as before
 	static const bool visibilityOld = getenv("GGC_RA3_VISIBILITY_OLD") && getenv("GGC_RA3_VISIBILITY_OLD")[0] == '1';
-	const bool fades = !visibilityOld && !skinned && e.name && strcmp(e.name, "DefaultW3D") == 0;
+	static const bool japanPlatOld = getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD") && getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD")[0] == '1';
+	const bool japanBuildupFade = !japanPlatOld && e.name &&
+		(strcmp(e.name, "BuildingsJapanBuildup") == 0 || strcmp(e.name, "BasicW3DHolographic") == 0);
+	const RA3FX::Param *opacityParam = findParam(e, nullptr, "WW3D.OpacityOverride", nullptr);
+	const bool fades = !visibilityOld && !skinned &&
+		(opacityParam != nullptr || (e.name && (strcmp(e.name, "DefaultW3D") == 0 || japanBuildupFade)));
 	const bool treadEffect = e.name && strstr(e.name, "Tread") != nullptr;
-	if (fades && own.visibility > 0.001f && own.visibility < 0.999f)
-		regs.setScalar(findParam(e, nullptr, "WW3D.OpacityOverride", nullptr), own.visibility * (seeThrough ? options->opacity : 1.0f));
-	if (!skinned && !treadEffect && own.visibility < (fades ? 0.001f : 0.5f))
+	if (fades && opacityParam != nullptr && own.visibility > 0.001f && own.visibility < 0.999f)
+		regs.setScalar(opacityParam, own.visibility * (seeThrough ? options->opacity : 1.0f));
+	const float visCutoff = (fades || (!japanPlatOld && e.name && strncmp(e.name, "BuildingsJapan", 14) == 0)) ? 0.001f : 0.5f;
+	if (!skinned && !treadEffect && own.visibility < visCutoff)
 	{
 		if (part.logged && part.hiddenLogged++ % 300 == 0)
 			say("parts %s not drawn: its pivot %u is hidden (%u times)", part.subObject.c_str(), part.bone, part.hiddenLogged);
@@ -2145,8 +2151,13 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	// vertex layout
 	const RA3FX::Shader &v = e.shaders[vs];
+	bool hasPos0At0 = false, hasNorm0At2 = false, hasLoc1 = false, hasLoc3 = false;
 	for (unsigned i = 0; i < v.inputCount; ++i)
 	{
+		if (v.inputs[i].location == 1) hasLoc1 = true;
+		if (v.inputs[i].location == 3) hasLoc3 = true;
+		if (v.inputs[i].location == 0 && strcmp(v.inputs[i].semantic, "POSITION0") == 0) hasPos0At0 = true;
+		if (v.inputs[i].location == 2 && strcmp(v.inputs[i].semantic, "NORMAL0") == 0) hasNorm0At2 = true;
 		unsigned index = 0;
 		const char *usage = semanticUsage(v.inputs[i].semantic, index);
 		const Sage::VertexElement *el = usage ? part.mesh.element(usage[0], index) : nullptr;
@@ -2168,6 +2179,32 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 			if (usage && usage[0] == 'w')
 				c.value[0] = 1;     // single bone weight
 		}
+	}
+	// SPIR-V 2-bone skinning shaders (e.g. Infantry_spv2, Objects*_spv*) declare in.var.POSITION0 as float3[2] (locations 0, 1)
+	// and in.var.NORMAL0 as float3[2] (locations 2, 3), while VertexInput metadata only lists element [0]. Bind p1/n1 (falling
+	// back to p0/n0) to locations 1 and 3 so 2-bone weighted sub-parts (e.g. Soviet Flak Trooper's Flak Cannon) do not collapse.
+	static const bool skin2Old = getenv("GGC_RA3_SKIN2_PARITY_OLD") && getenv("GGC_RA3_SKIN2_PARITY_OLD")[0] == '1';
+	if (!skin2Old && skinned && hasPos0At0 && hasNorm0At2)
+	{
+		auto bindSecondSlot = [&](char usageChar, unsigned loc)
+		{
+			const Sage::VertexElement *el = part.mesh.element(usageChar, 1);
+			if (!el)
+				el = part.mesh.element(usageChar, 0);
+			if (el && d.attributeCount < VK8_MAX_PROGRAM_ATTRIBUTES)
+			{
+				VK8_ProgramAttribute &a = d.attributes[d.attributeCount++];
+				a.location = loc;
+				a.offset = el->offset;
+				a.format = el->kind == Sage::VertexElement::F32 ? el->count
+				         : el->kind == Sage::VertexElement::U8N ? VK8_ATTR_UBYTE4N
+				         : el->kind == Sage::VertexElement::D3DCOLOR ? VK8_ATTR_D3DCOLOR : VK8_ATTR_UBYTE4;
+			}
+		};
+		if (!hasLoc1)
+			bindSecondSlot('p', 1);
+		if (!hasLoc3)
+			bindSecondSlot('n', 3);
 	}
 	d.topology = VK8_TOPOLOGY_TRIANGLE_LIST;
 	d.stride = part.mesh.stride;
@@ -2901,6 +2938,19 @@ bool ready()
 	return g_api->IsReady() != 0;
 }
 
+bool modelIsDistorter(const Model &m)
+{
+	if (!m.impl)
+		return false;
+	for (const Part &p : m.impl->parts)
+	{
+		if (p.effect && p.effect->name &&
+		    (_stricmp(p.effect->name, "DistortingObject") == 0 || _stricmp(p.effect->name, "LaserDistortion") == 0))
+			return true;
+	}
+	return false;
+}
+
 const Model *model(uint32_t containerId)
 {
 	const int slot = SageAssetManager::activeIsRau() ? 1 : 0;
@@ -3314,8 +3364,15 @@ bool overridden(const ShaderOverride &o, const Part &p, const RA3FX::Effect *&ef
 
 const ShaderOverride *shaderOverride(const Sage::Asset *asset)
 {
-	if (!asset || !asset->data)
+	if (!asset)
 		return nullptr;
+	if (!asset->data)
+	{
+		if (SageAssetManager *mgr = SageAssetManager::ownerOf(asset))
+			mgr->database().ensureData(asset);
+		if (!asset->data)
+			return nullptr;
+	}
 	auto it = g_overrides.find(asset);
 	if (it != g_overrides.end())
 		return it->second.get();

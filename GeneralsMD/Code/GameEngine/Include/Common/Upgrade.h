@@ -190,6 +190,9 @@ public:
 	Bool hasRA3Prerequisites() const { return !m_ra3RequiredObjects.empty() || !m_ra3NeededUpgrades.empty() || !m_ra3DepForbiddenUpgrades.empty() ||
 	                                       !m_ra3DepForbiddenConditions.empty() || !m_ra3DepRequiredConditionsAny.empty() ||
 	                                       !m_ra3DepRequiredStatusAny.empty() || m_ra3DepNeedsItself; }
+	const std::vector<AsciiString>& getRA3RequiredObjects() const { return m_ra3RequiredObjects; }
+	const std::vector<AsciiString>& getRA3NeededUpgrades() const { return m_ra3NeededUpgrades; }
+	Bool getRA3DepNeedsItself() const { return m_ra3DepNeedsItself; }
 
 	/// OpenCNC (E83 11-29, UG-6; 547140 / 4D7C00, E1 / E2) Red Alert 3's Options of it, one value (DO_NOT_TRANSFER 0,
 	/// PERSISTS_IN_CAMPAIGN 1, NO_UPGRADE_DISCOUNT 2, OBJECT_UPGRADE_PROJECTED 3; not written: 0, as DO_NOT_TRANSFER); the

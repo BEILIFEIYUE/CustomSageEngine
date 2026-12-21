@@ -121,8 +121,8 @@ enum Volume { VOLUME_POINT, VOLUME_SPHERE, VOLUME_BOX, VOLUME_CYLINDER, VOLUME_L
 enum Velocity { VELOCITY_NONE, VELOCITY_ORTHO, VELOCITY_SPHERE, VELOCITY_HEMISPHERE, VELOCITY_CYLINDER, VELOCITY_OUTWARD };
 
 /// effects that draw GPU particles (converted and packed), by the hash of "<name>.fx"
-const char *const GPU_EFFECTS[] = {"GpuParticle", "GpuParticleDistort", "GPUParticleLit", "GpuParticleXY",
-                                   "GpuParticlePerpendicularBottom", "GpuParticlePerpendicularCenter",
+const char *const GPU_EFFECTS[] = {"GpuParticle", "GpuParticleDistort", "GPUParticleLit", "GPUParticleLitAccumLight",
+                                   "GpuParticleXY", "GpuParticlePerpendicularBottom", "GpuParticlePerpendicularCenter",
                                    "GPUParticleOceanDisplacement", "GPUParticleDistortion",
                                    "GpuParticleUnderwater", "GPUParticleNormalMap"};
 /// (V3) where a template's particles are drawn: the scene; the sea's displacement (OceanDisplacement.scrapeh: renderbin
@@ -233,6 +233,7 @@ struct Template
 	float windChangeMin = 0, windChangeMax = 0, windStartMin = 0, windStartMax = 0, windEndMin = 0, windEndMax = 0;
 	float windTurbAmp = 0, windTurbFreq = 0;
 	// Particle.Physics
+	bool hasPhysics = false;
 	float gravity = 0;
 	RandomValue damping;
 	float drift[3] = {0, 0, 0};
@@ -245,6 +246,7 @@ struct Template
 	bool sinkOnTerrainCollision = false;
 	std::vector<uint32_t> objectSetDrawables;
 	// Particle.Update
+	RandomValue startSizeRate;
 	RandomValue sizeRate, sizeDamping, angleZ, rateZ, dampingZ, angleXY, rateXY, dampingXY;
 	// emission
 	int volume = VOLUME_POINT;
@@ -278,6 +280,7 @@ struct Particle
 	float life;                     // frames
 	float created;                  // particle clock frame
 	float seed;
+	float sizeBonus = 0;            // emitter StartSizeRate bonus at birth (0x006C12A0)
 	SystemId attached = 0;          // (2026-10-28) its PerParticleAttachedSystem's system (attachSystems)
 	uint8_t eventFiredMask = 0;
 };
@@ -309,6 +312,7 @@ struct System
 	int windMotion = 1;
 	float windAngle = 0, windStart = 0, windEnd = 0, windRate = 0, windSteps = 0;
 	bool windForward = true;
+	float startSizeBonus = 0;       // accumulated StartSizeRate bonus (capped at 500.0f, 0x006C12A0)
 	float lastAt[3] = {0, 0, 0};    // (2026-10-29) where it was at the last update (the bursts since are spread from there)
 	bool fresh = true;              // (2026-10-29) not updated yet: made since the last frame (its first update ages it 0)
 	float rand01()
@@ -318,11 +322,17 @@ struct System
 	}
 	float sample(const RandomValue &v)
 	{
+		if (v.type == DIST_CONSTANT)
+			return v.low;
+		// Retail 0x00600B10 (Rand_rangeReal): when low >= high (e.g. Bullfrog ManCannon SovietZuckovManCannon6
+		// StartSizeRate Low="100" High="-0.5"), returns high (-0.5) immediately without interpolating 100 -> -0.5!
+		static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+		if (!manCannonOld && v.low >= v.high)
+			return v.high;
 		const float u = rand01();
 		float f = u;
 		switch (v.type)
 		{
-		case DIST_CONSTANT: return v.low;
 		case DIST_TRIANGULAR: f = 0.5f * (u + rand01()); break;
 		case DIST_GAUSSIAN: f = (u + rand01() + rand01()) / 3.0f; break;
 		case DIST_LOW_BIAS: f = u * u; break;
@@ -737,6 +747,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 	{
 		if (u32(a, p) == Sage::hash("FXParticleDefaultPhysics"))
 		{
+			t->hasPhysics = true;
 			t->gravity = f32(a, p + 4);
 			t->damping = randomAt(a, p + 8);
 			for (int k = 0; k < 3; ++k)
@@ -746,6 +757,7 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 		}
 		else if (u32(a, p) == Sage::hash("FXParticleSwarmPhysics"))
 		{
+			t->hasPhysics = true;
 			t->swarmPhysics = true;
 			t->swarmAttract = f32(a, p + 4);
 		}
@@ -779,8 +791,11 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			t->rateXY = randomAt(a, u + 80);
 			t->dampingXY = randomAt(a, u + 92);
 		}
-	// StartSizeRate (+80) adds onto Update.SizeRate (0x006B61D0)
-	if (startSizeRate.low != 0.0f || startSizeRate.high != 0.0f)
+	t->startSizeRate = startSizeRate;
+	static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+	// Legacy behaviour (GGC_RA3_PARTICLE_PARITY_OLD=1): fold StartSizeRate onto per-frame Update.SizeRate.
+	// Retail 0x006C12A0: StartSizeRate (+80) increments the emitter's initial-size bonus per emitted particle (capped at 500.0f).
+	if (particleParityOld && (startSizeRate.low != 0.0f || startSizeRate.high != 0.0f))
 	{
 		if (t->sizeRate.low == 0.0f && t->sizeRate.high == 0.0f)
 			t->sizeRate = startSizeRate;
@@ -885,6 +900,9 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 				if (fx.size() > 3 && _stricmp(fx.c_str() + fx.size() - 3, ".fx") == 0)
 					fx.resize(fx.size() - 3);
 				t->effect.clear();
+				static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+				if (!manCannonOld && _stricmp(fx.c_str(), "GPUParticleLitAccumLight") == 0)
+					fx = "GPUParticleLit";
 				for (const char *e : GPU_EFFECTS)
 					if (_stricmp(e, fx.c_str()) == 0)
 						t->effect = e;
@@ -1054,7 +1072,14 @@ std::unique_ptr<Template> readTemplate(const Sage::Asset &a)
 			t->drawable = a.refs[v - 1].instanceId;
 		if (t->drawable == 0 && !t->objectSetDrawables.empty())
 			t->drawable = t->objectSetDrawables[0];
-		t->drawn = t->drawable != 0 && RA3Render::model(t->drawable) != nullptr;
+		const RA3Render::Model *dmdl = t->drawable != 0 ? RA3Render::model(t->drawable) : nullptr;
+		t->drawn = dmdl != nullptr;
+		// OpenCNC (Soviet Playtest-20 S10): TYPE_DRAWABLE particles whose W3D mesh uses DistortingObject.fx / LaserDistortion.fx
+		// (e.g. FXMagneticBeamPulse -> FX_SU_MAGNETICBEAM1 whose Texture_0 is a distortion normal map) must route to
+		// BIN_DISTORTION (g.distortOffsets -> PostFX_Distortion) instead of rendering raw normal-map RGB onto BIN_SCENE!
+		static const bool magSatDistortOld = getenv("GGC_RA3_MAGSAT_DISTORT_OLD") && getenv("GGC_RA3_MAGSAT_DISTORT_OLD")[0] == '1';
+		if (!magSatDistortOld && dmdl && RA3Render::modelIsDistorter(*dmdl))
+			t->bin = BIN_DISTORTION;
 	}
 	if (type == TYPE_DRAWABLE)
 		fprintf(stderr, "[ra3particles] %s: type %d, drawable %08x (type %08x), model %s\n", t->name.c_str(), type, t->drawable,
@@ -1223,6 +1248,12 @@ void emit(System &s, float createdFrame)
 		p.life *= lifeFactor;
 	p.created = createdFrame;
 	p.seed = s.rand01() * 16.0f;
+	static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+	if (!particleParityOld && (t.startSizeRate.low != 0.0f || t.startSizeRate.high != 0.0f))
+	{
+		p.sizeBonus = s.startSizeBonus;
+		s.startSizeBonus = std::min(500.0f, std::max(0.0f, s.startSizeBonus + s.sample(t.startSizeRate)));
+	}
 	// (V3) a wave particle system's particle: a wavefront from there (drawn into the sea's displacement), nothing else
 	if (t.wave)
 	{
@@ -1493,7 +1524,22 @@ bool update(System &s, float dtFrames, float clockFrame)
 	if (!s.stopped && !s.paused && t.drawn)
 	{
 		if (t.volume == VOLUME_CYLINDER && t.cylinderRadiusRate != 0.0f && dtFrames > 0.0f)
-			s.cylinderRadius = std::max(0.1f, s.cylinderRadius + t.cylinderRadiusRate * dtFrames);
+		{
+			// OpenCNC (Soviet Playtest-20 S12: 0x006C1060 / 0x00A14320): FXParticleEmissionVolumeCylinder::update only expands
+			// cylinderRadius during the active emission window [s.start, s.start + systemLifetime], NOT while waiting in
+			// InitialDelay (e.g. SovietToxicHit_Embers InitialDelay=15 frames, Radius=10, RadiusRate=5, SystemLifetime=1 was
+			// growing to 10 + 15*5 = 85 before its first burst!).
+			static const bool delayRadiusOld = getenv("GGC_RA3_PARTICLE_DELAY_RADIUS_OLD") && getenv("GGC_RA3_PARTICLE_DELAY_RADIUS_OLD")[0] == '1';
+			float activeDt = dtFrames;
+			if (!delayRadiusOld)
+			{
+				const float activeStart = std::max(before, s.start);
+				const float activeEnd = t.systemLifetime > 0.0f ? std::min(s.age, s.start + t.systemLifetime) : s.age;
+				activeDt = std::max(0.0f, activeEnd - activeStart);
+			}
+			if (activeDt > 0.0f)
+				s.cylinderRadius = std::max(0.1f, s.cylinderRadius + t.cylinderRadiusRate * activeDt);
+		}
 		while (s.nextBurst <= s.age && !(t.oneShot && s.bursts > 0) &&
 		       (t.systemLifetime <= 0 || s.nextBurst < s.start + t.systemLifetime))
 		{
@@ -1554,8 +1600,12 @@ bool update(System &s, float dtFrames, float clockFrame)
 				}
 			}
 	}
-	// FXParticleWind (0x006C3C60 / 0x006C3D40): PING_PONG (2) & CIRCULAR (3) wind displacement + turbulence
-	if ((s.windMotion == 2 || s.windMotion == 3) && !t.attachToBone && (t.windStrength != 0.0f || t.windTurbAmp > 0.0f))
+	// FXParticleWind (0x006C39E0 / 0x006C3C60 / 0x006C3D40): PING_PONG (2) & CIRCULAR (3) wind displacement + turbulence.
+	// Retail 0x006C39E0 checks (ZeroStrengthDist * ZeroStrengthDist) > distSq, so ZeroStrengthDist == 0 (e.g. Shinobi_Leaves)
+	// disables wind displacement, and CPU WindParticle_apply adds onto velocity scaled per frame rather than shifting GPU birth origins.
+	static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+	if ((s.windMotion == 2 || s.windMotion == 3) && !t.attachToBone && (t.windStrength != 0.0f || t.windTurbAmp > 0.0f) &&
+	    (particleParityOld || (t.windZeroDist > 0.0f && t.type != TYPE_GPU_PARTICLE)))
 	{
 		s.windSteps += dtFrames;
 		const float dampMean = 0.5f * (t.damping.low + t.damping.high);
@@ -1610,13 +1660,13 @@ bool update(System &s, float dtFrames, float clockFrame)
 				if (t.windZeroDist > t.windFullDist && dist > t.windFullDist)
 					atten = 1.0f - (dist - t.windFullDist) / (t.windZeroDist - t.windFullDist);
 				const float pScale = 0.7f + 0.6f * (p.seed * 0.0625f);
-				const float disp = pScale * t.windStrength * atten;
+				const float disp = pScale * t.windStrength * atten * (particleParityOld ? 1.0f : (1.0f / FRAMES_PER_SECOND));
 				p.position[0] += wc * disp;
 				p.position[1] += ws * disp;
 				if (t.windTurbAmp > 0.0f)
 				{
 					const float ta = cz * t.windTurbFreq + p.seed;
-					const float tb = (2.0f * s.rand01() - 1.0f) * t.windTurbAmp * atten;
+					const float tb = (2.0f * s.rand01() - 1.0f) * t.windTurbAmp * atten * (particleParityOld ? 1.0f : (1.0f / FRAMES_PER_SECOND));
 					p.position[0] += cosf(ta) * tb;
 					p.position[1] += sinf(ta) * tb;
 				}
@@ -1918,7 +1968,8 @@ unsigned drawDrawables(const System &s, float clockFrame, const RA3Render::View 
 		float angle[3];
 		for (int k = 0; k < 3; ++k)
 			angle[k] = rnd(t.angle3[k]) + rnd(t.angularRate3[k]) * dampedSum(angularDamping, age);
-		const float moved = dampedSum(rnd(t.damping), age);
+		static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+		const float moved = (particleParityOld || t.hasPhysics) ? dampedSum(rnd(t.damping), age) : 0.0f;
 		RA3Render::Xform w;
 		for (int k = 0; k < 3; ++k)
 			w.t[k] = p.position[k] + p.velocity[k] * moved + t.drift[k] * age;
@@ -2068,7 +2119,7 @@ void drawTrails(const System *const *systems, size_t count, const RA3Render::Vie
 				r = r * 1664525u + 1013904223u;
 				return v.low + (v.high - v.low) * ((r >> 8) / 16777216.0f);
 			};
-			const float damping = rnd(t.damping), size0 = rnd(t.size), sizeRate = rnd(t.sizeRate), sizeDamping = rnd(t.sizeDamping);
+			const float damping = rnd(t.damping), size0 = rnd(t.size) + p.sizeBonus, sizeRate = rnd(t.sizeRate), sizeDamping = rnd(t.sizeDamping);
 			const float scale = rnd(t.colorScale);
 			float points[129][3], ages[129];
 			int n = 0;
@@ -2478,8 +2529,22 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	                           t.damping.low, t.damping.high - t.damping.low, 0, 0};
 	fx.set("Particle.Physics", physics, 12);
 	// Particle.Update: (size, rate, damping), xy rotation, z rotation: minimum, spread
+	static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+	float startBonusMean = 0.0f;
+	if (!particleParityOld && count > 0 && (t.startSizeRate.low != 0.0f || t.startSizeRate.high != 0.0f))
+	{
+		for (size_t i = 0; i < count; ++i)
+			startBonusMean += 0.5f * systems[i]->startSizeBonus;
+		startBonusMean /= (float)count;
+	}
+	const float moveScale = (particleParityOld || t.hasPhysics) ? 1.0f : 0.0f;
+	if (moveScale == 0.0f)
+	{
+		const float zeroPhysics[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+		fx.set("Particle.Physics", zeroPhysics, 12);
+	}
 	const float update[24] = {
-		t.size.low, t.sizeRate.low, t.sizeDamping.low, 0,
+		t.size.low + startBonusMean, t.sizeRate.low, t.sizeDamping.low, 0,
 		t.size.high - t.size.low, t.sizeRate.high - t.sizeRate.low, t.sizeDamping.high - t.sizeDamping.low, 0,
 		t.angleXY.low, t.rateXY.low, t.dampingXY.low, 0,
 		t.angleXY.high - t.angleXY.low, t.rateXY.high - t.rateXY.low, t.dampingXY.high - t.dampingXY.low, 0,
@@ -2488,6 +2553,7 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	fx.set("Particle.Update", update, 24);
 	// (R10.16) the geometry particles' (a register each: minimums, spreads)
 	const bool geometryParticles = t.effect.find("Perpendicular") != std::string::npos;
+	const bool twoQuads = geometryParticles && (particleParityOld || t.geometry == GEOMETRY_TWO_QUADS);
 	if (geometryParticles)
 	{
 		float g[12 * 4] = {};
@@ -2536,8 +2602,8 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	indices.clear();
 	const bool centred = t.geometry == GEOMETRY_CENTERED_QUAD && !geometryParticles;
 	const bool concentric = t.geometry == GEOMETRY_TWO_CONCENTRIC_QUADS && !geometryParticles;
-	// (R10.16) a geometry particle: its two quads (corners 0-3, 4-7); TWO_CONCENTRIC_QUADS: 9 corners (CommonParticle.fxh)
-	const unsigned corners = geometryParticles ? 8 : concentric ? 9 : centred ? 5 : 4;
+	// (R10.16) a TWO_QUADS geometry particle: its two quads (corners 0-3, 4-7); SIMPLE_QUAD perpendicular (e.g. JapSchoolgirl_BlastRays): 4 corners
+	const unsigned corners = twoQuads ? 8 : concentric ? 9 : centred ? 5 : 4;
 	// SPIR-V GpuParticle*_spv0 evaluates age = Fma(Time, 30.0f, -CreationFrame). Round gpuFrameFloor down so
 	// (double)view.time * 30.0 - created >= 0 always holds (preventing negative birth age at large view.time),
 	// and round gpuFrameCeil up so boundary-ULP dead particles never exceed relativeAge = 1.0 on GPU.
@@ -2549,7 +2615,7 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 	if ((double)gpuFrameCeil < exactGpuFrame)
 		gpuFrameCeil = std::nextafter(gpuFrameCeil, INFINITY);
 	vertices.reserve(total * corners);
-	indices.reserve(total * (concentric ? 36 : (centred || geometryParticles ? 12 : 6)));
+	indices.reserve(total * (concentric ? 36 : (centred || twoQuads ? 12 : 6)));
 	auto emitParticleVertices = [&](const Particle &p) {
 		if (p.life <= 0.0f || gpuFrameCeil - p.created >= p.life * (1.0f - 1e-5f))
 			return;
@@ -2560,13 +2626,14 @@ void drawSystems(const System *const *systems, size_t count, const RA3Render::Vi
 			Vertex v;
 			memcpy(v.position, p.position, 12);
 			v.life = p.life;
-			memcpy(v.velocity, p.velocity, 12);
+			for (int k = 0; k < 3; ++k)
+				v.velocity[k] = p.velocity[k] * moveScale;
 			v.created = created;
 			v.seed = p.seed;
 			v.index = (float)c;
 			vertices.push_back(v);
 		}
-		if (geometryParticles)
+		if (twoQuads)
 		{
 			static const uint32_t QUADS[12] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
 			for (uint32_t k : QUADS)
@@ -3170,8 +3237,11 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 	}
 	if (ricochet && hasTarget)
 	{
-		const float dx = baseWhere.t[0] - targetPos[0];
-		const float dy = baseWhere.t[1] - targetPos[1];
+		// OpenCNC (Soviet Playtest-20 S5): ActiveBody::ra3DamageFX passes secondaryObj = shooter (targetPos) and baseWhere = hitPos;
+		// Ricochet="true" (BulletHitAlliesSpark/Flash in FX_BulletHitSoviet) sprays OUTWARD from the hit surface toward the shooter!
+		static const bool hammerMgOld = getenv("GGC_RA3_HAMMER_MG_HITFX_OLD") && getenv("GGC_RA3_HAMMER_MG_HITFX_OLD")[0] == '1';
+		const float dx = hammerMgOld ? (baseWhere.t[0] - targetPos[0]) : (targetPos[0] - baseWhere.t[0]);
+		const float dy = hammerMgOld ? (baseWhere.t[1] - targetPos[1]) : (targetPos[1] - baseWhere.t[1]);
 		if (dx * dx + dy * dy > 1e-6f)
 		{
 			RA3Render::qaxis(0, 0, 1, atan2f(dy, dx), baseWhere.q);
@@ -3179,7 +3249,12 @@ void particleNugget(const Sage::Asset &a, uint32_t n, const RA3Render::Xform &wh
 		}
 	}
 	const bool useTarget = rawUseTarget && hasTarget;
-	auto sample = [](const RandomValue &v) { return v.type == DIST_CONSTANT ? v.low : v.low + (v.high - v.low) * fxRand01(); };
+	static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+	auto sample = [](const RandomValue &v) {
+		if (v.type == DIST_CONSTANT) return v.low;
+		if (!manCannonOld && v.low >= v.high) return v.high;
+		return v.low + (v.high - v.low) * fxRand01();
+	};
 	for (int i = 0; i < count; ++i)
 	{
 		RA3Render::Xform x = baseWhere;
@@ -4070,8 +4145,17 @@ void render(CameraClass *camera)
 				size_t end = i + 1;
 				while (end < distorters.size() && distorters[end]->t == distorters[i]->t)
 					++end;
-				target.time = (float)clockOf(*distorters[i]->t);
-				drawSystems(&distorters[i], end - i, target, viewMat, proj, projInverse);
+				if (distorters[i]->t->drawable)
+				{
+					unsigned budget = 400;
+					for (size_t k = i; k < end && budget > 0; ++k)
+						budget -= drawDrawables(*distorters[k], frameOf(*distorters[k]->t), target, budget);
+				}
+				else
+				{
+					target.time = (float)clockOf(*distorters[i]->t);
+					drawSystems(&distorters[i], end - i, target, viewMat, proj, projInverse);
+				}
 				i = end;
 			}
 			RA3Render::endTarget();

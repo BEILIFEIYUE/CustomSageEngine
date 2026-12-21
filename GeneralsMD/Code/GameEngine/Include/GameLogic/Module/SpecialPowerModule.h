@@ -40,6 +40,7 @@
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class Object;
 class SpecialPowerTemplate;
+class SpecialPowerModuleData;
 struct FieldParse;
 
 
@@ -77,6 +78,7 @@ public:
 	virtual Bool ra3IgnoresTemporarilyBusy() const { return FALSE; }
 	/// OpenCNC (rules 4, E273 12-18, CLOCK_RUNNING: R52-78 = R52C-19, 6D4AF0, E2) pause count > 0 (or shared timer held)
 	virtual Bool ra3IsCountdownPaused() const { return FALSE; }
+	virtual const SpecialPowerModuleData *ra3GetModuleData() const { return nullptr; }
 
 	//If the special power launches a construction site, we need to know the final product for placement purposes.
 	virtual const ThingTemplate* getReferenceThingTemplate() const = 0;
@@ -127,6 +129,8 @@ public:
 	Int					m_ra3MaxAircraftToRecall = 0;	///< RecallUnitsSpecialPower MaxAircraftToRecall (0 = unlimited)
 	Bool				m_ra3PlayReturnVoice = FALSE;	///< RecallUnitsSpecialPower PlayReturnVoiceFromRecalledUnit
 	Int					m_ra3ObjectFilterDistType = 0;	///< ObjectFilterDistType (0=CENTER_2D, 1=CIRCLE; 0x709FF0)
+	Bool				m_ra3HasCanAffectFilter = FALSE;
+	WeaponObjectFilter	m_ra3CanAffectFilter;			///< SpecialPower CanAffectObjectFilter (0x00709FD0 / 0x00AB2450)
 	AsciiString			m_ra3SetModelCondition;			///< SpecialPower SetModelCondition (e.g. USER_7 on Javelin RadarLock)
 	UnsignedInt			m_ra3SetModelConditionTime = 0;	///< SpecialPower SetModelConditionTime (logic frames)
 };
@@ -148,6 +152,7 @@ public:
 
 	// BehaviorModule
 	virtual SpecialPowerModuleInterface* getSpecialPower() override { return this; }
+	virtual const SpecialPowerModuleData *ra3GetModuleData() const override { return getSpecialPowerModuleData(); }
 
 	virtual Bool isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const override;	///< is this module for the specified special power
 	virtual Bool isReady() const override; 						///< is this special power available now

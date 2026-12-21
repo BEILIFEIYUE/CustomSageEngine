@@ -19,6 +19,7 @@
 // RA3Construction.cpp -- Red Alert 3's construction yards and the buildings they put down (RA3Construction.h, R6.4)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
 
 #include "Common/AudioEventRTS.h"
@@ -3295,7 +3296,11 @@ static Bool ra3RefundHealthPay( Object *obj )
 	if (const BodyModuleInterface *body = obj->getBodyModule())
 		if (body->getMaxHealth() > 0.0f)
 			share = body->getHealth() / body->getMaxHealth();
-	player->getMoney()->deposit(REAL_TO_UNSIGNEDINT((Real)base * share), TRUE, FALSE);
+	const UnsignedInt refund = REAL_TO_UNSIGNEDINT((Real)base * share);
+	player->getMoney()->deposit(refund, TRUE, FALSE);
+	// OpenCNC (Soviet Playtest-20 S20b: retail 0x0054E400 -> 0x007524C0 -> 0x0086A630 "+$%d" floating callout on structure sell)
+	if (refund > 0 && TheInGameUI)
+		TheInGameUI->addRA3CashFloatingText(obj, (Int)refund, player);
 	return TRUE;
 }
 
@@ -3320,6 +3325,8 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 		if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
 			refund = obj->getTemplate()->getRA3RefundValue();
 		player->getMoney()->deposit(refund, TRUE, FALSE);
+		if (refund > 0 && TheInGameUI)
+			TheInGameUI->addRA3CashFloatingText(obj, (Int)refund, player);
 	}
 	if (ProductionUpdateInterface *pui = obj->getProductionUpdateInterface())
 		pui->cancelAndRefundAllProduction();
@@ -3425,7 +3432,14 @@ const char *RA3RepairUpdate::toggle()
 	Player *player = obj->getControllingPlayer();
 	if (!player)
 		return "no player";
-	// (the price for all of its health, by how damaged it is now)
+	// (0x006F52E0: costPercent[state] / 100 * (1 - curHealth / maxHealth) * buildCost under !GGC_RA3_REPAIR_SPEED_OLD)
+	static auto ra3RepairSpeedOn = []() -> Bool
+	{
+		if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+			return FALSE;
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+		return !(v && v[0] == '1');
+	};
 	Int state = 0;
 	switch (body->getDamageState())
 	{
@@ -3434,8 +3448,19 @@ const char *RA3RepairUpdate::toggle()
 		case BODY_REALLYDAMAGED: state = 2; break;
 		default: state = 3; break;
 	}
-	m_cost = REAL_TO_INT_FLOOR(obj->getTemplate()->calcCostToBuild(player) * getRA3RepairUpdateModuleData()->m_costPercent[state] / 100.0f);
+	const Real buildCost = (Real)obj->getTemplate()->calcCostToBuild(player);
+	const Real pct = getRA3RepairUpdateModuleData()->m_costPercent[state] / 100.0f;
+	if (ra3RepairSpeedOn() && body->getMaxHealth() > 0.0f)
+	{
+		const Real missingFrac = 1.0f - (body->getHealth() / body->getMaxHealth());
+		m_cost = (Int)(pct * missingFrac * buildCost);
+	}
+	else
+	{
+		m_cost = REAL_TO_INT_FLOOR(buildCost * pct);
+	}
 	m_owed = 0;
+	m_pendingHeal = 0.0f;
 	m_active = TRUE;
 	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDERGOING_REPAIR));
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
@@ -3445,11 +3470,23 @@ const char *RA3RepairUpdate::toggle()
 	return nullptr;
 }
 
+DisabledMaskType RA3RepairUpdate::getDisabledTypesToProcess() const
+{
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const char *v = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+		if (!(v && v[0] == '1'))
+			return MAKE_DISABLED_MASK(DISABLED_UNDERPOWERED); // 0x0070E190: 0x40 (DISABLED_UNDERPOWERED only)
+	}
+	return DISABLEDMASK_ALL;
+}
+
 void RA3RepairUpdate::stop()
 {
 	m_active = FALSE;
 	m_cost = 0;
 	m_owed = 0;
+	m_pendingHeal = 0.0f;
 	getObject()->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDERGOING_REPAIR));
 }
 
@@ -3470,6 +3507,54 @@ UpdateSleepTime RA3RepairUpdate::update()
 	{
 		stop();
 		return UPDATE_SLEEP_FOREVER;
+	}
+	const char *repairOld = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(repairOld && repairOld[0] == '1'))
+	{
+		// Retail 0x00772480: accumulate credit debt and pending HP per frame; only apply healing when >= 1 credit is withdrawn
+		// (or when m_cost == 0 / reaching full health).
+		const Real curHealth = body->getHealth();
+		const Real share = getRA3RepairUpdateModuleData()->m_healPerSecond / LOGICFRAMES_PER_SECOND / maxHealth;
+		const Real curRatio = curHealth / maxHealth;
+		const Bool finishes = (curRatio + share >= 1.0f);
+		const Real effShare = finishes ? (1.0f - curRatio) : share;
+		if (m_cost <= 0)
+		{
+			obj->attemptHealing(effShare * maxHealth, obj);
+		}
+		else
+		{
+			m_owed += (Real)m_cost * effShare;
+			m_pendingHeal += maxHealth * effShare;
+			const UnsignedInt take = (UnsignedInt)floorf(m_owed);
+			if (take > 0)
+			{
+				const UnsignedInt avail = player->getMoney()->countMoney();
+				const UnsignedInt pay = avail < take ? avail : take;
+				if (pay > 0 && m_owed > 0.0f)
+				{
+					const Real frac = (Real)pay / m_owed;
+					const Real healNow = frac * m_pendingHeal;
+					player->getMoney()->withdraw(pay, FALSE);
+					m_owed -= (Real)pay;
+					m_pendingHeal -= healNow;
+					obj->attemptHealing(healNow, obj);
+				}
+			}
+			else if (finishes && m_pendingHeal > 0.0f)
+			{
+				const Real healNow = m_pendingHeal;
+				m_owed = 0.0f;
+				m_pendingHeal = 0.0f;
+				obj->attemptHealing(healNow, obj);
+			}
+		}
+		if (body->getHealth() >= maxHealth)
+		{
+			stop();
+			return UPDATE_SLEEP_FOREVER;
+		}
+		return UPDATE_SLEEP_NONE;
 	}
 	// this frame's share of its health, and of the price; the money taken in whole credits as it adds up
 	Real share = getRA3RepairUpdateModuleData()->m_healPerSecond / LOGICFRAMES_PER_SECOND / maxHealth;
@@ -3659,6 +3744,23 @@ void ra3SnapWallCorner(const ThingTemplate *t, Coord3D &pos, Real angle)
 	const Real scale = t->getAssetScale();
 	Real a = g.getMajorRadius() * scale;
 	Real b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
+	const char *specSnapOld = GGC_LOGIC_ENV("GGC_RA3_SPECTRUM_SNAP_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(specSnapOld && specSnapOld[0] == '1'))
+	{
+		if (const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes())
+		{
+			Real maxA = 0.0f, maxB = 0.0f;
+			for (const GeometryInfo::RA3Shape &sh : *shapes)
+			{
+				const Real shA = (fabsf(sh.x) + sh.majorRadius) * scale;
+				const Real shB = (fabsf(sh.y) + (sh.type == GEOMETRY_BOX ? sh.minorRadius : sh.majorRadius)) * scale;
+				if (shA > maxA) maxA = shA;
+				if (shB > maxB) maxB = shB;
+			}
+			if (maxA > 0.0f) a = maxA;
+			if (maxB > 0.0f) b = maxB;
+		}
+	}
 	if (RA3Buildability::footprintExitGridOn())
 	{
 		const RA3BuildabilityModuleData *pd = RA3Buildability::dataOf(t);

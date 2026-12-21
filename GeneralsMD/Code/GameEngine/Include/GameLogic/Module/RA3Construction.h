@@ -408,6 +408,7 @@ public:
 	/// (rules 4, E134; 6F6E80, E1 + E2) how far it has unpacked, 0..1: (now - its begin, or the pause's frame - its begin while
 	/// paused) / its frames; 0 not begun
 	Real ra3Fraction() const;
+	Bool isActive() const { return m_active; }
 	/// (E134; 746730 -> 6F70D0 / 7467A0 -> 6F7160, E1) the yard's pause (the money short, or the player's right click) and its
 	/// end: the same fields as a disable's (S-A3c)
 	void ra3YardPause();
@@ -492,15 +493,16 @@ public:
 	Bool isRepairing() const { return m_active; }
 
 	virtual UpdateSleepTime update() override;
-	/// (it goes on at low power)
-	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	/// (0x0070E190: repair continues at low power, but pauses while EMP'd / frozen / paralyzed under !GGC_RA3_REPAIR_SPEED_OLD)
+	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 private:
 	void stop();
 
 	Bool m_active;
-	Int m_cost;        ///< the money for all of its health, this repair
+	Int m_cost;        ///< the money for this repair session
 	Real m_owed;       ///< what it has cost that is not taken yet (less than 1)
+	Real m_pendingHeal = 0.0f; ///< (0x00772480) accumulated HP waiting for the next 1-credit deduction
 };
 
 //-------------------------------------------------------------------------------------------------

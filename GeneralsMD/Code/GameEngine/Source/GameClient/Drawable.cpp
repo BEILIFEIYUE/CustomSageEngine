@@ -71,6 +71,9 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-5: a top speed of 0)
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/StickyBombUpdate.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
 #include "GameLogic/ScriptEngine.h"
@@ -699,6 +702,14 @@ Bool Drawable::ra3MayAnimate( Bool requirePower ) const
 	const Object *obj = getObject();
 	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || !obj->isDisabled())
 		return TRUE;
+	static const Bool pantOld = getenv("GGC_RA3_PANT_ANIM_OLD") && getenv("GGC_RA3_PANT_ANIM_OLD")[0] == '1';
+	if (!pantOld && m_conditionState.anyIntersectionWith(MAKE_MODELCONDITION_MASK5(
+		MODELCONDITION_PACKING_TYPE_1,
+		MODELCONDITION_STUNNED_FLAILING,
+		MODELCONDITION_IMPENDING_DOOM,
+		MODELCONDITION_BUILD_VARIATION_ONE,
+		MODELCONDITION_BUILD_VARIATION_TWO)))
+		return TRUE;
 	if (obj->isDisabledByType(DISABLED_EMP) || obj->isDisabledByType(DISABLED_PARALYZED) || obj->isDisabledByType(DISABLED_UNMANNED))
 		return FALSE;
 	return !(requirePower && obj->isDisabledByType(DISABLED_UNDERPOWERED));
@@ -1112,6 +1123,55 @@ void Drawable::colorFlash( const RGBColor* color, UnsignedInt decayFrames, Unsig
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+Bool Drawable::hasActiveRA3Tint() const
+{
+	if (testTintStatus(TINT_STATUS_DISABLED) || testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) ||
+	    testTintStatus(TINT_STATUS_FRENZY) || testTintStatus(TINT_STATUS_RA3_UNMANNED))
+		return TRUE;
+	return m_colorTintEnvelope != nullptr && m_colorTintEnvelope->isEffective();
+}
+
+//-------------------------------------------------------------------------------------------------
+void Drawable::playRA3CustomTint( const RGBColor *multColor, Real preSec, Real postSec, Real sustainSec, Real frequency, Real amplitude )
+{
+	if (!multColor || hasActiveRA3Tint())
+		return;
+	if (m_colorTintEnvelope == nullptr)
+		m_colorTintEnvelope = newInstance(TintEnvelope);
+	// Retail 0x006DCAE0 / 0x0052E280: shaders multiply by (1 + envelopeColor), so retail multiplicative (R,G,B) -> delta (R-1, G-1, B-1);
+	// TintEnvelope steps at 30 client Hz (stepMult = 2.0f at 15Hz logic, matching selection flash 0x0053A730).
+	RGBColor delta;
+	delta.red   = multColor->red   - 1.0f;
+	delta.green = multColor->green - 1.0f;
+	delta.blue  = multColor->blue  - 1.0f;
+	m_ra3CustomTintBaseDelta = delta;
+	m_ra3CustomTintFreq = frequency;
+	m_ra3CustomTintAmp = amplitude;
+	m_ra3CustomTintPhase = 0.0f;
+	m_ra3CustomTintActive = TRUE;
+	const UnsignedInt attackFrames  = (UnsignedInt)ceilf(std::max(0.0f, preSec) * 30.0f);
+	const UnsignedInt decayFrames   = std::max<UnsignedInt>(1u, (UnsignedInt)ceilf(std::max(0.0f, postSec) * 30.0f));
+	const UnsignedInt sustainFrames = (UnsignedInt)ceilf(std::max(0.0f, sustainSec) * 30.0f);
+	m_colorTintEnvelope->play(&delta, attackFrames, decayFrames, sustainFrames);
+}
+
+//-------------------------------------------------------------------------------------------------
+void Drawable::clearRA3CustomTint()
+{
+	if (!m_ra3CustomTintActive)
+		return;
+	m_ra3CustomTintActive = FALSE;
+	m_ra3CustomTintFreq = 0.0f;
+	m_ra3CustomTintAmp = 0.0f;
+	if (m_colorTintEnvelope != nullptr &&
+	    !testTintStatus(TINT_STATUS_DISABLED) && !testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) &&
+	    !testTintStatus(TINT_STATUS_FRENZY) && !testTintStatus(TINT_STATUS_RA3_UNMANNED))
+	{
+		m_colorTintEnvelope->release();
+	}
+}
+
 // ------------------------------------------------------------------------------------------------
 /** Tint a drawable a specified color */
 // ------------------------------------------------------------------------------------------------
@@ -1467,12 +1527,20 @@ void Drawable::updateDrawable(Real timeScale)
 		}
 		else
 		{
-			// NO TINTING SHOULD BE PRESENT
-			if (m_colorTintEnvelope == nullptr)
-				m_colorTintEnvelope = newInstance(TintEnvelope);
-			m_colorTintEnvelope->release(); // head on back to normal, now
+			// NO TINTING SHOULD BE PRESENT (unless a custom RA3 TintObjectsNugget envelope is active)
+			if (!m_ra3CustomTintActive)
+			{
+				if (m_colorTintEnvelope == nullptr)
+					m_colorTintEnvelope = newInstance(TintEnvelope);
+				m_colorTintEnvelope->release(); // head on back to normal, now
+			}
 		}
 
+	}
+	else if (testTintStatus(TINT_STATUS_DISABLED) || testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) ||
+	         testTintStatus(TINT_STATUS_FRENZY) || testTintStatus(TINT_STATUS_RA3_UNMANNED))
+	{
+		m_ra3CustomTintActive = FALSE;
 	}
 
 	m_prevTintStatus = m_tintStatus;//for next frame
@@ -1484,7 +1552,29 @@ void Drawable::updateDrawable(Real timeScale)
 	}
 
 	if (m_colorTintEnvelope)
-	  m_colorTintEnvelope->update(); // defector fx, disable fx, etc...
+	{
+		const Bool flash30Hz = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && m_ra3CustomTintActive;
+		m_colorTintEnvelope->update( flash30Hz ? 2.0f : 1.0f ); // defector fx, disable fx, RA3 TintObjectsNugget (30 client steps/s)...
+		if (m_ra3CustomTintActive)
+		{
+			if (!m_colorTintEnvelope->isEffective())
+			{
+				m_ra3CustomTintActive = FALSE;
+			}
+			else if (m_ra3CustomTintFreq > 0.0f && m_ra3CustomTintAmp != 0.0f)
+			{
+				// Retail 0x0052E280: sinusoidal modulation around custom tint color during sustain/fade
+				const Real dtSec = (1.0f / (Real)LOGICFRAMES_PER_SECOND);
+				m_ra3CustomTintPhase += dtSec * m_ra3CustomTintFreq * 6.2831853f;
+				const Real osc = 1.0f + sinf(m_ra3CustomTintPhase) * m_ra3CustomTintAmp;
+				RGBColor modPeak;
+				modPeak.red   = (m_ra3CustomTintBaseDelta.red   + 1.0f) * osc - 1.0f;
+				modPeak.green = (m_ra3CustomTintBaseDelta.green + 1.0f) * osc - 1.0f;
+				modPeak.blue  = (m_ra3CustomTintBaseDelta.blue  + 1.0f) * osc - 1.0f;
+				m_colorTintEnvelope->setModulatedColor(&modPeak);
+			}
+		}
+	}
 
 	if (m_selectionFlashEnvelope)
 	{
@@ -3874,7 +3964,13 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 	size_t seqIdx = TheGameLogic->getFrame() % n;
 	if (!seqOld && n > 0)
 	{
-		const size_t k = static_cast<size_t>(TheGameLogic->getFrame()) % (2 * n);
+		const char *repSpdOld = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+		const Bool halfRate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(repSpdOld != nullptr && repSpdOld[0] == '1');
+		const size_t animTick = halfRate
+			? static_cast<size_t>((TheGameLogic->getFrame() * 15u) / static_cast<UnsignedInt>(LOGICFRAMES_PER_SECOND))
+			: static_cast<size_t>(TheGameLogic->getFrame());
+		const size_t k = animTick % (2 * n);
 		seqIdx = k >= n ? 2 * n - 1 - k : k;
 	}
 	if (!RA3UIData::packedImage(seq[seqIdx], texture, rect))
@@ -4654,14 +4750,18 @@ Int ra3ContainPips(const Object *obj, Int x, Int y, Int barWidth)
 	if (!RA3UIData::containPipsOf(obj, isGarrison, slots) || slots.empty())
 		return 0;
 	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
-	const Sage::Asset *frameImg = isGarrison ? (icons.garrisonPipFrame ? icons.garrisonPipFrame : icons.containPipFrame)
-	                                         : (icons.containPipFrame ? icons.containPipFrame : icons.garrisonPipFrame);
+	const char *pipUnifyOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIP_UNIFY_OLD");
+	const Bool pipUnified = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(pipUnifyOld != nullptr && pipUnifyOld[0] == '1');
+	const Sage::Asset *frameImg = (pipUnified || isGarrison)
+		? (icons.garrisonPipFrame ? icons.garrisonPipFrame : icons.containPipFrame)
+		: (icons.containPipFrame ? icons.containPipFrame : icons.garrisonPipFrame);
 	const Sage::Asset *frameTex = nullptr;
 	float fr[4];
 	if (!RA3UIData::packedImage(frameImg, frameTex, fr))
 		return 0;
 	const Real invZoom = TheTacticalView ? (1.0f / std::max(0.01f, TheTacticalView->getZoom())) : 1.0f;
-	const Real scale = isGarrison ? icons.garrisonPipScale : icons.containPipScale;
+	const Real scale = (!pipUnified && isGarrison) ? icons.garrisonPipScale : icons.containPipScale;
 	Real k = RA3UIData::interfaceScale() * invZoom * scale;
 	Real fw = fr[2] * k, fh = fr[3] * k;
 	Real gap = 1.5f * k; // 0x51EDC0 line 547: v12 = v9 * 1.5
@@ -4752,6 +4852,24 @@ void ra3UnitTypeBadge(const Object *obj, Int &x, Int y, Int &w)
 	w = std::max(0, w - shift);
 }
 
+Bool ra3TimeBombProgressOf(const Object *obj, Real &outRatio)
+{
+	const char *tbOld = GGC_LOGIC_ENV("GGC_RA3_TIMEBOMB_BAR_OLD");
+	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
+	    !Pathfinder::ra3Rules4Game() || (tbOld != nullptr && tbOld[0] == '1'))
+		return FALSE;
+	const ThingTemplate *tt = obj->getTemplate();
+	const Int tbBit = ThingTemplate::ra3KindOfBit("TIME_BOMB");
+	if (!tt || !tt->hasRA3KindOf() || tbBit < 0 || !tt->hasRA3KindOfBit(tbBit))
+		return FALSE;
+	static const NameKeyType lifeKey = NAMEKEY("LifetimeUpdate");
+	const LifetimeUpdate *lu = static_cast<const LifetimeUpdate *>(obj->findUpdateModule(lifeKey));
+	if (!lu)
+		return FALSE;
+	outRatio = lu->getLifetimeProgress();
+	return TRUE;
+}
+
 /// the health bar and the rows under it (the health bar's own test before: seen, selected or under the mouse)
 void ra3DrawBars(const Object *obj, const IRegion2D *region)
 {
@@ -4766,6 +4884,8 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	static const Color BLUE[3] = {GameMakeColor(201, 237, 253, 255), GameMakeColor(1, 166, 255, 255), GameMakeColor(0, 118, 181, 255)};
 	static const Color ORE[3] = {GameMakeColor(255, 255, 198, 255), GameMakeColor(255, 255, 6, 255), GameMakeColor(128, 128, 0, 255)};
 	static const Color WHITE[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(200, 200, 200, 255), GameMakeColor(150, 150, 150, 255)};
+	static const Color PDD_SHIELD[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(187, 232, 255, 255), GameMakeColor(98, 200, 255, 255)};
+	static const Color SHIELD[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(249, 255, 0, 255), GameMakeColor(255, 128, 0, 255)};
 	const Real ratio = health / maxHealth;
 	Int x = region->lo.x, w = region->hi.x - region->lo.x;
 	Int y = region->lo.y;
@@ -4774,12 +4894,31 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	y += RA3_BAR_HEIGHT + 1;
 	if (obj->isEffectivelyDead())
 		return;
+	// 0x005389D0 -> 0x00538890 (Object_scanFlag400000) -> 0x0052CE00 (CDBA44..CDBA4F cyan gradient), before ShieldSphereUpdate (0x00528070)
+	Real pddRatio = 0.0f;
+	if (RA3AttachUpdate::activeAbsorbDroneRatioOf(obj, pddRatio))
+	{
+		ra3Bar(x, y, w, RA3_BAR_HEIGHT, pddRatio, PDD_SHIELD);
+		y += RA3_BAR_HEIGHT + 1;
+	}
+	Real shieldRatio = 0.0f;
+	if (RA3ShieldSphereUpdate::activeShieldRatioOf(obj, shieldRatio))
+	{
+		ra3Bar(x, y, w, RA3_BAR_HEIGHT, shieldRatio, SHIELD);
+		y += RA3_BAR_HEIGHT + 1;
+	}
+	Real tbRatio = 0.0f;
+	if (ra3TimeBombProgressOf(obj, tbRatio))
+	{
+		ra3Bar(x, y, w, RA3_BAR_HEIGHT, tbRatio, BLUE);
+		y += RA3_BAR_HEIGHT + 1;
+	}
 	std::vector<RA3UIData::BarRow> rows;
 	RA3UIData::overheadRows(obj, rows);
-	// 0x005389D0 order: PRODUCTION -> CONTAIN_PIPS (0x51EDC0) -> CARGO -> UNIT_TYPE_ICON (0x51F1C0) -> AMMO (0x528680)
+	// 0x005389D0 order: UNPACK (0x5280C0) -> PRODUCTION (0x5282A0) -> CONTAIN_PIPS (0x51EDC0) -> CARGO -> UNIT_TYPE_ICON (0x51F1C0) -> AMMO (0x528680)
 	for (const RA3UIData::BarRow &r : rows)
 	{
-		if (r.kind != RA3UIData::BarRow::PRODUCTION)
+		if (r.kind != RA3UIData::BarRow::UNPACK && r.kind != RA3UIData::BarRow::PRODUCTION)
 			continue;
 		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, BLUE);
 		y += RA3_BAR_HEIGHT + 1;
@@ -4795,7 +4934,7 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	ra3UnitTypeBadge(obj, x, y, w);
 	for (const RA3UIData::BarRow &r : rows)
 	{
-		if (r.kind == RA3UIData::BarRow::PRODUCTION || r.kind == RA3UIData::BarRow::CARGO)
+		if (r.kind == RA3UIData::BarRow::UNPACK || r.kind == RA3UIData::BarRow::PRODUCTION || r.kind == RA3UIData::BarRow::CARGO)
 			continue;
 		if (r.kind == RA3UIData::BarRow::AMMO_PIPS)
 		{
@@ -4825,8 +4964,23 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 	// OpenCNC (R11.3): Red Alert 3's ShowAllHealthBars key: every unit's and building's (what can be selected, anyone's;
 	// not the trees and the props: GameClient/RA3HotKeys.h)
 	const Bool all = TheGlobalData->m_ra3Only && RA3HotKeys::allHealthBars() && self->isSelectable();
-	if( TheGlobalData->m_showObjectHealth &&
-			(all || self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID()))) )
+	const Bool showFullBars = TheGlobalData->m_showObjectHealth &&
+		(all || self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID())));
+	if (!showFullBars && ra3HudBarsOn())
+	{
+		Real tbRatio = 0.0f;
+		const Object *tbObj = getObject();
+		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+		if (tbObj && ra3TimeBombProgressOf(tbObj, tbRatio) &&
+		    (!me || tbObj->getShroudedStatus(me->getPlayerIndex()) <= OBJECTSHROUD_PARTIAL_CLEAR))
+		{
+			static const Color TB_BLUE[3] = {GameMakeColor(201, 237, 253, 255), GameMakeColor(1, 166, 255, 255), GameMakeColor(0, 118, 181, 255)};
+			ra3Bar(healthBarRegion->lo.x, healthBarRegion->lo.y + RA3_BAR_HEIGHT + 1,
+			       healthBarRegion->hi.x - healthBarRegion->lo.x, RA3_BAR_HEIGHT, tbRatio, TB_BLUE);
+		}
+		return;
+	}
+	if( showFullBars )
 	{
 		Object *obj = getObject();
 
@@ -5238,8 +5392,21 @@ ModelConditionFlags Drawable::getDrawConditions() const
 		if (obj->isAirborneTarget())
 			now.set(MODELCONDITION_FLYING);
 		if (const AIUpdateInterface *ai = obj->getAI())
+		{
 			if (ai->getCurLocomotorSetType() == LOCOMOTORSET_NORMAL_UPGRADED)
 				now.set(MODELCONDITION_LOCOMOTOR_NORMAL_UPGRADED);
+		}
+	}
+	if (obj && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	{
+		if (const AIUpdateInterface *ai = obj->getAI())
+		{
+			// OpenCNC (Soviet Playtest-20 S15: retail bit 394 LOCOMOTOR_TAXIING, 0x00BE0F20)
+			// Suppresses MiG (SovietFighterAircraft) airborne hover/sway idle animation while parked/taxiing on airfield!
+			const char *migParkedOld = GGC_LOGIC_ENV("GGC_RA3_MIG_PARKED_ANIM_OLD");
+			if (!(migParkedOld != nullptr && migParkedOld[0] == '1') && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
+				now.set(MODELCONDITION_LOCOMOTOR_TAXIING);
+		}
 	}
 	if (const AIUpdateInterface *ai = obj ? obj->getAI() : nullptr)
 		if (const Object *victim = ai->getCurrentVictim())

@@ -82,6 +82,8 @@ public:
 
 	void setLifetimeRange( UnsignedInt minFrames, UnsignedInt maxFrames );
 	UnsignedInt getDieFrame() const { return m_dieFrame; }
+	/// Retail 1.12 0x006DA110: elapsed lifetime ratio [0..1] for KindOf TIME_BOMB countdown UI (0-CRC: m_startFrame not in crc)
+	Real getLifetimeProgress() const;
 
 	virtual UpdateSleepTime update() override;
 
@@ -91,6 +93,7 @@ private:
 	UnsignedInt scheduleNextCountdown(UnsignedInt now);
 
 	UnsignedInt m_dieFrame;
+	UnsignedInt m_startFrame = 0;
 	UnsignedInt m_nextCountdownFrame = 0;
 	Int m_countdownRemaining = 0;
 };

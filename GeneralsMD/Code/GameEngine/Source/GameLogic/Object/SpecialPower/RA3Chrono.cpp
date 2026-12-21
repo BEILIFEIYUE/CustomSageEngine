@@ -25,6 +25,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -149,6 +150,9 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3TargetMarker", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetMarker) },
 		{ "RA3RiftTeleport", INI::parseBool, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftTeleport) },	// (rules 4, E219 12-08)
 		{ "RA3RiftShader", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftShader) },	// (rules 4, E260 12-14)
+		{ "RA3InitiateFX", INI::parseFXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3InitiateFX) },
+		{ "RA3TriggerFX", INI::parseFXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TriggerFX) },
+		{ "RA3TargetFX", INI::parseFXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -216,10 +220,20 @@ void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 		return;
 	}
 	SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
+	const Bool stage1CancelFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
+	const Bool chronoSwapFxFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
+	if (chronoSwapFxFix && d->m_ra3InitiateFX)
+		FXList::doFXPos(d->m_ra3InitiateFX, obj->getPosition());
 	// OpenCNC (rules 4, E146 12-04, r45 2.1 / 2.2) the original's (7B6080 / 7B62D0). GGC_RA3_PP_CHRONOTIME_OLD=1: as before
 	if (ra3NewWay())
 	{
 		ra3AtObject(obj);
+		if (stage1CancelFix && d->m_mode == 0 && !ra3RiftSplit())
+		{
+			const RA3ChronoSpecialPower *tp = find(getObject(), linkID(), 1);
+			if (tp && !tp->data()->m_ra3RiftTeleport)
+				ra3ReadyNow();
+		}
 		return;
 	}
 	if (d->m_mode == 0)
@@ -245,10 +259,20 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 	if (!loc || getObject()->isDisabled() || !ra3ConditionsAllow(nullptr))
 		return;
 	SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
+	const Bool stage1CancelFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
+	const Bool chronoSwapFxFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
+	if (chronoSwapFxFix && d->m_ra3InitiateFX)
+		FXList::doFXPos(d->m_ra3InitiateFX, loc);
 	// OpenCNC (rules 4, E146 12-04, r45 2.2: 7B61A0 / 76BD10) the original's. GGC_RA3_PP_CHRONOTIME_OLD=1: as before
 	if (ra3NewWay())
 	{
 		ra3AtLocation(*loc);
+		if (stage1CancelFix && d->m_mode == 0 && !ra3RiftSplit() && !(d->m_riftDuration > 0 && ra3HasTeleportData()))
+		{
+			const RA3ChronoSpecialPower *tp = find(getObject(), linkID(), 1);
+			if (tp && !tp->data()->m_ra3RiftTeleport)
+				ra3ReadyNow();
+		}
 		return;
 	}
 	RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject());
@@ -382,7 +406,10 @@ void RA3ChronoSpecialPower::ra3Store(Object *obj)
 	Object *marker = TheThingFactory->newObject(tt, team);
 	if (!marker)
 		return;
-	marker->setPosition(keep->getPosition());
+	Coord3D mpos = *keep->getPosition();
+	if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_BEACON_OLD")))
+		mpos.z += keep->getGeometryInfo().getMaxHeightAbovePosition(); // 0x0073B5E0 AttachUpdate USE_GEOMETRY
+	marker->setPosition(&mpos);
 	marker->setOrientation(keep->getOrientation());
 	m_ra3Markers.push_back(marker->getID());
 	m_ra3Markers.push_back(keep->getID());
@@ -465,7 +492,12 @@ Bool RA3ChronoSpecialPower::ra3TendMarkers()
 		}
 		Object *on = TheGameLogic->findObjectByID(m_ra3Markers[i + 1]);
 		if (on && !on->isEffectivelyDead())
-			marker->setPosition(on->getPosition());	// STICK_TO_PARENT TELEPORT
+		{
+			Coord3D mpos = *on->getPosition();
+			if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_BEACON_OLD")))
+				mpos.z += on->getGeometryInfo().getMaxHeightAbovePosition(); // 0x0073B5E0 AttachUpdate USE_GEOMETRY
+			marker->setPosition(&mpos);	// STICK_TO_PARENT TELEPORT
+		}
 		else if (ra3MarkerDieOn())
 		{
 			// spec D (7A9BE0 -> 73BC40, Flags bit 13 DIE_WHEN_DETACH_ALWAYS -> 79EA50(marker, 6, 1)); gone too, nothing of it taking it
@@ -511,6 +543,8 @@ void RA3ChronoSpecialPower::ra3AtObject(Object *obj)
 	if (!store || !chrono || store->ra3Stored().empty() || !ra3HasTeleportData())
 		return;
 	const Object *first = TheGameLogic->findObjectByID(store->ra3Stored().front());
+	if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD")))
+		store->ra3UseAgain();
 	store->ra3Store(obj);
 	const Coord3D a = *obj->getPosition();
 	const Coord3D b = first ? *first->getPosition() : a;
@@ -559,7 +593,9 @@ void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
 		return;
 	Coord3D a = loc;
 	Coord3D place;
-	const RA3ChronoSpecialPower *store = mode() == 1 ? linkedStore() : nullptr;
+	RA3ChronoSpecialPower *store = mode() == 1 ? linkedStore() : nullptr;
+	if (store && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD")))
+		store->ra3UseAgain();
 	if (store && store->storedPlace(place) && !(place.x == 0.0f && place.y == 0.0f && place.z == 0.0f))
 		a = place;
 	chrono->ra3StartTeleport(a, loc, this);
@@ -1036,10 +1072,17 @@ Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 			j.from = *o->getPosition();
 			j.to = *partner->getPosition();
 			j.partner = partner->getID();
+			if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
+			{
+				FXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
+				FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+			}
 			ra3Vanish(j, partner);
 			ra3Vanish(j, o);
 			break;
 		}
+		if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
+			FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 		ra3Vanish(j, o);
 	}
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87 = R51C-87, 7CAA70, E2 + E1; the rift's data
@@ -1094,6 +1137,8 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 		}
 		to.z = ra3SurfaceZ(to);
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
+		if (by && by->data()->m_ra3TargetFX && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")))
+			FXList::doFXPos(by->data()->m_ra3TargetFX, &to);
 		if (logArrivals())	// (E219) the order they come back in
 			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
 		// (multi-game 1.3.17b) a squad: its members there too, in formation

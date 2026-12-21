@@ -248,6 +248,12 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "RA3PlayTargetDeadEva",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3PlayTargetDeadEva) },
 	{ "RA3RevealShroudOnFire",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3RevealShroudOnFire) },
 	{ "RA3VirtualDamage",	INI::parseInt,	nullptr,	offsetof(WeaponTemplate, m_ra3VirtualDamage) },
+	{ "RA3CheckStatusFlagsInRangeChecks", INI::parseBool, nullptr, offsetof(WeaponTemplate, m_ra3CheckStatusFlagsInRangeChecks) },
+	{ "RA3AimDirection", [](INI *ini, void *inst, void *, const void *) {
+		WeaponTemplate *wt = static_cast<WeaponTemplate *>(inst);
+		INI::parseCoord3D(ini, inst, &wt->m_ra3AimDirection, nullptr);
+		wt->m_ra3HasAimDirection = (wt->m_ra3AimDirection.x != 0.0f || wt->m_ra3AimDirection.y != 0.0f || wt->m_ra3AimDirection.z != 0.0f);
+	}, nullptr, 0 },
 	{ "RA3ProjectileSelf",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ProjectileSelf) },
 	{ "RA3HitStoredTarget",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3HitStoredTarget) },
 	{ "RA3ScaleRangeByAmmo",	INI::parseBool,	nullptr,	offsetof(WeaponTemplate, m_ra3ScaleRangeByAmmo) },
@@ -376,6 +382,9 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_ra3FiringLoopSoundStopsOnReload = FALSE;
 	m_ra3RevealShroudOnFire = FALSE;
 	m_ra3VirtualDamage = 0;
+	m_ra3CheckStatusFlagsInRangeChecks = TRUE;
+	m_ra3HasAimDirection = FALSE;
+	m_ra3AimDirection.zero();
 	m_scatterTargetScalar						= 0.0f;
 	m_shockWaveAmount								= 0.0f;
 	m_shockWaveRadius								= 0.0f;
@@ -1602,10 +1611,14 @@ Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const Weapo
 			return TRUE;
 		}
 	}
-	if ( !fixed && points.empty() )
+	const char *reacquireGeomOld = GGC_LOGIC_ENV("GGC_RA3_REACQUIRE_GEOM_CP_OLD");
+	const Bool allowVehicleGeom = !(reacquireGeomOld != nullptr && reacquireGeomOld[0] == '1') && victim->isKindOf( KINDOF_VEHICLE );
+	if ( !fixed && points.empty() && !allowVehicleGeom )
 		return FALSE;
 	std::vector<RA3CpShape> shapes;
 	ra3CpShapes( victim, shapes );
+	if ( points.empty() && shapes.empty() )
+		return FALSE;
 	const Int n = (Int)points.size();
 	const Int r = GameLogicRandomValue( 0, 12345678 );
 	Coord3D p;
@@ -1619,6 +1632,19 @@ Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const Weapo
 		p.x = t * points[i].x + ( 1.0f - t ) * points[i + 1].x;
 		p.y = t * points[i].y + ( 1.0f - t ) * points[i + 1].y;
 		p.z = t * points[i].z + ( 1.0f - t ) * points[i + 1].z;
+	}
+	else if ( allowVehicleGeom && !shapes.empty() )
+	{
+		// Retail 0x00747810 -> 0x00717190: ContactPointGeneration="VEHICLE" generates spread points within geometry volume
+		const RA3CpShape &sh = shapes[(size_t)(r % (Int)shapes.size())];
+		const Real ux = ( (Real)( ( r >> 3 ) & 255 ) / 127.5f ) - 1.0f;
+		const Real uy = ( (Real)( ( r >> 11 ) & 255 ) / 127.5f ) - 1.0f;
+		const Real uz = 0.25f + 0.60f * ( (Real)( ( r >> 17 ) & 63 ) / 63.0f );
+		const Real rx = sh.major > 0.0f ? sh.major * 0.6f : 5.0f;
+		const Real ry = ( sh.type == GEOMETRY_BOX && sh.minor > 0.0f ) ? sh.minor * 0.6f : rx;
+		p.x = sh.x + ux * rx;
+		p.y = sh.y + uy * ry;
+		p.z = sh.z + uz * ( sh.height > 0.0f ? sh.height : rx );
 	}
 	Real top = 0.0f;
 	for ( size_t i = 0; i < shapes.size(); ++i )
@@ -3563,6 +3589,16 @@ void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
 			weapon->m_ra3UseCenterForRange = TRUE;
 		if (item.ra3ContactWeapon)
 			weapon->m_ra3ContactWeapon = TRUE;
+		weapon->m_ra3CheckStatusFlagsInRangeChecks = item.ra3CheckStatusFlagsInRangeChecks ? TRUE : FALSE;
+		if (item.ra3HasAimDirection)
+		{
+			weapon->m_ra3HasAimDirection = TRUE;
+			weapon->m_ra3AimDirection.x = SageBinaryBinder::iniQuantizeNum(item.ra3AimDirectionX);
+			weapon->m_ra3AimDirection.y = SageBinaryBinder::iniQuantizeNum(item.ra3AimDirectionY);
+			weapon->m_ra3AimDirection.z = SageBinaryBinder::iniQuantizeNum(item.ra3AimDirectionZ);
+		}
+		if (item.suspendFXDelayMs > 0)
+			weapon->m_suspendFXDelay = SageBinaryBinder::msToFramesDuration(item.suspendFXDelayMs);
 
 		auto bindAudio = [](const std::string &sndName, AudioEventRTS &ev)
 		{

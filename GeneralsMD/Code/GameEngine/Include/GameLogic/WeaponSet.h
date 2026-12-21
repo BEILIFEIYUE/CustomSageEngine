@@ -364,6 +364,7 @@ public:
 	Int ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos) const;
 	void ra3LeftAimAll();
 	void fireIndependentWeapons(Object *source, Object *victim);
+	void fireIndependentWeapons(Object *source, const Coord3D *pos);
 	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);
 	/// (R11.2 (3)) one of the wanted classes and none of the forbidden ones (Red Alert 3's RequiredAntiMask and

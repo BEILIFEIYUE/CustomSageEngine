@@ -110,7 +110,8 @@ local CURSORS = {
 
 local function cursorAt(x, y)
   local chainOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD")
-  if chainOn and ui.hover and ui.hover() then
+  local hudResetOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HUD_CURSOR_RESET_OLD")
+  if (chainOn and ui.hover and ui.hover()) or (hudResetOn and game.mouseOverHud and game.mouseOverHud()) then
     ui.cursor(nil)
     return
   end

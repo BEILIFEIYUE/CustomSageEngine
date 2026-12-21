@@ -584,22 +584,129 @@ static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Obj
 	}
 	if (!id)
 		return;
-	// on its side towards the shooter, half its height up
+	// on its outer surface towards the shooter, half its height up
 	const GeometryInfo &geom = victim->getGeometryInfo();
 	Coord3D pos = *at;
 	Real angle = victim->getOrientation();
+	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
+	const Bool exactSurface = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(hammerMgOld != nullptr && hammerMgOld[0] == '1');
+	if (exactSurface)
+		geom.getCenterPosition(*at, pos);
+	else
+		pos.z += geom.getMaxHeightAbovePosition() * 0.5f;
 	if (flat > 0.01f)
 	{
-		const Real r = geom.getBoundingCircleRadius() * 0.6f;
-		pos.x += dx / flat * r;
-		pos.y += dy / flat * r;
+		const Real ux = dx / flat, uy = dy / flat;
+		Real r = geom.getBoundingCircleRadius() * 0.6f;
+		if (exactSurface)
+		{
+			if (geom.getGeomType() == GEOMETRY_BOX)
+			{
+				const Real c = Cos(victim->getOrientation()), sn = Sin(victim->getOrientation());
+				const Real lx = fabsf(ux * c + uy * sn);
+				const Real ly = fabsf(-ux * sn + uy * c);
+				const Real tx = lx > 1e-4f ? geom.getMajorRadius() / lx : 1e9f;
+				const Real ty = ly > 1e-4f ? geom.getMinorRadius() / ly : 1e9f;
+				r = (tx < ty ? tx : ty) + 1.0f;
+			}
+			else
+			{
+				r = geom.getMajorRadius() + 1.0f;
+			}
+		}
+		pos.x += ux * r;
+		pos.y += uy * r;
 		angle = DETMATH_atan2f(dy, dx);
 	}
-	pos.z += geom.getMaxHeightAbovePosition() * 0.5f;
 	Matrix3D mtx(true);
 	mtx.Rotate_Z(angle);
 	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
 	TheRA3FXListPlayer(id, &pos, &mtx, victim, nullptr, source);
+}
+
+//-------------------------------------------------------------------------------------------------
+void ActiveBody::ra3PlayGroundDamageFX( Int fxType, Real amount, const Object *source, const Coord3D &pos )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_GROUND_DAMAGE_FX_OLD");
+	if (old != nullptr && old[0] == '1')
+		return;
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return;
+	if (!TheSageAssetManager || !TheRA3FXListPlayer || fxType < 0)
+		return;
+	SageAssetManager *mgr = source ? SageAssetManager::forEngineName(source->getTemplate()->getName().str()) : nullptr;
+	if (!mgr)
+		mgr = TheSageAssetManager;
+	Sage::ScopedGame sg(mgr->game());
+	const Sage::XmlLayout *layout = Sage::structLayout();
+	if (!layout)
+		return;
+	const Sage::Asset *dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("GroundDamageFX"));
+	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
+	if (!dfxAsset && !(hammerMgOld != nullptr && hammerMgOld[0] == '1'))
+	{
+		// Retail DamageFXSettings.xml:6 maps GroundDamageFX="VehicleDamageFX" (no standalone "GroundDamageFX" asset exists)
+		dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("VehicleDamageFX"));
+	}
+	const Sage::XmlView fx = Sage::XmlView::of(dfxAsset, *layout);
+	if (!fx.valid())
+		return;
+	Sage::XmlView group, fallback;
+	for (const Sage::XmlView &g : fx.list("FXGroup"))
+	{
+		const Int type = g.integer("Type");
+		if (type == fxType && !group.valid())
+			group = g;
+		if (type == 0 && !fallback.valid())
+			fallback = g;
+	}
+	if (!group.valid())
+		group = fallback;
+	if (!group.valid())
+		return;
+	static UnsignedInt s_nextGroundFXFrame = 0;
+	static Int s_lastGroundFXType = -1;
+	static ObjectID s_lastGroundFXSource = INVALID_ID;
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const ObjectID srcId = source ? source->getID() : INVALID_ID;
+	if (fxType == s_lastGroundFXType && srcId == s_lastGroundFXSource && now < s_nextGroundFXFrame)
+		return;
+	s_lastGroundFXType = fxType;
+	s_lastGroundFXSource = srcId;
+	s_nextGroundFXFrame = now + (UnsignedInt)ceilf(group.real("ThrottleTime") * LOGICFRAMES_PER_SECOND);
+
+	const Bool veteran = source && source->getVeterancyLevel() >= LEVEL_VETERAN;
+	auto pick = [&](const char *field) -> UnsignedInt
+	{
+		if (veteran)
+		{
+			const std::string v = std::string("Veteran") + field;
+			if (const UnsignedInt id = group.id(v.c_str()))
+				return id;
+		}
+		return group.id(field);
+	};
+	const char *which = amount >= group.real("Amount") ? "MajorFX" : "MinorFX";
+	UnsignedInt id = pick(which);
+	if (!id)
+		id = pick(amount >= group.real("Amount") ? "MinorFX" : "MajorFX");
+	if (!id)
+		return;
+	Real angle = 0.0f;
+	if (source)
+	{
+		const Real dx = source->getPosition()->x - pos.x;
+		const Real dy = source->getPosition()->y - pos.y;
+		if (dx * dx + dy * dy > 0.0001f)
+			angle = DETMATH_atan2f(dy, dx);
+		else
+			angle = source->getOrientation();
+	}
+	Matrix3D mtx(true);
+	mtx.Rotate_Z(angle);
+	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
+	TheRA3FXListPlayer(id, &pos, &mtx, nullptr, nullptr, source);
 }
 
 //-------------------------------------------------------------------------------------------------

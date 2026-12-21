@@ -537,6 +537,21 @@ RA3SpecialAbilityUpdate::~RA3SpecialAbilityUpdate()
 {
 }
 
+Bool RA3SpecialAbilityUpdate::ra3CanRetriggerReplace() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REPLACE_RETRIGGER_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	if (d->m_replaceWith.empty() && d->m_assemble.empty())
+		return FALSE;
+	if (mustFinish() || m_heldForReplace)
+		return FALSE;
+	return m_state == STATE_APPROACH || m_state == STATE_FACE;
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Its special power: at a unit, a place, or none (around itself). Not while it is still at the last one. */
 //-------------------------------------------------------------------------------------------------
@@ -544,6 +559,16 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt commandOptions )
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	if (specialPowerTemplate != nullptr && specialPowerTemplate == d->m_specialPowerTemplate &&
+	    s_ownCalls == 0 && m_state != STATE_IDLE && ra3CanRetriggerReplace())
+	{
+		const Bool wasMoving = m_moving;
+		if (callOff() && wasMoving)
+		{
+			if (AIUpdateInterface *ai = getObject()->getAI())
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		}
+	}
 	// (S-A2, K: AIUpdateInterface::ra3KeepPowerOrder) its order while its unit is busy or frozen from an ability: kept in
 	// the one slot, not started (not an order from its own trigger: the chained power, a weapon's power)
 	if (specialPowerTemplate != nullptr && specialPowerTemplate == d->m_specialPowerTemplate && s_ownCalls == 0 && keepPowerOn())
@@ -940,12 +965,23 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			return UPDATE_SLEEP_NONE;
 		}
 		// (S3-3) there: the unit waits for the ability (busy, not idle: the old way idle when it had moved)
+		// TODO(S7 - AUDIT MARK ONLY, DO NOT MODIFY): Previous fd37d6b13 hack skips waitForIt() for instantUntargetedShot so
+		// Akula's SuperTorpedos does not clear an active force-attack order. In retail RA3 1.12, ModuleTag_SuperTorpedosUpdate
+		// (WeaponFireSpecialAbilityUpdate) has BusyForDuration="1.0s" and ClipSize="2" / FiringDuration="1s", preserving/resuming
+		// the unit's attack state across the ability's busy window rather than skipping BusyForDuration altogether.
+		const char *akulaOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_SUPERTORPEDO_OLD");
+		const Bool instantUntargetedShot = !(akulaOld != nullptr && akulaOld[0] == '1') &&
+			TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!m_atPos && m_target == INVALID_ID && !m_moving && !d->m_faceTarget &&
+			d->m_unpackTime == 0 && d->m_packTime == 0 && d->m_beamDuration == 0 &&
+			d->m_replaceWith.empty() && d->m_assemble.empty() && d->m_weapon != nullptr &&
+			!d->m_weapon->isRA3ProjectileSelf();
 		if (fsmOld())
 		{
 			if (m_moving && obj->getAI())
 				RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		}
-		else
+		else if (!instantUntargetedShot)
 			waitForIt();
 		m_moving = FALSE;
 		// (R5.13) turning to face what it is aimed at first (at most 3 s); (2026-10-29, test4) not a building (the
@@ -1742,6 +1778,12 @@ Bool RA3SpecialAbilityUpdate::isValidTargetLocation( const Object *caster, const
 {
 	if (caster == nullptr || sp == nullptr)
 		return TRUE;
+	const char *bfOld = GGC_LOGIC_ENV("GGC_RA3_BULLFROG_FACE_WATER_OLD");
+	if (!(bfOld != nullptr && bfOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		if (!sp->ra3WaterOK() && TheTerrainLogic && TheTerrainLogic->isUnderwater(targetPos.x, targetPos.y))
+			return FALSE;
+	}
 	for (BehaviorModule **m = caster->getBehaviorModules(); m && *m; ++m)
 	{
 		const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m);
@@ -2019,6 +2061,12 @@ Bool RA3SpecialAbilityUpdate::canReplaceHere() const
 }
 
 //-------------------------------------------------------------------------------------------------
+static Bool bunkerGridAngleOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_BUNKER_GRID_ANGLE_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
 Bool RA3SpecialAbilityUpdate::canAssembleThere() const
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -2027,8 +2075,16 @@ Bool RA3SpecialAbilityUpdate::canAssembleThere() const
 	Coord3D pos;
 	if (!tt || !aimPoint(pos))
 		return FALSE;
+	const Bool gridAngle = bunkerGridAngleOn();
+	if (gridAngle)
+		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	// OpenCNC (Soviet Playtest-20 S18: 0x007C6690 / 0x00AD4500 AssembleStructure placement angle):
+	// Use the player's placement ghost angle (m_angle, snapped to RA3's 45-deg map grid) or the building's
+	// PlacementViewAngle (225 deg for SovietBunker), NOT atan2(pos - engineerPos)!
+	const Real angle = gridAngle
+		? (m_angle != INVALID_ANGLE ? m_angle : replaceAngleFor(INVALID_ANGLE))
+		: DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
 	// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 ASSEMBLE_PLACE_OPTS: R51-81 = R51E-63, 7C67CC push 1A20h -> 5535F0, E2 + E1) the
 	// original's options: neither the ground (bit 0) nor the overlap (bit 2): the map's extent only (isLocationLegalToBuild's own first test;
 	// KindOf CANNOT_BUILD_NEAR_SUPPLIES's distance after it: none of Red Alert 3's buildings), and a building not a STRUCTURE put up whatever
@@ -2062,9 +2118,14 @@ Object *RA3SpecialAbilityUpdate::assemble()
 	Coord3D pos;
 	if (!tt || !player || !aimPoint(pos))
 		return nullptr;
+	const Bool gridAngle = bunkerGridAngleOn();
+	if (gridAngle)
+		replacePlace(pos);
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-	// (facing the way the builder came)
-	const Real angle = DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
+	// (S18: map grid placement angle / PlacementViewAngle instead of engineer approach bearing)
+	const Real angle = gridAngle
+		? (m_angle != INVALID_ANGLE ? m_angle : replaceAngleFor(INVALID_ANGLE))
+		: DETMATH_atan2f(pos.y - obj->getPosition()->y, pos.x - obj->getPosition()->x);
 	// OpenCNC (rules 4, Route 1 R1-1 ASSEMBLE_NOCLEAR: 0x7C6690 -> 0x7694F0 spawns via Object_create without 0x54C820/0x85A650 clearForConstruction, E1 + E2)
 	if (!assembleNoClearOn())
 		TheBuildAssistant->clearForConstruction(tt, &pos, angle, player, obj);
@@ -2114,7 +2175,8 @@ Real RA3SpecialAbilityUpdate::replaceAngleFor(Real asked) const
 	// (R10.10) a building stands at its PlacementViewAngle (the MCV's construction yard: 315 degrees), whichever way
 	// what it was faced; else as that
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
-	const ThingTemplate *tt = d->m_replaceWith.empty() ? nullptr : TheThingFactory->findTemplate(d->m_replaceWith.front());
+	const ThingTemplate *tt = !d->m_replaceWith.empty() ? TheThingFactory->findTemplate(d->m_replaceWith.front())
+		: (bunkerGridAngleOn() && !d->m_assemble.empty() ? TheThingFactory->findTemplate(d->m_assemble.front()) : nullptr);
 	return tt && tt->isKindOf(KINDOF_STRUCTURE) && tt->getPlacementViewAngle() != 0.0f ? tt->getPlacementViewAngle()
 	                                                                                    : getObject()->getOrientation();
 }
@@ -2196,6 +2258,9 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		TheTerrainLogic->flattenTerrain(n);
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 		n->setPosition(&pos);
+		const char *platOld = GGC_LOGIC_ENV("GGC_RA3_JAPAN_WATER_PLATFORM_OLD");
+		if (!(platOld != nullptr && platOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+			RA3Buildability::settleOnWater(n);
 		TheAI->pathfinder()->addObjectToPathfindMap(n);
 		player->onStructureCreated(obj, n);
 	}

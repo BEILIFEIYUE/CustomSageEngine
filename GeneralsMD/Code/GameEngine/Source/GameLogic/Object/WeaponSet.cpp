@@ -705,6 +705,14 @@ void WeaponSet::evaluateRA3LiveSlots(const Object *obj, WeaponTemplateSet &outSe
 		active.interleaved = spec.interleaved;
 		active.criteria = spec.criteria;
 
+		const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
+		const Bool dedupOrdering = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1');
+		// OpenCNC (Empire Playtest-2 E3, IDA 0x007AD200 -> 0x007768A0 / 0x0079B8D0 _this+148[0..5]): each WeaponSlot holds at most ONE
+		// active weapon per Ordering (0..5), where a later matching conditional <Weapon> (e.g. JapanAntiInfantryInfantryWeaponBonzai on
+		// WEAPON_UPGRADED_02) overwrites an earlier unconditional <Weapon> sharing Ordering="PRIMARY_WEAPON".
+		Int orderingPos[6] = { -1, -1, -1, -1, -1, -1 };
+
 		for (size_t e = 0; e < spec.entries.size(); ++e)
 		{
 			const ThingTemplate::RA3WeaponSlotEntry &entry = spec.entries[e];
@@ -720,7 +728,18 @@ void WeaponSet::evaluateRA3LiveSlots(const Object *obj, WeaponTemplateSet &outSe
 				continue;
 			const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(entry.weaponName) : nullptr;
 			if (wt != nullptr)
-				active.weapons.push_back(wt);
+			{
+				if (dedupOrdering && entry.ordering >= 0 && entry.ordering < 6 && orderingPos[entry.ordering] >= 0)
+				{
+					active.weapons[(size_t)orderingPos[entry.ordering]] = wt;
+				}
+				else
+				{
+					if (dedupOrdering && entry.ordering >= 0 && entry.ordering < 6)
+						orderingPos[entry.ordering] = (Int)active.weapons.size();
+					active.weapons.push_back(wt);
+				}
+			}
 		}
 
 		if (!active.weapons.empty())
@@ -903,6 +922,22 @@ void WeaponSet::updateWeaponSet(const Object* obj)
 					m_ra3Cache.push_back(m_weapons[k]);
 					ra3CacheNote(obj, m_weapons[k], "parked");
 				}
+		// OpenCNC (Empire Playtest-2 E6, JapanAntiAirShip.xml): when an RA3 weapon set transitions (e.g. Sky-Wing ordering B gun ->
+		// Sea-Wing ordering A missiles), clear orphaned _A/_B/_C weapon firing/using model conditions from replaced slots.
+		const char *seawingTracerOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_TRACER_SLOT_OLD");
+		if (before != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1'))
+		{
+			Bool anySlotChanged = FALSE;
+			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+				if ((m_weapons[k] ? m_weapons[k]->getTemplate() : nullptr) != set->getNth((WeaponSlotType)k))
+				{
+					anySlotChanged = TRUE;
+					break;
+				}
+			if (anySlotChanged)
+				const_cast<Object *>(obj)->clearRA3WeaponFiringConditions();
+		}
 		for (Int i = WEAPONSLOT_COUNT - 1; i >= PRIMARY_WEAPON ; --i)
 		{
 			Weapon *old = m_weapons[i];
@@ -1432,11 +1467,19 @@ void WeaponSet::ra3InterleavePick(const Object *obj)
 		m_ra3IlMem = cur;
 	const Int mem = m_ra3IlMem;
 	Int pick = -1;
-	// 78B622-78B666: the remembered one there, not in its Reload, and the current one or not Ready
+	// 78B622-78B666: the remembered one there, not in its Reload, and the current one or not Ready (or mid-clip burst:
+	// Retail 0x0078B5F0 checks `v3 != v2 && !Slot_or999(v5)`, where Slot_or999 != 0 whenever a multi-round clip weapon
+	// like Hammer Tank's Leech_AutoCannon ClipSize=5 has fired >=1 round in its current clip and is in state 0 between shots!)
+	const char *hammerIlOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_INTERLEAVE_OLD");
+	const Bool keepMidClip = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(hammerIlOld != nullptr && hammerIlOld[0] == '1');
 	if (inSlot(mem))
 	{
-		const Int s = m_weapons[mem]->ra3MachineStateNow();
-		if (s != 5 && (mem == cur || s != 0))
+		const Weapon *mw = m_weapons[mem];
+		const Int s = mw->ra3MachineStateNow();
+		const Int clipCap = mw->getTemplate() ? mw->getTemplate()->getClipSize() : 0;
+		const Bool midClip = keepMidClip && clipCap > 1 && mw->getRemainingAmmo() > 0 && (Int)mw->getRemainingAmmo() < clipCap;
+		if (s != 5 && (mem == cur || s != 0 || midClip))
 			pick = mem;
 	}
 	// 78B668-78B68E: else the current one when Ready
@@ -1632,6 +1675,8 @@ static Bool ra3SlotAimPasses(const WeaponTemplateSet *set, Object *source, Int s
 				weapon->getName().str(), (unsigned)victim->getID(), aimed ? "aimed: fires" : "not aimed: held");
 		return aimed;
 	}
+	if (ai != nullptr && !set->isRA3HardpointSlot((WeaponSlotType)slot) && AIUpdateInterface::rauMultiTurretOn(source))
+		return ai->ra3MainTurretSlotAimedAt((WeaponSlotType)slot, victim);
 	const char *bodyOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
 	if (!set->isRA3HardpointSlot((WeaponSlotType)slot) || (bodyOld != nullptr && bodyOld[0] == '1'))
 		return TRUE;
@@ -1669,17 +1714,19 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 	if (!independent || !source || !victim || victim->isEffectivelyDead())
 		return;
 	auto group = [independent](Int slot) { return (independent >> slot & 1) ? slot + 1 : 0; };
+	const Bool onlySlotOwn = (AIUpdateInterface::s_ra3OnlySlotTurret != 0 && AIUpdateInterface::rauMultiTurretOn(source));
 	// (R11.2 (5)) Red Alert 3's slots: each fires the weapon it chooses (ra3ChooseInGroup)
 	if (m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld())
 	{
 		const Int current = m_curWeaponTemplateSet->getRA3Group(m_curWeapon);
 		for (Int g = 0; g < WEAPONSLOT_COUNT; ++g)
 		{
-			if (g == current)
+			if (!onlySlotOwn && g == current)
 				continue;
 			Bool chosen = FALSE;
-			const Int slot = ra3ChooseInGroup(g, source, victim, CMD_FROM_AI, chosen);
-			if (!chosen || slot == m_curWeapon)
+			const CommandSourceType indepCmdSrc = ra3IsTargetForceAttacked(source, victim) ? CMD_FROM_PLAYER : CMD_FROM_AI;
+			const Int slot = ra3ChooseInGroup(g, source, victim, indepCmdSrc, chosen);
+			if (!chosen || (!onlySlotOwn && slot == m_curWeapon))
 				continue;
 			Weapon *weapon = m_weapons[slot];
 			if (!weapon || weapon->getStatus() != READY_TO_FIRE)
@@ -1701,7 +1748,7 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
 	{
 		Weapon *weapon = m_weapons[slot];
-		if (!weapon || slot == m_curWeapon || group(slot) == currentGroup)
+		if (!weapon || (!onlySlotOwn && (slot == m_curWeapon || group(slot) == currentGroup)))
 			continue;
 		if (weapon->getStatus() != READY_TO_FIRE)
 			continue;
@@ -1714,6 +1761,87 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 			continue;
 		weapon->fireWeapon(source, victim);
 		source->notifyFiringTrackerShotFired(weapon, victim->getID());
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+static Bool ra3SlotAimPassesPos(const WeaponTemplateSet *set, Object *source, Int slot, const Weapon *weapon, const Coord3D *pos)
+{
+	if (AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
+			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != AIUpdateInterface::s_ra3OnlySlotTurret))
+		return FALSE;
+	if (set == nullptr || !TurretAI::ra3SlotTurretsOn() || pos == nullptr)
+		return TRUE;
+	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))
+		return TRUE;
+	const AIUpdateInterface *ai = source->getAI();
+	if (ai != nullptr && ai->ra3HasSlotTurretFor((WeaponSlotType)slot))
+		return ai->ra3SlotTurretAimedAtPos((WeaponSlotType)slot, pos);
+	const char *bodyOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
+	if (!set->isRA3HardpointSlot((WeaponSlotType)slot) || (bodyOld != nullptr && bodyOld[0] == '1'))
+		return TRUE;
+	Real tolerance = weapon->getAimDelta();
+	if (tolerance < 0.035f)
+		tolerance = 0.035f;
+	const char *heldOld = GGC_LOGIC_ENV("GGC_RA3_HELD_BODYAIM_OLD");
+	if (tolerance < 0.3f && !(heldOld != nullptr && heldOld[0] == '1') && source->isDisabledByType(DISABLED_HELD))
+		tolerance = 0.3f;
+	const Real angle = ThePartitionManager->getRelativeAngle2D(source, pos);
+	return fabs(angle) <= tolerance;
+}
+
+void WeaponSet::fireIndependentWeapons(Object *source, const Coord3D *pos)
+{
+	const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
+	if (multiPosOld != nullptr && multiPosOld[0] == '1')
+		return;
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return;
+	const UnsignedInt independent = getIndependentSlots();
+	if (!independent || !source || !pos)
+		return;
+	const Int pointMask = (TheTerrainLogic && TheTerrainLogic->isUnderwater(pos->x, pos->y)) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
+	auto weaponTakesPoint = [pointMask, source](const Weapon *w) -> Bool
+	{
+		if (!w || !w->getTemplate()->ra3FiringStatusAllows(source))
+			return FALSE;
+		if ((w->getTemplate()->getForbiddenAntiMask() & pointMask) != 0)
+			return FALSE;
+		return (w->getAntiMask() & (pointMask | WEAPON_ANTI_GROUND)) != 0;
+	};
+	if (m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld())
+	{
+		const Int current = m_curWeaponTemplateSet->getRA3Group(m_curWeapon);
+		for (Int g = 0; g < WEAPONSLOT_COUNT; ++g)
+		{
+			if (g == current)
+				continue;
+			Int chosenSlot = -1;
+			for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+			{
+				if (m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)i) != g)
+					continue;
+				const Weapon *w = m_weapons[i];
+				if (!weaponTakesPoint(w))
+					continue;
+				if (chosenSlot < 0 || m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)i) == RA3_PREFER_MOST_DAMAGE ||
+				    m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)i) == RA3_PREFER_GRAB_OVER_DAMAGE)
+					chosenSlot = i;
+			}
+			if (chosenSlot < 0 || chosenSlot == m_curWeapon)
+				continue;
+			Weapon *weapon = m_weapons[chosenSlot];
+			if (!weapon || weapon->getStatus() != READY_TO_FIRE)
+				continue;
+			if (!weapon->isWithinAttackRange(source, pos))
+				continue;
+			if (source->getAI() != nullptr && !source->getAI()->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)chosenSlot))
+				continue;
+			if (!ra3SlotAimPassesPos(m_curWeaponTemplateSet, source, chosenSlot, weapon, pos))
+				continue;
+			weapon->fireWeapon(source, pos);
+			source->notifyFiringTrackerShotFired(weapon, INVALID_ID);
+		}
 	}
 }
 
@@ -1978,13 +2106,25 @@ CanAttackResult WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType att
 	const Object *containedBy = source->getContainedBy();
 	Bool hasAWeaponInRange = FALSE;
 	Bool hasAWeapon				 = FALSE;
-	for (Int slot = 0; slot < WEAPONSLOT_COUNT - 1; ++slot)
+	const char *ykAirOld = GGC_LOGIC_ENV("GGC_RA3_YURIKO_AIRBORNE_KILL_OLD");
+	const Bool ra3AllSlotsRange = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(ykAirOld != nullptr && ykAirOld[0] == '1');
+	const Int slotEnd = ra3AllSlotsRange ? (Int)WEAPONSLOT_COUNT : (Int)(WEAPONSLOT_COUNT - 1);
+	for (Int slot = 0; slot < slotEnd; ++slot)
 	{
-		Weapon *weaponToTestForRange = m_weapons[ m_curWeapon ];
+		if (ra3AllSlotsRange && specificSlot != (WeaponSlotType)-1 && slot != (Int)specificSlot)
+			continue;
+		Weapon *weaponToTestForRange = ra3AllSlotsRange ? m_weapons[ slot ] : m_weapons[ m_curWeapon ];
 		if ( weaponToTestForRange )
 		{
 			hasAWeapon = TRUE;
-			if ((m_totalAntiMask & targetAntiMask) == 0)//we don't care to check for this weapon
+			if (ra3AllSlotsRange)
+			{
+				if ((weaponToTestForRange->getAntiMask() & targetAntiMask) == 0 ||
+				    (!ra3AntiOld() && (weaponToTestForRange->getForbiddenAntiMask() & targetAntiMask) != 0))
+					continue;
+			}
+			else if ((m_totalAntiMask & targetAntiMask) == 0)//we don't care to check for this weapon
 				continue;
 
 			Bool handled = FALSE;
@@ -2172,6 +2312,66 @@ Bool WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* victi
 
 	if (victim == nullptr)
 	{
+		const char *banzaiOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_WEAPON_OLD");
+		if (obj != nullptr && m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld() &&
+		    TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(banzaiOld != nullptr && banzaiOld[0] == '1'))
+		{
+			const Coord3D *vPos = obj->getAI() ? obj->getAI()->getCurrentVictimPos() : nullptr;
+			const Int posMask = vPos
+				? ((TheTerrainLogic && TheTerrainLogic->isUnderwater(vPos->x, vPos->y)) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND)
+				: (WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER);
+			const Real dist = vPos ? sqrtf(sqr(obj->getPosition()->x - vPos->x) + sqr(obj->getPosition()->y - vPos->y) + sqr(obj->getPosition()->z - vPos->z)) : 0.0f;
+			Int fallback = -1;
+			for (Int g = 0; g < WEAPONSLOT_COUNT; ++g)
+			{
+				Int best[2] = { -1, -1 };
+				Real score[2] = { 0.0f, 0.0f };
+				for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+				{
+					if (m_curWeaponTemplateSet->getRA3Group((WeaponSlotType)i) != g)
+						continue;
+					const Weapon *w = m_weapons[i];
+					if (!w || !w->getTemplate()->ra3FiringStatusAllows(obj))
+						continue;
+					if (fallback < 0)
+						fallback = i;
+					if (vPos && (w->getTemplate()->getForbiddenAntiMask() & posMask) != 0)
+						continue;
+					if ((w->getAntiMask() & (posMask | WEAPON_ANTI_GROUND)) == 0)
+						continue;
+					if (Weapon::ra3AmmoPickOn() ? w->ra3PickSkipsEmpty() : (w->getStatus() == OUT_OF_AMMO && !w->getAutoReloadsClip()))
+						continue;
+					const Bool ready = m_curWeaponTemplateSet->isNoInterleavedFiring() ? w->getStatus() != OUT_OF_AMMO : w->getStatus() == READY_TO_FIRE;
+					const Int bucket = (!vPos || dist >= w->getTemplate()->getRA3MinimumAttackRange()) && ready ? 0 : 1;
+					const Int crit = m_curWeaponTemplateSet->getRA3Criteria((WeaponSlotType)i);
+					const Real maxR = w->getAttackRange(obj);
+					Real v = 1.0f;
+					Bool take = FALSE;
+					if (crit == RA3_PREFER_LONGEST_RANGE)
+					{
+						v = maxR;
+						take = best[bucket] < 0 ? v > 0.0f : v > score[bucket];
+					}
+					else
+					{
+						take = best[bucket] < 0 || v >= score[bucket];
+					}
+					if (take)
+					{
+						best[bucket] = i;
+						score[bucket] = v;
+					}
+				}
+				if (best[0] >= 0 || best[1] >= 0)
+				{
+					m_curWeapon = (WeaponSlotType)(best[0] >= 0 ? best[0] : best[1]);
+					return TRUE;
+				}
+			}
+			m_curWeapon = fallback >= 0 ? (WeaponSlotType)fallback : PRIMARY_WEAPON;
+			return TRUE;
+		}
 		// Weapon lock is checked first for specific attack- ground powers.  Otherwise, we will reproduce the old behavior
 		// and make only Primary attack the ground.
 		m_curWeapon = PRIMARY_WEAPON;

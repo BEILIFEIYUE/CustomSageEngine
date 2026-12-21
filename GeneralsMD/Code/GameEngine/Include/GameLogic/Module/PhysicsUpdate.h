@@ -267,6 +267,7 @@ public:
 	Bool isIgnoringCollisionsWith(ObjectID id) const;
 
 	Bool getAllowCollideForce() const { return getFlag(ALLOW_COLLIDE_FORCE); }
+	Bool getKillWhenRestingOnGround() const { return getPhysicsBehaviorModuleData()->m_killWhenRestingOnGround; }
 
 protected:
 

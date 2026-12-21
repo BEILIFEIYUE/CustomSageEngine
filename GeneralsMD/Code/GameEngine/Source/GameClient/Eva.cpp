@@ -43,8 +43,10 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
+#include "Common/Upgrade.h"
 #include "GameClient/Module/RA3SoundClientUpdate.h"
 #include "GameClient/RA3AudioSettings4.h"
+#include "GameClient/RA3UIData.h"
 #include "GameLogic/Module/RA3Construction.h"
 
 
@@ -891,6 +893,28 @@ void Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *own
 	for (size_t i = 0; i < eva.size(); ++i)
 		if (eva[i].first.compareNoCase(type) == 0)
 			playRA3(eva[i].second);
+}
+
+void Eva::playRA3Upgrade(const UpgradeTemplate *upgrade, const char *type, const Player *owner)
+{
+	if (!upgrade || !type || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return;
+	const char *oldEnv = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
+	if (oldEnv && oldEnv[0] == '1')
+		return;
+	if (owner && owner != rts::getObservedOrLocalPlayer())
+		return;
+	RA3UIData::UpgradeHelp uh;
+	RA3UIData::upgradeHelp(upgrade->getUpgradeName().str(), uh);
+	std::string ev;
+	if (_stricmp(type, "productionStarted") == 0)
+		ev = !uh.evaStarted.empty() ? uh.evaStarted : "Upgrading";
+	else if (_stricmp(type, "buildOnHold") == 0)
+		ev = !uh.evaOnHold.empty() ? uh.evaOnHold : "BuildOnHold";
+	else if (_stricmp(type, "buildCancelled") == 0)
+		ev = !uh.evaCancelled.empty() ? uh.evaCancelled : "BuildCancelled";
+	if (!ev.empty())
+		playRA3(AsciiString(ev.c_str()));
 }
 
 namespace

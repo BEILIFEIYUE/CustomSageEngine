@@ -312,7 +312,8 @@ end
 -- then OBJECT_UPGRADE / PLAYER_UPGRADE with a UnitAbilityButtonTemplate (Empire barracks / Mecha Bay / naval yard Tech2 -> Tech3,
 -- Allied outpost / construction yard clearance).
 local function upgradeAbility(o)
-  if o.underConstruction or o.selling then
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  if o.underConstruction or o.selling or (gateUnpack and o.unpacking) then
     return nil
   end
   local cmds = game.commands(o.id)
@@ -374,9 +375,11 @@ local function useAbility()
   -- AssembleStructure ability places its building (a.place: hud/commandbar.lua's placing: the ghost, the grid, snapped, turned
   -- by a drag; may it stand there: game.canUnpack), one unit selected and not in a garrison; put down: the command at that place
   -- with its angle. STAND-IN: more selected (the original's E0) aim at a place as before
-  if a.place and #s.ids == 1 then
-    local o = game.object(s.ids[1])
-    if o and not o.insideGarrison and bar.placeFrom and bar.placeFrom(s.ids[1], a.place, a.power) then
+  local bunkerGridOn = not (game.ruleSwitch and not game.ruleSwitch("GGC_RA3_BUNKER_GRID_ANGLE_OLD"))
+  if a.place and (#s.ids == 1 or bunkerGridOn) then
+    local leadId = s.lead or s.ids[1]
+    local o = leadId and game.object(leadId) or nil
+    if o and not o.insideGarrison and bar.placeFrom and bar.placeFrom(leadId, a.place, a.power) then
       return
     end
   end
@@ -826,10 +829,14 @@ function selection.update(ms)
       order[#order + 1] = o.template
     end
   end
+  local subSortOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
   table.sort(order, function(a, b)
     local ka, kb = kinds[a], kinds[b]
     if ka.priority ~= kb.priority then
       return ka.priority < kb.priority
+    end
+    if subSortOn and a ~= b then
+      return a < b
     end
     return ka.at < kb.at
   end)
@@ -872,7 +879,8 @@ function selection.update(ms)
   end
   -- (R11.1) a transport's evacuate (EVACUATE, with its button): usable when one of the selected ones that has it
   -- carries someone and is not on the water (the Riptide ACV's description: on land only)
-  if not ability then
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  if not ability and not (gateUnpack and (first.underConstruction or first.unpacking or first.selling)) then
     for _, a in ipairs(game.abilities(first.id)) do
       if not ability and a.type == "EVACUATE" and a.buttons and #a.buttons > 0 then
         local loaded = false
@@ -887,7 +895,8 @@ function selection.update(ms)
       end
     end
   end
-  if not ability then
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  if not ability and not (gateUnpack and (first.underConstruction or first.unpacking or first.selling)) then
     for _, a in ipairs(game.abilities(first.id)) do
       -- (E227 12-11, UI-2: the playtest 12-09 issue 20) only a BuildUnit button's (UnitAbilityButtonTemplate: the three refineries'
       -- miners alone, E2): a refinery's (KindOf REFINERY; its button data has no StateData, so game.abilities may give no kind for
@@ -1081,6 +1090,10 @@ end
 -- (R11.3) the subgroups (templates, in order) and the current one's index
 function selection.subgroups()
   return s and s.subgroups or {}, s and s.sub or 0
+end
+
+function selection.activeSubgroup()
+  return s and s.subgroups and s.sub and s.subgroups[s.sub] or nil
 end
 
 -- (R11.3) how a command button is shown: "Normal_up", "Highlighted_up" (lit), "Normal_disabled", ...

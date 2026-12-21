@@ -94,6 +94,9 @@ public:
 	void takeAllLifted(std::vector<ObjectID> &out);
 	ObjectID getLifted() const { return m_victim; }
 	Int getLinkId() const { return getRA3LiftObjectUpdateModuleData()->m_linkId; }
+	/// OpenCNC (Empire Playtest-2 E4, IDA 0x007D6100 / JapanCommandoTech1.xml:577-591 AirborneKiller): TRUE while obj is an airborne
+	/// target currently being pulled down into the ground by RA3LiftObjectUpdate (freezes AI & locomotor lift until crash detonation).
+	static Bool isCrashingAirborne(const Object *obj);
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
@@ -114,5 +117,6 @@ private:
 	Real m_fallSpeed;           ///< (2026-10-30) how fast that one falls (per logic frame)
 	Real m_holdLeft;            ///< (P2) the frames it is held still (TimeIncrement a hold)
 	UnsignedInt m_holds;        ///< (P2) the holds since it took it (the log)
+	Bool m_victimIsAirborneCrash = FALSE; ///< (E4) latched when lift() grabs a true airborne unit (stays TRUE even below z=30)
 	std::vector<AreaLiftedEntry> m_areaVictims; ///< (Uprising 0x007D5FC0) multi-target Psychic Slam list
 };

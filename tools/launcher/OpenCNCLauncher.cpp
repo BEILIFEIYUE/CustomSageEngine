@@ -642,7 +642,7 @@ void createControls()
 	SendMessageW(g_game, CB_SETCURSEL, (WPARAM)g_current, 0);
 	SetWindowTextW(g_path, g_paths[g_current].c_str());
 	SetWindowTextW(g_generals, g_generalsDir.c_str());
-	SendMessageW(g_windowed, BM_SETCHECK, iniGet(L"options", L"windowed", L"0") == L"1" ? BST_CHECKED : BST_UNCHECKED, 0);
+	SendMessageW(g_windowed, BM_SETCHECK, iniGet(L"options", L"windowed", L"1") == L"0" ? BST_UNCHECKED : BST_CHECKED, 0);
 	int res = _wtoi(iniGet(L"options", L"resolution", L"0").c_str());
 	if (res < 0 || res >= RESOLUTION_COUNT)
 		res = 0;

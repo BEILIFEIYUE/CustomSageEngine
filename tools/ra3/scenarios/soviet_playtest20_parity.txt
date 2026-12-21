@@ -1,0 +1,254 @@
+# soviet_playtest20_parity: Automated RA3 1.12 parity verification for Soviet Playtest-2 items S1-S20 (rules 4, map_mp_2_feasel1).
+# Verifies binary (bin) and INI (ini, GGC_RA3_BIN_BIND=0) dual-channel parity across:
+# - S1: Twinblade smooth landing (0x006FAF10) + SlingUnderBone vehicle loading (max 1 vehicle, drawn externally) + takeoff
+# - S2: Bullfrog Man Cannon EjectionFX from FX_Weapon_Eject bone matrix & StartSizeRate Low>=High clamp (0x00600B10)
+# - S3: Apocalypse Magnetic Harpoon rewrite: hooks structures (pulls Apocalypse toward structure + 25 dmg/0.25s grind),
+#       pulls vehicles into front-hull contact without instant 0.0s roadkill (1.0s delayed SovietHarpoonCrushWeapon),
+#       and keeps WEAPONSTATE_ONE while Harpoon toggle remains active
+# - S4: Sickle 3 independent chaingun turrets (WeaponSlotTurret ID=1,2,3) aim and fire across 360 degrees simultaneously
+# - S5 & S6: Hammer Tank absorbs IFV AutoCannon via Leech Beam, then fires Main Cannon + 5-round MG clip in interleaved bursts (0x0078B5F0)
+# - S8: Akula submarine produced from Naval Yard spawns at water surface (0x007B6A00, USER_4 breach) and dives smoothly to -40
+# - S11: HUD Functional Tab (Tab 0) starts _selected when nothing is selected and switches cleanly to _up / back to _selected
+# - S12, S13, S14: IrradiateTarget applies TintObjectsNugget; repairing the irradiated tank detaches via EXTRA_1 (DEATH_EXTRA_2)
+#                  without triggering Weapon_IrradiatedTargetDieOneShot on nearby units
+# - S15: MiG fighter produced at Airfield sets MODELCONDITION_LOCOMOTOR_TAXIING while parked on pad
+# - S16 & S20: Crane vehicle recycling (S16), CashBounty building kill (S20a), and Structure Sell (S20b) emit "+$%d" floating UI text
+# - S17: Magnetic Satellite stores lifted vehicle into StoreTemplateIDBehavior; Orbital Refuse pops & replaces ModuleTag_RandomDraw model
+# - S18: Combat Engineer Battle Bunker snaps orientation to RA3 45-deg map grid (PlacementViewAngle 225 deg) instead of approach angle
+# - S19: CashBounty (SovietProductionKickbackHelper) attaches at 3D geometry center + top height of large structures (0x0070D990)
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 50000
+0: lua tests.game.soviet_playtest20_parity
+
+# Power & Production structures (including SovietPowerPlantAdvanced prerequisite for S8 Akula exit dive, S11 build tabs, S15 parked MiG, S16 Crane recycle, S20b Sell)
+0: spawn scy me SovietConstructionYard near start 50 700 facing 225
+0: spawn sppa me SovietPowerPlantAdvanced near start -460 700 facing 225
+0: spawn spp1 me SovietPowerPlant near start -120 700 facing 225
+0: spawn spp2 me SovietPowerPlant near start -220 700 facing 225
+0: spawn spp3 me SovietPowerPlant near start -320 700 facing 225
+0: spawn sell_pp me SovietPowerPlant near start -50 360 facing 225
+0: spawn scrane_rec me SovietCrane near start 320 460 facing 225
+0: spawn recycle_veh me SovietAntiInfantryVehicle near scrane_rec -70 -50 facing 45
+0: spawn saf me SovietAirfield near start 220 700 facing 225
+0: spawn sny me SovietNavalYard at 420 1550 facing 0 onwater
+
+# S1: Twinblade vehicle loading & smooth descent
+0: spawn tb_veh me SovietAntiGroundAircraft near start -220 -180 facing 0
+0: spawn sickle_cargo me SovietAntiInfantryVehicle near start -220 -235 facing 0
+0: spawn sickle_extra me SovietAntiInfantryVehicle near start -280 -235 facing 0
+
+# S2: Bullfrog Man Cannon bone FX & passenger launch
+0: spawn bf2 me SovietAntiAirShip_Ground near start -200 180 facing 0
+0: spawn c2 me SovietAntiInfantryInfantry near bf2 -45 0 facing 0
+
+# S3A: Apocalypse Harpoon vs Structure on dry flat inland plateau (pulls Apocalypse toward structure, grinds 25 dmg / 0.25s)
+0: spawn apoc_str me SovietAntiVehicleVehicleTech3 near start 540 520 facing 0
+0: spawn enemy_pp enemy AlliedPowerPlant near apoc_str 125 0 facing 225
+
+# S3B: Apocalypse Harpoon vs Vehicle on dry flat inland plateau (no instant 0.0s roadkill crush; 1.0s delayed SovietHarpoonCrushWeapon; retains WEAPONSTATE_ONE)
+0: spawn apoc_veh me SovietAntiVehicleVehicleTech3 near start 740 700 facing 0
+0: spawn enemy_gt enemy AlliedAntiVehicleVehicleTech1 near apoc_veh 160 0 facing 180
+
+# S4: Sickle 3 independent chaingun turrets (0 deg front, +95 deg left-only, -95 deg right-only)
+0: spawn sickle_tri me SovietAntiInfantryVehicle near start 240 -260 facing 0
+0: spawn pk1 enemy AlliedAntiInfantryInfantry near sickle_tri 85 0 facing 180
+0: spawn pk2 enemy AlliedAntiInfantryInfantry near sickle_tri -8 85 facing 270
+0: spawn pk3 enemy AlliedAntiInfantryInfantry near sickle_tri -8 -85 facing 90
+
+# S5 & S6: Hammer Tank Leech MG + Interleaved Main Cannon / MG burst
+0: spawn hammer me SovietAntiVehicleVehicleTech1 near start 620 -260 facing 0
+0: spawn ifv_donor enemy AlliedAntiAirVehicleTech1 near hammer 110 0 facing 180
+0: spawn mcv_tgt enemy AlliedMCV near hammer 125 45 facing 180
+
+# S12, S13, S14: IrradiateTarget + Repair Detach (EXTRA_1 -> DEATH_EXTRA_2: must NOT fire Weapon_IrradiatedTargetDieOneShot!)
+0: spawn irrad_tank me SovietAntiVehicleVehicleTech1 near start 560 120 facing 0
+0: spawn bystander_inf me SovietAntiInfantryInfantry near irrad_tank 18 0 facing 0
+0: spawn scrane_rep me SovietCrane near irrad_tank 0 -75 facing 45
+
+# S17: Magnetic Satellite victim for StoreTemplateIDBehavior -> Orbital Refuse
+0: spawn magsat_vic enemy AlliedAntiAirVehicleTech1 near start 900 900 facing 180
+
+# S18: Combat Engineer approaching on non-grid diagonal (37 deg) to assemble SovietBunker
+0: spawn seng18 me SovietEngineer near start -420 460 facing 37
+
+# S19 & S20a: Large enemy structure for CashBounty geometry-top attachment + death payout floating text (with spot_cy clearing shroud!)
+0: spawn enemy_cy enemy AlliedConstructionYard near start 1120 320 facing 315
+0: spawn spot_cy me SovietAntiInfantryInfantry near enemy_cy -130 0 facing 0
+0: spot_cy stance HOLD_FIRE
+
+0: tb_veh stance HOLD_FIRE
+0: sickle_cargo stance HOLD_FIRE
+0: sickle_extra stance HOLD_FIRE
+0: bf2 stance HOLD_FIRE
+0: c2 stance HOLD_FIRE
+0: apoc_str stance HOLD_FIRE
+0: apoc_veh stance HOLD_FIRE
+0: enemy_gt stance HOLD_FIRE
+0: sickle_tri stance HOLD_FIRE
+0: pk1 stance HOLD_FIRE
+0: pk2 stance HOLD_FIRE
+0: pk3 stance HOLD_FIRE
+0: hammer stance HOLD_FIRE
+0: ifv_donor stance HOLD_FIRE
+0: mcv_tgt stance HOLD_FIRE
+0: irrad_tank stance HOLD_FIRE
+0: bystander_inf stance HOLD_FIRE
+0: magsat_vic stance HOLD_FIRE
+0: recycle_veh stance HOLD_FIRE
+
+# Unlock Soviet protocols
+1: rankpoints 3240
+2: protocol PlayerTech_Soviet_TerrorDroneEggs
+3: protocol PlayerTech_Soviet_OrbitalRefuse_Rank1
+4: protocol PlayerTech_Soviet_ProductionKickbacks
+5: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
+6: protocol PlayerTech_Soviet_DesolatorBomb_Rank2
+7: protocol PlayerTech_Soviet_DesolatorBomb_Rank3
+8: protocol PlayerTech_Soviet_MagneticSingularity
+9: protocol PlayerTech_Soviet_CrushPuppies
+10: protocol PlayerTech_Soviet_IrradiateTarget
+11: protocol PlayerTech_Soviet_MagneticSatellite_Rank_1
+
+3: all stop
+4: enemy_pp stop
+4: enemy_gt stop
+4: pk1 stop
+4: pk2 stop
+4: pk3 stop
+4: ifv_donor stop
+4: mcv_tgt stop
+4: magsat_vic stop
+4: enemy_cy stop
+
+# Start S8 Akula & S15 MiG factory production immediately (SovietTechStructure sbl unlocks Akula!)
+5: saf produce SovietFighterAircraft
+5: sny produce SovietAntiNavyShipTech2
+
+# S2: Board Bullfrog
+6: c2 enter bf2
+
+# S5 & S6: Weaken ifv_donor to 5 HP so Hammer Tank kills & absorbs its AutoCannon on the first leech tick,
+# and set pk1..3 to 35 HP so Sickle's 3 independent 12.5-DPS chaingun turrets finish all 3 before t=90!
+8: ifv_donor health 5
+8: pk1 health 35
+8: pk2 health 35
+8: pk3 health 35
+9: hammer ability RA3_SpecialPower_ToggleLeechBeam
+11: hammer attack ifv_donor
+
+# S4: Enable Sickle HOLD_POSITION fire so all 3 turrets engage pk1, pk2, pk3 simultaneously without hull chasing!
+12: sickle_tri stance HOLD_POSITION
+
+# S18: Engineer builds Battle Bunker at diagonal offset (37 deg bearing)
+12: seng18 ability RA3_SpecialPower_ConstructSovietBunker near seng18 48 36
+
+# S3A & S3B: Toggle Harpoon on both Apocalypse Tanks (separate frames so player-message selection applies to each!) and hook structure + vehicle!
+12: measure apoc_str
+13: apoc_str ability RA3_SpecialPower_Harpoon
+14: apoc_veh ability RA3_SpecialPower_Harpoon
+15: apoc_str attack enemy_pp
+15: measure apoc_veh vs enemy_gt
+16: apoc_veh attack enemy_gt
+
+# S12, S13, S14: Cast IrradiateTarget on irrad_tank (starts DOT damage below max HP so scrane_rep's repair drone flies over and repairs!)
+16: expect spellbook canuse RA3_SpecialPower_IrradiateTarget
+17: spellbook ability RA3_SpecialPower_IrradiateTarget irrad_tank
+
+# S17: Cast Magnetic Satellite on magsat_vic to populate player store!
+18: expect spellbook canuse RA3_SpecialPowerMagneticSatelliteLvl1
+19: spellbook ability RA3_SpecialPowerMagneticSatelliteLvl1 near start 900 900
+
+# S19 & S20a: Cast Production Kickbacks (CashBounty) on large enemy_cy!
+20: expect spellbook canuse RA3_SpecialPower_ProductionKickbacks
+21: spellbook ability RA3_SpecialPower_ProductionKickbacks near enemy_cy 0 0
+
+# Verify IrradiateTarget attached at frame 20 (before repair drone arrives)
+20: expect irrad_tank status IRRADIATED
+
+# S2: Bullfrog ejects c2 once loaded
+32: expect bf2 passengers = 1
+33: bf2 ability RA3_SpecialPower_EjectPassengers near bf2 220 0
+
+# S1: Once tb_veh reaches cruising altitude (> 110), order sickle_cargo to board tb_veh!
+35: expect tb_veh airborne
+35: expect tb_veh height > 110
+36: sickle_cargo enter tb_veh
+
+# S16: Recycle recycle_veh in scrane_rec (triggers "+$%d" floating cash UI text, checked in Lua!)
+40: recycle_veh enter scrane_rec
+
+# S5 & S6: By frame 42 ifv_donor is dead and Hammer Tank absorbed Leech_AutoCannon; toggle back to Main Cannon + MG and attack mcv_tgt!
+42: expect ifv_donor dead
+44: hammer ability RA3_SpecialPower_ToggleLeechBeam
+47: measure hammer vs mcv_tgt
+48: hammer attack mcv_tgt
+
+# S3A & S3B checks during active harpoon pull/grind:
+# - apoc_veh (0 deg on-axis) fires Harpoon at ~t=45, winches enemy_gt over ~34 frames to front-hull contact at ~t=79,
+#   holds enemy_gt alive on initial hull contact (t=82, no instant 0.0s roadkill!), and crushes after 1.0s delay (by t=108)!
+52: expect apoc_str status GRAPPLE_UPDATE_ACTIVE
+52: expect apoc_str condition WEAPONSTATE_ONE
+52: expect apoc_veh status GRAPPLE_UPDATE_ACTIVE
+52: expect enemy_gt alive
+82: expect enemy_gt alive
+
+# S2: Bullfrog finished ejecting passenger
+75: expect bf2 passengers = 0
+
+# S4: All 3 Peacekeepers around stationary sickle_tri died from its 3 independent chaingun turrets!
+90: expect pk1 dead
+90: expect pk2 dead
+90: expect pk3 dead
+
+# S20a & S20b: Kill CashBounty-tagged enemy_cy (after Lua S19 top-height check) and sell sell_pp -> both emit "+$%d" floating UI text!
+90: enemy_cy kill
+95: sell_pp sell
+
+# S3B: By frame 108 enemy_gt has been crushed by 1.0s delayed SovietHarpoonCrushWeapon, and apoc_veh keeps WEAPONSTATE_ONE!
+108: expect enemy_gt dead
+108: measure apoc_veh report
+110: expect apoc_veh condition WEAPONSTATE_ONE
+
+# S3A: apoc_str pulled itself forward toward enemy_pp and ground down enemy_pp's health (25 dmg / 0.25s)!
+108: measure apoc_str report
+108: expect apoc_str displacement > 30
+108: expect enemy_pp health < 860
+108: expect enemy_pp alive
+
+# S1: By frame 120 tb_veh landed smoothly and loaded sickle_cargo (passengers = 1, sickle_cargo still drawn!);
+#     ordering sickle_extra to enter must NOT exceed 1 slung vehicle!
+120: expect tb_veh passengers = 1
+120: expect sickle_cargo drawn
+121: sickle_extra enter tb_veh
+135: expect tb_veh passengers = 1
+136: measure tb_veh
+137: tb_veh move near tb_veh 0 280
+
+# S14: Repair drone attached to irrad_tank -> UNDERGOING_REPAIR detached IrradiatedTargetSpawnedParasite via EXTRA_2
+#      WITHOUT firing Weapon_IrradiatedTargetDieOneShot (5000 radiation dmg, radius 80) on bystander_inf at dist 18!
+135: expect irrad_tank nostatus IRRADIATED
+135: expect bystander_inf alive
+135: expect bystander_inf nostatus IRRADIATED
+135: expect bystander_inf health = 100
+
+# S17: magsat_vic has been lifted and stored in PlayerTechStore; cast Orbital Refuse to consume stored vehicle & replace debris draw!
+135: expect spellbook canuse RA3_SpecialPowerOrbitalRefuse_Rank1
+136: spellbook ability RA3_SpecialPowerOrbitalRefuse_Rank1 near start 900 700
+
+# S6: Hammer Tank fired interleaved Main Cannon + 5-round MG bursts at mcv_tgt (5000 HP -> < 4850 HP, shots >= 15)!
+185: measure hammer report
+185: expect hammer shots >= 15
+185: expect mcv_tgt health < 4850
+
+# S1: Twinblade carrying slung vehicle took off and flew north!
+195: measure tb_veh report
+195: expect tb_veh airborne
+195: expect tb_veh displacement > 120
+195: expect tb_veh passengers = 1
+
+395: quit

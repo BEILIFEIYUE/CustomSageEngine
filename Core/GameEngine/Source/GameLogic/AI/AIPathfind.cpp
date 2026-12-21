@@ -2502,10 +2502,15 @@ static Real ra3PickHeight( const Object *obj, const Coord3D &pt )
 {
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	const Locomotor *cur = ai != nullptr ? ai->getCurLocomotor() : nullptr;
-	Bool water = cur != nullptr && cur->getLocomotorTemplate() != nullptr && (cur->getLocomotorTemplate()->getRA3Surfaces() & 0x82u) != 0
-		&& cur->getPreferredHeight() > -19.0f;
+	const Bool onWaterSurf = cur != nullptr && cur->getLocomotorTemplate() != nullptr && (cur->getLocomotorTemplate()->getRA3Surfaces() & 0x82u) != 0;
+	Bool water = onWaterSurf && cur->getPreferredHeight() > -19.0f;
 	static const Int submerged = RA3WeaponStatuses::statusIndex( "SUBMERGED" );
+	static const Int surfaced = RA3WeaponStatuses::statusIndex( "SURFACED" );
 	if (!water && obj != nullptr && submerged >= 0 && RA3WeaponStatuses::isOn( obj, submerged ))
+		water = TRUE;
+	const Bool subMoveOld = (GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD")[0] == '1') ||
+		(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1');
+	if (!water && !subMoveOld && onWaterSurf && obj != nullptr && surfaced >= 0 && RA3WeaponStatuses::isOn( obj, surfaced ))
 		water = TRUE;
 	if (!water)
 		return pt.z;
@@ -11648,6 +11653,16 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 		Object *u = TheGameLogic->findObjectByID( ids[k] );
 		if (u == nullptr || u->isEffectivelyDead())
 			continue;
+		// 0x0069BBF0: (((mt->KindOf+212 >> 17) ^ (ut->KindOf+212 >> 17)) & 1) != 0 (KindOf 177 SUBMARINE) & submerged underwater pass-through
+		if (ra3Rules4Game() &&
+			!(GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD")[0] == '1') &&
+			!(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1'))
+		{
+			const Bool mySub = RA3WeaponStatuses::isOn( obj, "SUBMERGED" ) && !RA3WeaponStatuses::isOn( obj, "SURFACED" );
+			const Bool hisSub = RA3WeaponStatuses::isOn( u, "SUBMERGED" ) && !RA3WeaponStatuses::isOn( u, "SURFACED" );
+			if (mySub != hisSub)
+				continue;
+		}
 		if (obj->getRelationship( u ) != ALLIES)
 		{
 			if (mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&

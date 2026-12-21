@@ -481,7 +481,12 @@ class MouseDummy : public Mouse
 	virtual void update() override {}
 	virtual void initCursorResources() override {}
 	virtual void createStreamMessages() override {}
-	virtual void setCursor(MouseCursor cursor) override {}
+	virtual void setCursor(MouseCursor cursor) override
+	{
+		if (m_cursorOverride != INVALID_MOUSE_CURSOR && cursor != NONE)
+			cursor = m_cursorOverride;
+		m_currentCursor = cursor;
+	}
 	virtual void capture() override {}
 	virtual void releaseCapture() override {}
 	virtual UnsignedByte getMouseEvent(MouseIO *result, Bool flush) override { return MOUSE_NONE; }

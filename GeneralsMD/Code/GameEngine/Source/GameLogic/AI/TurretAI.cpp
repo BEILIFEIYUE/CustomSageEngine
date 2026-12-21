@@ -804,11 +804,12 @@ StateReturnType TurretAI::ra3SlotAimUpdate()
 	}
 	if (tt == TARGET_OBJECT)
 	{
+		const Bool forcedObj = isForceAttacking() || (enemy != nullptr && WeaponSet::ra3IsTargetForceAttacked(obj, enemy));
 		Bool able = enemy != nullptr && obj->isAbleToAttack();
 		if (able)
 		{
-			const CanAttackResult r = obj->getAbleToAttackSpecificObject(isForceAttacking() ? ATTACK_CONTINUED_TARGET_FORCED : ATTACK_CONTINUED_TARGET,
-				enemy, ai->getLastCommandSource());
+			const CanAttackResult r = obj->getAbleToAttackSpecificObject(forcedObj ? ATTACK_CONTINUED_TARGET_FORCED : ATTACK_CONTINUED_TARGET,
+				enemy, forcedObj ? CMD_FROM_PLAYER : ai->getLastCommandSource());
 			able = r == ATTACKRESULT_POSSIBLE || r == ATTACKRESULT_POSSIBLE_AFTER_MOVING;
 		}
 		if (!able || enemy->getTeam() != m_victimInitialTeam || !ra3TakesTarget())
@@ -847,8 +848,9 @@ StateReturnType TurretAI::ra3SlotAimUpdate()
 		m_ra3SlotAimTarget = enemy->getID();
 	}
 	else if (turned && pitched && tt == TARGET_POSITION &&
-	         !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-	         !(GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD")[0] == '1'))
+	         (TurretAI::ra3SlotTurretsOn() ||
+	          (!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+	           !(GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD")[0] == '1'))))
 	{
 		m_ra3SlotAimFrame = TheGameLogic->getFrame();
 		m_ra3SlotAimTarget = INVALID_ID;
@@ -926,7 +928,18 @@ Bool TurretAI::ra3AssignedInReach(const Object *victim) const
 			}
 		}
 	}
-	const Real reach = owner->getVisionRange() * mult + owner->getGeometryInfo().getBoundingCircleRadius()
+	Real baseReach = owner->getVisionRange() * mult;
+	const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
+	if (!(multiPosOld != nullptr && multiPosOld[0] == '1') &&
+	    (m_ra3AssignedForce || WeaponSet::ra3IsTargetForceAttacked(owner, victim)))
+	{
+		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+			if (ra3OwnsSlot((WeaponSlotType)i))
+				if (const Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)i))
+					if (w->getAttackRange(owner) > baseReach)
+						baseReach = w->getAttackRange(owner);
+	}
+	const Real reach = baseReach + owner->getGeometryInfo().getBoundingCircleRadius()
 		+ victim->getGeometryInfo().getBoundingCircleRadius();
 	const Real dx = victim->getPosition()->x - owner->getPosition()->x, dy = victim->getPosition()->y - owner->getPosition()->y;
 	if (dx * dx + dy * dy > reach * reach)
@@ -936,8 +949,19 @@ Bool TurretAI::ra3AssignedInReach(const Object *victim) const
 
 Bool TurretAI::ra3HoldsTarget() const
 {
-	const Object *goal = m_target == TARGET_OBJECT ? m_turretStateMachine->getGoalObject() : nullptr;
-	return goal != nullptr && !goal->isEffectivelyDead();
+	if (m_target == TARGET_OBJECT)
+	{
+		const Object *goal = m_turretStateMachine->getGoalObject();
+		return goal != nullptr && !goal->isEffectivelyDead();
+	}
+	const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
+	if (m_target == TARGET_POSITION && !(multiPosOld != nullptr && multiPosOld[0] == '1') && m_owner != nullptr)
+	{
+		const Coord3D *gp = m_turretStateMachine ? m_turretStateMachine->getGoalPosition() : nullptr;
+		if (gp != nullptr)
+			return isRA3InArc(ThePartitionManager->getRelativeAngle2D(m_owner, gp));
+	}
+	return FALSE;
 }
 
 Object *TurretAI::ra3OwnTarget() const
@@ -1050,7 +1074,7 @@ UnsignedInt TurretAI::ra3TargetStep(UnsignedInt now)
 	const Bool abilityActiveNew = ra3AbilityActiveOn();
 	const Bool carrierMainIndependent = !isRA3SlotTurret() && abilityActiveNew && m_data->m_ra3ActiveInAbility &&
 		ownerAi != nullptr && !ownerAi->ra3HullCanPickDynamicTargets();
-	const Bool rauMainIndependent = !isRA3SlotTurret() && ownerAi != nullptr && !ownerAi->ra3HullCanPickDynamicTargets() &&
+	const Bool rauMainIndependent = !isRA3SlotTurret() && ownerAi != nullptr &&
 		AIUpdateInterface::rauMultiTurretOn( owner );
 	if ((isRA3SlotTurret() || rauMainIndependent || carrierMainIndependent) ? ( goal != nullptr && !own ) : !m_ra3Dropped)
 		return wake;
@@ -1344,6 +1368,8 @@ Bool TurretAI::isWeaponSlotOnTurret(WeaponSlotType wslot) const
 	// With it =1 no slot turret is made: as before
 	if (isRA3SlotTurret())
 		return FALSE;
+	if (AIUpdateInterface::rauMultiTurretOn(m_owner) && ra3SlotTurretAims(m_owner, wslot))
+		return FALSE;
 	if ((m_data->m_turretWeaponSlots & (1 << wslot)) == 0 && ra3SlotTurretAims(m_owner, wslot))
 		return FALSE;
 	// OpenCNC (rules 4, E245 12-13, TURRET_LATER_WEAPONS: ra3TurretLaterWeaponsOn) a slot not controlled that holds one of RA3TurretWeapons
@@ -1615,9 +1641,18 @@ void TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )
 //----------------------------------------------------------------------------------------------------------
 void TurretAI::setTurretTargetPosition( const Coord3D* pos )
 {
+	const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+	if (!m_ra3OwnSet && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(multi2Old != nullptr && multi2Old[0] == '1'))
+	{
+		m_ra3Assigned = INVALID_ID;
+		m_ra3Dropped = FALSE;
+		m_ra3OwnHeld = FALSE;
+	}
 	const Bool rauSlotPos = isRA3SlotTurret() &&
-		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-		!(GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD")[0] == '1');
+		(TurretAI::ra3SlotTurretsOn() ||
+		 (!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+		  !(GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD")[0] == '1')));
 	if (!pos || !(rauSlotPos ? ra3TakesTarget() : isOwnersCurWeaponOnTurret()))
 	{
 		if( !getOwner()->getAI()->areTurretsLinked() )
@@ -2268,6 +2303,24 @@ StateReturnType TurretAIAimTurretState::update()
 
 	// For now, we require that we're within range before we can successfully exit the AIM state,
 	// and move into the FIRE state.
+	const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+	if (!m_ra3Busy && AIUpdateInterface::rauMultiTurretOn(obj) && !(multi2Old != nullptr && multi2Old[0] == '1'))
+	{
+		if (turnAlignedToNemesis && pitchAlignedToNemesis && targetType == TARGET_OBJECT && enemyForDistanceCheckOnly != nullptr)
+		{
+			turret->m_ra3SlotAimFrame = TheGameLogic->getFrame();
+			turret->m_ra3SlotAimTarget = enemyForDistanceCheckOnly->getID();
+		}
+		else if (turnAlignedToNemesis && pitchAlignedToNemesis && targetType == TARGET_POSITION)
+		{
+			turret->m_ra3SlotAimFrame = TheGameLogic->getFrame();
+			turret->m_ra3SlotAimTarget = INVALID_ID;
+		}
+		else
+		{
+			turret->m_ra3SlotAimTarget = INVALID_ID;
+		}
+	}
 	if (turnAlignedToNemesis && pitchAlignedToNemesis &&
 		((enemyForDistanceCheckOnly && curWeapon->isWithinAttackRange(obj, enemyForDistanceCheckOnly)) ||
 		 (!enemyForDistanceCheckOnly && curWeapon->isWithinAttackRange(obj, &enemyPosition))))

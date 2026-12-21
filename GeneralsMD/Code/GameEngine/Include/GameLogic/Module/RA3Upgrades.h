@@ -242,8 +242,11 @@ public:
 	Bool m_rectangular;
 	std::vector<AsciiString> m_sources;
 	AsciiString m_fxLineBoneName;
+	AsciiString m_radarDrawModule;
+	Real m_radarRotateSpeed;
+	Real m_radarRotateOffset;
 
-	RA3TechUpgradeReceiverModuleData() : m_radius(0), m_rectangular(FALSE) {}
+	RA3TechUpgradeReceiverModuleData() : m_radius(0), m_rectangular(FALSE), m_radarRotateSpeed(0.1f), m_radarRotateOffset(0.0f) {}
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
@@ -290,7 +293,12 @@ public:
 		AsciiString receiverBone;
 	};
 	static void collectActiveConnectionLines( std::vector<TechConnectionLine> &out );
+	static Bool stepRadarForDrawModule( const Object *obj, const char *drawModuleTag, AsciiString &outBone, Real &outAngle );
 
 private:
 	ObjectID m_ra3SourceID;	///< (GD-5; the module's +0x34) where it took its upgrade from; INVALID_ID: none
+	mutable Real m_radarAngle = 0.0f;
+	mutable Real m_radarPrevSign = 0.0f;
+	mutable ObjectID m_radarTrackID = INVALID_ID;
+	mutable UnsignedInt m_radarStepFrame = 0;
 };

@@ -2028,7 +2028,10 @@ bool GameLogic::onDoForceAttackGround(MAYBE_UNUSED GameMessage *msg, AIGroupPtr 
 		//      the new lock. In this case, the temp lock attempt will fail whenever
 		//      a permanent lock is in effect, thus fixing the ranger and scud and
 		//      allowing the tox tractor to work as well.
-		Bool forceAttackRequiresPrimaryWeapon = !currentlySelectedGroup->isIdle();
+		const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
+		const Bool ra3NoPrimaryGroundLock = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1');
+		Bool forceAttackRequiresPrimaryWeapon = !ra3NoPrimaryGroundLock && !currentlySelectedGroup->isIdle();
 		if ( forceAttackRequiresPrimaryWeapon )
 		{
 			currentlySelectedGroup->setWeaponLockForGroup( PRIMARY_WEAPON, LOCKED_TEMPORARILY );

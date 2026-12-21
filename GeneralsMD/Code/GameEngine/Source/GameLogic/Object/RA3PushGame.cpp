@@ -232,7 +232,19 @@ Bool pointFree( const Object *obj, const Coord3D &p, Bool skipIgnored = FALSE )
 			const ObjectID u = cell->getPosUnit();
 			if (u != INVALID_ID && u != obj->getID() && !(skipIgnored && st.ignoring( (unsigned int)u, now )) &&
 				!(st.queryExcept != 0 && (unsigned int)u == st.queryExcept))
+			{
+				if (Pathfinder::ra3Rules4Game() &&
+					!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") ) &&
+					!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") ))
+					if (const Object *uo = TheGameLogic->findObjectByID( u ))
+					{
+						const Bool mySub = RA3WeaponStatuses::isOn( obj, "SUBMERGED" ) && !RA3WeaponStatuses::isOn( obj, "SURFACED" );
+						const Bool hisSub = RA3WeaponStatuses::isOn( uo, "SUBMERGED" ) && !RA3WeaponStatuses::isOn( uo, "SURFACED" );
+						if (mySub != hisSub)
+							continue;
+					}
 				return FALSE;
+			}
 		}
 	}
 	return TRUE;
@@ -1029,6 +1041,15 @@ Bool onCollide( Object *obj, Object *other )
 			(double)obj->getGeometryInfo().getMajorRadius(), (double)other->getGeometryInfo().getMajorRadius());
 	}
 	// 7B78D0
+	if (Pathfinder::ra3Rules4Game() &&
+		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") ) &&
+		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") ))
+	{
+		const Bool mySub = RA3WeaponStatuses::isOn( obj, "SUBMERGED" ) && !RA3WeaponStatuses::isOn( obj, "SURFACED" );
+		const Bool hisSub = RA3WeaponStatuses::isOn( other, "SUBMERGED" ) && !RA3WeaponStatuses::isOn( other, "SURFACED" );
+		if (mySub != hisSub)
+			return TRUE;
+	}
 	if (st.ignoring( (unsigned int)other->getID(), now ))
 		return TRUE;
 	if (obj->isKindOf( KINDOF_AIRCRAFT ) && other->isKindOf( KINDOF_AIRCRAFT ))
@@ -1227,6 +1248,15 @@ Bool contactBound( Object *a, Object *b )
 		return FALSE;
 	if (a->getLayer() != LAYER_GROUND || b->getLayer() != LAYER_GROUND || a->isKindOf( KINDOF_AIRCRAFT ) || b->isKindOf( KINDOF_AIRCRAFT ))
 		return FALSE;
+	if (Pathfinder::ra3Rules4Game() &&
+		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") ) &&
+		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") ))
+	{
+		const Bool aSub = RA3WeaponStatuses::isOn( a, "SUBMERGED" ) && !RA3WeaponStatuses::isOn( a, "SURFACED" );
+		const Bool bSub = RA3WeaponStatuses::isOn( b, "SUBMERGED" ) && !RA3WeaponStatuses::isOn( b, "SURFACED" );
+		if (aSub != bSub)
+			return FALSE;
+	}
 	const UnsignedInt now = TheGameLogic->getFrame();
 	struct Shape { Real cx, cy, vx, vy, fx, fy, hl, hw; Bool box; };
 	Shape s[2];

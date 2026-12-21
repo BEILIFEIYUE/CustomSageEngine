@@ -1406,6 +1406,21 @@ CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *w
 	if (builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_DISABLED) || builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNPOWERED))
 		return CANMAKE_FACTORY_IS_DISABLED;
 
+	// OpenCNC (GGC_RA3_UNPACK_PROD_GATE_OLD: 0x00ABB360 / 0x00B30CE0, E1 + E2) a factory or refinery cannot queue units while
+	// still under construction, unpacking, or being sold.
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const char *gateOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_PROD_GATE_OLD");
+		if (!(gateOld && gateOld[0] == '1'))
+		{
+			const RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(builder);
+			const RA3StructureSellUpdate *sell = RA3StructureSellUpdate::of(builder);
+			if (builder->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || builder->testStatus(OBJECT_STATUS_SOLD) ||
+			    (unpack && unpack->isActive()) || (sell && sell->isSelling()))
+				return CANMAKE_FACTORY_IS_DISABLED;
+		}
+	}
+
 	ProductionUpdateInterface* pu = builder->getProductionUpdateInterface();
 
 	//If our builder is actually constructing an object via a special power, then allow it if the templates match.

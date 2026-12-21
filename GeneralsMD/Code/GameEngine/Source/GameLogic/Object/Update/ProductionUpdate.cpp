@@ -441,7 +441,8 @@ Bool ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
 	// add this upgrade as in progress in the player
 	player->addUpgrade( upgrade, UPGRADE_STATUS_IN_PRODUCTION );
 
-
+	if( TheGlobalData && TheGlobalData->m_ra3Only && TheEva )
+		TheEva->playRA3Upgrade( upgrade, "productionStarted", player );
 
 	return TRUE;  // queued
 
@@ -1600,6 +1601,9 @@ Bool ProductionUpdate::cancelUpgrade( ProductionEntry *production )
 	else
 		money->deposit( production->m_upgradeToResearch->calcCostToBuild( player ), TRUE, FALSE );
 
+	if( TheGlobalData && TheGlobalData->m_ra3Only && TheEva && !getObject()->testStatus( OBJECT_STATUS_SOLD ) )
+		TheEva->playRA3Upgrade( upgrade, "buildCancelled", player );
+
 	// remove this production from the queue
 	removeFromProductionQueue( production );
 
@@ -1791,9 +1795,11 @@ const char *ProductionUpdate::ra3Hold( const ThingTemplate *unitType, const Upgr
 		if( production->m_ra3OnHold == onHold )
 			return onHold ? "on hold already" : "not on hold";
 		production->m_ra3OnHold = onHold;
-		// the announcer: on hold (the unit's EvaEventArray)
+		// the announcer: on hold (the unit's EvaEventArray, or the upgrade's LocalPlayerBuildOnHoldEvaEvent: 0x006F49F0)
 		if( onHold && TheEva && production->m_type == PRODUCTION_UNIT )
 			TheEva->playRA3Of( production->m_objectToProduce, "buildOnHold", getObject()->getControllingPlayer() );
+		else if( onHold && TheEva && production->m_type == PRODUCTION_UPGRADE )
+			TheEva->playRA3Upgrade( production->m_upgradeToResearch, "buildOnHold", getObject()->getControllingPlayer() );
 		return nullptr;
 	}
 	return "not making it";

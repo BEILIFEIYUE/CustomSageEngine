@@ -28,6 +28,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
+#include "GameClient/InGameUI.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -748,7 +749,12 @@ void RA3SlaughterContain::slaughter( Object *obj )
 			}
 			cash = (Int)ceilf(back);
 			if (cash > 0)
+			{
 				money->deposit((UnsignedInt)cash, TRUE, FALSE);
+				// OpenCNC (Soviet Playtest-20 S16: retail 0x007D37F0 -> 0x0086A630 "+$%d" floating callout over recycling Crane)
+				if (TheInGameUI)
+					TheInGameUI->addRA3CashFloatingText(us, cash, owner);
+			}
 		}
 		experience = (Int)ceilf(back);
 		ExperienceTracker *tracker = us->getExperienceTracker();

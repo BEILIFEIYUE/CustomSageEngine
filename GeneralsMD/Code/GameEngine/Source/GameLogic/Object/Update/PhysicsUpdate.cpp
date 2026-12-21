@@ -837,6 +837,15 @@ void PhysicsBehavior::ra3Finish(Bool keepMatrix)
 		f.releaseHeld = FALSE;
 		obj->clearDisabled(DISABLED_HELD);
 		RA3WeaponStatuses::set(obj, "LIFTED_INTO_AIR", FALSE);
+		// OpenCNC (Empire Playtest-2 E7, IDA 0x007D6100 / 0x007D6370 -> 0x00745A50): letGo() launches dropped units on a ballistic
+		// fall with STUNNED_FLAILING still active in mid-air; clear STUNNED_FLAILING and IMPENDING_DOOM once the fall finishes/aborts.
+		const char *flailClearOld = GGC_LOGIC_ENV("GGC_RA3_YURIKO_DROP_FLAIL_CLEAR_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(flailClearOld != nullptr && flailClearOld[0] == '1'))
+		{
+			obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+			obj->clearModelConditionState(MODELCONDITION_IMPENDING_DOOM);
+		}
 	}
 	if (keepMatrix)
 	{
@@ -1556,6 +1565,19 @@ UpdateSleepTime PhysicsBehavior::update()
 
 			mtx.Set_Z_Translation(groundZ);
 
+			if (d->m_killWhenRestingOnGround && Pathfinder::ra3Rules4Game() &&
+			    !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
+			{
+				Real seaZ = 0.0f;
+				if (TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && groundZ >= seaZ - 0.1f)
+				{
+					m_vel.x = 0.0f;
+					m_vel.y = 0.0f;
+					m_vel.z = 0.0f;
+					m_velMag = INVALID_VEL_MAG;
+				}
+			}
+
 			// this flag is ALWAYS cleared once we hit the ground.
 			setFlag(ALLOW_TO_FALL, false);
 
@@ -1583,6 +1605,19 @@ UpdateSleepTime PhysicsBehavior::update()
 			else if (getFlag(STICK_TO_GROUND) && !getFlag(ALLOW_TO_FALL))
 			{
 				mtx.Set_Z_Translation(groundZ);
+
+			if (d->m_killWhenRestingOnGround && Pathfinder::ra3Rules4Game() &&
+			    !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
+			{
+				Real seaZ = 0.0f;
+				if (TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && groundZ >= seaZ - 0.1f)
+				{
+					m_vel.x = 0.0f;
+					m_vel.y = 0.0f;
+					m_vel.z = 0.0f;
+					m_velMag = INVALID_VEL_MAG;
+				}
+			}
 			}
 		}
 
@@ -1603,6 +1638,14 @@ UpdateSleepTime PhysicsBehavior::update()
 		{
 			obj->setTransformMatrix(&mtx);
 		}
+	}
+	else if (Pathfinder::ra3Rules4Game() &&
+	         !(GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD") && GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD")[0] == '1') &&
+	         !RA3Mover::wingSpeedCarry(obj))
+	{
+		m_vel.x = 0.0f;
+		m_vel.y = 0.0f;
+		m_velMag = INVALID_VEL_MAG;
 	}
 
 	// reset the acceleration for accumulation next frame
@@ -2105,6 +2148,15 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 	if (immobile && LogicPhysics::immobileIsNotPushed(obj))
 		return;
 
+	if (!immobile && !otherImmobile && Pathfinder::ra3Rules4Game() &&
+	    !(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1'))
+	{
+		const Bool mySub = RA3WeaponStatuses::isOn(obj, "SUBMERGED") && !RA3WeaponStatuses::isOn(obj, "SURFACED");
+		const Bool hisSub = RA3WeaponStatuses::isOn(other, "SUBMERGED") && !RA3WeaponStatuses::isOn(other, "SURFACED");
+		if (mySub != hisSub)
+			return;
+	}
+
 	PhysicsBehavior* otherPhysics = other->getPhysics();
 	if (otherPhysics)
 	{
@@ -2385,6 +2437,17 @@ Bool PhysicsBehavior::checkForOverlapCollision(Object *other)
 	// crushed but by its exceptions, an UNMANNED victim (not crusher) the vehicles' exception; Generals' otherwise
 	Bool selfCrushingOther = LogicPhysics::ra3MayCrush( crusherMe, crusheeOther, crusherMe->canCrushOrSquish( crusheeOther, TEST_CRUSH_ONLY ) );
 	Bool selfBeingCrushed = LogicPhysics::ra3MayCrush( crusheeOther, crusherMe, crusheeOther->canCrushOrSquish( crusherMe, TEST_CRUSH_ONLY ) );
+	// OpenCNC (Soviet Playtest-20 S3: 0x007CD250 / 0x0079C1F0) Apocalypse GrapplingHookUpdate handles front-grinder crush via
+	// SovietHarpoonCrushWeapon (DelayTimeSeconds="1s") + SovietHarpoonGrindWeapon (25 dmg / 0.25s); suppress instant roadkill crush
+	// while either vehicle is active in a harpoon grapple so a decelerating Apocalypse does not insta-kill its hooked target at 0.0s.
+	const char *apocRewriteOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(apocRewriteOld != nullptr && apocRewriteOld[0] == '1'))
+	{
+		if (RA3WeaponStatuses::isOn(crusherMe, "GRAPPLE_UPDATE_ACTIVE") || RA3WeaponStatuses::isOn(crusheeOther, "IS_BEING_DRAGGED"))
+			selfCrushingOther = FALSE;
+		if (RA3WeaponStatuses::isOn(crusheeOther, "GRAPPLE_UPDATE_ACTIVE") || RA3WeaponStatuses::isOn(crusherMe, "IS_BEING_DRAGGED"))
+			selfBeingCrushed = FALSE;
+	}
 
 	if( selfCrushingOther && selfBeingCrushed )
 	{

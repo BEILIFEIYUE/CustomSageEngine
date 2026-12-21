@@ -1464,6 +1464,15 @@ void bindSpecialPowerBaseData(const Sage::BinarySpecialPowerBaseSpec &src, Speci
 	dst->m_ra3MaxAircraftToRecall = src.ra3MaxAircraftToRecall;
 	dst->m_ra3PlayReturnVoice = src.ra3PlayReturnVoice ? TRUE : FALSE;
 	dst->m_ra3ObjectFilterDistType = src.ra3ObjectFilterDistType;
+	if (!src.ra3CanAffectFilter.empty())
+	{
+		dst->m_ra3CanAffectFilter.parseString(src.ra3CanAffectFilter.c_str());
+		dst->m_ra3HasCanAffectFilter = TRUE;
+	}
+	if (!src.ra3SetModelCondition.empty())
+		dst->m_ra3SetModelCondition = src.ra3SetModelCondition.c_str();
+	if (src.ra3SetModelConditionTimeMs > 0)
+		dst->m_ra3SetModelConditionTime = SageBinaryBinder::msToFramesDuration(src.ra3SetModelConditionTimeMs);
 }
 
 UnsignedInt abilityMsToFrames(uint32_t ms)
@@ -1841,6 +1850,12 @@ void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, ModuleData 
 		rc->m_rectangular = src.rectangular ? TRUE : FALSE;
 		if (!src.fxLineBoneName.empty())
 			rc->m_fxLineBoneName = src.fxLineBoneName.c_str();
+		if (!src.radarDrawModule.empty())
+			rc->m_radarDrawModule = src.radarDrawModule.c_str();
+		if (src.hasRadarRotateSpeed)
+			rc->m_radarRotateSpeed = src.radarRotateSpeed;
+		if (src.hasRadarRotateOffset)
+			rc->m_radarRotateOffset = src.radarRotateOffset;
 		assignAsciiVec(src.objectsOrSources, rc->m_sources);
 		return;
 	}
@@ -2124,6 +2139,12 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, ModuleData 
 		bindBitFlagsTokens(src.ra3IgnoreDisabledBits, oc->m_ra3IgnoreDisabledForRiders);
 	if (src.hasRA3ShowPips)
 		oc->m_ra3ShowPips = src.ra3ShowPips ? TRUE : FALSE;
+	if (!src.ra3SlingBone.empty())
+		oc->m_ra3SlingBone.set(src.ra3SlingBone.c_str());
+	if (src.ra3SlingMax > 0)
+		oc->m_ra3SlingMax = src.ra3SlingMax;
+	if (!src.ra3SlingFilter.empty())
+		oc->m_ra3SlingFilter.parseString(src.ra3SlingFilter.c_str());
 	if (src.hasDieMux)
 		bindDieMuxData(src.dieMux, oc->m_dieMuxData);
 
@@ -3225,6 +3246,12 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		d->m_ra3BounceFrames = src.ra3BounceFrames;
 		d->m_ra3BounceAmount = SageBinaryBinder::iniQuantizeNum(src.ra3BounceAmount);
 		if (!src.ra3SourceId.empty()) d->m_ra3SourceId = src.ra3SourceId.c_str();
+		if (!src.ra3ParentOwnerAttachEva.empty()) d->m_ra3ParentOwnerAttachEva = src.ra3ParentOwnerAttachEva.c_str();
+		if (!src.ra3ParentAllyAttachEva.empty()) d->m_ra3ParentAllyAttachEva = src.ra3ParentAllyAttachEva.c_str();
+		if (!src.ra3ParentEnemyAttachEva.empty()) d->m_ra3ParentEnemyAttachEva = src.ra3ParentEnemyAttachEva.c_str();
+		if (!src.ra3ParentOwnerDiedEva.empty()) d->m_ra3ParentOwnerDiedEva = src.ra3ParentOwnerDiedEva.c_str();
+		if (!src.ra3ParentAllyDiedEva.empty()) d->m_ra3ParentAllyDiedEva = src.ra3ParentAllyDiedEva.c_str();
+		if (!src.ra3ParentEnemyDiedEva.empty()) d->m_ra3ParentEnemyDiedEva = src.ra3ParentEnemyDiedEva.c_str();
 		break;
 	}
 	case Sage::BinaryRA3CombatAbilitySpec::RCA_EJECT_PASSENGERS:
@@ -5129,6 +5156,12 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				cp->m_ra3RiftTeleport = src.ra3RiftTeleport ? TRUE : FALSE;
 				if (!src.ra3RiftShader.empty())
 					cp->m_ra3RiftShader = src.ra3RiftShader.c_str();
+				if (!src.ra3InitiateFX.empty() && TheFXListStore)
+					cp->m_ra3InitiateFX = TheFXListStore->findFXList(src.ra3InitiateFX.c_str());
+				if (!src.ra3TriggerFX.empty() && TheFXListStore)
+					cp->m_ra3TriggerFX = TheFXListStore->findFXList(src.ra3TriggerFX.c_str());
+				if (!src.ra3TargetFX.empty() && TheFXListStore)
+					cp->m_ra3TargetFX = TheFXListStore->findFXList(src.ra3TargetFX.c_str());
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_TOGGLE_ABILITY:

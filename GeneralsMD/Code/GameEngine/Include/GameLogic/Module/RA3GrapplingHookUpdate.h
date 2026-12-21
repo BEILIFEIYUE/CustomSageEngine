@@ -83,7 +83,7 @@ private:
 	void release(Object *victim);
 
 	ObjectID m_victim;
-	Bool m_arrived;             ///< pulled in: the crush fired
+	Bool m_arrived;             ///< pulled in: the crush fired / front-hull contact active
 	UnsignedInt m_nextGrind;
 	UnsignedInt m_nextVisualBounce = 0; ///< 0-CRC client visual bounce timer (not in crc/xfer)
 };

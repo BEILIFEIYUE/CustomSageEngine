@@ -429,7 +429,8 @@ struct BinaryWeaponEffectSpec
 		EFF_DAMAGECONTAINED,
 		EFF_LIFTOBJECT,
 		EFF_GRAPPLINGHOOK,
-		EFF_ACTIVATESWEEP
+		EFF_ACTIVATESWEEP,
+		EFF_TINTOBJECTS
 	};
 	Type type = EFF_DAMAGE;
 	std::vector<std::string> ra3ForbiddenUpgrades;
@@ -488,6 +489,14 @@ struct BinaryWeaponEffectSpec
 	bool circle = false;
 	float zMult = 1.0f;
 	bool skipStunned = false;
+	float preColorSec = 0.0f;
+	float postColorSec = 0.0f;
+	float sustainedColorSec = 0.0f;
+	float frequency = 0.0f;
+	float amplitude = 0.0f;
+	float tintR = 1.0f;
+	float tintG = 1.0f;
+	float tintB = 1.0f;
 	bool atTarget = false;
 	bool attackVictim = false;
 	bool returnToSource = false;
@@ -505,6 +514,7 @@ struct BinaryWeaponEffectSpec
 	bool ra3NuggetPower = false;
 	int beamId = 0;
 	bool onlyIfInactive = false;
+	std::string hitGroundFX;
 	bool hasFireOnVictimObject = false;
 	bool fireOnVictimObject = false;
 	std::string attachModuleId;
@@ -612,6 +622,12 @@ struct BinaryWeaponItem
 	bool ra3NuggetsGiven = false;
 	bool ra3RevealShroudOnFire = false;
 	int ra3VirtualDamage = 0;
+	uint32_t suspendFXDelayMs = 0;
+	bool ra3CheckStatusFlagsInRangeChecks = true;
+	bool ra3HasAimDirection = false;
+	float ra3AimDirectionX = 0.0f;
+	float ra3AimDirectionY = 0.0f;
+	float ra3AimDirectionZ = 0.0f;
 
 	std::vector<BinaryWeaponEffectSpec> effects;
 	std::vector<BinaryWeaponNuggetCheckSpec> nuggetChecks;
@@ -1354,6 +1370,11 @@ struct BinaryUpgradeModuleSpec
 	bool rectangular = false;
 	std::vector<std::string> objectsOrSources;
 	std::string fxLineBoneName;
+	std::string radarDrawModule;
+	bool hasRadarRotateSpeed = false;
+	float radarRotateSpeed = 0.1f;
+	bool hasRadarRotateOffset = false;
+	float radarRotateOffset = 0.0f;
 	// RA3AudioLoopUpgrade
 	std::string soundToPlay;
 	uint32_t killAfterMS = 0;
@@ -1445,6 +1466,7 @@ struct BinarySpecialPowerBaseSpec
 	int ra3MaxAircraftToRecall = 0;
 	bool ra3PlayReturnVoice = false;
 	int ra3ObjectFilterDistType = 0;
+	std::string ra3CanAffectFilter;
 	std::string ra3SetModelCondition;
 	uint32_t ra3SetModelConditionTimeMs = 0;
 };
@@ -1476,6 +1498,9 @@ struct BinaryChronoPowerSpec
 	std::string ra3TargetMarker;
 	bool ra3RiftTeleport = false;
 	std::string ra3RiftShader;
+	std::string ra3InitiateFX;
+	std::string ra3TriggerFX;
+	std::string ra3TargetFX;
 };
 
 struct BinaryToggleAbilitySpec
@@ -1644,6 +1669,9 @@ struct BinaryContainFamilySpec
 	std::vector<std::string> ra3IgnoreDisabledBits;
 	bool hasRA3ShowPips = false;
 	bool ra3ShowPips = true;
+	std::string ra3SlingBone;
+	int ra3SlingMax = 0;
+	std::string ra3SlingFilter;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
 
@@ -2432,6 +2460,12 @@ struct BinaryRA3CombatAbilitySpec
 	uint32_t ra3BounceFrames = 0;
 	float ra3BounceAmount = 0.0f;
 	std::string ra3SourceId;
+	std::string ra3ParentOwnerAttachEva;
+	std::string ra3ParentAllyAttachEva;
+	std::string ra3ParentEnemyAttachEva;
+	std::string ra3ParentOwnerDiedEva;
+	std::string ra3ParentAllyDiedEva;
+	std::string ra3ParentEnemyDiedEva;
 
 	// EjectPassengers / TimeBelt / LiftObject
 	bool hasStartAbilityRange = false;

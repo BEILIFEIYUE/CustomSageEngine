@@ -110,6 +110,9 @@ public:
 	// TeleportStoredObjectsUpdate's Shader (a ShaderOverride, by name; the Chronal Rift's ShaderOverride_ObjectsChronoRift), on the module
 	// that carries the teleport out; empty: none (the swap's, the Chronosphere's). Read only under rules 4 (GGC_RA3_RIFT_SHADER_OLD)
 	AsciiString m_ra3RiftShader;
+	const FXList *m_ra3InitiateFX = nullptr;
+	const FXList *m_ra3TriggerFX = nullptr;
+	const FXList *m_ra3TargetFX = nullptr;
 
 	RA3ChronoSpecialPowerModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
