@@ -63,10 +63,60 @@ bool liftOld()
 	return old;
 }
 
+bool liftAaFlailOld()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_LIFT_AA_FLAIL_OLD");
+	return liftOld() || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
+}
+
+void crashLiftedAircraft(Object *lifter, Object *victim, const WeaponTemplate *crashWeapon)
+{
+	if (!victim)
+		return;
+	const Coord3D crashPos = *victim->getPosition();
+	if (!victim->isEffectivelyDead())
+	{
+		DamageInfo di;
+		di.in.m_damageType = DAMAGE_UNRESISTABLE;
+		di.in.m_deathType = DEATH_EXPLODED;
+		di.in.m_sourceID = lifter ? lifter->getID() : INVALID_ID;
+		di.in.m_amount = HUGE_DAMAGE_AMOUNT;
+		victim->attemptDamage(&di);
+	}
+	if (crashWeapon)
+		TheWeaponStore->createAndFireTempWeapon(crashWeapon, victim, &crashPos);
+}
+
+void updateImpendingDoom(Object *o)
+{
+	if (!o || liftAaFlailOld() || !o->isKindOf(KINDOF_INFANTRY))
+		return;
+	const BodyModuleInterface *body = o->getBodyModule();
+	if (body && body->getMaxHealth() > 0.0f && body->getHealth() <= 0.1f * body->getMaxHealth())
+		o->setModelConditionState(MODELCONDITION_IMPENDING_DOOM);
+}
+
 void setLifted(Object *o, Bool on)
 {
-	if (o && !liftOld())
+	if (!o || liftOld())
+		return;
+	const bool aaFlail = !liftAaFlailOld();
+	const Bool isAir = o->isKindOf(KINDOF_AIRCRAFT);
+	if (!aaFlail || !isAir)
 		RA3WeaponStatuses::set(o, "LIFTED_INTO_AIR", on);
+	if (aaFlail && !isAir)
+	{
+		if (on)
+		{
+			o->setModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+			updateImpendingDoom(o);
+		}
+		else
+		{
+			o->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
+			o->clearModelConditionState(MODELCONDITION_IMPENDING_DOOM);
+		}
+	}
 }
 
 /// (P2) the ballistic flight's way (claude/P2弹道运动规格.md §2): what it holds rises LiftVelocity a frame, held while its
@@ -188,7 +238,10 @@ void RA3LiftObjectUpdate::addAreaLifted(Object *victim)
 	const RA3LiftObjectUpdateModuleData *d = getRA3LiftObjectUpdateModuleData();
 	if (victim->isKindOf(KINDOF_AIRCRAFT) && victim->isAirborneTarget() && d->m_airplaneCrashWeapon)
 	{
-		TheWeaponStore->createAndFireTempWeapon(d->m_airplaneCrashWeapon, getObject(), victim);
+		if (liftAaFlailOld())
+			TheWeaponStore->createAndFireTempWeapon(d->m_airplaneCrashWeapon, getObject(), victim);
+		else
+			crashLiftedAircraft(getObject(), victim, d->m_airplaneCrashWeapon);
 		return;
 	}
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -247,7 +300,10 @@ void RA3LiftObjectUpdate::takeAllLifted(std::vector<ObjectID> &out)
 //-------------------------------------------------------------------------------------------------
 void RA3LiftObjectUpdate::lift( Object *victim, UnsignedInt lifetime )
 {
-	if (!victim || victim->isEffectivelyDead() || victim->isKindOf(KINDOF_STRUCTURE) || victim->isAirborneTarget())
+	const Bool allowAirborne = !liftAaFlailOld() &&
+		victim != nullptr && (victim->isKindOf(KINDOF_AIRCRAFT) || RA3WeaponStatuses::isOn(victim, "LIFTED_INTO_AIR"));
+	if (!victim || victim->isEffectivelyDead() || victim->isKindOf(KINDOF_STRUCTURE) ||
+	    (!allowAirborne && victim->isAirborneTarget()))
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_victim != victim->getID())
@@ -355,12 +411,14 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 	else
 		m_lowering = INVALID_ID;
 	Object *victim = TheGameLogic->findObjectByID(m_victim);
+	const Bool isAircraftCrash = victim != nullptr && !liftAaFlailOld() && victim->isKindOf(KINDOF_AIRCRAFT);
 	// (P2) held while its holds last (the original's counter), not while she shoots
-	const Bool over = ballistic ? m_holdLeft <= 0.0f : (now > m_until || now > m_started + d->m_maxTimeLifted);
+	const Bool over = isAircraftCrash ? FALSE : (ballistic ? m_holdLeft <= 0.0f : (now > m_until || now > m_started + d->m_maxTimeLifted));
 	if (victim && (victim->isEffectivelyDead() || obj->isEffectivelyDead() || over))
 	{
 		if (victim->isEffectivelyDead())
 		{
+			applyModelStateForVictim(victim, FALSE);
 			victim->clearDisabled(DISABLED_HELD);
 			setLifted(victim, FALSE);
 			m_victim = INVALID_ID;
@@ -371,9 +429,24 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 	}
 	if (victim)
 	{
+		updateImpendingDoom(victim);
 		Coord3D pos = *victim->getPosition();
 		const Real ground = groundUnder(victim);
-		if (ballistic)
+		if (isAircraftCrash)
+		{
+			const Real crashStep = 15.0f > step ? 15.0f : step;
+			pos.z = pos.z - crashStep > ground ? pos.z - crashStep : ground;
+			victim->setPosition(&pos);
+			if (pos.z <= ground + 0.5f)
+			{
+				applyModelStateForVictim(victim, FALSE);
+				victim->clearDisabled(DISABLED_HELD);
+				setLifted(victim, FALSE);
+				m_victim = INVALID_ID;
+				crashLiftedAircraft(obj, victim, d->m_airplaneCrashWeapon);
+			}
+		}
+		else if (ballistic)
 		{
 			// (7D6100: below the top, up LiftVelocity; one hold frame less)
 			if (top > pos.z - ground)

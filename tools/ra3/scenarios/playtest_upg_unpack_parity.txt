@@ -1,0 +1,69 @@
+# playtest_upg_unpack_parity: Positive & negative parity test for RA3 1.12 upgrade HelpPrerequisites/EVA/overhead bar,
+# StructureUnpackUpdate overhead progress bar, and production gating while unpacking (rules 4, map_mp_2_feasel1).
+# Verifies both retail (d / ini) and rollback (*_OLD=1, o) behavior:
+# - GGC_RA3_UPGRADE_UI_EVA_BAR_OLD (1a: upgrade HelpPrerequisites panel, 1b: Upgrading / BuildOnHold / BuildCancelled EVA,
+#   1c: Construction Yard MAIN_STRUCTURE blue progress bar during upgrade research & hold)
+# - GGC_RA3_UNPACK_PROGRESS_BAR_OLD (2: blue StructureUnpackUpdate progress bar under health bar while unpacking)
+# - GGC_RA3_UNPACK_PROD_GATE_OLD (3: block factory/refinery unit production & SelectionDetails / CommandBar buttons until unpack completes)
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 50000
+0: lua tests.game.playtest_upg_unpack_parity
+
+0: spawn sy me SovietConstructionYard near start 0 300 facing 270
+0: spawn sy2 me SovietConstructionYard near start 260 300 facing 270
+0: spawn sp me SovietPowerPlant near start 300 650 facing 270
+0: spawn ay me AlliedConstructionYard near start 700 300 facing 270
+0: spawn ap me AlliedPowerPlant near start 700 50 facing 270
+0: spawn jwf me JapanWarFactory near start 980 50 facing 270
+1: jwf upgrade RA3_Upgrade_JapanWarFactoryTech2
+
+# Place unpacking SovietBarracks (10s = 150 frames) and SovietRefinery (20s = 300 frames)
+2: sy build SovietBarracks
+3: expect sy construct SovietBarracks ready
+4: sy place sbar SovietBarracks near start -250 300 facing 270
+5: expect sbar status UNDER_CONSTRUCTION
+
+6: sy2 build SovietRefinery
+7: expect sy2 construct SovietRefinery ready
+8: sy2 place sref SovietRefinery near start 0 10 facing 270
+9: expect sref status UNDER_CONSTRUCTION
+
+# Item 3 logic gate check while sbar is unpacking: blocked in d/ini, allowed under GGC_RA3_UNPACK_PROD_GATE_OLD=1
+10: sbar produce SovietAntiInfantryInfantry
+
+# At frame 45, spawn completed AlliedRefinery to unlock Upgrade_AlliedTech2 prerequisite
+45: spawn aref me AlliedRefinery near start 980 300 facing 270
+
+# At frame 65, start Upgrade_AlliedTech2 (30s = 450 frames): plays EVA "Upgrading" in d/ini
+65: ay research RA3_Upgrade_AlliedTech2
+90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked Upgrading = 1
+90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect eva Upgrading = 1
+90: ifr4old GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked Upgrading = 0
+
+# At frame 100, pause (put on hold) Upgrade_AlliedTech2: plays EVA "BuildOnHold" in d/ini
+100: ay hold RA3_Upgrade_AlliedTech2
+120: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildOnHold = 1
+120: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect eva BuildOnHold = 1
+120: ifr4old GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildOnHold = 0
+
+# At frame 125, resume Upgrade_AlliedTech2 (held for 25 frames -> completes around frame 65 + 450 + 25 = 540)
+125: ay resume RA3_Upgrade_AlliedTech2
+
+# SovietBarracks finishes unpacking after 150 frames (frame 154)
+165: expect sbar nostatus UNDER_CONSTRUCTION
+
+# SovietRefinery finishes unpacking after 300 frames (frame 308); Tech2 (15s = 225 frames + 25 held) completes around frame 315
+320: expect sref nostatus UNDER_CONSTRUCTION
+
+# After Tech2 completes (~315), queue & cancel Tech3 to verify BuildCancelled EVA
+355: ay research RA3_Upgrade_AlliedTech3
+360: ay cancelresearch RA3_Upgrade_AlliedTech3
+385: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildCancelled = 1
+385: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect eva BuildCancelled = 1
+385: ifr4old GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildCancelled = 0
+
+390: quit

@@ -175,6 +175,7 @@ bool objectHelp(const char *gameObject, ObjectHelp &out);
 struct UpgradeHelp
 {
 	std::string displayName, description, typeDescription, acquireHint;
+	std::string evaStarted, evaOnHold, evaCancelled;
 };
 bool upgradeHelp(const char *upgrade, UpgradeHelp &out);
 
@@ -224,7 +225,7 @@ extern OverlayDrawer overlayDrawer;
 /// than AmmoPipRange, else pips)
 struct BarRow
 {
-	enum Kind { PRODUCTION, CARGO, AMMO_BAR, AMMO_PIPS };
+	enum Kind { PRODUCTION, CARGO, AMMO_BAR, AMMO_PIPS, UNPACK };
 	Kind kind = PRODUCTION;
 	int queue = -1;				///< PRODUCTION: its queue type (0 MAIN_STRUCTURE .. 6 WATERCRAFT)
 	float ratio = 0;			///< how full (0..1)

@@ -75,6 +75,12 @@ Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
 		else if (!loco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
 		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
 			groundZ = seaZ;
+		// Falling aircraft wrecks (KillWhenRestingOnGround, e.g. SovietAntiGroundAircraft_Dying) impact at the water surface
+		else if (!loco && Pathfinder::ra3Rules4Game() &&
+		         !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1') &&
+		         obj->getPhysics() != nullptr && obj->getPhysics()->getKillWhenRestingOnGround() &&
+		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
+			groundZ = seaZ;
 		// (V3 of the comparison with the original) an aircraft down at its airfield stands on its pad: the pad's bone
 		// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
 		// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one

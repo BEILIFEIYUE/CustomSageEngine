@@ -1751,8 +1751,9 @@ static void ra3AirborneTargetStep(Object *obj, Locomotor *loco)
 	if ( ra3WasAirborneTarget != obj->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) )
 	{
 		// (merge 12-14) the weapon status only without a game info (the tutorials, the scripted single player maps): in a skirmish, a
-		// network game or their replays as before (the frozen rules 3); for rules 4's skirmishes it needs a switch of its own
-		if ( TheGameInfo == nullptr )
+		// network game or their replays as before (the frozen rules 3); in rules 4 skirmishes enabled unless GGC_RA3_SEAWING_WEAPON_STATUS_OLD=1
+		const Bool seawingStatusOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD")[0] == '1';
+		if ( TheGameInfo == nullptr || (Pathfinder::ra3Rules4Game() && !seawingStatusOld) )
 			RA3WeaponStatuses::setByEngine( obj, "AIRBORNE_TARGET", !ra3WasAirborneTarget );
 		if ( Pathfinder::ra3Rules4Game() &&
 		     !( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_ARMOR_OLD")[0] == '1' ) )
@@ -1964,7 +1965,11 @@ void AIUpdateInterface::applyRA3LocomotorState()
 		return;
 	const LocomotorTemplate *was = m_ra3LocomotorApplied;
 	const Bool OLD = (GGC_LOGIC_ENV("GGC_RA3_LOCOSTATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCOSTATUS_OLD")[0] == '1');	// (as before R11.1: none of it; to compare)
-	if (OLD || (!now->hasRA3ActiveState() && !(was && was->hasRA3ActiveState())))
+	const Bool seawingStatusNew = Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RA3_SKYWING_AIR_WEAPON_OLD") && GGC_LOGIC_ENV("GGC_RA3_SKYWING_AIR_WEAPON_OLD")[0] == '1') &&
+		!(GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD")[0] == '1');
+	const Bool smoothZChanged = seawingStatusNew && ((was && was->getRA3SmoothZ()) || now->getRA3SmoothZ());
+	if (OLD || (!smoothZChanged && !now->hasRA3ActiveState() && !(was && was->hasRA3ActiveState())))
 	{
 		m_ra3LocomotorApplied = now;
 		return;
@@ -1981,11 +1986,27 @@ void AIUpdateInterface::applyRA3LocomotorState()
 			RA3WeaponStatuses::set(obj, s.str(), FALSE);
 		if (was->getRA3ActiveModelConditions().any())
 			obj->clearModelConditionFlags(was->getRA3ActiveModelConditions());
+		if (seawingStatusNew && was->getRA3SmoothZ() && !now->getRA3SmoothZ())
+		{
+			RA3WeaponStatuses::set(obj, "SUBMERGED", FALSE);
+			RA3WeaponStatuses::set(obj, "SURFACED", FALSE);
+		}
 	}
 	for (const AsciiString &s : now->getRA3ActiveStatus())
 		RA3WeaponStatuses::set(obj, s.str(), TRUE);
 	if (now->getRA3ActiveModelConditions().any())
 		obj->setModelConditionFlags(now->getRA3ActiveModelConditions());
+	if (seawingStatusNew && now->getRA3SmoothZ())
+	{
+		Real seaZ = 0.0f;
+		const Coord3D *pos = obj->getPosition();
+		if (TheTerrainLogic && pos && TheTerrainLogic->isUnderwater(pos->x, pos->y, &seaZ))
+		{
+			const Bool under = fabs(pos->z - (seaZ + now->getRA3WaterSurfaceOffset())) >= 0.1f;
+			RA3WeaponStatuses::set(obj, "SUBMERGED", under);
+			RA3WeaponStatuses::set(obj, "SURFACED", !under);
+		}
+	}
 	// OpenCNC (rules 4, MC-1 L3; R38-02, E1 + E2: 73AAE0 clears the old locomotor's ActiveModelConditions and sets the new one's)
 	// their OVER_WATER, kept apart by the importer (RA3ActiveOverWater): off with the last locomotor, on with this one (each
 	// locomotor's flag, Locomotor::ra3OverWater744, sees to its own steps). GGC_RA3_OVER_WATER_744_OLD=1: not
@@ -2996,7 +3017,10 @@ UpdateSleepTime AIUpdateInterface::update()
 		// (FIRE_ROUND) the other slots in the round, at the victim it has then
 		if (ra3FireOn)
 		{
-			if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft && getCurrentVictim() != nullptr)
+			const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
+			const Bool allowIndepPos = !(multiPosOld != nullptr && multiPosOld[0] == '1') && getCurrentVictimPos() != nullptr;
+			if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft &&
+			    (getCurrentVictim() != nullptr || allowIndepPos))
 			{
 				m_ra3FireIndependent = TRUE;
 				subMachineSleep = UPDATE_SLEEP_NONE;
@@ -3004,11 +3028,18 @@ UpdateSleepTime AIUpdateInterface::update()
 		}
 		else
 		if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft)
+		{
 			if (Object *victim = getCurrentVictim())
 			{
 				obj->fireIndependentWeapons(victim);
 				subMachineSleep = UPDATE_SLEEP_NONE;
 			}
+			else if (const Coord3D *vPos = getCurrentVictimPos())
+			{
+				obj->fireIndependentWeapons(vPos);
+				subMachineSleep = UPDATE_SLEEP_NONE;
+			}
+		}
 	}
 
 	// must do death check outside of the state machine update, to avoid corruption
@@ -5105,6 +5136,15 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 		// GGC_RA3_H0_CLEAR_NOW_OLD=1: the STAND-IN above, as before
 		if (m_locomotorGoalType == NONE && m_ra3Mover != nullptr && RA3Mover::h0ClearOn(getObject()) && !RA3Mover::h0ClearNowOn(getObject()))
 			m_ra3Mover->ra3H0Drop();
+		if (Pathfinder::ra3Rules4Game() &&
+		    !(GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD") && GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD")[0] == '1') &&
+		    !RA3Mover::wingSpeedCarry(getObject()))
+		{
+			if (PhysicsBehavior *phys = getObject()->getPhysics())
+				phys->scrubVelocity2D(0.0f);
+			if (m_ra3Mover != nullptr && getObject()->isDisabledByType(DISABLED_HELD))
+				m_ra3Mover->ra3HoverStop();
+		}
 		return UPDATE_SLEEP_NONE;
 	}
 
@@ -6661,8 +6701,14 @@ void AIUpdateInterface::ra3RunFireRound()
 			RA3FireRound::fireNow(obj, victim, victim != nullptr ? nullptr : &firePos);
 	}
 	if (indep && !obj->isEffectivelyDead() && obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
+	{
 		if (Object *victim = getCurrentVictim())
 			obj->fireIndependentWeapons(victim);
+		else if (hasPos)
+			obj->fireIndependentWeapons(&firePos);
+		else if (const Coord3D *vPos = getCurrentVictimPos())
+			obj->fireIndependentWeapons(vPos);
+	}
 	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": SCAN, R52A-22) the slot turrets' own targets
 	// (ra3FireSlotTurretsOwn; GGC_RA3_SLOT_TURRET_SCAN_OLD=1: nothing)
 	if (indep && !obj->isEffectivelyDead())

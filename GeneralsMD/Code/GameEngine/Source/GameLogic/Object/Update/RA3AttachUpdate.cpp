@@ -30,7 +30,9 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
+#include "Common/PlayerList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -177,6 +179,31 @@ Bool ra3AttachParity1B3On()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_PARITY_1B3_OLD");
 	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
+
+Bool ra3AttachSparkEvaOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_SPARK_EVA_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void playAttachParentEva(const Object *parent, const AsciiString &ownerEv, const AsciiString &allyEv, const AsciiString &enemyEv)
+{
+	if (!ra3AttachSparkEvaOn() || !TheEva || !ThePlayerList || !parent)
+		return;
+	const Player *localP = ThePlayerList->getLocalPlayer();
+	const Player *parentP = parent->getControllingPlayer();
+	if (!localP || !parentP)
+		return;
+	const AsciiString *chosen = nullptr;
+	if (parentP == localP)
+		chosen = &ownerEv;
+	else if (localP->getDefaultTeam() && parentP->getRelationship(localP->getDefaultTeam()) == ALLIES)
+		chosen = &allyEv;
+	else if (localP->getDefaultTeam() && parentP->getRelationship(localP->getDefaultTeam()) == ENEMIES)
+		chosen = &enemyEv;
+	if (chosen && chosen->isNotEmpty())
+		TheEva->playRA3(*chosen);
+}
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
@@ -218,6 +245,12 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3BounceFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceFrames) },
 		{ "RA3BounceAmount", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3BounceAmount) },
 		{ "RA3SourceId", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3SourceId) },
+		{ "RA3ParentOwnerAttachEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentOwnerAttachEva) },
+		{ "RA3ParentAllyAttachEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentAllyAttachEva) },
+		{ "RA3ParentEnemyAttachEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentEnemyAttachEva) },
+		{ "RA3ParentOwnerDiedEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentOwnerDiedEva) },
+		{ "RA3ParentAllyDiedEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentAllyDiedEva) },
+		{ "RA3ParentEnemyDiedEva", INI::parseAsciiString, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentEnemyDiedEva) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -309,8 +342,10 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 	{
 		if (on)
 			TheGameLogic->deselectObject(obj, PLAYERMASK_ALL, TRUE);
-		if (Drawable *draw = obj->getDrawable())
-			draw->setDrawableHidden(on);
+		const Bool keepHiddenModelVisible = ra3AttachSparkEvaOn() && d->m_attachedConditions.test(MODELCONDITION_HIDDEN);
+		if (!keepHiddenModelVisible)
+			if (Drawable *draw = obj->getDrawable())
+				draw->setDrawableHidden(on);
 	}
 }
 
@@ -361,6 +396,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 		obj->setPosition(parent->getPosition());
 	if (d->m_attachFX)
 		FXList::doFXObj(d->m_attachFX, obj);
+	playAttachParentEva(parent, d->m_ra3ParentOwnerAttachEva, d->m_ra3ParentAllyAttachEva, d->m_ra3ParentEnemyAttachEva);
 	// one that fights its parent from inside (the terror drone: its weapon once ATTACHED)
 	// (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one's attach gives no order (GGC_RA3_ATTACH_SCAN_OLD)
 	if (AIUpdateInterface *ai = ra3ScanOn() ? nullptr : obj->getAI())
@@ -491,7 +527,13 @@ UpdateSleepTime RA3AttachUpdate::update()
 		// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 reason 0, E1) DIE_WHEN_DETACH_ALWAYS, or DIE_WHEN_PARENT_DIES_FROM_NOT_ME
 		// by its last hit's death (ParentDeathTypeToListenFor), not by whose hit it was
 		if (ra3Flags2On())
+		{
+			if (parent)
+				playAttachParentEva(parent, d->m_ra3ParentOwnerDiedEva, d->m_ra3ParentAllyDiedEva, d->m_ra3ParentEnemyDiedEva);
 			return ra3ParentGone(parent);
+		}
+		if (parent)
+			playAttachParentEva(parent, d->m_ra3ParentOwnerDiedEva, d->m_ra3ParentAllyDiedEva, d->m_ra3ParentEnemyDiedEva);
 		Bool mine = m_lastHitMine;
 		if (parent && parent->getBodyModule())
 			if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
@@ -1611,6 +1653,7 @@ void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageI
 			}
 			if (attach->ra3Flags2On())
 			{
+				playAttachParentEva(parent, d->m_ra3ParentOwnerDiedEva, d->m_ra3ParentAllyDiedEva, d->m_ra3ParentEnemyDiedEva);
 				Bool listened = attach->m_lastHitMine;
 				if (di != nullptr)
 					listened = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
@@ -1637,6 +1680,7 @@ void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageI
 				attach->ra3HeightBack();
 			if (attach->ra3Flags2On())
 			{
+				playAttachParentEva(parent, d->m_ra3ParentOwnerDiedEva, d->m_ra3ParentAllyDiedEva, d->m_ra3ParentEnemyDiedEva);
 				Bool listened = attach->m_lastHitMine;
 				if (di != nullptr)
 					listened = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;

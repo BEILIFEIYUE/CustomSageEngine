@@ -30,6 +30,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E153 12-05, package 9 Kirov: BHR-5)
+#include "Common/Player.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E153 12-05) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05) HealthTrigger's ratio
 
@@ -86,6 +87,8 @@ UpdateSleepTime RA3LoseHealthUpdate::update()
 	damage.in.m_damageType = DAMAGE_UNRESISTABLE;
 	damage.in.m_deathType = d->m_deathType;
 	damage.in.m_sourceID = obj->getID();
+	if (obj->getControllingPlayer())
+		damage.in.m_sourcePlayerMask = obj->getControllingPlayer()->getPlayerMask();
 	damage.in.m_amount = d->m_damagePerSecond * (Real)STEP_FRAMES / (Real)LOGICFRAMES_PER_SECOND;
 	obj->attemptDamage(&damage);
 	return UPDATE_SLEEP(STEP_FRAMES);
@@ -146,6 +149,8 @@ UpdateSleepTime RA3LoseHealthUpdate::ra3Tick()
 	damage.in.m_damageType = DAMAGE_UNRESISTABLE;
 	damage.in.m_deathType = d->m_deathType;
 	damage.in.m_sourceID = obj->getID();
+	if (obj->getControllingPlayer())
+		damage.in.m_sourcePlayerMask = obj->getControllingPlayer()->getPlayerMask();
 	damage.in.m_amount = d->m_damagePerSecond / 15.0f;
 	obj->attemptDamage(&damage);
 	return UPDATE_SLEEP_NONE;

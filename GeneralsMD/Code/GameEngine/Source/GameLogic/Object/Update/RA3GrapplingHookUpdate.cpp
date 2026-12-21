@@ -108,18 +108,53 @@ Bool RA3GrapplingHookUpdate::allowed() const
 /** (test4) the harpoon's line (the Apocalypse tank's LaserDraw of LaserStateID 1: the original's red line and green
 	* magnetic beam f5608-5740): lit from the hook to the victim while it holds it (its weapon has no ActivateLaserNugget:
 	* GrapplingHookUpdate keeps it), out when it lets go. Draw only. GGC_RA3_HARPOON_BEAM=0: none */
+static WeaponSlotType harpoonWeaponSlot( const Object *obj )
+{
+	if (obj != nullptr)
+		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+			if (obj->getRA3SlotIdOf((WeaponSlotType)i) == 2)
+				return (WeaponSlotType)i;
+	return SECONDARY_WEAPON;
+}
+
 static void harpoonBeam( Object *obj, Object *victim, Bool on )
 {
 	static const Bool beam = !getenv("GGC_RA3_HARPOON_BEAM") || getenv("GGC_RA3_HARPOON_BEAM")[0] != '0';
 	Drawable *draw = obj ? obj->getDrawable() : nullptr;
 	if (!beam || !draw)
 		return;
+	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
+	const Bool harpoonFix = !(harpoonOld != nullptr && harpoonOld[0] == '1') &&
+		TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
 	WeaponSlotType slot = PRIMARY_WEAPON;
-	obj->getCurrentWeapon(&slot);
+	if (harpoonFix)
+		slot = harpoonWeaponSlot(obj);
+	else
+		obj->getCurrentWeapon(&slot);
 	const Coord3D at = victim ? *victim->getPosition() : *obj->getPosition();
+	const UnsignedInt frames = on ? 0x7FFFFFFFu : (harpoonFix ? 0u : 1u);
 	for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 		if (LaserBeamDrawInterface *li = (*dm)->getLaserBeamDrawInterface())
-			li->activateLaser(1, slot, on && victim ? victim->getID() : INVALID_ID, at, on ? 0x7FFFFFFFu : 1u, 0);
+			li->activateLaser(1, slot, on && victim ? victim->getID() : INVALID_ID, at, frames, 0);
+}
+
+static void fireHarpoonGrindWeapon( const WeaponTemplate *wt, Object *obj, Object *victim )
+{
+	if (!wt || !obj || !victim)
+		return;
+	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
+	const Bool harpoonFix = !(harpoonOld != nullptr && harpoonOld[0] == '1') &&
+		TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	Int *firing = Drawable::ra3FiringSlot();
+	if (harpoonFix)
+	{
+		firing[0] = 2; // SECONDARY_WEAPON (FX_Harpoon grinder mouth bone)
+		firing[1] = 0;
+		firing[2] = (Int)obj->getID();
+	}
+	TheWeaponStore->createAndForceFireTempWeapon(wt, obj, victim);
+	if (harpoonFix)
+		firing[0] = -1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -137,6 +172,9 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	// GRAPPLE_UPDATE_ACTIVE
 	RA3WeaponStatuses::setByEngine(victim, "IS_BEING_DRAGGED", TRUE);
 	RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", TRUE);
+	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
+	if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		getObject()->setModelConditionState(MODELCONDITION_WEAPONSTATE_ONE);
 	if (AIUpdateInterface *ai = victim->getAI())
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 	harpoonBeam(getObject(), victim, TRUE);
@@ -154,6 +192,9 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 	if (m_victim != INVALID_ID)
 	{
 		RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", FALSE);
+		const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
+		if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+			getObject()->clearModelConditionState(MODELCONDITION_WEAPONSTATE_ONE);
 		harpoonBeam(getObject(), victim, FALSE);
 	}
 	m_victim = INVALID_ID;
@@ -207,14 +248,14 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 			}
 			m_arrived = TRUE;
 			if (d->m_singleFire && obj->getCrusherLevel() > victim->getCrushableLevel())
-				TheWeaponStore->createAndForceFireTempWeapon(d->m_singleFire, obj, victim);
+				fireHarpoonGrindWeapon(d->m_singleFire, obj, victim);
 			m_nextGrind = now;
 		}
 		else
 		{
 			m_arrived = TRUE;
 			if (d->m_singleFire)
-				TheWeaponStore->createAndForceFireTempWeapon(d->m_singleFire, obj, victim);
+				fireHarpoonGrindWeapon(d->m_singleFire, obj, victim);
 			m_nextGrind = now;
 		}
 	}
@@ -227,7 +268,7 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 	}
 	if (d->m_continuousFire && now >= m_nextGrind)
 	{
-		TheWeaponStore->createAndForceFireTempWeapon(d->m_continuousFire, obj, victim);
+		fireHarpoonGrindWeapon(d->m_continuousFire, obj, victim);
 		m_nextGrind = now + (d->m_continuousDelay > 0 ? d->m_continuousDelay : 1);
 	}
 	return UPDATE_SLEEP_NONE;

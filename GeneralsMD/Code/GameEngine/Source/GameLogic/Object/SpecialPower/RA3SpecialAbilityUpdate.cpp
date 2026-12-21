@@ -537,6 +537,21 @@ RA3SpecialAbilityUpdate::~RA3SpecialAbilityUpdate()
 {
 }
 
+Bool RA3SpecialAbilityUpdate::ra3CanRetriggerReplace() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_REPLACE_RETRIGGER_OLD");
+	if (old != nullptr && old[0] == '1')
+		return FALSE;
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	if (d->m_replaceWith.empty() && d->m_assemble.empty())
+		return FALSE;
+	if (mustFinish() || m_heldForReplace)
+		return FALSE;
+	return m_state == STATE_APPROACH || m_state == STATE_FACE;
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Its special power: at a unit, a place, or none (around itself). Not while it is still at the last one. */
 //-------------------------------------------------------------------------------------------------
@@ -544,6 +559,16 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt commandOptions )
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
+	if (specialPowerTemplate != nullptr && specialPowerTemplate == d->m_specialPowerTemplate &&
+	    s_ownCalls == 0 && m_state != STATE_IDLE && ra3CanRetriggerReplace())
+	{
+		const Bool wasMoving = m_moving;
+		if (callOff() && wasMoving)
+		{
+			if (AIUpdateInterface *ai = getObject()->getAI())
+				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+		}
+	}
 	// (S-A2, K: AIUpdateInterface::ra3KeepPowerOrder) its order while its unit is busy or frozen from an ability: kept in
 	// the one slot, not started (not an order from its own trigger: the chained power, a weapon's power)
 	if (specialPowerTemplate != nullptr && specialPowerTemplate == d->m_specialPowerTemplate && s_ownCalls == 0 && keepPowerOn())
@@ -940,12 +965,19 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			return UPDATE_SLEEP_NONE;
 		}
 		// (S3-3) there: the unit waits for the ability (busy, not idle: the old way idle when it had moved)
+		const char *akulaOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_SUPERTORPEDO_OLD");
+		const Bool instantUntargetedShot = !(akulaOld != nullptr && akulaOld[0] == '1') &&
+			TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!m_atPos && m_target == INVALID_ID && !m_moving && !d->m_faceTarget &&
+			d->m_unpackTime == 0 && d->m_packTime == 0 && d->m_beamDuration == 0 &&
+			d->m_replaceWith.empty() && d->m_assemble.empty() && d->m_weapon != nullptr &&
+			!d->m_weapon->isRA3ProjectileSelf();
 		if (fsmOld())
 		{
 			if (m_moving && obj->getAI())
 				RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		}
-		else
+		else if (!instantUntargetedShot)
 			waitForIt();
 		m_moving = FALSE;
 		// (R5.13) turning to face what it is aimed at first (at most 3 s); (2026-10-29, test4) not a building (the
@@ -1742,6 +1774,12 @@ Bool RA3SpecialAbilityUpdate::isValidTargetLocation( const Object *caster, const
 {
 	if (caster == nullptr || sp == nullptr)
 		return TRUE;
+	const char *bfOld = GGC_LOGIC_ENV("GGC_RA3_BULLFROG_FACE_WATER_OLD");
+	if (!(bfOld != nullptr && bfOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		if (!sp->ra3WaterOK() && TheTerrainLogic && TheTerrainLogic->isUnderwater(targetPos.x, targetPos.y))
+			return FALSE;
+	}
 	for (BehaviorModule **m = caster->getBehaviorModules(); m && *m; ++m)
 	{
 		const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m);
@@ -2196,6 +2234,9 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		TheTerrainLogic->flattenTerrain(n);
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 		n->setPosition(&pos);
+		const char *platOld = GGC_LOGIC_ENV("GGC_RA3_JAPAN_WATER_PLATFORM_OLD");
+		if (!(platOld != nullptr && platOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+			RA3Buildability::settleOnWater(n);
 		TheAI->pathfinder()->addObjectToPathfindMap(n);
 		player->onStructureCreated(obj, n);
 	}

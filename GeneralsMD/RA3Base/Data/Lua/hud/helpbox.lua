@@ -750,6 +750,24 @@ function helpbox.upgradeSpec(cmd)
   if cmd.why == "already had" then
     spec.acquired = true
     spec.acquiredText = ui.string("TOOLTIP:AlreadyPurchaseHeading") or "Already Purchased"
+    return spec
+  end
+  -- (GGC_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x00AD8B50 -> 0x00AD8BC0 -> 0x00ACE630 -> 0x00AC81B0, E1 + E2) unmet upgrade prerequisites
+  -- show HelpPrerequisites in place of Cost & BuildTime
+  if (not game or not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD")) and
+     cmd.prerequisites and #cmd.prerequisites > 0 and cmd.prereqMet == false then
+    local list, anyUnmet = {}, false
+    for _, p in ipairs(cmd.prerequisites) do
+      local met = p.met == true
+      if not met then
+        anyUnmet = true
+      end
+      list[#list + 1] = { text = str(p.key) or p.displayName or p.name, met = met }
+    end
+    if anyUnmet then
+      spec.prereqs = list
+      return spec
+    end
   end
   if cmd.cost and cmd.why ~= "already had" then   -- (E225 12-11: was cmd.cost)
     spec.cost = cmd.cost

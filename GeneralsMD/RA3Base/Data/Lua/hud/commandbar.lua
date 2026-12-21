@@ -589,7 +589,8 @@ local function findProducers()
             s.carry[id][k] = n
             s.live[id] = true
           end
-          if not o.underConstruction and not o.selling then
+          local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+          if not o.underConstruction and not o.selling and not (gateUnpack and o.unpacking) then
             table.insert(found[k], id)
           end
         end
@@ -846,10 +847,12 @@ local function making(id)
       out[e.name] = { count = 1, progress = e.progress, held = e.held, ready = e.ready, building = true }
     end
   end
+  local eggUiOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_EGG_QUEUE_UI_OLD")
   for i, e in ipairs(game.queue(id)) do
     local m = out[e.name]
     if not m then
-      m = { count = 0, progress = 0, held = false, upgrade = e.kind == "upgrade" }
+      local isStructQueue = eggUiOn and (e.queue == "MAIN_STRUCTURE" or e.queue == "OTHER_STRUCTURE")
+      m = { count = 0, progress = 0, held = false, upgrade = e.kind == "upgrade", building = isStructQueue }
       out[e.name] = m
     end
     m.count = m.count + 1

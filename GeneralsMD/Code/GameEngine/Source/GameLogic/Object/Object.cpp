@@ -2458,9 +2458,16 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 	// to do radar events for DAMAGE_PENALTY as that damage type is a type of damage
 	// that occurs with explicit player knowledge
 	//
+	const char *radarEvOld = GGC_LOGIC_ENV("GGC_RA3_RADAR_EVENT_PARITY_OLD");
+	const Bool radarSelfBlock = !(radarEvOld != nullptr && radarEvOld[0] == '1') &&
+		TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		(damageInfo->in.m_sourceID == getID() ||
+		 (damageInfo->in.m_sourceID != INVALID_ID && TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) != nullptr &&
+		  TheGameLogic->findObjectByID(damageInfo->in.m_sourceID)->getRelationship(this) != ENEMIES));
 	if( damageInfo->out.m_actualDamageDealt > 0.0f &&
 			damageInfo->in.m_damageType != DAMAGE_PENALTY &&
 			damageInfo->in.m_damageType != DAMAGE_HEALING &&
+			!radarSelfBlock &&
 			getControllingPlayer() &&
 			!BitIsSet(damageInfo->in.m_sourcePlayerMask, getControllingPlayer()->getPlayerMask()) &&
 			m_radarData != nullptr &&

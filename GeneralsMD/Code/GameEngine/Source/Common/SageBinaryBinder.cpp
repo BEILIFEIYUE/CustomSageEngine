@@ -3225,6 +3225,12 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		d->m_ra3BounceFrames = src.ra3BounceFrames;
 		d->m_ra3BounceAmount = SageBinaryBinder::iniQuantizeNum(src.ra3BounceAmount);
 		if (!src.ra3SourceId.empty()) d->m_ra3SourceId = src.ra3SourceId.c_str();
+		if (!src.ra3ParentOwnerAttachEva.empty()) d->m_ra3ParentOwnerAttachEva = src.ra3ParentOwnerAttachEva.c_str();
+		if (!src.ra3ParentAllyAttachEva.empty()) d->m_ra3ParentAllyAttachEva = src.ra3ParentAllyAttachEva.c_str();
+		if (!src.ra3ParentEnemyAttachEva.empty()) d->m_ra3ParentEnemyAttachEva = src.ra3ParentEnemyAttachEva.c_str();
+		if (!src.ra3ParentOwnerDiedEva.empty()) d->m_ra3ParentOwnerDiedEva = src.ra3ParentOwnerDiedEva.c_str();
+		if (!src.ra3ParentAllyDiedEva.empty()) d->m_ra3ParentAllyDiedEva = src.ra3ParentAllyDiedEva.c_str();
+		if (!src.ra3ParentEnemyDiedEva.empty()) d->m_ra3ParentEnemyDiedEva = src.ra3ParentEnemyDiedEva.c_str();
 		break;
 	}
 	case Sage::BinaryRA3CombatAbilitySpec::RCA_EJECT_PASSENGERS:

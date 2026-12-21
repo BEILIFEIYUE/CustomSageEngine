@@ -1608,7 +1608,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 				damage = std::max(damage, std::max(n.getFloat("Damage"), 1.0f));
 			else if (n.isType("StripMaxHealthPercentNugget"))
 				damage = std::max(damage, n.getFloat("AmountToStrip", 0.5f) * 1000.0f);
-			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
+			else if (ra3Holds && (n.isType("ParalyzeNugget") || n.isType("ActivateLiftObjectNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
 				damage = std::max(damage, 1.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
 					 n.isType("SecondaryDamageNugget") ||
@@ -2223,6 +2223,11 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 					e.hasArc = true;
 					e.arcDeg = n.getFloat("DamageArc") * 180.0f / kPi;
 				}
+				if (ra3Rules && n.has("DamageFXType"))
+				{
+					e.hasDamageFXType = true;
+					e.damageFXType = n.getInt("DamageFXType");
+				}
 				e.filter = filter;
 				binEffects.push_back(std::move(e));
 			}
@@ -2403,12 +2408,18 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 			const char *rauSweepOld = GGC_LOGIC_ENV("GGC_RAU_SWEEP_LASER_OLD");
 			const bool rauSweep = isUprisingData() && !(rauCompatOld && rauCompatOld[0] == '1') && !(rauSweepOld && rauSweepOld[0] == '1');
+			const bool laser15Old = GGC_LOGIC_ENV("GGC_RA3_LASER_LIFETIME_15HZ_OLD") && GGC_LOGIC_ENV("GGC_RA3_LASER_LIFETIME_15HZ_OLD")[0] == '1';
+			const float lifeSec = n.getFloat("Lifetime", 1.0f);
+			const int lifeFrames30 = lifeSec > 0.0f ? (int)ceilf(15.0f * lifeSec) * (LOGICFRAMES_PER_SECOND / 15) : 0;
 			BinaryWeaponEffectSpec e;
 			e.type = BinaryWeaponEffectSpec::EFF_LASER;
 			e.beamId = n.getInt("LaserId");
-			e.durationMs = rauSweep ? ra3TruncatedMsU32(n.getFloat("Lifetime", 1.0f), 1) : clampMsU32(n.getFloat("Lifetime", 1.0f));
+			e.durationMs = rauSweep ? ra3TruncatedMsU32(lifeSec, 1)
+			                        : (ra3Rules && !laser15Old ? (uint32_t)((lifeFrames30 * 1000) / LOGICFRAMES_PER_SECOND) : clampMsU32(lifeSec));
 			e.overShoot = n.getFloat("OverShootDistance");
 			e.onlyIfInactive = rauSweep && n.getBool("OnlyIfInactive");
+			if (const Asset *hgfx = ref(n, "HitGroundFX", "FXList"))
+				e.hitGroundFX = fxList(*hgfx);
 			binEffects.push_back(std::move(e));
 		}
 		else if (n.isType("ActivateStreamNugget"))
@@ -2795,7 +2806,18 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		item.ra3RestrictedHeightRange = t.getFloat("RestrictedHeightRange");
 		item.ra3UseCenterForRangeCheck = t.getBool("UseCenterForRangeCheck");
 		item.ra3ContactWeapon = t.getBool("ContactWeapon");
+		item.ra3CheckStatusFlagsInRangeChecks = t.getBool("CheckStatusFlagsInRangeChecks", true);
+		const TokenObject aimDir = t.object("AimDirection");
+		if (aimDir.valid() && (aimDir.getFloat("x") != 0.0f || aimDir.getFloat("y") != 0.0f || aimDir.getFloat("z") != 0.0f))
+		{
+			item.ra3HasAimDirection = true;
+			item.ra3AimDirectionX = aimDir.getFloat("x");
+			item.ra3AimDirectionY = aimDir.getFloat("y");
+			item.ra3AimDirectionZ = aimDir.getFloat("z");
+		}
 	}
+	if (t.getFloat("SuspendFXDelaySeconds") > 0.0f)
+		item.suspendFXDelayMs = clampMsU32(t.getFloat("SuspendFXDelaySeconds"));
 	item.hasAntiMask = true;
 	item.antiMask = mainAntiMask;
 	item.forbiddenAntiMask = mainForbiddenAntiMask;
@@ -2879,7 +2901,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 			// some damage for its estimate (Weapon::estimateWeaponDamage, WeaponSet::getAbleToUseWeaponAgainstTarget).
 			// Likewise one whose harm is a power it calls (Natasha's laser for her bombing run: SpecialPowerNugget, its
 			// WeaponAiHintInfo names the bombing run's warhead). GGC_RA3_ZERO_DAMAGE_OLD=1: as before
-			else if (ra3Holds && (n.isType("ParalyzeNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
+			else if (ra3Holds && (n.isType("ParalyzeNugget") || n.isType("ActivateLiftObjectNugget") || (n.isType("SpecialPowerNugget") && (hinted || filteredPower(n)))))
 				damage = std::max(damage, 1.0f);
 			else if (n.isType("ActivateLinearDamageNugget") || n.isType("ActivateCircularDamageNugget") ||
 					 n.isType("SecondaryDamageNugget") ||
@@ -3520,6 +3542,8 @@ std::string Importer::weapon(const Asset &w, int depth)
 					effects += "    RA3TestType = " + std::to_string(n.getInt("PartitionFilterTestType", 4)) + "\n";
 				if (n.has("DamageArc") && n.getFloat("DamageArc", 2 * kPi) < 2 * kPi - 0.001f)
 					effects += "    Arc = " + num(n.getFloat("DamageArc") * 180.0f / kPi) + "\n";
+				if (ra3Rules && n.has("DamageFXType"))
+					effects += "    DamageFXType = " + std::to_string(n.getInt("DamageFXType")) + "\n";
 				effects += filterLine;
 				effects += "  End\n";
 			}
@@ -3719,13 +3743,19 @@ std::string Importer::weapon(const Asset &w, int depth)
 			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 			const char *rauSweepOld = GGC_LOGIC_ENV("GGC_RAU_SWEEP_LASER_OLD");
 			const bool rauSweep = isUprisingData() && !(rauCompatOld && rauCompatOld[0] == '1') && !(rauSweepOld && rauSweepOld[0] == '1');
+			const bool laser15Old = GGC_LOGIC_ENV("GGC_RA3_LASER_LIFETIME_15HZ_OLD") && GGC_LOGIC_ENV("GGC_RA3_LASER_LIFETIME_15HZ_OLD")[0] == '1';
+			const float lifeSec = n.getFloat("Lifetime", 1.0f);
+			const int lifeFrames30 = lifeSec > 0.0f ? (int)ceilf(15.0f * lifeSec) * (LOGICFRAMES_PER_SECOND / 15) : 0;
 			effects += "  Effect = Laser\n";
 			effects += "    LaserId = " + std::to_string(n.getInt("LaserId")) + "\n";
-			effects += "    Lifetime = " + (rauSweep ? ra3TruncatedMs(n.getFloat("Lifetime", 1.0f), 1) : num(roundf(n.getFloat("Lifetime", 1) * 1000))) + "\n";
+			effects += "    Lifetime = " + (rauSweep ? ra3TruncatedMs(lifeSec, 1)
+			                                         : (ra3Rules && !laser15Old ? num((float)((lifeFrames30 * 1000) / LOGICFRAMES_PER_SECOND)) : num(roundf(lifeSec * 1000)))) + "\n";
 			if (n.getFloat("OverShootDistance") != 0)
 				effects += "    OverShoot = " + num(n.getFloat("OverShootDistance")) + "\n";
 			if (rauSweep && n.getBool("OnlyIfInactive"))
 				effects += "    OnlyIfInactive = Yes\n";
+			if (const Asset *hgfx = ref(n, "HitGroundFX", "FXList"))
+				effects += "    HitGroundFX = " + fxList(*hgfx) + "\n";
 			effects += "  End\n";
 		}
 		else if (n.isType("ActivateStreamNugget"))
@@ -4004,7 +4034,14 @@ std::string Importer::weapon(const Asset &w, int depth)
 		}
 		if (!incompatible.empty())
 			s += "  RA3IncompatibleModifier =" + incompatible + "\n";
+		if (!t.getBool("CheckStatusFlagsInRangeChecks", true))
+			s += "  RA3CheckStatusFlagsInRangeChecks = No\n";
+		const TokenObject aimDir = t.object("AimDirection");
+		if (aimDir.valid() && (aimDir.getFloat("x") != 0.0f || aimDir.getFloat("y") != 0.0f || aimDir.getFloat("z") != 0.0f))
+			s += "  RA3AimDirection = X:" + num(aimDir.getFloat("x")) + " Y:" + num(aimDir.getFloat("y")) + " Z:" + num(aimDir.getFloat("z")) + "\n";
 	}
+	if (t.getFloat("SuspendFXDelaySeconds") > 0.0f)
+		s += "  SuspendFXDelay = " + num(roundf(t.getFloat("SuspendFXDelaySeconds") * 1000.0f)) + "\n";
 	// (IDA round 15, 15.1.2-3) the chance to hit: below 100% a roll a shot (unless it scatters: then a miss anyway)
 	if (t.getFloat("HitPercentage", 1) < 1)
 		s += "  RA3HitPercentage = " + num(t.getFloat("HitPercentage", 1) * 100) + "%\n";
@@ -10321,6 +10358,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					if (!rs.weapons.empty())
 						out.push_back(rs);
 				}
+		// Retail 0x0079A2D0: WeaponSetTemplate::WeaponSlot entries are indexed/sorted by WeaponSlot ID (PRIMARY_WEAPON=1, SECONDARY_WEAPON=2, ...)
+		const bool slotOrderOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD")[0] == '1';
+		if (!slotOrderOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
+			std::stable_sort(out.begin(), out.end(), [](const RA3Slot &a, const RA3Slot &b) { return a.id < b.id; });
 		return out;
 	};
 	std::string behaviors, scatter;
@@ -12455,6 +12496,22 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				behaviors += "    AttachFX = " + fxList(*fx) + "\n";
 			if (const Asset *fx = ref(m, "DetachFXList", "FXList"))
 				behaviors += "    DetachFX = " + fxList(*fx) + "\n";
+			{
+				static const struct { const char *xmlField; const char *iniKey; } ATTACH_EVAS[] = {
+					{"ParentOwnerAttachmentEvaEvent", "RA3ParentOwnerAttachEva"},
+					{"ParentAllyAttachmentEvaEvent",  "RA3ParentAllyAttachEva"},
+					{"ParentEnemyAttachmentEvaEvent", "RA3ParentEnemyAttachEva"},
+					{"ParentOwnerDiedEvaEvent",       "RA3ParentOwnerDiedEva"},
+					{"ParentAllyDiedEvaEvent",        "RA3ParentAllyDiedEva"},
+					{"ParentEnemyDiedEvaEvent",       "RA3ParentEnemyDiedEva"},
+				};
+				for (const auto &ae : ATTACH_EVAS)
+				{
+					const std::string ev = evaName(m, ae.xmlField);
+					if (!ev.empty())
+						behaviors += std::string("    ") + ae.iniKey + " = " + ev + "\n";
+				}
+			}
 			// (R6.6) one that finds its parents itself (the repair drones): where it looks, how close it attaches, which
 			// it takes and prefers, the parent's status while it is on it
 			const std::string attachedParent = flagNames(m.getFlags("ParentStatusAttached", ObjectStatusWords), ObjectStatusNames);
@@ -18557,6 +18614,12 @@ static bool tryConvertRA3CombatAbilitySpec(BinaryModuleSpec &ms, const std::vect
 		else if (k == "RA3BounceFrames") sp->ra3BounceFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3BounceAmount") sp->ra3BounceAmount = (float)atof(toks[2].c_str());
 		else if (k == "RA3SourceId") sp->ra3SourceId = toks[2];
+		else if (k == "RA3ParentOwnerAttachEva") sp->ra3ParentOwnerAttachEva = toks[2];
+		else if (k == "RA3ParentAllyAttachEva") sp->ra3ParentAllyAttachEva = toks[2];
+		else if (k == "RA3ParentEnemyAttachEva") sp->ra3ParentEnemyAttachEva = toks[2];
+		else if (k == "RA3ParentOwnerDiedEva") sp->ra3ParentOwnerDiedEva = toks[2];
+		else if (k == "RA3ParentAllyDiedEva") sp->ra3ParentAllyDiedEva = toks[2];
+		else if (k == "RA3ParentEnemyDiedEva") sp->ra3ParentEnemyDiedEva = toks[2];
 		else if (k == "StartAbilityRange") { sp->hasStartAbilityRange = true; sp->startAbilityRange = (float)atof(toks[2].c_str()); }
 		else
 		{

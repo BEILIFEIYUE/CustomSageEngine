@@ -597,6 +597,9 @@ public:
 	Bool isRA3RevealShroudOnFire() const { return m_ra3RevealShroudOnFire; }
 	Int getRA3VirtualDamage() const { return m_ra3VirtualDamage; }
 	Bool isRA3ContactWeapon() const { return m_ra3ContactWeapon; }
+	Bool isRA3CheckStatusFlagsInRangeChecks() const { return m_ra3CheckStatusFlagsInRangeChecks; }
+	Bool hasRA3AimDirection() const { return m_ra3HasAimDirection; }
+	const Coord3D& getRA3AimDirection() const { return m_ra3AimDirection; }
 	/// IDA round 14 switch: GGC_RA3_WEAPON14_OLD=1, PER_TARGET / PER_POSITION and FinishAttackOnceStarted as before
 	static Bool ra3Round14On();
 	Int getRA3Frames(RA3Time which, Real rateOfFire, Bool shortest = FALSE) const;
@@ -818,6 +821,9 @@ private:
 	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): IgnoresContactPoints (isRA3IgnoresContactPoints)
 	Bool m_ra3IgnoresContactPoints = FALSE;
 	Bool m_ra3PlayTargetDeadEva = TRUE;	///< (E272, DEATH_EVA) ShouldPlayTargetDeadEvaEvent (RA3PlayTargetDeadEva)
+	Bool m_ra3CheckStatusFlagsInRangeChecks = TRUE;
+	Bool m_ra3HasAimDirection = FALSE;
+	Coord3D m_ra3AimDirection = {0.0f, 0.0f, 0.0f};
 	Bool m_ra3RevealShroudOnFire = FALSE;	///< RevealShroudOnFire (0x75A5D0 -> 0x6FBA90 -> 0x992EC0)
 	Int m_ra3VirtualDamage = 0;	///< VirtualDamage (0=NONE, 1=SOLO, 2=SHARE)
 	/// OpenCNC (Red Alert 3, R5.13): the shooter itself is the projectile (ProjectileSelf: the Sickle's leap; its

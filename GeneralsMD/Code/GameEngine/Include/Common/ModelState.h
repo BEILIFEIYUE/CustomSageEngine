@@ -348,6 +348,11 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_CLOSING,
 	MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_CLOSED,
 	MODELCONDITION_EMOTION_CELEBRATING,	///< OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: EmotionTemplate CheerIdle_Base / CheerBusy_Base bit 357, E1 + E2)
+	MODELCONDITION_HIDDEN,				///< OpenCNC (rules 4, RA3 1.12 parity: bit 360 HIDDEN - Terror Drone attached FX/sound state)
+	MODELCONDITION_BUILD_VARIATION_ONE,	///< OpenCNC (rules 4, RA3 1.12 parity: bit 411 BUILD_VARIATION_ONE - Soviet Engineer bunker assembly)
+	MODELCONDITION_BUILD_VARIATION_TWO,	///< OpenCNC (rules 4, RA3 1.12 parity: bit 412 BUILD_VARIATION_TWO)
+	MODELCONDITION_IMPENDING_DOOM,		///< OpenCNC (rules 4, RA3 1.12 parity: bit 390 IMPENDING_DOOM - Yuriko lift low-HP infantry flail)
+	MODELCONDITION_LANDING,				///< OpenCNC (rules 4, RA3 1.12 parity: LANDING - Twinblade transport landing animation/sound)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

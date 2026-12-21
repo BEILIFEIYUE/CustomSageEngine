@@ -1877,7 +1877,7 @@ void passStates(const RA3FX::Effect &e, const RA3FX::Pass &pass, Registers &regs
 
 void drawPart(const Part &part, const RA3FX::Technique &technique, const std::vector<Xform> &pivots, const View &view,
               unsigned teamRGB, const DrawOptions *options, const RA3FX::Effect *effect = nullptr, unsigned passIndex = 0,
-              float scale = 1.0f, const std::vector<Sage::ShaderConstant> *constants = nullptr)
+              float scale = 1.0f, const std::vector<Sage::ShaderConstant> *constants = nullptr, int ghostPass = 0)
 {
 	const std::vector<TextureSwap> *swaps = options ? options->textures : nullptr;
 	const RA3FX::Effect &e = effect ? *effect : *part.effect;
@@ -1895,7 +1895,9 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	               !skinned ? 0.0f : twoBones ? 2.0f : 1.0f);
 	const bool cloudOn = applyEnvironment(regs, e, view, false);
 	// (R10.19) the point lights that reach the model
-	if (!g_pointLights.empty())
+	static const bool ghostShaderOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD") && getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD")[0] == '1';
+	const bool seeThroughGhost = !ghostShaderOld && effect != nullptr && options && options->opacity < 0.999f;
+	if (!g_pointLights.empty() && !seeThroughGhost)
 		applyPointLights(regs, e, g_lightFocus, g_lightFocusRadius);
 
 	if (part.logged && part.loggedTeams.insert(teamRGB).second)
@@ -1925,11 +1927,16 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// pass then blends by it); hidden only when it is gone. The other effects' parts: hidden below half, as before.
 	// GGC_RA3_VISIBILITY_OLD=1: all as before
 	static const bool visibilityOld = getenv("GGC_RA3_VISIBILITY_OLD") && getenv("GGC_RA3_VISIBILITY_OLD")[0] == '1';
-	const bool fades = !visibilityOld && !skinned && e.name && strcmp(e.name, "DefaultW3D") == 0;
+	static const bool japanPlatOld = getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD") && getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD")[0] == '1';
+	const bool japanBuildupFade = !japanPlatOld && e.name &&
+		(strcmp(e.name, "BuildingsJapanBuildup") == 0 || strcmp(e.name, "BasicW3DHolographic") == 0);
+	const bool fades = !visibilityOld && !skinned && e.name &&
+		(strcmp(e.name, "DefaultW3D") == 0 || japanBuildupFade);
 	const bool treadEffect = e.name && strstr(e.name, "Tread") != nullptr;
 	if (fades && own.visibility > 0.001f && own.visibility < 0.999f)
 		regs.setScalar(findParam(e, nullptr, "WW3D.OpacityOverride", nullptr), own.visibility * (seeThrough ? options->opacity : 1.0f));
-	if (!skinned && !treadEffect && own.visibility < (fades ? 0.001f : 0.5f))
+	const float visCutoff = (fades || (!japanPlatOld && e.name && strncmp(e.name, "BuildingsJapan", 14) == 0)) ? 0.001f : 0.5f;
+	if (!skinned && !treadEffect && own.visibility < visCutoff)
 	{
 		if (part.logged && part.hiddenLogged++ % 300 == 0)
 			say("parts %s not drawn: its pivot %u is hidden (%u times)", part.subObject.c_str(), part.bone, part.hiddenLogged);
@@ -2052,11 +2059,33 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 					if (sw.original == tex->instanceId && sw.replacement)
 						tex = sw.replacement;
 			for (unsigned s = 0; s < e.samplerCount; ++s)
-				if (e.samplers[s].texture && _stricmp(e.samplers[s].texture, k.name.c_str()) == 0)
+				if (e.samplers[s].texture &&
+				    (_stricmp(e.samplers[s].texture, k.name.c_str()) == 0 ||
+				     (!ghostShaderOld && effect && _stricmp(k.name.c_str(), "Texture_0") == 0 && _stricmp(e.samplers[s].texture, "DiffuseTexture") == 0)))
 					d.samplers[e.samplers[s].binding - 1].texture = texture(tex);
 			continue;
 		}
 		setConstant(regs, e, k);
+	}
+	// Preserve original part's AlphaTestEnable (e.g. BuildingsSoviet.fx hardcodes AlphaTestEnable="true" in pass states
+	// without a mesh constant) when overridden by ShaderOverride_BuildPlacementCursor (ObjectsGeneric.fx)
+	if (!ghostShaderOld && effect && part.effect && part.technique && part.technique->passCount)
+	{
+		Registers origRegs;
+		origRegs.reset(*part.effect);
+		for (const Sage::ShaderConstant &k : constants ? *constants : part.mesh.constants)
+			if (k.kind != Sage::ShaderConstant::TEXTURE)
+				setConstant(origRegs, *part.effect, k);
+		const bool origAlphaTest = evalState(part.technique->passes[0], "AlphaTestEnable", origRegs, (int)origRegs.value("AlphaTestEnable")) != 0;
+		if (origAlphaTest)
+		{
+			regs.setScalar(findParam(e, "AlphaTestEnable", nullptr, nullptr), 1.0f);
+			bool foundNamed = false;
+			for (auto &nm : regs.named)
+				if (nm.first == "AlphaTestEnable") { nm.second = 1.0f; foundNamed = true; break; }
+			if (!foundNamed)
+				regs.named.emplace_back("AlphaTestEnable", 1.0f);
+		}
 	}
 	for (unsigned s = 0; s < e.samplerCount; ++s)
 	{
@@ -2106,6 +2135,29 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		d.state.destBlend = 15;   // D3DBLEND_INVBLENDFACTOR
 		d.state.textureFactor = (a > 255 ? 255u : a) << 24 | 0xFFFFFFu;
 	}
+	if (ghostPass == 1)
+	{
+		// Depth-only pre-pass for see-through ShaderOverride ghosts (eliminates internal wall & coplanar Z-fighting)
+		d.state.colorWriteMask = 0;
+		d.state.alphaBlendEnable = 0;
+		d.state.zEnable = 1;
+		d.state.zWriteEnable = 1;
+		d.state.zFunc = 2;        // D3DCMP_LESS
+	}
+	else if (ghostPass == 2)
+	{
+		// Front-surface single-blend pass at pre-pass depth, guarded by stencil bit 0x01 (leaving VK8_OUTLINE_MASK 0xC0 intact)
+		d.state.zEnable = 1;
+		d.state.zWriteEnable = 0;
+		d.state.zFunc = 3;        // D3DCMP_EQUAL
+		d.state.stencilEnable = 1;
+		d.state.stencilFunc = 6;  // D3DCMP_NOTEQUAL
+		d.state.stencilFail = d.state.stencilZFail = 1;   // D3DSTENCILOP_KEEP
+		d.state.stencilPass = 3;  // D3DSTENCILOP_REPLACE
+		d.state.stencilRef = 1;
+		d.state.stencilMask = 1;
+		d.state.stencilWriteMask = 1;
+	}
 
 	// (R10.4) the outlines' marks: over the part's own pixels (as it was drawn: the same shaders, the same depth), the
 	// stencil only
@@ -2145,8 +2197,13 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	// vertex layout
 	const RA3FX::Shader &v = e.shaders[vs];
+	bool hasPos0At0 = false, hasNorm0At2 = false, hasLoc1 = false, hasLoc3 = false;
 	for (unsigned i = 0; i < v.inputCount; ++i)
 	{
+		if (v.inputs[i].location == 1) hasLoc1 = true;
+		if (v.inputs[i].location == 3) hasLoc3 = true;
+		if (v.inputs[i].location == 0 && strcmp(v.inputs[i].semantic, "POSITION0") == 0) hasPos0At0 = true;
+		if (v.inputs[i].location == 2 && strcmp(v.inputs[i].semantic, "NORMAL0") == 0) hasNorm0At2 = true;
 		unsigned index = 0;
 		const char *usage = semanticUsage(v.inputs[i].semantic, index);
 		const Sage::VertexElement *el = usage ? part.mesh.element(usage[0], index) : nullptr;
@@ -2168,6 +2225,32 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 			if (usage && usage[0] == 'w')
 				c.value[0] = 1;     // single bone weight
 		}
+	}
+	// SPIR-V 2-bone skinning shaders (e.g. Infantry_spv2, Objects*_spv*) declare in.var.POSITION0 as float3[2] (locations 0, 1)
+	// and in.var.NORMAL0 as float3[2] (locations 2, 3), while VertexInput metadata only lists element [0]. Bind p1/n1 (falling
+	// back to p0/n0) to locations 1 and 3 so 2-bone weighted sub-parts (e.g. Soviet Flak Trooper's Flak Cannon) do not collapse.
+	static const bool skin2Old = getenv("GGC_RA3_SKIN2_PARITY_OLD") && getenv("GGC_RA3_SKIN2_PARITY_OLD")[0] == '1';
+	if (!skin2Old && skinned && hasPos0At0 && hasNorm0At2)
+	{
+		auto bindSecondSlot = [&](char usageChar, unsigned loc)
+		{
+			const Sage::VertexElement *el = part.mesh.element(usageChar, 1);
+			if (!el)
+				el = part.mesh.element(usageChar, 0);
+			if (el && d.attributeCount < VK8_MAX_PROGRAM_ATTRIBUTES)
+			{
+				VK8_ProgramAttribute &a = d.attributes[d.attributeCount++];
+				a.location = loc;
+				a.offset = el->offset;
+				a.format = el->kind == Sage::VertexElement::F32 ? el->count
+				         : el->kind == Sage::VertexElement::U8N ? VK8_ATTR_UBYTE4N
+				         : el->kind == Sage::VertexElement::D3DCOLOR ? VK8_ATTR_D3DCOLOR : VK8_ATTR_UBYTE4;
+			}
+		};
+		if (!hasLoc1)
+			bindSecondSlot('p', 1);
+		if (!hasLoc3)
+			bindSecondSlot('n', 3);
 	}
 	d.topology = VK8_TOPOLOGY_TRIANGLE_LIST;
 	d.stride = part.mesh.stride;
@@ -3314,8 +3397,15 @@ bool overridden(const ShaderOverride &o, const Part &p, const RA3FX::Effect *&ef
 
 const ShaderOverride *shaderOverride(const Sage::Asset *asset)
 {
-	if (!asset || !asset->data)
+	if (!asset)
 		return nullptr;
+	if (!asset->data)
+	{
+		if (SageAssetManager *mgr = SageAssetManager::ownerOf(asset))
+			mgr->database().ensureData(asset);
+		if (!asset->data)
+			return nullptr;
+	}
 	auto it = g_overrides.find(asset);
 	if (it != g_overrides.end())
 		return it->second.get();
@@ -3504,17 +3594,17 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 		return scales && i < scales->size() && (*scales)[i] >= 0.0f ? (*scales)[i] : 1.0f;
 	};
 	// (R10.15) a part as the override draws it (or as it is)
-	auto drawShown = [&](const Part &p)
+	auto drawShown = [&](const Part &p, int ghostPass = 0)
 	{
 		if (mat)
 		{
 			for (unsigned k = 0; k < mat->technique->passCount; ++k)
-				drawPart(p, *mat->technique, pivots, view, teamRGB, options, mat->effect, k, scaleOf(p), &mat->constants);
+				drawPart(p, *mat->technique, pivots, view, teamRGB, options, mat->effect, k, scaleOf(p), &mat->constants, ghostPass);
 			return;
 		}
 		if (!over)
 		{
-			drawPart(p, *p.technique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p));
+			drawPart(p, *p.technique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p), nullptr, ghostPass);
 			return;
 		}
 		const RA3FX::Effect *e = nullptr;
@@ -3522,7 +3612,7 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 		// (its every pass: the frozen look is the object, then the ice added over it)
 		if (overridden(*over, p, e, t))
 			for (unsigned k = 0; k < t->passCount; ++k)
-				drawPart(p, *t, pivots, view, teamRGB, options, e, k, scaleOf(p));
+				drawPart(p, *t, pivots, view, teamRGB, options, e, k, scaleOf(p), nullptr, ghostPass);
 	};
 	if (!m.impl || !ready() || !GfxDrawingToBackBuffer())
 		return;
@@ -3568,6 +3658,27 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 			if (!isHidden && !p.flash && p.shadowTechnique)
 				drawPart(p, *p.shadowTechnique, pivots, view, teamRGB, options, nullptr, 0, scaleOf(p));
 		}
+		return;
+	}
+	static const bool ghostShaderOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD") && getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD")[0] == '1';
+	const bool ghostTwoPass = !ghostShaderOld && seeThrough && over != nullptr && (pass & BLENDED_PARTS) != 0;
+	if (ghostTwoPass)
+	{
+		const size_t nParts = m.impl->parts.size();
+		for (int gPass = 1; gPass <= 2; ++gPass)
+			for (int blended = 0; blended < 2; ++blended)
+			{
+				const bool useOrder = blended != 0 && m.impl->partDrawOrder.size() == nParts;
+				for (size_t idx = 0; idx < nParts; ++idx)
+				{
+					const size_t i = useOrder ? m.impl->partDrawOrder[idx] : idx;
+					const Part &p = m.impl->parts[i];
+					const bool isHidden = hidden && i < hidden->size() ? (*hidden)[i] != 0 : p.hidden;
+					const bool inBlendedPass = (p.blended || p.mesh.sortLevel > 0) || p.flash;
+					if (!isHidden && inBlendedPass == (blended != 0) && (!p.flash || showFlashes))
+						drawShown(p, gPass);
+				}
+			}
 		return;
 	}
 	for (int blended = 0; blended < 2; ++blended)   // opaque parts first, then blended & StaticSort (SortLevel 0..32)

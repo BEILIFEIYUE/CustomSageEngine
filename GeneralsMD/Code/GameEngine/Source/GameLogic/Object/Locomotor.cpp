@@ -1636,7 +1636,14 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	// OpenCNC (Red Alert 3): on the sea, the height above the water: the ships float, they do not fly
 	Real seaZ;
 	if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
+	{
+		const Bool subMoveOld = (GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD")[0] == '1') ||
+			(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1');
+		Real waterZ = seaZ;
+		if (!subMoveOld && Pathfinder::ra3Rules4Game() && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > seaZ)
+			seaZ = waterZ;
 		heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn(obj) ? m_ra3SpeedHeightOffset : 0.0f));
+	}
 	// (2026-11-01, the new pathfinding survey) the Mecha Tengu on water (JapanAntiInfantryVehicle_WaterLocomotor:
 	// SURFACE_RELATIVE_HEIGHT 0.1 over WATER, no AIR: RA3StandsOnWater) stands on the water: measured from the sea's
 	// floor it was "airborne", got no motive force and drifted (the survey's map_mp_2_feasel1: 30 seconds of drift, then
@@ -1978,7 +1985,14 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 		Real seaZ;
 		RA3Mover::countShared(RA3Mover::SHARED_SEA_LEVEL);
 		if (getSeaLevelZ(pos.x, pos.y, &seaZ) && obj->getLayer() == LAYER_GROUND)
+		{
+			const Bool subMoveOld = (GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_MOVE_OLD")[0] == '1') ||
+				(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1');
+			Real waterZ = seaZ;
+			if (!subMoveOld && Pathfinder::ra3Rules4Game() && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > seaZ)
+				seaZ = waterZ;
 			heightAboveSurface = pos.z - (seaZ + (ra3LocoXsdOn(obj) ? m_ra3SpeedHeightOffset : 0.0f));
+		}
 		else if (m_template->m_ra3StandsOnWater && LogicPhysics::surfaceRelativeOverWater(obj) && obj->getLayer() == LAYER_GROUND)
 		{
 			RA3Mover::countShared(RA3Mover::SHARED_SURFACE_REL);
@@ -3535,6 +3549,7 @@ Bool Locomotor::handleBehaviorZ(Object* obj, PhysicsBehavior *physics, const Coo
 		 ((RA3Mover::droneHoverMoverOn(obj, this) || (ra3KirovKinematicZOn() && RA3Mover::hoverFlyOn(obj, this))) &&
 		  m_template->m_ra3TakeOffAndLandingSpeed > 0.0f)) &&
 		(m_template->m_behaviorZ == Z_SURFACE_RELATIVE_HEIGHT || m_template->m_behaviorZ == Z_NO_Z_MOTIVE_FORCE) &&
+		!getFlag(PRECISE_Z_POS) &&
 		!obj->isDisabledByType(DISABLED_HELD))
 		return handleRA3TakeOffAndLanding(obj, physics);
 

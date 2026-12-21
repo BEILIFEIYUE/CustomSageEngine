@@ -505,6 +505,7 @@ struct BinaryWeaponEffectSpec
 	bool ra3NuggetPower = false;
 	int beamId = 0;
 	bool onlyIfInactive = false;
+	std::string hitGroundFX;
 	bool hasFireOnVictimObject = false;
 	bool fireOnVictimObject = false;
 	std::string attachModuleId;
@@ -612,6 +613,12 @@ struct BinaryWeaponItem
 	bool ra3NuggetsGiven = false;
 	bool ra3RevealShroudOnFire = false;
 	int ra3VirtualDamage = 0;
+	uint32_t suspendFXDelayMs = 0;
+	bool ra3CheckStatusFlagsInRangeChecks = true;
+	bool ra3HasAimDirection = false;
+	float ra3AimDirectionX = 0.0f;
+	float ra3AimDirectionY = 0.0f;
+	float ra3AimDirectionZ = 0.0f;
 
 	std::vector<BinaryWeaponEffectSpec> effects;
 	std::vector<BinaryWeaponNuggetCheckSpec> nuggetChecks;
@@ -2432,6 +2439,12 @@ struct BinaryRA3CombatAbilitySpec
 	uint32_t ra3BounceFrames = 0;
 	float ra3BounceAmount = 0.0f;
 	std::string ra3SourceId;
+	std::string ra3ParentOwnerAttachEva;
+	std::string ra3ParentAllyAttachEva;
+	std::string ra3ParentEnemyAttachEva;
+	std::string ra3ParentOwnerDiedEva;
+	std::string ra3ParentAllyDiedEva;
+	std::string ra3ParentEnemyDiedEva;
 
 	// EjectPassengers / TimeBelt / LiftObject
 	bool hasStartAbilityRange = false;

@@ -127,7 +127,7 @@ public:
 	void ra3TakeProducerLocation() { getProducerLocation(); }
 	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) taking the object over from its other AI module (AIUpdateInterface::ra3SwapTo): Generals'
 	/// producer look first (ALLOW_AIR_LOCO on with no parking place: the Sea-wing's), as its first command or update would
-	virtual void ra3TakingOver() override { getProducerLocation(); }
+	virtual void ra3TakingOver() override;
 	/// OpenCNC (rules 4, T38-14; IDA round 38 R38-18 / round 35 R35-33, E1: command 61 -> 796E70, whose jets' branch
 	/// (vt+0x1CC) goes to 54) entering its airfield as it is made (ParkingPlaceBehavior::exitObjectViaDoor): doLandingCommand
 	/// itself, not through aiDoCommand (Generals' rule there ignores an enter of the airfield it is parked at). TRUE: its

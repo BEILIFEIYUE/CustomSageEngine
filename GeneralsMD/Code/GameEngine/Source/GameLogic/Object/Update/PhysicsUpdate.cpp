@@ -1556,6 +1556,19 @@ UpdateSleepTime PhysicsBehavior::update()
 
 			mtx.Set_Z_Translation(groundZ);
 
+			if (d->m_killWhenRestingOnGround && Pathfinder::ra3Rules4Game() &&
+			    !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
+			{
+				Real seaZ = 0.0f;
+				if (TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && groundZ >= seaZ - 0.1f)
+				{
+					m_vel.x = 0.0f;
+					m_vel.y = 0.0f;
+					m_vel.z = 0.0f;
+					m_velMag = INVALID_VEL_MAG;
+				}
+			}
+
 			// this flag is ALWAYS cleared once we hit the ground.
 			setFlag(ALLOW_TO_FALL, false);
 
@@ -1583,6 +1596,19 @@ UpdateSleepTime PhysicsBehavior::update()
 			else if (getFlag(STICK_TO_GROUND) && !getFlag(ALLOW_TO_FALL))
 			{
 				mtx.Set_Z_Translation(groundZ);
+
+			if (d->m_killWhenRestingOnGround && Pathfinder::ra3Rules4Game() &&
+			    !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
+			{
+				Real seaZ = 0.0f;
+				if (TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && groundZ >= seaZ - 0.1f)
+				{
+					m_vel.x = 0.0f;
+					m_vel.y = 0.0f;
+					m_vel.z = 0.0f;
+					m_velMag = INVALID_VEL_MAG;
+				}
+			}
 			}
 		}
 
@@ -1603,6 +1629,14 @@ UpdateSleepTime PhysicsBehavior::update()
 		{
 			obj->setTransformMatrix(&mtx);
 		}
+	}
+	else if (Pathfinder::ra3Rules4Game() &&
+	         !(GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD") && GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD")[0] == '1') &&
+	         !RA3Mover::wingSpeedCarry(obj))
+	{
+		m_vel.x = 0.0f;
+		m_vel.y = 0.0f;
+		m_velMag = INVALID_VEL_MAG;
 	}
 
 	// reset the acceleration for accumulation next frame
@@ -2104,6 +2138,15 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 	// leaving a garrison)
 	if (immobile && LogicPhysics::immobileIsNotPushed(obj))
 		return;
+
+	if (!immobile && !otherImmobile && Pathfinder::ra3Rules4Game() &&
+	    !(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1'))
+	{
+		const Bool mySub = RA3WeaponStatuses::isOn(obj, "SUBMERGED") && !RA3WeaponStatuses::isOn(obj, "SURFACED");
+		const Bool hisSub = RA3WeaponStatuses::isOn(other, "SUBMERGED") && !RA3WeaponStatuses::isOn(other, "SURFACED");
+		if (mySub != hisSub)
+			return;
+	}
 
 	PhysicsBehavior* otherPhysics = other->getPhysics();
 	if (otherPhysics)

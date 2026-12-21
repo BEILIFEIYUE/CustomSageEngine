@@ -1432,7 +1432,10 @@ static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 {
 	if ( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD")[0] == '1' )
 		return FALSE;
-	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, ai->getCurLocomotor() ) || RA3Mover::droneHoverMoverOn( obj, ai->getCurLocomotor() ) )
+	const Bool airMoverOld = GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1';
+	const Bool excludeDrone = RA3Mover::droneHoverMoverOn( obj, ai != nullptr ? ai->getCurLocomotor() : nullptr ) &&
+		( airMoverOld || ( obj != nullptr && obj->isKindOf( KINDOF_DRONE ) ) );
+	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, ai->getCurLocomotor() ) || excludeDrone )
 		return FALSE;
 	goal->x = 20.0f * floorf( goal->x / 20.0f + 0.5f ) + 1.0f;
 	goal->y = 20.0f * floorf( goal->y / 20.0f + 0.5f ) + 1.0f;
@@ -2256,7 +2259,17 @@ Bool forceAttackNotAllowed( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
 	const Object *target = goalOf( state );
-	if ( target == nullptr || target->getControllingPlayer() == obj->getControllingPlayer() )
+	if ( target == nullptr )
+		return false;
+	const char *xformAbortOld = GGC_LOGIC_ENV("GGC_RA3_TRANSFORM_ATTACK_ABORT_OLD");
+	if ( Pathfinder::ra3Rules4Game() && !(xformAbortOld != nullptr && xformAbortOld[0] == '1') )
+	{
+		const CanAttackResult res = obj->getAbleToUseWeaponAgainstTarget(
+			ATTACK_CONTINUED_TARGET_FORCED, target, target->getPosition(), CMD_FROM_PLAYER );
+		if ( res == ATTACKRESULT_NOT_POSSIBLE || res == ATTACKRESULT_INVALID_SHOT )
+			return true;
+	}
+	if ( target->getControllingPlayer() == obj->getControllingPlayer() )
 		return false;
 	if ( !attackStealthCondOld() )
 		return hiddenFromUs( target );
@@ -2550,10 +2563,12 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	Weapon *weapon = obj->getCurrentWeapon();
 	if ( weapon == nullptr )
 		return;
-	if ( victim == nullptr && pos != nullptr && rauGunshipFsmOn() )
+	if ( victim == nullptr && pos != nullptr )
 	{
+		const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
+		const Bool allowMultiPos = TurretAI::ra3SlotTurretsOn() && !(multiPosOld != nullptr && multiPosOld[0] == '1');
 		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
-		if ( root != nullptr && root->getMode() == 16 )
+		if ( allowMultiPos || ( rauGunshipFsmOn() && root != nullptr && root->getMode() == 16 ) )
 			ai->ra3SetSlotTurretTargetPositions( pos );
 	}
 	const WhichTurretType tur = ai->getWhichTurretForCurWeapon();
@@ -2581,10 +2596,13 @@ static Bool weaponSetSlotAimed( Object *obj, Object *victim, const Coord3D *pos 
 	AIUpdateInterface *ai = obj->getAI();
 	if ( victim != nullptr && ai != nullptr && obj->getCurrentWeapon( &wslot ) != nullptr && ai->ra3HasSlotTurretFor( wslot ) )
 		return ai->ra3SlotTurretAimedAt( wslot, victim );
-	if ( victim == nullptr && pos != nullptr && ai != nullptr && rauGunshipFsmOn() )
+	if ( victim == nullptr && pos != nullptr && ai != nullptr )
 	{
+		const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
+		const Bool allowMultiPos = TurretAI::ra3SlotTurretsOn() && !(multiPosOld != nullptr && multiPosOld[0] == '1');
 		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
-		if ( root != nullptr && root->getMode() == 16 && obj->getCurrentWeapon( &wslot ) != nullptr && ai->ra3HasSlotTurretFor( wslot ) )
+		if ( ( allowMultiPos || ( rauGunshipFsmOn() && root != nullptr && root->getMode() == 16 ) ) &&
+		     obj->getCurrentWeapon( &wslot ) != nullptr && ai->ra3HasSlotTurretFor( wslot ) )
 			return ai->ra3SlotTurretAimedAtPos( wslot, pos );
 	}
 	return bodyAimed( obj, victim ? victim->getPosition() : pos );
@@ -2761,7 +2779,7 @@ static const Weapon *ra3LowestSlotWeapon( const Object *obj )
 
 /// OpenCNC (rules 4, E254 12-14, SLOT_BODY_AIM: 601580(1), R51C-29-1, E2 + E1) the lowest Red Alert 3 slot's weapon when that slot is a
 /// hardpoint's and its weapon not the current one (the Twinblade's rockets, its slot 1, beside its turret's chaingun); else nullptr
-static const Weapon *ra3LowestHardpointWeapon( Object *obj )
+static const Weapon *ra3LowestHardpointWeapon( Object *obj, const Coord3D *at = nullptr, Bool position = FALSE )
 {
 	Int best = -1, bestId = 0;
 	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
@@ -2773,9 +2791,28 @@ static const Weapon *ra3LowestHardpointWeapon( Object *obj )
 			bestId = id;
 		}
 	}
-	if ( best < 0 || !obj->isRA3HardpointSlotOf( (WeaponSlotType)best ) || obj->getWeaponInWeaponSlot( (WeaponSlotType)best ) == obj->getCurrentWeapon() )
+	if ( best < 0 || !obj->isRA3HardpointSlotOf( (WeaponSlotType)best ) )
 		return nullptr;
-	return obj->getWeaponInWeaponSlot( (WeaponSlotType)best );
+	const Weapon *bw = obj->getWeaponInWeaponSlot( (WeaponSlotType)best );
+	const char *slotOrderOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD");
+	const Bool slotOrderNew = Pathfinder::ra3Rules4Game() && !(slotOrderOld != nullptr && slotOrderOld[0] == '1');
+	if ( !slotOrderNew )
+		return bw == obj->getCurrentWeapon() ? nullptr : bw;
+	if ( !bw->getTemplate()->ra3FiringStatusAllows( obj ) )
+		return nullptr;
+	if ( position && at != nullptr )
+	{
+		const Int pMask = (TheTerrainLogic && TheTerrainLogic->isUnderwater(at->x, at->y)) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
+		if ( (bw->getTemplate()->getForbiddenAntiMask() & pMask) != 0 || (bw->getAntiMask() & (pMask | WEAPON_ANTI_GROUND)) == 0 )
+			return nullptr;
+	}
+	else if ( const AIUpdateInterface *ai = obj->getAI() )
+	{
+		if ( const Object *vic = ai->getCurrentVictim() )
+			if ( !WeaponSet::antiMaskTakes( bw->getAntiMask(), vic, bw->getTemplate()->getForbiddenAntiMask() ) )
+				return nullptr;
+	}
+	return bw;
 }
 
 /// 7F4650 (atk20.c, E1): does the body still turn to aim at `at` (true), with the angle d it has left (*turnBy) and the
@@ -2808,9 +2845,10 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		// OpenCNC (rules 4, E254 12-14, SLOT_BODY_AIM: 7F4650 asks 601580(1)'s weapon, the lowest slot ID's, R51C-29-1, E2 + E1; e254rk1's air_attack:
 		// the Twinblade's rockets held by the body's gate while its chaingun's turret took the aim) the lowest slot a hardpoint's: its weapon's
 		// tolerance, the body turns (its gate the body's, 712EE0). GGC_RA3_SLOT_BODY_AIM_OLD=1: as before
-		else if ( !position && AIUpdateInterface::ra3SlotBodyAimOn() )
+		else if ( (!position || !(GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD")[0] == '1')) &&
+		          AIUpdateInterface::ra3SlotBodyAimOn() )
 		{
-			if ( const Weapon *first = ra3LowestHardpointWeapon( obj ) )
+			if ( const Weapon *first = ra3LowestHardpointWeapon( obj, at, position ) )
 			{
 				tur = TURRET_INVALID;
 				weapon = first;
@@ -2821,7 +2859,10 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		// its hull still) an object with a slot turret: that slot's turret and weapon are asked below (its arc, its turn rate, busy);
 		// none holds one: the current weapon's, as before. Not for ROTATE_AIM's objects nor where SLOT_BODY_AIM gave the body the
 		// aim. GGC_RA3_AIM_HELD_SLOT_OLD=1: as before
-		if ( !position && !ai->ra3RotateToTargetOn() && !( AIUpdateInterface::ra3SlotBodyAimOn() && ra3LowestHardpointWeapon( obj ) != nullptr ) )
+		const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
+		const Bool allowHeldPos = !(multiPosOld != nullptr && multiPosOld[0] == '1');
+		if ( (!position || allowHeldPos) && !ai->ra3RotateToTargetOn() &&
+		     !( AIUpdateInterface::ra3SlotBodyAimOn() && ra3LowestHardpointWeapon( obj, at, position ) != nullptr ) )
 		{
 			WeaponSlotType ra3HeldSlot = PRIMARY_WEAPON;
 			const WhichTurretType ra3Held = ai->ra3HeldSlotTurret( &ra3HeldSlot );
@@ -4394,12 +4435,16 @@ const SageFsm::MachineDef FORCE_ATTACK_OBJECT_MACHINE =
 
 /// 8233C0 AttackPositionStateMachine (inline in the main machine's vt+0x58; round 11 b1 state_defs.tsv, E2: 92 the
 /// default; 1's success 92)
+const SageFsm::CondDef ATTACK_POSITION_MOVE_CONDS[] =
+{
+	{ &attackPositionNotAllowed,  (StateID)EXIT_MACHINE_WITH_FAILURE, 0, "may not attack (7F22B0)" },
+};
 const SageFsm::StateDef ATTACK_POSITION_ROWS[] =
 {
 	{ 92, "UnitAIAimFireAtPositionState",    &makeAimFire,      AIM_POSITION, EXIT_MACHINE_WITH_SUCCESS, EXIT_MACHINE_WITH_FAILURE,
 		ATTACK_POSITION_AIM_CONDS, 2, nullptr, 0 },
 	{ 1,  "UnitAIMoveToAttackPositionState", &makeMoveToAttack, AIM_POSITION, 92, EXIT_MACHINE_WITH_FAILURE,
-		nullptr, 0, &MOVE_TO_ATTACK_POSITION_MACHINE, 0 },
+		ATTACK_POSITION_MOVE_CONDS, 1, &MOVE_TO_ATTACK_POSITION_MACHINE, 0 },
 };
 const SageFsm::MachineDef ATTACK_POSITION_MACHINE =
 {
@@ -7683,12 +7728,18 @@ public:
 		const Real radius = goal->getGeometryInfo().getGeomType() == GEOMETRY_BOX ? goal->getGeometryInfo().getMinorRadius()
 			: goal->getGeometryInfo().getMajorRadius();
 		if ( dx * dx + dy * dy < radius * radius )
+		{
+			const Bool heliBoardOld = GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1';
+			if ( !heliBoardOld && Pathfinder::ra3Rules4Game() && goal->isKindOf( KINDOF_AIRCRAFT ) &&
+			     ( goal->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || goal->isSignificantlyAboveTerrain() ) )
+				return STATE_CONTINUE;
 			if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
 			{
 				contain->addToContain( obj );
 				if ( obj->getContainedBy() == goal )
 					return STATE_SUCCESS;
 			}
+		}
 		PerfStats::count( PerfStats::CNT_ENTER_LOOP );	// (e14_s56) -perfReport (reads only): -> 1, a new 85
 		return STATE_FAILURE;
 	}
@@ -8481,8 +8532,14 @@ public:
 		// (S9; round 24 B A1, 8006A0) in the air: its FLYING (JetAIUpdate::ra3Flying: 1002 sets it when done, 1010 clears
 		// it as it begins), not its height
 		JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() );
-		if ( m_inner == nullptr || ( ( getDef().param & HOST_UNLESS_AIRBORNE ) && jet != nullptr && jet->ra3Flying() ) )
+		const Bool airMoverOld = GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1';
+		const Bool skipTransformerTakeoff = !airMoverOld && Pathfinder::ra3Rules4Game() && !getMachineOwner()->isKindOf( KINDOF_AIRCRAFT );
+		if ( m_inner == nullptr || ( ( getDef().param & HOST_UNLESS_AIRBORNE ) && jet != nullptr && ( jet->ra3Flying() || skipTransformerTakeoff ) ) )
+		{
+			if ( skipTransformerTakeoff && jet != nullptr )
+				jet->ra3SetFlying( TRUE );
 			return STATE_SUCCESS;
+		}
 		if ( jet != nullptr && ( getDef().param & 0xFFFF ) == JetAIUpdate::RA3_JET_LANDING )
 			jet->ra3SetFlying( FALSE );	// (800350)
 		m_on = TRUE;
@@ -8914,14 +8971,22 @@ const SageFsm::StateDef HELI_FORCE_ATTACK_ROWS[] =
 	{ 1,    "UnitAIMoveToAttackObjectState", &makeMoveToAttack, AIM_FORCE_OBJECT, 91, AIR_FAILURE, FORCE_ATTACK_MOVE_CONDS, 3,
 		&MOVE_TO_ATTACK_OBJECT_MACHINE, 0 },
 };
-const SageFsm::CondDef HELI_POSITION_AIM_CONDS[] = { { &attackPositionOutOfRange, 1, 0, "out of range, weapon idle (81C5E0)" } };
-const SageFsm::CondDef HELI_POSITION_MOVE_CONDS[] = { { &attackPositionInRange, 92, 0, "in range (81C560)" } };
+const SageFsm::CondDef HELI_POSITION_AIM_CONDS[] =
+{
+	{ &attackPositionOutOfRange, 1, 0, "out of range, weapon idle (81C5E0)" },
+	{ &attackPositionNotAllowed, AIR_FAILURE, 0, "may not attack (7F22B0)" },
+};
+const SageFsm::CondDef HELI_POSITION_MOVE_CONDS[] =
+{
+	{ &attackPositionInRange, 92, 0, "in range (81C560)" },
+	{ &attackPositionNotAllowed, AIR_FAILURE, 0, "may not attack (7F22B0)" },
+};
 const SageFsm::StateDef HELI_ATTACK_POSITION_ROWS[] =
 {
 	{ 1002, "UnitAITakeOffState",              &makeHostedJet,    TAKE_OFF, 92, AIR_FAILURE, nullptr, 0, nullptr, 0 },
-	{ 92,   "UnitAIAimFireAtPositionState",    &makeAimFire,      AIM_POSITION, AIR_SUCCESS, AIR_FAILURE, HELI_POSITION_AIM_CONDS, 1,
+	{ 92,   "UnitAIAimFireAtPositionState",    &makeAimFire,      AIM_POSITION, AIR_SUCCESS, AIR_FAILURE, HELI_POSITION_AIM_CONDS, 2,
 		nullptr, 0 },
-	{ 1,    "UnitAIMoveToAttackPositionState", &makeMoveToAttack, AIM_POSITION, 92, AIR_FAILURE, HELI_POSITION_MOVE_CONDS, 1,
+	{ 1,    "UnitAIMoveToAttackPositionState", &makeMoveToAttack, AIM_POSITION, 92, AIR_FAILURE, HELI_POSITION_MOVE_CONDS, 2,
 		&MOVE_TO_ATTACK_POSITION_MACHINE, 0 },
 };
 #define AIR_MACHINE( name, ctor, rows ) { name, ctor, rows, (UnsignedShort)( sizeof(rows) / sizeof(rows[0]) ) }

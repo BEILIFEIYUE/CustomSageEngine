@@ -388,6 +388,7 @@ struct Beam
 	Coord3D target;
 	UnsignedInt start = 0, end = 0;         // logic frames
 	Real overShoot = 0;
+	Real widthScalar = 1.0f;                // Retail 0x008E8CE0: LaserStateModule+120 m_laserWidthScalar (PrematureDischargeSpecialPower)
 	bool converging = false;                // (R10.18) a ConvergingLaserState's
 	UnsignedInt convergeFrames = 0;         // (2026-10-29) its turn onto the target: Lifetime (logic frames)
 	std::vector<RA3Particles::SystemId> endSystems, startSystems;
@@ -847,7 +848,7 @@ bool drawStream(const LaserLook &look, const float from[3], const float to[3], c
 
 /// `age`: seconds since the beam lit; its textures scroll from there (U is clamped: an offset from the
 /// start of the game would leave the strip at the texture's edge)
-bool drawBeam(const LaserLook &look, const float from[3], const float to[3], const float *streamOffset, float opacity, float age, const RA3Render::View &view)
+bool drawBeam(const LaserLook &look, const float from[3], const float to[3], const float *streamOffset, float opacity, float age, const RA3Render::View &view, float widthScalar = 1.0f)
 {
 	if (look.isStream)
 		return drawStream(look, from, to, streamOffset, age, view);
@@ -869,7 +870,7 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], con
 		if (look.texture[k])
 			fx.texture(k == 0 ? "Texture1" : "Texture2", RA3Render::assetTexture(look.texture[k]));
 	float corners[4][3];
-	stripCorners(from, to, look.width, view.eye, corners);
+	stripCorners(from, to, look.width * widthScalar, view.eye, corners);
 	const float dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
 	const float length = sqrtf(dx * dx + dy * dy + dz * dz);
 	// across the beam: 0 .. UTile (clamped); along it: VTile repeats every 100 units; both scrolling. (2026-10-30, test6
@@ -1279,7 +1280,7 @@ void RA3LaserDraw::doDrawModule(const Matrix3D *transformMtx)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive, const char* targetBone, const Coord3D* localTarget)
+void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive, const char* targetBone, const Coord3D* localTarget, Real widthScalar)
 {
 	if (!m_state)
 		m_state = new LaserRuntime;
@@ -1292,6 +1293,16 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	const Object *owner = getDrawable() ? getDrawable()->getObject() : nullptr;
 	static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
 	const bool rauStrict = r.look.isUprising && !rauCompatOld;
+	if (frames == 0 && laserId >= 0)
+	{
+		if (laserId == r.look.laserStateId)
+		{
+			for (Beam &old : r.beams)
+				stopBeamSystems(old);
+			r.beams.clear();
+		}
+		return;
+	}
 	// RAU 1.0 E2: ActivateLaserNugget::fire (0x007D7790) activates LaserState before OpenCNC Weapon::privateFireWeapon
 	// calls ra3NoteFiring (Weapon.cpp:5003), so only LaserState's own stateRule enforces strictFiring here while
 	// W3DLaserDraw::updateLaser (0x00889B10) enforces strictFiring in renderAll on every render frame.
@@ -1356,6 +1367,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 				b.localTarget = *localTarget;
 			b.end = now + (frames ? frames : 1);
 			b.overShoot = overShoot;
+			b.widthScalar = widthScalar;
 			snapshotSweepLine(b);
 			return;
 		}
@@ -1376,6 +1388,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	b.start = now;
 	b.end = b.start + (frames ? frames : 1);
 	b.overShoot = overShoot;
+	b.widthScalar = widthScalar;
 	b.sweepBack = (r.look.sweepOptions & 4u) != 0 &&
 	              ((((uint32_t)b.start * 2654435761u) ^ (owner ? (uint32_t)owner->getID() * 40503u : 0u)) >> 31 != 0);
 	snapshotSweepLine(b);
@@ -1776,7 +1789,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 				viewMade = true;
 				RA3TerrainRender::makeView(camera, view);
 			}
-			const bool drawn = drawBeam(r->look, f, t, b.streamOffset, opacity, age, view);
+			const bool drawn = drawBeam(r->look, f, t, b.streamOffset, opacity, age, view, b.widthScalar);
 			static int logged = 0;
 			if (logBeams() && logged < 30)
 			{

@@ -138,6 +138,9 @@ public:
 	virtual Bool canBeSubdued() const;
 	virtual void onSubdualChange( Bool isNowSubdued );///< Override this if you want a totally different effect than DISABLED_SUBDUED
 
+	/// OpenCNC (rules 4, RA3 1.12 parity E11: 0x00744D30 -> GroundDamageFX): client-only 0-CRC ground impact FX
+	static void ra3PlayGroundDamageFX( Int fxType, Real amount, const Object *source, const Coord3D &pos );
+
 protected:
 
 	void validateArmorAndDamageFX() const;

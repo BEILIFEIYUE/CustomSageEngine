@@ -699,6 +699,14 @@ Bool Drawable::ra3MayAnimate( Bool requirePower ) const
 	const Object *obj = getObject();
 	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || !obj->isDisabled())
 		return TRUE;
+	static const Bool pantOld = getenv("GGC_RA3_PANT_ANIM_OLD") && getenv("GGC_RA3_PANT_ANIM_OLD")[0] == '1';
+	if (!pantOld && m_conditionState.anyIntersectionWith(MAKE_MODELCONDITION_MASK5(
+		MODELCONDITION_PACKING_TYPE_1,
+		MODELCONDITION_STUNNED_FLAILING,
+		MODELCONDITION_IMPENDING_DOOM,
+		MODELCONDITION_BUILD_VARIATION_ONE,
+		MODELCONDITION_BUILD_VARIATION_TWO)))
+		return TRUE;
 	if (obj->isDisabledByType(DISABLED_EMP) || obj->isDisabledByType(DISABLED_PARALYZED) || obj->isDisabledByType(DISABLED_UNMANNED))
 		return FALSE;
 	return !(requirePower && obj->isDisabledByType(DISABLED_UNDERPOWERED));
@@ -1127,6 +1135,12 @@ void Drawable::colorTint( const RGBColor* color )
 		if (m_colorTintEnvelope == nullptr)
 			m_colorTintEnvelope = newInstance(TintEnvelope);
 
+		const char *ghostOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && !(ghostOld && ghostOld[0] == '1'))
+		{
+			const RGBColor zero = {0.0f, 0.0f, 0.0f};
+			m_colorTintEnvelope->play(&zero, 0, 0, 0);
+		}
 		// remove the tint applied to the object
 		m_colorTintEnvelope->rest();
 	}
@@ -4776,10 +4790,10 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 		return;
 	std::vector<RA3UIData::BarRow> rows;
 	RA3UIData::overheadRows(obj, rows);
-	// 0x005389D0 order: PRODUCTION -> CONTAIN_PIPS (0x51EDC0) -> CARGO -> UNIT_TYPE_ICON (0x51F1C0) -> AMMO (0x528680)
+	// 0x005389D0 order: UNPACK (0x5280C0) -> PRODUCTION (0x5282A0) -> CONTAIN_PIPS (0x51EDC0) -> CARGO -> UNIT_TYPE_ICON (0x51F1C0) -> AMMO (0x528680)
 	for (const RA3UIData::BarRow &r : rows)
 	{
-		if (r.kind != RA3UIData::BarRow::PRODUCTION)
+		if (r.kind != RA3UIData::BarRow::UNPACK && r.kind != RA3UIData::BarRow::PRODUCTION)
 			continue;
 		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, BLUE);
 		y += RA3_BAR_HEIGHT + 1;
@@ -4795,7 +4809,7 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	ra3UnitTypeBadge(obj, x, y, w);
 	for (const RA3UIData::BarRow &r : rows)
 	{
-		if (r.kind == RA3UIData::BarRow::PRODUCTION || r.kind == RA3UIData::BarRow::CARGO)
+		if (r.kind == RA3UIData::BarRow::UNPACK || r.kind == RA3UIData::BarRow::PRODUCTION || r.kind == RA3UIData::BarRow::CARGO)
 			continue;
 		if (r.kind == RA3UIData::BarRow::AMMO_PIPS)
 		{
@@ -6720,6 +6734,25 @@ void TintEnvelope::play(const RGBColor *peak, UnsignedInt attackFrames, Unsigned
 {
 	setPeakColor( peak );
 
+	const char *ghostOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD");
+	if (attackFrames == 0 && TheGlobalData && TheGlobalData->m_ra3Only && !(ghostOld && ghostOld[0] == '1'))
+	{
+		m_currentColor = m_peakColor;
+		setDecayFrames( decayFrames );
+		m_sustainCounter = sustainAtPeak;
+		if (m_peakColor.Length() <= FADE_RATE_EPSILON && sustainAtPeak == 0)
+		{
+			m_envState = ENVELOPE_STATE_REST;
+			m_affect = FALSE;
+		}
+		else
+		{
+			m_envState = sustainAtPeak ? ENVELOPE_STATE_SUSTAIN : ENVELOPE_STATE_DECAY;
+			m_affect = TRUE;
+		}
+		return;
+	}
+
 	setAttackFrames( attackFrames );
 	setDecayFrames( decayFrames );
 
@@ -6792,6 +6825,9 @@ void TintEnvelope::update( Real stepMult )
 
 			if (attackRate.Length() > delta.Length() || delta.Length() <= FADE_RATE_EPSILON)
 			{
+				const char *ghostOld = getenv("GGC_RA3_GHOST_SHADER_PARITY_OLD");
+				if (TheGlobalData && TheGlobalData->m_ra3Only && !(ghostOld && ghostOld[0] == '1'))
+					m_currentColor = m_peakColor;
 				// We are at the peak
 				if ( m_sustainCounter )
 				{

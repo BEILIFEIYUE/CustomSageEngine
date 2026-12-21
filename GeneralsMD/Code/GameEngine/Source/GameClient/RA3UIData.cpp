@@ -749,10 +749,27 @@ static bool uiPlaceQueueR3On()
 
 /// how far the item of a queue type of an object is (5282A0 -> 717A60 -> 70F350: the queue's current item, else the one put
 /// down and unpacking; none: 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced:
-/// one unpacking counts); the rest: under GGC_RA3_UI_PLACE_QUEUE_R3_OLD (unset), the first active entry in ProductionUpdate
-/// matching that queue row (UPGRADE vs unit queue type, so a factory producing a unit and researching an upgrade at once reports
-/// both rows); =1: firstProduction() only, as before.
-float queueProgress(const Object *o, int queue, size_t types)
+/// one unpacking counts), falling through to ProductionUpdate on its first queue when idle under GGC_RA3_UPGRADE_UI_EVA_BAR_OLD
+/// (unset) so an active/held upgrade on the Construction Yard displays its blue progress bar (0x005282A0 / 0x00805320, E1 + E2).
+bool upgradeUiEvaBarOn()
+{
+	const char *v = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+bool unpackProgressBarOn()
+{
+	const char *v = getenv("GGC_RA3_UNPACK_PROGRESS_BAR_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+bool eggQueueUiOn()
+{
+	const char *v = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQueue, int firstQueue)
 {
 	if (queue == 0 || queue == 1)
 		if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o))
@@ -762,9 +779,14 @@ float queueProgress(const Object *o, int queue, size_t types)
 				{
 					Real progress = 0;
 					Bool held = FALSE;
-					return cq->queueWhat(i, &progress, &held, TRUE) ? wholePercent(progress) : 0.0f;
+					if (cq->queueWhat(i, &progress, &held, TRUE))
+						return wholePercent(progress);
+					if (!upgradeUiEvaBarOn() && !eggQueueUiOn())
+						return 0.0f;
+					break;
 				}
-			return 0.0f;
+			if (!upgradeUiEvaBarOn() && !eggQueueUiOn())
+				return 0.0f;
 		}
 	ProductionUpdateInterface *pu = const_cast<Object *>(o)->getProductionUpdateInterface();
 	if (!pu)
@@ -774,6 +796,8 @@ float queueProgress(const Object *o, int queue, size_t types)
 		const char *wantQName = RA3UIData::queueTypeName(queue);
 		auto matchesRow = [&](const ProductionEntry *e) -> bool
 		{
+			if (upgradeUiEvaBarOn() && e->getProductionType() == PRODUCTION_UPGRADE)
+				return hasUpgradeQueue ? (queue == 5) : (queue == firstQueue);
 			if (types > 1)
 			{
 				if (queue == 5)
@@ -801,8 +825,20 @@ float queueProgress(const Object *o, int queue, size_t types)
 	const ProductionEntry *e = pu->firstProduction();
 	if (!e)
 		return 0.0f;
-	if (types > 1 && (e->getProductionType() == PRODUCTION_UPGRADE) != (queue == 5))
+	if (upgradeUiEvaBarOn() && e->getProductionType() == PRODUCTION_UPGRADE)
+	{
+		if (!(hasUpgradeQueue ? (queue == 5) : (queue == firstQueue)))
+			return 0.0f;
+	}
+	else if (types > 1 && (e->getProductionType() == PRODUCTION_UPGRADE) != (queue == 5))
 		return 0.0f;
+	else if (eggQueueUiOn() && types > 1 && e->getProductionType() == PRODUCTION_UNIT)
+	{
+		const char *wantQName = RA3UIData::queueTypeName(queue);
+		const ThingTemplate *ut = e->getProductionObject();
+		if (wantQName && ut && !ut->getRA3QueueType().isEmpty() && strcmp(ut->getRA3QueueType().str(), wantQName) != 0)
+			return 0.0f;
+	}
 	return wholePercent(e->getPercentComplete() * 0.01f);
 }
 
@@ -835,6 +871,19 @@ bool RA3UIData::upgradeHelp(const char *upgrade, UpgradeHelp &out)
 	out.description = t.getString("Description");
 	out.typeDescription = t.getString("TypeDescription");
 	out.acquireHint = t.getString("AcquireHint");
+	auto evaRef = [&](const char *field) -> std::string
+	{
+		const Asset *ev = t.getRef(field);
+		if (!ev)
+			if (const uint32_t slot = t.offset(field))
+				ev = refAsset(*u, slot, "EvaEvent");
+		if (!ev)
+			ev = findAsset("EvaEvent", t.getId(field));
+		return ev ? ev->instanceName() : std::string();
+	};
+	out.evaStarted = evaRef("LocalPlayerProductionStartedEvaEvent");
+	out.evaOnHold = evaRef("LocalPlayerBuildOnHoldEvaEvent");
+	out.evaCancelled = evaRef("LocalPlayerBuildCancelledEvaEvent");
 	return true;
 }
 
@@ -1074,19 +1123,44 @@ void RA3UIData::overheadRows(const Object *o, std::vector<BarRow> &out)
 	out.clear();
 	if (!o || !o->getTemplate())
 		return;
+	// 5389D0 -> 5280C0 -> 6FD550 -> 6F6CB0 (E2): StructureUnpackUpdate progress bar (anyone's), drawn right above production rows
+	if (unpackProgressBarOn())
+	{
+		if (const RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(o))
+		{
+			if (u->isActive())
+			{
+				BarRow r;
+				r.kind = BarRow::UNPACK;
+				r.queue = -1;
+				r.ratio = clamp01(u->ra3Fraction());
+				out.push_back(r);
+			}
+		}
+	}
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	const ObjectHelp *h = helpOf(o->getTemplate()->getName().str());
 	// 5282A0: the local player's (or, watching, anyone's): a row for each queue type it has, in the table's order, idle ones empty
 	if (h && !h->queues.empty() && me && (me->isPlayerObserver() || o->getControllingPlayer() == me))
+	{
+		const bool hasUpgradeQueue = std::find(h->queues.begin(), h->queues.end(), 5) != h->queues.end();
+		int firstQueue = -1;
+		for (int q = 0; q <= 6; ++q)
+			if (std::find(h->queues.begin(), h->queues.end(), q) != h->queues.end())
+			{
+				firstQueue = q;
+				break;
+			}
 		for (int q = 0; q <= 6; ++q)
 			if (std::find(h->queues.begin(), h->queues.end(), q) != h->queues.end())
 			{
 				BarRow r;
 				r.kind = BarRow::PRODUCTION;
 				r.queue = q;
-				r.ratio = queueProgress(o, q, h->queues.size());
+				r.ratio = queueProgress(o, q, h->queues.size(), hasUpgradeQueue, firstQueue);
 				out.push_back(r);
 			}
+	}
 	// 528500: a miner's load of its DeliveryCapacity, else an ore node's ore left of its MaximumGatheredValue, never less than
 	// trunc(0.05 x it) (an empty one still shows 5 %); anyone's
 	int a = 0, b = 0;

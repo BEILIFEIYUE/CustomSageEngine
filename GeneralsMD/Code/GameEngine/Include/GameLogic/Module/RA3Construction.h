@@ -408,6 +408,7 @@ public:
 	/// (rules 4, E134; 6F6E80, E1 + E2) how far it has unpacked, 0..1: (now - its begin, or the pause's frame - its begin while
 	/// paused) / its frames; 0 not begun
 	Real ra3Fraction() const;
+	Bool isActive() const { return m_active; }
 	/// (E134; 746730 -> 6F70D0 / 7467A0 -> 6F7160, E1) the yard's pause (the money short, or the player's right click) and its
 	/// end: the same fields as a disable's (S-A3c)
 	void ra3YardPause();

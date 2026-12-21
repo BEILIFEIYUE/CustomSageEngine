@@ -513,6 +513,7 @@ public:
 	Bool isRA3InterleavedFiring() const { return m_weaponSet.isRA3InterleavedFiring(); }
 	/// (rules 4, E252 12-14, KNOCK_NOFIRE: R51-05, 759DF0 asked for each slot, E2) none while it is thrown or lies (ra3KnockHoldsFire)
 	void fireIndependentWeapons(Object *victim) { if (!ra3KnockHoldsFire()) m_weaponSet.fireIndependentWeapons(this, victim); }
+	void fireIndependentWeapons(const Coord3D *pos) { if (!ra3KnockHoldsFire()) m_weaponSet.fireIndependentWeapons(this, pos); }
 	/// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0 for its interleaved slot in the fire round (WeaponSet::ra3InterleavePick), and
 	/// the AI's own current weapon put back after it
 	void ra3InterleavePick() { m_weaponSet.ra3InterleavePick(this); }

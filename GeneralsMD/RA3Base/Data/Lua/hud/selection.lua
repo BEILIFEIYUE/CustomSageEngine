@@ -312,7 +312,8 @@ end
 -- then OBJECT_UPGRADE / PLAYER_UPGRADE with a UnitAbilityButtonTemplate (Empire barracks / Mecha Bay / naval yard Tech2 -> Tech3,
 -- Allied outpost / construction yard clearance).
 local function upgradeAbility(o)
-  if o.underConstruction or o.selling then
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  if o.underConstruction or o.selling or (gateUnpack and o.unpacking) then
     return nil
   end
   local cmds = game.commands(o.id)
@@ -872,7 +873,8 @@ function selection.update(ms)
   end
   -- (R11.1) a transport's evacuate (EVACUATE, with its button): usable when one of the selected ones that has it
   -- carries someone and is not on the water (the Riptide ACV's description: on land only)
-  if not ability then
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  if not ability and not (gateUnpack and (first.underConstruction or first.unpacking or first.selling)) then
     for _, a in ipairs(game.abilities(first.id)) do
       if not ability and a.type == "EVACUATE" and a.buttons and #a.buttons > 0 then
         local loaded = false
@@ -887,7 +889,8 @@ function selection.update(ms)
       end
     end
   end
-  if not ability then
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  if not ability and not (gateUnpack and (first.underConstruction or first.unpacking or first.selling)) then
     for _, a in ipairs(game.abilities(first.id)) do
       -- (E227 12-11, UI-2: the playtest 12-09 issue 20) only a BuildUnit button's (UnitAbilityButtonTemplate: the three refineries'
       -- miners alone, E2): a refinery's (KindOf REFINERY; its button data has no StateData, so game.abilities may give no kind for

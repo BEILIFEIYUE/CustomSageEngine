@@ -5120,6 +5120,9 @@ void RA3ModelDraw::poseNow()
 					to.q[k] *= len;
 				for (int k = 0; k < 3; ++k)
 					to.t[k] = from.t[k] * (1 - w) + to.t[k] * w;
+				static const bool skin2Old = getenv("GGC_RA3_SKIN2_PARITY_OLD") && getenv("GGC_RA3_SKIN2_PARITY_OLD")[0] == '1';
+				if (!skin2Old)
+					to.visibility = from.visibility * (1 - w) + to.visibility * w;
 			}
 	}
 	r.poseModel = r.model;

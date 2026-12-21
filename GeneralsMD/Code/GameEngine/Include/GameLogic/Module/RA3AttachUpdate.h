@@ -202,6 +202,12 @@ public:
 	UnsignedInt m_ra3BounceFrames = 4;    ///< (E214, FLAGS2: data +308) trunc(BounceTimeout x 15) (the XSD's 0.33 s: 4)
 	Real m_ra3BounceAmount = 0.2f;        ///< (E214, FLAGS2: data +304) BounceAmount (the drawable's; not drawn)
 	AsciiString m_ra3SourceId;            ///< Original <AttachUpdate id="..."> tag or hash for AttachNugget.AttachModuleId
+	AsciiString m_ra3ParentOwnerAttachEva;
+	AsciiString m_ra3ParentAllyAttachEva;
+	AsciiString m_ra3ParentEnemyAttachEva;
+	AsciiString m_ra3ParentOwnerDiedEva;
+	AsciiString m_ra3ParentAllyDiedEva;
+	AsciiString m_ra3ParentEnemyDiedEva;
 
 	Bool scans() const { return (m_flags & (FIND_BEST_PARENT | SCAN_FOR_NEW_PARENT_WHEN_DETACHED)) != 0; }
 	Bool ra3Bit(Int bit) const { return ((m_ra3Flags >> bit) & 1u) != 0; }	///< (E214) one of RA3Flags' bits

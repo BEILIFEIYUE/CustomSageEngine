@@ -153,14 +153,29 @@ void RA3EjectPassengersUpdate::callOffOnCommand()
 //-------------------------------------------------------------------------------------------------
 static void setFlying( Object *passenger, Bool on )
 {
-	passenger->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
-	if (on)
+	const Bool selOld = GGC_LOGIC_ENV("GGC_RA3_PARACHUTE_SELECT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PARACHUTE_SELECT_OLD")[0] == '1';
+	if (!Pathfinder::ra3Rules4Game() || selOld)
 	{
-		passenger->setDisabled(DISABLED_HELD);
-		TheGameLogic->deselectObject(passenger, PLAYERMASK_ALL, TRUE);
+		passenger->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
+		if (on)
+		{
+			passenger->setDisabled(DISABLED_HELD);
+			TheGameLogic->deselectObject(passenger, PLAYERMASK_ALL, TRUE);
+		}
+		else
+			passenger->clearDisabled(DISABLED_HELD);
 	}
 	else
-		passenger->clearDisabled(DISABLED_HELD);
+	{
+		passenger->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS), on);
+		if (on)
+			passenger->setDisabled(DISABLED_FREEFALL);
+		else
+		{
+			passenger->clearDisabled(DISABLED_FREEFALL);
+			passenger->clearDisabled(DISABLED_HELD);
+		}
+	}
 	if (Drawable *draw = passenger->getDrawable())
 		draw->setDrawableHidden(on && RA3EjectPassengersUpdate::hiddenFlight());
 	if (!on)
@@ -401,6 +416,38 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 		if (m_moving && obj->getAI())
 			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_moving = FALSE;
+		const char *bfOld = GGC_LOGIC_ENV("GGC_RA3_BULLFROG_FACE_WATER_OLD");
+		const Bool faceTargetFirst = !(bfOld != nullptr && bfOld[0] == '1') &&
+			TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			m_targeted && !d->m_ignoreTargetLocation &&
+			!obj->isKindOf(KINDOF_IMMOBILE) && !obj->isKindOf(KINDOF_STRUCTURE) && !obj->isKindOf(KINDOF_AIRCRAFT) &&
+			obj->getAI() != nullptr;
+		if (faceTargetFirst)
+		{
+			m_state = STATE_FACE;
+			m_faceUntil = now + 3 * LOGICFRAMES_PER_SECOND;
+			RA3Orders::aiFacePosition(obj->getAI(), RA3Orders::ORIGIN_ABILITY, &m_targetPos, CMD_FROM_AI);
+		}
+		else
+		{
+			m_state = STATE_EJECTING;
+			m_nextEject = now;
+		}
+	}
+	if (m_state == STATE_FACE)
+	{
+		Real off = DETMATH_atan2f(m_targetPos.y - obj->getPosition()->y, m_targetPos.x - obj->getPosition()->x) - obj->getOrientation();
+		while (off > PI)
+			off -= 2.0f * PI;
+		while (off < -PI)
+			off += 2.0f * PI;
+		const Real tolerance = 0.15707964f;
+		if (fabsf(off) >= tolerance && now < m_faceUntil)
+			return UPDATE_SLEEP_NONE;
+		if (fabsf(off) < tolerance)
+			obj->setOrientation(DETMATH_atan2f(m_targetPos.y - obj->getPosition()->y, m_targetPos.x - obj->getPosition()->x));
+		if (obj->getAI())
+			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_state = STATE_EJECTING;
 		m_nextEject = now;
 	}

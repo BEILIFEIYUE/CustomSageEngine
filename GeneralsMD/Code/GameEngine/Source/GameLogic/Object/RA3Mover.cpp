@@ -290,8 +290,10 @@ Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 Bool RA3Mover::wingsOn( const Object *obj )
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_WINGS_MOVER_OLD")[0] == '1';
-	if (old || obj == nullptr || !Pathfinder::ra3Rules4Game() || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ) ||
-	    !obj->isSignificantlyAboveTerrain())
+	const Bool airMoverOld = GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1';
+	if (old || obj == nullptr || !Pathfinder::ra3Rules4Game() || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
+		return FALSE;
+	if (!obj->isSignificantlyAboveTerrain() && (airMoverOld || obj->isKindOf( KINDOF_AIRCRAFT )))
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
 	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
@@ -325,13 +327,14 @@ Bool RA3Mover::droneHoverMoverOn( const Object *obj, const Locomotor *loco )
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DRONE_HOVER_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DRONE_HOVER_MOVER_OLD")[0] == '1';
 	const Bool hoverOld = GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD")[0] == '1';
+	const Bool airMoverOld = GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1';
 	if (old || hoverOld || obj == nullptr || loco == nullptr)
 		return FALSE;
 	if (!Pathfinder::ra3Rules4Game() || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ))
 		return FALSE;
 	if (loco->getLocomotorTemplate()->getRA3Appearance() != RA3_APP_HOVER || (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) == 0)
 		return FALSE;
-	if (loco->getRA3TakeOffAndLandingSpeed() <= 0.0f)
+	if (airMoverOld && loco->getRA3TakeOffAndLandingSpeed() <= 0.0f)
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
 	if (ai == nullptr || ai->getJetAIUpdate() != nullptr)

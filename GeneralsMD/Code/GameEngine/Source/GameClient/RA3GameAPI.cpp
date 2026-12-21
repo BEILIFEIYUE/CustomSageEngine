@@ -473,7 +473,8 @@ void uiPowerState(const Object *o, const SpecialPowerModuleInterface *sp, Real &
 	for (BehaviorModule **m = o->getBehaviorModules(); tpl && m && *m; ++m)
 	{
 		const SpecialPowerUpdateInterface *spu = (*m)->getSpecialPowerUpdateInterface();
-		if (spu && spu->ra3IsForPower(tpl) && spu->isActive())
+		const RA3SpecialAbilityUpdate *ra3sa = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m);
+		if (spu && spu->ra3IsForPower(tpl) && spu->isActive() && !(ra3sa && ra3sa->ra3CanRetriggerReplace()))
 		{
 			outRunning = true;
 			break;
@@ -630,6 +631,8 @@ int gObject(lua_State *L)
 	const Bool building = o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
 	setBool(L, "underConstruction", building != FALSE);
 	setNumber(L, "constructed", building ? o->getConstructionPercent() : 100);
+	const RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(o);
+	setBool(L, "unpacking", (unpack && unpack->isActive()) || RA3WeaponStatuses::isOn(o, "UNPACKING") != FALSE);
 	const RA3StructureSellUpdate *sell = RA3StructureSellUpdate::of(o);
 	setBool(L, "selling", sell && sell->isSelling());
 	// (R10.14) whether it can be sold at all: not what the game marks NOT_SELLABLE (its tech buildings, civilian
@@ -718,7 +721,7 @@ int gObject(lua_State *L)
 	{
 		std::vector<RA3UIData::BarRow> rows;
 		RA3UIData::overheadRows(o, rows);
-		static const char *const KINDS[] = {"production", "cargo", "ammoBar", "ammoPips"};
+		static const char *const KINDS[] = {"production", "cargo", "ammoBar", "ammoPips", "unpack"};
 		lua_createtable(L, static_cast<int>(rows.size()), 0);
 		for (size_t k = 0; k < rows.size(); ++k)
 		{
@@ -921,6 +924,20 @@ int gCommands(lua_State *L)
 			cost = owner ? t->calcCostToBuild(owner) : 0;
 			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 			why = cq ? cq->whyNot(t) : "not a construction yard";
+			const char *eggUiOld = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
+			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(eggUiOld && eggUiOld[0] == '1'))
+			{
+				const AsciiString &qt = t->getRA3QueueType();
+				if (qt == "MAIN_STRUCTURE" || qt == "OTHER_STRUCTURE")
+					if (const ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
+						for (const ProductionEntry *pe = pu->firstProduction(); pe; pe = pu->nextProduction(pe))
+							if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && pe->getProductionObject()->getRA3QueueType() == qt) ||
+							    (pe->getProductionType() == PRODUCTION_UPGRADE && qt == "MAIN_STRUCTURE"))
+							{
+								why = "its queue is busy";
+								break;
+							}
+			}
 		}
 		else if (type == GUI_COMMAND_UNIT_BUILD && t)
 		{
@@ -933,6 +950,30 @@ int gCommands(lua_State *L)
 			                                  "queue full", "no parking place", "as many as allowed"};
 			const CanMakeType can = TheBuildAssistant->canMakeUnit(o, t);
 			why = static_cast<unsigned>(can) < 7 ? CAN[can] : "it cannot";
+			const char *eggUiOld = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
+			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(eggUiOld && eggUiOld[0] == '1'))
+			{
+				const AsciiString &qt = t->getRA3QueueType();
+				if (qt == "MAIN_STRUCTURE" || qt == "OTHER_STRUCTURE")
+				{
+					if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o))
+						for (Int qi = 0; qi < cq->queueCount(); ++qi)
+							if (cq->queueName(qi) == qt && cq->queueWhat(qi, nullptr, nullptr, TRUE) != nullptr)
+							{
+								why = "its queue is busy";
+								break;
+							}
+					if (!why)
+						if (const ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
+							for (const ProductionEntry *pe = pu->firstProduction(); pe; pe = pu->nextProduction(pe))
+								if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && pe->getProductionObject()->getRA3QueueType() == qt) ||
+								    (pe->getProductionType() == PRODUCTION_UPGRADE && qt == "MAIN_STRUCTURE"))
+								{
+									why = "its queue is busy";
+									break;
+								}
+				}
+			}
 		}
 		else if ((type == GUI_COMMAND_OBJECT_UPGRADE || type == GUI_COMMAND_PLAYER_UPGRADE) && u)
 		{
@@ -960,6 +1001,15 @@ int gCommands(lua_State *L)
 			// RA3ConstructionQueue::mainBusy, which MSG_RA3_RESEARCH refuses, RA3Commands.cpp, E2), its production queue full
 			// (ProductionUpdate::canQueueUpgrade). GGC_RA3_UPGRADE_BUTTON_BUSY_OLD=1: not looked at, as before
 			static const bool busyOld = getenv("GGC_RA3_UPGRADE_BUTTON_BUSY_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_BUSY_OLD")[0] == '1';
+			const char *gateOld = getenv("GGC_RA3_UNPACK_PROD_GATE_OLD");
+			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(gateOld && gateOld[0] == '1'))
+			{
+				const RA3StructureUnpackUpdate *upk = RA3StructureUnpackUpdate::of(o);
+				const RA3StructureSellUpdate *sl = RA3StructureSellUpdate::of(o);
+				if (o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || o->testStatus(OBJECT_STATUS_SOLD) ||
+				    (upk && upk->isActive()) || (sl && sl->isSelling()))
+					why = "factory disabled";
+			}
 			if (!why && !busyOld)
 			{
 				const RA3ConstructionQueue *ucq = RA3ConstructionQueue::of(o);
@@ -1007,6 +1057,66 @@ int gCommands(lua_State *L)
 				if (u && owner)
 					setNumber(L, "buildTime", u->calcTimeToBuild(owner) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
 			}
+			const char *upgUiOld = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
+			if (u && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(upgUiOld && upgUiOld[0] == '1'))
+			{
+				// 0x00AD8B50 -> 0x00AD8BC0 -> 0x00ACE630 -> 0x00AC81B0 (E1 + E2): NeededUpgrade first, RequiredObject second
+				const std::vector<AsciiString> &needUpg = u->getRA3NeededUpgrades();
+				const std::vector<AsciiString> &reqObj = u->getRA3RequiredObjects();
+				if (!needUpg.empty() || !reqObj.empty())
+				{
+					Sage::ScopedGame sg(gameForPlayerOrName(owner, u->getUpgradeName().str()));
+					lua_createtable(L, static_cast<int>(needUpg.size() + reqObj.size()), 0);
+					lua_Integer pn = 0;
+					Bool allMet = TRUE;
+					for (const AsciiString &nuAsc : needUpg)
+					{
+						const UpgradeTemplate *nu = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(nuAsc) : nullptr;
+						Bool met = FALSE;
+						if (nu)
+						{
+							if (nu->getUpgradeType() == UPGRADE_TYPE_PLAYER)
+								met = owner && owner->hasUpgradeComplete(nu);
+							else
+								met = o->hasUpgrade(nu);
+						}
+						if (!met)
+							allMet = FALSE;
+						RA3UIData::UpgradeHelp nuh;
+						lua_createtable(L, 0, 3);
+						setString(L, "name", nuAsc.str());
+						if (RA3UIData::upgradeHelp(nuAsc.str(), nuh) && !nuh.displayName.empty())
+							setString(L, "key", nuh.displayName.c_str());
+						else if (nu && nu->getDisplayNameLabel().isNotEmpty())
+							setString(L, "key", nu->getDisplayNameLabel().str());
+						setBool(L, "met", met != FALSE);
+						lua_rawseti(L, -2, ++pn);
+					}
+					for (const AsciiString &roAsc : reqObj)
+					{
+						const ThingTemplate *pt = TheThingFactory ? TheThingFactory->findTemplate(roAsc, FALSE) : nullptr;
+						Int count = 0;
+						if (owner && pt)
+							owner->ra3DepCountObjects(1, &pt, &count, TRUE, TRUE);
+						const Bool met = count >= 1;
+						if (!met)
+							allMet = FALSE;
+						RA3UIData::ObjectHelp roh;
+						AsciiString shownName;
+						if (pt)
+							shownName.translate(pt->getDisplayName());
+						lua_createtable(L, 0, 4);
+						setString(L, "name", roAsc.str());
+						if (RA3UIData::objectHelp(roAsc.str(), roh) && !roh.displayName.empty())
+							setString(L, "key", roh.displayName.c_str());
+						setString(L, "displayName", pt && shownName.isNotEmpty() ? shownName.str() : roAsc.str());
+						setBool(L, "met", met != FALSE);
+						lua_rawseti(L, -2, ++pn);
+					}
+					lua_setfield(L, -2, "prerequisites");
+					setBool(L, "prereqMet", allMet != FALSE);
+				}
+			}
 		}
 		setInteger(L, "cost", cost);
 		setBool(L, "available", why == nullptr);
@@ -1028,10 +1138,12 @@ int gQueue(lua_State *L)
 	for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
 	{
 		const bool unit = e->getProductionType() == PRODUCTION_UNIT;
-		lua_createtable(L, 0, 4);
+		lua_createtable(L, 0, 5);
 		setString(L, "kind", unit ? "unit" : "upgrade");
 		setString(L, "name", unit ? (e->getProductionObject() ? e->getProductionObject()->getName().str() : "?")
 		                          : (e->getProductionUpgrade() ? e->getProductionUpgrade()->getUpgradeName().str() : "?"));
+		if (unit && e->getProductionObject() && !e->getProductionObject()->getRA3QueueType().isEmpty())
+			setString(L, "queue", e->getProductionObject()->getRA3QueueType().str());
 		setNumber(L, "progress", e->getPercentComplete() / 100.0);
 		setBool(L, "held", e->isRA3OnHold() != FALSE);
 		lua_rawseti(L, -2, ++n);

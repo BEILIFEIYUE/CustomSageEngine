@@ -1,0 +1,194 @@
+# soviet_playtest_parity: Automated RA3 1.12 parity verification for Soviet items S1-S15 (rules 4, map_mp_2_feasel1).
+# Verifies binary (d) and INI (ini, DIFFBIND=OK) parity across:
+# - S1 & S2: Placement ghost cursor state/tint & Flak Trooper 2-bone skinned draw/attack
+# - S3: Bullfrog turns to face rear ejection target & rejects water target locations (red cursor)
+# - S5: Soviet Engineer bunker assembly sets BUILD_VARIATION_ONE and keeps build animation unpaused
+# - S6 & S7: Twinblade lands to board infantry, takes off & moves when ordered, and aligns within 10 deg to fire rockets + chin gun
+# - S8: Kirov Gastroburners & Dreadnought Sacrifice self-damage do NOT trigger UnitUnderAttack EVA
+# - S9: Akula Ultra Torpedoes collide with surface ships when unengaged & preserve force-attack state
+# - S11: Parachuting infantry ejected from Bullfrog are selectable mid-air
+# - S12: Apocalypse magnetic harpoon sets WEAPONSTATE_ONE while active and clears cleanly on release
+# - S13 & S14: Terror Drone stasis release does not rubberband/slide moving target; normal attach sets MODELCONDITION_HIDDEN (drawn) & plays UnitInfected EVA
+# - S15: Twinblade killed over water collides wreck with water surface (z >= 195) instead of sinking straight through water
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Soviet Allies
+0: anchor at 1520 1980
+0: money 50000
+0: lua tests.game.soviet_playtest_parity
+
+# --- S1 & S2: Soviet ConYard & Flak Trooper ---
+0: spawn scy me SovietConstructionYard near start 300 350 facing 270
+0: spawn flak me SovietAntiVehicleInfantry near start 50 350 facing 0
+0: spawn flak_vic enemy AlliedAntiVehicleVehicleTech1 near flak 110 0 facing 180
+
+# --- S3 & S11: Bullfrog on open flat grass facing 180 (west) ejecting passenger to REAR (+250, 0 = east = 0 deg) & Parachute Selectability ---
+0: spawn bf me SovietAntiAirShip_Ground near start -150 200 facing 180
+0: spawn c_para me SovietAntiInfantryInfantry near bf -50 0 facing 0
+
+# --- S5: Soviet Engineer Bunker Build Animation on flat grass (north of bf, zero overlap) ---
+0: spawn seng me SovietEngineer near start -150 420 facing 0
+
+# --- S6 & S7: Twinblade Transport Landing/Takeoff & Rocket Aim ---
+0: spawn tb_tr me SovietAntiGroundAircraft near start -150 -150 facing 0
+0: spawn c_board me SovietAntiInfantryInfantry near start -150 -180 facing 0
+0: spawn tb_atk me SovietAntiGroundAircraft near start 350 -150 facing 90
+0: spawn tb_vic enemy AlliedAntiVehicleVehicleTech1 near tb_atk 160 0 facing 180
+
+# --- S8: Kirov & Dreadnought Self-Damage Abilities (No UnderAttack EVA) ---
+0: spawn kirov me SovietBomberAircraft near start 650 200 facing 0
+0: spawn dread me SovietAntiStructureShip at 650 1850 facing 90 onwater
+
+# --- S9: Akula Ultra Torpedoes Unengaged Collision & Force-Attack Preservation ---
+0: spawn ak_idle me SovietAntiNavyShipTech2 at 300 1550 facing 0 onwater
+0: spawn ak_ship1 enemy AlliedAntiNavyShipTech1 at 480 1550 facing 180 onwater
+0: spawn ak_fa me SovietAntiNavyShipTech2 at 300 1200 facing 0 onwater
+0: spawn ak_ship2 enemy AlliedAntiNavyShipTech1 at 510 1200 facing 180 onwater
+
+# --- S12: Apocalypse Harpoon WEAPONSTATE_ONE ---
+0: spawn apoc me SovietAntiVehicleVehicleTech3 near start -650 0 facing 0
+0: spawn apoc_vic enemy AlliedAntiVehicleVehicleTech1 near apoc 120 0 facing 180
+
+# --- S13 & S14: Terror Drone Stasis Stop (No Slide) & Infected Sparks (HIDDEN + UnitInfected EVA) ---
+0: spawn td_stasis me SovietScoutVehicle near start -650 -300 facing 0
+0: spawn move_tank enemy AlliedAntiVehicleVehicleTech1 near td_stasis 110 -80 facing 90
+0: spawn my_tank me SovietAntiVehicleVehicleTech1 near start -250 -420 facing 0
+0: spawn enemy_td enemy SovietScoutVehicle near my_tank 110 0 facing 180
+
+# --- S15: Twinblade Wreck Water Collision ---
+0: spawn tb_wat me SovietAntiGroundAircraft at 350 2250 facing 0 onwater
+
+0: everyone stance HOLD_FIRE
+2: all stop
+3: flak_vic stop
+3: tb_vic stop
+3: ak_ship1 stop
+3: ak_ship2 stop
+3: apoc_vic stop
+3: enemy_td stop
+
+# Load Bullfrog passenger
+5: c_para enter bf
+
+# S2: Flak Trooper attacks enemy vehicle
+8: flak attack flak_vic
+
+# S5: Soviet Engineer builds bunker on flat grass
+8: seng ability RA3_SpecialPower_ConstructSovietBunker near seng 40 0
+
+# S7: Twinblade tb_atk (facing 90 = north) attacks tb_vic due east (0 deg): turns nose 90 deg to ~0 deg and fires chin gun + rockets!
+12: measure tb_atk vs tb_vic
+14: tb_atk attack tb_vic
+
+# S8: Kirov & Dreadnought activate self-damaging abilities -> NO UnitUnderAttack EVA!
+12: kirov ability RA3_SpecialPower_ToggleAfterburners
+12: dread ability RA3_SpecialPower_ToggleRapidLaunch
+
+# S9A: Unengaged submerged Akula fires SuperTorpedos -> collides with & damages ak_ship1!
+20: expect ak_idle status SUBMERGED
+22: ak_idle ability RA3_SpecialPower_SuperTorpedos
+
+# S9B: Force-attacking Akula fires SuperTorpedos -> stays in force-attack & keeps firing torpedoes!
+10: measure ak_fa vs ak_ship2
+12: ak_fa forceattack ak_ship2
+45: ak_fa ability RA3_SpecialPower_SuperTorpedos
+
+# S12: Apocalypse toggles Harpoon and drags low-HP apoc_vic
+10: apoc_vic health 15
+12: apoc ability RA3_SpecialPower_Harpoon
+16: apoc attack apoc_vic
+
+# S13: move_tank drives north; td_stasis toggles Stasis Ray and freezes it
+10: td_stasis ability RA3_SpecialPower_ToggleBinaryWeapons
+14: move_tank move near move_tank 0 400
+18: td_stasis attack move_tank
+
+# S15: Twinblade killed over water once airborne
+30: expect tb_wat airborne
+32: tb_wat kill
+
+# S6: Once tb_tr climbs to cruising height (> 110), order c_board to enter tb_tr -> tb_tr lands!
+35: expect tb_tr airborne
+35: expect tb_tr height > 110
+36: c_board enter tb_tr
+
+# --- Assertions ---
+# S5: Soviet Engineer assembling bunker has BUILD_VARIATION_ONE and animpaused no
+25: expect seng condition BUILD_VARIATION_ONE
+25: expect seng animpaused no
+
+# S3: At frame 35 bf has 1 passenger and faces 180 (west); order EjectPassengers to REAR (near bf 250 0 = east = 0 deg on clear grass)!
+35: expect bf passengers = 1
+36: bf ability RA3_SpecialPower_EjectPassengers near bf 250 0
+
+# S12: While dragging apoc_vic, Apocalypse has WEAPONSTATE_ONE
+40: expect apoc condition WEAPONSTATE_ONE
+
+# S13: At frame 45 move_tank is held by Stasis Ray (AttributeMod_SovietScoutParalyzeWeapon)
+45: expect move_tank modified AttributeMod_SovietScoutParalyzeWeapon
+46: td_stasis stop
+
+# S8: Check Kirov (max 6000) & Dreadnought (max 2000) lost health from self-damage with ZERO UnitUnderAttack EVA BEFORE enemy_td attacks!
+54: expect kirov health < 5800
+54: expect dread health < 1800
+54: expect evaasked UnitUnderAttack = 0
+
+# S14: Now enable enemy_td to infect local player's my_tank -> condition HIDDEN (and drawn!) + UnitInfected EVA!
+56: enemy_td stance AGGRESSIVE
+
+# S13: Test stop_tank whose move stops while frozen by stasis -> zero forward lurch/rubberband after stasis expires!
+50: spawn td_s2 me SovietScoutVehicle near start -900 -300 facing 0
+50: spawn stop_tank enemy AlliedAntiVehicleVehicleTech1 near td_s2 100 -40 facing 90
+51: td_s2 stance HOLD_FIRE
+51: stop_tank stance HOLD_FIRE
+52: td_s2 ability RA3_SpecialPower_ToggleBinaryWeapons
+54: stop_tank move near stop_tank 0 300
+60: td_s2 attack stop_tank
+72: stop_tank stop
+74: td_s2 stop
+75: measure stop_tank
+
+# S3 & S11: By frame 78 Bullfrog turned around ~180 deg and ejected c_para (mid-air parachute launch & selection verified in Lua!)
+78: expect bf passengers = 0
+
+# S9A: Unengaged Akula's SuperTorpedo hit ak_ship1 (max 1200 -> 900)!
+85: expect ak_ship1 health < 1000
+
+# S14: enemy_td attached to my_tank -> status ATTACHED, condition HIDDEN, drawn, and UnitInfected EVA!
+100: expect enemy_td status ATTACHED
+100: expect enemy_td condition HIDDEN
+100: expect enemy_td drawn
+100: expect evaasked UnitInfected >= 1
+
+# S6: By frame 110 tb_tr has landed and boarded c_board (passengers = 1); now order tb_tr to fly north!
+110: expect tb_tr passengers = 1
+112: measure tb_tr
+113: tb_tr move near tb_tr 0 300
+
+# S12: Once apoc_vic dies in the grinder, WEAPONSTATE_ONE clears cleanly!
+120: expect apoc_vic dead
+125: expect apoc nocondition WEAPONSTATE_ONE
+
+# S9B: Force-attacking Akula stayed in force-attack after SuperTorpedos and fired regular torpedoes too (1200 -> 760)!
+130: measure ak_fa report
+130: expect ak_fa shots >= 2
+130: expect ak_ship2 health < 850
+
+# S13: stop_tank after stasis expiry (~frame 95) had zero forward lurch/rubberband!
+130: measure stop_tank report
+130: expect stop_tank unmodified AttributeMod_SovietScoutParalyzeWeapon
+130: expect stop_tank moved < 2
+
+# S7: Twinblade turned nose 90 deg to face tb_vic (facing checked in Lua) and fired BOTH chin gun AND 8s-reload rocket pod!
+155: measure tb_atk report
+155: expect tb_atk shots > 25
+155: expect tb_vic health < 350
+
+# S6: Loaded Twinblade took off and flew north!
+175: measure tb_tr report
+175: expect tb_tr airborne
+175: expect tb_tr displacement > 140
+
+185: quit

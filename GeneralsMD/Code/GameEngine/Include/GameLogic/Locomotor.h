@@ -149,6 +149,8 @@ public:
 	/// OpenCNC (rules 4, MC-1 L3) its ActiveModelConditions has OVER_WATER (applied on the switch, 73AAE0, only under
 	/// Locomotor::ra3OverWater744On; the importer keeps it apart)
 	Bool getRA3ActiveOverWater() const { return m_ra3ActiveOverWater; }
+	Bool getRA3SmoothZ() const { return m_ra3SmoothZ; }
+	Real getRA3WaterSurfaceOffset() const { return m_ra3WaterSurfaceOffset; }
 	/// OpenCNC (rules 4, the locomotor package: LC-1 / LC-2 / R42C-3; r42_result_C one / two, E1) Red Alert 3's
 	/// AirborneTargetingHeight for every locomotor (RA3AirborneTargetingHeight; INT_MIN: not given, as -10 is a value),
 	/// its ForbiddenObjectStatus (RA3LocoForbiddenStatus: names) and its ResubmergeDelay in seconds (RA3ResubmergeDelaySeconds;

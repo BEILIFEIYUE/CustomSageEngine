@@ -1057,6 +1057,16 @@ void DumbProjectileBehavior::ra3LineLaunch( const Coord3D &aim )
 	// before. GGC_RA3_LINE_BONE_AXIS_OLD=1, the shields' sweep line only (GGC_RA3_STRAIGHT_PROJ_OLD=1) or rules 2 / 3: as before
 	if( !d->m_ra3LineAtTarget && ra3LineFlightOn() && !ra3LineBoneAxisOld() )
 	{
+		const char *akulaOld = GGC_LOGIC_ENV( "GGC_RA3_AKULA_SUPERTORPEDO_OLD" );
+		Real waterZ = 0.0f;
+		if( !( akulaOld != nullptr && akulaOld[0] == '1' ) && TheTerrainLogic != nullptr &&
+		    TheTerrainLogic->isUnderwater( p->x, p->y, &waterZ ) &&
+		    ( waterZ - p->z ) > 12.0f && aim.z >= waterZ - 2.0f )
+		{
+			m_ra3LineNow.z = waterZ;
+			m_ra3LinePrev.z = waterZ;
+			getObject()->setPosition( &m_ra3LineNow );
+		}
 		const Vector3 axis = getObject()->getTransformMatrix()->Get_X_Vector();
 		const Real len2 = ( axis.Z * axis.Z + axis.Y * axis.Y ) + axis.X * axis.X;
 		if( len2 > 0.0f )

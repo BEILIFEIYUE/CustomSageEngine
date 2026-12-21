@@ -95,7 +95,7 @@ public:
 	void callOffOnCommand();      ///< OpenCNC (0x773E10): cancel active/blocked eject sequence when unit receives a new command
 
 private:
-	enum State { STATE_IDLE, STATE_APPROACH, STATE_EJECTING };
+	enum State { STATE_IDLE, STATE_APPROACH, STATE_FACE, STATE_EJECTING };
 	struct Flying
 	{
 		ObjectID id;
@@ -123,5 +123,6 @@ private:
 	Real m_stepAngle = 0.0f;      ///< OpenCNC (0x753320 / 0x7D3E80 +192 = 2*pi / initialContainCount)
 	Bool m_cooldownTriggered = FALSE; ///< OpenCNC (0x7D3E80 markChannelC4)
 	UnsignedInt m_walkFrom = 0;	///< (rules 4, SM-17) when its walk into range was given (not saved: Red Alert 3 has no saves yet)
+	UnsignedInt m_faceUntil = 0;	///< OpenCNC (RA3 1.12 parity S3: 0x008107C0 state 87 SA_AIFaceTargetState before trigger)
 	std::vector<Flying> m_flying;
 };
