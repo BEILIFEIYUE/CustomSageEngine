@@ -33,9 +33,6 @@
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/WeaponEffect.h"
-
-class Player;	// OpenCNC (rules 4, R38-11 (3)): ra3AircraftSpotsFull
 
 //-------------------------------------------------------------------------------------------------
 class ParkingPlaceBehaviorModuleData : public UpdateModuleData
@@ -50,21 +47,6 @@ public:
 	Real					m_landingDeckHeightOffset;
 	Bool					m_hasRunways;			// if true, each col has a runway in front of it
 	Bool					m_parkInHangars;	// if true, park at the hangar production spot, not the "real" parking place
-	Bool					m_ra3Bones;				// OpenCNC (Red Alert 3, R6.6): its bones are Runway<col>Park<row>Han from 0, those alone
-	AsciiString		m_ra3HelipadBone;	// OpenCNC (Red Alert 3, R6.6): where the helipad's aircraft come out (else HeliPark01)
-	Int						m_ra3LimitedSpots;	// OpenCNC (rules 4, R38-11 (3)): its LimitedProductionAircraftSpots, its share of its player's limit
-	Real					m_ra3QueueDistance;	// OpenCNC (rules 4, PD-2): its QueueDistance (the XSD's 100): the landing queue's points
-	Real					m_ra3ProducedAboveHeight;	// OpenCNC (Uprising RU1-22): ProducedAboveHeight (500 on AlliedAirfield) for PRODUCED_FROM_ABOVE
-	/// OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0x7623B0 / 0x74BF20 / 0x6E3BD0 / 0x6E3B60, E1 + E2)
-	Bool					m_ra3DoorsUnpackOpen;
-	UnsignedInt				m_ra3DoorOpenFrames;
-	UnsignedInt				m_ra3DoorCloseFrames;
-	WeaponObjectFilter		m_ra3CanParkFilter;
-
-	static void parseRA3CanParkFilter( INI *ini, void *instance, void * /*store*/, const void * /*userData*/ )
-	{
-		static_cast<ParkingPlaceBehaviorModuleData *>( instance )->m_ra3CanParkFilter.parse( ini );
-	}
 
 	ParkingPlaceBehaviorModuleData()
 	{
@@ -77,13 +59,6 @@ public:
 		m_landingDeckHeightOffset = 0.0f;
 		m_hasRunways = false;
 		m_parkInHangars = false;
-		m_ra3Bones = false;
-		m_ra3LimitedSpots = 0;
-		m_ra3QueueDistance = 100.0f;
-		m_ra3ProducedAboveHeight = 300.0f;
-		m_ra3DoorsUnpackOpen = TRUE;
-		m_ra3DoorOpenFrames = 0;
-		m_ra3DoorCloseFrames = 0;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -99,15 +74,6 @@ public:
 			{ "HasRunways",					     INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_hasRunways ) },
 			{ "ParkInHangars",			     INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_parkInHangars ) },
 			{ "HealAmountPerSecond",     INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_healAmount ) },
-			{ "RA3Bones",					     INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3Bones ) },
-			{ "RA3HelipadBone",			     INI::parseAsciiString, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3HelipadBone ) },
-			{ "RA3LimitedProductionAircraftSpots", INI::parseInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3LimitedSpots ) },
-			{ "RA3QueueDistance", INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3QueueDistance ) },
-			{ "RA3ProducedAboveHeight", INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3ProducedAboveHeight ) },
-			{ "RA3DoorsUnpackOpen", INI::parseBool, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3DoorsUnpackOpen ) },
-			{ "RA3DoorOpenTime", INI::parseDurationUnsignedInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3DoorOpenFrames ) },
-			{ "RA3DoorCloseTime", INI::parseDurationUnsignedInt, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_ra3DoorCloseFrames ) },
-			{ "RA3CanParkFilter", parseRA3CanParkFilter, nullptr, 0 },
 //			{ "ExtraHealAmount4Helicopters",  INI::parseReal, nullptr, offsetof( ParkingPlaceBehaviorModuleData, m_extraHealAmount4Helicopters ) },
 
 
@@ -193,30 +159,6 @@ public:
 	{
 		return index >= 0 && index < (Int)m_spaces.size() ? m_spaces[index].m_objectInSpace : INVALID_ID;
 	}
-	/// OpenCNC (rules 4, R38-11 (3)) its LimitedProductionAircraftSpots (the import's; 0: none)
-	Int ra3LimitedSpots() const { return getParkingPlaceBehaviorModuleData()->m_ra3LimitedSpots; }
-	/// OpenCNC (rules 4, R38-11 (3); IDA round 38 B, E2: 6F48F0 / 723F50) whether the player may not make or queue one
-	/// more of this thing: of KindOf LIMITED_PRODUCTION_AIRCRAFT, its count of them (those it has and those queued) at
-	/// least its airfields' LimitedProductionAircraftSpots together. FALSE: another thing, not rules 4, or
-	/// GGC_RA3_AIRCRAFT_SPOTS_OLD=1. Reads only (the client asks it too)
-	static Bool ra3AircraftSpotsFull( const Player *player, const ThingTemplate *thing );
-	/// OpenCNC (rules 4, F-18 / AIR-6; JetAIUpdate's ra3HostPadOf) the pad id holds where buildInfo would put it now: with
-	/// RA3Bones its bone Runway<col>Park<row>Han on the object as it stands this frame (buildInfo keeps the places of the
-	/// object's first update: a carrier moves; without the bone, the object's place, as buildInfo). FALSE: not RA3Bones, or
-	/// id holds no pad. Reads only
-	Bool ra3PadNow( ObjectID id, Coord3D *pos, Real *orient ) const;
-	/// OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1 + E2: 763790, park34.c) an aircraft's 1020 asks to land here: its
-	/// pad already, or (the queue empty and a pad free for it): a pad reserved (as reserveSpace), *point on it, its status
-	/// 171 CLEARED_FOR_LANDING on, TRUE; else it joins the queue (at its end, once) and *point is this airfield's place +-
-	/// QueueDistance in x, then in y (the logic's random integers, Rand_rangeInt(-Q, Q)), FALSE (JetAIUpdate::ra3RequestLanding)
-	Bool ra3RequestLanding( Object *jet, Real parkingOffset, Coord3D *point );
-	/// (PD-2: 74C5F0, rally36.c 1348-1371, E1) id out of the landing queue (54's exit)
-	void ra3LeaveLandingQueue( ObjectID id );
-	/// OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0x6E3BD0 / 0x6E3B60 / 0x74BF20, E1 + E2)
-	static Bool ra3ParkingDoorsFilterOn();
-	Bool ra3CanParkObject( const Object *jet ) const;
-	Bool ra3HasEmptySpace() const;
-	void ra3TransitionDoor( Int doorIndex, Bool open );
 
 private:
 
@@ -271,7 +213,6 @@ private:
 
 	Bool postponeRunwayReservation(UnsignedInt spaceIndex, Bool forLanding);
 	void buildInfo();
-	const char *helipadBone() const;	///< OpenCNC (Red Alert 3, R6.6)
 	void purgeDead();
 	void resetWakeFrame();
 
@@ -280,9 +221,4 @@ private:
 
 	Coord3D m_heliRallyPoint;
 	Bool m_heliRallyPointExists;				///< Only move to the rally point if this is true
-
-	void ra3ServeLandingQueue();				///< OpenCNC (rules 4, PD-2: 7DEE00) see the .cpp
-	void ra3MakeRoom();							///< OpenCNC (rules 4, PD-2: 7B1590) see the .cpp
-	Coord3D ra3QueuePoint() const;			///< OpenCNC (rules 4, PD-2) its place +- QueueDistance (two random integers)
-	std::vector<ObjectID> m_ra3LandingQueue;	///< OpenCNC (rules 4, PD-2: the module's +0x58) the aircraft waiting to land, in order
 };

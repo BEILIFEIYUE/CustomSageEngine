@@ -144,35 +144,162 @@
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
-#include "GameLogic/Module/RA3ScatterUpdate.h"
-#include "GameLogic/Module/RA3Upgrades.h"
-#include "GameLogic/Module/RA3Drones.h"
-#include "GameLogic/Module/RA3PlayerPowers.h"
-#include "GameLogic/Module/RA3Chrono.h"
-#include "GameLogic/Module/RA3Superweapons.h"
-#include "GameLogic/Module/RA3Intel.h"
+#include "GameLogic/Module/RA3WeaponScatterEffectUpdate.h"
+#include "GameLogic/Module/RA3LaserScatterUpdate.h"
+#include "GameLogic/Module/RA3LevelUpUpgrade.h"
+#include "GameLogic/Module/RA3AttributeModifierUpgrade.h"
+#include "GameLogic/Module/RA3StatusBitsUpgrade.h"
+#include "GameLogic/Module/RA3WeaponSetUpdate.h"
+#include "GameLogic/Module/RA3CrateCollide.h"
+#include "GameLogic/Module/RA3RandomCrateCollide.h"
+#include "GameLogic/Module/RA3SubObjectsUpgrade.h"
+#include "GameLogic/Module/RA3ModelConditionUpgrade.h"
+#include "GameLogic/Module/RA3FXListBehavior.h"
+#include "GameLogic/Module/RA3SquishCollide.h"
+#include "GameLogic/Module/RA3TechUpgrade.h"
+#include "GameLogic/Module/RA3TechUpgradeReceiver.h"
+#include "GameLogic/Module/RA3DieOnProducerDeath.h"
+#include "GameLogic/Module/RA3SlavedUpdate.h"
+#include "GameLogic/Module/RA3SpawnedSlaveUpdate.h"
+#include "GameLogic/Module/RA3SlaveWatcher.h"
+#include "GameLogic/Module/RA3PassiveAreaEffect.h"
+#include "GameLogic/Module/RA3FlungUpdate.h"
+#include "GameLogic/Module/RA3BombardAreaUpdate.h"
+#include "GameLogic/Module/RA3SuckUpObjectsUpdate.h"
+#include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
+#include "GameLogic/Module/RA3DestroyObjectsUpdate.h"
+#include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
+#include "GameLogic/Module/RA3StrafeAreaUpdate.h"
+#include "GameLogic/Module/RA3StrafeChooser.h"
+#include "GameLogic/Module/RA3LineSegmentDamageUpdate.h"
+#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/RA3ChronoUpdate.h"
+#include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3TeleportStoredObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3TeleportStoredObjectsUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierAuraUpdate.h"
+#include "GameLogic/Module/RA3GatherEjectUpdate.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3MonitorSpecialPowerTimerUpdate.h"
+#include "GameLogic/Module/RA3RadarBehavior.h"
+#include "GameLogic/Module/RA3CaptureAndGiveUpgrade.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
-#include "GameLogic/Module/RA3BehaviorsPart5.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3RunOffMapBehavior.h"
+#include "GameLogic/Module/RA3SetLocomotorSpeedUpdate.h"
+#include "GameLogic/Module/RA3AddToLiftSpecialPower.h"
+#include "GameLogic/Module/RA3FlingStoredSpecialPower.h"
+#include "GameLogic/Module/RA3LureObjectsUpdate.h"
+#include "GameLogic/Module/RA3AddToLureSpecialPower.h"
+#include "GameLogic/Module/RA3ReactionFXOnDamage.h"
+#include "GameLogic/Module/RA3GateOpenAndCloseBehavior.h"
+#include "GameLogic/Module/RA3EnableDynamicsCollide.h"
+#include "GameLogic/Module/RA3DamageDynamicsCollide.h"
+#include "GameLogic/Module/RA3AudioDynamicsCollide.h"
+#include "GameLogic/Module/RA3AttributeCrateCollide.h"
+#include "GameLogic/Module/RA3SpawnCrateUpdate.h"
+#include "GameLogic/Module/RA3DistributeEnergyBehavior.h"
+#include "GameLogic/Module/RA3EnergyDisablingBehavior.h"
+#include "GameLogic/Module/RA3SelectiveVisibilityBehavior.h"
+#include "GameLogic/Module/RA3UnitVisionBehavior.h"
+#include "GameLogic/Module/RA3AudioLoopUpgrade.h"
+#include "GameLogic/Module/RA3ActivatePowerOnCreate.h"
+#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/Module/CC3ConstructionQueue.h"
+#include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3TransportContain.h"
+#include "GameLogic/Module/RA3GarrisonContain.h"
+#include "GameLogic/Module/RA3ContestableGarrisonContain.h"
+#include "GameLogic/Module/RA3HordeContain.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
+#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
+#include "GameLogic/Module/RA3SpawnBehavior.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3UnitUnpackUpdate.h"
+#include "GameLogic/Module/RA3StructureSellUpdate.h"
+#include "GameLogic/Module/RA3RepairUpdate.h"
+#include "GameLogic/Module/RA3WallPiece.h"
+#include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
-#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3InfiltratorContain.h"
+#include "GameLogic/Module/RA3SlaughterHordeContain.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
-#include "GameLogic/Module/RA3MovementAbilityUpdate.h"
+#include "GameLogic/Module/RA3WeaponFireSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ReplaceSelfSpecialAbility.h"
+#include "GameLogic/Module/RA3ProjectileReplaceSelfSpecialAbility.h"
+#include "GameLogic/Module/RA3AssembleStructureSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3DominateEnemySpecialPower.h"
+#include "GameLogic/Module/RA3BeamSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ChargeWeaponUpdate.h"
+#include "GameLogic/Module/RA3InvalidTargetsDeathUpdate.h"
+#include "GameLogic/Module/RA3OCLMonitorUpdate.h"
+#include "GameLogic/Module/RA3HitReactionBehavior.h"
+#include "GameLogic/Module/RA3AimWeaponBehavior.h"
+#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
+#include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
+#include "GameLogic/Module/RA3NotifyWhenAttackingBehavior.h"
+#include "GameLogic/Module/RA3MovementSpecialPower.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/RA3ActivateModuleSpecialPower.h"
+#include "GameLogic/Module/RA3ReturnToProducerSpecialPower.h"
+#include "GameLogic/Module/RA3RecallUnitsSpecialPower.h"
+#include "GameLogic/Module/RA3OCLSpecialPower.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3MoneyGainAttachUpdate.h"
+#include "GameLogic/Module/RA3AssignSlavesPower.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
-#include "GameLogic/Module/RA3TimeBeltUpdate.h"
+#include "GameLogic/Module/RA3StoreCurrentStateUpdate.h"
+#include "GameLogic/Module/RA3ReconstituteStateSpecialAbility.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
+#include "GameLogic/Module/RA3ProjectileUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
-#include "GameLogic/Module/RA3DisguiseUpdate.h"
+#include "GameLogic/Module/RA3AssistedPlacementBehavior.h"
+#include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
+#include "GameLogic/Module/RA3OreMinerBehavior.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
+#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
-#include "GameLogic/Module/RA3SweepDamageUpdate.h"
+#include "GameLogic/Module/RA3CircularDamageUpdate.h"
+#include "GameLogic/Module/RA3ConvergingLaserStateModule.h"
+#include "GameLogic/Module/RA3DamageSphereUpdate.h"
+#include "GameLogic/Module/RA3LaserStateModule.h"
+#include "GameLogic/Module/RA3LinearDamageUpdate.h"
+#include "GameLogic/Module/RA3StreamStateModule.h"
+#include "GameLogic/Module/RA3SweepingLaserStateModule.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3YurikoShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3FireWeaponCollide.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
-#include "GameLogic/Module/RA3PrematureDischargeUpdate.h"
-#include "GameLogic/Module/RA3KillListener.h"
+#include "GameLogic/Module/RA3FreefallUpdate.h"
+#include "GameLogic/Module/RA3HeightDieUpdate.h"
+#include "GameLogic/Module/RA3StoreTemplateIDBehavior.h"
+#include "GameLogic/Module/RA3ReplaceDrawModuleBehavior.h"
+#include "GameLogic/Module/RA3StructurePlacementBehavior.h"
+#include "GameLogic/Module/RA3SwitchLocomotorUpdate.h"
+#include "GameLogic/Module/RA3TimedOpacityUpdate.h"
+#include "GameLogic/Module/RA3PlayerUpgradeSpecialPower.h"
+#include "GameLogic/Module/RA3GiveProductionBonusSpecialPower.h"
+#include "GameLogic/Module/RA3DynamicsUpdate.h"
+#include "GameLogic/Module/RA3PlayerPowerManagerBehavior.h"
+#include "GameLogic/Module/RA3LUAEventListBehavior.h"
+#include "GameLogic/Module/RA3BuildingBehavior.h"
+#include "GameLogic/Module/RA3SubStructureBehavior.h"
+#include "GameLogic/Module/RA3SubStructureStorageBehavior.h"
+#include "GameLogic/Module/RA3ProductionUpdateInfo.h"
+#include "GameLogic/Module/RA3TrackDamage.h"
+#include "GameLogic/Module/RA3TrackIncomingWeaponFireBehavior.h"
+#include "GameLogic/Module/RA3InvisibilityBehaviorModule.h"
+#include "GameLogic/Module/RA3CaptureSpecialAbilityUpdate.h"
+#include "GameLogic/Module/RA3ObjectSMCHelper.h"
+#include "GameLogic/Module/RA3ObjectDefectionHelper.h"
+#include "GameLogic/Module/RA3HordeAIUpdate.h"
+#include "GameLogic/Module/RA3SpecialPowerAssistResponseBehavior.h"
+#include "GameLogic/Module/RA3PrematureDischargeSpecialPower.h"
+#include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 #include "GameLogic/Module/RA3LoseHealthUpdate.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
@@ -228,10 +355,26 @@
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyCenterProductionExitUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3MonitorConditionUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/ToppleUpdate.h"
+#include "GameLogic/Module/RA3DestroyDie.h"
+#include "GameLogic/Module/RA3CrushDie.h"
+#include "GameLogic/Module/RA3CreateObjectDie.h"
+#include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
+#include "GameLogic/Module/RA3SlowDeathBehavior.h"
+#include "GameLogic/Module/RA3ShipSlowDeathBehavior.h"
+#include "GameLogic/Module/RA3AutoHealBehavior.h"
+#include "GameLogic/Module/RA3LifetimeUpdate.h"
+#include "GameLogic/Module/RA3ToppleUpdate.h"
+#include "GameLogic/Module/RA3StealthDetectorUpdate.h"
+#include "GameLogic/Module/RA3AutoDepositUpdate.h"
+#include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/TransportAIUpdate.h"
 #include "GameLogic/Module/WanderAIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
+#include "GameLogic/Module/RA3AnimalAIUpdate.h"
 #include "GameLogic/Module/WaveGuideUpdate.h"
 #include "GameLogic/Module/WeaponBonusUpdate.h"
 #include "GameLogic/Module/WorkerAIUpdate.h"
@@ -303,6 +446,22 @@
 #include "GameLogic/Module/StructureBody.h"
 #include "GameLogic/Module/HiveStructureBody.h"
 #include "GameLogic/Module/UndeadBody.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
+#include "GameLogic/Module/RA3PropBody.h"
+#include "GameLogic/Module/RA3ManagedActiveBody.h"
+#include "GameLogic/Module/RA3ImmortalBody.h"
+#include "GameLogic/Module/RA3ManagerBody.h"
+#include "GameLogic/Module/RA3ManagedImmortalBody.h"
+#include "GameLogic/Module/RA3HighlanderBody.h"
+#include "GameLogic/Module/RA3CommandSetUpgrade.h"
+#include "GameLogic/Module/RA3ObjectCreationUpgrade.h"
+#include "GameLogic/Module/RA3ArmorUpgrade.h"
+#include "GameLogic/Module/RA3PowerUpgrade.h"
+#include "GameLogic/Module/RA3HealCrateCollide.h"
+#include "GameLogic/Module/RA3MoneyCrateCollide.h"
+#include "GameLogic/Module/RA3VeterancyCrateCollide.h"
+#include "GameLogic/Module/RA3UnitCrateCollide.h"
+#include "GameLogic/Module/RA3SalvageCrateCollide.h"
 
 // contain includes
 // (none)
@@ -326,8 +485,15 @@
 // client update includes
 #include "GameClient/Module/AnimatedParticleSysBoneClientUpdate.h"
 #include "GameClient/Module/SwayClientUpdate.h"
-#include "GameClient/Module/RA3SoundClientUpdate.h"
-#include "GameClient/Module/RA3EvaAnnounceClientUpdate.h"
+#include "GameClient/Module/RA3AnimationSoundClientBehavior.h"
+#include "GameClient/Module/RA3EvaAnnounceClientCreate.h"
+#include "GameClient/Module/RA3EvaAnnounceSpecialPowerReadyClientUpdate.h"
+#include "GameClient/Module/RA3LargeGroupAudioClientUpdate.h"
+#include "GameClient/Module/RA3ModelConditionAudioLoopClientBehavior.h"
+#include "GameClient/Module/RA3ModelConditionEvaEventSelectorClientBehavior.h"
+#include "GameClient/Module/RA3ModelConditionSoundSelectorClientBehavior.h"
+#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
+#include "GameClient/Module/RA3UpgradeSoundSelectorClientBehavior.h"
 #include "GameClient/Module/BeaconClientUpdate.h"
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
@@ -417,6 +583,7 @@ void ModuleFactory::init()
 	addModule( JetSlowDeathBehavior );
 	addModule( RailroadBehavior );
 	addModule( SpawnBehavior );
+	addModule( RA3OreMinerBehavior );
 
 	// die modules
 	addModule( DestroyDie );
@@ -583,6 +750,13 @@ void ModuleFactory::init()
 	addModule( StructureBody );
 	addModule( HiveStructureBody );
 	addModule( UndeadBody );
+	addModule( RA3ActiveBody );
+	addModule( RA3PropBody );
+	addModule( RA3ManagedActiveBody );
+	addModule( RA3ImmortalBody );
+	addModule( RA3ManagerBody );
+	addModule( RA3ManagedImmortalBody );
+	addModule( RA3HighlanderBody );
 
 	// contain modules
 	// (none)
@@ -606,12 +780,13 @@ void ModuleFactory::init()
 	// client update modules
 	addModule( AnimatedParticleSysBoneClientUpdate );
 	addModule( SwayClientUpdate );
-	addModule( RA3AudioLoopClientUpdate );
+	addModule( RA3ModelConditionAudioLoopClientBehavior );
 	addModule( RA3SoundSelectorClientUpdate );
 	addModule( BeaconClientUpdate );
 
 	// Red Alert 3 (after the rest: the name keys of the modules above stay as they were)
-	addModule( RA3ScatterUpdate );
+	addModule( RA3WeaponScatterEffectUpdate );
+	addModule( RA3LaserScatterUpdate );
 	addModule( RA3FireWeaponUpdate );
 	addModule( RA3AttributeModifierPool );
 	addModule( RA3LevelUpUpgrade );
@@ -621,6 +796,7 @@ void ModuleFactory::init()
 	addModule( RA3TechUpgradeReceiver );
 	addModule( RA3DieOnProducerDeath );
 	addModule( RA3SlavedUpdate );
+	addModule( RA3SpawnedSlaveUpdate );
 	addModule( RA3FlungUpdate );
 	addModule( RA3BombardAreaUpdate );
 	addModule( RA3SuckUpObjectsUpdate );
@@ -630,6 +806,9 @@ void ModuleFactory::init()
 	addModule( RA3StrafeAreaUpdate );
 	addModule( RA3ChronoSpecialPower );
 	addModule( RA3ChronoUpdate );
+	addModule( RA3StoreObjectsSpecialPower );
+	addModule( RA3TeleportStoredObjectsSpecialPower );
+	addModule( RA3TeleportStoredObjectsUpdate );
 	addModule( RA3AttributeModifierAuraUpdate );
 	addModule( RA3GatherEjectUpdate );
 	addModule( RA3EncloseUpdate );
@@ -637,37 +816,79 @@ void ModuleFactory::init()
 	addModule( RA3PassiveAreaEffect );
 	addModule( RA3StancesBehavior );
 	addModule( RA3Buildability );
-	addModule( RA3ConstructionQueue );
+	addModule( CC3ConstructionQueue );
 	addModule( RA3StructureUnpackUpdate );
+	addModule( RA3UnitUnpackUpdate );
 	addModule( RA3StructureSellUpdate );
 	addModule( RA3RepairUpdate );
 	addModule( RA3WallPiece );
 	addModule( RA3BuildingDestruction );
-	addModule( RA3WeaponSetUpgrade );
+	addModule( RA3WeaponSetUpdate );
+	addModule( RA3CrateCollide );
+	addModule( RA3RandomCrateCollide );
+	addModule( RA3SubObjectsUpgrade );
+	addModule( RA3ModelConditionUpgrade );
+	addModule( RA3FXListBehavior );
+	addModule( RA3SquishCollide );
 	addModule( RA3EngineerContain );
-	addModule( RA3WeaponStatuses );
+	addModule( RA3InfiltratorContain );
 	addModule( RA3ToggleAbilityUpdate );
 	addModule( RA3SpecialAbilityUpdate );
-	addModule( RA3MovementAbilityUpdate );
+	addModule( RA3WeaponFireSpecialAbilityUpdate );
+	addModule( RA3ReplaceSelfSpecialAbility );
+	addModule( RA3ProjectileReplaceSelfSpecialAbility );
+	addModule( RA3AssembleStructureSpecialAbilityUpdate );
+	addModule( RA3DominateEnemySpecialPower );
+	addModule( RA3BeamSpecialAbilityUpdate );
+	addModule( RA3ChargeWeaponUpdate );
+	addModule( RA3InvalidTargetsDeathUpdate );
+	addModule( RA3OCLMonitorUpdate );
+	addModule( RA3HitReactionBehavior );
+	addModule( RA3AimWeaponBehavior );
+	addModule( RA3EmotionTrackerUpdate );
+	addModule( RA3AttackAssistResponseBehavior );
+	addModule( RA3NotifyWhenAttackingBehavior );
+	addModule( RA3MovementSpecialPower );
 	addModule( RA3AttachUpdate );
+	addModule( RA3MoneyGainAttachUpdate );
 	addModule( RA3EjectPassengersUpdate );
-	addModule( RA3TimeBeltUpdate );
+	addModule( RA3StoreCurrentStateUpdate );
+	addModule( RA3ReconstituteStateSpecialAbility );
 	addModule( RA3LiftObjectUpdate );
 	addModule( RA3BezierProjectileUpdate );
+	addModule( RA3ProjectileUpdate );
+	addModule( RA3PhysicsBehavior );
 	addModule( RA3GrapplingHookUpdate );
-	addModule( RA3DisguiseUpdate );
+	addModule( RA3SpecialDisguiseUpdate );
+	addModule( RA3QueueDockBehavior );
+	addModule( RA3OreNodeBehavior );
+	addModule( RA3AssistedPlacementBehavior );
+	addModule( RA3AssistedPlacementInfoBehavior );
 	addModule( RA3InvisibilityBroadcastUpdate );
-	addModule( RA3SweepDamageUpdate );
+	addModule( RA3LinearDamageUpdate );
+	addModule( RA3CircularDamageUpdate );
+	addModule( RA3LaserStateModule );
+	addModule( RA3SweepingLaserStateModule );
+	addModule( RA3ConvergingLaserStateModule );
+	addModule( RA3StreamStateModule );
+	addModule( RA3DamageSphereUpdate );
 	addModule( RA3ShieldSphereUpdate );
+	addModule( RA3YurikoShieldSphereUpdate );
 	addModule( RA3FireWeaponCollide );
 	addModule( RA3MagneticEffectUpdate );
-	addModule( RA3PrematureDischargeUpdate );
-	addModule( RA3KillListener );
+	addModule( RA3PrematureDischargeSpecialPower );
+	addModule( RA3SecondaryObjectListenerModule );
 	addModule( RA3LoseHealthUpdate );
 	addModule( RA3SecondaryDamageTracker );
 	addModule( RA3SpiderHoleUpdate );
 	addModule( RA3MonitorSpecialPowerTimerUpdate );
-	addModule( RA3EvaAnnounceClientUpdate );
+	addModule( RA3EvaAnnounceClientCreate );
+	addModule( RA3EvaAnnounceSpecialPowerReadyClientUpdate );
+	addModule( RA3LargeGroupAudioClientUpdate );
+	addModule( RA3ModelConditionSoundSelectorClientBehavior );
+	addModule( RA3UpgradeSoundSelectorClientBehavior );
+	addModule( RA3ModelConditionEvaEventSelectorClientBehavior );
+	addModule( RA3AnimationSoundClientBehavior );
 	addModule( RA3RadarBehavior );
 	addModule( RA3CaptureAndGiveUpgrade );
 	addModule( RA3LineSegmentDamageUpdate );
@@ -705,7 +926,7 @@ void ModuleFactory::init()
 	addModule( RA3AssignSlavesPower );
 	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's SlaughterHordeContain with the EngineerContain (RA3EngineerContain.h); last,
 	// so that the others' name keys stay
-	addModule( RA3SlaughterContain );
+	addModule( RA3SlaughterHordeContain );
 	// OpenCNC (rules 4, RAU AI/FSM audit P2): appended last so all earlier module NameKeyTypes remain unchanged
 	addModule( RA3AnimalAIUpdate );
 	addModule( RA3RunOffMapBehavior );
@@ -717,7 +938,9 @@ void ModuleFactory::init()
 	addModule( RA3AddToLureSpecialPower );
 	addModule( RA3ReactionFXOnDamage );
 	addModule( RA3GateOpenAndCloseBehavior );
-	addModule( RA3DynamicsCollideBehavior );
+	addModule( RA3EnableDynamicsCollide );
+	addModule( RA3DamageDynamicsCollide );
+	addModule( RA3AudioDynamicsCollide );
 	addModule( RA3AttributeCrateCollide );
 	addModule( RA3SpawnCrateUpdate );
 	addModule( RA3DistributeEnergyBehavior );
@@ -726,6 +949,67 @@ void ModuleFactory::init()
 	addModule( RA3UnitVisionBehavior );
 	addModule( RA3AudioLoopUpgrade );
 	addModule( RA3ActivatePowerOnCreate );
+	addModule( RA3SpecialPowerModule );
+	addModule( RA3ActivateModuleSpecialPower );
+	addModule( RA3ReturnToProducerSpecialPower );
+	addModule( RA3RecallUnitsSpecialPower );
+	addModule( RA3OCLSpecialPower );
+	addModule( RA3DestroyDie );
+	addModule( RA3CrushDie );
+	addModule( RA3CreateObjectDie );
+	addModule( RA3FireWeaponWhenDeadBehavior );
+	addModule( RA3SlowDeathBehavior );
+	addModule( RA3ShipSlowDeathBehavior );
+	addModule( RA3AutoHealBehavior );
+	addModule( RA3LifetimeUpdate );
+	addModule( RA3ToppleUpdate );
+	addModule( RA3StealthDetectorUpdate );
+	addModule( RA3AutoDepositUpdate );
+	addModule( RA3SuppressionUpdate );
+	addModule( RA3CommandSetUpgrade );
+	addModule( RA3ObjectCreationUpgrade );
+	addModule( RA3ArmorUpgrade );
+	addModule( RA3PowerUpgrade );
+	addModule( RA3HealCrateCollide );
+	addModule( RA3MoneyCrateCollide );
+	addModule( RA3VeterancyCrateCollide );
+	addModule( RA3UnitCrateCollide );
+	addModule( RA3SalvageCrateCollide );
+	addModule( RA3OpenContain );
+	addModule( RA3TransportContain );
+	addModule( RA3GarrisonContain );
+	addModule( RA3ContestableGarrisonContain );
+	addModule( RA3HordeContain );
+	addModule( RA3ProductionUpdate );
+	addModule( RA3QueueProductionExitUpdate );
+	addModule( RA3ParkingPlaceBehavior );
+	addModule( RA3SpawnBehavior );
+	addModule( RA3AIUpdateInterface );
+	addModule( RA3JetAIUpdate );
+	addModule( RA3FreefallUpdate );
+	addModule( RA3HeightDieUpdate );
+	addModule( RA3StoreTemplateIDBehavior );
+	addModule( RA3ReplaceDrawModuleBehavior );
+	addModule( RA3StructurePlacementBehavior );
+	addModule( RA3SwitchLocomotorUpdate );
+	addModule( RA3TimedOpacityUpdate );
+	addModule( RA3PlayerUpgradeSpecialPower );
+	addModule( RA3GiveProductionBonusSpecialPower );
+	addModule( RA3DynamicsUpdate );
+	addModule( RA3PlayerPowerManagerBehavior );
+	addModule( RA3LUAEventListBehavior );
+	addModule( RA3BuildingBehavior );
+	addModule( RA3SubStructureBehavior );
+	addModule( RA3SubStructureStorageBehavior );
+	addModule( RA3ProductionUpdateInfo );
+	addModule( RA3TrackDamage );
+	addModule( RA3TrackIncomingWeaponFireBehavior );
+	addModule( RA3InvisibilityBehaviorModule );
+	addModule( RA3CaptureSpecialAbilityUpdate );
+	addModule( RA3ObjectSMCHelper );
+	addModule( RA3ObjectDefectionHelper );
+	addModule( RA3HordeAIUpdate );
+	addModule( RA3SpecialPowerAssistResponseBehavior );
 
 }
 

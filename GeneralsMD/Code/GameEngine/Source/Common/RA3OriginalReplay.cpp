@@ -45,7 +45,8 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"	// (T23-14) a factory's queue: on hold or not
-#include "GameLogic/Module/RA3Construction.h"	// (rules 4, E134) the yard's right click
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Weapon.h"
 
 /// OpenCNC (T23-14) the factory's first entry making that unit: 1 on hold, 0 not, -1 none
@@ -56,7 +57,7 @@ static Int ra3FirstHeld(const Object *factory, const ThingTemplate *tt)
 		return -1;
 	for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction(e))
 		if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject() != nullptr && e->getProductionObject()->isEquivalentTo(tt))
-			return e->isRA3OnHold() ? 1 : 0;
+			return RA3ProductionUpdate::isEntryOnHold(e) ? 1 : 0;
 	return -1;
 }
 
@@ -626,7 +627,7 @@ Bool carryOut(const Order &order, std::string &note)
 		// produce sets those on hold going first, none queued then; a right click (MSG_RA3_HOLD on) holds every one of them not
 		// done, or takes the last of them off): the clicks as they are. A right click on what the factory is not making as
 		// before. GGC_RA3_PROD_HOLD_SKIP_OLD=1: as below
-		if (ProductionUpdate::ra3HoldByType() && (v == "produce" || (v == "rightclick" && ra3FirstHeld(o, tt) >= 0)))
+		if (RA3ProductionUpdate::holdByType() && (v == "produce" || (v == "rightclick" && ra3FirstHeld(o, tt) >= 0)))
 		{
 			if (v == "produce")
 				RA3Commands::postProduce(o, tt, w.size() >= 4 ? std::max(1, atoi(w[3].c_str())) : 1);

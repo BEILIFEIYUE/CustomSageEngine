@@ -38,14 +38,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, SM-14 E3)
-#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, SM-14 E3: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/SpawnBehavior.h"
-#include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) ra3WakeLoadedFromMap
-#include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: m_ra3Only)
-#include <cstdio>	// (E215: GGC_RA3_SPAWN_LOG)
-#include <cstdlib>
 #include "GameLogic/Module/BodyModule.h"
 #include "GameClient/Drawable.h" //selection logic
 #include "GameClient/InGameUI.h" // selection logic
@@ -101,99 +94,6 @@ SpawnBehavior::SpawnBehavior( Thing *thing, const ModuleData* moduleData )
 SpawnBehavior::~SpawnBehavior()
 {
 	m_replacementTimes.clear();
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP: R48C-20, 6E53B0) see the header */
-//-------------------------------------------------------------------------------------------------
-void SpawnBehavior::ra3WakeLoadedFromMap( Object *obj, UnsignedInt now )
-{
-	if ( obj == nullptr || !RA3WeaponStatuses::isOn( obj, "LOADED_FROM_MAP" ) )
-		return;
-	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-		if ( SpawnBehavior *spawn = dynamic_cast<SpawnBehavior *>( *m ) )
-			spawn->ra3WakeOnUnpack( now );
-}
-
-namespace
-{
-/// OpenCNC (rules 4, E215 12-08, 9-2b) GGC_RA3_SPAWN_LOG=1: the slaves killed and made, in the log (prints only)
-bool ra3SpawnLog()
-{
-	static const bool on = getenv("GGC_RA3_SPAWN_LOG") && getenv("GGC_RA3_SPAWN_LOG")[0] == '1';
-	return on;
-}
-} // namespace
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL) see the header */
-//-------------------------------------------------------------------------------------------------
-Bool SpawnBehavior::ra3KillOn()
-{
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-		!( GGC_LOGIC_ENV("GGC_RA3_SPAWN_KILL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_KILL_OLD")[0] == '1' );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: R48B-3 2; 71D390 = 0x44, E2: the original's 4F81F0 runs an update only when every
-	disabled type of its object is in its mask, as ours, GameLogic's phases) EMP and UNDERPOWERED: a Red Alert 3 spawner runs under those
-	two (KillSpawnsOnDisabled: update's first step), not under any other; else none, as before */
-//-------------------------------------------------------------------------------------------------
-DisabledMaskType SpawnBehavior::getDisabledTypesToProcess() const
-{
-	if ( ra3KillOn() )
-		return MAKE_DISABLED_MASK2( DISABLED_EMP, DISABLED_UNDERPOWERED );
-	return DISABLEDMASK_NONE;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) see the header */
-//-------------------------------------------------------------------------------------------------
-void SpawnBehavior::ra3SlavesOf( const Object *obj, std::vector<ObjectID> &out )
-{
-	out.clear();
-	if ( obj == nullptr )
-		return;
-	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-		if ( SpawnBehavior *spawn = dynamic_cast<SpawnBehavior *>( *m ) )
-		{
-			out.assign( spawn->m_spawnIDs.begin(), spawn->m_spawnIDs.end() );
-			return;
-		}
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: R48B-3 2 / 3; 7A2F90, E1: the list's length, then each in order not dead (+0x471 bit 0)
-	-> Event_postBit800(slave, 6, 1) = kill, NORMAL) each living slave killed (a copy of the list: each death takes it off, onSpawnDeath,
-	and queues its replacement at its death + SpawnReplaceDelay) */
-//-------------------------------------------------------------------------------------------------
-void SpawnBehavior::ra3KillSlaves( const char *why )
-{
-	const std::vector<ObjectID> slaves( m_spawnIDs.begin(), m_spawnIDs.end() );
-	Int killed = 0;
-	for ( ObjectID id : slaves )
-	{
-		Object *s = TheGameLogic->findObjectByID( id );
-		if ( s == nullptr || s->isEffectivelyDead() )
-			continue;
-		s->kill();
-		++killed;
-	}
-	if ( killed > 0 && ra3SpawnLog() )
-		fprintf( stderr, "[ra3spawn] frame %u %u %s kills its %d slaves (%s)\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
-			getObject()->getTemplate()->getName().str(), (int)killed, why );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: R48B-3 3; 7A3060, E1: +88 -> 7A2F90, +104 = 1) see the header. The original's +104
-	(6E5510's "may spawn") taken as ours m_active */
-//-------------------------------------------------------------------------------------------------
-void SpawnBehavior::onCapture( Player *oldOwner, Player *newOwner )
-{
-	if ( !getSpawnBehaviorModuleData()->m_ra3KillOnCaptured || oldOwner == newOwner || !ra3KillOn() )
-		return;
-	ra3KillSlaves( "captured" );
-	m_active = TRUE;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -293,34 +193,6 @@ UpdateSleepTime SpawnBehavior::update()
 {
 /// @todo srj use SLEEPY_UPDATE here
 
-	// OpenCNC (rules 4, E215 12-08, 9-2b SPAWN_KILL: R48B-3 2; 7B1AC0's start, E1) its object EMPed or underpowered (+0x26C 0x4 / 0x40) with
-	// KillSpawnsOnDisabled: each living slave killed (NORMAL) in its list's order, each frame; nothing else this frame (no spawning, the
-	// 7-frame wait not counted down). Under no other disabled type is it run (getDisabledTypesToProcess). GGC_RA3_SPAWN_KILL_OLD=1: as before
-	if ( getSpawnBehaviorModuleData()->m_ra3KillOnDisabled && ra3KillOn() &&
-		( getObject()->isDisabledByType( DISABLED_EMP ) || getObject()->isDisabledByType( DISABLED_UNDERPOWERED ) ) )
-	{
-		ra3KillSlaves( "EMPed or underpowered" );
-		return UPDATE_SLEEP_NONE;
-	}
-	const Bool rauStreamSlave = !( GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1' ) &&
-		!( GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1' );
-	if ( getSpawnBehaviorModuleData()->m_ra3KillWhenInvalid && rauStreamSlave )
-	{
-		Bool statusValid = TRUE;
-		for ( const AsciiString &st : getSpawnBehaviorModuleData()->m_ra3RequiredStatus )
-			if ( !RA3WeaponStatuses::isOn( getObject(), st.str() ) )
-				statusValid = FALSE;
-		for ( const AsciiString &st : getSpawnBehaviorModuleData()->m_ra3ForbiddenStatus )
-			if ( RA3WeaponStatuses::isOn( getObject(), st.str() ) )
-				statusValid = FALSE;
-		if ( !statusValid )
-		{
-			if ( !m_spawnIDs.empty() )
-				ra3KillSlaves( "object status invalid" );
-			return UPDATE_SLEEP_NONE;
-		}
-	}
-
 	//EVERY FRAME
 	if ( m_aggregateHealth )
 	{
@@ -355,13 +227,12 @@ UpdateSleepTime SpawnBehavior::update()
 
 
 	//SPARSELY SOLVED
-	const Bool fastUnitSpawn = md->m_ra3KillWhenInvalid && rauStreamSlave;
-	if (!fastUnitSpawn && --m_framesToWait > 0)
+	if (--m_framesToWait > 0)
 	{
 		return UPDATE_SLEEP_NONE;
 	}
 
-	m_framesToWait = fastUnitSpawn ? 1 : SPAWN_UPDATE_RATE;
+	m_framesToWait = SPAWN_UPDATE_RATE;
 
 	//Go through the list and make a spawn for each number that is less than now's frame
 	if( shouldTryToSpawn() )
@@ -375,7 +246,7 @@ UpdateSleepTime SpawnBehavior::update()
 		{
 			Int replacementTime = *iterator;
 			UnsignedInt currentTime = TheGameLogic->getFrame();
-			if( fastUnitSpawn ? (currentTime >= (UnsignedInt)replacementTime) : (currentTime > (UnsignedInt)replacementTime) )
+			if( currentTime > (UnsignedInt)replacementTime )
 			{
 				//If you create one, you pop the number off the list
 				if( createSpawn() )
@@ -728,26 +599,14 @@ Bool SpawnBehavior::createSpawn()
 	const SpawnBehaviorModuleData *md = getSpawnBehaviorModuleData();
 
 	ExitInterface* exitInterface = parent->getObjectExitInterface();
-	ExitDoorType exitDoor = DOOR_NONE_NEEDED;
 	if( exitInterface == nullptr )
 	{
-		// OpenCNC (Route 1 Batch R1-3, GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD: 0x77CC40 lines 74-82 / 198-202, E1 + E2)
-		// Red Alert 3 1.12 SovietCrane and *RepairBay structures have SpawnBehavior with no ExitInterface and spawn at parent origin/facing.
-		const Bool ra3AllowNoExit = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-			!(GGC_LOGIC_ENV("GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD")[0] == '1');
-		if( !ra3AllowNoExit && (!TheGlobalData->m_ra3Only ||
-			SageAssetManager::gameForEngineName( parent->getTemplate()->getName().str() ) != Sage::Game::Uprising) )
-		{
-			DEBUG_ASSERTCRASH( exitInterface != nullptr, ("Something cannot have SpawnBehavior without an exit interface") );
-			return FALSE;
-		}
+		DEBUG_ASSERTCRASH( exitInterface != nullptr, ("Something cannot have SpawnBehavior without an exit interface") );
+		return FALSE;
 	}
-	else
-	{
-		exitDoor = exitInterface->reserveDoorForExit(nullptr, nullptr);
-		if (exitDoor == DOOR_NONE_AVAILABLE)
-			return FALSE;
-	}
+	ExitDoorType exitDoor = exitInterface->reserveDoorForExit(nullptr, nullptr);
+	if (exitDoor == DOOR_NONE_AVAILABLE)
+		return FALSE;
 
 	Object *newSpawn = nullptr;
 
@@ -767,18 +626,6 @@ Bool SpawnBehavior::createSpawn()
 
 		//newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getControllingPlayer()->getDefaultTeam() );
 		newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getTeam() ); // just a little worried about this...
-		if ( newSpawn != nullptr )
-		{
-			if ( Object::ra3PurchasePriceOn() && md->m_ra3SetPurchasePrice && parent->getControllingPlayer() != nullptr )
-				newSpawn->setRA3PurchasePrice( (Real)m_spawnTemplate->calcCostToBuild( parent->getControllingPlayer() ) );
-			if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" )[0] == '1' ) &&
-				md->m_ra3FadeInFrames > 0 )
-			{
-				if ( Drawable *dr = newSpawn->getDrawable() )
-					dr->fadeIn( md->m_ra3FadeInFrames );
-			}
-		}
 
 		// Count this unit towards our score.
 #if RTS_GENERALS && defined(_MSC_VER) && _MSC_VER < 1300
@@ -818,20 +665,10 @@ Bool SpawnBehavior::createSpawn()
 	}
 
 	m_spawnIDs.push_back( newSpawn->getID() );
-	if ( ra3SpawnLog() )	// OpenCNC (rules 4, E215 12-08, 9-2b: prints only)
-		fprintf( stderr, "[ra3spawn] frame %u %u %s makes %u %s for player %d\n", TheGameLogic->getFrame(), (unsigned)parent->getID(),
-			parent->getTemplate()->getName().str(), (unsigned)newSpawn->getID(), newSpawn->getTemplate()->getName().str(),
-			newSpawn->getControllingPlayer() ? (int)newSpawn->getControllingPlayer()->getPlayerIndex() : -1 );
 
 	if( reclaimedOrphan == FALSE )
 	{
-		if ( exitInterface == nullptr )
-		{
-			Coord3D at = *parent->getPosition();
-			newSpawn->setPosition( &at );
-			newSpawn->setOrientation( parent->getOrientation() );
-		}
-		else if ( md->m_exitByBudding )
+		if ( md->m_exitByBudding )
 		{
 
 			Bool barracksExitSuccess = FALSE;
@@ -888,22 +725,10 @@ Bool SpawnBehavior::createSpawn()
 		else
 		{
 			exitInterface->exitObjectViaDoor( newSpawn, exitDoor );
-			// OpenCNC (rules 4, SM-14 E3; r31_rec_M3.md 0 item 1 / 2, E3; Route 1 Batch R1-3 0x77CC40 / 0x74C0A0, E1 + E2)
-			// SpawnInsideBuilding: born at the building's origin, and under GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD unset with parent's orientation too.
-			if ( md->m_ra3SpawnInsideBuilding && Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_SPAWN_INSIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_INSIDE_OLD")[0] == '1' ) )
-			{
-				Coord3D at = *parent->getPosition();
-				newSpawn->setPosition( &at );
-				if ( TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
-					!( GGC_LOGIC_ENV("GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD")[0] == '1' ) )
-				{
-					newSpawn->setOrientation( parent->getOrientation() );
-				}
-			}
 		}
 
 	}
-	else if( exitInterface != nullptr )
+	else
 		exitInterface->unreserveDoorForExit( exitDoor );
 
 	if( md->m_isOneShotData )
@@ -1015,12 +840,6 @@ Bool SpawnBehavior::shouldTryToSpawn()
 	// Not if we are civilian controlled
 	if( getObject()->isNeutralControlled() )
 		return FALSE;
-	for( const AsciiString &st : modData->m_ra3RequiredStatus )
-		if( !RA3WeaponStatuses::isOn( getObject(), st.str() ) )
-			return FALSE;
-	for( const AsciiString &st : modData->m_ra3ForbiddenStatus )
-		if( RA3WeaponStatuses::isOn( getObject(), st.str() ) )
-			return FALSE;
 
 	return TRUE;
 }

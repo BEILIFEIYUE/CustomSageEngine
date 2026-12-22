@@ -41,6 +41,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/SidesList.h"
@@ -752,7 +753,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 	if (info == nullptr || info == TheScriptEngine->getDefaultAttackInfo())
 	{
 		const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
-		const AIUpdateInterface *meAi = me->getAI();
+		const RA3AIUpdateInterface *meAi = RA3AIUpdateInterface::of(me);
 		const char *cmpSpec = (meAi != nullptr && Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1'))
 			? meAi->ra3ActiveCompareList() : nullptr;
 		if (cmpSpec != nullptr && cmpSpec[0] != '\0')

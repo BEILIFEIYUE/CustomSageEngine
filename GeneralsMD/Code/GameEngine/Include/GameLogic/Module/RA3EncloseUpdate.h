@@ -1,0 +1,65 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+
+#include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/WeaponEffect.h"
+
+class DamageInfo;
+class FXList;
+
+//-------------------------------------------------------------------------------------------------
+class RA3EncloseUpdateModuleData : public UpdateModuleData
+{
+public:
+	Real m_radius = 0.0f;
+	const FXList *m_hitFX = nullptr;
+	WeaponObjectFilter m_filter;
+	/// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20: 6A8EB0, E1) a STRUCTURE with KindOf ENCLOSURE: its RING shape's inner radius
+	/// (MinorRadius; the importer's RA3RingInnerRadius); 0: none (domeAt, GGC_RA3_SP_DOME_RING_OLD)
+	Real m_ra3RingInnerRadius = 0.0f;
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3EncloseUpdate : public UpdateModule
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EncloseUpdate, "RA3EncloseUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3EncloseUpdate, RA3EncloseUpdateModuleData )
+
+public:
+	RA3EncloseUpdate( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	/// whether a dome keeps this damage off the victim (Object::attemptDamage): then it is not done
+	static Bool blocks(const Object *victim, const DamageInfo *damage);
+	/// (R11.1 (2)) whether the object is inside a dome that takes it (Red Alert 3's IN_NANOHIVE)
+	static Bool encloses(const Object *obj);
+	/// OpenCNC (rules 4, E114 11-30, SPT-2 / R43A-3) the dome a place is in: of the domes up, the nearest whose radius takes it in
+	/// in 2D (the radius blocks() uses); none: null. STAND-IN: the original's is its pathfinding cell's flag 0x20000 and its
+	/// registry 52's dome sorted by the point (690500 / 7C3880), their writers E0
+	/// (rules 4, E133 12-01, SPT-2 / R44A-20: r44_result_A-cont 6-(a); 6A8EB0 -> 687C50 E1 + E2; GGC_RA3_SP_DOME_RING_OLD) the
+	/// original's flag: the place's 20-unit cell's centre within a dome's RING inner radius (m_ra3RingInnerRadius); =1: by the
+	/// radius (E114's STAND-IN)
+	static const Object *domeAt(const Coord3D &p);
+
+	virtual UpdateSleepTime update() override;
+	virtual void onDelete() override;
+};

@@ -74,7 +74,9 @@
 #include "GameLogic/RA3Scripts.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
+#include "GameLogic/Module/RA3AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -98,25 +100,33 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"	// OpenCNC (rules 4, E178 12-06, MCB1-5: ra3TurnedTo)
-#include "GameLogic/Module/RA3Superweapons.h"
-#include "GameLogic/Module/RA3Construction.h"	// (S-A3c: RA3StructureUnpackUpdate::ra3NoteDisabled)
-#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgrade::ra3NoteDisabled)
-#include "GameLogic/Module/OpenContain.h"	// (rules 4, result-A package 3 C: ra3PassesDisabledToRiders)
+#include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3WeaponSetUpdate.h"
+#include "GameLogic/Module/RA3SquishCollide.h"
+#include "GameLogic/Module/RA3TechUpgrade.h"
+#include "GameLogic/Module/OpenContain.h"
+#include "GameLogic/Module/RA3OpenContain.h"	// (rules 4, result-A package 3 C: passesDisabledToRiders)
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, result-A package 3 B / E)
-#include "GameLogic/Module/RA3AttachUpdate.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: ra3LeechDamage)
+#include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3FireWeaponCollide.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/Module/PowerPlantUpgrade.h"
+#include "GameLogic/Module/RA3PowerUpgrade.h"
+#include "GameLogic/Module/RA3UpgradeModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
 #include "GameLogic/Module/RebuildHoleBehavior.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/SpecialAbilityUpdate.h"
 #include "GameLogic/Module/StatusDamageHelper.h"
 #include "GameLogic/Module/StickyBombUpdate.h"
 #include "GameLogic/Module/SubdualDamageHelper.h"
 #include "GameLogic/Module/TempWeaponBonusHelper.h"
 #include "GameLogic/Module/ToppleUpdate.h"
+#include "GameLogic/Module/RA3ToppleUpdate.h"
 #include "GameLogic/WeaponEffect.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/UpgradeModule.h"
@@ -128,12 +138,13 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD)
-#include "GameLogic/Module/RA3DisguiseUpdate.h"	// OpenCNC (rules 4, E256 12-14, DISGUISE_DISABLE_REVEAL) ra3NoteDisabled
+#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"	// OpenCNC (rules 4, E256 12-14, DISGUISE_DISABLE_REVEAL) ra3NoteDisabled
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RadarUpdate.h"
 #include "GameLogic/Module/PowerPlantUpdate.h"
-#include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
-#include "GameLogic/Module/RA3PlayerPowers.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) the store's item taken at birth
+#include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/Module/RA3BombardAreaUpdate.h"
+#include "GameLogic/Module/RA3ReplaceDrawModuleBehavior.h"
 
 #include "Common/CRCDebug.h"
 #include "Common/MiscAudio.h"
@@ -440,11 +451,14 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 
 		// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the marked first AI module (the Sea-wing's AIUpdate) is made under rules 4 only
 		// (AIUpdateInterface::ra3FirstModuleOn); otherwise the object is as before (its JetAIUpdate the only AI module)
-		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->ra3IsFirstAIModuleData() && !AIUpdateInterface::ra3FirstModuleOn())
+		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->ra3IsFirstAIModuleData() && !RA3AIUpdateInterface::ra3FirstModuleOn())
 			continue;
-		static const NameKeyType auxContainTag = NAMEKEY("ModuleTag_RA3AuxContain");
-		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->getModuleTagNameKey() == auxContainTag && !Object::ra3MultiContainOn())
-			continue;
+		if (mi.getNthData(modIdx) != nullptr && !Object::ra3MultiContainOn() && TheNameKeyGenerator != nullptr)
+		{
+			const AsciiString tagStr = TheNameKeyGenerator->keyToName(mi.getNthData(modIdx)->getModuleTagNameKey());
+			if (strncmp(tagStr.str(), "ModuleTag_RA3Aux", 16) == 0)
+				continue;
+		}
 
 		BehaviorModule* newMod = (BehaviorModule*)TheModuleFactory->newModule(this, modName, mi.getNthData(modIdx), MODULETYPE_BEHAVIOR);
 		*curB++ = newMod;
@@ -459,7 +473,10 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		ContainModuleInterface* contain = newMod->getContain();
 		if (contain)
 		{
-			if (m_contain == nullptr)
+			const Bool isAuxRoleContain = RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain) || RA3OpenContain::isSlaughterContain(contain);
+			const Bool curIsAuxRole = m_contain != nullptr &&
+				(RA3OpenContain::isEngineerContain(m_contain) || RA3OpenContain::isInfiltratorContain(m_contain) || RA3OpenContain::isSlaughterContain(m_contain));
+			if (m_contain == nullptr || (curIsAuxRole && !isAuxRoleContain))
 				m_contain = contain;
 			m_contains.push_back(contain);
 		}
@@ -475,17 +492,20 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		AIUpdateInterface* ai = newMod->getAIUpdateInterface();
 		if (ai)
 		{
-			if( m_ai && !ai->ra3IsFirstAIModule() && !m_ai->ra3IsFirstAIModule() )
+			const RA3AIUpdateInterface *ra3New = RA3AIUpdateInterface::fromAI(ai);
+			const RA3AIUpdateInterface *ra3Cur = RA3AIUpdateInterface::fromAI(m_ai);
+			if( m_ai && !(ra3New && ra3New->ra3IsFirstAIModule()) && !(ra3Cur && ra3Cur->ra3IsFirstAIModule()) )
 			{
 				DEBUG_ASSERTCRASH( m_ai == nullptr, ("%s has more than one AI module. This is illegal!", getTemplate()->getName().str()) );
 			}
 			// (rules 4, E168 12-06, FIRSTMODULE; 79D530) the marked first AI module stays the object's AI
-			if( m_ai == nullptr || !m_ai->ra3IsFirstAIModule() )
+			if( m_ai == nullptr || !(ra3Cur && ra3Cur->ra3IsFirstAIModule()) )
 				m_ai = ai;
 		}
 
 		static NameKeyType key_PhysicsUpdate = NAMEKEY("PhysicsBehavior");
-		if (newMod->getModuleNameKey() == key_PhysicsUpdate)
+		static NameKeyType key_RA3PhysicsBehavior = NAMEKEY("RA3PhysicsBehavior");
+		if (newMod->getModuleNameKey() == key_PhysicsUpdate || newMod->getModuleNameKey() == key_RA3PhysicsBehavior)
 		{
 			DEBUG_ASSERTCRASH(m_physics == nullptr, ("You should never have more than one Physics module (%s)",getTemplate()->getName().str()));
 			m_physics = (PhysicsBehavior*)newMod;
@@ -526,8 +546,10 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		(*b)->onObjectCreated();
 		m_ai = ra3TheAI;
 		if (ra3OwnAI != nullptr && ra3OwnAI != ra3TheAI)
-			ra3OwnAI->ra3SleepForGood();
+			if (RA3AIUpdateInterface *ra3SleepAI = RA3AIUpdateInterface::fromAI(ra3OwnAI))
+				ra3SleepAI->ra3SleepForGood();
 	}
+	RA3WeaponStatuses::initForObject( this );
 
 	m_numTriggerAreasActive = 0;
 	m_enteredOrExitedFrame = 0;
@@ -651,7 +673,7 @@ void Object::initObject()
 	RA3ToggleAbilityUpdate::ra3BirthReload(this);
 	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME: R51-62, 77C770 -> 6E5630(&n, ConsumeItem), E2) a RenderStoredThingTemplate with ConsumeItem
 	// (the Orbital Refuse's random debris) takes the last of its player's store as it is made. GGC_RA3_STORE_CONSUME_OLD=1: nothing
-	RA3BombardAreaUpdate::ra3StoreConsumeOnBirth(this);
+	RA3ReplaceDrawModuleBehavior::applyOnBirth(this);
 
 	if( isKindOf( KINDOF_MINE ) || isKindOf( KINDOF_BOOBY_TRAP ) || isKindOf( KINDOF_DEMOTRAP ) )
 	{
@@ -723,6 +745,8 @@ Object::~Object()
 
 	delete [] m_behaviors;
 	m_behaviors = nullptr;
+
+	RA3WeaponStatuses::destroyForObject(this);
 
 	deleteInstance(m_experienceTracker);
 	m_experienceTracker = nullptr;
@@ -856,10 +880,10 @@ ContainModuleInterface* Object::getContainFor( const Object *rider, Bool checkCa
 	if (m_contains.size() <= 1 || rider == nullptr)
 		return m_contain;
 	for (ContainModuleInterface *c : m_contains)
-		if (c != nullptr && c->ra3CanAlwaysEnter(rider) && c->isValidContainerFor(rider, FALSE))
+		if (c != nullptr && RA3OpenContain::canAlwaysEnter(c, rider) && c->isValidContainerFor(rider, FALSE))
 			return c;
 	for (ContainModuleInterface *c : m_contains)
-		if (c != nullptr && c->isRA3EngineerContain() && c->isValidContainerFor(rider, checkCapacity))
+		if (c != nullptr && (RA3OpenContain::isEngineerContain(c) || RA3OpenContain::isInfiltratorContain(c)) && c->isValidContainerFor(rider, checkCapacity))
 			return c;
 	for (ContainModuleInterface *c : m_contains)
 		if (c != nullptr && c->isValidContainerFor(rider, checkCapacity))
@@ -1445,6 +1469,8 @@ Int Object::getRA3CrushKillDelayMsAgainst(const Object *crusher) const
 				return e.delayMs;
 		}
 	}
+	if (const RA3SquishCollide *sq = RA3SquishCollide::of(this))
+		return sq->getCrushKillDelayMs();
 	return getTemplate()->getRA3CrushKillDelayMs();
 }
 
@@ -1471,6 +1497,11 @@ void Object::topple( const Coord3D *toppleDirection, Real toppleSpeed, UnsignedI
 		// apply the topple force
 		toppleUpdate->applyTopplingForce( toppleDirection, toppleSpeed, options );
 
+	}
+	else if (RA3ToppleUpdate *ra3Topple = RA3ToppleUpdate::of(this))
+	{
+		if (ra3Topple->isAbleToBeToppled())
+			ra3Topple->applyTopplingForce( toppleDirection, toppleSpeed, options );
 	}
 
 }
@@ -2760,7 +2791,7 @@ static Bool ra3DisabledStatusOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GG
 /// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-2; claude_docs/pkg9_1205.md) GGC_RA3_EMP_LUA_OLD (=1: none, as before)
 static Bool ra3EmpLuaOn() { return TheGlobalData->m_ra3Only && ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_EMP_LUA_OLD") ); }
 /// OpenCNC (rules 4, E146 12-04, spec B: the chrono / protocol package, claude_docs/chronopkg_1204.md) GGC_RA3_PP_DISABLEPAUSE_OLD
-static Bool ra3DisablePauseOn() { return SpecialPowerModule::ra3DisablePauseOn(); }
+static Bool ra3DisablePauseOn() { return RA3SpecialPowerModule::ra3DisablePauseOn(); }
 
 /// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5 (r28 B 28.6.1: 7CEAB0 sets 7AE860(1 = USER_PARALYZED,
 /// 0x3FFFFFFF) entering a level with OnEnterDisable, 745A50(1) clears it, E1 + E2; no reader of type 1 alone in the original, E2; the R48A
@@ -2831,8 +2862,7 @@ static void ra3PassDisabledToRiders( ContainModuleInterface *contain, DisabledTy
 	// all the same, as the original's riders would be
 	if( type == DISABLED_HELD )
 		return;
-	const OpenContain *open = dynamic_cast<const OpenContain *>( contain );
-	if( open == nullptr || !open->ra3PassesDisabledToRiders( type ) )
+	if( !RA3OpenContain::passesDisabledToRiders( contain, type ) )
 		return;
 	const ContainedItemsList *items = contain->getContainedItemsList();
 	if( items == nullptr )
@@ -2957,7 +2987,7 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		// bit goes from 0 to 1, E2 + E1) a non-infantry disguised unit revealed by its disabling (RA3DisguiseUpdate::ra3NoteDisabled: the
 		// types, the switch GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD)
 		if( !wasType && isDisabledByType( type ) && TheGlobalData->m_ra3Only )
-			RA3DisguiseUpdate::ra3NoteDisabled( this, type );
+			RA3SpecialDisguiseUpdate::ra3NoteDisabled( this, type );
 
 		if( m_drawable )
 		{
@@ -3017,8 +3047,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 	// the disabled bits it has now is one the power ignores (SpecialPowerModule::ra3PausesFor: DisabledTypesToIgnore, HELD by default)
 	if( ra3PauseEdge )
 		for( BehaviorModule **m = m_behaviors; *m; ++m )
-			if( ( *m )->getSpecialPower() != nullptr )
-				if( SpecialPowerModule *spm = dynamic_cast<SpecialPowerModule *>( *m ) )
+			if( SpecialPowerModuleInterface *spi = ( *m )->getSpecialPower() )
+				if( RA3SpecialPowerModule *spm = RA3SpecialPowerModule::fromInterface( spi ) )
 					if( spm->ra3PausesFor( getDisabledFlags() ) )
 						spm->pauseCountdown( TRUE );
 
@@ -3054,6 +3084,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 				AutoHealBehavior* autoHeal = (AutoHealBehavior*)(findUpdateModule( key_AutoHealBehavior ));
 				if (autoHeal)
 					autoHeal->undoUpgrade();
+				else if (RA3AutoHealBehavior *ra3AutoHeal = RA3AutoHealBehavior::of(this))
+					ra3AutoHeal->undoUpgrade();
 
 
 			}
@@ -4659,12 +4691,12 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 
 	// OpenCNC (Red Alert 3): WorldBuilder initial stance (0=GUARD, 1=AGGRESSIVE, 2=HOLD_POSITION, 3=HOLD_FIRE)
 	valInt = properties->getInt(NAMEKEY("objectInitialStance"), &exists);
-	if (exists && valInt >= 0 && valInt < AIUpdateInterface::RA3_STANCE_COUNT)
+	if (exists && valInt >= 0 && valInt < AIUpdateInterface::UNIT_STANCE_COUNT)
 	{
 		if (RA3StancesBehavior *sb = RA3StancesBehavior::of(this))
 			sb->setStance(valInt);
 		if (AIUpdateInterface *ai = getAIUpdateInterface())
-			ai->setRA3Stance(valInt);
+			ai->setUnitStance(valInt);
 	}
 
 	// set recruitable
@@ -5076,12 +5108,18 @@ void Object::onDisabledEdge(Bool becomingDisabled)
 		// which makes us not low power so we add the consumption so we go low power...
 		// This check also guaards the IsDisabled in friend_adjustPower above
 		static NameKeyType powerPlant = NAMEKEY("PowerPlantUpgrade");
+		static NameKeyType ra3PowerPlant = NAMEKEY("RA3PowerUpgrade");
 		static NameKeyType overCharge = NAMEKEY("OverchargeBehavior");
 
 		Module* mod = findModule(powerPlant);
 		if (mod) {
 			PowerPlantUpgrade *powerPlantMod = (PowerPlantUpgrade*) mod;
 			if (powerPlantMod->isAlreadyUpgraded()) {
+				powerToAdjust += getTemplate()->getEnergyBonus();
+			}
+		} else if ((mod = findModule(ra3PowerPlant)) != nullptr) {
+			RA3PowerUpgrade *ra3PowerMod = static_cast<RA3PowerUpgrade *>(mod);
+			if (ra3PowerMod->isAlreadyUpgraded()) {
 				powerToAdjust += getTemplate()->getEnergyBonus();
 			}
 		}
@@ -5251,7 +5289,7 @@ void Object::xfer( Xfer *xfer )
 #endif
 
 #else
-	const XferVersion currentVersion = 11;	// OpenCNC (rules 4, Phase 1B-1 PURCHASE_PRICE): 11, m_ra3PurchasePrice
+	const XferVersion currentVersion = 12;	// OpenCNC: 12 adds non-module m_ra3WeaponStatuses snapshot
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -5718,6 +5756,19 @@ void Object::xfer( Xfer *xfer )
 		m_ra3PurchasePrice = 0.0f;
 	}
 
+	if (version >= 12)
+	{
+		Bool hasRA3Statuses = (m_ra3WeaponStatuses != nullptr);
+		xfer->xferBool(&hasRA3Statuses);
+		if (hasRA3Statuses)
+		{
+			if (xfer->getXferMode() == XFER_LOAD && m_ra3WeaponStatuses == nullptr)
+				m_ra3WeaponStatuses = new RA3WeaponStatuses(this);
+			if (m_ra3WeaponStatuses != nullptr)
+				m_ra3WeaponStatuses->xfer(xfer);
+		}
+	}
+
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5828,8 +5879,14 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 		// Whoa, please note that while the function is called Object::RemoveUpgrade, it is not removing anything
 		// in the sense of undoing the effects.  It is just resetting the upgrade so it may be run again.
 		// (rules 4, UG-4: above) and undone, unless Permanent
-		if( upgrade->resetUpgrade( upgradeT->getUpgradeMask() ) && ra3UpgradeUndoOn() && !upgrade->ra3Permanent() )
-			upgrade->ra3UndoUpgrade();
+		if( upgrade->resetUpgrade( upgradeT->getUpgradeMask() ) && ra3UpgradeUndoOn() )
+		{
+			if( RA3UpgradeUndoInterface *ra3Up = dynamic_cast<RA3UpgradeUndoInterface *>( *module ) )
+			{
+				if( !ra3Up->isPermanent() )
+					ra3Up->undoUpgrade();
+			}
+		}
 	}
 	ra3RefreshNativeWeaponSet();
 }
@@ -5845,7 +5902,7 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	{
 		// (rules 4, S-B3 B3-1; r35 R35-02 (6), E1: 7AEDB0 -> 54B0A0 cmd 5, 7AEF92: CaptureBehavior, Capture ability...) through
 		// 787500 (ra3DupDrops: Red Alert 3's units under rules 4 only)
-		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_DEFECT_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_DEFECT_OLD" ) );
 #if RETAIL_COMPATIBLE_CRC
 		getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
 #else
@@ -5933,6 +5990,8 @@ void Object::onDie( DamageInfo *damageInfo )
 	}
 
 	// FIRST, call our die modules.
+	if (damageInfo && damageInfo->in.m_deathType == DEATH_CRUSHED)
+		RA3FireWeaponCollide::onCrushed(this, TheGameLogic->findObjectByID(damageInfo->in.m_sourceID));
 	for (BehaviorModule** d = m_behaviors; *d; ++d)
 	{
 		DieModuleInterface* die = (*d)->getDie();
@@ -7718,7 +7777,7 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 	if ( ai )
 	{
 		// (rules 4, S-B3 B3-1; r35 R35-02 (6), E1: 7AEDB0 -> 54B0A0 cmd 5, 7AEF92) through 787500
-		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_DEFECT_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_DEFECT_OLD" ) );
 		ai->aiIdle( CMD_FROM_AI );
 	}
 
@@ -7951,4 +8010,34 @@ ObjectID Object::calculateCountermeasureToDivertTo( const Object& victim )
 		}
 	}
 	return INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Object::isDisguised() const
+{
+	if ( const RA3SpecialDisguiseUpdate *d = RA3SpecialDisguiseUpdate::of( this ) )
+		return d->isDisguised();
+	if ( const StealthUpdate *s = getStealth() )
+		return s->isDisguised();
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+const ThingTemplate *Object::getDisguisedTemplate() const
+{
+	if ( const RA3SpecialDisguiseUpdate *d = RA3SpecialDisguiseUpdate::of( this ) )
+		return d->getDisguisedTemplate();
+	if ( StealthUpdate *s = getStealth() )
+		return s->getDisguisedTemplate();
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int Object::getDisguisedPlayerIndex() const
+{
+	if ( const RA3SpecialDisguiseUpdate *d = RA3SpecialDisguiseUpdate::of( this ) )
+		return d->getDisguisedPlayerIndex();
+	if ( const StealthUpdate *s = getStealth() )
+		return s->getDisguisedPlayerIndex();
+	return -1;
 }

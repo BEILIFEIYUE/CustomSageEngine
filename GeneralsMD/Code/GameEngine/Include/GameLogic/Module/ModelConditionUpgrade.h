@@ -53,8 +53,6 @@ class ModelConditionUpgrade : public UpgradeModule
 public:
 
 	ModelConditionUpgrade( Thing *thing, const ModuleData* moduleData );
-	/// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: 712310, E1) its condition cleared
-	virtual void ra3UndoUpgrade() override;
 	// virtual destructor prototype defined by MemoryPoolObject
 
 protected:

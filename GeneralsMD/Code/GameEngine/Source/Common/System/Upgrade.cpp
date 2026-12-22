@@ -41,7 +41,7 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgradeReceiver::ra3SourceBrokenFor)
+#include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Image.h"

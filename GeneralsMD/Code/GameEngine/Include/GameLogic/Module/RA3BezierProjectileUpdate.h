@@ -152,8 +152,8 @@ public:
 	virtual ObjectID projectileGetLauncherID() const override { return m_launcherID; }
 	virtual void setFramesTillCountermeasureDiversionOccurs(UnsignedInt frames) override { (void)frames; }
 	virtual void projectileNowJammed() override {}
-	virtual void setRA3StoredTarget(ObjectID id) override { m_ra3StoredTargetID = id; }
-	virtual void setRA3DirectShot(Bool direct) override { m_ra3Direct = direct; }
+	virtual void setStoredTarget(ObjectID id) override { m_ra3StoredTargetID = id; }
+	virtual void setDirectShot(Bool direct) override { m_ra3Direct = direct; }
 
 	// ShieldSphereUpdate / MagneticEffectUpdate / FireWeaponWhenDeadBehavior hooks
 	void ra3Redirect(const Object *victim);

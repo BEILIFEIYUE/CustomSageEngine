@@ -43,14 +43,12 @@ public:
 	UnsignedInt m_rangeOfEffect;
 	Bool m_addsOwnerVeterancy;
 	Bool m_isPilot;
-	Int m_affectsUpToLevel;
 
 	VeterancyCrateCollideModuleData()
 	{
 		m_rangeOfEffect = 0;
 		m_addsOwnerVeterancy = false;
 		m_isPilot = false;
-		m_affectsUpToLevel = 9;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -62,7 +60,6 @@ public:
 			{ "EffectRange",	INI::parseUnsignedInt,	nullptr, offsetof( VeterancyCrateCollideModuleData, m_rangeOfEffect ) },
 			{ "AddsOwnerVeterancy",	INI::parseBool,	nullptr, offsetof( VeterancyCrateCollideModuleData, m_addsOwnerVeterancy ) },
 			{ "IsPilot", INI::parseBool, nullptr, offsetof( VeterancyCrateCollideModuleData, m_isPilot ) },
-			{ "AffectsUpToLevel", INI::parseInt, nullptr, offsetof( VeterancyCrateCollideModuleData, m_affectsUpToLevel ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
     p.add(dataFieldParse);

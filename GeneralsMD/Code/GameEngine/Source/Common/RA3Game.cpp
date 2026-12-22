@@ -66,7 +66,9 @@
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/LookAtXlat.h"
-#include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/Module/RA3AnimationSoundClientBehavior.h"
+#include "GameClient/Module/RA3ModelConditionAudioLoopClientBehavior.h"
+#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/RA3TacticalUIData.h"
@@ -85,6 +87,8 @@
 #include "GameLogic/RA3BridgeView.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/Module/RA3HitReactionBehavior.h"
+#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
 #include "GameLogic/SageFsm.h"	// (E47) expect <unit> fsm
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -92,6 +96,7 @@
 #include "Common/LatchRestore.h"	// OpenCNC (E161 12-06, PT6-8) uimoveclient: the logic's in-update flag off while it asks
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/CC3Tiberium.h"
@@ -99,26 +104,37 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3RepairUpdate.h"
+#include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// (E187 12-07, NBM-7: the test verb cold)
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the test aids
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
-#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: "upgrade ... from", RA3TechUpgradeReceiver)
+#include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
-#include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/RA3MonitorConditionUpdate.h"
+#include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/SlowDeathBehavior.h"
+#include "GameLogic/Module/RA3SlowDeathBehavior.h"
+#include "GameLogic/Module/RA3ShipSlowDeathBehavior.h"
 #include "GameClient/RA3GameAPI.h"
 
 // OpenCNC (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
 Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType) = nullptr;
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
-#include "GameLogic/Module/RA3Chrono.h"	// OpenCNC (rules 4, E146 12-04) the chrono stores' markers, imported last
-#include "GameLogic/Module/RA3PlayerPowers.h"	// OpenCNC (E150 12-05, the OCL package 2) the scenario's flungto
-#include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
+#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3FlungUpdate.h"
+#include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
+#include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "Common/MapObject.h"
@@ -1511,7 +1527,7 @@ void reportUnit(const std::string &name, UnsignedInt t)
 			disabled += std::string(" AI ") + ai->getCurrentStateName().str() + "#" + std::to_string((int)ai->getCurrentStateID());
 			disabled += std::string(" loco ") + (ai->getCurLocomotor() ? ai->getCurLocomotor()->getTemplateName().str() : "-");
 			disabled += ai->isWaitingForPath() ? " WAITING_FOR_PATH" : ai->getPath() ? " PATH" : " NO_PATH";
-			disabled += std::string(" STANCE ") + AIUpdateInterface::ra3StanceName(ai->getRA3Stance());
+			disabled += std::string(" STANCE ") + RA3AIUpdateInterface::ra3StanceName(RA3AIUpdateInterface::fromAI(ai)->getRA3Stance());
 			if (const Object *goal = const_cast<AIUpdateInterface *>(ai)->getGoalObject())
 			{
 				char b2[96];
@@ -1558,7 +1574,7 @@ void reportUnit(const std::string &name, UnsignedInt t)
 		disabled += " STORED " + std::to_string(storage->getStored());
 	if (const AIUpdateInterface *tai = o->getAI())
 		if (const SupplyTruckAIInterface *truck = tai->getSupplyTruckAIInterface())
-			disabled += " BOXES " + std::to_string(truck->getNumberBoxes()) + " CARGO " + std::to_string(truck->ra3Cargo());
+			disabled += " BOXES " + std::to_string(truck->getNumberBoxes()) + " CARGO " + std::to_string(truck->getCargoValue());
 	// (R5.8) in what, and how many are in it
 	if (const Object *in = o->getContainedBy())
 		disabled += std::string(" IN ") + in->getTemplate()->getName().str();
@@ -1953,7 +1969,7 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 			RA3Commands::postRallyPoint(o, at);
 	}
 	else if (verb == "stance" && w.size() >= 3)
-		RA3Commands::postStance(objects, AIUpdateInterface::ra3StanceByName(w[2].c_str()));
+		RA3Commands::postStance(objects, RA3AIUpdateInterface::ra3StanceByName(w[2].c_str()));
 	else if (verb == "stop" || verb == "evacuate" || verb == "enter" || verb == "attack" || verb == "forceattack" || verb == "move" ||
 	         verb == "attackmove" || verb == "reverse" || verb == "attackground")
 	{
@@ -3323,25 +3339,35 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const ModuleInfo &cu = tt->getClientUpdateModuleInfo();
 			for (Int i = 0; i < cu.getCount(); ++i)
 			{
-				if (cu.getNthName(i).compareNoCase("RA3SoundSelectorClientUpdate") == 0)
+				const AsciiString &cn = cu.getNthName(i);
+				if (cn.compareNoCase("RA3SoundSelectorClientUpdate") == 0 ||
+				    cn.compareNoCase("RA3ModelConditionSoundSelectorClientBehavior") == 0 ||
+				    cn.compareNoCase("RA3UpgradeSoundSelectorClientBehavior") == 0 ||
+				    cn.compareNoCase("RA3ModelConditionEvaEventSelectorClientBehavior") == 0)
 					if (const RA3SoundSelectorClientUpdateModuleData *d =
 					        static_cast<const RA3SoundSelectorClientUpdateModuleData *>(cu.getNthData(i)))
 						for (const auto &o : d->m_overrides)
 							for (const auto &kv : o.sounds)
 								check(tt, kv.second.getEventName());
-				if (cu.getNthName(i).compareNoCase("RA3AudioLoopClientUpdate") == 0)
-					if (const RA3AudioLoopClientUpdateModuleData *d =
-					        static_cast<const RA3AudioLoopClientUpdateModuleData *>(cu.getNthData(i)))
+				if (cn.compareNoCase("RA3ModelConditionAudioLoopClientBehavior") == 0)
+					if (const RA3ModelConditionAudioLoopClientBehaviorModuleData *d =
+					        static_cast<const RA3ModelConditionAudioLoopClientBehaviorModuleData *>(cu.getNthData(i)))
+						for (const auto &e : d->m_entries)
+							check(tt, e.sound);
+				if (cn.compareNoCase("RA3AnimationSoundClientBehavior") == 0)
+					if (const RA3AnimationSoundClientBehaviorModuleData *d =
+					        static_cast<const RA3AnimationSoundClientBehaviorModuleData *>(cu.getNthData(i)))
 						for (const auto &e : d->m_entries)
 							check(tt, e.sound);
 			}
 			// its slow deaths' sounds
 			const ModuleInfo &bh = tt->getBehaviorModuleInfo();
 			for (Int i = 0; i < bh.getCount(); ++i)
-				if (bh.getNthName(i).compareNoCase("SlowDeathBehavior") == 0)
-					if (const SlowDeathBehaviorModuleData *d = static_cast<const SlowDeathBehaviorModuleData *>(bh.getNthData(i)))
+				if (bh.getNthName(i).compareNoCase("RA3SlowDeathBehavior") == 0 ||
+				    bh.getNthName(i).compareNoCase("RA3ShipSlowDeathBehavior") == 0)
+					if (const RA3SlowDeathBehaviorModuleData *d = static_cast<const RA3SlowDeathBehaviorModuleData *>(bh.getNthData(i)))
 						for (Int p = 0; p < SD_PHASE_COUNT; ++p)
-							for (const AsciiString &e : d->m_ra3Sounds[p])
+							for (const AsciiString &e : d->m_sounds[p])
 								check(tt, e);
 		}
 		std::string list;
@@ -5175,7 +5201,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				    (u && e->getProductionType() == PRODUCTION_UPGRADE && e->getProductionUpgrade() == u))
 				{
 					v = e->getPercentComplete();
-					held = e->isRA3OnHold();
+					held = RA3ProductionUpdate::isEntryOnHold(e);
 					break;
 				}
 			snprintf(text, sizeof(text), "%s making %s %.1f %s %s%s%s", w[1].c_str(), w[3].c_str(), v, w[4].c_str(), w[5].c_str(),
@@ -5194,7 +5220,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject()->isEquivalentTo(tt))
 				{
 					++all;
-					n += e->isRA3OnHold() ? 1 : 0;
+					n += RA3ProductionUpdate::isEntryOnHold(e) ? 1 : 0;
 				}
 			snprintf(text, sizeof(text), "%s held %s %d %s %s (of %d)", w[1].c_str(), w[3].c_str(), (int)n, w[4].c_str(), w[5].c_str(),
 			         (int)all);
@@ -5213,9 +5239,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (R6.3) its stance now (a unit's, or a factory's: what it gives what it makes)
 			const RA3StancesBehavior *sb = RA3StancesBehavior::of(o);
-			const Int now = sb ? sb->currentStance() : o->getAI() ? o->getAI()->getRA3Stance() : -1;
+			const Int now = sb ? sb->currentStance() : o->getAI() ? RA3AIUpdateInterface::fromAI(o->getAI())->getRA3Stance() : -1;
 			snprintf(text, sizeof(text), "%s stance %s (now %d)", w[1].c_str(), w[3].c_str(), (int)now);
-			expectResult(c, now >= 0 && now == AIUpdateInterface::ra3StanceByName(w[3].c_str()), text);
+			expectResult(c, now >= 0 && now == RA3AIUpdateInterface::ra3StanceByName(w[3].c_str()), text);
 			return;
 		}
 		if (what == "queue" && w.size() >= 5)
@@ -5241,11 +5267,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			Real v = -1;
 			if (what == "ore")
 			{
-				if (const SupplyWarehouseDockUpdate *dock = oreMine(o))
+				if (const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of(o))
+					v = (Real)oreNode->getBoxesStored();
+				else if (const SupplyWarehouseDockUpdate *dock = oreMine(o))
 					v = (Real)dock->getBoxesStored();
 			}
 			else if (const SupplyTruckAIInterface *truck = o->getAI() ? o->getAI()->getSupplyTruckAIInterface() : nullptr)
-				v = (Real)truck->ra3Cargo();
+				v = (Real)truck->getCargoValue();
 			snprintf(text, sizeof(text), "%s %s %.0f %s %s%s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str(),
 			         v < 0 ? (what == "ore" ? " (not an ore mine)" : " (not a miner)") : "");
 			expectResult(c, v >= 0 && compare(v, w[3], (Real)atof(w[4].c_str())), text);
@@ -5279,7 +5307,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior's until (the frame its reaction ends; 0: none
 			// going on, or ended and woken: RA3WeaponStatuses::ra3HitUntil)
-			const Real v = (Real)RA3WeaponStatuses::ra3HitUntil(o);
+			const Real v = (Real)RA3HitReactionBehavior::ra3HitUntil(o);
 			snprintf(text, sizeof(text), "%s hituntil %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
@@ -5300,7 +5328,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		      what[6] >= '2' && what[6] <= '9')) && w.size() >= 5)
 		{
 			const WhichTurretType t = what == "turrettarget" ? TURRET_MAIN : (WhichTurretType)(TURRET_ALT + (what[6] - '2'));
-			const Real now = (o->getAI() != nullptr && o->getAI()->ra3TurretHoldsTarget(t)) ? 1.0f : 0.0f;
+			const Real now = (o->getAI() != nullptr && RA3AIUpdateInterface::fromAI(o->getAI())->ra3TurretHoldsTarget(t)) ? 1.0f : 0.0f;
 			snprintf(text, sizeof(text), "%s %s %.0f %s %s", w[1].c_str(), what.c_str(), now, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
@@ -5338,9 +5366,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if ((what == "shieldradius" || what == "shieldabsorbed" || what == "shieldcatches" || what == "shieldgap" || what == "magnetpulls" ||
 			 what == "magnetreached" || what == "magnetnegated" || what == "protectors") && w.size() >= 5)
 		{
-			static const NameKeyType shieldKey = NAMEKEY("RA3ShieldSphereUpdate");
 			static const NameKeyType magnetKey = NAMEKEY("RA3MagneticEffectUpdate");
-			const RA3ShieldSphereUpdate *s = static_cast<const RA3ShieldSphereUpdate *>(o->findUpdateModule(shieldKey));
+			const RA3ShieldSphereUpdate *s = RA3ShieldSphereUpdate::of(o);
 			const RA3MagneticEffectUpdate *m = static_cast<const RA3MagneticEffectUpdate *>(o->findUpdateModule(magnetKey));
 			Real v = -1.0f;
 			if (what == "shieldradius" && s)
@@ -5394,7 +5421,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			else if (const AIUpdateInterface *ai = o->getAI())
 			{
 				if (const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface())
-					v = (Real)truck->ra3Cargo();
+					v = (Real)truck->getCargoValue();
 			}
 			snprintf(text, sizeof(text), "%s %s %.0f %s %s", w[1].c_str(), what.c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
@@ -5458,7 +5485,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			return;
 		}
 		// OpenCNC (E47 11-24, the give-back / ability package; reads only) fsm: its SageMachine's path; dropped: the commands
-		// AIUpdateInterface::ra3DupDrops dropped for it; remembered: the filter's memory (AIUpdateInterface::ra3DupRememberedType)
+		// RA3AIUpdateInterface::ra3DupDrops dropped for it; remembered: the filter's memory (RA3AIUpdateInterface::ra3DupRememberedType)
 		if (what == "fsm" && w.size() >= 4)
 		{
 			char path[128] = "";
@@ -5472,7 +5499,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "dropped" && w.size() >= 5)
 		{
 			const AIUpdateInterface *ai = o->getAI();
-			const Real v = ai ? (Real)ai->ra3DupDroppedCount() : -1.0f;
+			const Real v = ai ? (Real)RA3AIUpdateInterface::fromAI(ai)->ra3DupDroppedCount() : -1.0f;
 			snprintf(text, sizeof(text), "%s dropped %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, ai && compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
@@ -5480,9 +5507,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "remembered" && w.size() >= 4)
 		{
 			const AIUpdateInterface *ai = o->getAI();
-			const Int t = ai ? ai->ra3DupRememberedType() : -1;
+			const Int t = ai ? RA3AIUpdateInterface::fromAI(ai)->ra3DupRememberedType() : -1;
 			const std::string &k = w[3];
-			const bool ok = ai && (k == "none" ? t == -1 : k == "some" ? t != -1 : k == "ability" ? t == AIUpdateInterface::ra3DupAbilityType() :
+			const bool ok = ai && (k == "none" ? t == -1 : k == "some" ? t != -1 : k == "ability" ? t == RA3AIUpdateInterface::ra3DupAbilityType() :
 				k == "idle" ? t == (Int)AICMD_IDLE : k == "move" ? t == (Int)AICMD_MOVE_TO_POSITION : t == atoi(k.c_str()));
 			snprintf(text, sizeof(text), "%s remembered %d (%s)", w[1].c_str(), (int)t, k.c_str());
 			expectResult(c, ok, text);
@@ -5532,11 +5559,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if ((what == "table" || what == "tableskew") && w.size() >= 5)
 		{
 			Real deg = -999.0f, skew = -999.0f;
-			if (DockUpdateInterface *dock = o->getDockUpdateInterface())
+			if (const RA3QueueDockBehavior *qDock = RA3QueueDockBehavior::of(o))
 			{
 				AsciiString bone;
 				Real angle = 0.0f;
-				if (dock->getRA3TurnTable(bone, (Real)TheGameLogic->getFrame(), angle))
+				if (qDock->getTurnTable(bone, (Real)TheGameLogic->getFrame(), angle))
 				{
 					deg = angle * 180.0f / PI;
 					while (deg > 180.0f)
@@ -5831,7 +5858,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "cheer")
 			{
 				if (RA3GlobalSettings1C::emotionTrackerOn())
-					RA3WeaponStatuses::ra3TriggerEmotion(o, RA3GlobalSettings1C::EMOTION_TYPE_CHEER);
+					RA3EmotionTrackerUpdate::ra3TriggerEmotion(o, RA3GlobalSettings1C::EMOTION_TYPE_CHEER);
 				else
 					o->setSpecialModelConditionState(MODELCONDITION_SPECIAL_CHEERING, LOGICFRAMES_PER_SECOND * 3);
 				continue;
@@ -5924,18 +5951,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "busy" && w.size() >= 3)
 			{
 				// OpenCNC (E226 12-11, TEST-ONLY: a test's cheat) <unit> busy <frames>: its AI's busy time from now for that many logic frames
-				// (AIUpdateInterface::ra3StartBusy: IGNORE_AI_COMMAND on, as an ability's BusyForDuration puts it; rules 4's)
+				// (RA3AIUpdateInterface::ra3StartBusy: IGNORE_AI_COMMAND on, as an ability's BusyForDuration puts it; rules 4's)
 				if (AIUpdateInterface *ai = o->getAI())
-					ai->ra3StartBusy(TheGameLogic->getFrame() + (UnsignedInt)atoi(w[2].c_str()));
+					RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(TheGameLogic->getFrame() + (UnsignedInt)atoi(w[2].c_str()));
 				continue;
 			}
 			if (w[1] == "freeze" && w.size() >= 3)
 			{
 				// OpenCNC (E256 12-14, TEST-ONLY: a test's cheat, SP_DISABLED_GATE's scenario) <unit> freeze <frames>: its AI's frozen time from
-				// now for that many logic frames (AIUpdateInterface::ra3StartFreeze: our stand-in for the original's TEMPORARILY_BUSY, as an
+				// now for that many logic frames (RA3AIUpdateInterface::ra3StartFreeze: our stand-in for the original's TEMPORARILY_BUSY, as an
 				// ability's FreezeAfterTriggerDuration puts it; its commands kept meanwhile, rules 4's)
 				if (AIUpdateInterface *ai = o->getAI())
-					ai->ra3StartFreeze(TheGameLogic->getFrame() + (UnsignedInt)atoi(w[2].c_str()));
+					RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(TheGameLogic->getFrame() + (UnsignedInt)atoi(w[2].c_str()));
 				continue;
 			}
 			if (w[1] == "setstatus" && w.size() >= 3)
@@ -6023,10 +6050,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					// (ra3DoSpecialPowerAtPoints); =1: the first only, as before
 					std::vector<Coord3D> more;
 					thenPlaces(w, more);
-					if (!more.empty() && SpecialPowerModule::ra3PathLineOn())
+					if (!more.empty() && RA3SpecialPowerModule::ra3PathLineOn())
 					{
 						more.insert(more.begin(), at);
-						spm->ra3DoSpecialPowerAtPoints(more.data(), static_cast<Int>(more.size()), 0);
+						if (RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
+							ra3sp->doSpecialPowerAtPoints(more.data(), static_cast<Int>(more.size()), 0);
 					}
 					else
 						spm->doSpecialPowerAtLocation(&at, angle, 0);
@@ -6053,7 +6081,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				// (rules 4, E90 11-29, R42C-9b; 757C10, E2) as the original's left click: those of them on hold there go on first;
 				// any did, none queued (ProductionUpdate::ra3HoldByType; GGC_RA3_PROD_HOLD_SKIP_OLD=1: as before). The direct
 				// hold / resume (ra3Hold) by the unit's type too, a hold with none left to hold taking the last of them off
-				if (what && pu && ProductionUpdate::ra3HoldByType() && pu->ra3Hold(what, nullptr, FALSE) == nullptr)
+				if (what && pu && RA3ProductionUpdate::holdByType() && RA3ProductionUpdate::hold(pu, what, nullptr, FALSE) == nullptr)
 				{
 					scn("t=%u %s produce %s: those on hold go on, none queued", t, w[0].c_str(), w[2].c_str());
 					continue;
@@ -6122,7 +6150,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const Bool onHold = w[1] == "hold";
 				const char *why = !what && !u ? "no such object or upgrade" :
 				                  cq && what && cq->stateOf(what) != RA3ConstructionQueue::NONE ? cq->hold(what, onHold) :
-				                  pu ? pu->ra3Hold(what, u, onHold) : "it makes nothing";
+				                  pu ? RA3ProductionUpdate::hold(pu, what, u, onHold) : "it makes nothing";
 				if (why)
 					scn("t=%u line %d: %s cannot %s %s: %s", t, c.line, w[0].c_str(), w[1].c_str(), w[2].c_str(), why);
 				else
@@ -6166,7 +6194,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				Player *owner = o->getControllingPlayer();
 				const char *why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceUpgrade(u) ? "no button for it" :
-				                  (owner && !ProductionUpdate::ra3UpgradePaysAsBuilt(o) && u->calcCostToBuild(owner) > owner->getMoney()->countMoney()) ? "not enough money" :
+				                  (owner && !RA3ProductionUpdate::upgradePaysAsBuilt(o) && u->calcCostToBuild(owner) > owner->getMoney()->countMoney()) ? "not enough money" :
 				                  (cq && cq->mainBusy()) ? "its queue is busy building" : !pu->queueUpgrade(u) ? "cannot queue it" : nullptr;
 				if (why)
 					scn("t=%u line %d: %s cannot research %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
@@ -6288,7 +6316,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "ore" && w.size() >= 3)
 			{
 				// (R6.1) an ore mine with that many trips left (0: empty, DeliveryAmountWhenEmpty a trip from now on)
-				if (SupplyWarehouseDockUpdate *dock = oreMine(o))
+				if (RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of(o))
+					oreNode->setBoxesStored(atoi(w[2].c_str()));
+				else if (SupplyWarehouseDockUpdate *dock = oreMine(o))
 					dock->setBoxesStored(atoi(w[2].c_str()));
 				else
 					scn("t=%u line %d: %s is not an ore mine", t, c.line, w[0].c_str());
@@ -6299,12 +6329,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				// OpenCNC (E82 11-29, MT-9; a test's cheat) a miner's load set: one box worth that much (0: none), its look with it
 				if (SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr)
 				{
-					truck->ra3TakeCargo();
+					truck->takeCargoValue();
 					while (truck->loseOneBox())
 						;
 					const Int v = atoi(w[2].c_str());
 					if (v > 0 && truck->gainOneBox(1))
-						truck->ra3AddCargo(v);
+						truck->addCargoValue(v);
 				}
 				else
 					scn("t=%u line %d: %s is not a miner", t, c.line, w[0].c_str());
@@ -6361,7 +6391,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R5.7) AGGRESSIVE, GUARD, HOLD_POSITION, HOLD_FIRE: one its StancesBehavior allows (any, without one)
 				RA3StancesBehavior *sb = RA3StancesBehavior::of(o);
-				if (sb ? !sb->setStance(w[2].c_str()) : (!o->getAI() || !o->getAI()->setRA3Stance(w[2].c_str())))
+				if (sb ? !sb->setStance(w[2].c_str()) : (!o->getAI() || !RA3AIUpdateInterface::fromAI(o->getAI())->setRA3Stance(w[2].c_str())))
 					scn("t=%u line %d: %s: no stance %s", t, c.line, w[0].c_str(), w[2].c_str());
 				continue;
 			}
@@ -6483,7 +6513,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (!ai)
 				continue;
 			// (S-B step 2) a scenario's order goes through the repeated-command filter (the original's 787500); its spawn idle not
-			AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
+			RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
 			if (w[1] == "stop")
 				ai->aiIdle(CMD_FROM_SCRIPT);
 			else if (w[1] == "enter" && w.size() >= 3)
@@ -7598,10 +7628,12 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	{
 		std::set<std::string> shown;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
-			if (const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(tt))
-				for (const DockUpdateModuleData::RA3HintObject &h : d->m_ra3PlacementHints)
+		{
+			if (const RA3AssistedPlacementInfoBehaviorModuleData *info = RA3AssistedPlacementInfoBehavior::dataOf(tt))
+				for (const RA3AssistedPlacementInfoBehaviorModuleData::HintObject &h : info->m_hints)
 					if (h.displayObject.isNotEmpty() && h.displayObject != "-" && !TheThingFactory->findTemplate(h.displayObject, FALSE))
 						shown.insert(h.displayObject.str());
+		}
 		importEngineSet(shown, false);
 	}
 	// OpenCNC (rules 4 data, E48 11-27, M-31) the buildings' debris objects (RA3BuildingDestruction's RA3Debris: what a piece
@@ -7650,9 +7682,14 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	{
 		std::set<std::string> later;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+		{
+			for (const AsciiString &n : RA3StoreObjectsSpecialPower::markerObjectsOf(tt))
+				if (!TheThingFactory->findTemplate(n, FALSE))
+					later.insert(n.str());
 			for (const AsciiString &n : RA3ChronoSpecialPower::markerObjectsOf(tt))
 				if (!TheThingFactory->findTemplate(n, FALSE))
 					later.insert(n.str());
+		}
 		importEngineSet(later, false);
 	}
 	// OpenCNC (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) the weapons' veteran projectiles (RA3VetProjectile) the

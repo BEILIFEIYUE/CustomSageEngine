@@ -51,12 +51,16 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
@@ -1453,7 +1457,7 @@ CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *w
 	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): a unit a factory makes is paid for as it is made: it may be queued
 	// without the money (the original's queueing, 723F50, does not look at it); a building is not (RA3ConstructionQueue)
 	Money *money = player->getMoney();
-	const Bool paysAsBuilt = pu != nullptr && ProductionUpdate::ra3PaysAsBuilt( builder ) && !RA3Buildability::dataOf( whatToBuild );
+	const Bool paysAsBuilt = pu != nullptr && RA3ProductionUpdate::paysAsBuilt( builder ) && !RA3Buildability::dataOf( whatToBuild );
 	if( !paysAsBuilt && whatToBuild->calcCostToBuild( player ) > money->countMoney() )
 		return CANMAKE_NO_MONEY;
 

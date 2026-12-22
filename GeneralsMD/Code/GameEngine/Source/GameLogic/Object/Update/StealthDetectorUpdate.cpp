@@ -51,8 +51,6 @@
 #include "Common/BitFlagsIO.h"
 #include "Common/PlayerList.h"
 #include "Common/Player.h"
-#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E88 11-29, KO-5) GGC_LOGIC_ENV
-#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E88 11-29, KO-5) Pathfinder::ra3Rules4Game
 
 
 //-------------------------------------------------------------------------------------------------
@@ -204,19 +202,12 @@ UpdateSleepTime StealthDetectorUpdate::update()
 	}
 	Bool foundSomeone = FALSE;
 
-	// OpenCNC (rules 4, E88 11-29, KO-5; 774B20, E1: the found object's template +0xDC & 0x20) one of CANNOT_BE_DETECTED (229: the
-	// powers' beacons and seeds) is never detected. GGC_RA3_CANNOT_DETECT_OLD=1: as before
-	const char *ra3DetectOld = GGC_LOGIC_ENV("GGC_RA3_CANNOT_DETECT_OLD");
-	const Bool ra3Skip229 = !(ra3DetectOld != nullptr && ra3DetectOld[0] == '1') && Pathfinder::ra3Rules4Game();
-
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(
 								self, visionRange, FROM_CENTER_2D, filters);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *them = iter->first(); them; them = iter->next())
 	{
 		if ( them->isEffectivelyDead() )
-			continue;
-		if ( ra3Skip229 && them->getTemplate()->hasRA3KindOfBit( 229 ) )
 			continue;
 
 		StealthUpdate* stealth = them->getStealth();

@@ -50,6 +50,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/OverchargeBehavior.h"
@@ -2853,7 +2854,7 @@ void AIGroup::groupCheer( CommandSourceType cmdSource )
 		Object *object = (*i);
 		if( RA3GlobalSettings1C::emotionTrackerOn() )
 		{
-			RA3WeaponStatuses::ra3TriggerEmotion( object, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
+			RA3EmotionTrackerUpdate::ra3TriggerEmotion( object, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
 			continue;
 		}
 		//This allows all special conditions states to reset after a specified delay. Assume

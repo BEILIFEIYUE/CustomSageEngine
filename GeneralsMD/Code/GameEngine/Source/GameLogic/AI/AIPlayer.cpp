@@ -59,6 +59,8 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RebuildHoleBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/PartitionManager.h"
 
@@ -191,7 +193,8 @@ void AIPlayer::checkForSupplyCenter( BuildListInfo *info, Object *bldg )
 	// if it is a supply center, I must have boxes
 	static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
 	SupplyCenterDockUpdate *centerModule = (SupplyCenterDockUpdate*)bldg->findUpdateModule( key_centerUpdate );
-	if( centerModule  )
+	const Bool isRA3Refinery = RA3QueueDockBehavior::of( bldg ) != nullptr && RA3OreNodeBehavior::of( bldg ) == nullptr;
+	if( centerModule || isRA3Refinery )
 	{
 		info->setSupplyBuilding(true);
 		Int desiredGatherers = 0;
@@ -296,9 +299,11 @@ void AIPlayer::queueSupplyTruck()
 				}
 				static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 				SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)supplySource->findUpdateModule( key_warehouseUpdate );
-				if( warehouseModule )	{
-					Int availableCash = warehouseModule->getBoxesStored()*TheGlobalData->m_baseValuePerSupplyBox;
-					if (availableCash<=0) continue;
+				RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( supplySource );
+				if( warehouseModule || oreNode )	{
+					Int boxes = oreNode ? oreNode->getBoxesStored() : warehouseModule->getBoxesStored();
+					Int availableCash = boxes*TheGlobalData->m_baseValuePerSupplyBox;
+					if (availableCash<=0 && !(oreNode && oreNode->hasSupplies())) continue;
 					if( m_player->getRelationship(supplySource->getTeam()) == ENEMIES ) {
 						continue;
 					}
@@ -2238,8 +2243,10 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash)
 			if (!obj->isKindOf(KINDOF_SUPPLY_SOURCE)) continue;
 			static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 			SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)obj->findUpdateModule( key_warehouseUpdate );
-			if( warehouseModule )	{
-				Int availableCash = warehouseModule->getBoxesStored()*TheGlobalData->m_baseValuePerSupplyBox;
+			RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
+			if( warehouseModule || oreNode )	{
+				Int boxes = oreNode ? oreNode->getBoxesStored() : warehouseModule->getBoxesStored();
+				Int availableCash = boxes*TheGlobalData->m_baseValuePerSupplyBox;
 				if (availableCash<minimumCash) continue;
 				if( m_player->getRelationship(obj->getTeam()) == ENEMIES ) {
 					continue;

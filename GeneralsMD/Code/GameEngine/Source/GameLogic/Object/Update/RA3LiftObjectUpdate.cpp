@@ -27,7 +27,9 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -160,11 +162,11 @@ void setLifted(Object *o, Bool on)
 
 /// (P2) the ballistic flight's way (claude/P2弹道运动规格.md §2): what it holds rises LiftVelocity a frame, held while its
 /// holds last, thrown when let go; not with GGC_RA3_LIFT_OLD=1
-PhysicsBehavior *ballisticPhysics(Object *o)
+RA3PhysicsBehavior *ballisticPhysics(Object *o)
 {
-	if (!o || liftOld() || !PhysicsBehavior::ra3Ballistic(o))
+	if (!o || liftOld() || !RA3PhysicsBehavior::ra3Ballistic(o))
 		return nullptr;
-	return o->getPhysics();
+	return RA3PhysicsBehavior::of(o);
 }
 
 Bool ballisticLog()
@@ -307,7 +309,7 @@ void RA3LiftObjectUpdate::addAreaLifted(Object *victim)
 			return;
 		}
 	}
-	if (PhysicsBehavior *physics = ballisticPhysics(victim))
+	if (RA3PhysicsBehavior *physics = ballisticPhysics(victim))
 		physics->ra3AbortFlight();
 	victim->setDisabled(DISABLED_HELD);
 	setLifted(victim, TRUE);
@@ -375,7 +377,7 @@ void RA3LiftObjectUpdate::lift( Object *victim, UnsignedInt lifetime )
 		m_holdLeft = 0.0f;
 		m_holds = 0;
 		// (P2) one in flight (thrown, coming down) is taken out of it where it is (7BA340 (0, 1))
-		if (PhysicsBehavior *physics = ballisticPhysics(victim))
+		if (RA3PhysicsBehavior *physics = ballisticPhysics(victim))
 			physics->ra3AbortFlight();
 		if (isCrash && ykAirborneKillOn())
 		{
@@ -391,7 +393,7 @@ void RA3LiftObjectUpdate::lift( Object *victim, UnsignedInt lifetime )
 		if (AIUpdateInterface *ai = victim->getAI())
 		{
 			if (isCrash && ykAirborneKillOn())
-				ai->ra3WakeNow();
+				RA3AIUpdateInterface::fromAI(ai)->ra3WakeNow();
 			else
 				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI);
 		}
@@ -423,7 +425,7 @@ void RA3LiftObjectUpdate::letGo( Object *victim )
 			TheWeaponStore->createAndFireTempWeapon(softWpn, getObject(), victim);
 	// (P2) thrown with no velocity by its holder (771420 (0, holder, -, random heading)): straight down to the ground,
 	// turning to a random heading; held till it lands
-	if (PhysicsBehavior *physics = ballisticPhysics(victim))
+	if (RA3PhysicsBehavior *physics = ballisticPhysics(victim))
 	{
 		if (ballisticLog())
 			fprintf(stderr, "[ra3ballistic] frame %u %u let go by %u after %u holds (held since frame %u)\n", TheGameLogic->getFrame(),
@@ -574,7 +576,7 @@ UpdateSleepTime RA3LiftObjectUpdate::update()
 				{
 					if (const WeaponTemplate *softWpn = d->m_softLandingWeapon)
 						TheWeaponStore->createAndFireTempWeapon(softWpn, obj, av);
-					if (PhysicsBehavior *phys = ballisticPhysics(av))
+					if (RA3PhysicsBehavior *phys = ballisticPhysics(av))
 					{
 						phys->ra3SetReleaseHeldOnLand();
 						Coord3D none;

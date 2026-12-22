@@ -77,6 +77,7 @@
 #pragma once
 
 #include "Common/ModelState.h"
+#include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
@@ -200,7 +201,7 @@ public:
 	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
 	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
 	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE && !ra3CanRetriggerReplace(); }
-	virtual Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const override { return sp != nullptr && getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
+	Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
 	Bool ra3CanRetriggerReplace() const;
 
 	virtual UpdateSleepTime update() override;

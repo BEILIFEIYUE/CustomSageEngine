@@ -60,8 +60,11 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/SpecialPowerCompletionDie.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RadiusDecalUpdate.h"
-#include "GameLogic/Module/RA3PlayerPowers.h"
+#include "GameLogic/Module/RA3FlungUpdate.h"
+#include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
+#include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
@@ -78,8 +81,9 @@
 #include "Common/SpecialPower.h"
 #include "Common/Upgrade.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SlowDeathBehavior.h"	// OpenCNC (rules 4, E270 12-16, WRECK_FALL) a wreck's sideways speed from its maker
+#include "GameLogic/Module/RA3ShipSlowDeathBehavior.h"	// OpenCNC (rules 4, E270 12-16, WRECK_FALL) a wreck's sideways speed from its maker
 #include "GameLogic/Module/SpecialPowerModule.h"
 
 
@@ -1786,6 +1790,13 @@ protected:
 				lup->setLifetimeRange(m_minFrames, m_maxFrames);
 			}
 		}
+		else if (RA3LifetimeUpdate *rlup = RA3LifetimeUpdate::of(obj))
+		{
+			if (lifetimeFrames)
+				rlup->setLifetimeRange(lifetimeFrames, lifetimeFrames);
+			else if (m_maxFrames > 0)
+				rlup->setLifetimeRange(m_minFrames, m_maxFrames);
+		}
 
 		if (!m_nameAreObjects)
 		{
@@ -1894,7 +1905,7 @@ protected:
 		// ProjectileUpdate): its sideways speed from its maker (SlowDeathBehavior::ra3WreckInherit; nothing for any other object, and
 		// nothing with GGC_RA3_WRECK_FALL_OLD=1)
 		if( BitIsSet( m_disposition, INHERIT_VELOCITY ) && sourceObj )
-			SlowDeathBehavior::ra3WreckInherit( obj, sourceObj );
+			RA3ShipSlowDeathBehavior::ra3WreckInherit( obj, sourceObj );
 
 		// OpenCNC (rules 4, E128 12-01, OC-4; 7BF320, E1) its facing by Red Alert 3's disposition: ABSOLUTE_ANGLE (DispositionAngle),
 		// RELATIVE_ANGLE (it + the primary's facing), none of them (not set: 0); the LIKE_EXISTING the importer wrote for these
@@ -2209,7 +2220,7 @@ protected:
 				if (bit >= 0)
 					RA3WeaponStatuses::setTimedCondition(obj, bit, TheGameLogic->getFrame() + m_ra3TempConditionFrames);
 			}
-			AIUpdateInterface *ai = obj->getAI();
+			RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 			if (m_ra3StartBusyFrames > 0 && ai != nullptr)
 			{
 				ai->ra3BusyFor(m_ra3StartBusyFrames);

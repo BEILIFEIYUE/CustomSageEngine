@@ -26,6 +26,7 @@
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -140,7 +141,7 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 	if (scanOld || !inHole)
 		return UPDATE_SLEEP_NONE;
 	if (AIUpdateInterface *ai = obj->getAI())
-		ai->ra3NoAutoAcquireFor(2);
+		RA3AIUpdateInterface::fromAI(ai)->ra3NoAutoAcquireFor(2);
 	if (now >= m_nextScan && d->m_radius > 0.0f)
 	{
 		m_nextScan = now + (d->m_scanFrames > 0 ? d->m_scanFrames : 1);

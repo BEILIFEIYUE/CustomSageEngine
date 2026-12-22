@@ -1,0 +1,228 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3FireWeaponWhenDeadBehavior.cpp -- 1:1 module for FireWeaponWhenDeadBehavior.xsd
+
+#include "PreRTS.h"
+
+#include "Common/INI.h"
+#include "Common/LogicSwitch.h"
+#include "Common/Player.h"
+#include "Common/RandomValue.h"
+#include "Common/Thing.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
+#include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
+#include "GameLogic/Module/RA3ProjectileUpdate.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Weapon.h"
+
+namespace
+{
+Bool ra3DeathWeaponChanceOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATHWEAPON_CHANCE_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponWhenDeadBehaviorModuleData::parseFireChance(INI *ini, void *, void *store, const void *)
+{
+	std::pair<Int, DeathTypeFlags> entry;
+	entry.first = INI::scanInt(ini->getNextToken());
+	entry.second = DEATH_TYPE_FLAGS_ALL;
+	INI::parseDeathTypeFlags(ini, nullptr, &entry.second, nullptr);
+	static_cast<std::vector<std::pair<Int, DeathTypeFlags> > *>(store)->push_back(entry);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponWhenDeadBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "StartsActive",       INI::parseBool,              nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_initiallyActive) },
+		{ "DeathWeapon",        INI::parseWeaponTemplate,    nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_deathWeapon) },
+		{ "AtDestination",      INI::parseBool,              nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_atDestination) },
+		{ "RA3AtDestination",   INI::parseBool,              nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_atDestination) },
+		{ "KillerIsSource",     INI::parseBool,              nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_killerIsSource) },
+		{ "RA3KillerIsSource",  INI::parseBool,              nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_killerIsSource) },
+		{ "FireAtGround",       INI::parseBool,              nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_fireAtGround) },
+		{ "RA3FireAtGround",    INI::parseBool,              nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_fireAtGround) },
+		{ "FocusFireKindOf",    KindOfMaskType::parseFromINI, nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_focusFireKindOf) },
+		{ "RA3FocusFireKindOf", KindOfMaskType::parseFromINI, nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_focusFireKindOf) },
+		{ "FireChance",         RA3FireWeaponWhenDeadBehaviorModuleData::parseFireChance, nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_fireChance) },
+		{ "RA3FireChance",      RA3FireWeaponWhenDeadBehaviorModuleData::parseFireChance, nullptr, offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_fireChance) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+
+	BehaviorModuleData::buildFieldParse(p);
+	p.add(dataFieldParse);
+	p.add(RA3UpgradeMuxData::getFieldParse(), offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_upgradeMuxData));
+	p.add(RA3DieMuxData::getFieldParse(), offsetof(RA3FireWeaponWhenDeadBehaviorModuleData, m_dieMuxData));
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3FireWeaponWhenDeadBehavior::RA3FireWeaponWhenDeadBehavior(Thing *thing, const ModuleData *moduleData)
+	: BehaviorModule(thing, moduleData)
+{
+	if (getRA3FireWeaponWhenDeadBehaviorModuleData()->m_initiallyActive)
+		giveSelfUpgrade();
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3FireWeaponWhenDeadBehavior::~RA3FireWeaponWhenDeadBehavior()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
+{
+	const RA3FireWeaponWhenDeadBehaviorModuleData *d = getRA3FireWeaponWhenDeadBehaviorModuleData();
+	Object *obj = getObject();
+
+	if (!isUpgradeActive())
+		return;
+
+	if (!d->m_dieMuxData.isDieApplicable(obj, damageInfo))
+		return;
+
+	if (obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return;
+
+	UpgradeMaskType activation, conflicting;
+	getUpgradeActivationMasks(activation, conflicting);
+
+	if (obj->getObjectCompletedUpgradeMask().testForAny(conflicting))
+		return;
+	if (obj->getControllingPlayer() && obj->getControllingPlayer()->getCompletedUpgradeMask().testForAny(conflicting))
+		return;
+
+	if (!d->m_deathWeapon)
+		return;
+
+	if (!d->m_fireChance.empty() && ra3DeathWeaponChanceOn())
+	{
+		const Int draw = GameLogicRandomValue(1, 100);
+		const std::pair<Int, DeathTypeFlags> *taken = nullptr;
+		for (const std::pair<Int, DeathTypeFlags> &e : d->m_fireChance)
+			if (getDeathTypeFlag(e.second, damageInfo->in.m_deathType))
+			{
+				taken = &e;
+				break;
+			}
+		if (taken == nullptr || draw > taken->first)
+			return;
+	}
+
+	const Object *source = obj;
+	if (d->m_killerIsSource && damageInfo)
+		if (const Object *killer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
+			if (!killer->isEffectivelyDead())
+				source = killer;
+
+	const Coord3D *at = obj->getPosition();
+	Object *focus = nullptr;
+	if (d->m_atDestination)
+	{
+		ObjectID storedTarget = INVALID_ID;
+		Bool hasDest = FALSE;
+		if (const RA3BezierProjectileUpdate *bp = RA3BezierProjectileUpdate::of(obj))
+		{
+			at = &bp->getRA3Destination();
+			storedTarget = bp->getRA3StoredTarget();
+			hasDest = TRUE;
+		}
+		else if (const RA3ProjectileUpdate *pu = RA3ProjectileUpdate::of(obj))
+		{
+			at = &pu->getRA3Destination();
+			storedTarget = pu->getRA3StoredTarget();
+			hasDest = TRUE;
+		}
+		if (hasDest)
+		{
+			const Bool focusOld = GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD")[0] == '1';
+			if (!focusOld && d->m_focusFireKindOf.any() && ra3V4AimOn())
+				if (Object *t = TheGameLogic->findObjectByID(storedTarget))
+					if (!t->isEffectivelyDead() && t->getTemplate()->isAnyKindOf(d->m_focusFireKindOf))
+						focus = t;
+		}
+	}
+
+	Coord3D groundPos;
+	if (d->m_fireAtGround && TheTerrainLogic && Pathfinder::ra3Rules4Game() &&
+	    !(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
+	{
+		groundPos = *at;
+		Real waterZ = 0.0f;
+		if (TheTerrainLogic->isUnderwater(groundPos.x, groundPos.y, &waterZ))
+			groundPos.z = waterZ;
+		else
+			groundPos.z = TheTerrainLogic->getGroundHeight(groundPos.x, groundPos.y);
+		at = &groundPos;
+	}
+
+	static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+	if (logEffects)
+		fprintf(stderr, "[ra3effects] frame %u %s %u dies: %s at %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
+			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), d->m_deathWeapon->getName().str(), at->x, at->y, at->z);
+
+	if (d->m_atDestination)
+	{
+		Weapon *w = TheWeaponStore->allocateNewWeapon(d->m_deathWeapon, PRIMARY_WEAPON);
+		w->ra3SetTemp();
+		w->loadAmmoNow(source);
+		if (focus != nullptr)
+			w->forceFireWeaponAt(source, focus);
+		else
+			w->forceFireWeapon(source, at);
+		deleteInstance(w);
+	}
+	else
+	{
+		TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, source, at);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponWhenDeadBehavior::crc(Xfer *xfer)
+{
+	BehaviorModule::crc(xfer);
+	UpgradeMux::upgradeMuxCRC(xfer);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponWhenDeadBehavior::xfer(Xfer *xfer)
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion(&version, currentVersion);
+	BehaviorModule::xfer(xfer);
+	UpgradeMux::upgradeMuxXfer(xfer);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponWhenDeadBehavior::loadPostProcess()
+{
+	BehaviorModule::loadPostProcess();
+	UpgradeMux::upgradeMuxLoadPostProcess();
+}

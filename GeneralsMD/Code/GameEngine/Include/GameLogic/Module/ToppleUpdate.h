@@ -64,8 +64,6 @@ public:
 	Bool m_killStumpWhenToppled;
 	Bool m_toppleLeftOrRightOnly;	// constrained to topple to my left or right only
 	Bool m_reorientToppledRubble;
-	Real m_ra3MinimumToppleSpeed = 0.5f;	///< MinimumToppleSpeed (0x75AA60)
-	Bool m_ra3CrushEqualLevelProps = FALSE;	///< CrushEqualLevelProps (0x7BCC70)
 
 	ToppleUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -125,6 +123,5 @@ protected:
 	Bool					m_doBounceFX;							///< do the bounce FX if we do bounce
 	UnsignedInt		m_options;								///< topple options
 	ObjectID			m_stumpID;								///< stump generated, if any
-	Real					m_ra3BounceReduction = 0.0f;	///< 0x7CA380 bounce decay (+0.025 per bounce, floor 0.05)
 
 };

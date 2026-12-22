@@ -719,14 +719,10 @@ public:
 	/// ("RA3StartExperience = <n>", the importer: 1 in the data; 7437E0); 0: none given. ExperienceTracker starts it there
 	/// under rules 4 (GGC_RA3_VET_FLOAT_XP_OLD)
 	Int getRA3StartExperience() const { return m_ra3StartExperience; }
-	/// OpenCNC (Red Alert 3, rules 4; E241 12-13, BOMBARD_PLAYER_STORE: R50-39 = R50B-28) it has a StoreTemplateIDBehavior (Red Alert 3's
-	/// PlayerSpellBook: the player's store of template IDs; the module has no field of its own, the XSD's): "RA3StoreTemplateID = Yes",
-	/// the importer's. Read under rules 4 only (RA3PlayerPowers.cpp: GGC_RA3_BOMBARD_PLAYER_STORE_OLD)
-	Bool hasRA3StoreTemplateID() const { return m_ra3StoreTemplateID; }
-	/// OpenCNC (Red Alert 3, rules 4; E257 12-14, STORE_CONSUME: R51-62 = R51E-57 / -58) it has a RenderStoredThingTemplate (the XSD's
-	/// ReplaceDrawModuleBehaviorModuleData) with ConsumeItem (true by default; the Orbital Refuse's random debris): "RA3ConsumeStoreItem = Yes",
-	/// the importer's. Read under rules 4 only (RA3BombardAreaUpdate::ra3StoreConsumeOnBirth: GGC_RA3_STORE_CONSUME_OLD)
-	Bool hasRA3ConsumeStoreItem() const { return m_ra3ConsumeStoreItem; }
+	Bool hasRA3ObjectStatuses() const { return m_ra3HasObjectStatuses; }
+	const std::vector<AsciiString> &getRA3WeaponStatusSlots() const { return m_ra3WeaponStatusSlots; }
+	const std::vector<AsciiString> &getRA3InitialStatuses() const { return m_ra3InitialStatuses; }
+	const std::vector<AsciiString> &getRA3Rules4Statuses() const { return m_ra3Rules4Statuses; }
 	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
 	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
 	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
@@ -781,20 +777,8 @@ public:
 	/// OpenCNC (Red Alert 3, rules 4, base package 2a M-45; R34-11, E2: 7E43F0) the things its EquivalentTo names ("RA3EquivalentTo =
 	/// <names>", the importer): isEquivalentTo takes either one's list under rules 4 (GGC_RA3_EQUIV_OLD=1: not)
 	static void parseRA3EquivalentTo( INI* ini, void *instance, void *store, const void* userData );
-	/// OpenCNC (Red Alert 3, bridges, commit 1): its FreefallUpdate (BaseInfantry, the King Oni: the original's 7CCCB0
-	/// drops it when the bridge under it breaks). A field, not a module: a sleeping update module on every infantry would
-	/// change the update heap (the bridge design, commit 1). "RA3Freefall = <InitialVelocity> <Acceleration>
-	/// <TerminalVelocity> [<ModelConditionsToSet>...]": the numbers as the data has them (SageReal); nothing reads it yet
-	struct RA3Freefall
-	{
-		Bool has = FALSE;
-		Real initialVelocity = 0.0f;
-		Real acceleration = 1.0f;
-		Real terminalVelocity = 15.0f;
-		std::vector<Int> conditions;	///< ModelConditionsToSet: the engine's bits
-	};
-	const RA3Freefall &getRA3Freefall() const { return m_ra3Freefall; }
-	static void parseRA3Freefall( INI* ini, void *instance, void *store, const void* userData );
+	Real getRA3ReinvisibilityDelay() const { return m_ra3ReinvisibilityDelay; }
+	void setRA3ReinvisibilityDelay( Real d ) { m_ra3ReinvisibilityDelay = d; }
 
 	/// OpenCNC: native SAGE 2.0 linear weapon slot specifications (eliminates exponential 2^N WeaponSet combinations,
 	/// 8-status cap, and 31-upgrade single-mutex limit when evaluated live by WeaponSet::updateWeaponSet).
@@ -1007,15 +991,17 @@ private:
 	Int m_ra3ExperienceLevels;			///< OpenCNC (Red Alert 3, rules 4, XP-1): getRA3ExperienceLevels
 	Real m_ra3JustBuiltTime;			///< OpenCNC (Red Alert 3, rules 4, E148 GOA-1): getRA3JustBuiltTime
 	Int m_ra3StartExperience;			///< OpenCNC (Red Alert 3, rules 4, E151 XP-4): getRA3StartExperience
-	Bool m_ra3StoreTemplateID;			///< OpenCNC (Red Alert 3, rules 4, E241 BOMBARD_PLAYER_STORE): hasRA3StoreTemplateID
-	Bool m_ra3ConsumeStoreItem;			///< OpenCNC (Red Alert 3, rules 4, E257 STORE_CONSUME): hasRA3ConsumeStoreItem
+	Bool m_ra3HasObjectStatuses;		///< OpenCNC: imported SAGE 2.0 / RA3 object with native 256-bit ObjectStatus state
+	std::vector<AsciiString> m_ra3WeaponStatusSlots;	///< dynamic statuses mapped to WEAPONSET_RA3_STATUS_1..8
+	std::vector<AsciiString> m_ra3InitialStatuses;		///< native ObjectStatuses active on creation
+	std::vector<AsciiString> m_ra3Rules4Statuses;		///< subset of m_ra3WeaponStatusSlots gated on rules 4
 	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
 	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
 	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra
 	UnsignedInt m_ra3KindOf[RA3_KINDOF_WORDS];	///< OpenCNC (Red Alert 3, base package 2a M-09): hasRA3KindOfBit
 	Bool m_hasRA3KindOf;				///< OpenCNC (base package 2a M-09): an RA3KindOf line was read
 	std::vector<AsciiString> m_ra3EquivalentTo;	///< OpenCNC (Red Alert 3, base package 2a M-45): isEquivalentTo
-	RA3Freefall m_ra3Freefall;			///< OpenCNC (Red Alert 3, bridges): getRA3Freefall
+	Real m_ra3ReinvisibilityDelay = 0.5f;	///< OpenCNC (Red Alert 3 GameObject/@ReinvisibilityDelay, default 0.5s)
 	std::vector<RA3WeaponSlotSpec> m_ra3WeaponSlots;	///< OpenCNC: native SAGE 2.0 linear weapon slots
 	Int m_ra3MaxEngineWeaponSlots;		///< OpenCNC: max engine slots available for native evaluation (3 or 12)
 	Bool m_ra3WeaponSlotChoice;			///< OpenCNC: whether secondary slots keep alternative weapon entries

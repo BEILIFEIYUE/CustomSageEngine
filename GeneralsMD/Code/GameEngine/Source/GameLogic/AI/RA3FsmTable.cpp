@@ -116,12 +116,12 @@
 // (stand-ins, see the F11 block). GGC_RA3_MINER_OLD=1: the miners as before (Generals' machine and the brain).
 //
 // F10 (IDA round 22 B 22.3, air22.c, E1; claude_docs/r22_results_B.md "给施工的结论"): the aircraft's machines native.
-// JetAIUpdate (all of Red Alert 3's aircraft: modes 1 / 2 / 13 helicopters, 4 / 15 jets and dive bombers, 14 strafing
-// runs) is now built here too (SITE_JET): its root has the neutral rows (Generals' states, and JetAIUpdate's own,
+// RA3JetAIUpdate (all of Red Alert 3's aircraft: modes 1 / 2 / 13 helicopters, 4 / 15 jets and dive bombers, 14 strafing
+// runs) is now built here too (SITE_JET): its root has the neutral rows (Generals' states, and RA3JetAIUpdate's own,
 // HeliAIStateMachine's, under 3000 + n), and native 0 (+ 7F2540 -> 54), 1 (812610), 10 / 11 / 9 (the aircraft's
 // children: 81E420 / 81E720 / 8274F0; 811FC0 / 812120 / 8123D0 / 8124E0 / 81E180; 8118F0), 54 ReturnForLanding (812C30:
 // 812610 or 812990), 8 TimedIdle, the helicopters' 1013 / 1010 / 1014 / 1011. The flying itself stays the engine's
-// (WINGS and the rest: the locomotors; the landing, the pads and the reloading JetAIUpdate's states, inside the native
+// (WINGS and the rest: the locomotors; the landing, the pads and the reloading RA3JetAIUpdate's states, inside the native
 // ones). GGC_RA3_AIRCRAFT_OLD=1: the aircraft as before (HeliAIStateMachine); GGC_RA3_AIRCRAFT_MODES=2,4: only those
 // modes native. The stand-ins: see the F10 block.
 //
@@ -160,6 +160,7 @@
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3StateMachine.h"	// (only to check the copy of its translation)
@@ -167,6 +168,7 @@
 #include "GameLogic/RA3Mover.h"	// (F2 part 3: 37's speed 0, RA3_APP_WINGS)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3WeaponSounds.h"	// (F3: the attack's end, as AIAttackState's)
 #include "GameLogic/Weapon.h"	// (F3: the firing stand-in, the ranges)
@@ -176,7 +178,7 @@
 #include "Common/ModelState.h"	// (F3: 9's ATTACKING)
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
-#include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "Common/RandomValue.h"
 #include "Common/Team.h"
 #include "WWMath/DetMath.h"	// (F2 part 3: 7F7400's atan2)
@@ -187,16 +189,20 @@
 #include "Common/ResourceGatheringManager.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (F11: SupplyTruckAIInterface)
+#include "GameLogic/Module/RA3OreMinerBehavior.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"	// OpenCNC (rules 4, M4: the ore mine's crane)
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"	// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: the refinery's step payment)
-#include "GameLogic/Module/JetAIUpdate.h"	// (F10: its own states, the pads)
+#include "GameLogic/Module/RA3JetAIUpdate.h"	// (F10: its own states, the pads)
 #include "Common/SpecialPower.h"	// (F7: 96's power)
 #include "Common/ThingTemplate.h"	// (S-D: getRA3VisionScanMultiplier)
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// (rules 4, R40D-5) 96 holds a toggle's unit too
-#include "GameLogic/Module/RA3DisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
-#include "GameLogic/Module/RA3StancesBehavior.h"	// (rules 4, E47: structStanceIs)
+#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"	// (round 24 D (c): mode 12's 2000)
+#include "GameLogic/Module/RA3StancesBehavior.h"
+#include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
 #include "Common/PerfStats.h"	// (e14_s56) -perfReport's counts (reads only)
 #include "Common/ThingTemplate.h"	// (S-C1) RA3_KIND_CAN_CAPTURE
 #include "GameLogic/RA3ShapeTest.h"	// (S-C1) 7F6DB0's distance
@@ -297,7 +303,7 @@ const char *ra3Name( Int mode, StateID id );	// (below the table: the original's
 /// 4 Jet, 15 DiveBomberJet and Uprising 16 GunshipJet 80F710, 14 StrafingRun 810A10 (the five root machines)
 Bool aircraftMode( Int mode ) { return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15 || mode == 16; }
 
-/// (F10) GGC_RA3_AIRCRAFT_OLD=1: the aircraft keep JetAIUpdate's machine (HeliAIStateMachine), as before (no
+/// (F10) GGC_RA3_AIRCRAFT_OLD=1: the aircraft keep RA3JetAIUpdate's machine (HeliAIStateMachine), as before (no
 /// SageMachine at SITE_JET)
 Bool aircraftOld()
 {
@@ -337,23 +343,23 @@ Bool aircraftNative( Int mode )
 	return false;
 }
 
-/// (F10) JetAIUpdate's own states (Generals' JetAIStateType 1001 .. 1014: JetAIUpdate::RA3JetState) in the aircraft's
+/// (F10) RA3JetAIUpdate's own states (Generals' JetAIStateType 1001 .. 1014: RA3JetAIUpdate::RA3JetState) in the aircraft's
 /// machine: 3000 + (n - 1000), apart from Red Alert 3's numbers (its 1001 / 1002 / 1007 / 1010 / 1011 / 1013 / 1014 are
 /// other states there); RETURNING_FOR_LANDING is the native 54 (not in mode 14, whose 54 is another state:
 /// ReturnToSourceAndEnter, 804220, not ours), and the helicopters' native landing rows answer as the jet states they
-/// stand for (JetAIUpdate asks for RELOAD_AMMO ...)
+/// stand for (RA3JetAIUpdate asks for RELOAD_AMMO ...)
 const StateID JET_ONLY_BASE = 3000;
 const StateID AIR_RETURN_FOR_LANDING = 54;
 Bool jetStateType( StateID id )
 {
-	return id >= (StateID)JetAIUpdate::RA3_JET_TAXI_FROM_HANGAR && id <= (StateID)JetAIUpdate::RA3_JET_LAND_HERE;
+	return id >= (StateID)RA3JetAIUpdate::RA3_JET_TAXI_FROM_HANGAR && id <= (StateID)RA3JetAIUpdate::RA3_JET_LAND_HERE;
 }
 
 StateID fromGenerals( Int mode, StateID aiStateType )
 {
-	// (F10) the aircraft's machine: JetAIUpdate's states (and mode 7 when a JetAIUpdate asks for UnitAIStateMachine)
+	// (F10) the aircraft's machine: RA3JetAIUpdate's states (and mode 7 when a RA3JetAIUpdate asks for UnitAIStateMachine)
 	if ( jetStateType( aiStateType ) && ( aircraftNative( mode ) || ( !rauAiFsmOld() && !aircraftOld() ) ) )
-		return aiStateType == (StateID)JetAIUpdate::RA3_JET_RETURNING_FOR_LANDING && aircraftNative( mode ) && mode != 14 ? AIR_RETURN_FOR_LANDING
+		return aiStateType == (StateID)RA3JetAIUpdate::RA3_JET_RETURNING_FOR_LANDING && aircraftNative( mode ) && mode != 14 ? AIR_RETURN_FOR_LANDING
 			: JET_ONLY_BASE + aiStateType - 1000;
 	if ( aiStateType < GENERALS_STATES )
 		return FROM.ra3[aiStateType];
@@ -369,7 +375,7 @@ StateID toGenerals( Int mode, StateID ra3State )
 {
 	if ( !rauAiFsmOld() && !aircraftOld() && ra3State > JET_ONLY_BASE && jetStateType( ra3State - JET_ONLY_BASE + 1000 ) )
 		return ra3State - JET_ONLY_BASE + 1000;
-	// (F10) the aircraft's machine: JetAIUpdate's states, and the native ones that stand for them
+	// (F10) the aircraft's machine: RA3JetAIUpdate's states, and the native ones that stand for them
 	if ( aircraftNative( mode ) )
 	{
 		if ( ra3State > JET_ONLY_BASE && jetStateType( ra3State - JET_ONLY_BASE + 1000 ) )
@@ -378,11 +384,11 @@ StateID toGenerals( Int mode, StateID ra3State )
 		{
 			case AIR_RETURN_FOR_LANDING:
 				if ( mode != 14 )
-					return JetAIUpdate::RA3_JET_RETURNING_FOR_LANDING;
+					return RA3JetAIUpdate::RA3_JET_RETURNING_FOR_LANDING;
 				break;
-			case 1013: return JetAIUpdate::RA3_JET_ORIENT_FOR_PARKING_PLACE;
-			case 1010: return JetAIUpdate::RA3_JET_LANDING;
-			case 1014: return JetAIUpdate::RA3_JET_RELOAD_AMMO;
+			case 1013: return RA3JetAIUpdate::RA3_JET_ORIENT_FOR_PARKING_PLACE;
+			case 1010: return RA3JetAIUpdate::RA3_JET_LANDING;
+			case 1014: return RA3JetAIUpdate::RA3_JET_RELOAD_AMMO;
 			case 1011: return AI_IDLE;	// (parked: Generals' idle after RELOAD_AMMO)
 			default: break;
 		}
@@ -591,7 +597,7 @@ State *makeDead( StateMachine *machine, const SageFsm::StateDef &def ) { return 
 /// 26 UnitAIMoveOutOfTheWayState (mode 7 (810BD0) and 81DEE0: enter 803300, update 7F49B0, exit 7EF320, cleanup 803370).
 /// Entered directly by command 48 (AIUpdateInterface::privateMoveAwayFromUnit: the askers in AI+488 / 492), it builds
 /// 803120 and runs it; success or failure, idle (0), the old order gone. Its cleanup: the path dropped, the askers and
-/// AI+1084 cleared (AIUpdateInterface::ra3EndMoveOutOfTheWay). Gap: 803300's object bit (Object+176 0x400000, 6FB4E0
+/// AI+1084 cleared (RA3AIUpdateInterface::ra3EndMoveOutOfTheWay). Gap: 803300's object bit (Object+176 0x400000, 6FB4E0
 /// with 150: a model condition, not known which) is not set
 class RA3UnitMoveOutOfTheWayState : public SageState
 {
@@ -605,7 +611,7 @@ public:
 		releaseChild();
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai )
-			ai->ra3EndMoveOutOfTheWay();
+			RA3AIUpdateInterface::fromAI(ai)->ra3EndMoveOutOfTheWay();
 	}
 };
 RA3UnitMoveOutOfTheWayState::~RA3UnitMoveOutOfTheWayState() { }
@@ -637,7 +643,7 @@ RA3TimedIdleState::~RA3TimedIdleState() { }
 
 /// 85 UnitAIGetMoveAwayFromPathState (enter 7EECB0 -> 73B350 -> 6B4CF0 type 7, update 8805C0; 17.1.3.4): a spot off the
 /// way of the last two askers' paths, and the goal; none: failure, to 8 when the search ran out of its budget, else 9999.
-/// Ours: AIUpdateInterface::ra3FindMoveAwayPath (Generals' search with the original's rejections; its order and budget
+/// Ours: RA3AIUpdateInterface::ra3FindMoveAwayPath (Generals' search with the original's rejections; its order and budget
 /// are Generals': not closed), the path set; none: 9999 (no budget)
 class RA3GetMoveAwayFromPathState : public SageState
 {
@@ -647,7 +653,7 @@ public:
 	virtual StateReturnType onEnter() override
 	{
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
-		return ( ai && ai->ra3FindMoveAwayPath() ) ? STATE_SUCCESS : STATE_FAILURE;
+		return ( ai && RA3AIUpdateInterface::fromAI(ai)->ra3FindMoveAwayPath() ) ? STATE_SUCCESS : STATE_FAILURE;
 	}
 	virtual StateReturnType update() override { return STATE_SUCCESS; }
 	virtual void onExit( StateExitType status ) override { }
@@ -717,7 +723,7 @@ static Bool noPick( State *state )
 /// (G-17: 7 sets 93 now, as 802610, unless GGC_RA3_LEAVING93_OLD=1: the same window; the machine's flag kept)
 /// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-3, r52_result_TA 2: 6FBFD0 refuses the pick by status 93
 /// alone, and 93 goes with the first leg (84), E2; t52a: the rally point 5123.3 picked to 5130, 5310.3 to 5321, E3) under
-/// AIUpdateInterface::ra3ExitLeg1On the exit machine's flag bars no pick by itself: the first leg by the status above, the second leg
+/// RA3AIUpdateInterface::ra3ExitLeg1On the exit machine's flag bars no pick by itself: the first leg by the status above, the second leg
 /// picked as any move's end. STAND-IN: with no rally point ours has the door point twice (Generals' doubled destination; the
 /// original's list has it once, R39B-1, E1): that repeated point is not picked, as before, or a unit would be moved off its door
 /// point by a leg the original does not have. GGC_RA3_EXIT_LEG1_OLD=1: every leg of the exit machine barred, as before
@@ -742,7 +748,7 @@ static Bool pickBarred( State *state )
 	if ( obj != nullptr && ( obj->testStatus( OBJECT_STATUS_PARACHUTING ) || ( leaving >= 0 && RA3WeaponStatuses::isOn( obj, leaving ) ) ) )
 		return TRUE;
 	const SageChildMachine *machine = dynamic_cast<const SageChildMachine *>( state->getMachine() );
-	if ( AIUpdateInterface::ra3ExitLeg1On() )	// (E265 12-16, EXIT_LEG1: ra3ExitPointRepeats)
+	if ( RA3AIUpdateInterface::ra3ExitLeg1On() )	// (E265 12-16, EXIT_LEG1: ra3ExitPointRepeats)
 		return machine && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) != 0 && ra3ExitPointRepeats( obj, machine );
 	return machine && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) != 0;
 }
@@ -1047,10 +1053,10 @@ StateReturnType startMove( State *state )
 	if ( nextReverse >= 0 && RA3WeaponStatuses::isOn( obj, nextReverse ) )
 	{
 		RA3WeaponStatuses::set( obj, "NEXT_MOVE_IS_REVERSE", FALSE );
-		ai->setRA3ReverseMove( TRUE );
+		RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove( TRUE );
 	}
 	else
-		ai->setRA3ReverseMove( FALSE );
+		RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove( FALSE );
 	return STATE_SUCCESS;
 }
 
@@ -1135,7 +1141,7 @@ Real pathAngle( Object *obj )
 	if ( dz * dz + dy * dy + dx * dx <= 0.0001f )
 		return FLT_MAX;
 	const Real a = DETMATH_atan2( dy, dx );
-	return ai->isRA3ReverseMove() ? a - PI : a;
+	return RA3AIUpdateInterface::fromAI(ai)->isRA3ReverseMove() ? a - PI : a;
 }
 
 /// 7F7530: while it still turns, the current locomotor's speed (+56) 0. Ours: the new mover's (RA3Mover's Locomotor +56)
@@ -1146,7 +1152,7 @@ void stopForTurn( Object *obj )
 	Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 	if ( loco == nullptr )
 		return;
-	RA3Mover *mover = ai->getRA3Mover();
+	RA3Mover *mover = RA3AIUpdateInterface::fromAI(ai)->getRA3Mover();
 	if ( mover && RA3Mover::handles( obj, loco ) )
 		mover->getLoco().speed = 0.0f;
 	else if ( PhysicsBehavior *physics = obj->getPhysics() )
@@ -1223,7 +1229,7 @@ public:
 	RA3MoveOnPathState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def )
 	{
 		AIUpdateInterface *ai = machine->getOwner()->getAI();
-		m_move = newInstance(AIMoveOutOfTheWayState)( ai ? ai->ra3RootMachine() : machine );
+		m_move = newInstance(AIMoveOutOfTheWayState)( ai ? ai->getRootStateMachine() : machine );
 	}
 	virtual StateReturnType onEnter() override
 	{
@@ -1240,7 +1246,7 @@ public:
 		// status 157 RESET_GOAL_POSITION (AIUpdateInterface::update, as before), not kept as AIInternalMoveToState's
 		static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
 		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
-			ai->ra3SetMoveEndKeep( resetGoal >= 0 && RA3WeaponStatuses::isOn( getMachineOwner(), resetGoal ) );
+			RA3AIUpdateInterface::fromAI(ai)->ra3SetMoveEndKeep( resetGoal >= 0 && RA3WeaponStatuses::isOn( getMachineOwner(), resetGoal ) );
 	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -1325,7 +1331,7 @@ public:
 		// (F2 part 3, ours) the order's facing was this move's (its 87's): off the AI, which would else turn to it once
 		// idle as well (GGC_RA3_ROTATE_ANGLE_OLD=1: it does, as before)
 		if ( !rotateAngleOld() && obj->getAI() )
-			obj->getAI()->clearRA3FinalFacing();
+			RA3AIUpdateInterface::fromAI(obj->getAI())->clearRA3FinalFacing();
 		static const Int resetGoal = ra3Status( "RESET_GOAL_POSITION" );
 		if ( resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) )
 		{
@@ -1364,7 +1370,7 @@ protected:
 			child->setFlags( child->getFlags() | CHILD_NO_PICK );
 		Real facing;
 		const AIUpdateInterface *ai = getMachineOwner()->getAI();
-		if ( !rotateAngleOld() && ai && ai->getRA3FinalFacing( &facing ) )
+		if ( !rotateAngleOld() && ai && RA3AIUpdateInterface::fromAI(ai)->getRA3FinalFacing( &facing ) )
 			child->setAngle( facing );
 	}
 };
@@ -1392,7 +1398,7 @@ public:
 		Coord3D adjusted;
 		if ( goalObj == nullptr && !noAdjust( this ) && !skipMoveSnapOld() && getMachineOwner()->getAI() )
 		{
-			const SageMachine *root = dynamic_cast<const SageMachine *>( getMachineOwner()->getAI()->ra3RootMachine() );
+			const SageMachine *root = dynamic_cast<const SageMachine *>( getMachineOwner()->getAI()->getRootStateMachine() );
 			if ( root && root->getRA3LastAdjust( *goal, adjusted ) )
 				goal = &adjusted;
 		}
@@ -1480,7 +1486,7 @@ static Bool ra3AirGoalPick( Object *obj, AIUpdateInterface *ai, Coord3D *goal, B
 /// water airfield 1055, 12 of 12 infantry in) the object 15's path ignores: the goal is an AIRCRAFT (KindOf 14) with status 173
 /// PARKED_AT_AIRFIELD whose own AI's goal is an AIRFIELD (KindOf 36) -> that airfield; else the goal itself. The airfield's block is
 /// structure cells (type 4) all over, the pads too (cells 6320 / 6752, E3): only with the airfield ignored does the straight way to
-/// the aircraft's centre pass. Ours: status 173 the derived one, the airfield the aircraft's producer (JetAIUpdate::isParkedAt's
+/// the aircraft's centre pass. Ours: status 173 the derived one, the airfield the aircraft's producer (RA3JetAIUpdate::isParkedAt's
 /// own reading; STAND-IN for "its AI's goal object": a parked aircraft's root is 54 with the airfield its goal, E3 1007).
 /// Not here: 7F5850's other branch (a disabled HARVESTER whose goal is a REFINERY (131) or an ore node (159): E2, no recording, not
 /// in the plan). GGC_RA3_ENTER_AIRFIELD_OLD=1: the goal itself, as before
@@ -1502,7 +1508,7 @@ static Object *ra3ParkedAirfieldOf( const Object *goal )
 	if ( ra3EnterAirfieldRouteOn() )
 	{
 		AIUpdateInterface *goalAI = const_cast<Object *>( goal )->getAI();
-		StateMachine *sm = goalAI != nullptr ? goalAI->ra3RootMachine() : nullptr;
+		StateMachine *sm = goalAI != nullptr ? goalAI->getRootStateMachine() : nullptr;
 		Object *af = sm != nullptr ? sm->getGoalObject() : nullptr;
 		if ( af != nullptr && ( af->isKindOf( KINDOF_FS_AIRFIELD ) ||
 			( TheSageAssetManager != nullptr && TheSageAssetManager->gameObjectKindOf( af->getTemplate()->getName().str(), "AIRFIELD" ) ) ) )
@@ -1523,7 +1529,7 @@ static Object *ra3DisabledHarvesterDockOf( const Object *goal )
 	if ( goal == nullptr || !ra3EnterDisabledHarvesterOn() || !goal->isKindOf( KINDOF_HARVESTER ) || !goal->isDisabled() )
 		return nullptr;
 	AIUpdateInterface *goalAI = const_cast<Object *>( goal )->getAI();
-	StateMachine *sm = goalAI != nullptr ? goalAI->ra3RootMachine() : nullptr;
+	StateMachine *sm = goalAI != nullptr ? goalAI->getRootStateMachine() : nullptr;
 	Object *dock = sm != nullptr ? sm->getGoalObject() : nullptr;
 	if ( dock == nullptr )
 		return nullptr;
@@ -1627,7 +1633,7 @@ public:
 			// (rules 4, the dock package) remembered for 104's skip test (6114D0's pick): this point went there
 			if ( !pickOff )	// (SG2: nothing adjusted, nothing remembered)
 			if ( !skipMoveSnapOld() )
-				if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->ra3RootMachine() ) )
+				if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->getRootStateMachine() ) )
 					root->setRA3LastAdjust( *getMachineGoalPosition(), goal );
 		}
 		PerfStats::count( PerfStats::CNT_REQ_CREATE85 );	// (e14_s56) -perfReport (reads only)
@@ -1670,7 +1676,7 @@ private:
 		if ( path == nullptr )
 			return STATE_FAILURE;
 		// OpenCNC (P0-5 path cap, rules 4): a partial path moves no claim (70D310: 6988B0 false)
-		if ( ai->ra3PathPartial() )
+		if ( RA3AIUpdateInterface::fromAI(ai)->ra3PathPartial() )
 		{
 		}
 		else if ( m_adjust && path->getLastNode() )
@@ -1757,7 +1763,7 @@ public:
 				&& left > loco->getCloseEnoughDist() )
 				obj->setModelConditionState( MODELCONDITION_MOVING );
 			else
-				ai->ra3ClearMovingModelCondition();
+				RA3AIUpdateInterface::fromAI(ai)->ra3ClearMovingModelCondition();
 		}
 		ai->setDesiredSpeed( FAST_AS_POSSIBLE );
 		const Bool asTeam = ( childOf( this )->getFlags() & SageChildMachine::CHILD_AS_TEAM ) != 0;
@@ -1776,7 +1782,7 @@ public:
 		const Locomotor *loco = ai->getCurLocomotor();
 		if ( loco == nullptr || leftToGo( ai ) < loco->getCloseEnoughDist() || stopped( obj, ai )
 			|| ai->getCurLocomotorSpeed() == 0.0f )
-			ai->ra3ClearMovingModelCondition();
+			RA3AIUpdateInterface::fromAI(ai)->ra3ClearMovingModelCondition();
 		else
 			obj->setModelConditionState( MODELCONDITION_MOVING );
 		return arrival();
@@ -1785,7 +1791,7 @@ public:
 	{
 		Object *obj = getMachineOwner();
 		if ( AIUpdateInterface *aiExit = obj->getAI() )
-			aiExit->ra3ClearMovingModelCondition();
+			RA3AIUpdateInterface::fromAI(aiExit)->ra3ClearMovingModelCondition();
 		else
 			obj->clearModelConditionState( MODELCONDITION_MOVING );
 		AIUpdateInterface *ai = obj->getAI();
@@ -1804,7 +1810,7 @@ public:
 		// (rules 4, R40D-6; r25 B, E1: 802FD0 drops the path only without status 157) with 157 the path stays past the move's
 		// end (AIUpdateInterface::update keeps it); without, as before (dropped there at the update's end)
 		if ( ai && resetGoal >= 0 && RA3WeaponStatuses::isOn( obj, resetGoal ) )
-			ai->ra3SetMoveEndKeep( TRUE );
+			RA3AIUpdateInterface::fromAI(ai)->ra3SetMoveEndKeep( TRUE );
 		RA3Push::onMoveStateExit( obj );
 	}
 protected:
@@ -1829,12 +1835,12 @@ private:
 	{
 		if ( obj->getPhysics() == nullptr )
 		{
-			if ( Locomotor::ra3NoPhysicsMoverOn() && obj->getAI() != nullptr && obj->getAI()->getRA3Mover() != nullptr )
-				return obj->getAI()->getRA3Mover()->getLoco().speed;
+			if ( Locomotor::ra3NoPhysicsMoverOn() && obj->getAI() != nullptr && RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover() != nullptr )
+				return RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover()->getLoco().speed;
 			return 0.0f;
 		}
-		if ( obj->getAI() != nullptr && RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) && obj->getAI()->getRA3Mover() != nullptr )
-			return obj->getAI()->getRA3Mover()->getLoco().speed;
+		if ( obj->getAI() != nullptr && RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) && RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover() != nullptr )
+			return RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover()->getLoco().speed;
 		if ( nativeAircraftMove( obj ) )
 			return obj->getPhysics()->getVelocityMagnitude();
 		return obj->getPhysics()->getForwardSpeed2D();
@@ -1848,7 +1854,7 @@ private:
 			return false;
 		if ( RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) )
 			return true;
-		const SageMachine *m = dynamic_cast<const SageMachine *>( const_cast<Object *>( obj )->getAI()->ra3RootMachine() );
+		const SageMachine *m = dynamic_cast<const SageMachine *>( const_cast<Object *>( obj )->getAI()->getRootStateMachine() );
 		return m != nullptr && aircraftNative( m->getMode() );
 	}
 	/// 6FB3D0: it may not move, or it was blocked (AI+400: the blocked frames)
@@ -1886,7 +1892,7 @@ private:
 		// route switches turned (the four-switch package B; Pathfinder::ra3FourDefaultOld); GGC_RA3_PARTIAL_ARRIVE_OLD=1: not
 		// there, as before (AIInternalMoveToState::update)
 		const Bool partialArriveOld = Pathfinder::ra3FourDefaultOld( GGC_LOGIC_ENV( "GGC_RA3_PARTIAL_ARRIVE_OLD" ) );
-		if ( ai->ra3PathPartial() && partialArriveOld )
+		if ( RA3AIUpdateInterface::fromAI(ai)->ra3PathPartial() && partialArriveOld )
 			return STATE_CONTINUE;
 		const Real left = leftToGo( ai );
 		// (diagnosis, reads only) GGC_RA3_MOVE86_LOG=<object ID>: 7F6940's numbers each frame
@@ -1905,7 +1911,7 @@ private:
 		if ( s_arrExtraLog && ai->getPathExtraDistance() != 0.0f )
 		{
 			char path[96] = "?";
-			if ( const SageMachine *m = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) )
+			if ( const SageMachine *m = dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) )
 				m->describePath( path, (Int)sizeof(path) );
 			fprintf( stderr, "[arrextra] f%u %u %s extra %.1f left %.1f path %s\n", TheGameLogic->getFrame(),
 				(unsigned)obj->getID(), obj->getTemplate()->getName().str(), ai->getPathExtraDistance(), left, path );
@@ -1926,8 +1932,8 @@ private:
 				return STATE_CONTINUE;
 		}
 		// (e19_exp) there on a partial path: its extend goes
-		if ( ai->ra3PathPartial() )
-			ai->ra3DropExtend();
+		if ( RA3AIUpdateInterface::fromAI(ai)->ra3PathPartial() )
+			RA3AIUpdateInterface::fromAI(ai)->ra3DropExtend();
 		// (F10 third, r25 B D-4, E1: 6FBFD0) on the native aircraft path: not PARACHUTING, not 93 IS_LEAVING_FACTORY (AI
 		// vt+508 = 7A8B70, always true, overridden by none of the ten AI vtables: round 26 D 26.4.2; the child's +124: not
 		// known, taken as yes) -> the locomotor's goal goes, whatever the way on (AI392)
@@ -1971,7 +1977,7 @@ public:
 		SageChildMachine *machine = childOf( this );
 		Real facing;
 		const AIUpdateInterface *ai = getMachineOwner()->getAI();
-		if ( machine->getAngle() == FLT_MAX && ai && ai->getRA3FinalFacing( &facing ) )
+		if ( machine->getAngle() == FLT_MAX && ai && RA3AIUpdateInterface::fromAI(ai)->getRA3FinalFacing( &facing ) )
 			machine->setAngle( facing );
 		if ( machine->getAngle() == FLT_MAX )
 			return STATE_SUCCESS;
@@ -2012,7 +2018,7 @@ State *makeRotateToAngle( StateMachine *machine, const SageFsm::StateDef &def ) 
 Bool noWayRound( State *state, Int arg )
 {
 	AIUpdateInterface *ai = state->getMachineOwner() ? state->getMachineOwner()->getAI() : nullptr;
-	return ai != nullptr && ai->ra3TakePathRebuild();
+	return ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3TakePathRebuild();
 }
 
 /// 803CB0's conditions of 37 and 86, in the original's order (C580EC: 7FDA00 -> 83, 7FDEB0(201) -> 83)
@@ -2167,11 +2173,11 @@ Bool insideMinimumRange( const Weapon *weapon, const Object *obj, const Object *
 Bool targetRunsAway( const Object *obj, const Object *target )
 {
 	const AIUpdateInterface *ownerAi = obj ? obj->getAI() : nullptr;
-	if ( ownerAi != nullptr && !rauAiFsmOld() && !ownerAi->ra3CanChaseAttack() )
+	if ( ownerAi != nullptr && !rauAiFsmOld() && !RA3AIUpdateInterface::fromAI(ownerAi)->ra3CanChaseAttack() )
 		return false;
 	const AIUpdateInterface *ai = target ? target->getAI() : nullptr;
 	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
-	const RA3Mover *mover = ai ? ai->getRA3Mover() : nullptr;
+	const RA3Mover *mover = ai ? RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() : nullptr;
 	if ( loco == nullptr || mover == nullptr )
 		return false;
 	const Coord3D *from = obj->getPosition();
@@ -2499,8 +2505,8 @@ void setAttackTarget( Object *obj, Object *victim, Bool force )
 	if ( tur != TURRET_INVALID )
 		ai->setTurretTargetObject( tur, victim, force );
 	// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: 717480 gives the target to every slot's turret, not looking at
-	// its arc, R51C-29-2, E1 + E2) the slot turrets too (AIUpdateInterface::ra3SetSlotTurretTargets; none made with GGC_RA3_SLOT_TURRET_AIM_OLD=1)
-	ai->ra3SetSlotTurretTargets( victim, force );
+	// its arc, R51C-29-2, E1 + E2) the slot turrets too (RA3AIUpdateInterface::ra3SetSlotTurretTargets; none made with GGC_RA3_SLOT_TURRET_AIM_OLD=1)
+	RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargets( victim, force );
 }
 
 /// a base slot's aim (759DF0's slot vt+0x40 for a base slot, 712EE0; IDA round 21 A item 1, E1): the angle from the
@@ -2567,7 +2573,7 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 		// (E249 12-13, the third cycle's group 2 no. 20 L9: R49B-12, 72AD40 / 7FBC90, E1 + E2: the slots' record is written by a command's
 		// entry only; R49T-9, t26 f9819 / 9948, E3: none till the player's order) not taken back till the next command: the original's,
 		// no longer a STAND-IN (the comment only)
-		if ( ai->getCurrentVictim() == nullptr && ai->ra3AssistDropped( victim ) )
+		if ( ai->getCurrentVictim() == nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3AssistDropped( victim ) )
 			return;
 		if ( ai->getCurrentVictim() == nullptr )
 			ai->setCurrentVictim( victim );
@@ -2583,9 +2589,9 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	{
 		const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
 		const Bool allowMultiPos = TurretAI::ra3SlotTurretsOn() && !(multiPosOld != nullptr && multiPosOld[0] == '1');
-		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
+		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->getRootStateMachine() );
 		if ( allowMultiPos || ( rauGunshipFsmOn() && root != nullptr && root->getMode() == 16 ) )
-			ai->ra3SetSlotTurretTargetPositions( pos );
+			RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargetPositions( pos );
 	}
 	const WhichTurretType tur = ai->getWhichTurretForCurWeapon();
 	if ( tur != TURRET_INVALID )
@@ -2596,30 +2602,30 @@ void weaponSetFire( Object *obj, Object *victim, const Coord3D *pos, Bool force 
 	}
 	// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; GGC_RA3_FIRE_ROUND_OLD) the target given (717480, the
 	// AI's part) above; the request and the shot are the weapon set's (759DF0 in 7AD200, phase 2: r48_result_A 1, E1 + E2): asked in
-	// the object's own AI update they are noted and run in the fire round after phase 2 (AIUpdateInterface::ra3RunFireRound); else now
-	if ( ai->ra3QueueWeaponSetFire( victim, pos ) )
+	// the object's own AI update they are noted and run in the fire round after phase 2 (RA3AIUpdateInterface::ra3RunFireRound); else now
+	if ( RA3AIUpdateInterface::fromAI(ai)->ra3QueueWeaponSetFire( victim, pos ) )
 		return;
 	weaponSetFireNow( obj, victim, pos );
 }
 
 /// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: 759DF0's aim is its slot's, 759FE9-759FF5 slot vt+0x40; a turret
 /// slot's 6DBFF0 -> 835540, E2) the current weapon aimed at the victim: in a slot a slot turret aims (the Riptide's torpedo at a submarine) that
-/// turret aimed (AIUpdateInterface::ra3SlotTurretAimedAt); else the body (bodyAimed, 712EE0), as before. STAND-IN: at a point the body (our
+/// turret aimed (RA3AIUpdateInterface::ra3SlotTurretAimedAt); else the body (bodyAimed, 712EE0), as before. STAND-IN: at a point the body (our
 /// slot turrets take no point). With GGC_RA3_SLOT_TURRET_AIM_OLD=1 no slot turret: the body, as before
 static Bool weaponSetSlotAimed( Object *obj, Object *victim, const Coord3D *pos )
 {
 	WeaponSlotType wslot = PRIMARY_WEAPON;
 	AIUpdateInterface *ai = obj->getAI();
-	if ( victim != nullptr && ai != nullptr && obj->getCurrentWeapon( &wslot ) != nullptr && ai->ra3HasSlotTurretFor( wslot ) )
-		return ai->ra3SlotTurretAimedAt( wslot, victim );
+	if ( victim != nullptr && ai != nullptr && obj->getCurrentWeapon( &wslot ) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HasSlotTurretFor( wslot ) )
+		return RA3AIUpdateInterface::fromAI(ai)->ra3SlotTurretAimedAt( wslot, victim );
 	if ( victim == nullptr && pos != nullptr && ai != nullptr )
 	{
 		const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
 		const Bool allowMultiPos = TurretAI::ra3SlotTurretsOn() && !(multiPosOld != nullptr && multiPosOld[0] == '1');
-		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
+		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->getRootStateMachine() );
 		if ( ( allowMultiPos || ( rauGunshipFsmOn() && root != nullptr && root->getMode() == 16 ) ) &&
-		     obj->getCurrentWeapon( &wslot ) != nullptr && ai->ra3HasSlotTurretFor( wslot ) )
-			return ai->ra3SlotTurretAimedAtPos( wslot, pos );
+		     obj->getCurrentWeapon( &wslot ) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HasSlotTurretFor( wslot ) )
+			return RA3AIUpdateInterface::fromAI(ai)->ra3SlotTurretAimedAtPos( wslot, pos );
 	}
 	return bodyAimed( obj, victim ? victim->getPosition() : pos );
 }
@@ -2660,7 +2666,7 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 		(void)obj->getCurrentWeapon( &curSlot );
 		if ( obj->getAI() != nullptr )
 		{
-			if ( !obj->getAI()->ra3WeaponSlotAllowsFireInAbility( curSlot ) )
+			if ( !RA3AIUpdateInterface::fromAI(obj->getAI())->ra3WeaponSlotAllowsFireInAbility( curSlot ) )
 				return;
 		}
 		else if ( TurretAI::ra3AbilityActiveOn() && RA3WeaponStatuses::isOn( obj, "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING" ) )
@@ -2781,7 +2787,7 @@ Bool turretArcLog()
 /// lowest Red Alert 3 slot ID in its weapon set (Object::getRA3SlotIdOf; none given: nullptr)
 /// (E267 12-16, AIM_HELD_SLOT: R52TB-3 settles E254-D9: 6FB750 takes the first slot HOLDING a target, not the lowest that has a
 /// weapon; a turret that gave its target up, R52TB-2, holds none. This one stays ROTATE_AIM's (no turret asked there); the turrets'
-/// case is AIUpdateInterface::ra3HeldSlotTurret, aimTurn below)
+/// case is RA3AIUpdateInterface::ra3HeldSlotTurret, aimTurn below)
 static const Weapon *ra3LowestSlotWeapon( const Object *obj )
 {
 	const Weapon *best = nullptr;
@@ -2857,8 +2863,8 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 ROTATE_AIM: R51-29 = R51C-29-5 / R46B-12, 7F4681 call 6D93A0 / jne: the AI's
 		// RotateToTargetWhenAiming (+0x1E) true skips the turret, E2; the tolerance v5's, 601580(1), E2 + E1) no turret takes the aim: the body
 		// turns to within the lowest slot's weapon's AcceptableAimDelta, at least 0.035 (below; the Riptide's chaingun, 0d: its hull faces the
-		// target, its torpedo launcher's 20 / 20 then holds it). GGC_RA3_ROTATE_AIM_OLD=1: as before (AIUpdateInterface::ra3RotateToTargetOn)
-		if ( ai->ra3RotateToTargetOn() )
+		// target, its torpedo launcher's 20 / 20 then holds it). GGC_RA3_ROTATE_AIM_OLD=1: as before (RA3AIUpdateInterface::ra3RotateToTargetOn)
+		if ( RA3AIUpdateInterface::fromAI(ai)->ra3RotateToTargetOn() )
 		{
 			tur = TURRET_INVALID;
 			if ( const Weapon *first = ra3LowestSlotWeapon( obj ) )
@@ -2868,7 +2874,7 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		// the Twinblade's rockets held by the body's gate while its chaingun's turret took the aim) the lowest slot a hardpoint's: its weapon's
 		// tolerance, the body turns (its gate the body's, 712EE0). GGC_RA3_SLOT_BODY_AIM_OLD=1: as before
 		else if ( (!position || !(GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD")[0] == '1')) &&
-		          AIUpdateInterface::ra3SlotBodyAimOn() )
+		          RA3AIUpdateInterface::ra3SlotBodyAimOn() )
 		{
 			if ( const Weapon *first = ra3LowestHardpointWeapon( obj, at, position ) )
 			{
@@ -2883,11 +2889,11 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		// aim. GGC_RA3_AIM_HELD_SLOT_OLD=1: as before
 		const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
 		const Bool allowHeldPos = !(multiPosOld != nullptr && multiPosOld[0] == '1');
-		if ( (!position || allowHeldPos) && !ai->ra3RotateToTargetOn() &&
-		     !( AIUpdateInterface::ra3SlotBodyAimOn() && ra3LowestHardpointWeapon( obj, at, position ) != nullptr ) )
+		if ( (!position || allowHeldPos) && !RA3AIUpdateInterface::fromAI(ai)->ra3RotateToTargetOn() &&
+		     !( RA3AIUpdateInterface::ra3SlotBodyAimOn() && ra3LowestHardpointWeapon( obj, at, position ) != nullptr ) )
 		{
 			WeaponSlotType ra3HeldSlot = PRIMARY_WEAPON;
-			const WhichTurretType ra3Held = ai->ra3HeldSlotTurret( &ra3HeldSlot );
+			const WhichTurretType ra3Held = RA3AIUpdateInterface::fromAI(ai)->ra3HeldSlotTurret( &ra3HeldSlot );
 			if ( ra3Held != TURRET_INVALID )
 			{
 				tur = ra3Held;
@@ -2909,12 +2915,12 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 		// default 180 / 180 not tested, the original's exactly-behind pi outside it). GGC_RA3_TURRET_ARC_AIM_OLD=1 (and rules 2 / 3):
 		// not done, as before
 		const Real ra3ArcAngle = tur != TURRET_INVALID && turretArcAimOn() ? ThePartitionManager->getRelativeAngle2D( obj, at ) : 0.0f;
-		const Bool ra3OutOfArc = tur != TURRET_INVALID && turretArcAimOn() && ai->ra3TurretForcesBodyRotate( tur ) && !ai->isTurretRA3InArc( tur, ra3ArcAngle );
+		const Bool ra3OutOfArc = tur != TURRET_INVALID && turretArcAimOn() && RA3AIUpdateInterface::fromAI(ai)->ra3TurretForcesBodyRotate( tur ) && !RA3AIUpdateInterface::fromAI(ai)->isTurretRA3InArc( tur, ra3ArcAngle );
 		if ( ra3OutOfArc && turretArcLog() )
 			fprintf( stderr, "[ra3arc] frame %u %s %u turret %d: the target %.2f deg off its facing (%.2f), out of its arc: the body turns\n",
 				TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)tur, ra3ArcAngle * 180.0f / PI,
 				obj->getOrientation() * 180.0f / PI );
-		if ( tur != TURRET_INVALID && ai->getTurretTurnRate( tur ) != 0.0f && !ai->isTurretRA3Busy( tur ) && !ra3OutOfArc )
+		if ( tur != TURRET_INVALID && ai->getTurretTurnRate( tur ) != 0.0f && !RA3AIUpdateInterface::fromAI(ai)->isTurretRA3Busy( tur ) && !ra3OutOfArc )
 		{
 			// (E235: the turret takes it again after the body turned for the arc; prints only)
 			if ( turretArcLog() && tur != TURRET_INVALID && ai->isLocomotorGoalAngle() && turretArcAimOn() )
@@ -3421,7 +3427,7 @@ Bool attackSpot( Object *obj, const Object *target, const Coord3D &point, Coord3
 }
 
 /// 85 UnitAICreateAttackPathState (8036B0's and 803970's; enter 82B930, fair.c E1; update as 803CB0's 85, 7F51E0).
-/// 82B930 (IDA round 22 A 22.1.6, f3e22.c E1): unless the AI circles (vt+592: false but for JetAIUpdate, change 15;
+/// 82B930 (IDA round 22 A 22.1.6, f3e22.c E1): unless the AI circles (vt+592: false but for RA3JetAIUpdate, change 15;
 /// ours never) and unless the goal object runs away and is not inside the minimum range (80DB80 / 6FEA10), or the
 /// template's +226 0x1, or the weapon's bit 6 (+172: IGNORE_TARGET_AS_OBSTACLE by the schema's order, E2; neither
 /// imported: not ours), the weapon set's update (not ours) and the attack spot (attackSpot: 7F5160, 82B560, 82B7D0, for
@@ -3445,7 +3451,7 @@ public:
 			return STATE_FAILURE;
 		const Object *goalObj = getMachineGoalObject();
 		Coord3D pos = *getMachineGoalPosition();
-		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
+		const SageMachine *root = dynamic_cast<const SageMachine *>( ai->getRootStateMachine() );
 		if ( root != nullptr && root->getMode() == 16 && rauGunshipFsmOn() )
 		{
 			// Uprising AIGunshipCreateAttackPathState (0x80DB10): fly to the clockwise tangent entry point on the
@@ -3454,7 +3460,7 @@ public:
 			const Locomotor *loco = ai->getCurLocomotor();
 			Real radius = 0.0f;
 			if ( !rauAiFsmOld() )
-				radius = (Real)fabs( ai->ra3LocomotorSetCirclingRadius( LOCOMOTORSET_ATTACKING ) );
+				radius = (Real)fabs( RA3AIUpdateInterface::fromAI(ai)->ra3LocomotorSetCirclingRadius( LOCOMOTORSET_ATTACKING ) );
 			if ( radius <= 0.0f && loco != nullptr )
 				radius = (Real)fabs( loco->getCirclingRadius() );
 			Real ux = obj->getPosition()->x - targetPt->x;
@@ -3484,9 +3490,9 @@ public:
 		const Bool runsAway = goalObj != nullptr && !insideMinimumRange( weapon, obj, goalObj )
 			&& targetRunsAway( obj, goalObj );
 		// (rules 4, S-E3 = SM-13 W-7; 82B930, r22 A 22.1.6 / r27 C W-7, E1) a circling AI (vt+592: JetAI CirclesForAttack on the
-		// winged mover, AIUpdateInterface::ra3CirclePathOn) takes no attack spot and no "runs away" plain path: its path is
+		// winged mover, RA3AIUpdateInterface::ra3CirclePathOn) takes no attack spot and no "runs away" plain path: its path is
 		// 786C80's (computeAttackPath's air branch). GGC_RA3_W_ATTACKPATH_OLD=1: as below
-		if ( weapon != nullptr && AIUpdateInterface::ra3CirclePathOn( obj ) )
+		if ( weapon != nullptr && RA3AIUpdateInterface::ra3CirclePathOn( obj ) )
 		{
 			ai->requestAttackPath( goalObj != nullptr ? goalObj->getID() : INVALID_ID, &pos );
 			ai->friend_startingMove();
@@ -4090,7 +4096,7 @@ const SageFsm::MachineDef MOVE_TO_ATTACK_POSITION_MACHINE =
 /// (UnitAIAimForceFireAtObjectState) enters by 7EE650 (round 21 A item 2, E1): status 142 (FORCE_ATTACKING) on and,
 /// unless the AI's command is its own (vt+648 == 2), the AI's target the goal (717480). GGC_RA3_ATTACK_AIMPOS_OFF=1: 92
 /// only waits. IDA round 22 A change 15 (aivt22.c E1, capstone E2): vt+624 (slot 156, 6D9420) is AI+548 = 0 (ours
-/// setLocomotorGoalNone); vt+592 (148: 82B930's and 1's "circling") false for all but JetAIUpdate (F10): ours false
+/// setLocomotorGoalNone); vt+592 (148: 82B930's and 1's "circling") false for all but RA3JetAIUpdate (F10): ours false
 class RA3AimFireState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AimFireState, "RA3AimFireState" )
@@ -4103,8 +4109,8 @@ public:
 		// (AIUpdateInterface::updateAttackingLocomotorSet, as before)
 		if ( AIUpdateInterface *ra3Ai = getMachineOwner()->getAI() )
 		{
-			m_ra3KeptSet = ra3Ai->ra3AimEnterSet();
-			const SageMachine *root = dynamic_cast<const SageMachine *>( ra3Ai->ra3RootMachine() );
+			m_ra3KeptSet = RA3AIUpdateInterface::fromAI(ra3Ai)->ra3AimEnterSet();
+			const SageMachine *root = dynamic_cast<const SageMachine *>( ra3Ai->getRootStateMachine() );
 			if ( !rauAiFsmOld() && root != nullptr && root->getMode() == 16 && rauGunshipFsmOn() && RA3Mover::wingsOn( getMachineOwner() ) )
 			{
 				const Bool position = aim() == AIM_POSITION;
@@ -4112,7 +4118,7 @@ public:
 				const Coord3D *at = position ? getMachineGoalPosition() : target ? target->getPosition() : nullptr;
 				if ( at != nullptr )
 				{
-					if ( JetAIUpdate *jet = ra3Ai->getJetAIUpdate() )
+					if ( RA3JetAIUpdate *jet = RA3AIUpdateInterface::fromAI(ra3Ai)->getRA3JetAIUpdate() )
 						jet->ra3SetHover( FALSE, nullptr );
 					ra3Ai->setLocomotorGoalNone();
 					if ( Locomotor *loco = ra3Ai->getCurLocomotor() )
@@ -4147,14 +4153,14 @@ public:
 		if ( at == nullptr )
 			return STATE_CONTINUE;
 		AIUpdateInterface *ai = obj->getAI();
-		const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+		const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
 		if ( root != nullptr && root->getMode() == 16 && rauGunshipFsmOn() && RA3Mover::wingsOn( obj ) )
 		{
 			// Uprising GunshipJetAttackObjectStateMachine (0x82CE30 -> 91 AIGunshipAimFireAtObjectState 0x81FCB0 -> 0x71FDC0):
 			// clear hover/move goal and update winged hold center to target every frame so maintainCurrentPositionWings
 			// orbits clockwise at CirclingRadius (290) keeping 270d broadside turrets and nose cannon in range.
 			obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ) );
-			if ( JetAIUpdate *jet = ai->getJetAIUpdate() )
+			if ( RA3JetAIUpdate *jet = RA3AIUpdateInterface::fromAI(ai)->getRA3JetAIUpdate() )
 				jet->ra3SetHover( FALSE, nullptr );
 			ai->setLocomotorGoalNone();
 			if ( Locomotor *loco = ai->getCurLocomotor() )
@@ -4167,12 +4173,12 @@ public:
 			return STATE_CONTINUE;
 		}
 		Real tolerance = 0.0f, turnBy = 0.0f;
-		if ( position && ai != nullptr && TurretAI::ra3SlotTurretsOn() && AIUpdateInterface::rauMultiTurretOn( obj ) )
+		if ( position && ai != nullptr && TurretAI::ra3SlotTurretsOn() && RA3AIUpdateInterface::rauMultiTurretOn( obj ) )
 		{
 			const char *multiPosOld = GGC_LOGIC_ENV( "GGC_RA3_MULTI_TURRET_POS_OLD" );
 			const char *multi2Old = GGC_LOGIC_ENV( "GGC_RA3_MULTITURRET_2PLUS_OLD" );
 			if ( !( multiPosOld != nullptr && multiPosOld[0] == '1' ) && !( multi2Old != nullptr && multi2Old[0] == '1' ) )
-				ai->ra3SetSlotTurretTargetPositions( at );
+				RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargetPositions( at );
 		}
 		const Bool turning = aimTurn( this, at, &tolerance, &turnBy, position );
 		obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ), turning );
@@ -4193,7 +4199,7 @@ public:
 		Object *obj = getMachineOwner();
 		// OpenCNC (rules 4, LC-3; 7EE5B0, E1) the kept set back first
 		if ( AIUpdateInterface *ra3Ai = obj->getAI() )
-			ra3Ai->ra3AimExitSet( m_ra3KeptSet );
+			RA3AIUpdateInterface::fromAI(ra3Ai)->ra3AimExitSet( m_ra3KeptSet );
 		m_ra3KeptSet = (Int)LOCOMOTORSET_INVALID;
 		if ( Weapon::ra3PreFirePerTargetSetOn() )
 			obj->ra3LeftAimAll();
@@ -4210,7 +4216,7 @@ public:
 			{
 				if ( aim() == AIM_FORCE_OBJECT )
 					RA3WeaponStatuses::set( obj, "FORCE_ATTACKING", FALSE );
-				RA3WeaponStatuses::assistStop( obj );
+				RA3AttackAssistResponseBehavior::assistStop( obj );
 				if ( AIUpdateInterface *ai = obj->getAI() )
 				{
 					ai->setCurrentVictim( nullptr );
@@ -4219,8 +4225,8 @@ public:
 						ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
 						ai->setTurretTargetPosition( (WhichTurretType)i, nullptr );
 					}
-					ai->ra3SetSlotTurretTargets( nullptr, FALSE );
-					ai->ra3SetSlotTurretTargetPositions( nullptr );
+					RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargets( nullptr, FALSE );
+					RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargetPositions( nullptr );
 				}
 				obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
 				obj->clearRA3WeaponFiringConditions();
@@ -4275,7 +4281,7 @@ RA3AimFireState::~RA3AimFireState() { }
 /// 95) the stance's rule is that root's (the original's 1 has none: 94 aims and fires where it stands and never moves,
 /// 95 takes no target, 93 chases), so this rule stands aside for that unit; on GUARD it stayed (16's leash had F5's gaps)
 /// until round 24 B completed 16's leash: now GUARD too (GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: it stays on GUARD;
-/// AIUpdateInterface::ra3StanceRootNative); GGC_RA3_STANCE_ROOTS_OLD=1: it holds for every stance, as before
+/// RA3AIUpdateInterface::ra3StanceRootNative); GGC_RA3_STANCE_ROOTS_OLD=1: it holds for every stance, as before
 static Bool attackMayNotChase( Object *obj, Object *target )
 {
 	if ( GGC_LOGIC_ENV( "GGC_RA3_ATTACK_HOLD_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_ATTACK_HOLD_OLD" )[0] == '1' )
@@ -4285,7 +4291,7 @@ static Bool attackMayNotChase( Object *obj, Object *target )
 	const Weapon *weapon = obj->getCurrentWeapon();
 	if ( ai == nullptr || target == nullptr || player == nullptr || weapon == nullptr )
 		return FALSE;
-	if ( ai->ra3StanceRootNative() )
+	if ( RA3AIUpdateInterface::fromAI(ai)->ra3StanceRootNative() )
 		return FALSE;
 	// (a unit in a garrison goes to a window through 1, R11.5 (2): not a chase; garrison.txt c1)
 	if ( obj->getContainedBy() != nullptr )
@@ -4331,7 +4337,7 @@ public:
 		if ( weapon != nullptr && weapon->isWithinAttackRange( obj, target ) && targetRunsAway( obj, target ) )
 			RA3WeaponStatuses::set( obj, "MATCH_TARGETS_SPEED", TRUE );
 		// (S-E3 W-7; r28 C 28.3.4, E1: 820980 sets status 115 only when !AI vt+592) never for a circling one
-		if ( AIUpdateInterface::ra3CirclePathOn( obj ) )
+		if ( RA3AIUpdateInterface::ra3CirclePathOn( obj ) )
 			RA3WeaponStatuses::set( obj, "MATCH_TARGETS_SPEED", FALSE );
 		return result;
 	}
@@ -4520,7 +4526,7 @@ void endAttack( Object *obj )
 {
 	// OpenCNC (rules 4, E148 12-05, 4C: 72AD40 from the attack object / force attack object states' exits) an assist ends with
 	// its attack root (STAND-IN: any attack root's end). GGC_RA3_ATTACK_ASSIST_OLD=1: nothing (assistStop)
-	RA3WeaponStatuses::assistStop( obj );
+	RA3AttackAssistResponseBehavior::assistStop( obj );
 	if ( AIUpdateInterface *ai = obj->getAI() )
 	{
 		ai->setCurrentVictim( nullptr );
@@ -4531,8 +4537,8 @@ void endAttack( Object *obj )
 			const char *stopOld = GGC_LOGIC_ENV( "GGC_RA3_DEFENSE_STOP_CLEAR_OLD" );
 			if ( !( stopOld != nullptr && stopOld[0] == '1' ) )
 			{
-				ai->ra3SetSlotTurretTargets( nullptr, FALSE );
-				ai->ra3SetSlotTurretTargetPositions( nullptr );
+				RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargets( nullptr, FALSE );
+				RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargetPositions( nullptr );
 			}
 		}
 	}
@@ -4649,7 +4655,7 @@ public:
 		if ( m_goalType != 1 && SageState::childDef() == &JET_ATTACK_STATIC_MACHINE && !airAttackChildOld() )
 		{
 			AIUpdateInterface *ai = getMachineOwner()->getAI();
-			const SageMachine *root = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+			const SageMachine *root = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
 			if ( root != nullptr )
 				return aircraftAttackChild( root->getMode(), ATTACK_OBJECT_SLOT, goalOf( this ) );
 		}
@@ -4841,7 +4847,7 @@ public:
 		// original's too: a step toward the rally point in the frame 93 goes). 746B00 itself is this (the comment above: "not known").
 		// GGC_RA3_EXIT_LEG1_OLD=1: 93 to the end of 7, as before
 		if ( ai && ( machine->getFlags() & SageChildMachine::CHILD_EXIT_PRODUCTION ) )
-			ai->ra3ExitLegEnded();
+			RA3AIUpdateInterface::fromAI(ai)->ra3ExitLegEnded();
 		return STATE_SUCCESS;
 	}
 	virtual StateReturnType update() override { return STATE_SUCCESS; }
@@ -5035,14 +5041,14 @@ public:
 		// it at the first AI update with 93 off; t22d 1027 / t22c 1021, E3) 93 on first; ours keeps a command meanwhile in
 		// aiDoCommand's 77 / 93 gate, a power's order in SpecialPowerModule (ra3HoldWhileLeaving). The neutral 7 (Generals'
 		// AIFollowPathState: the miners' modes 9 / 10) the same (AIStates.cpp). GGC_RA3_LEAVING93_OLD=1: not
-		if ( exitProduction() && AIUpdateInterface::ra3Leaving93On() )
+		if ( exitProduction() && RA3AIUpdateInterface::ra3Leaving93On() )
 			RA3WeaponStatuses::set( getMachineOwner(), "IS_LEAVING_FACTORY", TRUE );
 		// (P-D PF-15 M-21; R34-19, E1: 802610) rules 4, GGC_RA3_EXITLOCO_OLD unset: the set it has kept (state +36 = AI+544)
 		// and set 17 EXITING_PRODUCTION_STRUCTURE taken (7A9750: the same one, yes; the object has none, no and -1)
 		// STAND-IN: taken only where set 17 can move (ra3LocomotorSetWorksHere): ours makes the set's locomotors anew
 		// (7A9750 swaps slots), and with none of them fit for the cell the unit would be left with no locomotor at all
 		m_keptSet = (Int)LOCOMOTORSET_INVALID;
-		if ( ai && exitProduction() && exitLocoNew() && ai->ra3LocomotorSetWorksHere( LOCOMOTORSET_EXITING_PRODUCTION ) )
+		if ( ai && exitProduction() && exitLocoNew() && RA3AIUpdateInterface::fromAI(ai)->ra3LocomotorSetWorksHere( LOCOMOTORSET_EXITING_PRODUCTION ) )
 		{
 			m_keptSet = (Int)ai->getCurLocomotorSetType();
 			if ( !ai->chooseLocomotorSet( LOCOMOTORSET_EXITING_PRODUCTION ) )
@@ -5052,14 +5058,14 @@ public:
 		// it stays there till the next command, the path it had driven to its end) 6 with an empty path: no child, it stays, the
 		// AI's path and the locomotor's goal as they are (STAND-IN: 7F5BF0 not exported, E0). GGC_RA3_STORED_ONESLOT_OLD=1: the
 		// child's 83 finds no point (success, 0), as before
-		if ( ai && !exitProduction() && ai->friend_getGoalPathPosition( 0 ) == nullptr && AIUpdateInterface::ra3OneSlotOn() )
+		if ( ai && !exitProduction() && ai->friend_getGoalPathPosition( 0 ) == nullptr && RA3AIUpdateInterface::ra3OneSlotOn() )
 			return STATE_CONTINUE;
 		return enterChild();
 	}
 	virtual StateReturnType update() override { return updateChild(); }
 	virtual void onExit( StateExitType status ) override
 	{
-		const Bool ra3Empty = getChild() == nullptr && !exitProduction() && AIUpdateInterface::ra3OneSlotOn();	// (F-21c corrected: below)
+		const Bool ra3Empty = getChild() == nullptr && !exitProduction() && RA3AIUpdateInterface::ra3OneSlotOn();	// (F-21c corrected: below)
 		releaseChild();
 		AIUpdateInterface *ai = getMachineOwner()->getAI();
 		if ( ai && exitProduction() )
@@ -5088,11 +5094,11 @@ public:
 			leavePath( getMachineOwner() );
 		// OpenCNC (rules 4, G-17; 802690 (746B00), E1) status 93 off; what was kept meanwhile runs at the next AI update (7D9F10:
 		// t22d 1027's gun the frame after the exit flags went, t22c 1021's armour, E3). GGC_RA3_LEAVING93_OLD=1: not
-		if ( exitProduction() && AIUpdateInterface::ra3Leaving93On() )
+		if ( exitProduction() && RA3AIUpdateInterface::ra3Leaving93On() )
 		{
 			RA3WeaponStatuses::set( getMachineOwner(), "IS_LEAVING_FACTORY", FALSE );
 			if ( ai )
-				ai->ra3LeftFactory();
+				RA3AIUpdateInterface::fromAI(ai)->ra3LeftFactory();
 		}
 	}
 protected:
@@ -5399,10 +5405,10 @@ Bool sympathyInVision( Object *obj, Object *t )
 /// GGC_RA3_SYMPATHY_OLD=1, not rules 4, no chooser data: as found
 Object *sympathyPick( Object *obj, AIUpdateInterface *ai, Object *found, Real scanRadius )
 {
-	if ( sympathyOld() || !Pathfinder::ra3Rules4Game() || !ai->ra3ChooserData() )
+	if ( sympathyOld() || !Pathfinder::ra3Rules4Game() || !RA3AIUpdateInterface::fromAI(ai)->ra3ChooserData() )
 		return found;
-	const Real range = ai->getRA3SympathyRange();
-	if ( range <= 0.0f || !ai->ra3StancesApply() || ai->getRA3Stance() != AIUpdateInterface::RA3_STANCE_AGGRESSIVE )
+	const Real range = RA3AIUpdateInterface::fromAI(ai)->getRA3SympathyRange();
+	if ( range <= 0.0f || !RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() || RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() != RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE )
 		return found;
 	PartitionFilterPlayerAffiliation affiliation( obj->getControllingPlayer(), PartitionFilterRelationship::ALLOW_ALLIES, true );
 	PartitionFilterAlive alive;
@@ -5419,9 +5425,9 @@ Object *sympathyPick( Object *obj, AIUpdateInterface *ai, Object *found, Real sc
 			continue;
 		if ( found == nullptr )
 		{
-			if ( friendAI->ra3SympathyTarget() || !lookAccepts( obj, t ) || !sympathyInVision( obj, t ) )
+			if ( RA3AIUpdateInterface::fromAI(friendAI)->ra3SympathyTarget() || !lookAccepts( obj, t ) || !sympathyInVision( obj, t ) )
 				continue;
-			ai->setRA3SympathyTarget( TRUE );
+			RA3AIUpdateInterface::fromAI(ai)->setRA3SympathyTarget( TRUE );
 			return t;
 		}
 		if ( ThePartitionManager->getDistanceSquared( obj, t, FROM_CENTER_2D ) <= radius * radius && lookAccepts( obj, t ) )
@@ -5439,10 +5445,10 @@ Object *rescanKept( Object *obj, AIUpdateInterface *ai, Object *victim, Bool idl
 	const Real radius = lookRadius( obj, scanRadius );
 	if ( ThePartitionManager->getDistanceSquared( obj, victim, FROM_CENTER_2D ) <= radius * radius && lookAccepts( obj, victim ) )
 	{
-		ai->ra3NoteScan();
+		RA3AIUpdateInterface::fromAI(ai)->ra3NoteScan();
 		return victim;
 	}
-	ai->ra3ScanDueNow();
+	RA3AIUpdateInterface::fromAI(ai)->ra3ScanDueNow();
 	Object *found = sympathyPick( obj, ai, ai->getNextMoodTarget( true, idle, scanRadius ), scanRadius );
 	ai->setCurrentVictim( found );
 	return found;
@@ -5462,7 +5468,7 @@ Object *lookRound( Object *obj, Bool idle, Real scanRadius = 0.0f )
 	if ( victim != nullptr && !victim->isEffectivelyDead() )
 	{
 		// (S-C3) with a live target the reacquire scan when it is due (8264F0's +4: rescanKept)
-		if ( ai->ra3ScanTimerOn() && ai->ra3ReacquireDue() )
+		if ( RA3AIUpdateInterface::fromAI(ai)->ra3ScanTimerOn() && RA3AIUpdateInterface::fromAI(ai)->ra3ReacquireDue() )
 			return rescanKept( obj, ai, victim, idle, scanRadius );
 		return victim;
 	}
@@ -5550,7 +5556,7 @@ public:
 	RA3UnitAttackMoveToGoalState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		if ( AIUpdateInterface::ra3AttackMoveMc153On() )
+		if ( RA3AIUpdateInterface::ra3AttackMoveMc153On() )
 			getMachineOwner()->setModelConditionState( MODELCONDITION_ATTACK_MOVING );
 		else if ( !attackMoveStatusOff() )
 			setStatusAt( getMachineOwner(), 153, "SPECIALABILITY_ACTIVE", TRUE );
@@ -5559,7 +5565,7 @@ public:
 	virtual StateReturnType update() override { return updateChild(); }
 	virtual void onExit( StateExitType status ) override
 	{
-		if ( AIUpdateInterface::ra3AttackMoveMc153On() )
+		if ( RA3AIUpdateInterface::ra3AttackMoveMc153On() )
 			getMachineOwner()->clearModelConditionState( MODELCONDITION_ATTACK_MOVING );
 		else if ( !attackMoveStatusOff() )
 			setStatusAt( getMachineOwner(), 153, "SPECIALABILITY_ACTIVE", FALSE );
@@ -5571,7 +5577,7 @@ protected:
 		child->setGoalType( 0 );
 		Real facing = FLT_MAX;
 		const AIUpdateInterface *ai = getMachineOwner()->getAI();
-		if ( rotateAngleOld() || ai == nullptr || !ai->getRA3FinalFacing( &facing ) )
+		if ( rotateAngleOld() || ai == nullptr || !RA3AIUpdateInterface::fromAI(ai)->getRA3FinalFacing( &facing ) )
 			facing = FLT_MAX;
 		child->setGoalPoint( getMachineGoalPosition(), facing );
 	}
@@ -5712,7 +5718,7 @@ Bool guardLeashOld()
 Bool guardNotLeashed( const Object *obj )
 {
 	const AIUpdateInterface *ai = obj->getAI();
-	if ( ai != nullptr && ai->ra3StancesApply() && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_AGGRESSIVE
+	if ( ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE
 		&& RA3WeaponStatuses::isOn( obj, "REPAIR_ALLIES_WHEN_IDLE" ) )
 		return true;
 	return RA3WeaponStatuses::isOn( obj, "ATTACHED" );
@@ -5769,7 +5775,7 @@ Bool guardVictim( State *state, Int arg )
 {
 	Object *obj = state->getMachineOwner();
 	const AIUpdateInterface *ai = obj->getAI();
-	const Bool hold = ai != nullptr && ai->ra3StancesApply() && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_HOLD_POSITION;
+	const Bool hold = ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION;
 	// (round 24 B 24.3.2 / spec 4, E1: 7FDBF0 reads the target record, it does not look round itself) in 1, on the way
 	// back to the guard point, only a victim already stored (no new look round: no turning back at the range's edge for
 	// what is still in view); GGC_RA3_GUARD_LEASH_WEAPON_OLD=1: a look round in 1 too, as before
@@ -5777,7 +5783,7 @@ Bool guardVictim( State *state, Int arg )
 		: lookRound( obj, TRUE, hold && !holdLookVisionOld() ? guardRange( obj ) * secondScanMultiple( obj ) : 0.0f );	// (S-D)
 	if ( ai == nullptr || victim == nullptr || victim->isEffectivelyDead() || !obj->hasAnyWeapon() )
 		return false;
-	if ( !ai->ra3StancesApply() || ai->getRA3Stance() < AIUpdateInterface::RA3_STANCE_HOLD_POSITION )
+	if ( !RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() || RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() < RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION )
 		return true;
 	const CanAttackResult can = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, victim, ai->getLastCommandSource() );
 	if ( guardVictimRangeOld() )
@@ -6352,7 +6358,7 @@ const SageFsm::StateDef GARRISON_ROW =
 // children's 0 on enter (standHere). A stance change resets a unit in its stance root too (ra3OrderStance), and
 // fix 1's no-chase rule (attackMayNotChase) and the turret's idle look (TurretAI::friend_checkForIdleMoodTarget, its
 // stand-in for the idle's look round) stand aside once the stance root is native (not on GUARD: 16's leash has F5's
-// gaps, AIUpdateInterface::ra3StanceRootNative). Not here: mode 12's Disguise*
+// gaps, RA3AIUpdateInterface::ra3StanceRootNative). Not here: mode 12's Disguise*
 // roots (811490 / 827510 / 837850 / 7F55A0, the spy's). GGC_RA3_STANCE_ROOTS_OLD=1: no 93 / 94 / 95 (on those stances the
 // idle stays in 0 with Generals' look round, and fix 1's rule holds for every stance), as before
 //-------------------------------------------------------------------------------------------------
@@ -6413,7 +6419,7 @@ static void ra3TargetAcquire( Object *obj, Bool autoOn, Bool attackMoveToo )
 	for ( Int t = 0; t < MAX_TURRETS; ++t )
 		ai->setTurretTargetObject( (WhichTurretType)t, nullptr, FALSE );
 	if ( Weapon::ra3AbilityPostTargetExactOn() )
-		ai->ra3SetSlotTurretTargets( nullptr, FALSE );
+		RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargets( nullptr, FALSE );
 }
 
 /// 95 UnitAIHoldFireState (enter 7EED50: 7053A0(owner, 0, 1), ra3TargetAcquire; update 8805C0) and the 0
@@ -6476,7 +6482,7 @@ public:
 				{
 					for ( Int i = 0; i < MAX_TURRETS; ++i )
 						ai->setTurretTargetObject( (WhichTurretType)i, nullptr, FALSE );
-					ai->ra3SetSlotTurretTargets( nullptr, FALSE );
+					RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargets( nullptr, FALSE );
 				}
 			}
 		}
@@ -6621,12 +6627,13 @@ static Coord3D placementSpot( const Object *obj, const Coord3D &offset, Real sca
 /// else the goal with AssistedPlacementBehavior (a refinery): the node the miner remembers (its SageMachine's, 7EDEC0's)
 /// still there with AssistedPlacementInfoBehavior: fails when |its transform times SuggestedOffset - the goal|^2 > 1600;
 /// no node remembered, gone or without the module: no failure
-static Bool dockPlacementFails( Object *miner, const Object *goal, DockUpdateInterface *dock )
+static Bool dockPlacementFails( Object *miner, const Object *goal, DockUpdateInterface * /*dock*/ )
 {
 	Coord3D offset;
 	const Coord3D *m = miner->getPosition();
 	const Coord3D *g = goal->getPosition();
-	if ( dock->getRA3PlacementOffset( offset ) )
+	const RA3QueueDockBehavior *qDock = goal ? RA3QueueDockBehavior::of( goal ) : nullptr;
+	if ( qDock && qDock->getPlacementOffset( offset ) )
 	{
 		const Coord3D p = placementSpot( goal, offset, 0.66f );
 		const Real dx = p.x - m->x, dy = p.y - m->y, dz = p.z - m->z;
@@ -6634,13 +6641,13 @@ static Bool dockPlacementFails( Object *miner, const Object *goal, DockUpdateInt
 		const Real dot = dx * ( g->x - m->x ) + dy * ( g->y - m->y ) + dz * ( g->z - m->z );
 		return d2 > 1600.0f && ( dot >= 0.0f || d2 > 4000.0f );
 	}
-	if ( dock->hasRA3AssistedPlacement() )
+	if ( qDock && qDock->hasAssistedPlacement() )
 	{
 		AIUpdateInterface *ai = miner->getAI();
-		const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+		const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
 		Object *node = root && root->getRA3OreNode() != INVALID_ID ? TheGameLogic->findObjectByID( root->getRA3OreNode() ) : nullptr;
-		DockUpdateInterface *nodeDock = node ? node->getDockUpdateInterface() : nullptr;
-		if ( nodeDock && nodeDock->getRA3PlacementOffset( offset ) )
+		const RA3QueueDockBehavior *nodeDock = node ? RA3QueueDockBehavior::of( node ) : nullptr;
+		if ( nodeDock && nodeDock->getPlacementOffset( offset ) )
 		{
 			const Coord3D s = placementSpot( node, offset, 1.0f );
 			const Real dx = s.x - g->x, dy = s.y - g->y, dz = s.z - g->z;
@@ -6674,8 +6681,8 @@ Bool minerBlocked( State *state, Int arg )
 	// miners' GENERIC_TOGGLE_STATE, E2). GGC_RA3_MINER_COND_NOW_OLD=1: the latch, as before
 	if ( truck != nullptr && Pathfinder::ra3Rules4Game() &&
 	     !( GGC_LOGIC_ENV("GGC_RA3_MINER_COND_NOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_COND_NOW_OLD")[0] == '1' ) )
-		if ( const SupplyTruckAIUpdate *st = dynamic_cast<const SupplyTruckAIUpdate *>( truck ) )
-			return st->ra3ForbiddenNow();
+		if ( const RA3OreMinerBehavior *om = RA3OreMinerBehavior::of( state->getMachineOwner() ) )
+			return om->isForbiddenNow();
 	return truck != nullptr && !truck->isAvailableForSupplying();
 }
 
@@ -6700,8 +6707,8 @@ Bool goalBlocked( State *state, Int arg )
 /// and the bones (STAND-IN: no other active docker, ra3DockFreeFor; read only, the dock claimed at the entry)
 static Bool ra3EnterBoneFree( DockUpdateInterface *dock, const Object *obj )
 {
-	const DockUpdate *du = dynamic_cast<const DockUpdate *>( dock );
-	return du != nullptr && du->ra3LineHeadFree( obj ) && du->ra3DockFreeFor( obj );
+	const RA3QueueDockBehavior *du = dynamic_cast<const RA3QueueDockBehavior *>( dock );
+	return du != nullptr && du->lineHeadFree( obj ) && du->dockFreeFor( obj );
 }
 
 /// (F11) 7F2460 (fminer.c 1806-1836, E1): the goal's dock's best bone for the miner (6D4EF0) is not the one it goes to
@@ -6751,12 +6758,12 @@ static Object *ra3LocateNode( Object *miner )
 	SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr;
 	if ( truck != nullptr )
 		if ( Object *dock = TheGameLogic->findObjectByID( truck->getPreferredDockID() ) )
-			if ( !dock->isEffectivelyDead() && dynamic_cast<SupplyWarehouseDockUpdate *>( dock->getDockUpdateInterface() ) != nullptr )
+			if ( !dock->isEffectivelyDead() && RA3OreNodeBehavior::of( dock ) != nullptr )
 				return dock;
-	const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	const SageMachine *root = ai ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
 	if ( root != nullptr && root->getRA3OreNode() != INVALID_ID )
 		if ( Object *node = TheGameLogic->findObjectByID( root->getRA3OreNode() ) )
-			if ( !node->isEffectivelyDead() && dynamic_cast<SupplyWarehouseDockUpdate *>( node->getDockUpdateInterface() ) != nullptr )
+			if ( !node->isEffectivelyDead() && RA3OreNodeBehavior::of( node ) != nullptr )
 				return node;
 	PartitionFilterAlive alive;
 	PartitionFilter *filters[] = { &alive, nullptr };
@@ -6766,10 +6773,10 @@ static Object *ra3LocateNode( Object *miner )
 	Object *fallback = nullptr;
 	for ( Object *o = iter->first(); o != nullptr; o = iter->next() )
 	{
-		SupplyWarehouseDockUpdate *dock = dynamic_cast<SupplyWarehouseDockUpdate *>( o->getDockUpdateInterface() );
-		if ( dock == nullptr )
+		RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( o );
+		if ( oreNode == nullptr )
 			continue;
-		const Object *user = dock->ra3RecentUser();
+		const Object *user = oreNode->ra3RecentUser();
 		if ( user == nullptr || miner->getRelationship( user ) != ALLIES )
 			return o;
 		if ( fallback == nullptr )
@@ -6876,8 +6883,10 @@ public:
 		// OpenCNC (rules 4, M4 / MR-7; IDA round 38 R38-10 (b): 7F3DC0 with exit type 1 -> 6D4980(node, 0): the node's recent
 		// user cleared, E1 + E2; the 14's cleanup 7F3A70 does not) 105 reset: the node has no recent user from now
 		if ( getDef().id == 105 && status == EXIT_RESET && !locateNodeOld() )
-			if ( SupplyWarehouseDockUpdate *node = goal ? dynamic_cast<SupplyWarehouseDockUpdate *>( goal->getDockUpdateInterface() ) : nullptr )
-				node->ra3NoteRecentUser( INVALID_ID );
+		{
+			if ( RA3OreNodeBehavior *oreNode = goal ? RA3OreNodeBehavior::of( goal ) : nullptr )
+				oreNode->ra3NoteRecentUser( INVALID_ID );
+		}
 		}
 		AIUpdateInterface *ai = obj->getAI();
 		if ( ai && goal && ai->getIgnoredObstacleID() == goal->getID() )
@@ -6922,9 +6931,11 @@ public:
 		// bone over it at f10599 and 986 sat there with its cargo) 81F0F0 only looks at the three bones (6D50A0: none another's;
 		// ours: no other active docker), it registers nothing: the dock is taken at the dock bone (UpdateNode). The user 11-27:
 		// the original's bug copied. GGC_RA3_DOCK_REGISTER_OLD=1: claimed here, as before
-		if ( const DockUpdate *ra3Du = !minerDirectOld() && dockRegisterOn() ? dynamic_cast<const DockUpdate *>( dock ) : nullptr )
-			return ra3Du->ra3DockFreeFor( getMachineOwner() ) ? STATE_SUCCESS : STATE_FAILURE;
-		if ( minerDirectOld() ? !dock->isClearToEnter( getMachineOwner() ) : !dock->ra3ClaimDock( getMachineOwner() ) )
+		RA3QueueDockBehavior *qDock = dynamic_cast<RA3QueueDockBehavior *>( dock );
+		if ( !minerDirectOld() && dockRegisterOn() && qDock != nullptr )
+			return qDock->dockFreeFor( getMachineOwner() ) ? STATE_SUCCESS : STATE_FAILURE;
+		if ( minerDirectOld() ? !dock->isClearToEnter( getMachineOwner() )
+		                      : !( qDock ? qDock->claimDock( getMachineOwner() ) : dock->isClearToEnter( getMachineOwner() ) ) )
 			return STATE_FAILURE;
 		return STATE_SUCCESS;
 	}
@@ -7023,8 +7034,9 @@ public:
 			ai->ignoreObstacle( goal );
 		AsciiString table;
 		Real angle = 0.0f;
-		if ( ai && dock && bone == BONE_DOCK && dock->getRA3TurnTable( table, 0.0f, angle ) )
-			ai->friend_ra3ForgetPathTime();
+		const RA3QueueDockBehavior *qDock = goal ? RA3QueueDockBehavior::of( goal ) : nullptr;
+		if ( ai && qDock && bone == BONE_DOCK && qDock->getTurnTable( table, 0.0f, angle ) )
+			ai->friend_forgetPathTime();
 		return RA3UnitMoveToGoalState::onEnter();
 	}
 protected:
@@ -7059,13 +7071,11 @@ public:
 		const Int bone = childOf( this )->getCursor();
 		// OpenCNC (rules 4, M3b, the coordinator 11-23) at the enter bone unclaimed (M3's way): the dock claimed here
 		// (STAND-IN for 6D4EF0's bones; 7F2460 took it back to GetBestBone on the way had another taken it)
-		if ( bone == BONE_ENTER && !dockBestBoneOld() && !dock->isClearToEnter( obj ) )
-			dock->ra3ClaimDock( obj );
-		// OpenCNC (rules 4, T22C-5 = R39B-28, E1 + E3: 6D4DE0 writes the bone whoever held it: t22c 1029 at bone 1 f10599 over 986)
-		// at the dock bone the dock is the miner's, taken from whoever had it. GGC_RA3_DOCK_REGISTER_OLD=1: as before
-		if ( bone == BONE_DOCK && dockRegisterOn() )
-			if ( DockUpdate *ra3Du = dynamic_cast<DockUpdate *>( dock ) )
-				ra3Du->ra3TakeDock( obj );
+		RA3QueueDockBehavior *qDock = dynamic_cast<RA3QueueDockBehavior *>( dock );
+		if ( bone == BONE_ENTER && !dockBestBoneOld() && !dock->isClearToEnter( obj ) && qDock != nullptr )
+			qDock->claimDock( obj );
+		if ( bone == BONE_DOCK && dockRegisterOn() && qDock != nullptr )
+			qDock->takeDock( obj );
 		if ( bone >= BONE_LINE )
 			dock->onApproachReached( obj );
 		else if ( bone == BONE_ENTER )
@@ -7124,19 +7134,18 @@ private:
 		getMachine()->setGoalPosition( &pos );
 		// OpenCNC (rules 4, T22C-5) the dock bone is taken at UpdateNode only: here it waits while another holds the dock and
 		// claims nothing (a miner going straight there holds none on its way). GGC_RA3_DOCK_REGISTER_OLD=1: as before (else)
-		const DockUpdate *ra3Du = bone == BONE_DOCK && dockRegisterOn() ? dynamic_cast<const DockUpdate *>( dock ) : nullptr;
-		if ( ra3Du != nullptr )
+		RA3QueueDockBehavior *qDock = dynamic_cast<RA3QueueDockBehavior *>( dock );
+		if ( bone == BONE_DOCK && dockRegisterOn() && qDock != nullptr )
 		{
-			if ( !ra3Du->ra3DockFreeFor( obj ) )
+			if ( !qDock->dockFreeFor( obj ) )
 				return STATE_CONTINUE;
 		}
 		else
 		{
-		// OpenCNC (rules 4, M3b) unclaimed at the entry (UpdateNode's claim missed; not expected): it claims the dock once free
-		if ( bone == BONE_DOCK && !dockBestBoneOld() && !dock->isClearToEnter( obj ) )
-			dock->ra3ClaimDock( obj );
-		if ( bone == BONE_DOCK && !dock->isClearToEnter( obj ) )
-			return STATE_CONTINUE;
+			if ( bone == BONE_DOCK && !dockBestBoneOld() && !dock->isClearToEnter( obj ) && qDock != nullptr )
+				qDock->claimDock( obj );
+			if ( bone == BONE_DOCK && !dock->isClearToEnter( obj ) )
+				return STATE_CONTINUE;
 		}
 		if ( !dockIgnoreOld() )
 			if ( AIUpdateInterface *ai = obj->getAI() )
@@ -7149,17 +7158,18 @@ RA3SetDestinationBoneState::~RA3SetDestinationBoneState() { }
 /// OpenCNC (rules 4, M4 / SM-11) the ore mine's dock when its own machine (810440, RA3OreNodeState) drives its crane and
 /// this is 801070's 2009 (param 0); nullptr: the dock's crane timeline as before (R6.1; GGC_RA3_ORENODE_OLD=1, or the
 /// mine's machine out of the crane's loop). craneDock: the mine's dock with a crane, whoever drives it
-SupplyWarehouseDockUpdate *craneDock( SageState *state )
+RA3OreNodeBehavior *craneOreNode( SageState *state )
 {
 	if ( state->getDef().param != 0 )
 		return nullptr;
-	SupplyWarehouseDockUpdate *dock = dynamic_cast<SupplyWarehouseDockUpdate *>( goalDock( state ) );
-	return dock && dock->hasRA3Crane() ? dock : nullptr;
+	Object *goal = state->getMachineGoalObject();
+	RA3OreNodeBehavior *node = goal ? RA3OreNodeBehavior::of( goal ) : nullptr;
+	return node && node->hasRA3Crane() ? node : nullptr;
 }
-SupplyWarehouseDockUpdate *nodeDrivenDock( SageState *state )
+RA3OreNodeBehavior *nodeDrivenOreNode( SageState *state )
 {
-	SupplyWarehouseDockUpdate *dock = craneDock( state );
-	return dock && dock->ra3NodeDriven() ? dock : nullptr;
+	RA3OreNodeBehavior *node = craneOreNode( state );
+	return node && node->ra3NodeDriven() ? node : nullptr;
 }
 
 /// (F11) 801070's 2009 UnitAIWaitForDeliveryState (enter 7EDEC0, update 7EDF30, cleanup 7EDF60, fminer.c 2728-2872,
@@ -7199,15 +7209,15 @@ public:
 				getMachineOwner()->setModelConditionState( MODELCONDITION_DOCKING_ACTIVE );
 		}
 		else if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
-			if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->ra3RootMachine() ) )
+			if ( SageMachine *root = dynamic_cast<SageMachine *>( ai->getRootStateMachine() ) )
 				root->setRA3OreNode( getMachineGoalObject()->getID() );
 		// OpenCNC (rules 4, M4) the mine's own machine gives the load (7EDEC0, E1): its dock must serve the miner (6E4590),
 		// else failure; the crane told that a miner waits (6D4940(crane, 0, 1)); no action() then
-		if ( SupplyWarehouseDockUpdate *node = nodeDrivenDock( this ) )
+		if ( RA3OreNodeBehavior *oreNode = nodeDrivenOreNode( this ) )
 		{
-			if ( !node->hasSupplies() )
+			if ( !oreNode->hasSupplies() )
 				return STATE_FAILURE;
-			node->ra3MinerWaits( getMachineOwner()->getID() );
+			oreNode->ra3MinerWaits( getMachineOwner()->getID() );
 		}
 		m_next = TheGameLogic->getFrame() + delay();
 		// OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50-51 / R50C-2; 800EC0: the end now + D, E1) at the refinery
@@ -7222,8 +7232,8 @@ public:
 			return STATE_FAILURE;
 		// OpenCNC (rules 4, M4; 7EDF30, E1: success once the miner module's +56 says it is loaded) the load is the mine's
 		// machine's (its 2003); the dock closed or empty: success, as action() false before
-		if ( SupplyWarehouseDockUpdate *node = nodeDrivenDock( this ) )
-			return ( !dock->isDockOpen() || !node->hasSupplies() || node->ra3MinerLoaded( getMachineOwner()->getID() ) )
+		if ( RA3OreNodeBehavior *oreNode = nodeDrivenOreNode( this ) )
+			return ( !dock->isDockOpen() || !oreNode->hasSupplies() || oreNode->ra3MinerLoaded( getMachineOwner()->getID() ) )
 				? STATE_SUCCESS : STATE_CONTINUE;
 		// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 7F3AD0, E1 + E2) each frame a share of the load paid; the refinery disabled: none
 		// and the end a frame later; the end: the rest too, then on as before (the dock's action)
@@ -7247,8 +7257,8 @@ public:
 		}
 		// OpenCNC (rules 4, M4; 7EDF60, E1: +56 cleared) the miner no longer waits (whoever drives the crane now: a wait set
 		// while the mine's machine drove it is not left behind; nothing to clear else)
-		if ( SupplyWarehouseDockUpdate *node = craneDock( this ) )
-			node->ra3MinerLeaves( getMachineOwner()->getID() );
+		if ( RA3OreNodeBehavior *oreNode = craneOreNode( this ) )
+			oreNode->ra3MinerLeaves( getMachineOwner()->getID() );
 	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -7272,64 +7282,57 @@ private:
 	}
 	/// OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50-51 = R50C-2 / R50C-4 (claude_docs/r50_result_C.md 1); 800EC0 /
 	/// 7F3AD0, E1 + E2; t24 / t50a, E3: 30 frames of 8, the last also the rest 10) the refinery's dock (param 1), else nullptr
-	SupplyCenterDockUpdate *refineryDock()
+	RA3QueueDockBehavior *ra3RefineryDock()
 	{
-		return getDef().param == 1 ? dynamic_cast<SupplyCenterDockUpdate *>( goalDock( this ) ) : nullptr;
+		if ( getDef().param != 1 )
+			return nullptr;
+		Object *goal = getMachineGoalObject();
+		return ( goal && RA3OreNodeBehavior::of( goal ) == nullptr ) ? RA3QueueDockBehavior::of( goal ) : nullptr;
 	}
-	SupplyTruckAIInterface *minerTruck()
+	RA3OreMinerBehavior *minerBehavior()
 	{
-		AIUpdateInterface *ai = getMachineOwner()->getAI();
-		return ai ? ai->getSupplyTruckAIInterface() : nullptr;
+		return RA3OreMinerBehavior::of( getMachineOwner() );
 	}
-	/// D (800EC0 / 7F3B1D fistp / 7F3B29 imul 15: trunc(DeliveryTime seconds) x 15 x G, G 1): our delay back to whole seconds (the
-	/// data's 2 s: 30). STAND-IN: the end stays the HEAD's (enter + our delay; the same for whole seconds, all the data's)
 	UnsignedInt stepFrames()
 	{
-		return SupplyWarehouseDockUpdate::ra3WholeSecondsFrames( delay() );
+		return RA3OreNodeBehavior::ra3WholeSecondsFrames( delay() );
 	}
-	/// at the enter: the load paid frame by frame (a miner with the importer's DeliveryCapacity and a load); with
-	/// GGC_RA3_REFINE_NOFOLD_OLD=1 its worth folded by the refinery's PRODUCTION here, once (the HEAD's fold, the per-trip totals the
-	/// HEAD's). GGC_RA3_REFINE_STEP_OLD=1 (and rules 2 / 3): never (the whole load at the end, SupplyCenterDockUpdate::action)
 	Bool refineStepStart()
 	{
-		SupplyCenterDockUpdate *center = SupplyCenterDockUpdate::ra3RefineStepOn() ? refineryDock() : nullptr;
-		SupplyTruckAIInterface *truck = center ? minerTruck() : nullptr;
-		if ( truck == nullptr || truck->ra3DeliveryCapacity() <= 0 || truck->ra3Cargo() <= 0 || stepFrames() == 0 )
+		const Bool stepOn = RA3QueueDockBehavior::ra3RefineStepOn();
+		RA3QueueDockBehavior *qCenter = stepOn ? ra3RefineryDock() : nullptr;
+		RA3OreMinerBehavior *miner = qCenter ? minerBehavior() : nullptr;
+		if ( miner == nullptr || miner->getDeliveryCapacity() <= 0 || miner->getCargoValue() <= 0 || stepFrames() == 0 )
 			return FALSE;
-		if ( !SupplyCenterDockUpdate::ra3RefineNoFoldOn() )
-			center->ra3FoldLoad( getMachineOwner() );
-		if ( SupplyCenterDockUpdate::ra3RefineLog() )
+		if ( !RA3QueueDockBehavior::ra3RefineNoFoldOn() )
+			qCenter->ra3FoldLoad( getMachineOwner() );
+		if ( RA3QueueDockBehavior::ra3RefineLog() )
 			fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: enter, end f%u, %u a frame (capacity %d / D %u), load %d\n",
 				TheGameLogic->getFrame(), (unsigned)getMachineOwner()->getID(), (unsigned)getMachineGoalObject()->getID(), m_next,
-				(UnsignedInt)truck->ra3DeliveryCapacity() / stepFrames(), truck->ra3DeliveryCapacity(), stepFrames(), truck->ra3Cargo() );
+				(UnsignedInt)miner->getDeliveryCapacity() / stepFrames(), miner->getDeliveryCapacity(), stepFrames(), miner->getCargoValue() );
 		return TRUE;
 	}
-	/// each update of the unload (7F3AD0): the refinery with any disabled bit (+0x26C, 7F3BC6 `cmp [eax],0; jne`; ours isDisabled): not
-	/// paid, the end a frame later, FALSE; else DeliveryCapacity / D units of the load paid (7F3B7B `div`: unsigned; fewer when less is
-	/// left: 74BEA0); before the end FALSE (7F3C8B `jb`); at the end the rest too (6E39B0 / 74BE80) and TRUE: the dock's action as before.
-	/// STAND-IN: the money's room (838740) always enough (ours has no limit)
-	/// (E260 12-14, the 51st round's: R51-34 = R51C-34-2, +0x26C's type n is its bit n and "not 0" (its first dword: 717410, 6EFEA0, 7F3BC6,
-	/// 4D7100) is any disabled type at all, E2: isDisabled is the same; E234-DISBITS made final)
 	Bool refineStep()
 	{
-		SupplyCenterDockUpdate *center = refineryDock();
-		SupplyTruckAIInterface *truck = minerTruck();
+		RA3QueueDockBehavior *qCenter = ra3RefineryDock();
+		RA3OreMinerBehavior *miner = minerBehavior();
 		Object *refinery = getMachineGoalObject();
 		const UnsignedInt d = stepFrames();
-		if ( center == nullptr || truck == nullptr || refinery == nullptr || d == 0 )
+		if ( qCenter == nullptr || miner == nullptr || refinery == nullptr || d == 0 )
 			return TRUE;
 		if ( refinery->isDisabled() )
 		{
 			++m_next;
-			if ( SupplyCenterDockUpdate::ra3RefineLog() )
+			if ( RA3QueueDockBehavior::ra3RefineLog() )
 				fprintf( stderr, "[ra3refine] f%u miner %u refinery %u: disabled, not paid, end f%u\n", TheGameLogic->getFrame(),
 					(unsigned)getMachineOwner()->getID(), (unsigned)refinery->getID(), m_next );
 			return FALSE;
 		}
-		center->ra3PayStep( getMachineOwner(), (Int)( (UnsignedInt)truck->ra3DeliveryCapacity() / d ) );
+		const Int stepUnits = (Int)( (UnsignedInt)miner->getDeliveryCapacity() / d );
+		qCenter->ra3PayStep( getMachineOwner(), stepUnits );
 		if ( TheGameLogic->getFrame() < m_next )
 			return FALSE;
-		center->ra3PayStep( getMachineOwner(), -1 );
+		qCenter->ra3PayStep( getMachineOwner(), -1 );
 		return TRUE;
 	}
 	Bool m_ra3Step = FALSE;	///< (E234) this unload pays frame by frame (set at the enter; saved, version 2)
@@ -7354,37 +7357,38 @@ public:
 	RA3OreNodeState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	virtual StateReturnType onEnter() override
 	{
-		SupplyWarehouseDockUpdate *dock = nodeDock();
-		if ( dock == nullptr )
-			return STATE_CONTINUE;
-		dock->ra3SetNodeDriven();
-		switch ( getDef().param )
+		if ( RA3OreNodeBehavior *oreNode = nodeOreBehavior() )
 		{
-			case 0: dock->ra3NodePhase( 0, 0 ); break;
-			case 1: dock->ra3NodeStartDelivery(); break;
-			case 2: dock->ra3NodePhase( 2, SupplyWarehouseDockUpdate::ra3WholeSecondsFrames( dock->ra3MoveToExtractTime() ) ); break;
-			case 3: dock->ra3NodePhase( 3, SupplyWarehouseDockUpdate::ra3WholeSecondsFrames( dock->ra3ExtractTime() ) ); break;
-			default: dock->ra3NodePhase( 4, SupplyWarehouseDockUpdate::ra3WholeSecondsFrames( dock->ra3MoveToDeliverTime() ) ); break;
+			oreNode->ra3SetNodeDriven();
+			switch ( getDef().param )
+			{
+				case 0: oreNode->ra3NodePhase( 0, 0 ); break;
+				case 1: oreNode->ra3NodeStartDelivery(); break;
+				case 2: oreNode->ra3NodePhase( 2, RA3OreNodeBehavior::ra3WholeSecondsFrames( oreNode->ra3MoveToExtractTime() ) ); break;
+				case 3: oreNode->ra3NodePhase( 3, RA3OreNodeBehavior::ra3WholeSecondsFrames( oreNode->ra3ExtractTime() ) ); break;
+				default: oreNode->ra3NodePhase( 4, RA3OreNodeBehavior::ra3WholeSecondsFrames( oreNode->ra3MoveToDeliverTime() ) ); break;
+			}
 		}
 		return STATE_CONTINUE;
 	}
 	virtual StateReturnType update() override
 	{
-		SupplyWarehouseDockUpdate *dock = nodeDock();
-		if ( dock == nullptr )
-			return STATE_CONTINUE;
-		dock->ra3SetNodeDriven();	// (also here: the dock may come after the machine's first enter)
-		if ( getDef().param == 0 )
-			return dock->ra3NodeMinerWaiting() ? STATE_SUCCESS : STATE_CONTINUE;
-		if ( !dock->ra3NodePhaseDone() )
+		if ( RA3OreNodeBehavior *oreNode = nodeOreBehavior() )
 		{
+			oreNode->ra3SetNodeDriven();
+			if ( getDef().param == 0 )
+				return oreNode->ra3NodeMinerWaiting() ? STATE_SUCCESS : STATE_CONTINUE;
+			if ( !oreNode->ra3NodePhaseDone() )
+			{
+				if ( getDef().param == 1 )
+					oreNode->ra3NodeDeliverStep();
+				return STATE_CONTINUE;
+			}
 			if ( getDef().param == 1 )
-				dock->ra3NodeDeliverStep();	// (81F620: the worth / D each frame)
-			return STATE_CONTINUE;
+				oreNode->ra3NodeDeliver();
+			return STATE_SUCCESS;
 		}
-		if ( getDef().param == 1 )
-			dock->ra3NodeDeliver();
-		return STATE_SUCCESS;
+		return STATE_CONTINUE;
 	}
 protected:
 	virtual void crc( Xfer *xfer ) override { }
@@ -7396,10 +7400,10 @@ protected:
 	}
 	virtual void loadPostProcess() override { }
 private:
-	SupplyWarehouseDockUpdate *nodeDock()
+	RA3OreNodeBehavior *nodeOreBehavior()
 	{
-		SupplyWarehouseDockUpdate *dock = dynamic_cast<SupplyWarehouseDockUpdate *>( getMachineOwner()->getDockUpdateInterface() );
-		return dock && dock->hasRA3Crane() ? dock : nullptr;
+		RA3OreNodeBehavior *node = RA3OreNodeBehavior::of( getMachineOwner() );
+		return node && node->hasRA3Crane() ? node : nullptr;
 	}
 };
 RA3OreNodeState::~RA3OreNodeState() { }
@@ -7677,7 +7681,7 @@ public:
 				if ( ContainModuleInterface *contain = goal->getContainFor( getMachineOwner() ) )
 				{
 					Object *obj = getMachineOwner();
-					if ( contain->ra3CanAlwaysEnter( obj ) && ra3NearFootprint( obj, goal ) )
+					if ( RA3OpenContain::canAlwaysEnter( contain, obj ) && ra3NearFootprint( obj, goal ) )
 					{
 						contain->addToContain( obj );
 						if ( obj->isEffectivelyDead() || obj->getContainedBy() == goal )
@@ -7746,7 +7750,7 @@ public:
 		// OpenCNC (rules 4, E216 12-08 (phase B 12-09), 9-3 SLAUGHTER; STAND-IN) one a Red Alert 3 SlaughterHordeContain takes (ra3CanAlwaysEnter: under its
 		// gate only) is taken where its move ended by the building (ra3NearFootprint above)
 		if ( ContainModuleInterface *contain = goal->getContainFor( obj ) )
-			if ( contain->ra3CanAlwaysEnter( obj ) && ra3NearFootprint( obj, goal ) )
+			if ( RA3OpenContain::canAlwaysEnter( contain, obj ) && ra3NearFootprint( obj, goal ) )
 			{
 				contain->addToContain( obj );
 				if ( obj->isEffectivelyDead() || obj->getContainedBy() == goal )
@@ -7809,7 +7813,7 @@ public:
 		// evacuation runs 0x46-0x50 (order63 / 64 / 66 / 67, 6F0290), not 38, and whether its passengers reach 802450 is not
 		// known (E0, r36 13 (b)). GGC_RA3_DUPCMD_FORGET_OLD=1: not
 		if ( AIUpdateInterface *ai = getMachineOwner()->getAI() )
-			ai->ra3DupForgetB3();	// (rules 4 only: E11's review F)
+			RA3AIUpdateInterface::fromAI(ai)->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 		contain->onObjectWantsToEnterOrExit( getMachineOwner(), WANTS_TO_EXIT );
 		m_entryToClear = goal->getID();
 		return STATE_CONTINUE;
@@ -8006,7 +8010,7 @@ const SageFsm::StateDef ENTER_EXIT_ROWS[] =
 // IMMOBILE, not disabled unless by TEMPORARILY_BUSY alone, not a DEPLOYED SIEGE_TOWER) is our privateEnter's isMobile()
 // (IMMOBILE or any disabled bit; ours has no TEMPORARILY_BUSY bit, a deadline on the AI: the same; no siege tower in
 // the data). Not here: 796E70's call for the transport (75 -> 68: 68 is not built), its event 27 (76D930: a voice
-// event through 87C1D0, presentation only, R35-33, E1), the jets' branch (vt+0x1CC: JetAIUpdate::privateEnter as
+// event through 87C1D0, presentation only, R35-33, E1), the jets' branch (vt+0x1CC: RA3JetAIUpdate::privateEnter as
 // before), mode 3's own 54 (802D90: mode 3 takes mode 7's rows, as for 38). STAND-IN: privateEnter's canEnterObject
 // kept before 54 (the original's 796E70 checks none for the base AI class, vt+0x1CC 8805C0 returns 0: the child's 15
 // fails it later; the coordinator to decide).
@@ -8323,19 +8327,19 @@ Bool stanceIs( State *state, Int stance )
 		return false;
 	// (round 24 B, 2026-11-08) not while the object is being created: it has no place yet (AIUpdateInterface::
 	// ra3MachineCreating); Idle goes on at its first update
-	if ( AIUpdateInterface::ra3MachineCreating() )
+	if ( RA3AIUpdateInterface::ra3MachineCreating() )
 		return false;
 	const AIUpdateInterface *ai = state->getMachineOwner()->getAI();
-	return ai && ai->ra3StancesApply() && ai->getRA3Stance() == stance;
+	return ai && RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == stance;
 }
 
 /// Idle's conditions, in the original's order (mode 7, 810BD0: the stance of argument 1 first)
 const SageFsm::CondDef IDLE_CONDS[] =
 {
-	{ &stanceIs, RA3States::AGGRESSIVE,  AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance AGGRESSIVE" },
-	{ &stanceIs, RA3States::GUARD,       AIUpdateInterface::RA3_STANCE_GUARD,         "stance GUARD" },
-	{ &stanceIs, RA3States::HOLD_GROUND, AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance HOLD_POSITION" },
-	{ &stanceIs, RA3States::HOLD_FIRE,   AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance HOLD_FIRE" },
+	{ &stanceIs, RA3States::AGGRESSIVE,  RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance AGGRESSIVE" },
+	{ &stanceIs, RA3States::GUARD,       RA3AIUpdateInterface::RA3_STANCE_GUARD,         "stance GUARD" },
+	{ &stanceIs, RA3States::HOLD_GROUND, RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance HOLD_POSITION" },
+	{ &stanceIs, RA3States::HOLD_FIRE,   RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance HOLD_FIRE" },
 };
 
 /// what game commands start (SageMachine::enterGameState): their roots are not states of the machine yet (F8 / F9; F7: 96
@@ -8355,9 +8359,9 @@ const SageFsm::CommandDef COMMANDS[] =
 //      mode (helicopters 812610, jets 812990, as prepared); GGC_RA3_AIRCRAFT_LANDING_PAD=1: by the aircraft (a pad kept)
 //   S2 the airfield's side (who sets status 171 CLEARED_FOR_LANDING and 93 IS_LEAVING_FACTORY, E0): 171 is also on
 //      while the aircraft has a pad kept (our ParkingPlaceBehavior); the landing, the pad and the reload are
-//      JetAIUpdate's (Generals') states inside the native ones
+//      RA3JetAIUpdate's (Generals') states inside the native ones
 //   S3 7F2540's 7251E0 (IDA round 23 B 23.4.5.2, E1: every slot's every weapon with an empty clip and a reload type not
-//      AUTO): JetAIUpdate::isOutOfSpecialReloadAmmo and every weapon empty and not AUTO_RELOAD
+//      AUTO): RA3JetAIUpdate::isOutOfSpecialReloadAmmo and every weapon empty and not AUTO_RELOAD
 //      (GGC_RA3_AIRCRAFT_RELOAD_OLD=1: isOutOfSpecialReloadAmmo only)
 //      (rules 4, T38-12 / AIR3-12: 7251E0 alone, without that gate; GGC_RA3_RELOAD_7251_OLD=1: as before)
 //   S4 81C520 (the helicopters' 91 -> 1): resolved, IDA round 23 B 23.3.2 (rescue_81C520.c, E1): no weapon or one not
@@ -8368,11 +8372,11 @@ const SageFsm::CommandDef COMMANDS[] =
 //      still E0 places
 //   S6 the caller of the main machine's vt+0x5C (7F2570 in mode 15, E0): left out
 //   S7 the helicopters' root 1013 -> 1010 -> 1014 -> 1011 (who enters them, E0): after 54's 812610 with a pad kept
-//   S8 mode 14's 54 (ReturnToSourceAndEnter, 804220) and 7A8B70: not ours (JetAIUpdate's return to its source).
+//   S8 mode 14's 54 (ReturnToSourceAndEnter, 804220) and 7A8B70: not ours (RA3JetAIUpdate's return to its source).
 //      Retired by round 24 B C (air24 E1): RA3ReturnToSourceState / 804220 (GGC_RA3_STRAFE14_OLD=1: S8)
 //   S9 1002 TakeOff (the original's test16-5,6, E3: claude_docs/test16_5_6_decode.md): straight up from its pad, 2 logic
 //      frames after the order, at TakeOffAndLandingSpeed a logic frame (Vindicator 20, Apollo 10), slower within
-//      TakeOffAndLandingSlowDownDelta (25) of PreferredHeight, and on only from there: JetAIUpdate's RA3AirVerticalState
+//      TakeOffAndLandingSlowDownDelta (25) of PreferredHeight, and on only from there: RA3JetAIUpdate's RA3AirVerticalState
 //      (GGC_RA3_AIR_TAKEOFF16_OLD=1: Generals' HeliTakeoffOrLandingState, as prepared); in the air: done at once
 //   S2 (test16, E3) 1019 straight to over the pad (Generals' JetOrHeliReturnForLandingState: NeedsRunway = No, the pad
 //      itself, no runway approach); 1013 a winged one (WINGS) stops over it and turns on the spot (~10 degrees a frame;
@@ -8392,7 +8396,7 @@ Bool ownerStatusBit( State *state, Int arg )
 	if ( RA3WeaponStatuses::isOn( obj, arg ) )
 		return true;
 	static const Int cleared = ra3Status( "CLEARED_FOR_LANDING" );
-	const JetAIUpdate *jet = dynamic_cast<const JetAIUpdate *>( obj->getAI() );
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI( ) );
 	return arg == cleared && jet != nullptr && jet->ra3HasPad();
 }
 
@@ -8417,7 +8421,7 @@ Bool weaponNotFull( State *state, Int arg )
 
 /// (F10) 7F2540 (air22.c, E1): the owner has a weapon set (owner+892) and 7251E0 says one of its weapons needs
 /// reloading -> 54 (on 0, 9, 10, 11, 22, 33, 93, 16, 94 of the aircraft roots; here on the native ones: the others are
-/// Generals', whose return JetAIUpdate asks for itself, now 54). S3: JetAIUpdate's test of the same, and (IDA round 23 B
+/// Generals', whose return RA3JetAIUpdate asks for itself, now 54). S3: RA3JetAIUpdate's test of the same, and (IDA round 23 B
 /// 23.4.5.2, E1: 7251E0 = every slot in use and every weapon in it with its clip empty (+28) and a reload type not AUTO
 /// (+184); one AUTO weapon -> false) every weapon empty and not AUTO_RELOAD. GGC_RA3_AIRCRAFT_RELOAD_OLD=1: the first only
 Bool aircraftReloadOld()
@@ -8441,7 +8445,7 @@ Bool reload7251Old()
 Bool weaponNeedsReload( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
-	const JetAIUpdate *jet = dynamic_cast<const JetAIUpdate *>( obj->getAI() );
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI( ) );
 	// (rules 4, T38-12) 7251E0 alone (reload7251Old); GGC_RA3_AIRCRAFT_RELOAD_OLD=1: Generals' gate alone, as before
 	const Bool only7251 = !aircraftReloadOld() && !reload7251Old();
 	if ( jet == nullptr || ( only7251 ? !obj->hasAnyWeapon() : !jet->isOutOfSpecialReloadAmmo() ) )
@@ -8513,13 +8517,13 @@ StateMachine *rootMachineOf( StateMachine *machine )
 	if ( dynamic_cast<AIStateMachine *>( machine ) )
 		return machine;
 	AIUpdateInterface *ai = machine->getOwner()->getAI();
-	return ai ? ai->ra3RootMachine() : machine;
+	return ai ? ai->getRootStateMachine() : machine;
 }
 
-/// (F10) a state played by one of JetAIUpdate's (Generals') own (HeliAIStateMachine's), inside, on the root machine (as
-/// 86's AIMoveOutOfTheWayState): param the JetAIStateType (JetAIUpdate::RA3JetState), | HOST_UNLESS_AIRBORNE: done at once
-/// when the owner is in the air (S9). Without a JetAIUpdate: done at once. The neutral jet rows: the same, at the root.
-/// | HOST_T16: Red Alert 3's own one if JetAIUpdate has it for that state (ra3MakeT16State: take-off, turn over the pad,
+/// (F10) a state played by one of RA3JetAIUpdate's (Generals') own (HeliAIStateMachine's), inside, on the root machine (as
+/// 86's AIMoveOutOfTheWayState): param the JetAIStateType (RA3JetAIUpdate::RA3JetState), | HOST_UNLESS_AIRBORNE: done at once
+/// when the owner is in the air (S9). Without a RA3JetAIUpdate: done at once. The neutral jet rows: the same, at the root.
+/// | HOST_T16: Red Alert 3's own one if RA3JetAIUpdate has it for that state (ra3MakeT16State: take-off, turn over the pad,
 /// landing, after the original's test16-5,6), unless its _OLD switch is on
 /// OpenCNC (rules 4, result-A package 3 E) GGC_RA3_LAND_NOACQ_OLD=1: not (RA3HostedJetState: no statuses 25 / 207)
 static Bool landNoAcqOn()
@@ -8533,12 +8537,12 @@ class RA3HostedJetState : public SageState
 public:
 	RA3HostedJetState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_inner( nullptr ), m_on( FALSE )
 	{
-		if ( dynamic_cast<JetAIUpdate *>( machine->getOwner()->getAI() ) )
+		if ( RA3JetAIUpdate::fromAI( machine->getOwner( )->getAI() ) )
 		{
 			if ( def.param & HOST_T16 )
-				m_inner = JetAIUpdate::ra3MakeT16State( rootMachineOf( machine ), def.param & 0xFFFF );
+				m_inner = RA3JetAIUpdate::ra3MakeT16State( rootMachineOf( machine ), def.param & 0xFFFF );
 			if ( m_inner == nullptr )
-				m_inner = JetAIUpdate::ra3MakeGeneralsState( rootMachineOf( machine ), def.param & 0xFFFF );
+				m_inner = RA3JetAIUpdate::ra3MakeGeneralsState( rootMachineOf( machine ), def.param & 0xFFFF );
 		}
 	}
 	virtual StateReturnType onEnter() override
@@ -8552,17 +8556,17 @@ public:
 		if ( landNoAcqOn() )
 		{
 			const Int which = getDef().param & 0xFFFF;
-			if ( which == JetAIUpdate::RA3_JET_LANDING )
+			if ( which == RA3JetAIUpdate::RA3_JET_LANDING )
 			{
 				RA3WeaponStatuses::set( getMachineOwner(), "NO_AUTO_ACQUIRE", TRUE );
 				RA3WeaponStatuses::set( getMachineOwner(), "LANDING_IN_PROGRESS", TRUE );
 			}
-			else if ( which == JetAIUpdate::RA3_JET_TAKING_OFF || which == JetAIUpdate::RA3_JET_RELOAD_AMMO )
+			else if ( which == RA3JetAIUpdate::RA3_JET_TAKING_OFF || which == RA3JetAIUpdate::RA3_JET_RELOAD_AMMO )
 				RA3WeaponStatuses::set( getMachineOwner(), "LANDING_IN_PROGRESS", FALSE );
 		}
-		// (S9; round 24 B A1, 8006A0) in the air: its FLYING (JetAIUpdate::ra3Flying: 1002 sets it when done, 1010 clears
+		// (S9; round 24 B A1, 8006A0) in the air: its FLYING (RA3JetAIUpdate::ra3Flying: 1002 sets it when done, 1010 clears
 		// it as it begins), not its height
-		JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() );
+		RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() );
 		const Bool airMoverOld = GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1';
 		const Bool skipTransformerTakeoff = !airMoverOld && Pathfinder::ra3Rules4Game() && !getMachineOwner()->isKindOf( KINDOF_AIRCRAFT );
 		if ( m_inner == nullptr || ( ( getDef().param & HOST_UNLESS_AIRBORNE ) && jet != nullptr && ( jet->ra3Flying() || skipTransformerTakeoff ) ) )
@@ -8571,7 +8575,7 @@ public:
 				jet->ra3SetFlying( TRUE );
 			return STATE_SUCCESS;
 		}
-		if ( jet != nullptr && ( getDef().param & 0xFFFF ) == JetAIUpdate::RA3_JET_LANDING )
+		if ( jet != nullptr && ( getDef().param & 0xFFFF ) == RA3JetAIUpdate::RA3_JET_LANDING )
 			jet->ra3SetFlying( FALSE );	// (800350)
 		m_on = TRUE;
 		return noteFlying( m_inner->onEnter() );
@@ -8580,27 +8584,27 @@ public:
 	/// (round 24 B A1, 8006A0 / 7F3980) a take-off done: FLYING
 	StateReturnType noteFlying( StateReturnType result )
 	{
-		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == JetAIUpdate::RA3_JET_TAKING_OFF )
-			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
+		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == RA3JetAIUpdate::RA3_JET_TAKING_OFF )
+			if ( RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() ) )
 				jet->ra3SetFlying( TRUE );
 		// (rules 4, S-E2b = SM-13 W-3d; r28 C, E1: 8007F0 -> 7F3980 -> AI vt+608: the explicit point at the take-off's top,
 		// kept by 812C80 / 8009F0, r34 E R34-46 (6)) on the winged mover (RA3Mover::wingsOn: rules 4) it hovers there after
-		// the take-off until its next path (JetAIUpdate::ra3Hover). GGC_RA3_W_HOVER_OLD=1: not (the hold circle at once)
-		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == JetAIUpdate::RA3_JET_TAKING_OFF &&
+		// the take-off until its next path (RA3JetAIUpdate::ra3Hover). GGC_RA3_W_HOVER_OLD=1: not (the hold circle at once)
+		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == RA3JetAIUpdate::RA3_JET_TAKING_OFF &&
 		     !( GGC_LOGIC_ENV("GGC_RA3_W_HOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_HOVER_OLD")[0] == '1' ) )
-			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
+			if ( RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() ) )
 				if ( RA3Mover::wingsOn( getMachineOwner() ) )
 					jet->ra3SetHover( TRUE, getMachineOwner()->getPosition() );
 		// OpenCNC (rules 4, E181 12-06, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD; t47q-a 983 f1763-1786, E3: its take-off's
 		// direct steps braked to half at the top, its first path step from 7.5) a HOVER flier's next path on the mover starts at its
-		// brake step (STAND-IN: the take-off itself is JetAIUpdate's, not 777DC0's)
-		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == JetAIUpdate::RA3_JET_TAKING_OFF )
+		// brake step (STAND-IN: the take-off itself is RA3JetAIUpdate's, not 777DC0's)
+		if ( result == STATE_SUCCESS && ( getDef().param & 0xFFFF ) == RA3JetAIUpdate::RA3_JET_TAKING_OFF )
 		{
 			Object *owner = getMachineOwner();
 			AIUpdateInterface *ai = owner->getAI();
 			Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
 			if ( loco != nullptr && RA3Mover::hoverFlyOn( owner, loco ) )
-				ai->ra3MoverForHold()->ra3CarrySpeed( loco->ra3BrakePerStep( owner ) );
+				RA3AIUpdateInterface::fromAI(ai)->ra3MoverForHold()->ra3CarrySpeed( loco->ra3BrakePerStep( owner ) );
 		}
 		return result;
 	}
@@ -8613,9 +8617,9 @@ public:
 		if ( landNoAcqOn() )
 		{
 			const Int which = getDef().param & 0xFFFF;
-			if ( which == JetAIUpdate::RA3_JET_TAKING_OFF )
+			if ( which == RA3JetAIUpdate::RA3_JET_TAKING_OFF )
 				RA3WeaponStatuses::set( getMachineOwner(), "NO_AUTO_ACQUIRE", FALSE );
-			else if ( which == JetAIUpdate::RA3_JET_ORIENT_FOR_PARKING_PLACE || which == JetAIUpdate::RA3_JET_RELOAD_AMMO )
+			else if ( which == RA3JetAIUpdate::RA3_JET_ORIENT_FOR_PARKING_PLACE || which == RA3JetAIUpdate::RA3_JET_RELOAD_AMMO )
 				RA3WeaponStatuses::set( getMachineOwner(), "LANDING_IN_PROGRESS", FALSE );
 		}
 	}
@@ -8643,11 +8647,11 @@ RA3HostedJetState::~RA3HostedJetState() { if ( m_inner ) deleteInstance( m_inner
 
 State *makeHostedJet( StateMachine *machine, const SageFsm::StateDef &def ) { return newInstance(RA3HostedJetState)( machine, def ); }
 
-/// (F10) a neutral jet row: JetAIUpdate's state of that JetAIStateType (param), as HeliAIStateMachine has it; a gap
-/// without a JetAIUpdate (an aircraft mode at a plain AI module: none in the data)
+/// (F10) a neutral jet row: RA3JetAIUpdate's state of that JetAIStateType (param), as HeliAIStateMachine has it; a gap
+/// without a RA3JetAIUpdate (an aircraft mode at a plain AI module: none in the data)
 State *makeJetNeutral( StateMachine *machine, const SageFsm::StateDef &def )
 {
-	State *s = dynamic_cast<JetAIUpdate *>( machine->getOwner()->getAI() ) ? JetAIUpdate::ra3MakeGeneralsState( machine, def.param ) : nullptr;
+	State *s = RA3JetAIUpdate::fromAI( machine->getOwner( )->getAI() ) ? RA3JetAIUpdate::ra3MakeGeneralsState( machine, def.param ) : nullptr;
 	return s ? s : SageFsm::makeGap( machine, def );
 }
 
@@ -8662,7 +8666,7 @@ State *makeJetNeutral( StateMachine *machine, const SageFsm::StateDef &def )
 /// coordinator 11-23); 718300 (ReturnToProducerSpecialPower) left out (E0). Rules 4 (Pathfinder::ra3Rules4Game) unless
 /// GGC_RA3_PAD_KEPT_OLD=1 (the pad kept while it flies, none taken in 1009: as before)
 /// (rules 4, PD-2, air package 4; IDA round 39 B R39B-15, E1 + E2) that STAND-IN is replaced by the original's landing
-/// queue (JetAIUpdate::ra3LandingQueueOn: 1020 asks the airfield, 763790; 1009 only waits; the airfield clears the
+/// queue (RA3JetAIUpdate::ra3LandingQueueOn: 1020 asks the airfield, 763790; 1009 only waits; the airfield clears the
 /// queue's head, 7DEE00, or makes room, 7B1590; 54's exit takes it out, 74C5F0) unless GGC_RA3_LANDING_QUEUE_OLD=1
 static Bool padKeptNew()
 {
@@ -8677,14 +8681,14 @@ class RA3RequestClearanceState : public SageState
 public:
 	RA3RequestClearanceState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ) { }
 	/// (rules 4, PD-2; IDA round 39 B R39B-15, E1: 7F3830 -> 739720 -> 763790) with the landing queue on
-	/// (JetAIUpdate::ra3LandingQueueOn): the airfield clears it at once ((its queue empty and a pad free) or a pad already
+	/// (RA3JetAIUpdate::ra3LandingQueueOn): the airfield clears it at once ((its queue empty and a pad free) or a pad already
 	/// its: a pad reserved, status 171, the machine's point on the pad -> -1, 1019) or queues it (the machine's point the
 	/// airfield's place +- QueueDistance in x and y, the logic's random integers -> -2: 1 there, then 1009). Not mapped: the
 	/// machine's +124 (7F3830 writes 0; the jets' 6114D0 never picks: 6DD200). Else (or no airfield) as before (answer)
 	virtual StateReturnType onEnter() override
 	{
-		if ( JetAIUpdate::ra3LandingQueueOn() )
-			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
+		if ( RA3JetAIUpdate::ra3LandingQueueOn() )
+			if ( RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() ) )
 			{
 				Coord3D point;
 				const Int cleared = jet->ra3RequestLanding( &point );
@@ -8710,7 +8714,7 @@ protected:
 private:
 	StateReturnType answer()
 	{
-		const JetAIUpdate *jet = dynamic_cast<const JetAIUpdate *>( getMachineOwner()->getAI() );
+		const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() );
 		return jet && jet->ra3HasPad() ? STATE_SUCCESS : STATE_FAILURE;
 	}
 };
@@ -8727,12 +8731,12 @@ public:
 	virtual StateReturnType update() override
 	{
 		// (rules 4, R38-11 (2), GGC_RA3_PAD_KEPT_OLD; STAND-IN for 763790's landing queue, the coordinator 11-23) no pad
-		// yet: the first free one now, if there is one (JetAIUpdate::ra3TryPad); granted then (S2: a pad kept is 171)
-		// (rules 4, PD-2: 7F3A40 only waits for 171, E1) with the landing queue on (JetAIUpdate::ra3LandingQueueOn) the
+		// yet: the first free one now, if there is one (RA3JetAIUpdate::ra3TryPad); granted then (S2: a pad kept is 171)
+		// (rules 4, PD-2: 7F3A40 only waits for 171, E1) with the landing queue on (RA3JetAIUpdate::ra3LandingQueueOn) the
 		// airfield clears it (ParkingPlaceBehavior's update), it takes no pad itself
-		if ( padKeptNew() && !JetAIUpdate::ra3LandingQueueOn() )
+		if ( padKeptNew() && !RA3JetAIUpdate::ra3LandingQueueOn() )
 		{
-			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( getMachineOwner()->getAI() ) )
+			if ( RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() ) )
 				jet->ra3TryPad();
 		}
 		return ownerStatusBit( this, getDef().param ) ? STATE_SUCCESS : STATE_CONTINUE;
@@ -8917,10 +8921,10 @@ State *makeAirRunPoint( StateMachine *machine, const SageFsm::StateDef &def ) { 
 
 const StateID AIR_SUCCESS = (StateID)EXIT_MACHINE_WITH_SUCCESS;
 const StateID AIR_FAILURE = (StateID)EXIT_MACHINE_WITH_FAILURE;
-const Int TAKE_OFF = JetAIUpdate::RA3_JET_TAKING_OFF | HOST_UNLESS_AIRBORNE | HOST_T16;
+const Int TAKE_OFF = RA3JetAIUpdate::RA3_JET_TAKING_OFF | HOST_UNLESS_AIRBORNE | HOST_T16;
 /// (test16) 1013 / 1010 with Red Alert 3's own turn over the pad and landing (ra3MakeT16State)
-const Int PARK_ORIENT = JetAIUpdate::RA3_JET_ORIENT_FOR_PARKING_PLACE | HOST_T16;
-const Int LAND = JetAIUpdate::RA3_JET_LANDING | HOST_T16;
+const Int PARK_ORIENT = RA3JetAIUpdate::RA3_JET_ORIENT_FOR_PARKING_PLACE | HOST_T16;
+const Int LAND = RA3JetAIUpdate::RA3_JET_LANDING | HOST_T16;
 
 /// (F10) 812610 JetMoveToGoalStateMachine (round 20 / 22, E1: the helicopters' 54, the aircraft's 1 and 86): 1002 take
 /// off (S9), 104 skip, 83, 85 the path, 86 on it (7FDA00 -> 83); no 37 (a plane does not turn on the spot)
@@ -8957,11 +8961,11 @@ const SageFsm::StateDef RETURN_FOR_LANDING_ROWS[] =
 	{ 1020, "UnitAIRequestClearanceState", &makeRequestClearance, 0, 1019, 1, CLEARANCE_CONDS, 1, nullptr, 0 },
 	{ 1,    "JetAIMoveToGoalState",        &makeMoveToGoal,       0, 1009, AIR_FAILURE, LANDING_MOVE_CONDS, 1, &JET_MOVE_TO_GOAL_MACHINE, 0 },
 	{ 1009, "UnitAIWaitForClearanceState", &makeWaitForClearance, 171, 1019, AIR_FAILURE, nullptr, 0, nullptr, 0 },
-	{ 1019, "JetAILandingApproachState",   &makeHostedJet,        JetAIUpdate::RA3_JET_RETURNING_FOR_LANDING, 1013, AIR_FAILURE,
+	{ 1019, "JetAILandingApproachState",   &makeHostedJet,        RA3JetAIUpdate::RA3_JET_RETURNING_FOR_LANDING, 1013, AIR_FAILURE,
 		nullptr, 0, nullptr, 0 },
 	{ 1013, "UnitAIParkOrientState",       &makeHostedJet,        PARK_ORIENT, 1010, AIR_FAILURE, nullptr, 0, nullptr, 0 },
 	{ 1010, "UnitAILandState",             &makeHostedJet,        LAND, 1014, AIR_FAILURE, nullptr, 0, nullptr, 0 },
-	{ 1014, "UnitAIReloadAmmoState",       &makeHostedJet,        JetAIUpdate::RA3_JET_RELOAD_AMMO, 1011, 1011, nullptr, 0, nullptr, 0 },
+	{ 1014, "UnitAIReloadAmmoState",       &makeHostedJet,        RA3JetAIUpdate::RA3_JET_RELOAD_AMMO, 1011, 1011, nullptr, 0, nullptr, 0 },
 	{ 1011, "UnitAIPArkedState",           &makeParked,           0, AIR_SUCCESS, AIR_FAILURE, PARKED_CONDS, 1, nullptr, 0 },
 };
 const SageFsm::MachineDef RETURN_FOR_LANDING_MACHINE =
@@ -9246,7 +9250,7 @@ const SageFsm::MachineDef *aircraftAttackChild( Int mode, Int slot, const Object
 //   AlliedAttackDrone only); the amphibious transports (Riptide, Bullfrog, and their _Ground copies) are AMPHIBIOUS (211),
 //   not SHIP; the AIRCRAFT transport without 251 is the Twinblade (mode 13: its own 68, HeliPrepareForBoarding, another
 //   class). So the original reaches it only if a drone goes back into its carrier through 61 (E0, r36 23 (b)); ours never:
-//   our drones go back by JetAIUpdate's return to their source (mode 14's 54), not through AIUpdateInterface::
+//   our drones go back by RA3JetAIUpdate's return to their source (mode 14's 54), not through AIUpdateInterface::
 //   privateEnter's 54, where 75 would be made
 //  22 UnitAIAttackSquadState (7F4AA0; commands 13 / 90): our Red Alert 3 skirmish AI (RA3AI*.cpp) gives neither; only a
 //   map script's attack-team action does (ScriptActions.cpp, AIGroup::groupAttackTeam: Generals' AI_ATTACK_SQUAD, neutral).
@@ -9391,7 +9395,7 @@ static Bool ra3AbilityKeepsTarget( Object *owner, Object *goal )
 	// 95 UnitAIHoldFireState never runs 830470 (and 7EED50 -> 7053A0 clears targets); 830470 also skips re-attack while disabled
 	if ( Weapon::ra3AbilityPostTargetExactOn() )
 	{
-		if ( ai->isRA3HoldFire() )
+		if ( RA3AIUpdateInterface::fromAI(ai)->isRA3HoldFire() )
 			return FALSE;
 		if ( owner->isDisabledByType( DISABLED_PARALYZED ) || owner->isDisabledByType( DISABLED_HELD ) ||
 			owner->isDisabledByType( DISABLED_EMP ) || owner->isDisabledByType( DISABLED_SUBDUED ) ||
@@ -9595,22 +9599,22 @@ static Bool structStanceOn()
 }
 Bool structStanceIs( State *state, Int stance )
 {
-	if ( !structStanceOn() || AIUpdateInterface::ra3MachineCreating() )
+	if ( !structStanceOn() || RA3AIUpdateInterface::ra3MachineCreating() )
 		return false;
 	const SageMachine *machine = static_cast<const SageMachine *>( state->getMachine() );
 	if ( machine->rootForStance( stance ) == INVALID_STATE_ID )
 		return false;
 	const Object *obj = state->getMachineOwner();
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
-	return ai != nullptr && ai->ra3StancesApply() && RA3StancesBehavior::of( obj ) != nullptr && ai->getRA3Stance() == stance;
+	return ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3StancesBehavior::of( obj ) != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == stance;
 }
 /// 81E1A0's 0 (C4FA30, E2): 7F23C0 with 1 -> 93, 0 -> 16, 2 -> 94, 3 -> 95
 const SageFsm::CondDef STRUCT_IDLE_CONDS[] =
 {
-	{ &structStanceIs, RA3States::AGGRESSIVE,  AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance module, AGGRESSIVE (7F23C0)" },
-	{ &structStanceIs, RA3States::GUARD,       AIUpdateInterface::RA3_STANCE_GUARD,         "stance module, GUARD (7F23C0)" },
-	{ &structStanceIs, RA3States::HOLD_GROUND, AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance module, HOLD_POSITION (7F23C0)" },
-	{ &structStanceIs, RA3States::HOLD_FIRE,   AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance module, HOLD_FIRE (7F23C0)" },
+	{ &structStanceIs, RA3States::AGGRESSIVE,  RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance module, AGGRESSIVE (7F23C0)" },
+	{ &structStanceIs, RA3States::GUARD,       RA3AIUpdateInterface::RA3_STANCE_GUARD,         "stance module, GUARD (7F23C0)" },
+	{ &structStanceIs, RA3States::HOLD_GROUND, RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance module, HOLD_POSITION (7F23C0)" },
+	{ &structStanceIs, RA3States::HOLD_FIRE,   RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance module, HOLD_FIRE (7F23C0)" },
 };
 /// 81E1A0's 11 (C5A370, E2): 80DB20, 7F2320, 81C520, all -> 0
 const SageFsm::CondDef STRUCT_FORCE_AIM_CONDS[] =
@@ -9940,7 +9944,7 @@ public:
 	virtual StateReturnType update() override { return step(); }
 	virtual void onExit( StateExitType status ) override
 	{
-		if ( RA3DisguiseUpdate *m = RA3DisguiseUpdate::of( getMachineOwner() ) )
+		if ( RA3SpecialDisguiseUpdate *m = RA3SpecialDisguiseUpdate::of( getMachineOwner() ) )
 			m->ra3Undisguise();
 	}
 protected:
@@ -9956,7 +9960,7 @@ private:
 	/// 7F54F0: disguised and not usable -> off (753BB0); not disguised and usable -> on (vt+0x6C, 7CA0D0); never done
 	StateReturnType step()
 	{
-		RA3DisguiseUpdate *m = RA3DisguiseUpdate::of( getMachineOwner() );
+		RA3SpecialDisguiseUpdate *m = RA3SpecialDisguiseUpdate::of( getMachineOwner() );
 		if ( m == nullptr )
 			return STATE_CONTINUE;
 		const Bool disguised = m->ra3PropDisguised();
@@ -10114,7 +10118,7 @@ void buildEnter54Rows()
 /// isKindOf(KINDOF_PRODUCED_AT_HELIPAD) (the data's, and R6.6's for an aircraft without KeepsParkingSpaceWhenAirborne);
 /// GGC_RA3_AIRCRAFT_S1_MODE_OLD=1: by the mode, helicopters (1 / 2 / 13) 812610, jets (4 / 15) 812990 (r22 B build plan
 /// 2); GGC_RA3_AIRCRAFT_LANDING_PAD=1: by the aircraft (a pad kept at its airfield: 812990, else 812610). The
-/// goal (796E70's order sets it, the order is not ours): the airfield (the producer, else a suitable one: JetAIUpdate::
+/// goal (796E70's order sets it, the order is not ours): the airfield (the producer, else a suitable one: RA3JetAIUpdate::
 /// ra3Airfield), at its pad kept (else the airfield's place); none -> failure (8, then 54 again, as the table; Generals' RETURN_TO_DEAD_AIRFIELD
 /// circling is not in it). S7: 812610 done with a pad kept -> the helicopters' root landing rows (1013, a condition)
 Bool landingByPad()
@@ -10137,15 +10141,15 @@ public:
 	{
 		m_landHere = FALSE;
 		Object *obj = getMachineOwner();
-		JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( obj->getAI() );
+		RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI( ) );
 		Object *field = jet ? jet->ra3Airfield() : nullptr;
 		if ( field == nullptr )
 			return STATE_FAILURE;
 		Coord3D at = *field->getPosition();
 		// (rules 4, PD-2; IDA round 38 B and round 26 D 26.4.5, E1: 81EE40 / 81ED60 reserve no pad, the goal the airfield's
-		// place; 1020's 763790 reserves) with the landing queue on (JetAIUpdate::ra3LandingQueueOn) none reserved here, but
+		// place; 1020's 763790 reserves) with the landing queue on (RA3JetAIUpdate::ra3LandingQueueOn) none reserved here, but
 		// at a helipad (its landing place, as before)
-		if ( !JetAIUpdate::ra3LandingQueueOn() || obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
+		if ( !RA3JetAIUpdate::ra3LandingQueueOn() || obj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 			jet->ra3PadPosition( &at );
 		getMachine()->setGoalObject( field );
 		getMachine()->setGoalPosition( &at );
@@ -10154,7 +10158,7 @@ public:
 	virtual StateReturnType update() override
 	{
 		const StateReturnType result = updateChild();
-		const JetAIUpdate *jet = dynamic_cast<const JetAIUpdate *>( getMachineOwner()->getAI() );
+		const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() );
 		if ( result == STATE_SUCCESS && getChild() && getChild()->getDef() == &JET_MOVE_TO_GOAL_MACHINE && heliMode() && jet
 			&& jet->ra3HasPad() )
 		{
@@ -10171,24 +10175,24 @@ public:
 		{
 			Object *obj = getMachineOwner();
 			RA3WeaponStatuses::set( obj, "CLEARED_FOR_LANDING", FALSE );
-			// (rules 4, PD-2: 7F38B0 -> 74C5F0, E1) out of its airfield's landing queue (JetAIUpdate::ra3LandingQueueOn)
-			if ( JetAIUpdate::ra3LandingQueueOn() )
-				if ( JetAIUpdate *queued = dynamic_cast<JetAIUpdate *>( obj->getAI() ) )
+			// (rules 4, PD-2: 7F38B0 -> 74C5F0, E1) out of its airfield's landing queue (RA3JetAIUpdate::ra3LandingQueueOn)
+			if ( RA3JetAIUpdate::ra3LandingQueueOn() )
+				if ( RA3JetAIUpdate *queued = RA3JetAIUpdate::fromAI( obj->getAI( ) ) )
 					queued->ra3LeaveLandingQueue();
-			if ( JetAIUpdate *jet = dynamic_cast<JetAIUpdate *>( obj->getAI() ) )
+			if ( RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( obj->getAI( ) ) )
 				jet->ra3ReleasePad();
 		}
 		releaseChild();
 	}
 	virtual const SageFsm::MachineDef *childDef() override
 	{
-		const JetAIUpdate *jet = dynamic_cast<const JetAIUpdate *>( getMachineOwner()->getAI() );
+		const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI( getMachineOwner( )->getAI() );
 		const Bool landing = landingByPad() ? ( jet != nullptr && jet->ra3HasPad() )
 			: landingByModeOld() ? !heliMode() : !getMachineOwner()->isKindOf( KINDOF_PRODUCED_AT_HELIPAD );
 		return landing ? &RETURN_FOR_LANDING_MACHINE : &JET_MOVE_TO_GOAL_MACHINE;
 	}
 	Bool landHere() const { return m_landHere; }
-	/// (ours) idle while its child is parked (812990's 1011): JetAIUpdate heals it at its pad and gives it its pending
+	/// (ours) idle while its child is parked (812990's 1011): RA3JetAIUpdate heals it at its pad and gives it its pending
 	/// command then, as after Generals' RELOAD_AMMO (AI_IDLE)
 	virtual Bool isIdle() const override
 	{
@@ -10252,7 +10256,7 @@ RA3ReturnToSourceState::~RA3ReturnToSourceState() { }
 /// that frame; the update: failure. Ours: no contain module = neither a contain nor a spawn behaviour ("taken back");
 /// handed over = destroyed (our carriers' spawn side counts it; Red Alert 3's SlaughterHordeContain takes it). Not flown
 /// within the bounding circle first (the original hands over at 1 / 1010's end). GGC_RA3_ENTERDIE_OLD=1: as before
-/// (JetAIUpdate's return to its source, R6.6: toward the producer each frame, destroyed within its bounding circle)
+/// (RA3JetAIUpdate's return to its source, R6.6: toward the producer each frame, destroyed within its bounding circle)
 class RA3EnterAndDieState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EnterAndDieState, "RA3EnterAndDieState" )
@@ -10375,17 +10379,17 @@ const SageFsm::MachineDef RETURN_TO_SOURCE_MACHINE =
 
 /// (F10, round 24 B C1) mode 14's idle goes back at once (7A8B70: return 1). Ours: only while its producer is there (54
 /// fails at once without it, and our machine would go 0 -> 54 -> 0 again within the frame), and not while the object is
-/// being made (AIUpdateInterface::ra3MachineCreating: it has no place yet)
+/// being made (RA3AIUpdateInterface::ra3MachineCreating: it has no place yet)
 Bool returnsToSource( State *state, Int arg )
 {
-	if ( AIUpdateInterface::ra3MachineCreating() )
+	if ( RA3AIUpdateInterface::ra3MachineCreating() )
 		return false;
 	const Object *producer = TheGameLogic->findObjectByID( state->getMachineOwner()->getProducerID() );
 	return producer != nullptr && !producer->isEffectivelyDead();
 }
 
 /// (F10, round 24 B C1) GGC_RA3_STRAFE14_OLD=1: mode 14 as S8 had it (no 54 / 8, its attacks 0 / 0, the idle's stances;
-/// JetAIUpdate's own return to its source)
+/// RA3JetAIUpdate's own return to its source)
 Bool strafe14Old()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_STRAFE14_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRAFE14_OLD")[0] == '1';
@@ -10396,10 +10400,10 @@ Bool strafe14Old()
 /// -> 54; the attacks' 7F2540 -> 54; 54's 7F2570 -> 1 (and S7's)
 const SageFsm::CondDef AIR_IDLE_CONDS[] =
 {
-	{ &stanceIs, RA3States::AGGRESSIVE,  AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance AGGRESSIVE" },
-	{ &stanceIs, RA3States::GUARD,       AIUpdateInterface::RA3_STANCE_GUARD,         "stance GUARD" },
-	{ &stanceIs, RA3States::HOLD_GROUND, AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance HOLD_POSITION" },
-	{ &stanceIs, RA3States::HOLD_FIRE,   AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance HOLD_FIRE" },
+	{ &stanceIs, RA3States::AGGRESSIVE,  RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance AGGRESSIVE" },
+	{ &stanceIs, RA3States::GUARD,       RA3AIUpdateInterface::RA3_STANCE_GUARD,         "stance GUARD" },
+	{ &stanceIs, RA3States::HOLD_GROUND, RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance HOLD_POSITION" },
+	{ &stanceIs, RA3States::HOLD_FIRE,   RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance HOLD_FIRE" },
 	{ &weaponNeedsReload, AIR_RETURN_FOR_LANDING, 0, "a weapon needs reloading (7F2540; S3)" },
 };
 const SageFsm::CondDef AIR_RELOAD_CONDS[] = { { &weaponNeedsReload, AIR_RETURN_FOR_LANDING, 0, "a weapon needs reloading (7F2540; S3)" } };
@@ -10428,7 +10432,7 @@ const SageFsm::StateDef HELI_ROOT_ROWS[] =
 	{ 8,    "UnitAITimedIdleState",  &makeTimedIdle, 1, AIR_RETURN_FOR_LANDING, 0, nullptr, 0, nullptr, 0 },
 	{ 1013, "UnitAIParkOrientState", &makeHostedJet, PARK_ORIENT, 1010, 0, nullptr, 0, nullptr, 0 },
 	{ 1010, "UnitAILandState",       &makeHostedJet, LAND, 1014, 0, nullptr, 0, nullptr, 0 },
-	{ 1014, "UnitAIReloadAmmoState", &makeHostedJet, JetAIUpdate::RA3_JET_RELOAD_AMMO, 1011, 1011, nullptr, 0, nullptr, 0 },
+	{ 1014, "UnitAIReloadAmmoState", &makeHostedJet, RA3JetAIUpdate::RA3_JET_RELOAD_AMMO, 1011, 1011, nullptr, 0, nullptr, 0 },
 	{ 1011, "UnitAIPArkedState",     &makeParked,    0, 1011, 1011, nullptr, 0, nullptr, SageFsm::SF_IDLE },
 };
 const SageFsm::StateDef JET_ROOT_ROWS[] =
@@ -10439,10 +10443,10 @@ const SageFsm::StateDef JET_ROOT_ROWS[] =
 };
 const SageFsm::CondDef STRAFE_OLD_IDLE_CONDS[] =
 {
-	{ &stanceIs, RA3States::AGGRESSIVE,  AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance AGGRESSIVE" },
-	{ &stanceIs, RA3States::GUARD,       AIUpdateInterface::RA3_STANCE_GUARD,         "stance GUARD" },
-	{ &stanceIs, RA3States::HOLD_GROUND, AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance HOLD_POSITION" },
-	{ &stanceIs, RA3States::HOLD_FIRE,   AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance HOLD_FIRE" },
+	{ &stanceIs, RA3States::AGGRESSIVE,  RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE,    "stance AGGRESSIVE" },
+	{ &stanceIs, RA3States::GUARD,       RA3AIUpdateInterface::RA3_STANCE_GUARD,         "stance GUARD" },
+	{ &stanceIs, RA3States::HOLD_GROUND, RA3AIUpdateInterface::RA3_STANCE_HOLD_POSITION, "stance HOLD_POSITION" },
+	{ &stanceIs, RA3States::HOLD_FIRE,   RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE,     "stance HOLD_FIRE" },
 };
 const SageFsm::StateDef STRAFE_OLD_ROWS[] =
 {
@@ -10467,10 +10471,10 @@ const SageFsm::StateDef STRAFE_ROOT_ROWS[] =
 #undef AIR_COMMON_ROWS
 #undef AIR_N
 
-/// (F10) JetAIUpdate's own states, neutral (HeliAIStateMachine's rows: Red Alert 3's aircraft have no runway, NeedsRunway
+/// (F10) RA3JetAIUpdate's own states, neutral (HeliAIStateMachine's rows: Red Alert 3's aircraft have no runway, NeedsRunway
 /// No), under 3000 + n; their success and failure as there
-#define JET_ID( s ) ( JET_ONLY_BASE + (StateID)JetAIUpdate::s - 1000 )
-#define JET_ROW( s, cls, success, failure ) { JET_ID( s ), cls, &makeJetNeutral, (Int)JetAIUpdate::s, success, failure, nullptr, 0, nullptr, 0 }
+#define JET_ID( s ) ( JET_ONLY_BASE + (StateID)RA3JetAIUpdate::s - 1000 )
+#define JET_ROW( s, cls, success, failure ) { JET_ID( s ), cls, &makeJetNeutral, (Int)RA3JetAIUpdate::s, success, failure, nullptr, 0, nullptr, 0 }
 #if RETAIL_COMPATIBLE_CRC
 #define JET_DOWN_FAILURE 0
 #else
@@ -10667,7 +10671,7 @@ void buildAircraftRoots()
 	}
 }
 
-/// (F10) a mode's root: the aircraft's when native; an aircraft mode not native: nullptr (JetAIUpdate's own machine, as
+/// (F10) a mode's root: the aircraft's when native; an aircraft mode not native: nullptr (RA3JetAIUpdate's own machine, as
 /// before; no plain AI module has an aircraft mode in the data), GGC_RA3_AIRCRAFT_OLD=1: ROOT, exactly as before
 const SageFsm::MachineDef *aircraftRoot( Int mode )
 {
@@ -10713,7 +10717,7 @@ Bool ra3DisguiseByMachine( const Object *obj )
 	if ( obj == nullptr || disguiseFsmOld() )
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>( obj )->getAI();
-	const SageMachine *machine = ai ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	const SageMachine *machine = ai ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
 	return machine != nullptr && machine->getMode() == 12 && SageFsm::nativeRow( obj, RA3States::HOLD_FIRE );
 }
 
@@ -10739,7 +10743,7 @@ void heldRequest( Object *obj, Object *victim, const Coord3D *pos = nullptr )
 	weaponSetFire( obj, victim, pos, FALSE );
 }
 
-/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half from the fire round (AIUpdateInterface::ra3RunFireRound)
+/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) weaponSetFire's second half from the fire round (RA3AIUpdateInterface::ra3RunFireRound)
 void fireNow( Object *obj, Object *victim, const Coord3D *pos )
 {
 	weaponSetFireNow( obj, victim, pos );
@@ -10823,7 +10827,7 @@ void SageFsm::registerRA3Tables()
 	buildOreMinerRoot();	// (F11)
 	if ( !rauAiFsmOld() && !aircraftOld() )
 		for ( const SageFsm::StateDef &row : JET_ROWS )
-			addUnitRootRow( row );	// (JetAIUpdate paired with mode 7 UnitAIStateMachine: BaseSovietSupportBomber)
+			addUnitRootRow( row );	// (RA3JetAIUpdate paired with mode 7 UnitAIStateMachine: BaseSovietSupportBomber)
 	buildStructureRoots();	// (S-D)
 	buildOreNodeRoot();	// (rules 4, M4)
 	buildAircraftRoots();	// (F10)

@@ -24,6 +24,7 @@
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/TunnelTracker.h"
@@ -1236,11 +1237,28 @@ CC3DispatchSpecialPower::~CC3DispatchSpecialPower()
 {
 }
 
+namespace
+{
+Bool cc3PowerBlockedOrUnfunded( const Object *obj, const SpecialPowerTemplate *sp )
+{
+	if (obj == nullptr)
+		return TRUE;
+	DisabledMaskType dis = obj->getDisabledFlags();
+	dis.set(DISABLED_HELD, 0);
+	if (dis.any())
+		return TRUE;
+	const Int cost = sp != nullptr ? sp->getRA3Money() : 0;
+	if (cost < 0 && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney()->countMoney() < (UnsignedInt)-cost)
+		return TRUE;
+	return FALSE;
+}
+}
+
 //-------------------------------------------------------------------------------------------------
 void CC3DispatchSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 {
 	// (only when it goes off itself: SpecialPowerModule)
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+	if (m_pausedCount > 0 || cc3PowerBlockedOrUnfunded(getObject(), getSpecialPowerTemplate()))
 		return;
 	SpecialPowerModule::doSpecialPower( commandOptions );
 	for (const CC3DispatchSpecialPowerModuleData::Power &p : getCC3DispatchSpecialPowerModuleData()->m_powers)
@@ -1253,7 +1271,7 @@ void CC3DispatchSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 //-------------------------------------------------------------------------------------------------
 void CC3DispatchSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+	if (m_pausedCount > 0 || cc3PowerBlockedOrUnfunded(getObject(), getSpecialPowerTemplate()))
 		return;
 	SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
 	for (const CC3DispatchSpecialPowerModuleData::Power &p : getCC3DispatchSpecialPowerModuleData()->m_powers)
@@ -1266,7 +1284,7 @@ void CC3DispatchSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt c
 //-------------------------------------------------------------------------------------------------
 void CC3DispatchSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+	if (m_pausedCount > 0 || cc3PowerBlockedOrUnfunded(getObject(), getSpecialPowerTemplate()))
 		return;
 	// (a copy: what it is given may be another power's)
 	const Coord3D at = *loc;
@@ -1317,7 +1335,7 @@ CC3HordeDispatchSpecialPower::~CC3HordeDispatchSpecialPower()
 //-------------------------------------------------------------------------------------------------
 void CC3HordeDispatchSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+	if (m_pausedCount > 0 || cc3PowerBlockedOrUnfunded(getObject(), getSpecialPowerTemplate()))
 		return;
 	SpecialPowerModule::doSpecialPower( commandOptions );
 	if (CC3HordeContain *horde = CC3HordeContain::of(getObject()))
@@ -1327,7 +1345,7 @@ void CC3HordeDispatchSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 //-------------------------------------------------------------------------------------------------
 void CC3HordeDispatchSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+	if (m_pausedCount > 0 || cc3PowerBlockedOrUnfunded(getObject(), getSpecialPowerTemplate()))
 		return;
 	SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
 	if (CC3HordeContain *horde = CC3HordeContain::of(getObject()))
@@ -1337,7 +1355,7 @@ void CC3HordeDispatchSpecialPower::doSpecialPowerAtObject( Object *obj, Unsigned
 //-------------------------------------------------------------------------------------------------
 void CC3HordeDispatchSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford())
+	if (m_pausedCount > 0 || cc3PowerBlockedOrUnfunded(getObject(), getSpecialPowerTemplate()))
 		return;
 	const Coord3D at = *loc;
 	SpecialPowerModule::doSpecialPowerAtLocation( &at, angle, commandOptions );

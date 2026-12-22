@@ -305,6 +305,9 @@ public:
 	ContainModuleInterface* findContainingModule( const Object *rider ) const;
 	static Bool ra3MultiContainOn();
   StealthUpdate*          getStealth() const { return m_stealth; }
+	Bool                    isDisguised() const;
+	const ThingTemplate*    getDisguisedTemplate() const;
+	Int                     getDisguisedPlayerIndex() const;
 	SpawnBehaviorInterface* getSpawnBehaviorInterface() const;
 	ProjectileUpdateInterface* getProjectileUpdateInterface() const;
 

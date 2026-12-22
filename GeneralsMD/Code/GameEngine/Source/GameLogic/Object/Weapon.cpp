@@ -76,14 +76,16 @@
 #include "GameLogic/Weapon.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/TurretAI.h"	// (E267 12-16: ra3RequestHeld asks the slot's own turret)
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (E145 12-04, WPN-1: RA3Push::stillMoving)
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3ChargeWeaponUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
-#include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::AimScope)
+#include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, E103: a reload's status 15)
 #include "GameLogic/Module/SpawnBehavior.h"
@@ -788,7 +790,7 @@ void WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *main
 			const Int barrelIdx = useBarrelOverride ? p.m_barrelOverride : specificBarrelToUse;
 			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, barrelIdx, this, m_projectileExhausts[v]);
 			// (R11.2 (8)) what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd)
-			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
+			pui->setStoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
 		}
 		else
 			projectile->setPosition(&at);
@@ -2250,13 +2252,13 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			}
 			// OpenCNC (R11.2 (8)): what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd), whatever
 			// its scatter
-			pui->setRA3StoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
+			pui->setStoredTarget(victimObj ? victimObj->getID() : INVALID_ID);
 			// (rules 4, round 24 D 24.10 (d), E1: only the original's request at an object carries its victim, +28) fired
 			// at an object and not scattered: its end may count the stored target as a direct hit (splashSpares)
 			// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-4, 75A7B2-75A7D9, E2: a scattered or missed
 			// request drops its victim, but not a bridge's part; the original's oddity, r52_result_A 17 no. 2: kept) fired at a bridge's
 			// part: direct whatever its scatter. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: as before
-			pui->setRA3DirectShot(victimObj != nullptr && (!(scatterRadius > 0.0f || ra3Missed) || RA3ProjectileEnd::ra3BridgePartDirect(victimObj)));
+			pui->setDirectShot(victimObj != nullptr && (!(scatterRadius > 0.0f || ra3Missed) || RA3ProjectileEnd::ra3BridgePartDirect(victimObj)));
 		}
 		else
 		{
@@ -2847,9 +2849,9 @@ static Bool ra3ReacqLog()
 		return;
 	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8) runs only while HELD is the most its object is disabled by: a change
 	// is seen when it runs again
-	if (!AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
+	if (!RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
 		return;
-	const AIUpdateInterface *ai = owner->getAI();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
 	ObjectID id = INVALID_ID;
 	Coord3D pos = { 0.0f, 0.0f, 0.0f };
 	const Int kind = ai ? ai->ra3SyncTarget(id, pos) : 0;
@@ -4182,9 +4184,9 @@ Bool Weapon::ra3RequestHeld(const Object *owner) const
 	// turret may hold none now: given up, or the unit idle and the slot's own look). Before: the first turret's target, so a
 	// RELOAD_WHEN_ATTACK_STOPS clip (the Shogun's) reloaded after one shot. STAND-IN: the turret's target for the slot's request.
 	// GGC_RA3_SLOT_TURRET_DROP_OLD=1 and GGC_RA3_SLOT_TURRET_SCAN_OLD=1 both: as before
-	if (ai->ra3HasSlotTurretFor(m_wslot) && (TurretAI::ra3DropOn() || TurretAI::ra3ScanOn()))
+	if (RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HasSlotTurretFor(m_wslot) && (TurretAI::ra3DropOn() || TurretAI::ra3ScanOn()))
 	{
-		const TurretAI *ra3St = ai->ra3SlotTurretFor(m_wslot);
+		const TurretAI *ra3St = RA3AIUpdateInterface::fromAI(ai)->ra3SlotTurretFor(m_wslot);
 		return ra3St != nullptr && ra3St->ra3HoldsTarget();
 	}
 	const WhichTurretType t = ai->getWhichTurretForWeaponSlot(m_wslot, nullptr);
@@ -4406,7 +4408,7 @@ void Weapon::ra3ToggleReload(const Object *sourceObj)
 		return;	// (725830: no clip, no reload; STAND-IN: a weapon rearmed at its pad, not reloaded here: see ra3StartNew)
 	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_FIRE_CUT: R47T-19 / R47T-17, E3: the Fire left after 3 / 7 / 1 frames, 989 f4044 / f4842 /
 	// f5004; 75A4C0 takes 14 off as the Fire is left, 7424D0 as the PreFire is, E1) the switch leaves the state it is in now: a Fire under
-	// way ends this frame and the owner's IS_FIRING_WEAPON is off now (AIUpdateInterface::ra3EndPreFireFiring; a PreFire's, put on with
+	// way ends this frame and the owner's IS_FIRING_WEAPON is off now (RA3AIUpdateInterface::ra3EndPreFireFiring; a PreFire's, put on with
 	// PREFIRE_STATUS, too). Its own weapon set's weapon. GGC_RA3_TOGGLE_FIRE_CUT_OLD=1: 14 kept to its deadline, as before
 	if (ra3ToggleFireCutOn() && sourceObj != nullptr && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
 	{
@@ -4419,7 +4421,7 @@ void Weapon::ra3ToggleReload(const Object *sourceObj)
 					ra3Now < m_ra3FireUntil ? m_ra3FireUntil : m_whenPreAttackFinished);
 			if (ra3Now < m_ra3FireUntil)
 				m_ra3FireUntil = ra3Now;
-			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3EndPreFireFiring();
 		}
 	}
@@ -4530,7 +4532,7 @@ void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, 
 	{
 		const UnsignedInt ra3From = m_whenLastReloadStarted + (UnsignedInt)m_ra3FiringBeforeReload;
 		if (m_whenWeCanFireAgain > ra3From)
-			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3StartFreezeFrom(ra3From, m_whenWeCanFireAgain);
 	}
 
@@ -5401,11 +5403,11 @@ Bool Weapon::privateFireWeapon(
 				ra3Scalar = m_ra3PreProgress;
 				RA3WeaponStatuses::set(ra3Src, "PREEMPT_PRE_ATTACK", FALSE);
 			}
-			if (RA3WeaponStatuses::hasCharge(sourceObj) && RA3WeaponStatuses::isOn(sourceObj, "OVERCHARGING_WEAPON"))
+			if (RA3ChargeWeaponUpdate::hasCharge(sourceObj) && RA3WeaponStatuses::isOn(sourceObj, "OVERCHARGING_WEAPON"))
 			{
 				if (ra3ChargeScalarOn())
-					ra3Scalar = RA3WeaponStatuses::chargeOf(sourceObj);
-				RA3WeaponStatuses::chargeReset(ra3Src);
+					ra3Scalar = RA3ChargeWeaponUpdate::chargeOf(sourceObj);
+				RA3ChargeWeaponUpdate::chargeReset(ra3Src);
 			}
 		}
 		const Real ra3ScalarBefore = s_ra3FireScalar;
@@ -5504,15 +5506,15 @@ Bool Weapon::privateFireWeapon(
 		// OpenCNC (rules 4, E154 12-05, the package 10D: OCP2-14; 7AD5F0 puts 14 on entering WeaponFireState, 742510 takes it off once now >=
 		// its start + FiringDuration, E1: R40A-4 / R41B-2 / R42A-11) the shooter's IS_FIRING_WEAPON for this shot's Fire: its own weapon set's
 		// weapon (not a projectile's detonation, a temporary weapon), a FiringDuration (0: on and off in one update, not seen), an AI that
-		// takes it off (AIUpdateInterface::ra3NoteFiring). GGC_RA3_FIRING_STATUS_OLD=1: not (only Generals' AIAttackFireWeaponState puts it
+		// takes it off (RA3AIUpdateInterface::ra3NoteFiring). GGC_RA3_FIRING_STATUS_OLD=1: not (only Generals' AIAttackFireWeaponState puts it
 		// on: Red Alert 3's units never, as before)
-		if (ra3Firing > 0 && AIUpdateInterface::ra3FiringStatusOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
-			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+		if (ra3Firing > 0 && RA3AIUpdateInterface::ra3FiringStatusOn() && sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3NoteFiring(now + (UnsignedInt)ra3Firing);
 		// (IDA round 14, 14.2.1: 79BDE0) a FinishAttackOnceStarted weapon's Fire: its unit takes no targets by itself for
 		// the FiringDuration (the original's timed ObjectStatus NO_AUTO_ACQUIRE)
 		if (m_template->isRA3FinishAttackOnceStarted() && WeaponTemplate::ra3Round14On() && ra3Firing > 0)
-			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3NoAutoAcquireFor((UnsignedInt)ra3Firing);
 		// OpenCNC (rules 4, result-A package 2 B; R40A-4 / R41B-2: 7AD5F0 WeaponFireState's entry, busy34.c, and 742510 its
 		// update, reacq34.c, E1; masks41 7AD659 / 74257F, E2) a FORCE_EMPTY_ENTIRE_CLIP weapon's Fire (Flags bit 9: the Century
@@ -5521,13 +5523,13 @@ Bool Weapon::privateFireWeapon(
 		// Only its unit's own weapon (not a projectile's detonation, a temporary weapon)
 		if (m_template->isRA3ForceEmptyEntireClip() && ra3Firing > 0 && ra3EmptyClipHoldOn() &&
 			sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
-			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3StartBusy(now + (UnsignedInt)ra3Firing);
 		// OpenCNC (rules 4, E103 11-30, AP2-4; R42A-11: 742510, E1) that busy time noted as this shot's: it ends on its deadline's
-		// frame (AIUpdateInterface::ra3NoteClipBusy). GGC_RA3_CLIP77_END_OLD=1: not noted
+		// frame (RA3AIUpdateInterface::ra3NoteClipBusy). GGC_RA3_CLIP77_END_OLD=1: not noted
 		if (m_template->isRA3ForceEmptyEntireClip() && ra3Firing > 0 && ra3EmptyClipHoldOn() &&
 		    sourceObj->getWeaponInWeaponSlot(m_wslot) == this)
-			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3NoteClipBusy(now + (UnsignedInt)ra3Firing, (Int)m_wslot);
 		// (OpenCNC, Red Alert 3) the first shot of a clip (its FireSoundPerClip); without a clip, every one
 		m_ra3FirstShotOfClip = m_template->getClipSize() <= 0 || (Int)m_ammoInClip >= m_template->getClipSize();
@@ -5578,7 +5580,7 @@ Bool Weapon::privateFireWeapon(
 			m_whenWeCanFireAgain = m_ra3EnterDue + 1;
 			if (m_ammoInClip <= 0)
 				reloaded = true;
-			if (AIUpdateInterface *ai = const_cast<Object *>(sourceObj)->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(sourceObj)))
 				ai->ra3WakeNow();	// (its update each frame till then: AIUpdateInterface::update keeps it so)
 			if (sourceObj->isReloadTimeShared())
 				for (Int wt = 0; wt < WEAPONSLOT_COUNT; wt++)
@@ -5689,7 +5691,7 @@ Bool Weapon::ra3TargetSyncOn()
 Bool Weapon::ra3PrefireStatusOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_STATUS_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && AIUpdateInterface::ra3FiringStatusOn();
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && RA3AIUpdateInterface::ra3FiringStatusOn();
 }
 
 Bool Weapon::ra3PreAttackRofOn()
@@ -5711,7 +5713,7 @@ void Weapon::ra3MarkTargetLost(const Object *owner)
 		return;
 	if (!m_ra3TargetLost)
 	{
-		const AIUpdateInterface *ai = owner->getAI();
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
 		m_ra3SyncKind = ai ? ai->ra3SyncTarget(m_ra3SyncID, m_ra3SyncPos) : 0;
 		m_ra3TargetLost = TRUE;
 		if (ra3TargetSyncLog())
@@ -5719,7 +5721,7 @@ void Weapon::ra3MarkTargetLost(const Object *owner)
 				owner->getTemplate()->getName().str(), getName().str(), m_ra3SyncKind == 1 ? "object" : m_ra3SyncKind == 2 ? "point" : "none",
 				(unsigned)(m_ra3SyncKind == 1 ? m_ra3SyncID : INVALID_ID));
 	}
-	if (AIUpdateInterface *ai = const_cast<Object *>(owner)->getAI())
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(owner)))
 		ai->ra3WakeNow();
 }
 
@@ -5735,9 +5737,9 @@ Bool Weapon::ra3TargetSyncStep(Object *owner)
 	if (!any)
 		return FALSE;
 	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8, or Uprising ActiveWhenDisabledBy)
-	if (!AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
+	if (!RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(owner))
 		return TRUE;
-	const AIUpdateInterface *ai = owner->getAI();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(owner);
 	ObjectID id = INVALID_ID;
 	Coord3D pos = { 0.0f, 0.0f, 0.0f };
 	const Int kind = ai ? ai->ra3SyncTarget(id, pos) : 0;
@@ -5800,7 +5802,7 @@ void Weapon::ra3PreFireCut(const Object *owner)
 {
 	if (owner == nullptr || !m_template->hasRA3Times() || !ra3PrefireStatusOn() || owner->getWeaponInWeaponSlot(m_wslot) != this)
 		return;
-	if (AIUpdateInterface *ai = const_cast<Object *>(owner)->getAI())
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(const_cast<Object *>(owner)))
 		ai->ra3EndPreFireFiring();
 }
 
@@ -5944,7 +5946,7 @@ void Weapon::ra3NoteLosRefused( const Object *owner ) const
 	if( ra3LosShotLog() )
 		fprintf(stderr, "[losshot] f%u %u %s %s: in its PreFire (to f%u): marked, it ends the next frame\n", m_ra3LosRefusedAt,
 			(unsigned)owner->getID(), owner->getTemplate()->getName().str(), getName().str(), m_whenPreAttackFinished);
-	if( AIUpdateInterface *ai = const_cast<Object *>( owner )->getAI() )
+	if( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( const_cast<Object *>( owner ) ) )
 		ai->ra3WakeNow();
 }
 
@@ -6051,7 +6053,7 @@ void Weapon::ra3PreFireStep( Object *owner )
 	if( !abortOn && !losOn )
 		return;
 	// (R48-A2, E2; R48T-13, E3) the weapon set's update (mask 0x8, or Uprising ActiveWhenDisabledBy): kept till then
-	if( !AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled( owner ) )
+	if( !RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled( owner ) )
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	for( Int k = 0; k < WEAPONSLOT_COUNT; ++k )
@@ -6085,7 +6087,7 @@ void Weapon::ra3PreFireStep( Object *owner )
 			// back: it ends now, no round spent (35860 -> 35862); given back: on (35926 -> 35928), with no request of its own asked
 			// while the scan's target stands. GGC_RA3_PREFIRE_CMD_CLEAR_OLD=1: the E221-PA-TARGET STAND-IN (the order not followed)
 			if( kind == 1 && w->m_ra3PreFireBySet && ra3PreFireCmdClearOn() && ( why == nullptr || !w->ra3RequestedAt( latch ) ) )
-				if( AIUpdateInterface *ra3Ai = owner->getAI() )
+				if( RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(owner) )
 				{
 					UnsignedInt ra3Note[4] = { 0, 0, 0, 0 };
 					const Int ra3Cleared = ra3Ai->ra3OrderClearedFor( victim->getID(), begun, ra3Note );
@@ -6135,7 +6137,7 @@ void Weapon::ra3PreFireStep( Object *owner )
 	}
 	// (rules 4, E268 12-16, PREFIRE_CMD_CLEAR) the command noted is judged: through with it
 	if( abortOn && ra3PreFireCmdClearOn() )
-		if( AIUpdateInterface *ra3Ai = owner->getAI() )
+		if( RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(owner) )
 			ra3Ai->ra3OrderClearDone();
 }
 
@@ -6181,12 +6183,12 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 			// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 7AD3E0 / R45C-3, E1 + E2) its owner's charge at the
 			// PreFire's start: CHARGING -> (1 - charge) of it (a double product, truncated) and the charge again from 0;
 			// OVERCHARGING -> none (the shot at once). GGC_RA3_CHARGE_WEAPON_OLD=1: as before
-			if( RA3WeaponStatuses::hasCharge( source ) )
+			if( RA3ChargeWeaponUpdate::hasCharge( source ) )
 			{
 				if( RA3WeaponStatuses::isOn( source, "CHARGING_WEAPON" ) )
 				{
-					delay = (Int)( ( 1.0 - (double)RA3WeaponStatuses::chargeOf( source ) ) * (double)delay );
-					RA3WeaponStatuses::chargeReset( const_cast<Object *>( source ) );
+					delay = (Int)( ( 1.0 - (double)RA3ChargeWeaponUpdate::chargeOf( source ) ) * (double)delay );
+					RA3ChargeWeaponUpdate::chargeReset( const_cast<Object *>( source ) );
 				}
 				else if( RA3WeaponStatuses::isOn( source, "OVERCHARGING_WEAPON" ) )
 					delay = 0;
@@ -6217,7 +6219,7 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 		// IS_FIRING_WEAPON over the PreFire: its own weapon set's weapon, Red Alert 3's times, an AI (ra3NoteFiring: off at the PreFire's
 		// end unless the shot moves it on; cut short: ra3PreFireCut). GGC_RA3_PREFIRE_STATUS_OLD=1 (or GGC_RA3_FIRING_STATUS_OLD=1): not
 		if( m_template->hasRA3Times() && ra3PrefireStatusOn() && source != nullptr && source->getWeaponInWeaponSlot( m_wslot ) == this )
-			if( AIUpdateInterface *ai = const_cast<Object *>( source )->getAI() )
+			if( RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( const_cast<Object *>( source ) ) )
 				ai->ra3NoteFiring( TheGameLogic->getFrame() + (UnsignedInt)delay );
 		if( m_template->isLeechRangeWeapon() )
 		{
@@ -6571,7 +6573,7 @@ void Weapon::processRequestAssistance( const Object *requestingObject, Object *v
 static void ra3SlotFirePoint( const Object *launcher, WeaponSlotType wslot, const Coord3D &pivot, const Matrix3D &bone, Real &angle, Real &pitch )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_TURRET_FIREPOINT_OLD");
-	const AIUpdateInterface *ai = launcher->getAIUpdateInterface();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(launcher);
 	Real a = 0.0f, p = 0.0f, natural = 0.0f;
 	if (ai == nullptr || (old != nullptr && old[0] == '1') || !ai->ra3SlotTurretAngles( wslot, &a, &p, &natural ))
 		return;

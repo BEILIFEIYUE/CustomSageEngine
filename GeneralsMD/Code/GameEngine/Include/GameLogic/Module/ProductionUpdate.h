@@ -91,12 +91,6 @@ public:
 	ExitDoorType getExitDoor() const { return m_exitDoor; }
 	void setExitDoor(ExitDoorType exitDoor) { m_exitDoor = exitDoor; }
 
-	/// OpenCNC (Red Alert 3, R6.10 (3)): whether making it is on hold (ProductionUpdate::ra3Hold)
-	Bool isRA3OnHold() const { return m_ra3OnHold; }
-
-	/// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): what is still to be paid for it (a unit paid for as it is made)
-	Int getRA3Unpaid() const { return m_ra3PaysAsBuilt ? m_ra3Cost - m_ra3Paid : 0; }
-
 protected:
 
 	ProductionType m_type;														///< production type
@@ -111,11 +105,6 @@ protected:
 	Int m_productionQuantityTotal;										///< it is now possible to construct multiple units simultaneously.
 	Int m_productionQuantityProduced;									///< And we need to allow pausing within an entry, so we keep track of number of sub-successes
 	ExitDoorType m_exitDoor;
-	Bool m_ra3OnHold;																	///< OpenCNC (Red Alert 3, R6.10 (3)): on hold
-	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): a unit paid for as it is made: its price when queued, what is paid
-	Bool m_ra3PaysAsBuilt;
-	Int m_ra3Cost;
-	Int m_ra3Paid;
 
 	ProductionEntry *m_next;													///< next in list
 	ProductionEntry *m_prev;													///< prev in list
@@ -142,21 +131,10 @@ public:
 	std::vector<QuantityModifier>	m_quantityModifiers;						///< Quantity modifiers modify the number of specified object to created whenever produced.
   Int														m_maxQueueEntries;							///< max things that can be queued at once.
 	DisabledMaskType							m_disabledTypesToProcess;
-	std::vector<std::pair<AsciiString, AsciiString> > m_ra3GiveUpgrades;	///< OpenCNC (Red Alert 3, R6.5): GiveUpgradeToProduced: what it makes gets the second when it has the first (the veteran factory)
-	// OpenCNC (rules 4, E90 11-29, T42-3; 70F600, E2) the door's times as the original's, truncated to frames (the import's
-	// DoorOpeningTimeR4 / DoorWaitOpenTimeR4 / DoorCloseTimeR4); updateDoors reads them unless GGC_RA3_DOOR_TRUNC_OLD=1
-	UnsignedInt										m_ra3DoorOpeningTimeR4;
-	UnsignedInt										m_ra3DoorWaitOpenTimeR4;
-	UnsignedInt										m_ra3DoorClosingTimeR4;
-	Bool													m_ra3DoorTimesR4;							///< any of the three given
-	Bool													m_ra3GiveNoXP;								///< OpenCNC (rules 4, E151 12-05, XP-2): GiveNoXP (the import's RA3GiveNoXP)
-	UnsignedInt										m_ra3NewObjectFadeInFrames;		///< OpenCNC (rules 4, Phase 1B-1 SPAWN_PRODUCE_FADE: 0x7BA770, E1 + E2)
 
 	ProductionUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
 	static void parseAppendQuantityModifier( INI* ini, void *instance, void *store, const void *userData );
-	static void parseRA3GiveUpgrade( INI* ini, void *instance, void *store, const void *userData );
-	static void parseRA3DoorTimeR4( INI* ini, void *instance, void *store, const void *userData );
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -191,11 +169,6 @@ public:
 	virtual const ProductionEntry *nextProduction( const ProductionEntry *p ) const = 0;
 
 	virtual void setHoldDoorOpen(ExitDoorType exitDoor, Bool holdIt) = 0;
-
-	/// OpenCNC (Red Alert 3, R6.10 (3)): puts the first of that unit (or upgrade) it makes on hold -- while the first of its
-	/// queue is on hold, nothing is made (the announcer: buildOnHold) -- or goes on with it; null when it does, else why not
-	/// (rules 4, ProductionUpdate::ra3HoldByType: a unit by its type, the right click's fall-back cancel; see there)
-	virtual const char *ra3Hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold ) { return "no hold here"; }
 
 	//These functions keep track of the special power construction of a new building via a special power instead of standard production interface.
 	//This was added for the sneak attack building functionality.
@@ -253,22 +226,6 @@ public:
 	virtual const ProductionEntry *nextProduction( const ProductionEntry *p ) const override { return p ? p->m_next : nullptr; }
 
 	virtual void setHoldDoorOpen(ExitDoorType exitDoor, Bool holdIt) override;
-	virtual const char *ra3Hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold ) override;
-
-	/// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): units this factory makes are paid for as they are made, not when
-	/// queued (the Red Alert 3 rule set; GGC_RA3_PAY_OLD=1: when queued, as Generals)
-	static Bool ra3PaysAsBuilt( const Object *factory );
-	/// OpenCNC (rules 4, E83 11-29, UG-1; 7898A0 / 70F440 / 799250, E1 + E2) upgrades it researches are queued without the
-	/// money (only their price noted), paid for step by step as they are made and given back as paid; also the research
-	/// button and command (Q2 not answered: STAND-IN as the units', 723F50). GGC_RA3_UPGRADE_PAY_OLD=1: as before (all paid
-	/// when queued, all given back)
-	static Bool ra3UpgradePaysAsBuilt( const Object *factory );
-	/// OpenCNC (rules 4, E90 11-29, R42C-9b; 6DA800 / 6DA780 / 757C10 / 6F4BA0, E2; the user's original test, E3) a unit is
-	/// held and set going by its type (ra3Hold: every one of them; a right click with none left to hold takes the last of
-	/// them off), a click on its button first sets those on hold going (none queued then: RA3Commands, the scenario's
-	/// produce), and update makes the first entry not on hold. GGC_RA3_PROD_HOLD_SKIP_OLD=1: as before (the first of them;
-	/// the head on hold stops all)
-	static Bool ra3HoldByType();
 
 	virtual UpdateSleepTime update() override;					///< the update
 

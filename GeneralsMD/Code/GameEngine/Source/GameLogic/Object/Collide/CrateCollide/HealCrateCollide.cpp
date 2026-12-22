@@ -34,29 +34,7 @@
 #include "Common/Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/PartitionManager.h"
-#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/HealCrateCollide.h"
-
-namespace
-{
-void parseHealCrateFilter(INI *ini, void *, void *store, const void *)
-{
-	static_cast<WeaponObjectFilter *>(store)->parse(ini);
-}
-}
-
-void HealCrateCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
-{
-	CrateCollideModuleData::buildFieldParse(p);
-	static const FieldParse dataFieldParse[] =
-	{
-		{ "Range", INI::parseReal, nullptr, offsetof(HealCrateCollideModuleData, m_range) },
-		{ "Filter", parseHealCrateFilter, nullptr, offsetof(HealCrateCollideModuleData, m_filter) },
-		{ nullptr, nullptr, nullptr, 0 }
-	};
-	p.add(dataFieldParse);
-}
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
@@ -75,45 +53,14 @@ HealCrateCollide::~HealCrateCollide()
 //-------------------------------------------------------------------------------------------------
 Bool HealCrateCollide::executeCrateBehavior( Object *other )
 {
-	const HealCrateCollideModuleData *d = getHealCrateCollideModuleData();
-	if (d && d->m_range >= 0.0f)
-	{
-		// OpenCNC (RAU 0x00731AF0): Range == 0 heals collider to full; Range > 0 heals units within Range matching ObjectFilter
-		if (d->m_range <= 0.0f)
-		{
-			if (BodyModuleInterface *body = other->getBodyModule())
-				other->attemptHealing(body->getMaxHealth(), getObject());
-		}
-		else
-		{
-			PartitionFilterAlive filterAlive;
-			PartitionFilterSameMapStatus filterMapStatus(other);
-			PartitionFilter *filters[] = { &filterAlive, &filterMapStatus, nullptr };
-			ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(getObject()->getPosition(), d->m_range, FROM_CENTER_2D, filters);
-			MemoryPoolObjectHolder hold(iter);
-			for (Object *u = iter->first(); u; u = iter->next())
-			{
-				if (d->m_filter.isSet() ? !d->m_filter.matches(u, other) : (other->getRelationship(u) != ALLIES))
-					continue;
-				if (BodyModuleInterface *body = u->getBodyModule())
-					u->attemptHealing(body->getMaxHealth(), getObject());
-			}
-		}
-	}
-	else
-	{
-		Player* cratePlayer = other->getControllingPlayer();
-		if (cratePlayer)
-			cratePlayer->healAllObjects();
-	}
+	Player* cratePlayer = other->getControllingPlayer();
+	if (cratePlayer)
+		cratePlayer->healAllObjects();
 
 	//Play a crate pickup sound.
-	if (!d || d->m_executeAudioEvent.isEmpty())
-	{
-		AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateHeal;
-		soundToPlay.setPosition( other->getPosition() );
-		TheAudio->addAudioEvent(&soundToPlay);
-	}
+	AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_crateHeal;
+	soundToPlay.setPosition( other->getPosition() );
+	TheAudio->addAudioEvent(&soundToPlay);
 
 	return TRUE;
 }

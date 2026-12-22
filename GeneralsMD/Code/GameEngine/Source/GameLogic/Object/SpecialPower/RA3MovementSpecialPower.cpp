@@ -1,0 +1,526 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3MovementSpecialPower.cpp -- Red Alert 3's MovementSpecialPower (1:1 unified module)
+
+#include "PreRTS.h"
+
+#define DEFINE_LOCOMOTORSET_NAMES
+
+#include "GameLogic/Module/RA3MovementSpecialPower.h"
+
+#include "Common/BitFlagsIO.h"
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/SpecialPower.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3PushGame.h"
+#include "GameLogic/TerrainLogic.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponEffect.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace
+{
+void parseLocomotorSet(INI *, void *, void *store, const void *)
+{
+	const char *token = INI::getNextToken();
+	Int *set = static_cast<Int *>(store);
+	*set = -1;
+	for (Int i = 0; TheLocomotorSetNames[i]; ++i)
+		if (stricmp(token, TheLocomotorSetNames[i]) == 0)
+			*set = i;
+}
+
+void parseMovementCanAffectFilter(INI *ini, void *instance, void *store, const void *)
+{
+	static_cast<RA3MovementSpecialPowerModuleData *>(instance)->m_spData.m_hasCanAffectFilter = TRUE;
+	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+}
+
+Bool ra3ExitParalyzeOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_EXIT_PARALYZE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+bool ra3RamLog()
+{
+	static const bool on = getenv("GGC_RA3_ABILITY") != nullptr && getenv("GGC_RA3_ABILITY")[0] == '1';
+	return on;
+}
+
+void setStatus(Object *obj, const AsciiString &status, Bool on)
+{
+	RA3WeaponStatuses::set(obj, status.str(), on);
+	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
+	if (bit >= 0)
+		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+RA3MovementSpecialPowerModuleData::RA3MovementSpecialPowerModuleData()
+{
+	m_spData.m_updateModuleStartsAttack = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "RA3CanAffectFilter", parseMovementCanAffectFilter, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_spData.m_canAffectFilter) },
+		{ "Targeted", INI::parseBool, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_targeted) },
+		{ "Duration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_duration) },
+		{ "BusyDurationOnExit", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_busyOnExit) },
+		{ "Conditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_conditions) },
+		{ "Status", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_statuses) },
+		{ "LocomotorSet", parseLocomotorSet, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_locomotorSet) },
+		{ "CollisionBounceHeight", INI::parseReal, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_ra3BounceHeight) },
+		{ "CollisionBounceDistance", INI::parseReal, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_ra3BounceDistance) },
+		{ "CollisionBounceSpeedScalar", INI::parseReal, nullptr, offsetof(RA3MovementSpecialPowerModuleData, m_ra3BounceSpeedScalar) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+
+	MultiIniFieldParse spParse;
+	RA3SpecialPowerModuleData::buildFieldParse(spParse);
+	for (Int i = 0; i < spParse.getCount(); ++i)
+		p.add(spParse.getNthFieldParse(i), (UnsignedInt)offsetof(RA3MovementSpecialPowerModuleData, m_spData) + spParse.getNthExtraOffset(i));
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3MovementSpecialPower::RA3MovementSpecialPower( Thing *thing, const ModuleData *moduleData )
+	: SpecialPowerUpdateModule( thing, moduleData ),
+	  m_spHelper(nullptr), m_state(STATE_IDLE), m_target(INVALID_ID), m_stateEnd(0),
+	  m_nextOrder(0), m_ordered(FALSE)
+{
+	m_spHelper = newInstance(RA3SpecialPowerModule)(thing, &getRA3MovementSpecialPowerModuleData()->m_spData);
+	m_targetPos.zero();
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3MovementSpecialPower::~RA3MovementSpecialPower()
+{
+	ra3Arm(FALSE);
+	if (m_spHelper != nullptr)
+	{
+		deleteInstance(m_spHelper);
+		m_spHelper = nullptr;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Int RA3MovementSpecialPower::s_ra3Rams = 0;
+std::vector<ObjectID> RA3MovementSpecialPower::s_ra3RamIDs;
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3MovementSpecialPower::ra3RamCollideFireOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_COLLIDE_FIRE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3MovementSpecialPower::ra3RamMoveObjectOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_MOVE_OBJECT_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3MovementSpecialPower::ra3RamBounceOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_BOUNCE_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3MovementSpecialPower::ra3RamContactPairOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_CONTACT_PAIR_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3MovementSpecialPower::ra3MovesToObject() const
+{
+	if (!m_ra3Counted || !ra3RamMoveObjectOn())
+		return FALSE;
+	const Object *t = TheGameLogic->findObjectByID(m_target);
+	return t != nullptr && !t->isEffectivelyDead() && !t->isKindOf(KINDOF_STRUCTURE);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3MovementSpecialPower::ra3PairMeets( Object *target )
+{
+	Object *obj = getObject();
+	if (target == nullptr || ThePartitionManager == nullptr)
+		return FALSE;
+	if (obj->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) || target->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ))
+		return FALSE;
+	if (ThePartitionManager->isColliding( obj, target ))
+		return TRUE;
+	return RA3Push::contactBound( obj, target );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::ra3SweepRams()
+{
+	if (s_ra3Rams <= 0 || s_ra3RamIDs.empty() || !ra3RamContactPairOn())
+		return;
+	static const NameKeyType key = NAMEKEY("RA3MovementSpecialPower");
+	const std::vector<ObjectID> ids = s_ra3RamIDs;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (ObjectID id : ids)
+	{
+		Object *obj = TheGameLogic->findObjectByID(id);
+		if (obj == nullptr || obj->isEffectivelyDead())
+			continue;
+		RA3MovementSpecialPower *ram = static_cast<RA3MovementSpecialPower *>(obj->findUpdateModule(key));
+		if (ram == nullptr || !ram->m_ra3Counted || ram->m_state != STATE_MOVING || ram->m_ra3ContactFrame == now)
+			continue;
+		Object *t = TheGameLogic->findObjectByID(ram->m_target);
+		if (t == nullptr || t->isEffectivelyDead() || !ram->ra3PairMeets(t))
+			continue;
+		if (ra3RamLog())
+		{
+			const Real dx = t->getPosition()->x - obj->getPosition()->x, dy = t->getPosition()->y - obj->getPosition()->y;
+			fprintf(stderr, "[ra3ability] frame %u %s %u: its own pair with %u meets at %.1f (not in the partition's contacts this frame)\n", now,
+				obj->getTemplate()->getName().str(), (unsigned)id, (unsigned)t->getID(), sqrt((double)(dx * dx + dy * dy)));
+		}
+		ram->ra3Contact(t);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::ra3Bounce()
+{
+	if (!ra3RamBounceOn())
+		return;
+	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
+	Object *obj = getObject();
+	RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(obj);
+	AIUpdateInterface *ai = obj->getAI();
+	if (phys == nullptr || ai == nullptr || !RA3PhysicsBehavior::ra3Ballistic(obj) || obj->isEffectivelyDead())
+		return;
+	const Coord3D here = *obj->getPosition();
+	const Real ang = obj->getOrientation();
+	Coord3D to = here;
+	to.x -= (Real)cos((double)ang) * d->m_ra3BounceDistance;
+	to.y -= (Real)sin((double)ang) * d->m_ra3BounceDistance;
+	if (TheAI != nullptr && TheAI->pathfinder() != nullptr)
+		TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getLocomotorSet(), &to, FALSE);
+	const Real groundHere = TheTerrainLogic->getGroundHeight(here.x, here.y);
+	to.z = here.z - groundHere > 1.0f ? here.z : TheTerrainLogic->getGroundHeight(to.x, to.y);
+	Real speed = d->m_ra3BounceSpeedScalar * 99999.0f;
+	speed = speed < 5.0f ? 5.0f : (speed > 20.0f ? 20.0f : speed);
+	const Bool thrown = phys->ra3LaunchCurve(to, d->m_ra3BounceHeight, speed, nullptr, nullptr);
+	if (ra3RamLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: the 4th contact's back-off (757840): from %.1f %.1f %.1f to %.1f %.1f %.1f, apex %.1f, "
+			"speed %.1f%s\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), (unsigned)obj->getID(), here.x, here.y, here.z,
+			to.x, to.y, to.z, d->m_ra3BounceHeight, speed, thrown ? "" : " (not thrown: contained)");
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::ra3Arm( Bool on )
+{
+	if (on == m_ra3Counted)
+		return;
+	m_ra3Counted = on;
+	s_ra3Rams += on ? 1 : -1;
+	if (on)
+	{
+		m_ra3ArmedID = getObject()->getID();
+		s_ra3RamIDs.insert(std::lower_bound(s_ra3RamIDs.begin(), s_ra3RamIDs.end(), m_ra3ArmedID), m_ra3ArmedID);
+	}
+	else
+	{
+		std::vector<ObjectID>::iterator it = std::find(s_ra3RamIDs.begin(), s_ra3RamIDs.end(), m_ra3ArmedID);
+		if (it != s_ra3RamIDs.end())
+			s_ra3RamIDs.erase(it);
+		m_ra3ArmedID = INVALID_ID;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::ra3OnContact( Object *obj, Object *other )
+{
+	if (s_ra3Rams <= 0 || obj == nullptr || other == nullptr || obj == other)
+		return;
+	static const NameKeyType key = NAMEKEY("RA3MovementSpecialPower");
+	RA3MovementSpecialPower *ram = static_cast<RA3MovementSpecialPower *>(obj->findUpdateModule(key));
+	if (ram != nullptr && ram->m_ra3Counted)
+		ram->ra3Contact(other);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::ra3Contact( Object *other )
+{
+	Object *obj = getObject();
+	if (m_state != STATE_MOVING || other->getID() != m_target || obj->isEffectivelyDead())
+		return;
+	if (ra3RamContactPairOn())
+	{
+		if (m_ra3ContactFrame == TheGameLogic->getFrame())
+			return;
+		m_ra3ContactFrame = TheGameLogic->getFrame();
+	}
+	if (m_ra3Fire)
+	{
+		m_ra3Fire = FALSE;
+		Weapon *w = obj->getCurrentWeapon();
+		if (ra3RamLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u rams %s %u: its first contact, %s fired straight at it (7C8940)\n", TheGameLogic->getFrame(),
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), other->getTemplate()->getName().str(), (unsigned)other->getID(),
+				w != nullptr ? w->getName().str() : "(no weapon)");
+		RA3StraightShot ra3Straight(other->getID());
+		if (w != nullptr && !other->isEffectivelyDead())
+			w->ra3FireStraight(obj, obj->getID(), other->getID(), other->getPosition());
+	}
+	++m_ra3Hits;
+	if (ra3RamLog())
+		fprintf(stderr, "[ra3ability] frame %u %s %u: contact %d with its target\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
+			(unsigned)obj->getID(), (int)m_ra3Hits);
+	if (m_ra3Hits > 3)
+	{
+		if (ra3RamLog())
+			fprintf(stderr, "[ra3ability] frame %u %s %u: the ram ends at its 4th contact\n", TheGameLogic->getFrame(),
+				obj->getTemplate()->getName().str(), (unsigned)obj->getID());
+		ra3Bounce();
+		endMovement();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::apply( Bool on )
+{
+	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
+	Object *obj = getObject();
+	if (d->m_conditions.any())
+	{
+		if (on)
+			obj->setModelConditionFlags(d->m_conditions);
+		else
+			obj->clearModelConditionFlags(d->m_conditions);
+	}
+	for (const AsciiString &st : d->m_statuses)
+		setStatus(obj, st, on);
+	if (d->m_locomotorSet >= 0)
+		if (AIUpdateInterface *ai = obj->getAI())
+		{
+			ai->chooseLocomotorSet(on ? (LocomotorSetType)d->m_locomotorSet : LOCOMOTORSET_NORMAL);
+			ai->wakeAIUpNow();
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3MovementSpecialPower::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
+	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
+{
+	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
+	if (!specialPowerTemplate || specialPowerTemplate != d->m_spData.m_specialPowerTemplate || m_state != STATE_IDLE)
+		return FALSE;
+	if (d->m_targeted && !targetObj && !targetPos)
+		return FALSE;
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_target = targetObj ? targetObj->getID() : INVALID_ID;
+	m_targetPos = targetObj ? *targetObj->getPosition() : targetPos ? *targetPos : *obj->getPosition();
+	m_state = STATE_MOVING;
+	m_stateEnd = now + d->m_duration;
+	m_nextOrder = now;
+	m_ordered = FALSE;
+	m_ra3Hits = 0;
+	ra3Arm(d->m_targeted && targetObj != nullptr && ra3RamCollideFireOn());
+	m_ra3Fire = m_ra3Counted;
+	apply(TRUE);
+	markSpecialPowerTriggered(&m_targetPos);
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::endMovement()
+{
+	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
+	ra3Arm(FALSE);
+	apply(FALSE);
+	const Bool ra3NoIdle = m_ra3EndNoIdle;
+	m_ra3EndNoIdle = FALSE;
+	if (m_target != INVALID_ID && ra3RamMoveObjectOn())
+		if (AIUpdateInterface *ra3Ai = getObject()->getAI())
+			if (ra3Ai->getIgnoredObstacleID() == m_target)
+				ra3Ai->ignoreObstacle(nullptr);
+	if (!ra3NoIdle)
+	if (d->m_targeted)
+		if (AIUpdateInterface *ai = getObject()->getAI())
+			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
+	m_target = INVALID_ID;
+	m_state = STATE_BUSY;
+	m_stateEnd = TheGameLogic->getFrame() + d->m_busyOnExit;
+	if (d->m_busyOnExit > 0 && ra3ExitParalyzeOn() && !getObject()->isEffectivelyDead())
+	{
+		const UnsignedInt until = TheGameLogic->getFrame() + d->m_busyOnExit;
+		getObject()->setDisabledUntil(DISABLED_PARALYZED, until);
+		RA3WeaponStatuses::setTimedCondition(getObject(), MODELCONDITION_PACKING_TYPE_1, until);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3MovementSpecialPower::update()
+{
+	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_state == STATE_IDLE)
+		return UPDATE_SLEEP_FOREVER;
+	if (obj->isEffectivelyDead())
+	{
+		if (m_state == STATE_MOVING)
+			apply(FALSE);
+		ra3Arm(FALSE);
+		m_state = STATE_IDLE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	if (m_state == STATE_MOVING)
+	{
+		AIUpdateInterface *ai = obj->getAI();
+		Bool done = now >= m_stateEnd;
+		if (!done && m_ra3Counted)
+		{
+			const Object *t = TheGameLogic->findObjectByID(m_target);
+			if (t == nullptr || t->isEffectivelyDead())
+				done = TRUE;
+		}
+		const Bool ra3ToObject = !done && ai != nullptr && ra3MovesToObject();
+		if (ra3ToObject)
+		{
+			Object *t = TheGameLogic->findObjectByID(m_target);
+			const Real mx = t->getPosition()->x - m_targetPos.x, my = t->getPosition()->y - m_targetPos.y;
+			if (!m_ordered || (mx * mx + my * my > 40.0f * 40.0f && now + 2 * LOGICFRAMES_PER_SECOND < m_stateEnd))
+			{
+				m_targetPos = *t->getPosition();
+				ai->ignoreObstacle(t);
+				RA3Orders::aiMoveToObject(ai, RA3Orders::ORIGIN_ABILITY, t, CMD_FROM_AI);
+				m_ordered = TRUE;
+				if (ra3RamLog())
+					fprintf(stderr, "[ra3ability] frame %u %s %u: the ram moves to the object %s %u at %.1f %.1f, ignored (7C8380 mode 2)\n", now,
+						obj->getTemplate()->getName().str(), (unsigned)obj->getID(), t->getTemplate()->getName().str(), (unsigned)t->getID(),
+						m_targetPos.x, m_targetPos.y);
+			}
+		}
+		if (!ra3ToObject)
+		if (!done && d->m_targeted && ai)
+		{
+			Coord3D goal = m_targetPos;
+			if (m_target != INVALID_ID)
+				if (const Object *t = TheGameLogic->findObjectByID(m_target))
+					if (!t->isEffectivelyDead())
+						goal = *t->getPosition();
+			const Real dx = goal.x - obj->getPosition()->x, dy = goal.y - obj->getPosition()->y;
+			const Real r = obj->getGeometryInfo().getBoundingCircleRadius() + 5.0f;
+			const Real mx = goal.x - m_targetPos.x, my = goal.y - m_targetPos.y;
+			if (dx * dx + dy * dy <= r * r)
+				done = done || !m_ra3Counted;
+			else if (!m_ordered || (mx * mx + my * my > 40.0f * 40.0f && now + 2 * LOGICFRAMES_PER_SECOND < m_stateEnd))
+			{
+				m_targetPos = goal;
+				goal.z = TheTerrainLogic->getGroundHeight(goal.x, goal.y);
+				RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &goal, CMD_FROM_AI);
+				m_ordered = TRUE;
+				m_nextOrder = now + LOGICFRAMES_PER_SECOND;
+			}
+			else if (now >= m_nextOrder && !ai->isMoving() && !ai->isWaitingForPath())
+				done = TRUE;
+		}
+		if (done && m_ra3Counted && ra3RamMoveObjectOn())
+			m_ra3EndNoIdle = TRUE;
+		if (done)
+			endMovement();
+		else
+			return UPDATE_SLEEP_NONE;
+	}
+	if (m_state == STATE_BUSY)
+	{
+		if (now < m_stateEnd)
+			return UPDATE_SLEEP(m_stateEnd - now);
+		m_state = STATE_IDLE;
+	}
+	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::crc( Xfer *xfer )
+{
+	SpecialPowerUpdateModule::crc( xfer );
+	xfer->xferInt( &m_state );
+	xfer->xferUnsignedInt( &m_stateEnd );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 3;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	SpecialPowerUpdateModule::xfer( xfer );
+	if (version >= 3 && m_spHelper != nullptr)
+		xfer->xferSnapshot( m_spHelper );
+	xfer->xferInt( &m_state );
+	xfer->xferObjectID( &m_target );
+	xfer->xferCoord3D( &m_targetPos );
+	xfer->xferUnsignedInt( &m_stateEnd );
+	xfer->xferUnsignedInt( &m_nextOrder );
+	xfer->xferBool( &m_ordered );
+	if (version >= 2)
+	{
+		Bool counted = m_ra3Counted;
+		xfer->xferBool( &counted );
+		xfer->xferBool( &m_ra3Fire );
+		xfer->xferInt( &m_ra3Hits );
+		if (xfer->getXferMode() == XFER_LOAD)
+			ra3Arm(counted);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3MovementSpecialPower::loadPostProcess()
+{
+	SpecialPowerUpdateModule::loadPostProcess();
+}

@@ -56,10 +56,14 @@
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
+#include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/RailroadGuideAIUpdate.h"
 #include "GameLogic/Module/RailedTransportDockUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -246,20 +250,26 @@ Bool ActionManager::canTransferSuppliesAt( const Object *obj, const Object *tran
 	// If it is a warehouse, it must have boxes left and not be an enemy
 	static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)transferDest->findUpdateModule( key_warehouseUpdate );
+	const RA3OreNodeBehavior *ra3OreNode = RA3OreNodeBehavior::of( transferDest );
+	const RA3QueueDockBehavior *ra3QueueDock = RA3QueueDockBehavior::of( transferDest );
 	if( warehouseModule )
 		if( !warehouseModule->hasSupplies() || transferDest->getRelationship( obj ) == ENEMIES )
+			return FALSE;
+	if( ra3OreNode )
+		if( !ra3OreNode->hasSupplies() || transferDest->getRelationship( obj ) == ENEMIES )
 			return FALSE;
 
 	// if it is a supply center, I must have boxes, and must be controlled by the same player
 	// (not merely an ally... otherwise you may find yourself funding your allies. ick.)
 	static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
 	SupplyCenterDockUpdate *centerModule = (SupplyCenterDockUpdate*)transferDest->findUpdateModule( key_centerUpdate );
-	if( centerModule  )
+	const Bool isRA3Refinery = ra3QueueDock != nullptr && ra3OreNode == nullptr;
+	if( centerModule || isRA3Refinery )
 		if( supplyTruck->getNumberBoxes() == 0  || transferDest->getControllingPlayer() != obj->getControllingPlayer() )
 			return FALSE;
 
 	// if he is not a warehouse or a center, then shut the hell up
-	if( (warehouseModule == nullptr)  &&  (centerModule == nullptr) )
+	if( (warehouseModule == nullptr)  &&  (centerModule == nullptr) && (ra3QueueDock == nullptr) )
 		return FALSE;
 
 	// We do not check ClearToApproach, as it is a temporary failure that is handled
@@ -613,18 +623,18 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 		if (!obj->isAboveTerrain())
 			return FALSE;
 
-		if (ParkingPlaceBehavior::ra3ParkingDoorsFilterOn())
+		if (RA3ParkingPlaceBehavior::parkingDoorsFilterOn())
 		{
 			for (BehaviorModule** i = objectToEnter->getBehaviorModules(); *i; ++i)
 			{
 				ParkingPlaceBehaviorInterface* pp = (*i)->getParkingPlaceBehaviorInterface();
 				if (pp == nullptr)
 					continue;
-				if (const ParkingPlaceBehavior *ppb = dynamic_cast<const ParkingPlaceBehavior *>(pp))
+				if (const RA3ParkingPlaceBehavior *ppb = dynamic_cast<const RA3ParkingPlaceBehavior *>(pp))
 				{
-					if (!ppb->ra3CanParkObject(obj))
+					if (!ppb->canParkObject(obj))
 						continue;
-					if (ppb->hasReservedSpace(obj->getID()) || ppb->ra3HasEmptySpace())
+					if (ppb->hasReservedSpace(obj->getID()) || ppb->hasEmptySpace())
 						return TRUE;
 					continue;
 				}
@@ -704,7 +714,7 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 
 	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's CanAlwaysEnterObjectFilter (RA3SlaughterContain: the Soviet crane's): one it
 	// takes may be told in whatever the container holds and its own transport slots (a vehicle has none); the container's own rules only
-	if( contain->ra3CanAlwaysEnter( obj ) )
+	if( RA3OpenContain::canAlwaysEnter( contain, obj ) )
 		return contain->isValidContainerFor( obj, FALSE );
 
 	if( contain->isHealContain() )
@@ -740,8 +750,8 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 				return FALSE;
 
 			// faction structure... can't do it.
-			// (OpenCNC, Red Alert 3: an engineer capturing one, RA3EngineerContain)
-			if (objectToEnter->isFactionStructure() && !contain->isRA3EngineerContain())
+			// (OpenCNC, Red Alert 3: an engineer capturing one or a spy infiltrating one)
+			if (objectToEnter->isFactionStructure() && !RA3OpenContain::isEngineerContain(contain) && !RA3OpenContain::isInfiltratorContain(contain))
 				return FALSE;
 
 			// it's stealth-garrisoned... ignore check-cap and fall thru to

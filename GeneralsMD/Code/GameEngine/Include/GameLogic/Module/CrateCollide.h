@@ -50,8 +50,6 @@ public:
 	Bool m_allowMultiPickup;				///< Can this crate be picked up by multiple objects on the same frame?
 	ScienceType m_pickupScience;		///< Can only be picked up by a unit whose player has this science
 	FXList *m_executeFX;						///< FXList to play when activated
-	AsciiString m_executeAudioEvent;		///< OpenCNC (RAU 0x006E5240, +104 ExecuteAudioEvent)
-	Bool m_killOnPickup;				///< OpenCNC (RAU 0x006E5240, +113 KillOnPickup, default TRUE)
 
 	AsciiString m_executionAnimationTemplate;				///< Anim2D to play at crate location
 	Real m_executeAnimationDisplayTimeInSeconds;		///< time to play animation for
@@ -99,8 +97,6 @@ enum SabotageVictimType CPP_11(: Int)
 	virtual Bool isSabotageBuildingCrateCollide() const override { return FALSE; }
 
   void doSabotageFeedbackFX( const Object *other, SabotageVictimType type = SAB_VICTIM_GENERIC );
-  /// OpenCNC (Phase 1B-3, GGC_RA3_CRATE_PARITY_OLD: 7B20C0, E1 + E2) RandomCrateCollide invokes target crate's executeCrateBehavior directly
-  Bool ra3ExecuteDirect( Object *other ) { return executeCrateBehavior( other ); }
 
 protected:
 

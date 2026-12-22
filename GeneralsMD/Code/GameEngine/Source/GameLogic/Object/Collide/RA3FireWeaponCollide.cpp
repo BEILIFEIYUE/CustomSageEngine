@@ -31,8 +31,9 @@
 #include "GameLogic/Weapon.h"
 #include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) its switch
+#include "Common/NameKeyGenerator.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
@@ -207,7 +208,7 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 {
 	const RA3FireWeaponCollideModuleData *d = getRA3FireWeaponCollideModuleData();
 	Object *me = getObject();
-	if (other == nullptr || d->m_weapon == nullptr || me->isEffectivelyDead() || other->isEffectivelyDead() || other->isKindOf(KINDOF_PROJECTILE))
+	if (other == nullptr || d->m_weapon == nullptr || (!d->m_whenBeingCrushed && me->isEffectivelyDead()) || other->isEffectivelyDead() || other->isKindOf(KINDOF_PROJECTILE))
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Bool rauExt = rauGrinderCollideOn();
@@ -216,7 +217,7 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		return;
 	if (rauExt && d->m_enemiesOnly && me->getRelationship(other) != ENEMIES)
 		return;
-	if (rauExt && d->m_whenBeingCrushed && !other->canCrushOrSquish(me, TEST_CRUSH_ONLY))
+	if (d->m_whenBeingCrushed && !other->canCrushOrSquish(me, TEST_CRUSH_ONLY))
 		return;
 	const Bool meMoving = RA3WeaponStatuses::isOn(me, "IS_MOVING") ||
 	                      (me->getAI() != nullptr && me->getAI()->isMoving()) ||
@@ -230,7 +231,7 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		const char *locoOld = GGC_LOGIC_ENV("GGC_RA3_COLLIDE_MOVING_LOCO_OLD");
 		const Bool ra3LocoSpeed = !rauWay && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(locoOld != nullptr && locoOld[0] == '1');
 		const Bool otherMoving = ra3LocoSpeed
-			? (other->getAI() != nullptr && other->getAI()->ra3LocomotorSpeedAbove(0.1f))
+			? (RA3AIUpdateInterface::of(other) != nullptr && RA3AIUpdateInterface::of(other)->ra3LocomotorSpeedAbove(0.1f))
 			: ((rauWay && (RA3WeaponStatuses::isOn(other, "IS_MOVING") ||
 			               (other->getAI() != nullptr && other->getAI()->isMoving()))) ||
 			   (other->getPhysics() != nullptr && other->getPhysics()->getVelocityMagnitude() > 0.1f));
@@ -246,7 +247,7 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		return;
 	if (rauExt && d->m_forbiddenStance.isNotEmpty() && !(d->m_stanceOnlyWhileStationary && meMoving))
 	{
-		const Int forbid = AIUpdateInterface::ra3StanceByName(d->m_forbiddenStance.str());
+		const Int forbid = RA3AIUpdateInterface::ra3StanceByName(d->m_forbiddenStance.str());
 		if (forbid >= 0)
 			if (const RA3StancesBehavior *sb = RA3StancesBehavior::of(me))
 				if (sb->currentStance() == forbid)
@@ -311,7 +312,7 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		const UnsignedInt until = now + d->m_disableDuration;
 		if (d->m_disableType == -2)
 		{
-			if (AIUpdateInterface *ai = me->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(me))
 				ai->ra3StartFreeze(until);
 		}
 		else if (d->m_disableType >= 0 && me->getDisabledUntil((DisabledType)d->m_disableType) < until)
@@ -324,6 +325,45 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 	if (log)
 		fprintf(stderr, "[ra3balloon] f%u %s %u collide done dead %d\n", TheGameLogic->getFrame(), me->getTemplate()->getName().str(),
 			(unsigned)me->getID(), (int)me->isEffectivelyDead());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3FireWeaponCollide::onCrushed( Object *victim, Object *crusher )
+{
+	if (victim == nullptr)
+		return;
+	static const NameKeyType key = NAMEKEY("RA3FireWeaponCollide");
+	for (BehaviorModule **m = victim->getBehaviorModules(); m && *m; ++m)
+	{
+		if ((*m)->getModuleNameKey() != key)
+			continue;
+		RA3FireWeaponCollide *fwc = static_cast<RA3FireWeaponCollide *>(*m);
+		const RA3FireWeaponCollideModuleData *d = fwc->getRA3FireWeaponCollideModuleData();
+		if (!d->m_whenBeingCrushed || d->m_weapon == nullptr || (fwc->m_fired && d->m_fireOnce))
+			continue;
+		if (crusher != nullptr && !crusher->isEffectivelyDead())
+		{
+			fwc->ra3OwnCollide(crusher);
+			if (fwc->m_fired)
+				continue;
+		}
+		Bool ok = TRUE;
+		for (const AsciiString &st : d->m_requiredStatus)
+			if (!RA3WeaponStatuses::isOn(victim, st.str()))
+				ok = FALSE;
+		for (const AsciiString &st : d->m_forbiddenStatus)
+			if (RA3WeaponStatuses::isOn(victim, st.str()))
+				ok = FALSE;
+		if (!ok)
+			continue;
+		if (d->m_where == RA3FireWeaponCollideModuleData::AT_OBJECT && crusher != nullptr && !crusher->isEffectivelyDead())
+			TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, victim, crusher);
+		else
+			TheWeaponStore->handleProjectileDetonation(d->m_weapon, victim,
+				(d->m_where == RA3FireWeaponCollideModuleData::AT_POSITION && crusher != nullptr) ? crusher->getPosition() : victim->getPosition(),
+				WeaponBonusConditionFlags());
+		fwc->m_fired = TRUE;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

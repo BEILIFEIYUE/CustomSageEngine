@@ -58,6 +58,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -2550,7 +2551,8 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const LocomotorSet& locomotorSet,
 	const Real goalZ = askedZ ? ra3PickHeight(obj, goal) : layerZ(goal.x, goal.y);
 	AIUpdateInterface *ai = obj->getAI();
 	const ObjectID ignore = ai != nullptr ? ai->getIgnoredObstacleID() : INVALID_ID;
-	const Bool ignoreUnits = ai != nullptr && ai->getRA3PushState().yieldRefused;
+	const RA3AIUpdateInterface *ra3Ai0 = RA3AIUpdateInterface::fromAI(ai);
+	const Bool ignoreUnits = ra3Ai0 != nullptr && ra3Ai0->getRA3PushState().yieldRefused;
 	Coord3D crit = goal;
 	// (e6_r30, STAND-IN: 6AF940's body not read; the zones' level 1 is what joins a bridge's ends, r30 A B7.1) a point on a
 	// bridge's layer, either end: the two points' 20-unit cells (on their 85F8C0 layers) in one level-1 zone (ZONE on); else
@@ -3440,7 +3442,7 @@ Path *Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 // - the hierarchical search (6AB980) has the same cap but cuts only once its closest node is 17 cells or more from the
 //   start (else it goes on); then the route to that node;
 // - a partial path is not searched on: the same request is made again later from where the unit is (ring 1 -> 70D950 ->
-//   6B4830, "extend"; AIUpdateInterface::ra3MaybeExtendPath here);
+//   6B4830, "extend"; RA3AIUpdateInterface::ra3MaybeExtendPath here);
 // - the frame's budget (MaxPathfindCellsPerFrame 2000) is looked at between requests only; over it one move-away (+56)
 //   and five collision-reaction (+52) searches a frame still pass.
 // Ours, in our cells (Red Alert 3's are 20 wide, ours 10: its numbers x 4 by area; a stand-in, see DESIGN.md):
@@ -6165,7 +6167,7 @@ void Pathfinder::processPathfindQueue()
 		: m_cumulativeCellsAllocated < PATHFIND_CELLS_PER_FRAME) && m_queuePRTail!=m_queuePRHead) {
 		Object *obj = TheGameLogic->findObjectByID(m_queuedPathfindRequests[m_queuePRHead]);
 		m_queuedPathfindRequests[m_queuePRHead] = INVALID_ID;
-		if (ra3ExtendsLast && obj != nullptr && obj->getAIUpdateInterface() != nullptr && obj->getAIUpdateInterface()->ra3ExtendQueued()) {
+		if (ra3ExtendsLast && RA3AIUpdateInterface::of(obj) != nullptr && RA3AIUpdateInterface::of(obj)->ra3ExtendQueued()) {
 			ra3Extends.push_back(obj->getID());
 			obj = nullptr;
 		}
@@ -10761,7 +10763,7 @@ void Pathfinder::updateAircraftGoal( Object *obj, const Coord3D *newGoalPos)
 	// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: AIR_GOAL_SPREAD; R52TA-12: the claim stays where the aircraft stops) one
 	// that holds an air goal's claim (ra3AirGoalSpread's) and still flies: its claim moved there in the same shape (the n x n box of
 	// Red Alert 3's cells), not Generals' radius below. Never with GGC_RA3_AIR_GOAL_SPREAD_OLD=1 (no such claim is made)
-	if (AIUpdateInterface *ra3Ai = obj->getAIUpdateInterface())
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj))
 		if (ra3Ai->ra3AirClaimN() != 0 && !ra3Ai->isDoingGroundMovement() && ra3AirGoalSpreadOn())
 		{
 			ra3AirGoalClaim( obj, *newGoalPos, ra3Ai->ra3AirClaimN() );
@@ -11052,7 +11054,7 @@ void Pathfinder::removeUnitFromPathfindMap(  Object *obj )
 Bool Pathfinder::moveAllies(Object *obj, Path *path)
 {
 	// OpenCNC (rules 4, M3 item 3): Red Alert 3's scan for a unit that gives way as the original
-	if (obj->getAI() != nullptr && obj->getAI()->ra3YieldOn())
+	if (RA3AIUpdateInterface::of(obj) != nullptr && RA3AIUpdateInterface::of(obj)->ra3YieldOn())
 		return moveAlliesRA3(obj, path);
 
 #ifdef DO_UNIT_TIMINGS
@@ -11155,7 +11157,7 @@ if (g_UT_startTiming) return false;
  * path's +31: Path::getBlockedByAlly, set when the planner had to go over a standing friend:
  * AIUpdateInterface::computePath, ra3PathOverStandingAllies), or for a PATH_THROUGH_INFANTRY unit. 696570 walks the
  * path's footprint cell by cell and 694930 looks at each cell's two lists of units: every one along the whole path that
- * passes 68BCB0 (AIUpdateInterface::ra3YieldCandidate: one giving way already does not) gets command 48
+ * passes 68BCB0 (RA3AIUpdateInterface::ra3YieldCandidate: one giving way already does not) gets command 48
  * (aiMoveAwayFromUnit, source 2); 694930 always answers 0. test12 B (E3): both Hammers parked in the gap moved, 3-6
  * frames apart. (Before: no gate, and the first one asked ended the scan, as test11 S2 was read.) Here: the segments of
  * the path cell by cell from its start, each cell's unit and goal unit. The depth limit (2) is Generals' (the original
@@ -11177,7 +11179,7 @@ Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 	// the first that passes 68BCB0 is asked (below). When 6A05F0 runs is open (round 21, request 5): round 17's gate
 	// (70CD00, E1: a path flagged blocked by an ally) is kept. GGC_RA3_FOOTPRINT_YIELD_ANYPATH=1 (a test): every new path
 	const Bool s_anyPath = GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ANYPATH") && GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ANYPATH")[0] == '1';
-	const Bool newYield = AIUpdateInterface::ra3FootprintYieldOn() && RA3Push::rules3Up(obj);
+	const Bool newYield = RA3AIUpdateInterface::ra3FootprintYieldOn() && RA3Push::rules3Up(obj);
 	if (!(newYield && s_anyPath) && !path->getBlockedByAlly() && !obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY))
 		return FALSE;
 	LatchRestore<Int> recursiveDepth(m_moveAlliesDepth, m_moveAlliesDepth+1);
@@ -11219,7 +11221,7 @@ Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 						if (std::find(asked.begin(), asked.end(), unitId) != asked.end())
 							continue;
 						Object *otherObj = TheGameLogic->findObjectByID(unitId);
-						if (!otherObj || !otherObj->getAI() || !otherObj->getAI()->ra3YieldCandidate(obj))
+						if (!otherObj || !RA3AIUpdateInterface::of(otherObj) || !RA3AIUpdateInterface::of(otherObj)->ra3YieldCandidate(obj))
 							continue;
 						asked.push_back(unitId);
 						otherObj->getAI()->aiMoveAwayFromUnit(obj, CMD_FROM_AI);
@@ -11319,7 +11321,7 @@ Bool Pathfinder::ra3PushE1Old()
 
 Bool Pathfinder::ra3E1On( const Object *obj )
 {
-	return obj != nullptr && obj->getAI() != nullptr && !ra3PushE1Old() && obj->getAI()->ra3YieldOn() && RA3Push::rules3Up( obj );
+	return RA3AIUpdateInterface::of(obj) != nullptr && !ra3PushE1Old() && RA3AIUpdateInterface::of(obj)->ra3YieldOn() && RA3Push::rules3Up( obj );
 }
 
 Int Pathfinder::ra3FootprintN( const Object *obj )
@@ -11561,7 +11563,7 @@ static Bool ra3LeavingOreNodePass( const Object *obj, ObjectID owner )
 	// first leg's end: by the status itself, as 696E40 reads it, not by the root's state. GGC_RA3_EXIT_LEG1_OLD=1 (and
 	// GGC_RA3_LEAVING93_OLD=1): the root in 7, the STAND-IN above, as before
 	static const Int ra3Leaving = RA3WeaponStatuses::statusIndex( "IS_LEAVING_FACTORY" );
-	if (AIUpdateInterface::ra3ExitLeg1On() ? !(ra3Leaving >= 0 && RA3WeaponStatuses::isOn( obj, ra3Leaving ))
+	if (RA3AIUpdateInterface::ra3ExitLeg1On() ? !(ra3Leaving >= 0 && RA3WeaponStatuses::isOn( obj, ra3Leaving ))
 		: (ai == nullptr || ai->getCurrentStateID() != AI_FOLLOW_EXITPRODUCTION_PATH))
 		return FALSE;
 	const Object *node = TheGameLogic->findObjectByID( owner );
@@ -11634,9 +11636,9 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 			continue;
 		// (e9_stand) 0x80 (ours): the query's exception (AI+384, RA3PushState::queryExcept) left out; 0x40 (69BBF0, 6F04A0):
 		// the units of my avoid records (AI+1140: the flagged entries still running) left out
-		if (ai != nullptr && (flags & (RA3Q_AVOID | RA3Q_EXCEPT)) != 0)
+		if (RA3AIUpdateInterface::fromAI(ai) != nullptr && (flags & (RA3Q_AVOID | RA3Q_EXCEPT)) != 0)
 		{
-			const RA3PushState &qst = ai->getRA3PushState();
+			const RA3PushState &qst = RA3AIUpdateInterface::fromAI(ai)->getRA3PushState();
 			if ((flags & RA3Q_EXCEPT) != 0 && qst.queryExcept != 0 && (unsigned int)ids[k] == qst.queryExcept)
 				continue;
 			if ((flags & RA3Q_AVOID) != 0)
@@ -12252,7 +12254,7 @@ Bool Pathfinder::moveAlliesRA3E1( Object *obj, Path *path )
 						for (Int u = 0; u < c; ++u)
 						{
 							Object *other = TheGameLogic->findObjectByID( ids[u] );
-							if (other == nullptr || other == obj || other->getAI() == nullptr || !other->getAI()->ra3YieldCandidate( obj ))
+							if (other == nullptr || other == obj || RA3AIUpdateInterface::of(other) == nullptr || !RA3AIUpdateInterface::of(other)->ra3YieldCandidate( obj ))
 								continue;
 							if (RA3Push::logs( obj ))
 								fprintf( stderr, "[yield] f%u %u %s: path scan (E1, Bresenham) asks %u %s (cell %d %d)\n", TheGameLogic->getFrame(),
@@ -12312,7 +12314,7 @@ Bool Pathfinder::moveAlliesRA3E1( Object *obj, Path *path )
 					for (Int u = 0; u < c; ++u)
 					{
 						Object *other = TheGameLogic->findObjectByID( ids[u] );
-						if (other == nullptr || other == obj || other->getAI() == nullptr || !other->getAI()->ra3YieldCandidate( obj ))
+						if (other == nullptr || other == obj || RA3AIUpdateInterface::of(other) == nullptr || !RA3AIUpdateInterface::of(other)->ra3YieldCandidate( obj ))
 							continue;
 						if (RA3Push::logs( obj ))
 							fprintf( stderr, "[yield] f%u %u %s: path scan (E1) asks %u %s (cell %d %d)\n", TheGameLogic->getFrame(),
@@ -13880,7 +13882,7 @@ void Pathfinder::ra3Ring1Run()
 		const ObjectID id = m_ra3Ring1.front();
 		m_ra3Ring1.erase( m_ra3Ring1.begin() );
 		Object *obj = TheGameLogic->findObjectByID( id );
-		AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 		if (ai == nullptr || obj->isEffectivelyDead() || !ai->ra3RingExtendReady())
 			continue;
 		if (RA3Push::logs( obj ))
@@ -14023,7 +14025,7 @@ static inline Real ra3G20PointOf( Int c, Bool odd ) { return ((Real)c + (odd ? 0
 //  5. claimed at once (85's enter), the old claim given back first, and kept at the move's end: to the next move, the landing (a
 //     ground move's claim) or the death (removeGoal).
 // Ours: the claim is PathfindCell's goalAircraft on our cells (four to one of Red Alert 3's), its size remembered on the AI
-// (AIUpdateInterface::ra3AirClaimN, not saved: the cells' claims are not saved either, loadPostProcess makes them again).
+// (RA3AIUpdateInterface::ra3AirClaimN, not saved: the cells' claims are not saved either, loadPostProcess makes them again).
 // STAND-IN: with no cell in the budget the point stays where ra3AirGoal20 snapped it, unclaimed (the HEAD's way; the original's
 // answer there not read, E0). Called for the HOVER fliers only (RA3FsmTable.cpp ra3AirGoalPick): the winged ones' pick is the same
 // code in the original (E2) but no recording has a winged move (E1 for what is seen: each circles its own point), they keep
@@ -14036,7 +14038,7 @@ Bool Pathfinder::ra3AirSpreadFallbackOn()
 }
 Bool Pathfinder::ra3ExitRallyReachOn()
 {
-	return ra3Rules4Game() && AIUpdateInterface::ra3ExitLeg1On() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EXIT_RALLY_REACH_OLD") );
+	return ra3Rules4Game() && RA3AIUpdateInterface::ra3ExitLeg1On() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_EXIT_RALLY_REACH_OLD") );
 }
 
 Bool Pathfinder::ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, const LocomotorSet &locoSet, ObjectID factoryID )
@@ -14088,11 +14090,12 @@ Bool Pathfinder::ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRall
 		if (ai != nullptr)
 			ai->ignoreObstacleID( factoryID );
 		Bool ok = isAir ? ra3AirGoalSpread( obj, &cand ) : ra3G20AdjustGoal( obj, locoSet, &cand, TRUE );
-		if (!ok && !isAir && allowRetry1084 && ai != nullptr && !ai->getRA3PushState().yieldRefused)
+		RA3AIUpdateInterface *ra3RetryAi = RA3AIUpdateInterface::fromAI(ai);
+		if (!ok && !isAir && allowRetry1084 && ra3RetryAi != nullptr && !ra3RetryAi->getRA3PushState().yieldRefused)
 		{
-			ai->getRA3PushState().yieldRefused = TRUE;
+			ra3RetryAi->getRA3PushState().yieldRefused = TRUE;
 			ok = ra3G20AdjustGoal( obj, locoSet, &cand, TRUE );
-			ai->getRA3PushState().yieldRefused = FALSE;
+			ra3RetryAi->getRA3PushState().yieldRefused = FALSE;
 			hardOut = !ok;
 		}
 		else if (!ok)
@@ -14154,7 +14157,7 @@ Bool Pathfinder::ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRall
 
 void Pathfinder::ra3AirGoalUnclaim( Object *obj )
 {
-	AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 	const Int n = ai != nullptr ? ai->ra3AirClaimN() : 0;
 	if (n == 0)
 		return;
@@ -14188,7 +14191,8 @@ void Pathfinder::ra3AirGoalClaim( Object *obj, const Coord3D &pt, Int n )
 	if (gc.x < 0 || gc.y < 0)
 		return;
 	ai->setPathfindGoalCell( gc );
-	ai->ra3SetAirClaimN( n );
+	if (RA3AIUpdateInterface *ra3ClaimAi = RA3AIUpdateInterface::fromAI(ai))
+		ra3ClaimAi->ra3SetAirClaimN( n );
 	ICoord2D ndx;
 	for (ndx.x = gc.x - n; ndx.x < gc.x + n; ++ndx.x)
 		for (ndx.y = gc.y - n; ndx.y < gc.y + n; ++ndx.y)
@@ -17654,7 +17658,8 @@ Bool Pathfinder::ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid 
 		const Int sx0 = sX - sn / 2, sy0 = sY - sn / 2;
 		const PathfindLayerEnum sL = obj->getLayer();
 		const ObjectID sIgnore = ai->getIgnoredObstacleID();
-		const RA3PushState &sst = ai->getRA3PushState();
+		static const RA3PushState kEmptyPushState;
+		const RA3PushState &sst = RA3AIUpdateInterface::fromAI(ai) ? RA3AIUpdateInterface::fromAI(ai)->getRA3PushState() : kEmptyPushState;
 		const ObjectID except = sst.queryExcept != 0 ? (ObjectID)sst.queryExcept : sIgnore;
 		if (ai->getPath() == nullptr)
 		{
@@ -17688,7 +17693,8 @@ Bool Pathfinder::ra3CanStandAt( Object *obj, const Coord3D &p, Bool ignoreAvoid 
 	const Int x0 = X - n / 2, y0 = Y - n / 2;
 	const ObjectID ignore = ai->getIgnoredObstacleID();
 	const LocomotorSurfaceTypeMask surfaces = ai->getLocomotorSet().getValidSurfaces();
-	const RA3PushState &st = ai->getRA3PushState();
+	static const RA3PushState kEmptyPushState2;
+	const RA3PushState &st = RA3AIUpdateInterface::fromAI(ai) ? RA3AIUpdateInterface::fromAI(ai)->getRA3PushState() : kEmptyPushState2;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Bool noPath = ai->getPath() == nullptr;
 	for (Int j = y0; j < y0 + n; ++j)

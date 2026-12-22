@@ -1,0 +1,978 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "PreRTS.h"
+
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/CC3ConstructionQueue.h"
+#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3WallPiece.h"
+#include "GameClient/InGameUI.h"
+#include "Common/LogicSwitch.h"
+#include "Common/AudioEventRTS.h"
+#include "Common/BuildAssistant.h"
+#include "Common/GameAudio.h"
+#include "Common/GlobalData.h"
+#include "Common/Money.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/RA3OriginalReplay.h"
+#include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
+#include "Common/SageEnums.h"
+#include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"
+#include "GameClient/FXList.h"
+#include "GameClient/RA3VisualSettings6.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/TerrainLogic.h"
+#include <cmath>
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+#include <cstdio>
+#include <cstdlib>
+#include "WWMath/DetMath.h"
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ConstructionQueue::ra3YardPayOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_PAY_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3ConstructionQueue::ra3YardUnpackOn()
+{
+	if (!ra3YardPayOn())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_UNPACK_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+Bool RA3ConstructionQueue::instantBuildPlaceOn()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_INSTANT_BUILD_PLACE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+namespace
+{
+std::vector<RA3ConstructionQueue *> s_ra3Queues;
+
+Bool ra3ActivateAfterUnpack(const ThingTemplate *t)
+{
+	static const Sage::EnumName *s_kinds = nullptr;
+	static Int s_bit = -1;
+	if (s_kinds != Sage::KindOfNames)
+	{
+		s_kinds = Sage::KindOfNames;
+		s_bit = ThingTemplate::ra3KindOfBit("ACTIVATE_AFTER_UNPACK");
+	}
+	return t != nullptr && t->hasRA3KindOfBit(s_bit);
+}
+
+Int ra3Due(UnsignedInt cost, Real p)
+{
+	Real share = INT_TO_REAL((Int)cost) * p;
+	share = share * 0.01f;
+	Int due = (Int)(Real)ceil((double)share);
+	if (due > (Int)cost)
+		due = (Int)cost;
+	return due;
+}
+}
+
+RA3ConstructionQueue::RA3ConstructionQueue( Object *owner, const std::vector<AsciiString> &queues )
+	: m_owner( owner ),
+	  m_awake( FALSE )
+{
+	m_slotCount = 0;
+	for (size_t i = 0; i < queues.size() && m_slotCount < MAX_QUEUES; ++i)
+	{
+		m_slots[m_slotCount].queue = queues[i];
+		m_slots[m_slotCount].what = nullptr;
+		m_slots[m_slotCount].progress = 0;
+		m_slots[m_slotCount].held = FALSE;
+		++m_slotCount;
+	}
+	s_ra3Queues.push_back(this);
+}
+
+RA3ConstructionQueue::~RA3ConstructionQueue()
+{
+	s_ra3Queues.erase(std::remove(s_ra3Queues.begin(), s_ra3Queues.end(), this), s_ra3Queues.end());
+}
+
+void RA3ConstructionQueue::stepUpdate()
+{
+	if (update() == UPDATE_SLEEP_FOREVER)
+		m_awake = FALSE;
+}
+
+RA3ConstructionQueue *RA3ConstructionQueue::of(const Object *obj)
+{
+	if (obj == nullptr)
+		return nullptr;
+	if (RA3ConstructionQueue *cq = RA3ProductionUpdate::constructionQueueOf(obj))
+		return cq;
+	return CC3ConstructionQueue::queueOf(obj);
+}
+
+namespace
+{
+const char *const QUEUE_BUSY = "its queue is busy";
+const char *const QUEUE_BUSY_RESEARCHING = "its queue is busy researching";
+}
+
+const char *RA3ConstructionQueue::whyNot(const ThingTemplate *what, Int *slotIndex) const
+{
+	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(what);
+	if (!what || !d)
+		return "not a building";
+	Int found = -1;
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].queue.compareNoCase(d->m_queueType) == 0)
+			found = i;
+	if (found < 0)
+		return "no queue for it";
+	if (slotIndex)
+		*slotIndex = found;
+	const Slot *slot = &m_slots[found];
+	Object *yard = const_cast<Object *>(getObject());
+	if (slot->what || (found == 0 && yard->getProductionUpdateInterface() &&
+	                   yard->getProductionUpdateInterface()->getProductionCount() > 0))
+	{
+		return slot->what ? QUEUE_BUSY : QUEUE_BUSY_RESEARCHING;
+	}
+	if (yard->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || yard->isDisabled())
+		return "the yard is not working";
+	if (!TheBuildAssistant->isPossibleToMakeUnit(yard, what))
+		return "no command for it or a prerequisite missing";
+	Player *player = yard->getControllingPlayer();
+	if (!ra3YardPayOn() && (UnsignedInt)what->calcCostToBuild(player) > player->getMoney()->countMoney())
+		return "not enough money";
+	return nullptr;
+}
+
+const char *RA3ConstructionQueue::start(const ThingTemplate *what)
+{
+	Int found = -1;
+	const char *why = whyNot(what, &found);
+	if (why)
+	{
+		if ((why == QUEUE_BUSY || why == QUEUE_BUSY_RESEARCHING) && TheEva)
+			TheEva->playRA3Of(what, "cannotBuildDueToFullBuildQueue", getObject()->getControllingPlayer());
+		return why;
+	}
+	Slot *slot = &m_slots[found];
+	Object *yard = getObject();
+	Player *player = yard->getControllingPlayer();
+	const UnsignedInt cost = what->calcCostToBuild(player);
+	if (!ra3YardPayOn())
+		player->getMoney()->withdraw(cost);
+	slot->what = what;
+	slot->progress = 0;
+	slot->held = FALSE;
+	slot->ra3P = 0.0f;
+	slot->ra3Cost = cost;
+	slot->ra3Paid = 0;
+	slot->ra3Placed = INVALID_ID;
+	slot->ra3Entry = ++slot->ra3NextEntry;
+	if (instantBuildPlaceOn() && ra3YardUnpackOn() && what->calcTimeToBuild(player) <= 0)
+	{
+		slot->ra3P = 100.0f;
+		slot->progress = 1.0f;
+	}
+	wake();
+	refreshConstructing();
+	if (TheEva)
+		TheEva->playRA3Of(what, "productionStarted", player);
+	return nullptr;
+}
+
+RA3ConstructionQueue::State RA3ConstructionQueue::stateOf(const ThingTemplate *what, Real *progress) const
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+		{
+			if (progress)
+				*progress = m_slots[i].progress;
+			return m_slots[i].progress >= 1.0f ? READY : BUILDING;
+		}
+	if (progress)
+		*progress = 0;
+	return NONE;
+}
+
+const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
+{
+	if (ra3YardPayOn())
+	{
+		Slot *s = ra3SlotFor(what);
+		if (!s)
+			return "not building it";
+		ra3Cancel(*s, 1);
+		return nullptr;
+	}
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+		{
+			Player *player = getObject()->getControllingPlayer();
+			if (player)
+				player->getMoney()->deposit(m_slots[i].what->calcCostToBuild(player), FALSE, FALSE);
+			if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
+				TheEva->playRA3Of(m_slots[i].what, "buildCancelled", player);
+			m_slots[i].what = nullptr;
+			m_slots[i].progress = 0;
+			m_slots[i].held = FALSE;
+			refreshConstructing();
+			return nullptr;
+		}
+	return "not building it";
+}
+
+const char *RA3ConstructionQueue::hold(const ThingTemplate *what, Bool onHold)
+{
+	if (ra3YardPayOn())
+	{
+		Slot *s = ra3SlotFor(what);
+		if (!s)
+			return "not building it";
+		if (onHold)
+			return ra3RightClick(*s);
+		return ra3Resume757(what) ? nullptr : "not on hold";
+	}
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+		{
+			if (m_slots[i].progress >= 1.0f)
+				return "built already";
+			if (m_slots[i].held == onHold)
+				return onHold ? "on hold already" : "not on hold";
+			m_slots[i].held = onHold;
+			if (onHold && TheEva)
+				TheEva->playRA3Of(m_slots[i].what, "buildOnHold", getObject()->getControllingPlayer());
+			if (!onHold)
+				wake();
+			return nullptr;
+		}
+	return "not building it";
+}
+
+Bool RA3ConstructionQueue::isOnHold(const ThingTemplate *what) const
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what) && m_slots[i].ra3Placed != INVALID_ID)
+			return ra3PlacedPaused(m_slots[i]);
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+			return m_slots[i].held;
+	return FALSE;
+}
+
+void RA3ConstructionQueue::cancelAll()
+{
+	if (ra3YardPayOn())
+	{
+		for (Int i = 0; i < m_slotCount; ++i)
+			if (m_slots[i].what)
+				ra3Cancel(m_slots[i], 3);
+		return;
+	}
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what)
+			cancel(m_slots[i].what);
+}
+
+void RA3ConstructionQueue::refreshConstructing()
+{
+	Bool any = FALSE;
+	for (Int i = 0; i < m_slotCount; ++i)
+		any = any || (m_slots[i].what != nullptr && m_slots[i].ra3Placed == INVALID_ID);
+	Object *yard = getObject();
+	const Drawable *draw = yard->getDrawable();
+	const Bool now = draw && draw->getModelConditionFlags().test(MODELCONDITION_ACTIVELY_CONSTRUCTING);
+	if (any && !now)
+		yard->setModelConditionState(MODELCONDITION_ACTIVELY_CONSTRUCTING);
+	else if (!any && now)
+		yard->clearModelConditionState(MODELCONDITION_ACTIVELY_CONSTRUCTING);
+}
+
+UpdateSleepTime RA3ConstructionQueue::update()
+{
+	if (ra3YardPayOn())
+		return ra3Update();
+	Bool building = FALSE;
+	Player *player = getObject()->getControllingPlayer();
+	for (Int i = 0; i < m_slotCount; ++i)
+	{
+		Slot &s = m_slots[i];
+		if (!s.what || s.progress >= 1.0f || s.held)
+			continue;
+		const Int frames = s.what->calcTimeToBuild(player);
+		s.progress = frames <= 0 ? 1.0f : s.progress + 1.0f / frames;
+		if (s.progress >= 1.0f)
+		{
+			s.progress = 1.0f;
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
+			if (TheEva && !deferOnSiteComplete)
+				TheEva->playRA3Of(s.what, "productionComplete", player);
+		}
+		else
+			building = TRUE;
+	}
+	return building ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER;
+}
+
+const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D &pos, Real angle, Object **placed)
+{
+	if (placed)
+		*placed = nullptr;
+	Slot *slot = nullptr;
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what) && m_slots[i].progress >= 1.0f)
+			slot = &m_slots[i];
+	if (!slot)
+		return "not built yet";
+	Object *yard = getObject();
+	Player *player = yard->getControllingPlayer();
+	const char *why = whyNotHere(what, pos, angle);
+	if (why)
+	{
+		if (TheEva)
+			TheEva->playRA3Of(what, "placementFailed", player);
+		return why;
+	}
+	TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
+	Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+	if (Object::ra3PurchasePriceOn())
+		obj->setRA3PurchasePrice((Real)(slot->ra3Cost > 0 ? slot->ra3Cost : what->calcCostToBuild(player)));
+	obj->setProducer(yard);
+	obj->setBuilder(yard);
+	obj->setPosition(&pos);
+	obj->setOrientation(angle);
+	TheTerrainLogic->flattenTerrain(obj);
+	Coord3D ground = pos;
+	ground.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	obj->setPosition(&ground);
+	TheAI->pathfinder()->addObjectToPathfindMap(obj);
+	player->onStructureCreated(yard, obj);
+	if (ra3YardUnpackOn() && what->calcTimeToBuild(player) <= 0)
+	{
+		slot->ra3Placed = obj->getID();
+		slot->ra3Gate = slot->ra3Entry;
+		slot->ra3P = 0.0f;
+		slot->progress = 0;
+		wake();
+	}
+	else
+	{
+		slot->what = nullptr;
+		slot->progress = 0;
+	}
+	refreshConstructing();
+	if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
+		unpack->begin(yard, 0, what->calcTimeToBuild(player) <= 0 ? RA3StructureUnpackUpdate::RA3_FULLHP_SOVIET : RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);
+	else
+		RA3StructureUnpackUpdate::complete(obj, yard);
+	if (RA3WallPiece::wallBuilderConnectOn() && RA3WallPiece::of(obj))
+		RA3WallPiece::autoConnectPlacedHub(obj, yard);
+	if (placed)
+		*placed = obj;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Coord3D &pos, Real angle) const
+{
+	const Object *yard = getObject();
+	Player *player = yard->getControllingPlayer();
+	if (!what || !player)
+		return "no such object";
+	if (!RA3Buildability::canPlace(what, pos, player, angle))
+		return "not where the player may build";
+	if (const Object *keeper = RA3Buildability::restrictedBy(what, pos, angle))
+	{
+		if (!(RA3OriginalReplay::active() && ThePlayerList && player == ThePlayerList->getLocalPlayer()))
+			return "the ground is not free: another building keeps it free (its StructurePlacementBehavior area)";
+		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: in the restricted area of %s %u; the original put it there\n",
+		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, keeper->getTemplate()->getName().str(),
+		        (unsigned)keeper->getID());
+	}
+	const Bool original = RA3OriginalReplay::active() && ThePlayerList && player == ThePlayerList->getLocalPlayer();
+	if (const Object *node = RA3Buildability::oreBlockedBy(what, pos, angle))
+	{
+		if (!original)
+			return "the ground is not free: an ore node keeps it free for its miners (BLOCKED area)";
+		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: our rule refuses (the BLOCKED area of %s %u), the original put it there\n",
+		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, node->getTemplate()->getName().str(),
+		        (unsigned)node->getID());
+	}
+	if (const Object *other = RA3Buildability::footprintBlockedBy(what, pos, angle))
+	{
+		if (!original)
+			return "the ground is not free: a cell of another building's footprint (the placement grid)";
+		fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f: our rule refuses (a footprint cell of %s %u), the original put it there\n",
+		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, other->getTemplate()->getName().str(),
+		        (unsigned)other->getID());
+	}
+	if (RA3Buildability::footprintExitGridOn() && !original)
+	{
+		std::vector<std::pair<Int, Int> > exitFoot;
+		RA3Buildability::exitCells(what, pos, angle, exitFoot);
+		if (!exitFoot.empty())
+		{
+			std::vector<UnsignedByte> exitCodes;
+			RA3Buildability::exitCellVerdicts(what, pos, angle, exitFoot, exitCodes);
+			for (UnsignedByte ec : exitCodes)
+			{
+				if (ec == 2)
+					return "the ground is not free: exit space is not flat enough";
+				if (ec != 0)
+					return "the ground is not free: exit space is blocked";
+			}
+			const Real tx = RA3Buildability::gridTranslation();
+			static const GeometryInfo cellGeom(GEOMETRY_BOX, FALSE, 1.0f, 14.0f, 14.0f);
+			const Bool yardOld = GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
+			for (const std::pair<Int, Int> &ec : exitFoot)
+			{
+				Coord3D cPos;
+				RA3Buildability::gridToWorld(30.0f * ec.first + 15.0f, 30.0f * ec.second + 15.0f, tx, cPos.x, cPos.y);
+				cPos.z = TheTerrainLogic->getGroundHeight(cPos.x, cPos.y);
+				SimpleObjectIterator *cIter = ThePartitionManager->iterateObjectsInRange(&cPos, 45.0f, FROM_BOUNDINGSPHERE_2D);
+				MemoryPoolObjectHolder cHold(cIter);
+				for (Object *them = cIter->first(); them; them = cIter->next())
+				{
+					const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+					if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+					    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(them, "NOT_IN_WORLD"))
+						continue;
+					if ((yardOld && them == yard) || TheBuildAssistant->ra3IsRemovableForConstruction(them) ||
+					    them->isKindOf(KINDOF_MINE) || them->isKindOf(KINDOF_INERT) || them->isAirborneTarget())
+						continue;
+					const Relationship rel = yard ? yard->getRelationship(them) : NEUTRAL;
+					if (them->isKindOf(KINDOF_IMMOBILE) || them->isDisabled() || rel == ENEMIES)
+					{
+						cPos.z = them->getPosition()->z;
+						if (ThePartitionManager->geomCollidesWithGeom(&cPos, cellGeom, 0.785398163f, them->getPosition(),
+						                                              them->getGeometryInfo(), them->getOrientation()))
+							return "the ground is not free: something is in the exit space";
+					}
+				}
+			}
+		}
+	}
+	struct OriginalsPlace
+	{
+		Bool was;
+		explicit OriginalsPlace(Bool on) : was(RA3Buildability::s_originalsPlace) { RA3Buildability::s_originalsPlace = on; }
+		~OriginalsPlace() { RA3Buildability::s_originalsPlace = was; }
+	} originalsPlace(original);
+	switch (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
+	                                                  BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+	                                                  yard, player))
+	{
+		case LBC_OK:
+			return nullptr;
+		case LBC_RESTRICTED_TERRAIN:
+			return "the ground is not free: it may not stand there (land, water, a cliff, the map's edge)";
+		case LBC_NOT_FLAT_ENOUGH:
+			return "the ground is not free: not flat enough";
+		case LBC_OBJECTS_IN_THE_WAY:
+		{
+			const bool foundations = !GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS") || GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS")[0] != '0';
+			if (foundations && RA3Buildability::clearOfObjects(what, pos, angle, yard) &&
+			    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS, yard, player) == LBC_OK)
+				return nullptr;
+			static const bool log = getenv("GGC_RA3_PLACELOG") && getenv("GGC_RA3_PLACELOG")[0] == '1';
+			if (log)
+			{
+				ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions(&pos, what->getTemplateGeometryInfo(), angle);
+				MemoryPoolObjectHolder hold(iter);
+				for (Object *o = iter->first(); o; o = iter->next())
+					fprintf(stderr, "[ra3place] %s at %.0f,%.0f: in its way %s (id %u) at %.0f,%.0f%s%s%s%s rel %d\n", what->getName().str(), pos.x, pos.y,
+						o->getTemplate()->getName().str(), (unsigned)o->getID(), o->getPosition()->x, o->getPosition()->y,
+						o->isKindOf(KINDOF_IMMOBILE) ? " immobile" : "", o->isDisabled() ? " disabled" : "",
+						o->testStatus(OBJECT_STATUS_IS_USING_ABILITY) ? " using an ability" : "",
+						o->getAI() && o->getAI()->isBusy() ? " busy" : "", (int)yard->getRelationship(o));
+			}
+			return "the ground is not free: something is in the way";
+		}
+		default:
+			return "the ground is not free";
+	}
+}
+
+const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coord3D &from, const Coord3D &to, Object **first,
+                                            Int *count)
+{
+	if (first)
+		*first = nullptr;
+	if (count)
+		*count = 0;
+	Slot *slot = nullptr;
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what) && m_slots[i].progress >= 1.0f)
+			slot = &m_slots[i];
+	if (!slot)
+		return "not built yet";
+	const RA3WallPieceModuleData *wall = RA3WallPiece::dataOf(what);
+	if (!wall)
+		return "not a wall piece";
+	Object *yard = getObject();
+	Player *player = yard->getControllingPlayer();
+	const Real spacing = RA3WallPiece::spacingOf(what);
+	const Real dx = to.x - from.x, dy = to.y - from.y;
+	const Real length = sqrtf(dx * dx + dy * dy);
+	const Real angle = length > 0 ? DETMATH_atan2f(dy, dx) : 0.0f;
+	Int pieces = (Int)floorf(length / spacing) + 1;
+	if (wall->m_maxSegments > 0 && pieces > wall->m_maxSegments)
+		pieces = wall->m_maxSegments;
+	Int placed = 0;
+	for (Int i = 0; i < pieces; ++i)
+	{
+		Coord3D pos = from;
+		if (length > 0)
+		{
+			pos.x += dx / length * spacing * i;
+			pos.y += dy / length * spacing * i;
+		}
+		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		if (!RA3Buildability::canPlace(what, pos, player, angle) ||
+		    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+		                                              yard, player) != LBC_OK)
+			continue;
+		if (placed > 0)
+		{
+			const UnsignedInt cost = what->calcCostToBuild(player);
+			if (cost > player->getMoney()->countMoney())
+				break;
+			player->getMoney()->withdraw(cost);
+		}
+		else if (ra3YardPayOn() && slot->ra3Paid < slot->ra3Cost)
+		{
+			const UnsignedInt rest = slot->ra3Cost - slot->ra3Paid;
+			if (rest > player->getMoney()->countMoney())
+				return "not enough money";
+			player->getMoney()->withdraw(rest, FALSE);
+			slot->ra3Paid += rest;
+		}
+		TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
+		Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+		if (Object::ra3PurchasePriceOn())
+			obj->setRA3PurchasePrice((Real)((placed == 0 && slot->ra3Cost > 0) ? slot->ra3Cost : what->calcCostToBuild(player)));
+		obj->setProducer(yard);
+		obj->setBuilder(yard);
+		obj->setPosition(&pos);
+		obj->setOrientation(angle);
+		TheTerrainLogic->flattenTerrain(obj);
+		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+		obj->setPosition(&pos);
+		TheAI->pathfinder()->addObjectToPathfindMap(obj);
+		player->onStructureCreated(yard, obj);
+		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(obj))
+			unpack->begin(yard, 0, RA3StructureUnpackUpdate::RA3_FULLHP_WALL);
+		else
+			RA3StructureUnpackUpdate::complete(obj, yard);
+		if (placed == 0 && first)
+			*first = obj;
+		if (RA3WallPiece *w = RA3WallPiece::of(obj))
+			w->wake();
+		++placed;
+	}
+	if (placed == 0)
+		return "nowhere on that line";
+	slot->what = nullptr;
+	slot->progress = 0;
+	refreshConstructing();
+	if (count)
+		*count = placed;
+	return nullptr;
+}
+
+const ThingTemplate *RA3ConstructionQueue::queueWhat(Int i, Real *progress, Bool *held, Bool withPlaced) const
+{
+	const Slot &s = m_slots[i];
+	if (s.ra3Placed != INVALID_ID && !withPlaced)
+	{
+		if (progress)
+			*progress = 0;
+		if (held)
+			*held = FALSE;
+		return nullptr;
+	}
+	if (progress)
+		*progress = s.progress;
+	if (held)
+		*held = s.ra3Placed != INVALID_ID ? ra3PlacedPaused(s) : s.held;
+	return s.what;
+}
+
+void RA3ConstructionQueue::onDie( const DamageInfo * /*damageInfo*/ )
+{
+	if (ra3YardPayOn())
+		cancelAll();
+}
+
+const char *RA3ConstructionQueue::ra3LeftClick(const ThingTemplate *what)
+{
+	if (ra3YardPayOn() && ra3Resume757(what))
+		return nullptr;
+	return start(what);
+}
+
+UpdateSleepTime RA3ConstructionQueue::ra3Update()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_ra3StepFrame != now)
+	{
+		Object *me = getObject();
+		const Player *player = me->getControllingPlayer();
+		std::vector<RA3ConstructionQueue *> first;
+		for (RA3ConstructionQueue *q : s_ra3Queues)
+		{
+			const Object *o = q->getObject();
+			if (q != this && q->m_ra3StepFrame != now && o != nullptr && o->getControllingPlayer() == player &&
+				o->getID() < me->getID() && !o->isDestroyed() && !o->getDisabledFlags().any() && q->ra3HasWork())
+				first.push_back(q);
+		}
+		std::sort(first.begin(), first.end(), [](const RA3ConstructionQueue *a, const RA3ConstructionQueue *b)
+			{ return a->getObject()->getID() < b->getObject()->getID(); });
+		for (RA3ConstructionQueue *q : first)
+			q->ra3StepQueues();
+		ra3StepQueues();
+	}
+	return ra3HasWork() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER;
+}
+
+Bool RA3ConstructionQueue::ra3HasWork() const
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && (m_slots[i].ra3Placed != INVALID_ID || (!m_slots[i].held && m_slots[i].progress < 1.0f)))
+			return TRUE;
+	return FALSE;
+}
+
+void RA3ConstructionQueue::ra3StepQueues()
+{
+	m_ra3StepFrame = TheGameLogic->getFrame();
+	Player *player = getObject()->getControllingPlayer();
+	if (!player)
+		return;
+	Money *money = player->getMoney();
+	for (Int i = 0; i < m_slotCount; ++i)
+	{
+		Slot &s = m_slots[i];
+		if (!s.what)
+			continue;
+		if (s.ra3Placed != INVALID_ID)
+		{
+			ra3StepPlaced(s, player);
+			continue;
+		}
+		if (s.held || s.progress >= 1.0f)
+			continue;
+		const Int frames = s.what->calcTimeToBuild(player);
+		Real next = s.ra3P + (frames <= 0 ? 100.0f : 100.0f / INT_TO_REAL(frames));
+		if (next >= 100.0f)
+			next = 100.0f;
+		if (!(frames <= 0 && ra3YardUnpackOn()))
+		{
+			const Int due = ra3Due(s.ra3Cost, next);
+			if ((Int)s.ra3Paid < due)
+			{
+				const UnsignedInt need = (UnsignedInt)due - s.ra3Paid;
+				if (money->countMoney() < need)
+					continue;
+				money->withdraw(need, FALSE);
+				s.ra3Paid += need;
+			}
+		}
+		s.ra3P = next;
+		s.progress = next / 100.0f;
+		if (s.progress >= 1.0f)
+		{
+			s.progress = 1.0f;
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
+			if (TheEva && !deferOnSiteComplete)
+				TheEva->playRA3Of(s.what, "productionComplete", player);
+		}
+	}
+}
+
+void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
+{
+	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
+	if (!b || b->isEffectivelyDead() || b->testStatus(OBJECT_STATUS_SOLD))
+	{
+		ra3ClearSlot(s);
+		refreshConstructing();
+		return;
+	}
+	RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b);
+	Real p = (u ? u->ra3Fraction() : 1.0f) * 100.0f;
+	if (p <= 0.0f)
+		p = 0.0f;
+	if (p >= 100.0f)
+		p = 100.0f;
+	const Bool aau = ra3ActivateAfterUnpack(b->getTemplate());
+	const Int due = ra3Due(s.ra3Cost, p);
+	if ((Int)s.ra3Paid < due)
+	{
+		const UnsignedInt need = (UnsignedInt)due - s.ra3Paid;
+		Money *money = player->getMoney();
+		if (money->countMoney() < need)
+		{
+			s.ra3Gate = 0;
+			if (aau && u && !u->ra3YardPaused())
+			{
+				if (RA3WallPiece::wallBuilderConnectOn())
+					if (RA3WallPiece *wp = RA3WallPiece::of(b))
+						wp->pauseSpawnedSegments();
+				u->ra3YardPause();
+			}
+			return;
+		}
+		money->withdraw(need, FALSE);
+		s.ra3Paid += need;
+	}
+	s.ra3P = p;
+	s.progress = p / 100.0f;
+	if (aau && u && u->ra3YardPaused() && s.ra3Gate == 0)
+	{
+		if (RA3WallPiece::wallBuilderConnectOn())
+			if (RA3WallPiece *wp = RA3WallPiece::of(b))
+				wp->resumeSpawnedSegments();
+		u->ra3YardResume();
+		s.ra3Gate = s.ra3Entry;
+	}
+	if (p >= 100.0f)
+	{
+		const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+		if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(evaOld != nullptr && evaOld[0] == '1') && RA3WallPiece::of(b) == nullptr)
+			TheEva->playRA3Of(b->getTemplate(), "productionComplete", player);
+		ra3ClearSlot(s);
+		refreshConstructing();
+	}
+}
+
+Bool RA3ConstructionQueue::ra3PlacedPaused(const Slot &s) const
+{
+	const Object *b = s.ra3Placed != INVALID_ID ? TheGameLogic->findObjectByID(s.ra3Placed) : nullptr;
+	const RA3StructureUnpackUpdate *u = b ? RA3StructureUnpackUpdate::of(b) : nullptr;
+	return u != nullptr && u->ra3YardPaused();
+}
+
+RA3ConstructionQueue::Slot *RA3ConstructionQueue::ra3SlotFor(const ThingTemplate *what)
+{
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].what && what && m_slots[i].what->isEquivalentTo(what))
+			return &m_slots[i];
+	return nullptr;
+}
+
+const char *RA3ConstructionQueue::ra3RightClick(Slot &s)
+{
+	Player *player = getObject()->getControllingPlayer();
+	if (s.ra3Placed != INVALID_ID && player && s.what->calcTimeToBuild(player) <= 0)
+	{
+		ra3CancelOrPause(s, 1);
+		return nullptr;
+	}
+	if (s.ra3Placed == INVALID_ID && !s.held && s.progress < 1.0f)
+	{
+		s.held = TRUE;
+		if (TheEva)
+			TheEva->playRA3Of(s.what, "buildOnHold", player);
+		return nullptr;
+	}
+	ra3Cancel(s, 1);
+	return nullptr;
+}
+
+Bool RA3ConstructionQueue::ra3Resume757(const ThingTemplate *what)
+{
+	const RA3BuildabilityModuleData *d = what ? RA3Buildability::dataOf(what) : nullptr;
+	if (!d)
+		return FALSE;
+	Int found = -1;
+	for (Int i = 0; i < m_slotCount; ++i)
+		if (m_slots[i].queue.compareNoCase(d->m_queueType) == 0)
+			found = i;
+	if (found < 0)
+		return FALSE;
+	Slot &s = m_slots[found];
+	s.ra3Gate = s.what && !s.held ? s.ra3Entry : 0;
+	Bool changed = FALSE;
+	Player *player = getObject()->getControllingPlayer();
+	if (s.ra3Placed != INVALID_ID && player && what->calcTimeToBuild(player) <= 0)
+		if (Object *b = TheGameLogic->findObjectByID(s.ra3Placed))
+			if (RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b))
+				if (u->ra3YardPaused())
+				{
+					if (RA3WallPiece::wallBuilderConnectOn())
+						if (RA3WallPiece *wp = RA3WallPiece::of(b))
+							wp->resumeSpawnedSegments();
+					u->ra3YardResume();
+					changed = TRUE;
+				}
+	if (s.what && s.held && s.what->isEquivalentTo(what))
+	{
+		s.held = FALSE;
+		changed = TRUE;
+	}
+	if (changed)
+		wake();
+	return changed;
+}
+
+void RA3ConstructionQueue::ra3Cancel(Slot &s, Int a)
+{
+	if (s.ra3Placed != INVALID_ID && ra3ActivateAfterUnpack(s.what))
+	{
+		ra3CancelOrPause(s, a);
+		return;
+	}
+	Player *player = getObject()->getControllingPlayer();
+	if (player && s.ra3Paid > 0)
+		player->getMoney()->deposit(s.ra3Paid, FALSE, FALSE);
+	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
+		TheEva->playRA3Of(s.what, "buildCancelled", player);
+	ra3ClearSlot(s);
+	refreshConstructing();
+}
+
+void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
+{
+	Object *b = TheGameLogic->findObjectByID(s.ra3Placed);
+	if (!b || b->isEffectivelyDead())
+	{
+		ra3ClearSlot(s);
+		refreshConstructing();
+		return;
+	}
+	RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(b);
+	if (a != 3 && !(u && u->ra3YardPaused()))
+	{
+		if (RA3WallPiece::wallBuilderConnectOn())
+			if (RA3WallPiece *wp = RA3WallPiece::of(b))
+				wp->pauseSpawnedSegments();
+		if (u)
+			u->ra3YardPause();
+		return;
+	}
+	Real ratio = 0.0f;
+	if (BodyModuleInterface *body = b->getBodyModule())
+	{
+		const Real full = u ? u->ra3UndamagedHealth() : body->getMaxHealth();
+		ratio = full > 0.0f ? std::min(1.0f, body->getHealth() / full) : 0.0f;
+	}
+	const UnsignedInt back = (UnsignedInt)(Int)((double)s.ra3Paid * (double)ratio);
+	Player *player = getObject()->getControllingPlayer();
+	if (player && back > 0)
+		player->getMoney()->deposit(back, FALSE, FALSE);
+	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
+		TheEva->playRA3Of(s.what, "buildCancelled", player);
+	ra3ClearSlot(s);
+	refreshConstructing();
+	if (RA3WallPiece::wallBuilderConnectOn())
+		if (RA3WallPiece *wp = RA3WallPiece::of(b))
+			wp->cancelSpawnedSegments();
+	b->kill(DAMAGE_UNRESISTABLE, DEATH_PRODUCTION_CANCELLED);
+}
+
+void RA3ConstructionQueue::ra3ClearSlot(Slot &s)
+{
+	s.what = nullptr;
+	s.progress = 0;
+	s.held = FALSE;
+	s.ra3P = 0.0f;
+	s.ra3Cost = 0;
+	s.ra3Paid = 0;
+	s.ra3Placed = INVALID_ID;
+}
+
+void RA3ConstructionQueue::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 4;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	if (version >= 4)
+		xfer->xferBool( &m_awake );
+	xfer->xferInt( &m_slotCount );
+	for (Int i = 0; i < m_slotCount && i < MAX_QUEUES; ++i)
+	{
+		AsciiString name = m_slots[i].what ? m_slots[i].what->getName() : AsciiString::TheEmptyString;
+		xfer->xferAsciiString( &m_slots[i].queue );
+		xfer->xferAsciiString( &name );
+		xfer->xferReal( &m_slots[i].progress );
+		if (version >= 2)
+			xfer->xferBool( &m_slots[i].held );
+		else
+			m_slots[i].held = FALSE;
+		if (version >= 3)
+		{
+			xfer->xferReal( &m_slots[i].ra3P );
+			xfer->xferUnsignedInt( &m_slots[i].ra3Cost );
+			xfer->xferUnsignedInt( &m_slots[i].ra3Paid );
+			xfer->xferObjectID( &m_slots[i].ra3Placed );
+			xfer->xferUnsignedInt( &m_slots[i].ra3Entry );
+			xfer->xferUnsignedInt( &m_slots[i].ra3Gate );
+			xfer->xferUnsignedInt( &m_slots[i].ra3NextEntry );
+		}
+		else if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m_slots[i].ra3P = m_slots[i].progress * 100.0f;
+			m_slots[i].ra3Cost = m_slots[i].ra3Paid = 0;
+			m_slots[i].ra3Placed = INVALID_ID;
+			m_slots[i].ra3Entry = m_slots[i].ra3Gate = m_slots[i].ra3NextEntry = 0;
+		}
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m_slots[i].what = name.isEmpty() ? nullptr : TheThingFactory->findTemplate(name);
+			if (version < 4 && m_slots[i].what != nullptr)
+				m_awake = TRUE;
+		}
+	}
+	if (version >= 3)
+		xfer->xferUnsignedInt( &m_ra3StepFrame );
+}

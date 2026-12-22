@@ -54,6 +54,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM: Pathfinder::ra3Rules4Game)
 #include "GameLogic/PartitionManager.h"	// (E254: the body's angle to the victim)
 #include "GameLogic/TurretAI.h"	// (E254: TurretAI::ra3SlotTurretsOn)
@@ -1648,7 +1649,7 @@ static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object
 	before the request, 759FE9-759FF5 slot vt+0x40, E2; a turret slot's 6DBFF0 -> 835540 (its turret machine in 3 or 10 at this target), a
 	base slot's 712EE0 (the body's angle to the target within max(AcceptableAimDelta, 0.035), 0.3 HELD), E2 + E1; skipped (759FBD-759FE7) for
 	an INFANTRY one INSIDE_GARRISON or a HORDE one (no such KindOf in ours, none in the data)) an independent slot's weapon may fire at victim:
-	a slot turret aims its slot (AIUpdateInterface::ra3SlotTurretAimedAt); else a hardpoint's slot (RA3SlotOf ... HARDPOINT) when the body
+	a slot turret aims its slot (RA3AIUpdateInterface::ra3SlotTurretAimedAt); else a hardpoint's slot (RA3SlotOf ... HARDPOINT) when the body
 	faces the victim (SLOT_BODY_AIM); else (a turret slot without a turret of its own: past the third; an older import with no RA3SlotOf)
 	as before. GGC_RA3_SLOT_TURRET_AIM_OLD=1 (and rules 3): as before; GGC_RA3_SLOT_BODY_AIM_OLD=1: the hardpoints' slots as before.
 	GGC_RA3_SLOT_TURRET_LOG=1: [slotturret] for each test made (prints only) */
@@ -1656,16 +1657,16 @@ static Bool weaponTakes(const Weapon *weapon, const Object *source, const Object
 static Bool ra3SlotAimPasses(const WeaponTemplateSet *set, Object *source, Int slot, const Weapon *weapon, const Object *victim)
 {
 	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": SCAN, R52A-22) a slot turret's own target's round
-	// (AIUpdateInterface::ra3FireSlotTurretsOwn): that turret's slot alone
-	if (AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
-			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != AIUpdateInterface::s_ra3OnlySlotTurret))
+	// (RA3AIUpdateInterface::ra3FireSlotTurretsOwn): that turret's slot alone
+	if (RA3AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
+			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != RA3AIUpdateInterface::s_ra3OnlySlotTurret))
 		return FALSE;
 	if (set == nullptr || !TurretAI::ra3SlotTurretsOn())
 		return TRUE;
 	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))
 		return TRUE;
 	static const Bool s_log = getenv("GGC_RA3_SLOT_TURRET_LOG") != nullptr && getenv("GGC_RA3_SLOT_TURRET_LOG")[0] == '1';
-	const AIUpdateInterface *ai = source->getAI();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(source);
 	if (ai != nullptr && ai->ra3HasSlotTurretFor((WeaponSlotType)slot))
 	{
 		const Bool aimed = ai->ra3SlotTurretAimedAt((WeaponSlotType)slot, victim);
@@ -1675,7 +1676,7 @@ static Bool ra3SlotAimPasses(const WeaponTemplateSet *set, Object *source, Int s
 				weapon->getName().str(), (unsigned)victim->getID(), aimed ? "aimed: fires" : "not aimed: held");
 		return aimed;
 	}
-	if (ai != nullptr && !set->isRA3HardpointSlot((WeaponSlotType)slot) && AIUpdateInterface::rauMultiTurretOn(source))
+	if (ai != nullptr && !set->isRA3HardpointSlot((WeaponSlotType)slot) && RA3AIUpdateInterface::rauMultiTurretOn(source))
 		return ai->ra3MainTurretSlotAimedAt((WeaponSlotType)slot, victim);
 	const char *bodyOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
 	if (!set->isRA3HardpointSlot((WeaponSlotType)slot) || (bodyOld != nullptr && bodyOld[0] == '1'))
@@ -1714,7 +1715,7 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 	if (!independent || !source || !victim || victim->isEffectivelyDead())
 		return;
 	auto group = [independent](Int slot) { return (independent >> slot & 1) ? slot + 1 : 0; };
-	const Bool onlySlotOwn = (AIUpdateInterface::s_ra3OnlySlotTurret != 0 && AIUpdateInterface::rauMultiTurretOn(source));
+	const Bool onlySlotOwn = (RA3AIUpdateInterface::s_ra3OnlySlotTurret != 0 && RA3AIUpdateInterface::rauMultiTurretOn(source));
 	// (R11.2 (5)) Red Alert 3's slots: each fires the weapon it chooses (ra3ChooseInGroup)
 	if (m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld())
 	{
@@ -1734,7 +1735,7 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 			if (!weapon->isWithinAttackRange(source, victim) || !weapon->isWithinTargetPitch(source, victim))
 				continue;
 			// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
-			if (source->getAI() != nullptr && !source->getAI()->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)slot))
+			if (RA3AIUpdateInterface::of(source) != nullptr && !RA3AIUpdateInterface::of(source)->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)slot))
 				continue;
 			// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM / SLOT_BODY_AIM: 759DF0's slot aim) its turret aimed, or the body (ra3SlotAimPasses)
 			if (!ra3SlotAimPasses(m_curWeaponTemplateSet, source, slot, weapon, victim))
@@ -1767,14 +1768,14 @@ void WeaponSet::fireIndependentWeapons(Object *source, Object *victim)
 //-------------------------------------------------------------------------------------------------
 static Bool ra3SlotAimPassesPos(const WeaponTemplateSet *set, Object *source, Int slot, const Weapon *weapon, const Coord3D *pos)
 {
-	if (AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
-			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != AIUpdateInterface::s_ra3OnlySlotTurret))
+	if (RA3AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
+			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != RA3AIUpdateInterface::s_ra3OnlySlotTurret))
 		return FALSE;
 	if (set == nullptr || !TurretAI::ra3SlotTurretsOn() || pos == nullptr)
 		return TRUE;
 	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))
 		return TRUE;
-	const AIUpdateInterface *ai = source->getAI();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(source);
 	if (ai != nullptr && ai->ra3HasSlotTurretFor((WeaponSlotType)slot))
 		return ai->ra3SlotTurretAimedAtPos((WeaponSlotType)slot, pos);
 	const char *bodyOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
@@ -1835,7 +1836,7 @@ void WeaponSet::fireIndependentWeapons(Object *source, const Coord3D *pos)
 				continue;
 			if (!weapon->isWithinAttackRange(source, pos))
 				continue;
-			if (source->getAI() != nullptr && !source->getAI()->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)chosenSlot))
+			if (RA3AIUpdateInterface::of(source) != nullptr && !RA3AIUpdateInterface::of(source)->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)chosenSlot))
 				continue;
 			if (!ra3SlotAimPassesPos(m_curWeaponTemplateSet, source, chosenSlot, weapon, pos))
 				continue;
@@ -1941,11 +1942,10 @@ CanAttackResult WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType attac
 		else
 		{
 			//Exception case -- don't return false if we are a bomb truck disguised as an enemy vehicle.
-			StealthUpdate *update = victim->getStealth();
-			if( update && update->isDisguised() )
+			if( victim->isDisguised() )
 			{
 				Player *ourPlayer = source->getControllingPlayer();
-				Player *otherPlayer = ThePlayerList->getNthPlayer( update->getDisguisedPlayerIndex() );
+				Player *otherPlayer = ThePlayerList->getNthPlayer( victim->getDisguisedPlayerIndex() );
 				if( ourPlayer && otherPlayer )
 				{
 					if( ourPlayer->getRelationship( otherPlayer->getDefaultTeam() ) != ENEMIES )

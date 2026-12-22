@@ -55,20 +55,10 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ActiveBody.h"
-#include "GameLogic/ExperienceTracker.h"	// (rules 4, E151 12-05, R44A-22: the rubble's experience)
-#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-19: ra3ArmorStep)
-#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/BridgeBehavior.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DamageModule.h"
 #include "GameLogic/Module/DieModule.h"
-#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
-#include "GameLogic/Module/RA3Construction.h"	// OpenCNC (rules 4, E88 11-29, R41C-4) RA3Buildability::keepsClassifiedWhenDead
-#include "Common/SageAssetManager.h"
-#include "Common/SageXmlView.h"
-#include "GameClient/FXList.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
-#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, S-C4) GGC_RA3_RETALIATE_OLD
 
 
 
@@ -109,37 +99,10 @@ BodyParticleSystem::~BodyParticleSystem()
 
 //-------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DAMAGE_STATE_PCT) a Red Alert 3 game of rules 4 with GGC_RA3_DAMAGE_STATE_PCT_OLD not 1
-static Bool ra3DamageStatePctOn()
-{
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DAMAGE_STATE_PCT_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
 static BodyDamageType calcDamageState(Real health, Real maxHealth)
 {
 	if (!TheGlobalData)
 		return BODY_PRISTINE;
-
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: DAMAGE_STATE_PCT; NBM-1 / GOC-2: 77DE00, ActiveBody's vt slot 27, E2) the
-	// original's: health 0 -> RUBBLE; Really% x max >= health -> REALLYDAMAGED; Damaged% x max >= health -> DAMAGED; else PRISTINE (mulss,
-	// comiss: single precision). The percentages are the body data's +0xC / +0x10 (MaxHealthDamagedPercentage 66.666666 /
-	// MaxHealthReallyDamagedPercentage 33.333333, x 0.01f: 0x3F2AAAAA / 0x3EAAAAAA); no data writes them (E2, nbm_audit 3.1): constants
-	// here. Exactly 2/3 of the health (300 of 450, 2000 of 3000): PRISTINE, ours before DAMAGED. GGC_RA3_DAMAGE_STATE_PCT_OLD=1: the
-	// GameData thresholds by the ratio, as before
-	if (ra3DamageStatePctOn())
-	{
-		const Real ra3Damaged = 0.66666663f, ra3Really = 0.33333331f;
-		if (health <= 0.0f)
-			return BODY_RUBBLE;
-		if (ra3Really * maxHealth >= health)
-			return BODY_REALLYDAMAGED;
-		if (ra3Damaged * maxHealth >= health)
-			return BODY_DAMAGED;
-		return BODY_PRISTINE;
-	}
 
 	Real ratio = health / maxHealth;
 
@@ -159,36 +122,6 @@ static BodyDamageType calcDamageState(Real health, Real maxHealth)
 	{
 		return BODY_RUBBLE;
 	}
-}
-
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E138 12-01, NBM-2 / GOC-1: claude_docs/dmgpkg1_1201.md) the PropBody part on: a Red Alert 3 game under rules 4 and
-	GGC_RA3_PROPBODY_OLD not 1 (an object's) / GGC_RA3_PROJ_BODY_OLD not 1 (a projectile's body) */
-static Bool ra3PropBodyOn()
-{
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PROPBODY_OLD" );
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
-}
-static Bool ra3ProjBodyOn()
-{
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PROJ_BODY_OLD" );
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
-}
-/** OpenCNC (rules 4, E151 12-05, R44A-22: claude_docs/xppkg2_1205.md) a building turned to rubble starts its experience again (77DD90);
-	GGC_RA3_VET_RUBBLE_RESET_OLD=1, or not a Red Alert 3 game under rules 4: kept, as before */
-static Bool ra3RubbleResetOn()
-{
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_VET_RUBBLE_RESET_OLD" );
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
-}
-/** (7A32D0, E1 + E2) a Red Alert 3 PropBody leaves a hit without its kill flag alone (the original's interface slot 4: "if (+0x81)
-	die; else nothing"): the data's RA3PropBody / RA3ProjectilePropBody, each with its switch */
-static Bool ra3PropBodyIgnores( const ActiveBodyModuleData *d, const DamageInfo *damageInfo )
-{
-	if( damageInfo->in.m_kill )
-		return FALSE;
-	return ( d->m_ra3PropBody && ra3PropBodyOn() ) || ( d->m_ra3ProjPropBody && ra3ProjBodyOn() );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -215,11 +148,6 @@ void ActiveBodyModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "SubdualDamageCap",					INI::parseReal,									nullptr,		offsetof( ActiveBodyModuleData, m_subdualDamageCap ) },
 		{ "SubdualDamageHealRate",		INI::parseDurationUnsignedInt,	nullptr,		offsetof( ActiveBodyModuleData, m_subdualDamageHealRate ) },
 		{ "SubdualDamageHealAmount",	INI::parseReal,									nullptr,		offsetof( ActiveBodyModuleData, m_subdualDamageHealAmount ) },
-		// OpenCNC (rules 4, E138 12-01, NBM-2) the imported PropBody and a projectile's own health (read under rules 4 only)
-		{ "RA3PropBody",					INI::parseBool,		nullptr,		offsetof( ActiveBodyModuleData, m_ra3PropBody ) },
-		{ "RA3ProjectilePropBody",			INI::parseBool,		nullptr,		offsetof( ActiveBodyModuleData, m_ra3ProjPropBody ) },
-		{ "RA3ProjectileMaxHealth",		INI::parseReal,		nullptr,		offsetof( ActiveBodyModuleData, m_ra3ProjMaxHealth ) },
-		{ "RA3ProjectileInitialHealth",	INI::parseReal,		nullptr,		offsetof( ActiveBodyModuleData, m_ra3ProjInitialHealth ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -247,18 +175,6 @@ ActiveBody::ActiveBody( Thing *thing, const ModuleData* moduleData ) :
 	m_prevHealth = getActiveBodyModuleData()->m_initialHealth;
 	m_maxHealth = getActiveBodyModuleData()->m_maxHealth;
 	m_initialHealth = getActiveBodyModuleData()->m_initialHealth;
-	// OpenCNC (rules 4, E138 12-01, NBM-2 (b) / R34-20: ActiveBody_ctor 7934C0, E1; the data E3) a projectile's own health (its Red
-	// Alert 3 ActiveBody's MaxHealth / InitialHealth: the Bullfrog's flak 400, the falling balloon bomb 1000); GGC_RA3_PROJ_BODY_OLD=1:
-	// 100, as before
-	if( getActiveBodyModuleData()->m_ra3ProjMaxHealth > 0.0f && ra3ProjBodyOn() )
-	{
-		m_maxHealth = getActiveBodyModuleData()->m_ra3ProjMaxHealth;
-		m_initialHealth = getActiveBodyModuleData()->m_ra3ProjInitialHealth > 0.0f ? getActiveBodyModuleData()->m_ra3ProjInitialHealth : m_maxHealth;
-		m_currentHealth = m_initialHealth;
-		m_prevHealth = m_initialHealth;
-	}
-	m_ra3NextDamageFXFrame = 0;
-	m_ra3LastDamageFXType = -1;
 
 	// force an initially-valid armor setup
 	validateArmorAndDamageFX();
@@ -303,21 +219,8 @@ void ActiveBody::setCorrectDamageState()
 		getObject()->setGeometryInfoZ(rubbleHeight);
 
 		// Have to tell pathfind as well, as rubble pathfinds differently.
-		// OpenCNC (rules 4, E88 11-29, R41C-4; 79ECB0, E1) one of KEEP_CLASSIFIED_WHEN_DEAD (129) keeps its cells as they are until
-		// it is deleted (GGC_RA3_KEEP_CLASSIFIED_OLD=1: re-classified as rubble, as before)
-		if (!RA3Buildability::keepsClassifiedWhenDead(getObject()))
-		{
-			TheAI->pathfinder()->removeObjectFromPathfindMap(getObject());
-			TheAI->pathfinder()->addObjectToPathfindMap(getObject());
-		}
-
-
-		// OpenCNC (rules 4, E151 12-05, R44A-22; 77DE00 -> 77E269 77DD90, E1 + E2; t24 E3) its experience starts again: 0, its scalar
-		// 1.0, Rank 1 (ExperienceTracker::ra3ResetToRankOne), after the pathfinding's cells, before NO_COLLISIONS as the original.
-		// GGC_RA3_VET_RUBBLE_RESET_OLD=1: kept, as before
-		if (ra3RubbleResetOn())
-			if (ExperienceTracker *xp = getObject()->getExperienceTracker())
-				xp->ra3ResetToRankOne();
+		TheAI->pathfinder()->removeObjectFromPathfindMap(getObject());
+		TheAI->pathfinder()->addObjectToPathfindMap(getObject());
 
 		// here we make sure nobody collides with us, ever again...			//Lorenzen
 		//THis allows projectiles shot from infantry that are inside rubble to get out of said rubble safely
@@ -377,85 +280,9 @@ void ActiveBody::validateArmorAndDamageFX() const
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E95 11-30, the armor package: r42 result B part 2 six-3 A; claude_docs/armorpkg_1130.md) a part of it on: a
-	Red Alert 3 game under rules 4 and its _OLD switch not 1 */
-static Bool ra3ArmorPkgPart( const char *old )
-{
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
-}
-/** (AR-1; R42B-24: 75BF70 / 6DCC10, E1 + E2) the source of a hit is in the air (the original's status 7 AIRBORNE_TARGET: the
-	engine's or Red Alert 3's of that name): no side / rear scalar from it, the hit taken as from the front.
-	GGC_RA3_ARMOR_AIRSRC_OLD=1: never, as before */
-static Bool ra3AirSource( const Object *source )
-{
-	static const Int s_airborne = RA3WeaponStatuses::statusIndex( "AIRBORNE_TARGET" );
-	return ra3ArmorPkgPart( GGC_LOGIC_ENV( "GGC_RA3_ARMOR_AIRSRC_OLD" ) ) &&
-	      ( source->isAirborneTarget() || RA3WeaponStatuses::isOn( source, s_airborne ) );
-}
-/** (AR-3 / AR-6; R42B-25: 7D2310 / 764E20 / 764DD0 / 75BF70, E1 + E2) a heal is not scaled by the armor (75BF70 gives HEALING
-	back as it is), and the guess is the original's (764DD0). GGC_RA3_HEAL_NOARMOR_OLD=1: as before */
-static Bool ra3HealNoArmorOn()
-{
-	return ra3ArmorPkgPart( GGC_LOGIC_ENV( "GGC_RA3_HEAL_NOARMOR_OLD" ) );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E92 11-30, the attribute modifier package D: AM-19 / AR-7 (b); R42B-9: 75BF70, E1 + E2; shared with the armor
-	package, r42 result B part 2 six-3, which fills in its side scalar and its coefficients) the original's armor step, what a hit
-	of `in` does to this body (estimate: for a guess, no side scalar and no ARMOR):
-	  HEALING: the amount as it is (attemptHealing does its own)
-	  times the armor's side / rear scalar from where the source is, before the coefficient as 6DCC10 has it; none from a
-	  source in the air (the armor package, AR-1: ra3AirSource)
-	  not UNRESISTABLE: an INVULNERABLE modifier with Red Alert 3's status 208 UNDER_IRON_CURTAIN on makes the amount 0.0001
-	  (replaced); times the type's coefficient (adjustDamage: under rules 4 an imported armor's first entry of the type, its
-	  value as the data holds it: the armor package, AR-4 / AR-2); not for a guess and
-	  not FORCE: times the ARMOR fold (0 taken as 0.0001)
-	So the Iron Curtain's target loses 0.0001 times its coefficient a hit, with all a hit brings (its attacker known, fought
-	back, the AI told), and healing is not scaled by ARMOR. attemptDamage's unless GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1 */
-Real ActiveBody::ra3ArmorStep( const DamageInfoInput &in, Bool estimate ) const
-{
-	validateArmorAndDamageFX();
-	if ( in.m_damageType == DAMAGE_HEALING )
-		return in.m_amount;
-	const Object *obj = getObject();
-	Real x = in.m_amount;
-	if ( !estimate && x > 0.0f )
-		if ( const Object *source = TheGameLogic->findObjectByID( in.m_sourceID ) )
-			// OpenCNC (rules 4, E95 11-30, the armor package: AR-1) none from a source in the air (GGC_RA3_ARMOR_AIRSRC_OLD=1: as
-			// before)
-			if ( !ra3AirSource( source ) )
-				x *= m_curArmor.directionalScalar( *obj->getPosition(), obj->getOrientation(), *source->getPosition() );
-	if ( in.m_damageType != DAMAGE_UNRESISTABLE )
-	{
-		const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( obj );
-		static const Int s_ironCurtain = RA3WeaponStatuses::statusIndex( "UNDER_IRON_CURTAIN" );
-		if ( pool && pool->has( RA3AttributeModifierPool::INVULNERABLE ) && RA3WeaponStatuses::isOn( obj, s_ironCurtain ) )
-			x = 0.0001f;
-		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-		const char *rauRadOld = GGC_LOGIC_ENV("GGC_RAU_RADIATION_ARMOR_OLD");
-		Real radArmor = 1.0f;
-		if ( in.m_damageType == DAMAGE_RADIATION && !(rauCompatOld && rauCompatOld[0] == '1') && !(rauRadOld && rauRadOld[0] == '1')
-		     && pool && pool->fold( RA3AttributeModifierPool::RADIATION_ARMOR, radArmor ) )
-			x = ( radArmor == 0.0f ? 0.0001f : radArmor ) * x;
-		else
-			x = m_curArmor.adjustDamage( in.m_damageType, x );
-		Real armor = 1.0f;
-		if ( !estimate && in.m_damageType != DAMAGE_RA3_FORCE && pool && pool->fold( RA3AttributeModifierPool::ARMOR, armor ) )
-			x = ( armor == 0.0f ? 0.0001f : armor ) * x;
-	}
-	return x;
-}
-
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 Real ActiveBody::estimateDamage( DamageInfoInput& damageInfo ) const
 {
 	validateArmorAndDamageFX();
-
-	// OpenCNC (Red Alert 3, bridges, commit 4): a bridge's shell, gatehouse or end cap with no centre piece left takes no
-	// damage (its attackers hold their fire: test13's T10)
-	if (RA3BridgeBuilderBehavior::takesNoDamage(getObject()))
-		return 0.0f;
 
 	//Subdual damage can't affect you if you can't be subdued
 	if( IsSubdualDamage(damageInfo.m_damageType)  &&  !canBeSubdued() )
@@ -479,270 +306,15 @@ Real ActiveBody::estimateDamage( DamageInfoInput& damageInfo ) const
 		}
 	}
 
-	// OpenCNC (rules 4, E95 11-30, the armor package: AR-6; 764DD0, E1 + E2) the original's guess: a heal for one at full health
-	// none, else the armor step for a guess (ra3ArmorStep: no side scalar, no ARMOR; the Iron Curtain's 0.0001 and the
-	// coefficient as a hit's). GGC_RA3_HEAL_NOARMOR_OLD=1: the coefficient alone, as before
-	if ( ra3HealNoArmorOn() )
-	{
-		if ( damageInfo.m_damageType == DAMAGE_HEALING && m_currentHealth >= m_maxHealth )
-			return 0.0f;
-		return ra3ArmorStep( damageInfo, TRUE );
-	}
 	Real amount = m_curArmor.adjustDamage(damageInfo.m_damageType, damageInfo.m_amount);
 
 	return amount;
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (OpenCNC, Red Alert 3, R10.16) A hit's effects as the victim's DamageFX has them for the hit's DamageFXType (its
-	* group of that type, else its DEFAULT one): MajorFX for at least its Amount of damage, MinorFX for less; RearFX from
-	* behind, SideFX from a side, TopFX from above when it has them; the Veteran ones from a veteran (or better) shooter
-	* when it has them. Not again within its ThrottleTime for the same type. Where the hit is: on the victim's side
-	* towards the shooter, half its height up, turned towards the shooter. GGC_RA3_DAMAGEFX=1: each in the log */
-//-------------------------------------------------------------------------------------------------
-static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Object *source, const Object *victim,
-	UnsignedInt &nextFrame, Int &lastType, const Coord3D *fallbackHitPos = nullptr)
-{
-	if (!TheSageAssetManager || !TheRA3FXListPlayer || !victim)
-		return;
-	SageAssetManager *mgr = SageAssetManager::forEngineName(victim->getTemplate()->getName().str());
-	if (!mgr)
-		return;
-	Sage::ScopedGame sg(mgr->game());
-	const Sage::XmlLayout *layout = Sage::structLayout();
-	if (!layout)
-		return;
-	const Sage::XmlView fx = Sage::XmlView::of(mgr->find(Sage::hash("DamageFX"), damageFX), *layout);
-	if (!fx.valid())
-		return;
-	Sage::XmlView group, fallback;
-	for (const Sage::XmlView &g : fx.list("FXGroup"))
-	{
-		const Int type = g.integer("Type");
-		if (type == fxType && !group.valid())
-			group = g;
-		if (type == 0 && !fallback.valid())
-			fallback = g;
-	}
-	if (!group.valid())
-		group = fallback;
-	if (!group.valid())
-		return;
-	const UnsignedInt now = TheGameLogic->getFrame();
-	if (fxType == lastType && now < nextFrame)
-		return;
-	lastType = fxType;
-	nextFrame = now + (UnsignedInt)ceilf(group.real("ThrottleTime") * LOGICFRAMES_PER_SECOND);
-
-	// from where: in the victim's space
-	const Coord3D *at = victim->getPosition();
-	Real dx = 0, dy = 0, dz = 0;
-	if (source && source != victim)
-	{
-		dx = source->getPosition()->x - at->x;
-		dy = source->getPosition()->y - at->y;
-		dz = source->getPosition()->z - at->z;
-	}
-	else if (fallbackHitPos)
-	{
-		// Shooter already died while projectile/delayed warhead was in flight: recover hit direction from impact HitScope.
-		dx = fallbackHitPos->x - at->x;
-		dy = fallbackHitPos->y - at->y;
-		dz = fallbackHitPos->z - at->z;
-	}
-	const Real flat = sqrtf(dx * dx + dy * dy);
-	const char *side = nullptr;
-	if (flat > 0.01f)
-	{
-		const Real facing = victim->getOrientation();
-		const Real ahead = (dx * DETMATH_cosf(facing) + dy * DETMATH_sinf(facing)) / flat;   // cos of the angle from the victim's front
-		if (dz > flat)
-			side = "TopFX";
-		else if (ahead < -0.7071f)
-			side = "RearFX";
-		else if (ahead < 0.7071f)
-			side = "SideFX";
-	}
-	const Bool veteran = source && source->getVeterancyLevel() >= LEVEL_VETERAN;
-	auto pick = [&](const char *field) -> UnsignedInt
-	{
-		if (veteran)
-		{
-			const std::string v = std::string("Veteran") + field;
-			if (const UnsignedInt id = group.id(v.c_str()))
-				return id;
-		}
-		return group.id(field);
-	};
-	UnsignedInt id = side ? pick(side) : 0;
-	const char *which = side;
-	if (!id)
-	{
-		which = amount >= group.real("Amount") ? "MajorFX" : "MinorFX";
-		id = pick(which);
-	}
-	static const Bool log = getenv("GGC_RA3_DAMAGEFX") != nullptr;
-	if (log)
-	{
-		const Sage::Asset *list = TheSageAssetManager->find(Sage::hash("FXList"), id);
-		fprintf(stderr, "[ra3damagefx] frame %u %s hit (type %d, %.0f) from %s: %s %s\n", now, victim->getTemplate()->getName().str(),
-			(int)fxType, amount, source ? source->getTemplate()->getName().str() : "-", which, list ? list->instanceName() : "-");
-		fflush(stderr);
-	}
-	if (!id)
-		return;
-	// on its outer surface towards the shooter, half its height up
-	const GeometryInfo &geom = victim->getGeometryInfo();
-	Coord3D pos = *at;
-	Real angle = victim->getOrientation();
-	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
-	const Bool exactSurface = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-		!(hammerMgOld != nullptr && hammerMgOld[0] == '1');
-	if (exactSurface)
-		geom.getCenterPosition(*at, pos);
-	else
-		pos.z += geom.getMaxHeightAbovePosition() * 0.5f;
-	if (flat > 0.01f)
-	{
-		const Real ux = dx / flat, uy = dy / flat;
-		Real r = geom.getBoundingCircleRadius() * 0.6f;
-		if (exactSurface)
-		{
-			if (geom.getGeomType() == GEOMETRY_BOX)
-			{
-				const Real c = Cos(victim->getOrientation()), sn = Sin(victim->getOrientation());
-				const Real lx = fabsf(ux * c + uy * sn);
-				const Real ly = fabsf(-ux * sn + uy * c);
-				const Real tx = lx > 1e-4f ? geom.getMajorRadius() / lx : 1e9f;
-				const Real ty = ly > 1e-4f ? geom.getMinorRadius() / ly : 1e9f;
-				r = (tx < ty ? tx : ty) + 1.0f;
-			}
-			else
-			{
-				r = geom.getMajorRadius() + 1.0f;
-			}
-		}
-		pos.x += ux * r;
-		pos.y += uy * r;
-		angle = DETMATH_atan2f(dy, dx);
-	}
-	Matrix3D mtx(true);
-	mtx.Rotate_Z(angle);
-	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
-	Coord3D fallbackTarget;
-	const Coord3D *targetPtr = nullptr;
-	if (!source && flat > 0.01f)
-	{
-		fallbackTarget.set(pos.x + (dx / flat) * 10.0f, pos.y + (dy / flat) * 10.0f, pos.z);
-		targetPtr = &fallbackTarget;
-	}
-	TheRA3FXListPlayer(id, &pos, &mtx, victim, targetPtr, source);
-}
-
-//-------------------------------------------------------------------------------------------------
-void ActiveBody::ra3PlayGroundDamageFX( Int fxType, Real amount, const Object *source, const Coord3D &pos )
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GROUND_DAMAGE_FX_OLD");
-	if (old != nullptr && old[0] == '1')
-		return;
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return;
-	if (!TheSageAssetManager || !TheRA3FXListPlayer || fxType < 0)
-		return;
-	SageAssetManager *mgr = source ? SageAssetManager::forEngineName(source->getTemplate()->getName().str()) : nullptr;
-	if (!mgr)
-		mgr = TheSageAssetManager;
-	Sage::ScopedGame sg(mgr->game());
-	const Sage::XmlLayout *layout = Sage::structLayout();
-	if (!layout)
-		return;
-	const Sage::Asset *dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("GroundDamageFX"));
-	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
-	if (!dfxAsset && !(hammerMgOld != nullptr && hammerMgOld[0] == '1'))
-	{
-		// Retail DamageFXSettings.xml:6 maps GroundDamageFX="VehicleDamageFX" (no standalone "GroundDamageFX" asset exists)
-		dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("VehicleDamageFX"));
-	}
-	const Sage::XmlView fx = Sage::XmlView::of(dfxAsset, *layout);
-	if (!fx.valid())
-		return;
-	Sage::XmlView group, fallback;
-	for (const Sage::XmlView &g : fx.list("FXGroup"))
-	{
-		const Int type = g.integer("Type");
-		if (type == fxType && !group.valid())
-			group = g;
-		if (type == 0 && !fallback.valid())
-			fallback = g;
-	}
-	if (!group.valid())
-		group = fallback;
-	if (!group.valid())
-		return;
-	static UnsignedInt s_nextGroundFXFrame = 0;
-	static Int s_lastGroundFXType = -1;
-	static ObjectID s_lastGroundFXSource = INVALID_ID;
-	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
-	const ObjectID srcId = source ? source->getID() : INVALID_ID;
-	if (fxType == s_lastGroundFXType && srcId == s_lastGroundFXSource && now < s_nextGroundFXFrame)
-		return;
-	s_lastGroundFXType = fxType;
-	s_lastGroundFXSource = srcId;
-	s_nextGroundFXFrame = now + (UnsignedInt)ceilf(group.real("ThrottleTime") * LOGICFRAMES_PER_SECOND);
-
-	const Bool veteran = source && source->getVeterancyLevel() >= LEVEL_VETERAN;
-	auto pick = [&](const char *field) -> UnsignedInt
-	{
-		if (veteran)
-		{
-			const std::string v = std::string("Veteran") + field;
-			if (const UnsignedInt id = group.id(v.c_str()))
-				return id;
-		}
-		return group.id(field);
-	};
-	const char *which = amount >= group.real("Amount") ? "MajorFX" : "MinorFX";
-	UnsignedInt id = pick(which);
-	if (!id)
-		id = pick(amount >= group.real("Amount") ? "MinorFX" : "MajorFX");
-	if (!id)
-		return;
-	Real angle = 0.0f;
-	if (source)
-	{
-		const Real dx = source->getPosition()->x - pos.x;
-		const Real dy = source->getPosition()->y - pos.y;
-		if (dx * dx + dy * dy > 0.0001f)
-			angle = DETMATH_atan2f(dy, dx);
-		else
-			angle = source->getOrientation();
-	}
-	Matrix3D mtx(true);
-	mtx.Rotate_Z(angle);
-	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
-	TheRA3FXListPlayer(id, &pos, &mtx, nullptr, nullptr, source);
-}
-
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void ActiveBody::doDamageFX( const DamageInfo *damageInfo )
 {
-	// (OpenCNC, Red Alert 3, R10.16) the DamageFX of its armor set (it has no engine DamageFX)
-	if (TheGlobalData->m_ra3Only && damageInfo->in.m_ra3DamageFXType >= 0 && m_curArmorSet && m_curArmorSet->getRA3DamageFX())
-	{
-		Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
-		Coord3D hitPt;
-		const Coord3D *fallbackHit = nullptr;
-		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (!source && Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1') &&
-		    RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, hitPt))
-		{
-			fallbackHit = &hitPt;
-		}
-		ra3DamageFX(m_curArmorSet->getRA3DamageFX(), damageInfo->in.m_ra3DamageFXType, damageInfo->out.m_actualDamageDealt, source,
-			getObject(), m_ra3NextDamageFXFrame, m_ra3LastDamageFXType, fallbackHit);
-	}
-
 	DamageType damageTypeToUse = damageInfo->in.m_damageType;
 	if (damageInfo->in.m_damageFXOverride != DAMAGE_UNRESISTABLE )
 	{
@@ -764,45 +336,6 @@ void ActiveBody::doDamageFX( const DamageInfo *damageInfo )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, S-C4; IDA round 35 R35-26, claude_docs/r35_result_B.md: r30 pa30.c 7D2310 3238-3266, E1; asm
-	7D30C0-7D3103 and 572280, E2) the original's retaliation instead of Generals' (the friends within
-	RetaliateFriendsRadius, the human player only): under Pathfinder::ra3Rules4Game, unless GGC_RA3_RETALIATE_OLD=1 */
-static Bool ra3RetaliateOn()
-{
-	if ( !Pathfinder::ra3Rules4Game() )
-		return FALSE;
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_RETALIATE_OLD" );
-	return !( v != nullptr && v[0] == '1' );
-}
-
-/** (S-C4) the end of the original's damage path: the unit hit fights back itself when its AI is idle (76C560: no state,
-	or its state idle), its stance AGGRESSIVE (the stance module's +0x38 == 1), its attacker found (the damage's source)
-	and attackable (83AEE0 with 0, 0: as getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, it, CMD_FROM_PLAYER ), 3 or 2:
-	POSSIBLE or POSSIBLE_AFTER_MOVING): command 11 (572280), its shots not bounded (0x7FFFFFFF), source 0 (ours
-	CMD_FROM_PLAYER, the same number), through 787500 and 6EFC50 (our Ra3DupOrderScope). Any player's unit (not the
-	human's only); no friends called (the target chooser's SympathyRange is the original's help, S-C3); no distance bound.
-	STAND-IN: a unit dead by this hit does not order (76C560 calls a dead owner idle; its order is not run here) */
-static void ra3Retaliate( Object *obj, Object *damager )
-{
-	if ( damager == nullptr || obj->isEffectivelyDead() )
-		return;
-	AIUpdateInterface *ai = obj->getAI();
-	if ( ai == nullptr || !ai->isIdle() )
-		return;
-	if ( !ai->ra3StancesApply() || ai->getRA3Stance() != AIUpdateInterface::RA3_STANCE_AGGRESSIVE )
-		return;
-	const CanAttackResult r = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, damager, CMD_FROM_PLAYER );
-	if ( r != ATTACKRESULT_POSSIBLE && r != ATTACKRESULT_POSSIBLE_AFTER_MOVING )
-		return;
-	// (S-B3 B3-1) S-C4's retaliation through 787500 under S-B3's module switches: S-C4 went in first with its scope on,
-	// so GGC_RA3_DUPCMD_MODULES_OLD=1 leaves it on (every S-B3 switch 1 = HEAD); only the DEBUG GGC_RA3_DUPCMD_MOD_RETAL_OLD=1
-	// (the smoke's breakdown, not a switch of record) turns it off
-	AIUpdateInterface::Ra3DupOrderScope ra3DupScope( !( GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MOD_RETAL_OLD") &&
-		GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MOD_RETAL_OLD")[0] == '1' ) );
-	ai->aiAttackObject( damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER );
-}
-
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 {
@@ -815,12 +348,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	if ( m_indestructible )
 		return;
 
-	// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's shell, gatehouse or end cap (the original's
-	// ManagerBody, ManagedImmortalBody; commit 4b: a centre piece's too, 7D3170): the hit goes to the bridge's parts, one
-	// from each source a logic frame (RA3BridgeBuilderBehavior::passDamage)
-	if (RA3BridgeBuilderBehavior::passDamage(getObject(), damageInfo))
-		return;
-
 	// initialize these, just in case we bail out early
 	damageInfo->out.m_actualDamageDealt = 0.0f;
 	damageInfo->out.m_actualDamageClipped = 0.0f;
@@ -829,15 +356,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	Object* obj = getObject();
 	if( obj->isEffectivelyDead() )
 		return;
-
-	// OpenCNC (rules 4, E138 12-01, NBM-2 / GOC-1 / R44C-1: PropBody's body interface 7A32D0, E1 + E2) a Red Alert 3 PropBody (an
-	// object's: GGC_RA3_PROPBODY_OLD; a projectile's: GGC_RA3_PROJ_BODY_OLD) takes nothing but a hit with its kill flag (Object::kill,
-	// the vehicle-style crush, the topple: then the current health, below): no damage, no healing, nothing else of the body
-	if( ra3PropBodyIgnores( getActiveBodyModuleData(), damageInfo ) )
-	{
-		damageInfo->out.m_noEffect = TRUE;
-		return;
-	}
 
 	Object *damager = TheGameLogic->findObjectByID( damageInfo->in.m_sourceID );
 	if( damager )
@@ -850,15 +368,8 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	Bool alreadyHandled = FALSE;
 	Bool allowModifier = TRUE;
 	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
-	// Red Alert 3 armor: more damage from the side and from behind (engine armors have none)
-	// OpenCNC (rules 4, E95 11-30, the armor package: AR-1; 75BF70) none from a source in the air (ra3AirSource;
-	// GGC_RA3_ARMOR_AIRSRC_OLD=1: from it too, as before)
-	if( damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING && !ra3AirSource( damager ) )
+	if( damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING )
 		amount *= m_curArmor.directionalScalar( *getObject()->getPosition(), getObject()->getOrientation(), *damager->getPosition() );
-	// OpenCNC (rules 4, E92 11-30, AM-19 / AR-7 (b): 75BF70) the original's armor step instead (ra3ArmorStep: the side scalar, the
-	// Iron Curtain's 0.0001, the type's coefficient, ARMOR). GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1: the two above, as before
-	if ( RA3AttributeModifierPool::armorStepOn() )
-		amount = ra3ArmorStep( damageInfo->in, FALSE );
 
 	switch( damageInfo->in.m_damageType )
 	{
@@ -1015,7 +526,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	}
 
 	// sanity check the damage value -- can't apply negative damage
-	Bool damageFxDone = FALSE;
 	if( amount > 0.0f || damageInfo->in.m_kill )
 	{
 		BodyDamageType oldState = m_curDamageState;
@@ -1112,11 +622,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 
 				d->onDamage( damageInfo );
 			}
-			// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6 / R44C-10; 7D2310's step 9 -> 72C4F0, E1) Red Alert 3's
-			// HitReactionBehavior, kept by RA3WeaponStatuses (no module of its own: the pool table stays 790): its onDamage here, with the
-			// damage modules' (STAND-IN: after them all, not at its place in the object's list, E0: none of them reads or writes what it
-			// does). GGC_RA3_HIT_REACTION_OLD=1: nothing
-			RA3WeaponStatuses::ra3HitReaction( obj, damageInfo );
 		}
 
 		if (m_curDamageState != oldState)
@@ -1161,16 +666,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 			}
 		}
 
-		// Retail RA3 1.12 IDA 0x007D2310 (ActiveBody::attemptDamage): invokes vtable+104 = 0x0072F410 (ActiveBody::doDamageFX)
-		// BEFORE Object::onDie (0x0079ECB0) so fatal hits play their DamageFX while the victim's Drawable, bones, and
-		// partition shroud state are still alive and intact.
-		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
-		{
-			doDamageFX(damageInfo);
-			damageFxDone = TRUE;
-		}
-
 		// check to see if we died
 		if( m_currentHealth <= 0 && m_prevHealth > 0 )
 		{
@@ -1184,8 +679,7 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 		}
 	}
 
-	if (!damageFxDone)
-		doDamageFX(damageInfo);
+	doDamageFX(damageInfo);
 
 	// Damaged repulsable civilians scare (repulse) other civs.	jba.
 	if( TheAI->getAiData()->m_enableRepulsors )
@@ -1196,16 +690,10 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 		}
 	}
 
-	// OpenCNC (rules 4, S-C4) the original's retaliation instead (ra3Retaliate), Generals' below not run then
-	const Bool ra3Retaliation = ra3RetaliateOn();
-	if ( ra3Retaliation )
-		ra3Retaliate( obj, damager );
-
 	//Retaliate, even if I'm dead -- we'll still get my nearby friends to get revenge!!!
 	//Also only retaliate if we're controlled by a human player and the thing that attacked me
 	//is an enemy.
 	Player *controllingPlayer = obj->getControllingPlayer();
-	if( !ra3Retaliation )	// OpenCNC (rules 4, S-C4): Generals' retaliation (its line below unchanged) only without the original's
 	if( controllingPlayer && controllingPlayer->isLogicalRetaliationModeEnabled() && controllingPlayer->getPlayerType() == PLAYER_HUMAN )
 	{
 		if( shouldRetaliateAgainstAggressor(obj, damager))
@@ -1234,20 +722,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 					CanAttackResult result = them->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, damager, CMD_FROM_AI );
 					if( result == ATTACKRESULT_POSSIBLE_AFTER_MOVING || result == ATTACKRESULT_POSSIBLE )
 					{
-						// OpenCNC (S3-4, IDA round 11 11.8): a Red Alert 3 unit on the AGGRESSIVE stance goes after it and does
-						// not come back (the original's Aggressive machine has no way back); on GUARD it comes back to its
-						// guard point (AIUpdateInterface::aiDoCommand)
-						if (ai->ra3StancesApply() && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
-						{
-							// (rules 4, S-B3 B3-1; r35 B correction 3, R35-26, E1: 7D2310 -> 572280 cmd 11, b = 1, source 0) the
-							// retaliation's attack goes through 787500. STAND-INs: who retaliates is Generals' (its friends, human
-							// players only) till S-C4 makes it the unit's own; the scope stays on that call; (E11's review I) its
-							// source: the original's 0 (the player's), ours Generals' CMD_FROM_AI (its last source: 20 or 5 for its
-							// next move's limit)
-							AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_RETAL_OLD" ) );
-							ai->aiAttackObject( damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
-						}
-						else
 						ai->aiGuardRetaliate( damager, them->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 					}
 				}
@@ -1307,11 +781,6 @@ Bool ActiveBody::shouldRetaliate(Object *obj)
 		if (!obj->getAI()->isIdle()) {
 			return false;
 		}
-		// OpenCNC (Red Alert 3, R5.7): nor one on the HOLD_FIRE or HOLD_POSITION stance (AIUpdateInterface::setRA3Stance)
-		if (TheGlobalData->m_ra3Only && (obj->getAI()->getRA3Stance() == AIUpdateInterface::RA3_STANCE_HOLD_FIRE ||
-				obj->getAI()->getRA3Stance() == AIUpdateInterface::RA3_STANCE_HOLD_POSITION)) {
-			return false;
-		}
 	} else {
 		return false; // Non-ai can't retaliate. [8/26/2003]
 	}
@@ -1344,19 +813,6 @@ void ActiveBody::attemptHealing( DamageInfo *damageInfo )
 		return;
 	}
 
-	// OpenCNC (rules 4, E138 12-01, NBM-2: 7A32D0) a Red Alert 3 PropBody is not healed either (GGC_RA3_PROPBODY_OLD /
-	// GGC_RA3_PROJ_BODY_OLD)
-	if( ra3PropBodyIgnores( getActiveBodyModuleData(), damageInfo ) )
-	{
-		damageInfo->out.m_noEffect = TRUE;
-		return;
-	}
-
-	// OpenCNC (Red Alert 3, bridges, commit 4; IDA round 20, 20.11.1: 765720 / 765A90): a heal on a Red Alert 3 bridge's
-	// shell, gatehouse or end cap goes to the bridge's parts, as its damage does (RA3BridgeBuilderBehavior::passDamage)
-	if (RA3BridgeBuilderBehavior::passDamage(getObject(), damageInfo))
-		return;
-
 	Object* obj = getObject();
 
 	// srj sez: sorry, once yer dead, yer dead.
@@ -1371,11 +827,7 @@ void ActiveBody::attemptHealing( DamageInfo *damageInfo )
 	damageInfo->out.m_actualDamageDealt = 0.0f;
 	damageInfo->out.m_actualDamageClipped = 0.0f;
 
-	// OpenCNC (rules 4, E95 11-30, the armor package: AR-3; 7D2310 / 764E20 / 75BF70, E1 + E2) the heal as it comes, not scaled
-	// by the armor (no default, no coefficient: a frozen unit's 90000% or a shrunk one's 200% are for damage only).
-	// GGC_RA3_HEAL_NOARMOR_OLD=1: times the armor, as before
-	Real amount = ra3HealNoArmorOn() ? damageInfo->in.m_amount :
-	              m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
+	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
 
 	// sanity check the damage value -- can't apply negative healing
 	if( amount > 0.0f )

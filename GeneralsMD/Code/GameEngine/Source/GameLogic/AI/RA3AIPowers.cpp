@@ -70,11 +70,13 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 
 #include <algorithm>
 #include <cctype>
@@ -239,8 +241,8 @@ Coord3D velocityOf(const Object *o)
 				const Coord3D &end = *ai->getPath()->getLastNode()->getPosition();
 				const Real dx = end.x - at.x, dy = end.y - at.y;
 				const Real d = sqrtf(dx * dx + dy * dy);
-				const Real s = (Locomotor::ra3NoPhysicsMoverOn() && ai->getRA3Mover() != nullptr) ?
-					ai->getRA3Mover()->getLoco().speed : ai->getCurLocomotorSpeed();
+				const Real s = (Locomotor::ra3NoPhysicsMoverOn() && RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() != nullptr) ?
+					RA3AIUpdateInterface::fromAI(ai)->getRA3Mover()->getLoco().speed : ai->getCurLocomotorSpeed();
 				if (d > 0.0f)
 				{
 					v.x = dx / d * s;
@@ -1060,8 +1062,8 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 					if (!passes(o))
 						continue;
 					const char *why = nullptr;
-					if (a.atObject ? !SpecialPowerModule::ra3TargetValid(source, a.power, nullptr, o, &why)
-								   : a.atPosition && !SpecialPowerModule::ra3TargetValid(source, a.power, o->getPosition(), nullptr, &why))
+					if (a.atObject ? !RA3SpecialPowerModule::ra3TargetValid(source, a.power, nullptr, o, &why)
+								   : a.atPosition && !RA3SpecialPowerModule::ra3TargetValid(source, a.power, o->getPosition(), nullptr, &why))
 						continue;
 					Object *costliest = o;
 					Real top = cost(o);
@@ -1106,7 +1108,7 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 				if (a.targetType == 2)
 				{
 					const char *why = nullptr;
-					if (!SpecialPowerModule::ra3TargetValid(source, a.power, nullptr, o, &why))
+					if (!RA3SpecialPowerModule::ra3TargetValid(source, a.power, nullptr, o, &why))
 						continue;
 				}
 				Real v = 0.0f;

@@ -56,13 +56,20 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/RA3Orders.h"	// (the AI timing continuation, item 2b) its powers through the list
 #include "Common/LogicSwitch.h"	// (e19_exp) GGC_LOGIC_ENV
 #include "Common/OpenCNCRules.h"	// (e19_exp) rules 4
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/Module/RA3AssistedPlacementBehavior.h"
+#include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, BASE1-4) Pathfinder::ra3Rules4Game
 #include "GameLogic/PartitionManager.h"	// (rules 4, R41B-11) a refinery place's footprint
@@ -197,16 +204,8 @@ Bool isOreNode(const Object *o)
 
 Int oreLeft(const Object *node)
 {
-	// (the live module's trips; what a trip brings: its template's module data)
-	const SupplyWarehouseDockUpdate *sw = nullptr;
-	for (BehaviorModule **m = node->getBehaviorModules(); *m && !sw; ++m)
-		sw = dynamic_cast<const SupplyWarehouseDockUpdate *>(*m);
-	if (!sw)
-		return 0x7FFFFFFF;
-	const ModuleInfo &mi = node->getTemplate()->getBehaviorModuleInfo();
-	for (Int i = 0; i < mi.getCount(); ++i)
-		if (const SupplyWarehouseDockUpdateModuleData *d = dynamic_cast<const SupplyWarehouseDockUpdateModuleData *>(mi.getNthData(i)))
-			return d->m_ra3DeliveryAmount > 0 ? sw->getBoxesStored() * d->m_ra3DeliveryAmount : 0x7FFFFFFF;
+	if (const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of(node))
+		return oreNode->getDeliveryAmount() > 0 ? oreNode->getBoxesStored() * oreNode->getDeliveryAmount() : 0x7FFFFFFF;
 	return 0x7FFFFFFF;
 }
 
@@ -346,7 +345,7 @@ static void addOwed(Object *o, void *userData)
 	if (!pu)
 		return;
 	for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
-		*static_cast<Int *>(userData) += e->getRA3Unpaid();
+		*static_cast<Int *>(userData) += RA3ProductionUpdate::getEntryUnpaid(e);
 }
 
 Real RA3AIPlayer::cash() const
@@ -924,12 +923,14 @@ static Bool ra3RefinerySpotOn()
 
 Bool RA3AIPlayer::ra3SuggestedSpot( const ThingTemplate *t, const Object *node, Coord3D &at, Real &angle ) const
 {
-	const DockUpdateModuleData *nd = DockUpdate::ra3PlacementDataOf(node->getTemplate());
-	const DockUpdateModuleData *rd = DockUpdate::ra3PlacementDataOf(t);
-	if (!nd || !nd->m_ra3PlacementInfo || !rd || !rd->m_ra3AssistedPlacement)
+	const RA3AssistedPlacementInfoBehaviorModuleData *info = RA3AssistedPlacementInfoBehavior::dataOf(node->getTemplate());
+	const RA3AssistedPlacementBehaviorModuleData *ap = RA3AssistedPlacementBehavior::dataOf(t);
+	if (!info || !ap)
 		return FALSE;
+	const Coord3D offset = info->m_suggestedOffset;
+	const UnsignedInt hintFlags = ap->m_placementHintFlags;
 	// the mine's transform x its SuggestedOffset
-	const Vector3 in(nd->m_ra3PlacementOffset.x, nd->m_ra3PlacementOffset.y, nd->m_ra3PlacementOffset.z);
+	const Vector3 in(offset.x, offset.y, offset.z);
 	Vector3 v;
 	Matrix3D::Transform_Vector(*node->getTransformMatrix(), in, &v);
 	at.set(v.X, v.Y, v.Z);
@@ -940,9 +941,9 @@ Bool RA3AIPlayer::ra3SuggestedSpot( const ThingTemplate *t, const Object *node, 
 	const Real dx = np.x - at.x, dy = np.y - at.y, dz = np.z - at.z;
 	if (dx * dx + dy * dy + dz * dz > 0.0001f)
 	{
-		if (rd->m_ra3PlacementHintFlags & 2)
+		if (hintFlags & 2)
 			angle = DETMATH_atan2f(dy, dx);
-		else if (rd->m_ra3PlacementHintFlags & 4)
+		else if (hintFlags & 4)
 			angle = -DETMATH_atan2f(dy, dx);
 	}
 	return TRUE;
@@ -1222,7 +1223,7 @@ Bool RA3AI::deployPoint( Object *unit, const AbilityDef &a, Coord3D &out, const 
 		if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
 			return FALSE;
 		const char *why = nullptr;
-		const Bool ok = SpecialPowerModule::ra3TargetValid(unit, a.power, &p, nullptr, &why);
+		const Bool ok = RA3SpecialPowerModule::ra3TargetValid(unit, a.power, &p, nullptr, &why);
 		if (tell && !ok)
 			fprintf(stderr, "[aideploy] f%u %u %s: %.2f %.2f %.2f refused: %s\n", TheGameLogic->getFrame(), (UnsignedInt)unit->getID(),
 					unit->getTemplate()->getName().str(), p.x, p.y, p.z, why != nullptr ? why : "?");

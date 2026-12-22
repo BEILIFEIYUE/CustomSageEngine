@@ -34,7 +34,6 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BitFlagsIO.h"
-#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, E266 12-16, GARRISON_PARKED: GGC_LOGIC_ENV)
 #include "Common/Upgrade.h"
 #include "Common/GlobalData.h"
 #include "Common/GameAudio.h"
@@ -52,8 +51,6 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/OpenContain.h"
-#include "GameLogic/Module/RA3AttachUpdate.h"
-#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -86,10 +83,6 @@ OpenContainModuleData::OpenContainModuleData()
  	m_allowEnemiesInside = TRUE;
  	m_allowNeutralInside = TRUE;
 	m_allowOwnPlayerInside = FALSE;
-	m_ra3PassDisabilityToRiders = FALSE;
-	m_ra3IgnoreDisabledForRiders = MAKE_DISABLED_MASK2( DISABLED_UNDERPOWERED, DISABLED_EMP );
-	m_ra3ShowPips = TRUE;
-	m_ra3SlingMax = 0;
 	m_firePointBone = "FIREPOINT";
 }
 
@@ -137,13 +130,6 @@ void parsePassengerUpgrade(INI *ini, void *, void *store, const void *)
 		{ "AllowOwnPlayerInsideOverride",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_allowOwnPlayerInside ) },
 		{ "FirePointBone",						INI::parseAsciiString,	nullptr, offsetof( OpenContainModuleData, m_firePointBone ) },
 		{ "PassengerUpgrade",					parsePassengerUpgrade,	nullptr, offsetof( OpenContainModuleData, m_passengerUpgrades ) },
-		{ "RA3StatusWhileContaining",	INI::parseAsciiStringVector,	nullptr, offsetof( OpenContainModuleData, m_ra3StatusWhileContaining ) },
-		{ "RA3PassDisabilityToRiders",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_ra3PassDisabilityToRiders ) },
-		{ "RA3IgnoreDisabledBitsForRiders",	DisabledMaskType::parseFromINI,	nullptr, offsetof( OpenContainModuleData, m_ra3IgnoreDisabledForRiders ) },
-		{ "RA3ShowPips",	INI::parseBool,	nullptr, offsetof( OpenContainModuleData, m_ra3ShowPips ) },
-		{ "RA3SlingBone",	INI::parseAsciiString,	nullptr, offsetof( OpenContainModuleData, m_ra3SlingBone ) },
-		{ "RA3SlingMax",	INI::parseInt,	nullptr, offsetof( OpenContainModuleData, m_ra3SlingMax ) },
-		{ "RA3SlingFilter",	parsePassengerFilter,	nullptr, offsetof( OpenContainModuleData, m_ra3SlingFilter ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -260,11 +246,6 @@ UpdateSleepTime OpenContain::update()
 //-------------------------------------------------------------------------------------------------
 void OpenContain::addOrRemoveObjFromWorld(Object* obj, Bool add)
 {
-	// OpenCNC (Red Alert 3, R11.1 (2)): out of the world, it has Red Alert 3's NOT_IN_WORLD (what acts on what is in the
-	// world leaves it alone: the repair drones, the attaching weapons, the damage)
-	if (TheGlobalData->m_ra3Only)
-		RA3WeaponStatuses::setByEngine(obj, "NOT_IN_WORLD", !add);
-
 	//
 	// it's expensive to add and remove structures from the pathfinder, but we really shouldn't
 	// be doing it anyway as it doesn't make much sense to contain a structure, but we'll
@@ -299,9 +280,9 @@ void OpenContain::addOrRemoveObjFromWorld(Object* obj, Bool add)
 		// remove rider from partition manager
 		ThePartitionManager->unRegisterObject( obj );
 
-		// hide the drawable associated with rider (except RA3 SlingUnderBone external cargo, 0x007C6060)
+		// hide the drawable associated with rider
 		if( obj->getDrawable() )
-			obj->getDrawable()->setDrawableHidden( isRA3SlingRider( obj ) ? false : true );
+			obj->getDrawable()->setDrawableHidden( true );
 
 		// remove object from pathfind map
 		TheAI->pathfinder()->removeObjectFromPathfindMap( obj );
@@ -331,11 +312,6 @@ void OpenContain::addOrRemoveObjFromWorld(Object* obj, Bool add)
 //-------------------------------------------------------------------------------------------------
 void OpenContain::addToContain( Object *rider )
 {
-	// (multi-game 1.3.17c2) a Command & Conquer 3 booby trap on it that keeps everyone out (a tech building's, a husk's): it
-	// goes off instead (RA3AttachUpdate)
-	if( rider && RA3AttachUpdate::trapKeepsOut(getObject(), rider) )
-		return;
-
 	if( getObject()->checkAndDetonateBoobyTrap(rider) )
 	{
 		// Whoops, I was mined.  Cancel if I (or they) am now dead.
@@ -861,60 +837,6 @@ void OpenContain::onContaining( Object *rider, Bool wasSelected )
 		enterSound.setObjectID(getObject()->getID());
 		TheAudio->addAudioEvent(&enterSound);
 	}
-	ra3PassengersChanged( rider, TRUE );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, result-A package 3 C) see the header */
-//-------------------------------------------------------------------------------------------------
-Bool OpenContain::ra3PassesDisabledToRiders( DisabledType type ) const
-{
-	const OpenContainModuleData *d = getOpenContainModuleData();
-	return d->m_ra3PassDisabilityToRiders && !d->m_ra3IgnoreDisabledForRiders.test( type );
-}
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R5.8): who is inside. The status CONTAINER_OCCUPIED for its weapons while anyone is
-	* (RA3WeaponStatuses: the IFV's own launchers stop), and the upgrades the PassengerUpgrades give while a
-	* passenger they take is inside (its SecondaryObjectListenerModule: the IFV's weapon by who that is). */
-//-------------------------------------------------------------------------------------------------
-void OpenContain::ra3PassengersChanged( Object *rider, Bool entered )
-{
-	if (!TheGlobalData->m_ra3Only)
-		return;
-	Object *us = getObject();
-	// (R11.1 (2)) its ObjectStatusWhileContaining (the Twinblade's CANNOT_LAND_AT_AIRFIELD too)
-	const std::vector<AsciiString> &whileContaining = getOpenContainModuleData()->m_ra3StatusWhileContaining;
-	if (whileContaining.empty() || !RA3WeaponStatuses::engineStatuses())
-		RA3WeaponStatuses::set(us, "CONTAINER_OCCUPIED", getContainCount() > 0);
-	else
-		for (const AsciiString &st : whileContaining)
-			RA3WeaponStatuses::set(us, st.str(), getContainCount() > 0);
-	if (!rider)
-		return;
-	// (R11.1 (2)) in a garrison: INSIDE_GARRISON (the Shinobi throws his shuriken from there, not his sword)
-	if (isGarrisonable())
-		RA3WeaponStatuses::setByEngine(rider, "INSIDE_GARRISON", entered);
-	for (const OpenContainModuleData::PassengerUpgrade &pu : getOpenContainModuleData()->m_passengerUpgrades)
-	{
-		if (!pu.filter.matches(rider, us))
-			continue;
-		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(pu.upgrade);
-		if (!u)
-			continue;
-		if (entered)
-		{
-			if (!us->hasUpgrade(u))
-				us->giveUpgrade(u);
-			continue;
-		}
-		// out: unless another one inside gives it too
-		Bool still = FALSE;
-		for (ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it)
-			if (*it != rider && pu.filter.matches(*it, us))
-				still = TRUE;
-		if (!still && us->hasUpgrade(u))
-			us->removeUpgrade(u);
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -924,8 +846,6 @@ void OpenContain::onRemoving( Object *rider)
 	AudioEventRTS exitSound = *getObject()->getTemplate()->getSoundExit();
 	exitSound.setObjectID(getObject()->getID());
 	TheAudio->addAudioEvent(&exitSound);
-
-	ra3PassengersChanged( rider, FALSE );
 
 	if (rider) {
 		// This is a misnomer, but it makes it clearer for the user.
@@ -974,9 +894,6 @@ void OpenContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *n
 
 	// last-minute change: don't allow units from multiple (different) players to occupy the same
 	// unit. so eject everyone else if they aren't controlled by the same player. (srj)
-	// OpenCNC (rules 4, Phase 1B-2: retail 0x751350 OpenContain_evictOther only evicts KINDOF_STEALTH_GARRISON occupants, E1)
-	const char *contestOld = GGC_LOGIC_ENV("GGC_RA3_CONTEST_GARRISON_OLD");
-	const Bool ra3StealthEvictOnly = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(contestOld && contestOld[0] == '1');
 	for( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
 	{
 		// save the rider...
@@ -987,8 +904,7 @@ void OpenContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *n
 		++it;
 
 		// call it
-		if( rider->getControllingPlayer() != other->getControllingPlayer() &&
-			(!ra3StealthEvictOnly || rider->isKindOf( KINDOF_STEALTH_GARRISON )) )
+		if( rider->getControllingPlayer() != other->getControllingPlayer() )
 		{
 			if( rider->getAI() )
 			{
@@ -1011,14 +927,6 @@ void OpenContain::onCollide( Object *other, const Coord3D *loc, const Coord3D *n
 
 	// finally, we must have space to contain it.
 	if( !isValidContainerFor( other, TRUE ) )
-		return;
-
-	const Bool heliBoardOld = (GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') ||
-		(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1');
-	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-	if (!heliBoardOld && Pathfinder::ra3Rules4Game() && getObject()->isKindOf( KINDOF_AIRCRAFT ) &&
-	    !(parked >= 0 && RA3WeaponStatuses::isOn( getObject(), parked )) &&
-	    (getObject()->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || getObject()->isSignificantlyAboveTerrain()))
 		return;
 
 	addToContain(other);
@@ -1066,69 +974,21 @@ void OpenContain::onDie( const DamageInfo * damageInfo )
 	removeAllContained();
 }
 
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: GARRISON_PARKED; R52TA-9, r52_result_TA 3-3: 71F570, E2 71F5DF-71F5F9) the
-	container's own test of a rider begins with: its owner has KindOf 251 AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED and has not
-	status 173 PARKED_AT_AIRFIELD -> no. So a Century Bomber in the air, taking off or landing takes no one (the collide's take,
-	the enter order's test, 7FDDF0 on the way and the cursor all come here). Ours: status 173 is the derived one
-	(JetAIUpdate::ra3ParkedAtAirfield: in its place at its airfield, not taking off or landing).
-	GGC_RA3_GARRISON_PARKED_OLD=1: no such test, as before */
-//-------------------------------------------------------------------------------------------------
-static Bool ra3GarrisonParkedBars( const Object *us )
-{
-	if (!us->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ))
-		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_GARRISON_PARKED_OLD");
-	if (!Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
-		return FALSE;
-	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-	return !(parked >= 0 && RA3WeaponStatuses::isOn( us, parked ));
-}
-
 // ------------------------------------------------------------------------------------------------
 /** Check to see if we are a valid container for 'obj' */
 // ------------------------------------------------------------------------------------------------
-Bool OpenContain::isRA3SlingRider(const Object *obj) const
-{
-	if (obj == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
-	if (old != nullptr && old[0] == '1')
-		return FALSE;
-	const OpenContainModuleData *modData = getOpenContainModuleData();
-	return modData->m_ra3SlingBone.isNotEmpty() && modData->m_ra3SlingFilter.isSet() &&
-	       modData->m_ra3SlingFilter.matches(obj, getObject());
-}
-
 Bool OpenContain::isValidContainerFor(const Object* obj, Bool checkCapacity) const
 {
 	const Object *us = getObject();
 	const OpenContainModuleData *modData = getOpenContainModuleData();
-	const char *twinVehOld = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
-	const Bool ra3FilterOverridesAllowKind = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-		!(twinVehOld != nullptr && twinVehOld[0] == '1') && modData->m_passengerFilter.isSet();
 
 	// if we have any kind of masks set then we must make that check
-	if ((!ra3FilterOverridesAllowKind && obj->isAnyKindOf( modData->m_allowInsideKindOf ) == FALSE) ||
+	if (obj->isAnyKindOf( modData->m_allowInsideKindOf ) == FALSE ||
 			obj->isAnyKindOf( modData->m_forbidInsideKindOf ) == TRUE)
 	{
 		return false;
 	}
-	// (OpenCNC, Red Alert 3) its PassengerFilter
 	if (modData->m_passengerFilter.isSet() && !modData->m_passengerFilter.matches(obj, us))
-		return false;
-	// Retail 0x007C6060: PassengerData per-subslot MaxPassengers (e.g. Twinblade SlingUnderBone allows max 1 vehicle)
-	if (checkCapacity && isRA3SlingRider(obj) && modData->m_ra3SlingMax > 0)
-	{
-		Int slungCount = 0;
-		for (ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it)
-			if (*it != obj && isRA3SlingRider(*it))
-				++slungCount;
-		if (slungCount >= modData->m_ra3SlingMax)
-			return false;
-	}
-	// OpenCNC (rules 4, E266 12-16, GARRISON_PARKED; R52TA-9: 71F570) an aircraft of KindOf 251 not parked at its airfield takes no one
-	if (ra3GarrisonParkedBars( us ))
 		return false;
 
  	//
@@ -1470,24 +1330,6 @@ void OpenContain::redeployOccupants()
 //-------------------------------------------------------------------------------------------------
 void OpenContain::putObjAtNextFirePoint( Object *obj )
 {
-	// Retail 0x007C6060 / 0x00782F30: SlingUnderBone external rider hangs visibly under BonePrefix (e.g. BONE_GARRISON for Twinblade)
-	if ( obj != nullptr && isRA3SlingRider( obj ) )
-	{
-		const OpenContainModuleData *modData = getOpenContainModuleData();
-		Coord3D bonePos = *getObject()->getPosition();
-		Matrix3D boneMtx = *getObject()->getTransformMatrix();
-		if ( !getObject()->getSingleLogicalBonePosition( modData->m_ra3SlingBone.str(), &bonePos, &boneMtx ) )
-		{
-			AsciiString numbered( modData->m_ra3SlingBone );
-			numbered.concat( "01" );
-			getObject()->getSingleLogicalBonePosition( numbered.str(), &bonePos, &boneMtx );
-		}
-		obj->setTransformMatrix( &boneMtx );
-		if ( Drawable *d = obj->getDrawable() )
-			d->setDrawableHidden( false );
-		return;
-	}
-
 	//
 	// first, if we need to load the 3D point data from the art do so, if we've already
 	// determined there is no firepoints in the current art we will avoid searching for

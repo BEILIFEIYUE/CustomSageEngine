@@ -41,15 +41,17 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
-#include "GameLogic/Module/JetAIUpdate.h"	// (S-E2b W-3d: the hover)
+#include "GameLogic/Module/RA3JetAIUpdate.h"	// (S-E2b W-3d: the hover)
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/Object.h"
 #include "Common/ThingTemplate.h"	// (OpenCNC, round 17: the WINGS log's names)
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-5: the SPEED fold read when asked)
 #include "GameLogic/SageFsm.h"	// (F10 third, D-3: the native aircraft path)
@@ -1227,7 +1229,7 @@ void Locomotor::ra3NewPath(Object* obj, Path* path)
 	// (MOVE14) is the old mover's
 	if (RA3Mover::handles(obj, this))
 	{
-		if (AIUpdateInterface *ai = obj->getAI())
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 			ai->ra3MoverNewPath(path);
 		return;
 	}
@@ -1480,8 +1482,7 @@ static Bool ra3TakeoffKeepsFacing(Object* obj, const Coord3D& goalPos)
 {
 	if (!Pathfinder::ra3Rules4Game())
 		return FALSE;
-	AIUpdateInterface *ai = obj->getAI();
-	const JetAIUpdate *jet = ai != nullptr ? ai->getJetAIUpdate() : nullptr;
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of(obj);
 	if (jet == nullptr || !jet->friend_ra3TakingOff())
 		return FALSE;
 	const Real dx = goalPos.x - obj->getPosition()->x, dy = goalPos.y - obj->getPosition()->y;
@@ -1720,7 +1721,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 	physics->setTurning(TURN_NONE);
 	// OpenCNC (Red Alert 3, R11.3): sent by the reverse move order (AIUpdateInterface::isRA3ReverseMove), one that can
 	// drives backwards all the way, at its ReverseMoveSpeed (not what flies on wings or thrust)
-	const AIUpdateInterface *reverseAI = m_template->m_ra3CanReverseMove ? obj->getAI() : nullptr;
+	const RA3AIUpdateInterface *reverseAI = m_template->m_ra3CanReverseMove ? RA3AIUpdateInterface::of(obj) : nullptr;
 	const Bool reverse = reverseAI && reverseAI->isRA3ReverseMove() && m_template->m_appearance != LOCO_WINGS &&
 	                     m_template->m_appearance != LOCO_THRUST;
 	// OpenCNC (S3-3): a Red Alert 3 move that has just started turns to its path first (ra3StartTurn)
@@ -1880,7 +1881,7 @@ static Real ra3MatchTargetsSpeed(const Object *obj, Real top)
 		return top;
 	const AIUpdateInterface *ai = obj->getAI();
 	const Object *target = ai ? ai->getCurrentVictim() : nullptr;
-	const AIUpdateInterface *targetAI = target ? target->getAI() : nullptr;
+	const RA3AIUpdateInterface *targetAI = RA3AIUpdateInterface::of(target);
 	const RA3Mover *targetMover = targetAI ? targetAI->getRA3Mover() : nullptr;
 	if (targetMover == nullptr)
 		return top;
@@ -1950,7 +1951,7 @@ Real Locomotor::ra3BrakePerStep(const Object *obj) const
 {
 	const BodyModuleInterface *body = obj->getBodyModule();
 	const BodyDamageType bdt = body ? body->getDamageState() : BODY_PRISTINE;
-	const AIUpdateInterface *ai = obj->getAI();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 	RA3StepParams p;
 	p.maxSpeed = getMaxSpeedForCondition(bdt);
 	if (m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove())
@@ -2025,9 +2026,8 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 		const BodyModuleInterface *body = obj->getBodyModule();
 		const BodyDamageType bdt = body ? body->getDamageState() : BODY_PRISTINE;
 		const Bool damaged = !IS_CONDITION_BETTER( bdt, TheGlobalData->m_movementPenaltyDamageState );
-		const AIUpdateInterface *ai = obj->getAI();
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 		RA3MoverLoco &loco = mover->getLoco();
-		// +164: the reverse move order (R11.3); its speed is ReverseMoveSpeed's part of its top speed (75C8C0)
 		loco.reverse = m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove();
 		RA3StepParams p;
 		p.appearance = m_template->m_ra3Appearance;
@@ -2064,7 +2064,8 @@ void Locomotor::locoUpdate_ra3Mover(Object* obj, RA3Mover* mover, Real desiredSp
 		goalPos = mover->getGoal();
 		if (physics != nullptr)
 		{
-			physics->ra3WakeForMoverPose();
+			if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>(physics))
+				ra3Phys->ra3WakeForMoverPose();
 			physics->setTurning(loco.turnDir > 0 ? TURN_POSITIVE : (loco.turnDir < 0 ? TURN_NEGATIVE : TURN_NONE));
 		}
 		else
@@ -3872,7 +3873,7 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 	// a HOVER flier on the mover stops dead: the mover's speed 0 (its next path from standing); PF-05 leaves it no velocity, so the
 	// brake below has nothing to brake
 	if (RA3Mover::hoverFlyOn(obj, this))
-		if (AIUpdateInterface *ai = obj->getAI())
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 			if (RA3Mover *mover = ai->getRA3Mover())
 			{
 				if (RA3Mover::droneHoverMoverOn(obj, this) && mover->getLoco().speed > 0.0f)
@@ -3883,7 +3884,7 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 	// with a mover: the facing 7159F0 took at its path's first node dropped (its next path takes the facing it has then); speed and
 	// braking as they were. GGC_RA3_MOVER_H0_CLEAR_OLD=1: only the HOVER fliers' above, as before
 	if (RA3Mover::h0ClearOn(obj))
-		if (AIUpdateInterface *ai = obj->getAI())
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 			if (RA3Mover *mover = ai->getRA3Mover())
 				mover->ra3H0Drop();
 	// OpenCNC (rules 4, Allied Playtest-17 #10: ra3_1.12.game.i64 0x7D8120 -> 0x778800, E1 + E2)
@@ -3891,7 +3892,7 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 	// whereas winged aircraft use maintainCurrentPositionWings to circle at cruising speed.
 	// GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD=1: only HOVER fliers zeroed m_loco.speed, as before.
 	if (ra3LocoStopSpeedZeroOn() && !RA3Mover::wingsOn(obj))
-		if (AIUpdateInterface *ai = obj->getAI())
+		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 			if (RA3Mover *mover = ai->getRA3Mover())
 				mover->ra3HoverStop();
 
@@ -3902,7 +3903,7 @@ Bool Locomotor::locoUpdate_maintainCurrentPosition(Object* obj)
 	{
 		if (ra3NoPhysicsMoverOn())
 		{
-			if (AIUpdateInterface *ai = obj->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 				if (RA3Mover *mover = ai->getRA3Mover())
 					mover->ra3HoverStop();
 			return TRUE;
@@ -4017,8 +4018,7 @@ void Locomotor::ra3HoldJoin(Object* obj)
 {
 	if (obj == nullptr || m_template->m_appearance != LOCO_WINGS || isRA3Vertical() || !ra3CircleJoinOn(obj))
 		return;
-	AIUpdateInterface *ai = obj->getAI();
-	const JetAIUpdate *jet = ai != nullptr ? ai->getJetAIUpdate() : nullptr;
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of(obj);
 	if ((jet != nullptr && jet->ra3Hover(nullptr)) || m_template->m_ra3CirclingRadius <= 0.0f)
 		return;
 	const ObjectID me = obj->getID();
@@ -4119,7 +4119,7 @@ void Locomotor::ra3UpdateSpeedHeightOffset(const Object *obj, const PhysicsBehav
 	const BodyDamageType bdt = obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE;
 	const Real top = getMaxSpeedForCondition(bdt);
 	Real cur = physics != nullptr ? fabs(physics->getForwardSpeed2D()) : 0.0f;
-	const AIUpdateInterface *ai = obj->getAI();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 	if (RA3Mover::handles(obj, this) && ai != nullptr && ai->getRA3Mover() != nullptr)
 	{
 		Coord3D pose;
@@ -4231,8 +4231,8 @@ Real Locomotor::ra3EffectivePreferredHeight(const Object *obj, const Coord3D &po
 	{
 		const PhysicsBehavior *physics = obj->getPhysics();
 		Real curSpeed = physics != nullptr ? fabs(physics->getForwardSpeed2D()) : 0.0f;
-		if (RA3Mover::handles(obj, this) && ai != nullptr && ai->getRA3Mover() != nullptr)
-			curSpeed = ai->getRA3Mover()->getLoco().speed;
+		if (RA3Mover::handles(obj, this) && RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() != nullptr)
+			curSpeed = RA3AIUpdateInterface::fromAI(ai)->getRA3Mover()->getLoco().speed;
 		const Real lookDist = m_template->m_ra3LookAheadMult * 15.0f * curSpeed;
 		if (lookDist > 1.0f)
 		{
@@ -4306,7 +4306,7 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 	// damaged top speed x CirclingSpeed at once, as 11-10's W
 	if (RA3Mover::wingsOn(obj))
 	{
-		AIUpdateInterface *wai = obj->getAI();
+		RA3AIUpdateInterface *wai = RA3AIUpdateInterface::of(obj);
 		RA3Mover *mover = wai != nullptr ? wai->ra3MoverForHold() : nullptr;
 		if (mover != nullptr)
 		{
@@ -4356,14 +4356,15 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 			}
 			// (S-E2b = SM-13 W-3d; r28 C, E1 + E3: 7DCFD0 case 2 toward the explicit point, never the hold circle; test18-1
 			// f7172-f9301: over its master, still) after its take-off it hovers: the step goes to the take-off's top
-			// (JetAIUpdate::ra3Hover) and stops there (holdStep holds the step to the distance left). STAND-IN: 7DCFD0 case 2's
+			// (RA3JetAIUpdate::ra3Hover) and stops there (holdStep holds the step to the distance left). STAND-IN: 7DCFD0 case 2's
 			// own step for WINGS on its point (r28 C 8-6) as holdStep's
 			Coord3D hoverAt;
-			const JetAIUpdate *wjet = wai->getJetAIUpdate();
+			const RA3JetAIUpdate *wjet = wai->getRA3JetAIUpdate();
 			if (wjet != nullptr && wjet->ra3Hover(&hoverAt))
 				spot = hoverAt;
 			mover->holdStep(obj, spot, want, up, down);
-			physics->ra3WakeForMoverPose();
+			if (RA3PhysicsBehavior *ra3Phys = dynamic_cast<RA3PhysicsBehavior *>(physics))
+				ra3Phys->ra3WakeForMoverPose();
 			return;
 		}
 	}
@@ -4420,7 +4421,7 @@ void Locomotor::maintainCurrentPositionWings(Object* obj, PhysicsBehavior *physi
 				Real heading = DETMATH_atan2(ty, tx);
 				const Bool facingOld = GGC_LOGIC_ENV("GGC_RA3_WINGS_IDLE_FACING_OLD") && GGC_LOGIC_ENV("GGC_RA3_WINGS_IDLE_FACING_OLD")[0] == '1';
 				AIUpdateInterface *ra3Ai = obj->getAI();
-				const SageMachine *ra3Machine = ra3Ai != nullptr ? dynamic_cast<const SageMachine *>(ra3Ai->ra3RootMachine()) : nullptr;
+				const SageMachine *ra3Machine = ra3Ai != nullptr ? dynamic_cast<const SageMachine *>(ra3Ai->getRootStateMachine()) : nullptr;
 				const Int ra3Mode = ra3Machine != nullptr ? ra3Machine->getMode() : -1;
 				const Bool ra3NativeAir = ra3Mode == 1 || ra3Mode == 2 || ra3Mode == 4 || ra3Mode == 13 || ra3Mode == 14 || ra3Mode == 15 || ra3Mode == 16;
 				if (!facingOld && ra3NativeAir && getMinSpeed() > 0 && obj->isAboveTerrain())

@@ -99,11 +99,8 @@ public:
 	Bool					m_teamDisguised;
 	Bool					m_useRiderStealth;
   Bool          m_grantedBySpecialPower;
-  Bool          m_grantKeptOnCommands;   ///< OpenCNC (Red Alert 3, R5.10): a granted stealth stays on a player's command
-  Real          m_ra3ReinvisibilityDelay; ///< OpenCNC (rules 4, E88 11-29, R41C-7): the GameObject's ReinvisibilityDelay, seconds (< 0: none)
-  Bool          m_ra3DisguiseInstant;     ///< OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9): a Red Alert 3 disguise, no transition
-	Bool m_ra3FieldFireStatus;	///< OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS): the Mirage field's (the importer's): its weapons' states at the frame's start
-	Bool m_ra3Camouflage;	///< OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: InvisibilityManagerSettings CamouflageDetectorObjectFilter, 0x4DF5F0, E1 + E2)
+  Bool          m_grantKeptOnCommands;   ///< OpenCNC: a granted stealth stays on a player's command
+	Bool m_cc3Camouflage;	///< OpenCNC (multi-game): Command & Conquer 3 InvisibilityType CAMOUFLAGE
 
   StealthUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -137,8 +134,6 @@ public:
 	const ThingTemplate *getDisguisedTemplate() { return m_disguiseAsTemplate; }
 	void markAsDetected( UnsignedInt numFrames = 0 );
 	void disguiseAsObject( const Object *target ); //wrapper function for ease.
-	/// OpenCNC (Red Alert 3, R5.10): disguised as a template of a player (the Mirage tank as a tree, the neutral player's)
-	void disguiseAsTemplate( const ThingTemplate *tmpl, Int playerIndex );
 	Real getFriendlyOpacity() const;
 	UnsignedInt getStealthDelay() const { return getStealthUpdateModuleData()->m_stealthDelay; }
 	UnsignedInt getStealthLevel() const { return getStealthUpdateModuleData()->m_stealthLevel; }
@@ -162,19 +157,6 @@ protected:
 	void changeVisualDisguise();
 
 	UpdateSleepTime calcSleepTime() const;
-	/// OpenCNC (rules 4, E88 11-29, R41C-7) the original's reinvisibility delay (StealthUpdate.cpp)
-	Bool ra3ReinvisOn() const;
-	void ra3NoteSeen();
-	Bool ra3ReinvisWaits() const;
-	/// OpenCNC (rules 4, E220 12-08, 10'-e DISGUISE_INSTANT: R48C-9) its disguise without a transition: RA3DisguiseInstant, a Red Alert 3 game of
-	/// rules 4, GGC_RA3_DISGUISE_INSTANT_OLD not 1, not dying; ra3DisguiseNow: taking it on, the transition's half-way point now
-	Bool ra3DisguiseInstantOn() const;
-	void ra3DisguiseNow();
-	/// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: R49A-5 / R50TB-2) the Mirage field's: not stealthed while one of the object's weapons
-	/// was not Ready at the frame's start (RA3FieldFireStatus, a Red Alert 3 game of rules 4, GGC_RA3_FIELD_FIRESTATUS_OLD not 1); ra3FieldLog:
-	/// the print (GGC_RA3_FIELD_LOG=1)
-	Bool ra3FieldFireStatusOn() const;
-	void ra3FieldLog( const char *what ) const;
 
 private:
 	UnsignedInt						m_stealthAllowedFrame;
@@ -193,7 +175,6 @@ private:
 	Bool									m_transitioningToDisguise;	//Set when we are disguising -- clear when we're transitioning out of.
 	Bool									m_disguised;								//We're disguised as far as other players are concerned.
 	UnsignedInt						m_framesGranted;						//0 means forever... everything else is number of frames before stealth lost.
-	UnsignedInt						m_ra3ReinvisFrame;					///< OpenCNC (rules 4, E88 11-29, R41C-7): not stealthed before this frame
 
 	// runtime xfer members (does not need saving)
 	Bool									m_xferRestoreDisguise;			//Tells us we need to restore our disguise

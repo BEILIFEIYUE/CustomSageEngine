@@ -1,0 +1,103 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "PreRTS.h"
+
+#include "GameLogic/Module/RA3MoneyGainAttachUpdate.h"
+#include "Common/Money.h"
+#include "Common/Player.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameClient/InGameUI.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
+
+namespace
+{
+Bool hasMoneyStatus(const Object *obj, const AsciiString &status)
+{
+	if (RA3WeaponStatuses::isOn(obj, status.str()))
+		return TRUE;
+	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
+	return bit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)bit);
+}
+} // namespace
+
+void RA3MoneyGainAttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	RA3AttachUpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "MoneyOnParentDeath", INI::parsePercentToReal, nullptr, offsetof(RA3MoneyGainAttachUpdateModuleData, m_moneyOnParentDeath) },
+		{ "MoneyRequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3MoneyGainAttachUpdateModuleData, m_moneyRequiredStatus) },
+		{ "MoneyForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3MoneyGainAttachUpdateModuleData, m_moneyForbiddenStatus) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+RA3MoneyGainAttachUpdate::RA3MoneyGainAttachUpdate( Thing *thing, const ModuleData *moduleData )
+	: RA3AttachUpdate( thing, moduleData )
+{
+}
+
+RA3MoneyGainAttachUpdate::~RA3MoneyGainAttachUpdate() {}
+
+void RA3MoneyGainAttachUpdate::onParentDiedPayout( Object *parent )
+{
+	if (!parent)
+		return;
+	const RA3MoneyGainAttachUpdateModuleData *d = getRA3MoneyGainAttachUpdateModuleData();
+	Object *obj = getObject();
+	Bool pays = TRUE;
+	if (RA3WeaponStatuses::engineStatuses())
+	{
+		for (const AsciiString &st : d->m_moneyForbiddenStatus)
+			if (hasMoneyStatus(parent, st))
+				pays = FALSE;
+		if (!d->m_moneyRequiredStatus.empty())
+		{
+			Bool any = FALSE;
+			for (const AsciiString &st : d->m_moneyRequiredStatus)
+				any = any || hasMoneyStatus(parent, st);
+			pays = pays && any;
+		}
+	}
+	if (pays && d->m_moneyOnParentDeath > 0.0f && obj && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney())
+	{
+		const Real parentPrice = Object::ra3PurchasePriceOn()
+			? parent->getRA3PurchasePrice()
+			: (Real)parent->getTemplate()->friend_getBuildCost();
+		const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
+		if (amount > 0)
+		{
+			obj->getControllingPlayer()->getMoney()->deposit(amount);
+			if (TheInGameUI)
+				TheInGameUI->addRA3CashFloatingText(parent, (Int)amount, obj->getControllingPlayer());
+		}
+	}
+}
+
+void RA3MoneyGainAttachUpdate::crc( Xfer *xfer ) { RA3AttachUpdate::crc( xfer ); }
+void RA3MoneyGainAttachUpdate::xfer( Xfer *xfer )
+{
+	XferVersion v = 1;
+	xfer->xferVersion( &v, 1 );
+	RA3AttachUpdate::xfer( xfer );
+}
+void RA3MoneyGainAttachUpdate::loadPostProcess() { RA3AttachUpdate::loadPostProcess(); }

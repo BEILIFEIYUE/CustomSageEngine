@@ -35,7 +35,11 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/CreateModule.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/GameAudio.h"
 #include "Common/SpecialPower.h"
@@ -45,16 +49,17 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, E147 RP11 (c)-2) RA3Mover::takePose
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/ObjectCreationList.h"
-#include "GameLogic/Module/RA3DisguiseUpdate.h"	// (rules 4, SM-17) LOSE_STEALTH_ON_TRIGGER
+#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"	// (rules 4, SM-17) LOSE_STEALTH_ON_TRIGGER
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/RA3AttachUpdate.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: TRANSFER_ON_REPLACE_SELF)
+#include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
@@ -296,7 +301,7 @@ static const Real REPLACE_TURN_DONE = 0.0001f;
 static void ra3PosAfterStep( const Object *obj, Coord3D &at )
 {
 	const AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
-	const RA3Mover *mover = ai != nullptr ? ai->getRA3Mover() : nullptr;
+	const RA3Mover *mover = ai != nullptr ? RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() : nullptr;
 	Coord3D pose;
 	Real ax, ay;
 	if (mover != nullptr && mover->takePose(TheGameLogic->getFrame(), &pose, &ax, &ay))
@@ -433,7 +438,7 @@ static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModule
 	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
 	const Bool busy = ai != nullptr && unpackFrames > 0;
 	if (busy)
-		ai->ra3StartBusy(now + unpackFrames);
+		RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(now + unpackFrames);
 	if (logAbility())
 		fprintf(stderr, "[ra3ability] frame %u %s: its trigger's unit: %s%s till %u\n", now, obj->getTemplate()->getName().str(),
 			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + unpackFrames : now);
@@ -569,11 +574,11 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		}
 	}
-	// (S-A2, K: AIUpdateInterface::ra3KeepPowerOrder) its order while its unit is busy or frozen from an ability: kept in
+	// (S-A2, K: RA3AIUpdateInterface::ra3KeepPowerOrder) its order while its unit is busy or frozen from an ability: kept in
 	// the one slot, not started (not an order from its own trigger: the chained power, a weapon's power)
 	if (specialPowerTemplate != nullptr && specialPowerTemplate == d->m_specialPowerTemplate && s_ownCalls == 0 && keepPowerOn())
 		if (AIUpdateInterface *ai = getObject()->getAI())
-			if (ai->ra3KeepPowerOrder(specialPowerTemplate, targetObj, targetPos, s_orderAngle, commandOptions))
+			if (RA3AIUpdateInterface::fromAI(ai)->ra3KeepPowerOrder(specialPowerTemplate, targetObj, targetPos, s_orderAngle, commandOptions))
 				return TRUE;
 	if (!specialPowerTemplate || specialPowerTemplate != d->m_specialPowerTemplate || m_state != STATE_IDLE)
 		return FALSE;
@@ -606,14 +611,14 @@ Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 		RA3WeaponStatuses::set(getObject(), "SPECIALABILITY_ACTIVE", TRUE);
 	}
 	// OpenCNC (rules 4, E103 11-30, AP1-7; R42A-9) the target chooser's freeze noted as 25 goes on (its AI may sleep through
-	// the ability: AIUpdateInterface::ra3ScanFreezeEdge). GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: not
+	// the ability: RA3AIUpdateInterface::ra3ScanFreezeEdge). GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: not
 	if (AIUpdateInterface *ai = getObject()->getAI())
-		ai->ra3ScanFreezeEdge();
+		RA3AIUpdateInterface::fromAI(ai)->ra3ScanFreezeEdge();
 	m_bestDistance = 1.0e9f;
 	// (IDA round 13, 13.5: 0x55) the unit's command is kept, to be given back when this is done
 	if (reconstitute())
 		if (AIUpdateInterface *ai = getObject()->getAI())
-			ai->ra3StoreCommand();
+			RA3AIUpdateInterface::fromAI(ai)->ra3StoreCommand();
 	m_bestFrame = TheGameLogic->getFrame();
 	// (R8.7) a miner that turns into a building (the Prospector, an outpost): off work meanwhile (else its supply truck
 	// AI takes it back to the ore mine); back to work after when it did not
@@ -701,7 +706,7 @@ void RA3SpecialAbilityUpdate::finish()
 	// OpenCNC (rules 4, E103 11-30, AP1-7; R42A-9) and as 25 goes off: the timer runs again, its dues moved on by the frames it
 	// stood still. GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: not
 	if (AIUpdateInterface *ai = getObject()->getAI())
-		ai->ra3ScanFreezeEdge();
+		RA3AIUpdateInterface::fromAI(ai)->ra3ScanFreezeEdge();
 	if (m_heldForReplace)
 	{
 		getObject()->clearDisabled(DISABLED_HELD);
@@ -729,7 +734,7 @@ void RA3SpecialAbilityUpdate::finish()
 		for (const AsciiString &st : d->m_exitClearStatusR4)
 			setStatus(getObject(), st, FALSE);
 		if (AIUpdateInterface *ai = getObject()->getAI())
-			ai->ra3GiveKeptCommand();
+			RA3AIUpdateInterface::fromAI(ai)->ra3GiveKeptCommand();
 	}
 	// (S3-3) the unit it made wait: idle again (unless something else has it now; (F7) in 96 its update ends it, 7EEA00:
 	// -2 -> 0)
@@ -738,7 +743,7 @@ void RA3SpecialAbilityUpdate::finish()
 		m_madeBusy = FALSE;
 		// (rules 4, S-B3 B3-1; r35 R35-02 (4), E1: 773E10 -> cmd 45 / 5 / 0, 774000-7740A4) through 787500. STAND-IN: our
 		// finish taken as 773E10, its idle as its cmd 5 (its 45 and 0 not sent by ours)
-		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ABILITY_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ABILITY_OLD" ) );
 		if (AIUpdateInterface *ai = getObject()->getAI())
 			if (ai->getAIStateType() == AI_BUSY && !getObject()->isEffectivelyDead())
 				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
@@ -752,7 +757,7 @@ void RA3SpecialAbilityUpdate::finish()
 	// giveCommandBack's RECONSTITUTE branch: an abort, a call-off, a target gone, a walk given up, an end without RECONSTITUTE
 	// keep it. GGC_RA3_FORGET_GIVEBACK_OLD=1: here at every end, as before
 	if (AIUpdateInterface *ai = forgetGiveBackOn() ? nullptr : getObject()->getAI())
-		ai->ra3DupForgetB3();	// (rules 4 only: E11's review F)
+		RA3AIUpdateInterface::fromAI(ai)->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 	m_state = STATE_IDLE;
 	m_target = INVALID_ID;
 	m_moving = FALSE;
@@ -790,7 +795,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		const UnsignedInt frames = m_abortBusy;
 		m_abortBusy = 0;
 		if (AIUpdateInterface *ai = obj->getAI())
-			ai->ra3BusyFor(frames);
+			RA3AIUpdateInterface::fromAI(ai)->ra3BusyFor(frames);
 	}
 	if (m_state == STATE_IDLE)
 		return UPDATE_SLEEP_FOREVER;
@@ -1197,7 +1202,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// ra3Undisguise). Not ported: the call after it, 4F9A00(GameLogic+396, it, 0, 0, 1), not known.
 		// GGC_RA3_ABILITY_RANGEBITS_OLD=1: not
 		if (rangeBitsOn() && optBit(9))
-			if (RA3DisguiseUpdate *disguise = RA3DisguiseUpdate::of(obj))
+			if (RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of(obj))
 			{
 				if (logAbility())
 					fprintf(stderr, "[ra3ability] frame %u %s: its disguise off (LOSE_STEALTH_ON_TRIGGER)\n", now,
@@ -1216,9 +1221,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (AIUpdateInterface *ai = obj->getAI())
 		{
 			if (busyOn() && d->m_busyTimeR4 > 0)
-				ai->ra3StartBusy(now + d->m_busyTimeR4);
+				RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(now + d->m_busyTimeR4);
 			if (freezeOn() && d->m_freezeTime > 0)
-				ai->ra3StartFreeze(now + d->m_freezeTime);
+				RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(now + d->m_freezeTime);
 		}
 		// (the spy's bribe: those around it become its owner's)
 		if (d->m_dominateRadius > 0.0f && obj->getControllingPlayer())
@@ -1365,7 +1370,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 					const UnsignedInt frames = d->m_assemblyTime;
 					if (d->m_busyDuringAssembly && frames > 0)
 						if (AIUpdateInterface *ai = obj->getAI())
-							ai->ra3StartFreeze(now + frames);
+							RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(now + frames);
 					const Int cond = d->m_assemblyCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_assemblyCondition.str());
 					if (cond >= 0 && frames > 0)
 						RA3WeaponStatuses::setTimedCondition(obj, cond, now + frames);
@@ -1386,7 +1391,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				const UnsignedInt frames = d->m_assemblyTime;
 				if (d->m_busyDuringAssembly && frames > 0)
 					if (AIUpdateInterface *ai = obj->getAI())
-						ai->ra3StartFreeze(now + frames);
+						RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(now + frames);
 				const Int cond = d->m_assemblyCondition.isEmpty() ? -1 : ModelConditionFlags::getSingleBitFromName(d->m_assemblyCondition.str());
 				if (cond >= 0 && frames > 0)
 					RA3WeaponStatuses::setTimedCondition(obj, cond, now + frames);
@@ -1712,7 +1717,7 @@ Bool RA3SpecialAbilityUpdate::ra3Abort( Bool inMachine )
 	if (busy > 0 && obj->getAI() != nullptr)
 	{
 		if (!inMachine)
-			obj->getAI()->ra3BusyFor(busy);
+			RA3AIUpdateInterface::fromAI(obj->getAI())->ra3BusyFor(busy);
 		else
 		{
 			m_abortBusy = busy;
@@ -1851,15 +1856,15 @@ void RA3SpecialAbilityUpdate::giveCommandBack()
 			// R35-03 (2), E1) as it puts 976 back: here, no longer in finish. STAND-IN: 976 != -1 taken as always (773E10 tests
 			// it); the give-back itself forgets again before its command (F-21a). GGC_RA3_FORGET_GIVEBACK_OLD=1: in finish, as before
 			if (forgetGiveBackOn())
-				ai->ra3DupForgetB3();	// (rules 4 only: E11's review F)
-			ai->ra3RestoreStoredCommand();
+				RA3AIUpdateInterface::fromAI(ai)->ra3DupForgetB3();	// (rules 4 only: E11's review F)
+			RA3AIUpdateInterface::fromAI(ai)->ra3RestoreStoredCommand();
 			// (S-A4 = SM-08 (2); t33cE, E3: the Imperial Warrior's Bonzai, the Tsunami's armour: 7DA0D9 in the frame it is
 			// done, segment 3) given back now when the gate lets it (before: at the next AI update, a frame later)
 			// (rules 4, F-21b, the coordinator 11-23: STAND-IN, DEFERRED 234 / 236) not left to the AI update as a toggle's is:
 			// ours ends in phase 2, after the unit's AI update (phase 0), so that would be the next frame, a frame later than the
 			// original's (its instant abilities end in the order's segment 1 and give back in segment 3 of that frame, t33cE)
-			if (AIUpdateInterface::ra3GiveBackNowOn())
-				ai->ra3GiveStoredNow();
+			if (RA3AIUpdateInterface::ra3GiveBackNowOn())
+				RA3AIUpdateInterface::fromAI(ai)->ra3GiveStoredNow();
 		}
 }
 
@@ -1876,10 +1881,10 @@ void RA3SpecialAbilityUpdate::ra3GiveBackStored( Object *obj )
 	if (ai == nullptr)
 		return;
 	if (forgetGiveBackOn())
-		ai->ra3DupForgetB3();
-	ai->ra3RestoreStoredCommand();
-	if (AIUpdateInterface::ra3GiveBackNowOn())
-		ai->ra3GiveStoredNow();
+		RA3AIUpdateInterface::fromAI(ai)->ra3DupForgetB3();
+	RA3AIUpdateInterface::fromAI(ai)->ra3RestoreStoredCommand();
+	if (RA3AIUpdateInterface::ra3GiveBackNowOn())
+		RA3AIUpdateInterface::fromAI(ai)->ra3GiveStoredNow();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2325,7 +2330,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 			// end; the MCV out of its construction yard, 30 frames). STAND-IN: one without an AI held, as before.
 			// GGC_RA3_REPLACE_BUSY_OLD=1: HELD, as before
 			if (replaceBusyOn() && n->getAI() != nullptr)
-				n->getAI()->ra3StartFreeze(TheGameLogic->getFrame() + unpackFrames);
+				RA3AIUpdateInterface::fromAI(n->getAI())->ra3StartFreeze(TheGameLogic->getFrame() + unpackFrames);
 			else
 				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + unpackFrames);
 		}
@@ -2346,7 +2351,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 //-------------------------------------------------------------------------------------------------
 /** (the BUSY package) into STATE_PACK: as long as PackTime and the busy time, as before (BusyForDuration: truncated with B1,
 	rounded up without; STAND-IN till IDA R34-02: whether the busy time keeps the ability on); the busy and frozen times
-	themselves are its AI's (AIUpdateInterface::ra3StartBusy / ra3StartFreeze, from the trigger) */
+	themselves are its AI's (RA3AIUpdateInterface::ra3StartBusy / ra3StartFreeze, from the trigger) */
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::startPack( UnsignedInt now )
 {
@@ -2358,7 +2363,7 @@ void RA3SpecialAbilityUpdate::startPack( UnsignedInt now )
 		m_stateEnd = now + d->m_packTime;
 		if (optParseOn() && busyDuringPack() && d->m_packTime > 0)
 			if (AIUpdateInterface *ai = getObject()->getAI())
-				ai->ra3StartBusy(now + d->m_packTime);
+				RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(now + d->m_packTime);
 		return;
 	}
 	const UnsignedInt busyTime = d->m_busyTime;
@@ -2374,7 +2379,7 @@ void RA3SpecialAbilityUpdate::startUnpackBusy( UnsignedInt now )
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
 	if (busyOn() && optParseOn() && busyDuringUnpack() && d->m_unpackTime > 0)
 		if (AIUpdateInterface *ai = getObject()->getAI())
-			ai->ra3StartBusy(now + d->m_unpackTime);
+			RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(now + d->m_unpackTime);
 }
 
 //-------------------------------------------------------------------------------------------------

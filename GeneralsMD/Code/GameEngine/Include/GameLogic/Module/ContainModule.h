@@ -97,11 +97,6 @@ public:
 	virtual Bool isSpecialZeroSlotContainer() const = 0;
 	virtual Bool isHealContain() const = 0;
 	virtual Bool isTunnelContain() const = 0;
-	/// OpenCNC (Red Alert 3, R5.8): engineers get into the other side's buildings to capture them (RA3EngineerContain)
-	virtual Bool isRA3EngineerContain() const { return FALSE; }
-	/// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's CanAlwaysEnterObjectFilter takes it: it may be told in whatever the
-	/// container holds and its own transport slots (ActionManager::canEnterObject; RA3SlaughterContain)
-	virtual Bool ra3CanAlwaysEnter( const Object * ) const { return FALSE; }
 	virtual Bool isRiderChangeContain() const = 0;
 	virtual Bool isImmuneToClearBuildingAttacks() const = 0;
   virtual Bool isSpecialOverlordStyleContainer() const = 0;

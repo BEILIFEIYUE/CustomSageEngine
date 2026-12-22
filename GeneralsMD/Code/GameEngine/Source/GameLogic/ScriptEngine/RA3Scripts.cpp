@@ -78,8 +78,10 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -941,11 +943,8 @@ Bool unitHasRA3ModelCondition(const Object *obj, const AsciiString &condName)
 	}
 	if (condName.compareNoCase("DISGUISED") == 0)
 	{
-		if (obj->testStatus(OBJECT_STATUS_DISGUISED))
+		if (obj->testStatus(OBJECT_STATUS_DISGUISED) || obj->isDisguised())
 			return TRUE;
-		if (const StealthUpdate *su = obj->getStealth())
-			if (su->isDisguised())
-				return TRUE;
 	}
 	if (condName.compareNoCase("STRUCTURE_UNPACKING") == 0)
 	{
@@ -1483,11 +1482,11 @@ Bool evaluateRawRA3Condition(Condition *c)
 		const Int wantStance = paramInt(c, 1, 0);
 		if (!u || u->isEffectivelyDead())
 			return FALSE;
-		Int curStance = AIUpdateInterface::RA3_STANCE_GUARD;
+		Int curStance = RA3AIUpdateInterface::RA3_STANCE_GUARD;
 		if (const RA3StancesBehavior *sb = RA3StancesBehavior::of(u))
 			curStance = sb->currentStance();
 		else if (const AIUpdateInterface *ai = u->getAI())
-			curStance = ai->getRA3Stance();
+			curStance = RA3AIUpdateInterface::fromAI(ai)->getRA3Stance();
 		return curStance == wantStance;
 	}
 
@@ -3101,7 +3100,7 @@ void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool 
 	else if (statusName.compareNoCase("NEXT_MOVE_IS_REVERSE") == 0)
 	{
 		if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
-			ai->setRA3ReverseMove(on);
+			RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove(on);
 	}
 	else
 	{
@@ -3211,7 +3210,7 @@ void applyReverseMoveIfArmed(Object *u)
 	auto it = st.customObjectStatuses.find(u->getID());
 	if (it != st.customObjectStatuses.end() && it->second.count("next_move_is_reverse") != 0)
 		if (AIUpdateInterface *ai = u->getAIUpdateInterface())
-			ai->setRA3ReverseMove(TRUE);
+			RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove(TRUE);
 }
 
 void instantContainObject(Object *passenger, Object *container)
@@ -3242,9 +3241,9 @@ void contextSensitiveAttackUnit(Object *attacker, Object *target)
 	if (!ai)
 		return;
 	// Engineers / infiltrators / garrisonable buildings enter when appropriate; combat units attack
-	ContainModuleInterface *tcm = target->getContain();
+	ContainModuleInterface *tcm = target->getContainFor(attacker, TRUE);
 	if (attacker->isKindOf(KINDOF_INFANTRY) && tcm
-	    && (tcm->isRA3EngineerContain() || tcm->isGarrisonable())
+	    && (RA3OpenContain::isEngineerContain(tcm) || tcm->isGarrisonable())
 	    && tcm->isValidContainerFor(attacker, TRUE)
 	    && attacker->getRelationship(target) != ENEMIES)
 	{
@@ -3347,7 +3346,7 @@ void setStanceOnObject(Object *u, Int stance)
 			return;
 	}
 	if (AIUpdateInterface *ai = u->getAIUpdateInterface())
-		ai->ra3OrderStance(stance);
+		RA3AIUpdateInterface::fromAI(ai)->ra3OrderStance(stance);
 }
 
 RadarEventType mapRA3RadarEventType(Int ra3Ev)
@@ -7776,7 +7775,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		if (sym == "UNIT_ALLOW_AI_AUTOACQUIRE")
 		{
 			if (Object *u = resolveUnit(actStr(a, 0)))
-				setStanceOnObject(u, actBool(a, 1, TRUE) ? AIUpdateInterface::RA3_STANCE_GUARD : AIUpdateInterface::RA3_STANCE_HOLD_FIRE);
+				setStanceOnObject(u, actBool(a, 1, TRUE) ? RA3AIUpdateInterface::RA3_STANCE_GUARD : RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE);
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -7784,7 +7783,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		{
 			if (Team *t = resolveTeam(actStr(a, 0)))
 			{
-				const Int stance = actBool(a, 1, TRUE) ? AIUpdateInterface::RA3_STANCE_GUARD : AIUpdateInterface::RA3_STANCE_HOLD_FIRE;
+				const Int stance = actBool(a, 1, TRUE) ? RA3AIUpdateInterface::RA3_STANCE_GUARD : RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE;
 				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
 					setStanceOnObject(it.cur(), stance);
 			}
@@ -7796,7 +7795,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			Player *p = resolvePlayer(actStr(a, 0));
 			if (p && TheGameLogic)
 			{
-				const Int stance = actBool(a, 1, TRUE) ? AIUpdateInterface::RA3_STANCE_GUARD : AIUpdateInterface::RA3_STANCE_HOLD_FIRE;
+				const Int stance = actBool(a, 1, TRUE) ? RA3AIUpdateInterface::RA3_STANCE_GUARD : RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE;
 				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 					if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p)
 						setStanceOnObject(obj, stance);

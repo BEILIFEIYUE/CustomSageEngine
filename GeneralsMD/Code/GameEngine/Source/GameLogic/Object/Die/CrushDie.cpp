@@ -42,8 +42,6 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CrushDie.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "Common/GlobalData.h"
-#include "GameLogic/LogicPhysics.h"	// (rules 4, 23.6.5: crushesOnContact)
 
 //-------------------------------------------------------------------------------------------------
 // Figure out which crush point was hit so the correct crushed object can be swapped in
@@ -61,19 +59,6 @@ static CrushEnum crushLocationCheck( Object* crusherObject, Object* victimObject
 	const Coord3D *otherDir = victimObject->getUnitDirectionVector2D();
 	const Coord3D *pos = crusherObject->getPosition();
 	const Coord3D *otherPos = victimObject->getPosition();
-	// OpenCNC (Red Alert 3, R11.5 (6)): at 15 frames a second a step is twice as long: the crush point was passed
-	// somewhere on the last one (PhysicsBehavior's crushPointPassed), not just before where it is now; the middle of
-	// that step stands for where it crushed (where it was, at most half a step past, at 30)
-	Coord3D crusherAt = *pos;
-	// (rules 4; IDA round 23 reader C, 23.6.5: 7520C0 -> 6E99D0, E1) crushed on contact (LogicPhysics::crushesOnContact): the
-	// crusher's position now, as the original; GGC_RA3_CRUSH_CONTACT_OLD=1: the half step, as before
-	if (TheGlobalData->m_ra3Only && crusherObject->getPhysics() && !LogicPhysics::crushesOnContact(crusherObject, victimObject))
-	{
-		const Coord3D *vel = crusherObject->getPhysics()->getVelocity();
-		crusherAt.x -= 0.5f * vel->x;
-		crusherAt.y -= 0.5f * vel->y;
-		pos = &crusherAt;
-	}
 
 	Real crushPointOffsetDistance = victimObject->getGeometryInfo().getMajorRadius() * 0.5;
 

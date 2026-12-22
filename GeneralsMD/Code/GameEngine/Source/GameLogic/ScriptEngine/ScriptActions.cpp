@@ -68,11 +68,13 @@
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/CaveContain.h"
 #include "GameLogic/Module/CommandButtonHuntUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DeliverPayloadAIUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/TransportContain.h"
 #include "GameLogic/Module/MobNexusContain.h"
@@ -5201,6 +5203,11 @@ void ScriptActions::doSetWarehouseValue( const AsciiString& warehouseName, Int c
 		return;
 	}
 
+	if ( RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj ) )
+	{
+		oreNode->setCashValue( cashValue );
+		return;
+	}
 	static const NameKeyType warehouseModuleKey = TheNameKeyGenerator->nameToKey( "SupplyWarehouseDockUpdate" );
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate *)obj->findUpdateModule( warehouseModuleKey );
 	if( warehouseModule == nullptr )
@@ -6620,7 +6627,7 @@ void ScriptActions::doNamedSetTrainHeld( const AsciiString &locoName, const Bool
 void ScriptActions::executeAction( ScriptAction *pAction )
 {
 	// OpenCNC (S-B step 2): a script action's unit orders go through the repeated-command filter (the original's 787500)
-	AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
+	RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
 	switch (pAction->getActionType()) {
 		default:
 			DEBUG_CRASH(("Unknown ScriptAction type %d", pAction->getActionType())); return;

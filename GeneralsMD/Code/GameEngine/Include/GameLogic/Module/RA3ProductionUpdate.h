@@ -1,0 +1,180 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+
+#include "Common/ModelState.h"
+#include "GameLogic/Module/DieModule.h"
+#include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/Module/ProductionUpdate.h"
+
+#include <utility>
+#include <vector>
+
+class RA3ConstructionQueue;
+
+//-------------------------------------------------------------------------------------------------
+// RA3ProductionEntry -- RA3 production queue entry with hold & step-by-step payment state
+//-------------------------------------------------------------------------------------------------
+class RA3ProductionEntry : public ProductionEntry
+{
+	friend class RA3ProductionUpdate;
+
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ProductionEntry, "RA3ProductionEntry" )
+
+public:
+	RA3ProductionEntry();
+
+	Bool isOnHold() const { return m_onHold; }
+	Int getUnpaid() const { return m_paysAsBuilt ? m_cost - m_paid : 0; }
+
+protected:
+	Bool m_onHold;
+	Bool m_paysAsBuilt;
+	Int m_cost;
+	Int m_paid;
+};
+
+//-------------------------------------------------------------------------------------------------
+// RA3ProductionUpdate -- standalone 1:1 module for ProductionUpdate.xsd (IDA 0x007BA770)
+//-------------------------------------------------------------------------------------------------
+class RA3ProductionUpdateModuleData : public UpdateModuleData
+{
+public:
+	Int m_numDoorAnimations;
+	UnsignedInt m_doorOpeningTime;
+	UnsignedInt m_doorWaitOpenTime;
+	UnsignedInt m_doorClosingTime;
+	UnsignedInt m_constructionCompleteDuration;
+	std::vector<QuantityModifier> m_quantityModifiers;
+	Int m_maxQueueEntries;
+	DisabledMaskType m_disabledTypesToProcess;
+	AsciiString m_queueType;
+	Bool m_isConstructionYard;
+	std::vector<std::pair<AsciiString, AsciiString> > m_giveUpgrades;
+	UnsignedInt m_doorOpeningTimeR4;
+	UnsignedInt m_doorWaitOpenTimeR4;
+	UnsignedInt m_doorClosingTimeR4;
+	Bool m_doorTimesR4;
+	Bool m_giveNoXP;
+	UnsignedInt m_newObjectFadeInFrames;
+
+	RA3ProductionUpdateModuleData();
+	static void buildFieldParse( MultiIniFieldParse &p );
+	static void parseAppendQuantityModifier( INI *ini, void *instance, void *store, const void *userData );
+	static void parseGiveUpgrade( INI *ini, void *instance, void *store, const void *userData );
+	static void parseDoorTimeR4( INI *ini, void *instance, void *store, const void *userData );
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3ProductionUpdate : public UpdateModule, public ProductionUpdateInterface, public DieModuleInterface
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ProductionUpdate, "RA3ProductionUpdate" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ProductionUpdate, RA3ProductionUpdateModuleData )
+
+public:
+	RA3ProductionUpdate( Thing *thing, const ModuleData *moduleData );
+
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | (MODULEINTERFACE_DIE); }
+
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return getRA3ProductionUpdateModuleData()->m_disabledTypesToProcess; }
+
+	virtual ProductionUpdateInterface *getProductionUpdateInterface() override { return this; }
+	virtual DieModuleInterface *getDie() override { return this; }
+	virtual void onObjectCreated() override;
+
+	virtual CanMakeType canQueueCreateUnit( const ThingTemplate *unitType ) const override;
+	virtual CanMakeType canQueueUpgrade( const UpgradeTemplate *upgrade ) const override;
+
+	virtual ProductionID requestUniqueUnitID() override
+	{
+		ProductionID tmp = m_uniqueID;
+		m_uniqueID = (ProductionID)( m_uniqueID + 1 );
+		return tmp;
+	}
+
+	virtual Bool queueUpgrade( const UpgradeTemplate *upgrade ) override;
+	virtual Bool cancelUpgrade( const UpgradeTemplate *upgrade ) override;
+	virtual Bool isUpgradeInQueue( const UpgradeTemplate *upgrade ) const override;
+	virtual UnsignedInt countUnitTypeInQueue( const ThingTemplate *unitType ) const override;
+
+	virtual Bool queueCreateUnit( const ThingTemplate *unitType, ProductionID productionID ) override;
+	virtual Bool cancelUnitCreate( ProductionID productionID ) override;
+	virtual void cancelAllUnitsOfType( const ThingTemplate *unitType ) override;
+	virtual void cancelAndRefundAllProduction() override;
+
+	virtual UnsignedInt getProductionCount() const override { return m_productionCount; }
+
+	virtual const ProductionEntry *firstProduction() const override { return m_productionQueue; }
+	virtual const ProductionEntry *nextProduction( const ProductionEntry *p ) const override
+	{
+		const RA3ProductionEntry *rp = static_cast<const RA3ProductionEntry *>( p );
+		return rp ? rp->m_next : nullptr;
+	}
+
+	virtual void setHoldDoorOpen( ExitDoorType exitDoor, Bool holdIt ) override;
+
+	const char *hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold );
+	RA3ConstructionQueue *getConstructionQueue() const { return m_constructionQueue; }
+	const AsciiString &getQueueType() const { return getRA3ProductionUpdateModuleData()->m_queueType; }
+
+	// Static dispatch helpers so ZH ProductionUpdate.h & ProductionEntry carry zero RA3 fields
+	static Bool isEntryOnHold( const ProductionEntry *e );
+	static Int getEntryUnpaid( const ProductionEntry *e );
+	static const char *hold( ProductionUpdateInterface *pu, const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold );
+	static Bool paysAsBuilt( const Object *factory );
+	static Bool upgradePaysAsBuilt( const Object *factory );
+	static Bool holdByType();
+	static RA3ConstructionQueue *constructionQueueOf( const Object *obj );
+
+	virtual UpdateSleepTime update() override;
+
+	virtual const CommandButton *getSpecialPowerConstructionCommandButton() const override { return m_specialPowerConstructionCommandButton; }
+	virtual void setSpecialPowerConstructionCommandButton( const CommandButton *commandButton ) override { m_specialPowerConstructionCommandButton = commandButton; }
+
+	virtual void onDie( const DamageInfo *damageInfo ) override;
+
+protected:
+	void addToProductionQueue( RA3ProductionEntry *production );
+	void removeFromProductionQueue( RA3ProductionEntry *production );
+
+	Bool cancelUpgrade( RA3ProductionEntry *production );
+	Bool cancelUnitCreate( RA3ProductionEntry *production );
+
+	void updateDoors();
+
+	struct DoorInfo
+	{
+		UnsignedInt m_doorOpenedFrame;
+		UnsignedInt m_doorWaitOpenFrame;
+		UnsignedInt m_doorClosedFrame;
+		Bool m_holdOpen;
+	};
+
+	const CommandButton *m_specialPowerConstructionCommandButton;
+	RA3ProductionEntry *m_productionQueue;
+	RA3ProductionEntry *m_productionQueueTail;
+	ProductionID m_uniqueID;
+	UnsignedInt m_productionCount;
+	UnsignedInt m_constructionCompleteFrame;
+	DoorInfo m_doors[DOOR_COUNT_MAX];
+	ModelConditionFlags m_clearFlags;
+	ModelConditionFlags m_setFlags;
+	Bool m_flagsDirty;
+	RA3ConstructionQueue *m_constructionQueue;
+};

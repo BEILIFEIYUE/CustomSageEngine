@@ -49,7 +49,14 @@
 #include "W3DDevice/GameClient/Module/W3DTreeDraw.h"
 #include "W3DDevice/GameClient/Module/W3DPropDraw.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
-#include "W3DDevice/GameClient/Module/RA3BeamDraw.h"
+#include "W3DDevice/GameClient/Module/RA3ScriptedModelDraw.h"
+#include "W3DDevice/GameClient/Module/RA3TankDraw.h"
+#include "W3DDevice/GameClient/Module/RA3TruckDraw.h"
+#include "W3DDevice/GameClient/Module/RA3PropDraw.h"
+#include "W3DDevice/GameClient/Module/RA3LaserDraw.h"
+#include "W3DDevice/GameClient/Module/RA3StreamDraw.h"
+#include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
+#include "W3DDevice/GameClient/Module/RA3DynamicsDraw.h"
 
 //-------------------------------------------------------------------------------------------------
 /** Initialize method */
@@ -87,5 +94,11 @@ void W3DModuleFactory::init()
 	addModule( W3DTreeDraw );
 	addModule( W3DPropDraw );
 #endif
+	addModule( RA3ScriptedModelDraw );
+	addModule( RA3TankDraw );
+	addModule( RA3TruckDraw );
+	addModule( RA3PropDraw );
+	addModule( RA3StreamDraw );
+	addModule( RA3DynamicsDraw );
 
 }

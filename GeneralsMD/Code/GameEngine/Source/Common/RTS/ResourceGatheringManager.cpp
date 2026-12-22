@@ -37,6 +37,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
@@ -155,7 +157,7 @@ Object *ResourceGatheringManager::findBestSupplyWarehouse( Object *queryObject )
 			static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 			SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)dock->findUpdateModule( key_warehouseUpdate );
 			//If remotely okay, let User win.
-			if( warehouseModule && computeRelativeCost( queryObject, dock, nullptr ) != FLT_MAX )
+			if( (warehouseModule || RA3OreNodeBehavior::of(dock) != nullptr) && computeRelativeCost( queryObject, dock, nullptr ) != FLT_MAX )
 				return dock;
 		}
 		// Please note, there is not a separate Warehouse and Center memory by Design.  Because
@@ -214,8 +216,9 @@ Object *ResourceGatheringManager::findBestSupplyCenter( Object *queryObject )
 		{
 			static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
 			SupplyCenterDockUpdate *centerModule = (SupplyCenterDockUpdate*)dock->findUpdateModule( key_centerUpdate );
+			const Bool isRA3Refinery = RA3QueueDockBehavior::of(dock) != nullptr && RA3OreNodeBehavior::of(dock) == nullptr;
 			//If remotely okay, let User win.
-			if( centerModule && computeRelativeCost( queryObject, dock, nullptr ) != FLT_MAX )
+			if( (centerModule || isRA3Refinery) && computeRelativeCost( queryObject, dock, nullptr ) != FLT_MAX )
 				return dock;
 		}
 		// Please note, there is not a separate Warehouse and Center memory by Design.  Because

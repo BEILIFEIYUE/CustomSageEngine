@@ -68,9 +68,11 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/ActiveBody.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/RA3Orders.h"	// (S-C2) its production through the list
 
@@ -198,8 +200,12 @@ const Fighter &fighterOf(const ThingTemplate *t)
 	f.cost = static_cast<Real>(t->friend_getBuildCost());
 	const ModuleInfo &mi = ft->getBehaviorModuleInfo();
 	for (Int i = 0; i < mi.getCount(); ++i)
-		if (const ActiveBodyModuleData *body = dynamic_cast<const ActiveBodyModuleData *>(mi.getNthData(i)))
+	{
+		if (const RA3ActiveBodyModuleData *ra3Body = dynamic_cast<const RA3ActiveBodyModuleData *>(mi.getNthData(i)))
+			f.health = ra3Body->m_maxHealth;
+		else if (const ActiveBodyModuleData *body = dynamic_cast<const ActiveBodyModuleData *>(mi.getNthData(i)))
 			f.health = body->m_maxHealth;
+	}
 	if (const ArmorTemplateSet *as = ft->findArmorTemplateSet(ArmorSetFlags()))
 		f.armor = as->getArmorTemplate();
 	if (const WeaponTemplateSet *ws = ft->findWeaponTemplateSet(WeaponSetFlags()))

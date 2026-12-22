@@ -117,7 +117,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	/// OpenCNC (rules 4, round 25 C (a), E1: 25.5.1) Red Alert 3's HordeContain record runs in phase 1
-	virtual Int getRA3UpdatePhase() const override { return 1; }
+	virtual Int getUpdatePhaseSlot() const override { return 1; }
 
 	/// the object's squad module, if it has one
 	static CC3HordeContain *of(const Object *obj);

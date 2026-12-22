@@ -1562,21 +1562,17 @@ void Radar::assignObjectColorToRadarObject( RadarObject *radarObj, Object *obj )
 		//Because we have support for disguised units pretending to be units from another
 		//team, we need to intercept it here and make sure it's rendered appropriately
 		//based on which client is rendering it.
-		StealthUpdate *update = obj->getStealth();
-		if( update )
+		if( obj->isDisguised() )
 		{
-			if( update->isDisguised() )
+			Player *disguisedPlayer = ThePlayerList->getNthPlayer( obj->getDisguisedPlayerIndex() );
+			if( player->getRelationship( clientPlayer->getDefaultTeam() ) != ALLIES && clientPlayer->isPlayerActive() )
 			{
-				Player *disguisedPlayer = ThePlayerList->getNthPlayer( update->getDisguisedPlayerIndex() );
-				if( player->getRelationship( clientPlayer->getDefaultTeam() ) != ALLIES && clientPlayer->isPlayerActive() )
-				{
-					//Neutrals and enemies will see this disguised unit as the team it's disguised as.
-					player = disguisedPlayer;
-					if( player )
-						useIndicatorColor = false;
-				}
-				//Otherwise, the color will show up as the team it really belongs to (already set above).
+				//Neutrals and enemies will see this disguised unit as the team it's disguised as.
+				player = disguisedPlayer;
+				if( player )
+					useIndicatorColor = false;
 			}
+			//Otherwise, the color will show up as the team it really belongs to (already set above).
 		}
 	}
 

@@ -86,7 +86,10 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/DockUpdate.h"
+#include "GameLogic/Module/RA3AssistedPlacementBehavior.h"
+#include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include "GameLogic/Module/BehaviorModule.h"
@@ -95,15 +98,23 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
-#include "GameLogic/Module/RA3Upgrades.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
+#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3StructureSellUpdate.h"
+#include "GameLogic/Module/RA3WallPiece.h"
+#include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"    // OpenCNC (E121 11-30, BTN-1) placedBuilding, unpackCode
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"         // (E121) INSIDE_GARRISON
@@ -153,7 +164,7 @@ int s_valid = -1, s_invalid = -1, s_target = TARGET_POSITION;
 unsigned s_relations = 0;
 const WeaponObjectFilter *s_filter = nullptr;
 const SpecialPowerTemplate *s_powerTmpl = nullptr;
-const SpecialPowerModuleData *s_moduleData = nullptr;
+const RA3SpecialPowerModuleData *s_moduleData = nullptr;
 ObjectID s_sourceID = INVALID_ID;
 ObjectID s_hoveredID = INVALID_ID;
 Coord3D s_aimWorldPos = {0.0f, 0.0f, 0.0f};
@@ -180,7 +191,8 @@ void setPointer(int valid, int invalid, int target, unsigned relations, const We
 	{
 		if (const Object *src = resolveAimSource())
 			if (SpecialPowerModuleInterface *spm = const_cast<Object *>(src)->getSpecialPowerModule(s_powerTmpl))
-				s_moduleData = spm->ra3GetModuleData();
+				if (const RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
+					s_moduleData = ra3sp->getSpecialPowerData();
 	}
 }
 bool aiming()
@@ -344,10 +356,11 @@ unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Co
 			return 0;
 	}
 	const Object *source = resolveAimSource();
-	const SpecialPowerModuleData *md = s_moduleData;
+	const RA3SpecialPowerModuleData *md = s_moduleData;
 	if (!md && source && s_powerTmpl)
 		if (SpecialPowerModuleInterface *spm = const_cast<Object *>(source)->getSpecialPowerModule(s_powerTmpl))
-			md = spm->ra3GetModuleData();
+			if (const RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
+				md = ra3sp->getSpecialPowerData();
 	if (s_radius > 0.0f)
 	{
 		if (!worldPos)
@@ -355,7 +368,7 @@ unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Co
 		const Coord3D *op = obj->getPosition();
 		const Real dx = op->x - worldPos->x, dy = op->y - worldPos->y;
 		Real dist = sqrtf(dx * dx + dy * dy);
-		if (md && md->m_ra3ObjectFilterDistType == 1)
+		if (md && md->m_objectFilterDistType == 1)
 			dist = std::max(0.0f, dist - obj->getGeometryInfo().getMajorRadius());
 		if (dist > s_radius)
 			return 0;
@@ -365,7 +378,7 @@ unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Co
 		if (!hovered || obj != hovered)
 			return 0;
 	}
-	if (md && md->m_ra3HasCanAffectFilter && !md->m_ra3CanAffectFilter.matches(obj, source))
+	if (md && md->m_hasCanAffectFilter && !md->m_canAffectFilter.matches(obj, source))
 		return 0;
 	if (s_filter)
 	{
@@ -583,13 +596,14 @@ void uiPowerState(const Object *o, const SpecialPowerModuleInterface *sp, Real &
 	outRunning = false;
 	if (!o || !sp || !clockRunningOn())
 		return;
-	outPaused = sp->ra3IsCountdownPaused() != FALSE;
+	const RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(sp);
+	outPaused = ra3sp != nullptr && ra3sp->isCountdownPaused() != FALSE;
 	const SpecialPowerTemplate *tpl = sp->getSpecialPowerTemplate();
 	for (BehaviorModule **m = o->getBehaviorModules(); tpl && m && *m; ++m)
 	{
 		const SpecialPowerUpdateInterface *spu = (*m)->getSpecialPowerUpdateInterface();
 		const RA3SpecialAbilityUpdate *ra3sa = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m);
-		if (spu && spu->ra3IsForPower(tpl) && spu->isActive() && !(ra3sa && ra3sa->ra3CanRetriggerReplace()))
+		if (spu && RA3SpecialPowerModule::isUpdateForPower(*m, tpl) && spu->isActive() && !(ra3sa && ra3sa->ra3CanRetriggerReplace()))
 		{
 			outRunning = true;
 			break;
@@ -776,19 +790,19 @@ int gObject(lua_State *L)
 	// (R7.6) its stance (a unit's), the name the game shows
 	if (const AIUpdateInterface *ai = o->getAI())
 	{
-		setString(L, "stance", AIUpdateInterface::ra3StanceName(ai->getRA3Stance()));
+		setString(L, "stance", RA3AIUpdateInterface::ra3StanceName(RA3AIUpdateInterface::fromAI(ai)->getRA3Stance()));
 		if (const RA3StancesBehavior *sb = RA3StancesBehavior::of(o))
 		{
 			lua_createtable(L, 0, 4);
-			for (Int st = 0; st < AIUpdateInterface::RA3_STANCE_COUNT; ++st)
+			for (Int st = 0; st < RA3AIUpdateInterface::RA3_STANCE_COUNT; ++st)
 				if (sb->allows(st))
-					setBool(L, AIUpdateInterface::ra3StanceName(st), true);
+					setBool(L, RA3AIUpdateInterface::ra3StanceName(st), true);
 			lua_setfield(L, -2, "stances");
 		}
 		// (R11.3) whether its locomotor now drives backwards for the reverse move order; whether it is doing so
 		const Locomotor *loco = ai->getCurLocomotor();
 		setBool(L, "canReverse", loco && loco->ra3CanReverseMove());
-		setBool(L, "reversing", ai->isRA3ReverseMove() != FALSE);
+		setBool(L, "reversing", RA3AIUpdateInterface::fromAI(ai)->isRA3ReverseMove() != FALSE);
 	}
 	const Bool transformed = RA3WeaponStatuses::isOn(o, "TRANSFORMATION_TOGGLE_STATE");
 	setBool(L, "transformed", transformed != FALSE);
@@ -902,7 +916,7 @@ int gObject(lua_State *L)
 		    !(tbOld != nullptr && tbOld[0] == '1') && o->getTemplate() && o->getTemplate()->hasRA3KindOf() &&
 		    tbBit >= 0 && o->getTemplate()->hasRA3KindOfBit(tbBit))
 		{
-			if (const LifetimeUpdate *lu = static_cast<const LifetimeUpdate *>(o->findUpdateModule(NAMEKEY("LifetimeUpdate"))))
+			if (const RA3LifetimeUpdate *lu = RA3LifetimeUpdate::of(o))
 				setNumber(L, "timeBombRatio", lu->getLifetimeProgress());
 		}
 	}
@@ -1128,7 +1142,7 @@ int gCommands(lua_State *L)
 			    : researching ? "being researched"
 			    : !buttonOld && !u->ra3Allows(o) ? "no prerequisite"
 			    // (rules 4, E83 11-29, UG-1) not grey for the money when it is paid for as it is made (Q2: STAND-IN as the units')
-			    : owner && !ProductionUpdate::ra3UpgradePaysAsBuilt(o) && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
+			    : owner && !RA3ProductionUpdate::upgradePaysAsBuilt(o) && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
 			// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 15, Q13 E3: the yard's upgrade grey while it builds) not
 			// while its producer cannot take it now: a construction yard's main queue busy (building, held or built and waiting:
 			// RA3ConstructionQueue::mainBusy, which MSG_RA3_RESEARCH refuses, RA3Commands.cpp, E2), its production queue full
@@ -1278,7 +1292,7 @@ int gQueue(lua_State *L)
 		if (unit && e->getProductionObject() && !e->getProductionObject()->getRA3QueueType().isEmpty())
 			setString(L, "queue", e->getProductionObject()->getRA3QueueType().str());
 		setNumber(L, "progress", e->getPercentComplete() / 100.0);
-		setBool(L, "held", e->isRA3OnHold() != FALSE);
+		setBool(L, "held", RA3ProductionUpdate::isEntryOnHold(e) != FALSE);
 		lua_rawseti(L, -2, ++n);
 	}
 	return 1;
@@ -1286,10 +1300,10 @@ int gQueue(lua_State *L)
 
 /// (rules 4, E90 11-29, R42C-9b) game.holdByType() -> true when a unit's button holds and goes on by its type, the game deciding
 /// (the right click: every one of them not done on hold, or, none left to hold, the last taken off; the left click: those on
-/// hold go on first, none queued then: ProductionUpdate::ra3HoldByType); false under GGC_RA3_PROD_HOLD_SKIP_OLD=1
+/// hold go on first, none queued then: RA3ProductionUpdate::holdByType); false under GGC_RA3_PROD_HOLD_SKIP_OLD=1
 int gHoldByType(lua_State *L)
 {
-	lua_pushboolean(L, ProductionUpdate::ra3HoldByType() ? 1 : 0);
+	lua_pushboolean(L, RA3ProductionUpdate::holdByType() ? 1 : 0);
 	return 1;
 }
 int gConstruction(lua_State *L)
@@ -4459,17 +4473,28 @@ int gGhost(lua_State *L)
 			// Retail 0x00A94DA0 -> 0x00A8D5F0: spawn companion RallyPointMarker preview ghost when
 			// QueueProductionExitUpdate::NaturalRallyPoint has |NaturalRallyPoint|^2 > 0.0001f, offset by +20 along normalize(NaturalRallyPoint).
 			const ModuleInfo &mi = t->getBehaviorModuleInfo();
-			const QueueProductionExitUpdateModuleData *qmd = nullptr;
+			Coord3D natRally;
+			Bool hasRallyExit = FALSE;
 			for (Int i = 0; i < mi.getCount(); ++i)
 			{
-				if ((qmd = dynamic_cast<const QueueProductionExitUpdateModuleData *>(mi.getNthData(i))) != nullptr)
+				if (const RA3QueueProductionExitUpdateModuleData *rqmd = dynamic_cast<const RA3QueueProductionExitUpdateModuleData *>(mi.getNthData(i)))
+				{
+					natRally = rqmd->m_naturalRallyPoint;
+					hasRallyExit = TRUE;
 					break;
+				}
+				if (const QueueProductionExitUpdateModuleData *qmd = dynamic_cast<const QueueProductionExitUpdateModuleData *>(mi.getNthData(i)))
+				{
+					natRally = qmd->m_naturalRallyPoint;
+					hasRallyExit = TRUE;
+					break;
+				}
 			}
-			if (qmd)
+			if (hasRallyExit)
 			{
-				const Real nx = qmd->m_naturalRallyPoint.x;
-				const Real ny = qmd->m_naturalRallyPoint.y;
-				const Real nz = qmd->m_naturalRallyPoint.z;
+				const Real nx = natRally.x;
+				const Real ny = natRally.y;
+				const Real nz = natRally.z;
 				const Real lenSq = nx * nx + ny * ny + nz * nz;
 				if (lenSq > 0.0001f)
 				{
@@ -5564,7 +5589,7 @@ std::vector<const Object *> objectsArg(lua_State *L, int idx)
 int cStance(lua_State *L)
 {
 	const std::vector<const Object *> objects = objectsArg(L, 1);
-	const Int stance = AIUpdateInterface::ra3StanceByName(luaL_checkstring(L, 2));
+	const Int stance = RA3AIUpdateInterface::ra3StanceByName(luaL_checkstring(L, 2));
 	if (objects.empty())
 		return fail(L, "no such object");
 	if (stance < 0)
@@ -8210,12 +8235,12 @@ bool objectPasses(const Filter &f, const Object *o, const Player *player)
 
 /// 71BC40: an object its PlacementRestriction's filter takes near the place (STAND-IN, 9977E0 not exported: the objects whose
 /// centres are within FilterRadius, 2D; the dead left out)
-bool restricted(const DockUpdateModuleData::RA3Restriction &r, const Player *player, const Coord3D &pos)
+bool restrictedSet(bool set, Real radius, const AsciiString &filterLine, const Player *player, const Coord3D &pos)
 {
-	if (!r.set || !ThePartitionManager)
+	if (!set || !ThePartitionManager)
 		return false;
-	const Filter f = parseFilter(r.filter);
-	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, r.radius, FROM_CENTER_2D);
+	const Filter f = parseFilter(filterLine);
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, radius, FROM_CENTER_2D);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *o = iter->first(); o; o = iter->next())
 		if (!o->isEffectivelyDead() && objectPasses(f, o, player))
@@ -8223,13 +8248,10 @@ bool restricted(const DockUpdateModuleData::RA3Restriction &r, const Player *pla
 	return false;
 }
 
-/// 6E0740 (E2 capstone): the first HintObject whose PlayerTemplate (none: any) is the player's (its side: "Allies") and whose
-/// ObjectFilter (none: any) takes the building; its HintDisplayObject (not there: no hint, the next ones not looked at), its
-/// opacity and shaders
-const ThingTemplate *hintFor(const DockUpdateModuleData *d, const Player *player, const ThingTemplate *placed, float &opacity,
-                             bool &shaders)
+const ThingTemplate *hintForInfo(const RA3AssistedPlacementInfoBehaviorModuleData *info, const Player *player, const ThingTemplate *placed,
+                                 float &opacity, bool &shaders)
 {
-	for (const DockUpdateModuleData::RA3HintObject &h : d->m_ra3PlacementHints)
+	for (const RA3AssistedPlacementInfoBehaviorModuleData::HintObject &h : info->m_hints)
 	{
 		if (h.playerTemplate.isNotEmpty())
 		{
@@ -8287,25 +8309,28 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 	std::vector<Object *> nodes;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
-		if (o->isEffectivelyDead() || !o->getDockUpdateInterface())
+		if (o->isEffectivelyDead())
 			continue;
-		const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(o->getTemplate());
-		if (d && d->m_ra3PlacementInfo)
+		if (RA3AssistedPlacementInfoBehavior::dataOf(o->getTemplate()) != nullptr)
 			nodes.push_back(o);
 	}
 	std::sort(nodes.begin(), nodes.end(), [](const Object *x, const Object *y) { return x->getID() < y->getID(); });
 	for (const Object *node : nodes)
 	{
-		const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(node->getTemplate());
+		const RA3AssistedPlacementInfoBehaviorModuleData *info = RA3AssistedPlacementInfoBehavior::dataOf(node->getTemplate());
+		if (!info)
+			continue;
+		const Coord3D &suggestedOffset = info->m_suggestedOffset;
+		const Bool allowShrouded = info->m_allowShrouded;
 		// its transform x SuggestedOffset
-		const Vector3 in(d->m_ra3PlacementOffset.x, d->m_ra3PlacementOffset.y, d->m_ra3PlacementOffset.z);
+		const Vector3 in(suggestedOffset.x, suggestedOffset.y, suggestedOffset.z);
 		Vector3 v;
 		Matrix3D::Transform_Vector(*node->getTransformMatrix(), in, &v);
 		Coord3D pos;
 		pos.set(v.X, v.Y, v.Z);
 		// AllowShrouded or seen (6FBA90 = 1: KindOf bit 54 ALWAYS_VISIBLE or non-human / shroud-off returns 1 immediately;
 		// else PartitionData shroud slot == OBJECTSHROUD_CLEAR), and no object its PlacementRestriction takes near (71BC40)
-		if (!d->m_ra3PlacementAllowShrouded)
+		if (!allowShrouded)
 		{
 			bool nodeSeen = false;
 			if (uiPlaceQueueR3On())
@@ -8323,10 +8348,10 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 			if (!nodeSeen)
 				continue;
 		}
-		if (restricted(d->m_ra3PlacementRestriction, player, pos))
+		if (restrictedSet(info->m_restriction.set != FALSE, info->m_restriction.radius, info->m_restriction.filter, player, pos))
 			continue;
 		Hint h;
-		h.hint = hintFor(d, player, placed, h.opacity, h.shaders);
+		h.hint = hintForInfo(info, player, placed, h.opacity, h.shaders);
 		if (!h.hint)
 			continue;
 		h.node = static_cast<unsigned>(node->getID());
@@ -8430,10 +8455,11 @@ bool snapToHint(const ThingTemplate *placed, const std::vector<Hint> &hints, Coo
 	// hint in the table within it (3D, <=) gives the place and the angle (no grid after: the hint went through 544E40 already)
 	if (hints.empty())
 		return false;
-	const DockUpdateModuleData *d = DockUpdate::ra3PlacementDataOf(placed);
-	if (!d || !d->m_ra3AssistedPlacement)
+	const RA3AssistedPlacementBehaviorModuleData *ap = RA3AssistedPlacementBehavior::dataOf(placed);
+	if (!ap)
 		return false;
-	const float r2 = d->m_ra3SnappingDistance * d->m_ra3SnappingDistance;
+	const float snapDist = ap->m_snappingDistance;
+	const float r2 = snapDist * snapDist;
 	for (const Hint &h : hints)
 	{
 		const float dx = h.pos.x - pos.x, dy = h.pos.y - pos.y, dz = h.pos.z - pos.z;

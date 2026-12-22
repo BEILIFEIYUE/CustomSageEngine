@@ -186,7 +186,6 @@ public:
 	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return false; }	//Does it have it, even if it's not active?
 	virtual void setSpecialPowerOverridableDestination( const Coord3D *loc ) override {}
 	virtual Bool isPowerCurrentlyInUse( const CommandButton *command = nullptr ) const override;
-	virtual Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const override { return sp != nullptr && getSpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 //	virtual Bool isBusy() const { return m_isBusy; }
 
