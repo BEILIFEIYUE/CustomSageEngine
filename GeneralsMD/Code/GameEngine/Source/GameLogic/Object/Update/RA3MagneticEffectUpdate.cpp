@@ -27,6 +27,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/DumbProjectileBehavior.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -173,10 +174,12 @@ UpdateSleepTime RA3MagneticEffectUpdate::update()
 		if (o->isKindOf(KINDOF_PROJECTILE) || o->isKindOf(KINDOF_SMALL_MISSILE))
 		{
 			// a shot turns to it
-			DumbProjectileBehavior *dumb = static_cast<DumbProjectileBehavior *>(o->findUpdateModule(dumbKey));
-			if (!dumb)
+			if (RA3BezierProjectileUpdate *bezier = RA3BezierProjectileUpdate::of(o))
+				bezier->ra3Redirect(obj);
+			else if (DumbProjectileBehavior *dumb = static_cast<DumbProjectileBehavior *>(o->findUpdateModule(dumbKey)))
+				dumb->ra3Redirect(obj);
+			else
 				continue;
-			dumb->ra3Redirect(obj);
 		}
 		else
 		{
@@ -321,12 +324,32 @@ DumbProjectileBehavior *RA3MagneticEffectUpdate::ra3Pullable(Object *o) const
 	return static_cast<DumbProjectileBehavior *>(o->findUpdateModule(dumbKey));
 }
 
+RA3BezierProjectileUpdate *RA3MagneticEffectUpdate::ra3PullableBezier(Object *o) const
+{
+	if (!o || !o->isKindOf(KINDOF_PROJECTILE))
+		return nullptr;
+	const ThingTemplate *t = o->getTemplate();
+	if (t->hasRA3KindOf())
+	{
+		const Int infantry = ThingTemplate::ra3KindOfBit("INFANTRY"), vehicle = ThingTemplate::ra3KindOfBit("VEHICLE");
+		if ((infantry >= 0 && t->hasRA3KindOfBit(infantry)) || (vehicle >= 0 && t->hasRA3KindOfBit(vehicle)))
+			return nullptr;
+	}
+	else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE))
+		return nullptr;
+	return RA3BezierProjectileUpdate::of(o);
+}
+
 //-------------------------------------------------------------------------------------------------
 /** VictimStatusToSet (MAGNETIZED) on it: its Red Alert 3 status, a projectile's own flag (ours keep none of the statuses) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3MagneticEffectUpdate::ra3IsDrawn(const Object *o) const
 {
 	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
+	if (o && o->isKindOf(KINDOF_PROJECTILE))
+		if (const RA3BezierProjectileUpdate *bezier = RA3BezierProjectileUpdate::of(o))
+			if (bezier->ra3IsMagnetized())
+				return TRUE;
 	static const NameKeyType dumbKey = NAMEKEY("DumbProjectileBehavior");
 	if (const DumbProjectileBehavior *dumb = static_cast<const DumbProjectileBehavior *>(const_cast<Object *>(o)->findUpdateModule(dumbKey)))
 		if (dumb->ra3IsMagnetized())
@@ -339,6 +362,9 @@ void RA3MagneticEffectUpdate::ra3SetDrawn(Object *o, Bool on)
 	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
 	if (d->m_victimStatus.isNotEmpty())
 		RA3WeaponStatuses::set(o, d->m_victimStatus.str(), on);
+	if (o && o->isKindOf(KINDOF_PROJECTILE))
+		if (RA3BezierProjectileUpdate *bezier = RA3BezierProjectileUpdate::of(o))
+			bezier->ra3SetMagnetized(on);
 	static const NameKeyType dumbKey = NAMEKEY("DumbProjectileBehavior");
 	if (DumbProjectileBehavior *dumb = static_cast<DumbProjectileBehavior *>(o->findUpdateModule(dumbKey)))
 		dumb->ra3SetMagnetized(on);
@@ -394,6 +420,11 @@ Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 void RA3MagneticEffectUpdate::ra3Release(Object *o)
 {
 	ra3SetDrawn(o, FALSE);
+	if (RA3BezierProjectileUpdate *bezier = ra3PullableBezier(o))
+	{
+		bezier->ra3MagnetRelease();
+		return;
+	}
 	if (DumbProjectileBehavior *dumb = ra3Pullable(o))
 	{
 		dumb->ra3MagnetRelease();
@@ -614,7 +645,13 @@ UpdateSleepTime RA3MagneticEffectUpdate::ra3Update()
 				continue;
 			found.push_back(o->getID());
 			ra3SetDrawn(o, TRUE);
-			if (DumbProjectileBehavior *dumb = ra3Pullable(o))
+			if (RA3BezierProjectileUpdate *bezier = ra3PullableBezier(o))
+			{
+				const Int pulled = bezier->ra3MagnetPull(obj, d->m_ra3MinPull, d->m_ra3MaxPull);
+				m_ra3Pulls += pulled != 0 ? 1 : 0;
+				m_ra3Reached += pulled == 2 ? 1 : 0;
+			}
+			else if (DumbProjectileBehavior *dumb = ra3Pullable(o))
 			{
 				const Int pulled = dumb->ra3MagnetPull(obj, d->m_ra3MinPull, d->m_ra3MaxPull);
 				m_ra3Pulls += pulled != 0 ? 1 : 0;
@@ -632,6 +669,14 @@ UpdateSleepTime RA3MagneticEffectUpdate::ra3Update()
 			continue;
 		if (!o->isEffectivelyDead())
 		{
+			if (RA3BezierProjectileUpdate *bezier = ra3PullableBezier(o))
+			{
+				const Int pulled = bezier->ra3MagnetPull(obj, d->m_ra3MinPull, d->m_ra3MaxPull);
+				m_ra3Pulls += pulled != 0 ? 1 : 0;
+				m_ra3Reached += pulled == 2 ? 1 : 0;
+				kept.push_back(id);
+				continue;
+			}
 			if (DumbProjectileBehavior *dumb = ra3Pullable(o))
 			{
 				const Int pulled = dumb->ra3MagnetPull(obj, d->m_ra3MinPull, d->m_ra3MaxPull);

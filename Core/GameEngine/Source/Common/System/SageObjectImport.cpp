@@ -721,6 +721,8 @@ private:
 	}
 	std::string projectile(const Asset &go);
 	std::string projectileBinary(const Asset &go);
+	void fillBezierProjectileSpec(BinaryRA3BezierProjectileSpec &spec, const TokenObject &m, bool standaloneProjectile);
+	void emitBezierProjectileLines(std::string &out, const TokenObject &m, bool standaloneProjectile);
 	void collectModelDraws(const TokenObject &t, std::vector<BinaryDrawModuleSpec> &out);
 	void collectSounds(const TokenObject &t, BinaryObjectItem &bin);
 	bool collectDieMux(const TokenObject &mux, BinaryDieMuxSpec &out);
@@ -4046,7 +4048,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 	// (R5.4) the damage is centred on the shooter (shotguns: a cone with the DamageNugget's DamageArc)
 	if (t.getBool("DamageDealtAtSelfPosition"))
 		s += "  DamageDealtAtSelfPosition = Yes\n";
-	// (R5.13) the shooter itself is the projectile (its BezierProjectile flies it: RA3SelfProjectileUpdate)
+	// (R5.13) the shooter itself is the projectile (its BezierProjectile flies it: RA3BezierProjectileUpdate)
 	if (t.getBool("ProjectileSelf"))
 		s += "  RA3ProjectileSelf = Yes\n";
 	// (R11.2 (8)) a warhead that lands on the target the shot was fired at (HitStoredTarget; when its HitStoredObjectFilter,
@@ -5687,6 +5689,7 @@ std::string Importer::projectile(const Asset &go)
 	s += "  End\n";
 	s += "  Behavior = DestroyDie ModuleTag_RA3Die\n  End\n";
 	std::string flight, others;
+	bool isBezierFlight = false;
 	int collides = 0, fxDies = 0, deathWeapons = 0;
 	bool runsIntoThings = false;
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -5695,92 +5698,8 @@ std::string Importer::projectile(const Asset &go)
 	{
 		if (m.isType("BezierProjectileBehavior") && flight.empty())
 		{
-			const std::vector<uint32_t> flags = m.getFlags("Flags", BezierProjectileFlagWords);
-			auto flag = [&](const char *f) { return flagSet(flags, enumValue(BezierProjectileFlagNames, f)); };
-			// a height, or a range of heights (FirstHeightMin / FirstHeightMax)
-			auto height = [&](const char *which, std::string &out)
-			{
-				const std::string h = which;
-				if (!m.has((h + "HeightMin").c_str()) && !m.has((h + "HeightMax").c_str()))
-				{
-					out += "    " + h + "Height = " + num(m.getFloat((h + "Height").c_str())) + "\n";
-					return;
-				}
-				const float lo = m.getFloat((h + "HeightMin").c_str()), hi = m.getFloat((h + "HeightMax").c_str());
-				out += "    " + h + "Height = " + num(std::min(lo, hi)) + "\n";
-				if (hi != lo)
-					out += "    " + h + "HeightMax = " + num(std::max(lo, hi)) + "\n";
-			};
-			height("First", flight);
-			height("Second", flight);
-			flight += "    FirstPercentIndent = " + num(m.getFloat("FirstPercentIndent") * 100) + "%\n";
-			flight += "    SecondPercentIndent = " + num(m.getFloat("SecondPercentIndent") * 100) + "%\n";
-			// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) both as the data holds them (GGC_RA3_RAWPCT_INDENT_OLD)
-			flight += "    RA3FirstPercentIndentRaw = " + rawNum(m.getFloat("FirstPercentIndent")) + "\n";
-			flight += "    RA3SecondPercentIndentRaw = " + rawNum(m.getFloat("SecondPercentIndent")) + "\n";
-			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
-			flight += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
-			// OpenCNC (rules 4 in use, E247 12-13, the third cycle's group 2 no. 18 (one) BEZIER_ADJUST; R50-55, E2: 488FE0 stores it at +0xB8 as
-			// parsed, 7D8670 caps a frame's follow with it at 7D89F9) the data's value as it is (a frame's cap, not x 5 / 15); read only under
-			// rules 4 (DumbProjectileBehavior's ra3BezierAdjustOn); written whatever the rules (template data, as RA3FirstPercentIndentRaw)
-			flight += "    RA3FlightPathAdjustRaw = " + rawNum(flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond")) + "\n";
-			// (2026-10-29, test4; IDA: BezierProjectileBehavior 0x760FB0, 0x6E0FB0) the curve has at most 42 points, one a frame
-			// (the V4's rocket: 54 at its speed); Acceleration: it sets off standing and goes faster by that each Red Alert 3
-			// logic frame (15 a second; the V4 rocket, 0.25: off its launcher slowly, down on its target 13 frames later than
-			// at its full speed all the way); CurveFlattenMinDist. GGC_RA3_BEZIER_OLD=1: none of these, as before
-			const bool bezierOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD")[0] == '1';
-			if (!bezierOld)
-			{
-				flight += "    RA3MaxPathPoints = 42\n";
-				if (m.getFloat("Acceleration") > 0)
-					flight += "    RA3Acceleration = " + num(m.getFloat("Acceleration") * 15 * 15) + "\n";
-				if (m.getFloat("CurveFlattenMinDist") > 0)
-					flight += "    RA3CurveFlattenMinDist = " + num(m.getFloat("CurveFlattenMinDist")) + "\n";
-			}
-			if (m.getFloat("SidewaysDrift") != 0)
-			{
-				flight += "    SidewaysDrift = " + num(m.getFloat("SidewaysDrift")) + "\n";
-				if (flag("PING_PONG_SIDEWAYS_DRIFT"))
-					flight += "    PingPongSidewaysDrift = Yes\n";
-			}
-			flight += std::string("    OrientToFlightPath = ") + (flag("ORIENT_TO_FLIGHT_PATH") ? "Yes" : "No") + "\n";
-			if (flag("TUMBLE_RANDOMLY"))
-				flight += "    TumbleRandomly = Yes\n";
-			if (flag("DETONATE_CALLS_KILL"))
-				flight += "    DetonateCallsKill = Yes\n";
-			// (R5.11) going off at the top of its flight (the V4's MIRV, which then sends its rockets on: its FireWeaponWhenDead)
-			if (flag("DETONATE_ON_APEX"))
-				flight += "    RA3DetonateOnApex = Yes\n";
-			// (round 25 D section 8 (b) step 1, E1: the data's +8 & 0x4000, 7B0040) not to a contact point
-			if (flag("IGNORE_CONTACT_POINTS"))
-				flight += "    RA3IgnoreContactPoints = Yes\n";
-			if (m.getFloat("TargetVectorOffset") != 0.0f)
-				flight += "    RA3TargetVectorOffset = " + rawNum(m.getFloat("TargetVectorOffset")) + "\n";
-			if (flag("TARGET_OFFSET_ALONG_TARGET_VECTOR"))
-				flight += "    RA3TargetOffsetAlongVec = Yes\n";
-			// OpenCNC (rules 4, E179 12-06, NBM-16 / R34-20: 6E1190 / 7D8670, E1) MaxDistanceToTravel (the schema's 1000000: none; the data's
-			// 19 anti-air missiles 600 / 200) and MaxDistanceReachedFX: read by DumbProjectileBehavior under rules 4 (GGC_RA3_PROJ_MAXDIST_OLD)
-			{
-				const float maxDistance = m.getFloat("MaxDistanceToTravel", 1000000.0f);
-				if (maxDistance > 0.0f && maxDistance < 1000000.0f)
-				{
-					flight += "    RA3MaxDistanceToTravel = " + rawNum(maxDistance) + "\n";
-					if (const Asset *fx = ref(m, "MaxDistanceReachedFX", "FXList"))
-						flight += "    RA3MaxDistanceReachedFX = " + fxList(*fx) + "\n";
-				}
-			}
-			// (R11.2 (6)) a torpedo goes on under the sea's surface (Type: MISSILE, TORPEDO, in the schema's order)
-			const int BEZIER_TORPEDO = 1;
-			if (m.getInt("Type") == BEZIER_TORPEDO)
-				flight += "    RA3Torpedo = Yes\n";
-			// RA3 1.12 (0x7C3640 +164, E1 + E2) & RAU 1.0 (0x007F2AC0 -> 0x007F7F90 +172, E2): BezierProjectileBehavior::handleImpact
-			// plays GroundHitFX at the impact position when bounceCount == 0.
-			const bool importGroundHitFX = isUprisingData()
-				? !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1')
-				: (currentGame() == Game::RedAlert3 && !(GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD")[0] == '1'));
-			if (importGroundHitFX)
-				if (const Asset *fx = ref(m, "GroundHitFX", "FXList"))
-					flight += "    RA3GroundHitFX = " + fxList(*fx) + "\n";
+			isBezierFlight = true;
+			emitBezierProjectileLines(flight, m, true);
 		}
 		else if (m.isType("ProjectileUpdate") && flight.empty())
 		{
@@ -5898,7 +5817,10 @@ std::string Importer::projectile(const Asset &go)
 		         "    FlightPathAdjustDistPerSecond = 1000\n";
 	}
 	fillWeaponSlots(s, "");
-	s += "  Behavior = DumbProjectileBehavior ModuleTag_RA3Projectile\n" + flight + "  End\n";
+	if (isBezierFlight)
+		s += "  Behavior = RA3BezierProjectileUpdate ModuleTag_RA3BezierProjectile\n" + flight + "  End\n";
+	else
+		s += "  Behavior = DumbProjectileBehavior ModuleTag_RA3Projectile\n" + flight + "  End\n";
 	s += "  Behavior = PhysicsBehavior ModuleTag_RA3Physics\n    Mass = 0.01\n  End\n";
 	// (R5.10) one that goes off by running into things is as wide as its geometry says (a torpedo: 20 to each side)
 	float runnerRadius = 0.0f;
@@ -7635,23 +7557,261 @@ std::string Importer::ra3OclOffsetLines(const TokenObject &m, int loc)
 	return s;
 }
 
-/// OpenCNC (rules 4, E258 12-14, the fourth cycle's no. 8 SELF_ADJUST: R51-84 = R51E-19, E2; under SHOCK_ARC: R51-61) a unit's own
-/// BezierProjectile (RA3SelfProjectileUpdate): its FlightPathAdjustDistPerSecond as the data holds it (RA3FlightPathAdjustRaw; 0 with
-/// DONT_TRACK_TARGET, as ours of before) and its ORIENT_TO_FLIGHT_PATH (RA3OrientToFlightPath), appended to behaviors. Read only under rules
-/// 4; written whatever the rules (template data). Not inlined (Importer::object's frame)
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-void ra3SelfFlightLines(std::string &behaviors, const TokenObject &m, bool dontTrack, bool orient)
+void Importer::fillBezierProjectileSpec(BinaryRA3BezierProjectileSpec &spec, const TokenObject &m, bool standaloneProjectile)
 {
-	behaviors += "    RA3FlightPathAdjustRaw = " + rawNum(dontTrack ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond")) + "\n";
-	if (orient)
-		behaviors += "    RA3OrientToFlightPath = Yes\n";
-	if (m.getFloat("TargetVectorOffset") != 0.0f)
-		behaviors += "    RA3TargetVectorOffset = " + rawNum(m.getFloat("TargetVectorOffset")) + "\n";
 	const std::vector<uint32_t> flags = m.getFlags("Flags", BezierProjectileFlagWords);
-	if (flagSet(flags, enumValue(BezierProjectileFlagNames, "TARGET_OFFSET_ALONG_TARGET_VECTOR")))
-		behaviors += "    RA3TargetOffsetAlongVec = Yes\n";
+	auto flag = [&](const char *f) { return flagSet(flags, enumValue(BezierProjectileFlagNames, f)); };
+
+	if (!m.has("FirstHeightMin") && !m.has("FirstHeightMax"))
+	{
+		spec.firstHeight = m.getFloat("FirstHeight");
+	}
+	else
+	{
+		const float lo = m.getFloat("FirstHeightMin"), hi = m.getFloat("FirstHeightMax");
+		spec.firstHeight = std::min(lo, hi);
+		if (hi != lo)
+		{
+			spec.hasFirstHeightMax = true;
+			spec.firstHeightMax = std::max(lo, hi);
+		}
+	}
+	if (!m.has("SecondHeightMin") && !m.has("SecondHeightMax"))
+	{
+		spec.secondHeight = m.getFloat("SecondHeight");
+	}
+	else
+	{
+		const float lo = m.getFloat("SecondHeightMin"), hi = m.getFloat("SecondHeightMax");
+		spec.secondHeight = std::min(lo, hi);
+		if (hi != lo)
+		{
+			spec.hasSecondHeightMax = true;
+			spec.secondHeightMax = std::max(lo, hi);
+		}
+	}
+	spec.firstPercentIndentPct = m.getFloat("FirstPercentIndent") * 100.0f;
+	spec.secondPercentIndentPct = m.getFloat("SecondPercentIndent") * 100.0f;
+	spec.hasRA3PercentIndentRaw = true;
+	spec.ra3FirstPercentIndentRaw = m.getFloat("FirstPercentIndent");
+	spec.ra3SecondPercentIndentRaw = m.getFloat("SecondPercentIndent");
+
+	spec.ignoreTerrainHeight = flag("IGNORE_TERRAIN_HEIGHT");
+	spec.firstPercentHeight = m.getFloat("FirstPercentHeight");
+	spec.secondPercentHeight = m.getFloat("SecondPercentHeight");
+
+	spec.dontTrackTarget = flag("DONT_TRACK_TARGET");
+	spec.adjustStraightOnly = flag("ADJUST_STRAIGHT_ONLY");
+	spec.flightPathAdjustDistPerSec = spec.dontTrackTarget ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
+	spec.hasRA3FlightPathAdjustRaw = true;
+	spec.ra3FlightPathAdjustRaw = spec.dontTrackTarget ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond");
+
+	const bool bezOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD")[0] == '1';
+	if (!bezOld)
+	{
+		if (standaloneProjectile)
+			spec.maxPathPoints = 42;
+		if (m.getFloat("Acceleration") > 0.0f)
+			spec.accelerationPerSecSq = m.getFloat("Acceleration") * 15.0f * 15.0f;
+		if (m.getFloat("CurveFlattenMinDist") > 0.0f)
+			spec.curveFlattenMinDist = m.getFloat("CurveFlattenMinDist");
+	}
+	spec.fireStraightThenCurve = flag("FIRE_STRAIGHT_THEN_CURVE");
+	spec.straightDistance = m.getFloat("StraightDistance");
+
+	if (m.getFloat("SidewaysDrift") != 0.0f)
+	{
+		spec.sidewaysDrift = m.getFloat("SidewaysDrift");
+		spec.pingPongSidewaysDrift = flag("PING_PONG_SIDEWAYS_DRIFT");
+	}
+
+	spec.orientToFlightPath = flag("ORIENT_TO_FLIGHT_PATH");
+	spec.tumbleRandomly = flag("TUMBLE_RANDOMLY");
+	spec.crushStyle = flag("CRUSH_STYLE");
+	spec.dontSetNoAttackStatus = flag("DONT_SET_NO_ATTACK_STATUS");
+	spec.torpedo = (m.getInt("Type") == 1);
+
+	spec.detonateCallsKill = flag("DETONATE_CALLS_KILL");
+	spec.noDetonate = flag("NO_DETONATE");
+	spec.dieOnImpact = flag("DIE_ON_IMPACT");
+	spec.dontDieOnDetonate = flag("DONT_DIE_ON_DETONATE");
+	spec.detonateOnApex = flag("DETONATE_ON_APEX");
+	spec.onlyOnCollision = flag("DONT_DETONATE_WITHOUT_COLLISION");
+
+	spec.ignoreContactPoints = flag("IGNORE_CONTACT_POINTS");
+	spec.useAttachPosOnVictim = flag("USE_ATTACHPOS_ON_VICTIM");
+	spec.targetVectorOffset = m.getFloat("TargetVectorOffset");
+	spec.targetOffsetAlongVec = flag("TARGET_OFFSET_ALONG_TARGET_VECTOR");
+
+	const float maxDistance = m.getFloat("MaxDistanceToTravel", 1000000.0f);
+	if (maxDistance > 0.0f && maxDistance < 1000000.0f)
+	{
+		spec.maxDistanceToTravel = maxDistance;
+		if (const Asset *fx = ref(m, "MaxDistanceReachedFX", "FXList"))
+			spec.maxDistanceReachedFX = fxList(*fx);
+	}
+
+	const bool importGroundHitFX = !standaloneProjectile || (isUprisingData()
+		? !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1')
+		: (currentGame() == Game::RedAlert3 && !(GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD")[0] == '1')));
+	if (importGroundHitFX)
+		if (const Asset *fx = ref(m, "GroundHitFX", "FXList"))
+			spec.groundHitFX = fxList(*fx);
+	if (const Asset *gw = ref(m, "GroundHitWeapon", "WeaponTemplate"))
+		spec.groundHitWeapon = weapon(*gw);
+
+	spec.bounceCount = m.getInt("BounceCount");
+	if (spec.bounceCount > 0)
+	{
+		spec.bounceDistance = m.getFloat("BounceDistance");
+		spec.bounceFirstHeight = m.getFloat("BounceFirstHeight");
+		spec.bounceSecondHeight = m.getFloat("BounceSecondHeight");
+		spec.bounceFirstPercentIndent = m.getFloat("BounceFirstPercentIndent");
+		spec.bounceSecondPercentIndent = m.getFloat("BounceSecondPercentIndent");
+		if (const Asset *bfx = ref(m, "GroundBounceFX", "FXList"))
+			spec.groundBounceFX = fxList(*bfx);
+		if (const Asset *bw = ref(m, "GroundBounceWeapon", "WeaponTemplate"))
+			spec.groundBounceWeapon = weapon(*bw);
+	}
+
+	if (m.getFloat("FinalStuckTime") > 0.0f)
+	{
+		const int ms = (int)roundf(m.getFloat("FinalStuckTime") * 1000.0f);
+		if (ms > 0)
+		{
+			spec.hasFinalStuckTime = true;
+			spec.finalStuckTimeMs = (uint32_t)ms;
+		}
+	}
+	if (m.getFloat("PreLandingStateTime") > 0.0f)
+	{
+		const int ms = (int)roundf(m.getFloat("PreLandingStateTime") * 1000.0f);
+		if (ms > 0)
+		{
+			spec.hasPreLandingStateTime = true;
+			spec.preLandingStateTimeMs = (uint32_t)ms;
+		}
+	}
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void Importer::emitBezierProjectileLines(std::string &out, const TokenObject &m, bool standaloneProjectile)
+{
+	BinaryRA3BezierProjectileSpec spec;
+	fillBezierProjectileSpec(spec, m, standaloneProjectile);
+
+	out += "    FirstHeight = " + num(spec.firstHeight) + "\n";
+	if (spec.hasFirstHeightMax)
+		out += "    FirstHeightMax = " + num(spec.firstHeightMax) + "\n";
+	out += "    SecondHeight = " + num(spec.secondHeight) + "\n";
+	if (spec.hasSecondHeightMax)
+		out += "    SecondHeightMax = " + num(spec.secondHeightMax) + "\n";
+	out += "    FirstPercentIndent = " + num(spec.firstPercentIndentPct) + "%\n";
+	out += "    SecondPercentIndent = " + num(spec.secondPercentIndentPct) + "%\n";
+	if (spec.hasRA3PercentIndentRaw)
+	{
+		out += "    RA3FirstPercentIndentRaw = " + rawNum(spec.ra3FirstPercentIndentRaw) + "\n";
+		out += "    RA3SecondPercentIndentRaw = " + rawNum(spec.ra3SecondPercentIndentRaw) + "\n";
+	}
+	if (spec.ignoreTerrainHeight)
+	{
+		out += "    IgnoreTerrainHeight = Yes\n";
+		if (spec.firstPercentHeight != 0.0f)
+			out += "    FirstPercentHeight = " + rawNum(spec.firstPercentHeight) + "\n";
+		if (spec.secondPercentHeight != 0.0f)
+			out += "    SecondPercentHeight = " + rawNum(spec.secondPercentHeight) + "\n";
+	}
+	out += "    FlightPathAdjustDistPerSecond = " + num(spec.flightPathAdjustDistPerSec) + "\n";
+	if (spec.hasRA3FlightPathAdjustRaw)
+		out += "    RA3FlightPathAdjustRaw = " + rawNum(spec.ra3FlightPathAdjustRaw) + "\n";
+	if (spec.dontTrackTarget)
+		out += "    DontTrackTarget = Yes\n";
+	if (spec.adjustStraightOnly)
+		out += "    AdjustStraightOnly = Yes\n";
+	if (spec.maxPathPoints > 0)
+		out += "    RA3MaxPathPoints = " + std::to_string(spec.maxPathPoints) + "\n";
+	if (spec.accelerationPerSecSq > 0.0f)
+		out += "    RA3Acceleration = " + num(spec.accelerationPerSecSq) + "\n";
+	if (spec.curveFlattenMinDist > 0.0f)
+		out += "    RA3CurveFlattenMinDist = " + num(spec.curveFlattenMinDist) + "\n";
+	if (spec.fireStraightThenCurve)
+	{
+		out += "    FireStraightThenCurve = Yes\n";
+		if (spec.straightDistance != 0.0f)
+			out += "    StraightDistance = " + rawNum(spec.straightDistance) + "\n";
+	}
+	if (spec.sidewaysDrift != 0.0f)
+	{
+		out += "    SidewaysDrift = " + num(spec.sidewaysDrift) + "\n";
+		if (spec.pingPongSidewaysDrift)
+			out += "    PingPongSidewaysDrift = Yes\n";
+	}
+	out += std::string("    OrientToFlightPath = ") + (spec.orientToFlightPath ? "Yes" : "No") + "\n";
+	if (spec.tumbleRandomly)
+		out += "    TumbleRandomly = Yes\n";
+	if (spec.crushStyle)
+		out += "    CrushStyle = Yes\n";
+	if (spec.dontSetNoAttackStatus)
+		out += "    DontSetNoAttackStatus = Yes\n";
+	if (spec.torpedo)
+		out += "    RA3Torpedo = Yes\n";
+	if (spec.detonateCallsKill)
+		out += "    DetonateCallsKill = Yes\n";
+	if (spec.noDetonate)
+		out += "    NoDetonate = Yes\n";
+	if (spec.dieOnImpact)
+		out += "    DieOnImpact = Yes\n";
+	if (spec.dontDieOnDetonate)
+		out += "    DontDieOnDetonate = Yes\n";
+	if (spec.detonateOnApex)
+		out += "    RA3DetonateOnApex = Yes\n";
+	if (spec.onlyOnCollision)
+		out += "    OnlyOnCollision = Yes\n";
+	if (spec.ignoreContactPoints)
+		out += "    RA3IgnoreContactPoints = Yes\n";
+	if (spec.useAttachPosOnVictim)
+		out += "    UseAttachPosOnVictim = Yes\n";
+	if (spec.targetVectorOffset != 0.0f)
+		out += "    RA3TargetVectorOffset = " + rawNum(spec.targetVectorOffset) + "\n";
+	if (spec.targetOffsetAlongVec)
+		out += "    RA3TargetOffsetAlongVec = Yes\n";
+	if (spec.maxDistanceToTravel > 0.0f)
+	{
+		out += "    RA3MaxDistanceToTravel = " + rawNum(spec.maxDistanceToTravel) + "\n";
+		if (!spec.maxDistanceReachedFX.empty())
+			out += "    RA3MaxDistanceReachedFX = " + spec.maxDistanceReachedFX + "\n";
+	}
+	if (!spec.groundHitFX.empty())
+		out += "    GroundHitFX = " + spec.groundHitFX + "\n";
+	if (!spec.groundHitWeapon.empty())
+		out += "    GroundHitWeapon = " + spec.groundHitWeapon + "\n";
+	if (spec.bounceCount > 0)
+	{
+		out += "    BounceCount = " + std::to_string(spec.bounceCount) + "\n";
+		if (spec.bounceDistance != 0.0f)
+			out += "    BounceDistance = " + rawNum(spec.bounceDistance) + "\n";
+		if (spec.bounceFirstHeight != 0.0f)
+			out += "    BounceFirstHeight = " + rawNum(spec.bounceFirstHeight) + "\n";
+		if (spec.bounceSecondHeight != 0.0f)
+			out += "    BounceSecondHeight = " + rawNum(spec.bounceSecondHeight) + "\n";
+		if (spec.bounceFirstPercentIndent != 0.0f)
+			out += "    BounceFirstPercentIndent = " + rawNum(spec.bounceFirstPercentIndent) + "\n";
+		if (spec.bounceSecondPercentIndent != 0.0f)
+			out += "    BounceSecondPercentIndent = " + rawNum(spec.bounceSecondPercentIndent) + "\n";
+		if (!spec.groundBounceFX.empty())
+			out += "    GroundBounceFX = " + spec.groundBounceFX + "\n";
+		if (!spec.groundBounceWeapon.empty())
+			out += "    GroundBounceWeapon = " + spec.groundBounceWeapon + "\n";
+	}
+	if (spec.hasFinalStuckTime)
+		out += "    FinalStuckTime = " + std::to_string(spec.finalStuckTimeMs) + "\n";
+	if (spec.hasPreLandingStateTime)
+		out += "    PreLandingStateTime = " + std::to_string(spec.preLandingStateTimeMs) + "\n";
 }
 
 /// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5) a LoseHealthUpdate's RA3HealthTrigger line (HealthTrigger as the data holds
@@ -12259,44 +12419,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("BezierProjectileBehavior"))
 		{
-			// (R5.13) a unit's own BezierProjectile: it flies itself when an ability's weapon has ProjectileSelf (the
-			// Sickle's leap, the Dolphin's jump, the Yari's last dive): RA3SelfProjectileUpdate
-			const std::vector<uint32_t> flags = m.getFlags("Flags", BezierProjectileFlagWords);
-			auto flag = [&](const char *f) { return flagSet(flags, enumValue(BezierProjectileFlagNames, f)); };
-			behaviors += "  Behavior = RA3SelfProjectileUpdate ModuleTag_RA3SelfProjectile\n";
-			for (const char *which : {"First", "Second"})
-			{
-				const std::string h = which;
-				if (!m.has((h + "HeightMin").c_str()) && !m.has((h + "HeightMax").c_str()))
-					behaviors += "    " + h + "Height = " + num(m.getFloat((h + "Height").c_str())) + "\n";
-				else
-				{
-					const float lo = m.getFloat((h + "HeightMin").c_str()), hi = m.getFloat((h + "HeightMax").c_str());
-					behaviors += "    " + h + "Height = " + num(std::min(lo, hi)) + "\n";
-					if (hi != lo)
-						behaviors += "    " + h + "HeightMax = " + num(std::max(lo, hi)) + "\n";
-				}
-			}
-			behaviors += "    FirstPercentIndent = " + num(m.getFloat("FirstPercentIndent") * 100) + "%\n";
-			behaviors += "    SecondPercentIndent = " + num(m.getFloat("SecondPercentIndent") * 100) + "%\n";
-			// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) both as the data holds them (GGC_RA3_RAWPCT_INDENT_OLD; a helper appending: Importer::object's frame not made bigger)
-			ra3IndentRawLines(behaviors, m);
-			const float adjust = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
-			behaviors += "    FlightPathAdjustDistPerSecond = " + num(adjust) + "\n";
-			// OpenCNC (rules 4, E258 12-14, SELF_ADJUST / under SHOCK_ARC) the data's value as it is and its ORIENT_TO_FLIGHT_PATH (a helper appending)
-			ra3SelfFlightLines(behaviors, m, flag("DONT_TRACK_TARGET"), flag("ORIENT_TO_FLIGHT_PATH"));
-			if (flag("NO_DETONATE"))
-				behaviors += "    NoDetonate = Yes\n";
-			if (flag("DETONATE_CALLS_KILL"))
-				behaviors += "    DetonateCallsKill = Yes\n";
-			if (flag("DONT_DETONATE_WITHOUT_COLLISION"))
-				behaviors += "    OnlyOnCollision = Yes\n";
-			if (const Asset *gw = ref(m, "GroundHitWeapon", "WeaponTemplate"))
-				behaviors += "    GroundHitWeapon = " + weapon(*gw) + "\n";
-			if (const Asset *fx = ref(m, "GroundHitFX", "FXList"))
-				behaviors += "    GroundHitFX = " + fxList(*fx) + "\n";
-			if (m.getFloat("FinalStuckTime") > 0)
-				behaviors += "    FinalStuckTime = " + num(roundf(m.getFloat("FinalStuckTime") * 1000)) + "\n";
+			// Unified RA3BezierProjectileUpdate: flies the unit itself when a weapon has ProjectileSelf
+			behaviors += "  Behavior = RA3BezierProjectileUpdate ModuleTag_RA3BezierProjectile\n";
+			emitBezierProjectileLines(behaviors, m, false);
 			behaviors += "  End\n";
 		}
 		else if (m.isType("SpecialDisguiseUpdate"))
@@ -15416,7 +15541,9 @@ std::string Importer::projectileBinary(const Asset &go)
 	};
 
 	bool hasFlight = false;
+	bool isBezierFlight = false;
 	BinaryDumbProjectileSpec flightSpec;
+	auto bezierSpec = std::make_shared<BinaryRA3BezierProjectileSpec>();
 	int collides = 0, fxDies = 0, deathWeapons = 0;
 	bool runsIntoThings = false;
 	for (const TokenObject &m : t.list("Behaviors"))
@@ -15427,81 +15554,8 @@ std::string Importer::projectileBinary(const Asset &go)
 		if (m.isType("BezierProjectileBehavior") && !hasFlight)
 		{
 			hasFlight = true;
-			const std::vector<uint32_t> flags = m.getFlags("Flags", BezierProjectileFlagWords);
-			auto flag = [&](const char *f) { return flagSet(flags, enumValue(BezierProjectileFlagNames, f)); };
-			if (!m.has("FirstHeightMin") && !m.has("FirstHeightMax"))
-			{
-				flightSpec.firstHeight = m.getFloat("FirstHeight");
-			}
-			else
-			{
-				const float lo = m.getFloat("FirstHeightMin"), hi = m.getFloat("FirstHeightMax");
-				flightSpec.firstHeight = std::min(lo, hi);
-				if (hi != lo)
-				{
-					flightSpec.hasFirstHeightMax = true;
-					flightSpec.firstHeightMax = std::max(lo, hi);
-				}
-			}
-			if (!m.has("SecondHeightMin") && !m.has("SecondHeightMax"))
-			{
-				flightSpec.secondHeight = m.getFloat("SecondHeight");
-			}
-			else
-			{
-				const float lo = m.getFloat("SecondHeightMin"), hi = m.getFloat("SecondHeightMax");
-				flightSpec.secondHeight = std::min(lo, hi);
-				if (hi != lo)
-				{
-					flightSpec.hasSecondHeightMax = true;
-					flightSpec.secondHeightMax = std::max(lo, hi);
-				}
-			}
-			flightSpec.firstPercentIndentPct = m.getFloat("FirstPercentIndent") * 100.0f;
-			flightSpec.secondPercentIndentPct = m.getFloat("SecondPercentIndent") * 100.0f;
-			flightSpec.hasRA3PercentIndentRaw = true;
-			flightSpec.ra3FirstPercentIndentRaw = m.getFloat("FirstPercentIndent");
-			flightSpec.ra3SecondPercentIndentRaw = m.getFloat("SecondPercentIndent");
-			flightSpec.flightPathAdjustDistPerSec = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond") * RA3_VELOCITY_SCALE;
-			flightSpec.hasRA3FlightPathAdjustRaw = true;
-			flightSpec.ra3FlightPathAdjustRaw = flag("DONT_TRACK_TARGET") ? 0.0f : m.getFloat("FlightPathAdjustDistPerSecond");
-			const bool bezierOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD")[0] == '1';
-			if (!bezierOld)
-			{
-				flightSpec.ra3MaxPathPoints = 42;
-				if (m.getFloat("Acceleration") > 0)
-					flightSpec.ra3AccelerationPerSecSq = m.getFloat("Acceleration") * 15.0f * 15.0f;
-				if (m.getFloat("CurveFlattenMinDist") > 0)
-					flightSpec.ra3CurveFlattenMinDist = m.getFloat("CurveFlattenMinDist");
-			}
-			if (m.getFloat("SidewaysDrift") != 0)
-			{
-				flightSpec.sidewaysDrift = m.getFloat("SidewaysDrift");
-				if (flag("PING_PONG_SIDEWAYS_DRIFT"))
-					flightSpec.pingPongSidewaysDrift = true;
-			}
-			flightSpec.orientToFlightPath = flag("ORIENT_TO_FLIGHT_PATH");
-			flightSpec.tumbleRandomly = flag("TUMBLE_RANDOMLY");
-			flightSpec.detonateCallsKill = flag("DETONATE_CALLS_KILL");
-			flightSpec.ra3DetonateOnApex = flag("DETONATE_ON_APEX");
-			flightSpec.ra3IgnoreContactPoints = flag("IGNORE_CONTACT_POINTS");
-			flightSpec.ra3TargetVectorOffset = m.getFloat("TargetVectorOffset");
-			flightSpec.ra3TargetOffsetAlongVec = flag("TARGET_OFFSET_ALONG_TARGET_VECTOR");
-			const float maxDistance = m.getFloat("MaxDistanceToTravel", 1000000.0f);
-			if (maxDistance > 0.0f && maxDistance < 1000000.0f)
-			{
-				flightSpec.ra3MaxDistance = maxDistance;
-				if (const Asset *fx = ref(m, "MaxDistanceReachedFX", "FXList"))
-					flightSpec.ra3MaxDistanceFX = fxList(*fx);
-			}
-			if (m.getInt("Type") == 1)
-				flightSpec.ra3Torpedo = true;
-			const bool importGroundHitFX = isUprisingData()
-				? !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1')
-				: (currentGame() == Game::RedAlert3 && !(GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD") && GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD")[0] == '1'));
-			if (importGroundHitFX)
-				if (const Asset *fx = ref(m, "GroundHitFX", "FXList"))
-					flightSpec.ra3GroundHitFX = fxList(*fx);
+			isBezierFlight = true;
+			fillBezierProjectileSpec(*bezierSpec, m, true);
 		}
 		else if (m.isType("ProjectileUpdate") && !hasFlight)
 		{
@@ -15654,6 +15708,17 @@ std::string Importer::projectileBinary(const Asset &go)
 		flightSpec.orientToFlightPath = true;
 	}
 
+	if (isBezierFlight)
+	{
+		BinaryModuleSpec pm;
+		pm.kind = BinaryModuleSpec::MOD_RA3_BEZIER_PROJECTILE;
+		pm.moduleType = 0;
+		pm.className = "RA3BezierProjectileUpdate";
+		pm.moduleTag = "ModuleTag_RA3BezierProjectile";
+		pm.ext = std::move(bezierSpec);
+		item->modules.push_back(std::move(pm));
+	}
+	else
 	{
 		BinaryModuleSpec pm;
 		pm.kind = BinaryModuleSpec::MOD_DUMB_PROJECTILE;
@@ -18655,7 +18720,6 @@ static bool tryConvertRA3CombatAbilitySpec(BinaryModuleSpec &ms, const std::vect
 	else if (ms.className == "RA3EjectPassengersUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_EJECT_PASSENGERS;
 	else if (ms.className == "RA3TimeBeltUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_TIME_BELT;
 	else if (ms.className == "RA3LiftObjectUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_LIFT_OBJECT;
-	else if (ms.className == "RA3SelfProjectileUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_SELF_PROJECTILE;
 	else if (ms.className == "RA3GrapplingHookUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_GRAPPLING_HOOK;
 	else if (ms.className == "RA3DisguiseUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_DISGUISE;
 	else if (ms.className == "RA3InvisibilityBroadcastUpdate") subKind = BinaryRA3CombatAbilitySpec::RCA_INVISIBILITY_BROADCAST;
@@ -19017,6 +19081,72 @@ static bool tryConvertModuleSpecToBinary(BinaryModuleSpec &ms, const std::string
 		splitSpaceTokens(line, toks);
 		if (!toks.empty())
 			lines.push_back(std::move(toks));
+	}
+	if (ms.className == "RA3BezierProjectileUpdate")
+	{
+		auto sp = std::make_shared<BinaryRA3BezierProjectileSpec>();
+		for (const auto &toks : lines)
+		{
+			if (toks.size() < 3 || toks[1] != "=")
+				return false;
+			const std::string &k = toks[0];
+			const std::string &v = toks[2];
+			if (k == "FirstHeight") sp->firstHeight = (float)atof(v.c_str());
+			else if (k == "FirstHeightMax") { sp->hasFirstHeightMax = true; sp->firstHeightMax = (float)atof(v.c_str()); }
+			else if (k == "SecondHeight") sp->secondHeight = (float)atof(v.c_str());
+			else if (k == "SecondHeightMax") { sp->hasSecondHeightMax = true; sp->secondHeightMax = (float)atof(v.c_str()); }
+			else if (k == "FirstPercentIndent") sp->firstPercentIndentPct = parseFloatStripPct(v);
+			else if (k == "SecondPercentIndent") sp->secondPercentIndentPct = parseFloatStripPct(v);
+			else if (k == "RA3FirstPercentIndentRaw") { sp->hasRA3PercentIndentRaw = true; sp->ra3FirstPercentIndentRaw = (float)atof(v.c_str()); }
+			else if (k == "RA3SecondPercentIndentRaw") { sp->hasRA3PercentIndentRaw = true; sp->ra3SecondPercentIndentRaw = (float)atof(v.c_str()); }
+			else if (k == "IgnoreTerrainHeight") sp->ignoreTerrainHeight = parseYesNoBool(v);
+			else if (k == "FirstPercentHeight") sp->firstPercentHeight = (float)atof(v.c_str());
+			else if (k == "SecondPercentHeight") sp->secondPercentHeight = (float)atof(v.c_str());
+			else if (k == "FlightPathAdjustDistPerSecond") sp->flightPathAdjustDistPerSec = (float)atof(v.c_str());
+			else if (k == "RA3FlightPathAdjustRaw") { sp->hasRA3FlightPathAdjustRaw = true; sp->ra3FlightPathAdjustRaw = (float)atof(v.c_str()); }
+			else if (k == "DontTrackTarget") sp->dontTrackTarget = parseYesNoBool(v);
+			else if (k == "AdjustStraightOnly") sp->adjustStraightOnly = parseYesNoBool(v);
+			else if (k == "RA3MaxPathPoints" || k == "MaxPathPoints") sp->maxPathPoints = atoi(v.c_str());
+			else if (k == "RA3Acceleration" || k == "Acceleration") sp->accelerationPerSecSq = (float)atof(v.c_str());
+			else if (k == "RA3CurveFlattenMinDist" || k == "CurveFlattenMinDist") sp->curveFlattenMinDist = (float)atof(v.c_str());
+			else if (k == "FireStraightThenCurve") sp->fireStraightThenCurve = parseYesNoBool(v);
+			else if (k == "StraightDistance") sp->straightDistance = (float)atof(v.c_str());
+			else if (k == "SidewaysDrift") sp->sidewaysDrift = (float)atof(v.c_str());
+			else if (k == "PingPongSidewaysDrift") sp->pingPongSidewaysDrift = parseYesNoBool(v);
+			else if (k == "OrientToFlightPath" || k == "RA3OrientToFlightPath") sp->orientToFlightPath = parseYesNoBool(v);
+			else if (k == "TumbleRandomly") sp->tumbleRandomly = parseYesNoBool(v);
+			else if (k == "CrushStyle") sp->crushStyle = parseYesNoBool(v);
+			else if (k == "DontSetNoAttackStatus") sp->dontSetNoAttackStatus = parseYesNoBool(v);
+			else if (k == "RA3Torpedo" || k == "Torpedo") sp->torpedo = parseYesNoBool(v);
+			else if (k == "DetonateCallsKill") sp->detonateCallsKill = parseYesNoBool(v);
+			else if (k == "NoDetonate") sp->noDetonate = parseYesNoBool(v);
+			else if (k == "DieOnImpact") sp->dieOnImpact = parseYesNoBool(v);
+			else if (k == "DontDieOnDetonate") sp->dontDieOnDetonate = parseYesNoBool(v);
+			else if (k == "RA3DetonateOnApex" || k == "DetonateOnApex") sp->detonateOnApex = parseYesNoBool(v);
+			else if (k == "OnlyOnCollision") sp->onlyOnCollision = parseYesNoBool(v);
+			else if (k == "RA3IgnoreContactPoints" || k == "IgnoreContactPoints") sp->ignoreContactPoints = parseYesNoBool(v);
+			else if (k == "UseAttachPosOnVictim") sp->useAttachPosOnVictim = parseYesNoBool(v);
+			else if (k == "RA3TargetVectorOffset" || k == "TargetVectorOffset") sp->targetVectorOffset = (float)atof(v.c_str());
+			else if (k == "RA3TargetOffsetAlongVec" || k == "TargetOffsetAlongVec") sp->targetOffsetAlongVec = parseYesNoBool(v);
+			else if (k == "RA3MaxDistanceToTravel" || k == "MaxDistanceToTravel") sp->maxDistanceToTravel = (float)atof(v.c_str());
+			else if (k == "RA3MaxDistanceReachedFX" || k == "MaxDistanceReachedFX") sp->maxDistanceReachedFX = v;
+			else if (k == "GroundHitFX" || k == "RA3GroundHitFX") sp->groundHitFX = v;
+			else if (k == "GroundHitWeapon") sp->groundHitWeapon = v;
+			else if (k == "BounceCount") sp->bounceCount = atoi(v.c_str());
+			else if (k == "BounceDistance") sp->bounceDistance = (float)atof(v.c_str());
+			else if (k == "BounceFirstHeight") sp->bounceFirstHeight = (float)atof(v.c_str());
+			else if (k == "BounceSecondHeight") sp->bounceSecondHeight = (float)atof(v.c_str());
+			else if (k == "BounceFirstPercentIndent") sp->bounceFirstPercentIndent = (float)atof(v.c_str());
+			else if (k == "BounceSecondPercentIndent") sp->bounceSecondPercentIndent = (float)atof(v.c_str());
+			else if (k == "GroundBounceFX") sp->groundBounceFX = v;
+			else if (k == "GroundBounceWeapon") sp->groundBounceWeapon = v;
+			else if (k == "FinalStuckTime") { sp->hasFinalStuckTime = true; sp->finalStuckTimeMs = parseU32Ms(v); }
+			else if (k == "PreLandingStateTime") { sp->hasPreLandingStateTime = true; sp->preLandingStateTimeMs = parseU32Ms(v); }
+			else return false;
+		}
+		ms.kind = BinaryModuleSpec::MOD_RA3_BEZIER_PROJECTILE;
+		ms.ext = std::move(sp);
+		return true;
 	}
 	if (ms.className == "RA3WeaponSetUpgrade")
 	{

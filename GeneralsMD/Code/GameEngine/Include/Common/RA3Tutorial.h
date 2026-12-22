@@ -45,6 +45,7 @@
 #include <vector>
 
 class AsciiString;
+class RA3AptCanvas;
 
 namespace RA3Tutorial
 {
@@ -136,6 +137,13 @@ struct DisplayedCounter
 	std::string labelKey;		///< CSF localized label ("SCRIPT:A01_Javelin_Counter")
 };
 
+struct SubtitleLine
+{
+	std::string keyOrText;		///< CSF key or literal subtitle text
+	unsigned addedMs = 0;		///< wall-clock timestamp when pushed (for smooth upward scroll)
+	unsigned expireFrame = 0;	///< 0 = until cleared
+};
+
 struct State
 {
 	bool active = false;		///< true while a tutorial mission (or preview) is running
@@ -144,8 +152,9 @@ struct State
 	int lastLesson = 0;			///< 1..6 of the tutorial just left
 
 	std::string tutorialText;	///< current DISPLAY_TUTORIAL_TEXT string key/text ("" = hidden)
-	std::string subtitle;		///< current dialog subtitle CSF key or literal text ("" = hidden)
+	std::string subtitle;		///< latest dialog subtitle CSF key or literal text ("" = hidden)
 	unsigned subtitleExpireFrame = 0;
+	std::vector<SubtitleLine> subtitleLines; ///< UISubtitleDisplay scrolling history (up to LineCount=8, HoldTime=20s)
 	int nextObjectiveOrder = 1;
 	std::vector<InfoBox> infoBoxes;
 
@@ -228,6 +237,8 @@ void hideTutorialText();
 
 void showSubtitle(const char *keyOrText, unsigned durationFrames);
 void clearSubtitle();
+bool hasVisibleSubtitles();
+void drawSubtitles(RA3AptCanvas &canvas, float x0, float y0, float x1, float y1, unsigned int color);
 
 void showInfoBox(const char *key, ObjectID objectId, const Coord3D *pos, const char *message, float durationSec, const char *image);
 void removeInfoBox(const char *key, ObjectID objectId = INVALID_ID);
@@ -243,7 +254,7 @@ void setDisableBuildButton(const char *templateName, bool disable);
 void setDisableAbilityButton(const char *unitName, ObjectID objectId, const char *commandName, bool disable);
 void setDisablePowerButton(const char *powerName, bool disable);
 
-void defineObjective(const char *id, const char *title, const char *description, const char *category, bool bonus);
+void defineObjective(const char *id, const char *title, const char *description, const char *category, bool bonus, bool initialActive = false);
 void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup = true);
 void setObjectiveCategory(const char *id, const char *category);
 void linkObjectiveObject(const char *id, ObjectID objectId);

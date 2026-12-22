@@ -112,6 +112,7 @@
 #include "GameLogic/Module/DestroyModule.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the shields' frame work
 #include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
@@ -503,6 +504,7 @@ void GameLogic::reset()
 	TheAI->reset();
 	TheScriptEngine->reset();
 	RA3GlobalSettings1C::clearObjectRegistry();
+	RA3EjectPassengersUpdate::clearOrphanedFlights();
 
 	m_CRC = 0;
 	for(Int i = 0; i < MAX_SLOTS; ++i)
@@ -4690,6 +4692,7 @@ void GameLogic::update()
 
 	// OpenCNC (Red Alert 3, bridges, commit 4): the units falling from a broken bridge (RA3BridgeBuilderBehavior: 7CCCB0)
 	RA3BridgeBuilderBehavior::updateAll();
+	RA3EjectPassengersUpdate::updateOrphanedFlights();
 
 	// update the Artificial Intelligence system
 	{

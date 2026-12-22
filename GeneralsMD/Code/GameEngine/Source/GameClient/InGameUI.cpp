@@ -932,7 +932,8 @@ void InGameUI::objectChangedTeam(const Object *obj, Int oldPlayerIndex, Int newP
 			if (!found)
 			{
 				if( TheGameLogic->getFrame() == 0 && !obj->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) &&
-					obj->isKindOf( KINDOF_COMMANDCENTER ) == FALSE )
+					obj->isKindOf( KINDOF_COMMANDCENTER ) == FALSE &&
+					powerTemplate != nullptr && powerTemplate->hasPublicTimer() )
 					addSuperweapon(newPlayerIndex, powerName, id, powerTemplate);
 			}
 		}
@@ -2193,7 +2194,9 @@ void InGameUI::update()
 	//
 	// Update the Military Subtitle display
 	//
-	if( m_militarySubtitle )		// if we have a subtitle, work on it
+	const Bool suppressRA3LegacyText = (TheGlobalData && TheGlobalData->m_ra3Only && RA3UI::instance() != nullptr);
+
+	if( m_militarySubtitle && !suppressRA3LegacyText )		// if we have a subtitle, work on it
 	{
 		// if the timeis frozen by a script, then we still want the text to display
 		if(TheScriptEngine->isTimeFrozenScript())
@@ -4237,7 +4240,9 @@ void InGameUI::postDraw()
 
 	}
 
-	if( m_militarySubtitle )
+	const Bool suppressRA3LegacyText = (TheGlobalData && TheGlobalData->m_ra3Only && RA3UI::instance() != nullptr);
+
+	if( m_militarySubtitle && !suppressRA3LegacyText )
 	{
 		ICoord2D pos;
 		pos.x = m_militarySubtitle->position.x;
@@ -4292,7 +4297,7 @@ void InGameUI::postDraw()
 					if (info && !info->m_hiddenByScript && !info->m_hiddenByScience)
 					{
 						//enforce bottom margin of tactical view
-						if ( startY >= bottomMargin)
+						if ( !suppressRA3LegacyText && startY >= bottomMargin)
 						{
 							UnicodeString ellipsis;
 							ellipsis.format(L"...");
@@ -4395,8 +4400,8 @@ void InGameUI::postDraw()
                     info->m_evaReadyPlayed = false; // Reset Eva for next time
                 }
 
-                // draw the text
-                if ( !m_superweaponHiddenByScript && !marginExceeded )
+                // draw the text (in RA3 APT mode, TacticalHUDSpecialPowerTimers renders public timers)
+                if ( !suppressRA3LegacyText && !m_superweaponHiddenByScript && !marginExceeded )
                 {
                   // Similarly, only checking timers is not truly indicative of readiness.
  								  Bool changeBolding = (readySecs != info->m_timestamp) || (isReady != info->m_ready) || info->m_forceUpdateText;
@@ -4476,7 +4481,7 @@ void InGameUI::postDraw()
 	}
 
 	// draw named timers
-	if (TheGameLogic->getFrame() > 0 && m_showNamedTimers)
+	if (TheGameLogic->getFrame() > 0 && m_showNamedTimers && !suppressRA3LegacyText)
 	{
 //		Int namedTimerCount = 0;
 		Bool reverseXDir = (m_namedTimerPosition.x >= 0.5f);

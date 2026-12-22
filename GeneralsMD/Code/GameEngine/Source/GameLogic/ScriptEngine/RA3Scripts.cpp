@@ -73,6 +73,7 @@
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -177,6 +178,7 @@ struct ActiveSeqRun
 		WAIT_MOVE_FINISH,
 		WAIT_WAYPOINT_PATH,
 		WAIT_IDLE_FRAMES,
+		WAIT_ABILITY_FINISH,
 	};
 	WaitKind waitKind = WAIT_NONE;
 	Coord3D waitGoal = {0.0f, 0.0f, 0.0f};
@@ -2636,6 +2638,26 @@ void executeActionChainImmediate(ScriptAction *head)
 	}
 }
 
+bool isUnitBusyInSequentialScript(const Object *u)
+{
+	if (!u || u->isEffectivelyDead())
+		return false;
+	if (const AIUpdateInterface *ai = u->getAI())
+	{
+		if (!ai->isIdle())
+			return true;
+	}
+	for (BehaviorModule **bm = u->getBehaviorModules(); bm && *bm; ++bm)
+	{
+		if (const SpecialPowerUpdateInterface *spu = (*bm)->getSpecialPowerUpdateInterface())
+		{
+			if (spu->isPowerCurrentlyInUse())
+				return true;
+		}
+	}
+	return false;
+}
+
 void advanceSequentialRun(ActiveSeqRun &run)
 {
 	MapScriptState &st = state();
@@ -2667,22 +2689,25 @@ void advanceSequentialRun(ActiveSeqRun &run)
 						for (DLINK_ITERATOR<Object> it = run.team->iterate_TeamMemberList(); !it.done(); it.advance())
 						{
 							Object *m = it.cur();
-							if (m && !m->isEffectivelyDead())
+							if (m && !m->isEffectivelyDead() && isUnitBusyInSequentialScript(m) && now <= run.waitStartedFrame + 900)
 							{
-								const AIUpdateInterface *ai = m->getAI();
-								if (ai && !ai->isIdle() && now <= run.waitStartedFrame + 450)
-								{
-									anyBusy = true;
-									break;
-								}
+								anyBusy = true;
+								break;
 							}
 						}
-						doneWaiting = !anyBusy || (now > run.waitStartedFrame + 2);
+						doneWaiting = (now > run.waitStartedFrame) && (!anyBusy || (now > run.waitStartedFrame + 900));
 					}
 					else
 					{
 						doneWaiting = true;
 					}
+				}
+				else if (run.waitKind == ActiveSeqRun::WAIT_ABILITY_FINISH)
+				{
+					// Retail SeqScript_advanceAll (0x005AE550): waits at least one tick and until the sequential unit's AI
+					// and active SpecialPower/SpecialAbility update (e.g. Bullfrog EjectPassengers man-cannon) finish.
+					doneWaiting = (now > run.waitStartedFrame)
+						&& (!isUnitBusyInSequentialScript(u) || (now > run.waitStartedFrame + 900));
 				}
 				else if (run.waitKind == ActiveSeqRun::WAIT_EXIT_CONTAINER)
 				{
@@ -2806,6 +2831,8 @@ void evaluateAndRunScriptList(Script *head)
 				run.script = s;
 				run.sidePlayer = st.currentSidePlayer;
 				run.unitName = s->getRA3SequentialUnit();
+				if (resolveUnit(run.unitName) == nullptr)
+					run.team = resolveTeam(run.unitName);
 				run.nextAction = s->getAction();
 				advanceSequentialRun(run);
 				if (run.nextAction != nullptr || run.waitKind != ActiveSeqRun::WAIT_NONE)
@@ -3241,7 +3268,10 @@ void executeCommandButtonOnUnit(Object *u, const AsciiString &cmdName, Object *t
 	if (!u || u->isEffectivelyDead() || cmdName.isEmpty())
 		return;
 	RA3UIData::Command rc;
-	if (RA3UIData::command(cmdName.str(), rc))
+	bool hasCmd = RA3UIData::command(cmdName.str(), rc);
+	if (!hasCmd && _strnicmp(cmdName.str(), "RA3_", 4) == 0)
+		hasCmd = RA3UIData::command(cmdName.str() + 4, rc);
+	if (hasCmd)
 	{
 		if (rc.type == "EVACUATE")
 		{
@@ -3933,7 +3963,9 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "SET_MISSION_OBJECTIVE_STATUS")
 	{
 		const Int stCode = std::max(0, std::min(3, actInt(a, 1, 0)));
-		RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), static_cast<RA3Tutorial::ObjectiveStatus>(stCode), true);
+		// Retail MissionObjective::setStatus (0x004DFB30) suppresses intro/EVA announcements on frames <= 3
+		const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
+		RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), static_cast<RA3Tutorial::ObjectiveStatus>(stCode), emitPopup);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -5067,19 +5099,22 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 	if (sym == "NAMED_USE_COMMANDBUTTON_ABILITY")
 	{
-		executeCommandButtonOnUnit(resolveUnit(actStr(a, 0)), actStr(a, 1), nullptr);
-		return ActiveSeqRun::WAIT_NONE;
+		Object *u = resolveUnit(actStr(a, 0));
+		executeCommandButtonOnUnit(u, actStr(a, 1), nullptr);
+		return (u && outWaitGoal) ? ActiveSeqRun::WAIT_ABILITY_FINISH : ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED")
 	{
-		executeCommandButtonOnUnit(resolveUnit(actStr(a, 0)), actStr(a, 1), resolveUnit(actStr(a, 2)));
-		return ActiveSeqRun::WAIT_NONE;
+		Object *u = resolveUnit(actStr(a, 0));
+		executeCommandButtonOnUnit(u, actStr(a, 1), resolveUnit(actStr(a, 2)));
+		return (u && outWaitGoal) ? ActiveSeqRun::WAIT_ABILITY_FINISH : ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "TEAM_USE_COMMANDBUTTON_ABILITY")
 	{
-		if (Team *t = resolveTeam(actStr(a, 0)))
+		Team *t = resolveTeam(actStr(a, 0));
+		if (t)
 		{
 			const AsciiString &cmd = actStr(a, 1);
 			std::vector<Object *> members;
@@ -5089,7 +5124,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			for (Object *m : members)
 				executeCommandButtonOnUnit(m, cmd, nullptr);
 		}
-		return ActiveSeqRun::WAIT_NONE;
+		return (t && outWaitGoal) ? ActiveSeqRun::WAIT_ABILITY_FINISH : ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "UNIT_SET_STANCE")
@@ -6361,19 +6396,44 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 		if (sym == "SHOW_MISSION_OBJECTIVE")
 		{
-			RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), RA3Tutorial::OBJECTIVE_ACTIVE, true);
+			// Retail ScriptOp403 (0x00559E60): only transitions Hidden (0) -> Active (1)
+			const AsciiString &oid = actStr(a, 0);
+			bool shouldShow = true;
+			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+			{
+				if (_stricmp(ob.id.c_str(), oid.str()) == 0 && ob.status != RA3Tutorial::OBJECTIVE_HIDDEN)
+				{
+					shouldShow = false;
+					break;
+				}
+			}
+			if (shouldShow)
+			{
+				const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
+				RA3Tutorial::setObjectiveStatus(oid.str(), RA3Tutorial::OBJECTIVE_ACTIVE, emitPopup);
+			}
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "MARK_MISSION_OBJECTIVE_COMPLETED")
 		{
-			RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), RA3Tutorial::OBJECTIVE_COMPLETED, true);
+			const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
+			RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), RA3Tutorial::OBJECTIVE_COMPLETED, emitPopup);
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
 		if (sym == "MARK_MISSION_OBJECTIVE_NOT_COMPLETED")
 		{
-			RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), RA3Tutorial::OBJECTIVE_FAILED, true);
+			// Retail ScriptOp408 (0x00559F60): reverts Completed (2) -> Active (1)
+			const AsciiString &oid = actStr(a, 0);
+			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+			{
+				if (_stricmp(ob.id.c_str(), oid.str()) == 0 && ob.status == RA3Tutorial::OBJECTIVE_COMPLETED)
+				{
+					RA3Tutorial::setObjectiveStatus(oid.str(), RA3Tutorial::OBJECTIVE_ACTIVE, false);
+					break;
+				}
+			}
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -7377,6 +7437,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				Coord3D loc = *wp->getLocation();
 				loc.z = TheTerrainLogic->getGroundHeight(loc.x, loc.y);
 				executeCommandButtonOnUnit(u, actStr(a, 1), nullptr, &loc);
+				if (outWaitGoal)
+				{
+					*outWaitGoal = loc;
+					return ActiveSeqRun::WAIT_ABILITY_FINISH;
+				}
 			}
 			return ActiveSeqRun::WAIT_NONE;
 		}
@@ -7395,6 +7460,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 						members.push_back(m);
 				for (Object *m : members)
 					executeCommandButtonOnUnit(m, actStr(a, 1), nullptr, &loc);
+				if (outWaitGoal)
+				{
+					*outWaitGoal = loc;
+					return ActiveSeqRun::WAIT_ABILITY_FINISH;
+				}
 			}
 			return ActiveSeqRun::WAIT_NONE;
 		}
@@ -8311,9 +8381,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				RA3AudioSettings4::notifyEvaEventPlayed(evName.str(), nullptr);
 				if (subKey.isNotEmpty())
 				{
+					// SettingsCommon.xml <UISubtitleDisplay HoldTime="20s">
 					const UnsignedInt holdFrames = subSec > 0.0f
 						? static_cast<UnsignedInt>(std::ceil(subSec * LOGICFRAMES_PER_SECOND))
-						: static_cast<UnsignedInt>(5 * LOGICFRAMES_PER_SECOND);
+						: static_cast<UnsignedInt>(20u * LOGICFRAMES_PER_SECOND);
 					RA3Tutorial::showSubtitle(subKey.str(), holdFrames);
 				}
 				if (TheAudio)
@@ -8830,7 +8901,7 @@ Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void
 			default: catName = "Attack"; break;
 		}
 		if (TheGlobalData && TheGlobalData->m_ra3Only)
-			RA3Tutorial::defineObjective(id.str(), titleKey.str(), descKey.str(), catName, isBonus != FALSE);
+			RA3Tutorial::defineObjective(id.str(), titleKey.str(), descKey.str(), catName, isBonus != FALSE, /*initialActive=*/true);
 	}
 	return TRUE;
 }
@@ -9403,9 +9474,11 @@ void notifyAudioPlayed(const AsciiString &eventName)
 		const std::string subKey = "DIALOGEVENT:" + upperEv;
 		Bool exists = FALSE;
 		const UnicodeString subText = TheGameText->fetch(subKey.c_str(), &exists);
-		if (exists && !subText.isEmpty())
+		// Retail 0x00AC4BF0 / 0x00AC4CB0 + UIComponentInGameText.xml (SubtitleStringExclusionChar="*") + SettingsCommon.xml (HoldTime="20s"):
+		// DIALOGEVENT:* strings with leading '*' are mission dialog subtitles (unit barks without '*' are excluded), held for 20s in the 8-line scrolling box.
+		if (exists && !subText.isEmpty() && subText.str()[0] == L'*')
 		{
-			const UnsignedInt holdFrames = std::min<UnsignedInt>(durFrames + LOGICFRAMES_PER_SECOND, 20u * LOGICFRAMES_PER_SECOND);
+			const UnsignedInt holdFrames = std::max<UnsignedInt>(durFrames + LOGICFRAMES_PER_SECOND, 20u * LOGICFRAMES_PER_SECOND);
 			RA3Tutorial::showSubtitle(subKey.c_str(), holdFrames);
 		}
 	}

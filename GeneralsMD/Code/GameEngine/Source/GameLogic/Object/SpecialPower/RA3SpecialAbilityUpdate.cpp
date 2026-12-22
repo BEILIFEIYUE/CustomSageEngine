@@ -51,7 +51,7 @@
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"	// (rules 4, SM-17) LOSE_STEALTH_ON_TRIGGER
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
-#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: TRANSFER_ON_REPLACE_SELF)
@@ -1240,7 +1240,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		}
 		++s_ownCalls;	// (S-A2, K) to the chained power's end
 		// (R5.13) a weapon whose projectile is the object itself (ProjectileSelf: the Sickle's leap): it flies there
-		RA3SelfProjectileUpdate *self = d->m_weapon && d->m_weapon->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+		RA3BezierProjectileUpdate *self = d->m_weapon && d->m_weapon->isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
 		if (d->m_beamDuration > 0)
 		{
 			if (target)

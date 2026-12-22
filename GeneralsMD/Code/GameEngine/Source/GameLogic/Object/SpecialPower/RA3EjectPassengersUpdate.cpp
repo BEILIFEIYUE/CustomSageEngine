@@ -83,6 +83,24 @@ void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	p.add(dataFieldParse);
 }
 
+namespace
+{
+struct OrphanedFlight
+{
+	ObjectID passengerId = INVALID_ID;
+	ObjectID launcherId = INVALID_ID;
+	UnsignedInt landFrame = 0;
+	Coord3D landPos = {0.0f, 0.0f, 0.0f};
+	Coord3D fromPos = {0.0f, 0.0f, 0.0f};
+	UnsignedInt startFrame = 0;
+	UnsignedInt fallFrame = 0;
+	Real topZ = 0.0f;
+	Real apexHeight = 0.0f;
+	UnsignedInt handedOffFrame = 0;
+};
+std::vector<OrphanedFlight> s_orphanedFlights;
+} // namespace
+
 //-------------------------------------------------------------------------------------------------
 RA3EjectPassengersUpdate::RA3EjectPassengersUpdate( Thing *thing, const ModuleData *moduleData )
 	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_targeted(FALSE), m_nextEject(0), m_ejected(0),
@@ -95,6 +113,83 @@ RA3EjectPassengersUpdate::RA3EjectPassengersUpdate( Thing *thing, const ModuleDa
 //-------------------------------------------------------------------------------------------------
 RA3EjectPassengersUpdate::~RA3EjectPassengersUpdate()
 {
+	handOffOrphanedFlights();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::onDelete()
+{
+	handOffOrphanedFlights();
+	SpecialPowerUpdateModule::onDelete();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::handOffOrphanedFlights()
+{
+	if (m_flying.empty())
+		return;
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	const Real apex = d ? d->m_apexHeight : 0.0f;
+	const Object *obj = getObject();
+	const ObjectID launcherId = obj ? obj->getID() : INVALID_ID;
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	for (const Flying &f : m_flying)
+	{
+		OrphanedFlight of;
+		of.passengerId = f.id;
+		of.launcherId = launcherId;
+		of.landFrame = f.landFrame;
+		of.landPos = f.landPos;
+		of.fromPos = f.fromPos;
+		of.startFrame = f.startFrame;
+		of.fallFrame = f.fallFrame;
+		of.topZ = f.topZ;
+		of.apexHeight = apex;
+		of.handedOffFrame = now;
+		s_orphanedFlights.push_back(of);
+	}
+	m_flying.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::clearOrphanedFlights()
+{
+	s_orphanedFlights.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::updateOrphanedFlights()
+{
+	if (s_orphanedFlights.empty() || !TheGameLogic)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (size_t i = 0; i < s_orphanedFlights.size();)
+	{
+		const OrphanedFlight &of = s_orphanedFlights[i];
+		Flying f;
+		f.id = of.passengerId;
+		f.landFrame = of.landFrame;
+		f.landPos = of.landPos;
+		f.fromPos = of.fromPos;
+		f.startFrame = of.startFrame;
+		f.fallFrame = of.fallFrame;
+		f.topZ = of.topZ;
+		if (now >= of.landFrame)
+		{
+			if (Object *p = TheGameLogic->findObjectByID(of.passengerId))
+				if (!p->isEffectivelyDead())
+					landPassenger(p, of.landPos, of.launcherId);
+			s_orphanedFlights.erase(s_orphanedFlights.begin() + static_cast<ptrdiff_t>(i));
+		}
+		else
+		{
+			if (!hiddenFlight())
+				if (Object *p = TheGameLogic->findObjectByID(of.passengerId))
+					if (!p->isEffectivelyDead())
+						moveFlyingWithApex(p, f, of.apexHeight, now);
+			++i;
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -187,16 +282,15 @@ static void setFlying( Object *passenger, Bool on )
 	(ApexHeight more in the middle), LAUNCHED (the conscript's MCNA); then straight down under its parachute, PARACHUTING
 	(MCNC, its ParachuteDraw), as the original's f4016-4074. Its physics kept still (it is moved here) */
 //-------------------------------------------------------------------------------------------------
-void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, UnsignedInt now ) const
+void RA3EjectPassengersUpdate::moveFlyingWithApex( Object *passenger, const Flying &f, Real apexHeight, UnsignedInt now )
 {
-	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
 	Coord3D pos;
 	if (now < f.fallFrame)
 	{
 		const Real t = (Real)(now - f.startFrame) / (Real)(f.fallFrame > f.startFrame ? f.fallFrame - f.startFrame : 1);
 		pos.x = f.fromPos.x + (f.landPos.x - f.fromPos.x) * t;
 		pos.y = f.fromPos.y + (f.landPos.y - f.fromPos.y) * t;
-		pos.z = f.fromPos.z + (f.topZ - f.fromPos.z) * t + d->m_apexHeight * 4.0f * t * (1.0f - t);
+		pos.z = f.fromPos.z + (f.topZ - f.fromPos.z) * t + apexHeight * 4.0f * t * (1.0f - t);
 		passenger->setModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_LAUNCHED));
 	}
 	else
@@ -211,6 +305,12 @@ void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, U
 	passenger->setPosition(&pos);
 	if (PhysicsBehavior *phys = passenger->getPhysics())
 		phys->resetDynamicPhysics();
+}
+
+void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, UnsignedInt now ) const
+{
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	moveFlyingWithApex(passenger, f, d->m_apexHeight, now);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -345,7 +445,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
+void RA3EjectPassengersUpdate::landPassenger( Object *passenger, const Coord3D &pos, ObjectID launcherId )
 {
 	passenger->setPosition(&pos);
 	setFlying(passenger, FALSE);
@@ -353,7 +453,12 @@ void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	// OpenCNC (rules 4, IDA displacement package 1: 0x7D3E80 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
 	if (TheAI && !passenger->isEffectivelyDead())
-		TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(passenger, getObject()->getID(), TRUE);
+		TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(passenger, launcherId, TRUE);
+}
+
+void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
+{
+	landPassenger(passenger, pos, getObject() ? getObject()->getID() : INVALID_ID);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -381,8 +486,13 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 			++i;
 		}
 	}
+	if (obj->isEffectivelyDead())
+		handOffOrphanedFlights();
 	if (m_state == STATE_IDLE)
 		return m_flying.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
+	// If the launcher was disabled while idle/finished, do not abort an active approach unless dead; just keep flying updated
+	if (obj->isDisabled() && !obj->isEffectivelyDead())
+		return UPDATE_SLEEP_NONE;
 	ContainModuleInterface *contain = obj->getContain();
 	if (obj->isEffectivelyDead() || !contain || contain->getContainCount() == 0)
 	{

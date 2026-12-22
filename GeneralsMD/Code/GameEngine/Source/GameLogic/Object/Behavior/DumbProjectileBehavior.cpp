@@ -45,6 +45,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/DumbProjectileBehavior.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/FXListDie.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/OpenCNCRules.h"
@@ -633,8 +634,12 @@ Bool ra3ProjectileIgnoresContactPoints( const ThingTemplate *projectile )
 		return FALSE;
 	const ModuleInfo &mi = projectile->getBehaviorModuleInfo();
 	for( Int i = 0; i < mi.getCount(); ++i )
+	{
+		if( const RA3BezierProjectileUpdateModuleData *bp = dynamic_cast<const RA3BezierProjectileUpdateModuleData *>( mi.getNthData( i ) ) )
+			return bp->m_ignoreContactPoints;
 		if( const DumbProjectileBehaviorModuleData *d = dynamic_cast<const DumbProjectileBehaviorModuleData *>( mi.getNthData( i ) ) )
 			return d->m_ra3IgnoreContactPoints;
+	}
 	return FALSE;
 }
 

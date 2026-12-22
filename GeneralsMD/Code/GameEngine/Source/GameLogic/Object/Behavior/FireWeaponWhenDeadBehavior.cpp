@@ -45,6 +45,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/FireWeaponWhenDeadBehavior.h"
 #include "GameLogic/Module/DumbProjectileBehavior.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
@@ -158,17 +159,31 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 		Object *focus = nullptr;
 		if (d->m_ra3AtDestination)
 		{
-			static const NameKeyType key = NAMEKEY("DumbProjectileBehavior");
-			if (const DumbProjectileBehavior *dp = static_cast<const DumbProjectileBehavior *>(obj->findUpdateModule(key)))
+			ObjectID storedTarget = INVALID_ID;
+			Bool hasDest = FALSE;
+			if (const RA3BezierProjectileUpdate *bp = RA3BezierProjectileUpdate::of(obj))
 			{
-				at = &dp->getRA3Destination();
+				at = &bp->getRA3Destination();
+				storedTarget = bp->getRA3StoredTarget();
+				hasDest = TRUE;
+			}
+			else
+			{
+				static const NameKeyType key = NAMEKEY("DumbProjectileBehavior");
+				if (const DumbProjectileBehavior *dp = static_cast<const DumbProjectileBehavior *>(obj->findUpdateModule(key)))
+				{
+					at = &dp->getRA3Destination();
+					storedTarget = dp->getRA3StoredTarget();
+					hasDest = TRUE;
+				}
+			}
+			if (hasDest)
+			{
 				// OpenCNC (rules 4, round 26 D S-7, E1: 7A0C90 3308-3346 + fd26.asm 7A0F31-7A0F37) FocusFireKindOfFlag: the
-				// stored target alive and of one of its kinds -> at it, as the victim; else at the destination. Stand-in:
-				// the kinds our KindOf mask knows (Red Alert 3's own extra kinds are not in it). An empty field (every Red
-				// Alert 3 object: the V4's MIRV too) changes nothing. GGC_RA3_FOCUSFIRE_OLD=1: always at the destination
+				// stored target alive and of one of its kinds -> at it, as the victim; else at the destination.
 				const Bool focusOld = GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD")[0] == '1';
 				if (!focusOld && d->m_ra3FocusFireKindOf.any() && ra3V4AimOn())
-					if (Object *t = TheGameLogic->findObjectByID(dp->getRA3StoredTarget()))
+					if (Object *t = TheGameLogic->findObjectByID(storedTarget))
 						if (!t->isEffectivelyDead() && t->getTemplate()->isAnyKindOf(d->m_ra3FocusFireKindOf))
 							focus = t;
 			}

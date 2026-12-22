@@ -216,17 +216,22 @@ end
 
 local function back(save)
   local shell = require("shell.shell")
+  local onBack = s and s.onBack
   if save then
     game.saveOptions()
   else
     game.cancelOptions()
   end
   hotkeys.save(save)
-  shell.go("main")
+  if onBack then
+    onBack()
+  else
+    shell.go("main")
+  end
 end
 
-function options.onShow(screen)
-  s = { screen = screen, controls = {}, tabs = {} }
+function options.onShow(screen, args)
+  s = { screen = screen, controls = {}, tabs = {}, onBack = args and args.onBack or nil }
   s.screenMC = screen:child("screenMC") or screen
   local shell = require("shell.shell")
   shell.title(screen)
@@ -317,6 +322,12 @@ function options.onKey(screen, key, down, repeated, shift, caps, ctrl, alt)
   end
   local port = s.controls["NETWORK_SETTING_PORT"]
   if s.tab == "network" and port and port.key and port:key(key, down, repeated, shift, caps) then
+    return true
+  end
+  if key == "ESC" and s.onBack then
+    if down and not repeated then
+      back(false)
+    end
     return true
   end
   return false

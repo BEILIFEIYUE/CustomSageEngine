@@ -84,7 +84,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::AimScope)
-#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, E103: a reload's status 15)
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
@@ -844,7 +844,7 @@ void WeaponTemplate::applyEffects(const WeaponHit &hit) const
 			m_name.str(), (unsigned)hit.sourceID, (unsigned)hit.victimID, hit.depth, (int)m_effects.size());
 	// OpenCNC (rules 4, E248 12-13, BITE_SPLIT: RA3SelfProjectileUpdate::ra3FireHalf / detonate) a ProjectileSelf weapon's split flight: at the
 	// fire its effects but the Warhead ones (1), at the landing its Warhead effects alone (2); this weapon's own run only (depth 0, taken once)
-	const Int ra3Split = hit.depth == 0 ? RA3SelfProjectileUpdate::ra3TakeSplitPhase(this) : 0;
+	const Int ra3Split = hit.depth == 0 ? RA3BezierProjectileUpdate::ra3TakeSplitPhase(this) : 0;
 	for (size_t i = 0; i < m_effects.size(); ++i)
 	{
 		// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1) an effect of one switch's way alone (RA3Switch: NUGGET_FRAMES, UPGNUG_ORDER)
@@ -2084,7 +2084,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		Real delayInFrames = (v.length() / getWeaponSpeed());
 		// OpenCNC (rules 4, E248 12-13, BITE_SPLIT) a split flight's landing (RA3SelfProjectileUpdate::detonate): its warheads now, as the
 		// original's ProjectileNugget warhead where its projectile goes off (t50a e-2: F+3, our landing frame)
-		if (RA3SelfProjectileUpdate::ra3LandsNow())
+		if (RA3BezierProjectileUpdate::ra3LandsNow())
 			delayInFrames = 0.0f;
 
 		ObjectID damageID = getDamageDealtAtSelfPosition() ? INVALID_ID : victimID;
@@ -5432,16 +5432,16 @@ Bool Weapon::privateFireWeapon(
 		// to attack, or force attack, a vehicle flies onto it and sticks, the original's f6442). GGC_RA3_SELF_ATTACK_OLD=1:
 		// fired as a weapon without a projectile, as before
 		const Bool selfAttackOld = GGC_LOGIC_ENV("GGC_RA3_SELF_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_SELF_ATTACK_OLD")[0] == '1';
-		RA3SelfProjectileUpdate *selfProjectile = TheGlobalData->m_ra3Only && m_template->isRA3ProjectileSelf() && !selfAttackOld &&
-			!RA3SelfProjectileUpdate::isDetonating() ? RA3SelfProjectileUpdate::of(sourceObj) : nullptr;
+		RA3BezierProjectileUpdate *selfProjectile = TheGlobalData->m_ra3Only && m_template->isRA3ProjectileSelf() && !selfAttackOld &&
+			!RA3BezierProjectileUpdate::isDetonating() ? RA3BezierProjectileUpdate::of(sourceObj) : nullptr;
 		if (selfProjectile && (victimObj || victimPos))
 		{
 			const Coord3D at = victimObj ? *victimObj->getPosition() : *victimPos;
 			const Bool ra3Flies = selfProjectile->launch(m_template, victimObj, at, FALSE);	// (E248: whether it flies)
 			// OpenCNC (rules 4, E248 12-13, BITE_SPLIT: t50a e-2 E3, the dog's 1.0 BITTEN and its victim's reaction in the fire frame; its
 			// nuggets, Weapon.xml E2) a weapon with a warhead and other nuggets: those others now, at its target; the warheads where it lands
-			// (RA3SelfProjectileUpdate::ra3FireHalf). GGC_RA3_BITE_SPLIT_OLD=1: all of them where it lands, as before
-			if (ra3Flies && RA3SelfProjectileUpdate::ra3BiteSplitOn() && m_template->ra3HasSplitEffects())
+			// (RA3BezierProjectileUpdate::ra3FireHalf). GGC_RA3_BITE_SPLIT_OLD=1: all of them where it lands, as before
+			if (ra3Flies && RA3BezierProjectileUpdate::ra3BiteSplitOn() && m_template->ra3HasSplitEffects())
 				selfProjectile->ra3FireHalf(m_template, sourceObj, victimObj, at, bonus);
 		}
 		else if( !m_scatterTargetsUnused.empty() )

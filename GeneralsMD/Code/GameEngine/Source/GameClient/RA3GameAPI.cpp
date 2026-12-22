@@ -6263,24 +6263,61 @@ int gTutorial(lua_State *L)
 	setInteger(L, "lesson", st.lesson);
 	setBool(L, "wasTutorial", st.wasTutorial);
 	setInteger(L, "lastLesson", st.lastLesson);
-	if (!st.subtitle.empty() && RA3Options::showSubtitles())
+	auto pushSubtitleValue = [&](const std::string &rawStr) -> bool
 	{
+		if (rawStr.empty())
+			return false;
+		const char *k = rawStr.c_str();
+		if (*k == '$')
+			++k;
 		Bool exists = FALSE;
-		const UnicodeString raw = TheGameText ? TheGameText->fetch(st.subtitle.c_str(), &exists) : UnicodeString();
+		const UnicodeString raw = TheGameText ? TheGameText->fetch(k, &exists) : UnicodeString();
 		if (exists && !raw.isEmpty())
 		{
 			const WideChar *ws = raw.str();
-			while (*ws == L'*' || *ws == L' ')
+			while (*ws == L'*' || *ws == L' ' || *ws == L'\t')
 				++ws;
-			setUtf8(L, "subtitle", UnicodeString(ws));
+			if (*ws == 0)
+				return false;
+			AsciiString a;
+			a.translate(UnicodeString(ws));
+			lua_pushstring(L, a.str());
+			return true;
 		}
-		else
+		const char *colon = strchr(k, ':');
+		if (colon && colon > k)
 		{
-			const char *cs = st.subtitle.c_str();
-			while (*cs == '*' || *cs == ' ')
-				++cs;
-			setString(L, "subtitle", cs);
+			bool catKey = true;
+			for (const char *p = k; p < colon; ++p)
+				if (!std::isalnum(static_cast<unsigned char>(*p)) && *p != '_')
+					catKey = false;
+			if (catKey)
+				return false;
 		}
+		const char *cs = k;
+		while (*cs == '*' || *cs == ' ' || *cs == '\t')
+			++cs;
+		if (!*cs)
+			return false;
+		lua_pushstring(L, cs);
+		return true;
+	};
+
+	lua_newtable(L);
+	int subCount = 0;
+	if (RA3Options::showSubtitles())
+	{
+		for (size_t i = 0; i < st.subtitleLines.size(); ++i)
+		{
+			if (pushSubtitleValue(st.subtitleLines[i].keyOrText))
+				lua_rawseti(L, -2, ++subCount);
+		}
+	}
+	lua_setfield(L, -2, "subtitleLines");
+
+	if (!st.subtitle.empty() && RA3Options::showSubtitles() && pushSubtitleValue(st.subtitle))
+	{
+		lua_setfield(L, -2, "subtitle");
 	}
 	else
 	{
@@ -6388,6 +6425,7 @@ int gTutorial(lua_State *L)
 
 	setBool(L, "letterbox", st.letterbox);
 	setBool(L, "letterboxRadar", st.letterboxRadar);
+	setBool(L, "mouseVisible", !TheMouse || TheMouse->getVisibility() != FALSE);
 	setNumber(L, "fadeAlpha", RA3Tutorial::currentFadeAlpha());
 	setBool(L, "inputDisabled", st.inputDisabled);
 	setBool(L, "uiHidden", st.uiHidden);
