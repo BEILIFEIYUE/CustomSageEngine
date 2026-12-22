@@ -716,8 +716,12 @@ public:
 				else if (align == 2)
 					lineX = (x0 + x1 - static_cast<float>(lw)) * 0.5f;
 				lines[l]->setClipRegion(&lineClip);
-				lines[l]->draw(static_cast<Int>(floorf(lineX + tx + 0.5f)), static_cast<Int>(floorf(lineY + ty + 0.5f)), color,
-				               lineShadow);
+				const Int lx = static_cast<Int>(floorf(lineX + tx + 0.5f));
+				const Int ly = static_cast<Int>(floorf(lineY + ty + 0.5f));
+				if (style == 1)
+					lines[l]->drawOutlined(lx, ly, color, lineShadow);
+				else
+					lines[l]->draw(lx, ly, color, lineShadow);
 				lineY += static_cast<float>(lh + it->second.leading);
 			}
 			return;
@@ -768,7 +772,12 @@ public:
 				drawY += ty * size;
 			}
 		}
-		s->draw(static_cast<Int>(floorf(drawX + 0.5f)), static_cast<Int>(floorf(drawY + 0.5f)), color, shadow);
+		const Int px = static_cast<Int>(floorf(drawX + 0.5f));
+		const Int py = static_cast<Int>(floorf(drawY + 0.5f));
+		if (style == 1)
+			s->drawOutlined(px, py, color, shadow);
+		else
+			s->draw(px, py, color, shadow);
 	}
 
 	virtual void surface(const std::string &name, float x0, float y0, float x1, float y1) override

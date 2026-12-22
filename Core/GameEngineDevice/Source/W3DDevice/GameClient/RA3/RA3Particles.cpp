@@ -411,6 +411,9 @@ struct State
 		int houseRGB = -1;
 	};
 	std::vector<PendingEventFX> pendingEventFX;
+	UnsignedInt totalFxListsPlayed = 0;
+	UnsignedInt totalSystemsCreated = 0;
+	UnsignedInt totalParticlesEmitted = 0;
 };
 State g;
 
@@ -1521,7 +1524,14 @@ bool update(System &s, float dtFrames, float clockFrame)
 	const bool spread = !spreadOld && dtFrames > 0 && !(t.trail && t.attachToBone) &&
 	                    moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2] < 300.0f * 300.0f;
 	const float before = s.age - dtFrames;
-	if (!s.stopped && !s.paused && t.drawn)
+	// Retail RA3 1.12 ParticleSystem::update (0x006CF0C0 / 0x00A10F30):
+	// When an impact/projectile/death system with InitialDelay == 0 is created and its owning Drawable is hidden or destroyed
+	// on the same GameLogic tick before render(), still emit its initial t=0 burst before retiring instead of dropping 100% of
+	// its particles.
+	const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const bool hitLifeNew = !(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
+	const bool allowInitialBurstOnStop = hitLifeNew && s.stopped && s.bursts == 0 && s.nextBurst <= s.age;
+	if ((!s.stopped || allowInitialBurstOnStop) && !s.paused && t.drawn)
 	{
 		if (t.volume == VOLUME_CYLINDER && t.cylinderRadiusRate != 0.0f && dtFrames > 0.0f)
 		{
@@ -1563,9 +1573,14 @@ bool update(System &s, float dtFrames, float clockFrame)
 				TheAudio->addAudioEvent(&sound);
 			}
 			for (int i = 0; i < count && i < 512 && !skip; ++i)
+			{
 				emit(s, created);
+				++g.totalParticlesEmitted;
+			}
 			++s.bursts;
 			s.nextBurst += std::max(1.0f, s.sample(t.burstDelay));
+			if (allowInitialBurstOnStop)
+				break;
 		}
 	}
 	for (int k = 0; k < 3; ++k)
@@ -2833,6 +2848,31 @@ SystemId create(const Template *t, const RA3Render::Xform &where, float delayFra
 		fflush(stderr);
 	}
 	g.systems.push_back(std::move(s));
+	++g.totalSystemsCreated;
+	// Retail RA3 1.12 ParticleSystem::ctor (0x00A10F30): instantiate SlaveSystem immediately on creation so one-shot or
+	// same-frame-stopped impact particle systems never lose their slave burst before attachSystems() runs in render().
+	const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	if (!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1') && t->slaveId)
+	{
+		if (!t->slaveLooked)
+		{
+			t->slaveLooked = true;
+			t->slave = findTemplate(t->slaveId);
+			if (t->slave == t)
+				t->slave = nullptr;
+		}
+		if (t->slave && g.systems.size() < MAX_SYSTEMS)
+		{
+			RA3Render::Xform slaveAt = where;
+			float worldOff[3];
+			RA3Render::qrot(where.q, t->slaveOffset, worldOff);
+			for (int k = 0; k < 3; ++k)
+				slaveAt.t[k] += worldOff[k];
+			const SystemId slaveSysId = create(t->slave, slaveAt, delayFrames, lifeFrames);
+			if (System *master = findSystem(id))
+				master->slave = slaveSysId;
+		}
+	}
 	return id;
 }
 
@@ -2845,7 +2885,13 @@ void move(SystemId id, const RA3Render::Xform &where)
 void stop(SystemId id)
 {
 	if (System *s = findSystem(id))
+	{
 		s->stopped = true;
+		const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+		if (!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1') && s->slave)
+			if (System *sl = findSystem(s->slave))
+				sl->stopped = true;
+	}
 }
 
 void pause(SystemId id, bool paused)
@@ -3430,7 +3476,11 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, con
 		if (const Player *obs = rts::getObservedOrLocalPlayer())
 		{
 			const Int pIdx = obs->getPlayerIndex();
-			if (primary)
+			const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+			const bool hitLifeNew = !(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
+			if (primary && !(hitLifeNew && (primary->isEffectivelyDead() || primary->isDestroyed() ||
+			    primary->isKindOf(KINDOF_PROJECTILE) || primary->friend_getPartitionData() == nullptr ||
+			    primary->friend_getPartitionData()->friend_getCoiInUseCount() == 0)))
 			{
 				if (primary->getShroudedStatus(pIdx) > OBJECTSHROUD_PARTIAL_CLEAR)
 					return;
@@ -3464,6 +3514,7 @@ void playFXList(uint32_t fxListId, const RA3Render::Xform &where, int depth, con
 		hist.push_back(g.clock);
 	}
 
+	++g.totalFxListsPlayed;
 	static const uint32_t PARTICLES = Sage::hash("ParticleSystemFXNugget"), SOUND = Sage::hash("SoundFXNugget"),
 	                      SHAKE = Sage::hash("ViewShakeFXNugget"), AT_BONE = Sage::hash("FXListAtBonePosFXNugget"),
 	                      SCORCH = Sage::hash("TerrainScorchFXNugget"), DECAL = Sage::hash("DynamicDecalFXNugget"),
@@ -3758,9 +3809,32 @@ void playForEngine(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx
 	playFXList(fxListId, where, 0, target ? at : nullptr, primary, secondaryObj);
 }
 
+void getStatsForEngine(RA3ParticleDebugStats &out, Bool resetCounters)
+{
+	if (resetCounters)
+	{
+		g.totalFxListsPlayed = 0;
+		g.totalSystemsCreated = 0;
+		g.totalParticlesEmitted = 0;
+	}
+	out.fxListsPlayed = g.totalFxListsPlayed;
+	out.systemsCreated = g.totalSystemsCreated;
+	out.particlesEmitted = g.totalParticlesEmitted;
+	out.liveSystems = (UnsignedInt)g.systems.size();
+	UnsignedInt liveP = 0;
+	for (const auto &sp : g.systems)
+		if (sp)
+			liveP += (UnsignedInt)sp->particles.size();
+	out.liveParticles = liveP;
+}
+
 struct InstallPlayer
 {
-	InstallPlayer() { TheRA3FXListPlayer = &playForEngine; }
+	InstallPlayer()
+	{
+		TheRA3FXListPlayer = &playForEngine;
+		TheRA3ParticleStatsGetter = &getStatsForEngine;
+	}
 } s_installPlayer;
 
 } // namespace
@@ -3905,18 +3979,27 @@ void render(CameraClass *camera)
 			{
 				Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(am.drawableId) : nullptr;
 				if (!d)
-					continue;
-				RA3Render::Xform objXf;
-				objXf.t[0] = d->getPosition()->x;
-				objXf.t[1] = d->getPosition()->y;
-				objXf.t[2] = d->getPosition()->z;
-				if (d->getTransformMatrix())
-					mtxToQuat(*d->getTransformMatrix(), objXf.q);
-				float worldOff[3];
-				RA3Render::qrot(objXf.q, am.localPos, worldOff);
-				for (int k = 0; k < 3; ++k)
-					am.worldWhere.t[k] = objXf.t[k] + worldOff[k];
-				RA3Render::qmul(objXf.q, am.localQuat, am.worldWhere.q);
+				{
+					const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+					if (hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1')
+						continue;
+					// Target died and destroyed its Drawable on impact: detach and finish expireClock at last worldWhere (0x005297A0).
+					am.drawableId = INVALID_DRAWABLE_ID;
+				}
+				else
+				{
+					RA3Render::Xform objXf;
+					objXf.t[0] = d->getPosition()->x;
+					objXf.t[1] = d->getPosition()->y;
+					objXf.t[2] = d->getPosition()->z;
+					if (d->getTransformMatrix())
+						mtxToQuat(*d->getTransformMatrix(), objXf.q);
+					float worldOff[3];
+					RA3Render::qrot(objXf.q, am.localPos, worldOff);
+					for (int k = 0; k < 3; ++k)
+						am.worldWhere.t[k] = objXf.t[k] + worldOff[k];
+					RA3Render::qmul(objXf.q, am.localQuat, am.worldWhere.q);
+				}
 			}
 			g.attachedModels[keepM++] = am;
 		}

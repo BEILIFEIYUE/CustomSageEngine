@@ -417,7 +417,7 @@ void W3DMouse::setCursor( MouseCursor cursor )
 			m_currentFMS = m_cursorInfo[cursor].fps/1000.0f;
 			m_currentAnimFrame = 0;	//reset animation when cursor changes
 			res = m_pDev->SetCursorProperties(m_currentHotSpot.x,m_currentHotSpot.y,m_currentGfxSurface[(Int)m_currentAnimFrame]->Peek_Gfx_Surface());
-			m_pDev->ShowCursor(TRUE);	//Enable DX8 cursor
+			m_pDev->ShowCursor(m_visible ? TRUE : FALSE);	//Enable DX8 cursor when visible
 			m_currentGfxFrame=(Int)m_currentAnimFrame;
 			m_currentGfxCursor = cursor;
 			m_lastAnimTime=timeGetTime();
@@ -489,36 +489,44 @@ void W3DMouse::draw()
 		//to draw the mouse cursor.
 		GfxDevice* m_pDev=GfxWrapper::_Get_Gfx_Device();
 		if (m_pDev)
-		{	m_pDev->ShowCursor(TRUE);	//Enable DX8 cursor
-
-			if (TheDisplay && !TheDisplay->getWindowed())
+		{
+			if (!m_visible)
 			{
-				//if we're full-screen, need to manually move cursor image
-				POINT ptCursor;
-
-				GetCursorPos( &ptCursor );
-				ScreenToClient( ApplicationHWnd, &ptCursor );
-				m_pDev->SetCursorPosition( ptCursor.x, ptCursor.y, GFXCURSOR_IMMEDIATE_UPDATE);
+				m_pDev->ShowCursor(FALSE);
 			}
-			//Check if animated cursor and new frame
-			if (m_currentFrames > 1)
+			else
 			{
-				Int msTime=timeGetTime();
-				m_currentAnimFrame += (msTime-m_lastAnimTime) * m_currentFMS;
-				m_currentAnimFrame=fmod(m_currentAnimFrame,m_currentFrames);
-				m_lastAnimTime=msTime;
+				m_pDev->ShowCursor(TRUE);	//Enable DX8 cursor
 
-				if ((Int)m_currentAnimFrame != m_currentGfxFrame)
+				if (TheDisplay && !TheDisplay->getWindowed())
 				{
-					m_currentGfxFrame=(Int)m_currentAnimFrame;
-					m_pDev->SetCursorProperties(m_currentHotSpot.x,m_currentHotSpot.y,m_currentGfxSurface[m_currentGfxFrame]->Peek_Gfx_Surface());
+					//if we're full-screen, need to manually move cursor image
+					POINT ptCursor;
+
+					GetCursorPos( &ptCursor );
+					ScreenToClient( ApplicationHWnd, &ptCursor );
+					m_pDev->SetCursorPosition( ptCursor.x, ptCursor.y, GFXCURSOR_IMMEDIATE_UPDATE);
+				}
+				//Check if animated cursor and new frame
+				if (m_currentFrames > 1)
+				{
+					Int msTime=timeGetTime();
+					m_currentAnimFrame += (msTime-m_lastAnimTime) * m_currentFMS;
+					m_currentAnimFrame=fmod(m_currentAnimFrame,m_currentFrames);
+					m_lastAnimTime=msTime;
+
+					if ((Int)m_currentAnimFrame != m_currentGfxFrame)
+					{
+						m_currentGfxFrame=(Int)m_currentAnimFrame;
+						m_pDev->SetCursorProperties(m_currentHotSpot.x,m_currentHotSpot.y,m_currentGfxSurface[m_currentGfxFrame]->Peek_Gfx_Surface());
+					}
 				}
 			}
 		}
 	}
 	else if (m_currentRedrawMode == RM_POLYGON)
 	{
-		const Image *image=cursorImages[m_currentPolygonCursor];
+		const Image *image = m_visible ? cursorImages[m_currentPolygonCursor] : nullptr;
 		if (image)
 		{
 			TheDisplay->drawImage(image,m_currMouse.pos.x-m_currentHotSpot.x,m_currMouse.pos.y-m_currentHotSpot.y,

@@ -36,7 +36,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3PlayerPowers.h"
-#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -2693,7 +2693,7 @@ void RA3StrafeAreaUpdate::attack()
 		Coord3D to = m_aim;
 		ra3SeedChoice(to, chosen);
 		to.z = groundUnder(to);
-		RA3SelfProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+		RA3BezierProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
 		if (selfFly)
 		{
 			if (selfFly->launch(w, chosen, to))
@@ -2733,8 +2733,8 @@ void RA3StrafeAreaUpdate::attack()
 		at.y += DETMATH_sinf(a) * r;
 	}
 	at.z = groundUnder(at);
-	// the plane itself (a kamikaze dive): its RA3SelfProjectileUpdate flies it there
-	RA3SelfProjectileUpdate *self = w->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+	// the plane itself (a kamikaze dive): its RA3BezierProjectileUpdate flies it there
+	RA3BezierProjectileUpdate *self = w->isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
 	if (self)
 	{
 		if (self->launch(w, victim, at))
@@ -2956,7 +2956,7 @@ Bool RA3StrafeAreaUpdate::ra3StrafeShot(const WeaponTemplate *w)
 	if (ra3StrafeLog())
 		fprintf(stderr, "[ra3strafe] frame %u plane %u fires %s at %.2f %.2f %.2f jitter %.3f %.3f\n", TheGameLogic->getFrame(),
 				(unsigned)obj->getID(), w->getName().str(), at.x, at.y, at.z, jx, jy);
-	RA3SelfProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3SelfProjectileUpdate::of(obj) : nullptr;
+	RA3BezierProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
 	if (selfFly)
 	{
 		if (selfFly->launch(w, nullptr, at))

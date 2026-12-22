@@ -38,6 +38,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/DumbProjectileBehavior.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 
 #include <algorithm>
@@ -783,15 +784,20 @@ void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
 	for (size_t i = 0; i < s_shots.size(); )
 	{
 		Object *shot = TheGameLogic->findObjectByID(s_shots[i]);
-		DumbProjectileBehavior *dumb = shot ? static_cast<DumbProjectileBehavior *>(shot->findUpdateModule(dumbKey)) : nullptr;
-		if (dumb == nullptr || !dumb->ra3Registered())
+		RA3BezierProjectileUpdate *bezier = shot ? RA3BezierProjectileUpdate::of(shot) : nullptr;
+		if (bezier != nullptr && !bezier->ra3Registered())
+			bezier = nullptr;
+		DumbProjectileBehavior *dumb = (shot && bezier == nullptr) ? static_cast<DumbProjectileBehavior *>(shot->findUpdateModule(dumbKey)) : nullptr;
+		if (dumb != nullptr && !dumb->ra3Registered())
+			dumb = nullptr;
+		if (bezier == nullptr && dumb == nullptr)
 		{
 			s_shots[i] = s_shots.back();
 			s_shots.pop_back();
 			continue;
 		}
 		if (!s_up.empty())
-			ra3SweepShot(shot, dumb);
+			ra3SweepShot(shot, dumb, bezier);
 		++i;
 	}
 }
@@ -805,10 +811,11 @@ void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
 	2 = ALLIES (SHD-10 2: no more a stand-in). The last one met, not the nearest: 772C40 compares each hit with a constant FLT_MAX
 	(772DC3, E2), never updated: the original's bug, kept (r48_result_A-cont 7-1; a new rule: the hit nearest the step's start) */
 //-------------------------------------------------------------------------------------------------
-void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, DumbProjectileBehavior *dumb)
+void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, DumbProjectileBehavior *dumb, RA3BezierProjectileUpdate *bezier)
 {
 	Coord3D from, to;
-	if (!dumb->ra3SweepSegment(from, to))
+	const Bool hasSeg = bezier != nullptr ? bezier->ra3SweepSegment(from, to) : (dumb != nullptr && dumb->ra3SweepSegment(from, to));
+	if (!hasSeg)
 		return;
 	const Real ex = from.x - to.x, ey = from.y - to.y, ez = from.z - to.z;
 	if (!(ex > 0.0001f || ex < -0.0001f || ey > 0.0001f || ey < -0.0001f || ez > 0.0001f || ez < -0.0001f))
@@ -858,7 +865,10 @@ void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, DumbProjectileBehavior *d
 		if (fx)
 			FXList::doFXPos(fx, &at);
 	}
-	dumb->ra3ShieldGoOff(at, owner->getID());
+	if (bezier != nullptr)
+		bezier->ra3ShieldGoOff(at, owner->getID());
+	else if (dumb != nullptr)
+		dumb->ra3ShieldGoOff(at, owner->getID());
 }
 
 //-------------------------------------------------------------------------------------------------

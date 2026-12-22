@@ -235,7 +235,7 @@ Real RA3AIPlayer::aiSeconds() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
 {
-	// (R8.7) the main base: its oldest construction yard (else its oldest base, else its oldest structure)
+	// (R8.7) the main base: its oldest construction yard (else its oldest base, else scripted base, else its oldest structure)
 	const std::vector<Object *> &b = bases();
 	if (!b.empty())
 	{
@@ -246,14 +246,26 @@ Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
 	}
 	if (yard)
 		*yard = nullptr;
+	if (RA3AI::campaignSkirmishAINew() && !m_scriptedBases.empty())
+	{
+		pos = m_scriptedBases.back();
+		return TRUE;
+	}
 	const Object *first = nullptr;
 	for (const Seen &s : m_seen)
 		if (s.relation == 8 && s.obj->isKindOf(KINDOF_STRUCTURE) && (!first || s.obj->getID() < first->getID()))
 			first = s.obj;
-	if (!first)
-		return FALSE;
-	pos = *first->getPosition();
-	return TRUE;
+	if (first)
+	{
+		pos = *first->getPosition();
+		return TRUE;
+	}
+	if (m_campaignMode && RA3AI::campaignSkirmishAINew() && !m_mine.empty())
+	{
+		pos = *m_mine.front()->getPosition();
+		return TRUE;
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -593,6 +605,34 @@ void RA3AIPlayer::updateOpening()
 Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 {
 	(void)seconds;
+	if (m_campaignMode && RA3AI::campaignSkirmishAINew())
+	{
+		switch (e.heuristic)
+		{
+			case RA3AI::B_REFINERY:
+			case RA3AI::B_HARVESTER:
+				if (!m_mgrEnabled[MGR_ECONOMY_BUILDER])
+					return 0.0f;
+				break;
+			case RA3AI::B_POWER:
+			case RA3AI::B_FACTORY:
+			case RA3AI::B_TECH:
+			case RA3AI::B_UNIQUE:
+				if (!m_mgrEnabled[MGR_BASE_BUILDER])
+					return 0.0f;
+				break;
+			case RA3AI::B_UPGRADE:
+				if (!m_mgrEnabled[MGR_UNIT_UPGRADER])
+					return 0.0f;
+				break;
+			case RA3AI::B_UPGRADE_TECH:
+				if (!m_mgrEnabled[MGR_SCIENCE_UPGRADER])
+					return 0.0f;
+				break;
+			default:
+				break;
+		}
+	}
 	const ThingTemplate *t = e.build;
 	switch (e.heuristic)
 	{
@@ -722,8 +762,62 @@ void RA3AIPlayer::updateBuilding()
 	look();
 	if (!m_openingDone)
 	{
-		updateOpening();
-		return;
+		if (m_campaignMode && RA3AI::campaignSkirmishAINew() && !m_mgrEnabled[MGR_OPENING_MOVER])
+			m_openingDone = TRUE;
+		else
+		{
+			updateOpening();
+			return;
+		}
+	}
+	// (Phase 2: 0x008A9210 / Action 460 SKIRMISH_AI_USE_REBUILD_SYSTEM) Rebuild lost pre-placed/scanned structures
+	if (RA3AI::campaignSkirmishAINew() && m_useRebuildSystem && m_mgrEnabled[MGR_BASE_BUILDER])
+	{
+		const UnsignedInt rebuildDelay = 10 * LOGICFRAMES_PER_SECOND;
+		for (RebuildSlot &slot : m_rebuildSlots)
+		{
+			if (!slot.tmpl)
+				continue;
+			if (slot.liveId != INVALID_ID)
+			{
+				const Object *live = TheGameLogic->findObjectByID(slot.liveId);
+				if (!live || live->isEffectivelyDead() || live->getControllingPlayer() != m_player)
+				{
+					slot.liveId = INVALID_ID;
+					slot.lostFrame = now ? now : 1u;
+				}
+			}
+			if (slot.liveId != INVALID_ID || (slot.lostFrame > 0 && now < slot.lostFrame + rebuildDelay))
+				continue;
+			// Skip if already being rebuilt in a Construction Yard or nanocore
+			Bool inProgress = FALSE;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 8)
+					continue;
+				if (same(s.obj->getTemplate(), slot.tmpl) && distance2(*s.obj->getPosition(), slot.pos) <= 80.0f * 80.0f)
+				{
+					slot.liveId = s.obj->getID();
+					slot.lostFrame = 0;
+					inProgress = TRUE;
+					break;
+				}
+				if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj))
+					for (Int q = 0; q < cq->queueCount(); ++q)
+						if (same(cq->queueWhat(q), slot.tmpl))
+							inProgress = TRUE;
+				for (Int k = 0; const ThingTemplate *w = RA3Orders::aiPendingThingAt(s.obj, k); ++k)
+					if (same(w, slot.tmpl))
+						inProgress = TRUE;
+			}
+			if (inProgress)
+				continue;
+			if (startBuild(slot.tmpl, RA3AI::ACCOUNT_SLUSH_FUND, TRUE))
+			{
+				m_lastStructure = now;
+				return;
+			}
+		}
 	}
 	// BuildDelay: between two buildings
 	const Real seconds = aiSeconds();
@@ -1630,8 +1724,21 @@ void RA3AIPlayer::updatePlacement()
 				continue;	// (S-C2) put down or cancelled in the list already
 			Coord3D pos;
 			Real angle = 0.0f;
+			Bool hasRebuildPlace = FALSE;
+			if (RA3AI::campaignSkirmishAINew() && m_useRebuildSystem)
+			{
+				for (const RebuildSlot &slot : m_rebuildSlots)
+					if (slot.liveId == INVALID_ID && same(slot.tmpl, what) &&
+					    placeAllowed(what, s.obj, TRUE, slot.pos, slot.angle))
+					{
+						pos = slot.pos;
+						angle = slot.angle;
+						hasRebuildPlace = TRUE;
+						break;
+					}
+			}
 			// (S-C2) put down, or kept in the list
-			if (findPlace(what, s.obj, TRUE, pos, angle) && RA3Orders::aiYardPlace(s.obj, what, pos, angle) == nullptr)
+			if ((hasRebuildPlace || findPlace(what, s.obj, TRUE, pos, angle)) && RA3Orders::aiYardPlace(s.obj, what, pos, angle) == nullptr)
 			{
 				for (size_t w = 0; w < m_waiting.size(); ++w)
 					if (m_waiting[w].what == what)

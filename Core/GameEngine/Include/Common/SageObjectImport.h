@@ -742,6 +742,73 @@ struct BinaryDumbProjectileSpec
 	std::string ra3ProjectilePath;
 };
 
+struct BinaryRA3BezierProjectileSpec
+{
+	float firstHeight = 0.0f;
+	float secondHeight = 0.0f;
+	bool hasFirstHeightMax = false;
+	float firstHeightMax = -1e30f;
+	bool hasSecondHeightMax = false;
+	float secondHeightMax = -1e30f;
+	float firstPercentIndentPct = 33.0f;
+	float secondPercentIndentPct = 66.0f;
+	bool hasRA3PercentIndentRaw = false;
+	float ra3FirstPercentIndentRaw = -1.0f;
+	float ra3SecondPercentIndentRaw = -1.0f;
+	bool ignoreTerrainHeight = false;
+	float firstPercentHeight = 0.0f;
+	float secondPercentHeight = 0.0f;
+	float curveFlattenMinDist = 0.0f;
+	float sidewaysDrift = 0.0f;
+	bool pingPongSidewaysDrift = false;
+	int maxPathPoints = 0;
+	float accelerationPerSecSq = 0.0f;
+	bool fireStraightThenCurve = false;
+	float straightDistance = 0.0f;
+
+	float flightPathAdjustDistPerSec = 0.0f;
+	bool hasRA3FlightPathAdjustRaw = false;
+	float ra3FlightPathAdjustRaw = -1.0f;
+	bool dontTrackTarget = false;
+	bool adjustStraightOnly = false;
+	bool ignoreContactPoints = false;
+	bool useAttachPosOnVictim = false;
+	float targetVectorOffset = 0.0f;
+	bool targetOffsetAlongVec = false;
+
+	bool torpedo = false;
+	bool orientToFlightPath = false;
+	bool tumbleRandomly = false;
+	bool crushStyle = false;
+	bool dontSetNoAttackStatus = false;
+
+	bool detonateCallsKill = false;
+	bool noDetonate = false;
+	bool dieOnImpact = false;
+	bool dontDieOnDetonate = false;
+	bool detonateOnApex = false;
+	bool onlyOnCollision = false;
+
+	float maxDistanceToTravel = 0.0f;
+	std::string maxDistanceReachedFX;
+	std::string groundHitFX;
+	std::string groundHitWeapon;
+
+	int bounceCount = 0;
+	float bounceDistance = 0.0f;
+	float bounceFirstHeight = 0.0f;
+	float bounceSecondHeight = 0.0f;
+	float bounceFirstPercentIndent = 0.0f;
+	float bounceSecondPercentIndent = 0.0f;
+	std::string groundBounceFX;
+	std::string groundBounceWeapon;
+
+	bool hasFinalStuckTime = false;
+	uint32_t finalStuckTimeMs = 0;
+	bool hasPreLandingStateTime = false;
+	uint32_t preLandingStateTimeMs = 0;
+};
+
 struct BinaryPhysicsSpec
 {
 	float mass = 1.0f;
@@ -2712,6 +2779,7 @@ struct BinaryModuleSpec
 		MOD_BODY,
 		MOD_EMPTY,
 		MOD_DUMB_PROJECTILE,
+		MOD_RA3_BEZIER_PROJECTILE,
 		MOD_PHYSICS,
 		MOD_DIE_MUX_ONLY,
 		MOD_FXLIST_DIE,

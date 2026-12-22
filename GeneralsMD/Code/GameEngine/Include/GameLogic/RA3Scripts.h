@@ -114,6 +114,10 @@ void update();
 /// Whether Phase 5 campaign script extensions are active (!GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD under RA3 rules 4)
 Bool campaignScriptsP5On();
 
+/// Lookup helpers shared with RA3AIPlayer (H_SCRIPTED_FLAG, T_NAMED_OBJECT)
+Bool isScriptFlagSet(const char *flagName);
+Object *findNamedObject(const char *objectName);
+
 /// Event notifications from game logic / commands / UI
 void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID, const Coord3D *targetPos = nullptr);
 void notifyObjectKilled(Object *victim, Object *killer);

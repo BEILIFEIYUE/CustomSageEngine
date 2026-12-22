@@ -383,6 +383,7 @@ EMPTY_DTOR(LightPulseFXNugget)
 		End
 */
 RA3FXListPlayer TheRA3FXListPlayer = nullptr;
+RA3ParticleStatsGetter TheRA3ParticleStatsGetter = nullptr;
 
 class RA3FXListNugget : public FXNugget
 {
@@ -889,8 +890,30 @@ void FXList::doFXObj(const Object* primary, const Object* secondary) const
 {
 	const Int playerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 
+#if RTS_ZEROHOUR
+	// Retail RA3 1.12 IDA 0x0052A660 (FXList::doFXObj) & 0x006FBA90 (Object::getShroudedStatus):
+	// When `primary` is dying/destroyed (Object::onDie 0x0079ECB0 cleared partition COIs via handlePartitionCellMaintenance),
+	// a projectile, or an unregistered OCL dummy (m_coiInUseCount == 0), PartitionData::getShroudedStatus in Generals returns
+	// OBJECTSHROUD_SHROUDED; retail falls back to cell shroud status at primary->getPosition().
+	if (!m_playEvenIfShrouded && primary)
+	{
+		const char *hitOld = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && !(hitOld != nullptr && hitOld[0] == '1') &&
+		    (primary->isEffectivelyDead() || primary->isDestroyed() || primary->isKindOf(KINDOF_PROJECTILE) ||
+		     primary->friend_getPartitionData() == nullptr || primary->friend_getPartitionData()->friend_getCoiInUseCount() == 0))
+		{
+			if (ThePartitionManager && ThePartitionManager->getShroudStatusForPlayer(playerIndex, primary->getPosition()) != CELLSHROUD_CLEAR)
+				return;
+		}
+		else if (primary->getShroudedStatus(playerIndex) > OBJECTSHROUD_PARTIAL_CLEAR)
+		{
+			return;
+		}
+	}
+#else
 	if (!m_playEvenIfShrouded && primary && primary->getShroudedStatus(playerIndex) > OBJECTSHROUD_PARTIAL_CLEAR)
 		return;	//the primary object is fogged or shrouded so don't bother with the effect.
+#endif
 
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{

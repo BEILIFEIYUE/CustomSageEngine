@@ -163,7 +163,7 @@
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3TimeBeltUpdate.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
-#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
@@ -653,7 +653,7 @@ void ModuleFactory::init()
 	addModule( RA3EjectPassengersUpdate );
 	addModule( RA3TimeBeltUpdate );
 	addModule( RA3LiftObjectUpdate );
-	addModule( RA3SelfProjectileUpdate );
+	addModule( RA3BezierProjectileUpdate );
 	addModule( RA3GrapplingHookUpdate );
 	addModule( RA3DisguiseUpdate );
 	addModule( RA3InvisibilityBroadcastUpdate );

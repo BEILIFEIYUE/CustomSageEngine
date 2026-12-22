@@ -120,7 +120,7 @@
 #include "GameLogic/Module/RA3PrematureDischargeUpdate.h"
 #include "GameLogic/Module/RA3ScatterUpdate.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
-#include "GameLogic/Module/RA3SelfProjectileUpdate.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
@@ -3321,29 +3321,7 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 		break;
 	}
 	case Sage::BinaryRA3CombatAbilitySpec::RCA_SELF_PROJECTILE:
-	{
-		RA3SelfProjectileUpdateModuleData *d = static_cast<RA3SelfProjectileUpdateModuleData *>(md);
-		d->m_firstHeight = SageBinaryBinder::iniQuantizeNum(src.firstHeight);
-		if (src.hasFirstHeightMax) d->m_firstHeightMax = SageBinaryBinder::iniQuantizeNum(src.firstHeightMax);
-		d->m_secondHeight = SageBinaryBinder::iniQuantizeNum(src.secondHeight);
-		if (src.hasSecondHeightMax) d->m_secondHeightMax = SageBinaryBinder::iniQuantizeNum(src.secondHeightMax);
-		if (src.hasFirstPercentIndent) d->m_firstPercentIndent = SageBinaryBinder::iniQuantizeNum(src.firstPercentIndentPct) / 100.0f;
-		if (src.hasSecondPercentIndent) d->m_secondPercentIndent = SageBinaryBinder::iniQuantizeNum(src.secondPercentIndentPct) / 100.0f;
-		if (src.hasRA3FirstPercentIndentRaw) d->m_ra3FirstPercentIndentRaw = SageBinaryBinder::iniQuantizeNum(src.ra3FirstPercentIndentRaw);
-		if (src.hasRA3SecondPercentIndentRaw) d->m_ra3SecondPercentIndentRaw = SageBinaryBinder::iniQuantizeNum(src.ra3SecondPercentIndentRaw);
-		if (src.hasFlightPathAdjust) d->m_adjustPerFrame = SageBinaryBinder::velocityToPerFrame(src.flightPathAdjustPerSec);
-		if (src.hasRA3FlightPathAdjustRaw) d->m_ra3AdjustRaw = SageBinaryBinder::iniQuantizeNum(src.ra3FlightPathAdjustRaw);
-		if (src.hasRA3OrientToFlightPath) d->m_ra3OrientToPath = src.ra3OrientToFlightPath ? TRUE : FALSE;
-		d->m_noDetonate = src.noDetonate ? TRUE : FALSE;
-		d->m_detonateCallsKill = src.detonateCallsKill ? TRUE : FALSE;
-		d->m_onlyOnCollision = src.onlyOnCollision ? TRUE : FALSE;
-		if (!src.weaponName.empty() && TheWeaponStore) d->m_groundHitWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(src.weaponName.c_str()));
-		if (!src.fxName.empty() && TheFXListStore) d->m_groundHitFX = TheFXListStore->findFXList(src.fxName.c_str());
-		if (src.hasFinalStuckTime) d->m_finalStuckTime = SageBinaryBinder::msToFramesDuration(src.finalStuckTimeMs);
-		d->m_ra3TargetVectorOffset = src.ra3TargetVectorOffset;
-		d->m_ra3TargetOffsetAlongVec = src.ra3TargetOffsetAlongVec ? TRUE : FALSE;
 		break;
-	}
 	case Sage::BinaryRA3CombatAbilitySpec::RCA_GRAPPLING_HOOK:
 	{
 		RA3GrapplingHookUpdateModuleData *d = static_cast<RA3GrapplingHookUpdateModuleData *>(md);
@@ -4228,6 +4206,88 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			case Sage::BinaryModuleSpec::MOD_EMPTY:
 				md = TheModuleFactory->newModuleDataFromINI(nullptr, cls, modType, tag);
 				break;
+			case Sage::BinaryModuleSpec::MOD_RA3_BEZIER_PROJECTILE:
+			{
+				md = TheModuleFactory->newModuleDataFromINI(nullptr, cls, MODULETYPE_BEHAVIOR, tag);
+				if (!md || !ms.ext)
+					throw INI_INVALID_DATA;
+				RA3BezierProjectileUpdateModuleData *bp = static_cast<RA3BezierProjectileUpdateModuleData *>(md);
+				const Sage::BinaryRA3BezierProjectileSpec &ps = *static_cast<const Sage::BinaryRA3BezierProjectileSpec *>(ms.ext.get());
+				bp->m_firstHeight = iniQuantizeNum(ps.firstHeight);
+				bp->m_secondHeight = iniQuantizeNum(ps.secondHeight);
+				if (ps.hasFirstHeightMax)
+					bp->m_firstHeightMax = iniQuantizeNum(ps.firstHeightMax);
+				if (ps.hasSecondHeightMax)
+					bp->m_secondHeightMax = iniQuantizeNum(ps.secondHeightMax);
+				bp->m_firstPercentIndent = iniQuantizeNum(ps.firstPercentIndentPct) / 100.0f;
+				bp->m_secondPercentIndent = iniQuantizeNum(ps.secondPercentIndentPct) / 100.0f;
+				if (ps.hasRA3PercentIndentRaw)
+				{
+					bp->m_ra3FirstPercentIndentRaw = ps.ra3FirstPercentIndentRaw;
+					bp->m_ra3SecondPercentIndentRaw = ps.ra3SecondPercentIndentRaw;
+				}
+				bp->m_ignoreTerrainHeight = ps.ignoreTerrainHeight ? TRUE : FALSE;
+				bp->m_firstPercentHeight = ps.firstPercentHeight;
+				bp->m_secondPercentHeight = ps.secondPercentHeight;
+				bp->m_flightPathAdjustDistPerFrame = velocityToPerFrame(ps.flightPathAdjustDistPerSec);
+				if (ps.hasRA3FlightPathAdjustRaw)
+					bp->m_ra3FlightPathAdjustRaw = ps.ra3FlightPathAdjustRaw;
+				bp->m_dontTrackTarget = ps.dontTrackTarget ? TRUE : FALSE;
+				bp->m_adjustStraightOnly = ps.adjustStraightOnly ? TRUE : FALSE;
+				bp->m_maxPathPoints = ps.maxPathPoints;
+				if (ps.accelerationPerSecSq > 0.0f)
+					bp->m_acceleration = accelToPerFrameSq(ps.accelerationPerSecSq);
+				if (ps.curveFlattenMinDist > 0.0f)
+					bp->m_curveFlattenMinDist = iniQuantizeNum(ps.curveFlattenMinDist);
+				bp->m_fireStraightThenCurve = ps.fireStraightThenCurve ? TRUE : FALSE;
+				bp->m_straightDistance = ps.straightDistance;
+				if (ps.sidewaysDrift != 0.0f)
+					bp->m_sidewaysDrift = iniQuantizeNum(ps.sidewaysDrift);
+				bp->m_pingPongSidewaysDrift = ps.pingPongSidewaysDrift ? TRUE : FALSE;
+				bp->m_orientToFlightPath = ps.orientToFlightPath ? TRUE : FALSE;
+				bp->m_tumbleRandomly = ps.tumbleRandomly ? TRUE : FALSE;
+				bp->m_crushStyle = ps.crushStyle ? TRUE : FALSE;
+				bp->m_dontSetNoAttackStatus = ps.dontSetNoAttackStatus ? TRUE : FALSE;
+				bp->m_torpedo = ps.torpedo ? TRUE : FALSE;
+				bp->m_detonateCallsKill = ps.detonateCallsKill ? TRUE : FALSE;
+				bp->m_noDetonate = ps.noDetonate ? TRUE : FALSE;
+				bp->m_dieOnImpact = ps.dieOnImpact ? TRUE : FALSE;
+				bp->m_dontDieOnDetonate = ps.dontDieOnDetonate ? TRUE : FALSE;
+				bp->m_detonateOnApex = ps.detonateOnApex ? TRUE : FALSE;
+				bp->m_onlyOnCollision = ps.onlyOnCollision ? TRUE : FALSE;
+				bp->m_ignoreContactPoints = ps.ignoreContactPoints ? TRUE : FALSE;
+				bp->m_useAttachPosOnVictim = ps.useAttachPosOnVictim ? TRUE : FALSE;
+				bp->m_targetVectorOffset = ps.targetVectorOffset;
+				bp->m_targetOffsetAlongVec = ps.targetOffsetAlongVec ? TRUE : FALSE;
+				if (ps.maxDistanceToTravel > 0.0f)
+				{
+					bp->m_maxDistanceToTravel = ps.maxDistanceToTravel;
+					if (!ps.maxDistanceReachedFX.empty() && TheFXListStore)
+						bp->m_maxDistanceReachedFX = TheFXListStore->findFXList(ps.maxDistanceReachedFX.c_str());
+				}
+				if (!ps.groundHitFX.empty() && TheFXListStore)
+					bp->m_groundHitFX = TheFXListStore->findFXList(ps.groundHitFX.c_str());
+				if (!ps.groundHitWeapon.empty() && TheWeaponStore)
+					bp->m_groundHitWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(ps.groundHitWeapon.c_str()));
+				bp->m_bounceCount = ps.bounceCount;
+				if (ps.bounceCount > 0)
+				{
+					bp->m_bounceDistance = ps.bounceDistance;
+					bp->m_bounceFirstHeight = ps.bounceFirstHeight;
+					bp->m_bounceSecondHeight = ps.bounceSecondHeight;
+					bp->m_bounceFirstPercentIndent = ps.bounceFirstPercentIndent;
+					bp->m_bounceSecondPercentIndent = ps.bounceSecondPercentIndent;
+					if (!ps.groundBounceFX.empty() && TheFXListStore)
+						bp->m_groundBounceFX = TheFXListStore->findFXList(ps.groundBounceFX.c_str());
+					if (!ps.groundBounceWeapon.empty() && TheWeaponStore)
+						bp->m_groundBounceWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(ps.groundBounceWeapon.c_str()));
+				}
+				if (ps.hasFinalStuckTime)
+					bp->m_finalStuckTime = msToFramesDuration(ps.finalStuckTimeMs);
+				if (ps.hasPreLandingStateTime)
+					bp->m_preLandingStateTime = msToFramesDuration(ps.preLandingStateTimeMs);
+				break;
+			}
 			case Sage::BinaryModuleSpec::MOD_DUMB_PROJECTILE:
 			{
 				md = TheModuleFactory->newModuleDataFromINI(nullptr, cls, MODULETYPE_BEHAVIOR, tag);

@@ -55,9 +55,10 @@ local function whilePaused()
     labels[#labels + 1] = tostring(label(b[1]))
     expect(label(b[1]) ~= nil and label(b[1]) == ui.string(b[2]), "the button " .. b[1] .. ": " .. tostring(label(b[1])))
   end
-  expect(pausemenu.button("resumeButton").enabled and pausemenu.button("exitButton").enabled
-         and not pausemenu.button("settingsButton").enabled and not pausemenu.button("loadButton").enabled
-         and not pausemenu.button("saveButton").enabled, "RESUME and QUIT enabled, the others not")
+  expect(pausemenu.button("resumeButton").enabled and pausemenu.button("settingsButton").enabled
+         and pausemenu.button("exitButton").enabled
+         and not pausemenu.button("loadButton").enabled
+         and not pausemenu.button("saveButton").enabled, "RESUME, SETTINGS and QUIT enabled, LOAD and SAVE not")
   local screen = ui.screen("igm_pausemenu")
   local ps = pausemenu.players()
   local ok, seen = true, {}

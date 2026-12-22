@@ -876,8 +876,9 @@ void RA3AIPlayer::updateMicro()
 				continue;
 			}
 		}
-		// the hurt go home
-		if (op.started && micro && micro->pullbackInjured)
+		// the hurt go home (except AIScriptedTactic teams, whose membership scripts track explicitly)
+		if (op.started && micro && micro->pullbackInjured &&
+		    !(RA3AI::campaignSkirmishAINew() && tac.kind == RA3AI::TK_SCRIPTED))
 			for (Team &t : op.teams)
 				for (size_t k = t.members.size(); k-- > 0;)
 				{

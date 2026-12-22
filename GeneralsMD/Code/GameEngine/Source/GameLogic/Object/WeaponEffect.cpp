@@ -59,7 +59,7 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::HitScope)
 #include "GameLogic/Module/RA3ScatterUpdate.h"
-#include "GameLogic/Module/RA3SelfProjectileUpdate.h"	// (rules 4, E258 12-14, under SHOCK_ARC) RA3SelfProjectileUpdate::ra3FlightAxis
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"	// (rules 4, E258 12-14, under SHOCK_ARC) RA3BezierProjectileUpdate::ra3FlightAxis
 #include "GameLogic/Module/RA3Drones.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"
@@ -2022,7 +2022,7 @@ static Bool ra3SourceXAxis(const Object *source, Coord3D &axis)
 {
 	if (source == nullptr)
 		return FALSE;
-	if (RA3SelfProjectileUpdate::ra3FlightAxis(source, axis))
+	if (RA3BezierProjectileUpdate::ra3FlightAxis(source, axis))
 		return TRUE;
 	const Vector3 x = source->getTransformMatrix()->Get_X_Vector();
 	const Real l2 = x.X * x.X + x.Y * x.Y + x.Z * x.Z;
@@ -2161,7 +2161,7 @@ public:
 		// ours the last step's, a frame's bend apart, nothing on the straight dive: E258-D6's "the setter E0" closed, STAND-IN for
 		// that one frame.) STAND-IN: the victims are still asked about where it hit (the record's +8 as the query's centre not
 		// changed here). GGC_RA3_SHOCK_ARC_SELF_OLD=1: the vertex where it hit, as before
-		if (source != nullptr && RA3SelfProjectileUpdate::isDetonating() && RA3SelfProjectileUpdate::of(source) != nullptr && ra3ShockArcSelfOn())
+		if (source != nullptr && RA3BezierProjectileUpdate::isDetonating() && RA3BezierProjectileUpdate::of(source) != nullptr && ra3ShockArcSelfOn())
 			at = source->getPosition();
 		const Real vx = victim->getPosition()->x - at->x, vy = victim->getPosition()->y - at->y, vz = victim->getPosition()->z - at->z;
 		const Real v2 = vx * vx + vy * vy + vz * vz;

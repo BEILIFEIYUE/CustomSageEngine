@@ -97,6 +97,7 @@ struct ActiveCampaignMission
 	std::string displayName;
 	std::string commanderPortrait;
 	std::string commanderPersonality;
+	std::string commanderOverridePersonality;
 };
 
 Bool campaignData5On();
@@ -110,7 +111,8 @@ void onGameReset();
 SummaryStats summaryStats();
 
 // 3. Single-Player 3D Campaign Mission Launcher & Completion Flow (Route 3, GGC_RA3_CAMPAIGN_MISSION_R3_OLD)
-bool startMission(const char *faction, int mission1Based, const char *difficulty, class AsciiString &why);
+bool startMission(const char *faction, int mission1Based, const char *difficulty, class AsciiString &why,
+                  const char *commanderOverride = nullptr);
 bool restartMission(class AsciiString &why);
 void notifyMissionVictory();
 void clearReturnToMenu();

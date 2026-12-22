@@ -119,5 +119,5 @@ local function check()
   end
 end
 
-ui.every(100, check)
+ui.every(16, check)
 check()

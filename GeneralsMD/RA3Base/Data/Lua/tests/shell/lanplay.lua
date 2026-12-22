@@ -21,6 +21,7 @@ local lanlobby = require("shell.lanlobby")
 local chat = require("hud.chat")
 local disconnect = require("hud.disconnect")
 local pausemenu = require("hud.pausemenu")
+local messagebox = require("shell.messagebox")
 
 local HELLO = "hello in the game"
 local REPLY = "reply from the joiner"
@@ -167,7 +168,10 @@ return function(role)
       end }
     steps[#steps + 1] = { "QUIT (the pause menu): its statistics", 30000, function()
         if game.mode() == "game" then
-          if not pausemenu.isOpen() then
+          if messagebox.isOpen() then
+            local mbtns = messagebox.buttons()
+            click(mbtns[1] and mbtns[1].content)
+          elseif not pausemenu.isOpen() then
             pausemenu.open()
           else
             local quit = pausemenu.button("exitButton")

@@ -30,8 +30,11 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/RA3CampaignData5.h"
+#include "Common/RA3Tutorial.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
+#include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -41,7 +44,10 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/RA3Orders.h"	// (AI timing package) its waiting orders in its CRC
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/ScriptEngine.h"
+#include "GameLogic/SidesList.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -288,11 +294,115 @@ Bool nearestValid(const LocomotorSet &set, const Coord3D &pos, Real maxRadius, C
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
+namespace
+{
+/// Strips "AIPersonalityDefinition:" prefix if present
+const char *stripPersonalityPrefix(const char *raw)
+{
+	if (!raw)
+		return "";
+	static const char PREFIX[] = "AIPersonalityDefinition:";
+	const size_t n = sizeof(PREFIX) - 1;
+	return _strnicmp(raw, PREFIX, n) == 0 ? raw + n : raw;
+}
+
+/// Finds an AIPersonalityDefinition by name (also matching Core13 numbered skirmish names like "1SovietHeavyArmor")
+const Sage::Asset *findPersonalityAsset(const char *raw)
+{
+	const char *stripped = stripPersonalityPrefix(raw);
+	if (!stripped || !*stripped)
+		return nullptr;
+	if (const Sage::Asset *exact = RA3AI::find("AIPersonalityDefinition", stripped).asset())
+		return exact;
+	if (stripped[0] < '0' || stripped[0] > '9')
+	{
+		char numbered[128];
+		for (char d = '1'; d <= '9'; ++d)
+		{
+			snprintf(numbered, sizeof(numbered), "%c%s", d, stripped);
+			if (const Sage::Asset *numAsset = RA3AI::find("AIPersonalityDefinition", numbered).asset())
+				return numAsset;
+		}
+	}
+	return nullptr;
+}
+
+/// Maps campaign difficulty string or ScriptEngine global difficulty to RA3AI::Difficulty (0..3)
+Int resolveCampaignDifficulty()
+{
+	if (RA3CampaignData5::isMissionActive())
+	{
+		const char *d = RA3CampaignData5::activeMission().difficulty.c_str();
+		if (_stricmp(d, "easy") == 0)
+			return RA3AI::DIFFICULTY_EASY;
+		if (_stricmp(d, "normal") == 0 || _stricmp(d, "medium") == 0)
+			return RA3AI::DIFFICULTY_MEDIUM;
+		if (_stricmp(d, "hard") == 0)
+			return RA3AI::DIFFICULTY_HARD;
+		if (_stricmp(d, "brutal") == 0)
+			return RA3AI::DIFFICULTY_BRUTAL;
+	}
+	if (TheScriptEngine)
+	{
+		const Int gd = static_cast<Int>(TheScriptEngine->getGlobalDifficulty());
+		if (gd <= 0)
+			return RA3AI::DIFFICULTY_EASY;
+		if (gd == 1)
+			return RA3AI::DIFFICULTY_MEDIUM;
+		return RA3AI::DIFFICULTY_HARD;
+	}
+	return RA3AI::DIFFICULTY_MEDIUM;
+}
+
+/// Tracks per-player frame-0 script overrides before RA3AIPlayer::start() runs on frame 1
+struct CampaignPreStartFlags
+{
+	UnsignedInt mgrOverriddenMask = 0;
+	Bool buildStartedOverridden = FALSE;
+	Bool repairsOverridden = FALSE;
+};
+std::map<const RA3AIPlayer *, CampaignPreStartFlags> g_preStartFlags;
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+RA3AIPlayer *RA3AIPlayer::of( Player *p )
+{
+	if (!p)
+		return nullptr;
+	for (RA3AIPlayer *ai : livePlayers())
+		if (ai && ai->m_player == p)
+			return ai;
+	return nullptr;
+}
+
+const RA3AIPlayer *RA3AIPlayer::of( const Player *p )
+{
+	if (!p)
+		return nullptr;
+	for (RA3AIPlayer *ai : livePlayers())
+		if (ai && ai->m_player == p)
+			return ai;
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::wantedFor( const Player *p )
 {
 	const Int slot = p ? slotOf(p) : -1;
 	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot(slot) : nullptr;
-	return gs && gs->isAI() && gs->getRA3AILevel() >= 0 && gs->getRA3AILevel() < RA3AI::DIFFICULTY_COUNT;
+	if (gs && gs->isAI() && gs->getRA3AILevel() >= 0 && gs->getRA3AILevel() < RA3AI::DIFFICULTY_COUNT)
+		return TRUE;
+	// OpenCNC (rules 4, Phase 2: 0x00844850 / 0x008D5650) Single-player / campaign computer sides with an ArmyDefinition
+	// (Tutorial lessons 1..6 keep the engine's AIPlayer so scripted tutorial drills remain untouched)
+	if (!RA3AI::campaignSkirmishAINew() || !p || slot >= 0 || RA3Tutorial::state().lesson > 0)
+		return FALSE;
+	if (!TheGameLogic || TheGameLogic->isInShellGame() || TheGameLogic->getGameMode() != GAME_SINGLE_PLAYER)
+		return FALSE;
+	if (p->getPlayerType() != PLAYER_COMPUTER || p->isPlayerObserver() || !p->isPlayableSide())
+		return FALSE;
+	if (ThePlayerList && p == ThePlayerList->getNeutralPlayer())
+		return FALSE;
+	return RA3AI::army(p->getSide().str()) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -340,6 +450,12 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 	// (AIPlayer turns the player's unit production off, for Zero Hour's scripts to turn on; this one makes its units
 	// itself, as AISkirmishPlayer)
 	p->setCanBuildUnits(true);
+	if (RA3AI::campaignSkirmishAINew() && p && slotOf(p) < 0 && TheGameLogic && TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER)
+	{
+		m_campaignMode = TRUE;
+		m_buildStarted = FALSE;
+		m_useRepairs = FALSE;
+	}
 	// (R8.8) the ones there are (RA3AI::noticePower tells them of the powers used)
 	livePlayers().push_back(this);
 }
@@ -347,6 +463,7 @@ RA3AIPlayer::RA3AIPlayer( Player *p ) :
 //-------------------------------------------------------------------------------------------------
 RA3AIPlayer::~RA3AIPlayer()
 {
+	g_preStartFlags.erase(this);
 	std::vector<RA3AIPlayer *> &live = livePlayers();
 	live.erase(std::remove(live.begin(), live.end(), this), live.end());
 }
@@ -367,11 +484,29 @@ void RA3AIPlayer::newMap()
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::onUnitProduced( Object *factory, Object *unit )
 {
+	// (Phase 2: 0x008568C0 -> SkirmishAI::onUnitCreated) Units produced by an AI factory automatically join its recruitable pool
+	if (factory && unit && RA3AI::campaignSkirmishAINew() && m_campaignMode)
+	{
+		m_recruitableUnits.insert(unit->getID());
+		if (AIUpdateInterface *ai = unit->getAI())
+			ai->setIsRecruitable(TRUE);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::onStructureProduced( Object *factory, Object *structure )
 {
+	if (structure && m_useRebuildSystem && RA3AI::campaignSkirmishAINew())
+	{
+		for (RebuildSlot &slot : m_rebuildSlots)
+			if (slot.liveId == INVALID_ID && RA3AI::same(slot.tmpl, structure->getTemplate()) &&
+			    distance2(slot.pos, *structure->getPosition()) <= 80.0f * 80.0f)
+			{
+				slot.liveId = structure->getID();
+				slot.lostFrame = 0;
+				break;
+			}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -388,6 +523,12 @@ void RA3AIPlayer::update()
 	}
 	if (!m_personality)
 		return;
+	const Bool campNew = m_campaignMode && RA3AI::campaignSkirmishAINew();
+	// (Phase 2: 0x008CC130) +2228 m_paused (PLAYER_TOGGLE_SKIRMISH_AI) & player-dead check gate the entire SkirmishAI::update
+	if (campNew && (m_paused || (m_player && m_player->isPlayerDead())))
+		return;
+	if (campNew)
+		updateCoopMonitor();
 	ra3EnemyTable(FALSE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
 	updateBank();
 	{
@@ -402,32 +543,42 @@ void RA3AIPlayer::update()
 		m_nextStates = nextTick(TheGameLogic->getFrame(), STATE_FRAMES);
 	}
 	// (R8.3) the base: what to build, where it goes; (R8.4) the units
+	// (Phase 2: 0x008D17F0) +2236 m_buildStarted gates AIBuildManager (OpeningMover, BaseBuilder, UnitBuilder, Upgraders)
+	if (!campNew || m_buildStarted)
 	{
-		ProfilePart pp(Profile::BUILDING);
-		updateBuilding();
-	}
-	{
-		ProfilePart pp(Profile::UNITS);
-		updateUnits();
+		{
+			ProfilePart pp(Profile::BUILDING);
+			updateBuilding();
+		}
+		if (!campNew || m_mgrEnabled[MGR_UNIT_BUILDER])
+		{
+			ProfilePart pp(Profile::UNITS);
+			updateUnits();
+		}
 	}
 	// (R8.5) the strategy: operations, teams, tactics
-	if (m_openingDone || TheGameLogic->getFrame() >= m_startFrame + 60 * LOGICFRAMES_PER_SECOND)
+	// (Phase 2: 0x008CC130) In campaign mode, AIStrategyManager (+1784, gated by aiTactical), AIEmergencyManager (+1788),
+	// and AISpecialPowerManager (+2152) run immediately even while m_buildStarted == 0 or before opening completes!
+	if (campNew || m_openingDone || TheGameLogic->getFrame() >= m_startFrame + 60 * LOGICFRAMES_PER_SECOND)
 	{
+		if (!campNew || m_mgrEnabled[MGR_TACTICAL])
 		{
-			ProfilePart pp(Profile::STRATEGY);
-			updateStrategy();
-		}
-		{
-			// (R8.6) the micromanagers: retreat, the hurt, the abilities
-			ProfilePart pp(Profile::MICRO);
-			updateMicro();
+			{
+				ProfilePart pp(Profile::STRATEGY);
+				updateStrategy();
+			}
+			{
+				// (R8.6) the micromanagers: retreat, the hurt, the abilities
+				ProfilePart pp(Profile::MICRO);
+				updateMicro();
+			}
 		}
 		// (R8.8) the protocols, the player's powers, the red alert; the emergencies
 		ProfilePart pp(Profile::POWERS);
 		updatePowers();
 		updateEmergencies();
 	}
-	if ((TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
+	if ((!campNew || m_buildStarted) && (TheGameLogic->getFrame() + m_player->getPlayerIndex()) % PLACE_FRAMES == 0)
 	{
 		ProfilePart pp(Profile::PLACEMENT);
 		updatePlacement();
@@ -449,7 +600,37 @@ void RA3AIPlayer::start()
 	m_lastExpansionFrame = m_startFrame;
 	const Int slot = slotOf(m_player);
 	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot(slot) : nullptr;
-	m_level = gs && gs->isAI() ? gs->getRA3AILevel() : -1;
+	if (m_campaignMode && RA3AI::campaignSkirmishAINew())
+	{
+		if (m_level < 0 || m_level >= RA3AI::DIFFICULTY_COUNT)
+			m_level = resolveCampaignDifficulty();
+		const CampaignPreStartFlags pre = g_preStartFlags[this];
+		if (!pre.buildStartedOverridden)
+			m_buildStarted = FALSE;
+		if (!pre.repairsOverridden)
+			m_useRepairs = FALSE;
+		// (0x008D5650 / 0x00CB096C..0x00CB09B4) Read all 9 SidesInfo per-manager difficulty bitmasks
+		static const char *const MGR_KEYS[MGR_COUNT] = {
+			"aiBaseBuilder", "aiEconomyBuilder", "aiOpeningMover", "aiUnitUpgrader",
+			"aiScienceUpgrader", "aiTactical", "aiTeamBuilder", "aiUnitBuilder", "aiWallBuilder"
+		};
+		const AsciiString pName = TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey());
+		SidesInfo *si = TheSidesList ? TheSidesList->findSideInfo(pName) : nullptr;
+		Dict *dict = si ? si->getDict() : nullptr;
+		for (Int m = 0; m < MGR_COUNT; ++m)
+		{
+			if (pre.mgrOverriddenMask & (1u << m))
+				continue;
+			Bool exists = FALSE;
+			const Int mask = dict ? dict->getInt(NAMEKEY(MGR_KEYS[m]), &exists) : 0xFF;
+			if (exists && (mask & (1 << m_level)) == 0)
+				m_mgrEnabled[m] = FALSE;
+		}
+	}
+	else
+	{
+		m_level = gs && gs->isAI() ? gs->getRA3AILevel() : -1;
+	}
 	if (m_level < 0 || m_level >= RA3AI::DIFFICULTY_COUNT)
 	{
 		// (a test scenario's player, or a game from before R8: it does nothing)
@@ -464,8 +645,22 @@ void RA3AIPlayer::start()
 		m_level = -1;
 		return;
 	}
+	if (m_campaignMode && RA3AI::campaignSkirmishAINew())
+	{
+		if (m_personality->coopPersonality)
+			m_coopAllowed = TRUE;
+		if (!m_mgrEnabled[MGR_OPENING_MOVER])
+		{
+			m_opening = -1;
+			m_openingStep = 0;
+			m_openingDone = TRUE;
+		}
+		if (m_useRebuildSystem)
+			scanRebuildSystem();
+	}
 	m_account[RA3AI::ACCOUNT_SLUSH_FUND] = static_cast<Real>(m_player->getMoney()->countMoney());
-	chooseOpening();
+	if (!(m_campaignMode && RA3AI::campaignSkirmishAINew() && !m_mgrEnabled[MGR_OPENING_MOVER]))
+		chooseOpening();
 	ra3EnemyTable(TRUE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8C9F10 makes it at once) its target players' table
 	m_nextStates = m_startFrame;
 	if (reportFrames())
@@ -490,23 +685,64 @@ void RA3AIPlayer::choosePersonality()
 	const Sage::Asset *asset = nullptr;
 	if (m_personalityName.isEmpty())
 	{
-		const AsciiString wanted = gs ? gs->getRA3AIPersonality() : AsciiString::TheEmptyString;
-		if (!wanted.isEmpty())
-			asset = RA3AI::find("AIPersonalityDefinition", wanted.str()).asset();
-		if (asset)
-			asset = RA3AI::personalityForSide(asset, side.str());
+		if (m_campaignMode && RA3AI::campaignSkirmishAINew())
+		{
+			// (0x00844850) Campaign / Single-player personality resolution:
+			// 1) Explicit Co-Commander personality override on Player_2 when selected via RA3CampaignData5
+			//    (otherwise Player_2 uses its bespoke map SidesInfo "aiPersonality", e.g. AIP_A01_Coop_AlliedSpecialForces!)
+			// 2) SidesInfo "aiPersonality" (stripping "AIPersonalityDefinition:")
+			// 3) Single-player fallback "HuntPersonality" (resolved per side via PersonalityMap)
+			const AsciiString pName = TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey());
+			if (_stricmp(pName.str(), "Player_2") == 0 && RA3CampaignData5::isMissionActive() &&
+			    !RA3CampaignData5::activeMission().commanderOverridePersonality.empty())
+			{
+				asset = findPersonalityAsset(RA3CampaignData5::activeMission().commanderOverridePersonality.c_str());
+			}
+			if (!asset && TheSidesList)
+			{
+				if (SidesInfo *si = TheSidesList->findSideInfo(pName))
+				{
+					Bool exists = FALSE;
+					const AsciiString raw = si->getDict()->getAsciiString(NAMEKEY("aiPersonality"), &exists);
+					if (exists && !raw.isEmpty())
+						asset = findPersonalityAsset(raw.str());
+				}
+			}
+			if (asset)
+				asset = RA3AI::personalityForSide(asset, side.str());
+			if (!asset)
+			{
+				asset = RA3AI::find("AIPersonalityDefinition", "HuntPersonality").asset();
+				if (asset)
+					asset = RA3AI::personalityForSide(asset, side.str());
+			}
+			if (!asset)
+			{
+				const std::vector<const Sage::Asset *> mine = RA3AI::skirmishPersonalities(side.str());
+				if (!mine.empty())
+					asset = mine.front();
+			}
+		}
 		else
 		{
-			// one of the side's, at random (the logic's random numbers: the same on every machine)
-			const std::vector<const Sage::Asset *> mine = RA3AI::skirmishPersonalities(side.str());
-			if (!mine.empty())
-				asset = mine[GameLogicRandomValue(0, static_cast<Int>(mine.size()) - 1)];
+			const AsciiString wanted = gs ? gs->getRA3AIPersonality() : AsciiString::TheEmptyString;
+			if (!wanted.isEmpty())
+				asset = RA3AI::find("AIPersonalityDefinition", wanted.str()).asset();
+			if (asset)
+				asset = RA3AI::personalityForSide(asset, side.str());
+			else
+			{
+				// one of the side's, at random (the logic's random numbers: the same on every machine)
+				const std::vector<const Sage::Asset *> mine = RA3AI::skirmishPersonalities(side.str());
+				if (!mine.empty())
+					asset = mine[GameLogicRandomValue(0, static_cast<Int>(mine.size()) - 1)];
+			}
 		}
 		if (asset)
 			m_personalityName = asset->instanceName();
 	}
 	else
-		asset = RA3AI::find("AIPersonalityDefinition", m_personalityName.str()).asset();
+		asset = RA3AI::find("AIPersonalityDefinition", stripPersonalityPrefix(m_personalityName.str())).asset();
 	m_personality = RA3AI::personality(asset, m_level);
 	if (!m_personality)
 	{
@@ -695,6 +931,16 @@ void RA3AIPlayer::look()
 			const Real d2 = dx * dx + dy * dy;
 			if (d2 < best)
 				best = d2;
+		}
+		if (best >= FAR_AWAY && RA3AI::campaignSkirmishAINew())
+		{
+			for (const Coord3D &c : m_scriptedBases)
+			{
+				const Real dx = pos->x - c.x, dy = pos->y - c.y;
+				const Real d2 = dx * dx + dy * dy;
+				if (d2 < best)
+					best = d2;
+			}
 		}
 		s.nearBase = best < FAR_AWAY ? sqrtf(best) : FAR_AWAY;
 	}
@@ -1185,11 +1431,26 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 			return cells >= lo && cells <= hi ? 1.0f : 0.0f;
 		}
 		case RA3AI::H_SCRIPTED_FLAG:
-			return 0.0f;	// (no scripts set flags for the skirmish AI)
+		{
+			if (!RA3AI::campaignSkirmishAINew())
+				return 0.0f;
+			const std::string flagName = d.string("FlagName");
+			return !flagName.empty() && RA3Scripts::isScriptFlagSet(flagName.c_str()) ? 1.0f : 0.0f;
+		}
 		case RA3AI::H_BEACON_EXISTS:
-			return d.boolean("Exists", TRUE) ? 0.0f : 1.0f;	// (no beacons: no allied player asks it for anything)
+		{
+			if (!RA3AI::campaignSkirmishAINew())
+				return d.boolean("Exists", TRUE) ? 0.0f : 1.0f;
+			const Int wantType = d.has("Type") ? d.integer("Type", -1) : -1;
+			return hasBeacon(wantType) == d.boolean("Exists", TRUE) ? 1.0f : 0.0f;
+		}
 		case RA3AI::H_STRATEGIC_DIRECTIVE:
-			return d.boolean("On", TRUE) ? 0.0f : 1.0f;		// (no directives)
+		{
+			if (!RA3AI::campaignSkirmishAINew())
+				return d.boolean("On", TRUE) ? 0.0f : 1.0f;
+			const Int wantDir = d.integer("Directive", DIR_NORMAL);
+			return (m_strategicDirective == wantDir) == d.boolean("On", TRUE) ? 1.0f : 0.0f;
+		}
 		case RA3AI::H_RED_ALERT:
 			return m_player->isRA3RedAlert() == d.boolean("On", TRUE) ? 1.0f : 0.0f;
 		case RA3AI::H_LINEAR_COMBINATION:
@@ -1358,6 +1619,22 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	}
 	// (rules 4, the AI timing package) its orders waiting for the next frame's command segment (nothing when none)
 	RA3Orders::crcAIPlayerOrders(xfer, m_player->getPlayerIndex());
+	// (rules 4, Phase 2: campaign / scripted AI state; untouched in regular skirmish so existing replays/scenarios keep 0-CRC)
+	if ((m_campaignMode || m_ra3ScriptedEnemyOverride) && RA3AI::campaignSkirmishAINew())
+	{
+		xfer->xferBool(&m_campaignMode);
+		xfer->xferBool(&m_paused);
+		xfer->xferBool(&m_buildStarted);
+		xfer->xferBool(&m_useRepairs);
+		xfer->xferBool(&m_useRebuildSystem);
+		xfer->xferBool(&m_coopAllowed);
+		xfer->xferInt(&m_strategicDirective);
+		xfer->xferBool(&m_hasBeacon);
+		xfer->xferInt(&m_beaconType);
+		UnsignedInt recCount = static_cast<UnsignedInt>(m_recruitableUnits.size());
+		xfer->xferUnsignedInt(&recCount);
+		xfer->xferUnsignedInt(&m_buildEnemyMask);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1371,10 +1648,14 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 6: the expansions, the money kept for the teams (R8.7)
 	* 7: the powers, the emergencies, the red alert (R8.8)
 	* 8: (rules 4 games only, E259 12-14, AI_PAIR_ORDER) AIEnemyManager's table (m_ra3EnemyTable, its mode, when it may be made again)
+	* 9: (rules 4 games only, Phase 2) Campaign & Co-Op SkirmishAI state (only written when campaign/scripted state is active)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
-	const XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || Pathfinder::ra3Rules4Game()) ? 8 : 7);	// (E259 12-14: 8)
+	const Bool wantV9 = xfer->getXferMode() == XFER_LOAD ||
+		(RA3AI::campaignSkirmishAINew() && (m_campaignMode || m_ra3ScriptedEnemyOverride || !m_scriptedBases.empty() ||
+		                                    m_useRebuildSystem || m_strategicDirective != DIR_NORMAL || m_hasBeacon));
+	const XferVersion currentVersion = (XferVersion)(wantV9 ? 9 : (Pathfinder::ra3Rules4Game() ? 8 : 7));
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1539,6 +1820,95 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 			xfer->xferInt(&e.player);
 		}
 	}
+	if (version >= 9)
+	{
+		xfer->xferBool(&m_campaignMode);
+		xfer->xferBool(&m_paused);
+		xfer->xferBool(&m_buildStarted);
+		xfer->xferBool(&m_useRepairs);
+		for (Int m = 0; m < MGR_COUNT; ++m)
+			xfer->xferBool(&m_mgrEnabled[m]);
+		UnsignedShort recN = static_cast<UnsignedShort>(m_recruitableUnits.size());
+		xfer->xferUnsignedShort(&recN);
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m_recruitableUnits.clear();
+			for (UnsignedShort i = 0; i < recN; ++i)
+			{
+				ObjectID id = INVALID_ID;
+				xfer->xferObjectID(&id);
+				if (id != INVALID_ID)
+					m_recruitableUnits.insert(id);
+			}
+		}
+		else
+		{
+			for (ObjectID id : m_recruitableUnits)
+			{
+				ObjectID copy = id;
+				xfer->xferObjectID(&copy);
+			}
+		}
+		xfer->xferBool(&m_ra3ScriptedEnemyOverride);
+		UnsignedShort prioN = static_cast<UnsignedShort>(m_scriptedEnemyPriorities.size());
+		xfer->xferUnsignedShort(&prioN);
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m_scriptedEnemyPriorities.clear();
+			for (UnsignedShort i = 0; i < prioN; ++i)
+			{
+				Int pIdx = 0, prio = 0;
+				xfer->xferInt(&pIdx);
+				xfer->xferInt(&prio);
+				m_scriptedEnemyPriorities[pIdx] = prio;
+			}
+		}
+		else
+		{
+			for (const auto &kv : m_scriptedEnemyPriorities)
+			{
+				Int pIdx = kv.first, prio = kv.second;
+				xfer->xferInt(&pIdx);
+				xfer->xferInt(&prio);
+			}
+		}
+		xfer->xferUnsignedInt(&m_buildEnemyMask);
+		UnsignedShort baseN = static_cast<UnsignedShort>(m_scriptedBases.size());
+		xfer->xferUnsignedShort(&baseN);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_scriptedBases.assign(baseN, Coord3D{0.0f, 0.0f, 0.0f});
+		for (Coord3D &c : m_scriptedBases)
+			xfer->xferCoord3D(&c);
+		xfer->xferBool(&m_useRebuildSystem);
+		UnsignedShort rebN = static_cast<UnsignedShort>(m_rebuildSlots.size());
+		xfer->xferUnsignedShort(&rebN);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_rebuildSlots.assign(rebN, RebuildSlot());
+		for (RebuildSlot &s : m_rebuildSlots)
+		{
+			AsciiString tName = s.tmpl ? s.tmpl->getName() : AsciiString::TheEmptyString;
+			xfer->xferAsciiString(&tName);
+			if (xfer->getXferMode() == XFER_LOAD)
+				s.tmpl = tName.isEmpty() || !TheThingFactory ? nullptr : TheThingFactory->findTemplate(tName, FALSE);
+			xfer->xferCoord3D(&s.pos);
+			xfer->xferReal(&s.angle);
+			xfer->xferObjectID(&s.liveId);
+			xfer->xferUnsignedInt(&s.lostFrame);
+		}
+		xfer->xferBool(&m_coopAllowed);
+		xfer->xferInt(&m_strategicDirective);
+		xfer->xferBool(&m_hasBeacon);
+		xfer->xferInt(&m_beaconType);
+		xfer->xferCoord3D(&m_beaconPos);
+		xfer->xferObjectID(&m_beaconTarget);
+		xfer->xferUnsignedInt(&m_nextCoopMonitor);
+		xfer->xferUnsignedInt(&m_coopClearSince);
+		for (Operation &op : m_ops)
+		{
+			xfer->xferInt(&op.targetKind);
+			xfer->xferInt(&op.beaconKind);
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1567,4 +1937,624 @@ void RA3AIPlayer::loadPostProcess()
 	m_strikes.clear();
 	m_protocols.clear();
 	m_protocolsFound = FALSE;
+}
+
+// =================================================================================================
+// OpenCNC (rules 4, Phase 2: IDA-backed Campaign & Co-Commander SkirmishAI Methods)
+// =================================================================================================
+
+void RA3AIPlayer::setCampaignModeForTest( Bool enable, Int level, const char *personality )
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_campaignMode = enable;
+	if (enable)
+	{
+		m_buildStarted = FALSE;
+		m_useRepairs = FALSE;
+		g_preStartFlags[this].buildStartedOverridden = TRUE;
+		g_preStartFlags[this].repairsOverridden = TRUE;
+		if (level >= 0 && level < RA3AI::DIFFICULTY_COUNT)
+			m_level = level;
+		if (personality && *personality)
+			setPersonalityOverride(personality);
+	}
+	else
+	{
+		m_buildStarted = TRUE;
+		m_useRepairs = TRUE;
+	}
+}
+
+void RA3AIPlayer::startSkirmishAI()
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	g_preStartFlags[this].buildStartedOverridden = TRUE;
+	if (!m_buildStarted)
+	{
+		m_buildStarted = TRUE;
+		const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+		m_startFrame = now;
+		m_nextStates = now;
+		m_nextBuild = now;
+		m_nextUnits = now;
+		m_nextStrategy = now;
+	}
+}
+
+void RA3AIPlayer::setSkirmishAIPaused( Bool paused )
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_paused = paused;
+}
+
+void RA3AIPlayer::setManagerEnabled( Int mgr, Bool enabled )
+{
+	if (!RA3AI::campaignSkirmishAINew() || mgr < 0 || mgr >= MGR_COUNT)
+		return;
+	m_mgrEnabled[mgr] = enabled;
+	g_preStartFlags[this].mgrOverriddenMask |= (1u << mgr);
+	if (mgr == MGR_OPENING_MOVER && !enabled)
+		m_openingDone = TRUE;
+}
+
+Bool RA3AIPlayer::isManagerEnabled( Int mgr ) const
+{
+	return mgr >= 0 && mgr < MGR_COUNT ? m_mgrEnabled[mgr] : TRUE;
+}
+
+void RA3AIPlayer::setUseRepairs( Bool enable )
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_useRepairs = enable;
+	g_preStartFlags[this].repairsOverridden = TRUE;
+}
+
+void RA3AIPlayer::setPersonalityOverride( const char *personalityName )
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	const char *stripped = stripPersonalityPrefix(personalityName);
+	if (!stripped || !*stripped)
+		return;
+	m_personalityName = stripped;
+	if (m_started && m_level >= 0 && m_level < RA3AI::DIFFICULTY_COUNT)
+	{
+		const Sage::Asset *asset = findPersonalityAsset(stripped);
+		if (asset)
+			asset = RA3AI::personalityForSide(asset, m_player->getSide().str());
+		const RA3AI::Personality *np = RA3AI::personality(asset, m_level);
+		if (np)
+		{
+			m_personality = np;
+			m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+			m_buildOn.assign(m_personality->buildStates.size(), FALSE);
+			m_strategicOn.assign(m_personality->strategicStates.size(), FALSE);
+			m_ops.clear();
+			m_protocols.clear();
+			m_protocolsFound = FALSE;
+			if (m_personality->coopPersonality)
+				m_coopAllowed = TRUE;
+			if (m_mgrEnabled[MGR_OPENING_MOVER])
+				chooseOpening();
+			else
+				m_openingDone = TRUE;
+			m_nextStates = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+		}
+	}
+}
+
+Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
+{
+	if (!unit)
+		return FALSE;
+	if (!m_campaignMode || !RA3AI::campaignSkirmishAINew())
+		return TRUE;
+	if (m_recruitableUnits.count(unit->getID()) > 0)
+		return TRUE;
+	// Also allow teams whose WorldBuilder TeamPrototype explicitly marked m_isAIRecruitable = true (provided unit wasn't excluded)
+	::Team *team = const_cast<::Team *>(unit->getTeam());
+	if (team && m_player && team != m_player->getDefaultTeam())
+	{
+		Bool teamRec = team->getPrototype() && team->getPrototype()->getTemplateInfo() &&
+		               team->getPrototype()->getTemplateInfo()->m_isAIRecruitable;
+		if (teamRec && (!unit->getAI() || unit->getAI()->isRecruitable()))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+void RA3AIPlayer::transferUnit( Object *unit, Bool toAI )
+{
+	if (!RA3AI::campaignSkirmishAINew() || !unit || unit->getControllingPlayer() != m_player)
+		return;
+	if (unit->isKindOf(KINDOF_STRUCTURE) || unit->isKindOf(KINDOF_PROJECTILE))
+		return;
+	if (AIUpdateInterface *ai = unit->getAI())
+		ai->setIsRecruitable(toAI);
+	if (toAI)
+	{
+		m_recruitableUnits.insert(unit->getID());
+		if (TheGameLogic)
+			m_nextStrategy = TheGameLogic->getFrame();
+	}
+	else
+	{
+		m_recruitableUnits.erase(unit->getID());
+		for (Operation &op : m_ops)
+		{
+			op.lifted.erase(std::remove(op.lifted.begin(), op.lifted.end(), unit->getID()), op.lifted.end());
+			for (Team &t : op.teams)
+				t.members.erase(std::remove(t.members.begin(), t.members.end(), unit->getID()), t.members.end());
+		}
+	}
+}
+
+void RA3AIPlayer::transferTeam( ::Team *team, Bool toAI )
+{
+	if (!RA3AI::campaignSkirmishAINew() || !team)
+		return;
+	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+	{
+		Object *obj = it.cur();
+		if (obj && obj->getControllingPlayer() == m_player)
+			transferUnit(obj, toAI);
+	}
+}
+
+void RA3AIPlayer::transferAll( Bool toAI, Bool alsoStart )
+{
+	if (!RA3AI::campaignSkirmishAINew() || !TheGameLogic)
+		return;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (!o->isEffectivelyDead() && o->getControllingPlayer() == m_player && !o->isKindOf(KINDOF_STRUCTURE) &&
+		    !o->isKindOf(KINDOF_PROJECTILE) && o->getAI())
+			transferUnit(o, toAI);
+	}
+	// (0x008A9210 vs 0x00588DF0) UNIT_AI_TRANSFER_ALL (452) also starts AIBuildManager (+2236 = 1); SKIRMISH_AI_TRANSFER_ALL (529) does not!
+	if (alsoStart && toAI)
+		startSkirmishAI();
+}
+
+void RA3AIPlayer::onObjectReplaced( Object *oldObj, Object *newObj )
+{
+	if (!RA3AI::campaignSkirmishAINew() || !oldObj || !newObj)
+		return;
+	if (m_recruitableUnits.erase(oldObj->getID()) > 0 && newObj->getControllingPlayer() == m_player)
+		m_recruitableUnits.insert(newObj->getID());
+	if (m_beaconTarget == oldObj->getID())
+		m_beaconTarget = newObj->getID();
+}
+
+static void syncScriptedEnemyLists( RA3AIPlayer *self, const Player *me, Bool &overrideOn,
+                                    const std::map<Int, Int> &prios, std::vector<Int> &enemies,
+                                    Int &primaryEnemies, std::vector<std::pair<UnsignedInt, Int>> &outRanks )
+{
+	(void)self;
+	enemies.clear();
+	primaryEnemies = 0;
+	outRanks.clear();
+	if (!overrideOn)
+		return;
+	struct Entry { Int player; Int prio; };
+	std::vector<Entry> active;
+	for (const auto &kv : prios)
+	{
+		if (kv.second <= 0)
+			continue;
+		Player *p = ThePlayerList ? ThePlayerList->getNthPlayer(kv.first) : nullptr;
+		if (!p || p == me || !p->isPlayerActive() || p->isPlayerDead())
+			continue;
+		if (ThePlayerList && p == ThePlayerList->getNeutralPlayer())
+			continue;
+		active.push_back({kv.first, kv.second});
+	}
+	std::stable_sort(active.begin(), active.end(), [](const Entry &a, const Entry &b) {
+		return a.prio != b.prio ? a.prio > b.prio : a.player < b.player;
+	});
+	for (const Entry &e : active)
+		enemies.push_back(e.player);
+	if (!active.empty())
+	{
+		const Int top = active.front().prio;
+		while (primaryEnemies < static_cast<Int>(active.size()) && active[primaryEnemies].prio == top)
+			++primaryEnemies;
+		// m_ra3EnemyTable is walked from its end (highest score at back)
+		for (size_t i = active.size(); i-- > 0;)
+			outRanks.push_back({static_cast<UnsignedInt>(active[i].prio), active[i].player});
+	}
+}
+
+void RA3AIPlayer::setEnemyPriority( Int playerIndex, Int priority )
+{
+	if (!RA3AI::campaignSkirmishAINew() || playerIndex < 0)
+		return;
+	m_ra3ScriptedEnemyOverride = TRUE;
+	if (priority <= 0)
+		m_scriptedEnemyPriorities.erase(playerIndex);
+	else
+		m_scriptedEnemyPriorities[playerIndex] = priority;
+	std::vector<std::pair<UnsignedInt, Int>> ranks;
+	syncScriptedEnemyLists(this, m_player, m_ra3ScriptedEnemyOverride, m_scriptedEnemyPriorities, m_enemies, m_primaryEnemies, ranks);
+	m_ra3EnemyTable.clear();
+	for (const auto &r : ranks)
+		m_ra3EnemyTable.push_back({r.first, r.second});
+}
+
+void RA3AIPlayer::clearEnemyPriority( Int playerIndex )
+{
+	setEnemyPriority(playerIndex, 0);
+}
+
+void RA3AIPlayer::setAllEnemyPriorities( Int priority )
+{
+	if (!RA3AI::campaignSkirmishAINew() || !ThePlayerList)
+		return;
+	m_ra3ScriptedEnemyOverride = TRUE;
+	m_scriptedEnemyPriorities.clear();
+	if (priority > 0)
+	{
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		{
+			Player *p = ThePlayerList->getNthPlayer(i);
+			if (!p || p == m_player || p == ThePlayerList->getNeutralPlayer() || !p->isPlayerActive())
+				continue;
+			if (m_player->getRelationship(p->getDefaultTeam()) == ENEMIES)
+				m_scriptedEnemyPriorities[p->getPlayerIndex()] = priority;
+		}
+	}
+	std::vector<std::pair<UnsignedInt, Int>> ranks;
+	syncScriptedEnemyLists(this, m_player, m_ra3ScriptedEnemyOverride, m_scriptedEnemyPriorities, m_enemies, m_primaryEnemies, ranks);
+	m_ra3EnemyTable.clear();
+	for (const auto &r : ranks)
+		m_ra3EnemyTable.push_back({r.first, r.second});
+}
+
+void RA3AIPlayer::clearAllEnemyPriorities()
+{
+	setAllEnemyPriorities(0);
+}
+
+void RA3AIPlayer::setFavoredEnemy( Int playerIndex )
+{
+	// (0x008568C0 / Action 459) Clears all other enemy priorities and sets favored enemy priority to 10
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_ra3ScriptedEnemyOverride = TRUE;
+	m_scriptedEnemyPriorities.clear();
+	if (playerIndex >= 0)
+		m_scriptedEnemyPriorities[playerIndex] = 10;
+	std::vector<std::pair<UnsignedInt, Int>> ranks;
+	syncScriptedEnemyLists(this, m_player, m_ra3ScriptedEnemyOverride, m_scriptedEnemyPriorities, m_enemies, m_primaryEnemies, ranks);
+	m_ra3EnemyTable.clear();
+	for (const auto &r : ranks)
+		m_ra3EnemyTable.push_back({r.first, r.second});
+}
+
+void RA3AIPlayer::useAutomaticEnemyPriorityScheme()
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_ra3ScriptedEnemyOverride = FALSE;
+	m_scriptedEnemyPriorities.clear();
+	m_nextEnemySort = 0;
+	if (m_personality)
+		ra3EnemyTable(TRUE);
+}
+
+void RA3AIPlayer::useDefaultEnemyPriorityScheme()
+{
+	useAutomaticEnemyPriorityScheme();
+}
+
+void RA3AIPlayer::setConsiderEnemyWhenBuilding( Int playerIndex, Bool consider )
+{
+	if (!RA3AI::campaignSkirmishAINew() || playerIndex < 0 || playerIndex >= 32)
+		return;
+	if (consider)
+		m_buildEnemyMask |= (1u << playerIndex);
+	else
+		m_buildEnemyMask &= ~(1u << playerIndex);
+}
+
+void RA3AIPlayer::considerAllEnemiesWhenBuilding()
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_buildEnemyMask = 0xFFFFFFFFu;
+}
+
+void RA3AIPlayer::considerNoEnemiesWhenBuilding()
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_buildEnemyMask = 0u;
+}
+
+Bool RA3AIPlayer::considersEnemyWhenBuilding( const Player *enemy ) const
+{
+	if (!RA3AI::campaignSkirmishAINew() || !enemy)
+		return TRUE;
+	const Int idx = enemy->getPlayerIndex();
+	return idx < 0 || idx >= 32 || (m_buildEnemyMask & (1u << idx)) != 0;
+}
+
+void RA3AIPlayer::makeBaseAt( const Coord3D &pos )
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	for (const Coord3D &c : m_scriptedBases)
+		if (distance2(c, pos) <= 25.0f * 25.0f)
+			return;
+	m_scriptedBases.push_back(pos);
+	m_basesFrame = ~0u;
+}
+
+void RA3AIPlayer::setUseRebuildSystem( Bool enable )
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_useRebuildSystem = enable;
+	if (enable)
+		scanRebuildSystem();
+	else
+		m_rebuildSlots.clear();
+}
+
+void RA3AIPlayer::scanRebuildSystem()
+{
+	if (!RA3AI::campaignSkirmishAINew() || !TheGameLogic || !m_player)
+		return;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_STRUCTURE) ||
+		    RA3WallPiece::of(o) || o->isKindOf(KINDOF_TECH_BUILDING))
+			continue;
+		Bool exists = FALSE;
+		for (RebuildSlot &s : m_rebuildSlots)
+			if (s.liveId == o->getID() ||
+			    (RA3AI::same(s.tmpl, o->getTemplate()) && distance2(s.pos, *o->getPosition()) <= 40.0f * 40.0f))
+			{
+				s.liveId = o->getID();
+				s.lostFrame = 0;
+				exists = TRUE;
+				break;
+			}
+		if (!exists)
+			m_rebuildSlots.push_back({o->getTemplate(), *o->getPosition(), o->getOrientation(), o->getID(), 0});
+	}
+}
+
+void RA3AIPlayer::noteStructureLost( const Object *structure )
+{
+	if (!RA3AI::campaignSkirmishAINew() || !m_useRebuildSystem || !structure || structure->getControllingPlayer() != m_player)
+		return;
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 1u;
+	for (RebuildSlot &s : m_rebuildSlots)
+		if (s.liveId == structure->getID())
+		{
+			s.liveId = INVALID_ID;
+			s.lostFrame = now ? now : 1u;
+			break;
+		}
+}
+
+void RA3AIPlayer::setCoopAllowed( Bool allowed )
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	m_coopAllowed = allowed;
+	if (!allowed && m_strategicDirective != DIR_NORMAL)
+		setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
+}
+
+void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Coord3D *pos, ObjectID targetId )
+{
+	if (!RA3AI::campaignSkirmishAINew())
+		return;
+	if (directive <= DIR_NORMAL || directive > DIR_HELP)
+	{
+		m_strategicDirective = DIR_NORMAL;
+		m_hasBeacon = FALSE;
+		m_beaconType = BEACON_INVALID;
+		m_beaconTarget = INVALID_ID;
+		m_coopClearSince = 0;
+	}
+	else
+	{
+		m_strategicDirective = directive;
+		m_hasBeacon = (beaconType >= BEACON_ASSAULT && beaconType <= BEACON_HOLD_OBJECT);
+		m_beaconType = m_hasBeacon ? beaconType : BEACON_INVALID;
+		m_beaconTarget = targetId;
+		if (pos)
+			m_beaconPos = *pos;
+		else if (targetId != INVALID_ID && TheGameLogic)
+			if (const Object *t = TheGameLogic->findObjectByID(targetId))
+				m_beaconPos = *t->getPosition();
+		m_coopClearSince = 0;
+	}
+	if (TheGameLogic)
+	{
+		const UnsignedInt now = TheGameLogic->getFrame();
+		m_nextStates = now;
+		m_nextStrategy = now;
+	}
+}
+
+Bool RA3AIPlayer::hasBeacon( Int beaconType ) const
+{
+	if (!RA3AI::campaignSkirmishAINew() || !m_hasBeacon)
+		return FALSE;
+	return beaconType < 0 || m_beaconType == beaconType;
+}
+
+Bool RA3AIPlayer::getBeaconTarget( Int beaconType, ObjectID &outTarget, Coord3D &outPos ) const
+{
+	if (!hasBeacon(beaconType))
+		return FALSE;
+	outTarget = m_beaconTarget;
+	outPos = m_beaconPos;
+	if (m_beaconTarget != INVALID_ID && TheGameLogic)
+	{
+		if (const Object *t = TheGameLogic->findObjectByID(m_beaconTarget))
+		{
+			if (!t->isEffectivelyDead())
+			{
+				outPos = *t->getPosition();
+				return TRUE;
+			}
+		}
+		return FALSE;
+	}
+	return TRUE;
+}
+
+void RA3AIPlayer::updateCoopMonitor()
+{
+	// (0x008A9A00) Auto-completes Co-Commander strategic directive back to DIR_NORMAL (0) when:
+	//  - Attached target object dies, or (for DIR_HOLD_OBJECT) becomes owned/garrisoned by us or an ally;
+	//  - For DIR_ASSAULT (AssaultBeaconRadius +192) or DIR_HOLD_POSITION (HoldPositionBeaconRadius +200),
+	//    no living enemies remain within radius for 30 seconds (+2292 timer).
+	if (m_strategicDirective == DIR_NORMAL || !m_personality || !TheGameLogic)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now < m_nextCoopMonitor)
+		return;
+	const UnsignedInt step = std::max(1u, static_cast<UnsignedInt>(m_personality->coopMonitorUpdateTime * LOGICFRAMES_PER_SECOND));
+	m_nextCoopMonitor = now + step;
+
+	Coord3D center = m_beaconPos;
+	if (m_beaconTarget != INVALID_ID)
+	{
+		const Object *t = TheGameLogic->findObjectByID(m_beaconTarget);
+		if (!t || t->isEffectivelyDead())
+		{
+			setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
+			return;
+		}
+		center = *t->getPosition();
+		m_beaconPos = center;
+		if (m_strategicDirective == DIR_HOLD_OBJECT)
+		{
+			const Player *owner = t->getControllingPlayer();
+			Bool heldByUsOrAlly = (owner == m_player) ||
+				(t->getTeam() && m_player->getRelationship(t->getTeam()) == ALLIES);
+			if (!heldByUsOrAlly)
+			{
+				if (const ContainModuleInterface *c = t->getContain())
+				{
+					if (c->isGarrisonable() && c->getContainCount() > 0)
+					{
+						const Player *gOwner = c->getApparentControllingPlayer(m_player);
+						if (gOwner == m_player || (gOwner && gOwner->getDefaultTeam() &&
+						                           m_player->getRelationship(gOwner->getDefaultTeam()) == ALLIES))
+							heldByUsOrAlly = TRUE;
+					}
+				}
+			}
+			if (heldByUsOrAlly)
+				setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
+			return;
+		}
+	}
+	if (m_strategicDirective == DIR_ASSAULT || m_strategicDirective == DIR_HOLD_POSITION)
+	{
+		const Real radius = m_strategicDirective == DIR_ASSAULT ? m_personality->assaultBeaconRadius
+		                                                        : m_personality->holdPositionBeaconRadius;
+		const Real r2 = radius * radius;
+		Bool enemyInArea = FALSE;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE) || !o->getTeam())
+				continue;
+			if (!o->isKindOf(KINDOF_SELECTABLE) && !o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_CAN_ATTACK))
+				continue;
+			if (m_player->getRelationship(o->getTeam()) != ENEMIES)
+				continue;
+			if (distance2(*o->getPosition(), center) <= r2)
+			{
+				enemyInArea = TRUE;
+				break;
+			}
+		}
+		if (enemyInArea)
+		{
+			m_coopClearSince = 0;
+		}
+		else if (m_coopClearSince == 0)
+		{
+			m_coopClearSince = now;
+		}
+		else if (now >= m_coopClearSince + 30 * LOGICFRAMES_PER_SECOND)
+		{
+			setStrategicDirective(DIR_NORMAL, BEACON_INVALID, nullptr, INVALID_ID);
+		}
+	}
+}
+
+Bool RA3AIPlayer::collectOwnAITeamMembers( const char *teamName, std::vector<Object *> &out ) const
+{
+	// (0x008B1580 / 0x00C602D0) "%s_%s_%u_%u" -> <StateName>_<TacticName>_<tacticIdx>_<teamIdx>
+	// (0-team tactic fallback: "<TacticName>_default")
+	if (!RA3AI::campaignSkirmishAINew() || !teamName || !*teamName || !m_personality || !TheGameLogic)
+		return FALSE;
+	Bool matchedName = FALSE;
+	for (size_t s = 0; s < m_personality->strategicStates.size(); ++s)
+	{
+		const RA3AI::StateDef *st = m_personality->strategicStates[s];
+		if (!st)
+			continue;
+		for (size_t tc = 0; tc < st->tactics.size(); ++tc)
+		{
+			const RA3AI::TacticDef &tac = st->tactics[tc];
+			if (tac.teams.empty())
+			{
+				char defName[256];
+				snprintf(defName, sizeof(defName), "%s_default", tac.name);
+				if (_stricmp(defName, teamName) == 0)
+					matchedName = TRUE;
+				continue;
+			}
+			for (size_t tm = 0; tm < tac.teams.size(); ++tm)
+			{
+				char candidate[384];
+				snprintf(candidate, sizeof(candidate), "%s_%s_%u_%u", st->name, tac.name,
+				         static_cast<unsigned>(tc), static_cast<unsigned>(tm));
+				if (_stricmp(candidate, teamName) != 0)
+					continue;
+				matchedName = TRUE;
+				for (const Operation &op : m_ops)
+				{
+					if (op.state != static_cast<Int>(s) || op.tactic != static_cast<Int>(tc))
+						continue;
+					for (const Team &t : op.teams)
+					{
+						if (t.def != static_cast<Int>(tm))
+							continue;
+						for (ObjectID id : t.members)
+							if (Object *o = TheGameLogic->findObjectByID(id))
+								if (!o->isEffectivelyDead())
+									out.push_back(o);
+					}
+				}
+			}
+		}
+	}
+	return matchedName;
+}
+
+Bool RA3AIPlayer::collectAITeamMembers( const char *teamName, std::vector<Object *> &out )
+{
+	out.clear();
+	if (!RA3AI::campaignSkirmishAINew() || !teamName || !*teamName)
+		return FALSE;
+	Bool matched = FALSE;
+	for (RA3AIPlayer *ai : livePlayers())
+		if (ai && ai->collectOwnAITeamMembers(teamName, out))
+			matched = TRUE;
+	return matched;
 }

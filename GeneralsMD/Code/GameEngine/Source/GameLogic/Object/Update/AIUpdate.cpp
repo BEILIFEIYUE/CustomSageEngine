@@ -1855,6 +1855,7 @@ Bool AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 	// locomotor (Locomotor::ra3ResubmergeHoldOn)
 	const UnsignedInt ra3ResubmergeUntil = m_curLocomotor != nullptr ? m_curLocomotor->ra3ResubmergeUntil() : 0;
 	const Real ra3SpeedH = m_curLocomotor != nullptr ? m_curLocomotor->getRA3SpeedHeightOffset() : 0.0f;
+	const Bool wasGround = isDoingGroundMovement();
 	if (chooseLocomotorSetExplicit(wst))
 	{
 		chooseGoodLocomotorFromCurrentSet();
@@ -1862,6 +1863,18 @@ Bool AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 			m_curLocomotor->ra3SetResubmergeUntil(ra3ResubmergeUntil);
 		if (m_curLocomotor != nullptr && Locomotor::ra3LocoXsdOn(getObject()))
 			m_curLocomotor->setRA3SpeedHeightOffset(ra3SpeedH);
+		// Retail RA3 1.12 IDA (0x007CB660 -> 0x0069D610 unclaim / 0x006B1C90 reclaim):
+		// When switching between ground/water and air locomotor sets (e.g. Mecha Tengu <-> Jet Tengu, Striker <-> Chopper VX,
+		// Sea-Wing <-> Sky-Wing), immediately unclaim ground pathfinder cells on takeoff and reclaim on landing.
+		const char *airTransformOld = GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD");
+		if (Pathfinder::ra3Rules4Game() && !(airTransformOld != nullptr && airTransformOld[0] == '1') &&
+		    wasGround != isDoingGroundMovement() && TheAI != nullptr && TheAI->pathfinder() != nullptr &&
+		    getObject() != nullptr && !getObject()->isEffectivelyDead())
+		{
+			TheAI->pathfinder()->removePos(getObject());
+			if (isDoingGroundMovement())
+				TheAI->pathfinder()->updatePos(getObject(), getObject()->getPosition());
+		}
 		return TRUE;
 	}
 

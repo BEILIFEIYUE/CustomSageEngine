@@ -52,6 +52,7 @@ class DamageInfo;
 class FXList;
 class SpecialPowerTemplate;
 class DumbProjectileBehavior;
+class RA3BezierProjectileUpdate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3ShieldSphereUpdateModuleData : public UpdateModuleData
@@ -155,7 +156,7 @@ private:
 	void ra3DropProtected();	///< 73E9F0: all of them let go
 	Bool ra3Absorb(const Object *victim, DamageInfo *damage, ObjectID shot, Bool shotHitShield);	///< 73EAE0
 	void ra3ReflectToSource(Object *source, Real amount, DamageType incomingType, const Coord3D *hitPos) const;	///< 7CAC80 / 7BD6A0
-	static void ra3SweepShot(Object *shot, DumbProjectileBehavior *dumb);	///< 772C40
+	static void ra3SweepShot(Object *shot, DumbProjectileBehavior *dumb, RA3BezierProjectileUpdate *bezier);	///< 772C40
 
 	UnsignedInt m_started;
 	UnsignedInt m_until;                ///< up till then; 0 down

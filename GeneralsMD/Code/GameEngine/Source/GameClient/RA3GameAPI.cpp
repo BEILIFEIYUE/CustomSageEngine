@@ -81,6 +81,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Commands.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
@@ -5502,7 +5503,7 @@ int cCancelProduce(lua_State *L)
 	const ThingTemplate *t = templateArg(L, 2);
 	if (!t)
 		return fail(L, "no such unit");
-	RA3Commands::postCancelProduce(factory, t);
+	RA3Commands::postCancelProduce(factory, t, static_cast<Int>(luaL_optinteger(L, 3, 1)));
 	return posted(L);
 }
 
@@ -6262,24 +6263,61 @@ int gTutorial(lua_State *L)
 	setInteger(L, "lesson", st.lesson);
 	setBool(L, "wasTutorial", st.wasTutorial);
 	setInteger(L, "lastLesson", st.lastLesson);
-	if (!st.subtitle.empty() && RA3Options::showSubtitles())
+	auto pushSubtitleValue = [&](const std::string &rawStr) -> bool
 	{
+		if (rawStr.empty())
+			return false;
+		const char *k = rawStr.c_str();
+		if (*k == '$')
+			++k;
 		Bool exists = FALSE;
-		const UnicodeString raw = TheGameText ? TheGameText->fetch(st.subtitle.c_str(), &exists) : UnicodeString();
+		const UnicodeString raw = TheGameText ? TheGameText->fetch(k, &exists) : UnicodeString();
 		if (exists && !raw.isEmpty())
 		{
 			const WideChar *ws = raw.str();
-			while (*ws == L'*' || *ws == L' ')
+			while (*ws == L'*' || *ws == L' ' || *ws == L'\t')
 				++ws;
-			setUtf8(L, "subtitle", UnicodeString(ws));
+			if (*ws == 0)
+				return false;
+			AsciiString a;
+			a.translate(UnicodeString(ws));
+			lua_pushstring(L, a.str());
+			return true;
 		}
-		else
+		const char *colon = strchr(k, ':');
+		if (colon && colon > k)
 		{
-			const char *cs = st.subtitle.c_str();
-			while (*cs == '*' || *cs == ' ')
-				++cs;
-			setString(L, "subtitle", cs);
+			bool catKey = true;
+			for (const char *p = k; p < colon; ++p)
+				if (!std::isalnum(static_cast<unsigned char>(*p)) && *p != '_')
+					catKey = false;
+			if (catKey)
+				return false;
 		}
+		const char *cs = k;
+		while (*cs == '*' || *cs == ' ' || *cs == '\t')
+			++cs;
+		if (!*cs)
+			return false;
+		lua_pushstring(L, cs);
+		return true;
+	};
+
+	lua_newtable(L);
+	int subCount = 0;
+	if (RA3Options::showSubtitles())
+	{
+		for (size_t i = 0; i < st.subtitleLines.size(); ++i)
+		{
+			if (pushSubtitleValue(st.subtitleLines[i].keyOrText))
+				lua_rawseti(L, -2, ++subCount);
+		}
+	}
+	lua_setfield(L, -2, "subtitleLines");
+
+	if (!st.subtitle.empty() && RA3Options::showSubtitles() && pushSubtitleValue(st.subtitle))
+	{
+		lua_setfield(L, -2, "subtitle");
 	}
 	else
 	{
@@ -6387,11 +6425,67 @@ int gTutorial(lua_State *L)
 
 	setBool(L, "letterbox", st.letterbox);
 	setBool(L, "letterboxRadar", st.letterboxRadar);
+	setBool(L, "mouseVisible", !TheMouse || TheMouse->getVisibility() != FALSE);
 	setNumber(L, "fadeAlpha", RA3Tutorial::currentFadeAlpha());
 	setBool(L, "inputDisabled", st.inputDisabled);
 	setBool(L, "uiHidden", st.uiHidden);
 	setBool(L, "coopAIEnabled", st.coopAIEnabled);
-	setString(L, "coopAIOrder", st.coopAIOrder.c_str());
+	const char *coopOrderStr = st.coopAIOrder.c_str();
+	std::string coopPortraitStr;
+	if (RA3CampaignData5::isMissionActive() && !RA3CampaignData5::activeMission().commanderPortrait.empty())
+		coopPortraitStr = RA3CampaignData5::activeMission().commanderPortrait;
+	if (st.lesson == 0 && RA3AI::campaignSkirmishAINew() && ThePlayerList && TheGameLogic && TheGameLogic->isInGame())
+	{
+		Player *local = ThePlayerList->getLocalPlayer();
+		const RA3AIPlayer *coopAI = nullptr;
+		for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+		{
+			Player *cand = ThePlayerList->getNthPlayer(pi);
+			if (!cand || cand == local || cand->getPlayerType() != PLAYER_COMPUTER)
+				continue;
+			if (local && local->getRelationship(cand->getDefaultTeam()) != ALLIES)
+				continue;
+			const RA3AIPlayer *ai = RA3AIPlayer::of(cand);
+			if (!ai)
+				continue;
+			const AsciiString pName = TheNameKeyGenerator ? TheNameKeyGenerator->keyToName(cand->getPlayerNameKey()) : AsciiString::TheEmptyString;
+			if (_stricmp(pName.str(), "Player_2") == 0 || ai->isCoopAllowed())
+			{
+				coopAI = ai;
+				if (_stricmp(pName.str(), "Player_2") == 0)
+					break;
+			}
+		}
+		if (coopAI)
+		{
+			switch (coopAI->strategicDirective())
+			{
+				case RA3AIPlayer::DIR_ASSAULT:       coopOrderStr = "assault"; break;
+				case RA3AIPlayer::DIR_HOLD_POSITION: coopOrderStr = "holdPosition"; break;
+				case RA3AIPlayer::DIR_HOLD_OBJECT:   coopOrderStr = "holdObject"; break;
+				default:                             coopOrderStr = "normal"; break;
+			}
+			if (coopPortraitStr.empty() && coopAI->getPersonality() && coopAI->getPersonality()->name && *coopAI->getPersonality()->name)
+			{
+				const char *pn = coopAI->getPersonality()->name;
+				static const struct { const char *sub; const char *portrait; } MAP[] = {
+					{"AlliedSquadronLeader", "Giles"}, {"AlliedFirstAssault", "Warren"}, {"AlliedSpecialForces", "Lissette"},
+					{"SovietHeavyArmor", "Oleg"}, {"SovietShockSpecialist", "Moskvin"}, {"SovietAirMarshall", "Zhana"},
+					{"JapanAmbushDivision", "Shinzo"}, {"JapanMechaWarfare", "Kenji"}, {"JapanFleetCommand", "Naomi"}
+				};
+				for (const auto &m : MAP)
+				{
+					if (strstr(pn, m.sub) != nullptr)
+					{
+						coopPortraitStr = m.portrait;
+						break;
+					}
+				}
+			}
+		}
+	}
+	setString(L, "coopAIOrder", coopOrderStr);
+	setString(L, "coopCommanderPortrait", coopPortraitStr.c_str());
 	if (st.coopAIHasTarget)
 	{
 		setNumber(L, "coopAITargetX", st.coopAITargetPos.x);
@@ -7075,8 +7169,9 @@ int gStartCampaignMission(lua_State *L)
 	const char *fac = luaL_optstring(L, 1, "Soviet");
 	const int mis = static_cast<int>(luaL_optinteger(L, 2, 1));
 	const char *diff = luaL_optstring(L, 3, "medium");
+	const char *cmdr = luaL_optstring(L, 4, nullptr);
 	AsciiString why;
-	if (!RA3CampaignData5::startMission(fac, mis, diff, why))
+	if (!RA3CampaignData5::startMission(fac, mis, diff, why, cmdr))
 		return fail(L, why.str());
 	lua_pushboolean(L, 1);
 	return 1;
@@ -7100,7 +7195,7 @@ int gClearCampaignReturn(lua_State *L)
 int gCampaignMission(lua_State *L)
 {
 	const RA3CampaignData5::ActiveCampaignMission &cm = RA3CampaignData5::activeMission();
-	lua_createtable(L, 0, 12);
+	lua_createtable(L, 0, 14);
 	setBool(L, "active", cm.active);
 	setBool(L, "wasCampaign", cm.wasCampaign);
 	setBool(L, "lastWon", cm.lastWon);
@@ -7113,6 +7208,33 @@ int gCampaignMission(lua_State *L)
 	setString(L, "displayName", cm.displayName.c_str());
 	setString(L, "commanderPortrait", cm.commanderPortrait.c_str());
 	setString(L, "commanderPersonality", cm.commanderPersonality.c_str());
+	setString(L, "commanderOverridePersonality", cm.commanderOverridePersonality.c_str());
+	lua_newtable(L);
+	if (ThePlayerList && TheGameLogic && TheGameLogic->isInGame())
+	{
+		int aiIdx = 0;
+		for (Int pi = 0; pi < ThePlayerList->getPlayerCount(); ++pi)
+		{
+			Player *p = ThePlayerList->getNthPlayer(pi);
+			const RA3AIPlayer *ai = p ? RA3AIPlayer::of(p) : nullptr;
+			if (!ai)
+				continue;
+			lua_createtable(L, 0, 10);
+			const AsciiString pName = TheNameKeyGenerator ? TheNameKeyGenerator->keyToName(p->getPlayerNameKey()) : AsciiString::TheEmptyString;
+			setString(L, "name", pName.str());
+			setString(L, "side", p->getSide().str());
+			setString(L, "personality", (ai->getPersonality() && ai->getPersonality()->name) ? ai->getPersonality()->name : "");
+			setInteger(L, "level", ai->getLevel());
+			setBool(L, "active", ai->isActive() != FALSE);
+			setBool(L, "campaignMode", ai->isCampaignMode() != FALSE);
+			setBool(L, "coopAllowed", ai->isCoopAllowed() != FALSE);
+			setBool(L, "buildStarted", ai->isBuildStarted() != FALSE);
+			setBool(L, "paused", ai->isSkirmishAIPaused() != FALSE);
+			setInteger(L, "directive", ai->strategicDirective());
+			lua_rawseti(L, -2, ++aiIdx);
+		}
+	}
+	lua_setfield(L, -2, "aiPlayers");
 	return 1;
 }
 
@@ -7493,6 +7615,47 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
 		}
 		return 1;
+	}},
+	{"activeTechLines", [](lua_State *L) -> int {
+		std::vector<RA3TechUpgradeReceiver::TechConnectionLine> lines;
+		RA3TechUpgradeReceiver::collectActiveConnectionLines(lines);
+		lua_createtable(L, static_cast<int>(lines.size()), 0);
+		for (size_t i = 0; i < lines.size(); ++i)
+		{
+			lua_createtable(L, 0, 4);
+			setInteger(L, "source", static_cast<lua_Integer>(lines[i].sourceID));
+			setInteger(L, "receiver", static_cast<lua_Integer>(lines[i].receiverID));
+			setString(L, "sourceBone", lines[i].sourceBone.str());
+			setString(L, "receiverBone", lines[i].receiverBone.str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		return 1;
+	}},
+	{"particleStats", [](lua_State *L) -> int {
+		RA3ParticleDebugStats st;
+		if (TheRA3ParticleStatsGetter)
+			TheRA3ParticleStatsGetter(st, lua_toboolean(L, 1) != 0);
+		lua_createtable(L, 0, 5);
+		setInteger(L, "fxListsPlayed", static_cast<lua_Integer>(st.fxListsPlayed));
+		setInteger(L, "systemsCreated", static_cast<lua_Integer>(st.systemsCreated));
+		setInteger(L, "particlesEmitted", static_cast<lua_Integer>(st.particlesEmitted));
+		setInteger(L, "liveSystems", static_cast<lua_Integer>(st.liveSystems));
+		setInteger(L, "liveParticles", static_cast<lua_Integer>(st.liveParticles));
+		return 1;
+	}},
+	{"pathfindCellOf", [](lua_State *L) -> int {
+		const Object *o = objectArg(L, 1);
+		const AIUpdateInterface *ai = o ? o->getAI() : nullptr;
+		if (!ai)
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		const ICoord2D *c = ai->getCurPathfindCell();
+		lua_pushinteger(L, c->x);
+		lua_pushinteger(L, c->y);
+		lua_pushboolean(L, ai->isDoingGroundMovement() != FALSE);
+		return 3;
 	}},
 	{"aimPointer", [](lua_State *L) -> int {
 		const Object *hovered = lua_isnoneornil(L, 1) ? nullptr : objectArg(L, 1);

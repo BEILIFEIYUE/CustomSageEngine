@@ -94,13 +94,26 @@ local function runRange(firstArg, lastArg, forcedDiff)
       waitTicks = 0
     elseif phase == "wait_game" then
       waitTicks = waitTicks + 1
-      if mode == "game" and game.frame() >= 15 then
+      if mode == "game" and game.frame() >= 30 then
         local item = queue[idx]
         local p = game.player()
         local tut = game.tutorial()
         local objs = (tut and tut.objectives) or {}
         local allUnits = game.objects() or {}
         local linfo = (game.loadInfo and game.loadInfo()) or {}
+        local cm = (game.campaignMission and game.campaignMission()) or {}
+        local aiList = cm.aiPlayers or {}
+        local activeAICount = 0
+        local coopSummary = "none"
+        for _, ai in ipairs(aiList) do
+          if ai.active and ai.campaignMode and tostring(ai.personality or "") ~= "" then
+            activeAICount = activeAICount + 1
+          end
+          if tostring(ai.name or ""):lower() == "player_2" then
+            coopSummary = string.format("%s(lvl=%s,coop=%s,build=%s)",
+              tostring(ai.personality), tostring(ai.level), tostring(ai.coopAllowed), tostring(ai.buildStarted))
+          end
+        end
         expect(p ~= nil and p.side == item.faction,
           string.format("[%02d/27] %s M%d local player side == %s (got %s)",
             item.seq, item.faction, item.mission, item.faction, tostring(p and p.side)))
@@ -116,6 +129,9 @@ local function runRange(firstArg, lastArg, forcedDiff)
         expect(linfo.campaign == true and linfo.mission == item.mission,
           string.format("[%02d/27] %s M%d loadInfo campaign metadata intact",
             item.seq, item.faction, item.mission))
+        expect(activeAICount >= 1,
+          string.format("[%02d/27] %s M%d campaign SkirmishAI active (%d/%d AI sides, Player_2=%s)",
+            item.seq, item.faction, item.mission, activeAICount, #aiList, coopSummary))
         game.exitGame()
         idx = idx + 1
         phase = "start"

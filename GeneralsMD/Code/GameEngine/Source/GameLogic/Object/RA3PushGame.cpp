@@ -1022,12 +1022,47 @@ Int classify( const Object *obj, const Object *other )
 	among allies; other going for obj (its goal object), or both for one goal with obj within 20 of it; a dead AI; obj
 	not moving (755BD0: stillMoving, M3 commit D): nothing. Then 786210 (our check 3). An immobile other (a building) or one
 	without an AI: FALSE (Generals' bounce). */
+/// Retail RA3 1.12 IDA:
+/// - 0x0076CCC0 (AI_aircraftCollide): treats an object as airborne aircraft if KINDOF_AIRCRAFT OR
+///   (ai && ai->curLocomotor && (ai->curLocomotor->legalSurfaces & LOCOMOTORSURFACE_AIR)).
+/// - 0x006EFC10 (AIUpdate::canMoveOnGround) & 0x00796AA0 (AI_collide): returns false when curLocomotor uses
+///   LOCOMOTORSURFACE_AIR (e.g. Jet Tengu / Chopper VX / Sky-Wing in air mode), skipping all ground push/crush/detour.
+Bool airborneTransformCollideNew()
+{
+	return Pathfinder::ra3Rules4Game() && !envOn( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") );
+}
+
+Bool isAirLocomotorOrAircraft( const Object *u )
+{
+	if (u == nullptr)
+		return FALSE;
+	if (u->isKindOf( KINDOF_AIRCRAFT ))
+		return TRUE;
+	const AIUpdateInterface *uai = u->getAI();
+	const Locomotor *loco = uai ? uai->getCurLocomotor() : nullptr;
+	return loco != nullptr && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+}
+
 Bool onCollide( Object *obj, Object *other )
 {
 	AIUpdateInterface *ai = obj->getAI();
 	AIUpdateInterface *aiOther = other->getAI();
-	if (ai == nullptr || aiOther == nullptr || other->isKindOf( KINDOF_IMMOBILE ))
+	if (ai == nullptr)
 		return FALSE;
+	if (airborneTransformCollideNew() && !ai->isDoingGroundMovement())
+	{
+		if (aiOther != nullptr && isAirLocomotorOrAircraft( obj ) && isAirLocomotorOrAircraft( other ))
+			aircraft( obj, other );
+		return TRUE;
+	}
+	if (aiOther == nullptr || other->isKindOf( KINDOF_IMMOBILE ))
+		return FALSE;
+	if (airborneTransformCollideNew() && !aiOther->isDoingGroundMovement())
+	{
+		if (isAirLocomotorOrAircraft( obj ) && isAirLocomotorOrAircraft( other ))
+			aircraft( obj, other );
+		return TRUE;
+	}
 	RA3PushState &st = ai->getRA3PushState();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (IDA round 28 A 6.6, e4_r28; a log only, with the push's logs) where our collision reports a pair (cf. the original's trace)
@@ -1052,7 +1087,8 @@ Bool onCollide( Object *obj, Object *other )
 	}
 	if (st.ignoring( (unsigned int)other->getID(), now ))
 		return TRUE;
-	if (obj->isKindOf( KINDOF_AIRCRAFT ) && other->isKindOf( KINDOF_AIRCRAFT ))
+	if ((obj->isKindOf( KINDOF_AIRCRAFT ) && other->isKindOf( KINDOF_AIRCRAFT )) ||
+	    (airborneTransformCollideNew() && isAirLocomotorOrAircraft( obj ) && isAirLocomotorOrAircraft( other )))
 	{
 		aircraft( obj, other );
 		return TRUE;
@@ -1248,6 +1284,25 @@ Bool contactBound( Object *a, Object *b )
 		return FALSE;
 	if (a->getLayer() != LAYER_GROUND || b->getLayer() != LAYER_GROUND || a->isKindOf( KINDOF_AIRCRAFT ) || b->isKindOf( KINDOF_AIRCRAFT ))
 		return FALSE;
+	// Retail RA3 1.12 IDA:
+	// - 0x00997E60 / 0x00998880 / 0x00998680: 3-axis (X, Y, Z) broadphase AABB Sweep-and-Prune + 3D narrowphase 0x009980E0.
+	// - 0x006EFC10 / 0x00796AA0: transforming units in air mode (!isDoingGroundMovement / LOCOMOTORSURFACE_AIR) never
+	//   participate in ground-unit contactBound sweeps, and ground units at separated Z altitudes do not overlap in 3D.
+	if (airborneTransformCollideNew())
+	{
+		if (!a->getAI()->isDoingGroundMovement() || !b->getAI()->isDoingGroundMovement() ||
+		    isAirLocomotorOrAircraft( a ) || isAirLocomotorOrAircraft( b ))
+			return FALSE;
+		const Coord3D *pa = a->getPosition(), *pb = b->getPosition();
+		const Real ha = std::max( 5.0f, a->getGeometryInfo().getMaxHeightAbovePosition() );
+		const Real hb = std::max( 5.0f, b->getGeometryInfo().getMaxHeightAbovePosition() );
+		const Real zaMin = pa->z - a->getGeometryInfo().getMaxHeightBelowPosition();
+		const Real zaMax = pa->z + ha;
+		const Real zbMin = pb->z - b->getGeometryInfo().getMaxHeightBelowPosition();
+		const Real zbMax = pb->z + hb;
+		if (zaMax < zbMin || zbMax < zaMin)
+			return FALSE;
+	}
 	if (Pathfinder::ra3Rules4Game() &&
 		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMERGE_PATH_OLD") ) &&
 		!envOn( GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") ))

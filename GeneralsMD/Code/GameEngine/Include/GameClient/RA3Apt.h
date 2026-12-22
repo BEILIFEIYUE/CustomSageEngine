@@ -173,7 +173,10 @@ struct RA3AptObject
 	uint32_t buttonStates = Sage::Apt::BUTTON_UP;	///< a button: the records it shows
 	bool visible = true;
 	bool textSet = false;						///< an edit text: text replaces its initial text
-	bool textOutlined = false;					///< (R7.7) ... drawn outlined (a script's text ended with "&Outline")
+	bool textOutlined = false;					///< (R7.7) ... drawn outlined or drop-shadowed
+	uint8_t textStyle = 0;						///< 0: plain, 1: &Outline (8-neighbor outline), 2: &DropShadow (1px drop shadow)
+	bool rgbSet = false;						///< Flash Color.setRGB(rgbColor): replaces descendant RGB while preserving alpha
+	uint32_t rgbColor = 0;						///< 0x00RRGGBB when rgbSet is true
 	UnicodeString text;
 
 	// (R7.4) what scripts see of it
@@ -453,6 +456,8 @@ private:
 	void setPerspective(const Shown &s);
 	float m_focal = 1311;		///< window pixels (the stage's 55 degrees across, scaled)
 	int m_layers = 0;			///< layers being drawn (one at a time)
+	bool m_rgbOverride = false;	///< active Flash Color.setRGB override on current clip subtree
+	uint32_t m_rgbOverrideColor = 0;
 
 	void drawClip(RA3AptCanvas &canvas, const RA3AptClip &clip, const Sage::Apt::Matrix &m, uint32_t color);
 	void drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Sage::Apt::Matrix &m, uint32_t color);

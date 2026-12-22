@@ -45,6 +45,9 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/DumbProjectileBehavior.h"
+#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
+#include "GameLogic/Module/FXListDie.h"
+#include "GameLogic/TerrainLogic.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/SageAssetManager.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
@@ -631,8 +634,12 @@ Bool ra3ProjectileIgnoresContactPoints( const ThingTemplate *projectile )
 		return FALSE;
 	const ModuleInfo &mi = projectile->getBehaviorModuleInfo();
 	for( Int i = 0; i < mi.getCount(); ++i )
+	{
+		if( const RA3BezierProjectileUpdateModuleData *bp = dynamic_cast<const RA3BezierProjectileUpdateModuleData *>( mi.getNthData( i ) ) )
+			return bp->m_ignoreContactPoints;
 		if( const DumbProjectileBehaviorModuleData *d = dynamic_cast<const DumbProjectileBehaviorModuleData *>( mi.getNthData( i ) ) )
 			return d->m_ra3IgnoreContactPoints;
+	}
 	return FALSE;
 }
 
@@ -947,22 +954,38 @@ void DumbProjectileBehavior::detonate()
     return;
 
 	Object* obj = getObject();
-	// RA3 1.12 (0x7C3640 +164, E1 + E2) & RAU 1.0 (0x007F2AC0 -> 0x007F7F90 +172, E2): BezierProjectileBehavior::handleImpact
-	// plays GroundHitFX at the impact position when bounceCount == 0.
+	const char *hitLifeOldEnv = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const Bool ra3HitLifeNew = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
+	// RA3 1.12 (0x7C3640 +164 -> 0x006E0E00 <= 20.0f above surface, FXList::doFXObj) & RAU 1.0 (0x007F2AC0 -> 0x007F7F90 +172):
+	// BezierProjectileBehavior::handleImpact plays GroundHitFX with the projectile's orientation when detonating near ground/water.
 	if (const FXList *groundFX = getDumbProjectileBehaviorModuleData()->m_ra3GroundHitFX)
 	{
-		const Bool isRauObj = SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising;
-		if (isRauObj)
+		Bool nearSurface = TRUE;
+		if (ra3HitLifeNew && TheTerrainLogic)
 		{
-			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-			if (!(rauCompatOld != nullptr && rauCompatOld[0] == '1'))
-				FXList::doFXPos(groundFX, obj->getPosition());
+			const Coord3D *p = obj->getPosition();
+			Real surfZ = TheTerrainLogic->getGroundHeight(p->x, p->y);
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater(p->x, p->y, &waterZ) && waterZ > surfZ)
+				surfZ = waterZ;
+			nearSurface = (p->z - surfZ) <= 20.0f;
 		}
-		else
+		if (nearSurface)
 		{
-			const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
-			if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(bezierGroundOld != nullptr && bezierGroundOld[0] == '1'))
-				FXList::doFXPos(groundFX, obj->getPosition());
+			const Bool isRauObj = SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising;
+			if (isRauObj)
+			{
+				const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+				if (!(rauCompatOld != nullptr && rauCompatOld[0] == '1'))
+					ra3HitLifeNew ? FXList::doFXObj(groundFX, obj) : FXList::doFXPos(groundFX, obj->getPosition());
+			}
+			else
+			{
+				const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
+				if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(bezierGroundOld != nullptr && bezierGroundOld[0] == '1'))
+					ra3HitLifeNew ? FXList::doFXObj(groundFX, obj) : FXList::doFXPos(groundFX, obj->getPosition());
+			}
 		}
 	}
 	if (m_detonationWeaponTmpl)
@@ -985,6 +1008,19 @@ void DumbProjectileBehavior::detonate()
 		}
 		else
 		{
+			// Retail RA3 1.12 FXListBehavior (0x007B0420): BezierProjectiles with DetonateCallsKill=false
+			// (AlliedCommandoSatchelChargeProjectile, SovietBombingRunBombProjectile, JapanMechaKingRocketProjectile,
+			// JapanFinalSquadronAircraft) still fire their onDeath client FXList before destruction (0 GameLogic CRC impact).
+			if (ra3HitLifeNew)
+			{
+				DamageInfo fxDmg;
+				fxDmg.in.m_damageType = DAMAGE_UNRESISTABLE;
+				fxDmg.in.m_deathType = DEATH_DETONATED;
+				fxDmg.in.m_sourceID = INVALID_ID;
+				for (BehaviorModule **bmi = obj->getBehaviorModules(); bmi && *bmi; ++bmi)
+					if (FXListDie *fxd = dynamic_cast<FXListDie *>(*bmi))
+						fxd->onDie(&fxDmg);
+			}
 			TheGameLogic->destroyObject( obj );
 		}
 

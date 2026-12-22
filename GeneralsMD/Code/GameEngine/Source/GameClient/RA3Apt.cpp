@@ -23,6 +23,7 @@
 
 #include "Common/GlobalData.h"
 #include "Common/RA3Profile.h"
+#include "Common/RA3Tutorial.h"
 #include "Common/Radar.h"
 #include "Common/SageAssetManager.h"
 #include "GameClient/GameText.h"
@@ -191,7 +192,7 @@ void makeTimelines(RA3AptPlayer &player, RA3AptObject &o)
 }
 
 /// an edit text's text: what a script set, else its initial text ("$KEY": a string of the game's, Red Alert 3's
-/// gamestrings.csf); "&Outline" / "&DropShadow" at the end of the initial text: drawn so (style 1)
+/// gamestrings.csf); "&Outline" (style 1) / "&DropShadow" (style 2) at the end of the initial text: drawn so
 UnicodeString textOf(const Character &ch, const RA3AptObject *o, unsigned *style)
 {
 	UnicodeString text;
@@ -199,16 +200,24 @@ UnicodeString textOf(const Character &ch, const RA3AptObject *o, unsigned *style
 	if (style)
 		*style = 0;
 	const size_t amp = initial.rfind('&');
-	if (amp != std::string::npos && (sameNoCase(initial.substr(amp), "&Outline") || sameNoCase(initial.substr(amp), "&DropShadow")))
+	if (amp != std::string::npos && sameNoCase(initial.substr(amp), "&Outline"))
 	{
 		if (style)
 			*style = 1;
 		initial.resize(amp);
 	}
+	else if (amp != std::string::npos && sameNoCase(initial.substr(amp), "&DropShadow"))
+	{
+		if (style)
+			*style = 2;
+		initial.resize(amp);
+	}
 	if (o && o->textSet)
 	{
 		text = o->text;
-		if (style && o->textOutlined)
+		if (style && o->textStyle)
+			*style = o->textStyle;
+		else if (style && o->textOutlined)
 			*style = 1;
 	}
 	else if (!initial.empty() && initial[0] == '$' && TheGameText)
@@ -274,6 +283,9 @@ void RA3AptObject::take(RA3AptObject &o)
 	visible = o.visible;
 	textSet = o.textSet;
 	textOutlined = o.textOutlined;
+	textStyle = o.textStyle;
+	rgbSet = o.rgbSet;
+	rgbColor = o.rgbColor;
 	text = o.text;
 	id = o.id;
 	player = o.player;
@@ -479,6 +491,9 @@ void RA3AptClip::apply(uint32_t frame, std::map<int32_t, RA3AptObject> &list, st
 			o.visible = keep->visible;
 			o.textSet = keep->textSet;
 			o.textOutlined = keep->textOutlined;
+			o.textStyle = keep->textStyle;
+			o.rgbSet = keep->rgbSet;
+			o.rgbColor = keep->rgbColor;
 			o.text = keep->text;
 			o.scripted = keep->scripted;
 			o.enabled = keep->enabled;
@@ -2107,6 +2122,8 @@ void RA3AptPlayer::draw(RA3AptCanvas &canvas, unsigned width, unsigned height)
 	setViewport(width, height);
 	++m_drawn;
 	m_dumping = m_dumpFrame > 0 && m_drawn == static_cast<unsigned>(m_dumpFrame);
+	m_rgbOverride = false;
+	m_rgbOverrideColor = 0;
 	for (const Shown &s : m_shown)
 	{
 		if (!s.root.clip || !s.root.visible)
@@ -2210,6 +2227,13 @@ void RA3AptPlayer::popTextClip(RA3AptCanvas &canvas)
 //-------------------------------------------------------------------------------------------------
 void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const Matrix &m, uint32_t color)
 {
+	const bool prevRgbOverride = m_rgbOverride;
+	const uint32_t prevRgbColor = m_rgbOverrideColor;
+	if (o.rgbSet && !m_rgbOverride)
+	{
+		m_rgbOverride = true;
+		m_rgbOverrideColor = o.rgbColor & 0x00ffffffu;
+	}
 	float box[4];
 	if (!o.image.empty())
 	{
@@ -2253,6 +2277,17 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 				RA3Profile::drawCredits(canvas, x0, y0, x1, y1, color);
 				popTextClip(canvas);
 			}
+			else if (o.surface == "subtitles")
+			{
+				const RA3AptCanvas::Vertex clipTri[3] = {
+					{x0, y0, 0, 0, 0, 1},
+					{x1, y0, 0, 0, 0, 1},
+					{x1, y1, 0, 0, 0, 1},
+				};
+				pushTextClip(canvas, std::vector<RA3AptCanvas::Vertex>(clipTri, clipTri + 3));
+				RA3Tutorial::drawSubtitles(canvas, x0, y0, x1, y1, color);
+				popTextClip(canvas);
+			}
 			else
 			{
 				canvas.surface(o.surface, x0, y0, x1, y1);
@@ -2273,6 +2308,8 @@ void RA3AptPlayer::drawObject(RA3AptCanvas &canvas, const RA3AptObject &o, const
 		drawCharacter(canvas, o.screen, o.character, o.clip.get(), &o, m, color);
 	if (!o.lines.empty())
 		drawLines(canvas, o, m, color);
+	m_rgbOverride = prevRgbOverride;
+	m_rgbOverrideColor = prevRgbColor;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2431,7 +2468,12 @@ void RA3AptPlayer::drawShape(RA3AptCanvas *canvas, const Screen *screen, const C
 			if (!texture)
 				continue;	// (an image the game gives at run time, R7.4)
 		}
-		const uint32_t c = multiply(part.color, color);
+		uint32_t c = multiply(part.color, color);
+		if (m_rgbOverride && !maskOut)
+		{
+			const uint32_t a = (((part.color >> 24) & 255) * ((color >> 24) & 255) + 127) / 255;
+			c = (a << 24) | m_rgbOverrideColor;
+		}
 		v.resize(points.size());
 		float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
 		for (size_t k = 0; k < points.size(); ++k)

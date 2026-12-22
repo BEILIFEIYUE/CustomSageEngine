@@ -90,8 +90,12 @@ public:
 	virtual Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const override { return sp != nullptr && getRA3EjectPassengersUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual void onDelete() override;
 
 	static Bool hiddenFlight();   ///< (GGC_RA3_EJECT_HIDDEN=1: those in the air hidden, as before)
+	static void updateOrphanedFlights(); ///< Continue mid-air trajectories if the launching transport died or was deleted
+	static void clearOrphanedFlights();  ///< Clear any orphaned flights on GameLogic::reset
 	void callOffOnCommand();      ///< OpenCNC (0x773E10): cancel active/blocked eject sequence when unit receives a new command
 
 private:
@@ -108,6 +112,9 @@ private:
 		UnsignedInt fallFrame = 0;
 		Real topZ = 0.0f;
 	};
+	static void moveFlyingWithApex(Object *passenger, const Flying &f, Real apexHeight, UnsignedInt now);
+	static void landPassenger(Object *passenger, const Coord3D &pos, ObjectID launcherId);
+	void handOffOrphanedFlights();
 	void moveFlying(Object *passenger, const Flying &f, UnsignedInt now) const;
 
 	Bool ejectOne();

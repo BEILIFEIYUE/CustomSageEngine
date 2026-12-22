@@ -230,3 +230,14 @@ extern FXListStore *TheFXListStore;
 typedef void (*RA3FXListPlayer)(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *source,
                                 const Coord3D *target, const Object *secondaryObj);
 extern RA3FXListPlayer TheRA3FXListPlayer;
+
+struct RA3ParticleDebugStats
+{
+	UnsignedInt fxListsPlayed = 0;
+	UnsignedInt systemsCreated = 0;
+	UnsignedInt particlesEmitted = 0;
+	UnsignedInt liveSystems = 0;
+	UnsignedInt liveParticles = 0;
+};
+typedef void (*RA3ParticleStatsGetter)(RA3ParticleDebugStats &out, Bool resetCounters);
+extern RA3ParticleStatsGetter TheRA3ParticleStatsGetter;

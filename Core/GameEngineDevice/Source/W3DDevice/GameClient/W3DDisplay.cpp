@@ -2375,7 +2375,15 @@ AGAIN:
 				if (numRenderTargetPolygons || numRenderTargetVertices)
 					Debug_Statistics::Record_Gfx_Polys_And_Vertices(numRenderTargetPolygons,numRenderTargetVertices,ShaderClass::_PresetOpaqueShader);
 
+				// In RA3 mode (m_ra3Only), the front end has no shell map: once a mission exits or clears,
+				// keep the cleared black backbuffer behind front-end menu fades instead of drawing stale 3D terrain.
+				const Bool drawWorld = !TheGlobalData->m_ra3Only ||
+					(TheGameLogic && !TheGameLogic->isClearingGameData() &&
+					 TheGameLogic->isInGame() &&
+					 (!TheGameLogic->isInShellGame() || TheGlobalData->m_shellMapOn));
+
 				// draw all views of the world
+				if (drawWorld)
 				{
 					PerfStats::PartScope perf(PerfStats::PART_VIEWS);
 					drawViews();
@@ -2394,9 +2402,11 @@ AGAIN:
 					PerfStats::PartScope perf(PerfStats::PART_UI);
 
 					// draw the user interface
-					TheInGameUI->DRAW();
-
-					TheGameClient->DRAW();
+					if (drawWorld)
+					{
+						TheInGameUI->DRAW();
+						TheGameClient->DRAW();
+					}
 
 					// Red Alert 3's interface movies (R7.3)
 					RA3AptRender::draw(getWidth(), getHeight());

@@ -501,7 +501,7 @@ Real ActiveBody::estimateDamage( DamageInfoInput& damageInfo ) const
 	* towards the shooter, half its height up, turned towards the shooter. GGC_RA3_DAMAGEFX=1: each in the log */
 //-------------------------------------------------------------------------------------------------
 static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Object *source, const Object *victim,
-	UnsignedInt &nextFrame, Int &lastType)
+	UnsignedInt &nextFrame, Int &lastType, const Coord3D *fallbackHitPos = nullptr)
 {
 	if (!TheSageAssetManager || !TheRA3FXListPlayer || !victim)
 		return;
@@ -542,6 +542,13 @@ static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Obj
 		dx = source->getPosition()->x - at->x;
 		dy = source->getPosition()->y - at->y;
 		dz = source->getPosition()->z - at->z;
+	}
+	else if (fallbackHitPos)
+	{
+		// Shooter already died while projectile/delayed warhead was in flight: recover hit direction from impact HitScope.
+		dx = fallbackHitPos->x - at->x;
+		dy = fallbackHitPos->y - at->y;
+		dz = fallbackHitPos->z - at->z;
 	}
 	const Real flat = sqrtf(dx * dx + dy * dy);
 	const char *side = nullptr;
@@ -622,7 +629,14 @@ static void ra3DamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Obj
 	Matrix3D mtx(true);
 	mtx.Rotate_Z(angle);
 	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
-	TheRA3FXListPlayer(id, &pos, &mtx, victim, nullptr, source);
+	Coord3D fallbackTarget;
+	const Coord3D *targetPtr = nullptr;
+	if (!source && flat > 0.01f)
+	{
+		fallbackTarget.set(pos.x + (dx / flat) * 10.0f, pos.y + (dy / flat) * 10.0f, pos.z);
+		targetPtr = &fallbackTarget;
+	}
+	TheRA3FXListPlayer(id, &pos, &mtx, victim, targetPtr, source);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -717,8 +731,16 @@ void ActiveBody::doDamageFX( const DamageInfo *damageInfo )
 	if (TheGlobalData->m_ra3Only && damageInfo->in.m_ra3DamageFXType >= 0 && m_curArmorSet && m_curArmorSet->getRA3DamageFX())
 	{
 		Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
+		Coord3D hitPt;
+		const Coord3D *fallbackHit = nullptr;
+		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+		if (!source && Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1') &&
+		    RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, hitPt))
+		{
+			fallbackHit = &hitPt;
+		}
 		ra3DamageFX(m_curArmorSet->getRA3DamageFX(), damageInfo->in.m_ra3DamageFXType, damageInfo->out.m_actualDamageDealt, source,
-			getObject(), m_ra3NextDamageFXFrame, m_ra3LastDamageFXType);
+			getObject(), m_ra3NextDamageFXFrame, m_ra3LastDamageFXType, fallbackHit);
 	}
 
 	DamageType damageTypeToUse = damageInfo->in.m_damageType;
@@ -993,6 +1015,7 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	}
 
 	// sanity check the damage value -- can't apply negative damage
+	Bool damageFxDone = FALSE;
 	if( amount > 0.0f || damageInfo->in.m_kill )
 	{
 		BodyDamageType oldState = m_curDamageState;
@@ -1138,6 +1161,16 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 			}
 		}
 
+		// Retail RA3 1.12 IDA 0x007D2310 (ActiveBody::attemptDamage): invokes vtable+104 = 0x0072F410 (ActiveBody::doDamageFX)
+		// BEFORE Object::onDie (0x0079ECB0) so fatal hits play their DamageFX while the victim's Drawable, bones, and
+		// partition shroud state are still alive and intact.
+		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+		if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
+		{
+			doDamageFX(damageInfo);
+			damageFxDone = TRUE;
+		}
+
 		// check to see if we died
 		if( m_currentHealth <= 0 && m_prevHealth > 0 )
 		{
@@ -1151,7 +1184,8 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 		}
 	}
 
-	doDamageFX(damageInfo);
+	if (!damageFxDone)
+		doDamageFX(damageInfo);
 
 	// Damaged repulsable civilians scare (repulse) other civs.	jba.
 	if( TheAI->getAiData()->m_enableRepulsors )

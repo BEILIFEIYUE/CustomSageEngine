@@ -81,6 +81,7 @@
 #include "Common/RA3OriginalReplay.h"
 #include "Common/OpenCNCRules.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3BridgeView.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
@@ -4110,6 +4111,71 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			const int slot = atoi(w[2].c_str());
 			RA3Game::setSkirmishAIPersonalityForTest(slot, (w[3] == "clear") ? "" : w[3].c_str());
 		}
+		else if (w[1] == "ai_init_campaign" && w.size() >= 3 && ThePlayerList)
+		{
+			Player *me = ThePlayerList->getLocalPlayer();
+			Player *target = (w[2] == "@enemy") ? (me ? enemyOf(me) : nullptr) : ThePlayerList->findPlayerWithNameKey(NAMEKEY(w[2].c_str()));
+			if (RA3AIPlayer *ai = RA3AIPlayer::of(target))
+			{
+				const Int lvl = w.size() >= 4 ? atoi(w[3].c_str()) : 1;
+				const char *pers = w.size() >= 5 ? w[4].c_str() : nullptr;
+				ai->setCampaignModeForTest(TRUE, lvl, pers);
+			}
+		}
+		else if (w[1] == "ai_coop_order" && w.size() >= 4)
+		{
+			Coord3D pos = {0.0f, 0.0f, 0.0f};
+			Bool hasPos = FALSE;
+			ObjectID targetId = INVALID_ID;
+			if (w.size() >= 6)
+			{
+				pos.x = (Real)atof(w[4].c_str());
+				pos.y = (Real)atof(w[5].c_str());
+				if (TheTerrainLogic)
+					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+				hasPos = TRUE;
+			}
+			else if (w.size() == 5 && w[4] != "none")
+			{
+				if (Object *u = unitByName(w[4]))
+				{
+					targetId = u->getID();
+					pos = *u->getPosition();
+					hasPos = TRUE;
+				}
+			}
+			if (w[2] == "@notify")
+			{
+				RA3Tutorial::setCoopAIOrder(w[3].c_str(), hasPos ? &pos : nullptr, targetId);
+				RA3Scripts::notifyCoOpAIOrder(AsciiString(w[3].c_str()), targetId, hasPos ? &pos : nullptr);
+			}
+			else if (ThePlayerList)
+			{
+				Player *me = ThePlayerList->getLocalPlayer();
+				Player *target = (w[2] == "@enemy") ? (me ? enemyOf(me) : nullptr) : ThePlayerList->findPlayerWithNameKey(NAMEKEY(w[2].c_str()));
+				if (RA3AIPlayer *ai = RA3AIPlayer::of(target))
+				{
+					Int dir = RA3AIPlayer::DIR_NORMAL;
+					Int btype = RA3AIPlayer::BEACON_INVALID;
+					if (_stricmp(w[3].c_str(), "assault") == 0)
+					{
+						dir = RA3AIPlayer::DIR_ASSAULT;
+						btype = RA3AIPlayer::BEACON_ASSAULT;
+					}
+					else if (_stricmp(w[3].c_str(), "holdPosition") == 0)
+					{
+						dir = RA3AIPlayer::DIR_HOLD_POSITION;
+						btype = RA3AIPlayer::BEACON_HOLD_POSITION;
+					}
+					else if (_stricmp(w[3].c_str(), "holdObject") == 0)
+					{
+						dir = RA3AIPlayer::DIR_HOLD_OBJECT;
+						btype = RA3AIPlayer::BEACON_HOLD_OBJECT;
+					}
+					ai->setStrategicDirective(dir, btype, hasPos ? &pos : nullptr, targetId);
+				}
+			}
+		}
 		else if (w[1] == "queue_unit" && w.size() >= 4)
 		{
 			Object *fac = unitByName(w[2]);
@@ -4219,6 +4285,62 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				if (_stricmp(ob.id.c_str(), wantId) == 0)
 					val = (Real)static_cast<int>(ob.status);
 		}
+		else if (w[2].compare(0, 3, "ai_") == 0 && ThePlayerList)
+		{
+			const size_t colon = w[2].find(':');
+			const std::string key = colon == std::string::npos ? w[2] : w[2].substr(0, colon);
+			const std::string arg = colon == std::string::npos ? "" : w[2].substr(colon + 1);
+			const RA3AIPlayer *ai = RA3AIPlayer::of(enemy);
+			if (key == "ai_aistate_count")
+			{
+				std::vector<Object *> members;
+				RA3AIPlayer::collectAITeamMembers(arg.c_str(), members);
+				val = (Real)members.size();
+			}
+			else if (key == "ai_recruitable_unit")
+			{
+				const Object *u = unitByName(arg);
+				const RA3AIPlayer *uai = u ? RA3AIPlayer::of(u->getControllingPlayer()) : ai;
+				val = (u && uai && uai->isUnitRecruitable(u)) ? 1.0f : 0.0f;
+			}
+			else if (ai)
+			{
+				if (key == "ai_campaign")
+					val = ai->isCampaignMode() ? 1.0f : 0.0f;
+				else if (key == "ai_active")
+					val = ai->isActive() ? 1.0f : 0.0f;
+				else if (key == "ai_paused")
+					val = ai->isSkirmishAIPaused() ? 1.0f : 0.0f;
+				else if (key == "ai_build_started")
+					val = ai->isBuildStarted() ? 1.0f : 0.0f;
+				else if (key == "ai_repairs")
+					val = ai->useRepairs() ? 1.0f : 0.0f;
+				else if (key == "ai_rebuild")
+					val = ai->isUsingRebuildSystem() ? 1.0f : 0.0f;
+				else if (key == "ai_rebuild_slots")
+					val = (Real)ai->rebuildSlotCount();
+				else if (key == "ai_bases")
+					val = (Real)ai->scriptedBaseCount();
+				else if (key == "ai_recruit_count")
+					val = (Real)ai->recruitableUnitCount();
+				else if (key == "ai_ops")
+					val = (Real)ai->runningOperationCount();
+				else if (key == "ai_coop_allowed")
+					val = ai->isCoopAllowed() ? 1.0f : 0.0f;
+				else if (key == "ai_directive")
+					val = (Real)ai->strategicDirective();
+				else if (key == "ai_beacon")
+					val = ai->hasBeacon(arg.empty() ? -1 : atoi(arg.c_str())) ? 1.0f : 0.0f;
+				else if (key == "ai_mgr")
+					val = ai->isManagerEnabled(atoi(arg.c_str())) ? 1.0f : 0.0f;
+				else if (key == "ai_has_enemy_prio")
+					val = ai->hasScriptedEnemyPriorities() ? 1.0f : 0.0f;
+				else if (key == "ai_enemy_prio_me")
+					val = me ? (Real)ai->scriptedEnemyPriority(me->getPlayerIndex()) : -1.0f;
+				else if (key == "ai_consider_me")
+					val = (me && ai->considersEnemyWhenBuilding(me)) ? 1.0f : 0.0f;
+			}
+		}
 		char text[192];
 		snprintf(text, sizeof(text), "campaign5 %s %.2f %s %s", w[2].c_str(), val, w[3].c_str(), w[4].c_str());
 		expectResult(c, compare(val, w[3], (Real)atof(w[4].c_str())), text);
@@ -4252,6 +4374,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			if (!RA3Tutorial::state().militaryCaption.empty())
 				got = RA3Tutorial::state().militaryCaption;
+		}
+		else if (w[2] == "ai_personality" && ThePlayerList)
+		{
+			Player *me = ThePlayerList->getLocalPlayer();
+			Player *enemy = me ? enemyOf(me) : nullptr;
+			if (const RA3AIPlayer *ai = RA3AIPlayer::of(enemy))
+				if (ai->getPersonality() && ai->getPersonality()->name && *ai->getPersonality()->name)
+					got = ai->getPersonality()->name;
 		}
 		char text[192];
 		snprintf(text, sizeof(text), "campaign5_str %s = %s (want %s)", w[2].c_str(), got.c_str(), want.c_str());

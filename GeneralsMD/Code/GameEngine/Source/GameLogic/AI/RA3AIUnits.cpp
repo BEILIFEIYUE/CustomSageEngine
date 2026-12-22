@@ -321,6 +321,8 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 			continue;
 		const Object *o = s.obj;
 		const Player *owner = o->getControllingPlayer();
+		if (RA3AI::campaignSkirmishAINew() && !considersEnemyWhenBuilding(owner))
+			continue;
 		if (owner && std::find(enemies.begin(), enemies.end(), owner) == enemies.end())
 			enemies.push_back(owner);
 		if (!o->isKindOf(KINDOF_CAN_ATTACK) || o->isKindOf(KINDOF_PROJECTILE))

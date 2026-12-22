@@ -3016,6 +3016,42 @@ Real RA3StructureUnpackUpdate::ra3Fraction() const
 	return f;
 }
 
+/// Retail RA3 1.12 IDA 0x006FD550 -> 0x006F6CB0 (StructureUnpackUpdate::getUnpackProgress with a3=0 render-clock query):
+/// interpolates unpack progress smoothly across render frames between 15 Hz GameLogic ticks while active and unpaused.
+Real RA3StructureUnpackUpdate::ra3ClientSmoothFraction(Real subFrameAlpha) const
+{
+	if (m_startFrame == ~0u || !TheGameLogic)
+		return 0.0f;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	const UnsignedInt n = time > 0 ? time : 1;
+	const Object *obj = getObject();
+	const Bool halted = !m_active || m_paused || (obj && (obj->testStatus(OBJECT_STATUS_SOLD) || ra3UnpackHeld(obj)));
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt baseElapsed = m_paused
+		? (m_pauseFrame > m_startFrame ? m_pauseFrame - m_startFrame : 0u)
+		: (now > m_startFrame ? now - m_startFrame : 0u);
+	const double alpha = halted ? 0.0 : (double)std::max(0.0f, std::min(1.0f, subFrameAlpha));
+	Real f = (Real)(((double)baseElapsed + alpha) / (double)n);
+	if (f < 0.0f)
+		f = 0.0f;
+	if (f > 1.0f)
+		f = 1.0f;
+	return f;
+}
+
+/// Retail RA3 1.12 IDA 0x008F3850 -> 0x006DD920 -> 0x007E2E90: construction percent delta per 15 Hz logic tick (0 when paused).
+Real RA3StructureUnpackUpdate::ra3ClientPercentPerFrame() const
+{
+	const Object *obj = getObject();
+	if (!m_active || m_paused || !obj || obj->testStatus(OBJECT_STATUS_SOLD) || ra3UnpackHeld(obj))
+		return 0.0f;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	const UnsignedInt n = time > 0 ? time : 1;
+	return 100.0f / (Real)n;
+}
+
 /// (rules 4, E134; 746730 -> 6F70D0, E1) paused, the frame noted; its update sleeps (as a disable's pause, S-A3c)
 void RA3StructureUnpackUpdate::ra3YardPause()
 {
@@ -4332,6 +4368,16 @@ RA3BuildingDestruction::HitScope::~HitScope()
 {
 	s_hitInfo = m_prevInfo;
 	s_hitAt = m_prevAt;
+}
+
+Bool RA3BuildingDestruction::HitScope::hitPointFor( const DamageInfo *info, Coord3D &out )
+{
+	if (info != nullptr && info == s_hitInfo)
+	{
+		out = s_hitAt;
+		return TRUE;
+	}
+	return FALSE;
 }
 
 /// the object a weapon centred on its shooter was fired at (AimScope), that weapon and shooter

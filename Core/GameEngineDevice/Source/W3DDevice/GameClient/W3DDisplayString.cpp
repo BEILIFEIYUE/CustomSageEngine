@@ -83,6 +83,7 @@ W3DDisplayString::W3DDisplayString()
 	m_textPos.y = 0;
 	m_currTextColor = 0;
 	m_currDropColor = 0;
+	m_currOutlined = FALSE;
 	m_size.x = 0;
 	m_size.y = 0;
 	m_fontChanged = FALSE;
@@ -160,6 +161,14 @@ void W3DDisplayString::draw( Int x, Int y, Color color, Color dropColor )
 }
 void W3DDisplayString::draw( Int x, Int y, Color color, Color dropColor, Int xDrop, Int yDrop )
 {
+	drawImpl(x, y, color, dropColor, xDrop, yDrop, FALSE);
+}
+void W3DDisplayString::drawOutlined( Int x, Int y, Color color, Color outlineColor )
+{
+	drawImpl(x, y, color, outlineColor, 1, 1, TRUE);
+}
+void W3DDisplayString::drawImpl( Int x, Int y, Color color, Color dropColor, Int xDrop, Int yDrop, Bool outlined )
+{
 	Bool needNewPolys = FALSE;
 
 	// sanity
@@ -199,7 +208,8 @@ void W3DDisplayString::draw( Int x, Int y, Color color, Color dropColor, Int xDr
 			x != m_textPos.x ||
 			y != m_textPos.y ||
 			color != m_currTextColor ||
-			dropColor != m_currDropColor )
+			dropColor != m_currDropColor ||
+			outlined != m_currOutlined )
 	{
 
 		// save the new attributes of the text position and color
@@ -207,14 +217,34 @@ void W3DDisplayString::draw( Int x, Int y, Color color, Color dropColor, Int xDr
 		m_textPos.y = y;
 		m_currTextColor = color;
 		m_currDropColor = dropColor;
+		m_currOutlined = outlined;
 		m_clipChanged = FALSE;
 
 		// reset the quads
 		m_textRenderer.Reset_Polys();
 
-		// draw the shadow
-		m_textRenderer.Set_Location( Vector2( m_textPos.x + xDrop, m_textPos.y + yDrop) );
-		m_textRenderer.Draw_Sentence( m_currDropColor );
+		if (outlined)
+		{
+			if ((m_currDropColor >> 24) != 0)
+			{
+				static const Int kOffsets[8][2] = {
+					{-1, -1}, { 0, -1}, { 1, -1},
+					{-1,  0},           { 1,  0},
+					{-1,  1}, { 0,  1}, { 1,  1},
+				};
+				for (int k = 0; k < 8; ++k)
+				{
+					m_textRenderer.Set_Location( Vector2( m_textPos.x + kOffsets[k][0], m_textPos.y + kOffsets[k][1] ) );
+					m_textRenderer.Draw_Sentence( m_currDropColor );
+				}
+			}
+		}
+		else
+		{
+			// draw the shadow
+			m_textRenderer.Set_Location( Vector2( m_textPos.x + xDrop, m_textPos.y + yDrop) );
+			m_textRenderer.Draw_Sentence( m_currDropColor );
+		}
 
 		// draw the text
 		m_textRenderer.Set_Location( Vector2( m_textPos.x, m_textPos.y ) );
