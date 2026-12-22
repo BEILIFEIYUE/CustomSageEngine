@@ -5503,7 +5503,7 @@ int cCancelProduce(lua_State *L)
 	const ThingTemplate *t = templateArg(L, 2);
 	if (!t)
 		return fail(L, "no such unit");
-	RA3Commands::postCancelProduce(factory, t);
+	RA3Commands::postCancelProduce(factory, t, static_cast<Int>(luaL_optinteger(L, 3, 1)));
 	return posted(L);
 }
 
@@ -7577,6 +7577,47 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
 		}
 		return 1;
+	}},
+	{"activeTechLines", [](lua_State *L) -> int {
+		std::vector<RA3TechUpgradeReceiver::TechConnectionLine> lines;
+		RA3TechUpgradeReceiver::collectActiveConnectionLines(lines);
+		lua_createtable(L, static_cast<int>(lines.size()), 0);
+		for (size_t i = 0; i < lines.size(); ++i)
+		{
+			lua_createtable(L, 0, 4);
+			setInteger(L, "source", static_cast<lua_Integer>(lines[i].sourceID));
+			setInteger(L, "receiver", static_cast<lua_Integer>(lines[i].receiverID));
+			setString(L, "sourceBone", lines[i].sourceBone.str());
+			setString(L, "receiverBone", lines[i].receiverBone.str());
+			lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+		}
+		return 1;
+	}},
+	{"particleStats", [](lua_State *L) -> int {
+		RA3ParticleDebugStats st;
+		if (TheRA3ParticleStatsGetter)
+			TheRA3ParticleStatsGetter(st, lua_toboolean(L, 1) != 0);
+		lua_createtable(L, 0, 5);
+		setInteger(L, "fxListsPlayed", static_cast<lua_Integer>(st.fxListsPlayed));
+		setInteger(L, "systemsCreated", static_cast<lua_Integer>(st.systemsCreated));
+		setInteger(L, "particlesEmitted", static_cast<lua_Integer>(st.particlesEmitted));
+		setInteger(L, "liveSystems", static_cast<lua_Integer>(st.liveSystems));
+		setInteger(L, "liveParticles", static_cast<lua_Integer>(st.liveParticles));
+		return 1;
+	}},
+	{"pathfindCellOf", [](lua_State *L) -> int {
+		const Object *o = objectArg(L, 1);
+		const AIUpdateInterface *ai = o ? o->getAI() : nullptr;
+		if (!ai)
+		{
+			lua_pushnil(L);
+			return 1;
+		}
+		const ICoord2D *c = ai->getCurPathfindCell();
+		lua_pushinteger(L, c->x);
+		lua_pushinteger(L, c->y);
+		lua_pushboolean(L, ai->isDoingGroundMovement() != FALSE);
+		return 3;
 	}},
 	{"aimPointer", [](lua_State *L) -> int {
 		const Object *hovered = lua_isnoneornil(L, 1) ? nullptr : objectArg(L, 1);

@@ -61,6 +61,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3Construction.h"
 #include "GameLogic/Module/RA3DisguiseUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
@@ -2581,8 +2582,58 @@ void startAnimation(Runtime &r, bool keepTime)
 		r.animTime = 0;
 }
 
+/// Retail RA3 1.12 client sub-frame interpolation (0x008F3850 *(float *)(TheGameClient + 96) & 0x006F6CB0 a3=0 render clock):
+/// smooths 15 Hz GameLogic construction/unpack state across 60-144+ Hz render frames unless GGC_RA3_UNPACK_SMOOTH_ANIM_OLD=1
+/// or GGC_RA3_LOGIC_CLOCK=1.
+static bool unpackSmoothAnimOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_SMOOTH_ANIM_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+static float clientSubFrameAlphaNow()
+{
+	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	if (logicClock || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isGamePaused())
+		return 0.0f;
+	static UnsignedInt s_trackedFrame = ~0u;
+	static UnsignedInt s_frameStartMs = 0u;
+	const UnsignedInt curFrame = TheGameLogic->getFrame();
+	const UnsignedInt nowMs = RA3Render::clientMilliseconds();
+	if (curFrame != s_trackedFrame)
+	{
+		s_trackedFrame = curFrame;
+		s_frameStartMs = nowMs;
+	}
+	const float elapsedSec = nowMs >= s_frameStartMs ? (float)(nowMs - s_frameStartMs) * 0.001f : 0.0f;
+	const float alpha = elapsedSec * (float)LOGICFRAMES_PER_SECOND;
+	return alpha < 0.0f ? 0.0f : (alpha > 1.0f ? 1.0f : alpha);
+}
+
+static float smoothConstructionPercentOf(const Object *obj, float subFrameAlpha)
+{
+	if (!obj)
+		return 0.0f;
+	Real pct = obj->getConstructionPercent();
+	if (const RA3StructureUnpackUpdate *upk = RA3StructureUnpackUpdate::of(obj))
+	{
+		if (upk->isActive())
+			return upk->ra3ClientSmoothFraction(subFrameAlpha) * 100.0f;
+		pct += subFrameAlpha * upk->ra3ClientPercentPerFrame();
+	}
+	else if (subFrameAlpha > 0.0f && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !obj->testStatus(OBJECT_STATUS_SOLD))
+	{
+		const Player *p = obj->getControllingPlayer();
+		const Real totalFrames = p ? (Real)obj->getTemplate()->calcTimeToBuild(p) : 0.0f;
+		if (totalFrames > 0.0f)
+			pct += subFrameAlpha * (100.0f / totalFrames);
+	}
+	return pct < 0.0f ? 0.0f : (pct > 100.0f ? 100.0f : (float)pct);
+}
+
 /// the frame of the animation now; `done` when a one-shot one has played to its end
-float animationFrame(const Runtime &r, const Object *obj, bool &done)
+float animationFrame(const Runtime &r, const Object *obj, bool &done, float subFrameAlpha = 0.0f)
 {
 	done = false;
 	const AnimState *as = currentAnimState(r);
@@ -2593,9 +2644,25 @@ float animationFrame(const Runtime &r, const Object *obj, bool &done)
 		return 0;
 	const float n = (float)e.anim->frameCount, last = n - 1;
 	const float rate = e.anim->frameRate ? (float)e.anim->frameRate : 30.0f;
-	// a building going up: its build-up animation follows the construction
-	if (as->cond.unpacking && obj && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
-	    (e.mode == MODE_ONCE || e.mode == MODE_MATCH_UNPACKING || e.mode == MODE_MANUAL || e.mode == MODE_PLAY_TO_FRAME))
+	// Retail RA3 1.12 W3DModelDraw::pose (0x0090ECF0):
+	// - case 7 (MODE_MATCH_UNPACKING): queries 0x006FD550 -> 0x006F6CB0(unpack, &frac, a3=0) using live render-clock progress
+	//   (falling back to smooth interpolated constructionPercent when no active StructureUnpackUpdate is present).
+	// - case 2 (MODE_ONCE), MODE_MANUAL, MODE_PLAY_TO_FRAME: advance smoothly at render dt via r.animTime (NEVER snapped to
+	//   15 Hz obj->getConstructionPercent()!).
+	if (unpackSmoothAnimOn())
+	{
+		if (e.mode == MODE_MATCH_UNPACKING && obj)
+		{
+			const float effAlpha = r.animPaused ? 0.0f : subFrameAlpha;
+			if (const RA3StructureUnpackUpdate *upk = RA3StructureUnpackUpdate::of(obj))
+				if (upk->isActive())
+					return upk->ra3ClientSmoothFraction(effAlpha) * last;
+			if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				return (smoothConstructionPercentOf(obj, effAlpha) * 0.01f) * last;
+		}
+	}
+	else if (as->cond.unpacking && obj && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+	         (e.mode == MODE_ONCE || e.mode == MODE_MATCH_UNPACKING || e.mode == MODE_MANUAL || e.mode == MODE_PLAY_TO_FRAME))
 	{
 		Real pct = obj->getConstructionPercent();
 		pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
@@ -4498,8 +4565,9 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 	r.animTime += dt * speedMult;
+	const float subFrameAlpha = unpackSmoothAnimOn() ? clientSubFrameAlphaNow() : 0.0f;
 	bool done = false;
-	float frame = animationFrame(r, obj, done);
+	float frame = animationFrame(r, obj, done, subFrameAlpha);
 	const AnimState *as = currentAnimState(r);
 	// (V4, step 3) a transition played to its end (one that loops: once through; one without an animation: at once):
 	// on to the state after it, whose script runs again with the transition before it
@@ -4667,11 +4735,14 @@ void RA3ModelDraw::poseNow()
 			world.q[3] = 1.0f;
 		}
 	}
-	// 0x008F3850 lines 9219-9235: ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT (bit 10)
+	// 0x008F3850 lines 9219-9235 + 0x006DD920 + 0x007E2E90: ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT (bit 10)
+	// interpolates constructionPercent across sub-frames via *(float *)(TheGameClient + 96) * pctRatePerLogicFrame.
 	if (as && ((as->flags >> FLAG_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT) & 1u) != 0 && obj &&
 	    obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 	{
-		Real pct = obj->getConstructionPercent();
+		Real pct = unpackSmoothAnimOn()
+			? (Real)smoothConstructionPercentOf(obj, r.animPaused ? 0.0f : subFrameAlpha)
+			: obj->getConstructionPercent();
 		pct = pct < 0.0f ? 0.0f : pct > 100.0f ? 100.0f : pct;
 		const float topZ = r.model ? std::max(0.0f, r.model->center[2] + r.model->extent[2])
 		                           : (float)obj->getGeometryInfo().getMaxHeightAbovePosition();

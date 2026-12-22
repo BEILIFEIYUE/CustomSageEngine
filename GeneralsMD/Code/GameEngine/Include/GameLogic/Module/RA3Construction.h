@@ -408,6 +408,10 @@ public:
 	/// (rules 4, E134; 6F6E80, E1 + E2) how far it has unpacked, 0..1: (now - its begin, or the pause's frame - its begin while
 	/// paused) / its frames; 0 not begun
 	Real ra3Fraction() const;
+	/// Retail RA3 1.12 client render unpack interpolation (0x006FD550 -> 0x006F6CB0 a3=0 & 0x008F3850 -> 0x006DD920 -> 0x007E2E90):
+	/// read-only client query using sub-frame fraction alpha in [0, 1] without touching GameLogic state.
+	Real ra3ClientSmoothFraction(Real subFrameAlpha) const;
+	Real ra3ClientPercentPerFrame() const;
 	Bool isActive() const { return m_active; }
 	/// (E134; 746730 -> 6F70D0 / 7467A0 -> 6F7160, E1) the yard's pause (the money short, or the player's right click) and its
 	/// end: the same fields as a disable's (S-A3c)
@@ -632,6 +636,7 @@ public:
 	public:
 		HitScope( const DamageInfo *info, const Coord3D &at );
 		~HitScope();
+		static Bool hitPointFor( const DamageInfo *info, Coord3D &out );
 	private:
 		const DamageInfo *m_prevInfo;
 		Coord3D m_prevAt;

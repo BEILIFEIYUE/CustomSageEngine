@@ -1843,6 +1843,31 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 	// GGC_RA3_INFORM_TARGET_OLD) what it fires at hears of it now (WeaponEffect::ra3InformAtFire)
 	if (!isProjectileDetonation && !m_effects.empty())
 		WeaponEffect::ra3InformAtFire(this, m_effects, sourceObj, victimObj, victimPos, bonus);
+	const char *hitLifeOldEnv = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const Bool ra3HitLifeNew = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
+	auto resolveWeaponFX = [&](VeterancyLevel v) -> const FXList *
+	{
+		const FXList *outFx = isProjectileDetonation ? getProjectileDetonateFX(v) : getFireFX(v);
+		// Warheads imported at depth==0 store their detonation FX in FireFX without an EFF_FX entry in m_effects.
+		if (!outFx && isProjectileDetonation && ra3HitLifeNew)
+		{
+			const FXList *fireFx = getFireFX(v);
+			if (fireFx)
+			{
+				Bool hasEffFX = FALSE;
+				for (const WeaponEffect *eff : m_effects)
+					if (eff && strcmp(eff->getTypeName(), "FX") == 0)
+					{
+						hasEffFX = TRUE;
+						break;
+					}
+				if (!hasEffFX)
+					outFx = fireFx;
+			}
+		}
+		return outFx;
+	};
 	// call this even if FXList is null, because this also handles stuff like Gun Barrel Recoil
 	if (sourceObj && sourceObj->getDrawable())
 	{
@@ -1858,7 +1883,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		Real reAngle = getWeaponRecoilAmount();
 		Real reDir = reAngle != 0.0f ? (DETMATH_atan2(victimPos->y - sourcePos->y, victimPos->x - sourcePos->x)) : 0.0f;
 		VeterancyLevel v = sourceObj->getVeterancyLevel();
-		const FXList* fx = isProjectileDetonation ? getProjectileDetonateFX(v) : getFireFX(v);
+		const FXList* fx = resolveWeaponFX(v);
 
 		if ( TheGameLogic->getFrame() < firingWeapon->getSuspendFXFrame() )
 			fx = nullptr;
@@ -1908,6 +1933,25 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			//DEBUG_LOG(("*** WeaponFireFX not fully handled by the client"));
 			const Coord3D* where = isContactWeapon() ? &targetPos : sourceObj->getDrawable()->getPosition();
 			FXList::doFXPos(fx, where, sourceObj->getDrawable()->getTransformMatrix(), getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
+		}
+	}
+	else if (ra3HitLifeNew)
+	{
+		// Retail RA3 1.12 WeaponTemplate::fireWeaponTemplate (0x00786C90): logic-only OCL dummy spawners (no Drawable) and
+		// world-position temp weapons still play their FireFX at sourcePos / targetPos.
+		VeterancyLevel v = sourceObj ? sourceObj->getVeterancyLevel() : LEVEL_REGULAR;
+		const FXList *fx = resolveWeaponFX(v);
+		if (firingWeapon && TheGameLogic->getFrame() < firingWeapon->getSuspendFXFrame())
+			fx = nullptr;
+		if (fx != nullptr)
+		{
+			Coord3D targetPos;
+			if (victimObj)
+				victimObj->getGeometryInfo().getCenterPosition(*victimObj->getPosition(), targetPos);
+			else
+				targetPos.set(*victimPos);
+			const Coord3D *where = isContactWeapon() ? &targetPos : sourcePos;
+			FXList::doFXPos(fx, where, sourceObj ? sourceObj->getTransformMatrix() : nullptr, getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
 		}
 	}
 

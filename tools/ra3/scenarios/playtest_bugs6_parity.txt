@@ -1,0 +1,89 @@
+# playtest_bugs6_parity: Automated retail RA3 1.12 IDA-verified parity test for 6 bug fixes (rules 4, map_mp_2_feasel1).
+# Covers all 6 fixes and their GGC_RA3_*_OLD rollback switches:
+#  1. GGC_RA3_TECH_LINE_SELECT_ONLY_OLD (0x005EEE50 / 0x00741990 / 0x00741AB0 / 0x0078B520 / 0x005F3D40):
+#     Allied tech connection lines appear ONLY when an endpoint is selected (sender shows all outgoing, receiver shows single incoming).
+#  2. GGC_RA3_UNPACK_SMOOTH_ANIM_OLD (0x0090ECF0 / 0x006FD550 -> 0x006F6CB0 / 0x008F3850):
+#     Smooth sub-frame building construction/unpacking animation & height interpolation without 15 Hz stepping.
+#  3. GGC_RA3_SHIFT_PRODUCE_FIVE_OLD (0x00AB72A0 -> 0x00ABBB10 -> 0x006DA800 & 0x00AB7310 -> 0x006DA780):
+#     Shift + Left-click queues up to 5 units respecting build/queue caps & unhold-only rule; Shift + Right-click cancels up to 5.
+#  4. GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD (0x00997E60 / 0x0076CCC0 / 0x006EFC10 / 0x00796AA0 / 0x007CB660):
+#     Transforming units (Mecha/Jet Tengu) unclaim ground pathfinder cells and do not entangle/push ground units while airborne.
+#  5. GGC_RA3_HIT_PARTICLE_LIFE_OLD (0x007D2310 -> 0x0072F410 before 0x0079ECB0; 0x0052A660 / 0x006FBA90; 0x00A10F30 / 0x006CF0C0):
+#     Fatal-hit DamageFX, dead-shooter impacts, projectile warhead FX, and short-lived SlaveSystem particles spawn & emit reliably.
+#  6. GGC_RA3_REFINEMENT_SINGLE_TYPE_EXPAND_OLD (0x00AF3C40 -> 0x00AC8A90 / 0x00ACCC40 -> 0x00B1E840 -> 0x0052EE40):
+#     Selecting multiple units of a single distinct subgroup expands Tab 0 SelectionRefinementPage into per-unit buttons with individual HP bars.
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 50000
+0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+
+# --- Bug 1 & Bug 3 base structures ---
+0: remove AlliedConstructionYard
+0: spawn cy1 me AlliedConstructionYard at 1520 1980 facing -45
+0: spawn pp1 me AlliedPowerPlant at 1180 1920 facing -45
+0: spawn pp2 me AlliedPowerPlant at 1180 2060 facing -45
+0: spawn ref1 me AlliedRefinery at 1180 2220 facing -45
+0: spawn db1 me AlliedTechStructure at 1180 2380 facing -45
+0: spawn sy1 me SovietConstructionYard at 1760 2240 facing -45
+0: spawn bar1 me AlliedBarracks at 1580 2220 facing -135
+0: spawn bar2 me AlliedBarracks at 1760 1980 facing -135
+
+# --- Bug 4: Mecha Tengu + ground tanks directly along its flight corridor (1280,1520) -> (1620,1520) ---
+0: spawn tengu1 me JapanAntiInfantryVehicle at 1280 1520 facing 0
+0: spawn gnd_tk1 me AlliedAntiVehicleVehicleTech1 at 1400 1520 facing 180
+0: spawn gnd_tk2 me AlliedAntiVehicleVehicleTech1 at 1445 1520 facing 180
+0: spawn gnd_tk3 enemy SovietAntiVehicleVehicleTech1 at 1490 1520 facing 180
+
+# --- Bug 5: Guardian Tank fatal projectile hit where BOTH shooter and victim die (with HOLD_FIRE spotter keeping cell clear) ---
+0: spawn fx_shooter me AlliedAntiVehicleVehicleTech1 at 1280 1340 facing 0
+0: spawn fx_spotter me AlliedAntiInfantryInfantry at 1490 1410 facing 0
+0: spawn fx_victim enemy SovietAntiInfantryVehicle at 1520 1340 facing 180
+
+# --- Bug 6: 3 Peacekeepers (single subgroup, 1st at 50% HP) + 1 Guardian Tank (mixed subgroup test) ---
+0: spawn sel_pk1 me AlliedAntiInfantryInfantry at 1320 1720 facing 0
+0: spawn sel_pk2 me AlliedAntiInfantryInfantry at 1345 1720 facing 0
+0: spawn sel_pk3 me AlliedAntiInfantryInfantry at 1370 1720 facing 0
+0: spawn sel_gt1 me AlliedAntiVehicleVehicleTech1 at 1410 1720 facing 0
+
+0: everyone stance HOLD_FIRE
+0: lua tests.game.playtest_bugs6_parity
+
+# Link both bar1 and bar2 to cy1 for Bug 1 tech lines, and unlock Tanya (Tech3) on bar1 for Bug 3 build-limit test
+1: bar1 upgrade RA3_Upgrade_AlliedTech2 from cy1
+1: bar1 upgrade RA3_Upgrade_AlliedTech3 from cy1
+1: bar2 upgrade RA3_Upgrade_AlliedTech2 from cy1
+
+# --- Bug 2: Unpacking SovietPowerPlant placed directly on ground (5s = 75 frames, completes ~frame 80) ---
+2: sy1 build SovietPowerPlant
+4: sy1 place spp_upk SovietPowerPlant at 1360 1980 facing -45
+6: expect spp_upk status UNDER_CONSTRUCTION
+
+6: all stop
+7: gnd_tk3 stop
+7: fx_victim stop
+8: sel_pk1 health 50
+8: fx_victim health 2
+
+# --- Bug 4 timeline: ground cell verified by Lua at t=12..18 -> transform to Jet Tengu at t=24 -> fly over tanks at t=50 -> land at t=90 ---
+24: tengu1 ability RA3_SpecialPower_JAIV_Transform
+46: expect tengu1 airborne
+50: tengu1 move at 1620 1520
+
+# --- Bug 5 timeline: fx_shooter fires 1 fatal cannon shell at 2%-HP fx_victim (fires at t=84, removed mid-flight at t=85, impacts ~t=87!) ---
+58: measure fx_shooter
+60: fx_shooter attack fx_victim
+85: remove fx_shooter
+
+# Bug 4 transform back to Mecha Tengu on clear ground at (1620, 1520) and verify pathfind cell reclaimed
+90: tengu1 charge RA3_SpecialPower_JAIV_Transform
+91: tengu1 ability RA3_SpecialPower_JAIV_Transform
+116: expect tengu1 nostatus TRANSFORMATION_TOGGLE_STATE
+
+# Bug 2 completion check (SovietPowerPlant 10s = 150 frames from t=5 -> finishes at t=155)
+160: expect spp_upk nostatus UNDER_CONSTRUCTION
+
+165: quit

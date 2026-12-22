@@ -679,10 +679,43 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 	if (!TheGameLogic || !ThePlayerList || !ra3TechSourceOn())
 		return;
 	const Bool cleanLines = ra3TechRotatedRangeLinesOn();
+	// Retail RA3 1.12 IDA:
+	// - TheConnectionLineManager (dword_CE1364, vtable 0x00C0A780: +0x04=0x005EEE50 deduplicated sync, +0x08=0x005EEF50 add,
+	//   +0x10=0x005EEFF0 remove, +0x14=0x005F7260 -> 0x005F3D40 render validation) only registers tech lines while an
+	//   endpoint is selected:
+	//   * Broadcaster/sender TechUpgrade: onSelected 0x00741990 / addLinkedReceiver 0x007763B0 -> 0x00725290 checks
+	//     (draw->flags+317 & 0x40) != 0 (draw->isSelected()) and adds ALL outgoing linked receiver lines; onUnselected
+	//     0x006F85D0 / removeLinkedReceiver 0x00759C90 removes them.
+	//   * Receiver TechUpgradeReceiver: onSelected 0x00741AB0 / setSourceID 0x0078B520 checks m_sourceID != 0 and
+	//     draw->isSelected() and adds ONLY its single incoming line (m_sourceID, receiverID); onUnselected 0x006DBD80 removes it.
+	//   * 0x005F3D40 skips lines if either object is missing/dead (+1137 & 1) or source is under construction (+152 & 0x4000)
+	//     or sold (+144 & 0x2000).
+	const char *selectOnlyOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SELECT_ONLY_OLD");
+	const Bool selectOnly = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(selectOnlyOldEnv != nullptr && selectOnlyOldEnv[0] == '1');
 	struct PairCollector
 	{
 		std::vector<TechConnectionLine> *out;
 		Bool cleanLines;
+		Bool selectOnly;
+		static Bool endpointMakesLineVisible(const Object *src, const Object *dst, Bool selectOnlyRule)
+		{
+			if (!src || !dst || src->isEffectivelyDead() || dst->isEffectivelyDead())
+				return FALSE;
+			if (selectOnlyRule)
+			{
+				if (src->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || src->testStatus(OBJECT_STATUS_SOLD) ||
+				    dst->testStatus(OBJECT_STATUS_SOLD))
+					return FALSE;
+				const Drawable *srcDraw = src->getDrawable();
+				const Drawable *dstDraw = dst->getDrawable();
+				const Bool srcSel = srcDraw && srcDraw->isSelected();
+				const Bool dstSel = dstDraw && dstDraw->isSelected();
+				if (!srcSel && !dstSel)
+					return FALSE;
+			}
+			return TRUE;
+		}
 		static void visit(Object *obj, void *userData)
 		{
 			if (!obj || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
@@ -699,7 +732,7 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 					if (srcID == INVALID_ID || !u || !obj->hasUpgrade(u) || r->ra3SourceBroken())
 						return;
 					const Object *src = TheGameLogic->findObjectByID(srcID);
-					if (!src || src->isEffectivelyDead())
+					if (!endpointMakesLineVisible(src, obj, pc->selectOnly))
 						return;
 					bestR = r;
 					bestSrc = src;
@@ -721,7 +754,7 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 				if (srcID == INVALID_ID || r->ra3SourceBroken())
 					return;
 				const Object *src = TheGameLogic->findObjectByID(srcID);
-				if (!src || src->isEffectivelyDead())
+				if (!endpointMakesLineVisible(src, obj, pc->selectOnly))
 					return;
 				for (const TechConnectionLine &existing : *pc->out)
 					if (existing.sourceID == srcID && existing.receiverID == obj->getID())
@@ -735,7 +768,7 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 			});
 		}
 	};
-	PairCollector pc = { &out, cleanLines };
+	PairCollector pc = { &out, cleanLines, selectOnly };
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 		if (Player *p = ThePlayerList->getNthPlayer(i))
 			p->iterateObjects(PairCollector::visit, &pc);

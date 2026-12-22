@@ -1331,7 +1331,17 @@ public:
 			{
 				const ICoord2D p = msg->getArgument(0)->pixel;
 				ui->mouseMove(p.x, p.y);
-				used = ui->mouseButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP);
+				// Retail RA3 1.12 BuildButton::onLeftClick (0x00AB72A0): checks live Shift modifier (& 0x230).
+				// For real hardware mouse messages (!injected), pass live Shift state; for scripted apt.inject messages,
+				// pass -1 so scripted ui.input.key("LSHIFT", ...) state in ui.lua is preserved.
+				Int shiftArg = -1;
+				if (!injected(msg))
+				{
+					const Bool msgShift = msg->getArgumentCount() >= 2 && (msg->getArgument(1)->integer & KEY_STATE_SHIFT) != 0;
+					const Bool winShift = (!TheGlobalData || !TheGlobalData->m_headless) && (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+					shiftArg = (msgShift || winShift) ? 1 : 0;
+				}
+				used = ui->mouseButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, shiftArg);
 				break;
 			}
 			case GameMessage::MSG_RAW_MOUSE_LEFT_DRAG:
@@ -1349,7 +1359,14 @@ public:
 				// (placing a building: the right button gives it up)
 				const ICoord2D p = msg->getArgument(0)->pixel;
 				ui->mouseMove(p.x, p.y);
-				used = ui->mouseRightButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP);
+				Int shiftArg = -1;
+				if (!injected(msg))
+				{
+					const Bool msgShift = msg->getArgumentCount() >= 2 && (msg->getArgument(1)->integer & KEY_STATE_SHIFT) != 0;
+					const Bool winShift = (!TheGlobalData || !TheGlobalData->m_headless) && (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+					shiftArg = (msgShift || winShift) ? 1 : 0;
+				}
+				used = ui->mouseRightButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP, shiftArg);
 				if (used && msg->getType() == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP && TheLookAtTranslator &&
 					TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
 				{
@@ -1601,12 +1618,14 @@ Bool RA3UI::mouseMove(Int x, Int y)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3UI::mouseButton(Bool down)
+Bool RA3UI::mouseButton(Bool down, Int hasShift)
 {
 	lua_State *L = m_lua->state();
 	if (!ready())
 		return m_player->mouseButton(down != FALSE);
-	if (!callUi(down ? "input.press" : "input.release", 0, 1))
+	if (hasShift >= 0)
+		lua_pushboolean(L, hasShift != 0);
+	if (!callUi(down ? "input.press" : "input.release", hasShift >= 0 ? 1 : 0, 1))
 		return FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
@@ -1614,12 +1633,14 @@ Bool RA3UI::mouseButton(Bool down)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3UI::mouseRightButton(Bool down)
+Bool RA3UI::mouseRightButton(Bool down, Int hasShift)
 {
 	lua_State *L = m_lua->state();
 	if (!ready())
 		return m_player->mouseRightButton(down != FALSE);
-	if (!callUi(down ? "input.rightPress" : "input.rightRelease", 0, 1))
+	if (hasShift >= 0)
+		lua_pushboolean(L, hasShift != 0);
+	if (!callUi(down ? "input.rightPress" : "input.rightRelease", hasShift >= 0 ? 1 : 0, 1))
 		return FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);

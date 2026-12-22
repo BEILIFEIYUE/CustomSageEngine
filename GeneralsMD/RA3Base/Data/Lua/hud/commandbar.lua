@@ -917,29 +917,58 @@ local function chosenNow()
     end
     return {}
   end
-  local groups, byTemplate = {}, {}
+  -- Retail RA3 1.12 IDA:
+  -- - 0x00AC8A90 builds distinct (ThingTemplate*, transformed) subgroups; 0x00ACDC70 / 0x00ACDB60 / 0x00ACDC00 checks
+  --   `(v21 - v20) / 12 == 1` (single distinct unit subgroup selected).
+  -- - When `#groups == 1`: calls 0x00ACCC40 -> 0x00ACCB10 -> 0x00ACA3F0 -> 0x00B1E840 -> 0x00B1E680, creating one
+  --   StandardCommandButton per individual selected Object* with its individual health bar (0x0052EE40 -> 0x00ADECD0 /
+  --   0x00ADECB0), transformed portrait if transformed (0x007E2F50), NO quantity badge (SetQuantityVisibility stays false),
+  --   and NO subgroup selectedOverlay highlight.
+  -- - When `#groups > 1`: calls 0x00ACCCA0 -> 0x00AC8AF0 -> 0x00B1E890, grouping by subgroup sorted by SubGroupPriority (+380)
+  --   with quantity badges shown (0x00AE2B40 + 0x00AE1C30).
+  local singleTypeExpandOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_REFINEMENT_SINGLE_TYPE_EXPAND_OLD")
+  local groups, byKey, owned = {}, {}, {}
   for idx, id in ipairs(sel) do
     local o = game.object(id)
     if o and o.owner == me and o.template then
-      local g = byTemplate[o.template]
+      owned[#owned + 1] = { id = id, obj = o }
+      local key = singleTypeExpandOn and (o.template .. (o.transformed and "\0T" or "\0N")) or o.template
+      local g = byKey[key]
       if not g then
         local t = game.template(o.template)
         g = {
           id = id,
           template = o.template,
+          image = o.image,
           ids = {},
           health = 0,
           maxHealth = 0,
           priority = t and t.subGroupPriority or 500,
           at = idx,
         }
-        byTemplate[o.template] = g
+        byKey[key] = g
         groups[#groups + 1] = g
       end
       g.ids[#g.ids + 1] = id
       g.health = g.health + (o.health or 0)
       g.maxHealth = g.maxHealth + (o.maxHealth or 0)
     end
+  end
+  if singleTypeExpandOn and #groups == 1 then
+    local units = {}
+    for _, entry in ipairs(owned) do
+      local o = entry.obj
+      units[#units + 1] = {
+        id = entry.id,
+        template = o.template,
+        image = o.image,
+        ids = { entry.id },
+        health = o.health or 0,
+        maxHealth = o.maxHealth or 0,
+        singleUnit = true,
+      }
+    end
+    return units
   end
   if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD") then
     table.sort(groups, function(a, b)
@@ -1148,11 +1177,14 @@ local function refreshChosen(page)
     b.y = math.floor((i - 1) / cols) * slotH
     slot.id, slot.ids, slot.template = g.id, g.ids, g.template
     setState(b, slot.states, "state", "_up", true)
-    local image = s.images[g.template]
-    if image == nil then
-      local t = game.template(g.template)
-      image = t and t.image or false
-      s.images[g.template] = image
+    local image = g.image
+    if not image then
+      image = s.images[g.template]
+      if image == nil then
+        local t = game.template(g.template)
+        image = t and t.image or false
+        s.images[g.template] = image
+      end
     end
     local pic = b:child("image")
     if pic and image and pic.image ~= image then
@@ -1169,7 +1201,7 @@ local function refreshChosen(page)
     end
     local number = b:child("numberText")
     if number then
-      local text = totalCount > 1 and tostring(#g.ids) or nil
+      local text = (not g.singleUnit and totalCount > 1) and tostring(#g.ids) or nil
       number.visible = text ~= nil
       local field = text and atDepth(number, 1)
       if field and field.text ~= text then
@@ -1181,7 +1213,7 @@ local function refreshChosen(page)
       selectionMod = require("hud.selection")
     end
     local activeSub = subHighlightOn and selectionMod and selectionMod.activeSubgroup and selectionMod.activeSubgroup() or nil
-    local highlighted = subHighlightOn and (#groups > 1 or totalCount > 1) and ((activeSub and g.template == activeSub) or (not activeSub and i == 1))
+    local highlighted = (not g.singleUnit) and subHighlightOn and (#groups > 1 or totalCount > 1) and ((activeSub and g.template == activeSub) or (not activeSub and i == 1))
     local overlay = b:child("selectedOverlay")
     if overlay and (slot.selected ~= highlighted or slot.overlay ~= overlay.id) then
       slot.selected, slot.overlay = highlighted, overlay.id
@@ -1669,27 +1701,40 @@ function bar.click(slot, right)
       end
     end
   else
+    -- Retail RA3 1.12 BuildButton::onLeftClick (0x00AB72A0 -> 0x00ABFCF0 -> 0x00ABBB10 -> 0x00AB75D0 -> 0x006DA800) &
+    -- BuildButton::onRightClick (0x00AB7310 -> 0x00ABBA00 -> 0x00AB7570 -> 0x006DA780):
+    -- Holding Shift queues up to QuantityModifier (5) units on Left-click (unless on hold, where 0x00ABBB10 unholds only,
+    -- or KINDOF_STRUCTURE, where 0x00ABBB10 forces single count) and cancels up to 5 queued units on Right-click.
+    local shiftFiveOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD")
+    local shiftHeld = shiftFiveOn and ui.input and ui.input.shift == true
+    local batchCount = shiftHeld and 5 or 1
     -- (rules 4, E90 11-29, R42C-9b; the original's 6DA800 / 6DA780 / 757C10) a unit by its type, the game deciding: right
     -- holds every one of them not done or, none left to hold, takes the last off; left sets those on hold going first (none
-    -- queued then), else queues one
+    -- queued then), else queues one (or 5 with Shift)
     if game.holdByType and game.holdByType() then
       if right and m then
-        game.hold(id, cmd.name, true)
+        if shiftHeld then
+          game.cancelProduce(id, cmd.name, batchCount)
+        else
+          game.hold(id, cmd.name, true)
+        end
       elseif not right then
-        game.produce(id, cmd.name)
+        game.produce(id, cmd.name, batchCount)
       end
       return
     end
     if right then
-      if m and m.first and not m.held then
+      if shiftHeld and m then
+        game.cancelProduce(id, cmd.name, batchCount)
+      elseif m and m.first and not m.held then
         game.hold(id, cmd.name, true)
       elseif m then
-        game.cancelProduce(id, cmd.name)
+        game.cancelProduce(id, cmd.name, 1)
       end
     elseif m and m.first and m.held then
       game.hold(id, cmd.name, false)
     else
-      game.produce(id, cmd.name)
+      game.produce(id, cmd.name, batchCount)
     end
   end
 end

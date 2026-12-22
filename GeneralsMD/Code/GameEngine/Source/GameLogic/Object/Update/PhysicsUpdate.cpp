@@ -2157,6 +2157,28 @@ void PhysicsBehavior::onCollide( Object *other, const Coord3D *loc, const Coord3
 			return;
 	}
 
+	// Retail RA3 1.12 IDA (0x007B78D0 -> 0x0076CCC0 / 0x00796AA0 / 0x006EFC10):
+	// Transforming units in air mode (LOCOMOTORSURFACE_AIR without KINDOF_AIRCRAFT: Jet Tengu, Chopper VX, Sky-Wing)
+	// only run AI_aircraftCollide (0x0076CCC0) against other air units and never bounce/entangle with ground units or structures.
+	if (Pathfinder::ra3Rules4Game() &&
+	    !(GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD")[0] == '1'))
+	{
+		auto isAirMode = [](const Object *u) -> Bool
+		{
+			if (!u)
+				return FALSE;
+			if (u->isKindOf(KINDOF_AIRCRAFT))
+				return TRUE;
+			const AIUpdateInterface *uai = u->getAI();
+			const Locomotor *loco = uai ? uai->getCurLocomotor() : nullptr;
+			return loco != nullptr && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+		};
+		const Bool myAir = isAirMode(obj);
+		const Bool hisAir = isAirMode(other);
+		if (myAir != hisAir)
+			return;
+	}
+
 	PhysicsBehavior* otherPhysics = other->getPhysics();
 	if (otherPhysics)
 	{

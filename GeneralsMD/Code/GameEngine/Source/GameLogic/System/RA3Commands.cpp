@@ -22,6 +22,7 @@
 #include "GameLogic/RA3Commands.h"
 
 #include "Common/BuildAssistant.h"
+#include "Common/LogicSwitch.h"
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/Recorder.h"
@@ -276,47 +277,89 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// it is full anyway: the factory says so)
 			const ThingTemplate *t = templateArg(msg, 1);
 			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
-			const Int count = msg->getArgument(2)->integer;
+			Int count = msg->getArgument(2)->integer;
 			what = nameOf(t);
 			if (!t || !pu)
 			{
 				why = !t ? "no such object" : "not a factory";
 				break;
 			}
+			// Retail RA3 1.12 IDA:
+			// - BuildButton::onLeftClick (0x00AB72A0 -> 0x00ABFCF0 -> 0x00ABBB10(this, 1) -> 0x00AB75D0 msg 517):
+			//   1) 0x00AB4BA0 checks if any entry of `t` is on hold; if so, calls 0x00AB75D0(this, 0) -> 0x00757C10 -> 0x00757AD0
+			//      (unholds paused entries and queues 0 extra units).
+			//   2) If t->isKindOf(KINDOF_STRUCTURE) ((+216 & 0x800000) != 0), forces batch flag a2 = 0 (count = 1).
+			//   3) ProductionUpdate::queueProduction (0x006DA800) loops up to QuantityModifier (+8 = 5) while canQueueCreateUnit
+			//      (0x00771E30) / BuildAssistant::canMakeUnit (MaxSimultaneousOfType, pad capacity, MaxQueueEntries) succeeds.
+			const char *shiftOldEnv = GGC_LOGIC_ENV("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD");
+			if ((shiftOldEnv != nullptr && shiftOldEnv[0] == '1') || t->isKindOf(KINDOF_STRUCTURE))
+			{
+				if (count > 1)
+					count = 1;
+			}
 			// (rules 4, E90 11-29, R42C-9b; 757C10 -> 757AD0, E2) as the original's left click: every one of them on hold there
 			// goes on first; any did, none more queued (ProductionUpdate::ra3HoldByType; GGC_RA3_PROD_HOLD_SKIP_OLD=1: queued as
 			// before)
 			if (ProductionUpdate::ra3HoldByType() && pu->ra3Hold(t, nullptr, FALSE) == nullptr)
 				break;
+			Int queued = 0;
 			for (Int k = 0; k < count && k < 99; ++k)
 			{
 				const CanMakeType can = TheBuildAssistant->canMakeUnit(o, t);
 				if (can != CANMAKE_OK)
 				{
-					static const char *const CAN[] = {"ok", "no command or prerequisite", "no money", "factory disabled",
-					                                  "queue full", "no parking place", "as many as allowed"};
-					why = static_cast<unsigned>(can) < 7 ? CAN[can] : "it cannot";
-					if (can == CANMAKE_QUEUE_FULL)
-						pu->queueCreateUnit(t, pu->requestUniqueUnitID());
+					if (queued == 0)
+					{
+						static const char *const CAN[] = {"ok", "no command or prerequisite", "no money", "factory disabled",
+						                                  "queue full", "no parking place", "as many as allowed"};
+						why = static_cast<unsigned>(can) < 7 ? CAN[can] : "it cannot";
+						if (can == CANMAKE_QUEUE_FULL)
+							pu->queueCreateUnit(t, pu->requestUniqueUnitID());
+					}
 					break;
 				}
 				pu->queueCreateUnit(t, pu->requestUniqueUnitID());
+				++queued;
 			}
 			break;
 		}
 		case GameMessage::MSG_RA3_CANCEL_PRODUCE:
 		{
-			// the last of them queued
+			// Retail RA3 1.12 BuildButton::onRightClick (0x00AB7310 -> 0x00ABBA00 -> 0x00AB7570(this, 1) -> 0x006DA780):
+			// Shift+Right-click cancels up to QuantityModifier (5) queued entries of `t` from the tail.
 			const ThingTemplate *t = templateArg(msg, 1);
 			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
-			const ProductionEntry *last = nullptr;
-			if (pu && t)
+			Int count = msg->getArgumentCount() >= 3 ? msg->getArgument(2)->integer : 1;
+			const char *shiftOldEnv = GGC_LOGIC_ENV("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD");
+			if (count < 1 || (shiftOldEnv != nullptr && shiftOldEnv[0] == '1'))
+				count = 1;
+			what = nameOf(t);
+			if (!pu || !t)
+			{
+				why = !pu ? "not a factory" : "no such object";
+				break;
+			}
+			Int cancelled = 0;
+			for (Int k = 0; k < count && k < 99; ++k)
+			{
+				const ProductionEntry *last = nullptr;
 				for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
 					if (e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject() == t)
 						last = e;
-			what = nameOf(t);
-			why = !pu ? "not a factory" : !t ? "no such object" : !last ? "none of them queued"
-			    : pu->cancelUnitCreate(last->getProductionID()) ? nullptr : "it cannot";
+				if (!last)
+				{
+					if (cancelled == 0)
+						why = "none of them queued";
+					break;
+				}
+				if (!pu->cancelUnitCreate(last->getProductionID()))
+				{
+					if (cancelled == 0)
+						why = "it cannot";
+					break;
+				}
+				++cancelled;
+			}
 			break;
 		}
 		case GameMessage::MSG_RA3_RESEARCH:
@@ -545,12 +588,14 @@ void RA3Commands::postProduce(const Object *factory, const ThingTemplate *what, 
 	}
 }
 
-void RA3Commands::postCancelProduce(const Object *factory, const ThingTemplate *what)
+void RA3Commands::postCancelProduce(const Object *factory, const ThingTemplate *what, Int count)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_CANCEL_PRODUCE))
 	{
 		m->appendObjectIDArgument(idOf(factory));
 		m->appendIntegerArgument(templateIdOf(what));
+		if (count > 1)
+			m->appendIntegerArgument(count);
 	}
 }
 

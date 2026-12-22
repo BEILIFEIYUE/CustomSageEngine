@@ -68,7 +68,7 @@ void postPlaceLine(const Object *yard, const ThingTemplate *what, const Coord3D 
 /// building it (a construction yard) or making it (a factory: a unit or an upgrade) on hold, or going on
 void postHold(const Object *o, const ThingTemplate *what, const UpgradeTemplate *upgrade, Bool onHold);
 void postProduce(const Object *factory, const ThingTemplate *what, Int count);
-void postCancelProduce(const Object *factory, const ThingTemplate *what);
+void postCancelProduce(const Object *factory, const ThingTemplate *what, Int count = 1);
 void postResearch(const Object *building, const UpgradeTemplate *upgrade);
 void postCancelResearch(const Object *building, const UpgradeTemplate *upgrade);
 void postSell(const Object *building);
