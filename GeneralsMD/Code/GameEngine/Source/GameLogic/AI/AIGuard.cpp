@@ -49,6 +49,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AIGuard.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Object.h"
@@ -668,12 +669,13 @@ StateReturnType AIGuardReturnState::onEnter()
 	// because the chase's last path came within 3 frames (the Guardian of test9.1 drove on up to 2 frames more).
 	// GGC_RA3_GUARD_RETURN_OLD=1: held back, as before
 	const Bool returnOld = GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD")[0] == '1';
-	const Bool atOnce = ai != nullptr && TheGlobalData->m_ra3Only && !returnOld;
+	RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+	const Bool atOnce = ra3Ai != nullptr && TheGlobalData->m_ra3Only && !returnOld;
 	if (atOnce)
-		ai->setRA3PathAtOnce(TRUE);
+		ra3Ai->setRA3PathAtOnce(TRUE);
 	const StateReturnType r = AIInternalMoveToState::onEnter();
 	if (atOnce)
-		ai->setRA3PathAtOnce(FALSE);
+		ra3Ai->setRA3PathAtOnce(FALSE);
 	return r;
 }
 

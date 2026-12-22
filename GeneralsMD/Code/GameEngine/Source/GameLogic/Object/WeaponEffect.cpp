@@ -43,26 +43,34 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/ActiveBody.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
+#include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
-#include "GameLogic/Module/RA3SweepDamageUpdate.h"
-#include "GameLogic/Module/RA3KillListener.h"
+#include "GameLogic/Module/RA3CircularDamageUpdate.h"
+#include "GameLogic/Module/RA3LaserStateModule.h"
+#include "GameLogic/Module/RA3LinearDamageUpdate.h"
+#include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
-#include "GameLogic/Module/RA3Construction.h"	// (rules 4, E48: RA3BuildingDestruction::HitScope)
-#include "GameLogic/Module/RA3ScatterUpdate.h"
+#include "GameLogic/Module/RA3BuildingDestruction.h"
+#include "GameLogic/Module/RA3WeaponScatterEffectUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"	// (rules 4, E258 12-14, under SHOCK_ARC) RA3BezierProjectileUpdate::ra3FlightAxis
-#include "GameLogic/Module/RA3Drones.h"
+#include "GameLogic/Module/RA3SlaveWatcher.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Module/RA3SpawnBehavior.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3AIData.h"	// (E132 12-01, NBM-5 / NUG-7) the incoming and taken damage the computer's powers read
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -1686,7 +1694,7 @@ public:
 				if (m_healShooter > 0.0f && damageInfo.out.m_actualDamageDealt > 0.0f)
 					shooter->attemptHealing(damageInfo.out.m_actualDamageDealt * m_healShooter, shooter);
 				if (m_notifyOnKill && wasAlive && victim->isEffectivelyDead())
-					RA3KillListener::heardOfKill(shooter, victim);
+					RA3SecondaryObjectListenerModule::notifyKill(shooter, victim);
 			}
 		}
 		// OpenCNC (rules 4, E154 12-05, the package 10 B2: NUG-3 / M-47; 7BEEB0, E1 r30 C p1 + the XSD) a LeechPercentMaxHealthDamageNugget
@@ -1790,7 +1798,7 @@ public:
 			deal(hit, victim, amount, dist, source, creditID);
 		}, rules4 ? &ways : nullptr);
 		if (hit.victimID == INVALID_ID && hit.pos != nullptr && m_damageFXType >= 0)
-			ActiveBody::ra3PlayGroundDamageFX(m_damageFXType, m_amount, TheGameLogic->findObjectByID(hit.sourceID), *hit.pos);
+			RA3ActiveBody::playGroundDamageFX(m_damageFXType, m_amount, TheGameLogic->findObjectByID(hit.sourceID), *hit.pos);
 	}
 
 	/** (rules 4, e13_dmgc; IDA round 31 C p1 4 / 4.1, E2: 742CE0 / 726090 / 9974A0 / 994920 / 996D30; GGC_RA3_LINEDMG_OLD=0)
@@ -2215,10 +2223,11 @@ public:
 			victim->setOrientation(atan2f(-r.wayY, -r.wayX));
 		Coord3D v = r.vel;
 		UnsignedInt flight = 0;
-		if (r.ballistic)
+		RA3PhysicsBehavior *ra3Phys = RA3PhysicsBehavior::of(victim);
+		if (r.ballistic && ra3Phys != nullptr)
 		{
-			physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
-			flight = physics->ra3FlightFramesLeft();
+			ra3Phys->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+			flight = ra3Phys->ra3FlightFramesLeft();
 		}
 		else
 		{
@@ -2359,8 +2368,9 @@ public:
 			const Bool restunOld = GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESTUN_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHOCK_RESTUN_OLD")[0] == '1';
 			if (m_skipStunned && restunOld && (physics->getIsStunned() || victim->isDisabledByType(DISABLED_PARALYZED)))
 				return;
+			RA3PhysicsBehavior *ra3Phys = RA3PhysicsBehavior::of(victim);
 			if (m_skipStunned && !restunOld &&
-			    (physics->ra3InFlight() || (physics->getIsStunned() && victim->isSignificantlyAboveTerrain())))
+			    ((ra3Phys && ra3Phys->ra3InFlight()) || (physics->getIsStunned() && victim->isSignificantlyAboveTerrain())))
 				return;
 			// OpenCNC (rules 4, E145 12-04: K-3; r45 C 8.3-2 / 3: 778D00 E1, the GameObject's +0xE0) ShockwaveResistance 100 or more
 			// (its own or its container's: the repair drones' 120) not thrown; RESIST_KNOCKBACK r 1 or more: not either.
@@ -2400,7 +2410,7 @@ public:
 			}
 			// as the engine's shock waves: weaker towards the edge, down to TaperOff. (P2, the ballistic flight: 778D00's
 			// min(1, 1 - dist / Radius + TaperOff))
-			const Bool ballistic = PhysicsBehavior::ra3Ballistic(victim);
+			const Bool ballistic = ra3Phys != nullptr && RA3PhysicsBehavior::ra3Ballistic(victim);
 			Real f = m_radius > 0.0f ? dist / m_radius : 0.0f;
 			f = f > 1.0f ? 1.0f : f;
 			Real taper = 1.0f - f * (1.0f - m_taperOff);
@@ -2479,8 +2489,8 @@ public:
 					rec->ballistic = TRUE;
 					return;
 				}
-				physics->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
-				flight = physics->ra3FlightFramesLeft();
+				ra3Phys->ra3LaunchWithVelocity(v, nullptr, nullptr, FALSE);
+				flight = ra3Phys->ra3FlightFramesLeft();
 			}
 			else
 			{
@@ -2523,7 +2533,7 @@ public:
 			// (R5.7) it lies there until it gets up for StandTime (STUNNED, then STUNNED_STANDING_UP)
 			victim->setRA3StandUpFrame(until > m_standTime ? until - m_standTime : until);
 			victim->setRA3KnockdownUntil(until);
-			if (AIUpdateInterface *ai = victim->getAI())
+			if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(victim))
 				ai->ra3KnockWake();	// (E274 12-18, KNOCK_AI_WAKE: R52A-14 = R52-06, 778D00 -> 6EF560, E2)
 			if (getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1')	// (E226 12-11: prints only)
 				fprintf(stderr, "[ra3knock] frame %u %s %u: knocked down: in the air %u, standing up from %u, up at %u%s\n",
@@ -2611,7 +2621,7 @@ public:
 				return;
 			if (m_remove == kTypeTemporarilyBusy)
 			{
-				if (AIUpdateInterface *ai = victim->getAI())
+				if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(victim))
 					ai->ra3ClearFreeze();
 			}
 			else if (m_remove >= 0 && victim->isDisabledByType((DisabledType)m_remove))
@@ -2623,7 +2633,7 @@ public:
 				if (!(compatOld && compatOld[0] == '1') && !(busyOld && busyOld[0] == '1') && ra3Duration() > 0)
 				{
 					const UnsignedInt until = TheGameLogic->getFrame() + ra3Duration();
-					if (AIUpdateInterface *ai = victim->getAI())
+					if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(victim))
 						ai->ra3StartFreeze(until);
 					if (m_fx)
 						FXList::doFXObj(m_fx, victim);
@@ -2752,7 +2762,7 @@ public:
 				}
 			});
 		if (hit.victimID == INVALID_ID && hit.pos != nullptr && m_damageFXType >= 0)
-			ActiveBody::ra3PlayGroundDamageFX(m_damageFXType, 0.0f, TheGameLogic->findObjectByID(hit.sourceID), *hit.pos);
+			RA3ActiveBody::playGroundDamageFX(m_damageFXType, 0.0f, TheGameLogic->findObjectByID(hit.sourceID), *hit.pos);
 		// the shooter's own (the dog holding on, the drone in the tank): when it reached one
 		if (m_ownerModifier.isNotEmpty() && (any || m_modifier.isEmpty()))
 			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(hit.sourceID)))
@@ -2840,7 +2850,7 @@ public:
 		// aircraft, which take the attack at their first update, when their weapons are there)
 		if (AIUpdateInterface *ai = made->getAI())
 		{
-			if (JetAIUpdate *jet = ai->getJetAIUpdate())
+			if (RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI(ai))
 			{
 				if (m_returnToSource)
 					jet->ra3SetReturnTo(source->getID());
@@ -2858,9 +2868,8 @@ public:
 			}
 		}
 		// a Prism node does not fire again at what the shot hit
-		static const NameKeyType key = NAMEKEY("RA3ScatterUpdate");
 		if (victim)
-			if (RA3ScatterUpdate *scatter = static_cast<RA3ScatterUpdate *>(made->findUpdateModule(key)))
+			if (RA3WeaponScatterEffectUpdate *scatter = RA3WeaponScatterEffectUpdate::of(made))
 				scatter->setExcluded(victim->getID());
 	}
 };
@@ -3382,7 +3391,7 @@ public:
 		else
 			return;
 		// Uprising SweepingLaserStateModule (0x7CE640): run SweepWeapon logic even in headless mode
-		RA3SweepDamageUpdate::activateLaser(source, m_laserId, target, m_lifetime, m_onlyIfInactive);
+		RA3LaserStateModule::activateLaser(source, m_laserId, target, m_lifetime, m_onlyIfInactive);
 		Drawable *draw = source->getDrawable();
 		if (!draw)
 			return;
@@ -3471,7 +3480,7 @@ public:
 					if (!watched)
 					{
 						std::vector<ObjectID> spawned;
-						SpawnBehavior::ra3SlavesOf(source, spawned);
+						RA3SpawnBehavior::slavesOf(source, spawned);
 						for (ObjectID sid : spawned)
 						{
 							Object *s = TheGameLogic->findObjectByID(sid);
@@ -3546,7 +3555,7 @@ public:
 		if (!victim && !hit.pos)
 			return;
 		std::vector<ObjectID> slaveIds;
-		SpawnBehavior::ra3SlavesOf(source, slaveIds);
+		RA3SpawnBehavior::slavesOf(source, slaveIds);
 		if (const RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(source))
 			for (ObjectID sid : watcher->slaves())
 				if (std::find(slaveIds.begin(), slaveIds.end(), sid) == slaveIds.end())
@@ -3622,6 +3631,8 @@ public:
 		{
 			if (CC3SuppressionUpdate *s = CC3SuppressionUpdate::of(victim))
 				s->suppress(m_amount, frames);
+			else if (RA3SuppressionUpdate *rs = RA3SuppressionUpdate::of(victim))
+				rs->suppress(m_amount, frames);
 		});
 	}
 };
@@ -3967,7 +3978,11 @@ public:
 			if (victim && !m_filter.matches(victim, TheGameLogic->findObjectByID(hit.sourceID)))
 				return;
 		}
-		RA3SweepDamageUpdate::activate(TheGameLogic->findObjectByID(hit.sourceID), m_circle, hit.pos, m_lifetime);
+		Object *src = TheGameLogic->findObjectByID(hit.sourceID);
+		if (m_circle)
+			RA3CircularDamageUpdate::activate(src, hit.pos, m_lifetime);
+		else
+			RA3LinearDamageUpdate::activate(src, hit.pos, m_lifetime);
 	}
 };
 

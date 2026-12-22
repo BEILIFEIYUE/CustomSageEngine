@@ -23,6 +23,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 
+#include "Common/Player.h"
+#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
@@ -51,8 +53,12 @@ CC3CreateAndEnterSpecialPower::~CC3CreateAndEnterSpecialPower()
 void CC3CreateAndEnterSpecialPower::createAndEnter( const Coord3D &target, Real angle, UnsignedInt commandOptions )
 {
 	Object *obj = getObject();
+	DisabledMaskType dis = obj->getDisabledFlags();
+	dis.set(DISABLED_HELD, 0);
+	const Int cost = getSpecialPowerTemplate() ? getSpecialPowerTemplate()->getRA3Money() : 0;
+	const Bool canAfford = cost >= 0 || !obj->getControllingPlayer() || obj->getControllingPlayer()->getMoney()->countMoney() >= (UnsignedInt)-cost;
 	// (as the base class would not go on: paused, disabled, not enough money)
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || obj->isEffectivelyDead())
+	if (m_pausedCount > 0 || dis.any() || !canAfford || obj->isEffectivelyDead())
 		return;
 	Coord3D at = target;
 	SpecialPowerModule::doSpecialPowerAtLocation( &at, angle, commandOptions );
@@ -129,7 +135,11 @@ CC3MoveAndEvacuateSpecialPower::~CC3MoveAndEvacuateSpecialPower()
 void CC3MoveAndEvacuateSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
 	Object *obj = getObject();
-	if (loc == nullptr || m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || obj->isEffectivelyDead())
+	DisabledMaskType dis = obj->getDisabledFlags();
+	dis.set(DISABLED_HELD, 0);
+	const Int cost = getSpecialPowerTemplate() ? getSpecialPowerTemplate()->getRA3Money() : 0;
+	const Bool canAfford = cost >= 0 || !obj->getControllingPlayer() || obj->getControllingPlayer()->getMoney()->countMoney() >= (UnsignedInt)-cost;
+	if (loc == nullptr || m_pausedCount > 0 || dis.any() || !canAfford || obj->isEffectivelyDead())
 		return;
 	SpecialPowerModule::doSpecialPowerAtLocation( loc, angle, commandOptions );
 	if (AIUpdateInterface *ai = obj->getAI())

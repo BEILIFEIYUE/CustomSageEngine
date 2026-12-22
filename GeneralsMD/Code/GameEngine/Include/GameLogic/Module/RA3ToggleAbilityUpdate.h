@@ -66,11 +66,7 @@ public:
 		Int locomotorSet = -1;     ///< LocomotorSetType, -1 none
 		std::vector<Int> disabled; ///< (R5.13) DisabledType, while in it
 		AsciiString luaEvent;      ///< (R10.10) the scripts' OnGenericEvent on entering it
-		// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6) its Module list (70B170): a SwitchLocomotorUpdate
-		// (SWITCHLOCO:<set>:<MinimumHealth>:<frames>) and a LoseHealthUpdate (WAKE:LOSEHEALTH), woken on entering, asleep on leaving
-		Int ra3SwitchSet = -1;            ///< LocomotorSetType of its SwitchLocomotorUpdate, -1 none
-		Real ra3SwitchMinHealth = 0.0f;   ///< its MinimumHealth (as the data holds it)
-		UnsignedInt ra3SwitchFrames = 15; ///< its UpdatePeriod's frames (truncated)
+		std::vector<AsciiString> ra3WakeSwitchLocoIds; ///< SwitchLocomotorUpdate ModuleIds woken on entering, asleep on leaving
 		Bool ra3WakeLoseHealth = FALSE;   ///< its list names the LoseHealthUpdate
 		AsciiString ra3AIModule;          ///< (rules 4, E168 12-06, FIRSTMODULE) AIMODULE:<tag>, its AI module (AIUpdateModuleId), empty none
 		std::vector<AsciiString> activeGeometries; ///< Uprising <ActiveGeometry> list (RU1-10: 0x6FEBF0): GEOMETRY:<shapeName>
@@ -164,9 +160,6 @@ private:
 	/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 70B170 E1) a state's Module list woken (entering it:
 	/// the next frame) or put to sleep for good (leaving it)
 	void ra3ListWake( Int state, Bool on );
-	/// (rules 4, BHR-4; 7BC7D0 E1) the SwitchLocomotorUpdate's look at the health, when due; the sleep the update returns with it
-	void ra3LocoStep();
-	UpdateSleepTime ra3LocoSleep( UpdateSleepTime base ) const;
 	UpdateSleepTime ra3UpdateBase();	///< (R5.13 / R40D-5) the update before package 9 (unpacked, packed up)
 	enum { RA3_FLOW_NONE = 0, RA3_FLOW_UNPACK = 1, RA3_FLOW_PACK = 2 };
 
@@ -176,7 +169,6 @@ private:
 	Int m_flowStage;              ///< (rules 4, R40D-5) RA3_FLOW_NONE, _UNPACK (to switch to m_flowNext at m_flowEnd), _PACK
 	Int m_flowNext;               ///< (rules 4, R40D-5) the state it switches to once unpacked
 	UnsignedInt m_flowEnd;        ///< (rules 4, R40D-5) when its unpacking / packing up is over
-	UnsignedInt m_ra3LocoCheck;   ///< (rules 4, E153 12-05, BHR-4) when its SwitchLocomotorUpdate looks at the health next, 0 never
 	Bool m_ra3Swapped = FALSE;    ///< (rules 4, E168 12-06, FIRSTMODULE) the last switch handed the object to another AI module (not saved)
 	Bool m_ra3LoadedOld = FALSE;  ///< (rules 4, E168 12-06, FIRSTMODULE) loaded from a save before version 5 (loadPostProcess)
 };

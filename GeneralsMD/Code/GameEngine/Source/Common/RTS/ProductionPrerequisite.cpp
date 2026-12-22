@@ -57,7 +57,7 @@
 #include "Common/PlayerList.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29: Pathfinder::ra3Rules4Game)
 #include "GameLogic/WeaponEffect.h"	// (rules 4, E91 11-29, GD-6: WeaponObjectFilter)
-#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgradeReceiver::ra3SourceBrokenFor)
+#include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 
 
 //-----------------------------------------------------------------------------

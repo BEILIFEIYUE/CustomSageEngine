@@ -43,7 +43,9 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3EngineerContain.h"
+#include "GameLogic/Module/RA3InfiltratorContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 
@@ -1731,16 +1733,17 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 	{
 		if (targetObj)
 		{
-			const ContainModuleInterface *contain = targetObj->getContain();
-			if (contain && contain->isRA3EngineerContain())
+			for (ContainModuleInterface *c : targetObj->getContains())
 			{
-				const RA3EngineerContain *engContain = static_cast<const RA3EngineerContain *>(contain);
+				if (!c || !RA3OpenContain::isInfiltratorContain(c))
+					continue;
+				const RA3InfiltratorContain *infContain = static_cast<const RA3InfiltratorContain *>(c);
 				for (const Drawable *d : *selected)
 				{
 					const Object *u = d ? d->getObject() : nullptr;
 					if (!u || !u->isLocallyControlled())
 						continue;
-					const Int eff = engContain->getInfiltratorEffectFor(u);
+					const Int eff = infContain->getInfiltratorEffectFor(u);
 					if (eff >= 0)
 					{
 						auto it = g_ui.cmdEnter.infiltratorByEffect.find(eff);
@@ -1752,6 +1755,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 					}
 				}
 			}
+			const ContainModuleInterface *contain = targetObj->getContain();
 			// 0xA8E240: enemy-occupied GARRISON and a selected local unit has CAN_CONTEST_GARRISON
 			if (hasRA3Kind(targetObj, "GARRISON", KINDOF_GARRISON) && contain && contain->getContainCount() > 0)
 			{

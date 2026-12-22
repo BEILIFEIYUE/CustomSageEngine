@@ -68,8 +68,6 @@ class ArmorUpgradeModuleData : public UpgradeModuleData
 {
 public:
 	ArmorSetType m_armorSetFlag = ARMORSET_PLAYER_UPGRADE;
-	Bool m_killArmorUpgrade = FALSE;
-	Bool m_ignoreArmorUpgrade = FALSE;
 
 	static void buildFieldParse(MultiIniFieldParse& p)
 	{
@@ -77,8 +75,6 @@ public:
 		static const FieldParse dataFieldParse[] =
 		{
 			{ "ArmorSetFlag", INI::parseIndexList, ArmorSetFlags::getBitNames(), offsetof(ArmorUpgradeModuleData, m_armorSetFlag) },
-			{ "KillArmorUpgrade", INI::parseBool, nullptr, offsetof(ArmorUpgradeModuleData, m_killArmorUpgrade) },
-			{ "IgnoreArmorUpgrade", INI::parseBool, nullptr, offsetof(ArmorUpgradeModuleData, m_ignoreArmorUpgrade) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		p.add(dataFieldParse);
@@ -95,8 +91,6 @@ public:
 
 	ArmorUpgrade( Thing *thing, const ModuleData* moduleData );
 	// virtual destructor prototype defined by MemoryPoolObject
-
-	virtual void ra3UndoUpgrade() override;
 
 protected:
 	virtual void upgradeImplementation( ) override; ///< Here's the actual work of Upgrading

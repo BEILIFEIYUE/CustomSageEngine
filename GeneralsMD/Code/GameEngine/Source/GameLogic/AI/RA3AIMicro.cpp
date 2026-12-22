@@ -81,9 +81,10 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <algorithm>
@@ -2747,7 +2748,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 					Coord3D g = p;
 					g.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(g.x, g.y) : g.z;
 					const char *why = nullptr;
-					if (!SpecialPowerModule::ra3TargetValid(u, a.power, &g, nullptr, &why))
+					if (!RA3SpecialPowerModule::ra3TargetValid(u, a.power, &g, nullptr, &why))
 						continue;
 				}
 				cands.push_back(p);
@@ -2961,7 +2962,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 				for (Object *h : hostiles)
 				{
 					const char *why = nullptr;
-					if (h->isEffectivelyDead() || !SpecialPowerModule::ra3TargetValid(u, a.power, nullptr, h, &why))
+					if (h->isEffectivelyDead() || !RA3SpecialPowerModule::ra3TargetValid(u, a.power, nullptr, h, &why))
 						continue;
 					const BodyModuleInterface *hb = h->getBodyModule();
 					const Real v = cost(h) * (hb != nullptr ? hb->getHealth() : 0.0f);

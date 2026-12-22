@@ -776,6 +776,8 @@ private:
 	Real m_ra3CustomTintPhase = 0.0f;
 	RGBColor m_ra3CustomTintBaseDelta = {0.0f, 0.0f, 0.0f};
 	UnsignedInt m_ra3NextVoiceSelectUnderFireFrame;	///< VoiceSelectUnderFireTimeout cooldown (0-CRC client only)
+	Int m_ra3MoveLoopState = 0;				///< 0=none, 1=normal, 2=damaged move loop (0-CRC client only)
+	std::vector<AudioHandle> m_ra3MoveLoops;
 
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;

@@ -31,8 +31,9 @@
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/JetAIUpdate.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"	// (S-E2c: PhysicsBehavior::getForwardSpeed2D)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/RA3PushGame.h"
@@ -88,7 +89,7 @@ void RA3MoverGameEnv::pathStepped(float speed)
 {
 	AIUpdateInterface *ai = m_obj != nullptr ? m_obj->getAI() : nullptr;
 	if (ai != nullptr)
-		ai->ra3PathStepped( (Real)speed );
+		RA3AIUpdateInterface::fromAI(ai)->ra3PathStepped( (Real)speed );
 }
 
 bool RA3MoverGameEnv::isPassable(const RA3MoverVec &p, int layer, int surfaceMask)
@@ -285,7 +286,7 @@ Bool RA3Mover::handles( const Object *obj, const Locomotor *loco )
 /** OpenCNC (rules 4, S-E1 = SM-13 W step 1; IDA round 26 D 26.4.6 / section 8 W-1): the original's winged ones move by
 	7C1C30, a kinematic step on the path (its curve from 6AD3A0), not by physics. Ours: a Red Alert 3 game of rules 4
 	(Pathfinder::ra3Rules4Game: rules 2 / 3 and Generals as before), on the native aircraft path (a SageMachine of an aircraft
-	mode, F10) and significantly above the ground (STAND-IN: taking off and landing stay JetAIUpdate's, SM-14). With the mover
+	mode, F10) and significantly above the ground (STAND-IN: taking off and landing stay RA3JetAIUpdate's, SM-14). With the mover
 	part of physics on (handles). GGC_RA3_WINGS_MOVER_OLD=1: never */
 Bool RA3Mover::wingsOn( const Object *obj )
 {
@@ -296,7 +297,7 @@ Bool RA3Mover::wingsOn( const Object *obj )
 	if (!obj->isSignificantlyAboveTerrain() && (airMoverOld || obj->isKindOf( KINDOF_AIRCRAFT )))
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
-	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
 	const Int mode = m != nullptr ? m->getMode() : -1;
 	return mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15 || mode == 16;
 }
@@ -337,9 +338,9 @@ Bool RA3Mover::droneHoverMoverOn( const Object *obj, const Locomotor *loco )
 	if (airMoverOld && loco->getRA3TakeOffAndLandingSpeed() <= 0.0f)
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
-	if (ai == nullptr || ai->getJetAIUpdate() != nullptr)
+	if (ai == nullptr || RA3AIUpdateInterface::fromAI(ai)->getRA3JetAIUpdate() != nullptr)
 		return FALSE;
-	const SageMachine *m = dynamic_cast<const SageMachine *>( ai->ra3RootMachine() );
+	const SageMachine *m = dynamic_cast<const SageMachine *>( ai->getRootStateMachine() );
 	return m != nullptr && m->getMode() == 7;
 }
 
@@ -353,7 +354,7 @@ Bool RA3Mover::wingsNoEndBrakeOn()
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E181 12-06, the aircraft move package; see RA3Mover.h). wingsOn's test (a rules-4 game, physics' mover part,
 	significantly above the ground, the root machine of an aircraft mode 1 / 2 / 4 / 13 / 14 / 15: taking off and landing stay
-	JetAIUpdate's, SM-14) with a HOVER locomotor that may fly. Each template it holds for is logged once (stderr) */
+	RA3JetAIUpdate's, SM-14) with a HOVER locomotor that may fly. Each template it holds for is logged once (stderr) */
 Bool RA3Mover::hoverFlyOn( const Object *obj, const Locomotor *loco )
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOVER_FLY_MOVER_OLD")[0] == '1';
@@ -366,7 +367,7 @@ Bool RA3Mover::hoverFlyOn( const Object *obj, const Locomotor *loco )
 	if (!Pathfinder::ra3Rules4Game() || !OpenCNCRules::physicsPart( OpenCNCRules::PHYS_MOVER, obj ) || !obj->isSignificantlyAboveTerrain())
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
-	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
 	const Int mode = m != nullptr ? m->getMode() : -1;
 	if (!(mode == 1 || mode == 2 || mode == 4 || mode == 13 || mode == 14 || mode == 15 || mode == 16))
 		return FALSE;
@@ -397,17 +398,17 @@ void RA3Mover::ra3StartMove( Object *obj )
 {
 	AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	if (ai != nullptr && hoverFlyOn( obj, ai->getCurLocomotor() ))
-		ai->ra3MoverForHold()->ra3H0Renew();
+		RA3AIUpdateInterface::fromAI(ai)->ra3MoverForHold()->ra3H0Renew();
 	// OpenCNC (rules 4, E197 12-07, the miner's facing 8e; R48A-19, E2 + E1: 6FAA30 clears Loc64 0x2000 for every locomotor) any other
 	// unit with a mover: its h0 dropped from the frame after its path came in (step). GGC_RA3_MOVER_H0_CLEAR_OLD=1: not, as before
-	else if (ai != nullptr && ai->getRA3Mover() != nullptr && h0ClearOn( obj ))
+	else if (ai != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() != nullptr && h0ClearOn( obj ))
 	{
 		// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: H0_CLEAR_NOW; R52TA-19, E2 + E3) dropped here, as 6FAA30, not from the
 		// frame after its path came in (that rule is the HOVER fliers', t47q-a). GGC_RA3_H0_CLEAR_NOW_OLD=1: marked, as before
 		if (h0ClearNowOn( obj ))
-			ai->getRA3Mover()->ra3H0Drop();
+			RA3AIUpdateInterface::fromAI(ai)->getRA3Mover()->ra3H0Drop();
 		else
-			ai->getRA3Mover()->ra3H0Renew();
+			RA3AIUpdateInterface::fromAI(ai)->getRA3Mover()->ra3H0Renew();
 	}
 }
 
@@ -721,7 +722,7 @@ static Bool returnNoBrake( const Object *obj )
 	    (GGC_LOGIC_ENV("GGC_RA3_RETURN_NOBRAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_RETURN_NOBRAKE_OLD")[0] == '1'))
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
-	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr;
+	const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
 	return m != nullptr && m->getMode() == 14 && m->getCurrentStateID() == 54;
 }
 
@@ -730,10 +731,10 @@ static Bool wingsAirNoEndBrake( const Object *obj )
 	if (!RA3Mover::wingsNoEndBrakeOn() || !RA3Mover::wingsOn( obj ))
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>(obj)->getAI();
-	if (const JetAIUpdate *jet = ai != nullptr ? ai->getJetAIUpdate() : nullptr)
+	if (const RA3JetAIUpdate *jet = ai != nullptr ? RA3AIUpdateInterface::fromAI(ai)->getRA3JetAIUpdate() : nullptr)
 		if (jet->friend_isTakeoffOrLandingInProgress())
 			return FALSE;
-	if (const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->ra3RootMachine() ) : nullptr)
+	if (const SageMachine *m = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr)
 	{
 		char desc[96] = "";
 		m->describePath( desc, (Int)sizeof(desc) );
@@ -822,7 +823,7 @@ void RA3Mover::step( Object *obj, const RA3StepParams &p, Real desiredSpeed, Rea
 	// (M3) the disturbance queue (AI+340), with the push part on: empty, a blocked unit turns only (7D7BA0); the step
 	// consumes it (777DC0 -> 7559A0)
 	AIUpdateInterface *ai = obj->getAI();
-	RA3DisturbanceQueue *queue = (ai != nullptr && RA3Push::active( obj )) ? &ai->getRA3Disturbances() : nullptr;
+	RA3DisturbanceQueue *queue = (ai != nullptr && RA3Push::active( obj )) ? &RA3AIUpdateInterface::fromAI(ai)->getRA3Disturbances() : nullptr;
 	o.disturbances = queue;
 	o.noDisturbances = queue == nullptr || queue->empty();
 	o.radius = obj->getGeometryInfo().getBoundingCircleRadius();

@@ -30,8 +30,6 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
-#include "Common/GlobalData.h"
-#include "Common/LogicSwitch.h"
 #include "Common/ThingTemplate.h"
 #include "Common/ThingFactory.h"
 #include "Common/PlayerList.h"
@@ -94,10 +92,6 @@ void ToppleUpdateModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "InitialVelocityPercent",	INI::parsePercentToReal, nullptr, offsetof( ToppleUpdateModuleData, m_initialVelocityPercent ) },
 		{ "InitialAccelPercent",	INI::parsePercentToReal, nullptr, offsetof( ToppleUpdateModuleData, m_initialAccelPercent ) },
 		{ "BounceVelocityPercent",	INI::parsePercentToReal, nullptr, offsetof( ToppleUpdateModuleData, m_bounceVelocityPercent ) },
-		{ "KillWhenStartToppled",	INI::parseBool, nullptr, offsetof( ToppleUpdateModuleData, m_killWhenStartToppled ) },
-		{ "KillWhenToppled",	INI::parseBool, nullptr, offsetof( ToppleUpdateModuleData, m_killWhenToppled ) },
-		{ "RA3MinimumToppleSpeed",	INI::parseReal, nullptr, offsetof( ToppleUpdateModuleData, m_ra3MinimumToppleSpeed ) },
-		{ "RA3CrushEqualLevelProps", INI::parseBool, nullptr, offsetof( ToppleUpdateModuleData, m_ra3CrushEqualLevelProps ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -140,12 +134,6 @@ static Real angleClosestTo(Real a1, Real a2, Real desired)
 	return (fabs(stdAngleDiff(desired, a1)) < fabs(stdAngleDiff(desired, a2))) ? a1 : a2;
 }
 
-static Bool ra3ToppleParityOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_UPDATE_PARITY_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
-}
-
 //-------------------------------------------------------------------------------------------------
 ///< Start the toppling process by giving a force vector
 //-------------------------------------------------------------------------------------------------
@@ -165,15 +153,6 @@ void ToppleUpdate::applyTopplingForce( const Coord3D* toppleDirection, Real topp
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 		getObject()->kill();
 		return;
-	}
-
-	if (ra3ToppleParityOn())
-	{
-		m_ra3BounceReduction = 0.0f;
-		if (toppleSpeed < d->m_ra3MinimumToppleSpeed)
-			toppleSpeed = d->m_ra3MinimumToppleSpeed;
-		if (!d->m_toppleLeftOrRightOnly && !getObject()->isKindOf(KINDOF_PROP) && TheAI && TheAI->pathfinder())
-			TheAI->pathfinder()->removeObjectFromPathfindMap(getObject());
 	}
 
 	m_toppleDirection = *toppleDirection;
@@ -317,18 +296,7 @@ UpdateSleepTime ToppleUpdate::update()
 	if ((m_angularAccumulation >= ANGULAR_LIMIT) && (m_angularVelocity > 0))
 	{
 		// Hit so either bounce or stop if too little remaining velocity.
-		if (ra3ToppleParityOn())
-		{
-			Real bouncePct = d->m_bounceVelocityPercent - m_ra3BounceReduction;
-			if (bouncePct < 0.05f)
-				bouncePct = 0.05f;
-			m_ra3BounceReduction += 0.025f;
-			m_angularVelocity *= -bouncePct;
-		}
-		else
-		{
-			m_angularVelocity *= -d->m_bounceVelocityPercent;
-		}
+		m_angularVelocity *= -d->m_bounceVelocityPercent;
 
 		if( BitIsSet( m_options, TOPPLE_OPTIONS_NO_BOUNCE ) == TRUE ||
 				fabs(m_angularVelocity) < VELOCITY_BOUNCE_LIMIT )
@@ -403,15 +371,7 @@ void ToppleUpdate::onCollide( Object *other, const Coord3D *loc, const Coord3D *
 	//@todo JohnA -- Should you get around to adding trees to avoidance pathfinding, then you'll
 	//want to change this code:
 	//if( other->getCrusherLevel() > getObject()->getCrushableLevel() ) //<----proper tree method
-	const ToppleUpdateModuleData *d = getToppleUpdateModuleData();
-	Bool canCrush = (other->getCrusherLevel() > 1);
-	if (ra3ToppleParityOn())
-	{
-		const Int cl = other->getCrusherLevel();
-		const Int myCl = getObject()->getCrushableLevel();
-		canCrush = (cl > myCl) || (d->m_ra3CrushEqualLevelProps && cl > 0 && cl == myCl);
-	}
-	if( canCrush )
+	if( other->getCrusherLevel() > 1 )
 	{
 
 		// Give a vector with direction to thing and my speed.
@@ -452,7 +412,7 @@ void ToppleUpdate::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = (XferVersion)((xfer->getXferMode() == XFER_LOAD || ra3ToppleParityOn()) ? 2 : 1);
+	XferVersion currentVersion = 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -488,9 +448,6 @@ void ToppleUpdate::xfer( Xfer *xfer )
 
 	// stump id
 	xfer->xferObjectID( &m_stumpID );
-
-	if (version >= 2)
-		xfer->xferReal( &m_ra3BounceReduction );
 
 }
 

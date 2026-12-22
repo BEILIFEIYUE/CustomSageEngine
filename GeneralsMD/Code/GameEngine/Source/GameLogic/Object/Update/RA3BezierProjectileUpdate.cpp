@@ -1999,3 +1999,17 @@ void RA3BezierProjectileUpdate::loadPostProcess()
 	if (m_ra3Registered)
 		RA3ShieldSphereUpdate::ra3RegisterShot(getObject());
 }
+
+//-------------------------------------------------------------------------------------------------
+Bool ra3ProjectileIgnoresContactPoints(const ThingTemplate *projectile)
+{
+	if (projectile == nullptr)
+		return FALSE;
+	const ModuleInfo &mi = projectile->getBehaviorModuleInfo();
+	for (Int i = 0; i < mi.getCount(); ++i)
+	{
+		if (const RA3BezierProjectileUpdateModuleData *bp = dynamic_cast<const RA3BezierProjectileUpdateModuleData *>(mi.getNthData(i)))
+			return bp->m_ignoreContactPoints;
+	}
+	return FALSE;
+}

@@ -668,17 +668,38 @@ struct BinaryUpgradeMuxSpec
 	bool ra3Permanent = false;
 };
 
+struct BinaryBodyDamageRangeSpec
+{
+	float minFrac = 0.0f;
+	float maxFrac = 0.0f;
+	std::string attributeModifier;
+};
+
 struct BinaryBodyModuleSpec
 {
 	std::string className;
 	std::string moduleTag;
 	bool isInactive = false;
+	bool isRA3Body = false;
+	bool isRA3PropBody = false;
 	float maxHealth = 100.0f;
 	float initialHealth = 100.0f;
-	bool ra3PropBody = false;
-	bool ra3ProjPropBody = false;
-	float ra3ProjMaxHealth = 0.0f;
-	float ra3ProjInitialHealth = 0.0f;
+	bool hasDamagedPct = false;
+	float damagedPctFrac = 0.66666663f;
+	bool hasReallyDamagedPct = false;
+	float reallyDamagedPctFrac = 0.33333331f;
+	std::vector<BinaryBodyDamageRangeSpec> damageRangeModifiers;
+	float dodgePercent = 0.0f;
+	uint32_t enteringDamagedTransitionMs = 0;
+	uint32_t enteringReallyDamagedTransitionMs = 0;
+	std::string grabObject;
+	std::string healingBuffFX;
+	std::string damagedAttributeModifier;
+	std::string reallyDamagedAttributeModifier;
+	float cheerRadius = 200.0f;
+	bool removeUpgradesOnDeath = false;
+	bool burningDeathBehavior = false;
+	std::string burningDeathFX;
 	bool isCC3Shield = false;
 	float shieldAmount = 0.0f;
 	std::string shieldArmor;
@@ -694,52 +715,47 @@ struct BinaryDumbProjectileSpec
 {
 	float firstHeight = 0.0f;
 	float secondHeight = 0.0f;
-	bool hasFirstHeightMax = false;
-	float firstHeightMax = -1e30f;
-	bool hasSecondHeightMax = false;
-	float secondHeightMax = -1e30f;
 	float firstPercentIndentPct = 30.0f;
 	float secondPercentIndentPct = 70.0f;
-	bool hasRA3PercentIndentRaw = false;
-	float ra3FirstPercentIndentRaw = -1.0f;
-	float ra3SecondPercentIndentRaw = -1.0f;
 	float flightPathAdjustDistPerSec = 1000.0f;
-	bool hasRA3FlightPathAdjustRaw = false;
-	float ra3FlightPathAdjustRaw = -1.0f;
-	int ra3MaxPathPoints = 0;
-	float ra3AccelerationPerSecSq = 0.0f;
-	float ra3CurveFlattenMinDist = 0.0f;
-	float sidewaysDrift = 0.0f;
-	bool pingPongSidewaysDrift = false;
 	bool orientToFlightPath = true;
 	bool tumbleRandomly = false;
 	bool detonateCallsKill = false;
-	bool ra3DetonateOnApex = false;
-	bool ra3IgnoreContactPoints = false;
-	float ra3MaxDistance = 0.0f;
-	std::string ra3MaxDistanceFX;
-	bool ra3Torpedo = false;
-	std::string ra3GroundHitFX;
-	bool ra3StraightLine = false;
-	bool ra3BombFall = false;
-	float ra3BombInitialSpeed = 0.0f;
-	float ra3BombAccel = 0.0f;
-	float ra3BombTerminal = 0.0f;
-	float ra3BombForwardDamping = 1.0f;
-	float ra3BombRotSpeed = 0.0f;
-	float ra3BombTerminalRot = 0.0f;
-	float ra3MinDetonationHeight = 0.0f;
-	float ra3MinTargetDistance = 0.0f;
-	bool ra3LaunchAtTargetPos = false;
-	int ra3UpdateSM = -1;
-	float ra3LineMuzzle = 0.0f;
-	float ra3LineAccel = 0.0f;
-	float ra3LineTerminal = 0.0f;
-	float ra3LineMinTarget = 0.0f;
-	bool ra3LineAtTarget = false;
-	float ra3TargetVectorOffset = 0.0f;
-	bool ra3TargetOffsetAlongVec = false;
-	std::string ra3ProjectilePath;
+};
+
+struct BinaryRA3ProjectileUpdateSpec
+{
+	int stateMachine = -1;
+	float minDetonationHeight = 0.0f;
+	float minTargetDistance = 0.0f;
+	bool launchAtTargetPos = false;
+
+	bool bombFall = false;
+	float bombInitialSpeed = 0.0f;
+	float bombAccel = 0.0f;
+	float bombTerminal = 0.0f;
+	float bombForwardDamping = 1.0f;
+	float bombRotSpeed = 0.0f;
+	float bombTerminalRot = 0.0f;
+
+	bool straightLine = false;
+	float lineMuzzle = 0.0f;
+	float lineAccel = 0.0f;
+	float lineTerminal = 0.0f;
+
+	std::string projectilePath;
+	float splineVelocity = 0.0f;
+	float splineRange = 0.0f;
+	float splineGravity = 1.0f;
+
+	float firstHeight = 0.0f;
+	float secondHeight = 0.0f;
+	float firstPercentIndentPct = 30.0f;
+	float secondPercentIndentPct = 70.0f;
+	float flightPathAdjustDistPerSec = 1000.0f;
+	bool orientToFlightPath = true;
+	bool tumbleRandomly = false;
+	bool detonateCallsKill = true;
 };
 
 struct BinaryRA3BezierProjectileSpec
@@ -783,6 +799,14 @@ struct BinaryRA3BezierProjectileSpec
 	bool dontSetNoAttackStatus = false;
 
 	bool detonateCallsKill = false;
+	bool hasFriendlyOpacityMin = false;
+	float friendlyOpacityMinPct = 50.0f;
+	bool hasDisguiseTransition = false;
+	uint32_t disguiseTransitionMs = 500;
+	bool hasDisguiseRevealTransition = false;
+	uint32_t disguiseRevealTransitionMs = 500;
+	bool hasRA3DisguiseInstant = false;
+	bool ra3DisguiseInstant = true;
 	bool noDetonate = false;
 	bool dieOnImpact = false;
 	bool dontDieOnDetonate = false;
@@ -833,8 +857,12 @@ struct BinaryPhysicsSpec
 	float maxRotX = 360.0f, maxRotY = 360.0f, maxRotZ = 360.0f;
 	bool orientToFlightPath = false;
 	bool allowBouncing = false;
+	float bounceCount_unused = 0.0f;
 	int bounceCount = 2;
+	bool hasBounceDistance = false;
+	float bounceDistance = 5.0f;
 	std::string groundHitFX;
+	std::string groundBounceFX;
 };
 
 struct BinaryLifetimeSpec
@@ -902,16 +930,37 @@ struct BinaryFireWeaponWhenDeadSpec
 
 struct BinaryFXListDieSpec
 {
+	struct EventSpec
+	{
+		int index = 0;
+		std::string fxName;
+		bool orientToObject = true;
+		float minThreshold = 0.0f;
+		float maxThreshold = 0.0f;
+		int direction = 4;
+	};
 	std::string deathFXName;
 	bool orientToObject = true;
 	bool hasDieMux = false;
 	BinaryDieMuxSpec dieMux;
+	std::vector<EventSpec> ra3Events;
+};
+
+struct BinaryRA3SquishCollideSpec
+{
+	uint32_t crushAnimTimeMs = 1000;
+	int crushKillDelayMs = 500;
+	bool useDirectionCheck = true;
+	bool useVehicleStyleCrush = false;
+	bool allowAllyCrush = false;
+	bool levelZeroSquish = false;
 };
 
 struct BinaryWeaponSetUpgradeSpec
 {
 	std::string triggeredBy;
 	int index = 0;
+	std::vector<std::string> weaponUpgrades;
 };
 
 struct BinaryInvisibilityStealthSpec
@@ -968,6 +1017,20 @@ struct BinaryEvaAnnounceClientSpec
 	uint32_t delayFrames = 0;
 	bool onlyIfVisible = false;
 	bool countAsFirstSighted = false;
+};
+
+struct BinaryAnimationSoundClientSpec
+{
+	struct Entry
+	{
+		std::string sound;
+		uint32_t anim = 0;
+		std::vector<std::string> requiredFlags;
+		std::vector<std::string> excludedFlags;
+		std::vector<int> frames;
+	};
+	float maxUpdateRangeCap = 0.0f;
+	std::vector<Entry> entries;
 };
 
 struct BinaryTurretSpec
@@ -1040,7 +1103,10 @@ struct BinaryAIUpdateSpec
 		AI_PLAIN = 0,
 		AI_JET = 1,
 		AI_SUPPLY_TRUCK = 2,
-		AI_RA3_ANIMAL = 3
+		AI_RA3_ANIMAL = 3,
+		AI_RA3_PLAIN = 4,
+		AI_RA3_JET = 5,
+		AI_RA3_HORDE = 6
 	};
 	AIKind aiKind = AI_PLAIN;
 	BinaryTurretSpec turrets[9];
@@ -1166,7 +1232,6 @@ struct BinaryBuildabilitySpec
 	bool hasBuildOn = false;
 	uint32_t buildOnMask = 1u; ///< 1 LAND, 2 WATER, 4 DEEP_WATER
 	std::vector<AreaSpec> areas;
-	ShapeSpec restrictedArea;
 	ShapeSpec placementShape;
 };
 
@@ -1175,7 +1240,7 @@ struct BinaryStructureUnpackSpec
 	uint32_t unpackTimeMs = 0;
 	bool hasUnpackTimeR4 = false;
 	uint32_t unpackTimeR4Ms = 0;
-	bool unitUnpack = false;
+	bool hasOffsetHeightAboveWater = false;
 	float offsetHeightAboveWater = 0.0f;
 	std::string unpackCompleteSound;
 };
@@ -1191,6 +1256,8 @@ struct BinaryStructureSellSpec
 struct BinaryProductionUpdateSpec
 {
 	int maxQueueEntries = 9;
+	std::string queueType;
+	bool constructionYard = false;
 	bool hasNumDoorAnimations = false;
 	int numDoorAnimations = 0;
 	uint32_t doorOpeningTimeMs = 0;
@@ -1251,6 +1318,7 @@ struct BinaryDockUpdateSpec
 		std::string playerTemplate;
 		std::string filter;
 	};
+	int ra3Kind = 0; ///< 0 = ZH/CC3 DockUpdate, 1 = RA3QueueDockBehavior, 2 = RA3OreNodeBehavior, 3 = RA3AssistedPlacementBehavior, 4 = RA3AssistedPlacementInfoBehavior
 	bool isWarehouse = false; ///< false = SupplyCenterDockUpdate, true = SupplyWarehouseDockUpdate
 	bool hasNumberApproachPositions = false;
 	int numberApproachPositions = 0;
@@ -1312,6 +1380,7 @@ struct BinaryDockUpdateSpec
 	std::string ra3LowNotificationEva;
 	std::string ra3DepletedNotificationEva;
 	std::string ra3DepletedAudio;
+	std::vector<std::string> oreMinerForbiddenStatus;
 };
 
 struct BinaryAutoDepositSpec
@@ -1402,17 +1471,30 @@ struct BinaryUpgradeModuleSpec
 		UPG_RA3_ATTRIBUTE_MODIFIER,
 		UPG_RA3_TECH,
 		UPG_RA3_TECH_RECEIVER,
-		UPG_RA3_AUDIO_LOOP
+		UPG_RA3_AUDIO_LOOP,
+		UPG_RA3_SUB_OBJECTS,
+		UPG_RA3_MODEL_CONDITION
 	};
 	SubKind subKind = UPG_POWER_PLANT;
 	BinaryUpgradeMuxSpec mux;
-	// SubObjectsUpgrade
+	// SubObjectsUpgrade / RA3SubObjectsUpgrade
+	struct SubObjNuggetSpec
+	{
+		std::string upgradeName;
+		bool hideOnRemove = false;
+		bool unhideOnRemove = false;
+		std::vector<std::string> showNames;
+		std::vector<std::string> hideNames;
+	};
+	std::vector<SubObjNuggetSpec> ra3SubObjNuggets;
 	std::vector<std::string> showSubObjects;
 	std::vector<std::string> hideSubObjects;
 	bool ra3HideOnRemove = false;
 	bool ra3UnhideOnRemove = false;
-	// ModelConditionUpgrade
+	// ModelConditionUpgrade / RA3ModelConditionUpgrade
 	std::string conditionFlag;
+	std::vector<std::string> addConditionFlags;
+	std::vector<std::string> removeConditionFlags;
 	// CommandSetUpgrade
 	std::string newCommandSet;
 	// ObjectCreationUpgrade
@@ -1520,9 +1602,6 @@ struct BinarySpecialPowerBaseSpec
 	std::string ra3AreaModifier;
 	float ra3AreaModifierRange = 0.0f;
 	std::vector<std::string> ra3AreaModifierAffects;
-	bool hasRA3SelfOpacity = false;
-	float ra3SelfOpacity = 1.0f;
-	uint32_t ra3SelfOpacityTimeMs = 0;
 	bool hasRA3DisabledTypesToIgnore = false;
 	std::vector<std::string> ra3DisabledTypesToIgnore;
 	std::string ra3LeechTrigger;
@@ -1540,6 +1619,14 @@ struct BinarySpecialPowerBaseSpec
 
 struct BinaryChronoPowerSpec
 {
+	enum ChronoKind
+	{
+		CHR_CC3_LEGACY = 0,
+		CHR_RA3_STORE = 1,
+		CHR_RA3_TELEPORT = 2,
+		CHR_RA3_TELEPORT_UPDATE = 3
+	};
+	ChronoKind chronoKind = CHR_CC3_LEGACY;
 	BinarySpecialPowerBaseSpec base;
 	int mode = 0; ///< 0 STORE, 1 TELEPORT
 	int linkID = 0;
@@ -1665,9 +1752,11 @@ struct BinarySpecialAbilityUpdateSpec
 
 struct BinarySpecialPowerModuleSpec
 {
-	bool isOCLPower = false; ///< false = SpecialAbility, true = OCLSpecialPower
+	bool isOCLPower = false; ///< false = SpecialAbility / RA3SpecialPowerModule family, true = OCLSpecialPower / RA3OCLSpecialPower
 	BinarySpecialPowerBaseSpec base;
-	// OCLSpecialPower fields
+	// RA3ActivateModuleSpecialPower fields
+	std::vector<std::pair<std::string, bool> > activateModules; ///< (moduleIdHex, deactivate)
+	// OCLSpecialPower / RA3OCLSpecialPower fields
 	std::vector<std::pair<std::string, std::string> > upgradeOCLs; ///< (scienceName, oclName)
 	std::string defaultOCL;
 	std::string createLocation;
@@ -1686,11 +1775,14 @@ struct BinaryContainFamilySpec
 {
 	enum SubKind
 	{
+		CNT_OPEN,
 		CNT_TRANSPORT,
 		CNT_GARRISON,
 		CNT_CC3_TUNNEL,
 		CNT_RA3_ENGINEER,
+		CNT_RA3_INFILTRATOR,
 		CNT_RA3_SLAUGHTER,
+		CNT_RA3_HORDE,
 		CNT_CC3_HORDE
 	};
 	SubKind subKind = CNT_TRANSPORT;
@@ -2074,7 +2166,9 @@ struct BinaryPart5AndCrateSpec
 		P5C_ADD_TO_LURE,
 		P5C_REACTION_FX,
 		P5C_GATE_OPEN_CLOSE,
-		P5C_DYNAMICS_COLLIDE,
+		P5C_ENABLE_DYNAMICS_COLLIDE,
+		P5C_DAMAGE_DYNAMICS_COLLIDE,
+		P5C_AUDIO_DYNAMICS_COLLIDE,
 		P5C_SPAWN_CRATE,
 		P5C_DISTRIBUTE_ENERGY,
 		P5C_SELECTIVE_VISIBILITY,
@@ -2088,7 +2182,9 @@ struct BinaryPart5AndCrateSpec
 		P5C_UNIT_CRATE,
 		P5C_SALVAGE_CRATE,
 		P5C_SHROUD_CRATE,
-		P5C_ATTRIBUTE_CRATE
+		P5C_ATTRIBUTE_CRATE,
+		P5C_RA3_BASE_CRATE,
+		P5C_RA3_RANDOM_CRATE
 	};
 	SubKind subKind = P5C_ADD_TO_LIFT;
 
@@ -2242,6 +2338,7 @@ struct BinaryRA3PowerDroneIntelSpec
 	{
 		PDI_DIE_ON_PRODUCER_DEATH,
 		PDI_SLAVED_UPDATE,
+		PDI_SPAWNED_SLAVE_UPDATE,
 		PDI_SLAVE_WATCHER,
 		PDI_PASSIVE_AREA_EFFECT,
 		PDI_ASSIGN_SLAVES_POWER,
@@ -2312,12 +2409,6 @@ struct BinaryRA3PowerDroneIntelSpec
 	float ra3FallEasing = 0.0f;
 	float ra3FallHeight = 0.0f;
 	float ra3FallDamping = 0.0f;
-	bool ra3HeightDie = false;
-	float ra3HdTarget = 0.0f;
-	uint32_t ra3HdDelay = 0;
-	bool ra3HdStructures = false;
-	bool ra3HdMovingDown = false;
-	bool ra3HdSnap = false;
 
 	// Bombard / SuckUp / SqueezeFling / Destroy / Strafe / LineSegment
 	std::string weaponName;
@@ -2428,18 +2519,28 @@ struct BinaryRA3CombatAbilitySpec
 	enum SubKind
 	{
 		RCA_FIRE_WEAPON,
-		RCA_SCATTER,
+		RCA_WEAPON_SCATTER,
+		RCA_LASER_SCATTER,
 		RCA_MOVEMENT_ABILITY,
 		RCA_ATTACH,
+		RCA_MONEY_GAIN_ATTACH,
 		RCA_EJECT_PASSENGERS,
-		RCA_TIME_BELT,
+		RCA_STORE_CURRENT_STATE,
+		RCA_RECONSTITUTE_STATE,
 		RCA_LIFT_OBJECT,
 		RCA_SELF_PROJECTILE,
 		RCA_GRAPPLING_HOOK,
 		RCA_DISGUISE,
 		RCA_INVISIBILITY_BROADCAST,
-		RCA_SWEEP_DAMAGE,
+		RCA_LINEAR_DAMAGE,
+		RCA_CIRCULAR_DAMAGE,
+		RCA_LASER_STATE,
+		RCA_SWEEPING_LASER_STATE,
+		RCA_CONVERGING_LASER_STATE,
+		RCA_STREAM_STATE,
+		RCA_DAMAGE_SPHERE,
 		RCA_SHIELD_SPHERE,
+		RCA_YURIKO_SHIELD_SPHERE,
 		RCA_MAGNETIC_EFFECT,
 		RCA_PREMATURE_DISCHARGE,
 		RCA_KILL_LISTENER,
@@ -2448,6 +2549,20 @@ struct BinaryRA3CombatAbilitySpec
 		RCA_SPIDER_HOLE
 	};
 	SubKind subKind = RCA_FIRE_WEAPON;
+
+	BinarySpecialPowerBaseSpec spBase;
+
+	struct FireWeaponNuggetSpec
+	{
+		std::string weaponName;
+		uint32_t initialDelayMs = 0;
+		bool hasInitialDelayR4 = false;
+		uint32_t initialDelayR4Ms = 0;
+		uint32_t intervalMs = 0;
+		bool oneShot = false;
+	};
+	std::vector<FireWeaponNuggetSpec> fireWeaponNuggets;
+	uint32_t listenerFlags = 0;
 
 	std::string specialPowerTemplate;
 	std::string weaponName;
@@ -2478,6 +2593,8 @@ struct BinaryRA3CombatAbilitySpec
 	uint32_t delayMs = 0;
 	bool hasLaserLifetime = false;
 	uint32_t laserLifetimeMs = 0;
+	bool hasGroundWidthMultiplier = false;
+	float groundWidthMultiplierPct = 10.0f;
 	bool ra3Scatter3D = false;
 	bool targeted = false;
 	bool hasDuration = false;
@@ -2555,6 +2672,7 @@ struct BinaryRA3CombatAbilitySpec
 	uint32_t maxTimeMs = 0;
 	bool hasTimeStepsBack = false;
 	uint32_t timeStepsBackMs = 0;
+	std::string updateModuleId;
 	int linkId = 0;
 	float liftVelocity = 40.0f;
 	float maxElevation = 100.0f;
@@ -2593,6 +2711,14 @@ struct BinaryRA3CombatAbilitySpec
 	bool ra3OrientToFlightPath = true;
 	bool noDetonate = false;
 	bool detonateCallsKill = false;
+	bool hasFriendlyOpacityMin = false;
+	float friendlyOpacityMinPct = 50.0f;
+	bool hasDisguiseTransition = false;
+	uint32_t disguiseTransitionMs = 500;
+	bool hasDisguiseRevealTransition = false;
+	uint32_t disguiseRevealTransitionMs = 500;
+	bool hasRA3DisguiseInstant = false;
+	bool ra3DisguiseInstant = true;
 	bool onlyOnCollision = false;
 	bool hasFinalStuckTime = false;
 	uint32_t finalStuckTimeMs = 0;
@@ -2614,6 +2740,11 @@ struct BinaryRA3CombatAbilitySpec
 	// SweepDamage / ShieldSphere / MagneticEffect / PrematureDischarge / KillListener / LoseHealth / SecondaryDamageTracker / SpiderHole
 	std::string sweepShape;
 	int laserId = 0;
+	int streamId = 0;
+	bool hasConvergingAngle = false;
+	float convergingAngleDeg = 0.0f;
+	bool hasAngleRotation = false;
+	float angleRotationDeg = 0.0f;
 	uint32_t sweepOptions = 0;
 	bool hasSweepAngle = false;
 	float sweepAngleDeg = 0.0f;
@@ -2770,6 +2901,9 @@ struct BinaryCC3ModuleSpec
 	std::string suppressedModifier;
 	std::string forceMoveModifier;
 	std::vector<std::string> ignoreSuppressionStatus;
+	uint32_t ra3UpdateDelayR4 = 15;
+	uint32_t ra3SuppressionDurationR4 = 45;
+	std::string ra3SuppressedModifier;
 };
 
 struct BinaryModuleSpec
@@ -2779,16 +2913,23 @@ struct BinaryModuleSpec
 		MOD_BODY,
 		MOD_EMPTY,
 		MOD_DUMB_PROJECTILE,
+		MOD_RA3_PROJECTILE_UPDATE,
 		MOD_RA3_BEZIER_PROJECTILE,
 		MOD_PHYSICS,
+		MOD_RA3_PHYSICS_BEHAVIOR,
 		MOD_DIE_MUX_ONLY,
 		MOD_FXLIST_DIE,
+		MOD_RA3_FXLIST_BEHAVIOR,
+		MOD_RA3_SQUISH_COLLIDE,
 		MOD_LIFETIME,
 		MOD_FIRE_WEAPON_COLLIDE,
 		MOD_FIRE_WEAPON_WHEN_DEAD,
 		MOD_WEAPONSET_UPGRADE,
+		MOD_RA3_WEAPONSET_UPDATE,
 		MOD_INVISIBILITY_STEALTH,
 		MOD_AUDIO_LOOP_CLIENT,
+		MOD_LARGE_GROUP_AUDIO_CLIENT,
+		MOD_ANIM_SOUND_CLIENT,
 		MOD_SOUND_SELECTOR_CLIENT,
 		MOD_EVA_ANNOUNCE_CLIENT,
 		MOD_AI_UPDATE,
@@ -2826,9 +2967,11 @@ struct BinaryModuleSpec
 	std::string moduleTag;
 	BinaryBodyModuleSpec body;
 	BinaryDumbProjectileSpec dumbProjectile;
+	BinaryRA3ProjectileUpdateSpec ra3Projectile;
 	BinaryPhysicsSpec physics;
 	BinaryDieMuxSpec dieMux;
 	BinaryFXListDieSpec fxListDie;
+	BinaryRA3SquishCollideSpec squishCollide;
 	BinaryLifetimeSpec lifetime;
 	BinaryFireWeaponCollideSpec fireWeaponCollide;
 	BinaryFireWeaponWhenDeadSpec fireWeaponWhenDead;
@@ -2985,8 +3128,10 @@ struct BinaryObjectItem
 	uint32_t ra3MaxSimultaneousOfType = 0;
 	uint32_t ra3RefundValue = 0;
 	float ra3JustBuiltTime = 0.0f;
-	bool ra3ConsumeStoreItem = false;
-	bool ra3StoreTemplateID = false;
+	bool ra3HasObjectStatuses = false;
+	std::vector<std::string> ra3WeaponStatusSlots;
+	std::vector<std::string> ra3InitialStatuses;
+	std::vector<std::string> ra3Rules4Statuses;
 	std::vector<std::string> ra3EquivalentTo;
 
 	bool hasPlacementViewAngle = false;
@@ -3026,6 +3171,8 @@ struct BinaryObjectItem
 	float shroudClearingRange = -1.0f;
 	bool hasRA3VisionScanMultiplier = false;
 	float ra3VisionScanMultiplier = 1.0f;
+	bool hasRA3ReinvisibilityDelay = false;
+	float ra3ReinvisibilityDelay = 0.5f;
 
 	std::vector<BinaryArmorSetSpec> armorSets;
 	std::vector<BinaryWeaponSlotSpec> ra3WeaponSlots;
@@ -3034,7 +3181,6 @@ struct BinaryObjectItem
 	std::vector<BinaryModuleSpec> modules;
 	int bindLocomotorsAfterModuleIndex = -1;
 	std::vector<BinaryLocomotorSetSpec> locomotorSets;
-	BinaryFreefallSpec freefall;
 
 	bool hasGeometry = false;
 	bool isProjectileRawSphere = false;

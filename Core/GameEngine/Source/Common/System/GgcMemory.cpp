@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 811, "named pool table changed size");	// 811: 15 RA3BehaviorsPart5 modules registered in GgcPoolTable.inl; 796: RAU AI/FSM audit P2 (RA3AnimalAIUpdate, RA3RunOffMapBehavior, RA3SetLocomotorSpeedUpdate); 793: E216 12-08 crane recycling (rules 4, 9-3: RA3SlaughterContain); 792: E215 12-08 repair button (rules 4, 9-2b: RA3AssignSlavesPower); 791: E212 12-08 strafe chooser (rules 4, 9-5: RA3StrafeChooser); 790: E82's ore dump (rules 4, MT-9: RA3MonitorConditionUpdate); 789: M4's ore mine state (rules 4, RA3OreNodeState); 788: SM-14's 1007 (rules 4); 787: S-C1's 54 and its child 803EC0 (rules 4); 783: the turret's busy 10 (rules 4, r27 D S-6b); 782: the turret's busy wait (rules 4, r26 D S-6); 781: F7's 96 (c7); 780: F10's aircraft states (+2 mode 14's, round 24 B C) and mode 12's disguise states (round 24 D (c)); 768: the stance roots (F8); 766: the garrison states (F9); 764: the guard root (F5); 763: the attack-move root (F4); 762: the attack states (F3); 754: entering and leaving's 5 states (F6); 749: the miner loop's 10 states (F11); 739: SageEmptyState (F2 part 3); 738: the path states (F2 part 2); 731: RA3MoveToGoalMove gone; 732: RA3BridgeBuilderBehavior (bridges); 731: RA3RotateToAngleState ... (OpenCNC rules 4, F2)
+static_assert(kPoolSizeCount == 949, "named pool table changed size");	// 949: Stage D2+D3 (+16 restored RA3 modules)
 
 static const DmaRow kDmaRows[] =
 {

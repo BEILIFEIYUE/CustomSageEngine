@@ -81,7 +81,8 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Module/RA3Construction.h"	// (XSD fixes package 1, M-01)
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "Common/LogicSwitch.h"	// (XSD fixes package 1)
 #include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, GD-1)
@@ -102,8 +103,10 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/AutoDepositUpdate.h"
+#include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -1266,6 +1269,8 @@ void Player::becomingTeamMember(Object *obj, Bool yes)
 		AutoDepositUpdate *adu = (AutoDepositUpdate *)obj->findUpdateModule(key_AutoDepositUpdate);
 		if (adu != nullptr) {
 			adu->awardInitialCaptureBonus( this );
+		} else if (RA3AutoDepositUpdate *radu = RA3AutoDepositUpdate::of(obj)) {
+			radu->awardInitialCaptureBonus( this );
 		}
 	}
 
@@ -1333,12 +1338,10 @@ void Player::becomingLocalPlayer(Bool yes)
 					if( draw )
 					{
 
-            StealthUpdate *update = object->getStealth();
-
-						if( update && update->isDisguised() )
+						if( object->isDisguised() )
 						{
-							Player *disguisedPlayer = ThePlayerList->getNthPlayer( update->getDisguisedPlayerIndex() );
-							if( getRelationship( object->getTeam() ) != ALLIES && isPlayerActive() )
+							Player *disguisedPlayer = ThePlayerList->getNthPlayer( object->getDisguisedPlayerIndex() );
+							if( disguisedPlayer && getRelationship( object->getTeam() ) != ALLIES && isPlayerActive() )
 							{
 								//Neutrals and enemies will see this disguised unit as the team it's disguised as.
 								if (TheGlobalData->m_timeOfDay == TIME_OF_DAY_NIGHT)
@@ -2969,12 +2972,12 @@ Bool Player::addScience(ScienceType science)
 
 	// OpenCNC (rules 4, E146 12-04, PPW-1: 854300 -> 839490 -> each module's listener 70AAA0) a rank 2 / 3 protocol: its powers take the
 	// lower rank's charge (SpecialPowerModule::ra3Leech: nothing unless rules 4 and GGC_RA3_PP_LEECH_OLD not 1), after they were woken
-	if (SpecialPowerModule::ra3LeechOn())
+	if (RA3SpecialPowerModule::ra3LeechOn())
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 			if (o->getControllingPlayer() == this)
 				for (BehaviorModule **m = o->getBehaviorModules(); *m; ++m)
-					if ((*m)->getSpecialPower() != nullptr)
-						if (SpecialPowerModule *spm = dynamic_cast<SpecialPowerModule *>(*m))
+					if (SpecialPowerModuleInterface *spi = (*m)->getSpecialPower())
+						if (RA3SpecialPowerModule *spm = RA3SpecialPowerModule::fromInterface(spi))
 							spm->ra3Leech(science);
 
 	// OpenCNC (Red Alert 3, R6.7): the upgrades that come with a protocol (PlayerTechUpgradeBinding)
@@ -3938,7 +3941,8 @@ void ra3CountSharedSource( Object *obj, void *userData )
 		return;
 	for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
 	{
-		const SpecialPowerModule *spm = dynamic_cast<const SpecialPowerModule *>( *m );
+		const SpecialPowerModuleInterface *spi = ( *m )->getSpecialPower();
+		const RA3SpecialPowerModule *spm = RA3SpecialPowerModule::fromInterface( spi );
 		if( spm == nullptr || spm->getSpecialPowerTemplate() == nullptr || spm->getSpecialPowerTemplate()->getID() != c->id )
 			continue;
 		++c->sources;
@@ -3962,8 +3966,8 @@ void Player::ra3UpdateSharedPowerTimers()
 {
 	if( m_specialPowerReadyTimerList.empty() || TheSpecialPowerStore == nullptr || !Pathfinder::ra3Rules4Game() )
 		return;
-	const Bool removeOn = SpecialPowerModule::ra3SharedBuiltOn();
-	const Bool pauseOn = SpecialPowerModule::ra3SharedPauseOn();
+	const Bool removeOn = RA3SpecialPowerModule::ra3SharedBuiltOn();
+	const Bool pauseOn = RA3SpecialPowerModule::ra3SharedPauseOn();
 	if( !removeOn && !pauseOn )
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -3982,7 +3986,7 @@ void Player::ra3UpdateSharedPowerTimers()
 		{
 			if( removeOn )
 			{
-				if( SpecialPowerModule::ra3SharedTimerLog() )
+				if( RA3SpecialPowerModule::ra3SharedTimerLog() )
 					fprintf( stderr, "[sharedtimer] f%u player %d %s: removed (no source left; ready was %u)\n", now, (int)getPlayerIndex(),
 						sp->getName().str(), it->m_readyFrame );
 				it = m_specialPowerReadyTimerList.erase( it );
@@ -3992,7 +3996,7 @@ void Player::ra3UpdateSharedPowerTimers()
 		else if( pauseOn && c.usable == 0 && it->m_readyFrame > now )
 		{
 			++it->m_readyFrame;
-			if( SpecialPowerModule::ra3SharedTimerLog() && now % LOGICFRAMES_PER_SECOND == 0 )
+			if( RA3SpecialPowerModule::ra3SharedTimerLog() && now % LOGICFRAMES_PER_SECOND == 0 )
 				fprintf( stderr, "[sharedtimer] f%u player %d %s: held (%d sources, none usable), ready %u\n", now, (int)getPlayerIndex(),
 					sp->getName().str(), c.sources, it->m_readyFrame );
 		}

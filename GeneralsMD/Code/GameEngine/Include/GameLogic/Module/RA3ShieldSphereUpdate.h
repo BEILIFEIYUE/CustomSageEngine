@@ -42,6 +42,8 @@
 #pragma once
 
 #include "Common/AsciiString.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
 
@@ -51,7 +53,7 @@
 class DamageInfo;
 class FXList;
 class SpecialPowerTemplate;
-class DumbProjectileBehavior;
+class RA3ProjectileUpdate;
 class RA3BezierProjectileUpdate;
 
 //-------------------------------------------------------------------------------------------------
@@ -76,11 +78,6 @@ public:
 	Real m_ra3ScanFrequency = -1.0f;	///< RA3ScanFrequency: ScanFrequency, seconds (below 0: not given)
 	Coord3D m_ra3Offset = { 0.0f, 0.0f, 0.0f };	///< RA3PositionOffset: the sphere's middle from its owner's position (6F5C50)
 	Bool m_ra3InitiallyActive = FALSE;	///< RA3InitiallyActive: no reader (no data sets it: STAND-IN)
-	// OpenCNC (RAU 0x007CAC80 / 0x007BD930 / 0x007BD6A0): YurikoShieldSphereUpdate reflection & hit FX
-	Bool m_yurikoReflect = FALSE;
-	const FXList *m_majorShieldHitFX = nullptr;
-	const FXList *m_minorShieldHitFX = nullptr;
-	std::vector<AsciiString> m_minorShieldDamageTypes;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -124,13 +121,14 @@ public:
 	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
 	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
 	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_until != 0; }
-	virtual Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const override { return sp != nullptr && getRA3ShieldSphereUpdateModuleData()->m_specialPowerTemplate == sp; }
+	Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3ShieldSphereUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
 	/// OpenCNC (rules 4, E178 12-06, R44C-7: 78A160 runs for a disabled owner and drops its shield, E2)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
+	static const RA3ShieldSphereUpdate *of(const Object *obj);
 	Real getRadius() const;
 	Real getAbsorbed() const { return m_absorbed; }
 	/// Retail 1.12 0x005285A0 / 0x00523F80: remaining shield fraction (0..1] while shield dome is active
@@ -144,6 +142,11 @@ public:
 	UnsignedInt ra3Catches() const { return m_ra3Catches; }
 	Real ra3CatchGap() const { return m_ra3CatchGap; }
 
+protected:
+	virtual Bool isYurikoReflectShield() const { return FALSE; }
+	virtual void onShieldAbsorbedDamage(Object * /*source*/, Real /*amount*/, DamageType /*incomingType*/, const Coord3D * /*hitPos*/) const {}
+	virtual void onShieldCaughtShot(const Coord3D & /*hitPos*/) const {}
+
 private:
 	Bool takes(const Object *victim, const DamageInfo *damage) const;
 	void setStatus(Bool on);
@@ -155,8 +158,7 @@ private:
 	void ra3Scan();				///< 7731D0: the ones it protects now
 	void ra3DropProtected();	///< 73E9F0: all of them let go
 	Bool ra3Absorb(const Object *victim, DamageInfo *damage, ObjectID shot, Bool shotHitShield);	///< 73EAE0
-	void ra3ReflectToSource(Object *source, Real amount, DamageType incomingType, const Coord3D *hitPos) const;	///< 7CAC80 / 7BD6A0
-	static void ra3SweepShot(Object *shot, DumbProjectileBehavior *dumb, RA3BezierProjectileUpdate *bezier);	///< 772C40
+	static void ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj, RA3BezierProjectileUpdate *bezier);	///< 772C40
 
 	UnsignedInt m_started;
 	UnsignedInt m_until;                ///< up till then; 0 down

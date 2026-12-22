@@ -341,8 +341,7 @@ const ThingTemplate *getSelectionTemplate(const Drawable *draw)
 	const Object *obj = draw->getObject();
 	if (TheGlobalData->m_ra3Only && obj && obj->isLocallyControlled())
 	{
-		const StealthUpdate *stealth = obj->getStealth();
-		if (stealth && stealth->isDisguised())
+		if (obj->isDisguised())
 			return obj->getTemplate();
 	}
 	return draw->getTemplate();

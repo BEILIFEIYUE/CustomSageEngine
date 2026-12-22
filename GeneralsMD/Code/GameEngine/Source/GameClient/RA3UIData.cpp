@@ -42,8 +42,13 @@
 #include "GameLogic/Module/GarrisonContain.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3GarrisonContain.h"
+#include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 
 #include <algorithm>
@@ -815,7 +820,7 @@ float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQue
 		{
 			if (!matchesRow(e))
 				continue;
-			if (!e->isRA3OnHold())
+			if (!RA3ProductionUpdate::isEntryOnHold(e))
 				return wholePercent(e->getPercentComplete() * 0.01f);
 			if (!fallbackHeld)
 				fallbackHeld = e;
@@ -987,24 +992,18 @@ bool RA3UIData::oreLeft(const Object *o, int &left, int &maximum)
 	const ObjectHelp *h = o ? helpOf(o->getTemplate()->getName().str()) : nullptr;
 	if (!h || h->nodeMaximum <= 0)
 		return false;
-	static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
-	const SupplyWarehouseDockUpdate *w = static_cast<const SupplyWarehouseDockUpdate *>(o->findUpdateModule(warehouseKey));
-	if (!w)
+	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of(o);
+	if (!oreNode)
 		return false;
-	// (6D4930: MaximumGatheredValue less what was taken, at least 0, E2; ours by whole trips of DeliveryAmount: STAND-IN, the
-	// original adds what each delivery gives, E1 6D48C0)
-	const int taken = (w->getStartingBoxes() > w->getBoxesStored() ? w->getStartingBoxes() - w->getBoxesStored() : 0) *
+	const Int startBoxes = oreNode->getStartingBoxes();
+	const Int curBoxes = oreNode->getBoxesStored();
+	const Int valGiven = oreNode->ra3ValueGiven();
+	const int taken = (startBoxes > curBoxes ? startBoxes - curBoxes : 0) *
 	                  (h->nodeAmount > 0 ? h->nodeAmount : 1);
 	maximum = h->nodeMaximum;
 	left = maximum > taken ? maximum - taken : 0;
-	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 10; R50C-5 = r50_result_C 1-2 (c), E1: 81F620 adds the amount / D to the node's
-	// gathered value (+20) each frame of a delivery, 71C990 tops it up at its end; 6D4930 shows the maximum less it, E2) less what the
-	// delivery under way has given so far (rules 4's mine machine: ra3NodeDeliverStep's worth / D a frame; the boxes go down at its end).
-	// Not for an empty node's trip (DeliveryAmountWhenEmpty: nothing is taken). STAND-IN: it is money (the node's RA3CashMultiplier in it,
-	// 1 in the data); a delivery left half done shows its part till the machine's state ends (the original keeps it). The interface only.
-	// GGC_RA3_ORE_LEFT_STEP_OLD=1: by whole trips, as before
 	static const bool oreStepOld = getenv("GGC_RA3_ORE_LEFT_STEP_OLD") && getenv("GGC_RA3_ORE_LEFT_STEP_OLD")[0] == '1';
-	const int giving = !oreStepOld && w->getBoxesStored() > 0 ? w->ra3ValueGiven() : 0;
+	const int giving = !oreStepOld && curBoxes > 0 ? valGiven : 0;
 	if (giving > 0)
 		left = left > giving ? left - giving : 0;
 	return true;
@@ -1019,7 +1018,7 @@ bool RA3UIData::minerLoad(const Object *o, int &load, int &capacity)
 	if (!truck)
 		return false;
 	// (6E39B0: the sum of its cargo's records, E2; ours: what its load is worth, ra3Cargo)
-	load = truck->ra3Cargo();
+	load = truck->getCargoValue();
 	capacity = h->minerCapacity;
 	return true;
 }
@@ -1071,18 +1070,20 @@ bool RA3UIData::containPipsOf(const Object *o, bool &outIsGarrison, std::vector<
 	if (!o || o->isEffectivelyDead())
 		return false;
 	const ContainModuleInterface *contain = const_cast<Object *>(o)->getContain();
-	const OpenContain *oc = contain ? dynamic_cast<const OpenContain *>(contain) : nullptr;
-	if (!oc || !oc->ra3ShowsPips())
+	const RA3OpenContain *ra3Oc = contain ? dynamic_cast<const RA3OpenContain *>(contain) : nullptr;
+	const OpenContain *zhOc = (!ra3Oc && contain) ? dynamic_cast<const OpenContain *>(contain) : nullptr;
+	if ((!ra3Oc && !zhOc) || (ra3Oc && !ra3Oc->showsPips()))
 		return false;
 	const char *pipsOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
 	const bool pipsParityOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 		!(pipsOld != nullptr && pipsOld[0] == '1');
-	if (pipsParityOn && contain->isRA3EngineerContain())
+	if (pipsParityOn && (RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain)))
 		return false;
 	const Int maxSlots = contain->getContainMax();
 	if (maxSlots <= 0 || maxSlots > 20)
 		return false;
-	const bool isGarr = dynamic_cast<const GarrisonContain *>(oc) != nullptr;
+	const bool isGarr = dynamic_cast<const RA3GarrisonContain *>(contain) != nullptr ||
+		dynamic_cast<const GarrisonContain *>(contain) != nullptr;
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	if (me && !me->isPlayerObserver() && o->getControllingPlayer() != me && me->getRelationship(o->getTeam()) != ALLIES)
 	{

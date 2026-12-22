@@ -91,42 +91,16 @@ void ArmorUpgrade::upgradeImplementation()
 		return;
 
 	const ArmorUpgradeModuleData *d = getArmorUpgradeModuleData();
-	if (d && d->m_ignoreArmorUpgrade)
-		return;
-
 	BodyModuleInterface* body = obj->getBodyModule();
 	if ( body )
 	{
-		const ArmorSetType flag = d ? d->m_armorSetFlag : ARMORSET_PLAYER_UPGRADE;
-		if (d && d->m_killArmorUpgrade)
-			body->clearArmorSetFlag( flag );
-		else
-			body->setArmorSetFlag( flag );
+		body->setArmorSetFlag( d ? d->m_armorSetFlag : ARMORSET_PLAYER_UPGRADE );
 	}
 
 	// Unique case for AMERICA to test for upgrade to set flag
 	if(isTriggeredBy("Upgrade_AmericaChemicalSuits") && obj->getDrawable())
 	{
 		obj->getDrawable()->setTerrainDecal(TERRAIN_DECAL_CHEMSUIT);
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-void ArmorUpgrade::ra3UndoUpgrade()
-{
-	Object *obj = getObject();
-	if (!obj)
-		return;
-	const ArmorUpgradeModuleData *d = getArmorUpgradeModuleData();
-	if (d && d->m_ignoreArmorUpgrade)
-		return;
-	if (BodyModuleInterface *body = obj->getBodyModule())
-	{
-		const ArmorSetType flag = d ? d->m_armorSetFlag : ARMORSET_PLAYER_UPGRADE;
-		if (d && d->m_killArmorUpgrade)
-			body->setArmorSetFlag(flag);
-		else
-			body->clearArmorSetFlag(flag);
 	}
 }
 

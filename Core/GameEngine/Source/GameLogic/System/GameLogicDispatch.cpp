@@ -65,6 +65,7 @@
 #include "GameLogic/RA3Commands.h"
 //#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/OpenContain.h"
@@ -592,7 +593,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			msgType = GameMessage::MSG_INVALID;	// (no case below: nothing carried out now)
 	}
 	// OpenCNC (S-B step 2): a player's unit order goes through the repeated-command filter (the original's 787500 -> 6EFC50)
-	AIUpdateInterface::Ra3DupOrderScope ra3DupScope( ra3DupOrderMessage( msgType ) );
+	RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope( ra3DupOrderMessage( msgType ) );
 	switch( msgType )
 	{
 		case GameMessage::MSG_NEW_GAME:
@@ -799,7 +800,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 				const VecObjectID &ids = currentlySelectedGroup->getAllIDs();
 				for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
 					if (Object *obj = findObjectByID(*it))
-						if (AIUpdateInterface *ai = obj->getAI())
+						if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 						{
 							ai->setRA3FinalFacing(angle);
 							const Real dx = dest.x - obj->getPosition()->x, dy = dest.y - obj->getPosition()->y;

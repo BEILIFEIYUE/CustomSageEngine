@@ -93,6 +93,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/MobMemberSlavedUpdate.h"//ML
 #include "GameLogic/Module/CC3Horde.h"
@@ -2969,26 +2970,22 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
 				//Because we have support for disguised units pretending to be units from another
 				//team, we need to intercept it here and make sure it's rendered appropriately
 				//based on which client is rendering it.
-        StealthUpdate *update = obj->getStealth();
-				if( update )
+				if( obj->isDisguised() )
 				{
-					if( update->isDisguised() )
+					Player *clientPlayer = ThePlayerList->getLocalPlayer();
+					Player *disguisedPlayer = ThePlayerList->getNthPlayer( obj->getDisguisedPlayerIndex() );
+					if( player->getRelationship( clientPlayer->getDefaultTeam() ) != ALLIES && clientPlayer->isPlayerActive() )
 					{
-						Player *clientPlayer = ThePlayerList->getLocalPlayer();
-						Player *disguisedPlayer = ThePlayerList->getNthPlayer( update->getDisguisedPlayerIndex() );
-						if( player->getRelationship( clientPlayer->getDefaultTeam() ) != ALLIES && clientPlayer->isPlayerActive() )
+						//Neutrals and enemies will see this disguised unit as the team it's disguised as.
+						player = disguisedPlayer;
+						const ThingTemplate *disguisedTemplate = obj->getDisguisedTemplate();
+						if( disguisedTemplate )
 						{
-							//Neutrals and enemies will see this disguised unit as the team it's disguised as.
-							player = disguisedPlayer;
-							const ThingTemplate *disguisedTemplate = update->getDisguisedTemplate();
-							if( disguisedTemplate )
-							{
-								thingTemplate = disguisedTemplate;
-								disguised = true;
-							}
+							thingTemplate = disguisedTemplate;
+							disguised = true;
 						}
-						//Otherwise, the color will show up as the team it really belongs to (already set above).
 					}
+					//Otherwise, the color will show up as the team it really belongs to (already set above).
 				}
 			}
 
@@ -3053,9 +3050,10 @@ void InGameUI::createMouseoverHint( const GameMessage *msg )
 			// Add on dollar amount of warehouse contents so people don't freak out until the art is hooked up
 			static const NameKeyType warehouseModuleKey = TheNameKeyGenerator->nameToKey( "SupplyWarehouseDockUpdate" );
 			SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate *)obj->findUpdateModule( warehouseModuleKey );
-			if( warehouseModule != nullptr )
+			const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
+			if( warehouseModule != nullptr || oreNode != nullptr )
 			{
-				Int boxes = warehouseModule->getBoxesStored();
+				Int boxes = oreNode != nullptr ? oreNode->getBoxesStored() : warehouseModule->getBoxesStored();
 				Int value = boxes * TheGlobalData->m_baseValuePerSupplyBox;
 				warehouseFeedback.format(TheGameText->fetch("TOOLTIP:SupplyWarehouse"), value);
 				str.concat(warehouseFeedback);

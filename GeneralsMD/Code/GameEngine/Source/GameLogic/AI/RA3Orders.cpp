@@ -32,9 +32,11 @@
 #include "GameLogic/AIPathfind.h"	// (AI timing package) Pathfinder::ra3Rules4Game
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/ProductionUpdate.h"	// (S-C2)
-#include "GameLogic/Module/RA3Construction.h"	// (S-C2)
+#include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/SpecialPowerModule.h"	// (item 2b)
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (item 5) RA3SpecialAbilityUpdate::activeFor
 #include "GameLogic/RA3AIPlayer.h"	// (item 5) RA3AI::unpacksOf
 #include "GameLogic/Object.h"
@@ -222,7 +224,7 @@ Bool keepAIPower(Object *obj, SpecialPowerModuleInterface *spm, Int kind, const 
 Bool aiPowerValid(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, const Object *target, Bool only83FA00 = FALSE)
 {
 	const char *why = nullptr;
-	if (SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why, only83FA00))
+	if (RA3SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why, only83FA00))
 		return TRUE;
 	if (s_log)
 		fprintf(stderr, "[orders] f%u %u %s ai_player power %s refused: %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
@@ -238,8 +240,11 @@ void doPowerAtPoints(SpecialPowerModuleInterface *spm, const std::vector<Coord3D
 {
 	if (all.empty())
 		return;
-	if (SpecialPowerModule::ra3PathLineOn())
-		spm->ra3DoSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), options);
+	if (RA3SpecialPowerModule::ra3PathLineOn())
+	{
+		if (RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
+			ra3sp->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), options);
+	}
 	else
 		spm->doSpecialPowerAtLocation(&all[0], INVALID_ANGLE, options);
 }
@@ -255,7 +260,7 @@ void runAIPower(const AIOrder &o)
 	{
 		const Object *t = o.kind == AIO_POWER_AT_OBJECT && o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
 		if (!(o.kind == AIO_POWER_AT_OBJECT && t == nullptr) && !aiPowerValid(obj, spm, o.kind == AIO_POWER_AT_LOCATION ? &o.pos : nullptr, t,
-																			  !o.more.empty() && SpecialPowerModule::ra3PointsUncheckedOn()))
+																			  !o.more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn()))
 			return;
 	}
 	switch (o.kind)
@@ -279,9 +284,9 @@ void runAIPower(const AIOrder &o)
 			doPowerAtPoints(spm, all, o.options);
 			break;
 		}
-		SpecialPowerModule::s_ra3FromAI = !RA3Orders::aiSweepTwoPointOn();
+		RA3SpecialPowerModule::s_ra3FromAI = !RA3Orders::aiSweepTwoPointOn();
 		spm->doSpecialPowerAtLocation(&o.pos, o.angle, o.options);
-		SpecialPowerModule::s_ra3FromAI = FALSE;
+		RA3SpecialPowerModule::s_ra3FromAI = FALSE;
 		break;
 	default:
 		break;
@@ -491,9 +496,9 @@ void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, cons
 	if (pos != nullptr && !aiPowerValid(obj, spm, pos, nullptr))	// (rules 4, E114 11-30: the per-unit check)
 		return;
 	// (rules 4, E133 12-01, SWP12; a STAND-IN till the AI sends two places) as runAIPower's
-	SpecialPowerModule::s_ra3FromAI = !aiSweepTwoPointOn();	// (rules 4, E149 12-05: SWP12's exception only while the computer sends one)
+	RA3SpecialPowerModule::s_ra3FromAI = !aiSweepTwoPointOn();	// (rules 4, E149 12-05: SWP12's exception only while the computer sends one)
 	spm->doSpecialPowerAtLocation(pos, angle, commandOptions);
-	SpecialPowerModule::s_ra3FromAI = FALSE;
+	RA3SpecialPowerModule::s_ra3FromAI = FALSE;
 }
 
 void aiPlayerPowerAtLocations(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *points, Int count,
@@ -506,7 +511,7 @@ void aiPlayerPowerAtLocations(Object *obj, SpecialPowerModuleInterface *spm, con
 		s_aiOrders.back().more.assign(points + 1, points + count);
 		return;
 	}
-	if (!aiPowerValid(obj, spm, &points[0], nullptr, count > 1 && SpecialPowerModule::ra3PointsUncheckedOn()))
+	if (!aiPowerValid(obj, spm, &points[0], nullptr, count > 1 && RA3SpecialPowerModule::ra3PointsUncheckedOn()))
 		return;
 	doPowerAtPoints(spm, std::vector<Coord3D>(points, points + count), commandOptions);
 }
@@ -794,7 +799,7 @@ void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource)
 
 Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID, Object *goal, CommandSourceType cmdSource)
 {
-	SageMachine *machine = dynamic_cast<SageMachine *>(ai->ra3RootMachine());
+	SageMachine *machine = dynamic_cast<SageMachine *>(ai->getRootStateMachine());
 	if (machine == nullptr)
 		return FALSE;
 	const StateID root = machine->rootForCommand(SageFsm::CMD_SPECIAL_POWER);
@@ -808,7 +813,8 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 		const SpecialPowerTemplate *sp = (powerID != 0 && TheSpecialPowerStore != nullptr)
 			? TheSpecialPowerStore->findSpecialPowerTemplateByID(powerID) : nullptr;
 		Object *assigned = (goal != nullptr && !(sp != nullptr && sp->ra3DoNotReacquireTarget())) ? goal : nullptr;
-		ai->ra3NoteSpecialPowerOrder(assigned, cmdSource);
+		if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai))
+			ra3Ai->ra3NoteSpecialPowerOrder(assigned, cmdSource);
 	}
 	const ModuleOrder moduleOrder(origin);
 	// 787EC0: vt+56 / 76D500 / vt+60 (the goal), 6018B0 (machine+112), AI+0x50, setState(96)
@@ -819,7 +825,8 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 	SageFsm::takeCommandArg();	// (none left if the state was not entered)
 	// (S-B = SM-04 W-3a, STAND-IN) the original's command 85 goes through 787500, 6EFC50 too; ours sets the state straight:
 	// remembered as a command passed (never dropped)
-	ai->ra3DupNote85();
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai))
+		ra3Ai->ra3DupNote85();
 	return TRUE;
 }
 

@@ -44,10 +44,10 @@
 #include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
 #include "Common/Upgrade.h"
-#include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3UIData.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
 
 
 //-------------------------------------------------------------------------------------------------

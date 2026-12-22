@@ -55,6 +55,7 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"		// for logic frame count
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/AIPathfind.h"	// (E194 12-07, PT7-1) Pathfinder::ra3Rules4Game
@@ -62,9 +63,14 @@
 #include "GameClient/FXList.h"	// OpenCNC (E243 12-13, V1 CREATE_FX) FXList::doFXObj
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3OreMinerBehavior.h"
+#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
+#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -72,7 +78,9 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-5: a top speed of 0)
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
+#include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/StickyBombUpdate.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
@@ -80,6 +88,8 @@
 #include "GameLogic/Weapon.h"
 
 #include "GameClient/Anim2D.h"
+#include "GameClient/Module/RA3ModelConditionAudioLoopClientBehavior.h"
+#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
 #include "GameClient/DisplayStringManager.h"
@@ -589,6 +599,12 @@ Drawable::~Drawable()
 	}
 
 	stopAmbientSound();
+
+	for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
+		if (TheAudio)
+			TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
+	m_ra3MoveLoops.clear();
+	m_ra3MoveLoopState = 0;
 
 	m_ambientSound.Clear();
 
@@ -1361,6 +1377,8 @@ static Int ra3PlayCreateFX( const Object *obj )
 	static const Bool s_old = getenv("GGC_RA3_CREATE_FX_OLD") != nullptr && getenv("GGC_RA3_CREATE_FX_OLD")[0] == '1';
 	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
 		return 1;
+	if (RA3FXListBehavior::playCreateFX(obj) == 2)
+		return 2;
 	const ThingTemplate *tmpl = obj->getTemplate();
 	Int played = 1;
 	for (Int n = 1; n <= 8; ++n)
@@ -1391,6 +1409,41 @@ void Drawable::updateDrawable(Real timeScale)
 	// OpenCNC (E243 12-13, V1 CREATE_FX) the first update: its object's onCreate effects (rules 4; GGC_RA3_CREATE_FX_OLD=1: none)
 	if (m_ra3CreateFXState == 0)
 		m_ra3CreateFXState = ra3PlayCreateFX( obj );
+
+	if (TheGlobalData && TheGlobalData->m_ra3Only && TheAudio)
+	{
+		const ModelConditionFlags dc = getDrawConditions();
+		Int wantedMoveLoop = 0;
+		const AudioEventRTS *moveSound = nullptr;
+		if (dc.test(MODELCONDITION_MOVING) && !dc.test(MODELCONDITION_DYING))
+		{
+			if (dc.anyIntersectionWith(MAKE_MODELCONDITION_MASK2(MODELCONDITION_DAMAGED, MODELCONDITION_REALLY_DAMAGED)))
+			{
+				moveSound = obj ? RA3SoundSelectorClientUpdate::find(obj, "SoundMoveLoopDamaged") : getTemplate()->getSoundMoveLoopDamaged();
+				if (moveSound && !moveSound->getEventName().isEmpty())
+					wantedMoveLoop = 2;
+			}
+			if (wantedMoveLoop == 0)
+			{
+				moveSound = obj ? RA3SoundSelectorClientUpdate::find(obj, "SoundMoveLoop") : getTemplate()->getSoundMoveLoop();
+				if (moveSound && !moveSound->getEventName().isEmpty())
+					wantedMoveLoop = 1;
+			}
+		}
+		if (wantedMoveLoop != m_ra3MoveLoopState)
+		{
+			for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
+				TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
+			m_ra3MoveLoops.clear();
+			m_ra3MoveLoopState = wantedMoveLoop;
+			if (wantedMoveLoop != 0 && moveSound)
+			{
+				AudioEventRTS sound(*moveSound);
+				sound.setDrawableID(getID());
+				RA3PlaySoundParts(sound, &m_ra3MoveLoops);
+			}
+		}
+	}
 
 	{
 		for (ClientUpdateModule** cu = getClientUpdateModules(); cu && *cu; ++cu)
@@ -2350,10 +2403,11 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		if (Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ai->getRA3Mover() != nullptr)
+		const RA3AIUpdateInterface *ra3Ai0 = RA3AIUpdateInterface::fromAI(ai);
+		if (Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3Ai0 != nullptr && ra3Ai0->getRA3Mover() != nullptr)
 		{
 			const UnsignedInt frame = TheGameLogic->getFrame();
-			const Real curSpd = ai->getRA3Mover()->getLoco().speed * (ai->isRA3ReverseMove() ? -1.0f : 1.0f);
+			const Real curSpd = ra3Ai0->getRA3Mover()->getLoco().speed * (ra3Ai0->isRA3ReverseMove() ? -1.0f : 1.0f);
 			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
 			{
 				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
@@ -2509,8 +2563,9 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 	}
 
 	// Bouncy.
-	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ai->getRA3Mover() != nullptr;
-	Real curSpeed = useRA3MoverVis ? ai->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
+	const RA3AIUpdateInterface *ra3VisAi = RA3AIUpdateInterface::fromAI(ai);
+	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3VisAi != nullptr && ra3VisAi->getRA3Mover() != nullptr;
+	Real curSpeed = useRA3MoverVis ? ra3VisAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
 	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
@@ -2580,7 +2635,7 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 		if (useRA3MoverVis)
 		{
 			const UnsignedInt frame = TheGameLogic->getFrame();
-			const Real curSpd = ai->getRA3Mover()->getLoco().speed * (ai->isRA3ReverseMove() ? -1.0f : 1.0f);
+			const Real curSpd = ra3VisAi->getRA3Mover()->getLoco().speed * (ra3VisAi->isRA3ReverseMove() ? -1.0f : 1.0f);
 			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
 			{
 				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
@@ -2639,7 +2694,7 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 		}	else {
 			newInfo.m_wheelAngle = 0;
 		}
-		if (physics->getForwardSpeed2D() < 0.0f || (useRA3MoverVis && ai->isRA3ReverseMove())) {
+		if (physics->getForwardSpeed2D() < 0.0f || (useRA3MoverVis && ra3VisAi->isRA3ReverseMove())) {
 			// if we're moving backwards, the wheels rotate in the opposite direction.
 			newInfo.m_wheelAngle = -newInfo.m_wheelAngle;
 		}
@@ -2835,8 +2890,9 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 	}
 
 	// Bouncy.
-	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ai->getRA3Mover() != nullptr;
-	Real curSpeed = useRA3MoverVis ? ai->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
+	const RA3AIUpdateInterface *ra3VisAi = RA3AIUpdateInterface::fromAI(ai);
+	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3VisAi != nullptr && ra3VisAi->getRA3Mover() != nullptr;
+	Real curSpeed = useRA3MoverVis ? ra3VisAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
 	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
@@ -2918,7 +2974,7 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 		if (useRA3MoverVis)
 		{
 			const UnsignedInt frame = TheGameLogic->getFrame();
-			const Real curSpd = ai->getRA3Mover()->getLoco().speed * (ai->isRA3ReverseMove() ? -1.0f : 1.0f);
+			const Real curSpd = ra3VisAi->getRA3Mover()->getLoco().speed * (ra3VisAi->isRA3ReverseMove() ? -1.0f : 1.0f);
 			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
 			{
 				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
@@ -2977,7 +3033,7 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 		}	else {
 			newInfo.m_wheelAngle = 0;
 		}
-		if (physics->getForwardSpeed2D() < 0.0f || (useRA3MoverVis && ai->isRA3ReverseMove())) {
+		if (physics->getForwardSpeed2D() < 0.0f || (useRA3MoverVis && ra3VisAi->isRA3ReverseMove())) {
 			// if we're moving backwards, the wheels rotate in the opposite direction.
 			newInfo.m_wheelAngle = -newInfo.m_wheelAngle;
 		}
@@ -3135,23 +3191,28 @@ void Drawable::setStealthLook(StealthLookType look)
 				Object *obj = getObject();
 				if( obj )
 				{
-					//Try to get the stealthupdate module and see if the opacity value is overridden.
-          StealthUpdate *stealth = obj->getStealth();
-					if( stealth )
+					if( obj->isDisguised() )
 					{
-						if( stealth->isDisguised() )
+						//Disguised objects drive the opacity level directly, hence the break.
+						m_hiddenByStealth = false;
+						break;
+					}
+					if( const RA3SpecialDisguiseUpdate *ra3Disguise = RA3SpecialDisguiseUpdate::of( obj ) )
+					{
+						Real friendlyOpacity = ra3Disguise->getFriendlyOpacity();
+						if( friendlyOpacity != INVALID_OPACITY )
+							opacity = friendlyOpacity;
+					}
+					else if( RA3WeaponStatuses::hasFieldInvisibilityGrant( obj ) )
+					{
+						opacity = RA3WeaponStatuses::getFieldInvisibilityFriendlyOpacity( obj );
+					}
+					else if( StealthUpdate *stealth = obj->getStealth() )
+					{
+						Real friendlyOpacity = stealth->getFriendlyOpacity();
+						if( friendlyOpacity != INVALID_OPACITY )
 						{
-							//Disguised objects drive the opacity level directly, hence the break.
-							m_hiddenByStealth = false;
-							break;
-						}
-						else
-						{
-							Real friendlyOpacity = stealth->getFriendlyOpacity();
-							if( friendlyOpacity != INVALID_OPACITY )
-							{
-								opacity = friendlyOpacity;
-							}
+							opacity = friendlyOpacity;
 						}
 					}
 				}
@@ -4862,8 +4923,7 @@ Bool ra3TimeBombProgressOf(const Object *obj, Real &outRatio)
 	const Int tbBit = ThingTemplate::ra3KindOfBit("TIME_BOMB");
 	if (!tt || !tt->hasRA3KindOf() || tbBit < 0 || !tt->hasRA3KindOfBit(tbBit))
 		return FALSE;
-	static const NameKeyType lifeKey = NAMEKEY("LifetimeUpdate");
-	const LifetimeUpdate *lu = static_cast<const LifetimeUpdate *>(obj->findUpdateModule(lifeKey));
+	const RA3LifetimeUpdate *lu = RA3LifetimeUpdate::of(obj);
 	if (!lu)
 		return FALSE;
 	outRatio = lu->getLifetimeProgress();
@@ -5309,7 +5369,7 @@ ModelConditionFlags Drawable::getDrawConditions() const
 	// OpenCNC (Red Alert 3, R10.10): an airfield's hangar doors (PARKINGPLACE_<n>_DOOR_*): opening and closing as its doors
 	// do (DOOR_<n>_*: an aircraft coming out), open while the place has an aircraft, else closed (the original: one
 	// aircraft, three hangars shut)
-	if (obj && TheGlobalData->m_ra3Only && !ParkingPlaceBehavior::ra3ParkingDoorsFilterOn())
+	if (obj && TheGlobalData->m_ra3Only && !RA3ParkingPlaceBehavior::parkingDoorsFilterOn())
 		for (BehaviorModule **b = obj->getBehaviorModules(); b && *b; ++b)
 			if (const ParkingPlaceBehaviorInterface *pp = (*b)->getParkingPlaceBehaviorInterface())
 			{
@@ -5350,7 +5410,12 @@ ModelConditionFlags Drawable::getDrawConditions() const
 	{
 		Real full = -1;
 		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
-		if (const SupplyWarehouseDockUpdate *w = static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)))
+		if (const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of(obj))
+		{
+			if (oreNode->getStartingBoxes() > 0)
+				full = (Real)oreNode->getBoxesStored() / (Real)oreNode->getStartingBoxes();
+		}
+		else if (const SupplyWarehouseDockUpdate *w = static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)))
 		{
 			if (w->getStartingBoxes() > 0)
 				full = (Real)w->getBoxesStored() / (Real)w->getStartingBoxes();
@@ -5362,9 +5427,10 @@ ModelConditionFlags Drawable::getDrawConditions() const
 				// MONEY_STORED_AMOUNT_1..4 all set at once (> 0, >= 1/4, >= 1/2, >= 3/4 of its DeliveryCapacity), from what
 				// its load is worth frame by frame (the mine's loading, the refinery's unloading; the Japanese miner has
 				// AMOUNT_1 only); GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: one of them by the boxes, as before
-				if (ra3MinerDockOreDrawOn() && truck->ra3DeliveryCapacity() > 0)
+				const RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of(obj);
+				if (ra3MinerDockOreDrawOn() && miner != nullptr && miner->getDeliveryCapacity() > 0)
 				{
-					const Real load = (Real)truck->ra3Cargo() / (Real)truck->ra3DeliveryCapacity();
+					const Real load = (Real)miner->getCargoValue() / (Real)miner->getDeliveryCapacity();
 					if (load > 0)
 					{
 						now.set(MODELCONDITION_CARRYING);
@@ -5814,6 +5880,12 @@ void Drawable::startAmbientSound(BodyDamageType dt, TimeOfDay tod, Bool onlyIfPe
 {
 	stopAmbientSound();
 
+	for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
+		if (TheAudio)
+			TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
+	m_ra3MoveLoops.clear();
+	m_ra3MoveLoopState = 0;
+
   Bool trySound = FALSE;
 
   // Look for customized sound info
@@ -5947,6 +6019,12 @@ void Drawable::enableAmbientSound( Bool enable )
 	else
 	{
 		stopAmbientSound();
+
+	for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
+		if (TheAudio)
+			TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
+	m_ra3MoveLoops.clear();
+	m_ra3MoveLoopState = 0;
 	}
 }
 
@@ -6289,7 +6367,14 @@ void Drawable::xfer( Xfer *xfer )
 	xfer->xferVersion( &version, currentVersion );
 	// OpenCNC (E243 12-13, V1 CREATE_FX) a loaded drawable has played its onCreate effects (not saved: the format as it is)
 	if( xfer->getXferMode() == XFER_LOAD )
+	{
 		m_ra3CreateFXState = 1;
+		for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
+			if (TheAudio)
+				TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
+		m_ra3MoveLoops.clear();
+		m_ra3MoveLoopState = 0;
+	}
 
 	//Wow, because the constructor creates the ambient sound, the xfer can
 	//change the ID the sound points to, therefore, we must remove it now
@@ -6819,6 +6904,12 @@ void Drawable::loadPostProcess()
 	else
 	{
 		stopAmbientSound();
+
+	for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
+		if (TheAudio)
+			TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
+	m_ra3MoveLoops.clear();
+	m_ra3MoveLoopState = 0;
 	}
 
 }

@@ -97,7 +97,7 @@ Bool VeterancyCrateCollide::isValidToExecute( const Object *other ) const
 		return false;
 	}
 
-	if (!et || !et->canGainExpForLevel(levelsToGain) || (Int)other->getVeterancyLevel() >= d->m_affectsUpToLevel)
+	if (!et || !et->canGainExpForLevel(levelsToGain))
 		return false;
 
 	if( d->m_isPilot )
@@ -130,7 +130,7 @@ Bool VeterancyCrateCollide::executeCrateBehavior( Object *other )
  	AIUpdateInterface *ai = (AIUpdateInterface*)getObject()->getAIUpdateInterface();
 	const VeterancyCrateCollideModuleData *md = getVeterancyCrateCollideModuleData();
 
-	if ((TheGlobalData->m_ra3Only ? md->m_isPilot : TRUE) && (!ai || ai->getGoalObject() != other))
+	if (!ai || ai->getGoalObject() != other)
  	{
  		return false;
  	}
@@ -150,15 +150,13 @@ Bool VeterancyCrateCollide::executeCrateBehavior( Object *other )
 		PartitionFilterSamePlayer othersPlayerFilter( other->getControllingPlayer() );
 		PartitionFilterSameMapStatus filterMapStatus(other);
 		PartitionFilter *filters[] = { &othersPlayerFilter, &filterMapStatus, nullptr };
-		ObjectIterator *iter = TheGlobalData->m_ra3Only
-			? ThePartitionManager->iterateObjectsInRange( other->getPosition(), range, FROM_CENTER_2D, filters, ITER_FASTEST )
-			: ThePartitionManager->iterateObjectsInRange( other, range, FROM_CENTER_2D, filters, ITER_FASTEST );
+		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( other, range, FROM_CENTER_2D, filters, ITER_FASTEST );
 		MemoryPoolObjectHolder hold(iter);
 
 		for( Object *potentialObject = iter->first(); potentialObject; potentialObject = iter->next() )
 		{
 			// This function will give just enough exp for the Object to gain a level, if it can
-			if (potentialObject->getExperienceTracker() != nullptr && (Int)potentialObject->getVeterancyLevel() < md->m_affectsUpToLevel)
+			if (potentialObject->getExperienceTracker() != nullptr)
 				potentialObject->getExperienceTracker()->gainExpForLevel( levelsToGain, ( ! md->m_isPilot) );
 		}
 	}

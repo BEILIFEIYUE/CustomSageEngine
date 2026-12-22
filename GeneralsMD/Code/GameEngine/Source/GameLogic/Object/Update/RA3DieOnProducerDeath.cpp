@@ -1,0 +1,124 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "PreRTS.h"
+
+#include "GameLogic/Module/RA3DieOnProducerDeath.h"
+#include "Common/LogicSwitch.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/Upgrade.h"
+#include "Common/Xfer.h"
+#include "GameClient/FXList.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/AIPathfind.h"	// (S-E2a: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Mover.h"	// (S-E1: RA3Mover::wingsOn)
+#include "GameLogic/SageFsm.h"	// (F10 third: ra3NativeAircraft)
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/TerrainLogic.h"
+#include "Common/RandomValue.h"
+#include "GameLogic/Weapon.h"
+#include <algorithm>
+#include <set>
+#include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+
+namespace
+{
+const UnsignedInt CHECK_FRAMES = 3;
+static UnsignedInt ra3DroneDieFrames()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRONE_DIE_INTERVAL_OLD");
+	return (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1')) ? 7u : CHECK_FRAMES;
+}
+// how often a slave looks at its master, a watcher at its slaves
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3DieOnProducerDeathModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "DieOnProducerDisabled", INI::parseBool, nullptr, offsetof(RA3DieOnProducerDeathModuleData, m_dieOnProducerDisabled) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3DieOnProducerDeath::RA3DieOnProducerDeath( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP(ra3DroneDieFrames()));
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3DieOnProducerDeath::~RA3DieOnProducerDeath()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3DieOnProducerDeath::update()
+{
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	// (nothing made it: it lives on)
+	const ObjectID producerID = obj->getProducerID();
+	if (producerID == INVALID_ID)
+		return UPDATE_SLEEP_FOREVER;
+	const Object *producer = TheGameLogic->findObjectByID(producerID);
+	if (producer == nullptr || producer->isEffectivelyDead() ||
+	    (getRA3DieOnProducerDeathModuleData()->m_dieOnProducerDisabled && producer->isDisabled()))
+	{
+		obj->kill();
+		return UPDATE_SLEEP_FOREVER;
+	}
+	return UPDATE_SLEEP(ra3DroneDieFrames());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3DieOnProducerDeath::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version */
+//-------------------------------------------------------------------------------------------------
+void RA3DieOnProducerDeath::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3DieOnProducerDeath::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}

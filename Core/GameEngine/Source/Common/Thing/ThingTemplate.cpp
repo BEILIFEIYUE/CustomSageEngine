@@ -325,14 +325,16 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "RA3ExperienceLevels",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3ExperienceLevels ) },	// (rules 4, E109 11-30, XP-1)
 	{ "RA3JustBuiltTime",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3JustBuiltTime ) },	// (rules 4, E148 12-04, GOA-1)
 	{ "RA3StartExperience",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3StartExperience ) },	// (rules 4, E151 12-05, XP-4)
-	{ "RA3StoreTemplateID",		INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3StoreTemplateID ) },	// (rules 4, E241 12-13, BOMBARD_PLAYER_STORE)
-	{ "RA3ConsumeStoreItem",		INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3ConsumeStoreItem ) },	// (rules 4, E257 12-14, STORE_CONSUME)
+	{ "RA3HasObjectStatuses",		INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3HasObjectStatuses ) },
+	{ "RA3WeaponStatusSlots",		INI::parseAsciiStringVector,			nullptr, offsetof( ThingTemplate, m_ra3WeaponStatusSlots ) },
+	{ "RA3InitialStatuses",			INI::parseAsciiStringVector,			nullptr, offsetof( ThingTemplate, m_ra3InitialStatuses ) },
+	{ "RA3Rules4Statuses",			INI::parseAsciiStringVector,			nullptr, offsetof( ThingTemplate, m_ra3Rules4Statuses ) },
 	{ "RA3KindOfExtra",				INI::parseBitString32,			TheRA3KindOfExtraNames, offsetof( ThingTemplate, m_ra3KindOfExtra ) },
 	{ "RA3KindOf",					ThingTemplate::parseRA3KindOf,		nullptr, 0 },	// (base package 2a M-09)
 	{ "RA3EquivalentTo",			ThingTemplate::parseRA3EquivalentTo,	nullptr, 0 },	// (base package 2a M-45)
 	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
 	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
-	{ "RA3Freefall",				ThingTemplate::parseRA3Freefall,	nullptr, 0 },
+	{ "RA3ReinvisibilityDelay",		INI::parseReal,						nullptr, offsetof( ThingTemplate, m_ra3ReinvisibilityDelay ) },
 	{ "RA3WeaponSlot",			ThingTemplate::parseRA3WeaponSlot,	nullptr, 0 },
 	{ "RA3WeaponSlotEntry",		ThingTemplate::parseRA3WeaponSlotEntry,	nullptr, 0 },
 
@@ -1236,8 +1238,7 @@ ThingTemplate::ThingTemplate() :
 	m_ra3ExperienceLevels = 0;	// (rules 4, E109 11-30, XP-1) none given: no limit
 	m_ra3JustBuiltTime = 0.0f;	// (rules 4, E148 12-04, GOA-1) none given
 	m_ra3StartExperience = 0;	// (rules 4, E151 12-05, XP-4) none given
-	m_ra3StoreTemplateID = FALSE;	// (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) none
-	m_ra3ConsumeStoreItem = FALSE;	// (rules 4, E257 12-14, STORE_CONSUME) none
+	m_ra3HasObjectStatuses = FALSE;
 	m_ra3CrushKillDelayMs = -1;	// (no SquishCollide)
 	m_ra3CrushDirectionCheck = TRUE;
 	m_ra3VehicleStyleCrush = FALSE;
@@ -1532,27 +1533,6 @@ void ThingTemplate::parseRA3Eva( INI* ini, void *instance, void * /*store*/, con
 	const char *type = ini->getNextToken();
 	const char *event = ini->getNextToken();
 	self->m_ra3Eva.push_back(std::make_pair(AsciiString(type), AsciiString(event)));
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 1): "RA3Freefall = <InitialVelocity> <Acceleration> <TerminalVelocity>
-	* [<ModelConditionsToSet>...]" (getRA3Freefall) */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3Freefall( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	RA3Freefall f;
-	f.has = TRUE;
-	f.initialVelocity = INI::scanReal(ini->getNextToken());
-	f.acceleration = INI::scanReal(ini->getNextToken());
-	f.terminalVelocity = INI::scanReal(ini->getNextToken());
-	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
-	{
-		const Int bit = ModelConditionFlags::getSingleBitFromName(token);
-		if (bit >= 0)
-			f.conditions.push_back(bit);
-	}
-	self->m_ra3Freefall = f;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -33,6 +33,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/AIDock.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "Common/GlobalData.h"
@@ -540,8 +541,9 @@ StateReturnType AIDockMoveToDockState::onEnter()
 	{
 		AsciiString table;
 		Real angle = 0.0f;
-		if( ai && dock->getRA3TurnTable( table, 0.0f, angle ) )
-			ai->friend_ra3ForgetPathTime();
+		const RA3QueueDockBehavior *qDock = getMachineGoalObject() ? RA3QueueDockBehavior::of( getMachineGoalObject() ) : nullptr;
+		if( ai && qDock && qDock->getTurnTable( table, 0.0f, angle ) )
+			ai->friend_forgetPathTime();
 	}
 
 	// this behavior is an extension of basic MoveTo

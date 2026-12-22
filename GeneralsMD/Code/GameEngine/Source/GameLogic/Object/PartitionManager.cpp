@@ -69,6 +69,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -79,7 +80,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3PushGame.h"	// (OpenCNC, IDA round 28 A 6.6: RA3Push::contactBound)
-#include "GameLogic/Module/RA3MovementAbilityUpdate.h"	// (OpenCNC, rules 4, E258 12-14, RAM_COLLIDE_FIRE: a ram's contacts)
+#include "GameLogic/Module/RA3MovementSpecialPower.h"	// (OpenCNC, rules 4, E258 12-14, RAM_COLLIDE_FIRE: a ram's contacts)
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
@@ -2617,8 +2618,8 @@ void PartitionContactList::processContactList()
 				}
 				// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE: R51-68, 7C8940 the MovementSpecialPower's collide interface, E2) a ram's
 				// contact, each way (nothing unless a ram is armed: RA3MovementAbilityUpdate::ra3OnContact)
-				RA3MovementAbilityUpdate::ra3OnContact( ra, rb );
-				RA3MovementAbilityUpdate::ra3OnContact( rb, ra );
+				RA3MovementSpecialPower::ra3OnContact( ra, rb );
+				RA3MovementSpecialPower::ra3OnContact( rb, ra );
 				ra->getPhysics()->onCollide( rb, &loc, &nrm );
 				flipCoord3D( &nrm );
 				if (!ra->isDestroyed() && !rb->isDestroyed() && rb->getPhysics() != nullptr)
@@ -2644,8 +2645,8 @@ void PartitionContactList::processContactList()
 		cd->m_other = nullptr;
 
 		// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE) a ram's contact, each way (nothing unless a ram is armed)
-		RA3MovementAbilityUpdate::ra3OnContact( obj, other );
-		RA3MovementAbilityUpdate::ra3OnContact( other, obj );
+		RA3MovementSpecialPower::ra3OnContact( obj, other );
+		RA3MovementSpecialPower::ra3OnContact( other, obj );
 		obj->onCollide(other, &cinfo.loc, &cinfo.normal);
 		flipCoord3D(&cinfo.normal);
 
@@ -2908,7 +2909,7 @@ void PartitionManager::update()
 		ctList.processContactList();
 		// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_CONTACT_PAIR; R52A-7, D0_result 3-B) the armed rams' own pairs the
 		// cells did not bring into the list (nothing while no ram is armed, or with GGC_RA3_RAM_CONTACT_PAIR_OLD=1)
-		RA3MovementAbilityUpdate::ra3SweepRams();
+		RA3MovementSpecialPower::ra3SweepRams();
 		if (perfCollideStart != 0)
 			PerfStats::addSub(PerfStats::SUB_COLLIDE, PerfStats::now() - perfCollideStart);
 #ifdef INTENSE_DEBUG
@@ -5205,8 +5206,8 @@ PartitionFilterRA3AutoAcquire::PartitionFilterRA3AutoAcquire(const Object *shoot
 	// 717540: AGGRESSIVE (the StancesBehavior's +0x38 == 1: our AI keeps the stance its StancesBehavior sets, GUARD without
 	// one) or status 143 (STAND-IN: nothing sets it yet, r41_result_C part 2, 5-1: the force attack-move); the scripts' allowance
 	// (Object +0x4DD, the player's +0x109) STAND-IN false
-	const AIUpdateInterface *ai = shooter->getAI();
-	m_shooterMay = (ai != nullptr && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(shooter);
+	m_shooterMay = (ai != nullptr && ai->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
 		|| RA3WeaponStatuses::isOn(shooter, s_forceAttackMoving);
 }
 
@@ -5767,12 +5768,10 @@ Bool PartitionFilterStealthedAndUndetected::allow( Object *objOther )
 		{
 			//Exception case -- bomb trucks can't be considered stealthed units when they are disguised as the enemy.
 
-      StealthUpdate *update = objOther->getStealth();
-
-			if( update && update->isDisguised() )
+			if( objOther->isDisguised() )
 			{
 				Player *ourPlayer = m_obj->getControllingPlayer();
-				Player *otherPlayer = ThePlayerList->getNthPlayer( update->getDisguisedPlayerIndex() );
+				Player *otherPlayer = ThePlayerList->getNthPlayer( objOther->getDisguisedPlayerIndex() );
 				if( ourPlayer && otherPlayer )
 				{
 					if( ourPlayer->getRelationship( otherPlayer->getDefaultTeam() ) == ENEMIES )

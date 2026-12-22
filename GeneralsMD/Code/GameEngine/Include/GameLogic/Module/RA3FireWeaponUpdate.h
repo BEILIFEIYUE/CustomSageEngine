@@ -17,21 +17,8 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3FireWeaponUpdate.h -- one FireWeaponNugget of Red Alert 3's FireWeaponUpdate (R5.4): the object fires the
-// weapon where it is, InitialDelay after it is made and every Interval after that (once with OneShot). The
-// weapon's own aiming and reload do not count (the engine's FireWeaponUpdate waits for them): the Athena
-// cannon's beam fires its 20 damage every Red Alert 3 logic frame (1/15 s) for its 2 s.
-//
-//   Behavior = RA3FireWeaponUpdate ModuleTag_RA3FireWeapon1
-//     Weapon = RA3_AthenaCannonWeapon
-//     InitialDelay = 100      ; ms (FireDelay)
-//     Interval = 67           ; ms (FireInterval, or the weapon's firing and cool-down; at least 1/15 s)
-//     OneShot = No
-//     (RequiredStatus = GENERIC_TOGGLE_STATE)  (ForbiddenStatus = ...)  (ActiveWhenDisabled = HELD)
-//   End
-// (R5.13) Its ObjectStatusValidation: it fires only while the object has every RequiredStatus (Red Alert 3's names,
-// RA3WeaponStatuses: the Tesla trooper's short circuit, while his toggle is on) and none of the ForbiddenStatus;
-// ActiveWhenDisabled: it goes on while disabled so (HELD: the trooper keeps still meanwhile), else not.
+// RA3FireWeaponUpdate.h -- Red Alert 3's FireWeaponUpdate (1:1 module per XML <FireWeaponUpdate>,
+// holding all <FireWeaponNugget> entries in a single module instance, matching retail 0x00788A80).
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -44,12 +31,23 @@
 class RA3FireWeaponUpdateModuleData : public UpdateModuleData
 {
 public:
+	struct Nugget
+	{
+		AsciiString weaponName;
+		UnsignedInt initialDelay = 0;       ///< logic frames
+		UnsignedInt initialDelayR4 = ~0u;   ///< rules 4 truncated frames (~0u: not given)
+		UnsignedInt interval = 2;           ///< logic frames
+		Bool oneShot = FALSE;
+	};
+
+	std::vector<Nugget> m_nuggets;
+	// Legacy single-nugget fallback fields for standalone INI snippets
 	AsciiString m_weaponName;
-	UnsignedInt m_initialDelay;   ///< logic frames
-	UnsignedInt m_initialDelayR4 = ~0u;   ///< (S-A3) rules 4: FireDelay as the original's truncated frames (~0u: not given)
-	UnsignedInt m_interval;       ///< logic frames
+	UnsignedInt m_initialDelay;
+	UnsignedInt m_initialDelayR4 = ~0u;
+	UnsignedInt m_interval;
 	Bool m_oneShot;
-	std::vector<AsciiString> m_requiredStatus;     ///< (R5.13)
+	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
 	DisabledMaskType m_activeWhenDisabled;
 
@@ -69,6 +67,9 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
-	/// (R5.13) firing while disabled so (ActiveWhenDisabled: the Tesla trooper held in his short circuit)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return getRA3FireWeaponUpdateModuleData()->m_activeWhenDisabled; }
+
+private:
+	std::vector<UnsignedInt> m_nextFireFrames;
+	std::vector<Bool> m_fired;
 };

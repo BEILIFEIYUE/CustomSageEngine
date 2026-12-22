@@ -82,7 +82,7 @@ void CC3CombineUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 CC3CombineUpdate::CC3CombineUpdate( Thing *thing, const ModuleData *moduleData )
 	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_nextMove(0),
-	  m_savedStance(AIUpdateInterface::RA3_STANCE_GUARD)
+	  m_savedStance(AIUpdateInterface::UNIT_STANCE_GUARD)
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
@@ -132,8 +132,8 @@ Bool CC3CombineUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplat
 	if (AIUpdateInterface *ai = getObject()->getAI())
 	{
 		if (m_state == STATE_IDLE)
-			m_savedStance = ai->getRA3Stance();
-		ai->setRA3Stance(AIUpdateInterface::RA3_STANCE_HOLD_FIRE);
+			m_savedStance = ai->getUnitStance();
+		ai->setUnitStance(AIUpdateInterface::UNIT_STANCE_HOLD_FIRE);
 	}
 	m_state = STATE_APPROACH;
 	m_target = targetObj->getID();
@@ -169,7 +169,7 @@ void CC3CombineUpdate::setCombined( Object *vehicle, Bool on )
 	{
 		if (!obj->isEffectivelyDead())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
-		ai->setRA3Stance(on ? (Int)AIUpdateInterface::RA3_STANCE_HOLD_POSITION : m_savedStance);
+		ai->setUnitStance(on ? (Int)AIUpdateInterface::UNIT_STANCE_HOLD_POSITION : m_savedStance);
 	}
 }
 
@@ -248,7 +248,7 @@ UpdateSleepTime CC3CombineUpdate::update()
 		if (ai && !obj->isEffectivelyDead())
 		{
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
-			ai->setRA3Stance(m_savedStance);
+			ai->setUnitStance(m_savedStance);
 		}
 		return UPDATE_SLEEP_FOREVER;
 	}
@@ -353,7 +353,9 @@ ObjectID CC3UncombineSpecialPower::getChild() const
 //-------------------------------------------------------------------------------------------------
 void CC3UncombineSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 {
-	if (m_pausedCount > 0 || isBlockedByDisabled())
+	DisabledMaskType dis = getObject()->getDisabledFlags();
+	dis.set(DISABLED_HELD, 0);
+	if (m_pausedCount > 0 || dis.any())
 		return;
 	SpecialPowerModule::doSpecialPower( commandOptions );
 	if (Object *child = TheGameLogic->findObjectByID(getChild()))

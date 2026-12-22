@@ -83,7 +83,9 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (e19_exp) lastFailedAt
 
@@ -175,7 +177,7 @@ Bool neutralKind(Int kind)
 Bool capturesIt(const Object *unit, const Object *target)
 {
 	const ContainModuleInterface *c = target ? target->getContainFor(unit, TRUE) : nullptr;
-	return c && c->isRA3EngineerContain() && c->isValidContainerFor(unit, TRUE);
+	return c && RA3OpenContain::isEngineerContain(c) && c->isValidContainerFor(unit, TRUE);
 }
 
 } // namespace

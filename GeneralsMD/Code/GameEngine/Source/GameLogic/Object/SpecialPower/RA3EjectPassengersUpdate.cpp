@@ -28,10 +28,11 @@
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
-#include "GameLogic/Module/RA3StancesBehavior.h"	// RA3RunOffMapBehavior
+#include "GameLogic/Module/RA3RunOffMapBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
@@ -217,7 +218,7 @@ Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 	m_cooldownTriggered = FALSE;
 	if (ra3EjectRestore(d))	// (rules 4, E179 12-06, M-13's rest: the family's 0x55)
 		if (AIUpdateInterface *ai = obj->getAI())
-			ai->ra3StoreCommand();
+			RA3AIUpdateInterface::fromAI(ai)->ra3StoreCommand();
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 	return TRUE;
 }

@@ -106,6 +106,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CreateModule.h"
@@ -114,9 +115,10 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the shields' frame work
-#include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
-#include "GameLogic/Module/SpawnBehavior.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
+#include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Module/RA3SpawnBehavior.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
 #include "GameLogic/ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
 #include "GameLogic/LogicPhysics.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
 #include "GameLogic/PartitionManager.h"
@@ -575,7 +577,7 @@ static void ra3LoadedFromMap(Object *obj)
 	if (old != nullptr && old[0] == '1')
 		return;
 	RA3WeaponStatuses::set(obj, "LOADED_FROM_MAP", TRUE);
-	SpawnBehavior::ra3WakeLoadedFromMap(obj, TheGameLogic->getFrame());
+	RA3SpawnBehavior::wakeLoadedFromMap(obj, TheGameLogic->getFrame());
 }
 
 static Object * placeObjectAtPosition(Int slotNum, AsciiString objectTemplateName, Coord3D& pos, Player *pPlayer,
@@ -3610,14 +3612,14 @@ static Bool ra3OrderLogged( const Object *obj, UnsignedInt frame )
 void GameLogic::ra3AppendUpdate(UpdateModulePtr u, Int a)
 {
 	std::vector<UpdateModulePtr> &arr = a < 0 ? m_ra3Forever : m_ra3Phase[a];
-	u->friend_setRA3Array(a < 0 ? -1 : a);
+	u->friend_setPhaseArray(a < 0 ? -1 : a);
 	u->friend_setIndexInLogic((Int)arr.size());
 	arr.push_back(u);
 }
 
 void GameLogic::ra3RemoveUpdate(UpdateModulePtr u)
 {
-	const Int a = u->friend_getRA3Array();
+	const Int a = u->friend_getPhaseArray();
 	const Int i = u->friend_getIndexInLogic();
 	if (a < -1 || i < 0)
 		return;
@@ -3634,7 +3636,7 @@ void GameLogic::ra3RemoveUpdate(UpdateModulePtr u)
 	}
 	arr.pop_back();
 	u->friend_setIndexInLogic(-1);
-	u->friend_setRA3Array(-2);
+	u->friend_setPhaseArray(-2);
 }
 
 void GameLogic::ra3ClearUpdateArrays()
@@ -3645,11 +3647,12 @@ void GameLogic::ra3ClearUpdateArrays()
 		for (size_t i = 0; i < arr.size(); ++i)
 		{
 			arr[i]->friend_setIndexInLogic(-1);
-			arr[i]->friend_setRA3Array(-2);
+			arr[i]->friend_setPhaseArray(-2);
 		}
 		arr.clear();
 	}
 	m_ra3FireQueue.clear();	// (rules 4, E192 12-07, FIRE_ROUND)
+	RA3WeaponStatuses::clearActive();
 }
 
 void GameLogic::ra3UpdatePhases(UnsignedInt now)
@@ -3708,7 +3711,10 @@ void GameLogic::ra3UpdatePhases(UnsignedInt now)
 		}
 		// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) phase 2 run (and its forever ones moved): the fire round
 		if (p == 2)
+		{
+			RA3WeaponStatuses::tickActive(now);
 			ra3FireRound(now);
+		}
 	}
 }
 
@@ -3731,7 +3737,7 @@ void GameLogic::ra3FireRound(UnsignedInt now)
 	for (size_t k = 0; k < q.size(); ++k)
 	{
 		Object *obj = findObjectByID(q[k]);
-		AIUpdateInterface *ai = obj != nullptr && !obj->isDestroyed() ? obj->getAI() : nullptr;
+		RA3AIUpdateInterface *ai = obj != nullptr && !obj->isDestroyed() ? RA3AIUpdateInterface::of(obj) : nullptr;
 		if (ai != nullptr)
 			ai->ra3RunFireRound();
 	}
@@ -3819,10 +3825,10 @@ void GameLogic::friend_awakenUpdateModule(Object* obj, UpdateModulePtr u, Unsign
 	// its phase's array; one in an array (even one that has just returned forever this phase) only gets its frame
 	if (m_ra3UpdateOrder)
 	{
-		if (obj->isInList(&m_objList) && u->friend_getRA3Array() == -1 && whenToWakeUp < UPDATE_SLEEP_FOREVER)
+		if (obj->isInList(&m_objList) && u->friend_getPhaseArray() == -1 && whenToWakeUp < UPDATE_SLEEP_FOREVER)
 		{
 			ra3RemoveUpdate(u);
-			ra3AppendUpdate(u, u->getRA3UpdatePhase());
+			ra3AppendUpdate(u, u->getUpdatePhaseSlot());
 		}
 		u->friend_setNextCallFrame(whenToWakeUp);
 		return;
@@ -4683,6 +4689,7 @@ void GameLogic::update()
 			u->friend_setNextCallFrame(now + sleepLen);
 			rebalanceSleepyUpdate(0);
 		}
+		RA3WeaponStatuses::tickActive(now);
 	}
 
 	validateSleepyUpdate();
@@ -4912,7 +4919,7 @@ void GameLogic::registerObject( Object *obj )
 					obj->getTemplate()->getName().str(), u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
 					(unsigned)u->friend_getNextCallFrame());
 			if (m_ra3UpdateOrder)
-				ra3AppendUpdate(u, u->friend_getNextCallFrame() >= UPDATE_SLEEP_FOREVER ? -1 : u->getRA3UpdatePhase());
+				ra3AppendUpdate(u, u->friend_getNextCallFrame() >= UPDATE_SLEEP_FOREVER ? -1 : u->getUpdatePhaseSlot());
 			else
 			pushSleepyUpdate(u);
 		}

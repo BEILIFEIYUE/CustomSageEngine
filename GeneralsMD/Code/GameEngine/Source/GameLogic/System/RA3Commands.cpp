@@ -36,10 +36,15 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
-#include "GameLogic/Module/RA3Chrono.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) ra3CancelForPress
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// (E256 12-14, CANCEL_ABILITY_CMD)
@@ -201,7 +206,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			if (sb ? sb->setStance(stance) : (o->getAI() != nullptr))
 			{
 				if (!sb)
-					o->getAI()->ra3OrderStance(stance);
+					RA3AIUpdateInterface::fromAI(o->getAI())->ra3OrderStance(stance);
 				++set;
 			}
 		}
@@ -268,7 +273,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			what = t ? nameOf(t) : u ? u->getUpgradeName().str() : "?";
 			why = !t && !u ? "no such object or upgrade"
 			    : cq && t && cq->stateOf(t) != RA3ConstructionQueue::NONE ? cq->hold(t, onHold)
-			    : pu ? pu->ra3Hold(t, u, onHold) : "it makes nothing";
+			    : pu ? RA3ProductionUpdate::hold(pu, t, u, onHold) : "it makes nothing";
 			break;
 		}
 		case GameMessage::MSG_RA3_PRODUCE:
@@ -300,7 +305,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// (rules 4, E90 11-29, R42C-9b; 757C10 -> 757AD0, E2) as the original's left click: every one of them on hold there
 			// goes on first; any did, none more queued (ProductionUpdate::ra3HoldByType; GGC_RA3_PROD_HOLD_SKIP_OLD=1: queued as
 			// before)
-			if (ProductionUpdate::ra3HoldByType() && pu->ra3Hold(t, nullptr, FALSE) == nullptr)
+			if (RA3ProductionUpdate::holdByType() && RA3ProductionUpdate::hold(pu, t, nullptr, FALSE) == nullptr)
 				break;
 			Int queued = 0;
 			for (Int k = 0; k < count && k < 99; ++k)
@@ -374,7 +379,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
 			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceUpgrade(u) ? "no button for it"
 			    : (RA3Scripts::hasRA3Scripts() && !RA3Scripts::isUpgradeAllowedForPlayer(player, u)) ? "disallowed by script"
-			    : !ProductionUpdate::ra3UpgradePaysAsBuilt(o) && u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
+			    : !RA3ProductionUpdate::upgradePaysAsBuilt(o) && u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
 			    : cq && cq->mainBusy() ? "its queue is busy building" : !pu->queueUpgrade(u) ? "cannot queue it" : nullptr;
 			break;
 		}
@@ -415,6 +420,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 				what = sp ? sp->getName().str() : "?";
 				if (!sp || !spm)
 					why = !sp ? "no such power" : "it has not got it";
+				else if (RA3StoreObjectsSpecialPower *storeSp = dynamic_cast<RA3StoreObjectsSpecialPower *>(spm))
+					storeSp->ra3Refund();
 				else if (RA3ChronoSpecialPower *chronoSp = dynamic_cast<RA3ChronoSpecialPower *>(spm))
 					chronoSp->ra3Refund();
 				break;
@@ -428,11 +435,11 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// ra3DoSpecialPowerAtPoints: the interface's +0x3C, 709EB0 / 7B6010); =1: the first only, as before
 			std::vector<Coord3D> more;
 			extraPoints(msg, more);
-			const Bool points = mode == 1 && !more.empty() && SpecialPowerModule::ra3PathLineOn();
+			const Bool points = mode == 1 && !more.empty() && RA3SpecialPowerModule::ra3PathLineOn();
 			// (rules 4, E133 12-01, R44A-16: r44_result_A 5-(a); GGC_RA3_SP_MULTIPOINT_OLD) not checked per place: 8051A0 calls 838460
 			// (7D9910's place checks) for each and drops the answer (805230, E2); only 7176C0 -> 83FA00 -> 7204C0 asks (the why chain
 			// below, ra3TargetValid's only83FA00); =1: checked at the first as a command at one place
-			const Bool unchecked = mode == 1 && !more.empty() && SpecialPowerModule::ra3PointsUncheckedOn();
+			const Bool unchecked = mode == 1 && !more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn();
 			{
 				static const bool tell = getenv("GGC_RA3_CMD_LOG") && getenv("GGC_RA3_CMD_LOG")[0] == '1';
 				if (tell && !more.empty())
@@ -465,7 +472,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
 				const char *invalid = nullptr;
 				const Bool original = RA3OriginalReplay::active();
-				if (!SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid, unchecked))
+				if (!RA3SpecialPowerModule::ra3TargetValid(o, sp, mode == 1 ? &place : nullptr, mode == 2 ? target : nullptr, &invalid, unchecked))
 				{
 					if (original)
 						fprintf(stderr, "[ra3power] frame %u: would refuse %s: %s (an original replay's command: carried out)\n",
@@ -485,7 +492,8 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					all.insert(all.end(), more.begin(), more.end());
 					for (Coord3D &c : all)
 						c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
-					spm->ra3DoSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), 0);
+					if (RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
+						ra3sp->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), 0);
 				}
 				else if (mode == 1)
 				{
@@ -723,7 +731,7 @@ void RA3Commands::startReverseMoves(const std::vector<ObjectID> &ids)
 		AIUpdateInterface *ai = o ? o->getAI() : nullptr;
 		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 		if (loco && loco->ra3CanReverseMove())
-			ai->setRA3ReverseMove(TRUE);
+			RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove(TRUE);
 	}
 }
 

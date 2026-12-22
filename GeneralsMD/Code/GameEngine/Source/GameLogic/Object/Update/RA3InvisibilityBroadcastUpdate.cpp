@@ -97,14 +97,10 @@ UpdateSleepTime RA3InvisibilityBroadcastUpdate::update()
 			continue;
 		if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
 			continue;
-		StealthUpdate *stealth = o->getStealth();
-		if (stealth && stealth->isGrantedBySpecialPower())
-			stealth->receiveGrant(TRUE, period + 2);
+		RA3WeaponStatuses::grantFieldInvisibility(o, period + 2);
 	}
 	if (d->m_affectsSelf && d->m_range <= 0.0f)
-		if (StealthUpdate *stealth = obj->getStealth())
-			if (stealth->isGrantedBySpecialPower())
-				stealth->receiveGrant(TRUE, period + 2);
+		RA3WeaponStatuses::grantFieldInvisibility(obj, period + 2);
 	return UPDATE_SLEEP(period);
 }
 

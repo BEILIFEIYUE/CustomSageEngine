@@ -94,6 +94,9 @@ public:
 	RA3FireWeaponCollide( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	/// Called from Object::onDie on DEATH_CRUSHED so WHEN_BEING_CRUSHED triggers reliably even if SquishCollide ran first
+	static void onCrushed( Object *victim, Object *crusher );
+
 protected:
 	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
 	/// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) a Red Alert 3 game of rules 4 with GGC_RA3_BALLOON_COLLIDE_OLD not 1

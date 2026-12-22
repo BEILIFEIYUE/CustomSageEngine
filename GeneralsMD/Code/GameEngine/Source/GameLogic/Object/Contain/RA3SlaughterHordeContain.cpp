@@ -1,0 +1,190 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "PreRTS.h"
+
+#include "GameLogic/Module/RA3SlaughterHordeContain.h"
+#include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/Player.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameClient/FXList.h"
+#include "GameClient/InGameUI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Object.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace
+{
+void parseSlaughterHordeFilter(INI *ini, void *instance, void *, const void *)
+{
+	static_cast<RA3SlaughterHordeContainModuleData *>(instance)->m_slaughterFilter.parse(ini);
+}
+
+Bool slaughterHordeLog()
+{
+	static const Bool on = getenv("GGC_RA3_SLAUGHTER_LOG") != nullptr && getenv("GGC_RA3_SLAUGHTER_LOG")[0] == '1';
+	return on;
+}
+
+Bool slaughterHordeFrozenOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_FROZEN_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+RA3SlaughterHordeContainModuleData::RA3SlaughterHordeContainModuleData()
+	: m_cashBackPercent(0.0f), m_slaughterFX(nullptr)
+{
+	m_containMax = 0;
+	m_showPips = FALSE;
+}
+
+void RA3SlaughterHordeContainModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	RA3OpenContainModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "RA3SlaughterFilter", parseSlaughterHordeFilter, nullptr, 0 },
+		{ "RA3CashBackPercent", INI::parseReal, nullptr, offsetof(RA3SlaughterHordeContainModuleData, m_cashBackPercent) },
+		{ "RA3SlaughterFX", INI::parseFXList, nullptr, offsetof(RA3SlaughterHordeContainModuleData, m_slaughterFX) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SlaughterHordeContain::RA3SlaughterHordeContain( Thing *thing, const ModuleData *moduleData )
+	: RA3OpenContain( thing, moduleData )
+{
+}
+
+RA3SlaughterHordeContain::~RA3SlaughterHordeContain() {}
+
+Bool RA3SlaughterHordeContain::ra3On()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool RA3SlaughterHordeContain::isVictim( const Object *obj ) const
+{
+	const RA3SlaughterHordeContainModuleData *d = getRA3SlaughterHordeContainModuleData();
+	return obj != nullptr && obj != getObject() && d->m_slaughterFilter.isSet() && ra3On() && d->m_slaughterFilter.matches(obj, getObject());
+}
+
+Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool /*checkCapacity*/ ) const
+{
+	if (!isVictim(obj))
+		return FALSE;
+	const Object *us = getObject();
+	if (slaughterHordeFrozenOn() && us->isDisabled())
+		return FALSE;
+	return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
+}
+
+Bool RA3SlaughterHordeContain::canAlwaysEnter( const Object *obj ) const
+{
+	return isVictim(obj);
+}
+
+void RA3SlaughterHordeContain::addToContain( Object *obj )
+{
+	if (isVictim(obj) && !obj->isDestroyed())
+	{
+		if (slaughterHordeFrozenOn() && getObject()->isDisabled())
+		{
+			if (slaughterHordeLog())
+				fprintf(stderr, "[ra3slaughter] f=%u %s %u disabled: %s %u not taken\n", TheGameLogic->getFrame(),
+					getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), obj->getTemplate()->getName().str(),
+					(unsigned)obj->getID());
+			return;
+		}
+		slaughter(obj);
+	}
+}
+
+void RA3SlaughterHordeContain::slaughter( Object *obj )
+{
+	const RA3SlaughterHordeContainModuleData *d = getRA3SlaughterHordeContainModuleData();
+	Object *us = getObject();
+	Player *owner = obj->getControllingPlayer();
+	if (owner == nullptr)
+		return;
+	const Int price = obj->getTemplate()->friend_getBuildCost();
+	Real back = 0.0f, fold = 1.0f;
+	Int cash = 0, experience = 0;
+	if (price > 0 && d->m_cashBackPercent > 0.0f)
+	{
+		back = (Real)(Int)ceilf((Real)price * d->m_cashBackPercent);
+		if (Money *money = owner->getMoney())
+		{
+			const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(us);
+			Real f = 1.0f;
+			if (pool != nullptr && pool->fold(RA3AttributeModifierPool::PRODUCTION, f))
+			{
+				back = f * back;
+				fold = f;
+			}
+			cash = (Int)ceilf(back);
+			if (cash > 0)
+			{
+				money->deposit((UnsignedInt)cash, TRUE, FALSE);
+				if (TheInGameUI)
+					TheInGameUI->addRA3CashFloatingText(us, cash, owner);
+			}
+		}
+		experience = (Int)ceilf(back);
+		ExperienceTracker *tracker = us->getExperienceTracker();
+		if (experience > 0 && tracker != nullptr && tracker->isAcceptingExperiencePoints())
+			tracker->addExperiencePoints(experience, TRUE);
+		else
+			experience = 0;
+	}
+	if (slaughterHordeLog())
+		fprintf(stderr, "[ra3slaughter] f=%u %s %u takes %s %u (player %d, health %.1f): price %d x %.9g, fold %.9g -> money %d, xp %d, fx %s\n",
+			TheGameLogic->getFrame(), us->getTemplate()->getName().str(), (unsigned)us->getID(), obj->getTemplate()->getName().str(),
+			(unsigned)obj->getID(), (int)owner->getPlayerIndex(), obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f, price,
+			d->m_cashBackPercent, fold, cash, experience, d->m_slaughterFX ? "yes" : "none");
+	FXList::doFXPos(d->m_slaughterFX, us->getPosition());
+	if (obj->getBodyModule() != nullptr)
+		obj->kill(DAMAGE_UNRESISTABLE, DEATH_EXTRA_7);
+	TheGameLogic->destroyObject(obj);
+}
+
+void RA3SlaughterHordeContain::crc( Xfer *xfer ) { RA3OpenContain::crc( xfer ); }
+
+void RA3SlaughterHordeContain::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	RA3OpenContain::xfer( xfer );
+}
+
+void RA3SlaughterHordeContain::loadPostProcess() { RA3OpenContain::loadPostProcess(); }

@@ -43,7 +43,6 @@ public:
 	Coord3D m_unitCreatePoint;
 	Coord3D m_naturalRallyPoint;
 	UnsignedInt m_exitDelayData;
-	UnsignedInt m_exitDelayR4 = ~0u;	///< (S-A3) Red Alert 3, rules 4: the original's truncated frames (~0u: not given)
 	Bool m_allowAirborneCreationData;
 	UnsignedInt m_initialBurst;
 
@@ -64,7 +63,6 @@ public:
 			{ "UnitCreatePoint",				INI::parseCoord3D,							nullptr, offsetof( QueueProductionExitUpdateModuleData, m_unitCreatePoint ) },
 			{ "NaturalRallyPoint",			INI::parseCoord3D,							nullptr, offsetof( QueueProductionExitUpdateModuleData, m_naturalRallyPoint ) },
 			{ "ExitDelay",							INI::parseDurationUnsignedInt,	nullptr, offsetof( QueueProductionExitUpdateModuleData, m_exitDelayData ) },
-			{ "ExitDelayR4",						INI::parseDurationUnsignedInt,	nullptr, offsetof( QueueProductionExitUpdateModuleData, m_exitDelayR4 ) },	// (S-A3)
 			{ "AllowAirborneCreation",	INI::parseBool,									nullptr, offsetof( QueueProductionExitUpdateModuleData, m_allowAirborneCreationData ) },
 			{ "InitialBurst",						INI::parseUnsignedInt,					nullptr, offsetof( QueueProductionExitUpdateModuleData, m_initialBurst ) },
 			{ nullptr, nullptr, nullptr, 0 }

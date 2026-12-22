@@ -32,7 +32,6 @@
 
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
-#include "Common/LogicSwitch.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -49,7 +48,6 @@
 #include "GameLogic/Module/GarrisonContain.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 
@@ -557,148 +555,8 @@ GarrisonContain::~GarrisonContain()
 	and, if checkCapacity is TRUE, does this container have enough space
 	left to hold the given unit? */
 // ------------------------------------------------------------------------------------------------
-static Bool ra3ContestGarrisonOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTEST_GARRISON_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
-}
-
-static Bool ra3HasStatusName(const Object *obj, const AsciiString &st)
-{
-	if (!obj || st.isEmpty())
-		return FALSE;
-	if (RA3WeaponStatuses::isOn(obj, st.str()))
-		return TRUE;
-	const Int bit = ObjectStatusMaskType::getSingleBitFromName(st.str());
-	return bit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)bit);
-}
-
-Bool GarrisonContain::ra3CanContest(const Object *obj) const
-{
-	if (!obj || !ra3ContestGarrisonOn())
-		return FALSE;
-	const GarrisonContainModuleData *modData = getGarrisonContainModuleData();
-	if (!modData->m_ra3Contestable || modData->m_ra3RequiredClearingStatus.empty())
-		return FALSE;
-	const Object *us = getObject();
-	if (!us || us->isEffectivelyDead())
-		return FALSE;
-	for (const AsciiString &fs : modData->m_ra3ForbiddenContainerStatus)
-		if (ra3HasStatusName(us, fs))
-			return FALSE;
-	for (const AsciiString &rs : modData->m_ra3RequiredClearingStatus)
-		if (!ra3HasStatusName(obj, rs))
-			return FALSE;
-	if (getContainCount() <= 0)
-		return FALSE;
-	const ContainedItemsList &containList = getContainList();
-	for (ContainedItemsList::const_iterator it = containList.begin(); it != containList.end(); ++it)
-	{
-		const Object *occ = *it;
-		if (occ && !occ->isEffectivelyDead() && occ->getID() != obj->getID() && obj->getRelationship(occ) != ALLIES)
-			return TRUE;
-	}
-	return FALSE;
-}
-
-Bool GarrisonContain::ra3CanAlwaysEnter(const Object *obj) const
-{
-	return ra3CanContest(obj) || OpenContain::ra3CanAlwaysEnter(obj);
-}
-
-void GarrisonContain::addToContain(Object *rider)
-{
-	if (rider && ra3CanContest(rider))
-	{
-		const GarrisonContainModuleData *modData = getGarrisonContainModuleData();
-		Object *us = getObject();
-		Object *occ = nullptr;
-		const ContainedItemsList &containList = getContainList();
-		for (ContainedItemsList::const_iterator it = containList.begin(); it != containList.end(); ++it)
-		{
-			Object *cand = *it;
-			if (cand && !cand->isEffectivelyDead() && cand->getID() != rider->getID() && rider->getRelationship(cand) != ALLIES)
-			{
-				occ = cand;
-				break;
-			}
-		}
-		if (occ)
-		{
-			removeFromContain(occ, FALSE);
-			auto ejectUnit = [&](Object *u)
-			{
-				Coord3D ejPos = *us->getPosition();
-				Real vx = GameLogicRandomValueReal(-1.0f, 1.0f);
-				Real vy = GameLogicRandomValueReal(-1.0f, 1.0f);
-				Real vz = 1.0f;
-				const Real len = sqrtf(vx * vx + vy * vy + vz * vz);
-				if (len > 0.0001f)
-				{
-					vx = vx / len * modData->m_ra3EjectSpeed;
-					vy = vy / len * modData->m_ra3EjectSpeed;
-					vz = vz / len * modData->m_ra3EjectSpeed;
-				}
-				ejPos.z += us->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
-				u->setPosition(&ejPos);
-				if (PhysicsBehavior *phys = u->getPhysics())
-				{
-					Coord3D force;
-					force.x = vx * phys->getMass();
-					force.y = vy * phys->getMass();
-					force.z = vz * phys->getMass();
-					phys->applyMotiveForce(&force);
-				}
-			};
-			const ObjectID occID = occ->getID();
-			const ObjectID riderID = rider->getID();
-			ejectUnit(occ);
-			ejectUnit(rider);
-			{
-				DamageInfo dmg;
-				dmg.in.m_damageType = DAMAGE_UNRESISTABLE;
-				dmg.in.m_deathType = DEATH_NORMAL;
-				dmg.in.m_sourceID = riderID;
-				dmg.in.m_amount = HUGE_DAMAGE_AMOUNT;
-				dmg.in.m_kill = TRUE;
-				occ->attemptDamage(&dmg);
-			}
-			{
-				DamageInfo dmg;
-				dmg.in.m_damageType = DAMAGE_UNRESISTABLE;
-				dmg.in.m_deathType = DEATH_NORMAL;
-				dmg.in.m_sourceID = occID;
-				dmg.in.m_amount = HUGE_DAMAGE_AMOUNT;
-				dmg.in.m_kill = TRUE;
-				rider->attemptDamage(&dmg);
-			}
-			recalcApparentControllingPlayer();
-			return;
-		}
-	}
-	OpenContain::addToContain(rider);
-}
-
 Bool GarrisonContain::isValidContainerFor(const Object* obj, Bool checkCapacity) const
 {
-	// OpenCNC (rules 4, Phase 1B-2: ContestableGarrisonContain 0x71F2A0 + 0x750180, E1/E2)
-	// When contesting an enemy-occupied garrison, skip capacity and relationship checks.
-	if (ra3CanContest(obj))
-	{
-		const GarrisonContainModuleData *modData = getGarrisonContainModuleData();
-		const Object *us = getObject();
-		if (obj->isAnyKindOf(modData->m_allowInsideKindOf) == FALSE ||
-			obj->isAnyKindOf(modData->m_forbidInsideKindOf) == TRUE)
-			return false;
-		if (modData->m_passengerFilter.isSet() && !modData->m_passengerFilter.matches(obj, us))
-			return false;
-		if (us->getBodyModule()->getHealth() <= 0.0f)
-			return false;
-		if (us->getBodyModule()->getDamageState() == BODY_REALLYDAMAGED && !us->isKindOf(KINDOF_GARRISONABLE_UNTIL_DESTROYED))
-			return false;
-		return !obj->isKindOf(KINDOF_NO_GARRISON);
-	}
-
 	// extend functionality // this just tests kindof masks
 	if( OpenContain::isValidContainerFor( obj, checkCapacity ) == false )
 		return false;
@@ -1374,11 +1232,6 @@ void GarrisonContain::recalcApparentControllingPlayer()
 
 		Player* controller = rider->getControllingPlayer();
 		Team *team = controller ? controller->getDefaultTeam() : nullptr;
-		// (OpenCNC, Red Alert 3: a player's own building, a bunker, stays the player's whoever is inside; a civilian
-		// one goes to whoever garrisoned it)
-		const Player *original = m_originalTeam ? m_originalTeam->getControllingPlayer() : nullptr;
-		if (TheGlobalData->m_ra3Only && original && original->isPlayableSide())
-			team = nullptr;
 		if( team )
 		{
 			getObject()->setTeam( team );
@@ -1416,36 +1269,6 @@ void GarrisonContain::recalcApparentControllingPlayer()
 			draw->setModelConditionState( MODELCONDITION_GARRISONED );
 		else
 			draw->clearModelConditionState( MODELCONDITION_GARRISONED );
-
-		// OpenCNC (Red Alert 3, 2026-10-28): a civilian building's garrison flag on its roof (Includes/
-		// GarrisonFlagArmor*Draw.xml: GARRISONED with USER_1 the Allies' flag, USER_2 the Soviets', USER_3 the Empire's).
-		// Red Alert 3 sets those by ModelConditionUpgrade from its owner's faction upgrade (BaseCivilianStructure:
-		// Upgrade_AlliesFaction ..., each PlayerTemplate's InitialUpgrade), which the players here have not got: here by
-		// the side of whoever is inside (the original, test2 f1580: the hotel garrisoned by the Allies flies their flag)
-		if (TheGlobalData->m_ra3Only)
-		{
-			const Player *original = m_originalTeam ? m_originalTeam->getControllingPlayer() : nullptr;
-			if (!(original && original->isPlayableSide()))
-			{
-				ModelConditionFlags sides, side;
-				sides.set( MODELCONDITION_USER_1 );
-				sides.set( MODELCONDITION_USER_2 );
-				sides.set( MODELCONDITION_USER_3 );
-				if ( setModelGarrisoned )
-				{
-					const Player *p = getContainList().front()->getControllingPlayer();
-					const AsciiString s = p ? p->getSide() : AsciiString::TheEmptyString;
-					if ( s == "Allies" )
-						side.set( MODELCONDITION_USER_1 );
-					else if ( s == "Soviet" )
-						side.set( MODELCONDITION_USER_2 );
-					else if ( s == "Japan" )
-						side.set( MODELCONDITION_USER_3 );
-				}
-				draw->clearAndSetModelConditionFlags( sides, side );
-			}
-		}
-
 
 		// Handle the team color that is rendered
 		const Player* controller = getApparentControllingPlayer(ThePlayerList->getLocalPlayer());
@@ -1895,9 +1718,8 @@ Bool GarrisonContain::isPassengerAllowedToFire( ObjectID id ) const
 {
 
   const Object *self = getObject();
-  if ( self && self->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze
+  if ( self && self->isDisabledByType( DISABLED_SUBDUED ) )
     return FALSE;
-	// (OpenCNC, Red Alert 3) those that do not let them
 	if ( getGarrisonContainModuleData()->m_passengersHoldFire )
 		return FALSE;
 

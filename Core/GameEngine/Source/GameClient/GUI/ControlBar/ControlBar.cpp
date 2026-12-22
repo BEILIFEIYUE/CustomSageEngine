@@ -2660,11 +2660,10 @@ void ControlBar::setPortraitByObject( Object *obj )
 				setPortraitByObject( nullptr );
 				return;
 			}
-			StealthUpdate *stealth = obj->getStealth();
-			if( stealth && stealth->isDisguised() )
+			if( obj->isDisguised() )
 			{
 				//Fake player upgrades too!
-				player = ThePlayerList->getNthPlayer( stealth->getDisguisedPlayerIndex() );
+				player = ThePlayerList->getNthPlayer( obj->getDisguisedPlayerIndex() );
 			}
 		}
 

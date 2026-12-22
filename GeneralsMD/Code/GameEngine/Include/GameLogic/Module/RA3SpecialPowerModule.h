@@ -1,0 +1,161 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3SpecialPowerModule.h -- Red Alert 3's SpecialPowerModule (1:1 module for
+// SpecialPower.xsd, completely independent of Zero Hour SpecialPowerModule).
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/AudioEventRTS.h"
+#include "Common/DisabledTypes.h"
+#include "Common/Module.h"
+#include "Common/Science.h"
+#include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/WeaponEffect.h"
+
+#include <vector>
+
+class Object;
+class SpecialPowerTemplate;
+class Waypoint;
+struct FieldParse;
+
+//-------------------------------------------------------------------------------------------------
+class RA3SpecialPowerModuleData : public BehaviorModuleData
+{
+public:
+	RA3SpecialPowerModuleData();
+
+	static void buildFieldParse(MultiIniFieldParse &p);
+
+	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	AudioEventRTS m_initiateSound;
+	Bool m_updateModuleStartsAttack = FALSE;
+	Bool m_startsPaused = FALSE;
+	Bool m_startsReady = FALSE;
+	Bool m_scriptedSpecialPowerOnly = FALSE;
+	AsciiString m_selfAttributeModifier;
+	AsciiString m_areaModifier;
+	Real m_areaModifierRange = 0.0f;
+	std::vector<AsciiString> m_areaModifierAffects;
+	DisabledMaskType m_disabledTypesToIgnore;
+	AsciiString m_leechTrigger;
+	AsciiString m_leechFrom;
+	WeaponObjectFilter m_areaModifierFilter;
+	Bool m_idleWhenStarting = FALSE;
+	Bool m_ignoreTemporarilyBusy = FALSE;
+	Int m_objectFilterDistType = 0;
+	Bool m_hasCanAffectFilter = FALSE;
+	WeaponObjectFilter m_canAffectFilter;
+	AsciiString m_setModelCondition;
+	UnsignedInt m_setModelConditionTime = 0;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3SpecialPowerModule : public BehaviorModule,
+                              public SpecialPowerModuleInterface
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SpecialPowerModule, "RA3SpecialPowerModule" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SpecialPowerModule, RA3SpecialPowerModuleData )
+
+public:
+	RA3SpecialPowerModule( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype provided by memory pool declaration
+
+	static Int getInterfaceMask() { return MODULEINTERFACE_SPECIAL_POWER; }
+
+	// BehaviorModule
+	virtual SpecialPowerModuleInterface *getSpecialPower() override { return this; }
+
+	// SpecialPowerModuleInterface
+	virtual Bool isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const override;
+	virtual Bool isReady() const override;
+	virtual Real getPercentReady() const override;
+	virtual UnsignedInt getReadyFrame() const override;
+	UnsignedInt getReadyFrame() { return m_availableOnFrame; }
+	virtual AsciiString getPowerName() const override;
+	virtual const SpecialPowerTemplate *getSpecialPowerTemplate() const override;
+	virtual ScienceType getRequiredScience() const override;
+	virtual void onSpecialPowerCreation() override;
+	virtual void setReadyFrame( UnsignedInt frame ) override;
+	virtual void pauseCountdown( Bool pause ) override;
+	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
+	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
+	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
+	virtual void doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions ) override;
+	virtual void markSpecialPowerTriggered( const Coord3D *location ) override;
+	virtual void startPowerRecharge() override;
+	virtual const AudioEventRTS &getInitiateSound() const override;
+	virtual Bool startsReady() const override;
+	virtual Bool isScriptOnly() const override;
+	virtual const ThingTemplate *getReferenceThingTemplate() const override { return nullptr; }
+
+	// RA3-specific SpecialPower extensions (not on ZH SpecialPowerModuleInterface)
+	virtual void doSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions );
+	Bool ignoresTemporarilyBusy() const { return getRA3SpecialPowerModuleData()->m_ignoreTemporarilyBusy; }
+	Bool isCountdownPaused() const;
+	const RA3SpecialPowerModuleData *getSpecialPowerData() const { return getRA3SpecialPowerModuleData(); }
+
+	static RA3SpecialPowerModule *fromInterface( SpecialPowerModuleInterface *spi );
+	static const RA3SpecialPowerModule *fromInterface( const SpecialPowerModuleInterface *spi );
+	static Bool isUpdateForPower( const BehaviorModule *m, const SpecialPowerTemplate *sp );
+
+	static Bool ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
+								Bool only83FA00 = FALSE );
+	static Bool ra3PathLineOn();
+	static Bool ra3PointsUncheckedOn();
+	static Bool ra3DisablePauseOn();
+	static Bool ra3LeechOn();
+	static Bool ra3AreaFilterOn();
+	static Bool ra3DisabledGateOn();
+	static Bool ra3BuiltChargeOn();
+	static void ra3ChargeOnBuilt( Object *obj );
+	static Bool ra3SharedBuiltOn();
+	static Bool ra3SharedPauseOn();
+	Bool ra3SharedSourceUsable() const;
+	static Bool ra3SharedTimerLog();
+	Bool ra3PausesFor( const DisabledMaskType &flags ) const;
+	void ra3Leech( ScienceType science );
+	UnsignedInt ra3TotalFrames() const;
+
+	static Bool s_ra3FromAI;
+
+protected:
+	virtual void onTriggerSpecialPower( const Coord3D *location ) { (void)location; }
+
+	Bool initiateIntentToDoSpecialPower( const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions );
+	void triggerSpecialPower( const Coord3D *location );
+	Bool ra3CanAfford() const;
+	Bool isBlockedByDisabled() const;
+	Bool ra3GateBlocks() const;
+	Bool ra3ConditionsAllow( const Object *target ) const;
+	Bool ra3SharedSyncOnCreation();
+	Int ra3ReloadFrames() const;
+	static Bool ra3ReloadTruncOn( const SpecialPowerTemplate *sp );
+	void createViewObject( const Coord3D *location );
+	void aboutToDoSpecialPower( const Coord3D *location );
+
+	UnsignedInt m_availableOnFrame = 0;
+	Int m_pausedCount = 0;
+	UnsignedInt m_pausedOnFrame = 0;
+	Real m_pausedPercent = 0.0f;
+	UnsignedInt m_chargeFrames = 0;
+};

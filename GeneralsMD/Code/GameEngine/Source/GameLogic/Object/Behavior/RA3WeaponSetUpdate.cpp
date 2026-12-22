@@ -1,0 +1,220 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3WeaponSetUpdate.cpp -- Red Alert 3's WeaponSetUpdate (1:1 module).
+
+#include "PreRTS.h"
+
+#include "GameLogic/Module/RA3WeaponSetUpdate.h"
+
+#include "Common/Player.h"
+#include "Common/Upgrade.h"
+#include "Common/Xfer.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/WeaponSet.h"
+
+namespace
+{
+const Int UPGRADE_BIT_COUNT = 5;
+const WeaponSetType UPGRADE_BITS[UPGRADE_BIT_COUNT] = {
+	WEAPONSET_RA3_UPGRADE_BIT0, WEAPONSET_RA3_UPGRADE_BIT1,
+	WEAPONSET_RA3_UPGRADE_BIT2, WEAPONSET_RA3_UPGRADE_BIT3,
+	WEAPONSET_RA3_UPGRADE_BIT4
+};
+const Int UPGRADE_INDEX_MASK = (1 << UPGRADE_BIT_COUNT) - 1;
+
+void setUpgradeIndex(Object *obj, Int index)
+{
+	WeaponSetFlags which, on;
+	for (Int b = 0; b < UPGRADE_BIT_COUNT; ++b)
+	{
+		which.set(UPGRADE_BITS[b]);
+		if (index >> b & 1)
+			on.set(UPGRADE_BITS[b]);
+	}
+	obj->setRA3WeaponSetFlags(which, on);
+}
+
+void parseWeaponUpgrades(INI *, void *, void *store, const void *)
+{
+	std::vector<RA3WeaponSetUpdateModuleData::Entry> &list =
+		*static_cast<std::vector<RA3WeaponSetUpdateModuleData::Entry> *>(store);
+	for (const char *tok = INI::getNextTokenOrNull(); tok; tok = INI::getNextTokenOrNull())
+	{
+		RA3WeaponSetUpdateModuleData::Entry e;
+		e.upgradeName = tok;
+		list.push_back(e);
+	}
+}
+} // namespace
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpdateModuleData::Entry::resolveMask() const
+{
+	if (maskInit)
+		return;
+	maskInit = TRUE;
+	mask.clear();
+	if (upgradeName.isNotEmpty() && TheUpgradeCenter != nullptr)
+		if (const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(upgradeName))
+			mask = ut->getUpgradeMask();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	BehaviorModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "WeaponUpgrades", parseWeaponUpgrades, nullptr, offsetof(RA3WeaponSetUpdateModuleData, m_weaponUpgrades) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3WeaponSetUpdate::RA3WeaponSetUpdate( Thing *thing, const ModuleData *moduleData )
+	: BehaviorModule( thing, moduleData )
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3WeaponSetUpdate::~RA3WeaponSetUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponSetUpdate::testUpgradeConditions( const UpgradeMaskType &keyMask ) const
+{
+	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
+	for (const RA3WeaponSetUpdateModuleData::Entry &e : d->m_weaponUpgrades)
+	{
+		e.resolveMask();
+		if (e.mask.any() && keyMask.testForAll(e.mask))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponSetUpdate::wouldUpgrade( const UpgradeMaskType &keyMask ) const
+{
+	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
+	Int found = 0;
+	for (size_t i = 0; i < d->m_weaponUpgrades.size(); ++i)
+	{
+		d->m_weaponUpgrades[i].resolveMask();
+		if (d->m_weaponUpgrades[i].mask.any() && keyMask.testForAll(d->m_weaponUpgrades[i].mask))
+			found = (Int)(i + 1);
+	}
+	return found > 0 && found != m_activeIndex;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponSetUpdate::attemptUpgrade( const UpgradeMaskType &keyMask )
+{
+	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
+	if (d->m_weaponUpgrades.empty())
+		return FALSE;
+	// Match original behavior: the latest granted upgrade wins; if m_activeIndex is still in keyMask,
+	// check whether a different upgrade in keyMask was newly granted.
+	Int chosen = 0;
+	for (size_t i = 0; i < d->m_weaponUpgrades.size(); ++i)
+	{
+		d->m_weaponUpgrades[i].resolveMask();
+		if (d->m_weaponUpgrades[i].mask.any() && keyMask.testForAll(d->m_weaponUpgrades[i].mask))
+		{
+			const Int idx = (Int)(i + 1);
+			if (idx != m_activeIndex)
+			{
+				chosen = idx;
+				break;
+			}
+			chosen = idx;
+		}
+	}
+	if (chosen > 0 && chosen != m_activeIndex)
+	{
+		m_activeIndex = chosen;
+		setUpgradeIndex(getObject(), m_activeIndex & UPGRADE_INDEX_MASK);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3WeaponSetUpdate::resetUpgrade( const UpgradeMaskType &keyMask )
+{
+	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
+	if (m_activeIndex <= 0 || (size_t)m_activeIndex > d->m_weaponUpgrades.size())
+		return FALSE;
+	const RA3WeaponSetUpdateModuleData::Entry &cur = d->m_weaponUpgrades[(size_t)(m_activeIndex - 1)];
+	cur.resolveMask();
+	if (!cur.mask.any() || !cur.mask.testForAny(keyMask))
+		return FALSE;
+
+	// Current weapon upgrade was removed: check if any other weapon upgrade is still active
+	Object *obj = getObject();
+	UpgradeMaskType remaining = obj->getObjectCompletedUpgradeMask();
+	if (obj->getControllingPlayer() != nullptr)
+		remaining.set(obj->getControllingPlayer()->getCompletedUpgradeMask());
+	remaining.clear(keyMask);
+
+	Int fallback = 0;
+	for (size_t i = 0; i < d->m_weaponUpgrades.size(); ++i)
+	{
+		d->m_weaponUpgrades[i].resolveMask();
+		if (d->m_weaponUpgrades[i].mask.any() && remaining.testForAll(d->m_weaponUpgrades[i].mask))
+		{
+			fallback = (Int)(i + 1);
+			break;
+		}
+	}
+	m_activeIndex = fallback;
+	setUpgradeIndex(obj, m_activeIndex & UPGRADE_INDEX_MASK);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpdate::forceRefreshUpgrade()
+{
+	if (m_activeIndex > 0)
+		setUpgradeIndex(getObject(), m_activeIndex & UPGRADE_INDEX_MASK);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpdate::crc( Xfer *xfer )
+{
+	BehaviorModule::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpdate::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	BehaviorModule::xfer( xfer );
+	xfer->xferInt( &m_activeIndex );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3WeaponSetUpdate::loadPostProcess()
+{
+	BehaviorModule::loadPostProcess();
+}

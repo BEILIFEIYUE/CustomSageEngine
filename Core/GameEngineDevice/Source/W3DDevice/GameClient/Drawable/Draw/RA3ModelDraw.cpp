@@ -43,6 +43,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/Module/RA3AnimationSoundClientBehavior.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Mouse.h"
@@ -58,17 +59,20 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
-#include "GameLogic/Module/RA3Construction.h"
-#include "GameLogic/Module/RA3DisguiseUpdate.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
-#include "GameLogic/Module/RA3Upgrades.h"
+#include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "Common/FramePacer.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Locomotor.h"
@@ -2350,7 +2354,7 @@ struct Runtime
 	float fxFrame = -1;
 	// (the miner module) the object's dock with a turntable (asked once), the table's pivot in the model drawn
 	bool dockAsked = false;
-	DockUpdateInterface *dock = nullptr;
+	const RA3QueueDockBehavior *dock = nullptr;
 	const RA3Render::Model *tableModel = nullptr;
 	int tablePivot = -1;
 
@@ -2677,11 +2681,14 @@ float animationFrame(const Runtime &r, const Object *obj, bool &done, float subF
 		// how much of a full one it holds (its cells sink into the ground one by one: the first frame full, the last
 		// empty)
 		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
+		const RA3OreNodeBehavior *oreNode = obj ? RA3OreNodeBehavior::of(obj) : nullptr;
 		const SupplyWarehouseDockUpdate *w =
-			obj ? static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)) : nullptr;
-		if (w && w->getStartingBoxes() > 0)
+			(!oreNode && obj) ? static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)) : nullptr;
+		const Int startBoxes = oreNode ? oreNode->getStartingBoxes() : (w ? w->getStartingBoxes() : 0);
+		const Int curBoxes = oreNode ? oreNode->getBoxesStored() : (w ? w->getBoxesStored() : 0);
+		if (startBoxes > 0)
 		{
-			const float held = (float)w->getBoxesStored() / (float)w->getStartingBoxes();
+			const float held = (float)curBoxes / (float)startBoxes;
 			return (1.0f - (held < 0 ? 0 : held > 1 ? 1 : held)) * last;
 		}
 		return r.startFrame;
@@ -3596,7 +3603,7 @@ void forgetStates(const std::unordered_set<const Sage::Asset *> &)
 }
 const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetStates), true);
 // (2026-10-28) the Mirage tank's disguise by the ground it stands on (TerrainData): the terrain drawing's kind of ground
-const bool s_terrainClass = (RA3DisguiseUpdate::setTerrainClassQuery(&RA3TerrainRender::terrainClassAt), true);
+const bool s_terrainClass = (RA3SpecialDisguiseUpdate::setTerrainClassQuery(&RA3TerrainRender::terrainClassAt), true);
 
 /// (R10.15, the user's issue 25) a disguise draw (InvertStealthOpacity: the Mirage tank's): while its object is
 /// disguised and keeps its own drawable (its own player's and its allies' view: StealthUpdate::changeVisualDisguise),
@@ -3610,14 +3617,13 @@ void showDisguise(Runtime &r, const Drawable *draw, const Object *obj)
 	const ModelState *m = currentModelState(r);
 	const RA3Render::Model *want = m ? m->model : nullptr;
 	if (obj && draw && draw->getTemplate() == obj->getTemplate() && obj->testStatus(OBJECT_STATUS_DISGUISED))
-		if (StealthUpdate *st = obj->getStealth())
-			if (st->isDisguised())
-			{
-				want = defaultModelOf(st->getDisguisedTemplate());
-				const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
-				if (blink && (frame + 15) % 30 >= 14)
-					want = nullptr;
-			}
+		if (obj->isDisguised())
+		{
+			want = defaultModelOf(obj->getDisguisedTemplate());
+			const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+			if (blink && (frame + 15) % 30 >= 14)
+				want = nullptr;
+		}
 	if (want != r.model)
 	{
 		r.model = want;
@@ -3657,7 +3663,7 @@ void stopParticles(Runtime &r)
 /// its start; going round a loop: to its end, then from its start), for the drawable's conditions now
 void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimationData *anim, float frame)
 {
-	if (!r.states || r.states->sounds.empty() || !draw || !TheAudio)
+	if (!r.states || !draw || !TheAudio)
 		return;
 	const bool restarted = anim != r.soundAnim || r.animState != r.soundAnimState;
 	const float from = restarted ? -1.0f : r.soundFrame;
@@ -3669,6 +3675,10 @@ void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimat
 	// (E161 12-06, PT6-4) the unpack read as the data's STRUCTURE_UNPACKING (RequiredMC: the Japanese yard's unpack sounds)
 	const ModelConditionFlags now = ra3UnpackAsData(draw->getModelConditionFlags());
 	const bool wrapped = !restarted && frame < from;
+	if (RA3AnimationSoundClientBehavior::notifyAnimationFrames(draw, anim->asset->instanceId, now, from, frame, wrapped ? TRUE : FALSE))
+		return;
+	if (r.states->sounds.empty())
+		return;
 	for (const AnimSound &s : r.states->sounds)
 	{
 		if (s.anim != anim->asset->instanceId || !now.testSetAndClear(s.required, s.excluded))
@@ -4886,12 +4896,12 @@ void RA3ModelDraw::poseNow()
 	unsigned controlCount = 0;
 	const float yawAxisY = (r.states && r.states->useYAxisForTurretRotation) ? 1.0f : 0.0f;
 	const float yawAxisZ = (r.states && r.states->useYAxisForTurretRotation) ? 0.0f : 1.0f;
-	if (obj && obj->getAI() && AIUpdateInterface::rauMultiTurretOn(obj) && r.turretPivots.size() >= 2)
+	if (obj && obj->getAI() && RA3AIUpdateInterface::rauMultiTurretOn(obj) && r.turretPivots.size() >= 2)
 	{
 		for (const Runtime::TurretBonePair &bp : r.turretPivots)
 		{
 			Real angle = 0, pitch = 0;
-			if (!obj->getAI()->ra3GetTurretRotAndPitchBySlotId(bp.id, &angle, &pitch))
+			if (!RA3AIUpdateInterface::fromAI(obj->getAI())->ra3GetTurretRotAndPitchBySlotId(bp.id, &angle, &pitch))
 				continue;
 			if (bp.yawPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
@@ -4932,14 +4942,14 @@ void RA3ModelDraw::poseNow()
 	if (obj && !r.dockAsked)
 	{
 		r.dockAsked = true;
-		r.dock = const_cast<Object *>(obj)->getDockUpdateInterface();
+		r.dock = RA3QueueDockBehavior::of(obj);
 	}
 	if (r.dock)
 	{
 		AsciiString bone;
 		Real angle = 0;
 		const Real at = (Real)TheGameLogic->getFrame() - 1.0f + std::min(1.0f, TheFramePacer->getLogicFramePhase());
-		if (r.dock->getRA3TurnTable(bone, at, angle))
+		if (r.dock->getTurnTable(bone, at, angle))
 		{
 			if (r.tableModel != r.model)
 			{
@@ -7256,7 +7266,7 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	if (obj && TheGlobalData->m_ra3Only && d->m_gameObject.isNotEmpty())
 		if (const Weapon *w = obj->getWeaponInWeaponSlot(wslot))
 		{
-			const Int wantSlotId = AIUpdateInterface::rauMultiTurretOn(obj) ? obj->getRA3SlotIdOf(wslot) : -1;
+			const Int wantSlotId = RA3AIUpdateInterface::rauMultiTurretOn(obj) ? obj->getRA3SlotIdOf(wslot) : -1;
 			if (wantSlotId > 0 && rauOrderingInSlot(idOf(d->m_gameObject), wantSlotId, w->getTemplate(), ordering))
 			{
 				slotId = wantSlotId;

@@ -37,7 +37,7 @@
 #include "GameClient/FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameLogic/Module/DumbProjectileBehavior.h"
+#include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 
@@ -158,10 +158,6 @@ void RA3ShieldSphereUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3ScanFrequency", INI::parseReal, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_ra3ScanFrequency) },
 		{ "RA3PositionOffset", INI::parseCoord3D, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_ra3Offset) },
 		{ "RA3InitiallyActive", INI::parseBool, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_ra3InitiallyActive) },
-		{ "YurikoReflect", INI::parseBool, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_yurikoReflect) },
-		{ "MajorShieldHitFX", INI::parseFXList, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_majorShieldHitFX) },
-		{ "MinorShieldHitFX", INI::parseFXList, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_minorShieldHitFX) },
-		{ "MinorShieldDamageTypes", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_minorShieldDamageTypes) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -180,6 +176,16 @@ RA3ShieldSphereUpdate::~RA3ShieldSphereUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+const RA3ShieldSphereUpdate *RA3ShieldSphereUpdate::of(const Object *obj)
+{
+	if (!obj)
+		return nullptr;
+	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
+		if (const RA3ShieldSphereUpdate *s = dynamic_cast<const RA3ShieldSphereUpdate *>(*m))
+			return s;
+	return nullptr;
+}
+
 Real RA3ShieldSphereUpdate::getRadius() const
 {
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
@@ -256,7 +262,7 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 	// reads KindOf 4, not status 51; R47B-10's "717410 drops it for IMMOBILE" was the KindOf) the message 51 not sent: the original's goes
 	// to nothing, so ours is the same: no longer a STAND-IN (the comment only). A move under way: held from the next frame, on after it
 	// is down (R51C-86-4: doLocomotor's gate). GGC_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
-	if (getRA3ShieldSphereUpdateModuleData()->m_yurikoReflect)
+	if (isYurikoReflectShield())
 		RA3WeaponStatuses::set(obj, "SHIELDED", on);
 	else if (ra3ShieldImmobileOn())
 		RA3WeaponStatuses::set(obj, "IMMOBILE", on);
@@ -422,9 +428,9 @@ Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *dama
 			continue;
 		const Real incomingAmt = damage->in.m_amount;
 		shield->m_absorbed += incomingAmt;
-		if (shield->getRA3ShieldSphereUpdateModuleData()->m_yurikoReflect)
+		if (shield->isYurikoReflectShield())
 			if (Object *src = TheGameLogic->findObjectByID(damage->in.m_sourceID))
-				shield->ra3ReflectToSource(src, incomingAmt, damage->in.m_damageType, nullptr);
+				shield->onShieldAbsorbedDamage(src, incomingAmt, damage->in.m_damageType, nullptr);
 		const Real maxDamage = shield->getRA3ShieldSphereUpdateModuleData()->m_maxDamage;
 		if (maxDamage > 0.0f && shield->m_absorbed >= maxDamage)
 			shield->down();
@@ -658,49 +664,10 @@ Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, 
 		m_absorbed = top;
 	if (damage->in.m_amount > over)
 		damage->in.m_amount = over;
-	if (d->m_yurikoReflect && origAmount > over)
+	if (isYurikoReflectShield() && origAmount > over)
 		if (Object *mutableSrc = TheGameLogic->findObjectByID(damage->in.m_sourceID))
-			ra3ReflectToSource(mutableSrc, origAmount - over, type, nullptr);
+			onShieldAbsorbedDamage(mutableSrc, origAmount - over, type, nullptr);
 	return over <= 0.0f;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3ShieldSphereUpdate::ra3ReflectToSource(Object *source, Real amount, DamageType incomingType, const Coord3D *hitPos) const
-{
-	static Bool s_reflecting = FALSE;
-	if (s_reflecting || !source || source->isEffectivelyDead())
-		return;
-	const Object *owner = getObject();
-	if (!owner || source == owner || source->getTeam() == owner->getTeam())
-		return;
-	if (incomingType == DAMAGE_UNRESISTABLE)
-		return;
-	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
-	Bool isMinor = FALSE;
-	if (incomingType >= 0 && incomingType < DAMAGE_NUM_TYPES)
-	{
-		const char *nm = DamageTypeFlags::getBitNames()[incomingType];
-		for (const AsciiString &m : d->m_minorShieldDamageTypes)
-			if (nm && m.compareNoCase(nm) == 0)
-			{
-				isMinor = TRUE;
-				break;
-			}
-	}
-	const FXList *fx = isMinor && d->m_minorShieldHitFX ? d->m_minorShieldHitFX : d->m_majorShieldHitFX;
-	if (fx)
-		FXList::doFXPos(fx, hitPos ? hitPos : owner->getPosition());
-	if (amount > 0.0f)
-	{
-		s_reflecting = TRUE;
-		DamageInfo refl;
-		refl.in.m_damageType = DAMAGE_UNRESISTABLE;
-		refl.in.m_deathType = DEATH_NORMAL;
-		refl.in.m_sourceID = owner->getID();
-		refl.in.m_amount = amount;
-		source->attemptDamage(&refl);
-		s_reflecting = FALSE;
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -780,24 +747,23 @@ void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
 		else
 			++i;
 	}
-	static const NameKeyType dumbKey = NAMEKEY("DumbProjectileBehavior");
 	for (size_t i = 0; i < s_shots.size(); )
 	{
 		Object *shot = TheGameLogic->findObjectByID(s_shots[i]);
 		RA3BezierProjectileUpdate *bezier = shot ? RA3BezierProjectileUpdate::of(shot) : nullptr;
 		if (bezier != nullptr && !bezier->ra3Registered())
 			bezier = nullptr;
-		DumbProjectileBehavior *dumb = (shot && bezier == nullptr) ? static_cast<DumbProjectileBehavior *>(shot->findUpdateModule(dumbKey)) : nullptr;
-		if (dumb != nullptr && !dumb->ra3Registered())
-			dumb = nullptr;
-		if (bezier == nullptr && dumb == nullptr)
+		RA3ProjectileUpdate *proj = (shot && bezier == nullptr) ? RA3ProjectileUpdate::of(shot) : nullptr;
+		if (proj != nullptr && !proj->ra3Registered())
+			proj = nullptr;
+		if (bezier == nullptr && proj == nullptr)
 		{
 			s_shots[i] = s_shots.back();
 			s_shots.pop_back();
 			continue;
 		}
 		if (!s_up.empty())
-			ra3SweepShot(shot, dumb, bezier);
+			ra3SweepShot(shot, proj, bezier);
 		++i;
 	}
 }
@@ -811,10 +777,10 @@ void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
 	2 = ALLIES (SHD-10 2: no more a stand-in). The last one met, not the nearest: 772C40 compares each hit with a constant FLT_MAX
 	(772DC3, E2), never updated: the original's bug, kept (r48_result_A-cont 7-1; a new rule: the hit nearest the step's start) */
 //-------------------------------------------------------------------------------------------------
-void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, DumbProjectileBehavior *dumb, RA3BezierProjectileUpdate *bezier)
+void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj, RA3BezierProjectileUpdate *bezier)
 {
 	Coord3D from, to;
-	const Bool hasSeg = bezier != nullptr ? bezier->ra3SweepSegment(from, to) : (dumb != nullptr && dumb->ra3SweepSegment(from, to));
+	const Bool hasSeg = bezier != nullptr ? bezier->ra3SweepSegment(from, to) : (proj != nullptr && proj->ra3SweepSegment(from, to));
 	if (!hasSeg)
 		return;
 	const Real ex = from.x - to.x, ey = from.y - to.y, ez = from.z - to.z;
@@ -857,18 +823,11 @@ void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, DumbProjectileBehavior *d
 		fprintf(stderr, "[ra3shield] frame %u %s %u catches %s %u at %.1f %.1f %.1f (its middle %.1f %.1f %.1f, radius %.1f, off it %.2f; the step %.1f %.1f %.1f -> %.1f %.1f %.1f)\n",
 			TheGameLogic->getFrame(), owner->getTemplate()->getName().str(), (unsigned)owner->getID(), shot->getTemplate()->getName().str(),
 			(unsigned)shot->getID(), at.x, at.y, at.z, middle.x, middle.y, middle.z, radius, gap, from.x, from.y, from.z, to.x, to.y, to.z);
-	if (caught->getRA3ShieldSphereUpdateModuleData()->m_yurikoReflect)
-	{
-		const FXList *fx = caught->getRA3ShieldSphereUpdateModuleData()->m_minorShieldHitFX
-			? caught->getRA3ShieldSphereUpdateModuleData()->m_minorShieldHitFX
-			: caught->getRA3ShieldSphereUpdateModuleData()->m_majorShieldHitFX;
-		if (fx)
-			FXList::doFXPos(fx, &at);
-	}
+	caught->onShieldCaughtShot(at);
 	if (bezier != nullptr)
 		bezier->ra3ShieldGoOff(at, owner->getID());
-	else if (dumb != nullptr)
-		dumb->ra3ShieldGoOff(at, owner->getID());
+	else if (proj != nullptr)
+		proj->ra3ShieldGoOff(at, owner->getID());
 }
 
 //-------------------------------------------------------------------------------------------------

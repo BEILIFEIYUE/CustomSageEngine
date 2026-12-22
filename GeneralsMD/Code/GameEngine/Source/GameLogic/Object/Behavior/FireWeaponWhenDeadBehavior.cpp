@@ -31,7 +31,6 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #define DEFINE_SLOWDEATHPHASE_NAMES
 
-#include "Common/LogicSwitch.h"
 #include "Common/Thing.h"
 #include "Common/ThingTemplate.h"
 #include "Common/INI.h"
@@ -44,34 +43,11 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/FireWeaponWhenDeadBehavior.h"
-#include "GameLogic/Module/DumbProjectileBehavior.h"
-#include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectCreationList.h"
-#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
-#include "GameLogic/AIPathfind.h"	// OpenCNC (E128 12-01, NBM-15): Pathfinder::ra3Rules4Game
 
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E128 12-01, NBM-15) "RA3FireChance = <percentage> <deaths, as DeathTypes>" */
-//-------------------------------------------------------------------------------------------------
-void FireWeaponWhenDeadBehaviorModuleData::parseRA3FireChance( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
-{
-	std::pair<Int, DeathTypeFlags> entry;
-	entry.first = INI::scanInt(ini->getNextToken());
-	entry.second = DEATH_TYPE_FLAGS_ALL;
-	INI::parseDeathTypeFlags(ini, nullptr, &entry.second, nullptr);
-	static_cast< std::vector< std::pair<Int, DeathTypeFlags> > * >(store)->push_back(entry);
-}
-
-/// OpenCNC (rules 4, E128 12-01, NBM-15) the chances read: not GGC_RA3_DEATHWEAPON_CHANCE_OLD=1
-static Bool ra3DeathWeaponChanceOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATHWEAPON_CHANCE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
 
 const Int MAX_IDX = 32;
 
@@ -131,94 +107,8 @@ void FireWeaponWhenDeadBehavior::onDie( const DamageInfo *damageInfo )
 
 	if (d->m_deathWeapon)
 	{
-		// OpenCNC (rules 4, E128 12-01, NBM-15; 7A0C90, E1) WeaponFireProbability: one draw 1..100 (Rand_rangeInt), then the first
-		// entry whose deaths take this death (the original tests its DieMux with that entry's DeathType: the rest of it has passed
-		// above); fired only when the draw is at most its percentage; none takes it: not fired. GGC_RA3_DEATHWEAPON_CHANCE_OLD=1:
-		// always fired, no draw (as before)
-		if (!d->m_ra3FireChance.empty() && ra3DeathWeaponChanceOn())
-		{
-			const Int draw = GameLogicRandomValue(1, 100);
-			const std::pair<Int, DeathTypeFlags> *taken = nullptr;
-			for (const std::pair<Int, DeathTypeFlags> &e : d->m_ra3FireChance)
-				if (getDeathTypeFlag(e.second, damageInfo->in.m_deathType))
-				{
-					taken = &e;
-					break;
-				}
-			if (taken == nullptr || draw > taken->first)
-				return;
-		}
-		// OpenCNC (Red Alert 3, R5.11): fired by its killer (a catalyst chain), at where a projectile was going (the V4's MIRV:
-		// its rockets from where it bursts onto its target)
-		const Object *source = obj;
-		if (d->m_ra3KillerIsSource && damageInfo)
-			if (const Object *killer = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
-				if (!killer->isEffectivelyDead())
-					source = killer;
-		const Coord3D *at = obj->getPosition();
-		Object *focus = nullptr;
-		if (d->m_ra3AtDestination)
-		{
-			ObjectID storedTarget = INVALID_ID;
-			Bool hasDest = FALSE;
-			if (const RA3BezierProjectileUpdate *bp = RA3BezierProjectileUpdate::of(obj))
-			{
-				at = &bp->getRA3Destination();
-				storedTarget = bp->getRA3StoredTarget();
-				hasDest = TRUE;
-			}
-			else
-			{
-				static const NameKeyType key = NAMEKEY("DumbProjectileBehavior");
-				if (const DumbProjectileBehavior *dp = static_cast<const DumbProjectileBehavior *>(obj->findUpdateModule(key)))
-				{
-					at = &dp->getRA3Destination();
-					storedTarget = dp->getRA3StoredTarget();
-					hasDest = TRUE;
-				}
-			}
-			if (hasDest)
-			{
-				// OpenCNC (rules 4, round 26 D S-7, E1: 7A0C90 3308-3346 + fd26.asm 7A0F31-7A0F37) FocusFireKindOfFlag: the
-				// stored target alive and of one of its kinds -> at it, as the victim; else at the destination.
-				const Bool focusOld = GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOCUSFIRE_OLD")[0] == '1';
-				if (!focusOld && d->m_ra3FocusFireKindOf.any() && ra3V4AimOn())
-					if (Object *t = TheGameLogic->findObjectByID(storedTarget))
-						if (!t->isEffectivelyDead() && t->getTemplate()->isAnyKindOf(d->m_ra3FocusFireKindOf))
-							focus = t;
-			}
-		}
-		Coord3D groundPos;
-		if (d->m_ra3FireAtGround && TheTerrainLogic && Pathfinder::ra3Rules4Game() &&
-			!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
-		{
-			groundPos = *at;
-			Real waterZ = 0.0f;
-			if (TheTerrainLogic->isUnderwater(groundPos.x, groundPos.y, &waterZ))
-				groundPos.z = waterZ;
-			else
-				groundPos.z = TheTerrainLogic->getGroundHeight(groundPos.x, groundPos.y);
-			at = &groundPos;
-		}
-		// (GGC_RA3_EFFECTS=1: each in the log)
-		static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
-		if (logEffects)
-			fprintf(stderr, "[ra3effects] frame %u %s %u dies: %s at %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
-				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), d->m_deathWeapon->getName().str(), at->x, at->y, at->z);
-		// fire the default weapon; (OpenCNC) on to where a projectile was going: whatever the weapon's range
-		if (d->m_ra3AtDestination)
-		{
-			Weapon *w = TheWeaponStore->allocateNewWeapon(d->m_deathWeapon, PRIMARY_WEAPON);
-			w->ra3SetTemp();	// OpenCNC (rules 4, E222 12-12, 10'-b TW1) a death weapon: temporary (Weapon::ra3TempDrawsOn)
-			w->loadAmmoNow(source);
-			if (focus != nullptr)
-				w->forceFireWeaponAt(source, focus);	// (S-7) at the focus target, as the victim
-			else
-				w->forceFireWeapon(source, at);
-			deleteInstance(w);
-		}
-		else
-		  TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, source, at);
+		// fire the default weapon
+		TheWeaponStore->createAndFireTempWeapon(d->m_deathWeapon, obj, obj->getPosition());
 	}
 }
 

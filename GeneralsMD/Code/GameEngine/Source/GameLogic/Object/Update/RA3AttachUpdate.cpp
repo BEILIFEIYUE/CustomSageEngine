@@ -16,12 +16,12 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AttachUpdate.cpp -- Red Alert 3's AttachUpdate (RA3AttachUpdate.h, R5.9)
+#include "PreRTS.h"
 
-#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
-#define DEFINE_DEATH_NAMES	// OpenCNC (rules 4, E214 12-08, 9-2a) RA3ParentDeathType / RA3ForbiddenDeathType
+#define DEFINE_DEATH_NAMES
 
-
+#include "GameLogic/Module/RA3AttachUpdate.h"
+#include "GameLogic/Module/RA3AssignSlavesPower.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
@@ -37,14 +37,13 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/RA3AttachUpdate.h"
-#include "GameLogic/Module/RA3Drones.h"
+#include "GameLogic/Module/RA3SlavedUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
-
 #include <cstdio>
 #include <cstdlib>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
@@ -293,9 +292,6 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "CloseEnoughRange", INI::parseReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_closeEnoughRange) },
 		{ "InitialAttachDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3AttachUpdateModuleData, m_initialAttachDelay) },
 		{ "IdleScanDelay", parseIdleScanDelay, nullptr, offsetof(RA3AttachUpdateModuleData, m_idleScanDelay) },
-		{ "MoneyOnParentDeath", INI::parsePercentToReal, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyOnParentDeath) },
-		{ "MoneyRequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyRequiredStatus) },
-		{ "MoneyForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_moneyForbiddenStatus) },
 		{ "SpecialWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3AttachUpdateModuleData, m_specialWeapon) },
 		{ "FireConditionsOnParent", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_fireConditionsOnParent) },
 		{ "PreventEnteringStatusOnParent", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_preventEnteringStatusOnParent) },
@@ -347,8 +343,15 @@ RA3AttachUpdate::~RA3AttachUpdate()
 //-------------------------------------------------------------------------------------------------
 RA3AttachUpdate *RA3AttachUpdate::of(const Object *obj)
 {
+	if (!obj)
+		return nullptr;
 	static const NameKeyType key = NAMEKEY("RA3AttachUpdate");
-	return obj ? static_cast<RA3AttachUpdate *>(obj->findUpdateModule(key)) : nullptr;
+	if (UpdateModule *u = obj->findUpdateModule(key))
+		return static_cast<RA3AttachUpdate *>(u);
+	static const NameKeyType moneyKey = NAMEKEY("RA3MoneyGainAttachUpdate");
+	if (UpdateModule *u = obj->findUpdateModule(moneyKey))
+		return static_cast<RA3AttachUpdate *>(u);
+	return nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -359,12 +362,10 @@ RA3AttachUpdate *RA3AttachUpdate::ofId(const Object *obj, const AsciiString &sou
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREON_VICTIM_OBJ_OLD");
 	if (sourceId.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1'))
 	{
-		static const NameKeyType key = NAMEKEY("RA3AttachUpdate");
 		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
 		{
-			if ((*m)->getModuleNameKey() == key)
+			if (RA3AttachUpdate *au = dynamic_cast<RA3AttachUpdate *>(*m))
 			{
-				RA3AttachUpdate *au = static_cast<RA3AttachUpdate *>(*m);
 				if (au->getRA3AttachUpdateModuleData()->m_ra3SourceId == sourceId)
 					return au;
 			}
@@ -529,9 +530,9 @@ void RA3AttachUpdate::detach( Object *parent )
 	m_ra3ParentAirborne = FALSE;
 	if (doIdle)
 	{
-		const Bool ra3Entry = AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" );
-		AIUpdateInterface::Ra3DupOrderScope ra3Scope( ra3Entry );
-		AIUpdateInterface::Ra3DupDetachScope ra3As( ra3Entry );
+		const Bool ra3Entry = RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Scope( ra3Entry );
+		RA3AIUpdateInterface::Ra3DupDetachScope ra3As( ra3Entry );
 		if (AIUpdateInterface *ai = obj->getAI())
 			if (!obj->isEffectivelyDead())
 				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
@@ -576,36 +577,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	}
 	if (!parent || parent->isEffectivelyDead())
 	{
-		// (R6.7) the money for the dead parent (MoneyGainAttachUpdate: the Production Kickbacks)
-		// (R11.1 (2)) not for a parent the validation turns down (NO_REFUND: Required any one, none set passes;
-		// Forbidden any one)
-		Bool pays = TRUE;
-		if (parent && RA3WeaponStatuses::engineStatuses())
-		{
-			for (const AsciiString &st : d->m_moneyForbiddenStatus)
-				if (hasStatus(parent, st))
-					pays = FALSE;
-			if (!d->m_moneyRequiredStatus.empty())
-			{
-				Bool any = FALSE;
-				for (const AsciiString &st : d->m_moneyRequiredStatus)
-					any = any || hasStatus(parent, st);
-				pays = pays && any;
-			}
-		}
-		if (pays && parent && d->m_moneyOnParentDeath > 0.0f && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney())
-		{
-			const Real parentPrice = Object::ra3PurchasePriceOn()
-				? parent->getRA3PurchasePrice()
-				: (Real)parent->getTemplate()->friend_getBuildCost();
-			const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
-			if (amount > 0)
-			{
-				obj->getControllingPlayer()->getMoney()->deposit(amount);
-				if (TheInGameUI)
-					TheInGameUI->addRA3CashFloatingText(parent, (Int)amount, obj->getControllingPlayer());
-			}
-		}
+		onParentDiedPayout(parent);
 		// of its doing: it lets go; else (DIE_WHEN_PARENT_DIES_FROM_NOT_ME) it dies with it
 		// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 reason 0, E1) DIE_WHEN_DETACH_ALWAYS, or DIE_WHEN_PARENT_DIES_FROM_NOT_ME
 		// by its last hit's death (ParentDeathTypeToListenFor), not by whose hit it was
@@ -856,9 +828,9 @@ UpdateSleepTime RA3AttachUpdate::scan()
 					ra3Follow(target);
 					return UPDATE_SLEEP(STEP);
 				}
-				AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+				RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 				if (ra3Entry.m_on && ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
-					ai->ra3DupNote5();
+					RA3AIUpdateInterface::fromAI(ai)->ra3DupNote5();
 				if (ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
 					RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, target->getPosition(), CMD_FROM_AI);
 				return UPDATE_SLEEP(STEP);
@@ -916,9 +888,9 @@ UpdateSleepTime RA3AttachUpdate::scan()
 		ra3Follow(best);
 		return UPDATE_SLEEP(STEP);
 	}
-	AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+	RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 	if (ra3Entry.m_on && ai)
-		ai->ra3DupNote5();
+		RA3AIUpdateInterface::fromAI(ai)->ra3DupNote5();
 	if (ai)
 		RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, best->getPosition(), CMD_FROM_AI);
 	return UPDATE_SLEEP(STEP);
@@ -1066,9 +1038,9 @@ void RA3AttachUpdate::ra3Follow( Object *target )
 		const Real surface = TheTerrainLogic->isUnderwater(at.x, at.y, &water, &ground) ? water : ground;
 		loco->setPreferredHeight(at.z - surface);
 	}
-	AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+	RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 	if (ra3Entry.m_on)
-		ai->ra3DupNote5();
+		RA3AIUpdateInterface::fromAI(ai)->ra3DupNote5();
 	RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, &at, CMD_FROM_AI);
 	m_ra3LastOrder = at;
 	m_ra3HasOrder = TRUE;
@@ -1202,11 +1174,11 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 		ra3Follow(target);
 	else if (ai)
 	{
-		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 		if (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0)
 		{
 			if (ra3Entry.m_on)
-				ai->ra3DupNote5();
+				RA3AIUpdateInterface::fromAI(ai)->ra3DupNote5();
 			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, target->getPosition(), CMD_FROM_AI);
 		}
 	}
@@ -1752,33 +1724,7 @@ void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageI
 			(parent->getBodyModule() ? parent->getBodyModule()->getLastDamageInfo() : nullptr);
 		if (attach->m_parent == parentId)
 		{
-			Bool pays = TRUE;
-			if (RA3WeaponStatuses::engineStatuses())
-			{
-				for (const AsciiString &st : d->m_moneyForbiddenStatus)
-					if (hasStatus(parent, st))
-						pays = FALSE;
-				if (!d->m_moneyRequiredStatus.empty())
-				{
-					Bool any = FALSE;
-					for (const AsciiString &st : d->m_moneyRequiredStatus)
-						any = any || hasStatus(parent, st);
-					pays = pays && any;
-				}
-			}
-			if (pays && d->m_moneyOnParentDeath > 0.0f && o->getControllingPlayer() && o->getControllingPlayer()->getMoney())
-			{
-				const Real parentPrice = Object::ra3PurchasePriceOn()
-					? parent->getRA3PurchasePrice()
-					: (Real)parent->getTemplate()->friend_getBuildCost();
-				const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
-				if (amount > 0)
-				{
-					o->getControllingPlayer()->getMoney()->deposit(amount);
-					if (TheInGameUI)
-						TheInGameUI->addRA3CashFloatingText(parent, (Int)amount, o->getControllingPlayer());
-				}
-			}
+			attach->onParentDiedPayout(parent);
 			if (attach->ra3Flags2On())
 			{
 				playAttachParentEva(parent, d->m_ra3ParentOwnerDiedEva, d->m_ra3ParentAllyDiedEva, d->m_ra3ParentEnemyDiedEva);
@@ -1946,78 +1892,3 @@ void RA3AttachUpdate::ra3AssignAtOnce( Object *target )
 			getObject()->getTemplate()->getName().str(), m_goingTo != INVALID_ID ? "chosen" : m_ra3Assigned != INVALID_ID ? "kept" : "forgotten");
 }
 
-//-------------------------------------------------------------------------------------------------
-// RA3AssignSlavesPower (OpenCNC, rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48; 7C6920, E1): see the header
-//-------------------------------------------------------------------------------------------------
-RA3AssignSlavesPower::RA3AssignSlavesPower( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerModule( thing, moduleData )
-{
-}
-
-//-------------------------------------------------------------------------------------------------
-RA3AssignSlavesPower::~RA3AssignSlavesPower()
-{
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool RA3AssignSlavesPower::ra3On()
-{
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD")[0] == '1');
-}
-
-//-------------------------------------------------------------------------------------------------
-/** (7C6920, E1) the power as any first (7B5ED0: its recharge; whether it went off is not asked), then with a target each living slave
-	(+0x471 bit 0 clear) with an attach module (6DDD60) told to take it (73B5E0: ra3AssignAtOnce, one without a parent picks at once), in
-	the slave list's order (6DDDA0 -> vt+0x34: a copy).
-	Not rules 4 (or =1): nothing at all, as the HEAD (no module there) */
-//-------------------------------------------------------------------------------------------------
-void RA3AssignSlavesPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
-{
-	if (!ra3On())
-		return;
-	SpecialPowerModule::doSpecialPowerAtObject( obj, commandOptions );
-	if (obj == nullptr)
-		return;
-	std::vector<ObjectID> slaves;
-	SpawnBehavior::ra3SlavesOf( getObject(), slaves );
-	Int told = 0;
-	for (ObjectID id : slaves)
-	{
-		Object *s = TheGameLogic->findObjectByID( id );
-		RA3AttachUpdate *attach = s != nullptr && !s->isEffectivelyDead() ? RA3AttachUpdate::of( s ) : nullptr;
-		if (attach == nullptr)
-			continue;
-		attach->ra3AssignAtOnce( obj );
-		++told;
-	}
-	if (ra3AttachLog())
-		fprintf(stderr, "[ra3asl] frame %u %u %s at %u %s: %d of %d slaves told to take it\n", TheGameLogic->getFrame(),
-			(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), (unsigned)obj->getID(),
-			obj->getTemplate()->getName().str(), (int)told, (int)slaves.size());
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3AssignSlavesPower::crc( Xfer *xfer )
-{
-	SpecialPowerModule::crc( xfer );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** Xfer method
-	* Version Info:
-	* 1: Initial version (OpenCNC, rules 4, E215 12-08, 9-2b) */
-//-------------------------------------------------------------------------------------------------
-void RA3AssignSlavesPower::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerModule::xfer( xfer );
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3AssignSlavesPower::loadPostProcess()
-{
-	SpecialPowerModule::loadPostProcess();
-}

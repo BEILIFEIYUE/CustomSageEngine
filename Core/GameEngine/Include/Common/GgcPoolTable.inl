@@ -362,44 +362,89 @@
 { "W3DTreeDraw", 16, 16 },
 { "W3DPropDraw", 16, 16 },
 { "W3DTracerDraw", 64, 32 },
-{ "RA3ModelDraw", 64, 32 }, // Red Alert 3 models (RA3ModelDraw.h)
-{ "RA3LaserDraw", 32, 16 }, // Red Alert 3 beams (RA3BeamDraw.h)
+{ "RA3ModelDraw", 64, 32 }, // Red Alert 3 base model draw (RA3ModelDraw.h)
+{ "RA3ScriptedModelDraw", 512, 64 }, // Red Alert 3 ScriptedModelDraw (RA3ScriptedModelDraw.h)
+{ "RA3TankDraw", 64, 32 }, // Red Alert 3 TankDraw (RA3TankDraw.h)
+{ "RA3TruckDraw", 64, 32 }, // Red Alert 3 TruckDraw (RA3TruckDraw.h)
+{ "RA3PropDraw", 256, 64 }, // Red Alert 3 PropDraw (RA3PropDraw.h)
+{ "RA3LaserDraw", 32, 16 }, // Red Alert 3 LaserDraw (RA3LaserDraw.h)
+{ "RA3StreamDraw", 16, 16 }, // Red Alert 3 Uprising StreamDraw (RA3StreamDraw.h)
 { "RA3TracerDraw", 32, 16 }, // Red Alert 3 tracers (RA3BeamDraw.h)
-{ "RA3ScatterUpdate", 32, 16 }, // Red Alert 3 Prism nodes (RA3ScatterUpdate.h)
+{ "RA3WeaponScatterEffectUpdate", 32, 16 }, // Red Alert 3 WeaponScatterEffectUpdate (RA3WeaponScatterEffectUpdate.h)
+{ "RA3LaserScatterUpdate", 32, 16 }, // Red Alert 3 LaserScatterUpdate (RA3LaserScatterUpdate.h)
 { "RA3FireWeaponUpdate", 32, 16 }, // Red Alert 3 effect objects' weapons (RA3FireWeaponUpdate.h)
 { "RA3AttributeModifierPool", 256, 32 }, // Red Alert 3 attribute modifiers (RA3AttributeModifierPool.h)
 { "RA3LevelUpUpgrade", 256, 32 }, // Red Alert 3 veterancy from upgrades (RA3Upgrades.h)
 { "RA3AttributeModifierUpgrade", 128, 32 }, // Red Alert 3 attribute modifiers from upgrades (RA3Upgrades.h)
 { "RA3StatusBitsUpgrade", 256, 32 }, // Red Alert 3 statuses from upgrades (RA3Upgrades.h)
 { "RA3StancesBehavior", 512, 64 }, // Red Alert 3 stances (RA3StancesBehavior.h)
-{ "RA3WeaponSetUpgrade", 128, 32 }, // Red Alert 3 weapons from upgrades (RA3Upgrades.h)
-{ "RA3EngineerContain", 128, 32 }, // Red Alert 3 engineers capturing and repairing (RA3EngineerContain.h)
-{ "RA3WeaponStatuses", 1024, 128 }, // Red Alert 3 statuses (those the weapons depend on: flags) (RA3WeaponStatuses.h)
+{ "RA3WeaponSetUpdate", 512, 64 }, // Red Alert 3 WeaponSetUpdate (RA3WeaponSetUpdate.h)
+{ "RA3CrateCollide", 32, 16 }, // Red Alert 3 CrateCollide (RA3CrateCollide.h)
+{ "RA3RandomCrateCollide", 32, 16 }, // Red Alert 3 RandomCrateCollide (RA3RandomCrateCollide.h)
+{ "RA3SubObjectsUpgrade", 256, 64 }, // Red Alert 3 SubObjectsUpgrade (RA3SubObjectsUpgrade.h)
+{ "RA3ModelConditionUpgrade", 256, 64 }, // Red Alert 3 ModelConditionUpgrade (RA3ModelConditionUpgrade.h)
+{ "RA3FXListBehavior", 512, 64 }, // Red Alert 3 FXListBehavior (RA3FXListBehavior.h)
+{ "RA3SquishCollide", 512, 64 }, // Red Alert 3 SquishCollide (RA3SquishCollide.h)
+{ "RA3EngineerContain", 128, 32 }, // Red Alert 3 EngineerContain (RA3EngineerContain.h)
+{ "RA3InfiltratorContain", 256, 64 }, // Red Alert 3 InfiltratorContain (RA3InfiltratorContain.h)
 { "RA3ToggleAbilityUpdate", 256, 32 }, // Red Alert 3 toggle abilities (RA3ToggleAbilityUpdate.h)
-{ "RA3SpecialAbilityUpdate", 64, 32 }, // Red Alert 3 abilities: approach, unpack, trigger (a weapon), pack (RA3SpecialAbilityUpdate.h)
-{ "RA3MovementAbilityUpdate", 32, 16 }, // Red Alert 3 abilities moving the object (RA3MovementAbilityUpdate.h)
-{ "RA3AttachUpdate", 64, 32 }, // Red Alert 3 objects attaching to others (RA3AttachUpdate.h)
+{ "RA3SpecialAbilityUpdate", 64, 32 }, // Red Alert 3 SpecialAbilityUpdate (RA3SpecialAbilityUpdate.h)
+{ "RA3WeaponFireSpecialAbilityUpdate", 64, 32 }, // Red Alert 3 WeaponFireSpecialAbilityUpdate
+{ "RA3ReplaceSelfSpecialAbility", 64, 32 }, // Red Alert 3 ReplaceSelfSpecialAbility
+{ "RA3ProjectileReplaceSelfSpecialAbility", 16, 16 }, // Red Alert 3 Uprising ProjectileReplaceSelfSpecialAbility
+{ "RA3AssembleStructureSpecialAbilityUpdate", 16, 16 }, // Red Alert 3 AssembleStructureSpecialAbilityUpdate
+{ "RA3DominateEnemySpecialPower", 16, 16 }, // Red Alert 3 DominateEnemySpecialPower
+{ "RA3BeamSpecialAbilityUpdate", 16, 16 }, // Red Alert 3 Uprising BeamSpecialAbilityUpdate
+{ "RA3ChargeWeaponUpdate", 32, 16 }, // Red Alert 3 ChargeWeaponUpdate
+{ "RA3InvalidTargetsDeathUpdate", 32, 16 }, // Red Alert 3 InvalidTargetsDeathUpdate
+{ "RA3OCLMonitorUpdate", 32, 16 }, // Red Alert 3 OCLMonitorUpdate
+{ "RA3HitReactionBehavior", 128, 32 }, // Red Alert 3 HitReactionBehavior
+{ "RA3AimWeaponBehavior", 64, 32 }, // Red Alert 3 AimWeaponBehavior
+{ "RA3EmotionTrackerUpdate", 256, 64 }, // Red Alert 3 EmotionTrackerUpdate
+{ "RA3AttackAssistResponseBehavior", 64, 32 }, // Red Alert 3 AttackAssistResponseBehavior
+{ "RA3NotifyWhenAttackingBehavior", 32, 16 }, // Red Alert 3 NotifyWhenAttackingBehavior
+{ "RA3MovementSpecialPower", 32, 16 }, // Red Alert 3 MovementSpecialPower (RA3MovementSpecialPower.h)
+{ "RA3AttachUpdate", 64, 32 }, // Red Alert 3 AttachUpdate (RA3AttachUpdate.h)
+{ "RA3MoneyGainAttachUpdate", 32, 16 }, // Red Alert 3 MoneyGainAttachUpdate (RA3MoneyGainAttachUpdate.h)
 { "RA3EjectPassengersUpdate", 32, 16 }, // Red Alert 3 passengers thrown out (RA3EjectPassengersUpdate.h)
-{ "RA3TimeBeltUpdate", 16, 16 }, // Red Alert 3 Tanya's time belt (RA3TimeBeltUpdate.h)
+{ "RA3StoreCurrentStateUpdate", 16, 16 }, // Red Alert 3 StoreCurrentStateUpdate (RA3StoreCurrentStateUpdate.h)
+{ "RA3ReconstituteStateSpecialAbility", 16, 16 }, // Red Alert 3 ReconstituteStateSpecialAbility (RA3ReconstituteStateSpecialAbility.h)
 { "RA3LiftObjectUpdate", 16, 16 }, // Red Alert 3 Yuriko's psychic crush (RA3LiftObjectUpdate.h)
 { "RA3GrapplingHookUpdate", 32, 16 }, // Red Alert 3 the Apocalypse's harpoon (RA3GrapplingHookUpdate.h)
-{ "RA3DisguiseUpdate", 16, 16 }, // Red Alert 3 disguises (RA3DisguiseUpdate.h)
+{ "RA3SpecialDisguiseUpdate", 16, 16 }, // Red Alert 3 SpecialDisguiseUpdate (RA3SpecialDisguiseUpdate.h)
+{ "RA3QueueDockBehavior", 64, 16 }, // Red Alert 3 QueueDockBehavior (RA3QueueDockBehavior.h)
+{ "RA3OreNodeBehavior", 48, 16 }, // Red Alert 3 OreNodeBehavior (RA3OreNodeBehavior.h)
+{ "RA3AssistedPlacementBehavior", 16, 16 }, // Red Alert 3 AssistedPlacementBehavior (RA3AssistedPlacementBehavior.h)
+{ "RA3AssistedPlacementInfoBehavior", 48, 16 }, // Red Alert 3 AssistedPlacementInfoBehavior (RA3AssistedPlacementInfoBehavior.h)
 { "RA3InvisibilityBroadcastUpdate", 16, 16 }, // Red Alert 3 the Mirage tank's field (RA3InvisibilityBroadcastUpdate.h)
-{ "RA3SweepDamageUpdate", 16, 16 }, // Red Alert 3 the Dolphin's sonar, the Stingray's nova (RA3SweepDamageUpdate.h)
-{ "RA3ShieldSphereUpdate", 16, 16 }, // Red Alert 3 the Athena cannon's shield (RA3ShieldSphereUpdate.h)
+{ "RA3LinearDamageUpdate", 16, 16 }, // Red Alert 3 LinearDamageUpdate (RA3LinearDamageUpdate.h)
+{ "RA3CircularDamageUpdate", 16, 16 }, // Red Alert 3 CircularDamageUpdate (RA3CircularDamageUpdate.h)
+{ "RA3LaserStateModule", 128, 32 }, // Red Alert 3 LaserStateModule (RA3LaserStateModule.h)
+{ "RA3SweepingLaserStateModule", 32, 16 }, // Red Alert 3 SweepingLaserStateModule (RA3SweepingLaserStateModule.h)
+{ "RA3ConvergingLaserStateModule", 32, 16 }, // Red Alert 3 ConvergingLaserStateModule (RA3ConvergingLaserStateModule.h)
+{ "RA3StreamStateModule", 16, 16 }, // Red Alert 3 Uprising StreamStateModule (RA3StreamStateModule.h)
+{ "RA3DamageSphereUpdate", 16, 16 }, // Red Alert 3 Uprising DamageSphereUpdate (RA3DamageSphereUpdate.h)
+{ "RA3ShieldSphereUpdate", 16, 16 }, // Red Alert 3 ShieldSphereUpdate (RA3ShieldSphereUpdate.h)
+{ "RA3YurikoShieldSphereUpdate", 16, 16 }, // Red Alert 3 Uprising YurikoShieldSphereUpdate (RA3YurikoShieldSphereUpdate.h)
 { "RA3FireWeaponCollide", 32, 32 }, // Red Alert 3 torpedoes going off on what they run into (RA3FireWeaponCollide.h)
 { "RA3MagneticEffectUpdate", 16, 16 }, // Red Alert 3 the Assault destroyer's black hole armor (RA3MagneticEffectUpdate.h)
-{ "RA3PrematureDischargeUpdate", 16, 16 }, // Red Alert 3 the Wave-force artillery's discharge (RA3PrematureDischargeUpdate.h)
-{ "RA3KillListener", 16, 16 }, // Red Alert 3 the Hammer tank's stolen weapons (RA3KillListener.h)
+{ "RA3PrematureDischargeSpecialPower", 16, 16 }, // Red Alert 3 PrematureDischargeSpecialPower (RA3PrematureDischargeSpecialPower.h)
+{ "RA3SecondaryObjectListenerModule", 128, 32 }, // Red Alert 3 SecondaryObjectListenerModule (RA3SecondaryObjectListenerModule.h)
 { "RA3LoseHealthUpdate", 16, 16 }, // Red Alert 3 health lost while a toggle is on (RA3LoseHealthUpdate.h)
 { "RA3SecondaryDamageTracker", 1024, 128 }, // Red Alert 3 the cold an object takes (RA3SecondaryDamageTracker.h)
 { "RA3SpiderHoleUpdate", 32, 32 }, // Red Alert 3 the tank buster's hole (RA3SpiderHoleUpdate.h)
-{ "RA3AudioLoopClientUpdate", 1024, 128 }, // Red Alert 3 sounds while the model is in some conditions (RA3SoundClientUpdate.h)
-{ "RA3SoundSelectorClientUpdate", 128, 32 }, // Red Alert 3 other voices while the model is in some conditions (RA3SoundClientUpdate.h)
+{ "RA3ModelConditionAudioLoopClientBehavior", 1024, 128 }, // Red Alert 3 ModelConditionAudioLoopClientBehavior
+{ "RA3LargeGroupAudioClientUpdate", 256, 64 }, // Red Alert 3 LargeGroupAudioClientUpdate
+{ "RA3SoundSelectorClientUpdate", 64, 32 }, // C&C3 RandomSoundSelectorClientBehavior
+{ "RA3ModelConditionSoundSelectorClientBehavior", 256, 64 }, // Red Alert 3 ModelConditionSoundSelectorClientBehavior
+{ "RA3UpgradeSoundSelectorClientBehavior", 32, 16 }, // Red Alert 3 UpgradeSoundSelectorClientBehavior
+{ "RA3ModelConditionEvaEventSelectorClientBehavior", 32, 16 }, // Red Alert 3 ModelConditionEvaEventSelectorClientBehavior
+{ "RA3AnimationSoundClientBehavior", 512, 64 }, // Red Alert 3 AnimationSoundClientBehavior
 { "RA3BezierProjectileUpdate", 256, 64 }, // Red Alert 3 unified BezierProjectileBehavior (projectiles & ProjectileSelf units) (RA3BezierProjectileUpdate.h)
 { "RA3Buildability", 256, 64 }, // Red Alert 3 where a building lets its player build (RA3Construction.h)
-{ "RA3ConstructionQueue", 32, 16 }, // Red Alert 3 construction yards building, then putting down (RA3Construction.h)
-{ "RA3StructureUnpackUpdate", 256, 64 }, // Red Alert 3 buildings unpacking once put down (RA3Construction.h)
+{ "CC3ConstructionQueue", 32, 16 }, // C&C3 / KW construction yards building, then putting down (CC3ConstructionQueue.h)
+{ "RA3StructureUnpackUpdate", 256, 64 }, // Red Alert 3 StructureUnpackUpdate (RA3StructureUnpackUpdate.h)
+{ "RA3UnitUnpackUpdate", 16, 16 }, // Red Alert 3 Uprising UnitUnpackUpdate (RA3UnitUnpackUpdate.h)
 { "RA3StructureSellUpdate", 256, 64 }, // Red Alert 3 buildings being sold (RA3Construction.h)
 { "RA3RepairUpdate", 256, 64 }, // Red Alert 3 buildings repairing themselves (RA3Construction.h)
 { "RA3WallPiece", 256, 64 }, // Red Alert 3 wall pieces: segments and posts (RA3Construction.h)
@@ -407,7 +452,8 @@
 { "RA3TechUpgrade", 64, 32 }, // Red Alert 3 tech levels handed to the factories round it (RA3Upgrades.h)
 { "RA3TechUpgradeReceiver", 128, 32 }, // Red Alert 3 factories taking the tech level of a yard near them (RA3Upgrades.h)
 { "RA3DieOnProducerDeath", 64, 32 }, // Red Alert 3 drones dying with what made them (RA3Drones.h)
-{ "RA3SlavedUpdate", 128, 32 }, // Red Alert 3 drones serving a master (RA3Drones.h)
+{ "RA3SlavedUpdate", 128, 32 }, // Red Alert 3 SlavedUpdate (RA3SlavedUpdate.h)
+{ "RA3SpawnedSlaveUpdate", 16, 16 }, // Red Alert 3 Uprising SpawnedSlaveUpdate (RA3SpawnedSlaveUpdate.h)
 { "RA3SlaveWatcher", 128, 32 }, // Red Alert 3 masters losing an upgrade with their slave (RA3Drones.h)
 { "RA3PassiveAreaEffect", 128, 32 }, // Red Alert 3 healing around or of what it is attached to (RA3Drones.h)
 { "RA3LandHereState", 32, 32 }, // Red Alert 3 transport helicopters landing where they are (JetAIUpdate.cpp)
@@ -421,8 +467,11 @@
 { "RA3ParabolicCurveNugget", 32, 32 }, // Red Alert 3 ObjectCreationList ParabolicCurve (ObjectCreationList.cpp)
 { "RA3StrafeAreaUpdate", 32, 16 }, // Red Alert 3 a plane sent at a place (RA3PlayerPowers.h)
 { "RA3StrafeAreaSquadNugget", 32, 32 }, // Red Alert 3 ObjectCreationList StrafeAreaSquad (ObjectCreationList.cpp)
-{ "RA3ChronoSpecialPower", 32, 16 }, // Red Alert 3 the Chrono Swap and the Chronal Rift (RA3Chrono.h)
-{ "RA3ChronoUpdate", 32, 16 }, // Red Alert 3 their timer (RA3Chrono.h)
+{ "RA3ChronoSpecialPower", 32, 16 }, // C&C3 Mastermind teleport (RA3ChronoSpecialPower.h)
+{ "RA3ChronoUpdate", 32, 16 }, // C&C3 Mastermind teleport timer (RA3ChronoUpdate.h)
+{ "RA3StoreObjectsSpecialPower", 32, 16 }, // Red Alert 3 StoreObjectsSpecialPower (RA3StoreObjectsSpecialPower.h)
+{ "RA3TeleportStoredObjectsSpecialPower", 32, 16 }, // Red Alert 3 TeleportStoredObjectsSpecialPower (RA3TeleportStoredObjectsSpecialPower.h)
+{ "RA3TeleportStoredObjectsUpdate", 32, 16 }, // Red Alert 3 TeleportStoredObjectsUpdate (RA3TeleportStoredObjectsUpdate.h)
 { "RA3AttributeModifierAuraUpdate", 32, 16 }, // Red Alert 3 an aura (RA3Superweapons.h)
 { "RA3GatherEjectUpdate", 32, 16 }, // Red Alert 3 the Vacuum Imploder's pull (RA3Superweapons.h)
 { "RA3EncloseUpdate", 32, 16 }, // Red Alert 3 the Nanoswarm Hive's dome (RA3Superweapons.h)
@@ -430,8 +479,9 @@
 { "RA3MonitorConditionUpdate", 32, 16 }, // OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate: the Japanese miners' ore dump (SupplyTruckAIUpdate.h)
 { "RA3StrafeChooser", 16, 16 }, // OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser: the Final Squadron's seeds (RA3PlayerPowers.h)
 { "RA3AssignSlavesPower", 32, 16 }, // OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) Red Alert 3's AssignSlavesTargetObjectSpecialPower: the Repair Vehicle button (RA3AttachUpdate.h)
-{ "RA3SlaughterContain", 16, 16 }, // OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's SlaughterHordeContain: the Soviet crane's recycling (RA3EngineerContain.h)
-{ "RA3EvaAnnounceClientUpdate", 64, 32 }, // Red Alert 3 what the announcer says about an object (RA3EvaAnnounceClientUpdate.h)
+{ "RA3SlaughterHordeContain", 32, 16 }, // Red Alert 3 SlaughterHordeContain (RA3SlaughterHordeContain.h)
+{ "RA3EvaAnnounceClientCreate", 32, 16 }, // Red Alert 3 EvaAnnounceClientCreate (RA3EvaAnnounceClientCreate.h)
+{ "RA3EvaAnnounceSpecialPowerReadyClientUpdate", 64, 32 }, // Red Alert 3 EvaAnnounceSpecialPowerReadyClientUpdate
 { "RA3RadarBehavior", 32, 16 }, // Red Alert 3 an object that gives its owner radar (RA3Intel.h)
 { "RA3CaptureAndGiveUpgrade", 32, 16 }, // Red Alert 3 the tech buildings' upgrades for their player (RA3Intel.h)
 { "RA3LineSegmentDamageUpdate", 32, 16 }, // Red Alert 3 the trail an irradiated unit leaves (RA3PlayerPowers.h)
@@ -803,7 +853,9 @@
 { "RA3AddToLureSpecialPower", 32, 32 },
 { "RA3ReactionFXOnDamage", 32, 32 },
 { "RA3GateOpenAndCloseBehavior", 32, 32 },
-{ "RA3DynamicsCollideBehavior", 32, 32 },
+{ "RA3EnableDynamicsCollide", 64, 32 },
+{ "RA3DamageDynamicsCollide", 32, 16 },
+{ "RA3AudioDynamicsCollide", 32, 16 },
 { "RA3AttributeCrateCollide", 32, 32 },
 { "RA3SpawnCrateUpdate", 16, 16 },
 { "RA3DistributeEnergyBehavior", 16, 16 },
@@ -812,3 +864,89 @@
 { "RA3UnitVisionBehavior", 16, 16 },
 { "RA3AudioLoopUpgrade", 32, 32 },
 { "RA3ActivatePowerOnCreate", 16, 16 },
+{ "RA3ProjectileUpdate", 128, 32 },
+{ "RA3PhysicsBehavior", 600, 32 },
+{ "RA3ActiveBody", 1024, 32 },
+{ "RA3PropBody", 1024, 32 },
+{ "RA3ManagedActiveBody", 64, 32 },
+{ "RA3ImmortalBody", 128, 64 },
+{ "RA3ManagerBody", 16, 16 },
+{ "RA3ManagedImmortalBody", 64, 32 },
+{ "RA3HighlanderBody", 32, 32 },
+{ "RA3SpecialPowerModule", 512, 64 },
+{ "RA3ActivateModuleSpecialPower", 16, 16 },
+{ "RA3ReturnToProducerSpecialPower", 64, 32 },
+{ "RA3RecallUnitsSpecialPower", 32, 16 },
+{ "RA3OCLSpecialPower", 96, 32 },
+{ "RA3DestroyDie", 1024, 32 },
+{ "RA3CrushDie", 512, 32 },
+{ "RA3CreateObjectDie", 1024, 32 },
+{ "RA3FireWeaponWhenDeadBehavior", 128, 64 },
+{ "RA3SlowDeathBehavior", 1400, 256 },
+{ "RA3ShipSlowDeathBehavior", 32, 16 },
+{ "RA3AutoHealBehavior", 512, 128 },
+{ "RA3LifetimeUpdate", 64, 32 },
+{ "RA3ToppleUpdate", 256, 128 },
+{ "RA3StealthDetectorUpdate", 128, 32 },
+{ "RA3AutoDepositUpdate", 128, 32 },
+{ "RA3SuppressionUpdate", 256, 64 },
+{ "RA3CommandSetUpgrade", 32, 32 },
+{ "RA3ObjectCreationUpgrade", 196, 32 },
+{ "RA3ArmorUpgrade", 512, 128 },
+{ "RA3PowerUpgrade", 48, 16 },
+{ "RA3HealCrateCollide", 32, 32 },
+{ "RA3MoneyCrateCollide", 48, 16 },
+{ "RA3VeterancyCrateCollide", 32, 32 },
+{ "RA3UnitCrateCollide", 32, 32 },
+{ "RA3SalvageCrateCollide", 32, 32 },
+{ "RA3OpenContain", 256, 64 },
+{ "RA3TransportContain", 256, 64 },
+{ "RA3GarrisonContain", 512, 64 },
+{ "RA3ContestableGarrisonContain", 512, 64 },
+{ "RA3HordeContain", 128, 32 },
+{ "RA3ProductionEntry", 256, 64 },
+{ "RA3ProductionUpdate", 256, 64 },
+{ "RA3QueueProductionExitUpdate", 256, 64 },
+{ "RA3ParkingPlaceBehavior", 128, 32 },
+{ "RA3SpawnBehavior", 128, 32 },
+{ "RA3OreMinerBehavior", 32, 16 },
+{ "RA3AIUpdateInterface", 600, 32 },
+{ "RA3JetAIUpdate", 64, 32 },
+{ "RA3JetAwaitingRunwayState", 64, 32 },
+{ "RA3JetCirclingDeadAirfieldState", 64, 32 },
+{ "RA3JetReturningToDeadAirfieldState", 64, 32 },
+{ "RA3JetTaxiState", 64, 32 },
+{ "RA3JetTakeoffOrLandingState", 64, 32 },
+{ "RA3HeliTakeoffOrLandingState", 64, 32 },
+{ "RA3JetParkOrientState", 64, 32 },
+{ "RA3JetPauseBeforeTakeoffState", 64, 32 },
+{ "RA3JetReloadAmmoState", 64, 32 },
+{ "RA3JetReturnForLandingState", 64, 32 },
+{ "RA3JetAIStateMachine", 64, 32 },
+{ "RA3HeliAIStateMachine", 64, 32 },
+{ "CC3LandHereState", 32, 32 },
+{ "RA3FreefallUpdate", 128, 32 },
+{ "RA3HeightDieUpdate", 32, 32 },
+{ "RA3StoreTemplateIDBehavior", 16, 16 },
+{ "RA3ReplaceDrawModuleBehavior", 32, 16 },
+{ "RA3StructurePlacementBehavior", 32, 16 },
+{ "RA3SwitchLocomotorUpdate", 32, 16 },
+{ "RA3TimedOpacityUpdate", 32, 16 },
+{ "RA3PlayerUpgradeSpecialPower", 32, 16 },
+{ "RA3GiveProductionBonusSpecialPower", 16, 16 },
+{ "RA3DynamicsUpdate", 128, 32 },
+{ "RA3PlayerPowerManagerBehavior", 64, 32 },
+{ "RA3LUAEventListBehavior", 64, 32 },
+{ "RA3BuildingBehavior", 64, 32 },
+{ "RA3SubStructureBehavior", 32, 16 },
+{ "RA3SubStructureStorageBehavior", 32, 16 },
+{ "RA3ProductionUpdateInfo", 32, 16 },
+{ "RA3TrackDamage", 32, 16 },
+{ "RA3TrackIncomingWeaponFireBehavior", 32, 16 },
+{ "RA3InvisibilityBehaviorModule", 16, 16 },
+{ "RA3CaptureSpecialAbilityUpdate", 16, 16 },
+{ "RA3ObjectSMCHelper", 256, 64 },
+{ "RA3ObjectDefectionHelper", 256, 64 },
+{ "RA3DynamicsDraw", 256, 64 },
+{ "RA3HordeAIUpdate", 16, 16 },
+{ "RA3SpecialPowerAssistResponseBehavior", 128, 32 },

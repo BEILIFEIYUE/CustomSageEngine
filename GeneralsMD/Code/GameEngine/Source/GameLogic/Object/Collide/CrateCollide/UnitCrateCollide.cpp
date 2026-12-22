@@ -36,9 +36,6 @@
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameLogic/AIPathfind.h"
-#include "Common/GlobalData.h"
-#include "Common/LogicSwitch.h"
 #include "GameLogic/Module/UnitCrateCollide.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -60,10 +57,6 @@ Bool UnitCrateCollide::executeCrateBehavior( Object *other )
 {
 	UnsignedInt unitCount = getUnitCrateCollideModuleData()->m_unitCount;
 	ThingTemplate const *unitType = TheThingFactory->findTemplate( getUnitCrateCollideModuleData()->m_unitType );
-	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
-	const Bool ra3Crate = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
-	if( unitType == nullptr && ra3Crate && other != nullptr )
-		unitType = other->getTemplate();
 
 	if( unitType == nullptr )
 	{
@@ -77,21 +70,14 @@ Bool UnitCrateCollide::executeCrateBehavior( Object *other )
 		if( newObj )
 		{
 			Coord3D creationPoint = *other->getPosition();
-			if( ra3Crate )
-			{
-				// OpenCNC (Phase 1B-3: 6E7010, E1 + E2) offset (0, 20) from picker without findPositionAround RNG draws
-				creationPoint.y += 20.0f;
-			}
-			else
-			{
-				/// @todo As a user of the future findLegalPositionAround, I wouldn't mind not having to specify range.  I just want a non colliding point.
-				FindPositionOptions fpOptions;
-				fpOptions.minRadius = 0.0f;
-				fpOptions.maxRadius = 20.0f;
-				ThePartitionManager->findPositionAround( &creationPoint,
-																								 &fpOptions,
-																								 &creationPoint );
-			}
+
+			/// @todo As a user of the future findLegalPositionAround, I wouldn't mind not having to specify range.  I just want a non colliding point.
+			FindPositionOptions fpOptions;
+			fpOptions.minRadius = 0.0f;
+			fpOptions.maxRadius = 20.0f;
+			ThePartitionManager->findPositionAround( &creationPoint,
+																							 &fpOptions,
+																							 &creationPoint );
 
 			newObj->setOrientation( other->getOrientation() );
 			newObj->setPosition( &creationPoint );
