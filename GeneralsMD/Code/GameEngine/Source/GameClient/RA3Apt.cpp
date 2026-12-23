@@ -1341,6 +1341,13 @@ bool RA3AptPlayer::drawIn3D(RA3AptCanvas &canvas, const RA3AptObject &o, const M
 	flat.m00 = flat.m11 = scale;
 	flat.tx = 1 - x0 * scale;
 	flat.ty = 1 - y0 * scale;
+	// OpenCNC: the picture's origin moves by whole pixels only (up to one further in, where there is room). x0 / y0 are those of
+	// what is drawn now: the light running along a chosen item of the main menu moves them a part of a pixel each frame, and
+	// the text, drawn on whole pixels, was rounded differently from frame to frame: it shook
+	if ((x1 - x0) * scale + room + 1 <= m_width)
+		flat.tx = ceilf(flat.tx);
+	if ((y1 - y0) * scale + room + 1 <= m_height)
+		flat.ty = ceilf(flat.ty);
 	if (!canvas.beginLayer())
 		return false;
 	if (m_dumping)
