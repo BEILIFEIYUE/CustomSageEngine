@@ -197,6 +197,13 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	m_description = t.getString("Description").c_str();
 
 	m_targetType = t.getInt("TargetType", RA3_SPTARGET_NONE);
+	// (Command & Conquer 3's SpecialPowerTemplateTargetType has no LOCATION_AND_ANGLE: LOCATION, OBJECT, OBJECT_OR_LOCATION,
+	// NONE; its code tests the same values: 61A452 0 or 2, 5E78BF 1 or 2, 5D55B1 3)
+	if (Sage::structuredGame(Sage::currentGame()) && t.has("TargetType"))
+	{
+		static const Int TARGETS[] = { RA3_SPTARGET_LOCATION, RA3_SPTARGET_OBJECT, RA3_SPTARGET_OBJECT_OR_LOCATION, RA3_SPTARGET_NONE };
+		m_targetType = m_targetType >= 0 && m_targetType < 4 ? TARGETS[m_targetType] : (Int)RA3_SPTARGET_NONE;
+	}
 	m_numTargets = t.getInt("NumTargets", 1);
 
 	// Native 32-bit Flags mask (+28)
@@ -377,7 +384,7 @@ Bool RA3SpecialPowerTemplate::ra3ScrambleAbilityOld()
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerTemplate::ra3ScrambleBlocks(const Object *user) const
 {
-	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family() ||
+	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() ||
 	    !Pathfinder::ra3Rules4Game() || ra3ScrambleAbilityOld())
 		return FALSE;
 	if (RA3WeaponStatuses::isOn(user, "NO_SPECIAL_ABILITY"))
@@ -390,7 +397,7 @@ Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 {
 	if (ra3ScrambleBlocks(user))
 		return FALSE;
-	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family() || ra3ConditionsOld())
+	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() || ra3ConditionsOld())
 		return TRUE;
 	for (size_t i = 0; i < m_preventConditions.size(); ++i)
 		if (RA3WeaponStatuses::isOn(user, m_preventConditions[i].str()))
@@ -406,7 +413,7 @@ Bool RA3SpecialPowerTemplate::ra3UserAllows(const Object *user) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerTemplate::ra3TargetAllows(const Object *target) const
 {
-	if (target == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::isRedAlert3Family() ||
+	if (target == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() ||
 	    ra3ConditionsOld() || !targetNeedsObjectStatus())
 		return TRUE;
 	for (size_t i = 0; i < m_requiredTargetStatus.size(); ++i)

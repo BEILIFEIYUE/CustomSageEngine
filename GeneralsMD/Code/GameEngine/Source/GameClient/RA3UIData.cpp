@@ -369,7 +369,7 @@ const Asset *aimButton(const char *power)
 		static std::map<uint32_t, uint32_t> abilityButtons[2];	// LogicCommand -> its UnitAbilityButtonTemplate
 		static bool madeAbility[2] = {false, false};
 		const std::map<uint32_t, uint32_t> &abilities = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", abilityButtons, madeAbility);
-		if (TheRA3LogicCommandStore && Sage::isRedAlert3Family())
+		if (TheRA3LogicCommandStore && Sage::sage2Game())
 		{
 			std::vector<const RA3LogicCommand *> cmdsForPower;
 			TheRA3LogicCommandStore->findCommandsForSpecialPower(powerId, mgr->game(), cmdsForPower);
@@ -557,7 +557,7 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 	SageAssetManager *mgr = SageAssetManager::active();
 	uint32_t cmdInstanceId = 0;
 
-	if (TheRA3LogicCommandStore && Sage::isRedAlert3Family())
+	if (TheRA3LogicCommandStore && Sage::sage2Game())
 	{
 		const Sage::Game wantGame = mgr ? mgr->game() : Sage::currentGame();
 		const RA3LogicCommand *ra3Cmd = TheRA3LogicCommandStore->findLogicCommand(logicCommand, wantGame);
@@ -678,7 +678,7 @@ std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
 	if (!go || !go->data)
 		return out;
 	const uint32_t slot = Sage::TokenObject::root(*go).offset("CommandSet");
-	if (TheRA3LogicCommandSetStore && Sage::isRedAlert3Family())
+	if (TheRA3LogicCommandSetStore && Sage::sage2Game())
 	{
 		const uint32_t setId = slot ? refId(*go, slot, "LogicCommandSet") : 0;
 		if (const RA3LogicCommandSet *ra3Set = setId ? TheRA3LogicCommandSetStore->findLogicCommandSetById(setId, game) : nullptr)
@@ -700,7 +700,7 @@ std::vector<RA3UIData::Command> RA3UIData::commandSetByName(const char *commandS
 			? Sage::Game::Uprising
 			: gameForDefName(fallbackGameObject ? fallbackGameObject : commandSetName);
 		Sage::ScopedGame sg(game);
-		if (TheRA3LogicCommandSetStore && Sage::isRedAlert3Family())
+		if (TheRA3LogicCommandSetStore && Sage::sage2Game())
 		{
 			if (const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore->findLogicCommandSet(commandSetName, game))
 			{

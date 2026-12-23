@@ -151,6 +151,12 @@ protected: \
 // ------------------------------------------------------------------------------------------------
 // For the creation of abstract module classes
 // ------------------------------------------------------------------------------------------------
+// OpenCNC (Command & Conquer 3, Kane's Wrath) a module of those games made from Red Alert 3's (CC3*): its module name key
+// stays the class's it comes from (getModuleNameKey), so what looks a module up by that name finds the game's own
+#define MAKE_CC3_MODULE_MACRO( cls ) \
+public: \
+	static Module* friend_newModuleInstance( Thing *thing, const ModuleData* moduleData ) { return newInstance( cls )( thing, moduleData ); }
+
 #define MAKE_STANDARD_MODULE_MACRO_ABC( cls ) \
 protected: \
 	virtual void crc( Xfer *xfer ) override; \

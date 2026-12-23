@@ -361,7 +361,7 @@ Bool CC3HordeContain::formUp()
 		for (const Slot &slot : m_members)
 			if (const Object *member = TheGameLogic->findObjectByID(slot.id))
 				if (const AIUpdateInterface *mai = member->getAI())
-					if (mai->getCurLocomotor() != nullptr)
+					if (mai->hasCurLocomotor())
 						slowest = std::min(slowest, mai->getCurLocomotorSpeed());
 		if (slowest < FAST_AS_POSSIBLE)
 			ai->setDesiredSpeed(slowest);
@@ -481,7 +481,7 @@ void CC3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 		Coord3D place = placeAt(to, slot.place, heading);
 		AIUpdateInterface *mai = member->getAI();
 		if (mai != nullptr)
-			TheAI->pathfinder()->adjustToPossibleDestination(member, mai->getLocomotorSet(), &place);
+			TheAI->pathfinder()->adjustToPossibleDestination(member, mai->getPathfindLocoProps(), &place);
 		member->setPosition(&place);
 		member->setOrientation(heading);
 		if (mai != nullptr)
@@ -1065,7 +1065,7 @@ void CC3TunnelContain::walkOut( Object *obj )
 	// place of its own there)
 	ai->ignoreObstacle(me);
 	ai->setIgnoreCollisionTime(LOGICFRAMES_PER_SECOND);
-	TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getLocomotorSet(), &out);
+	TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getPathfindLocoProps(), &out);
 	RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_SQUAD, &out, CMD_FROM_AI);
 }
 

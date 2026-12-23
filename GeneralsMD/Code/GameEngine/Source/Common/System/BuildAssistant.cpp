@@ -1346,7 +1346,7 @@ Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate 
 	if( builder == nullptr || whatToBuild == nullptr )
 		return FALSE;
 
-	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() )
+	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game() )
 	{
 		const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject( builder ) : nullptr;
 		if( ra3Set == nullptr )
@@ -1409,7 +1409,7 @@ Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate 
 		return FALSE;
 
 	// Standalone RA3 GameDependency producer-level prerequisites (object upgrades & conditions on factory)
-	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() )
+	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game() )
 	{
 		if( const RA3GameDependency *dep = RA3GameDependency::findForTemplate( foundCommand->getThingTemplate() ) )
 		{

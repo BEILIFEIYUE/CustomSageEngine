@@ -388,7 +388,7 @@ void Player::init(const PlayerTemplate* pt)
 	m_ra3ShareResources = FALSE;
 	m_ra3HandicapPercent = 0;
 
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game())
 	{
 		if (!m_ra3PlayerTechManager)
 			m_ra3PlayerTechManager = NEW RA3PlayerTechManager(this);
@@ -3324,7 +3324,7 @@ Bool Player::canBuild(const ThingTemplate *tmplate) const
 
 		// we must satisfy all of the prereqs
 		Bool prereqsOK = true;
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game())
 		{
 			if (const RA3GameDependency *dep = RA3GameDependency::findForTemplate(tmplate))
 			{

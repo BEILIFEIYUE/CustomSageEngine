@@ -30,6 +30,7 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
+#include "Common/SageCC3Modules.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "Common/SageXmlView.h"
@@ -87,6 +88,8 @@
 #include "GameLogic/Module/CC3CaptureBehavior.h"
 #include "GameLogic/Module/CC3Combine.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
+#include "GameLogic/Module/CC3SpecialPowerDispatchSpecialPower.h"
+#include "GameLogic/Module/CC3UnpauseSpecialPowerUpgrade.h"
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
@@ -497,7 +500,7 @@ void SageBinaryBinder::bindUpgrades(const Sage::ImportResult &r)
 {
 	if (!TheNameKeyGenerator || r.binaryUpgrades.empty())
 		return;
-	if (Sage::isRedAlert3Family())
+	if (Sage::sage2Game())
 	{
 		if (!TheRA3UpgradeCenter)
 			return;
@@ -541,7 +544,7 @@ void SageBinaryBinder::bindSpecialPowers(const Sage::ImportResult &r, const Sage
 	(void)opt;
 	if (r.binarySpecialPowers.empty())
 		return;
-	if (Sage::isRedAlert3Family())
+	if (Sage::sage2Game())
 	{
 		if (!TheRA3SpecialPowerStore)
 			return;
@@ -607,7 +610,7 @@ void SageBinaryBinder::bindArmors(const Sage::ImportResult &r)
 		if (!item.asset)
 			continue;
 		const Sage::Game game = SageAssetManager::gameForEngineName(item.name.c_str());
-		if ((game == Sage::Game::RedAlert3 || game == Sage::Game::Uprising) && TheRA3ArmorTemplateStore)
+		if (Sage::sage2Game(game) && TheRA3ArmorTemplateStore)
 		{
 			RA3ArmorTemplate &ra3Tmpl = TheRA3ArmorTemplateStore->createOrReplace(item.name.c_str());
 			ra3Tmpl.initFromAsset(*item.asset, game);
@@ -810,7 +813,7 @@ void SageBinaryBinder::bindOCLs(const Sage::ImportResult &r)
 {
 	if (r.binaryOCLs.empty())
 		return;
-	if (Sage::isRedAlert3Family())
+	if (Sage::sage2Game())
 	{
 		if (!TheRA3ObjectCreationListStore)
 			return;
@@ -1290,7 +1293,7 @@ UnsignedInt abilityMsToFrames(uint32_t ms)
 {
 	const bool timingOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
 	if (!timingOld && TheGlobalData && TheGlobalData->m_ra3Only &&
-		(Sage::currentGame() == Sage::Game::RedAlert3 || Sage::currentGame() == Sage::Game::Uprising))
+		Sage::sage2Game())
 	{
 		return ((UnsignedInt)ms * 15u / 1000u) * (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15);
 	}
@@ -1684,6 +1687,16 @@ void bindUpgradeFamilyData(const Sage::BinaryUpgradeModuleSpec &src, const std::
 			for (const std::string &s : ns.hideNames) n.hideNames.push_back(AsciiString(s.c_str()));
 			so->m_nuggets.push_back(std::move(n));
 		}
+		return;
+	}
+
+	if (src.subKind == Sage::BinaryUpgradeModuleSpec::UPG_UNPAUSE_SPECIAL_POWER && Sage::structuredGame(Sage::currentGame()) &&
+	    Sage::sage2Game())
+	{
+		CC3UnpauseSpecialPowerUpgradeModuleData *u = static_cast<CC3UnpauseSpecialPowerUpgradeModuleData *>(md);
+		bindRA3UpgradeMuxData(src.mux, u->m_upgradeMuxData);
+		u->m_specialPower = findRA3SpecialPowerForBind(src.specialPowerName);
+		u->m_obeyRecharge = src.obeyRecharge ? TRUE : FALSE;
 		return;
 	}
 
@@ -3805,8 +3818,45 @@ void bindRA3CombatAbilityData(const Sage::BinaryRA3CombatAbilitySpec &src, Modul
 	}
 }
 
+/// the special powers over Red Alert 3's (Sage::cc3Sage2): their data from its stores; FALSE: not one of them
+bool bindCC3Sage2Power(const Sage::BinaryCC3ModuleSpec &src, ModuleData *md)
+{
+	switch (src.subKind)
+	{
+	case Sage::BinaryCC3ModuleSpec::CC3_MOVE_AND_EVACUATE:
+	case Sage::BinaryCC3ModuleSpec::CC3_HORDE_DISPATCH:
+		bindRA3SpecialPowerBaseData(src.spBase, static_cast<RA3SpecialPowerModuleData *>(md));
+		return true;
+	case Sage::BinaryCC3ModuleSpec::CC3_DISPATCH:
+	{
+		CC3SpecialPowerDispatchSpecialPowerModuleData *d = static_cast<CC3SpecialPowerDispatchSpecialPowerModuleData *>(md);
+		bindRA3SpecialPowerBaseData(src.spBase, d);
+		for (const auto &dp : src.dispatchPowers)
+			if (const RA3SpecialPowerTemplate *p = findRA3SpecialPowerForBind(dp.powerName))
+				d->m_powers.push_back(p);
+		return true;
+	}
+	case Sage::BinaryCC3ModuleSpec::CC3_CREATE_AND_ENTER:
+	{
+		RA3OCLSpecialPowerModuleData *d = static_cast<RA3OCLSpecialPowerModuleData *>(md);
+		bindRA3SpecialPowerBaseData(src.spBase, d);
+		if (!src.defaultOCL.empty() && TheRA3ObjectCreationListStore)
+			d->m_defaultOCL = TheRA3ObjectCreationListStore->findObjectCreationList(src.defaultOCL.c_str());
+		if (src.createLocation == "CREATE_ABOVE_LOCATION")
+			d->m_createLoc = RA3_OCL_CREATE_ABOVE_LOCATION;
+		else if (src.createLocation == "CREATE_AT_LOCATION")
+			d->m_createLoc = RA3_OCL_CREATE_AT_LOCATION;
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+
 void bindCC3FamilyData(const Sage::BinaryCC3ModuleSpec &src, const std::string &className, ModuleData *md)
 {
+	if (Sage::structuredGame(Sage::currentGame()) && Sage::sage2Game() && bindCC3Sage2Power(src, md))
+		return;
 	switch (src.subKind)
 	{
 	case Sage::BinaryCC3ModuleSpec::CC3_CAPTURE:
@@ -4329,7 +4379,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		// 6. Prerequisites, Energy, Vision
 		{
 			const Sage::Game objGame = SageAssetManager::gameForEngineName(item.name.c_str());
-			if ((objGame == Sage::Game::RedAlert3 || objGame == Sage::Game::Uprising) && TheNameKeyGenerator)
+			if (Sage::sage2Game(objGame) && TheNameKeyGenerator)
 			{
 				const NameKeyType objKey = TheNameKeyGenerator->nameToKey(tt->getName());
 				RA3GameDependency::clearForTemplate(objKey);
@@ -4445,7 +4495,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		if (!item.armorSets.empty())
 		{
 			const Sage::Game objGame = SageAssetManager::gameForEngineName(item.name.c_str());
-			if ((objGame == Sage::Game::RedAlert3 || objGame == Sage::Game::Uprising) && TheRA3ArmorTemplateStore && TheNameKeyGenerator)
+			if (Sage::sage2Game(objGame) && TheRA3ArmorTemplateStore && TheNameKeyGenerator)
 			{
 				const NameKeyType objKey = TheNameKeyGenerator->nameToKey(tt->getName());
 				TheRA3ArmorTemplateStore->clearTemplateArmorSets(objKey);
@@ -4569,7 +4619,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		for (size_t mIdx = 0; mIdx < item.modules.size(); ++mIdx)
 		{
 			const Sage::BinaryModuleSpec &ms = item.modules[mIdx];
-			const AsciiString cls(ms.className.c_str());
+			const AsciiString cls(CC3Modules::engineClass(ms.className.c_str()));
 			const AsciiString tag(ms.moduleTag.c_str());
 			const ModuleType modType = (ms.moduleType == 2) ? MODULETYPE_CLIENT_UPDATE : MODULETYPE_BEHAVIOR;
 			ModuleInfo *targetMI = (ms.moduleType == 2) ? &tt->m_clientUpdateModuleInfo : &tt->m_behaviorModuleInfo;
@@ -4620,12 +4670,14 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 						if (!ms.body.burningDeathFX.empty() && TheRA3FXListStore)
 							ab->m_burningDeathFX = TheRA3FXListStore->findFXList(ms.body.burningDeathFX.c_str());
 					}
-					else
+					else if (!ms.body.isCC3Shield)
 					{
 						ActiveBodyModuleData *ab = static_cast<ActiveBodyModuleData *>(md);
 						ab->m_maxHealth = iniQuantizeNum(ms.body.maxHealth);
 						ab->m_initialHealth = iniQuantizeNum(ms.body.initialHealth);
-						if (ms.body.isCC3Shield)
+					}
+					if (ms.body.isCC3Shield)
+					{
 						{
 							CC3ShieldBodyModuleData *sb = static_cast<CC3ShieldBodyModuleData *>(md);
 							sb->m_shieldAmount = iniQuantizeNum(ms.body.shieldAmount);

@@ -1500,6 +1500,7 @@ struct BinaryUpgradeModuleSpec
 	std::string upgradeObjectOCL;
 	// UnpauseSpecialPowerUpgrade
 	std::string specialPowerName;
+	bool obeyRecharge = false;	// (UPG_UNPAUSE_SPECIAL_POWER: ObeyRechageOnTrigger)
 	// ArmorUpgrade
 	std::string armorSetFlag;
 	bool killArmorUpgrade = false;

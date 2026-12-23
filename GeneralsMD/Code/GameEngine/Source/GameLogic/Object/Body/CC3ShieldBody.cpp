@@ -35,7 +35,7 @@
 //-------------------------------------------------------------------------------------------------
 void CC3ShieldBodyModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
-	ActiveBodyModuleData::buildFieldParse(p);
+	RA3ActiveBodyModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "ShieldAmount", INI::parseReal, nullptr, offsetof(CC3ShieldBodyModuleData, m_shieldAmount) },
@@ -53,7 +53,7 @@ void CC3ShieldBodyModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 CC3ShieldBody::CC3ShieldBody( Thing *thing, const ModuleData *moduleData )
-	: ActiveBody( thing, moduleData ), m_shield(0.0f), m_enabled(FALSE), m_up(FALSE), m_lastHitFrame(0)
+	: CC3ActiveBody( thing, moduleData ), m_shield(0.0f), m_enabled(FALSE), m_up(FALSE), m_lastHitFrame(0)
 {
 }
 
@@ -152,7 +152,7 @@ void CC3ShieldBody::think()
 //-------------------------------------------------------------------------------------------------
 void CC3ShieldBody::crc( Xfer *xfer )
 {
-	ActiveBody::crc( xfer );
+	CC3ActiveBody::crc( xfer );
 	xfer->xferReal( &m_shield );
 	xfer->xferBool( &m_enabled );
 }
@@ -167,7 +167,7 @@ void CC3ShieldBody::xfer( Xfer *xfer )
 	XferVersion currentVersion = 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	ActiveBody::xfer( xfer );
+	CC3ActiveBody::xfer( xfer );
 	xfer->xferReal( &m_shield );
 	xfer->xferBool( &m_enabled );
 	xfer->xferBool( &m_up );
@@ -177,7 +177,7 @@ void CC3ShieldBody::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void CC3ShieldBody::loadPostProcess()
 {
-	ActiveBody::loadPostProcess();
+	CC3ActiveBody::loadPostProcess();
 }
 
 //-------------------------------------------------------------------------------------------------

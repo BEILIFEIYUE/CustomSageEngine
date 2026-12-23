@@ -39,6 +39,7 @@
 
 #pragma once
 
+#include "Common/LogicSwitch.h"
 #include <string>
 
 namespace Sage
@@ -83,6 +84,24 @@ inline bool isRedAlert3Family(Game g)
 inline bool isRedAlert3Family()
 {
 	return isRedAlert3Family(currentGame());
+}
+/// Command & Conquer 3 1.9 is a SAGE 2.0 game, as Red Alert 3: its logic runs at 15 frames a second (B7E748, read by the
+/// static initializer A1CA14; Red Alert 3's CAF9D0, BB3090), its locomotors have the same fields at the same offsets and
+/// turn 2 pi / ceil(15 x TurnTimeSeconds) a frame (5CA815, 46BD8F, the constructor 5E2AEA; Red Alert 3's 6FAA90).
+/// GGC_CC3_SAGE2_OLD=1: Zero Hour's rules and stores at 30 frames a second, as before
+inline bool cc3Sage2()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_SAGE2_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+/// whether the game's data goes to the SAGE 2.0 stores and modules
+inline bool sage2Game(Game g)
+{
+	return isRedAlert3Family(g) || (g == Game::TiberiumWars && cc3Sage2());
+}
+inline bool sage2Game()
+{
+	return sage2Game(currentGame());
 }
 inline bool isUprisingData(Game g)
 {

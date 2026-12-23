@@ -70,7 +70,7 @@ void RA3WeaponOCLNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	if (!m_ra3Ocl && !m_ocl)
 	{
-		if (Sage::isRedAlert3Family() && TheRA3ObjectCreationListStore)
+		if (Sage::sage2Game() && TheRA3ObjectCreationListStore)
 			m_ra3Ocl = TheRA3ObjectCreationListStore->findObjectCreationList(m_oclName.str());
 		if (!m_ra3Ocl && TheObjectCreationListStore)
 			m_ocl = TheObjectCreationListStore->findObjectCreationList(m_oclName.str());

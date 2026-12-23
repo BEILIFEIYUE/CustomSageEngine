@@ -19,7 +19,7 @@
 // ---------------------------------------------------------------------------
 // CC3ShieldBody.h -- OpenCNC (Command & Conquer 3, Kane's Wrath: multi-game 1.3.15): the Scrin's force field (the games'
 // ShieldBody and ShieldBodyUpdate: the Annihilator tripod, the Devastator warship, the Planetary assault carrier; Kane's
-// Wrath's Seeker, Gun walker...). An ActiveBody with a shield of ShieldAmount while the object has Red Alert 3's status
+// Wrath's Seeker, Gun walker...). A CC3ActiveBody with a shield of ShieldAmount while the object has Red Alert 3's status
 // SHIELDBODY_ENABLED (the reactor's Forcefield generator upgrade sets it: StatusBitsUpgrade):
 //   - what would be taken off its health (after its armor: while the shield is up its armor set SHIELDBODY_ENABLED) goes
 //     to the shield first, as ShieldArmor has it; what the shield cannot take, in proportion, to its health;
@@ -47,12 +47,12 @@
 #pragma once
 
 #include "Common/AsciiString.h"
-#include "GameLogic/Module/ActiveBody.h"
+#include "GameLogic/Module/CC3ActiveBody.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 class RA3FXList;
 //-------------------------------------------------------------------------------------------------
-class CC3ShieldBodyModuleData : public ActiveBodyModuleData
+class CC3ShieldBodyModuleData : public RA3ActiveBodyModuleData
 {
 public:
 	Real m_shieldAmount = 0.0f;
@@ -68,7 +68,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class CC3ShieldBody : public ActiveBody
+class CC3ShieldBody : public CC3ActiveBody
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( CC3ShieldBody, "CC3ShieldBody" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( CC3ShieldBody, CC3ShieldBodyModuleData )

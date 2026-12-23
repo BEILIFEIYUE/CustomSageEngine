@@ -309,6 +309,26 @@
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
+#include "GameLogic/Module/CC3UnpauseSpecialPowerUpgrade.h"
+#include "GameLogic/Module/CC3SpecialPowerDispatchSpecialPower.h"
+#include "GameLogic/Module/CC3HordeDispatchSpecialPowerModule.h"
+#include "GameLogic/Module/CC3MoveToPositionAndEvacuateSpecialPower.h"
+#include "GameLogic/Module/CC3CreateAndEnterObjectSpecialPower.h"
+#include "GameLogic/Module/CC3ActiveBody.h"
+#include "GameLogic/Module/CC3ImmortalBody.h"
+#include "GameLogic/Module/CC3HighlanderBody.h"
+#include "GameLogic/Module/CC3SlowDeathBehavior.h"
+#include "GameLogic/Module/CC3FXListBehavior.h"
+#include "GameLogic/Module/CC3FireWeaponWhenDeadBehavior.h"
+#include "GameLogic/Module/CC3AutoHealBehavior.h"
+#include "GameLogic/Module/CC3DestroyDie.h"
+#include "GameLogic/Module/CC3CrushDie.h"
+#include "GameLogic/Module/CC3CreateObjectDie.h"
+#include "GameLogic/Module/CC3LifetimeUpdate.h"
+#include "GameLogic/Module/CC3PhysicsBehavior.h"
+#include "GameLogic/Module/CC3SquishCollide.h"
+#include "GameLogic/Module/CC3AIUpdateInterface.h"
+#include "GameLogic/Module/CC3JetAIUpdate.h"
 #include "GameLogic/Module/CC3TransportPowers.h"
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
@@ -901,6 +921,26 @@ void ModuleFactory::init()
 	addModule( CC3SuppressionUpdate );
 	addModule( CC3FindCoverBehavior );
 	addModule( CC3ShieldBody );
+	addModule( CC3UnpauseSpecialPowerUpgrade );
+	addModule( CC3SpecialPowerDispatchSpecialPower );
+	addModule( CC3HordeDispatchSpecialPowerModule );
+	addModule( CC3MoveToPositionAndEvacuateSpecialPower );
+	addModule( CC3CreateAndEnterObjectSpecialPower );
+	addModule( CC3ActiveBody );
+	addModule( CC3ImmortalBody );
+	addModule( CC3HighlanderBody );
+	addModule( CC3SlowDeathBehavior );
+	addModule( CC3FXListBehavior );
+	addModule( CC3FireWeaponWhenDeadBehavior );
+	addModule( CC3AutoHealBehavior );
+	addModule( CC3DestroyDie );
+	addModule( CC3CrushDie );
+	addModule( CC3CreateObjectDie );
+	addModule( CC3LifetimeUpdate );
+	addModule( CC3PhysicsBehavior );
+	addModule( CC3SquishCollide );
+	addModule( CC3AIUpdateInterface );
+	addModule( CC3JetAIUpdate );
 	addModule( CC3ShieldBodyUpdate );
 	addModule( CC3CreateAndEnterSpecialPower );
 	addModule( CC3MoveAndEvacuateSpecialPower );

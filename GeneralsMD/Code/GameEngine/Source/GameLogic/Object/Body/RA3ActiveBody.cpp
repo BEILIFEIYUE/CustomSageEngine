@@ -748,7 +748,7 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 			amount = m_currentHealth;
 
 		if (!alreadyHandled)
-			internalChangeHealth(-amount);
+			internalChangeHealth(-absorbDamage(damageInfo, amount));
 
 		damageInfo->out.m_actualDamageDealt = amount;
 		damageInfo->out.m_actualDamageClipped = m_prevHealth - m_currentHealth;
