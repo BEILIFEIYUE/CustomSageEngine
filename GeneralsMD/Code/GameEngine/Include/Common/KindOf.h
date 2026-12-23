@@ -30,6 +30,7 @@
 #pragma once
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
+#include "Common/SageEngineEnums.h"
 #include "Common/BitFlags.h"
 #include "Common/BitFlagsIO.h"
 
@@ -175,23 +176,7 @@ enum KindOfType CPP_11(: Int)
 
 	KINDOF_NO_ATTACK_WARNING,				///< does not trigger the under attack radar/EVA warning when taking damage
 
-	// OpenCNC (multi-game 1.3.14)
-
-	KINDOF_COVER,							///< Command & Conquer 3: infantry next to it are in cover (CC3FindCoverBehavior)
-
-	// OpenCNC (multi-game 1.3.17c2): Command & Conquer 3's, Kane's Wrath's kinds their filters name
-
-	KINDOF_GARRISON,						///< a building infantry may garrison (a civilian building, a bunker)
-	KINDOF_HUSK,							///< what is left of a vehicle (engineers recover it)
-	KINDOF_BRIDGE_SEGMENT,				///< a piece of a bridge
-
-	// OpenCNC (Red Alert 3, bridges, commit 1): its other bridge kinds (the bridges' parts: BaseBridge.xml; the King Oni).
-	// Appended: the CRC xfers a mask's first 8 bytes (BitFlagsIO.h, RETAIL_COMPATIBLE_CRC), bits 0-63, which keep their
-	// places (the mask grows from 2 to 3 64-bit words)
-
-	KINDOF_BRIDGE_ENDCAP,					///< a bridge's end piece
-	KINDOF_BRIDGE_GATEHOUSE,				///< a bridge's gatehouse (engineers repair the bridge there)
-	KINDOF_DONT_DESTROY_IF_ON_BRIDGE,		///< not killed when the bridge under it breaks (7D1030 orders it instead)
+	SAGE_KINDOFS(SAGE_KINDOF_ENTRY)			// the later engine's (Common/SageEngineEnums.h)
 
 	KINDOF_COUNT,										// total number of kindofs
 	KINDOF_FIRST = 0,

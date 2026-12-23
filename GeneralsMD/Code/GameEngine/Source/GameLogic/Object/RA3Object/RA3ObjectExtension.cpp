@@ -748,7 +748,7 @@ Int RA3ObjectExtension::getUpgradedEnergyBonus() const
 	static const NameKeyType key = NAMEKEY("RA3PowerUpgrade");
 	for (BehaviorModule **m = m_object->getBehaviorModules(); *m; ++m)
 		if ((*m)->getModuleNameKey() == key)
-			return static_cast<RA3PowerUpgrade *>(*m)->isAlreadyUpgraded() ? m_object->getTemplate()->getEnergyBonus() : 0;
+			return static_cast<RA3PowerUpgrade *>(*m)->isAlreadyUpgraded() ? RA3GameObjectTemplate::of(m_object->getTemplate()).getEnergyBonus() : 0;
 	return 0;
 }
 
@@ -803,7 +803,7 @@ UnsignedByte RA3ObjectExtension::getCrusherLevel(const Object *victim) const
 				return 0;
 	if (const RA3CrusherInfo::ExtraLevels *e = ra3ExtraCrush(m_object, victim))
 		return e->crusher;
-	return m_object->getTemplate()->getCrusherLevel();
+	return RA3CrusherInfo::of(m_object->getTemplate()).getCrusherLevel();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -811,7 +811,7 @@ UnsignedByte RA3ObjectExtension::getCrushableLevel() const
 {
 	if (const RA3CrusherInfo::ExtraLevels *e = ra3ExtraCrush(m_object))
 		return e->crushable;
-	return m_object->getTemplate()->getCrushableLevel();
+	return RA3CrusherInfo::of(m_object->getTemplate()).getCrushableLevel();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1375,6 +1375,10 @@ static Bool ra3DeathEvaOn()
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::dying(const DamageInfo *damageInfo)
 {
+	// (0x0079ECB0) killed on the move: DYING_WASMOVING, for its death's look (AIDeadState takes MOVING off)
+	if (const Drawable *draw = m_object->getDrawable())
+		if (draw->getModelConditionFlags().test(MODELCONDITION_MOVING))
+			m_object->setModelConditionState(MODELCONDITION_DYING_WASMOVING);
 	// (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): lost
 	// (E272 12-18, DEATH_EVA: under rules 4 with GGC_RA3_DEATH_EVA_OLD unset, announced after the die modules by 79ECB0's five gates below)
 	if (!ra3DeathEvaOn() && TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)

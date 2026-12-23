@@ -342,6 +342,24 @@ public:
 //-------------------------------------------------------------------------------------------------
 /** Definition of a thing template to read from our game data framework */
 //-------------------------------------------------------------------------------------------------
+/** The plain values of a template that a later engine's objects have too, read and set together (ThingTemplate::getBaseData,
+	setBaseData) */
+//-------------------------------------------------------------------------------------------------
+struct ThingTemplateBaseData
+{
+	Int buildCost = 0;
+	Real buildTime = 0.0f;							///< in seconds
+	Int energyProduction = 0;						///< negative: what it uses
+	Int energyBonus = 0;
+	Real visionRange = 0.0f;
+	Real shroudClearingRange = -1.0f;		///< negative: the vision's
+	UnsignedByte crusherLevel = 0;
+	UnsignedByte crushableLevel = 255;
+	UnsignedByte transportSlotCount = 0;
+	Bool isTrainable = FALSE;
+};
+
+//-------------------------------------------------------------------------------------------------
 /** What a later engine's objects have beyond a ThingTemplate; it is copied with the template it is on */
 //-------------------------------------------------------------------------------------------------
 class ThingTemplateExtension
@@ -356,6 +374,11 @@ public:
 	virtual void setCopiedFromDefault() = 0;
 	/// whether it names that template as equivalent to its own
 	virtual Bool namesEquivalent(const AsciiString &name) const = 0;
+	/// the template's own values were read from an INI: the extension's follow
+	virtual void takeBaseData(const ThingTemplateBaseData &base) = 0;
+	/// its engine's own build cost, and build time in frames, for a player; FALSE: the template's rule
+	virtual Bool calcCostToBuild(const Player *player, Int &cost) const = 0;
+	virtual Bool calcTimeToBuild(const Player *player, Int &frames) const = 0;
 };
 
 /// owns a template's extension; a copy has a copy of it
@@ -662,6 +685,8 @@ public:
 	const ThingTemplateExtension *getExtension() const { return m_extension.get(); }
 	ThingTemplateExtension *getExtension() { return m_extension.get(); }
 	void setExtension(ThingTemplateExtension *extension) { m_extension.set(extension); }
+	ThingTemplateBaseData getBaseData() const;
+	void setBaseData(const ThingTemplateBaseData &base);
 	const ArmorTemplateSet* findArmorTemplateSet(const ArmorSetFlags& t) const;
 
 	// returns true iff we have at least one weaponset that contains a weapon.

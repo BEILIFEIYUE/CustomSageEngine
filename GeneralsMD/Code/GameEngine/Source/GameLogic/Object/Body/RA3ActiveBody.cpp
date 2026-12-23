@@ -31,6 +31,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/SageXmlView.h"
 #include "Common/Team.h"
 #include "Common/Thing.h"
@@ -234,7 +235,7 @@ Real RA3ActiveBody::computeArmorStep(const Object *obj, const RA3Armor &curArmor
 		else
 			x = curArmor.adjustDamage(in.m_damageType, x);
 		Real armor = 1.0f;
-		if (!estimate && in.m_damageType != DAMAGE_RA3_FORCE && pool && pool->fold(RA3AttributeModifierPool::ARMOR, armor))
+		if (!estimate && in.m_damageType != DAMAGE_FORCE && pool && pool->fold(RA3AttributeModifierPool::ARMOR, armor))
 			x = (armor == 0.0f ? 0.0001f : armor) * x;
 	}
 	return x;
@@ -247,7 +248,7 @@ void RA3ActiveBody::applyStructureRubbleTransition(Object *obj)
 		return;
 	Real rubbleHeight = obj->getTemplate()->getStructureRubbleHeight();
 	if (rubbleHeight <= 0.0f)
-		rubbleHeight = TheGlobalData->m_defaultStructureRubbleHeight;
+		rubbleHeight = SageUnitAISettings::get().m_defaultStructureRubbleHeight;
 	obj->setGeometryInfoZ(rubbleHeight);
 	if (!RA3BuildabilityGrid::keepsClassifiedWhenDead(obj))
 	{

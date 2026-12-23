@@ -34,6 +34,7 @@
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -329,8 +330,8 @@ void RA3Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags ext
 		bonus.setField(WeaponBonus::RATE_OF_FIRE, bonus.getField(WeaponBonus::RATE_OF_FIRE) * (rof < 0.01f && !ra3Zero ? 0.01f : rof));
 		// OpenCNC (rules 4, E101 11-30, AM-3; 6F9260 -> 4D7410, E1) a weapon with IncompatibleAttributeModifier: its RANGE fold
 		// leaves out the records of those modifiers' Category (the two anti-air _Aircraft weapons: AttributeModifier_Garrisoned,
-		// NONE: the garrison's 1.75 not theirs). The original's other step, times [CE9808]+64 inside a garrison (INSIDE_GARRISON,
-		// its value E0): not done. GGC_RA3_WEAPON_INCOMPAT_MOD_OLD=1: every record, as before
+		// NONE: the garrison's 1.75 not theirs). The original's other step, times [CE9808]+64 inside a garrison (INSIDE_GARRISON):
+		// below. GGC_RA3_WEAPON_INCOMPAT_MOD_OLD=1: every record, as before
 		const std::vector<AsciiString> &incompatible = ra3Template()->getRA3IncompatibleModifiers();
 		if (!incompatible.empty() && ra3IncompatModOn())
 		{
@@ -347,6 +348,9 @@ void RA3Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags ext
 		else
 			bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) * pool->multiplier(RA3AttributeModifierPool::RANGE));
 	}
+	// 6F9260's other step, for one with no pool too: times UnitAISettings' GarrisonedRangeMultiplier inside a garrison
+	if (source != nullptr)
+		bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) * SageUnitAISettings::get().garrisonedRange(source));
 }
 
 //-------------------------------------------------------------------------------------------------

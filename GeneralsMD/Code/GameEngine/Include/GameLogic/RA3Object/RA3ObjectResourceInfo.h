@@ -26,7 +26,7 @@ class Player;
 class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
-/** BuildCost and BuildTime are the ThingTemplate's (getBuildCost, getBuildTime) */
+/** RA3GameObjectTemplate::applyToEngine gives the cost and the time to the ThingTemplate */
 //-------------------------------------------------------------------------------------------------
 class RA3ObjectResourceInfo
 {
@@ -40,14 +40,24 @@ public:
 	/// RefundValue (the refineries, the Soviet bunker), what RA3StructureSellUpdate gives back; 0: none given
 	UnsignedInt getRefundValue() const { return m_refundValue; }
 
-	/// (0x007DF7E0) a build cost's factor with the player's protocols and red alert
-	static Real scaleCostFactor(const Player *player, Real factor);
-	/// a build time's factor with the player's protocols
-	static Real scaleTimeFactor(const Player *player, Real factor);
-	/// (0x007DF870) a build time in frames with the player's handicap
-	static Int applyBuildSpeed(const Player *player, Int frames);
+	/// the first BuildCost of the data (template +772)
+	Int getBuildCost() const { return m_buildCost; }
+	/// BuildTime in seconds; 0: made where it is put down
+	Real getBuildTime() const { return m_buildTime; }
+
+	/// who asks for a cost or a time: the original has the production modifiers from the building that makes it, and none for
+	/// a computer player's estimates (0x007DF7E0 and 0x007DF870 with no producer)
+	enum Producer { WITH_PRODUCER, NO_PRODUCER };
+	/// (0x007DF7E0) the cost for a player with the protocols and the red alert, cut to a whole number once;
+	/// base: another cost in place of its own (0x00547140: an upgrade's, with this object's discounts)
+	Int calcCost(const Player *player, Producer producer, Int base = -1) const;
+	/// (0x007DF870) the time in whole seconds: BuildTime, with the protocols, by the energy's rate and with the handicap, each
+	/// step cut to a whole second
+	Int calcSeconds(const Player *player, Producer producer) const;
 
 private:
 
+	Int m_buildCost = 0;
+	Real m_buildTime = 0.0f;
 	UnsignedInt m_refundValue = 0;
 };

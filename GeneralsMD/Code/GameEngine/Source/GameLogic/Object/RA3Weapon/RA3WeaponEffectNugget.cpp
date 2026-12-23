@@ -31,6 +31,7 @@
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
@@ -747,7 +748,7 @@ Bool ra3HeightsAllow(Real maxHeight, Real maxAboveTerrain, const Object *source,
 /// E2: a warhead's projectile itself, which has no attribute pool, so the bare Radius; the shooter firing straight; none
 /// found: the bare Radius); a weapon with DamageDealtAtSelfPosition (+300) times that object's RANGE (7) as well (6F9260;
 /// its global factor is UnitAISettings' GarrisonedRangeMultiplier for an object INSIDE_GARRISON, 1.0 in Red Alert 3's
-/// data: no effect, round 31 C p2 2)
+/// data, round 31 C p2 2: garrisonedRange)
 Real ra3BlastRadius(const RA3WeaponHitContext &hit, Real radius)
 {
 	const Object *owner = TheGameLogic->findObjectByID(hit.sourceID);
@@ -756,7 +757,7 @@ Real ra3BlastRadius(const RA3WeaponHitContext &hit, Real radius)
 		return radius;
 	Real r = radius * pool->multiplier(RA3AttributeModifierPool::AREA_OF_EFFECT);
 	if (hit.weapon && hit.weapon->getDamageDealtAtSelfPosition())
-		r *= pool->multiplier(RA3AttributeModifierPool::RANGE);
+		r *= pool->multiplier(RA3AttributeModifierPool::RANGE) * SageUnitAISettings::get().garrisonedRange(owner);
 	return r;
 }
 
@@ -872,8 +873,8 @@ Bool ra3BlastReaches(Int testType, const Object *victim, const Coord3D &at, Real
 	* takes (9970F0; EXTENTS_3D by 9881D0: RA3ShapeTest), less the target (it had its hit), KindOf UNATTACKABLE and INERT,
 	* those with an InvalidTargetStatus, those whose centre is within MinRadius of the point in XY (7146E0); then, as
 	* before, RadiusDamageAffects (weaponAffects: the shooter only with SELF), the filter and the arc. The bridge parts
-	* without RadiusAffectsBridges: in deal (RA3BridgeBuilderBehavior::splashSpares, the same four kinds). Not mapped:
-	* DamageRadiusMinimumForSplash (Red Alert 3's UnitAISettings leave it 0: always all). Unsorted, as 9970F0. The distance
+	* without RadiusAffectsBridges: in deal (RA3BridgeBuilderBehavior::splashSpares, the same four kinds). A radius of no more
+	* than DamageRadiusMinimumForSplash (Red Alert 3's data: 0) one object only. Unsorted, as 9970F0. The distance
 	* handed on is forEachVictim's (the taper of before, GGC_RA3_TAPER_OLD unset / 1); the new taper measures from the point
 	* itself (ra3TaperedDamage). (e13_dmgc, IDA round 31 C p2 6 / 7) DamageMaxHeight / AboveTerrain for the target and the
 	* blast (ra3HeightsAllow); after a direct hit the blast only with a Radius (7BE800: data +16 > 0); without a target
@@ -957,7 +958,12 @@ static void ra3BlastVictims(const RA3WeaponHitContext &hit, const RA3ObjectFilte
 			fprintf(stderr, "[ra3effects]   %s %u: %s\n", victim->getTemplate()->getName().str(), (unsigned)victim->getID(),
 			        why ? why : "reached");
 		if (why == nullptr)
+		{
 			f(victim, oldDist(victim), source, creditID, pos);
+			// 7BE8D0, 7262D0: a radius of no more than DamageRadiusMinimumForSplash reaches one object only
+			if (SageUnitAISettings::get().m_damageRadiusMinimumForSplash >= r)
+				break;
+		}
 	}
 }
 

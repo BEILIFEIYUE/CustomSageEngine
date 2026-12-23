@@ -34,6 +34,8 @@
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
 #include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
 #include "Common/OpenCNCRules.h"
+#include "Common/SageSettings/SageAIDataSettings.h"
+#include "Common/SageSettings/SagePathfindSettings.h"
 #include "GameLogic/RA3PushGame.h"	// (rules 4, M3 commit D2: RA3Push::rules3Up)
 #include "GameLogic/RA3AIData.h"	// (OpenCNC, e4_r28: AIData's WadeWaterDepth / DeepWaterDepth for Red Alert 3's cells)
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (push E change 1: statuses 205 / 60 / 54 / 51)
@@ -2715,7 +2717,8 @@ Bool Pathfinder::ra3G20AdjustGoal(Object *obj, const PathfindLocoProps& locomoto
 		*dest = p;
 		return TRUE;
 	}
-	Int budget = 400, a3 = 1, dx = 0, dy = 0;
+	// (693A00: MaxCellsAdjustDestination; 690F20: MaxCellsAdjustToNearestValidCell)
+	Int budget = pickNew ? SagePathfindSettings::get().m_maxCellsAdjustDestination : SagePathfindSettings::get().m_maxCellsAdjustToNearestValidCell, a3 = 1, dx = 0, dy = 0;
 	static const Int dirX[4] = { 1, 0, -1, 0 };
 	static const Int dirY[4] = { 0, 1, 0, -1 };
 	for (;;)
@@ -2859,7 +2862,7 @@ Bool Pathfinder::adjustGoalNearestRA3(Object *obj, const PathfindLocoProps& loco
 	// takes the original's area, 4 times the cells (its 400 are 20 wide; as RA3_PATH_CELL_CAP); before, half its radius:
 	// the Naginata's goal on land (naval) found no water 115 away. GGC_RA3_GOAL_NEAREST_AREA_OLD=1: 400 cells, as before
 	const Bool areaOld = GGC_LOGIC_ENV("GGC_RA3_GOAL_NEAREST_AREA_OLD") && GGC_LOGIC_ENV("GGC_RA3_GOAL_NEAREST_AREA_OLD")[0] == '1';
-	Int remaining = (Int)MAX_ADJUSTMENT_CELL_COUNT * ((step == 1 && w != 0 && !areaOld) ? 4 : 1);	// (MaxCellsAdjustToNearestValidCell: 400 in the original's data too)
+	Int remaining = SagePathfindSettings::get().m_maxCellsAdjustToNearestValidCell * ((step == 1 && w != 0 && !areaOld) ? 4 : 1);
 	Int dx = 0, dy = 0;
 	// (test16-1, E3) a tie of the nearest: the smaller x offset first (both recorded stops took (-1, 0) where (0, -1) and
 	// (0, +1) also fitted). GGC_RA3_GOAL_NEAREST_TIE_OLD=1: the spiral's first, as before
@@ -3465,14 +3468,17 @@ Path *Pathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 //   gives the partial path to it at the cap and when its open list runs out; findClosestPath and findAttackPath give
 //   their closest cell's path (Generals' closest cell as the stand-in); the others none. ra3TakePartial tells computePath;
 // - the hierarchical search: RA3_HIER_CELL_CAP and the 17-cell rule (34 of ours), then its closest route;
-// - the budget: RA3_PATH_CELLS_PER_FRAME instead of Generals' PATHFIND_CELLS_PER_FRAME, between requests; over it one
+// - the budget: ra3PathCellsPerFrame instead of Generals' PATHFIND_CELLS_PER_FRAME, between requests; over it one
 //   getMoveAwayFromPath a frame. The five collision reactions have no grid search here (RA3PushGame's detourPath).
 // Red Alert 3's rule set with the new physics (rules 4) only; GGC_RA3_PATHCAP_OLD=1: as before. Rules 2 / 3 and Generals
 // as before (m_ra3FrameCount is counted in every game, read only under rules 4).
 // ---------------------------------------------------------------------------------------------------------------------
+/// PathfindSettings' MaxPathfindCellsPerFrame (2000 of the original's cells) in our cells
+static Int ra3PathCellsPerFrame()
+{
+	return SagePathfindSettings::get().m_maxPathfindCellsPerFrame * SagePathfindSettings::CELLS_PER_CELL;
+}
 static const Int RA3_PATH_CELL_CAP = 2000;			///< 500 (CB11BC) x 4
-static const Int RA3_PATH_CELLS_PER_FRAME = 8000;	///< 2000 (MaxPathfindCellsPerFrame) x 4
-static const Int RA3_EXTRA_MOVE_AWAY = 1;			///< MaxExtraMoveAwayFromPathPathsPerFrame
 static const Int RA3_HIER_CELL_CAP = 5120;			///< 500 x (320 / 100)^2: RA3's blocks are 16 of its cells, ours 10 of ours
 static const Int RA3_HIER_CUT_DIST_SQR = 34 * 34;	///< 6AB980's 289 (17 RA3 cells) in our cells
 /// (aiwalls step 3, round 24 C 24.4.3 (2), hp24 E1: 6A6770) the original counts each opposite cell that is there, not
@@ -3621,11 +3627,11 @@ void Pathfinder::ra3BuildCells()
 	m_ra3DeepWaterDepth = 35.0f;
 	if (ra3Rules4Game() && !ra3PinchEnv( GGC_LOGIC_ENV("GGC_RA3_WATERDEPTH_OLD") ))
 	{
-		const Sage::XmlView aiData = RA3AI::find( "AIData", "AIData" );
-		if (aiData.valid())
+		const SageAIDataSettings &aiData = SageAIDataSettings::get();
+		if (aiData.isLoaded())
 		{
-			wadeDepth = aiData.real( "WadeWaterDepth", 0.0f );
-			deepDepth = aiData.real( "DeepWaterDepth", 35.0f );
+			wadeDepth = aiData.m_wadeWaterDepth;
+			deepDepth = aiData.m_deepWaterDepth;
 			m_ra3WadeWaterDepth = wadeDepth;
 			m_ra3DeepWaterDepth = deepDepth;
 		}
@@ -6023,17 +6029,16 @@ Int Pathfinder::ra3RouteIndex( const Coord3D &pos, Real &nodeZ )
 }
 
 static Bool ra3PfGateOld();
-static const Int RA3_EXTRA_COLLISION = 5;			///< MaxExtraCollisionResponsePathsPerFrame
-/// (path cap) 6B3C90's gate for a move-away search: under the frame's budget always, over it RA3_EXTRA_MOVE_AWAY a frame.
+/// (path cap) 6B3C90's gate for a move-away search: under the frame's budget always, over it SagePathfindSettings::get().m_maxExtraMoveAwayFromPathPathsPerFrame a frame.
 /// (the four-switch package B; r32 B R32-09, E1: 6B3C90 gp27.c 5862) "count > 2000" is over it, then "++(+0x20) <= 1"
 /// searches (the count goes on up when refused); GGC_RA3_PF_GATE_OLD=1 (or not rules 4): ">= 8000" over, as before
 Bool Pathfinder::ra3MoveAwayAllowed()
 {
 	if (ra3PathCapOn() && ra3Rules4Game() && !ra3PfGateOld())
-		return m_ra3FrameCount <= RA3_PATH_CELLS_PER_FRAME || ++m_ra3ExtraMoveAway <= RA3_EXTRA_MOVE_AWAY;
-	if (!ra3PathCapOn() || m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME)
+		return m_ra3FrameCount <= ra3PathCellsPerFrame() || ++m_ra3ExtraMoveAway <= SagePathfindSettings::get().m_maxExtraMoveAwayFromPathPathsPerFrame;
+	if (!ra3PathCapOn() || m_ra3FrameCount < ra3PathCellsPerFrame())
 		return true;
-	if (m_ra3ExtraMoveAway >= RA3_EXTRA_MOVE_AWAY)
+	if (m_ra3ExtraMoveAway >= SagePathfindSettings::get().m_maxExtraMoveAwayFromPathPathsPerFrame)
 		return false;
 	++m_ra3ExtraMoveAway;
 	return true;
@@ -6049,7 +6054,7 @@ Bool Pathfinder::ra3MoveAwayAllowed()
 // clears its counts (+24 / +28 / +32) first, so each batch has its own 2000 (6B3C90's gate, between requests: r29 A p1
 // 61, p2 97, E1). Ours: the first batch after the commands, before the objects' updates (GameLogic::update), the second
 // processPathfindQueue from AI::update as before; each the whole routine (the queue, the extends put aside, ring 1, ring 2),
-// its counts cleared, its budget RA3_PATH_CELLS_PER_FRAME (2000 of Red Alert 3's cells). STAND-IN: where the second
+// its counts cleared, its budget ra3PathCellsPerFrame (2000 of Red Alert 3's cells). STAND-IN: where the second
 // batch runs exactly (6B4F90's slot in the logic's order: round 32 question 4); ours after all the objects' updates.
 // Where ours are queued (the B3 package, E6's prints e6q1, 11-16; this corrects A's note that ours were queued in the
 // objects' updates, the first batch serving only the frame before's leftovers): a player's command (the interface's message,
@@ -6173,7 +6178,7 @@ void Pathfinder::processPathfindQueue()
 	// the next runs while the count is not over the budget (ring 1 / ring 2 stop at ">= 2000"); GGC_RA3_PF_GATE_OLD=1 (or
 	// GGC_RA3_PF_BUDGET_OLD=1, or not rules 4): while under it, as before
 	const Bool ra3OverStops = ra3Budget && ra3Rules4Game() && !ra3PfGateOld();
-	while ((ra3Budget ? (ra3OverStops ? m_ra3FrameCount <= RA3_PATH_CELLS_PER_FRAME : m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME)
+	while ((ra3Budget ? (ra3OverStops ? m_ra3FrameCount <= ra3PathCellsPerFrame() : m_ra3FrameCount < ra3PathCellsPerFrame())
 		: m_cumulativeCellsAllocated < PATHFIND_CELLS_PER_FRAME) && m_queuePRTail!=m_queuePRHead) {
 		Object *obj = TheGameLogic->findObjectByID(m_queuedPathfindRequests[m_queuePRHead]);
 		m_queuedPathfindRequests[m_queuePRHead] = INVALID_ID;
@@ -6236,7 +6241,7 @@ void Pathfinder::processPathfindQueue()
 	{
 		size_t k = 0;
 		if (m_queuePRTail == m_queuePRHead)
-			for (; k < ra3Extends.size() && m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME; ++k)
+			for (; k < ra3Extends.size() && m_ra3FrameCount < ra3PathCellsPerFrame(); ++k)
 			{
 				Object *obj = TheGameLogic->findObjectByID(ra3Extends[k]);
 				AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
@@ -12579,7 +12584,7 @@ Path *Pathfinder::getMoveAwayFromPath(Object* obj, Object *otherObj,
 	PerfStats::PathScope perfScope(PerfStats::PP_AWAY);	// -perfReport (R9.5): reads only
 	if (!m_isMapReady)
 		return nullptr; // Should always be ok.
-	// OpenCNC (P0-5 path cap, rules 4; 6B3C90's gate): over the frame's budget only RA3_EXTRA_MOVE_AWAY a frame
+	// OpenCNC (P0-5 path cap, rules 4; 6B3C90's gate): over the frame's budget only SagePathfindSettings::get().m_maxExtraMoveAwayFromPathPathsPerFrame a frame
 	if (!ra3MoveAwayAllowed())
 		return nullptr;
 	// OpenCNC (push E, round 26 B 8.1) rules 4 (85's way off): the original's own search (ra3MoveAwaySearch);
@@ -13887,7 +13892,7 @@ Bool Pathfinder::ra3InRing1( ObjectID id ) const
 // move over) is dropped
 void Pathfinder::ra3Ring1Run()
 {
-	while (!m_ra3Ring1.empty() && m_ra3FrameCount < RA3_PATH_CELLS_PER_FRAME)
+	while (!m_ra3Ring1.empty() && m_ra3FrameCount < ra3PathCellsPerFrame())
 	{
 		const ObjectID id = m_ra3Ring1.front();
 		m_ra3Ring1.erase( m_ra3Ring1.begin() );
@@ -14243,7 +14248,7 @@ Bool Pathfinder::ra3AirGoalSpread( Object *obj, Coord3D *dest )
 	Int X = sX, Y = sY;
 	if (!fits( sX, sY ))
 	{
-		Int budget = 400, a3 = 1, dx = 0, dy = 0;
+		Int budget = SagePathfindSettings::get().m_maxCellsAdjustToNearestValidCell, a3 = 1, dx = 0, dy = 0;
 		static const Int dirX[4] = { 1, 0, -1, 0 };
 		static const Int dirY[4] = { 0, 1, 0, -1 };
 		for (;;)
@@ -15115,7 +15120,7 @@ void Pathfinder::ra3Ring2Run()
 		// is gone popped and not counted
 		while (!m_ra3Ring2.empty())
 		{
-			if ((gate && m_ra3FrameCount >= RA3_PATH_CELLS_PER_FRAME) || ran >= 2)
+			if ((gate && m_ra3FrameCount >= ra3PathCellsPerFrame()) || ran >= 2)
 				break;
 			const ObjectID id = m_ra3Ring2.front().id;
 			m_ra3Ring2.erase( m_ra3Ring2.begin() );
@@ -15175,7 +15180,7 @@ void Pathfinder::ra3Ring2Run()
 	}
 	for (size_t q = 0; q < m_ra3Ring2.size() && ran < 2; )
 	{
-		if (gate && m_ra3FrameCount >= RA3_PATH_CELLS_PER_FRAME)
+		if (gate && m_ra3FrameCount >= ra3PathCellsPerFrame())
 			break;
 		RA3Ring2 &r = m_ra3Ring2[q];
 		Object *obj = TheGameLogic->findObjectByID( r.id );
@@ -17782,8 +17787,8 @@ Path *Pathfinder::ra3Detour76F( Object *obj, const Coord3D &tgt )
 	// (the four-switch package B; r32 B R32-09, E1: 6B3C90 gp27.c 5862) over the budget ("count > 2000") a type 10 search
 	// (COLLISION FREE QUICK, 6B4E90) only while "++(+0x1C) <= 5" (MaxExtraCollisionResponsePathsPerFrame); refused: none
 	// (76F200's 2); GGC_RA3_PF_GATE_OLD=1 (or not rules 4): never refused, as before
-	if (ra3PathCapOn() && ra3Rules4Game() && !ra3PfGateOld() && m_ra3FrameCount > RA3_PATH_CELLS_PER_FRAME
-		&& ++m_ra3ExtraCollision > RA3_EXTRA_COLLISION)
+	if (ra3PathCapOn() && ra3Rules4Game() && !ra3PfGateOld() && m_ra3FrameCount > ra3PathCellsPerFrame()
+		&& ++m_ra3ExtraCollision > SagePathfindSettings::get().m_maxExtraCollisionResponsePathsPerFrame)
 		return nullptr;
 	AIUpdateInterface *ai = obj->getAI();
 	Path *old = ai != nullptr ? ai->getPath() : nullptr;

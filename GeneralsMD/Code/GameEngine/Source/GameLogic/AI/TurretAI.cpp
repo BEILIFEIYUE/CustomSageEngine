@@ -216,8 +216,8 @@ static Bool ra3TurretPollOn( const Object *owner )
 }
 static Bool isRA3BusyState( StateID sid )
 {
-	return sid == TURRETAI_RA3_BUSY_RECENTER || sid == TURRETAI_RA3_BUSY || sid == TURRETAI_RA3_BUSY_RECENTER_AIM ||
-		sid == TURRETAI_RA3_BUSY_AIM || sid == TURRETAI_RA3_BUSY_FIRE;
+	return sid == TURRETAI_BUSY_RECENTER || sid == TURRETAI_BUSY || sid == TURRETAI_BUSY_RECENTER_AIM ||
+		sid == TURRETAI_BUSY_AIM || sid == TURRETAI_BUSY_FIRE;
 }
 static TurretAI *ra3TurretOf( State *st ) { return ((TurretStateMachine *)st->getMachine())->getTurretAI(); }
 static Bool ra3TurretBusyCond( State *st, void * ) { TurretAI *t = ra3TurretOf( st ); return t != nullptr && t->isRA3Busy(); }
@@ -292,12 +292,12 @@ TurretStateMachine::TurretStateMachine( TurretAI* tai, Object *obj, AsciiString 
 	// (rules 4, r26 D S-6) the busy family's condition rows (false outside it: TurretAI::isRA3Busy)
 	static const StateConditionInfo busyToRecenter[] =
 	{
-		StateConditionInfo(ra3TurretBusyCond, TURRETAI_RA3_BUSY_RECENTER, nullptr),
+		StateConditionInfo(ra3TurretBusyCond, TURRETAI_BUSY_RECENTER, nullptr),
 		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
 	};
 	static const StateConditionInfo busyToRecenterAim[] =
 	{
-		StateConditionInfo(ra3TurretBusyCond, TURRETAI_RA3_BUSY_RECENTER_AIM, nullptr),
+		StateConditionInfo(ra3TurretBusyCond, TURRETAI_BUSY_RECENTER_AIM, nullptr),
 		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
 	};
 	static const StateConditionInfo busyEnds[] =
@@ -308,13 +308,13 @@ TurretStateMachine::TurretStateMachine( TurretAI* tai, Object *obj, AsciiString 
 	static const StateConditionInfo busyWaits[] =
 	{
 		StateConditionInfo(ra3TurretNotBusyCond, TURRETAI_IDLE, nullptr),
-		StateConditionInfo(ra3TurretTargetCond, TURRETAI_RA3_BUSY_RECENTER_AIM, nullptr),
+		StateConditionInfo(ra3TurretTargetCond, TURRETAI_BUSY_RECENTER_AIM, nullptr),
 		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
 	};
 	static const StateConditionInfo busyFires[] =
 	{
 		StateConditionInfo(ra3TurretNotBusyCond, TURRETAI_IDLE, nullptr),
-		StateConditionInfo(ra3BusyFireOutOfRange, TURRETAI_RA3_BUSY_AIM, nullptr),
+		StateConditionInfo(ra3BusyFireOutOfRange, TURRETAI_BUSY_AIM, nullptr),
 		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
 	};
 
@@ -325,11 +325,11 @@ TurretStateMachine::TurretStateMachine( TurretAI* tai, Object *obj, AsciiString 
 	defineState( TURRETAI_FIRE,					newInstance(AIAttackFireWeaponState)( this, tai ), TURRETAI_AIM, TURRETAI_AIM, fireConditions );
 	defineState( TURRETAI_RECENTER,			newInstance(TurretAIRecenterTurretState)( this ), TURRETAI_IDLE, TURRETAI_IDLE );
 	defineState( TURRETAI_HOLD,					newInstance(TurretAIHoldTurretState)( this ), TURRETAI_RECENTER, TURRETAI_RECENTER, busyToRecenter );
-	defineState( TURRETAI_RA3_BUSY_RECENTER,		newInstance(TurretAIRecenterTurretState)( this ), TURRETAI_RA3_BUSY, TURRETAI_RA3_BUSY, busyEnds );
-	defineState( TURRETAI_RA3_BUSY,					newInstance(TurretAIRA3BusyState)( this ), TURRETAI_IDLE, TURRETAI_RA3_BUSY_AIM, busyWaits );
-	defineState( TURRETAI_RA3_BUSY_RECENTER_AIM,	newInstance(TurretAIRecenterTurretState)( this ), TURRETAI_RA3_BUSY_AIM, TURRETAI_RA3_BUSY_AIM, busyEnds );
-	defineState( TURRETAI_RA3_BUSY_AIM,			newInstance(TurretAIAimTurretState)( this, TRUE ), TURRETAI_RA3_BUSY_FIRE, TURRETAI_RA3_BUSY, busyEnds );
-	defineState( TURRETAI_RA3_BUSY_FIRE,			newInstance(TurretAIRA3BusyFireState)( this, tai ), TURRETAI_RA3_BUSY_AIM, TURRETAI_RA3_BUSY_AIM, busyFires );
+	defineState( TURRETAI_BUSY_RECENTER,		newInstance(TurretAIRecenterTurretState)( this ), TURRETAI_BUSY, TURRETAI_BUSY, busyEnds );
+	defineState( TURRETAI_BUSY,					newInstance(TurretAIRA3BusyState)( this ), TURRETAI_IDLE, TURRETAI_BUSY_AIM, busyWaits );
+	defineState( TURRETAI_BUSY_RECENTER_AIM,	newInstance(TurretAIRecenterTurretState)( this ), TURRETAI_BUSY_AIM, TURRETAI_BUSY_AIM, busyEnds );
+	defineState( TURRETAI_BUSY_AIM,			newInstance(TurretAIAimTurretState)( this, TRUE ), TURRETAI_BUSY_FIRE, TURRETAI_BUSY, busyEnds );
+	defineState( TURRETAI_BUSY_FIRE,			newInstance(TurretAIRA3BusyFireState)( this, tai ), TURRETAI_BUSY_AIM, TURRETAI_BUSY_AIM, busyFires );
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1767,8 +1767,8 @@ UpdateSleepTime TurretAI::updateTurretAI()
 
 	// (OpenCNC rules 4, r26 D S-6) the busy family's recentring as Generals' (it runs while disabled too)
 	if (m_enabled || m_turretStateMachine->getCurrentStateID() == TURRETAI_RECENTER
-		|| m_turretStateMachine->getCurrentStateID() == TURRETAI_RA3_BUSY_RECENTER
-		|| m_turretStateMachine->getCurrentStateID() == TURRETAI_RA3_BUSY_RECENTER_AIM)
+		|| m_turretStateMachine->getCurrentStateID() == TURRETAI_BUSY_RECENTER
+		|| m_turretStateMachine->getCurrentStateID() == TURRETAI_BUSY_RECENTER_AIM)
 	{
 		m_didFire = false;
 

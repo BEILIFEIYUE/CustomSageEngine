@@ -117,18 +117,12 @@ void parseConditions(INI *ini, void *instance, void *store, const void *)
 // a status on or off: Red Alert 3's (RA3WeaponStatuses) and the engine's of that name
 void setStatus(Object *obj, const AsciiString &status, Bool on)
 {
-	RA3WeaponStatuses::set(obj, status.str(), on);
-	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
-	if (RA3WeaponStatuses::mirrorsToEngine(bit))
-		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+	RA3WeaponStatuses::setByData(obj, status.str(), on);
 }
 
 Bool hasStatus(const Object *obj, const AsciiString &status)
 {
-	if (RA3WeaponStatuses::isOn(obj, status.str()))
-		return TRUE;
-	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
-	return bit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)bit);
+	return RA3WeaponStatuses::has(obj, status.str());
 }
 
 void parseFilter(INI *ini, void *, void *store, const void *)

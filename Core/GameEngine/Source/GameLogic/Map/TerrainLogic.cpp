@@ -64,6 +64,7 @@
 
 // GLOBALS ////////////////////////////////////////////////////////////////////////////////////////
 TerrainLogic *TheTerrainLogic = nullptr;
+Real TerrainLogic::s_layerZCloseEnough = LAYER_Z_CLOSE_ENOUGH_F;
 
 // STATIC /////////////////////////////////////////////////////////////////////////////////////////
 WaterHandle TerrainLogic::m_gridWaterHandle;
@@ -1941,7 +1942,7 @@ Bool TerrainLogic::objectInteractsWithBridgeLayer(Object *obj, Int layer, Bool c
 			if (match) {
 				Real bridgeHeight = pBridge->getBridgeHeight(obj->getPosition(), nullptr);
 				Real delta = fabs(obj->getPosition()->z-bridgeHeight);
-				if (delta>LAYER_Z_CLOSE_ENOUGH_F) {
+				if (delta>s_layerZCloseEnough) {
 					return false;
 				}
 
@@ -1989,7 +1990,7 @@ Bool TerrainLogic::objectInteractsWithBridgeEnd(Object *obj, Int layer) const
 			if (match) {
 				Real bridgeHeight = pBridge->getBridgeHeight(obj->getPosition(), nullptr);
 				Real delta = fabs(obj->getPosition()->z-bridgeHeight);
-				if (delta>LAYER_Z_CLOSE_ENOUGH_F)
+				if (delta>s_layerZCloseEnough)
 				{
 					return false;
 				}

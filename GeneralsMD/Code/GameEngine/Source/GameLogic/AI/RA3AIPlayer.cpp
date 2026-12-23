@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "Common/LogicSwitch.h"
 #include "Common/OpenCNCRules.h"
@@ -84,7 +85,7 @@ UnsignedInt reportFrames()
 
 Real worthOf(const Object *o)
 {
-	Real cost = static_cast<Real>(o->getTemplate()->friend_getBuildCost());
+	Real cost = static_cast<Real>(RA3ObjectResourceInfo::of(o->getTemplate()).getBuildCost());
 	const BodyModuleInterface *body = o->getBodyModule();
 	if (body && body->getMaxHealth() > 0.0f)
 		cost *= body->getHealth() / body->getMaxHealth();

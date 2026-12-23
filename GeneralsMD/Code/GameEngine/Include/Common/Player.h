@@ -756,10 +756,6 @@ public:
 	Real getRA3RedAlertModifier(Int attribute) const;
 	Real getRA3ProductionCostScale() const;
 	Real getRA3ProductionBonus(Int which) const;
-	/// a build cost's and a build time's factor, and a build time in frames, with what the player has got (RA3ObjectResourceInfo)
-	Real scaleCostFactor(Real factor) const;
-	Real scaleTimeFactor(Real factor) const;
-	Int applyBuildSpeed(Int frames) const;
 	/// OpenCNC (Red Alert 3, R8.2): what the ore his miners bring is multiplied by (a skirmish AI's ResourceMultiplierCheat;
 	/// 1 otherwise). Not saved: his AI sets it again (RA3AIPlayer)
 	Real getRA3IncomeMultiplier() const { return m_ra3IncomeMultiplier; }

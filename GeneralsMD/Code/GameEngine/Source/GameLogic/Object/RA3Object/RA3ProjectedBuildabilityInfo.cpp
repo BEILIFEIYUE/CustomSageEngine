@@ -33,6 +33,7 @@
 #include "Common/BuildAssistant.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
+#include "Common/SageSettings/SageBuildSystemSettings.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
@@ -527,7 +528,7 @@ Bool cellFlat(Int i, Int j, Real tx)
 	const Real h = cellHeight(i, j, tx);
 	for (Int dj = -1; dj <= 1; ++dj)
 		for (Int di = -1; di <= 1; ++di)
-			if ((di != 0 || dj != 0) && fabsf(cellHeight(i + di, j + dj, tx) - h) > 3.0f)
+			if ((di != 0 || dj != 0) && fabsf(cellHeight(i + di, j + dj, tx) - h) > SageBuildSystemSettings::get().m_allowedHeightVariation)
 				return FALSE;
 	return TRUE;
 }
@@ -1178,7 +1179,7 @@ const Object *RA3BuildabilityGrid::restrictedCellAt(const Coord3D &pos)
 // OpenCNC (rules 4, the terrain package; claude_docs/terrain_1128.md; IDA round 40 C: claude_docs/r40_result_C.md and its second part)
 namespace
 {
-const Real DISPLAY_RADIUS = 90.0f;	// (BuildSystemSettings' BuildabilityDisplayRadius; its BuildabilityDisplayShape: CYLINDER)
+// (BuildSystemSettings' BuildabilityDisplayRadius; its BuildabilityDisplayShape: CYLINDER)
 
 Bool switchOld(const char *v)
 {
@@ -1253,7 +1254,7 @@ void RA3BuildabilityGrid::exitCellVerdicts(const ThingTemplate *what, const Coor
 	Region3D extent;
 	TheTerrainLogic->getExtent(&extent);
 	const Bool cell20 = cell20On(), plane = planeOn();
-	const Real reach = what->getTemplateGeometryInfo().getBoundingCircleRadius() + DISPLAY_RADIUS + 300.0f;
+	const Real reach = what->getTemplateGeometryInfo().getBoundingCircleRadius() + SageBuildSystemSettings::get().m_buildabilityDisplayRadius + 300.0f;
 	RA3BuildGrid::Cells taken, dummyBlocked;
 	// (0x004F6940 a6 | 0x18800, E1 + E2): exit cells skip 0x800 (build-area range), 0x8000 (ore BLOCKED), and 0x10000 (Chain-2 restricted);
 	// they STILL check Chain-1 primary footprints (taken), map corners, slope (3.0), and 30->20 terrain.
@@ -1281,7 +1282,7 @@ void RA3BuildabilityGrid::displayCells(const ThingTemplate *what, const Coord3D 
 	if (!what || !TheTerrainLogic)
 		return;
 	const Real tx = RA3BuildGrid::translation();
-	const Real r = what->getTemplateGeometryInfo().getBoundingCircleRadius() + DISPLAY_RADIUS;
+	const Real r = what->getTemplateGeometryInfo().getBoundingCircleRadius() + SageBuildSystemSettings::get().m_buildabilityDisplayRadius;
 	RA3BuildGrid::Cells all, foot, ex;
 	RA3BuildGrid::addShape(GEOMETRY_CYLINDER, r, r, pos, angle, tx, all);
 	RA3BuildGrid::footprint(what, pos, angle, tx, foot);
@@ -1314,7 +1315,7 @@ void RA3BuildabilityGrid::cellVerdicts(const ThingTemplate *what, const Player *
 	TheTerrainLogic->getExtent(&extent);
 	const Bool cell20 = cell20On(), plane = planeOn();
 	// (what keeps a cell out: other structures' footprints, the BLOCKED areas that refuse it; gathered once, as the areas)
-	const Real reach = what->getTemplateGeometryInfo().getBoundingCircleRadius() + DISPLAY_RADIUS + 300.0f;
+	const Real reach = what->getTemplateGeometryInfo().getBoundingCircleRadius() + SageBuildSystemSettings::get().m_buildabilityDisplayRadius + 300.0f;
 	RA3BuildGrid::Cells taken, blocked, one(1);
 	RA3BuildGrid::gatherKept(what, pos, reach, tx, footprintBlockOn(), oreBlockedOn(), taken, blocked);
 	Search search;
@@ -1459,7 +1460,7 @@ Bool RA3BuildabilityGrid::gridRule()
 //-------------------------------------------------------------------------------------------------
 Bool RA3BuildabilityGrid::groundFlatEnough(const ThingTemplate *what, const Coord3D &pos, Real angle)
 {
-	const Real ALLOWED = 3.0f;	// (BuildSystemSettings' AllowedHeightVariationForBuildingPlacement: its default)
+	const Real ALLOWED = SageBuildSystemSettings::get().m_allowedHeightVariation;
 	const Real tx = RA3BuildGrid::translation();
 	RA3BuildGrid::Cells cells;
 	RA3BuildGrid::footprint(what, pos, angle, tx, cells);

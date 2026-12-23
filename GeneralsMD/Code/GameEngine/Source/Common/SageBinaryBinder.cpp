@@ -910,16 +910,6 @@ const char *const kBinderLocomotorSetNames[] =
 };
 static_assert(ARRAY_SIZE(kBinderLocomotorSetNames) == LOCOMOTORSET_COUNT + 1, "Incorrect locomotor set array size");
 
-const char *const kBinderRA3KindOfExtraNames[] =
-{
-	"MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE", "PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP", "OPTIMIZED_SOUND",
-	"COMMANDO", "CAN_PLACE_CHARGE", "SNIPER", "CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING", "SIMPLE_OBJECT_PROP",
-	"WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER", "CAN_BUILD_ON_DEEP_WATER",
-	"DO_NOT_CLASSIFY", "WALL_HUB", "DEBRIS", "CAN_CAPTURE", "EXPANSION_UNIT", "ORE_NODE", "LIMITED_PRODUCTION_AIRCRAFT",
-	"PATH_THROUGH_ENEMY_VEHICLES", "AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED",
-	nullptr
-};
-
 Int mapTTAudioFieldIndex(const std::string &name)
 {
 	struct Entry { const char *key; Int idx; };
@@ -4170,28 +4160,11 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				tt->m_kindof.set(KINDOF_NO_SELECT);
 #endif
 		}
-		if (item.hasRA3KindOf)
+		if (!item.ra3KindOfNames.empty())
 		{
-			gameObject.m_hasKindOf = TRUE;
-			for (Int k = 0; k < RA3GameObjectTemplate::KINDOF_WORDS; ++k)
-				gameObject.m_kindOf[k] = 0;
-			for (const std::string &kn : item.ra3KindOfNames)
-			{
-				const Int bit = RA3GameObjectTemplate::kindOfBit(kn.c_str());
-				if (bit >= 0 && bit < RA3GameObjectTemplate::KINDOF_WORDS * 32)
-					gameObject.m_kindOf[bit >> 5] |= (1u << (bit & 31));
-			}
-		}
-		if (!item.ra3KindOfExtraNames.empty())
-		{
-			UnsignedInt mask = 0;
-			for (const std::string &kn : item.ra3KindOfExtraNames)
-			{
-				const int bit = indexInList(kn.c_str(), kBinderRA3KindOfExtraNames);
-				if (bit >= 0 && bit < 32)
-					mask |= (1u << bit);
-			}
-			gameObject.m_kindOfExtra = mask;
+			std::vector<AsciiString> names;
+			assignAsciiVec(item.ra3KindOfNames, names);
+			gameObject.setKindOf(names);
 		}
 		if (!item.editorSorting.empty())
 		{
@@ -4206,8 +4179,8 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		// 4. Crushing
 		if (item.hasCrushLevels)
 		{
-			tt->m_crusherLevel = (UnsignedByte)std::max(0, std::min(255, item.crusherLevel));
-			tt->m_crushableLevel = (UnsignedByte)std::max(0, std::min(255, item.crushableLevel));
+			gameObject.m_crusherInfo.m_crusherLevel = (UnsignedByte)std::max(0, std::min(255, item.crusherLevel));
+			gameObject.m_crusherInfo.m_crushableLevel = (UnsignedByte)std::max(0, std::min(255, item.crushableLevel));
 		}
 		if (item.ra3CrushAllies)
 			gameObject.m_crusherInfo.m_crushAllies = TRUE;
@@ -4260,9 +4233,9 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 
 		// 5. Production, economy, UI, veterancy
 		if (item.hasBuildTime)
-			tt->m_buildTime = iniQuantizeNum(item.buildTime);
+			gameObject.m_resourceInfo.m_buildTime = iniQuantizeNum(item.buildTime);
 		if (item.hasBuildCost)
-			tt->m_buildCost = (UnsignedShort)std::max(0, std::min(65535, item.buildCost));
+			gameObject.m_resourceInfo.m_buildCost = std::max(0, std::min(65535, item.buildCost));
 		if (!item.commandSet.empty())
 			tt->m_commandSetString = item.commandSet.c_str();
 		if (item.ra3MaxSimultaneousOfType != 0)
@@ -4311,7 +4284,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			else if (item.radarPriority == "UNIT") tt->m_radarPriority = (Byte)RADAR_PRIORITY_UNIT;
 		}
 		if (item.hasTransportSlotCount)
-			tt->m_transportSlotCount = (Byte)std::max(0, std::min(255, item.transportSlotCount));
+			gameObject.m_transportSlotCount = (UnsignedByte)std::max(0, std::min(255, item.transportSlotCount));
 		if (item.hasVeterancy)
 		{
 			for (Int i = 0; i < LEVEL_COUNT && i < 4; ++i)
@@ -4319,11 +4292,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				tt->m_experienceValues[i] = item.experienceValue[i];
 				tt->m_experienceRequired[i] = item.experienceRequired[i];
 			}
-			tt->m_isTrainable = item.isTrainable ? TRUE : FALSE;
-			if (item.ra3ExperienceLevels > 0)
-				gameObject.m_experienceLevels = item.ra3ExperienceLevels;
-			if (item.ra3StartExperience != 0)
-				gameObject.m_startExperience = item.ra3StartExperience;
+			gameObject.m_isTrainable = item.isTrainable ? TRUE : FALSE;
 		}
 
 		// 6. Prerequisites, Energy, Vision
@@ -4429,13 +4398,13 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			}
 		}
 		if (item.energyProduction != 0)
-			tt->m_energyProduction = item.energyProduction;
+			gameObject.m_energyProduction = item.energyProduction;
 		if (item.energyBonus != 0)
-			tt->m_energyBonus = item.energyBonus;
+			gameObject.m_energyBonus = item.energyBonus;
 		if (item.hasVisionRange)
-			tt->m_visionRange = iniQuantizeNum(item.visionRange);
+			gameObject.m_visionInfo.m_visionRange = iniQuantizeNum(item.visionRange);
 		if (item.hasShroudClearingRange)
-			tt->m_shroudClearingRange = iniQuantizeNum(item.shroudClearingRange);
+			gameObject.m_visionInfo.m_shroudClearingRange = iniQuantizeNum(item.shroudClearingRange);
 		if (item.hasRA3VisionScanMultiplier)
 			gameObject.m_visionInfo.m_scanMultiplier = iniQuantizeNum(item.ra3VisionScanMultiplier);
 		if (item.hasRA3ReinvisibilityDelay)
@@ -6370,6 +6339,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		for (const auto &ev : item.ra3Eva)
 			gameObject.m_eva.push_back(std::make_pair(AsciiString(ev.first.c_str()), AsciiString(ev.second.c_str())));
 
+		gameObject.applyToEngine(*tt);
 		tt->validate();
 	}
 }

@@ -123,7 +123,6 @@
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
-#include "GameLogic/RA3Object/RA3ObjectResourceInfo.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -907,21 +906,6 @@ UnsignedInt Player::ra3StoreCount() const
 AsciiString Player::ra3StorePop()
 {
 	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->storePop() : AsciiString::TheEmptyString;
-}
-
-Real Player::scaleCostFactor(Real factor) const
-{
-	return RA3ObjectResourceInfo::scaleCostFactor(this, factor);
-}
-
-Real Player::scaleTimeFactor(Real factor) const
-{
-	return RA3ObjectResourceInfo::scaleTimeFactor(this, factor);
-}
-
-Int Player::applyBuildSpeed(Int frames) const
-{
-	return RA3ObjectResourceInfo::applyBuildSpeed(this, frames);
 }
 
 Real Player::getRA3ProductionBonus(Int which) const

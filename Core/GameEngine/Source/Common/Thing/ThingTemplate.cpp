@@ -1284,6 +1284,40 @@ static void initThingFromINI(ThingTemplate *self, INI *ini, const FieldParse *ow
 	if (extension != nullptr)
 		p.add(extension);
 	ini->initFromINIMulti(self, p);
+	if (self->getExtension() != nullptr)
+		self->getExtension()->takeBaseData(self->getBaseData());
+}
+
+//-------------------------------------------------------------------------------------------------
+ThingTemplateBaseData ThingTemplate::getBaseData() const
+{
+	ThingTemplateBaseData base;
+	base.buildCost = m_buildCost;
+	base.buildTime = m_buildTime;
+	base.energyProduction = m_energyProduction;
+	base.energyBonus = m_energyBonus;
+	base.visionRange = m_visionRange;
+	base.shroudClearingRange = m_shroudClearingRange;
+	base.crusherLevel = m_crusherLevel;
+	base.crushableLevel = m_crushableLevel;
+	base.transportSlotCount = m_transportSlotCount;
+	base.isTrainable = m_isTrainable;
+	return base;
+}
+
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::setBaseData(const ThingTemplateBaseData &base)
+{
+	m_buildCost = (UnsignedShort)base.buildCost;
+	m_buildTime = base.buildTime;
+	m_energyProduction = base.energyProduction;
+	m_energyBonus = base.energyBonus;
+	m_visionRange = base.visionRange;
+	m_shroudClearingRange = base.shroudClearingRange;
+	m_crusherLevel = base.crusherLevel;
+	m_crushableLevel = base.crushableLevel;
+	m_transportSlotCount = base.transportSlotCount;
+	m_isTrainable = base.isTrainable;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1614,13 +1648,16 @@ Bool ThingTemplate::isBuildableItem() const
 //-------------------------------------------------------------------------------------------------
 Int ThingTemplate::calcCostToBuild( const Player* player) const
 {
+	Int extensionCost = 0;
+	if (m_extension.get() != nullptr && m_extension.get()->calcCostToBuild(player, extensionCost))
+		return extensionCost;
+
 	if (!player)
 		return 0;
 
 	// changePercent format is "-.2 equals 20% cheaper"
 	Real factionModifier = 1 + player->getProductionCostChangePercent( getName() );
 	factionModifier *= player->getProductionCostChangeBasedOnKindOf( m_kindof );
-	factionModifier = player->scaleCostFactor( factionModifier );
 	return getBuildCost() * factionModifier * player->getHandicap()->getHandicap(Handicap::BUILDCOST, this);
 }
 
@@ -1631,13 +1668,15 @@ Int ThingTemplate::calcCostToBuild( const Player* player) const
 //-------------------------------------------------------------------------------------------------
 Int ThingTemplate::calcTimeToBuild( const Player* player) const
 {
+	Int extensionFrames = 0;
+	if (m_extension.get() != nullptr && m_extension.get()->calcTimeToBuild(player, extensionFrames))
+		return extensionFrames;
+
 	Int buildTime = getBuildTime() * LOGICFRAMES_PER_SECOND;
 	buildTime *= player->getHandicap()->getHandicap(Handicap::BUILDTIME, this);
 
 	Real factionModifier = 1 + player->getProductionTimeChangePercent( getName() );
-	factionModifier = player->scaleTimeFactor( factionModifier );
 	buildTime *= factionModifier;
-	buildTime = player->applyBuildSpeed( buildTime );
 
 #if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
 	if( player->buildsInstantly() )

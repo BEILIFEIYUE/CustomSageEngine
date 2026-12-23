@@ -78,7 +78,7 @@ const char* const WeaponSetFlags::s_bitNameList[] =
 	"WEAPON_RIDER6",
 	"WEAPON_RIDER7",
 	"WEAPON_RIDER8",
-	WEAPONSET_EXTENSION_NAMES
+	SAGE_WEAPONSETS(SAGE_WEAPONSET_NAME)
 
 	nullptr
 };

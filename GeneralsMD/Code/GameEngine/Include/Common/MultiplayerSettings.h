@@ -58,6 +58,8 @@ public:
 	Color getNightColor() const { return m_colorNight; }
 	void setColor( RGBColor rgb );
 	void setNightColor( RGBColor rgb );
+	/// both colours, as the "MultiplayerColor" block sets them
+	void setRGBValues( const RGBColor& day, const RGBColor& night );
 
 	MultiplayerColorDefinition * operator =(const MultiplayerColorDefinition& other);
 
@@ -93,6 +95,10 @@ public:
 	//-----------------------------------------------------------------------------------------------
 	static const FieldParse m_multiplayerSettingsFieldParseTable[];		///< the parse table for INI definition
 	const FieldParse *getFieldParse() const { return m_multiplayerSettingsFieldParseTable; }
+
+	/// the "MultiplayerSettings" block's values
+	void setRules( Int startCountdownTimerSeconds, Int maxBeaconsPerPlayer, Bool useShroud, Bool showRandomPlayerTemplate,
+		Bool showRandomStartPos, Bool showRandomColor );
 
 	// Color management --------------------
 	MultiplayerColorDefinition * findMultiplayerColorDefinitionByName(AsciiString name);

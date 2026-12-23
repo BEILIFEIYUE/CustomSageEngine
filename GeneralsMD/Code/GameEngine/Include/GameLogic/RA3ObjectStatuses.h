@@ -44,7 +44,12 @@ public:
 	static void clearActive();
 
 	static Bool set(Object *obj, const char *status, Bool on);
+	/// a status the data names, on or off: its bit here and, where the engine does not keep it itself (mirrorsToEngine), the
+	/// engine's of that name
+	static void setByData(Object *obj, const char *status, Bool on);
 	static Bool isOn(const Object *obj, const char *status);
+	/// whether it has a status the data names: isOn, or for an object with no statuses of its own the engine's of that name
+	static Bool has(const Object *obj, const char *status);
 	static Bool isOnForWeaponSlot(const Object *obj, const char *status);
 	static Bool isOn(const Object *obj, Int index);
 	static void setByEngine(Object *obj, const char *status, Bool on);

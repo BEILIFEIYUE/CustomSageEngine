@@ -17,7 +17,7 @@
 */
 
 // FILE: RA3VisionInfo.h ///////////////////////////////////////////////////////////////////////////
-// Desc:   what a SAGE 2 object sees beyond a ThingTemplate's ranges (XSD VisionInfo)
+// Desc:   how far a SAGE 2 object sees (XSD VisionInfo)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -25,7 +25,8 @@
 class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
-/** VisionRange and ShroudClearingRange are the ThingTemplate's (friend_calcVisionRange, friend_calcShroudClearingRange) */
+/** RA3GameObjectTemplate::applyToEngine gives the ranges to the ThingTemplate. The original's height bonus (0x006FCA80:
+	VisionBonusPercentPerFoot, template +728) is 0 in all of the games' objects and is not here */
 //-------------------------------------------------------------------------------------------------
 class RA3VisionInfo
 {
@@ -36,10 +37,15 @@ public:
 
 	static const RA3VisionInfo &of(const ThingTemplate *tt);
 
+	Real getVisionRange() const { return m_visionRange; }
+	/// negative: the vision range
+	Real getShroudClearingRange() const { return m_shroudClearingRange; }
 	/// its target chooser's multiple of the vision for the second scan (max(1, its ObjectVisionRange ranges)); 1: none given
 	Real getScanMultiplier() const { return m_scanMultiplier; }
 
 private:
 
+	Real m_visionRange = 0.0f;
+	Real m_shroudClearingRange = -1.0f;
 	Real m_scanMultiplier = 1.0f;
 };

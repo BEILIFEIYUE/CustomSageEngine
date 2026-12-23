@@ -49,6 +49,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/BuildAssistant.h"
@@ -214,7 +215,7 @@ const Fighter &fighterOf(const ThingTemplate *t)
 		return it->second;
 	Fighter f;
 	const ThingTemplate *ft = fighterTemplate(t);
-	f.cost = static_cast<Real>(t->friend_getBuildCost());
+	f.cost = static_cast<Real>(RA3ObjectResourceInfo::of(t).getBuildCost());
 	const ModuleInfo &mi = ft->getBehaviorModuleInfo();
 	for (Int i = 0; i < mi.getCount(); ++i)
 	{
@@ -351,7 +352,7 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 			enemies.push_back(owner);
 		if (!o->isKindOf(KINDOF_CAN_ATTACK) || o->isKindOf(KINDOF_PROJECTILE))
 			continue;
-		Real w = static_cast<Real>(o->getTemplate()->friend_getBuildCost());
+		Real w = static_cast<Real>(RA3ObjectResourceInfo::of(o->getTemplate()).getBuildCost());
 		if (o->isKindOf(KINDOF_STRUCTURE))
 			w *= p.towerWeight;
 		if (s.nearBase < p.enemyNearbyDistance)
@@ -476,7 +477,7 @@ Real RA3AIPlayer::unitScore( const ThingTemplate *t, const Mix &mix,
 			offMod = m.offense;
 			defMod = m.defense;
 		}
-	const Real seconds = static_cast<Real>(t->calcTimeToBuild(m_player)) / LOGICFRAMES_PER_SECOND;
+	const Real seconds = static_cast<Real>(RA3ObjectResourceInfo::of(t).calcSeconds(m_player, RA3ObjectResourceInfo::NO_PRODUCER));
 	const Real price = DETMATH_powf(std::max(me.cost, 1.0f), p.moneyVersusTime) *
 	                   DETMATH_powf(std::max(seconds * SECOND_PRICE, 1.0f), 1.0f - p.moneyVersusTime);
 	return DETMATH_powf(offense * offMod, p.offensivePreference) * DETMATH_powf(durability * defMod, p.defensivePreference) /
@@ -487,7 +488,7 @@ Real RA3AIPlayer::unitScore( const ThingTemplate *t, const Mix &mix,
 Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int account, Bool forTeam )
 {
 	// (what the build manager saves for a building is left; R8.7: and what is kept for the teams, but by them)
-	const Real cost = static_cast<Real>(t->calcCostToBuild(m_player));
+	const Real cost = static_cast<Real>(RA3ObjectResourceInfo::of(t).calcCost(m_player, RA3ObjectResourceInfo::NO_PRODUCER));
 	const Real kept = forTeam ? 0.0f : m_teamReserve;
 	if (cost > affordable(account, FALSE) - kept + 0.5f || cost > cash() - m_reserve)
 		return FALSE;

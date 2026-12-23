@@ -33,27 +33,32 @@
 	return RA3GameObjectTemplate::of(tt).getResourceInfo();
 }
 
-//-------------------------------------------------------------------------------------------------
-/*static*/ Real RA3ObjectResourceInfo::scaleCostFactor(const Player *player, Real factor)
+/// (0x0083EFD0) 1 and a player's bonuses for the cost (0) or the time (1), never under 0
+static Real productionFactor(const Player *player, Int which)
 {
-	const Real bonus = player->getRA3ProductionBonus(0);	// the protocols' (none in Generals)
-	if (bonus != 0.0f)
-		factor *= 1 + bonus;
-	factor *= player->getRA3ProductionCostScale();	// the red alert's
-	return factor;
+	const Real factor = player->getRA3ProductionBonus(which) + 1.0f;
+	return factor < 0.0f ? 0.0f : factor;
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ Real RA3ObjectResourceInfo::scaleTimeFactor(const Player *player, Real factor)
+Int RA3ObjectResourceInfo::calcCost(const Player *player, Producer producer, Int base) const
 {
-	const Real bonus = player->getRA3ProductionBonus(1);
-	if (bonus != 0.0f)
-		factor *= 1 + bonus;
-	return factor;
+	if (base == -1)
+		base = m_buildCost;
+	if (!player || producer == NO_PRODUCER)
+		return base;
+	const Real factor = productionFactor(player, 0) * player->getRA3ProductionCostScale();	// the red alert's
+	return (Int)(Real)((Real)base * factor);
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ Int RA3ObjectResourceInfo::applyBuildSpeed(const Player *player, Int frames)
+Int RA3ObjectResourceInfo::calcSeconds(const Player *player, Producer producer) const
 {
-	return RA3GlobalSettings1C::applyHandicapBuildSpeed(frames, player);
+	Int seconds = (Int)m_buildTime;
+	if (!player)
+		return seconds;
+	if (producer == WITH_PRODUCER)
+		seconds = (Int)((double)productionFactor(player, 1) * (double)seconds);
+	seconds = (Int)((Real)seconds / player->ra3PowerRate());
+	return RA3GlobalSettings1C::applyHandicapBuildSpeed(seconds, player);
 }

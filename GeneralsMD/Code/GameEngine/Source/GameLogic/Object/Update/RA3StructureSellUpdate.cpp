@@ -32,6 +32,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3OriginalReplay.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
@@ -155,7 +156,7 @@ static Bool ra3RefundHealthPay( Object *obj )
 	// the base as update's: its refund value, else the SellPercentage of its cost; the data's RefundValue under rules 4 (M-08)
 	const Real recordedCost = RA3ObjectExtension::purchasePriceOn() ? RA3ObjectExtension::purchasePrice(obj) : (Real)obj->getTemplate()->calcCostToBuild(player);
 	UnsignedInt base = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-	                 REAL_TO_UNSIGNEDINT(recordedCost * TheGlobalData->m_sellPercentage);
+	                 REAL_TO_UNSIGNEDINT(recordedCost * SageUnitAISettings::get().m_sellPercentage);
 	if (RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue() != 0 && ra3RefundValueNew())
 		base = RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue();
 	Real share = 1.0f;
@@ -186,7 +187,7 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 	{
 		const Real recordedCost = RA3ObjectExtension::purchasePriceOn() ? RA3ObjectExtension::purchasePrice(obj) : (Real)obj->getTemplate()->calcCostToBuild(player);
 		UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
-		                     REAL_TO_UNSIGNEDINT(recordedCost * TheGlobalData->m_sellPercentage);
+		                     REAL_TO_UNSIGNEDINT(recordedCost * SageUnitAISettings::get().m_sellPercentage);
 		// (XSD fixes package 1, M-08) the data's RefundValue, under rules 4
 		if (RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue() != 0 && ra3RefundValueNew())
 			refund = RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue();

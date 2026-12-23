@@ -30,11 +30,15 @@
 #include "GameLogic/RA3RedAlertTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 
+#include "Common/PlayerTemplate.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageObjectImport.h"
+#include "Common/SageSettings/SageMultiplayerColor.h"
 #include "Common/SageTokenized.h"
 #include "Common/SageXmlView.h"
+#include "GameClient/GameText.h"
 
+#include <algorithm>
 #include <cctype>
 #include <climits>
 #include <cstring>
@@ -232,6 +236,86 @@ Bool RA3PlayerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game,
 	}
 
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3PlayerTemplate::makeEngineFactions(SageAssetManager *mgr, EngineFactions &out)
+{
+	if (!mgr || !ThePlayerTemplateStore || !TheNameKeyGenerator)
+		return;
+	const Sage::Game game = mgr->game();
+	const Bool secondaryRau = mgr == TheRauAssetManager;
+	Sage::ScopedGame sg(game);
+
+	std::vector<const Sage::Asset *> assets;
+	for (const Sage::Asset *listed : mgr->database().all(Sage::hash("PlayerTemplate")))
+		if (const Sage::Asset *a = listed ? mgr->find(listed->typeId, listed->instanceId) : nullptr)
+			if (a->data)
+				assets.push_back(a);
+	auto order = [](const char *name) -> Int {
+		static const char *const FIRST[] = { "Allies", "Soviet", "Japan", "Civilian", "Observer" };
+		for (Int i = 0; i < (Int)ARRAY_SIZE(FIRST); ++i)
+			if (strcmp(name, FIRST[i]) == 0)
+				return i;
+		return 10;
+	};
+	std::sort(assets.begin(), assets.end(), [&](const Sage::Asset *a, const Sage::Asset *b) {
+		const Int x = order(a->instanceName()), y = order(b->instanceName());
+		return x != y ? x < y : strcmp(a->instanceName(), b->instanceName()) < 0;
+	});
+	auto addOnce = [](std::vector<std::string> &list, const char *name) {
+		if (std::find(list.begin(), list.end(), name) == list.end())
+			list.push_back(name);
+	};
+
+	for (const Sage::Asset *a : assets)
+	{
+		const Sage::TokenObject t = Sage::TokenObject::root(*a);
+		if (!t.isStructure())
+			continue;
+		// (Red Alert 3's 5 is NULL: Uprising put PLAYABLE_SP_ONLY before it)
+		Int type = (Int)t.getU32("Type", 0);
+		if (game == Sage::Game::RedAlert3 && type == RA3_PT_PLAYABLE_SP_ONLY)
+			type = RA3_PT_NULL;
+		if (type == RA3_PT_RANDOM || type == RA3_PT_NULL)
+			continue;
+		if (secondaryRau && (type == RA3_PT_OBSERVER || strcmp(a->instanceName(), "Civilian") == 0))
+			continue;
+
+		const std::string side = std::string(secondaryRau ? "RAU" : "") + a->instanceName();
+		const std::string name = "Faction" + side;
+		UnicodeString displayName;
+		const std::string label = t.getString("DisplayNameToken");
+		if (!label.empty() && label != "GUI:NULL" && label != "NULL" && TheGameText)
+			displayName = TheGameText->fetch(label.c_str());
+
+		AsciiString building;
+		if (const uint32_t id = t.getId("StartingBuilding"))
+		{
+			if (const Sage::Asset *go = mgr->find(Sage::hash("GameObject"), id))
+			{
+				building = Sage::objectName(go->instanceName()).c_str();
+				addOnce(out.startingBuildings, go->instanceName());
+			}
+			else
+				out.notes.push_back(name + ": its starting building is not loaded");
+		}
+		for (const char *field : { "SpellBookMP", "SpellBookSP" })
+			if (const uint32_t id = t.getId(field))
+			{
+				if (const Sage::Asset *go = mgr->find(Sage::hash("GameObject"), id))
+					addOnce(out.spellBooks, go->instanceName());
+				else
+					out.notes.push_back(name + ": its " + field + " is not loaded");
+			}
+		const std::vector<Sage::TokenObject> money = t.list("StartingMoney");
+		if (!money.empty() && type == RA3_PT_PLAYABLE && !out.startMoney)
+			out.startMoney = money.front().getU32("Amount");
+
+		PlayerTemplate *pt = ThePlayerTemplateStore->findOrAddPlayerTemplate(TheNameKeyGenerator->nameToKey(name.c_str()));
+		pt->setSide(side.c_str(), type == RA3_PT_PLAYABLE || type == RA3_PT_PLAYABLE_SP_ONLY || type == RA3_PT_OBSERVER,
+			type == RA3_PT_OBSERVER, displayName, SageMultiplayerColor::readColor(t, "PreferredColor"), building);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

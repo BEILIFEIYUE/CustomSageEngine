@@ -1525,7 +1525,7 @@ void RA3AIPlayer::updateStrategy()
 			for (size_t e = 0; e < def.create.size(); ++e)
 				if (created[e] < def.create[e].minUnits && created[e] + making(def.create[e].thing) < def.create[e].minUnits &&
 				    makeFor(def.create[e].thing) < 0)
-					teamReserve += static_cast<Real>(def.create[e].thing->calcCostToBuild(m_player));
+					teamReserve += static_cast<Real>(RA3ObjectResourceInfo::of(def.create[e].thing).calcCost(m_player, RA3ObjectResourceInfo::NO_PRODUCER));
 	}
 	m_teamReserve = teamReserve;
 

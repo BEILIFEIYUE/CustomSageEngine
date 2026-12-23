@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/RA3SlaughterHordeContain.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
@@ -137,7 +138,7 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 	Player *owner = obj->getControllingPlayer();
 	if (owner == nullptr)
 		return;
-	const Int price = obj->getTemplate()->friend_getBuildCost();
+	const Int price = RA3ObjectResourceInfo::of(obj->getTemplate()).getBuildCost();
 	Real back = 0.0f, fold = 1.0f;
 	Int cash = 0, experience = 0;
 	if (price > 0 && d->m_cashBackPercent > 0.0f)
