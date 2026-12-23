@@ -61,6 +61,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // --- RA3StructureSellUpdate ----------------------------------------------------------------------
 
@@ -151,11 +153,11 @@ static Bool ra3RefundHealthPay( Object *obj )
 	if (player == nullptr)
 		return TRUE;
 	// the base as update's: its refund value, else the SellPercentage of its cost; the data's RefundValue under rules 4 (M-08)
-	const Real recordedCost = Object::ra3PurchasePriceOn() ? obj->getRA3PurchasePrice() : (Real)obj->getTemplate()->calcCostToBuild(player);
+	const Real recordedCost = RA3ObjectExtension::purchasePriceOn() ? RA3ObjectExtension::purchasePrice(obj) : (Real)obj->getTemplate()->calcCostToBuild(player);
 	UnsignedInt base = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
 	                 REAL_TO_UNSIGNEDINT(recordedCost * TheGlobalData->m_sellPercentage);
-	if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
-		base = obj->getTemplate()->getRA3RefundValue();
+	if (RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue() != 0 && ra3RefundValueNew())
+		base = RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue();
 	Real share = 1.0f;
 	if (const BodyModuleInterface *body = obj->getBodyModule())
 		if (body->getMaxHealth() > 0.0f)
@@ -182,12 +184,12 @@ UpdateSleepTime RA3StructureSellUpdate::update()
 	// (rules 4, G2-6) not when it was paid at the order (begin: ra3RefundHealthPay)
 	if (Player *player = ra3RefundHealthOn() ? nullptr : obj->getControllingPlayer())
 	{
-		const Real recordedCost = Object::ra3PurchasePriceOn() ? obj->getRA3PurchasePrice() : (Real)obj->getTemplate()->calcCostToBuild(player);
+		const Real recordedCost = RA3ObjectExtension::purchasePriceOn() ? RA3ObjectExtension::purchasePrice(obj) : (Real)obj->getTemplate()->calcCostToBuild(player);
 		UnsignedInt refund = obj->getTemplate()->getRefundValue() != 0 ? obj->getTemplate()->getRefundValue() :
 		                     REAL_TO_UNSIGNEDINT(recordedCost * TheGlobalData->m_sellPercentage);
 		// (XSD fixes package 1, M-08) the data's RefundValue, under rules 4
-		if (obj->getTemplate()->getRA3RefundValue() != 0 && ra3RefundValueNew())
-			refund = obj->getTemplate()->getRA3RefundValue();
+		if (RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue() != 0 && ra3RefundValueNew())
+			refund = RA3ObjectResourceInfo::of(obj->getTemplate()).getRefundValue();
 		player->getMoney()->deposit(refund, TRUE, FALSE);
 		if (refund > 0 && TheInGameUI)
 			TheInGameUI->addRA3CashFloatingText(obj, (Int)refund, player);

@@ -26,6 +26,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -44,7 +45,7 @@ Bool ra3DieHasUpgrade(const Object *obj, const AsciiString &name)
 		return FALSE;
 	if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
 		return obj->getControllingPlayer() && obj->getControllingPlayer()->hasRA3UpgradeComplete(u);
-	return obj->hasRA3Upgrade(u);
+	return RA3ObjectExtension::hasUpgrade(obj, u);
 }
 }
 

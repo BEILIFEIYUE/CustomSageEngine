@@ -49,6 +49,8 @@
 #include "GameLogic/RA3Orders.h"	// (AI timing package) the AI players' waiting orders
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 extern void addIcon(const Coord3D *pos, Real width, Int numFramesDuration, RGBColor color);
 
@@ -615,7 +617,7 @@ public:
 
 	virtual Bool allow(Object* objOther) override
 	{
-		for (Int i = 0; i < WEAPONSLOT_COUNT;	i++ )
+		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
 		{
 			// ignore empty slots.
 			const Weapon* w = m_obj->getWeaponInWeaponSlot((WeaponSlotType)i);
@@ -767,9 +769,9 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 			};
 			auto combatChainCompare = [&chainPref](const Object *shooter, const Object *a, const Object *b) -> Int
 			{
-				const Int wCat = shooter->getTemplate()->getRA3WeaponCategory();
-				const Int uA = a->getTemplate()->getRA3UnitCategory();
-				const Int uB = b->getTemplate()->getRA3UnitCategory();
+				const Int wCat = RA3GameObjectTemplate::of(shooter->getTemplate()).getWeaponCategory();
+				const Int uA = RA3GameObjectTemplate::of(a->getTemplate()).getUnitCategory();
+				const Int uB = RA3GameObjectTemplate::of(b->getTemplate()).getUnitCategory();
 				if (uA == uB)
 					return 0;
 				switch (wCat)

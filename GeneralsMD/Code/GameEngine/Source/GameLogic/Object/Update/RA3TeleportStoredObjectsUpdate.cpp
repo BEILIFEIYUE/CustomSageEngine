@@ -42,6 +42,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameClient/RA3DrawableExtension.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -125,7 +126,7 @@ void ra3TpShowInRift(const std::vector<ObjectID> &ids, const AsciiString &shader
 		if (!draw)
 			continue;
 		draw->setDrawableHidden(FALSE);
-		draw->setRA3RiftShader(look);
+		RA3DrawableExtension::setRiftShader(draw, look);
 	}
 }
 } // namespace
@@ -661,7 +662,7 @@ void RA3TeleportStoredObjectsUpdate::ra3Appear(Object *o, const Coord3D &to, Uns
 	if (Drawable *draw = o->getDrawable())
 	{
 		draw->setDrawableHidden(FALSE);
-		draw->setRA3RiftShader(nullptr);
+		RA3DrawableExtension::setRiftShader(draw, nullptr);
 	}
 	if (BodyModuleInterface *body = o->getBodyModule())
 		body->setIndestructible(wasIndestructible);

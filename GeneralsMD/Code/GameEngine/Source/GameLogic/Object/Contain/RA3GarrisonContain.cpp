@@ -45,6 +45,7 @@
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/View.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #define RA3_MUZZLE_FLASH_LIFETIME ((Int)(LOGICFRAMES_PER_SECOND / 7))
 
@@ -970,7 +971,7 @@ void RA3GarrisonContain::onRemoving( Object *obj )
 Bool RA3GarrisonContain::isPassengerAllowedToFire( ObjectID /*id*/ ) const
 {
 	const Object *self = getObject();
-	if ( self && self->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )
+	if ( self && self->isDisabledByType( DISABLED_SUBDUED ) && !RA3ObjectExtension::freezeTypeOn() )
 		return FALSE;
 	if ( getRA3GarrisonContainModuleData()->m_passengersHoldFire )
 		return FALSE;

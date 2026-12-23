@@ -99,6 +99,8 @@
 #include "Common/LogicSwitch.h"	// (e16_ai) GGC_LOGIC_ENV
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (e16_ai) IMMOBILE / IMMOBILE_ALLOW_ROTATE
 #include "GameLogic/AIPathfind.h"	// (rules 4, E148 12-04: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -424,7 +426,7 @@ Bool RA3AIPlayer::findTargetSpot( const RA3AI::TargetDef &def, Coord3D &outPos, 
 		}
 		case RA3AI::T_CRATE:
 		{
-			static const Int ra3CrateBit = ThingTemplate::ra3KindOfBit("CRATE");
+			static const Int ra3CrateBit = RA3GameObjectTemplate::kindOfBit("CRATE");
 			Object *best = nullptr;
 			Real bestD = 0.0f;
 			for (const Seen &s : m_seen)
@@ -433,7 +435,7 @@ Bool RA3AIPlayer::findTargetSpot( const RA3AI::TargetDef &def, Coord3D &outPos, 
 				if (!o || o->isEffectivelyDead() || isUsed(o->getID()))
 					continue;
 				const Bool isCrate = o->isKindOf(KINDOF_CRATE) ||
-					(ra3CrateBit >= 0 && o->getTemplate() && o->getTemplate()->hasRA3KindOfBit(ra3CrateBit));
+					(ra3CrateBit >= 0 && o->getTemplate() && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(ra3CrateBit));
 				if (!isCrate)
 					continue;
 				const Real d = haveHome ? distance2(*o->getPosition(), home) : 0.0f;
@@ -1865,7 +1867,7 @@ void RA3AIPlayer::updateExpansion( size_t i )
 			const RA3AI::Unpacks &un = RA3AI::unpacksOf(u->getTemplate());
 			if (!un.building || u->isDisabled() || RA3AI::usingPower(u) || !u->getAI())
 				continue;
-			RA3SpecialPowerModule *spm = u->getRA3SpecialPowerModule(un.power);
+			RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, un.power);
 			if (!spm || !spm->isReady())
 				continue;
 			// (rules 4, e19_exp) its ability's last failure at a place (no room there, or it got no nearer: lastFailedAt), not

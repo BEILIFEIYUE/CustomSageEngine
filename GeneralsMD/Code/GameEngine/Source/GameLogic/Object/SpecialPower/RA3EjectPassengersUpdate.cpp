@@ -43,6 +43,7 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E179 12-06, M-13's rest) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E179 12-06, the command give-back package: M-13's rest; claude_docs/pkg_cmdrestore_1206.md) with Options'
@@ -332,7 +333,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	{
 		if (!m_cooldownTriggered)
 		{
-			if (RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(d->m_specialPowerTemplate))
+			if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPowerTemplate))
 				spm->markSpecialPowerTriggered(&m_targetPos);
 			m_cooldownTriggered = TRUE;
 		}
@@ -438,7 +439,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	if (!hiddenFlight())
 		moveFlying(passenger, f, now);
 	if (!fifoGate && m_ejected == 0)
-		if (RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(d->m_specialPowerTemplate))
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPowerTemplate))
 			spm->markSpecialPowerTriggered(&m_targetPos);
 	++m_ejected;
 	return TRUE;

@@ -46,6 +46,8 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -310,7 +312,7 @@ void RA3MovementSpecialPower::ra3Contact( Object *other )
 				w != nullptr ? w->getName().str() : "(no weapon)");
 		RA3StraightShot ra3Straight(other->getID());
 		if (w != nullptr && !other->isEffectivelyDead())
-			w->ra3FireStraight(obj, obj->getID(), other->getID(), other->getPosition());
+			RA3Weapon::orNone(w).ra3FireStraight(obj, obj->getID(), other->getID(), other->getPosition());
 	}
 	++m_ra3Hits;
 	if (ra3RamLog())

@@ -203,7 +203,7 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		// entering a level with OnEnterDisable and 745A50(1) leaving it (74F200 above is not it, R44C-11); ours stays DISABLED_SUBDUED
 		// (STAND-IN, r28 8.5 not done); OnEnterCancelSpecialAbilities and DIE_ON_ENTER: above (NBM-7)
 		// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) still the SUBDUED slot, read as type 1 USER_PARALYZED
-		// (ours PARALYZED) by the readers that tell them apart (Object::ra3FreezeTypeOn: status 145, no tint, a tech source, a prerequisite,
+		// (ours PARALYZED) by the readers that tell them apart (RA3ObjectExtension::freezeTypeOn: status 145, no tint, a tech source, a prerequisite,
 		// the unpack / magnet masks; not SUBDUED's own tests); GGC_RA3_FREEZE_TYPE_OLD=1: SUBDUED's ways, as before
 		if (e.disable)
 		{

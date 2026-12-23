@@ -52,6 +52,8 @@
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3GameDependency.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 static const ModelConditionFlagType theOpeningFlags[DOOR_COUNT_MAX] =
@@ -256,7 +258,7 @@ static void ra3GiveProduceXP( const RA3ProductionUpdateModuleData *d, Object *fa
 		return;
 	if ( d == nullptr || d->m_giveNoXP || factory == nullptr || amount <= 0 )
 		return;
-	RA3ExperienceTracker *xp = factory->getRA3ExperienceTracker();
+	RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(factory);
 	if ( xp != nullptr && xp->isAcceptingExperiencePoints() )
 		xp->addExperiencePoints( amount, TRUE );
 }
@@ -371,13 +373,13 @@ Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 		!upgradePaysAsBuilt( getObject() ) && TheRA3UpgradeCenter->canAffordUpgrade( player, upgrade ) == FALSE )
 		return FALSE;
 	else if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT &&
-		( getObject()->hasRA3Upgrade( upgrade ) == TRUE || getObject()->affectedByRA3Upgrade( upgrade ) == FALSE ) )
+		( RA3ObjectExtension::hasUpgrade(getObject(), upgrade ) == TRUE || RA3ObjectExtension::affectedByUpgrade(getObject(), upgrade ) == FALSE ) )
 		return FALSE;
 
 	if ( isRA3UpgradeInQueue( upgrade ) == TRUE )
 		return FALSE;
 
-	if ( !getObject()->canProduceRA3Upgrade( upgrade ) )
+	if ( !RA3ObjectExtension::canProduceUpgrade(getObject(), upgrade ) )
 		return FALSE;
 
 	if ( !upgrade->allows( getObject() ) )
@@ -754,7 +756,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 		if ( production == nullptr || production->m_onHold )
 			return UPDATE_SLEEP_NONE;
 		const RA3UpgradeTemplate *cur = production->m_type == PRODUCTION_UPGRADE ? production->m_ra3UpgradeToResearch : nullptr;
-		if ( cur && cur->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !us->affectedByRA3Upgrade( cur ) || !cur->allows( us ) ) )
+		if ( cur && cur->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !RA3ObjectExtension::affectedByUpgrade(us, cur ) || !cur->allows( us ) ) )
 		{
 			if ( getenv( "GGC_RA3_DEP_LOG" ) )
 				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
@@ -781,7 +783,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 	if ( !ra3Tail && ra3DepQueueCancelOn() )
 	{
 		const RA3UpgradeTemplate *head = production->m_type == PRODUCTION_UPGRADE ? production->m_ra3UpgradeToResearch : nullptr;
-		if ( head && head->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !us->affectedByRA3Upgrade( head ) || !head->allows( us ) ) )
+		if ( head && head->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !RA3ObjectExtension::affectedByUpgrade(us, head ) || !head->allows( us ) ) )
 		{
 			if ( getenv( "GGC_RA3_DEP_LOG" ) )
 				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
@@ -946,12 +948,12 @@ UpdateSleepTime RA3ProductionUpdate::update()
 								creationBuilding->getControllingPlayer()->getDefaultTeam() );
 
 							newObj->setProducer( creationBuilding );
-							if ( Object::ra3PurchasePriceOn() )
+							if ( RA3ObjectExtension::purchasePriceOn() )
 							{
 								const Int paidPrice = production->m_cost > 0
 									? production->m_cost
 									: production->m_objectToProduce->calcCostToBuild( creationBuilding->getControllingPlayer() );
-								newObj->setRA3PurchasePrice( (Real)paidPrice );
+								RA3ObjectExtension::setPurchasePrice(newObj, (Real)paidPrice );
 							}
 							if ( ra3SpawnProduceFadeOn() && d->m_newObjectFadeInFrames > 0 )
 							{
@@ -961,7 +963,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 
 							if ( ra3JustBuiltHeldOn() )
 							{
-								const Int held = (Int)( newObj->getTemplate()->getRA3JustBuiltTime() * 15.0f );
+								const Int held = (Int)( RA3GameObjectTemplate::of(newObj->getTemplate()).getJustBuiltTime() * 15.0f );
 								if ( held > 0 )
 								{
 									RA3WeaponStatuses::setTimedCondition( newObj, MODELCONDITION_JUST_BUILT, now + held );
@@ -985,9 +987,9 @@ UpdateSleepTime RA3ProductionUpdate::update()
 									continue;
 								const Bool has = required->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER
 									? creationBuilding->getControllingPlayer()->hasRA3UpgradeComplete( required )
-									: creationBuilding->hasRA3Upgrade( required );
-								if ( has && !newObj->hasRA3Upgrade( provided ) )
-									newObj->giveRA3Upgrade( provided );
+									: RA3ObjectExtension::hasUpgrade(creationBuilding, required );
+								if ( has && !RA3ObjectExtension::hasUpgrade(newObj, provided ) )
+									RA3ObjectExtension::giveUpgrade(newObj, provided );
 							}
 
 							production->setExitDoor( DOOR_NONE_AVAILABLE );
@@ -1091,7 +1093,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 			if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
 				player->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
 			else
-				us->giveRA3Upgrade( upgrade );
+				RA3ObjectExtension::giveUpgrade(us, upgrade );
 
 			if ( TheControlBar && TheInGameUI && TheInGameUI->getFirstSelectedDrawable() )
 				TheControlBar->markUIDirty();

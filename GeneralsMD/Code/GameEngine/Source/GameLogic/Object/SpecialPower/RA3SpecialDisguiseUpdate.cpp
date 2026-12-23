@@ -56,6 +56,7 @@
 #include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/WeaponSetType.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstdlib>
 
@@ -748,7 +749,7 @@ void RA3SpecialDisguiseUpdate::ra3NoteDisabled( Object *obj, DisabledType type )
 	if ( obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return;
 	const Bool typeReveals = type == DISABLED_PARALYZED || type == DISABLED_EMP || type == DISABLED_UNMANNED ||
-		( type == DISABLED_SUBDUED && Object::ra3FreezeTypeOn() );
+		( type == DISABLED_SUBDUED && RA3ObjectExtension::freezeTypeOn() );
 	if ( !typeReveals || obj->isKindOf( KINDOF_INFANTRY ) )
 		return;
 	RA3SpecialDisguiseUpdate *m = of( obj );

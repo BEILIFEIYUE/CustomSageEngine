@@ -71,6 +71,7 @@
 
 #include <cmath>
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -176,7 +177,7 @@ Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 			return FALSE;
 		if (ut->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
 			return player != nullptr && player->hasRA3UpgradeComplete(ut);
-		return sourceObj->hasRA3Upgrade(ut);
+		return RA3ObjectExtension::hasUpgrade(sourceObj, ut);
 	};
 
 	for (const AsciiString &f : m_forbiddenUpgrades)
@@ -328,7 +329,7 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 		AIUpdateInterface *ai = obj->getAI();
 		if (fireSpTmpl != nullptr)
 		{
-			if (RA3SpecialPowerModule *mod = obj->getRA3SpecialPowerModule(fireSpTmpl))
+			if (RA3SpecialPowerModule *mod = RA3ObjectExtension::specialPowerModule(obj, fireSpTmpl))
 			{
 				mod->doSpecialPowerAtLocation(&goal, INVALID_ANGLE, 0);
 				if (m_orientToMoveDest)
@@ -452,7 +453,7 @@ void RA3CreateObjectNugget::configureCreatedObject(
 
 	if (m_inheritsVeterancy && sourceObj)
 	{
-		if (RA3ExperienceTracker *ra3Xp = obj->getRA3ExperienceTracker())
+		if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(obj))
 		{
 			if (ra3Xp->isTrainable())
 			{
@@ -694,15 +695,15 @@ void RA3CreateObjectNugget::configureCreatedObject(
 			for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
 			{
 				if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT &&
-				    sourceObj->hasRA3Upgrade(u) && !obj->hasRA3Upgrade(u))
+				    RA3ObjectExtension::hasUpgrade(sourceObj, u) && !RA3ObjectExtension::hasUpgrade(obj, u))
 				{
-					obj->giveRA3Upgrade(u);
+					RA3ObjectExtension::giveUpgrade(obj, u);
 				}
 			}
 		}
-		if (RA3ExperienceTracker *ra3Mine = obj->getRA3ExperienceTracker())
+		if (RA3ExperienceTracker *ra3Mine = RA3ObjectExtension::experienceTracker(obj))
 		{
-			if (const RA3ExperienceTracker *ra3Theirs = sourceObj->getRA3ExperienceTracker())
+			if (const RA3ExperienceTracker *ra3Theirs = RA3ObjectExtension::experienceTracker(sourceObj))
 			{
 				ra3Mine->setExperienceScalar(ra3Theirs->getExperienceScalar());
 				ra3Mine->setExperienceAndLevel(ra3Theirs->getCurrentExperience(), FALSE);
@@ -719,7 +720,7 @@ void RA3CreateObjectNugget::configureCreatedObject(
 		}
 		if (m_veterancyLevel > 0)
 		{
-			if (RA3ExperienceTracker *ra3Xp = obj->getRA3ExperienceTracker())
+			if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(obj))
 				ra3Xp->setVeterancyLevel((VeterancyLevel)m_veterancyLevel, FALSE);
 		}
 		for (const AsciiString &mcName : m_startingConditions)
@@ -863,10 +864,10 @@ Object *RA3CreateObjectNugget::reallyCreate(
 	if (sourceObj && firstObject)
 	{
 		ObjectID sinkID = INVALID_ID;
-		if (const RA3ExperienceTracker *srcRa3 = sourceObj->getRA3ExperienceTracker())
+		if (const RA3ExperienceTracker *srcRa3 = RA3ObjectExtension::experienceTracker(sourceObj))
 			sinkID = srcRa3->getExperienceSink();
 		const ObjectID targetSink = (sinkID != INVALID_ID) ? sinkID : sourceObj->getID();
-		if (RA3ExperienceTracker *dstRa3 = firstObject->getRA3ExperienceTracker())
+		if (RA3ExperienceTracker *dstRa3 = RA3ObjectExtension::experienceTracker(firstObject))
 			dstRa3->setExperienceSink(targetSink);
 	}
 #endif

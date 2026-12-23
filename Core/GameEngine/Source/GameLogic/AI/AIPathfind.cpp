@@ -93,6 +93,8 @@
 
 //------------------------------------------------------------------------------ Performance Timers
 #include "Common/PerfMetrics.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 //-------------------------------------------------------------------------------------------------
 
@@ -836,8 +838,8 @@ static Bool ra3ObjCanTakeWaterCell(const Object *obj, const ICoord2D &pos)
 	const ThingTemplate *t = obj->getTemplate();
 	if (t == nullptr)
 		return FALSE;
-	const Bool canWater = t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER);
-	const Bool canDeep = t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER);
+	const Bool canWater = RA3GameObjectTemplate::of(t).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CAN_BUILD_ON_WATER);
+	const Bool canDeep = RA3GameObjectTemplate::of(t).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER);
 	if (!canWater && !canDeep)
 		return FALSE;
 	const Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
@@ -893,8 +895,8 @@ static Bool ra3UnstampCell(Int i, Int j, PathfindCell &cell, Object *obj, Bool w
 		return false;
 	const ThingTemplate *t = obj ? obj->getTemplate() : nullptr;
 	const Bool waterStruct = !waterOnly && Pathfinder::ra3WaterStructObstacleOn() && t != nullptr &&
-		(t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER) ||
-		 t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER));
+		(RA3GameObjectTemplate::of(t).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CAN_BUILD_ON_WATER) ||
+		 RA3GameObjectTemplate::of(t).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER));
 	if (waterOnly || waterStruct)
 		Pathfinder::classifyMapCell(i, j, &cell);
 	return true;
@@ -2296,8 +2298,8 @@ Bool Pathfinder::ra3GoalFits(const Object *obj, Int cellX, Int cellY, PathfindLa
 	}
 	const Bool rauPtevOn = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 		!(GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD")[0] == '1');
-	const Bool pathThroughInfantry = obj != nullptr && obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY);
-	const Bool pathThroughEnemyVehicles = rauPtevOn && obj != nullptr && obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES);
+	const Bool pathThroughInfantry = obj != nullptr && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_INFANTRY);
+	const Bool pathThroughEnemyVehicles = rauPtevOn && obj != nullptr && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES);
 	for (Int i = cellX - iRadius; i < cellX + numCellsAbove; i++) {
 		for (Int j = cellY - iRadius; j < cellY + numCellsAbove; j++) {
 			PathfindCell *cell = getCell(layer, i, j);
@@ -5206,21 +5208,21 @@ Bool Pathfinder::ra3StampRA3Cell( RA3Cell &c, const Object *obj, Bool bridgePiec
 			return FALSE;
 		break;
 	case 1:
-		if (!t->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER ))
+		if (!RA3GameObjectTemplate::of(t).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CAN_BUILD_ON_WATER ))
 			return FALSE;
 		break;
 	case 7:
-		if (!t->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER ))
+		if (!RA3GameObjectTemplate::of(t).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER ))
 			return FALSE;
 		break;
 	default:
 		return FALSE;
 	}
-	c.type = t->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_CRUSHABLE_OBSTACLE ) ? 9 : (wallPiece ? 10 : 4);
+	c.type = RA3GameObjectTemplate::of(t).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_OBSTACLE ) ? 9 : (wallPiece ? 10 : 4);
 	c.flags &= ~(UnsignedInt)RA3_CELL_PINCHED;
 	c.owner = obj->getID();
 	c.ownerBits = wallPiece ? 4 : 0;
-	if (t->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_SCALEABLE_WALL ))
+	if (RA3GameObjectTemplate::of(t).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_SCALEABLE_WALL ))
 		c.flags |= RA3_CELL_SCALEABLE;
 	return TRUE;
 }
@@ -5233,18 +5235,18 @@ void Pathfinder::ra3ClassifyObject( Object *obj, Bool insert )
 	// 6A8EB0's gates: no projectile, nothing DO_NOT_CLASSIFY; a fence (FenceWidth, not WALK_ON_TOP_OF_WALL nor
 	// DEFENSIVE_WALL) marks its cells with owner bit 1 alone, which nothing here reads (not stamped: a stand-in); a structure
 	// only, no higher than 20 over the ground or water (a bridge's centre piece or end cap 30)
-	if (obj->isKindOf( KINDOF_PROJECTILE ) || t->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_DO_NOT_CLASSIFY ))
+	if (obj->isKindOf( KINDOF_PROJECTILE ) || RA3GameObjectTemplate::of(t).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_DO_NOT_CLASSIFY ))
 		return;
 	if (t->getFenceWidth() > 0.0f && !obj->isKindOf( KINDOF_WALK_ON_TOP_OF_WALL ) && !obj->isKindOf( KINDOF_DEFENSIVE_WALL ))
 		return;
 	if (!obj->isKindOf( KINDOF_STRUCTURE ))
 		return;
 	const Bool bridgePiece = obj->isKindOf( KINDOF_BRIDGE_SEGMENT ) || obj->isKindOf( KINDOF_BRIDGE_ENDCAP );
-	const Bool wallPiece = t->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_WALL_PIECE ) && !ra3PinchWallPieceOld();
+	const Bool wallPiece = RA3GameObjectTemplate::of(t).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_WALL_PIECE ) && !ra3PinchWallPieceOld();
 	const ObjectID id = obj->getID();
 	// the range: the geometry's 2-d box (all its shapes) in cells of Red Alert 3, one more on each side, in the map
 	const GeometryInfo &geom = obj->getGeometryInfo();
-	const std::vector<GeometryInfo::RA3Shape> *shapes = geom.getRA3Shapes();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(geom);
 	const size_t numShapes = shapes != nullptr ? shapes->size() : 1;
 	Region2D bounds;
 	Bool haveBounds = FALSE;
@@ -5253,7 +5255,7 @@ void Pathfinder::ra3ClassifyObject( Object *obj, Bool insert )
 		GeometryInfo g = geom;
 		Coord3D at = *obj->getPosition();
 		if (shapes != nullptr)
-			geom.getRA3Shape( k, *obj->getPosition(), obj->getOrientation(), g, at );
+			RA3GeometryInfo::placeShape(geom, k, *obj->getPosition(), obj->getOrientation(), g, at );
 		Region2D b;
 		g.get2DBounds( at, obj->getOrientation(), b );
 		if (!haveBounds)
@@ -5333,7 +5335,7 @@ void Pathfinder::ra3ClassifyObject( Object *obj, Bool insert )
 			// the cell it is in only near that cell's middle (its centre +-7 units: trunc(x / 20 - 0.35) == trunc(x / 20 +
 			// 0.35)) unless CLASSIFY_ENTIRE_FOOTPRINT; a round one the cells whose centres are within R / 20 + 0.4 cells of
 			// its centre. Cells at 0 <= X < X1 (sic: the last one not)
-			const Bool entire = t->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_CLASSIFY_ENTIRE_FOOTPRINT );
+			const Bool entire = RA3GameObjectTemplate::of(t).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CLASSIFY_ENTIRE_FOOTPRINT );
 			auto stampAt = [&]( Int X, Int Y )
 			{
 				if (X < 0 || Y < 0 || X < m_ra3X0 || Y < m_ra3Y0 || X >= m_ra3X1 || Y >= m_ra3Y1)
@@ -5348,7 +5350,7 @@ void Pathfinder::ra3ClassifyObject( Object *obj, Bool insert )
 				{
 					if ((*shapes)[k].z > 20.0f)
 						continue;
-					geom.getRA3Shape( k, *obj->getPosition(), obj->getOrientation(), g, at );
+					RA3GeometryInfo::placeShape(geom, k, *obj->getPosition(), obj->getOrientation(), g, at );
 				}
 				if (g.getGeomType() == GEOMETRY_BOX)
 				{
@@ -5472,7 +5474,7 @@ void Pathfinder::ra3ClassifyObject( Object *obj, Bool insert )
 				}
 			}
 		// 2: those left by an obstacle closed: a crushable building's own (on insert), else an owner's 10 / 4, else 5
-		const Bool crushableBuilding = t->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_CRUSHABLE_BUILDING );
+		const Bool crushableBuilding = RA3GameObjectTemplate::of(t).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_BUILDING );
 		for (Int Y = ly; Y <= hy; ++Y)
 			for (Int X = lx; X <= hx; ++X)
 			{
@@ -11188,7 +11190,7 @@ Bool Pathfinder::moveAlliesRA3(Object *obj, Path *path)
 	// (70CD00, E1: a path flagged blocked by an ally) is kept. GGC_RA3_FOOTPRINT_YIELD_ANYPATH=1 (a test): every new path
 	const Bool s_anyPath = GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ANYPATH") && GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_YIELD_ANYPATH")[0] == '1';
 	const Bool newYield = RA3AIUpdateInterface::ra3FootprintYieldOn() && RA3Push::rules3Up(obj);
-	if (!(newYield && s_anyPath) && !path->getBlockedByAlly() && !obj->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY))
+	if (!(newYield && s_anyPath) && !path->getBlockedByAlly() && !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_INFANTRY))
 		return FALSE;
 	LatchRestore<Int> recursiveDepth(m_moveAlliesDepth, m_moveAlliesDepth+1);
 	if (m_moveAlliesDepth > 2)
@@ -11575,7 +11577,7 @@ static Bool ra3LeavingOreNodePass( const Object *obj, ObjectID owner )
 		: (ai == nullptr || ai->getCurrentStateID() != AI_FOLLOW_EXITPRODUCTION_PATH))
 		return FALSE;
 	const Object *node = TheGameLogic->findObjectByID( owner );
-	return node != nullptr && node->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_ORE_NODE );
+	return node != nullptr && RA3GameObjectTemplate::of(node->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_ORE_NODE );
 }
 
 // (e7_surf) ra3Surfaces (Pathfinder::ra3SurfMask, not 0): the ground's cell by 696FC0: a structure's (4) of the ignored object
@@ -11675,7 +11677,7 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 		}
 		if (obj->getRelationship( u ) != ALLIES)
 		{
-			if (mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&
+			if (RA3GameObjectTemplate::of(mt).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&
 				!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 				!(GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD")[0] == '1') &&
 				u->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( u ) == ENEMIES)
@@ -11716,9 +11718,9 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 				continue;
 		}
 		const ThingTemplate *ut = u->getTemplate();
-		if (mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER ) && ut->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER ))
+		if (RA3GameObjectTemplate::of(mt).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER ) && RA3GameObjectTemplate::of(ut).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER ))
 			continue;
-		if (mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY ) && u->isKindOf( KINDOF_INFANTRY ))
+		if (RA3GameObjectTemplate::of(mt).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_INFANTRY ) && u->isKindOf( KINDOF_INFANTRY ))
 			continue;
 		// (LARGE_RECTANGLE_PATHFIND and SUBMARINE: not kinds of ours; not mapped)
 		if (u->getAI() == nullptr)
@@ -11730,7 +11732,7 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 			continue;
 		// 716850: I am in 205 UNDER_RUSH_ATTACK and it may give way
 		const Bool rushPass = rushing && !(s_immobile >= 0 && RA3WeaponStatuses::isOn( u, s_immobile )) && !u->isDisabled()
-			&& !u->testStatus( OBJECT_STATUS_IS_USING_ABILITY ) && !ut->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_MOVE_FOR_NOONE );
+			&& !u->testStatus( OBJECT_STATUS_IS_USING_ABILITY ) && !RA3GameObjectTemplate::of(ut).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_MOVE_FOR_NOONE );
 		const Int hisPrio = RA3Push::pathPriority( u );
 		const AIGroup *g = u->getGroup();
 		if (g == nullptr || g != myGroup)	// another group (6DD310): a5[11], and +48 when its priority is not below mine
@@ -11745,7 +11747,7 @@ Bool Pathfinder::ra3CellUnitRule( const Object *obj, Int rx, Int ry, PathfindLay
 			return FALSE;
 		if (u->isDisabled())
 			return FALSE;
-		if (ut->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_MOVE_FOR_NOONE ) || u->testStatus( OBJECT_STATUS_IS_USING_ABILITY ))
+		if (RA3GameObjectTemplate::of(ut).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_MOVE_FOR_NOONE ) || u->testStatus( OBJECT_STATUS_IS_USING_ABILITY ))
 			return FALSE;
 	}
 	return TRUE;
@@ -11913,12 +11915,12 @@ Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 	const ObjectID me = obj->getID();
 	const Object *rideIn = obj->getContainedBy();
 	const ThingTemplate *mt = obj->getTemplate();
-	const Bool horde = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+	const Bool horde = RA3GameObjectTemplate::of(mt).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE );
 	const Bool rauPtevOn = Sage::isUprisingData() &&
 		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 		!(GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD")[0] == '1');
-	const Bool throughInfantry = mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
-	const Bool throughEnemyVehicles = rauPtevOn && mt->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES );
+	const Bool throughInfantry = RA3GameObjectTemplate::of(mt).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
+	const Bool throughEnemyVehicles = rauPtevOn && RA3GameObjectTemplate::of(mt).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES );
 	const AIGroup *myGroup = const_cast<Object *>( obj )->getGroup();
 	const PathfindLayerEnum layer = obj->getLayer();
 	const Int n = ra3FootprintN( obj );
@@ -11947,7 +11949,7 @@ Bool Pathfinder::ra3SqueezeStepFits( const Object *obj, const Coord3D &to )
 							continue;
 						if (k == 0 && u == rideIn)
 							continue;
-						if (!horde && u->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE ))
+						if (!horde && RA3GameObjectTemplate::of(u->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ))
 							continue;
 						if (throughInfantry && u->isKindOf( KINDOF_INFANTRY ))
 							continue;
@@ -12216,7 +12218,7 @@ Bool Pathfinder::moveAlliesRA3E1( Object *obj, Path *path )
 	static const Int s_flee = RA3WeaponStatuses::statusIndex( "FLEE_OFF_MAP" );
 	// 70CD00's gate: the path flagged (+31) and I collide, or PATH_THROUGH_INFANTRY, or I am in 205; not when RAMPAGING or
 	// FLEE_OFF_MAP (Object+176 0x200000 and the template's +784 byte: not mapped)
-	const Bool pti = obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
+	const Bool pti = RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
 	const Bool rushing = s_rush >= 0 && RA3WeaponStatuses::isOn( obj, s_rush );
 	if (!((path->getBlockedByAlly() && !obj->isKindOf( KINDOF_NO_COLLIDE )) || pti || rushing))
 		return FALSE;
@@ -14124,7 +14126,7 @@ Bool Pathfinder::ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRall
 	else if (!isAir)
 	{
 		Bool needAdjust = FALSE;
-		const Bool meHorde = obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+		const Bool meHorde = RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE );
 		for (Int i = cX - h; i <= cX + h - 1 + (odd ? 1 : 0) && !needAdjust; ++i)
 			for (Int j = cY - h; j <= cY + h - 1 + (odd ? 1 : 0) && !needAdjust; ++j)
 			{
@@ -14140,7 +14142,7 @@ Bool Pathfinder::ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRall
 					if (u == nullptr || u->isEffectivelyDead())
 						continue;
 					// 73A380 + 6FB8D0: non-disabled ally/neutral (non-horde) is skipped; disabled or enemy (or horde) triggers spiral
-					const Bool hordeMismatch = meHorde || u->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+					const Bool hordeMismatch = meHorde || RA3GameObjectTemplate::of(u->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE );
 					if (!u->isDisabled() && !hordeMismatch && obj->getRelationship( u ) != ENEMIES)
 						continue;
 					needAdjust = TRUE;
@@ -16749,8 +16751,8 @@ Path *Pathfinder::ra3Grid20Search( Object *obj, LocomotorSurfaceTypeMask surface
 	const Bool standNewNR = ra3G20BestStandNROn();
 	const Bool rauPtevOn = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 		!(GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD")[0] == '1');
-	const Bool standPTI = obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
-	const Bool standPTEV = rauPtevOn && obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES );
+	const Bool standPTI = RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_INFANTRY );
+	const Bool standPTEV = rauPtevOn && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES );
 	auto standClaim = [&]( Int stCi, Int stCj, PathfindLayerEnum stLayer ) -> Bool
 	{
 		for (Int stB = 2 * stCj; stB <= 2 * stCj + 1; ++stB)
@@ -17536,7 +17538,7 @@ Int Pathfinder::ra3Units690680( Object *obj, const ICoord2D *skip, Int cX, Int c
 				Object *u = TheGameLogic->findObjectByID( ids[k] );
 				if (u == nullptr || u->isEffectivelyDead() || !RA3Push::canMoveOnGround( u ) || RA3Push::movingOnPath( u ))
 					continue;
-				if (u->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE ))
+				if (RA3GameObjectTemplate::of(u->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ))
 				{
 					if (noHorde || u == obj || u->getAI() == nullptr)
 						continue;

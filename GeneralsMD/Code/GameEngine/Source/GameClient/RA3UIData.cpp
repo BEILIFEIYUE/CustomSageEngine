@@ -57,6 +57,10 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <cstring>
@@ -927,8 +931,8 @@ float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQue
 				if (e->getProductionType() != PRODUCTION_UNIT)
 					return false;
 				const ThingTemplate *ut = e->getProductionObject();
-				return !wantQName || !ut || ut->getRA3QueueType().isEmpty()
-				       || strcmp(ut->getRA3QueueType().str(), wantQName) == 0;
+				return !wantQName || !ut || RA3GameObjectTemplate::of(ut).getQueueType().isEmpty()
+				       || strcmp(RA3GameObjectTemplate::of(ut).getQueueType().str(), wantQName) == 0;
 			}
 			return true;
 		};
@@ -958,7 +962,7 @@ float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQue
 	{
 		const char *wantQName = RA3UIData::queueTypeName(queue);
 		const ThingTemplate *ut = e->getProductionObject();
-		if (wantQName && ut && !ut->getRA3QueueType().isEmpty() && strcmp(ut->getRA3QueueType().str(), wantQName) != 0)
+		if (wantQName && ut && !RA3GameObjectTemplate::of(ut).getQueueType().isEmpty() && strcmp(RA3GameObjectTemplate::of(ut).getQueueType().str(), wantQName) != 0)
 			return 0.0f;
 	}
 	return wholePercent(e->getPercentComplete() * 0.01f);
@@ -1161,13 +1165,13 @@ bool RA3UIData::panelAmmo(const Object *o, int &clip, int &left)
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	if (!o || !me || o->getControllingPlayer() != me)
 		return false;
-	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+	for (Int slot = 0; slot < RA3_WEAPONSLOT_COUNT; ++slot)
 	{
 		const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
 		if (w && w->getReloadType() == RETURN_TO_BASE_TO_RELOAD && w->getClipSize() > 0)
 		{
 			clip = w->getClipSize();
-			left = static_cast<int>(w->ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
+			left = static_cast<int>(RA3Weapon::orNone(w).ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
 			return true;
 		}
 	}
@@ -1316,14 +1320,14 @@ void RA3UIData::overheadRows(const Object *o, std::vector<BarRow> &out)
 	// AmmoPipRange, else pips; none without UnitOverlayIconSettings' two images
 	const OverlayIcons &icons = overlayIcons();
 	if (me && o->getControllingPlayer() == me && icons.ammoPip && icons.ammoPipFrame)
-		for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+		for (Int slot = 0; slot < RA3_WEAPONSLOT_COUNT; ++slot)
 		{
 			const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
 			if (!w || w->getReloadType() != RETURN_TO_BASE_TO_RELOAD || w->getClipSize() <= 0)
 				continue;
 			BarRow r;
 			r.clip = w->getClipSize();
-			r.left = static_cast<int>(w->ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
+			r.left = static_cast<int>(RA3Weapon::orNone(w).ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
 			r.kind = r.clip > icons.ammoPipRange ? BarRow::AMMO_BAR : BarRow::AMMO_PIPS;
 			r.ratio = clamp01(static_cast<float>(r.left) / static_cast<float>(r.clip));
 			out.push_back(r);

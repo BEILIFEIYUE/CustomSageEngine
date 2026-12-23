@@ -53,6 +53,7 @@
 #include <algorithm>
 #include <cmath>
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // =================================================================================================
 // 15. RA3ActivatePowerOnCreate (ActivateSpecialPowerOnCreate, RAU 0x007200D0)
@@ -84,7 +85,7 @@ void RA3ActivatePowerOnCreate::onBuildComplete()
 	Object *obj = getObject();
 	if (sp && obj)
 	{
-		if (RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(sp))
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, sp))
 			spm->doSpecialPower(0);
 	}
 }

@@ -16,66 +16,60 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#pragma once
+// FILE: RA3ProjectedBuildabilityInfo.h ////////////////////////////////////////////////////////////
+// Desc:   where a SAGE 2 building may stand and lets its player build (XSD ProjectedBuildabilityInfo), the placement grid
+///////////////////////////////////////////////////////////////////////////////////////////////////
 
-#include "GameLogic/Module/UpdateModule.h"
+#pragma once
 
 #include <utility>
 #include <vector>
+#include "Common/AsciiString.h"
 
+class INI;
+class Object;
 class Player;
 class ThingTemplate;
+struct Coord3D;
 
 //-------------------------------------------------------------------------------------------------
-class RA3BuildabilityModuleData : public UpdateModuleData
+/** What a building is when it is put down, the queue that builds it, the areas where it lets its player build (one per
+	* ProjectedBuildabilityInfo of the object) */
+//-------------------------------------------------------------------------------------------------
+class RA3ProjectedBuildabilityInfo
 {
 public:
+
 	struct Area
 	{
-		Real radiusX = 0, radiusY = 0;
+		Real radiusX = 0, radiusY = 0;       ///< Radius along the building's x, RadiusY along its y
 		Real heightVariation = 50;           ///< (IDA round 12) AllowedBuildabilityHeightVariation: a cell whose ground is
 		                                     ///< further from the building's height is not in the area; negative: no limit
-		std::vector<AsciiString> types;      ///< the placement types it allows
-		std::vector<AsciiString> objects;    ///< EXCEPT / ONLY these objects
+		std::vector<AsciiString> types;      ///< BuildPlacementTypes: the placement types it allows
+		std::vector<AsciiString> objects;    ///< AllowedObjectFilter: EXCEPT / ONLY these objects
 		Bool only = FALSE;
 	};
 	enum { BUILD_ON_LAND = 1, BUILD_ON_WATER = 2, BUILD_ON_DEEP_WATER = 4 };
+
+	/// a template's, nullptr: it is not put down and has no area
+	static const RA3ProjectedBuildabilityInfo *of(const ThingTemplate *tt);
+
+	void parseArea(INI *ini);		///< "<radius x> <radius y> [HEIGHT <variation>] <placement types...> [EXCEPT | ONLY <objects...>]"
+	void parseBuildOn(INI *ini);	///< "LAND WATER DEEP_WATER" (NOWHERE: none of them)
+
 	AsciiString m_placementType;
 	AsciiString m_queueType;
 	std::vector<Area> m_areas;
 	UnsignedInt m_buildOn = BUILD_ON_LAND;
-	/// OpenCNC (rules 4, base package 1 / M-43) StructurePlacementBehavior's RestrictedAreaShape (the refineries': a box 30 by
-	/// 45, 5 high, 90 ahead of the building, the ground in front of its door): RA3RestrictedArea = <BOX | CYLINDER | SPHERE>
-	/// <major> <minor> <height> <x> <y> <z> (its Offset in the building's frame); none: shape 0. RA3Buildability::restrictedBy
-	struct RestrictedArea
-	{
-		Int shape = 0;                         ///< 0 none, 1 sphere, 2 cylinder, 3 box
-		Real major = 0, minor = 0, height = 0;
-		Real x = 0, y = 0, z = 0;
-	};
-	/// OpenCNC (rules 4, terrain package R40C-5 / M-42; IDA round 40 4F6940 / 98C300 / 4F6490, E1) Geometry's PlacementShape:
-	/// RA3PlacementShape = <BOX | CYLINDER | SPHERE> <major> <minor> <height> <x> <y> <z> (its Offset in the building's frame);
-	/// none: shape 0. Under rules 4 the building's footprint on the placement grid in place of all its Shapes
-	/// (RA3BuildGrid::footprint; GGC_RA3_PLACESHAPE_OLD=1: the Shapes, as before)
-	RestrictedArea m_placementShape;
-
-	static void buildFieldParse(MultiIniFieldParse &p);
-	static void parseArea(INI *ini, void *instance, void *store, const void *userData);
-	static void parseBuildOn(INI *ini, void *instance, void *store, const void *userData);
-	static void parseRestrictedArea(INI *ini, void *instance, void *store, const void *userData);
 };
 
-class RA3Buildability : public UpdateModule
+//-------------------------------------------------------------------------------------------------
+/** The original's placement grid (0x004F6940 / 0x004E7590 / 0x004D9430): cells of 30, turned 45 degrees */
+//-------------------------------------------------------------------------------------------------
+class RA3BuildabilityGrid
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3Buildability, "RA3Buildability" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3Buildability, RA3BuildabilityModuleData )
-
 public:
-	RA3Buildability( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
 
-	/// a template's (its placement and queue types), if it has one
-	static const RA3BuildabilityModuleData *dataOf(const ThingTemplate *t);
 	/// whether the player's finished buildings let him put that building there, facing angle (IDA round 12: every cell of
 	/// its footprint on the placement grid in one of their areas)
 	static Bool canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player, Real angle = 0.0f);
@@ -159,17 +153,22 @@ public:
 	/// there takes, its filter refusing it (the three refineries), nullptr: none. Rules 4 only; GGC_RA3_ORE_BLOCKED_OLD=1: none
 	static const Object *oreBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle);
 	/// whether an area takes that building (its placement type, the area's filter)
-	static Bool areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType);
-	/// whether this building's areas take that building there (its centre in one: the rule before IDA round 12)
-	Bool allows(const ThingTemplate *what, const AsciiString &placementType, const Coord3D &pos) const;
-	/// (R7.8 (2)) where a template may stand (BUILD_ON_* bits; LAND when it has no RA3Buildability)
+	static Bool areaTakes(const RA3ProjectedBuildabilityInfo::Area &a, const ThingTemplate *what, const AsciiString &placementType);
+	/// whether a building's areas take that building there (its centre in one: the rule before IDA round 12)
+	static Bool allows(const Object *building, const ThingTemplate *what, const AsciiString &placementType, const Coord3D &pos);
+	/// (R7.8 (2)) where a template may stand (BUILD_ON_* bits; LAND when it has no RA3ProjectedBuildabilityInfo)
 	static UnsignedInt buildOnOf(const ThingTemplate *t);
 	/// (R7.8 (2)) a building put down where the sea is over the ground: at the sea's height, OVER_WATER; FALSE when
 	/// it is not on water
 	static Bool settleOnWater(Object *obj);
 
-	/// (once, after it was put down, when it may stand on water: settleOnWater)
-	virtual UpdateSleepTime update() override;
+	/// an object just made: one that may stand on water looks, before the next frame's updates, whether it is on water
+	/// (settleOnWater); settleCreated: that look; resetCreated: none waits
+	static void created(const Object *obj);
+	static void settleCreated(UnsignedInt now);
+	static void resetCreated();
+	static Bool isUnsettled(const Object *obj);	///< its first look is still to come (saved with it)
+	static void setUnsettled(const Object *obj, Bool unsettled);
 
 	/// Shared internal helpers for RA3ConstructionQueue & RA3WallPiece
 	static Bool s_originalsPlace;

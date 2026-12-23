@@ -21,6 +21,7 @@
 #include "PreRTS.h"
 
 #include "Common/SageBinaryBinder.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
@@ -144,7 +145,6 @@
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsUpdate.h"
-#include "GameLogic/Module/RA3Buildability.h"
 #include "GameLogic/Module/CC3ConstructionQueue.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3TransportContain.h"
@@ -294,6 +294,9 @@
 #include "GameLogic/Module/UnpauseSpecialPowerUpgrade.h"
 #include "GameLogic/Module/VeterancyCrateCollide.h"
 #include "GameLogic/Module/WanderAIUpdate.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -800,7 +803,7 @@ void SageBinaryBinder::bindWeapons(const Sage::ImportResult &r)
 	if (!TheWeaponStore || r.binaryWeapons.empty())
 		return;
 	for (const Sage::BinaryWeaponItem &item : r.binaryWeapons)
-		TheWeaponStore->bindFromSageBinary(item);
+		TheRA3WeaponStore->bindFromSageBinary(item);
 }
 
 void SageBinaryBinder::bindOCLs(const Sage::ImportResult &r)
@@ -1396,19 +1399,19 @@ void bindAIUpdateData(const Sage::BinaryAIUpdateSpec &src, ModuleData *md)
 		for (const auto &sw : ts.fireAngleSweeps)
 		{
 			const int wslot = indexInList(sw.first.c_str(), kBinderWeaponSlotNames);
-			if (wslot >= 0 && wslot < WEAPONSLOT_COUNT)
+			if (wslot >= 0 && wslot < RA3_WEAPONSLOT_COUNT)
 				td->m_turretFireAngleSweep[wslot] = SageBinaryBinder::degToRad(sw.second);
 		}
 		for (const auto &sm : ts.sweepSpeedModifiers)
 		{
 			const int wslot = indexInList(sm.first.c_str(), kBinderWeaponSlotNames);
-			if (wslot >= 0 && wslot < WEAPONSLOT_COUNT)
+			if (wslot >= 0 && wslot < RA3_WEAPONSLOT_COUNT)
 				td->m_turretSweepSpeedModifier[wslot] = SageBinaryBinder::iniQuantizeNum(sm.second);
 		}
 		for (const std::string &cws : ts.controlledWeaponSlots)
 		{
 			const int wslot = indexInList(cws.c_str(), kBinderWeaponSlotNames);
-			if (wslot >= 0 && wslot < WEAPONSLOT_COUNT)
+			if (wslot >= 0 && wslot < RA3_WEAPONSLOT_COUNT)
 				td->m_turretWeaponSlots |= (1u << wslot);
 		}
 		if (ts.hasAllowsPitch)
@@ -3985,7 +3988,7 @@ void attachModuleToTemplate(ThingTemplate *tt, ModuleInfo *mi,
 	behaviorMi.clearCopiedFromDefaultEntries(interfaceMask, className, tt);
 	drawMi.clearCopiedFromDefaultEntries(interfaceMask, className, tt);
 	clientUpdateMi.clearCopiedFromDefaultEntries(interfaceMask, className, tt);
-	if (data->isAiModuleData() && !data->ra3IsFirstAIModuleData())
+	if (data->isAiModuleData() && !data->isAdditionalAiModuleData())
 		mi->clearAiModuleInfo();
 	mi->addModuleInfo(tt, className, moduleTag, data, interfaceMask, FALSE, FALSE);
 }
@@ -3997,7 +4000,7 @@ void bindLocomotorSetsToTemplate(ThingTemplate *tt, const std::vector<Sage::Bina
 	AIUpdateModuleData *aiData = tt->friend_getAIModuleInfo();
 	if (!aiData)
 		throw INI_INVALID_DATA;
-	AIUpdateModuleData *otherAI = tt->friend_getRA3FirstAIModuleInfo();
+	AIUpdateModuleData *otherAI = tt->friend_getAdditionalAIModuleInfo();
 	for (const Sage::BinaryLocomotorSetSpec &ls : sets)
 	{
 		const int setIdx = indexInList(ls.setName.c_str(), kBinderLocomotorSetNames);
@@ -4028,7 +4031,7 @@ void bindRA3LocomotorSetsToTemplate(ThingTemplate *tt, const std::vector<Sage::B
 	if (!baseAI)
 		throw INI_INVALID_DATA;
 	RA3AIUpdateModuleData *aiData = static_cast<RA3AIUpdateModuleData *>(baseAI);
-	RA3AIUpdateModuleData *otherAI = static_cast<RA3AIUpdateModuleData *>(tt->friend_getRA3FirstAIModuleInfo());
+	RA3AIUpdateModuleData *otherAI = static_cast<RA3AIUpdateModuleData *>(tt->friend_getAdditionalAIModuleInfo());
 	for (const Sage::BinaryRA3LocomotorSetSpec &ls : sets)
 	{
 		const int setIdx = indexInList(ls.setName.c_str(), kBinderLocomotorSetNames);
@@ -4072,18 +4075,18 @@ void SageBinaryBinder::bindObjects(const Sage::ImportResult &r)
 
 void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> &items)
 {
-	if (!TheThingFactory || !TheModuleFactory || items.empty())
+	if (!TheThingFactory || !TheModuleFactory || !TheRA3GameObjectStore || items.empty())
 		return;
 	setFPMode();
 
 	for (const Sage::BinaryObjectItem &item : items)
 	{
 		const AsciiString name(item.name.c_str());
-		ThingTemplate *tt = TheThingFactory->findTemplateInternal(name, FALSE);
-		if (!tt)
-			tt = TheThingFactory->newTemplate(name);
-		if (!tt)
+		ThingTemplate *tt = nullptr;
+		RA3GameObjectTemplate *made = TheRA3GameObjectStore->createOrFind(name, tt);
+		if (!made)
 			continue;
+		RA3GameObjectTemplate &gameObject = *made;
 
 		if (!item.displayNameLabel.empty() && TheGameText != nullptr)
 		{
@@ -4169,14 +4172,14 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		}
 		if (item.hasRA3KindOf)
 		{
-			tt->m_hasRA3KindOf = TRUE;
-			for (Int k = 0; k < ThingTemplate::RA3_KINDOF_WORDS; ++k)
-				tt->m_ra3KindOf[k] = 0;
+			gameObject.m_hasKindOf = TRUE;
+			for (Int k = 0; k < RA3GameObjectTemplate::KINDOF_WORDS; ++k)
+				gameObject.m_kindOf[k] = 0;
 			for (const std::string &kn : item.ra3KindOfNames)
 			{
-				const Int bit = ThingTemplate::ra3KindOfBit(kn.c_str());
-				if (bit >= 0 && bit < ThingTemplate::RA3_KINDOF_WORDS * 32)
-					tt->m_ra3KindOf[bit >> 5] |= (1u << (bit & 31));
+				const Int bit = RA3GameObjectTemplate::kindOfBit(kn.c_str());
+				if (bit >= 0 && bit < RA3GameObjectTemplate::KINDOF_WORDS * 32)
+					gameObject.m_kindOf[bit >> 5] |= (1u << (bit & 31));
 			}
 		}
 		if (!item.ra3KindOfExtraNames.empty())
@@ -4188,7 +4191,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				if (bit >= 0 && bit < 32)
 					mask |= (1u << bit);
 			}
-			tt->m_ra3KindOfExtra = mask;
+			gameObject.m_kindOfExtra = mask;
 		}
 		if (!item.editorSorting.empty())
 		{
@@ -4207,40 +4210,40 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			tt->m_crushableLevel = (UnsignedByte)std::max(0, std::min(255, item.crushableLevel));
 		}
 		if (item.ra3CrushAllies)
-			tt->m_ra3CrushAllies = TRUE;
+			gameObject.m_crusherInfo.m_crushAllies = TRUE;
 		if (!item.ra3CrushWeapon.empty() && TheWeaponStore != nullptr)
-			tt->m_ra3CrushWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(item.ra3CrushWeapon.c_str()));
+			gameObject.m_crusherInfo.m_crushWeapon = TheWeaponStore->findWeaponTemplate(AsciiString(item.ra3CrushWeapon.c_str()));
 		if (item.ra3CrushWhileStationary)
-			tt->m_ra3CrushWhileStationary = TRUE;
+			gameObject.m_crusherInfo.m_crushWhileStationary = TRUE;
 		if (item.hasRA3MinCrushVelocity)
-			tt->m_ra3MinCrushVelocity = iniQuantizeNum(item.ra3MinCrushVelocity);
+			gameObject.m_crusherInfo.m_minCrushVelocity = iniQuantizeNum(item.ra3MinCrushVelocity);
 		if (item.hasRA3CrushKillDelay)
-			tt->m_ra3CrushKillDelayMs = item.ra3CrushKillDelayMs;
+			gameObject.m_crusherInfo.m_killDelayMs = item.ra3CrushKillDelayMs;
 		if (item.hasRA3CrushDirectionCheck)
-			tt->m_ra3CrushDirectionCheck = item.ra3CrushDirectionCheck ? TRUE : FALSE;
+			gameObject.m_crusherInfo.m_useDirectionCheck = item.ra3CrushDirectionCheck ? TRUE : FALSE;
 		if (item.hasRA3VehicleStyleCrush)
-			tt->m_ra3VehicleStyleCrush = item.ra3VehicleStyleCrush ? TRUE : FALSE;
+			gameObject.m_crusherInfo.m_vehicleStyleCrush = item.ra3VehicleStyleCrush ? TRUE : FALSE;
 		if (item.ra3AllowAllyCrush)
-			tt->m_ra3AllowAllyCrush = TRUE;
+			gameObject.m_crusherInfo.m_allowAllyCrush = TRUE;
 		if (item.ra3CannotCrushTarget)
-			tt->m_ra3CannotCrushTarget = TRUE;
+			gameObject.m_crusherInfo.m_cannotCrushTarget = TRUE;
 		if (item.ra3CrushAircraftWhileStationary)
-			tt->m_ra3CrushAircraftWhileStationary = TRUE;
+			gameObject.m_crusherInfo.m_crushAircraftWhileStationary = TRUE;
 		if (item.ra3ShouldSquishOnCollide)
-			tt->m_ra3ShouldSquishOnCollide = TRUE;
+			gameObject.m_crusherInfo.m_shouldSquishOnCollide = TRUE;
 		if (item.ra3DecelerateForAllCollides)
-			tt->m_ra3DecelerateForAllCollides = TRUE;
+			gameObject.m_crusherInfo.m_decelerateForAllCollides = TRUE;
 		for (const Sage::BinaryExtraCrushDelaySpec &ed : item.ra3ExtraCrushDelays)
 		{
-			ThingTemplate::RA3ExtraCrushDelay entry;
+			RA3CrusherInfo::ExtraKillDelay entry;
 			entry.delayMs = ed.delayMs;
 			entry.deceleratePct = iniQuantizeNum(ed.deceleratePct);
 			entry.filter = ed.filter.c_str();
-			tt->m_ra3ExtraCrushDelays.push_back(entry);
+			gameObject.m_crusherInfo.m_extraKillDelays.push_back(entry);
 		}
 		for (const Sage::BinaryExtraCrushSpec &ec : item.ra3ExtraCrush)
 		{
-			ThingTemplate::RA3ExtraCrush entry;
+			RA3CrusherInfo::ExtraLevels entry;
 			entry.crusher = (UnsignedByte)std::max(0, std::min(255, ec.crusher));
 			entry.crushable = (UnsignedByte)std::max(0, std::min(255, ec.crushable));
 			for (const std::string &cn : ec.conditions)
@@ -4252,7 +4255,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			if (!ec.filter.empty())
 				entry.filter = ec.filter.c_str();
 			if (!entry.conditions.empty() || entry.filter.isNotEmpty())
-				tt->m_ra3ExtraCrush.push_back(entry);
+				gameObject.m_crusherInfo.m_extraLevels.push_back(entry);
 		}
 
 		// 5. Production, economy, UI, veterancy
@@ -4263,44 +4266,44 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		if (!item.commandSet.empty())
 			tt->m_commandSetString = item.commandSet.c_str();
 		if (item.ra3MaxSimultaneousOfType != 0)
-			tt->m_ra3MaxSimultaneousOfType = item.ra3MaxSimultaneousOfType;
+			gameObject.m_maxSimultaneousOfType = item.ra3MaxSimultaneousOfType;
 		if (item.ra3RefundValue != 0)
-			tt->m_ra3RefundValue = item.ra3RefundValue;
+			gameObject.m_resourceInfo.m_refundValue = item.ra3RefundValue;
 		if (item.ra3JustBuiltTime > 0.0f)
-			tt->m_ra3JustBuiltTime = iniQuantizeNum(item.ra3JustBuiltTime);
+			gameObject.m_justBuiltTime = iniQuantizeNum(item.ra3JustBuiltTime);
 		if (item.ra3HasObjectStatuses)
 		{
-			tt->m_ra3HasObjectStatuses = TRUE;
-			assignAsciiVec(item.ra3WeaponStatusSlots, tt->m_ra3WeaponStatusSlots);
-			assignAsciiVec(item.ra3InitialStatuses, tt->m_ra3InitialStatuses);
-			assignAsciiVec(item.ra3Rules4Statuses, tt->m_ra3Rules4Statuses);
+			gameObject.m_hasObjectStatuses = TRUE;
+			assignAsciiVec(item.ra3WeaponStatusSlots, gameObject.m_weaponStatusSlots);
+			assignAsciiVec(item.ra3InitialStatuses, gameObject.m_initialStatuses);
+			assignAsciiVec(item.ra3Rules4Statuses, gameObject.m_rules4Statuses);
 		}
 		if (!item.ra3EquivalentTo.empty())
-			assignAsciiVec(item.ra3EquivalentTo, tt->m_ra3EquivalentTo);
+			assignAsciiVec(item.ra3EquivalentTo, gameObject.m_equivalentTo);
 		if (item.hasPlacementViewAngle)
 			tt->m_placementViewAngle = degToRad(item.placementViewAngleDeg);
 		if (!item.ra3QueueType.empty())
-			tt->m_ra3QueueType = item.ra3QueueType.c_str();
+			gameObject.m_queueType = item.ra3QueueType.c_str();
 		if (!item.ra3ButtonImage.empty())
-			tt->m_ra3ButtonImage = item.ra3ButtonImage.c_str();
+			gameObject.m_buttonImage = item.ra3ButtonImage.c_str();
 		if (!item.ra3Portrait.empty())
-			tt->m_ra3Portrait = item.ra3Portrait.c_str();
+			gameObject.m_portrait = item.ra3Portrait.c_str();
 		if (item.hasRA3SubGroupPriority)
-			tt->m_ra3SubGroupPriority = item.ra3SubGroupPriority;
+			gameObject.m_subGroupPriority = item.ra3SubGroupPriority;
 		if (item.hasRA3PathPriority)
-			tt->m_ra3PathPriority = item.ra3PathPriority;
+			gameObject.m_pathPriority = item.ra3PathPriority;
 		if (item.ra3UnitCategory >= 0)
-			tt->m_ra3UnitCategory = item.ra3UnitCategory;
+			gameObject.m_unitCategory = item.ra3UnitCategory;
 		if (item.ra3WeaponCategory >= 0)
-			tt->m_ra3WeaponCategory = item.ra3WeaponCategory;
+			gameObject.m_weaponCategory = item.ra3WeaponCategory;
 		if (item.hasScale)
 			tt->m_assetScale = iniQuantizeNum(item.scale);
 		if (item.hasInstanceScaleFuzziness)
 			tt->m_instanceScaleFuzziness = iniQuantizeNum(item.instanceScaleFuzziness);
 		if (!item.ra3UnitIntroVideo.empty())
-			tt->m_ra3UnitIntroVideo = item.ra3UnitIntroVideo.c_str();
+			gameObject.m_unitIntroVideo = item.ra3UnitIntroVideo.c_str();
 		if (!item.ra3UnitIntroAudio.empty())
-			tt->m_ra3UnitIntroAudio = item.ra3UnitIntroAudio.c_str();
+			gameObject.m_unitIntroAudio = item.ra3UnitIntroAudio.c_str();
 		if (!item.radarPriority.empty())
 		{
 			if (item.radarPriority == "NOT_ON_RADAR") tt->m_radarPriority = (Byte)RADAR_PRIORITY_NOT_ON_RADAR;
@@ -4318,9 +4321,9 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			}
 			tt->m_isTrainable = item.isTrainable ? TRUE : FALSE;
 			if (item.ra3ExperienceLevels > 0)
-				tt->m_ra3ExperienceLevels = item.ra3ExperienceLevels;
+				gameObject.m_experienceLevels = item.ra3ExperienceLevels;
 			if (item.ra3StartExperience != 0)
-				tt->m_ra3StartExperience = item.ra3StartExperience;
+				gameObject.m_startExperience = item.ra3StartExperience;
 		}
 
 		// 6. Prerequisites, Energy, Vision
@@ -4434,9 +4437,9 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		if (item.hasShroudClearingRange)
 			tt->m_shroudClearingRange = iniQuantizeNum(item.shroudClearingRange);
 		if (item.hasRA3VisionScanMultiplier)
-			tt->m_ra3VisionScanMultiplier = iniQuantizeNum(item.ra3VisionScanMultiplier);
+			gameObject.m_visionInfo.m_scanMultiplier = iniQuantizeNum(item.ra3VisionScanMultiplier);
 		if (item.hasRA3ReinvisibilityDelay)
-			tt->m_ra3ReinvisibilityDelay = iniQuantizeNum(item.ra3ReinvisibilityDelay);
+			gameObject.m_reinvisibilityDelay = iniQuantizeNum(item.ra3ReinvisibilityDelay);
 
 		// 7. ArmorSets, RA3WeaponSlots, WeaponSets
 		if (!item.armorSets.empty())
@@ -4485,7 +4488,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		}
 		for (const Sage::BinaryWeaponSlotSpec &wsSpec : item.ra3WeaponSlots)
 		{
-			ThingTemplate::RA3WeaponSlotSpec spec;
+			RA3GameObjectTemplate::WeaponSlotSpec spec;
 			spec.slotId = wsSpec.slotId;
 			spec.isTurret = wsSpec.isTurret ? TRUE : FALSE;
 			spec.interleaved = wsSpec.interleaved ? TRUE : FALSE;
@@ -4493,7 +4496,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			spec.checkCombinedAttached = wsSpec.checkCombined ? TRUE : FALSE;
 			for (const Sage::BinaryWeaponSlotEntrySpec &e : wsSpec.entries)
 			{
-				ThingTemplate::RA3WeaponSlotEntry ent;
+				RA3GameObjectTemplate::WeaponSlotEntry ent;
 				ent.ordering = e.ordering;
 				ent.weaponName = e.weaponName.c_str();
 				if (!e.upgradeName.empty())
@@ -4502,7 +4505,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				assignAsciiVec(e.forbiddenStatuses, ent.forbiddenStatuses);
 				spec.entries.push_back(std::move(ent));
 			}
-			tt->addRA3WeaponSlot(spec, wsSpec.maxEngineSlots, wsSpec.slotChoice ? TRUE : FALSE);
+			gameObject.addWeaponSlot(spec, wsSpec.maxEngineSlots, wsSpec.slotChoice ? TRUE : FALSE);
 		}
 		if (!item.weaponSets.empty())
 		{
@@ -4510,10 +4513,11 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			{
 				tt->m_weaponsCopiedFromDefault = FALSE;
 				tt->m_weaponTemplateSets.clear();
+				gameObject.m_weaponTemplateSets.clear();
 			}
 			for (const Sage::BinaryWeaponSetSpec &wsSpec : item.weaponSets)
 			{
-				WeaponTemplateSet ws;
+				RA3WeaponTemplateSet ws;
 				ws.m_thingTemplate = tt;
 				for (const std::string &cn : wsSpec.conditions)
 				{
@@ -4521,7 +4525,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					if (bit >= 0)
 						ws.m_types.set((WeaponSetType)bit, 1);
 				}
-				for (int s = 0; s < WEAPONSLOT_COUNT && s < 12; ++s)
+				for (int s = 0; s < RA3_WEAPONSLOT_COUNT && s < 12; ++s)
 				{
 					if (!wsSpec.weapons[s].empty() && TheWeaponStore != nullptr)
 						ws.m_template[s] = TheWeaponStore->findWeaponTemplate(AsciiString(wsSpec.weapons[s].c_str()));
@@ -4537,21 +4541,21 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				for (const std::string &ind : wsSpec.independentSlots)
 				{
 					const int sIdx = indexInList(ind.c_str(), kBinderWeaponSlotNames);
-					if (sIdx >= 0 && sIdx < WEAPONSLOT_COUNT)
+					if (sIdx >= 0 && sIdx < RA3_WEAPONSLOT_COUNT)
 						ws.m_independentSlots |= (1u << sIdx);
 				}
 				if (wsSpec.hasSlotGroups)
 				{
 					ws.m_ra3Grouped = TRUE;
-					for (size_t g = 0; g < wsSpec.slotGroups.size() && g < WEAPONSLOT_COUNT; ++g)
+					for (size_t g = 0; g < wsSpec.slotGroups.size() && g < RA3_WEAPONSLOT_COUNT; ++g)
 						ws.m_ra3Group[g] = wsSpec.slotGroups[g];
-					for (size_t c = 0; c < wsSpec.slotCriteria.size() && c < WEAPONSLOT_COUNT; ++c)
+					for (size_t c = 0; c < wsSpec.slotCriteria.size() && c < RA3_WEAPONSLOT_COUNT; ++c)
 						ws.m_ra3Criteria[c] = wsSpec.slotCriteria[c];
 				}
 				ws.m_noInterleavedFiring = wsSpec.noInterleavedFiring ? TRUE : FALSE;
-				tt->m_weaponTemplateSets.push_back(ws);
+				gameObject.m_weaponTemplateSets.push_back(ws);
 			}
-			tt->m_weaponTemplateSetFinder.clear();
+			gameObject.m_weaponTemplateSetFinder.clear();
 		}
 
 		// 8. Modules (Early Behaviors -> Body -> AI [+ LocomotorSets] -> Main Behaviors -> ClientUpdates)
@@ -5223,42 +5227,6 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				CC3ConstructionQueueModuleData *cq = static_cast<CC3ConstructionQueueModuleData *>(md);
 				const auto &src = *static_cast<const Sage::BinaryConstructionQueueSpec *>(ms.ext.get());
 				assignAsciiVec(src.queues, cq->m_queues);
-				break;
-			}
-			case Sage::BinaryModuleSpec::MOD_BUILDABILITY:
-			{
-				md = TheModuleFactory->newModuleDataFromINI(nullptr, cls, MODULETYPE_BEHAVIOR, tag);
-				if (!md || !ms.ext)
-					throw INI_INVALID_DATA;
-				RA3BuildabilityModuleData *bd = static_cast<RA3BuildabilityModuleData *>(md);
-				const auto &src = *static_cast<const Sage::BinaryBuildabilitySpec *>(ms.ext.get());
-				if (!src.placementType.empty())
-					bd->m_placementType = src.placementType.c_str();
-				if (!src.queueType.empty())
-					bd->m_queueType = src.queueType.c_str();
-				if (src.hasBuildOn)
-					bd->m_buildOn = src.buildOnMask;
-				for (const auto &as : src.areas)
-				{
-					RA3BuildabilityModuleData::Area a;
-					a.radiusX = iniQuantizeNum(as.radiusX);
-					a.radiusY = iniQuantizeNum(as.radiusY);
-					a.heightVariation = iniQuantizeNum(as.heightVariation);
-					assignAsciiVec(as.types, a.types);
-					assignAsciiVec(as.objects, a.objects);
-					a.only = as.only ? TRUE : FALSE;
-					bd->m_areas.push_back(std::move(a));
-				}
-				if (src.placementShape.shape != 0)
-				{
-					bd->m_placementShape.shape = src.placementShape.shape;
-					bd->m_placementShape.major = iniQuantizeNum(src.placementShape.major);
-					bd->m_placementShape.minor = iniQuantizeNum(src.placementShape.minor);
-					bd->m_placementShape.height = iniQuantizeNum(src.placementShape.height);
-					bd->m_placementShape.x = iniQuantizeNum(src.placementShape.x);
-					bd->m_placementShape.y = iniQuantizeNum(src.placementShape.y);
-					bd->m_placementShape.z = iniQuantizeNum(src.placementShape.z);
-				}
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_STRUCTURE_UNPACK:
@@ -6329,16 +6297,16 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		{
 			if (item.isProjectileRawSphere)
 			{
-				tt->m_geometryInfo.setRawFromSage(GEOMETRY_SPHERE, item.geometryIsSmall ? TRUE : FALSE,
-					1.0f, iniQuantizeNum(item.geometryMajorRadius), 1.0f, nullptr);
+				RA3GeometryInfo::setRaw(tt->m_geometryInfo, GEOMETRY_SPHERE, item.geometryIsSmall ? TRUE : FALSE,
+					1.0f, iniQuantizeNum(item.geometryMajorRadius), 1.0f, std::vector<RA3GeometryShape>());
 			}
 			else
 			{
-				std::vector<GeometryInfo::RA3Shape> shapes;
+				std::vector<RA3GeometryShape> shapes;
 				shapes.reserve(item.ra3Shapes.size());
 				for (const Sage::BinaryGeometryShapeSpec &gs : item.ra3Shapes)
 				{
-					GeometryInfo::RA3Shape s;
+					RA3GeometryShape s;
 					s.type = mapGeometryType(gs.type);
 					s.height = iniQuantizeNum(gs.height);
 					s.majorRadius = iniQuantizeNum(gs.majorRadius);
@@ -6349,9 +6317,9 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					s.nameKey = (!gs.name.empty() && TheNameKeyGenerator) ? (Int)TheNameKeyGenerator->nameToKey(gs.name.c_str()) : 0;
 					shapes.push_back(s);
 				}
-				tt->m_geometryInfo.setRawFromSage(mapGeometryType(item.geometryType), item.geometryIsSmall ? TRUE : FALSE,
+				RA3GeometryInfo::setRaw(tt->m_geometryInfo, mapGeometryType(item.geometryType), item.geometryIsSmall ? TRUE : FALSE,
 					iniQuantizeNum(item.geometryHeight), iniQuantizeNum(item.geometryMajorRadius), iniQuantizeNum(item.geometryMinorRadius),
-					shapes.empty() ? nullptr : &shapes);
+					shapes);
 			}
 		}
 		for (const Sage::BinaryObjectItem::ContactPt &cp : item.ra3ContactPoints)
@@ -6360,14 +6328,47 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			pt.x = iniQuantizeNum(cp.x);
 			pt.y = iniQuantizeNum(cp.y);
 			pt.z = iniQuantizeNum(cp.z);
-			tt->m_ra3ContactPoints.push_back(pt);
+			gameObject.m_geometryInfo.m_contactPoints.push_back(pt);
+		}
+		if (item.buildability)
+		{
+			const Sage::BinaryBuildabilitySpec &src = *item.buildability;
+			RA3ProjectedBuildabilityInfo &info = gameObject.makeProjectedBuildability();
+			if (!src.placementType.empty())
+				info.m_placementType = src.placementType.c_str();
+			if (!src.queueType.empty())
+				info.m_queueType = src.queueType.c_str();
+			if (src.hasBuildOn)
+				info.m_buildOn = src.buildOnMask;
+			for (const auto &as : src.areas)
+			{
+				RA3ProjectedBuildabilityInfo::Area a;
+				a.radiusX = iniQuantizeNum(as.radiusX);
+				a.radiusY = iniQuantizeNum(as.radiusY);
+				a.heightVariation = iniQuantizeNum(as.heightVariation);
+				assignAsciiVec(as.types, a.types);
+				assignAsciiVec(as.objects, a.objects);
+				a.only = as.only ? TRUE : FALSE;
+				info.m_areas.push_back(std::move(a));
+			}
+			if (src.placementShape.shape != 0)
+			{
+				RA3GeometryInfo::PlacementShape &shape = gameObject.m_geometryInfo.m_placementShape;
+				shape.shape = src.placementShape.shape;
+				shape.major = iniQuantizeNum(src.placementShape.major);
+				shape.minor = iniQuantizeNum(src.placementShape.minor);
+				shape.height = iniQuantizeNum(src.placementShape.height);
+				shape.x = iniQuantizeNum(src.placementShape.x);
+				shape.y = iniQuantizeNum(src.placementShape.y);
+				shape.z = iniQuantizeNum(src.placementShape.z);
+			}
 		}
 		if (item.hasRA3HealthBoxHeight)
-			tt->m_ra3HealthBoxHeight = iniQuantizeNum(item.ra3HealthBoxHeight);
+			gameObject.m_healthBoxHeight = iniQuantizeNum(item.ra3HealthBoxHeight);
 		if (item.hasRA3HealthBoxOffset)
-			tt->m_ra3HealthBoxOffset = iniQuantizeNum(item.ra3HealthBoxOffset);
+			gameObject.m_healthBoxOffset = iniQuantizeNum(item.ra3HealthBoxOffset);
 		for (const auto &ev : item.ra3Eva)
-			tt->m_ra3Eva.push_back(std::make_pair(AsciiString(ev.first.c_str()), AsciiString(ev.second.c_str())));
+			gameObject.m_eva.push_back(std::make_pair(AsciiString(ev.first.c_str()), AsciiString(ev.second.c_str())));
 
 		tt->validate();
 	}

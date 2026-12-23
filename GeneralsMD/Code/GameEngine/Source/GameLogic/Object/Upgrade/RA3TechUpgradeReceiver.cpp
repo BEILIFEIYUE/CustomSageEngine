@@ -33,6 +33,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29, GD-5: Pathfinder::ra3Rules4Game)
 #include "Common/LogicSwitch.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -141,13 +142,13 @@ void RA3TechUpgradeReceiver::onBuildComplete()
 	const RA3TechUpgradeReceiverModuleData *d = getRA3TechUpgradeReceiverModuleData();
 	Object *obj = getObject();
 	const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(d->m_upgrade) : nullptr;
-	if (!u || u->getUpgradeType() != RA3_UPGRADE_TYPE_OBJECT || obj->hasRA3Upgrade(u))
+	if (!u || u->getUpgradeType() != RA3_UPGRADE_TYPE_OBJECT || RA3ObjectExtension::hasUpgrade(obj, u))
 		return;
 	// (a source that has it, near enough: within its reach of the source)
 	for (const Object *src : techNear(obj, d->m_sources, d->m_radius, d->m_rectangular))
-		if (src->hasRA3Upgrade(u) && !src->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		if (RA3ObjectExtension::hasUpgrade(src, u) && !src->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		{
-			obj->giveRA3Upgrade(u);
+			RA3ObjectExtension::giveUpgrade(obj, u);
 			return;
 		}
 }
@@ -245,12 +246,12 @@ Bool RA3TechUpgradeReceiver::ra3SourceBroken() const
 		return TRUE;
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) frozen (type 1) too
 	return src->isDisabledByType(DISABLED_EMP) || src->isDisabledByType(DISABLED_PARALYZED) ||
-		(src->isDisabledByType(DISABLED_SUBDUED) && Object::ra3FreezeTypeOn());
+		(src->isDisabledByType(DISABLED_SUBDUED) && RA3ObjectExtension::freezeTypeOn());
 }
 
 Bool RA3TechUpgradeReceiver::ra3SourceBrokenFor(const Object *obj, const RA3UpgradeTemplate *u)
 {
-	if (!obj || !u || u->getUpgradeType() != RA3_UPGRADE_TYPE_OBJECT || (u->getOptions() & 3) == 0 || !obj->hasRA3Upgrade(u) ||
+	if (!obj || !u || u->getUpgradeType() != RA3_UPGRADE_TYPE_OBJECT || (u->getOptions() & 3) == 0 || !RA3ObjectExtension::hasUpgrade(obj, u) ||
 	    !ra3TechSourceOn())
 		return FALSE;
 	const RA3TechUpgradeReceiver *r = ra3ReceiverFor(obj, u);
@@ -313,7 +314,7 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 				{
 					const ObjectID srcID = r->ra3SourceID();
 					const RA3UpgradeTemplate *u = r->ra3Upgrade();
-					if (srcID == INVALID_ID || !u || !obj->hasRA3Upgrade(u) || r->ra3SourceBroken())
+					if (srcID == INVALID_ID || !u || !RA3ObjectExtension::hasUpgrade(obj, u) || r->ra3SourceBroken())
 						return;
 					const Object *src = TheGameLogic->findObjectByID(srcID);
 					if (!endpointMakesLineVisible(src, obj, pc->selectOnly))
@@ -457,7 +458,7 @@ Bool RA3TechUpgradeReceiver::ra3FindSource()
 		Real bestDistSq = 1e30f;
 		for (Object *src : objectsOf(obj->getControllingPlayer()))
 		{
-			if (src == obj || src->isEffectivelyDead() || !named(src, d->m_sources) || cannotSource(src) || !src->hasRA3Upgrade(u) ||
+			if (src == obj || src->isEffectivelyDead() || !named(src, d->m_sources) || cannotSource(src) || !RA3ObjectExtension::hasUpgrade(src, u) ||
 			    !RA3TechUpgrade::within(src, *obj->getPosition(), d->m_radius, d->m_rectangular))
 				continue;
 			const Real dx = src->getPosition()->x - obj->getPosition()->x;
@@ -471,8 +472,8 @@ Bool RA3TechUpgradeReceiver::ra3FindSource()
 		}
 		if (!bestSrc)
 			return FALSE;
-		if (!obj->hasRA3Upgrade(u))
-			obj->giveRA3Upgrade(u);
+		if (!RA3ObjectExtension::hasUpgrade(obj, u))
+			RA3ObjectExtension::giveUpgrade(obj, u);
 		m_ra3SourceID = bestSrc->getID();
 		if (getenv("GGC_RA3_TECH"))
 			fprintf(stderr, "[ra3tech] frame %u %s %u: %s, source %s %u\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
@@ -481,11 +482,11 @@ Bool RA3TechUpgradeReceiver::ra3FindSource()
 	}
 	for (Object *src : objectsOf(obj->getControllingPlayer()))
 	{
-		if (src == obj || src->isEffectivelyDead() || !named(src, d->m_sources) || cannotSource(src) || !src->hasRA3Upgrade(u) ||
+		if (src == obj || src->isEffectivelyDead() || !named(src, d->m_sources) || cannotSource(src) || !RA3ObjectExtension::hasUpgrade(src, u) ||
 		    !RA3TechUpgrade::within(obj, *src->getPosition(), d->m_radius, d->m_rectangular))
 			continue;
-		if (!obj->hasRA3Upgrade(u))
-			obj->giveRA3Upgrade(u);
+		if (!RA3ObjectExtension::hasUpgrade(obj, u))
+			RA3ObjectExtension::giveUpgrade(obj, u);
 		m_ra3SourceID = src->getID();
 		if (getenv("GGC_RA3_TECH"))
 			fprintf(stderr, "[ra3tech] frame %u %s %u: %s, source %s %u\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
@@ -501,8 +502,8 @@ void RA3TechUpgradeReceiver::onCapture( Player *oldOwner, Player *newOwner )
 		return;
 	const RA3UpgradeTemplate *u = ra3Upgrade();
 	m_ra3SourceID = INVALID_ID;
-	if (u && getObject()->hasRA3Upgrade(u))
-		getObject()->removeRA3Upgrade(u);
+	if (u && RA3ObjectExtension::hasUpgrade(getObject(), u))
+		RA3ObjectExtension::removeUpgrade(getObject(), u);
 	ra3FindSource();
 }
 

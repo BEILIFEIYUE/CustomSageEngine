@@ -44,6 +44,8 @@
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstring>
 
@@ -78,7 +80,7 @@ struct DepFilterScanCtx
 		if (ctx->found || !obj || obj->isEffectivelyDead() || obj->getStatusBits().test(OBJECT_STATUS_DESTROYED))
 			return;
 		const ThingTemplate *ot = obj->getTemplate();
-		if (ot && ot->hasRA3KindOf() ? (ctx->mineKindBit >= 0 && ot->hasRA3KindOfBit(ctx->mineKindBit)) : obj->isKindOf(KINDOF_MINE))
+		if (ot && RA3GameObjectTemplate::of(ot).hasKindOf() ? (ctx->mineKindBit >= 0 && RA3GameObjectTemplate::of(ot).hasKindOfBit(ctx->mineKindBit)) : obj->isKindOf(KINDOF_MINE))
 			return;
 		if (obj->isDisabledByType(DISABLED_UNDERPOWERED))
 			return;
@@ -315,7 +317,7 @@ Int RA3GameDependency::evaluateNeededUpgrades(const Player *player, const Object
 				return DEP_MISSING_NEEDED_UPGRADE;
 			continue;
 		}
-		if (!contextObj || !contextObj->hasRA3Upgrade(u))
+		if (!contextObj || !RA3ObjectExtension::hasUpgrade(contextObj, u))
 			return DEP_MISSING_NEEDED_UPGRADE;
 		if (RA3TechUpgradeReceiver::ra3SourceBrokenFor(contextObj, u))
 			return DEP_TECH_SOURCE_BROKEN;
@@ -334,12 +336,12 @@ Bool RA3GameDependency::evaluateObjectFilter(const Player *player) const
 	if (!ra3DepObjFilterOn())
 	{
 		// Legacy IncludeThing template-count fallback when GGC_RA3_DEP_OBJFILTER_OLD=1
-		DepFilterScanCtx ctx = { &m_objectFilter, ThingTemplate::ra3KindOfBit("MINE"), FALSE };
+		DepFilterScanCtx ctx = { &m_objectFilter, RA3GameObjectTemplate::kindOfBit("MINE"), FALSE };
 		player->iterateObjects(DepFilterScanCtx::visit, &ctx);
 		return ctx.found;
 	}
 
-	DepFilterScanCtx ctx = { &m_objectFilter, ThingTemplate::ra3KindOfBit("MINE"), FALSE };
+	DepFilterScanCtx ctx = { &m_objectFilter, RA3GameObjectTemplate::kindOfBit("MINE"), FALSE };
 	player->iterateObjects(DepFilterScanCtx::visit, &ctx);
 	if (ctx.found)
 		return TRUE;
@@ -412,7 +414,7 @@ Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicit
 				continue;
 			const Bool had = (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
 				? (player && player->hasRA3UpgradeComplete(u))
-				: (contextObj && contextObj->hasRA3Upgrade(u));
+				: (contextObj && RA3ObjectExtension::hasUpgrade(contextObj, u));
 			if (had)
 				return DEP_FORBIDDEN_UPGRADE;
 		}
@@ -517,7 +519,7 @@ Bool RA3GameDependency::evaluateForProducer(const Object *producer) const
 			const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_neededUpgrades[i]);
 			if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT)
 			{
-				if (!producer || !producer->hasRA3Upgrade(u))
+				if (!producer || !RA3ObjectExtension::hasUpgrade(producer, u))
 					return FALSE;
 				if (RA3TechUpgradeReceiver::ra3SourceBrokenFor(producer, u))
 					return FALSE;
@@ -532,7 +534,7 @@ Bool RA3GameDependency::evaluateForProducer(const Object *producer) const
 			for (size_t i = 0; i < m_forbiddenUpgrades.size(); ++i)
 			{
 				if (const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(m_forbiddenUpgrades[i]))
-					if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && producer && producer->hasRA3Upgrade(u))
+					if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && producer && RA3ObjectExtension::hasUpgrade(producer, u))
 						return FALSE;
 			}
 		}

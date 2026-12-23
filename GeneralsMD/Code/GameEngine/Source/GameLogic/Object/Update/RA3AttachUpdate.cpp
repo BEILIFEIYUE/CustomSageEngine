@@ -57,6 +57,10 @@
 #include "Common/GlobalData.h"	// (rules 4, E214 12-08, 9-2a: m_ra3Only)
 #include "Common/RandomValue.h"	// (E214: the bounce's draw)
 #include "Common/Team.h"	// (E214: the defect)
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 namespace
 {
@@ -198,11 +202,11 @@ void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *parent
 	if (!ra3AttachGeometryTopOn())
 		return;
 	// OpenCNC (Soviet Playtest-20 S19: retail 0x0070D990 + 0x006FDB80 + 0x00985C70):
-	// Compute full multi-shape 3D AABB across GeometryInfo::getRA3Shapes() (so multi-shape buildings like
+	// Compute full multi-shape 3D AABB across RA3GeometryInfo::shapesOf() (so multi-shape buildings like
 	// AlliedConstructionYard / SovietConstructionYard whose Shape[0] is a Height=5.0 foundation slab use their true
 	// 3D AABB XY center and full tower top height = 84.9 / 72.9 instead of 5.0!).
 	const GeometryInfo &g = parent->getGeometryInfo();
-	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
 	const Bool useGeom = d && ((d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) != 0 ||
 	                           (d->m_ra3HasFlags && (d->m_ra3Flags & (1u << 6)) != 0));
 	if (shapes != nullptr && !shapes->empty())
@@ -212,7 +216,7 @@ void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *parent
 		Real minX = 1.0e9f, maxX = -1.0e9f, minY = 1.0e9f, maxY = -1.0e9f, maxH = 0.0f;
 		for (size_t i = 0; i < shapes->size(); ++i)
 		{
-			const GeometryInfo::RA3Shape &s = (*shapes)[i];
+			const RA3GeometryShape &s = (*shapes)[i];
 			const Real cx = out.x + c * s.x - sn * s.y;
 			const Real cy = out.y + sn * s.x + c * s.y;
 			Real extX = s.majorRadius, extY = s.majorRadius, topZ = s.z + s.height;
@@ -391,7 +395,7 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 				const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
 				if (TheGlobalData && TheGlobalData->m_ra3Only && !(tintOld != nullptr && tintOld[0] == '1'))
 					if (Drawable *pdraw = parent->getDrawable())
-						pdraw->clearRA3CustomTint();
+						RA3DrawableExtension::clearCustomTint(pdraw);
 			}
 		}
 		for (const AsciiString &st : d->m_parentStatusAttached)
@@ -522,8 +526,8 @@ void RA3AttachUpdate::detach( Object *parent )
 	Bool doIdle = TRUE;
 	if (ra3AttachParity1B3On())
 	{
-		const Int attachAttack = ThingTemplate::ra3KindOfBit("ATTACH_ATTACK");
-		doIdle = m_ra3ParentAirborne && attachAttack >= 0 && obj->getTemplate()->hasRA3KindOfBit(attachAttack);
+		const Int attachAttack = RA3GameObjectTemplate::kindOfBit("ATTACH_ATTACK");
+		doIdle = m_ra3ParentAirborne && attachAttack >= 0 && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(attachAttack);
 		if (!doIdle)
 			ra3HeightBack();
 	}
@@ -1093,7 +1097,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 			return UPDATE_SLEEP(m_nextScan - now);
 		m_nextScan = now + d->m_ra3IdleScanFrames;
 		const Bool byHealth = (d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) != 0;
-		const Bool usePurchasePrice = Object::ra3PurchasePriceOn();
+		const Bool usePurchasePrice = RA3ObjectExtension::purchasePriceOn();
 		Object *best = nullptr;
 		Bool bestOwn = FALSE, bestPreferred = FALSE, bestMarked = FALSE;
 		Real bestRatio = 0, bestPrice = 0, bestDist = 0;
@@ -1113,7 +1117,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 				if (hasStatus(o, st))
 					marked = TRUE;
 			const Real ratio = byHealth ? healthRatio(o) : 0.0f;
-			const Real price = usePurchasePrice ? o->getRA3PurchasePrice() : 0.0f;
+			const Real price = usePurchasePrice ? RA3ObjectExtension::purchasePrice(o) : 0.0f;
 			const Real dist = distance2D(o, obj);
 			Bool better = TRUE;
 			if (best == nullptr)
@@ -1506,7 +1510,7 @@ UpdateSleepTime RA3AttachUpdate::ra3DieLaterStep()
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 6F0860 -> 51AEB0, E1 + E2) ADD_BOUNCE_TO_PARENT, once a frame (STICK_TO_PARENT's follow):
 	its timer not 0: one less; 0: BounceTimeout's frames again, one logic draw Random(0, 2 pi) (600B10), and kick parent's drawable suspension
-	pitch/roll angular rate (51AEB0: Drawable::applyRA3Bounce, Phase 1B-3 GGC_RA3_ATTACH_PARITY_1B3_OLD, 0-CRC). GGC_RA3_ATTACH_BOUNCE_OLD=1: no draw */
+	pitch/roll angular rate (51AEB0: RA3DrawableExtension::applyBounce, Phase 1B-3 GGC_RA3_ATTACH_PARITY_1B3_OLD, 0-CRC). GGC_RA3_ATTACH_BOUNCE_OLD=1: no draw */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3BounceStep( Object *parent )
 {
@@ -1527,7 +1531,7 @@ void RA3AttachUpdate::ra3BounceStep( Object *parent )
 	const Real angle = GameLogicRandomValueReal(0.0f, 2.0f * PI);
 	if (parent && ra3AttachParity1B3On())
 		if (Drawable *dr = parent->getDrawable())
-			dr->applyRA3Bounce(d->m_ra3BounceAmount, angle);
+			RA3DrawableExtension::applyBounce(dr, d->m_ra3BounceAmount, angle);
 	if (ra3AttachLog())
 		fprintf(stderr, "[ra3att2] frame %u %u %s bounce draw %.4f (next in %u)\n", now, (unsigned)getObject()->getID(),
 			getObject()->getTemplate()->getName().str(), angle, (unsigned)d->m_ra3BounceFrames + 1);

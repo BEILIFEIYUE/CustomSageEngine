@@ -33,7 +33,6 @@
 #include "Common/AsciiString.h"
 #include "Common/RandomValue.h"
 #include "Common/Snapshot.h"
-#include <vector>
 
 class INI;
 
@@ -79,24 +78,33 @@ enum ExtentModType CPP_11(: Int)
 static const Real EXTENT_BIG_CHANGE = 10.0f;
 #endif
 
+class GeometryInfo;
+
+/** Several shapes of an object, of a later engine (kept by it for the session, never changed) */
+class GeometryShapes
+{
+public:
+	virtual ~GeometryShapes() {}
+};
+
+/** What such an engine does with them */
+class GeometryExtension
+{
+public:
+	virtual ~GeometryExtension() {}
+	/// whether the bounding sphere and its centre are the shapes' in this game
+	virtual Bool usesShapeBounds() const = 0;
+	/// the bounding circle (as it is, without shapes), the sphere and its centre's height
+	virtual void calcBounds(const GeometryInfo &g, Real &circleRadius, Real &sphereRadius, Real &centerZ) const = 0;
+	/// saves or loads the shapes; the ones the geometry has then
+	virtual const GeometryShapes *xferShapes(Xfer *xfer, const GeometryShapes *shapes) const = 0;
+};
+
 //-------------------------------------------------------------------------------------------------
 /** Geometry information */
 //-------------------------------------------------------------------------------------------------
 class GeometryInfo : public Snapshot
 {
-public:
-	/// OpenCNC (Red Alert 3, R11.5 (5); IDA round 5, 4.4.1, 4.4.3): one of an object's shapes: its type, height, radii, and
-	/// its offset from the object's position, in the object's frame (it turns with the object)
-	struct RA3Shape
-	{
-		GeometryType type;
-		Real height;
-		Real majorRadius;
-		Real minorRadius;
-		Real x, y, z;
-		Int nameKey = 0;
-	};
-
 private:
 	GeometryType m_type;
 	Bool m_isSmall;						///< if true, geometry is assumed to fit in a single partition cell
@@ -106,15 +114,13 @@ private:
 
 	Real m_boundingCircleRadius;	///< not in INI file -- size of bounding circle (2d)
 	Real m_boundingSphereRadius;	///< not in INI -- size of bounding sphere (3d)
-	/// OpenCNC (R11.5 (5)): all of a Red Alert 3 object's (active) shapes, when it has more than one or one off its position
-	/// (the engine's fields are the first one); not owned, kept for the session (parseRA3Shape); nullptr: just the one.
-	/// Whatever changes the geometry afterwards (set, setMajorRadius...) leaves the one of the engine's fields
-	const std::vector<RA3Shape> *m_ra3Shapes = nullptr;
-	/// OpenCNC (P-B PF-08, GEOM_SPHERE; IDA round 33 R33-11, r33_results_C.md section 2.2, E1 + E2: 987E80 / 987B70) the original's
-	/// bounding sphere (+0x14) and its centre's height (+0x20) over the shapes (calcRA3Sphere); read under rules 4 (ra3SphereOn)
-	Real m_ra3SphereRadius = 0.0f;
-	Real m_ra3CenterZ = 0.0f;
-	void calcRA3Sphere();
+	/// all of the object's shapes, for an engine whose objects may have several (this one's fields are the first); not owned.
+	/// Whatever changes the geometry afterwards (set, setMajorRadius...) leaves the one of the fields
+	const GeometryShapes *m_shapes = nullptr;
+	Real m_shapesSphereRadius = 0.0f;		///< the bounding sphere and its centre's height over the shapes (GeometryExtension)
+	Real m_shapesCenterZ = 0.0f;
+	static const GeometryExtension *s_extension;
+	static Bool usesShapeBounds() { return s_extension != nullptr && s_extension->usesShapeBounds(); }
 
 	void calcBoundingStuff();
 
@@ -132,22 +138,9 @@ public:
 	static void parseGeometryHeight( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ );
 	static void parseGeometryMajorRadius( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ );
 	static void parseGeometryMinorRadius( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ );
-	/// OpenCNC (R11.5 (5)): "RA3GeometryShape = <SPHERE | CYLINDER | BOX> <height> <major> <minor> <x> <y> <z>", one for each
-	/// of an object's shapes, the first one being the engine's
-	static void parseRA3Shape( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ );
-	/// (R11.5 (5)) the object's shapes (nullptr: just the one of the engine's fields)
-	const std::vector<RA3Shape> *getRA3Shapes() const { return m_ra3Shapes; }
-	/// (R11.5 (5)) each of its shapes as a geometry of its own and where it is, for an object at pos facing angle
-	void getRA3Shape(size_t i, const Coord3D& pos, Real angle, GeometryInfo& geom, Coord3D& at) const;
-	/// OpenCNC (P-B PF-08, GEOM_SPHERE) a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game) and GGC_RA3_GEOM_SPHERE_OLD
-	/// unset: the bounding sphere and the centre's height are the original's (987E80 / 987B70); else the engine's, as before
-	static Bool ra3SphereOn();
-	/// OpenCNC (P-B PF-08, GEOM_SCALE; R33-11 / R33-15 (4), E1 + E2: 989690) a copy with every shape's offset, radii and
-	/// height (and the engine's fields) times scale, its bounding circle and sphere made again (the shapes kept for the session)
-	GeometryInfo scaledRA3(Real scale) const;
-	/// Uprising ActiveGeometry (0x7D42D0 -> 0x6FEBF0): copy keeping unnamed shapes and shapes matching activeNameKeys
-	GeometryInfo filteredRA3ByName(Int activeNameKey) const;
-	GeometryInfo filteredRA3ByNames(const std::vector<Int> &activeNameKeys) const;
+	static void setExtension(const GeometryExtension *extension) { s_extension = extension; }
+	const GeometryShapes *getShapes() const { return m_shapes; }
+	void setShapes(const GeometryShapes *shapes);
 
 	GeometryInfo(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius)
 	{
@@ -157,14 +150,14 @@ public:
 	}
 
 	void set(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius);
-	/// OpenCNC (SAGE 2.0 binary direct bind): set raw geometry fields and optional multi-shape list without clamping minorRadius/height
-	void setRawFromSage(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius,
-		const std::vector<RA3Shape> *shapes = nullptr);
+	/// the values as they are (no radius or height clamped), and the shapes
+	void setRaw(GeometryType type, Bool isSmall, Real height, Real majorRadius, Real minorRadius, const GeometryShapes *shapes);
+	Real getRawHeight() const { return m_height; }
 
 	// bleah, icky but needed for legacy code
 	void setMajorRadius(Real majorRadius)
 	{
-		m_ra3Shapes = nullptr;
+		m_shapes = nullptr;
 		m_majorRadius = majorRadius;
 		calcBoundingStuff();
 	}
@@ -172,7 +165,7 @@ public:
 	// bleah, icky but needed for legacy code
 	void setMinorRadius(Real minorRadius)
 	{
-		m_ra3Shapes = nullptr;
+		m_shapes = nullptr;
 		m_minorRadius = minorRadius;
 		calcBoundingStuff();
 	}
@@ -187,7 +180,7 @@ public:
 	//inline Real getGeomHeight() const { return m_height; }				// z-axis
 
 	Real getBoundingCircleRadius() const { return m_boundingCircleRadius; }
-	Real getBoundingSphereRadius() const { return ra3SphereOn() ? m_ra3SphereRadius : m_boundingSphereRadius; }	// (P-B PF-08, GEOM_SPHERE)
+	Real getBoundingSphereRadius() const { return usesShapeBounds() ? m_shapesSphereRadius : m_boundingSphereRadius; }
 
 	Bool isIntersectedByLineSegment(const Coord3D& loc, const Coord3D& from, const Coord3D& to) const;
 

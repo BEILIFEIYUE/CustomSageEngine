@@ -42,6 +42,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -197,7 +198,7 @@ void RA3ObjectFilter::initFromTokenObject(const Sage::TokenObject &tok, Sage::Ga
 					const Int engBit = KindOfMaskType::getSingleBitFromName(kname);
 					if (engBit >= 0)
 						engMask.set(engBit);
-					const Int ra3Bit = ThingTemplate::ra3KindOfBit(kname);
+					const Int ra3Bit = RA3GameObjectTemplate::kindOfBit(kname);
 					if (ra3Bit >= 0)
 						ra3Bits.push_back(ra3Bit);
 					else
@@ -333,7 +334,7 @@ void RA3ObjectFilter::parseString(const char *text)
 				const Int bit = KindOfMaskType::getSingleBitFromName(name);
 				if (bit >= 0)
 					(minus ? m_exclude : m_include).set(bit);
-				const Int ra3 = ThingTemplate::ra3KindOfBit(name);
+				const Int ra3 = RA3GameObjectTemplate::kindOfBit(name);
 				if (ra3 >= 0)
 					(minus ? m_ra3Exclude : m_ra3Include).push_back(ra3);
 				else
@@ -453,7 +454,7 @@ Bool RA3ObjectFilter::includesThing(const Object *victim) const
 Bool RA3ObjectFilter::ra3KindsPass(const ThingTemplate *vt, Bool old2) const
 {
 	for (Int bit : m_ra3Exclude)
-		if (vt->hasRA3KindOfBit(bit))
+		if (RA3GameObjectTemplate::of(vt).hasKindOfBit(bit))
 			return FALSE;
 	if (m_rule == RULE_ALL)
 		return TRUE;
@@ -461,7 +462,7 @@ Bool RA3ObjectFilter::ra3KindsPass(const ThingTemplate *vt, Bool old2) const
 		return FALSE;
 	const Bool every = m_rule == RULE_NONE && !old2;
 	for (Int bit : m_ra3Include)
-		if (vt->hasRA3KindOfBit(bit) != every)
+		if (RA3GameObjectTemplate::of(vt).hasKindOfBit(bit) != every)
 			return !every;
 	return every;
 }
@@ -500,7 +501,7 @@ Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *vic
 	}
 	if (excludesThingTemplate(vt))
 		return FALSE;
-	const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
+	const Bool ra3Kinds = m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew());
 	if (ra3Kinds)
 		return ra3KindsPass(vt, old2);
 	if (m_exclude.any() && vt->isAnyKindOf(m_exclude))
@@ -546,7 +547,7 @@ Bool RA3ObjectFilter::matchesRA3(const Object *victim, const Object *source, Boo
 		if (excludesThingTemplate(victim->getTemplate()))
 			return FALSE;
 		const ThingTemplate *vt = victim->getTemplate();
-		const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
+		const Bool ra3Kinds = m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew());
 		if (ra3Kinds && !ra3KindsPass(vt, old2))
 			return FALSE;
 		if (!ra3Kinds && m_exclude.any() && victim->isAnyKindOf(m_exclude))
@@ -653,7 +654,7 @@ Bool RA3ObjectFilter::matchesRA3Player(const Object *victim, const Player *sourc
 		if (excludesThingTemplate(victim->getTemplate()))
 			return FALSE;
 		const ThingTemplate *vt = victim->getTemplate();
-		const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
+		const Bool ra3Kinds = m_ra3KindsKnown && RA3GameObjectTemplate::of(vt).hasKindOf() && (m_ra3KindsAlways || ra3KindOfNew());
 		if (ra3Kinds && !ra3KindsPass(vt, old2))
 			return FALSE;
 		if (!ra3Kinds && m_exclude.any() && victim->isAnyKindOf(m_exclude))

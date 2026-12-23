@@ -35,6 +35,8 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -309,8 +311,8 @@ void RA3LinearDamageUpdate::hit(Object *victim)
 {
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
-	if (d->m_sweepWeapon && WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, d->m_sweepWeapon->getForbiddenAntiMask()))
-		TheWeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
+	if (d->m_sweepWeapon && RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask()))
+		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }
 
 //-------------------------------------------------------------------------------------------------

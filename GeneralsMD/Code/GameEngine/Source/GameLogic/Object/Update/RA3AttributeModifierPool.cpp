@@ -44,6 +44,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <cmath>
@@ -109,7 +111,7 @@ RA3AttributeModifierPool::RA3AttributeModifierPool(Thing *thing, const ModuleDat
 	  m_shroudMult(1.0f),
 	  m_speedMult(1.0f)
 {
-	getObject()->setRA3AttributeModifierPool(this);
+	RA3ObjectExtension::setAttributeModifierPool(getObject(), this);
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -121,8 +123,8 @@ RA3AttributeModifierPool::~RA3AttributeModifierPool()
 		getObject()->getControllingPlayer()->getEnergy()->adjustPower(m_appliedPowerBoost, FALSE);
 		m_appliedPowerBoost = 0;
 	}
-	if (getObject() && getObject()->getRA3AttributeModifierPool() == this)
-		getObject()->setRA3AttributeModifierPool(nullptr);
+	if (getObject() && RA3ObjectExtension::attributeModifierPool(getObject()) == this)
+		RA3ObjectExtension::setAttributeModifierPool(getObject(), nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -141,7 +143,7 @@ Bool RA3AttributeModifierPool::resistEmpOn() { return ra3AttrModPart(GGC_LOGIC_E
 //-------------------------------------------------------------------------------------------------
 RA3AttributeModifierPool *RA3AttributeModifierPool::of(const Object *obj)
 {
-	return obj ? obj->getRA3AttributeModifierPool() : nullptr;
+	return obj ? RA3ObjectExtension::attributeModifierPool(obj) : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -625,8 +627,8 @@ void RA3AttributeModifierPool::onVeterancyLevelChanged(Int newLevel)
 	for (const RA3AttributeModifierPoolModuleData::LevelThing &u : d->m_levelUpgrades)
 		if (u.level <= newLevel && TheRA3UpgradeCenter)
 			if (const RA3UpgradeTemplate *t = TheRA3UpgradeCenter->findUpgrade(u.name))
-				if (!obj->hasRA3Upgrade(t))
-					obj->giveRA3Upgrade(t);
+				if (!RA3ObjectExtension::hasUpgrade(obj, t))
+					RA3ObjectExtension::giveUpgrade(obj, t);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -950,7 +952,7 @@ void RA3AttributeModifierPool::apply()
 			g = 1.0f;
 		if (g != m_geomMult)
 		{
-			obj->setGeometryInfo(obj->getTemplate()->getTemplateGeometryInfo().scaledRA3(g));
+			obj->setGeometryInfo(RA3GeometryInfo::scaled(obj->getTemplate()->getTemplateGeometryInfo(), g));
 			m_geomMult = g;
 		}
 	}

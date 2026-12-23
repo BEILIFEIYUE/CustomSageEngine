@@ -1,0 +1,137 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+
+// RA3ProjectileNugget.cpp -- see RA3ProjectileNugget.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"
+#include "GameLogic/RA3Weapon/RA3ProjectileNugget.h"
+
+#include "Common/GlobalData.h"
+#include "Common/SageBinaryBinder.h"
+#include "Common/SageGame.h"
+#include "Common/SageObjectImport.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponSet.h"
+
+#include <cmath>
+#include "WWMath/DetMath.h"	// the logic's transcendental functions
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <vector>
+
+using namespace RA3WeaponVictims;
+
+void RA3ProjectileNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
+{
+	m_weaponName.set(spec.targetName.c_str());
+}
+
+const RA3WeaponTemplate *RA3ProjectileNugget::warhead() const
+{
+	if (!m_weapon && TheWeaponStore)
+		m_weapon = TheRA3WeaponStore->findRA3WeaponTemplate(m_weaponName);
+	return m_weapon;
+}
+
+/// (0x79C3D0) its warhead's AntiMask and ForbiddenAntiMask take it, and its warhead can target it
+Bool RA3ProjectileNugget::legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const
+{
+	const RA3WeaponTemplate *const m_warhead = m_weaponName.isNotEmpty() ? warhead() : nullptr;
+	// its warhead's classes, and what the warhead can target
+	if (!m_warhead)
+		return TRUE;
+	if (!RA3WeaponSet::antiMaskTakes(m_warhead->getAntiMask(), victim, m_warhead->getForbiddenAntiMask()))
+		return FALSE;
+	return depth >= MAX_WARHEAD_DEPTH || !m_warhead->hasRA3Nuggets() || m_warhead->ra3NuggetsAllow(victim, source, depth + 1, isForced);
+}
+
+RA3ProjectileNugget::Say RA3ProjectileNugget::sayAbout(const Object *victim, const Object *source, Int depth) const
+{
+	if (byFilter(m_specialObjectFilter, victim, source) == SAY_REFUSES)
+		return SAY_REFUSES;
+	if (!m_weapon && TheWeaponStore)
+		m_weapon = TheRA3WeaponStore->findRA3WeaponTemplate(m_weaponName);
+	return m_weapon && m_weapon->ra3EffectsRefuse(victim, source, depth + 1) ? SAY_REFUSES : SAY_ACCEPTS;
+}
+
+void RA3ProjectileNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
+{
+	if (!m_weapon && TheWeaponStore)
+		m_weapon = TheRA3WeaponStore->findRA3WeaponTemplate(m_weaponName);
+	if (!m_weapon || hit.warheadDepth >= MAX_WARHEAD_DEPTH)
+		return;
+	if (m_specialObjectFilter.isSet() && hit.primaryVictimID != INVALID_ID)
+	{
+		const Object *victim = TheGameLogic->findObjectByID(hit.primaryVictimID);
+		if (!victim || !m_specialObjectFilter.matches(victim, TheGameLogic->findObjectByID(hit.sourceID)))
+			return;
+	}
+	RA3WeaponHitContext inner = hit;
+	inner.weapon = m_weapon;
+	inner.warheadDepth = hit.warheadDepth + 1;
+	inner.isProjectileDetonation = TRUE;   // the warhead lands where the shot did
+	// (R11.2 (8)) at a projectile's end, the weapon it carries: its warhead on the target it was fired at
+	// (HitStoredTarget), or where the projectile is (RA3ProjectileEnd)
+	const Bool hitStoredOld = (GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD") && GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD")[0] == '1');
+	const RA3ProjectileEnd *end = hit.warheadDepth == 0 ? RA3ProjectileEnd::current() : nullptr;
+	if (end && !hitStoredOld && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	{
+		Object *stored = end->m_storedTarget != INVALID_ID ? TheGameLogic->findObjectByID(end->m_storedTarget) : nullptr;
+		if (stored && stored->isEffectivelyDead())
+			stored = nullptr;
+		const RA3ObjectFilter *storedFilter = m_weapon->getRA3HitStoredFilter();
+		if (stored && m_weapon->isRA3HitStoredTarget() &&
+		    (!storedFilter || !storedFilter->isSet() || storedFilter->matches(stored, TheGameLogic->findObjectByID(hit.sourceID))))
+		{
+			inner.primaryVictimID = stored->getID();
+			inner.impactPos = stored->getPosition();
+		}
+		// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -2, r52_result_A 1: 7ABC50 / 7B0420 write
+		// the projectile's victim into the request's +0x1C when it passes 7192F0 (a bridge's part), 75A5D0 then moves the request
+		// to the victim's place and 7BE800 hits it with no distance or shape test, E2; E251-D9: ours blasted where the shell was
+		// with a radius of 1 and reached no part) the stored target a bridge's part of a shot counted direct (m_direct: fired at
+		// it; scattered or missed too, Weapon.cpp): the warhead on it, at its place. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: where the
+		// projectile is, as before
+		else if (stored && end->m_direct && RA3ProjectileEnd::ra3BridgePartDirect(stored))
+		{
+			inner.primaryVictimID = stored->getID();
+			inner.impactPos = stored->getPosition();
+		}
+		else if (end->m_at)
+		{
+			inner.primaryVictimID = INVALID_ID;
+			inner.impactPos = end->m_at;
+		}
+		static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+		if (logEffects)
+			fprintf(stderr, "[ra3effects] frame %u warhead %s at a projectile's end: %s\n", TheGameLogic->getFrame(),
+			        m_weapon->getName().str(), inner.primaryVictimID != INVALID_ID ? "on its stored target" : "where it is");
+	}
+	m_weapon->applyNuggets(inner);
+}

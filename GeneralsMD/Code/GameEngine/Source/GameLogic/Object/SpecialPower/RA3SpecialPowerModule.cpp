@@ -67,7 +67,9 @@
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
-#include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #include <map>
 #include <string>
@@ -335,7 +337,7 @@ Bool RA3SpecialPowerModule::isCountdownPaused() const
 		{
 			if (o->getControllingPlayer() != player || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 				continue;
-			const RA3SpecialPowerModule *m = o->getRA3SpecialPowerModule(sp);
+			const RA3SpecialPowerModule *m = RA3ObjectExtension::specialPowerModule(o, sp);
 			if (m != nullptr && m->ra3SharedSourceUsable())
 				return FALSE;
 		}
@@ -600,10 +602,10 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(selfModifier);
 
-	if (getRA3SpecialPowerModuleData()->m_idleWhenStarting && WeaponEffect::ra3PowerNuggetOn())
+	if (getRA3SpecialPowerModuleData()->m_idleWhenStarting && RA3WeaponEffectNugget::powerNuggetOn())
 		if (AIUpdateInterface *ai = getObject()->getAI())
 		{
-			if (WeaponEffect::ra3NuggetLog())
+			if (RA3WeaponEffectNugget::nuggetLog())
 				fprintf(stderr, "[nugget] frame %u power %s: %s %u told to idle (IdleWhenStartingPower)\n", TheGameLogic->getFrame(),
 						getRA3SpecialPowerModuleData()->m_specialPowerTemplate ? getRA3SpecialPowerModuleData()->m_specialPowerTemplate->getName().str() : "?",
 						getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID());
@@ -620,7 +622,7 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 		{
 			const Int bit = ModelConditionFlags::getSingleBitFromName(md->m_setModelCondition.str());
 			if (bit >= 0)
-				draw->setRA3TimedModelCondition((ModelConditionFlagType)bit, TheGameLogic->getFrame() + md->m_setModelConditionTime);
+				RA3DrawableExtension::setTimedModelCondition(draw, (ModelConditionFlagType)bit, TheGameLogic->getFrame() + md->m_setModelConditionTime);
 		}
 
 	if (md->m_areaModifier.isNotEmpty() && md->m_areaModifierRange > 0.0f)
@@ -794,7 +796,7 @@ void RA3SpecialPowerModule::ra3Leech( const RA3PlayerTech *tech )
 	if( TheRA3PlayerTechStore->findPlayerTech( md->m_leechTrigger ) != tech )
 		return;
 	const RA3SpecialPowerTemplate *from = TheRA3SpecialPowerStore->findSpecialPowerTemplate( md->m_leechFrom );
-	RA3SpecialPowerModule *low = from != nullptr ? getObject()->getRA3SpecialPowerModule( from ) : nullptr;
+	RA3SpecialPowerModule *low = from != nullptr ? RA3ObjectExtension::specialPowerModule(getObject(), from ) : nullptr;
 	if( low == nullptr || low == this || low->isReady() || low->getSpecialPowerTemplate()->ra3SharedSync() ||
 		low->getSpecialPowerTemplate()->isSharedNSync() )
 		return;

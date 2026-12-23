@@ -50,6 +50,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (E256 12-14, CANCEL_ABILITY_CMD) 77 / 93
 #include "GameLogic/RA3Scripts.h"
 #include "Common/RA3OriginalReplay.h"	// (rules 4, E114 11-30: an original replay plays)
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstdio>
 
@@ -376,7 +377,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			what = u ? u->getUpgradeName().str() : "?";
 			// (rules 4, E83 11-29, UG-1) not the money when it is paid for as it is made (ProductionUpdate::ra3UpgradePaysAsBuilt;
 			// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
-			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceRA3Upgrade(u) ? "no button for it"
+			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !RA3ObjectExtension::canProduceUpgrade(o, u) ? "no button for it"
 			    : (RA3Scripts::hasRA3Scripts() && !RA3Scripts::isUpgradeAllowedForPlayer(player, u)) ? "disallowed by script"
 			    : !RA3ProductionUpdate::upgradePaysAsBuilt(o) && u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
 			    : cq && cq->mainBusy() ? "its queue is busy building" : !pu->queueRA3Upgrade(u) ? "cannot queue it" : nullptr;
@@ -416,7 +417,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			const Int mode = msg->getArgument(2)->integer;
 			if (mode == -1)
 			{
-				RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
+				RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 				what = sp ? sp->getName().str() : "?";
 				if (!sp || !spm)
 					why = !sp ? "no such power" : "it has not got it";
@@ -440,7 +441,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 							TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)msg->getArgument(1)->integer, (unsigned)more.size(), at.x, at.y,
 							points ? "all to the power" : "not used yet");
 			}
-			RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
+			RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 			if (sp)
 				powerName = sp->getName();
 			what = sp ? powerName.str() : "?";

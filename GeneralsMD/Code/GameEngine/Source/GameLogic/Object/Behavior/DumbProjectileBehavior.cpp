@@ -47,6 +47,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
 
 
 //-----------------------------------------------------------------------------
@@ -146,7 +147,7 @@ void DumbProjectileBehavior::projectileLaunchAtObjectOrPosition(
 
 	Object* projectile = getObject();
 
-	Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
+	RA3Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
 
 	projectileFireAtObjectOrPosition( victim, victimPos, detWeap, exhaustSysOverride );
 }

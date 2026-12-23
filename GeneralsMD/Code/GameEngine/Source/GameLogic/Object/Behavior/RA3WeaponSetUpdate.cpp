@@ -28,6 +28,7 @@
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -48,7 +49,7 @@ void setUpgradeIndex(Object *obj, Int index)
 		if (index >> b & 1)
 			on.set(UPGRADE_BITS[b]);
 	}
-	obj->setRA3WeaponSetFlags(which, on);
+	RA3ObjectExtension::setWeaponSetFlags(obj, which, on);
 }
 
 void parseWeaponUpgrades(INI *, void *, void *store, const void *)
@@ -171,7 +172,7 @@ Bool RA3WeaponSetUpdate::resetUpgrade( const RA3UpgradeMaskType &keyMask )
 
 	// Current weapon upgrade was removed: check if any other weapon upgrade is still active
 	Object *obj = getObject();
-	RA3UpgradeMaskType remaining = obj->getRA3ObjectCompletedUpgradeMask();
+	RA3UpgradeMaskType remaining = RA3ObjectExtension::completedUpgrades(obj);
 	if (obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getRA3PlayerTechManager() != nullptr)
 		remaining.set(obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask());
 	remaining.clear(keyMask);

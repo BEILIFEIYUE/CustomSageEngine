@@ -53,6 +53,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <math.h>
@@ -1206,7 +1207,7 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 	if (debrisOn)
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		{
-			if (!o->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_DEBRIS) || o->friend_getPartitionData() == nullptr ||
+			if (!RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_DEBRIS) || o->friend_getPartitionData() == nullptr ||
 				!ThePartitionManager->isInListDirtyModules(o->friend_getPartitionData()))
 				continue;
 			const Real dx = o->getPosition()->x - centre.x, dy = o->getPosition()->y - centre.y;
@@ -1226,7 +1227,7 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 		Object *o = TheGameLogic->findObjectByID(found[k]);
 		if (o == nullptr || o->isEffectivelyDead() || o->isAirborneTarget() || o->getContainedBy() != nullptr)
 			continue;
-		const Bool debris = debrisOn && o->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_DEBRIS);	// (P-D R32-30)
+		const Bool debris = debrisOn && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_DEBRIS);	// (P-D R32-30)
 		if (o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_IMMOBILE) || o->isKindOf(KINDOF_PROJECTILE) ||
 			(!debris && (o->isKindOf(KINDOF_NO_COLLIDE) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT))))
 			continue;
@@ -1240,9 +1241,9 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 			continue;
 		}
 		const ThingTemplate *tt = o->getTemplate();
-		const Bool commando = tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_COMMANDO);
-		const Bool charge = tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_PLACE_CHARGE);
-		if (!tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SNIPER) &&
+		const Bool commando = RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_COMMANDO);
+		const Bool charge = RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CAN_PLACE_CHARGE);
+		if (!RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SNIPER) &&
 			(commandoOld ? (commando || charge) : (commando && charge && linkedToGatehouse(o))))
 		{
 			++spared;

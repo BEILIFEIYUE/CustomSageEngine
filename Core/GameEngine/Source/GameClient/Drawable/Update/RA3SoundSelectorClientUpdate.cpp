@@ -31,6 +31,7 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -127,7 +128,7 @@ Bool objectHasSelectorUpgrade(const Object *obj, const AsciiString &upName)
 	const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(upName);
 	if (!ut)
 		return FALSE;
-	if (obj->hasRA3Upgrade(ut))
+	if (RA3ObjectExtension::hasUpgrade(obj, ut))
 		return TRUE;
 	const Player *p = obj->getControllingPlayer();
 	return p && p->hasRA3UpgradeComplete(ut) ? TRUE : FALSE;

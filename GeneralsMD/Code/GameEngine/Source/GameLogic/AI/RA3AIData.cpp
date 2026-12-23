@@ -38,6 +38,8 @@
 #include "Common/SageEnums.h"    // (E132 12-01, AIK-4) KindOfNames
 #include "GameLogic/GameLogic.h"    // (E132 12-01) the frame
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01, AIK-3) Red Alert 3's statuses
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>    // (E132 12-01) ceilf
 
 #include <algorithm>
@@ -315,7 +317,7 @@ void tokenKinds(const Sage::TokenObject &o, const char *field, RA3Kinds &ra3, Ki
 				for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
 					if (e->value == static_cast<Int>(w * 32 + b))
 					{
-						const Int bit = ThingTemplate::ra3KindOfBit(e->name);
+						const Int bit = RA3GameObjectTemplate::kindOfBit(e->name);
 						if (bit >= 0)
 							ra3.bits.push_back(bit);
 						else
@@ -361,13 +363,13 @@ Bool aiKindOfNew()
 
 Bool ra3KindsFor(const ThingTemplate *t)
 {
-	return t != nullptr && t->hasRA3KindOf() && aiKindOfNew();
+	return t != nullptr && RA3GameObjectTemplate::of(t).hasKindOf() && aiKindOfNew();
 }
 
 Bool RA3Kinds::anyOf(const ThingTemplate *t) const
 {
 	for (Int bit : bits)
-		if (t->hasRA3KindOfBit(bit))
+		if (RA3GameObjectTemplate::of(t).hasKindOfBit(bit))
 			return TRUE;
 	return FALSE;
 }
@@ -375,7 +377,7 @@ Bool RA3Kinds::anyOf(const ThingTemplate *t) const
 Bool RA3Kinds::allOf(const ThingTemplate *t) const
 {
 	for (Int bit : bits)
-		if (!t->hasRA3KindOfBit(bit))
+		if (!RA3GameObjectTemplate::of(t).hasKindOfBit(bit))
 			return FALSE;
 	return TRUE;
 }
@@ -386,7 +388,7 @@ Bool RA3Kinds::allOf(const ThingTemplate *t) const
 //-------------------------------------------------------------------------------------------------
 Bool ra3StatusesFor(const Object *o)
 {
-	if (o == nullptr || o->getRA3WeaponStatuses() == nullptr || !Pathfinder::ra3Rules4Game())
+	if (o == nullptr || RA3ObjectExtension::weaponStatuses(o) == nullptr || !Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_STATUSNAMES_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -422,7 +424,7 @@ RA3Kinds ra3KindsOf(const Sage::XmlView &v, const char *field)
 			if ((words[w] >> b) & 1)
 				if (const char *name = layout().enumName(f->enumIndex, static_cast<Int>(w * 32 + b)))
 				{
-					const Int bit = ThingTemplate::ra3KindOfBit(name);
+					const Int bit = RA3GameObjectTemplate::kindOfBit(name);
 					if (bit >= 0)
 						out.bits.push_back(bit);
 					else

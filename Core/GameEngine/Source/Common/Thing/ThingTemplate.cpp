@@ -56,9 +56,6 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingSort.h"
 #include "Common/BitFlagsIO.h"
-#include "Common/LogicSwitch.h"	// OpenCNC (base package 2a) GGC_LOGIC_ENV
-#include "Common/RA3GlobalSettings1C.h"	// OpenCNC (rules 4, Phase 1C: SkirmishSettings HandicapBuildSpeed, 0x7DF870)
-#include "Common/SageEnums.h"	// OpenCNC (base package 2a M-09) the current game's KindOf names
 
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
@@ -67,9 +64,7 @@
 #include "GameClient/Shadow.h"
 
 #include "GameLogic/Armor.h"
-#include "GameLogic/AIPathfind.h"	// OpenCNC (base package 2a M-45) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Powers.h"
@@ -130,24 +125,6 @@ static void parseKindOfFromINI(INI* ini, void* instance, void *store, const void
 	after checking around for other opinions).
 
 */
-
-/// OpenCNC (Red Alert 3, rules 4 M3): ThingTemplate::RA3KindOfExtra's names (Red Alert 3's KindOf names)
-static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE",
-	"PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP", "OPTIMIZED_SOUND",
-	"COMMANDO", "CAN_PLACE_CHARGE", "SNIPER",	// (bridges, commit 4) 7D1030's three
-	"CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING",	// (round 24 C 24.6.2) 7A34E0's two
-	"SIMPLE_OBJECT_PROP",	// (round 25 C c1) 7A3AD0's
-	"WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER", "CAN_BUILD_ON_DEEP_WATER",
-	"DO_NOT_CLASSIFY",	// (push E, round 26 A 26.1.1 / 26.1.2) 6A8EB0's six
-	"WALL_HUB",	// (r28 B 8.10) 713950 item 4's other wall kind
-	"DEBRIS",	// (P-D R32-30) 7D1030's: a bridge breaking under a debris kills it
-	"CAN_CAPTURE",	// (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
-	"EXPANSION_UNIT",	// (the exit package, R37-26') 7B6A00's gate: the exit path only while the AI is idle
-	"ORE_NODE",	// (the miner package 2, M2) 696E40's: a miner leaving its factory passes its structure cells
-	"LIMITED_PRODUCTION_AIRCRAFT",	// (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
-	"PATH_THROUGH_ENEMY_VEHICLES",
-	"AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED",	// (E266 12-16, GARRISON_PARKED; R52TA-9) 71F570's: no one in while not parked
-	nullptr };
 
 // NOTE NOTE NOTE -- s_objectFieldParseTable and s_objectReskinFieldParseTable must be updated in tandem -- see comment above
 const FieldParse ThingTemplate::s_objectFieldParseTable[] =
@@ -272,7 +249,6 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "GeometryMinorRadius",	GeometryInfo::parseGeometryMinorRadius,	nullptr,		offsetof( ThingTemplate, m_geometryInfo ) },
 	{ "GeometryHeight",				GeometryInfo::parseGeometryHeight,			nullptr,		offsetof( ThingTemplate, m_geometryInfo ) },
 	{ "GeometryIsSmall",			GeometryInfo::parseGeometryIsSmall,			nullptr,		offsetof( ThingTemplate, m_geometryInfo ) },
-	{ "RA3GeometryShape",			GeometryInfo::parseRA3Shape,			nullptr,		offsetof( ThingTemplate, m_geometryInfo ) },
 	{ "Shadow",								INI::parseBitString8,		TheShadowNames,		offsetof( ThingTemplate, m_shadowType ) },
 	{ "ShadowSizeX",					INI::parseReal,						nullptr,	offsetof( ThingTemplate, m_shadowSizeX ) },
 	{ "ShadowSizeY",					INI::parseReal,						nullptr,	offsetof( ThingTemplate, m_shadowSizeY ) },
@@ -288,7 +264,6 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
   { "OverrideableByLikeKind",		ThingTemplate::OverrideableByLikeKind,	nullptr, 0 }, // Added in Zero Hour
 
 	{ "Locomotor",						AIUpdateModuleData::parseLocomotorSet, nullptr, 0 },
-	{ "RA3LocomotorSet",				RA3AIUpdateModuleData::parseRA3LocomotorSet, nullptr, 0 },
 	{ "InstanceScaleFuzziness",	INI::parseReal,					nullptr, offsetof(ThingTemplate, m_instanceScaleFuzziness ) },
 	{ "StructureRubbleHeight",	INI::parseUnsignedByte,					nullptr, offsetof(ThingTemplate, m_structureRubbleHeight ) },
 	{ "ThreatValue",						INI::parseUnsignedShort,		nullptr, offsetof(ThingTemplate, m_threatValue ) },
@@ -296,49 +271,6 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
   { "MaxSimultaneousLinkKey",	NameKeyGenerator::parseStringAsNameKeyType,		nullptr, offsetof(ThingTemplate, m_maxSimultaneousLinkKey ) }, // Added in Zero Hour
 	{ "CrusherLevel",					INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crusherLevel ) },
 	{ "CrushableLevel",				INI::parseUnsignedByte,			nullptr, offsetof( ThingTemplate, m_crushableLevel ) },
-	{ "RA3ExtraCrushLevels",	ThingTemplate::parseRA3ExtraCrush,	nullptr, 0 },
-	{ "RA3ContactPoint",		ThingTemplate::parseRA3ContactPoint,	nullptr, 0 },
-	{ "RA3CrushKillDelay",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3CrushKillDelayMs ) },
-	{ "RA3CrushDirectionCheck",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushDirectionCheck ) },
-	{ "RA3VehicleStyleCrush",	INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3VehicleStyleCrush ) },
-	{ "RA3AllowAllyCrush",		INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3AllowAllyCrush ) },
-	{ "RA3CrushAllies",			INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3CrushAllies ) },
-	{ "RA3CrushWeapon",			INI::parseWeaponTemplate,				nullptr, offsetof( ThingTemplate, m_ra3CrushWeapon ) },
-	{ "RA3CrushWhileStationary",	INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3CrushWhileStationary ) },
-	{ "RA3CannotCrushTarget",	INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3CannotCrushTarget ) },
-	{ "RA3CrushAircraftWhileStationary", INI::parseBool,				nullptr, offsetof( ThingTemplate, m_ra3CrushAircraftWhileStationary ) },
-	{ "RA3ShouldSquishOnCollide", INI::parseBool,						nullptr, offsetof( ThingTemplate, m_ra3ShouldSquishOnCollide ) },
-	{ "RA3DecelerateForAllCollides", INI::parseBool,					nullptr, offsetof( ThingTemplate, m_ra3DecelerateForAllCollides ) },
-	{ "RA3ExtraCrushDelay",		ThingTemplate::parseRA3ExtraCrushDelay,	nullptr, 0 },
-	{ "RA3MinCrushVelocity",	INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3MinCrushVelocity ) },
-	{ "RA3Eva",								ThingTemplate::parseRA3Eva,					nullptr, 0 },
-	{ "RA3QueueType",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3QueueType ) },
-	{ "RA3ButtonImage",				INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3ButtonImage ) },
-	{ "RA3Portrait",					INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3Portrait ) },
-	{ "RA3HealthBoxHeight",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxHeight ) },
-	{ "RA3HealthBoxOffset",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3HealthBoxOffset ) },
-	{ "RA3SubGroupPriority",	INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3SubGroupPriority ) },
-	{ "RA3PathPriority",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3PathPriority ) },	// (M3 commit D)
-	{ "RA3MaxSimultaneousOfType",	INI::parseUnsignedInt,				nullptr, offsetof( ThingTemplate, m_ra3MaxSimultaneousOfType ) },	// (XSD fixes package 1, M-01)
-	{ "RA3RefundValue",			INI::parseUnsignedInt,					nullptr, offsetof( ThingTemplate, m_ra3RefundValue ) },	// (XSD fixes package 1, M-08)
-	{ "RA3VisionScanMultiplier",	INI::parseReal,						nullptr, offsetof( ThingTemplate, m_ra3VisionScanMultiplier ) },	// (S-D, SM-10 (a))
-	{ "RA3UnitCategory",			INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3UnitCategory ) },
-	{ "RA3WeaponCategory",			INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3WeaponCategory ) },
-	{ "RA3ExperienceLevels",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3ExperienceLevels ) },	// (rules 4, E109 11-30, XP-1)
-	{ "RA3JustBuiltTime",		INI::parseReal,							nullptr, offsetof( ThingTemplate, m_ra3JustBuiltTime ) },	// (rules 4, E148 12-04, GOA-1)
-	{ "RA3StartExperience",		INI::parseInt,							nullptr, offsetof( ThingTemplate, m_ra3StartExperience ) },	// (rules 4, E151 12-05, XP-4)
-	{ "RA3HasObjectStatuses",		INI::parseBool,							nullptr, offsetof( ThingTemplate, m_ra3HasObjectStatuses ) },
-	{ "RA3WeaponStatusSlots",		INI::parseAsciiStringVector,			nullptr, offsetof( ThingTemplate, m_ra3WeaponStatusSlots ) },
-	{ "RA3InitialStatuses",			INI::parseAsciiStringVector,			nullptr, offsetof( ThingTemplate, m_ra3InitialStatuses ) },
-	{ "RA3Rules4Statuses",			INI::parseAsciiStringVector,			nullptr, offsetof( ThingTemplate, m_ra3Rules4Statuses ) },
-	{ "RA3KindOfExtra",				INI::parseBitString32,			TheRA3KindOfExtraNames, offsetof( ThingTemplate, m_ra3KindOfExtra ) },
-	{ "RA3KindOf",					ThingTemplate::parseRA3KindOf,		nullptr, 0 },	// (base package 2a M-09)
-	{ "RA3EquivalentTo",			ThingTemplate::parseRA3EquivalentTo,	nullptr, 0 },	// (base package 2a M-45)
-	{ "RA3UnitIntroVideo",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroVideo ) },
-	{ "RA3UnitIntroAudio",		INI::parseAsciiString,			nullptr, offsetof( ThingTemplate, m_ra3UnitIntroAudio ) },
-	{ "RA3ReinvisibilityDelay",		INI::parseReal,						nullptr, offsetof( ThingTemplate, m_ra3ReinvisibilityDelay ) },
-	{ "RA3WeaponSlot",			ThingTemplate::parseRA3WeaponSlot,	nullptr, 0 },
-	{ "RA3WeaponSlotEntry",		ThingTemplate::parseRA3WeaponSlotEntry,	nullptr, 0 },
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -355,7 +287,6 @@ const FieldParse ThingTemplate::s_objectReskinFieldParseTable[] =
 	{ "GeometryMinorRadius",	GeometryInfo::parseGeometryMinorRadius,	nullptr,		offsetof( ThingTemplate, m_geometryInfo ) },
 	{ "GeometryHeight",				GeometryInfo::parseGeometryHeight,			nullptr,		offsetof( ThingTemplate, m_geometryInfo ) },
 	{ "GeometryIsSmall",			GeometryInfo::parseGeometryIsSmall,			nullptr,		offsetof( ThingTemplate, m_geometryInfo ) },
-	{ "RA3GeometryShape",			GeometryInfo::parseRA3Shape,			nullptr,		offsetof( ThingTemplate, m_geometryInfo ) },
 	{ "FenceWidth",						INI::parseReal,													nullptr,		offsetof( ThingTemplate, m_fenceWidth ) },
 	{ "FenceXOffset",					INI::parseReal,													nullptr,		offsetof( ThingTemplate, m_fenceXOffset ) },
 
@@ -693,9 +624,8 @@ void ThingTemplate::parseModuleName(INI* ini, void *instance, void* store, const
 
 	ModuleData* data = TheModuleFactory->newModuleDataFromINI(ini, tokenStr, type, moduleTagStr);
 
-	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) a second AI module marked RA3FirstAIModule (the Sea-wing's AIUpdate, after its
-	// JetAIUpdate) does not replace the one before: both kept (Object makes the marked one under rules 4 only)
-	if (data->isAiModuleData() && !data->ra3IsFirstAIModuleData())
+	// an additional AI module does not replace the one before: both kept
+	if (data->isAiModuleData() && !data->isAdditionalAiModuleData())
 	{
 		Bool replaced = mi->clearAiModuleInfo();
 		if (replaced)
@@ -842,7 +772,7 @@ void ThingTemplate::parseAddModule(INI *ini, void *instance, void *store, const 
 
 	self->m_moduleParsingMode = MODULEPARSE_ADD_REMOVE_REPLACE;
 
-	ini->initFromINI(self, self->getFieldParse());
+	self->initFromINI(ini);
 
 	self->m_moduleParsingMode = oldMode;
 }
@@ -897,7 +827,7 @@ void ThingTemplate::parseReplaceModule(INI *ini, void *instance, void *store, co
 
 	self->m_moduleBeingReplacedName = removedModuleName;
 	self->m_moduleBeingReplacedTag = modToRemove;
-	ini->initFromINI(self, self->getFieldParse());
+	self->initFromINI(ini);
 	self->m_moduleBeingReplacedName.clear();
 	self->m_moduleBeingReplacedTag.clear();
 
@@ -917,7 +847,7 @@ void ThingTemplate::parseInheritableModule(INI *ini, void *instance, void *store
 
 	self->m_moduleParsingMode = MODULEPARSE_INHERITABLE;
 
-	ini->initFromINI(self, self->getFieldParse());
+	self->initFromINI(ini);
 
 	self->m_moduleParsingMode = oldMode;
 }
@@ -936,7 +866,7 @@ void ThingTemplate::OverrideableByLikeKind(INI *ini, void *instance, void *store
 
 	self->m_moduleParsingMode = MODULEPARSE_OVERRIDEABLE_BY_LIKE_KIND;
 
-	ini->initFromINI(self, self->getFieldParse());
+	self->initFromINI(ini);
 
 	self->m_moduleParsingMode = oldMode;
 }
@@ -1140,40 +1070,8 @@ ThingTemplate::ThingTemplate() :
 	m_maxSimultaneousOfType = 0;	// unlimited
   m_maxSimultaneousLinkKey = NAMEKEY_INVALID; // Not linked
   m_maxSimultaneousDeterminedBySuperweaponRestriction = false;
-	m_ra3HealthBoxHeight = -1.0f;
-	m_ra3HealthBoxOffset = 10.0f;
-	m_ra3SubGroupPriority = 500;
-	m_ra3PathPriority = 25;	// (rules 4, M3 commit D) the XSD's default
-	m_ra3MaxSimultaneousOfType = 0;	// (XSD fixes package 1, M-01) none given
-	m_ra3RefundValue = 0;	// (XSD fixes package 1, M-08) none given
-	m_ra3VisionScanMultiplier = 1.0f;	// (S-D, SM-10 (a)) none given
-	m_ra3UnitCategory = -1;
-	m_ra3WeaponCategory = -1;
-	m_ra3ExperienceLevels = 0;	// (rules 4, E109 11-30, XP-1) none given: no limit
-	m_ra3JustBuiltTime = 0.0f;	// (rules 4, E148 12-04, GOA-1) none given
-	m_ra3StartExperience = 0;	// (rules 4, E151 12-05, XP-4) none given
-	m_ra3HasObjectStatuses = FALSE;
-	m_ra3CrushKillDelayMs = -1;	// (no SquishCollide)
-	m_ra3CrushDirectionCheck = TRUE;
-	m_ra3VehicleStyleCrush = FALSE;
-	m_ra3AllowAllyCrush = FALSE;
-	m_ra3CrushAllies = FALSE;
-	m_ra3CrushWeapon = nullptr;
-	m_ra3CrushWhileStationary = FALSE;
-	m_ra3CannotCrushTarget = FALSE;
-	m_ra3CrushAircraftWhileStationary = FALSE;
-	m_ra3ShouldSquishOnCollide = FALSE;
-	m_ra3DecelerateForAllCollides = FALSE;
-	m_ra3MinCrushVelocity = 0.01f;	// (the XSD's default, 1 %)
-	m_ra3KindOfExtra = 0;
-	m_hasRA3KindOf = FALSE;	// (base package 2a M-09) no RA3KindOf line (yet)
-	for (Int k = 0; k < RA3_KINDOF_WORDS; ++k)
-		m_ra3KindOf[k] = 0;
 	m_crusherLevel = 0;			//Unspecified, this object is unable to crush anything!
 	m_crushableLevel = 255; //Unspecified, this object is unable to be crushed by anything!
-	m_ra3MaxEngineWeaponSlots = 3;
-	m_ra3WeaponSlotChoice = TRUE;
-	m_ra3WeaponSlotsCopiedFromDefault = FALSE;
 
 }
 
@@ -1193,11 +1091,10 @@ AIUpdateModuleData *ThingTemplate::friend_getAIModuleInfo()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the AI module marked RA3FirstAIModule, nullptr none (AIUpdateModuleData::parseLocomotorSet)
-AIUpdateModuleData *ThingTemplate::friend_getRA3FirstAIModuleInfo()
+AIUpdateModuleData *ThingTemplate::friend_getAdditionalAIModuleInfo()
 {
 	for (Int j = 0; j < m_behaviorModuleInfo.getCount(); ++j)
-		if (m_behaviorModuleInfo.getNthData(j) && m_behaviorModuleInfo.getNthData(j)->ra3IsFirstAIModuleData())
+		if (m_behaviorModuleInfo.getNthData(j) && m_behaviorModuleInfo.getNthData(j)->isAdditionalAiModuleData())
 			return (AIUpdateModuleData *)m_behaviorModuleInfo.friend_getNthData(j);
 	return nullptr;
 }
@@ -1359,226 +1256,6 @@ void ThingTemplate::validate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R5.10): "RA3ExtraCrushLevels = <crusher> <crushable> <model condition>..." */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3ExtraCrush( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	RA3ExtraCrush e;
-	e.crusher = (UnsignedByte)INI::scanInt(ini->getNextToken());
-	e.crushable = (UnsignedByte)INI::scanInt(ini->getNextToken());
-	Bool inFilter = FALSE;
-	std::string filterText;
-	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
-	{
-		if (strcmp(token, "|") == 0)
-		{
-			inFilter = TRUE;
-			continue;
-		}
-		if (inFilter)
-		{
-			if (!filterText.empty())
-				filterText += ' ';
-			filterText += token;
-			continue;
-		}
-		const Int bit = ModelConditionFlags::getSingleBitFromName(token);
-		if (bit >= 0)
-			e.conditions.push_back(bit);
-	}
-	if (!filterText.empty())
-		e.filter = filterText.c_str();
-	if (!e.conditions.empty() || e.filter.isNotEmpty())
-		self->m_ra3ExtraCrush.push_back(e);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Uprising, RU1-03, 0x006D7F40 / 0x006D7FB0): "RA3ExtraCrushDelay = <delayMs> <decelerate> | <filter...>" */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3ExtraCrushDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	RA3ExtraCrushDelay e;
-	e.delayMs = INI::scanInt(ini->getNextToken());
-	e.deceleratePct = INI::scanReal(ini->getNextToken());
-	Bool inFilter = FALSE;
-	std::string filterText;
-	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
-	{
-		if (strcmp(token, "|") == 0)
-		{
-			inFilter = TRUE;
-			continue;
-		}
-		if (inFilter)
-		{
-			if (!filterText.empty())
-				filterText += ' ';
-			filterText += token;
-		}
-	}
-	if (!filterText.empty())
-	{
-		e.filter = filterText.c_str();
-		self->m_ra3ExtraCrushDelays.push_back(e);
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): "RA3ContactPoint = <x> <y> <z>" */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3ContactPoint( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	Coord3D p;
-	p.x = INI::scanReal(ini->getNextToken());
-	p.y = INI::scanReal(ini->getNextToken());
-	p.z = INI::scanReal(ini->getNextToken());
-	self->m_ra3ContactPoints.push_back(p);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.9 (3)): "RA3Eva = <type> <EvaEvent>" */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3Eva( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	const char *type = ini->getNextToken();
-	const char *event = ini->getNextToken();
-	self->m_ra3Eva.push_back(std::make_pair(AsciiString(type), AsciiString(event)));
-}
-
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::addRA3WeaponSlot( const RA3WeaponSlotSpec &spec, Int maxEngineSlots, Bool slotChoice )
-{
-	if (m_ra3WeaponSlotsCopiedFromDefault)
-	{
-		m_ra3WeaponSlotsCopiedFromDefault = FALSE;
-		m_ra3WeaponSlots.clear();
-	}
-	m_ra3MaxEngineWeaponSlots = maxEngineSlots;
-	m_ra3WeaponSlotChoice = slotChoice;
-	m_ra3WeaponSlots.push_back(spec);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC: "RA3WeaponSlot = <slotId> <TURRET|HARDPOINT> <interleaved 0|1> <criteria 0..5> <maxEngineSlots> <slotChoice 0|1> <combined 0|1>" */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3WeaponSlot( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	RA3WeaponSlotSpec spec;
-	spec.slotId = INI::scanInt(ini->getNextToken());
-	const char *kind = ini->getNextToken();
-	spec.isTurret = (stricmp(kind, "HARDPOINT") != 0);
-	spec.interleaved = (INI::scanInt(ini->getNextToken()) != 0);
-	spec.criteria = INI::scanInt(ini->getNextToken());
-	const Int maxEngineSlots = INI::scanInt(ini->getNextToken());
-	const Bool slotChoice = (INI::scanInt(ini->getNextToken()) != 0);
-	const char *combTok = ini->getNextTokenOrNull();
-	spec.checkCombinedAttached = (combTok != nullptr && INI::scanInt(combTok) != 0);
-	self->addRA3WeaponSlot(spec, maxEngineSlots, slotChoice);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC: "RA3WeaponSlotEntry = <ordering> <weaponName> <upgradeName|-> [+<reqStatus>... -<forbidStatus>...]" */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3WeaponSlotEntry( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	if (self->m_ra3WeaponSlots.empty())
-		return;
-	RA3WeaponSlotEntry entry;
-	entry.ordering = INI::scanInt(ini->getNextToken());
-	entry.weaponName = ini->getNextToken();
-	const char *upg = ini->getNextToken();
-	if (strcmp(upg, "-") != 0)
-		entry.upgradeName = upg;
-	for (const char *token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull())
-	{
-		if (token[0] == '+' && token[1] != '\0')
-			entry.requiredStatuses.push_back(AsciiString(token + 1));
-		else if (token[0] == '-' && token[1] != '\0')
-			entry.forbiddenStatuses.push_back(AsciiString(token + 1));
-	}
-	std::vector<RA3WeaponSlotEntry> &entries = self->m_ra3WeaponSlots.back().entries;
-	std::vector<RA3WeaponSlotEntry>::iterator pos = entries.end();
-	for (std::vector<RA3WeaponSlotEntry>::iterator it = entries.begin(); it != entries.end(); ++it)
-	{
-		if (entry.ordering < it->ordering)
-		{
-			pos = it;
-			break;
-		}
-	}
-	entries.insert(pos, entry);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, rules 4, base package 2a M-09): "RA3KindOf = <names>": every KindOf of the object, by the current
-	* game's table (ra3KindOfBit; a name not in it is left out) */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3KindOf( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	self->m_hasRA3KindOf = TRUE;
-	for (Int k = 0; k < RA3_KINDOF_WORDS; ++k)
-		self->m_ra3KindOf[k] = 0;
-	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
-	{
-		const Int bit = ra3KindOfBit(token);
-		if (bit >= 0 && bit < RA3_KINDOF_WORDS * 32)
-			self->m_ra3KindOf[bit >> 5] |= 1u << (bit & 31);
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (base package 2a M-09): the bit of a KindOf name in the current game's table (Sage::KindOfNames: Red Alert 3's
-	* until another game is chosen), -1: not there */
-//-------------------------------------------------------------------------------------------------
-Int ThingTemplate::ra3KindOfBit( const char *name )
-{
-	if (!name)
-		return -1;
-	if (Sage::isRedAlert3Family())
-	{
-		for (const Sage::EnumName *e = Sage::Enums::RedAlert3::KindOfNames; e->name; ++e)
-			if (strcmp(e->name, name) == 0)
-				return e->value;
-		if (strcmp(name, "PRODUCED_FROM_ABOVE") == 0)
-			return 300;
-		if (strcmp(name, "PATH_THROUGH_ENEMY_VEHICLES") == 0)
-			return 301;
-		return -1;
-	}
-	for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
-		if (strcmp(e->name, name) == 0)
-			return e->value;
-	return -1;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, rules 4, base package 2a M-45): "RA3EquivalentTo = <names>": what its EquivalentTo names */
-//-------------------------------------------------------------------------------------------------
-void ThingTemplate::parseRA3EquivalentTo( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	ThingTemplate *self = (ThingTemplate *)instance;
-	self->m_ra3EquivalentTo.clear();
-	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
-		self->m_ra3EquivalentTo.push_back(AsciiString(token));
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool ThingTemplate::hasRA3Eva( const char *type ) const
-{
-	for (size_t i = 0; i < m_ra3Eva.size(); ++i)
-		if (m_ra3Eva[i].first.compareNoCase(type) == 0)
-			return TRUE;
-	return FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
 // copy the guts of that into this, but preserve this' name, id, and list-links.
 void ThingTemplate::copyFrom(const ThingTemplate* that)
 {
@@ -1597,12 +1274,38 @@ void ThingTemplate::copyFrom(const ThingTemplate* that)
 }
 
 //-------------------------------------------------------------------------------------------------
+/*static*/ const FieldParse *ThingTemplate::s_extensionFieldParseTable = nullptr;
+
+//-------------------------------------------------------------------------------------------------
+static void initThingFromINI(ThingTemplate *self, INI *ini, const FieldParse *own, const FieldParse *extension)
+{
+	MultiIniFieldParse p;
+	p.add(own);
+	if (extension != nullptr)
+		p.add(extension);
+	ini->initFromINIMulti(self, p);
+}
+
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::initFromINI(INI *ini)
+{
+	initThingFromINI(this, ini, s_objectFieldParseTable, s_extensionFieldParseTable);
+}
+
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::initReskinFromINI(INI *ini)
+{
+	initThingFromINI(this, ini, s_objectReskinFieldParseTable, s_extensionFieldParseTable);
+}
+
+//-------------------------------------------------------------------------------------------------
 void ThingTemplate::setCopiedFromDefault()
 {
 	m_armorCopiedFromDefault = true;
 	m_weaponsCopiedFromDefault = true;
-	m_ra3WeaponSlotsCopiedFromDefault = TRUE;
 	m_behaviorModuleInfo.setCopiedFromDefault(true);
+	if (m_extension.get() != nullptr)
+		m_extension.get()->setCopiedFromDefault();
 	m_drawModuleInfo.setCopiedFromDefault(true);
 	m_clientUpdateModuleInfo.setCopiedFromDefault(true);
 }
@@ -1736,6 +1439,11 @@ const ArmorTemplateSet* ThingTemplate::findArmorTemplateSet(const ArmorSetFlags&
 //=============================================================================
 const WeaponTemplateSet* ThingTemplate::findWeaponTemplateSet(const WeaponSetFlags& t) const
 {
+  if (m_extension.get() != nullptr)
+  {
+    if (const WeaponTemplateSet *set = m_extension.get()->findWeaponTemplateSet(t))
+      return set;
+  }
   return m_weaponTemplateSetFinder.findBestInfo(m_weaponTemplateSets, t);
 }
 
@@ -1744,6 +1452,8 @@ const WeaponTemplateSet* ThingTemplate::findWeaponTemplateSet(const WeaponSetFla
 // returns false if we have no weaponsets, or they are all empty.
 Bool ThingTemplate::canPossiblyHaveAnyWeapon() const
 {
+	if (m_extension.get() != nullptr && m_extension.get()->canPossiblyHaveAnyWeapon())
+		return true;
 	for (WeaponTemplateSetVector::const_iterator it = m_weaponTemplateSets.begin();
 					it != m_weaponTemplateSets.end();
 					++it)
@@ -1751,14 +1461,7 @@ Bool ThingTemplate::canPossiblyHaveAnyWeapon() const
 		if (it->hasAnyWeapons())
 			return true;
 	}
-	for (size_t s = 0; s < m_ra3WeaponSlots.size(); ++s)
-	{
-		for (size_t e = 0; e < m_ra3WeaponSlots[s].entries.size(); ++e)
-		{
-			if (m_ra3WeaponSlots[s].entries[e].weaponName.isNotEmpty())
-				return true;
-		}
-	}
+
 	return false;
 }
 
@@ -1849,15 +1552,6 @@ UnsignedInt ThingTemplate::getMaxSimultaneousOfType() const
 
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, rules 4, base package 2a M-45) whether RA3EquivalentTo counts (GGC_RA3_EQUIV_OLD=1: not, as before) */
-//-------------------------------------------------------------------------------------------------
-static Bool ra3EquivNew()
-{
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_EQUIV_OLD") && GGC_LOGIC_ENV("GGC_RA3_EQUIV_OLD")[0] == '1';
-	return !old && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
-}
-
-//-------------------------------------------------------------------------------------------------
 Bool ThingTemplate::isEquivalentTo(const ThingTemplate* tt) const
 {
 	// sanity
@@ -1897,17 +1591,11 @@ Bool ThingTemplate::isEquivalentTo(const ThingTemplate* tt) const
 		if (tt->m_buildVariations[i].compareNoCase(getName()) == 0)
 			return true;
 
-	// OpenCNC (Red Alert 3, rules 4, base package 2a M-45; R34-11, E2: 7E43F0) either one's EquivalentTo names the other (one
-	// level: RA3EquivalentTo); GGC_RA3_EQUIV_OLD=1: not (as before)
-	if ((!m_ra3EquivalentTo.empty() || !tt->m_ra3EquivalentTo.empty()) && ra3EquivNew())
-	{
-		for (size_t k = 0; k < m_ra3EquivalentTo.size(); ++k)
-			if (m_ra3EquivalentTo[k].compareNoCase(tt->getName()) == 0)
-				return true;
-		for (size_t k = 0; k < tt->m_ra3EquivalentTo.size(); ++k)
-			if (tt->m_ra3EquivalentTo[k].compareNoCase(getName()) == 0)
-				return true;
-	}
+	// either one's extension names the other
+	if (m_extension.get() != nullptr && m_extension.get()->namesEquivalent(tt->getName()))
+		return true;
+	if (tt->m_extension.get() != nullptr && tt->m_extension.get()->namesEquivalent(getName()))
+		return true;
 
 	// Guess we're not equivalent.
 	return false;
@@ -1932,12 +1620,7 @@ Int ThingTemplate::calcCostToBuild( const Player* player) const
 	// changePercent format is "-.2 equals 20% cheaper"
 	Real factionModifier = 1 + player->getProductionCostChangePercent( getName() );
 	factionModifier *= player->getProductionCostChangeBasedOnKindOf( m_kindof );
-	// OpenCNC (Red Alert 3, R6.7 (6)): the protocols' production bonuses (none in Generals)
-	const Real ra3Bonus = player->getRA3ProductionBonus( 0 );
-	if (ra3Bonus != 0.0f)
-		factionModifier *= 1 + ra3Bonus;
-	// (R6.9 (4)) the red alert's cost
-	factionModifier *= player->getRA3ProductionCostScale();
+	factionModifier = player->scaleCostFactor( factionModifier );
 	return getBuildCost() * factionModifier * player->getHandicap()->getHandicap(Handicap::BUILDCOST, this);
 }
 
@@ -1952,12 +1635,9 @@ Int ThingTemplate::calcTimeToBuild( const Player* player) const
 	buildTime *= player->getHandicap()->getHandicap(Handicap::BUILDTIME, this);
 
 	Real factionModifier = 1 + player->getProductionTimeChangePercent( getName() );
-	// OpenCNC (Red Alert 3, R6.7 (6)): the protocols' production bonuses (none in Generals)
-	const Real ra3Bonus = player->getRA3ProductionBonus( 1 );
-	if (ra3Bonus != 0.0f)
-		factionModifier *= 1 + ra3Bonus;
+	factionModifier = player->scaleTimeFactor( factionModifier );
 	buildTime *= factionModifier;
-	buildTime = RA3GlobalSettings1C::applyHandicapBuildSpeed(buildTime, player);
+	buildTime = player->applyBuildSpeed( buildTime );
 
 #if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
 	if( player->buildsInstantly() )

@@ -32,6 +32,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 //-------------------------------------------------------------------------------------------------
 static UnsignedInt exitDelayOf( const RA3QueueProductionExitUpdateModuleData *d )
@@ -70,7 +71,7 @@ static Bool ra3IdleAsExitGate( const Object *obj, AIUpdateInterface *ai )
 
 static Bool ra3ExitPathHeld( const Object *obj, AIUpdateInterface *ai )
 {
-	if ( !obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_EXPANSION_UNIT ) || !ra3ExpansionGateOn() )
+	if ( !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_EXPANSION_UNIT ) || !ra3ExpansionGateOn() )
 		return FALSE;
 	return !ra3IdleAsExitGate( obj, ai );
 }
@@ -197,7 +198,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		}
 		if ( Pathfinder::ra3ExitRallyReachOn() )
 		{
-			const Bool hasRally = m_rallyPointExists && !newObj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+			const Bool hasRally = m_rallyPointExists && !RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE );
 			Bool rallyReach = TRUE;
 			if ( hasRally )
 			{

@@ -33,6 +33,7 @@
 #pragma once
 
 #include "Lib/BaseType.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 
 class Object;
 
@@ -49,7 +50,7 @@ namespace RA3ShapeTest
 		Real zLo, zHi;   ///< its z interval
 	};
 
-	/// how many shapes the object has: its Red Alert 3 shapes (GeometryInfo::getRA3Shapes), else the engine's one
+	/// how many shapes the object has: its Red Alert 3 shapes (RA3GeometryInfo::shapesOf), else the engine's one
 	Int shapeCount( const Object *obj );
 	/// its shape i where it is now
 	void placeShape( const Object *obj, Int i, Placed &out );

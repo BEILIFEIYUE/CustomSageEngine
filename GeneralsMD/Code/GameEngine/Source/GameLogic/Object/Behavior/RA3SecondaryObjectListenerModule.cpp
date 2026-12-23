@@ -28,6 +28,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 static void parseEntry(INI *ini, void *, void *store, const void *)
@@ -119,14 +120,14 @@ void RA3SecondaryObjectListenerModule::onKill( const Object *victim )
 	if (!TheRA3UpgradeCenter)
 		return;
 	const RA3UpgradeTemplate *give = TheRA3UpgradeCenter->findUpgrade(chosen->upgrade);
-	if (!give || obj->hasRA3Upgrade(give))
+	if (!give || RA3ObjectExtension::hasUpgrade(obj, give))
 		return;
 	for (const RA3SecondaryObjectListenerModuleData::Entry &e : d->m_entries)
 		if (e.upgrade != chosen->upgrade)
 			if (const RA3UpgradeTemplate *other = TheRA3UpgradeCenter->findUpgrade(e.upgrade))
-				if (obj->hasRA3Upgrade(other))
-					obj->removeRA3Upgrade(other);
-	obj->giveRA3Upgrade(give);
+				if (RA3ObjectExtension::hasUpgrade(obj, other))
+					RA3ObjectExtension::removeUpgrade(obj, other);
+	RA3ObjectExtension::giveUpgrade(obj, give);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -145,16 +146,16 @@ void RA3SecondaryObjectListenerModule::onPassengerChanged( Object *rider, Bool e
 			continue;
 		if (entered)
 		{
-			if (!us->hasRA3Upgrade(u))
-				us->giveRA3Upgrade(u);
+			if (!RA3ObjectExtension::hasUpgrade(us, u))
+				RA3ObjectExtension::giveUpgrade(us, u);
 			continue;
 		}
 		Bool still = FALSE;
 		for (ContainedItemsList::const_iterator it = containList.begin(); it != containList.end(); ++it)
 			if (*it != rider && e.filter->matches(*it, us))
 				still = TRUE;
-		if (!still && us->hasRA3Upgrade(u))
-			us->removeRA3Upgrade(u);
+		if (!still && RA3ObjectExtension::hasUpgrade(us, u))
+			RA3ObjectExtension::removeUpgrade(us, u);
 	}
 }
 

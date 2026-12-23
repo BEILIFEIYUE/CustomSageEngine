@@ -61,6 +61,7 @@
 #include "Common/RA3Tutorial.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkDefs.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -429,7 +430,7 @@ static Bool ra3ObjHasKindBit( const Object *obj, Int bit )
 	if (!obj || bit < 0)
 		return FALSE;
 	const ThingTemplate *tt = obj->getTemplate();
-	return (tt && tt->hasRA3KindOf() && tt->hasRA3KindOfBit(bit)) ? TRUE : FALSE;
+	return (tt && RA3GameObjectTemplate::of(tt).hasKindOf() && RA3GameObjectTemplate::of(tt).hasKindOfBit(bit)) ? TRUE : FALSE;
 }
 
 struct RA3KeepAliveScanCtx
@@ -450,9 +451,9 @@ static void ra3ScanStructureTableEntry( Object *obj, void *userData )
 	// Under-construction and selling structures ARE in +0x1260 and pass 0x6FC510(flags={0,0,0}).
 	if (!obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_MINE))
 		return;
-	static const Int s_tiberiumBit = ThingTemplate::ra3KindOfBit("TIBERIUM");
-	static const Int s_wallSegBit = ThingTemplate::ra3KindOfBit("WALL_SEGMENT");
-	static const Int s_wallHubBit = ThingTemplate::ra3KindOfBit("WALL_HUB");
+	static const Int s_tiberiumBit = RA3GameObjectTemplate::kindOfBit("TIBERIUM");
+	static const Int s_wallSegBit = RA3GameObjectTemplate::kindOfBit("WALL_SEGMENT");
+	static const Int s_wallHubBit = RA3GameObjectTemplate::kindOfBit("WALL_HUB");
 	if (ra3ObjHasKindBit(obj, s_tiberiumBit) || ra3ObjHasKindBit(obj, s_wallSegBit) || ra3ObjHasKindBit(obj, s_wallHubBit))
 		return;
 	if (ctx->ai->m_ra3VictoryStructureFilter.matchesForPlayer(obj, ctx->player))
@@ -467,7 +468,7 @@ static Bool ra3UnitMatchesKeepAlive( Object *obj, Player *player, const TAiData 
 	// Per R41A-10, retail model conditions 167/168 are DozerAIUpdate-only and permanently 0 in RA3 1.12.
 	if (obj->isKindOf(KINDOF_PROJECTILE))
 		return FALSE;
-	static const Int s_ignoreVictoryBit = ThingTemplate::ra3KindOfBit("IGNORE_FOR_VICTORY");
+	static const Int s_ignoreVictoryBit = RA3GameObjectTemplate::kindOfBit("IGNORE_FOR_VICTORY");
 	if (ra3ObjHasKindBit(obj, s_ignoreVictoryBit))
 		return FALSE;
 	return ai->m_ra3VictoryUnitFilter.matchesForPlayer(obj, player);

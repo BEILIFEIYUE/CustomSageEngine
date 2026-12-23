@@ -34,6 +34,7 @@
 #include "GameLogic/RA3OCL/RA3AttackOCNugget.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3AttackOCNugget::RA3AttackOCNugget() = default;
@@ -69,7 +70,7 @@ void RA3AttackOCNugget::parse(INI *ini, void *instance, void * /*store*/, const 
 	static const FieldParse kFieldParse[] =
 	{
 		{ "NumberOfShots",       INI::parseInt,                                 nullptr, offsetof(RA3AttackOCNugget, m_numberOfShots) },
-		{ "WeaponSlot",          INI::parseLookupList,                          TheWeaponSlotTypeNamesLookupList, offsetof(RA3AttackOCNugget, m_weaponSlot) },
+		{ "WeaponSlot",          INI::parseLookupList,                          TheRA3WeaponSlotTypeNamesLookupList, offsetof(RA3AttackOCNugget, m_weaponSlot) },
 		{ "DeliveryDecal",       RadiusDecalTemplate::parseRadiusDecalTemplate, nullptr, offsetof(RA3AttackOCNugget, m_deliveryDecalTemplate) },
 		{ "DeliveryDecalRadius", INI::parseReal,                                nullptr, offsetof(RA3AttackOCNugget, m_deliveryDecalRadius) },
 		{ nullptr, nullptr, nullptr, 0 }

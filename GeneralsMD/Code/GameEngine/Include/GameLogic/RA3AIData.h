@@ -110,7 +110,7 @@ enum Account
 const char *accountName(Int account);
 
 /// OpenCNC (rules 4, KO-1; E1 our code, E2 the SkirmishAI data, claude_docs/kindof_map_1128.md 4-1) a KindOf list of the
-/// data by Red Alert 3's bits (ThingTemplate::ra3KindOfBit: the table the import's RA3KindOf is in, base package 2a M-09),
+/// data by Red Alert 3's bits (RA3GameObjectTemplate::kindOfBit: the table the import's RA3KindOf is in, base package 2a M-09),
 /// the names the engine has not got too (WALL_*, CIVILIAN_BUILDING, NEUTRAL_TECH, MCV, SIEGE_WEAPON, FIGHTER_AIRCRAFT, ...;
 /// the engine's masks beside it leave them out). Under rules 4 the AI's lists judge an object whose template has RA3KindOf
 /// by these (ra3KindsFor); GGC_RA3_AI_KINDOF_OLD=1, not rules 4, or a template without RA3KindOf: by the engine's masks,

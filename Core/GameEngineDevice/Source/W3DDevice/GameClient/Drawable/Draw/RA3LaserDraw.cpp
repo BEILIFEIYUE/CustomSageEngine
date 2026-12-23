@@ -53,6 +53,9 @@
 #include <string>
 #include <vector>
 #include "W3DDevice/GameClient/Module/RA3LaserDraw.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 namespace
 {
@@ -282,7 +285,7 @@ Int engineSlotOf(const RA3ModelDrawModuleData *d, Int slotId, Int ordering)
 Coord3D weaponOrigin(const Drawable *draw, WeaponSlotType wslot, const std::string &bone)
 {
 	static const bool firstOnly = getenv("GGC_RA3_TRACER_BARREL_OLD") && getenv("GGC_RA3_TRACER_BARREL_OLD")[0] == '1';
-	const Int barrel = firstOnly || !draw ? 0 : draw->getLastFiredBarrel(wslot);
+	const Int barrel = firstOnly || !draw ? 0 : RA3DrawableExtension::lastFiredBarrel(draw, wslot);
 	Matrix3D m;
 	if ((!bone.empty() && RA3ModelDraw::boneWorld(draw, bone.c_str(), m)) || RA3ModelDraw::weaponBoneWorld(draw, wslot, barrel, m) ||
 	    (barrel != 0 && RA3ModelDraw::weaponBoneWorld(draw, wslot, 0, m)))
@@ -1197,7 +1200,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			const Drawable *draw = d->getDrawable();
 			const Object *obj = draw ? draw->getObject() : nullptr;
 			const Bool shown = obj && r->look.conditions.any() &&
-			                   draw->getDrawConditions().testSetAndClear(r->look.conditions, ModelConditionFlags());
+			                   RA3DrawableExtension::getDrawConditions(draw).testSetAndClear(r->look.conditions, ModelConditionFlags());
 			if (shown && !r->conditionsShown)
 			{
 				// at what it attacks
@@ -1236,8 +1239,8 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			bool firing = false;
 			if (obj)
 				if (const Weapon *w = obj->getCurrentWeapon())
-					firing = w->getLastShotFrame() > 0 && w->getTemplate()->getRA3FiringDuration() > 0 &&
-					         now < w->getLastShotFrame() + w->getTemplate()->getRA3FiringDuration();
+					firing = w->getLastShotFrame() > 0 && RA3WeaponTemplate::of(w->getTemplate()).getRA3FiringDuration() > 0 &&
+					         now < w->getLastShotFrame() + RA3WeaponTemplate::of(w->getTemplate()).getRA3FiringDuration();
 			if (logBeams() && r->look.laserStateId == 301 && (shown != r->conditionsShown || (firing && !shown)))
 			{
 				static UnsignedInt toldFiring = 0;
@@ -1281,7 +1284,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			{
 				const bool slotMatch = (r->look.weaponSlotId <= 0) || ((Int)slot + 1 == r->look.weaponSlotId);
 				const bool inRange = victim ? (w->isWithinAttackRange(obj, victim) != FALSE) : (w->isWithinAttackRange(obj, at) != FALSE);
-				const ModelConditionFlags &dc = draw->getDrawConditions();
+				const ModelConditionFlags &dc = RA3DrawableExtension::getDrawConditions(draw);
 				const bool activeEngage =
 					obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) ||
 					dc.test(MODELCONDITION_PREATTACK_A) || dc.test(MODELCONDITION_PREATTACK_B) || dc.test(MODELCONDITION_PREATTACK_C) ||

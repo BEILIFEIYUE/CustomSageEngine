@@ -36,6 +36,10 @@
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -113,7 +117,7 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 	RA3UpgradeMaskType activation, conflicting;
 	getUpgradeActivationMasks(activation, conflicting);
 
-	if (obj->getRA3ObjectCompletedUpgradeMask().testForAny(conflicting))
+	if (RA3ObjectExtension::completedUpgrades(obj).testForAny(conflicting))
 		return;
 	if (obj->getControllingPlayer() && obj->getControllingPlayer()->getRA3PlayerTechManager() &&
 	    obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask().testForAny(conflicting))
@@ -191,7 +195,7 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 	if (d->m_atDestination)
 	{
 		Weapon *w = TheWeaponStore->allocateNewWeapon(d->m_deathWeapon, PRIMARY_WEAPON);
-		w->ra3SetTemp();
+		RA3Weapon::orNone(w).ra3SetTemp();
 		w->loadAmmoNow(source);
 		if (focus != nullptr)
 			w->forceFireWeaponAt(source, focus);

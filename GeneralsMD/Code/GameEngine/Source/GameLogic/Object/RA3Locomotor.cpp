@@ -57,6 +57,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -604,7 +605,7 @@ Real RA3Locomotor::ra3WingsTurnRadius( const Object *obj, Real speed ) const
 	if (ra3LocoXsdOn( obj ))
 	{
 		Real sizeScale = 1.0f;
-		if (const RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool())
+		if (const RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
 			pool->fold( RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
 		base *= sizeScale;
 	}
@@ -622,7 +623,7 @@ void RA3Locomotor::ra3NewPath( Object *obj, Path *path )
 		if (ra3LocoXsdOn( obj ))
 		{
 			Real sizeScale = 1.0f;
-			if (const RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool())
+			if (const RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
 				pool->fold( RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
 			base *= sizeScale;
 		}
@@ -1252,7 +1253,7 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 		if (ra3LocoXsdOn( obj ))
 		{
 			Real sizeScale = 1.0f;
-			if (const RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool())
+			if (const RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
 				pool->fold( RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
 			p.turnSizeScale = sizeScale;
 			p.ignoreLowSpeedAngleMultiplier = m_template->m_ra3IgnoreLowSpeedAngleMultiplier != FALSE;

@@ -109,7 +109,7 @@
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
-#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
@@ -133,6 +133,11 @@
 
 #include "lua.h"
 #include "lauxlib.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #include <algorithm>
 #include <cmath>
@@ -197,7 +202,7 @@ void setPointer(int valid, int invalid, int target, unsigned relations, const RA
 	else if (s_powerTmpl)
 	{
 		if (const Object *src = resolveAimSource())
-			if (const RA3SpecialPowerModule *ra3sp = const_cast<Object *>(src)->getRA3SpecialPowerModule(s_powerTmpl))
+			if (const RA3SpecialPowerModule *ra3sp = RA3ObjectExtension::specialPowerModule(src, s_powerTmpl))
 				s_moduleData = ra3sp->getSpecialPowerData();
 	}
 }
@@ -335,18 +340,18 @@ unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Co
 	if (obj->isKindOf(KINDOF_INERT) || obj->isKindOf(KINDOF_IGNORED_IN_GUI) || obj->isKindOf(KINDOF_PROJECTILE))
 		return 0;
 	const ThingTemplate *tt = obj->getTemplate();
-	if (tt && tt->hasRA3KindOf())
+	if (tt && RA3GameObjectTemplate::of(tt).hasKindOf())
 	{
 		static Int s_sbBit = -2, s_optPropBit = -2, s_passBit = -2;
 		if (s_sbBit == -2)
 		{
-			s_sbBit = ThingTemplate::ra3KindOfBit("SPELL_BOOK");
-			s_optPropBit = ThingTemplate::ra3KindOfBit("OPTIMIZED_PROP");
-			s_passBit = ThingTemplate::ra3KindOfBit("PASS_THROUGH");
+			s_sbBit = RA3GameObjectTemplate::kindOfBit("SPELL_BOOK");
+			s_optPropBit = RA3GameObjectTemplate::kindOfBit("OPTIMIZED_PROP");
+			s_passBit = RA3GameObjectTemplate::kindOfBit("PASS_THROUGH");
 		}
-		if ((s_sbBit >= 0 && tt->hasRA3KindOfBit(s_sbBit)) ||
-		    (s_optPropBit >= 0 && tt->hasRA3KindOfBit(s_optPropBit)) ||
-		    (s_passBit >= 0 && tt->hasRA3KindOfBit(s_passBit)))
+		if ((s_sbBit >= 0 && RA3GameObjectTemplate::of(tt).hasKindOfBit(s_sbBit)) ||
+		    (s_optPropBit >= 0 && RA3GameObjectTemplate::of(tt).hasKindOfBit(s_optPropBit)) ||
+		    (s_passBit >= 0 && RA3GameObjectTemplate::of(tt).hasKindOfBit(s_passBit)))
 			return 0;
 	}
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
@@ -364,7 +369,7 @@ unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Co
 	const Object *source = resolveAimSource();
 	const RA3SpecialPowerModuleData *md = s_moduleData;
 	if (!md && source && s_powerTmpl)
-		if (const RA3SpecialPowerModule *ra3sp = const_cast<Object *>(source)->getRA3SpecialPowerModule(s_powerTmpl))
+		if (const RA3SpecialPowerModule *ra3sp = RA3ObjectExtension::specialPowerModule(source, s_powerTmpl))
 			md = ra3sp->getSpecialPowerData();
 	if (s_radius > 0.0f)
 	{
@@ -828,11 +833,11 @@ int gObject(lua_State *L)
 	setString(L, "displayName", shown.str());
 	{
 		const std::string &img = (transformed && hasObjHelp && !objHelp.buttonImageTransformed.empty())
-			? objHelp.buttonImageTransformed : std::string(o->getTemplate()->getRA3ButtonImage().str());
+			? objHelp.buttonImageTransformed : std::string(RA3GameObjectTemplate::of(o->getTemplate()).getButtonImageName().str());
 		if (!img.empty())
 			setString(L, "image", img.c_str());
 		const std::string &port = (transformed && hasObjHelp && !objHelp.selectPortraitTransformed.empty())
-			? objHelp.selectPortraitTransformed : std::string(o->getTemplate()->getRA3Portrait().str());
+			? objHelp.selectPortraitTransformed : std::string(RA3GameObjectTemplate::of(o->getTemplate()).getPortraitName().str());
 		if (!port.empty())
 			setString(L, "portrait", port.c_str());
 		if (hasObjHelp)
@@ -909,8 +914,8 @@ int gObject(lua_State *L)
 		setNumber(L, "flash", o->getDrawable() && RA3UIData::selectionFlash(o->getDrawable(), flash) ? flash[0] : 0.0f);
 	}
 	// OpenCNC (E243 12-13, V1 CREATE_FX) its onCreate effects ("createFx": 0 not looked at yet, 1 none played, 2 played; -1 no drawable)
-	setInteger(L, "createFx", o->getDrawable() ? o->getDrawable()->ra3CreateFXState() : -1);
-	setBool(L, "locomotorTaxiing", o->getDrawable() && o->getDrawable()->getDrawConditions().test(MODELCONDITION_LOCOMOTOR_TAXIING));
+	setInteger(L, "createFx", o->getDrawable() ? RA3DrawableExtension::createFXState(o->getDrawable()) : -1);
+	setBool(L, "locomotorTaxiing", o->getDrawable() && RA3DrawableExtension::getDrawConditions(o->getDrawable()).test(MODELCONDITION_LOCOMOTOR_TAXIING));
 	{
 		Real droneShieldRatio = 0.0f;
 		if (RA3AttachUpdate::activeAbsorbDroneRatioOf(o, droneShieldRatio))
@@ -919,10 +924,10 @@ int gObject(lua_State *L)
 		if (RA3ShieldSphereUpdate::activeShieldRatioOf(o, shieldRatio))
 			setNumber(L, "shieldRatio", shieldRatio);
 		const char *tbOld = GGC_LOGIC_ENV("GGC_RA3_TIMEBOMB_BAR_OLD");
-		const Int tbBit = ThingTemplate::ra3KindOfBit("TIME_BOMB");
+		const Int tbBit = RA3GameObjectTemplate::kindOfBit("TIME_BOMB");
 		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-		    !(tbOld != nullptr && tbOld[0] == '1') && o->getTemplate() && o->getTemplate()->hasRA3KindOf() &&
-		    tbBit >= 0 && o->getTemplate()->hasRA3KindOfBit(tbBit))
+		    !(tbOld != nullptr && tbOld[0] == '1') && o->getTemplate() && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOf() &&
+		    tbBit >= 0 && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(tbBit))
 		{
 			if (const RA3LifetimeUpdate *lu = RA3LifetimeUpdate::of(o))
 				setNumber(L, "timeBombRatio", lu->getLifetimeProgress());
@@ -1082,11 +1087,11 @@ int gCommands(lua_State *L)
 			const char *eggUiOld = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
 			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(eggUiOld && eggUiOld[0] == '1'))
 			{
-				const AsciiString &qt = t->getRA3QueueType();
+				const AsciiString &qt = RA3GameObjectTemplate::of(t).getQueueType();
 				if (qt == "MAIN_STRUCTURE" || qt == "OTHER_STRUCTURE")
 					if (const ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
 						for (const ProductionEntry *pe = pu->firstProduction(); pe; pe = pu->nextProduction(pe))
-							if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && pe->getProductionObject()->getRA3QueueType() == qt) ||
+							if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && RA3GameObjectTemplate::of(pe->getProductionObject()).getQueueType() == qt) ||
 							    (pe->getProductionType() == PRODUCTION_UPGRADE && qt == "MAIN_STRUCTURE"))
 							{
 								why = "its queue is busy";
@@ -1108,7 +1113,7 @@ int gCommands(lua_State *L)
 			const char *eggUiOld = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
 			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(eggUiOld && eggUiOld[0] == '1'))
 			{
-				const AsciiString &qt = t->getRA3QueueType();
+				const AsciiString &qt = RA3GameObjectTemplate::of(t).getQueueType();
 				if (qt == "MAIN_STRUCTURE" || qt == "OTHER_STRUCTURE")
 				{
 					if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o))
@@ -1121,7 +1126,7 @@ int gCommands(lua_State *L)
 					if (!why)
 						if (const ProductionUpdateInterface *pu = o->getProductionUpdateInterface())
 							for (const ProductionEntry *pe = pu->firstProduction(); pe; pe = pu->nextProduction(pe))
-								if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && pe->getProductionObject()->getRA3QueueType() == qt) ||
+								if ((pe->getProductionType() == PRODUCTION_UNIT && pe->getProductionObject() && RA3GameObjectTemplate::of(pe->getProductionObject()).getQueueType() == qt) ||
 								    (pe->getProductionType() == PRODUCTION_UPGRADE && qt == "MAIN_STRUCTURE"))
 								{
 									why = "its queue is busy";
@@ -1137,7 +1142,7 @@ int gCommands(lua_State *L)
 			kind = "upgrade";
 			name = u->getUpgradeName().str();
 			cost = owner ? u->calcCostToBuild(owner) : 0;
-			const Bool had = u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? (owner && owner->hasRA3UpgradeComplete(u)) : o->hasRA3Upgrade(u);
+			const Bool had = u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? (owner && owner->hasRA3UpgradeComplete(u)) : RA3ObjectExtension::hasUpgrade(o, u);
 			// (2026-10-30, the user's Advanced Clearance) an object upgrade is being researched while this one's queue has
 			// it: the player's mark of it stays after a cancel (ProductionUpdate::cancelUpgrade clears a player
 			// upgrade's only), and the button was grey for the rest of the game; and what it needs (allows: a
@@ -1146,7 +1151,7 @@ int gCommands(lua_State *L)
 			const RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::of(o);
 			const Bool researching = buttonOld || u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? (owner && owner->hasRA3UpgradeInProduction(u))
 			                                                                                     : (ra3Pu && ra3Pu->isRA3UpgradeInQueue(u));
-			why = had ? "already had" : !o->canProduceRA3Upgrade(u) ? "no button for it"
+			why = had ? "already had" : !RA3ObjectExtension::canProduceUpgrade(o, u) ? "no button for it"
 			    : researching ? "being researched"
 			    : !buttonOld && !u->allows(o) ? "no prerequisite"
 			    // (rules 4, E83 11-29, UG-1) not grey for the money when it is paid for as it is made (Q2: STAND-IN as the units')
@@ -1181,10 +1186,10 @@ int gCommands(lua_State *L)
 		setString(L, "name", name.c_str());
 		if (t && strcmp(kind, "upgrade") != 0)	// (a building or a unit: its page, its button's image; R7.6)
 		{
-			if (!t->getRA3QueueType().isEmpty())
-				setString(L, "queue", t->getRA3QueueType().str());
-			if (!t->getRA3ButtonImage().isEmpty())
-				setString(L, "image", t->getRA3ButtonImage().str());
+			if (!RA3GameObjectTemplate::of(t).getQueueType().isEmpty())
+				setString(L, "queue", RA3GameObjectTemplate::of(t).getQueueType().str());
+			if (!RA3GameObjectTemplate::of(t).getButtonImageName().isEmpty())
+				setString(L, "image", RA3GameObjectTemplate::of(t).getButtonImageName().str());
 		}
 		else
 		{
@@ -1227,7 +1232,7 @@ int gCommands(lua_State *L)
 							if (nu->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
 								met = owner && owner->hasRA3UpgradeComplete(nu);
 							else
-								met = o->hasRA3Upgrade(nu);
+								met = RA3ObjectExtension::hasUpgrade(o, nu);
 						}
 						if (!met)
 							allMet = FALSE;
@@ -1292,8 +1297,8 @@ int gQueue(lua_State *L)
 		setString(L, "kind", unit ? "unit" : "upgrade");
 		setString(L, "name", unit ? (e->getProductionObject() ? e->getProductionObject()->getName().str() : "?")
 		                          : (ra3Upg ? ra3Upg->getUpgradeName().str() : "?"));
-		if (unit && e->getProductionObject() && !e->getProductionObject()->getRA3QueueType().isEmpty())
-			setString(L, "queue", e->getProductionObject()->getRA3QueueType().str());
+		if (unit && e->getProductionObject() && !RA3GameObjectTemplate::of(e->getProductionObject()).getQueueType().isEmpty())
+			setString(L, "queue", RA3GameObjectTemplate::of(e->getProductionObject()).getQueueType().str());
 		setNumber(L, "progress", e->getPercentComplete() / 100.0);
 		setBool(L, "held", RA3ProductionUpdate::isEntryOnHold(e) != FALSE);
 		lua_rawseti(L, -2, ++n);
@@ -1407,27 +1412,27 @@ int gTemplate(lua_State *L)
 	setString(L, "displayName", shown.str());
 	setInteger(L, "cost", me ? t->calcCostToBuild(me) : 0);
 	setNumber(L, "buildTime", me ? t->calcTimeToBuild(me) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND) : 0);
-	if (!t->getRA3QueueType().isEmpty())
-		setString(L, "queue", t->getRA3QueueType().str());
-	if (!t->getRA3ButtonImage().isEmpty())
-		setString(L, "image", t->getRA3ButtonImage().str());
-	if (!t->getRA3Portrait().isEmpty())
-		setString(L, "portrait", t->getRA3Portrait().str());
+	if (!RA3GameObjectTemplate::of(t).getQueueType().isEmpty())
+		setString(L, "queue", RA3GameObjectTemplate::of(t).getQueueType().str());
+	if (!RA3GameObjectTemplate::of(t).getButtonImageName().isEmpty())
+		setString(L, "image", RA3GameObjectTemplate::of(t).getButtonImageName().str());
+	if (!RA3GameObjectTemplate::of(t).getPortraitName().isEmpty())
+		setString(L, "portrait", RA3GameObjectTemplate::of(t).getPortraitName().str());
 	setBool(L, "structure", t->isKindOf(KINDOF_STRUCTURE) != FALSE);
 	setBool(L, "infantry", t->isKindOf(KINDOF_INFANTRY) != FALSE);
 	setBool(L, "vehicle", t->isKindOf(KINDOF_VEHICLE) != FALSE);
 	setBool(L, "aircraft", t->isKindOf(KINDOF_AIRCRAFT) != FALSE);
 	setBool(L, "ship", t->isKindOf(KINDOF_BOAT) != FALSE);
 	setNumber(L, "placementAngle", t->getPlacementViewAngle() * DEGREES);	// (R10.12)
-	setInteger(L, "subGroupPriority", t->getRA3SubGroupPriority());	// (R11.3)
+	setInteger(L, "subGroupPriority", RA3GameObjectTemplate::of(t).getSubGroupPriority());	// (R11.3)
 	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49) a wall piece (RA3WallPiece): the build bar puts it down along a line
 	// (pressed, dragged, released: game.wallGhost, game.placeWall); false under GGC_RA3_WALL_DRAG_OLD=1
 	setBool(L, "wallLine", wallDragOn() && RA3WallPiece::dataOf(t) != nullptr);
 	// (R11.3) its unit profile: the movie and its narration
-	if (!t->getRA3UnitIntroVideo().isEmpty())
-		setString(L, "unitIntro", t->getRA3UnitIntroVideo().str());
-	if (!t->getRA3UnitIntroAudio().isEmpty())
-		setString(L, "unitIntroAudio", t->getRA3UnitIntroAudio().str());
+	if (!RA3GameObjectTemplate::of(t).getUnitIntroVideo().isEmpty())
+		setString(L, "unitIntro", RA3GameObjectTemplate::of(t).getUnitIntroVideo().str());
+	if (!RA3GameObjectTemplate::of(t).getUnitIntroAudio().isEmpty())
+		setString(L, "unitIntroAudio", RA3GameObjectTemplate::of(t).getUnitIntroAudio().str());
 	// OpenCNC (E182 12-07, the interface package: PT6-C1, R47D-12) what its tooltip shows (RA3UIData::objectHelp, read from the
 	// asset: string keys, the interface looks them up): typeDescription, description, energy (EnergyProduction); prerequisites
 	// (GameDependency: { name, displayName (an object's) or key (an upgrade's string key), met: the local player has it now });
@@ -3671,7 +3676,7 @@ void findPowerSource(Object *obj, void *userData)
 	PowerSourceFind *f = static_cast<PowerSourceFind *>(userData);
 	if (!obj || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
 		return;
-	RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(f->sp);
+	RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, f->sp);
 	if (!spm)
 		return;
 	const UnsignedInt ready = spm->getReadyFrame();
@@ -3708,7 +3713,7 @@ int gPlayerPowers(lua_State *L)
 		const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str()));
 		if (!sp)
 			continue;
-		Object *source = book->getRA3SpecialPowerModule(sp) ? book : nullptr;
+		Object *source = RA3ObjectExtension::specialPowerModule(book, sp) ? book : nullptr;
 		if (!source)
 		{
 			PowerSourceFind f;
@@ -3716,7 +3721,7 @@ int gPlayerPowers(lua_State *L)
 			p->iterateObjects(findPowerSource, &f);
 			source = f.best;
 		}
-		RA3SpecialPowerModule *spm = source ? source->getRA3SpecialPowerModule(sp) : nullptr;
+		RA3SpecialPowerModule *spm = source ? RA3ObjectExtension::specialPowerModule(source, sp) : nullptr;
 		if (!spm)
 			continue;
 		lua_createtable(L, 0, 6);
@@ -3845,7 +3850,7 @@ int gAbilities(lua_State *L)
 			setString(L, "power", engine.c_str());
 			setInteger(L, "source", static_cast<lua_Integer>(o->getID()));
 			const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str())) : nullptr;
-			RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
+			RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 			if (spm)
 			{
 				const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -3889,7 +3894,7 @@ int gHasUpgrade(lua_State *L)
 		!(techFixOld != nullptr && techFixOld[0] == '1');
 	lua_pushboolean(L, o && u && (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER
 		? (owner && owner->hasRA3UpgradeComplete(u))
-		: (o->hasRA3Upgrade(u) && !(checkSourceBroken && RA3TechUpgradeReceiver::ra3SourceBrokenFor(o, u)))));
+		: (RA3ObjectExtension::hasUpgrade(o, u) && !(checkSourceBroken && RA3TechUpgradeReceiver::ra3SourceBrokenFor(o, u)))));
 	return 1;
 }
 
@@ -4481,7 +4486,7 @@ int gGhost(lua_State *L)
 		{
 			d->setDrawableOpacity(0.45f);	// (A8D3F0 -> C7DB40: 0.45)
 			d->setModelConditionState(MODELCONDITION_BUILD_PLACEMENT_CURSOR);
-			d->setRA3RiftShader(ghostPlacementShader());
+			RA3DrawableExtension::setRiftShader(d, ghostPlacementShader());
 		}
 		else
 		{
@@ -4546,7 +4551,7 @@ int gGhost(lua_State *L)
 	d->setPosition(&at);
 	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 2; the user's Q2 sea / land screenshots, E3: on the sea the power plant's
 	// ghost floats on its platform, on land it has none; the data, E2: AlliedPowerPlant's ModuleTag_Draw_Platform shows its Platform
-	// for OVER_WATER, which RA3Buildability::settleOnWater sets on the building itself) the ghost on the sea takes OVER_WATER, on land
+	// for OVER_WATER, which RA3BuildabilityGrid::settleOnWater sets on the building itself) the ghost on the sea takes OVER_WATER, on land
 	// not. BUILD_PLACEMENT_CURSOR (the placement states of 37 buildings' data) not set: the engine has no such condition, and who sets
 	// it in the original is E0 (IDA). GGC_RA3_GHOST_WATER_OLD=1: never, as before
 	if (ghostStateOn())
@@ -4594,11 +4599,11 @@ const Real QUARTER_TURN = static_cast<Real>(3.14159265358979323846 / 2);
 const Real GRID_COS = cosf(RA3PlacementGrid::ANGLE), GRID_SIN = sinf(RA3PlacementGrid::ANGLE);
 
 /// (IDA round 12) the logic's placement grid is fixed on the map, translated by the map's playable height times sin 45
-/// along one of its axes (RA3Buildability::gridTranslation): the grid shown here is that one. GGC_RA3_BUILDGRID_OLD=1:
+/// along one of its axes (RA3BuildabilityGrid::gridTranslation): the grid shown here is that one. GGC_RA3_BUILDGRID_OLD=1:
 /// through the map's corner, as before
 Real gridShift()
 {
-	return RA3Buildability::gridRule() ? RA3Buildability::gridTranslation() : 0.0f;
+	return RA3BuildabilityGrid::gridRule() ? RA3BuildabilityGrid::gridTranslation() : 0.0f;
 }
 
 /// a place of the map along the grid's axes (u, v), and back
@@ -4645,7 +4650,7 @@ void snapToGrid(const ThingTemplate *t, Real angle, Real &x, Real &y)
 
 /// game.snap(name, x, y, degrees): where and how turned a building put down there goes: x, y, degrees. (IDA round 12)
 /// As the original's interface: on the nearest point of the logic's grid, turned to the nearest of 45 + 90 n degrees
-/// (RA3Buildability::snapToGrid); GGC_RA3_BUILDGRID_OLD=1: its footprint over whole cells, turned as asked
+/// (RA3BuildabilityGrid::snapToGrid); GGC_RA3_BUILDGRID_OLD=1: its footprint over whole cells, turned as asked
 int gSnap(lua_State *L)
 {
 	const ThingTemplate *t = templateArg(L, 1);
@@ -4655,7 +4660,7 @@ int gSnap(lua_State *L)
 	Real angle = static_cast<Real>(luaL_optnumber(L, 4, 0) / DEGREES);
 	static const bool snap = !getenv("GGC_RA3_GRIDSNAP") || getenv("GGC_RA3_GRIDSNAP")[0] != '0';
 	bool hinted = false;
-	if (snap && RA3Buildability::gridRule())
+	if (snap && RA3BuildabilityGrid::gridRule())
 	{
 		Coord3D at;
 		at.x = x;
@@ -4663,7 +4668,7 @@ int gSnap(lua_State *L)
 		at.z = 0;
 		// OpenCNC (rules 4, base package 1 / M-43) as the original's B126E0: the footprint's corner on the grid (544E40), then the
 		// placement hints (A867A0): RA3PlacementAssist::cursor (GGC_RA3_PLACE_CORNER_OLD=1 / GGC_RA3_ASSIST_PLACE_OLD=1: that part as
-		// before: RA3Buildability::snapToGrid(at, angle), no hints; not under rules 4: as before). A fourth answer: on a hint
+		// before: RA3BuildabilityGrid::snapToGrid(at, angle), no hints; not under rules 4: as before). A fourth answer: on a hint
 		hinted = RA3PlacementAssist::cursor(t, localPlayer(), at, angle);
 		x = at.x;
 		y = at.y;
@@ -4691,9 +4696,9 @@ bool groundTakes(Real x, Real y, UnsignedInt buildOn, const Region3D &extent)
 	const PathfindCell::CellType type = cell->getType();
 	Real waterZ = 0;
 	if (TheTerrainLogic->isUnderwater(x, y, &waterZ) && waterZ > TheTerrainLogic->getGroundHeight(x, y))
-		return (buildOn & (type == PathfindCell::CELL_WATER ? RA3BuildabilityModuleData::BUILD_ON_DEEP_WATER
-		                                                    : RA3BuildabilityModuleData::BUILD_ON_WATER)) != 0;
-	return (buildOn & RA3BuildabilityModuleData::BUILD_ON_LAND) && type != PathfindCell::CELL_WATER &&
+		return (buildOn & (type == PathfindCell::CELL_WATER ? RA3ProjectedBuildabilityInfo::BUILD_ON_DEEP_WATER
+		                                                    : RA3ProjectedBuildabilityInfo::BUILD_ON_WATER)) != 0;
+	return (buildOn & RA3ProjectedBuildabilityInfo::BUILD_ON_LAND) && type != PathfindCell::CELL_WATER &&
 	       type != PathfindCell::CELL_CLIFF && type != PathfindCell::CELL_IMPASSABLE;
 }
 
@@ -4771,7 +4776,7 @@ void dropGrid()
 /// (rules 4, base package 1, BASE1-5) the grid drawn where it is: a cell's v kept with the logic grid's translation added back
 /// (makeGrid works in the shifted grid, toGrid; RA3ModelDraw::renderPlacementGrid turns u, v by ANGLE alone, as the header says:
 /// since IDA round 12 the grid was drawn gridShift() away, about 3394 on map_mp_2_feasel1, and not seen), and a cell another
-/// building's StructurePlacementBehavior area takes shown as one the player may not build on (RA3Buildability::restrictedCellAt:
+/// building's StructurePlacementBehavior area takes shown as one the player may not build on (RA3BuildabilityGrid::restrictedCellAt:
 /// whyNotHere's test). GGC_RA3_GRID_DRAW_OLD=1: as before
 bool gridDrawOn()
 {
@@ -4782,7 +4787,7 @@ bool gridDrawOn()
 /// OpenCNC (rules 4, terrain package R40C-1; IDA round 40 AA8B40 / 4F6940 / 4EFEC0 / A90830, E1 + E2; the user's original
 /// recording of 11-27 21:56, E3) the original's grid: every cell judged on its own. The footprint's cells (the logic's, its
 /// PlacementShape under rules 4) and round them the display cells (the circle of the building's bounding radius + 90:
-/// RA3Buildability::displayCells), by j then i, each through RA3Buildability::cellVerdicts (4E7590: out of range 3, kept out 1,
+/// RA3BuildabilityGrid::displayCells), by j then i, each through RA3BuildabilityGrid::cellVerdicts (4E7590: out of range 3, kept out 1,
 /// a corner off the map 1, the slope 2, the 30 -> 20 ground 1), then what stands in the cell (blockersNear: STAND-IN for
 /// 4D9550's objects; under GGC_RA3_BUILD_CELL20_OLD=1 the ground's 3 x 3 samples too, as cellFree). A cell is drawn bad when
 /// not 0 (the slope, out of range, refused: the same red), not drawn when its centre is off the map, drawn good when only
@@ -4790,7 +4795,7 @@ bool gridDrawOn()
 bool gridCellCheckOn()
 {
 	static const bool old = getenv("GGC_RA3_GRID_CELLCHECK_OLD") && getenv("GGC_RA3_GRID_CELLCHECK_OLD")[0] == '1';
-	return !old && gridDrawOn() && RA3Buildability::gridRule();
+	return !old && gridDrawOn() && RA3BuildabilityGrid::gridRule();
 }
 
 /// nothing in the way of building (blockersNear's) stands in a cell (its corner u0, v0 along the grid): cellFree's second half
@@ -4812,7 +4817,7 @@ bool cellClearOf(Real u0, Real v0, const std::vector<const Object *> &blockers)
 /// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 21; the user's Q21 screenshot, E3: the original's grid for a prospector
 /// unpacking its outpost outside the yard's build area: every cell grey (may build), its footprint green; our unpack itself never
 /// looked at the build areas: RA3SpecialAbilityUpdate::unpackCode, E2) anyRange: a unit placing what it unpacks into (game.grid with
-/// its ok given, no construction queue): the cells not judged against the player's build areas (RA3Buildability::cellVerdicts'
+/// its ok given, no construction queue): the cells not judged against the player's build areas (RA3BuildabilityGrid::cellVerdicts'
 /// anyRange; the old grid: no coversCell); a yard's building, the scenarios' placegrid (RA3PlacementGrid::judge) as before.
 /// GGC_RA3_GRID_UNPACK_RANGE_OLD=1: judged as a yard's building, as before
 bool gridUnpackAnyRangeOn()
@@ -4825,9 +4830,9 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 				   bool anyRange = false)
 {
 	std::vector<std::pair<Int, Int> > foot, exitFoot, around, wallAuto, all;
-	RA3Buildability::footprintCells(t, at, angle, foot);
-	RA3Buildability::exitCells(t, at, angle, exitFoot);
-	RA3Buildability::displayCells(t, at, angle, around);
+	RA3BuildabilityGrid::footprintCells(t, at, angle, foot);
+	RA3BuildabilityGrid::exitCells(t, at, angle, exitFoot);
+	RA3BuildabilityGrid::displayCells(t, at, angle, around);
 	if (RA3WallPiece::wallBuilderConnectOn() && RA3WallPiece::dataOf(t))
 		RA3WallPiece::previewAutoConnectCells(t, at, player, wallAuto);
 	all = foot;
@@ -4841,11 +4846,11 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 	std::sort(foot.begin(), foot.end());
 	std::sort(exitFoot.begin(), exitFoot.end());
 	std::vector<UnsignedByte> codes, exitCodes;
-	RA3Buildability::cellVerdicts(t, player, at, angle, all, codes, anyRange ? TRUE : FALSE);	// (E229 12-11: anyRange, issue 21)
+	RA3BuildabilityGrid::cellVerdicts(t, player, at, angle, all, codes, anyRange ? TRUE : FALSE);	// (E229 12-11: anyRange, issue 21)
 	if (!exitFoot.empty())
-		RA3Buildability::exitCellVerdicts(t, at, angle, exitFoot, exitCodes);
-	const UnsignedInt buildOn = RA3Buildability::buildOnOf(t);
-	const bool cell20 = RA3Buildability::cell20On() != FALSE;
+		RA3BuildabilityGrid::exitCellVerdicts(t, at, angle, exitFoot, exitCodes);
+	const UnsignedInt buildOn = RA3BuildabilityGrid::buildOnOf(t);
+	const bool cell20 = RA3BuildabilityGrid::cell20On() != FALSE;
 	Region3D extent;
 	TheTerrainLogic->getExtent(&extent);
 	static std::vector<const Object *> blockers;
@@ -4853,7 +4858,7 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 	if (!exitFoot.empty())
 		blockerReach += 120.0f;
 	blockersNear(at, blockerReach, player, blockers);
-	const Real tx = RA3Buildability::gridTranslation(), S = 0.70710677f;
+	const Real tx = RA3BuildabilityGrid::gridTranslation(), S = 0.70710677f;
 	const Int me = player ? player->getPlayerIndex() : -1;
 	std::vector<RA3PlacementGrid::Cell> &cells = RA3PlacementGrid::s_cells;
 	cells.clear();
@@ -4935,7 +4940,7 @@ void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Pl
 	const bool box = g.getGeomType() == GEOMETRY_BOX;
 	const Real hx = g.getMajorRadius(), hy = box ? g.getMinorRadius() : g.getMajorRadius();
 	const Real reach = sqrtf(hx * hx + hy * hy) + margin + GRID;
-	const UnsignedInt buildOn = RA3Buildability::buildOnOf(t);
+	const UnsignedInt buildOn = RA3BuildabilityGrid::buildOnOf(t);
 	Region3D extent;
 	TheTerrainLogic->getExtent(&extent);
 	static std::vector<const Object *> blockers;
@@ -4976,9 +4981,9 @@ void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Pl
 				continue;
 			bool free = cellFree(u0, v0, buildOn, extent, blockers);
 			if (free && !under && !anyRange)	// (E229 12-11, issue 21: a unit's unpacking, not)
-				free = RA3Buildability::coversCell(t, ground(mx, my), player) == TRUE;	// (where the player may build)
+				free = RA3BuildabilityGrid::coversCell(t, ground(mx, my), player) == TRUE;	// (where the player may build)
 			// (BASE1-5) another building keeps it free (its StructurePlacementBehavior area: the refineries' door)
-			if (free && !under && gridDrawOn() && RA3Buildability::restrictedCellAt(ground(mx, my)))
+			if (free && !under && gridDrawOn() && RA3BuildabilityGrid::restrictedCellAt(ground(mx, my)))
 				free = false;
 			RA3PlacementGrid::Cell cell;
 			cell.u = u0;
@@ -5408,7 +5413,7 @@ void dropWallGhosts(size_t keep = 0)
 
 /// game.wallGhost(yard, piece, x0, y0, x1, y1) -> how many pieces, how many of them would stand: the pieces placeLine would put down
 /// from x0, y0 towards x1, y1 (one every RA3WallPiece::spacingOf, at most its MaxSegments, turned along the line; each where
-/// RA3Buildability::canPlace and the build assistant take it, the money for each after the first), drawn see-through, red where
+/// RA3BuildabilityGrid::canPlace and the build assistant take it, the money for each after the first), drawn see-through, red where
 /// one would not stand, one between two that stand drawn as a segment (WALL_SEGMENT, as RA3WallPiece::refresh makes them);
 /// game.wallGhost(): none. STAND-IN: the spacing, the cap and the angle are our placeLine's (the original's wall builder, 7A3130,
 /// and its line drawing E0: UIDecalGrid's WallTexture / WallDecalColor 50 150 50 / WallOpacity 0.75 not drawn); the money as the
@@ -5469,7 +5474,7 @@ int gWallGhost(lua_State *L)
 			p.y += dy / length * spacing * i;
 		}
 		p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
-		if (broke || !RA3Buildability::canPlace(t, p, player, angle) ||
+		if (broke || !RA3BuildabilityGrid::canPlace(t, p, player, angle) ||
 			TheBuildAssistant->isLocationLegalToBuild(&p, t, angle, BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
 													  yard, player) != LBC_OK)
 			continue;
@@ -5657,9 +5662,9 @@ int cPower(lua_State *L)
 			return fail(L, "no such target");
 		const ThingTemplate *tt = target->getTemplate();
 		const Bool isBridge = target->isKindOf(KINDOF_BRIDGE) ||
-			(tt && tt->hasRA3KindOf() && (tt->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit("BRIDGE")) ||
-										  tt->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit("BRIDGE_SEGMENT")) ||
-										  tt->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit("BRIDGE_ENDCAP"))));
+			(tt && RA3GameObjectTemplate::of(tt).hasKindOf() && (RA3GameObjectTemplate::of(tt).hasKindOfBit(RA3GameObjectTemplate::kindOfBit("BRIDGE")) ||
+										  RA3GameObjectTemplate::of(tt).hasKindOfBit(RA3GameObjectTemplate::kindOfBit("BRIDGE_SEGMENT")) ||
+										  RA3GameObjectTemplate::of(tt).hasKindOfBit(RA3GameObjectTemplate::kindOfBit("BRIDGE_ENDCAP"))));
 		if (sp->ra3TreatBridgesAsLocations() && isBridge)
 		{
 			const Coord3D at = *target->getPosition();
@@ -8040,7 +8045,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		const Drawable *draw = o ? o->getDrawable() : nullptr;
 		if (!draw)
 			return 0;
-		const ModelConditionFlags dc = draw->getDrawConditions();
+		const ModelConditionFlags dc = RA3DrawableExtension::getDrawConditions(draw);
 		const int n = lua_gettop(L);
 		for (int i = 2; i <= n; ++i)
 		{
@@ -8297,7 +8302,7 @@ bool on()
 
 bool cornerOn()
 {
-	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_CORNER_OLD"));
+	return Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_CORNER_OLD"));
 }
 
 static bool uiPlaceQueueR3On()
@@ -8342,9 +8347,9 @@ void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> 
 			bool nodeSeen = false;
 			if (uiPlaceQueueR3On())
 			{
-				static const Int s_alwaysVisBit = ThingTemplate::ra3KindOfBit("ALWAYS_VISIBLE");
+				static const Int s_alwaysVisBit = RA3GameObjectTemplate::kindOfBit("ALWAYS_VISIBLE");
 				const ThingTemplate *nt = node->getTemplate();
-				const bool alwaysVis = nt && nt->hasRA3KindOf() && s_alwaysVisBit >= 0 && nt->hasRA3KindOfBit(s_alwaysVisBit);
+				const bool alwaysVis = nt && RA3GameObjectTemplate::of(nt).hasKindOf() && s_alwaysVisBit >= 0 && RA3GameObjectTemplate::of(nt).hasKindOfBit(s_alwaysVisBit);
 				const bool playerUsesShroud = player->getPlayerType() == PLAYER_HUMAN && (!TheGlobalData || TheGlobalData->m_shroudOn);
 				nodeSeen = alwaysVis || !playerUsesShroud || node->getShroudedStatus(player->getPlayerIndex()) == OBJECTSHROUD_CLEAR;
 			}
@@ -8400,7 +8405,7 @@ static void snapCornerRadii(float a, float b, Coord3D &pos, float angle)
 	const float c = cosf(angle), s = sinf(angle);
 	const float ox = c * a - s * b, oy = s * a + c * b;
 	const float x = pos.x + ox, y = pos.y + oy;
-	const float h = 0.70710677f, tx = RA3Buildability::gridTranslation();
+	const float h = 0.70710677f, tx = RA3BuildabilityGrid::gridTranslation();
 	float qx = (-h * y + h * x) + tx, qy = h * x + h * y;
 	qx = static_cast<float>(static_cast<int>(qx * (1.0f / 30.0f) + 0.5f) * 30);
 	qy = static_cast<float>(static_cast<int>(qy * (1.0f / 30.0f) + 0.5f) * 30);
@@ -8422,10 +8427,10 @@ void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
 	float b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
 	const char *specSnapOld = GGC_LOGIC_ENV("GGC_RA3_SPECTRUM_SNAP_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-	    !(specSnapOld != nullptr && specSnapOld[0] == '1') && g.getRA3Shapes() && !g.getRA3Shapes()->empty())
+	    !(specSnapOld != nullptr && specSnapOld[0] == '1') && RA3GeometryInfo::shapesOf(g) && !RA3GeometryInfo::shapesOf(g)->empty())
 	{
 		float maxA = 0.0f, maxB = 0.0f;
-		for (const GeometryInfo::RA3Shape &sh : *g.getRA3Shapes())
+		for (const RA3GeometryShape &sh : *RA3GeometryInfo::shapesOf(g))
 		{
 			const float rx = fabsf(sh.x) + sh.majorRadius;
 			const float ry = fabsf(sh.y) + (sh.type == GEOMETRY_BOX ? sh.minorRadius : sh.majorRadius);
@@ -8438,13 +8443,13 @@ void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
 			b = maxB * scale;
 		}
 	}
-	if (RA3Buildability::footprintExitGridOn())
+	if (RA3BuildabilityGrid::footprintExitGridOn())
 	{
-		const RA3BuildabilityModuleData *pd = RA3Buildability::dataOf(t);
-		if (pd && pd->m_placementShape.shape != 0)
+		const RA3GeometryInfo::PlacementShape &shape = RA3GeometryInfo::of(t).getPlacementShape();
+		if (shape.shape != 0)
 		{
-			a = pd->m_placementShape.major * scale;
-			b = (pd->m_placementShape.shape == 3 ? pd->m_placementShape.minor : pd->m_placementShape.major) * scale;
+			a = shape.major * scale;
+			b = (shape.shape == 3 ? shape.minor : shape.major) * scale;
 		}
 	}
 	snapCornerRadii(a, b, pos, angle);
@@ -8490,7 +8495,7 @@ bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, flo
 		snapCorner(placed, pos, angle);
 	}
 	else
-		RA3Buildability::snapToGrid(pos, angle);
+		RA3BuildabilityGrid::snapToGrid(pos, angle);
 	if (!on() || !placed || !player)
 		return false;
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -8503,7 +8508,7 @@ bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, flo
 
 bool dragOn()
 {
-	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_DRAGROT_OLD"));
+	return Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_DRAGROT_OLD"));
 }
 
 bool dragStarts(double dx, double dy, bool *atOnce)
@@ -8518,7 +8523,7 @@ bool dragStarts(double dx, double dy, bool *atOnce)
 bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, const Coord3D &to, float &angle)
 {
 	// B129E0 (E2 capstone): the angle from the building's place to the mouse's ground point (fpatan), through 544E30; the place
-	// through 544E40 again, with the new angle (GGC_RA3_PLACE_CORNER_OLD=1: RA3Buildability::snapToGrid); then A867A0 (on a hint:
+	// through 544E40 again, with the new angle (GGC_RA3_PLACE_CORNER_OLD=1: RA3BuildabilityGrid::snapToGrid); then A867A0 (on a hint:
 	// its place and angle, the preview's angle too). The original keeps the place it gets as the next drag's (its entry +0xC)
 	pos.z = surface(pos.x, pos.y);
 	angle = atan2f(to.y - pos.y, to.x - pos.x);
@@ -8528,7 +8533,7 @@ bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, con
 		snapCorner(placed, pos, angle);
 	}
 	else
-		RA3Buildability::snapToGrid(pos, angle);
+		RA3BuildabilityGrid::snapToGrid(pos, angle);
 	if (!on() || !placed || !player)
 		return false;
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -8618,7 +8623,7 @@ static Real defenseWeaponRadiusOf(const Object *o)
 	if (!o)
 		return 0.0f;
 	Real best = 0.0f;
-	for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+	for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 		if (const Weapon *w = o->getWeaponInWeaponSlot((WeaponSlotType)s))
 			best = std::max(best, w->getAttackRange(o));
 	return best > 0.0f ? o->getGeometryInfo().getBoundingCircleRadius() + best : 0.0f;
@@ -8631,7 +8636,7 @@ static Real templateDefenseWeaponRadiusOf(const ThingTemplate *t)
 	const WeaponTemplateSet *ws = t->findWeaponTemplateSet(WeaponSetFlags());
 	Real best = 0.0f;
 	if (ws)
-		for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 			if (const WeaponTemplate *wt = ws->getNth((WeaponSlotType)s))
 				best = std::max(best, wt->getAttackRange(WeaponBonus()));
 	return best > 0.0f ? t->getTemplateGeometryInfo().getBoundingCircleRadius() + best : 0.0f;
@@ -8645,10 +8650,10 @@ bool buildCloudBoxAddOn()
 
 bool footprintExitGridOn()
 {
-	return RA3Buildability::footprintExitGridOn() != FALSE;
+	return RA3BuildabilityGrid::footprintExitGridOn() != FALSE;
 }
 
-static void appendBuildAreaBoxes(const RA3BuildabilityModuleData *bd, const Coord3D &pos, Real heading, Real tx,
+static void appendBuildAreaBoxes(const RA3ProjectedBuildabilityInfo *bd, const Coord3D &pos, Real heading, Real tx,
                                  const ThingTemplate *filterWhat, const AsciiString &placementType,
                                  std::vector<RangeBox> &out)
 {
@@ -8665,12 +8670,12 @@ static void appendBuildAreaBoxes(const RA3BuildabilityModuleData *bd, const Coor
 	while (d <= -3.14159265f)
 		d += 6.2831853f;
 	const Real cs = fabsf(cosf(d)), sn = fabsf(sinf(d));
-	for (const RA3BuildabilityModuleData::Area &a : bd->m_areas)
+	for (const RA3ProjectedBuildabilityInfo::Area &a : bd->m_areas)
 	{
 		if (a.radiusX <= 0.0f)
 			continue;
 		const Real ry = a.radiusY > 0.0f ? a.radiusY : a.radiusX;
-		if (filterWhat && placementType.isNotEmpty() && !RA3Buildability::areaTakes(a, filterWhat, placementType))
+		if (filterWhat && placementType.isNotEmpty() && !RA3BuildabilityGrid::areaTakes(a, filterWhat, placementType))
 			continue;
 		const Real hx = sn * a.radiusX + cs * ry, hy = cs * a.radiusX + sn * ry;
 		RangeBox rb;
@@ -8694,7 +8699,7 @@ void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx)
 	Player *me = localPlayer();
 	if (!me)
 		return;
-	outGridTx = RA3Buildability::gridTranslation();
+	outGridTx = RA3BuildabilityGrid::gridTranslation();
 	static Int s_conYardBit = -2, s_outpostBit = -2;
 	if (s_conYardBit == -2)
 	{
@@ -8705,7 +8710,7 @@ void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx)
 	if (gd != nullptr && gGhostOf != nullptr)
 	{
 		const bool anyRange = (gGridKey.what == gGhostOf && gGridKey.yard == INVALID_ID && gridUnpackAnyRangeOn());
-		const RA3BuildabilityModuleData *placedBd = RA3Buildability::dataOf(gGhostOf);
+		const RA3ProjectedBuildabilityInfo *placedBd = RA3ProjectedBuildabilityInfo::of(gGhostOf);
 		const AsciiString placementType = placedBd ? placedBd->m_placementType : AsciiString::TheEmptyString;
 		if (!anyRange)
 		{
@@ -8715,7 +8720,7 @@ void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx)
 					continue;
 				if (o->getControllingPlayer() != me && (!o->getTeam() || me->getRelationship(o->getTeam()) != ALLIES))
 					continue;
-				appendBuildAreaBoxes(RA3Buildability::dataOf(o->getTemplate()), *o->getPosition(), o->getOrientation(),
+				appendBuildAreaBoxes(RA3ProjectedBuildabilityInfo::of(o->getTemplate()), *o->getPosition(), o->getOrientation(),
 				                     outGridTx, gGhostOf, placementType, out);
 			}
 		}
@@ -8730,8 +8735,8 @@ void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx)
 	if (!sel || sel->isEffectivelyDead() || sel->getControllingPlayer() != me || sel->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
 	const ThingTemplate *st = sel->getTemplate();
-	const bool isYardOrOutpost = (s_conYardBit >= 0 && st->hasRA3KindOfBit(s_conYardBit)) ||
-	                             (s_outpostBit >= 0 && st->hasRA3KindOfBit(s_outpostBit)) ||
+	const bool isYardOrOutpost = (s_conYardBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_conYardBit)) ||
+	                             (s_outpostBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_outpostBit)) ||
 	                             (RA3ConstructionQueue::of(sel) != nullptr);
 	if (!isYardOrOutpost)
 		return;
@@ -8741,7 +8746,7 @@ void rangeBoxes(std::vector<RangeBox> &out, float &outGridTx)
 			continue;
 		if (o->getControllingPlayer() != me && (!o->getTeam() || me->getRelationship(o->getTeam()) != ALLIES))
 			continue;
-		appendBuildAreaBoxes(RA3Buildability::dataOf(o->getTemplate()), *o->getPosition(), o->getOrientation(),
+		appendBuildAreaBoxes(RA3ProjectedBuildabilityInfo::of(o->getTemplate()), *o->getPosition(), o->getOrientation(),
 		                     outGridTx, nullptr, AsciiString::TheEmptyString, out);
 	}
 }
@@ -8766,7 +8771,7 @@ void rangeCircles(std::vector<RangeCircle> &out)
 	if (gd != nullptr && gGhostOf != nullptr)
 	{
 		const bool anyRange = (gGridKey.what == gGhostOf && gGridKey.yard == INVALID_ID && gridUnpackAnyRangeOn());
-		const RA3BuildabilityModuleData *placedBd = RA3Buildability::dataOf(gGhostOf);
+		const RA3ProjectedBuildabilityInfo *placedBd = RA3ProjectedBuildabilityInfo::of(gGhostOf);
 		const AsciiString placementType = placedBd ? placedBd->m_placementType : AsciiString::TheEmptyString;
 		if (!anyRange)
 		{
@@ -8776,10 +8781,10 @@ void rangeCircles(std::vector<RangeCircle> &out)
 					continue;
 				if (o->getControllingPlayer() != me && (!o->getTeam() || me->getRelationship(o->getTeam()) != ALLIES))
 					continue;
-				const RA3BuildabilityModuleData *bd = RA3Buildability::dataOf(o->getTemplate());
+				const RA3ProjectedBuildabilityInfo *bd = RA3ProjectedBuildabilityInfo::of(o->getTemplate());
 				if (!bd || bd->m_areas.empty() || bd->m_areas[0].radiusX <= 0.0f)
 					continue;
-				if (placementType.isNotEmpty() && !RA3Buildability::areaTakes(bd->m_areas[0], gGhostOf, placementType))
+				if (placementType.isNotEmpty() && !RA3BuildabilityGrid::areaTakes(bd->m_areas[0], gGhostOf, placementType))
 					continue;
 				RangeCircle rc;
 				rc.x = o->getPosition()->x;
@@ -8800,12 +8805,12 @@ void rangeCircles(std::vector<RangeCircle> &out)
 		}
 		if (gGhostOf->isKindOf(KINDOF_STRUCTURE) && gGhostOf->isKindOf(KINDOF_CAN_ATTACK))
 		{
-			const Int wCat = gGhostOf->getRA3WeaponCategory();
+			const Int wCat = RA3GameObjectTemplate::of(gGhostOf).getWeaponCategory();
 			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 			{
 				if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || o->getControllingPlayer() != me)
 					continue;
-				if (!o->isKindOf(KINDOF_STRUCTURE) || !o->isKindOf(KINDOF_CAN_ATTACK) || o->getTemplate()->getRA3WeaponCategory() != wCat)
+				if (!o->isKindOf(KINDOF_STRUCTURE) || !o->isKindOf(KINDOF_CAN_ATTACK) || RA3GameObjectTemplate::of(o->getTemplate()).getWeaponCategory() != wCat)
 					continue;
 				const Real rad = defenseWeaponRadiusOf(o);
 				if (rad > 0.0f)
@@ -8825,8 +8830,8 @@ void rangeCircles(std::vector<RangeCircle> &out)
 	if (!sel || sel->isEffectivelyDead() || sel->getControllingPlayer() != me || sel->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
 	const ThingTemplate *st = sel->getTemplate();
-	const bool isYardOrOutpost = (s_conYardBit >= 0 && st->hasRA3KindOfBit(s_conYardBit)) ||
-	                             (s_outpostBit >= 0 && st->hasRA3KindOfBit(s_outpostBit)) ||
+	const bool isYardOrOutpost = (s_conYardBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_conYardBit)) ||
+	                             (s_outpostBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_outpostBit)) ||
 	                             (RA3ConstructionQueue::of(sel) != nullptr);
 	if (isYardOrOutpost)
 	{
@@ -8836,7 +8841,7 @@ void rangeCircles(std::vector<RangeCircle> &out)
 				continue;
 			if (o->getControllingPlayer() != me && (!o->getTeam() || me->getRelationship(o->getTeam()) != ALLIES))
 				continue;
-			const RA3BuildabilityModuleData *bd = RA3Buildability::dataOf(o->getTemplate());
+			const RA3ProjectedBuildabilityInfo *bd = RA3ProjectedBuildabilityInfo::of(o->getTemplate());
 			if (!bd || bd->m_areas.empty() || bd->m_areas[0].radiusX <= 0.0f)
 				continue;
 			out.push_back(RangeCircle{o->getPosition()->x, o->getPosition()->y, bd->m_areas[0].radiusX, 0});
@@ -8845,12 +8850,12 @@ void rangeCircles(std::vector<RangeCircle> &out)
 	}
 	if (sel->isKindOf(KINDOF_STRUCTURE) && sel->isKindOf(KINDOF_CAN_ATTACK))
 	{
-		const Int wCat = st->getRA3WeaponCategory();
+		const Int wCat = RA3GameObjectTemplate::of(st).getWeaponCategory();
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		{
 			if (o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || o->getControllingPlayer() != me)
 				continue;
-			if (!o->isKindOf(KINDOF_STRUCTURE) || !o->isKindOf(KINDOF_CAN_ATTACK) || o->getTemplate()->getRA3WeaponCategory() != wCat)
+			if (!o->isKindOf(KINDOF_STRUCTURE) || !o->isKindOf(KINDOF_CAN_ATTACK) || RA3GameObjectTemplate::of(o->getTemplate()).getWeaponCategory() != wCat)
 				continue;
 			const Real rad = defenseWeaponRadiusOf(o);
 			if (rad > 0.0f)
@@ -8858,7 +8863,7 @@ void rangeCircles(std::vector<RangeCircle> &out)
 		}
 		return;
 	}
-	if (s_broadcastInvisBit >= 0 && st->hasRA3KindOfBit(s_broadcastInvisBit))
+	if (s_broadcastInvisBit >= 0 && RA3GameObjectTemplate::of(st).hasKindOfBit(s_broadcastInvisBit))
 	{
 		static const NameKeyType invisKey = NAMEKEY("RA3InvisibilityBroadcastUpdate");
 		const RA3InvisibilityBroadcastUpdate *ib = static_cast<const RA3InvisibilityBroadcastUpdate *>(sel->findUpdateModule(invisKey));

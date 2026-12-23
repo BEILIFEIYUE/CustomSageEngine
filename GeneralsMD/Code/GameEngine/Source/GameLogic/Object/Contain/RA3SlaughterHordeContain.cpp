@@ -33,6 +33,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -160,7 +161,7 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			}
 		}
 		experience = (Int)ceilf(back);
-		RA3ExperienceTracker *tracker = us->getRA3ExperienceTracker();
+		RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(us);
 		if (experience > 0 && tracker != nullptr && tracker->isAcceptingExperiencePoints())
 			tracker->addExperiencePoints(experience, TRUE);
 		else

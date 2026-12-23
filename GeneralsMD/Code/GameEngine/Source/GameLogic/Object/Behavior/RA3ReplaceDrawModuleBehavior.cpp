@@ -37,6 +37,7 @@
 #include "GameLogic/Module/RA3ReplaceDrawModuleBehavior.h"
 #include "GameLogic/Module/RA3StoreTemplateIDBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -130,7 +131,7 @@ void RA3ReplaceDrawModuleBehavior::applyOnBirth( Object *obj )
 		!(orbOld != nullptr && orbOld[0] == '1'))
 	{
 		if (Drawable *dr = obj->getDrawable())
-			dr->setRA3StoreReplacementTemplate(name);
+			RA3DrawableExtension::setStoreReplacementTemplate(dr, name);
 	}
 	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: born, store of player %d gives %s (%u left)\n",

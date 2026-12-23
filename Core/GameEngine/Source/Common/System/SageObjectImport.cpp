@@ -22,6 +22,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/SageEnums.h"
 #include "Common/SageTokenized.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <map>
@@ -1789,21 +1790,17 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 	int projectileCount = 0;
 	bool projectileOffsets = false, projectilesCollideThemselves = false;
 	std::map<int, std::vector<BinaryWeaponEffectSpec> > binDelayed, binSavedDelayed;
+	// Red Alert 3: one record for each nugget, in the data's order
+	std::vector<BinaryRA3NuggetSpec> binNuggets;
 	std::map<std::string, std::pair<std::vector<std::string>, std::vector<BinaryWeaponEffectSpec> > > binUpgraded;
 	std::string upgradeNamesKey;
 	std::vector<std::string> upgradeNamesVec;
 
 	const bool r4Weapon = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
 	const bool r4NugFrames = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_FRAMES_OLD")[0] == '1');
-	const bool r4UpgOrder = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGNUG_ORDER_OLD")[0] == '1');
 	const bool r4VetProj = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD")[0] == '1');
 	const bool r4TestType = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD") && GGC_LOGIC_ENV("GGC_RA3_NUGGET_TESTTYPE_OLD")[0] == '1');
 	const bool r4PowerNugget = r4Weapon && !(GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_OLD")[0] == '1');
-	const bool r4DelayF = r4NugFrames || r4UpgOrder;
-	std::map<std::pair<int, int>, std::vector<BinaryWeaponEffectSpec> > binDelayedF, binSavedDelayedF;
-	std::vector<std::pair<std::string, std::vector<BinaryWeaponEffectSpec> > > binUpgOrdered, binUpgOrderedDelays, binSplitDelays;
-	int upgOrderedCount = 0;
-
 	auto flushUpgraded = [&]()
 	{
 		if (upgradeNamesKey.empty())
@@ -1814,45 +1811,15 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		ugEntry.second.insert(ugEntry.second.end(), binEffects.begin(), binEffects.end());
 		for (const auto &d : binDelayed)
 			ugEntry.second.insert(ugEntry.second.end(), d.second.begin(), d.second.end());
-		if (r4UpgOrder)
-		{
-			const std::string own = name + "_UpgO" + std::to_string(++upgOrderedCount);
-			std::vector<BinaryWeaponEffectSpec> body = binEffects;
-			for (const auto &d : binDelayedF)
-			{
-				const std::string later = own + "_Delay" + std::to_string(d.first.first) + "F" + std::to_string(d.first.second);
-				binUpgOrderedDelays.push_back(std::make_pair(later, d.second));
-				BinaryWeaponEffectSpec de;
-				de.type = BinaryWeaponEffectSpec::EFF_DELAYED;
-				de.durationMs = (uint32_t)d.first.first;
-				de.ra3Frames1 = r4NugFrames ? d.first.second : -1;
-				de.targetName = later;
-				body.push_back(std::move(de));
-			}
-			if (!body.empty())
-			{
-				binUpgOrdered.push_back(std::make_pair(own, std::move(body)));
-				BinaryWeaponEffectSpec ue;
-				ue.type = BinaryWeaponEffectSpec::EFF_UPGRADED;
-				ue.upgradeNames = upgradeNamesVec;
-				ue.targetName = own;
-				ue.ra3Switch = 2; // UPGNUG_ORDER
-				ue.ra3SwitchNew = true;
-				binSavedEffects.push_back(std::move(ue));
-			}
-		}
 		binEffects.swap(binSavedEffects);
 		binDelayed.swap(binSavedDelayed);
 		binSavedEffects.clear();
 		binSavedDelayed.clear();
-		binDelayedF.swap(binSavedDelayedF);
-		binSavedDelayedF.clear();
 		upgradeNamesKey.clear();
 		upgradeNamesVec.clear();
 	};
 
 	const bool ra3Rules = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
-	std::vector<BinaryWeaponNuggetCheckSpec> binNuggetChecks;
 	const bool powerNuggetsOld = GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ZERO_DAMAGE_OLD")[0] == '1';
 	const bool hintedPower = ra3Rules && !powerNuggetsOld &&
 	                         ref(t.object("WeaponAiHintInfo"), "UseAsWarheadForDamageCalculations", "WeaponTemplate") != nullptr;
@@ -1864,127 +1831,108 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			for (uint32_t off : n.valueList("RequiredUpgrade"))
 				if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
 					forbidHeld.insert(u);
-	std::string forbidNamesLog;
-	std::vector<std::string> forbidNamesVec;
-	bool forbidLeech = false;
-	size_t forbidFrom = 0;
-	std::map<int, size_t> forbidDelayedFrom;
-	std::map<std::pair<int, int>, size_t> forbidDelayedFFrom;
-	auto startForbidden = [&](const TokenObject &n)
+	// what the nugget just read does (binEffects, binDelayed) goes into its own record
+	auto closeNugget = [&]()
 	{
-		forbidLeech = false;
-		forbidNamesLog.clear();
-		forbidNamesVec.clear();
-		forbidDelayedFrom.clear();
-		forbidDelayedFFrom.clear();
-		if (!ra3Rules)
+		if (binNuggets.empty())
 			return;
-		bool held = false;
-		for (uint32_t off : n.valueList("ForbiddenUpgrade"))
-			if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
-			{
-				held |= forbidHeld.count(u) != 0;
-				const Asset *ua = opt.find ? opt.find("UpgradeTemplate", u) : nullptr;
-				const std::string un = opt.prefix + (ua ? std::string(ua->instanceName()) : "Upgrade_" + hex(u).substr(1));
-				forbidNamesLog += " " + un;
-				forbidNamesVec.push_back(un);
-			}
-		forbidLeech = held && !forbidNamesVec.empty();
-		forbidFrom = binEffects.size();
-		for (const auto &d : binDelayed)
-			forbidDelayedFrom[d.first] = d.second.size();
-		for (const auto &d : binDelayedF)
-			forbidDelayedFFrom[d.first] = d.second.size();
-	};
-	auto markForbidden = [&]()
-	{
-		if (forbidNamesVec.empty())
-			return;
-		int marked = 0;
-		auto markVec = [&](std::vector<BinaryWeaponEffectSpec> &vec, size_t from)
+		BinaryRA3NuggetSpec &nug = binNuggets.back();
+		BinaryWeaponEffectSpec *made = nullptr;
+		if (!binEffects.empty())
+			made = &binEffects.front();
+		else if (!binDelayed.empty())
 		{
-			for (size_t i = std::min(from, vec.size()); i < vec.size(); ++i)
-			{
-				vec[i].ra3ForbiddenUpgrades = forbidNamesVec;
-				if (forbidLeech)
-					vec[i].ra3ForbiddenLeechHeld = true;
-				++marked;
-			}
-		};
-		markVec(binEffects, forbidFrom);
-		for (auto &d : binDelayed)
-		{
-			const auto f = forbidDelayedFrom.find(d.first);
-			markVec(d.second, f == forbidDelayedFrom.end() ? 0 : f->second);
+			nug.delayMs = binDelayed.begin()->first;
+			made = &binDelayed.begin()->second.front();
 		}
-		for (auto &d : binDelayedF)
+		if (made != nullptr)
 		{
-			const auto f = forbidDelayedFFrom.find(d.first);
-			markVec(d.second, f == forbidDelayedFFrom.end() ? 0 : f->second);
+			// (what its target check reads was set as it was opened)
+			if (made->scalars.empty())
+				made->scalars = std::move(nug.effect.scalars);
+			if (made->damageType.empty())
+			{
+				made->damageType = nug.effect.damageType;
+				made->amount = nug.effect.damageType.empty() ? made->amount : nug.effect.amount;
+			}
+			nug.effect = std::move(*made);
+			nug.acts = true;
 		}
-		if (marked == 0)
-			res.notes.push_back(std::string(w.name) + ": a nugget's ForbiddenUpgrade" + forbidNamesLog + ": no effect to mark");
-		forbidNamesLog.clear();
-		forbidNamesVec.clear();
-		forbidDelayedFrom.clear();
-		forbidDelayedFFrom.clear();
+		binEffects.clear();
+		binDelayed.clear();
 	};
 
 	for (const TokenObject &n : t.list("Nuggets"))
 	{
 		if (ra3Rules)
 		{
-			BinaryWeaponNuggetCheckSpec nc;
-			nc.kind = BinaryWeaponNuggetCheckSpec::KIND_ATTACK;
-			if (n.isType("TintObjectsNugget") || n.isType("InformTargetNugget"))
-				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_NOT_ATTACK;
-			else if (n.isType("LuaEventNugget"))
-				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_ALWAYS;
-			else if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget") ||
-			         n.isType("DOTNugget") || n.isType("FireOnObjectsNugget") || n.isType("LeechPercentMaxHealthDamageNugget") ||
-			         n.isType("GrapplingHookNugget") || n.isType("DamageAndSpawnNugget"))
-				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_DAMAGE;
-			else if (n.isType("ProjectileNugget"))
-				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_PROJECTILE;
-			else if (n.isType("DamageContainedNugget"))
-				nc.kind = BinaryWeaponNuggetCheckSpec::KIND_CONTAINED;
+			closeNugget();
+			BinaryRA3NuggetSpec nug;
+			nug.typeId = n.type();
+			nug.alwaysLegal = n.isType("LuaEventNugget");
 			if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
 			{
+				nug.requiresUpgrade = true;
 				for (uint32_t off : n.valueList("RequiredUpgrade"))
 					if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
-						nc.upgradeNames.push_back(upgrade(u));
-				if (nc.upgradeNames.empty())
-					nc.upgradeNames.push_back("RA3_NO_SUCH_UPGRADE");
+						nug.requiredUpgrades.push_back(upgrade(u));
 			}
-			nc.filter = nuggetFilter(n);
-			if (nc.kind == BinaryWeaponNuggetCheckSpec::KIND_DAMAGE)
+			bool held = false;
+			for (uint32_t off : n.valueList("ForbiddenUpgrade"))
+				if (const uint32_t u = refIdAt(n, off, "UpgradeTemplate"))
+				{
+					held |= forbidHeld.count(u) != 0;
+					const Asset *ua = opt.find ? opt.find("UpgradeTemplate", u) : nullptr;
+					nug.forbiddenUpgrades.push_back(opt.prefix + (ua ? std::string(ua->instanceName()) : "Upgrade_" + hex(u).substr(1)));
+				}
+			nug.forbiddenLeechHeld = held;
+			nug.filter = nuggetFilter(n);
+			// what its target check reads, also of one that does nothing
+			if (n.isType("DamageNugget") || n.isType("LineDamageNugget") || n.isType("LeechHealthDamageNugget") ||
+			    n.isType("DOTNugget") || n.isType("FireOnObjectsNugget") || n.isType("LeechPercentMaxHealthDamageNugget") ||
+			    n.isType("GrapplingHookNugget"))
 			{
-				nc.amount = n.getFloat("Damage");
-				nc.damageType = damageType(n.getInt("DamageType"));
+				nug.effect.amount = n.getFloat("Damage");
+				nug.effect.damageType = damageType(n.getInt("DamageType"));
 				for (const TokenObject &sd : n.list("DamageScalarDetails"))
 				{
 					if (!sd.list("RequiredUpgrade").empty() || !sd.valueList("RequiredUpgrade").empty())
 						continue;
 					const TokenObject sf = sd.object("Filter");
-					nc.scalars.push_back(std::make_pair(sd.getFloat("Scalar", 1.0f), sf.valid() ? objectFilter(sf) : std::string("ALL")));
+					BinaryWeaponDamageScalarSpec sc;
+					sc.scalarFraction = sd.getFloat("Scalar", 1.0f);
+					sc.hasRaw = true;
+					sc.ra3Raw = sd.getFloat("Scalar", 1.0f);
+					sc.filter = sf.valid() ? objectFilter(sf) : std::string("ALL");
+					nug.effect.scalars.push_back(std::move(sc));
 				}
 			}
-			else if (nc.kind == BinaryWeaponNuggetCheckSpec::KIND_PROJECTILE)
+			else if (n.isType("ProjectileNugget"))
 			{
 				if (const Asset *wh = ref(n, "WarheadTemplate", "WeaponTemplate"))
-					nc.warheadName = weapon(*wh, depth + 1);
+					nug.effect.targetName = weapon(*wh, depth + 1);
 			}
-			else if (nc.kind == BinaryWeaponNuggetCheckSpec::KIND_CONTAINED)
+			else if (n.isType("DamageContainedNugget"))
 			{
 				const TokenObject inside = n.object("DamageObjectFilter");
 				if (inside.valid())
-					nc.insideFilter = objectFilter(inside);
+					nug.effect.secondFilter = objectFilter(inside);
 			}
-			binNuggetChecks.push_back(std::move(nc));
+			if (n.isType("DamageNugget") || n.isType("DamageContainedNugget"))
+				nug.delayFrames = ra3NuggetTrunc(n.getFloat("DelayTimeSeconds"));
+			else if (n.isType("MetaImpactNugget"))
+				nug.delayFrames = ra3NuggetCeil(n.getFloat("ShockwaveDelaySeconds"));
+			const bool never = nug.requiresUpgrade && nug.requiredUpgrades.empty();
+			binNuggets.push_back(std::move(nug));
+			if (never)
+			{
+				res.skipped.push_back(std::string(w.name) + ": " + moduleName(n.type()) + " (needs an upgrade)");
+				continue;
+			}
 		}
-		markForbidden();
-		flushUpgraded();
-		if (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty())
+		else
+			flushUpgraded();
+		if (!ra3Rules && (!n.list("RequiredUpgrade").empty() || !n.valueList("RequiredUpgrade").empty()))
 		{
 			std::string namesKey;
 			std::vector<std::string> namesVec;
@@ -2004,9 +1952,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			upgradeNamesVec = std::move(namesVec);
 			binSavedEffects.swap(binEffects);
 			binSavedDelayed.swap(binDelayed);
-			binSavedDelayedF.swap(binDelayedF);
 		}
-		startForbidden(n);
 		const std::string filter = nuggetFilter(n);
 		bool skipStunned = false;
 		{
@@ -2112,8 +2058,6 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 				e.scalars.push_back(std::move(sc));
 			}
 			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000.0f);
-			if (r4DelayF && delayMs > 0)
-				binDelayedF[std::make_pair(delayMs, ra3NuggetTrunc(n.getFloat("DelayTimeSeconds")))].push_back(e);
 			if (delayMs > 0)
 				binDelayed[delayMs].push_back(std::move(e));
 			else
@@ -2208,8 +2152,6 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			if (inside.valid())
 				e.secondFilter = objectFilter(inside);
 			const int delayMs = (int)roundf(n.getFloat("DelayTimeSeconds") * 1000.0f);
-			if (r4DelayF && delayMs > 0)
-				binDelayedF[std::make_pair(delayMs, ra3NuggetTrunc(n.getFloat("DelayTimeSeconds")))].push_back(e);
 			if (delayMs > 0)
 				binDelayed[delayMs].push_back(std::move(e));
 			else
@@ -2309,8 +2251,6 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 				}
 			}
 			const int shockDelayMs = (int)roundf(n.getFloat("ShockwaveDelaySeconds") * 1000.0f);
-			if (r4DelayF && shockDelayMs > 0)
-				binDelayedF[std::make_pair(shockDelayMs, ra3NuggetCeil(n.getFloat("ShockwaveDelaySeconds")))].push_back(e);
 			if (shockDelayMs > 0)
 				binDelayed[shockDelayMs].push_back(std::move(e));
 			else
@@ -2594,11 +2534,15 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			e.filter = filter;
 			binEffects.push_back(std::move(e));
 		}
+		else if (ra3Rules && n.isType("ReportWeaponFiredStatNugget"))
+			binEffects.push_back(BinaryWeaponEffectSpec());
 		else
 			res.skipped.push_back(std::string(w.name) + ": nugget " + hex(n.type()));
 	}
-	markForbidden();
-	flushUpgraded();
+	if (ra3Rules)
+		closeNugget();
+	else
+		flushUpgraded();
 
 	uint32_t affectsMask = 0;
 	{
@@ -2645,11 +2589,6 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			ue.type = BinaryWeaponEffectSpec::EFF_UPGRADED;
 			ue.upgradeNames = u.second.first;
 			ue.targetName = withIt;
-			if (r4UpgOrder)
-			{
-				ue.ra3Switch = 2; // UPGNUG_ORDER
-				ue.ra3SwitchNew = false;
-			}
 			binEffects.push_back(std::move(ue));
 		}
 	}
@@ -2663,58 +2602,16 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 		de.type = BinaryWeaponEffectSpec::EFF_DELAYED;
 		de.durationMs = (uint32_t)d.first;
 		de.targetName = later;
-		if (r4NugFrames)
-		{
-			std::vector<int> frames;
-			for (const auto &g : binDelayedF)
-				if (g.first.first == d.first)
-					frames.push_back(g.first.second);
-			if (frames.size() == 1)
-			{
-				de.ra3Frames1 = frames[0];
-				binEffects.push_back(std::move(de));
-			}
-			else if (frames.size() > 1)
-			{
-				de.ra3Switch = 1; // NUGGET_FRAMES
-				de.ra3SwitchNew = false;
-				binEffects.push_back(std::move(de));
-				for (const int f : frames)
-				{
-					const std::string split = later + "F" + std::to_string(f);
-					binSplitDelays.push_back(std::make_pair(split, binDelayedF[std::make_pair(d.first, f)]));
-					BinaryWeaponEffectSpec sde;
-					sde.type = BinaryWeaponEffectSpec::EFF_DELAYED;
-					sde.durationMs = (uint32_t)d.first;
-					sde.ra3Frames1 = f;
-					sde.targetName = split;
-					sde.ra3Switch = 1; // NUGGET_FRAMES
-					sde.ra3SwitchNew = true;
-					binEffects.push_back(std::move(sde));
-				}
-			}
-			else
-				binEffects.push_back(std::move(de));
-		}
-		else
-			binEffects.push_back(std::move(de));
+		binEffects.push_back(std::move(de));
 	}
 
-	for (auto &u : binUpgOrdered)
-		if (!u.second.empty() && done.insert("W:" + u.first).second)
-			emitSubWeapon(u.first, std::move(u.second), false);
-	for (auto &u : binUpgOrderedDelays)
-		if (!u.second.empty() && done.insert("W:" + u.first).second)
-			emitSubWeapon(u.first, std::move(u.second), true);
-	for (auto &u : binSplitDelays)
-		if (!u.second.empty() && done.insert("W:" + u.first).second)
-			emitSubWeapon(u.first, std::move(u.second), true);
-
-	std::string fireFX;
+	std::string fireFX, impactFX;
 	if (const Asset *fx = ref(t, "FireFX", "FXList"))
 	{
 		if (depth == 0)
 			fireFX = fxList(*fx);
+		else if (ra3Rules)
+			impactFX = fxList(*fx);
 		else
 		{
 			BinaryWeaponEffectSpec fxe;
@@ -2723,7 +2620,7 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 			binEffects.push_back(std::move(fxe));
 		}
 	}
-	if (binEffects.empty())
+	if (binEffects.empty() && impactFX.empty() && std::none_of(binNuggets.begin(), binNuggets.end(), [](const BinaryRA3NuggetSpec &s) { return s.acts; }))
 		res.notes.push_back(std::string(w.name) + ": no effect the engine knows, the weapon does nothing where it hits");
 
 	BinaryWeaponItem item;
@@ -2992,7 +2889,8 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 	if (ra3Rules)
 	{
 		item.ra3NuggetsGiven = true;
-		item.nuggetChecks = std::move(binNuggetChecks);
+		item.ra3Nuggets = std::move(binNuggets);
+		item.ra3ImpactFX = impactFX;
 	}
 	res.binaryWeapons.push_back(std::move(item));
 	return name;
@@ -3002,7 +2900,8 @@ std::string Importer::weaponBinary(const Asset &w, int depth)
 // what it does where it hits with Effect blocks (GameLogic/WeaponEffect.h), one per nugget.
 std::string Importer::weapon(const Asset &w, int depth)
 {
-	if (opt.directBinaryTemplates)
+	// (Red Alert 3's nuggets have no text form: always from the compiled data)
+	if (opt.directBinaryTemplates || currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
 		return weaponBinary(w, depth);
 	const std::string name = opt.prefix + w.instanceName();
 	if (done.count("W:" + name) || depth > 4)
@@ -10022,7 +9921,7 @@ void Importer::ra3CreateFXBlock(std::string &s, const TokenObject &t)
 }
 
 /// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: GARRISON_PARKED; R52TA-9, E2: 71F570 reads KindOf 251 of the container's owner)
-/// "RA3KindOfExtra"'s AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED (ThingTemplate::RA3KindOfExtra; the data: AlliedBomberAircraft
+/// "RA3KindOfExtra"'s AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED (RA3GameObjectTemplate::RA3KindOfExtra; the data: AlliedBomberAircraft
 /// alone; CAMP_AlliedBomberAircraft_Infantry_1 / _2 take it off, "-AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED"). Written whatever
 /// the rules (a name: its one reader, OpenContain::isValidContainerFor, has the gate). Not inlined (Importer::object's frame)
 #if defined(_MSC_VER)
@@ -10454,17 +10353,16 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// when not 50
 			const float heightVariation = b.getFloat("AllowedBuildabilityHeightVariation", 50.0f);
 			const std::string height = heightVariation != 50.0f ? " HEIGHT " + num(heightVariation) : std::string();
-			areas += "    Area = " + num(rx) + " " + num(ry) + height + types + restriction + "\n";
+			areas += "  RA3BuildArea = " + num(rx) + " " + num(ry) + height + types + restriction + "\n";
 		}
 		const bool placed = placement && strcmp(placement, "INVALID") != 0;
 		const bool unitPlaced = hasKindOf(t, "UNIT_BUILT_LIKE_STRUCTURE");
 		if (placed || unitPlaced || !areas.empty())
 		{
-			s += "  Behavior = RA3Buildability ModuleTag_RA3Buildability\n";
 			if (placed)
-				s += std::string("    PlacementType = ") + placement + "\n";
+				s += std::string("  RA3PlacementType = ") + placement + "\n";
 			if (queue && strcmp(queue, "INVALID") != 0)
-				s += std::string("    QueueType = ") + queue + "\n";
+				s += std::string("  RA3PlacementQueue = ") + queue + "\n";
 			// (R7.8 (2)) where it may be put down: on land (not CAN_NOT_BUILD_ON_LAND: a naval yard), on water
 			// (CAN_BUILD_ON_WATER), on deep water (CAN_BUILD_ON_DEEP_WATER); BaseStructure has both water kinds, the
 			// barracks and the war factories take them away
@@ -10476,8 +10374,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					on += " WATER";
 				if (hasKindOf(t, "CAN_BUILD_ON_DEEP_WATER"))
 					on += " DEEP_WATER";
-				if (on != " LAND")
-					s += "    BuildOn =" + (on.empty() ? std::string(" NOWHERE") : on) + "\n";
+				s += "  RA3BuildOn =" + (on.empty() ? std::string(" NOWHERE") : on) + "\n";
 			}
 			// (rules 4, terrain package R40C-5 / M-42; IDA round 40 4F6940 / 98C300, E1) Geometry's PlacementShape (12 of the
 			// factions' buildings, all BOX: AlliedBaseDefense 15 x 15, the superweapons 60 x 45, ...): RA3PlacementShape = <type>
@@ -10490,14 +10387,14 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				{
 					const char *type = enumName(GeometryTypeNames, ps.getInt("Type"));
 					const uint32_t off = ps.offset("Offset");
-					s += std::string("    RA3PlacementShape = ") +
+					s += std::string("  RA3PlacementShape = ") +
 					     (type && !strcmp(type, "BOX") ? "BOX" : type && !strcmp(type, "CYLINDER") ? "CYLINDER" : "SPHERE") + " " +
 					     num(ps.getFloat("MajorRadius", 0)) + " " + num(ps.getFloat("MinorRadius", 0)) + " " + num(ps.getFloat("Height", 0)) +
 					     " " + num(off ? ps.floatAt(off) : 0.0f) + " " + num(off ? ps.floatAt(off + 4) : 0.0f) + " " +
 					     num(off ? ps.floatAt(off + 8) : 0.0f) + "\n";
 				}
 			}
-			s += areas + "  End\n";
+			s += areas;
 		}
 	}
 	// (R6.3) what the player must have to make it (GameDependency): every RequiredObject (each a line of its own: all
@@ -16254,13 +16151,7 @@ void Importer::collectCommandSetAndBuildability(const TokenObject &t, BinaryObje
 			}
 		}
 		bSpec->areas = std::move(areaSpecs);
-		BinaryModuleSpec ms;
-		ms.kind = BinaryModuleSpec::MOD_BUILDABILITY;
-		ms.moduleType = 0;
-		ms.className = "RA3Buildability";
-		ms.moduleTag = "ModuleTag_RA3Buildability";
-		ms.ext = std::move(bSpec);
-		bin.modules.push_back(std::move(ms));
+		bin.buildability = std::move(bSpec);
 	}
 }
 

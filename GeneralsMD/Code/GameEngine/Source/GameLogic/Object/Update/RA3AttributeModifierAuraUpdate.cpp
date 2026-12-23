@@ -41,6 +41,7 @@
 #include <cmath>
 #include <map>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 namespace
 {
@@ -171,8 +172,8 @@ void RA3AttributeModifierAuraUpdate::ra3Affect(Object *target)
 	const RA3AttributeModifierAuraUpdateModuleData *d = getRA3AttributeModifierAuraUpdateModuleData();
 	Object *obj = getObject();
 	const Bool ra3Cond = condOn();
-	static const Int s_ignoredInGui = ThingTemplate::ra3KindOfBit("IGNORED_IN_GUI");
-	if (ra3Cond && target->getTemplate()->hasRA3KindOfBit(s_ignoredInGui))
+	static const Int s_ignoredInGui = RA3GameObjectTemplate::kindOfBit("IGNORED_IN_GUI");
+	if (ra3Cond && RA3GameObjectTemplate::of(target->getTemplate()).hasKindOfBit(s_ignoredInGui))
 		return;
 	if (d->m_filter.isSet() && !d->m_filter.matches(target, obj))
 		return;

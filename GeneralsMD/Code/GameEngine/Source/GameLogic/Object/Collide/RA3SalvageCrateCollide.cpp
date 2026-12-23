@@ -40,6 +40,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3SalvageCrateCollide::RA3SalvageCrateCollide(Thing *thing, const ModuleData *moduleData)
@@ -120,11 +121,11 @@ Bool RA3SalvageCrateCollide::executeCrateBehavior(Object *other)
 //-------------------------------------------------------------------------------------------------
 Bool RA3SalvageCrateCollide::eligibleForLevel(Object *other) const
 {
-	if (other == nullptr || other->getRA3ExperienceTracker() == nullptr)
+	if (other == nullptr || RA3ObjectExtension::experienceTracker(other) == nullptr)
 		return FALSE;
-	if (other->getRA3ExperienceTracker()->getVeterancyLevel() == LEVEL_HEROIC)
+	if (RA3ObjectExtension::experienceTracker(other)->getVeterancyLevel() == LEVEL_HEROIC)
 		return FALSE;
-	if (!other->getRA3ExperienceTracker()->isTrainable())
+	if (!RA3ObjectExtension::experienceTracker(other)->isTrainable())
 		return FALSE;
 	return TRUE;
 }
@@ -141,8 +142,8 @@ Bool RA3SalvageCrateCollide::testLevelChance() const
 //-------------------------------------------------------------------------------------------------
 void RA3SalvageCrateCollide::doLevelGain(Object *other)
 {
-	if (other && other->getRA3ExperienceTracker())
-		other->getRA3ExperienceTracker()->gainExpForLevel(1);
+	if (other && RA3ObjectExtension::experienceTracker(other))
+		RA3ObjectExtension::experienceTracker(other)->gainExpForLevel(1);
 }
 
 //-------------------------------------------------------------------------------------------------

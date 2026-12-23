@@ -105,6 +105,12 @@
 #include "GameLogic/Weapon.h"
 #include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
 #include "Common/Radar.h"									// For TheRadar
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <map>
 #include <cstring>	// (S-C1) strcmp
 
@@ -233,7 +239,7 @@ const LocomotorTemplateVector* AIUpdateModuleData::findLocomotorTemplateVector(L
 	}
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the original's locomotor sets are the GameObject's (every AI module's): the AI module
 	// marked RA3FirstAIModule (the Sea-wing's AIUpdate, after its JetAIUpdate) gets the same
-	if (AIUpdateModuleData *other = tt->friend_getRA3FirstAIModuleInfo())
+	if (AIUpdateModuleData *other = tt->friend_getAdditionalAIModuleInfo())
 		if (other != self)
 			other->m_locomotorTemplates[set] = self->m_locomotorTemplates[set];
 }
@@ -1440,16 +1446,16 @@ UpdateSleepTime AIUpdateInterface::update()
 					subMachineSleep = tmp;
 			}
 		}
-		if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
+		if (RA3WeaponSet::of(obj).getIndependentSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
 		{
 			if (Object *victim = getCurrentVictim())
 			{
-				obj->fireIndependentWeapons(victim);
+				RA3WeaponSet::fireIndependent(obj, victim);
 				subMachineSleep = UPDATE_SLEEP_NONE;
 			}
 			else if (const Coord3D *vPos = getCurrentVictimPos())
 			{
-				obj->fireIndependentWeapons(vPos);
+				RA3WeaponSet::fireIndependent(obj, vPos);
 				subMachineSleep = UPDATE_SLEEP_NONE;
 			}
 		}
@@ -2216,7 +2222,7 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 	// whose weapon still reloads over its target loops round again, as the original's 811FC0 1 -> 1 (before, this "in range" gave no path
 	// and 85 failed: its attack ended). With GGC_RA3_BIRTH_RELOAD_ALL_OLD=1 (the HEAD's, the plane full and firing on its first pass): as
 	// before
-	const Bool ra3CircleNoRange = !landBound && RA3AIUpdateInterface::ra3CirclePathOn(source) && Weapon::ra3BirthReloadAllOn() && source->isAboveTerrain();
+	const Bool ra3CircleNoRange = !landBound && RA3AIUpdateInterface::ra3CirclePathOn(source) && RA3Weapon::ra3BirthReloadAllOn() && source->isAboveTerrain();
 	if (ra3CircleNoRange)
 	{
 	}
@@ -3700,7 +3706,7 @@ void AIUpdateInterface::privateIdle(CommandSourceType cmdSource)
 			}
 			RA3WeaponStatuses::set(me, "FORCE_ATTACKING", FALSE);
 			me->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_ATTACKING));
-			me->clearRA3WeaponFiringConditions();
+			RA3ObjectExtension::clearWeaponFiringConditions(me);
 		}
 	}
 
@@ -3757,7 +3763,7 @@ UpdateSleepTime AIUpdateInterface::updateAttackingLocomotorSet()
 	if (m_curLocomotorSet != LOCOMOTORSET_ATTACKING)
 		return UPDATE_SLEEP_FOREVER;
 	UnsignedInt lastShot = 0;
-	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)i))
 			lastShot = max(lastShot, w->getLastShotFrame());
 	const UnsignedInt until = lastShot + getCurLocomotorResubmergeDelay();
@@ -4621,7 +4627,7 @@ void AIUpdateInterface::privateExit( Object *objectToExit, CommandSourceType cmd
 #endif
 	}
 
-  if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
+  if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) && !RA3ObjectExtension::freezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
     return;
 
 	// we must go thru this state (rather than calling exitObjectViaDoor directly!),
@@ -4659,7 +4665,7 @@ void AIUpdateInterface::privateExitInstantly( Object *objectToExit, CommandSourc
 #endif
 	}
 
-  if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
+  if ( objectToExit->isDisabledByType( DISABLED_SUBDUED ) && !RA3ObjectExtension::freezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
     return;
 
 	// we must go thru this state (rather than calling exitObjectViaDoor directly!),
@@ -4699,7 +4705,7 @@ void AIUpdateInterface::doQuickExit( std::vector<Coord3D>* path )
 void AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourceType cmdSource )
 {
 
-  if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
+  if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) && !RA3ObjectExtension::freezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
     return;
 
 	// OpenCNC (V3 of the comparison with the original): in Red Alert 3 the player's order to let them out replaces what the
@@ -4727,7 +4733,7 @@ void AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourceTy
 void AIUpdateInterface::privateEvacuateInstantly( Int exposeStealthUnits, CommandSourceType cmdSource )
 {
 
-  if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
+  if ( getObject()->isDisabledByType( DISABLED_SUBDUED ) && !RA3ObjectExtension::freezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze (as a paralysis)
     return;
 
 
@@ -5526,7 +5532,7 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
 	const Bool rauChooserNew = Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
 	const Real baseVision = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
-	const Real tplMult = rauChooserNew ? obj->getTemplate()->getRA3VisionScanMultiplier() : 1.0f;
+	const Real tplMult = rauChooserNew ? RA3VisionInfo::of(obj->getTemplate()).getScanMultiplier() : 1.0f;
 	Real rangeToFindWithin = ra3ScanRadius > 0.0f ? ra3ScanRadius
 		: (baseVision * (tplMult > 1.0f ? tplMult : 1.0f));
 

@@ -25,6 +25,7 @@
 #include "Common/INI.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 namespace
 {
@@ -216,7 +217,7 @@ void RA3ModelConditionAudioLoopClientBehavior::clientUpdate()
 	if (!draw || !TheAudio)
 		return;
 	const RA3ModelConditionAudioLoopClientBehaviorModuleData *d = getRA3ModelConditionAudioLoopClientBehaviorModuleData();
-	const ModelConditionFlags now = draw->getDrawConditions();
+	const ModelConditionFlags now = RA3DrawableExtension::getDrawConditions(draw);
 	Int which = -1;
 	for (size_t i = 0; i < d->m_entries.size(); ++i)
 		if (now.testSetAndClear(d->m_entries[i].required, d->m_entries[i].excluded))

@@ -54,6 +54,11 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <cmath>
@@ -367,7 +372,7 @@ void RA3BezierProjectileUpdate::ra3FireHalf(const WeaponTemplate *w, const Objec
 			victim ? (unsigned)victim->getID() : 0u);
 	s_ra3SplitWeapon = w;
 	s_ra3SplitPhase = 1;
-	w->ra3DealNow(source->getID(), victim ? victim->getID() : INVALID_ID, victim ? victim->getPosition() : &at, bonus);
+	RA3WeaponTemplate::of(w).ra3DealNow(source->getID(), victim ? victim->getID() : INVALID_ID, victim ? victim->getPosition() : &at, bonus);
 	s_ra3SplitPhase = 0;
 	s_ra3SplitWeapon = nullptr;
 }
@@ -402,7 +407,7 @@ void RA3BezierProjectileUpdate::projectileLaunchAtObjectOrPosition(
 	m_lifespanFrame = TheGameLogic->getFrame() + d->m_maxLifespan;
 
 	Object *projectile = getObject();
-	Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
+	RA3Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
 
 	projectileFireAtObjectOrPosition(victim, victimPos, detWeap, exhaustSysOverride);
 
@@ -467,8 +472,8 @@ void RA3BezierProjectileUpdate::projectileFireAtObjectOrPosition(
 			Coord3D ra3Aim;
 			if (ra3AimAtGeometry(victim, ra3Aim))
 				victimPosToUse = ra3Aim;
-			const Weapon *ra3Firing = Weapon::ra3FiringNow();
-			if (ra3Firing != nullptr && ra3Firing->ra3AimsAtBase())
+			const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
+			if (ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3AimsAtBase())
 			{
 				victimPosToUse = *victim->getPosition();
 				m_ra3HasLocalAim = TRUE;
@@ -541,9 +546,9 @@ void RA3BezierProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTem
 	const Coord3D *from = launcher != nullptr ? launcher->getPosition() : getObject()->getPosition();
 	Coord3D local;
 	Bool fixed = FALSE;
-	const Weapon *ra3Firing = Weapon::ra3FiringNow();
-	const Bool ra3Took = ra3Firing != nullptr && ra3Firing->ra3TakeAim(victim, local, fixed);
-	if (!ra3Took && !ra3PickContactPoint(from, victim, weapon, getRA3BezierProjectileUpdateModuleData()->m_ignoreContactPoints, local, fixed))
+	const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
+	const Bool ra3Took = ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3TakeAim(victim, local, fixed);
+	if (!ra3Took && !ra3PickContactPoint(from, victim, &RA3WeaponTemplate::of(weapon), getRA3BezierProjectileUpdateModuleData()->m_ignoreContactPoints, local, fixed))
 		return;
 	m_ra3HasLocalAim = TRUE;
 	m_ra3AimFixed = fixed;
@@ -552,7 +557,7 @@ void RA3BezierProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTem
 	if (getenv("GGC_RA3_CONTACT_LOG") != nullptr)
 		fprintf(stderr, "[contact] f%u %s %u -> %s %u (%zu points%s): from %.1f %.1f %.1f, local %.1f %.1f %.1f, at %.1f %.1f %.1f (victim at %.1f %.1f %.1f)\n",
 			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(),
-			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), victim->getTemplate()->getRA3ContactPoints().size(),
+			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), RA3GeometryInfo::of(victim->getTemplate()).getContactPoints().size(),
 			fixed ? ", fixed" : "", from->x, from->y, from->z, local.x, local.y, local.z, aim.x, aim.y, aim.z,
 			victim->getPosition()->x, victim->getPosition()->y, victim->getPosition()->z);
 }
@@ -1057,7 +1062,7 @@ Int RA3BezierProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, 
 	const Real ref = (Real)sqrt(lx * lx + ly * ly + lz * lz);
 	m_ra3Captured = TRUE;
 	Coord3D v;
-	obj->ra3PoseVelocity(v, m_ra3StepFrame == now);
+	RA3ObjectExtension::poseVelocity(obj, v, m_ra3StepFrame == now);
 	const Real vv = (v.y * v.y + v.z * v.z) + v.x * v.x;
 	const Real speed = (Real)sqrt((double)vv);
 	Coord3D dv;
@@ -1484,7 +1489,7 @@ Bool RA3BezierProjectileUpdate::launch(const WeaponTemplate *weapon, const Objec
 		m_ra3HasTargetVecOffset = TRUE;
 	}
 
-	if (target && weapon->isRA3ProjectileSelfUsesPathfinder() && Pathfinder::ra3Rules4Game() &&
+	if (target && RA3WeaponTemplate::of(weapon).isRA3ProjectileSelfUsesPathfinder() && Pathfinder::ra3Rules4Game() &&
 		!target->isKindOf(KINDOF_INFANTRY) && !target->isAirborneTarget() && TheAI && TheAI->pathfinder() && obj->getAI())
 	{
 		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
@@ -1686,7 +1691,7 @@ void RA3BezierProjectileUpdate::detonateSelf()
 				fprintf(stderr, "[bitesplit] f%u %u %s: %s lands%s: its warheads alone, now\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 					obj->getTemplate()->getName().str(), m_detonationWeaponTmpl->getName().str(), target ? " on its target" : "");
 		}
-		else if (ra3SelfWarheadNowOn() && !m_detonationWeaponTmpl->ra3HasSplitEffects())
+		else if (ra3SelfWarheadNowOn() && !RA3WeaponTemplate::of(m_detonationWeaponTmpl).ra3HasSplitEffects())
 		{
 			s_ra3LandNow = TRUE;
 			if (logSelfFlight())
@@ -1694,7 +1699,7 @@ void RA3BezierProjectileUpdate::detonateSelf()
 					obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_detonationWeaponTmpl->getName().str());
 		}
 		if (target && !target->isEffectivelyDead())
-			TheWeaponStore->createAndForceFireTempWeapon(m_detonationWeaponTmpl, obj, target);
+			TheRA3WeaponStore->createAndForceFireTempWeapon(m_detonationWeaponTmpl, obj, target);
 		else
 		{
 			const Coord3D pos = *obj->getPosition();

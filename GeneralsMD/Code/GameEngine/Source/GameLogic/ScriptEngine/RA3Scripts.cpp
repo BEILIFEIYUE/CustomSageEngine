@@ -102,6 +102,8 @@
 #include "GameLogic/Squad.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1177,10 +1179,10 @@ Bool objectMatchesKindOfName(const Object *obj, const AsciiString &kindStr)
 	if (kBit >= 0 && obj->isKindOf(static_cast<KindOfType>(kBit)))
 		return TRUE;
 	const ThingTemplate *tt = obj->getTemplate();
-	if (tt && tt->hasRA3KindOf())
+	if (tt && RA3GameObjectTemplate::of(tt).hasKindOf())
 	{
-		const Int ra3Bit = ThingTemplate::ra3KindOfBit(kindStr.str());
-		if (ra3Bit >= 0 && tt->hasRA3KindOfBit(ra3Bit))
+		const Int ra3Bit = RA3GameObjectTemplate::kindOfBit(kindStr.str());
+		if (ra3Bit >= 0 && RA3GameObjectTemplate::of(tt).hasKindOfBit(ra3Bit))
 			return TRUE;
 	}
 	if (TheSageAssetManager && tt && TheSageAssetManager->gameObjectKindOf(tt->getName().str(), kindStr.str()))
@@ -1235,13 +1237,13 @@ Bool isSpecialPowerReadyForPlayer(Player *p, const AsciiString &powerName)
 		return FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook()))
-		if (RA3SpecialPowerModule *spm = book->getRA3SpecialPowerModule(sp))
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
 			return (spm->isReady() || now >= spm->getReadyFrame()) ? TRUE : FALSE;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 	{
 		if (!obj || obj->isEffectivelyDead() || obj->getControllingPlayer() != p)
 			continue;
-		if (RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(sp))
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, sp))
 			if (spm->isReady() || now >= spm->getReadyFrame())
 				return TRUE;
 	}
@@ -1494,7 +1496,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 		const RA3UpgradeTemplate *upg = resolveUpgradeTemplate(paramStr(c, 1).str());
 		if (!u || u->isEffectivelyDead() || !upg)
 			return FALSE;
-		if (u->hasRA3Upgrade(upg))
+		if (RA3ObjectExtension::hasUpgrade(u, upg))
 			return TRUE;
 		if (upg->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && u->getControllingPlayer() && u->getControllingPlayer()->hasRA3UpgradeComplete(upg))
 			return TRUE;
@@ -2368,7 +2370,7 @@ Bool evaluateRawRA3Condition(Condition *c)
 			Int count = 0;
 			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 			{
-				if (obj->getControllingPlayer() == p && !obj->isEffectivelyDead() && obj->hasRA3Upgrade(upg))
+				if (obj->getControllingPlayer() == p && !obj->isEffectivelyDead() && RA3ObjectExtension::hasUpgrade(obj, upg))
 					++count;
 			}
 			return count >= minCount ? TRUE : FALSE;
@@ -3265,7 +3267,7 @@ void executeCommandButtonOnUnit(Object *u, const AsciiString &cmdName, Object *t
 		{
 			if (const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(rc.power.c_str()))
 			{
-				if (RA3SpecialPowerModule *spm = u->getRA3SpecialPowerModule(sp))
+				if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, sp))
 				{
 					spm->setReadyFrame(0);
 					if (targetObj)
@@ -3303,7 +3305,7 @@ void executeCommandButtonOnUnit(Object *u, const AsciiString &cmdName, Object *t
 				if (RA3ProductionUpdate *pu = RA3ProductionUpdate::of(u))
 					pu->queueRA3Upgrade(ut);
 				else
-					u->giveRA3Upgrade(ut);
+					RA3ObjectExtension::giveUpgrade(u, ut);
 				return;
 			}
 		}
@@ -3490,8 +3492,8 @@ void queueCoOpAIProductionForNewlyAllowedUnit(Player *aiPlayer, const ThingTempl
 				st.nextCoOpFallbackSpawnFrame = now + 45;
 				if (Object *spawned = TheThingFactory->newObject(unitTmpl, aiPlayer->getDefaultTeam()))
 				{
-					if (Object::ra3PurchasePriceOn())
-						spawned->setRA3PurchasePrice((Real)unitTmpl->calcCostToBuild(aiPlayer));
+					if (RA3ObjectExtension::purchasePriceOn())
+						RA3ObjectExtension::setPurchasePrice(spawned, (Real)unitTmpl->calcCostToBuild(aiPlayer));
 					Coord3D spawnPos = *obj->getPosition();
 					const Real ang = obj->getOrientation();
 					spawnPos.x += 75.0f * Cos(ang);
@@ -4380,8 +4382,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				Object *obj = TheThingFactory->newObject(tmpl, team);
 				if (obj)
 				{
-					if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
-						obj->setRA3PurchasePrice((Real)tmpl->calcCostToBuild(obj->getControllingPlayer()));
+					if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+						RA3ObjectExtension::setPurchasePrice(obj, (Real)tmpl->calcCostToBuild(obj->getControllingPlayer()));
 					Coord3D pos = *wp->getLocation();
 					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 					obj->setPosition(&pos);
@@ -5143,7 +5145,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			u = resolveUnit(actStr(a, 0));
 		}
 		if (ut && u)
-			u->giveRA3Upgrade(ut);
+			RA3ObjectExtension::giveUpgrade(u, ut);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -5460,7 +5462,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 					p->getRA3PlayerTechManager()->grantTech(sp->getRequiredPlayerTech());
 				st.specialPowerAvail[p->getPlayerIndex()][RA3Tutorial::normalizeName(sp->getName().str())] = POWER_AVAIL_AVAILABLE;
 				if (Object *book = TheGameLogic ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr)
-					if (RA3SpecialPowerModule *spm = book->getRA3SpecialPowerModule(sp))
+					if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
 						spm->setReadyFrame(0);
 			}
 		}
@@ -5493,14 +5495,14 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			if (sp->getRequiredPlayerTech() && !p->hasRA3Tech(sp->getRequiredPlayerTech()) && p->getRA3PlayerTechManager())
 				p->getRA3PlayerTechManager()->grantTech(sp->getRequiredPlayerTech());
 			Object *source = TheGameLogic->findObjectByID(p->getRA3SpellBook());
-			RA3SpecialPowerModule *spm = source ? source->getRA3SpecialPowerModule(sp) : nullptr;
+			RA3SpecialPowerModule *spm = source ? RA3ObjectExtension::specialPowerModule(source, sp) : nullptr;
 			if (!spm)
 			{
 				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 				{
 					if (!obj || obj->isEffectivelyDead() || obj->getControllingPlayer() != p)
 						continue;
-					if ((spm = obj->getRA3SpecialPowerModule(sp)) != nullptr)
+					if ((spm = RA3ObjectExtension::specialPowerModule(obj, sp)) != nullptr)
 						break;
 				}
 			}
@@ -5730,8 +5732,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			Object *obj = TheThingFactory->newObject(tmpl, team);
 			if (!obj)
 				return nullptr;
-			if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
-				obj->setRA3PurchasePrice(static_cast<Real>(tmpl->calcCostToBuild(obj->getControllingPlayer())));
+			if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+				RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(tmpl->calcCostToBuild(obj->getControllingPlayer())));
 			Coord3D pos = spawnPos;
 			if (TheTerrainLogic)
 				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
@@ -5825,8 +5827,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 					Object *obj = TheThingFactory->newObject(unitTmpl, theTeam);
 					if (!obj)
 						continue;
-					if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
-						obj->setRA3PurchasePrice(static_cast<Real>(unitTmpl->calcCostToBuild(obj->getControllingPlayer())));
+					if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+						RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(unitTmpl->calcCostToBuild(obj->getControllingPlayer())));
 					Coord3D pos = rowOrigin;
 					pos.x = rowOrigin.x + 2.25f * static_cast<Real>(j) * std::max(8.0f, obj->getGeometryInfo().getMajorRadius());
 					if (TheTerrainLogic)
@@ -5835,7 +5837,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 					obj->setOrientation(0.0f);
 					if (pInfo->m_veterancy > LEVEL_REGULAR)
 					{
-						if (RA3ExperienceTracker *ra3Xp = obj->getRA3ExperienceTracker())
+						if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(obj))
 							ra3Xp->setMinVeterancyLevel(pInfo->m_veterancy, FALSE);
 						else if (obj->getExperienceTracker())
 							obj->getExperienceTracker()->setMinVeterancyLevel(pInfo->m_veterancy, FALSE);
@@ -6825,7 +6827,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				u = resolveUnit(actStr(a, 0));
 			}
 			if (ut && u)
-				u->removeRA3Upgrade(ut);
+				RA3ObjectExtension::removeUpgrade(u, ut);
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -6838,7 +6840,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
 					if (Object *m = it.cur())
 						if (!m->isEffectivelyDead())
-							m->giveRA3Upgrade(ut);
+							RA3ObjectExtension::giveUpgrade(m, ut);
 			}
 			return ActiveSeqRun::WAIT_NONE;
 		}
@@ -6856,7 +6858,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		{
 			if (Object *u = resolveUnit(actStr(a, 0)))
 			{
-				if (RA3ExperienceTracker *ra3Xp = u->getRA3ExperienceTracker())
+				if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(u))
 					ra3Xp->addExperiencePoints(actInt(a, 1, 0), FALSE);
 				else if (ExperienceTracker *xp = u->getExperienceTracker())
 					xp->addExperiencePoints(actInt(a, 1, 0), FALSE);
@@ -6873,7 +6875,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 					if (Object *m = it.cur())
 						if (!m->isEffectivelyDead())
 						{
-							if (RA3ExperienceTracker *ra3Xp = m->getRA3ExperienceTracker())
+							if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(m))
 								ra3Xp->setExperienceAndLevel(pts, FALSE);
 							else if (m->getExperienceTracker())
 								m->getExperienceTracker()->setExperienceAndLevel(pts, FALSE);
@@ -7629,7 +7631,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
 			const Int sec = std::max(0, actInt(a, 2, 0));
 			if (u && sp)
-				if (RA3SpecialPowerModule *spm = u->getRA3SpecialPowerModule(sp))
+				if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, sp))
 					spm->setReadyFrame(now + static_cast<UnsignedInt>(sec * LOGICFRAMES_PER_SECOND));
 			return ActiveSeqRun::WAIT_NONE;
 		}
@@ -7643,11 +7645,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			{
 				const UnsignedInt targetFrame = now + static_cast<UnsignedInt>(sec * LOGICFRAMES_PER_SECOND);
 				if (Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook()))
-					if (RA3SpecialPowerModule *spm = book->getRA3SpecialPowerModule(sp))
+					if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
 						spm->setReadyFrame(targetFrame);
 				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 					if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p)
-						if (RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(sp))
+						if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, sp))
 							spm->setReadyFrame(targetFrame);
 			}
 			return ActiveSeqRun::WAIT_NONE;
@@ -7660,7 +7662,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
 			if (u && sp && wp)
 			{
-				if (RA3SpecialPowerModule *spm = u->getRA3SpecialPowerModule(sp))
+				if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, sp))
 				{
 					Coord3D loc = *wp->getLocation();
 					loc.z = TheTerrainLogic->getGroundHeight(loc.x, loc.y);
@@ -7689,11 +7691,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				if (targetObj)
 				{
 					Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook());
-					RA3SpecialPowerModule *spm = book ? book->getRA3SpecialPowerModule(sp) : nullptr;
+					RA3SpecialPowerModule *spm = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr;
 					if (!spm)
 					{
 						for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
-							if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p && (spm = obj->getRA3SpecialPowerModule(sp)) != nullptr)
+							if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p && (spm = RA3ObjectExtension::specialPowerModule(obj, sp)) != nullptr)
 								break;
 					}
 					if (spm)
@@ -7738,11 +7740,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				if (targetObj)
 				{
 					Object *book = TheGameLogic->findObjectByID(caster->getRA3SpellBook());
-					RA3SpecialPowerModule *spm = book ? book->getRA3SpecialPowerModule(sp) : nullptr;
+					RA3SpecialPowerModule *spm = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr;
 					if (!spm)
 					{
 						for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
-							if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == caster && (spm = obj->getRA3SpecialPowerModule(sp)) != nullptr)
+							if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == caster && (spm = RA3ObjectExtension::specialPowerModule(obj, sp)) != nullptr)
 								break;
 					}
 					if (spm)

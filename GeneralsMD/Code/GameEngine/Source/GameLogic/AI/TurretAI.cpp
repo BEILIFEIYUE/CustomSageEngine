@@ -51,6 +51,11 @@
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 namespace RA3LosShot { Bool blocks( const Object *obj, const Object *victim, const Weapon *weapon ); }	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT): RA3FsmTable.cpp
 
 const UnsignedInt WAIT_INDEFINITELY = 0xffffffff;
@@ -242,15 +247,15 @@ public:
 			return AIAttackFireWeaponState::update();
 		Object *victim = getMachineGoalObject();
 		if ( victim != nullptr && !victim->isEffectivelyDead() && !outOfWeaponRangeObject( this, nullptr ) &&
-			 !( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3MoveGateBlocks( obj ) ) )	// (E145 12-04, WPN-1)
+			 !( obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3MoveGateBlocks( obj ) ) )	// (E145 12-04, WPN-1)
 		{
 			// OpenCNC (rules 4, E252 12-14, KNOCK_NOFIRE: R51-05, 759DF0's third gate, E2) thrown or lying: no request, no shot this frame
-			// (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
-			if ( obj->ra3KnockHoldsFire() )
+			// (RA3ObjectExtension::knockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
+			if ( RA3ObjectExtension::knockHoldsFire(obj) )
 				return STATE_CONTINUE;
 			if ( !ra3TurretOf( this )->ra3AllowsFireInAbility() )
 				return STATE_CONTINUE;
-			if ( obj->getCurrentWeapon() && !obj->getCurrentWeapon()->getTemplate()->ra3FiringStatusAllows( obj ) )
+			if ( obj->getCurrentWeapon() && !RA3WeaponTemplate::of(obj->getCurrentWeapon()->getTemplate()).ra3FiringStatusAllows( obj ) )
 				return STATE_CONTINUE;
 			// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) the view to the target blocked: no
 			// request, no shot this frame (RA3LosShot::blocks). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
@@ -258,16 +263,16 @@ public:
 				return STATE_CONTINUE;
 			// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: 759DFA, E2) a weapon left without its target: no request
 			// (Weapon::ra3TargetLost). GGC_RA3_WEAPON_TARGETSYNC_OLD=1: never lost
-			if ( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3TargetLost() )
+			if ( obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3TargetLost() )
 				return STATE_CONTINUE;
 			// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in its
 			// Reload: no request (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
-			if ( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3InterleaveHolds( obj ) )
+			if ( obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3InterleaveHolds( obj ) )
 				return STATE_CONTINUE;
 			if ( Weapon *weapon = obj->getCurrentWeapon() )
-				weapon->ra3NoteRequest();
+				RA3Weapon::orNone(weapon).ra3NoteRequest();
 			// (E201, INTERLEAVE_NEXTFRAME) its request new this frame: the shot the next
-			if ( obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3InterleaveFresh( obj ) )
+			if ( obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3InterleaveFresh( obj ) )
 				return STATE_CONTINUE;
 			(void)AIAttackFireWeaponState::update();
 		}
@@ -418,7 +423,7 @@ TurretAIData::TurretAIData()
 	m_pitchRate = DEFAULT_PITCH_RATE;
 	m_naturalTurretAngle = 0.0f;
 	m_naturalTurretPitch = 0.0f;
-	for( Int slotIndex = 0; slotIndex < WEAPONSLOT_COUNT; ++slotIndex )
+	for( Int slotIndex = 0; slotIndex < RA3_WEAPONSLOT_COUNT; ++slotIndex )
 	{
 		m_turretFireAngleSweep[slotIndex] = 0.0f;
 		m_turretSweepSpeedModifier[slotIndex] = 1.0f;
@@ -448,7 +453,7 @@ static void parseTWS(INI* ini, void * /*instance*/, void * store, const void* /*
 	UnsignedInt* tws = (UnsignedInt*)store;
 	for (const char* token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
 	{
-		WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(token, TheWeaponSlotTypeNames);
+		WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(token, TheRA3WeaponSlotTypeNames);
 		*tws |= (1 << wslot);
 	}
 }
@@ -457,7 +462,7 @@ static void parseTWS(INI* ini, void * /*instance*/, void * store, const void* /*
 void TurretAIData::parseTurretSweep(INI* ini, void *instance, void * /*store*/, const void* userData)
 {
 	TurretAIData* self = (TurretAIData*)instance;
-	WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(ini->getNextToken(), TheWeaponSlotTypeNames);
+	WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(ini->getNextToken(), TheRA3WeaponSlotTypeNames);
 	INI::parseAngleReal( ini, instance, &self->m_turretFireAngleSweep[wslot], nullptr );
 }
 
@@ -465,7 +470,7 @@ void TurretAIData::parseTurretSweep(INI* ini, void *instance, void * /*store*/, 
 void TurretAIData::parseTurretSweepSpeed(INI* ini, void *instance, void * /*store*/, const void* userData)
 {
 	TurretAIData* self = (TurretAIData*)instance;
-	WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(ini->getNextToken(), TheWeaponSlotTypeNames);
+	WeaponSlotType wslot = (WeaponSlotType)INI::scanIndexList(ini->getNextToken(), TheRA3WeaponSlotTypeNames);
 	INI::parseReal( ini, instance, &self->m_turretSweepSpeedModifier[wslot], nullptr );
 }
 
@@ -754,8 +759,8 @@ Bool TurretAI::ra3TakesTarget() const
 {
 	if (!isRA3SlotTurret())
 		return isOwnersCurWeaponOnTurret();
-	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
-		if (m_owner->getRA3SlotIdOf((WeaponSlotType)i) == (Int)m_data->m_ra3SlotTurret && m_owner->getWeaponInWeaponSlot((WeaponSlotType)i) != nullptr)
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+		if (RA3WeaponSet::of(m_owner).getRA3SlotIdOf((WeaponSlotType)i) == (Int)m_data->m_ra3SlotTurret && m_owner->getWeaponInWeaponSlot((WeaponSlotType)i) != nullptr)
 			return TRUE;
 	return FALSE;
 }
@@ -805,7 +810,7 @@ StateReturnType TurretAI::ra3SlotAimUpdate()
 	}
 	if (tt == TARGET_OBJECT)
 	{
-		const Bool forcedObj = isForceAttacking() || (enemy != nullptr && WeaponSet::ra3IsTargetForceAttacked(obj, enemy));
+		const Bool forcedObj = isForceAttacking() || (enemy != nullptr && RA3WeaponSet::ra3IsTargetForceAttacked(obj, enemy));
 		Bool able = enemy != nullptr && obj->isAbleToAttack();
 		if (able)
 		{
@@ -932,9 +937,9 @@ Bool TurretAI::ra3AssignedInReach(const Object *victim) const
 	Real baseReach = owner->getVisionRange() * mult;
 	const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
 	if (!(multiPosOld != nullptr && multiPosOld[0] == '1') &&
-	    (m_ra3AssignedForce || WeaponSet::ra3IsTargetForceAttacked(owner, victim)))
+	    (m_ra3AssignedForce || RA3WeaponSet::ra3IsTargetForceAttacked(owner, victim)))
 	{
-		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 			if (ra3OwnsSlot((WeaponSlotType)i))
 				if (const Weapon *w = owner->getWeaponInWeaponSlot((WeaponSlotType)i))
 					if (w->getAttackRange(owner) > baseReach)
@@ -974,7 +979,7 @@ Object *TurretAI::ra3OwnTarget() const
 Bool TurretAI::ra3OwnsSlot(WeaponSlotType wslot) const
 {
 	if (isRA3SlotTurret())
-		return m_owner->getRA3SlotIdOf( wslot ) == (Int)m_data->m_ra3SlotTurret;
+		return RA3WeaponSet::of(m_owner).getRA3SlotIdOf( wslot ) == (Int)m_data->m_ra3SlotTurret;
 	return isWeaponSlotOnTurret( wslot );
 }
 
@@ -1122,7 +1127,7 @@ UnsignedInt TurretAI::ra3TargetStep(UnsignedInt now)
 	{
 		m_ra3ScanNext = now + period15 * scale;
 		Real range = 0.0f;
-		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 		{
 			const Weapon *w = owner->getWeaponInWeaponSlot( (WeaponSlotType)i );
 			if (w != nullptr && ra3OwnsSlot( (WeaponSlotType)i ) && w->getAttackRange( owner ) > range)
@@ -1130,7 +1135,7 @@ UnsignedInt TurretAI::ra3TargetStep(UnsignedInt now)
 		}
 		auto reaches = [this, owner]( const Object *o )
 		{
-			for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+			for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 			{
 				const Weapon *w = owner->getWeaponInWeaponSlot( (WeaponSlotType)i );
 				if (w != nullptr && ra3OwnsSlot( (WeaponSlotType)i ) && w->isWithinAttackRange( owner, o ))
@@ -1520,35 +1525,35 @@ static void ra3BlindFireLog( const Object *obj, const Weapon *weapon, const Obje
 static void ra3BlindFireShot( TurretAI *turret, Object *obj, Weapon *weapon, Object *victim, const Coord3D *pos )
 {
 	weapon->setMaxShotCount( NO_MAX_SHOTS_LIMIT );
-	if ( weapon->getStatus() != READY_TO_FIRE || !weapon->getTemplate()->ra3FiringStatusAllows( obj ) )
+	if ( weapon->getStatus() != READY_TO_FIRE || !RA3WeaponTemplate::of(weapon->getTemplate()).ra3FiringStatusAllows( obj ) )
 		return;
-	if ( victim == nullptr && pos != nullptr && weapon->rauPointPreFireOn() )
+	if ( victim == nullptr && pos != nullptr && RA3Weapon::orNone(weapon).rauPointPreFireOn() )
 	{
-		if ( weapon->ra3WantsPreFireAt( pos, obj ) )
+		if ( RA3Weapon::orNone(weapon).ra3WantsPreFireAt( pos, obj ) )
 		{
-			weapon->preFireWeaponAt( obj, pos );
+			RA3Weapon::orNone(weapon).preFireWeaponAt( obj, pos );
 			if ( weapon->getStatus() == PRE_ATTACK )
 				return;
 		}
 	}
-	else if ( weapon->ra3WantsPreFire( victim, obj ) )
+	else if ( RA3Weapon::orNone(weapon).ra3WantsPreFire( victim, obj ) )
 	{
 		weapon->preFireWeapon( obj, victim );
 		if ( weapon->getStatus() == PRE_ATTACK )
 			return;
 	}
-	if ( !Weapon::ra3FireMcAfter( obj ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
+	if ( !RA3Weapon::ra3FireMcAfter( obj ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
 		obj->setFiringConditionForCurrentWeapon();
 	const Bool ra3NoRange = ra3BlindFireNoRangeOn();	// (rules 4, E232 12-12, L6 BLINDFIRE_NORANGE)
 	// OpenCNC (rules 4, E251 12-14, SHOT_NORANGE: R51-06, E2) every shot asks no range now (Weapon::ra3ShotNoRangeOn): this its case; with
 	// GGC_RA3_BLINDFIRE_NORANGE_OLD=1 in a rules-4 game this shot tests the range as the HEAD's (Weapon::RA3KeepRangeScope)
-	const Weapon::RA3KeepRangeScope ra3KeepRange( !ra3NoRange && Pathfinder::ra3Rules4Game() );
+	const RA3Weapon::RA3KeepRangeScope ra3KeepRange( !ra3NoRange && Pathfinder::ra3Rules4Game() );
 	if ( victim != nullptr )
 		obj->fireCurrentWeapon( victim, ra3NoRange );
 	else
 		obj->fireCurrentWeapon( pos, ra3NoRange );
 	// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) the firing model condition after the shot
-	if ( Weapon::ra3FireMcAfter( obj ) )
+	if ( RA3Weapon::ra3FireMcAfter( obj ) )
 		obj->setFiringConditionForCurrentWeapon();
 	turret->notifyFired();
 	ra3BlindFireLog( obj, weapon, victim, pos, ra3NoRange );	// (E232 12-12, L6: prints only)
@@ -1566,10 +1571,10 @@ void TurretAI::setTurretTargetObject( Object *victim, Bool forceAttacking )
 		m_ra3OwnHeld = victim != nullptr;
 		if (victim != nullptr && m_owner != nullptr && (RA3AIUpdateInterface::rauMultiTurretOn( m_owner ) || ra3AbilityActiveOn()))
 		{
-			for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+			for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 				if (Weapon *w = m_owner->getWeaponInWeaponSlot( (WeaponSlotType)i ))
 					if (ra3OwnsSlot( (WeaponSlotType)i ))
-						w->ra3ClearTargetLost();
+						RA3Weapon::orNone(w).ra3ClearTargetLost();
 		}
 	}
 	else
@@ -1874,7 +1879,7 @@ void TurretAI::getOtherTurretWeaponInfo(Int& numSelf, Int& numSelfReloading, Int
 	numOtherReady = 0;
 	numOtherReloading = 0;
 
-	for( Int i = 0; i < WEAPONSLOT_COUNT;	i++ )
+	for( Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
 	{
 		// ignore empty slots.
 		const Weapon* w = getOwner()->getWeaponInWeaponSlot((WeaponSlotType)i);
@@ -1906,7 +1911,7 @@ void TurretAI::getOtherTurretWeaponInfo(Int& numSelf, Int& numSelfReloading, Int
 Bool TurretAI::friend_isAnyWeaponInRangeOf(const Object* o) const
 {
 	// see if we've moved out of range, and if so, nuke the target.
-	for (Int i = 0; i < WEAPONSLOT_COUNT;	i++ )
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
 	{
 		// ignore empty slots.
 		const Weapon* w = getOwner()->getWeaponInWeaponSlot((WeaponSlotType)i);
@@ -2194,13 +2199,13 @@ StateReturnType TurretAIAimTurretState::update()
 
 	// OpenCNC (rules 4, r26 D S-5) BlindFireDistance: the request within it, before turning (ra3BlindFireOn); (r27 D S-5b
 	// (b)) and the shot this frame at the turret's target (ra3BlindFireShot)
-	if (turret->getRA3BlindFireDistance() > 0.0f && ra3BlindFireOn(obj) && !curWeapon->ra3MoveGateBlocks(obj))	// (E145 12-04, WPN-1)
+	if (turret->getRA3BlindFireDistance() > 0.0f && ra3BlindFireOn(obj) && !RA3Weapon::orNone(curWeapon).ra3MoveGateBlocks(obj))	// (E145 12-04, WPN-1)
 	{
 		const Coord3D *own = obj->getPosition();
 		const Real bdx = enemyPosition.x - own->x, bdy = enemyPosition.y - own->y, bd = turret->getRA3BlindFireDistance();
 		if (bdx * bdx + bdy * bdy <= bd * bd)
 		{
-			curWeapon->ra3NoteRequest();
+			RA3Weapon::orNone(curWeapon).ra3NoteRequest();
 			if (!ra3BlindFireFireOld())
 				ra3BlindFireShot(turret, obj, curWeapon, targetType == TARGET_OBJECT ? getMachineGoalObject() : nullptr, &enemyPosition);
 		}
@@ -2353,14 +2358,14 @@ StateReturnType TurretAIAimTurretState::update()
 		}
 		// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
 		// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, 759DF0's third gate, E2) its owner thrown or
-		// lying: no request, it keeps aiming (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
-		if (ra3WeaponPermit(obj) && obj->ra3KnockHoldsFire())
+		// lying: no request, it keeps aiming (RA3ObjectExtension::knockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
+		if (ra3WeaponPermit(obj) && RA3ObjectExtension::knockHoldsFire(obj))
 			return STATE_CONTINUE;
 		// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, turretChooser), E1 + E2)
 		if (ra3WeaponPermit(obj) && !turret->ra3AllowsFireInAbility())
 			return STATE_CONTINUE;
 		// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no request
-		if (ra3WeaponPermit(obj) && curWeapon->ra3MoveGateBlocks(obj))
+		if (ra3WeaponPermit(obj) && RA3Weapon::orNone(curWeapon).ra3MoveGateBlocks(obj))
 			return STATE_CONTINUE;
 		// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0 -> 6DD370, E1 + E2) an object target's view blocked: no request,
 		// it keeps aiming (RA3LosShot::blocks; the turret's target object, as the range test's). GGC_RA3_UNIT_LOS_SHOT_OLD=1: as before
@@ -2368,12 +2373,12 @@ StateReturnType TurretAIAimTurretState::update()
 			return STATE_CONTINUE;
 		// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: 759DFA, E2) a weapon left without its target: no request, no permit
 		// (Weapon::ra3TargetLost). GGC_RA3_WEAPON_TARGETSYNC_OLD=1: never lost
-		if (ra3WeaponPermit(obj) && curWeapon->ra3TargetLost())
+		if (ra3WeaponPermit(obj) && RA3Weapon::orNone(curWeapon).ra3TargetLost())
 			return STATE_CONTINUE;
 		// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16 999 14187-14197 no 759DF0 while it reloads,
 		// E3) an interleaved slot's weapon in its Reload: no request, no permit (so none the frame before its Ready: the shot a frame
 		// later than a weapon not interleaved, R47T3-14 +1). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
-		if (ra3WeaponPermit(obj) && curWeapon->ra3InterleaveHolds(obj))
+		if (ra3WeaponPermit(obj) && RA3Weapon::orNone(curWeapon).ra3InterleaveHolds(obj))
 			return STATE_CONTINUE;
 		if (ra3WeaponPermit(obj) && !ra3AimPermits(curWeapon, turret->m_ra3PermitFrame, turret->m_ra3FireOnEntry))
 		{

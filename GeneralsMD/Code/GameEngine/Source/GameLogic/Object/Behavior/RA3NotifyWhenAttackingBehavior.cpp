@@ -33,6 +33,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -171,10 +173,10 @@ void RA3NotifyWhenAttackingBehavior::notifyStep()
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	AIUpdateInterface *reqAi = obj->getAI();
-	Bool request = (w->ra3RequestFrame() != 0 && w->ra3RequestFrame() + 1 >= now) ||
+	Bool request = (RA3Weapon::orNone(w).ra3RequestFrame() != 0 && RA3Weapon::orNone(w).ra3RequestFrame() + 1 >= now) ||
 		(reqAi != nullptr && (reqAi->getCurrentVictim() != nullptr || reqAi->getCurrentVictimPos() != nullptr) &&
 		 obj->testStatus(OBJECT_STATUS_IS_ATTACKING));
-	if (w->ra3TargetLost())
+	if (RA3Weapon::orNone(w).ra3TargetLost())
 		request = FALSE;
 	Bool flip;
 	if (d->m_notifyMobile && m_notifyOn)
@@ -200,7 +202,7 @@ void RA3NotifyWhenAttackingBehavior::notifyStep()
 			obj->clearDisabled(DISABLED_UNDERPOWERED);
 		else if (AIUpdateInterface *ai = obj->getAI())
 		{
-			w->ra3MarkTargetLost(obj);
+			RA3Weapon::orNone(w).ra3MarkTargetLost(obj);
 			ai->setCurrentVictim(nullptr);
 			ai->aiIdle(CMD_FROM_AI);
 		}

@@ -39,6 +39,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Pathfinder/Path.h"
 #include "GameLogic/Pathfinder/PathNode.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,9 +76,9 @@ Real angleTo( const Object *obj, const Coord3D &p )
 }
 
 /// the KindOfs the engine has not got (ThingTemplate::hasRA3KindOfExtra)
-Bool extraKind( const Object *obj, ThingTemplate::RA3KindOfExtra k )
+Bool extraKind( const Object *obj, RA3GameObjectTemplate::RA3KindOfExtra k )
 {
-	return obj->getTemplate()->hasRA3KindOfExtra( k );
+	return RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( k );
 }
 
 
@@ -740,7 +741,7 @@ Bool atGoalCell( const Object *x )
 Int priorityValue( const Object *obj )
 {
 	static const Int rally = RA3WeaponStatuses::statusIndex( "IS_MOVING_TO_RALLY_POINT" );
-	Int v = obj->getTemplate()->getRA3PathPriority();
+	Int v = RA3GameObjectTemplate::of(obj->getTemplate()).getPathPriority();
 	if (rally >= 0 && RA3WeaponStatuses::isOn( obj, rally ))
 		v += 100;
 	return v;
@@ -777,7 +778,7 @@ Bool rushPass76( const Object *obj, const Object *other )
 		return FALSE;
 	return !other->isKindOf( KINDOF_IMMOBILE ) && !(s_immobile >= 0 && RA3WeaponStatuses::isOn( other, s_immobile ))
 		&& !other->isDisabled() && !other->testStatus( OBJECT_STATUS_IS_USING_ABILITY )
-		&& !other->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_MOVE_FOR_NOONE ) && obj->getRelationship( other ) == ALLIES;
+		&& !RA3GameObjectTemplate::of(other->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_MOVE_FOR_NOONE ) && obj->getRelationship( other ) == ALLIES;
 }
 
 /** (M3 commit C) 6EF7A0 (this = other's AI, a2 = me; headon.c 2095-2168, E1; round 19 A correction 2): other beats me (I
@@ -1095,11 +1096,11 @@ Bool onCollide( Object *obj, Object *other )
 		aircraft( obj, other );
 		return TRUE;
 	}
-	if (extraKind( obj, ThingTemplate::RA3_KIND_HORDE ) && extraKind( other, ThingTemplate::RA3_KIND_HORDE ))
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_HORDE ) && extraKind( other, RA3GameObjectTemplate::RA3_KIND_HORDE ))
 		return TRUE;
-	if (extraKind( obj, ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY ) && other->isKindOf( KINDOF_INFANTRY ))
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_INFANTRY ) && other->isKindOf( KINDOF_INFANTRY ))
 		return TRUE;
-	if (extraKind( obj, ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&
 		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 		!(GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD")[0] == '1') &&
 		other->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( other ) == ENEMIES)
@@ -1108,7 +1109,7 @@ Bool onCollide( Object *obj, Object *other )
 	const Relationship rel = obj->getRelationship( other );
 	if (rel == ENEMIES && crushes( obj, other, FALSE ))	// (round 23: 75CE20 with 2, RA3Push::crushes)
 		return TRUE;
-	if (extraKind( obj, ThingTemplate::RA3_KIND_HORDE ) && rel == ALLIES)
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_HORDE ) && rel == ALLIES)
 		return TRUE;
 	Object *otherGoal = aiOther->getGoalObject();
 	if (otherGoal == obj)
@@ -1139,7 +1140,7 @@ Bool onCollide( Object *obj, Object *other )
 	if (cls == 0)
 		return TRUE;
 	// 786210
-	if (extraKind( obj, ThingTemplate::RA3_KIND_MOVE_FOR_NOONE ) || st.gaveUp)
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_MOVE_FOR_NOONE ) || st.gaveUp)
 		return TRUE;
 	if (st.blockCount > 2 * kFrames + 1)
 	{

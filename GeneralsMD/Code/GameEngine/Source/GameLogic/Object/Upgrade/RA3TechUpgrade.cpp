@@ -33,6 +33,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29, GD-5: Pathfinder::ra3Rules4Game)
 #include "Common/LogicSwitch.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -177,7 +178,7 @@ void RA3TechUpgrade::upgradeImplementation()
 	if (TheRA3UpgradeCenter)
 	{
 		for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
-			if (u && activation.testForAny(u->getUpgradeMask()) && obj->hasRA3Upgrade(u))
+			if (u && activation.testForAny(u->getUpgradeMask()) && RA3ObjectExtension::hasUpgrade(obj, u))
 				give.push_back(u);
 	}
 	// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 79B240, E1) handed on as the original's: to its own player's receivers within
@@ -197,8 +198,8 @@ void RA3TechUpgrade::upgradeImplementation()
 		        (int)give.size(), (int)targets.size());
 	for (Object *o : targets)
 		for (const RA3UpgradeTemplate *u : give)
-			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && !o->hasRA3Upgrade(u))
-				o->giveRA3Upgrade(u);
+			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && !RA3ObjectExtension::hasUpgrade(o, u))
+				RA3ObjectExtension::giveUpgrade(o, u);
 }
 
 void RA3TechUpgrade::crc( Xfer *xfer )
@@ -276,7 +277,7 @@ std::vector<const RA3UpgradeTemplate *> RA3TechUpgrade::ra3Gives() const
 	if (TheRA3UpgradeCenter)
 	{
 		for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
-			if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && activation.testForAny(u->getUpgradeMask()) && getObject()->hasRA3Upgrade(u))
+			if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && activation.testForAny(u->getUpgradeMask()) && RA3ObjectExtension::hasUpgrade(getObject(), u))
 				give.push_back(u);
 	}
 	return give;
@@ -294,10 +295,10 @@ void RA3TechUpgrade::ra3HandOn(const Player *player)
 		for (const RA3UpgradeTemplate *u : give)
 		{
 			RA3TechUpgradeReceiver *r = RA3TechUpgradeReceiver::ra3ReceiverFor(o, u);
-			if (!r || (o->hasRA3Upgrade(u) && (r->ra3SourceID() == self || !r->ra3SourceBroken())))
+			if (!r || (RA3ObjectExtension::hasUpgrade(o, u) && (r->ra3SourceID() == self || !r->ra3SourceBroken())))
 				continue;
-			if (!o->hasRA3Upgrade(u))
-				o->giveRA3Upgrade(u);
+			if (!RA3ObjectExtension::hasUpgrade(o, u))
+				RA3ObjectExtension::giveUpgrade(o, u);
 			r->ra3SetSource(self);
 		}
 }
@@ -322,8 +323,8 @@ void RA3TechUpgrade::ra3TakeBack(const Player *player)
 				r->ra3SetSource(INVALID_ID);
 				if (r->ra3FindSource())
 					continue;
-				if (o->hasRA3Upgrade(u))
-					o->removeRA3Upgrade(u);
+				if (RA3ObjectExtension::hasUpgrade(o, u))
+					RA3ObjectExtension::removeUpgrade(o, u);
 				if (getenv("GGC_RA3_TECH"))
 					fprintf(stderr, "[ra3tech] frame %u %s %u: %s taken back (its source %u gone)\n", TheGameLogic->getFrame(),
 					        o->getTemplate()->getName().str(), (unsigned)o->getID(), u->getUpgradeName().str(), (unsigned)self);
@@ -337,8 +338,8 @@ void RA3TechUpgrade::ra3TakeBack(const Player *player)
 			RA3TechUpgradeReceiver *r = RA3TechUpgradeReceiver::ra3ReceiverFor(o, u);
 			if (!r)
 				continue;
-			if (o->hasRA3Upgrade(u))
-				o->removeRA3Upgrade(u);
+			if (RA3ObjectExtension::hasUpgrade(o, u))
+				RA3ObjectExtension::removeUpgrade(o, u);
 			if (r->ra3SourceID() == self)
 				r->ra3SetSource(INVALID_ID);
 			if (getenv("GGC_RA3_TECH"))
@@ -353,7 +354,7 @@ void RA3TechUpgrade::ra3SourceWell()
 		eachReceiver(o, [&](RA3TechUpgradeReceiver *r)
 		{
 			const RA3UpgradeTemplate *u = r->ra3Upgrade();
-			if (u && (!o->hasRA3Upgrade(u) || r->ra3SourceBroken()))
+			if (u && (!RA3ObjectExtension::hasUpgrade(o, u) || r->ra3SourceBroken()))
 				r->ra3FindSource();
 		});
 }
@@ -377,7 +378,7 @@ void RA3TechUpgrade::onCapture( Player *oldOwner, Player *newOwner )
 void RA3TechUpgrade::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
 {
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze (type 1) too
-	if ((type != DISABLED_EMP && type != DISABLED_PARALYZED && !(type == DISABLED_SUBDUED && Object::ra3FreezeTypeOn())) || !obj ||
+	if ((type != DISABLED_EMP && type != DISABLED_PARALYZED && !(type == DISABLED_SUBDUED && RA3ObjectExtension::freezeTypeOn())) || !obj ||
 		!RA3TechUpgradeReceiver::ra3TechSourceOn())
 		return;
 	static const NameKeyType key = NAMEKEY("RA3TechUpgrade");

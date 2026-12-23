@@ -41,6 +41,7 @@
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cctype>
 #include <cmath>
@@ -577,7 +578,7 @@ Bool RA3SpecialPowerStore::canUseSpecialPower(Object *obj, const RA3SpecialPower
 	// Retail IDA 0x0070A610
 	if (!obj || !specialPowerTemplate)
 		return FALSE;
-	if (obj->getRA3SpecialPowerModule(specialPowerTemplate) == nullptr)
+	if (RA3ObjectExtension::specialPowerModule(obj, specialPowerTemplate) == nullptr)
 		return FALSE;
 
 	const Player *player = obj->getControllingPlayer();

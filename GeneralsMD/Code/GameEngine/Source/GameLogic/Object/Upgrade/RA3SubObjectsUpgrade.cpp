@@ -28,6 +28,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -116,7 +117,7 @@ Bool RA3SubObjectsUpgrade::outerGateAllows( const RA3UpgradeMaskType &keyMask ) 
 	const Object *obj = getObject();
 	if (outerConf.any())
 	{
-		if (obj->getRA3ObjectCompletedUpgradeMask().testForAny(outerConf))
+		if (RA3ObjectExtension::completedUpgrades(obj).testForAny(outerConf))
 			return FALSE;
 		if (obj->getControllingPlayer() && obj->getControllingPlayer()->getRA3PlayerTechManager() &&
 		    obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask().testForAny(outerConf))

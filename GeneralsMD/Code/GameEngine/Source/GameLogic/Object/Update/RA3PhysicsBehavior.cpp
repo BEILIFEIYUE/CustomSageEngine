@@ -61,6 +61,7 @@
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
 #include "WWMath/quat.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #define RA3_MOTIVE_FRAMES ((Int)(LOGICFRAMES_PER_SECOND / 3))
 #define SLEEPY_PHYSICS
@@ -916,7 +917,7 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 	}
 	setFlag(ALLOW_TO_FALL, false);
 	if (getFlag(IS_STUNNED) ||
-	    (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->ra3KnockLies()))
+	    (LogicPhysics::liesUntilStandUp(obj) && RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj)))
 	{
 		obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 		obj->setModelConditionState(MODELCONDITION_STUNNED);
@@ -1176,7 +1177,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			    obj->isSignificantlyAboveTerrain() == FALSE)
 			{
 				setStunned(false);
-				if (!LogicPhysics::liesUntilStandUp(obj) || !getObject()->ra3KnockLies())
+				if (!LogicPhysics::liesUntilStandUp(obj) || !RA3ObjectExtension::knockLies(getObject()))
 					getObject()->clearModelConditionState(MODELCONDITION_STUNNED);
 			}
 		}
@@ -1236,7 +1237,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);
 			}
-			else if (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->ra3KnockLies())
+			else if (LogicPhysics::liesUntilStandUp(obj) && RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj))
 			{
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);

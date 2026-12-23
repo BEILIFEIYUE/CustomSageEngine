@@ -153,6 +153,8 @@
 { "BuildEntry", 32, 32 },
 { "Weapon", 4096, 32 },
 { "WeaponTemplate", 360, 32 },
+{ "RA3Weapon", 4096, 32 },
+{ "RA3WeaponTemplate", 360, 32 },
 { "AIUpdateInterface", 600, 32 },
 { "ActiveBody", 1024, 32 },
 { "ActiveShroudUpgrade", 32, 32 },
@@ -442,7 +444,6 @@
 { "RA3ModelConditionEvaEventSelectorClientBehavior", 32, 16 }, // Red Alert 3 ModelConditionEvaEventSelectorClientBehavior
 { "RA3AnimationSoundClientBehavior", 512, 64 }, // Red Alert 3 AnimationSoundClientBehavior
 { "RA3BezierProjectileUpdate", 256, 64 }, // Red Alert 3 unified BezierProjectileBehavior (projectiles & ProjectileSelf units) (RA3BezierProjectileUpdate.h)
-{ "RA3Buildability", 256, 64 }, // Red Alert 3 where a building lets its player build (RA3Construction.h)
 { "CC3ConstructionQueue", 32, 16 }, // C&C3 / KW construction yards building, then putting down (CC3ConstructionQueue.h)
 { "RA3StructureUnpackUpdate", 256, 64 }, // Red Alert 3 StructureUnpackUpdate (RA3StructureUnpackUpdate.h)
 { "RA3UnitUnpackUpdate", 16, 16 }, // Red Alert 3 Uprising UnitUnpackUpdate (RA3UnitUnpackUpdate.h)

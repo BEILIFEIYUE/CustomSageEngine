@@ -185,7 +185,7 @@ public:
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const { return 0; }
 	/// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9000E0, E1) whether a <prefix>01... query joins every draw module's (the
 	/// original's) instead of the first module with them: GGC_RA3_PUBLIC_BONES_OLD not 1
-	virtual Bool ra3ChainsModules() const { return FALSE; }
+	virtual Bool chainsModules() const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------

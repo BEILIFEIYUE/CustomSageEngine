@@ -43,6 +43,8 @@
 #include <algorithm>
 #include <cmath>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -732,8 +734,8 @@ void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
 	if (!sweep && !RA3MagneticEffectUpdate::ra3PullOn())
 		return;
 	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
-		if (!o->isKindOf(KINDOF_IMMOBILE) && !(o->ra3PoseHasSaved() && o->ra3PoseStamp() == now))
-			o->ra3SavePose(now);
+		if (!o->isKindOf(KINDOF_IMMOBILE) && !(RA3ObjectExtension::poseHasSaved(o) && RA3ObjectExtension::poseStamp(o) == now))
+			RA3ObjectExtension::savePose(o, now);
 	if (!sweep)
 		return;
 	for (size_t i = 0; i < s_up.size(); )
@@ -809,9 +811,9 @@ void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj
 	if (!caught)
 		return;
 	const Object *owner = caught->getObject();
-	const Int always = ThingTemplate::ra3KindOfBit("ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES");
+	const Int always = RA3GameObjectTemplate::kindOfBit("ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES");
 	if (caught->getRA3ShieldSphereUpdateModuleData()->m_alliesPass && owner->getRelationship(shot) == ALLIES &&
-		!(always >= 0 && shot->getTemplate()->hasRA3KindOfBit(always)))
+		!(always >= 0 && RA3GameObjectTemplate::of(shot->getTemplate()).hasKindOfBit(always)))
 		return;
 	++caught->m_ra3Catches;
 	const Real gx = at.x - middle.x, gy = at.y - middle.y, gz = at.z - middle.z;

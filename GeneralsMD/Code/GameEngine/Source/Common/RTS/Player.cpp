@@ -120,6 +120,12 @@
 #include "GameLogic/VictoryConditions.h"
 
 #include "GameNetwork/GameInfo.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectResourceInfo.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 
 //Grey for neutral.
@@ -901,6 +907,21 @@ UnsignedInt Player::ra3StoreCount() const
 AsciiString Player::ra3StorePop()
 {
 	return m_ra3PlayerTechManager ? m_ra3PlayerTechManager->storePop() : AsciiString::TheEmptyString;
+}
+
+Real Player::scaleCostFactor(Real factor) const
+{
+	return RA3ObjectResourceInfo::scaleCostFactor(this, factor);
+}
+
+Real Player::scaleTimeFactor(Real factor) const
+{
+	return RA3ObjectResourceInfo::scaleTimeFactor(this, factor);
+}
+
+Int Player::applyBuildSpeed(Int frames) const
+{
+	return RA3ObjectResourceInfo::applyBuildSpeed(this, frames);
 }
 
 Real Player::getRA3ProductionBonus(Int which) const
@@ -1998,7 +2019,7 @@ Bool Player::ra3DepCounts( const Object *obj )
 	if (s_kinds != Sage::KindOfNames)
 	{
 		s_kinds = Sage::KindOfNames;
-		s_activateAfterUnpack = ThingTemplate::ra3KindOfBit("ACTIVATE_AFTER_UNPACK");
+		s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit("ACTIVATE_AFTER_UNPACK");
 	}
 	if (s_statuses != Sage::ObjectStatusNames)
 	{
@@ -2015,7 +2036,7 @@ Bool Player::ra3DepCounts( const Object *obj )
 		return FALSE;
 	if (RA3WeaponStatuses::isOn(obj, s_userPoweredDown))
 		return FALSE;
-	if (unpacking && obj->getTemplate()->hasRA3KindOfBit(s_activateAfterUnpack))
+	if (unpacking && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack))
 		return FALSE;
 	if (RA3WeaponStatuses::isOn(obj, s_notInWorld))
 		return FALSE;
@@ -2023,7 +2044,7 @@ Bool Player::ra3DepCounts( const Object *obj )
 		return FALSE;
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) a frozen one (type 1, 145) not either
 	if (RA3WeaponStatuses::isOn(obj, s_userParalyzed) || obj->isDisabledByType(DISABLED_PARALYZED) ||
-		(obj->isDisabledByType(DISABLED_SUBDUED) && Object::ra3FreezeTypeOn()))
+		(obj->isDisabledByType(DISABLED_SUBDUED) && RA3ObjectExtension::freezeTypeOn()))
 		return FALSE;
 	return TRUE;
 }
@@ -3255,9 +3276,9 @@ Bool Player::canBuildMoreOfType( const ThingTemplate *whatToBuild ) const
   // make sure we're not maxed out for this type of unit.
   UnsignedInt maxSimultaneousOfType = whatToBuild->getMaxSimultaneousOfType();
   // OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): the data's own limit (ra3MaxSimultaneousNew)
-  const Bool ra3Max = whatToBuild->getRA3MaxSimultaneousOfType() != 0 && ra3MaxSimultaneousNew();
+  const Bool ra3Max = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType() != 0 && ra3MaxSimultaneousNew();
   if ( ra3Max )
-    maxSimultaneousOfType = whatToBuild->getRA3MaxSimultaneousOfType();
+    maxSimultaneousOfType = RA3GameObjectTemplate::of(whatToBuild).getMaxSimultaneousOfType();
   if (maxSimultaneousOfType != 0)
   {
 
@@ -3519,7 +3540,7 @@ void Player::removeUpgrade( const UpgradeTemplate *upgradeTemplate )
 		if( upgrade->getStatus() == UPGRADE_STATUS_COMPLETE )
 		{
 			onUpgradeRemoved();
-			if (WeaponSet::ra3NativeWeaponSlotsOn())
+			if (RA3WeaponSet::ra3NativeWeaponSlotsOn())
 			{
 				for (PlayerTeamList::iterator it = m_playerTeamPrototypes.begin(); it != m_playerTeamPrototypes.end(); ++it)
 				{
@@ -3531,7 +3552,7 @@ void Player::removeUpgrade( const UpgradeTemplate *upgradeTemplate )
 						for (DLINK_ITERATOR<Object> iterObj = team->iterate_TeamMemberList(); !iterObj.done(); iterObj.advance())
 						{
 							if (Object *obj = iterObj.cur())
-								obj->ra3RefreshNativeWeaponSet();
+								RA3ObjectExtension::refreshNativeWeaponSet(obj);
 						}
 					}
 				}
@@ -3702,8 +3723,8 @@ static void ra3PowerDisable( Object *obj, Bool low )
 	if( s_kinds != Sage::KindOfNames )
 	{
 		s_kinds = Sage::KindOfNames;
-		s_powersOnly = ThingTemplate::ra3KindOfBit( "POWERED_POWERS_ONLY" );
-		s_activateAfterUnpack = ThingTemplate::ra3KindOfBit( "ACTIVATE_AFTER_UNPACK" );
+		s_powersOnly = RA3GameObjectTemplate::kindOfBit( "POWERED_POWERS_ONLY" );
+		s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit( "ACTIVATE_AFTER_UNPACK" );
 	}
 	if( !RA3WeaponStatuses::isOn( obj, "USER_POWERED_DOWN" ) )
 	{
@@ -3722,10 +3743,10 @@ static void ra3PowerDisable( Object *obj, Bool low )
 					RA3ObjectScripts::powerChanged( obj, TRUE );
 			}
 		}
-		else if( obj->getTemplate()->hasRA3KindOfBit( s_powersOnly ) )
+		else if( RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_powersOnly ) )
 			RA3WeaponStatuses::setRA3PowersOnlyLow( obj, low );
 	}
-	if( ra3UnpackLowPowerOn() && obj->getTemplate()->hasRA3KindOfBit( s_activateAfterUnpack ) )
+	if( ra3UnpackLowPowerOn() && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_activateAfterUnpack ) )
 		if( RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of( obj ) )
 			u->ra3RecomputeForPower();
 }

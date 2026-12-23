@@ -54,6 +54,10 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 
 const Real BIGNUM = 99999.0f;
 
@@ -115,7 +119,7 @@ Bool JetAIUpdate::isOutOfSpecialReloadAmmo() const
 	// return true.
 	Int specials = 0;
 	Int out = 0;
-	for( Int i = 0; i < WEAPONSLOT_COUNT;	i++ )
+	for( Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
 	{
 		const Weapon* weapon = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
 		if (weapon == nullptr || weapon->getReloadType() != RETURN_TO_BASE_TO_RELOAD)
@@ -1747,7 +1751,7 @@ public:
 		m_reloadTime = 0;
 		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
 		const Bool rtb1014 = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
-		for (Int i = 0; i < WEAPONSLOT_COUNT;	++i)
+		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	++i)
 		{
 			const Weapon* w = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
 			if (w == nullptr)
@@ -1760,13 +1764,13 @@ public:
 
 			// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 713020 reads +0x1C, full while it reloads, R51A-9, E2; t51b + t52a E3:
 			// BIRTH_RELOAD_ALL confirmed final by R52-09) the clip's rounds (Weapon::ra3ReadsClipRounds); =1: as before
-			Int remaining = Weapon::ra3ReadsClipRounds(jet) ? (Int)w->ra3ClipRounds() : (Int)w->getRemainingAmmo();
+			Int remaining = RA3Weapon::ra3ReadsClipRounds(jet) ? (Int)RA3Weapon::orNone(w).ra3ClipRounds() : (Int)w->getRemainingAmmo();
 			Int clipSize = w->getClipSize();
 			Int rt = 0;
-			if (rtb1014 && w->getTemplate()->hasRA3Times())
+			if (rtb1014 && RA3WeaponTemplate::of(w->getTemplate()).hasRA3Times())
 			{
-				const UnsignedInt a = w->getTemplate()->getRA3TimeMin(WeaponTemplate::RA3_TIME_RELOAD);
-				const UnsignedInt b = w->getTemplate()->getRA3TimeMax(WeaponTemplate::RA3_TIME_RELOAD);
+				const UnsignedInt a = RA3WeaponTemplate::of(w->getTemplate()).getRA3TimeMin(RA3WeaponTemplate::RA3_TIME_RELOAD);
+				const UnsignedInt b = RA3WeaponTemplate::of(w->getTemplate()).getRA3TimeMax(RA3WeaponTemplate::RA3_TIME_RELOAD);
 				const UnsignedInt t0 = (a + b + 1u) >> 1;
 				if (clipSize > 0)
 				{
@@ -1814,7 +1818,7 @@ public:
 		const char *rtbOldEnv = GGC_LOGIC_ENV("GGC_RA3_RELOAD_1014_RTB_OLD");
 		const Bool rtb1014 = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(rtbOldEnv != nullptr && rtbOldEnv[0] == '1');
 		Bool allDone = true;
-		for (Int i = 0; i < WEAPONSLOT_COUNT;	++i)
+		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT;	++i)
 		{
 			Weapon* w = jet->getWeaponInWeaponSlot((WeaponSlotType)i);
 			if (w == nullptr)
@@ -1828,7 +1832,7 @@ public:
 				w->setClipPercentFull((Real)(m_reloadTime - (doneFrame - now)) / m_reloadTime, false);
 
 			// (E253, BIRTH_RELOAD_ALL) the clip's rounds as above; =1: as before
-			if ((Weapon::ra3ReadsClipRounds(jet) ? (Int)w->ra3ClipRounds() : (Int)w->getRemainingAmmo()) != w->getClipSize())
+			if ((RA3Weapon::ra3ReadsClipRounds(jet) ? (Int)RA3Weapon::orNone(w).ra3ClipRounds() : (Int)w->getRemainingAmmo()) != w->getClipSize())
 				allDone = false;
 		}
 

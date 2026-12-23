@@ -34,6 +34,8 @@
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -42,7 +44,7 @@ Bool ra3EngineerContainerParalyzed(const Object *us)
 	if (us == nullptr)
 		return FALSE;
 	return us->isDisabledByType(DISABLED_PARALYZED) ||
-	       (Object::ra3FreezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
+	       (RA3ObjectExtension::freezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
 	       RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
 }
 } // namespace
@@ -174,7 +176,7 @@ UpdateSleepTime RA3EngineerContain::update()
 					const Player *local = rts::getObservedOrLocalPlayer();
 					if (local == p)
 					{
-						if (us->getTemplate()->hasRA3Eva("defectingTowards"))
+						if (RA3GameObjectTemplate::of(us->getTemplate()).hasEva("defectingTowards"))
 							TheEva->playRA3Of(us->getTemplate(), "defectingTowards", nullptr);
 						else
 							TheEva->playRA3(d->m_evaForCapture);

@@ -22,6 +22,7 @@
 #include "GameLogic/RA3ShapeTest.h"
 #include "Common/Geometry.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
 
 #include <cmath>
 #include <vector>
@@ -32,7 +33,7 @@ namespace RA3ShapeTest
 //-------------------------------------------------------------------------------------------------
 Int shapeCount( const Object *obj )
 {
-	const std::vector<GeometryInfo::RA3Shape> *shapes = obj->getGeometryInfo().getRA3Shapes();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(obj->getGeometryInfo());
 	return ( shapes != nullptr && !shapes->empty() ) ? (Int)shapes->size() : 1;
 }
 
@@ -67,7 +68,7 @@ void placeShape( const Object *obj, Int i, Placed &out )
 	const Coord3D &at = *obj->getPosition();
 	const Real angle = obj->getOrientation();
 	const Real c = Cos( angle ), s = Sin( angle );
-	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
 	if ( shapes == nullptr || shapes->empty() )
 	{
 		// the engine's one at the position. A template without a Geometry has the engine's default, a sphere of radius 1:
@@ -77,7 +78,7 @@ void placeShape( const Object *obj, Int i, Placed &out )
 			at, c, s );
 		return;
 	}
-	const GeometryInfo::RA3Shape &r = (*shapes)[i];
+	const RA3GeometryShape &r = (*shapes)[i];
 	place( out, r.type, r.height, r.majorRadius, r.minorRadius, r.x, r.y, r.z, at, c, s );
 }
 
@@ -166,7 +167,7 @@ Bool objectsTouch( const Object *a, const Object *b )
 void boundingSphere( const Object *obj, Coord3D &centre, Real &radius )
 {
 	const GeometryInfo &g = obj->getGeometryInfo();
-	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
 	Real lo = 0.0f, hi = 0.0f;
 	radius = 0.0f;
 	auto one = [&]( Int type, Real h, Real r, Real m, Real ox, Real oy, Real oz )
@@ -198,7 +199,7 @@ void boundingSphere( const Object *obj, Coord3D &centre, Real &radius )
 	else
 		for ( size_t i = 0; i < shapes->size(); ++i )
 		{
-			const GeometryInfo::RA3Shape &s = (*shapes)[i];
+			const RA3GeometryShape &s = (*shapes)[i];
 			one( s.type, s.height, s.majorRadius, s.minorRadius, s.x, s.y, s.z );
 		}
 	centre = *obj->getPosition();

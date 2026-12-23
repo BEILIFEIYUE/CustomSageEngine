@@ -73,7 +73,7 @@
 #include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/RA3Orders.h"	// (S-C2) its production through the list
@@ -86,6 +86,10 @@
 #include <map>
 #include <string>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -111,7 +115,7 @@ struct Fighter
 	Real health = 0.0f;
 	const RA3ArmorTemplate *armor = nullptr;
 	Int victimMask = 0;					///< what a weapon must be able to hit to hit it (WeaponSet.cpp's victim masks)
-	const WeaponTemplate *weapons[WEAPONSLOT_COUNT] = {};
+	const WeaponTemplate *weapons[RA3_WEAPONSLOT_COUNT] = {};
 	Real cost = 0.0f;
 };
 
@@ -126,7 +130,7 @@ const ThingTemplate *fighterTemplate(const ThingTemplate *t)
 Int victimMaskOf(const ThingTemplate *t)
 {
 	// (R11.2 (3)) a building on land as well, infantry and vehicles in the air as well, unless GGC_RA3_ANTI_OLD=1
-	const Bool old = WeaponSet::ra3AntiOld();
+	const Bool old = RA3WeaponSet::ra3AntiOld();
 	if (t->isKindOf(KINDOF_AIRCRAFT))
 	{
 		Int air = t->isKindOf(KINDOF_INFANTRY) ? WEAPON_ANTI_AIRBORNE_INFANTRY : WEAPON_ANTI_AIRBORNE_VEHICLE;
@@ -223,7 +227,7 @@ const Fighter &fighterOf(const ThingTemplate *t)
 		if (const RA3ArmorTemplateSet *as = TheRA3ArmorTemplateStore->findArmorTemplateSet(ft, RA3ArmorSetFlags()))
 			f.armor = as->getArmorTemplate();
 	if (const WeaponTemplateSet *ws = ft->findWeaponTemplateSet(WeaponSetFlags()))
-		for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 			f.weapons[s] = ws->getNth(static_cast<WeaponSlotType>(s));
 	f.victimMask = victimMaskOf(ft);
 	f.valid = f.health > 0.0f;
@@ -246,7 +250,7 @@ Real killRate(const ThingTemplate *a, const ThingTemplate *v)
 		const WeaponBonus none;
 		for (const WeaponTemplate *w : fa.weapons)
 		{
-			if (!w || !WeaponSet::antiAllows(w->getAntiMask(), w->getForbiddenAntiMask(), fv.victimMask))
+			if (!w || !RA3WeaponSet::antiAllows(w->getAntiMask(), RA3WeaponTemplate::of(w).getForbiddenAntiMask(), fv.victimMask))
 				continue;
 			Real damage = w->getPrimaryDamage(none);
 			if (fv.armor)
@@ -254,9 +258,9 @@ Real killRate(const ThingTemplate *a, const ThingTemplate *v)
 			if (damage <= 0.0f)
 				continue;
 			// (frames) a shot's share of a clip and its reload
-			Real perShot = w->getAverageDelayBetweenShots();
+			Real perShot = RA3WeaponTemplate::of(w).getAverageDelayBetweenShots();
 			if (w->getClipSize() > 0)
-				perShot = (perShot * (w->getClipSize() - 1) + w->getAverageClipReloadTime()) / w->getClipSize();
+				perShot = (perShot * (w->getClipSize() - 1) + RA3WeaponTemplate::of(w).getAverageClipReloadTime()) / w->getClipSize();
 			if (perShot < 1.0f)
 				perShot = 1.0f;
 			const Real dps = damage * LOGICFRAMES_PER_SECOND / perShot;
@@ -487,7 +491,7 @@ Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int accoun
 	const Real kept = forTeam ? 0.0f : m_teamReserve;
 	if (cost > affordable(account, FALSE) - kept + 0.5f || cost > cash() - m_reserve)
 		return FALSE;
-	if (RA3Buildability::dataOf(t))
+	if (RA3ProjectedBuildabilityInfo::of(t))
 	{
 		RA3ConstructionQueue *cq = RA3ConstructionQueue::of(factory);
 		if (!cq || RA3Orders::aiYardStart(factory, t))	// (S-C2) or kept in the list
@@ -703,7 +707,7 @@ void RA3AIPlayer::updateUnits()
 		if ((pu && pu->getProductionCount() > 0) || RA3Orders::aiPendingQueued(factory) > 0)	// (S-C2) and waiting
 			return "busy";
 		// (a building at a yard; a unit, a nanocore at a factory; short of money now: it is saved for)
-		if (RA3Buildability::dataOf(t))
+		if (RA3ProjectedBuildabilityInfo::of(t))
 		{
 			const char *why = cq ? cq->whyNot(t) : "no yard";
 			if (why && strcmp(why, "not enough money") != 0)

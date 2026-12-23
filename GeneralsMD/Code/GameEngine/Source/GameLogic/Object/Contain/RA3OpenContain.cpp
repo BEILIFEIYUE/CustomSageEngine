@@ -47,6 +47,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3OpenContainModuleData::RA3OpenContainModuleData()
@@ -623,16 +625,16 @@ void RA3OpenContain::passengersChanged( Object *rider, Bool entered )
 			continue;
 		if ( entered )
 		{
-			if ( !us->hasRA3Upgrade( u ) )
-				us->giveRA3Upgrade( u );
+			if ( !RA3ObjectExtension::hasUpgrade(us, u ) )
+				RA3ObjectExtension::giveUpgrade(us, u );
 			continue;
 		}
 		Bool still = FALSE;
 		for ( ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it )
 			if ( *it != rider && pu.filter.matches( *it, us ) )
 				still = TRUE;
-		if ( !still && us->hasRA3Upgrade( u ) )
-			us->removeRA3Upgrade( u );
+		if ( !still && RA3ObjectExtension::hasUpgrade(us, u ) )
+			RA3ObjectExtension::removeUpgrade(us, u );
 	}
 }
 
@@ -750,7 +752,7 @@ void RA3OpenContain::onDie( const DamageInfo *damageInfo )
 
 static Bool ra3GarrisonParkedBarsForContain( const Object *us )
 {
-	if ( !us->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ) )
+	if ( !RA3GameObjectTemplate::of(us->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ) )
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_GARRISON_PARKED_OLD" );
 	if ( !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )

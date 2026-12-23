@@ -56,15 +56,6 @@ static const char *const TheWeaponSlotTypeNames[] =
 	"PRIMARY",
 	"SECONDARY",
 	"TERTIARY",
-	"RA3_SLOT4",
-	"RA3_SLOT5",
-	"RA3_SLOT6",
-	"RA3_SLOT7",
-	"RA3_SLOT8",
-	"RA3_SLOT9",
-	"RA3_SLOT10",
-	"RA3_SLOT11",
-	"RA3_SLOT12",
 
 	nullptr
 };
@@ -75,15 +66,6 @@ static const LookupListRec TheWeaponSlotTypeNamesLookupList[] =
 	{ "PRIMARY",		PRIMARY_WEAPON },
 	{ "SECONDARY",	SECONDARY_WEAPON },
 	{ "TERTIARY",		TERTIARY_WEAPON },
-	{ "RA3_SLOT4",	RA3_WEAPON_4 },
-	{ "RA3_SLOT5",	RA3_WEAPON_5 },
-	{ "RA3_SLOT6",	RA3_WEAPON_6 },
-	{ "RA3_SLOT7",	RA3_WEAPON_7 },
-	{ "RA3_SLOT8",	RA3_WEAPON_8 },
-	{ "RA3_SLOT9",	RA3_WEAPON_9 },
-	{ "RA3_SLOT10",	RA3_WEAPON_10 },
-	{ "RA3_SLOT11",	RA3_WEAPON_11 },
-	{ "RA3_SLOT12",	RA3_WEAPON_12 },
 
 	{ nullptr, 0	}
 };
@@ -120,19 +102,10 @@ static const ModelConditionFlagType TheWeaponSetTypeToModelConditionTypeMap[WEAP
 	/*WEAPONSET_RIDER6*/								MODELCONDITION_RIDER6,
 	/*WEAPONSET_RIDER7*/								MODELCONDITION_RIDER7,
 	/*WEAPONSET_RIDER8*/								MODELCONDITION_RIDER8,
-	/*WEAPONSET_RA3_STATUS_1*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_STATUS_2*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_STATUS_3*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_STATUS_4*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_STATUS_5*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_STATUS_6*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_STATUS_7*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_STATUS_8*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_UPGRADE_BIT0*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_UPGRADE_BIT1*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_UPGRADE_BIT2*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_UPGRADE_BIT3*/	MODELCONDITION_INVALID,
-	/*WEAPONSET_RA3_UPGRADE_BIT4*/	MODELCONDITION_INVALID,
+	// the sets of a later engine's own flags have none
+	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,
+	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,
+	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,	MODELCONDITION_INVALID,
 };
 #endif
 
@@ -153,8 +126,7 @@ enum WeaponSetConditionType CPP_11(: Int)
 //-------------------------------------------------------------------------------------------------
 class WeaponTemplateSet
 {
-	friend class SageBinaryBinder;
-private:
+protected:
 	const ThingTemplate*		m_thingTemplate;	// needed for save/load
 	WeaponSetFlags					m_types;
 	const WeaponTemplate*		m_template[WEAPONSLOT_COUNT];
@@ -162,22 +134,8 @@ private:
 	KindOfMaskType					m_preferredAgainst[WEAPONSLOT_COUNT];
 	Bool										m_isReloadTimeShared;
 	Bool										m_isWeaponLockSharedAcrossSets; ///< A weapon set so similar that it is safe to hold locks across
-	UnsignedInt							m_independentSlots;	///< OpenCNC: slots (bits) that fire besides the current weapon (Red Alert 3's weapon slots)
-	Bool										m_noInterleavedFiring;	///< OpenCNC: a weapon that is reloading is not swapped for another one that is ready (Red Alert 3)
-	/// OpenCNC (R11.2 (5)): Red Alert 3's weapon slots: the slot (group, 0 the first) each engine slot's weapon is in, and that
-	/// slot's WeaponChoiceCriteria (RA3SlotGroups, RA3SlotCriteria; WeaponSet::ra3ChooseInGroup)
-	Int											m_ra3Group[WEAPONSLOT_COUNT];
-	Int											m_ra3Criteria[WEAPONSLOT_COUNT];
-	Bool										m_ra3Grouped;
-	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) "RA3SlotOf = <engine slot> <ID> TURRET|HARDPOINT" (the
-	/// importer's, a line for each weapon laid): the Red Alert 3 slot ID of each engine slot (0: none) and the hardpoint slots (no turret)
-	Int											m_ra3SlotId[WEAPONSLOT_COUNT];
-	UnsignedInt							m_ra3HardpointSlots;
 
 	static void parseWeapon(INI* ini, void *instance, void *store, const void* userData);
-	static void parseRA3SlotGroups(INI* ini, void *instance, void *store, const void* userData);
-	static void parseRA3SlotCriteria(INI* ini, void *instance, void *store, const void* userData);
-	static void parseRA3SlotOf(INI* ini, void *instance, void *store, const void* userData);	// (E254)
 	static void parseAutoChoose(INI* ini, void *instance, void *store, const void* userData);
 	static void parsePreferredAgainst(INI* ini, void *instance, void *store, const void* userData);
 
@@ -192,34 +150,16 @@ public:
 
 	void clear();
 	void parseWeaponTemplateSet( INI* ini, const ThingTemplate* tt );
-	void buildFromRA3LiveSlots(
-		const ThingTemplate *tt,
-		const WeaponTemplate *const templates[WEAPONSLOT_COUNT],
-		const Int groups[WEAPONSLOT_COUNT],
-		const Int criteria[WEAPONSLOT_COUNT],
-		const Int slotIds[WEAPONSLOT_COUNT],
-		UnsignedInt hardpointMask,
-		UnsignedInt independentMask,
-		Bool grouped,
-		Bool noInterleaved );
-	Bool matchesRA3Layout( const WeaponTemplateSet &other ) const;
 	Bool testWeaponSetFlag( WeaponSetType wst ) const;
 	Bool isSharedReloadTime() const { return m_isReloadTimeShared; }
 	Bool isWeaponLockSharedAcrossSets() const {return m_isWeaponLockSharedAcrossSets; }
-	UnsignedInt getIndependentSlots() const { return m_independentSlots; }
-	Bool isNoInterleavedFiring() const { return m_noInterleavedFiring; }
-	/// (R11.2 (5)) Red Alert 3's slots: whether the set has them; an engine slot's group (-1: no weapon) and criteria
-	Bool hasRA3Groups() const { return m_ra3Grouped; }
-	Int getRA3Group(WeaponSlotType n) const { return m_ra3Group[n]; }
-	Int getRA3Criteria(WeaponSlotType n) const { return m_ra3Criteria[n]; }
-	/// (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) an engine slot's Red Alert 3 slot ID (0: none given) and whether that slot is a hardpoint
-	Int getRA3SlotId(WeaponSlotType n) const { return m_ra3SlotId[n]; }
-	Bool isRA3HardpointSlot(WeaponSlotType n) const { return (m_ra3HardpointSlots & (1u << n)) != 0; }
 
-	Bool hasAnyWeapons() const;
-	inline const WeaponTemplate* getNth(WeaponSlotType n) const { return m_template[n]; }
-	inline UnsignedInt getNthCommandSourceMask(WeaponSlotType n) const { return m_autoChooseMask[n]; }
-	inline const KindOfMaskType& getNthPreferredAgainstMask(WeaponSlotType n) const { return m_preferredAgainst[n]; }
+	virtual Bool hasAnyWeapons() const;
+	virtual const WeaponTemplate* getNth(WeaponSlotType n) const { return n < WEAPONSLOT_COUNT ? m_template[n] : nullptr; }
+	virtual UnsignedInt getNthCommandSourceMask(WeaponSlotType n) const { return m_autoChooseMask[n]; }
+	virtual const KindOfMaskType& getNthPreferredAgainstMask(WeaponSlotType n) const { return m_preferredAgainst[n]; }
+	/// this set's class (0: WeaponTemplateSet itself), for a cast without RTTI
+	virtual Int getSetClass() const { return 0; }
 
 	inline Int getConditionsYesCount() const { return 1; }
 	inline const WeaponSetFlags& getNthConditionsYes(Int i) const { return m_types; }
@@ -236,19 +176,6 @@ enum WeaponChoiceCriteria CPP_11(: Int)
 {
 	PREFER_MOST_DAMAGE,		///< choose the weapon that will do the most damage
 	PREFER_LONGEST_RANGE	///< choose the weapon with the longest range (that will do nonzero damage)
-};
-
-//-------------------------------------------------------------------------------------------------
-/// OpenCNC (R11.2 (5)): Red Alert 3's WeaponChoiceCriteria, in its order
-enum RA3WeaponChoiceCriteria CPP_11(: Int)
-{
-	RA3_PREFER_MOST_DAMAGE,
-	RA3_PREFER_LONGEST_RANGE,
-	RA3_PREFER_GRAB_OVER_DAMAGE,
-	RA3_PREFER_LEAST_MOVEMENT,
-	RA3_SELECT_AT_RANDOM,
-	RA3_USE_WEAPONSET_DEFAULT_CRITERIA,
-	RA3_WEAPON_CHOICE_COUNT
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -282,24 +209,6 @@ private:
 	DamageTypeFlags						m_totalDamageTypeMask;			///< damagetype mask of all current weapons
 	Bool											m_hasPitchLimit;
 	Bool											m_hasDamageWeapon;
-	// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0's remembered weapon (the slot's +24: -1 = its 5, none), the AI's current weapon
-	// to put back after the fire round and the one picked for it (-1: none). Not in the CRC. (E253 12-14, E240-D5) the remembered one saved by
-	// version 4 (a rules-4 game with WEAPON_CACHE or MAGNET_MARK_WEAPON on; else not saved, the HEAD's STAND-IN)
-	Int m_ra3IlMem = -1;
-	Int m_ra3IlRestore = -1;
-	Int m_ra3IlPicked = -1;
-	// (rules 4, E253 12-14, INTERLEAVE_PICK_AFTER) the remembered one as the fire round's first pick found it (-2: that pick did not run): the
-	// pick again after the PreFire step starts from it (ra3InterleaveRepick); not saved (within a round)
-	Int m_ra3IlBefore = -2;
-	// (rules 4, E253 12-14, WEAPON_CACHE: R47B-14, 78B830 / 6F8B20, E1 + E2) the weapons made for its slots and not in them now: a weapon set
-	// change parks them, kept with their state (rounds, timers, reload, mark), taken back by (slot, template) when a set has them again
-	// (ra3Reuse); deleted with the weapon set. Saved by version 4; not in the CRC
-	std::vector<Weapon *> m_ra3Cache;
-	Weapon *ra3Reuse(Weapon *old, const WeaponTemplate *t, WeaponSlotType wslot);
-	WeaponTemplateSet m_ra3LiveSets[2];
-	Byte m_ra3LiveSetIdx = 0;
-	Bool m_usingRA3LiveSet = FALSE;
-	static void evaluateRA3LiveSlots(const Object *obj, WeaponTemplateSet &outSet);
 
 	Bool isAnyWithinTargetPitch(const Object* obj, const Object* victim) const;
 
@@ -312,95 +221,40 @@ protected:
 public:
 
 	WeaponSet();
-	~WeaponSet();
+	virtual ~WeaponSet();
 
-	static Bool ra3NativeWeaponSlotsOn();
-	Bool hasRA3InitializedSet() const { return m_curWeaponTemplateSet != nullptr; }
-	void updateWeaponSet(const Object* obj);
-	void reloadAllAmmo(const Object *obj, Bool now);
-	Bool isOutOfAmmo() const;
-	Bool hasAnyWeapon() const { return m_filledWeaponSlotMask != 0; }
-	Bool hasAnyDamageWeapon() const { return m_hasDamageWeapon; }
-	Bool hasWeaponToDealDamageType(DamageType typeToDeal) const { return m_totalDamageTypeMask.test(typeToDeal); }
-	Bool hasSingleDamageType(DamageType typeToDeal) const { return (m_totalDamageTypeMask.test(typeToDeal) && (m_totalDamageTypeMask.count() == 1) ); }
-	Bool isCurWeaponLocked() const { return m_curWeaponLockedStatus != NOT_LOCKED; }
-	Weapon* getCurWeapon() { return m_weapons[m_curWeapon]; }
-	const Weapon* getCurWeapon() const { return m_weapons[m_curWeapon]; }
-	WeaponSlotType getCurWeaponSlot() const { return m_curWeapon; }
-	Weapon* findWaypointFollowingCapableWeapon();
-	const Weapon* findAmmoPipShowingWeapon() const;
-	void weaponSetOnWeaponBonusChange(const Object *source);
-	/// OpenCNC: the slots that fire besides the current weapon (the weapon set's IndependentSlots: Red Alert 3's
-	/// weapon slots fire at the same time); each one that is ready and can reach the victim fires at it
-	UnsignedInt getIndependentSlots() const;
-	/// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) the current weapon set's Red Alert 3 slot ID of an engine slot (0: none)
-	Int getRA3SlotIdOf(WeaponSlotType wslot) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getRA3SlotId(wslot) : 0; }
-	Bool isRA3HardpointSlotOf(WeaponSlotType wslot) const { return m_curWeaponTemplateSet && m_curWeaponTemplateSet->isRA3HardpointSlot(wslot); }
-	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its template set has AllowInterleavedFiring (NoInterleavedFiring not set)
-	Bool isRA3InterleavedFiring() const { return m_curWeaponTemplateSet != nullptr && !m_curWeaponTemplateSet->isNoInterleavedFiring(); }
-	/// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK: R49-15 (1) = R49B-7, 78B5F0 bz32.c, E1; 78B651-78B65C, E2) the weapon its interleaved
-	/// slot asks this fire round, made the current weapon till ra3InterleaveRestore: the remembered one while not in its Reload and the
-	/// current one or not Ready; else the current one when Ready; else the slot's first Ready one; none: the current one (no request: its
-	/// hold, Weapon::ra3InterleaveHolds). Weapon::ra3InterleavePickOn; not with a locked weapon
-	void ra3InterleavePick(const Object *obj);
-	/// (E240) the AI's current weapon back after the fire round (unless something chose another meanwhile)
-	void ra3InterleaveRestore();
-	/// OpenCNC (rules 4, E253 12-14, INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, 7AD200 calls 78B5F0 after every weapon's machine has stepped, E2)
-	/// the pick made again after the PreFire step (Weapon::ra3PreFireStep) from the remembered weapon the round's first pick started from
-	/// (the first only puts the weapon whose PreFire is due current for that step: ours fires through the current weapon, the original's
-	/// machine fires its own). Weapon::ra3InterleavePickAfterOn
-	void ra3InterleaveRepick(const Object *obj);
-	/// OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 (79A980), R51C-72-3, E2 + E1) every weapon of its slots, the parked
-	/// ones too, whose mark names armor (its owner's id): the mark cleared
-	void ra3ClearMarks(ObjectID armor);
-	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, E2 + E3; Weapon::ra3ParkedStepOn) the parked weapons'
-	/// step: those whose shot's Fire is over enter their next state, each lets its mark go at its Ready entry (ra3ParkedStep); the
-	/// first frame one's Fire ends (ra3ParkedEnterPending; 0: none); the parked weapon named, not one of taken (then added to it), for
-	/// a toggle's reload of every entry (ra3ParkedTake; nullptr: none)
-	void ra3ParkedStep(const Object *obj);
-	UnsignedInt ra3ParkedEnterPending() const;
-	Weapon *ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken);
-	/// OpenCNC (rules 4, Route 1 R1-2 PREFIRE_PERTARGET_SET: 0x7AD3E0 -> 0x711A80 -> 0x6F8A80 & 0x7EE5B0, E1 + E2)
-	Int ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos) const;
-	void ra3LeftAimAll();
-	void fireIndependentWeapons(Object *source, Object *victim);
-	void fireIndependentWeapons(Object *source, const Coord3D *pos);
-	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
-	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);
-	/// (R11.2 (3)) one of the wanted classes and none of the forbidden ones (Red Alert 3's RequiredAntiMask and
-	/// ForbiddenAntiMask); GGC_RA3_ANTI_OLD=1: the forbidden ones are not looked at
-	static Bool antiAllows(Int antiMask, Int forbiddenMask, Int victimMask);
-	/// GGC_RA3_ANTI_OLD=1 (the target classes and ForbiddenAntiMask as before R11.2 (3)), GGC_RA3_REACH_OLD=1 (the effects'
-	/// filters not looked at when choosing a target)
-	static Bool ra3AntiOld();
-	static Bool ra3ReachOld();
-	/// (R11.2 (5)) GGC_RA3_CHOICE_OLD=1: Red Alert 3's weapon sets choose as Zero Hour's (chooseBestWeaponForTarget)
-	static Bool ra3ChoiceOld();
-	/// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16 / -17 / -18, rcu52 E2 + test29-1-p40 E3) a Red Alert 3 game of
-	/// rules 4 with GGC_RA3_FRIEND_WEAPON_TARGET_OLD not 1: player non-force attack asks each weapon's RadiusDamageAffects (ALLIES / ENEMIES)
-	/// and nuggets rather than rejecting non-enemies upfront, and returns NOT_POSSIBLE on non-force failure (plain arrow, not cant-attack)
-	static Bool ra3FriendWeaponTargetOn();
-	/// OpenCNC (rules 4, Allies Playtest #4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x713950 -> 0x6F9410, 0x790D80 -> 0x6FB7D0, 0x78CDE0, E2)
-	static Bool ra3ForceAttackFriendOn();
-	static Bool ra3ForceAttackHoverClickOn();
-	static Bool ra3IsSourceForceAttacking(const Object *source, Bool explicitForced = FALSE);
-	static Bool ra3IsTargetForceAttacked(const Object *source, const Object *victim);
-	/// (R11.2 (5)) Red Alert 3: the weapon one of its slots (a group of engine slots) chooses against the victim, by the
-	/// slot's WeaponChoiceCriteria (the original's 0x79B8D0); -1 when the group has no weapon. `found`: one that can
-	/// target it (else the group's first, the original's 0x712FE0)
-	Int ra3ChooseInGroup(Int group, const Object *obj, const Object *victim, CommandSourceType cmdSource, Bool &found) const;
-	/// (R11.2) what a weapon must be able to target to target the victim (ra3: with Red Alert 3's classes)
-	static Int victimAntiMask(const Object *victim, Bool ra3);
-	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
-	inline UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getNthCommandSourceMask( n ) : 0; }
+	/// the weapon set of a new object of that template: this class, or what a creator set makes instead
+	static WeaponSet *create(const ThingTemplate *tt);
+	typedef WeaponSet *(*Creator)(const ThingTemplate *tt);
+	static void setCreator(Creator creator) { s_creator = creator; }
 
-	Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType );
-	void releaseWeaponLock(WeaponLockType lockType);
-	Bool isSharedReloadTime() const;
+	/// this weapon set's class (0: WeaponSet itself), for a cast without RTTI
+	virtual Int getSetClass() const { return 0; }
+	virtual Int getSlotCount() const { return WEAPONSLOT_COUNT; }
+	virtual void updateWeaponSet(const Object* obj);
+	virtual void reloadAllAmmo(const Object *obj, Bool now);
+	virtual Bool isOutOfAmmo() const;
+	virtual Bool hasAnyWeapon() const { return m_filledWeaponSlotMask != 0; }
+	virtual Bool hasAnyDamageWeapon() const { return m_hasDamageWeapon; }
+	virtual Bool hasWeaponToDealDamageType(DamageType typeToDeal) const { return m_totalDamageTypeMask.test(typeToDeal); }
+	virtual Bool hasSingleDamageType(DamageType typeToDeal) const { return (m_totalDamageTypeMask.test(typeToDeal) && (m_totalDamageTypeMask.count() == 1) ); }
+	virtual Bool isCurWeaponLocked() const { return m_curWeaponLockedStatus != NOT_LOCKED; }
+	virtual Weapon* getCurWeapon() { return m_weapons[m_curWeapon]; }
+	virtual const Weapon* getCurWeapon() const { return m_weapons[m_curWeapon]; }
+	virtual WeaponSlotType getCurWeaponSlot() const { return m_curWeapon; }
+	virtual Weapon* findWaypointFollowingCapableWeapon();
+	virtual const Weapon* findAmmoPipShowingWeapon() const;
+	virtual void weaponSetOnWeaponBonusChange(const Object *source);
+	virtual UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
+	virtual UnsignedInt getNthCommandSourceMask( WeaponSlotType n ) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getNthCommandSourceMask( n ) : 0; }
+
+	virtual Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType );
+	virtual void releaseWeaponLock(WeaponLockType lockType);
+	virtual Bool isSharedReloadTime() const;
 
 	//When an AIAttackState is over, it needs to clean up any weapons that might be in leech range mode
 	//or else those weapons will have unlimited range!
-	void clearLeechRangeModeForAllWeapons();
+	virtual void clearLeechRangeModeForAllWeapons();
 
 	/**
 		Determines if the unit has any weapon that could conceivably
@@ -408,20 +262,24 @@ public:
 		account, but immutable weapon properties, such as "can you
 		target airborne victims".
 	*/
-	CanAttackResult getAbleToAttackSpecificObject( AbleToAttackType t, const Object* obj, const Object* victim, CommandSourceType commandSource, WeaponSlotType specificSlot = (WeaponSlotType)-1 ) const;
+	virtual CanAttackResult getAbleToAttackSpecificObject( AbleToAttackType t, const Object* obj, const Object* victim, CommandSourceType commandSource, WeaponSlotType specificSlot = (WeaponSlotType)-1 ) const;
 
 	//When calling this function, all conditions must be validated to the point where we have decided that we wish to attack the object (faction checks, etc).
 	//Now, we are determining if the attack itself is able to be performed!
-	CanAttackResult getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot = (WeaponSlotType)-1 ) const;
+	virtual CanAttackResult getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *source, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot = (WeaponSlotType)-1 ) const;
 
 	/**
 		Selects the best weapon for the given target, and sets it as the current weapon.
 		If there is no weapon that can damage the target, false is returned (and the current-weapon is unchanged).
 		Note that this DOES take weapon attack range into account.
 	*/
-	Bool chooseBestWeaponForTarget(const Object* obj, const Object* victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource);
+	virtual Bool chooseBestWeaponForTarget(const Object* obj, const Object* victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource);
 
-	Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const;
+	virtual Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const;
 
-	static ModelConditionFlags getModelConditionForWeaponSlot(WeaponSlotType wslot, WeaponSetConditionType a);
+	virtual ModelConditionFlags getModelConditionForWeaponSlot(WeaponSlotType wslot, WeaponSetConditionType a) const;
+
+private:
+
+	static Creator s_creator;
 };

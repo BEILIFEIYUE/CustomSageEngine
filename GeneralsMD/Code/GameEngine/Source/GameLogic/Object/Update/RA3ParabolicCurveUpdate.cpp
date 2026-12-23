@@ -51,6 +51,8 @@
 #include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
 #include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 namespace
 {
@@ -457,15 +459,15 @@ Bool ra3CurveInReach(const Weapon *w, const Object *obj, const Coord3D &at, Real
 	const Real dx = p->x - at.x, dy = p->y - at.y;
 	Real distSqr;
 	*flat = sqrtf(dx * dx + dy * dy);
-	if (w->getTemplate()->isRA3UseCenterForRangeCheck())
+	if (RA3WeaponTemplate::of(w->getTemplate()).isRA3UseCenterForRangeCheck())
 		distSqr = dx * dx + dy * dy;
 	else
 	{
 		const Real d = *flat - obj->getGeometryInfo().getBoundingCircleRadius();
 		distSqr = d < 0.0f ? 0.0f : d * d;
 	}
-	const Real reach = w->getRA3Reach(obj, at.z - p->z) - 5.0f;
-	const Real least = w->getTemplate()->getRA3MinimumAttackRange();
+	const Real reach = RA3Weapon::orNone(w).getRA3Reach(obj, at.z - p->z) - 5.0f;
+	const Real least = RA3WeaponTemplate::of(w->getTemplate()).getRA3MinimumAttackRange();
 	if (least * least - 1.0f > distSqr)
 		return FALSE;
 	return reach * reach >= distSqr;
@@ -507,7 +509,7 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 				if (ra3CurveHandLog())
 					fprintf(stderr, "[curvehand] frame %u bomber %u handed (725950): T %.2f %.2f in XY %.2f less %.2f, reach %.2f\n",
 						TheGameLogic->getFrame(), (unsigned)obj->getID(), m_ra3T.x, m_ra3T.y, flat,
-						obj->getGeometryInfo().getBoundingCircleRadius(), w->getRA3Reach(obj, m_ra3T.z - obj->getPosition()->z) - 5.0f);
+						obj->getGeometryInfo().getBoundingCircleRadius(), RA3Weapon::orNone(w).getRA3Reach(obj, m_ra3T.z - obj->getPosition()->z) - 5.0f);
 				return;
 			}
 			const Real dx = m_ra3T.x - obj->getPosition()->x, dy = m_ra3T.y - obj->getPosition()->y;

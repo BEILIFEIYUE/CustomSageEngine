@@ -184,6 +184,13 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include <string>
 #include <vector>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 namespace
 {
@@ -365,8 +372,8 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 	Object *obj = TheThingFactory->newObject(tt, owner->getDefaultTeam());
 	if (!obj)
 		return nullptr;
-	if (Object::ra3PurchasePriceOn())
-		obj->setRA3PurchasePrice((Real)tt->calcCostToBuild(owner));
+	if (RA3ObjectExtension::purchasePriceOn())
+		RA3ObjectExtension::setPurchasePrice(obj, (Real)tt->calcCostToBuild(owner));
 	Coord3D pos = where;
 	pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	obj->setOrientation(angle);
@@ -989,9 +996,9 @@ struct Measure
 	UnsignedInt movingFrames = 0;
 	Real turned = 0, topTurn = 0;           // radians
 	UnsignedInt turningFrames = 0;
-	UnsignedInt lastShot[WEAPONSLOT_COUNT] = {};
+	UnsignedInt lastShot[RA3_WEAPONSLOT_COUNT] = {};
 	std::vector<UnsignedInt> shots;         // logic frames of the shots (any weapon)
-	std::vector<UnsignedInt> slotShots[WEAPONSLOT_COUNT]; // (R5.13) and of each slot's
+	std::vector<UnsignedInt> slotShots[RA3_WEAPONSLOT_COUNT]; // (R5.13) and of each slot's
 	Real firstShotDistance = -1;
 	Real lastHealth = -1, damage = 0;       // the target's
 	std::vector<Real> hitAmounts;           // (R5.13) each hit's
@@ -1611,7 +1618,7 @@ void reportUnit(const std::string &name, UnsignedInt t)
 	if (d && d->getModelConditionFlags().test(MODELCONDITION_STUNNED_STANDING_UP))
 		disabled += " STANDING_UP";
 	// veterancy (R5.7): level and experience, when it can gain any
-	if (const RA3ExperienceTracker *ra3Xp = o->getRA3ExperienceTracker())
+	if (const RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(o))
 	{
 		if (ra3Xp->isTrainable())
 		{
@@ -1711,7 +1718,7 @@ void updateMeasures()
 		m.lastAngle = angle;
 		m.haveLast = true;
 		++m.frames;
-		for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+		for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
 			if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
 				if (wp->getLastShotFrame() != m.lastShot[k])
 				{
@@ -1730,7 +1737,7 @@ void updateMeasures()
 					m.slotShots[k].push_back(m.lastShot[k]);
 					// (E192 12-07, FIRE_ROUND test aid) where it was at the shot against where it is now (that frame's end)
 					{
-						const Coord3D &f = wp->ra3LastShotFrom();
+						const Coord3D &f = RA3Weapon::orNone(wp).ra3LastShotFrom();
 						const Real lag = sqrtf((p.x - f.x) * (p.x - f.x) + (p.y - f.y) * (p.y - f.y) + (p.z - f.z) * (p.z - f.z));
 						m.maxShotLag = std::max(m.maxShotLag, lag);
 						m.lastShotAt = m.lastShot[k];
@@ -1820,7 +1827,7 @@ void reportMeasure(const std::string &name, UnsignedInt t)
 			slots += b;
 		}
 	}
-	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
 	{
 		const std::vector<UnsignedInt> &v = m.slotShots[k];
 		if (v.size() < 2)
@@ -2317,13 +2324,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	// "expect delayed <cmp> <n>": the delayed damage records now
 	if (w[0] == "ddisave")
 	{
-		if (!WeaponStore::ra3DdiSaveOn() || TheWeaponStore == nullptr)
+		if (!RA3WeaponTemplateStore::ra3DdiSaveOn() || TheWeaponStore == nullptr)
 		{
 			scn("t=%u line %d: ddisave: off", t, c.line);
 			return;
 		}
 		Int before = 0, after = 0;
-		const Bool same = TheWeaponStore->ra3SaveRoundTrip(before, after);
+		const Bool same = TheRA3WeaponStore->ra3SaveRoundTrip(before, after);
 		char text[160];
 		snprintf(text, sizeof(text), "ddisave: %d delayed written, %d read back, %s", (int)before, (int)after, same ? "the same" : "NOT the same");
 		expectResult(c, same && before == after, text);
@@ -2331,7 +2338,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	}
 	if (w[0] == "expect" && w.size() >= 4 && w[1] == "delayed")
 	{
-		const Int n = TheWeaponStore ? TheWeaponStore->ra3DelayedCount() : 0;
+		const Int n = TheWeaponStore ? TheRA3WeaponStore->ra3DelayedCount() : 0;
 		char text[128];
 		snprintf(text, sizeof(text), "delayed %d %s %s", (int)n, w[2].c_str(), w[3].c_str());
 		expectResult(c, compare((Real)n, w[2], (Real)atof(w[3].c_str())), text);
@@ -2346,7 +2353,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w[0] == "loadclips")
 	{
 		const Bool on = !(w.size() >= 2 && w[1] == "off");
-		Weapon::ra3SetScenarioLoadedClips(on);
+		RA3Weapon::ra3SetScenarioLoadedClips(on);
 		scn("t=%u line %d: loadclips %s", t, c.line, on ? "on" : "off");
 		return;
 	}
@@ -2706,12 +2713,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		// each weapon of the first: its slot, whether it may target the second, its estimate, range and minimum range
 		std::string slots;
-		for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 			if (Weapon *wp = a->getWeaponInWeaponSlot((WeaponSlotType)s))
 			{
 				char one[256];
 				snprintf(one, sizeof(one), "%s%d:%s:%d:%.1f:%.0f:%.0f", slots.empty() ? "" : ",", (int)s, wp->getName().str(),
-				         WeaponSet::antiMaskTakes(wp->getAntiMask(), v, wp->getForbiddenAntiMask()) ? 1 : 0, wp->estimateWeaponDamage(a, v),
+				         RA3WeaponSet::antiMaskTakes(wp->getAntiMask(), v, RA3Weapon::orNone(wp).getForbiddenAntiMask()) ? 1 : 0, wp->estimateWeaponDamage(a, v),
 				         wp->getAttackRange(a), wp->getTemplate()->getMinimumAttackRange());
 				slots += one;
 			}
@@ -2725,7 +2732,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		        sqrtf(dx * dx + dy * dy), body ? body->getHealth() : -1.0f, body ? body->getMaxHealth() : -1.0f, attacking ? 1 : 0,
 		        v->isAirborneTarget() ? 1 : 0,
 		        TheTerrainLogic && TheTerrainLogic->isUnderwater(v->getPosition()->x, v->getPosition()->y) ? 1 : 0,
-		        v->isEffectivelyDead() ? 1 : 0, (unsigned)WeaponSet::victimAntiMask(v, TRUE), slots.empty() ? "-" : slots.c_str());
+		        v->isEffectivelyDead() ? 1 : 0, (unsigned)RA3WeaponSet::victimAntiMask(v, TRUE), slots.empty() ? "-" : slots.c_str());
 		return;
 	}
 	if (w[0] == "cells" && w.size() >= 5)
@@ -3077,7 +3084,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		Measure m;
 		m.unit = o->getID();
 		m.start = TheGameLogic->getFrame();
-		for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+		for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
 			if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
 				m.lastShot[k] = wp->getLastShotFrame();
 		if (w.size() >= 4 && w[2] == "vs")
@@ -3989,8 +3996,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	if (w[0] == "expect" && w.size() >= 6 && w[1] == "dynamicsp6")
 	{
 		Int drawPrio = -1, lodPrio = -1, boneTag = -1, updTag = -1, updPrio = -1;
-		const Bool ok = TheRA3DynamicsQuery != nullptr &&
-			TheRA3DynamicsQuery(w[2].c_str(), 0, &drawPrio, &lodPrio, &boneTag, &updTag, &updPrio);
+		const Bool ok = RA3DrawableExtension::s_dynamicsQuery != nullptr &&
+			RA3DrawableExtension::s_dynamicsQuery(w[2].c_str(), 0, &drawPrio, &lodPrio, &boneTag, &updTag, &updPrio);
 		Real val = -1.0f;
 		if (ok)
 		{
@@ -4489,7 +4496,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		else if (w[2] == "smooth_asin" && w.size() >= 6)
 		{
-			val = Drawable::ra3CenterSmoothAngleForTest((Real)atof(w[3].c_str()));
+			val = RA3DrawableExtension::centerSmoothAngleForTest((Real)atof(w[3].c_str()));
 		}
 		char text[192];
 		snprintf(text, sizeof(text), "route3_ui %s %.4f %s %s", w[2].c_str(), val, w[opIdx].c_str(), w[opIdx + 1].c_str());
@@ -4615,7 +4622,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			for (size_t k = 5; k < w.size(); ++k)
 			{
 				const Bool minus = w[k][0] == '-';
-				const Int bit = ThingTemplate::ra3KindOfBit(w[k].c_str() + (minus ? 1 : 0));
+				const Int bit = RA3GameObjectTemplate::kindOfBit(w[k].c_str() + (minus ? 1 : 0));
 				if (bit < 0)
 					known = FALSE;
 				else
@@ -4734,7 +4741,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			// (R6.5) it has an upgrade (an object upgrade), or its player has (a player upgrade)
 			const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(w[3].c_str()) : nullptr;
 			const bool has = u && (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? o->getControllingPlayer() && o->getControllingPlayer()->hasRA3UpgradeComplete(u)
-			                                                                      : o->hasRA3Upgrade(u));
+			                                                                      : RA3ObjectExtension::hasUpgrade(o, u));
 			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), u ? "" : " (no such upgrade)");
 			expectResult(c, u && (what == "upgraded" ? has : !has), text);
 			return;
@@ -4776,8 +4783,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		// OpenCNC (E260 12-14, the fourth cycle's no. 10; test aids, read only, the client's: not in the CRC) "expect <unit> drawn|undrawn":
 		// its drawable shown or hidden (isDrawableEffectivelyHidden); "expect <unit> riftshader|animpaused|healicon yes|no": drawn with a
-		// Chronal Rift's ShaderOverride (RIFT_SHADER), its animations stopped as an AnimationsRequirePower draw's (Drawable::ra3MayAnimate(TRUE):
-		// ANIM_PAUSE), the heal / repair icon over it for the local player (Drawable::ra3HealIconWanted: HEAL_ICON). No drawable: fails
+		// Chronal Rift's ShaderOverride (RIFT_SHADER), its animations stopped as an AnimationsRequirePower draw's (RA3DrawableExtension::mayAnimate(TRUE):
+		// ANIM_PAUSE), the heal / repair icon over it for the local player (RA3DrawableExtension::healIconWanted: HEAL_ICON). No drawable: fails
 		if (what == "drawn" || what == "undrawn" || ((what == "riftshader" || what == "animpaused" || what == "healicon") && w.size() >= 4))
 		{
 			const Drawable *d = o->getDrawable();
@@ -4785,11 +4792,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (d && (what == "drawn" || what == "undrawn"))
 				v = !d->isDrawableEffectivelyHidden();
 			else if (d && what == "riftshader")
-				v = d->getRA3RiftShader() != nullptr;
+				v = RA3DrawableExtension::riftShader(d) != nullptr;
 			else if (d && what == "animpaused")
-				v = !d->ra3MayAnimate(TRUE);
+				v = !RA3DrawableExtension::mayAnimate(d, TRUE);
 			else if (d)
-				v = d->ra3HealIconWanted();
+				v = RA3DrawableExtension::healIconWanted(d);
 			const Bool want = what == "drawn" ? TRUE : what == "undrawn" ? FALSE : w[3] == "yes";
 			snprintf(text, sizeof(text), "%s %s%s%s (%s)", w[1].c_str(), what.c_str(), w.size() >= 4 && what != "drawn" && what != "undrawn" ? " " : "",
 						w.size() >= 4 && what != "drawn" && what != "undrawn" ? w[3].c_str() : "", d ? (v ? "yes" : "no") : "no drawable");
@@ -4845,10 +4852,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "subobject" && w.size() >= 5)
 		{
 			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden|unset": a part of its Red Alert 3
-			// model shown or hidden for good (TheRA3SubObjectQuery: the scripts' ObjectHideSubObjectPermanently, SubObjectsUpgrade;
+			// model shown or hidden for good (RA3DrawableExtension::s_subObjectQuery: the scripts' ObjectHideSubObjectPermanently, SubObjectsUpgrade;
 			// the client's, not in the CRC); one never set fails shown/hidden and passes unset
 			const Drawable *d = o->getDrawable();
-			const Int v = d && TheRA3SubObjectQuery ? TheRA3SubObjectQuery(d, AsciiString(w[3].c_str())) : -1;
+			const Int v = d && RA3DrawableExtension::s_subObjectQuery ? RA3DrawableExtension::s_subObjectQuery(d, AsciiString(w[3].c_str())) : -1;
 			snprintf(text, sizeof(text), "%s subobject %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
 					 v < 0 ? "never set" : v ? "shown" : "hidden");
 			const bool match = w[4] == "unset" ? (v < 0) : (v >= 0 && (w[4] == "shown" ? v == 1 : v == 0));
@@ -4858,7 +4865,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "destructionbone" && w.size() >= 5)
 		{
 			const Drawable *d = o->getDrawable();
-			const Int v = d && TheRA3DestructionBoneQuery ? TheRA3DestructionBoneQuery(d, 0, w[3].c_str()) : -1;
+			const Int v = d && RA3DrawableExtension::s_destructionBoneQuery ? RA3DrawableExtension::s_destructionBoneQuery(d, 0, w[3].c_str()) : -1;
 			snprintf(text, sizeof(text), "%s destructionbone %s %s (%s)", w[1].c_str(), w[3].c_str(), w[4].c_str(),
 					 v < 0 ? "unset" : v ? "shown" : "hidden");
 			const bool match = w[4] == "unset" ? (v < 0) : (v >= 0 && (w[4] == "shown" ? v == 1 : v == 0));
@@ -4869,13 +4876,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			const Drawable *d = o->getDrawable();
 			Int broken = 0;
-			if (d && TheRA3DestructionBoneQuery)
+			if (d && RA3DrawableExtension::s_destructionBoneQuery)
 			{
 				for (int bi = 1; bi <= 28; ++bi)
 				{
 					char boneBuf[128];
 					snprintf(boneBuf, sizeof(boneBuf), "%s%02d", w[3].c_str(), bi);
-					const Int v = TheRA3DestructionBoneQuery(d, 0, boneBuf);
+					const Int v = RA3DrawableExtension::s_destructionBoneQuery(d, 0, boneBuf);
 					if (v == 0)
 						++broken;
 				}
@@ -4941,7 +4948,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (R6.8 (2)) how far its power is charged, in percent (100: ready)
 			const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str())) : nullptr;
-			const RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
+			const RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 			const Real pct = spm ? spm->getPercentReady() * 100.0f : -1.0f;
 			snprintf(text, sizeof(text), "%s charged %s %.1f %s %s%s", w[1].c_str(), w[3].c_str(), pct, w[4].c_str(), w[5].c_str(),
 			         spm ? "" : " (no such ability)");
@@ -4952,7 +4959,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (R5.9) its ability can be used now
 			const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str())) : nullptr;
-			const RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
+			const RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 			const bool ready = spm && spm->isReady();
 			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), spm ? "" : " (no such ability)");
 			expectResult(c, spm && (what == "ready" ? ready : !ready), text);
@@ -5206,7 +5213,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			// (R5.7) one of its weapon slots has that weapon now (its engine name: RA3_<WeaponTemplate>); (R5.8) or none
 			bool has = false;
 			std::string all;
-			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+			for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
 				if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
 				{
 					has |= wp->getName() == w[3].c_str();
@@ -5323,11 +5330,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, v >= 0 && compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		if (what == "experience" && w.size() >= 5 && (o->getRA3ExperienceTracker() || o->getExperienceTracker()))
+		if (what == "experience" && w.size() >= 5 && (RA3ObjectExtension::experienceTracker(o) || o->getExperienceTracker()))
 		{
 			// (R5.7) its experience points
-			const Real v = o->getRA3ExperienceTracker()
-				? (Real)o->getRA3ExperienceTracker()->getCurrentExperience()
+			const Real v = RA3ObjectExtension::experienceTracker(o)
+				? (Real)RA3ObjectExtension::experienceTracker(o)->getCurrentExperience()
 				: (Real)o->getExperienceTracker()->getCurrentExperience();
 			snprintf(text, sizeof(text), "%s experience %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
@@ -5341,7 +5348,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		if (what == "level" && w.size() >= 5 && (o->getRA3ExperienceTracker() || o->getExperienceTracker()))
+		if (what == "level" && w.size() >= 5 && (RA3ObjectExtension::experienceTracker(o) || o->getExperienceTracker()))
 		{
 			// (R5.7) its veterancy level: 0 regular .. 3 heroic
 			const Real v = (Real)o->getVeterancyLevel();
@@ -5659,7 +5666,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				{
 					k = 4;
 					weapon = nullptr;
-					for (Int i = 0; i < WEAPONSLOT_COUNT && !weapon; ++i)
+					for (Int i = 0; i < RA3_WEAPONSLOT_COUNT && !weapon; ++i)
 						if (const Weapon *x = o->getWeaponInWeaponSlot((WeaponSlotType)i))
 							if (x->getName().compareNoCase(w[3].c_str()) == 0)
 								weapon = x;
@@ -5775,7 +5782,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (S-11) the rounds left in its weapons' clips (every slot whose weapon has a clip)
 			Real n = 0.0f;
-			for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+			for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
 				if (const Weapon *wp = o->getWeaponInWeaponSlot((WeaponSlotType)k))
 					if (wp->getClipSize() > 0)
 						n += (Real)wp->getRemainingAmmo();
@@ -6040,7 +6047,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				for (const RA3AI::AbilityDef &d : RA3AI::abilitiesOf(o->getTemplate()))
 					if (a == nullptr && d.use == RA3AI::PU_DEPLOY && d.power != nullptr)
 						a = &d;
-				RA3SpecialPowerModule *spm = a != nullptr ? o->getRA3SpecialPowerModule(a->power) : nullptr;
+				RA3SpecialPowerModule *spm = a != nullptr ? RA3ObjectExtension::specialPowerModule(o, a->power) : nullptr;
 				Coord3D where;
 				const char *how = nullptr;
 				if (!RA3AI::deploySpotOn())
@@ -6062,7 +6069,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R6.8) its power ready now (a superweapon's long charge skipped)
 				const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str())) : nullptr;
-				RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
+				RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 				if (!spm)
 					scn("t=%u line %d: %s has no ability %s", t, c.line, w[0].c_str(), w[2].c_str());
 				else
@@ -6073,7 +6080,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R5.9) uses one of its abilities, if it is ready: at a unit, at a place (at x y | near ...), or none
 				const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str())) : nullptr;
-				RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
+				RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 				if (!spm)
 				{
 					scn("t=%u line %d: %s has no ability %s", t, c.line, w[0].c_str(), w[2].c_str());
@@ -6240,7 +6247,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::of(o);
 				const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				Player *owner = o->getControllingPlayer();
-				const char *why = !u ? "no such upgrade" : !ra3Pu ? "it researches nothing" : !o->canProduceRA3Upgrade(u) ? "no button for it" :
+				const char *why = !u ? "no such upgrade" : !ra3Pu ? "it researches nothing" : !RA3ObjectExtension::canProduceUpgrade(o, u) ? "no button for it" :
 				                  (owner && !RA3ProductionUpdate::upgradePaysAsBuilt(o) && u->calcCostToBuild(owner) > (Int)owner->getMoney()->countMoney()) ? "not enough money" :
 				                  (cq && cq->mainBusy()) ? "its queue is busy building" : !ra3Pu->queueRA3Upgrade(u) ? "cannot queue it" : nullptr;
 				if (why)
@@ -6422,19 +6429,19 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				}
 				continue;
 			}
-			if (w[1] == "level" && w.size() >= 3 && (o->getRA3ExperienceTracker() || o->getExperienceTracker()))
+			if (w[1] == "level" && w.size() >= 3 && (RA3ObjectExtension::experienceTracker(o) || o->getExperienceTracker()))
 			{
 				// (R5.7) to that veterancy level (0 regular .. 3 heroic), with what it brings
-				if (RA3ExperienceTracker *ra3Xp = o->getRA3ExperienceTracker())
+				if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(o))
 					ra3Xp->setVeterancyLevel((VeterancyLevel)atoi(w[2].c_str()));
 				else
 					o->getExperienceTracker()->setVeterancyLevel((VeterancyLevel)atoi(w[2].c_str()));
 				continue;
 			}
-			if (w[1] == "experience" && w.size() >= 3 && (o->getRA3ExperienceTracker() || o->getExperienceTracker()))
+			if (w[1] == "experience" && w.size() >= 3 && (RA3ObjectExtension::experienceTracker(o) || o->getExperienceTracker()))
 			{
 				// (R5.7) gains that much experience (as from kills)
-				if (RA3ExperienceTracker *ra3Xp = o->getRA3ExperienceTracker())
+				if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(o))
 					ra3Xp->addExperiencePoints(atoi(w[2].c_str()));
 				else
 					o->getExperienceTracker()->addExperiencePoints(atoi(w[2].c_str()));
@@ -6458,7 +6465,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				else if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && o->getControllingPlayer())
 					o->getControllingPlayer()->addRA3Upgrade(u, RA3_UPGRADE_STATUS_COMPLETE);
 				else
-					o->giveRA3Upgrade(u);
+					RA3ObjectExtension::giveUpgrade(o, u);
 				// (rules 4, E91 11-29, GD-5; a test's cheat) "<object> upgrade <upgrade> from <source>": its receiver of it (an Allied
 				// factory's TechUpgradeReceiver) notes that one as its source, as if handed on from there (741E70: a clearance without
 				// a source is code 6, what needs it not made); none named: none noted (as before)
@@ -6481,7 +6488,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				if (!u)
 					scn("t=%u line %d: no upgrade %s", t, c.line, w[2].c_str());
 				else
-					o->removeRA3Upgrade(u);
+					RA3ObjectExtension::removeUpgrade(o, u);
 				continue;
 			}
 			if (w[1] == "construct" && w.size() >= 3)
@@ -7826,7 +7833,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	if (!(GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD")[0] == '1'))
 	{
 		std::set<std::string> later;
-		for (const AsciiString &n : WeaponTemplate::ra3VetProjectileNames())
+		for (const AsciiString &n : RA3WeaponTemplate::ra3VetProjectileNames())
 			if (!TheThingFactory->findTemplate(n, FALSE))
 				later.insert(n.str());
 		importEngineSet(later, true);

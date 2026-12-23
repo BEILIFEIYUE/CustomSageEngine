@@ -44,6 +44,10 @@
 #include "Common/SageTokenized.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <map>
 
 namespace LogicPhysics
@@ -79,7 +83,7 @@ Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
 		{
 			groundZ = min(seaZ, max(oldZ, groundZ));
 		}
-		// (R7.8 (2)) a building floating on the sea (RA3Buildability::settleOnWater) stays on it
+		// (R7.8 (2)) a building floating on the sea (RA3BuildabilityGrid::settleOnWater) stays on it
 		else if (!ra3Loco && !zhLoco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
 		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
 			groundZ = seaZ;
@@ -328,7 +332,7 @@ static Bool vehicleStyleVictim(const Object *victim)
 		return TRUE;
 	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3) one without physics too: its kill's timer kept by ra3StartPendingCrush
 	// (GGC_RA3_CRUSH_KILLFLAG_OLD=1: with physics only, as before)
-	return !squishDataOld() && victim->getTemplate()->getRA3VehicleStyleCrush() && (victim->getPhysics() != nullptr || ra3CrushKillFlagOn());
+	return !squishDataOld() && RA3CrusherInfo::of(victim->getTemplate()).getVehicleStyleCrush() && (victim->getPhysics() != nullptr || ra3CrushKillFlagOn());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -358,7 +362,7 @@ UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim)
 	if (crusher != nullptr && RA3WeaponStatuses::isOn(crusher, "NO_SQUISHCOLLIDE_DELAY"))
 		return 1;
 	// (2026-11-08) the victim's CrushKillDelay (its SquishCollide's, or Uprising's CrusherInfo ExtraCrushKillDelays / DefaultCrushKillDelay: 0x006D7F40)
-	const Int ms = victim != nullptr && !squishDataOld() ? victim->getRA3CrushKillDelayMsAgainst(crusher) : -1;
+	const Int ms = victim != nullptr && !squishDataOld() ? RA3ObjectExtension::crushKillDelayMs(victim, crusher) : -1;
 	// (round 24 C 24.6.3, E1: 4D45D0 truncates: frames a second x seconds, to an int; 1.5 s = 22.5 -> 22)
 	const Bool truncOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_TRUNC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_TRUNC_OLD")[0] == '1';
 	if (!truncOld)
@@ -403,9 +407,9 @@ static Bool ra3WeaponAffectsVictim(const WeaponTemplate *w, const Object *crushe
 		return FALSE;
 	if ((m & WEAPON_DOESNT_AFFECT_AIRBORNE) && victim->isSignificantlyAboveTerrain())
 		return FALSE;
-	if (w->isRA3IgnoreWallRelationship() && !ra3AllyWallOld()
-			&& (victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_WALL_PIECE)
-				|| victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_WALL_HUB)))
+	if (RA3WeaponTemplate::of(w).isRA3IgnoreWallRelationship() && !ra3AllyWallOld()
+			&& (RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_WALL_PIECE)
+				|| RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_WALL_HUB)))
 		return TRUE;
 	return (m & (rel == ALLIES ? WEAPON_AFFECTS_ALLIES : rel == NEUTRAL ? WEAPON_AFFECTS_NEUTRALS : WEAPON_AFFECTS_ENEMIES)) != 0;
 }
@@ -424,14 +428,14 @@ Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOn
 	// (GGC_RA3_TOPPLE_OLD): a toppling victim without a SquishCollide has its ToppleUpdate's collide alone (7BCC70)
 	const Bool killFlag = ra3CrushKillFlagOn();
 	const Int topple = atOnce ? ra3ToppleKillOf(victim) : 0;
-	if (topple != 0 && victim->getTemplate()->getRA3CrushKillDelayMs() < 0)
+	if (topple != 0 && RA3CrusherInfo::of(victim->getTemplate()).getKillDelayMs() < 0)
 	{
 		ra3Topple(victim);
 		return TRUE;
 	}
-	const WeaponTemplate *w = crusher != nullptr ? crusher->getTemplate()->getRA3CrushWeapon() : nullptr;
-	const Bool prop = victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SIMPLE_OBJECT_PROP);
-	const Bool horde = crusher != nullptr && crusher->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_HORDE);
+	const WeaponTemplate *w = crusher != nullptr ? RA3CrusherInfo::of(crusher->getTemplate()).getCrushWeapon() : nullptr;
+	const Bool prop = RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP);
+	const Bool horde = crusher != nullptr && RA3GameObjectTemplate::of(crusher->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_HORDE);
 	// (diagnosis, reads only) GGC_RA3_CRUSH_LOG=1: each kill's way
 	if (getenv("GGC_RA3_CRUSH_LOG") != nullptr)
 		fprintf(stderr, "[crushkill] f%u %s %u -> %s %u: %s, weapon %s%s\n", TheGameLogic->getFrame(),
@@ -530,14 +534,14 @@ Int ra3CrushRelation(const Object *crusher, const Object *victim)
 	// GGC_RA3_TOPPLE_OLD=1: by the rule below, as before (a neutral tree not crushed)
 	if (ra3ToppleKillOf(victim) != 0)
 		return 1;
-	if (vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CRUSHABLE_OBSTACLE) || ct->getRA3CrushAllies() || vt->getRA3AllowAllyCrush())
+	if (RA3GameObjectTemplate::of(vt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_OBSTACLE) || RA3CrusherInfo::of(ct).getCrushAllies() || RA3CrusherInfo::of(vt).getAllowAllyCrush())
 		return 1;
-	if (ra3GameObjectXsdOn() && vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SIMPLE_OBJECT_PROP) &&
+	if (ra3GameObjectXsdOn() && RA3GameObjectTemplate::of(vt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP) &&
 	    ra3GetCrushEqualLevelProps(crusher, ra3CrusherXsdInfoOf(ct)))
 		return 1;
 	if (crusher->getRelationship(victim) == ENEMIES)
 		return 1;
-	if (vt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CRUSHABLE_BUILDING))
+	if (RA3GameObjectTemplate::of(vt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_BUILDING))
 		return 1;
 	if (victim->isDisabledByType(DISABLED_UNMANNED) && victim->isKindOf(KINDOF_VEHICLE))
 		return 1;
@@ -564,7 +568,7 @@ static Bool ra3MayCrushRule(const Object *crusher, const Object *victim, Int rel
 		const UnsignedByte victimLevel = victim->getCrushableLevel();
 		Bool levelOk = (level > 0 && level > victimLevel);
 		if (!levelOk && level == victimLevel &&
-		    (ra3ToppleKillOf(victim) != 0 || victim->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SIMPLE_OBJECT_PROP)) &&
+		    (ra3ToppleKillOf(victim) != 0 || RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP)) &&
 		    ra3GetCrushEqualLevelProps(crusher, cx))
 		{
 			levelOk = TRUE;
@@ -577,8 +581,8 @@ static Bool ra3MayCrushRule(const Object *crusher, const Object *victim, Int rel
 		return FALSE;
 	}
 	static const Int s_immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
-	const Bool stationaryOk = crusher->getTemplate()->getRA3CrushWhileStationary() ||
-		(crusher->getTemplate()->getRA3CrushAircraftWhileStationary() && victim->isKindOf(KINDOF_AIRCRAFT));
+	const Bool stationaryOk = RA3CrusherInfo::of(crusher->getTemplate()).getCrushWhileStationary() ||
+		(RA3CrusherInfo::of(crusher->getTemplate()).getCrushAircraftWhileStationary() && victim->isKindOf(KINDOF_AIRCRAFT));
 	if (!stationaryOk && s_immobile >= 0 && RA3WeaponStatuses::isOn(crusher, s_immobile))
 		return FALSE;
 	return TRUE;
@@ -602,7 +606,7 @@ Bool ra3MayCrush(const Object *crusher, const Object *victim, Bool generals)
 //-------------------------------------------------------------------------------------------------
 Bool ra3CrushesStationary(const Object *crusher)
 {
-	return ra3AllyRuleOn(crusher) && crusher->getTemplate()->getRA3CrushWhileStationary();
+	return ra3AllyRuleOn(crusher) && RA3CrusherInfo::of(crusher->getTemplate()).getCrushWhileStationary();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -615,14 +619,14 @@ Bool ra3CrushFastEnough(const Object *crusher)
 	if (ai == nullptr || !ai->hasCurLocomotor() || phys == nullptr)
 		return TRUE;
 	const Real top = ai->getCurLocomotorMaxSpeedForCondition(BODY_PRISTINE);
-	return phys->getVelocityMagnitude() >= top * crusher->getTemplate()->getRA3MinCrushVelocity();
+	return phys->getVelocityMagnitude() >= top * RA3CrusherInfo::of(crusher->getTemplate()).getMinCrushVelocity();
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards)
 {
 	// (2026-11-08) the victim's SquishCollide without UseDirectionCheck (the parked cars, the crushable obstacles): any way
-	if (!squishDataOld() && !victim->getTemplate()->getRA3CrushDirectionCheck())
+	if (!squishDataOld() && !RA3CrusherInfo::of(victim->getTemplate()).getUseDirectionCheck())
 		return TRUE;
 	Coord3D dir = *crusher->getUnitDirectionVector2D();
 	if (backwards)
@@ -646,15 +650,15 @@ void ra3ApplyCrushDeceleration(Object *crusher, const Object *victim)
 		return;
 	if (ra3ToppleKillOf(victim) != 0)
 		return;
-	if (!crusher->getTemplate()->getRA3DecelerateForAllCollides() && crusher->isKindOf(KINDOF_VEHICLE) &&
+	if (!RA3CrusherInfo::of(crusher->getTemplate()).getDecelerateForAllCollides() && crusher->isKindOf(KINDOF_VEHICLE) &&
 	    !victim->isKindOf(KINDOF_VEHICLE) && !victim->isKindOf(KINDOF_INFANTRY))
 		return;
 	Real decelPct = -1.0f;
 	const char *crushOld = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
 	if (!(crushOld && crushOld[0] == '1'))
 	{
-		const std::vector<ThingTemplate::RA3ExtraCrushDelay> &extra = victim->getTemplate()->getRA3ExtraCrushDelays();
-		for (const ThingTemplate::RA3ExtraCrushDelay &e : extra)
+		const std::vector<RA3CrusherInfo::ExtraKillDelay> &extra = RA3CrusherInfo::of(victim->getTemplate()).getExtraKillDelays();
+		for (const RA3CrusherInfo::ExtraKillDelay &e : extra)
 		{
 			if (e.filter.isEmpty())
 				continue;

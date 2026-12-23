@@ -139,7 +139,7 @@ public:
 	virtual Int getRA3DrawIndex() const override;
 	virtual Int getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const override;
-	virtual Bool ra3ChainsModules() const override;
+	virtual Bool chainsModules() const override;
 
 	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4, RENDER_OUTLINE = 8 };
 	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)

@@ -42,6 +42,10 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/SageFsm.h"	// (F7: order96)
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -242,7 +246,7 @@ void doPowerAtPoints(RA3SpecialPowerModule *spm, const std::vector<Coord3D> &all
 void runAIPower(const AIOrder &o)
 {
 	Object *obj = TheGameLogic->findObjectByID(o.unit);
-	RA3SpecialPowerModule *spm = obj != nullptr && o.power != nullptr ? obj->getRA3SpecialPowerModule(o.power) : nullptr;
+	RA3SpecialPowerModule *spm = obj != nullptr && o.power != nullptr ? RA3ObjectExtension::specialPowerModule(obj, o.power) : nullptr;
 	if (spm == nullptr)
 		return;
 	// OpenCNC (rules 4, E114 11-30) checked where it is carried out (aiPowerValid); its target gone: dropped as before
@@ -550,12 +554,12 @@ Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u)
 		// (queueRA3Upgrade's own checks, none of which changes anything)
 		Player *player = building->getControllingPlayer();
 		if (player == nullptr || pu->canQueueRA3Upgrade(u) != CANMAKE_OK || pu->isRA3UpgradeInQueue(u) ||
-		    !building->canProduceRA3Upgrade(u) || !u->allows(building))
+		    !RA3ObjectExtension::canProduceUpgrade(building, u) || !u->allows(building))
 			return FALSE;
 		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && (!TheRA3UpgradeCenter->canAffordUpgrade(player, u) ||
 		    player->hasRA3UpgradeComplete(u) || player->hasRA3UpgradeInProduction(u)))
 			return FALSE;
-		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && (building->hasRA3Upgrade(u) || !building->affectedByRA3Upgrade(u)))
+		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && (RA3ObjectExtension::hasUpgrade(building, u) || !RA3ObjectExtension::affectedByUpgrade(building, u)))
 			return FALSE;
 		// (the same upgrade waiting already, here or, the player's, anywhere: as one in its queue; a building waiting to
 		// be started in the yard's first queue: the yard's research waits for it, RA3ConstructionQueue::mainBusy)
@@ -798,7 +802,7 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 	logOrder(ai, origin, "special power (96)", cmdSource);
 	// OpenCNC (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D5 / E268-IDA-1: 787500 lines 1039-1048 + 7F56E0, E2)
 	// 787500 clears the target on every non-AI order (0x55..0x57 included); 96's entry 7F56E0 writes goal back unless DO_NOT_REACQUIRE_TARGET
-	if (!givingModuleOrder() && cmdSource != CMD_FROM_AI && Weapon::ra3AbilityPostTargetExactOn() && Weapon::ra3PreFireCmdClearOn())
+	if (!givingModuleOrder() && cmdSource != CMD_FROM_AI && RA3Weapon::ra3AbilityPostTargetExactOn() && RA3Weapon::ra3PreFireCmdClearOn())
 	{
 		const RA3SpecialPowerTemplate *sp = (powerID != 0 && TheRA3SpecialPowerStore != nullptr)
 			? TheRA3SpecialPowerStore->findSpecialPowerTemplateByID(powerID) : nullptr;

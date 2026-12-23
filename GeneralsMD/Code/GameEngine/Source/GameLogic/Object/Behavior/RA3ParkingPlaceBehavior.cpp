@@ -40,6 +40,11 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include <algorithm>
 
 //-------------------------------------------------------------------------------------------------
@@ -453,7 +458,7 @@ static void ra3CountAircraftSpots( Object *obj, void *userData )
 	RA3AircraftSpotsCount *n = static_cast<RA3AircraftSpotsCount *>( userData );
 	if ( obj == nullptr || obj->isEffectivelyDead() )
 		return;
-	if ( obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+	if ( RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
 		++n->count;
 	if ( const ProductionUpdateInterface *pu = obj->getProductionUpdateInterface() )
 	{
@@ -461,7 +466,7 @@ static void ra3CountAircraftSpots( Object *obj, void *userData )
 		{
 			const ThingTemplate *made = e->getProductionObject();
 			if ( e->getProductionType() == PRODUCTION_UNIT && made != nullptr &&
-				made->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+				RA3GameObjectTemplate::of(made).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
 				++n->count;
 		}
 	}
@@ -480,7 +485,7 @@ static void ra3CountAircraftSpots( Object *obj, void *userData )
 
 Bool RA3ParkingPlaceBehavior::aircraftSpotsFull( const Player *player, const ThingTemplate *thing )
 {
-	if ( player == nullptr || thing == nullptr || !thing->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
+	if ( player == nullptr || thing == nullptr || !RA3GameObjectTemplate::of(thing).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
 		return FALSE;
 	if ( !Pathfinder::ra3Rules4Game() ||
 		( GGC_LOGIC_ENV( "GGC_RA3_AIRCRAFT_SPOTS_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_AIRCRAFT_SPOTS_OLD" )[0] == '1' ) )
@@ -518,7 +523,7 @@ Bool RA3ParkingPlaceBehavior::reserveSpace( ObjectID id, Real parkingOffset, Par
 	if ( rauGunshipFsmOn() )
 	{
 		const Object *candidate = TheGameLogic->findObjectByID( id );
-		if ( candidate && candidate->getTemplate()->hasRA3KindOfBit( 300 ) )
+		if ( candidate && RA3GameObjectTemplate::of(candidate->getTemplate()).hasKindOfBit( 300 ) )
 			return false;
 	}
 	buildInfo();
@@ -960,12 +965,12 @@ UpdateSleepTime RA3ParkingPlaceBehavior::update()
 //-------------------------------------------------------------------------------------------------
 static Bool ra3AmmoShort( const Object *obj )
 {
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
 		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
 		if ( w == nullptr || w->getClipSize() <= 0 )
 			continue;
-		if ( Weapon::ra3ReadsClipRounds( obj ) ? (Int)w->ra3ClipRounds() < w->getClipSize()
+		if ( RA3Weapon::ra3ReadsClipRounds( obj ) ? (Int)RA3Weapon::orNone(w).ra3ClipRounds() < w->getClipSize()
 			: ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP ) )
 			return TRUE;
 	}
@@ -1146,7 +1151,7 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 		DEBUG_ASSERTCRASH( exitDoor == DOOR_NONE_NEEDED, ( "Hmm, unlikely" ) );
 		const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 			!( GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
-		const Bool producedFromAbove = rauGunshipFsmOn() && newObj->getTemplate()->hasRA3KindOfBit( 300 );
+		const Bool producedFromAbove = rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 );
 		Matrix3D mtx( 1 );
 		Bool boneOk = !producedFromAbove && getObject()->getSingleLogicalBonePosition( helipadBone(), &ppinfo.hangarInternal, &mtx );
 		if ( boneOk || ( !producedFromAbove && !ra3HelipadExitExact &&
@@ -1281,9 +1286,9 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 				const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 					!( GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
 				const Bool leaveOnComplete = !ra3HelipadExitExact ||
-					( rauGunshipFsmOn() && newObj->getTemplate()->hasRA3KindOfBit( 300 ) ) ||
-					!newObj->getTemplate()->hasRA3KindOf() ||
-					newObj->getTemplate()->hasRA3KindOfBit( 267 );
+					( rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 ) ) ||
+					!RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOf() ||
+					RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 267 );
 				if ( TheGlobalData->m_ra3Only && !heliExitOld && leaveOnComplete )
 				{
 					const Real queueDist = ra3HelipadExitExact

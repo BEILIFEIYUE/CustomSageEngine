@@ -69,7 +69,7 @@ public:
 
 	RA3AIUpdateModuleData();
 
-	virtual Bool ra3IsFirstAIModuleData() const override { return m_ra3FirstAIModule; }
+	virtual Bool isAdditionalAiModuleData() const override { return m_ra3FirstAIModule; }
 	const RA3LocomotorSetTemplateVector *findRA3LocomotorSetVector(LocomotorSetType t) const;
 
 	static void buildFieldParse(MultiIniFieldParse &p);

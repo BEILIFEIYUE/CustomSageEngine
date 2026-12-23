@@ -45,6 +45,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/SageAssetManager.h"	// OpenCNC (E260 12-14, RIFT_SHADER) the ShaderOverride by name
+#include "GameClient/RA3DrawableExtension.h"
 
 namespace
 {
@@ -461,7 +462,7 @@ static Bool ra3ChronoRiftPhaseCollideOn()
 
 /// (E260, RIFT_SHADER: R51-87 = R51C-87; 7CAA70 7CABC7-7CABE1, E2: with its data's Shader the drawable 75D0B0 has just hidden is shown again
 /// (529280(0)) and drawn with that ShaderOverride (539060)) what the teleport has just taken out of time drawn with it: shown, its look the
-/// ShaderOverride of that name (the client's: Drawable::setRA3RiftShader; RA3ModelDraw's lookOf). Not saved (a game loaded in the rift:
+/// ShaderOverride of that name (the client's: RA3DrawableExtension::setRiftShader; RA3ModelDraw's lookOf). Not saved (a game loaded in the rift:
 /// drawn plain). STAND-IN: the shader's place among an attribute modifier's (frozen, the Iron Curtain): by Priority, as the pool's
 static void ra3ShowInRift(const std::vector<ObjectID> &ids, const AsciiString &shader)
 {
@@ -473,7 +474,7 @@ static void ra3ShowInRift(const std::vector<ObjectID> &ids, const AsciiString &s
 		if (!draw)
 			continue;
 		draw->setDrawableHidden(FALSE);
-		draw->setRA3RiftShader(look);
+		RA3DrawableExtension::setRiftShader(draw, look);
 	}
 }
 
@@ -680,7 +681,7 @@ void RA3ChronoUpdate::ra3Appear(Object *o, const Coord3D &to, UnsignedInt frames
 		draw->setDrawableHidden(FALSE);
 	// (E260 12-14, RIFT_SHADER: 7CABF0's 535FE0 takes the shader off, E1) its rift look gone (none set: nothing)
 	if (Drawable *draw = o->getDrawable())
-		draw->setRA3RiftShader(nullptr);
+		RA3DrawableExtension::setRiftShader(draw, nullptr);
 	if (BodyModuleInterface *body = o->getBodyModule())
 		body->setIndestructible(wasIndestructible);
 	o->setPosition(&to);

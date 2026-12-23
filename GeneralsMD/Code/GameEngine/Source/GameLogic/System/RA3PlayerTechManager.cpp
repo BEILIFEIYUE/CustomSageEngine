@@ -44,6 +44,10 @@
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <climits>
@@ -476,7 +480,7 @@ void RA3PlayerTechManager::removeUpgrade(const RA3UpgradeTemplate *upg)
 	auto it2 = std::find(m_completedUpgradeList.begin(), m_completedUpgradeList.end(), upg);
 	if (it2 != m_completedUpgradeList.end())
 		m_completedUpgradeList.erase(it2);
-	if (wasCompleted && m_owner && WeaponSet::ra3NativeWeaponSlotsOn())
+	if (wasCompleted && m_owner && RA3WeaponSet::ra3NativeWeaponSlotsOn())
 	{
 		for (Player::PlayerTeamList::const_iterator it = m_owner->getPlayerTeams()->begin();
 		     it != m_owner->getPlayerTeams()->end(); ++it)
@@ -489,7 +493,7 @@ void RA3PlayerTechManager::removeUpgrade(const RA3UpgradeTemplate *upg)
 				for (DLINK_ITERATOR<Object> iterObj = team->iterate_TeamMemberList(); !iterObj.done(); iterObj.advance())
 				{
 					if (Object *obj = iterObj.cur())
-						obj->ra3RefreshNativeWeaponSet();
+						RA3ObjectExtension::refreshNativeWeaponSet(obj);
 				}
 			}
 		}
@@ -587,7 +591,7 @@ struct SharedSourceScanCtx
 		if (!obj || obj->isEffectivelyDead() || obj->getStatusBits().test(OBJECT_STATUS_DESTROYED) ||
 		    obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION))
 			return;
-		const RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(c->sp);
+		const RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, c->sp);
 		if (!spm)
 			return;
 		++c->builtCount;

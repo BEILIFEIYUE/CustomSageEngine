@@ -42,6 +42,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <cmath>
@@ -276,11 +277,11 @@ Bool passesGlobalRegistryGate(const Object *obj)
 	if (!obj || obj->isKindOf(KINDOF_PROJECTILE))
 		return FALSE;
 	const ThingTemplate *vt = obj->getTemplate();
-	if (vt && vt->hasRA3KindOf())
+	if (vt && RA3GameObjectTemplate::of(vt).hasKindOf())
 	{
-		if (vt->hasRA3KindOfBit(89))
-			return (vt->hasRA3KindOfBit(121) || vt->hasRA3KindOfBit(238)) ? TRUE : FALSE;
-		return vt->hasRA3KindOfBit(180) ? FALSE : TRUE;
+		if (RA3GameObjectTemplate::of(vt).hasKindOfBit(89))
+			return (RA3GameObjectTemplate::of(vt).hasKindOfBit(121) || RA3GameObjectTemplate::of(vt).hasKindOfBit(238)) ? TRUE : FALSE;
+		return RA3GameObjectTemplate::of(vt).hasKindOfBit(180) ? FALSE : TRUE;
 	}
 	return obj->isKindOf(KINDOF_INERT) ? FALSE : TRUE;
 }

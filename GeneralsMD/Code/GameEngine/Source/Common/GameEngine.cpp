@@ -87,6 +87,7 @@
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3ArmorTemplate.h"
 #include "GameLogic/RA3AttributeModifier.h"
@@ -105,6 +106,7 @@
 #include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/RA3LocomotorTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameClient/RA3PlayerTechStoreTemplate.h"
 #include "GameClient/RA3PurchasePlayerTechButtonTemplate.h"
 #include "GameLogic/Locomotor.h"
@@ -677,7 +679,7 @@ void GameEngine::init()
 
 
 		initSubsystem(TheFXListStore,"TheFXListStore", MSGNEW("GameEngineSubsystem") FXListStore(), &xferCRC, "Data\\INI\\Default\\FXList", "Data\\INI\\FXList");
-		initSubsystem(TheWeaponStore,"TheWeaponStore", MSGNEW("GameEngineSubsystem") WeaponStore(), &xferCRC, nullptr, "Data\\INI\\Weapon");
+		initSubsystem(TheWeaponStore,"TheWeaponStore", static_cast<WeaponStore *>(MSGNEW("GameEngineSubsystem") RA3WeaponTemplateStore()), &xferCRC, nullptr, "Data\\INI\\Weapon");
 		initSubsystem(TheObjectCreationListStore,"TheObjectCreationListStore", MSGNEW("GameEngineSubsystem") ObjectCreationListStore(), &xferCRC, "Data\\INI\\Default\\ObjectCreationList", "Data\\INI\\ObjectCreationList");
 		initSubsystem(TheLocomotorStore,"TheLocomotorStore", MSGNEW("GameEngineSubsystem") LocomotorStore(), &xferCRC, nullptr, "Data\\INI\\Locomotor");
 		initSubsystem(TheSpecialPowerStore,"TheSpecialPowerStore", MSGNEW("GameEngineSubsystem") SpecialPowerStore(), &xferCRC, "Data\\INI\\Default\\SpecialPower", "Data\\INI\\SpecialPower");
@@ -730,6 +732,7 @@ void GameEngine::init()
 		initSubsystem(TheRA3FXListStore,"TheRA3FXListStore", MSGNEW("GameEngineSubsystem") RA3FXListStore(), nullptr);
 		initSubsystem(TheRA3ObjectCreationListStore,"TheRA3ObjectCreationListStore", MSGNEW("GameEngineSubsystem") RA3ObjectCreationListStore(), nullptr);
 		initSubsystem(TheRA3LocomotorTemplateStore,"TheRA3LocomotorTemplateStore", MSGNEW("GameEngineSubsystem") RA3LocomotorTemplateStore(), nullptr);
+		initSubsystem(TheRA3GameObjectStore,"TheRA3GameObjectStore", MSGNEW("GameEngineSubsystem") RA3GameObjectStore(), nullptr);
 
 		// Red Alert 3 game objects asked for with -ra3spawn become engine objects (after the upgrade center: their
 		// modules wait for upgrades the import defines, R5.7)

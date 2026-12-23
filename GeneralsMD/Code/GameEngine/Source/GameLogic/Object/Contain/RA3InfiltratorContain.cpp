@@ -36,6 +36,7 @@
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 #include <cmath>
 
@@ -77,7 +78,7 @@ Bool ra3InfContainerParalyzed(const Object *us)
 	if (us == nullptr)
 		return FALSE;
 	return us->isDisabledByType(DISABLED_PARALYZED) ||
-	       (Object::ra3FreezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
+	       (RA3ObjectExtension::freezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
 	       RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
 }
 } // namespace

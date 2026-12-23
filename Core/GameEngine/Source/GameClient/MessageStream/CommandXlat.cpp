@@ -109,6 +109,9 @@
 #include "GameNetwork/GameSpy/BuddyThread.h"
 
 #include "WW3D2/ww3d.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #if defined(RTS_DEBUG)
 /*non-static*/ Real TheSkateDistOverride = 0.0f;
@@ -555,14 +558,14 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 				!( visOld && visOld[0] == '1' );
 			Drawable *draw = obj ? obj->getDrawable() : nullptr;
 			const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0u;
-			if( ra3UnderFire( obj ) && ( !useTimeout || !draw || now >= draw->getRA3NextVoiceSelectUnderFireFrame() ) )
+			if( ra3UnderFire( obj ) && ( !useTimeout || !draw || now >= RA3DrawableExtension::nextVoiceSelectUnderFireFrame(draw) ) )
 			{
 				v = ra3NamedVoice( obj, "VoiceSelectUnderFire" );
 				if( v && useTimeout && draw )
 				{
 					const Real timeoutSec = ra3VoiceAttrsOf( obj->getTemplate() ).underFireTimeout;
 					if( timeoutSec > 0.0f )
-						draw->setRA3NextVoiceSelectUnderFireFrame( now + (UnsignedInt)( timeoutSec * (Real)LOGICFRAMES_PER_SECOND + 0.5f ) );
+						RA3DrawableExtension::setNextVoiceSelectUnderFireFrame(draw, now + (UnsignedInt)( timeoutSec * (Real)LOGICFRAMES_PER_SECOND + 0.5f ) );
 				}
 			}
 			if( !v && obj->getAI() && obj->getAI()->isAttacking() )
@@ -1072,7 +1075,7 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 				// OpenCNC (Red Alert 3, R5.12): by the standalone RA3 special power itself
 				if( TheGlobalData->m_ra3Only && info && info->m_ra3SpecialPowerTemplate )
 				{
-					RA3SpecialPowerModule *ra3sp = obj->getRA3SpecialPowerModule( info->m_ra3SpecialPowerTemplate );
+					RA3SpecialPowerModule *ra3sp = RA3ObjectExtension::specialPowerModule(obj, info->m_ra3SpecialPowerTemplate );
 					if( ra3sp )
 					{
 						objectWithSound = obj;
@@ -1399,12 +1402,12 @@ static Bool ra3SelectionCanReach( const Coord3D *pos )
 			continue;
 		if( ra3UiEncloseVetoed( obj, pos ) )
 			continue;
-		if( ra3UiEncloseReachOn() && obj->getContain() != nullptr && obj->getTemplate() != nullptr && obj->getTemplate()->hasRA3KindOf() )
+		if( ra3UiEncloseReachOn() && obj->getContain() != nullptr && obj->getTemplate() != nullptr && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOf() )
 		{
-			const Int garrisonBit = ThingTemplate::ra3KindOfBit( "GARRISON" );
-			const Int shipBit = ThingTemplate::ra3KindOfBit( "SHIP" );
+			const Int garrisonBit = RA3GameObjectTemplate::kindOfBit( "GARRISON" );
+			const Int shipBit = RA3GameObjectTemplate::kindOfBit( "SHIP" );
 			if( garrisonBit >= 0 && shipBit >= 0 &&
-				obj->getTemplate()->hasRA3KindOfBit( garrisonBit ) && obj->getTemplate()->hasRA3KindOfBit( shipBit ) )
+				RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( garrisonBit ) && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( shipBit ) )
 			{
 				// (Phase 3, 0x796D50) TransportShipLocomotorForUnitInteraction: GROUND | WATER | DEEP_WATER (0x83u)
 				if( pf->ra3QuickReachInteraction( obj, LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_WATER, 0x83u, obj->getPosition(), pos, ignore ) )
@@ -5182,7 +5185,7 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 				if (!pObject)
 					continue;
 
-				if (RA3ExperienceTracker *ra3Et = pObject->getRA3ExperienceTracker())
+				if (RA3ExperienceTracker *ra3Et = RA3ObjectExtension::experienceTracker(pObject))
 				{
 					if (!ra3Et->isTrainable())
 						continue;

@@ -49,6 +49,11 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #define DEFAULT_RA3_PROJ_MAX_LIFESPAN ((Int)(10 * LOGICFRAMES_PER_SECOND))
 
@@ -293,7 +298,7 @@ void RA3ProjectileUpdate::projectileLaunchAtObjectOrPosition(
 
 	Object *projectile = getObject();
 
-	Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
+	RA3Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
 
 	projectileFireAtObjectOrPosition(victim, victimPos, detWeap, exhaustSysOverride);
 
@@ -326,8 +331,8 @@ void RA3ProjectileUpdate::projectileFireAtObjectOrPosition(
 		Coord3D ra3Aim;
 		if (ra3AimAtGeometry(victim, ra3Aim))
 			victimPosToUse = ra3Aim;
-		const Weapon *ra3Firing = Weapon::ra3FiringNow();
-		if (ra3Firing != nullptr && ra3Firing->ra3AimsAtBase())
+		const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
+		if (ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3AimsAtBase())
 		{
 			victimPosToUse = *victim->getPosition();
 			m_hasLocalAim = TRUE;
@@ -433,9 +438,9 @@ void RA3ProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTemplate 
 	const Coord3D *from = launcher != nullptr ? launcher->getPosition() : getObject()->getPosition();
 	Coord3D local;
 	Bool fixed = FALSE;
-	const Weapon *ra3Firing = Weapon::ra3FiringNow();
-	const Bool ra3Took = ra3Firing != nullptr && ra3Firing->ra3TakeAim(victim, local, fixed);
-	if (!ra3Took && !ra3PickContactPoint(from, victim, weapon, FALSE, local, fixed))
+	const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
+	const Bool ra3Took = ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3TakeAim(victim, local, fixed);
+	if (!ra3Took && !ra3PickContactPoint(from, victim, &RA3WeaponTemplate::of(weapon), FALSE, local, fixed))
 		return;
 	m_hasLocalAim = TRUE;
 	m_aimFixed = fixed;
@@ -444,7 +449,7 @@ void RA3ProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTemplate 
 	if (getenv("GGC_RA3_CONTACT_LOG") != nullptr)
 		fprintf(stderr, "[contact] f%u %s %u -> %s %u (%zu points%s): from %.1f %.1f %.1f, local %.1f %.1f %.1f, at %.1f %.1f %.1f (victim at %.1f %.1f %.1f)\n",
 			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(),
-			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), victim->getTemplate()->getRA3ContactPoints().size(),
+			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), RA3GeometryInfo::of(victim->getTemplate()).getContactPoints().size(),
 			fixed ? ", fixed" : "", from->x, from->y, from->z, local.x, local.y, local.z, aim.x, aim.y, aim.z,
 			victim->getPosition()->x, victim->getPosition()->y, victim->getPosition()->z);
 }
@@ -796,7 +801,7 @@ Bool RA3ProjectileUpdate::ra3SweepSegment(Coord3D &from, Coord3D &to) const
 		to = m_lineNow;
 		return TRUE;
 	}
-	from = getObject()->ra3PoseLast();
+	from = RA3ObjectExtension::poseLast(getObject());
 	to = *getObject()->getPosition();
 	return TRUE;
 }
@@ -875,7 +880,7 @@ Int RA3ProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, Real m
 	const Real ref = (Real)sqrt(lx * lx + ly * ly + lz * lz);
 	m_captured = TRUE;
 	Coord3D v;
-	obj->ra3PoseVelocity(v, m_stepFrame == now);
+	RA3ObjectExtension::poseVelocity(obj, v, m_stepFrame == now);
 	const Real vv = (v.y * v.y + v.z * v.z) + v.x * v.x;
 	const Real speed = (Real)sqrt((double)vv);
 	Coord3D dv;

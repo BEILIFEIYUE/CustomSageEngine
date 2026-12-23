@@ -53,6 +53,7 @@
 #include <algorithm>
 #include <cmath>
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // =================================================================================================
 // 2. RA3FlingStoredSpecialPower (FlingStoredObjectsSpecialPower, RAU 0x007F3F60)
@@ -121,12 +122,12 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 					const Real hpRatio = victim->getBodyModule() && victim->getBodyModule()->getMaxHealth() > 0.0f
 						? (victim->getBodyModule()->getHealth() / victim->getBodyModule()->getMaxHealth())
 						: 1.0f;
-					const Real oldPurchasePrice = victim->getRA3PurchasePrice();
+					const Real oldPurchasePrice = RA3ObjectExtension::purchasePrice(victim);
 					Object *rep = TheThingFactory->newObject(repTmpl, tm);
 					if (rep)
 					{
-						if (Object::ra3PurchasePriceOn())
-							rep->setRA3PurchasePrice(oldPurchasePrice);
+						if (RA3ObjectExtension::purchasePriceOn())
+							RA3ObjectExtension::setPurchasePrice(rep, oldPurchasePrice);
 						rep->setPosition(&oldPos);
 						rep->setOrientation(oldOri);
 						if (BodyModuleInterface *rb = rep->getBodyModule())

@@ -21,7 +21,7 @@
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/CC3ConstructionQueue.h"
-#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3WallPiece.h"
 #include "GameClient/InGameUI.h"
@@ -62,6 +62,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3ConstructionQueue::ra3YardPayOn()
@@ -99,9 +101,9 @@ Bool ra3ActivateAfterUnpack(const ThingTemplate *t)
 	if (s_kinds != Sage::KindOfNames)
 	{
 		s_kinds = Sage::KindOfNames;
-		s_bit = ThingTemplate::ra3KindOfBit("ACTIVATE_AFTER_UNPACK");
+		s_bit = RA3GameObjectTemplate::kindOfBit("ACTIVATE_AFTER_UNPACK");
 	}
-	return t != nullptr && t->hasRA3KindOfBit(s_bit);
+	return t != nullptr && RA3GameObjectTemplate::of(t).hasKindOfBit(s_bit);
 }
 
 Int ra3Due(UnsignedInt cost, Real p)
@@ -159,7 +161,7 @@ const char *const QUEUE_BUSY_RESEARCHING = "its queue is busy researching";
 
 const char *RA3ConstructionQueue::whyNot(const ThingTemplate *what, Int *slotIndex) const
 {
-	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(what);
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(what);
 	if (!what || !d)
 		return "not a building";
 	Int found = -1;
@@ -380,8 +382,8 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	}
 	TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
 	Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
-	if (Object::ra3PurchasePriceOn())
-		obj->setRA3PurchasePrice((Real)(slot->ra3Cost > 0 ? slot->ra3Cost : what->calcCostToBuild(player)));
+	if (RA3ObjectExtension::purchasePriceOn())
+		RA3ObjectExtension::setPurchasePrice(obj, (Real)(slot->ra3Cost > 0 ? slot->ra3Cost : what->calcCostToBuild(player)));
 	obj->setProducer(yard);
 	obj->setBuilder(yard);
 	obj->setPosition(&pos);
@@ -424,9 +426,9 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 	Player *player = yard->getControllingPlayer();
 	if (!what || !player)
 		return "no such object";
-	if (!RA3Buildability::canPlace(what, pos, player, angle))
+	if (!RA3BuildabilityGrid::canPlace(what, pos, player, angle))
 		return "not where the player may build";
-	if (const Object *keeper = RA3Buildability::restrictedBy(what, pos, angle))
+	if (const Object *keeper = RA3BuildabilityGrid::restrictedBy(what, pos, angle))
 	{
 		if (!(RA3OriginalReplay::active() && ThePlayerList && player == ThePlayerList->getLocalPlayer()))
 			return "the ground is not free: another building keeps it free (its StructurePlacementBehavior area)";
@@ -435,7 +437,7 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		        (unsigned)keeper->getID());
 	}
 	const Bool original = RA3OriginalReplay::active() && ThePlayerList && player == ThePlayerList->getLocalPlayer();
-	if (const Object *node = RA3Buildability::oreBlockedBy(what, pos, angle))
+	if (const Object *node = RA3BuildabilityGrid::oreBlockedBy(what, pos, angle))
 	{
 		if (!original)
 			return "the ground is not free: an ore node keeps it free for its miners (BLOCKED area)";
@@ -443,7 +445,7 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, node->getTemplate()->getName().str(),
 		        (unsigned)node->getID());
 	}
-	if (const Object *other = RA3Buildability::footprintBlockedBy(what, pos, angle))
+	if (const Object *other = RA3BuildabilityGrid::footprintBlockedBy(what, pos, angle))
 	{
 		if (!original)
 			return "the ground is not free: a cell of another building's footprint (the placement grid)";
@@ -451,14 +453,14 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, other->getTemplate()->getName().str(),
 		        (unsigned)other->getID());
 	}
-	if (RA3Buildability::footprintExitGridOn() && !original)
+	if (RA3BuildabilityGrid::footprintExitGridOn() && !original)
 	{
 		std::vector<std::pair<Int, Int> > exitFoot;
-		RA3Buildability::exitCells(what, pos, angle, exitFoot);
+		RA3BuildabilityGrid::exitCells(what, pos, angle, exitFoot);
 		if (!exitFoot.empty())
 		{
 			std::vector<UnsignedByte> exitCodes;
-			RA3Buildability::exitCellVerdicts(what, pos, angle, exitFoot, exitCodes);
+			RA3BuildabilityGrid::exitCellVerdicts(what, pos, angle, exitFoot, exitCodes);
 			for (UnsignedByte ec : exitCodes)
 			{
 				if (ec == 2)
@@ -466,13 +468,13 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 				if (ec != 0)
 					return "the ground is not free: exit space is blocked";
 			}
-			const Real tx = RA3Buildability::gridTranslation();
+			const Real tx = RA3BuildabilityGrid::gridTranslation();
 			static const GeometryInfo cellGeom(GEOMETRY_BOX, FALSE, 1.0f, 14.0f, 14.0f);
 			const Bool yardOld = GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
 			for (const std::pair<Int, Int> &ec : exitFoot)
 			{
 				Coord3D cPos;
-				RA3Buildability::gridToWorld(30.0f * ec.first + 15.0f, 30.0f * ec.second + 15.0f, tx, cPos.x, cPos.y);
+				RA3BuildabilityGrid::gridToWorld(30.0f * ec.first + 15.0f, 30.0f * ec.second + 15.0f, tx, cPos.x, cPos.y);
 				cPos.z = TheTerrainLogic->getGroundHeight(cPos.x, cPos.y);
 				SimpleObjectIterator *cIter = ThePartitionManager->iterateObjectsInRange(&cPos, 45.0f, FROM_BOUNDINGSPHERE_2D);
 				MemoryPoolObjectHolder cHold(cIter);
@@ -500,8 +502,8 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 	struct OriginalsPlace
 	{
 		Bool was;
-		explicit OriginalsPlace(Bool on) : was(RA3Buildability::s_originalsPlace) { RA3Buildability::s_originalsPlace = on; }
-		~OriginalsPlace() { RA3Buildability::s_originalsPlace = was; }
+		explicit OriginalsPlace(Bool on) : was(RA3BuildabilityGrid::s_originalsPlace) { RA3BuildabilityGrid::s_originalsPlace = on; }
+		~OriginalsPlace() { RA3BuildabilityGrid::s_originalsPlace = was; }
 	} originalsPlace(original);
 	switch (TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle,
 	                                                  BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
@@ -516,7 +518,7 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 		case LBC_OBJECTS_IN_THE_WAY:
 		{
 			const bool foundations = !GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS") || GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS")[0] != '0';
-			if (foundations && RA3Buildability::clearOfObjects(what, pos, angle, yard) &&
+			if (foundations && RA3BuildabilityGrid::clearOfObjects(what, pos, angle, yard) &&
 			    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS, yard, player) == LBC_OK)
 				return nullptr;
 			static const bool log = getenv("GGC_RA3_PLACELOG") && getenv("GGC_RA3_PLACELOG")[0] == '1';
@@ -573,7 +575,7 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 			pos.y += dy / length * spacing * i;
 		}
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-		if (!RA3Buildability::canPlace(what, pos, player, angle) ||
+		if (!RA3BuildabilityGrid::canPlace(what, pos, player, angle) ||
 		    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
 		                                              yard, player) != LBC_OK)
 			continue;
@@ -594,8 +596,8 @@ const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coo
 		}
 		TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
 		Object *obj = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
-		if (Object::ra3PurchasePriceOn())
-			obj->setRA3PurchasePrice((Real)((placed == 0 && slot->ra3Cost > 0) ? slot->ra3Cost : what->calcCostToBuild(player)));
+		if (RA3ObjectExtension::purchasePriceOn())
+			RA3ObjectExtension::setPurchasePrice(obj, (Real)((placed == 0 && slot->ra3Cost > 0) ? slot->ra3Cost : what->calcCostToBuild(player)));
 		obj->setProducer(yard);
 		obj->setBuilder(yard);
 		obj->setPosition(&pos);
@@ -830,7 +832,7 @@ const char *RA3ConstructionQueue::ra3RightClick(Slot &s)
 
 Bool RA3ConstructionQueue::ra3Resume757(const ThingTemplate *what)
 {
-	const RA3BuildabilityModuleData *d = what ? RA3Buildability::dataOf(what) : nullptr;
+	const RA3ProjectedBuildabilityInfo *d = what ? RA3ProjectedBuildabilityInfo::of(what) : nullptr;
 	if (!d)
 		return FALSE;
 	Int found = -1;

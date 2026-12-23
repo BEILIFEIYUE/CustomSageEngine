@@ -38,6 +38,7 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/SageFsm.h"	// (S-E1: the native aircraft's machine)
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -209,7 +210,7 @@ void RA3Mover::fillCurveParams( const Object *obj, const RA3Locomotor *loco, Rea
 	if (RA3Locomotor::ra3LocoXsdOn( obj ))
 	{
 		Real sizeScale = 1.0f;
-		if (const RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool())
+		if (const RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj))
 			pool->fold( RA3AttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT, sizeScale );
 		out.slowTurnRadius *= sizeScale;
 		out.fastTurnRadius *= sizeScale;

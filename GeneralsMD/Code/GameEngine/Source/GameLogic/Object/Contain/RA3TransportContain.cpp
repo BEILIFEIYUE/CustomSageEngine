@@ -37,6 +37,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3TransportContainModuleData::RA3TransportContainModuleData()
@@ -161,7 +162,7 @@ void RA3TransportContain::letRidersUpgradeWeaponSet()
 			Object *rider = *it;
 			if ( rider && rider->isKindOf( KINDOF_INFANTRY ) )
 			{
-				for ( Int w = PRIMARY_WEAPON; w < WEAPONSLOT_COUNT; ++w )
+				for ( Int w = PRIMARY_WEAPON; w < RA3_WEAPONSLOT_COUNT; ++w )
 				{
 					Weapon *weapon = rider->getWeaponInWeaponSlot( (WeaponSlotType)w );
 					if ( weapon && weapon->getTemplate()->isContactWeapon() == FALSE && weapon->isDamageWeapon() == TRUE )

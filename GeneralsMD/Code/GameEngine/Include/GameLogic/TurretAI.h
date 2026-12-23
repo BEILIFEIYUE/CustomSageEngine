@@ -32,6 +32,7 @@
 #include "Common/GameMemory.h"
 #include "Common/AsciiString.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include <vector>
 
 const Real DEFAULT_TURN_RATE = 0.01f;
@@ -248,8 +249,8 @@ public:
 	Real						m_pitchRate;
 	Real						m_naturalTurretAngle;
 	Real						m_naturalTurretPitch;
-	Real						m_turretFireAngleSweep[WEAPONSLOT_COUNT];	///< if nonzero, sweep within +/- this angle range while firing
-	Real						m_turretSweepSpeedModifier[WEAPONSLOT_COUNT];	///< While sweeping, change your speed by this
+	Real						m_turretFireAngleSweep[RA3_WEAPONSLOT_COUNT];	///< if nonzero, sweep within +/- this angle range while firing
+	Real						m_turretSweepSpeedModifier[RA3_WEAPONSLOT_COUNT];	///< While sweeping, change your speed by this
 	Real						m_firePitch;						///< if nonzero, I am on target at this fixed pitch, not when pointing at target
 	Real						m_minPitch;							///< dependent on allowspitch. defaults to 0 (horizontal). The lowest pitch allowed (negative to allow pointing down of a high turret)
 	Real						m_groundUnitPitch;			///< dependent on allowspitch. defaults to 0 (horizontal). The lowest pitch allowed when firing at ground units to give the weapon an arc.  jba

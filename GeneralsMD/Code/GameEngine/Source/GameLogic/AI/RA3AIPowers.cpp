@@ -92,6 +92,8 @@
 #include "GameLogic/PartitionManager.h"    // (E230 12-12) the beam's nearest target (FROM_BOUNDINGSPHERE_2D)
 #include "GameLogic/RA3Locomotor.h"    // (E257 12-14, NOPHYS_LOCO) the beam's way as its velocity
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -793,17 +795,17 @@ static void ra3AddWorth( Object *o, void *userData )
 		return;
 	const ThingTemplate *t = o->getTemplate();
 	Bool counts = FALSE;
-	if (t->hasRA3KindOf())
+	if (RA3GameObjectTemplate::of(t).hasKindOf())
 	{
 		static const char *const UNITS[] = {"INFANTRY", "VEHICLE", "CAVALRY", "SHIP", "MONSTER", "MACHINE", "AIRCRAFT", "HUGE_VEHICLE"};
 		static const char *const NOT_UNITS[] = {"HORDE", "STRUCTURE", "INERT"};
-		static const Int structure = ThingTemplate::ra3KindOfBit("STRUCTURE");
+		static const Int structure = RA3GameObjectTemplate::kindOfBit("STRUCTURE");
 		Bool unit = FALSE;
 		for (const char *k : UNITS)
-			unit = unit || t->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit(k));
+			unit = unit || RA3GameObjectTemplate::of(t).hasKindOfBit(RA3GameObjectTemplate::kindOfBit(k));
 		for (const char *k : NOT_UNITS)
-			unit = unit && !t->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit(k));
-		counts = t->hasRA3KindOfBit(structure) || unit;
+			unit = unit && !RA3GameObjectTemplate::of(t).hasKindOfBit(RA3GameObjectTemplate::kindOfBit(k));
+		counts = RA3GameObjectTemplate::of(t).hasKindOfBit(structure) || unit;
 	}
 	else
 		counts = t->isKindOf(KINDOF_STRUCTURE) ||
@@ -1292,16 +1294,16 @@ void RA3AIPlayer::usePlayerPowers()
 			if (known)
 				continue;
 			// (what has it: this one, else a building of its: the spell book's superweapons)
-			Object *by = from->getRA3SpecialPowerModule(a.power) ? from : nullptr;
+			Object *by = RA3ObjectExtension::specialPowerModule(from, a.power) ? from : nullptr;
 			for (size_t k = 0; !by && k < sources.size(); ++k)
-				if (sources[k]->getRA3SpecialPowerModule(a.power))
+				if (RA3ObjectExtension::specialPowerModule(sources[k], a.power))
 					by = sources[k];
 			if (a.playerPower && powerSourceNew())
 			{
-				const Bool inBook = book != nullptr && book->getRA3SpecialPowerModule(a.power) != nullptr;
+				const Bool inBook = book != nullptr && RA3ObjectExtension::specialPowerModule(book, a.power) != nullptr;
 				by = inBook ? book : nullptr;
 				for (size_t k = 0; !inBook && k < m_seen.size(); ++k)
-					if (m_seen[k].relation == 8 && m_seen[k].obj->getRA3SpecialPowerModule(a.power) &&
+					if (m_seen[k].relation == 8 && RA3ObjectExtension::specialPowerModule(m_seen[k].obj, a.power) &&
 						(by == nullptr || m_seen[k].obj->getID() < by->getID()))
 						by = m_seen[k].obj;
 			}
@@ -1323,7 +1325,7 @@ void RA3AIPlayer::usePlayerPowers()
 			higher = higher || (o.rank > h.rank && h.rank > 0 && o.base == h.base);
 		if (higher)
 			continue;
-		RA3SpecialPowerModule *spm = h.source->getRA3SpecialPowerModule(h.a->power);
+		RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(h.source, h.a->power);
 		if (!spm || !spm->isReady() || h.a->use == RA3AI::PU_PLAYER_POSITION_SWAP)
 			continue;
 		// (a superweapon carrying out the last one: it is ready till it fires)

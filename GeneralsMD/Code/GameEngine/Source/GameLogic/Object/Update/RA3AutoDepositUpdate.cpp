@@ -43,6 +43,7 @@
 #include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -149,7 +150,7 @@ UpdateSleepTime RA3AutoDepositUpdate::update()
 		}
 		if (ra3Parity && !modData->m_giveNoXP)
 		{
-			RA3ExperienceTracker *xp = us->getRA3ExperienceTracker();
+			RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(us);
 			if (xp != nullptr && xp->isAcceptingExperiencePoints())
 				xp->addExperiencePoints(modData->m_depositAmount, TRUE);
 		}

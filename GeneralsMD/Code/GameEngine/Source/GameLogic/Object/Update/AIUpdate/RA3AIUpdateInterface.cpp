@@ -83,6 +83,12 @@
 #include "GameLogic/Weapon.h"
 #include "GameNetwork/GameInfo.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstring>
 #include <map>
@@ -186,7 +192,7 @@ static_assert(ARRAY_SIZE(s_ra3LocomotorSetNames) == LOCOMOTORSET_COUNT + 1, "Inc
 		}
 		self->m_ra3LocomotorSets[set].push_back({lt, speed, gravityMult});
 	}
-	if (AIUpdateModuleData *otherBase = tt->friend_getRA3FirstAIModuleInfo())
+	if (AIUpdateModuleData *otherBase = tt->friend_getAdditionalAIModuleInfo())
 	{
 		RA3AIUpdateModuleData *other = static_cast<RA3AIUpdateModuleData *>(otherBase);
 		if (other != self)
@@ -847,7 +853,7 @@ Bool RA3AIUpdateInterface::ra3ObjectWeaponSetAllowsDisabled(const Object *obj)
 /// hardpoint's slot, the first turret's): nullptr
 const TurretAI *RA3AIUpdateInterface::ra3SlotTurretFor(WeaponSlotType wslot) const
 {
-	const Int id = getObject()->getRA3SlotIdOf(wslot);
+	const Int id = RA3WeaponSet::of(getObject()).getRA3SlotIdOf(wslot);
 	if (id <= 0)
 		return nullptr;
 	for (int i = 0; i < MAX_TURRETS; ++i)
@@ -939,9 +945,9 @@ WhichTurretType RA3AIUpdateInterface::ra3HeldSlotTurret(WeaponSlotType *wslot) c
 	const Object *obj = getObject();
 	Int bestId = 0;
 	WhichTurretType best = TURRET_INVALID;
-	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 	{
-		const Int id = obj->getRA3SlotIdOf((WeaponSlotType)i);
+		const Int id = RA3WeaponSet::of(obj).getRA3SlotIdOf((WeaponSlotType)i);
 		if (id <= 0 || obj->getWeaponInWeaponSlot((WeaponSlotType)i) == nullptr || (best != TURRET_INVALID && id >= bestId))
 			continue;
 		Int tur = -1;
@@ -1037,9 +1043,9 @@ Bool RA3AIUpdateInterface::ra3GetTurretRotAndPitchBySlotId(Int slotId, Real *ang
 		const Object *obj = getObject();
 		if (obj != nullptr && m_turretAI[TURRET_MAIN] != nullptr && !m_turretAI[TURRET_MAIN]->isRA3SlotTurret())
 		{
-			for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+			for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 			{
-				if (obj->getRA3SlotIdOf((WeaponSlotType)i) == slotId && m_turretAI[TURRET_MAIN]->isWeaponSlotOnTurret((WeaponSlotType)i))
+				if (RA3WeaponSet::of(obj).getRA3SlotIdOf((WeaponSlotType)i) == slotId && m_turretAI[TURRET_MAIN]->isWeaponSlotOnTurret((WeaponSlotType)i))
 				{
 					if (angle) *angle = m_turretAI[TURRET_MAIN]->getTurretAngle();
 					if (pitch) *pitch = m_turretAI[TURRET_MAIN]->getTurretPitch();
@@ -1061,7 +1067,7 @@ void RA3AIUpdateInterface::ra3FireSlotTurretsOwn()
 	if (!TurretAI::ra3ScanOn() || !TurretAI::ra3SlotTurretsOn())
 		return;
 	Object *obj = getObject();
-	if (obj->getIndependentWeaponSlots() == 0)
+	if (RA3WeaponSet::of(obj).getIndependentSlots() == 0)
 		return;
 	const Object *had = obj->testStatus(OBJECT_STATUS_IS_ATTACKING) ? getCurrentVictim() : nullptr;
 	const Bool multiOn = rauMultiTurretOn(obj);
@@ -1076,10 +1082,10 @@ void RA3AIUpdateInterface::ra3FireSlotTurretsOwn()
 		}
 		else if (multiOn && t == TURRET_MAIN)
 		{
-			for (Int ws = 0; ws < WEAPONSLOT_COUNT; ++ws)
+			for (Int ws = 0; ws < RA3_WEAPONSLOT_COUNT; ++ws)
 				if (m_turretAI[t]->isWeaponSlotOnTurret((WeaponSlotType)ws))
 				{
-					slotId = obj->getRA3SlotIdOf((WeaponSlotType)ws);
+					slotId = RA3WeaponSet::of(obj).getRA3SlotIdOf((WeaponSlotType)ws);
 					if (slotId > 0)
 						break;
 				}
@@ -1092,7 +1098,7 @@ void RA3AIUpdateInterface::ra3FireSlotTurretsOwn()
 		if (!m_turretAI[t]->ra3AllowsFireInAbility())
 			continue;
 		s_ra3OnlySlotTurret = slotId;
-		obj->fireIndependentWeapons(own);
+		RA3WeaponSet::fireIndependent(obj, own);
 		s_ra3OnlySlotTurret = 0;
 	}
 }
@@ -1398,7 +1404,7 @@ void RA3AIUpdateInterface::applyRA3LocomotorState()
 		return;
 	}
 	Object *obj = getObject();
-	if (!obj->getRA3WeaponStatuses())
+	if (!RA3ObjectExtension::weaponStatuses(obj))
 		return;
 	m_ra3AppliedLocomotorTemplate = now;
 	if (was)
@@ -1998,14 +2004,14 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// OpenCNC (rules 4, E203 12-07, 8c WEAPON_DRAW_ENTER: R47A-18 742510 -> 7136A0 / 7BDF60, E1 + E2; R47T3-11, E3) without the fire round
 	// (GGC_RA3_FIRE_ROUND_OLD=1) the owner's weapons whose shot's Fire is over enter their next state here, before anything fires (the
 	// turrets, the machine), not while disabled by more than HELD (the weapon set's mask 0x8). With the round: its first step
-	if (!ra3FireOn && Weapon::ra3EnterPending(self) != 0 && TheGameLogic->getFrame() >= Weapon::ra3EnterPending(self) &&
+	if (!ra3FireOn && RA3Weapon::ra3EnterPending(self) != 0 && TheGameLogic->getFrame() >= RA3Weapon::ra3EnterPending(self) &&
 		ra3WeaponSetAllowsDisabled())
-		Weapon::ra3EnterStep(self);
+		RA3Weapon::ra3EnterStep(self);
 	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT / LOS-10-1 (b): 6F9100, the PreFire's own update in 7AD200 before
 	// 759DF0, E1 + E2) without the fire round (GGC_RA3_FIRE_ROUND_OLD=1) the weapon step here, before anything fires (STAND-IN: before the
 	// move; with the round: its start, ra3RunFireRound). Both switches =1: nothing
 	if (!ra3FireOn)
-		Weapon::ra3PreFireStep(self);
+		RA3Weapon::ra3PreFireStep(self);
 	const Bool turretsFirstOld = GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_FSM_TURRET_OLD")[0] == '1';
 	const Bool turretsFirst = !turretsFirstOld && OpenCNCRules::ruleSetOf(self) == OpenCNCRules::RULESET_RA3;
 	// (FIRE_ROUND; SM-15, r34 E / r48_result_A 1: 7AD3C0 runs the turret's AI 838150 in the weapon set, after every move) in the round
@@ -2259,7 +2265,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// check -- promoted final) knocked down (the physics' +0xE0: lying and getting up; in the air the hold above): its machine is not updated; a
 	// state other than idle drops its path and locomotor goal; moving looks go (MC 143 MOVING, 157 BACKING_UP).
 	// GGC_RA3_KNOCK_AI_FREEZE_OLD=1: its machine runs, as before
-	const Bool ra3KnockFrozen = !ra3Aloft && getObject()->ra3KnockFreezesAi() && RA3StateMachine::usedFor(getObject()) &&
+	const Bool ra3KnockFrozen = !ra3Aloft && RA3ObjectExtension::knockFreezesAi(getObject()) && RA3StateMachine::usedFor(getObject()) &&
 		!getObject()->isEffectivelyDead();
 	if (ra3KnockFrozen)
 	{
@@ -2463,15 +2469,15 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// target for this frame chosen): a weapon the notify tail left without its target (+0x5C = -1) finds it again only when the target
 	// changes, else its PreFire ends (Weapon::ra3TargetSyncStep). STAND-IN: here, not at the weapon set's own place (phase 2); kept awake
 	// while one is lost. GGC_RA3_WEAPON_TARGETSYNC_OLD=1: nothing
-	if (Weapon::ra3TargetSyncStep(getObject()))
+	if (RA3Weapon::ra3TargetSyncStep(getObject()))
 		subMachineSleep = UPDATE_SLEEP_NONE;
 	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b R47B-17: 75A070 at the weapon set's update start, E1) after the machine (its
 	// target for this frame chosen): the target changed -> each weapon's contact point again (an object) or dropped (Weapon::
 	// ra3ReacquireStep). STAND-IN: here, not at the weapon set's own place (phase 2). GGC_RA3_REACQUIRE_ORDER_OLD=1: nothing
-	Weapon::ra3ReacquireStep(getObject());
+	RA3Weapon::ra3ReacquireStep(getObject());
 	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT / LOS-10-1 (b)) a PreFire under way, or a weapon marked (Weapon::ra3PreFirePending):
 	// awake each frame (STAND-IN: the original's weapon set never sleeps) and, with the round, in it (its step: ra3RunFireRound)
-	if (Weapon::ra3PreFirePending(self))
+	if (RA3Weapon::ra3PreFirePending(self))
 	{
 		subMachineSleep = UPDATE_SLEEP_NONE;
 		if (ra3FireOn)
@@ -2482,7 +2488,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 	// requests noted: RELOAD_STOPS reads them); over now: the fire round's first step enters its next state. Not saved (the round's)
 	m_ra3EnterDueNow = FALSE;
 	{
-		const UnsignedInt ra3EnterAt = Weapon::ra3EnterPending(self);
+		const UnsignedInt ra3EnterAt = RA3Weapon::ra3EnterPending(self);
 		if (ra3EnterAt != 0)
 		{
 			subMachineSleep = UPDATE_SLEEP_NONE;
@@ -2685,13 +2691,13 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 			const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
 			const Bool allowIndepPos = !(multiPosOld != nullptr && multiPosOld[0] == '1') && getCurrentVictimPos() != nullptr;
 			Bool hasSlotOwnTarget = FALSE;
-			if (!ra3Aloft && obj->getIndependentWeaponSlots() != 0 && rauMultiTurretOn(obj))
+			if (!ra3Aloft && RA3WeaponSet::of(obj).getIndependentSlots() != 0 && rauMultiTurretOn(obj))
 			{
 				for (int t = 0; t < MAX_TURRETS; ++t)
 					if (m_turretAI[t] != nullptr && m_turretAI[t]->ra3OwnTarget() != nullptr)
 						hasSlotOwnTarget = TRUE;
 			}
-			if (obj->getIndependentWeaponSlots() != 0 && !ra3Aloft &&
+			if (RA3WeaponSet::of(obj).getIndependentSlots() != 0 && !ra3Aloft &&
 			    ((obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && (getCurrentVictim() != nullptr || allowIndepPos)) || hasSlotOwnTarget))
 			{
 				m_ra3FireIndependent = TRUE;
@@ -2699,7 +2705,7 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 			}
 		}
 		else
-		if (obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft)
+		if (RA3WeaponSet::of(obj).getIndependentSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING) && !ra3Aloft)
 		{
 			const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
 			const Bool atGroundPos = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
@@ -2709,18 +2715,18 @@ UpdateSleepTime RA3AIUpdateInterface::update()
 			{
 				if (const Coord3D *vPos = getCurrentVictimPos())
 				{
-					obj->fireIndependentWeapons(vPos);
+					RA3WeaponSet::fireIndependent(obj, vPos);
 					subMachineSleep = UPDATE_SLEEP_NONE;
 				}
 			}
 			else if (Object *victim = getCurrentVictim())
 			{
-				obj->fireIndependentWeapons(victim);
+				RA3WeaponSet::fireIndependent(obj, victim);
 				subMachineSleep = UPDATE_SLEEP_NONE;
 			}
 			else if (const Coord3D *vPos = getCurrentVictimPos())
 			{
-				obj->fireIndependentWeapons(vPos);
+				RA3WeaponSet::fireIndependent(obj, vPos);
 				subMachineSleep = UPDATE_SLEEP_NONE;
 			}
 		}
@@ -3914,7 +3920,7 @@ void RA3AIUpdateInterface::ra3SleepForGood()
 
 void RA3AIUpdateInterface::ra3BecomeObjectsAI()
 {
-	getObject()->ra3SetAI(this);
+	getObject()->setAI(this);
 	SageFsm::ra3SetObjectMachine(getObject(), getStateMachine());
 }
 
@@ -4371,7 +4377,7 @@ void RA3AIUpdateInterface::ra3NoteClipBusy( UnsignedInt until, Int slot )
 
 Bool RA3AIUpdateInterface::ra3ClipFiresOn() const
 {
-	if ( m_ra3BusyClipSlot < 0 || m_ra3BusyClipSlot >= WEAPONSLOT_COUNT )
+	if ( m_ra3BusyClipSlot < 0 || m_ra3BusyClipSlot >= RA3_WEAPONSLOT_COUNT )
 		return FALSE;
 	const Weapon *w = getObject()->getWeaponInWeaponSlot( (WeaponSlotType)m_ra3BusyClipSlot );
 	return w != nullptr && w->getPossibleNextShotFrame() <= TheGameLogic->getFrame() && w->getRemainingAmmo() > 0 && isAttacking();
@@ -4452,7 +4458,7 @@ Int RA3AIUpdateInterface::ra3SyncTarget( ObjectID &id, Coord3D &pos ) const
 //-------------------------------------------------------------------------------------------------
 void RA3AIUpdateInterface::ra3NoteOrder( const AICommandParms *parms )
 {
-	if ( parms == nullptr || parms->m_cmdSource == CMD_FROM_AI || !Weapon::ra3PreFireCmdClearOn() || RA3Orders::givingModuleOrder() ||
+	if ( parms == nullptr || parms->m_cmdSource == CMD_FROM_AI || !RA3Weapon::ra3PreFireCmdClearOn() || RA3Orders::givingModuleOrder() ||
 		 !RA3StateMachine::usedFor( getObject() ) )
 		return;
 	if ( parms->m_cmd == AICMD_COMMANDBUTTON || parms->m_cmd == AICMD_COMMANDBUTTON_POS || parms->m_cmd == AICMD_COMMANDBUTTON_OBJ )
@@ -4489,7 +4495,7 @@ void RA3AIUpdateInterface::ra3NoteOrder( const AICommandParms *parms )
 
 void RA3AIUpdateInterface::ra3NoteSpecialPowerOrder( Object *assignedGoal, CommandSourceType cmdSource )
 {
-	if ( cmdSource == CMD_FROM_AI || !Weapon::ra3PreFireCmdClearOn() || !Weapon::ra3AbilityPostTargetExactOn() ||
+	if ( cmdSource == CMD_FROM_AI || !RA3Weapon::ra3PreFireCmdClearOn() || !RA3Weapon::ra3AbilityPostTargetExactOn() ||
 		 !RA3StateMachine::usedFor( getObject() ) )
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -4703,7 +4709,7 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 	if (m_ra3EnterDueNow)
 	{
 		m_ra3EnterDueNow = FALSE;
-		Weapon::ra3EnterStep(obj);
+		RA3Weapon::ra3EnterStep(obj);
 	}
 	// OpenCNC (rules 4, E240 12-12, the third cycle's group 2 no. 13 L8 INTERLEAVE_PICK: R49-15 (1), 78B5F0, E1 + E2; 7AD200 calls it per slot
 	// before 759DF0's request, R49B-11) an interleaved slot's weapon to ask this round, after the Fire ends' entries (the states as they are
@@ -4711,17 +4717,17 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 	// AI's own put back after them (WeaponSet::ra3InterleavePick / ra3InterleaveRestore). STAND-IN: before the PreFire step, not after the
 	// machines' push (a PreFire ended this frame reads 1, not 0). Only here (the fire round: GGC_RA3_FIRE_ROUND_OLD=1, none).
 	// GGC_RA3_INTERLEAVE_PICK_OLD=1: nothing, as before
-	obj->ra3InterleavePick();
+	RA3WeaponSet::of(obj).ra3InterleavePick(obj);
 	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a PREFIRE_ABORT / LOS-10-1 (b): 7AD200 pushes the weapons' machines (6F9100, the
 	// PreFire's update) before 759DF0's request, E1 + E2; R50TA-2, E3: a PreFire due as the unit starts to move fires after its step) the
 	// weapon step, before this round's requests and shots (Weapon::ra3PreFireStep). Both switches =1: nothing
-	Weapon::ra3PreFireStep(obj);
+	RA3Weapon::ra3PreFireStep(obj);
 	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, 7AD200: every weapon's machine pushed
 	// (7AD291-7AD2CB), then 78B5F0 (7AD2DA), then 759DF0 (7AD2F6), nothing between, E2) the interleaved slot's pick made again from the states
 	// the PreFire step left (a PreFire ended this frame reads 0: the STAND-IN above gone); the first pick stays, putting the weapon whose
 	// PreFire is due current for the step (ours fires through the current weapon). GGC_RA3_INTERLEAVE_PICK_AFTER_OLD=1: the first only, as
 	// before (WeaponSet::ra3InterleaveRepick)
-	obj->ra3InterleaveRepick();
+	RA3WeaponSet::of(obj).ra3InterleaveRepick(obj);
 	// 2 the base slot: 759DF0's request and its weapon's own machine (weaponSetFire's half, unchanged), at the victim (by its id: gone,
 	// no shot) or the point noted; then the slots firing at the same time (fireIndependentWeapons) at the victim it has now
 	if (set)
@@ -4730,7 +4736,7 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 		if (victim != nullptr || (victimID == INVALID_ID && hasPos))
 			RA3FireRound::fireNow(obj, victim, victim != nullptr ? nullptr : &firePos);
 	}
-	if (indep && !obj->isEffectivelyDead() && obj->getIndependentWeaponSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
+	if (indep && !obj->isEffectivelyDead() && RA3WeaponSet::of(obj).getIndependentSlots() != 0 && obj->testStatus(OBJECT_STATUS_IS_ATTACKING))
 	{
 		const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
 		const Bool atGroundPos = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
@@ -4739,16 +4745,16 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 		if (atGroundPos)
 		{
 			if (hasPos)
-				obj->fireIndependentWeapons(&firePos);
+				RA3WeaponSet::fireIndependent(obj, &firePos);
 			else if (const Coord3D *vPos = getCurrentVictimPos())
-				obj->fireIndependentWeapons(vPos);
+				RA3WeaponSet::fireIndependent(obj, vPos);
 		}
 		else if (Object *victim = getCurrentVictim())
-			obj->fireIndependentWeapons(victim);
+			RA3WeaponSet::fireIndependent(obj, victim);
 		else if (hasPos)
-			obj->fireIndependentWeapons(&firePos);
+			RA3WeaponSet::fireIndependent(obj, &firePos);
 		else if (const Coord3D *vPos = getCurrentVictimPos())
-			obj->fireIndependentWeapons(vPos);
+			RA3WeaponSet::fireIndependent(obj, vPos);
 	}
 	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": SCAN, R52A-22) the slot turrets' own targets
 	// (ra3FireSlotTurretsOwn; GGC_RA3_SLOT_TURRET_SCAN_OLD=1: nothing)
@@ -4773,7 +4779,7 @@ void RA3AIUpdateInterface::ra3RunFireRound()
 			setWakeFrame(obj, ts);
 	}
 	// (rules 4, E240 12-12, L8 INTERLEAVE_PICK) the AI's own current weapon back (the original's +20 the pick does not change)
-	obj->ra3InterleaveRestore();
+	RA3WeaponSet::of(obj).ra3InterleaveRestore();
 	// (rules 4, E219 12-08 / 12-11, 10'-d MONITOR_SAME_FRAME) 14 taken off at step 1 and not put on again by this round's shots: its
 	// monitor looks now, after the weapon's update (7AB730; not at step 1: the next shot's Fire puts 14 on again in this round)
 	if (ra3Off14 && !obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON))
@@ -4881,7 +4887,7 @@ void RA3AIUpdateInterface::ra3GiveKeptCommand()
 		const RA3SpecialPowerTemplate *power = m_ra3KeptPower;
 		m_ra3KeptPower = nullptr;
 		Object *me = getObject();
-		RA3SpecialPowerModule *spm = me->getRA3SpecialPowerModule(power);
+		RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(me, power);
 		Object *target = m_ra3KeptPowerTarget != INVALID_ID ? TheGameLogic->findObjectByID(m_ra3KeptPowerTarget) : nullptr;
 		const Bool gone = spm == nullptr || (m_ra3KeptPowerTarget != INVALID_ID && (target == nullptr || target->isEffectivelyDead()));
 		if (ra3StoredLog())
@@ -4937,7 +4943,7 @@ Bool RA3AIUpdateInterface::ra3KeepPowerOrder( const RA3SpecialPowerTemplate *pow
 		const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 		const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
 		if (!(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1'))
-			if (const RA3SpecialPowerModule *ra3sp = getObject()->getRA3SpecialPowerModule(power))
+			if (const RA3SpecialPowerModule *ra3sp = RA3ObjectExtension::specialPowerModule(getObject(), power))
 				if (ra3sp->ignoresTemporarilyBusy())
 					return FALSE;
 	}
@@ -5089,9 +5095,9 @@ Bool RA3AIUpdateInterface::ra3DisabledKeeps( const Object *obj, const DisabledMa
 	// (E252 12-14, R51A-21: t39b, t22g-2's debris trace, has no knock-down in it: the E3 above is E0; R51A-17 / -18, E2: the original's
 	// knock-down holds the fire request and its AI's machine, no disable: KNOCK_NOFIRE / KNOCK_AI_FREEZE. This STAND-IN stays the
 	// GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1 way's; the comment only)
-	const UnsignedInt knock = obj->getRA3KnockdownUntil();
+	const UnsignedInt knock = RA3ObjectExtension::knockdownUntil(obj);
 	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE: the knock-down puts no PARALYZED now, R49-10; a PARALYZED then is another source's: kept)
-	if (!Object::ra3KnockNoDisableOn() && dis.test(DISABLED_PARALYZED) && knock != 0 && TheGameLogic->getFrame() < knock &&
+	if (!RA3ObjectExtension::knockNoDisableOn() && dis.test(DISABLED_PARALYZED) && knock != 0 && TheGameLogic->getFrame() < knock &&
 		obj->getDisabledUntil(DISABLED_PARALYZED) <= knock)
 		dis.set(DISABLED_PARALYZED, 0);
 	if (!dis.any() || aiMask.testForAll(dis))
@@ -5897,9 +5903,9 @@ Bool RA3AIUpdateInterface::ra3YieldCandidate( const Object *requester ) const
 			return FALSE;
 	}
 	const ThingTemplate *mt = me->getTemplate(), *rt = requester->getTemplate();
-	if (mt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER) && rt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER))
+	if (RA3GameObjectTemplate::of(mt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER) && RA3GameObjectTemplate::of(rt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_EACH_OTHER))
 		return FALSE;
-	if (mt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_MOVE_FOR_NOONE))
+	if (RA3GameObjectTemplate::of(mt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_MOVE_FOR_NOONE))
 		return FALSE;
 	// (push E change 1, round 24 A 24.1.4.1, E1: 68BCB0 in full) not the asker's spawner (AI+1296), not one the asker is
 	// giving way to (6D9590), not the asker's ignored obstacle; both SUBMERGED or neither (6FC5D0); no layer test (the

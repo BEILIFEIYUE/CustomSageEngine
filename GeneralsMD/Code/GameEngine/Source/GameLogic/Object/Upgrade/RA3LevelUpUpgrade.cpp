@@ -32,6 +32,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29, GD-5: Pathfinder::ra3Rules4Game)
 #include "Common/LogicSwitch.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -65,7 +66,7 @@ void RA3LevelUpUpgrade::upgradeImplementation()
 	// and this one would gain its levels once more
 	setUpgradeExecuted(true);
 	const RA3LevelUpUpgradeModuleData *d = getRA3LevelUpUpgradeModuleData();
-	RA3ExperienceTracker *xp = getObject()->getRA3ExperienceTracker();
+	RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(getObject());
 	if (!xp || !xp->isTrainable())
 		return;
 	// Red Alert 3's rank is 1-based (tracker->getCurrentRank())

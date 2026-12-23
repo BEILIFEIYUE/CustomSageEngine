@@ -88,6 +88,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 
 // Kind of hacky, but we need to dance on the guts of the terrain.
@@ -587,8 +588,8 @@ void ScriptActions::doCreateReinforcements(const AsciiString& team, const AsciiS
 				obj = TheThingFactory->newObject( unitTemplate, theTeam );
 				if( obj )
 				{
-					if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
-						obj->setRA3PurchasePrice((Real)unitTemplate->calcCostToBuild(obj->getControllingPlayer()));
+					if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+						RA3ObjectExtension::setPurchasePrice(obj, (Real)unitTemplate->calcCostToBuild(obj->getControllingPlayer()));
 					/// @todo - have better positioning for reinforcement units.
 					pos.x = origin.x + 2.25*(j)*obj->getGeometryInfo().getMajorRadius();
 					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
@@ -1009,8 +1010,8 @@ void ScriptActions::doCreateObject(const AsciiString& objectName, const AsciiStr
 		Object *obj = TheThingFactory->newObject( thingTemplate, theTeam );
 		if( obj )
 		{
-			if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
-				obj->setRA3PurchasePrice((Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
+			if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+				RA3ObjectExtension::setPurchasePrice(obj, (Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
 			if (objectName != m_unnamedUnit) {
 				obj->setName(objectName);
 				if (pOldObj || TheScriptEngine->didUnitExist(objectName)) {
@@ -1202,8 +1203,8 @@ void ScriptActions::createUnitOnTeamAt(const AsciiString& unitName, const AsciiS
 		Object *obj = TheThingFactory->newObject( thingTemplate, theTeam );
 		if( obj )
 		{
-			if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
-				obj->setRA3PurchasePrice((Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
+			if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+				RA3ObjectExtension::setPurchasePrice(obj, (Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
 			if (unitName != m_unnamedUnit) {
 				obj->setName(unitName);
 				if (pOldObj || TheScriptEngine->didUnitExist(unitName)) {

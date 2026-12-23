@@ -27,6 +27,7 @@
 
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3UpgradeMuxData::performUpgradeFX(Object *obj) const
@@ -50,7 +51,7 @@ void RA3UpgradeMuxData::muxDataProcessUpgradeRemoval(Object *obj) const
 				DEBUG_CRASH(("An RA3 upgrade module references '%s', which is not an RA3UpgradeTemplate", it->str()));
 				continue;
 			}
-			obj->removeRA3Upgrade(theTemplate);
+			RA3ObjectExtension::removeUpgrade(obj, theTemplate);
 		}
 	}
 }

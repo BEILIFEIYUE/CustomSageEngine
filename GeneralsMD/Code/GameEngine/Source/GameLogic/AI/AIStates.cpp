@@ -84,6 +84,11 @@
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, P0-4: test9, the arrival with the new mover)
 #include "Common/PerfStats.h"	// OpenCNC (e14_s56) -perfReport's counts (reads only)
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 
 static Bool cannotPossiblyAttackObject( State *thisState, void* userData );
@@ -1174,7 +1179,7 @@ Bool outOfWeaponRangeObject( State *thisState, void* userData )
 	CRCDEBUG_LOG(("outOfWeaponRangeObject()"));
 	// OpenCNC (IDA round 14, 14.2.1: 81C520, 759DF0): a FinishAttackOnceStarted weapon finishing what it began keeps the
 	// unit at its aiming, the target out of range or not (and fires: the range is not asked meanwhile)
-	if (weapon && weapon->ra3Finishing())
+	if (weapon && RA3Weapon::orNone(weapon).ra3Finishing())
 		return false;
 	if (victim && weapon)
 	{
@@ -2890,10 +2895,10 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) it leaves its aiming to move: a PER_TARGET weapon aims again after
 	if (TheGlobalData->m_ra3Only)
 	{
-		if (Weapon::ra3PreFirePerTargetSetOn())
-			source->ra3LeftAimAll();
+		if (RA3Weapon::ra3PreFirePerTargetSetOn())
+			RA3WeaponSet::of(source).ra3LeftAimAll();
 		else if (source->getCurrentWeapon())
-			source->getCurrentWeapon()->ra3LeftAim();
+			RA3Weapon::orNone(source->getCurrentWeapon()).ra3LeftAim();
 	}
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
@@ -3330,10 +3335,10 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) it leaves its aiming to move: a PER_TARGET weapon aims again after
 	if (TheGlobalData->m_ra3Only)
 	{
-		if (Weapon::ra3PreFirePerTargetSetOn())
-			source->ra3LeftAimAll();
+		if (RA3Weapon::ra3PreFirePerTargetSetOn())
+			RA3WeaponSet::of(source).ra3LeftAimAll();
 		else if (source->getCurrentWeapon())
-			source->getCurrentWeapon()->ra3LeftAim();
+			RA3Weapon::orNone(source->getCurrentWeapon()).ra3LeftAim();
 	}
 
 	if (source->isKindOf(KINDOF_PROJECTILE))
@@ -5476,7 +5481,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 	{
 		// (OpenCNC, IDA round 14, 14.2.1: 2040 -> Busy, 7F25B0) a dying target: a FinishAttackOnceStarted weapon finishing
 		// what it began is waited for, then the attack ends
-		if (victim && victim->isEffectivelyDead() && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3Finishing())
+		if (victim && victim->isEffectivelyDead() && source->getCurrentWeapon() && RA3Weapon::orNone(source->getCurrentWeapon()).ra3Finishing())
 			return STATE_CONTINUE;
 		if (!victim || victim->isEffectivelyDead())
 			return ra3AttackFail(getMachineOwner(), __LINE__);	// can't aim at dead things
@@ -5628,7 +5633,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 			}
 			// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no
 			// request (Weapon::ra3MoveGateBlocks), it keeps aiming
-			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3MoveGateBlocks(source))
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && RA3Weapon::orNone(source->getCurrentWeapon()).ra3MoveGateBlocks(source))
 			{
 				return STATE_CONTINUE;
 			}
@@ -5640,13 +5645,13 @@ StateReturnType AIAttackAimAtTargetState::update()
 			}
 			// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: 759DFA, E2; R48T-14, E3) a weapon left without its target by the notify
 			// tail: no request, no permit (Weapon::ra3TargetLost). GGC_RA3_WEAPON_TARGETSYNC_OLD=1: never lost
-			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3TargetLost())
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && RA3Weapon::orNone(source->getCurrentWeapon()).ra3TargetLost())
 			{
 				return STATE_CONTINUE;
 			}
 			// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in
 			// its Reload: no request, no permit (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
-			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3InterleaveHolds(source))
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && RA3Weapon::orNone(source->getCurrentWeapon()).ra3InterleaveHolds(source))
 			{
 				return STATE_CONTINUE;
 			}
@@ -5749,7 +5754,7 @@ Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnE
 	permitFrame = now;
 	// (rules 4, round 24 D 24.7 (a)) aimed and in range: the weapon's request this frame, in any of its states
 	if (weapon)
-		weapon->ra3NoteRequest();
+		RA3Weapon::orNone(weapon).ra3NoteRequest();
 	if (weapon && (weapon->getStatus() == BETWEEN_FIRING_SHOTS || weapon->getStatus() == RELOADING_CLIP))
 		return FALSE;
 	fireOnEntry = before;
@@ -5782,18 +5787,18 @@ void AIAttackState::ra3NotePermitted()
 //----------------------------------------------------------------------------------------------------------
 static void ra3PreFireRequest( Object *obj, Weapon *weapon, Object *victim, const Coord3D *pos )
 {
-	if ( !TheGlobalData->m_ra3Only || weapon == nullptr || !weapon->getTemplate()->hasRA3Times() || !ra3WeaponPermit( obj ) )
+	if ( !TheGlobalData->m_ra3Only || weapon == nullptr || !RA3WeaponTemplate::of(weapon->getTemplate()).hasRA3Times() || !ra3WeaponPermit( obj ) )
 		return;
-	const Bool abortOn = Weapon::ra3PreFireAbortOn();
-	if ( !abortOn && !Weapon::ra3LosPreFireCancelOn() )
+	const Bool abortOn = RA3Weapon::ra3PreFireAbortOn();
+	if ( !abortOn && !RA3Weapon::ra3LosPreFireCancelOn() )
 		return;
 	const Bool blocked = victim != nullptr && RA3LosShot::blocks( obj, victim, weapon );
-	if ( !abortOn || blocked || weapon->ra3MoveGateBlocks( obj ) || weapon->ra3TargetLost() )
+	if ( !abortOn || blocked || RA3Weapon::orNone(weapon).ra3MoveGateBlocks( obj ) || RA3Weapon::orNone(weapon).ra3TargetLost() )
 		return;
-	if ( !weapon->ra3Finishing() &&
+	if ( !RA3Weapon::orNone(weapon).ra3Finishing() &&
 		( victim != nullptr ? !weapon->isWithinAttackRange( obj, victim ) : ( pos == nullptr || !weapon->isWithinAttackRange( obj, pos ) ) ) )
 		return;
-	weapon->ra3NoteRequest();
+	RA3Weapon::orNone(weapon).ra3NoteRequest();
 }
 
 /** OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 AI_FIRE14: R51-08 = R51B-26, r51_result_B 4: IS_FIRING_WEAPON (14) is put on only
@@ -5834,17 +5839,17 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	// (rules 4, round 24 D 24.7 (a)) the request this frame, its PreFire the next (update: ra3PreFireRequestMatured)
 	Weapon *requested = obj->getCurrentWeapon();
 	const Coord3D *rauGoalPos = (victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() &&
-		requested != nullptr && requested->rauPointPreFireOn()) ? getMachineGoalPosition() : nullptr;
-	if ( requested != nullptr && !requested->getTemplate()->ra3FiringStatusAllows( obj ) )
+		requested != nullptr && RA3Weapon::orNone(requested).rauPointPreFireOn()) ? getMachineGoalPosition() : nullptr;
+	if ( requested != nullptr && !RA3WeaponTemplate::of(requested->getTemplate()).ra3FiringStatusAllows( obj ) )
 	{
 		// (E275, FIRE_STATUS: 6FEB30) firing status blocks prefire too
 	}
 	else if ( rauGoalPos != nullptr )
 	{
-		if ( requested->ra3PreFireRequestMaturedAt( obj, rauGoalPos ) )
-			requested->preFireWeaponAt( obj, rauGoalPos );
+		if ( RA3Weapon::orNone(requested).ra3PreFireRequestMaturedAt( obj, rauGoalPos ) )
+			RA3Weapon::orNone(requested).preFireWeaponAt( obj, rauGoalPos );
 	}
-	else if ( requested == nullptr || victim == nullptr || requested->ra3PreFireRequestMatured( obj, victim ) )
+	else if ( requested == nullptr || victim == nullptr || RA3Weapon::orNone(requested).ra3PreFireRequestMatured( obj, victim ) )
 		obj->preFireCurrentWeapon( getMachineGoalObject() );
 	// OpenCNC (S3-2): Red Alert 3: let fire the frame before too (a weapon ready again in the middle of an attack): it
 	// fires now, not next frame
@@ -5869,7 +5874,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	{
 		// (OpenCNC, IDA round 14, 14.2.1) a FinishAttackOnceStarted weapon aiming at a dying target is waited for (it
 		// does not fire at it then)
-		if (victim && victim->isEffectivelyDead() && obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3Finishing() &&
+		if (victim && victim->isEffectivelyDead() && obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3Finishing() &&
 				obj->getCurrentWeapon()->getStatus() == PRE_ATTACK)
 			return STATE_CONTINUE;
 		// if our target is dead, go ahead and stop.
@@ -5910,30 +5915,30 @@ StateReturnType AIAttackFireWeaponState::update()
 	// no shot this frame (Weapon::ra3MoveGateBlocks); the state waits
 	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT: R50TA-2 t50a f-4, E3) a PreFire due now with the latch of the frame before goes off
 	// though the unit moves now (Weapon::ra3PreFireDueNow; =1: never)
-	if (weapon->ra3MoveGateBlocks(obj) && !weapon->ra3PreFireDueNow(obj))
+	if (RA3Weapon::orNone(weapon).ra3MoveGateBlocks(obj) && !RA3Weapon::orNone(weapon).ra3PreFireDueNow(obj))
 		return STATE_CONTINUE;
-	if (!weapon->getTemplate()->ra3FiringStatusAllows(obj))
+	if (!RA3WeaponTemplate::of(weapon->getTemplate()).ra3FiringStatusAllows(obj))
 		return STATE_CONTINUE;
 	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
 	// that became the current weapon after the attack began (Tanya's charge, once she has attached herself)
 	// (S3-2) with Red Alert 3's times, when the original's weapon states aim (PreFire): Weapon::ra3WantsPreFire
-	if (TheGlobalData->m_ra3Only && victim && weapon->ra3WantsPreFire(victim, obj))
+	if (TheGlobalData->m_ra3Only && victim && RA3Weapon::orNone(weapon).ra3WantsPreFire(victim, obj))
 	{
 		// (rules 4, round 24 D 24.7 (a)) the request a frame before its PreFire
-		if (!weapon->ra3PreFireRequestMatured(obj, victim))
+		if (!RA3Weapon::orNone(weapon).ra3PreFireRequestMatured(obj, victim))
 			return STATE_CONTINUE;
 		weapon->preFireWeapon(obj, victim);
 		if (weapon->getStatus() == PRE_ATTACK)
 			return STATE_CONTINUE;
 	}
-	else if (TheGlobalData->m_ra3Only && victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() && weapon->rauPointPreFireOn())
+	else if (TheGlobalData->m_ra3Only && victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() && RA3Weapon::orNone(weapon).rauPointPreFireOn())
 	{
 		const Coord3D *goalPos = getMachineGoalPosition();
-		if (weapon->ra3WantsPreFireAt(goalPos, obj))
+		if (RA3Weapon::orNone(weapon).ra3WantsPreFireAt(goalPos, obj))
 		{
-			if (!weapon->ra3PreFireRequestMaturedAt(obj, goalPos))
+			if (!RA3Weapon::orNone(weapon).ra3PreFireRequestMaturedAt(obj, goalPos))
 				return STATE_CONTINUE;
-			weapon->preFireWeaponAt(obj, goalPos);
+			RA3Weapon::orNone(weapon).preFireWeaponAt(obj, goalPos);
 			if (weapon->getStatus() == PRE_ATTACK)
 				return STATE_CONTINUE;
 		}
@@ -5944,7 +5949,7 @@ StateReturnType AIAttackFireWeaponState::update()
 		m_att->ra3NotePermitted();
 
 	// must adjust the state BEFORE calling fireWeapon, for FX to work correctly...
-	if (!Weapon::ra3FireMcAfter(obj))	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
+	if (!RA3Weapon::ra3FireMcAfter(obj))	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
 		obj->setFiringConditionForCurrentWeapon();
 
 	if (m_att->isAttackingObject())
@@ -6007,7 +6012,7 @@ StateReturnType AIAttackFireWeaponState::update()
     if( getMachineOwner()->getAI()->areTurretsLinked() ) //LINKED TURRETS
     {
       // it doesn;t matter which weapon slot is locked, current or whatever
-      for ( Int slot = PRIMARY_WEAPON; slot < WEAPONSLOT_COUNT ; slot++ )
+      for ( Int slot = PRIMARY_WEAPON; slot < RA3_WEAPONSLOT_COUNT ; slot++ )
       {
         // were firing with all barrels
         Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)slot );
@@ -6027,7 +6032,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	}
 
 	// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) the firing model condition after the shot
-	if (Weapon::ra3FireMcAfter(obj))
+	if (RA3Weapon::ra3FireMcAfter(obj))
 		obj->setFiringConditionForCurrentWeapon();
 	m_att->notifyFired();
 
@@ -6054,11 +6059,11 @@ void AIAttackFireWeaponState::onExit( StateExitType status )
 	if (weapon && weapon->getStatus() == PRE_ATTACK)
 	{
 		weapon->setPreAttackFinishedFrame(0);
-		weapon->clearRA3Aim();// (OpenCNC, Red Alert 3) to aim again before it fires
-		weapon->ra3PreFireCut(obj);	// (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: 7424D0, the PreFire's 14 off; =1: nothing)
+		RA3Weapon::orNone(weapon).clearRA3Aim();// (OpenCNC, Red Alert 3) to aim again before it fires
+		RA3Weapon::orNone(weapon).ra3PreFireCut(obj);	// (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: 7424D0, the PreFire's 14 off; =1: nothing)
 	}
-	else if (weapon && weapon->isRA3PreFired())
-		weapon->clearRA3Aim();// (S3-2) aimed, then left before the shot: it aims again
+	else if (weapon && RA3Weapon::orNone(weapon).isRA3PreFired())
+		RA3Weapon::orNone(weapon).clearRA3Aim();// (S3-2) aimed, then left before the shot: it aims again
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -6456,10 +6461,10 @@ void AIAttackState::onExit( StateExitType status )
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) the attack over: it left its aiming
 	if (TheGlobalData->m_ra3Only)
 	{
-		if (Weapon::ra3PreFirePerTargetSetOn())
-			obj->ra3LeftAimAll();
+		if (RA3Weapon::ra3PreFirePerTargetSetOn())
+			RA3WeaponSet::of(obj).ra3LeftAimAll();
 		else if (obj->getCurrentWeapon())
-			obj->getCurrentWeapon()->ra3LeftAim();
+			RA3Weapon::orNone(obj->getCurrentWeapon()).ra3LeftAim();
 	}
 	// (rules 4, E251 12-14, AI_FIRE14: R51-08) 14 the weapon's: left as it is (the other three off as before)
 	if ( ra3AiFire14On() )
@@ -6474,7 +6479,7 @@ void AIAttackState::onExit( StateExitType status )
 	// the attack is cut short: Tanya letting go of what her charge has destroyed)
 	if (TheGlobalData->m_ra3Only)
 	{
-		obj->clearRA3WeaponFiringConditions();
+		RA3ObjectExtension::clearWeaponFiringConditions(obj);
 		RA3WeaponSounds::stop(obj);// (R5.12) and its firing loops
 	}
 

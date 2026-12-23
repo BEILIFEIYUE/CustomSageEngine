@@ -28,6 +28,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -107,7 +108,7 @@ Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *ini
 		mod->m_assistTarget = initiator->getID();
 		for (const AsciiString &s : d->m_assistStatus)
 			RA3WeaponStatuses::set(responder, s.str(), TRUE);
-		if (d->m_assistSlotType >= 0 && d->m_assistSlotType < WEAPONSLOT_COUNT)
+		if (d->m_assistSlotType >= 0 && d->m_assistSlotType < RA3_WEAPONSLOT_COUNT)
 			responder->setWeaponLock((WeaponSlotType)d->m_assistSlotType, LOCKED_TEMPORARILY);
 		ai->aiForceAttackObject(initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		const Bool cut = mod->m_assistTarget != initiator->getID();
@@ -140,7 +141,7 @@ Bool RA3AttackAssistResponseBehavior::assistStart(Object *responder, Object *ini
 	mod->m_assistTarget = initiator->getID();
 	for (const AsciiString &s : d->m_assistStatus)
 		RA3WeaponStatuses::set(responder, s.str(), TRUE);
-	if (d->m_assistSlotType >= 0 && d->m_assistSlotType < WEAPONSLOT_COUNT)
+	if (d->m_assistSlotType >= 0 && d->m_assistSlotType < RA3_WEAPONSLOT_COUNT)
 		responder->setWeaponLock((WeaponSlotType)d->m_assistSlotType, LOCKED_TEMPORARILY);
 	ai->aiForceAttackObject(initiator, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	if (initiator->isDisabledByType(DISABLED_UNDERPOWERED))

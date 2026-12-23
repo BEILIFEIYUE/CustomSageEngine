@@ -73,6 +73,7 @@ static Int ra3FirstHeld(const Object *factory, const ThingTemplate *tt)
 #include <string>
 #include <vector>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace RA3OriginalReplay
 {
@@ -574,7 +575,7 @@ Bool carryOut(const Order &order, std::string &note)
 		if (const RA3SpecialPowerTemplate *sp = findPower(w[2]))
 			if (Player *me = thePlayer())
 				for (Object *x = TheGameLogic->getFirstObject(); x && !o; x = x->getNextObject())
-					if (x->getControllingPlayer() == me && !x->isEffectivelyDead() && x->getRA3SpecialPowerModule(sp))
+					if (x->getControllingPlayer() == me && !x->isEffectivelyDead() && RA3ObjectExtension::specialPowerModule(x, sp))
 						o = x;
 	if (!o || o->isEffectivelyDead())
 	{

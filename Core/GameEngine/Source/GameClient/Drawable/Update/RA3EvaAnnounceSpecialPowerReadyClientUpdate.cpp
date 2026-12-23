@@ -29,6 +29,7 @@
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -67,7 +68,7 @@ void RA3EvaAnnounceSpecialPowerReadyClientUpdate::clientUpdate()
 	if (!d->m_specialPower)
 		return;
 
-	const RA3SpecialPowerModule *sp = obj->getRA3SpecialPowerModule(d->m_specialPower);
+	const RA3SpecialPowerModule *sp = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPower);
 	if (!sp)
 		return;
 	Bool ready = d->m_justMonitorPercentReady ? sp->getPercentReady() >= 1.0f : sp->isReady();

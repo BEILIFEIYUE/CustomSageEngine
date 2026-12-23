@@ -306,7 +306,7 @@ bool footprintExitGridOn();
 /// nodes) shows a hint (AA31C0, IDA r27 sm27.c, E1: its transform x SuggestedOffset, facing the node, through 544E30 / 544E40;
 /// the first HintObject the player and the building take, 6E0740; none where an object PlacementRestriction takes is near,
 /// 71BC40), and game.snap takes a cursor's point as the original's B126E0: the footprint's corner on the logic's 30-unit grid
-/// (544E40 = 4E0720 / 4DC9E0, E2; GGC_RA3_PLACE_CORNER_OLD=1: its centre, RA3Buildability::snapToGrid, as before), then the
+/// (544E40 = 4E0720 / 4DC9E0, E2; GGC_RA3_PLACE_CORNER_OLD=1: its centre, RA3BuildabilityGrid::snapToGrid, as before), then the
 /// first hint within the building's SnappingDistance (3D) gives the place and the angle (A867A0, IDA r38 B R38-12, E2; the
 /// building needs an AssistedPlacementBehavior: the refineries). GGC_RA3_ASSIST_PLACE_OLD=1: no hints, as before. Rules 4 only
 class Player;
@@ -357,7 +357,7 @@ bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, con
 /// (the scenarios' placegrid)
 namespace RA3PlacementGrid
 {
-/// a cell: the logic's cell (i, j), its verdict (RA3Buildability::cellVerdicts, what stands in it added: 0 good, 1 refused,
+/// a cell: the logic's cell (i, j), its verdict (RA3BuildabilityGrid::cellVerdicts, what stands in it added: 0 good, 1 refused,
 /// 2 the slope, 3 out of range; -1 not known: the old grid), how it is drawn (Kind; -1 not drawn: its centre off the map), a
 /// footprint cell or not
 struct Judged

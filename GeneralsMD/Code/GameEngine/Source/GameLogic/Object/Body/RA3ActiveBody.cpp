@@ -57,7 +57,7 @@
 #include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
-#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/Module/RA3HitReactionBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -66,6 +66,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -248,13 +249,13 @@ void RA3ActiveBody::applyStructureRubbleTransition(Object *obj)
 	if (rubbleHeight <= 0.0f)
 		rubbleHeight = TheGlobalData->m_defaultStructureRubbleHeight;
 	obj->setGeometryInfoZ(rubbleHeight);
-	if (!RA3Buildability::keepsClassifiedWhenDead(obj))
+	if (!RA3BuildabilityGrid::keepsClassifiedWhenDead(obj))
 	{
 		TheAI->pathfinder()->removeObjectFromPathfindMap(obj);
 		TheAI->pathfinder()->addObjectToPathfindMap(obj);
 	}
 	if (ra3RubbleResetOn())
-		if (RA3ExperienceTracker *xp = obj->getRA3ExperienceTracker())
+		if (RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(obj))
 			xp->resetToRankOne();
 	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
 }

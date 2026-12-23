@@ -43,6 +43,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ExperienceLevelTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <vector>
@@ -147,7 +149,7 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 	const Bool isSP = RA3ExperienceLevelStore::isCurrentGameSinglePlayer();
 	const std::vector<const RA3ExperienceLevelTemplate *> *levels =
 		TheRA3ExperienceLevelStore ? TheRA3ExperienceLevelStore->findLevelsForTemplate(tt) : nullptr;
-	RA3AttributeModifierPool *pool = obj->getRA3AttributeModifierPool();
+	RA3AttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj);
 
 	if (levels && !levels->empty())
 	{
@@ -175,10 +177,10 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 				{
 					if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(upgName))
 					{
-						if (active && !obj->hasRA3Upgrade(ut))
-							obj->giveRA3Upgrade(ut);
-						else if (!active && lt->getRank() <= oldRank && obj->hasRA3Upgrade(ut))
-							obj->removeRA3Upgrade(ut);
+						if (active && !RA3ObjectExtension::hasUpgrade(obj, ut))
+							RA3ObjectExtension::giveUpgrade(obj, ut);
+						else if (!active && lt->getRank() <= oldRank && RA3ObjectExtension::hasUpgrade(obj, ut))
+							RA3ObjectExtension::removeUpgrade(obj, ut);
 					}
 				}
 			}
@@ -231,7 +233,7 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 		}
 	}
 
-	if (RA3ExperienceTracker *tracker = obj->getRA3ExperienceTracker())
+	if (RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(obj))
 		tracker->m_awardLevel = newRank - 1;
 }
 
@@ -268,7 +270,7 @@ void RA3ExperienceTracker::resetGrants()
 //-------------------------------------------------------------------------------------------------
 void RA3ExperienceTracker::xferRA3State(Xfer *xfer, Object *obj)
 {
-	RA3ExperienceTracker *t = obj ? obj->getRA3ExperienceTracker() : nullptr;
+	RA3ExperienceTracker *t = obj ? RA3ObjectExtension::experienceTracker(obj) : nullptr;
 	Real xp = t ? (floatXPOn() ? t->m_currentExperienceFloat : (Real)t->m_currentExperience) : 0.0f;
 	Int award = t ? t->m_awardLevel : -1;
 	xfer->xferReal(&xp);
@@ -354,7 +356,7 @@ Int RA3ExperienceTracker::getRankOneStartExperience() const
 		if (const RA3ExperienceLevelTemplate *r1 = TheRA3ExperienceLevelStore->findLevelByRank(m_parent->getTemplate(), 1, isSP))
 			return r1->getRequiredExperience();
 	}
-	return m_parent->getTemplate()->getRA3StartExperience();
+	return RA3GameObjectTemplate::of(m_parent->getTemplate()).getStartExperience();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -373,7 +375,7 @@ Int RA3ExperienceTracker::computeVetLevelCap() const
 		levels = TheRA3ExperienceLevelStore->countContiguousRanks(m_parent->getTemplate(), isSP);
 	}
 	if (levels <= 0)
-		levels = m_parent->getTemplate()->getRA3ExperienceLevels();
+		levels = RA3GameObjectTemplate::of(m_parent->getTemplate()).getExperienceLevels();
 	if (levels <= 0)
 		return -1;
 	return levels - 1;
@@ -540,7 +542,7 @@ void RA3ExperienceTracker::addExperiencePoints(Int experienceGain, Bool canScale
 	{
 		if (Object *sinkObj = TheGameLogic->findObjectByID(m_experienceSink))
 		{
-			if (RA3ExperienceTracker *sinkTracker = sinkObj->getRA3ExperienceTracker())
+			if (RA3ExperienceTracker *sinkTracker = RA3ObjectExtension::experienceTracker(sinkObj))
 				sinkTracker->addExperiencePoints((Int)(experienceGain * m_experienceScalar), canScaleForBonus);
 			return;
 		}
@@ -573,7 +575,7 @@ void RA3ExperienceTracker::addExperienceFloat(Real experienceGain, Bool canScale
 	{
 		if (Object *sinkObj = TheGameLogic->findObjectByID(m_experienceSink))
 		{
-			if (RA3ExperienceTracker *sinkTracker = sinkObj->getRA3ExperienceTracker())
+			if (RA3ExperienceTracker *sinkTracker = RA3ObjectExtension::experienceTracker(sinkObj))
 				sinkTracker->addExperienceFloat(experienceGain * m_experienceScalar, canScaleForBonus);
 			return;
 		}
@@ -602,7 +604,7 @@ void RA3ExperienceTracker::setExperienceAndLevel(Int experienceIn, Bool provideF
 	{
 		if (Object *sinkObj = TheGameLogic->findObjectByID(m_experienceSink))
 		{
-			if (RA3ExperienceTracker *sinkTracker = sinkObj->getRA3ExperienceTracker())
+			if (RA3ExperienceTracker *sinkTracker = RA3ObjectExtension::experienceTracker(sinkObj))
 				sinkTracker->setExperienceAndLevel(experienceIn, provideFeedback);
 			return;
 		}

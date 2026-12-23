@@ -50,6 +50,7 @@
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -724,7 +725,7 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 	{
 		m_ra3AvailableEva.clear();
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
-			if (tt->hasRA3Eva("availableForProduction"))
+			if (RA3GameObjectTemplate::of(tt).hasEva("availableForProduction"))
 				m_ra3AvailableEva.push_back(tt);
 		m_ra3AvailableEvaKnown = TRUE;
 	}
@@ -732,7 +733,7 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 	{
 		m_ra3AvailableEvaKnown = TRUE;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
-			if (tt->hasRA3Eva("availableForProduction"))
+			if (RA3GameObjectTemplate::of(tt).hasEva("availableForProduction"))
 				m_ra3AvailableEva.push_back(tt);
 	}
 	std::set<const ThingTemplate *> now;
@@ -882,7 +883,7 @@ void Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *own
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
-	const std::vector<std::pair<AsciiString, AsciiString> > &eva = tt->getRA3Eva();
+	const std::vector<std::pair<AsciiString, AsciiString> > &eva = RA3GameObjectTemplate::of(tt).getEva();
 	for (size_t i = 0; i < eva.size(); ++i)
 		if (eva[i].first.compareNoCase(type) == 0)
 			playRA3(eva[i].second);

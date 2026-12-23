@@ -16,9 +16,13 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include "PreRTS.h"
+// FILE: RA3ProjectedBuildabilityInfo.cpp //////////////////////////////////////////////////////////
+// Desc:   where a SAGE 2 building may stand and lets its player build (XSD ProjectedBuildabilityInfo), the placement grid
+///////////////////////////////////////////////////////////////////////////////////////////////////
 
-#include "GameLogic/Module/RA3Buildability.h"
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "Common/INI.h"
 #include "GameLogic/Module/RA3StructurePlacementBehavior.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3WallPiece.h"
@@ -64,26 +68,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 
-void RA3BuildabilityModuleData::buildFieldParse(MultiIniFieldParse &p)
+//-------------------------------------------------------------------------------------------------
+/*static*/ const RA3ProjectedBuildabilityInfo *RA3ProjectedBuildabilityInfo::of(const ThingTemplate *tt)
 {
-	UpdateModuleData::buildFieldParse(p);
-	static const FieldParse dataFieldParse[] =
-	{
-		{ "PlacementType", INI::parseAsciiString, nullptr, offsetof(RA3BuildabilityModuleData, m_placementType) },
-		{ "QueueType", INI::parseAsciiString, nullptr, offsetof(RA3BuildabilityModuleData, m_queueType) },
-		{ "Area", RA3BuildabilityModuleData::parseArea, nullptr, offsetof(RA3BuildabilityModuleData, m_areas) },
-		{ "BuildOn", RA3BuildabilityModuleData::parseBuildOn, nullptr, offsetof(RA3BuildabilityModuleData, m_buildOn) },
-		{ "RA3PlacementShape", RA3BuildabilityModuleData::parseRestrictedArea, nullptr, offsetof(RA3BuildabilityModuleData, m_placementShape) },
-		{ nullptr, nullptr, nullptr, 0 }
-	};
-	p.add(dataFieldParse);
+	return RA3GameObjectTemplate::of(tt).getProjectedBuildability();
 }
 
-/// Area = <radius x> <radius y> [HEIGHT <variation>] <placement types...> [EXCEPT | ONLY <objects...>]
-void RA3BuildabilityModuleData::parseArea(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectedBuildabilityInfo::parseArea(INI *ini)
 {
-	std::vector<Area> *areas = static_cast<std::vector<Area> *>(store);
 	Area a;
 	a.radiusX = INI::scanReal(ini->getNextToken());
 	a.radiusY = INI::scanReal(ini->getNextToken());
@@ -103,62 +100,34 @@ void RA3BuildabilityModuleData::parseArea(INI *ini, void * /*instance*/, void *s
 		}
 		into->push_back(AsciiString(token));
 	}
-	areas->push_back(a);
+	m_areas.push_back(a);
 }
 
-/// BuildOn = LAND WATER DEEP_WATER (NOWHERE: none of them)
-void RA3BuildabilityModuleData::parseBuildOn(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectedBuildabilityInfo::parseBuildOn(INI *ini)
 {
-	UnsignedInt on = 0;
+	m_buildOn = 0;
 	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
 	{
 		if (stricmp(token, "LAND") == 0)
-			on |= BUILD_ON_LAND;
+			m_buildOn |= BUILD_ON_LAND;
 		else if (stricmp(token, "WATER") == 0)
-			on |= BUILD_ON_WATER;
+			m_buildOn |= BUILD_ON_WATER;
 		else if (stricmp(token, "DEEP_WATER") == 0)
-			on |= BUILD_ON_DEEP_WATER;
+			m_buildOn |= BUILD_ON_DEEP_WATER;
 		else if (stricmp(token, "NOWHERE") != 0)
 			throw INI_INVALID_DATA;
 	}
-	*static_cast<UnsignedInt *>(store) = on;
 }
 
-/// (rules 4, base package 1 / M-43) RA3RestrictedArea = <BOX | CYLINDER | SPHERE> <major> <minor> <height> <x> <y> <z>
-void RA3BuildabilityModuleData::parseRestrictedArea(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
+//-------------------------------------------------------------------------------------------------
+UnsignedInt RA3BuildabilityGrid::buildOnOf(const ThingTemplate *t)
 {
-	RestrictedArea *a = static_cast<RestrictedArea *>(store);
-	const char *type = ini->getNextToken();
-	a->shape = stricmp(type, "BOX") == 0 ? 3 : stricmp(type, "CYLINDER") == 0 ? 2 : 1;
-	a->major = INI::scanReal(ini->getNextToken());
-	a->minor = INI::scanReal(ini->getNextToken());
-	a->height = INI::scanReal(ini->getNextToken());
-	a->x = INI::scanReal(ini->getNextToken());
-	a->y = INI::scanReal(ini->getNextToken());
-	a->z = INI::scanReal(ini->getNextToken());
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(t);
+	return d ? d->m_buildOn : RA3ProjectedBuildabilityInfo::BUILD_ON_LAND;
 }
 
-RA3Buildability::RA3Buildability( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
-{
-	// (R7.8 (2)) one that may stand on water looks, once it is put down, whether it is on water
-	const UnsignedInt water = RA3BuildabilityModuleData::BUILD_ON_WATER | RA3BuildabilityModuleData::BUILD_ON_DEEP_WATER;
-	setWakeFrame(getObject(), TheGlobalData->m_ra3Only && (getRA3BuildabilityModuleData()->m_buildOn & water)
-	                                ? UPDATE_SLEEP_NONE : UPDATE_SLEEP_FOREVER);
-}
-
-UpdateSleepTime RA3Buildability::update()
-{
-	settleOnWater(getObject());
-	return UPDATE_SLEEP_FOREVER;
-}
-
-UnsignedInt RA3Buildability::buildOnOf(const ThingTemplate *t)
-{
-	const RA3BuildabilityModuleData *d = dataOf(t);
-	return d ? d->m_buildOn : RA3BuildabilityModuleData::BUILD_ON_LAND;
-}
-
-Bool RA3Buildability::settleOnWater(Object *obj)
+Bool RA3BuildabilityGrid::settleOnWater(Object *obj)
 {
 	if (!obj || !TheTerrainLogic)
 		return FALSE;
@@ -176,24 +145,11 @@ Bool RA3Buildability::settleOnWater(Object *obj)
 	return TRUE;
 }
 
-RA3Buildability::~RA3Buildability()
+Bool RA3BuildabilityGrid::allows(const Object *me, const ThingTemplate *what, const AsciiString &placementType, const Coord3D &pos)
 {
-}
-
-const RA3BuildabilityModuleData *RA3Buildability::dataOf(const ThingTemplate *t)
-{
-	if (!t)
-		return nullptr;
-	const ModuleInfo &mi = t->getBehaviorModuleInfo();
-	for (Int i = 0; i < mi.getCount(); ++i)
-		if (mi.getNthName(i).compareNoCase("RA3Buildability") == 0)
-			return static_cast<const RA3BuildabilityModuleData *>(mi.getNthData(i));
-	return nullptr;
-}
-
-Bool RA3Buildability::allows(const ThingTemplate *what, const AsciiString &placementType, const Coord3D &pos) const
-{
-	const Object *me = getObject();
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(me->getTemplate());
+	if (!d)
+		return FALSE;
 	// (in its own frame: an oblong area lies along the building)
 	const Real dx = pos.x - me->getPosition()->x, dy = pos.y - me->getPosition()->y;
 	const Real c = DETMATH_cosf(-me->getOrientation()), s = DETMATH_sinf(-me->getOrientation());
@@ -204,7 +160,7 @@ Bool RA3Buildability::allows(const ThingTemplate *what, const AsciiString &place
 	// the factory's sides. The original lays a grid of 30 over it when a building is put down (which cells must be
 	// inside: IDA round 12); here its centre must be. GGC_RA3_BUILDAREA_OLD=1: the ellipse, as before
 	const bool areaOld = GGC_LOGIC_ENV("GGC_RA3_BUILDAREA_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDAREA_OLD")[0] == '1';
-	for (const RA3BuildabilityModuleData::Area &a : getRA3BuildabilityModuleData()->m_areas)
+	for (const RA3ProjectedBuildabilityInfo::Area &a : d->m_areas)
 	{
 		if (a.radiusX <= 0 || a.radiusY <= 0)
 			continue;
@@ -336,12 +292,11 @@ void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real t
 {
 	out.clear();
 	const GeometryInfo &g = what->getTemplateGeometryInfo();
-	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
 	// (rules 4, R40C-5) its PlacementShape, its Offset turned with it, alone
-	const RA3BuildabilityModuleData *pd = placeShapeOn() ? RA3Buildability::dataOf(what) : nullptr;
-	if (pd && pd->m_placementShape.shape != 0)
+	const RA3GeometryInfo::PlacementShape &a = RA3GeometryInfo::of(what).getPlacementShape();
+	if (a.shape != 0 && placeShapeOn())
 	{
-		const RA3BuildabilityModuleData::RestrictedArea &a = pd->m_placementShape;
 		const Real cs = DETMATH_cosf(angle), sn = DETMATH_sinf(angle);
 		Coord3D at = pos;
 		at.x += a.x * cs - a.y * sn;
@@ -355,7 +310,7 @@ void footprint(const ThingTemplate *what, const Coord3D &pos, Real angle, Real t
 		{
 			GeometryInfo one = g;
 			Coord3D at;
-			g.getRA3Shape(i, pos, angle, one, at);
+			RA3GeometryInfo::placeShape(g, i, pos, angle, one, at);
 			addShape(one.getGeomType(), one.getMajorRadius(), one.getMinorRadius(), at, angle, tx, out);
 		}
 	// (2026-11-02) a footprint smaller than a cell can miss every cell's centre (a wall piece, 30 apart along a line
@@ -401,18 +356,12 @@ void coverCells(Object *obj, void *userData)
 	CoverQuery *q = static_cast<CoverQuery *>(userData);
 	if (q->left == 0 || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;   // (Red Alert 3: a building gives no room to build until it has unpacked)
-	// (2026-11-02) the module by its name key first, the template's data only for those that have it: dataOf compares
-	// every module's name as text, and this runs for each of the player's objects at each place the computer tries
-	// (its placement took up to 32 ms a frame late in a 12-AI game). The same answer
-	static const NameKeyType key = NAMEKEY("RA3Buildability");
-	if (!obj->findUpdateModule(key))
-		return;
-	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(obj->getTemplate());
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(obj->getTemplate());
 	if (!d)
 		return;
-	for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+	for (const RA3ProjectedBuildabilityInfo::Area &a : d->m_areas)
 	{
-		if (a.radiusX <= 0 || a.radiusY <= 0 || !RA3Buildability::areaTakes(a, q->what, q->type))
+		if (a.radiusX <= 0 || a.radiusY <= 0 || !RA3BuildabilityGrid::areaTakes(a, q->what, q->type))
 			continue;
 		const Span s = span(obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation(), a.radiusX, a.radiusY, q->tx);
 		static const bool gridLog = getenv("GGC_RA3_BUILDGRID_LOG") && getenv("GGC_RA3_BUILDGRID_LOG")[0] == '2';
@@ -444,7 +393,7 @@ void coverCells(Object *obj, void *userData)
 	}
 }
 
-/// (2026-11-02, RA3Buildability::Search) the areas that take a building: their cells' span, their height limit, their
+/// (2026-11-02, RA3BuildabilityGrid::Search) the areas that take a building: their cells' span, their height limit, their
 /// building's height
 struct AreaOf
 {
@@ -480,15 +429,12 @@ void gatherAreas(Object *obj, void *userData)
 	GatherQuery *q = static_cast<GatherQuery *>(userData);
 	if (obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
-	static const NameKeyType key = NAMEKEY("RA3Buildability");
-	if (!obj->findUpdateModule(key))
-		return;
-	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(obj->getTemplate());
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(obj->getTemplate());
 	if (!d)
 		return;
-	for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+	for (const RA3ProjectedBuildabilityInfo::Area &a : d->m_areas)
 	{
-		if (a.radiusX <= 0 || a.radiusY <= 0 || !RA3Buildability::areaTakes(a, q->what, *q->type))
+		if (a.radiusX <= 0 || a.radiusY <= 0 || !RA3BuildabilityGrid::areaTakes(a, q->what, *q->type))
 			continue;
 		AreaOf one;
 		one.s = span(obj->getPosition()->x, obj->getPosition()->y, obj->getOrientation(), a.radiusX, a.radiusY, q->tx);
@@ -726,11 +672,11 @@ Bool cell20Refuses(const Pathfinder *pf, Int X, Int Y, UnsignedInt buildOn, Bool
 		case 0:
 		case 3:
 		case 9:
-			return (buildOn & RA3BuildabilityModuleData::BUILD_ON_LAND) == 0;
+			return (buildOn & RA3ProjectedBuildabilityInfo::BUILD_ON_LAND) == 0;
 		case 1:
-			return (buildOn & RA3BuildabilityModuleData::BUILD_ON_WATER) == 0;
+			return (buildOn & RA3ProjectedBuildabilityInfo::BUILD_ON_WATER) == 0;
 		case 7:
-			return (buildOn & RA3BuildabilityModuleData::BUILD_ON_DEEP_WATER) == 0;
+			return (buildOn & RA3ProjectedBuildabilityInfo::BUILD_ON_DEEP_WATER) == 0;
 		case 2:
 			return TRUE;
 		default:
@@ -768,7 +714,7 @@ Bool takesCells(const Object *o)
 	    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(o, "NOT_IN_WORLD"))
 		return FALSE;
 	// (rules 4, E88 11-29, R41C-4; 79ECB0, E1) a dead one of KEEP_CLASSIFIED_WHEN_DEAD (129) too, until it is deleted
-	if (!((!o->isEffectivelyDead() || RA3Buildability::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
+	if (!((!o->isEffectivelyDead() || RA3BuildabilityGrid::keepsClassifiedWhenDead(o)) && o->isKindOf(KINDOF_STRUCTURE) &&
 	      !o->isKindOf(KINDOF_CLEARED_BY_BUILD)))
 		return FALSE;
 	if (Pathfinder::ra3WaterStructObstacleOn() && TheTerrainLogic != nullptr)
@@ -782,8 +728,8 @@ Bool takesCells(const Object *o)
 			const Real deepDepth = pf ? pf->ra3DeepWaterDepth() : 35.0f;
 			const ThingTemplate *t = o->getTemplate();
 			const Real depth = waterZ - terrainZ;
-			if ((depth > deepDepth && (t == nullptr || !t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER))) ||
-			    (depth > wadeDepth && (t == nullptr || !t->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_BUILD_ON_WATER))))
+			if ((depth > deepDepth && (t == nullptr || !RA3GameObjectTemplate::of(t).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CAN_BUILD_ON_DEEP_WATER))) ||
+			    (depth > wadeDepth && (t == nullptr || !RA3GameObjectTemplate::of(t).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CAN_BUILD_ON_WATER))))
 				return FALSE;
 		}
 	}
@@ -792,7 +738,7 @@ Bool takesCells(const Object *o)
 
 /// (R40C-6; 4DFF50 through 4E7480, E1 + E2) a BLOCKED area's filter refuses that building: those its EXCEPT list names (or
 /// their equivalents: 4DFF50's ExcludeThing), those its ONLY list does not; no list: none
-Bool areaRefuses(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what)
+Bool areaRefuses(const RA3ProjectedBuildabilityInfo::Area &a, const ThingTemplate *what)
 {
 	Bool listed = FALSE;
 	for (const AsciiString &o : a.objects)
@@ -808,7 +754,7 @@ Bool areaRefuses(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *
 }
 
 /// (R40C-6; 4EFCC0, E1) an area of the BLOCKED placement type (BuildPlacementTypes & 0x10: the ore nodes')
-Bool blockedArea(const RA3BuildabilityModuleData::Area &a)
+Bool blockedArea(const RA3ProjectedBuildabilityInfo::Area &a)
 {
 	if (a.radiusX <= 0 || a.radiusY <= 0)
 		return FALSE;
@@ -837,7 +783,7 @@ Bool blocksCells(const Object *o)
 /// (R40C-6; 4EFCC0, E1) whether the cell (i, j) is one of that object's BLOCKED area's: the box along the object's axes
 /// (span: 4EB070's box), less the cells whose centre's height is further from the object's than the area's
 /// AllowedBuildabilityHeightVariation (50)
-Bool inBlocked(const Object *o, const RA3BuildabilityModuleData::Area &a, const Span &s, Int i, Int j, Real tx)
+Bool inBlocked(const Object *o, const RA3ProjectedBuildabilityInfo::Area &a, const Span &s, Int i, Int j, Real tx)
 {
 	return s.has(i, j) && !(a.heightVariation >= 0 && fabsf(cellHeight(i, j, tx) - o->getPosition()->z) > a.heightVariation);
 }
@@ -851,7 +797,6 @@ void gatherKept(const ThingTemplate *what, const Coord3D &pos, Real reach, Real 
 	blocked.clear();
 	if (!ThePartitionManager || (!footprints && !areas))
 		return;
-	static const NameKeyType key = NAMEKEY("RA3Buildability");
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, reach, FROM_BOUNDINGSPHERE_2D);
 	MemoryPoolObjectHolder hold(iter);
 	Cells theirs;
@@ -862,11 +807,11 @@ void gatherKept(const ThingTemplate *what, const Coord3D &pos, Real reach, Real 
 			footprint(o->getTemplate(), *o->getPosition(), o->getOrientation(), tx, theirs);
 			taken.insert(taken.end(), theirs.begin(), theirs.end());
 		}
-		const RA3BuildabilityModuleData *d =
-		    areas && blocksCells(o) && o->findUpdateModule(key) ? RA3Buildability::dataOf(o->getTemplate()) : nullptr;
+		const RA3ProjectedBuildabilityInfo *d =
+		    areas && blocksCells(o) ? RA3ProjectedBuildabilityInfo::of(o->getTemplate()) : nullptr;
 		if (!d)
 			continue;
-		for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+		for (const RA3ProjectedBuildabilityInfo::Area &a : d->m_areas)
 		{
 			if (!blockedArea(a) || !areaRefuses(a, what))
 				continue;
@@ -882,14 +827,14 @@ void gatherKept(const ThingTemplate *what, const Coord3D &pos, Real reach, Real 
 }
 } // namespace RA3BuildGrid
 
-RA3Buildability::Search::Search()
+RA3BuildabilityGrid::Search::Search()
 {
 	RA3BuildGrid::Gathered &g = RA3BuildGrid::gathered();
 	if (g.depth++ == 0)
 		g.valid = FALSE;
 }
 
-RA3Buildability::Search::~Search()
+RA3BuildabilityGrid::Search::~Search()
 {
 	RA3BuildGrid::Gathered &g = RA3BuildGrid::gathered();
 	if (--g.depth == 0)
@@ -899,7 +844,7 @@ RA3Buildability::Search::~Search()
 	}
 }
 
-Bool RA3Buildability::areaTakes(const RA3BuildabilityModuleData::Area &a, const ThingTemplate *what, const AsciiString &placementType)
+Bool RA3BuildabilityGrid::areaTakes(const RA3ProjectedBuildabilityInfo::Area &a, const ThingTemplate *what, const AsciiString &placementType)
 {
 	Bool typeOK = FALSE;
 	for (const AsciiString &t : a.types)
@@ -929,9 +874,7 @@ void checkPlace(Object *obj, void *userData)
 	PlaceQuery *q = static_cast<PlaceQuery *>(userData);
 	if (q->ok || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;   // (Red Alert 3: a building gives no room to build until it has unpacked)
-	static const NameKeyType key = NAMEKEY("RA3Buildability");
-	const RA3Buildability *b = static_cast<const RA3Buildability *>(obj->findUpdateModule(key));
-	if (b && b->allows(q->what, q->type, q->pos))
+	if (RA3BuildabilityGrid::allows(obj, q->what, q->type, q->pos))
 		q->ok = TRUE;
 }
 } // namespace
@@ -953,17 +896,13 @@ void nearArea(Object *obj, void *userData)
 	NearQuery *q = static_cast<NearQuery *>(userData);
 	if (obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
-	static const NameKeyType key = NAMEKEY("RA3Buildability");
-	const RA3Buildability *b = static_cast<const RA3Buildability *>(obj->findUpdateModule(key));
-	if (!b)
-		return;
-	const RA3BuildabilityModuleData *d = RA3Buildability::dataOf(obj->getTemplate());
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(obj->getTemplate());
 	if (!d)
 		return;
 	const Real dx = q->pos->x - obj->getPosition()->x, dy = q->pos->y - obj->getPosition()->y;
 	const Real c = cosf(-obj->getOrientation()), sn = sinf(-obj->getOrientation());
 	const Real lx = dx * c - dy * sn, ly = dx * sn + dy * c;
-	for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+	for (const RA3ProjectedBuildabilityInfo::Area &a : d->m_areas)
 	{
 		if (a.radiusX <= 0 || a.radiusY <= 0 || a.only)
 			continue;
@@ -980,9 +919,9 @@ void nearArea(Object *obj, void *userData)
 }
 } // namespace
 
-Bool RA3Buildability::canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player, Real angle)
+Bool RA3BuildabilityGrid::canPlace(const ThingTemplate *what, const Coord3D &pos, const Player *player, Real angle)
 {
-	const RA3BuildabilityModuleData *d = dataOf(what);
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(what);
 	if (!d || !player)
 		return FALSE;
 	PlaceQuery q = {what, d->m_placementType, pos, FALSE};
@@ -1022,9 +961,9 @@ Bool RA3Buildability::canPlace(const ThingTemplate *what, const Coord3D &pos, co
 	return q.ok;
 }
 
-Bool RA3Buildability::coversCell(const ThingTemplate *what, const Coord3D &pos, const Player *player)
+Bool RA3BuildabilityGrid::coversCell(const ThingTemplate *what, const Coord3D &pos, const Player *player)
 {
-	const RA3BuildabilityModuleData *d = dataOf(what);
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(what);
 	if (!d || !player)
 		return FALSE;
 	if (RA3BuildGrid::oldRule())
@@ -1041,13 +980,13 @@ Bool RA3Buildability::coversCell(const ThingTemplate *what, const Coord3D &pos, 
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3Buildability::gridTranslation()
+Real RA3BuildabilityGrid::gridTranslation()
 {
 	return RA3BuildGrid::translation();
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3Buildability::snapToGrid(Coord3D &pos, Real &angle)
+void RA3BuildabilityGrid::snapToGrid(Coord3D &pos, Real &angle)
 {
 	const bool snapOld = GGC_LOGIC_ENV("GGC_RA3_BUILDSNAP_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDSNAP_OLD")[0] == '1';
 	if (RA3BuildGrid::oldRule() || snapOld)
@@ -1080,7 +1019,7 @@ void RA3Buildability::snapToGrid(Coord3D &pos, Real &angle)
 	* area's height not looked at; objects further than 400 from the place not looked at (the data's areas reach 144 from
 	* their object). GGC_RA3_REFINERY_ZONE_OLD=1: no area, as before */
 /// OpenCNC (Allied Playtest-17 #2, GGC_RA3_FOOTPRINT_EXIT_GRID_OLD: 0x004D9430 / 0x004F6940 / 0x004F6490 / 0x004E0720, E1 + E2)
-Bool RA3Buildability::footprintExitGridOn()
+Bool RA3BuildabilityGrid::footprintExitGridOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
 		return FALSE;
@@ -1092,7 +1031,7 @@ Bool RA3Buildability::footprintExitGridOn()
 /// center = pos + rot(angle, create + 0.5 * (rally - create)), MajorRadius = |rally - create|, MinorRadius = 15.0f, Height = 15.0f.
 static Bool ra3ExitBoxOf(const ThingTemplate *what, const Coord3D &pos, Real angle, Coord3D &outAt, Real &outMajor, Real &outMinor)
 {
-	if (!what || !RA3Buildability::footprintExitGridOn())
+	if (!what || !RA3BuildabilityGrid::footprintExitGridOn())
 		return FALSE;
 	const ModuleInfo &mi = what->getBehaviorModuleInfo();
 	Coord3D createPt;
@@ -1134,7 +1073,7 @@ static Bool ra3ExitBoxOf(const ThingTemplate *what, const Coord3D &pos, Real ang
 	return TRUE;
 }
 
-const Object *RA3Buildability::restrictedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
+const Object *RA3BuildabilityGrid::restrictedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
 {
 	const bool zoneOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD")[0] == '1';
 	if (zoneOld || !what || !Pathfinder::ra3Rules4Game() || RA3BuildGrid::oldRule() || !ThePartitionManager)
@@ -1187,7 +1126,7 @@ const Object *RA3Buildability::restrictedBy(const ThingTemplate *what, const Coo
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, base package 1, BASE1-5) restrictedBy's test for the one placement grid cell at pos (the interface's grid shows
 	* such a cell as one the player may not build on: what is shown is what whyNotHere refuses); reads only */
-const Object *RA3Buildability::restrictedCellAt(const Coord3D &pos)
+const Object *RA3BuildabilityGrid::restrictedCellAt(const Coord3D &pos)
 {
 	const bool zoneOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REFINERY_ZONE_OLD")[0] == '1';
 	if (zoneOld || !Pathfinder::ra3Rules4Game() || RA3BuildGrid::oldRule() || !ThePartitionManager)
@@ -1250,14 +1189,14 @@ Bool switchOld(const char *v)
 /// GGC_RA3_ORE_BLOCKED_OLD=1: not, as before)
 Bool oreBlockedOn()
 {
-	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_ORE_BLOCKED_OLD"));
+	return Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_ORE_BLOCKED_OLD"));
 }
 
 /// (R40C-17) the structures' footprint cells keep the next building out (rules 4, the grid rule; GGC_RA3_FOOTPRINT_BLOCK_OLD=1:
 /// not, as before)
 Bool footprintBlockOn()
 {
-	return Pathfinder::ra3Rules4Game() && RA3Buildability::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_BLOCK_OLD"));
+	return Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_FOOTPRINT_BLOCK_OLD"));
 }
 
 /// (R40C-3) the 30 -> 20 step reads the map's buildability plane (GGC_RA3_BUILD_PLANE_OLD=1: not)
@@ -1268,15 +1207,14 @@ Bool planeOn()
 
 /// while whyNotHere judges an original replay's player's building (the original put it there): the 30 -> 20 ground rule's
 /// refusal goes to the log and it stands, as canPlace's
-// RA3Buildability::s_originalsPlace moved to RA3Buildability::RA3Buildability::s_originalsPlace
 } // namespace
 
-Bool RA3Buildability::cell20On()
+Bool RA3BuildabilityGrid::cell20On()
 {
 	return Pathfinder::ra3Rules4Game() && gridGroundRule() && !switchOld(GGC_LOGIC_ENV("GGC_RA3_BUILD_CELL20_OLD"));
 }
 
-void RA3Buildability::footprintCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
+void RA3BuildabilityGrid::footprintCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
 {
 	out.clear();
 	if (!what || !TheTerrainLogic)
@@ -1285,7 +1223,7 @@ void RA3Buildability::footprintCells(const ThingTemplate *what, const Coord3D &p
 	RA3BuildGrid::sortJI(out);
 }
 
-void RA3Buildability::exitCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
+void RA3BuildabilityGrid::exitCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
 {
 	out.clear();
 	if (!what || !TheTerrainLogic || !footprintExitGridOn())
@@ -1304,7 +1242,7 @@ void RA3Buildability::exitCells(const ThingTemplate *what, const Coord3D &pos, R
 	RA3BuildGrid::sortJI(out);
 }
 
-void RA3Buildability::exitCellVerdicts(const ThingTemplate *what, const Coord3D &pos, Real /*angle*/,
+void RA3BuildabilityGrid::exitCellVerdicts(const ThingTemplate *what, const Coord3D &pos, Real /*angle*/,
                                        const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out)
 {
 	out.assign(cells.size(), 0);
@@ -1337,7 +1275,7 @@ void RA3Buildability::exitCellVerdicts(const ThingTemplate *what, const Coord3D 
 	}
 }
 
-void RA3Buildability::displayCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
+void RA3BuildabilityGrid::displayCells(const ThingTemplate *what, const Coord3D &pos, Real angle, std::vector<std::pair<Int, Int> > &out)
 {
 	out.clear();
 	if (!what || !TheTerrainLogic)
@@ -1363,12 +1301,12 @@ void RA3Buildability::displayCells(const ThingTemplate *what, const Coord3D &pos
 	RA3BuildGrid::sortJI(out);
 }
 
-void RA3Buildability::cellVerdicts(const ThingTemplate *what, const Player *player, const Coord3D &pos, Real /*angle*/,
+void RA3BuildabilityGrid::cellVerdicts(const ThingTemplate *what, const Player *player, const Coord3D &pos, Real /*angle*/,
                                   const std::vector<std::pair<Int, Int> > &cells, std::vector<UnsignedByte> &out,
                                   Bool anyRange)
 {
 	out.assign(cells.size(), 3);
-	const RA3BuildabilityModuleData *d = dataOf(what);
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(what);
 	if (!d || !player || !TheTerrainLogic)
 		return;
 	const Real tx = RA3BuildGrid::translation();
@@ -1406,7 +1344,7 @@ void RA3Buildability::cellVerdicts(const ThingTemplate *what, const Player *play
 	}
 }
 
-Int RA3Buildability::terrainCells(const ThingTemplate *what, const Coord3D &pos, Real angle)
+Int RA3BuildabilityGrid::terrainCells(const ThingTemplate *what, const Coord3D &pos, Real angle)
 {
 	if (!what || !TheTerrainLogic)
 		return 0;
@@ -1432,24 +1370,24 @@ Int RA3Buildability::terrainCells(const ThingTemplate *what, const Coord3D &pos,
 		if (code == 0)
 			continue;
 		// (as canPlace: an original replay's player's building stands where the original put it, the log says so)
-		if (RA3Buildability::s_originalsPlace || gridLog)
+		if (RA3BuildabilityGrid::s_originalsPlace || gridLog)
 			fprintf(stderr, "[ra3build] frame %u: %s at %.1f %.1f facing %.1f: %s (the ground, 30 -> 20: cell %d,%d %s, 20-unit cell %d,%d)%s\n",
 			        TheGameLogic ? TheGameLogic->getFrame() : 0u, what->getName().str(), pos.x, pos.y, angle * 180.0f / PI,
-			        RA3Buildability::s_originalsPlace ? "our rule refuses" : "refused", c.first, c.second, why, X, Y,
-			        RA3Buildability::s_originalsPlace ? ", the original put it there" : "");
-		if (!RA3Buildability::s_originalsPlace)
+			        RA3BuildabilityGrid::s_originalsPlace ? "our rule refuses" : "refused", c.first, c.second, why, X, Y,
+			        RA3BuildabilityGrid::s_originalsPlace ? ", the original put it there" : "");
+		if (!RA3BuildabilityGrid::s_originalsPlace)
 			return code;
 	}
 	return 0;
 }
 
-Bool RA3Buildability::keepsClassifiedWhenDead(const Object *obj)
+Bool RA3BuildabilityGrid::keepsClassifiedWhenDead(const Object *obj)
 {
-	return obj != nullptr && obj->getTemplate()->hasRA3KindOfBit(129) && Pathfinder::ra3Rules4Game() &&
+	return obj != nullptr && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(129) && Pathfinder::ra3Rules4Game() &&
 	       !switchOld(GGC_LOGIC_ENV("GGC_RA3_KEEP_CLASSIFIED_OLD"));
 }
 
-const Object *RA3Buildability::footprintBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
+const Object *RA3BuildabilityGrid::footprintBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
 {
 	if (!what || !footprintBlockOn() || !ThePartitionManager || !TheTerrainLogic)
 		return nullptr;
@@ -1474,7 +1412,7 @@ const Object *RA3Buildability::footprintBlockedBy(const ThingTemplate *what, con
 	return nullptr;
 }
 
-const Object *RA3Buildability::oreBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
+const Object *RA3BuildabilityGrid::oreBlockedBy(const ThingTemplate *what, const Coord3D &pos, Real angle)
 {
 	if (!what || !oreBlockedOn() || !ThePartitionManager || !TheTerrainLogic)
 		return nullptr;
@@ -1484,17 +1422,16 @@ const Object *RA3Buildability::oreBlockedBy(const ThingTemplate *what, const Coo
 	if (mine.empty())
 		return nullptr;
 	// (the data's BLOCKED areas: the ore nodes' 120 x 105, within 170 of their objects)
-	static const NameKeyType key = NAMEKEY("RA3Buildability");
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&pos, 400.0f, FROM_CENTER_2D);
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *o = iter->first(); o; o = iter->next())
 	{
-		if (!RA3BuildGrid::blocksCells(o) || !o->findUpdateModule(key))
+		if (!RA3BuildGrid::blocksCells(o))
 			continue;
-		const RA3BuildabilityModuleData *d = dataOf(o->getTemplate());
+		const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(o->getTemplate());
 		if (!d)
 			continue;
-		for (const RA3BuildabilityModuleData::Area &a : d->m_areas)
+		for (const RA3ProjectedBuildabilityInfo::Area &a : d->m_areas)
 		{
 			if (!RA3BuildGrid::blockedArea(a) || !RA3BuildGrid::areaRefuses(a, what))
 				continue;
@@ -1508,19 +1445,19 @@ const Object *RA3Buildability::oreBlockedBy(const ThingTemplate *what, const Coo
 	return nullptr;
 }
 //-------------------------------------------------------------------------------------------------
-Bool RA3Buildability::gridGroundRule()
+Bool RA3BuildabilityGrid::gridGroundRule()
 {
 	const bool groundOld = GGC_LOGIC_ENV("GGC_RA3_BUILDGROUND_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDGROUND_OLD")[0] == '1';
 	return gridRule() && !groundOld;
 }
 
-Bool RA3Buildability::gridRule()
+Bool RA3BuildabilityGrid::gridRule()
 {
 	return TheGlobalData->m_ra3Only && !RA3BuildGrid::oldRule();
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3Buildability::groundFlatEnough(const ThingTemplate *what, const Coord3D &pos, Real angle)
+Bool RA3BuildabilityGrid::groundFlatEnough(const ThingTemplate *what, const Coord3D &pos, Real angle)
 {
 	const Real ALLOWED = 3.0f;	// (BuildSystemSettings' AllowedHeightVariationForBuildingPlacement: its default)
 	const Real tx = RA3BuildGrid::translation();
@@ -1562,35 +1499,16 @@ Bool RA3Buildability::groundFlatEnough(const ThingTemplate *what, const Coord3D 
 	return TRUE;
 }
 
-void RA3Buildability::crc( Xfer *xfer )
-{
-	UpdateModule::crc( xfer );
-}
-
-void RA3Buildability::xfer( Xfer *xfer )
-{
-	XferVersion currentVersion = 1;
-	XferVersion version = currentVersion;
-	xfer->xferVersion( &version, currentVersion );
-	UpdateModule::xfer( xfer );
-}
-
-void RA3Buildability::loadPostProcess()
-{
-	UpdateModule::loadPostProcess();
-}
-
-
-Bool RA3Buildability::s_originalsPlace = FALSE;
-Bool RA3Buildability::footprintBlockOn() { return ::footprintBlockOn(); }
-Bool RA3Buildability::takesCells(const Object *o) { return RA3BuildGrid::takesCells(o); }
-void RA3Buildability::gridToWorld(Real qx, Real qy, Real tx, Real &x, Real &y) { RA3BuildGrid::toWorld(qx, qy, tx, x, y); }
+Bool RA3BuildabilityGrid::s_originalsPlace = FALSE;
+Bool RA3BuildabilityGrid::footprintBlockOn() { return ::footprintBlockOn(); }
+Bool RA3BuildabilityGrid::takesCells(const Object *o) { return RA3BuildGrid::takesCells(o); }
+void RA3BuildabilityGrid::gridToWorld(Real qx, Real qy, Real tx, Real &x, Real &y) { RA3BuildGrid::toWorld(qx, qy, tx, x, y); }
 
 static const Real RA3_FOUNDATION = 6.0f;
 static void tallShapes(const GeometryInfo &g, const Coord3D &pos, Real angle, std::vector<std::pair<GeometryInfo, Coord3D>> &out)
 {
 	out.clear();
-	const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes();
+	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
 	if (!shapes || shapes->empty())
 	{
 		out.push_back(std::make_pair(g, pos));
@@ -1602,7 +1520,7 @@ static void tallShapes(const GeometryInfo &g, const Coord3D &pos, Real angle, st
 			{
 				GeometryInfo one = g;
 				Coord3D at;
-				g.getRA3Shape(i, pos, angle, one, at);
+				RA3GeometryInfo::placeShape(g, i, pos, angle, one, at);
 				out.push_back(std::make_pair(one, at));
 			}
 }
@@ -1614,7 +1532,7 @@ static void tallShapes(const GeometryInfo &g, const Coord3D &pos, Real angle, st
 	* (2026-11-02) The builder (the yard) is in the way as any other building is: it was skipped, so a building could be put
 	* down on its own yard (the engine's check skips it only with IGNORE_BUILDER, which the yard does not ask for).
 	* GGC_RA3_FOUNDATIONS_YARD_OLD=1: skipped as before */
-Bool RA3Buildability::clearOfObjects(const ThingTemplate *what, const Coord3D &pos, Real angle, const Object *builder)
+Bool RA3BuildabilityGrid::clearOfObjects(const ThingTemplate *what, const Coord3D &pos, Real angle, const Object *builder)
 {
 	const Bool yardOld = GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
 	const GeometryInfo &g = what->getTemplateGeometryInfo();
@@ -1638,8 +1556,8 @@ Bool RA3Buildability::clearOfObjects(const ThingTemplate *what, const Coord3D &p
 		{
 			// (0x004F6940, E1 + E2): grid-registered structures are checked on the 30x30 placement grid by footprintBlockedBy;
 			// adjacent 1x1 cell centers (30 * 0.70710677f -> dist^2 = 899.99997f < (15+15)^2 = 900.0f) must not false-collide here.
-			if ((RA3Buildability::footprintExitGridOn() || (RA3WallPiece::wallBuilderConnectOn() && RA3WallPiece::of(them))) &&
-			    RA3Buildability::footprintBlockOn() && RA3BuildGrid::takesCells(them))
+			if ((RA3BuildabilityGrid::footprintExitGridOn() || (RA3WallPiece::wallBuilderConnectOn() && RA3WallPiece::of(them))) &&
+			    RA3BuildabilityGrid::footprintBlockOn() && RA3BuildGrid::takesCells(them))
 				continue;
 			tallShapes(them->getGeometryInfo(), *them->getPosition(), them->getOrientation(), theirs);
 			for (const auto &a : mine)
@@ -1652,4 +1570,63 @@ Bool RA3Buildability::clearOfObjects(const ThingTemplate *what, const Coord3D &p
 			return FALSE;
 	}
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// the objects made since the last updates that may stand on water, by the frame of their first look
+//-------------------------------------------------------------------------------------------------
+static std::vector<std::pair<ObjectID, UnsignedInt> > &createdOnes()
+{
+	static std::vector<std::pair<ObjectID, UnsignedInt> > ones;
+	return ones;
+}
+
+void RA3BuildabilityGrid::created(const Object *obj)
+{
+	const RA3ProjectedBuildabilityInfo *d = RA3ProjectedBuildabilityInfo::of(obj->getTemplate());
+	const UnsignedInt water = RA3ProjectedBuildabilityInfo::BUILD_ON_WATER | RA3ProjectedBuildabilityInfo::BUILD_ON_DEEP_WATER;
+	if (d != nullptr && (d->m_buildOn & water) != 0 && TheGlobalData->m_ra3Only)
+		createdOnes().push_back(std::make_pair(obj->getID(), TheGameLogic->getFrame() + 1));
+}
+
+void RA3BuildabilityGrid::settleCreated(UnsignedInt now)
+{
+	std::vector<std::pair<ObjectID, UnsignedInt> > &ones = createdOnes();
+	if (ones.empty())
+		return;
+	std::vector<std::pair<ObjectID, UnsignedInt> > due;
+	due.swap(ones);
+	for (const std::pair<ObjectID, UnsignedInt> &one : due)
+	{
+		Object *obj = TheGameLogic->findObjectByID(one.first);
+		if (obj == nullptr || obj->isDestroyed())
+			continue;
+		if (one.second > now || obj->isDisabled())	// (a disabled one: when it no longer is)
+			ones.push_back(one);
+		else
+			settleOnWater(obj);
+	}
+}
+
+void RA3BuildabilityGrid::resetCreated()
+{
+	createdOnes().clear();
+}
+
+Bool RA3BuildabilityGrid::isUnsettled(const Object *obj)
+{
+	for (const std::pair<ObjectID, UnsignedInt> &one : createdOnes())
+		if (one.first == obj->getID())
+			return TRUE;
+	return FALSE;
+}
+
+void RA3BuildabilityGrid::setUnsettled(const Object *obj, Bool unsettled)
+{
+	std::vector<std::pair<ObjectID, UnsignedInt> > &ones = createdOnes();
+	for (size_t i = ones.size(); i-- > 0; )
+		if (ones[i].first == obj->getID())
+			ones.erase(ones.begin() + i);
+	if (unsettled)
+		ones.push_back(std::make_pair(obj->getID(), TheGameLogic->getFrame() + 1));
 }

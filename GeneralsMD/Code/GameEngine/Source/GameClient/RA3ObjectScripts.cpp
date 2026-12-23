@@ -36,6 +36,7 @@
 
 #include "lua.h"
 #include "lauxlib.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -200,7 +201,7 @@ int luaHasUpgrade(lua_State *L)
 	{
 		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(name);
 		if (u)
-			has = obj->hasRA3Upgrade(u) || (obj->getControllingPlayer() && obj->getControllingPlayer()->hasRA3UpgradeComplete(u)) ? 1 : 0;
+			has = RA3ObjectExtension::hasUpgrade(obj, u) || (obj->getControllingPlayer() && obj->getControllingPlayer()->hasRA3UpgradeComplete(u)) ? 1 : 0;
 	}
 	lua_pushinteger(L, has);
 	return 1;

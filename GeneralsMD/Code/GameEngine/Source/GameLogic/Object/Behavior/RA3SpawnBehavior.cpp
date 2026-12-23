@@ -40,6 +40,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #define RA3_NONE_SPAWNED_YET (0xffffffff)
 #define RA3_SPAWN_DELAY_MIN_FRAMES (16)
@@ -614,8 +615,8 @@ Bool RA3SpawnBehavior::createSpawn()
 		newSpawn = TheThingFactory->newObject( m_spawnTemplate, parent->getTeam() );
 		if ( newSpawn != nullptr )
 		{
-			if ( Object::ra3PurchasePriceOn() && md->m_setPurchasePrice && parent->getControllingPlayer() != nullptr )
-				newSpawn->setRA3PurchasePrice( (Real)m_spawnTemplate->calcCostToBuild( parent->getControllingPlayer() ) );
+			if ( RA3ObjectExtension::purchasePriceOn() && md->m_setPurchasePrice && parent->getControllingPlayer() != nullptr )
+				RA3ObjectExtension::setPurchasePrice(newSpawn, (Real)m_spawnTemplate->calcCostToBuild( parent->getControllingPlayer() ) );
 			if ( TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" )[0] == '1' ) &&
 				md->m_fadeInFrames > 0 )
@@ -830,7 +831,7 @@ void RA3SpawnBehavior::computeAggregateStates()
 	Real acrHealth = 0.0f;
 	Real avgHealthMax = 0.0f;
 
-	RA3ExperienceTracker *expTracker = obj->getRA3ExperienceTracker();
+	RA3ExperienceTracker *expTracker = RA3ObjectExtension::experienceTracker(obj);
 	VeterancyLevel vetLevel = expTracker ? expTracker->getVeterancyLevel() : LEVEL_REGULAR;
 
 	Bool SomebodyIsSelected = FALSE;
@@ -859,8 +860,8 @@ void RA3SpawnBehavior::computeAggregateStates()
 			VeterancyLevel spawnVetLevel = currentSpawn->getVeterancyLevel();
 			if ( spawnVetLevel > vetLevel && expTracker )
 				expTracker->setVeterancyLevel( spawnVetLevel );
-			else if ( spawnVetLevel < vetLevel && currentSpawn->getRA3ExperienceTracker() )
-				currentSpawn->getRA3ExperienceTracker()->setVeterancyLevel( vetLevel );
+			else if ( spawnVetLevel < vetLevel && RA3ObjectExtension::experienceTracker(currentSpawn) )
+				RA3ObjectExtension::experienceTracker(currentSpawn)->setVeterancyLevel( vetLevel );
 
 			avgSpawnPos.add( *currentSpawn->getPosition() );
 

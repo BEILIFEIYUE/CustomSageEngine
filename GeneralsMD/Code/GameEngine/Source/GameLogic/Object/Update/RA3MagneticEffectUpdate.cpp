@@ -43,6 +43,11 @@
 #include <algorithm>
 #include <cmath>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -241,7 +246,7 @@ Bool RA3MagneticEffectUpdate::ra3StickyOn()
 //-------------------------------------------------------------------------------------------------
 static ObjectID ra3MarkGet(const Object *unit, UnsignedInt *frame)
 {
-	if (Weapon::ra3MagnetMarkWeaponOn())
+	if (RA3Weapon::ra3MagnetMarkWeaponOn())
 	{
 		const Weapon *w = unit != nullptr ? unit->getCurrentWeapon() : nullptr;
 		if (w == nullptr)
@@ -250,17 +255,17 @@ static ObjectID ra3MarkGet(const Object *unit, UnsignedInt *frame)
 				*frame = 0;
 			return INVALID_ID;
 		}
-		return w->ra3MarkTo(frame);
+		return RA3Weapon::orNone(w).ra3MarkTo(frame);
 	}
 	return RA3WeaponStatuses::turnedTo(unit, frame);
 }
 
 static void ra3MarkSet(Object *unit, ObjectID armor, UnsignedInt frame)
 {
-	if (Weapon::ra3MagnetMarkWeaponOn())
+	if (RA3Weapon::ra3MagnetMarkWeaponOn())
 	{
 		if (Weapon *w = unit != nullptr ? unit->getCurrentWeapon() : nullptr)
-			w->ra3MarkSet(armor, frame);
+			RA3Weapon::orNone(w).ra3MarkSet(armor, frame);
 		return;
 	}
 	RA3WeaponStatuses::turnedToSet(unit, armor, frame);
@@ -300,7 +305,7 @@ DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
 {
 	// (E178 12-07, SHD-18: 73D490 = 0x26) the subset test (GameLogic's rules-4 update loop): run when every disabled type is one of these
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 0x26's USER_PARALYZED is the freeze too
-	if (ra3PullOn() && Object::ra3FreezeTypeOn())
+	if (ra3PullOn() && RA3ObjectExtension::freezeTypeOn())
 		return MAKE_DISABLED_MASK4(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNMANNED, DISABLED_SUBDUED);
 	return ra3PullOn() ? MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNMANNED) : UpdateModule::getDisabledTypesToProcess();
 }
@@ -312,10 +317,10 @@ DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
 RA3ProjectileUpdate *RA3MagneticEffectUpdate::ra3Pullable(Object *o) const
 {
 	const ThingTemplate *t = o->getTemplate();
-	if (t->hasRA3KindOf())
+	if (RA3GameObjectTemplate::of(t).hasKindOf())
 	{
-		const Int infantry = ThingTemplate::ra3KindOfBit("INFANTRY"), vehicle = ThingTemplate::ra3KindOfBit("VEHICLE");
-		if ((infantry >= 0 && t->hasRA3KindOfBit(infantry)) || (vehicle >= 0 && t->hasRA3KindOfBit(vehicle)))
+		const Int infantry = RA3GameObjectTemplate::kindOfBit("INFANTRY"), vehicle = RA3GameObjectTemplate::kindOfBit("VEHICLE");
+		if ((infantry >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(infantry)) || (vehicle >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(vehicle)))
 			return nullptr;
 	}
 	else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE))
@@ -328,10 +333,10 @@ RA3BezierProjectileUpdate *RA3MagneticEffectUpdate::ra3PullableBezier(Object *o)
 	if (!o || !o->isKindOf(KINDOF_PROJECTILE))
 		return nullptr;
 	const ThingTemplate *t = o->getTemplate();
-	if (t->hasRA3KindOf())
+	if (RA3GameObjectTemplate::of(t).hasKindOf())
 	{
-		const Int infantry = ThingTemplate::ra3KindOfBit("INFANTRY"), vehicle = ThingTemplate::ra3KindOfBit("VEHICLE");
-		if ((infantry >= 0 && t->hasRA3KindOfBit(infantry)) || (vehicle >= 0 && t->hasRA3KindOfBit(vehicle)))
+		const Int infantry = RA3GameObjectTemplate::kindOfBit("INFANTRY"), vehicle = RA3GameObjectTemplate::kindOfBit("VEHICLE");
+		if ((infantry >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(infantry)) || (vehicle >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(vehicle)))
 			return nullptr;
 	}
 	else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE))
@@ -381,7 +386,7 @@ void RA3MagneticEffectUpdate::ra3SetDrawn(Object *o, Bool on)
 Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 {
 	const Weapon *weapon = unit ? unit->getCurrentWeapon() : nullptr;
-	if (!weapon || weapon->getTemplate()->isRA3NotAttractedByMagnets())
+	if (!weapon || RA3WeaponTemplate::of(weapon->getTemplate()).isRA3NotAttractedByMagnets())
 		return FALSE;
 	AIUpdateInterface *ai = unit->getAI();
 	Object *target = nullptr;
@@ -429,9 +434,9 @@ void RA3MagneticEffectUpdate::ra3Release(Object *o)
 	}
 	// OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 for INFANTRY / VEHICLE or not a projectile, R51C-72-3, E2 + E1)
 	// every weapon of its slots, the parked ones too, whose mark names this armor's owner (the others' kept); =1: the object's, below
-	if (Weapon::ra3MagnetMarkWeaponOn())
+	if (RA3Weapon::ra3MagnetMarkWeaponOn())
 	{
-		o->ra3ClearWeaponMarks(getObject()->getID());
+		RA3WeaponSet::of(o).ra3ClearMarks(getObject()->getID());
 		return;
 	}
 	if (RA3WeaponStatuses::turnedTo(o, nullptr) == getObject()->getID())
@@ -493,9 +498,9 @@ void RA3MagneticEffectUpdate::ra3StickyReadyCheck(Object *unit, const Object *ta
 	const UnsignedInt finish = w->getPreAttackFinishedFrame();
 	if (ready <= markedAt || ready > now || now < finish)
 		return;
-	const Int total = w->ra3PreAttackTotalNow();
+	const Int total = RA3Weapon::orNone(w).ra3PreAttackTotalNow();
 	const UnsignedInt begun = (total > 0 && finish > ready) ? finish - (UnsignedInt)total : now;
-	const Bool fullClip = w->getClipSize() > 0 && (Int)w->ra3ShownAmmo(now) == w->getClipSize();
+	const Bool fullClip = w->getClipSize() > 0 && (Int)RA3Weapon::orNone(w).ra3ShownAmmo(now) == w->getClipSize();
 	if (!fullClip && begun <= ready)
 		return;
 	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_STEALTH_CLEAR: R51-31 = R51C-31-1..3, 75A460 reads its target through 747130,
