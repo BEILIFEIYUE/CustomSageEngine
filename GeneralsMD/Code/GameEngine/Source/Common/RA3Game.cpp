@@ -120,6 +120,7 @@
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/CC3Tiberium.h"
+#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -1597,6 +1598,8 @@ void reportUnit(const std::string &name, UnsignedInt t)
 		disabled += b2;
 	}
 	// (multi-game 1.4.1) a Tiberium field's crystals, what a storage building keeps, a harvester's load
+	if (const CC3TiberiumFieldBehavior *field = CC3TiberiumFieldBehavior::of(o))
+		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) + " crystals";
 	if (const CC3TiberiumField *field = CC3TiberiumField::of(o))
 		disabled += " TIBERIUM " + std::to_string(field->getCrystalMoney()) + " in " + std::to_string(field->getCrystalCount()) +
 		            " crystals, " + std::to_string(field->getBudget()) + " to grow";
@@ -5464,6 +5467,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			Real v = -1.0f;
 			if (what == "tiberium" || what == "crystals")
 			{
+				if (const CC3TiberiumFieldBehavior *f = CC3TiberiumFieldBehavior::of(o))
+					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
 				if (const CC3TiberiumField *f = CC3TiberiumField::of(o))
 					v = what == "tiberium" ? (Real)f->getCrystalMoney() : (Real)f->getCrystalCount();
 			}
@@ -6577,6 +6582,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
 			if (w[1] == "stop")
 				ai->aiIdle(CMD_FROM_SCRIPT);
+			else if (w[1] == "playerstop")
+				ai->aiIdle(CMD_FROM_PLAYER);	// (as the player's own order: a harvester then does not go to work by itself)
+			else if (w[1] == "playerdock" && w.size() >= 3)
+			{
+				if (Object *dock = unitByName(w[2]))
+					ai->aiDock(dock, CMD_FROM_PLAYER);
+			}
+			else if (w[1] == "playermove" && (i = 2, parseWhere(w, i, pos)))
+			{
+				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+				ai->aiMoveToPosition(&pos, CMD_FROM_PLAYER);
+			}
 			else if (w[1] == "enter" && w.size() >= 3)
 			{
 				// (R5.8) into a transport or building

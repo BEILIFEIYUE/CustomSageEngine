@@ -723,6 +723,8 @@ private:
 	std::string objectFilterAsset(const Asset &a);
 	std::string nuggetFilter(const TokenObject &n);
 	std::string powerFilter(uint32_t spId);
+	/// a behaviour of Command & Conquer 3's that has its own module (or none yet); false: not one of those
+	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
 	std::string fxList(const Asset &fx);
 	std::string commandSet(const Asset &cs);
@@ -4359,6 +4361,19 @@ static bool cc3Economy()
 	return structuredGame(currentGame()) && !old;
 }
 
+/// Command & Conquer 3's harvester's own fields (CC3SupplyTruckAIUpdate), as they are; times in seconds
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void cc3HarvesterLines(std::string &s, const TokenObject &a)
+{
+	s += "    MaxBoxes = " + std::to_string(a.getU32("MaxBoxes")) + "\n";
+	for (const char *k : {"SupplyCenterActionDelay", "SupplyWarehouseScanDistance", "HarvestActivationRange", "HarvestPreparationTime", "HarvestActionTime"})
+		s += std::string("    ") + k + " = " + num(a.getFloat(k)) + "\n";
+	s += std::string("    HarvestsFromRearEnd = ") + (a.getBool("HarvestsFromRearEnd") ? "Yes" : "No") + "\n";
+	s += std::string("    CanPathThroughUnitsWhileHarvesting = ") + (a.getBool("CanPathThroughUnitsWhileHarvesting", true) ? "Yes" : "No") + "\n";
+}
+
 /// (multi-game 1.3.17c2) a KindOf name in a filter as the engine knows it: Command & Conquer 3's, Kane's Wrath's NEUTRAL_TECH is
 /// the engine's TECH_BUILDING, as their objects' (kindOf; Red Alert 3's filters as before)
 static const char *filterKindName(const char *name)
@@ -4558,6 +4573,69 @@ std::string Importer::powerFilter(uint32_t spId)
 		if (flagSet(forbid, e->value))
 			s += std::string(s.empty() ? "ALL" : "") + " -STATUS:" + e->name;
 	return s;
+}
+
+/// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
+/// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
+{
+	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
+		if (m.isType(k))
+		{
+			res.skipped.push_back(std::string("Behaviors/") + k + " (not read from the binary yet)");
+			return true;
+		}
+	if (!m.isType("TiberiumField") && !m.isType("TiberiumCrystal") && !m.isType("SupplyCenterDockUpdate"))
+		return false;
+	auto real = [&](const char *k, float d) { behaviors += std::string("    ") + k + " = " + num(m.getFloat(k, d)) + "\n"; };
+	auto whole = [&](const char *k, int d) { behaviors += std::string("    ") + k + " = " + std::to_string(m.getInt(k, d)) + "\n"; };
+	auto yes = [&](const char *k) { behaviors += std::string("    ") + k + " = " + (m.getBool(k, false) ? "Yes" : "No") + "\n"; };
+	if (m.isType("TiberiumField"))
+	{
+		const Asset *crystal = ref(m, "ThingToSpawn", "GameObject");
+		if (!crystal && opt.find)
+			crystal = opt.find("GameObject", m.getId("ThingToSpawn"));
+		if (!crystal)
+		{
+			res.skipped.push_back("Behaviors/TiberiumField (no crystal to grow)");
+			return true;
+		}
+		behaviors += "  Behavior = CC3TiberiumFieldBehavior ModuleTag_CC3TiberiumField\n";
+		behaviors += "    ThingToSpawn = " + createdObject(*crystal) + "\n";
+		for (const char *k : {"Radius", "SpawnOffset"})
+			real(k, 0.0f);
+		for (const char *k : {"ClusterScaleFactor", "ClusterPowerFactor"})
+			real(k, 1.0f);
+		whole("FieldResolution", 40);
+		for (const char *k : {"MaxFieldMoney", "StartingFieldMoney", "CrystalGrowthRate", "LifetimeFieldMoney"})
+			whole(k, 0);
+		yes("KillWhenEmptyAndFinishedSpawning");
+		yes("AllowStartingFieldCrystalsToGrow");
+	}
+	else if (m.isType("TiberiumCrystal"))
+	{
+		behaviors += "  Behavior = CC3TiberiumCrystalBehavior ModuleTag_CC3TiberiumCrystal\n";
+		whole("NumBoxes", 0);
+		whole("ValuePerBox", 0);
+		whole("GrowthStages", 1);
+		real("TimeBetweenGrowthStages", 5.0f);
+		real("GrowthTimePerStage", 3.0f);
+	}
+	else
+	{
+		behaviors += "  Behavior = CC3SupplyCenterDockUpdate ModuleTag_CC3Dock\n";
+		whole("NumberApproachPositions", 0);
+		yes("AllowsPassthrough");
+		real("MinDockTime", 0.0f);
+		real("ObjectsInLineWeight", 13.0f);
+		real("ValueMultiplier", 1.0f);
+		yes("DistributedDeposit");
+	}
+	behaviors += "  End\n";
+	return true;
 }
 
 /// (multi-game 1.3.17c1) Command & Conquer 3's, Kane's Wrath's special power's TargetType (SpecialPowerTemplateTargetType,
@@ -11503,10 +11581,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 			}
 		}
-		else if ((m.isType("TemporaryOwnerSpecialPower") || m.isType("CombineSpecialPower") || m.isType("UncombineSpecialPower")) &&
-		         structuredGame(currentGame()) && sage2Game())
-			res.skipped.push_back(std::string("Behaviors/") + (m.isType("TemporaryOwnerSpecialPower") ? "TemporaryOwnerSpecialPower" :
-			    m.isType("CombineSpecialPower") ? "CombineSpecialPower" : "UncombineSpecialPower") + " (not read from the binary yet)");
+		else if (structuredGame(currentGame()) && sage2Game() && cc3Sage2Module(behaviors, m))
+		{
+			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
+		}
 		else if (m.isType("TemporaryOwnerSpecialPower") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.17b) Command & Conquer 3, Kane's Wrath: mind control (switched on by an
@@ -14840,12 +14918,9 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		// (multi-game 1.4.1) Command & Conquer 3's, Kane's Wrath's harvesters (below)
 		else if (a.isType("SupplyTruckAIUpdate") && cc3Economy() && a.getBool("HarvestTiberium") && !sage2Game())
 			harvester = a;
-		// (Command & Conquer 3's is an AIUpdateInterface, 6612A9: that part of it; its harvesting is not read from the binary yet)
+		// (Command & Conquer 3's: CC3SupplyTruckAIUpdate, over the plain AI)
 		else if (a.isType("SupplyTruckAIUpdate") && structuredGame(currentGame()) && sage2Game())
-		{
-			res.skipped.push_back("AI/SupplyTruckAIUpdate's harvesting");
 			aiModule = a;
-		}
 		else if (a.isType("AnimalAIUpdate") && (opt.ra3Rules4 || currentGame() == Game::Uprising) &&
 		         !(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
 			;
@@ -14917,9 +14992,14 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	else if (ai || !weaponSet.empty())
 	{
 		const bool isRA3Plain = sage2Game();
+		const bool isCC3Harvester = isRA3Plain && structuredGame(currentGame()) && aiModule.valid() && aiModule.isType("SupplyTruckAIUpdate") &&
+			aiModule.getBool("HarvestTiberium");
 		const bool isRA3Horde = isRA3Plain && isRedAlert3Family() && aiModule.valid() && aiModule.isType("HordeAIUpdate");
 		s += isRA3Horde ? "  Behavior = RA3HordeAIUpdate ModuleTag_RA3AI\n"
+		   : isCC3Harvester ? "  Behavior = CC3SupplyTruckAIUpdate ModuleTag_RA3AI\n"
 		   : (isRA3Plain ? "  Behavior = RA3AIUpdateInterface ModuleTag_RA3AI\n" : "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n");
+		if (isCC3Harvester)
+			cc3HarvesterLines(s, aiModule);
 		s += turret;
 		if (aiModule.valid())
 			s += machineMode(aiModule);

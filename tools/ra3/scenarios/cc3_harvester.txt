@@ -1,0 +1,24 @@
+# Command & Conquer 3: a harvester (CC3SupplyTruckAIUpdate). Map: -cncgame <CC3> -ra3skirmish map_mp_2_bass1; headless.
+# The refinery's harvester goes to work by itself. Moved by the player it stays where it was sent; sent to a crystal by the
+# player it harvests again and goes on by itself; stopped it stays. (1.9: the last order the player's, 5C4D26; a stop, 632BCE)
+timebase: 15
+0: anchor at 1200 1000
+0: reveal
+0: money 0
+0: spawn rb me GDIRefinery at 600 1450 facing 0
+0: spawn tb neutral TiberiumFieldBlue at 900 1500 facing 0
+5: find hb CC3_GDIHarvester at 600 1450
+every 30: report hb rb tb
+120: expect hb cargo > 0
+125: hb playermove at 700 1250
+300: expect hb still
+300: expect hb distance at 700 1250 < 30
+420: expect hb distance at 700 1250 < 30
+425: find cr CC3_TiberiumCrystalBlue at 900 1500
+430: hb playerdock cr
+700: expect hb cargo > 700
+900: expect money > 0
+1000: hb playerstop
+1010: expect hb still
+1200: expect hb still
+1210: quit

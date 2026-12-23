@@ -309,6 +309,10 @@
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/CC3ShieldBody.h"
+#include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
+#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
+#include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/CC3SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/CC3UnpauseSpecialPowerUpgrade.h"
 #include "GameLogic/Module/CC3SpecialPowerDispatchSpecialPower.h"
 #include "GameLogic/Module/CC3HordeDispatchSpecialPowerModule.h"
@@ -921,6 +925,10 @@ void ModuleFactory::init()
 	addModule( CC3SuppressionUpdate );
 	addModule( CC3FindCoverBehavior );
 	addModule( CC3ShieldBody );
+	addModule( CC3TiberiumCrystalBehavior );
+	addModule( CC3TiberiumFieldBehavior );
+	addModule( CC3SupplyTruckAIUpdate );
+	addModule( CC3SupplyCenterDockUpdate );
 	addModule( CC3UnpauseSpecialPowerUpgrade );
 	addModule( CC3SpecialPowerDispatchSpecialPower );
 	addModule( CC3HordeDispatchSpecialPowerModule );

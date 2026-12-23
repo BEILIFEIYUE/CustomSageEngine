@@ -63,6 +63,8 @@
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
@@ -254,6 +256,10 @@ Bool ActionManager::canTransferSuppliesAt( const Object *obj, const Object *tran
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)transferDest->findUpdateModule( key_warehouseUpdate );
 	const RA3OreNodeBehavior *ra3OreNode = RA3OreNodeBehavior::of( transferDest );
 	const RA3QueueDockBehavior *ra3QueueDock = RA3QueueDockBehavior::of( transferDest );
+	// (Command & Conquer 3: a crystal, for a harvester)
+	const Bool cc3Crystal = CC3TiberiumCrystalBehavior::of( transferDest ) != nullptr;
+	if( cc3Crystal && CC3SupplyTruckAIUpdate::of( obj ) == nullptr )
+		return FALSE;
 	if( warehouseModule )
 		if( !warehouseModule->hasSupplies() || transferDest->getRelationship( obj ) == ENEMIES )
 			return FALSE;
@@ -271,7 +277,7 @@ Bool ActionManager::canTransferSuppliesAt( const Object *obj, const Object *tran
 			return FALSE;
 
 	// if he is not a warehouse or a center, then shut the hell up
-	if( (warehouseModule == nullptr)  &&  (centerModule == nullptr) && (ra3QueueDock == nullptr) )
+	if( (warehouseModule == nullptr)  &&  (centerModule == nullptr) && (ra3QueueDock == nullptr) && !cc3Crystal )
 		return FALSE;
 
 	// We do not check ClearToApproach, as it is a temporary failure that is handled
