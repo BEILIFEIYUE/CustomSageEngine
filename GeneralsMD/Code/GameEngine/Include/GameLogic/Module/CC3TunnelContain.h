@@ -54,8 +54,12 @@ class CC3TunnelContainModuleData : public TunnelContainModuleData
 public:
 	Coord3D m_exitOffset;	///< where they come out, from its middle, turned as it is (ExitOffset)
 
-	CC3TunnelContainModuleData()
+	Coord3D m_entryPosition;	///< where one gets in and comes out at (as a garrison's: CC3HordeGarrisonContain.h)
+	UnsignedInt m_exitDelay;	///< frames between two that come out
+
+	CC3TunnelContainModuleData() : m_exitDelay(0)
 	{
+		m_entryPosition.zero();
 		m_exitOffset.zero();
 	}
 
@@ -65,6 +69,8 @@ public:
 		static const FieldParse dataFieldParse[] =
 		{
 			{ "ExitOffset", INI::parseCoord3D, nullptr, offsetof( CC3TunnelContainModuleData, m_exitOffset ) },
+			{ "EntryPosition", INI::parseCoord3D, nullptr, offsetof( CC3TunnelContainModuleData, m_entryPosition ) },
+			{ "ExitDelayFrames", INI::parseUnsignedInt, nullptr, offsetof( CC3TunnelContainModuleData, m_exitDelay ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		p.add( dataFieldParse );
@@ -94,11 +100,14 @@ public:
 	virtual void orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly ) override;
 	/// out at its ExitOffset
 	virtual void exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor ) override;
+	virtual Bool isExitBusy() const override;
 	virtual void onDie( const DamageInfo *damageInfo ) override;
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 	virtual UpdateSleepTime update() override;
 
 private:
+	UnsignedInt m_exitBusyUntil;
+
 	/// everyone in the network the player has (this the last station of it) out of this one, now
 	void ejectAll( Player *owner );
 	/// one out of it (in the world at its middle): on foot to its way out

@@ -7521,6 +7521,25 @@ std::string Importer::container(const TokenObject &m, const std::string &id, con
 	return s;
 }
 
+/// Command & Conquer 3's HordeGarrisonContain and TunnelContain (62E46A, 5C1ED3): where one gets in and comes out, how long
+/// between two. Not inlined (Importer::object's frame)
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+std::string cc3WayOut(const TokenObject &m, std::string c, bool exitOffset)
+{
+	std::string s;
+	for (const char *key : {"EntryPosition", "ExitOffset"})
+		if (exitOffset || strcmp(key, "ExitOffset") != 0)
+			if (const uint32_t off = m.offset(key))
+				s += std::string("    ") + key + " = X:" + num(m.floatAt(off)) + " Y:" + num(m.floatAt(off + 4)) + " Z:" +
+				     num(m.floatAt(off + 8)) + "\n";
+	if (m.getU32("ExitDelay"))
+		s += "    ExitDelayFrames = " + std::to_string(m.getU32("ExitDelay")) + "\n";
+	c.insert(c.size() - std::string("  End\n").size(), s);
+	return c;
+}
+
 /// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 7CB660 -> 70B170 E1 + E2; claude_docs/pkg9_1205.md) a
 /// ToggleState's Module list: the modules it wakes the next frame on entering (asleep for good on leaving). Read of them: a
 /// SwitchLocomotorUpdate (" SWITCHLOCO:<its set>:<MinimumHealth as the data holds it>:<trunc(15 x UpdatePeriod)>", 7AC2B0 / 7BC7D0:
@@ -11442,19 +11461,19 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			// (multi-game 1.3.9) Command & Conquer 3, Kane's Wrath: a building infantry squads garrison (their members
 			// with them; the civilian buildings, the bunkers): GarrisonContain's fields, CC3HordeGarrisonContain.
 			// (Command & Conquer 4's few: with its rules, 3.2)
-			behaviors += container(m, id, "CC3HordeGarrisonContain", false, passengerUpgrades);
+			behaviors += cc3WayOut(m, container(m, id, "CC3HordeGarrisonContain", false, passengerUpgrades), true);
 			hasContainer = true;
 		}
 		else if (m.isType("TunnelContain") && structuredGame(currentGame()))
 		{
 			// (multi-game 1.3.16b) Command & Conquer 3, Kane's Wrath: a subway station (all of a player's stations one
 			// network: in at one, out at any): the engine's tunnels the games' way, CC3TunnelContain; where they come out,
-			// ExitOffset. (TunnelMasterObject, DeleteRemoved, EntryPosition: not yet)
+			// ExitOffset. (TunnelMasterObject, DeleteRemoved: not yet)
 			std::string c = container(m, id, "CC3TunnelContain", false, passengerUpgrades);
 			if (const uint32_t off = m.offset("ExitOffset"))
 				c.insert(c.size() - std::string("  End\n").size(), "    ExitOffset = X:" + num(m.floatAt(off)) + " Y:" +
 				         num(m.floatAt(off + 4)) + " Z:" + num(m.floatAt(off + 8)) + "\n");
-			behaviors += c;
+			behaviors += cc3WayOut(m, c, false);
 			hasContainer = true;
 		}
 		else if (m.isType("GarrisonContain") || m.isType("ContestableGarrisonContain"))
@@ -18093,7 +18112,9 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		subKind = BinaryContainFamilySpec::CNT_OPEN;
 	else if (ms.className == "TransportContain" || ms.className == "CC3HordeTransportContain" || ms.className == "RA3TransportContain")
 		subKind = BinaryContainFamilySpec::CNT_TRANSPORT;
-	else if (ms.className == "GarrisonContain" || ms.className == "CC3HordeGarrisonContain" ||
+	else if (ms.className == "CC3HordeGarrisonContain")
+		subKind = BinaryContainFamilySpec::CNT_CC3_GARRISON;
+	else if (ms.className == "GarrisonContain" ||
 	         ms.className == "RA3GarrisonContain" || ms.className == "RA3ContestableGarrisonContain")
 		subKind = BinaryContainFamilySpec::CNT_GARRISON;
 	else if (ms.className == "CC3TunnelContain")
@@ -18235,6 +18256,8 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 		else if (k == "IsEnclosingContainer") { sp->hasIsEnclosingContainer = true; sp->isEnclosingContainer = parseYesNoBool(toks[2]); }
 		else if (k == "PassengersHoldFire") { sp->hasPassengersHoldFire = true; sp->passengersHoldFire = parseYesNoBool(toks[2]); }
 		else if (k == "ExitOffset") { sp->hasExitOffset = true; parseCoord3DTokens(toks, 2, sp->exitOffsetX, sp->exitOffsetY, sp->exitOffsetZ); }
+		else if (k == "EntryPosition") { sp->hasEntryPosition = true; parseCoord3DTokens(toks, 2, sp->entryX, sp->entryY, sp->entryZ); }
+		else if (k == "ExitDelayFrames") sp->exitDelayFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "RA3Contestable") sp->ra3Contestable = parseYesNoBool(toks[2]);
 		else if (k == "RA3RequiredClearingStatus") replaceVec(toks, sp->ra3RequiredClearingStatus);
 		else if (k == "RA3ForbiddenContainerStatus") replaceVec(toks, sp->ra3ForbiddenContainerStatus);

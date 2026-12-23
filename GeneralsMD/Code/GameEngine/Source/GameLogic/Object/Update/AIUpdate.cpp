@@ -86,6 +86,7 @@
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
@@ -4554,6 +4555,23 @@ void AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSource )
 
 	if( TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ) )
 	{
+		// OpenCNC (Command & Conquer 3, 5F2C13) a squad: it goes in itself, its members on their way after it
+		if ( TheGlobalData->m_ra3Only )
+			if ( CC3HordeContain *horde = CC3HordeContain::of( me ) )
+				if ( CC3HordeContain::enterOn() && CC3HordeContain::takesSquads( obj ) )
+				{
+					if ( !horde->mayEnter( obj ) )
+						return;
+					getStateMachine()->clear();
+					getStateMachine()->setState( AI_IDLE );
+					setLastCommandSource( cmdSource );
+					horde->enter( obj, cmdSource );
+					// (52's success: 79, inside)
+					SageMachine *sage = dynamic_cast<SageMachine *>( getStateMachine() );
+					if ( me->getContainedBy() != nullptr && sage != nullptr && sage->isNative( RA3States::GARRISONED ) )
+						sage->enterGameState( RA3States::GARRISONED );
+					return;
+				}
 		getStateMachine()->clear();
 		getStateMachine()->setGoalObject( obj );
 		setLastCommandSource( cmdSource );

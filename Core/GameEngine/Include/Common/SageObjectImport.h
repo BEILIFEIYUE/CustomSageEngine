@@ -1778,6 +1778,7 @@ struct BinaryContainFamilySpec
 		CNT_OPEN,
 		CNT_TRANSPORT,
 		CNT_GARRISON,
+		CNT_CC3_GARRISON,
 		CNT_CC3_TUNNEL,
 		CNT_RA3_ENGINEER,
 		CNT_RA3_INFILTRATOR,
@@ -1880,6 +1881,9 @@ struct BinaryContainFamilySpec
 	bool passengersHoldFire = false;
 	bool hasExitOffset = false;
 	float exitOffsetX = 0.0f, exitOffsetY = 0.0f, exitOffsetZ = 0.0f;
+	bool hasEntryPosition = false;
+	float entryX = 0.0f, entryY = 0.0f, entryZ = 0.0f;
+	uint32_t exitDelayFrames = 0;
 	bool ra3Contestable = false;
 	std::vector<std::string> ra3RequiredClearingStatus;
 	std::vector<std::string> ra3ForbiddenContainerStatus;

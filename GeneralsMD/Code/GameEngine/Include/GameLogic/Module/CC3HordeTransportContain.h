@@ -59,8 +59,15 @@ public:
 
 	/// what is inside, the squads' members left out
 	virtual UnsignedInt getContainCount() const override;
+	/// a member: when its squad is in it (5F0AED)
+	virtual Bool isValidContainerFor( const Object *obj, Bool checkCapacity ) const override;
+	/// a squad: its members first (63FB68)
+	virtual void exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor ) override;
 	virtual void onContaining( Object *obj, Bool wasSelected ) override;
 	virtual void onRemoving( Object *obj ) override;
 	/// everyone out: the squads and the units of their own (the members go with their squads)
 	virtual void orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly ) override;
+
+protected:
+	virtual Bool isSpecificRiderFreeToExit( Object *obj ) override;
 };

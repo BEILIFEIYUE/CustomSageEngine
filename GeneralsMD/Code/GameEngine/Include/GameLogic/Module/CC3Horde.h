@@ -146,6 +146,19 @@ public:
 	/// container is, then back to its place)
 	void membersIn(Object *container);
 	void membersOut(Object *container);
+	/// the squad goes in itself before its members, who walk there and get in one by one (GGC_CC3_HORDE_ENTER_OLD=1: all
+	/// at once with the squad when it is there)
+	static Bool enterOn();
+	/// (5F2C13, 615A4F, 5859F0) the squad told to get into that: it is in it at once, its members on their way
+	Bool mayEnter(const Object *container) const;
+	void enter(Object *container, CommandSourceType cmdSource);
+	/// one of its members got in (its container tells it)
+	void onMemberIn(ObjectID member);
+	/// whether that is a squad's member whose squad is in that container (5F0AED, 5FB86A)
+	static Bool isMemberOfOneInside(const Object *obj, const Object *container);
+	/// on the way out (63FB68, 63F996): a member still inside with the squad, nullptr: none; it goes on its own from here
+	Object *nextInside(const Object *container) const;
+	void letOut(ObjectID member);
 	/// (1.3.10) each member uses its own power of that name: at a place, each at its place there (turned the way the squad
 	/// goes to it); at a unit, or none, as given
 	void membersUsePower(const SpecialPowerTemplate *power, Object *target, const Coord3D *place, Real angle, UnsignedInt commandOptions);
@@ -160,9 +173,15 @@ private:
 		ObjectID id = INVALID_ID;
 		Int rank = 0;
 		Coord2D place = {0, 0};
+		Bool away = FALSE;	///< on its own: on its way into the squad's container, or out of it before the squad
 	};
 
 	void makeMembers();
+	/// (57E647, 616237) those still on their way into the container: in, or sent again
+	void sendIn(Object *container);
+	Bool anyAway() const;
+	/// (62D52C) every place given out anew: the one farthest from its nearest free place chooses first
+	void rerank();
 	/// (1.3.2) the members to their places, the squad as fast as its slowest; whether it is moving
 	Bool formUp();
 	/// (1.9: 62C90E, 65273A) each member driven by the squad towards its place, every frame
@@ -177,6 +196,7 @@ private:
 	Bool m_made;		///< its members are made (once)
 	Bool m_goalSent;	///< (1.3.2) its members were sent to their places at m_goal (where it is going)
 	Coord3D m_goal;
+	UnsignedInt m_lastIn;	///< the frame its last member got in, while others are on their way (0: none yet)
 	UnsignedInt m_outUntil;	///< (1.3.9) its members are on their way out of a container (as through its door) until then
 };
 

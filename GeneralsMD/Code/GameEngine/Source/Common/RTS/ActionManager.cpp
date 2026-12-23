@@ -591,7 +591,10 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 	// (OpenCNC, multi-game 1.3.8: a Command & Conquer 3 squad gets into what takes squads, its members with it)
 	const Bool cc3Squad = TheGlobalData->m_ra3Only && obj->isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of( obj ) &&
 		CC3HordeContain::takesSquads( objectToEnter );
-	if ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) ||  //As in, Angry Mob Members, Cargo Planes
+	// (its members after it, when the squad is in: CC3HordeContain::enter)
+	const Bool cc3Member = TheGlobalData->m_ra3Only && obj->isKindOf( KINDOF_IGNORED_IN_GUI ) && CC3HordeContain::enterOn() &&
+		CC3HordeContain::isMemberOfOneInside( obj, objectToEnter );
+	if ( ( obj->isKindOf( KINDOF_IGNORED_IN_GUI ) && !cc3Member ) ||  //As in, Angry Mob Members, Cargo Planes
 		( obj->isKindOf( KINDOF_MOB_NEXUS ) && !cc3Squad ) ||
 		objectToEnter->isKindOf( KINDOF_IGNORED_IN_GUI ) )  // As in Cargo Planes
 	{

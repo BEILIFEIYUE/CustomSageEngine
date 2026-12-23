@@ -5,6 +5,8 @@
 # Tiberium silo: an enemy engineer would take it, the trap keeps him out and goes off: the silo is destroyed, not taken,
 # the engineer at its door killed.
 # The bridge trap (a mine): its player's vehicle drives over it, nothing; an enemy's: it goes off.
+# (squads, package 2: the trap goes off as the building is GARRISONED (its FireWeaponConditionsOnParent; CC3 1.9 61746C),
+# which it is as soon as the squad is told to go in: its members are still on their way, and get in after it)
 0: anchor at 1200 1000
 0: reveal
 0: spawn h neutral Eastern_Europe_Apartment_Building_01 at 1320 1000 facing 0
@@ -83,12 +85,12 @@ every 60: report r
 910: v2 move at 1750 600
 1100: expect bt dead
 1100: expect v2 dead
-1150: expect r dead
-1150: expect r1 dead
+1150: expect r inside h
+1150: expect r1 inside h
 1150: expect t dead
 1150: expect h nostatus BOOBY_TRAPPED
 1150: expect h alive
-1150: expect h owner neutral
+1150: expect h owner enemy
 1150: expect m members = 6
 1160: x charge CC3_SpecialPower_PlaceBoobyTrapDispatch
 1161: x ability CC3_SpecialPower_PlaceBoobyTrapDispatch sil
