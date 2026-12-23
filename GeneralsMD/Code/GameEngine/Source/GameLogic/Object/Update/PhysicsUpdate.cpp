@@ -187,8 +187,10 @@ PhysicsBehavior::PhysicsBehavior( Thing *thing, const ModuleData* moduleData ) :
 
 	m_ignoreCollisionsWith = INVALID_ID;
 
-	m_originalAllowBounce = getPhysicsBehaviorModuleData()->m_allowBouncing;
-	setAllowBouncing(m_originalAllowBounce);
+	// OpenCNC: the original never sets m_originalAllowBounce (the pool's zeroes: FALSE), so a bounce that ends always
+	// turns bouncing off, also with AllowBouncing = Yes. The module data's value here changed 6v6 replays from frame 5006
+	m_originalAllowBounce = FALSE;
+	setAllowBouncing(getPhysicsBehaviorModuleData()->m_allowBouncing);
 	setAllowCollideForce(getPhysicsBehaviorModuleData()->m_allowCollideForce);
 
 	m_pui = nullptr;
