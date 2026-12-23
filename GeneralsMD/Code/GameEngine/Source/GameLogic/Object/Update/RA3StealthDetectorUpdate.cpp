@@ -47,6 +47,7 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 namespace
 {
@@ -183,7 +184,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::update()
 	{
 		if (them->isEffectivelyDead())
 			continue;
-		if (ra3Skip229 && them->getTemplate()->hasRA3KindOfBit(229))
+		if (ra3Skip229 && RA3GameObjectTemplate::of(them->getTemplate()).hasKindOfBit(229))
 			continue;
 
 		StealthUpdate *stealth = them->getStealth();

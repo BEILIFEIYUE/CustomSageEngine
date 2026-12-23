@@ -28,7 +28,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3CreateObjectDie.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3CreateObjectDieModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -36,7 +36,7 @@ void RA3CreateObjectDieModuleData::buildFieldParse(MultiIniFieldParse &p)
 	RA3DieModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "CreationList",           INI::parseObjectCreationList, nullptr, offsetof(RA3CreateObjectDieModuleData, m_ocl) },
+		{ "CreationList",           RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3CreateObjectDieModuleData, m_ocl) },
 		{ "TransferPreviousHealth", INI::parseBool,               nullptr, offsetof(RA3CreateObjectDieModuleData, m_transferPreviousHealth) },
 		{ "TransferSelection",      INI::parseBool,               nullptr, offsetof(RA3CreateObjectDieModuleData, m_transferSelection) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -63,7 +63,7 @@ void RA3CreateObjectDie::onDie(const DamageInfo *damageInfo)
 		return;
 
 	// Red Alert 3: objects spawned on death are created around the dead object, not its killer.
-	Object *newObject = ObjectCreationList::create(data->m_ocl, getObject(), nullptr);
+	Object *newObject = RA3ObjectCreationList::create(data->m_ocl, getObject(), nullptr);
 	if (!newObject)
 		return;
 

@@ -22,12 +22,13 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"	// (rules 4, E47: initialStance)
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
@@ -78,8 +79,8 @@ UpdateSleepTime RA3SetLocomotorSpeedUpdate::update()
 	if (!Pathfinder::ra3Rules4Game() || (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
 		return UPDATE_SLEEP_FOREVER;
 
-	AIUpdateInterface *ai = obj->getAI();
-	Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
 	if (loco != nullptr)
 	{
 		const Real topSpeed = loco->getRA3TopSpeed(obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE);

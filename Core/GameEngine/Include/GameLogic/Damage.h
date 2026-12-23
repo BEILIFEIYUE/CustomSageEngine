@@ -324,7 +324,6 @@ public:
 		m_damageType = DAMAGE_EXPLOSION;
 		m_damageStatusType = OBJECT_STATUS_NONE;
 		m_damageFXOverride = DAMAGE_UNRESISTABLE;
-		m_ra3DamageFXType = -1;
 		m_deathType = DEATH_NORMAL;
 		m_amount = 0;
 		m_kill = FALSE;
@@ -341,7 +340,6 @@ public:
 	DamageType		 m_damageType;						///< type of damage
 	ObjectStatusTypes m_damageStatusType;		///< If status damage, what type
 	DamageType		 m_damageFXOverride;			///< If not marked as the default of Unresistable, the damage type to use in doDamageFX instead of the real damage type
-	Int						 m_ra3DamageFXType;			///< (OpenCNC, Red Alert 3, R10.16) its DamageFXType (the effects the victim's DamageFX has for it); -1: none. Not saved
 	DeathType			 m_deathType;						///< if this kills us, death type to be used
 	Real					 m_amount;								///< # value of how much damage to inflict
 	Bool						m_kill;									///< will always cause object to die regardless of damage.

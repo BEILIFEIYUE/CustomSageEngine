@@ -85,11 +85,13 @@ RA3PropBody::~RA3PropBody()
 //-------------------------------------------------------------------------------------------------
 void RA3PropBody::validateArmorAndDamageFX() const
 {
-	const ArmorTemplateSet *set = getObject()->getTemplate()->findArmorTemplateSet(m_curArmorSetFlags);
+	const RA3ArmorTemplateSet *set = TheRA3ArmorTemplateStore
+		? TheRA3ArmorTemplateStore->findArmorTemplateSet(getObject()->getTemplate(), m_curArmorSetFlags)
+		: nullptr;
 	if (set && set != m_curArmorSet)
 	{
-		if (set->getArmorTemplate())
-			m_curArmor = TheArmorStore->makeArmor(set->getArmorTemplate());
+		if (set->getArmorTemplate() && TheRA3ArmorTemplateStore)
+			m_curArmor = TheRA3ArmorTemplateStore->makeArmor(set->getArmorTemplate());
 		else
 			m_curArmor.clear();
 		m_curArmorSet = set;
@@ -99,7 +101,8 @@ void RA3PropBody::validateArmorAndDamageFX() const
 //-------------------------------------------------------------------------------------------------
 void RA3PropBody::doDamageFX(const DamageInfo *damageInfo)
 {
-	if (TheGlobalData && TheGlobalData->m_ra3Only && damageInfo->in.m_ra3DamageFXType >= 0 && m_curArmorSet && m_curArmorSet->getRA3DamageFX())
+	const Int hitFXType = RA3DamageHitScope::currentDamageFXType();
+	if (TheGlobalData && TheGlobalData->m_ra3Only && hitFXType >= 0 && m_curArmorSet && m_curArmorSet->getDamageFX())
 	{
 		Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
 		Coord3D hitPt;
@@ -110,7 +113,7 @@ void RA3PropBody::doDamageFX(const DamageInfo *damageInfo)
 		{
 			fallbackHit = &hitPt;
 		}
-		RA3ActiveBody::playObjectDamageFX(m_curArmorSet->getRA3DamageFX(), damageInfo->in.m_ra3DamageFXType,
+		RA3ActiveBody::playObjectDamageFX(m_curArmorSet->getDamageFX(), hitFXType,
 			damageInfo->out.m_actualDamageDealt, source, getObject(), m_nextRA3DamageFXFrame, m_lastRA3DamageFXType, fallbackHit);
 	}
 }

@@ -19,7 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3WallPiece.h"
-#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
@@ -38,7 +38,6 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -51,7 +50,6 @@
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: ra3WakeOnUnpack)
-#include "GameLogic/Module/SpecialPowerModule.h"	// (rules 4, E248 12-13, BUILT_POWER_CHARGE: ra3ChargeOnBuilt)
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -63,6 +61,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // --- RA3WallPiece --------------------------------------------------------------------------------
 
@@ -206,10 +206,10 @@ void ra3SnapWallCorner(const ThingTemplate *t, Coord3D &pos, Real angle)
 	const char *specSnapOld = GGC_LOGIC_ENV("GGC_RA3_SPECTRUM_SNAP_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(specSnapOld && specSnapOld[0] == '1'))
 	{
-		if (const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes())
+		if (const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g))
 		{
 			Real maxA = 0.0f, maxB = 0.0f;
-			for (const GeometryInfo::RA3Shape &sh : *shapes)
+			for (const RA3GeometryShape &sh : *shapes)
 			{
 				const Real shA = (fabsf(sh.x) + sh.majorRadius) * scale;
 				const Real shB = (fabsf(sh.y) + (sh.type == GEOMETRY_BOX ? sh.minorRadius : sh.majorRadius)) * scale;
@@ -220,19 +220,19 @@ void ra3SnapWallCorner(const ThingTemplate *t, Coord3D &pos, Real angle)
 			if (maxB > 0.0f) b = maxB;
 		}
 	}
-	if (RA3Buildability::footprintExitGridOn())
+	if (RA3BuildabilityGrid::footprintExitGridOn())
 	{
-		const RA3BuildabilityModuleData *pd = RA3Buildability::dataOf(t);
-		if (pd && pd->m_placementShape.shape != 0)
+		const RA3GeometryInfo::PlacementShape &shape = RA3GeometryInfo::of(t).getPlacementShape();
+		if (shape.shape != 0)
 		{
-			a = pd->m_placementShape.major * scale;
-			b = (pd->m_placementShape.shape == 3 ? pd->m_placementShape.minor : pd->m_placementShape.major) * scale;
+			a = shape.major * scale;
+			b = (shape.shape == 3 ? shape.minor : shape.major) * scale;
 		}
 	}
 	const Real c = DETMATH_cosf(angle), s = DETMATH_sinf(angle);
 	const Real ox = c * a - s * b, oy = s * a + c * b;
 	const Real x = pos.x + ox, y = pos.y + oy;
-	const Real h = 0.70710677f, tx = RA3Buildability::gridTranslation();
+	const Real h = 0.70710677f, tx = RA3BuildabilityGrid::gridTranslation();
 	Real qx = (-h * y + h * x) + tx, qy = h * x + h * y;
 	qx = (Real)((Int)(qx * (1.0f / 30.0f) + 0.5f) * 30);
 	qy = (Real)((Int)(qy * (1.0f / 30.0f) + 0.5f) * 30);
@@ -298,11 +298,11 @@ Bool wallSegmentLegalAt(const ThingTemplate *what, const Coord3D &pt, Real segAn
 {
 	if (!what || !player || !TheTerrainLogic || !TheBuildAssistant)
 		return FALSE;
-	if (RA3Buildability::restrictedBy(what, pt, segAngle))
+	if (RA3BuildabilityGrid::restrictedBy(what, pt, segAngle))
 		return FALSE;
-	if (RA3Buildability::oreBlockedBy(what, pt, segAngle))
+	if (RA3BuildabilityGrid::oreBlockedBy(what, pt, segAngle))
 		return FALSE;
-	if (const Object *fb = RA3Buildability::footprintBlockedBy(what, pt, segAngle))
+	if (const Object *fb = RA3BuildabilityGrid::footprintBlockedBy(what, pt, segAngle))
 	{
 		if (fb != ignoreHub && fb != targetHub)
 			return FALSE;
@@ -314,7 +314,7 @@ Bool wallSegmentLegalAt(const ThingTemplate *what, const Coord3D &pt, Real segAn
 	if (lbc == LBC_OBJECTS_IN_THE_WAY)
 	{
 		const bool foundations = !GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS") || GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS")[0] != '0';
-		if (foundations && RA3Buildability::clearOfObjects(what, pt, segAngle, ignoreHub) &&
+		if (foundations && RA3BuildabilityGrid::clearOfObjects(what, pt, segAngle, ignoreHub) &&
 		    TheBuildAssistant->isLocationLegalToBuild(&pt, what, segAngle, BuildAssistant::TERRAIN_RESTRICTIONS, ignoreHub, player) == LBC_OK)
 			return TRUE;
 	}
@@ -431,7 +431,7 @@ void RA3WallPiece::previewAutoConnectCells(const ThingTemplate *what, const Coor
 	if (!wd || wd->m_maxSegments <= 0)
 		return;
 	const Real radius = 2.0f * what->getTemplateGeometryInfo().getMajorRadius() * (Real)wd->m_maxSegments + 1.0f;
-	const Real tx = RA3Buildability::gridTranslation();
+	const Real tx = RA3BuildabilityGrid::gridTranslation();
 	std::vector<Object *> cands = wallPiecesNear(player, pos, radius);
 	std::sort(cands.begin(), cands.end(), [](const Object *a, const Object *b) { return a->getID() < b->getID(); });
 	std::vector<Coord3D> pts;
@@ -448,7 +448,7 @@ void RA3WallPiece::previewAutoConnectCells(const ThingTemplate *what, const Coor
 			continue;
 		for (const Coord3D &pt : pts)
 		{
-			RA3Buildability::footprintCells(what, pt, segAngle, segFoot);
+			RA3BuildabilityGrid::footprintCells(what, pt, segAngle, segFoot);
 			outCells.insert(outCells.end(), segFoot.begin(), segFoot.end());
 		}
 	}
@@ -499,8 +499,8 @@ void RA3WallPiece::autoConnectPlacedHub(Object *hub, Object *yard)
 			Object *seg = TheThingFactory->newObject(what, player->getDefaultTeam(), MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
 			if (!seg)
 				continue;
-			if (Object::ra3PurchasePriceOn())
-				seg->setRA3PurchasePrice((Real)costPerPiece);
+			if (RA3ObjectExtension::purchasePriceOn())
+				RA3ObjectExtension::setPurchasePrice(seg, (Real)costPerPiece);
 			if (yard)
 			{
 				seg->setProducer(yard);

@@ -71,6 +71,8 @@
 #include "GameLogic/Weapon.h"
 
 #include "GameLogic/ExperienceTracker.h"//LORENZEN
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 
 // GLOBAL /////////////////////////////////////////////////////////////////////////////////////////
@@ -592,7 +594,7 @@ Bool ActionManager::canEnterObject( const Object *obj, const Object *objectToEnt
 	}
 
 
-  if (objectToEnter->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn())	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze
+  if (objectToEnter->isDisabledByType( DISABLED_SUBDUED ) && !RA3ObjectExtension::freezeTypeOn())	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze
     return FALSE; // a microwave tank has soldered the doors shut
 
 
@@ -828,7 +830,7 @@ CanAttackResult ActionManager::getCanAttackObject( const Object *obj, const Obje
 		{
 			//Check if it's got any weapons that can be used.
 			Bool anyValidWeapon = FALSE;
-			for( Int i = 0; i < WEAPONSLOT_COUNT;	i++ )
+			for( Int i = 0; i < RA3_WEAPONSLOT_COUNT;	i++ )
 			{
 				UnsignedInt cmdSourceMask = obj->getWeaponInWeaponSlotCommandSourceMask( (WeaponSlotType)i );
 				if( cmdSourceMask )

@@ -158,7 +158,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AIStateMachine.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
@@ -195,7 +195,7 @@
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"	// OpenCNC (rules 4, M4: the ore mine's crane)
 #include "GameLogic/Module/SupplyCenterDockUpdate.h"	// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: the refinery's step payment)
 #include "GameLogic/Module/RA3JetAIUpdate.h"	// (F10: its own states, the pads)
-#include "Common/SpecialPower.h"	// (F7: 96's power)
+#include "GameLogic/RA3SpecialPowerTemplate.h"	// (F7: 96's power)
 #include "Common/ThingTemplate.h"	// (S-D: getRA3VisionScanMultiplier)
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
@@ -207,6 +207,13 @@
 #include "Common/ThingTemplate.h"	// (S-C1) RA3_KIND_CAN_CAPTURE
 #include "GameLogic/RA3ShapeTest.h"	// (S-C1) 7F6DB0's distance
 #include "GameLogic/Module/UpdateModule.h"	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_CELL) SlavedUpdateInterface: the cell test's slavers
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <float.h>
 #include <stdio.h>
@@ -523,10 +530,10 @@ static void deadClearTarget( Object *obj )
 /// Locomotor::ra3LocoDeadOn, as doLocomotor's gate): its locomotor runs while dead (7DCFD0 case 0, the hold: R50D-58)
 static Bool deadLocoWorks( Object *obj )
 {
-	AIUpdateInterface *ai = obj->getAI();
-	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
+	const RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
 	return loco != nullptr && obj->isKindOf( KINDOF_INFANTRY ) &&
-		( loco->getLocomotorWorksWhenDead() || ( Locomotor::ra3LocoDeadOn() && loco->getRA3LocomotorWorksWhenDead() ) );
+		( loco->getLocomotorWorksWhenDead() || ( RA3Locomotor::ra3LocoDeadOn() && loco->getRA3LocomotorWorksWhenDead() ) );
 }
 
 /// 13 UnitAIDeadState (enter 801FF0, update 7EE860, exit 5FF8A0, xfer 7EDCC0). The original's enter clears the six weapon
@@ -938,8 +945,8 @@ Bool weaponPointAntiTakes( const Weapon *weapon, const Coord3D *at )
 		return true;
 	}
 	const Bool onWater = TheTerrainLogic && TheTerrainLogic->isUnderwater( at->x, at->y );
-	const WeaponAntiMaskType ptMask = onWater ? WEAPON_ANTI_WATER : (WeaponAntiMaskType)(WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND);
-	return (weapon->getAntiMask() & ptMask) != 0 && (weapon->getForbiddenAntiMask() & ptMask) == 0;
+	const Int ptMask = onWater ? WEAPON_ANTI_WATER : (WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND);
+	return (weapon->getAntiMask() & ptMask) != 0 && (RA3Weapon::orNone(weapon).getForbiddenAntiMask() & ptMask) == 0;
 }
 
 Bool anySlotTakesPoint( const Object *obj, const Coord3D *at )
@@ -947,7 +954,7 @@ Bool anySlotTakesPoint( const Object *obj, const Coord3D *at )
 	if ( obj == nullptr || at == nullptr )
 		return true;
 	Bool hasAnyWeapon = FALSE;
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
 		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
 		if ( w == nullptr )
@@ -963,7 +970,7 @@ Bool weaponAntiTakes( const Weapon *weapon, const Object *target )
 {
 	if ( weapon == nullptr || target == nullptr || attackAntiMaskOld() )
 		return true;
-	return WeaponSet::antiMaskTakes( weapon->getAntiMask(), target, weapon->getForbiddenAntiMask() );
+	return RA3WeaponSet::antiMaskTakes( weapon->getAntiMask(), target, RA3Weapon::orNone(weapon).getForbiddenAntiMask() );
 }
 
 /// Slot_match52's other slots (IDA round 23 B 23.3.4, E1: every slot is asked, 7421B0 each) when the current weapon's
@@ -973,7 +980,7 @@ Bool weaponAntiTakes( const Weapon *weapon, const Object *target )
 /// group is asked too); their range is Weapon's (not 725950's object branch)
 Bool otherSlotReaches( const Object *obj, const Weapon *current, const Object *target, const Coord3D *from )
 {
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
 		const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
 		if ( weapon == nullptr || weapon == current || !weaponAntiTakes( weapon, target ) )
@@ -1047,7 +1054,7 @@ StateReturnType startMove( State *state )
 		state->getMachine()->setGoalPosition( goalObj->getPosition() );
 	Object *obj = state->getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
-	if ( ai == nullptr || ai->getCurLocomotor() == nullptr )
+	if ( ai == nullptr || !ai->hasCurLocomotor() )
 		return STATE_SUCCESS;
 	static const Int nextReverse = ra3Status( "NEXT_MOVE_IS_REVERSE" );
 	if ( nextReverse >= 0 && RA3WeaponStatuses::isOn( obj, nextReverse ) )
@@ -1124,15 +1131,15 @@ Bool pointAlong( const Object *obj, Path *path, Real dist, Coord3D *out )
 /// locomotor drives backwards (+164: ours the AI's reverse move, as 820DB0's)
 Real pathAngle( Object *obj )
 {
-	AIUpdateInterface *ai = obj->getAI();
-	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of( obj );
+	const RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 	if ( loco == nullptr )
 		return FLT_MAX;
-	const LocomotorTemplate *t = loco->getLocomotorTemplate();
+	const RA3LocomotorTemplate *t = loco->getLocomotorTemplate();
 	const Bool wings = t->getRA3Appearance() >= 0 ? t->getRA3Appearance() == RA3_APP_WINGS : loco->getAppearance() == LOCO_WINGS;
 	if ( !t->getRA3ReorientIfTurnTooSharp() || t->getRA3SlowTurnRadius() != 0.0f || wings )
 		return FLT_MAX;
-	Path *path = ai->getPath();
+	Path *path = ra3Ai->getPath();
 	Coord3D p;
 	if ( path == nullptr || !pointAlong( obj, path, 1.0f, &p ) )
 		return FLT_MAX;
@@ -1141,18 +1148,18 @@ Real pathAngle( Object *obj )
 	if ( dz * dz + dy * dy + dx * dx <= 0.0001f )
 		return FLT_MAX;
 	const Real a = DETMATH_atan2( dy, dx );
-	return RA3AIUpdateInterface::fromAI(ai)->isRA3ReverseMove() ? a - PI : a;
+	return ra3Ai->isRA3ReverseMove() ? a - PI : a;
 }
 
 /// 7F7530: while it still turns, the current locomotor's speed (+56) 0. Ours: the new mover's (RA3Mover's Locomotor +56)
 /// when it moves this unit; else the old mover's, which the physics keeps (its speed on the ground 0)
 void stopForTurn( Object *obj )
 {
-	AIUpdateInterface *ai = obj->getAI();
-	Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of( obj );
+	RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 	if ( loco == nullptr )
 		return;
-	RA3Mover *mover = RA3AIUpdateInterface::fromAI(ai)->getRA3Mover();
+	RA3Mover *mover = ra3Ai->getRA3Mover();
 	if ( mover && RA3Mover::handles( obj, loco ) )
 		mover->getLoco().speed = 0.0f;
 	else if ( PhysicsBehavior *physics = obj->getPhysics() )
@@ -1446,9 +1453,10 @@ static Bool ra3AirGoal20( Object *obj, AIUpdateInterface *ai, Coord3D *goal )
 	if ( GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_GOAL20_OLD")[0] == '1' )
 		return FALSE;
 	const Bool airMoverOld = GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1';
-	const Bool excludeDrone = RA3Mover::droneHoverMoverOn( obj, ai != nullptr ? ai->getCurLocomotor() : nullptr ) &&
+	const RA3Locomotor *loco = ai != nullptr ? RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() : nullptr;
+	const Bool excludeDrone = RA3Mover::droneHoverMoverOn( obj, loco ) &&
 		( airMoverOld || ( obj != nullptr && obj->isKindOf( KINDOF_DRONE ) ) );
-	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, ai->getCurLocomotor() ) || excludeDrone )
+	if ( ai == nullptr || !RA3Mover::hoverFlyOn( obj, loco ) || excludeDrone )
 		return FALSE;
 	goal->x = 20.0f * floorf( goal->x / 20.0f + 0.5f ) + 1.0f;
 	goal->y = 20.0f * floorf( goal->y / 20.0f + 0.5f ) + 1.0f;
@@ -1533,7 +1541,7 @@ static Object *ra3DisabledHarvesterDockOf( const Object *goal )
 	Object *dock = sm != nullptr ? sm->getGoalObject() : nullptr;
 	if ( dock == nullptr )
 		return nullptr;
-	const Bool isOreNode = dock->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_ORE_NODE );
+	const Bool isOreNode = RA3GameObjectTemplate::of(dock->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_ORE_NODE );
 	const Bool isRefinery = dock->isKindOf( KINDOF_FS_SUPPLY_DROPZONE ) ||
 		( TheSageAssetManager != nullptr && TheSageAssetManager->gameObjectKindOf( dock->getTemplate()->getName().str(), "REFINERY" ) );
 	return ( isRefinery || isOreNode ) ? dock : nullptr;
@@ -1588,8 +1596,9 @@ public:
 		// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: ENTER_AIRFIELD; R52TA-7) the two moves to an aircraft parked at its
 		// airfield (ra3EnterAirfieldAdjust): 15's move, the airfield the ignored object, is not adjusted either
 		ra3EnterAirfieldAdjust( ai, goalObj, adjust );
-		if ( ai->getCurLocomotor() && ai->getCurLocomotor()->isUltraAccurate() )
-			adjust = FALSE;
+		if ( const RA3Locomotor *ra3Loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
+			if ( ra3Loco->isUltraAccurate() )
+				adjust = FALSE;
 		// (rules 4, the dock package W2) the dock's move to bone 1 / 2: the +124 cleared (6FBFD0 false, so 6114D0 keeps the
 		// point): the bone's own point (T4, E3: DockAction / DockEnd as they are, DockStart and the line snapped)
 		if ( noAdjust( this ) )
@@ -1619,14 +1628,14 @@ public:
 			{
 			if ( RA3Push::goalAdjust23( obj ) )
 			{
-				if ( !RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getLocomotorSet(), &goal, TRUE ) )	// (c50: 6114D0's, pick)
+				if ( !RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getPathfindLocoProps(), &goal, TRUE ) )	// (c50: 6114D0's, pick)
 					TheAI->pathfinder()->adjustGoalRA3v23( obj, &goal );
 			}
 			// (rules 4, M3 commit D2; IDA round 21 B D-4, E1) with the push: the original's goal adjust 6ACF10 (3 x 3 cells,
 			// never fails: Pathfinder::adjustGoalRA3); GGC_RA3_GOAL_ADJUST_OLD=1: Generals' spiral, as before
 			else if ( RA3Push::goalAdjust3x3( obj ) )
 				TheAI->pathfinder()->adjustGoalRA3( obj, &goal );
-			else if ( !TheAI->pathfinder()->adjustDestination( obj, ai->getLocomotorSet(), &goal ) )
+			else if ( !TheAI->pathfinder()->adjustDestination( obj, ai->getPathfindLocoProps(), &goal ) )
 				TheAI->pathfinder()->snapClosestGoalPosition( obj, &goal );
 			}	// (SG2: !pickOff)
 			TheAI->pathfinder()->updateGoal( obj, &goal, TheTerrainLogic->getLayerForDestination( &goal ) );
@@ -1744,7 +1753,7 @@ public:
 		AIUpdateInterface *ai = obj->getAI();
 		if ( ai == nullptr || ra3Immobile( obj ) )
 			return STATE_FAILURE;
-		Locomotor *loco = ai->getCurLocomotor();
+		RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
 		if ( loco )
 			loco->startMove();
 		RA3Mover::ra3StartMove( obj );	// (E181 12-07, the aircraft move package: 6FAA30 also drops a HOVER flier's h0, R48A 5-3)
@@ -1779,7 +1788,7 @@ public:
 		if ( ai == nullptr || ra3Immobile( obj ) || ai->getPath() == nullptr )
 			return STATE_CONTINUE;
 		ai->setLocomotorGoalPositionOnPath();
-		const Locomotor *loco = ai->getCurLocomotor();
+		const RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
 		if ( loco == nullptr || leftToGo( ai ) < loco->getCloseEnoughDist() || stopped( obj, ai )
 			|| ai->getCurLocomotorSpeed() == 0.0f )
 			RA3AIUpdateInterface::fromAI(ai)->ra3ClearMovingModelCondition();
@@ -1835,11 +1844,11 @@ private:
 	{
 		if ( obj->getPhysics() == nullptr )
 		{
-			if ( Locomotor::ra3NoPhysicsMoverOn() && obj->getAI() != nullptr && RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover() != nullptr )
+			if ( RA3Locomotor::ra3NoPhysicsMoverOn() && obj->getAI() != nullptr && RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover() != nullptr )
 				return RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover()->getLoco().speed;
 			return 0.0f;
 		}
-		if ( obj->getAI() != nullptr && RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) && RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover() != nullptr )
+		if ( obj->getAI() != nullptr && RA3Mover::droneHoverMoverOn( obj, RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3CurLocomotor() ) && RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover() != nullptr )
 			return RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3Mover()->getLoco().speed;
 		if ( nativeAircraftMove( obj ) )
 			return obj->getPhysics()->getVelocityMagnitude();
@@ -1852,7 +1861,7 @@ private:
 		const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVE86_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE86_EXIT_OLD")[0] == '1';
 		if ( old || obj->getAI() == nullptr )
 			return false;
-		if ( RA3Mover::droneHoverMoverOn( obj, obj->getAI()->getCurLocomotor() ) )
+		if ( RA3Mover::droneHoverMoverOn( obj, RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3CurLocomotor() ) )
 			return true;
 		const SageMachine *m = dynamic_cast<const SageMachine *>( const_cast<Object *>( obj )->getAI()->getRootStateMachine() );
 		return m != nullptr && aircraftNative( m->getMode() );
@@ -1883,7 +1892,7 @@ private:
 	{
 		Object *obj = getMachineOwner();
 		AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai->getCurLocomotor();
+		const RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
 		if ( loco == nullptr )
 			return STATE_CONTINUE;
 		// OpenCNC (P0-5 path cap, rules 4): not there on a partial path (its extend is asked for: AIUpdateInterface::
@@ -2071,7 +2080,7 @@ Bool weaponTemplate314( const Weapon *weapon )
 {
 	if ( weapon == nullptr || attackFinishOnceOld() )
 		return false;
-	return weapon->getTemplate()->isRA3FinishAttackOnceStarted() && WeaponTemplate::ra3Round14On();
+	return RA3WeaponTemplate::of(weapon->getTemplate()).isRA3FinishAttackOnceStarted() && RA3WeaponTemplate::ra3Round14On();
 }
 
 /// 6FED50 (IDA round 21 A item 4, E1): the weapon template's +314 set and the weapon's own state machine in PreFire (1)
@@ -2085,7 +2094,7 @@ Bool weaponBusy( const Object *obj )
 	const Weapon *weapon = obj ? obj->getCurrentWeapon() : nullptr;
 	if ( weapon == nullptr || !weaponTemplate314( weapon ) )
 		return false;
-	return weapon->ra3Finishing();
+	return RA3Weapon::orNone(weapon).ra3Finishing();
 }
 
 /// 725950 for an object (f3d; IDA round 23 B 23.3.3, fa23.c E1) with its last argument 1 (747220, and 7421B0 from
@@ -2112,10 +2121,10 @@ Bool objectInRange( const Weapon *weapon, const Object *obj, const Coord3D *from
 			: weapon->isGoalPosWithinAttackRange( obj, from, target, target->getPosition() );
 	const WeaponTemplate *tmpl = weapon->getTemplate();
 	const Coord3D *at = target->getPosition();
-	if ( tmpl->isRA3MeleeWeapon() && obj->getLayer() != target->getLayer() && fabs( from->z - at->z ) > 10.0f )
+	if ( RA3WeaponTemplate::of(tmpl).isRA3MeleeWeapon() && obj->getLayer() != target->getLayer() && fabs( from->z - at->z ) > 10.0f )
 		return false;
 	Real distSqr;
-	if ( tmpl->isRA3UseCenterForRangeCheck() )
+	if ( RA3WeaponTemplate::of(tmpl).isRA3UseCenterForRangeCheck() )
 	{
 		const Coord3D *own = obj->getPosition();
 		const Real dx = at->x - own->x, dy = at->y - own->y;
@@ -2124,13 +2133,13 @@ Bool objectInRange( const Weapon *weapon, const Object *obj, const Coord3D *from
 	else
 		distSqr = here ? ThePartitionManager->getDistanceSquared( obj, target, FROM_BOUNDINGSPHERE_2D )
 			: ThePartitionManager->getGoalDistanceSquared( obj, from, target, FROM_BOUNDINGSPHERE_2D );
-	const Real least = tmpl->getRA3MinimumAttackRange();
+	const Real least = RA3WeaponTemplate::of(tmpl).getRA3MinimumAttackRange();
 	if ( least * least - 1.0f > distSqr )
 		return false;
-	const Real reach = weapon->getRA3Reach( obj, at->z - from->z );
+	const Real reach = RA3Weapon::orNone(weapon).getRA3Reach( obj, at->z - from->z );
 	if ( reach * reach < distSqr )
 		return false;
-	if ( !tmpl->isRA3ContactWeapon() || !target->isKindOf( KINDOF_STRUCTURE ) )
+	if ( !RA3WeaponTemplate::of(tmpl).isRA3ContactWeapon() || !target->isKindOf( KINDOF_STRUCTURE ) )
 		return true;
 	return ThePartitionManager->geomCollidesWithGeom( from, obj->getGeometryInfo(), 0.0f, at, target->getGeometryInfo(),
 		target->getOrientation() );
@@ -2147,7 +2156,7 @@ Bool insideMinimumRange( const Weapon *weapon, const Object *obj, const Object *
 	if ( weapon == nullptr || target == nullptr )
 		return false;
 	const WeaponTemplate *tmpl = weapon->getTemplate();
-	const Real range = attackMinRangeOld() ? tmpl->getUnmodifiedAttackRange() - 5.0f : tmpl->getRA3MinimumAttackRange();
+	const Real range = attackMinRangeOld() ? tmpl->getUnmodifiedAttackRange() - 5.0f : RA3WeaponTemplate::of(tmpl).getRA3MinimumAttackRange();
 	if ( range <= 0.0f )
 		return false;
 	const Coord3D *a = obj->getPosition();
@@ -2176,8 +2185,9 @@ Bool targetRunsAway( const Object *obj, const Object *target )
 	if ( ownerAi != nullptr && !rauAiFsmOld() && !RA3AIUpdateInterface::fromAI(ownerAi)->ra3CanChaseAttack() )
 		return false;
 	const AIUpdateInterface *ai = target ? target->getAI() : nullptr;
-	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
-	const RA3Mover *mover = ai ? RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() : nullptr;
+	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+	const RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
+	const RA3Mover *mover = ra3Ai ? ra3Ai->getRA3Mover() : nullptr;
 	if ( loco == nullptr || mover == nullptr )
 		return false;
 	const Coord3D *from = obj->getPosition();
@@ -2384,13 +2394,13 @@ Bool pointInRange( const Weapon *weapon, const Object *obj, const Coord3D *from,
 	// (f3d, IDA round 23 B 23.3.3, E1) UseCenterForRangeCheck (+325): the owner's own centre to the point, squared (2D,
 	// no radius; the owner's place, not `from`, as the original); the reach 713770 with its height term (the point's
 	// height less `from`'s: Weapon::getRA3Reach). GGC_RA3_RANGE_OBJ_OLD=1: as F3-3b
-	if ( !rangeObjOld() && weapon->getTemplate()->isRA3UseCenterForRangeCheck() )
+	if ( !rangeObjOld() && RA3WeaponTemplate::of(weapon->getTemplate()).isRA3UseCenterForRangeCheck() )
 	{
 		const Coord3D *own = obj->getPosition();
 		distSqr = ( own->x - at->x ) * ( own->x - at->x ) + ( own->y - at->y ) * ( own->y - at->y );
 	}
-	const Real reach = ( rangeObjOld() ? weapon->getAttackRange( obj ) : weapon->getRA3Reach( obj, at->z - from->z ) ) - 5.0f;
-	const Real least = weapon->getTemplate()->getRA3MinimumAttackRange();
+	const Real reach = ( rangeObjOld() ? weapon->getAttackRange( obj ) : RA3Weapon::orNone(weapon).getRA3Reach( obj, at->z - from->z ) ) - 5.0f;
+	const Real least = RA3WeaponTemplate::of(weapon->getTemplate()).getRA3MinimumAttackRange();
 	if ( least * least - 1.0f > distSqr )
 		return false;
 	return reach * reach >= distSqr;
@@ -2641,11 +2651,11 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// notify tail left without its target: no fire request, no PreFire, no shot (Weapon::ra3TargetLost). =1: never lost. First 75A070 at
 	// the target this request is for (the root's victim or point: a point after an object, the attack on the ground, finds it again;
 	// e202dg2: our AI keeps its victim while root 9 attacks a point, so the AI update's look alone misses it)
-	weapon->ra3SyncAt( obj, victim, pos );
+	RA3Weapon::orNone(weapon).ra3SyncAt( obj, victim, pos );
 	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT: R49B-11, 75A070 clears the request latch of every weapon when the target changes, E1 +
 	// E2) a request at another target ends the weapon set's own PreFire now (Weapon::ra3PreFireRetarget). =1: nothing
-	weapon->ra3PreFireRetarget( obj, victim, pos );
-	if ( weapon->ra3TargetLost() )
+	RA3Weapon::orNone(weapon).ra3PreFireRetarget( obj, victim, pos );
+	if ( RA3Weapon::orNone(weapon).ra3TargetLost() )
 		return;
 	// OpenCNC (rules 4, E148 12-04, WP9; IDA round 21 A item 1: 759DF0's owner gate "status bit 5" = NO_ATTACK, E1; t26-j E3: a Tank
 	// Bounty Hunter in its hole (NO_ATTACK, IN_SPIDER_HOLE) does not fire, it reloads) no fire request while the owner has
@@ -2657,8 +2667,8 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 			return;
 	}
 	// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, 759DF0's third gate 759E21-759E36, E2) thrown
-	// or lying (MC 228 / 229): no fire request, the exit of NO_ATTACK's (Object::ra3KnockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
-	if ( obj->ra3KnockHoldsFire() )
+	// or lying (MC 228 / 229): no fire request, the exit of NO_ATTACK's (RA3ObjectExtension::knockHoldsFire). GGC_RA3_KNOCK_NOFIRE_OLD=1: as before
+	if ( RA3ObjectExtension::knockHoldsFire(obj) )
 		return;
 	// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
 	{
@@ -2673,7 +2683,7 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 			return;
 	}
 	// OpenCNC (rules 4, E275 12-18, FIRE_STATUS: WPN-6, 759DF0 -> 6FEB30, E1 + E2) weapon firing status gate on shooter
-	if ( !weapon->getTemplate()->ra3FiringStatusAllows( obj ) )
+	if ( !RA3WeaponTemplate::of(weapon->getTemplate()).ra3FiringStatusAllows( obj ) )
 		return;
 	if ( victim == nullptr && pos != nullptr )
 	{
@@ -2689,7 +2699,7 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 		return;
 	// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1; 759DF0, E1 + E2) moving without CanFireWhileMoving / MeleeWeapon:
 	// no fire request this frame (the gate each frame, R44C-18); the body keeps turning. GGC_RA3_FIREMOVE_OLD=1: as before
-	if ( weapon->ra3MoveGateBlocks( obj ) )
+	if ( RA3Weapon::orNone(weapon).ra3MoveGateBlocks( obj ) )
 		return;
 	// OpenCNC (rules 4, E200 12-07, 8b-1 UNIT_LOS_SHOT: R47A-9 759DF0's object branch asks 6DD370 -> 7F7990 after its range gate, E1 +
 	// E2; R48A-22 the gate at the request, E1 + E2; GGC_RA3_UNIT_LOS_SHOT_OLD) the view to an object target blocked: no fire request
@@ -2698,22 +2708,22 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 		return;
 	// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in its
 	// Reload is not picked: no request (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
-	if ( weapon->ra3InterleaveHolds( obj ) )
+	if ( RA3Weapon::orNone(weapon).ra3InterleaveHolds( obj ) )
 		return;
-	weapon->ra3NoteRequest();	// (round 24 D 24.7 (a): 759DF0 held, in any weapon state)
+	RA3Weapon::orNone(weapon).ra3NoteRequest();	// (round 24 D 24.7 (a): 759DF0 held, in any weapon state)
 	if ( weapon->getStatus() != READY_TO_FIRE )
 		return;
 	// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: 7AD200 sets the request after the machines, E1) an interleaved slot's
 	// request new this frame: its Ready sees it the next frame. GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
-	if ( weapon->ra3InterleaveFresh( obj ) )
+	if ( RA3Weapon::orNone(weapon).ra3InterleaveFresh( obj ) )
 		return;
-	if ( victim && weapon->ra3WantsPreFire( victim, obj ) )
+	if ( victim && RA3Weapon::orNone(weapon).ra3WantsPreFire( victim, obj ) )
 	{
 		// (round 24 D 24.7 (a)) the request a frame before its PreFire (Weapon::ra3PreFireRequestMatured)
-		if ( !weapon->ra3PreFireRequestMatured( obj, victim ) )
+		if ( !RA3Weapon::orNone(weapon).ra3PreFireRequestMatured( obj, victim ) )
 			return;
 		weapon->preFireWeapon( obj, victim );
-		weapon->ra3MarkPreFireBySet();	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT) the weapon set's own: the step fires it when due
+		RA3Weapon::orNone(weapon).ra3MarkPreFireBySet();	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT) the weapon set's own: the step fires it when due
 		if ( weapon->getStatus() == PRE_ATTACK )
 			return;
 	}
@@ -2721,23 +2731,23 @@ void weaponSetFireNow( Object *obj, Object *victim, const Coord3D *pos )
 	// synced, its PreFire, the shot 9857 (+38 after its request), E3; R50TA-18 the Athena / the Stingray at a point, E3) at a point too: its
 	// request a frame before, then its PreAttackDelay (Weapon::ra3WantsPreFireAt / ra3PreFireRequestMaturedAt / preFireWeaponAt; PER_TARGET:
 	// another point = another target, R50D-59). GGC_RA3_POINT_PREFIRE_OLD=1: none at a point, as before
-	if ( victim == nullptr && pos != nullptr && Weapon::ra3PointPreFireOn() && weapon->ra3WantsPreFireAt( pos, obj ) )
+	if ( victim == nullptr && pos != nullptr && RA3Weapon::ra3PointPreFireOn() && RA3Weapon::orNone(weapon).ra3WantsPreFireAt( pos, obj ) )
 	{
-		if ( !weapon->ra3PreFireRequestMaturedAt( obj, pos ) )
+		if ( !RA3Weapon::orNone(weapon).ra3PreFireRequestMaturedAt( obj, pos ) )
 			return;
-		weapon->preFireWeaponAt( obj, pos );
-		weapon->ra3MarkPreFireBySet();	// (E221, PREFIRE_ABORT)
+		RA3Weapon::orNone(weapon).preFireWeaponAt( obj, pos );
+		RA3Weapon::orNone(weapon).ra3MarkPreFireBySet();	// (E221, PREFIRE_ABORT)
 		if ( weapon->getStatus() == PRE_ATTACK )
 			return;
 	}
-	if ( !Weapon::ra3FireMcAfter( obj ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
+	if ( !RA3Weapon::ra3FireMcAfter( obj ) )	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
 		obj->setFiringConditionForCurrentWeapon();
 	if ( victim )
 		obj->fireCurrentWeapon( victim );
 	else
 		obj->fireCurrentWeapon( pos );
 	// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) the firing model condition after the shot
-	if ( Weapon::ra3FireMcAfter( obj ) )
+	if ( RA3Weapon::ra3FireMcAfter( obj ) )
 		obj->setFiringConditionForCurrentWeapon();
 }
 
@@ -2754,7 +2764,7 @@ const Weapon *aimWeapon( Object *obj, WhichTurretType *tur )
 	*tur = ai && current ? ai->getWhichTurretForCurWeapon() : TURRET_INVALID;
 	if ( attackAimWeaponOld() || ai == nullptr )
 		return current;
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
 		const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
 		if ( weapon == nullptr )
@@ -2792,10 +2802,10 @@ static const Weapon *ra3LowestSlotWeapon( const Object *obj )
 {
 	const Weapon *best = nullptr;
 	Int bestId = 0;
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
 		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
-		const Int id = obj->getRA3SlotIdOf( (WeaponSlotType)i );
+		const Int id = RA3WeaponSet::of(obj).getRA3SlotIdOf( (WeaponSlotType)i );
 		if ( w != nullptr && id > 0 && ( best == nullptr || id < bestId ) )
 		{
 			best = w;
@@ -2810,34 +2820,34 @@ static const Weapon *ra3LowestSlotWeapon( const Object *obj )
 static const Weapon *ra3LowestHardpointWeapon( Object *obj, const Coord3D *at = nullptr, Bool position = FALSE )
 {
 	Int best = -1, bestId = 0;
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
-		const Int id = obj->getRA3SlotIdOf( (WeaponSlotType)i );
+		const Int id = RA3WeaponSet::of(obj).getRA3SlotIdOf( (WeaponSlotType)i );
 		if ( obj->getWeaponInWeaponSlot( (WeaponSlotType)i ) != nullptr && id > 0 && ( best < 0 || id < bestId ) )
 		{
 			best = i;
 			bestId = id;
 		}
 	}
-	if ( best < 0 || !obj->isRA3HardpointSlotOf( (WeaponSlotType)best ) )
+	if ( best < 0 || !RA3WeaponSet::of(obj).isRA3HardpointSlotOf( (WeaponSlotType)best ) )
 		return nullptr;
 	const Weapon *bw = obj->getWeaponInWeaponSlot( (WeaponSlotType)best );
 	const char *slotOrderOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_ID_ORDER_OLD");
 	const Bool slotOrderNew = Pathfinder::ra3Rules4Game() && !(slotOrderOld != nullptr && slotOrderOld[0] == '1');
 	if ( !slotOrderNew )
 		return bw == obj->getCurrentWeapon() ? nullptr : bw;
-	if ( !bw->getTemplate()->ra3FiringStatusAllows( obj ) )
+	if ( !RA3WeaponTemplate::of(bw->getTemplate()).ra3FiringStatusAllows( obj ) )
 		return nullptr;
 	if ( position && at != nullptr )
 	{
 		const Int pMask = (TheTerrainLogic && TheTerrainLogic->isUnderwater(at->x, at->y)) ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
-		if ( (bw->getTemplate()->getForbiddenAntiMask() & pMask) != 0 || (bw->getAntiMask() & (pMask | WEAPON_ANTI_GROUND)) == 0 )
+		if ( (RA3WeaponTemplate::of(bw->getTemplate()).getForbiddenAntiMask() & pMask) != 0 || (bw->getAntiMask() & (pMask | WEAPON_ANTI_GROUND)) == 0 )
 			return nullptr;
 	}
 	else if ( const AIUpdateInterface *ai = obj->getAI() )
 	{
 		if ( const Object *vic = ai->getCurrentVictim() )
-			if ( !WeaponSet::antiMaskTakes( bw->getAntiMask(), vic, bw->getTemplate()->getForbiddenAntiMask() ) )
+			if ( !RA3WeaponSet::antiMaskTakes( bw->getAntiMask(), vic, RA3WeaponTemplate::of(bw->getTemplate()).getForbiddenAntiMask() ) )
 				return nullptr;
 	}
 	return bw;
@@ -2948,7 +2958,7 @@ Bool aimTurn( State *state, const Coord3D *at, Real *tolerance, Real *turnBy, Bo
 void aimStep( Object *obj, Real tolerance, Real turnBy )
 {
 	AIUpdateInterface *ai = obj->getAI();
-	if ( ai == nullptr || ai->getCurLocomotor() == nullptr )
+	if ( ai == nullptr || !ai->hasCurLocomotor() )
 		return;
 	if ( tolerance < PI && fabs( turnBy ) > tolerance )
 		ai->setLocomotorGoalOrientation( obj->getOrientation() + turnBy );
@@ -3019,12 +3029,12 @@ Bool losDiag()
 struct LosKind
 {
 	Int ra3, engine;
-	explicit LosKind( const char *name ) : ra3( ThingTemplate::ra3KindOfBit( name ) ), engine( KindOfMaskType::getSingleBitFromName( name ) ) { }
+	explicit LosKind( const char *name ) : ra3( RA3GameObjectTemplate::kindOfBit( name ) ), engine( KindOfMaskType::getSingleBitFromName( name ) ) { }
 	Bool of( const Object *o ) const
 	{
 		const ThingTemplate *t = o->getTemplate();
-		if ( t->hasRA3KindOf() )
-			return ra3 >= 0 && t->hasRA3KindOfBit( ra3 );
+		if ( RA3GameObjectTemplate::of(t).hasKindOf() )
+			return ra3 >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit( ra3 );
 		return engine >= 0 && t->isKindOf( (KindOfType)engine );
 	}
 };
@@ -3035,9 +3045,9 @@ Real losGeomTop( const Object *o )
 {
 	const GeometryInfo &g = o->getGeometryInfo();
 	Real top = 0.0f;
-	if ( const std::vector<GeometryInfo::RA3Shape> *shapes = g.getRA3Shapes() )
+	if ( const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g) )
 	{
-		for ( const GeometryInfo::RA3Shape &s : *shapes )
+		for ( const RA3GeometryShape &s : *shapes )
 		{
 			const Real h = ( s.type == GEOMETRY_SPHERE ? s.majorRadius : s.height ) + s.z;
 			if ( h > top )
@@ -3096,7 +3106,7 @@ Bool initAttackSpot( AttackSpotSearch &s, Object *obj, const Object *target, con
 	s.target = target;
 	s.at = target ? *target->getPosition() : point;
 	s.weapon = obj->getCurrentWeapon();
-	s.surfaces = ai ? ai->getLocomotorSet().getValidSurfaces() : 0;
+	s.surfaces = ai ? ai->getLocomotorSetValidSurfaces() : 0;
 	s.radius = 0;
 	s.center = FALSE;
 	TheAI->pathfinder()->radiusAndCenterOf( obj, s.radius, s.center );
@@ -3149,8 +3159,8 @@ Bool spotInReach( const AttackSpotSearch &s, const Coord3D &from )
 /// the target's place's -> clear; else attackViewBlocker from the spot. =1: attackViewBlocker only, as before
 Bool spotViewBlocked( AttackSpotSearch &s, const Coord3D &at, ObjectID *blocker )
 {
-	if ( unitLosNew() && s.weapon != nullptr && s.weapon->getTemplate()->isRA3LineOfSightFlag()
-		&& ( s.weapon->getTemplate()->isRA3MeleeWeapon() || s.weapon->getTemplate()->isRA3ContactWeapon() )
+	if ( unitLosNew() && s.weapon != nullptr && RA3WeaponTemplate::of(s.weapon->getTemplate()).isRA3LineOfSightFlag()
+		&& ( RA3WeaponTemplate::of(s.weapon->getTemplate()).isRA3MeleeWeapon() || RA3WeaponTemplate::of(s.weapon->getTemplate()).isRA3ContactWeapon() )
 		&& fabs( s.obj->getPosition()->z - s.at.z ) < 20.0f )
 	{
 		*blocker = INVALID_ID;
@@ -3302,7 +3312,7 @@ Bool spotAlongLine( Object *obj, const Object *target, const Coord3D &point, Coo
 	end.z = uz * 300.0f + o.z;
 	if ( !spotOnLine( s, o, end ) )
 	{
-		if ( s.weapon->getTemplate()->getRA3MinimumAttackRange() <= 0.0f )
+		if ( RA3WeaponTemplate::of(s.weapon->getTemplate()).getRA3MinimumAttackRange() <= 0.0f )
 			return false;
 		end.x = o.x - ux * 300.0f;
 		end.y = o.y - uy * 300.0f;
@@ -3377,7 +3387,7 @@ Bool spotRoundOwner( Object *obj, const Object *target, const Coord3D &point, Co
 	// (P-B PF-08, SPOT20) on the 20-unit cells: the original's own numbers (0.05, r = r20, [CE3E2C+24] taken as 900 + (r - 1)^2)
 	const Real k = s.g20 ? 0.05f : 1.0f / PATHFIND_CELL_SIZE_F;
 	const Int cx = (Int)( o->x * k + 0.5f ), cy = (Int)( o->y * k + 0.5f );
-	const Int r20 = (Int)( 0.05f * s.weapon->getTemplate()->getRA3MinimumAttackRange() );
+	const Int r20 = (Int)( 0.05f * RA3WeaponTemplate::of(s.weapon->getTemplate()).getRA3MinimumAttackRange() );
 	const Int r = s.g20 ? r20 : 2 * r20;
 	Int budget = s.g20 ? ATTACK_SPOT_RING_CELLS / 4 : ATTACK_SPOT_RING_CELLS, side = 1;
 	if ( r != 0 )
@@ -3400,9 +3410,9 @@ Bool spotRoundOwner( Object *obj, const Object *target, const Coord3D &point, Co
 /// STAND-IN: 690F20's air branch as our adjustGoalNearestRA3's (E0, KB-10's note). GGC_RA3_CARPET_BOMBER_OLD=1: never, as before
 Bool carpetBomberSpot( Object *obj, const Coord3D &point, Coord3D *spot )
 {
-	static const Int s_carpetBomber = ThingTemplate::ra3KindOfBit( "CARPET_BOMBER" );
+	static const Int s_carpetBomber = RA3GameObjectTemplate::kindOfBit( "CARPET_BOMBER" );
 	if ( s_carpetBomber < 0 || obj == nullptr || spot == nullptr || !Pathfinder::ra3Rules4Game() ||
-		!obj->getTemplate()->hasRA3KindOfBit( s_carpetBomber ) )
+		!RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_carpetBomber ) )
 		return false;
 	if ( GGC_LOGIC_ENV("GGC_RA3_CARPET_BOMBER_OLD") && GGC_LOGIC_ENV("GGC_RA3_CARPET_BOMBER_OLD")[0] == '1' )
 		return false;
@@ -3410,7 +3420,7 @@ Bool carpetBomberSpot( Object *obj, const Coord3D &point, Coord3D *spot )
 	if ( ai == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr )
 		return false;
 	Coord3D p = point;
-	if ( !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getLocomotorSet(), &p, FALSE ) )
+	if ( !TheAI->pathfinder()->adjustGoalNearestRA3( obj, ai->getPathfindLocoProps(), &p, FALSE ) )
 		return false;
 	*spot = p;
 	return true;
@@ -3457,7 +3467,7 @@ public:
 			// Uprising AIGunshipCreateAttackPathState (0x80DB10): fly to the clockwise tangent entry point on the
 			// OrbitRadius / CirclingRadius orbit around the target so starboard broadside turrets (270d) and nose cannon engage cleanly.
 			const Coord3D *targetPt = goalObj != nullptr ? goalObj->getPosition() : &pos;
-			const Locomotor *loco = ai->getCurLocomotor();
+			const RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
 			Real radius = 0.0f;
 			if ( !rauAiFsmOld() )
 				radius = (Real)fabs( RA3AIUpdateInterface::fromAI(ai)->ra3LocomotorSetCirclingRadius( LOCOMOTORSET_ATTACKING ) );
@@ -3501,8 +3511,8 @@ public:
 		Coord3D spot;
 		// OpenCNC (rules 4, E275 12-18, TARGET_OBSTACLE: WPN-15, Flags bit 6 IGNORE_TARGET_AS_OBSTACLE, 82B930, E1 + E2) skip attackSpot
 		// and request a plain path straight to the target (Tanya's C4, range 1). GGC_RA3_TARGET_OBSTACLE_OLD=1: search attackSpot, as before
-		const Bool ignoreTargetObs = weapon != nullptr && WeaponTemplate::ra3TargetObstacleOn() &&
-			weapon->getTemplate()->isRA3IgnoreTargetAsObstacle();
+		const Bool ignoreTargetObs = weapon != nullptr && RA3WeaponTemplate::ra3TargetObstacleOn() &&
+			RA3WeaponTemplate::of(weapon->getTemplate()).isRA3IgnoreTargetAsObstacle();
 		if ( weapon == nullptr || runsAway || ignoreTargetObs )
 		{
 			Coord3D to = ( ignoreTargetObs && goalObj != nullptr ) ? *goalObj->getPosition() : pos;
@@ -3740,7 +3750,7 @@ Bool kindOfNamedOld()
 /// is Generals' (688370's context not exported)
 Bool microLineOfSight( const WeaponTemplate *t )
 {
-	if ( !t->isRA3LineOfSightFlag() )
+	if ( !RA3WeaponTemplate::of(t).isRA3LineOfSightFlag() )
 		return false;
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_LOS_FLAG_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON_LOS_FLAG_OLD")[0] == '1';
 	return Pathfinder::ra3Rules4Game() && !old;
@@ -3771,7 +3781,7 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 		// (E89, GGC_RA3_WEAPON_LOS_FLAG_OLD: the micromanager's test by the flag's bit; the units' as before)
 		// OpenCNC (rules 4, E152 12-05, package 8A, AIM-2b; GGC_RA3_UNIT_LOS_OLD) the units' own tests by the flag's bit too
 		losFlag = aiMicro ? microLineOfSight( weapon->getTemplate() )
-			: unitLosNew() ? weapon->getTemplate()->isRA3LineOfSightFlag() : weapon->getTemplate()->isRA3AttackNeedsLineOfSight();
+			: unitLosNew() ? RA3WeaponTemplate::of(weapon->getTemplate()).isRA3LineOfSightFlag() : RA3WeaponTemplate::of(weapon->getTemplate()).isRA3AttackNeedsLineOfSight();
 		if ( !losFlag )
 			return false;
 		// (E152, GGC_RA3_UNIT_LOS_TERRAIN_OLD) the ends as 719D10 / 6FECA0 (losTerrainClear)
@@ -3791,10 +3801,10 @@ Bool attackViewBlocker( Object *obj, const Coord3D &from, const Object *target, 
 	// OpenCNC (rules 4, base package 2a M-69; IDA r32 F3-3, E2: 69FED0) the owner's KindOf 250 LINE_OF_SIGHT_IGNORES_BUILDINGS (its
 	// template's Red Alert 3 KindOfs, RA3KindOf; the bit by the game's table): nothing blocks its view (the first of the two rules
 	// above that were neither ours; the bridge layers' is still not). GGC_RA3_KINDOF_NAMED_OLD=1: as before
-	if ( Pathfinder::ra3Rules4Game() && obj->getTemplate()->hasRA3KindOf() && !kindOfNamedOld() )
+	if ( Pathfinder::ra3Rules4Game() && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOf() && !kindOfNamedOld() )
 	{
-		static const Int s_losIgnoresBuildings = ThingTemplate::ra3KindOfBit( "LINE_OF_SIGHT_IGNORES_BUILDINGS" );
-		if ( obj->getTemplate()->hasRA3KindOfBit( s_losIgnoresBuildings ) )
+		static const Int s_losIgnoresBuildings = RA3GameObjectTemplate::kindOfBit( "LINE_OF_SIGHT_IGNORES_BUILDINGS" );
+		if ( RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_losIgnoresBuildings ) )
 			return false;
 	}
 	const Real dx = from.x - to.x, dy = from.y - to.y;
@@ -3871,15 +3881,15 @@ Bool killBlockerQuicker( Object *obj, Object *blocker )
 	const BodyModuleInterface *body = blocker->getBodyModule();
 	const Real shots = ( body ? body->getHealth() : 0.0f ) / weapon->estimateWeaponDamage( obj, blocker );
 	const WeaponTemplate *tmpl = weapon->getTemplate();
-	Int frames = (Int)( tmpl->getAverageDelayBetweenShots() + 0.5f ) + (Int)tmpl->getRA3FiringDuration();
-	if ( !preAttackOld() && tmpl->hasRA3Times() )
+	Int frames = (Int)( RA3WeaponTemplate::of(tmpl).getAverageDelayBetweenShots() + 0.5f ) + (Int)RA3WeaponTemplate::of(tmpl).getRA3FiringDuration();
+	if ( !preAttackOld() && RA3WeaponTemplate::of(tmpl).hasRA3Times() )
 	{
 		// (f3d, IDA round 23 B 23.3.5) +236 PreAttackDelay, +240 FiringDuration: each (Min + Max + 1) >> 1 of the original's
 		// frames (15 a second), no draw (getRA3Frames would draw a random number)
-		const UnsignedInt aim = ( tmpl->getRA3TimeMin( WeaponTemplate::RA3_TIME_PREATTACK )
-			+ tmpl->getRA3TimeMax( WeaponTemplate::RA3_TIME_PREATTACK ) + 1 ) >> 1;
-		const UnsignedInt fire = ( tmpl->getRA3TimeMin( WeaponTemplate::RA3_TIME_FIRING )
-			+ tmpl->getRA3TimeMax( WeaponTemplate::RA3_TIME_FIRING ) + 1 ) >> 1;
+		const UnsignedInt aim = ( RA3WeaponTemplate::of(tmpl).getRA3TimeMin( RA3WeaponTemplate::RA3_TIME_PREATTACK )
+			+ RA3WeaponTemplate::of(tmpl).getRA3TimeMax( RA3WeaponTemplate::RA3_TIME_PREATTACK ) + 1 ) >> 1;
+		const UnsignedInt fire = ( RA3WeaponTemplate::of(tmpl).getRA3TimeMin( RA3WeaponTemplate::RA3_TIME_FIRING )
+			+ RA3WeaponTemplate::of(tmpl).getRA3TimeMax( RA3WeaponTemplate::RA3_TIME_FIRING ) + 1 ) >> 1;
 		const Int step = LOGICFRAMES_PER_SECOND >= 30 ? LOGICFRAMES_PER_SECOND / 15 : 1;
 		frames = (Int)( aim + fire ) * step;
 	}
@@ -3896,7 +3906,7 @@ Bool killBlockerQuicker( Object *obj, Object *blocker )
 		walk += ( b->x - a->x ) * ( b->x - a->x ) + ( b->y - a->y ) * ( b->y - a->y ) + ( b->z - a->z ) * ( b->z - a->z );
 	}
 	Real speed = 1.0f;
-	if ( const Locomotor *loco = ai->getCurLocomotor() )
+	if ( const RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
 	{
 		const BodyModuleInterface *own = obj->getBodyModule();
 		speed = loco->getMaxSpeedForCondition( own ? own->getDamageState() : BODY_PRISTINE );
@@ -4121,7 +4131,7 @@ public:
 					if ( RA3JetAIUpdate *jet = RA3AIUpdateInterface::fromAI(ra3Ai)->getRA3JetAIUpdate() )
 						jet->ra3SetHover( FALSE, nullptr );
 					ra3Ai->setLocomotorGoalNone();
-					if ( Locomotor *loco = ra3Ai->getCurLocomotor() )
+					if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ra3Ai)->getRA3CurLocomotor() )
 					{
 						loco->ra3HoldLeave();
 						Coord3D orbitCenter = *at;
@@ -4163,7 +4173,7 @@ public:
 			if ( RA3JetAIUpdate *jet = RA3AIUpdateInterface::fromAI(ai)->getRA3JetAIUpdate() )
 				jet->ra3SetHover( FALSE, nullptr );
 			ai->setLocomotorGoalNone();
-			if ( Locomotor *loco = ai->getCurLocomotor() )
+			if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
 			{
 				loco->ra3HoldLeave();
 				Coord3D orbitCenter = *at;
@@ -4201,10 +4211,10 @@ public:
 		if ( AIUpdateInterface *ra3Ai = obj->getAI() )
 			RA3AIUpdateInterface::fromAI(ra3Ai)->ra3AimExitSet( m_ra3KeptSet );
 		m_ra3KeptSet = (Int)LOCOMOTORSET_INVALID;
-		if ( Weapon::ra3PreFirePerTargetSetOn() )
-			obj->ra3LeftAimAll();
+		if ( RA3Weapon::ra3PreFirePerTargetSetOn() )
+			RA3WeaponSet::of(obj).ra3LeftAimAll();
 		else if ( Weapon *weapon = obj->getCurrentWeapon() )
-			weapon->ra3LeftAim();
+			RA3Weapon::orNone(weapon).ra3LeftAim();
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_AIMING_WEAPON ) );
 		// OpenCNC (Allied Playtest-17 #3, GGC_RA3_DEFENSE_STOP_CLEAR_OLD: 0x00717480 / 0x007F6090, E1 + E2)
 		// root aim states (mode 5 OffensiveStructureAIStateMachine 10 / 11 / 9) must clear FORCE_ATTACKING and turret/slot-turret targets on exit.
@@ -4229,7 +4239,7 @@ public:
 					RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargetPositions( nullptr );
 				}
 				obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
-				obj->clearRA3WeaponFiringConditions();
+				RA3ObjectExtension::clearWeaponFiringConditions(obj);
 				RA3WeaponSounds::stop( obj );
 			}
 		}
@@ -4313,11 +4323,11 @@ public:
 		if ( !isPosition() && attackMayNotChase( getMachineOwner(), goalOf( this ) ) )
 			return STATE_FAILURE;
 		// OpenCNC (rules 4, E275 12-18, TARGET_OBSTACLE: WPN-15, 7F6B40 -> 6D96F0, E1 + E2) set target as ignored obstacle for pathfinding
-		if ( !isPosition() && WeaponTemplate::ra3TargetObstacleOn() )
+		if ( !isPosition() && RA3WeaponTemplate::ra3TargetObstacleOn() )
 		{
 			Object *obj = getMachineOwner();
 			const Weapon *w = obj != nullptr ? obj->getCurrentWeapon() : nullptr;
-			if ( w != nullptr && w->getTemplate()->isRA3IgnoreTargetAsObstacle() )
+			if ( w != nullptr && RA3WeaponTemplate::of(w->getTemplate()).isRA3IgnoreTargetAsObstacle() )
 				if ( AIUpdateInterface *ai = obj->getAI() )
 					ai->ignoreObstacle( goalOf( this ) );
 		}
@@ -4349,10 +4359,10 @@ public:
 		releaseChild();
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
-			if ( !isPosition() && WeaponTemplate::ra3TargetObstacleOn() )
+			if ( !isPosition() && RA3WeaponTemplate::ra3TargetObstacleOn() )
 			{
 				const Weapon *w = obj->getCurrentWeapon();
-				if ( ( w != nullptr && w->getTemplate()->isRA3IgnoreTargetAsObstacle() ) ||
+				if ( ( w != nullptr && RA3WeaponTemplate::of(w->getTemplate()).isRA3IgnoreTargetAsObstacle() ) ||
 					 ( goalOf( this ) != nullptr && ai->getIgnoredObstacleID() == goalOf( this )->getID() ) )
 					ai->ignoreObstacle( nullptr );
 			}
@@ -4543,7 +4553,7 @@ void endAttack( Object *obj )
 		}
 	}
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_ATTACKING ) );
-	obj->clearRA3WeaponFiringConditions();
+	RA3ObjectExtension::clearWeaponFiringConditions(obj);
 	RA3WeaponSounds::stop( obj );
 }
 
@@ -5006,8 +5016,8 @@ void leavePath( Object *obj )
 	ai->friend_setCurrentGoalPathIndex( -1 );
 	ai->setPathExtraDistance( 0 );
 	ai->destroyPath();
-	if ( ai->getCurLocomotor() )
-		ai->getCurLocomotor()->setUsePreciseZPos( false );
+	if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
+		loco->setUsePreciseZPos( false );
 }
 
 /// (P-D PF-15 M-21; r34_results_B.md R34-19, E1 loco34.c) GGC_RA3_EXITLOCO_OLD=1: 7's locomotor sets as before (none taken)
@@ -5087,8 +5097,8 @@ public:
 		{
 			ai->friend_setCurrentGoalPathIndex( -1 );
 			ai->setPathExtraDistance( 0 );
-			if ( ai->getCurLocomotor() )
-				ai->getCurLocomotor()->setUsePreciseZPos( false );
+			if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
+				loco->setUsePreciseZPos( false );
 		}
 		else
 			leavePath( getMachineOwner() );
@@ -5202,10 +5212,11 @@ public:
 		m_wayID = (Int)way->getID();
 		if ( exact() )
 		{
-			if ( ai->getCurLocomotor() == nullptr )
+			RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
+			if ( loco == nullptr )
 				return STATE_FAILURE;
 			ai->setCanPathThroughUnits( TRUE );
-			ai->getCurLocomotor()->setAllowInvalidPosition( TRUE );
+			loco->setAllowInvalidPosition( TRUE );
 		}
 		return enterChild();
 	}
@@ -5218,7 +5229,7 @@ public:
 			return;
 		ai->setPathExtraDistance( 0 );
 		ai->destroyPath();
-		if ( Locomotor *loco = ai->getCurLocomotor() )
+		if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
 		{
 			loco->setUsePreciseZPos( false );
 			loco->setUltraAccurate( false );
@@ -5752,7 +5763,7 @@ Real secondScanMultiple( const Object *obj )
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_VISION_MULT_OLD");
 	if ( old != nullptr && old[0] == '1' )
 		return 1.0f;
-	return obj->getTemplate()->getRA3VisionScanMultiplier();
+	return RA3VisionInfo::of(obj->getTemplate()).getScanMultiplier();
 }
 
 /// 7FDBF0 (fsurvey.c, E1; 8370C0's / 802BC0's 1 and 0 -> 10): the owner's victim (Alt_or892: ours lookRound, idle) and
@@ -5841,8 +5852,8 @@ Bool guardPathLeaves( State *state, Int arg )
 			return false;
 		const Weapon *weapon = obj->getCurrentWeapon();
 		const Bool chaseOld = GGC_LOGIC_ENV("GGC_RA3_GUARD_CHASEWEAPON_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_CHASEWEAPON_OLD")[0] == '1';
-		if ( weapon != nullptr && !( chaseOld ? weapon->getTemplate()->isRA3CapableOfFollowingWaypoints()
-			: weapon->getTemplate()->isRA3ChaseWeapon() ) )
+		if ( weapon != nullptr && !( chaseOld ? RA3WeaponTemplate::of(weapon->getTemplate()).isRA3CapableOfFollowingWaypoints()
+			: RA3WeaponTemplate::of(weapon->getTemplate()).isRA3ChaseWeapon() ) )
 			return false;
 	}
 	const Real range = guardRange( obj );
@@ -6025,17 +6036,17 @@ Bool lineOfSightClear( const Object *obj, const Object *target, const Weapon *we
 	// R49B-15, 6DD370, E1 + E2)
 	if ( unitLosNew() )
 	{
-		if ( weapon == nullptr || target == nullptr || !weapon->getTemplate()->isRA3LineOfSightFlag() )
+		if ( weapon == nullptr || target == nullptr || !RA3WeaponTemplate::of(weapon->getTemplate()).isRA3LineOfSightFlag() )
 			return true;
-		if ( ( weapon->getTemplate()->isRA3MeleeWeapon() || weapon->getTemplate()->isRA3ContactWeapon() )
+		if ( ( RA3WeaponTemplate::of(weapon->getTemplate()).isRA3MeleeWeapon() || RA3WeaponTemplate::of(weapon->getTemplate()).isRA3ContactWeapon() )
 			&& fabs( obj->getPosition()->z - target->getPosition()->z ) < 20.0f )
 			return true;
 		ObjectID blocker = INVALID_ID;
 		return !attackViewBlocker( const_cast<Object *>( obj ), *obj->getPosition(), target, *target->getPosition(), &blocker );
 	}
-	if ( weapon == nullptr || target == nullptr || !weapon->getTemplate()->isRA3AttackNeedsLineOfSight() )
+	if ( weapon == nullptr || target == nullptr || !RA3WeaponTemplate::of(weapon->getTemplate()).isRA3AttackNeedsLineOfSight() )
 		return true;
-	if ( weapon->getTemplate()->isRA3MeleeWeapon() && fabs( obj->getPosition()->z - target->getPosition()->z ) < 20.0f )
+	if ( RA3WeaponTemplate::of(weapon->getTemplate()).isRA3MeleeWeapon() && fabs( obj->getPosition()->z - target->getPosition()->z ) < 20.0f )
 		return true;
 	return ThePartitionManager->isClearLineOfSightTerrain( obj, *obj->getPosition(), target, *target->getPosition() );
 }
@@ -6059,7 +6070,7 @@ Bool losCacheNew()
 /// (E242, LOS_CACHE) 759DF0's maxAge: [CE5884] = trunc(0.3 x 15 x G) = 4 (r49_result_B 5-1, the push at 759F83, E2)
 static const UnsignedInt LOS_MAXAGE_REQUEST = 4;
 
-/// 6DD370 (round 27 tu27.c, E1; R49-19 = R49B-15): no target -> clear; else the owner's cells (Object::ra3LosCacheFind): the target's
+/// 6DD370 (round 27 tu27.c, E1; R49-19 = R49B-15): no target -> clear; else the owner's cells (RA3ObjectExtension::losCacheFind): the target's
 /// cell with maxAge + its frame >= now -> its result as it is (the frame not moved, the next cell not moved); else 7F7990
 /// (lineOfSightClear, the weapon given only to it: a weapon without the flag is clear, and that is what the cell keeps for every weapon)
 /// into the target's own cell, or the one +0x254 names when it is in neither, the frame now, +0x254 the other cell (ra3LosCacheStore).
@@ -6075,16 +6086,18 @@ Bool lineOfSightCached( const Object *obj, const Object *target, const Weapon *w
 	static const Bool s_log = getenv( "GGC_RA3_LOS_CACHE_LOG" ) != nullptr && getenv( "GGC_RA3_LOS_CACHE_LOG" )[0] == '1';
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Int cell = 0;
-	if ( obj->ra3LosCacheFind( target->getID(), maxAge, now, cell ) )
+	RA3ObjectExtension *ext = RA3ObjectExtension::get( obj );
+	if ( ext != nullptr && ext->losCacheFind( target->getID(), maxAge, now, cell ) )
 	{
 		if ( s_log )
 			fprintf( stderr, "[loscache] f%u %u %s -> %u %s maxAge %u: cell %d kept (%s)\n", now, (unsigned)obj->getID(),
 				obj->getTemplate()->getName().str(), (unsigned)target->getID(), target->getTemplate()->getName().str(), maxAge, cell,
-				obj->ra3LosCacheClear( cell ) ? "clear" : "blocked" );
-		return obj->ra3LosCacheClear( cell );
+				ext->losCacheClear( cell ) ? "clear" : "blocked" );
+		return ext->losCacheClear( cell );
 	}
 	const Bool clear = lineOfSightClear( obj, target, weapon );
-	obj->ra3LosCacheStore( cell, target->getID(), now, clear );
+	if ( ext != nullptr )
+		ext->losCacheStore( cell, target->getID(), now, clear );
 	if ( s_log )
 		fprintf( stderr, "[loscache] f%u %u %s -> %u %s maxAge %u: cell %d computed (%s)\n", now, (unsigned)obj->getID(),
 			obj->getTemplate()->getName().str(), (unsigned)target->getID(), target->getTemplate()->getName().str(), maxAge, cell,
@@ -6114,7 +6127,7 @@ Bool losShotBlocks( const Object *obj, const Object *victim, const Weapon *weapo
 	// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a LOS-10-1 (b): R49-19 (b) / R49-15 (4), 6F9100: no request latch (+96) from this
 	// frame -> its PreFire -2 the next, E1 + E2; R50T-22 t50e R-c, E3) a PreFire under way is marked: it ends at the next weapon step
 	// (Weapon::ra3NoteLosRefused / ra3PreFireStep). GGC_RA3_LOS_PREFIRE_CANCEL_OLD=1: not marked, as before
-	weapon->ra3NoteLosRefused( obj );
+	RA3Weapon::orNone(weapon).ra3NoteLosRefused( obj );
 	return true;
 }
 
@@ -6394,7 +6407,7 @@ static void standHere( Object *obj )
 	if ( !( goalPos.x || goalPos.y || goalPos.z ) )
 		return;
 	TheAI->pathfinder()->updateGoal( obj, &goalPos, obj->getLayer() );
-	const Locomotor *loco = ai->getCurLocomotor();
+	const RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
 	if ( !( loco != nullptr && loco->isUltraAccurate() ) && TheAI->pathfinder()->goalPosition( obj, &goalPos ) )
 	{
 		if ( TheGameLogic->getFrame() <= 1 )
@@ -6418,7 +6431,7 @@ static void ra3TargetAcquire( Object *obj, Bool autoOn, Bool attackMoveToo )
 	ai->setCurrentVictim( nullptr );
 	for ( Int t = 0; t < MAX_TURRETS; ++t )
 		ai->setTurretTargetObject( (WhichTurretType)t, nullptr, FALSE );
-	if ( Weapon::ra3AbilityPostTargetExactOn() )
+	if ( RA3Weapon::ra3AbilityPostTargetExactOn() )
 		RA3AIUpdateInterface::fromAI(ai)->ra3SetSlotTurretTargets( nullptr, FALSE );
 }
 
@@ -7640,7 +7653,7 @@ static Bool ra3NearFootprint( const Object *obj, const Object *goal )
 /// the locomotor allowed into its footprint (setAllowInvalidPosition); the point is the goal's position (6FDB80, IDA
 /// round 22 C item 3, E1: the goal's position; with the template's +192 0x200 the centre of the box around all its
 /// geometries, turned with the goal, z the goal's: the same for one shape at the centre; for our objects with several
-/// RA3 shapes (GeometryInfo::getRA3Shapes) not taken: the flag has no name of ours, a gap). Generals'
+/// RA3 shapes (RA3GeometryInfo::shapesOf) not taken: the flag has no name of ours, a gap). Generals'
 /// enemy-took-it attack and held (DISABLED_HELD) cases are not the original's: not carried
 class RA3EnterGoalState : public SageState
 {
@@ -7664,8 +7677,8 @@ public:
 			// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: ENTER_AIRFIELD; R52TA-7: 7F5850) an aircraft parked at its
 			// airfield: the airfield, not the aircraft (ra3EnterIgnored); GGC_RA3_ENTER_AIRFIELD_OLD=1: the goal, as before
 			ai->ignoreObstacle( ra3EnterIgnored( goal ) );
-			if ( ai->getCurLocomotor() )
-				ai->getCurLocomotor()->setAllowInvalidPosition( true );
+			if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
+				loco->setAllowInvalidPosition( true );
 		}
 		RA3WeaponStatuses::set( obj, "ENTERING_GOAL", TRUE );
 		return enterChild();
@@ -7699,8 +7712,9 @@ public:
 		{
 			if ( !in54() )	// (S-C1) inside 54 it is 54's (its cleanup)
 				ai->ignoreObstacle( nullptr );
-			if ( ai->getCurLocomotor() && !( ra3EnterAirfieldRouteOn() && in54() ) )
-				ai->getCurLocomotor()->setAllowInvalidPosition( false );
+			if ( !( ra3EnterAirfieldRouteOn() && in54() ) )
+				if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
+					loco->setAllowInvalidPosition( false );
 		}
 		if ( m_entryToClear != INVALID_ID && !in54() )	// (S-C1) as the ignored object
 			if ( Object *goal = TheGameLogic->findObjectByID( m_entryToClear ) )
@@ -8066,7 +8080,7 @@ Bool captureWaitNearFor( const Object *obj, const Object *goal )
 	if ( TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER )	// (R35-27: no wait in a campaign)
 		return false;
 	const TAiData *d = TheAI->getAiData();
-	if ( !obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_CAN_CAPTURE ) || d->m_ra3CaptureWaitTime == 0.0f )
+	if ( !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CAN_CAPTURE ) || d->m_ra3CaptureWaitTime == 0.0f )
 		return false;
 	if ( !goal->isKindOf( KINDOF_STRUCTURE ) || obj->getRelationship( goal ) != ENEMIES )
 		return false;
@@ -8106,8 +8120,9 @@ public:
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
 			ai->ignoreObstacle( ra3EnterAirfieldRouteOn() ? ra3EnterIgnored( goal ) : goal );
-			if ( ra3EnterAirfieldRouteOn() && ai->getIgnoredObstacleID() != goal->getID() && ai->getCurLocomotor() )
-				ai->getCurLocomotor()->setAllowInvalidPosition( true );
+			if ( ra3EnterAirfieldRouteOn() && ai->getIgnoredObstacleID() != goal->getID() )
+				if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
+					loco->setAllowInvalidPosition( true );
 		}
 		if ( ContainModuleInterface *contain = goal->getContain() )
 		{
@@ -8129,8 +8144,9 @@ public:
 		if ( AIUpdateInterface *ai = obj->getAI() )
 		{
 			ai->ignoreObstacle( nullptr );
-			if ( ra3EnterAirfieldRouteOn() && ai->getCurLocomotor() )
-				ai->getCurLocomotor()->setAllowInvalidPosition( false );
+			if ( ra3EnterAirfieldRouteOn() )
+				if ( RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() )
+					loco->setAllowInvalidPosition( false );
 		}
 	}
 protected:
@@ -8405,14 +8421,14 @@ Bool ownerStatusBit( State *state, Int arg )
 Bool weaponNotFull( State *state, Int arg )
 {
 	const Object *obj = state->getMachineOwner();
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
 		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
 		if ( w == nullptr || w->getClipSize() <= 0 )
 			continue;
 		// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 80DDD0's 6DECF0 reads +0x1C, full while it reloads (7BDF60), R51A-8 / R51A-10, E2 + E3: a new
 		// plane in 1011 from the next frame, its weapons reloading) the clip's rounds (Weapon::ra3ReadsClipRounds); =1: as before
-		if ( Weapon::ra3ReadsClipRounds( obj ) ? (Int)w->ra3ClipRounds() < w->getClipSize()
+		if ( RA3Weapon::ra3ReadsClipRounds( obj ) ? (Int)RA3Weapon::orNone(w).ra3ClipRounds() < w->getClipSize()
 			 : ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP ) )
 			return true;
 	}
@@ -8452,12 +8468,12 @@ Bool weaponNeedsReload( State *state, Int arg )
 		return false;
 	if ( aircraftReloadOld() )
 		return true;
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	for ( Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i )
 	{
 		const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
 		// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: 7251E0 reads the clip's +28, full while it reloads, E2) the clip's rounds: a new plane
 		// reloading does not go home (WP17's reason gone); =1: as before
-		if ( weapon != nullptr && ( ( Weapon::ra3ReadsClipRounds( obj ) ? weapon->ra3ClipRounds() : weapon->getRemainingAmmo() ) != 0 ||
+		if ( weapon != nullptr && ( ( RA3Weapon::ra3ReadsClipRounds( obj ) ? RA3Weapon::orNone(weapon).ra3ClipRounds() : weapon->getRemainingAmmo() ) != 0 ||
 			 weapon->getTemplate()->getReloadType() == AUTO_RELOAD ) )
 			return false;
 	}
@@ -8489,7 +8505,7 @@ Bool tooCloseToStrafe( State *state, Int arg )
 	Object *obj = state->getMachineOwner();
 	const Object *goal = goalOf( state );
 	const AIUpdateInterface *ai = obj->getAI();
-	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	const RA3Locomotor *loco = ai ? RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() : nullptr;
 	if ( goal == nullptr || loco == nullptr )
 		return false;
 	const Real dx = obj->getPosition()->x - goal->getPosition()->x;
@@ -8602,7 +8618,7 @@ public:
 		{
 			Object *owner = getMachineOwner();
 			AIUpdateInterface *ai = owner->getAI();
-			Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+			RA3Locomotor *loco = ai != nullptr ? RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() : nullptr;
 			if ( loco != nullptr && RA3Mover::hoverFlyOn( owner, loco ) )
 				RA3AIUpdateInterface::fromAI(ai)->ra3MoverForHold()->ra3CarrySpeed( loco->ra3BrakePerStep( owner ) );
 		}
@@ -8806,7 +8822,7 @@ StateReturnType strafePointEnter( State *state )
 	Object *obj = state->getMachineOwner();
 	const Object *goal = goalOf( state );
 	const AIUpdateInterface *ai = obj->getAI();
-	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	const RA3Locomotor *loco = ai ? RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() : nullptr;
 	const Real lo = loco ? loco->getRA3AttackPathTrailMinScale() : 1.0f;
 	const Real hi = loco ? loco->getRA3AttackPathTrailMaxScale() : 1.0f;
 	const Real s = hi - lo > 0.0f ? GameLogicRandomValueReal( lo, hi ) : hi;
@@ -9378,9 +9394,9 @@ static Bool ra3AbilityReacquireOn()
 
 static Bool ra3AbilityNoTarget( UnsignedInt power )
 {
-	if ( power == 0 || !ra3AbilityReacquireOn() )
+	if ( power == 0 || !ra3AbilityReacquireOn() || !TheRA3SpecialPowerStore )
 		return FALSE;
-	const SpecialPowerTemplate *t = TheSpecialPowerStore->findSpecialPowerTemplateByID( power );
+	const RA3SpecialPowerTemplate *t = TheRA3SpecialPowerStore->findSpecialPowerTemplateByID( power );
 	return t != nullptr && t->ra3DoNotReacquireTarget();
 }
 
@@ -9393,7 +9409,7 @@ static Bool ra3AbilityKeepsTarget( Object *owner, Object *goal )
 		return FALSE;
 	// OpenCNC (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D9 / D10, 830470 lines 1578-1595 + 7EED50, E2)
 	// 95 UnitAIHoldFireState never runs 830470 (and 7EED50 -> 7053A0 clears targets); 830470 also skips re-attack while disabled
-	if ( Weapon::ra3AbilityPostTargetExactOn() )
+	if ( RA3Weapon::ra3AbilityPostTargetExactOn() )
 	{
 		if ( RA3AIUpdateInterface::fromAI(ai)->isRA3HoldFire() )
 			return FALSE;
@@ -9498,7 +9514,7 @@ State *makeDoSpecialPower( StateMachine *machine, const SageFsm::StateDef &def )
 Bool specialPowerDropped( State *state, Int arg )
 {
 	const RA3DoSpecialPowerState *s = static_cast<const RA3DoSpecialPowerState *>( state );
-	if ( TheSpecialPowerStore->findSpecialPowerTemplateByID( s->getPower() ) == nullptr )
+	if ( !TheRA3SpecialPowerStore || TheRA3SpecialPowerStore->findSpecialPowerTemplateByID( s->getPower() ) == nullptr )
 		return true;
 	static const Int noAbility = ra3Status( "NO_SPECIAL_ABILITY" );
 	static const Int scrambled = ra3Status( "SCRAMBLED" );
@@ -9506,8 +9522,8 @@ Bool specialPowerDropped( State *state, Int arg )
 	// (rules 4, S-A5 SCRAMBLE_ABILITY; r35 B R35-08, E2: 6FB480) scrambled, a power with CAN_NOT_BE_SCRAMBLED (0x10000000,
 	// P5) goes on; GGC_RA3_SCRAMBLE_ABILITY_OLD=1: dropped as any (as before)
 	if ( !( noAbility >= 0 && RA3WeaponStatuses::isOn( obj, noAbility ) ) && Pathfinder::ra3Rules4Game() &&
-	     !SpecialPowerTemplate::ra3ScrambleAbilityOld() )
-		if ( const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplateByID( s->getPower() ) )
+	     !RA3SpecialPowerTemplate::ra3ScrambleAbilityOld() )
+		if ( const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore->findSpecialPowerTemplateByID( s->getPower() ) )
 			if ( sp->ra3CannotBeScrambled() )
 				return false;
 	return ( noAbility >= 0 && RA3WeaponStatuses::isOn( obj, noAbility ) ) || ( scrambled >= 0 && RA3WeaponStatuses::isOn( obj, scrambled ) );

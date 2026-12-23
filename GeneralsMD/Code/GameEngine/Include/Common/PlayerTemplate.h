@@ -135,58 +135,6 @@ public:
 
   Bool isOldFaction() const { return m_oldFaction; }
 
-	/// OpenCNC (Red Alert 3, R6.7): the secret protocols. Rank points a second (TechRankPointsPerSecond), times the
-	/// threat level's multiplier
-	Int getRA3TechPointsPerSecond() const { return m_ra3TechPointsPerSecond; }
-	/// the object that holds the player's powers (SpellBookMP), made at the start
-	AsciiString getRA3SpellBook() const { return m_ra3SpellBook; }
-	/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-02): its PowerOutageTurnsOffRadar is false
-	/// ("RA3PowerOutageKeepsRadar = Yes", from its PlayerTemplate: the three factions'); under rules 4 a power outage leaves
-	/// the radar on (Player::onPowerBrownOutChange)
-	Bool getRA3PowerOutageKeepsRadar() const { return m_ra3PowerOutageKeepsRadar; }
-	/// a protocol and the upgrade the player gets with it (PlayerTechUpgradeBinding)
-	struct RA3TechUpgrade
-	{
-		ScienceType science;
-		AsciiString upgrade;
-	};
-	const std::vector<RA3TechUpgrade> &getRA3TechUpgrades() const { return m_ra3TechUpgrades; }
-	/// OpenCNC (Red Alert 3, rules 4; E220 12-08, 10'-e FACTION_UPGRADE: R48C-25) its InitialUpgrade list ("RA3InitialUpgrade = <upgrade>", by
-	/// name: the upgrades are defined later): completed at the player's start under rules 4 (Player.cpp ra3InitialUpgrades)
-	const std::vector<AsciiString> &getRA3InitialUpgrades() const { return m_ra3InitialUpgrades; }
-	/// the threat (RedAlertTemplate): the orange and red thresholds and the maximum; what a kill and a loss add (times
-	/// what the object cost); what goes away a second at the yellow, orange and red levels; the rank points' multiplier
-	/// at those levels
-	struct RA3Threat
-	{
-		Real orange = 0, red = 0, max = 0;
-		Real kill = 0, death = 0;
-		Real decay[3] = {0, 0, 0};
-		Real techPoints[3] = {1, 1, 1};
-	};
-	const RA3Threat &getRA3Threat() const { return m_ra3Threat; }
-	/// (R6.9 (4)) the attribute modifiers (Red Alert 3's AttributeModifier names) his objects have at the yellow, orange
-	/// and red threat levels (empty: none)
-	const AsciiString *getRA3ThreatEffects() const { return m_ra3ThreatEffects; }
-	/// (R6.9 (4)) the red alert (RedAlertTemplate): the structures' damage a second, the damage after increaseAfter
-	/// seconds, no building (not done), all seen by everyone, its attribute modifier, the announcements
-	struct RA3RedAlert
-	{
-		Real damage = 0, laterDamage = 0, increaseAfter = 0;
-		Bool noBuilding = FALSE, showAll = FALSE;
-		AsciiString effect, evaOwner, evaAlly, evaEnemy;
-	};
-	const RA3RedAlert &getRA3RedAlert() const { return m_ra3RedAlert; }
-	/// (R6.7 (6)) a protocol's production bonuses (TechProductionBonuses): the build cost, the build time, the ore a miner
-	/// brings (changes: -0.25 a quarter less), for the player that has it and for its allies
-	struct RA3TechBonus
-	{
-		ScienceType science;
-		Real mine[3] = {0, 0, 0};
-		Real allies[3] = {0, 0, 0};
-	};
-	const std::vector<RA3TechBonus> &getRA3TechBonuses() const { return m_ra3TechBonuses; }
-
 	static const FieldParse* getFieldParse();
 
 
@@ -197,12 +145,6 @@ protected:
 	static void parseProductionCostChange( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseProductionTimeChange( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseProductionVeterancyLevel( INI* ini, void *instance, void *store, const void* /*userData*/ );
-	static void parseRA3TechUpgrade( INI* ini, void *instance, void *store, const void* /*userData*/ );
-	static void parseRA3InitialUpgrade( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< (E220 12-08, 10'-e)
-	static void parseRA3Threat( INI* ini, void *instance, void *store, const void* /*userData*/ );
-	static void parseRA3ThreatEffects( INI* ini, void *instance, void *store, const void* /*userData*/ );
-	static void parseRA3RedAlert( INI* ini, void *instance, void *store, const void* /*userData*/ );
-	static void parseRA3TechBonus( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 private:
 
@@ -252,16 +194,6 @@ private:
 	AsciiString m_strMedallionNormal;
 	AsciiString m_strMedallionHilite;
 	AsciiString m_strMedallionSelected;
-
-	Int									m_ra3TechPointsPerSecond;		///< OpenCNC (Red Alert 3): getRA3TechPointsPerSecond
-	AsciiString					m_ra3SpellBook;							///< OpenCNC (Red Alert 3): getRA3SpellBook
-	Bool								m_ra3PowerOutageKeepsRadar = FALSE;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3PowerOutageKeepsRadar
-	std::vector<RA3TechUpgrade> m_ra3TechUpgrades;			///< OpenCNC (Red Alert 3): getRA3TechUpgrades
-	std::vector<AsciiString>		m_ra3InitialUpgrades;		///< OpenCNC (Red Alert 3, E220 12-08, 10'-e FACTION_UPGRADE): getRA3InitialUpgrades
-	RA3Threat						m_ra3Threat;								///< OpenCNC (Red Alert 3): getRA3Threat
-	AsciiString					m_ra3ThreatEffects[3];			///< OpenCNC (Red Alert 3, R6.9 (4)): getRA3ThreatEffects
-	RA3RedAlert					m_ra3RedAlert;							///< OpenCNC (Red Alert 3, R6.9 (4)): getRA3RedAlert
-	std::vector<RA3TechBonus> m_ra3TechBonuses;				///< OpenCNC (Red Alert 3): getRA3TechBonuses
 };
 
 // ----------------------------------------------------------------------------------------------

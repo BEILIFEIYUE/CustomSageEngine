@@ -34,9 +34,11 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3DOTManager.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
@@ -46,6 +48,8 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -216,23 +220,23 @@ RA3WeaponStatuses::~RA3WeaponStatuses()
 
 void RA3WeaponStatuses::initForObject(Object *obj)
 {
-	if (!obj || !obj->getTemplate() || !obj->getTemplate()->hasRA3ObjectStatuses())
+	if (!obj || !obj->getTemplate() || !RA3GameObjectTemplate::of(obj->getTemplate()).hasObjectStatuses())
 		return;
-	if (!obj->getRA3WeaponStatuses())
-		obj->setRA3WeaponStatuses(new RA3WeaponStatuses(obj));
+	if (!RA3ObjectExtension::weaponStatuses(obj))
+		RA3ObjectExtension::setWeaponStatuses(obj, new RA3WeaponStatuses(obj));
 	RA3Game::gapObjectCreated(obj);
-	for (const AsciiString &s : obj->getTemplate()->getRA3InitialStatuses())
+	for (const AsciiString &s : RA3GameObjectTemplate::of(obj->getTemplate()).getInitialStatuses())
 		set(obj, s.str(), TRUE);
-	if (AIUpdateInterface *ai = obj->getAI())
-		ai->applyLocomotorActiveState();
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj))
+		ra3Ai->applyRA3LocomotorState();
 }
 
 void RA3WeaponStatuses::destroyForObject(Object *obj)
 {
 	if (!obj)
 		return;
-	RA3WeaponStatuses *ws = obj->getRA3WeaponStatuses();
-	obj->setRA3WeaponStatuses(nullptr);
+	RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
+	RA3ObjectExtension::setWeaponStatuses(obj, nullptr);
 	delete ws;
 }
 
@@ -268,17 +272,17 @@ void RA3WeaponStatuses::tickActive(UnsignedInt now)
 		if (id == INVALID_ID)
 			continue;
 		Object *obj = TheGameLogic->findObjectByID(id);
-		RA3WeaponStatuses *ws = obj && !obj->isDestroyed() ? obj->getRA3WeaponStatuses() : nullptr;
+		RA3WeaponStatuses *ws = obj && !obj->isDestroyed() ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 		if (!ws)
 		{
-			if (obj && obj->getRA3WeaponStatuses())
-				obj->getRA3WeaponStatuses()->m_inActiveList = FALSE;
+			if (obj && RA3ObjectExtension::weaponStatuses(obj))
+				RA3ObjectExtension::weaponStatuses(obj)->m_inActiveList = FALSE;
 			s_activeObjectIds[idx] = INVALID_ID;
 			continue;
 		}
 		ws->tickOne(now);
 		obj = TheGameLogic->findObjectByID(id);
-		ws = obj && !obj->isDestroyed() ? obj->getRA3WeaponStatuses() : nullptr;
+		ws = obj && !obj->isDestroyed() ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 		if (!ws || !ws->hasActiveTimers())
 		{
 			if (ws)
@@ -336,10 +340,10 @@ Int RA3WeaponStatuses::slotOf(const char *status) const
 {
 	if (!m_obj || !m_obj->getTemplate())
 		return -1;
-	for (const AsciiString &r4 : m_obj->getTemplate()->getRA3Rules4Statuses())
+	for (const AsciiString &r4 : RA3GameObjectTemplate::of(m_obj->getTemplate()).getRules4Statuses())
 		if (r4.compareNoCase(status) == 0 && !abilityWeaponSetOn())
 			return -1;
-	const std::vector<AsciiString> &list = m_obj->getTemplate()->getRA3WeaponStatusSlots();
+	const std::vector<AsciiString> &list = RA3GameObjectTemplate::of(m_obj->getTemplate()).getWeaponStatusSlots();
 	const Int slots = WEAPONSET_RA3_STATUS_8 - WEAPONSET_RA3_STATUS_1 + 1;
 	for (Int i = 0; i < (Int)list.size() && i < slots; ++i)
 		if (list[i].compareNoCase(status) == 0)
@@ -375,7 +379,7 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::protectorAdd(Object *obj, ObjectID protector)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws)
 		return;
 	if (std::find(ws->m_ra3Protectors.begin(), ws->m_ra3Protectors.end(), protector) != ws->m_ra3Protectors.end())
@@ -386,7 +390,7 @@ void RA3WeaponStatuses::protectorAdd(Object *obj, ObjectID protector)
 
 void RA3WeaponStatuses::protectorRemove(Object *obj, ObjectID protector)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws)
 		return;
 	std::vector<ObjectID>::iterator it = std::find(ws->m_ra3Protectors.begin(), ws->m_ra3Protectors.end(), protector);
@@ -398,14 +402,14 @@ void RA3WeaponStatuses::protectorRemove(Object *obj, ObjectID protector)
 
 const std::vector<ObjectID> *RA3WeaponStatuses::protectors(const Object *obj)
 {
-	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	return ws ? &ws->m_ra3Protectors : nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::ra3LeecherAdd(Object *obj, ObjectID leecher)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || leecher == obj->getID() || leecher == INVALID_ID)
 		return;
 	if (std::find(ws->m_ra3Leechers.begin(), ws->m_ra3Leechers.end(), leecher) == ws->m_ra3Leechers.end())
@@ -414,7 +418,7 @@ void RA3WeaponStatuses::ra3LeecherAdd(Object *obj, ObjectID leecher)
 
 void RA3WeaponStatuses::ra3LeecherRemove(Object *obj, ObjectID leecher)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws)
 		return;
 	std::vector<ObjectID>::iterator it = std::find(ws->m_ra3Leechers.begin(), ws->m_ra3Leechers.end(), leecher);
@@ -424,13 +428,13 @@ void RA3WeaponStatuses::ra3LeecherRemove(Object *obj, ObjectID leecher)
 
 const std::vector<ObjectID> *RA3WeaponStatuses::ra3Leechers(const Object *obj)
 {
-	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	return ws ? &ws->m_ra3Leechers : nullptr;
 }
 
 void RA3WeaponStatuses::ra3LeechQueue(Object *obj, const DamageInfoInput &in, UnsignedInt due)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws)
 		return;
 	RA3LeechHit hit;
@@ -472,7 +476,7 @@ void RA3WeaponStatuses::ra3LeechDeliver(UnsignedInt now)
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponStatuses::turnedToSet(Object *obj, ObjectID armor, UnsignedInt frame)
 {
-	if (RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr)
+	if (RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr)
 	{
 		ws->m_ra3TurnedTo = armor;
 		ws->m_ra3TurnedFrame = frame;
@@ -481,7 +485,7 @@ void RA3WeaponStatuses::turnedToSet(Object *obj, ObjectID armor, UnsignedInt fra
 
 ObjectID RA3WeaponStatuses::turnedTo(const Object *obj, UnsignedInt *frame)
 {
-	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (frame)
 		*frame = ws ? ws->m_ra3TurnedFrame : 0;
 	return ws ? ws->m_ra3TurnedTo : INVALID_ID;
@@ -490,7 +494,7 @@ ObjectID RA3WeaponStatuses::turnedTo(const Object *obj, UnsignedInt *frame)
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws)
 		return FALSE;
 	const Int index = statusIndex(status);
@@ -505,21 +509,21 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 	}
 	const Int slot = ws->slotOf(status);
 	if (slot >= 0)
-		obj->setRA3WeaponSetFlag((WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot), on);
+		RA3ObjectExtension::setWeaponSetFlag(obj, (WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot), on);
 	else
-		obj->ra3RefreshNativeWeaponSet();
+		RA3ObjectExtension::refreshNativeWeaponSet(obj);
 	return index >= 0 || slot >= 0;
 }
 
 void RA3WeaponStatuses::setRA3PowersOnlyLow(Object *obj, Bool low)
 {
-	if (RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr)
+	if (RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr)
 		ws->m_powersOnlyLow = low;
 }
 
 Bool RA3WeaponStatuses::isRA3PowersOnlyLow(const Object *obj)
 {
-	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	return ws != nullptr && ws->m_powersOnlyLow;
 }
 
@@ -561,7 +565,7 @@ void RA3WeaponStatuses::setByEngine(Object *obj, const char *status, Bool on)
 
 Bool RA3WeaponStatuses::isOn(const Object *obj, const char *status)
 {
-	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws)
 		return FALSE;
 	const Int index = statusIndex(status);
@@ -577,7 +581,7 @@ Bool RA3WeaponStatuses::isOnForWeaponSlot(const Object *obj, const char *status)
 {
 	if (!obj || !status)
 		return FALSE;
-	const RA3WeaponStatuses *ws = obj->getRA3WeaponStatuses();
+	const RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
 	if (!ws)
 	{
 		const Int engineBit = ObjectStatusMaskType::getSingleBitFromName(status);
@@ -585,7 +589,7 @@ Bool RA3WeaponStatuses::isOnForWeaponSlot(const Object *obj, const char *status)
 	}
 	if (obj->getTemplate())
 	{
-		for (const AsciiString &r4 : obj->getTemplate()->getRA3Rules4Statuses())
+		for (const AsciiString &r4 : RA3GameObjectTemplate::of(obj->getTemplate()).getRules4Statuses())
 			if (r4.compareNoCase(status) == 0 && !abilityWeaponSetOn())
 				return FALSE;
 	}
@@ -594,7 +598,7 @@ Bool RA3WeaponStatuses::isOnForWeaponSlot(const Object *obj, const char *status)
 
 Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 {
-	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || index < 0 || index >= STATUS_WORDS * 32)
 		return FALSE;
 	if ((ws->m_on[index >> 5] >> (index & 31) & 1) != 0)
@@ -613,7 +617,7 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 
 Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedInt until)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || condition < 0 || condition >= MODELCONDITION_COUNT)
 		return FALSE;
 	obj->setModelConditionState((ModelConditionFlagType)condition);
@@ -635,7 +639,7 @@ Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedIn
 
 Bool RA3WeaponStatuses::setTimedStatus(Object *obj, Int index, UnsignedInt from, UnsignedInt until)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	const char *name = statusNameOf(index);
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (!ws || index < 0 || index >= STATUS_WORDS * 32 || name == nullptr || until <= now || until <= from)
@@ -684,7 +688,7 @@ void RA3WeaponStatuses::xfer(Xfer *xfer)
 		}
 	}
 	if (m_obj)
-		ExperienceTracker::ra3XferRA3(xfer, m_obj);
+		RA3ExperienceTracker::xferRA3State(xfer, m_obj);
 	{
 		UnsignedShort count = (UnsignedShort)m_ra3Protectors.size();
 		xfer->xferUnsignedShort(&count);
@@ -731,7 +735,7 @@ namespace
 Bool fieldReinvisRuleOn(const Object *obj)
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_REINVIS_OLD");
-	const Real delay = (obj && obj->getTemplate()) ? obj->getTemplate()->getRA3ReinvisibilityDelay() : -1.0f;
+	const Real delay = (obj && obj->getTemplate()) ? RA3GameObjectTemplate::of(obj->getTemplate()).getReinvisibilityDelay() : -1.0f;
 	return delay >= 0.0f && !(v != nullptr && v[0] == '1') && Pathfinder::ra3Rules4Game();
 }
 
@@ -748,7 +752,7 @@ void fieldInvisLog(const Object *self, const char *what, UnsignedInt reinvisFram
 		return;
 	fprintf(stderr, "[ra3field] f%u %u %s %s; the weapon states at the frame's start %d %d %d, IS_FIRING_WEAPON %d, reinvisibility frame %u, %s\n",
 		(unsigned)TheGameLogic->getFrame(), (unsigned)self->getID(), self->getTemplate()->getName().str(), what,
-		self->ra3WeaponStateAtFrameStart(0), self->ra3WeaponStateAtFrameStart(1), self->ra3WeaponStateAtFrameStart(2),
+		RA3ObjectExtension::weaponStateAtFrameStart(self, 0), RA3ObjectExtension::weaponStateAtFrameStart(self, 1), RA3ObjectExtension::weaponStateAtFrameStart(self, 2),
 		self->getStatusBits().test(OBJECT_STATUS_IS_FIRING_WEAPON) ? 1 : 0, (unsigned)reinvisFrame,
 		fieldFireStatusRuleOn() ? "the weapons' states (FIELD_FIRESTATUS)" : "IS_FIRING_WEAPON (FIELD_FIRESTATUS_OLD)");
 }
@@ -772,7 +776,7 @@ void RA3WeaponStatuses::noteFieldSeen(UnsignedInt now)
 {
 	if (m_obj && fieldReinvisRuleOn(m_obj))
 	{
-		const Real delay = m_obj->getTemplate()->getRA3ReinvisibilityDelay();
+		const Real delay = RA3GameObjectTemplate::of(m_obj->getTemplate()).getReinvisibilityDelay();
 		m_fieldInvisReinvisFrame = now + 1 + (UnsignedInt)(Int)(1.0f * 15.0f * delay);
 	}
 }
@@ -786,7 +790,7 @@ Bool RA3WeaponStatuses::allowedToFieldStealth() const
 {
 	if (!m_obj || !m_obj->getStatusBits().test(OBJECT_STATUS_CAN_STEALTH))
 		return FALSE;
-	const Int ra3Busy = fieldFireStatusRuleOn() ? m_obj->ra3WeaponBusyAtFrameStart() : -1;
+	const Int ra3Busy = fieldFireStatusRuleOn() ? RA3ObjectExtension::weaponBusyAtFrameStart(m_obj) : -1;
 	if (ra3Busy > 0)
 		return FALSE;
 	if (ra3Busy < 0 && m_obj->getStatusBits().test(OBJECT_STATUS_IS_FIRING_WEAPON))
@@ -814,7 +818,7 @@ void RA3WeaponStatuses::grantFieldInvisibility(Object *obj, UnsignedInt frames)
 			stealth->receiveGrant(TRUE, frames);
 		return;
 	}
-	RA3WeaponStatuses *ws = obj->getRA3WeaponStatuses();
+	RA3WeaponStatuses *ws = RA3ObjectExtension::weaponStatuses(obj);
 	if (!ws)
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -838,7 +842,7 @@ void RA3WeaponStatuses::grantFieldInvisibility(Object *obj, UnsignedInt frames)
 
 void RA3WeaponStatuses::revokeFieldInvisibility(Object *obj)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || !ws->m_fieldInvisEnabled)
 		return;
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -856,7 +860,7 @@ void RA3WeaponStatuses::revokeFieldInvisibility(Object *obj)
 
 void RA3WeaponStatuses::markFieldInvisibilityDetected(Object *obj, UnsignedInt numFrames)
 {
-	RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || !ws->m_fieldInvisEnabled || !TheGameLogic)
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -866,7 +870,7 @@ void RA3WeaponStatuses::markFieldInvisibilityDetected(Object *obj, UnsignedInt n
 
 Bool RA3WeaponStatuses::hasFieldInvisibilityGrant(const Object *obj)
 {
-	const RA3WeaponStatuses *ws = obj ? obj->getRA3WeaponStatuses() : nullptr;
+	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	return ws != nullptr && ws->m_fieldInvisEnabled;
 }
 

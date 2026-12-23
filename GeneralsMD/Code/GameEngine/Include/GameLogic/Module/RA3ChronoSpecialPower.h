@@ -24,7 +24,7 @@ class Waypoint;
 
 #include <vector>
 
-class FXList;
+class RA3FXList;
 class ObjectCreationList;
 class ThingTemplate;
 
@@ -72,9 +72,9 @@ public:
 	// TeleportStoredObjectsUpdate's Shader (a ShaderOverride, by name; the Chronal Rift's ShaderOverride_ObjectsChronoRift), on the module
 	// that carries the teleport out; empty: none (the swap's, the Chronosphere's). Read only under rules 4 (GGC_RA3_RIFT_SHADER_OLD)
 	AsciiString m_ra3RiftShader;
-	const FXList *m_ra3InitiateFX = nullptr;
-	const FXList *m_ra3TriggerFX = nullptr;
-	const FXList *m_ra3TargetFX = nullptr;
+	const RA3FXList *m_ra3InitiateFX = nullptr;
+	const RA3FXList *m_ra3TriggerFX = nullptr;
+	const RA3FXList *m_ra3TargetFX = nullptr;
 
 	RA3ChronoSpecialPowerModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -120,7 +120,7 @@ public:
 	Bool ra3RiftSplit() const;
 	/// (rules 4, E219) the rift's teleport (RA3RiftTeleport) is no module for its power while not ra3RiftTeleportOn (inert: the computer,
 	/// the interface, the messages do not find it)
-	virtual Bool isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const override;
+	virtual Bool isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const override;
 	/// (rules 4) the original's teleport data on this module (the importer's RA3InitialDelay ...)
 	Bool ra3HasTeleportData() const { return data()->m_ra3InitialDelay >= 0.0f; }
 	/// (rules 4) this one goes the original's way: ra3TimeOn, and it (or, a store, its linked teleport) has the teleport data

@@ -30,7 +30,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3MonitorConditionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -42,7 +42,7 @@ void RA3MonitorConditionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "PreDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3MonitorConditionUpdateModuleData, m_preDelay) },
 		{ "PostDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3MonitorConditionUpdateModuleData, m_postDelay) },
 		{ "DumpOre", INI::parseBool, nullptr, offsetof(RA3MonitorConditionUpdateModuleData, m_dumpOre) },
-		{ "OCL", INI::parseObjectCreationList, nullptr, offsetof(RA3MonitorConditionUpdateModuleData, m_ocl) },
+		{ "OCL", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3MonitorConditionUpdateModuleData, m_ocl) },
 		{ "LaterObject", RA3MonitorConditionUpdateModuleData::parseNames, nullptr, offsetof(RA3MonitorConditionUpdateModuleData, m_laterObjects) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -124,7 +124,7 @@ UpdateSleepTime RA3MonitorConditionUpdate::update()
 	if (d->m_dumpOre)
 	{
 		// (723E30) its OCL at the object; its load emptied, its look with it (the last box: CARRYING off)
-		ObjectCreationList::create(d->m_ocl, obj, nullptr);
+		RA3ObjectCreationList::create(d->m_ocl, obj, nullptr);
 		AIUpdateInterface *ai = obj->getAIUpdateInterface();
 		if (SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr)
 		{

@@ -24,7 +24,7 @@
 
 #pragma once
 
-#include "GameLogic/Module/UpgradeModule.h"
+#include "GameLogic/Module/RA3UpgradeModule.h"
 
 #include <vector>
 
@@ -35,7 +35,7 @@ public:
 	struct Entry
 	{
 		AsciiString upgradeName;
-		mutable UpgradeMaskType mask;
+		mutable RA3UpgradeMaskType mask;
 		mutable Bool maskInit = FALSE;
 
 		void resolveMask() const;
@@ -48,7 +48,7 @@ public:
 
 //-------------------------------------------------------------------------------------------------
 class RA3WeaponSetUpdate : public BehaviorModule,
-                           public UpgradeModuleInterface
+                           public RA3UpgradeMuxInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3WeaponSetUpdate, "RA3WeaponSetUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3WeaponSetUpdate, RA3WeaponSetUpdateModuleData )
@@ -56,17 +56,16 @@ class RA3WeaponSetUpdate : public BehaviorModule,
 public:
 	RA3WeaponSetUpdate( Thing *thing, const ModuleData *moduleData );
 
-	static Int getInterfaceMask() { return MODULEINTERFACE_UPGRADE; }
-	virtual UpgradeModuleInterface *getUpgrade() override { return this; }
+	static Int getInterfaceMask() { return 0; }
 
-	// UpgradeModuleInterface
+	// RA3UpgradeMuxInterface
 	virtual Bool isAlreadyUpgraded() const override { return m_activeIndex > 0; }
-	virtual Bool attemptUpgrade( const UpgradeMaskType &keyMask ) override;
-	virtual Bool wouldUpgrade( const UpgradeMaskType &keyMask ) const override;
-	virtual Bool resetUpgrade( const UpgradeMaskType &keyMask ) override;
+	virtual Bool attemptUpgrade( const RA3UpgradeMaskType &keyMask ) override;
+	virtual Bool wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const override;
+	virtual Bool resetUpgrade( const RA3UpgradeMaskType &keyMask ) override;
 	virtual Bool isSubObjectsUpgrade() override { return FALSE; }
 	virtual void forceRefreshUpgrade() override;
-	virtual Bool testUpgradeConditions( const UpgradeMaskType &keyMask ) const override;
+	virtual Bool testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const override;
 
 private:
 	Int m_activeIndex = 0; ///< 1-based active weapon upgrade index (0 = none)

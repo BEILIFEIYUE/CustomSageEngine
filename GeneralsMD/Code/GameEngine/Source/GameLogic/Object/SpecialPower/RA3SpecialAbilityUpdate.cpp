@@ -28,45 +28,45 @@
 #include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
-#include "Common/Upgrade.h"
 #include "Common/DrawModule.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/CreateModule.h"
-#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "Common/BitFlagsIO.h"
 #include "Common/GameAudio.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, E147 RP11 (c)-2) RA3Mover::takePose
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
-#include "GameLogic/ExperienceTracker.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"	// (rules 4, SM-17) LOSE_STEALTH_ON_TRIGGER
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/TurretAI.h"
 #include "GameLogic/RA3Scripts.h"
@@ -78,6 +78,11 @@
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 // (R6.10) how near a place one that stopped going there counts as there: a pathfinding cell and a half
 static const Real ARRIVED_NEAR = 15.0f;
@@ -90,7 +95,7 @@ static const Real APPROACH_NEAR = 200.0f;
 //-------------------------------------------------------------------------------------------------
 static void parseFilter(INI *ini, void *, void *store, const void *)
 {
-	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	static_cast<RA3ObjectFilter *>(store)->parse(ini);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -114,7 +119,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_specialPowerTemplate) },
 		{ "Weapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_weapon) },
 		{ "StartAbilityRange", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_startAbilityRange) },
 		{ "UnpackTime", parseAbilityTime, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_unpackTime) },
@@ -133,9 +138,9 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ExitClearStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_exitClearStatus) },
 		{ "DominateRadius", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominateRadius) },
 		{ "DominateFilter", parseFilter, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominateFilter) },
-		{ "DominatedFX", INI::parseFXList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominatedFX) },
+		{ "DominatedFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_dominatedFX) },
 		{ "ReplaceWith", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceWith) },
-		{ "ProjectileReplaceOCL", INI::parseObjectCreationList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_projectileReplaceOCL) },
+		{ "ProjectileReplaceOCL", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_projectileReplaceOCL) },
 		{ "ReplaceUnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceUnpackTime) },
 		{ "RA3ReplaceUnpackFrames", INI::parseInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_ra3ReplaceUnpackFrames) },
 		{ "ReplaceOptions", RA3SpecialAbilityUpdateModuleData::parseReplaceOptions, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_replaceOptions) },
@@ -143,7 +148,7 @@ void RA3SpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "AssemblyTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyTime) },
 		{ "AssemblyCondition", INI::parseAsciiString, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_assemblyCondition) },
 		{ "BusyDuringAssembly", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_busyDuringAssembly) },
-		{ "ChainedPower", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_chainedPower) },
+		{ "ChainedPower", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_chainedPower) },
 		{ "SwitchLocomotors", INI::parseIndexList, SwitchLocomotorsNames, offsetof(RA3SpecialAbilityUpdateModuleData, m_switchLocomotors) },
 		{ "LandingRange", INI::parseReal, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_landingRange) },
 		{ "Teleport", INI::parseBool, nullptr, offsetof(RA3SpecialAbilityUpdateModuleData, m_teleport) },
@@ -240,7 +245,7 @@ static Bool rauBeamAbilityOn()
 	const char *beamOld = GGC_LOGIC_ENV("GGC_RAU_BEAM_ABILITY_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(beamOld && beamOld[0] == '1');
 }
-void RA3SpecialAbilityUpdate::rauNotePowerSelected(Object *obj, const SpecialPowerTemplate *sp, Bool selected)
+void RA3SpecialAbilityUpdate::rauNotePowerSelected(Object *obj, const RA3SpecialPowerTemplate *sp, Bool selected)
 {
 	if (!obj || (!rauProjReplaceOn() && !rauBeamAbilityOn()))
 		return;
@@ -406,13 +411,13 @@ static Bool isPlacedLikeStructure( const ThingTemplate *tt )
 	if (tt->isKindOf(KINDOF_STRUCTURE))
 		return TRUE;
 	// Uprising Giga-Fortress: VEHICLE with UNIT_BUILT_LIKE_STRUCTURE + UnitUnpackUpdate + water Buildability
-	return RA3StructureUnpackUpdate::dataOf(tt) != nullptr && RA3Buildability::dataOf(tt) != nullptr;
+	return RA3StructureUnpackUpdate::dataOf(tt) != nullptr && RA3ProjectedBuildabilityInfo::of(tt) != nullptr;
 }
 
 /// (E218, REPLACE_STRUCT_GATE) a ReplaceSelf looks for room: what it becomes is a STRUCTURE (=1: its CHECK_BUILD_ASSISTANT)
 static Bool replaceNeedsRoom( const RA3SpecialAbilityUpdateModuleData *d )
 {
-	if (d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf())
+	if (d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf())
 		return FALSE; // Uprising ProjectileReplaceSelfSpecialAbility leaps to target first
 	if (!replaceStructGateOn())
 		return (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CHECK_BUILD_ASSISTANT) != 0;
@@ -529,7 +534,7 @@ static void setStatus(Object *obj, const AsciiString &status, Bool on)
 
 //-------------------------------------------------------------------------------------------------
 RA3SpecialAbilityUpdate::RA3SpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_atPos(FALSE),
+	: UpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_target(INVALID_ID), m_atPos(FALSE),
 	  m_moving(FALSE), m_stateEnd(0), m_heldForReplace(FALSE), m_assembled(INVALID_ID), m_offWork(FALSE),
 	  m_bestDistance(1.0e9f), m_bestFrame(0), m_angle(INVALID_ANGLE)
 {
@@ -560,7 +565,7 @@ Bool RA3SpecialAbilityUpdate::ra3CanRetriggerReplace() const
 //-------------------------------------------------------------------------------------------------
 /** Its special power: at a unit, a place, or none (around itself). Not while it is still at the last one. */
 //-------------------------------------------------------------------------------------------------
-Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
+Bool RA3SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate,
 	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt commandOptions )
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -894,13 +899,22 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		// start range at the ground
 		if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && d->m_landingRange > range)
 			if (AIUpdateInterface *ai = obj->getAI())
-				if (Locomotor *loco = ai->getCurLocomotor())
+			{
+				if (RA3Locomotor *ra3Loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor())
+				{
+					ra3Loco->restorePreferredHeightFromTemplate();
+					const Real full = ra3Loco->getPreferredHeight();
+					const Real k = dist >= d->m_landingRange ? 1.0f : (dist <= range ? 0.0f : (dist - range) / (d->m_landingRange - range));
+					ra3Loco->setPreferredHeight(full * k);
+				}
+				else if (Locomotor *loco = ai->getCurLocomotor())
 				{
 					loco->restorePreferredHeightFromTemplate();
 					const Real full = loco->getPreferredHeight();
 					const Real k = dist >= d->m_landingRange ? 1.0f : (dist <= range ? 0.0f : (dist - range) / (d->m_landingRange - range));
 					loco->setPreferredHeight(full * k);
 				}
+			}
 		// OpenCNC (rules 4, SM-17; IDA R34-14, E1 opts34.c + E2 8107C0 / 73FB70 / 7F44D0) the original's ability machine 8107C0:
 		// its 1 (SA_AIApproachTargetState) succeeds as soon as it is in range (7F23F0 -> 73FB70: ra3InStartRange, Options bit 20 at
 		// a place less its own radius) or when its walk there is over; its conditions (C5932C) also send it to 83 (the goal set
@@ -980,7 +994,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			!m_atPos && m_target == INVALID_ID && !m_moving && !d->m_faceTarget &&
 			d->m_unpackTime == 0 && d->m_packTime == 0 && d->m_beamDuration == 0 &&
 			d->m_replaceWith.empty() && d->m_assemble.empty() && d->m_weapon != nullptr &&
-			!d->m_weapon->isRA3ProjectileSelf();
+			!RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf();
 		if (fsmOld())
 		{
 			if (m_moving && obj->getAI())
@@ -1112,7 +1126,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			}
 		// (R6.4) about to become a building: only where it may stand (else nothing happens)
 		// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, GGC_RA3_REPLACE_STRUCT_GATE_OLD) a STRUCTURE replacement (=1: CHECK_BUILD_ASSISTANT)
-		const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf();
+		const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf();
 		if (!d->m_replaceWith.empty() && !rauSelfProj && replaceNeedsRoom(d) &&
 		    !canReplaceHere())
 		{
@@ -1240,19 +1254,19 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				if (AIUpdateInterface *ai = o->getAI())
 					RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 				if (d->m_dominatedFX)
-					FXList::doFXObj(d->m_dominatedFX, o);
+					RA3FXList::doFXObj(d->m_dominatedFX, o);
 			}
 		}
 		++s_ownCalls;	// (S-A2, K) to the chained power's end
 		// (R5.13) a weapon whose projectile is the object itself (ProjectileSelf: the Sickle's leap): it flies there
-		RA3BezierProjectileUpdate *self = d->m_weapon && d->m_weapon->isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
+		RA3BezierProjectileUpdate *self = d->m_weapon && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
 		if (d->m_beamDuration > 0)
 		{
 			if (target)
 				m_targetPos = *target->getPosition();
 			else if (aimPoint(aim))
 				m_targetPos = aim;
-			if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
+			if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPowerTemplate))
 				spm->markSpecialPowerTriggered(&m_targetPos);
 			if (d->m_triggerSound.isNotEmpty() && TheAudio)
 			{
@@ -1271,7 +1285,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		if (self)
 		{
 			if (d->m_projectileReplaceOCL != nullptr && !rauProjReplaceOn())
-				ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
+				RA3ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
 			aimPoint(aim);
 			noTargetScatter(aim, target, m_atPos, d->m_weapon);	// (S-A2, B6)
 			self->launch(d->m_weapon, target, aim);
@@ -1282,9 +1296,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			// weapon reaches 80)
 			// (2026-10-29, the user's issue) from the bones of the game's weapon slot the ability names (WeaponSlotID,
 			// WeaponSlotType: the carrier's EMP missile from slot 2's RunwayTakeOff, not the drones' slot 1 of the engine
-			// PRIMARY), while it fires (Drawable::ra3FiringSlot). GGC_RA3_ABILITY_SLOT_OLD=1: the engine PRIMARY's, as before
+			// PRIMARY), while it fires (RA3DrawableExtension::firingSlot). GGC_RA3_ABILITY_SLOT_OLD=1: the engine PRIMARY's, as before
 			const Bool slotOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_SLOT_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_SLOT_OLD")[0] == '1';
-			Int *firing = Drawable::ra3FiringSlot();
+			Int *firing = RA3DrawableExtension::firingSlot();
 			if (d->m_weaponSlotId >= 0 && !slotOld)
 			{
 				firing[0] = d->m_weaponSlotId;
@@ -1293,9 +1307,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 			}
 			// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b R50-28 (1): 7CBA60 WeaponFireSpecialAbilityUpdate calls 747810 before its
 			// shot, each time, E2) its temporary weapon chooses its contact point at its victim (WeaponStore::RA3AbilityWeaponScope)
-			const WeaponStore::RA3AbilityWeaponScope ra3AbilityWeapon;
+			const RA3WeaponTemplateStore::RA3AbilityWeaponScope ra3AbilityWeapon;
 			if (target)
-				TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, obj, target);
+				TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_weapon, obj, target);
 			else
 			{
 				aimPoint(aim);
@@ -1307,7 +1321,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		aimPoint(aim);
 		if (logAbility())
 			fprintf(stderr, "[ra3ability] frame %u %s: triggered%s\n", now, obj->getTemplate()->getName().str(), d->m_weapon ? ", fired" : "");
-		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPowerTemplate))
 			spm->markSpecialPowerTriggered(&aim);
 		if (d->m_triggerSound.isNotEmpty() && TheAudio)
 		{
@@ -1317,7 +1331,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		}
 		// (multi-game 1.3.10) the power it chains to (ChainedButton), at the same target
 		if (d->m_chainedPower)
-			if (SpecialPowerModuleInterface *next = obj->getSpecialPowerModule(d->m_chainedPower))
+			if (RA3SpecialPowerModule *next = RA3ObjectExtension::specialPowerModule(obj, d->m_chainedPower))
 			{
 				if (target)
 					next->doSpecialPowerAtObject(target, 0);
@@ -1340,8 +1354,12 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 		else if (d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND)
 		{
 			if (AIUpdateInterface *ai = obj->getAI())
-				if (Locomotor *loco = ai->getCurLocomotor())
+			{
+				if (RA3Locomotor *ra3Loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor())
+					ra3Loco->setPreferredHeight(0.0f);
+				else if (Locomotor *loco = ai->getCurLocomotor())
 					loco->setPreferredHeight(0.0f);
+			}
 			m_state = STATE_LAND;
 			m_stateEnd = now + LAND_PATIENCE;
 			return UPDATE_SLEEP_NONE;
@@ -1589,7 +1607,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				}
 				if (fireNow && (multi || k == 0))
 				{
-					const WeaponStore::RA3AbilityWeaponScope ra3AbilityWeapon;
+					const RA3WeaponTemplateStore::RA3AbilityWeaponScope ra3AbilityWeapon;
 					TheWeaponStore->createAndFireTempWeapon(d->m_weapon, obj, &pt);
 					if (obj->isEffectivelyDead())
 						return UPDATE_SLEEP_FOREVER;
@@ -1655,7 +1673,7 @@ void RA3SpecialAbilityUpdate::waitForIt()
 	{
 		// (rules 4, F7: IDA round 22 B 22.4.3) in state 96 when the unit's machine has it native (order96: the power, the
 		// target; GGC_RA3_SPECIALPOWER96_OLD=1: none), else busy (S3-3)
-		const SpecialPowerTemplate *power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
 		if (power == nullptr || !RA3Orders::aiDoSpecialPower(ai, RA3Orders::ORIGIN_ABILITY, power->getID(),
 			TheGameLogic->findObjectByID(m_target), CMD_FROM_AI))
 			RA3Orders::aiBusy(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
@@ -1689,7 +1707,7 @@ Bool RA3SpecialAbilityUpdate::callOff()
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::ra3PowerRefused() const
 {
-	const SpecialPowerTemplate *power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+	const RA3SpecialPowerTemplate *power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
 	return power != nullptr && power->ra3ScrambleBlocks(getObject()) && !getObject()->isKindOf(KINDOF_AIRCRAFT);
 }
 
@@ -1735,7 +1753,7 @@ Bool RA3SpecialAbilityUpdate::activeFor(Object *obj, UnsignedInt powerID)
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 		if (const RA3SpecialAbilityUpdate *a = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m))
 		{
-			const SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+			const RA3SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
 			if (a->isActive() && power && power->getID() == powerID)
 				return TRUE;
 		}
@@ -1750,7 +1768,7 @@ void RA3SpecialAbilityUpdate::callOffFor(Object *obj, UnsignedInt powerID)
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 		if (RA3SpecialAbilityUpdate *a = dynamic_cast<RA3SpecialAbilityUpdate *>(*m))
 		{
-			const SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+			const RA3SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
 			if (a->isActive() && power && power->getID() == powerID)
 				a->callOff();
 		}
@@ -1779,7 +1797,7 @@ Bool RA3SpecialAbilityUpdate::spMinRangeCursorOn()
 
 //-------------------------------------------------------------------------------------------------
 // OpenCNC (rules 4, Allied Playtest-17 #8: ra3_1.12.game.i64 0x007385D0 -> 0x00558D20, E1 + E2)
-Bool RA3SpecialAbilityUpdate::isValidTargetLocation( const Object *caster, const SpecialPowerTemplate *sp, const Coord3D &targetPos )
+Bool RA3SpecialAbilityUpdate::isValidTargetLocation( const Object *caster, const RA3SpecialPowerTemplate *sp, const Coord3D &targetPos )
 {
 	if (caster == nullptr || sp == nullptr)
 		return TRUE;
@@ -1831,7 +1849,7 @@ Bool RA3SpecialAbilityUpdate::ra3CancelForFreeze(Object *obj)
 			if (a->m_state != STATE_UNPACK && !ra3Packing)
 				continue;
 			// and not packing up (+56 1 / 3) with no reload (839C50 0)
-			const SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
+			const RA3SpecialPowerTemplate *power = a->getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
 			if (ra3Packing && power != nullptr && power->getReloadTime() == 0)
 				continue;
 			if (logAbility())
@@ -1908,7 +1926,7 @@ void RA3SpecialAbilityUpdate::teleportTo( const Coord3D &aim )
 	if (d->m_teleportHeight > 0.0f)
 		to.z += d->m_teleportHeight;
 	else if (ai != nullptr)
-		TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getLocomotorSet(), &to);
+		TheAI->pathfinder()->adjustToPossibleDestination(obj, ai->getPathfindLocoProps(), &to);
 	if (d->m_sourceWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_sourceWeapon, obj, &from);
 	obj->setPosition(&to);
@@ -1937,7 +1955,7 @@ Int RA3SpecialAbilityUpdate::replaceCode(const ThingTemplate *tt, Coord3D &at, R
 		options |= BuildAssistant::NO_OBJECT_OVERLAP;
 	if (!(d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_IGNORE_TERRAIN_RESTRICTIONS))
 		options |= BuildAssistant::TERRAIN_RESTRICTIONS;
-	if (overEnemies && RA3Buildability::footprintBlockedBy(tt, at, standAngle) != nullptr)
+	if (overEnemies && RA3BuildabilityGrid::footprintBlockedBy(tt, at, standAngle) != nullptr)
 		return (Int)LBC_OBJECTS_IN_THE_WAY;
 	return (Int)TheBuildAssistant->isLocationLegalToBuild(&at, tt, standAngle, options, obj, obj->getControllingPlayer());
 }
@@ -1967,7 +1985,7 @@ const ThingTemplate *firstStructure(const std::vector<AsciiString> &names)
 }
 }
 
-const ThingTemplate *RA3SpecialAbilityUpdate::placedBuilding(const Object *obj, const SpecialPowerTemplate *sp)
+const ThingTemplate *RA3SpecialAbilityUpdate::placedBuilding(const Object *obj, const RA3SpecialPowerTemplate *sp)
 {
 	if (!obj || !sp)
 		return nullptr;
@@ -2200,9 +2218,9 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	const Bool hasUnitUnpack = unitUnpackData != nullptr;
 	const BodyModuleInterface *oldBody = obj->getBodyModule();
 	const Real oldHealthRatio = oldBody && oldBody->getMaxHealth() > 0.0f ? oldBody->getHealth() / oldBody->getMaxHealth() : 1.0f;
-	const VeterancyLevel oldVet = obj->getExperienceTracker() ? obj->getExperienceTracker()->getVeterancyLevel() : LEVEL_REGULAR;
-	const Real oldPurchasePrice = obj->getRA3PurchasePrice();
-	const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf();
+	const VeterancyLevel oldVet = obj->getVeterancyLevel();
+	const Real oldPurchasePrice = RA3ObjectExtension::purchasePrice(obj);
+	const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf();
 	Coord3D pos = *obj->getPosition();
 	if ((structure || hasUnitUnpack) && !rauSelfProj)
 		replacePlace(pos);
@@ -2228,8 +2246,8 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	}
 	Object *n = TheThingFactory->newObject(tt, obj->getTeam(),
 	                                       (structure || hasUnitUnpack) ? MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION) : ObjectStatusMaskType());
-	if (Object::ra3PurchasePriceOn())
-		n->setRA3PurchasePrice(oldPurchasePrice);
+	if (RA3ObjectExtension::purchasePriceOn())
+		RA3ObjectExtension::setPurchasePrice(n, oldPurchasePrice);
 	n->setProducer(obj);
 	n->setOrientation(angle);
 	n->setPosition(&pos);
@@ -2250,7 +2268,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	}
 	if (hasUnitUnpack)
 	{
-		RA3Buildability::settleOnWater(n);
+		RA3BuildabilityGrid::settleOnWater(n);
 		if (unitUnpackData->m_offsetHeightAboveWater != 0.0f && TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ))
 		{
 			Coord3D wp = *n->getPosition();
@@ -2265,23 +2283,25 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 		n->setPosition(&pos);
 		const char *platOld = GGC_LOGIC_ENV("GGC_RA3_JAPAN_WATER_PLATFORM_OLD");
 		if (!(platOld != nullptr && platOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
-			RA3Buildability::settleOnWater(n);
+			RA3BuildabilityGrid::settleOnWater(n);
 		TheAI->pathfinder()->addObjectToPathfindMap(n);
 		player->onStructureCreated(obj, n);
 	}
 	// (its object upgrades go with it)
-	if (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_COPY_UPGRADES)
-		for (const UpgradeTemplate *u = TheUpgradeCenter->firstUpgradeTemplate(); u; u = u->friend_getNext())
-			if (u->getUpgradeType() == UPGRADE_TYPE_OBJECT && obj->hasUpgrade(u))
-				n->giveUpgrade(u);
-	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_TRANSFER_EXPERIENCE) && n->getExperienceTracker())
+	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_COPY_UPGRADES) && TheRA3UpgradeCenter)
 	{
-		if (rauProjReplaceOn() && obj->getExperienceTracker())
-			n->getExperienceTracker()->ra3TransferExperienceFrom(obj->getExperienceTracker(), FALSE);
-		else if (oldVet > LEVEL_REGULAR)
-			n->getExperienceTracker()->setVeterancyLevel(oldVet, FALSE);
+		for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
+			if (u && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && RA3ObjectExtension::hasUpgrade(obj, u))
+				RA3ObjectExtension::giveUpgrade(n, u);
 	}
-	if (rauProjReplaceOn() && d->m_weapon != nullptr && d->m_weapon->isRA3ProjectileSelf() && oldHealthRatio < 0.999f)
+	if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_TRANSFER_EXPERIENCE) && RA3ObjectExtension::experienceTracker(n))
+	{
+		if (rauProjReplaceOn() && RA3ObjectExtension::experienceTracker(obj))
+			RA3ObjectExtension::experienceTracker(n)->transferExperienceFrom(RA3ObjectExtension::experienceTracker(obj), FALSE);
+		else if (oldVet > LEVEL_REGULAR)
+			RA3ObjectExtension::experienceTracker(n)->setVeterancyLevel(oldVet, FALSE);
+	}
+	if (rauProjReplaceOn() && d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf() && oldHealthRatio < 0.999f)
 		if (BodyModuleInterface *nb = n->getBodyModule())
 			nb->internalChangeHealth(nb->getMaxHealth() * oldHealthRatio - nb->getHealth());
 	if (logAbility())
@@ -2306,7 +2326,7 @@ void RA3SpecialAbilityUpdate::replaceSelf()
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
 		RA3Scripts::notifyObjectReplaced(obj, n);
 	if (rauProjReplaceOn() && d->m_projectileReplaceOCL != nullptr)
-		ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
+		RA3ObjectCreationList::create(d->m_projectileReplaceOCL, obj, nullptr);
 	TheGameLogic->destroyObject(obj);
 	const UnsignedInt unpackFrames = ra3ReplaceUnpackFramesOf(d);
 	if (structure || hasUnitUnpack)
@@ -2652,10 +2672,12 @@ UpdateSleepTime RA3SpecialAbilityUpdate::ra3ReplaceStage( UnsignedInt now )
 		const Real dx = place.x - pos->x, dy = place.y - pos->y;
 		const Real dist = sqrtf(dx * dx + dy * dy);
 		AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
-		if (dist > REPLACE_SLIDE_NEAR && loco != nullptr)
+		const RA3Locomotor *ra3Loco = ai != nullptr ? RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() : nullptr;
+		const Locomotor *zhLoco = (ra3Loco == nullptr && ai != nullptr) ? ai->getCurLocomotor() : nullptr;
+		if (dist > REPLACE_SLIDE_NEAR && (ra3Loco != nullptr || zhLoco != nullptr))
 		{
-			const Real speed = loco->getMaxSpeedForCondition(obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE);
+			const BodyDamageType dmg = obj->getBodyModule() ? obj->getBodyModule()->getDamageState() : BODY_PRISTINE;
+			const Real speed = ra3Loco != nullptr ? ra3Loco->getMaxSpeedForCondition(dmg) : zhLoco->getMaxSpeedForCondition(dmg);
 			Coord3D to = *pos;
 			if (dist <= speed)
 			{
@@ -2776,7 +2798,7 @@ void RA3SpecialAbilityUpdate::ra3EarlyClear( UnsignedInt now )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferObjectID( &m_target );
 	xfer->xferUnsignedInt( &m_stateEnd );
@@ -2798,7 +2820,7 @@ void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 	XferVersion currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferObjectID( &m_target );
 	xfer->xferCoord3D( &m_targetPos );
@@ -2831,5 +2853,5 @@ void RA3SpecialAbilityUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialAbilityUpdate::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 }

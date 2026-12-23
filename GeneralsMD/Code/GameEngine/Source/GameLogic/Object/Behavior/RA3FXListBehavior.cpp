@@ -26,7 +26,7 @@
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -43,8 +43,8 @@ void parseEvent(INI *ini, void *, void *store, const void *)
 	RA3FXListBehaviorModuleData::Event ev;
 	ev.index = INI::scanInt(ini->getNextToken());
 	const char *fxName = ini->getNextToken();
-	if (TheFXListStore != nullptr && fxName != nullptr)
-		ev.fx = TheFXListStore->findFXList(fxName);
+	if (TheRA3FXListStore != nullptr && fxName != nullptr)
+		ev.fx = TheRA3FXListStore->findFXList(fxName);
 	ev.orientToObject = INI::scanBool(ini->getNextToken());
 	if (const char *minTok = INI::getNextTokenOrNull())
 	{
@@ -96,9 +96,9 @@ void RA3FXListBehavior::onDie( const DamageInfo *damageInfo )
 		if (ev.index != RA3FXListBehaviorModuleData::EVENT_ON_DEATH || ev.fx == nullptr)
 			continue;
 		if (ev.orientToObject)
-			FXList::doFXObj(ev.fx, obj, damageDealer);
+			RA3FXList::doFXObj(ev.fx, obj, damageDealer);
 		else
-			FXList::doFXPos(ev.fx, obj->getPosition());
+			RA3FXList::doFXPos(ev.fx, obj->getPosition());
 	}
 }
 
@@ -120,9 +120,9 @@ void RA3FXListBehavior::onDamage( DamageInfo *damageInfo )
 		if (ev.maxThreshold > 0.0f && dealt > ev.maxThreshold)
 			continue;
 		if (ev.orientToObject)
-			FXList::doFXObj(ev.fx, obj, damageDealer);
+			RA3FXList::doFXObj(ev.fx, obj, damageDealer);
 		else
-			FXList::doFXPos(ev.fx, obj->getPosition());
+			RA3FXList::doFXPos(ev.fx, obj->getPosition());
 	}
 }
 
@@ -145,9 +145,9 @@ Int RA3FXListBehavior::playCreateFX( const Object *obj )
 			if (ev.index != RA3FXListBehaviorModuleData::EVENT_ON_CREATE || ev.fx == nullptr)
 				continue;
 			if (ev.orientToObject)
-				FXList::doFXObj(ev.fx, obj);
+				RA3FXList::doFXObj(ev.fx, obj);
 			else
-				FXList::doFXPos(ev.fx, obj->getPosition());
+				RA3FXList::doFXPos(ev.fx, obj->getPosition());
 			played = 2;
 		}
 	}

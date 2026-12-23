@@ -50,6 +50,8 @@
 #include "Common/BuildAssistant.h"
 #include "Common/Recorder.h"
 #include "Common/SpecialPower.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 
 #include "GameClient/Anim2D.h"
 #include "GameClient/ControlBar.h"
@@ -3585,8 +3587,14 @@ void InGameUI::setGUICommand( const CommandButton *command )
 
 		// OpenCNC (Red Alert 3, R6.8 (2)): a power's announcement when its target is to be picked
 		// (EvaEventToPlayWhenSelectingTarget), when it was not being picked already
-		if( TheGlobalData->m_ra3Only && TheEva && command->getSpecialPowerTemplate() && m_pendingGUICommand != command )
-			TheEva->playRA3( command->getSpecialPowerTemplate()->getRA3EvaSelectingTarget() );
+		if( TheGlobalData->m_ra3Only && TheEva && m_pendingGUICommand != command )
+		{
+			const AsciiString &spName = command->getTextLabel();
+			const RA3SpecialPowerTemplate *ra3Sp = (TheRA3SpecialPowerStore && spName.isNotEmpty())
+				? TheRA3SpecialPowerStore->findSpecialPowerTemplate(spName) : nullptr;
+			if (ra3Sp)
+				TheEva->playRA3( ra3Sp->getRA3EvaSelectingTarget() );
+		}
 
 	}
 	else
@@ -6822,8 +6830,9 @@ void InGameUI::drawPlayerInfoList()
 		const Money *money = player->getMoney();
 		const UnsignedInt moneyValue = money->countMoney();
 		const UnsignedInt moneyPerMinuteValue = money->getCashPerMinute();
-		const UnsignedInt rankValue = static_cast<UnsignedInt>(player->getRankLevel());
-		const UnsignedInt xpValue = static_cast<UnsignedInt>(player->getSkillPoints());
+		const RA3PlayerTechManager *ra3Ptm = (TheGlobalData && TheGlobalData->m_ra3Only) ? player->getRA3PlayerTechManager() : nullptr;
+		const UnsignedInt rankValue = static_cast<UnsignedInt>(ra3Ptm ? ra3Ptm->getRankLevel() : player->getRankLevel());
+		const UnsignedInt xpValue = static_cast<UnsignedInt>(ra3Ptm ? ra3Ptm->getRankPoints() : player->getSkillPoints());
 		const UnicodeString nameValue = player->getPlayerDisplayName();
 
 		const UnsignedInt currentValues[] = {

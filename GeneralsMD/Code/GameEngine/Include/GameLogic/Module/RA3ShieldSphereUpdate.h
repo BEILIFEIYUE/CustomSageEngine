@@ -43,16 +43,15 @@
 
 #include "Common/AsciiString.h"
 #include "GameLogic/Damage.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
-#include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3ObjectFilter.h"
 
 #include <vector>
 #include <map>	// OpenCNC (rules 4, E178 12-06) the protected ones
 
 class DamageInfo;
-class FXList;
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 class RA3ProjectileUpdate;
 class RA3BezierProjectileUpdate;
 
@@ -60,7 +59,7 @@ class RA3BezierProjectileUpdate;
 class RA3ShieldSphereUpdateModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	Real m_radiusMin = 10.0f;
 	Real m_radiusMax = 40.0f;
 	UnsignedInt m_duration = 300;       ///< frames
@@ -71,8 +70,8 @@ public:
 	AsciiString m_shieldBone;           ///< (R10.18) what of the model is the dome: what hangs off this bone (for the eye)
 	Real m_shieldSize = 1.0f;           ///< the dome drawn this many times its size at RadiusMax (for the eye)
 	Bool m_alliesPass = FALSE;
-	WeaponObjectFilter m_filter;
-	WeaponObjectFilter m_insideFilter;
+	RA3ObjectFilter m_filter;
+	RA3ObjectFilter m_insideFilter;
 	// OpenCNC (rules 4, E178 12-06, R44C-7 / NBM-12: 7245D0 / 78A160 / 7731D0 / 772C40, E1 + E2; the importer's ra3ShieldSphereLines)
 	Real m_ra3DurationSeconds = -1.0f;	///< RA3DurationSeconds: Duration as the data holds it, seconds (below 0: not given)
 	Real m_ra3ScanFrequency = -1.0f;	///< RA3ScanFrequency: ScanFrequency, seconds (below 0: not given)
@@ -83,7 +82,8 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3ShieldSphereUpdate : public SpecialPowerUpdateModule
+class RA3ShieldSphereUpdate : public UpdateModule,
+                              public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ShieldSphereUpdate, "RA3ShieldSphereUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ShieldSphereUpdate, RA3ShieldSphereUpdateModuleData )
@@ -108,20 +108,14 @@ public:
 	/// 7D2310's protector list: the shields (73EAE0) and black hole armors (770CC0) protecting the victim; TRUE: the damage is not done
 	static Bool ra3Protect(Object *victim, DamageInfo *damage);
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return m_until != 0; }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_until != 0; }
-	Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3ShieldSphereUpdateModuleData()->m_specialPowerTemplate == sp; }
+	virtual Bool isPowerCurrentlyInUse() const override { return m_until != 0; }
+	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3ShieldSphereUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;

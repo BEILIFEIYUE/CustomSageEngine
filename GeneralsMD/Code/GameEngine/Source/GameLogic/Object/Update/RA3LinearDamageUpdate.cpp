@@ -23,10 +23,9 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -36,6 +35,8 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -105,7 +106,7 @@ void RA3LinearDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Speed", INI::parseVelocityReal, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_speed) },
 		{ "FollowTerrain", INI::parseBool, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_followTerrain) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_sweepWeapon) },
-		{ "SweepFX", INI::parseFXList, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_sweepFX) },
+		{ "SweepFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_sweepFX) },
 		{ "Filter", parseLinFilter, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_filter) },
 		{ "BlockingFilter", parseLinFilter, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_blockingFilter) },
 		{ "SweepLocomotorNoWater", INI::parseBool, nullptr, offsetof(RA3LinearDamageUpdateModuleData, m_locomotorNoWater) },
@@ -212,8 +213,7 @@ void RA3LinearDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 		if (waterShoreStop && TheTerrainLogic)
 		{
 			const AIUpdateInterface *ai = obj->getAI();
-			const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
-			const LocomotorSurfaceTypeMask surf = loco ? loco->getLegalSurfaces() : 0;
+			const LocomotorSurfaceTypeMask surf = ai ? ai->getCurLocomotorLegalSurfaces() : 0;
 			const Bool waterOnlyCaster = (surf & LOCOMOTORSURFACE_WATER) != 0 &&
 			                             (surf & (LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_AIR)) == 0;
 			if (waterOnlyCaster)
@@ -269,10 +269,10 @@ void RA3LinearDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 			Matrix3D mtx(1);
 			mtx.Rotate_Z(DETMATH_atan2f(m_dir.y, m_dir.x));
 			mtx.Set_Translation(Vector3(m_origin.x, m_origin.y, m_origin.z));
-			FXList::doFXPos(d->m_sweepFX, &m_origin, &mtx);
+			RA3FXList::doFXPos(d->m_sweepFX, &m_origin, &mtx);
 		}
 		else
-			FXList::doFXPos(d->m_sweepFX, &m_origin);
+			RA3FXList::doFXPos(d->m_sweepFX, &m_origin);
 	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
@@ -297,7 +297,7 @@ void RA3LinearDamageUpdate::playFront(Real reach) const
 	Matrix3D mtx(1);
 	mtx.Rotate_Z(DETMATH_atan2f(m_dir.y, m_dir.x));
 	mtx.Set_Translation(Vector3(at.x, at.y, at.z));
-	FXList::doFXPos(d->m_sweepFX, &at, &mtx);
+	RA3FXList::doFXPos(d->m_sweepFX, &at, &mtx);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -311,8 +311,8 @@ void RA3LinearDamageUpdate::hit(Object *victim)
 {
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
-	if (d->m_sweepWeapon && WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, d->m_sweepWeapon->getForbiddenAntiMask()))
-		TheWeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
+	if (d->m_sweepWeapon && RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask()))
+		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }
 
 //-------------------------------------------------------------------------------------------------

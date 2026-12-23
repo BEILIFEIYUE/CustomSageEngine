@@ -31,7 +31,6 @@
 #include "GameLogic/WeaponBonusConditionFlags.h"
 #include "WWMath/matrix3d.h"
 
-class FXList;
 class Object;
 class ParticleSystemTemplate;
 class WeaponTemplate;
@@ -133,7 +132,12 @@ public:
 	Bool ra3IsMagnetized() const { return m_magnetized; }
 	void ra3SetMagnetized(Bool on) { m_magnetized = on; }
 
+	// Retail 0x0075D740 FlingObject launch on StraightLineProjectile (e.g. ParticleCannonProjectile)
+	void ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames);
+	Bool ra3FlungTo(Coord3D &out) const;
+
 protected:
+	UpdateSleepTime flungUpdate();
 	void detonate();
 	Bool bombFallOn() const;
 	void bombLaunch(const Coord3D &aim);
@@ -204,4 +208,11 @@ private:
 
 	WeaponBonusConditionFlags m_extraBonusFlags = 0;
 	Bool m_hasDetonated = FALSE;
+
+	// FlingObject flight state (replaces synthetic RA3FlungUpdate)
+	Bool m_flungActive = FALSE;
+	Bool m_flungOrient = TRUE;
+	Real m_flungSpeed = 0.0f;
+	UnsignedInt m_flungWaitUntil = 0;
+	UnsignedInt m_flungLaunchFrame = 0;
 };

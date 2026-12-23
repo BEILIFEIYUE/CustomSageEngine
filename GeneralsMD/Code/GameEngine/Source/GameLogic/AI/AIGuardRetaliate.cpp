@@ -614,7 +614,7 @@ StateReturnType AIGuardRetaliateReturnState::onEnter()
 	AIUpdateInterface *ai = getMachineOwner()->getAIUpdateInterface();
 	if (ai && ai->isDoingGroundMovement())
 	{
-		TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition);
+		TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getPathfindLocoProps(), &m_goalPosition);
 	}
 	setAdjustsDestination(true);
 	return AIInternalMoveToState::onEnter();

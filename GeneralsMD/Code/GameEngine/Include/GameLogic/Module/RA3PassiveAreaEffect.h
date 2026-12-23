@@ -23,8 +23,7 @@
 
 #include <vector>
 
-class FXList;
-
+class RA3FXList;
 //-------------------------------------------------------------------------------------------------
 class RA3PassiveAreaEffectModuleData : public UpdateModuleData
 {
@@ -43,7 +42,7 @@ public:
 	WeaponObjectFilter m_containerFilter;   ///< (R6.9 (4))
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
-	const FXList *m_healFX = nullptr;
+	const RA3FXList *m_healFX = nullptr;
 	DisabledMaskType m_disabledTypesToProcess;	///< (the engineer's tent: HELD, it is held while the tent is up)
 	UnsignedInt m_surveyDelayFrames = 20;	///< (rules 4, M-36) SurveyDelayFrames: how often a local one heals (GGC_RA3_PASSIVE_PULSE_OLD)
 

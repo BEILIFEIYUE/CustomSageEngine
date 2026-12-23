@@ -57,13 +57,15 @@
 #include "Common/PlayerList.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "GameClient/ControlBar.h"
-#include "GameLogic/Armor.h"
-#include "GameLogic/ArmorSet.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3LocomotorTemplate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3ArmorTemplate.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
@@ -71,7 +73,7 @@
 #include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/RA3Orders.h"	// (S-C2) its production through the list
@@ -84,6 +86,10 @@
 #include <map>
 #include <string>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -107,9 +113,9 @@ struct Fighter
 {
 	Bool valid = FALSE;
 	Real health = 0.0f;
-	const ArmorTemplate *armor = nullptr;
+	const RA3ArmorTemplate *armor = nullptr;
 	Int victimMask = 0;					///< what a weapon must be able to hit to hit it (WeaponSet.cpp's victim masks)
-	const WeaponTemplate *weapons[WEAPONSLOT_COUNT] = {};
+	const WeaponTemplate *weapons[RA3_WEAPONSLOT_COUNT] = {};
 	Real cost = 0.0f;
 };
 
@@ -124,7 +130,7 @@ const ThingTemplate *fighterTemplate(const ThingTemplate *t)
 Int victimMaskOf(const ThingTemplate *t)
 {
 	// (R11.2 (3)) a building on land as well, infantry and vehicles in the air as well, unless GGC_RA3_ANTI_OLD=1
-	const Bool old = WeaponSet::ra3AntiOld();
+	const Bool old = RA3WeaponSet::ra3AntiOld();
 	if (t->isKindOf(KINDOF_AIRCRAFT))
 	{
 		Int air = t->isKindOf(KINDOF_INFANTRY) ? WEAPON_ANTI_AIRBORNE_INFANTRY : WEAPON_ANTI_AIRBORNE_VEHICLE;
@@ -146,13 +152,24 @@ Int victimMaskOf(const ThingTemplate *t)
 		// on the water: what moves only there (its normal locomotors)
 		Bool land = FALSE, water = FALSE;
 		AIUpdateModuleData *ai = const_cast<ThingTemplate *>(t)->friend_getAIModuleInfo();
-		const LocomotorTemplateVector *locos = ai ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr;
-		if (locos)
+		const RA3AIUpdateModuleData *ra3Ai = dynamic_cast<const RA3AIUpdateModuleData *>(ai);
+		if (const RA3LocomotorSetTemplateVector *ra3Locos = ra3Ai ? ra3Ai->findRA3LocomotorSetVector(LOCOMOTORSET_NORMAL) : nullptr)
+		{
+			for (const RA3LocomotorSetTemplateEntry &e : *ra3Locos)
+				if (e.m_template)
+				{
+					land = land || (e.m_template->getSurfaceMask() & LOCOMOTORSURFACE_GROUND) != 0;
+					water = water || (e.m_template->getSurfaceMask() & LOCOMOTORSURFACE_WATER) != 0;
+				}
+		}
+		else if (const LocomotorTemplateVector *locos = ai ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr)
+		{
 			for (const LocomotorTemplate *l : *locos)
 			{
 				land = land || (l->getSurfaceMask() & LOCOMOTORSURFACE_GROUND) != 0;
 				water = water || (l->getSurfaceMask() & LOCOMOTORSURFACE_WATER) != 0;
 			}
+		}
 		mask |= water && !land ? WEAPON_ANTI_WATER : WEAPON_ANTI_LAND;
 	}
 	if (t->isKindOf(KINDOF_INFANTRY))
@@ -206,10 +223,11 @@ const Fighter &fighterOf(const ThingTemplate *t)
 		else if (const ActiveBodyModuleData *body = dynamic_cast<const ActiveBodyModuleData *>(mi.getNthData(i)))
 			f.health = body->m_maxHealth;
 	}
-	if (const ArmorTemplateSet *as = ft->findArmorTemplateSet(ArmorSetFlags()))
-		f.armor = as->getArmorTemplate();
+	if (TheRA3ArmorTemplateStore)
+		if (const RA3ArmorTemplateSet *as = TheRA3ArmorTemplateStore->findArmorTemplateSet(ft, RA3ArmorSetFlags()))
+			f.armor = as->getArmorTemplate();
 	if (const WeaponTemplateSet *ws = ft->findWeaponTemplateSet(WeaponSetFlags()))
-		for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 			f.weapons[s] = ws->getNth(static_cast<WeaponSlotType>(s));
 	f.victimMask = victimMaskOf(ft);
 	f.valid = f.health > 0.0f;
@@ -232,7 +250,7 @@ Real killRate(const ThingTemplate *a, const ThingTemplate *v)
 		const WeaponBonus none;
 		for (const WeaponTemplate *w : fa.weapons)
 		{
-			if (!w || !WeaponSet::antiAllows(w->getAntiMask(), w->getForbiddenAntiMask(), fv.victimMask))
+			if (!w || !RA3WeaponSet::antiAllows(w->getAntiMask(), RA3WeaponTemplate::of(w).getForbiddenAntiMask(), fv.victimMask))
 				continue;
 			Real damage = w->getPrimaryDamage(none);
 			if (fv.armor)
@@ -240,9 +258,9 @@ Real killRate(const ThingTemplate *a, const ThingTemplate *v)
 			if (damage <= 0.0f)
 				continue;
 			// (frames) a shot's share of a clip and its reload
-			Real perShot = w->getAverageDelayBetweenShots();
+			Real perShot = RA3WeaponTemplate::of(w).getAverageDelayBetweenShots();
 			if (w->getClipSize() > 0)
-				perShot = (perShot * (w->getClipSize() - 1) + w->getAverageClipReloadTime()) / w->getClipSize();
+				perShot = (perShot * (w->getClipSize() - 1) + RA3WeaponTemplate::of(w).getAverageClipReloadTime()) / w->getClipSize();
 			if (perShot < 1.0f)
 				perShot = 1.0f;
 			const Real dps = damage * LOGICFRAMES_PER_SECOND / perShot;
@@ -348,7 +366,7 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 	// what each enemy's factories can make now, each enemy alike
 	std::map<const ThingTemplate *, Real, ByTemplateID> can;
 	// (the command sets by name, found once: a scan of all of them by name each)
-	std::vector<std::pair<AsciiString, const CommandSet *>> sets;
+	std::vector<std::pair<AsciiString, const RA3LogicCommandSet *>> sets;
 	for (const Player *enemy : enemies)
 	{
 		std::vector<const ThingTemplate *> kinds;
@@ -357,7 +375,7 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 			if (s.relation != 2 || s.obj->getControllingPlayer() != enemy || !s.obj->getProductionUpdateInterface())
 				continue;
 			const AsciiString &name = s.obj->getCommandSetString();
-			const CommandSet *set = nullptr;
+			const RA3LogicCommandSet *set = nullptr;
 			Bool known = FALSE;
 			for (const auto &n : sets)
 				if (n.first == name)
@@ -371,10 +389,10 @@ void RA3AIPlayer::enemyMixes( Mix &actual, Mix &expected )
 				set = RA3AI::commandSetOf(s.obj);
 				sets.push_back({name, set});
 			}
-			for (Int i = 0; set && i < MAX_COMMANDS_PER_SET; ++i)
+			for (Int i = 0; set && i < set->getCommandCount(); ++i)
 			{
-				const CommandButton *b = set->getCommandButton(i);
-				const ThingTemplate *t = b && b->getCommandType() == GUI_COMMAND_UNIT_BUILD ? b->getThingTemplate() : nullptr;
+				const RA3LogicCommand *b = set->getCommand(i);
+				const ThingTemplate *t = (b && b->getCommandType() == RA3_LOGIC_COMMAND_UNIT_BUILD) ? b->getThingTemplate() : nullptr;
 				if (!t || !t->isKindOf(KINDOF_CAN_ATTACK) || t->isKindOf(KINDOF_HARVESTER) || unpacksOf(t).building ||
 				    std::find(kinds.begin(), kinds.end(), t) != kinds.end() || !enemy->canBuild(t))
 					continue;
@@ -473,7 +491,7 @@ Bool RA3AIPlayer::produceAt( Object *factory, const ThingTemplate *t, Int accoun
 	const Real kept = forTeam ? 0.0f : m_teamReserve;
 	if (cost > affordable(account, FALSE) - kept + 0.5f || cost > cash() - m_reserve)
 		return FALSE;
-	if (RA3Buildability::dataOf(t))
+	if (RA3ProjectedBuildabilityInfo::of(t))
 	{
 		RA3ConstructionQueue *cq = RA3ConstructionQueue::of(factory);
 		if (!cq || RA3Orders::aiYardStart(factory, t))	// (S-C2) or kept in the list
@@ -678,7 +696,7 @@ void RA3AIPlayer::updateUnits()
 	};
 	// the factory can make it now (and it may: the caps, no enemy near the factory that blocks it); why not. (Its command
 	// set: found once for all the entries)
-	auto whyNotAt = [&](Object *factory, const CommandSet *set, const RA3AI::BuildEntry &e) -> const char *
+	auto whyNotAt = [&](Object *factory, const RA3LogicCommandSet *set, const RA3AI::BuildEntry &e) -> const char *
 	{
 		const ThingTemplate *t = e.build;
 		if (!t || factory->isEffectivelyDead() || factory->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || factory->isDisabled() ||
@@ -689,7 +707,7 @@ void RA3AIPlayer::updateUnits()
 		if ((pu && pu->getProductionCount() > 0) || RA3Orders::aiPendingQueued(factory) > 0)	// (S-C2) and waiting
 			return "busy";
 		// (a building at a yard; a unit, a nanocore at a factory; short of money now: it is saved for)
-		if (RA3Buildability::dataOf(t))
+		if (RA3ProjectedBuildabilityInfo::of(t))
 		{
 			const char *why = cq ? cq->whyNot(t) : "no yard";
 			if (why && strcmp(why, "not enough money") != 0)
@@ -734,7 +752,7 @@ void RA3AIPlayer::updateUnits()
 		if (f.relation != 8 || !f.obj->isKindOf(KINDOF_STRUCTURE) ||
 		    (!f.obj->getProductionUpdateInterface() && !RA3ConstructionQueue::of(f.obj)))
 			continue;
-		const CommandSet *set = RA3AI::commandSetOf(f.obj);
+		const RA3LogicCommandSet *set = RA3AI::commandSetOf(f.obj);
 		for (size_t i = 0; i < p.buildStates.size(); ++i)
 		{
 			if (stateScores[i] <= 0.0f)

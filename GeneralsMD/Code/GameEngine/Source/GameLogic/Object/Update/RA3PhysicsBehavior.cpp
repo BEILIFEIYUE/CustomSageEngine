@@ -35,11 +35,11 @@
 #include "Common/UnitTrace.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/LogicPhysics.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -47,6 +47,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CrushDie.h"
+#include "GameLogic/Module/RA3HeightDieUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
@@ -60,6 +61,7 @@
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
 #include "WWMath/quat.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #define RA3_MOTIVE_FRAMES ((Int)(LOGICFRAMES_PER_SECOND / 3))
 #define SLEEPY_PHYSICS
@@ -150,8 +152,8 @@ void RA3PhysicsBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "BallisticAllowBouncing", INI::parseBool, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_ra3AllowBouncing ) },
 		{ "BounceCount", INI::parseInt, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_bounceCount ) },
 		{ "BounceDistance", INI::parseReal, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_bounceDistance ) },
-		{ "GroundHitFX", INI::parseFXList, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_groundHitFX ) },
-		{ "GroundBounceFX", INI::parseFXList, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_groundBounceFX ) },
+		{ "GroundHitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_groundHitFX ) },
+		{ "GroundBounceFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_groundBounceFX ) },
 		{ "ShockStunnedTimeLow", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_shockStunnedTimeLow ) },
 		{ "ShockStunnedTimeHigh", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_shockStunnedTimeHigh ) },
 		{ "ShockStandingTime", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3PhysicsBehaviorModuleData, m_shockStandingTime ) },
@@ -186,6 +188,15 @@ struct RA3PhysicsBehavior::RA3Flight
 	ObjectID launcher = INVALID_ID;
 	const WeaponTemplate *landWeapon = nullptr;
 	UnsignedInt launchFrame = 0;
+
+	// Native FlingObject & FALL_TO_GROUND locomotor Z-step state (replaces synthetic RA3FlungUpdate)
+	Bool flungActive = FALSE;
+	Bool flungWaiting = FALSE;
+	UnsignedInt flungWaitUntil = 0;
+	Bool flungBallistic = FALSE;
+	Bool straightFlight = FALSE;
+	Bool descendActive = FALSE;
+	Real descendZ = 0.0f;
 
 	RA3Flight() { start.zero(); end.zero(); }
 };
@@ -388,11 +399,9 @@ void RA3PhysicsBehavior::ra3BuildCurve(Bool recount, Real apex)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon)
+void RA3PhysicsBehavior::ra3StartCurveInternal(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon)
 {
 	Object *obj = getObject();
-	if (obj->getContainedBy() != nullptr)
-		return FALSE;
 	RA3Flight &f = ra3Flight();
 	f.end = target;
 	f.start = *obj->getPosition();
@@ -412,8 +421,277 @@ Bool RA3PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real s
 	ra3Step();
 	ra3Step();
 	f.launchFrame = TheGameLogic->getFrame();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon)
+{
+	Object *obj = getObject();
+	if (obj->getContainedBy() != nullptr)
+		return FALSE;
+	ra3StartCurveInternal(target, apex, speed, launcher, landWeapon);
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+static Real ra3Step6FAF10(Real d, Real speed, Real delta, Real time, Real easing)
+{
+	const Real left = fabs(d);
+	Real v = speed;
+	if (easing >= 0.0f)
+	{
+		const Real most = (easing < 1.0f ? easing : 1.0f) * left;
+		if (most < v)
+			v = most;
+	}
+	if (v == 0.0f || left <= delta)
+	{
+		Real frames = ceilf(time * 15.0f);
+		if (frames <= 0.0001f)
+			frames = 1.0f;
+		return d / frames;
+	}
+	return d < 0.0f ? -v : v;
+}
+
+static Bool ra3HdAfterStepOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3PhysicsBehavior::ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames, Bool straightOnly)
+{
+	Object *obj = getObject();
+	RA3Flight &f = ra3Flight();
+	f.end = to;
+	f.speed = speed > 0.1f ? speed : 0.1f;
+	f.flungActive = TRUE;
+	f.killOnLand = TRUE;
+	f.descendActive = FALSE;
+
+	const Bool delayOld = GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
+	f.flungWaitUntil = (delayFrames > 0 && !delayOld) ? (TheGameLogic->getFrame() + delayFrames) : 0;
+	f.flungBallistic = !straightOnly && ra3Ballistic(obj);
+
+	if (f.flungWaitUntil != 0)
+	{
+		f.flungWaiting = TRUE;
+		f.straightFlight = FALSE;
+		if (Drawable *draw = obj->getDrawable())
+			draw->setDrawableHidden(true);
+		if (f.flungBallistic)
+			obj->setDisabled(DISABLED_HELD);
+		setWakeFrame(obj, UPDATE_SLEEP(delayFrames));
+		return;
+	}
+
+	f.flungWaiting = FALSE;
+	if (f.flungBallistic)
+	{
+		f.straightFlight = FALSE;
+		obj->clearDisabled(DISABLED_HELD);
+		ra3LaunchCurve(f.end, 0.0f, f.speed, nullptr, nullptr);
+	}
+	else
+	{
+		f.straightFlight = TRUE;
+		f.launchFrame = TheGameLogic->getFrame();
+		setWakeFrame(obj, UPDATE_SLEEP_NONE);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3PhysicsBehavior::ra3FlungTo(Coord3D &out) const
+{
+	if (m_flight == nullptr || !m_flight->flungActive)
+		return FALSE;
+	out = m_flight->end;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3PhysicsBehavior::ra3CanLocomotorDescend() const
+{
+	if (!RA3HeightDieUpdate::ra3HeightDieOn())
+		return FALSE;
+	const Object *obj = getObject();
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	const RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
+	return loco != nullptr && loco->hasRA3RawVerticalStep();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3PhysicsBehavior::ra3StartLocomotorDescent(const Coord3D &goal)
+{
+	Object *obj = getObject();
+	RA3Flight &f = ra3Flight();
+	f.end = goal;
+	f.speed = 0.0f;
+	f.flungActive = FALSE;
+	f.flungWaiting = FALSE;
+	f.flungWaitUntil = 0;
+	f.straightFlight = FALSE;
+	f.pts.clear();
+	f.index = 0;
+	f.descendActive = TRUE;
+	f.descendZ = obj->getPosition()->z;
+	f.launchFrame = TheGameLogic->getFrame();
+	m_vel.zero();
+	m_accel.zero();
+	m_prevAccel.zero();
+	m_velMag = RA3_INVALID_VEL_MAG;
+	if (RA3HeightDieUpdate *hd = RA3HeightDieUpdate::of(obj))
+		hd->setDrivenByDescent(TRUE);
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3PhysicsBehavior::ra3SpecialFlightUpdate()
+{
+	Object *obj = getObject();
+	RA3Flight &f = *m_flight;
+	if (obj->isEffectivelyDead())
+	{
+		f.flungWaiting = FALSE;
+		f.straightFlight = FALSE;
+		f.descendActive = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (f.descendActive)
+	{
+		if (now == f.launchFrame)
+		{
+			m_vel.zero();
+			m_accel.zero();
+			return UPDATE_SLEEP_NONE;
+		}
+		auto stepOnce = [&]()
+		{
+			const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+			const RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
+			const Real fallSpeed   = loco ? loco->getRA3RawTakeOffSpeed() : 0.0f;
+			const Real fallDelta   = loco ? loco->getRA3RawSlowDownDelta() : 0.0f;
+			const Real fallTime    = loco ? loco->getRA3RawSlowDownTime() : 2.0f;
+			const Real fallEasing  = loco ? loco->getRA3RawTakeOffEasing() : -1.0f;
+			const Real fallHeight  = loco ? loco->getRA3RawPreferredHeight() : 0.0f;
+			const Real fallDamping = loco ? loco->getRA3RawPreferredHeightDamping() : 1.0f;
+
+			Real base = TheTerrainLogic->getGroundHeight(f.end.x, f.end.y);
+			Real water = 0.0f;
+			if (TheTerrainLogic->isUnderwater(f.end.x, f.end.y, &water) && water > base)
+				base = water;
+			const Real z = f.descendZ;
+			const Real goal = z + (base + fallHeight - z) * fallDamping;
+			const Real step = ra3Step6FAF10(goal - z, fallSpeed, fallDelta, fallTime, fallEasing);
+			f.descendZ = z + step;
+			Coord3D at;
+			at.x = f.end.x;
+			at.y = f.end.y;
+			at.z = f.descendZ;
+			obj->setPosition(&at);
+			m_vel.zero();
+			m_accel.zero();
+			m_velMag = RA3_INVALID_VEL_MAG;
+
+			static const Bool log = getenv("GGC_RA3_BALLOON_LOG") && getenv("GGC_RA3_BALLOON_LOG")[0] == '1';
+			if (log)
+			{
+				fprintf(stderr, "[ra3balloon] f%u %s %u descend z %.4f goal %.4f step %.4f base %.4f data %g %g %g %g %g %g\n",
+					now, obj->getTemplate()->getName().str(), (unsigned)obj->getID(),
+					(double)f.descendZ, (double)goal, (double)step, (double)base,
+					(double)fallSpeed, (double)fallDelta, (double)fallTime, (double)fallEasing,
+					(double)fallHeight, (double)fallDamping);
+			}
+		};
+
+		RA3HeightDieUpdate *hd = RA3HeightDieUpdate::of(obj);
+		if (ra3HdAfterStepOn())
+		{
+			stepOnce();
+			if (hd != nullptr && hd->evaluateHeightDie())
+			{
+				f.descendActive = FALSE;
+				return UPDATE_SLEEP_FOREVER;
+			}
+			return UPDATE_SLEEP_NONE;
+		}
+		if (hd != nullptr && hd->evaluateHeightDie())
+		{
+			f.descendActive = FALSE;
+			return UPDATE_SLEEP_FOREVER;
+		}
+		stepOnce();
+		return UPDATE_SLEEP_NONE;
+	}
+
+	if (f.flungWaiting)
+	{
+		if (now < f.flungWaitUntil)
+		{
+			m_vel.zero();
+			m_accel.zero();
+			return UPDATE_SLEEP(f.flungWaitUntil - now);
+		}
+		f.flungWaiting = FALSE;
+		f.flungWaitUntil = 0;
+		if (Drawable *draw = obj->getDrawable())
+			draw->setDrawableHidden(false);
+		obj->clearDisabled(DISABLED_HELD);
+		if (f.flungBallistic)
+		{
+			ra3StartCurveInternal(f.end, 0.0f, f.speed, nullptr, nullptr);
+			return UPDATE_SLEEP_NONE;
+		}
+		f.straightFlight = TRUE;
+	}
+
+	if (f.straightFlight)
+	{
+		if (now == f.launchFrame)
+		{
+			m_vel.zero();
+			m_accel.zero();
+			return UPDATE_SLEEP_NONE;
+		}
+		m_vel.zero();
+		m_accel.zero();
+		const Coord3D &at = *obj->getPosition();
+		const Real dx = f.end.x - at.x, dy = f.end.y - at.y, dz = f.end.z - at.z;
+		const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
+		if (dist <= f.speed)
+		{
+			obj->setPosition(&f.end);
+			f.straightFlight = FALSE;
+			if (!obj->isEffectivelyDead())
+				obj->kill();
+			return UPDATE_SLEEP_FOREVER;
+		}
+		Coord3D next;
+		next.x = at.x + dx / dist * f.speed;
+		next.y = at.y + dy / dist * f.speed;
+		next.z = at.z + dz / dist * f.speed;
+		obj->setPosition(&next);
+		if (getRA3PhysicsBehaviorModuleData()->m_orientToFlightPath || f.orient)
+		{
+			Matrix3D m;
+			m.buildTransformMatrix(Vector3(next.x, next.y, next.z), Vector3(dx / dist, dy / dist, dz / dist));
+			obj->setTransformMatrix(&m);
+		}
+		else if (dx * dx + dy * dy > 1e-6f)
+		{
+			obj->setOrientation(DETMATH_atan2f(dy, dx));
+		}
+		return UPDATE_SLEEP_NONE;
+	}
+
+	return UPDATE_SLEEP_NONE;
 }
 
 static void ra3KnockCancelAbilities(Object *obj)
@@ -559,7 +837,7 @@ void RA3PhysicsBehavior::ra3CurveEnd()
 		return;
 	const RA3PhysicsBehaviorModuleData *d = getRA3PhysicsBehaviorModuleData();
 	if (d->m_groundHitFX)
-		FXList::doFXPos(d->m_groundHitFX, getObject()->getPosition());
+		RA3FXList::doFXPos(d->m_groundHitFX, getObject()->getPosition());
 	if ((f.forceBounce || d->m_ra3AllowBouncing) && f.bounces < d->m_bounceCount)
 		ra3Bounce();
 	else
@@ -639,7 +917,7 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 	}
 	setFlag(ALLOW_TO_FALL, false);
 	if (getFlag(IS_STUNNED) ||
-	    (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->ra3KnockLies()))
+	    (LogicPhysics::liesUntilStandUp(obj) && RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj)))
 	{
 		obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 		obj->setModelConditionState(MODELCONDITION_STUNNED);
@@ -712,6 +990,13 @@ void RA3PhysicsBehavior::ra3XferFlight(Xfer *xfer)
 	if (xfer->getXferMode() == XFER_LOAD)
 		f.landWeapon = w.isEmpty() ? nullptr : TheWeaponStore->findWeaponTemplate(w);
 	xfer->xferUnsignedInt(&f.launchFrame);
+	xfer->xferBool(&f.flungActive);
+	xfer->xferBool(&f.flungWaiting);
+	xfer->xferUnsignedInt(&f.flungWaitUntil);
+	xfer->xferBool(&f.flungBallistic);
+	xfer->xferBool(&f.straightFlight);
+	xfer->xferBool(&f.descendActive);
+	xfer->xferReal(&f.descendZ);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -761,6 +1046,8 @@ Int RA3PhysicsBehavior::getUpdatePhaseSlot() const
 UpdateSleepTime RA3PhysicsBehavior::calcSleepTime() const
 {
 	if (m_crushKillFrame != 0)
+		return UPDATE_SLEEP_NONE;
+	if (m_flight != nullptr && (m_flight->flungWaiting || m_flight->straightFlight || m_flight->descendActive || !m_flight->pts.empty()))
 		return UPDATE_SLEEP_NONE;
 	return PhysicsBehavior::calcSleepTime();
 }
@@ -819,6 +1106,8 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 		}
 	}
 
+	if (m_flight != nullptr && (m_flight->descendActive || m_flight->flungWaiting || m_flight->straightFlight))
+		return ra3SpecialFlightUpdate();
 	if (m_flight != nullptr && !m_flight->pts.empty())
 		return ra3FlightUpdate();
 
@@ -888,7 +1177,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			    obj->isSignificantlyAboveTerrain() == FALSE)
 			{
 				setStunned(false);
-				if (!LogicPhysics::liesUntilStandUp(obj) || !getObject()->ra3KnockLies())
+				if (!LogicPhysics::liesUntilStandUp(obj) || !RA3ObjectExtension::knockLies(getObject()))
 					getObject()->clearModelConditionState(MODELCONDITION_STUNNED);
 			}
 		}
@@ -948,7 +1237,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);
 			}
-			else if (LogicPhysics::liesUntilStandUp(obj) && obj->getRA3StandUpFrame() && obj->ra3KnockLies())
+			else if (LogicPhysics::liesUntilStandUp(obj) && RA3ObjectExtension::standUpFrame(obj) && RA3ObjectExtension::knockLies(obj))
 			{
 				obj->clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
 				obj->setModelConditionState(MODELCONDITION_STUNNED);
@@ -1134,8 +1423,7 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 			if (u->isKindOf(KINDOF_AIRCRAFT))
 				return TRUE;
 			const AIUpdateInterface *uai = u->getAI();
-			const Locomotor *loco = uai ? uai->getCurLocomotor() : nullptr;
-			return loco != nullptr && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+			return uai != nullptr && (uai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
 		};
 		const Bool myAir = isAirMode(obj);
 		const Bool hisAir = isAirMode(other);

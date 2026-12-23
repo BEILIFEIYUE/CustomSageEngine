@@ -26,10 +26,10 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"	// (rules 4, R40D-5) GGC_RA3_TOGGLE_LOG's names
 #include "Common/Xfer.h"
-#include "GameLogic/ArmorSet.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, R40D-5) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/AIUpdate.h"
@@ -42,11 +42,16 @@
 #include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05, BHR-4) the health look
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"	// (rules 4, E145 12-04, BHR-1) Weapon::ra3ToggleReload
 #include "GameLogic/RA3Orders.h"	// (rules 4, R40D-5) the unit into 96
 #include "GameClient/RA3ObjectScripts.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstring>
 
@@ -67,7 +72,7 @@ void parseState(INI *ini, void *, void *store, const void *)
 				st.conditions.set(bit);
 		}
 		else if (strnicmp(token, "ARMOR:", 6) == 0)
-			st.armorSet = ArmorSetFlags::getSingleBitFromName(token + 6);
+			st.armorSet = RA3ArmorTemplateSet::flagFromName(token + 6);
 		else if (strnicmp(token, "MODIFIER:", 9) == 0)
 			st.modifier = token + 9;
 		else if (strnicmp(token, "SOUND:", 6) == 0)
@@ -118,7 +123,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_specialPowerTemplate) },
 		{ "State", parseState, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_states) },
 		{ "TriggerModifier", INI::parseAsciiString, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_triggerModifier) },
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_unpackFrames) },
@@ -137,7 +142,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3ToggleAbilityUpdate::RA3ToggleAbilityUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ), m_state(0), m_pending(-1), m_pendingFrame(0), m_flowStage(0), m_flowNext(0),
+	: UpdateModule( thing, moduleData ), m_state(0), m_pending(-1), m_pendingFrame(0), m_flowStage(0), m_flowNext(0),
 	  m_flowEnd(0)
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
@@ -149,7 +154,7 @@ RA3ToggleAbilityUpdate::~RA3ToggleAbilityUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-Int RA3ToggleAbilityUpdate::stateOf( const Object *obj, const SpecialPowerTemplate *sp )
+Int RA3ToggleAbilityUpdate::stateOf( const Object *obj, const RA3SpecialPowerTemplate *sp )
 {
 	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
 	if (!obj || !sp)
@@ -248,12 +253,9 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 		else
 			obj->clearModelConditionFlags(st.conditions);
 	}
-	if (st.armorSet >= 0)
+	if (st.armorSet > 0)
 	{
-		if (on)
-			obj->setArmorSetFlag((ArmorSetType)st.armorSet);
-		else
-			obj->clearArmorSetFlag((ArmorSetType)st.armorSet);
+		RA3ArmorTemplateSet::setObjectFlag(obj, (RA3ArmorSetType)st.armorSet, on);
 	}
 	if (on && rauToggleOn() && !st.activeGeometries.empty() && TheNameKeyGenerator)
 	{
@@ -262,7 +264,7 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 			if (gn.isNotEmpty())
 				gks.push_back((Int)TheNameKeyGenerator->nameToKey(gn));
 		if (!gks.empty())
-			obj->setGeometryInfo(obj->getTemplate()->getTemplateGeometryInfo().filteredRA3ByNames(gks));
+			obj->setGeometryInfo(RA3GeometryInfo::filteredByNames(obj->getTemplate()->getTemplateGeometryInfo(), gks));
 	}
 	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 7CB660, E1 + E2) a switch to another AI module (switchTo): leaving, the old module takes
 	// the new state's set (7CB769), not woken (it goes to sleep); entering, after the statuses, conditions and armor, the object is
@@ -473,12 +475,12 @@ void RA3ToggleAbilityUpdate::ra3Triggered()
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
-	if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(d->m_specialPowerTemplate))
+	if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(getObject(), d->m_specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ToggleAbilityUpdate::ra3FlowPress( const SpecialPowerTemplate *sp )
+Bool RA3ToggleAbilityUpdate::ra3FlowPress( const RA3SpecialPowerTemplate *sp )
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	Object *obj = getObject();
@@ -627,7 +629,7 @@ Bool RA3ToggleAbilityUpdate::ra3FlowActiveFor( const Object *obj, UnsignedInt po
 		if ((*m)->getModuleNameKey() != key)
 			continue;
 		const RA3ToggleAbilityUpdate *t = static_cast<const RA3ToggleAbilityUpdate *>(*m);
-		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
 		if (t->m_flowStage != RA3_FLOW_NONE && sp != nullptr && sp->getID() == powerID)
 			return TRUE;
 	}
@@ -645,7 +647,7 @@ void RA3ToggleAbilityUpdate::ra3FlowCallOffFor( Object *obj, UnsignedInt powerID
 		if ((*m)->getModuleNameKey() != key)
 			continue;
 		RA3ToggleAbilityUpdate *t = static_cast<RA3ToggleAbilityUpdate *>(*m);
-		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
 		if (t->m_flowStage != RA3_FLOW_NONE && sp != nullptr && sp->getID() == powerID)
 			t->ra3FlowEnd();
 	}
@@ -666,7 +668,7 @@ Bool RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze( Object *obj )
 		RA3ToggleAbilityUpdate *t = static_cast<RA3ToggleAbilityUpdate *>(*m);
 		if (t->m_flowStage == RA3_FLOW_NONE)
 			continue;
-		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
 		if (t->m_flowStage == RA3_FLOW_PACK && sp != nullptr && sp->getReloadTime() == 0)
 			continue;
 		if (toggleLog())
@@ -749,9 +751,9 @@ static Bool ra3BirthUnmadeOn()
 }
 
 /// (E228, L3) the weapon of obj's weapon set an entry names, its slot not taken yet (then taken); nullptr: the engine has not made it
-static Weapon *ra3TakeMade(Object *obj, const AsciiString &name, Bool taken[WEAPONSLOT_COUNT], Int &slot)
+static Weapon *ra3TakeMade(Object *obj, const AsciiString &name, Bool taken[RA3_WEAPONSLOT_COUNT], Int &slot)
 {
-	for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+	for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
 		if (!taken[k])
 			if (Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)k))
 				if (w->getName() == name)
@@ -773,9 +775,9 @@ static void ra3UnmadeDraw(Object *obj, const AsciiString &name, Bool birth)
 	// OpenCNC (rules 4, E253 12-14, BIRTH_RELOAD_ALL: R51A-8, 725830 reads neither AutoReloadsClip nor the aircraft, E2) at birth as
 	// Weapon::ra3StartNew's (Weapon::ra3BirthReloads: with it on a RETURN_TO_BASE / NONE entry's and an aircraft's draws too; =1 as before); at
 	// a switch as before (Weapon::ra3ToggleReload's: none without its own reload)
-	if (t == nullptr || (birth ? !Weapon::ra3BirthReloads(t, obj) : (t->isRA3InstantLoadClip() || t->getClipSize() <= 0 || !t->getAutoReloadsClip())))
+	if (t == nullptr || (birth ? !RA3Weapon::ra3BirthReloads(&RA3WeaponTemplate::of(t), obj) : (RA3WeaponTemplate::of(t).isRA3InstantLoadClip() || t->getClipSize() <= 0 || !t->getAutoReloadsClip())))
 		return;
-	const Int frames = t->getClipReloadTimeForReload(WeaponBonus());
+	const Int frames = RA3WeaponTemplate::of(t).getClipReloadTimeForReload(WeaponBonus());
 	if (toggleLog())
 		fprintf(stderr, "[ra3ability] frame %u %s %u: %s %s not made: its reload drawn (%d frames)\n", TheGameLogic->getFrame(),
 		  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), birth ? "born," : "toggle,", name.str(), (int)frames);
@@ -792,7 +794,7 @@ static void ra3UnmadeDraw(Object *obj, const AsciiString &name, Bool birth)
 	clip no longer taking the one before's reload: WeaponSet::updateWeaponSet). GGC_RA3_TOGGLE_RELOAD_OLD=1: none, as before */
 void RA3ToggleAbilityUpdate::ra3ReloadAll()
 {
-	if (!Weapon::ra3ToggleReloadOn() || !getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadAll)
+	if (!RA3Weapon::ra3ToggleReloadOn() || !getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadAll)
 		return;
 	Object *obj = getObject();
 	// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE: R49-25 (4), r49_result_C 2 (4); 79B860 -> 78B830 makes every
@@ -805,14 +807,14 @@ void RA3ToggleAbilityUpdate::ra3ReloadAll()
 	const std::vector<AsciiString> &ra3Entries = getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadEntries;
 	if (ra3ReloadUnmadeOn() && !ra3Entries.empty())
 	{
-		Bool taken[WEAPONSLOT_COUNT] = {};
-		std::vector<Weapon *> ra3ParkedTaken;	// (rules 4, E268 12-16, PARKED_STEP: the parked weapons an entry has reloaded)
+		Bool taken[RA3_WEAPONSLOT_COUNT] = {};
+		std::vector<RA3Weapon *> ra3ParkedTaken;	// (rules 4, E268 12-16, PARKED_STEP: the parked weapons an entry has reloaded)
 		for (const AsciiString &name : ra3Entries)
 		{
 			Int slot = -1;
 			if (Weapon *w = ra3TakeMade(obj, name, taken, slot))
 			{
-				w->ra3ToggleReload(obj);
+				RA3Weapon::orNone(w).ra3ToggleReload(obj);
 				if (toggleLog())
 					fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (entry, slot %d): next shot %u\n", TheGameLogic->getFrame(),
 					  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), w->getName().str(), (int)slot, w->getPossibleNextShotFrame());
@@ -820,9 +822,9 @@ void RA3ToggleAbilityUpdate::ra3ReloadAll()
 			// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, 7AD200 keeps every weapon of the slots going;
 			// R49-25 (4): 7A8420 reloads every entry) an entry not in its weapon set now but made before and parked (WEAPON_CACHE): that
 			// weapon reloaded, its state kept (E253-D3's STAND-IN "the draw only" gone for it). GGC_RA3_PARKED_STEP_OLD=1: the draw only
-			else if (Weapon *ra3P = obj->ra3ParkedTake(name, ra3ParkedTaken))
+			else if (Weapon *ra3P = RA3WeaponSet::of(obj).ra3ParkedTake(name, ra3ParkedTaken))
 			{
-				ra3P->ra3ToggleReload(obj);
+				RA3Weapon::orNone(ra3P).ra3ToggleReload(obj);
 				if (toggleLog())
 					fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (entry, parked): next shot %u\n", TheGameLogic->getFrame(),
 					  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), ra3P->getName().str(), ra3P->getPossibleNextShotFrame());
@@ -830,21 +832,21 @@ void RA3ToggleAbilityUpdate::ra3ReloadAll()
 			else
 				ra3UnmadeDraw(obj, name, FALSE);
 		}
-		for (Int k = 0; k < WEAPONSLOT_COUNT; ++k)
+		for (Int k = 0; k < RA3_WEAPONSLOT_COUNT; ++k)
 			if (!taken[k])
 				if (Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)k))
 				{
-					w->ra3ToggleReload(obj);
+					RA3Weapon::orNone(w).ra3ToggleReload(obj);
 					if (toggleLog())
 						fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (slot %d, no entry): next shot %u\n", TheGameLogic->getFrame(),
 						  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), w->getName().str(), (int)k, w->getPossibleNextShotFrame());
 				}
 		return;
 	}
-	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
 		if (Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)i))
 		{
-			w->ra3ToggleReload(obj);
+			RA3Weapon::orNone(w).ra3ToggleReload(obj);
 			if (toggleLog())
 				fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (slot %d): next shot %u\n", TheGameLogic->getFrame(),
 				  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), w->getName().str(), (int)i, w->getPossibleNextShotFrame());
@@ -880,7 +882,7 @@ Bool RA3ToggleAbilityUpdate::ra3BirthReloadOn()
 
 void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 {
-	if (obj == nullptr || !ra3BirthReloadOn() || Weapon::ra3ScenarioLoadedClipsOn())
+	if (obj == nullptr || !ra3BirthReloadOn() || RA3Weapon::ra3ScenarioLoadedClipsOn())
 		return;
 	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
 	// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_BIRTH_UNMADE: R49-25 (4), 79B860 -> 78B830 makes every entry at the start and
@@ -898,7 +900,7 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 					static_cast<RA3ToggleAbilityUpdate *>(*m)->getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadEntries;
 				if (entries.empty())
 					continue;
-				Bool taken[WEAPONSLOT_COUNT] = {};
+				Bool taken[RA3_WEAPONSLOT_COUNT] = {};
 				for (const AsciiString &name : entries)
 				{
 					Int slot = -1;
@@ -920,7 +922,7 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 //-------------------------------------------------------------------------------------------------
 /** Its special power: on to the next state (after the last, the first). */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *,
+Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *,
 	const Coord3D *, const Waypoint *, UnsignedInt commandOptions )	// (E226 12-11: the options named, DISABLED_TOGGLE_KEEP)
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
@@ -952,7 +954,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 		if (d->m_triggerModifier.isNotEmpty())
 			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 				pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
-		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(specialPowerTemplate))
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(getObject(), specialPowerTemplate))
 			spm->markSpecialPowerTriggered(nullptr);
 		return TRUE;
 	}
@@ -1008,7 +1010,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
-	if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(specialPowerTemplate))
+	if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(getObject(), specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);
 	return TRUE;
 }
@@ -1016,7 +1018,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferInt( &m_pending );
 	xfer->xferUnsignedInt( &m_pendingFrame );
@@ -1043,7 +1045,7 @@ void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	xfer->xferInt( &m_state );
 	if (version >= 2)
 	{
@@ -1069,7 +1071,7 @@ void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 	// (R10.10) the loaded state's script event (the drawable was made in the first state)
 	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
 	if (m_state > 0 && m_state < (Int)states.size())

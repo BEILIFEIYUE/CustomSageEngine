@@ -24,8 +24,8 @@
 
 
 #include "Common/NameKeyGenerator.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -34,7 +34,6 @@
 #include "GameLogic/Object.h"
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E178 12-06) the shields and black hole armors package
 #include "Common/ThingTemplate.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
@@ -44,6 +43,8 @@
 #include <algorithm>
 #include <cmath>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -113,7 +114,7 @@ Bool ra3LogShield()
 
 void parseFilter(INI *ini, void *, void *store, const void *)
 {
-	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	static_cast<RA3ObjectFilter *>(store)->parse(ini);
 }
 
 RA3ShieldSphereUpdate *findActiveShieldOn(Object *owner)
@@ -140,7 +141,7 @@ void RA3ShieldSphereUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_specialPowerTemplate) },
 		{ "RadiusMin", INI::parseReal, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_radiusMin) },
 		{ "RadiusMax", INI::parseReal, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_radiusMax) },
 		{ "Duration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_duration) },
@@ -165,7 +166,7 @@ void RA3ShieldSphereUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3ShieldSphereUpdate::RA3ShieldSphereUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ), m_started(0), m_until(0), m_absorbed(0.0f)
+	: UpdateModule( thing, moduleData ), m_started(0), m_until(0), m_absorbed(0.0f)
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
@@ -296,7 +297,7 @@ void RA3ShieldSphereUpdate::down()
 //-------------------------------------------------------------------------------------------------
 /** Its special power (the ActivateModuleSpecialPower's): up for Duration */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *,
+Bool RA3ShieldSphereUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *,
 	const Coord3D *, const Waypoint *, UnsignedInt )
 {
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
@@ -375,7 +376,7 @@ UpdateSleepTime RA3ShieldSphereUpdate::update()
 void RA3ShieldSphereUpdate::onDelete()
 {
 	down();
-	SpecialPowerUpdateModule::onDelete();
+	UpdateModule::onDelete();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -520,7 +521,7 @@ Bool RA3ShieldSphereUpdate::ra3AbsorbOn()
 //-------------------------------------------------------------------------------------------------
 DisabledMaskType RA3ShieldSphereUpdate::getDisabledTypesToProcess() const
 {
-	return ra3AbsorbOn() ? DISABLEDMASK_ALL : SpecialPowerUpdateModule::getDisabledTypesToProcess();
+	return ra3AbsorbOn() ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -733,8 +734,8 @@ void RA3ShieldSphereUpdate::ra3FrameStart(UnsignedInt now)
 	if (!sweep && !RA3MagneticEffectUpdate::ra3PullOn())
 		return;
 	for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
-		if (!o->isKindOf(KINDOF_IMMOBILE) && !(o->ra3PoseHasSaved() && o->ra3PoseStamp() == now))
-			o->ra3SavePose(now);
+		if (!o->isKindOf(KINDOF_IMMOBILE) && !(RA3ObjectExtension::poseHasSaved(o) && RA3ObjectExtension::poseStamp(o) == now))
+			RA3ObjectExtension::savePose(o, now);
 	if (!sweep)
 		return;
 	for (size_t i = 0; i < s_up.size(); )
@@ -810,9 +811,9 @@ void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj
 	if (!caught)
 		return;
 	const Object *owner = caught->getObject();
-	const Int always = ThingTemplate::ra3KindOfBit("ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES");
+	const Int always = RA3GameObjectTemplate::kindOfBit("ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES");
 	if (caught->getRA3ShieldSphereUpdateModuleData()->m_alliesPass && owner->getRelationship(shot) == ALLIES &&
-		!(always >= 0 && shot->getTemplate()->hasRA3KindOfBit(always)))
+		!(always >= 0 && RA3GameObjectTemplate::of(shot->getTemplate()).hasKindOfBit(always)))
 		return;
 	++caught->m_ra3Catches;
 	const Real gx = at.x - middle.x, gy = at.y - middle.y, gz = at.z - middle.z;
@@ -833,7 +834,7 @@ void RA3ShieldSphereUpdate::ra3SweepShot(Object *shot, RA3ProjectileUpdate *proj
 //-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -846,7 +847,7 @@ void RA3ShieldSphereUpdate::xfer( Xfer *xfer )
 	XferVersion currentVersion = 2;	// OpenCNC (rules 4, E178 12-06, R44C-7) 2: its scan's count, the ones it protects
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	xfer->xferUnsignedInt( &m_started );
 	xfer->xferUnsignedInt( &m_until );
 	xfer->xferReal( &m_absorbed );
@@ -880,7 +881,7 @@ void RA3ShieldSphereUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 	const ObjectID id = getObject()->getID();
 	if (m_until != 0 && std::find(s_up.begin(), s_up.end(), id) == s_up.end())
 		s_up.push_back(id);

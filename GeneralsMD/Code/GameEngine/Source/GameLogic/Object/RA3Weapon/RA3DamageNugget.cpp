@@ -1,0 +1,350 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+
+// RA3DamageNugget.cpp -- see RA3DamageNugget.h.
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/LogicSwitch.h"
+#include "Common/OpenCNCRules.h"
+#include "GameLogic/RA3Weapon/RA3DamageNugget.h"
+
+#include "Common/GlobalData.h"
+#include "Common/Player.h"
+#include "Common/SageBinaryBinder.h"
+#include "Common/SageGame.h"
+#include "Common/SageObjectImport.h"
+#include "Common/ThingTemplate.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3BuildingDestruction.h"
+#include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/RA3AIData.h"
+#include "GameLogic/Weapon.h"
+
+#include <cmath>
+#include "WWMath/DetMath.h"	// the logic's transcendental functions
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <vector>
+
+using namespace RA3WeaponVictims;
+
+/// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) GGC_RA3_RAWPCT_SCALAR_OLD (=1: as before)
+static Bool ra3RawScalarOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAWPCT_SCALAR_OLD");
+	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// (DELAY_RECORD) the amount handed to deal() has its multipliers in
+static Bool s_ra3DealScaled = FALSE;
+
+Bool RA3DamageNugget::logDamage()
+{
+	static const bool on = getenv("GGC_RA3_DAMAGE") && getenv("GGC_RA3_DAMAGE")[0] == '1';
+	return on;
+}
+
+void RA3DamageNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
+{
+	m_amount = SageBinaryBinder::iniQuantizeNum(spec.amount);
+	m_radius = SageBinaryBinder::iniQuantizeNum(spec.radius);
+	if (spec.minRadius > 0.0f)
+		m_minRadius = SageBinaryBinder::iniQuantizeNum(spec.minRadius);
+	m_taperOff = SageBinaryBinder::iniQuantizeNum(spec.taperOff);
+	if (spec.hasArc)
+	{
+		m_arc = SageBinaryBinder::iniQuantizeNum(spec.arcDeg);
+		m_arcInverted = spec.arcInverted ? TRUE : FALSE;
+	}
+	if (!spec.secondFilter.empty())
+		m_invalidStatus.parseString(spec.secondFilter.c_str());
+	if (spec.hasMaxHeight)
+		m_maxHeight = SageBinaryBinder::iniQuantizeNum(spec.maxHeight);
+	if (spec.hasMaxHeightAboveTerrain)
+		m_maxHeightAboveTerrain = SageBinaryBinder::iniQuantizeNum(spec.maxHeightAboveTerrain);
+	bindDamageType(spec.damageType, m_damageType);
+	bindDeathType(spec.deathType, m_deathType);
+	if (spec.hasDamageFXType)
+		m_damageFXType = spec.damageFXType;
+	m_notifyOnKill = spec.notifyOnKill ? TRUE : FALSE;
+	m_killShooter = spec.killShooter ? TRUE : FALSE;
+	m_radiusAffectsBridges = spec.radiusAffectsBridges ? TRUE : FALSE;
+	m_forceFXToVictim = spec.forceFXPosition ? TRUE : FALSE;
+	m_notifyPreDamagePos = spec.notifyPreDamagePos ? TRUE : FALSE;
+	for (const Sage::BinaryWeaponDamageScalarSpec &sc : spec.scalars)
+	{
+		RA3DamageScalar s;
+		s.scalar = SageBinaryBinder::percentToReal(sc.scalarFraction);
+		if (sc.hasRaw)
+			s.raw = sc.ra3Raw;
+		s.filter.parseString(sc.filter.c_str());
+		m_scalars.push_back(std::move(s));
+	}
+}
+
+/** (0x79C150) the damage it would do there is more than 0: Amount, times the first Scalar whose filter takes it, by the object's
+	* armour for DamageType; healing a full-health one is nothing */
+Bool RA3DamageNugget::legalAgainst(const Object *source, const Object *victim, Int, Bool) const
+{
+	// what it would do there: Amount, times the first Scalar that takes it, by the victim's armour (0x75B330,
+	// ActiveBody 0x764DD0: healing one at full health is nothing)
+	Real amount = m_amount;
+	for (const RA3DamageScalar &d : m_scalars)
+		if (d.filter.matches(victim, source))
+		{
+			amount *= d.scalar;
+			break;
+		}
+	if (amount <= 0.0f)
+		return FALSE;
+	if (m_damageType == DAMAGE_HEALING)
+	{
+		const BodyModuleInterface *body = victim->getBodyModule();
+		if (body && body->getHealth() >= body->getMaxHealth())
+			return FALSE;
+	}
+	DamageInfoInput info;
+	info.m_damageType = m_damageType;
+	info.m_deathType = DEATH_NORMAL;
+	info.m_sourceID = source->getID();
+	info.m_amount = amount;
+	return victim->estimateDamage(info) > 0.0f;
+}
+
+Real RA3DamageNugget::multiplied(const RA3WeaponHitContext &hit, Real amount, DamageType damageType, Object *source, ObjectID creditID)
+{
+	// the shooter's damage bonus (Red Alert 3: its DAMAGE_MULT attribute modifiers, Weapon::computeBonus); a
+	// projectile's: its launcher's
+	if (hit.bonus)
+		amount *= hit.bonus->getField(WeaponBonus::DAMAGE);
+	// OpenCNC (rules 4, E145 12-04, the weapon package two: BHR-2; 7AD680, R45C-4, E2) the shot's damage multiplier (a premature
+	// discharge's progress, an overcharge's charge: RA3Weapon::ra3FireScalarNow, 1 otherwise), not on healing
+	if (damageType != DAMAGE_HEALING)
+		amount *= RA3Weapon::ra3FireScalarNow();
+	if (source && source->isKindOf(KINDOF_PROJECTILE) && creditID != hit.sourceID)
+		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(creditID)))
+			amount *= pool->multiplier(RA3AttributeModifierPool::DAMAGE_MULT);
+	return amount;
+}
+
+void RA3DamageNugget::inflict(const RA3WeaponHitContext &hit, Object *victim, Real amount, DamageType damageType, DeathType deathType,
+	Int damageFXType, Bool forceFXToVictim, Object *source, ObjectID creditID, DamageInfo &damageInfo)
+{
+	damageInfo.in.m_damageType = damageType;
+	damageInfo.in.m_deathType = deathType;
+	damageInfo.in.m_sourceID = creditID;
+	damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
+	damageInfo.in.m_amount = amount;
+	// OpenCNC (rules 4, E48 11-27, M-31; R39-01 (a), E1: 75B330, which fills every weapon damage nugget's DamageInfo, writes
+	// its hit point +0x24 from the weapon's target (6FEDD0): on the object fired at, its point on that object (t22g-2, E3:
+	// all 233 shotgun hits on a building at the building's position); a point fired at, that point; another object the
+	// blast hurts: its own position when the weapon template's +150 says so, else the caller's point) where the damage
+	// lands, for the building's pieces (RA3BuildingDestruction::onDamage): the object fired at (the target, or the intended
+	// one of a shot centred on the shooter) at its position; any other victim, and a shot at the ground, at the hit's point
+	// (STAND-IN: +150 not named; the hit's point for the point fired at). Read only by that module, under rules 4
+	Coord3D hitAt;
+	hitAt.zero();
+	ObjectID aimedID = hit.primaryVictimID != INVALID_ID ? hit.primaryVictimID : hit.intendedVictimID;
+	if (aimedID == INVALID_ID)
+		aimedID = RA3BuildingDestruction::AimScope::aimedFor(hit.weapon, hit.sourceID);
+	if (aimedID != INVALID_ID && victim->getID() == aimedID)
+		hitAt = *victim->getPosition();
+	// OpenCNC (rules 4, R40D-11; r40 D-cont 5, E1: 75B330's `victim && *(BYTE *)(nugget data + 0x96)`, by the XSD's order
+	// ForceFXPositionToVictim (the name E0; E2: only GlobalData/Weapon.xml's SovietVacuumBomb / VacuumBombIncrementalWeapon set
+	// it): another victim of its blast at its own position, not the hit's point. GGC_RA3_HIT_FORCEFX_OLD=1: as before
+	else if (forceFXToVictim && Pathfinder::ra3Rules4Game() &&
+	         !(GGC_LOGIC_ENV("GGC_RA3_HIT_FORCEFX_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIT_FORCEFX_OLD")[0] == '1'))
+		hitAt = *victim->getPosition();
+	else if (hit.impactPos)
+		hitAt = *hit.impactPos;
+	RA3BuildingDestruction::HitScope hitScope(&damageInfo, hitAt);
+	RA3DamageWeaponScope weaponScope(hit.weapon);
+	RA3DamageHitScope ra3HitFX(damageFXType);
+	victim->attemptDamage(&damageInfo);
+	// OpenCNC (rules 4, E132 12-01, NBM-5; GGC_RA3_INFORM_TARGET_OLD) TrackIncomingWeaponFireBehavior's hit (74D930: that shooter's
+	// incoming record off) and TrackDamage's (768FF0: the damage kept; STAND-IN: a damage nugget's only, "instant" = not a
+	// projectile's detonation)
+	if (RA3AI::informTargetNew())
+		RA3AI::noteDamage(victim, creditID, damageInfo.out.m_actualDamageDealt, !hit.isProjectileDetonation);
+}
+
+void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges) const
+{
+	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) a record's amount handed on (its multipliers in) / one being recorded (kept, not
+	// dealt): taken now, so what this damage sets off runs as itself
+	const Bool ra3Scaled = s_ra3DealScaled;
+	s_ra3DealScaled = FALSE;
+	RA3FixedVictim *const ra3Rec = ra3RecordingNow();
+	// OpenCNC (Red Alert 3, bridges, commit 4b; test15's C2, E3): a Red Alert 3 bridge's part is hurt only as the shot's
+	// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; GGC_RA3_BRIDGE_SPLASH_ON=1: as before).
+	// (e13_dmgc) not for the original's LineDamage (726090 spares none of them: spareBridges FALSE)
+	if (spareBridges && RA3BridgeBuilderBehavior::splashSpares(victim, hit.primaryVictimID, hit.intendedVictimID, m_damageType == DAMAGE_HEALING))
+	{
+		// OpenCNC (rules 4, round 26 D S-8, E1: 483DC0 10264 / 10294-10300; test16-8 A-C, E3; user 11-10: rules 4 only)
+		// a blast whose nugget has RadiusAffectsBridges (+151) hurts a bridge's part too (the four bridge kinds, 75A5D0's
+		// mask); without it the parts are spared, as before. Its readers are 7BE8D0 / 75B0F0 (IDA round 29 C 29.3.1, E1):
+		// without it their blast's filter chain leaves out KindOf BRIDGE, BRIDGE_ENDCAP, BRIDGE_GATEHOUSE, BRIDGE_SEGMENT
+		// (BEC7B0 + 5476F0, 7192F0's mask); here, where our blasts spare them. GGC_RA3_RADIUS_BRIDGES_OLD=1: always spared
+		const Bool radiusOld = GGC_LOGIC_ENV("GGC_RA3_RADIUS_BRIDGES_OLD") && GGC_LOGIC_ENV("GGC_RA3_RADIUS_BRIDGES_OLD")[0] == '1';
+		const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+		if (radiusOld || !rules4 || !m_radiusAffectsBridges)
+			return;
+	}
+	const Real ra3Unscaled = amount;	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD) (a record handed on: kept as it is)
+	// (R11.2 (4)) the first DamageScalarDetails that takes it (the original: 0x75B330); GGC_RA3_SCALAR_OLD=1: all
+	// that take it, one after the other
+	const Bool scalarOld = GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD") && GGC_LOGIC_ENV("GGC_RA3_SCALAR_OLD")[0] == '1';
+	for (const RA3DamageScalar &d : m_scalars)
+		if (d.filter.matches(victim, source))
+		{
+			// (rules 4, E153 12-05, package 9B: ARP-8) the Scalar as the data holds it (the compiled n x 0.01f, 75B330's);
+			// GGC_RA3_RAWPCT_SCALAR_OLD=1: the percent read back, as before
+			amount *= (d.raw >= 0.0f && ra3RawScalarOn()) ? d.raw : d.scalar;
+			if (!scalarOld)
+				break;
+		}
+	amount = multiplied(hit, amount, m_damageType, source, creditID);
+	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, 75B330 fills the amount whole at the hit, the armour at the frame (the
+	// body's vt+16), E1) a record handed on: its amount as fixed; one being recorded: the amount kept, nothing dealt now
+	if (ra3Scaled)
+		amount = ra3Unscaled;
+	if (ra3Rec != nullptr)
+	{
+		ra3Rec->rec = RA3FixedVictim::REC_DAMAGE;
+		ra3Rec->amount = amount;
+		return;
+	}
+	// OpenCNC (Soviet Playtest-20 S3: retail 0x0079C1F0 CrushDamageNugget::canAffect):
+	// SovietHarpoonCrushWeapon (DelayTimeSeconds="1s", Damage=999999 CRUSH) cancels its delayed crush if the
+	// Apocalypse Tank released, died, got EMP'd, or switched targets before the 1.0s grinder delay completes!
+	if (m_damageType == DAMAGE_CRUSH && hit.weapon != nullptr &&
+	    strstr(hit.weapon->getName().str(), "HarpoonCrush") != nullptr)
+	{
+		const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    !(apocOld != nullptr && apocOld[0] == '1'))
+		{
+			const Object *crushOwner = TheGameLogic->findObjectByID(creditID);
+			const RA3GrapplingHookUpdate *gh = crushOwner ? RA3GrapplingHookUpdate::of(crushOwner) : nullptr;
+			if (!gh || gh->getHooked() != victim->getID())
+				return;
+		}
+	}
+	const Bool wasAlive = !victim->isEffectivelyDead();
+	const Real maxHealth = victim->getBodyModule() ? victim->getBodyModule()->getMaxHealth() : 0.0f;
+	DamageInfo damageInfo;
+	inflict(hit, victim, amount, m_damageType, m_deathType, m_damageFXType, m_forceFXToVictim, source, creditID, damageInfo);
+	if (creditID != INVALID_ID)
+	{
+		onDealt(creditID, damageInfo.out.m_actualDamageDealt, maxHealth);
+		// (R5.10) the shooter hears of what it killed
+		if (m_notifyOnKill && wasAlive && victim->isEffectivelyDead())
+			if (Object *shooter = TheGameLogic->findObjectByID(creditID))
+				if (!shooter->isEffectivelyDead())
+					RA3SecondaryObjectListenerModule::notifyKill(shooter, victim);
+	}
+	if (logDamage())
+	{
+		fprintf(stderr, "[ra3damage] frame %u %s: %s %.0f at %.1f (%s), %.1f dealt\n", TheGameLogic->getFrame(),
+		        hit.weapon->getName().str(), victim->getTemplate()->getName().str(), amount, dist, getTypeName(),
+		        damageInfo.out.m_actualDamageDealt);
+		fflush(stderr);
+	}
+}
+
+void RA3DamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
+{
+	if (m_killShooter)
+	{
+		Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
+		if (shooter && !shooter->isEffectivelyDead())
+			shooter->kill(m_damageType, m_deathType);
+		return;
+	}
+	// (R11.2 (6)) Red Alert 3: only what the weapon can target (its RequiredAntiMask and ForbiddenAntiMask; the
+	// original's DamageNugget, 0x7BE800 / 0x7BE8D0, asks each one what its 0x79C150 asks of a target, 0x7138F0 among
+	// it): a bomb on the ground does not hurt what flies over it, the Desolator's radiation not a submerged
+	// submarine. GGC_RA3_AREAANTI_OLD=1: everyone in its radius, as before
+	const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
+	const Bool byAnti = !areaAntiOld && hit.weapon && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family();
+	// (rules 4, e11_dmg) the original's DamageNugget's ways (RA3DamageWays, ra3TaperedDamage)
+	RA3DamageWays ways;
+	const Bool rules4 = ra3DamageRules4();
+	const Bool taperNew = rules4 && ra3TaperNew();
+	Real blastRadius = m_radius;
+	if (rules4)
+	{
+		blastRadius = ra3BlastRadius(hit, m_radius);
+		ways.radiusNew = ra3RadiusTestNew();
+		ways.arcNew = ra3DamageArcNew();
+		ways.radius = blastRadius;
+		ways.minRadius = m_minRadius;
+		ways.testType = m_partitionFilterTestType;
+		ways.invalidStatus = &m_invalidStatus;
+		ways.maxHeight = m_maxHeight;
+		ways.maxHeightAboveTerrain = m_maxHeightAboveTerrain;
+	}
+	forEachVictim(hit, m_radius, m_specialObjectFilter, m_arc, m_arcInverted,
+	              [&](Object *victim, Real dist, Object *source, ObjectID creditID, const Coord3D *at)
+	{
+		// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: R49-14, the record whole at the hit, at the frame only the body's damage, E1)
+		// a record handed on: its amount as fixed at the hit (refused then: nothing)
+		if (const RA3FixedVictim *play = ra3TakePlaying())
+		{
+			if (play->rec == RA3FixedVictim::REC_DAMAGE)
+			{
+				s_ra3DealScaled = TRUE;
+				deal(hit, victim, play->amount, dist, source, creditID);
+				s_ra3DealScaled = FALSE;
+			}
+			return;
+		}
+		if (byAnti && !antiMaskTakes(hit.weapon, victim))
+		{
+			if (logDamage())
+				fprintf(stderr, "[ra3damage] frame %u %s: not %s (what it can target)\n", TheGameLogic->getFrame(),
+				        hit.weapon->getName().str(), victim->getTemplate()->getName().str());
+			return;
+		}
+		// falling linearly from Amount at MinRadius to TaperOff at Radius
+		Real amount = m_amount;
+		if (taperNew)
+			amount = ra3TaperedDamage(m_amount, m_taperOff, m_minRadius, blastRadius, victim, at, victim->getID() == hit.primaryVictimID);
+		else if (m_radius > 0.0f && m_taperOff >= 0.0f)
+		{
+			Real f = m_radius > m_minRadius ? (dist - m_minRadius) / (m_radius - m_minRadius) : 0.0f;
+			f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+			amount += (m_taperOff - m_amount) * f;
+		}
+		deal(hit, victim, amount, dist, source, creditID);
+	}, rules4 ? &ways : nullptr);
+	if (hit.primaryVictimID == INVALID_ID && hit.impactPos != nullptr && m_damageFXType >= 0)
+		RA3ActiveBody::playGroundDamageFX(m_damageFXType, m_amount, TheGameLogic->findObjectByID(hit.sourceID), *hit.impactPos);
+}

@@ -33,11 +33,11 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/FXListDie.h"
+#include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
@@ -49,6 +49,11 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #define DEFAULT_RA3_PROJ_MAX_LIFESPAN ((Int)(10 * LOGICFRAMES_PER_SECOND))
 
@@ -124,6 +129,89 @@ RA3ProjectileUpdate::RA3ProjectileUpdate(Thing *thing, const ModuleData *moduleD
 //-------------------------------------------------------------------------------------------------
 RA3ProjectileUpdate::~RA3ProjectileUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames)
+{
+	Object *obj = getObject();
+	m_flightPathEnd = to;
+	m_flungSpeed = speed > 0.1f ? speed : 0.1f;
+	m_flungActive = TRUE;
+	const Bool flungTurnOld = GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD")[0] == '1';
+	m_flungOrient = !flungTurnOld;
+	const Bool delayOld = GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
+	m_flungWaitUntil = (delayFrames > 0 && !delayOld) ? (TheGameLogic->getFrame() + delayFrames) : 0;
+	m_flungLaunchFrame = TheGameLogic->getFrame();
+	if (m_flungWaitUntil != 0)
+	{
+		if (Drawable *draw = obj->getDrawable())
+			draw->setDrawableHidden(true);
+		setWakeFrame(obj, UPDATE_SLEEP(delayFrames));
+		return;
+	}
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ProjectileUpdate::ra3FlungTo(Coord3D &out) const
+{
+	if (!m_flungActive)
+		return FALSE;
+	out = m_flightPathEnd;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3ProjectileUpdate::flungUpdate()
+{
+	Object *obj = getObject();
+	if (!m_flungActive || obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_flungWaitUntil != 0)
+	{
+		if (now < m_flungWaitUntil)
+			return UPDATE_SLEEP(m_flungWaitUntil - now);
+		m_flungWaitUntil = 0;
+		if (Drawable *draw = obj->getDrawable())
+			draw->setDrawableHidden(false);
+	}
+	else if (now == m_flungLaunchFrame)
+	{
+		return UPDATE_SLEEP_NONE;
+	}
+
+	const Coord3D &at = *obj->getPosition();
+	const Real dx = m_flightPathEnd.x - at.x;
+	const Real dy = m_flightPathEnd.y - at.y;
+	const Real dz = m_flightPathEnd.z - at.z;
+	const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
+	if (dist <= m_flungSpeed)
+	{
+		obj->setPosition(&m_flightPathEnd);
+		m_flungActive = FALSE;
+		obj->kill();
+		return UPDATE_SLEEP_FOREVER;
+	}
+
+	Coord3D next;
+	next.x = at.x + dx / dist * m_flungSpeed;
+	next.y = at.y + dy / dist * m_flungSpeed;
+	next.z = at.z + dz / dist * m_flungSpeed;
+	obj->setPosition(&next);
+	if (m_flungOrient)
+	{
+		Matrix3D m;
+		m.buildTransformMatrix(Vector3(next.x, next.y, next.z), Vector3(dx / dist, dy / dist, dz / dist));
+		obj->setTransformMatrix(&m);
+	}
+	else if (dx * dx + dy * dy > 1e-6f)
+	{
+		obj->setOrientation(DETMATH_atan2f(dy, dx));
+	}
+	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -210,7 +298,7 @@ void RA3ProjectileUpdate::projectileLaunchAtObjectOrPosition(
 
 	Object *projectile = getObject();
 
-	Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
+	RA3Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
 
 	projectileFireAtObjectOrPosition(victim, victimPos, detWeap, exhaustSysOverride);
 
@@ -243,8 +331,8 @@ void RA3ProjectileUpdate::projectileFireAtObjectOrPosition(
 		Coord3D ra3Aim;
 		if (ra3AimAtGeometry(victim, ra3Aim))
 			victimPosToUse = ra3Aim;
-		const Weapon *ra3Firing = Weapon::ra3FiringNow();
-		if (ra3Firing != nullptr && ra3Firing->ra3AimsAtBase())
+		const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
+		if (ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3AimsAtBase())
 		{
 			victimPosToUse = *victim->getPosition();
 			m_hasLocalAim = TRUE;
@@ -350,9 +438,9 @@ void RA3ProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTemplate 
 	const Coord3D *from = launcher != nullptr ? launcher->getPosition() : getObject()->getPosition();
 	Coord3D local;
 	Bool fixed = FALSE;
-	const Weapon *ra3Firing = Weapon::ra3FiringNow();
-	const Bool ra3Took = ra3Firing != nullptr && ra3Firing->ra3TakeAim(victim, local, fixed);
-	if (!ra3Took && !ra3PickContactPoint(from, victim, weapon, FALSE, local, fixed))
+	const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
+	const Bool ra3Took = ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3TakeAim(victim, local, fixed);
+	if (!ra3Took && !ra3PickContactPoint(from, victim, &RA3WeaponTemplate::of(weapon), FALSE, local, fixed))
 		return;
 	m_hasLocalAim = TRUE;
 	m_aimFixed = fixed;
@@ -361,7 +449,7 @@ void RA3ProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTemplate 
 	if (getenv("GGC_RA3_CONTACT_LOG") != nullptr)
 		fprintf(stderr, "[contact] f%u %s %u -> %s %u (%zu points%s): from %.1f %.1f %.1f, local %.1f %.1f %.1f, at %.1f %.1f %.1f (victim at %.1f %.1f %.1f)\n",
 			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(),
-			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), victim->getTemplate()->getRA3ContactPoints().size(),
+			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), RA3GeometryInfo::of(victim->getTemplate()).getContactPoints().size(),
 			fixed ? ", fixed" : "", from->x, from->y, from->z, local.x, local.y, local.z, aim.x, aim.y, aim.z,
 			victim->getPosition()->x, victim->getPosition()->y, victim->getPosition()->z);
 }
@@ -486,7 +574,7 @@ void RA3ProjectileUpdate::detonate()
 				fxDmg.in.m_deathType = DEATH_DETONATED;
 				fxDmg.in.m_sourceID = INVALID_ID;
 				for (BehaviorModule **bmi = obj->getBehaviorModules(); bmi && *bmi; ++bmi)
-					if (FXListDie *fxd = dynamic_cast<FXListDie *>(*bmi))
+					if (RA3FXListBehavior *fxd = dynamic_cast<RA3FXListBehavior *>(*bmi))
 						fxd->onDie(&fxDmg);
 			}
 			TheGameLogic->destroyObject(obj);
@@ -713,7 +801,7 @@ Bool RA3ProjectileUpdate::ra3SweepSegment(Coord3D &from, Coord3D &to) const
 		to = m_lineNow;
 		return TRUE;
 	}
-	from = getObject()->ra3PoseLast();
+	from = RA3ObjectExtension::poseLast(getObject());
 	to = *getObject()->getPosition();
 	return TRUE;
 }
@@ -792,7 +880,7 @@ Int RA3ProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, Real m
 	const Real ref = (Real)sqrt(lx * lx + ly * ly + lz * lz);
 	m_captured = TRUE;
 	Coord3D v;
-	obj->ra3PoseVelocity(v, m_stepFrame == now);
+	RA3ObjectExtension::poseVelocity(obj, v, m_stepFrame == now);
 	const Real vv = (v.y * v.y + v.z * v.z) + v.x * v.x;
 	const Real speed = (Real)sqrt((double)vv);
 	Coord3D dv;
@@ -1047,6 +1135,10 @@ UpdateSleepTime RA3ProjectileUpdate::update()
 {
 	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
 
+	if (m_flungActive)
+		return flungUpdate();
+	if (m_launcherID == INVALID_ID && !m_bombFalling && !m_lineFlying && m_flightPath.empty())
+		return UPDATE_SLEEP_FOREVER;
 	if (m_captured)
 		return UPDATE_SLEEP_NONE;
 	m_stepFrame = TheGameLogic->getFrame();
@@ -1263,6 +1355,11 @@ void RA3ProjectileUpdate::xfer(Xfer *xfer)
 	xfer->xferCoord3D(&m_lineGoal);
 	xfer->xferBool(&m_lineFlying);
 	xfer->xferBool(&m_hasDetonated);
+	xfer->xferBool(&m_flungActive);
+	xfer->xferBool(&m_flungOrient);
+	xfer->xferReal(&m_flungSpeed);
+	xfer->xferUnsignedInt(&m_flungWaitUntil);
+	xfer->xferUnsignedInt(&m_flungLaunchFrame);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -37,7 +37,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -50,7 +50,6 @@
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: ra3WakeOnUnpack)
-#include "GameLogic/Module/SpecialPowerModule.h"	// (rules 4, E248 12-13, BUILT_POWER_CHARGE: ra3ChargeOnBuilt)
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -62,6 +61,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameClient/RA3DrawableExtension.h"
 
 // --- RA3BuildingDestruction ----------------------------------------------------------------------
 
@@ -87,7 +87,7 @@ void RA3BuildingDestructionModuleData::parseItem(INI *ini, void * /*instance*/, 
 	Item item;
 	item.bonePrefix = ini->getNextToken();
 	if (const char *fx = ini->getNextTokenOrNull())
-		item.fx = TheFXListStore ? TheFXListStore->findFXList(fx) : nullptr;
+		item.fx = TheRA3FXListStore ? TheRA3FXListStore->findFXList(fx) : nullptr;
 	items->push_back(item);
 }
 
@@ -224,7 +224,7 @@ void RA3BuildingDestruction::onDie( const DamageInfo *damageInfo )
 			at.x = world.X;
 			at.y = world.Y;
 			at.z = world.Z;
-			FXList::doFXPos(item.fx, &at);
+			RA3FXList::doFXPos(item.fx, &at);
 		}
 	}
 }
@@ -280,7 +280,7 @@ void RA3BuildingDestruction::setUp()
 		Matrix3D mtx[MAX_BONES];
 		// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9) the AssociatedModule's draw module, its default states
 		const Int n = debrisBonesNew()
-			? draw->ra3DefaultBonePositions(getRA3BuildingDestructionModuleData()->m_debrisDraw, items[k].bonePrefix.str(), pos, mtx, MAX_BONES)
+			? RA3DrawableExtension::defaultBonePositions(draw, getRA3BuildingDestructionModuleData()->m_debrisDraw, items[k].bonePrefix.str(), pos, mtx, MAX_BONES)
 			: draw->getPristineBonePositions(items[k].bonePrefix.str(), 1, pos, mtx, MAX_BONES);
 		for (Int b = 0; b < n; ++b)
 		{
@@ -297,7 +297,7 @@ void RA3BuildingDestruction::setUp()
 		p.health = m_pieceHealth;
 	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 -> 6E1C40, E1) on initial setup all pieces are intact:
 	// reset piece bone visibility to shown and hide FillerMesh on the associated draw module (0-CRC client visual).
-	if (!m_pieces.empty() && RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+	if (!m_pieces.empty() && RA3VisualSettings6::drawParityOn() && RA3DrawableExtension::s_destructionVisual)
 	{
 		const RA3BuildingDestructionModuleData *md = getRA3BuildingDestructionModuleData();
 		Drawable *mutDraw = const_cast<Drawable *>(draw);
@@ -305,10 +305,10 @@ void RA3BuildingDestruction::setUp()
 		{
 			char boneBuf[128];
 			snprintf(boneBuf, sizeof(boneBuf), "%s%02d", items[p.item].bonePrefix.str(), (int)p.bone);
-			TheRA3DestructionVisual(mutDraw, md->m_debrisDraw, boneBuf, TRUE, TRUE);
+			RA3DrawableExtension::s_destructionVisual(mutDraw, md->m_debrisDraw, boneBuf, TRUE, TRUE);
 		}
 		if (md->m_fillerMesh.isNotEmpty())
-			TheRA3DestructionVisual(mutDraw, md->m_debrisDraw, md->m_fillerMesh.str(), FALSE, FALSE);
+			RA3DrawableExtension::s_destructionVisual(mutDraw, md->m_debrisDraw, md->m_fillerMesh.str(), FALSE, FALSE);
 	}
 	if (logDestruction() && !m_pieces.empty())
 	{
@@ -394,15 +394,15 @@ void RA3BuildingDestruction::breakPiece( Int index )
 	Object *obj = getObject();
 	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 71BFD0 lines 514-515 before rate check, E1):
 	// hide the broken piece bone (<BonePrefix><NN>, visibility=0) and show FillerMesh (6E1C40(..., 0), 0-CRC).
-	if (RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+	if (RA3VisualSettings6::drawParityOn() && RA3DrawableExtension::s_destructionVisual)
 	{
 		if (Drawable *draw = obj->getDrawable())
 		{
 			char boneBuf[128];
 			snprintf(boneBuf, sizeof(boneBuf), "%s%02d", d->m_debris[p.item].bonePrefix.str(), (int)p.bone);
-			TheRA3DestructionVisual(draw, d->m_debrisDraw, boneBuf, TRUE, FALSE);
+			RA3DrawableExtension::s_destructionVisual(draw, d->m_debrisDraw, boneBuf, TRUE, FALSE);
 			if (d->m_fillerMesh.isNotEmpty())
-				TheRA3DestructionVisual(draw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, TRUE);
+				RA3DrawableExtension::s_destructionVisual(draw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, TRUE);
 		}
 	}
 	if (now < m_nextDebrisFrame)
@@ -463,14 +463,14 @@ void RA3BuildingDestruction::onHealing( DamageInfo *damageInfo )
 		p.health = m_pieceHealth;
 		// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 7A0810 -> 6D4250 -> 6E1C40, E1):
 		// restore healed piece bone visibility (1.0f), and once all pieces are back at full health hide FillerMesh again (0-CRC).
-		if (RA3VisualSettings6::drawParityOn() && TheRA3DestructionVisual)
+		if (RA3VisualSettings6::drawParityOn() && RA3DrawableExtension::s_destructionVisual)
 		{
 			if (Drawable *mutDraw = const_cast<Drawable *>(obj->getDrawable()))
 			{
 				const RA3BuildingDestructionModuleData *d = getRA3BuildingDestructionModuleData();
 				char boneBuf[128];
 				snprintf(boneBuf, sizeof(boneBuf), "%s%02d", d->m_debris[p.item].bonePrefix.str(), (int)p.bone);
-				TheRA3DestructionVisual(mutDraw, d->m_debrisDraw, boneBuf, TRUE, TRUE);
+				RA3DrawableExtension::s_destructionVisual(mutDraw, d->m_debrisDraw, boneBuf, TRUE, TRUE);
 				if (d->m_fillerMesh.isNotEmpty())
 				{
 					Bool allIntact = TRUE;
@@ -483,7 +483,7 @@ void RA3BuildingDestruction::onHealing( DamageInfo *damageInfo )
 						}
 					}
 					if (allIntact)
-						TheRA3DestructionVisual(mutDraw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, FALSE);
+						RA3DrawableExtension::s_destructionVisual(mutDraw, d->m_debrisDraw, d->m_fillerMesh.str(), FALSE, FALSE);
 				}
 			}
 		}

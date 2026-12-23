@@ -33,8 +33,9 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
-#include "Common/PlayerTemplate.h"
 #include "Common/SageAssetManager.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3PlayerTemplate.h"
 #include "Common/SageAudio.h"
 #include "Common/SageGame.h"
 #include "Common/SageXmlView.h"
@@ -51,6 +52,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3AIData.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <cctype>
@@ -494,22 +496,6 @@ void extractWeaponCandidateHashes(const WeaponTemplate *weapon, std::vector<uint
 	};
 	pushUnique(Sage::instanceHash(raw.c_str()));
 	pushUnique(Sage::hash(raw.c_str()));
-
-	// Strip synthetic sub-weapon suffixes (_Delay<ms>[F<frames>] or _Upg<n>) emitted by SageObjectImport.
-	for (const char *tag : {"_Delay", "_Upg"})
-	{
-		const size_t pos = raw.find(tag);
-		if (pos != std::string::npos && pos > 0)
-		{
-			const size_t after = pos + strlen(tag);
-			if (after < raw.size() && std::isdigit((unsigned char)raw[after]))
-			{
-				const std::string base = raw.substr(0, pos);
-				pushUnique(Sage::instanceHash(base.c_str()));
-				pushUnique(Sage::hash(base.c_str()));
-			}
-		}
-	}
 }
 
 bool evalCondition(uint32_t condId, UnsignedInt nowFrame, const Player *observed, int depth = 0)
@@ -873,9 +859,10 @@ std::string lookupPlayerFactionMusicEvent(const Player *p)
 		return std::string();
 	Sage::AssetDatabase &db = mgr->database();
 
+	const RA3PlayerTemplate *ra3Pt = p->getRA3PlayerTechManager() ? p->getRA3PlayerTechManager()->getPlayerTemplate() : nullptr;
 	AsciiString side = p->getSide();
-	if (side.isEmpty() && p->getPlayerTemplate())
-		side = p->getPlayerTemplate()->getSide();
+	if (side.isEmpty() && ra3Pt)
+		side = ra3Pt->getSide();
 	if (side.isEmpty())
 		return std::string();
 	const char *sideStr = side.str();
@@ -885,11 +872,11 @@ std::string lookupPlayerFactionMusicEvent(const Player *p)
 	const Sage::Asset *pt = nullptr;
 	if (pathMusicDecodeOn())
 	{
-		// RA3 PlayerTemplate instance names are "FactionAllies", "FactionSoviet", "FactionJapan" (RA3Game.cpp:7755),
+		// RA3 PlayerTemplate instance names are "FactionAllies", "FactionSoviet", "FactionJapan",
 		// whereas Player::getSide() is "Allies", "Soviet", "Japan".
-		if (p->getPlayerTemplate())
+		if (ra3Pt)
 		{
-			std::string ptName = Sage::stripDefinitionPrefix(p->getPlayerTemplate()->getName().str());
+			std::string ptName = ra3Pt->getRawName().str();
 			if (_strnicmp(ptName.c_str(), "RAU", 3) == 0 && ptName.size() > 3)
 				ptName.erase(0, 3);
 			if (!ptName.empty())
@@ -1925,9 +1912,9 @@ void notifyObjectKilled(const Object *victim, const Object *killer)
 		return;
 	if (victim->getRelationship(killer) != ENEMIES)
 		return;
-	static const Int s_doNotScoreBit = ThingTemplate::ra3KindOfBit("DO_NOT_SCORE");
+	static const Int s_doNotScoreBit = RA3GameObjectTemplate::kindOfBit("DO_NOT_SCORE");
 	const ThingTemplate *vtt = victim->getTemplate();
-	const bool doNotScore = vtt && vtt->hasRA3KindOf() && s_doNotScoreBit >= 0 && vtt->hasRA3KindOfBit(s_doNotScoreBit);
+	const bool doNotScore = vtt && RA3GameObjectTemplate::of(vtt).hasKindOf() && s_doNotScoreBit >= 0 && RA3GameObjectTemplate::of(vtt).hasKindOfBit(s_doNotScoreBit);
 	if (!victim->isKindOf(KINDOF_SCORE) || doNotScore ||
 	    RA3WeaponStatuses::isOn(victim, "CLONED"))
 		return;

@@ -31,7 +31,6 @@
 #include "Common/Xfer.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/RA3FlungUpdate.h"
 #include "GameLogic/Module/RA3HeightDieUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -106,18 +105,24 @@ Bool RA3HeightDieUpdate::ra3HeightDieOn()
 //-------------------------------------------------------------------------------------------------
 void RA3HeightDieUpdate::onObjectCreated()
 {
-	const RA3FlungUpdate *flung = RA3FlungUpdate::of(getObject());
-	if (flung != nullptr)
+	if (m_drivenByFaller)
 	{
-		// Driven synchronously at the exact post-step / pre-step point by RA3FlungUpdate::update()
-		m_drivenByFaller = TRUE;
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 	}
 	else if (ra3HeightDieOn())
 	{
-		m_drivenByFaller = FALSE;
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3HeightDieUpdate::setDrivenByDescent(Bool driven)
+{
+	m_drivenByFaller = driven;
+	if (driven)
+		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+	else if (ra3HeightDieOn())
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------

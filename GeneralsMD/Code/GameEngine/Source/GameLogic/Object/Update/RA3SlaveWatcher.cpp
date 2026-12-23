@@ -23,9 +23,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -38,6 +36,7 @@
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/RandomValue.h"
@@ -45,6 +44,7 @@
 #include <algorithm>
 #include <set>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -104,18 +104,18 @@ static Bool ra3SlaveWatcherOn()
 
 static void ra3SyncSlaveUpgrades( const Object *master, Object *slave )
 {
-	if (master == nullptr || slave == nullptr || TheUpgradeCenter == nullptr)
+	if (master == nullptr || slave == nullptr || TheRA3UpgradeCenter == nullptr)
 		return;
-	for (const UpgradeTemplate *u = TheUpgradeCenter->firstUpgradeTemplate(); u != nullptr; u = u->friend_getNext())
+	for (const RA3UpgradeTemplate *u : TheRA3UpgradeCenter->getAllUpgrades())
 	{
-		if (u->getUpgradeType() != UPGRADE_TYPE_OBJECT)
+		if (!u || u->getUpgradeType() != RA3_UPGRADE_TYPE_OBJECT)
 			continue;
-		const Bool mHas = master->hasUpgrade(u);
-		const Bool sHas = slave->hasUpgrade(u);
+		const Bool mHas = RA3ObjectExtension::hasUpgrade(master, u);
+		const Bool sHas = RA3ObjectExtension::hasUpgrade(slave, u);
 		if (mHas && !sHas)
-			slave->giveUpgrade(u);
+			RA3ObjectExtension::giveUpgrade(slave, u);
 		else if (!mHas && sHas)
-			slave->removeUpgrade(u);
+			RA3ObjectExtension::removeUpgrade(slave, u);
 	}
 }
 
@@ -203,17 +203,17 @@ UpdateSleepTime RA3SlaveWatcher::update()
 		++i;
 	}
 	// a slave gone: what gave it, again to be had; and 0x77C980 GrantUpgrade (+8) granted
-	if (lost)
+	if (lost && TheRA3UpgradeCenter)
 	{
 		for (const AsciiString &name : d->m_removeUpgrades)
-			if (const UpgradeTemplate *up = TheUpgradeCenter->findUpgrade(name))
-				if (obj->hasUpgrade(up))
-					obj->removeUpgrade(up);
+			if (const RA3UpgradeTemplate *up = TheRA3UpgradeCenter->findUpgrade(name))
+				if (RA3ObjectExtension::hasUpgrade(obj, up))
+					RA3ObjectExtension::removeUpgrade(obj, up);
 		if (ra3SlaveWatcherOn())
 			for (const AsciiString &name : d->m_ra3GrantUpgrades)
-				if (const UpgradeTemplate *up = TheUpgradeCenter->findUpgrade(name))
-					if (!obj->hasUpgrade(up))
-						obj->giveUpgrade(up);
+				if (const RA3UpgradeTemplate *up = TheRA3UpgradeCenter->findUpgrade(name))
+					if (!RA3ObjectExtension::hasUpgrade(obj, up))
+						RA3ObjectExtension::giveUpgrade(obj, up);
 	}
 	const Bool poll = !d->m_letSlaveLive || d->m_forceSameTeam || d->m_watchingSpawnedSlave || (ra3SlaveWatcherOn() && d->m_ra3ShareUpgrades && !m_slaves.empty());
 	if (m_slaves.empty())

@@ -23,10 +23,12 @@
 #include "GameLogic/Module/RA3SubObjectsUpgrade.h"
 
 #include "Common/Player.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -72,8 +74,8 @@ void RA3SubObjectsUpgradeModuleData::Nugget::resolveMask() const
 		return;
 	maskInit = TRUE;
 	mask.clear();
-	if (upgradeName.isNotEmpty() && TheUpgradeCenter != nullptr)
-		if (const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(upgradeName))
+	if (upgradeName.isNotEmpty() && TheRA3UpgradeCenter != nullptr)
+		if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(upgradeName))
 			mask = ut->getUpgradeMask();
 }
 
@@ -105,22 +107,23 @@ RA3SubObjectsUpgrade::~RA3SubObjectsUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::outerGateAllows( const UpgradeMaskType &keyMask ) const
+Bool RA3SubObjectsUpgrade::outerGateAllows( const RA3UpgradeMaskType &keyMask ) const
 {
 	const RA3SubObjectsUpgradeModuleData *d = getRA3SubObjectsUpgradeModuleData();
-	UpgradeMaskType outerAct, outerConf;
+	RA3UpgradeMaskType outerAct, outerConf;
 	d->m_upgradeMuxData.getUpgradeActivationMasks(outerAct, outerConf);
 	if (outerConf.any() && keyMask.testForAny(outerConf))
 		return FALSE;
 	const Object *obj = getObject();
 	if (outerConf.any())
 	{
-		if (obj->getObjectCompletedUpgradeMask().testForAny(outerConf))
+		if (RA3ObjectExtension::completedUpgrades(obj).testForAny(outerConf))
 			return FALSE;
-		if (obj->getControllingPlayer() && obj->getControllingPlayer()->getCompletedUpgradeMask().testForAny(outerConf))
+		if (obj->getControllingPlayer() && obj->getControllingPlayer()->getRA3PlayerTechManager() &&
+		    obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask().testForAny(outerConf))
 			return FALSE;
 	}
-	if (!d->m_upgradeMuxData.m_activationUpgradeNames.empty())
+	if (outerAct.any())
 	{
 		if (d->m_upgradeMuxData.m_requiresAllTriggers)
 		{
@@ -145,7 +148,7 @@ Bool RA3SubObjectsUpgrade::isAlreadyUpgraded() const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::testUpgradeConditions( const UpgradeMaskType &keyMask ) const
+Bool RA3SubObjectsUpgrade::testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const
 {
 	if (!outerGateAllows(keyMask))
 		return FALSE;
@@ -161,7 +164,7 @@ Bool RA3SubObjectsUpgrade::testUpgradeConditions( const UpgradeMaskType &keyMask
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::wouldUpgrade( const UpgradeMaskType &keyMask ) const
+Bool RA3SubObjectsUpgrade::wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const
 {
 	if (!outerGateAllows(keyMask))
 		return FALSE;
@@ -179,7 +182,7 @@ Bool RA3SubObjectsUpgrade::wouldUpgrade( const UpgradeMaskType &keyMask ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::attemptUpgrade( const UpgradeMaskType &keyMask )
+Bool RA3SubObjectsUpgrade::attemptUpgrade( const RA3UpgradeMaskType &keyMask )
 {
 	if (!outerGateAllows(keyMask))
 		return FALSE;
@@ -225,14 +228,14 @@ Bool RA3SubObjectsUpgrade::attemptUpgrade( const UpgradeMaskType &keyMask )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SubObjectsUpgrade::resetUpgrade( const UpgradeMaskType &keyMask )
+Bool RA3SubObjectsUpgrade::resetUpgrade( const RA3UpgradeMaskType &keyMask )
 {
 	const RA3SubObjectsUpgradeModuleData *d = getRA3SubObjectsUpgradeModuleData();
 	if (m_nuggetActive.size() != d->m_nuggets.size())
 		m_nuggetActive.resize(d->m_nuggets.size(), FALSE);
-	UpgradeMaskType outerAct, outerConf;
+	RA3UpgradeMaskType outerAct, outerConf;
 	d->m_upgradeMuxData.getUpgradeActivationMasks(outerAct, outerConf);
-	const Bool outerRemoved = !d->m_upgradeMuxData.m_activationUpgradeNames.empty() && keyMask.testForAny(outerAct);
+	const Bool outerRemoved = outerAct.any() && keyMask.testForAny(outerAct);
 	Drawable *draw = getObject()->getDrawable();
 	Bool anyReset = FALSE;
 	Bool updateSubObjects = FALSE;

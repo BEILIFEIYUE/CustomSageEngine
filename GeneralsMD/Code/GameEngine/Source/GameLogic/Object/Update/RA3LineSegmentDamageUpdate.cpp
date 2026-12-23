@@ -27,7 +27,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/GameLogic.h"
@@ -149,7 +149,7 @@ void RA3LineSegmentDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p
 		{ "ForbiddenDamageStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_forbiddenDamageStatus) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_requiredStatus) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_filter) },
-		{ "NodeFX", INI::parseFXList, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_nodeFX) },
+		{ "NodeFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_nodeFX) },
 		{ "Weapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3LineSegmentDamageUpdateModuleData, m_weapon) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -190,7 +190,7 @@ UpdateSleepTime RA3LineSegmentDamageUpdate::update()
 			n.pos = *pos;
 			n.until = now + d->m_nodeLifetime;
 			m_nodes.push_back(n);
-			FXList::doFXPos(d->m_nodeFX, pos);
+			RA3FXList::doFXPos(d->m_nodeFX, pos);
 		}
 	}
 	// the old ones go

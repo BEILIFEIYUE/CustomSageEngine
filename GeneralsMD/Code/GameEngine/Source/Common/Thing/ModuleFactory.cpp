@@ -163,7 +163,6 @@
 #include "GameLogic/Module/RA3SpawnedSlaveUpdate.h"
 #include "GameLogic/Module/RA3SlaveWatcher.h"
 #include "GameLogic/Module/RA3PassiveAreaEffect.h"
-#include "GameLogic/Module/RA3FlungUpdate.h"
 #include "GameLogic/Module/RA3BombardAreaUpdate.h"
 #include "GameLogic/Module/RA3SuckUpObjectsUpdate.h"
 #include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
@@ -203,7 +202,6 @@
 #include "GameLogic/Module/RA3UnitVisionBehavior.h"
 #include "GameLogic/Module/RA3AudioLoopUpgrade.h"
 #include "GameLogic/Module/RA3ActivatePowerOnCreate.h"
-#include "GameLogic/Module/RA3Buildability.h"
 #include "GameLogic/Module/CC3ConstructionQueue.h"
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3TransportContain.h"
@@ -797,7 +795,6 @@ void ModuleFactory::init()
 	addModule( RA3DieOnProducerDeath );
 	addModule( RA3SlavedUpdate );
 	addModule( RA3SpawnedSlaveUpdate );
-	addModule( RA3FlungUpdate );
 	addModule( RA3BombardAreaUpdate );
 	addModule( RA3SuckUpObjectsUpdate );
 	addModule( RA3SqueezeFlingUpdate );
@@ -815,7 +812,6 @@ void ModuleFactory::init()
 	addModule( RA3SlaveWatcher );
 	addModule( RA3PassiveAreaEffect );
 	addModule( RA3StancesBehavior );
-	addModule( RA3Buildability );
 	addModule( CC3ConstructionQueue );
 	addModule( RA3StructureUnpackUpdate );
 	addModule( RA3UnitUnpackUpdate );

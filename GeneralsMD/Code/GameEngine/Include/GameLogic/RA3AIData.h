@@ -52,11 +52,11 @@
 
 class Object;
 class Player;
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
+class RA3UpgradeTemplate;
 namespace Sage { class TokenObject; }
 class ThingTemplate;
 class WeaponTemplate;
-class UpgradeTemplate;
 
 namespace RA3AI
 {
@@ -110,7 +110,7 @@ enum Account
 const char *accountName(Int account);
 
 /// OpenCNC (rules 4, KO-1; E1 our code, E2 the SkirmishAI data, claude_docs/kindof_map_1128.md 4-1) a KindOf list of the
-/// data by Red Alert 3's bits (ThingTemplate::ra3KindOfBit: the table the import's RA3KindOf is in, base package 2a M-09),
+/// data by Red Alert 3's bits (RA3GameObjectTemplate::kindOfBit: the table the import's RA3KindOf is in, base package 2a M-09),
 /// the names the engine has not got too (WALL_*, CIVILIAN_BUILDING, NEUTRAL_TECH, MCV, SIEGE_WEAPON, FIGHTER_AIRCRAFT, ...;
 /// the engine's masks beside it leave them out). Under rules 4 the AI's lists judge an object whose template has RA3KindOf
 /// by these (ra3KindsFor); GGC_RA3_AI_KINDOF_OLD=1, not rules 4, or a template without RA3KindOf: by the engine's masks,
@@ -218,7 +218,7 @@ struct Heuristic
 std::vector<Heuristic> heuristicsOf(const std::vector<Sage::XmlView> &items);
 
 /// the engine's upgrade of an UpgradeTemplate the data names (its instance id: RA3_<name>); nullptr: not in the game
-const UpgradeTemplate *upgradeOf(UnsignedInt instanceId);
+const RA3UpgradeTemplate *upgradeOf(UnsignedInt instanceId);
 
 /// how a build state's entry decides whether to build (AIBuildHeuristics)
 enum BuildHeuristic
@@ -234,7 +234,7 @@ const char *buildHeuristicName(Int h);
 struct BuildEntry
 {
 	const ThingTemplate *build = nullptr;
-	const UpgradeTemplate *upgrade = nullptr;
+	const RA3UpgradeTemplate *upgrade = nullptr;
 	Int heuristic = B_CONSTANT;
 	Real percentLow = 0.0f, percentHigh = 0.0f;			///< RANDOM_UNIT: its part of 0..100
 	Real expectedWeight = 0.4f, actualWeight = 0.6f;	///< BEST_UNIT_WEIGHTED
@@ -415,7 +415,7 @@ struct ToggleStateDef
 };
 struct AbilityDef
 {
-	const SpecialPowerTemplate *power = nullptr;
+	const RA3SpecialPowerTemplate *power = nullptr;
 	const char *command = "";				///< (its LogicCommand's name: the report)
 	Int use = PU_COUNT;
 	Int manager = PM_MICRO_MANAGER;
@@ -621,7 +621,7 @@ struct OpeningOrder
 {
 	Real time = 0.0f;						///< seconds since the AI began
 	const ThingTemplate *build = nullptr;
-	const UpgradeTemplate *upgrade = nullptr;	///< (Build names an upgrade: researched)
+	const RA3UpgradeTemplate *upgrade = nullptr;	///< (Build names an upgrade: researched)
 	AsciiString buildName;					///< (what the data names, found or not)
 	Int account = ACCOUNT_SLUSH_FUND;
 	UnsignedInt deposit = 0;

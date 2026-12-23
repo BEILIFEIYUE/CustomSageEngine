@@ -24,8 +24,8 @@
 
 #include <vector>
 
-class FXList;
-class SpecialPowerTemplate;
+class RA3FXList;
+class RA3SpecialPowerTemplate;
 class RA3StoreObjectsSpecialPower;
 class RA3TeleportStoredObjectsSpecialPower;
 
@@ -35,7 +35,7 @@ class RA3TeleportStoredObjectsSpecialPower;
 class RA3TeleportStoredObjectsUpdateModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	Real m_ra3InitialDelay = -1.0f;
 	Real m_ra3DelayTime = 0.0f;
 	Real m_ra3FadeInTime = 0.0f;
@@ -45,8 +45,8 @@ public:
 	WeaponObjectFilter m_instaKill;
 	WeaponObjectFilter m_collidesWith;
 	AsciiString m_ra3RiftShader;
-	const FXList *m_ra3TriggerFX = nullptr;
-	const FXList *m_ra3TargetFX = nullptr;
+	const RA3FXList *m_ra3TriggerFX = nullptr;
+	const RA3FXList *m_ra3TargetFX = nullptr;
 
 	RA3TeleportStoredObjectsUpdateModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -61,7 +61,7 @@ class RA3TeleportStoredObjectsUpdate : public UpdateModule
 public:
 	RA3TeleportStoredObjectsUpdate( Thing *thing, const ModuleData *moduleData );
 
-	static RA3TeleportStoredObjectsUpdate *findForPower( const Object *obj, const SpecialPowerTemplate *sp );
+	static RA3TeleportStoredObjectsUpdate *findForPower( const Object *obj, const RA3SpecialPowerTemplate *sp );
 	static RA3TeleportStoredObjectsUpdate *findByLink( const Object *obj, Int link );
 
 	const RA3TeleportStoredObjectsUpdateModuleData *data() const { return getRA3TeleportStoredObjectsUpdateModuleData(); }

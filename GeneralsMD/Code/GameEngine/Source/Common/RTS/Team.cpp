@@ -1961,11 +1961,8 @@ Bool Team::didAllEnter(PolygonTrigger *pTrigger, UnsignedInt whichToConsider) co
 	{
 		AIUpdateInterface *ai = iter.cur()->getAIUpdateInterface();
 		if (ai) {
-			const LocomotorSet& locoSet = ai->getLocomotorSet();
-			{
-				if (!locoSetMatches(locoSet.getValidSurfaces(), whichToConsider)) {
-					continue;
-				}
+			if (!locoSetMatches(ai->getLocomotorSetValidSurfaces(), whichToConsider)) {
+				continue;
 			}
 		} else {
 			// things without ai should consider themselves ground units
@@ -2004,11 +2001,8 @@ Bool Team::didPartialEnter(PolygonTrigger *pTrigger, UnsignedInt whichToConsider
 	{
 		AIUpdateInterface *ai = iter.cur()->getAIUpdateInterface();
 		if (ai) {
-			const LocomotorSet& locoSet = ai->getLocomotorSet();
-			{
-				if (!locoSetMatches(locoSet.getValidSurfaces(), whichToConsider)) {
-					continue;
-				}
+			if (!locoSetMatches(ai->getLocomotorSetValidSurfaces(), whichToConsider)) {
+				continue;
 			}
 		} else {
 			// things without ai should consider themselves ground units
@@ -2040,11 +2034,8 @@ Bool Team::didPartialExit(PolygonTrigger *pTrigger, UnsignedInt whichToConsider)
 	{
 		AIUpdateInterface *ai = iter.cur()->getAIUpdateInterface();
 		if (ai) {
-			const LocomotorSet& locoSet = ai->getLocomotorSet();
-			{
-				if (!locoSetMatches(locoSet.getValidSurfaces(), whichToConsider)) {
-					continue;
-				}
+			if (!locoSetMatches(ai->getLocomotorSetValidSurfaces(), whichToConsider)) {
+				continue;
 			}
 		} else {
 			// things without ai should consider themselves ground units
@@ -2080,11 +2071,8 @@ Bool Team::didAllExit(PolygonTrigger *pTrigger, UnsignedInt whichToConsider) con
 	{
 		AIUpdateInterface *ai = iter.cur()->getAIUpdateInterface();
 		if (ai) {
-			const LocomotorSet& locoSet = ai->getLocomotorSet();
-			{
-				if (!locoSetMatches(locoSet.getValidSurfaces(), whichToConsider)) {
-					continue;
-				}
+			if (!locoSetMatches(ai->getLocomotorSetValidSurfaces(), whichToConsider)) {
+				continue;
 			}
 		} else {
 			// things without ai should consider themselves ground units
@@ -2127,11 +2115,8 @@ Bool Team::allInside(PolygonTrigger *pTrigger, UnsignedInt whichToConsider) cons
 	{
 		AIUpdateInterface *ai = iter.cur()->getAIUpdateInterface();
 		if (ai) {
-			const LocomotorSet& locoSet = ai->getLocomotorSet();
-			{
-				if (!locoSetMatches(locoSet.getValidSurfaces(), whichToConsider)) {
-					continue;
-				}
+			if (!locoSetMatches(ai->getLocomotorSetValidSurfaces(), whichToConsider)) {
+				continue;
 			}
 		} else {
 			// things without ai should consider themselves ground units
@@ -2166,11 +2151,8 @@ Bool Team::noneInside(PolygonTrigger *pTrigger, UnsignedInt whichToConsider) con
 	{
 		AIUpdateInterface *ai = iter.cur()->getAIUpdateInterface();
 		if (ai) {
-			const LocomotorSet& locoSet = ai->getLocomotorSet();
-			{
-				if (!locoSetMatches(locoSet.getValidSurfaces(), whichToConsider)) {
-					continue;
-				}
+			if (!locoSetMatches(ai->getLocomotorSetValidSurfaces(), whichToConsider)) {
+				continue;
 			}
 		} else {
 			// things without ai should consider themselves ground units
@@ -2207,11 +2189,8 @@ Bool Team::someInsideSomeOutside(PolygonTrigger *pTrigger, UnsignedInt whichToCo
 	{
 		AIUpdateInterface *ai = iter.cur()->getAIUpdateInterface();
 		if (ai) {
-			const LocomotorSet& locoSet = ai->getLocomotorSet();
-			{
-				if (!locoSetMatches(locoSet.getValidSurfaces(), whichToConsider)) {
-					continue;
-				}
+			if (!locoSetMatches(ai->getLocomotorSetValidSurfaces(), whichToConsider)) {
+				continue;
 			}
 		} else {
 			// things without ai should consider themselves ground units

@@ -28,7 +28,6 @@
 #include "Common/Radar.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "Common/XferCRC.h"
 
@@ -49,9 +48,12 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/AIPathfind.h"
-#include "Common/ProductionPrerequisite.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3GameDependency.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 static const ModelConditionFlagType theOpeningFlags[DOOR_COUNT_MAX] =
@@ -158,6 +160,7 @@ void RA3ProductionUpdateModuleData::buildFieldParse( MultiIniFieldParse &p )
 //-------------------------------------------------------------------------------------------------
 RA3ProductionEntry::RA3ProductionEntry()
 	: ProductionEntry(),
+	  m_ra3UpgradeToResearch( nullptr ),
 	  m_onHold( FALSE ),
 	  m_paysAsBuilt( FALSE ),
 	  m_cost( 0 ),
@@ -170,6 +173,16 @@ RA3ProductionEntry::~RA3ProductionEntry()
 }
 
 //-------------------------------------------------------------------------------------------------
+RA3ProductionUpdate *RA3ProductionUpdate::of( Object *obj )
+{
+	return obj != nullptr ? dynamic_cast<RA3ProductionUpdate *>( obj->getProductionUpdateInterface() ) : nullptr;
+}
+
+const RA3ProductionUpdate *RA3ProductionUpdate::of( const Object *obj )
+{
+	return obj != nullptr ? dynamic_cast<const RA3ProductionUpdate *>( const_cast<Object *>( obj )->getProductionUpdateInterface() ) : nullptr;
+}
+
 Bool RA3ProductionUpdate::isEntryOnHold( const ProductionEntry *e )
 {
 	const RA3ProductionEntry *re = dynamic_cast<const RA3ProductionEntry *>( e );
@@ -182,7 +195,13 @@ Int RA3ProductionUpdate::getEntryUnpaid( const ProductionEntry *e )
 	return re != nullptr ? re->getUnpaid() : 0;
 }
 
-const char *RA3ProductionUpdate::hold( ProductionUpdateInterface *pu, const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold )
+const RA3UpgradeTemplate *RA3ProductionUpdate::getEntryRA3Upgrade( const ProductionEntry *e )
+{
+	const RA3ProductionEntry *re = dynamic_cast<const RA3ProductionEntry *>( e );
+	return re != nullptr ? re->getProductionRA3Upgrade() : nullptr;
+}
+
+const char *RA3ProductionUpdate::hold( ProductionUpdateInterface *pu, const ThingTemplate *unitType, const RA3UpgradeTemplate *upgrade, Bool onHold )
 {
 	RA3ProductionUpdate *rpu = dynamic_cast<RA3ProductionUpdate *>( pu );
 	return rpu != nullptr ? rpu->hold( unitType, upgrade, onHold ) : "no hold here";
@@ -239,7 +258,7 @@ static void ra3GiveProduceXP( const RA3ProductionUpdateModuleData *d, Object *fa
 		return;
 	if ( d == nullptr || d->m_giveNoXP || factory == nullptr || amount <= 0 )
 		return;
-	ExperienceTracker *xp = factory->getExperienceTracker();
+	RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(factory);
 	if ( xp != nullptr && xp->isAcceptingExperiencePoints() )
 		xp->addExperiencePoints( amount, TRUE );
 }
@@ -303,7 +322,12 @@ void RA3ProductionUpdate::onObjectCreated()
 }
 
 //-------------------------------------------------------------------------------------------------
-CanMakeType RA3ProductionUpdate::canQueueUpgrade( const UpgradeTemplate *upgrade ) const
+CanMakeType RA3ProductionUpdate::canQueueUpgrade( const UpgradeTemplate * /*upgrade*/ ) const
+{
+	return CANMAKE_NO_PREREQ;
+}
+
+CanMakeType RA3ProductionUpdate::canQueueRA3Upgrade( const RA3UpgradeTemplate * /*upgrade*/ ) const
 {
 	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
 		return CANMAKE_QUEUE_FULL;
@@ -333,31 +357,36 @@ CanMakeType RA3ProductionUpdate::canQueueCreateUnit( const ThingTemplate *unitTy
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
+Bool RA3ProductionUpdate::queueUpgrade( const UpgradeTemplate * /*upgrade*/ )
 {
-	if ( upgrade == nullptr )
+	return FALSE;
+}
+
+Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
+{
+	if ( upgrade == nullptr || !TheRA3UpgradeCenter )
 		return FALSE;
 
 	Player *player = getObject()->getControllingPlayer();
 
-	if ( upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER &&
-		!upgradePaysAsBuilt( getObject() ) && TheUpgradeCenter->canAffordUpgrade( player, upgrade ) == FALSE )
+	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER &&
+		!upgradePaysAsBuilt( getObject() ) && TheRA3UpgradeCenter->canAffordUpgrade( player, upgrade ) == FALSE )
 		return FALSE;
-	else if ( upgrade->getUpgradeType() == UPGRADE_TYPE_OBJECT &&
-		( getObject()->hasUpgrade( upgrade ) == TRUE || getObject()->affectedByUpgrade( upgrade ) == FALSE ) )
-		return FALSE;
-
-	if ( isUpgradeInQueue( upgrade ) == TRUE )
+	else if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT &&
+		( RA3ObjectExtension::hasUpgrade(getObject(), upgrade ) == TRUE || RA3ObjectExtension::affectedByUpgrade(getObject(), upgrade ) == FALSE ) )
 		return FALSE;
 
-	if ( !getObject()->canProduceUpgrade( upgrade ) )
+	if ( isRA3UpgradeInQueue( upgrade ) == TRUE )
 		return FALSE;
 
-	if ( !upgrade->ra3Allows( getObject() ) )
+	if ( !RA3ObjectExtension::canProduceUpgrade(getObject(), upgrade ) )
 		return FALSE;
 
-	if ( upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER &&
-		( player->hasUpgradeComplete( upgrade ) || player->hasUpgradeInProduction( upgrade ) ) )
+	if ( !upgrade->allows( getObject() ) )
+		return FALSE;
+
+	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER &&
+		( player->hasRA3UpgradeComplete( upgrade ) || player->hasRA3UpgradeInProduction( upgrade ) ) )
 		return FALSE;
 
 	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
@@ -373,7 +402,7 @@ Bool RA3ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
 
 	RA3ProductionEntry *production = newInstance( RA3ProductionEntry );
 	production->m_type = PRODUCTION_UPGRADE;
-	production->m_upgradeToResearch = upgrade;
+	production->m_ra3UpgradeToResearch = upgrade;
 	production->m_productionID = PRODUCTIONID_INVALID;
 	if ( ra3Pays )
 	{
@@ -383,7 +412,7 @@ Bool RA3ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
 	}
 
 	addToProductionQueue( production );
-	player->addUpgrade( upgrade, UPGRADE_STATUS_IN_PRODUCTION );
+	player->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_IN_PRODUCTION );
 
 	if ( TheGlobalData && TheGlobalData->m_ra3Only && TheEva )
 		TheEva->playRA3Upgrade( upgrade, "productionStarted", player );
@@ -392,7 +421,12 @@ Bool RA3ProductionUpdate::queueUpgrade( const UpgradeTemplate *upgrade )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ProductionUpdate::cancelUpgrade( const UpgradeTemplate *upgrade )
+Bool RA3ProductionUpdate::cancelUpgrade( const UpgradeTemplate * /*upgrade*/ )
+{
+	return FALSE;
+}
+
+Bool RA3ProductionUpdate::cancelRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 {
 	if ( upgrade == nullptr )
 		return FALSE;
@@ -400,7 +434,7 @@ Bool RA3ProductionUpdate::cancelUpgrade( const UpgradeTemplate *upgrade )
 	for ( RA3ProductionEntry *production = m_productionQueue; production;
 		production = static_cast<RA3ProductionEntry *>( production->m_next ) )
 	{
-		if ( production->m_type == PRODUCTION_UPGRADE && production->m_upgradeToResearch == upgrade )
+		if ( production->m_type == PRODUCTION_UPGRADE && production->m_ra3UpgradeToResearch == upgrade )
 			return cancelUpgrade( production );
 	}
 
@@ -604,21 +638,23 @@ static Bool ra3DepQueueTailOn()
 
 static Int ra3UnitDepCode( const Player *player, const Object *factory, const ThingTemplate *unit )
 {
-	if ( unit == nullptr )
+	const RA3GameDependency *dep = RA3GameDependency::findForTemplate( unit );
+	if ( dep == nullptr || dep->isEmpty() )
 		return 0;
-	const Int n = unit->getPrereqCount();
-	for ( Int p = 0; p < n; ++p )
-		if ( unit->getNthPrereq( p )->ra3IsRequiredObject() && !unit->getNthPrereq( p )->isSatisfied( player ) )
-			return 3;
-	for ( Int p = 0; p < n; ++p )
+	for ( const AsciiString &reqName : dep->getRequiredObjects() )
 	{
-		const Int code = unit->getNthPrereq( p )->ra3NeededUpgradeCode( player, factory );
-		if ( code != 0 )
-			return code;
+		const ThingTemplate *tt = TheThingFactory ? TheThingFactory->findTemplate( reqName, FALSE ) : nullptr;
+		Int count = 0;
+		if ( tt && player )
+			player->ra3DepCountObjects( 1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only );
+		if ( count == 0 )
+			return RA3GameDependency::DEP_MISSING_REQUIRED_OBJECT;
 	}
-	for ( Int p = 0; p < n; ++p )
-		if ( !unit->getNthPrereq( p )->isSatisfied( player ) || !unit->getNthPrereq( p )->isSatisfiedByProducer( factory ) )
-			return 1;
+	const Int upgCode = dep->evaluateNeededUpgrades( player, factory );
+	if ( upgCode != 0 )
+		return upgCode;
+	if ( !dep->evaluateForPlayer( player ) || !dep->evaluateForProducer( factory ) )
+		return 1;
 	return 0;
 }
 
@@ -627,25 +663,23 @@ static Bool ra3Code6( const Player *player, const Object *factory, const Product
 	if ( !RA3TechUpgradeReceiver::ra3TechSourceOn() || e->getProductionType() != PRODUCTION_UNIT || !e->getProductionObject() )
 		return FALSE;
 	const ThingTemplate *unit = e->getProductionObject();
-	Bool any6 = FALSE;
-	for ( Int p = 0; p < unit->getPrereqCount() && !any6; ++p )
-		any6 = unit->getNthPrereq( p )->ra3NeededUpgradeCode( player, factory ) == 6;
-	return any6 && ra3UnitDepCode( player, factory, unit ) == 6;
+	const RA3GameDependency *dep = RA3GameDependency::findForTemplate( unit );
+	if ( dep == nullptr )
+		return FALSE;
+	return dep->evaluateNeededUpgrades( player, factory ) == RA3GameDependency::DEP_TECH_SOURCE_BROKEN &&
+		ra3UnitDepCode( player, factory, unit ) == RA3GameDependency::DEP_TECH_SOURCE_BROKEN;
 }
 
 static Bool ra3UnitDepFails( const Player *player, const Object *factory, const ThingTemplate *unit )
 {
 	if ( unit == nullptr || unit->getBuildable() == BSTATUS_IGNORE_PREREQUISITES )
 		return FALSE;
-	if ( RA3TechUpgradeReceiver::ra3TechSourceOn() && ra3UnitDepCode( player, factory, unit ) == 6 )
+	const RA3GameDependency *dep = RA3GameDependency::findForTemplate( unit );
+	if ( dep == nullptr || dep->isEmpty() )
 		return FALSE;
-	for ( Int p = 0; p < unit->getPrereqCount(); ++p )
-	{
-		const ProductionPrerequisite *pre = unit->getNthPrereq( p );
-		if ( !pre->isSatisfied( player ) || !pre->isSatisfiedByProducer( factory ) )
-			return TRUE;
-	}
-	return FALSE;
+	if ( RA3TechUpgradeReceiver::ra3TechSourceOn() && ra3UnitDepCode( player, factory, unit ) == RA3GameDependency::DEP_TECH_SOURCE_BROKEN )
+		return FALSE;
+	return !dep->evaluateForPlayer( player ) || !dep->evaluateForProducer( factory );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -721,8 +755,8 @@ UpdateSleepTime RA3ProductionUpdate::update()
 		production = ra3Current();
 		if ( production == nullptr || production->m_onHold )
 			return UPDATE_SLEEP_NONE;
-		const UpgradeTemplate *cur = production->m_type == PRODUCTION_UPGRADE ? production->m_upgradeToResearch : nullptr;
-		if ( cur && cur->getUpgradeType() == UPGRADE_TYPE_OBJECT && ( !us->affectedByUpgrade( cur ) || !cur->ra3Allows( us ) ) )
+		const RA3UpgradeTemplate *cur = production->m_type == PRODUCTION_UPGRADE ? production->m_ra3UpgradeToResearch : nullptr;
+		if ( cur && cur->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !RA3ObjectExtension::affectedByUpgrade(us, cur ) || !cur->allows( us ) ) )
 		{
 			if ( getenv( "GGC_RA3_DEP_LOG" ) )
 				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
@@ -731,7 +765,8 @@ UpdateSleepTime RA3ProductionUpdate::update()
 			return UPDATE_SLEEP_NONE;
 		}
 		const ThingTemplate *unit = production->m_type == PRODUCTION_UNIT ? production->m_objectToProduce : nullptr;
-		if ( unit && unit->getBuildable() == BSTATUS_YES && unit->getPrereqCount() > 0 && ra3UnitDepCode( player, us, unit ) != 0 )
+		const RA3GameDependency *unitDep = unit ? RA3GameDependency::findForTemplate( unit ) : nullptr;
+		if ( unit && unit->getBuildable() == BSTATUS_YES && unitDep && !unitDep->isEmpty() && ra3UnitDepCode( player, us, unit ) != 0 )
 			for ( RA3ProductionEntry *e = m_productionQueueTail; e; e = static_cast<RA3ProductionEntry *>( e->m_prev ) )
 			{
 				const Int code = e->m_type == PRODUCTION_UNIT ? ra3UnitDepCode( player, us, e->m_objectToProduce ) : 0;
@@ -747,8 +782,8 @@ UpdateSleepTime RA3ProductionUpdate::update()
 	}
 	if ( !ra3Tail && ra3DepQueueCancelOn() )
 	{
-		const UpgradeTemplate *head = production->m_type == PRODUCTION_UPGRADE ? production->m_upgradeToResearch : nullptr;
-		if ( head && head->getUpgradeType() == UPGRADE_TYPE_OBJECT && ( !us->affectedByUpgrade( head ) || !head->ra3Allows( us ) ) )
+		const RA3UpgradeTemplate *head = production->m_type == PRODUCTION_UPGRADE ? production->m_ra3UpgradeToResearch : nullptr;
+		if ( head && head->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !RA3ObjectExtension::affectedByUpgrade(us, head ) || !head->allows( us ) ) )
 		{
 			if ( getenv( "GGC_RA3_DEP_LOG" ) )
 				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
@@ -780,7 +815,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 	if ( production->m_type == PRODUCTION_UNIT )
 		totalProductionFrames = production->m_objectToProduce->calcTimeToBuild( player );
 	else
-		totalProductionFrames = production->m_upgradeToResearch->calcTimeToBuild( player );
+		totalProductionFrames = production->m_ra3UpgradeToResearch ? production->m_ra3UpgradeToResearch->calcTimeToBuild( player ) : 1;
 
 	if ( ra3AttrModProductionOn() )
 	{
@@ -821,7 +856,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 		production->m_percentComplete = next;
 		production->m_framesUnderConstruction++;
 		const Bool notedPrice = production->m_type == PRODUCTION_UNIT || ( ra3UnitFloatSumOn() && production->m_paysAsBuilt );
-		if ( ( notedPrice ? production->m_cost : production->m_upgradeToResearch->calcCostToBuild( player ) ) == 0 )
+		if ( ( notedPrice ? production->m_cost : ( production->m_ra3UpgradeToResearch ? production->m_ra3UpgradeToResearch->calcCostToBuild( player ) : 0 ) ) == 0 )
 			production->m_percentComplete += step;
 	}
 
@@ -913,12 +948,12 @@ UpdateSleepTime RA3ProductionUpdate::update()
 								creationBuilding->getControllingPlayer()->getDefaultTeam() );
 
 							newObj->setProducer( creationBuilding );
-							if ( Object::ra3PurchasePriceOn() )
+							if ( RA3ObjectExtension::purchasePriceOn() )
 							{
 								const Int paidPrice = production->m_cost > 0
 									? production->m_cost
 									: production->m_objectToProduce->calcCostToBuild( creationBuilding->getControllingPlayer() );
-								newObj->setRA3PurchasePrice( (Real)paidPrice );
+								RA3ObjectExtension::setPurchasePrice(newObj, (Real)paidPrice );
 							}
 							if ( ra3SpawnProduceFadeOn() && d->m_newObjectFadeInFrames > 0 )
 							{
@@ -928,7 +963,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 
 							if ( ra3JustBuiltHeldOn() )
 							{
-								const Int held = (Int)( newObj->getTemplate()->getRA3JustBuiltTime() * 15.0f );
+								const Int held = (Int)( RA3GameObjectTemplate::of(newObj->getTemplate()).getJustBuiltTime() * 15.0f );
 								if ( held > 0 )
 								{
 									RA3WeaponStatuses::setTimedCondition( newObj, MODELCONDITION_JUST_BUILT, now + held );
@@ -946,15 +981,15 @@ UpdateSleepTime RA3ProductionUpdate::update()
 
 							for ( const std::pair<AsciiString, AsciiString> &give : d->m_giveUpgrades )
 							{
-								const UpgradeTemplate *required = TheUpgradeCenter->findUpgrade( give.first );
-								const UpgradeTemplate *provided = TheUpgradeCenter->findUpgrade( give.second );
+								const RA3UpgradeTemplate *required = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( give.first ) : nullptr;
+								const RA3UpgradeTemplate *provided = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( give.second ) : nullptr;
 								if ( !required || !provided )
 									continue;
-								const Bool has = required->getUpgradeType() == UPGRADE_TYPE_PLAYER
-									? creationBuilding->getControllingPlayer()->hasUpgradeComplete( required )
-									: creationBuilding->hasUpgrade( required );
-								if ( has && !newObj->hasUpgrade( provided ) )
-									newObj->giveUpgrade( provided );
+								const Bool has = required->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER
+									? creationBuilding->getControllingPlayer()->hasRA3UpgradeComplete( required )
+									: RA3ObjectExtension::hasUpgrade(creationBuilding, required );
+								if ( has && !RA3ObjectExtension::hasUpgrade(newObj, provided ) )
+									RA3ObjectExtension::giveUpgrade(newObj, provided );
 							}
 
 							production->setExitDoor( DOOR_NONE_AVAILABLE );
@@ -1003,7 +1038,13 @@ UpdateSleepTime RA3ProductionUpdate::update()
 		}
 		else if ( production->m_type == PRODUCTION_UPGRADE )
 		{
-			const UpgradeTemplate *upgrade = production->m_upgradeToResearch;
+			const RA3UpgradeTemplate *upgrade = production->m_ra3UpgradeToResearch;
+			if ( upgrade == nullptr )
+			{
+				removeFromProductionQueue( production );
+				deleteInstance( production );
+				return UPDATE_SLEEP_NONE;
+			}
 
 			ra3GiveProduceXP( d, us, upgrade->calcCostToBuild( nullptr ) );
 			player->getScoreKeeper()->addMoneySpent( upgrade->calcCostToBuild( player ) );
@@ -1016,13 +1057,13 @@ UpdateSleepTime RA3ProductionUpdate::update()
 			const char *evaOld = GGC_LOGIC_ENV( "GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD" );
 			const Bool ra3EvaCompleteAlways = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 				!( evaOld != nullptr && evaOld[0] == '1' );
-			if ( us->isLocallyViewed() && ( !upgrade->getDisplayNameLabel().isEmpty() || ra3EvaCompleteAlways ) )
+			if ( us->isLocallyViewed() && ( !upgrade->getDisplayName().isEmpty() || ra3EvaCompleteAlways ) )
 			{
-				if ( !upgrade->getDisplayNameLabel().isEmpty() )
+				if ( !upgrade->getDisplayName().isEmpty() )
 				{
 					UnicodeString msg;
 					UnicodeString format = TheGameText->fetch( "UPGRADE:UpgradeComplete" );
-					UnicodeString upgradeName = TheGameText->fetch( upgrade->getDisplayNameLabel().str() );
+					UnicodeString upgradeName = TheGameText->fetch( upgrade->getDisplayName().str() );
 					msg.format( format.str(), upgradeName.str() );
 					TheInGameUI->message( msg );
 				}
@@ -1035,7 +1076,11 @@ UpdateSleepTime RA3ProductionUpdate::update()
 					sound.setObjectID( us->getID() );
 					TheAudio->addAudioEvent( &sound );
 				}
-				else
+				else if ( !upgrade->getResearchCompleteEvaEvent().isEmpty() && TheEva )
+				{
+					TheEva->playRA3( upgrade->getResearchCompleteEvaEvent() );
+				}
+				else if ( TheEva )
 				{
 					TheEva->setShouldPlay( EVA_UpgradeComplete );
 				}
@@ -1045,29 +1090,13 @@ UpdateSleepTime RA3ProductionUpdate::update()
 				TheAudio->addAudioEvent( &sound );
 			}
 
-			if ( upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER )
-				player->addUpgrade( upgrade, UPGRADE_STATUS_COMPLETE );
+			if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
+				player->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
 			else
-				us->giveUpgrade( upgrade );
+				RA3ObjectExtension::giveUpgrade(us, upgrade );
 
-			player->getAcademyStats()->recordUpgrade( upgrade, FALSE );
-
-			Drawable *draw = TheInGameUI->getFirstSelectedDrawable();
-			Object *selectedObject = draw ? draw->getObject() : nullptr;
-			if ( selectedObject )
-			{
-				const ThingTemplate *thing = selectedObject->getTemplate();
-				for ( Int i = 0; i < MAX_UPGRADE_CAMEO_UPGRADES; i++ )
-				{
-					AsciiString upgradeName = thing->getUpgradeCameoName( i );
-					const UpgradeTemplate *testUpgrade = TheUpgradeCenter->findUpgrade( upgradeName );
-					if ( testUpgrade == upgrade )
-					{
-						TheControlBar->markUIDirty();
-						break;
-					}
-				}
-			}
+			if ( TheControlBar && TheInGameUI && TheInGameUI->getFirstSelectedDrawable() )
+				TheControlBar->markUIDirty();
 
 			removeFromProductionQueue( production );
 			deleteInstance( production );
@@ -1149,9 +1178,11 @@ Bool RA3ProductionUpdate::cancelUpgrade( RA3ProductionEntry *production )
 		( "RA3ProductionUpdate::cancelUpgrade - called with wrong production type" ) );
 
 	Player *player = getObject()->getControllingPlayer();
-	const UpgradeTemplate *upgrade = production->getProductionUpgrade();
+	const RA3UpgradeTemplate *upgrade = production->m_ra3UpgradeToResearch;
+	if ( upgrade == nullptr )
+		return FALSE;
 
-	if ( upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER && player->hasUpgradeInProduction( upgrade ) == FALSE )
+	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && player->hasRA3UpgradeInProduction( upgrade ) == FALSE )
 		return FALSE;
 
 	Money *money = player->getMoney();
@@ -1162,7 +1193,7 @@ Bool RA3ProductionUpdate::cancelUpgrade( RA3ProductionEntry *production )
 	}
 	else
 	{
-		money->deposit( production->m_upgradeToResearch->calcCostToBuild( player ), TRUE, FALSE );
+		money->deposit( upgrade->calcCostToBuild( player ), TRUE, FALSE );
 	}
 
 	if ( TheGlobalData && TheGlobalData->m_ra3Only && TheEva && !getObject()->testStatus( OBJECT_STATUS_SOLD ) )
@@ -1171,8 +1202,8 @@ Bool RA3ProductionUpdate::cancelUpgrade( RA3ProductionEntry *production )
 	removeFromProductionQueue( production );
 	deleteInstance( production );
 
-	if ( upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER )
-		player->removeUpgrade( upgrade );
+	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
+		player->removeRA3Upgrade( upgrade );
 
 	return TRUE;
 }
@@ -1211,11 +1242,16 @@ Bool RA3ProductionUpdate::cancelUnitCreate( RA3ProductionEntry *production )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ProductionUpdate::isUpgradeInQueue( const UpgradeTemplate *upgrade ) const
+Bool RA3ProductionUpdate::isUpgradeInQueue( const UpgradeTemplate * /*upgrade*/ ) const
+{
+	return FALSE;
+}
+
+Bool RA3ProductionUpdate::isRA3UpgradeInQueue( const RA3UpgradeTemplate *upgrade ) const
 {
 	for ( const ProductionEntry *production = firstProduction(); production; production = nextProduction( production ) )
 		if ( production->getProductionType() == PRODUCTION_UPGRADE &&
-			production->getProductionUpgrade() == upgrade )
+			getEntryRA3Upgrade( production ) == upgrade )
 			return TRUE;
 
 	return FALSE;
@@ -1276,7 +1312,7 @@ void RA3ProductionUpdate::cancelAndRefundAllProduction()
 }
 
 //-------------------------------------------------------------------------------------------------
-const char *RA3ProductionUpdate::hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold )
+const char *RA3ProductionUpdate::hold( const ThingTemplate *unitType, const RA3UpgradeTemplate *upgrade, Bool onHold )
 {
 	if ( unitType && holdByType() )
 	{
@@ -1310,7 +1346,7 @@ const char *RA3ProductionUpdate::hold( const ThingTemplate *unitType, const Upgr
 	{
 		const Bool match = unitType
 			? production->m_type == PRODUCTION_UNIT && production->m_objectToProduce->isEquivalentTo( unitType )
-			: upgrade && production->m_type == PRODUCTION_UPGRADE && production->m_upgradeToResearch == upgrade;
+			: upgrade && production->m_type == PRODUCTION_UPGRADE && production->m_ra3UpgradeToResearch == upgrade;
 		if ( !match )
 			continue;
 		if ( production->m_onHold == onHold )
@@ -1319,7 +1355,7 @@ const char *RA3ProductionUpdate::hold( const ThingTemplate *unitType, const Upgr
 		if ( onHold && TheEva && production->m_type == PRODUCTION_UNIT )
 			TheEva->playRA3Of( production->m_objectToProduce, "buildOnHold", getObject()->getControllingPlayer() );
 		else if ( onHold && TheEva && production->m_type == PRODUCTION_UPGRADE )
-			TheEva->playRA3Upgrade( production->m_upgradeToResearch, "buildOnHold", getObject()->getControllingPlayer() );
+			TheEva->playRA3Upgrade( production->m_ra3UpgradeToResearch, "buildOnHold", getObject()->getControllingPlayer() );
 		return nullptr;
 	}
 	return "not making it";
@@ -1371,7 +1407,7 @@ void RA3ProductionUpdate::xfer( Xfer *xfer )
 			if ( production->m_type == PRODUCTION_UNIT )
 				name = production->m_objectToProduce->getName();
 			else
-				name = production->m_upgradeToResearch->getUpgradeName();
+				name = production->m_ra3UpgradeToResearch ? production->m_ra3UpgradeToResearch->getUpgradeName() : AsciiString::TheEmptyString;
 			xfer->xferAsciiString( &name );
 			xfer->xferUser( &production->m_productionID, sizeof( ProductionID ) );
 			xfer->xferReal( &production->m_percentComplete );
@@ -1422,8 +1458,8 @@ void RA3ProductionUpdate::xfer( Xfer *xfer )
 			}
 			else
 			{
-				production->m_upgradeToResearch = TheUpgradeCenter->findUpgrade( name );
-				if ( production->m_upgradeToResearch == nullptr )
+				production->m_ra3UpgradeToResearch = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade( name ) : nullptr;
+				if ( production->m_ra3UpgradeToResearch == nullptr )
 				{
 					DEBUG_CRASH( ( "RA3ProductionUpdate::xfer - Cannot find upgrade '%s'", name.str() ) );
 					throw SC_INVALID_DATA;

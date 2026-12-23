@@ -24,14 +24,13 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include <algorithm>
 
@@ -56,9 +55,9 @@ void RA3TeleportStoredObjectsSpecialPowerModuleData::buildFieldParse(MultiIniFie
 	{
 		{ "LinkID", INI::parseInt, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_linkID) },
 		{ "Filter", parseTpFilter, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_filter) },
-		{ "OCL", INI::parseObjectCreationList, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_ocl) },
+		{ "OCL", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_ocl) },
 		{ "RA3TeleportOCL", INI::parseAsciiString, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_teleportOCL) },
-		{ "RA3InitiateFX", INI::parseFXList, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_initiateFX) },
+		{ "RA3InitiateFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_initiateFX) },
 		{ "RA3RiftTeleport", INI::parseBool, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_riftTeleport) },
 		{ "SwapDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3TeleportStoredObjectsSpecialPowerModuleData, m_swapDelay) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -101,7 +100,7 @@ RA3TeleportStoredObjectsUpdate *RA3TeleportStoredObjectsSpecialPower::linkedUpda
 	return RA3TeleportStoredObjectsUpdate::findForPower(getObject(), getSpecialPowerTemplate());
 }
 
-Bool RA3TeleportStoredObjectsSpecialPower::isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const
+Bool RA3TeleportStoredObjectsSpecialPower::isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const
 {
 	if (data()->m_riftTeleport && !RA3StoreObjectsSpecialPower::ra3RiftTeleportOn())
 		return FALSE;
@@ -117,7 +116,7 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtObject( Object *obj, 
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
 	if (ra3TpChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_initiateFX)
-		FXList::doFXPos(d->m_initiateFX, obj->getPosition());
+		RA3FXList::doFXPos(d->m_initiateFX, obj->getPosition());
 	RA3TeleportStoredObjectsUpdate *chrono = linkedUpdate();
 	if (RA3StoreObjectsSpecialPower::ra3TimeOn() && chrono && chrono->ra3HasTeleportData())
 	{
@@ -139,7 +138,7 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtLocation( const Coord
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
 	if (ra3TpChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_initiateFX)
-		FXList::doFXPos(d->m_initiateFX, loc);
+		RA3FXList::doFXPos(d->m_initiateFX, loc);
 	RA3TeleportStoredObjectsUpdate *chrono = linkedUpdate();
 	if (RA3StoreObjectsSpecialPower::ra3TimeOn() && chrono && chrono->ra3HasTeleportData())
 	{
@@ -147,7 +146,7 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtLocation( const Coord
 		return;
 	}
 	if (d->m_ocl)
-		ObjectCreationList::create(d->m_ocl, getObject(), loc, loc, INVALID_ANGLE);
+		RA3ObjectCreationList::create(d->m_ocl, getObject(), loc, loc, INVALID_ANGLE);
 	RA3StoreObjectsSpecialPower *store = linkedStore();
 	Coord3D from;
 	if (store && store->storedPlace(from))
@@ -198,7 +197,7 @@ void RA3TeleportStoredObjectsSpecialPower::ra3AtObject(Object *obj)
 	const Coord3D b = first ? *first->getPosition() : a;
 	chrono->ra3StartTeleport(a, b, linkID(), FALSE);
 	if (data()->m_ocl)
-		ObjectCreationList::create(data()->m_ocl, getObject(), &a, &a, INVALID_ANGLE);
+		RA3ObjectCreationList::create(data()->m_ocl, getObject(), &a, &a, INVALID_ANGLE);
 }
 
 void RA3TeleportStoredObjectsSpecialPower::ra3AtLocation(const Coord3D &loc)
@@ -215,11 +214,11 @@ void RA3TeleportStoredObjectsSpecialPower::ra3AtLocation(const Coord3D &loc)
 	if (store && store->storedPlace(place) && !(place.x == 0.0f && place.y == 0.0f && place.z == 0.0f))
 		a = place;
 	chrono->ra3StartTeleport(a, loc, linkID(), FALSE);
-	const ObjectCreationList *ocl = d->m_ocl;
-	if (d->m_teleportOCL.isNotEmpty() && TheObjectCreationListStore)
-		ocl = TheObjectCreationListStore->findObjectCreationList(d->m_teleportOCL.str());
+	const RA3ObjectCreationList *ocl = d->m_ocl;
+	if (d->m_teleportOCL.isNotEmpty() && TheRA3ObjectCreationListStore)
+		ocl = TheRA3ObjectCreationListStore->findObjectCreationList(d->m_teleportOCL.str());
 	if (ocl)
-		ObjectCreationList::create(ocl, getObject(), &loc, &loc, INVALID_ANGLE);
+		RA3ObjectCreationList::create(ocl, getObject(), &loc, &loc, INVALID_ANGLE);
 }
 
 void RA3TeleportStoredObjectsSpecialPower::crc( Xfer *xfer ) { RA3SpecialPowerModule::crc( xfer ); }

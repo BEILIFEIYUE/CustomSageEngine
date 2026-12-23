@@ -26,13 +26,13 @@
 #include "GameLogic/Module/RA3DieModule.h"
 
 class Thing;
-class ObjectCreationList;
+class RA3ObjectCreationList;
 
 //-------------------------------------------------------------------------------------------------
 class RA3CreateObjectDieModuleData : public RA3DieModuleData
 {
 public:
-	const ObjectCreationList *m_ocl = nullptr;
+	const RA3ObjectCreationList *m_ocl = nullptr;
 	Bool m_transferPreviousHealth = FALSE;
 	Bool m_transferSelection = FALSE;
 

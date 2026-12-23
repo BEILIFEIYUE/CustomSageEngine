@@ -29,13 +29,11 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
-#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -45,7 +43,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
@@ -76,7 +74,7 @@ void RA3AddToLiftSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "StoreObjectsLinkID", INI::parseInt, nullptr, offsetof(RA3AddToLiftSpecialPowerModuleData, m_storeLinkId) },
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3AddToLiftSpecialPowerModuleData, m_radius) },
 		{ "Filter", parseWeaponFilter, nullptr, offsetof(RA3AddToLiftSpecialPowerModuleData, m_filter) },
-		{ "OCL", INI::parseObjectCreationList, nullptr, offsetof(RA3AddToLiftSpecialPowerModuleData, m_ocl) },
+		{ "OCL", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3AddToLiftSpecialPowerModuleData, m_ocl) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -96,7 +94,7 @@ void RA3AddToLiftSpecialPower::executeAt(const Coord3D &center)
 	if (!caster || caster->isEffectivelyDead())
 		return;
 	if (d->m_ocl)
-		ObjectCreationList::create(d->m_ocl, caster, &center, &center, INVALID_ANGLE);
+		RA3ObjectCreationList::create(d->m_ocl, caster, &center, &center, INVALID_ANGLE);
 
 	RA3LiftObjectUpdate *liftMod = RA3LiftObjectUpdate::ofLink(caster, d->m_liftLinkId);
 	if (!liftMod)

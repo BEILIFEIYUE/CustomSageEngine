@@ -182,38 +182,6 @@ public:
 	const AudioEventRTS* getUnitSpecificSound() const { return &m_unitSpecificSound; }
 	AcademyClassificationType getAcademyClassificationType() const { return m_academyClassificationType; }
 
-	/** OpenCNC (Red Alert 3, 2026-10-30, the user's Advanced Clearance): whether `producer`'s player may research it now:
-		every RA3RequiredObjects the player has (a building being put up counts, as for units), every RA3NeededUpgrades
-		complete (an object upgrade: on `producer`). Without them (every Generals upgrade): yes. GGC_RA3_UPGRADE_PREREQ_OLD=1
-		(at the import): none */
-	Bool ra3Allows( const Object *producer ) const;
-	Bool hasRA3Prerequisites() const { return !m_ra3RequiredObjects.empty() || !m_ra3NeededUpgrades.empty() || !m_ra3DepForbiddenUpgrades.empty() ||
-	                                       !m_ra3DepForbiddenConditions.empty() || !m_ra3DepRequiredConditionsAny.empty() ||
-	                                       !m_ra3DepRequiredStatusAny.empty() || m_ra3DepNeedsItself; }
-	const std::vector<AsciiString>& getRA3RequiredObjects() const { return m_ra3RequiredObjects; }
-	const std::vector<AsciiString>& getRA3NeededUpgrades() const { return m_ra3NeededUpgrades; }
-	Bool getRA3DepNeedsItself() const { return m_ra3DepNeedsItself; }
-
-	/// OpenCNC (E83 11-29, UG-6; 547140 / 4D7C00, E1 / E2) Red Alert 3's Options of it, one value (DO_NOT_TRANSFER 0,
-	/// PERSISTS_IN_CAMPAIGN 1, NO_UPGRADE_DISCOUNT 2, OBJECT_UPGRADE_PROJECTED 3; not written: 0, as DO_NOT_TRANSFER); the
-	/// original's readers test its bits (547140: & 2, no discount; 4D7C00: & 3). No reader here yet (GD-5)
-	Int getRA3Options() const { return m_ra3Options; }
-
-	/** OpenCNC (rules 4, MC-1 L1: GD-3 / GD-7 / GD-8; r41_result_A 2.2, E2: 4E2C10 -> 4DEA60 / 4D7E00 / 4D7E80;
-	    claude_docs/gamedep_audit_1128.md) rules 4 and GGC_RA3_DEP_FORBIDMC_OLD not set: a GameDependency is read in full and
-	    in the original's order, on the one object doing the thing (the building researching the upgrade, the unit using the
-	    power, the factory making the unit): ForbiddenUpgrade, NeededUpgrade, RequiredObject, ForbiddenModelConditions /
-	    RequiredModelConditionsAny, RequiredObjectStatusAny */
-	static Bool ra3DepOn();
-	/// (rules 4, MC-1; 4D7CC0, E2) none of `forbidden` had: a player upgrade by o's player (complete), an object upgrade by o
-	static Bool ra3DepNoneOf( const Object *o, const std::vector<AsciiString> &forbidden );
-	/// (rules 4, MC-1; 4D7E00 / 4D7E80, E2) o's model conditions and Red Alert 3 statuses: none of `forbiddenConditions` on,
-	/// one of `requiredConditionsAny` on (when it names any), one of `requiredStatusAny` on (when it names any). Without a
-	/// drawable a forbidden one counts as off, a required one as not met (STAND-IN: the original's bits are the object's)
-	static Bool ra3DepConditionsAllow( const Object *o, const std::vector<AsciiString> &forbiddenConditions,
-	                                   const std::vector<AsciiString> &requiredConditionsAny,
-	                                   const std::vector<AsciiString> &requiredStatusAny );
-
 	/// inventory pictures
 	void cacheButtonImage();
 	const Image* getButtonImage() const { return m_buttonImage; }
@@ -250,15 +218,6 @@ protected:
 
 	AsciiString m_buttonImageName;			///< "Queue" images to show in the build queue
 	const Image *m_buttonImage;
-
-	std::vector<AsciiString> m_ra3RequiredObjects;	///< OpenCNC (Red Alert 3): ra3Allows
-	std::vector<AsciiString> m_ra3NeededUpgrades;
-	std::vector<AsciiString> m_ra3DepForbiddenUpgrades;	///< OpenCNC (rules 4, MC-1 L1): read by ra3Allows under ra3DepOn
-	std::vector<AsciiString> m_ra3DepForbiddenConditions;	///< (model conditions, the engine's names)
-	std::vector<AsciiString> m_ra3DepRequiredConditionsAny;
-	std::vector<AsciiString> m_ra3DepRequiredStatusAny;	///< (Red Alert 3's statuses)
-	Bool m_ra3DepNeedsItself;	///< (its NeededUpgrade names itself: never researched)
-	Int m_ra3Options;	///< OpenCNC (E83 11-29, UG-6): RA3UpgradeOptions (getRA3Options)
 
 	/// INI field table
 	static const FieldParse m_upgradeFieldParseTable[];		///< the parse table

@@ -31,7 +31,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3Mover.h"
@@ -39,6 +39,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Pathfinder/Path.h"
 #include "GameLogic/Pathfinder/PathNode.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,9 +76,9 @@ Real angleTo( const Object *obj, const Coord3D &p )
 }
 
 /// the KindOfs the engine has not got (ThingTemplate::hasRA3KindOfExtra)
-Bool extraKind( const Object *obj, ThingTemplate::RA3KindOfExtra k )
+Bool extraKind( const Object *obj, RA3GameObjectTemplate::RA3KindOfExtra k )
 {
-	return obj->getTemplate()->hasRA3KindOfExtra( k );
+	return RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( k );
 }
 
 
@@ -100,9 +101,10 @@ void say( const Object *obj, const Object *other, Int cls, const char *what, Rea
 Real currentSpeed( const Object *obj )
 {
 	const AIUpdateInterface *ai = obj->getAI();
-	if (ai == nullptr || ai->getCurLocomotor() == nullptr)
+	if (ai == nullptr || !ai->hasCurLocomotor())
 		return 0.0f;
-	const RA3Mover *m = RA3AIUpdateInterface::fromAI(ai)->getRA3Mover();
+	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+	const RA3Mover *m = ra3Ai != nullptr ? ra3Ai->getRA3Mover() : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m != nullptr && (m->steppedBefore( now ) || m->steppedBefore( now + 1 )))	// (it stepped this frame or the last)
 		return m->getLoco().speed > 0.0f ? m->getLoco().speed : 0.0f;
@@ -117,14 +119,14 @@ Real currentSpeed( const Object *obj )
 /// 75C8C0: its top speed (no cap); 777A40: that within its Loc36
 Real topSpeed( const Object *obj )
 {
-	const AIUpdateInterface *ai = obj->getAI();
-	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	const RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
 	return loco ? loco->getRA3TopSpeed( obj->getBodyModule()->getDamageState() ) : 0.0f;
 }
 Real effectiveTopSpeed( const Object *obj )
 {
-	const AIUpdateInterface *ai = obj->getAI();
-	const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	const RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
 	if (loco == nullptr)
 		return 0.0f;
 	Real s = loco->getRA3TopSpeed( obj->getBodyModule()->getDamageState() );
@@ -137,7 +139,8 @@ Real effectiveTopSpeed( const Object *obj )
 /// 6FAA50 on obj's locomotor
 void setCap( Object *obj, Real v )
 {
-	Locomotor *loco = obj->getAI() ? obj->getAI()->getCurLocomotor() : nullptr;
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
+	RA3Locomotor *loco = ai ? ai->getRA3CurLocomotor() : nullptr;
 	if (loco != nullptr)
 		loco->setRA3SpeedCap( RA3PushMath::speedCap( v ) );
 }
@@ -321,7 +324,7 @@ Bool legClear( const Object *obj, const Coord3D &a, const Coord3D &b, const Coor
 			Coord3D q = p;
 			q.x += ex * (Real)k;
 			q.y += ey * (Real)k;
-			if (!TheAI->pathfinder()->validMovementPosition( crusher, obj->getLayer(), ai->getLocomotorSet(), &q ))
+			if (!TheAI->pathfinder()->validMovementPosition( crusher, obj->getLayer(), ai->getPathfindLocoProps(), &q ))
 				return FALSE;
 		}
 	}
@@ -413,7 +416,7 @@ std::map<ObjectID, PrePos> s_prePos;
 Bool onGrid20R4( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
-	return ai != nullptr && Pathfinder::ra3E1R4( obj ) && TheAI->pathfinder()->ra3Grid20On( obj, ai->getLocomotorSet().getValidSurfaces() );
+	return ai != nullptr && Pathfinder::ra3E1R4( obj ) && TheAI->pathfinder()->ra3Grid20On( obj, ai->getLocomotorSetValidSurfaces() );
 }
 
 /// (IDA round 28 A 6.1) 76F200 as round 28 reads it (repath76F) under onGrid20R4; GGC_RA3_DETOUR76F_OLD=1: repath's
@@ -738,7 +741,7 @@ Bool atGoalCell( const Object *x )
 Int priorityValue( const Object *obj )
 {
 	static const Int rally = RA3WeaponStatuses::statusIndex( "IS_MOVING_TO_RALLY_POINT" );
-	Int v = obj->getTemplate()->getRA3PathPriority();
+	Int v = RA3GameObjectTemplate::of(obj->getTemplate()).getPathPriority();
 	if (rally >= 0 && RA3WeaponStatuses::isOn( obj, rally ))
 		v += 100;
 	return v;
@@ -775,7 +778,7 @@ Bool rushPass76( const Object *obj, const Object *other )
 		return FALSE;
 	return !other->isKindOf( KINDOF_IMMOBILE ) && !(s_immobile >= 0 && RA3WeaponStatuses::isOn( other, s_immobile ))
 		&& !other->isDisabled() && !other->testStatus( OBJECT_STATUS_IS_USING_ABILITY )
-		&& !other->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_MOVE_FOR_NOONE ) && obj->getRelationship( other ) == ALLIES;
+		&& !RA3GameObjectTemplate::of(other->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_MOVE_FOR_NOONE ) && obj->getRelationship( other ) == ALLIES;
 }
 
 /** (M3 commit C) 6EF7A0 (this = other's AI, a2 = me; headon.c 2095-2168, E1; round 19 A correction 2): other beats me (I
@@ -836,7 +839,7 @@ Bool claimObstOn()
 Bool onSpecialNode( const Object *obj )
 {
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
-	if (ai == nullptr || ai->getCurLocomotor() == nullptr || !ai->isLocomotorGoalOnPath() || ai->isWaitingForPath())
+	if (ai == nullptr || !ai->hasCurLocomotor() || !ai->isLocomotorGoalOnPath() || ai->isWaitingForPath())
 		return FALSE;
 	Path *path = const_cast<AIUpdateInterface *>( ai )->getPath();
 	if (path == nullptr || path->getFirstNode() == nullptr)
@@ -893,7 +896,7 @@ Bool movingOnPath( const Object *obj )
 	// not while a path is asked for: the original drops AI+548 then, round 21 B D-1), a path (AI+336) with nodes, its node
 	// not the last (+32 != 0x7FFFFFFF; ours: the mover's path not run out, head >= 0)
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
-	if (ai == nullptr || ai->getCurLocomotor() == nullptr || !ai->isLocomotorGoalOnPath() || ai->isWaitingForPath())
+	if (ai == nullptr || !ai->hasCurLocomotor() || !ai->isLocomotorGoalOnPath() || ai->isWaitingForPath())
 		return FALSE;
 	Path *path = const_cast<AIUpdateInterface *>( ai )->getPath();
 	if (path == nullptr || path->getFirstNode() == nullptr)
@@ -906,9 +909,9 @@ Bool canMoveOnGround( const Object *obj )
 	// (round 26 B / 29 B 29.2.2 (4), ai26.c 3438-3446, E1) 6EFC10: AI+528 != 8 (not the air's surface alone), a locomotor,
 	// the locomotor template's +8 bit 3 (not mapped), not HELD (+620 bit 3)
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
-	if (ai == nullptr || ai->getCurLocomotor() == nullptr)
+	if (ai == nullptr || !ai->hasCurLocomotor())
 		return FALSE;
-	if (ai->getLocomotorSet().getValidSurfaces() == LOCOMOTORSURFACE_AIR)
+	if (ai->getLocomotorSetValidSurfaces() == LOCOMOTORSURFACE_AIR)
 		return FALSE;
 	return !obj->isDisabledByType( DISABLED_HELD );
 }
@@ -977,7 +980,7 @@ Int classify( const Object *obj, const Object *other )
 			return 0;
 		if (aiOther != nullptr && (!canMoveOnGround( other ) || aiOther->isAiInDeadState()))
 			return 0;
-		const RA3Mover *m = ai->getCurLocomotor() != nullptr ? RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() : nullptr;
+		const RA3Mover *m = ai->hasCurLocomotor() ? RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() : nullptr;
 		if (m != nullptr && (m->getLoco().flags & RA3_LOCO_BACKWARDS) != 0)
 			return 0;
 	}
@@ -985,7 +988,7 @@ Int classify( const Object *obj, const Object *other )
 	{
 		if (aiOther != nullptr && aiOther->isAiInDeadState())
 			return 0;
-		if (ai->getCurLocomotor() == nullptr)
+		if (!ai->hasCurLocomotor())
 			return 0;
 	}
 	if (aiOther == nullptr || !stillMoving( other ))	// (M3 commit D: 755BD0(other, 0), pause20.c 2670)
@@ -1040,8 +1043,7 @@ Bool isAirLocomotorOrAircraft( const Object *u )
 	if (u->isKindOf( KINDOF_AIRCRAFT ))
 		return TRUE;
 	const AIUpdateInterface *uai = u->getAI();
-	const Locomotor *loco = uai ? uai->getCurLocomotor() : nullptr;
-	return loco != nullptr && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+	return uai != nullptr && (uai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
 }
 
 Bool onCollide( Object *obj, Object *other )
@@ -1094,11 +1096,11 @@ Bool onCollide( Object *obj, Object *other )
 		aircraft( obj, other );
 		return TRUE;
 	}
-	if (extraKind( obj, ThingTemplate::RA3_KIND_HORDE ) && extraKind( other, ThingTemplate::RA3_KIND_HORDE ))
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_HORDE ) && extraKind( other, RA3GameObjectTemplate::RA3_KIND_HORDE ))
 		return TRUE;
-	if (extraKind( obj, ThingTemplate::RA3_KIND_PATH_THROUGH_INFANTRY ) && other->isKindOf( KINDOF_INFANTRY ))
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_INFANTRY ) && other->isKindOf( KINDOF_INFANTRY ))
 		return TRUE;
-	if (extraKind( obj, ThingTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES ) &&
 		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
 		!(GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD")[0] == '1') &&
 		other->isKindOf( KINDOF_VEHICLE ) && obj->getRelationship( other ) == ENEMIES)
@@ -1107,7 +1109,7 @@ Bool onCollide( Object *obj, Object *other )
 	const Relationship rel = obj->getRelationship( other );
 	if (rel == ENEMIES && crushes( obj, other, FALSE ))	// (round 23: 75CE20 with 2, RA3Push::crushes)
 		return TRUE;
-	if (extraKind( obj, ThingTemplate::RA3_KIND_HORDE ) && rel == ALLIES)
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_HORDE ) && rel == ALLIES)
 		return TRUE;
 	Object *otherGoal = aiOther->getGoalObject();
 	if (otherGoal == obj)
@@ -1138,7 +1140,7 @@ Bool onCollide( Object *obj, Object *other )
 	if (cls == 0)
 		return TRUE;
 	// 786210
-	if (extraKind( obj, ThingTemplate::RA3_KIND_MOVE_FOR_NOONE ) || st.gaveUp)
+	if (extraKind( obj, RA3GameObjectTemplate::RA3_KIND_MOVE_FOR_NOONE ) || st.gaveUp)
 		return TRUE;
 	if (st.blockCount > 2 * kFrames + 1)
 	{
@@ -1163,7 +1165,7 @@ Bool onCollide( Object *obj, Object *other )
 		// (76D230 as is, round 17 fresh check E2: 0 dead ahead; test12 G's one dead-ahead shove, E3, has another source not
 		// known, round 18 18.1.13. The infantry's waits come from its own collision: 73B040 and the early end)
 		// 76D230 (this = other's AI, the source obj): other's locomotor, obj's AI and locomotor, other's path
-		if (aiOther->getCurLocomotor() != nullptr && ai->getCurLocomotor() != nullptr && aiOther->getPath() != nullptr)
+		if (aiOther->hasCurLocomotor() && ai->hasCurLocomotor() && aiOther->getPath() != nullptr)
 		{
 			const Coord3D *rp = other->getPosition(), *sp = obj->getPosition();
 			const Vector3 x = obj->getTransformMatrix()->Get_X_Vector();
@@ -1402,7 +1404,14 @@ Bool contactBound( Object *a, Object *b )
 //-------------------------------------------------------------------------------------------------
 Bool beforeStep( Object *obj, Bool *blocked )
 {
-	RA3PushState &st = RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3PushState();
+	RA3AIUpdateInterface *ra3Ai = obj != nullptr ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr;
+	if (ra3Ai == nullptr)
+	{
+		if (blocked != nullptr)
+			*blocked = FALSE;
+		return TRUE;
+	}
+	RA3PushState &st = ra3Ai->getRA3PushState();
 	st.blockCount = st.blockedMark ? st.blockCount + 1 : 0;
 	st.blockedMark = FALSE;
 	*blocked = st.blockCount > 0;
@@ -1445,14 +1454,17 @@ Bool stillMoving( const Object *obj, Bool lv1 )
 	if (obj->isDisabled())
 		return FALSE;
 	// (IDA round 23 C rows 4 / 10) a circling locomotor (CirclingRadius > 0: the jets) is always still moving
-	if (!envOn( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_CIRCLING_OLD") ) && ai->getCurLocomotor() != nullptr
-		&& ai->getCurLocomotor()->getLocomotorTemplate() != nullptr
-		&& ai->getCurLocomotor()->getLocomotorTemplate()->getRA3CirclingRadius() > 0.0f)
+	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+	if (!envOn( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_CIRCLING_OLD") ) && ra3Ai != nullptr && ra3Ai->getRA3CurLocomotor() != nullptr
+		&& ra3Ai->getRA3CurLocomotor()->getLocomotorTemplate() != nullptr
+		&& ra3Ai->getRA3CurLocomotor()->getLocomotorTemplate()->getRA3CirclingRadius() > 0.0f)
 		return TRUE;
 	const Bool replanOld = envOn( GGC_LOGIC_ENV("GGC_RA3_STILLMOVING_REPLAN_OLD") );
 	if (!replanOld && ai->isWaitingForPath())
 		return FALSE;
-	const Bool onPath = RA3AIUpdateInterface::fromAI(ai)->getRA3PushState().onPathFlag;
+	if (ra3Ai == nullptr)
+		return ai->isMoving();
+	const Bool onPath = ra3Ai->getRA3PushState().onPathFlag;
 	if (onPath && ai->getPath() != nullptr)
 		return TRUE;
 	if (ai->isIdle() || !ai->hasLocomotorGoal() || (lv1 && ai->isLocomotorGoalAngle()))
@@ -1531,7 +1543,7 @@ Bool crushes( const Object *obj, const Object *other, Bool squishToo )
 	if (ai == nullptr)
 		return FALSE;
 	const Bool onPath = stillMoving( obj ) && ai->getPath() != nullptr;
-	if (!onPath && !TheAI->pathfinder()->ra3QuickReach( "crushes", obj, ai->getLocomotorSet(), obj->getPosition(), other->getPosition() ))
+	if (!onPath && !TheAI->pathfinder()->ra3QuickReach( "crushes", obj, ai->getPathfindLocoProps(), obj->getPosition(), other->getPosition() ))
 		return FALSE;
 	// (round 24 C 24.6.1, E1: 75CE20 = 75CD30 && (an UNMANNED VEHICLE || 6FB8D0 == 0)): an UNMANNED vehicle too (rules 4's
 	// push part; GGC_RA3_CRUSH_ALLY_OLD=1: enemies only, as before)
@@ -1580,9 +1592,10 @@ Bool rules3Up( const Object *obj )
 	the counts not cleared (the flag is set all the same: only stillMoving reads it) */
 void onPathEnter( Object *obj )
 {
-	if (obj == nullptr || obj->getAI() == nullptr || !rules3Up( obj ))
+	RA3AIUpdateInterface *ra3Ai = obj != nullptr ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr;
+	if (ra3Ai == nullptr || !rules3Up( obj ))
 		return;
-	RA3PushState &st = RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3PushState();
+	RA3PushState &st = ra3Ai->getRA3PushState();
 	st.onPathFlag = TRUE;	// (from rules 3 on: stillMoving reads it; the counts below are the push's)
 	const Bool resetOld = envOn( GGC_LOGIC_ENV("GGC_RA3_PATHENTER_RESET_OLD") );
 	if (resetOld || !active( obj ))
@@ -1599,9 +1612,10 @@ void onPathEnter( Object *obj )
 	unit is not "moving" by it while it re-plans: stillMoving), AI+324 0; AI+1080 1 and AI+496 0 not mapped */
 void onMoveEnd( Object *obj )
 {
-	if (obj == nullptr || obj->getAI() == nullptr)
+	RA3AIUpdateInterface *ra3Ai = obj != nullptr ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr;
+	if (ra3Ai == nullptr)
 		return;
-	RA3PushState &st = RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3PushState();
+	RA3PushState &st = ra3Ai->getRA3PushState();
 	st.onPathFlag = FALSE;
 	st.formationPrio = 0;
 }
@@ -1615,8 +1629,8 @@ void onMoveEnd( Object *obj )
 void setFormationPriority( Object *obj, Int prio )
 {
 	const Bool off = envOn( GGC_LOGIC_ENV("GGC_RA3_FORMPRIO_OFF") );
-	if (obj != nullptr && obj->getAI() != nullptr)
-		RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3PushState().formationPrio = off ? 0 : prio;
+	if (RA3AIUpdateInterface *ra3Ai = obj != nullptr ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr)
+		ra3Ai->getRA3PushState().formationPrio = off ? 0 : prio;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1628,7 +1642,10 @@ void setFormationPriority( Object *obj, Int prio )
 	flags) only by time, as before. GGC_RA3_IGNORE_CULL_OLD=1: no cull (the entries end by time alone) */
 void aiUpdateBefore( Object *obj )
 {
-	RA3PushState &st = RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3PushState();
+	RA3AIUpdateInterface *ra3Ai = obj != nullptr ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr;
+	if (ra3Ai == nullptr)
+		return;
+	RA3PushState &st = ra3Ai->getRA3PushState();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	{
 		// (r28 A 6.6, e4_r28) the step's start for the contact bound; old entries pruned now and then
@@ -1682,7 +1699,10 @@ void aiUpdateBefore( Object *obj )
 	see repath) */
 void aiUpdateAfter( Object *obj )
 {
-	RA3PushState &st = RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3PushState();
+	RA3AIUpdateInterface *ra3Ai = obj != nullptr ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr;
+	if (ra3Ai == nullptr)
+		return;
+	RA3PushState &st = ra3Ai->getRA3PushState();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (st.pausing)
 	{
@@ -1738,10 +1758,11 @@ void aiUpdateAfter( Object *obj )
 //-------------------------------------------------------------------------------------------------
 void onMoveStateExit( Object *obj )
 {
-	if (!active( obj ) || obj->getAI() == nullptr)
+	RA3AIUpdateInterface *ra3Ai = (obj != nullptr && active( obj )) ? RA3AIUpdateInterface::fromAI(obj->getAI()) : nullptr;
+	if (ra3Ai == nullptr)
 		return;
 	setCap( obj, -1.0f );
-	RA3PushState &st = RA3AIUpdateInterface::fromAI(obj->getAI())->getRA3PushState();
+	RA3PushState &st = ra3Ai->getRA3PushState();
 	st.obstacle = 0;
 	st.capReason = 0;
 	onMoveEnd( obj );	// (M3 commit D) 6D9320's AI+1081 / AI+324 (friend_endingMove does it too)

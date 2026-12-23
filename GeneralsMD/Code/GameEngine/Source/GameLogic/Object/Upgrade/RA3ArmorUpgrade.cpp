@@ -49,14 +49,8 @@ void RA3ArmorUpgrade::upgradeImplementation()
 	const RA3ArmorUpgradeModuleData *d = getRA3ArmorUpgradeModuleData();
 	if (d && d->m_ignoreArmorUpgrade)
 		return;
-	if (BodyModuleInterface *body = obj->getBodyModule())
-	{
-		const ArmorSetType flag = d ? d->m_armorSetFlag : ARMORSET_PLAYER_UPGRADE;
-		if (d && d->m_killArmorUpgrade)
-			body->clearArmorSetFlag(flag);
-		else
-			body->setArmorSetFlag(flag);
-	}
+	const RA3ArmorSetType flag = d ? d->m_armorSetFlag : RA3_ARMORSET_PLAYER_UPGRADE;
+	RA3ArmorTemplateSet::setObjectFlag(obj, flag, (d && d->m_killArmorUpgrade) ? FALSE : TRUE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -68,14 +62,8 @@ void RA3ArmorUpgrade::undoUpgrade()
 	const RA3ArmorUpgradeModuleData *d = getRA3ArmorUpgradeModuleData();
 	if (d && d->m_ignoreArmorUpgrade)
 		return;
-	if (BodyModuleInterface *body = obj->getBodyModule())
-	{
-		const ArmorSetType flag = d ? d->m_armorSetFlag : ARMORSET_PLAYER_UPGRADE;
-		if (d && d->m_killArmorUpgrade)
-			body->setArmorSetFlag(flag);
-		else
-			body->clearArmorSetFlag(flag);
-	}
+	const RA3ArmorSetType flag = d ? d->m_armorSetFlag : RA3_ARMORSET_PLAYER_UPGRADE;
+	RA3ArmorTemplateSet::setObjectFlag(obj, flag, (d && d->m_killArmorUpgrade) ? TRUE : FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------

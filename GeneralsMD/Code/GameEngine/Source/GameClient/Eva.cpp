@@ -48,6 +48,9 @@
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3UIData.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -720,15 +723,9 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 			producers.push_back(o);
 	if (ra3EvaFix)
 	{
-		if (TheControlBar)
-		{
-			for (Object *o : producers)
-				if (!o->getCommandSetString().isEmpty())
-					TheControlBar->findCommandSet(o->getCommandSetString());
-		}
 		m_ra3AvailableEva.clear();
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
-			if (tt->hasRA3Eva("availableForProduction"))
+			if (RA3GameObjectTemplate::of(tt).hasEva("availableForProduction"))
 				m_ra3AvailableEva.push_back(tt);
 		m_ra3AvailableEvaKnown = TRUE;
 	}
@@ -736,7 +733,7 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 	{
 		m_ra3AvailableEvaKnown = TRUE;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
-			if (tt->hasRA3Eva("availableForProduction"))
+			if (RA3GameObjectTemplate::of(tt).hasEva("availableForProduction"))
 				m_ra3AvailableEva.push_back(tt);
 	}
 	std::set<const ThingTemplate *> now;
@@ -762,7 +759,7 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 
 	// OpenCNC (rules 4, Phase 1B-2: PlayerPowerManagerBehavior::OnAvailableEvaEvent 0x71CF70, client-only 0-CRC)
 	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
-	if (Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1') && TheScienceStore)
+	if (Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1') && TheRA3PlayerTechStore)
 	{
 		const Object *book = m_localPlayer->getRA3SpellBook() != INVALID_ID
 			? TheGameLogic->findObjectByID(m_localPlayer->getRA3SpellBook()) : nullptr;
@@ -773,8 +770,8 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 				AsciiString powerName;
 				AsciiString evaEvent;
 				Bool hasReqTech;
-				ScienceType reqScience;
-				std::vector<ScienceType> forbiddenSciences;
+				const RA3PlayerTech *reqTech;
+				std::vector<const RA3PlayerTech *> forbiddenTechs;
 			};
 			static std::map<AsciiString, std::vector<PowerEvaPair> > s_bookCache;
 			const AsciiString bookName = book->getTemplate()->getName();
@@ -786,7 +783,6 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 				{
 					Sage::ScopedGame sg(mgr->game());
 					Sage::AssetDatabase &db = mgr->database();
-					const char *sciPrefix = (mgr->game() == Sage::Game::Uprising) ? "RAU_" : "RA3_";
 					auto resolveRefAt = [&](const Sage::Asset *owner, uint32_t slot, const char *type) -> const Sage::Asset *
 					{
 						if (!owner || !owner->data || !slot || slot + 4 > owner->size)
@@ -803,12 +799,11 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 							return a;
 						return resolveRefAt(obj.asset(), obj.offset(field), type);
 					};
-					auto techScience = [&](const Sage::Asset *pt) -> ScienceType
+					auto findTech = [&](const Sage::Asset *pt) -> const RA3PlayerTech *
 					{
 						if (!pt)
-							return SCIENCE_INVALID;
-						const std::string sn = std::string(sciPrefix) + pt->instanceName();
-						return TheScienceStore->getScienceFromInternalName(AsciiString(sn.c_str()));
+							return nullptr;
+						return TheRA3PlayerTechStore->findPlayerTech(pt->instanceName(), mgr->game());
 					};
 					const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(bookName.str()).c_str());
 					const Sage::Asset *go = listed ? db.find(listed->typeId, listed->instanceId) : nullptr;
@@ -842,12 +837,11 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 							pep.powerName.set(spa->instanceName());
 							pep.evaEvent.set(evaStr.c_str());
 							pep.hasReqTech = spt.has("RequiredPlayerTech") ? TRUE : FALSE;
-							pep.reqScience = pep.hasReqTech ? techScience(resolveRef(spt, "RequiredPlayerTech", "PlayerTech")) : SCIENCE_INVALID;
+							pep.reqTech = pep.hasReqTech ? findTech(resolveRef(spt, "RequiredPlayerTech", "PlayerTech")) : nullptr;
 							for (uint32_t off : spt.valueList("ForbiddenPlayerTech"))
 							{
-								const ScienceType fs = techScience(resolveRefAt(spt.asset(), off, "PlayerTech"));
-								if (fs != SCIENCE_INVALID)
-									pep.forbiddenSciences.push_back(fs);
+								if (const RA3PlayerTech *ft = findTech(resolveRefAt(spt.asset(), off, "PlayerTech")))
+									pep.forbiddenTechs.push_back(ft);
 							}
 							pairs.push_back(pep);
 						}
@@ -858,12 +852,12 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 			std::set<AsciiString> availNow;
 			for (const PowerEvaPair &pep : cit->second)
 			{
-				if (pep.hasReqTech && (pep.reqScience == SCIENCE_INVALID || !m_localPlayer->hasScience(pep.reqScience)))
+				if (pep.hasReqTech && (pep.reqTech == nullptr || !m_localPlayer->hasRA3Tech(pep.reqTech)))
 					continue;
 				Bool forbidden = FALSE;
-				for (ScienceType fs : pep.forbiddenSciences)
+				for (const RA3PlayerTech *ft : pep.forbiddenTechs)
 				{
-					if (fs != SCIENCE_INVALID && m_localPlayer->hasScience(fs))
+					if (ft != nullptr && m_localPlayer->hasRA3Tech(ft))
 					{
 						forbidden = TRUE;
 						break;
@@ -889,13 +883,13 @@ void Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *own
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
-	const std::vector<std::pair<AsciiString, AsciiString> > &eva = tt->getRA3Eva();
+	const std::vector<std::pair<AsciiString, AsciiString> > &eva = RA3GameObjectTemplate::of(tt).getEva();
 	for (size_t i = 0; i < eva.size(); ++i)
 		if (eva[i].first.compareNoCase(type) == 0)
 			playRA3(eva[i].second);
 }
 
-void Eva::playRA3Upgrade(const UpgradeTemplate *upgrade, const char *type, const Player *owner)
+void Eva::playRA3Upgrade(const RA3UpgradeTemplate *upgrade, const char *type, const Player *owner)
 {
 	if (!upgrade || !type || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
 		return;
@@ -904,17 +898,15 @@ void Eva::playRA3Upgrade(const UpgradeTemplate *upgrade, const char *type, const
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
-	RA3UIData::UpgradeHelp uh;
-	RA3UIData::upgradeHelp(upgrade->getUpgradeName().str(), uh);
-	std::string ev;
+	AsciiString ev;
 	if (_stricmp(type, "productionStarted") == 0)
-		ev = !uh.evaStarted.empty() ? uh.evaStarted : "Upgrading";
+		ev = !upgrade->getLocalPlayerProductionStartedEvaEvent().isEmpty() ? upgrade->getLocalPlayerProductionStartedEvaEvent() : AsciiString("Upgrading");
 	else if (_stricmp(type, "buildOnHold") == 0)
-		ev = !uh.evaOnHold.empty() ? uh.evaOnHold : "BuildOnHold";
+		ev = !upgrade->getLocalPlayerBuildOnHoldEvaEvent().isEmpty() ? upgrade->getLocalPlayerBuildOnHoldEvaEvent() : AsciiString("BuildOnHold");
 	else if (_stricmp(type, "buildCancelled") == 0)
-		ev = !uh.evaCancelled.empty() ? uh.evaCancelled : "BuildCancelled";
-	if (!ev.empty())
-		playRA3(AsciiString(ev.c_str()));
+		ev = !upgrade->getLocalPlayerBuildCancelledEvaEvent().isEmpty() ? upgrade->getLocalPlayerBuildCancelledEvaEvent() : AsciiString("BuildCancelled");
+	if (!ev.isEmpty())
+		playRA3(ev);
 }
 
 namespace

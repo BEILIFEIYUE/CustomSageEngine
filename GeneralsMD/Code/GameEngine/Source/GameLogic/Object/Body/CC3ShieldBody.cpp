@@ -24,7 +24,7 @@
 
 #include "Common/INI.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/Armor.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
@@ -42,10 +42,10 @@ void CC3ShieldBodyModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ShieldArmor", INI::parseAsciiString, nullptr, offsetof(CC3ShieldBodyModuleData, m_shieldArmor) },
 		{ "ShieldRechargeIdleTime", INI::parseDurationUnsignedInt, nullptr, offsetof(CC3ShieldBodyModuleData, m_rechargeIdleTime) },
 		{ "ShieldActiveModelCondition", ModelConditionFlags::parseSingleBitFromINI, nullptr, offsetof(CC3ShieldBodyModuleData, m_activeCondition) },
-		{ "ShieldEnabledFX", INI::parseFXList, nullptr, offsetof(CC3ShieldBodyModuleData, m_enabledFX) },
-		{ "ShieldDepleteFX", INI::parseFXList, nullptr, offsetof(CC3ShieldBodyModuleData, m_depleteFX) },
-		{ "ShieldRechargeEndFX", INI::parseFXList, nullptr, offsetof(CC3ShieldBodyModuleData, m_rechargeEndFX) },
-		{ "ShieldTakeDamageFX", INI::parseFXList, nullptr, offsetof(CC3ShieldBodyModuleData, m_takeDamageFX) },
+		{ "ShieldEnabledFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(CC3ShieldBodyModuleData, m_enabledFX) },
+		{ "ShieldDepleteFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(CC3ShieldBodyModuleData, m_depleteFX) },
+		{ "ShieldRechargeEndFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(CC3ShieldBodyModuleData, m_rechargeEndFX) },
+		{ "ShieldTakeDamageFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(CC3ShieldBodyModuleData, m_takeDamageFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -85,10 +85,6 @@ void CC3ShieldBody::setUp(Bool up)
 		else
 			obj->clearModelConditionState((ModelConditionFlagType)d->m_activeCondition);
 	}
-	if (up)
-		setArmorSetFlag(ARMORSET_SHIELDBODY_ENABLED);
-	else
-		clearArmorSetFlag(ARMORSET_SHIELDBODY_ENABLED);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -110,7 +106,7 @@ Real CC3ShieldBody::absorbDamage( const DamageInfo *damageInfo, Real amount )
 	if (d->m_shieldArmor.isNotEmpty() && TheArmorStore)
 		if (const ArmorTemplate *a = TheArmorStore->findArmorTemplate(d->m_shieldArmor))
 			toShield = a->adjustDamage(damageInfo->in.m_damageType, amount);
-	FXList::doFXObj(d->m_takeDamageFX, obj);
+	RA3FXList::doFXObj(d->m_takeDamageFX, obj);
 	if (toShield <= m_shield)
 	{
 		m_shield -= toShield;
@@ -120,7 +116,7 @@ Real CC3ShieldBody::absorbDamage( const DamageInfo *damageInfo, Real amount )
 	const Real left = amount * (toShield - m_shield) / toShield;
 	m_shield = 0.0f;
 	setUp(FALSE);
-	FXList::doFXObj(d->m_depleteFX, obj);
+	RA3FXList::doFXObj(d->m_depleteFX, obj);
 	return left;
 }
 
@@ -140,7 +136,7 @@ void CC3ShieldBody::think()
 		m_shield = enabled ? d->m_shieldAmount : 0.0f;
 		setUp(enabled);
 		if (enabled)
-			FXList::doFXObj(d->m_enabledFX, obj);
+			RA3FXList::doFXObj(d->m_enabledFX, obj);
 		return;
 	}
 	if (!m_enabled || m_shield >= d->m_shieldAmount || d->m_rechargeIdleTime == 0)
@@ -150,7 +146,7 @@ void CC3ShieldBody::think()
 	const Bool wasDown = !m_up;
 	m_shield = d->m_shieldAmount;
 	setUp(TRUE);
-	FXList::doFXObj(d->m_rechargeEndFX ? d->m_rechargeEndFX : (wasDown ? d->m_enabledFX : nullptr), obj);
+	RA3FXList::doFXObj(d->m_rechargeEndFX ? d->m_rechargeEndFX : (wasDown ? d->m_enabledFX : nullptr), obj);
 }
 
 //-------------------------------------------------------------------------------------------------

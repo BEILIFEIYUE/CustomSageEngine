@@ -252,7 +252,7 @@ class Eva : public SubsystemInterface
 		/// when he is `owner` (nullptr: whoever)
 		void playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner);
 		/// OpenCNC (GGC_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x007898A0 / 0x006F49F0 / 0x00799250, E1 + E2) an upgrade's start / hold / cancel EVA
-		void playRA3Upgrade(const UpgradeTemplate *upgrade, const char *type, const Player *owner);
+		void playRA3Upgrade(const class RA3UpgradeTemplate *upgrade, const char *type, const Player *owner);
 		/// ... by what the local player is to the object's owner: himself, an ally, an enemy (a type each; nullptr: none)
 		void playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType);
 		void markRA3Sighted(ObjectID id) { m_ra3Sighted.insert(id); }

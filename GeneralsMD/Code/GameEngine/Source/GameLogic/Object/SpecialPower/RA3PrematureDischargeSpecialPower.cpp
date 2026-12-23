@@ -22,7 +22,6 @@
 
 #include "GameLogic/Module/RA3PrematureDischargeSpecialPower.h"
 
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -30,6 +29,9 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 
 #include <algorithm>
 
@@ -68,17 +70,17 @@ Bool RA3PrematureDischargeSpecialPower::executeDischarge()
 		return FALSE;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const AIUpdateInterface *ai = obj->getAI();
-	const Int total = weapon->getRA3PreAttackTotal(obj, ai ? ai->getCurrentVictim() : nullptr);
+	const Int total = RA3Weapon::orNone(weapon).getRA3PreAttackTotal(obj, ai ? ai->getCurrentVictim() : nullptr);
 	const UnsignedInt finish = weapon->getPreAttackFinishedFrame();
 	Real fraction = 1.0f;
 	if (total > 0 && finish > now)
 		fraction = (Real)(total - (Int)(finish - now)) / (Real)total;
 	fraction = std::min(1.0f, std::max(d->m_minFraction, fraction));
 	weapon->setPreAttackFinishedFrame(now);
-	if (Weapon::ra3ChargeScalarOn())
+	if (RA3Weapon::ra3ChargeScalarOn())
 	{
 		const Real raw = total > 0 && finish > now ? (Real)(total - (Int)(finish - now)) / (Real)total : 1.0f;
-		weapon->ra3SetPreProgress(std::min(1.0f, std::max(0.0f, raw)));
+		RA3Weapon::orNone(weapon).ra3SetPreProgress(std::min(1.0f, std::max(0.0f, raw)));
 		RA3WeaponStatuses::set(obj, "PREEMPT_PRE_ATTACK", TRUE);
 		return TRUE;
 	}

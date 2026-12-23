@@ -25,7 +25,7 @@
 #include "Common/PlayerList.h"
 #include "Common/Xfer.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
@@ -33,9 +33,10 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <algorithm>
 #include <cmath>
 
@@ -77,7 +78,7 @@ Bool ra3InfContainerParalyzed(const Object *us)
 	if (us == nullptr)
 		return FALSE;
 	return us->isDisabledByType(DISABLED_PARALYZED) ||
-	       (Object::ra3FreezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
+	       (RA3ObjectExtension::freezeTypeOn() && us->isDisabledByType(DISABLED_SUBDUED)) ||
 	       RA3WeaponStatuses::isOn(us, "USER_PARALYZED");
 }
 } // namespace
@@ -98,7 +99,7 @@ void RA3InfiltratorContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "InfiltratorFilter", parseInfFilter, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltratorFilter) },
 		{ "InfiltrateBlocked", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltrateBlocked) },
-		{ "InfiltrateFX", INI::parseFXList, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltrateFX) },
+		{ "InfiltrateFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3InfiltratorContainModuleData, m_infiltrateFX) },
 		{ "InfiltrateEva", parseInfEva, nullptr, 0 },
 		{ "Infiltrate", INI::parseIndexList, InfiltrateEffectNames, offsetof(RA3InfiltratorContainModuleData, m_effect) },
 		{ "InfiltrateDuration", parseInfDuration, nullptr, 0 },
@@ -207,7 +208,7 @@ Bool RA3InfiltratorContain::infiltrate( Object *spy, Bool playSharedFeedback )
 	m_blockedUntil = now + d->m_infiltrateBlocked;
 	if (playSharedFeedback)
 	{
-		FXList::doFXObj(d->m_infiltrateFX, us);
+		RA3FXList::doFXObj(d->m_infiltrateFX, us);
 		if (TheEva && TheGlobalData->m_ra3Only)
 		{
 			Player *local = rts::getObservedOrLocalPlayer();
@@ -282,7 +283,7 @@ Bool RA3InfiltratorContain::applySingleEffect( Object *spy, Bool &spyFlungKilled
 		}
 		case RA3InfiltratorContainModuleData::RESET:
 			for (BehaviorModule **m = us->getBehaviorModules(); *m; ++m)
-				if (SpecialPowerModuleInterface *sp = (*m)->getSpecialPower())
+				if (RA3SpecialPowerModule *sp = RA3SpecialPowerModule::fromBehavior(*m))
 					sp->startPowerRecharge();
 			break;
 		case RA3InfiltratorContainModuleData::VISION_UNITS:

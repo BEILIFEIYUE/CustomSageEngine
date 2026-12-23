@@ -35,8 +35,9 @@
 #include "GameLogic/Module/RA3ParabolicCurveUpdate.h"
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
 
@@ -71,14 +72,16 @@ static_assert(ARRAY_SIZE(TheRA3OCLCreateLocTypeNames) == RA3_OCL_CREATE_LOC_COUN
 void parseRA3OCLUpgradePair( INI *ini, void *, void *store, const void * )
 {
 	RA3OCLSpecialPowerModuleData::Upgrades up;
-	INI::parseScience(ini, nullptr, &up.m_science, nullptr);
-	INI::parseObjectCreationList(ini, nullptr, &up.m_ocl, nullptr);
+	const char *techTok = ini->getNextToken();
+	if (techTok && TheRA3PlayerTechStore)
+		up.m_playerTech = TheRA3PlayerTechStore->findPlayerTech(techTok);
+	RA3ObjectCreationListStore::parseRA3ObjectCreationList(ini, nullptr, &up.m_ocl, nullptr);
 	static_cast<std::vector<RA3OCLSpecialPowerModuleData::Upgrades> *>(store)->push_back(up);
 }
 
 void parseRA3OCLNearestSecondary( INI *ini, void *, void *store, const void * )
 {
-	static_cast<WeaponObjectFilter *>( store )->parse( ini );
+	static_cast<RA3ObjectFilter *>( store )->parse( ini );
 }
 
 Bool ra3ChronoOclSnapOn()
@@ -160,12 +163,12 @@ RA3OCLSpecialPowerModuleData::RA3OCLSpecialPowerModuleData()
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "UpgradeOCL",                  parseRA3OCLUpgradePair,      nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_upgradeOCL ) },
-		{ "OCL",                         INI::parseObjectCreationList, nullptr,                     offsetof( RA3OCLSpecialPowerModuleData, m_defaultOCL ) },
+		{ "OCL",                         RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof( RA3OCLSpecialPowerModuleData, m_defaultOCL ) },
 		{ "CreateLocation",              INI::parseIndexList,         TheRA3OCLCreateLocTypeNames,  offsetof( RA3OCLSpecialPowerModuleData, m_createLoc ) },
 		{ "ReferenceObject",             INI::parseAsciiString,       nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_referenceThingName ) },
 		{ "OCLAdjustPositionToPassable", INI::parseBool,              nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_isOCLAdjustPositionToPassable ) },
-		{ "DestinationOCL",              INI::parseObjectCreationList, nullptr,                     offsetof( RA3OCLSpecialPowerModuleData, m_destinationOCL ) },
-		{ "RA3DestinationOCL",           INI::parseObjectCreationList, nullptr,                     offsetof( RA3OCLSpecialPowerModuleData, m_destinationOCL ) },
+		{ "DestinationOCL",              RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof( RA3OCLSpecialPowerModuleData, m_destinationOCL ) },
+		{ "RA3DestinationOCL",           RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof( RA3OCLSpecialPowerModuleData, m_destinationOCL ) },
 		{ "CreateLocationOffset",        INI::parseReal,              nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_createOffset ) },
 		{ "RA3CreateLocationOffset",     INI::parseReal,              nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_createOffset ) },
 		{ "NearestSecondary",            parseRA3OCLNearestSecondary, nullptr,                      offsetof( RA3OCLSpecialPowerModuleData, m_nearestSecondary ) },
@@ -187,7 +190,7 @@ RA3OCLSpecialPower::~RA3OCLSpecialPower()
 }
 
 //-------------------------------------------------------------------------------------------------
-const ObjectCreationList *RA3OCLSpecialPower::findOCL() const
+const RA3ObjectCreationList *RA3OCLSpecialPower::findOCL() const
 {
 	const RA3OCLSpecialPowerModuleData *d = getRA3OCLSpecialPowerModuleData();
 	const Player *controller = getObject()->getControllingPlayer();
@@ -195,7 +198,7 @@ const ObjectCreationList *RA3OCLSpecialPower::findOCL() const
 	{
 		for (const auto &up : d->m_upgradeOCL)
 		{
-			if (controller->hasScience(up.m_science))
+			if (up.m_playerTech != nullptr && controller->hasRA3Tech(up.m_playerTech))
 				return up.m_ocl;
 		}
 	}
@@ -232,43 +235,43 @@ void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 #endif
 
 	const ObjectID ra3First = TheGameLogic->getObjectIDCounter();
-	const ObjectCreationList *ocl = findOCL();
+	const RA3ObjectCreationList *ocl = findOCL();
 
 	Coord3D creationCoord;
 	switch (modData->m_createLoc)
 	{
 		case RA3_OCL_CREATE_AT_EDGE_NEAR_SOURCE:
 			creationCoord = TheTerrainLogic->findClosestEdgePoint( getObject()->getPosition() );
-			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 		case RA3_OCL_CREATE_AT_EDGE_NEAR_TARGET:
 			creationCoord = TheTerrainLogic->findClosestEdgePoint(&targetCoord);
-			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 		case RA3_OCL_CREATE_AT_EDGE_FARTHEST_FROM_TARGET:
 			creationCoord = TheTerrainLogic->findFarthestEdgePoint(&targetCoord);
 			creationCoord.z += (Real)RA3_OCL_CREATE_ABOVE_LOCATION_HEIGHT;
-			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 		case RA3_OCL_CREATE_AT_LOCATION:
 			if( ra3OffsetStart( targetCoord, &creationCoord ) )
 			{
 				RA3StrafeAreaUpdate::s_ra3SecondaryMade = TRUE;
-				ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+				RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 				RA3StrafeAreaUpdate::s_ra3SecondaryMade = FALSE;
 				break;
 			}
 			creationCoord = targetCoord;
-			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 		case RA3_OCL_USE_OWNER_OBJECT:
 			creationCoord.set( targetCoord );
-			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle, false );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle, false );
 			break;
 		case RA3_OCL_CREATE_ABOVE_LOCATION:
 			creationCoord = targetCoord;
 			creationCoord.z += (Real)RA3_OCL_CREATE_ABOVE_LOCATION_HEIGHT;
-			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 		case RA3_OCL_CREATE_AT_EDGE_ALONG_PATH_LINE:
 		{
@@ -310,7 +313,7 @@ void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 			creationCoord.x = targetCoord.x - dirX * back;
 			creationCoord.y = targetCoord.y - dirY * back;
 			creationCoord.z = TheTerrainLogic->getGroundHeight(creationCoord.x, creationCoord.y);
-			ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
+			RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &targetCoord, angle );
 			break;
 		}
 	}
@@ -325,7 +328,7 @@ void RA3OCLSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angl
 			}
 	const ObjectID ra3DestFirst = TheGameLogic->getObjectIDCounter();
 	if( modData->m_destinationOCL )
-		ObjectCreationList::create( modData->m_destinationOCL, getObject(), &targetCoord, &targetCoord, angle );
+		RA3ObjectCreationList::create( modData->m_destinationOCL, getObject(), &targetCoord, &targetCoord, angle );
 	if( RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn() )
 		for( ObjectID id = ra3DestFirst; id < TheGameLogic->getObjectIDCounter(); id = (ObjectID)( (Int)id + 1 ) )
 			if( Object *made = TheGameLogic->findObjectByID( id ) )
@@ -358,8 +361,8 @@ void RA3OCLSpecialPower::doSpecialPowerAtPoints( const Coord3D *points, Int coun
 		fprintf( stderr, "[ra3power] frame %u: %s: path line %.2f %.2f -> %.2f %.2f: the edge %.2f %.2f, the start %.2f %.2f %.2f\n",
 				 frame, getPowerName().str(), points[0].x, points[0].y, points[1].x, points[1].y, edge.x, edge.y, start.x, start.y, start.z );
 	RA3StrafeAreaUpdate::s_ra3PathLineMade = TRUE;
-	if( const ObjectCreationList *ocl = findOCL() )
-		ObjectCreationList::create( ocl, getObject(), &start, &points[1], INVALID_ANGLE );
+	if( const RA3ObjectCreationList *ocl = findOCL() )
+		RA3ObjectCreationList::create( ocl, getObject(), &start, &points[1], INVALID_ANGLE );
 	RA3StrafeAreaUpdate::s_ra3PathLineMade = FALSE;
 	s_ra3AtPoints = TRUE;
 	doSpecialPowerAtLocation( &points[1], INVALID_ANGLE, commandOptions );
@@ -534,8 +537,8 @@ void RA3OCLSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 
 	RA3SpecialPowerModule::doSpecialPowerAtLocation( &creationCoord, INVALID_ANGLE, commandOptions );
 
-	const ObjectCreationList *ocl = findOCL();
-	ObjectCreationList::create( ocl, getObject(), &creationCoord, &creationCoord, false );
+	const RA3ObjectCreationList *ocl = findOCL();
+	RA3ObjectCreationList::create( ocl, getObject(), &creationCoord, &creationCoord, false );
 }
 
 //-------------------------------------------------------------------------------------------------

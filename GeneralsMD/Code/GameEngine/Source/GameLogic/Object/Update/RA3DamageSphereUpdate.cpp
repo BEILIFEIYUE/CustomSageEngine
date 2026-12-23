@@ -27,6 +27,8 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 #include <algorithm>
 
@@ -169,14 +171,14 @@ UpdateSleepTime RA3DamageSphereUpdate::update()
 						continue;
 					if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
 						continue;
-					if (!WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), o, d->m_sweepWeapon->getForbiddenAntiMask()))
+					if (!RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), o, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask()))
 						continue;
 					targets.push_back(o);
 				}
 				for (Object *o : targets)
 				{
 					if (!o->isEffectivelyDead())
-						TheWeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, obj, o);
+						TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, obj, o);
 					if (obj->isEffectivelyDead())
 						return UPDATE_SLEEP_FOREVER;
 				}
@@ -221,14 +223,14 @@ UpdateSleepTime RA3DamageSphereUpdate::update()
 				continue;
 			if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
 				continue;
-			if (!WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), o, d->m_sweepWeapon->getForbiddenAntiMask()))
+			if (!RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), o, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask()))
 				continue;
 			targets.push_back(o);
 		}
 		for (Object *o : targets)
 		{
 			if (!o->isEffectivelyDead())
-				TheWeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, obj, o);
+				TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, obj, o);
 			if (obj->isEffectivelyDead())
 				break;
 		}

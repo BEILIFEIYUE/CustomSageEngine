@@ -27,11 +27,12 @@
 
 #include "Common/Player.h"
 #include "Common/Xfer.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3VeterancyCrateCollide::RA3VeterancyCrateCollide(Thing *thing, const ModuleData *moduleData)
@@ -70,7 +71,7 @@ Bool RA3VeterancyCrateCollide::isValidToExecute(const Object *other) const
 	if (levelsToGain <= 0)
 		return FALSE;
 
-	const ExperienceTracker *et = other->getExperienceTracker();
+	const RA3ExperienceTracker *et = RA3ObjectExtension::experienceTracker(other);
 	if (!et || !et->isTrainable())
 		return FALSE;
 	if (!et->canGainExpForLevel(levelsToGain) || (Int)other->getVeterancyLevel() >= d->m_affectsUpToLevel)
@@ -100,8 +101,8 @@ Bool RA3VeterancyCrateCollide::executeCrateBehavior(Object *other)
 	const Real range = (Real)md->m_rangeOfEffect;
 	if (range == 0.0f)
 	{
-		if (other != nullptr)
-			other->getExperienceTracker()->gainExpForLevel(levelsToGain, !md->m_isPilot);
+		if (other != nullptr && RA3ObjectExtension::experienceTracker(other) != nullptr)
+			RA3ObjectExtension::experienceTracker(other)->gainExpForLevel(levelsToGain, !md->m_isPilot);
 	}
 	else
 	{
@@ -114,9 +115,9 @@ Bool RA3VeterancyCrateCollide::executeCrateBehavior(Object *other)
 
 		for (Object *potentialObject = iter->first(); potentialObject; potentialObject = iter->next())
 		{
-			if (potentialObject->getExperienceTracker() != nullptr &&
+			if (RA3ObjectExtension::experienceTracker(potentialObject) != nullptr &&
 			    (Int)potentialObject->getVeterancyLevel() < md->m_affectsUpToLevel)
-				potentialObject->getExperienceTracker()->gainExpForLevel(levelsToGain, !md->m_isPilot);
+				RA3ObjectExtension::experienceTracker(potentialObject)->gainExpForLevel(levelsToGain, !md->m_isPilot);
 		}
 	}
 

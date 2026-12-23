@@ -77,23 +77,24 @@
 #pragma once
 
 #include "Common/ModelState.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/RA3ObjectFilter.h"
 #include "GameLogic/WeaponEffect.h"
 
 #include <vector>
 
 class AIUpdateInterface;
-class FXList;
-class ObjectCreationList;
-class SpecialPowerTemplate;
+class RA3FXList;
+class RA3ObjectCreationList;
+class RA3SpecialPowerTemplate;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3SpecialAbilityUpdateModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	const WeaponTemplate *m_weapon = nullptr;
 	Real m_startAbilityRange = 10000000.0f;
 	UnsignedInt m_unpackTime = 0;       ///< frames
@@ -111,7 +112,7 @@ public:
 	std::vector<AsciiString> m_triggerStatus;	///< on when it triggers
 	std::vector<AsciiString> m_exitClearStatus;	///< off when it is done
 	std::vector<AsciiString> m_replaceWith;	///< (R6.4) ReplaceSelfSpecialAbility: what it becomes (the first)
-	const ObjectCreationList *m_projectileReplaceOCL = nullptr; ///< Uprising ProjectileReplaceSelfSpecialAbility OtherObjectCreationList
+	const RA3ObjectCreationList *m_projectileReplaceOCL = nullptr; ///< Uprising ProjectileReplaceSelfSpecialAbility OtherObjectCreationList
 	UnsignedInt m_replaceUnpackTime = 0;		///< frames; 0: the new one's own
 	Int m_ra3ReplaceUnpackFrames = -1;		///< (Route 1 R1-1, 0x7D8FA0/0x7DB8D0) truncated (int)(seconds * 15.0f); -1: use m_replaceUnpackTime
 	UnsignedInt m_replaceOptions = 0;		///< REPLACE_* bits
@@ -119,7 +120,7 @@ public:
 	UnsignedInt m_assemblyTime = 0;		///< frames it is under construction
 	AsciiString m_assemblyCondition;	///< its model condition meanwhile
 	Bool m_busyDuringAssembly = FALSE;	///< held meanwhile
-	const SpecialPowerTemplate *m_chainedPower = nullptr;	///< (multi-game 1.3.10) used next, at the same target
+	const RA3SpecialPowerTemplate *m_chainedPower = nullptr;	///< (multi-game 1.3.10) used next, at the same target
 	Int m_switchLocomotors = SWITCH_NONE;	///< (multi-game 1.3.10b) SWITCH_*
 	Real m_landingRange = 0.0f;		///< (multi-game 1.3.10b) it glides down from there
 	Bool m_teleport = FALSE;			///< (multi-game 1.3.17a) it is at the place once it triggers
@@ -148,8 +149,8 @@ public:
 	/// read in rules 4 unless GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1
 	Real m_clearTriggerDistance = 120.0f;
 	Real m_dominateRadius = 0.0f;
-	WeaponObjectFilter m_dominateFilter;
-	const FXList *m_dominatedFX = nullptr;
+	RA3ObjectFilter m_dominateFilter;
+	const RA3FXList *m_dominatedFX = nullptr;
 	/// Uprising BeamSpecialAbilityUpdate (0x7D0140 / 0x7D0330: Future Tank X-1 Riot Beam criss-cross sweep)
 	UnsignedInt m_beamDuration = 0;         ///< frames (> 0 enables BeamSpecialAbilityUpdate STATE_BEAM)
 	Real m_beamSweepDistance = 0.0f;        ///< SweepDistance (e.g. 40)
@@ -179,7 +180,8 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3SpecialAbilityUpdate : public SpecialPowerUpdateModule
+class RA3SpecialAbilityUpdate : public UpdateModule,
+                                public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SpecialAbilityUpdate, "RA3SpecialAbilityUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SpecialAbilityUpdate, RA3SpecialAbilityUpdateModuleData )
@@ -188,20 +190,14 @@ public:
 	RA3SpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return m_state != STATE_IDLE; }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE && !ra3CanRetriggerReplace(); }
-	Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
+	virtual Bool isPowerCurrentlyInUse() const override { return m_state != STATE_IDLE && !ra3CanRetriggerReplace(); }
+	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate == sp; }
 	Bool ra3CanRetriggerReplace() const;
 
 	virtual UpdateSleepTime update() override;
@@ -233,7 +229,7 @@ public:
 	/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD5510 -> 6EB150, AD4B60 -> 6EAA00, E1) the
 	/// building obj's ability of this power puts down where the player places it: an Unpack's (ReplaceSelfSpecialAbility) first
 	/// ReplaceWith that is a STRUCTURE, an AssembleStructure's first Assemble that is one; null if none. For the interface only
-	static const ThingTemplate *placedBuilding( const Object *obj, const SpecialPowerTemplate *sp );
+	static const ThingTemplate *placedBuilding( const Object *obj, const RA3SpecialPowerTemplate *sp );
 	/// OpenCNC (E121 11-30, BTN-1; R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0, E1: the build assistant, the unit the builder) the
 	/// legal build code of the building obj's ability places (placedBuilding) at `at`, turned `angle`: an Unpack's options as
 	/// replaceCode's (NO_OBJECT_OVERLAP, IGNORE_BUILDER, TERRAIN_RESTRICTIONS unless REPLACE_IGNORE_TERRAIN_RESTRICTIONS), an
@@ -253,7 +249,7 @@ public:
 	/// OpenCNC (rules 4, Allied Playtest-17 #8: ra3_1.12.game.i64 0x007385D0 -> 0x00558D20, E1 + E2)
 	/// WeaponFireSpecialAbilityUpdate::isValidTargetLocation min/max range gate for ground targeting (GGC_RA3_SP_MIN_RANGE_CURSOR_OLD unset).
 	static Bool spMinRangeCursorOn();
-	static Bool isValidTargetLocation( const Object *caster, const SpecialPowerTemplate *sp, const Coord3D &targetPos );
+	static Bool isValidTargetLocation( const Object *caster, const RA3SpecialPowerTemplate *sp, const Coord3D &targetPos );
 	/// OpenCNC (rules 4, SM-17; IDA R34-14, E1 + E2) the Options' approach and range bits (FAIL_WITH_INVALID_APPROACH 30,
 	/// USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK 20, LOSE_STEALTH_ON_TRIGGER 9) and the walk into range of the ability machine
 	/// 8107C0 (its 1 / 110: no 10 s give-up): rules 4 with OPTPARSE unless GGC_RA3_ABILITY_RANGEBITS_OLD=1 (RA3EjectPassengersUpdate
@@ -277,7 +273,7 @@ public:
 	/// OpenCNC (Uprising RU1-14 / RU1-17): GGC_RAU_COMPAT_OLD / GGC_RAU_PROJ_REPLACE_OLD gate
 	static Bool rauProjReplaceOn();
 	/// OpenCNC (Uprising RU1-17, 0x0073BD40 / 0x0075CE30): sets/clears SPECIAL_POWER_SELECTED status + model condition and notes selection frame
-	static void rauNotePowerSelected( Object *obj, const SpecialPowerTemplate *sp, Bool selected );
+	static void rauNotePowerSelected( Object *obj, const RA3SpecialPowerTemplate *sp, Bool selected );
 	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it
 	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
 	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const

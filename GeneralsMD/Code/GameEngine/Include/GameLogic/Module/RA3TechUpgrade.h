@@ -25,7 +25,7 @@
 #include <vector>
 
 class Player;
-class UpgradeTemplate;
+class RA3UpgradeTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3TechUpgradeModuleData : public RA3UpgradeModuleData
@@ -52,7 +52,7 @@ public:
 	/// whether a place is within its reach of that object (a circle, or a square)
 	static Bool within(const Object *from, const Coord3D &pos, Real radius, Bool rectangular);
 	const AsciiString &fxLineBoneName() const { return getRA3TechUpgradeModuleData()->m_fxLineBoneName; }
-	static const AsciiString &sourceBoneNameFor( const Object *sourceObj, const UpgradeTemplate *u );
+	static const AsciiString &sourceBoneNameFor( const Object *sourceObj, const RA3UpgradeTemplate *u );
 
 	/// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 7ACFD0 / 7AD0D0, E1) `obj`'s disable of that type came on or went off
 	/// (Object::setDisabledUntil / clearDisabled): a tech source (one with this module) EMP'd or paralysed: the receivers whose
@@ -70,7 +70,7 @@ private:
 	/// (GD-5) the objects of `player` within its reach that it hands on to (STAND-IN: its ObjectFilter as the import's Objects)
 	std::vector<Object *> ra3InReach( const Player *player ) const;
 	/// (GD-5) what it hands on that its object has (the object upgrades of its activation mask)
-	std::vector<const UpgradeTemplate *> ra3Gives() const;
+	std::vector<const RA3UpgradeTemplate *> ra3Gives() const;
 	/// (GD-5; 79B240, E1) to the receivers of `player` within its reach: one without it, or whose source is broken and not this,
 	/// takes it and this as its source
 	void ra3HandOn( const Player *player );

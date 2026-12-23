@@ -48,6 +48,7 @@
 #include "GameLogic/Module/RA3InfiltratorContain.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1611,11 +1612,11 @@ bool hasRA3Kind(const Object *obj, const char *ra3KindName, KindOfType fallbackE
 	if (!obj)
 		return false;
 	const ThingTemplate *t = obj->getTemplate();
-	if (t && t->hasRA3KindOf())
+	if (t && RA3GameObjectTemplate::of(t).hasKindOf())
 	{
-		const Int bit = ThingTemplate::ra3KindOfBit(ra3KindName);
+		const Int bit = RA3GameObjectTemplate::kindOfBit(ra3KindName);
 		if (bit >= 0)
-			return t->hasRA3KindOfBit(bit) != FALSE;
+			return RA3GameObjectTemplate::of(t).hasKindOfBit(bit) != FALSE;
 	}
 	return fallbackEngineKind != KINDOF_INVALID && obj->isKindOf(fallbackEngineKind);
 }
@@ -1625,10 +1626,10 @@ bool unitUsesAirLocomotor(const Object *obj)
 	if (!obj)
 		return false;
 	const AIUpdateInterface *ai = obj->getAI();
-	if (ai && ai->getCurLocomotor())
-		return (ai->getCurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+	if (ai && ai->hasCurLocomotor())
+		return (ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
 	if (ai)
-		return (ai->getLocomotorSet().getValidSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+		return (ai->getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
 	return obj->isKindOf(KINDOF_AIRCRAFT) != FALSE;
 }
 

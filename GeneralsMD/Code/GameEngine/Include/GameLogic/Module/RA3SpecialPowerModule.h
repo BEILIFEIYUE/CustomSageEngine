@@ -26,17 +26,32 @@
 #include "Common/AudioEventRTS.h"
 #include "Common/DisabledTypes.h"
 #include "Common/Module.h"
-#include "Common/Science.h"
 #include "GameLogic/Module/BehaviorModule.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
-#include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3ObjectFilter.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 
 #include <vector>
 
 class Object;
-class SpecialPowerTemplate;
+class RA3PlayerTech;
+class RA3SpecialPowerTemplate;
+class ThingTemplate;
 class Waypoint;
 struct FieldParse;
+
+//-------------------------------------------------------------------------------------------------
+class RA3SpecialPowerUpdateInterface
+{
+public:
+	virtual ~RA3SpecialPowerUpdateInterface() {}
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) = 0;
+	virtual Bool isSpecialAbility() const = 0;
+	virtual Bool isSpecialPower() const = 0;
+	virtual Bool isActive() const = 0;
+	virtual Bool doesSpecialPowerUpdatePassScienceTest() const { return TRUE; }
+	virtual Bool isPowerCurrentlyInUse() const = 0;
+};
 
 //-------------------------------------------------------------------------------------------------
 class RA3SpecialPowerModuleData : public BehaviorModuleData
@@ -46,7 +61,7 @@ public:
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	AudioEventRTS m_initiateSound;
 	Bool m_updateModuleStartsAttack = FALSE;
 	Bool m_startsPaused = FALSE;
@@ -59,19 +74,18 @@ public:
 	DisabledMaskType m_disabledTypesToIgnore;
 	AsciiString m_leechTrigger;
 	AsciiString m_leechFrom;
-	WeaponObjectFilter m_areaModifierFilter;
+	RA3ObjectFilter m_areaModifierFilter;
 	Bool m_idleWhenStarting = FALSE;
 	Bool m_ignoreTemporarilyBusy = FALSE;
 	Int m_objectFilterDistType = 0;
 	Bool m_hasCanAffectFilter = FALSE;
-	WeaponObjectFilter m_canAffectFilter;
+	RA3ObjectFilter m_canAffectFilter;
 	AsciiString m_setModelCondition;
 	UnsignedInt m_setModelConditionTime = 0;
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3SpecialPowerModule : public BehaviorModule,
-                              public SpecialPowerModuleInterface
+class RA3SpecialPowerModule : public BehaviorModule
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SpecialPowerModule, "RA3SpecialPowerModule" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SpecialPowerModule, RA3SpecialPowerModuleData )
@@ -80,45 +94,41 @@ public:
 	RA3SpecialPowerModule( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	static Int getInterfaceMask() { return MODULEINTERFACE_SPECIAL_POWER; }
+	static Int getInterfaceMask() { return 0; }
 
-	// BehaviorModule
-	virtual SpecialPowerModuleInterface *getSpecialPower() override { return this; }
-
-	// SpecialPowerModuleInterface
-	virtual Bool isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const override;
-	virtual Bool isReady() const override;
-	virtual Real getPercentReady() const override;
-	virtual UnsignedInt getReadyFrame() const override;
+	virtual Bool isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const;
+	Bool isReady() const;
+	Real getPercentReady() const;
+	UnsignedInt getReadyFrame() const;
 	UnsignedInt getReadyFrame() { return m_availableOnFrame; }
-	virtual AsciiString getPowerName() const override;
-	virtual const SpecialPowerTemplate *getSpecialPowerTemplate() const override;
-	virtual ScienceType getRequiredScience() const override;
-	virtual void onSpecialPowerCreation() override;
-	virtual void setReadyFrame( UnsignedInt frame ) override;
-	virtual void pauseCountdown( Bool pause ) override;
-	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
-	virtual void doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions ) override;
-	virtual void markSpecialPowerTriggered( const Coord3D *location ) override;
-	virtual void startPowerRecharge() override;
-	virtual const AudioEventRTS &getInitiateSound() const override;
-	virtual Bool startsReady() const override;
-	virtual Bool isScriptOnly() const override;
-	virtual const ThingTemplate *getReferenceThingTemplate() const override { return nullptr; }
-
-	// RA3-specific SpecialPower extensions (not on ZH SpecialPowerModuleInterface)
+	AsciiString getPowerName() const;
+	const RA3SpecialPowerTemplate *getSpecialPowerTemplate() const;
+	const RA3PlayerTech *getRequiredPlayerTech() const;
+	void onSpecialPowerCreation();
+	void onPlayerTechUnlocked();
+	void setReadyFrame( UnsignedInt frame );
+	void pauseCountdown( Bool pause );
+	virtual void doSpecialPower( UnsignedInt commandOptions );
+	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions );
+	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions );
+	virtual void doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions );
 	virtual void doSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions );
+	void markSpecialPowerTriggered( const Coord3D *location );
+	void startPowerRecharge();
+	const AudioEventRTS &getInitiateSound() const;
+	Bool startsReady() const;
+	Bool isScriptOnly() const;
+	virtual const ThingTemplate *getReferenceThingTemplate() const { return nullptr; }
+
 	Bool ignoresTemporarilyBusy() const { return getRA3SpecialPowerModuleData()->m_ignoreTemporarilyBusy; }
 	Bool isCountdownPaused() const;
 	const RA3SpecialPowerModuleData *getSpecialPowerData() const { return getRA3SpecialPowerModuleData(); }
 
-	static RA3SpecialPowerModule *fromInterface( SpecialPowerModuleInterface *spi );
-	static const RA3SpecialPowerModule *fromInterface( const SpecialPowerModuleInterface *spi );
-	static Bool isUpdateForPower( const BehaviorModule *m, const SpecialPowerTemplate *sp );
+	static RA3SpecialPowerModule *fromBehavior( BehaviorModule *bm );
+	static const RA3SpecialPowerModule *fromBehavior( const BehaviorModule *bm );
+	static Bool isUpdateForPower( const BehaviorModule *m, const RA3SpecialPowerTemplate *sp );
 
-	static Bool ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
+	static Bool ra3TargetValid( const Object *user, const RA3SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
 								Bool only83FA00 = FALSE );
 	static Bool ra3PathLineOn();
 	static Bool ra3PointsUncheckedOn();
@@ -133,7 +143,7 @@ public:
 	Bool ra3SharedSourceUsable() const;
 	static Bool ra3SharedTimerLog();
 	Bool ra3PausesFor( const DisabledMaskType &flags ) const;
-	void ra3Leech( ScienceType science );
+	void ra3Leech( const RA3PlayerTech *tech );
 	UnsignedInt ra3TotalFrames() const;
 
 	static Bool s_ra3FromAI;
@@ -149,7 +159,7 @@ protected:
 	Bool ra3ConditionsAllow( const Object *target ) const;
 	Bool ra3SharedSyncOnCreation();
 	Int ra3ReloadFrames() const;
-	static Bool ra3ReloadTruncOn( const SpecialPowerTemplate *sp );
+	static Bool ra3ReloadTruncOn( const RA3SpecialPowerTemplate *sp );
 	void createViewObject( const Coord3D *location );
 	void aboutToDoSpecialPower( const Coord3D *location );
 

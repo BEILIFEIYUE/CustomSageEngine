@@ -195,6 +195,13 @@ struct BinaryLocomotorItem
 	std::string waterTransitionFxName;
 };
 
+struct BinaryRA3LocomotorItem
+{
+	std::string name;
+	const Asset *asset = nullptr;
+	std::string waterTransitionFxName;
+};
+
 struct BinaryFXListItem
 {
 	std::string name;
@@ -381,27 +388,6 @@ struct BinaryWeaponDamageScalarSpec
 	std::string filter;
 };
 
-struct BinaryWeaponNuggetCheckSpec
-{
-	enum Kind
-	{
-		KIND_ATTACK = 0,
-		KIND_DAMAGE = 1,
-		KIND_PROJECTILE = 2,
-		KIND_CONTAINED = 3,
-		KIND_ALWAYS = 4,
-		KIND_NOT_ATTACK = 5
-	};
-	Kind kind = KIND_ATTACK;
-	std::vector<std::string> upgradeNames;
-	std::string filter;
-	float amount = 0.0f;
-	std::string damageType;
-	std::vector<std::pair<float, std::string> > scalars;
-	std::string warheadName;
-	std::string insideFilter;
-};
-
 struct BinaryWeaponEffectSpec
 {
 	enum Type
@@ -433,10 +419,6 @@ struct BinaryWeaponEffectSpec
 		EFF_TINTOBJECTS
 	};
 	Type type = EFF_DAMAGE;
-	std::vector<std::string> ra3ForbiddenUpgrades;
-	bool ra3ForbiddenLeechHeld = false;
-	int ra3Switch = 0;
-	bool ra3SwitchNew = false;
 
 	float amount = 0.0f;
 	float radius = 0.0f;
@@ -518,6 +500,22 @@ struct BinaryWeaponEffectSpec
 	bool hasFireOnVictimObject = false;
 	bool fireOnVictimObject = false;
 	std::string attachModuleId;
+};
+
+/// one nugget of a Red Alert 3 (or Uprising) weapon, in the data's order (RA3WeaponEffectNugget::create)
+struct BinaryRA3NuggetSpec
+{
+	uint32_t typeId = 0;					///< its type's hash (the original's factory table)
+	bool acts = false;						///< it does something where it hits (else it counts for the choice of targets alone)
+	bool alwaysLegal = false;				///< LuaEventNugget
+	bool requiresUpgrade = false;			///< RequiredUpgrade given
+	std::vector<std::string> requiredUpgrades;	///< any of them (none known: never)
+	std::vector<std::string> forbiddenUpgrades;	///< none of them
+	bool forbiddenLeechHeld = false;		///< forbidden by the upgrade of a LeechPercentMaxHealthDamageNugget beside it
+	std::string filter;						///< SpecialObjectFilter
+	int delayMs = 0;						///< DelayTimeSeconds, ShockwaveDelaySeconds
+	int delayFrames = -1;					///< ... as the original's frames (-1: its milliseconds)
+	BinaryWeaponEffectSpec effect;
 };
 
 struct BinaryWeaponItem
@@ -630,7 +628,8 @@ struct BinaryWeaponItem
 	float ra3AimDirectionZ = 0.0f;
 
 	std::vector<BinaryWeaponEffectSpec> effects;
-	std::vector<BinaryWeaponNuggetCheckSpec> nuggetChecks;
+	std::vector<BinaryRA3NuggetSpec> ra3Nuggets;	///< (ra3NuggetsGiven) instead of the effects
+	std::string ra3ImpactFX;					///< a warhead's FireFX: an RA3FXList where it hits, after its nuggets
 };
 
 struct BinaryDrawModuleSpec
@@ -2342,7 +2341,6 @@ struct BinaryRA3PowerDroneIntelSpec
 		PDI_SLAVE_WATCHER,
 		PDI_PASSIVE_AREA_EFFECT,
 		PDI_ASSIGN_SLAVES_POWER,
-		PDI_FLUNG_UPDATE,
 		PDI_BOMBARD_AREA,
 		PDI_SUCK_UP_OBJECTS,
 		PDI_SQUEEZE_FLING,
@@ -2398,17 +2396,6 @@ struct BinaryRA3PowerDroneIntelSpec
 	std::vector<std::string> disabledTypes;
 	bool hasSurveyDelayFrames = false;
 	uint32_t surveyDelayFrames = 15;
-
-	// FlungUpdate
-	bool hasOrientToFlight = false;
-	bool orientToFlight = true;
-	bool ra3FallStep = false;
-	float ra3FallSpeed = 0.0f;
-	float ra3FallDelta = 0.0f;
-	float ra3FallTime = 0.0f;
-	float ra3FallEasing = 0.0f;
-	float ra3FallHeight = 0.0f;
-	float ra3FallDamping = 0.0f;
 
 	// Bombard / SuckUp / SqueezeFling / Destroy / Strafe / LineSegment
 	std::string weaponName;
@@ -2934,7 +2921,6 @@ struct BinaryModuleSpec
 		MOD_EVA_ANNOUNCE_CLIENT,
 		MOD_AI_UPDATE,
 		MOD_CONSTRUCTION_QUEUE,
-		MOD_BUILDABILITY,
 		MOD_STRUCTURE_UNPACK,
 		MOD_STRUCTURE_SELL,
 		MOD_PRODUCTION_UPDATE,
@@ -3047,6 +3033,19 @@ struct BinaryLocomotorSetSpec
 	std::vector<std::string> locomotorNames;
 };
 
+struct BinaryRA3LocomotorSetEntrySpec
+{
+	std::string locomotorName;
+	float speed = 30.0f;
+	float gravityMult = 1.0f;
+};
+
+struct BinaryRA3LocomotorSetSpec
+{
+	std::string setName;
+	std::vector<BinaryRA3LocomotorSetEntrySpec> entries;
+};
+
 struct BinaryExtraCrushSpec
 {
 	int crusher = 0;
@@ -3084,6 +3083,7 @@ struct BinaryFreefallSpec
 struct BinaryObjectItem
 {
 	std::string name;
+	std::shared_ptr<BinaryBuildabilitySpec> buildability;	///< none: it is not put down and has no area
 	std::string displayNameLabel;
 
 	std::vector<BinaryDrawModuleSpec> draws;
@@ -3181,6 +3181,7 @@ struct BinaryObjectItem
 	std::vector<BinaryModuleSpec> modules;
 	int bindLocomotorsAfterModuleIndex = -1;
 	std::vector<BinaryLocomotorSetSpec> locomotorSets;
+	std::vector<BinaryRA3LocomotorSetSpec> ra3LocomotorSets;
 
 	bool hasGeometry = false;
 	bool isProjectileRawSphere = false;
@@ -3217,6 +3218,7 @@ struct ImportResult
 	std::vector<BinarySpecialPowerItem> binarySpecialPowers;
 	std::vector<BinaryArmorItem> binaryArmors;
 	std::vector<BinaryLocomotorItem> binaryLocomotors;
+	std::vector<BinaryRA3LocomotorItem> binaryRA3Locomotors;
 	std::vector<BinaryFXListItem> binaryFXLists;
 	std::vector<BinaryCommandButtonItem> binaryCommandButtons;
 	std::vector<BinaryCommandSetItem> binaryCommandSets;

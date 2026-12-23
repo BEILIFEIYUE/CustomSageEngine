@@ -29,8 +29,7 @@
 
 #include <vector>
 
-class FXList;
-
+class RA3FXList;
 //-------------------------------------------------------------------------------------------------
 class RA3FXListBehaviorModuleData : public RA3DieModuleData
 {
@@ -45,7 +44,7 @@ public:
 	struct Event
 	{
 		Int index = EVENT_ON_DEATH;
-		const FXList *fx = nullptr;
+		const RA3FXList *fx = nullptr;
 		Bool orientToObject = TRUE;
 		Real minThreshold = 0.0f;
 		Real maxThreshold = 0.0f;

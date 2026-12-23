@@ -23,16 +23,16 @@
 #include "Common/PlayerList.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameLogic/WeaponSet.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29, GD-5: Pathfinder::ra3Rules4Game)
 #include "Common/LogicSwitch.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -66,11 +66,11 @@ void RA3LevelUpUpgrade::upgradeImplementation()
 	// and this one would gain its levels once more
 	setUpgradeExecuted(true);
 	const RA3LevelUpUpgradeModuleData *d = getRA3LevelUpUpgradeModuleData();
-	ExperienceTracker *xp = getObject()->getExperienceTracker();
+	RA3ExperienceTracker *xp = RA3ObjectExtension::experienceTracker(getObject());
 	if (!xp || !xp->isTrainable())
 		return;
-	// Red Alert 3's rank is the engine's level + 1
-	const Int rank = (Int)xp->getVeterancyLevel() + 1;
+	// Red Alert 3's rank is 1-based (tracker->getCurrentRank())
+	const Int rank = xp->getCurrentRank();
 	Int levels = d->m_levelsToGain;
 	if (rank + levels > d->m_levelCap)
 		levels = d->m_levelCap - rank;

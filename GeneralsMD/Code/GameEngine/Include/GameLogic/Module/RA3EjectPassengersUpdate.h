@@ -36,25 +36,26 @@
 
 #pragma once
 
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
 
-class FXList;
-class SpecialPowerTemplate;
+class RA3FXList;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3EjectPassengersUpdateModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	Real m_startAbilityRange = 0.0f;    ///< 0: anywhere
 	UnsignedInt m_timePerPassenger = 30;
 	Real m_speed = 10.0f;               ///< per Red Alert 3 frame
 	Real m_height = 100.0f;
 	Real m_apexHeight = 0.0f;           ///< (the man-cannon) how much higher it goes on its way up
 	Real m_radius = 0.0f;               ///< OpenCNC (0x7D3E80 md+248 Radius)
-	const FXList *m_ejectionFX = nullptr;
+	const RA3FXList *m_ejectionFX = nullptr;
 	AsciiString m_ejectionBoneName;     ///< OpenCNC (RAU +276 EjectionBoneName)
 	Coord3D m_ejectionBoneOffset = { 0.0f, 0.0f, 0.0f }; ///< OpenCNC (RAU +284 EjectionBoneOffset)
 	Bool m_runOffMapWhenDone = FALSE;   ///< OpenCNC (RAU +288 RunOffMapWhenDone)
@@ -65,7 +66,8 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3EjectPassengersUpdate : public SpecialPowerUpdateModule
+class RA3EjectPassengersUpdate : public UpdateModule,
+                                 public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EjectPassengersUpdate, "RA3EjectPassengersUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3EjectPassengersUpdate, RA3EjectPassengersUpdateModuleData )
@@ -74,20 +76,14 @@ public:
 	RA3EjectPassengersUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return m_state != STATE_IDLE || !m_flying.empty(); }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE; }
-	Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3EjectPassengersUpdateModuleData()->m_specialPowerTemplate == sp; }
+	virtual Bool isPowerCurrentlyInUse() const override { return m_state != STATE_IDLE; }
+	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3EjectPassengersUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }

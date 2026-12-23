@@ -316,7 +316,7 @@ void RA3AutoHealBehavior::pulseHealObject(Object *obj)
 void RA3AutoHealBehavior::crc(Xfer *xfer)
 {
 	UpdateModule::crc(xfer);
-	UpgradeMux::upgradeMuxCRC(xfer);
+	RA3UpgradeMux::upgradeMuxCRC(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -327,7 +327,7 @@ void RA3AutoHealBehavior::xfer(Xfer *xfer)
 	xfer->xferVersion(&version, currentVersion);
 
 	UpdateModule::xfer(xfer);
-	UpgradeMux::upgradeMuxXfer(xfer);
+	RA3UpgradeMux::upgradeMuxXfer(xfer);
 	xfer->xferUser(&m_radiusParticleSystemID, sizeof(ParticleSystemID));
 	xfer->xferUnsignedInt(&m_soonestHealFrame);
 	xfer->xferBool(&m_stopped);
@@ -337,7 +337,7 @@ void RA3AutoHealBehavior::xfer(Xfer *xfer)
 void RA3AutoHealBehavior::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
-	UpgradeMux::upgradeMuxLoadPostProcess();
+	RA3UpgradeMux::upgradeMuxLoadPostProcess();
 }
 
 //-------------------------------------------------------------------------------------------------

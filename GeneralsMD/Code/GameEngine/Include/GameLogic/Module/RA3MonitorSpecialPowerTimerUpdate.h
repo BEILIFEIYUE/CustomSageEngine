@@ -21,13 +21,13 @@
 #include "Common/ModelState.h"
 #include "GameLogic/Module/UpdateModule.h"
 
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3MonitorSpecialPowerTimerUpdateModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPower = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPower = nullptr;
 	ModelConditionFlags m_readyCondition;
 
 	static void buildFieldParse(MultiIniFieldParse &p);

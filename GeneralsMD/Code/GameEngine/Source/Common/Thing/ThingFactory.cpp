@@ -455,7 +455,7 @@ AsciiString TheThingTemplateBeingParsedName;
 			thingTemplate->copyFrom(reskinTmpl);
 			thingTemplate->setCopiedFromDefault();
 			thingTemplate->setReskinnedFrom(reskinTmpl);
-			ini->initFromINI( thingTemplate, thingTemplate->getReskinFieldParse() );
+			thingTemplate->initReskinFromINI( ini );
 		}
 		else
 		{
@@ -465,7 +465,7 @@ AsciiString TheThingTemplateBeingParsedName;
 	}
 	else
 	{
-		ini->initFromINI( thingTemplate, thingTemplate->getFieldParse() );
+		thingTemplate->initFromINI( ini );
 	}
 
 	thingTemplate->validate();

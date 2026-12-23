@@ -24,6 +24,9 @@
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
+#include "Common/SageTokenized.h"
 #include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -1239,6 +1242,28 @@ CC3DispatchSpecialPower::~CC3DispatchSpecialPower()
 
 namespace
 {
+Int cc3DispatchPowerMoney( const SpecialPowerTemplate *sp )
+{
+	if (!sp)
+		return 0;
+	static std::map<const SpecialPowerTemplate *, Int> s_cache;
+	const auto it = s_cache.find(sp);
+	if (it != s_cache.end())
+		return it->second;
+	Int money = 0;
+	SageAssetManager *mgr = SageAssetManager::forEngineName(sp->getName().str());
+	if (mgr)
+	{
+		Sage::ScopedGame sg(mgr->game());
+		const std::string rawName = Sage::stripDefinitionPrefix(sp->getName().str());
+		const Sage::Asset *a = mgr->find("SpecialPowerTemplate", rawName.c_str());
+		if (a && a->data)
+			money = (Int)Sage::TokenObject::root(*a).getInt("Money");
+	}
+	s_cache[sp] = money;
+	return money;
+}
+
 Bool cc3PowerBlockedOrUnfunded( const Object *obj, const SpecialPowerTemplate *sp )
 {
 	if (obj == nullptr)
@@ -1247,7 +1272,7 @@ Bool cc3PowerBlockedOrUnfunded( const Object *obj, const SpecialPowerTemplate *s
 	dis.set(DISABLED_HELD, 0);
 	if (dis.any())
 		return TRUE;
-	const Int cost = sp != nullptr ? sp->getRA3Money() : 0;
+	const Int cost = cc3DispatchPowerMoney(sp);
 	if (cost < 0 && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney()->countMoney() < (UnsignedInt)-cost)
 		return TRUE;
 	return FALSE;

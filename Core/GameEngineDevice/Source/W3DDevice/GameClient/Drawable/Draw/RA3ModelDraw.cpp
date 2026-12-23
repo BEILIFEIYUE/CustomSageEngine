@@ -53,7 +53,7 @@
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/View.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "Common/INI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -91,6 +91,11 @@
 #include "WWMath/matrix4.h"
 #include "WWMath/sphere.h"
 #include "gfxprogram.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #include <cmath>
 #include <cstddef>
@@ -2065,14 +2070,14 @@ static bool ra3OwnAimOn()
 }
 
 /// (rules 4, E148 12-05, DRW-1 / DRW-5; a1 cal: the Javelin fired in its default state) the conditions the logic's animation state is
-/// picked by: the drawable's with Red Alert 3's own derived from them as the draw takes them (Drawable::getDrawConditions:
+/// picked by: the drawable's with Red Alert 3's own derived from them as the draw takes them (RA3DrawableExtension::getDrawConditions:
 /// FIRING_OR_PREATTACK_x, FIRING_OR_RELOADING_x, ENGAGED, AIM_HIGH, the turns...; the original's are real model conditions), but
 /// SELECTED (the local player's: never in the logic)
 ModelConditionFlags logicAnimConditions(const Drawable *draw, const ModelConditionFlags &condition)
 {
 	if (draw == nullptr)
 		return stateConditions(condition);
-	ModelConditionFlags now = draw->getDrawConditions();
+	ModelConditionFlags now = RA3DrawableExtension::getDrawConditions(draw);
 	if (!condition.test(MODELCONDITION_SELECTED))
 		now.set(MODELCONDITION_SELECTED, 0);
 	// OpenCNC (rules 4, E201 12-07, 8b-2: R47A-20..22 M-c, MCB1-1) those the original's logic sets itself, the object's own, not the
@@ -2243,7 +2248,7 @@ struct Runtime
 		float dist = 0.0f, vel = 0.0f;
 	};
 	std::vector<RecoilSlot> recoils;
-	UnsignedInt lastWeaponShotFrame[WEAPONSLOT_COUNT] = {};
+	UnsignedInt lastWeaponShotFrame[RA3_WEAPONSLOT_COUNT] = {};
 	// W3DTruckDraw & W3DTankDraw runtime state
 	float frontWheelRot = 0.0f, rearWheelRot = 0.0f;
 	float cabRot = 0.0f, trailerRot = 0.0f;
@@ -2435,7 +2440,7 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87, 539060 / R52-33 520460, E2) out of time in the Chronal Rift
 	// (or a placement ghost's BuildPlacementShader): against an attribute modifier's by Priority, the higher (of equal ones the later-pushed)
-	if (const Sage::Asset *rift = draw->getRA3RiftShader())
+	if (const Sage::Asset *rift = RA3DrawableExtension::riftShader(draw))
 	{
 		const RA3Render::ShaderOverride *o = RA3Render::shaderOverride(rift);
 		if (o && (!options.shaderOverride || RA3Render::shaderOverridePriority(o) >= RA3Render::shaderOverridePriority(options.shaderOverride)))
@@ -2445,7 +2450,7 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 	if (ds && (!ds->affectedByStealth || (ds->invertStealthOpacity && !ds->disguise)))
 	{
 		Drawable *mut = const_cast<Drawable *>(draw);
-		const Real explicitOp = mut->friend_getExplicitOpacity() * draw->ra3TimedOpacity();
+		const Real explicitOp = mut->friend_getExplicitOpacity() * RA3DrawableExtension::timedOpacity(draw);
 		if (!ds->affectedByStealth)
 			opacity = explicitOp;
 		else
@@ -2933,7 +2938,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 		const bool hasJoints = !r.joints.empty();
 		auto fireContactFX = [](int tagA, int tagB, float force, float x, float y, float z)
 		{
-			if (tagA <= 0 || tagB <= 0 || !TheRA3FXListPlayer || !RA3VisualSettings6::drawParityOn())
+			if (tagA <= 0 || tagB <= 0 || !RA3VisualSettings6::drawParityOn())
 				return;
 			const uint32_t fx = RA3VisualSettings6::lookupContactFX(tagA, tagB, force);
 			if (fx != 0)
@@ -2941,7 +2946,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 				Coord3D pos = {x, y, z};
 				Matrix3D mtx(true);
 				mtx.Set_Translation(Vector3(x, y, z));
-				TheRA3FXListPlayer(fx, &pos, &mtx, nullptr, nullptr, nullptr);
+				RA3FXListStore::playFXListById(fx, &pos, &mtx, nullptr, nullptr, nullptr);
 			}
 		};
 		for (int sub = 0; sub < subSteps; ++sub)
@@ -3743,7 +3748,7 @@ void playFXEventList(Runtime &r, const Drawable *draw, const std::vector<FXEvent
 			if (e.onlyOnLand && overWater)
 				continue;
 		}
-		TheRA3FXListPlayer(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+		RA3FXListStore::playFXListById(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 	}
 }
 
@@ -3758,7 +3763,7 @@ void playFXEvents(Runtime &r, const Drawable *draw, const ModelState *ms, const 
 	r.fxFrame = frame;
 	const bool hasMS = ms && !ms->fxEvents.empty();
 	const bool hasAS = as && !as->fxEvents.empty();
-	if ((!hasMS && !hasAS) || !draw || !TheRA3FXListPlayer || (!restarted && frame == from))
+	if ((!hasMS && !hasAS) || !draw || (!restarted && frame == from))
 		return;
 	if (draw->isDrawableEffectivelyHidden())
 		return;
@@ -4277,7 +4282,7 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 		// <AttachModel> attachments matching current conditions (0x008EE4F0)
 		if (r.states && !r.states->attachModels.empty() && draw)
 		{
-			const ModelConditionFlags mcf = drawStateConditions(draw->getDrawConditions());
+			const ModelConditionFlags mcf = drawStateConditions(RA3DrawableExtension::getDrawConditions(draw));
 			RA3Render::DrawOptions attOpt = options;
 			attOpt.hiddenParts = nullptr;
 			attOpt.partScales = nullptr;
@@ -4390,7 +4395,7 @@ void RA3ModelDraw::poseNow()
 	// the drawable's conditions; a building waiting for or under construction is "unpacking"
 	// (1.1: with the conditions only the drawing uses; the launch bones below are chosen without them)
 	// (E161 12-06, PT6-4) and the unpack (MODELCONDITION_STRUCTURE_UNPACKING) as the data's STRUCTURE_UNPACKING: drawStateConditions
-	updateStates(r, draw, d, drawStateConditions(draw->getDrawConditions()));
+	updateStates(r, draw, d, drawStateConditions(RA3DrawableExtension::getDrawConditions(draw)));
 	// Apply any CurDrawableHideModule / CurDrawableShowModule toggles requested by Lua scripts
 	if (!r.pendingModuleToggles.empty())
 	{
@@ -4421,19 +4426,19 @@ void RA3ModelDraw::poseNow()
 	// Play any EnteringStateFX queued when entering a new AnimationState (0x0090C1B0)
 	if (!r.pendingEnteringFX.empty())
 	{
-		if (TheRA3FXListPlayer && draw && !draw->isDrawableEffectivelyHidden())
+		if (draw && !draw->isDrawableEffectivelyHidden())
 		{
 			Matrix3D mtx = *draw->getTransformMatrix();
 			Coord3D pos = *draw->getPosition();
 			for (uint32_t efx : r.pendingEnteringFX)
 				if (efx)
-					TheRA3FXListPlayer(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+					RA3FXListStore::playFXListById(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 		}
 		r.pendingEnteringFX.clear();
 	}
 	if (r.states->disguise)
 		showDisguise(r, draw, obj);
-	else if (draw && draw->getRA3StoreReplacementTemplate().isNotEmpty())
+	else if (draw && RA3DrawableExtension::storeReplacementTemplate(draw).isNotEmpty())
 	{
 		// OpenCNC (Soviet Playtest-20 S17: 0x0077C770 ReplaceDrawModuleBehavior / ModuleTag_RandomDraw):
 		// when Orbital Refuse consumes a stored victim template from StoreTemplateIDBehavior, swap the empty
@@ -4446,7 +4451,7 @@ void RA3ModelDraw::poseNow()
 			                          (ms == nullptr || ms->model == nullptr);
 			if (isRandomDraw && TheThingFactory)
 			{
-				const ThingTemplate *rep = TheThingFactory->findTemplate(draw->getRA3StoreReplacementTemplate());
+				const ThingTemplate *rep = TheThingFactory->findTemplate(RA3DrawableExtension::storeReplacementTemplate(draw));
 				if (const RA3Render::Model *want = defaultModelOf(rep))
 				{
 					if (want != r.model)
@@ -4508,7 +4513,7 @@ void RA3ModelDraw::poseNow()
 		dt = dt < 0.25f ? dt : 0.25f;
 	}
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78, 90EDAE -> 51E010 -> 8EED80, E2) stopped at its frame while
-	// its drawable may not animate (Drawable::ra3MayAnimate with this draw's AnimationsRequirePower), on from there after; the clock's own
+	// its drawable may not animate (RA3DrawableExtension::mayAnimate with this draw's AnimationsRequirePower), on from there after; the clock's own
 	// time kept as it is. GGC_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): it goes on, as before
 	const Real rawDt = dt;
 	const AnimState *asPre = currentAnimState(r);
@@ -4519,7 +4524,7 @@ void RA3ModelDraw::poseNow()
 	static const bool animPowerFlagOld = getenv("GGC_RA3_ANIM_POWER_FLAG_OLD") && getenv("GGC_RA3_ANIM_POWER_FLAG_OLD")[0] == '1';
 	if (!animPowerFlagOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
 	{
-		const bool mayAnim = !draw || !r.states || draw->ra3MayAnimate(r.states->animRequiresPower) != FALSE;
+		const bool mayAnim = !draw || !r.states || RA3DrawableExtension::mayAnimate(draw, r.states->animRequiresPower) != FALSE;
 		const bool wantPaused = !mayAnim;
 		if (wantPaused != r.animPaused)
 		{
@@ -4534,7 +4539,7 @@ void RA3ModelDraw::poseNow()
 	else
 	{
 		const bool reqPower = (r.states && r.states->animRequiresPower) || ((preFlags >> FLAG_DO_NOT_PLAY_WHEN_UNPOWERED) & 1u) != 0;
-		if (draw && r.states && !draw->ra3MayAnimate(reqPower))
+		if (draw && r.states && !RA3DrawableExtension::mayAnimate(draw, reqPower))
 			dt = 0.0f;
 	}
 	// 0x008F3790: <Animation Distance="D"> scales playback rate with unit movement speed (or nominal max speed under IGNORE_MOVEMENT_SPEED);
@@ -4550,10 +4555,9 @@ void RA3ModelDraw::poseNow()
 			if ((preFlags >> FLAG_IGNORE_MOVEMENT_SPEED) & 1u)
 			{
 				const AIUpdateInterface *ai = obj->getAI();
-				const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 				const BodyModuleInterface *body = obj->getBodyModule();
-				if (loco)
-					unitsPerSec = loco->getMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE) * (float)LOGICFRAMES_PER_SECOND;
+				if (ai && ai->hasCurLocomotor())
+					unitsPerSec = ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE) * (float)LOGICFRAMES_PER_SECOND;
 			}
 			else if (const PhysicsBehavior *phys = obj->getPhysics())
 			{
@@ -4567,7 +4571,7 @@ void RA3ModelDraw::poseNow()
 			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)(eSlot >= 0 ? eSlot : 0));
 			if (w && w->getTemplate())
 			{
-				const Real fireFrames = (Real)std::max(1u, w->getTemplate()->getRA3FiringDuration());
+				const Real fireFrames = (Real)std::max(1u, RA3WeaponTemplate::of(w->getTemplate()).getRA3FiringDuration());
 				const float cycleSec = (float)fireFrames / (float)LOGICFRAMES_PER_SECOND;
 				if (cycleSec > 0.01f)
 					speedMult = (aFrames / aRate) / cycleSec;
@@ -4639,7 +4643,7 @@ void RA3ModelDraw::poseNow()
 	if (obj && !r.recoils.empty() && TheGameLogic)
 	{
 		const UnsignedInt nowF = TheGameLogic->getFrame();
-		const Int maxWs = modelRecoilFix ? (Int)WEAPONSLOT_COUNT : (Int)RA3ModelDrawModuleData::MAX_WEAPON_SLOTS;
+		const Int maxWs = modelRecoilFix ? (Int)RA3_WEAPONSLOT_COUNT : (Int)RA3ModelDrawModuleData::MAX_WEAPON_SLOTS;
 		for (Int ws = 0; ws < maxWs; ++ws)
 		{
 			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)ws);
@@ -4648,7 +4652,7 @@ void RA3ModelDraw::poseNow()
 			{
 				Int slotId = 1, ordering = 0;
 				ra3Weapon((WeaponSlotType)ws, slotId, ordering);
-				const Int barrel = draw ? draw->getLastFiredBarrel((WeaponSlotType)ws) : 0;
+				const Int barrel = draw ? RA3DrawableExtension::lastFiredBarrel(draw, (WeaponSlotType)ws) : 0;
 				for (Runtime::RecoilSlot &rc : r.recoils)
 					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || rc.barrel < 0 || barrel < 0))
 					{
@@ -4798,7 +4802,7 @@ void RA3ModelDraw::poseNow()
 	// W3DSpotlightDraw (0x008F8500, 0x008F81D0): client-only target search & beam sweep
 	if (r.states && r.states->isSpotlight)
 	{
-		const bool canShine = obj && !obj->isEffectivelyDead() && (!draw || draw->ra3MayAnimate(true));
+		const bool canShine = obj && !obj->isEffectivelyDead() && (!draw || RA3DrawableExtension::mayAnimate(draw, true));
 		if (!canShine)
 		{
 			r.spotlightActive = false;
@@ -5000,12 +5004,11 @@ void RA3ModelDraw::poseNow()
 	{
 		const PhysicsBehavior *phys = obj->getPhysics();
 		const AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 		const TWheelInfo *wi = draw ? draw->getWheelInfo() : nullptr;
 		float speedPerSec = phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
 		float psAdd = (draw && draw->getModelConditionFlags().test(MODELCONDITION_MOVING) && wi && fabsf(wi->m_wheelAngle) > 0.2f)
 		            ? r.states->powerslideRotAdd : 0.0f;
-		if (loco && loco->isMovingBackwards())
+		if (ai && ai->isCurLocomotorMovingBackwards())
 		{
 			speedPerSec = -speedPerSec;
 			psAdd = -psAdd;
@@ -5143,12 +5146,11 @@ void RA3ModelDraw::poseNow()
 			r.treadUVs.assign(r.states->treadScrollMaps.size(), std::make_pair(0.0f, 0.0f));
 		const PhysicsBehavior *phys = obj->getPhysics();
 		const AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 		const BodyModuleInterface *body = obj->getBodyModule();
 		const float curSpd = phys ? (float)phys->getVelocityMagnitude() : 0.0f;
-		const float maxSpd = loco ? std::max(0.001f, (float)loco->getMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
+		const float maxSpd = (ai && ai->hasCurLocomotor()) ? std::max(0.001f, (float)ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
 		const float spdFrac = curSpd / maxSpd;
-		const float backSign = (loco && loco->isMovingBackwards()) ? -1.0f : 1.0f;
+		const float backSign = (ai && ai->isCurLocomotorMovingBackwards()) ? -1.0f : 1.0f;
 		const float hx = cosf(obj->getOrientation()), hy = sinf(obj->getOrientation());
 		const float hDot = r.lastHeadingVec[0] * hx + r.lastHeadingVec[1] * hy;
 		const float hCross = r.lastHeadingVec[0] * hy - r.lastHeadingVec[1] * hx;
@@ -5192,7 +5194,7 @@ void RA3ModelDraw::poseNow()
 		if (!particlesHidden && spd > 0.1f)
 		{
 			const int tc = RA3TerrainRender::terrainClassAt(world.t[0], world.t[1]);
-			const ModelConditionFlags mcf = drawStateConditions(draw->getDrawConditions());
+			const ModelConditionFlags mcf = drawStateConditions(RA3DrawableExtension::getDrawConditions(draw));
 			for (const auto &pe : r.states->terrainParticles)
 				if ((pe.terrainClass == tc || pe.terrainClass == 0) && mcf.testSetAndClear(pe.reqCond.yes, pe.forbidCond))
 				{
@@ -6948,8 +6950,8 @@ static Int ra3PickClassRank(const Drawable *draw, const Object *obj, UnsignedInt
 		else if (strcmp(e->name, "DEPLOYED_MINE") == 0)
 			bitDepMine = e->value;
 	}
-	const Bool special40 = (t && ((bitMonster >= 0 && t->hasRA3KindOfBit(bitMonster)) ||
-	                              (bitDepMine >= 0 && t->hasRA3KindOfBit(bitDepMine)) ||
+	const Bool special40 = (t && ((bitMonster >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(bitMonster)) ||
+	                              (bitDepMine >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(bitDepMine)) ||
 	                              (t->isKindOf(KINDOF_HARVESTER) && obj->isDisabledByType(DISABLED_UNMANNED))));
 	if (obj->isLocallyControlled())
 		return special40 ? 0 : 1;
@@ -7178,10 +7180,10 @@ Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *o
 	{
 		// OpenCNC (Soviet Playtest-20 S4): when multiple slots share the same WeaponTemplate (e.g. Sickle slots 1, 2, 3 all use
 		// SovietAntiInfantryVehicleChaingun), ra3SlotOfWeapon collapsed all 3 onto slotId=1 so turrets 2 and 3 never fired FX/tracers!
-		for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+		for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 		{
 			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)s);
-			if (w && obj->getRA3SlotIdOf((WeaponSlotType)s) == slotId)
+			if (w && RA3WeaponSet::of(obj).getRA3SlotIdOf((WeaponSlotType)s) == slotId)
 			{
 				Int ord = -1;
 				if (ordering < 0 || (rauOrderingInSlot(idOf(d->m_gameObject), slotId, w->getTemplate(), ord) && ord == ordering))
@@ -7255,8 +7257,8 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	const bool before = GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
 	const Object *obj = getDrawable() && !before ? getDrawable()->getObject() : nullptr;
 	// (2026-10-29, the user's issue) a special ability's weapon this object is firing now: from the game's slot the ability
-	// names (Drawable::ra3FiringSlot: the carrier's EMP missile from slot 2, RunwayTakeOff)
-	const Int *firing = Drawable::ra3FiringSlot();
+	// names (RA3DrawableExtension::firingSlot: the carrier's EMP missile from slot 2, RunwayTakeOff)
+	const Int *firing = RA3DrawableExtension::firingSlot();
 	if (obj && firing[0] >= 0 && (ObjectID)firing[2] == obj->getID())
 	{
 		slotId = firing[0];
@@ -7266,7 +7268,7 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	if (obj && TheGlobalData->m_ra3Only && d->m_gameObject.isNotEmpty())
 		if (const Weapon *w = obj->getWeaponInWeaponSlot(wslot))
 		{
-			const Int wantSlotId = RA3AIUpdateInterface::rauMultiTurretOn(obj) ? obj->getRA3SlotIdOf(wslot) : -1;
+			const Int wantSlotId = RA3AIUpdateInterface::rauMultiTurretOn(obj) ? RA3WeaponSet::of(obj).getRA3SlotIdOf(wslot) : -1;
 			if (wantSlotId > 0 && rauOrderingInSlot(idOf(d->m_gameObject), wantSlotId, w->getTemplate(), ordering))
 			{
 				slotId = wantSlotId;
@@ -7508,7 +7510,7 @@ Int RA3ModelDraw::getRestBonePositionsFor(const ModelConditionFlags& condition, 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4) see WeaponBoneDrawInterface */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ModelDraw::ra3ChainsModules() const
+Bool RA3ModelDraw::chainsModules() const
 {
 	return ra3PublicBonesOn() ? TRUE : FALSE;
 }
@@ -7816,12 +7818,12 @@ struct InstallSubObjectShower
 {
 	InstallSubObjectShower()
 	{
-		TheRA3SubObjectShower = &showSubObjectRA3;
-		TheRA3SubObjectQuery = &subObjectShownRA3;
+		RA3DrawableExtension::s_subObjectShower = &showSubObjectRA3;
+		RA3DrawableExtension::s_subObjectQuery = &subObjectShownRA3;
 		TheRA3PickQuery = &scenarioPickRA3;
-		TheRA3DestructionVisual = &destructionVisualRA3;
-		TheRA3DestructionBoneQuery = &destructionBoneQueryRA3;
-		TheRA3DynamicsQuery = &dynamicsQueryRA3;
+		RA3DrawableExtension::s_destructionVisual = &destructionVisualRA3;
+		RA3DrawableExtension::s_destructionBoneQuery = &destructionBoneQueryRA3;
+		RA3DrawableExtension::s_dynamicsQuery = &dynamicsQueryRA3;
 	}
 } s_installSubObjectShower;
 } // namespace
@@ -7898,7 +7900,7 @@ Bool RA3ModelDraw::hasSubObject(const char *name) const
 //-------------------------------------------------------------------------------------------------
 /** A weapon's FireFX at its WeaponFireFXBone (else its launch bone). */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed,
+Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed,
 	const Coord3D* victimPos, Real damageRadius)
 {
 	Matrix3D where;
@@ -7908,7 +7910,7 @@ Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelTo
 	pos.x = where.Get_X_Translation();
 	pos.y = where.Get_Y_Translation();
 	pos.z = where.Get_Z_Translation();
-	FXList::doFXPos(fxl, &pos, &where, weaponSpeed, victimPos, damageRadius);
+	RA3FXList::doFXPos(fxl, &pos, &where, weaponSpeed, victimPos, damageRadius);
 	return TRUE;
 }
 

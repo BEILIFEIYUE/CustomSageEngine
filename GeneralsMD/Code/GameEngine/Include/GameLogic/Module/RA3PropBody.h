@@ -27,8 +27,8 @@
 #include "Common/DamageFX.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Damage.h"
-#include "GameLogic/Armor.h"
-#include "GameLogic/ArmorSet.h"
+#include "GameLogic/RA3ArmorTemplate.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
 
 //-------------------------------------------------------------------------------------------------
 class RA3PropBodyModuleData : public BodyModuleData
@@ -73,9 +73,12 @@ public:
 
 	virtual void onVeterancyLevelChanged( VeterancyLevel, VeterancyLevel, Bool = TRUE ) override {}
 
-	virtual void setArmorSetFlag(ArmorSetType ast) override { m_curArmorSetFlags.set(ast, 1); }
-	virtual void clearArmorSetFlag(ArmorSetType ast) override { m_curArmorSetFlags.set(ast, 0); }
-	virtual Bool testArmorSetFlag(ArmorSetType ast) override { return m_curArmorSetFlags.test(ast); }
+	virtual void setArmorSetFlag(ArmorSetType) override {}
+	virtual void clearArmorSetFlag(ArmorSetType) override {}
+	virtual Bool testArmorSetFlag(ArmorSetType) override { return FALSE; }
+
+	void setRA3ArmorSetFlag(RA3ArmorSetType ast, Bool on = TRUE) { m_curArmorSetFlags.set((Int)ast, on ? 1 : 0); }
+	Bool testRA3ArmorSetFlag(RA3ArmorSetType ast) const { return m_curArmorSetFlags.test((Int)ast); }
 
 	virtual void setInitialHealth(Int initialPercent) override;
 	virtual void setMaxHealth( Real maxHealth, MaxHealthChangeType healthChangeType = SAME_CURRENTHEALTH ) override;
@@ -111,7 +114,7 @@ private:
 	Bool m_lastDamageCleared;
 	Bool m_indestructible;
 
-	ArmorSetFlags m_curArmorSetFlags;
-	mutable const ArmorTemplateSet *m_curArmorSet;
-	mutable Armor m_curArmor;
+	RA3ArmorSetFlags m_curArmorSetFlags;
+	mutable const RA3ArmorTemplateSet *m_curArmorSet;
+	mutable RA3Armor m_curArmor;
 };

@@ -20,7 +20,7 @@
 
 #include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
-#include "GameLogic/Module/RA3Buildability.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameClient/InGameUI.h"
 #include "Common/LogicSwitch.h"
 #include "Common/AudioEventRTS.h"
@@ -38,7 +38,6 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -65,6 +64,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // --- RA3StructureUnpackUpdate --------------------------------------------------------------------
 
@@ -198,7 +199,7 @@ DisabledMaskType RA3StructureUnpackUpdate::getDisabledTypesToProcess() const
 	if (!ra3UnpackPauseOn())
 		return DISABLEDMASK_ALL;
 	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) type 1 is the freeze too
-	if (Object::ra3FreezeTypeOn())
+	if (RA3ObjectExtension::freezeTypeOn())
 		return MAKE_DISABLED_MASK4(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED, DISABLED_SUBDUED);
 	return MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED);
 }
@@ -287,7 +288,7 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	if (BodyModuleInterface *body = m_ra3FullHealth ? nullptr : obj->getBodyModule())
 		body->internalChangeHealth(-body->getHealth() + 1.0f);
 	m_ra3RampHealth = 1.0f;	// (E134: ra3UndamagedHealth)
-	// (S-A3c; 758F70, E1) STRUCTURE_UNPACKING only (OVER_WATER: RA3Buildability::settleOnWater); the old way the four
+	// (S-A3c; 758F70, E1) STRUCTURE_UNPACKING only (OVER_WATER: RA3BuildabilityGrid::settleOnWater); the old way the four
 	if (ra3UnpackPauseOn())
 		obj->setModelConditionState(MODELCONDITION_STRUCTURE_UNPACKING);
 	else
@@ -308,7 +309,7 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 			return;
 		}
 		// Uprising UnitUnpackUpdate (0x00752720 / 0x0076F5A0): settle on water (+OffsetHeightAboveWater) and set NO_ATTACK, NO_SPECIAL_ABILITY, IMMOBILE
-		RA3Buildability::settleOnWater(obj);
+		RA3BuildabilityGrid::settleOnWater(obj);
 		Real waterZ = 0.0f;
 		const Real offWater = getRA3StructureUnpackUpdateModuleData()->m_offsetHeightAboveWater;
 		if (offWater != 0.0f && TheTerrainLogic && TheTerrainLogic->isUnderwater(obj->getPosition()->x, obj->getPosition()->y, &waterZ))
@@ -331,9 +332,9 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 		if (s_kinds != Sage::KindOfNames)
 		{
 			s_kinds = Sage::KindOfNames;
-			s_activateAfterUnpack = ThingTemplate::ra3KindOfBit("ACTIVATE_AFTER_UNPACK");
+			s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit("ACTIVATE_AFTER_UNPACK");
 		}
-		if (obj->getTemplate()->hasRA3KindOfBit(s_activateAfterUnpack))
+		if (RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack))
 			ra3RecomputeForPower();
 	}
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
@@ -532,7 +533,7 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 			RA3WeaponStatuses::set(obj, "NO_ATTACK", FALSE);
 			RA3WeaponStatuses::set(obj, "NO_SPECIAL_ABILITY", FALSE);
 			RA3WeaponStatuses::set(obj, "IMMOBILE", FALSE);
-			RA3Buildability::settleOnWater(obj);
+			RA3BuildabilityGrid::settleOnWater(obj);
 			if (PhysicsBehavior *phys = obj->getPhysics())
 				phys->scrubVelocityZ(0.0f);
 			if (AIUpdateInterface *ai = obj->getAI())

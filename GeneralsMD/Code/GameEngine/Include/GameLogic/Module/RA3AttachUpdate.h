@@ -108,12 +108,11 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
-#include "GameLogic/Module/SpecialPowerModule.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) RA3AssignSlavesPower
 #include "GameLogic/Damage.h"	// OpenCNC (rules 4, E214 12-08, 9-2a) the leech's damage / death masks
 
 #include <vector>
 
-class FXList;
+class RA3FXList;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -149,8 +148,8 @@ public:
 	std::vector<AsciiString> m_forbiddenParentStatus;
 	std::vector<AsciiString> m_ignoreForbiddenParentStatus;
 	UnsignedInt m_flags = STICK_TO_PARENT;
-	const FXList *m_attachFX = nullptr;
-	const FXList *m_detachFX = nullptr;
+	const RA3FXList *m_attachFX = nullptr;
+	const RA3FXList *m_detachFX = nullptr;
 	// (R6.6 (3)) finding its parents itself
 	std::vector<AsciiString> m_parentStatusAttached;
 	std::vector<AsciiString> m_parentStatusToPrefer;

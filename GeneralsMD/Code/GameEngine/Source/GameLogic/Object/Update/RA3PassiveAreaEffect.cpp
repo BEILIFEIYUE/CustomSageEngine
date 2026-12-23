@@ -22,9 +22,8 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -106,7 +105,7 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ContainerFilter", parseFilter, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_containerFilter) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_forbiddenStatus) },
-		{ "HealFX", INI::parseFXList, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_healFX) },
+		{ "HealFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_healFX) },
 		{ "DisabledTypesToProcess", DisabledMaskType::parseFromINI, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_disabledTypesToProcess) },
 		{ "SurveyDelayFrames", INI::parseUnsignedInt, nullptr, offsetof(RA3PassiveAreaEffectModuleData, m_surveyDelayFrames) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -185,7 +184,7 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 			return;
 		target->attemptHealing(amount, obj);
 		if (fx)
-			FXList::doFXObj(d->m_healFX, target);
+			RA3FXList::doFXObj(d->m_healFX, target);
 	};
 	// (R6.9 (4)) the whole map: its player's (not the neutral one's) and his allies' that the filter takes, also inside
 	// what the container filter takes

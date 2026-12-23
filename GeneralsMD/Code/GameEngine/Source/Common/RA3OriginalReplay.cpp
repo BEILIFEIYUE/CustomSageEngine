@@ -23,7 +23,6 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/RA3OriginalReplay.h"
-#include "Common/Science.h"
 
 #include "Common/MessageStream.h"
 #include "Common/NameKeyGenerator.h"
@@ -31,10 +30,8 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SageGame.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "GameClient/Display.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/View.h"
@@ -42,6 +39,9 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Commands.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"	// (T23-14) a factory's queue: on hold or not
@@ -73,6 +73,7 @@ static Int ra3FirstHeld(const Object *factory, const ThingTemplate *tt)
 #include <string>
 #include <vector>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace RA3OriginalReplay
 {
@@ -207,22 +208,18 @@ const ThingTemplate *findThing(const std::string &name)
 	return TheThingFactory->findTemplate(AsciiString(Sage::objectName(name).c_str()), FALSE);
 }
 
-const SpecialPowerTemplate *findPower(const std::string &name)
+const RA3SpecialPowerTemplate *findPower(const std::string &name)
 {
-	if (!TheSpecialPowerStore)
+	if (!TheRA3SpecialPowerStore)
 		return nullptr;
-	if (const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString((Sage::definitionPrefix() + name).c_str())))
-		return sp;
-	return TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(name.c_str()));
+	return TheRA3SpecialPowerStore->findSpecialPowerTemplate(name.c_str());
 }
 
-const UpgradeTemplate *findUpgrade(const std::string &name)
+const RA3UpgradeTemplate *findUpgrade(const std::string &name)
 {
-	if (!TheUpgradeCenter)
+	if (!TheRA3UpgradeCenter)
 		return nullptr;
-	if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString((Sage::definitionPrefix() + name).c_str())))
-		return u;
-	return TheUpgradeCenter->findUpgrade(AsciiString(name.c_str()));
+	return TheRA3UpgradeCenter->findUpgrade(name.c_str());
 }
 
 /// the local player's objects made since the last look, in the order they came (their ids)
@@ -380,21 +377,13 @@ Bool carryOut(const Order &order, std::string &note)
 	}
 	if (v == "protocol" && w.size() >= 2)
 	{
-		std::string name = w[1];
-		const std::string prefix = Sage::definitionPrefix();
-		if (name.compare(0, prefix.size(), prefix) != 0)
-			name = prefix + name;
-		Bool known = FALSE;
-		if (TheScienceStore)
-			for (const AsciiString &n : TheScienceStore->friend_getScienceNames())
-				if (n.compareNoCase(name.c_str()) == 0)
-					known = TRUE;
-		if (!known)
+		const RA3PlayerTech *tech = TheRA3PlayerTechStore ? TheRA3PlayerTechStore->findPlayerTech(w[1].c_str()) : nullptr;
+		if (!tech)
 		{
 			note = "no such protocol";
 			return FALSE;
 		}
-		RA3Commands::postPurchaseProtocol(static_cast<Int>(TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()))));
+		RA3Commands::postPurchaseProtocol(tech);
 		return TRUE;
 	}
 	if (v == "unselect" && w.size() >= 2)
@@ -583,10 +572,10 @@ Bool carryOut(const Order &order, std::string &note)
 	const Bool playerPower = v == "power" && idOf(w[1]) <= 1;
 	const Object *o = playerPower ? nullptr : resolve(idOf(w[1]));
 	if (!o && playerPower && w.size() >= 3)
-		if (const SpecialPowerTemplate *sp = findPower(w[2]))
+		if (const RA3SpecialPowerTemplate *sp = findPower(w[2]))
 			if (Player *me = thePlayer())
 				for (Object *x = TheGameLogic->getFirstObject(); x && !o; x = x->getNextObject())
-					if (x->getControllingPlayer() == me && !x->isEffectivelyDead() && x->getSpecialPowerModule(sp))
+					if (x->getControllingPlayer() == me && !x->isEffectivelyDead() && RA3ObjectExtension::specialPowerModule(x, sp))
 						o = x;
 	if (!o || o->isEffectivelyDead())
 	{
@@ -668,7 +657,7 @@ Bool carryOut(const Order &order, std::string &note)
 	}
 	if (v == "research" || v == "cancelresearch")
 	{
-		const UpgradeTemplate *u = w.size() >= 3 ? findUpgrade(w[2]) : nullptr;
+		const RA3UpgradeTemplate *u = w.size() >= 3 ? findUpgrade(w[2]) : nullptr;
 		if (!u)
 		{
 			note = "no such upgrade";
@@ -682,7 +671,7 @@ Bool carryOut(const Order &order, std::string &note)
 	}
 	if (v == "power")
 	{
-		const SpecialPowerTemplate *sp = w.size() >= 3 ? findPower(w[2]) : nullptr;
+		const RA3SpecialPowerTemplate *sp = w.size() >= 3 ? findPower(w[2]) : nullptr;
 		if (!sp)
 		{
 			note = "no such power";

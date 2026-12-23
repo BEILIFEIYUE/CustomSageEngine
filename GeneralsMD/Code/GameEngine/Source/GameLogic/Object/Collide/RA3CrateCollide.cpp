@@ -28,14 +28,24 @@
 #include "Common/BitFlagsIO.h"
 #include "Common/GameAudio.h"
 #include "Common/Player.h"
-#include "Common/Science.h"
 #include "Common/Xfer.h"
 #include "GameClient/Anim2D.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PlayerTech.h"
+
+namespace
+{
+void parsePickupPlayerTech(INI *ini, void *, void *store, const void *)
+{
+	const char *tok = ini->getNextToken();
+	*static_cast<const RA3PlayerTech **>(store) =
+		(tok && TheRA3PlayerTechStore) ? TheRA3PlayerTechStore->findPlayerTech(tok) : nullptr;
+}
+}
 
 //-------------------------------------------------------------------------------------------------
 RA3CrateCollideModuleData::RA3CrateCollideModuleData()
@@ -50,7 +60,7 @@ RA3CrateCollideModuleData::RA3CrateCollideModuleData()
 	m_executeFX = nullptr;
 	m_executeAudioEvent = AsciiString::TheEmptyString;
 	m_killOnPickup = TRUE;
-	m_pickupScience = SCIENCE_INVALID;
+	m_pickupScience = nullptr;
 	m_executionAnimationTemplate = AsciiString::TheEmptyString;
 }
 
@@ -67,8 +77,8 @@ void RA3CrateCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "BuildingPickup", INI::parseBool, nullptr, offsetof(RA3CrateCollideModuleData, m_isBuildingPickup) },
 		{ "HumanOnly", INI::parseBool, nullptr, offsetof(RA3CrateCollideModuleData, m_isHumanOnlyPickup) },
 		{ "AllowMultiPickup", INI::parseBool, nullptr, offsetof(RA3CrateCollideModuleData, m_allowMultiPickup) },
-		{ "PickupScience", INI::parseScience, nullptr, offsetof(RA3CrateCollideModuleData, m_pickupScience) },
-		{ "ExecuteFX", INI::parseFXList, nullptr, offsetof(RA3CrateCollideModuleData, m_executeFX) },
+		{ "PickupScience", parsePickupPlayerTech, nullptr, offsetof(RA3CrateCollideModuleData, m_pickupScience) },
+		{ "ExecuteFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3CrateCollideModuleData, m_executeFX) },
 		{ "ExecuteAudioEvent", INI::parseAsciiString, nullptr, offsetof(RA3CrateCollideModuleData, m_executeAudioEvent) },
 		{ "KillOnPickup", INI::parseBool, nullptr, offsetof(RA3CrateCollideModuleData, m_killOnPickup) },
 		{ "ExecuteAnimation", INI::parseAsciiString, nullptr, offsetof(RA3CrateCollideModuleData, m_executionAnimationTemplate) },
@@ -100,7 +110,7 @@ void RA3CrateCollide::onCollide(Object *other, const Coord3D *, const Coord3D *)
 		if (executeCrateBehavior(other))
 		{
 			if (modData->m_executeFX != nullptr)
-				FXList::doFXObj(modData->m_executeFX, other);
+				RA3FXList::doFXObj(modData->m_executeFX, other);
 
 			if (!modData->m_executeAudioEvent.isEmpty() &&
 			    modData->m_executeAudioEvent.compareNoCase("nosound") != 0 &&
@@ -159,7 +169,7 @@ Bool RA3CrateCollide::isValidToExecute(const Object *other) const
 		return FALSE;
 	if (md->m_isHumanOnlyPickup && other->getControllingPlayer() && (other->getControllingPlayer()->getPlayerType() != PLAYER_HUMAN))
 		return FALSE;
-	if ((md->m_pickupScience != SCIENCE_INVALID) && other->getControllingPlayer() && !other->getControllingPlayer()->hasScience(md->m_pickupScience))
+	if ((md->m_pickupScience != nullptr) && other->getControllingPlayer() && !other->getControllingPlayer()->hasRA3Tech(md->m_pickupScience))
 		return FALSE;
 	if (other->isKindOf(KINDOF_PARACHUTE))
 		return FALSE;

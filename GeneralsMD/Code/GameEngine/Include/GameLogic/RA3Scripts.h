@@ -33,9 +33,9 @@ struct DataChunkInfo;
 class Condition;
 class Object;
 class Player;
+class RA3UpgradeTemplate;
 class ScriptAction;
 class ThingTemplate;
-class UpgradeTemplate;
 
 namespace RA3Scripts
 {
@@ -95,7 +95,7 @@ unsigned scriptOutlineOf(const Object *obj);
 
 /// Per-player script tech/build/upgrade/power restrictions (ALLOW_DISALLOW_ONE_BUILDING, ALLOW_DISALLOW_ONE_UPGRADE, PLAYER_SPECIAL_POWER_AVAILABILITY)
 Bool isBuildingAllowedForPlayer(const Player *player, const ThingTemplate *tmpl);
-Bool isUpgradeAllowedForPlayer(const Player *player, const UpgradeTemplate *upg);
+Bool isUpgradeAllowedForPlayer(const Player *player, const RA3UpgradeTemplate *upg);
 Int specialPowerAvailabilityForPlayer(const Player *player, const char *powerName);
 
 /// Collect all GameObject & UpgradeTemplate names referenced by loaded RA3 scripts (for RA3Game::prepareMap)

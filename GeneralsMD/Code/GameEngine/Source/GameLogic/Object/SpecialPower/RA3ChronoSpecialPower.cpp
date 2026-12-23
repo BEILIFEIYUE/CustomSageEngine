@@ -24,7 +24,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -40,7 +40,6 @@
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the chrono package
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/AI.h"
@@ -147,9 +146,9 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3TargetMarker", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetMarker) },
 		{ "RA3RiftTeleport", INI::parseBool, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftTeleport) },	// (rules 4, E219 12-08)
 		{ "RA3RiftShader", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftShader) },	// (rules 4, E260 12-14)
-		{ "RA3InitiateFX", INI::parseFXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3InitiateFX) },
-		{ "RA3TriggerFX", INI::parseFXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TriggerFX) },
-		{ "RA3TargetFX", INI::parseFXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetFX) },
+		{ "RA3InitiateFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3InitiateFX) },
+		{ "RA3TriggerFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TriggerFX) },
+		{ "RA3TargetFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -220,7 +219,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 	const Bool stage1CancelFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
 	const Bool chronoSwapFxFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_ra3InitiateFX)
-		FXList::doFXPos(d->m_ra3InitiateFX, obj->getPosition());
+		RA3FXList::doFXPos(d->m_ra3InitiateFX, obj->getPosition());
 	// OpenCNC (rules 4, E146 12-04, r45 2.1 / 2.2) the original's (7B6080 / 7B62D0). GGC_RA3_PP_CHRONOTIME_OLD=1: as before
 	if (ra3NewWay())
 	{
@@ -259,7 +258,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 	const Bool stage1CancelFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
 	const Bool chronoSwapFxFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_ra3InitiateFX)
-		FXList::doFXPos(d->m_ra3InitiateFX, loc);
+		RA3FXList::doFXPos(d->m_ra3InitiateFX, loc);
 	// OpenCNC (rules 4, E146 12-04, r45 2.2: 7B61A0 / 76BD10) the original's. GGC_RA3_PP_CHRONOTIME_OLD=1: as before
 	if (ra3NewWay())
 	{
@@ -361,7 +360,7 @@ Bool RA3ChronoSpecialPower::ra3RiftSplit() const
 	return teleport != nullptr && teleport->data()->m_ra3RiftTeleport;
 }
 
-Bool RA3ChronoSpecialPower::isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const
+Bool RA3ChronoSpecialPower::isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const
 {
 	// (rules 4, E219 12-08) the rift's teleport module (imported for PP_RIFT_TELEPORT) is not there but in a Red Alert 3 game of rules 4
 	// with GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (rules 3, =1: no one finds it, as the HEAD had none)
@@ -456,7 +455,7 @@ void RA3ChronoSpecialPower::ra3UseAgain()
 
 void RA3ChronoSpecialPower::ra3ReadyNow()
 {
-	const SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	if (m_pausedCount <= 0 && sp && !sp->ra3SharedSync() && !sp->isSharedNSync())
 		setReadyFrame(TheGameLogic->getFrame());
 }

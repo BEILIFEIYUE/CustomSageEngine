@@ -53,6 +53,7 @@ public:
 
 	/// Evaluates retail 0x007AAAE0 height-die threshold check now; returns TRUE if object was killed.
 	Bool evaluateHeightDie();
+	void setDrivenByDescent(Bool driven);
 
 	virtual void onObjectCreated() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }

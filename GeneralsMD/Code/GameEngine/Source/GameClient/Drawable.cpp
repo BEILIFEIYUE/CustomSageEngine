@@ -40,10 +40,8 @@
 #include "Common/GameAudio.h"
 #include "Common/GameLOD.h"
 #include "Common/GameState.h"
-#include "Common/RA3Game.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
-#include "Common/SageGame.h"
 #include "Common/ModuleFactory.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
@@ -55,47 +53,23 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"		// for logic frame count
 #include "GameLogic/Object.h"
-#include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/Locomotor.h"
-#include "GameLogic/RA3Mover.h"
-#include "GameLogic/AIPathfind.h"	// (E194 12-07, PT7-1) Pathfinder::ra3Rules4Game
-#include "Common/LogicSwitch.h"
-#include "GameClient/FXList.h"	// OpenCNC (E243 12-13, V1 CREATE_FX) FXList::doFXObj
-#include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/SupplyTruckAIUpdate.h"
-#include "GameLogic/Module/RA3OreNodeBehavior.h"
-#include "GameLogic/Module/RA3OreMinerBehavior.h"
-#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
-#include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
-#include "GameLogic/Module/ParkingPlaceBehavior.h"
-#include "GameLogic/Module/RA3ParkingPlaceBehavior.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E92 11-30, AM-5: a top speed of 0)
 #include "GameLogic/Module/StealthUpdate.h"
-#include "GameLogic/Module/LifetimeUpdate.h"
-#include "GameLogic/Module/RA3LifetimeUpdate.h"
-#include "GameLogic/Module/RA3AttachUpdate.h"
-#include "GameLogic/Module/RA3FXListBehavior.h"
-#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/StickyBombUpdate.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
 
 #include "GameClient/Anim2D.h"
-#include "GameClient/Module/RA3ModelConditionAudioLoopClientBehavior.h"
-#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3HotKeys.h"
-#include "GameClient/RA3UIData.h"	// (E182 12-07, the interface package: the overhead rows, the ammo pips)
+#include "GameClient/DrawableExtension.h"
 #include "GameClient/DrawGroupInfo.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GlobalLanguage.h"
@@ -107,6 +81,7 @@
 #include "GameClient/GameText.h"
 
 #include "WW3D2/ww3d.h"
+#include "GameLogic/ObjectExtension.h"
 
 #define VERY_TRANSPARENT_MATERIAL_PASS_OPACITY (0.001f)
 #define MATERIAL_PASS_OPACITY_FADE_SCALAR (0.8f)
@@ -223,15 +198,6 @@ DrawableLocoInfo::DrawableLocoInfo()
 
   m_yawModulator = 0.0f;
   m_pitchModulator = 0.0f;
-	m_rollModulator = 0.0f;
-	m_ra3BankPos[0].zero();	// (E181 12-06, GGC_RA3_AIR_BANK_OLD)
-	m_ra3BankPos[1].zero();
-	m_ra3BankPos[2].zero();
-	m_ra3BankFrame = 0;
-	m_ra3BankCount = 0;
-	m_ra3PrevMoverSpeed = 0.0f;
-	m_ra3MoverAccel = 0.0f;
-	m_ra3PrevMoverFrame = ~0u;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -278,11 +244,6 @@ const RGBColor RED_IRRADIATED_COLOR					= { 1.0f, -1.0f, -1.0f};
 const RGBColor SUBDUAL_DAMAGE_COLOR					= {-0.2f, -0.2f,  0.8f};
 const RGBColor FRENZY_COLOR									= { 0.2f, -0.2f, -0.2f};
 const RGBColor FRENZY_COLOR_INFANTRY				= { 0.0f, -0.7f, -0.7f};
-// OpenCNC (Red Alert 3, 2026-10-29): Red Alert 3's tints multiply the colour (its shaders' TintColor; its envelope rests at
-// 1 1 1), ours add to it from 0: these are its colours less one (RA3ModelDraw's lookOf adds the one back). Disabled (an EMP,
-// unpowered) a quarter as bright (0.25 0.25 0.25 at 0xCAD734), a sniped pilot's vehicle 0.8 (0xCAD758), each over 30 frames
-const RGBColor RA3_DISABLED_COLOR						= {-0.75f, -0.75f, -0.75f};
-const RGBColor RA3_UNMANNED_COLOR						= {-0.2f, -0.2f, -0.2f};
 const Int MAX_ENABLED_MODULES								= 16;
 
 // ------------------------------------------------------------------------------------------------
@@ -416,13 +377,6 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_explicitOpacity = 1.0f;
 	m_stealthOpacity = 1.0f;
 	m_effectiveStealthOpacity = 1.0f;
-	m_ra3TimedOpacity = 1.0f;
-	m_ra3TimedOpacityUntil = 0;
-	m_ra3TimedModelCondition = MODELCONDITION_INVALID;
-	m_ra3TimedModelConditionUntil = 0;
-	m_ra3CreateFXState = 0;	// OpenCNC (E243 12-13, V1 CREATE_FX)
-	m_ra3RiftShader = nullptr;	// OpenCNC (E260 12-14, RIFT_SHADER)
-	m_ra3NextVoiceSelectUnderFireFrame = 0;
 	m_terrainDecalType = TERRAIN_DECAL_NONE;
 
   m_fadeMode = FADING_NONE;
@@ -440,6 +394,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 
 	m_locoInfo = nullptr;
 	m_physicsXform = nullptr;
+	m_extension = nullptr;
 
 	// sanity
 	if( TheGameClient == nullptr || thingTemplate == nullptr )
@@ -453,13 +408,12 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_instance.Make_Identity();
 	m_instanceIsIdentity = true;
 
-	m_instanceScale = thingTemplate->getAssetScale();
-	if (TheGlobalData && TheGlobalData->m_ra3Only)
-	{
-		const Real scaleFuzziness = thingTemplate->getInstanceScaleFuzziness();
-		if (scaleFuzziness > 0.0f)
-			m_instanceScale *= (1.0f + GameClientRandomValueReal(-scaleFuzziness, scaleFuzziness));
-	}
+	//Real scaleFuzziness = thingTemplate->getInstanceScaleFuzziness();
+	//Real fuzzyScale = ( 1.0f + GameClientRandomValueReal( -scaleFuzziness, scaleFuzziness ));
+	m_instanceScale = thingTemplate->getAssetScale();// * fuzzyScale;
+	m_extension = DrawableExtension::create(this, thingTemplate);
+	if (m_extension)
+		m_instanceScale *= m_extension->getScaleFactor(thingTemplate);
 
 	// initially not bound to an object
 	m_object = nullptr;
@@ -503,6 +457,11 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 		*m++ = TheModuleFactory->newModule(this, drawMI.getNthName(modIdx), newModData, MODULETYPE_DRAW);
 	}
 	*m = nullptr;
+
+	// a later engine's model, whatever the drawable is
+	for (DrawModule** dm = (DrawModule**)getModuleList(MODULETYPE_DRAW); m_extension == nullptr && *dm; ++dm)
+		if ((*dm)->getWeaponBoneDrawInterface())
+			DrawableExtension::attach(this);
 
 	const ModuleInfo& cuMI = thingTemplate->getClientUpdateModuleInfo();
 	if (cuMI.getCount())
@@ -600,11 +559,8 @@ Drawable::~Drawable()
 
 	stopAmbientSound();
 
-	for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
-		if (TheAudio)
-			TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
-	m_ra3MoveLoops.clear();
-	m_ra3MoveLoopState = 0;
+	delete m_extension;
+	m_extension = nullptr;
 
 	m_ambientSound.Clear();
 
@@ -707,59 +663,6 @@ Bool Drawable::getShouldAnimate( Bool considerPower ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = r51_result_C-cont2, 51E010 / 90EDAE / 8EED80, E2; the
-	user's 12-13 playtest no. 28: a unit frozen full stops its animation) see Drawable.h. 8EED80 keeps the frame it stops at and goes on from
-	it (RA3ModelDraw: its clock not advanced meanwhile). GGC_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): TRUE, as before (Red Alert 3's draws
-	never stopped) */
-//-------------------------------------------------------------------------------------------------
-Bool Drawable::ra3MayAnimate( Bool requirePower ) const
-{
-	static const Bool old = getenv("GGC_RA3_ANIM_PAUSE_OLD") && getenv("GGC_RA3_ANIM_PAUSE_OLD")[0] == '1';
-	const Object *obj = getObject();
-	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || !obj->isDisabled())
-		return TRUE;
-	static const Bool pantOld = getenv("GGC_RA3_PANT_ANIM_OLD") && getenv("GGC_RA3_PANT_ANIM_OLD")[0] == '1';
-	if (!pantOld && m_conditionState.anyIntersectionWith(MAKE_MODELCONDITION_MASK5(
-		MODELCONDITION_PACKING_TYPE_1,
-		MODELCONDITION_STUNNED_FLAILING,
-		MODELCONDITION_IMPENDING_DOOM,
-		MODELCONDITION_BUILD_VARIATION_ONE,
-		MODELCONDITION_BUILD_VARIATION_TWO)))
-		return TRUE;
-	if (obj->isDisabledByType(DISABLED_EMP) || obj->isDisabledByType(DISABLED_PARALYZED) || obj->isDisabledByType(DISABLED_UNMANNED))
-		return FALSE;
-	return !(requirePower && obj->isDisabledByType(DISABLED_UNDERPOWERED));
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = r51_result_C-cont2, 527900-527B38, E2; the user's 12-09
-	playtest no. 41) see Drawable.h. The client's look only */
-//-------------------------------------------------------------------------------------------------
-Bool Drawable::ra3HealIconWanted() const
-{
-	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
-	const Object *obj = getObject();
-	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || TheGameLogic == nullptr)
-		return FALSE;
-	// 527900: the template's KindOf 9 STRUCTURE or 43 NO_HEAL_ICON, or reckoned dead (+0x471 bit 0): none
-	if (obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_NO_HEAL_ICON) || obj->isEffectivelyDead())
-		return FALSE;
-	// 8498C0(the local player, it) == 2: its own or an ally's (E1: the value 2 as the relationship's ALLIES, the owner's own in it)
-	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
-	if (me && obj->getControllingPlayer() != me && (obj->getTeam() == nullptr || me->getRelationship(obj->getTeam()) != ALLIES))
-		return FALSE;
-	const BodyModuleInterface *body = obj->getBodyModule();
-	if (body == nullptr || body->getHealth() >= body->getMaxHealth())
-		return FALSE;
-	// now - the body's last healing <= round(HealingIconDisplayTime x [CDBC58] + 0.5) ([CDBC58] the frame rate: 15, E0)
-	const UnsignedInt *healed = body->getLastHealingTimestamp();
-	const UnsignedInt now = TheGameLogic->getFrame();
-	const Real secs = RA3UIData::overlayIcons().healingIconDisplayTime;
-	const UnsignedInt n = static_cast<UnsignedInt>(static_cast<Int>(secs * LOGICFRAMES_PER_SECOND + 0.5f));
-	return healed != nullptr && *healed <= now && now - *healed <= n;
-}
-
-//-------------------------------------------------------------------------------------------------
 // this method must ONLY be called from the client, NEVER From the logic, not even indirectly.
 Bool Drawable::clientOnly_getFirstRenderObjInfo(Coord3D* pos, Real* boundingSphereRadius, Matrix3D* transform)
 {
@@ -781,7 +684,7 @@ Bool Drawable::getProjectileLaunchOffset(WeaponSlotType wslot, Int specificBarre
 		if (di && di->getProjectileLaunchOffset(m_conditionState, wslot, specificBarrelToUse, launchPos, tur, turretRotPos, turretPitchPos))
 			return true;
 	}
-	// OpenCNC: Red Alert 3 models
+	// those without an ObjectDrawInterface
 	for (const DrawModule** dm = getDrawModules(); *dm; ++dm)
 	{
 		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
@@ -789,21 +692,6 @@ Bool Drawable::getProjectileLaunchOffset(WeaponSlotType wslot, Int specificBarre
 			return true;
 	}
 	return false;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E148 12-04, DRW-2): see Drawable.h */
-//-------------------------------------------------------------------------------------------------
-Int Drawable::ra3LaunchTurretPivot(WeaponSlotType wslot, Coord3D* turretPos) const
-{
-	for (const DrawModule** dm = getDrawModules(); *dm; ++dm)
-	{
-		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
-		const Int r = wi ? wi->getLaunchTurretPivot(m_conditionState, wslot, turretPos) : -1;
-		if (r >= 0)
-			return r;
-	}
-	return -1;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -862,19 +750,9 @@ void Drawable::showSubObject( const AsciiString& name, Bool show )
 			di->showSubObject( name, show );
 		}
 	}
-	// OpenCNC (Red Alert 3, R6.5): the Red Alert 3 model's parts (SubObjectsUpgrade: a factory's tech level)
-	if (TheRA3SubObjectShower)
-		TheRA3SubObjectShower( this, name, show );
+	if (m_extension)
+		m_extension->showSubObject( name, show );
 }
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3): set by the code that draws Red Alert 3's models (RA3ModelDraw); null: none */
-//-------------------------------------------------------------------------------------------------
-RA3SubObjectShower TheRA3SubObjectShower = nullptr;
-RA3SubObjectQuery TheRA3SubObjectQuery = nullptr;	// (E153 12-05, package 9B: LUA-3)
-RA3DestructionVisualHook TheRA3DestructionVisual = nullptr;
-RA3DestructionBoneQuery TheRA3DestructionBoneQuery = nullptr;
-RA3DynamicsQueryHook TheRA3DynamicsQuery = nullptr;
 
 #ifdef ALLOW_ANIM_INQUIRIES
 // srj sez: not sure if this is a good idea, for net sync reasons...
@@ -908,16 +786,14 @@ Int Drawable::getPristineBonePositions(const char* boneNamePrefix, Int startInde
 			break;
 
 		const ObjectDrawInterface* di = (*dm)->getObjectDrawInterface();
-		// (OpenCNC, R5.8) a Red Alert 3 model's: its first draw module with them (the others draw parts of it)
+		// without an ObjectDrawInterface: the first draw module with them, or every one's (chainsModules)
 		const WeaponBoneDrawInterface* wi = di ? nullptr : (*dm)->getWeaponBoneDrawInterface();
 		if (wi)
 		{
 			const Int subcount = wi->getRestBonePositions(m_conditionState, boneNamePrefix, startIndex, positions, transforms, maxBones);
 			if (subcount > 0)
 			{
-				// OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4; 9000E0, E1) a <prefix>01... query joins every draw module's,
-				// as the original's (GGC_RA3_PUBLIC_BONES_OLD=1: the first module with them, as before)
-				if (startIndex < 1 || !wi->ra3ChainsModules())
+				if (startIndex < 1 || !wi->chainsModules())
 					return count + subcount;
 				count += subcount;
 				if (positions)
@@ -945,22 +821,6 @@ Int Drawable::getPristineBonePositions(const char* boneNamePrefix, Int startInde
 		}
 	}
 	return count;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1; claude_docs/pkg10_1205.md) see the header: the module
-	* the BuildingDestruction names (no name: the first, 6E1E20), its default states; none there: no bones */
-//-------------------------------------------------------------------------------------------------
-Int Drawable::ra3DefaultBonePositions(Int drawIndex, const char* boneNamePrefix, Coord3D* positions, Matrix3D* transforms, Int maxBones) const
-{
-	const Int want = drawIndex >= 0 ? drawIndex : 0;
-	for (const DrawModule** dm = getDrawModules(); *dm; ++dm)
-	{
-		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
-		if (wi && wi->getRA3DrawIndex() == want)
-			return wi->getRestBonePositionsFor(ModelConditionFlags(), boneNamePrefix, 1, positions, transforms, maxBones);
-	}
-	return 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1139,55 +999,6 @@ void Drawable::colorFlash( const RGBColor* color, UnsignedInt decayFrames, Unsig
 	}
 }
 
-//-------------------------------------------------------------------------------------------------
-Bool Drawable::hasActiveRA3Tint() const
-{
-	if (testTintStatus(TINT_STATUS_DISABLED) || testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) ||
-	    testTintStatus(TINT_STATUS_FRENZY) || testTintStatus(TINT_STATUS_RA3_UNMANNED))
-		return TRUE;
-	return m_colorTintEnvelope != nullptr && m_colorTintEnvelope->isEffective();
-}
-
-//-------------------------------------------------------------------------------------------------
-void Drawable::playRA3CustomTint( const RGBColor *multColor, Real preSec, Real postSec, Real sustainSec, Real frequency, Real amplitude )
-{
-	if (!multColor || hasActiveRA3Tint())
-		return;
-	if (m_colorTintEnvelope == nullptr)
-		m_colorTintEnvelope = newInstance(TintEnvelope);
-	// Retail 0x006DCAE0 / 0x0052E280: shaders multiply by (1 + envelopeColor), so retail multiplicative (R,G,B) -> delta (R-1, G-1, B-1);
-	// TintEnvelope steps at 30 client Hz (stepMult = 2.0f at 15Hz logic, matching selection flash 0x0053A730).
-	RGBColor delta;
-	delta.red   = multColor->red   - 1.0f;
-	delta.green = multColor->green - 1.0f;
-	delta.blue  = multColor->blue  - 1.0f;
-	m_ra3CustomTintBaseDelta = delta;
-	m_ra3CustomTintFreq = frequency;
-	m_ra3CustomTintAmp = amplitude;
-	m_ra3CustomTintPhase = 0.0f;
-	m_ra3CustomTintActive = TRUE;
-	const UnsignedInt attackFrames  = (UnsignedInt)ceilf(std::max(0.0f, preSec) * 30.0f);
-	const UnsignedInt decayFrames   = std::max<UnsignedInt>(1u, (UnsignedInt)ceilf(std::max(0.0f, postSec) * 30.0f));
-	const UnsignedInt sustainFrames = (UnsignedInt)ceilf(std::max(0.0f, sustainSec) * 30.0f);
-	m_colorTintEnvelope->play(&delta, attackFrames, decayFrames, sustainFrames);
-}
-
-//-------------------------------------------------------------------------------------------------
-void Drawable::clearRA3CustomTint()
-{
-	if (!m_ra3CustomTintActive)
-		return;
-	m_ra3CustomTintActive = FALSE;
-	m_ra3CustomTintFreq = 0.0f;
-	m_ra3CustomTintAmp = 0.0f;
-	if (m_colorTintEnvelope != nullptr &&
-	    !testTintStatus(TINT_STATUS_DISABLED) && !testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) &&
-	    !testTintStatus(TINT_STATUS_FRENZY) && !testTintStatus(TINT_STATUS_RA3_UNMANNED))
-	{
-		m_colorTintEnvelope->release();
-	}
-}
-
 // ------------------------------------------------------------------------------------------------
 /** Tint a drawable a specified color */
 // ------------------------------------------------------------------------------------------------
@@ -1344,11 +1155,10 @@ void Drawable::setEffectiveOpacity( Real pulseFactor, Real explicitOpacity /* = 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, 2026-10-31): how see-through setRA3TimedOpacity makes it now (1: not, once its time is up) */
-//-------------------------------------------------------------------------------------------------
-Real Drawable::ra3TimedOpacity() const
+Real Drawable::getEffectiveOpacity() const
 {
-	return TheGameLogic && TheGameLogic->getFrame() < m_ra3TimedOpacityUntil ? m_ra3TimedOpacity : 1.0f;
+	const Real opacity = m_explicitOpacity * m_effectiveStealthOpacity;
+	return m_extension ? opacity * m_extension->getOpacity() : opacity;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1365,38 +1175,6 @@ void Drawable::imitateStealthLook( Drawable& otherDraw )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 CREATE_FX: the playtest 12-09 issue 43; FXListBehavior's onCreate events, E2
-	data) the object's onCreate effects (the importer's UnitSpecificFX RA3CreateFX1, 2...: Importer::ra3CreateFXBlock), played once at
-	its place and facing (FXList::doFXObj: OrientToObject's default). Rules 4 in the Red Alert 3 mode only; GGC_RA3_CREATE_FX_OLD=1 (read
-	once): none, as before. The client's effects (TheRA3FXListPlayer: no logic random, 0 CRC). STAND-IN: at the drawable's first update
-	(the original's in the creation, its place given before its modules: r26 7C1C90; ours is placed after it is made, so the first
-	update, the same logic frame). 2: played, 1: none */
-//-------------------------------------------------------------------------------------------------
-static Int ra3PlayCreateFX( const Object *obj )
-{
-	static const Bool s_old = getenv("GGC_RA3_CREATE_FX_OLD") != nullptr && getenv("GGC_RA3_CREATE_FX_OLD")[0] == '1';
-	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return 1;
-	if (RA3FXListBehavior::playCreateFX(obj) == 2)
-		return 2;
-	const ThingTemplate *tmpl = obj->getTemplate();
-	Int played = 1;
-	for (Int n = 1; n <= 8; ++n)
-	{
-		AsciiString key;
-		key.format("RA3CreateFX%d", n);
-		if (!tmpl->ra3HasPerUnitFX(key))
-			break;
-		if (const FXList *fx = tmpl->getPerUnitFX(key))
-		{
-			FXList::doFXObj(fx, obj);
-			played = 2;
-		}
-	}
-	return played;
-}
-
-//-------------------------------------------------------------------------------------------------
 /** update is called once per frame */
 //-------------------------------------------------------------------------------------------------
 //DECLARE_PERF_TIMER(updateDrawable)
@@ -1406,44 +1184,8 @@ void Drawable::updateDrawable(Real timeScale)
 
 	UnsignedInt now = TheGameLogic->getFrame();
 	Object *obj = getObject();
-	// OpenCNC (E243 12-13, V1 CREATE_FX) the first update: its object's onCreate effects (rules 4; GGC_RA3_CREATE_FX_OLD=1: none)
-	if (m_ra3CreateFXState == 0)
-		m_ra3CreateFXState = ra3PlayCreateFX( obj );
-
-	if (TheGlobalData && TheGlobalData->m_ra3Only && TheAudio)
-	{
-		const ModelConditionFlags dc = getDrawConditions();
-		Int wantedMoveLoop = 0;
-		const AudioEventRTS *moveSound = nullptr;
-		if (dc.test(MODELCONDITION_MOVING) && !dc.test(MODELCONDITION_DYING))
-		{
-			if (dc.anyIntersectionWith(MAKE_MODELCONDITION_MASK2(MODELCONDITION_DAMAGED, MODELCONDITION_REALLY_DAMAGED)))
-			{
-				moveSound = obj ? RA3SoundSelectorClientUpdate::find(obj, "SoundMoveLoopDamaged") : getTemplate()->getSoundMoveLoopDamaged();
-				if (moveSound && !moveSound->getEventName().isEmpty())
-					wantedMoveLoop = 2;
-			}
-			if (wantedMoveLoop == 0)
-			{
-				moveSound = obj ? RA3SoundSelectorClientUpdate::find(obj, "SoundMoveLoop") : getTemplate()->getSoundMoveLoop();
-				if (moveSound && !moveSound->getEventName().isEmpty())
-					wantedMoveLoop = 1;
-			}
-		}
-		if (wantedMoveLoop != m_ra3MoveLoopState)
-		{
-			for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
-				TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
-			m_ra3MoveLoops.clear();
-			m_ra3MoveLoopState = wantedMoveLoop;
-			if (wantedMoveLoop != 0 && moveSound)
-			{
-				AudioEventRTS sound(*moveSound);
-				sound.setDrawableID(getID());
-				RA3PlaySoundParts(sound, &m_ra3MoveLoops);
-			}
-		}
-	}
+	if (m_extension)
+		m_extension->updating();
 
 	{
 		for (ClientUpdateModule** cu = getClientUpdateModules(); cu && *cu; ++cu)
@@ -1542,7 +1284,7 @@ void Drawable::updateDrawable(Real timeScale)
 		{
 			if (m_colorTintEnvelope == nullptr)
 				m_colorTintEnvelope = newInstance(TintEnvelope);
-			m_colorTintEnvelope->play( TheGlobalData->m_ra3Only ? &RA3_DISABLED_COLOR : &DARK_GRAY_DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
+			m_colorTintEnvelope->play( m_extension ? &m_extension->getDisabledTint( DARK_GRAY_DISABLED_COLOR ) : &DARK_GRAY_DISABLED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
 		}
 		else if( testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) )
 		{
@@ -1572,28 +1314,18 @@ void Drawable::updateDrawable(Real timeScale)
 //				m_colorTintEnvelope = newInstance(TintEnvelope);
 //			m_colorTintEnvelope->play( &RED_IRRADIATED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
 //		}
-		else if( testTintStatus(TINT_STATUS_RA3_UNMANNED) )
+		else if( !m_extension || !m_extension->playTint() )
 		{
+			// NO TINTING SHOULD BE PRESENT
 			if (m_colorTintEnvelope == nullptr)
 				m_colorTintEnvelope = newInstance(TintEnvelope);
-			m_colorTintEnvelope->play( &RA3_UNMANNED_COLOR, 30, 30, SUSTAIN_INDEFINITELY);
-		}
-		else
-		{
-			// NO TINTING SHOULD BE PRESENT (unless a custom RA3 TintObjectsNugget envelope is active)
-			if (!m_ra3CustomTintActive)
-			{
-				if (m_colorTintEnvelope == nullptr)
-					m_colorTintEnvelope = newInstance(TintEnvelope);
-				m_colorTintEnvelope->release(); // head on back to normal, now
-			}
+			m_colorTintEnvelope->release(); // head on back to normal, now
 		}
 
 	}
-	else if (testTintStatus(TINT_STATUS_DISABLED) || testTintStatus(TINT_STATUS_GAINING_SUBDUAL_DAMAGE) ||
-	         testTintStatus(TINT_STATUS_FRENZY) || testTintStatus(TINT_STATUS_RA3_UNMANNED))
+	else if (m_extension)
 	{
-		m_ra3CustomTintActive = FALSE;
+		m_extension->tintUnchanged();
 	}
 
 	m_prevTintStatus = m_tintStatus;//for next frame
@@ -1606,35 +1338,14 @@ void Drawable::updateDrawable(Real timeScale)
 
 	if (m_colorTintEnvelope)
 	{
-		const Bool flash30Hz = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && m_ra3CustomTintActive;
-		m_colorTintEnvelope->update( flash30Hz ? 2.0f : 1.0f ); // defector fx, disable fx, RA3 TintObjectsNugget (30 client steps/s)...
-		if (m_ra3CustomTintActive)
-		{
-			if (!m_colorTintEnvelope->isEffective())
-			{
-				m_ra3CustomTintActive = FALSE;
-			}
-			else if (m_ra3CustomTintFreq > 0.0f && m_ra3CustomTintAmp != 0.0f)
-			{
-				// Retail 0x0052E280: sinusoidal modulation around custom tint color during sustain/fade
-				const Real dtSec = (1.0f / (Real)LOGICFRAMES_PER_SECOND);
-				m_ra3CustomTintPhase += dtSec * m_ra3CustomTintFreq * 6.2831853f;
-				const Real osc = 1.0f + sinf(m_ra3CustomTintPhase) * m_ra3CustomTintAmp;
-				RGBColor modPeak;
-				modPeak.red   = (m_ra3CustomTintBaseDelta.red   + 1.0f) * osc - 1.0f;
-				modPeak.green = (m_ra3CustomTintBaseDelta.green + 1.0f) * osc - 1.0f;
-				modPeak.blue  = (m_ra3CustomTintBaseDelta.blue  + 1.0f) * osc - 1.0f;
-				m_colorTintEnvelope->setModulatedColor(&modPeak);
-			}
-		}
+		if (m_extension)
+			m_extension->updateColorTint(*m_colorTintEnvelope);
+		else
+			m_colorTintEnvelope->update(); // defector fx, disable fx, etc...
 	}
 
 	if (m_selectionFlashEnvelope)
-	{
-		static const Bool flashMultOld = getenv("GGC_RA3_SELECT_FLASH_MULT_OLD") && getenv("GGC_RA3_SELECT_FLASH_MULT_OLD")[0] == '1';
-		const Bool flash30Hz = !flashMultOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
-		m_selectionFlashEnvelope->update( flash30Hz ? 2.0f : 1.0f ); // selection flashing (53A730: 30 client steps/s in RA3)
-	}
+		m_selectionFlashEnvelope->update( m_extension ? m_extension->getFlashRate() : 1.0f ); // selection flashing
 
 	//If we have an ambient sound, and we aren't currently playing it, attempt to play it now.
   // However, if the attached sound is a one-shot (non-looping) sound, don't restart it -- only
@@ -1750,7 +1461,11 @@ Bool Drawable::calcPhysicsXform(PhysicsXformInfo& info)
 {
 	Bool hasPhysicsXform = false;
 
-	if (const Locomotor *locomotor = getLocomotor())
+	if (m_extension && m_extension->calcPhysicsXform(info, hasPhysicsXform))
+	{
+		// on its own locomotor
+	}
+	else if (const Locomotor *locomotor = getLocomotor())
 	{
 		switch (locomotor->getAppearance())
 		{
@@ -1908,68 +1623,6 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 	if (physics == nullptr)
 		return;
 
-	// OpenCNC (E181 12-06, the aircraft move package; GGC_RA3_AIR_BANK_OLD, read once, the client only; r47_result_C (continued) 4 (c),
-	// E1: 532CA0 -> 51E800 for the appearances HOVER / HOVER_TANK / WINGS) a Red Alert 3 one: once a logic frame its roll goes toward
-	// -cross(P1 - P0, P2 - P1) x LateralVelocityRollFactor of its last three positions (held to +-72 degrees: its path's bend, no slip
-	// or acceleration in it) on the spring (RollStiffness, RollDamping) times UniformAxialDamping; the pitch 0 (51E800 only holds it
-	// within AccelPitchLimit, nothing drives it), no yaw (no rudder or elevator read), no height. The Apollo's factor is the XSD's 0:
-	// the original's does not roll. The sign: into the turn (E0). GGC_RA3_AIR_BANK_LOG=<object id>: its values each logic frame
-	static const Bool s_ra3BankOld = getenv("GGC_RA3_AIR_BANK_OLD") != nullptr && getenv("GGC_RA3_AIR_BANK_OLD")[0] == '1';
-	static const Int s_ra3BankLog = getenv("GGC_RA3_AIR_BANK_LOG") != nullptr ? atoi(getenv("GGC_RA3_AIR_BANK_LOG")) : 0;
-	const LocomotorTemplate *ra3Lt = locomotor->getLocomotorTemplate();
-	const Int ra3App = ra3Lt->getRA3Appearance();
-	if (!s_ra3BankOld && (ra3App == 2 || ra3App == 3 || ra3App == 4))	// (RA3MoverPath.h: HOVER, HOVER_TANK, WINGS)
-	{
-		const UnsignedInt frame = TheGameLogic->getFrame();
-		DrawableLocoInfo *li = m_locoInfo;
-		if (li->m_ra3BankCount == 0 || li->m_ra3BankFrame != frame)
-		{
-			if (li->m_ra3BankCount > 0 && frame != li->m_ra3BankFrame + 1)
-				li->m_ra3BankCount = 0;	// (not drawn a while: its positions anew)
-			li->m_ra3BankFrame = frame;
-			li->m_ra3BankPos[0] = li->m_ra3BankPos[1];
-			li->m_ra3BankPos[1] = li->m_ra3BankPos[2];
-			li->m_ra3BankPos[2] = *obj->getPosition();
-			if (li->m_ra3BankCount < 3)
-				++li->m_ra3BankCount;
-			Real target = 0.0f;
-			if (li->m_ra3BankCount >= 3)
-			{
-				const Coord3D &p0 = li->m_ra3BankPos[0], &p1 = li->m_ra3BankPos[1], &p2 = li->m_ra3BankPos[2];
-				const Real cross = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
-				target = -cross * ra3Lt->getRA3LateralRollFactor();
-				const Real limit = 1.2566371f;	// (72 degrees)
-				if (target > limit)
-					target = limit;
-				else if (target < -limit)
-					target = -limit;
-			}
-			li->m_rollRate += (target - li->m_roll) * ROLL_STIFFNESS - li->m_rollRate * ROLL_DAMPING;
-			li->m_roll += li->m_rollRate * ra3Lt->getRA3UniformAxialDamping();
-			if (Locomotor::ra3LocoXsdOn(obj))
-			{
-				li->m_yawModulator += locomotor->getRudderCorrectionRate();
-				li->m_pitchModulator += locomotor->getElevatorCorrectionRate();
-				li->m_rollModulator += locomotor->getRA3AeleronCorrectionRate();
-			}
-			if (s_ra3BankLog != 0 && s_ra3BankLog == (Int)obj->getID())
-				fprintf(stderr, "[ra3bank] f%u %u %s target %.4f roll %.4f rate %.4f (factor %.3f, K %.3f, D %.3f, U %.3f)\n", frame,
-					(unsigned)obj->getID(), obj->getTemplate()->getName().str(), target, li->m_roll, li->m_rollRate,
-					ra3Lt->getRA3LateralRollFactor(), ROLL_STIFFNESS, ROLL_DAMPING, ra3Lt->getRA3UniformAxialDamping());
-		}
-		info.m_totalRoll = li->m_roll;
-		info.m_totalPitch = 0.0f;
-		info.m_totalYaw = 0.0f;
-		if (Locomotor::ra3LocoXsdOn(obj))
-		{
-			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(li->m_yawModulator);
-			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(li->m_pitchModulator);
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(li->m_rollModulator);
-		}
-		info.m_totalZ = 0.0f;
-		return;
-	}
-
 	// get our position and direction vector
 //const Coord3D *pos = getPosition();
 	const Coord3D* dir = getUnitDirectionVector2D();
@@ -2039,179 +1692,12 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 	const Real RUDDER_CORRECTION_RATE     = locomotor->getRudderCorrectionRate();
 	const Real ELEVATOR_CORRECTION_DEGREE = locomotor->getElevatorCorrectionDegree();
 	const Real ELEVATOR_CORRECTION_RATE   = locomotor->getElevatorCorrectionRate();
-	const Real AELERON_CORRECTION_DEGREE  = locomotor->getRA3AeleronCorrectionDegree();
-	const Real AELERON_CORRECTION_RATE    = locomotor->getRA3AeleronCorrectionRate();
 
   info.m_totalYaw = RUDDER_CORRECTION_DEGREE * sin( m_locoInfo->m_yawModulator += RUDDER_CORRECTION_RATE );
   info.m_totalPitch += ELEVATOR_CORRECTION_DEGREE * cos( m_locoInfo->m_pitchModulator += ELEVATOR_CORRECTION_RATE );
-	if (AELERON_CORRECTION_DEGREE != 0.0f && Locomotor::ra3LocoXsdOn(obj))
-		info.m_totalRoll += AELERON_CORRECTION_DEGREE * sin( m_locoInfo->m_rollModulator += AELERON_CORRECTION_RATE );
 
 
 	info.m_totalZ = 0.0f;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (E194 12-07, the playtest package: PT7-1 / PT6-B1; 525AA0 from 526BD0, E1 cl30 (r48_result_C 4-1) + E2 data;
-	claude_docs/pkg_playtest_1207.md 1) the ground under a Red Alert 3 body whose locomotor has UseTerrainSmoothing, as the original's:
-	four corners (pos +- L/2 dir +- W/2 perp), each over the water at the water's surface (85A780; ours isUnderwater), else at its
-	layer's height, held to z + (L+W)/2; any corner more than (L+W)/2 off the body's z: FALSE (the centre's normal, the caller's own);
-	else the corners' normal n: pitch = asin(n.dir), roll = asin(n.perp). On the sea all four corners are on the surface: level (the
-	Riptide ACV rocked on the sea floor's slope before). STAND-IN: L / W = the geometry's major / minor radius x 2 (the original's
-	obj+0x134 / +0x138, E0); 6FDD90's term 0 (E0); a SEA_LEVEL locomotor's corner on land not lowered by loco+0x54 + loco+0x44 (E0);
-	n = the cross of the diagonals (the original sums the corners' pairwise crosses: the same direction for four points in a plane) */
-// OpenCNC (E243 12-13, V1 WHEELS_SEA_CORNER: R50-45 Q4) landLower: a corner on land lowered by it (ra3SeaCornerLower; 0: as before)
-static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const Coord3D *dir, Real &pitch, Real &roll, Real h[4], Bool water[4],
-		Real landLower )
-{
-	const Real L = obj->getGeometryInfo().getMajorRadius() * 2.0f;
-	const Real W = obj->getGeometryInfo().getMinorRadius() * 2.0f;
-	const Real limit = (L + W) * 0.5f;
-	if (limit <= 0.0f)
-		return FALSE;
-	// the corners in turn round the body: front left, front right, rear right, rear left (perp = (-dir.y, dir.x): left)
-	static const Real SL[4] = { 1.0f, 1.0f, -1.0f, -1.0f };
-	static const Real SW[4] = { 1.0f, -1.0f, -1.0f, 1.0f };
-	Coord3D c[4];
-	Bool fallBack = FALSE;
-	for (Int k = 0; k < 4; ++k)
-	{
-		c[k].x = pos->x + SL[k] * 0.5f * L * dir->x - SW[k] * 0.5f * W * dir->y;
-		c[k].y = pos->y + SL[k] * 0.5f * L * dir->y + SW[k] * 0.5f * W * dir->x;
-		Real waterZ = 0.0f;
-		water[k] = TheTerrainLogic->isUnderwater( c[k].x, c[k].y, &waterZ );
-		Real z = water[k] ? waterZ : TheTerrainLogic->getLayerHeight( c[k].x, c[k].y, obj->getLayer() );
-		if (!water[k])
-			z -= landLower;	// OpenCNC (E243 12-13, V1 WHEELS_SEA_CORNER) 525AA0: a SEA_LEVEL locomotor's corner on land
-		if (z > pos->z + limit)
-			z = pos->z + limit;
-		if (fabs(z - pos->z) > limit)
-			fallBack = TRUE;
-		c[k].z = h[k] = z;
-	}
-	if (fallBack)
-		return FALSE;
-	const Coord3D d1 = { c[2].x - c[0].x, c[2].y - c[0].y, c[2].z - c[0].z };
-	const Coord3D d2 = { c[3].x - c[1].x, c[3].y - c[1].y, c[3].z - c[1].z };
-	Coord3D n;
-	n.x = d1.y * d2.z - d1.z * d2.y;
-	n.y = d1.z * d2.x - d1.x * d2.z;
-	n.z = d1.x * d2.y - d1.y * d2.x;
-	if (n.z < 0.0f)
-	{
-		n.x = -n.x;
-		n.y = -n.y;
-		n.z = -n.z;
-	}
-	const Real len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
-	if (len <= 0.0f)
-		return FALSE;
-	Real sp = (n.x * dir->x + n.y * dir->y) / len;
-	Real sr = (n.y * dir->x - n.x * dir->y) / len;
-	sp = sp > 1.0f ? 1.0f : (sp < -1.0f ? -1.0f : sp);
-	sr = sr > 1.0f ? 1.0f : (sr < -1.0f ? -1.0f : sr);
-	pitch = asinf(sp);
-	roll = asinf(sr);
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_SEA_CORNER: R50-45 Q4, r50_result_D; 715180-7151B4 E2, 525AA0 E1) how
-	much 525AA0 lowers a corner on land (not over the water): a SEA_LEVEL locomotor's (Red Alert 3's BehaviorZ 1) preferred height now
-	(+0x44) plus +0x54 (0: no other writer, E1): the Tsunami's water locomotor (PreferredHeight -4) ground + 4; the others 0. Rules 4 in the
-	Red Alert 3 mode (WATER_WHEELS' new way); GGC_RA3_WHEELS_SEA_CORNER_OLD=1 (read once): 0, as before. The client's pose (0 CRC) */
-//-------------------------------------------------------------------------------------------------
-static Real ra3SeaCornerLower( const Locomotor *locomotor )
-{
-	static const Bool s_old = getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD") != nullptr && getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD")[0] == '1';
-	const Int SEA_LEVEL = 1;	// (Locomotor.cpp TheRA3LocoZNames: NO_MOTIVE_FORCE 0, SEA_LEVEL 1)
-	if (s_old || locomotor == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return 0.0f;
-	return locomotor->getLocomotorTemplate()->getRA3BehaviorZ() == SEA_LEVEL ? locomotor->getPreferredHeight() : 0.0f;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_OVERLAP: R50-45 Q6, r50_result_D; 526BD0 E1 cl30: 525AA0 at its start
-	whatever it overlaps, no other branch) the treads take the four corners while they ride on what they crush too. Rules 4 in the Red
-	Alert 3 mode (ra3TerrainSmoothGround asks the rest); GGC_RA3_WHEELS_OVERLAP_OLD=1 (read once): not while it overlaps, as before. The
-	client's pose (0 CRC) */
-//-------------------------------------------------------------------------------------------------
-static Bool ra3SmoothOverlapOn()
-{
-	static const Bool s_old = getenv("GGC_RA3_WHEELS_OVERLAP_OLD") != nullptr && getenv("GGC_RA3_WHEELS_OVERLAP_OLD")[0] == '1';
-	return !s_old && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
-}
-
-//-------------------------------------------------------------------------------------------------
-static Bool ra3DrawSmoothDecalR3On()
-{
-	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-Real Drawable::ra3CenterSmoothAngleForTest( Real dot )
-{
-	if (ra3DrawSmoothDecalR3On())
-	{
-		const Real clamped = dot > 1.0f ? 1.0f : (dot < -1.0f ? -1.0f : dot);
-		return asinf( clamped );
-	}
-	return dot * (PI / 2.0f);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (E194 12-07, PT7-1; Route 3 R3-3 0x525AA0 LABEL_17) the wheels' and the treads' ground pitch / roll (526BD0 =
-	FOUR_WHEELS / TREADS): a Red Alert 3 locomotor with UseTerrainSmoothing under rules 4 takes ra3TerrainSmoothPose's 4-corner
-	pose when valid, and on !UseTerrainSmoothing or corner height fallback takes 0x525AA0 LABEL_17's asinf(n . dir) / asinf(n . perp)
-	from the centre layer normal (GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD=1: Zero Hour's dot * pi/2, as before). Client only (0 CRC). */
-static void ra3TerrainSmoothGround( const Object *obj, const Locomotor *locomotor, const Coord3D *pos, const Coord3D *dir,
-	Real &groundPitch, Real &groundRoll, Real bodyPitch, Real bodyRoll, const char *kind )
-{
-	static const Bool s_old = getenv("GGC_RA3_WATER_WHEELS_OLD") != nullptr && getenv("GGC_RA3_WATER_WHEELS_OLD")[0] == '1';
-	static const char *s_log = getenv("GGC_RA3_WHEELS_LOG");
-	const Bool smoothing = locomotor->getLocomotorTemplate()->getRA3UseTerrainSmoothing();
-	const Bool rules4On = !s_old && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
-	const Bool on = smoothing && rules4On;
-	const Bool centerAsinOn = rules4On && ra3DrawSmoothDecalR3On();
-	Bool logIt = FALSE;
-	if (s_log != nullptr)	// (a comma-separated list of template names)
-	{
-		const AsciiString &name = obj->getTemplate()->getName();
-		for (const char *p = s_log; !logIt && *p; )
-		{
-			const char *e = strchr(p, ',');
-			const size_t n = e ? (size_t)(e - p) : strlen(p);
-			logIt = n == (size_t)name.getLength() && strncmp(p, name.str(), n) == 0;
-			p = e ? e + 1 : p + n;
-		}
-	}
-	if (!on && !centerAsinOn && !logIt)
-		return;
-	Real pitch = groundPitch, roll = groundRoll, h[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-	Bool water[4] = { FALSE, FALSE, FALSE, FALSE };
-	const Bool corners = smoothing && ra3TerrainSmoothPose( obj, pos, dir, pitch, roll, h, water, ra3SeaCornerLower( locomotor ) );	// (E243, Q4)
-	if (logIt)
-		fprintf(stderr, "[wheels] f%u %u %s %s smoothing %d on %d xyz %.2f %.2f %.2f centre %.4f %.4f corners %d %.4f %.4f body %.4f %.4f h %.2f%s %.2f%s %.2f%s %.2f%s\n",
-			TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(), kind, (int)smoothing, (int)on,
-			pos->x, pos->y, pos->z, groundPitch, groundRoll, (int)corners, pitch, roll, bodyPitch, bodyRoll,
-			h[0], water[0] ? "w" : "", h[1], water[1] ? "w" : "", h[2], water[2] ? "w" : "", h[3], water[3] ? "w" : "");
-	if (on && corners)
-	{
-		groundPitch = pitch;
-		groundRoll = roll;
-	}
-	else if (centerAsinOn)
-	{
-		// IDA 0x525AA0 LABEL_17: centre layer normal -> pitch = asin(nx*dir.x + ny*dir.y), roll = asin(ny*dir.x - nx*dir.y)
-		Coord3D n = { 0.0f, 0.0f, 1.0f };
-		TheTerrainLogic->getLayerHeight( pos->x, pos->y, obj->getLayer(), &n );
-		Real sp = n.x * dir->x + n.y * dir->y;
-		Real sr = n.y * dir->x - n.x * dir->y;
-		sp = sp > 1.0f ? 1.0f : (sp < -1.0f ? -1.0f : sp);
-		sr = sr > 1.0f ? 1.0f : (sr < -1.0f ? -1.0f : sr);
-		groundPitch = asinf( sp );
-		groundRoll = asinf( sr );
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2366,11 +1852,6 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 
 	dot = normal.x * perp.x + normal.y * perp.y;
 	Real groundRoll = dot * (PI/2.0f);
-	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing (526BD0 takes the treads too): the four corners, not while
-	// it rides on what it crushes (Zero Hour's normal above). GGC_RA3_WATER_WHEELS_OLD=1: as before
-	// OpenCNC (E243 12-13, V1 WHEELS_OVERLAP: R50-45 Q6, 526BD0 E1) while it overlaps too (GGC_RA3_WHEELS_OVERLAP_OLD=1: not, as before)
-	if (overlapped == nullptr || ra3SmoothOverlapOn())
-		ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, m_locoInfo->m_pitch, m_locoInfo->m_roll, "treads" );
 
 	// process chassis suspension dynamics - damp back towards groundPitch
 
@@ -2403,34 +1884,10 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		const RA3AIUpdateInterface *ra3Ai0 = RA3AIUpdateInterface::fromAI(ai);
-		if (Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3Ai0 != nullptr && ra3Ai0->getRA3Mover() != nullptr)
-		{
-			const UnsignedInt frame = TheGameLogic->getFrame();
-			const Real curSpd = ra3Ai0->getRA3Mover()->getLoco().speed * (ra3Ai0->isRA3ReverseMove() ? -1.0f : 1.0f);
-			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
-			{
-				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
-				m_locoInfo->m_ra3PrevMoverSpeed = curSpd;
-				m_locoInfo->m_ra3PrevMoverFrame = frame;
-			}
-			forwardAccel = m_locoInfo->m_ra3MoverAccel;
-		}
-		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
-			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
-	}
-	if (Locomotor::ra3LocoXsdOn(obj))
-	{
-		if (locomotor->getRudderCorrectionDegree() != 0.0f)
-			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
-		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
-			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
-		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
 	}
 
 	// limit recoil pitch and roll
@@ -2529,9 +1986,6 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 
 	dot = normal.x * perp.x + normal.y * perp.y;
 	Real groundRoll = dot * (PI/2.0f);
-	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing: the four corners, the water's surface under a corner over
-	// the water (ra3TerrainSmoothGround; hheight, the suspension's and airborne's, as before). GGC_RA3_WATER_WHEELS_OLD=1: as before
-	ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, m_locoInfo->m_pitch, m_locoInfo->m_roll, "wheels" );
 
 	Bool airborne = obj->isSignificantlyAboveTerrain();
 
@@ -2563,17 +2017,12 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 	}
 
 	// Bouncy.
-	const RA3AIUpdateInterface *ra3VisAi = RA3AIUpdateInterface::fromAI(ai);
-	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3VisAi != nullptr && ra3VisAi->getRA3Mover() != nullptr;
-	Real curSpeed = useRA3MoverVis ? ra3VisAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
+	Real curSpeed = physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
-	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
-	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
+	if (!airborne && curSpeed > maxSpeed/10 && !(m_extension && m_extension->skipsBounce(maxSpeed)))
 	{
 		Real factor = curSpeed/maxSpeed;
-		if (Locomotor::ra3LocoXsdOn(obj))
-			factor *= locomotor->getRA3BounceKickTerrainMult(pos);
 		if (fabs(m_locoInfo->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(m_locoInfo->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
 		{
 			// do the bouncy.
@@ -2632,33 +2081,10 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		if (useRA3MoverVis)
-		{
-			const UnsignedInt frame = TheGameLogic->getFrame();
-			const Real curSpd = ra3VisAi->getRA3Mover()->getLoco().speed * (ra3VisAi->isRA3ReverseMove() ? -1.0f : 1.0f);
-			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
-			{
-				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
-				m_locoInfo->m_ra3PrevMoverSpeed = curSpd;
-				m_locoInfo->m_ra3PrevMoverFrame = frame;
-			}
-			forwardAccel = m_locoInfo->m_ra3MoverAccel;
-		}
-		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
-			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
-	}
-	if (Locomotor::ra3LocoXsdOn(obj))
-	{
-		if (locomotor->getRudderCorrectionDegree() != 0.0f)
-			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
-		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
-			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
-		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
 	}
 
 	// limit acceleration pitch and roll
@@ -2694,7 +2120,7 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 		}	else {
 			newInfo.m_wheelAngle = 0;
 		}
-		if (physics->getForwardSpeed2D() < 0.0f || (useRA3MoverVis && ra3VisAi->isRA3ReverseMove())) {
+		if (physics->getForwardSpeed2D() < 0.0f) {
 			// if we're moving backwards, the wheels rotate in the opposite direction.
 			newInfo.m_wheelAngle = -newInfo.m_wheelAngle;
 		}
@@ -2890,17 +2316,12 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 	}
 
 	// Bouncy.
-	const RA3AIUpdateInterface *ra3VisAi = RA3AIUpdateInterface::fromAI(ai);
-	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3VisAi != nullptr && ra3VisAi->getRA3Mover() != nullptr;
-	Real curSpeed = useRA3MoverVis ? ra3VisAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
+	Real curSpeed = physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
-	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
-	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
+	if (!airborne && curSpeed > maxSpeed/10 && !(m_extension && m_extension->skipsBounce(maxSpeed)))
 	{
 		Real factor = curSpeed/maxSpeed;
-		if (Locomotor::ra3LocoXsdOn(obj))
-			factor *= locomotor->getRA3BounceKickTerrainMult(pos);
 		if (fabs(m_locoInfo->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(m_locoInfo->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
 		{
 			// do the bouncy.
@@ -2971,33 +2392,10 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 	{
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
-		if (useRA3MoverVis)
-		{
-			const UnsignedInt frame = TheGameLogic->getFrame();
-			const Real curSpd = ra3VisAi->getRA3Mover()->getLoco().speed * (ra3VisAi->isRA3ReverseMove() ? -1.0f : 1.0f);
-			if (m_locoInfo->m_ra3PrevMoverFrame != frame)
-			{
-				m_locoInfo->m_ra3MoverAccel = (m_locoInfo->m_ra3PrevMoverFrame == frame - 1) ? (curSpd - m_locoInfo->m_ra3PrevMoverSpeed) : 0.0f;
-				m_locoInfo->m_ra3PrevMoverSpeed = curSpd;
-				m_locoInfo->m_ra3PrevMoverFrame = frame;
-			}
-			forwardAccel = m_locoInfo->m_ra3MoverAccel;
-		}
-		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
-			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
-	}
-	if (Locomotor::ra3LocoXsdOn(obj))
-	{
-		if (locomotor->getRudderCorrectionDegree() != 0.0f)
-			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
-		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
-			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
-		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
 	}
 
 	// limit acceleration pitch and roll
@@ -3033,7 +2431,7 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 		}	else {
 			newInfo.m_wheelAngle = 0;
 		}
-		if (physics->getForwardSpeed2D() < 0.0f || (useRA3MoverVis && ra3VisAi->isRA3ReverseMove())) {
+		if (physics->getForwardSpeed2D() < 0.0f) {
 			// if we're moving backwards, the wheels rotate in the opposite direction.
 			newInfo.m_wheelAngle = -newInfo.m_wheelAngle;
 		}
@@ -3197,15 +2595,8 @@ void Drawable::setStealthLook(StealthLookType look)
 						m_hiddenByStealth = false;
 						break;
 					}
-					if( const RA3SpecialDisguiseUpdate *ra3Disguise = RA3SpecialDisguiseUpdate::of( obj ) )
+					if( m_extension && m_extension->getFriendlyOpacity( opacity ) )
 					{
-						Real friendlyOpacity = ra3Disguise->getFriendlyOpacity();
-						if( friendlyOpacity != INVALID_OPACITY )
-							opacity = friendlyOpacity;
-					}
-					else if( RA3WeaponStatuses::hasFieldInvisibilityGrant( obj ) )
-					{
-						opacity = RA3WeaponStatuses::getFieldInvisibilityFriendlyOpacity( obj );
 					}
 					else if( StealthUpdate *stealth = obj->getStealth() )
 					{
@@ -3412,52 +2803,14 @@ void Drawable::getInterpolatedPosition(Coord3D* pos) const
 	pos->z = from.Z + dz * phase;
 }
 
-static Bool ra3UiSelCursorOverlayOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-// OpenCNC (Playtest-6 #1) GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: a miner's load drawn by its boxes, as before
-static Bool ra3MinerDockOreDrawOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_MINER_DOCK_ORE_DRAW_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-static Bool ra3ContainPipsRepairAnchorOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-static void ra3GetInterpolatedHealthBoxPosition(const Drawable *draw, const Object *obj, Coord3D &p)
+// ------------------------------------------------------------------------------------------------
+/** Where what is drawn over an object is placed */
+// ------------------------------------------------------------------------------------------------
+static void getOverheadPosition( const Drawable *draw, const Object *obj, Coord3D &p )
 {
 	obj->getHealthBoxPosition(p);
-	if (ra3UiSelCursorOverlayOn() && draw != nullptr)
-	{
-		Coord3D interp;
-		draw->getInterpolatedPosition(&interp);
-		const Coord3D *raw = obj->getPosition();
-		p.x += interp.x - raw->x;
-		p.y += interp.y - raw->y;
-		p.z += interp.z - raw->z;
-	}
-}
-
-/// Retail 0x00527850 (called by 0x00528860 for structure Repair/Power/Infiltrated status icons):
-/// pos.z + HealthBoxHeightOffset + 0.25f * maxHealthBoxShapeHeight (on building body, not 1.0f rooftop).
-static void ra3GetInterpolatedStatusIconPosition(const Drawable *draw, const Object *obj, Coord3D &p)
-{
-	p = *obj->getPosition();
-	if (ra3UiSelCursorOverlayOn() && draw != nullptr)
-		draw->getInterpolatedPosition(&p);
-	const ThingTemplate *tt = obj->getTemplate();
-	const Real hbOffset = tt ? tt->getRA3HealthBoxOffset() : 10.0f;
-	const Real shapeTop = (tt && tt->getRA3HealthBoxHeight() >= 0.0f)
-		? std::max(0.0f, tt->getRA3HealthBoxHeight() - hbOffset)
-		: std::max(0.0f, obj->getGeometryInfo().getMaxHeightAbovePosition());
-	p.z += hbOffset + 0.25f * shapeTop;
+	if (draw->getExtension())
+		draw->getExtension()->adjustOverheadPosition(obj, p);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -3476,7 +2829,7 @@ static Bool computeHealthRegion( const Drawable *draw, IRegion2D& region )
 		return FALSE;
 
 	Coord3D p;
-	ra3GetInterpolatedHealthBoxPosition(draw, obj, p);
+	getOverheadPosition(draw, obj, p);
 	ICoord2D screenCenter;
 	if( !TheTacticalView->worldToScreen( &p, &screenCenter ) )
 		return FALSE;
@@ -3497,23 +2850,16 @@ static Bool computeHealthRegion( const Drawable *draw, IRegion2D& region )
 
 	// do this so health bar doesn't get too skinny or fat after scaling
 	//healthBoxHeight = max(3.0f, healthBoxHeight);
-	// OpenCNC (R10.2): Red Alert 3's are taller (getHealthBoxDimensions)
-	healthBoxHeight = TheGlobalData->m_ra3Only ? healthBoxHeight : 3.0f;
-
-	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 36, Q36-1 E3; 52EA60 E1) Red Alert 3's: its HealthBarTemplate's Length times
-	// the interface's scale (the camera's zoom not in it), centred over it (RA3UIData::healthBarWidth; 0, or
-	// GGC_RA3_HEALTHBAR_TEMPLATE_OLD=1: as before)
-	const Real ra3Width = TheGlobalData->m_ra3Only ? RA3UIData::healthBarWidth(obj) : 0.0f;
-	if (ra3Width > 0.0f)
-		healthBoxWidth = ra3Width;
+	const Real unitBoxHeight = healthBoxHeight;
+	healthBoxHeight = 3.0f;
 
 	// figure out the final region for the health box
 	region.lo.x = screenCenter.x - healthBoxWidth * 0.45f;
-	if (ra3Width > 0.0f)
-		region.lo.x = screenCenter.x - healthBoxWidth * 0.5f;	// (E231 12-12, UI-4: 52EA60 centres it)
 	region.lo.y = screenCenter.y - healthBoxHeight * 0.5f;
 	region.hi.x = region.lo.x + healthBoxWidth;
 	region.hi.y = region.lo.y + healthBoxHeight;
+	if (draw->getExtension())
+		draw->getExtension()->adjustHealthRegion(obj, screenCenter, healthBoxWidth, unitBoxHeight, region);
 
 	return TRUE;
 
@@ -3748,11 +3094,9 @@ void Drawable::drawContained( const IRegion2D *healthBarRegion )
 	if (numFull == 0)
 		return;
 
-	// OpenCNC (R10.11): Red Alert 3's data has no SCPPipFull / SCPPipEmpty (as drawAmmo: none drawn; the user's issue 15,
-	// a garrisoned civilian house selected or under the mouse crashed the game)
+	// without the images: none drawn
 	if (!s_fullContainer || !s_emptyContainer || !healthBarRegion)
 		return;
-
 	Int numInfantry = 0;
 	const ContainedItemsList* contained = container->getContainedItemsList();
 	if (contained)
@@ -3959,7 +3303,7 @@ void Drawable::drawUIText()
 		//draw an F, here
 		Coord3D p;
 		ICoord2D screenCenter;
-		ra3GetInterpolatedHealthBoxPosition(this, obj, p);
+		getOverheadPosition(this, obj, p);
 		if( ! TheTacticalView->worldToScreen( &p, &screenCenter ) )
 			return;
 
@@ -3983,110 +3327,10 @@ void Drawable::drawUIText()
 }
 
 // ------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = 527900, E2) Red Alert 3's heal / repair icon over a unit
-	(Drawable::ra3HealIconWanted): a VEHICLE's RepairVehicleIconImageSequence, else HealUnitIconImageSequence (UnitOverlayIconSettings),
-	its image's size x HealingIconScale x the interface's scale (51A3B0: RA3UIData::interfaceScale), centred, its bottom 2.5 pixels over the
-	anchor. STAND-INs: the anchor the health bar's top (527900's 5277A0: the drawable's place + its draw data's +0xC0 offset + its
-	geometry's top, E0 here); 1 / the display's vt+0xEC left out (as the ammo pips'); the sequence a frame a logic frame (51A4D0's rate E0).
-	TRUE: the Red Alert 3 way is on (drawn or not); FALSE: as before (not rules 4, GGC_RA3_HEAL_ICON_OLD=1) */
-// ------------------------------------------------------------------------------------------------
-static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
-{
-	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
-	if (old || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return FALSE;
-	if (region == nullptr && !RA3VisualSettings6::drawParityOn())
-		return TRUE;
-	if (!RA3UIData::overlayDrawer)
-		return TRUE;
-	const Object *obj = draw->getObject();
-	Bool structureRepair = FALSE;
-	if (ra3UiSelCursorOverlayOn() && obj != nullptr && obj->isKindOf(KINDOF_STRUCTURE) &&
-	    !obj->isKindOf(KINDOF_NO_HEAL_ICON) && !obj->isEffectivelyDead() &&
-	    obj->testStatus(OBJECT_STATUS_UNDERGOING_REPAIR) && !obj->testStatus(OBJECT_STATUS_SOLD))
-	{
-		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
-		if (!me || obj->getControllingPlayer() == me || (obj->getTeam() != nullptr && me->getRelationship(obj->getTeam()) == ALLIES))
-			structureRepair = TRUE;
-	}
-	if (!structureRepair && !draw->ra3HealIconWanted())
-		return TRUE;
-	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
-	const std::vector<const Sage::Asset *> &seq = structureRepair ? icons.repairStructure
-	                                            : (draw->isKindOf(KINDOF_VEHICLE) ? icons.repairVehicle : icons.healUnit);
-	if (seq.empty())
-		return TRUE;
-	const Sage::Asset *texture = nullptr;
-	float rect[4];
-	// OpenCNC (rules 4, E273 12-18, HEAL_ICON_SEQ: R52-31 = R52C-5, 527900 -> 51A4D0, E2 + E3) ping-pong sequence: k = frame % 2n,
-	// k >= n -> 2n - 1 - k (15 images/s; GGC_RA3_HEAL_ICON_SEQ_OLD=1: frame % n)
-	static const Bool seqOld = getenv("GGC_RA3_HEAL_ICON_SEQ_OLD") && getenv("GGC_RA3_HEAL_ICON_SEQ_OLD")[0] == '1';
-	const size_t n = seq.size();
-	size_t seqIdx = TheGameLogic->getFrame() % n;
-	if (!seqOld && n > 0)
-	{
-		const char *repSpdOld = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
-		const Bool halfRate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-			!(repSpdOld != nullptr && repSpdOld[0] == '1');
-		const size_t animTick = halfRate
-			? static_cast<size_t>((TheGameLogic->getFrame() * 15u) / static_cast<UnsignedInt>(LOGICFRAMES_PER_SECOND))
-			: static_cast<size_t>(TheGameLogic->getFrame());
-		const size_t k = animTick % (2 * n);
-		seqIdx = k >= n ? 2 * n - 1 - k : k;
-	}
-	if (!RA3UIData::packedImage(seq[seqIdx], texture, rect))
-		return TRUE;
-	const Real iconScale = structureRepair ? icons.statusIconScale : icons.healingIconScale;
-	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 527900 -> 5277A0 + 1 / display vt+0xEC, E1 + E2):
-	// project 3D anchor (getHealthBoxPosition) directly without requiring healthBarRegion, bottom = ic.y - 2.5f,
-	// and multiply icon scale by 1 / zoom.
-	if (RA3VisualSettings6::drawParityOn())
-	{
-		if (!obj || !TheTacticalView)
-			return TRUE;
-		const Bool bodyCentered = structureRepair && ra3ContainPipsRepairAnchorOn();
-		Coord3D anchor3D;
-		if (bodyCentered)
-			ra3GetInterpolatedStatusIconPosition(draw, obj, anchor3D);
-		else
-			ra3GetInterpolatedHealthBoxPosition(draw, obj, anchor3D);
-		ICoord2D screenAnchor;
-		if (!TheTacticalView->worldToScreen(&anchor3D, &screenAnchor))
-			return TRUE;
-		const Real invZoom = 1.0f / std::max(0.01f, TheTacticalView->getZoom());
-		const Real k = iconScale * RA3UIData::interfaceScale() * invZoom;
-		const Real w = rect[2] * k, h = rect[3] * k;
-		const Real cx = static_cast<Real>(screenAnchor.x);
-		const float uv[4] = {rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]};
-		if (bodyCentered)
-		{
-			// Retail 0x00528860 lines 427-430: vertically centered on 0x00527850 anchor
-			const Real y0 = static_cast<Real>(screenAnchor.y) - 0.5f * h;
-			const float box[4] = {cx - 0.5f * w, y0, cx + 0.5f * w, y0 + h};
-			RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
-			return TRUE;
-		}
-		const Real bottom = static_cast<Real>(static_cast<Int>(static_cast<Real>(screenAnchor.y) - 2.5f));
-		const float box[4] = {cx - 0.5f * w, bottom - h, cx + 0.5f * w, bottom};
-		RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
-		return TRUE;
-	}
-	const Real k = iconScale * RA3UIData::interfaceScale();
-	const Real w = rect[2] * k, h = rect[3] * k;
-	const Real cx = 0.5f * (region->lo.x + region->hi.x), bottom = region->lo.y - 2.5f;
-	const float uv[4] = {rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]};
-	const float box[4] = {cx - 0.5f * w, bottom - h, cx + 0.5f * w, bottom};
-	RA3UIData::overlayDrawer(texture, uv, box, 0xFFFFFFFFu);
-	return TRUE;
-}
-
-// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 void Drawable::drawHealing(const IRegion2D* healthBarRegion)
 {
-	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35) Red Alert 3's heal / repair icon (ra3DrawHealIcon); none of
-	// Zero Hour's. GGC_RA3_HEAL_ICON_OLD=1 (and rules 2 / 3): as before
-	if (ra3DrawHealIcon(this, healthBarRegion))
+	if (m_extension && m_extension->drawHealing(healthBarRegion))
 		return;
 
 	const Object *obj = getObject();
@@ -4513,7 +3757,7 @@ void Drawable::drawDisabled(const IRegion2D* healthBarRegion)
 			( s_animationTemplates[ ICON_DISABLED ], TheAnim2DCollection );
 		}
 
-		// draw the icon (OpenCNC: none without its animation -- Red Alert 3 mode has none of the icons)
+		// draw the icon
 		if( healthBarRegion && getIconInfo()->m_icon[ ICON_DISABLED ] != nullptr )
 		{
 			Int barHeight = healthBarRegion->hi.y - healthBarRegion->lo.y;
@@ -4554,10 +3798,8 @@ void Drawable::drawConstructPercent( const IRegion2D *healthBarRegion )
 	// this data is in an attached object
 	Object *obj = getObject();
 
-	// OpenCNC (V3 of the comparison with the original): Red Alert 3 draws no "under construction NN%" text over a building
-	// (its data has no CONTROLBAR:UnderConstructionDesc either: "MISSING: ..." was drawn across each one)
 	if( obj == nullptr || !obj->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) ||
-			obj->getStatusBits().test( OBJECT_STATUS_SOLD ) || TheGlobalData->m_ra3Only )
+			obj->getStatusBits().test( OBJECT_STATUS_SOLD ) || (m_extension && m_extension->hidesConstructPercent()) )
 	{
 		// no object, or we are now complete get rid of the string if we have one
 		if( m_constructDisplayString )
@@ -4656,7 +3898,8 @@ void Drawable::drawVeterancy( const IRegion2D *healthBarRegion )
 	// get object from drawable
 	Object* obj = getObject();
 
-	if( obj->getExperienceTracker() == nullptr )
+	VeterancyLevel extensionLevel;
+	if( obj->getExperienceTracker() == nullptr && !(obj->getExtension() && obj->getExtension()->getVeterancyLevel(extensionLevel)) )
 	{
 		//Only objects with experience trackers can possibly have veterancy.
 		return;
@@ -4685,7 +3928,7 @@ void Drawable::drawVeterancy( const IRegion2D *healthBarRegion )
 
 	Coord3D p;
 	ICoord2D screenCenter;
-	ra3GetInterpolatedHealthBoxPosition(this, obj, p);
+	getOverheadPosition(this, obj, p);
 	if( !TheTacticalView->worldToScreen( &p, &screenCenter ) )
 		return;
 
@@ -4701,313 +3944,6 @@ void Drawable::drawVeterancy( const IRegion2D *healthBarRegion )
 }
 
 // ------------------------------------------------------------------------------------------------
-// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; r47_result_D-cont 1, E2; the user's screenshots
-// 12-06 01 / 02 / 06, E3) Red Alert 3's overhead bars (5389D0's stack): the health bar by its ratio alone (51A9D0: from 2/3 green,
-// from 1/3 yellow, else red; building, unpacking, disabled, low power change nothing: R47D-9), then under it, a pixel apart and
-// as wide and high, the rows RA3UIData::overheadRows gives: production (5282A0, R47D-8), a miner's load or an ore node's ore
-// (528500, R47D-10), ammo (528680, R47D-11: a bar, or pips of UnitOverlayIconSettings' images). The client only (nothing of the
-// logic changes: 0 CRC). GGC_RA3_HUD_BARS_OLD=1: as before (Zero Hour's health bar and colours, blue to cyan while building or
-// disabled, none of the rows)
-// ------------------------------------------------------------------------------------------------
-static Bool ra3HudBarsOn()
-{
-	static const Bool old = getenv("GGC_RA3_HUD_BARS_OLD") && getenv("GGC_RA3_HUD_BARS_OLD")[0] == '1';
-	return TheGlobalData->m_ra3Only && !old;
-}
-
-namespace
-{
-
-const Int RA3_BAR_HEIGHT = 5;		// (52EA60: 5 high; a pixel of black, three of colour, a pixel of black: 01 / 02 / 06)
-
-/// a bar (523B90 / 524020 / 524370 / 5246C0), as the screenshots 09 / 02 / 01 show it pixel by pixel (E3): its frame a pixel of
-/// black on each side, not at the corners; inside it three rows, the top and the bottom one a pixel shorter at each end (those end
-/// pixels black: a rounded end), the middle one the inside's whole width; each 60 % black (0x9A000000) under, as much of it as it is
-/// full in its colour (rows: the top's, the middle's, the bottom's; a taller bar: the middle colour between)
-void ra3Bar(Int x, Int y, Int w, Int h, Real ratio, const Color rows[3])
-{
-	if (w < 5 || h < 3)
-		return;
-	ratio = ratio < 0.0f ? 0.0f : ratio > 1.0f ? 1.0f : ratio;
-	const Int inner = w - 2;
-	const Int fill = REAL_TO_INT_FLOOR(inner * ratio);
-	const Color black = GameMakeColor(0, 0, 0, 255), shade = GameMakeColor(0, 0, 0, 0x9A);
-	TheDisplay->drawFillRect(x + 1, y, w - 2, 1, black);
-	TheDisplay->drawFillRect(x + 1, y + h - 1, w - 2, 1, black);
-	TheDisplay->drawFillRect(x, y + 1, 1, h - 2, black);
-	TheDisplay->drawFillRect(x + w - 1, y + 1, 1, h - 2, black);
-	for (Int r = 0; r < h - 2; ++r)
-	{
-		const Bool edge = r == 0 || r == h - 3;
-		const Int from = x + 1 + (edge ? 1 : 0), length = inner - (edge ? 2 : 0);
-		if (edge)
-		{
-			TheDisplay->drawFillRect(x + 1, y + 1 + r, 1, 1, black);
-			TheDisplay->drawFillRect(x + w - 2, y + 1 + r, 1, 1, black);
-		}
-		TheDisplay->drawFillRect(from, y + 1 + r, length, 1, shade);
-		const Int part = min(fill - (edge ? 1 : 0), length);
-		if (part > 0)
-			TheDisplay->drawFillRect(from, y + 1 + r, part, 1, rows[r == 0 ? 0 : r == h - 3 ? 2 : 1]);
-	}
-}
-
-/// 51EAE0: the clip's AmmoPipFrames, the first `left` of them with an AmmoPip in, AmmoPipScale big, a pixel (scaled) apart, all
-/// narrowed to the bar's width when wider; the row's height (0: not drawn: no images, no drawer). STAND-IN: 51EAE0 also scales them
-/// by the interface's size (1 / display vt+0xEC x 51A3B0, E0); ours are drawn at the images' size
-Int ra3Pips(Int x, Int y, Int barWidth, Int clip, Int left)
-{
-	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
-	const Sage::Asset *frameTexture = nullptr, *pipTexture = nullptr;
-	float fr[4], pr[4];
-	if (!RA3UIData::overlayDrawer || clip <= 0 || !RA3UIData::packedImage(icons.ammoPipFrame, frameTexture, fr) ||
-	    !RA3UIData::packedImage(icons.ammoPip, pipTexture, pr))
-		return 0;
-	const Bool parityP6 = RA3VisualSettings6::drawParityOn();
-	const Real invZoom = (parityP6 && TheTacticalView) ? (1.0f / std::max(0.01f, TheTacticalView->getZoom())) : 1.0f;
-	Real k = parityP6 ? (RA3UIData::interfaceScale() * invZoom * icons.ammoPipScale) : icons.ammoPipScale;
-	Real fw = fr[2] * k, fh = fr[3] * k, pw = pr[2] * k, ph = pr[3] * k, gap = k;
-	Real cw = max(fw, pw), ch = max(fh, ph);
-	const Real total = clip * cw + (clip - 1) * gap;
-	if (total > barWidth && total > 0)
-	{
-		const Real f = barWidth / total;
-		if (parityP6)
-		{
-			// 51EAE0 lines 173-180: narrows horizontal widths and horizontal spacing only; height and top pad stay unshrunk.
-			fw *= f, pw *= f, cw *= f, gap *= f;
-		}
-		else
-		{
-			fw *= f, fh *= f, pw *= f, ph *= f, cw *= f, ch *= f, gap *= f;
-		}
-	}
-	const Real vGap = parityP6 ? k : gap;
-	const Real top = y + vGap;
-	for (Int i = 0; i < clip; ++i)
-	{
-		const Real cx = x + i * (cw + gap);
-		const float fuv[4] = {fr[0], fr[1], fr[0] + fr[2], fr[1] + fr[3]};
-		const float fbox[4] = {cx + (cw - fw) * 0.5f, top + (ch - fh) * 0.5f, cx + (cw + fw) * 0.5f, top + (ch + fh) * 0.5f};
-		RA3UIData::overlayDrawer(frameTexture, fuv, fbox, 0xFFFFFFFFu);
-		if (i < left)
-		{
-			const float puv[4] = {pr[0], pr[1], pr[0] + pr[2], pr[1] + pr[3]};
-			const float pbox[4] = {cx + (cw - pw) * 0.5f, top + (ch - ph) * 0.5f, cx + (cw + pw) * 0.5f, top + (ch + ph) * 0.5f};
-			RA3UIData::overlayDrawer(pipTexture, puv, pbox, 0xFFFFFFFFu);
-		}
-	}
-	return static_cast<Int>(ceilf(vGap + ch));
-}
-
-/// OpenCNC (Allied Playtest-17 #5, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0, E1 + E2)
-/// overhead passenger/garrison pip slots (ContainPipFrame / GarrisonPipFrame, occupied = 0xFFFFFFFF + rider UnitTypeIcon, empty = 0xFF464646)
-Int ra3ContainPips(const Object *obj, Int x, Int y, Int barWidth)
-{
-	if (!RA3UIData::overlayPipsTypeIconOn() || !RA3UIData::overlayDrawer)
-		return 0;
-	bool isGarrison = false;
-	std::vector<RA3UIData::ContainPipSlot> slots;
-	if (!RA3UIData::containPipsOf(obj, isGarrison, slots) || slots.empty())
-		return 0;
-	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
-	const char *pipUnifyOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIP_UNIFY_OLD");
-	const Bool pipUnified = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-		!(pipUnifyOld != nullptr && pipUnifyOld[0] == '1');
-	const Sage::Asset *frameImg = (pipUnified || isGarrison)
-		? (icons.garrisonPipFrame ? icons.garrisonPipFrame : icons.containPipFrame)
-		: (icons.containPipFrame ? icons.containPipFrame : icons.garrisonPipFrame);
-	const Sage::Asset *frameTex = nullptr;
-	float fr[4];
-	if (!RA3UIData::packedImage(frameImg, frameTex, fr))
-		return 0;
-	const Real invZoom = TheTacticalView ? (1.0f / std::max(0.01f, TheTacticalView->getZoom())) : 1.0f;
-	const Real scale = (!pipUnified && isGarrison) ? icons.garrisonPipScale : icons.containPipScale;
-	Real k = RA3UIData::interfaceScale() * invZoom * scale;
-	Real fw = fr[2] * k, fh = fr[3] * k;
-	Real gap = 1.5f * k; // 0x51EDC0 line 547: v12 = v9 * 1.5
-	const Int n = static_cast<Int>(slots.size());
-	const Real total = n * fw + (n - 1) * gap;
-	// Retail 0x0051EDC0 never shrinks contain/garrison pips to barWidth (unlike 0x0051EAE0 ammo pips);
-	// shrinking crushed 5-slot Riptide ACV (HealthBar Length=40) pips to ~50% linear size.
-	if (!ra3ContainPipsRepairAnchorOn() && total > barWidth && total > 0.0f)
-	{
-		const Real f = barWidth / total;
-		k *= f;
-		fw *= f;
-		fh *= f;
-		gap *= f;
-	}
-	const Real top = static_cast<Real>(y) + std::max(0.0f, 0.5f * k);
-	const float fuv[4] = {fr[0], fr[1], fr[0] + fr[2], fr[1] + fr[3]};
-	for (Int i = 0; i < n; ++i)
-	{
-		const Real cx = static_cast<Real>(x) + i * (fw + gap);
-		const float fbox[4] = {cx, top, cx + fw, top + fh};
-		const RA3UIData::ContainPipSlot &sl = slots[static_cast<size_t>(i)];
-		if (sl.occupied)
-		{
-			RA3UIData::overlayDrawer(frameTex, fuv, fbox, 0xFFFFFFFFu);
-			const Sage::Asset *riderImg = sl.icon ? sl.icon : icons.containPip;
-			const Sage::Asset *riderTex = nullptr;
-			float ir[4];
-			if (RA3UIData::packedImage(riderImg, riderTex, ir))
-			{
-				const Real iw = ir[2] * k, ih = ir[3] * k;
-				const Real ix = cx + (fw - iw) * 0.5f + sl.offX * k;
-				const Real iy = top + (fh - ih) * 0.5f + sl.offY * k;
-				const float iuv[4] = {ir[0], ir[1], ir[0] + ir[2], ir[1] + ir[3]};
-				const float ibox[4] = {ix, iy, ix + iw, iy + ih};
-				RA3UIData::overlayDrawer(riderTex, iuv, ibox, 0xFFFFFFFFu);
-			}
-		}
-		else
-		{
-			// 0x51EDC0 line 594: -12171706 = 0xFF464646
-			RA3UIData::overlayDrawer(frameTex, fuv, fbox, 0xFF464646u);
-		}
-	}
-	return static_cast<Int>(ceilf(fh + 2.0f * k));
-}
-
-/// OpenCNC (Allied Playtest-17 #12, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051F1C0, E1 + E2)
-/// overhead UnitTypeIcon badge (UnitTypeIconBackground + UnitTypeIcon.Image) drawn beneath the bar stack on the left,
-/// shifting x right and narrowing remaining width w for any ammo pips beside it.
-void ra3UnitTypeBadge(const Object *obj, Int &x, Int y, Int &w)
-{
-	if (!RA3UIData::overlayPipsTypeIconOn() || !RA3UIData::overlayDrawer || w <= 4)
-		return;
-	const Sage::Asset *iconImg = nullptr;
-	float offX = 0.0f, offY = 0.0f;
-	if (!RA3UIData::unitTypeIconOf(obj, iconImg, offX, offY))
-		return;
-	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
-	const Sage::Asset *bgTex = nullptr, *iconTex = nullptr;
-	float br[4], ir[4];
-	if (!RA3UIData::packedImage(icons.unitTypeIconBg, bgTex, br) || !RA3UIData::packedImage(iconImg, iconTex, ir))
-		return;
-	const Real invZoom = TheTacticalView ? (1.0f / std::max(0.01f, TheTacticalView->getZoom())) : 1.0f;
-	Real k = RA3UIData::interfaceScale() * invZoom * icons.unitTypeIconScale;
-	Real bgW = br[2] * k;
-	if (bgW > static_cast<Real>(w) && bgW > 0.0f)
-	{
-		k *= static_cast<Real>(w) / bgW;
-		bgW = static_cast<Real>(w);
-	}
-	const Real bgH = br[3] * k;
-	const Real bx = static_cast<Real>(x) - k;
-	const Real by = static_cast<Real>(y) - k;
-	const float buv[4] = {br[0], br[1], br[0] + br[2], br[1] + br[3]};
-	const float bbox[4] = {bx, by, bx + bgW, by + bgH};
-	RA3UIData::overlayDrawer(bgTex, buv, bbox, 0xFFFFFFFFu);
-
-	const Real iw = ir[2] * k, ih = ir[3] * k;
-	const Real ix = bx + (bgW - iw) * 0.5f + offX * k;
-	const Real iy = by + (bgH - ih) * 0.5f + offY * k;
-	const float iuv[4] = {ir[0], ir[1], ir[0] + ir[2], ir[1] + ir[3]};
-	const float ibox[4] = {ix, iy, ix + iw, iy + ih};
-	RA3UIData::overlayDrawer(iconTex, iuv, ibox, 0xFFFFFFFFu);
-
-	const Int shift = static_cast<Int>(ceilf(bgW));
-	x += shift;
-	w = std::max(0, w - shift);
-}
-
-Bool ra3TimeBombProgressOf(const Object *obj, Real &outRatio)
-{
-	const char *tbOld = GGC_LOGIC_ENV("GGC_RA3_TIMEBOMB_BAR_OLD");
-	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
-	    !Pathfinder::ra3Rules4Game() || (tbOld != nullptr && tbOld[0] == '1'))
-		return FALSE;
-	const ThingTemplate *tt = obj->getTemplate();
-	const Int tbBit = ThingTemplate::ra3KindOfBit("TIME_BOMB");
-	if (!tt || !tt->hasRA3KindOf() || tbBit < 0 || !tt->hasRA3KindOfBit(tbBit))
-		return FALSE;
-	const RA3LifetimeUpdate *lu = RA3LifetimeUpdate::of(obj);
-	if (!lu)
-		return FALSE;
-	outRatio = lu->getLifetimeProgress();
-	return TRUE;
-}
-
-/// the health bar and the rows under it (the health bar's own test before: seen, selected or under the mouse)
-void ra3DrawBars(const Object *obj, const IRegion2D *region)
-{
-	const BodyModuleInterface *body = obj->getBodyModule();
-	const Real health = body ? body->getHealth() : 0.0f, maxHealth = body ? body->getMaxHealth() : 0.0f;
-	// (as before: none at no health or none at all; 52EEA0 draws none for a maximum of 0)
-	if (maxHealth <= 0.0f || health <= 0.0f)
-		return;
-	static const Color GREEN[3] = {GameMakeColor(205, 255, 205, 255), GameMakeColor(0, 255, 0, 255), GameMakeColor(77, 180, 3, 255)};
-	static const Color YELLOW[3] = {GameMakeColor(254, 254, 202, 255), GameMakeColor(253, 193, 1, 255), GameMakeColor(184, 97, 2, 255)};
-	static const Color RED[3] = {GameMakeColor(255, 203, 203, 255), GameMakeColor(255, 79, 79, 255), GameMakeColor(182, 0, 0, 255)};
-	static const Color BLUE[3] = {GameMakeColor(201, 237, 253, 255), GameMakeColor(1, 166, 255, 255), GameMakeColor(0, 118, 181, 255)};
-	static const Color ORE[3] = {GameMakeColor(255, 255, 198, 255), GameMakeColor(255, 255, 6, 255), GameMakeColor(128, 128, 0, 255)};
-	static const Color WHITE[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(200, 200, 200, 255), GameMakeColor(150, 150, 150, 255)};
-	static const Color PDD_SHIELD[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(187, 232, 255, 255), GameMakeColor(98, 200, 255, 255)};
-	static const Color SHIELD[3] = {GameMakeColor(255, 255, 255, 255), GameMakeColor(249, 255, 0, 255), GameMakeColor(255, 128, 0, 255)};
-	const Real ratio = health / maxHealth;
-	Int x = region->lo.x, w = region->hi.x - region->lo.x;
-	Int y = region->lo.y;
-	// (BEC2C0 / BEC2BC: the floats 2/3 and 1/3, compared with >=)
-	ra3Bar(x, y, w, RA3_BAR_HEIGHT, ratio, ratio >= 2.0f / 3.0f ? GREEN : ratio >= 1.0f / 3.0f ? YELLOW : RED);
-	y += RA3_BAR_HEIGHT + 1;
-	if (obj->isEffectivelyDead())
-		return;
-	// 0x005389D0 -> 0x00538890 (Object_scanFlag400000) -> 0x0052CE00 (CDBA44..CDBA4F cyan gradient), before ShieldSphereUpdate (0x00528070)
-	Real pddRatio = 0.0f;
-	if (RA3AttachUpdate::activeAbsorbDroneRatioOf(obj, pddRatio))
-	{
-		ra3Bar(x, y, w, RA3_BAR_HEIGHT, pddRatio, PDD_SHIELD);
-		y += RA3_BAR_HEIGHT + 1;
-	}
-	Real shieldRatio = 0.0f;
-	if (RA3ShieldSphereUpdate::activeShieldRatioOf(obj, shieldRatio))
-	{
-		ra3Bar(x, y, w, RA3_BAR_HEIGHT, shieldRatio, SHIELD);
-		y += RA3_BAR_HEIGHT + 1;
-	}
-	Real tbRatio = 0.0f;
-	if (ra3TimeBombProgressOf(obj, tbRatio))
-	{
-		ra3Bar(x, y, w, RA3_BAR_HEIGHT, tbRatio, BLUE);
-		y += RA3_BAR_HEIGHT + 1;
-	}
-	std::vector<RA3UIData::BarRow> rows;
-	RA3UIData::overheadRows(obj, rows);
-	// 0x005389D0 order: UNPACK (0x5280C0) -> PRODUCTION (0x5282A0) -> CONTAIN_PIPS (0x51EDC0) -> CARGO -> UNIT_TYPE_ICON (0x51F1C0) -> AMMO (0x528680)
-	for (const RA3UIData::BarRow &r : rows)
-	{
-		if (r.kind != RA3UIData::BarRow::UNPACK && r.kind != RA3UIData::BarRow::PRODUCTION)
-			continue;
-		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, BLUE);
-		y += RA3_BAR_HEIGHT + 1;
-	}
-	y += ra3ContainPips(obj, x, y, w);
-	for (const RA3UIData::BarRow &r : rows)
-	{
-		if (r.kind != RA3UIData::BarRow::CARGO)
-			continue;
-		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, ORE);
-		y += RA3_BAR_HEIGHT + 1;
-	}
-	ra3UnitTypeBadge(obj, x, y, w);
-	for (const RA3UIData::BarRow &r : rows)
-	{
-		if (r.kind == RA3UIData::BarRow::UNPACK || r.kind == RA3UIData::BarRow::PRODUCTION || r.kind == RA3UIData::BarRow::CARGO)
-			continue;
-		if (r.kind == RA3UIData::BarRow::AMMO_PIPS)
-		{
-			y += ra3Pips(x, y, w, r.clip, r.left);
-			continue;
-		}
-		ra3Bar(x, y, w, RA3_BAR_HEIGHT, r.ratio, WHITE);
-		y += RA3_BAR_HEIGHT + 1;
-	}
-}
-
-} // namespace
-// ------------------------------------------------------------------------------------------------
 /** Draw health bar information for drawable */
 // ------------------------------------------------------------------------------------------------
 void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
@@ -5019,28 +3955,11 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 	// only draw health for selected drawables and drawables that have been moused over
 	// by the cursor
 	//
-	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member, while its squad is selected or under the mouse
-	const Drawable *self = TheGlobalData->m_ra3Only ? CC3HordeMemberUpdate::standIn(this) : this;
-	// OpenCNC (R11.3): Red Alert 3's ShowAllHealthBars key: every unit's and building's (what can be selected, anyone's;
-	// not the trees and the props: GameClient/RA3HotKeys.h)
-	const Bool all = TheGlobalData->m_ra3Only && RA3HotKeys::allHealthBars() && self->isSelectable();
-	const Bool showFullBars = TheGlobalData->m_showObjectHealth &&
-		(all || self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID())));
-	if (!showFullBars && ra3HudBarsOn())
-	{
-		Real tbRatio = 0.0f;
-		const Object *tbObj = getObject();
-		const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
-		if (tbObj && ra3TimeBombProgressOf(tbObj, tbRatio) &&
-		    (!me || tbObj->getShroudedStatus(me->getPlayerIndex()) <= OBJECTSHROUD_PARTIAL_CLEAR))
-		{
-			static const Color TB_BLUE[3] = {GameMakeColor(201, 237, 253, 255), GameMakeColor(1, 166, 255, 255), GameMakeColor(0, 118, 181, 255)};
-			ra3Bar(healthBarRegion->lo.x, healthBarRegion->lo.y + RA3_BAR_HEIGHT + 1,
-			       healthBarRegion->hi.x - healthBarRegion->lo.x, RA3_BAR_HEIGHT, tbRatio, TB_BLUE);
-		}
+	Bool showHealth = TheGlobalData->m_showObjectHealth &&
+			(isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == getID())));
+	if (m_extension && m_extension->drawHealthBar(healthBarRegion, showHealth))
 		return;
-	}
-	if( showFullBars )
+	if( showHealth )
 	{
 		Object *obj = getObject();
 
@@ -5057,13 +3976,6 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 			return;
 		}
 
-		// OpenCNC (E182 12-07, the interface package: R47D-8 .. -11) Red Alert 3's bars (ra3DrawBars above); GGC_RA3_HUD_BARS_OLD=1:
-		// Zero Hour's, as before
-		if (ra3HudBarsOn())
-		{
-			ra3DrawBars(obj, healthBarRegion);
-			return;
-		}
 		// get body module of object
 		BodyModuleInterface *body = obj->getBodyModule();
 
@@ -5133,9 +4045,8 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 
 			color =        GameMakeColor( 255.0 * inColor.red, 255.0 * inColor.green, 255.0 * inColor.blue, 255);
 			outlineColor = GameMakeColor( 255.0 * outColor.red, 255.0 * outColor.green, 255.0 * outColor.blue, 255);
-			// OpenCNC (R10.2): Red Alert 3's has a black edge
-			if (TheGlobalData->m_ra3Only)
-				outlineColor = GameMakeColor( 0, 0, 0, 255 );
+			if (m_extension)
+				m_extension->adjustHealthBarOutline(outlineColor);
 
 
 		}
@@ -5243,9 +4154,8 @@ void Drawable::clearAndSetModelConditionFlags(const ModelConditionFlags& clr, co
 
 	if (m_conditionState == oldFlags)
 		return;
-	// OpenCNC (R11.1): the model conditions drawables have had, for the gap log
-	if (RA3Game::gapLogging())
-		RA3Game::gapConditionsSet(m_conditionState);
+	if (m_extension)
+		m_extension->conditionsChanged();
 
 #ifdef DIRTY_CONDITION_FLAGS
 	m_isModelDirty = true;
@@ -5268,9 +4178,8 @@ void Drawable::replaceModelConditionFlags( const ModelConditionFlags &flags, Boo
 		return;
 
 	m_conditionState = flags;
-	// OpenCNC (R11.1): the model conditions drawables have had, for the gap log
-	if (RA3Game::gapLogging())
-		RA3Game::gapConditionsSet(m_conditionState);
+	if (m_extension)
+		m_extension->conditionsChanged();
 #ifdef DIRTY_CONDITION_FLAGS
 	// when forcing a replace we won't use dirty flags, we will immediately do an update now
 	if( forceReplace == TRUE )
@@ -5328,176 +4237,6 @@ const GeometryInfo& Drawable::getDrawableGeometryInfo() const
 // ------------------------------------------------------------------------------------------------
 /** Set the id for this drawable */
 // ------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-ModelConditionFlags Drawable::getDrawConditions() const
-{
-	ModelConditionFlags now = m_conditionState;
-	if (m_ra3TimedModelCondition != MODELCONDITION_INVALID && m_ra3TimedModelConditionUntil != 0 &&
-	    TheGameLogic && TheGameLogic->getFrame() < m_ra3TimedModelConditionUntil)
-		now.set(m_ra3TimedModelCondition);
-	const Object *obj = getObject();
-	const Bool moving = now.test(MODELCONDITION_MOVING);
-	if (const PhysicsBehavior *phys = obj ? obj->getPhysics() : nullptr)
-	{
-		const Real speed = phys->getForwardSpeed2D();
-		if (moving && speed < -0.01f)
-			now.set(MODELCONDITION_BACKING_UP);
-		// at speed: three quarters of the locomotor's top speed or more (both the turn and its fast version are set: the
-		// state with the most conditions is the one)
-		Real top = 0;
-		if (const AIUpdateInterface *ai = obj->getAI())
-			if (const Locomotor *loco = ai->getCurLocomotor())
-				top = loco->getMaxSpeedForCondition(BODY_PRISTINE);
-		const Bool fast = top > 0 && fabs(speed) >= 0.75f * top;
-		if (moving && phys->getTurning() != TURN_NONE)
-		{
-			const Bool left = phys->getTurning() == TURN_POSITIVE;	// (the angle grows anticlockwise)
-			now.set(left ? MODELCONDITION_TURN_LEFT : MODELCONDITION_TURN_RIGHT);
-			if (fast)
-				now.set(left ? MODELCONDITION_TURN_LEFT_HIGH_SPEED : MODELCONDITION_TURN_RIGHT_HIGH_SPEED);
-		}
-		const Coord3D *a = phys->getAcceleration();
-		const Coord3D *dir = obj->getUnitDirectionVector2D();
-		const Real along = a->x * dir->x + a->y * dir->y;
-		if (moving && along > 0.001f)
-			now.set(MODELCONDITION_ACCELERATE);
-		else if (moving && along < -0.001f)
-			now.set(MODELCONDITION_DECELERATE);
-	}
-	if (isSelected())
-		now.set(MODELCONDITION_SELECTED);
-	// OpenCNC (Red Alert 3, R10.10): an airfield's hangar doors (PARKINGPLACE_<n>_DOOR_*): opening and closing as its doors
-	// do (DOOR_<n>_*: an aircraft coming out), open while the place has an aircraft, else closed (the original: one
-	// aircraft, three hangars shut)
-	if (obj && TheGlobalData->m_ra3Only && !RA3ParkingPlaceBehavior::parkingDoorsFilterOn())
-		for (BehaviorModule **b = obj->getBehaviorModules(); b && *b; ++b)
-			if (const ParkingPlaceBehaviorInterface *pp = (*b)->getParkingPlaceBehaviorInterface())
-			{
-				static const ModelConditionFlagType DOOR_OPENING[4] = {MODELCONDITION_DOOR_1_OPENING, MODELCONDITION_DOOR_2_OPENING,
-				                                                       MODELCONDITION_DOOR_3_OPENING, MODELCONDITION_DOOR_4_OPENING};
-				static const ModelConditionFlagType DOOR_CLOSING[4] = {MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_2_CLOSING,
-				                                                       MODELCONDITION_DOOR_3_CLOSING, MODELCONDITION_DOOR_4_CLOSING};
-				static const ModelConditionFlagType DOOR_OPEN[4] = {MODELCONDITION_DOOR_1_WAITING_OPEN, MODELCONDITION_DOOR_2_WAITING_OPEN,
-				                                                    MODELCONDITION_DOOR_3_WAITING_OPEN, MODELCONDITION_DOOR_4_WAITING_OPEN};
-				for (Int i = 0; i < pp->getSpaceCount() && i < 4; ++i)
-				{
-					Int st;	// 0 opening, 1 open, 2 closing, 3 closed: PARKINGPLACE_1_DOOR_OPENING + 4 * st + i
-					if (now.test(DOOR_OPENING[i]))
-						st = 0;
-					else if (now.test(DOOR_CLOSING[i]))
-						st = 2;
-					else if (now.test(DOOR_OPEN[i]) || pp->getSpaceOccupant(i) != INVALID_ID)
-						st = 1;
-					else
-						st = 3;
-					now.set((ModelConditionFlagType)(MODELCONDITION_PARKINGPLACE_1_DOOR_OPENING + 4 * st + i));
-				}
-				break;
-			}
-	if (now.test(MODELCONDITION_ATTACKING))
-		now.set(MODELCONDITION_ENGAGED);
-	// OpenCNC (Red Alert 3, 2026-10-29): AFFECTED_BY_EMP while an EMP disables it (Red Alert 3 sets it with the disabling,
-	// 0x7AE860; here for the model states only): the infantry a dog's bark or a bear's roar stuns cower with sparks
-	// (Allied_DogStun01), the buildings' lights go out. GGC_RA3_EMP_CONDITION_OLD=1: never, as before
-	static const Bool empConditionOld = getenv("GGC_RA3_EMP_CONDITION_OLD") && getenv("GGC_RA3_EMP_CONDITION_OLD")[0] == '1';
-	if (obj && TheGlobalData->m_ra3Only && !empConditionOld && obj->isDisabledByType(DISABLED_EMP))
-		now.set(MODELCONDITION_AFFECTED_BY_EMP);
-	// OpenCNC (Red Alert 3, V4 step 3): MONEY_STORED_AMOUNT_1..4, how much ore an ore mine has left or a miner carries, a
-	// quarter each (none: empty). The mine's states drain its pile a quarter at a time (AMOUNT_4 its first frame: full,
-	// the original's test3 f736; AMOUNT_3 to AMOUNT_1: NBOreNode1_VAL4..VAL2 to their ends; none: VAL1, empty); a miner
-	// shows its load in any of them (Ore_Gold_AHIDL)
-	if (obj && TheGlobalData->m_ra3Only && (Sage::currentGame() == Sage::Game::RedAlert3 || Sage::currentGame() == Sage::Game::Uprising))
-	{
-		Real full = -1;
-		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
-		if (const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of(obj))
-		{
-			if (oreNode->getStartingBoxes() > 0)
-				full = (Real)oreNode->getBoxesStored() / (Real)oreNode->getStartingBoxes();
-		}
-		else if (const SupplyWarehouseDockUpdate *w = static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)))
-		{
-			if (w->getStartingBoxes() > 0)
-				full = (Real)w->getBoxesStored() / (Real)w->getStartingBoxes();
-		}
-		else if (const AIUpdateInterface *ai = obj->getAI())
-			if (const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface())
-			{
-				// OpenCNC (Playtest-6 #1, 0x71C8D0 -> 0x5292B0, E1) a miner's load as the original shows it: CARRYING with any,
-				// MONEY_STORED_AMOUNT_1..4 all set at once (> 0, >= 1/4, >= 1/2, >= 3/4 of its DeliveryCapacity), from what
-				// its load is worth frame by frame (the mine's loading, the refinery's unloading; the Japanese miner has
-				// AMOUNT_1 only); GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: one of them by the boxes, as before
-				const RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of(obj);
-				if (ra3MinerDockOreDrawOn() && miner != nullptr && miner->getDeliveryCapacity() > 0)
-				{
-					const Real load = (Real)miner->getCargoValue() / (Real)miner->getDeliveryCapacity();
-					if (load > 0)
-					{
-						now.set(MODELCONDITION_CARRYING);
-						now.set(MODELCONDITION_MONEY_STORED_AMOUNT_1);
-						if (load >= 0.25f)
-							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_2);
-						if (load >= 0.5f)
-							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_3);
-						if (load >= 0.75f)
-							now.set(MODELCONDITION_MONEY_STORED_AMOUNT_4);
-					}
-				}
-				else if (truck->getMaxBoxes() > 0)
-					full = (Real)truck->getNumberBoxes() / (Real)truck->getMaxBoxes();
-			}
-		if (full > 0)
-			now.set(full > 0.75f ? MODELCONDITION_MONEY_STORED_AMOUNT_4 : full > 0.5f ? MODELCONDITION_MONEY_STORED_AMOUNT_3 :
-			        full > 0.25f ? MODELCONDITION_MONEY_STORED_AMOUNT_2 : MODELCONDITION_MONEY_STORED_AMOUNT_1);
-	}
-	// OpenCNC (multi-game 1.3.10b): Command & Conquer 3's and Kane's Wrath's FLYING: in the air (an airborne target: the
-	// Shadows on their gliders, the Orcas); LOCOMOTOR_NORMAL_UPGRADED: with its upgraded locomotor set (the Shadows'
-	// gliders open)
-	if (obj && TheGlobalData->m_ra3Only && Sage::structuredGame(Sage::currentGame()))
-	{
-		if (obj->isAirborneTarget())
-			now.set(MODELCONDITION_FLYING);
-		if (const AIUpdateInterface *ai = obj->getAI())
-		{
-			if (ai->getCurLocomotorSetType() == LOCOMOTORSET_NORMAL_UPGRADED)
-				now.set(MODELCONDITION_LOCOMOTOR_NORMAL_UPGRADED);
-		}
-	}
-	if (obj && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
-	{
-		if (const AIUpdateInterface *ai = obj->getAI())
-		{
-			// OpenCNC (Soviet Playtest-20 S15: retail bit 394 LOCOMOTOR_TAXIING, 0x00BE0F20)
-			// Suppresses MiG (SovietFighterAircraft) airborne hover/sway idle animation while parked/taxiing on airfield!
-			const char *migParkedOld = GGC_LOGIC_ENV("GGC_RA3_MIG_PARKED_ANIM_OLD");
-			if (!(migParkedOld != nullptr && migParkedOld[0] == '1') && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
-				now.set(MODELCONDITION_LOCOMOTOR_TAXIING);
-		}
-	}
-	if (const AIUpdateInterface *ai = obj ? obj->getAI() : nullptr)
-		if (const Object *victim = ai->getCurrentVictim())
-			if (victim->isAirborneTarget())
-				now.set(MODELCONDITION_AIM_HIGH);
-	static const ModelConditionFlagType FIRING[3] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C};
-	static const ModelConditionFlagType PREATTACK[3] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C};
-	static const ModelConditionFlagType BETWEEN[3] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
-	                                             MODELCONDITION_BETWEEN_FIRING_SHOTS_C};
-	static const ModelConditionFlagType RELOADING[3] = {MODELCONDITION_RELOADING_A, MODELCONDITION_RELOADING_B, MODELCONDITION_RELOADING_C};
-	static const ModelConditionFlagType OR_PREATTACK[3] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
-	                                                  MODELCONDITION_FIRING_OR_PREATTACK_C};
-	static const ModelConditionFlagType OR_RELOADING[3] = {MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
-	                                                  MODELCONDITION_FIRING_OR_RELOADING_C};
-	for (Int k = 0; k < 3; ++k)
-	{
-		if (now.test(FIRING[k]) || now.test(PREATTACK[k]))
-			now.set(OR_PREATTACK[k]);
-		if (now.test(FIRING[k]) || now.test(BETWEEN[k]) || now.test(RELOADING[k]))
-			now.set(OR_RELOADING[k]);
-	}
-	return now;
-}
-
-//-------------------------------------------------------------------------------------------------
 void Drawable::setID( DrawableID id )
 {
 
@@ -5622,26 +4361,10 @@ void Drawable::reactToGeometryChange()
 }
 
 //-------------------------------------------------------------------------------------------------
-void Drawable::applyRA3Bounce(Real bounceAmount, Real bounceAngle)
-{
-	if (bounceAmount != 0.0f)
-	{
-		if (getObject())
-			bounceAngle -= getObject()->getOrientation();
-		bounceAngle += PI;
-		if (m_locoInfo)
-		{
-			m_locoInfo->m_accelerationPitchRate += bounceAmount * Cos(bounceAngle);
-			m_locoInfo->m_accelerationRollRate += bounceAmount * Sin(bounceAngle);
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
 Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, Real recoilAmount, Real recoilAngle, const Coord3D* victimPos, Real damageRadius)
 {
-	if (wslot >= 0 && wslot < WEAPONSLOT_COUNT)
-		m_lastFiredBarrel[wslot] = specificBarrelToUse >= 0 ? specificBarrelToUse : 0;
+	if (m_extension)
+		m_extension->weaponFired(wslot, specificBarrelToUse);
 	if (recoilAmount != 0.0f)
 	{
 		// adjust recoil from absolute to relative.
@@ -5662,11 +4385,11 @@ Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse,
 		if (di && di->handleWeaponFireFX(wslot, specificBarrelToUse, fxl, weaponSpeed, victimPos, damageRadius))
 			return true;
 	}
-	// OpenCNC: Red Alert 3 models
+	// those without an ObjectDrawInterface
 	for (DrawModule** dm = getDrawModules(); *dm; ++dm)
 	{
 		WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
-		if (wi && wi->handleWeaponFireFX(wslot, specificBarrelToUse, fxl, weaponSpeed, victimPos, damageRadius))
+		if (wi && wi->handleWeaponFireFX(wslot, specificBarrelToUse, nullptr, weaponSpeed, victimPos, damageRadius))
 			return true;
 	}
 	return false;
@@ -5682,7 +4405,7 @@ Int Drawable::getBarrelCount(WeaponSlotType wslot) const
 		if (count != 0)
 			return count;
 	}
-	// OpenCNC: Red Alert 3 models
+	// those without an ObjectDrawInterface
 	for (const DrawModule** dm = getDrawModules(); *dm; ++dm)
 	{
 		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
@@ -5879,12 +4602,8 @@ void Drawable::clearCustomSoundAmbient( bool restartSound )
 void Drawable::startAmbientSound(BodyDamageType dt, TimeOfDay tod, Bool onlyIfPermanent)
 {
 	stopAmbientSound();
-
-	for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
-		if (TheAudio)
-			TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
-	m_ra3MoveLoops.clear();
-	m_ra3MoveLoopState = 0;
+	if (m_extension)
+		m_extension->stopSounds();
 
   Bool trySound = FALSE;
 
@@ -6019,12 +4738,8 @@ void Drawable::enableAmbientSound( Bool enable )
 	else
 	{
 		stopAmbientSound();
-
-	for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
-		if (TheAudio)
-			TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
-	m_ra3MoveLoops.clear();
-	m_ra3MoveLoopState = 0;
+		if (m_extension)
+			m_extension->stopSounds();
 	}
 }
 
@@ -6365,16 +5080,8 @@ void Drawable::xfer( Xfer *xfer )
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	// OpenCNC (E243 12-13, V1 CREATE_FX) a loaded drawable has played its onCreate effects (not saved: the format as it is)
-	if( xfer->getXferMode() == XFER_LOAD )
-	{
-		m_ra3CreateFXState = 1;
-		for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
-			if (TheAudio)
-				TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
-		m_ra3MoveLoops.clear();
-		m_ra3MoveLoopState = 0;
-	}
+	if( xfer->getXferMode() == XFER_LOAD && m_extension )
+		m_extension->loading();
 
 	//Wow, because the constructor creates the ambient sound, the xfer can
 	//change the ID the sound points to, therefore, we must remove it now
@@ -6904,12 +5611,8 @@ void Drawable::loadPostProcess()
 	else
 	{
 		stopAmbientSound();
-
-	for (size_t ml = 0; ml < m_ra3MoveLoops.size(); ++ml)
-		if (TheAudio)
-			TheAudio->removeAudioEvent(m_ra3MoveLoops[ml]);
-	m_ra3MoveLoops.clear();
-	m_ra3MoveLoopState = 0;
+		if (m_extension)
+			m_extension->stopSounds();
 	}
 
 }
@@ -7159,3 +5862,15 @@ void TintEnvelope::loadPostProcess()
 
 }
 
+//-------------------------------------------------------------------------------------------------
+DrawableExtension::Creator DrawableExtension::s_creator = nullptr;
+
+DrawableExtension *DrawableExtension::attach(Drawable *draw)
+{
+	if (draw->m_extension == nullptr)
+		draw->m_extension = create(draw, draw->getTemplate(), TRUE);
+	return draw->m_extension;
+}
+
+DrawableLocoInfo *&DrawableExtension::locoInfoOf(Drawable *draw) { return draw->m_locoInfo; }
+TintEnvelope *&DrawableExtension::colorTintOf(Drawable *draw) { return draw->m_colorTintEnvelope; }

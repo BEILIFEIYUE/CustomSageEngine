@@ -75,6 +75,8 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3LocomotorTemplate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Scripts.h"
@@ -86,7 +88,7 @@
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3WallPiece.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (e19_exp) lastFailedAt
 
 #include <algorithm>
@@ -97,6 +99,8 @@
 #include "Common/LogicSwitch.h"	// (e16_ai) GGC_LOGIC_ENV
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (e16_ai) IMMOBILE / IMMOBILE_ALLOW_ROTATE
 #include "GameLogic/AIPathfind.h"	// (rules 4, E148 12-04: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -122,13 +126,24 @@ Int movesOf(const Object *o)
 		return RA3AI::MOVES_AIR;
 	Bool land = FALSE, water = FALSE;
 	AIUpdateModuleData *ai = const_cast<ThingTemplate *>(o->getTemplate())->friend_getAIModuleInfo();
-	const LocomotorTemplateVector *locos = ai ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr;
-	if (locos)
+	const RA3AIUpdateModuleData *ra3Ai = dynamic_cast<const RA3AIUpdateModuleData *>(ai);
+	if (const RA3LocomotorSetTemplateVector *ra3Locos = ra3Ai ? ra3Ai->findRA3LocomotorSetVector(LOCOMOTORSET_NORMAL) : nullptr)
+	{
+		for (const RA3LocomotorSetTemplateEntry &e : *ra3Locos)
+			if (e.m_template)
+			{
+				land = land || (e.m_template->getSurfaceMask() & LOCOMOTORSURFACE_GROUND) != 0;
+				water = water || (e.m_template->getSurfaceMask() & LOCOMOTORSURFACE_WATER) != 0;
+			}
+	}
+	else if (const LocomotorTemplateVector *locos = ai ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr)
+	{
 		for (const LocomotorTemplate *l : *locos)
 		{
 			land = land || (l->getSurfaceMask() & LOCOMOTORSURFACE_GROUND) != 0;
 			water = water || (l->getSurfaceMask() & LOCOMOTORSURFACE_WATER) != 0;
 		}
+	}
 	return land && water ? RA3AI::MOVES_AMPHIBIOUS : water ? RA3AI::MOVES_WATER : RA3AI::MOVES_LAND;
 }
 
@@ -411,7 +426,7 @@ Bool RA3AIPlayer::findTargetSpot( const RA3AI::TargetDef &def, Coord3D &outPos, 
 		}
 		case RA3AI::T_CRATE:
 		{
-			static const Int ra3CrateBit = ThingTemplate::ra3KindOfBit("CRATE");
+			static const Int ra3CrateBit = RA3GameObjectTemplate::kindOfBit("CRATE");
 			Object *best = nullptr;
 			Real bestD = 0.0f;
 			for (const Seen &s : m_seen)
@@ -420,7 +435,7 @@ Bool RA3AIPlayer::findTargetSpot( const RA3AI::TargetDef &def, Coord3D &outPos, 
 				if (!o || o->isEffectivelyDead() || isUsed(o->getID()))
 					continue;
 				const Bool isCrate = o->isKindOf(KINDOF_CRATE) ||
-					(ra3CrateBit >= 0 && o->getTemplate() && o->getTemplate()->hasRA3KindOfBit(ra3CrateBit));
+					(ra3CrateBit >= 0 && o->getTemplate() && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(ra3CrateBit));
 				if (!isCrate)
 					continue;
 				const Real d = haveHome ? distance2(*o->getPosition(), home) : 0.0f;
@@ -1852,7 +1867,7 @@ void RA3AIPlayer::updateExpansion( size_t i )
 			const RA3AI::Unpacks &un = RA3AI::unpacksOf(u->getTemplate());
 			if (!un.building || u->isDisabled() || RA3AI::usingPower(u) || !u->getAI())
 				continue;
-			SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(un.power);
+			RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, un.power);
 			if (!spm || !spm->isReady())
 				continue;
 			// (rules 4, e19_exp) its ability's last failure at a place (no room there, or it got no nearer: lastFailedAt), not

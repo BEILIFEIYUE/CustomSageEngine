@@ -26,7 +26,6 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/GameLogic.h"
@@ -49,11 +48,15 @@
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 #include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
-#include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
+#include "GameLogic/RA3Locomotor.h"	// (E224) the pull's speed factor
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include <algorithm>	// (E224) the waiting list's sort
 #include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
 #include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 
 namespace
 {
@@ -327,11 +330,11 @@ Bool ra3StrafeLog()
 /// beyond RestrictedHeightRange or below 0 (Weapon::getRA3Reach's, without the owner's weapon bonus: a temporary weapon, STAND-IN)
 Real ra3TemplateReach(const WeaponTemplate *w, Real dz)
 {
-	const Real minHeight = w->getRA3RangeBonusMinHeight();
+	const Real minHeight = RA3WeaponTemplate::of(w).getRA3RangeBonusMinHeight();
 	Real reach = w->getUnmodifiedAttackRange() - 5.0f;
 	if (-dz >= minHeight)
-		reach += w->getRA3RangeBonus() + (-dz - minHeight) * w->getRA3RangeBonusPerFoot();
-	const Real restricted = w->getRA3RestrictedHeightRange();
+		reach += RA3WeaponTemplate::of(w).getRA3RangeBonus() + (-dz - minHeight) * RA3WeaponTemplate::of(w).getRA3RangeBonusPerFoot();
+	const Real restricted = RA3WeaponTemplate::of(w).getRA3RestrictedHeightRange();
 	if ((restricted > 0.0f && fabsf(dz) > restricted) || reach < 0.0f)
 		reach = 0.0f;
 	return reach;
@@ -378,7 +381,7 @@ void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real
 	m_speed = 0;
 	if (AIUpdateInterface *ai = obj->getAI())
 	{
-		if (!ai->getCurLocomotor())
+		if (!ai->hasCurLocomotor())
 			ai->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 		m_speed = ai->getCurLocomotorSpeed();
 	}
@@ -386,7 +389,8 @@ void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real
 		m_speed = 5.0f;
 	if (ra3StrafeDiveFlightOn() && getRA3StrafeAreaUpdateModuleData()->m_ra3DivingFloor > 0.0001f && m_height <= 0.0f)
 	{
-		Locomotor *loco = obj->getAI() ? obj->getAI()->getCurLocomotor() : nullptr;
+		RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj);
+		RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 		if (loco != nullptr && loco->getPreferredHeight() > 0.0f)
 			m_height = loco->getPreferredHeight();
 	}
@@ -413,7 +417,7 @@ void RA3StrafeAreaUpdate::attack()
 {
 	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1: r44_result_A (b) / r47_result_A-cont 5-3 (c), E1) its weapon is a state
 	// weapon (6FE970 makes StrafeAreaUpdate's): the temporary one fired for it here draws as before (WeaponStore::RA3StateWeaponScope)
-	const WeaponStore::RA3StateWeaponScope ra3StateWeapon;
+	const RA3WeaponTemplateStore::RA3StateWeaponScope ra3StateWeapon;
 	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
 	Object *obj = getObject();
 	const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
@@ -435,7 +439,7 @@ void RA3StrafeAreaUpdate::attack()
 		Coord3D to = m_aim;
 		ra3SeedChoice(to, chosen);
 		to.z = groundUnder(to);
-		RA3BezierProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
+		RA3BezierProjectileUpdate *selfFly = RA3WeaponTemplate::of(w).isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
 		if (selfFly)
 		{
 			if (selfFly->launch(w, chosen, to))
@@ -476,7 +480,7 @@ void RA3StrafeAreaUpdate::attack()
 	}
 	at.z = groundUnder(at);
 	// the plane itself (a kamikaze dive): its RA3BezierProjectileUpdate flies it there
-	RA3BezierProjectileUpdate *self = w->isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
+	RA3BezierProjectileUpdate *self = RA3WeaponTemplate::of(w).isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
 	if (self)
 	{
 		if (self->launch(w, victim, at))
@@ -611,7 +615,7 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 {
 	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1: r44_result_A (b) / r47_result_A-cont 5-3 (c), E1) its weapon is a state
 	// weapon (6FE970 makes StrafeAreaUpdate's): the temporary one fired for it here draws as before (WeaponStore::RA3StateWeaponScope)
-	const WeaponStore::RA3StateWeaponScope ra3StateWeapon;
+	const RA3WeaponTemplateStore::RA3StateWeaponScope ra3StateWeapon;
 	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
 	Object *obj = getObject();
 	const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
@@ -634,7 +638,7 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 		if (lo < 0.0f)
 			lo = 0.0f;
 		lo = obj->testStatus(OBJECT_STATUS_AIRBORNE_TARGET) ? 0.0f : lo * lo;
-		const Real d2 = w->isRA3UseCenterForRangeCheck() ? dx * dx + dy * dy : dx * dx + dy * dy + dz * dz;
+		const Real d2 = RA3WeaponTemplate::of(w).isRA3UseCenterForRangeCheck() ? dx * dx + dy * dy : dx * dx + dy * dy + dz * dz;
 		if (lo - 1.0f <= d2 && reach * reach >= d2)
 		{
 			// OpenCNC (rules 4, E247 12-13, STRAFE_FIRE_FRAME: t50e FS, E3) handed now, fired at the start of its next update (update:
@@ -650,7 +654,7 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 			else
 			{
 				// (E251 12-14, SHOT_NORANGE) GGC_RA3_STRAFE_FIRE_FRAME_OLD=1: this shot tests the range as the HEAD's (Weapon::RA3KeepRangeScope)
-				const Weapon::RA3KeepRangeScope ra3KeepRange(TRUE);
+				const RA3Weapon::RA3KeepRangeScope ra3KeepRange(TRUE);
 				if (ra3StrafeShot(w))
 					return;
 			}
@@ -698,7 +702,7 @@ Bool RA3StrafeAreaUpdate::ra3StrafeShot(const WeaponTemplate *w)
 	if (ra3StrafeLog())
 		fprintf(stderr, "[ra3strafe] frame %u plane %u fires %s at %.2f %.2f %.2f jitter %.3f %.3f\n", TheGameLogic->getFrame(),
 				(unsigned)obj->getID(), w->getName().str(), at.x, at.y, at.z, jx, jy);
-	RA3BezierProjectileUpdate *selfFly = w->isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
+	RA3BezierProjectileUpdate *selfFly = RA3WeaponTemplate::of(w).isRA3ProjectileSelf() ? RA3BezierProjectileUpdate::of(obj) : nullptr;
 	if (selfFly)
 	{
 		if (selfFly->launch(w, nullptr, at))
@@ -781,7 +785,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 	if (m_ra3FirePending)
 	{
 		m_ra3FirePending = FALSE;
-		const WeaponStore::RA3StateWeaponScope ra3StateWeapon;
+		const RA3WeaponTemplateStore::RA3StateWeaponScope ra3StateWeapon;
 		const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
 		if (w && ra3StrafeShot(w))
 			return UPDATE_SLEEP_FOREVER;
@@ -842,7 +846,8 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 		if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &water) && water > base)
 			base = water;
 		const Real desiredH = (m_phase == RA3_STRAFING || m_phase == RA3_PULLING_UP) ? m_ra3Height : m_height;
-		Locomotor *loco = obj->getAI() ? obj->getAI()->getCurLocomotor() : nullptr;
+		RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj);
+		RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 		const Real damping = (loco != nullptr && obj->testStatus(OBJECT_STATUS_AIRBORNE_TARGET) &&
 			loco->getLocomotorTemplate() != nullptr && loco->getLocomotorTemplate()->getRA3LookAheadMult() != 0.0f)
 			? loco->getPreferredHeightDamping() : 1.0f;

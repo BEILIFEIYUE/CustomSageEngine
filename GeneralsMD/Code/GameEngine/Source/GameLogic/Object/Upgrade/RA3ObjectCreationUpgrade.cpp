@@ -27,7 +27,7 @@
 
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectCreationUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -35,7 +35,7 @@ void RA3ObjectCreationUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
 	RA3UpgradeModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "UpgradeObject", INI::parseObjectCreationList, nullptr, offsetof(RA3ObjectCreationUpgradeModuleData, m_ocl) },
+		{ "UpgradeObject", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3ObjectCreationUpgradeModuleData, m_ocl) },
 		{ "Delay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ObjectCreationUpgradeModuleData, m_delay) },
 		{ "RemoveUpgrade", INI::parseAsciiString, nullptr, offsetof(RA3ObjectCreationUpgradeModuleData, m_removeUpgrade) },
 		{ "GrantUpgrade", INI::parseAsciiString, nullptr, offsetof(RA3ObjectCreationUpgradeModuleData, m_grantUpgrade) },
@@ -71,7 +71,7 @@ void RA3ObjectCreationUpgrade::upgradeImplementation()
 {
 	const RA3ObjectCreationUpgradeModuleData *d = getRA3ObjectCreationUpgradeModuleData();
 	if (d && d->m_ocl)
-		ObjectCreationList::create(d->m_ocl, getObject(), nullptr);
+		RA3ObjectCreationList::create(d->m_ocl, getObject(), nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -54,6 +54,9 @@
 #include <string>
 #include <vector>
 #include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 namespace
 {
@@ -283,7 +286,7 @@ Int engineSlotOf(const RA3ModelDrawModuleData *d, Int slotId, Int ordering)
 Coord3D weaponOrigin(const Drawable *draw, WeaponSlotType wslot, const std::string &bone)
 {
 	static const bool firstOnly = getenv("GGC_RA3_TRACER_BARREL_OLD") && getenv("GGC_RA3_TRACER_BARREL_OLD")[0] == '1';
-	const Int barrel = firstOnly || !draw ? 0 : draw->getLastFiredBarrel(wslot);
+	const Int barrel = firstOnly || !draw ? 0 : RA3DrawableExtension::lastFiredBarrel(draw, wslot);
 	Matrix3D m;
 	if ((!bone.empty() && RA3ModelDraw::boneWorld(draw, bone.c_str(), m)) || RA3ModelDraw::weaponBoneWorld(draw, wslot, barrel, m) ||
 	    (barrel != 0 && RA3ModelDraw::weaponBoneWorld(draw, wslot, 0, m)))
@@ -451,9 +454,9 @@ bool resolveTracerTarget(const Object *obj, const Weapon *w, Coord3D &to, float 
 		return false;
 	if (obj->isDisabled() && !obj->isDisabledByType(DISABLED_HELD))
 		return false;
-	if (w && !w->ra3TargetLost())
+	if (w && !RA3Weapon::orNone(w).ra3TargetLost())
 	{
-		const ObjectID aimedID = w->ra3AimedTargetID();
+		const ObjectID aimedID = RA3Weapon::orNone(w).ra3AimedTargetID();
 		if (aimedID != INVALID_ID && TheGameLogic)
 		{
 			if (const Object *victim = TheGameLogic->findObjectByID(aimedID))
@@ -505,10 +508,10 @@ bool resolveTracerTarget(const Object *obj, const Weapon *w, Coord3D &to, float 
 			return true;
 		}
 	}
-	if (w && (w->ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)))
+	if (w && (RA3Weapon::orNone(w).ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)))
 	{
 		Coord3D pt = {0.0f, 0.0f, 0.0f};
-		if (w->ra3AimedTargetPoint(pt))
+		if (RA3Weapon::orNone(w).ra3AimedTargetPoint(pt))
 		{
 			to = pt;
 			return true;
@@ -527,7 +530,7 @@ void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj, cons
 		static int told = 0;
 		if (told++ < 200)
 			fprintf(stderr, "[ra3beams] frame %u: a tracer of %s from %.1f %.1f %.1f (barrel %d)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
-			        draw->getTemplate()->getName().str(), from.x, from.y, from.z, draw->getLastFiredBarrel(slot));
+			        draw->getTemplate()->getName().str(), from.x, from.y, from.z, RA3DrawableExtension::lastFiredBarrel(draw, slot));
 	}
 	Coord3D to;
 	bool hasTarget = false;
@@ -743,8 +746,8 @@ void RA3TracerDraw::renderAll(CameraClass *camera)
 			const bool gateReload = !(hammerMgOld != nullptr && hammerMgOld[0] == '1') &&
 				TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
 			const bool stillFiring = !strictLoss ||
-				(hasLiveTarget && !w->ra3TargetLost() && !(gateReload && w->ra3MachineStateNow() == 5) &&
-				 (w->ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)));
+				(hasLiveTarget && !RA3Weapon::orNone(w).ra3TargetLost() && !(gateReload && RA3Weapon::orNone(w).ra3MachineStateNow() == 5) &&
+				 (RA3Weapon::orNone(w).ra3MachineStateNow() == 2 || obj->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON) || obj->testStatus(OBJECT_STATUS_IS_ATTACKING)));
 			if (shot != 0 && now - shot <= 9 && stillFiring)
 			{
 				r.pending += frames * (r.look.minRate + (r.look.maxRate - r.look.minRate) * r.rand01());

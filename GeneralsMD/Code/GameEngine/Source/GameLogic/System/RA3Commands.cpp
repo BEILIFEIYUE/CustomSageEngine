@@ -26,18 +26,17 @@
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
 #include "Common/Recorder.h"
-#include "Common/Science.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3ChronoSpecialPower.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
@@ -51,6 +50,7 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (E256 12-14, CANCEL_ABILITY_CMD) 77 / 93
 #include "GameLogic/RA3Scripts.h"
 #include "Common/RA3OriginalReplay.h"	// (rules 4, E114 11-30: an original replay plays)
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <cstdio>
 
@@ -116,10 +116,10 @@ const ThingTemplate *templateArg(GameMessage *msg, Int index)
 	return id ? TheThingFactory->findByTemplateID(static_cast<UnsignedShort>(id)) : nullptr;
 }
 
-const UpgradeTemplate *upgradeArg(GameMessage *msg, Int index)
+const RA3UpgradeTemplate *upgradeArg(GameMessage *msg, Int index)
 {
 	const Int key = msg->getArgument(index)->integer;
-	return key ? TheUpgradeCenter->findUpgradeByKey(static_cast<NameKeyType>(key)) : nullptr;
+	return (key && TheRA3UpgradeCenter) ? TheRA3UpgradeCenter->findUpgradeByKey(static_cast<NameKeyType>(key)) : nullptr;
 }
 
 const char *nameOf(const ThingTemplate *t)
@@ -148,7 +148,7 @@ Int templateIdOf(const ThingTemplate *t)
 	return t ? static_cast<Int>(t->getTemplateID()) : 0;
 }
 
-Int upgradeKeyOf(const UpgradeTemplate *u)
+Int upgradeKeyOf(const RA3UpgradeTemplate *u)
 {
 	return u ? static_cast<Int>(u->getUpgradeNameKey()) : 0;
 }
@@ -266,7 +266,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// (rules 4, E90 11-29, R42C-9b) a unit: the original's right click (ProductionUpdate::ra3Hold: every one of them not
 			// done on hold, or, none left to hold, the last of them taken off); going on: every one of them
 			const ThingTemplate *t = templateArg(msg, 1);
-			const UpgradeTemplate *u = upgradeArg(msg, 2);
+			const RA3UpgradeTemplate *u = upgradeArg(msg, 2);
 			const Bool onHold = msg->getArgument(3)->boolean;
 			RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
@@ -371,24 +371,24 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 		{
 			// as the upgrade's button: in its command set, the money, not had yet; a construction yard: its main queue
 			// free
-			const UpgradeTemplate *u = upgradeArg(msg, 1);
-			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const RA3UpgradeTemplate *u = upgradeArg(msg, 1);
+			RA3ProductionUpdate *pu = RA3ProductionUpdate::of(o);
 			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 			what = u ? u->getUpgradeName().str() : "?";
 			// (rules 4, E83 11-29, UG-1) not the money when it is paid for as it is made (ProductionUpdate::ra3UpgradePaysAsBuilt;
 			// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
-			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceUpgrade(u) ? "no button for it"
+			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !RA3ObjectExtension::canProduceUpgrade(o, u) ? "no button for it"
 			    : (RA3Scripts::hasRA3Scripts() && !RA3Scripts::isUpgradeAllowedForPlayer(player, u)) ? "disallowed by script"
 			    : !RA3ProductionUpdate::upgradePaysAsBuilt(o) && u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
-			    : cq && cq->mainBusy() ? "its queue is busy building" : !pu->queueUpgrade(u) ? "cannot queue it" : nullptr;
+			    : cq && cq->mainBusy() ? "its queue is busy building" : !pu->queueRA3Upgrade(u) ? "cannot queue it" : nullptr;
 			break;
 		}
 		case GameMessage::MSG_RA3_CANCEL_RESEARCH:
 		{
-			const UpgradeTemplate *u = upgradeArg(msg, 1);
-			ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+			const RA3UpgradeTemplate *u = upgradeArg(msg, 1);
+			RA3ProductionUpdate *pu = RA3ProductionUpdate::of(o);
 			what = u ? u->getUpgradeName().str() : "?";
-			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : pu->cancelUpgrade(u) ? nullptr : "not being researched";
+			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : pu->cancelRA3Upgrade(u) ? nullptr : "not being researched";
 			break;
 		}
 		case GameMessage::MSG_RA3_SELL:
@@ -411,12 +411,13 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 		{
 			// as its button: the protocol it needs bought, the power ready (Generals' MSG_DO_SPECIAL_POWER* take only
 			// Generals' kinds of powers)
-			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplateByID(
-				static_cast<UnsignedInt>(msg->getArgument(1)->integer));
+			const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore
+				? TheRA3SpecialPowerStore->findSpecialPowerTemplateByID(static_cast<UnsignedInt>(msg->getArgument(1)->integer))
+				: nullptr;
 			const Int mode = msg->getArgument(2)->integer;
 			if (mode == -1)
 			{
-				SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+				RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 				what = sp ? sp->getName().str() : "?";
 				if (!sp || !spm)
 					why = !sp ? "no such power" : "it has not got it";
@@ -429,16 +430,9 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			Coord3D at = msg->getArgument(3)->location;
 			Object *target = mode == 2 ? TheGameLogic->findObjectByID(msg->getArgument(4)->objectID) : nullptr;
 			const Real angle = msg->getArgument(5)->real;
-			// OpenCNC (E121 11-30, the interface package BTN-2) the places after the first (the sweep's second); GGC_RA3_CMD_LOG=1
-			// tells them. (rules 4, E133 12-01, BTN-2's logic half / R44A-15: r44_result_A-cont 8.1; GGC_RA3_SWEEP_PATHLINE_OLD) a
-			// command at a place with more (the original's 562): all of them to the power (SpecialPowerModuleInterface::
-			// ra3DoSpecialPowerAtPoints: the interface's +0x3C, 709EB0 / 7B6010); =1: the first only, as before
 			std::vector<Coord3D> more;
 			extraPoints(msg, more);
 			const Bool points = mode == 1 && !more.empty() && RA3SpecialPowerModule::ra3PathLineOn();
-			// (rules 4, E133 12-01, R44A-16: r44_result_A 5-(a); GGC_RA3_SP_MULTIPOINT_OLD) not checked per place: 8051A0 calls 838460
-			// (7D9910's place checks) for each and drops the answer (805230, E2); only 7176C0 -> 83FA00 -> 7204C0 asks (the why chain
-			// below, ra3TargetValid's only83FA00); =1: checked at the first as a command at one place
 			const Bool unchecked = mode == 1 && !more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn();
 			{
 				static const bool tell = getenv("GGC_RA3_CMD_LOG") && getenv("GGC_RA3_CMD_LOG")[0] == '1';
@@ -447,24 +441,18 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 							TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)msg->getArgument(1)->integer, (unsigned)more.size(), at.x, at.y,
 							points ? "all to the power" : "not used yet");
 			}
-			SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+			RA3SpecialPowerModule *spm = sp ? RA3ObjectExtension::specialPowerModule(o, sp) : nullptr;
 			if (sp)
 				powerName = sp->getName();
 			what = sp ? powerName.str() : "?";
 			why = !sp ? "no such power" : !spm ? "it has not got it"
 			    : (RA3Scripts::hasRA3Scripts() && RA3Scripts::specialPowerAvailabilityForPlayer(player, powerName.str()) != RA3Scripts::POWER_AVAIL_AVAILABLE) ? "power locked by script"
-			    : sp->getRequiredScience() != SCIENCE_INVALID && !player->hasScience(sp->getRequiredScience()) ? "its protocol not bought"
+			    : !sp->playerTechAllows(player) ? "its protocol not bought"
 			    : !spm->isReady() ? "not ready" : mode == 2 && (!target || target->isEffectivelyDead()) ? "no such target"
-			    // OpenCNC (rules 4, MC-1 L1) its GameDependency's other fields (SpecialPowerTemplate::ra3DepAllows)
+			    // OpenCNC (rules 4, MC-1 L1) its GameDependency's other fields (RA3SpecialPowerTemplate::ra3DepAllows)
 			    : !sp->ra3DepAllows(o) ? "its GameDependency's conditions"
 			    // (R11.2 (7)) its conditions: its own statuses (PreventConditions, RequiredConditions), its target's
 			    : !sp->ra3UserAllows(o) ? "not in its state" : !sp->ra3TargetAllows(target) ? "not on its target's state" : nullptr;
-			// OpenCNC (rules 4, E114 11-30, the special-power target validity package; r43_result_A 4.0, SPT-1..8 / 16) the original's
-			// per-unit check of the command (81D5E0 -> 7D9910 / 7D9C50 / 7D9DB0): the parts asked nowhere else
-			// (SpecialPowerModule::ra3TargetValid); refused: dropped, no recharge, no cost. While an original replay plays, every
-			// player's command (the original's interface asked the same first): carried out, our refusal logged ("[ra3power] ...
-			// would refuse"; E114 round 2, STP-17). (E121 11-30, STP-20) The human interface's command too: E114 round 2's exemption of
-			// its TargetType (STP-12) removed with BTN-3 (the power bar aims OBJECT powers at objects); the 7th argument not read
 			if (!why)
 			{
 				Coord3D place = at;
@@ -492,8 +480,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					all.insert(all.end(), more.begin(), more.end());
 					for (Coord3D &c : all)
 						c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
-					if (RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
-						ra3sp->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), 0);
+					spm->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), 0);
 				}
 				else if (mode == 1)
 				{
@@ -575,7 +562,7 @@ void RA3Commands::postPlaceLine(const Object *yard, const ThingTemplate *what, c
 	}
 }
 
-void RA3Commands::postHold(const Object *o, const ThingTemplate *what, const UpgradeTemplate *upgrade, Bool onHold)
+void RA3Commands::postHold(const Object *o, const ThingTemplate *what, const RA3UpgradeTemplate *upgrade, Bool onHold)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_HOLD))
 	{
@@ -607,7 +594,7 @@ void RA3Commands::postCancelProduce(const Object *factory, const ThingTemplate *
 	}
 }
 
-void RA3Commands::postResearch(const Object *building, const UpgradeTemplate *upgrade)
+void RA3Commands::postResearch(const Object *building, const RA3UpgradeTemplate *upgrade)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_RESEARCH))
 	{
@@ -616,7 +603,7 @@ void RA3Commands::postResearch(const Object *building, const UpgradeTemplate *up
 	}
 }
 
-void RA3Commands::postCancelResearch(const Object *building, const UpgradeTemplate *upgrade)
+void RA3Commands::postCancelResearch(const Object *building, const RA3UpgradeTemplate *upgrade)
 {
 	if (GameMessage *m = post(GameMessage::MSG_RA3_CANCEL_RESEARCH))
 	{
@@ -728,10 +715,10 @@ void RA3Commands::startReverseMoves(const std::vector<ObjectID> &ids)
 	for (ObjectID id : ids)
 	{
 		Object *o = TheGameLogic->findObjectByID(id);
-		AIUpdateInterface *ai = o ? o->getAI() : nullptr;
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(o);
+		const RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 		if (loco && loco->ra3CanReverseMove())
-			RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove(TRUE);
+			ra3Ai->setRA3ReverseMove(TRUE);
 	}
 }
 
@@ -754,7 +741,7 @@ void RA3Commands::postEnter(const Object *into)
 	}
 }
 
-void RA3Commands::postPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target,
+void RA3Commands::postPower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at, const Object *target,
 							Real angle, const std::vector<Coord3D> *more)
 {
 	if (!power)
@@ -779,7 +766,7 @@ void RA3Commands::postPower(const Object *source, const SpecialPowerTemplate *po
 	}
 }
 
-void RA3Commands::postCancelPower(const Object *source, const SpecialPowerTemplate *power)
+void RA3Commands::postCancelPower(const Object *source, const RA3SpecialPowerTemplate *power)
 {
 	if (!power)
 		return;
@@ -795,7 +782,7 @@ void RA3Commands::postCancelPower(const Object *source, const SpecialPowerTempla
 	}
 }
 
-void RA3Commands::postScenarioPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target,
+void RA3Commands::postScenarioPower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at, const Object *target,
 									Real angle, const std::vector<Coord3D> *more)
 {
 	if (!power)
@@ -833,10 +820,12 @@ void RA3Commands::extraPoints(const GameMessage *msg, std::vector<Coord3D> &out)
 			out.push_back(m->getArgument(8 + i)->location);
 }
 
-void RA3Commands::postPurchaseProtocol(Int science)
+void RA3Commands::postPurchaseProtocol(const RA3PlayerTech *tech)
 {
+	if (!tech)
+		return;
 	if (GameMessage *m = post(GameMessage::MSG_PURCHASE_SCIENCE))
-		m->appendIntegerArgument(science);
+		m->appendIntegerArgument(static_cast<Int>(tech->getNameKey()));
 }
 
 void RA3Commands::postRallyPoint(const Object *building, const Coord3D &where)

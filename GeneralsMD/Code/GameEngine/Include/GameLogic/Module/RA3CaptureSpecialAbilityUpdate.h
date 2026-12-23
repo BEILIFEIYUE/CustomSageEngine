@@ -23,15 +23,16 @@
 
 #pragma once
 
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/UpdateModule.h"
 
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3CaptureSpecialAbilityUpdateModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	Real m_startAbilityRange = 0.0f;
 	UnsignedInt m_preparationFrames = 0;
 	UnsignedInt m_unpackFrames = 0;
@@ -41,7 +42,8 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3CaptureSpecialAbilityUpdate : public SpecialPowerUpdateModule
+class RA3CaptureSpecialAbilityUpdate : public UpdateModule,
+                                       public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3CaptureSpecialAbilityUpdate, "RA3CaptureSpecialAbilityUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3CaptureSpecialAbilityUpdate, RA3CaptureSpecialAbilityUpdateModuleData )
@@ -50,19 +52,13 @@ public:
 	RA3CaptureSpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return m_active; }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_active; }
+	virtual Bool isPowerCurrentlyInUse() const override { return m_active; }
 
 	virtual UpdateSleepTime update() override;
 

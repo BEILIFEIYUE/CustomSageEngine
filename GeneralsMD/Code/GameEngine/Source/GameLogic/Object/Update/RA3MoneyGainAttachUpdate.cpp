@@ -26,6 +26,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -80,8 +81,8 @@ void RA3MoneyGainAttachUpdate::onParentDiedPayout( Object *parent )
 	}
 	if (pays && d->m_moneyOnParentDeath > 0.0f && obj && obj->getControllingPlayer() && obj->getControllingPlayer()->getMoney())
 	{
-		const Real parentPrice = Object::ra3PurchasePriceOn()
-			? parent->getRA3PurchasePrice()
+		const Real parentPrice = RA3ObjectExtension::purchasePriceOn()
+			? RA3ObjectExtension::purchasePrice(parent)
 			: (Real)parent->getTemplate()->friend_getBuildCost();
 		const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
 		if (amount > 0)

@@ -66,13 +66,14 @@
 #include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <map>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -202,7 +203,7 @@ void RA3AIPlayer::deployMCV( Object *mcv )
 	if (!ai || mcv->isDisabled() || usingPower(mcv) || mcv->getContainedBy())
 		return;
 	const RA3AI::Unpacks &u = unpacksOf(mcv->getTemplate());
-	SpecialPowerModuleInterface *spm = u.building ? mcv->getSpecialPowerModule(u.power) : nullptr;
+	RA3SpecialPowerModule *spm = u.building ? RA3ObjectExtension::specialPowerModule(mcv, u.power) : nullptr;
 	if (!spm || !spm->isReady())
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -409,7 +410,7 @@ void RA3AIPlayer::updateEmergencies()
 		for (Object *yard : yardObjs)
 		{
 			const RA3AI::Unpacks &pk = packsOf(yard->getTemplate());
-			SpecialPowerModuleInterface *spm = pk.building ? yard->getSpecialPowerModule(pk.power) : nullptr;
+			RA3SpecialPowerModule *spm = pk.building ? RA3ObjectExtension::specialPowerModule(yard, pk.power) : nullptr;
 			if (!spm || !spm->isReady() || usingPower(yard) || yard->isDisabled())
 				continue;
 			const Bool hurt = hitWithin(yard, attackTime) && healthOf(yard) < health;

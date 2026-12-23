@@ -36,6 +36,8 @@
 #include "GameLogic/RA3ShapeTest.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -55,10 +57,10 @@ bool logScatter()
 
 Real ra3NodeReach(const WeaponTemplate *w)
 {
-	const Real minHeight = w->getRA3RangeBonusMinHeight();
+	const Real minHeight = RA3WeaponTemplate::of(w).getRA3RangeBonusMinHeight();
 	Real reach = w->getUnmodifiedAttackRange() - 5.0f;
 	if (0.0f >= minHeight)
-		reach += w->getRA3RangeBonus() - minHeight * w->getRA3RangeBonusPerFoot();
+		reach += RA3WeaponTemplate::of(w).getRA3RangeBonus() - minHeight * RA3WeaponTemplate::of(w).getRA3RangeBonusPerFoot();
 	return reach < 0.0f ? 0.0f : reach;
 }
 

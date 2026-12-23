@@ -25,10 +25,10 @@
 
 #include "Common/INI.h"
 #include "Common/Player.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3PlayerUpgradeSpecialPower.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3PlayerUpgradeSpecialPowerModuleData::parseUpgrades(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
@@ -65,14 +65,14 @@ RA3PlayerUpgradeSpecialPower::~RA3PlayerUpgradeSpecialPower()
 void RA3PlayerUpgradeSpecialPower::onTriggerSpecialPower( const Coord3D * /*location*/ )
 {
 	Player *p = getObject()->getControllingPlayer();
-	if (p == nullptr || TheUpgradeCenter == nullptr)
+	if (p == nullptr || TheRA3UpgradeCenter == nullptr)
 		return;
 	const RA3PlayerUpgradeSpecialPowerModuleData *md = getRA3PlayerUpgradeSpecialPowerModuleData();
 	for (const AsciiString &uName : md->m_upgradeNames)
 	{
-		const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(uName);
-		if (ut != nullptr && !p->hasUpgradeComplete(ut))
-			p->addUpgrade(ut, UPGRADE_STATUS_COMPLETE);
+		const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(uName);
+		if (ut != nullptr && !p->hasRA3UpgradeComplete(ut))
+			p->addRA3Upgrade(ut, RA3_UPGRADE_STATUS_COMPLETE);
 	}
 }
 

@@ -32,18 +32,13 @@
 #include "Common/SageAssetStream.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
-#include "Common/Science.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 
-#include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
-#include "GameClient/InGameUI.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -62,15 +57,19 @@
 #include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
-#include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #include <map>
 #include <string>
@@ -84,13 +83,13 @@ RA3SpecialPowerModuleData::RA3SpecialPowerModuleData()
 //-------------------------------------------------------------------------------------------------
 static void parseRA3SPFilter( INI *ini, void *, void *store, const void * )
 {
-	static_cast<WeaponObjectFilter *>( store )->parse( ini );
+	static_cast<RA3ObjectFilter *>( store )->parse( ini );
 }
 
 static void parseRA3SPCanAffectFilter( INI *ini, void *instance, void *store, const void * )
 {
 	static_cast<RA3SpecialPowerModuleData *>( instance )->m_hasCanAffectFilter = TRUE;
-	static_cast<WeaponObjectFilter *>( store )->parse( ini );
+	static_cast<RA3ObjectFilter *>( store )->parse( ini );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -100,7 +99,7 @@ static void parseRA3SPCanAffectFilter( INI *ini, void *instance, void *store, co
 
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate",      INI::parseSpecialPowerTemplate, nullptr, offsetof( RA3SpecialPowerModuleData, m_specialPowerTemplate ) },
+		{ "SpecialPowerTemplate",      RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof( RA3SpecialPowerModuleData, m_specialPowerTemplate ) },
 		{ "UpdateModuleStartsAttack",  INI::parseBool,                 nullptr, offsetof( RA3SpecialPowerModuleData, m_updateModuleStartsAttack ) },
 		{ "StartsPaused",              INI::parseBool,                 nullptr, offsetof( RA3SpecialPowerModuleData, m_startsPaused ) },
 		{ "StartsReady",               INI::parseBool,                 nullptr, offsetof( RA3SpecialPowerModuleData, m_startsReady ) },
@@ -139,31 +138,31 @@ static void parseRA3SPCanAffectFilter( INI *ini, void *instance, void *store, co
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3SpecialPowerModule *RA3SpecialPowerModule::fromInterface( SpecialPowerModuleInterface *spi )
+RA3SpecialPowerModule *RA3SpecialPowerModule::fromBehavior( BehaviorModule *bm )
 {
-	if (spi == nullptr)
+	if (bm == nullptr)
 		return nullptr;
-	if (RA3SpecialPowerModule *spm = dynamic_cast<RA3SpecialPowerModule *>(spi))
+	if (RA3SpecialPowerModule *spm = dynamic_cast<RA3SpecialPowerModule *>(bm))
 		return spm;
-	if (RA3MovementSpecialPower *mov = dynamic_cast<RA3MovementSpecialPower *>(spi))
+	if (RA3MovementSpecialPower *mov = dynamic_cast<RA3MovementSpecialPower *>(bm))
 		return mov->getSpecialPowerHelper();
 	return nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
-const RA3SpecialPowerModule *RA3SpecialPowerModule::fromInterface( const SpecialPowerModuleInterface *spi )
+const RA3SpecialPowerModule *RA3SpecialPowerModule::fromBehavior( const BehaviorModule *bm )
 {
-	if (spi == nullptr)
+	if (bm == nullptr)
 		return nullptr;
-	if (const RA3SpecialPowerModule *spm = dynamic_cast<const RA3SpecialPowerModule *>(spi))
+	if (const RA3SpecialPowerModule *spm = dynamic_cast<const RA3SpecialPowerModule *>(bm))
 		return spm;
-	if (const RA3MovementSpecialPower *mov = dynamic_cast<const RA3MovementSpecialPower *>(spi))
+	if (const RA3MovementSpecialPower *mov = dynamic_cast<const RA3MovementSpecialPower *>(bm))
 		return mov->getSpecialPowerHelper();
 	return nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SpecialPowerModule::isUpdateForPower( const BehaviorModule *m, const SpecialPowerTemplate *sp )
+Bool RA3SpecialPowerModule::isUpdateForPower( const BehaviorModule *m, const RA3SpecialPowerTemplate *sp )
 {
 	if (m == nullptr || sp == nullptr)
 		return FALSE;
@@ -198,7 +197,7 @@ RA3SpecialPowerModule::RA3SpecialPowerModule( Thing *thing, const ModuleData *mo
 
 	if( !ra3SharedSyncOnCreation() && !getObject()->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 	{
-		if ( getSpecialPowerTemplate()->isSharedNSync() == FALSE )
+		if ( getSpecialPowerTemplate() && getSpecialPowerTemplate()->isSharedNSync() == FALSE )
 		{
 			startPowerRecharge();
 
@@ -210,18 +209,6 @@ RA3SpecialPowerModule::RA3SpecialPowerModule( Thing *thing, const ModuleData *mo
 	const RA3SpecialPowerModuleData *md = getRA3SpecialPowerModuleData();
 	if( md->m_startsPaused )
 		pauseCountdown( TRUE );
-
-	if( m_pausedCount == 0 &&
-			getSpecialPowerTemplate()->isSharedNSync() == TRUE &&
-			getSpecialPowerTemplate()->hasPublicTimer() == TRUE &&
-			getObject()->getControllingPlayer() &&
-			getObject()->isKindOf( KINDOF_STRUCTURE ) )
-	{
-		TheInGameUI->addSuperweapon( getObject()->getControllingPlayer()->getPlayerIndex(),
-																 getPowerName(),
-																 getObject()->getID(),
-																 md->m_specialPowerTemplate );
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -233,20 +220,17 @@ const AudioEventRTS &RA3SpecialPowerModule::getInitiateSound() const
 //-------------------------------------------------------------------------------------------------
 RA3SpecialPowerModule::~RA3SpecialPowerModule()
 {
-	if( getRA3SpecialPowerModuleData()->m_specialPowerTemplate->hasPublicTimer() == TRUE &&
-			getObject()->getControllingPlayer() )
-		TheInGameUI->removeSuperweapon( getObject()->getControllingPlayer()->getPlayerIndex(),
-																		getPowerName(),
-																		getObject()->getID(),
-																		getRA3SpecialPowerModuleData()->m_specialPowerTemplate );
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialPowerModule::setReadyFrame( UnsignedInt frame )
 {
 	m_availableOnFrame = frame;
-	if( getSpecialPowerTemplate()->ra3SharedSync() && getObject()->getControllingPlayer() )
-		getObject()->getControllingPlayer()->expressSpecialPowerReadyFrame( getSpecialPowerTemplate(), frame );
+	if( getSpecialPowerTemplate() && getSpecialPowerTemplate()->ra3SharedSync() && getObject()->getControllingPlayer() )
+	{
+		if (RA3PlayerTechManager *ptm = getObject()->getControllingPlayer()->getRA3PlayerTechManager())
+			ptm->expressSpecialPowerReadyFrame( getSpecialPowerTemplate(), frame );
+	}
 	m_pausedOnFrame = TheGameLogic->getFrame();
 }
 
@@ -256,39 +240,39 @@ void RA3SpecialPowerModule::onSpecialPowerCreation()
 	if( !ra3SharedSyncOnCreation() )
 		startPowerRecharge();
 
-	if ( getSpecialPowerTemplate()->isSharedNSync() )
+	if ( getSpecialPowerTemplate() && getSpecialPowerTemplate()->isSharedNSync() )
 	{
 		Player *player = getObject()->getControllingPlayer();
-		if ( player )
+		RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+		if ( ptm )
 		{
-			player->expressSpecialPowerReadyFrame( getSpecialPowerTemplate(), TheGameLogic->getFrame() );
-			m_availableOnFrame = player->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
+			ptm->expressSpecialPowerReadyFrame( getSpecialPowerTemplate(), TheGameLogic->getFrame() );
+			m_availableOnFrame = ptm->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
 		}
 	}
 
 	const RA3SpecialPowerModuleData *md = getRA3SpecialPowerModuleData();
 	if( md->m_startsPaused )
 		pauseCountdown( TRUE );
-
-	if( md->m_specialPowerTemplate->hasPublicTimer() == TRUE &&
-			getObject()->getControllingPlayer() &&
-			getObject()->isKindOf( KINDOF_STRUCTURE ) )
-	{
-		TheInGameUI->addSuperweapon( getObject()->getControllingPlayer()->getPlayerIndex(),
-																 getPowerName(),
-																 getObject()->getID(),
-																 md->m_specialPowerTemplate );
-	}
 }
 
 //-------------------------------------------------------------------------------------------------
-ScienceType RA3SpecialPowerModule::getRequiredScience() const
+void RA3SpecialPowerModule::onPlayerTechUnlocked()
 {
-	return getRA3SpecialPowerModuleData()->m_specialPowerTemplate->getRequiredScience();
+	onSpecialPowerCreation();
+	if (TheGameLogic)
+		setReadyFrame(TheGameLogic->getFrame());
 }
 
 //-------------------------------------------------------------------------------------------------
-const SpecialPowerTemplate *RA3SpecialPowerModule::getSpecialPowerTemplate() const
+const RA3PlayerTech *RA3SpecialPowerModule::getRequiredPlayerTech() const
+{
+	const RA3SpecialPowerTemplate *sp = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
+	return sp ? sp->getRequiredPlayerTech() : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+const RA3SpecialPowerTemplate *RA3SpecialPowerModule::getSpecialPowerTemplate() const
 {
 	return getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
 }
@@ -296,11 +280,12 @@ const SpecialPowerTemplate *RA3SpecialPowerModule::getSpecialPowerTemplate() con
 //-------------------------------------------------------------------------------------------------
 AsciiString RA3SpecialPowerModule::getPowerName() const
 {
-	return getRA3SpecialPowerModuleData()->m_specialPowerTemplate->getName();
+	const RA3SpecialPowerTemplate *sp = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
+	return sp ? sp->getName() : AsciiString::TheEmptyString;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SpecialPowerModule::isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const
+Bool RA3SpecialPowerModule::isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const
 {
 	return getRA3SpecialPowerModuleData()->m_specialPowerTemplate == specialPowerTemplate;
 }
@@ -316,18 +301,19 @@ Bool RA3SpecialPowerModule::isReady() const
 	const Object *obj = getObject();
 	const RA3SpecialPowerModuleData *modData = getRA3SpecialPowerModuleData();
 
-	if ( obj && modData )
+	if ( obj && modData && modData->m_specialPowerTemplate )
 	{
 		Player *player = getObject()->getControllingPlayer();
-		if ( player )
+		RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+		if ( ptm )
 		{
 			if ( modData->m_specialPowerTemplate->ra3SharedSync() && ra3SharedBuiltOn() &&
-			     !player->ra3HasSharedPowerTimer( modData->m_specialPowerTemplate ) )
+			     !ptm->hasSharedPowerTimer( modData->m_specialPowerTemplate ) )
 				return FALSE;
 			if ( modData->m_specialPowerTemplate->ra3SharedSync() )
-				return m_pausedCount == 0 && TheGameLogic->getFrame() >= player->getOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate );
+				return m_pausedCount == 0 && TheGameLogic->getFrame() >= ptm->getOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate );
 			if ( modData->m_specialPowerTemplate->isSharedNSync() )
-				return (TheGameLogic->getFrame() >= player->getOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate ));
+				return (TheGameLogic->getFrame() >= ptm->getOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate ));
 		}
 	}
 
@@ -339,19 +325,19 @@ Bool RA3SpecialPowerModule::isCountdownPaused() const
 {
 	if (m_pausedCount > 0)
 		return TRUE;
-	const SpecialPowerTemplate *sp = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
+	const RA3SpecialPowerTemplate *sp = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
 	const Object *obj = getObject();
 	const Player *player = obj ? obj->getControllingPlayer() : nullptr;
-	if (sp && sp->ra3SharedSync() && player && ra3SharedPauseOn())
+	const RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+	if (sp && sp->ra3SharedSync() && ptm && ra3SharedPauseOn())
 	{
-		if (ra3SharedBuiltOn() && !player->ra3HasSharedPowerTimer(sp))
+		if (ra3SharedBuiltOn() && !ptm->hasSharedPowerTimer(sp))
 			return TRUE;
 		for (const Object *o = TheGameLogic ? TheGameLogic->getFirstObject() : nullptr; o; o = o->getNextObject())
 		{
 			if (o->getControllingPlayer() != player || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 				continue;
-			const SpecialPowerModuleInterface *spi = o->getSpecialPowerModule(sp);
-			const RA3SpecialPowerModule *m = fromInterface(spi);
+			const RA3SpecialPowerModule *m = RA3ObjectExtension::specialPowerModule(o, sp);
 			if (m != nullptr && m->ra3SharedSourceUsable())
 				return FALSE;
 		}
@@ -387,19 +373,22 @@ Real RA3SpecialPowerModule::getPercentReady() const
 	if ( obj )
 	{
 		Player *player = getObject()->getControllingPlayer();
-		if ( player )
+		RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+		if ( ptm )
 		{
 			if ( modData->m_specialPowerTemplate->ra3SharedSync() && ra3SharedBuiltOn() &&
-			     !player->ra3HasSharedPowerTimer( modData->m_specialPowerTemplate ) )
+			     !ptm->hasSharedPowerTimer( modData->m_specialPowerTemplate ) )
 				return 0.0f;
 			if ( modData->m_specialPowerTemplate->ra3SharedSync() )
-				readyFrame = player->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
+				readyFrame = ptm->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
 			if ( modData->m_specialPowerTemplate->isSharedNSync() )
-				readyFrame = player->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
+				readyFrame = ptm->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
 		}
 	}
 
 	const UnsignedInt chargeFrames = m_chargeFrames ? m_chargeFrames : modData->m_specialPowerTemplate->getReloadTime();
+	if (chargeFrames == 0)
+		return 1.0f;
 	Real percent = 1.0f - ((readyFrame - TheGameLogic->getFrame()) / (Real)chargeFrames);
 	return percent;
 }
@@ -440,10 +429,11 @@ void RA3SpecialPowerModule::startPowerRecharge()
 		return;
 
 	Player *player = getObject()->getControllingPlayer();
+	RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
 
 	if ( modData->m_specialPowerTemplate->ra3SharedSync() )
 	{
-		if (!player)
+		if (!player || !ptm)
 			return;
 		Int frames = ra3ReloadFrames();
 		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount() && Pathfinder::ra3Rules4Game() &&
@@ -456,15 +446,15 @@ void RA3SpecialPowerModule::startPowerRecharge()
 				frames = (Int)(scale * (Real)frames);
 		}
 		const UnsignedInt reload = (UnsignedInt)( frames > 1 ? frames : 1 );
-		player->expressSpecialPowerReadyFrame( modData->m_specialPowerTemplate, TheGameLogic->getFrame() + reload );
+		ptm->expressSpecialPowerReadyFrame( modData->m_specialPowerTemplate, TheGameLogic->getFrame() + reload );
 		m_chargeFrames = reload != modData->m_specialPowerTemplate->getReloadTime() ? reload : 0;
 		return;
 	}
 	if ( modData->m_specialPowerTemplate->isSharedNSync() )
 	{
-		if (!player)
+		if (!ptm)
 			return;
-		player->resetOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate );
+		ptm->resetOrStartSpecialPowerReadyFrame( modData->m_specialPowerTemplate );
 	}
 	else
 	{
@@ -500,7 +490,7 @@ Bool RA3SpecialPowerModule::initiateIntentToDoSpecialPower( const Object *target
 		RA3AIUpdateInterface::fromAI(ra3Ai)->ra3AbilityDropsKeptPath();
 	for( BehaviorModule **u = getObject()->getBehaviorModules(); *u; ++u )
 	{
-		SpecialPowerUpdateInterface *spu = (*u)->getSpecialPowerUpdateInterface();
+		RA3SpecialPowerUpdateInterface *spu = dynamic_cast<RA3SpecialPowerUpdateInterface *>(*u);
 		if( spu )
 		{
 			if( isModuleForPower( getRA3SpecialPowerModuleData()->m_specialPowerTemplate ) )
@@ -525,8 +515,6 @@ Bool RA3SpecialPowerModule::initiateIntentToDoSpecialPower( const Object *target
 	}
 #endif
 
-	getObject()->getControllingPlayer()->getAcademyStats()->recordSpecialPowerUsed( getRA3SpecialPowerModuleData()->m_specialPowerTemplate );
-
 	if( !valid && getRA3SpecialPowerModuleData()->m_updateModuleStartsAttack )
 	{
 		DEBUG_CRASH(( "Object does not contain a special power module to execute.  Did you forget to add it to the object INI?" ));
@@ -538,18 +526,19 @@ Bool RA3SpecialPowerModule::initiateIntentToDoSpecialPower( const Object *target
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerModule::ra3CanAfford() const
 {
-	const Int money = getRA3SpecialPowerModuleData()->m_specialPowerTemplate->getRA3Money();
+	const RA3SpecialPowerTemplate *sp = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
+	const Int money = sp ? sp->getRA3Money() : 0;
 	if (money >= 0 || !getObject()->getControllingPlayer())
 		return TRUE;
 	return getObject()->getControllingPlayer()->getMoney()->countMoney() >= (UnsignedInt)-money;
 }
 
 //-------------------------------------------------------------------------------------------------
-static UnsignedInt ra3LookupTriggerFX(const Object *obj, const SpecialPowerTemplate *sp)
+static UnsignedInt ra3LookupTriggerFX(const Object *obj, const RA3SpecialPowerTemplate *sp)
 {
 	if (!obj || !sp || !TheSageAssetManager)
 		return 0;
-	static std::map<std::pair<const ThingTemplate *, const SpecialPowerTemplate *>, UnsignedInt> known;
+	static std::map<std::pair<const ThingTemplate *, const RA3SpecialPowerTemplate *>, UnsignedInt> known;
 	const auto key = std::make_pair(obj->getTemplate(), sp);
 	const auto it = known.find(key);
 	if (it != known.end())
@@ -590,12 +579,12 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 {
 	aboutToDoSpecialPower( location );
 
-	if (TheGlobalData->m_ra3Only && TheRA3FXListPlayer)
+	if (TheGlobalData->m_ra3Only)
 		if (const UnsignedInt fx = ra3LookupTriggerFX(getObject(), getRA3SpecialPowerModuleData()->m_specialPowerTemplate))
 		{
 			const Bool turnOld = GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
-			TheRA3FXListPlayer(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
-			                   getObject(), nullptr, nullptr);
+			RA3FXListStore::playFXListById(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
+			                               getObject(), nullptr, nullptr);
 		}
 
 	const Int money = getRA3SpecialPowerModuleData()->m_specialPowerTemplate->getRA3Money();
@@ -613,10 +602,10 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(selfModifier);
 
-	if (getRA3SpecialPowerModuleData()->m_idleWhenStarting && WeaponEffect::ra3PowerNuggetOn())
+	if (getRA3SpecialPowerModuleData()->m_idleWhenStarting && RA3WeaponEffectNugget::powerNuggetOn())
 		if (AIUpdateInterface *ai = getObject()->getAI())
 		{
-			if (WeaponEffect::ra3NuggetLog())
+			if (RA3WeaponEffectNugget::nuggetLog())
 				fprintf(stderr, "[nugget] frame %u power %s: %s %u told to idle (IdleWhenStartingPower)\n", TheGameLogic->getFrame(),
 						getRA3SpecialPowerModuleData()->m_specialPowerTemplate ? getRA3SpecialPowerModuleData()->m_specialPowerTemplate->getName().str() : "?",
 						getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID());
@@ -633,7 +622,7 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 		{
 			const Int bit = ModelConditionFlags::getSingleBitFromName(md->m_setModelCondition.str());
 			if (bit >= 0)
-				draw->setRA3TimedModelCondition((ModelConditionFlagType)bit, TheGameLogic->getFrame() + md->m_setModelConditionTime);
+				RA3DrawableExtension::setTimedModelCondition(draw, (ModelConditionFlagType)bit, TheGameLogic->getFrame() + md->m_setModelConditionTime);
 		}
 
 	if (md->m_areaModifier.isNotEmpty() && md->m_areaModifierRange > 0.0f)
@@ -684,7 +673,7 @@ void RA3SpecialPowerModule::triggerSpecialPower( const Coord3D *location )
 void RA3SpecialPowerModule::createViewObject( const Coord3D *location )
 {
 	const RA3SpecialPowerModuleData *modData = getRA3SpecialPowerModuleData();
-	const SpecialPowerTemplate *powerTemplate = modData->m_specialPowerTemplate;
+	const RA3SpecialPowerTemplate *powerTemplate = modData ? modData->m_specialPowerTemplate : nullptr;
 	if( modData == nullptr || powerTemplate == nullptr )
 		return;
 
@@ -733,7 +722,7 @@ void RA3SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 
 	if (TheGlobalData->m_ra3Only && TheEva)
 	{
-		const SpecialPowerTemplate *spt = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *spt = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
 		const Int toWhom = localPlayer == getObject()->getControllingPlayer() ? 0 : relationship == ALLIES ? 1 : relationship == ENEMIES ? 2 : -1;
 		if (spt && toWhom >= 0)
 			TheEva->playRA3(spt->getRA3EvaInitiate(toWhom));
@@ -746,7 +735,7 @@ void RA3SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 	AudioEventRTS audioEvent = *modData->m_specialPowerTemplate->getInitiateSound();
 	if (TheGlobalData->m_ra3Only)
 	{
-		const SpecialPowerTemplate *spt = modData->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *spt = modData->m_specialPowerTemplate;
 		const BodyModuleInterface *body = getObject()->getBodyModule();
 		const UnsignedInt *lastDmg = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
 		const Bool underAttack = lastDmg != nullptr && *lastDmg != 0 && *lastDmg != 0xFFFFFFFFu &&
@@ -798,20 +787,16 @@ UnsignedInt RA3SpecialPowerModule::ra3TotalFrames() const
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3SpecialPowerModule::ra3Leech( ScienceType science )
+void RA3SpecialPowerModule::ra3Leech( const RA3PlayerTech *tech )
 {
 	const RA3SpecialPowerModuleData *md = getRA3SpecialPowerModuleData();
-	if( !ra3LeechOn() || md->m_leechTrigger.isEmpty() || md->m_leechFrom.isEmpty() || TheScienceStore == nullptr ||
-		TheSpecialPowerStore == nullptr )
+	if( !ra3LeechOn() || tech == nullptr || md->m_leechTrigger.isEmpty() || md->m_leechFrom.isEmpty() ||
+		TheRA3PlayerTechStore == nullptr || TheRA3SpecialPowerStore == nullptr )
 		return;
-	if( TheScienceStore->getScienceFromInternalName( md->m_leechTrigger ) != science )
+	if( TheRA3PlayerTechStore->findPlayerTech( md->m_leechTrigger ) != tech )
 		return;
-	const SpecialPowerTemplate *from = TheSpecialPowerStore->findSpecialPowerTemplate( md->m_leechFrom );
-	RA3SpecialPowerModule *low = nullptr;
-	for( BehaviorModule **m = getObject()->getBehaviorModules(); from != nullptr && *m != nullptr && low == nullptr; ++m )
-		if( SpecialPowerModuleInterface *sp = ( *m )->getSpecialPower() )
-			if( sp->isModuleForPower( from ) )
-				low = fromInterface(sp);
+	const RA3SpecialPowerTemplate *from = TheRA3SpecialPowerStore->findSpecialPowerTemplate( md->m_leechFrom );
+	RA3SpecialPowerModule *low = from != nullptr ? RA3ObjectExtension::specialPowerModule(getObject(), from ) : nullptr;
 	if( low == nullptr || low == this || low->isReady() || low->getSpecialPowerTemplate()->ra3SharedSync() ||
 		low->getSpecialPowerTemplate()->isSharedNSync() )
 		return;
@@ -859,7 +844,7 @@ Bool RA3SpecialPowerModule::ra3GateBlocks() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerModule::ra3ConditionsAllow( const Object *target ) const
 {
-	const SpecialPowerTemplate *sp = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
+	const RA3SpecialPowerTemplate *sp = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
 	return sp == nullptr || ( sp->ra3UserAllows( getObject() ) && sp->ra3TargetAllows( target ) && sp->ra3DepAllows( getObject() ) );
 }
 
@@ -904,7 +889,7 @@ template <class F> Bool ra3AnyInCircle( const Coord3D &p, Real r, Real step, F f
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SpecialPowerModule::ra3ReloadTruncOn( const SpecialPowerTemplate *sp )
+Bool RA3SpecialPowerModule::ra3ReloadTruncOn( const RA3SpecialPowerTemplate *sp )
 {
 	return sp != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && sp->getRA3ReloadSeconds() >= 0.0f &&
 		   !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_RELOAD_TRUNC_OLD" ) );
@@ -912,20 +897,23 @@ Bool RA3SpecialPowerModule::ra3ReloadTruncOn( const SpecialPowerTemplate *sp )
 
 Int RA3SpecialPowerModule::ra3ReloadFrames() const
 {
-	const SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	if (!sp)
+		return 0;
 	return ra3ReloadTruncOn( sp ) ? (Int)( sp->getRA3ReloadSeconds() * 15.0f ) : (Int)sp->getReloadTime();
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerModule::ra3SharedSyncOnCreation()
 {
-	const SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	if( sp == nullptr || !sp->ra3SharedSync() )
 		return FALSE;
 	if( ra3SharedBuiltOn() && getObject()->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 		return TRUE;
 	Player *player = getObject()->getControllingPlayer();
-	if( player != nullptr && !player->ra3HasSharedPowerTimer( sp ) )
+	RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+	if( ptm != nullptr && !ptm->hasSharedPowerTimer( sp ) )
 	{
 		Int frames = ra3ReloadFrames();
 		if( sp->ra3RespectRechargeDiscount() )
@@ -936,7 +924,7 @@ Bool RA3SpecialPowerModule::ra3SharedSyncOnCreation()
 			if( scale != 1.0f )
 				frames = (Int)( scale * (Real)frames );
 		}
-		player->expressSpecialPowerReadyFrame( sp, TheGameLogic->getFrame() + ( startsReady() ? 0u : (UnsignedInt)( frames > 1 ? frames : 1 ) ) );
+		ptm->expressSpecialPowerReadyFrame( sp, TheGameLogic->getFrame() + ( startsReady() ? 0u : (UnsignedInt)( frames > 1 ? frames : 1 ) ) );
 	}
 	return TRUE;
 }
@@ -983,16 +971,16 @@ void RA3SpecialPowerModule::ra3ChargeOnBuilt( Object *obj )
 	static const Bool log = getenv( "GGC_RA3_BUILT_POWER_LOG" ) != nullptr && getenv( "GGC_RA3_BUILT_POWER_LOG" )[0] == '1';
 	for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
 	{
-		SpecialPowerModuleInterface *spi = ( *m )->getSpecialPower();
-		RA3SpecialPowerModule *spm = fromInterface( spi );
-		const SpecialPowerTemplate *sp = spm != nullptr ? spm->getSpecialPowerTemplate() : nullptr;
+		RA3SpecialPowerModule *spm = fromBehavior( *m );
+		const RA3SpecialPowerTemplate *sp = spm != nullptr ? spm->getSpecialPowerTemplate() : nullptr;
 		if( sp != nullptr && sp->ra3SharedSync() && ra3SharedBuiltOn() )
 		{
 			Player *ra3Player = obj->getControllingPlayer();
-			if( ra3Player != nullptr && !ra3Player->ra3HasSharedPowerTimer( sp ) )
+			RA3PlayerTechManager *ptm = ra3Player ? ra3Player->getRA3PlayerTechManager() : nullptr;
+			if( ptm != nullptr && !ptm->hasSharedPowerTimer( sp ) )
 			{
 				const Int ra3Frames = spm->ra3ReloadFrames();
-				ra3Player->expressSpecialPowerReadyFrame( sp, TheGameLogic->getFrame() +
+				ptm->expressSpecialPowerReadyFrame( sp, TheGameLogic->getFrame() +
 					( spm->startsReady() ? 0u : (UnsignedInt)( ra3Frames > 1 ? ra3Frames : 1 ) ) );
 				if( ra3SharedTimerLog() )
 					fprintf( stderr, "[sharedtimer] f%u player %d %s: made at the finish of %u %s, ready %u\n", TheGameLogic->getFrame(),
@@ -1014,7 +1002,7 @@ void RA3SpecialPowerModule::ra3ChargeOnBuilt( Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
+Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3SpecialPowerTemplate *sp, const Coord3D *loc, const Object *target, const char **why,
 											Bool only83FA00 )
 {
 	static char s_why[192];
@@ -1034,7 +1022,7 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPow
 	const char *no = nullptr;
 	auto dependency = [&]() -> const char *
 	{
-		if( cmdOn && !TheSpecialPowerStore->canUseSpecialPower( const_cast<Object *>( user ), sp ) )
+		if( cmdOn && TheRA3SpecialPowerStore && !TheRA3SpecialPowerStore->canUseSpecialPower( const_cast<Object *>( user ), sp ) )
 			return "its player may not use it now (canUseSpecialPower: its protocol, ForbiddenPlayerTech, the objects it needs; SPT-8)";
 		if( stateOn && RA3WeaponStatuses::isOn( user, "CARRYING_FLAG" ) )
 			return "its user carries a flag (CARRYING_FLAG; SPT-6)";
@@ -1061,10 +1049,19 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPow
 			return "not in the dome its user is in (CANNOT_LEAVE_ENCLOSURE; SPT-2)";
 		return nullptr;
 	};
-	static const std::vector<AsciiString> s_none;
 	auto modelStatesAllow = [&]( const Object *o ) -> Bool
 	{
-		return !sp->ra3NoForbiddenModelStates() || UpgradeTemplate::ra3DepConditionsAllow( o, sp->getRA3DisallowedTargetModelStates(), s_none, s_none );
+		if( !sp->ra3NoForbiddenModelStates() || o == nullptr || o->getDrawable() == nullptr )
+			return TRUE;
+		const ModelConditionFlags &mcFlags = o->getDrawable()->getModelConditionFlags();
+		const std::vector<AsciiString> &disallowed = sp->getRA3DisallowedTargetModelStates();
+		for( size_t i = 0; i < disallowed.size(); ++i )
+		{
+			const Int bit = ModelConditionFlags::getSingleBitFromName( disallowed[i].str() );
+			if( bit >= 0 && mcFlags.test( (ModelConditionFlagType)bit ) )
+				return FALSE;
+		}
+		return TRUE;
 	};
 	auto refuse = [&]( const char *text ) -> Bool
 	{
@@ -1140,8 +1137,8 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const SpecialPow
 		if( terrainOn && ( sp->ra3PathableOnly() || sp->ra3PathableOnlyNoLoco() || sp->ra3NotCliffCell() || sp->ra3NotOnObstacles() ) && TheAI != nullptr && TheTerrainLogic != nullptr )
 		{
 			const AIUpdateInterface *ai = user->getAI();
-			if( sp->ra3PathableOnly() && !sp->ra3PathableOnlyNoLoco() && ai != nullptr && ai->getCurLocomotor() != nullptr &&
-				!TheAI->pathfinder()->validMovementPosition( user->getCrusherLevel() > 0, LAYER_GROUND, ai->getLocomotorSet(), loc ) )
+			if( sp->ra3PathableOnly() && !sp->ra3PathableOnlyNoLoco() && ai != nullptr && ai->hasCurLocomotor() &&
+				!TheAI->pathfinder()->validMovementPosition( user->getCrusherLevel() > 0, LAYER_GROUND, ai->getPathfindLocoProps(), loc ) )
 				return refuse( "not where its user can go (PATHABLE_ONLY; SPT-3)" );
 			const Bool cliff = sp->ra3NotCliffCell(), blocked = sp->ra3PathableOnly() || sp->ra3PathableOnlyNoLoco() || sp->ra3NotOnObstacles();
 			const char *bad = nullptr;
@@ -1255,7 +1252,7 @@ void RA3SpecialPowerModule::doSpecialPowerAtPoints( const Coord3D *points, Int c
 }
 
 //-------------------------------------------------------------------------------------------------
-static Bool ra3SPHeldWhileLeaving( Object *me, const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos,
+static Bool ra3SPHeldWhileLeaving( Object *me, const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *pos,
 	Real angle, UnsignedInt options )
 {
 	AIUpdateInterface *ai = me != nullptr ? me->getAI() : nullptr;
@@ -1358,20 +1355,21 @@ void RA3SpecialPowerModule::pauseCountdown( Bool pause )
 //-------------------------------------------------------------------------------------------------
 UnsignedInt RA3SpecialPowerModule::getReadyFrame() const
 {
-	if ( getSpecialPowerTemplate()->isSharedNSync() || getSpecialPowerTemplate()->ra3SharedSync() )
+	if ( getSpecialPowerTemplate() && ( getSpecialPowerTemplate()->isSharedNSync() || getSpecialPowerTemplate()->ra3SharedSync() ) )
 	{
 		const Object *obj = getObject();
 		if ( obj )
 		{
 			Player *player = getObject()->getControllingPlayer();
-			if ( player && getSpecialPowerTemplate()->ra3SharedSync() && ra3SharedBuiltOn() &&
-			     !player->ra3HasSharedPowerTimer( getSpecialPowerTemplate() ) )
+			RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+			if ( ptm && getSpecialPowerTemplate()->ra3SharedSync() && ra3SharedBuiltOn() &&
+			     !ptm->hasSharedPowerTimer( getSpecialPowerTemplate() ) )
 			{
 				const Int ra3Frames = ra3ReloadFrames();
 				return TheGameLogic->getFrame() + (UnsignedInt)( ra3Frames > 1 ? ra3Frames : 1 );
 			}
-			if ( player )
-				return player->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
+			if ( ptm )
+				return ptm->getOrStartSpecialPowerReadyFrame( getSpecialPowerTemplate() );
 		}
 	}
 
@@ -1408,16 +1406,4 @@ void RA3SpecialPowerModule::xfer( Xfer *xfer )
 void RA3SpecialPowerModule::loadPostProcess()
 {
 	BehaviorModule::loadPostProcess();
-
-	if( m_pausedCount == 0 &&
-			getSpecialPowerTemplate()->isSharedNSync() == TRUE &&
-			getSpecialPowerTemplate()->hasPublicTimer() == TRUE &&
-			getObject()->getControllingPlayer() &&
-			getObject()->isKindOf( KINDOF_STRUCTURE ) )
-	{
-		TheInGameUI->addSuperweapon( getObject()->getControllingPlayer()->getPlayerIndex(),
-																 getPowerName(),
-																 getObject()->getID(),
-																 getRA3SpecialPowerModuleData()->m_specialPowerTemplate );
-	}
 }

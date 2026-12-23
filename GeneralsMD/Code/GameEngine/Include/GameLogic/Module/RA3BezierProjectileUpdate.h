@@ -46,7 +46,7 @@
 
 #include <vector>
 
-class FXList;
+class RA3FXList;
 class ParticleSystemTemplate;
 class WeaponBonus;
 class WeaponTemplate;
@@ -98,8 +98,8 @@ public:
 	Bool m_onlyOnCollision = FALSE;				///< DONT_DETONATE_WITHOUT_COLLISION (0x20000)
 
 	Real m_maxDistanceToTravel = 0.0f;			///< +232 MaxDistanceToTravel (0: unlimited)
-	const FXList *m_maxDistanceReachedFX = nullptr;	///< +168 MaxDistanceReachedFX
-	const FXList *m_groundHitFX = nullptr;		///< +164 GroundHitFX
+	const RA3FXList *m_maxDistanceReachedFX = nullptr;	///< +168 MaxDistanceReachedFX
+	const RA3FXList *m_groundHitFX = nullptr;		///< +164 GroundHitFX
 	const WeaponTemplate *m_groundHitWeapon = nullptr;	///< +176 GroundHitWeapon
 
 	Int m_bounceCount = 0;						///< +60 BounceCount
@@ -108,7 +108,7 @@ public:
 	Real m_bounceSecondHeight = 0.0f;			///< +72 BounceSecondHeight
 	Real m_bounceFirstPercentIndent = 0.0f;		///< +76 BounceFirstPercentIndent
 	Real m_bounceSecondPercentIndent = 0.0f;	///< +80 BounceSecondPercentIndent
-	const FXList *m_groundBounceFX = nullptr;	///< +172 GroundBounceFX
+	const RA3FXList *m_groundBounceFX = nullptr;	///< +172 GroundBounceFX
 	const WeaponTemplate *m_groundBounceWeapon = nullptr;	///< +180 GroundBounceWeapon
 
 	UnsignedInt m_finalStuckTime = 0;			///< +52 FinalStuckTime (frames)
@@ -117,7 +117,7 @@ public:
 	Int m_garrisonHitKillCount = 0;				///< +156 GarrisonHitKillCount
 	KindOfMaskType m_garrisonHitKillKindof;		///< +84 GarrisonHitKillRequiredKindOf
 	KindOfMaskType m_garrisonHitKillKindofNot;	///< +120 GarrisonHitKillForbiddenKindOf
-	const FXList *m_garrisonHitKillFX = nullptr;///< +160 GarrisonHitKillFX
+	const RA3FXList *m_garrisonHitKillFX = nullptr;///< +160 GarrisonHitKillFX
 
 	RA3BezierProjectileUpdateModuleData();
 

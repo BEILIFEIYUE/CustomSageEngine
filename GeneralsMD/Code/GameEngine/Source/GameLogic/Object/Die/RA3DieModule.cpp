@@ -21,12 +21,12 @@
 #include "PreRTS.h"
 
 #include "Common/Player.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
-#include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/RA3DieModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace
 {
@@ -40,12 +40,12 @@ Bool ra3DieStatusOn(const Object *obj, const AsciiString &status)
 
 Bool ra3DieHasUpgrade(const Object *obj, const AsciiString &name)
 {
-	const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(name) : nullptr;
+	const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(name) : nullptr;
 	if (!u)
 		return FALSE;
-	if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER)
-		return obj->getControllingPlayer() && obj->getControllingPlayer()->hasUpgradeComplete(u);
-	return obj->hasUpgrade(u);
+	if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
+		return obj->getControllingPlayer() && obj->getControllingPlayer()->hasRA3UpgradeComplete(u);
+	return RA3ObjectExtension::hasUpgrade(obj, u);
 }
 }
 

@@ -22,13 +22,14 @@
 #include "Common/GameUtility.h"
 #include "Common/INI.h"
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -38,7 +39,7 @@ void RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData::buildFieldParse(Mult
 		{"Owner", INI::parseAsciiString, nullptr, offsetof(RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData, m_owner)},
 		{"Ally", INI::parseAsciiString, nullptr, offsetof(RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData, m_ally)},
 		{"Enemy", INI::parseAsciiString, nullptr, offsetof(RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData, m_enemy)},
-		{"SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData, m_specialPower)},
+		{"SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData, m_specialPower)},
 		{"JustMonitorPercentReady", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData, m_justMonitorPercentReady)},
 		{"CheckPlayerPowerVisibility", INI::parseBool, nullptr, offsetof(RA3EvaAnnounceSpecialPowerReadyClientUpdateModuleData, m_checkPlayerPowerVisibility)},
 		{nullptr, nullptr, nullptr, 0}};
@@ -67,12 +68,12 @@ void RA3EvaAnnounceSpecialPowerReadyClientUpdate::clientUpdate()
 	if (!d->m_specialPower)
 		return;
 
-	const SpecialPowerModuleInterface *sp = obj->getSpecialPowerModule(d->m_specialPower);
+	const RA3SpecialPowerModule *sp = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPower);
 	if (!sp)
 		return;
 	Bool ready = d->m_justMonitorPercentReady ? sp->getPercentReady() >= 1.0f : sp->isReady();
-	if (ready && d->m_checkPlayerPowerVisibility && TheSpecialPowerStore &&
-	    !TheSpecialPowerStore->canUseSpecialPower(const_cast<Object *>(obj), d->m_specialPower))
+	if (ready && d->m_checkPlayerPowerVisibility && TheRA3SpecialPowerStore &&
+	    !TheRA3SpecialPowerStore->canUseSpecialPower(const_cast<Object *>(obj), d->m_specialPower))
 		ready = FALSE;
 	const Bool say = m_wasReady == 0 && ready;
 	m_wasReady = ready ? 1 : 0;

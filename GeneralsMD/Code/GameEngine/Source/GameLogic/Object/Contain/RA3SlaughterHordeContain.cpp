@@ -24,15 +24,16 @@
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Damage.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -72,7 +73,7 @@ void RA3SlaughterHordeContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 	{
 		{ "RA3SlaughterFilter", parseSlaughterHordeFilter, nullptr, 0 },
 		{ "RA3CashBackPercent", INI::parseReal, nullptr, offsetof(RA3SlaughterHordeContainModuleData, m_cashBackPercent) },
-		{ "RA3SlaughterFX", INI::parseFXList, nullptr, offsetof(RA3SlaughterHordeContainModuleData, m_slaughterFX) },
+		{ "RA3SlaughterFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SlaughterHordeContainModuleData, m_slaughterFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -160,7 +161,7 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			}
 		}
 		experience = (Int)ceilf(back);
-		ExperienceTracker *tracker = us->getExperienceTracker();
+		RA3ExperienceTracker *tracker = RA3ObjectExtension::experienceTracker(us);
 		if (experience > 0 && tracker != nullptr && tracker->isAcceptingExperiencePoints())
 			tracker->addExperiencePoints(experience, TRUE);
 		else
@@ -171,7 +172,7 @@ void RA3SlaughterHordeContain::slaughter( Object *obj )
 			TheGameLogic->getFrame(), us->getTemplate()->getName().str(), (unsigned)us->getID(), obj->getTemplate()->getName().str(),
 			(unsigned)obj->getID(), (int)owner->getPlayerIndex(), obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f, price,
 			d->m_cashBackPercent, fold, cash, experience, d->m_slaughterFX ? "yes" : "none");
-	FXList::doFXPos(d->m_slaughterFX, us->getPosition());
+	RA3FXList::doFXPos(d->m_slaughterFX, us->getPosition());
 	if (obj->getBodyModule() != nullptr)
 		obj->kill(DAMAGE_UNRESISTABLE, DEATH_EXTRA_7);
 	TheGameLogic->destroyObject(obj);

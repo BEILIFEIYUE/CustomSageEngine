@@ -38,6 +38,8 @@
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 #include <cmath>
 #include <cstdio>
@@ -161,7 +163,7 @@ void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coor
 			(unsigned)me->getID(), other->getTemplate()->getName().str(), (unsigned)other->getID());
 	const Object *source = producer && !producer->isEffectivelyDead() ? producer : me;
 	if (d->m_where == RA3FireWeaponCollideModuleData::AT_OBJECT)
-		TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, source, other);
+		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_weapon, source, other);
 	else
 		TheWeaponStore->handleProjectileDetonation(d->m_weapon, source,
 			d->m_where == RA3FireWeaponCollideModuleData::AT_POSITION ? other->getPosition() : me->getPosition(), WeaponBonusConditionFlags());
@@ -290,7 +292,7 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		fprintf(stderr, "[ra3balloon] f%u %s %u collide %s %u fire %d z %.4f\n", TheGameLogic->getFrame(), me->getTemplate()->getName().str(),
 			(unsigned)me->getID(), other->getTemplate()->getName().str(), (unsigned)other->getID(), (int)d->m_where, (double)me->getPosition()->z);
 	if (d->m_where == RA3FireWeaponCollideModuleData::AT_OBJECT)
-		TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, me, other);
+		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_weapon, me, other);
 	else
 		TheWeaponStore->handleProjectileDetonation(d->m_weapon, me,
 			d->m_where == RA3FireWeaponCollideModuleData::AT_POSITION ? other->getPosition() : me->getPosition(), WeaponBonusConditionFlags());
@@ -357,7 +359,7 @@ void RA3FireWeaponCollide::onCrushed( Object *victim, Object *crusher )
 		if (!ok)
 			continue;
 		if (d->m_where == RA3FireWeaponCollideModuleData::AT_OBJECT && crusher != nullptr && !crusher->isEffectivelyDead())
-			TheWeaponStore->createAndForceFireTempWeapon(d->m_weapon, victim, crusher);
+			TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_weapon, victim, crusher);
 		else
 			TheWeaponStore->handleProjectileDetonation(d->m_weapon, victim,
 				(d->m_where == RA3FireWeaponCollideModuleData::AT_POSITION && crusher != nullptr) ? crusher->getPosition() : victim->getPosition(),

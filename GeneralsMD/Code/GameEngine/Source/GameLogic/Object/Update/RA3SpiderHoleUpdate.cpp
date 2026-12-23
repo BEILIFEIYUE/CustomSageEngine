@@ -30,6 +30,8 @@
 #include "GameLogic/Module/RA3SpiderHoleUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
 
 //-------------------------------------------------------------------------------------------------
 /** (11-02, claude/红警3麻痹来源核对.md) its own paralysis let go: a knock-down meanwhile (WeaponEffect's shock: the same
@@ -39,14 +41,15 @@
 static void releaseHoleParalysis(Object *obj)
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
-	const UnsignedInt knock = obj->getRA3KnockdownUntil();
+	const UnsignedInt knock = RA3ObjectExtension::knockdownUntil(obj);
 	// (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) the knock-down holds no paralysis now (R49-10): nothing to renew
-	if (!old && !Object::ra3KnockNoDisableOn() && knock > TheGameLogic->getFrame())
+	if (!old && !RA3ObjectExtension::knockNoDisableOn() && knock > TheGameLogic->getFrame())
 		obj->setDisabledUntil(DISABLED_PARALYZED, knock);
 	else
 		obj->clearDisabled(DISABLED_PARALYZED);
 }
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
 #include "GameLogic/PartitionManager.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -115,10 +118,7 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 	if (inHole != m_inHole)
 	{
 		m_inHole = inHole;
-		if (inHole)
-			obj->setArmorSetFlag(ARMORSET_IN_SPIDER_HOLE);
-		else
-			obj->clearArmorSetFlag(ARMORSET_IN_SPIDER_HOLE);
+		RA3ArmorTemplateSet::setObjectFlag(obj, RA3_ARMORSET_IN_SPIDER_HOLE, inHole);
 		if (!scanOld)
 		{
 			// (7D7300 / 758A50) dug in: intangible, no targets of its own; out: as before (and its own paralysis gone)

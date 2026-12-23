@@ -1,6 +1,6 @@
 # Rules 4, base package 1 (M-43; claude_docs/base1_1123.md), GGC_RA3_REFINERY_ZONE_OLD: a refinery's StructurePlacementBehavior
 # (RestrictedAreaShape: a box 30 x 45, Offset 90 0 0, the ground in front of its door) keeps other buildings out
-# (RA3Buildability::restrictedBy: a cell of the new building's footprint among the area's cells on the placement grid;
+# (RA3BuildabilityGrid::restrictedBy: a cell of the new building's footprint among the area's cells on the placement grid;
 # STAND-IN on how the original's 4EB070 / 4EFB80 use it). A Soviet yard; its refinery faces east (0 degrees): a sentry gun
 # put down 95 in front of the refinery is refused (the yard keeps it, ready), one put down beside the refinery stands.
 # Before (=1): the first one stands.

@@ -27,13 +27,13 @@
 #include "GameLogic/Module/RA3UpgradeModule.h"
 
 class Thing;
-class ObjectCreationList;
+class RA3ObjectCreationList;
 
 //-------------------------------------------------------------------------------------------------
 class RA3ObjectCreationUpgradeModuleData : public RA3UpgradeModuleData
 {
 public:
-	const ObjectCreationList *m_ocl = nullptr;
+	const RA3ObjectCreationList *m_ocl = nullptr;
 	UnsignedInt m_delay = 0;
 	AsciiString m_removeUpgrade;
 	AsciiString m_grantUpgrade;

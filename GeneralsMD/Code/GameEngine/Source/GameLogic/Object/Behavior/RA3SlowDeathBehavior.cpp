@@ -31,7 +31,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -40,7 +40,7 @@
 #include "GameLogic/Module/RA3SlowDeathBehavior.h"
 #include "GameLogic/Module/SlavedUpdate.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/Weapon.h"
 #include "WWMath/DetMath.h"
 
@@ -55,7 +55,7 @@ void parseRA3SlowDeathFX(INI *ini, void *instance, void *, const void *)
 	const SlowDeathPhaseType sdphase = (SlowDeathPhaseType)INI::scanIndexList(ini->getNextToken(), TheSlowDeathPhaseNames);
 	for (const char *token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
 	{
-		const FXList *fxl = TheFXListStore->findFXList(token);
+		const RA3FXList *fxl = TheRA3FXListStore->findFXList(token);
 		self->m_fx[sdphase].push_back(fxl);
 		if (fxl)
 			self->m_maskOfLoadedEffects |= RA3SlowDeathBehaviorModuleData::HAS_FX;
@@ -68,7 +68,7 @@ void parseRA3SlowDeathOCL(INI *ini, void *instance, void *, const void *)
 	const SlowDeathPhaseType sdphase = (SlowDeathPhaseType)INI::scanIndexList(ini->getNextToken(), TheSlowDeathPhaseNames);
 	for (const char *token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
 	{
-		const ObjectCreationList *ocl = TheObjectCreationListStore->findObjectCreationList(token);
+		const RA3ObjectCreationList *ocl = TheRA3ObjectCreationListStore ? TheRA3ObjectCreationListStore->findObjectCreationList(token) : nullptr;
 		self->m_ocls[sdphase].push_back(ocl);
 		if (ocl)
 			self->m_maskOfLoadedEffects |= RA3SlowDeathBehaviorModuleData::HAS_OCL;
@@ -327,14 +327,14 @@ void RA3SlowDeathBehavior::doPhaseStuff(SlowDeathPhaseType sdphase)
 	if (listSize > 0)
 	{
 		const Int idx = GameLogicRandomValue(0, listSize - 1);
-		FXList::doFXObj(d->m_fx[sdphase][idx], getObject(), nullptr);
+		RA3FXList::doFXObj(d->m_fx[sdphase][idx], getObject(), nullptr);
 	}
 
 	listSize = (Int)d->m_ocls[sdphase].size();
 	if (listSize > 0)
 	{
 		const Int idx = GameLogicRandomValue(0, listSize - 1);
-		ObjectCreationList::create(d->m_ocls[sdphase][idx], getObject(), nullptr);
+		RA3ObjectCreationList::create(d->m_ocls[sdphase][idx], getObject(), nullptr);
 	}
 
 	listSize = (Int)d->m_weapons[sdphase].size();

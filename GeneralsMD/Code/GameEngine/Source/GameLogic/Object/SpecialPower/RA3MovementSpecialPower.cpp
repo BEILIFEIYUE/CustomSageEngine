@@ -28,7 +28,6 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
@@ -39,14 +38,16 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/RA3PushGame.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -68,7 +69,7 @@ void parseLocomotorSet(INI *, void *, void *store, const void *)
 void parseMovementCanAffectFilter(INI *ini, void *instance, void *store, const void *)
 {
 	static_cast<RA3MovementSpecialPowerModuleData *>(instance)->m_spData.m_hasCanAffectFilter = TRUE;
-	static_cast<WeaponObjectFilter *>(store)->parse(ini);
+	static_cast<RA3ObjectFilter *>(store)->parse(ini);
 }
 
 Bool ra3ExitParalyzeOn()
@@ -128,7 +129,7 @@ void RA3MovementSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3MovementSpecialPower::RA3MovementSpecialPower( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ),
+	: UpdateModule( thing, moduleData ),
 	  m_spHelper(nullptr), m_state(STATE_IDLE), m_target(INVALID_ID), m_stateEnd(0),
 	  m_nextOrder(0), m_ordered(FALSE)
 {
@@ -245,7 +246,7 @@ void RA3MovementSpecialPower::ra3Bounce()
 	to.x -= (Real)cos((double)ang) * d->m_ra3BounceDistance;
 	to.y -= (Real)sin((double)ang) * d->m_ra3BounceDistance;
 	if (TheAI != nullptr && TheAI->pathfinder() != nullptr)
-		TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getLocomotorSet(), &to, FALSE);
+		TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getPathfindLocoProps(), &to, FALSE);
 	const Real groundHere = TheTerrainLogic->getGroundHeight(here.x, here.y);
 	to.z = here.z - groundHere > 1.0f ? here.z : TheTerrainLogic->getGroundHeight(to.x, to.y);
 	Real speed = d->m_ra3BounceSpeedScalar * 99999.0f;
@@ -311,7 +312,7 @@ void RA3MovementSpecialPower::ra3Contact( Object *other )
 				w != nullptr ? w->getName().str() : "(no weapon)");
 		RA3StraightShot ra3Straight(other->getID());
 		if (w != nullptr && !other->isEffectivelyDead())
-			w->ra3FireStraight(obj, obj->getID(), other->getID(), other->getPosition());
+			RA3Weapon::orNone(w).ra3FireStraight(obj, obj->getID(), other->getID(), other->getPosition());
 	}
 	++m_ra3Hits;
 	if (ra3RamLog())
@@ -350,7 +351,7 @@ void RA3MovementSpecialPower::apply( Bool on )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3MovementSpecialPower::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
+Bool RA3MovementSpecialPower::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate,
 	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
 {
 	const RA3MovementSpecialPowerModuleData *d = getRA3MovementSpecialPowerModuleData();
@@ -488,7 +489,7 @@ UpdateSleepTime RA3MovementSpecialPower::update()
 //-------------------------------------------------------------------------------------------------
 void RA3MovementSpecialPower::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferUnsignedInt( &m_stateEnd );
 }
@@ -499,7 +500,7 @@ void RA3MovementSpecialPower::xfer( Xfer *xfer )
 	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	if (version >= 3 && m_spHelper != nullptr)
 		xfer->xferSnapshot( m_spHelper );
 	xfer->xferInt( &m_state );
@@ -522,5 +523,5 @@ void RA3MovementSpecialPower::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3MovementSpecialPower::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 }

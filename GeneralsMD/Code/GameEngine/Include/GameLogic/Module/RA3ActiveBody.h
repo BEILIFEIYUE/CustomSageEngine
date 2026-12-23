@@ -27,10 +27,10 @@
 #include "Common/DamageFX.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Damage.h"
-#include "GameLogic/Armor.h"
-#include "GameLogic/ArmorSet.h"
+#include "GameLogic/RA3ArmorTemplate.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
 
-class FXList;
+class RA3FXList;
 class ParticleSystemTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -54,13 +54,13 @@ public:
 	UnsignedInt m_enteringDamagedTransitionTime = 0;
 	UnsignedInt m_enteringReallyDamagedTransitionTime = 0;
 	AsciiString m_grabObject;
-	const FXList *m_healingBuffFX = nullptr;
+	const RA3FXList *m_healingBuffFX = nullptr;
 	AsciiString m_damagedAttributeModifier;
 	AsciiString m_reallyDamagedAttributeModifier;
 	Real m_cheerRadius = 200.0f;
 	Bool m_removeUpgradesOnDeath = FALSE;
 	Bool m_burningDeathBehavior = FALSE;
-	const FXList *m_burningDeathFX = nullptr;
+	const RA3FXList *m_burningDeathFX = nullptr;
 
 	RA3ActiveBodyModuleData() = default;
 
@@ -101,9 +101,12 @@ public:
 
 	virtual void onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback = TRUE ) override;
 
-	virtual void setArmorSetFlag(ArmorSetType ast) override { m_curArmorSetFlags.set(ast, 1); }
-	virtual void clearArmorSetFlag(ArmorSetType ast) override { m_curArmorSetFlags.set(ast, 0); }
-	virtual Bool testArmorSetFlag(ArmorSetType ast) override { return m_curArmorSetFlags.test(ast); }
+	virtual void setArmorSetFlag(ArmorSetType) override {}
+	virtual void clearArmorSetFlag(ArmorSetType) override {}
+	virtual Bool testArmorSetFlag(ArmorSetType) override { return FALSE; }
+
+	void setRA3ArmorSetFlag(RA3ArmorSetType ast, Bool on = TRUE) { m_curArmorSetFlags.set((Int)ast, on ? 1 : 0); }
+	Bool testRA3ArmorSetFlag(RA3ArmorSetType ast) const { return m_curArmorSetFlags.test((Int)ast); }
 
 	virtual void setInitialHealth(Int initialPercent) override;
 	virtual void setMaxHealth( Real maxHealth, MaxHealthChangeType healthChangeType = SAME_CURRENTHEALTH ) override;
@@ -128,7 +131,7 @@ public:
 
 	const std::vector<RA3ActiveBodyDamageRangeModifier> &getDamageRangeModifiers() const { return getRA3ActiveBodyModuleData()->m_damageRangeModifiers; }
 
-	static Real computeArmorStep( const Object *obj, const Armor &armor, const DamageInfoInput &in, Bool estimate );
+	static Real computeArmorStep( const Object *obj, const RA3Armor &armor, const DamageInfoInput &in, Bool estimate );
 	static Bool healNoArmorOn();
 	static void playObjectDamageFX( UnsignedInt damageFX, Int fxType, Real amount, const Object *source,
 		const Object *victim, UnsignedInt &nextFrame, Int &lastType, const Coord3D *fallbackHitPos = nullptr );
@@ -164,8 +167,8 @@ private:
 
 	std::vector<ParticleSystemID> m_particleSystems;
 
-	ArmorSetFlags m_curArmorSetFlags;
-	mutable const ArmorTemplateSet *m_curArmorSet;
-	mutable Armor m_curArmor;
+	RA3ArmorSetFlags m_curArmorSetFlags;
+	mutable const RA3ArmorTemplateSet *m_curArmorSet;
+	mutable RA3Armor m_curArmor;
 	mutable const DamageFX *m_curDamageFX;
 };

@@ -22,7 +22,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -31,6 +31,8 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 #include <algorithm>
 #include <cmath>
@@ -54,7 +56,7 @@ void RA3CircularDamageUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "FXTimeout", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_fxTimeout) },
 		{ "OnlyOnWater", INI::parseBool, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_onlyOnWater) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_sweepWeapon) },
-		{ "SweepFX", INI::parseFXList, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_sweepFX) },
+		{ "SweepFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_sweepFX) },
 		{ "Filter", parseCircFilter, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_filter) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3CircularDamageUpdateModuleData, m_forbiddenStatus) },
@@ -123,7 +125,7 @@ void RA3CircularDamageUpdate::start(UnsignedInt lifetime)
 	m_done = 0.0f;
 	m_hit.clear();
 	if (d->m_sweepFX)
-		FXList::doFXPos(d->m_sweepFX, &m_origin);
+		RA3FXList::doFXPos(d->m_sweepFX, &m_origin);
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 }
 
@@ -148,7 +150,7 @@ void RA3CircularDamageUpdate::playRing(Real radius) const
 		Matrix3D mtx(1);
 		mtx.Rotate_Z(angle);
 		mtx.Set_Translation(Vector3(at.x, at.y, at.z));
-		FXList::doFXPos(d->m_sweepFX, &at, &mtx);
+		RA3FXList::doFXPos(d->m_sweepFX, &at, &mtx);
 	}
 }
 
@@ -157,8 +159,8 @@ void RA3CircularDamageUpdate::hit(Object *victim)
 {
 	const RA3CircularDamageUpdateModuleData *d = getRA3CircularDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
-	if (d->m_sweepWeapon && WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, d->m_sweepWeapon->getForbiddenAntiMask()))
-		TheWeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
+	if (d->m_sweepWeapon && RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask()))
+		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }
 
 //-------------------------------------------------------------------------------------------------

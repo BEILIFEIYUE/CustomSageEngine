@@ -25,18 +25,17 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include <algorithm>
 #include <cstdio>
@@ -70,9 +69,9 @@ void RA3StoreObjectsSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &
 		{ "LinkID", INI::parseInt, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_linkID) },
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_radius) },
 		{ "Filter", parseStoreFilter, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_filter) },
-		{ "OCL", INI::parseObjectCreationList, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_ocl) },
+		{ "OCL", RA3ObjectCreationListStore::parseRA3ObjectCreationList, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_ocl) },
 		{ "RA3TargetMarker", INI::parseAsciiString, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_targetMarker) },
-		{ "RA3InitiateFX", INI::parseFXList, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_initiateFX) },
+		{ "RA3InitiateFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_initiateFX) },
 		{ "RiftDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_riftDelay) },
 		{ "RiftDuration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_riftDuration) },
 		{ "RA3TeleportOCL", INI::parseAsciiString, nullptr, offsetof(RA3StoreObjectsSpecialPowerModuleData, m_legacyRiftBeaconOCL) },
@@ -157,7 +156,7 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedI
 	const Bool stage1CancelFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
 	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_initiateFX)
-		FXList::doFXPos(d->m_initiateFX, obj->getPosition());
+		RA3FXList::doFXPos(d->m_initiateFX, obj->getPosition());
 	if (ra3NewWay())
 	{
 		ra3AtObject(obj);
@@ -181,7 +180,7 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, 
 	const Bool stage1CancelFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
 	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_initiateFX)
-		FXList::doFXPos(d->m_initiateFX, loc);
+		RA3FXList::doFXPos(d->m_initiateFX, loc);
 	if (ra3NewWay())
 	{
 		const RA3TeleportStoredObjectsUpdate *upd = linkedTeleportUpdate();
@@ -196,7 +195,7 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, 
 	}
 	RA3TeleportStoredObjectsUpdate *chrono = linkedTeleportUpdate();
 	if (d->m_ocl)
-		ObjectCreationList::create(d->m_ocl, getObject(), loc, loc, INVALID_ANGLE);
+		RA3ObjectCreationList::create(d->m_ocl, getObject(), loc, loc, INVALID_ANGLE);
 	std::vector<ObjectID> ids;
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(loc, d->m_radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
 	MemoryPoolObjectHolder hold(iter);
@@ -276,7 +275,7 @@ void RA3StoreObjectsSpecialPower::ra3StoreAt(const Coord3D &at)
 		ra3Store(o);
 	}
 	if (m_ra3Fx == INVALID_ID && d->m_ocl)
-		if (Object *fx = ObjectCreationList::create(d->m_ocl, getObject(), &at, &at, INVALID_ANGLE))
+		if (Object *fx = RA3ObjectCreationList::create(d->m_ocl, getObject(), &at, &at, INVALID_ANGLE))
 			m_ra3Fx = fx->getID();
 }
 
@@ -290,7 +289,7 @@ void RA3StoreObjectsSpecialPower::ra3UseAgain()
 
 void RA3StoreObjectsSpecialPower::ra3ReadyNow()
 {
-	const SpecialPowerTemplate *sp = getSpecialPowerTemplate();
+	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	if (m_pausedCount <= 0 && sp && !sp->ra3SharedSync() && !sp->isSharedNSync())
 		setReadyFrame(TheGameLogic->getFrame());
 }
@@ -392,9 +391,9 @@ void RA3StoreObjectsSpecialPower::ra3AtLocation(const Coord3D &loc)
 	if (!chrono)
 		return;
 	chrono->ra3StartTeleport(loc, loc, linkID(), TRUE);
-	if (d->m_legacyRiftBeaconOCL.isNotEmpty() && TheObjectCreationListStore)
-		if (const ObjectCreationList *ocl = TheObjectCreationListStore->findObjectCreationList(d->m_legacyRiftBeaconOCL.str()))
-			ObjectCreationList::create(ocl, getObject(), &loc, &loc, INVALID_ANGLE);
+	if (d->m_legacyRiftBeaconOCL.isNotEmpty() && TheRA3ObjectCreationListStore)
+		if (const RA3ObjectCreationList *ocl = TheRA3ObjectCreationListStore->findObjectCreationList(d->m_legacyRiftBeaconOCL.str()))
+			RA3ObjectCreationList::create(ocl, getObject(), &loc, &loc, INVALID_ANGLE);
 }
 
 void RA3StoreObjectsSpecialPower::crc( Xfer *xfer ) { RA3SpecialPowerModule::crc( xfer ); }

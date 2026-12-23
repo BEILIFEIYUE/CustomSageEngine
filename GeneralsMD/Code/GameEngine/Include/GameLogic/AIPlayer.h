@@ -34,6 +34,7 @@
 enum { INVALID_SKILLSET_SELECTION = -1 };
 
 class BuildListInfo;
+class SpecialPowerTemplate;
 
 /**
  * When a team is selected for training, a list of these

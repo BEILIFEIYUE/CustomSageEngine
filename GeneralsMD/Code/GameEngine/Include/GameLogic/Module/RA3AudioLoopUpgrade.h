@@ -31,8 +31,6 @@
 #include <utility>
 #include <vector>
 
-class FXList;
-class ObjectCreationList;
 class Team;
 
 

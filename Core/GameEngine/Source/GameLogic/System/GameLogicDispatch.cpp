@@ -73,6 +73,8 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Formation.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptActions.h"
@@ -2734,6 +2736,21 @@ bool GameLogic::onLogicCrc(MAYBE_UNUSED GameMessage *msg)
 bool GameLogic::onPurchaseScience(MAYBE_UNUSED GameMessage *msg)
 {
 	Player *msgPlayer = getMessagePlayer(msg);
+	if (!msgPlayer)
+		return false;
+
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		const NameKeyType techKey = static_cast<NameKeyType>(msg->getArgument(0)->integer);
+		const RA3PlayerTech *tech = (techKey != NAMEKEY_INVALID && TheRA3PlayerTechStore)
+			? TheRA3PlayerTechStore->findPlayerTechByKey(techKey)
+			: nullptr;
+		if (!tech || !msgPlayer->getRA3PlayerTechManager())
+			return false;
+		msgPlayer->getRA3PlayerTechManager()->purchaseTech(tech);
+		return true;
+	}
+
 	ScienceType science = (ScienceType)msg->getArgument( 0 )->integer;
 
 	// sanity

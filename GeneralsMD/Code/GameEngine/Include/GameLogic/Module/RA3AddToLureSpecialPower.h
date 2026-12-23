@@ -30,14 +30,12 @@
 class Waypoint;
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/UpgradeModule.h"
 #include "GameLogic/WeaponEffect.h"
 
 #include <utility>
 #include <vector>
 
-class FXList;
-class ObjectCreationList;
+class RA3ObjectCreationList;
 class Team;
 
 
@@ -50,7 +48,7 @@ public:
 	Int m_lureLinkId = 0;
 	Real m_radius = 100.0f;
 	WeaponObjectFilter m_filter;
-	const ObjectCreationList *m_ocl = nullptr;
+	const RA3ObjectCreationList *m_ocl = nullptr;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

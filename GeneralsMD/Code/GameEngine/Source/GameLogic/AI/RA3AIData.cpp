@@ -28,16 +28,18 @@
 #include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/SageTokenized.h"
 #include "GameLogic/Weapon.h"
-#include "Common/SpecialPower.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"    // (KO-1) GGC_LOGIC_ENV
 #include "GameLogic/AIPathfind.h"    // (KO-1) Pathfinder::ra3Rules4Game
 #include "Common/SageEnums.h"    // (E132 12-01, AIK-4) KindOfNames
 #include "GameLogic/GameLogic.h"    // (E132 12-01) the frame
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01, AIK-3) Red Alert 3's statuses
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>    // (E132 12-01) ceilf
 
 #include <algorithm>
@@ -233,7 +235,7 @@ namespace
 struct Compiled
 {
 	std::map<UnsignedInt, const ThingTemplate *> things;
-	std::map<UnsignedInt, const UpgradeTemplate *> upgrades;
+	std::map<UnsignedInt, const RA3UpgradeTemplate *> upgrades;
 	std::map<const Sage::Asset *, std::unique_ptr<StateDef>> states;
 	std::map<const Sage::Asset *, std::unique_ptr<TargetDef>> targets;
 	std::map<const Sage::Asset *, std::unique_ptr<MicroDef>> micros;
@@ -315,7 +317,7 @@ void tokenKinds(const Sage::TokenObject &o, const char *field, RA3Kinds &ra3, Ki
 				for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
 					if (e->value == static_cast<Int>(w * 32 + b))
 					{
-						const Int bit = ThingTemplate::ra3KindOfBit(e->name);
+						const Int bit = RA3GameObjectTemplate::kindOfBit(e->name);
 						if (bit >= 0)
 							ra3.bits.push_back(bit);
 						else
@@ -361,13 +363,13 @@ Bool aiKindOfNew()
 
 Bool ra3KindsFor(const ThingTemplate *t)
 {
-	return t != nullptr && t->hasRA3KindOf() && aiKindOfNew();
+	return t != nullptr && RA3GameObjectTemplate::of(t).hasKindOf() && aiKindOfNew();
 }
 
 Bool RA3Kinds::anyOf(const ThingTemplate *t) const
 {
 	for (Int bit : bits)
-		if (t->hasRA3KindOfBit(bit))
+		if (RA3GameObjectTemplate::of(t).hasKindOfBit(bit))
 			return TRUE;
 	return FALSE;
 }
@@ -375,7 +377,7 @@ Bool RA3Kinds::anyOf(const ThingTemplate *t) const
 Bool RA3Kinds::allOf(const ThingTemplate *t) const
 {
 	for (Int bit : bits)
-		if (!t->hasRA3KindOfBit(bit))
+		if (!RA3GameObjectTemplate::of(t).hasKindOfBit(bit))
 			return FALSE;
 	return TRUE;
 }
@@ -386,7 +388,7 @@ Bool RA3Kinds::allOf(const ThingTemplate *t) const
 //-------------------------------------------------------------------------------------------------
 Bool ra3StatusesFor(const Object *o)
 {
-	if (o == nullptr || o->getRA3WeaponStatuses() == nullptr || !Pathfinder::ra3Rules4Game())
+	if (o == nullptr || RA3ObjectExtension::weaponStatuses(o) == nullptr || !Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_STATUSNAMES_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -422,7 +424,7 @@ RA3Kinds ra3KindsOf(const Sage::XmlView &v, const char *field)
 			if ((words[w] >> b) & 1)
 				if (const char *name = layout().enumName(f->enumIndex, static_cast<Int>(w * 32 + b)))
 				{
-					const Int bit = ThingTemplate::ra3KindOfBit(name);
+					const Int bit = RA3GameObjectTemplate::kindOfBit(name);
 					if (bit >= 0)
 						out.bits.push_back(bit);
 					else
@@ -446,20 +448,17 @@ const ThingTemplate *thingOf(UnsignedInt instanceId)
 	return t;
 }
 
-const UpgradeTemplate *upgradeOf(UnsignedInt instanceId)
+const RA3UpgradeTemplate *upgradeOf(UnsignedInt instanceId)
 {
 	SageAssetManager *mgr = SageAssetManager::active();
-	if (!instanceId || !mgr || !TheUpgradeCenter)
+	if (!instanceId || !mgr || !TheRA3UpgradeCenter)
 		return nullptr;
 	Compiled &c = compiled();
 	auto it = c.upgrades.find(instanceId);
 	if (it != c.upgrades.end())
 		return it->second;
 	const Sage::Asset *a = mgr->find(Sage::hash("UpgradeTemplate"), instanceId);
-	AsciiString name;
-	if (a)
-		name.format("%s%s", Sage::definitionPrefix().c_str(), a->instanceName());
-	const UpgradeTemplate *u = a ? TheUpgradeCenter->findUpgrade(name) : nullptr;
+	const RA3UpgradeTemplate *u = a ? TheRA3UpgradeCenter->findUpgrade(a->instanceName(), mgr->game()) : nullptr;
 	c.upgrades[instanceId] = u;
 	return u;
 }
@@ -999,12 +998,8 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 			oo.buildName = order.string("Build").c_str();
 			if (!oo.buildName.isEmpty() && TheThingFactory)
 				oo.build = TheThingFactory->findTemplate(AsciiString(Sage::objectName(oo.buildName.str()).c_str()), FALSE);
-			if (!oo.buildName.isEmpty() && !oo.build && TheUpgradeCenter)
-			{
-				AsciiString up;
-				up.format("%s%s", Sage::definitionPrefix().c_str(), oo.buildName.str());
-				oo.upgrade = TheUpgradeCenter->findUpgrade(up);
-			}
+			if (!oo.buildName.isEmpty() && !oo.build && TheRA3UpgradeCenter)
+				oo.upgrade = TheRA3UpgradeCenter->findUpgrade(oo.buildName);
 			oo.account = order.integer("Account", ACCOUNT_SLUSH_FUND);
 			oo.deposit = static_cast<UnsignedInt>(order.integer("Deposit"));
 			op.orders.push_back(oo);
@@ -1364,12 +1359,10 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		if (tell)
 			fprintf(stderr, "[ra3abilities]   command %08X: %s, info %d, power %s\n", id, cmd ? cmd->instanceName() : "?",
 			        info.valid() ? 1 : 0, sp ? sp->instanceName() : "-");
-		if (!info.valid() || !sp || !TheSpecialPowerStore)
+		if (!info.valid() || !sp || !TheRA3SpecialPowerStore)
 			continue;
 		AbilityDef a;
-		AsciiString name;
-		name.format("%s%s", Sage::definitionPrefix().c_str(), sp->instanceName());
-		a.power = TheSpecialPowerStore->findSpecialPowerTemplate(name);
+		a.power = TheRA3SpecialPowerStore->findSpecialPowerTemplate(sp->instanceName(), mgr->game());
 		if (!a.power)
 			continue;
 		a.command = cmd->instanceName();

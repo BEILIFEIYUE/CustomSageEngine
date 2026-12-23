@@ -58,15 +58,17 @@
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
+#include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
-#include "Common/Science.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Mover.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -75,7 +77,6 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 
 #include <algorithm>
@@ -89,7 +90,10 @@
 #include "GameLogic/AIPathfind.h"    // (E132 12-01) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01) the stealthed
 #include "GameLogic/PartitionManager.h"    // (E230 12-12) the beam's nearest target (FROM_BOUNDINGSPHERE_2D)
-#include "GameLogic/Locomotor.h"    // (E257 12-14, NOPHYS_LOCO) the beam's way as its velocity
+#include "GameLogic/RA3Locomotor.h"    // (E257 12-14, NOPHYS_LOCO) the beam's way as its velocity
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -233,7 +237,7 @@ Coord3D velocityOf(const Object *o)
 	// NOPHYS_MOVER: R52-21 = R52A-35, 78E560 saves pose each frame so 6FD340 returns 0 at S+2 after stopping at S, at most 1 frame from
 	// ours -- E257-D2 promoted final, E2) one with no physics its locomotor moves (the magnetic satellite's beam): its mover speed (or top
 	// speed under GGC_RA3_NOPHYS_MOVER_OLD=1) toward its path's end while its AI moves, none while it stands. =1: zero, as before
-	else if (Locomotor::ra3NoPhysicsMoveOn())
+	else if (RA3Locomotor::ra3NoPhysicsMoveOn())
 		if (AIUpdateInterface *ai = const_cast<Object *>(o)->getAI())
 			if (ai->isMoving() && ai->getPath() != nullptr && ai->getPath()->getLastNode() != nullptr)
 			{
@@ -241,7 +245,7 @@ Coord3D velocityOf(const Object *o)
 				const Coord3D &end = *ai->getPath()->getLastNode()->getPosition();
 				const Real dx = end.x - at.x, dy = end.y - at.y;
 				const Real d = sqrtf(dx * dx + dy * dy);
-				const Real s = (Locomotor::ra3NoPhysicsMoverOn() && RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() != nullptr) ?
+				const Real s = (RA3Locomotor::ra3NoPhysicsMoverOn() && RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() != nullptr) ?
 					RA3AIUpdateInterface::fromAI(ai)->getRA3Mover()->getLoco().speed : ai->getCurLocomotorSpeed();
 				if (d > 0.0f)
 				{
@@ -334,7 +338,7 @@ Bool hiddenFromUs(const Object *target)
 /// (rules 4, E132 12-01, 8970C0; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD) a player's power sent as its TargetType says: LOCATION (and
 /// OBJECT_OR_LOCATION: its point first) at its point (STAND-IN: one point for NumTargets 2, the logic takes the first), LOCATION_AND_
 /// ANGLE there turned a drawn angle (87FD20), OBJECT (NumTargets 1) at the object, NONE none
-void sendPlayerPowerR4(Object *source, SpecialPowerModuleInterface *spm, const RA3AI::AbilityDef &a, Coord3D at, Object *target,
+void sendPlayerPowerR4(Object *source, RA3SpecialPowerModule *spm, const RA3AI::AbilityDef &a, Coord3D at, Object *target,
 					   const Coord3D *second = nullptr)
 {
 	at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
@@ -387,7 +391,7 @@ Real reachOf(const AbilityDef &a)
 	return weapon;
 }
 
-const AbilityDef *playerPowerOf(const Object *source, const SpecialPowerTemplate *power)
+const AbilityDef *playerPowerOf(const Object *source, const RA3SpecialPowerTemplate *power)
 {
 	if (!source || !power)
 		return nullptr;
@@ -404,7 +408,7 @@ const AbilityDef *playerPowerOf(const Object *source, const SpecialPowerTemplate
 	return nullptr;
 }
 
-void noticePower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at)
+void noticePower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at)
 {
 	if (!source || !power || !at || RA3AIPlayer::livePlayers().empty())
 		return;
@@ -560,43 +564,38 @@ void RA3AIPlayer::updatePowers()
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::buyProtocols()
 {
-	if (!TheScienceStore)
+	RA3PlayerTechManager *tm = m_player ? m_player->getRA3PlayerTechManager() : nullptr;
+	if (!TheRA3PlayerTechStore || !tm)
 		return;
 	if (!m_protocolsFound)
 	{
-		// its PowerChoices as the engine's sciences ("RA3_<PlayerTech>"), the weights of one listed twice added
+		// its PowerChoices as standalone RA3PlayerTechs, the weights of one listed twice added
 		m_protocolsFound = TRUE;
 		m_protocols.clear();
-		const std::vector<AsciiString> names = TheScienceStore->friend_getScienceNames();
 		for (const RA3AI::Personality::PowerChoice &c : m_personality->powerChoices)
 		{
 			if (!c.power || c.weight <= 0.0f)
 				continue;
-			AsciiString name;
-			name.format("%s%s", Sage::definitionPrefix().c_str(), c.power->instanceName());
-			if (std::find(names.begin(), names.end(), name) == names.end())
-				continue;
-			const Int st = static_cast<Int>(TheScienceStore->getScienceFromInternalName(name));
-			if (st == static_cast<Int>(SCIENCE_INVALID))
+			const RA3PlayerTech *tech = TheRA3PlayerTechStore->findPlayerTech(c.power->instanceName(), Sage::currentGame());
+			if (!tech)
 				continue;
 			Bool known = FALSE;
 			for (auto &p : m_protocols)
-				if (p.first == st)
+				if (p.first == tech)
 				{
 					p.second += c.weight;
 					known = TRUE;
 				}
 			if (!known)
-				m_protocols.push_back({st, c.weight});
+				m_protocols.push_back({tech, c.weight});
 		}
 	}
 	// (one a look: the points for the next are there the next time)
 	Real total = 0.0f;
-	std::vector<std::pair<Int, Real>> can;
+	std::vector<std::pair<const RA3PlayerTech *, Real>> can;
 	for (const auto &p : m_protocols)
 	{
-		const ScienceType st = static_cast<ScienceType>(p.first);
-		if (!m_player->hasScience(st) && m_player->isCapableOfPurchasingScience(st))
+		if (p.first && !tm->hasTech(p.first) && tm->canPurchaseTech(p.first))
 		{
 			can.push_back(p);
 			total += p.second;
@@ -615,9 +614,9 @@ void RA3AIPlayer::buyProtocols()
 			break;
 		}
 	}
-	const ScienceType st = static_cast<ScienceType>(can[chosen].first);
-	if (m_player->attemptToPurchaseScience(st) && reportFrames())
-		say("%s: buys the protocol %s", nameOf(m_player), TheScienceStore->getInternalNameForScience(st).str());
+	const RA3PlayerTech *tech = can[chosen].first;
+	if (tm->purchaseTech(tech) && reportFrames())
+		say("%s: buys the protocol %s", nameOf(m_player), tech->getName().str());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -796,17 +795,17 @@ static void ra3AddWorth( Object *o, void *userData )
 		return;
 	const ThingTemplate *t = o->getTemplate();
 	Bool counts = FALSE;
-	if (t->hasRA3KindOf())
+	if (RA3GameObjectTemplate::of(t).hasKindOf())
 	{
 		static const char *const UNITS[] = {"INFANTRY", "VEHICLE", "CAVALRY", "SHIP", "MONSTER", "MACHINE", "AIRCRAFT", "HUGE_VEHICLE"};
 		static const char *const NOT_UNITS[] = {"HORDE", "STRUCTURE", "INERT"};
-		static const Int structure = ThingTemplate::ra3KindOfBit("STRUCTURE");
+		static const Int structure = RA3GameObjectTemplate::kindOfBit("STRUCTURE");
 		Bool unit = FALSE;
 		for (const char *k : UNITS)
-			unit = unit || t->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit(k));
+			unit = unit || RA3GameObjectTemplate::of(t).hasKindOfBit(RA3GameObjectTemplate::kindOfBit(k));
 		for (const char *k : NOT_UNITS)
-			unit = unit && !t->hasRA3KindOfBit(ThingTemplate::ra3KindOfBit(k));
-		counts = t->hasRA3KindOfBit(structure) || unit;
+			unit = unit && !RA3GameObjectTemplate::of(t).hasKindOfBit(RA3GameObjectTemplate::kindOfBit(k));
+		counts = RA3GameObjectTemplate::of(t).hasKindOfBit(structure) || unit;
 	}
 	else
 		counts = t->isKindOf(KINDOF_STRUCTURE) ||
@@ -1295,23 +1294,20 @@ void RA3AIPlayer::usePlayerPowers()
 			if (known)
 				continue;
 			// (what has it: this one, else a building of its: the spell book's superweapons)
-			Object *by = from->getSpecialPowerModule(a.power) ? from : nullptr;
+			Object *by = RA3ObjectExtension::specialPowerModule(from, a.power) ? from : nullptr;
 			for (size_t k = 0; !by && k < sources.size(); ++k)
-				if (sources[k]->getSpecialPowerModule(a.power))
+				if (RA3ObjectExtension::specialPowerModule(sources[k], a.power))
 					by = sources[k];
-			// OpenCNC (rules 4, E132 12-01, R43A-15: 896BB0, E1; GGC_RA3_AI_POWER_SOURCE_OLD) a player's power (IS_PLAYER_POWER): its
-			// spell book when that has the module, else the lowest-numbered thing of its with the module (its UNITS_AND_STRUCTURES:
-			// STAND-IN everything of its), ready or not (the check is the per-unit one's)
 			if (a.playerPower && powerSourceNew())
 			{
-				const Bool inBook = book != nullptr && book->getSpecialPowerModule(a.power) != nullptr;
+				const Bool inBook = book != nullptr && RA3ObjectExtension::specialPowerModule(book, a.power) != nullptr;
 				by = inBook ? book : nullptr;
 				for (size_t k = 0; !inBook && k < m_seen.size(); ++k)
-					if (m_seen[k].relation == 8 && m_seen[k].obj->getSpecialPowerModule(a.power) &&
+					if (m_seen[k].relation == 8 && RA3ObjectExtension::specialPowerModule(m_seen[k].obj, a.power) &&
 						(by == nullptr || m_seen[k].obj->getID() < by->getID()))
 						by = m_seen[k].obj;
 			}
-			if (!by || !TheSpecialPowerStore->canUseSpecialPower(by, a.power))
+			if (!by || !TheRA3SpecialPowerStore || !TheRA3SpecialPowerStore->canUseSpecialPower(by, a.power))
 				continue;
 			Have h{&a, by, std::string(), 0};
 			h.rank = rankOf(a.power->getName().str(), h.base);
@@ -1329,7 +1325,7 @@ void RA3AIPlayer::usePlayerPowers()
 			higher = higher || (o.rank > h.rank && h.rank > 0 && o.base == h.base);
 		if (higher)
 			continue;
-		SpecialPowerModuleInterface *spm = h.source->getSpecialPowerModule(h.a->power);
+		RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(h.source, h.a->power);
 		if (!spm || !spm->isReady() || h.a->use == RA3AI::PU_PLAYER_POSITION_SWAP)
 			continue;
 		// (a superweapon carrying out the last one: it is ready till it fires)

@@ -79,6 +79,12 @@ class TunnelTracker;
 class Upgrade;
 class UpgradeTemplate;
 class SpecialPowerModule;
+class RA3PlayerTech;
+class RA3PlayerTechManager;
+class RA3RedAlertManager;
+class RA3SpecialPowerTemplate;
+class RA3UpgradeTemplate;
+enum RA3UpgradeStatusType CPP_11(: Int);
 
 struct BattlePlanBonusesData;
 class BattlePlanBonuses;
@@ -359,16 +365,6 @@ public:
 	///< my new command center wants to init his timers to the status quo
 	UnsignedInt getOrStartSpecialPowerReadyFrame( const SpecialPowerTemplate *temp);
 	void expressSpecialPowerReadyFrame( const SpecialPowerTemplate *temp, UnsignedInt frame );
-	/// OpenCNC (rules 4, E114 11-30, SPT-10 / R43A-6; 845430 / 8455D0: an entry made only when there is none) whether the player
-	/// has a shared timer entry for that power
-	Bool ra3HasSharedPowerTimer( const SpecialPowerTemplate *temp ) const;
-	/// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7: SHARED_SYNC_BUILT / PP_SHAREDPAUSE; R52-38 = R52B-13 / -14: the spell book's
-	/// PlayerPowerManager, its update 6E40E0 -> 83EBB0 each frame and its source's leaving 74C990 -> 841F60, pp45 / ppm52, E2 + E1) each
-	/// frame (update), for each shared timer entry of Red Alert 3's: its sources are the player's objects, finished and not destroyed,
-	/// with a module of that power; none left: the entry taken out (SpecialPowerModule::ra3SharedBuiltOn; built again, it counts from
-	/// that finish); some, none of them usable (ra3SharedSourceUsable) and the entry's frame still to come: the frame + 1
-	/// (ra3SharedPauseOn: the countdown stands). Nothing outside rules 4 or with both switches 1
-	void ra3UpdateSharedPowerTimers();
 	void addNewSharedSpecialPowerTimer( const SpecialPowerTemplate *temp, UnsignedInt frame );
 
 
@@ -731,43 +727,39 @@ public:
 	void setSkillPointsModifier(Real expMod) { m_skillPointsModifier = expMod; }
 	Real getSkillPointsModifier() const { return m_skillPointsModifier; }
 
-	/// OpenCNC (Red Alert 3, R6.7): the secret protocols. The threat (fights add to it, it goes away by the second), its
-	/// level (0 yellow, 1 orange, 2 red: the rank points come faster), the object that holds the player's powers
-	Real getRA3Threat() const { return m_ra3Threat; }
+	/// Standalone Red Alert 3 / Uprising PlayerTechManager & RedAlertManager
+	RA3PlayerTechManager *getRA3PlayerTechManager() { return m_ra3PlayerTechManager; }
+	const RA3PlayerTechManager *getRA3PlayerTechManager() const { return m_ra3PlayerTechManager; }
+	RA3RedAlertManager *getRA3RedAlertManager() { return m_ra3RedAlertManager; }
+	const RA3RedAlertManager *getRA3RedAlertManager() const { return m_ra3RedAlertManager; }
+
+	Bool hasRA3Tech(const RA3PlayerTech *tech) const;
+	Bool hasRA3UpgradeComplete(const RA3UpgradeTemplate *upgradeTemplate) const;
+	Bool hasRA3UpgradeInProduction(const RA3UpgradeTemplate *upgradeTemplate) const;
+	void addRA3Upgrade(const RA3UpgradeTemplate *upgradeTemplate, RA3UpgradeStatusType status);
+	void removeRA3Upgrade(const RA3UpgradeTemplate *upgradeTemplate);
+
+	Real getRA3Threat() const;
 	Int getRA3ThreatLevel() const;
 	void addRA3Threat(Real amount);
-	void setRA3Threat(Real threat) { m_ra3Threat = threat; }
-	ObjectID getRA3SpellBook() const { return m_ra3SpellBook; }
+	void setRA3Threat(Real threat);
+	ObjectID getRA3SpellBook() const;
 	/// OpenCNC (Red Alert 3, R6.9 (2)): a spy's radar freeze on him (counted: while any lasts he has no radar)
 	void freezeRA3Radar(Bool on) { m_ra3RadarFrozen += on ? 1 : (m_ra3RadarFrozen > 0 ? -1 : 0); }
-	void setRA3SpellBook(ObjectID id) { m_ra3SpellBook = id; }
-	/// (every frame) the rank points of the second, the threat going away; (R6.9 (4)) the red alert's second
-	void updateRA3Protocols();
-	/// OpenCNC (Red Alert 3, R6.9 (4)): what his objects have at his threat level (the RedAlertTemplate's area effects: the
-	/// experience x1, x1.5, x2), the product of that attribute's values (an RA3AttributeModifierPool attribute), 1 if none
+	void setRA3SpellBook(ObjectID id);
 	Real getRA3ThreatModifier(Int attribute) const;
-	/// OpenCNC (Red Alert 3, R6.9 (4)): the red alert (the game has no button for it: scripts, the scenarios). Then his
-	/// structures lose health by the second (more after a while), all he has is seen by everyone, he has the
-	/// RedAlertEffect (getRA3RedAlertModifier: what he makes costs a thousand times as much, (R6.10 (2)) his special
-	/// powers charge in a quarter of the time); the announcer tells everyone.
 	void activateRA3RedAlert();
-	Bool isRA3RedAlert() const { return m_ra3RedAlertFrame != 0; }
-	/// OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39 = R50B-28; 764320 push, 6E5630 peek /
-	/// pop, E2) Red Alert 3's store of template IDs (StoreTemplateIDBehavior on the player's PlayerSpellBook): the magnetic satellite
-	/// pushes what it lifts to its death (RA3SuckUpObjectsUpdate), the Orbital Refuse fires only while it holds any (RA3BombardAreaUpdate
-	/// RA3UsePlayerStore). Used only for a player whose spell book's template has one (hasRA3StoreTemplateID). Names; (E257 12-14,
-	/// STORE_CONSUME: R51-62, 77C770, E2) the Orbital Refuse's random debris takes the last at its birth (ra3StorePop). Saved (version 12, a
-	/// rules-4 game's)
-	void ra3StorePush(const AsciiString &name) { m_ra3Store.push_back(name); }
-	UnsignedInt ra3StoreCount() const { return (UnsignedInt)m_ra3Store.size(); }
-	/// OpenCNC (rules 4, E257 12-14, STORE_CONSUME: 6E5630 with its second argument not 0, E2) the last one, taken out (empty: none, nothing taken)
-	AsciiString ra3StorePop() { AsciiString n; if (!m_ra3Store.empty()) { n = m_ra3Store.back(); m_ra3Store.pop_back(); } return n; }
+	Bool isRA3RedAlert() const;
+	void ra3StorePush(const AsciiString &name);
+	UnsignedInt ra3StoreCount() const;
+	AsciiString ra3StorePop();
 	Real getRA3RedAlertModifier(Int attribute) const;
-	/// (R6.9 (4)) what his production costs, times (the red alert's PRODUCTION_COST; 1 otherwise)
 	Real getRA3ProductionCostScale() const;
-	/// (R6.7 (6)) the production bonuses of the protocols it and its allies have (TechProductionBonuses): 0 the build
-	/// cost, 1 the build time, 2 the ore a miner brings; a change (-0.25: a quarter less), 0 in Generals
 	Real getRA3ProductionBonus(Int which) const;
+	/// a build cost's and a build time's factor, and a build time in frames, with what the player has got (RA3ObjectResourceInfo)
+	Real scaleCostFactor(Real factor) const;
+	Real scaleTimeFactor(Real factor) const;
+	Int applyBuildSpeed(Int frames) const;
 	/// OpenCNC (Red Alert 3, R8.2): what the ore his miners bring is multiplied by (a skirmish AI's ResourceMultiplierCheat;
 	/// 1 otherwise). Not saved: his AI sets it again (RA3AIPlayer)
 	Real getRA3IncomeMultiplier() const { return m_ra3IncomeMultiplier; }
@@ -870,12 +862,9 @@ private:
 	Bool									m_observer;
 	Bool									m_isPreorder;
 	Real									m_skillPointsModifier;	///< Multiplied by skill points before they are applied
-	Real									m_ra3Threat;						///< (SAVE) OpenCNC (Red Alert 3): getRA3Threat
-	Real									m_ra3RankPointCarry;		///< (SAVE) OpenCNC (Red Alert 3): the part of a rank point not given yet
-	ObjectID							m_ra3SpellBook;					///< (SAVE) OpenCNC (Red Alert 3): getRA3SpellBook
+	RA3PlayerTechManager *m_ra3PlayerTechManager;	///< Standalone RA3 / Uprising PlayerTechManager (nullptr in ZH)
+	RA3RedAlertManager *m_ra3RedAlertManager;	///< Standalone RA3 / Uprising RedAlertManager (nullptr in ZH)
 	Int										m_ra3RadarFrozen;				///< (SAVE) OpenCNC (Red Alert 3, R6.9): freezeRA3Radar
-	UnsignedInt						m_ra3RedAlertFrame;			///< (SAVE) OpenCNC (Red Alert 3, R6.9 (4)): when the red alert began (0: none)
-	std::vector<AsciiString>	m_ra3Store;	///< (SAVE, version 12) OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE): ra3StorePush
 	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier
 	Bool									m_ra3ShareResources = FALSE;	///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x841590)
 	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)

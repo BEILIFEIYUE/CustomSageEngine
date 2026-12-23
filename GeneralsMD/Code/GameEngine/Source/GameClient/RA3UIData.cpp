@@ -34,8 +34,15 @@
 #include "Common/LogicSwitch.h"
 #include "GameClient/Display.h"	// (E231 12-12, UI-4: the health bar's scale)
 #include "GameClient/Drawable.h"	// (E231 12-12, UI-4: the selection flash)
+#include "GameClient/RA3PlayerTechStoreTemplate.h"
+#include "GameClient/RA3PurchasePlayerTechButtonTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3LogicCommand.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (E260 12-14, HEALTHBAR_SCALE) Pathfinder::ra3Rules4Game
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -50,6 +57,10 @@
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
 #include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <cstring>
@@ -352,37 +363,58 @@ const Asset *aimButton(const char *power)
 	std::map<uint32_t, uint32_t>::const_iterator it = players.find(powerId);
 	if (it != players.end())
 		button = findAsset("PlayerPowerButtonTemplate", it->second);
-	// else a unit ability's: the LogicCommands that use the power (their +12: the offset of its reference), their buttons
+	// else a unit ability's: the LogicCommands that use the power (via standalone TheRA3LogicCommandStore), their buttons
 	if (!button)
 	{
-		static std::multimap<uint32_t, uint32_t> commands[2];	// special power -> LogicCommand
-		static bool madeCommands[2] = {false, false};
-		if (!madeCommands[idx])
-		{
-			madeCommands[idx] = true;
-			for (const Asset *cmd : mgr->database().all(Sage::hash("LogicCommand")))
-				if (cmd && cmd->data && cmd->size >= 24)
-				{
-					const uint32_t at = cmd->u32(12);
-					const uint32_t sp = at && static_cast<uint64_t>(at) + 4 <= cmd->size ? refId(*cmd, at, "SpecialPowerTemplate") : 0;
-					if (sp)
-						commands[idx].insert(std::make_pair(sp, cmd->instanceId));
-				}
-		}
 		static std::map<uint32_t, uint32_t> abilityButtons[2];	// LogicCommand -> its UnitAbilityButtonTemplate
 		static bool madeAbility[2] = {false, false};
 		const std::map<uint32_t, uint32_t> &abilities = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", abilityButtons, madeAbility);
-		for (auto c = commands[idx].lower_bound(powerId); c != commands[idx].upper_bound(powerId) && !button; ++c)
+		if (TheRA3LogicCommandStore && Sage::isRedAlert3Family())
 		{
-			const std::map<uint32_t, uint32_t>::const_iterator b = abilities.find(c->second);
-			const Asset *a = b != abilities.end() ? findAsset("UnitAbilityButtonTemplate", b->second) : nullptr;
-			if (a && a->data && Sage::TokenObject::root(*a).object("Data").has("ValidTargetCursor"))
-				button = a;
-			else if (a && a->data && !button)
+			std::vector<const RA3LogicCommand *> cmdsForPower;
+			TheRA3LogicCommandStore->findCommandsForSpecialPower(powerId, mgr->game(), cmdsForPower);
+			for (size_t i = 0; i < cmdsForPower.size() && !button; ++i)
 			{
-				const Sage::TokenObject d = Sage::TokenObject::root(*a).object("Data");
-				if (d.valid() && (d.has("InvalidTargetCursor") || d.has("RadiusCursor")))
+				const std::map<uint32_t, uint32_t>::const_iterator b = abilities.find(cmdsForPower[i]->getInstanceId());
+				const Asset *a = b != abilities.end() ? findAsset("UnitAbilityButtonTemplate", b->second) : nullptr;
+				if (a && a->data && Sage::TokenObject::root(*a).object("Data").has("ValidTargetCursor"))
 					button = a;
+				else if (a && a->data && !button)
+				{
+					const Sage::TokenObject d = Sage::TokenObject::root(*a).object("Data");
+					if (d.valid() && (d.has("InvalidTargetCursor") || d.has("RadiusCursor")))
+						button = a;
+				}
+			}
+		}
+		else
+		{
+			static std::multimap<uint32_t, uint32_t> commands[2];
+			static bool madeCommands[2] = {false, false};
+			if (!madeCommands[idx])
+			{
+				madeCommands[idx] = true;
+				for (const Asset *cmd : mgr->database().all(Sage::hash("LogicCommand")))
+					if (cmd && cmd->data && cmd->size >= 24)
+					{
+						const uint32_t at = cmd->u32(12);
+						const uint32_t sp = at && static_cast<uint64_t>(at) + 4 <= cmd->size ? refId(*cmd, at, "SpecialPowerTemplate") : 0;
+						if (sp)
+							commands[idx].insert(std::make_pair(sp, cmd->instanceId));
+					}
+			}
+			for (auto c = commands[idx].lower_bound(powerId); c != commands[idx].upper_bound(powerId) && !button; ++c)
+			{
+				const std::map<uint32_t, uint32_t>::const_iterator b = abilities.find(c->second);
+				const Asset *a = b != abilities.end() ? findAsset("UnitAbilityButtonTemplate", b->second) : nullptr;
+				if (a && a->data && Sage::TokenObject::root(*a).object("Data").has("ValidTargetCursor"))
+					button = a;
+				else if (a && a->data && !button)
+				{
+					const Sage::TokenObject d = Sage::TokenObject::root(*a).object("Data");
+					if (d.valid() && (d.has("InvalidTargetCursor") || d.has("RadiusCursor")))
+						button = a;
+				}
 			}
 		}
 	}
@@ -437,7 +469,22 @@ bool RA3UIData::protocolButton(const char *playerTech, Button &out)
 {
 	if (!playerTech)
 		return false;
-	Sage::ScopedGame sg(gameForDefName(playerTech));
+	const Sage::Game wantGame = gameForDefName(playerTech);
+	if (TheRA3PurchasePlayerTechButtonTemplateStore)
+	{
+		if (const RA3PurchasePlayerTechButtonTemplate *btn = TheRA3PurchasePlayerTechButtonTemplateStore->findByPlayerTechName(playerTech, wantGame))
+		{
+			if (btn->hasStateData())
+			{
+				out.image = btn->getImage();
+				out.title = btn->getTitle();
+				out.description = btn->getDescription();
+				out.typeDescription = btn->getTypeDescription();
+				return true;
+			}
+		}
+	}
+	Sage::ScopedGame sg(wantGame);
 	static std::map<uint32_t, uint32_t> buttons[2];	// PlayerTech -> its PurchasePlayerTechButtonTemplate
 	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("PurchasePlayerTechButtonTemplate", 4, "PlayerTech", buttons, made);
@@ -451,6 +498,23 @@ bool RA3UIData::protocolButton(const char *playerTech, Button &out)
 std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *faction)
 {
 	std::vector<std::vector<std::string> > rows;
+	if (TheRA3PlayerTechStoreTemplateStore)
+	{
+		if (const RA3PlayerTechStoreTemplate *st = TheRA3PlayerTechStoreTemplateStore->findByFactionName(faction))
+		{
+			for (const auto &r : st->getRows())
+			{
+				std::vector<std::string> row;
+				for (const RA3PurchasePlayerTechButtonTemplate *btn : r)
+				{
+					const RA3PlayerTech *pt = btn ? btn->getPlayerTech() : nullptr;
+					row.push_back(pt ? pt->getRawName().str() : std::string());
+				}
+				rows.push_back(row);
+			}
+			return rows;
+		}
+	}
 	Sage::ScopedGame sg(Sage::isDualRauSide(faction) ? Sage::Game::Uprising : Sage::currentGame());
 	const char *baseFaction = Sage::baseSideName(faction);
 	// FactionType (by name: Uprising inserts Yuriko before Neutral); RANDOM (-1) has no store
@@ -487,37 +551,59 @@ std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *fact
 bool RA3UIData::command(const char *logicCommand, Command &out)
 {
 	out = Command();
-	SageAssetManager *mgr = SageAssetManager::active();
-	const Asset *cmd = logicCommand && mgr ? mgr->find("LogicCommand", logicCommand) : nullptr;
-	if (!cmd || !cmd->data || cmd->size < 24)
+	if (!logicCommand || !*logicCommand)
 		return false;
-	out.name = cmd->instanceName();
-	const char *type = Sage::enumName(Sage::LogicCommandTypeNames, static_cast<int>(cmd->u32(4)));
-	out.type = type ? type : "";
-	out.options = cmd->u32(8);
-	// (each an offset of a reference slot)
-	auto named = [&](uint32_t slot, const char *refType) {
-		const uint32_t at = cmd->u32(slot);
-		const Asset *a = at && at + 4 <= cmd->size ? refAsset(*cmd, at, refType) : nullptr;
-		return a ? std::string(a->instanceName()) : std::string();
-	};
-	out.power = named(12, "SpecialPowerTemplate");
-	// (the user's ability fix) what it is aimed at: Red Alert 3's special power commands mostly leave LogicCommandOptions
-	// empty, their power's TargetType says it (the MCVs' unpack: LOCATION_AND_ANGLE; the carrier's EMP missile:
-	// OBJECT_OR_LOCATION)
+
+	SageAssetManager *mgr = SageAssetManager::active();
+	uint32_t cmdInstanceId = 0;
+
+	if (TheRA3LogicCommandStore && Sage::isRedAlert3Family())
 	{
-		const uint32_t at = cmd->u32(12);
-		const Asset *sp = at && at + 4 <= cmd->size ? refAsset(*cmd, at, "SpecialPowerTemplate") : nullptr;
-		if (sp && sp->data)
-			out.targetType = Sage::TokenObject::root(*sp).getInt("TargetType", 4);
+		const Sage::Game wantGame = mgr ? mgr->game() : Sage::currentGame();
+		const RA3LogicCommand *ra3Cmd = TheRA3LogicCommandStore->findLogicCommand(logicCommand, wantGame);
+		if (!ra3Cmd)
+			return false;
+		cmdInstanceId = ra3Cmd->getInstanceId();
+		out.name = ra3Cmd->getRawName().str();
+		out.type = ra3Cmd->getCommandTypeName();
+		out.options = ra3Cmd->getOptions();
+		out.power = ra3Cmd->getSpecialPowerRawName().str();
+		if (const RA3SpecialPowerTemplate *spt = ra3Cmd->getSpecialPowerTemplate())
+			out.targetType = spt->getRA3TargetType();
+		out.upgrade = ra3Cmd->getUpgradeRawName().str();
+		out.object = ra3Cmd->getObjectRawName().str();
 	}
-	out.upgrade = named(16, "UpgradeTemplate");
-	out.object = named(20, "GameObject");
+	else
+	{
+		const Asset *cmd = mgr ? mgr->find("LogicCommand", logicCommand) : nullptr;
+		if (!cmd || !cmd->data || cmd->size < 24)
+			return false;
+		cmdInstanceId = cmd->instanceId;
+		out.name = cmd->instanceName();
+		const char *type = Sage::enumName(Sage::LogicCommandTypeNames, static_cast<int>(cmd->u32(4)));
+		out.type = type ? type : "";
+		out.options = cmd->u32(8);
+		auto named = [&](uint32_t slot, const char *refType) {
+			const uint32_t at = cmd->u32(slot);
+			const Asset *a = at && at + 4 <= cmd->size ? refAsset(*cmd, at, refType) : nullptr;
+			return a ? std::string(a->instanceName()) : std::string();
+		};
+		out.power = named(12, "SpecialPowerTemplate");
+		{
+			const uint32_t at = cmd->u32(12);
+			const Asset *sp = at && at + 4 <= cmd->size ? refAsset(*cmd, at, "SpecialPowerTemplate") : nullptr;
+			if (sp && sp->data)
+				out.targetType = Sage::TokenObject::root(*sp).getInt("TargetType", 4);
+		}
+		out.upgrade = named(16, "UpgradeTemplate");
+		out.object = named(20, "GameObject");
+	}
+
 	// its button
 	static std::map<uint32_t, uint32_t> buttons[2];	// LogicCommand -> its UnitAbilityButtonTemplate
 	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", buttons, made);
-	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(cmd->instanceId);
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(cmdInstanceId);
 	const Asset *button = it != all.end() ? findAsset("UnitAbilityButtonTemplate", it->second) : nullptr;
 	const uint32_t data = button && button->data && button->size >= 12 ? button->u32(8) : 0;
 	if (!data || static_cast<uint64_t>(data) + 8 > button->size)
@@ -553,6 +639,19 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 }
 
 //-------------------------------------------------------------------------------------------------
+static void appendRA3LogicCommandSet(const RA3LogicCommandSet *set, std::vector<RA3UIData::Command> &out)
+{
+	if (!set)
+		return;
+	for (Int k = 0; k < set->getCommandCount(); ++k)
+	{
+		const RA3LogicCommand *cmd = set->getCommand(k);
+		RA3UIData::Command c;
+		if (cmd && RA3UIData::command(cmd->getRawName().str(), c))
+			out.push_back(c);
+	}
+}
+
 static void appendLogicCommandSet(const Asset *set, std::vector<RA3UIData::Command> &out)
 {
 	if (!set || !set->data || set->size < 12)
@@ -572,12 +671,22 @@ std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
 	std::vector<Command> out;
 	if (!gameObject)
 		return out;
-	Sage::ScopedGame sg(gameForDefName(gameObject));
+	const Sage::Game game = gameForDefName(gameObject);
+	Sage::ScopedGame sg(game);
 	SageAssetManager *mgr = SageAssetManager::active();
 	const Asset *go = mgr ? mgr->find("GameObject", Sage::dataObjectName(gameObject).c_str()) : nullptr;
 	if (!go || !go->data)
 		return out;
 	const uint32_t slot = Sage::TokenObject::root(*go).offset("CommandSet");
+	if (TheRA3LogicCommandSetStore && Sage::isRedAlert3Family())
+	{
+		const uint32_t setId = slot ? refId(*go, slot, "LogicCommandSet") : 0;
+		if (const RA3LogicCommandSet *ra3Set = setId ? TheRA3LogicCommandSetStore->findLogicCommandSetById(setId, game) : nullptr)
+		{
+			appendRA3LogicCommandSet(ra3Set, out);
+			return out;
+		}
+	}
 	const Asset *set = slot ? refAsset(*go, slot, "LogicCommandSet") : nullptr;
 	appendLogicCommandSet(set, out);
 	return out;
@@ -587,7 +696,19 @@ std::vector<RA3UIData::Command> RA3UIData::commandSetByName(const char *commandS
 {
 	if (commandSetName && *commandSetName)
 	{
-		Sage::ScopedGame sg(Sage::isDualRauEngineName(commandSetName) ? Sage::Game::Uprising : gameForDefName(fallbackGameObject ? fallbackGameObject : commandSetName));
+		const Sage::Game game = Sage::isDualRauEngineName(commandSetName)
+			? Sage::Game::Uprising
+			: gameForDefName(fallbackGameObject ? fallbackGameObject : commandSetName);
+		Sage::ScopedGame sg(game);
+		if (TheRA3LogicCommandSetStore && Sage::isRedAlert3Family())
+		{
+			if (const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore->findLogicCommandSet(commandSetName, game))
+			{
+				std::vector<Command> out;
+				appendRA3LogicCommandSet(ra3Set, out);
+				return out;
+			}
+		}
 		const char *raw = commandSetName;
 		if (_strnicmp(raw, "KWCS_", 5) == 0)
 			raw += 5;
@@ -810,8 +931,8 @@ float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQue
 				if (e->getProductionType() != PRODUCTION_UNIT)
 					return false;
 				const ThingTemplate *ut = e->getProductionObject();
-				return !wantQName || !ut || ut->getRA3QueueType().isEmpty()
-				       || strcmp(ut->getRA3QueueType().str(), wantQName) == 0;
+				return !wantQName || !ut || RA3GameObjectTemplate::of(ut).getQueueType().isEmpty()
+				       || strcmp(RA3GameObjectTemplate::of(ut).getQueueType().str(), wantQName) == 0;
 			}
 			return true;
 		};
@@ -841,7 +962,7 @@ float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQue
 	{
 		const char *wantQName = RA3UIData::queueTypeName(queue);
 		const ThingTemplate *ut = e->getProductionObject();
-		if (wantQName && ut && !ut->getRA3QueueType().isEmpty() && strcmp(ut->getRA3QueueType().str(), wantQName) != 0)
+		if (wantQName && ut && !RA3GameObjectTemplate::of(ut).getQueueType().isEmpty() && strcmp(RA3GameObjectTemplate::of(ut).getQueueType().str(), wantQName) != 0)
 			return 0.0f;
 	}
 	return wholePercent(e->getPercentComplete() * 0.01f);
@@ -863,7 +984,22 @@ bool RA3UIData::upgradeHelp(const char *upgrade, UpgradeHelp &out)
 {
 	if (!upgrade)
 		return false;
-	Sage::ScopedGame sg(gameForDefName(upgrade));
+	const Sage::Game wantGame = gameForDefName(upgrade);
+	if (TheRA3UpgradeCenter)
+	{
+		if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(upgrade, wantGame))
+		{
+			out.displayName = ut->getDisplayName().str();
+			out.description = ut->getDescription().str();
+			out.typeDescription = ut->getTypeDescription().str();
+			out.acquireHint = ut->getAcquireHint().str();
+			out.evaStarted = ut->getLocalPlayerProductionStartedEvaEvent().str();
+			out.evaOnHold = ut->getLocalPlayerBuildOnHoldEvaEvent().str();
+			out.evaCancelled = ut->getLocalPlayerBuildCancelledEvaEvent().str();
+			return true;
+		}
+	}
+	Sage::ScopedGame sg(wantGame);
 	SageAssetManager *mgr = SageAssetManager::active();
 	if (!mgr)
 		return false;
@@ -1029,13 +1165,13 @@ bool RA3UIData::panelAmmo(const Object *o, int &clip, int &left)
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	if (!o || !me || o->getControllingPlayer() != me)
 		return false;
-	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+	for (Int slot = 0; slot < RA3_WEAPONSLOT_COUNT; ++slot)
 	{
 		const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
 		if (w && w->getReloadType() == RETURN_TO_BASE_TO_RELOAD && w->getClipSize() > 0)
 		{
 			clip = w->getClipSize();
-			left = static_cast<int>(w->ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
+			left = static_cast<int>(RA3Weapon::orNone(w).ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
 			return true;
 		}
 	}
@@ -1184,14 +1320,14 @@ void RA3UIData::overheadRows(const Object *o, std::vector<BarRow> &out)
 	// AmmoPipRange, else pips; none without UnitOverlayIconSettings' two images
 	const OverlayIcons &icons = overlayIcons();
 	if (me && o->getControllingPlayer() == me && icons.ammoPip && icons.ammoPipFrame)
-		for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+		for (Int slot = 0; slot < RA3_WEAPONSLOT_COUNT; ++slot)
 		{
 			const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
 			if (!w || w->getReloadType() != RETURN_TO_BASE_TO_RELOAD || w->getClipSize() <= 0)
 				continue;
 			BarRow r;
 			r.clip = w->getClipSize();
-			r.left = static_cast<int>(w->ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
+			r.left = static_cast<int>(RA3Weapon::orNone(w).ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
 			r.kind = r.clip > icons.ammoPipRange ? BarRow::AMMO_BAR : BarRow::AMMO_PIPS;
 			r.ratio = clamp01(static_cast<float>(r.left) / static_cast<float>(r.clip));
 			out.push_back(r);

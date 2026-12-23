@@ -30,9 +30,9 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Locomotor.h"
-#include "GameLogic/LocomotorSet.h"
+#include "GameLogic/RA3LocomotorTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -41,6 +41,10 @@
 
 #include <cmath>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 static void parseGrappleFilter(INI *ini, void *, void *store, const void *)
 {
@@ -106,8 +110,9 @@ static Bool ra3PosValidForObject(const Object *who, const Coord3D &p)
 	const AIUpdateInterface *ai = who->getAI();
 	if (!ai)
 		return TRUE;
-	const LocomotorSurfaceTypeMask surf = ai->getLocomotorSet().getValidSurfaces();
-	const UnsignedInt ra3Surf = ai->getLocomotorSet().getValidRA3Surfaces();
+	const LocomotorSurfaceTypeMask surf = ai->getLocomotorSetValidSurfaces();
+	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+	const UnsignedInt ra3Surf = ra3Ai ? ra3Ai->getRA3LocomotorSet().getValidRA3Surfaces() : 0;
 	if ((surf & LOCOMOTORSURFACE_AIR) != 0 || (ra3Surf & 0x08u) != 0)
 		return TRUE;
 	if (uw && (waterZ - groundZ) > 5.0f)
@@ -175,8 +180,8 @@ Bool RA3GrapplingHookUpdate::allowed() const
 static WeaponSlotType harpoonWeaponSlot( const Object *obj )
 {
 	if (obj != nullptr)
-		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
-			if (obj->getRA3SlotIdOf((WeaponSlotType)i) == 2)
+		for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
+			if (RA3WeaponSet::of(obj).getRA3SlotIdOf((WeaponSlotType)i) == 2)
 				return (WeaponSlotType)i;
 	return SECONDARY_WEAPON;
 }
@@ -209,14 +214,14 @@ static void fireHarpoonGrindWeapon( const WeaponTemplate *wt, Object *obj, Objec
 	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
 	const Bool harpoonFix = !(harpoonOld != nullptr && harpoonOld[0] == '1') &&
 		TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
-	Int *firing = Drawable::ra3FiringSlot();
+	Int *firing = RA3DrawableExtension::firingSlot();
 	if (harpoonFix)
 	{
 		firing[0] = 2; // SECONDARY_WEAPON (FX_Harpoon grinder mouth bone)
 		firing[1] = 0;
 		firing[2] = (Int)obj->getID();
 	}
-	TheWeaponStore->createAndForceFireTempWeapon(wt, obj, victim);
+	TheRA3WeaponStore->createAndForceFireTempWeapon(wt, obj, victim);
 	if (harpoonFix)
 		firing[0] = -1;
 }
@@ -345,7 +350,7 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 				const UnsignedInt delayFrames = (UnsignedInt)(delaySec * LOGICFRAMES_PER_SECOND);
 				m_nextVisualBounce = now + (delayFrames > 0 ? delayFrames : 1u);
 				const Real sc = victim->getCrushableLevel() > 0 ? ((Real)obj->getCrusherLevel() / (Real)victim->getCrushableLevel()) : 1.0f;
-				victim->getDrawable()->applyRA3Bounce(sc * d->m_bouncePercentage, DETMATH_atan2f(vy, vx));
+				RA3DrawableExtension::applyBounce(victim->getDrawable(), sc * d->m_bouncePercentage, DETMATH_atan2f(vy, vx));
 			}
 			if (d->m_continuousFire && now >= m_nextGrind)
 			{

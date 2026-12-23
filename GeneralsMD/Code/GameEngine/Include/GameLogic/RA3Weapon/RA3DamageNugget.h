@@ -1,0 +1,75 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+
+// RA3DamageNugget.h -- Red Alert 3's DamageNugget (0xC0F53E99, vtable 0xC1FFF8): damage where the shot lands; the base of the
+// nuggets made from it.
+
+#pragma once
+
+#include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
+
+/// one of its DamageScalarDetails
+struct RA3DamageScalar
+{
+	Real scalar = 1.0f;
+	Real raw = -1.0f;	///< as the data holds it (75B330 multiplies by n x 0.01f); below 0 none
+	RA3ObjectFilter filter;
+};
+
+class RA3DamageNugget : public RA3WeaponEffectNugget
+{
+public:
+	virtual const char *getTypeName() const override { return "Damage"; }
+	virtual Bool fixesVictims() const override { return !m_killShooter; }
+	virtual Bool recordsWhole() const override { return TRUE; }
+	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const override;
+	
+	Real m_amount = 0.0f;			///< Damage
+	Real m_minRadius = 0.0f;		///< full damage this close
+	Real m_taperOff = -1.0f;		///< DamageTaperOff: the damage at the edge of the radius (-1: none)
+	Real m_arc = 360.0f;			///< DamageArc, degrees
+	Bool m_arcInverted = FALSE;
+	DamageType m_damageType = DAMAGE_EXPLOSION;
+	DeathType m_deathType = DEATH_NORMAL;
+	Int m_damageFXType = -1;		///< DamageFXType: the victim's DamageFX shows it
+	std::vector<RA3DamageScalar> m_scalars;	///< DamageScalarDetails: the first that takes the victim
+	Bool m_notifyOnKill = FALSE;	///< NotifyOwnerOnVictimDeath: the shooter's RA3KillListener hears of what it kills
+	Bool m_killShooter = FALSE;		///< OnlyKillOwnerWhenTriggered: it kills the shooter instead
+	Bool m_radiusAffectsBridges = FALSE;	///< RadiusAffectsBridges: its blast hurts a bridge's parts too
+	Bool m_forceFXToVictim = FALSE;	///< ForceFXPositionToVictim: another victim of its blast hit at its own position
+	Bool m_notifyPreDamagePos = FALSE;	///< NotifyObserversOnPreDamageEffectPosition
+	Real m_maxHeight = -1.0f;		///< DamageMaxHeight (-1: none)
+	Real m_maxHeightAboveTerrain = -1.0f;	///< DamageMaxHeightAboveTerrain (-1: none)
+	RA3ObjectFilter m_invalidStatus;	///< InvalidTargetStatus: whom its blast never reaches ("ALL -STATUS:...")
+	
+	/// the shot's own multipliers on a damage: the shooter's bonus, a projectile's launcher's, the charge
+	static Real multiplied(const RA3WeaponHitContext &hit, Real amount, DamageType damageType, Object *source, ObjectID creditID);
+	/// one victim hurt, with what the victim and the watchers of the damage are told of the shot
+	static void inflict(const RA3WeaponHitContext &hit, Object *victim, Real amount, DamageType damageType, DeathType deathType,
+		Int damageFXType, Bool forceFXToVictim, Object *source, ObjectID creditID, DamageInfo &damageInfo);
+	static Bool logDamage();	///< GGC_RA3_DAMAGE=1: every hit in the log (prints only)
+
+protected:
+	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
+	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
+	/// (0x75B330) its damage on one victim
+	void deal(const RA3WeaponHitContext &hit, Object *victim, Real amount, Real dist, Object *source, ObjectID creditID, Bool spareBridges = TRUE) const;
+	/// after the damage: what the shooter gets of it (the leech nuggets)
+	virtual void onDealt(ObjectID creditID, Real dealt, Real victimMaxHealth) const {}
+};

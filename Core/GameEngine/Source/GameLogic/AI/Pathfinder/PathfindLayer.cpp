@@ -290,7 +290,7 @@ void PathfindLayer::allocateCellsForWallLayer(const IRegion2D *extent, ObjectID 
 /**
  * Checks to see if a broken bridge connects 2 zones.
  */
-Bool PathfindLayer::connectsZones(PathfindZoneManager *zm, const LocomotorSet& locoSet,
+Bool PathfindLayer::connectsZones(PathfindZoneManager *zm, const PathfindLocoProps& locoSet,
 																	Int zone1, Int zone2)
 {
 	if (!m_destroyed) {

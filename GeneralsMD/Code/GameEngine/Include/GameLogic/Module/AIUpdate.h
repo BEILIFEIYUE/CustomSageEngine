@@ -33,7 +33,12 @@
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
+#include "GameLogic/Pathfinder/Path.h"
 #include "GameLogic/WeaponEffect.h"
+
+enum LocomotorAppearance CPP_11(: Int);
+enum LocomotorPriority CPP_11(: Int);
+enum BodyDamageType CPP_11(: Int);
 
 class AIGroup;
 class AIStateMachine;
@@ -427,12 +432,33 @@ public:
 
 	Bool isValidLocomotorPosition(const Coord3D* pos) const;
 	Bool isAircraftThatAdjustsDestination() const;  ///< True if is aircraft that doesn't stack destinations (missles for example do stack destinations.)
-	Real getCurLocomotorSpeed() const;
+	virtual Real getCurLocomotorSpeed() const;
+	virtual Bool hasCurLocomotor() const { return m_curLocomotor != nullptr; }
+	virtual Real getCurLocomotorMaxSpeedForCondition(BodyDamageType condition) const;
+	virtual Real getCurLocomotorMinSpeed() const;
+	virtual Real getCurLocomotorPreferredHeight() const;
+	virtual Real getCurLocomotorCloseEnoughDist() const;
+	virtual void setCurLocomotorCloseEnoughDist(Real dist);
+	virtual Bool isCurLocomotorCloseEnoughDist3D() const;
+	virtual LocomotorSurfaceTypeMask getCurLocomotorLegalSurfaces() const;
+	virtual LocomotorAppearance getCurLocomotorAppearance() const;
+	virtual LocomotorPriority getCurLocomotorMovePriority() const;
+	virtual Real getCurLocomotorWanderWidthFactor() const;
+	virtual Real getCurLocomotorWanderAboutPointRadius() const;
+	virtual Real calcCurLocomotorMinTurnRadius(BodyDamageType condition, Real *timeToTravelThatDist) const;
+	virtual UnsignedInt getCurLocomotorResubmergeDelay() const;
+	virtual Bool isCurLocomotorUltraAccurate() const;
+	virtual void setCurLocomotorUltraAccurate(Bool u);
+	virtual void setCurLocomotorUsePreciseZPos(Bool u);
+	virtual void setCurLocomotorAllowInvalidPosition(Bool allow);
+	virtual void setCurLocomotorNoSlowDownAsApproachingDest(Bool u);
+	virtual Bool isCurLocomotorMovingBackwards() const;
+	virtual void startCurLocomotorMove();
 	Real getLocomotorDistanceToGoal();
 	const Locomotor *getCurLocomotor() const {return m_curLocomotor;}
 	Locomotor *getCurLocomotor() { return m_curLocomotor; }
 	LocomotorSetType getCurLocomotorSetType() const { return m_curLocomotorSet; }
-	Bool hasLocomotorForSurface(LocomotorSurfaceType surfaceType);
+	virtual Bool hasLocomotorForSurface(LocomotorSurfaceType surfaceType);
 
 	// turret stuff.
 	WhichTurretType getWhichTurretForWeaponSlot(WeaponSlotType wslot, Real* turretAngle, Real* turretPitch = nullptr) const;
@@ -510,6 +536,9 @@ public:
 	void setCompletedWaypoint(const Waypoint *pWay) {m_completedWaypoint = pWay;}
 
 	const LocomotorSet& getLocomotorSet() const {return m_locomotorSet;}
+	virtual LocomotorSurfaceTypeMask getLocomotorSetValidSurfaces() const { return m_locomotorSet.getValidSurfaces(); }
+	virtual Bool isLocomotorSetDownhillOnly() const { return m_locomotorSet.isDownhillOnly(); }
+	PathfindLocoProps getPathfindLocoProps() const { return PathfindLocoProps(getLocomotorSetValidSurfaces(), isLocomotorSetDownhillOnly()); }
 	void setPathExtraDistance(Real dist) {m_pathExtraDistance = dist;}
 	Real getPathExtraDistance() const { return m_pathExtraDistance; }
 
@@ -568,8 +597,6 @@ public:
 	void setUnitStance(Int stance);
 	Int getUnitStance() const { return m_unitStance; }
 	Bool isHoldFireStance() const { return m_unitStance == UNIT_STANCE_HOLD_FIRE; }
-
-	void applyLocomotorActiveState();
 
 	StateMachine *getRootStateMachine() { return m_stateMachine; }
 	const StateMachine *getRootStateMachine() const { return m_stateMachine; }
@@ -637,7 +664,7 @@ protected:
 
 	virtual UpdateSleepTime doLocomotor();	// virtual so subclasses can override
 	UpdateSleepTime updateAttackingLocomotorSet();
-	void chooseGoodLocomotorFromCurrentSet();
+	virtual void chooseGoodLocomotorFromCurrentSet();
 
 	void setLastCommandSource( CommandSourceType source );
 
@@ -699,7 +726,7 @@ public:
 protected:
 	// this should only be called by load/save, or by chooseLocomotorSet.
 	// it does no sanity checking; it just jams it in.
-	Bool chooseLocomotorSetExplicit(LocomotorSetType wst);
+	virtual Bool chooseLocomotorSetExplicit(LocomotorSetType wst);
 
 	UnsignedInt					m_priorWaypointID;						///< ID of the path we followed to before the most recent one
 	UnsignedInt					m_currentWaypointID;					///< ID of the most recent one...
@@ -762,7 +789,6 @@ protected:
 	};
 	LocomotorSet			m_locomotorSet;
 	Locomotor*				m_curLocomotor;
-	const LocomotorTemplate*	m_appliedLocomotorTemplate;
 	LocomotorSetType	m_curLocomotorSet;
 	LocoGoalType			m_locomotorGoalType;
 	Coord3D						m_locomotorGoalData;

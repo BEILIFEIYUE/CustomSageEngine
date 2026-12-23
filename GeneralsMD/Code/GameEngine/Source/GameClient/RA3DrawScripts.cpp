@@ -36,6 +36,7 @@
 
 #include "lua.h"
 #include "lauxlib.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #include <cmath>
 #include <cstdio>
@@ -94,7 +95,7 @@ int luaModelCondition(lua_State *L)
 			: ModelConditionFlags::getSingleBitFromName(name);
 		if (bit >= 0)
 		{
-			ModelConditionFlags now = d->getDrawConditions();
+			ModelConditionFlags now = RA3DrawableExtension::getDrawConditions(d);
 			if (now.test(MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED) ||
 			    now.test(MODELCONDITION_AWAITING_CONSTRUCTION) ||
 			    now.test(MODELCONDITION_STRUCTURE_UNPACKING))

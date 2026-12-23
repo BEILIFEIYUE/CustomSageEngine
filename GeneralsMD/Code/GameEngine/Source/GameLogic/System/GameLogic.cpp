@@ -54,6 +54,8 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "GameLogic/RA3PlayerTemplate.h"
+#include "GameLogic/RA3Scripts.h"
 #include "Common/Radar.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/RA3GlobalSettings1C.h"
@@ -119,7 +121,10 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
-#include "GameLogic/ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
+#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3DOTManager.h"
+#include "GameLogic/RA3ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
+#include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/LogicPhysics.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -149,6 +154,12 @@ struct QuitGameException {};
 DECLARE_PERF_TIMER(SleepyMaintenance)
 
 #include "Common/UnitTimings.h" //Contains the DO_UNIT_TIMINGS define jba.
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 // If defined, the game times various units.
 #ifdef DO_UNIT_TIMINGS
 #pragma MESSAGE("*** WARNING *** DOING DO_UNIT_TIMINGS!!!!")
@@ -468,9 +479,12 @@ void GameLogic::reset()
 	RA3Game::reset();
 	RA3OrderChain::reset();	// OpenCNC (S3-1)
 	RA3Formation::reset();	// OpenCNC (IDA round 13)
+	RA3BuildabilityGrid::resetCreated();
 	RA3Suppression::reset();	// OpenCNC (rules 4, E138 12-01, NBM-3)
 	LogicPhysics::ra3ResetPendingCrushes();	// OpenCNC (rules 4, E138 12-01, NBM-2)
-	ExperienceTracker::ra3ResetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
+	RA3ExperienceTracker::resetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
+	if (TheRA3DOTManager)
+		TheRA3DOTManager->reset();
 	TestSkirmish::reset();
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();
@@ -592,8 +606,8 @@ static Object * placeObjectAtPosition(Int slotNum, AsciiString objectTemplateNam
 		slotNum, pTemplate->getDisplayName().str()));
 	if (obj)
 	{
-		if (Object::ra3PurchasePriceOn())
-			obj->setRA3PurchasePrice((Real)obj->getTemplate()->calcCostToBuild(pPlayer));
+		if (RA3ObjectExtension::purchasePriceOn())
+			RA3ObjectExtension::setPurchasePrice(obj, (Real)obj->getTemplate()->calcCostToBuild(pPlayer));
 		obj->setOrientation(obj->getTemplate()->getPlacementViewAngle());
 		obj->setPosition( &pos );
 
@@ -620,7 +634,7 @@ static Object * placeObjectAtPosition(Int slotNum, AsciiString objectTemplateNam
 		TheAI->pathfinder()->addObjectToPathfindMap(obj);
 		if (obj->getAIUpdateInterface() && !obj->isKindOf(KINDOF_IMMOBILE)) {
 			CRCDEBUG_LOG(("Not immobile - adjusting dest"));
-			if (TheAI->pathfinder()->adjustDestination(obj, obj->getAIUpdateInterface()->getLocomotorSet(), &pos)) {
+			if (TheAI->pathfinder()->adjustDestination(obj, obj->getAIUpdateInterface()->getPathfindLocoProps(), &pos)) {
 				DUMPCOORD3D(&pos);
 				TheAI->pathfinder()->updateGoal(obj, &pos, LAYER_GROUND);	// Units always start on the ground for now.  jba.
 				obj->setPosition( &pos );
@@ -683,7 +697,13 @@ static void reserveRA3SpellBookIDs()
 			if (slot == nullptr || !slot->isOccupied() || slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
 				continue;
 			const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate(slot->getPlayerTemplate());
-			if (pt && pt->getRA3SpellBook().isNotEmpty() && TheThingFactory->findTemplate(pt->getRA3SpellBook(), FALSE))
+			const RA3PlayerTemplate *ra3Pt = (pt && TheRA3PlayerTemplateStore)
+				? TheRA3PlayerTemplateStore->findPlayerTemplateByKey(pt->getNameKey())
+				: nullptr;
+			const AsciiString spellBookName = ra3Pt
+				? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+				: AsciiString::TheEmptyString;
+			if (spellBookName.isNotEmpty() && TheThingFactory->findTemplate(spellBookName, FALSE))
 			{
 				s_ra3SpellBookID[i] = TheGameLogic->allocateObjectID();
 				// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3): the original makes the book here (83B430 -> 4D8420; t44s E3: its
@@ -766,8 +786,14 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 
 	// OpenCNC (Red Alert 3, R6.7): the object that holds the player's powers (the secret protocols'), at the start
 	// position, out of reach (it cannot be selected; it cannot die: ImmortalBody)
-	if (TheGlobalData->m_ra3Only && pTemplate->getRA3SpellBook().isNotEmpty()
-		&& TheThingFactory->findTemplate(pTemplate->getRA3SpellBook(), FALSE))
+	const RA3PlayerTemplate *ra3Pt = (pPlayer && pPlayer->getRA3PlayerTechManager())
+		? pPlayer->getRA3PlayerTechManager()->getPlayerTemplate()
+		: nullptr;
+	const AsciiString spellBookName = ra3Pt
+		? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+		: AsciiString::TheEmptyString;
+	if (TheGlobalData->m_ra3Only && spellBookName.isNotEmpty()
+		&& TheThingFactory->findTemplate(spellBookName, FALSE))
 	{
 		// (2026-11-04) with the ID kept for it at the map's start (reserveRA3SpellBookIDs)
 		const ObjectID kept = slotNum >= 0 && slotNum < MAX_SLOTS ? s_ra3SpellBookID[slotNum] : INVALID_ID;
@@ -776,7 +802,7 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 			TheGameLogic->setObjectIDCounter(kept);
 		// OpenCNC (rules 4, E131 12-01, SD-4): its draw came with the kept ID (reserveRA3SpellBookIDs): none now
 		ThingFactory::ra3SetSkipNextRoll(kept != INVALID_ID);
-		Object *book = placeObjectAtPosition(slotNum, pTemplate->getRA3SpellBook(), pos, pPlayer, pTemplate);
+		Object *book = placeObjectAtPosition(slotNum, spellBookName, pos, pPlayer, pTemplate);
 		ThingFactory::ra3SetSkipNextRoll(FALSE);
 		if (kept != INVALID_ID)
 		{
@@ -2126,8 +2152,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		Object *obj = TheThingFactory->newObject( thingTemplate, team ); //, OBJECT_STATUS_LOADING_FROM_MAP );
 		if( obj )
 		{
-			if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
-				obj->setRA3PurchasePrice((Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
+			if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+				RA3ObjectExtension::setPurchasePrice(obj, (Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
 			Coord3D pos = *pMapObj->getLocation();
 			pos.z += TheTerrainLogic->getGroundHeight( pos.x, pos.y );
 
@@ -2290,7 +2316,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			// unless the map gives it a sound of its own); the branches below (trees, props, fluff, no trees) are not asked
 			if (ra3Rule && (ra3Pass == 0) != (thingTemplate->isKindOf(KINDOF_WALK_ON_TOP_OF_WALL) != 0))
 				continue;	// (the other pass's)
-			if (ra3Rule && thingTemplate->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_OPTIMIZED_SOUND)
+			if (ra3Rule && RA3GameObjectTemplate::of(thingTemplate).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_OPTIMIZED_SOUND)
 				&& !ra3MapObjDiag("amb", thingTemplate, pMapObj->getLocation()))
 			{
 				if (!ra3SoundOfItsOwn(pMapObj))
@@ -2301,7 +2327,7 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 				}
 				++ra3SoundObjects;
 			}
-			Bool ra3Object = ra3Rule && !thingTemplate->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_OPTIMIZED_PROP);
+			Bool ra3Object = ra3Rule && !RA3GameObjectTemplate::of(thingTemplate).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_OPTIMIZED_PROP);
 			// (diagnosis: GGC_RA3_MAPOBJ_DIAG*, above ra3SoundOfItsOwn) the Generals branches for this one
 			Bool ra3DiagOld = FALSE;
 			if (ra3Object)
@@ -2363,8 +2389,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			Object *obj = TheThingFactory->newObject( thingTemplate, team ); //, OBJECT_STATUS_LOADING_FROM_MAP );
 			if( obj )
 			{
-				if (Object::ra3PurchasePriceOn() && obj->getControllingPlayer())
-					obj->setRA3PurchasePrice((Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
+				if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+					RA3ObjectExtension::setPurchasePrice(obj, (Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
 				if(pMapObj->getFlag(FLAG_DRAWS_IN_MIRROR) || obj->isKindOf(KINDOF_CAN_CAST_REFLECTIONS))
 				{
 					Drawable* draw = obj->getDrawable();
@@ -2513,11 +2539,17 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			if (!player || player->isPlayerObserver() || player->getRA3SpellBook() != INVALID_ID)
 				continue;
 			const PlayerTemplate *pt = player->getPlayerTemplate();
-			if (!pt || pt->getRA3SpellBook().isEmpty())
+			const RA3PlayerTemplate *ra3Pt = player->getRA3PlayerTechManager()
+				? player->getRA3PlayerTechManager()->getPlayerTemplate()
+				: nullptr;
+			const AsciiString spellBookName = ra3Pt
+				? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+				: AsciiString::TheEmptyString;
+			if (!pt || spellBookName.isEmpty())
 				continue;
-			if (!TheThingFactory->findTemplate(pt->getRA3SpellBook(), FALSE))
+			if (!TheThingFactory->findTemplate(spellBookName, FALSE))
 				continue;
-			Object *book = placeObjectAtPosition(i, pt->getRA3SpellBook(), bookPos, player, pt);
+			Object *book = placeObjectAtPosition(i, spellBookName, bookPos, player, pt);
 			if (book)
 			{
 				book->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
@@ -3663,6 +3695,8 @@ void GameLogic::ra3UpdatePhases(UnsignedInt now)
 	const Bool maskOld = GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD")[0] == '1';
 	for (Int p = 0; p < 4; ++p)
 	{
+		if (p == PHASE_NORMAL)
+			RA3BuildabilityGrid::settleCreated(now);	// (new buildings on the sea)
 		std::vector<UpdateModulePtr> &arr = m_ra3Phase[p];
 		for (size_t i = 0; i < arr.size(); ++i)
 		{
@@ -4575,10 +4609,10 @@ void GameLogic::update()
 	// recordings: not moved, R52B-11) and meets no type due but those this pass left to it. Red Alert 3's type 8 TEMPORARILY_BUSY is ours
 	// AIUpdateInterface::ra3StartFreeze, which ends in its frame's AI update already (>=); status 77's busy time (>) is not this.
 	// GGC_RA3_DISABLE_EXPIRY_OLD=1 (and rules 2 / 3): only the frame's end, a frame late, as before
-	if (Object::ra3DisableExpiryOn())
+	if (RA3ObjectExtension::disableExpiryOn())
 		for (Object *ra3Obj = m_objList; ra3Obj; ra3Obj = ra3Obj->getNextObject())
 			if (ra3Obj->isDisabled())
-				ra3Obj->ra3ExpireDisabled();
+				RA3ObjectExtension::expireDisabled(ra3Obj);
 
 	// OpenCNC (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
 	// before the modules' updates, E1 + E2; claude_docs/pkg_shield_1206.md) every object's pose saved, then the shields' sweep of the
@@ -4590,7 +4624,7 @@ void GameLogic::update()
 	// (E260 12-14, the 51st round's: R51-42 = R51D-7, 4F81F0 hands each object's records over at segment 1's end (78E560 per object,
 	// 4F89D3-4F89F1), after the commands, the DOTs, the stealth and updateSide, before the modules' updates, E2: the place, E222-DR-PHASE,
 	// made final; the order (the objects' by the records') still a STAND-IN, DR-ORDER)
-	TheWeaponStore->ra3DeliverRecords( now );
+	TheRA3WeaponStore->ra3DeliverRecords( now );
 	RA3ShieldSphereUpdate::ra3FrameStart( now );
 
 	// the update modules of the objects (-perfReport: their time)
@@ -4633,6 +4667,7 @@ void GameLogic::update()
 		ra3UpdatePhases(now);	// OpenCNC (rules 4, round 25 C (a))
 	else
 	{
+		RA3BuildabilityGrid::settleCreated(now);
 		while (!m_sleepyUpdates.empty())
 		{
 			UpdateModulePtr u = peekSleepyUpdate();
@@ -4690,6 +4725,8 @@ void GameLogic::update()
 			rebalanceSleepyUpdate(0);
 		}
 		RA3WeaponStatuses::tickActive(now);
+		if (TheRA3DOTManager)
+			TheRA3DOTManager->update();
 	}
 
 	validateSleepyUpdate();
@@ -4709,7 +4746,7 @@ void GameLogic::update()
 	// OpenCNC (rules 4, E151 12-05, XP-3; GameLogic_update 4F89AC [CDD1A0] the players, then 4F89C4 [CD8CD4] 4DE030: E1 + E2) what the
 	// levels gained this frame bring (ExperienceTracker::ra3FlushGrants: nothing queued unless GGC_RA3_VET_GRANT_DEFER_OLD is not 1
 	// under rules 4)
-	ExperienceTracker::ra3FlushGrants();
+	RA3ExperienceTracker::flushGrants();
 
 	// production updates
 	{
@@ -4746,7 +4783,7 @@ void GameLogic::update()
 		for( Object *obj = m_objList; obj; obj = obj->getNextObject() )
 		{
 			// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) and a knock-down's look on its own frames
-			if( obj->isDisabled() || obj->ra3KnockTicks() )
+			if( obj->isDisabled() || RA3ObjectExtension::knockTicks(obj) )
 			{
 				obj->checkDisabledStatus();
 			}
@@ -6104,7 +6141,7 @@ void GameLogic::xfer( Xfer *xfer )
 	// version 12: 11's way (the objects from the list's last) and at the end the WeaponStore's delayed damage with its records (WeaponStore::
 	// ra3XferDelayed; STAND-IN: in one place, not with each victim); written only in a Red Alert 3 game of rules 4 with GGC_RA3_DDI_SAVE_OLD
 	// unset, read back in a Red Alert 3 game (WeaponStore::ra3GameLogicVersion). 10 / 11 (Generals', older saves): as before, no delayed damage
-	const XferVersion ra3CurrentVersion = (XferVersion)WeaponStore::ra3GameLogicVersion( xfer, currentVersion );
+	const XferVersion ra3CurrentVersion = (XferVersion)RA3WeaponTemplateStore::ra3GameLogicVersion( xfer, currentVersion );
 	XferVersion version = ra3CurrentVersion;
 	xfer->xferVersion( &version, ra3CurrentVersion );
 
@@ -6461,7 +6498,7 @@ void GameLogic::xfer( Xfer *xfer )
 	// OpenCNC (rules 4, E222 12-12, 10'-b E205-DDI) version 12: the delayed damage and its records (the objects are in by now; read back,
 	// a record whole goes off at the frame its due frame passed, F+T+1's segment 1, as before the save)
 	if( version >= 12 )
-		TheWeaponStore->ra3XferDelayed( xfer );
+		TheRA3WeaponStore->ra3XferDelayed( xfer );
 }
 
 // ------------------------------------------------------------------------------------------------

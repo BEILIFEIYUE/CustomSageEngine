@@ -34,14 +34,14 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Module/FXListDie.h"
+#include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3BezierProjectileUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
@@ -54,6 +54,11 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponEffect.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <cmath>
@@ -252,10 +257,10 @@ void RA3BezierProjectileUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "OnlyOnCollision", INI::parseBool, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_onlyOnCollision) },
 		{ "MaxDistanceToTravel", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceToTravel) },
 		{ "RA3MaxDistanceToTravel", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceToTravel) },
-		{ "MaxDistanceReachedFX", INI::parseFXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceReachedFX) },
-		{ "RA3MaxDistanceReachedFX", INI::parseFXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceReachedFX) },
-		{ "GroundHitFX", INI::parseFXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitFX) },
-		{ "RA3GroundHitFX", INI::parseFXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitFX) },
+		{ "MaxDistanceReachedFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceReachedFX) },
+		{ "RA3MaxDistanceReachedFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_maxDistanceReachedFX) },
+		{ "GroundHitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitFX) },
+		{ "RA3GroundHitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitFX) },
 		{ "GroundHitWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundHitWeapon) },
 		{ "BounceCount", INI::parseInt, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceCount) },
 		{ "BounceDistance", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceDistance) },
@@ -263,14 +268,14 @@ void RA3BezierProjectileUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "BounceSecondHeight", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceSecondHeight) },
 		{ "BounceFirstPercentIndent", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceFirstPercentIndent) },
 		{ "BounceSecondPercentIndent", INI::parseReal, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_bounceSecondPercentIndent) },
-		{ "GroundBounceFX", INI::parseFXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundBounceFX) },
+		{ "GroundBounceFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundBounceFX) },
 		{ "GroundBounceWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_groundBounceWeapon) },
 		{ "FinalStuckTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_finalStuckTime) },
 		{ "PreLandingStateTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_preLandingStateTime) },
 		{ "GarrisonHitKillRequiredKindOf", KindOfMaskType::parseFromINI, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillKindof) },
 		{ "GarrisonHitKillForbiddenKindOf", KindOfMaskType::parseFromINI, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillKindofNot) },
 		{ "GarrisonHitKillCount", INI::parseUnsignedInt, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillCount) },
-		{ "GarrisonHitKillFX", INI::parseFXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillFX) },
+		{ "GarrisonHitKillFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3BezierProjectileUpdateModuleData, m_garrisonHitKillFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -367,7 +372,7 @@ void RA3BezierProjectileUpdate::ra3FireHalf(const WeaponTemplate *w, const Objec
 			victim ? (unsigned)victim->getID() : 0u);
 	s_ra3SplitWeapon = w;
 	s_ra3SplitPhase = 1;
-	w->ra3DealNow(source->getID(), victim ? victim->getID() : INVALID_ID, victim ? victim->getPosition() : &at, bonus);
+	RA3WeaponTemplate::of(w).ra3DealNow(source->getID(), victim ? victim->getID() : INVALID_ID, victim ? victim->getPosition() : &at, bonus);
 	s_ra3SplitPhase = 0;
 	s_ra3SplitWeapon = nullptr;
 }
@@ -402,7 +407,7 @@ void RA3BezierProjectileUpdate::projectileLaunchAtObjectOrPosition(
 	m_lifespanFrame = TheGameLogic->getFrame() + d->m_maxLifespan;
 
 	Object *projectile = getObject();
-	Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
+	RA3Weapon::positionProjectileForLaunch(projectile, launcher, wslot, specificBarrelToUse);
 
 	projectileFireAtObjectOrPosition(victim, victimPos, detWeap, exhaustSysOverride);
 
@@ -467,8 +472,8 @@ void RA3BezierProjectileUpdate::projectileFireAtObjectOrPosition(
 			Coord3D ra3Aim;
 			if (ra3AimAtGeometry(victim, ra3Aim))
 				victimPosToUse = ra3Aim;
-			const Weapon *ra3Firing = Weapon::ra3FiringNow();
-			if (ra3Firing != nullptr && ra3Firing->ra3AimsAtBase())
+			const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
+			if (ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3AimsAtBase())
 			{
 				victimPosToUse = *victim->getPosition();
 				m_ra3HasLocalAim = TRUE;
@@ -541,9 +546,9 @@ void RA3BezierProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTem
 	const Coord3D *from = launcher != nullptr ? launcher->getPosition() : getObject()->getPosition();
 	Coord3D local;
 	Bool fixed = FALSE;
-	const Weapon *ra3Firing = Weapon::ra3FiringNow();
-	const Bool ra3Took = ra3Firing != nullptr && ra3Firing->ra3TakeAim(victim, local, fixed);
-	if (!ra3Took && !ra3PickContactPoint(from, victim, weapon, getRA3BezierProjectileUpdateModuleData()->m_ignoreContactPoints, local, fixed))
+	const Weapon *ra3Firing = RA3Weapon::ra3FiringNow();
+	const Bool ra3Took = ra3Firing != nullptr && RA3Weapon::orNone(ra3Firing).ra3TakeAim(victim, local, fixed);
+	if (!ra3Took && !ra3PickContactPoint(from, victim, &RA3WeaponTemplate::of(weapon), getRA3BezierProjectileUpdateModuleData()->m_ignoreContactPoints, local, fixed))
 		return;
 	m_ra3HasLocalAim = TRUE;
 	m_ra3AimFixed = fixed;
@@ -552,7 +557,7 @@ void RA3BezierProjectileUpdate::ra3PickAim(const Object *victim, const WeaponTem
 	if (getenv("GGC_RA3_CONTACT_LOG") != nullptr)
 		fprintf(stderr, "[contact] f%u %s %u -> %s %u (%zu points%s): from %.1f %.1f %.1f, local %.1f %.1f %.1f, at %.1f %.1f %.1f (victim at %.1f %.1f %.1f)\n",
 			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(),
-			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), victim->getTemplate()->getRA3ContactPoints().size(),
+			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), RA3GeometryInfo::of(victim->getTemplate()).getContactPoints().size(),
 			fixed ? ", fixed" : "", from->x, from->y, from->z, local.x, local.y, local.z, aim.x, aim.y, aim.z,
 			victim->getPosition()->x, victim->getPosition()->y, victim->getPosition()->z);
 }
@@ -791,7 +796,7 @@ Bool RA3BezierProjectileUpdate::projectileHandleCollision(Object *other)
 				}
 				if (numKilled > 0)
 				{
-					FXList::doFXObj(d->m_garrisonHitKillFX, other, nullptr);
+					RA3FXList::doFXObj(d->m_garrisonHitKillFX, other, nullptr);
 					getObject()->getControllingPlayer()->getAcademyStats()->recordClearedGarrisonedBuilding();
 					TheGameLogic->destroyObject(getObject());
 					return true;
@@ -842,7 +847,7 @@ Bool RA3BezierProjectileUpdate::bounceProjectile()
 	if (isNearSurface20(obj))
 	{
 		if (d->m_groundBounceFX)
-			FXList::doFXPos(d->m_groundBounceFX, &curPos);
+			RA3FXList::doFXPos(d->m_groundBounceFX, &curPos);
 		if (d->m_groundBounceWeapon)
 			TheWeaponStore->createAndFireTempWeapon(d->m_groundBounceWeapon, obj, &curPos);
 	}
@@ -878,7 +883,7 @@ void RA3BezierProjectileUpdate::finishProjectileNoDetonate()
 	if (isNearSurface20(obj))
 	{
 		if (d->m_groundHitFX)
-			FXList::doFXObj(d->m_groundHitFX, obj);
+			RA3FXList::doFXObj(d->m_groundHitFX, obj);
 		if (d->m_groundHitWeapon)
 			TheWeaponStore->createAndFireTempWeapon(d->m_groundHitWeapon, obj, obj->getPosition());
 	}
@@ -920,20 +925,20 @@ void RA3BezierProjectileUpdate::detonateProjectile()
 	const Bool nearSurface = !ra3HitLifeNew || isNearSurface20(obj);
 	if (nearSurface)
 	{
-		if (const FXList *groundFX = d->m_groundHitFX)
+		if (const RA3FXList *groundFX = d->m_groundHitFX)
 		{
 			const Bool isRauObj = SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising;
 			if (isRauObj)
 			{
 				const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 				if (!(rauCompatOld != nullptr && rauCompatOld[0] == '1'))
-					ra3HitLifeNew ? FXList::doFXObj(groundFX, obj) : FXList::doFXPos(groundFX, obj->getPosition());
+					ra3HitLifeNew ? RA3FXList::doFXObj(groundFX, obj) : RA3FXList::doFXPos(groundFX, obj->getPosition());
 			}
 			else
 			{
 				const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
 				if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(bezierGroundOld != nullptr && bezierGroundOld[0] == '1'))
-					ra3HitLifeNew ? FXList::doFXObj(groundFX, obj) : FXList::doFXPos(groundFX, obj->getPosition());
+					ra3HitLifeNew ? RA3FXList::doFXObj(groundFX, obj) : RA3FXList::doFXPos(groundFX, obj->getPosition());
 			}
 		}
 		if (d->m_groundHitWeapon)
@@ -980,7 +985,7 @@ void RA3BezierProjectileUpdate::detonateProjectile()
 				fxDmg.in.m_deathType = DEATH_DETONATED;
 				fxDmg.in.m_sourceID = INVALID_ID;
 				for (BehaviorModule **bmi = obj->getBehaviorModules(); bmi && *bmi; ++bmi)
-					if (FXListDie *fxd = dynamic_cast<FXListDie *>(*bmi))
+					if (RA3FXListBehavior *fxd = dynamic_cast<RA3FXListBehavior *>(*bmi))
 						fxd->onDie(&fxDmg);
 			}
 			TheGameLogic->destroyObject(obj);
@@ -1057,7 +1062,7 @@ Int RA3BezierProjectileUpdate::ra3MagnetPull(const Object *armor, Real minPull, 
 	const Real ref = (Real)sqrt(lx * lx + ly * ly + lz * lz);
 	m_ra3Captured = TRUE;
 	Coord3D v;
-	obj->ra3PoseVelocity(v, m_ra3StepFrame == now);
+	RA3ObjectExtension::poseVelocity(obj, v, m_ra3StepFrame == now);
 	const Real vv = (v.y * v.y + v.z * v.z) + v.x * v.x;
 	const Real speed = (Real)sqrt((double)vv);
 	Coord3D dv;
@@ -1397,7 +1402,7 @@ UpdateSleepTime RA3BezierProjectileUpdate::updateProjectileFlight()
 		if (m_ra3Travelled > d->m_maxDistanceToTravel)
 		{
 			if (d->m_maxDistanceReachedFX)
-				FXList::doFXPos(d->m_maxDistanceReachedFX, &at);
+				RA3FXList::doFXPos(d->m_maxDistanceReachedFX, &at);
 			if (d->m_onlyOnCollision || d->m_noDetonate)
 			{
 				finishProjectileNoDetonate();
@@ -1484,13 +1489,13 @@ Bool RA3BezierProjectileUpdate::launch(const WeaponTemplate *weapon, const Objec
 		m_ra3HasTargetVecOffset = TRUE;
 	}
 
-	if (target && weapon->isRA3ProjectileSelfUsesPathfinder() && Pathfinder::ra3Rules4Game() &&
+	if (target && RA3WeaponTemplate::of(weapon).isRA3ProjectileSelfUsesPathfinder() && Pathfinder::ra3Rules4Game() &&
 		!target->isKindOf(KINDOF_INFANTRY) && !target->isAirborneTarget() && TheAI && TheAI->pathfinder() && obj->getAI())
 	{
 		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 		const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
 		if (!(rauCompatOld && rauCompatOld[0] == '1') && !(rauWpnOld && rauWpnOld[0] == '1'))
-			TheAI->pathfinder()->adjustGoalNearestRA3(obj, obj->getAI()->getLocomotorSet(), &m_flightPathEnd, FALSE);
+			TheAI->pathfinder()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &m_flightPathEnd, FALSE);
 	}
 
 	m_flightPathEnd.z = surfaceAt(m_flightPathEnd.x, m_flightPathEnd.y);
@@ -1607,7 +1612,7 @@ Bool RA3BezierProjectileUpdate::bounceSelf()
 	obj->setPosition(&curPos);
 
 	if (d->m_groundBounceFX)
-		FXList::doFXPos(d->m_groundBounceFX, &curPos);
+		RA3FXList::doFXPos(d->m_groundBounceFX, &curPos);
 	if (d->m_groundBounceWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_groundBounceWeapon, obj, &curPos);
 
@@ -1640,7 +1645,7 @@ void RA3BezierProjectileUpdate::landSelf(Bool releaseNow)
 	if (d->m_groundHitWeapon)
 		TheWeaponStore->createAndFireTempWeapon(d->m_groundHitWeapon, obj, &pos);
 	if (d->m_groundHitFX)
-		FXList::doFXPos(d->m_groundHitFX, &pos);
+		RA3FXList::doFXPos(d->m_groundHitFX, &pos);
 	if (logSelfFlight())
 		fprintf(stderr, "[ra3ability] frame %u %s lands at %.1f %.1f\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(), pos.x, pos.y);
 	if (d->m_dieOnImpact)
@@ -1686,7 +1691,7 @@ void RA3BezierProjectileUpdate::detonateSelf()
 				fprintf(stderr, "[bitesplit] f%u %u %s: %s lands%s: its warheads alone, now\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 					obj->getTemplate()->getName().str(), m_detonationWeaponTmpl->getName().str(), target ? " on its target" : "");
 		}
-		else if (ra3SelfWarheadNowOn() && !m_detonationWeaponTmpl->ra3HasSplitEffects())
+		else if (ra3SelfWarheadNowOn() && !RA3WeaponTemplate::of(m_detonationWeaponTmpl).ra3HasSplitEffects())
 		{
 			s_ra3LandNow = TRUE;
 			if (logSelfFlight())
@@ -1694,7 +1699,7 @@ void RA3BezierProjectileUpdate::detonateSelf()
 					obj->getTemplate()->getName().str(), (unsigned)obj->getID(), m_detonationWeaponTmpl->getName().str());
 		}
 		if (target && !target->isEffectivelyDead())
-			TheWeaponStore->createAndForceFireTempWeapon(m_detonationWeaponTmpl, obj, target);
+			TheRA3WeaponStore->createAndForceFireTempWeapon(m_detonationWeaponTmpl, obj, target);
 		else
 		{
 			const Coord3D pos = *obj->getPosition();

@@ -20,7 +20,6 @@
 
 #include "GameLogic/Module/RA3FlingStoredSpecialPower.h"
 #include "GameLogic/Module/RA3ChronoSpecialPower.h"
-#include "GameLogic/Module/RA3FlungUpdate.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
@@ -30,13 +29,11 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
-#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -47,7 +44,6 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
@@ -57,6 +53,7 @@
 #include <algorithm>
 #include <cmath>
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // =================================================================================================
 // 2. RA3FlingStoredSpecialPower (FlingStoredObjectsSpecialPower, RAU 0x007F3F60)
@@ -125,12 +122,12 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 					const Real hpRatio = victim->getBodyModule() && victim->getBodyModule()->getMaxHealth() > 0.0f
 						? (victim->getBodyModule()->getHealth() / victim->getBodyModule()->getMaxHealth())
 						: 1.0f;
-					const Real oldPurchasePrice = victim->getRA3PurchasePrice();
+					const Real oldPurchasePrice = RA3ObjectExtension::purchasePrice(victim);
 					Object *rep = TheThingFactory->newObject(repTmpl, tm);
 					if (rep)
 					{
-						if (Object::ra3PurchasePriceOn())
-							rep->setRA3PurchasePrice(oldPurchasePrice);
+						if (RA3ObjectExtension::purchasePriceOn())
+							RA3ObjectExtension::setPurchasePrice(rep, oldPurchasePrice);
 						rep->setPosition(&oldPos);
 						rep->setOrientation(oldOri);
 						if (BodyModuleInterface *rb = rep->getBodyModule())

@@ -45,11 +45,12 @@
 #pragma once
 
 #include "Common/ModelState.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
 
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 class AIUpdateInterface;
 
 //-------------------------------------------------------------------------------------------------
@@ -72,7 +73,7 @@ public:
 		std::vector<AsciiString> activeGeometries; ///< Uprising <ActiveGeometry> list (RU1-10: 0x6FEBF0): GEOMETRY:<shapeName>
 	};
 
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	std::vector<State> m_states;
 	AsciiString m_triggerModifier;
 	UnsignedInt m_unpackFrames = 0;   ///< (R5.13) to a state but the first
@@ -91,7 +92,8 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3ToggleAbilityUpdate : public SpecialPowerUpdateModule
+class RA3ToggleAbilityUpdate : public UpdateModule,
+                               public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ToggleAbilityUpdate, "RA3ToggleAbilityUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ToggleAbilityUpdate, RA3ToggleAbilityUpdateModuleData )
@@ -100,19 +102,13 @@ public:
 	RA3ToggleAbilityUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return FALSE; }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return FALSE; }
+	virtual Bool isPowerCurrentlyInUse() const override { return FALSE; }
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
@@ -122,7 +118,7 @@ public:
 	/// the state it is in (0: the first)
 	Int getState() const { return m_state; }
 	/// (R7.6) the state of an object's toggle of that power (0: the first), -1 if it has none (the interface's button)
-	static Int stateOf( const Object *obj, const SpecialPowerTemplate *sp );
+	static Int stateOf( const Object *obj, const RA3SpecialPowerTemplate *sp );
 	/// (R10.10) the scripts' events of the states an object's toggle abilities are in (LUA:)
 	static void luaEventsOf( const Object *obj, std::vector<AsciiString> &out );
 	/// OpenCNC (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) a toggle of that power unpacking or packing up: its unit stays
@@ -150,7 +146,7 @@ private:
 	void switchTo( Int next );
 	void giveCommandBack();	///< (test11b T3 / T4) RECONSTITUTE_STORED_COMMAND: the unit's command again
 	/// (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) the ability machine's steps: a press, the switch, the end, the call-off
-	Bool ra3FlowPress( const SpecialPowerTemplate *sp );
+	Bool ra3FlowPress( const RA3SpecialPowerTemplate *sp );
 	void ra3FlowSwitch( Int next, Bool handOver, Bool atPress );
 	void ra3FlowDone( Bool handOver, Bool atPress );
 	void ra3FlowEnd();

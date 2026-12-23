@@ -23,13 +23,13 @@
 
 #pragma once
 
-#include "Common/Science.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
-#include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3ObjectFilter.h"
 
 #include <vector>
 
-class ObjectCreationList;
+class RA3ObjectCreationList;
+class RA3PlayerTech;
 
 enum RA3OCLCreateLocType CPP_11(: Int)
 {
@@ -50,16 +50,16 @@ class RA3OCLSpecialPowerModuleData : public RA3SpecialPowerModuleData
 public:
 	struct Upgrades
 	{
-		ScienceType m_science = SCIENCE_INVALID;
-		const ObjectCreationList *m_ocl = nullptr;
+		const RA3PlayerTech *m_playerTech = nullptr;
+		const RA3ObjectCreationList *m_ocl = nullptr;
 	};
 
 	std::vector<Upgrades> m_upgradeOCL;
-	const ObjectCreationList *m_defaultOCL = nullptr;
-	const ObjectCreationList *m_destinationOCL = nullptr;
+	const RA3ObjectCreationList *m_defaultOCL = nullptr;
+	const RA3ObjectCreationList *m_destinationOCL = nullptr;
 	RA3OCLCreateLocType m_createLoc = RA3_OCL_CREATE_AT_EDGE_NEAR_SOURCE;
 	Real m_createOffset = 0.0f;
-	WeaponObjectFilter m_nearestSecondary;
+	RA3ObjectFilter m_nearestSecondary;
 	Bool m_isOCLAdjustPositionToPassable = FALSE;
 	AsciiString m_referenceThingName;
 
@@ -84,7 +84,7 @@ public:
 	virtual const ThingTemplate *getReferenceThingTemplate() const override;
 
 protected:
-	const ObjectCreationList *findOCL() const;
+	const RA3ObjectCreationList *findOCL() const;
 	static void ra3SnapToPathCell( Coord3D *p );
 	static Bool ra3SecondaryOn();
 	Bool ra3OffsetStart( const Coord3D &target, Coord3D *start ) const;

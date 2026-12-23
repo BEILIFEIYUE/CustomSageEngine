@@ -28,6 +28,9 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 static const char *const RA3MonitorOptionNames[] = { "MASTER", "KILL_WHEN_RELEASED", "RELEASE_WHEN_MASTER_CHANGES_TARGET", nullptr };
 
@@ -59,9 +62,9 @@ static const Object *ra3WeaponsTarget(const Object *master, ObjectID kept)
 	const Object *t = kept != INVALID_ID ? TheGameLogic->findObjectByID(kept) : nullptr;
 	if (t == nullptr || t->isEffectivelyDead())
 		return nullptr;
-	for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+	for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 		if (const Weapon *w = master->getWeaponInWeaponSlot((WeaponSlotType)s))
-			if (w->hasRA3AimedAt(t))
+			if (RA3Weapon::orNone(w).hasRA3AimedAt(t))
 				return t;
 	return nullptr;
 }

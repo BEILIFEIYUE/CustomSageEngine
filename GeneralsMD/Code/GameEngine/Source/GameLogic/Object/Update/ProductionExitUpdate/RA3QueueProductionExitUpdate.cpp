@@ -25,13 +25,14 @@
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3QueueProductionExitUpdate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 //-------------------------------------------------------------------------------------------------
 static UnsignedInt exitDelayOf( const RA3QueueProductionExitUpdateModuleData *d )
@@ -70,7 +71,7 @@ static Bool ra3IdleAsExitGate( const Object *obj, AIUpdateInterface *ai )
 
 static Bool ra3ExitPathHeld( const Object *obj, AIUpdateInterface *ai )
 {
-	if ( !obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_EXPANSION_UNIT ) || !ra3ExpansionGateOn() )
+	if ( !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_EXPANSION_UNIT ) || !ra3ExpansionGateOn() )
 		return FALSE;
 	return !ra3IdleAsExitGate( obj, ai );
 }
@@ -153,8 +154,8 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		newObj->setOrientation( exitAngle );
 		if ( ra3WaterSurfaceExit && TheTerrainLogic && TheTerrainLogic->isUnderwater( createPoint.x, createPoint.y, &waterZ ) )
 		{
-			if ( AIUpdateInterface *newAI = newObj->getAI() )
-				if ( const Locomotor *loco = newAI->getCurLocomotor() )
+			if ( RA3AIUpdateInterface *newAI = RA3AIUpdateInterface::of( newObj ) )
+				if ( const RA3Locomotor *loco = newAI->getRA3CurLocomotor() )
 					if ( loco->ra3SeaStepOn() && loco->getPreferredHeight() < -5.0f )
 					{
 						newObj->setModelConditionState( MODELCONDITION_USER_4 );
@@ -197,22 +198,22 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		}
 		if ( Pathfinder::ra3ExitRallyReachOn() )
 		{
-			const Bool hasRally = m_rallyPointExists && !newObj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE );
+			const Bool hasRally = m_rallyPointExists && !RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE );
 			Bool rallyReach = TRUE;
 			if ( hasRally )
 			{
 				if ( ai != nullptr )
-					rallyReach = TheAI->pathfinder()->ra3QuickReach( "exit_rally", newObj, ai->getLocomotorSet(),
+					rallyReach = TheAI->pathfinder()->ra3QuickReach( "exit_rally", newObj, ai->getPathfindLocoProps(),
 						&exitPath.front(), &m_rallyPoint, creationObject->getID() );
 				exitPath.push_back( m_rallyPoint );
 			}
 			if ( ai != nullptr && !newObj->isKindOf( KINDOF_HARVESTER ) )
 			{
-				if ( !TheAI->pathfinder()->ra3ExitPackAdjust( exitPath, hasRally, newObj, ai->getLocomotorSet(), creationObject->getID() )
+				if ( !TheAI->pathfinder()->ra3ExitPackAdjust( exitPath, hasRally, newObj, ai->getPathfindLocoProps(), creationObject->getID() )
 					&& hasRally && !rallyReach )
 				{
 					exitPath.pop_back();
-					TheAI->pathfinder()->ra3ExitPackAdjust( exitPath, FALSE, newObj, ai->getLocomotorSet(), creationObject->getID() );
+					TheAI->pathfinder()->ra3ExitPackAdjust( exitPath, FALSE, newObj, ai->getPathfindLocoProps(), creationObject->getID() );
 				}
 			}
 			if ( !hasRally && exitPath.size() == 1 )
@@ -223,7 +224,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 			tmp = m_rallyPoint;
 			if ( ai && ai->isDoingGroundMovement() )
 			{
-				if ( TheAI->pathfinder()->adjustDestination( newObj, ai->getLocomotorSet(), &tmp ) )
+				if ( TheAI->pathfinder()->adjustDestination( newObj, ai->getPathfindLocoProps(), &tmp ) )
 					exitPath.push_back( RA3AIUpdateInterface::ra3ExitLeg1On() ? m_rallyPoint : tmp );
 			}
 		}

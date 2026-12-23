@@ -18,11 +18,11 @@
 
 #pragma once
 
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
 
-class FXList;
-class SpecialPowerTemplate;
+class RA3FXList;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 // RA3ReconstituteStateSpecialAbility -- 1:1 module for ReconstituteStateSpecialAbility.xsd (IDA 0x007E19A0 / 0x0076B110)
@@ -30,18 +30,19 @@ class SpecialPowerTemplate;
 class RA3ReconstituteStateSpecialAbilityModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	AsciiString m_updateModuleId;
 	UnsignedInt m_stepsBack = 300;
-	const FXList *m_leaveFX = nullptr;
-	const FXList *m_returnFX = nullptr;
+	const RA3FXList *m_leaveFX = nullptr;
+	const RA3FXList *m_returnFX = nullptr;
 	AsciiString m_modifier;
 	UnsignedInt m_abilityOptions[2] = { 0, 0 };
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
-class RA3ReconstituteStateSpecialAbility : public SpecialPowerUpdateModule
+class RA3ReconstituteStateSpecialAbility : public UpdateModule,
+                                           public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ReconstituteStateSpecialAbility, "RA3ReconstituteStateSpecialAbility" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ReconstituteStateSpecialAbility, RA3ReconstituteStateSpecialAbilityModuleData )
@@ -49,19 +50,13 @@ class RA3ReconstituteStateSpecialAbility : public SpecialPowerUpdateModule
 public:
 	RA3ReconstituteStateSpecialAbility( Thing *thing, const ModuleData *moduleData );
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return FALSE; }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return FALSE; }
-	Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3ReconstituteStateSpecialAbilityModuleData()->m_specialPowerTemplate == sp; }
+	virtual Bool isPowerCurrentlyInUse() const override { return FALSE; }
+	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3ReconstituteStateSpecialAbilityModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override { return UPDATE_SLEEP_FOREVER; }
 };

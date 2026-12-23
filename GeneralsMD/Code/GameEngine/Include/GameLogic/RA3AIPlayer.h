@@ -48,10 +48,12 @@
 
 #pragma once
 
-class CommandSet;
 class Object;
 class Player;
-class SpecialPowerTemplate;
+class RA3LogicCommandSet;
+class RA3PlayerTech;
+class RA3SpecialPowerTemplate;
+class RA3UpgradeTemplate;
 class Team;
 class TeamPrototype;
 class ThingTemplate;
@@ -76,7 +78,7 @@ void say(const char *fmt, ...);
 struct Unpacks
 {
 	const ThingTemplate *building = nullptr;
-	const SpecialPowerTemplate *power = nullptr;
+	const RA3SpecialPowerTemplate *power = nullptr;
 };
 const Unpacks &unpacksOf(const ThingTemplate *t);
 /// the radius a building keeps round it (its footprint's larger half side)
@@ -85,10 +87,10 @@ Real radiusOf(const Object *o);
 Real distance2(const Coord3D &a, const Coord3D &b);
 /// its command set has a button that makes it (a factory's unit, a construction yard's building or nanocore)
 Bool hasButtonFor(const Object *o, const ThingTemplate *t);
-/// its command set (found by name: a scan of all; the caller keeps it for many questions)
-const CommandSet *commandSetOf(const Object *o);
+/// its command set (found by name via TheRA3LogicCommandSetStore; the caller keeps it for many questions)
+const RA3LogicCommandSet *commandSetOf(const Object *o);
 /// the same question of a command set found before
-Bool hasButtonIn(const CommandSet *set, const ThingTemplate *t);
+Bool hasButtonIn(const RA3LogicCommandSet *set, const ThingTemplate *t);
 /// the same thing (or one the engine takes for it)
 Bool same(const ThingTemplate *a, const ThingTemplate *b);
 /// what an object is worth: its cost, as much of it as it has health
@@ -104,9 +106,9 @@ Bool usingPower(const Object *o);
 const Unpacks &packsOf(const ThingTemplate *t);
 /// (R8.8) a power was used at a place (SpecialPowerModule, any player's): the skirmish AIs that are that player's enemies
 /// keep their units out of where a player's power that harms comes down
-void noticePower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at);
+void noticePower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at);
 /// (R8.8) a player's power's AI hints (the command sets of what has it, of its player's spell book; nullptr: none)
-const AbilityDef *playerPowerOf(const Object *source, const SpecialPowerTemplate *power);
+const AbilityDef *playerPowerOf(const Object *source, const RA3SpecialPowerTemplate *power);
 /// (R8.8) how far round where it goes a player's power reaches (its weapon's damage radius, SearchRadius)
 Real reachOf(const AbilityDef &a);
 /// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) 6A01A0 (RA3FsmTable.cpp's attackViewBlocker, 69FED0's line, its
@@ -294,7 +296,7 @@ private:
 	/// starts making it (a construction yard's building, or a unit, a nanocore, at a factory), paid from that account
 	/// (any: from all, as the base's buildings are); FALSE: it cannot now (no builder free, no money)
 	Bool startBuild( const ThingTemplate *t, Int account, Bool any );
-	Bool startResearch( const UpgradeTemplate *u, Int account, Bool any );
+	Bool startResearch( const RA3UpgradeTemplate *u, Int account, Bool any );
 	/// what the accounts let it spend, and paying
 	Real affordable( Int account, Bool any ) const;
 	/// (IDA round 15, 15.6.5) its money less what it still owes for the units in its factories' queues (paid for as they
@@ -458,7 +460,7 @@ private:
 					 Coord3D *second = nullptr );
 	/// (E132, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) 8893F0: where (pos: our planner's place in) and turned how a unit unpacks into
 	/// the building (RA3AIBase.cpp); FALSE (nothing changed): the switch set or not rules 4
-	Bool unpackSpot( Object *user, const SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos, Real &angle );
+	Bool unpackSpot( Object *user, const RA3SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos, Real &angle );
 	void updateRedAlert();
 	/// an enemy's power comes down there (RA3AI::noticePower): its units get out of the way
 	void noticeStrike( const Coord3D &at, Real radius );
@@ -552,7 +554,7 @@ private:
 		struct Mark
 		{
 			ObjectID unit;
-			const SpecialPowerTemplate *power;
+			const RA3SpecialPowerTemplate *power;
 		};
 		std::map<Int, Mark> used;           ///< (record +0x14) the uses marked used, by whom (STAND-IN: till its power is ready again)
 		struct Block
@@ -732,14 +734,14 @@ private:
 	/// UpdateObject, the beam it holds (INVALID_ID: none yet)
 	struct Updatable
 	{
-		const SpecialPowerTemplate *power;
+		const RA3SpecialPowerTemplate *power;
 		ObjectID target;
 		UnsignedInt made;
 		const ThingTemplate *updateObject;
 		ObjectID controlled;
 	};
 	std::vector<Updatable> m_updatables;
-	std::vector<std::pair<Int, Real>> m_protocols;	///< (R8.8) its PowerChoices: the sciences, their weights (found again)
+	std::vector<std::pair<const RA3PlayerTech *, Real>> m_protocols;	///< (R8.8) its PowerChoices: the PlayerTechs, their weights (found again)
 	Bool m_protocolsFound;
 	AsciiString m_why;					///< (the report) why startBuild could not
 	mutable Int m_placeCodes[8];		///< (the report) why placeAllowed said no (LegalBuildCode), while finding a place

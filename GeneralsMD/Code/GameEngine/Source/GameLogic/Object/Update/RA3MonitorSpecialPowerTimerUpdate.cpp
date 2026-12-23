@@ -28,22 +28,22 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "Common/NameKeyGenerator.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // ================================================================================================
 // RA3MonitorSpecialPowerTimerUpdate
@@ -55,7 +55,7 @@ void RA3MonitorSpecialPowerTimerUpdateModuleData::buildFieldParse(MultiIniFieldP
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3MonitorSpecialPowerTimerUpdateModuleData, m_specialPower) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3MonitorSpecialPowerTimerUpdateModuleData, m_specialPower) },
 		{ "ReadyCondition", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3MonitorSpecialPowerTimerUpdateModuleData, m_readyCondition) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -81,7 +81,7 @@ UpdateSleepTime RA3MonitorSpecialPowerTimerUpdate::update()
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead() || !d->m_specialPower)
 		return UPDATE_SLEEP_FOREVER;
-	const SpecialPowerModuleInterface *sp = obj->getSpecialPowerModule(d->m_specialPower);
+	const RA3SpecialPowerModule *sp = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPower);
 	const Bool ready = sp && sp->isReady() && !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);
 	if (ready != m_ready)
 	{

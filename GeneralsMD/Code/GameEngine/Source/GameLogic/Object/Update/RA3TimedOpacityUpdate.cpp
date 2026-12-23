@@ -31,6 +31,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3TimedOpacityUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3TimedOpacityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -91,13 +92,13 @@ void RA3TimedOpacityUpdate::triggerOpacity( Bool deactivate )
 	{
 		m_expireFrame = 0;
 		if (draw != nullptr)
-			draw->setRA3TimedOpacity(1.0f, 0);
+			RA3DrawableExtension::setTimedOpacity(draw, 1.0f, 0);
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 		return;
 	}
 	m_expireFrame = TheGameLogic->getFrame() + md->m_durationFrames;
 	if (draw != nullptr)
-		draw->setRA3TimedOpacity(md->m_opacity, m_expireFrame);
+		RA3DrawableExtension::setTimedOpacity(draw, md->m_opacity, m_expireFrame);
 	setWakeFrame(getObject(), UPDATE_SLEEP(md->m_durationFrames));
 }
 
