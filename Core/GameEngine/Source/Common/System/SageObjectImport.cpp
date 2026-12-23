@@ -4361,6 +4361,14 @@ static bool cc3Economy()
 	return structuredGame(currentGame()) && !old;
 }
 
+/// Command & Conquer 3's harvesters, fields and refineries by their own modules. GGC_CC3_HARVEST_OLD=1: the harvesters only
+/// drive, the older field and dock
+static bool cc3HarvestOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HARVEST_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// Command & Conquer 3's harvester's own fields (CC3SupplyTruckAIUpdate), as they are; times in seconds
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -4594,7 +4602,7 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 			res.skipped.push_back(std::string("Behaviors/") + k + " (not read from the binary yet)");
 			return true;
 		}
-	if (!m.isType("TiberiumField") && !m.isType("TiberiumCrystal") && !m.isType("SupplyCenterDockUpdate"))
+	if ((!m.isType("TiberiumField") && !m.isType("TiberiumCrystal") && !m.isType("SupplyCenterDockUpdate")) || !cc3HarvestOn())
 		return false;
 	auto real = [&](const char *k, float d) { behaviors += std::string("    ") + k + " = " + num(m.getFloat(k, d)) + "\n"; };
 	auto whole = [&](const char *k, int d) { behaviors += std::string("    ") + k + " = " + std::to_string(m.getInt(k, d)) + "\n"; };
@@ -14939,7 +14947,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	{
 		const bool isRA3Plain = sage2Game();
 		const bool isCC3Harvester = isRA3Plain && structuredGame(currentGame()) && aiModule.valid() && aiModule.isType("SupplyTruckAIUpdate") &&
-			aiModule.getBool("HarvestTiberium");
+			aiModule.getBool("HarvestTiberium") && cc3HarvestOn();
 		const bool isRA3Horde = isRA3Plain && isRedAlert3Family() && aiModule.valid() && aiModule.isType("HordeAIUpdate");
 		s += isRA3Horde ? "  Behavior = RA3HordeAIUpdate ModuleTag_RA3AI\n"
 		   : isCC3Harvester ? "  Behavior = CC3SupplyTruckAIUpdate ModuleTag_RA3AI\n"

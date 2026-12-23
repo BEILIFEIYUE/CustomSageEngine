@@ -20,10 +20,12 @@
 
 #include "PreRTS.h"
 
+#include "Common/LogicSwitch.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 
 namespace
@@ -32,6 +34,12 @@ namespace
 UnsignedInt wholeFrames( Real seconds )
 {
 	return (UnsignedInt)( seconds * LOGICFRAMES_PER_SECOND );
+}
+
+Bool harvestAnimOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HARVEST_ANIM_OLD");
+	return !(old != nullptr && old[0] == '1');
 }
 }
 
@@ -87,6 +95,8 @@ void CC3TiberiumCrystalBehavior::start( Bool fullGrown )
 		m_growing = TRUE;
 		m_stage = 0;
 		m_stageFrame = TheGameLogic->getFrame();
+		if (harvestAnimOn())
+			getObject()->setModelConditionState(MODELCONDITION_TIBERIUM_GROWING);
 	}
 	else if (fullGrown)
 		m_stage = stages;
@@ -106,6 +116,16 @@ void CC3TiberiumCrystalBehavior::takeBoxes( UnsignedInt boxes )
 void CC3TiberiumCrystalBehavior::hold( ObjectID harvester )
 {
 	m_heldBy = TheGameLogic->findObjectByID(harvester) != nullptr ? harvester : INVALID_ID;
+	if (harvestAnimOn())
+		RA3WeaponStatuses::set(getObject(), "IS_BEING_HARVESTED", isHeld());
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TiberiumCrystalBehavior::letGo()
+{
+	m_heldBy = INVALID_ID;
+	if (harvestAnimOn())
+		RA3WeaponStatuses::set(getObject(), "IS_BEING_HARVESTED", FALSE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -131,6 +151,7 @@ UpdateSleepTime CC3TiberiumCrystalBehavior::update()
 	{
 		m_growing = FALSE;
 		m_boxes = m_maxBoxes;
+		getObject()->clearModelConditionState(MODELCONDITION_TIBERIUM_GROWING);
 	}
 	else
 		m_boxes = (UnsignedInt)( (double)m_stage / (double)d->m_growthStages * (double)m_maxBoxes );

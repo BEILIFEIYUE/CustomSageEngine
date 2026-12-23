@@ -1,0 +1,14 @@
+# Command & Conquer 3: a harvester that takes the crystals with its rear end (HarvestsFromRearEnd: the Nod one). It drives
+# past the crystal and stops with it behind (58DAEF, 686B90: the crystals and their field are no obstacles there), then
+# harvests and brings its load home. Map: -cncgame <CC3> -ra3skirmish map_mp_2_bass1; headless.
+timebase: 15
+0: anchor at 1200 1000
+0: reveal
+0: money 0
+0: spawn rb me NODRefinery at 600 1450 facing 0
+0: spawn tb neutral TiberiumFieldBlue at 900 1500 facing 0
+5: find hb CC3_NODHarvester at 600 1450
+every 30: report hb rb tb
+300: expect hb cargo > 0
+900: expect money > 0
+910: quit

@@ -54,7 +54,7 @@ public:
 	/// that many boxes are gone; the last one: so is the crystal
 	void takeBoxes( UnsignedInt boxes );
 	void hold( ObjectID harvester );
-	void letGo() { m_heldBy = INVALID_ID; }
+	void letGo();
 	Bool isHeld() const { return m_heldBy != INVALID_ID; }
 
 	UnsignedInt getBoxes() const { return m_boxes; }

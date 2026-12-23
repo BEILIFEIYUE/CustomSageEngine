@@ -36,6 +36,16 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-23：CC3 采矿车补正和采集动作
+
+- **修改**（证据都是 CC3 1.9 的机器码）：
+  - 矿车和储藏建筑死后留下的矿按它们有的量算（0x63C3EA–0x63C474、0x5CEF44）；开关 `GGC_CC3_DEATH_FIELD_OLD`。
+  - 倒车采矿找落脚点时，不是敌对的晶体和矿田不算障碍（0x58DC5B–0x58DCAA、0x686B90）；开关 `GGC_CC3_HARVEST_REAR_OLD`。
+  - 采集动作：`HARVEST_PREPARATION`、`HARVEST_ACTION`（0x588230、0x588495、0x5884C5、0x594877），晶体的 `TIBERIUM_GROWING`（0x5F8336、0x5E3E84）和 `IS_BEING_HARVESTED`（0x5F83C8）；开关 `GGC_CC3_HARVEST_ANIM_OLD`。
+  - 采矿车补上自己的开关 `GGC_CC3_HARVEST_OLD`。
+- **验证**：`cc3_harvester` 11 项、`cc3_harvester_rear`（NOD 矿车）2 项全过。28 个原有 CC3 场景都能跑完；后三个开关全设 1 时，28 个 CRC 和改动前全同。将军 5 个回放对录像和基线 0 差；12 个典型红警 3 场景 0 差。
+- **没有测**：窗口里看采集动画，只查了模型状态。
+
 ## 2026-12-23：合并 main 的阶段 9–11（红警 3 与 ZH 分离）
 
 - **冲突**：只有 `SageObjectImport.cpp` 三处，都是 KindOf 名单的写法，取 main 的 `allKindOf`。

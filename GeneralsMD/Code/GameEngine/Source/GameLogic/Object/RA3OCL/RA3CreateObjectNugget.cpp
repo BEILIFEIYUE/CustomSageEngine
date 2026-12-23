@@ -46,6 +46,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
 #include "GameLogic/LogicRandomValue.h"
+#include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -809,6 +810,8 @@ Object *RA3CreateObjectNugget::reallyCreate(
 			return firstObject;
 		if (!firstObject)
 			firstObject = created;
+		if (m_scaleTiberiumField)
+			CC3TiberiumFieldBehavior::takeMoneyFrom( created, sourceObj );
 
 		if (!(m_noProducer && ra3OclProducerOn()))
 			created->setProducer(sourceObj);
@@ -941,6 +944,7 @@ void RA3CreateObjectNugget::parse(INI *ini, void *instance, void * /*store*/, co
 		{ "InvulnerableTime",           INI::parseDurationUnsignedInt,     nullptr, offsetof(RA3CreateObjectNugget, m_invulnerableTime) },
 		{ "MinHealth",                  INI::parsePercentToReal,           nullptr, offsetof(RA3CreateObjectNugget, m_minHealth) },
 		{ "MaxHealth",                  INI::parsePercentToReal,           nullptr, offsetof(RA3CreateObjectNugget, m_maxHealth) },
+		{ "CC3ScaleTiberiumField",      INI::parseBool,                    nullptr, offsetof(RA3CreateObjectNugget, m_scaleTiberiumField) },
 		{ "RequiresLivePlayer",         INI::parseBool,                    nullptr, offsetof(RA3CreateObjectNugget, m_requiresLivePlayer) },
 		{ "OkToChangeModelColor",       INI::parseBool,                    nullptr, offsetof(RA3CreateObjectNugget, m_okToChangeModelColor) },
 		{ "RA3StrafeMove",              INI::parseBool,                    nullptr, offsetof(RA3CreateObjectNugget, m_strafeMove) },
@@ -1042,6 +1046,8 @@ void RA3CreateObjectNugget::bindFromSageBinary(const Sage::BinaryOCLCreateObject
 		m_containInsideSourceObject = TRUE;
 	if (cn.requiresLivePlayer)
 		m_requiresLivePlayer = TRUE;
+	if (cn.cc3ScaleTiberiumField)
+		m_scaleTiberiumField = TRUE;
 	if (cn.ra3StrafeMove)
 		m_strafeMove = TRUE;
 	if (cn.ra3FallSpeed > 0.0f)

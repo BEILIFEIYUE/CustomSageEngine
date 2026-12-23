@@ -22,7 +22,7 @@
 // aboard, to a refinery; else to a crystal. Harvesting (588191): to the crystal (592885, 58DAEF), HarvestPreparationTime to
 // turn to it (57BECB, 588230), HarvestActionTime to take its boxes a few at a time (5884C5, 5945E2, 594877).
 // (Harvesting is a state of the AI there; here it is this module's, given up as soon as another order comes. Not here: the
-// regrouping state, reached only without a player or AI; the HARVEST_* model conditions, which the engine does not have.)
+// regrouping state, reached only without a player or AI.)
 
 #pragma once
 

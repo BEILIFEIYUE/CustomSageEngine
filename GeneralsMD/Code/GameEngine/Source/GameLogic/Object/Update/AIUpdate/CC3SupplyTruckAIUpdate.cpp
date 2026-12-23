@@ -21,6 +21,7 @@
 #include "PreRTS.h"
 
 #include "Common/ActionManager.h"
+#include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/ResourceGatheringManager.h"
 #include "Common/Xfer.h"
@@ -50,6 +51,16 @@ namespace
 UnsignedInt wholeFrames( Real seconds )
 {
 	return (UnsignedInt)( seconds * LOGICFRAMES_PER_SECOND );
+}
+
+Bool switchedOff( const char *value )
+{
+	return value != nullptr && value[0] == '1';
+}
+
+Bool harvestAnimOn()
+{
+	return !switchedOff( GGC_LOGIC_ENV("GGC_CC3_HARVEST_ANIM_OLD") );
 }
 
 Real distance2D( const Coord3D &a, const Coord3D &b )
@@ -309,7 +320,7 @@ Bool CC3SupplyTruckAIUpdate::lookForWork()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (49F69C, 49AEDA; the same functions unprotected in Kane's Wrath: 4E7696, 4E2CAE) the one the player sent it to, else the
+/** (49F69C, 49AEDA) the one the player sent it to, else the
 	* one it costs least: twice the time to drive there, and the line at it */
 //-------------------------------------------------------------------------------------------------
 Object *CC3SupplyTruckAIUpdate::findRefinery() const
@@ -412,6 +423,8 @@ void CC3SupplyTruckAIUpdate::endHarvest()
 {
 	if (m_harvest == HARVEST_NONE)
 		return;
+	if (harvestAnimOn())
+		getObject()->clearModelConditionFlags(MAKE_MODELCONDITION_MASK2(MODELCONDITION_HARVEST_PREPARATION, MODELCONDITION_HARVEST_ACTION));
 	if (m_harvest == HARVEST_WORK)
 	{
 		RA3WeaponStatuses::set(getObject(), "HARVESTING", FALSE);
@@ -449,6 +462,9 @@ Bool CC3SupplyTruckAIUpdate::enterWork()
 	m_taken = 0;
 	m_part = 0.0f;
 	RA3WeaponStatuses::set(getObject(), "HARVESTING", TRUE);
+	// (588495 out of the one, 5884C5 into the other)
+	if (harvestAnimOn())
+		getObject()->clearAndSetModelConditionState(MODELCONDITION_HARVEST_PREPARATION, MODELCONDITION_HARVEST_ACTION);
 	return TRUE;
 }
 
@@ -494,7 +510,14 @@ void CC3SupplyTruckAIUpdate::updateHarvest()
 			}
 			FindPositionOptions options;
 			options.maxRadius = d->m_harvestActivationRange * 1.5f;
-			options.ignoreObject = me;
+			// (58DC5B: what is harvested and its field are no obstacles)
+			if (switchedOff( GGC_LOGIC_ENV("GGC_CC3_HARVEST_REAR_OLD") ))
+				options.ignoreObject = me;
+			else
+			{
+				options.flags = FPF_IGNORE_TIBERIUM;
+				options.relationshipObject = me;
+			}
 			ThePartitionManager->findPositionAround(&past, &options, &past);
 			m_goal = past;
 			m_ownOrder = TRUE;
@@ -512,6 +535,8 @@ void CC3SupplyTruckAIUpdate::updateHarvest()
 		return;
 	case HARVEST_PREPARE:
 	{
+		if (harvestAnimOn())
+			me->setModelConditionState(MODELCONDITION_HARVEST_PREPARATION);
 		Bool turns = FALSE;
 		Real dx = obj->getPosition()->x - pos.x, dy = obj->getPosition()->y - pos.y;
 		if (dx * dx + dy * dy >= 4.0f)

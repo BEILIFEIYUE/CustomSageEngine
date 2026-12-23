@@ -63,6 +63,10 @@ public:
 	/// the object's, if it has one
 	static CC3TiberiumFieldBehavior *of( const Object *obj );
 
+	/// (63C3EA .. 63C474) made where a harvester or a storage building died (SCALE_TIBERIUM_FIELD): as much as that one had,
+	/// at once and in all
+	static void takeMoneyFrom( Object *field, const Object *source );
+
 	virtual UpdateSleepTime update() override;
 
 	/// (5E41EE) whether it has a crystal
@@ -100,4 +104,7 @@ private:
 	Bool m_started;
 	UnsignedInt m_spawnedMoney;		///< what all it ever made were worth
 	UnsignedInt m_nextFrame;
+	Int m_maxMoney;					///< the data's MaxFieldMoney, StartingFieldMoney, LifetimeFieldMoney, or the dead one's
+	Int m_startingMoney;
+	UnsignedInt m_lifetimeMoney;
 };

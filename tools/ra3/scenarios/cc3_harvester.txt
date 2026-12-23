@@ -9,9 +9,12 @@ timebase: 15
 0: spawn tb neutral TiberiumFieldBlue at 900 1500 facing 0
 5: find hb CC3_GDIHarvester at 600 1450
 every 30: report hb rb tb
+60: expect hb condition HARVEST_ACTION
+60: expect hb nocondition HARVEST_PREPARATION
 120: expect hb cargo > 0
 125: hb playermove at 700 1250
 300: expect hb still
+300: expect hb nocondition HARVEST_ACTION
 300: expect hb distance at 700 1250 < 30
 420: expect hb distance at 700 1250 < 30
 425: find cr CC3_TiberiumCrystalBlue at 900 1500

@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"
 
+#include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -27,6 +28,8 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/CC3SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3TiberiumCrystalBehavior.h"
 #include "GameLogic/Module/CC3TiberiumFieldBehavior.h"
 #include "GameLogic/Object.h"
@@ -67,6 +70,9 @@ CC3TiberiumFieldBehavior::CC3TiberiumFieldBehavior( Thing *thing, const ModuleDa
 	m_side(0), m_started(FALSE), m_spawnedMoney(0), m_nextFrame(0)
 {
 	const CC3TiberiumFieldBehaviorModuleData *d = getCC3TiberiumFieldBehaviorModuleData();
+	m_maxMoney = d->m_maxFieldMoney;
+	m_startingMoney = d->m_startingFieldMoney;
+	m_lifetimeMoney = d->m_lifetimeFieldMoney;
 	if (d->m_fieldResolution > 0)
 		m_side = std::max(0, (Int)( d->m_radius * 2.0f / (Real)d->m_fieldResolution ));
 	m_cells.resize((size_t)m_side * m_side);
@@ -83,6 +89,24 @@ CC3TiberiumFieldBehavior *CC3TiberiumFieldBehavior::of( const Object *obj )
 {
 	static const NameKeyType key = NAMEKEY("CC3TiberiumFieldBehavior");
 	return obj ? static_cast<CC3TiberiumFieldBehavior *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3TiberiumFieldBehavior::takeMoneyFrom( Object *field, const Object *source )
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_DEATH_FIELD_OLD");
+	CC3TiberiumFieldBehavior *f = of(field);
+	if (f == nullptr || source == nullptr || (old != nullptr && old[0] == '1'))
+		return;
+	Int money = 0;
+	if (const CC3DistributedMoney *storage = CC3DistributedMoney::of(source))
+		money = (Int)storage->getSpill();
+	else if (const CC3SupplyTruckAIUpdate *truck = CC3SupplyTruckAIUpdate::of(source))
+		money = truck->getCargoValue();
+	else
+		return;
+	f->m_maxMoney = f->m_startingMoney = money;
+	f->m_lifetimeMoney = (UnsignedInt)money;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -322,15 +346,15 @@ UpdateSleepTime CC3TiberiumFieldBehavior::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_nextFrame)
 		return UPDATE_SLEEP(m_nextFrame - now);
-	const Bool ends = d->m_lifetimeFieldMoney != 0;
+	const Bool ends = m_lifetimeMoney != 0;
 	checkCells();
 	if (!m_started)
 	{
-		while (hasFreeCell() && getCrystalMoney() < d->m_startingFieldMoney && !( ends && m_spawnedMoney >= d->m_lifetimeFieldMoney ))
+		while (hasFreeCell() && getCrystalMoney() < m_startingMoney && !( ends && m_spawnedMoney >= m_lifetimeMoney ))
 			spawn(!d->m_allowStartingGrow);
 		m_started = TRUE;
 	}
-	else if (ends && m_spawnedMoney >= d->m_lifetimeFieldMoney)
+	else if (ends && m_spawnedMoney >= m_lifetimeMoney)
 	{
 		if (d->m_killWhenEmpty && !hasCrystals())
 		{
@@ -338,7 +362,7 @@ UpdateSleepTime CC3TiberiumFieldBehavior::update()
 			return UPDATE_SLEEP_FOREVER;
 		}
 	}
-	else if (hasFreeCell() && getCrystalMoney() < d->m_maxFieldMoney)
+	else if (hasFreeCell() && getCrystalMoney() < m_maxMoney)
 		spawn(FALSE);
 	const UnsignedInt wait = std::max<UnsignedInt>(1, (UnsignedInt)( d->m_crystalGrowthRate * LOGICFRAMES_PER_SECOND ));
 	m_nextFrame = now + wait;
@@ -355,11 +379,12 @@ void CC3TiberiumFieldBehavior::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: its own money */
 //-------------------------------------------------------------------------------------------------
 void CC3TiberiumFieldBehavior::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -371,6 +396,12 @@ void CC3TiberiumFieldBehavior::xfer( Xfer *xfer )
 	xfer->xferBool( &m_started );
 	xfer->xferUnsignedInt( &m_spawnedMoney );
 	xfer->xferUnsignedInt( &m_nextFrame );
+	if (version >= 2)
+	{
+		xfer->xferInt( &m_maxMoney );
+		xfer->xferInt( &m_startingMoney );
+		xfer->xferUnsignedInt( &m_lifetimeMoney );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

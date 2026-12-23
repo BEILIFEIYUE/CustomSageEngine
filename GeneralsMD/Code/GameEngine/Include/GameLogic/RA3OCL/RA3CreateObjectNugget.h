@@ -161,6 +161,7 @@ private:
 
 	AudioEventRTS m_bounceSound;
 	Bool m_requiresLivePlayer = FALSE;
+	Bool m_scaleTiberiumField = FALSE;	///< Command & Conquer 3's SCALE_TIBERIUM_FIELD
 	Bool m_containInsideSourceObject = FALSE;
 	Bool m_preserveLayer = TRUE;
 	Bool m_okToChangeModelColor = FALSE;
