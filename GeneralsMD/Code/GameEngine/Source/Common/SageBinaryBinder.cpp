@@ -1966,6 +1966,8 @@ void bindContainFamilyData(const Sage::BinaryContainFamilySpec &src, const std::
 			hc->m_releaseRanks.push_back(rr);
 		if (src.hasSlowHordeMovement)
 			hc->m_slowHordeMovement = src.slowHordeMovement ? TRUE : FALSE;
+		if (src.hordeLeash >= 0.0f)
+			hc->m_leashDistance = SageBinaryBinder::iniQuantizeNum(src.hordeLeash);
 		return;
 	}
 	if (src.subKind == Sage::BinaryContainFamilySpec::CNT_RA3_HORDE)

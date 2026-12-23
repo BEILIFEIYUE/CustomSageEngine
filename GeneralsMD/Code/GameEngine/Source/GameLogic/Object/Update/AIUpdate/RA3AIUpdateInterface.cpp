@@ -358,7 +358,7 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
-	XferVersion currentVersion = 16;
+	XferVersion currentVersion = 17;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -529,6 +529,8 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	{
 		m_ra3AssistDropped = INVALID_ID;
 	}
+	if (version >= 17)
+		xfer->xferReal( &m_explicitGoalDistance );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1546,7 +1548,7 @@ UpdateSleepTime RA3AIUpdateInterface::doLocomotor()
 						if (speed == FAST_AS_POSSIBLE || speed > myMaxSpeed)
 							speed = myMaxSpeed;
 						m_ra3CurLocomotor->locoUpdate_moveTowardsPosition(getObject(),
-							m_locomotorGoalData, 0.0f, speed, &blocked);
+							m_locomotorGoalData, m_explicitGoalDistance, speed, &blocked);
 						m_doFinalPosition = FALSE;
 					}
 					break;

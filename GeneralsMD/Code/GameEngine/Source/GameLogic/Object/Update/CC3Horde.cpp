@@ -38,6 +38,9 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/CC3DispatchSpecialPower.h"
+#include "Common/LogicSwitch.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CC3HordeGarrisonContain.h"
 #include "GameLogic/Module/CC3HordeTransportContain.h"
@@ -68,6 +71,17 @@ const Real SPARE_RADIUS = 15.0f;
 const Real PLACE_TOLERANCE = 6.0f;
 const Real FACING_TOLERANCE = 0.45f;		// (radians, about 25 degrees)
 const Real GOAL_TOLERANCE = 5.0f;
+// (63EC5F) at its place within this; its last step at most this part of its speed; it turns first when it is off by more (10 degrees)
+const Real STANDS = 0.5f;
+const Real STEP_OF_SPEED = 0.2f;
+const Real TURNS_FIRST = 0.17453294f;
+
+/// the squad drives its members itself. GGC_CC3_HORDE_FORM_OLD=1: a move order to each
+Bool hordeFormOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_FORM_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
 
 /// a place (x forward, y to the left) around a middle, turned to a heading
 Coord3D placeAt(const Coord3D &middle, const Coord2D &place, Real heading)
@@ -151,6 +165,7 @@ void CC3HordeContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "Member", CC3HordeContainModuleData::parseMember, nullptr, offsetof(CC3HordeContainModuleData, m_members) },
 		{ "Rank", CC3HordeContainModuleData::parseRank, nullptr, offsetof(CC3HordeContainModuleData, m_ranks) },
 		{ "ReleaseRanks", CC3HordeContainModuleData::parseInts, nullptr, offsetof(CC3HordeContainModuleData, m_releaseRanks) },
+		{ "MeleeAttackLeashDistance", INI::parseReal, nullptr, offsetof(CC3HordeContainModuleData, m_leashDistance) },
 		{ "SlowHordeMovement", INI::parseBool, nullptr, offsetof(CC3HordeContainModuleData, m_slowHordeMovement) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -304,6 +319,142 @@ void CC3HordeContain::makeMembers()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Places are taken from the front: the first gap, by the nearest of the first rank behind it that has one */
+//-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::fillGap()
+{
+	auto indexOf = [this]( const Slot &slot ) -> Int
+	{
+		Int n = 0;
+		for (const CC3HordeContainModuleData::Rank &r : getCC3HordeContainModuleData()->m_ranks)
+			for (const Coord2D &p : r.places)
+			{
+				if (r.id == slot.rank && p.x == slot.place.x && p.y == slot.place.y)
+					return n;
+				++n;
+			}
+		return n;
+	};
+	size_t first = m_gaps.size();
+	for (size_t i = 0; i < m_gaps.size(); ++i)
+		if (first == m_gaps.size() || indexOf(m_gaps[i]) < indexOf(m_gaps[first]))
+			first = i;
+	if (first == m_gaps.size())
+		return FALSE;
+	const Slot gap = m_gaps[first];
+	const Int at = indexOf(gap);
+	Slot *best = nullptr;
+	Int rank = 99;
+	Real nearest = 99999.0f;
+	for (Slot &slot : m_members)
+	{
+		if (indexOf(slot) <= at || slot.rank > rank || slot.rank <= gap.rank)
+			continue;
+		const Real dx = gap.place.x - slot.place.x, dy = gap.place.y - slot.place.y;
+		if (dx * dx + dy * dy < nearest)
+		{
+			nearest = dx * dx + dy * dy;
+			rank = slot.rank;
+			best = &slot;
+		}
+	}
+	if (best == nullptr)
+		return FALSE;
+	m_gaps[first].rank = best->rank;
+	m_gaps[first].place = best->place;
+	best->rank = gap.rank;
+	best->place = gap.place;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::driveMember( Object *member, const Coord3D &place, Real angle )
+{
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::fromAI(member->getAI());
+	AIUpdateInterface *squadAI = getObject()->getAI();
+	if (ai == nullptr || squadAI == nullptr || !ai->hasCurLocomotor())
+		return;
+	const Bool squadMoves = squadAI->isMoving();
+	const Coord3D pos = *member->getPosition();
+	const Real dist = distance2D(place, pos);
+	const BodyDamageType condition = member->getBodyModule()->getDamageState();
+	const Real off = angleBetween(angle, member->getOrientation());
+	if (dist <= STANDS)
+	{
+		// there: round to its angle, as fast as it turns
+		const Real turn = ai->getRA3CurLocomotor()->getMaxTurnRate(condition);
+		ai->setLocomotorGoalNone();
+		if (off != 0.0f)
+			member->setOrientation(normalizeAngle(member->getOrientation() + std::max(-turn, std::min(turn, off))));
+		return;
+	}
+	const Real step = std::min(ai->getRA3CurLocomotor()->getMaxAcceleration(condition), ai->getRA3CurLocomotor()->getMaxSpeedForCondition(condition) * STEP_OF_SPEED);
+	if (step > dist)
+	{
+		if (fabs(off) > TURNS_FIRST)
+		{
+			ai->setLocomotorGoalOrientation(angle);
+			ai->wakeAIUpNow();
+		}
+		else
+		{
+			ai->setLocomotorGoalNone();
+			if (!squadMoves)
+			{
+				Coord3D to = place;
+				to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+				member->setPosition(&to);
+			}
+		}
+		return;
+	}
+	// (it goes on as far as its squad does; not here: what the original takes off that, its locomotor's +64)
+	ai->setExplicitGoalDistance(dist + ( squadMoves ? squadAI->getLocomotorDistanceToGoal() : 0.0f ));
+	ai->setLocomotorGoalPositionExplicit(place);
+	// (its AI sleeps while it is idle: not an order, so nothing else wakes it)
+	ai->wakeAIUpNow();
+}
+
+//-------------------------------------------------------------------------------------------------
+void CC3HordeContain::placeMembers()
+{
+	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
+	Object *squad = getObject();
+	AIUpdateInterface *ai = squad->getAI();
+	if (ai == nullptr)
+		return;
+	const Bool squadMoves = ai->isMoving();
+	const Real heading = squad->getOrientation();
+	const Real c = Cos(heading), s = Sin(heading);
+	for (const Slot &slot : m_members)
+	{
+		Object *member = TheGameLogic->findObjectByID(slot.id);
+		AIUpdateInterface *mai = member ? member->getAI() : nullptr;
+		if (mai == nullptr || member->isEffectivelyDead() || member->isDisabledByType(DISABLED_HELD))
+			continue;
+		const Coord3D place = placeAt(*squad->getPosition(), slot.place, heading);
+		const Coord3D pos = *member->getPosition();
+		// on the move no one stays behind to fight: too far from the squad and from its place, it gives up what it does
+		if (squadMoves && !mai->isIdle())
+		{
+			const Real apart = std::max(0.0f, distance2D(pos, *squad->getPosition()) - member->getGeometryInfo().getBoundingCircleRadius() -
+				squad->getGeometryInfo().getBoundingCircleRadius());
+			if (std::min(apart, distance2D(pos, place)) > d->m_leashDistance)
+				RA3Orders::aiIdle(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
+		}
+		if (mai->isAttacking())
+			continue;
+		// one ahead of its place waits for the squad
+		if (squadMoves && d->m_slowHordeMovement && ( place.x - pos.x ) * c + ( place.y - pos.y ) * s < 0.0f)
+		{
+			mai->setLocomotorGoalNone();
+			continue;
+		}
+		driveMember(member, place, heading);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool CC3HordeContain::formUp()
 {
 	const CC3HordeContainModuleData *d = getCC3HordeContainModuleData();
@@ -365,6 +516,11 @@ Bool CC3HordeContain::formUp()
 						slowest = std::min(slowest, mai->getCurLocomotorSpeed());
 		if (slowest < FAST_AS_POSSIBLE)
 			ai->setDesiredSpeed(slowest);
+	}
+	if (hordeFormOn())
+	{
+		placeMembers();
+		return moving;
 	}
 	if (moving)
 	{
@@ -585,9 +741,13 @@ void CC3HordeContain::onMemberDeath( ObjectID member, const DamageInfo *damageIn
 	for (size_t i = 0; i < m_members.size(); ++i)
 		if (m_members[i].id == member)
 		{
+			if (hordeFormOn())
+				m_gaps.push_back(m_members[i]);
 			m_members.erase(m_members.begin() + i);
 			break;
 		}
+	while (hordeFormOn() && fillGap())
+		;
 	Object *squad = getObject();
 	if (!m_made || !m_members.empty() || squad->isDestroyed())
 		return;
@@ -638,7 +798,8 @@ UpdateSleepTime CC3HordeContain::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_outUntil)
 		return UPDATE_SLEEP(m_outUntil - now);
-	return UPDATE_SLEEP(formUp() ? MOVING_FRAMES : SQUAD_FRAMES);
+	const Bool moves = formUp();
+	return hordeFormOn() ? UPDATE_SLEEP_NONE : UPDATE_SLEEP(moves ? MOVING_FRAMES : SQUAD_FRAMES);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -658,11 +819,12 @@ void CC3HordeContain::crc( Xfer *xfer )
 	* Version Info:
 	* 1: Initial version: whether its members are made; each member, its rank and place
 	* 2: (1.3.2) where it is going, whether its members were sent there
-	* 3: (1.3.9) until when its members are on their way out of a container */
+	* 3: (1.3.9) until when its members are on their way out of a container
+	* 4: the places of its dead */
 //-------------------------------------------------------------------------------------------------
 void CC3HordeContain::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -685,6 +847,19 @@ void CC3HordeContain::xfer( Xfer *xfer )
 	}
 	if (version >= 3)
 		xfer->xferUnsignedInt( &m_outUntil );
+	if (version >= 4)
+	{
+		UnsignedShort gaps = (UnsignedShort)m_gaps.size();
+		xfer->xferUnsignedShort( &gaps );
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_gaps.assign(gaps, Slot());
+		for (Slot &slot : m_gaps)
+		{
+			xfer->xferInt( &slot.rank );
+			xfer->xferReal( &slot.place.x );
+			xfer->xferReal( &slot.place.y );
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

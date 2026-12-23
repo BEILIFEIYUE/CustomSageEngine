@@ -99,6 +99,7 @@ public:
 	std::vector<Rank> m_ranks;
 	std::vector<Int> m_releaseRanks;
 	Bool m_slowHordeMovement = FALSE;
+	Real m_leashDistance = 60.0f;		///< MeleeAttackLeashDistance
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseMember(INI *ini, void *instance, void *store, const void *userData);
@@ -164,8 +165,15 @@ private:
 	void makeMembers();
 	/// (1.3.2) the members to their places, the squad as fast as its slowest; whether it is moving
 	Bool formUp();
+	/// (1.9: 62C90E, 65273A) each member driven by the squad towards its place, every frame
+	void placeMembers();
+	/// (63EC5F) one member: there, turning, one step away, or still on its way
+	void driveMember( Object *member, const Coord3D &place, Real angle );
+	/// (62C64B) a free place in front taken by the nearest member of the next rank behind it; FALSE: none to take
+	Bool fillGap();
 
 	std::vector<Slot> m_members;
+	std::vector<Slot> m_gaps;	///< the places of the members that died, no one in them
 	Bool m_made;		///< its members are made (once)
 	Bool m_goalSent;	///< (1.3.2) its members were sent to their places at m_goal (where it is going)
 	Coord3D m_goal;

@@ -1931,6 +1931,7 @@ struct BinaryContainFamilySpec
 	std::vector<int> hordeReleaseRanks;
 	bool hasSlowHordeMovement = false;
 	bool slowHordeMovement = true;
+	float hordeLeash = -1.0f;	///< MeleeAttackLeashDistance (-1: not given)
 };
 
 struct BinarySlowDeathAndStructSpec

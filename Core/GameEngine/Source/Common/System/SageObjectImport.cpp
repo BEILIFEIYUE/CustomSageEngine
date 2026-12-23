@@ -4361,6 +4361,13 @@ static bool cc3Economy()
 	return structuredGame(currentGame()) && !old;
 }
 
+/// the squads that drive their members themselves (CC3HordeContain), in every game with squads
+static bool hordeFormOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_FORM_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
 /// Command & Conquer 3's harvesters, fields and refineries by their own modules. GGC_CC3_HARVEST_OLD=1: the harvesters only
 /// drive, the older field and dock
 static bool cc3HarvestOn()
@@ -12352,7 +12359,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("HordeContain") && hasHordeMembers(t))
 		{
-			const bool isRA3Horde = isRedAlert3Family();	// (Command & Conquer 3's squads: CC3HordeContain, which their members look for)
+			// (CC3HordeContain, which the members look for: Red Alert 3's squads too, though none of its units is one)
+			const bool isRA3Horde = isRedAlert3Family() && !hordeFormOn();
 			behaviors += std::string("  Behavior = ") + (isRA3Horde ? "RA3HordeContain ModuleTag_RA3Horde\n" : "CC3HordeContain ModuleTag_CC3Horde\n");
 			for (const TokenObject &p : m.list("InitialPayload"))
 				if (const Asset *mg = opt.find && p.getInt("Count") > 0 ? opt.find("GameObject", p.getId("Name")) : nullptr)
@@ -12373,8 +12381,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				release += " " + std::to_string((int)m.u32At(off));
 			if (!release.empty())
 				behaviors += "    ReleaseRanks =" + release + "\n";
-			if (m.getBool("UseSlowHordeMovement"))
+			if (m.getBool("UseSlowHordeMovement", hordeFormOn()))
 				behaviors += "    SlowHordeMovement = Yes\n";
+			if (!isRA3Horde && hordeFormOn())
+				behaviors += "    MeleeAttackLeashDistance = " + num(m.getFloat("MeleeAttackLeashDistance", 60.0f)) + "\n";
 			behaviors += "  End\n";
 		}
 		// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 asl48) the factories' Repair Vehicle button: RA3AssignSlavesPower (not
@@ -14948,7 +14958,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		const bool isRA3Plain = sage2Game();
 		const bool isCC3Harvester = isRA3Plain && structuredGame(currentGame()) && aiModule.valid() && aiModule.isType("SupplyTruckAIUpdate") &&
 			aiModule.getBool("HarvestTiberium") && cc3HarvestOn();
-		const bool isRA3Horde = isRA3Plain && isRedAlert3Family() && aiModule.valid() && aiModule.isType("HordeAIUpdate");
+		const bool isRA3Horde = isRA3Plain && isRedAlert3Family() && !hordeFormOn() && aiModule.valid() && aiModule.isType("HordeAIUpdate");
 		s += isRA3Horde ? "  Behavior = RA3HordeAIUpdate ModuleTag_RA3AI\n"
 		   : isCC3Harvester ? "  Behavior = CC3SupplyTruckAIUpdate ModuleTag_RA3AI\n"
 		   : (isRA3Plain ? "  Behavior = RA3AIUpdateInterface ModuleTag_RA3AI\n" : "  Behavior = AIUpdateInterface ModuleTag_RA3AI\n");
@@ -18137,6 +18147,8 @@ static bool tryConvertContainFamilySpec(BinaryModuleSpec &ms, const std::vector<
 				sp->hasSlowHordeMovement = true;
 				sp->slowHordeMovement = parseYesNoBool(toks[2]);
 			}
+			else if (k == "MeleeAttackLeashDistance")
+				sp->hordeLeash = (float)atof(toks[2].c_str());
 			else
 				return false;
 		}

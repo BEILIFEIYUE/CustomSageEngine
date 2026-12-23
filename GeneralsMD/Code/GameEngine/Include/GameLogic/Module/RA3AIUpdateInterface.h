@@ -118,6 +118,9 @@ public:
 	const RA3LocomotorSet &getRA3LocomotorSet() const { return m_ra3LocomotorSet; }
 	RA3LocomotorSet &friend_getRA3LocomotorSet() { return m_ra3LocomotorSet; }
 	const RA3Locomotor *getRA3CurLocomotor() const { return m_ra3CurLocomotor; }
+	/// (Command & Conquer 3, 63EC5F) how far it has yet to go where it is sent directly (setLocomotorGoalPositionExplicit): a
+	/// squad's member as far as its squad, so that it does not brake for its next place. 0: it is as good as there
+	void setExplicitGoalDistance( Real distance ) { m_explicitGoalDistance = distance; }
 	RA3Locomotor *getRA3CurLocomotor() { return m_ra3CurLocomotor; }
 
 	virtual LocomotorSurfaceTypeMask getLocomotorSetValidSurfaces() const override { return m_ra3LocomotorSet.getValidSurfaces(); }
@@ -418,6 +421,7 @@ protected:
 	RA3Mover *m_ra3Mover = nullptr;
 	RA3LocomotorSet m_ra3LocomotorSet;
 	RA3Locomotor *m_ra3CurLocomotor = nullptr;
+	Real m_explicitGoalDistance = 0.0f;
 	const RA3LocomotorTemplate *m_ra3AppliedLocomotorTemplate = nullptr;
 	Bool m_ra3HasFinalFacing = FALSE;
 	Real m_ra3FinalFacing = 0.0f;
