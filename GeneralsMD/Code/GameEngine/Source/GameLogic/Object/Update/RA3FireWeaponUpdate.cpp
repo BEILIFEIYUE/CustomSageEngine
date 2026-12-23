@@ -18,29 +18,30 @@
 
 // RA3FireWeaponUpdate.cpp -- see RA3FireWeaponUpdate.h.
 
-#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "PreRTS.h"
 
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
 
-#include "Common/LogicSwitch.h"	// (S-A3) GGC_RA3_TIME_TRUNC_OLD
+#include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"	// (S-A3) Pathfinder::ra3Rules4Game
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
 //-------------------------------------------------------------------------------------------------
-/** (R5.13) disabled types by Red Alert 3's names (HELD) or the engine's (DISABLED_HELD) */
 static void parseDisabled(INI *ini, void *, void *store, const void *)
 {
 	DisabledMaskType &mask = *static_cast<DisabledMaskType *>(store);
 	for (const char *token = INI::getNextTokenOrNull(); token; token = INI::getNextTokenOrNull())
 	{
-		// (11-02 audit) Red Alert 3's USER_PARALYZED is the engine's PARALYZED (as the importer's AutoHeal has it); a name
-		// the engine has not (TEMPORARILY_BUSY, INFILTRATED) is said, not left out silently
 		if (stricmp(token, "USER_PARALYZED") == 0)
 			token = "PARALYZED";
 		AsciiString name("DISABLED_");
@@ -56,14 +57,33 @@ static void parseDisabled(INI *ini, void *, void *store, const void *)
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Nugget = <Weapon> <InitialDelayMs> <InitialDelayR4Ms_or_-1> <IntervalMs> <OneShotYesNo> */
+static void parseNugget(INI *ini, void *, void *store, const void *)
+{
+	std::vector<RA3FireWeaponUpdateModuleData::Nugget> &list =
+		*static_cast<std::vector<RA3FireWeaponUpdateModuleData::Nugget> *>(store);
+	RA3FireWeaponUpdateModuleData::Nugget n;
+	n.weaponName = ini->getNextToken();
+	const Int delayMs = INI::scanInt(ini->getNextToken());
+	n.initialDelay = delayMs > 0 ? (UnsignedInt)ceilf(ConvertDurationFromMsecsToFrames((Real)delayMs)) : 0u;
+	const Int delayR4Ms = INI::scanInt(ini->getNextToken());
+	n.initialDelayR4 = delayR4Ms >= 0 ? (delayR4Ms > 0 ? (UnsignedInt)ceilf(ConvertDurationFromMsecsToFrames((Real)delayR4Ms)) : 0u) : ~0u;
+	const Int intervalMs = INI::scanInt(ini->getNextToken());
+	n.interval = intervalMs > 0 ? (UnsignedInt)ceilf(ConvertDurationFromMsecsToFrames((Real)intervalMs)) : 1u;
+	n.oneShot = INI::scanBool(ini->getNextToken());
+	list.push_back(n);
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3FireWeaponUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 {
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
+		{ "Nugget",       parseNugget,                   nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_nuggets ) },
 		{ "Weapon",       INI::parseAsciiString,         nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_weaponName ) },
 		{ "InitialDelay", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_initialDelay ) },
-		{ "InitialDelayR4", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_initialDelayR4 ) },	// (S-A3)
+		{ "InitialDelayR4", INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_initialDelayR4 ) },
 		{ "Interval",     INI::parseDurationUnsignedInt, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_interval ) },
 		{ "OneShot",      INI::parseBool,                nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_oneShot ) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof( RA3FireWeaponUpdateModuleData, m_requiredStatus ) },
@@ -75,9 +95,6 @@ void RA3FireWeaponUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (S-A3; Red Alert 3, rules 4) FireDelay as the original's frames, truncated (InitialDelayR4, the import's; IDA R34-06,
-/// E2: 7AA700 fires when now - its start >= trunc(G x 15 x FireDelay); G, the game speed factor, STAND-IN 1), unless
-/// GGC_RA3_TIME_TRUNC_OLD=1; not given (~0u): InitialDelay as before
 static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 {
 	if (r4 == ~0u || !Pathfinder::ra3Rules4Game())
@@ -90,8 +107,33 @@ static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 RA3FireWeaponUpdate::RA3FireWeaponUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
 	const RA3FireWeaponUpdateModuleData *d = getRA3FireWeaponUpdateModuleData();
-	const UnsignedInt delay = ra3TruncTime(d->m_initialDelay, d->m_initialDelayR4);	// (S-A3)
-	setWakeFrame(getObject(), delay > 0 ? UPDATE_SLEEP(delay) : UPDATE_SLEEP_NONE);
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const size_t count = !d->m_nuggets.empty() ? d->m_nuggets.size() : (d->m_weaponName.isNotEmpty() ? 1u : 0u);
+	m_nextFireFrames.resize(count, 0);
+	m_fired.resize(count, FALSE);
+	if (count == 0)
+	{
+		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+		return;
+	}
+	UnsignedInt minDelay = ~0u;
+	if (!d->m_nuggets.empty())
+	{
+		for (size_t i = 0; i < count; ++i)
+		{
+			const UnsignedInt delay = ra3TruncTime(d->m_nuggets[i].initialDelay, d->m_nuggets[i].initialDelayR4);
+			m_nextFireFrames[i] = now + delay;
+			if (delay < minDelay)
+				minDelay = delay;
+		}
+	}
+	else
+	{
+		const UnsignedInt delay = ra3TruncTime(d->m_initialDelay, d->m_initialDelayR4);
+		m_nextFireFrames[0] = now + delay;
+		minDelay = delay;
+	}
+	setWakeFrame(getObject(), minDelay > 0 ? UPDATE_SLEEP(minDelay) : UPDATE_SLEEP_NONE);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -104,37 +146,62 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 {
 	const RA3FireWeaponUpdateModuleData *d = getRA3FireWeaponUpdateModuleData();
 	Object *obj = getObject();
-	if (obj->isEffectivelyDead())
+	if (obj->isEffectivelyDead() || m_nextFireFrames.empty())
 		return UPDATE_SLEEP_FOREVER;
-	// (R5.13) only while it has the statuses it needs (looked at every frame till then)
 	for (const AsciiString &st : d->m_requiredStatus)
 		if (!RA3WeaponStatuses::isOn(obj, st.str()))
 			return UPDATE_SLEEP_NONE;
 	for (const AsciiString &st : d->m_forbiddenStatus)
 		if (RA3WeaponStatuses::isOn(obj, st.str()))
 			return UPDATE_SLEEP_NONE;
-	if (const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr)
+
+	Object *parent = nullptr;
+	if (Sage::currentGame() == Sage::Game::Uprising &&
+	    !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
+	    !(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1'))
 	{
-		Object *parent = nullptr;
-		if (Sage::currentGame() == Sage::Game::Uprising &&
-		    !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-		    !(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1'))
+		if (const RA3AttachUpdate *att = RA3AttachUpdate::of(obj))
 		{
-			if (const RA3AttachUpdate *att = RA3AttachUpdate::of(obj))
-			{
-				Object *p = att->getParentID() != INVALID_ID ? TheGameLogic->findObjectByID(att->getParentID()) : nullptr;
-				if (p != nullptr && !p->isEffectivelyDead())
-					parent = p;
-			}
+			Object *p = att->getParentID() != INVALID_ID ? TheGameLogic->findObjectByID(att->getParentID()) : nullptr;
+			if (p != nullptr && !p->isEffectivelyDead())
+				parent = p;
 		}
-		if (parent != nullptr)
-			TheWeaponStore->createAndFireTempWeapon(wt, obj, parent);
-		else
-			TheWeaponStore->createAndFireTempWeapon(wt, obj, obj->getPosition());
 	}
-	if (d->m_oneShot)
+
+	const UnsignedInt now = TheGameLogic->getFrame();
+	UnsignedInt nextSleep = ~0u;
+	const size_t count = m_nextFireFrames.size();
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (m_fired[i])
+			continue;
+		const AsciiString &wName = !d->m_nuggets.empty() ? d->m_nuggets[i].weaponName : d->m_weaponName;
+		const Bool oneShot = !d->m_nuggets.empty() ? d->m_nuggets[i].oneShot : d->m_oneShot;
+		const UnsignedInt interval = !d->m_nuggets.empty() ? d->m_nuggets[i].interval : d->m_interval;
+		if (now >= m_nextFireFrames[i])
+		{
+			if (const WeaponTemplate *wt = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(wName) : nullptr)
+			{
+				if (parent != nullptr)
+					TheWeaponStore->createAndFireTempWeapon(wt, obj, parent);
+				else
+					TheWeaponStore->createAndFireTempWeapon(wt, obj, obj->getPosition());
+			}
+			if (oneShot)
+			{
+				m_fired[i] = TRUE;
+				continue;
+			}
+			const UnsignedInt step = interval > 0 ? interval : 1u;
+			m_nextFireFrames[i] = now + step;
+		}
+		const UnsignedInt rem = m_nextFireFrames[i] > now ? (m_nextFireFrames[i] - now) : 1u;
+		if (rem < nextSleep)
+			nextSleep = rem;
+	}
+	if (nextSleep == ~0u)
 		return UPDATE_SLEEP_FOREVER;
-	return UPDATE_SLEEP(d->m_interval > 0 ? d->m_interval : 1);
+	return UPDATE_SLEEP(nextSleep);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -144,16 +211,29 @@ void RA3FireWeaponUpdate::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Xfer method
-	* Version Info:
-	* 1: Initial version */
-//-------------------------------------------------------------------------------------------------
 void RA3FireWeaponUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
+	if (version >= 2)
+	{
+		UnsignedShort n = (UnsignedShort)m_nextFireFrames.size();
+		xfer->xferUnsignedShort(&n);
+		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			m_nextFireFrames.resize(n, 0);
+			m_fired.resize(n, FALSE);
+		}
+		for (UnsignedShort i = 0; i < n; ++i)
+		{
+			xfer->xferUnsignedInt(&m_nextFireFrames[i]);
+			Bool fired = m_fired[i];
+			xfer->xferBool(&fired);
+			m_fired[i] = fired;
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

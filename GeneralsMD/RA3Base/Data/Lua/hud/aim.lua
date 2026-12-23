@@ -23,7 +23,7 @@ local current = nil
 local function cursor(what, step, at)
   if game and game.aimCursor then
     if at then
-      game.aimCursor(what, step, at.target, at.relations)
+      game.aimCursor(what, step, at.target, at.relations, at.source)
     else
       game.aimCursor(what, step)
     end
@@ -38,9 +38,36 @@ local function mode(a, on)
 end
 
 local function lost()
+  local onCancel = current and current.onCancel
+  if current then
+    current.onCancel = nil
+  end
   mode(current, false)
   current = nil
   cursor(nil)
+  if onCancel then
+    onCancel()
+  end
+end
+
+local function finishPick()
+  if current then
+    current.onCancel = nil
+    aim.cancel()
+  end
+end
+
+local function rmbScrollAllowed()
+  return game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+end
+
+local function rmbDragExceeded(rd, x, y)
+  if not rd then
+    return false
+  end
+  local tol = (game and game.dragTolerance and game.dragTolerance()) or 25
+  local dx, dy = x - rd.x, y - rd.y
+  return dx * dx + dy * dy > tol * tol
 end
 
 local function input(event, x, y)
@@ -48,15 +75,33 @@ local function input(event, x, y)
   if not a then
     return false
   end
-  if event == "press" or event == "rightPress" then
+  if event == "move" then
+    if a.rightDown and rmbDragExceeded(a.rightDown, x, y) then
+      a.rightDown.dragged = true
+    end
+    return false
+  elseif event == "press" then
+    return true
+  elseif event == "rightPress" then
+    if rmbScrollAllowed() then
+      a.rightDown = { x = x, y = y, dragged = false }
+      return false
+    end
     return true
   elseif event == "rightRelease" then
+    if rmbScrollAllowed() then
+      local rd = a.rightDown
+      a.rightDown = nil
+      if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+        return false
+      end
+    end
     aim.cancel()
     return true
   elseif event == "release" then
     local at = game.pick(x, y)
     if at.x then
-      aim.cancel()	-- (first: what it does may aim again)
+      finishPick()	-- (first: what it does may aim again)
       a.fn(at.x, at.y, at)
     end
     return true
@@ -64,9 +109,9 @@ local function input(event, x, y)
   return false
 end
 
-function aim.start(what, fn, clickMode, step, at)
+function aim.start(what, fn, clickMode, step, at, onCancel)
   aim.cancel()
-  current = { what = what, fn = fn, mode = clickMode }
+  current = { what = what, fn = fn, mode = clickMode, onCancel = onCancel }
   ui.capture(input, lost)
   cursor(what, step, at)
   mode(current, true)
@@ -74,10 +119,15 @@ end
 
 function aim.cancel()
   if current then
+    local onCancel = current.onCancel
+    current.onCancel = nil
     mode(current, false)
     current = nil
     ui.capture(nil)
     cursor(nil)
+    if onCancel then
+      onCancel()
+    end
   end
 end
 
@@ -86,7 +136,7 @@ function aim.at(x, y, picked)
   if not a then
     return false
   end
-  aim.cancel()
+  finishPick()
   a.fn(x, y, picked or { x = x, y = y })
   return true
 end

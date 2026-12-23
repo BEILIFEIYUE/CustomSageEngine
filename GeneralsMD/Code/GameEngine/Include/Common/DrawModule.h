@@ -54,6 +54,7 @@ class LaserDrawInterface;
 class WeaponBoneDrawInterface;
 class LaserBeamDrawInterface;
 class FXList;
+class RA3FXList;
 enum TerrainDecalType CPP_11(: Int);
 enum ShadowType CPP_11(: Int);
 
@@ -163,7 +164,7 @@ class WeaponBoneDrawInterface
 {
 public:
 	virtual Bool getProjectileLaunchOffset(const ModelConditionFlags& condition, WeaponSlotType wslot, Int specificBarrelToUse, Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos) const = 0;
-	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, const Coord3D* victimPos, Real damageRadius) = 0;
+	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed, const Coord3D* victimPos, Real damageRadius) = 0;
 	virtual Int getBarrelCount(WeaponSlotType wslot) const = 0;
 	/// (R5.8) bones named <prefix>01, <prefix>02... up to the first one missing (<prefix> alone for startIndex 0) in the
 	/// rest pose of the model for these conditions, in the object's space, as ObjectDrawInterface's
@@ -184,7 +185,7 @@ public:
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const { return 0; }
 	/// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9000E0, E1) whether a <prefix>01... query joins every draw module's (the
 	/// original's) instead of the first module with them: GGC_RA3_PUBLIC_BONES_OLD not 1
-	virtual Bool ra3ChainsModules() const { return FALSE; }
+	virtual Bool chainsModules() const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -195,7 +196,8 @@ class LaserBeamDrawInterface
 {
 public:
 	/// laserId: the LaserState's id (a weapon's beam, replaces the one before), or -1 (one more beam: a Prism node's)
-	virtual void activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive = FALSE) = 0;
+	virtual void activateLaser(Int laserId, WeaponSlotType wslot, ObjectID victim, const Coord3D& target, UnsignedInt frames, Real overShoot, Bool onlyIfInactive = FALSE, const char* targetBone = nullptr, const Coord3D* localTarget = nullptr, Real widthScalar = 1.0f) = 0;
+	virtual Bool getActiveLaserTarget(Int laserId, Coord3D& outTarget) const { (void)laserId; (void)outTarget; return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------

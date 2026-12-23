@@ -45,9 +45,10 @@
 class GameMessage;
 class Object;
 class Player;
-class SpecialPowerTemplate;
+class RA3PlayerTech;
+class RA3SpecialPowerTemplate;
+class RA3UpgradeTemplate;
 class ThingTemplate;
-class UpgradeTemplate;
 
 namespace RA3Commands
 {
@@ -66,11 +67,11 @@ void postCancelConstruct(const Object *yard, const ThingTemplate *what);
 void postPlace(const Object *yard, const ThingTemplate *what, const Coord3D &where, Real angle);
 void postPlaceLine(const Object *yard, const ThingTemplate *what, const Coord3D &from, const Coord3D &to);
 /// building it (a construction yard) or making it (a factory: a unit or an upgrade) on hold, or going on
-void postHold(const Object *o, const ThingTemplate *what, const UpgradeTemplate *upgrade, Bool onHold);
+void postHold(const Object *o, const ThingTemplate *what, const RA3UpgradeTemplate *upgrade, Bool onHold);
 void postProduce(const Object *factory, const ThingTemplate *what, Int count);
-void postCancelProduce(const Object *factory, const ThingTemplate *what);
-void postResearch(const Object *building, const UpgradeTemplate *upgrade);
-void postCancelResearch(const Object *building, const UpgradeTemplate *upgrade);
+void postCancelProduce(const Object *factory, const ThingTemplate *what, Int count = 1);
+void postResearch(const Object *building, const RA3UpgradeTemplate *upgrade);
+void postCancelResearch(const Object *building, const RA3UpgradeTemplate *upgrade);
 void postSell(const Object *building);
 void postRepair(const Object *building);
 /// AIUpdateInterface::RA3Stance
@@ -81,12 +82,14 @@ void postStance(const std::vector<const Object *> &objects, Int stance);
 /// OpenCNC (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14 / T24-9: one 562 with every point, E1 + E3)
 /// more: the places picked after the first (the Surveillance Sweep's second), appended after a 7th argument 0 as their count and
 /// themselves (extraPoints); none: the message as before
-void postPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle,
+void postPower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle,
 			   const std::vector<Coord3D> *more = nullptr);
+/// Cancel/refund a 2-stage Chrono store selection when the player aborts stage-2 aiming (0x007B6240 / 0x004F23E0 case 595)
+void postCancelPower(const Object *source, const RA3SpecialPowerTemplate *power);
 /// (rules 4, E114 11-30, round 2) the same from the scenario tool: a 7th argument 1, so that a TargetType that does not fit is
 /// refused (SpecialPowerModule::ra3TargetValid); (E121 11-30, STP-20) the interface's too now (BTN-3): the 7th argument not read
 /// (E133 12-01) more: the places after the first (the scenario tool's "then"), after the 7th argument as postPower's
-void postScenarioPower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle,
+void postScenarioPower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle,
 					   const std::vector<Coord3D> *more = nullptr);
 /// OpenCNC (E121 11-30, BTN-2) a MSG_RA3_POWER's places after its first (postPower's `more`: after a 7th argument, their count, then
 /// the places); none for the messages before (6 or 7 arguments: the replays read as they were)
@@ -116,6 +119,6 @@ void postMoveFacing(const Coord3D &where, Real angle, Bool reverse = FALSE, Int 
 void postOrderMode(Int mode);
 void postEvacuate();
 void postEnter(const Object *into);
-void postPurchaseProtocol(Int science);
+void postPurchaseProtocol(const RA3PlayerTech *tech);
 
 } // namespace RA3Commands

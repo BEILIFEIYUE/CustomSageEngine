@@ -1,0 +1,653 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#include "PreRTS.h"
+
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
+#include "GameClient/InGameUI.h"
+#include "Common/LogicSwitch.h"
+#include "Common/AudioEventRTS.h"
+#include "Common/BuildAssistant.h"
+#include "Common/GameAudio.h"
+#include "Common/GlobalData.h"
+#include "Common/Money.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/RA3OriginalReplay.h"
+#include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
+#include "Common/SageEnums.h"	// (rules 4, E134: KindOf ACTIVATE_AFTER_UNPACK in the current game's table)
+#include "Common/Xfer.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"
+#include "GameClient/RA3VisualSettings6.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/QueueProductionExitUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Module/RA3SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: wakeOnUnpack)
+#include "GameLogic/Module/RA3SpecialPowerModule.h"	// (rules 4, E248 12-13, BUILT_POWER_CHARGE: ra3ChargeOnBuilt)
+#include "GameLogic/Object.h"
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/TerrainLogic.h"
+#include <cmath>
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+#include <cstdio>
+#include <cstdlib>
+#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+
+// --- RA3StructureUnpackUpdate --------------------------------------------------------------------
+
+/// (S-A3b; Red Alert 3, rules 4; DEFERRED 238) the unpack counts frames from its begin, as the original's 758F70 (E2: N
+/// truncated at +0x38, the begin's frame at +0x3C, woken at the begin + N), unless GGC_RA3_UNPACK_FRAMES_OLD=1: the float
+/// sum of 100 / N a frame, as before (a frame more where it falls short of 100: 23, 38, 45, 60, 150, 450)
+static Bool ra3UnpackFramesOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FRAMES_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (S-A3; Red Alert 3, rules 4) a building's unpack and sale times as the original's frames, truncated (UnpackTimeR4 /
+/// SellTimeR4, the import's; IDA R34-06, E2: 1.5 s 22 frames, before 23; G, the game speed factor, STAND-IN 1), unless
+/// GGC_RA3_TIME_TRUNC_OLD=1; not given (~0u): as before
+static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
+{
+	if (r4 == ~0u || !Pathfinder::ra3Rules4Game())
+		return before;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
+	return (old != nullptr && old[0] == '1') ? before : r4;
+}
+
+/// (rules 4, S-A3c; r35 B R35-07, E1 + E2: 705F00, 741020 / 7410F0, 6F70A0 / 6F7160, 758F70 / 775270) the unpack's pause,
+/// its types and its model conditions as the original's, unless GGC_RA3_UNPACK_PAUSE_OLD=1 (as S-A3b left it: every
+/// disabled type processed, no pause, the four construction model conditions)
+static Bool ra3UnpackPauseOn()
+{
+	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_PAUSE_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E147 12-04, the RP11 package 12: claude_docs/rp11pkg_1204.md; DEFERRED YD12 / update YD12) a Soviet building
+/// put down unpacks at its full health: the user's test in the original (12-04 13:43, E3: full health while it unpacks); the
+/// original's unpack (758F70 / 775270) does not touch the health (r35 B R35-07, E1). GGC_RA3_UNPACK_FULLHP_OLD=1: from 1 up by its
+/// full health / its frames, as before (Generals' dozer construction)
+static Bool ra3UnpackFullHpOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FULLHP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E147 12-04, RP11 12; the coordinator 12-04) the others likewise: a BuildTime > 0 building put down (the
+/// Allies': their placement is the Soviets' 7CE3C0), what a ReplaceSelf becomes (7D8FA0 writes no health of the new object, E1);
+/// no InitialHealth in the data (E2). Not the wall pieces nor the bunker (E0). GGC_RA3_UNPACK_FULLHP_ALL_OLD=1: as before
+static Bool ra3UnpackFullHpAllOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FULLHP_ALL_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-8, E1: 7C6690 -> 7694F0 makes the bunker by Object_create, no
+/// health written, not UNDER_CONSTRUCTION) the bunker an AssembleStructure ability puts up unpacks at its full health (RA3_FULLHP_ASSEMBLE).
+/// GGC_RA3_ASSEMBLE_FULLHP_OLD=1: from 1 up, as before
+/// (E249 12-13, the third cycle's group 2 no. 20 L9: t50e W-b = r50_trace_result-cont R50T-13, the user's screen recording, E3: the
+/// bunker full as it comes up, no one let in while it is built) E1 -> E3 (the comment only)
+static Bool ra3AssembleFullHpOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_FULLHP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// OpenCNC (rules 4, E218 12-08, 10'-c; R47B-8 / R48C-27, E1: the pieces go by the yard's placement 7CE3C0 -> 7AB840, whose 15 callees
+/// write no health; the coordinator 12-08: in, not waiting for E3) the wall pieces a yard puts down along a line unpack at their full
+/// health (RA3_FULLHP_WALL). GGC_RA3_WALL_FULLHP_OLD=1: from 1 up, as before
+/// (E249 12-13, the third cycle's group 2 no. 20 L9: the user 12-11, test28-1-wa.mp4, R50T-14's question, E3: the wall pieces full as
+/// they are put down) E1 -> E3 (the comment only)
+static Bool ra3WallFullHpOn()
+{
+	if (!Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_WALL_FULLHP_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+
+/// (S-A3c; 758F70 / 775270, E1: Object+0x90 bits 6 / 21) statuses 134 LOADED_FROM_MAP / 149 IS_MOVING_TO_RALLY_POINT: the
+/// unpack neither begins nor finishes (134: under rules 4 the map's objects and the start yards, GameLogic's ra3LoadedFromMap, E207
+/// 12-08, 9-6: never begun, R48C-20; 149: nothing of ours sets it yet)
+static Bool ra3UnpackHeld(const Object *obj)
+{
+	return RA3WeaponStatuses::isOn(obj, "LOADED_FROM_MAP") || RA3WeaponStatuses::isOn(obj, "IS_MOVING_TO_RALLY_POINT");
+}
+
+static Bool rauUnitUnpackOn()
+{
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *unpackOld = GGC_LOGIC_ENV("GGC_RAU_UNIT_UNPACK_OLD");
+	return !(compatOld && compatOld[0] == '1') && !(unpackOld && unpackOld[0] == '1');
+}
+
+void RA3StructureUnpackUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unpackTime) },
+		{ "UnpackTimeR4", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unpackTimeR4) },	// (S-A3)
+		{ "OffsetHeightAboveWater", INI::parseReal, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_offsetHeightAboveWater) },
+		{ "UnpackCompleteSound", INI::parseAsciiString, nullptr, offsetof(RA3StructureUnpackUpdateModuleData, m_unpackCompleteSound) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+RA3StructureUnpackUpdate::RA3StructureUnpackUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
+{
+	m_active = FALSE;
+	m_builder = INVALID_ID;
+	m_frames = 0;
+	m_startFrame = ~0u;	// (S-A3b)
+	m_paused = FALSE;	// (S-A3c)
+	m_pauseFrame = 0;
+	m_ra3BaseFrames = 0;
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+/// (rules 4, S-A3c; 705F00 -> 4DABC0(6, 8, 1, 2), E2) the types it is updated under: UNDERPOWERED, TEMPORARILY_BUSY (no
+/// bit of ours: a deadline on the AI), USER_PARALYZED (ours PARALYZED), EMP; GGC_RA3_UNPACK_PAUSE_OLD=1: all, as before
+DisabledMaskType RA3StructureUnpackUpdate::getDisabledTypesToProcess() const
+{
+	if (!ra3UnpackPauseOn())
+		return DISABLEDMASK_ALL;
+	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) type 1 is the freeze too
+	if (RA3ObjectExtension::freezeTypeOn())
+		return MAKE_DISABLED_MASK4(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED, DISABLED_SUBDUED);
+	return MAKE_DISABLED_MASK3(DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNDERPOWERED);
+}
+
+/// (rules 4, S-A3c; 741020 / 7410F0, E1; 6F70A0 / 6F7160, E2) a disable's start / end, by type: while it unpacks, any
+/// type but UNDERPOWERED (TEMPORARILY_BUSY: no bit of ours) pauses it (paused, the frame; asleep) or resumes it (not
+/// paused; if 0 < the pause's frame < now, the begin moves on by the frames between, the frame 0; woken: finished at the
+/// begin + the time). As the original: a second start moves the pause's frame on, any end resumes it. STAND-IN: the
+/// producer's exception (717A60, its vt+152 / vt+144: not known, r36 10 (c)) not mapped (always); 6F6F20 not read;
+/// told only as the type comes on / goes off (r36 12 (a))
+void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
+{
+	if (obj == nullptr || type == DISABLED_UNDERPOWERED || !ra3UnpackPauseOn())
+		return;
+	RA3StructureUnpackUpdate *u = of(obj);
+	if (u == nullptr || !u->m_active)
+		return;
+	if (u->isUnitUnpack() && !rauUnitUnpackOn())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (on)
+	{
+		u->m_paused = TRUE;
+		u->m_pauseFrame = now;
+		if (u->isUnitUnpack())
+			if (AIUpdateInterface *ai = obj->getAI())
+				RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(FOREVER);
+		return;
+	}
+	u->m_paused = FALSE;
+	if (u->m_pauseFrame > 0 && u->m_pauseFrame < now)
+	{
+		if (u->m_startFrame != ~0u)
+			u->m_startFrame += now - u->m_pauseFrame;
+		u->m_pauseFrame = 0;
+	}
+	u->ra3RecomputeForPower();
+	u->setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+RA3StructureUnpackUpdate::~RA3StructureUnpackUpdate()
+{
+}
+
+RA3StructureUnpackUpdate *RA3StructureUnpackUpdate::of(const Object *obj)
+{
+	if (!obj)
+		return nullptr;
+	static const NameKeyType key = NAMEKEY("RA3StructureUnpackUpdate");
+	if (UpdateModule *u = obj->findUpdateModule(key))
+		return static_cast<RA3StructureUnpackUpdate *>(u);
+	static const NameKeyType unitKey = NAMEKEY("RA3UnitUnpackUpdate");
+	if (UpdateModule *u = obj->findUpdateModule(unitKey))
+		return static_cast<RA3StructureUnpackUpdate *>(u);
+	return nullptr;
+}
+
+const RA3StructureUnpackUpdateModuleData *RA3StructureUnpackUpdate::dataOf(const ThingTemplate *t)
+{
+	if (!t)
+		return nullptr;
+	const ModuleInfo &mi = t->getBehaviorModuleInfo();
+	for (Int i = 0; i < mi.getCount(); ++i)
+		if (mi.getNthName(i).compareNoCase("RA3StructureUnpackUpdate") == 0 ||
+		    mi.getNthName(i).compareNoCase("RA3UnitUnpackUpdate") == 0)
+			return static_cast<const RA3StructureUnpackUpdateModuleData *>(mi.getNthData(i));
+	return nullptr;
+}
+
+void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra3FullHealth)
+{
+	// (S-A3c; 758F70, E1) not with 134 / 149 on, not while paused
+	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(getObject())))
+		return;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	m_frames = frames;
+	m_ra3BaseFrames = frames > 0 ? frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	m_startFrame = TheGameLogic->getFrame();	// (S-A3b)
+	Object *obj = getObject();
+	obj->setConstructionPercent(0.0f);
+	// OpenCNC (rules 4, E147 RP11 12; ra3UnpackFullHpOn / ra3UnpackFullHpAllOn) its health as it was made (full), not 1
+	m_ra3FullHealth = (ra3FullHealth == RA3_FULLHP_SOVIET && ra3UnpackFullHpOn()) || (ra3FullHealth == RA3_FULLHP_OTHER && ra3UnpackFullHpAllOn());
+	// OpenCNC (rules 4, E218 12-08, 10'-c) the bunker (ra3AssembleFullHpOn) and the wall pieces (ra3WallFullHpOn) likewise
+	if ((ra3FullHealth == RA3_FULLHP_ASSEMBLE && ra3AssembleFullHpOn()) || (ra3FullHealth == RA3_FULLHP_WALL && ra3WallFullHpOn()))
+		m_ra3FullHealth = TRUE;
+	if (BodyModuleInterface *body = m_ra3FullHealth ? nullptr : obj->getBodyModule())
+		body->internalChangeHealth(-body->getHealth() + 1.0f);
+	m_ra3RampHealth = 1.0f;	// (E134: ra3UndamagedHealth)
+	// (S-A3c; 758F70, E1) STRUCTURE_UNPACKING only (OVER_WATER: RA3BuildabilityGrid::settleOnWater); the old way the four
+	if (ra3UnpackPauseOn())
+		obj->setModelConditionState(MODELCONDITION_STRUCTURE_UNPACKING);
+	else
+		obj->clearAndSetModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_AWAITING_CONSTRUCTION),
+		                                    MAKE_MODELCONDITION_MASK3(MODELCONDITION_PARTIALLY_CONSTRUCTED,
+		                                                              MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED,
+		                                                              MODELCONDITION_STRUCTURE_UNPACKING));
+	m_active = TRUE;
+	m_builder = builder ? builder->getID() : INVALID_ID;
+	// (Red Alert 3's UNPACKING status: destroyed meanwhile, no one comes out)
+	RA3WeaponStatuses::set(obj, "UNPACKING", TRUE);
+	if (isUnitUnpack())
+	{
+		if (!rauUnitUnpackOn())
+		{
+			m_active = FALSE;
+			complete(obj, builder);
+			return;
+		}
+		// Uprising UnitUnpackUpdate (0x00752720 / 0x0076F5A0): settle on water (+OffsetHeightAboveWater) and set NO_ATTACK, NO_SPECIAL_ABILITY, IMMOBILE
+		RA3BuildabilityGrid::settleOnWater(obj);
+		Real waterZ = 0.0f;
+		const Real offWater = getRA3StructureUnpackUpdateModuleData()->m_offsetHeightAboveWater;
+		if (offWater != 0.0f && TheTerrainLogic && TheTerrainLogic->isUnderwater(obj->getPosition()->x, obj->getPosition()->y, &waterZ))
+		{
+			Coord3D wp = *obj->getPosition();
+			wp.z = waterZ + offWater;
+			obj->setPosition(&wp);
+		}
+		obj->setStatus(MAKE_OBJECT_STATUS_MASK2(OBJECT_STATUS_NO_ATTACK, OBJECT_STATUS_IMMOBILE));
+		RA3WeaponStatuses::set(obj, "NO_ATTACK", TRUE);
+		RA3WeaponStatuses::set(obj, "NO_SPECIAL_ABILITY", TRUE);
+		RA3WeaponStatuses::set(obj, "IMMOBILE", TRUE);
+		if (AIUpdateInterface *ai = obj->getAI())
+			RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(TheGameLogic->getFrame() + 2u);
+	}
+	else
+	{
+		static const Sage::EnumName *s_kinds = nullptr;
+		static Int s_activateAfterUnpack = -1;
+		if (s_kinds != Sage::KindOfNames)
+		{
+			s_kinds = Sage::KindOfNames;
+			s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit("ACTIVATE_AFTER_UNPACK");
+		}
+		if (RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(s_activateAfterUnpack))
+			ra3RecomputeForPower();
+	}
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+UpdateSleepTime RA3StructureUnpackUpdate::update()
+{
+	if (!m_active)
+		return UPDATE_SLEEP_FOREVER;
+	Object *obj = getObject();
+	if (obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+	if (obj->testStatus(OBJECT_STATUS_SOLD))
+	{
+		// (sold while it unpacks: it unpacks no further)
+		m_active = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	// (S-A3c; 775270, E1) paused (ra3NoteDisabled) or 134 / 149 on: nothing, asleep (a disable's end wakes it)
+	if (ra3UnpackPauseOn() && (m_paused || ra3UnpackHeld(obj)))
+	{
+		if (isUnitUnpack() && rauUnitUnpackOn())
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic && TheTerrainLogic->isUnderwater(obj->getPosition()->x, obj->getPosition()->y, &waterZ))
+			{
+				Coord3D wp = *obj->getPosition();
+				wp.z = waterZ + getRA3StructureUnpackUpdateModuleData()->m_offsetHeightAboveWater;
+				obj->setPosition(&wp);
+				if (PhysicsBehavior *phys = obj->getPhysics())
+					phys->scrubVelocityZ(0.0f);
+			}
+			return UPDATE_SLEEP_NONE;
+		}
+		return UPDATE_SLEEP_FOREVER;
+	}
+	// (rules 4, E134) the yard's pause (ra3YardPause) under GGC_RA3_UNPACK_PAUSE_OLD=1 too
+	if (m_paused && RA3ConstructionQueue::ra3YardUnpackOn())
+		return UPDATE_SLEEP_FOREVER;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);	// (S-A3)
+	const Int frames = time > 0 ? (Int)time : 1;
+	// (S-A3b; 758F70, E2) rules 4: the frames since begin() against the time, the percentage from them; finished in
+	// the update at the begin + the time (E1, r35 B R35-07: 775270 finishes in the one call it is woken for; S-A3c)
+	const Bool byFrames = m_startFrame != ~0u && ra3UnpackFramesOn();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt elapsed = now > m_startFrame ? now - m_startFrame : 0;
+	if (byFrames)
+		obj->setConstructionPercent(elapsed >= (UnsignedInt)frames ? 100.0f : (Real)elapsed * 100.0f / frames);
+	else
+		obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
+	// OpenCNC (rules 4, E147 RP11 12) at its full health: no ramp (hurt meanwhile it keeps its loss, finished it keeps what it has)
+	if (BodyModuleInterface *body = m_ra3FullHealth ? nullptr : obj->getBodyModule())
+		body->internalChangeHealth(body->getMaxHealth() / frames);
+	if (BodyModuleInterface *body = obj->getBodyModule())
+		m_ra3RampHealth = std::min(body->getMaxHealth(), m_ra3RampHealth + body->getMaxHealth() / frames);	// (E134)
+	if (byFrames ? elapsed < (UnsignedInt)frames : obj->getConstructionPercent() < 100.0f)
+	{
+		if (isUnitUnpack() && rauUnitUnpackOn())
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic && TheTerrainLogic->isUnderwater(obj->getPosition()->x, obj->getPosition()->y, &waterZ))
+			{
+				Coord3D wp = *obj->getPosition();
+				wp.z = waterZ + ud->m_offsetHeightAboveWater;
+				obj->setPosition(&wp);
+				if (PhysicsBehavior *phys = obj->getPhysics())
+					phys->scrubVelocityZ(0.0f);
+			}
+			if (AIUpdateInterface *ai = obj->getAI())
+				RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(now + 2u);
+		}
+		return UPDATE_SLEEP_NONE;
+	}
+	m_active = FALSE;
+	complete(obj, TheGameLogic->findObjectByID(m_builder));
+	return UPDATE_SLEEP_FOREVER;
+}
+
+/// (rules 4, E134; 6F6E80, E1 + E2) 0 not begun; (now - begin, or the pause's frame - begin while paused) / its frames, the
+/// unsigned frames divided as doubles, stored as a float, within 0..1
+Real RA3StructureUnpackUpdate::ra3Fraction() const
+{
+	if (m_startFrame == ~0u)
+		return 0.0f;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	const UnsignedInt n = time > 0 ? time : 1;
+	const UnsignedInt e = m_paused ? m_pauseFrame - m_startFrame : TheGameLogic->getFrame() - m_startFrame;
+	Real f = (Real)((double)e / (double)n);
+	if (f < 0.0f)
+		f = 0.0f;
+	if (f > 1.0f)
+		f = 1.0f;
+	return f;
+}
+
+/// Retail RA3 1.12 IDA 0x006FD550 -> 0x006F6CB0 (StructureUnpackUpdate::getUnpackProgress with a3=0 render-clock query):
+/// interpolates unpack progress smoothly across render frames between 15 Hz GameLogic ticks while active and unpaused.
+Real RA3StructureUnpackUpdate::ra3ClientSmoothFraction(Real subFrameAlpha) const
+{
+	if (m_startFrame == ~0u || !TheGameLogic)
+		return 0.0f;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	const UnsignedInt n = time > 0 ? time : 1;
+	const Object *obj = getObject();
+	const Bool halted = !m_active || m_paused || (obj && (obj->testStatus(OBJECT_STATUS_SOLD) || ra3UnpackHeld(obj)));
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt baseElapsed = m_paused
+		? (m_pauseFrame > m_startFrame ? m_pauseFrame - m_startFrame : 0u)
+		: (now > m_startFrame ? now - m_startFrame : 0u);
+	const double alpha = halted ? 0.0 : (double)std::max(0.0f, std::min(1.0f, subFrameAlpha));
+	Real f = (Real)(((double)baseElapsed + alpha) / (double)n);
+	if (f < 0.0f)
+		f = 0.0f;
+	if (f > 1.0f)
+		f = 1.0f;
+	return f;
+}
+
+/// Retail RA3 1.12 IDA 0x008F3850 -> 0x006DD920 -> 0x007E2E90: construction percent delta per 15 Hz logic tick (0 when paused).
+Real RA3StructureUnpackUpdate::ra3ClientPercentPerFrame() const
+{
+	const Object *obj = getObject();
+	if (!m_active || m_paused || !obj || obj->testStatus(OBJECT_STATUS_SOLD) || ra3UnpackHeld(obj))
+		return 0.0f;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	const UnsignedInt time = m_frames > 0 ? m_frames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	const UnsignedInt n = time > 0 ? time : 1;
+	return 100.0f / (Real)n;
+}
+
+/// (rules 4, E134; 746730 -> 6F70D0, E1) paused, the frame noted; its update sleeps (as a disable's pause, S-A3c)
+void RA3StructureUnpackUpdate::ra3YardPause()
+{
+	m_paused = TRUE;
+	m_pauseFrame = TheGameLogic->getFrame();
+}
+
+/// (rules 4, E134; 7467A0 -> 6F7160, E1) as a disable's end (ra3NoteDisabled): not paused; the begin moved on by the pause's
+/// frames; woken (finished at the begin + its time)
+void RA3StructureUnpackUpdate::ra3YardResume()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_paused = FALSE;
+	if (m_pauseFrame > 0 && m_pauseFrame < now)
+	{
+		if (m_startFrame != ~0u)
+			m_startFrame += now - m_pauseFrame;
+		m_pauseFrame = 0;
+	}
+	ra3RecomputeForPower();
+	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+}
+
+void RA3StructureUnpackUpdate::ra3RecomputeForPower()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	if (!m_active || m_paused || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
+		return;
+	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
+	if (isUnitUnpack())
+		return;
+	const UnsignedInt baseFrames = m_ra3BaseFrames > 0 ? m_ra3BaseFrames : ra3TruncTime(ud->m_unpackTime, ud->m_unpackTimeR4);
+	if (baseFrames == 0)
+		return;
+	Object *obj = getObject();
+	const Player *p = obj ? obj->getControllingPlayer() : nullptr;
+	const Real rate = p ? p->ra3PowerRate() : 1.0f;
+	const Real fraction = ra3Fraction();
+	const UnsignedInt newFrames = (UnsignedInt)((double)baseFrames + (1.0 - (double)rate) * (double)baseFrames);
+	m_frames = newFrames;
+	const UnsignedInt elapsedNew = (UnsignedInt)((double)newFrames * (double)fraction);
+	const UnsignedInt now = TheGameLogic->getFrame();
+	m_startFrame = now > elapsedNew ? (now - elapsedNew) : 0u;
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+Real RA3StructureUnpackUpdate::ra3UndamagedHealth() const
+{
+	const BodyModuleInterface *body = getObject()->getBodyModule();
+	if (!body)
+		return 0.0f;
+	// (rules 4, E147 RP11 12) at its full health (m_ra3FullHealth): its maximum, so the cancel's ratio is health / max (7ABA60)
+	return m_active && !m_ra3FullHealth ? m_ra3RampHealth : body->getMaxHealth();
+}
+
+void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
+{
+	RA3WeaponStatuses::set(obj, "UNPACKING", FALSE);
+	if (const RA3StructureUnpackUpdate *u = of(obj))
+		if (u->isUnitUnpack())
+		{
+			obj->clearStatus(MAKE_OBJECT_STATUS_MASK2(OBJECT_STATUS_NO_ATTACK, OBJECT_STATUS_IMMOBILE));
+			RA3WeaponStatuses::set(obj, "NO_ATTACK", FALSE);
+			RA3WeaponStatuses::set(obj, "NO_SPECIAL_ABILITY", FALSE);
+			RA3WeaponStatuses::set(obj, "IMMOBILE", FALSE);
+			RA3BuildabilityGrid::settleOnWater(obj);
+			if (PhysicsBehavior *phys = obj->getPhysics())
+				phys->scrubVelocityZ(0.0f);
+			if (AIUpdateInterface *ai = obj->getAI())
+				RA3AIUpdateInterface::fromAI(ai)->ra3ClearFreeze();
+		}
+	const Bool ra3WasBuilding = obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION);	// (rules 4, E248 12-13, BUILT_POWER_CHARGE) put down under construction
+	obj->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION));
+	// (S-A3c; 775270, E1) STRUCTURE_UNPACKING only; the old way the four
+	if (ra3UnpackPauseOn())
+		obj->clearModelConditionState(MODELCONDITION_STRUCTURE_UNPACKING);
+	else
+		obj->clearModelConditionFlags(MAKE_MODELCONDITION_MASK4(MODELCONDITION_AWAITING_CONSTRUCTION, MODELCONDITION_PARTIALLY_CONSTRUCTED,
+		                                                        MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED, MODELCONDITION_STRUCTURE_UNPACKING));
+	obj->setConstructionPercent(CONSTRUCTION_COMPLETE);
+	if (BodyModuleInterface *body = obj->getBodyModule())
+		body->evaluateVisualCondition();
+	if (Player *player = obj->getControllingPlayer())
+	{
+		if (obj->isKindOf(KINDOF_STRUCTURE))
+			player->onStructureConstructionComplete(builder, obj, FALSE);
+		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+			if (CreateModuleInterface *create = (*m)->getCreate())
+				create->onBuildComplete();
+		// OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BUILT_POWER_CHARGE; R50-12: 775270 -> 6FB280 -> 737EE0 -> 720300, E2 +
+		// E1) its powers' charge from its finish (its constructor skipped them: under construction; Red Alert 3's data has no
+		// SpecialPowerCreate). GGC_RA3_BUILT_POWER_CHARGE_OLD=1: not (ready at once, as before)
+		if (ra3WasBuilding)
+		{
+			RA3SpecialPowerModule::ra3ChargeOnBuilt(obj);
+			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const char *tname = obj->getTemplate() ? obj->getTemplate()->getName().str() : "";
+			const Bool isEmpireEggStructure = (builder == nullptr && RA3ConstructionQueue::of(obj) == nullptr &&
+			                                   (_strnicmp(tname, "Japan", 5) == 0 || _strnicmp(tname, "RAU_Japan", 9) == 0));
+			if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			    !(evaOld != nullptr && evaOld[0] == '1') && obj->isKindOf(KINDOF_STRUCTURE) && isEmpireEggStructure)
+				TheEva->playRA3Of(obj->getTemplate(), "productionComplete", player);
+		}
+	}
+	if (const RA3StructureUnpackUpdate *u = of(obj))
+		if (u->getRA3StructureUnpackUpdateModuleData()->m_unpackCompleteSound.isNotEmpty() && TheAudio)
+		{
+			AudioEventRTS ev(u->getRA3StructureUnpackUpdateModuleData()->m_unpackCompleteSound);
+			ev.setObjectID(obj->getID());
+			TheAudio->addAudioEvent(&ev);
+		}
+	obj->handlePartitionCellMaintenance();
+	obj->updateUpgradeModules();
+	// OpenCNC (rules 4, MR-12; IDA round 38 R38-03 (b): 775270 -> 6FB280 -> each module's build interface vt+12, 6E5470:
+	// a SpawnOnUnpack spawner wakes at now + InitialDelay (0 for the refineries), its first run checks at once, E1; the
+	// free miners 3/3 at the placing + 300, E3) the spawners woken here, not at their next 7-frame poll (ours 3/3 at +304);
+	// MR-12b: their check run here at once (7B1AC0 in the same frame), not left to the modules' order in the frame.
+	// GGC_RA3_SPAWN_UNPACK_WAKE_OLD=1 (and rules 2 / 3): as before
+	if (Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD")[0] == '1'))
+		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
+			if (RA3SpawnBehavior *spawn = dynamic_cast<RA3SpawnBehavior *>(*m))
+				spawn->wakeOnUnpack(TheGameLogic->getFrame());
+}
+
+void RA3StructureUnpackUpdate::crc( Xfer *xfer )
+{
+	UpdateModule::crc( xfer );
+}
+
+/** Xfer method
+	* Version Info:
+	* 1: Initial version: unpacking, who put it down, how long this time
+	* 2: (S-A3b) the frame it began
+	* 3: (S-A3c) paused, the pause's frame
+	* 4: (rules 4, E134) its health undamaged (ra3UndamagedHealth)
+	* 5: (rules 4, E147 12-04, RP11 12) at its full health (m_ra3FullHealth) */
+void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
+{
+	const char *lowPowOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	const Bool lowPowOn = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(lowPowOld != nullptr && lowPowOld[0] == '1');
+	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || (lowPowOn && m_ra3BaseFrames > 0)) ? 6 : 5;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	UpdateModule::xfer( xfer );
+	xfer->xferBool( &m_active );
+	xfer->xferObjectID( &m_builder );
+	xfer->xferUnsignedInt( &m_frames );
+	if (version >= 2)
+		xfer->xferUnsignedInt( &m_startFrame );	// (S-A3b)
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_startFrame = ~0u;	// (S-A3b) not known: this unpack the old way
+	if (version >= 3)
+	{
+		xfer->xferBool( &m_paused );	// (S-A3c)
+		xfer->xferUnsignedInt( &m_pauseFrame );
+	}
+	else if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_paused = FALSE;
+		m_pauseFrame = 0;
+	}
+	// (4: rules 4, E134)
+	if (version >= 4)
+		xfer->xferReal( &m_ra3RampHealth );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3RampHealth = getObject()->getBodyModule() ? getObject()->getBodyModule()->getHealth() : 0.0f;
+	// (5: rules 4, E147 RP11 12)
+	if (version >= 5)
+		xfer->xferBool( &m_ra3FullHealth );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3FullHealth = FALSE;
+	if (version >= 6)
+		xfer->xferUnsignedInt( &m_ra3BaseFrames );
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_ra3BaseFrames = m_frames;
+}
+
+void RA3StructureUnpackUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+UnsignedInt RA3StructureUnpackUpdate::truncTime(UnsignedInt before, UnsignedInt r4) { return ra3TruncTime(before, r4); }

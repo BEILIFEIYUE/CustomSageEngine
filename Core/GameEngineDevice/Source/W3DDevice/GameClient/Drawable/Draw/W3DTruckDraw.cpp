@@ -432,14 +432,9 @@ void W3DTruckDraw::doDrawModule(const Matrix3D* transformMtx)
 		const Real rotationFactor = moduleData->m_rotationSpeedMultiplier;
 		Real powerslideRotationAddition = moduleData->m_powerslideRotationAddition * m_isPowersliding;
 
-		if (ai) {
-			Locomotor *loco = ai->getCurLocomotor();
-			if (loco) {
-				if (loco->isMovingBackwards()) {
-					speed = -speed; // rotate wheels backwards.  jba.
-					powerslideRotationAddition = -powerslideRotationAddition;
-				}
-			}
+		if (ai && ai->isCurLocomotorMovingBackwards()) {
+			speed = -speed; // rotate wheels backwards.  jba.
+			powerslideRotationAddition = -powerslideRotationAddition;
 		}
 
 		m_frontWheelRotation += rotationFactor*speed;

@@ -50,6 +50,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ObjectTypes.h"
@@ -2245,11 +2246,12 @@ Bool ScriptConditions::evaluateSkirmishSuppliesWithinDistancePerimeter(Parameter
 	for (Object *them = iter->first(); them; them = iter->next()) {
 		static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
 		SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*) them->findUpdateModule( key_warehouseUpdate );
-		if (!warehouseModule) {
+		RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( them );
+		if (!warehouseModule && !oreNode) {
 			continue;
 		}
 
-		Real value = player->getSupplyBoxValue() * warehouseModule->getBoxesStored();
+		Real value = player->getSupplyBoxValue() * (oreNode ? oreNode->getBoxesStored() : warehouseModule->getBoxesStored());
 		if (value > maxValue) {
 			maxValue = value;
 		}

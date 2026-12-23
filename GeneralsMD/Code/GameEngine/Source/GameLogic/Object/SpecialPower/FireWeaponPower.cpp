@@ -100,9 +100,6 @@ void FireWeaponPower::doSpecialPower( UnsignedInt commandOptions )
 
 	if( self->isDisabled() )
 		return;
-	// (OpenCNC, Red Alert 3, R11.2 (7): its conditions; the base class's refusal would not stop what follows here)
-	if( !ra3ConditionsAllow( nullptr ) )
-		return;
 
 	// call the base class action cause we are *EXTENDING* functionality
 	SpecialPowerModule::doSpecialPower( commandOptions );
@@ -131,9 +128,6 @@ void FireWeaponPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, 
 
 	if( self->isDisabled() )
 		return;
-	// (OpenCNC, Red Alert 3, R11.2 (7): its conditions; the base class's refusal would not stop what follows here)
-	if( !ra3ConditionsAllow( nullptr ) )
-		return;
 
 	// call the base class action cause we are *EXTENDING* functionality
 	SpecialPowerModule::doSpecialPowerAtLocation( loc, angle, commandOptions );
@@ -161,9 +155,6 @@ void FireWeaponPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOp
 	const FireWeaponPowerModuleData *data = getFireWeaponPowerModuleData();
 
 	if( self->isDisabled() )
-		return;
-	// (OpenCNC, Red Alert 3, R11.2 (7): its conditions; the base class's refusal would not stop what follows here)
-	if( !ra3ConditionsAllow( obj ) )
 		return;
 
 	// call the base class action cause we are *EXTENDING* functionality

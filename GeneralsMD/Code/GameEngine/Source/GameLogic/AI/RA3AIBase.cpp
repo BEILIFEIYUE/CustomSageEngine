@@ -46,23 +46,28 @@
 #include "Common/Energy.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
-#include "GameClient/ControlBar.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3LogicCommandSet.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/RA3Orders.h"	// (the AI timing continuation, item 2b) its powers through the list
 #include "Common/LogicSwitch.h"	// (e19_exp) GGC_LOGIC_ENV
 #include "Common/OpenCNCRules.h"	// (e19_exp) rules 4
-#include "GameLogic/Module/SpecialPowerModule.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/RA3AssistedPlacementBehavior.h"
+#include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, BASE1-4) Pathfinder::ra3Rules4Game
 #include "GameLogic/PartitionManager.h"	// (rules 4, R41B-11) a refinery place's footprint
@@ -74,6 +79,8 @@
 #include <map>
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/LogicRandomValue.h"	// (E149 12-05) spec F's draws
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -86,12 +93,12 @@ namespace
 #define PLACE_PATIENCE ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 20))		///< a built building that finds no place: cancelled
 #define EGG_RETRY ((UnsignedInt)(LOGICFRAMES_PER_SECOND * 3))			///< a nanocore idle that long after its order: again
 
-/// it has a button for the upgrade (its command set: Object::canProduceUpgrade, without one it would fail)
-Bool canResearch(Object *o, const UpgradeTemplate *u)
+/// it has a button for the upgrade (its command set: Object::canProduceRA3Upgrade, without one it would fail)
+Bool canResearch(Object *o, const RA3UpgradeTemplate *u)
 {
-	if (!o->getProductionUpdateInterface() || !TheControlBar || !TheControlBar->findCommandSet(o->getCommandSetString()))
+	if (!RA3ProductionUpdate::of(o) || !TheRA3LogicCommandSetStore || !TheRA3LogicCommandSetStore->findForObject(o))
 		return FALSE;
-	return o->canProduceUpgrade(u);
+	return RA3ObjectExtension::canProduceUpgrade(o, u);
 }
 
 } // namespace
@@ -161,30 +168,21 @@ Bool hasButtonFor(const Object *o, const ThingTemplate *t)
 	return hasButtonIn(commandSetOf(o), t);
 }
 
-const CommandSet *commandSetOf(const Object *o)
+const RA3LogicCommandSet *commandSetOf(const Object *o)
 {
-	return TheControlBar ? TheControlBar->findCommandSet(o->getCommandSetString()) : nullptr;
+	return TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject(o) : nullptr;
 }
 
-Bool hasButtonIn(const CommandSet *set, const ThingTemplate *t)
+Bool hasButtonIn(const RA3LogicCommandSet *set, const ThingTemplate *t)
 {
-	if (!set)
-		return FALSE;
-	for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
-	{
-		const CommandButton *b = set->getCommandButton(i);
-		if (b && (b->getCommandType() == GUI_COMMAND_UNIT_BUILD || b->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT) &&
-		    b->getThingTemplate() && b->getThingTemplate()->isEquivalentTo(t))
-			return TRUE;
-	}
-	return FALSE;
+	return set && set->hasBuildCommandFor(t) ? TRUE : FALSE;
 }
 
 /// the things the base's buildings are of (a thing and the one it is the same as count as one)
 Bool usingPower(const Object *o)
 {
-	for (BehaviorModule **m = o->getBehaviorModules(); *m; ++m)
-		if (SpecialPowerUpdateInterface *sp = (*m)->getSpecialPowerUpdateInterface())
+	for (BehaviorModule **m = const_cast<Object *>(o)->getBehaviorModules(); *m; ++m)
+		if (const RA3SpecialPowerUpdateInterface *sp = dynamic_cast<const RA3SpecialPowerUpdateInterface *>(*m))
 			if (sp->isActive())
 				return TRUE;
 	return FALSE;
@@ -197,16 +195,8 @@ Bool isOreNode(const Object *o)
 
 Int oreLeft(const Object *node)
 {
-	// (the live module's trips; what a trip brings: its template's module data)
-	const SupplyWarehouseDockUpdate *sw = nullptr;
-	for (BehaviorModule **m = node->getBehaviorModules(); *m && !sw; ++m)
-		sw = dynamic_cast<const SupplyWarehouseDockUpdate *>(*m);
-	if (!sw)
-		return 0x7FFFFFFF;
-	const ModuleInfo &mi = node->getTemplate()->getBehaviorModuleInfo();
-	for (Int i = 0; i < mi.getCount(); ++i)
-		if (const SupplyWarehouseDockUpdateModuleData *d = dynamic_cast<const SupplyWarehouseDockUpdateModuleData *>(mi.getNthData(i)))
-			return d->m_ra3DeliveryAmount > 0 ? sw->getBoxesStored() * d->m_ra3DeliveryAmount : 0x7FFFFFFF;
+	if (const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of(node))
+		return oreNode->getDeliveryAmount() > 0 ? oreNode->getBoxesStored() * oreNode->getDeliveryAmount() : 0x7FFFFFFF;
 	return 0x7FFFFFFF;
 }
 
@@ -235,7 +225,7 @@ Real RA3AIPlayer::aiSeconds() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
 {
-	// (R8.7) the main base: its oldest construction yard (else its oldest base, else its oldest structure)
+	// (R8.7) the main base: its oldest construction yard (else its oldest base, else scripted base, else its oldest structure)
 	const std::vector<Object *> &b = bases();
 	if (!b.empty())
 	{
@@ -246,14 +236,26 @@ Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
 	}
 	if (yard)
 		*yard = nullptr;
+	if (RA3AI::campaignSkirmishAINew() && !m_scriptedBases.empty())
+	{
+		pos = m_scriptedBases.back();
+		return TRUE;
+	}
 	const Object *first = nullptr;
 	for (const Seen &s : m_seen)
 		if (s.relation == 8 && s.obj->isKindOf(KINDOF_STRUCTURE) && (!first || s.obj->getID() < first->getID()))
 			first = s.obj;
-	if (!first)
-		return FALSE;
-	pos = *first->getPosition();
-	return TRUE;
+	if (first)
+	{
+		pos = *first->getPosition();
+		return TRUE;
+	}
+	if (m_campaignMode && RA3AI::campaignSkirmishAINew() && !m_mine.empty())
+	{
+		pos = *m_mine.front()->getPosition();
+		return TRUE;
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -334,7 +336,7 @@ static void addOwed(Object *o, void *userData)
 	if (!pu)
 		return;
 	for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
-		*static_cast<Int *>(userData) += e->getRA3Unpaid();
+		*static_cast<Int *>(userData) += RA3ProductionUpdate::getEntryUnpaid(e);
 }
 
 Real RA3AIPlayer::cash() const
@@ -412,7 +414,7 @@ Bool RA3AIPlayer::startBuild( const ThingTemplate *t, Int account, Bool any )
 	};
 	// a building a construction yard (or crane) builds, then puts down: only there (its button, a DOZER_CONSTRUCT, is one
 	// the yard's ProductionUpdate would take for a unit's)
-	if (RA3Buildability::dataOf(t))
+	if (RA3ProjectedBuildabilityInfo::of(t))
 	{
 		std::vector<const Object *> nodes;
 		for (const Seen &s : m_seen)
@@ -496,7 +498,7 @@ Bool RA3AIPlayer::startBuild( const ThingTemplate *t, Int account, Bool any )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3AIPlayer::startResearch( const UpgradeTemplate *u, Int account, Bool any )
+Bool RA3AIPlayer::startResearch( const RA3UpgradeTemplate *u, Int account, Bool any )
 {
 	m_why.clear();
 	if (!u)
@@ -513,10 +515,10 @@ Bool RA3AIPlayer::startResearch( const UpgradeTemplate *u, Int account, Bool any
 		if (s.relation != 8)
 			continue;
 		Object *o = s.obj;
-		ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+		RA3ProductionUpdate *pu = RA3ProductionUpdate::of(o);
 		if (!pu || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !canResearch(o, u))
 			continue;
-		if (u->getUpgradeType() != UPGRADE_TYPE_PLAYER && o->hasUpgrade(u))
+		if (u->getUpgradeType() != RA3_UPGRADE_TYPE_PLAYER && RA3ObjectExtension::hasUpgrade(o, u))
 			continue;
 		const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 		if ((cq && cq->mainBusy()) || pu->getProductionCount() > 0 || RA3Orders::aiPendingQueued(o) > 0)	// (S-C2) and waiting
@@ -593,6 +595,34 @@ void RA3AIPlayer::updateOpening()
 Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 {
 	(void)seconds;
+	if (m_campaignMode && RA3AI::campaignSkirmishAINew())
+	{
+		switch (e.heuristic)
+		{
+			case RA3AI::B_REFINERY:
+			case RA3AI::B_HARVESTER:
+				if (!m_mgrEnabled[MGR_ECONOMY_BUILDER])
+					return 0.0f;
+				break;
+			case RA3AI::B_POWER:
+			case RA3AI::B_FACTORY:
+			case RA3AI::B_TECH:
+			case RA3AI::B_UNIQUE:
+				if (!m_mgrEnabled[MGR_BASE_BUILDER])
+					return 0.0f;
+				break;
+			case RA3AI::B_UPGRADE:
+				if (!m_mgrEnabled[MGR_UNIT_UPGRADER])
+					return 0.0f;
+				break;
+			case RA3AI::B_UPGRADE_TECH:
+				if (!m_mgrEnabled[MGR_SCIENCE_UPGRADER])
+					return 0.0f;
+				break;
+			default:
+				break;
+		}
+	}
 	const ThingTemplate *t = e.build;
 	switch (e.heuristic)
 	{
@@ -690,18 +720,18 @@ Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 		case RA3AI::B_UPGRADE_TECH:
 		{
 			// not had, not being researched, something that can research it
-			const UpgradeTemplate *u = e.upgrade;
+			const RA3UpgradeTemplate *u = e.upgrade;
 			if (!u)
 				return 0.0f;
-			if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && m_player->hasUpgradeComplete(u))
+			if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && m_player->hasRA3UpgradeComplete(u))
 				return 0.0f;
 			Bool can = FALSE;
 			for (const Seen &s : m_seen)
 			{
 				if (s.relation != 8 || !canResearch(s.obj, u))
 					continue;
-				ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface();
-				if ((u->getUpgradeType() != UPGRADE_TYPE_PLAYER && s.obj->hasUpgrade(u)) || (pu && pu->isUpgradeInQueue(u)))
+				const RA3ProductionUpdate *pu = RA3ProductionUpdate::of(s.obj);
+				if ((u->getUpgradeType() != RA3_UPGRADE_TYPE_PLAYER && RA3ObjectExtension::hasUpgrade(s.obj, u)) || (pu && pu->isRA3UpgradeInQueue(u)))
 					return 0.0f;
 				can = TRUE;
 			}
@@ -722,8 +752,62 @@ void RA3AIPlayer::updateBuilding()
 	look();
 	if (!m_openingDone)
 	{
-		updateOpening();
-		return;
+		if (m_campaignMode && RA3AI::campaignSkirmishAINew() && !m_mgrEnabled[MGR_OPENING_MOVER])
+			m_openingDone = TRUE;
+		else
+		{
+			updateOpening();
+			return;
+		}
+	}
+	// (Phase 2: 0x008A9210 / Action 460 SKIRMISH_AI_USE_REBUILD_SYSTEM) Rebuild lost pre-placed/scanned structures
+	if (RA3AI::campaignSkirmishAINew() && m_useRebuildSystem && m_mgrEnabled[MGR_BASE_BUILDER])
+	{
+		const UnsignedInt rebuildDelay = 10 * LOGICFRAMES_PER_SECOND;
+		for (RebuildSlot &slot : m_rebuildSlots)
+		{
+			if (!slot.tmpl)
+				continue;
+			if (slot.liveId != INVALID_ID)
+			{
+				const Object *live = TheGameLogic->findObjectByID(slot.liveId);
+				if (!live || live->isEffectivelyDead() || live->getControllingPlayer() != m_player)
+				{
+					slot.liveId = INVALID_ID;
+					slot.lostFrame = now ? now : 1u;
+				}
+			}
+			if (slot.liveId != INVALID_ID || (slot.lostFrame > 0 && now < slot.lostFrame + rebuildDelay))
+				continue;
+			// Skip if already being rebuilt in a Construction Yard or nanocore
+			Bool inProgress = FALSE;
+			for (const Seen &s : m_seen)
+			{
+				if (s.relation != 8)
+					continue;
+				if (same(s.obj->getTemplate(), slot.tmpl) && distance2(*s.obj->getPosition(), slot.pos) <= 80.0f * 80.0f)
+				{
+					slot.liveId = s.obj->getID();
+					slot.lostFrame = 0;
+					inProgress = TRUE;
+					break;
+				}
+				if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj))
+					for (Int q = 0; q < cq->queueCount(); ++q)
+						if (same(cq->queueWhat(q), slot.tmpl))
+							inProgress = TRUE;
+				for (Int k = 0; const ThingTemplate *w = RA3Orders::aiPendingThingAt(s.obj, k); ++k)
+					if (same(w, slot.tmpl))
+						inProgress = TRUE;
+			}
+			if (inProgress)
+				continue;
+			if (startBuild(slot.tmpl, RA3AI::ACCOUNT_SLUSH_FUND, TRUE))
+			{
+				m_lastStructure = now;
+				return;
+			}
+		}
 	}
 	// BuildDelay: between two buildings
 	const Real seconds = aiSeconds();
@@ -830,12 +914,14 @@ static Bool ra3RefinerySpotOn()
 
 Bool RA3AIPlayer::ra3SuggestedSpot( const ThingTemplate *t, const Object *node, Coord3D &at, Real &angle ) const
 {
-	const DockUpdateModuleData *nd = DockUpdate::ra3PlacementDataOf(node->getTemplate());
-	const DockUpdateModuleData *rd = DockUpdate::ra3PlacementDataOf(t);
-	if (!nd || !nd->m_ra3PlacementInfo || !rd || !rd->m_ra3AssistedPlacement)
+	const RA3AssistedPlacementInfoBehaviorModuleData *info = RA3AssistedPlacementInfoBehavior::dataOf(node->getTemplate());
+	const RA3AssistedPlacementBehaviorModuleData *ap = RA3AssistedPlacementBehavior::dataOf(t);
+	if (!info || !ap)
 		return FALSE;
+	const Coord3D offset = info->m_suggestedOffset;
+	const UnsignedInt hintFlags = ap->m_placementHintFlags;
 	// the mine's transform x its SuggestedOffset
-	const Vector3 in(nd->m_ra3PlacementOffset.x, nd->m_ra3PlacementOffset.y, nd->m_ra3PlacementOffset.z);
+	const Vector3 in(offset.x, offset.y, offset.z);
 	Vector3 v;
 	Matrix3D::Transform_Vector(*node->getTransformMatrix(), in, &v);
 	at.set(v.X, v.Y, v.Z);
@@ -846,9 +932,9 @@ Bool RA3AIPlayer::ra3SuggestedSpot( const ThingTemplate *t, const Object *node, 
 	const Real dx = np.x - at.x, dy = np.y - at.y, dz = np.z - at.z;
 	if (dx * dx + dy * dy + dz * dz > 0.0001f)
 	{
-		if (rd->m_ra3PlacementHintFlags & 2)
+		if (hintFlags & 2)
 			angle = DETMATH_atan2f(dy, dx);
-		else if (rd->m_ra3PlacementHintFlags & 4)
+		else if (hintFlags & 4)
 			angle = -DETMATH_atan2f(dy, dx);
 	}
 	return TRUE;
@@ -867,7 +953,7 @@ Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder
 	auto take = [&](Coord3D c, Real turned, const Object *node, const char *how) -> Bool
 	{
 		if (atYard)
-			RA3Buildability::snapToGrid(c, turned);
+			RA3BuildabilityGrid::snapToGrid(c, turned);
 		c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 		if (avoid && distance2(c, *avoid) < mine * mine)
 			return FALSE;
@@ -1050,7 +1136,7 @@ const ThingTemplate *RA3AIPlayer::ra3RefinerySpots( std::vector<RefinerySpot> &o
 		RefinerySpot s;
 		if (!ra3SuggestedSpot(refinery, node, s.at, s.angle))
 			continue;
-		RA3Buildability::snapToGrid(s.at, s.angle);
+		RA3BuildabilityGrid::snapToGrid(s.at, s.angle);
 		s.at.z = TheTerrainLogic->getGroundHeight(s.at.x, s.at.y);
 		out.push_back(s);
 	}
@@ -1128,7 +1214,7 @@ Bool RA3AI::deployPoint( Object *unit, const AbilityDef &a, Coord3D &out, const 
 		if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
 			return FALSE;
 		const char *why = nullptr;
-		const Bool ok = SpecialPowerModule::ra3TargetValid(unit, a.power, &p, nullptr, &why);
+		const Bool ok = RA3SpecialPowerModule::ra3TargetValid(unit, a.power, &p, nullptr, &why);
 		if (tell && !ok)
 			fprintf(stderr, "[aideploy] f%u %u %s: %.2f %.2f %.2f refused: %s\n", TheGameLogic->getFrame(), (UnsignedInt)unit->getID(),
 					unit->getTemplate()->getName().str(), p.x, p.y, p.z, why != nullptr ? why : "?");
@@ -1210,14 +1296,14 @@ Bool RA3AI::deployPoint( Object *unit, const AbilityDef &a, Coord3D &out, const 
 	*   2 snapped to 45 + 90 k degrees (544E30);
 	*   3 the nearest within 400 (3D) that the filters take (BEE678 + BEC210 + mode 2; STAND-IN: likewise) P: the two places P + (P's
 	*     radius (+288; STAND-IN: its geometry's bounding circle) + 15) x (cos, sin)(P's facing -+ pi/2) ([CB2614]: STAND-IN pi/2),
-	*     each snapped to the grid (544E40: RA3Buildability::snapToGrid, its angle kept) and checked (83FA00; STAND-IN: the power
+	*     each snapped to the grid (544E40: RA3BuildabilityGrid::snapToGrid, its angle kept) and checked (83FA00; STAND-IN: the power
 	*     store's canUseSpecialPower and the ability's canReplaceAt there, turned so);
 	*   4 both pass: the nearer to the unit (3D; equal: the second); one: that; none, or no P: the unit's place;
 	*   5 sent with that angle (501 + 512).
 	* STAND-IN: the unit stands at the place our planner chose (pos in; the managers' half that brings it there: E0). FALSE, nothing
 	* changed: GGC_RA3_AI_UNPACK_SPOT_OLD=1 or not rules 4 */
 //-------------------------------------------------------------------------------------------------
-Bool RA3AIPlayer::unpackSpot( Object *user, const SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos,
+Bool RA3AIPlayer::unpackSpot( Object *user, const RA3SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos,
 							  Real &angle )
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_UNPACK_SPOT_OLD");
@@ -1238,8 +1324,8 @@ Bool RA3AIPlayer::unpackSpot( Object *user, const SpecialPowerTemplate *power, c
 	};
 	// 1
 	Real a = user->getOrientation();
-	static const Int factoryBit = ThingTemplate::ra3KindOfBit("FS_FACTORY");
-	const Bool factory = building->hasRA3KindOf() ? building->hasRA3KindOfBit(factoryBit) : building->isKindOf(KINDOF_FS_FACTORY);
+	static const Int factoryBit = RA3GameObjectTemplate::kindOfBit("FS_FACTORY");
+	const Bool factory = RA3GameObjectTemplate::of(building).hasKindOf() ? RA3GameObjectTemplate::of(building).hasKindOfBit(factoryBit) : building->isKindOf(KINDOF_FS_FACTORY);
 	if (factory)
 	{
 		const Object *nearest = nullptr;
@@ -1287,9 +1373,9 @@ Bool RA3AIPlayer::unpackSpot( Object *user, const SpecialPowerTemplate *power, c
 			cand[k].x += reach * DETMATH_cosf(side);
 			cand[k].y += reach * DETMATH_sinf(side);
 			Real snapped = a;
-			RA3Buildability::snapToGrid(cand[k], snapped);
+			RA3BuildabilityGrid::snapToGrid(cand[k], snapped);
 			cand[k].z = TheTerrainLogic->getGroundHeight(cand[k].x, cand[k].y);
-			ok[k] = TheSpecialPowerStore->canUseSpecialPower(user, power) && ability != nullptr && ability->canReplaceAt(cand[k], a);
+			ok[k] = (TheRA3SpecialPowerStore && TheRA3SpecialPowerStore->canUseSpecialPower(user, power)) && ability != nullptr && ability->canReplaceAt(cand[k], a);
 		}
 		// 4
 		if (ok[0] && ok[1])
@@ -1312,7 +1398,7 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 {
 	// (2026-11-02) nothing changes while it looks: the player's areas that take it gathered once (the same answers; a
 	// search that finds nothing tries a few hundred places, and it is tried again and again)
-	RA3Buildability::Search search;
+	RA3BuildabilityGrid::Search search;
 	// (a refinery: by an ore mine, else not at all)
 	if (t->isKindOf(KINDOF_CASH_GENERATOR))
 		return findRefineryPlace(t, builder, atYard, pos, angle, avoid);
@@ -1395,7 +1481,7 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 			// (IDA round 12) put down from a yard: on the original's grid, turned to 45 + 90 n degrees
 			Real turned = angle;
 			if (atYard)
-				RA3Buildability::snapToGrid(c, turned);
+				RA3BuildabilityGrid::snapToGrid(c, turned);
 			c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 			Bool clear = TRUE;
 			for (const Keep &kp : keep)
@@ -1592,7 +1678,7 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 				// (IDA round 12) put down from a yard: on the original's grid, turned to 45 + 90 n degrees
 				Real turned = toBase;
 				if (atYard)
-					RA3Buildability::snapToGrid(c, turned);
+					RA3BuildabilityGrid::snapToGrid(c, turned);
 				c.z = TheTerrainLogic->getGroundHeight(c.x, c.y);
 				if (avoid && distance2(c, *avoid) < mine * mine)
 					continue;
@@ -1630,8 +1716,21 @@ void RA3AIPlayer::updatePlacement()
 				continue;	// (S-C2) put down or cancelled in the list already
 			Coord3D pos;
 			Real angle = 0.0f;
+			Bool hasRebuildPlace = FALSE;
+			if (RA3AI::campaignSkirmishAINew() && m_useRebuildSystem)
+			{
+				for (const RebuildSlot &slot : m_rebuildSlots)
+					if (slot.liveId == INVALID_ID && same(slot.tmpl, what) &&
+					    placeAllowed(what, s.obj, TRUE, slot.pos, slot.angle))
+					{
+						pos = slot.pos;
+						angle = slot.angle;
+						hasRebuildPlace = TRUE;
+						break;
+					}
+			}
 			// (S-C2) put down, or kept in the list
-			if (findPlace(what, s.obj, TRUE, pos, angle) && RA3Orders::aiYardPlace(s.obj, what, pos, angle) == nullptr)
+			if ((hasRebuildPlace || findPlace(what, s.obj, TRUE, pos, angle)) && RA3Orders::aiYardPlace(s.obj, what, pos, angle) == nullptr)
 			{
 				for (size_t w = 0; w < m_waiting.size(); ++w)
 					if (m_waiting[w].what == what)
@@ -1700,7 +1799,7 @@ void RA3AIPlayer::updatePlacement()
 		AIUpdateInterface *ai = egg->getAI();
 		if (order && (now < order->frame + EGG_RETRY || (ai && !ai->isIdle()) || usingPower(egg)))
 			continue;
-		SpecialPowerModuleInterface *spm = egg->getSpecialPowerModule(u.power);
+		RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(egg, u.power);
 		if (!spm || !spm->isReady())
 			continue;
 		Coord3D pos;

@@ -34,7 +34,14 @@ local function resolveString(keyOrText)
     return ""
   end
   local clean = keyOrText:gsub("^%$", "")
-  return ui.string(clean) or keyOrText
+  local found = ui.string(clean)
+  if found then
+    return found
+  end
+  if clean:match("^[%w_]+:[%S]+$") then
+    return ""
+  end
+  return keyOrText
 end
 
 -- Convert window pixel coordinates (wx, wy) to a target clip's local coordinate space

@@ -40,7 +40,8 @@
 #include <map>	// OpenCNC (rules 4, E178 12-06) the protected ones
 
 class DamageInfo;
-class DumbProjectileBehavior;
+class RA3ProjectileUpdate;
+class RA3BezierProjectileUpdate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3MagneticEffectUpdateModuleData : public UpdateModuleData
@@ -112,7 +113,8 @@ private:
 	void ra3DropProtected();		///< 73D4A0
 	Bool ra3IsDrawn(const Object *o) const;	///< VictimStatus on it (a projectile's: its own flag)
 	void ra3SetDrawn(Object *o, Bool on);
-	DumbProjectileBehavior *ra3Pullable(Object *o) const;	///< not INFANTRY / VEHICLE, with a projectile's module
+	RA3ProjectileUpdate *ra3Pullable(Object *o) const;	///< not INFANTRY / VEHICLE, with RA3ProjectileUpdate
+	RA3BezierProjectileUpdate *ra3PullableBezier(Object *o) const;	///< not INFANTRY / VEHICLE, KINDOF_PROJECTILE with RA3BezierProjectileUpdate
 
 	std::vector<ObjectID> m_drawn;      ///< the ones it has drawn (VictimStatus on them)
 	Bool m_ra3Active = FALSE;	///< (rules 4, E178) on (798CE0 / 757010's +109; saved, version 2)

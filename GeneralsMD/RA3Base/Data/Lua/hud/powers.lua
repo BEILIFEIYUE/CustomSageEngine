@@ -57,8 +57,10 @@ local function current()
   for _, pw in ipairs(list) do
     byName[pw.name] = pw
   end
+  local packGreyOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_POWERS_MCV_PACK_GREY_OLD")
   for _, pw in ipairs(list) do
-    if pw.usable then
+    local shown = packGreyOn and (pw.visible ~= nil and pw.visible or pw.usable) or pw.usable
+    if shown then
       local b = s.buttons[pw.name]
       if b == nil then
         b = game.powerButton(pw.name) or false
@@ -66,14 +68,16 @@ local function current()
       end
       if b then
         local ready, readyIn = pw.ready or 0, pw.readyIn or 0
+        local usable = pw.usable ~= false
         for _, step in ipairs(b.steps or {}) do
           local other = byName[step]
           if other then
             ready = math.min(ready, other.ready or 0)
             readyIn = math.max(readyIn, other.readyIn or 0)
+            usable = usable and (other.usable ~= false)
           end
         end
-        out[#out + 1] = { name = pw.name, ready = ready, readyIn = readyIn, paused = pw.paused, button = b, source = pw.source }
+        out[#out + 1] = { name = pw.name, ready = ready, readyIn = readyIn, paused = pw.paused, usable = usable, button = b, source = pw.source }
       end
     end
   end
@@ -133,7 +137,7 @@ local function powerDisabledByTutorial(name)
 end
 
 function powers.use(power)
-  if not s or not power or (power.ready or 0) < 1 or powerDisabledByTutorial(power.name) then
+  if not s or not power or power.usable == false or (power.ready or 0) < 1 or powerDisabledByTutorial(power.name) then
     return false
   end
   if (power.button.targets or 0) == 0 then
@@ -143,11 +147,20 @@ function powers.use(power)
   clearMarkers()
   s.aimed = power.name
   s.aimStep = nil
+  local aimInfo = power.source and { source = power.source } or nil
   -- (the user's superweapon fix) one place for each of its powers in turn (the Chronosphere: what to take, then where),
   -- each pick with its own radius cursor; (E121, BTN-3) each by its step's TargetType (the Chrono Swap's two: objects)
   local steps = power.button.steps
   if steps and #steps > 1 then
     local step = 1
+    local function onStepCancel()
+      if step > 1 and game.cancelPower and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD")) then
+        game.cancelPower(power.source, steps[1])
+      end
+      if s then
+        s.aimStep = nil
+      end
+    end
     local function pick(x, y, at)
       local t = aimedAt(steps[step], power.button.stepTypes and power.button.stepTypes[step], power.source, x, y, at)
       if t then
@@ -157,12 +170,12 @@ function powers.use(power)
       if step <= #steps then
         s.aimed = power.name
         s.aimStep = step
-        aim.start(power.name, pick, nil, step)
+        aim.start(power.name, pick, nil, step, aimInfo, onStepCancel)
       else
         s.aimStep = nil
       end
     end
-    aim.start(power.name, pick, nil, 1)
+    aim.start(power.name, pick, nil, 1, aimInfo, onStepCancel)
     return true
   end
   -- (E121 11-30, BTN-2; r43_result_A-cont 8-3, R43A-14: B1B780 / B149B0, E1; T24-9, E3) a power picked TargetCount times (the
@@ -184,7 +197,7 @@ function powers.use(power)
         if game.powerMarkers then
           game.powerMarkers(power.name, points)
         end
-        aim.start(power.name, pick, nil, #points + 1)
+        aim.start(power.name, pick, nil, #points + 1, aimInfo)
         return
       end
       s.aimStep = nil
@@ -195,19 +208,19 @@ function powers.use(power)
       end
       game.power(power.source, power.name, points[1][1], points[1][2], nil, more)
     end
-    aim.start(power.name, pick, nil, 1)
+    aim.start(power.name, pick, nil, 1, aimInfo)
     return true
   end
   local function one(x, y, at)
     local t = aimedAt(power.name, power.button.targetType, power.source, x, y, at)
     if not t then
       s.aimed = power.name
-      aim.start(power.name, one)
+      aim.start(power.name, one, nil, nil, aimInfo)
       return
     end
     send(power.source, power.name, t)
   end
-  aim.start(power.name, one)
+  aim.start(power.name, one, nil, nil, aimInfo)
   return true
 end
 
@@ -281,7 +294,8 @@ local function show(slot, power)
   if not b or not b.alive then
     return
   end
-  local ready = (power.ready or 0) >= 1 and not powerDisabledByTutorial(power.name)
+  local usable = power.usable ~= false
+  local ready = usable and (power.ready or 0) >= 1 and not powerDisabledByTutorial(power.name)
   local state = ready and "_up" or "_disabled"
   if slot.state ~= state then
     slot.state = state
@@ -296,7 +310,8 @@ local function show(slot, power)
     local t = b:child(name)
     if t then
       local hidePausedZero = power.paused and (power.ready or 0) <= 0 and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_CLOCK_RUNNING_OLD"))
-      t.visible = not ready and not hidePausedZero
+      local hideFullBlocked = not usable and (power.ready or 0) >= 1
+      t.visible = not ready and not hidePausedZero and not hideFullBlocked
       if t.visible then
         local f = math.floor((power.ready or 0) * 100 + 0.5) + 1
         if t.frame ~= f then
@@ -349,7 +364,7 @@ function powers.update(ms)
   if aimed and not (s.aimStep and s.aimStep > 1) then
     local still = false
     for _, p in ipairs(s.list) do
-      still = still or (p.name == aimed and p.ready >= 1)
+      still = still or (p.name == aimed and p.usable ~= false and p.ready >= 1)
     end
     if not still then
       powers.cancel()

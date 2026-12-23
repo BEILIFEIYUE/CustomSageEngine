@@ -28,16 +28,18 @@
 #include "Common/SageGame.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/SageTokenized.h"
 #include "GameLogic/Weapon.h"
-#include "Common/SpecialPower.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Object.h"
 #include "Common/LogicSwitch.h"    // (KO-1) GGC_LOGIC_ENV
 #include "GameLogic/AIPathfind.h"    // (KO-1) Pathfinder::ra3Rules4Game
 #include "Common/SageEnums.h"    // (E132 12-01, AIK-4) KindOfNames
 #include "GameLogic/GameLogic.h"    // (E132 12-01) the frame
 #include "GameLogic/Module/RA3WeaponStatuses.h"    // (E132 12-01, AIK-3) Red Alert 3's statuses
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cmath>    // (E132 12-01) ceilf
 
 #include <algorithm>
@@ -233,7 +235,7 @@ namespace
 struct Compiled
 {
 	std::map<UnsignedInt, const ThingTemplate *> things;
-	std::map<UnsignedInt, const UpgradeTemplate *> upgrades;
+	std::map<UnsignedInt, const RA3UpgradeTemplate *> upgrades;
 	std::map<const Sage::Asset *, std::unique_ptr<StateDef>> states;
 	std::map<const Sage::Asset *, std::unique_ptr<TargetDef>> targets;
 	std::map<const Sage::Asset *, std::unique_ptr<MicroDef>> micros;
@@ -315,7 +317,7 @@ void tokenKinds(const Sage::TokenObject &o, const char *field, RA3Kinds &ra3, Ki
 				for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
 					if (e->value == static_cast<Int>(w * 32 + b))
 					{
-						const Int bit = ThingTemplate::ra3KindOfBit(e->name);
+						const Int bit = RA3GameObjectTemplate::kindOfBit(e->name);
 						if (bit >= 0)
 							ra3.bits.push_back(bit);
 						else
@@ -361,13 +363,13 @@ Bool aiKindOfNew()
 
 Bool ra3KindsFor(const ThingTemplate *t)
 {
-	return t != nullptr && t->hasRA3KindOf() && aiKindOfNew();
+	return t != nullptr && RA3GameObjectTemplate::of(t).hasKindOf() && aiKindOfNew();
 }
 
 Bool RA3Kinds::anyOf(const ThingTemplate *t) const
 {
 	for (Int bit : bits)
-		if (t->hasRA3KindOfBit(bit))
+		if (RA3GameObjectTemplate::of(t).hasKindOfBit(bit))
 			return TRUE;
 	return FALSE;
 }
@@ -375,7 +377,7 @@ Bool RA3Kinds::anyOf(const ThingTemplate *t) const
 Bool RA3Kinds::allOf(const ThingTemplate *t) const
 {
 	for (Int bit : bits)
-		if (!t->hasRA3KindOfBit(bit))
+		if (!RA3GameObjectTemplate::of(t).hasKindOfBit(bit))
 			return FALSE;
 	return TRUE;
 }
@@ -386,7 +388,7 @@ Bool RA3Kinds::allOf(const ThingTemplate *t) const
 //-------------------------------------------------------------------------------------------------
 Bool ra3StatusesFor(const Object *o)
 {
-	if (o == nullptr || o->getRA3WeaponStatuses() == nullptr || !Pathfinder::ra3Rules4Game())
+	if (o == nullptr || RA3ObjectExtension::weaponStatuses(o) == nullptr || !Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_STATUSNAMES_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -422,7 +424,7 @@ RA3Kinds ra3KindsOf(const Sage::XmlView &v, const char *field)
 			if ((words[w] >> b) & 1)
 				if (const char *name = layout().enumName(f->enumIndex, static_cast<Int>(w * 32 + b)))
 				{
-					const Int bit = ThingTemplate::ra3KindOfBit(name);
+					const Int bit = RA3GameObjectTemplate::kindOfBit(name);
 					if (bit >= 0)
 						out.bits.push_back(bit);
 					else
@@ -446,20 +448,17 @@ const ThingTemplate *thingOf(UnsignedInt instanceId)
 	return t;
 }
 
-const UpgradeTemplate *upgradeOf(UnsignedInt instanceId)
+const RA3UpgradeTemplate *upgradeOf(UnsignedInt instanceId)
 {
 	SageAssetManager *mgr = SageAssetManager::active();
-	if (!instanceId || !mgr || !TheUpgradeCenter)
+	if (!instanceId || !mgr || !TheRA3UpgradeCenter)
 		return nullptr;
 	Compiled &c = compiled();
 	auto it = c.upgrades.find(instanceId);
 	if (it != c.upgrades.end())
 		return it->second;
 	const Sage::Asset *a = mgr->find(Sage::hash("UpgradeTemplate"), instanceId);
-	AsciiString name;
-	if (a)
-		name.format("%s%s", Sage::definitionPrefix().c_str(), a->instanceName());
-	const UpgradeTemplate *u = a ? TheUpgradeCenter->findUpgrade(name) : nullptr;
+	const RA3UpgradeTemplate *u = a ? TheRA3UpgradeCenter->findUpgrade(a->instanceName(), mgr->game()) : nullptr;
 	c.upgrades[instanceId] = u;
 	return u;
 }
@@ -792,6 +791,14 @@ const TargetDef *targetOf(const Sage::Asset *asset)
 	t->underAttack = v.boolean("UnderAttack");
 	t->unique = v.boolean("RequireUniqueTarget");
 	t->minDistanceFromEnemy = v.real("MinDistanceFromEnemy");
+	t->beaconType = v.has("Beacon") ? v.integer("Beacon", -1) : -1;
+	if (v.has("Name"))
+		t->targetName = v.string("Name").c_str();
+	t->destroyed = v.boolean("Destroyed");
+	t->minDistanceFromConyardEntrance = v.real("MinDistanceFromConyardEntrance");
+	t->ignoreConyardEntranceTime = v.real("IgnoreMinDistanceFromConyardEntranceForTime");
+	for (const Sage::XmlView &pd : v.list("BuildingPlacementDistance"))
+		t->placementDistances.push_back(pd.real("Distance"));
 	const TargetDef *out = t.get();
 	c.targets[asset] = std::move(t);
 	return out;
@@ -851,6 +858,9 @@ const StateDef *stateOf(const Sage::Asset *asset)
 	// (R8.5) a strategic state's: its targets, its tactics
 	s->maxTargets = v.integer("MaxTargets", 1);
 	s->maxCopies = v.has("MaxRunningCopies") ? v.integer("MaxRunningCopies") : -1;
+	s->maxInactiveCopies = v.has("MaxInactiveCopies") ? v.integer("MaxInactiveCopies") : -1;
+	s->pathfindingCheckType = v.has("PathfindingCheckType") ? v.integer("PathfindingCheckType") : 0;
+	s->cannotAttackTargetReaction = v.has("CannotAttackTargetReaction") ? v.integer("CannotAttackTargetReaction") : 0;
 	for (const Sage::XmlView &t : v.list("TargetHeuristic"))
 		if (const TargetDef *def = targetOf(t.ref("TargetHeuristic")))
 			s->targets.push_back({def, t.integer("Priority", 10)});
@@ -877,6 +887,8 @@ const StateDef *stateOf(const Sage::Asset *asset)
 		tactic.leashSlack = t.real("CombatLeashSlack", 1.5f);
 		tactic.updateTime = t.real("UpdateTime", 1.0f);
 		tactic.useTransports = t.boolean("UseTransports", true);
+		if (t.has("GatherWaypoint"))
+			tactic.gatherWaypoint = t.string("GatherWaypoint").c_str();
 		for (const Sage::XmlView &tt : t.list("TeamTemplate"))
 		{
 			TeamDef team;
@@ -911,12 +923,15 @@ const StateDef *stateOf(const Sage::Asset *asset)
 			}
 			team.filter.compile(tt.child("ObjectFilter"));
 			team.baseDefenseTeam = tt.boolean("IsBaseDefenseTeam");
+			team.registeredObjectSet = tt.integer("RegisteredObjectSet");
+			team.baseDefenseMaxDistance = tt.has("BaseDefenseMaxDistance") ? tt.real("BaseDefenseMaxDistance") : -1.0f;
 			for (const Sage::XmlView &cu : tt.list("CreateUnits"))
 			{
 				TeamDef::Create c;
 				c.thing = thingOf(cu.id("UnitName"));
 				c.minUnits = cu.integer("MinUnits", 1);
 				c.maxUnits = std::max(cu.integer("MaxUnits", 1), c.minUnits);
+				c.experienceLevel = std::max(cu.integer("ExperienceLevel", 1), 1);
 				if (c.thing)
 					team.create.push_back(c);
 			}
@@ -983,12 +998,8 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 			oo.buildName = order.string("Build").c_str();
 			if (!oo.buildName.isEmpty() && TheThingFactory)
 				oo.build = TheThingFactory->findTemplate(AsciiString(Sage::objectName(oo.buildName.str()).c_str()), FALSE);
-			if (!oo.buildName.isEmpty() && !oo.build && TheUpgradeCenter)
-			{
-				AsciiString up;
-				up.format("%s%s", Sage::definitionPrefix().c_str(), oo.buildName.str());
-				oo.upgrade = TheUpgradeCenter->findUpgrade(up);
-			}
+			if (!oo.buildName.isEmpty() && !oo.build && TheRA3UpgradeCenter)
+				oo.upgrade = TheRA3UpgradeCenter->findUpgrade(oo.buildName);
 			oo.account = order.integer("Account", ACCOUNT_SLUSH_FUND);
 			oo.deposit = static_cast<UnsignedInt>(order.integer("Deposit"));
 			op.orders.push_back(oo);
@@ -1061,6 +1072,49 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 	p->usePlayerPowers = v.flag("UsePlayerPowersAtDifficulty", difficulty);
 	p->repairBuildings = v.flag("RepairBuildingsAtDifficulty", difficulty);
 	p->countAsStructure.compile(v.child("CountAsStructureForBuildPurposesFilter"));
+	p->skirmishPersonality = v.boolean("SkirmishPersonality");
+	p->coopPersonality = v.boolean("CoopPersonality");
+	p->canBuildInAlliedBuildRadii = v.boolean("CanBuildInAlliedBuildRadii");
+	p->handleNoPower = v.flag("EmergencyManagerHandleNoPowerAtDifficulty", difficulty);
+	p->secondsTillTargetsExpire = v.real("SecondsTillTargetsExpire", 14.0f);
+	p->buildTechEfficiencyThreshold = v.real("BuildTechEfficiencyThreshold");
+	p->buildTechMinPowerAdvantage = v.real("BuildTechMinPowerAdvantage");
+	p->buildExtraFactoryMinTime = v.real("BuildExtraFactoryMinTime");
+	p->maxStrategicTargets = v.integer("MaxStrategicTargets", 20);
+	p->assaultBeaconRadius = v.real("AssaultBeaconRadius", 250.0f);
+	p->holdObjectBeaconRadius = v.real("HoldObjectBeaconRadius", 200.0f);
+	p->holdPositionBeaconRadius = v.real("HoldPositionBeaconRadius", 250.0f);
+	p->coopMonitorUpdateTime = v.real("CoopMonitorUpdateTime", 1.0f);
+	p->structureSaveChance = difficulty == DIFFICULTY_EASY ? v.real("StructureSaveChanceEasy")
+	                       : difficulty == DIFFICULTY_MEDIUM ? v.real("StructureSaveChanceMedium")
+	                       : v.real("StructureSaveChanceHard");
+	for (const Sage::XmlView &e : v.list("BuildDelayRange"))
+		if (e.flag("Difficulty", difficulty))
+		{
+			p->buildDelayMin = e.real("MinDelay");
+			p->buildDelayMax = e.real("MaxDelay");
+		}
+	for (const Sage::XmlView &e : v.list("UnitBuilderUnitChoiceStrategy"))
+		if (e.flag("Difficulty", difficulty))
+		{
+			p->unitChoiceShape = e.integer("Shape");
+			p->unitChoiceStdDev = e.real("StandardDeviation", 0.25f);
+		}
+	for (const Sage::XmlView &e : v.list("UnitBuilderUnitChoiceStrategyAdaptive"))
+		if (e.flag("Difficulty", difficulty))
+		{
+			p->adaptiveMinEff = e.real("MinEffectiveness");
+			p->adaptiveMaxEff = e.real("MaxEffectiveness", 1.0f);
+			p->adaptiveMinStdDev = e.real("MinStandardDeviation");
+			p->adaptiveMaxStdDev = e.real("MaxStandardDeviation", 0.5f);
+		}
+	for (const Sage::XmlView &e : v.list("UnitBuilderEvaluationDelayRange"))
+		if (e.flag("Difficulty", difficulty))
+		{
+			p->unitEvalMinDelay = e.real("MinDelay");
+			p->unitEvalMaxDelay = e.real("MaxDelay");
+			p->useAllAvailableQueues = e.boolean("UseAllAvailableQueues");
+		}
 	const Personality *out = p.get();
 	c.personalities[key] = std::move(p);
 	return out;
@@ -1121,10 +1175,14 @@ const Army *army(const char *side)
 		a->energyProducer = thingOf(v.id("EnergyProducer"));
 		a->primaryCollector = thingOf(v.id("PrimaryResourceNodeCollector"));
 		a->primaryThingToBuild = thingOf(v.id("PrimaryResourceThingToBuild"));
+		a->secondaryCollector = thingOf(v.id("SecondaryResourceNodeCollector"));
 		a->vehicleRepair = thingOf(v.id("VehicleRepairFacility"));
 		a->navalRepair = thingOf(v.id("NavalRepairFacility"));
 		a->aircraftRepair = thingOf(v.id("AircraftRepairFacility"));
 		a->wall = thingOf(v.id("WallPiece"));
+		for (uint32_t tid : v.ids("TechStructure"))
+			if (const ThingTemplate *ts = thingOf(tid))
+				a->techStructures.push_back(ts);
 		break;
 	}
 	const Army *out = a.get();
@@ -1230,6 +1288,26 @@ const MicroDef *microOf(const Sage::Asset *asset)
 		p.max = d.real("MaximumDelay");
 		m->powerDelays.push_back(p);
 	}
+	m->passiveSearchDistance = v.real("PassiveTargetSearchDistance", 200.0f);
+	m->maxTeamIdleDistanceChange = v.real("MaxTeamIdleDistanceChange", 50.0f);
+	m->retreatMinDistanceToFallback = v.real("RetreatMinDistanceToFallback", 300.0f);
+	m->retreatSpeedBuffer = v.real("RetreatSpeedBuffer");
+	m->maxSecondaryDamageFraction = v.real("MaxSecondaryDamageFraction", 0.25f);
+	m->reverseMove = v.boolean("ReverseMove");
+	m->enterBaseDefenses = v.boolean("EnterBaseDefenses");
+	m->enterBaseDefensesWhenIdle = v.boolean("EnterBaseDefensesWhenIdle");
+	m->canCollectCratesWhenIdle = v.boolean("CanCollectCratesWhenIdle");
+	for (const Sage::XmlView &tb : v.list("TargetBias"))
+	{
+		MicroDef::TargetBias b;
+		b.unit = thingOf(tb.id("UnitName"));
+		b.healthMult = tb.real("HealthMultiplier", 1.0f);
+		b.damageMult = tb.real("DamageMultiplier", 1.0f);
+		b.healthOverride = tb.has("HealthOverride") ? tb.real("HealthOverride") : -1.0f;
+		b.damageOverride = tb.has("DamageOverride") ? tb.real("DamageOverride") : -1.0f;
+		if (b.unit)
+			m->targetBiases.push_back(b);
+	}
 	const MicroDef *out = m.get();
 	c.micros[asset] = std::move(m);
 	return out;
@@ -1281,12 +1359,10 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		if (tell)
 			fprintf(stderr, "[ra3abilities]   command %08X: %s, info %d, power %s\n", id, cmd ? cmd->instanceName() : "?",
 			        info.valid() ? 1 : 0, sp ? sp->instanceName() : "-");
-		if (!info.valid() || !sp || !TheSpecialPowerStore)
+		if (!info.valid() || !sp || !TheRA3SpecialPowerStore)
 			continue;
 		AbilityDef a;
-		AsciiString name;
-		name.format("%s%s", Sage::definitionPrefix().c_str(), sp->instanceName());
-		a.power = TheSpecialPowerStore->findSpecialPowerTemplate(name);
+		a.power = TheRA3SpecialPowerStore->findSpecialPowerTemplate(sp->instanceName(), mgr->game());
 		if (!a.power)
 			continue;
 		a.command = cmd->instanceName();
@@ -1347,6 +1423,9 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		a.hasMaxUpdatables = info.has("MaxUpdatables");
 		a.updateObject = thingOf(info.id("UpdateObject"));    // (rules 4, E149 12-05, spec E) the magnetic satellite's beam
 		a.maxUpdatables = a.hasMaxUpdatables ? info.integer("MaxUpdatables") : 0;
+		if (const Sage::Asset *nextCmd = info.ref("NextLogicCommand"))
+			a.nextLogicCommand = nextCmd->instanceName();
+		a.objectFilter.compile(info.child("ObjectFilter"));
 		const Sage::XmlView w = info.child("SpecialPowerWeapon");
 		if (w.valid())
 		{
@@ -1356,6 +1435,7 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 			// (rules 4, E132 12-01) IsDisablingAttack, AffectsSelf, where an AOE goes, its block, where a targetless one is centred
 			a.disabling = w.boolean("IsDisablingAttack");
 			a.affectsSelf = w.boolean("AffectsSelf");
+			a.toggleShortRangeForcesTarget = w.boolean("ToggleShortRangeTargetForcesTarget");
 			const char *pref = w.enumName("AoeAttackPowerLocationPreference");
 			a.locPref = pref && strcmp(pref, "PREFER_CENTER_OF_ENEMIES") == 0 ? 1 : pref && strcmp(pref, "PREFER_MAXIMUM_DAMAGE") == 0 ? 2 : 0;
 			a.blockTime = w.real("AoeAttackPowerBlockAreaAfterActivationTime");
@@ -1498,6 +1578,12 @@ void sweepTracked(UnsignedInt now)
 Bool informTargetNew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_INFORM_TARGET_OLD");
+	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool campaignSkirmishAINew()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD");
 	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 

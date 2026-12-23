@@ -78,6 +78,8 @@ public:
 	/// returns the actual amount withdrawn, which may be less than you want. (sorry, can't go into debt...)
 	UnsignedInt withdraw(UnsignedInt amountToWithdraw, Bool playSound = TRUE);
 	void deposit(UnsignedInt amountToDeposit, Bool playSound = TRUE, Bool trackIncome = TRUE);
+	/// OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings SharedMoneyTransactionCategories, 0x8493A0 / 0x841590, E1 + E2)
+	void depositRA3Category(UnsignedInt amountToDeposit, Int category, Bool playSound = TRUE, Bool trackIncome = TRUE);
 
 	void setStartingCash(UnsignedInt amount);
 	void updateIncomeBucket();

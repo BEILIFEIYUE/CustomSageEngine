@@ -25,6 +25,20 @@
 class Object;
 class PathNode;
 
+struct PathfindLocoProps
+{
+	LocomotorSurfaceTypeMask m_surfaces;
+	Bool m_downhillOnly;
+
+	PathfindLocoProps( LocomotorSurfaceTypeMask surfaces = NO_SURFACES, Bool downhillOnly = FALSE )
+		: m_surfaces( surfaces ), m_downhillOnly( downhillOnly ) { }
+	PathfindLocoProps( const LocomotorSet &set )
+		: m_surfaces( set.getValidSurfaces() ), m_downhillOnly( set.isDownhillOnly() ) { }
+
+	LocomotorSurfaceTypeMask getValidSurfaces() const { return m_surfaces; }
+	Bool isDownhillOnly() const { return m_downhillOnly; }
+};
+
 struct ClosestPointOnPathInfo
 {
 	Real								distAlongPath;
@@ -54,7 +68,7 @@ public:
 	void optimizeGroundPath( Bool crusher, Int diameter );			///< Optimize the ground path to discard redundant nodes
 
 	/// Given a location, return nearest location on path, and along-path dist to end as function result
-	void computePointOnPath( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D& pos, ClosestPointOnPathInfo& out);
+	void computePointOnPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D& pos, ClosestPointOnPathInfo& out);
 
 	/// Given a location, return nearest location on path, and along-path dist to end as function result
 	void peekCachedPointOnPath( Coord3D& pos ) const {pos = m_cpopOut.posOnPath;}

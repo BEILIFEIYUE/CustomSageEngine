@@ -36,24 +36,26 @@
 
 #pragma once
 
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
 
-class FXList;
-class SpecialPowerTemplate;
+class RA3FXList;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3EjectPassengersUpdateModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	Real m_startAbilityRange = 0.0f;    ///< 0: anywhere
 	UnsignedInt m_timePerPassenger = 30;
 	Real m_speed = 10.0f;               ///< per Red Alert 3 frame
 	Real m_height = 100.0f;
 	Real m_apexHeight = 0.0f;           ///< (the man-cannon) how much higher it goes on its way up
-	const FXList *m_ejectionFX = nullptr;
+	Real m_radius = 0.0f;               ///< OpenCNC (0x7D3E80 md+248 Radius)
+	const RA3FXList *m_ejectionFX = nullptr;
 	AsciiString m_ejectionBoneName;     ///< OpenCNC (RAU +276 EjectionBoneName)
 	Coord3D m_ejectionBoneOffset = { 0.0f, 0.0f, 0.0f }; ///< OpenCNC (RAU +284 EjectionBoneOffset)
 	Bool m_runOffMapWhenDone = FALSE;   ///< OpenCNC (RAU +288 RunOffMapWhenDone)
@@ -64,7 +66,8 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3EjectPassengersUpdate : public SpecialPowerUpdateModule
+class RA3EjectPassengersUpdate : public UpdateModule,
+                                 public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3EjectPassengersUpdate, "RA3EjectPassengersUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3EjectPassengersUpdate, RA3EjectPassengersUpdateModuleData )
@@ -73,27 +76,26 @@ public:
 	RA3EjectPassengersUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return m_state != STATE_IDLE || !m_flying.empty(); }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE; }
-	virtual Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const override { return sp != nullptr && getRA3EjectPassengersUpdateModuleData()->m_specialPowerTemplate == sp; }
+	virtual Bool isPowerCurrentlyInUse() const override { return m_state != STATE_IDLE; }
+	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3EjectPassengersUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
+	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }
+	virtual void onDelete() override;
 
 	static Bool hiddenFlight();   ///< (GGC_RA3_EJECT_HIDDEN=1: those in the air hidden, as before)
+	static void updateOrphanedFlights(); ///< Continue mid-air trajectories if the launching transport died or was deleted
+	static void clearOrphanedFlights();  ///< Clear any orphaned flights on GameLogic::reset
+	void callOffOnCommand();      ///< OpenCNC (0x773E10): cancel active/blocked eject sequence when unit receives a new command
 
 private:
-	enum State { STATE_IDLE, STATE_APPROACH, STATE_EJECTING };
+	enum State { STATE_IDLE, STATE_APPROACH, STATE_FACE, STATE_EJECTING };
 	struct Flying
 	{
 		ObjectID id;
@@ -106,9 +108,12 @@ private:
 		UnsignedInt fallFrame = 0;
 		Real topZ = 0.0f;
 	};
+	static void moveFlyingWithApex(Object *passenger, const Flying &f, Real apexHeight, UnsignedInt now);
+	static void landPassenger(Object *passenger, const Coord3D &pos, ObjectID launcherId);
+	void handOffOrphanedFlights();
 	void moveFlying(Object *passenger, const Flying &f, UnsignedInt now) const;
 
-	void ejectOne();
+	Bool ejectOne();
 	void land(Object *passenger, const Coord3D &pos);
 
 	Int m_state;
@@ -117,6 +122,10 @@ private:
 	UnsignedInt m_nextEject;
 	UnsignedInt m_ejected;        ///< this time
 	Bool m_moving;
+	Real m_ejectAngle = 0.0f;     ///< OpenCNC (0x753320 / 0x7D3E80 +188)
+	Real m_stepAngle = 0.0f;      ///< OpenCNC (0x753320 / 0x7D3E80 +192 = 2*pi / initialContainCount)
+	Bool m_cooldownTriggered = FALSE; ///< OpenCNC (0x7D3E80 markChannelC4)
 	UnsignedInt m_walkFrom = 0;	///< (rules 4, SM-17) when its walk into range was given (not saved: Red Alert 3 has no saves yet)
+	UnsignedInt m_faceUntil = 0;	///< OpenCNC (RA3 1.12 parity S3: 0x008107C0 state 87 SA_AIFaceTargetState before trigger)
 	std::vector<Flying> m_flying;
 };

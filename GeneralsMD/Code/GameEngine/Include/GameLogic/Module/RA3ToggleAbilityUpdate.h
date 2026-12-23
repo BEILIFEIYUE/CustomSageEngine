@@ -45,11 +45,12 @@
 #pragma once
 
 #include "Common/ModelState.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/Module/UpdateModule.h"
 
 #include <vector>
 
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 class AIUpdateInterface;
 
 //-------------------------------------------------------------------------------------------------
@@ -66,17 +67,13 @@ public:
 		Int locomotorSet = -1;     ///< LocomotorSetType, -1 none
 		std::vector<Int> disabled; ///< (R5.13) DisabledType, while in it
 		AsciiString luaEvent;      ///< (R10.10) the scripts' OnGenericEvent on entering it
-		// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6) its Module list (70B170): a SwitchLocomotorUpdate
-		// (SWITCHLOCO:<set>:<MinimumHealth>:<frames>) and a LoseHealthUpdate (WAKE:LOSEHEALTH), woken on entering, asleep on leaving
-		Int ra3SwitchSet = -1;            ///< LocomotorSetType of its SwitchLocomotorUpdate, -1 none
-		Real ra3SwitchMinHealth = 0.0f;   ///< its MinimumHealth (as the data holds it)
-		UnsignedInt ra3SwitchFrames = 15; ///< its UpdatePeriod's frames (truncated)
+		std::vector<AsciiString> ra3WakeSwitchLocoIds; ///< SwitchLocomotorUpdate ModuleIds woken on entering, asleep on leaving
 		Bool ra3WakeLoseHealth = FALSE;   ///< its list names the LoseHealthUpdate
 		AsciiString ra3AIModule;          ///< (rules 4, E168 12-06, FIRSTMODULE) AIMODULE:<tag>, its AI module (AIUpdateModuleId), empty none
 		std::vector<AsciiString> activeGeometries; ///< Uprising <ActiveGeometry> list (RU1-10: 0x6FEBF0): GEOMETRY:<shapeName>
 	};
 
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	std::vector<State> m_states;
 	AsciiString m_triggerModifier;
 	UnsignedInt m_unpackFrames = 0;   ///< (R5.13) to a state but the first
@@ -95,7 +92,8 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3ToggleAbilityUpdate : public SpecialPowerUpdateModule
+class RA3ToggleAbilityUpdate : public UpdateModule,
+                               public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ToggleAbilityUpdate, "RA3ToggleAbilityUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ToggleAbilityUpdate, RA3ToggleAbilityUpdateModuleData )
@@ -104,19 +102,13 @@ public:
 	RA3ToggleAbilityUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return FALSE; }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return FALSE; }
+	virtual Bool isPowerCurrentlyInUse() const override { return FALSE; }
 
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
@@ -126,7 +118,7 @@ public:
 	/// the state it is in (0: the first)
 	Int getState() const { return m_state; }
 	/// (R7.6) the state of an object's toggle of that power (0: the first), -1 if it has none (the interface's button)
-	static Int stateOf( const Object *obj, const SpecialPowerTemplate *sp );
+	static Int stateOf( const Object *obj, const RA3SpecialPowerTemplate *sp );
 	/// (R10.10) the scripts' events of the states an object's toggle abilities are in (LUA:)
 	static void luaEventsOf( const Object *obj, std::vector<AsciiString> &out );
 	/// OpenCNC (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) a toggle of that power unpacking or packing up: its unit stays
@@ -154,7 +146,7 @@ private:
 	void switchTo( Int next );
 	void giveCommandBack();	///< (test11b T3 / T4) RECONSTITUTE_STORED_COMMAND: the unit's command again
 	/// (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) the ability machine's steps: a press, the switch, the end, the call-off
-	Bool ra3FlowPress( const SpecialPowerTemplate *sp );
+	Bool ra3FlowPress( const RA3SpecialPowerTemplate *sp );
 	void ra3FlowSwitch( Int next, Bool handOver, Bool atPress );
 	void ra3FlowDone( Bool handOver, Bool atPress );
 	void ra3FlowEnd();
@@ -164,9 +156,6 @@ private:
 	/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 70B170 E1) a state's Module list woken (entering it:
 	/// the next frame) or put to sleep for good (leaving it)
 	void ra3ListWake( Int state, Bool on );
-	/// (rules 4, BHR-4; 7BC7D0 E1) the SwitchLocomotorUpdate's look at the health, when due; the sleep the update returns with it
-	void ra3LocoStep();
-	UpdateSleepTime ra3LocoSleep( UpdateSleepTime base ) const;
 	UpdateSleepTime ra3UpdateBase();	///< (R5.13 / R40D-5) the update before package 9 (unpacked, packed up)
 	enum { RA3_FLOW_NONE = 0, RA3_FLOW_UNPACK = 1, RA3_FLOW_PACK = 2 };
 
@@ -176,7 +165,6 @@ private:
 	Int m_flowStage;              ///< (rules 4, R40D-5) RA3_FLOW_NONE, _UNPACK (to switch to m_flowNext at m_flowEnd), _PACK
 	Int m_flowNext;               ///< (rules 4, R40D-5) the state it switches to once unpacked
 	UnsignedInt m_flowEnd;        ///< (rules 4, R40D-5) when its unpacking / packing up is over
-	UnsignedInt m_ra3LocoCheck;   ///< (rules 4, E153 12-05, BHR-4) when its SwitchLocomotorUpdate looks at the health next, 0 never
 	Bool m_ra3Swapped = FALSE;    ///< (rules 4, E168 12-06, FIRSTMODULE) the last switch handed the object to another AI module (not saved)
 	Bool m_ra3LoadedOld = FALSE;  ///< (rules 4, E168 12-06, FIRSTMODULE) loaded from a save before version 5 (loadPostProcess)
 };

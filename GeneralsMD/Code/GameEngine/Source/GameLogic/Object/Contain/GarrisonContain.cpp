@@ -47,6 +47,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/GarrisonContain.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
 
@@ -556,7 +557,6 @@ GarrisonContain::~GarrisonContain()
 // ------------------------------------------------------------------------------------------------
 Bool GarrisonContain::isValidContainerFor(const Object* obj, Bool checkCapacity) const
 {
-
 	// extend functionality // this just tests kindof masks
 	if( OpenContain::isValidContainerFor( obj, checkCapacity ) == false )
 		return false;
@@ -1232,11 +1232,6 @@ void GarrisonContain::recalcApparentControllingPlayer()
 
 		Player* controller = rider->getControllingPlayer();
 		Team *team = controller ? controller->getDefaultTeam() : nullptr;
-		// (OpenCNC, Red Alert 3: a player's own building, a bunker, stays the player's whoever is inside; a civilian
-		// one goes to whoever garrisoned it)
-		const Player *original = m_originalTeam ? m_originalTeam->getControllingPlayer() : nullptr;
-		if (TheGlobalData->m_ra3Only && original && original->isPlayableSide())
-			team = nullptr;
 		if( team )
 		{
 			getObject()->setTeam( team );
@@ -1274,36 +1269,6 @@ void GarrisonContain::recalcApparentControllingPlayer()
 			draw->setModelConditionState( MODELCONDITION_GARRISONED );
 		else
 			draw->clearModelConditionState( MODELCONDITION_GARRISONED );
-
-		// OpenCNC (Red Alert 3, 2026-10-28): a civilian building's garrison flag on its roof (Includes/
-		// GarrisonFlagArmor*Draw.xml: GARRISONED with USER_1 the Allies' flag, USER_2 the Soviets', USER_3 the Empire's).
-		// Red Alert 3 sets those by ModelConditionUpgrade from its owner's faction upgrade (BaseCivilianStructure:
-		// Upgrade_AlliesFaction ..., each PlayerTemplate's InitialUpgrade), which the players here have not got: here by
-		// the side of whoever is inside (the original, test2 f1580: the hotel garrisoned by the Allies flies their flag)
-		if (TheGlobalData->m_ra3Only)
-		{
-			const Player *original = m_originalTeam ? m_originalTeam->getControllingPlayer() : nullptr;
-			if (!(original && original->isPlayableSide()))
-			{
-				ModelConditionFlags sides, side;
-				sides.set( MODELCONDITION_USER_1 );
-				sides.set( MODELCONDITION_USER_2 );
-				sides.set( MODELCONDITION_USER_3 );
-				if ( setModelGarrisoned )
-				{
-					const Player *p = getContainList().front()->getControllingPlayer();
-					const AsciiString s = p ? p->getSide() : AsciiString::TheEmptyString;
-					if ( s == "Allies" )
-						side.set( MODELCONDITION_USER_1 );
-					else if ( s == "Soviet" )
-						side.set( MODELCONDITION_USER_2 );
-					else if ( s == "Japan" )
-						side.set( MODELCONDITION_USER_3 );
-				}
-				draw->clearAndSetModelConditionFlags( sides, side );
-			}
-		}
-
 
 		// Handle the team color that is rendered
 		const Player* controller = getApparentControllingPlayer(ThePlayerList->getLocalPlayer());
@@ -1753,9 +1718,8 @@ Bool GarrisonContain::isPassengerAllowedToFire( ObjectID id ) const
 {
 
   const Object *self = getObject();
-  if ( self && self->isDisabledByType( DISABLED_SUBDUED ) && !Object::ra3FreezeTypeOn() )	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze
+  if ( self && self->isDisabledByType( DISABLED_SUBDUED ) )
     return FALSE;
-	// (OpenCNC, Red Alert 3) those that do not let them
 	if ( getGarrisonContainModuleData()->m_passengersHoldFire )
 		return FALSE;
 

@@ -43,28 +43,36 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/Module/RA3AnimationSoundClientBehavior.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/RA3DrawScripts.h"
 #include "GameClient/RA3GameAPI.h"
+#include "GameClient/RA3TacticalUIData.h"
+#include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/View.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "Common/INI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
-#include "GameLogic/Module/RA3DisguiseUpdate.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
+#include "GameLogic/Module/RA3SpecialDisguiseUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
+#include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "Common/FramePacer.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Locomotor.h"
@@ -83,6 +91,11 @@
 #include "WWMath/matrix4.h"
 #include "WWMath/sphere.h"
 #include "gfxprogram.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #include <cmath>
 #include <cstddef>
@@ -450,6 +463,7 @@ struct DrawStates
 		std::string bone;
 		float mass = 1.0f, spin = 0.0f, bounce = 0.3f, friction = 0.5f, staticFriction = 0.5f, half = 2.0f;
 		float linearDrag = 0.0f, angularDrag = 0.05f;
+		int contactTag = 0;         // DynamicsContactTag (0x8DD3A0 / 0x8ED6B0)
 		bool hasOffset = false;
 		float offset[3] = {0, 0, 0};
 		float rot[4] = {0, 0, 0, 1};
@@ -468,6 +482,11 @@ struct DrawStates
 	bool dynamics = false;
 	bool dynamicsInitiallyActive = true;
 	int dynamicsCollision = 0;
+	int dynamicsDrawPriority = 2;   // DynamicsDrawPriority: 0=REMOVABLE, 1=REMOVE_ONLY_IF_NEEDED, 2=MUST_BE_DRAWN (default 2)
+	int dynamicsLodPriority = 0;    // EffectsLODType: 0=VERY_LOW..4=ULTRA_HIGH (default 0)
+	bool hasDynamicsUpdate = false;
+	int dynamicsUpdateContactTag = 0;
+	int dynamicsUpdateDrawPriority = 0;
 	float dynamicsClearanceMaxHeight = 0.0f;
 	float dynamicsMaxLifetime = 0.0f;
 	std::vector<DynamicsBone> dynamicsBones;
@@ -1028,6 +1047,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		return it->second.get();
 	std::unique_ptr<DrawStates> ds;
 	const Sage::Asset *go = mgr ? mgr->find(Sage::hash("GameObject"), gameObjectId) : nullptr;
+	if (!go && TheSageAssetManager && TheSageAssetManager != mgr)
+		go = TheSageAssetManager->find(Sage::hash("GameObject"), gameObjectId);
 	const std::vector<Sage::TokenObject> draws = go ? Sage::TokenObject::root(*go).list("Draws") : std::vector<Sage::TokenObject>();
 	if (index >= 0 && index < (Int)draws.size())
 	{
@@ -1039,6 +1060,15 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			ds->moduleTag = nameOrHash(d, "id");
 		readDrawStatusRule(d, ds->statusRule);
 		const Sage::TokenObject goRoot = Sage::TokenObject::root(*go);
+		for (const Sage::TokenObject &bm : goRoot.list("Behaviors"))
+		{
+			if (bm.isType("DynamicsUpdate"))
+			{
+				ds->hasDynamicsUpdate = true;
+				ds->dynamicsUpdateContactTag = bm.getInt("ContactTag", 0);
+				ds->dynamicsUpdateDrawPriority = bm.getInt("DrawPriority", 0);
+			}
+		}
 		const Sage::TokenObject goShadow = single(goRoot, "ShadowInfo");
 		// W3DPropDraw / PropDraw (0x0042A780, 0x008E92E0): inherits DrawModuleData directly, single Model, falls back to GameObject ShadowInfo
 		if (d.isType("W3DPropDraw") || d.isType("PropDraw"))
@@ -1239,6 +1269,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 			ds->dynamics = true;
 			ds->dynamicsInitiallyActive = d.getBool("InitiallyActive", true);
 			ds->dynamicsCollision = d.getInt("Collision", 0);
+			ds->dynamicsDrawPriority = d.getInt("DrawPriority", 2);
+			ds->dynamicsLodPriority = d.getInt("LODPriority", 0);
 			ds->dynamicsClearanceMaxHeight = d.getFloat("ClearanceMaxHeight", 0.0f);
 			ds->explodiness = d.getFloat("Explodiness");
 			ds->fling = d.getFloat("FlingPerturbation");
@@ -1304,6 +1336,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				b.spin = bv.getFloat("Spinniness", 0.0f);
 				b.linearDrag = std::max(0.0f, std::min(1.0f, bv.getFloat("LinearDrag", 0.0f)));
 				b.angularDrag = std::max(0.0f, std::min(1.0f, bv.getFloat("AngularDrag", 0.05f)));
+				b.contactTag = bv.getInt("ContactTag", 0);
 				b.bounce = bv.has("Bounce") ? bv.getFloat("Bounce", 0.3f) : bv.getFloat("Bounciness", 0.3f);
 				b.friction = bv.has("DynamicFriction") ? bv.getFloat("DynamicFriction", 0.5f) : bv.getFloat("KineticFriction", 0.5f);
 				b.staticFriction = bv.getFloat("StaticFriction", b.friction);
@@ -2037,14 +2070,14 @@ static bool ra3OwnAimOn()
 }
 
 /// (rules 4, E148 12-05, DRW-1 / DRW-5; a1 cal: the Javelin fired in its default state) the conditions the logic's animation state is
-/// picked by: the drawable's with Red Alert 3's own derived from them as the draw takes them (Drawable::getDrawConditions:
+/// picked by: the drawable's with Red Alert 3's own derived from them as the draw takes them (RA3DrawableExtension::getDrawConditions:
 /// FIRING_OR_PREATTACK_x, FIRING_OR_RELOADING_x, ENGAGED, AIM_HIGH, the turns...; the original's are real model conditions), but
 /// SELECTED (the local player's: never in the logic)
 ModelConditionFlags logicAnimConditions(const Drawable *draw, const ModelConditionFlags &condition)
 {
 	if (draw == nullptr)
 		return stateConditions(condition);
-	ModelConditionFlags now = draw->getDrawConditions();
+	ModelConditionFlags now = RA3DrawableExtension::getDrawConditions(draw);
 	if (!condition.test(MODELCONDITION_SELECTED))
 		now.set(MODELCONDITION_SELECTED, 0);
 	// OpenCNC (rules 4, E201 12-07, 8b-2: R47A-20..22 M-c, MCB1-1) those the original's logic sets itself, the object's own, not the
@@ -2180,6 +2213,7 @@ struct Runtime
 	int modelState = -1, animState = -1;
 	int pendingState = -1;          // (V4, step 3) while a transition plays (animState): the state after it
 	const RA3Render::Model *model = nullptr;
+	bool deferClearModel = false;   // keep previous model during transition to a Model=None state (Mirage TRANS_FromField)
 	int turretPivot = -1, pitchPivot = -1;
 	struct TurretBonePair
 	{
@@ -2194,6 +2228,7 @@ struct Runtime
 	float startFrame = 0;
 	std::map<std::string, bool> permanent;      // sub-object -> shown (permanent across all states)
 	std::map<std::string, bool> stateSubObjects;// sub-object -> shown (cleared on ModelConditionState change unless RetainSubObjects: 0x0090C3A0)
+	std::map<std::string, bool> destructionBones; // BuildingDestructionBehavior piece bone -> shown (0x6E1E80)
 	bool terrainLike = false;                   // (R10.10) a TERRAIN_LIKE_GROUND_OBJECT: lifted over the ground
 	bool scriptHidden = false;                  // CurDrawableHideModule / CurDrawableShowModule
 	uint32_t variationSeed = 0;                 // deterministic per-drawable model variation index (0x008E8F90)
@@ -2213,7 +2248,7 @@ struct Runtime
 		float dist = 0.0f, vel = 0.0f;
 	};
 	std::vector<RecoilSlot> recoils;
-	UnsignedInt lastWeaponShotFrame[RA3ModelDrawModuleData::MAX_WEAPON_SLOTS] = {};
+	UnsignedInt lastWeaponShotFrame[RA3_WEAPONSLOT_COUNT] = {};
 	// W3DTruckDraw & W3DTankDraw runtime state
 	float frontWheelRot = 0.0f, rearWheelRot = 0.0f;
 	float cabRot = 0.0f, trailerRot = 0.0f;
@@ -2247,6 +2282,8 @@ struct Runtime
 		bool paused = false;        // (2026-10-28) not emitting: the drawable hidden or in the fog
 	};
 	std::vector<ActiveParticles> particles;
+	std::vector<ActiveParticles> autoParticles; // AutoParticleSystemSettings (0x90BAC0)
+	uint8_t autoParticleMask = 0;
 	bool particlesDirty = true;
 	uint32_t random = 1;
 	UnsignedInt lastRenderTime = 0;
@@ -2289,6 +2326,9 @@ struct Runtime
 		float invMass = 1.0f, invInertia = 1.0f;
 		float linearDrag = 0.0f, angularDrag = 0.05f;
 		float half = 2, bounce = 0.3f, friction = 0.5f;
+		int contactTag = 0;
+		bool hitWater = false;
+		bool hitGround = false;
 	};
 	struct ActiveJoint
 	{
@@ -2319,7 +2359,7 @@ struct Runtime
 	float fxFrame = -1;
 	// (the miner module) the object's dock with a turntable (asked once), the table's pivot in the model drawn
 	bool dockAsked = false;
-	DockUpdateInterface *dock = nullptr;
+	const RA3QueueDockBehavior *dock = nullptr;
 	const RA3Render::Model *tableModel = nullptr;
 	int tablePivot = -1;
 
@@ -2400,7 +2440,7 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87, 539060 / R52-33 520460, E2) out of time in the Chronal Rift
 	// (or a placement ghost's BuildPlacementShader): against an attribute modifier's by Priority, the higher (of equal ones the later-pushed)
-	if (const Sage::Asset *rift = draw->getRA3RiftShader())
+	if (const Sage::Asset *rift = RA3DrawableExtension::riftShader(draw))
 	{
 		const RA3Render::ShaderOverride *o = RA3Render::shaderOverride(rift);
 		if (o && (!options.shaderOverride || RA3Render::shaderOverridePriority(o) >= RA3Render::shaderOverridePriority(options.shaderOverride)))
@@ -2410,7 +2450,7 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 	if (ds && (!ds->affectedByStealth || (ds->invertStealthOpacity && !ds->disguise)))
 	{
 		Drawable *mut = const_cast<Drawable *>(draw);
-		const Real explicitOp = mut->friend_getExplicitOpacity() * draw->ra3TimedOpacity();
+		const Real explicitOp = mut->friend_getExplicitOpacity() * RA3DrawableExtension::timedOpacity(draw);
 		if (!ds->affectedByStealth)
 			opacity = explicitOp;
 		else
@@ -2551,8 +2591,58 @@ void startAnimation(Runtime &r, bool keepTime)
 		r.animTime = 0;
 }
 
+/// Retail RA3 1.12 client sub-frame interpolation (0x008F3850 *(float *)(TheGameClient + 96) & 0x006F6CB0 a3=0 render clock):
+/// smooths 15 Hz GameLogic construction/unpack state across 60-144+ Hz render frames unless GGC_RA3_UNPACK_SMOOTH_ANIM_OLD=1
+/// or GGC_RA3_LOGIC_CLOCK=1.
+static bool unpackSmoothAnimOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_SMOOTH_ANIM_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(old != nullptr && old[0] == '1');
+}
+
+static float clientSubFrameAlphaNow()
+{
+	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	if (logicClock || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isGamePaused())
+		return 0.0f;
+	static UnsignedInt s_trackedFrame = ~0u;
+	static UnsignedInt s_frameStartMs = 0u;
+	const UnsignedInt curFrame = TheGameLogic->getFrame();
+	const UnsignedInt nowMs = RA3Render::clientMilliseconds();
+	if (curFrame != s_trackedFrame)
+	{
+		s_trackedFrame = curFrame;
+		s_frameStartMs = nowMs;
+	}
+	const float elapsedSec = nowMs >= s_frameStartMs ? (float)(nowMs - s_frameStartMs) * 0.001f : 0.0f;
+	const float alpha = elapsedSec * (float)LOGICFRAMES_PER_SECOND;
+	return alpha < 0.0f ? 0.0f : (alpha > 1.0f ? 1.0f : alpha);
+}
+
+static float smoothConstructionPercentOf(const Object *obj, float subFrameAlpha)
+{
+	if (!obj)
+		return 0.0f;
+	Real pct = obj->getConstructionPercent();
+	if (const RA3StructureUnpackUpdate *upk = RA3StructureUnpackUpdate::of(obj))
+	{
+		if (upk->isActive())
+			return upk->ra3ClientSmoothFraction(subFrameAlpha) * 100.0f;
+		pct += subFrameAlpha * upk->ra3ClientPercentPerFrame();
+	}
+	else if (subFrameAlpha > 0.0f && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !obj->testStatus(OBJECT_STATUS_SOLD))
+	{
+		const Player *p = obj->getControllingPlayer();
+		const Real totalFrames = p ? (Real)obj->getTemplate()->calcTimeToBuild(p) : 0.0f;
+		if (totalFrames > 0.0f)
+			pct += subFrameAlpha * (100.0f / totalFrames);
+	}
+	return pct < 0.0f ? 0.0f : (pct > 100.0f ? 100.0f : (float)pct);
+}
+
 /// the frame of the animation now; `done` when a one-shot one has played to its end
-float animationFrame(const Runtime &r, const Object *obj, bool &done)
+float animationFrame(const Runtime &r, const Object *obj, bool &done, float subFrameAlpha = 0.0f)
 {
 	done = false;
 	const AnimState *as = currentAnimState(r);
@@ -2563,9 +2653,25 @@ float animationFrame(const Runtime &r, const Object *obj, bool &done)
 		return 0;
 	const float n = (float)e.anim->frameCount, last = n - 1;
 	const float rate = e.anim->frameRate ? (float)e.anim->frameRate : 30.0f;
-	// a building going up: its build-up animation follows the construction
-	if (as->cond.unpacking && obj && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
-	    (e.mode == MODE_ONCE || e.mode == MODE_MATCH_UNPACKING || e.mode == MODE_MANUAL || e.mode == MODE_PLAY_TO_FRAME))
+	// Retail RA3 1.12 W3DModelDraw::pose (0x0090ECF0):
+	// - case 7 (MODE_MATCH_UNPACKING): queries 0x006FD550 -> 0x006F6CB0(unpack, &frac, a3=0) using live render-clock progress
+	//   (falling back to smooth interpolated constructionPercent when no active StructureUnpackUpdate is present).
+	// - case 2 (MODE_ONCE), MODE_MANUAL, MODE_PLAY_TO_FRAME: advance smoothly at render dt via r.animTime (NEVER snapped to
+	//   15 Hz obj->getConstructionPercent()!).
+	if (unpackSmoothAnimOn())
+	{
+		if (e.mode == MODE_MATCH_UNPACKING && obj)
+		{
+			const float effAlpha = r.animPaused ? 0.0f : subFrameAlpha;
+			if (const RA3StructureUnpackUpdate *upk = RA3StructureUnpackUpdate::of(obj))
+				if (upk->isActive())
+					return upk->ra3ClientSmoothFraction(effAlpha) * last;
+			if (obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				return (smoothConstructionPercentOf(obj, effAlpha) * 0.01f) * last;
+		}
+	}
+	else if (as->cond.unpacking && obj && obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+	         (e.mode == MODE_ONCE || e.mode == MODE_MATCH_UNPACKING || e.mode == MODE_MANUAL || e.mode == MODE_PLAY_TO_FRAME))
 	{
 		Real pct = obj->getConstructionPercent();
 		pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
@@ -2580,11 +2686,14 @@ float animationFrame(const Runtime &r, const Object *obj, bool &done)
 		// how much of a full one it holds (its cells sink into the ground one by one: the first frame full, the last
 		// empty)
 		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
+		const RA3OreNodeBehavior *oreNode = obj ? RA3OreNodeBehavior::of(obj) : nullptr;
 		const SupplyWarehouseDockUpdate *w =
-			obj ? static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)) : nullptr;
-		if (w && w->getStartingBoxes() > 0)
+			(!oreNode && obj) ? static_cast<const SupplyWarehouseDockUpdate *>(obj->findUpdateModule(warehouseKey)) : nullptr;
+		const Int startBoxes = oreNode ? oreNode->getStartingBoxes() : (w ? w->getStartingBoxes() : 0);
+		const Int curBoxes = oreNode ? oreNode->getBoxesStored() : (w ? w->getBoxesStored() : 0);
+		if (startBoxes > 0)
 		{
-			const float held = (float)w->getBoxesStored() / (float)w->getStartingBoxes();
+			const float held = (float)curBoxes / (float)startBoxes;
 			return (1.0f - (held < 0 ? 0 : held > 1 ? 1 : held)) * last;
 		}
 		return r.startFrame;
@@ -2641,6 +2750,12 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 	static const bool off = getenv("GGC_RA3_DYNAMICS") && getenv("GGC_RA3_DYNAMICS")[0] == '0';
 	if (off || !ds.dynamics || !r.model || r.pivots.empty())
 		return;
+	if (RA3VisualSettings6::drawParityOn())
+	{
+		const int effLod = RA3VisualSettings6::configuredEffectsLOD();
+		if ((ds.dynamicsDrawPriority == 0 && effLod < 2) || ds.dynamicsLodPriority > effLod)
+			return;
+	}
 	const size_t pivots = r.pivots.size();
 	auto qconj = [](const float q[4], float out[4])
 	{
@@ -2698,6 +2813,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 			body.half = b.half;
 			body.bounce = b.bounce;
 			body.friction = b.friction;
+			body.contactTag = b.contactTag != 0 ? b.contactTag : ds.dynamicsUpdateContactTag;
 			// RAU 1.0 E2 (0x008AC250 -> 0x00921DA0 -> 0x009217F0 -> 0x00A2F4E0):
 			// v = (comWorld - originWorld) * Explodiness + Vec3(rand(-Fling, +Fling)); w from Spinniness.
 			const float offVec[3] = {body.p[0] - objectPos.x, body.p[1] - objectPos.y, body.p[2] - objectPos.z};
@@ -2820,6 +2936,19 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 		const int subSteps = std::max(1, std::min(4, (int)ceilf(totalStep * 60.0f)));
 		const float step = totalStep / (float)subSteps;
 		const bool hasJoints = !r.joints.empty();
+		auto fireContactFX = [](int tagA, int tagB, float force, float x, float y, float z)
+		{
+			if (tagA <= 0 || tagB <= 0 || !RA3VisualSettings6::drawParityOn())
+				return;
+			const uint32_t fx = RA3VisualSettings6::lookupContactFX(tagA, tagB, force);
+			if (fx != 0)
+			{
+				Coord3D pos = {x, y, z};
+				Matrix3D mtx(true);
+				mtx.Set_Translation(Vector3(x, y, z));
+				RA3FXListStore::playFXListById(fx, &pos, &mtx, nullptr, nullptr, nullptr);
+			}
+		};
 		for (int sub = 0; sub < subSteps; ++sub)
 		{
 			for (Runtime::Body &b : r.bodies)
@@ -2834,6 +2963,16 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 					b.v[c] *= linKeep;
 					b.w[c] *= angKeep;
 					b.p[c] += b.v[c] * step;
+				}
+				// 0x8ED6B0: water surface crossing triggers DynamicsContactTagMapping (WATER=2, bodyTag, force=100.0) once per body.
+				if (!b.hitWater && b.contactTag > 0 && TheTerrainLogic && RA3VisualSettings6::drawParityOn())
+				{
+					Real waterZ = 0.0f;
+					if (TheTerrainLogic->isUnderwater(b.p[0], b.p[1], &waterZ) && b.prevP[2] > waterZ && b.p[2] <= waterZ)
+					{
+						b.hitWater = true;
+						fireContactFX(RA3VisualSettings6::CONTACT_TAG_WATER, b.contactTag, 100.0f, b.p[0], b.p[1], waterZ);
+					}
 				}
 				const float rate = sqrtf(b.w[0] * b.w[0] + b.w[1] * b.w[1] + b.w[2] * b.w[2]);
 				if (rate > 1e-4f)
@@ -3044,6 +3183,12 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 					const float ground = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(b.p[0], b.p[1]) : b.start.t[2];
 					if (b.p[2] < ground + b.half)
 					{
+						if (!b.hitGround && b.contactTag > 0 && b.v[2] < -1.0f)
+						{
+							b.hitGround = true;
+							const float force = fabsf(b.v[2]) * 0.02f / std::max(0.01f, b.invMass);
+							fireContactFX(RA3VisualSettings6::CONTACT_TAG_GROUND, b.contactTag, force, b.p[0], b.p[1], ground);
+						}
 						b.p[2] = ground + b.half;
 						if (b.v[2] < 0)
 							b.v[2] = -b.v[2] * b.bounce;
@@ -3054,6 +3199,10 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 						b.v[1] *= keep;
 						for (int c = 0; c < 3; ++c)
 							b.w[c] *= keep;
+					}
+					else if (b.p[2] > ground + b.half + 2.0f)
+					{
+						b.hitGround = false;
 					}
 				}
 			}
@@ -3235,7 +3384,7 @@ void buildStateRecoils(Runtime &r, const ModelState *m)
 				Runtime::RecoilSlot rs;
 				rs.slotId = so.first;
 				rs.ordering = so.second;
-				rs.barrel = 0;
+				rs.barrel = -1;
 				if (hasR)
 					rs.recoilBone = rBase;
 				if (hasM)
@@ -3249,6 +3398,11 @@ void buildStateRecoils(Runtime &r, const ModelState *m)
 /// the model and animation states for the drawable's conditions now
 void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData *d, const ModelConditionFlags &now)
 {
+	const char *mirageFadeOld = GGC_LOGIC_ENV("GGC_RA3_MIRAGE_FIELD_FADE_OLD");
+	const bool mirageFadeOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(mirageFadeOld != nullptr && mirageFadeOld[0] == '1');
+	const RA3Render::Model *prevModel = r.model;
+	bool clearedModelThisStep = false;
 	const int ms = bestState(r.states->models, now);
 	if (ms != r.modelState)
 	{
@@ -3268,8 +3422,11 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			if (m->variations[idx].model)
 				model = m->variations[idx].model;
 		}
+		r.deferClearModel = false;
 		if (model != r.model)
 		{
+			if (!model && prevModel && mirageFadeOn)
+				clearedModelThisStep = true;
 			r.model = model;
 			r.hiddenDirty = true;
 		}
@@ -3298,7 +3455,12 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			}
 		}
 	}
-	const int as = bestState(r.states->anims, now);
+	const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+	const bool animFirstOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(animFirstOld != nullptr && animFirstOld[0] == '1');
+	const int as = animFirstOn
+		? firstMatch(r.states->anims, now, r.states->defaultAnim)
+		: bestState(r.states->anims, now);
 	const int logical = r.pendingState >= 0 ? r.pendingState : r.animState;
 	if (as != logical)
 	{
@@ -3351,6 +3513,17 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			}
 		}
 		startAnimation(r, keep);
+		if (clearedModelThisStep && r.pendingState >= 0 && prevModel)
+		{
+			const AnimState *ts = currentAnimState(r);
+			const Sage::W3DAnimationData *ta = (ts && r.anim >= 0 && r.anim < (int)ts->anims.size()) ? ts->anims[r.anim].anim : nullptr;
+			if (ta && RA3Render::canPlay(*prevModel, ta))
+			{
+				r.model = prevModel;
+				r.deferClearModel = true;
+				r.hiddenDirty = true;
+			}
+		}
 		r.particlesDirty = true;
 		// GGC_RA3_STATES=1: every state change in the log
 		static const bool logStates = getenv("GGC_RA3_STATES") && getenv("GGC_RA3_STATES")[0] == '1';
@@ -3435,7 +3608,7 @@ void forgetStates(const std::unordered_set<const Sage::Asset *> &)
 }
 const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetStates), true);
 // (2026-10-28) the Mirage tank's disguise by the ground it stands on (TerrainData): the terrain drawing's kind of ground
-const bool s_terrainClass = (RA3DisguiseUpdate::setTerrainClassQuery(&RA3TerrainRender::terrainClassAt), true);
+const bool s_terrainClass = (RA3SpecialDisguiseUpdate::setTerrainClassQuery(&RA3TerrainRender::terrainClassAt), true);
 
 /// (R10.15, the user's issue 25) a disguise draw (InvertStealthOpacity: the Mirage tank's): while its object is
 /// disguised and keeps its own drawable (its own player's and its allies' view: StealthUpdate::changeVisualDisguise),
@@ -3449,14 +3622,13 @@ void showDisguise(Runtime &r, const Drawable *draw, const Object *obj)
 	const ModelState *m = currentModelState(r);
 	const RA3Render::Model *want = m ? m->model : nullptr;
 	if (obj && draw && draw->getTemplate() == obj->getTemplate() && obj->testStatus(OBJECT_STATUS_DISGUISED))
-		if (StealthUpdate *st = obj->getStealth())
-			if (st->isDisguised())
-			{
-				want = defaultModelOf(st->getDisguisedTemplate());
-				const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
-				if (blink && (frame + 15) % 30 >= 14)
-					want = nullptr;
-			}
+		if (obj->isDisguised())
+		{
+			want = defaultModelOf(obj->getDisguisedTemplate());
+			const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
+			if (blink && (frame + 15) % 30 >= 14)
+				want = nullptr;
+		}
 	if (want != r.model)
 	{
 		r.model = want;
@@ -3474,6 +3646,10 @@ void stopParticles(Runtime &r)
 	for (const Runtime::ActiveParticles &p : r.particles)
 		RA3Particles::stop(p.id);
 	r.particles.clear();
+	for (const Runtime::ActiveParticles &p : r.autoParticles)
+		RA3Particles::stop(p.id);
+	r.autoParticles.clear();
+	r.autoParticleMask = 0;
 	if (r.terrainLeftSys)
 	{
 		RA3Particles::stop(r.terrainLeftSys);
@@ -3492,7 +3668,7 @@ void stopParticles(Runtime &r)
 /// its start; going round a loop: to its end, then from its start), for the drawable's conditions now
 void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimationData *anim, float frame)
 {
-	if (!r.states || r.states->sounds.empty() || !draw || !TheAudio)
+	if (!r.states || !draw || !TheAudio)
 		return;
 	const bool restarted = anim != r.soundAnim || r.animState != r.soundAnimState;
 	const float from = restarted ? -1.0f : r.soundFrame;
@@ -3504,6 +3680,10 @@ void playAnimationSounds(Runtime &r, const Drawable *draw, const Sage::W3DAnimat
 	// (E161 12-06, PT6-4) the unpack read as the data's STRUCTURE_UNPACKING (RequiredMC: the Japanese yard's unpack sounds)
 	const ModelConditionFlags now = ra3UnpackAsData(draw->getModelConditionFlags());
 	const bool wrapped = !restarted && frame < from;
+	if (RA3AnimationSoundClientBehavior::notifyAnimationFrames(draw, anim->asset->instanceId, now, from, frame, wrapped ? TRUE : FALSE))
+		return;
+	if (r.states->sounds.empty())
+		return;
 	for (const AnimSound &s : r.states->sounds)
 	{
 		if (s.anim != anim->asset->instanceId || !now.testSetAndClear(s.required, s.excluded))
@@ -3568,7 +3748,7 @@ void playFXEventList(Runtime &r, const Drawable *draw, const std::vector<FXEvent
 			if (e.onlyOnLand && overWater)
 				continue;
 		}
-		TheRA3FXListPlayer(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+		RA3FXListStore::playFXListById(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 	}
 }
 
@@ -3583,7 +3763,7 @@ void playFXEvents(Runtime &r, const Drawable *draw, const ModelState *ms, const 
 	r.fxFrame = frame;
 	const bool hasMS = ms && !ms->fxEvents.empty();
 	const bool hasAS = as && !as->fxEvents.empty();
-	if ((!hasMS && !hasAS) || !draw || !TheRA3FXListPlayer || (!restarted && frame == from))
+	if ((!hasMS && !hasAS) || !draw || (!restarted && frame == from))
 		return;
 	if (draw->isDrawableEffectivelyHidden())
 		return;
@@ -3661,20 +3841,25 @@ static bool wrongGround(const ParticleBone *b, const RA3Render::Xform &w)
 
 void moveParticles(Runtime &r, const RA3Render::Xform &world, bool hidden)
 {
-	for (Runtime::ActiveParticles &p : r.particles)
+	auto moveList = [&](std::vector<Runtime::ActiveParticles> &list)
 	{
-		RA3Render::Xform w = RA3Render::compose(world, p.local);
-		if (r.scale != 1.0f)
-			for (int k = 0; k < 3; ++k)
-				w.t[k] = world.t[k] + (w.t[k] - world.t[k]) * r.scale;
-		RA3Particles::move(p.id, w);
-		const bool pause = hidden || wrongGround(p.bone, w);
-		if (p.paused != pause)
+		for (Runtime::ActiveParticles &p : list)
 		{
-			RA3Particles::pause(p.id, pause);
-			p.paused = pause;
+			RA3Render::Xform w = RA3Render::compose(world, p.local);
+			if (r.scale != 1.0f)
+				for (int k = 0; k < 3; ++k)
+					w.t[k] = world.t[k] + (w.t[k] - world.t[k]) * r.scale;
+			RA3Particles::move(p.id, w);
+			const bool pause = hidden || wrongGround(p.bone, w);
+			if (p.paused != pause)
+			{
+				RA3Particles::pause(p.id, pause);
+				p.paused = pause;
+			}
 		}
-	}
+	};
+	moveList(r.particles);
+	moveList(r.autoParticles);
 }
 
 /// the particle systems of the states now (ParticleSysBone): made when a state begins, stopped when it ends. As Zero
@@ -3688,6 +3873,20 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 {
 	static const bool log = getenv("GGC_RA3_PARTICLEBONES") && getenv("GGC_RA3_PARTICLEBONES")[0] == '1';
 	const RA3Render::Xform toObject = inverseOf(world);
+	uint8_t wantAutoMask = 0;
+	if (draw && RA3VisualSettings6::drawParityOn() && RA3VisualSettings6::visualSettingsOn())
+	{
+		const ModelConditionFlags &dcf = draw->getModelConditionFlags();
+		if (dcf.test(MODELCONDITION_DAMAGED) || dcf.test(MODELCONDITION_REALLY_DAMAGED) || dcf.test(MODELCONDITION_RUBBLE))
+			wantAutoMask |= 1u;
+		if (dcf.test(MODELCONDITION_AFLAME))
+			wantAutoMask |= 2u;
+	}
+	if (wantAutoMask != r.autoParticleMask)
+	{
+		r.autoParticleMask = wantAutoMask;
+		r.particlesDirty = true;
+	}
 	if (r.particlesDirty)
 	{
 		r.particlesDirty = false;
@@ -3773,11 +3972,58 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 		for (const Runtime::ActiveParticles &q : before)
 			if (q.id)
 				RA3Particles::stop(q.id);
+		// 0x90BAC0: AutoParticleSystemSettings bone scan (FireSmall..SmokeLarge on DAMAGED/REALLY_DAMAGED/RUBBLE; Aflame on AFLAME).
+		for (const Runtime::ActiveParticles &q : r.autoParticles)
+			if (q.id)
+				RA3Particles::stop(q.id);
+		r.autoParticles.clear();
+		if (!none && r.model && r.autoParticleMask != 0)
+		{
+			const RA3VisualSettings6::AutoParticleSystemSpec &aps = RA3VisualSettings6::autoParticles();
+			if (aps.valid)
+			{
+				const Object *owner = draw ? draw->getObject() : nullptr;
+				RA3Particles::HouseColorScope house(owner ? (int)((unsigned)owner->getIndicatorColor() & 0xFFFFFFu) : -1);
+				for (int slot = 0; slot < 7; ++slot)
+				{
+					const bool active = slot < 6 ? ((r.autoParticleMask & 1u) != 0) : ((r.autoParticleMask & 2u) != 0);
+					if (!active)
+						continue;
+					const RA3VisualSettings6::AutoParticleEntry &ae = aps.entries[slot];
+					if (ae.particlePrefix.empty() || ae.particleSystemId == 0)
+						continue;
+					const RA3Particles::Template *tmpl = RA3Particles::findTemplate(ae.particleSystemId);
+					if (!tmpl)
+						continue;
+					const int maxB = std::min(99, std::max(1, ae.particleMax));
+					for (int bi = 1; bi <= maxB; ++bi)
+					{
+						char boneBuf[128];
+						snprintf(boneBuf, sizeof(boneBuf), "%s%02d", ae.particlePrefix.c_str(), bi);
+						const int piv = r.model->pivotIndex(boneBuf);
+						if (piv < 0)
+							continue;
+						Runtime::ActiveParticles ap;
+						ap.bone = nullptr;
+						ap.pivot = piv;
+						ap.local = particleLocal(r, piv, toObject);
+						const RA3Render::Xform at = RA3Render::compose(world, ap.local);
+						ap.id = RA3Particles::create(tmpl, at);
+						if (ap.id)
+							r.autoParticles.push_back(ap);
+					}
+				}
+			}
+		}
 	}
 	else
+	{
 		for (Runtime::ActiveParticles &p : r.particles)
-			if (p.bone->follow)
+			if (p.bone && p.bone->follow)
 				p.local = particleLocal(r, p.pivot, toObject);
+		for (Runtime::ActiveParticles &p : r.autoParticles)
+			p.local = particleLocal(r, p.pivot, toObject);
+	}
 	moveParticles(r, world, hidden);
 }
 
@@ -3957,6 +4203,12 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			return;
 		if (r.states->isSpotlight && !r.spotlightActive)
 			return;
+		if (r.states->dynamics && RA3VisualSettings6::drawParityOn())
+		{
+			const int effLod = RA3VisualSettings6::configuredEffectsLOD();
+			if ((r.states->dynamicsDrawPriority == 0 && effLod < 2) || r.states->dynamicsLodPriority > effLod)
+				return;
+		}
 		if (pass == RENDER_SHADOW)
 		{
 			if (r.states->shadowForceDisable || r.states->noShadows || (ms && ms->noShadow))
@@ -4030,7 +4282,7 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 		// <AttachModel> attachments matching current conditions (0x008EE4F0)
 		if (r.states && !r.states->attachModels.empty() && draw)
 		{
-			const ModelConditionFlags mcf = drawStateConditions(draw->getDrawConditions());
+			const ModelConditionFlags mcf = drawStateConditions(RA3DrawableExtension::getDrawConditions(draw));
 			RA3Render::DrawOptions attOpt = options;
 			attOpt.hiddenParts = nullptr;
 			attOpt.partScales = nullptr;
@@ -4143,7 +4395,7 @@ void RA3ModelDraw::poseNow()
 	// the drawable's conditions; a building waiting for or under construction is "unpacking"
 	// (1.1: with the conditions only the drawing uses; the launch bones below are chosen without them)
 	// (E161 12-06, PT6-4) and the unpack (MODELCONDITION_STRUCTURE_UNPACKING) as the data's STRUCTURE_UNPACKING: drawStateConditions
-	updateStates(r, draw, d, drawStateConditions(draw->getDrawConditions()));
+	updateStates(r, draw, d, drawStateConditions(RA3DrawableExtension::getDrawConditions(draw)));
 	// Apply any CurDrawableHideModule / CurDrawableShowModule toggles requested by Lua scripts
 	if (!r.pendingModuleToggles.empty())
 	{
@@ -4174,18 +4426,44 @@ void RA3ModelDraw::poseNow()
 	// Play any EnteringStateFX queued when entering a new AnimationState (0x0090C1B0)
 	if (!r.pendingEnteringFX.empty())
 	{
-		if (TheRA3FXListPlayer && draw && !draw->isDrawableEffectivelyHidden())
+		if (draw && !draw->isDrawableEffectivelyHidden())
 		{
 			Matrix3D mtx = *draw->getTransformMatrix();
 			Coord3D pos = *draw->getPosition();
 			for (uint32_t efx : r.pendingEnteringFX)
 				if (efx)
-					TheRA3FXListPlayer(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+					RA3FXListStore::playFXListById(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 		}
 		r.pendingEnteringFX.clear();
 	}
 	if (r.states->disguise)
 		showDisguise(r, draw, obj);
+	else if (draw && RA3DrawableExtension::storeReplacementTemplate(draw).isNotEmpty())
+	{
+		// OpenCNC (Soviet Playtest-20 S17: 0x0077C770 ReplaceDrawModuleBehavior / ModuleTag_RandomDraw):
+		// when Orbital Refuse consumes a stored victim template from StoreTemplateIDBehavior, swap the empty
+		// ModuleTag_RandomDraw model to the popped unit's default model!
+		const char *orbOld = GGC_LOGIC_ENV("GGC_RA3_ORBITAL_STORE_MODEL_OLD");
+		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(orbOld != nullptr && orbOld[0] == '1'))
+		{
+			const ModelState *ms = currentModelState(r);
+			const bool isRandomDraw = (r.states && _stricmp(r.states->moduleTag.c_str(), "ModuleTag_RandomDraw") == 0) ||
+			                          (ms == nullptr || ms->model == nullptr);
+			if (isRandomDraw && TheThingFactory)
+			{
+				const ThingTemplate *rep = TheThingFactory->findTemplate(RA3DrawableExtension::storeReplacementTemplate(draw));
+				if (const RA3Render::Model *want = defaultModelOf(rep))
+				{
+					if (want != r.model)
+					{
+						r.model = want;
+						r.hiddenDirty = true;
+						r.particlesDirty = true;
+					}
+				}
+			}
+		}
+	}
 	// (1.1) GGC_RA3_DRAWREPORT=1: the first time each kind of object's draw module is drawn, what it draws (every unit
 	// and building has its model: tools/ra3/scenarios/cc3_all_*.txt)
 	static const bool drawReport = getenv("GGC_RA3_DRAWREPORT") && getenv("GGC_RA3_DRAWREPORT")[0] == '1';
@@ -4235,7 +4513,7 @@ void RA3ModelDraw::poseNow()
 		dt = dt < 0.25f ? dt : 0.25f;
 	}
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78, 90EDAE -> 51E010 -> 8EED80, E2) stopped at its frame while
-	// its drawable may not animate (Drawable::ra3MayAnimate with this draw's AnimationsRequirePower), on from there after; the clock's own
+	// its drawable may not animate (RA3DrawableExtension::mayAnimate with this draw's AnimationsRequirePower), on from there after; the clock's own
 	// time kept as it is. GGC_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): it goes on, as before
 	const Real rawDt = dt;
 	const AnimState *asPre = currentAnimState(r);
@@ -4246,7 +4524,7 @@ void RA3ModelDraw::poseNow()
 	static const bool animPowerFlagOld = getenv("GGC_RA3_ANIM_POWER_FLAG_OLD") && getenv("GGC_RA3_ANIM_POWER_FLAG_OLD")[0] == '1';
 	if (!animPowerFlagOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
 	{
-		const bool mayAnim = !draw || !r.states || draw->ra3MayAnimate(r.states->animRequiresPower) != FALSE;
+		const bool mayAnim = !draw || !r.states || RA3DrawableExtension::mayAnimate(draw, r.states->animRequiresPower) != FALSE;
 		const bool wantPaused = !mayAnim;
 		if (wantPaused != r.animPaused)
 		{
@@ -4261,7 +4539,7 @@ void RA3ModelDraw::poseNow()
 	else
 	{
 		const bool reqPower = (r.states && r.states->animRequiresPower) || ((preFlags >> FLAG_DO_NOT_PLAY_WHEN_UNPOWERED) & 1u) != 0;
-		if (draw && r.states && !draw->ra3MayAnimate(reqPower))
+		if (draw && r.states && !RA3DrawableExtension::mayAnimate(draw, reqPower))
 			dt = 0.0f;
 	}
 	// 0x008F3790: <Animation Distance="D"> scales playback rate with unit movement speed (or nominal max speed under IGNORE_MOVEMENT_SPEED);
@@ -4277,10 +4555,9 @@ void RA3ModelDraw::poseNow()
 			if ((preFlags >> FLAG_IGNORE_MOVEMENT_SPEED) & 1u)
 			{
 				const AIUpdateInterface *ai = obj->getAI();
-				const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 				const BodyModuleInterface *body = obj->getBodyModule();
-				if (loco)
-					unitsPerSec = loco->getMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE) * (float)LOGICFRAMES_PER_SECOND;
+				if (ai && ai->hasCurLocomotor())
+					unitsPerSec = ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE) * (float)LOGICFRAMES_PER_SECOND;
 			}
 			else if (const PhysicsBehavior *phys = obj->getPhysics())
 			{
@@ -4294,7 +4571,7 @@ void RA3ModelDraw::poseNow()
 			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)(eSlot >= 0 ? eSlot : 0));
 			if (w && w->getTemplate())
 			{
-				const Real fireFrames = (Real)std::max(1u, w->getTemplate()->getRA3FiringDuration());
+				const Real fireFrames = (Real)std::max(1u, RA3WeaponTemplate::of(w->getTemplate()).getRA3FiringDuration());
 				const float cycleSec = (float)fireFrames / (float)LOGICFRAMES_PER_SECOND;
 				if (cycleSec > 0.01f)
 					speedMult = (aFrames / aRate) / cycleSec;
@@ -4302,8 +4579,9 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 	r.animTime += dt * speedMult;
+	const float subFrameAlpha = unpackSmoothAnimOn() ? clientSubFrameAlphaNow() : 0.0f;
 	bool done = false;
-	float frame = animationFrame(r, obj, done);
+	float frame = animationFrame(r, obj, done, subFrameAlpha);
 	const AnimState *as = currentAnimState(r);
 	// (V4, step 3) a transition played to its end (one that loops: once through; one without an animation: at once):
 	// on to the state after it, whose script runs again with the transition before it
@@ -4339,6 +4617,16 @@ void RA3ModelDraw::poseNow()
 			r.pendingState = target;
 			r.animState = t2;
 		}
+		else if (r.deferClearModel)
+		{
+			const ModelState *cms = currentModelState(r);
+			if (!cms || !cms->model)
+			{
+				r.model = nullptr;
+				r.hiddenDirty = true;
+			}
+			r.deferClearModel = false;
+		}
 		startAnimation(r, false);
 		r.particlesDirty = true;
 		as = currentAnimState(r);
@@ -4350,10 +4638,13 @@ void RA3ModelDraw::poseNow()
 		frame = animationFrame(r, obj, done);
 	}
 	// Check weapon shots for per-barrel recoil & WeaponMuzzleFlash (0x0090B7C0)
+	const bool modelRecoilFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
 	if (obj && !r.recoils.empty() && TheGameLogic)
 	{
 		const UnsignedInt nowF = TheGameLogic->getFrame();
-		for (Int ws = 0; ws < RA3ModelDrawModuleData::MAX_WEAPON_SLOTS; ++ws)
+		const Int maxWs = modelRecoilFix ? (Int)RA3_WEAPONSLOT_COUNT : (Int)RA3ModelDrawModuleData::MAX_WEAPON_SLOTS;
+		for (Int ws = 0; ws < maxWs; ++ws)
 		{
 			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)ws);
 			const UnsignedInt shot = w ? w->getLastShotFrame() : 0u;
@@ -4361,9 +4652,9 @@ void RA3ModelDraw::poseNow()
 			{
 				Int slotId = 1, ordering = 0;
 				ra3Weapon((WeaponSlotType)ws, slotId, ordering);
-				const Int barrel = draw ? draw->getLastFiredBarrel((WeaponSlotType)ws) : 0;
+				const Int barrel = draw ? RA3DrawableExtension::lastFiredBarrel(draw, (WeaponSlotType)ws) : 0;
 				for (Runtime::RecoilSlot &rc : r.recoils)
-					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || barrel < 0))
+					if (rc.slotId == slotId && rc.ordering == ordering && (rc.barrel == barrel || rc.barrel < 0 || barrel < 0))
 					{
 						rc.state = 1;
 						rc.vel = r.states ? r.states->recoilInitSpeed : 2.0f;
@@ -4390,7 +4681,7 @@ void RA3ModelDraw::poseNow()
 					if (!rc.muzzleSubObj.empty())
 						r.hiddenDirty = true;
 				}
-				else if (rc.vel <= r.states->recoilSettle)
+				else if (modelRecoilFix ? (fabsf(rc.vel) < 0.01f) : (rc.vel <= r.states->recoilSettle))
 				{
 					rc.state = 2;
 					if (!rc.muzzleSubObj.empty())
@@ -4458,11 +4749,14 @@ void RA3ModelDraw::poseNow()
 			world.q[3] = 1.0f;
 		}
 	}
-	// 0x008F3850 lines 9219-9235: ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT (bit 10)
+	// 0x008F3850 lines 9219-9235 + 0x006DD920 + 0x007E2E90: ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT (bit 10)
+	// interpolates constructionPercent across sub-frames via *(float *)(TheGameClient + 96) * pctRatePerLogicFrame.
 	if (as && ((as->flags >> FLAG_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT) & 1u) != 0 && obj &&
 	    obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 	{
-		Real pct = obj->getConstructionPercent();
+		Real pct = unpackSmoothAnimOn()
+			? (Real)smoothConstructionPercentOf(obj, r.animPaused ? 0.0f : subFrameAlpha)
+			: obj->getConstructionPercent();
 		pct = pct < 0.0f ? 0.0f : pct > 100.0f ? 100.0f : pct;
 		const float topZ = r.model ? std::max(0.0f, r.model->center[2] + r.model->extent[2])
 		                           : (float)obj->getGeometryInfo().getMaxHeightAbovePosition();
@@ -4508,7 +4802,7 @@ void RA3ModelDraw::poseNow()
 	// W3DSpotlightDraw (0x008F8500, 0x008F81D0): client-only target search & beam sweep
 	if (r.states && r.states->isSpotlight)
 	{
-		const bool canShine = obj && !obj->isEffectivelyDead() && (!draw || draw->ra3MayAnimate(true));
+		const bool canShine = obj && !obj->isEffectivelyDead() && (!draw || RA3DrawableExtension::mayAnimate(draw, true));
 		if (!canShine)
 		{
 			r.spotlightActive = false;
@@ -4606,12 +4900,12 @@ void RA3ModelDraw::poseNow()
 	unsigned controlCount = 0;
 	const float yawAxisY = (r.states && r.states->useYAxisForTurretRotation) ? 1.0f : 0.0f;
 	const float yawAxisZ = (r.states && r.states->useYAxisForTurretRotation) ? 0.0f : 1.0f;
-	if (obj && obj->getAI() && AIUpdateInterface::rauMultiTurretOn(obj) && r.turretPivots.size() >= 2)
+	if (obj && obj->getAI() && RA3AIUpdateInterface::rauMultiTurretOn(obj) && r.turretPivots.size() >= 2)
 	{
 		for (const Runtime::TurretBonePair &bp : r.turretPivots)
 		{
 			Real angle = 0, pitch = 0;
-			if (!obj->getAI()->ra3GetTurretRotAndPitchBySlotId(bp.id, &angle, &pitch))
+			if (!RA3AIUpdateInterface::fromAI(obj->getAI())->ra3GetTurretRotAndPitchBySlotId(bp.id, &angle, &pitch))
 				continue;
 			if (bp.yawPivot >= 0 && controlCount < MAX_CONTROLS - 1)
 			{
@@ -4652,14 +4946,14 @@ void RA3ModelDraw::poseNow()
 	if (obj && !r.dockAsked)
 	{
 		r.dockAsked = true;
-		r.dock = const_cast<Object *>(obj)->getDockUpdateInterface();
+		r.dock = RA3QueueDockBehavior::of(obj);
 	}
 	if (r.dock)
 	{
 		AsciiString bone;
 		Real angle = 0;
 		const Real at = (Real)TheGameLogic->getFrame() - 1.0f + std::min(1.0f, TheFramePacer->getLogicFramePhase());
-		if (r.dock->getRA3TurnTable(bone, at, angle))
+		if (r.dock->getTurnTable(bone, at, angle))
 		{
 			if (r.tableModel != r.model)
 			{
@@ -4670,6 +4964,23 @@ void RA3ModelDraw::poseNow()
 			{
 				controls[controlCount].pivot = r.tablePivot;
 				qaxis(0, 0, 1, angle, controls[controlCount].q);
+				++controlCount;
+			}
+		}
+	}
+
+	// Retail 1.12 TechUpgradeReceiver::update (0x00741BA0): rotate RadarDrawModule's FXLineBoneName toward active tech source
+	if (obj && r.states && !r.states->moduleTag.empty() && controlCount < MAX_CONTROLS)
+	{
+		AsciiString radarBone;
+		Real radarAngle = 0.0f;
+		if (RA3TechUpgradeReceiver::stepRadarForDrawModule(obj, r.states->moduleTag.c_str(), radarBone, radarAngle))
+		{
+			const int rpiv = r.model->pivotIndex(radarBone.str());
+			if (rpiv > 0)
+			{
+				controls[controlCount].pivot = rpiv;
+				qaxis(0, 0, 1, radarAngle, controls[controlCount].q);
 				++controlCount;
 			}
 		}
@@ -4693,20 +5004,28 @@ void RA3ModelDraw::poseNow()
 	{
 		const PhysicsBehavior *phys = obj->getPhysics();
 		const AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 		const TWheelInfo *wi = draw ? draw->getWheelInfo() : nullptr;
 		float speedPerSec = phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
 		float psAdd = (draw && draw->getModelConditionFlags().test(MODELCONDITION_MOVING) && wi && fabsf(wi->m_wheelAngle) > 0.2f)
 		            ? r.states->powerslideRotAdd : 0.0f;
-		if (loco && loco->isMovingBackwards())
+		if (ai && ai->isCurLocomotorMovingBackwards())
 		{
 			speedPerSec = -speedPerSec;
 			psAdd = -psAdd;
 		}
+		const float frontRotMult = (modelRecoilFix && r.states->tireRotMultFront == 1.0f)
+			? r.states->tireRotMult
+			: r.states->tireRotMultFront;
 		if (rawDt > 0.0f)
 		{
-			r.frontWheelRot += r.states->tireRotMultFront * speedPerSec * rawDt;
-			r.rearWheelRot += r.states->tireRotMult * (speedPerSec + psAdd) * rawDt;
+			if (modelRecoilFix && frontRotMult == 0.0f)
+				r.frontWheelRot = 0.0f;
+			else
+				r.frontWheelRot += frontRotMult * speedPerSec * rawDt;
+			if (modelRecoilFix && r.states->tireRotMult == 0.0f)
+				r.rearWheelRot = 0.0f;
+			else
+				r.rearWheelRot += r.states->tireRotMult * (speedPerSec + psAdd) * rawDt;
 			while (r.frontWheelRot > 3.14159265f) r.frontWheelRot -= 6.28318530f;
 			while (r.frontWheelRot < -3.14159265f) r.frontWheelRot += 6.28318530f;
 			while (r.rearWheelRot > 3.14159265f) r.rearWheelRot -= 6.28318530f;
@@ -4750,7 +5069,8 @@ void RA3ModelDraw::poseNow()
 			if (wi)
 				controls[controlCount].t[2] = front ? (left ? wi->m_frontLeftHeightOffset : wi->m_frontRightHeightOffset)
 				                                    : (left ? wi->m_rearLeftHeightOffset : wi->m_rearRightHeightOffset);
-			if (front && fabsf(steer) > 1e-5f)
+			const bool canSteer = !modelRecoilFix || r.states->tireRotMult != 0.0f || frontRotMult != 0.0f;
+			if (front && canSteer && fabsf(steer) > 1e-5f)
 			{
 				float qz[4], qy[4];
 				qaxis(0, 0, 1, steer, qz);
@@ -4826,12 +5146,11 @@ void RA3ModelDraw::poseNow()
 			r.treadUVs.assign(r.states->treadScrollMaps.size(), std::make_pair(0.0f, 0.0f));
 		const PhysicsBehavior *phys = obj->getPhysics();
 		const AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 		const BodyModuleInterface *body = obj->getBodyModule();
 		const float curSpd = phys ? (float)phys->getVelocityMagnitude() : 0.0f;
-		const float maxSpd = loco ? std::max(0.001f, (float)loco->getMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
+		const float maxSpd = (ai && ai->hasCurLocomotor()) ? std::max(0.001f, (float)ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
 		const float spdFrac = curSpd / maxSpd;
-		const float backSign = (loco && loco->isMovingBackwards()) ? -1.0f : 1.0f;
+		const float backSign = (ai && ai->isCurLocomotorMovingBackwards()) ? -1.0f : 1.0f;
 		const float hx = cosf(obj->getOrientation()), hy = sinf(obj->getOrientation());
 		const float hDot = r.lastHeadingVec[0] * hx + r.lastHeadingVec[1] * hy;
 		const float hCross = r.lastHeadingVec[0] * hy - r.lastHeadingVec[1] * hx;
@@ -4875,7 +5194,7 @@ void RA3ModelDraw::poseNow()
 		if (!particlesHidden && spd > 0.1f)
 		{
 			const int tc = RA3TerrainRender::terrainClassAt(world.t[0], world.t[1]);
-			const ModelConditionFlags mcf = drawStateConditions(draw->getDrawConditions());
+			const ModelConditionFlags mcf = drawStateConditions(RA3DrawableExtension::getDrawConditions(draw));
 			for (const auto &pe : r.states->terrainParticles)
 				if ((pe.terrainClass == tc || pe.terrainClass == 0) && mcf.testSetAndClear(pe.reqCond.yes, pe.forbidCond))
 				{
@@ -4957,10 +5276,26 @@ void RA3ModelDraw::poseNow()
 					to.q[k] *= len;
 				for (int k = 0; k < 3; ++k)
 					to.t[k] = from.t[k] * (1 - w) + to.t[k] * w;
+				static const bool skin2Old = getenv("GGC_RA3_SKIN2_PARITY_OLD") && getenv("GGC_RA3_SKIN2_PARITY_OLD")[0] == '1';
+				if (!skin2Old)
+					to.visibility = from.visibility * (1 - w) + to.visibility * w;
 			}
 	}
 	r.poseModel = r.model;
 	r.poseWorld = world;
+	// (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) hide broken BuildingDestructionBehavior piece bones
+	if (RA3VisualSettings6::drawParityOn() && !r.destructionBones.empty())
+	{
+		for (const auto &kv : r.destructionBones)
+		{
+			if (!kv.second)
+			{
+				const int piv = r.model->pivotIndex(kv.first);
+				if (piv >= 0 && (size_t)piv < r.pivots.size())
+					r.pivots[piv].visibility = 0.0f;
+			}
+		}
+	}
 	// (8.9.2) what was posed, for a blend from it
 	{
 		const AnimEntry *pe = as && r.anim >= 0 ? &as->anims[r.anim] : nullptr;
@@ -5019,15 +5354,15 @@ void RA3ModelDraw::poseNow()
 				const int pivot = size > 0.0f && shield->getShieldBone().isNotEmpty() ? r.model->pivotIndex(shield->getShieldBone().str()) : -1;
 				if (pivot >= 0)
 				{
-					r.partScales.assign(r.model->partCount(), 1.0f);
+					r.partScales.assign(r.model->partCount(), modelRecoilFix ? -1.0f : 1.0f);
 					for (size_t i = 0; i < r.partScales.size(); ++i)
 						if (r.model->partUnder(i, pivot))
 							r.partScales[i] = (float)size;
 				}
 				break;
 			}
-		// OpenCNC (rules 4, E273 12-18, BLACKHOLE_SCALE: R52-40 = R52C-15, 798CE0 / 757010 -> 527650, E2) scale ScaledBoneName (TORUS01)
-		// on ScalableDrawModuleId (ModuleTag_ShieldDraw) by (active ? Radius : 0) / max(1, model->radius)
+		// OpenCNC (rules 4, E273 12-18 + Allied Playtest-17 #15, BLACKHOLE_SCALE: 798CE0 / 757010 -> 527650, E1 + E2)
+		// scale ScaledBoneName (TORUS01) on ScalableDrawModuleId (ModuleTag_ShieldDraw) by (active ? Radius : 0) / max(1, model->sphereRadius)
 		static const bool bhScaleOld = getenv("GGC_RA3_BLACKHOLE_SCALE_OLD") && getenv("GGC_RA3_BLACKHOLE_SCALE_OLD")[0] == '1';
 		if (!bhScaleOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && r.states && !r.states->moduleTag.empty())
 		{
@@ -5041,9 +5376,10 @@ void RA3ModelDraw::poseNow()
 						const int pivot = r.model->pivotIndex(boneName.str());
 						if (pivot >= 0)
 						{
-							const float s = amount > 0.0f ? (float)(amount / std::max(1.0f, r.model->radius)) : 0.0f;
+							const float denom = std::max(1.0f, modelRecoilFix ? r.model->sphereRadius : r.model->radius);
+							const float s = amount > 0.0f ? (float)(amount / denom) : (modelRecoilFix ? 0.0f : 0.0001f);
 							if (r.partScales.empty())
-								r.partScales.assign(r.model->partCount(), 1.0f);
+								r.partScales.assign(r.model->partCount(), modelRecoilFix ? -1.0f : 1.0f);
 							for (size_t i = 0; i < r.partScales.size(); ++i)
 								if (r.model->partUnder(i, pivot))
 									r.partScales[i] = s;
@@ -5088,7 +5424,7 @@ void RA3ModelDraw::endFrame()
 	for (RA3ModelDraw *d = s_first; d; d = d->m_nextDraw)
 	{
 		Runtime *r = static_cast<Runtime *>(d->m_runtime);
-		if (!r || r->particles.empty() || r->poseFrame == s_frame)
+		if (!r || (r->particles.empty() && r->autoParticles.empty()) || r->poseFrame == s_frame)
 			continue;
 		const Drawable *draw = d->getDrawable();
 		const Matrix3D *m = draw ? draw->getTransformMatrix() : nullptr;
@@ -5170,6 +5506,56 @@ static void updateEnvironment()
 		};
 		lights(TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay], env.objects);
 		lights(TheGlobalData->m_terrainLighting[TheGlobalData->m_timeOfDay], env.terrain);
+		// (Phase 6, GGC_RA3_VISUAL_SETTINGS_P6_OLD) fallback to Settings_DefaultLighting (LightingSettings) when map GlobalLighting is all zero
+		if (RA3VisualSettings6::visualSettingsOn())
+		{
+			auto isZeroRig = [](const RA3Render::Lights &l) -> bool
+			{
+				float s = l.ambient[0] + l.ambient[1] + l.ambient[2];
+				for (int i = 0; i < 3; ++i)
+					s += l.color[i][0] + l.color[i][1] + l.color[i][2];
+				return s <= 1e-5f;
+			};
+			auto applyRig = [](const RA3VisualSettings6::LightingTimeGroupSpec &grp, RA3Render::Lights &out)
+			{
+				if (grp.lights.empty())
+					return;
+				auto linear = [](float c) { return c > 0.0f ? powf(c, 2.2f) : 0.0f; };
+				out.ambient[0] = linear(grp.lights[0].ambient[0]);
+				out.ambient[1] = linear(grp.lights[0].ambient[1]);
+				out.ambient[2] = linear(grp.lights[0].ambient[2]);
+				for (int i = 0; i < 3; ++i)
+				{
+					if (i < (int)grp.lights.size())
+					{
+						const auto &src = grp.lights[i];
+						out.color[i][0] = linear(src.diffuse[0]);
+						out.color[i][1] = linear(src.diffuse[1]);
+						out.color[i][2] = linear(src.diffuse[2]);
+						const float x = -src.lightPos[0], y = -src.lightPos[1], z = -src.lightPos[2];
+						const float len = sqrtf(x * x + y * y + z * z);
+						out.direction[i][0] = len > 0.0f ? x / len : 0.0f;
+						out.direction[i][1] = len > 0.0f ? y / len : 0.0f;
+						out.direction[i][2] = len > 0.0f ? z / len : 1.0f;
+					}
+					else
+					{
+						out.color[i][0] = out.color[i][1] = out.color[i][2] = 0.0f;
+						out.direction[i][0] = out.direction[i][1] = 0.0f;
+						out.direction[i][2] = 1.0f;
+					}
+				}
+				out.count = 3;
+			};
+			const RA3VisualSettings6::LightingSettingsSpec &ls = RA3VisualSettings6::lightingSettings();
+			if (ls.valid)
+			{
+				if (isZeroRig(env.objects))
+					applyRig(ls.currentObjectLighting, env.objects);
+				if (isZeroRig(env.terrain) && !ls.terrainLightingGroups.empty())
+					applyRig(ls.terrainLightingGroups[0], env.terrain);
+			}
+		}
 		// (R10.2) the lights in the log, once they change
 		static float s_seen[2][12] = {};
 		const RA3Render::Lights *both[2] = {&env.objects, &env.terrain};
@@ -5347,6 +5733,11 @@ static unsigned outlineOf(const Drawable *draw)
 	const Drawable *self = CC3HordeMemberUpdate::standIn(draw);
 	if (self != draw)
 		obj = self->getObject();
+	if (obj)
+	{
+		if (const unsigned aimHighlight = RA3AimCursor::highlightOutlineFor(obj))
+			return aimHighlight;
+	}
 	if (TheInGameUI && TheMouse && TheInGameUI->getMousedOverDrawableID() == self->getID())
 	{
 		const Mouse::MouseCursor cursor = TheMouse->getMouseCursor();
@@ -5451,15 +5842,62 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 		indices.clear();
 		const float step = RA3PlacementGrid::CELL / STEPS;
 		const float gc = cosf(RA3PlacementGrid::ANGLE), gs = sinf(RA3PlacementGrid::ANGLE);
+		const bool useAssetGrid = RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::decalGrid().valid;
+		const RA3TacticalUIData::DecalGridData &dg = RA3TacticalUIData::decalGrid();
 		for (const RA3PlacementGrid::Cell &c : cells)
 		{
 			if (vertices.size() + (STEPS + 1) * (STEPS + 1) > 65535)
 				break;
 			const uint16_t first = (uint16_t)vertices.size();
 			float color[4];
-			for (int k = 0; k < 3; ++k)
-				color[k] = powf(GRID_COLORS[c.kind & 3][k] / 255.0f, 2.2f);
-			color[3] = GRID_OPACITY;
+			if (useAssetGrid)
+			{
+				const uint8_t *rgb = dg.secondary.legalColor;
+				float opac = dg.secondary.opacity;
+				if (c.kind == 1)
+				{
+					rgb = dg.secondary.invalidColor;
+					opac = dg.secondary.opacity;
+				}
+				else if (c.kind == 2)
+				{
+					rgb = dg.primary.legalColor;
+					opac = dg.primary.opacity;
+				}
+				else if (c.kind == 3)
+				{
+					rgb = dg.primary.invalidColor;
+					opac = dg.primary.opacity;
+				}
+				else if (c.kind == 4)
+				{
+					rgb = dg.wallColor;
+					opac = dg.wallOpacity;
+				}
+				for (int k = 0; k < 3; ++k)
+					color[k] = powf(rgb[k] / 255.0f, 2.2f);
+				color[3] = opac;
+			}
+			else
+			{
+				for (int k = 0; k < 3; ++k)
+					color[k] = powf(GRID_COLORS[c.kind & 3][k] / 255.0f, 2.2f);
+				color[3] = GRID_OPACITY;
+			}
+			// OpenCNC (rules 4, Allies Playtest #2, GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xA89DD0 ShadowType = 3 SHADOW_ADDITIVE_DECAL, E2)
+			// pre-multiply RGB by opacity for additive decal blending so grid lines never darken terrain with black fringes
+			if (RA3PlacementGrid::buildCloudBoxAddOn())
+			{
+				for (int k = 0; k < 3; ++k)
+					color[k] *= color[3];
+			}
+			const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			const bool fullCellUv = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!(uiInputCamOld != nullptr && uiInputCamOld[0] == '1');
+			const bool halfTileUv = RA3PlacementGrid::footprintExitGridOn() && !fullCellUv;
+			const float uBase = halfTileUv && (c.gj & 1) ? 0.5f : 0.0f;
+			const float vBase = halfTileUv && (c.gi & 1) ? 0.5f : 0.0f;
+			const float uvScale = halfTileUv ? 0.5f : 1.0f;
 			for (int j = 0; j <= STEPS; ++j)
 				for (int i = 0; i <= STEPS; ++i)
 				{
@@ -5472,8 +5910,8 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 					v.position[0] = x;
 					v.position[1] = y;
 					v.position[2] = z + 0.5f;
-					v.uv[0] = (float)i / STEPS;
-					v.uv[1] = (float)j / STEPS;
+					v.uv[0] = uBase + uvScale * ((float)i / STEPS);
+					v.uv[1] = vBase + uvScale * ((float)j / STEPS);
 					memcpy(v.color, color, sizeof(v.color));
 					vertices.push_back(v);
 				}
@@ -5497,7 +5935,13 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 	if (generation != textureGeneration)
 	{
 		textureGeneration = generation;
-		texture = SageAssetManager::findAny("Texture", "DecalBuildableSegment");
+		const char *texName = "DecalBuildableSegment";
+		if (RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::decalGrid().valid &&
+		    !RA3TacticalUIData::decalGrid().primary.validTexture.empty())
+		{
+			texName = RA3TacticalUIData::decalGrid().primary.validTexture.c_str();
+		}
+		texture = SageAssetManager::findAny("Texture", texName);
 	}
 	static bool logged = false;
 	if (!logged)
@@ -5510,7 +5954,7 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 	RA3Render::View view;
 	viewOf(camera, view);
 	RA3Render::EffectDraw fx;
-	if (!fx.begin("Decal", "Alpha", view))
+	if (!fx.begin("Decal", RA3PlacementGrid::buildCloudBoxAddOn() ? "Add" : "Alpha", view))
 		return;
 	fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 	fx.setMatrix("WorldViewProjection", view.viewProj, 4);
@@ -5531,6 +5975,12 @@ static bool stateDecalOn()
 {
 	static const bool old = getenv("GGC_RA3_STATE_DECAL_OLD") && getenv("GGC_RA3_STATE_DECAL_OLD")[0] == '1';
 	return !old;
+}
+
+static bool drawSmoothDecalR3On()
+{
+	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 /// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) GGC_RA3_AIM_CURSOR_WATER_OLD=1: the radius cursor on the ground under
 /// the sea, as before
@@ -5586,7 +6036,11 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				rgb[2] = (house & 0xFF) / 255.0f;
 			}
 			float curDecalOpacity = ms->decalOpacity;
-			if (ms->decalType == 4 || ms->decalType == 5)
+			// Play ShadowInfo OpacityStart -> OpacityPeak -> OpacityEnd envelope on decalType 1..5 whenever FadeIn/FadeOut is configured
+			// under GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD (unset); =1: decalType 4/5 only, as before (0 CRC).
+			const bool playFadeEnvelope = (ms->decalType == 4 || ms->decalType == 5)
+				|| (drawSmoothDecalR3On() && (ms->decalFadeIn > 0.0f || ms->decalFadeOut > 0.0f));
+			if (playFadeEnvelope)
 			{
 				static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
 				float ageSec = 0.0f;
@@ -5660,9 +6114,14 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	// union outer contour of ProjectedBuildabilityInfo circles (mode 0: BuildTexture) and defense / invisibility circles (mode 1: DefenseTexture)
 	if (camera && TheTerrainLogic && RA3Render::ready())
 	{
+		const bool boxAddOn = RA3PlacementGrid::buildCloudBoxAddOn();
 		std::vector<RA3PlacementGrid::RangeCircle> circles;
 		RA3PlacementGrid::rangeCircles(circles);
-		if (!circles.empty())
+		std::vector<RA3PlacementGrid::RangeBox> boxes;
+		float boxGridTx = 0.0f;
+		if (boxAddOn)
+			RA3PlacementGrid::rangeBoxes(boxes, boxGridTx);
+		if (!circles.empty() || !boxes.empty())
 		{
 			static const Sage::Asset *cloudTex[2] = {nullptr, nullptr};
 			static UnsignedInt cloudGen = ~0u;
@@ -5696,6 +6155,13 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			RGBColor house;
 			house.setFromInt(me ? me->getPlayerColor() : 0xffffffff);
 			float col[4] = {powf(house.red, 2.2f), powf(house.green, 2.2f), powf(house.blue, 2.2f), 0.85f};
+			if (boxAddOn)
+			{
+				for (int k = 0; k < 3; ++k)
+					col[k] *= col[3];
+			}
+			Region3D mapExt;
+			TheTerrainLogic->getExtent(&mapExt);
 			RA3Render::View cloudView;
 			viewOf(camera, cloudView);
 			static const RA3Render::Attribute CLOUD_ATTRS[] = {
@@ -5707,10 +6173,144 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			const float HALF_WIDTH = 4.5f;
 			static std::vector<GridVertex> cVerts;
 			static std::vector<uint16_t> cIdx;
+			const bool defenseRingFix = RA3UIData::overlayPipsTypeIconOn();
 			for (int mode = 0; mode < 2; ++mode)
 			{
+				// OpenCNC (Allied Playtest-17 #6, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x00AAAF20 line 1828 & 1873, E1 + E2)
+				// mode 1 DefenseTexture skips houseColor tint (`if (this[5] != 1) setColor(houseColor)`) so defense rings stay bright white.
+				float modeCol[4] = {col[0], col[1], col[2], col[3]};
+				if (defenseRingFix && mode == 1)
+				{
+					modeCol[0] = modeCol[1] = modeCol[2] = 1.0f;
+					modeCol[3] = 1.0f;
+				}
 				cVerts.clear();
 				cIdx.clear();
+				if (boxAddOn && mode == 0)
+				{
+					// OpenCNC (rules 4, Allies Playtest #2, GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xB109E0 -> 0xAB4070 [vt 0xC7E88C] ->
+					// 0xAAF820 -> 0xAAB2E0, E2): mode 0 BuildTexture is the outer union contour of ProjectedBuildabilityInfo 30-unit
+					// 45-degree placement-grid rectangles, rendered as 30x30 inward-fading additive DecalCloudSegment quads.
+					auto gridToWorld = [boxGridTx](float qx, float qy, float &wx, float &wy)
+					{
+						static const float kSqrtHalf = 0.70710677f;
+						const float u = qx - boxGridTx;
+						wx = kSqrtHalf * (u + qy);
+						wy = kSqrtHalf * (qy - u);
+					};
+					auto coveredByAny = [&boxes](int ci, int cj) -> bool
+					{
+						for (const auto &b : boxes)
+							if (ci >= b.ilo && ci < b.ihi && cj >= b.jlo && cj < b.jhi)
+								return true;
+						return false;
+					};
+					auto emitBoxSeg = [&](float p0x, float p0y, float p1x, float p1y, float baseZ, float heightVar)
+					{
+						if (cVerts.size() + 4 > 65535)
+							return;
+						const float mx = 0.5f * (p0x + p1x), my = 0.5f * (p0y + p1y);
+						float tx = p1x - p0x, ty = p1y - p0y;
+						const float len = sqrtf(tx * tx + ty * ty);
+						if (len < 1e-3f)
+							return;
+						tx /= len;
+						ty /= len;
+						const float nx = -ty, ny = tx; // inward normal (CCW p0 -> p1)
+						const float cx = mx + nx * (0.5f * len), cy = my + ny * (0.5f * len);
+						if (cx <= mapExt.lo.x || cx >= mapExt.hi.x || cy <= mapExt.lo.y || cy >= mapExt.hi.y)
+							return;
+						Real cgz = TheTerrainLogic->getGroundHeight(cx, cy), csea = 0;
+						if (TheTerrainLogic->isUnderwater(cx, cy, &csea) && csea > cgz)
+							cgz = csea;
+						if (heightVar >= 0.0f && fabsf(cgz - baseZ) > heightVar)
+							return;
+						const float halfLen = 0.5f * len * 1.05f;
+						const float inWidth = len;
+						const uint16_t base = (uint16_t)cVerts.size();
+						const float corners[4][4] = {
+							{mx - tx * halfLen, my - ty * halfLen, 0.0f, 0.0f},
+							{mx + tx * halfLen, my + ty * halfLen, 1.0f, 0.0f},
+							{mx + tx * halfLen + nx * inWidth, my + ty * halfLen + ny * inWidth, 1.0f, 1.0f},
+							{mx - tx * halfLen + nx * inWidth, my - ty * halfLen + ny * inWidth, 0.0f, 1.0f},
+						};
+						for (int q = 0; q < 4; ++q)
+						{
+							GridVertex gv;
+							Real gz = TheTerrainLogic->getGroundHeight(corners[q][0], corners[q][1]), seaZ = 0;
+							if (TheTerrainLogic->isUnderwater(corners[q][0], corners[q][1], &seaZ) && seaZ > gz)
+								gz = seaZ;
+							gv.position[0] = corners[q][0];
+							gv.position[1] = corners[q][1];
+							gv.position[2] = gz + 0.7f;
+							gv.uv[0] = corners[q][2];
+							gv.uv[1] = corners[q][3];
+							memcpy(gv.color, col, sizeof(gv.color));
+							cVerts.push_back(gv);
+						}
+						const uint16_t quad[6] = {base, (uint16_t)(base + 1), (uint16_t)(base + 2), base, (uint16_t)(base + 2), (uint16_t)(base + 3)};
+						cIdx.insert(cIdx.end(), quad, quad + 6);
+					};
+					struct EdgeKey
+					{
+						int side, i, j;
+						bool operator<(const EdgeKey &o) const
+						{
+							if (side != o.side) return side < o.side;
+							if (i != o.i) return i < o.i;
+							return j < o.j;
+						}
+						bool operator==(const EdgeKey &o) const { return side == o.side && i == o.i && j == o.j; }
+					};
+					std::vector<EdgeKey> emitted;
+					auto takeEdge = [&emitted](int side, int i, int j) -> bool
+					{
+						EdgeKey k{side, i, j};
+						for (const auto &e : emitted)
+							if (e == k)
+								return false;
+						emitted.push_back(k);
+						return true;
+					};
+					for (const auto &b : boxes)
+					{
+						for (int i = b.ilo; i < b.ihi; ++i)
+						{
+							if (!coveredByAny(i, b.jlo - 1) && takeEdge(0, i, b.jlo))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * i, 30.0f * b.jlo, x0, y0);
+								gridToWorld(30.0f * (i + 1), 30.0f * b.jlo, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+							if (!coveredByAny(i, b.jhi) && takeEdge(2, i, b.jhi))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * (i + 1), 30.0f * b.jhi, x0, y0);
+								gridToWorld(30.0f * i, 30.0f * b.jhi, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+						}
+						for (int j = b.jlo; j < b.jhi; ++j)
+						{
+							if (!coveredByAny(b.ihi, j) && takeEdge(1, b.ihi, j))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * b.ihi, 30.0f * j, x0, y0);
+								gridToWorld(30.0f * b.ihi, 30.0f * (j + 1), x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+							if (!coveredByAny(b.ilo - 1, j) && takeEdge(3, b.ilo, j))
+							{
+								float x0, y0, x1, y1;
+								gridToWorld(30.0f * b.ilo, 30.0f * (j + 1), x0, y0);
+								gridToWorld(30.0f * b.ilo, 30.0f * j, x1, y1);
+								emitBoxSeg(x0, y0, x1, y1, b.baseZ, b.heightVar);
+							}
+						}
+					}
+				}
+				else
 				for (size_t ci = 0; ci < circles.size(); ++ci)
 				{
 					const auto &c = circles[ci];
@@ -5805,13 +6405,16 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 							tx /= len;
 							ty /= len;
 							const float nx = -ty, ny = tx;
-							const float halfLen = 0.5f * len * 1.185f;
+							const float halfLen = 0.5f * len * 1.1851852f;
+							// (0x00AAAF20 lines 1840-1854, E1 + E2): square decal of size (len * 1.1851852)^2 centered at (r - 0.5 * len)
+							const float outOff = defenseRingFix ? (halfLen - 0.5f * len) : HALF_WIDTH;
+							const float inOff = defenseRingFix ? (halfLen + 0.5f * len) : HALF_WIDTH;
 							const uint16_t base = (uint16_t)cVerts.size();
 							const float corners[4][4] = {
-								{mx - tx * halfLen - nx * HALF_WIDTH, my - ty * halfLen - ny * HALF_WIDTH, 0.0f, 0.0f},
-								{mx + tx * halfLen - nx * HALF_WIDTH, my + ty * halfLen - ny * HALF_WIDTH, 1.0f, 0.0f},
-								{mx + tx * halfLen + nx * HALF_WIDTH, my + ty * halfLen + ny * HALF_WIDTH, 1.0f, 1.0f},
-								{mx - tx * halfLen + nx * HALF_WIDTH, my - ty * halfLen + ny * HALF_WIDTH, 0.0f, 1.0f},
+								{mx - tx * halfLen - nx * outOff, my - ty * halfLen - ny * outOff, 0.0f, 0.0f},
+								{mx + tx * halfLen - nx * outOff, my + ty * halfLen - ny * outOff, 1.0f, 0.0f},
+								{mx + tx * halfLen + nx * inOff, my + ty * halfLen + ny * inOff, 1.0f, 1.0f},
+								{mx - tx * halfLen + nx * inOff, my - ty * halfLen + ny * inOff, 0.0f, 1.0f},
 							};
 							for (int q = 0; q < 4; ++q)
 							{
@@ -5824,7 +6427,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 								gv.position[2] = gz + 0.7f;
 								gv.uv[0] = corners[q][2];
 								gv.uv[1] = corners[q][3];
-								memcpy(gv.color, col, sizeof(gv.color));
+								memcpy(gv.color, modeCol, sizeof(gv.color));
 								cVerts.push_back(gv);
 							}
 							const uint16_t quad[6] = {base, (uint16_t)(base + 1), (uint16_t)(base + 2), base, (uint16_t)(base + 2), (uint16_t)(base + 3)};
@@ -5835,13 +6438,271 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				if (cIdx.empty())
 					continue;
 				RA3Render::EffectDraw fx;
-				if (!fx.begin("Decal", "Alpha", cloudView))
+				if (!fx.begin("Decal", boxAddOn ? "Add" : "Alpha", cloudView))
 					continue;
 				fx.setMatrix("World", RA3Render::Mat::identity(), 3);
 				fx.setMatrix("WorldViewProjection", cloudView.viewProj, 4);
 				const unsigned long long tex = cloudTex[mode] ? RA3Render::assetTexture(cloudTex[mode]) : 0;
 				fx.texture("BaseSampler", tex ? tex : RA3Render::solidTexture(0xFFFFFFFF));
 				fx.drawClient(CLOUD_ATTRS, 3, sizeof(GridVertex), cVerts.data(), (unsigned)cVerts.size(), cIdx.data(), (unsigned)cIdx.size(), 2);
+			}
+		}
+	}
+	// OpenCNC (rules 4, Allied Playtest-17 #14: ConnectionLineManager 0x5F7260 -> 0x5F3D40 + FX_TechStream, E1 + E2)
+	// Draw TechUpgrade -> TechUpgradeReceiver connection stream between FXLineBoneName (fx_bone_upgrade_dish) bones.
+	if (camera && TheGameLogic && ThePlayerList && RA3Render::ready() && TheGlobalData && TheGlobalData->m_ra3Only &&
+	    Pathfinder::ra3Rules4Game() && !(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1'))
+	{
+		std::vector<RA3TechUpgradeReceiver::TechConnectionLine> techLines;
+		RA3TechUpgradeReceiver::collectActiveConnectionLines(techLines);
+		if (!techLines.empty())
+		{
+			auto resolveTechBone = [](const Object *obj, const AsciiString &boneName, Coord3D &out)
+			{
+				const Drawable *draw = obj ? obj->getDrawable() : nullptr;
+				if (draw && boneName.isNotEmpty())
+				{
+					const Matrix3D *dmtx = draw->getTransformMatrix();
+					for (const DrawModule *const *dm = draw->getDrawModules(); dm && *dm; ++dm)
+					{
+						const RA3ModelDraw *md = dynamic_cast<const RA3ModelDraw *>(*dm);
+						if (!md)
+							continue;
+						const char *techLineOld = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
+						const bool fixTechBoneSpace = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+							!(techLineOld != nullptr && techLineOld[0] == '1');
+						if (fixTechBoneSpace)
+						{
+							Matrix3D bm;
+							if (md->namedBone(boneName.str(), bm))
+							{
+								const Vector3 wp = bm.Get_Translation();
+								out.set(wp.X, wp.Y, wp.Z);
+								return;
+							}
+							continue;
+						}
+						const Runtime *rt = static_cast<const Runtime *>(md->m_runtime);
+						if (rt && rt->model && !rt->pivots.empty())
+						{
+							const int piv = rt->model->pivotIndex(boneName.str());
+							if (piv >= 0 && (size_t)piv < rt->pivots.size())
+							{
+								const RA3Render::Xform &xf = rt->pivots[piv];
+								Vector3 wp;
+								Matrix3D::Transform_Vector(md->m_transform, Vector3(xf.t[0], xf.t[1], xf.t[2]), &wp);
+								out.set(wp.X, wp.Y, wp.Z);
+								return;
+							}
+						}
+						const RA3ModelDrawModuleData *mdd = md->getRA3ModelDrawModuleData();
+						if (dmtx && mdd && mdd->m_gameObject.isNotEmpty() && mdd->m_drawModule >= 0)
+						{
+							Sage::ScopedGame sg(gameForDrawTag(mdd->m_gameObject));
+							const DrawStates *ds = drawStates(idOf(mdd->m_gameObject), mdd->m_drawModule);
+							const int st = ds ? bestState(ds->models, stateConditions(draw->getModelConditionFlags())) : -1;
+							const RestPose *rp = (st >= 0 && ds) ? restPose(ds->models[st].container) : nullptr;
+							const int piv = rp ? rp->find(boneName.str()) : -1;
+							if (rp && piv >= 0)
+							{
+								Vector3 wp;
+								Matrix3D::Transform_Vector(*dmtx, Vector3(rp->pivots[piv].t[0], rp->pivots[piv].t[1], rp->pivots[piv].t[2]), &wp);
+								out.set(wp.X, wp.Y, wp.Z);
+								return;
+							}
+						}
+					}
+				}
+				out = *obj->getPosition();
+				out.z += 0.5f * obj->getGeometryInfo().getMaxHeightAbovePosition();
+			};
+			RA3Render::View lineView;
+			viewOf(camera, lineView);
+			SageAssetManager *mgr = SageAssetManager::active();
+			const Sage::Asset *streamAsset = mgr ? mgr->find("Texture", "FX_TechStream") : nullptr;
+			if (!streamAsset)
+				streamAsset = SageAssetManager::findAny(Sage::hash("Texture"), Sage::hash("FX_TechStream"));
+			const unsigned long long streamTex = streamAsset ? RA3Render::assetTexture(streamAsset) : 0;
+			const Player *localP = ThePlayerList->getLocalPlayer();
+			const Int localIdx = localP ? localP->getPlayerIndex() : 0;
+			const float sec = (float)RA3Render::clientSeconds();
+			static std::vector<GridVertex> lVerts;
+			static std::vector<uint16_t> lIdx;
+			lVerts.clear();
+			lIdx.clear();
+			for (const auto &tl : techLines)
+			{
+				const Object *src = TheGameLogic->findObjectByID(tl.sourceID);
+				const Object *dst = TheGameLogic->findObjectByID(tl.receiverID);
+				if (!src || !dst || src->isEffectivelyDead() || dst->isEffectivelyDead())
+					continue;
+				if (src->testStatus(OBJECT_STATUS_STEALTHED) && !src->testStatus(OBJECT_STATUS_DETECTED) &&
+				    src->getControllingPlayer() != localP)
+					continue;
+				if (ThePartitionManager && localP &&
+				    src->getShroudedStatus(localIdx) >= OBJECTSHROUD_FOGGED &&
+				    dst->getShroudedStatus(localIdx) >= OBJECTSHROUD_FOGGED)
+					continue;
+				Coord3D p0, p2;
+				resolveTechBone(src, tl.sourceBone, p0);
+				resolveTechBone(dst, tl.receiverBone, p2);
+				const float dx = p2.x - p0.x, dy = p2.y - p0.y, dz = p2.z - p0.z;
+				const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+				const char *techShaderOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SHADER_OLD");
+				const bool techShaderNew = !(techShaderOldEnv && techShaderOldEnv[0] == '1');
+				const size_t vertsNeeded = techShaderNew ? 100u : 50u;
+				if (dist < 1.0f || lVerts.size() + vertsNeeded > 65535)
+					continue;
+				// 0x5F3D40 lines 1659-1675: quadratic Bezier control point P1 = 0.5*(P0 + P2) + (0, 0, 0.1 * dist)
+				const float p1x = 0.5f * (p0.x + p2.x);
+				const float p1y = 0.5f * (p0.y + p2.y);
+				const float p1z = 0.5f * (p0.z + p2.z) + 0.1f * dist;
+				const Color hc = src->getIndicatorColor();
+				const int SEGS = 24;
+				if (techShaderNew)
+				{
+					// Retail ConnectionLine.fx + 0x5F3D40:
+					// LineWidth = 10.0f (HALF_W = 5.0f), UVWorldSize = 150.0f, TextureScrollSpeed = 4.0f,
+					// U = 0..1 across width, V = t * (LineLength / 150.0f) along length with AddressU/V = Wrap,
+					// dual scrolling additive layers: uv0 (-Time * 4.0) + uv1 (-Time * 0.2 * 4.0), pure HouseColor.
+					const float col[4] = {
+						((hc >> 16) & 0xFF) / 255.0f,
+						((hc >> 8) & 0xFF) / 255.0f,
+						(hc & 0xFF) / 255.0f,
+						1.0f
+					};
+					float arcLen = 0.0f;
+					float prevX = p0.x, prevY = p0.y, prevZ = p0.z;
+					for (int s = 1; s <= SEGS; ++s)
+					{
+						const float t = (float)s / (float)SEGS;
+						const float omt = 1.0f - t;
+						const float px = omt * omt * p0.x + 2.0f * omt * t * p1x + t * t * p2.x;
+						const float py = omt * omt * p0.y + 2.0f * omt * t * p1y + t * t * p2.y;
+						const float pz = omt * omt * p0.z + 2.0f * omt * t * p1z + t * t * p2.z;
+						const float sdx = px - prevX, sdy = py - prevY, sdz = pz - prevZ;
+						arcLen += sqrtf(sdx * sdx + sdy * sdy + sdz * sdz);
+						prevX = px; prevY = py; prevZ = pz;
+					}
+					const float HALF_W = 5.0f;
+					const float vTiles = std::max(0.1f, arcLen / 150.0f);
+					const float scrolls[2] = { -sec * 4.0f, -sec * 0.8f };
+					for (int layer = 0; layer < 2; ++layer)
+					{
+						const uint16_t base = (uint16_t)lVerts.size();
+						for (int s = 0; s <= SEGS; ++s)
+						{
+							const float t = (float)s / (float)SEGS;
+							const float omt = 1.0f - t;
+							const float px = omt * omt * p0.x + 2.0f * omt * t * p1x + t * t * p2.x;
+							const float py = omt * omt * p0.y + 2.0f * omt * t * p1y + t * t * p2.y;
+							const float pz = omt * omt * p0.z + 2.0f * omt * t * p1z + t * t * p2.z;
+							float tx = 2.0f * omt * (p1x - p0.x) + 2.0f * t * (p2.x - p1x);
+							float ty = 2.0f * omt * (p1y - p0.y) + 2.0f * t * (p2.y - p1y);
+							float tz = 2.0f * omt * (p1z - p0.z) + 2.0f * t * (p2.z - p1z);
+							const float tLen = sqrtf(tx * tx + ty * ty + tz * tz);
+							if (tLen > 1e-4f) { tx /= tLen; ty /= tLen; tz /= tLen; }
+							const float vx = lineView.eye[0] - px, vy = lineView.eye[1] - py, vz = lineView.eye[2] - pz;
+							float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+							const float sLen = sqrtf(sx * sx + sy * sy + sz * sz);
+							if (sLen > 1e-4f) { sx /= sLen; sy /= sLen; sz /= sLen; }
+							else { sx = -ty; sy = tx; sz = 0.0f; }
+							const float vCoord = t * vTiles + scrolls[layer];
+							for (int side = 0; side < 2; ++side)
+							{
+								GridVertex gv;
+								const float sgn = side == 0 ? -HALF_W : HALF_W;
+								gv.position[0] = px + sx * sgn;
+								gv.position[1] = py + sy * sgn;
+								gv.position[2] = pz + sz * sgn;
+								gv.uv[0] = (float)side;
+								gv.uv[1] = vCoord;
+								memcpy(gv.color, col, sizeof(col));
+								lVerts.push_back(gv);
+							}
+							if (s < SEGS)
+							{
+								const uint16_t i0 = (uint16_t)(base + s * 2);
+								const uint16_t quad[6] = {i0, (uint16_t)(i0 + 2), (uint16_t)(i0 + 3), i0, (uint16_t)(i0 + 3), (uint16_t)(i0 + 1)};
+								lIdx.insert(lIdx.end(), quad, quad + 6);
+							}
+						}
+					}
+				}
+				else
+				{
+					const float col[4] = {
+						std::min(1.0f, ((hc >> 16) & 0xFF) / 255.0f * 0.85f + 0.25f),
+						std::min(1.0f, ((hc >> 8) & 0xFF) / 255.0f * 0.85f + 0.35f),
+						std::min(1.0f, (hc & 0xFF) / 255.0f * 0.85f + 0.35f),
+						0.9f
+					};
+					const float HALF_W = 2.2f;
+					const float uvTiles = std::max(1.0f, dist / 45.0f);
+					const float scroll = -sec * 1.6f;
+					const uint16_t base = (uint16_t)lVerts.size();
+					for (int s = 0; s <= SEGS; ++s)
+					{
+						const float t = (float)s / (float)SEGS;
+						const float omt = 1.0f - t;
+						const float px = omt * omt * p0.x + 2.0f * omt * t * p1x + t * t * p2.x;
+						const float py = omt * omt * p0.y + 2.0f * omt * t * p1y + t * t * p2.y;
+						const float pz = omt * omt * p0.z + 2.0f * omt * t * p1z + t * t * p2.z;
+						float tx = 2.0f * omt * (p1x - p0.x) + 2.0f * t * (p2.x - p1x);
+						float ty = 2.0f * omt * (p1y - p0.y) + 2.0f * t * (p2.y - p1y);
+						float tz = 2.0f * omt * (p1z - p0.z) + 2.0f * t * (p2.z - p1z);
+						const float tLen = sqrtf(tx * tx + ty * ty + tz * tz);
+						if (tLen > 1e-4f) { tx /= tLen; ty /= tLen; tz /= tLen; }
+						const float vx = lineView.eye[0] - px, vy = lineView.eye[1] - py, vz = lineView.eye[2] - pz;
+						float sx = ty * vz - tz * vy, sy = tz * vx - tx * vz, sz = tx * vy - ty * vx;
+						const float sLen = sqrtf(sx * sx + sy * sy + sz * sz);
+						if (sLen > 1e-4f) { sx /= sLen; sy /= sLen; sz /= sLen; }
+						else { sx = -ty; sy = tx; sz = 0.0f; }
+						const float u = t * uvTiles + scroll;
+						for (int side = 0; side < 2; ++side)
+						{
+							GridVertex gv;
+							const float sgn = side == 0 ? -HALF_W : HALF_W;
+							gv.position[0] = px + sx * sgn;
+							gv.position[1] = py + sy * sgn;
+							gv.position[2] = pz + sz * sgn;
+							gv.uv[0] = u;
+							gv.uv[1] = (float)side;
+							memcpy(gv.color, col, sizeof(col));
+							lVerts.push_back(gv);
+						}
+						if (s < SEGS)
+						{
+							const uint16_t i0 = (uint16_t)(base + s * 2);
+							const uint16_t quad[6] = {i0, (uint16_t)(i0 + 2), (uint16_t)(i0 + 3), i0, (uint16_t)(i0 + 3), (uint16_t)(i0 + 1)};
+							lIdx.insert(lIdx.end(), quad, quad + 6);
+						}
+					}
+				}
+			}
+			if (!lIdx.empty())
+			{
+				static const RA3Render::Attribute TECH_ATTRS[] = {
+					{"POSITION0", VK8_ATTR_FLOAT3, offsetof(GridVertex, position)},
+					{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
+					{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
+				};
+				const char *techShaderOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SHADER_OLD");
+				const bool techShaderNew = !(techShaderOldEnv && techShaderOldEnv[0] == '1');
+				RA3Render::EffectDraw fx;
+				if (techShaderNew && fx.begin("LineRenderers", "Additive", lineView))
+				{
+					fx.setMatrix("Projection", lineView.viewProj, 4);
+					fx.texture("Texture0", streamTex ? streamTex : RA3Render::solidTexture(0xFFFFFFFF));
+					fx.drawClient(TECH_ATTRS, 3, sizeof(GridVertex), lVerts.data(), (unsigned)lVerts.size(), lIdx.data(), (unsigned)lIdx.size(), 2);
+				}
+				else if (fx.begin("Decal", "Add", lineView))
+				{
+					fx.setMatrix("World", RA3Render::Mat::identity(), 3);
+					fx.setMatrix("WorldViewProjection", lineView.viewProj, 4);
+					fx.texture("BaseSampler", streamTex ? streamTex : RA3Render::solidTexture(0xFFFFFFFF));
+					fx.drawClient(TECH_ATTRS, 3, sizeof(GridVertex), lVerts.data(), (unsigned)lVerts.size(), lIdx.data(), (unsigned)lIdx.size(), 2);
+				}
 			}
 		}
 	}
@@ -5981,6 +6842,11 @@ static Bool ra3DrawPickableOn()
 /// order; selectable as it is now, setSelectable; nothing for the dead and rubble, but bridges)
 static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
 {
+	const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(riftColOld != nullptr && riftColOld[0] == '1') &&
+	    obj->getStatusBits().test(OBJECT_STATUS_NO_COLLISIONS) && obj->getStatusBits().test(OBJECT_STATUS_MASKED))
+		return 0;
 	// (R10.14, the user's issue 25) disguised (a Mirage tank as a tree: its drawable is the tree's, StealthUpdate), its
 	// own player still picks it as what it is: by its own template's KindOf (the others, as what it looks like)
 	const ThingTemplate *t = getSelectionTemplate(draw);   // GameClient/SelectionInfo.h
@@ -6084,8 +6950,8 @@ static Int ra3PickClassRank(const Drawable *draw, const Object *obj, UnsignedInt
 		else if (strcmp(e->name, "DEPLOYED_MINE") == 0)
 			bitDepMine = e->value;
 	}
-	const Bool special40 = (t && ((bitMonster >= 0 && t->hasRA3KindOfBit(bitMonster)) ||
-	                              (bitDepMine >= 0 && t->hasRA3KindOfBit(bitDepMine)) ||
+	const Bool special40 = (t && ((bitMonster >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(bitMonster)) ||
+	                              (bitDepMine >= 0 && RA3GameObjectTemplate::of(t).hasKindOfBit(bitDepMine)) ||
 	                              (t->isKindOf(KINDOF_HARVESTER) && obj->isDisabledByType(DISABLED_UNMANNED))));
 	if (obj->isLocallyControlled())
 		return special40 ? 0 : 1;
@@ -6300,11 +7166,31 @@ static bool ra3SlotIsTurret(uint32_t gameObjectId, Int slotId)
 	return turret;
 }
 
+static bool rauOrderingInSlot(uint32_t gameObjectId, Int wantSlotId, const WeaponTemplate *wt, Int &ordering);
+
 Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *obj, Int slotId, Int ordering)
 {
 	if (!d || !obj || d->m_gameObject.isEmpty())
 		return -1;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
+	const char *sickleOld = GGC_LOGIC_ENV("GGC_RA3_SICKLE_MULTITURRET_OLD");
+	const bool exactSlotId = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(sickleOld != nullptr && sickleOld[0] == '1');
+	if (exactSlotId && slotId > 0)
+	{
+		// OpenCNC (Soviet Playtest-20 S4): when multiple slots share the same WeaponTemplate (e.g. Sickle slots 1, 2, 3 all use
+		// SovietAntiInfantryVehicleChaingun), ra3SlotOfWeapon collapsed all 3 onto slotId=1 so turrets 2 and 3 never fired FX/tracers!
+		for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
+		{
+			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)s);
+			if (w && RA3WeaponSet::of(obj).getRA3SlotIdOf((WeaponSlotType)s) == slotId)
+			{
+				Int ord = -1;
+				if (ordering < 0 || (rauOrderingInSlot(idOf(d->m_gameObject), slotId, w->getTemplate(), ord) && ord == ordering))
+					return s;
+			}
+		}
+	}
 	for (Int s = 0; s < RA3ModelDrawModuleData::MAX_WEAPON_SLOTS; ++s)
 	{
 		const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)s);
@@ -6371,8 +7257,8 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	const bool before = GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
 	const Object *obj = getDrawable() && !before ? getDrawable()->getObject() : nullptr;
 	// (2026-10-29, the user's issue) a special ability's weapon this object is firing now: from the game's slot the ability
-	// names (Drawable::ra3FiringSlot: the carrier's EMP missile from slot 2, RunwayTakeOff)
-	const Int *firing = Drawable::ra3FiringSlot();
+	// names (RA3DrawableExtension::firingSlot: the carrier's EMP missile from slot 2, RunwayTakeOff)
+	const Int *firing = RA3DrawableExtension::firingSlot();
 	if (obj && firing[0] >= 0 && (ObjectID)firing[2] == obj->getID())
 	{
 		slotId = firing[0];
@@ -6382,7 +7268,7 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	if (obj && TheGlobalData->m_ra3Only && d->m_gameObject.isNotEmpty())
 		if (const Weapon *w = obj->getWeaponInWeaponSlot(wslot))
 		{
-			const Int wantSlotId = AIUpdateInterface::rauMultiTurretOn(obj) ? obj->getRA3SlotIdOf(wslot) : -1;
+			const Int wantSlotId = RA3AIUpdateInterface::rauMultiTurretOn(obj) ? RA3WeaponSet::of(obj).getRA3SlotIdOf(wslot) : -1;
 			if (wantSlotId > 0 && rauOrderingInSlot(idOf(d->m_gameObject), wantSlotId, w->getTemplate(), ordering))
 			{
 				slotId = wantSlotId;
@@ -6624,7 +7510,7 @@ Int RA3ModelDraw::getRestBonePositionsFor(const ModelConditionFlags& condition, 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4) see WeaponBoneDrawInterface */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ModelDraw::ra3ChainsModules() const
+Bool RA3ModelDraw::chainsModules() const
 {
 	return ra3PublicBonesOn() ? TRUE : FALSE;
 }
@@ -6849,17 +7735,95 @@ Int subObjectShownRA3(const Drawable *draw, const AsciiString &name)
 		return -1;
 	for (const DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
 		if (const WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
-			return static_cast<const RA3ModelDraw *>(wi)->partShown(name.str());
+		{
+			const Int ans = static_cast<const RA3ModelDraw *>(wi)->partShown(name.str());
+			if (ans >= 0)
+				return ans;
+		}
 	return -1;
+}
+
+void destructionVisualRA3(Drawable *draw, Int drawIndex, const char *name, Bool isBone, Bool show)
+{
+	if (!draw || !name || !name[0])
+		return;
+	RA3ModelDraw *target = nullptr;
+	RA3ModelDraw *fallback = nullptr;
+	for (DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+		if (WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
+		{
+			RA3ModelDraw *md = static_cast<RA3ModelDraw *>(wi);
+			if (!fallback)
+				fallback = md;
+			if (drawIndex >= 0 && md->getRA3DrawIndex() == drawIndex)
+			{
+				target = md;
+				break;
+			}
+		}
+	if (!target)
+		target = fallback;
+	if (!target)
+		return;
+	if (isBone)
+	{
+		target->setDestructionBone(name, show);
+	}
+	else if (target->hasSubObject(name))
+	{
+		// 0x6E1C40 -> 0x99E450: only toggles FillerMesh if the model actually contains that sub-object (v8 >= 0).
+		target->showPart(name, show);
+	}
+}
+
+Int destructionBoneQueryRA3(const Drawable *draw, Int drawIndex, const char *boneName)
+{
+	if (!draw || !boneName || !boneName[0])
+		return -1;
+	const RA3ModelDraw *fallback = nullptr;
+	for (const DrawModule **dm = draw->getDrawModules(); *dm; ++dm)
+		if (const WeaponBoneDrawInterface *wi = (*dm)->getWeaponBoneDrawInterface())
+		{
+			const RA3ModelDraw *md = static_cast<const RA3ModelDraw *>(wi);
+			if (!fallback)
+				fallback = md;
+			if (drawIndex >= 0 && md->getRA3DrawIndex() == drawIndex)
+				return md->destructionBoneShown(boneName);
+		}
+	return fallback ? fallback->destructionBoneShown(boneName) : -1;
+}
+
+Bool dynamicsQueryRA3(const char *gameObjectName, Int drawIndex, Int *outDrawPrio, Int *outLodPrio, Int *outBoneContactTag, Int *outUpdateContactTag, Int *outUpdateDrawPrio)
+{
+	if (!gameObjectName || !gameObjectName[0])
+		return FALSE;
+	Sage::ScopedGame sg(Sage::Game::RedAlert3);
+	const DrawStates *ds = drawStates(Sage::instanceHash(gameObjectName), drawIndex >= 0 ? drawIndex : 0);
+	if (!ds)
+		return FALSE;
+	if (outDrawPrio)
+		*outDrawPrio = ds->dynamicsDrawPriority;
+	if (outLodPrio)
+		*outLodPrio = ds->dynamicsLodPriority;
+	if (outBoneContactTag)
+		*outBoneContactTag = ds->dynamicsBones.empty() ? 0 : ds->dynamicsBones[0].contactTag;
+	if (outUpdateContactTag)
+		*outUpdateContactTag = ds->hasDynamicsUpdate ? ds->dynamicsUpdateContactTag : -1;
+	if (outUpdateDrawPrio)
+		*outUpdateDrawPrio = ds->hasDynamicsUpdate ? ds->dynamicsUpdateDrawPriority : -1;
+	return TRUE;
 }
 
 struct InstallSubObjectShower
 {
 	InstallSubObjectShower()
 	{
-		TheRA3SubObjectShower = &showSubObjectRA3;
-		TheRA3SubObjectQuery = &subObjectShownRA3;
+		RA3DrawableExtension::s_subObjectShower = &showSubObjectRA3;
+		RA3DrawableExtension::s_subObjectQuery = &subObjectShownRA3;
 		TheRA3PickQuery = &scenarioPickRA3;
+		RA3DrawableExtension::s_destructionVisual = &destructionVisualRA3;
+		RA3DrawableExtension::s_destructionBoneQuery = &destructionBoneQueryRA3;
+		RA3DrawableExtension::s_dynamicsQuery = &dynamicsQueryRA3;
 	}
 } s_installSubObjectShower;
 } // namespace
@@ -6892,10 +7856,51 @@ void RA3ModelDraw::showPart(const char *name, Bool show)
 		fprintf(stderr, "[ra3draw] %s: %s %s\n", r.states ? r.states->name.c_str() : "?", show ? "show" : "hide", name);
 }
 
+void RA3ModelDraw::setDestructionBone(const char *boneName, Bool show)
+{
+	if (!boneName || !boneName[0])
+		return;
+	if (!m_runtime)
+		m_runtime = new Runtime;
+	Runtime &r = *static_cast<Runtime *>(m_runtime);
+	r.destructionBones[upperCase(boneName)] = show != FALSE;
+}
+
+Int RA3ModelDraw::destructionBoneShown(const char *boneName) const
+{
+	if (!boneName || !boneName[0] || !m_runtime)
+		return -1;
+	const Runtime &r = *static_cast<const Runtime *>(m_runtime);
+	auto it = r.destructionBones.find(upperCase(boneName));
+	return it == r.destructionBones.end() ? -1 : (it->second ? 1 : 0);
+}
+
+Bool RA3ModelDraw::hasSubObject(const char *name) const
+{
+	if (!name || !name[0])
+		return FALSE;
+	const RA3ModelDrawModuleData *d = getRA3ModelDrawModuleData();
+	if (!d || d->m_gameObject.isEmpty() || d->m_drawModule < 0)
+		return FALSE;
+	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
+	const DrawStates *ds = drawStates(idOf(d->m_gameObject), d->m_drawModule);
+	if (!ds)
+		return FALSE;
+	for (const ModelState &ms : ds->models)
+	{
+		if (!ms.model)
+			continue;
+		for (size_t pi = 0; pi < ms.model->partCount(); ++pi)
+			if (ms.model->partIs(pi, name))
+				return TRUE;
+	}
+	return FALSE;
+}
+
 //-------------------------------------------------------------------------------------------------
 /** A weapon's FireFX at its WeaponFireFXBone (else its launch bone). */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed,
+Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed,
 	const Coord3D* victimPos, Real damageRadius)
 {
 	Matrix3D where;
@@ -6905,7 +7910,7 @@ Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelTo
 	pos.x = where.Get_X_Translation();
 	pos.y = where.Get_Y_Translation();
 	pos.z = where.Get_Z_Translation();
-	FXList::doFXPos(fxl, &pos, &where, weaponSpeed, victimPos, damageRadius);
+	RA3FXList::doFXPos(fxl, &pos, &where, weaponSpeed, victimPos, damageRadius);
 	return TRUE;
 }
 

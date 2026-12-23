@@ -47,9 +47,6 @@ public:
 	Real m_moneyChance;		///< Chance to get money, if weaponChance fails
 	Int m_minimumMoney;		///< How much, if we get money
 	Int m_maximumMoney;		///< How much, if we get money
-	Real m_levelUpRadius;		///< OpenCNC (RAU 0x0078FE80, +128 LevelUpRadius)
-	Bool m_allowAIPickup;		///< OpenCNC (RAU 0x0078FE80, +148 AllowAIPickup)
-	Bool m_ra3AnyUnitPickup;	///< OpenCNC: RA3/Uprising SalvageCrate is picked up by any unit matching KindOf, not only KINDOF_SALVAGER
 
 	SalvageCrateCollideModuleData()
 	{
@@ -58,9 +55,6 @@ public:
 		m_moneyChance = .75f;
 		m_minimumMoney = 25;
 		m_maximumMoney = 75;
-		m_levelUpRadius = 0.0f;
-		m_allowAIPickup = TRUE;
-		m_ra3AnyUnitPickup = FALSE;
 	}
 
 	static void buildFieldParse(MultiIniFieldParse& p)
@@ -74,9 +68,6 @@ public:
 			{ "MoneyChance",	INI::parsePercentToReal,	nullptr, offsetof( SalvageCrateCollideModuleData, m_moneyChance ) },
 			{ "MinMoney",			INI::parseInt,						nullptr, offsetof( SalvageCrateCollideModuleData, m_minimumMoney ) },
 			{ "MaxMoney",			INI::parseInt,						nullptr, offsetof( SalvageCrateCollideModuleData, m_maximumMoney ) },
-			{ "LevelUpRadius",		INI::parseReal,						nullptr, offsetof( SalvageCrateCollideModuleData, m_levelUpRadius ) },
-			{ "AllowAIPickup",		INI::parseBool,						nullptr, offsetof( SalvageCrateCollideModuleData, m_allowAIPickup ) },
-			{ "RA3AnyUnitPickup",	INI::parseBool,						nullptr, offsetof( SalvageCrateCollideModuleData, m_ra3AnyUnitPickup ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
     p.add(dataFieldParse);

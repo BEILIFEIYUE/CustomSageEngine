@@ -30,10 +30,12 @@
 
 class DataChunkInput;
 struct DataChunkInfo;
+class Condition;
 class Object;
 class Player;
+class RA3UpgradeTemplate;
+class ScriptAction;
 class ThingTemplate;
-class UpgradeTemplate;
 
 namespace RA3Scripts
 {
@@ -93,7 +95,7 @@ unsigned scriptOutlineOf(const Object *obj);
 
 /// Per-player script tech/build/upgrade/power restrictions (ALLOW_DISALLOW_ONE_BUILDING, ALLOW_DISALLOW_ONE_UPGRADE, PLAYER_SPECIAL_POWER_AVAILABILITY)
 Bool isBuildingAllowedForPlayer(const Player *player, const ThingTemplate *tmpl);
-Bool isUpgradeAllowedForPlayer(const Player *player, const UpgradeTemplate *upg);
+Bool isUpgradeAllowedForPlayer(const Player *player, const RA3UpgradeTemplate *upg);
 Int specialPowerAvailabilityForPlayer(const Player *player, const char *powerName);
 
 /// Collect all GameObject & UpgradeTemplate names referenced by loaded RA3 scripts (for RA3Game::prepareMap)
@@ -109,13 +111,30 @@ const char *scriptVictoryResult();
 void onNewMap();
 void update();
 
+/// Whether Phase 5 campaign script extensions are active (!GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD under RA3 rules 4)
+Bool campaignScriptsP5On();
+
+/// Lookup helpers shared with RA3AIPlayer (H_SCRIPTED_FLAG, T_NAMED_OBJECT)
+Bool isScriptFlagSet(const char *flagName);
+Object *findNamedObject(const char *objectName);
+
 /// Event notifications from game logic / commands / UI
-void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID);
+void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID, const Coord3D *targetPos = nullptr);
 void notifyObjectKilled(Object *victim, Object *killer);
+void notifyObjectDamaged(Object *victim, Object *attacker);
+void notifyObjectBuilt(Player *builderPlayer, Object *createdObj);
 void notifyObjectReplaced(Object *oldObj, Object *newObj);
 void notifyAudioPlayed(const AsciiString &eventName);
 void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3D *targetPos);
 void notifyHotSpotActivated(const AsciiString &id);
+
+/// Scenario / test helpers for deterministic condition & action verification
+void setHasRA3ScriptsForTest(Bool on);
+Int getCounterValue(const char *counterName);
+Bool evaluateConditionForTest(Condition *c);
+void executeActionForTest(ScriptAction *a);
+void setSidePersonalityForTest(const char *playerName, const char *personality);
+Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard);
 
 /// Audit summary of loaded scripts (sides, groups, scripts, conditions, actions, libraries, triggers, cameras)
 void reportLoadedScripts();

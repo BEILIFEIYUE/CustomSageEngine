@@ -54,8 +54,6 @@ public:
 	Bool m_mobileGarrison;
 	Bool m_immuneToClearBuildingAttacks;
   Bool m_isEnclosingContainer;
-	/// OpenCNC (Red Alert 3, R5.8): the passengers do not fire (NO_ATTACK in its ObjectStatusOfContained: the
-	/// Multigunner turret fires for them)
 	Bool m_passengersHoldFire;
 
 	InitialRoster		m_initialRoster;

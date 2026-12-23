@@ -46,8 +46,11 @@
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// (OpenCNC e4_grid20: GGC_LOGIC_ENV)
 #include "Common/RA3Game.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/OverchargeBehavior.h"
@@ -71,7 +74,7 @@ static Bool ra3GroupAdjustSkipped( Object *obj, AIUpdateInterface *ai )
 	if (GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD")[0] == '1')
 		return FALSE;
 	const Bool deckOld = GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD")[0] == '1';
-	return ai != nullptr && TheAI->pathfinder()->ra3Grid20On(obj, ai->getLocomotorSet().getValidSurfaces(), !deckOld);
+	return ai != nullptr && TheAI->pathfinder()->ra3Grid20On(obj, ai->getLocomotorSetValidSurfaces(), !deckOld);
 }
 
 
@@ -560,10 +563,10 @@ void AIGroup::computeIndividualDestination( Coord3D *dest, const Coord3D *groupD
 	if (ai && ai->isDoingGroundMovement()) {
 		if (isFormation) {
 			if (!ra3GroupAdjustSkipped(obj, ai))
-				TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), dest, nullptr);
+				TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), dest, nullptr);
 		}	else {
 			if (!ra3GroupAdjustSkipped(obj, ai))
-				TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), dest, groupDest);
+				TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), dest, groupDest);
 		}
 		TheAI->pathfinder()->updateGoal(obj, dest, LAYER_GROUND);
 	}
@@ -679,7 +682,7 @@ Bool AIGroup::friend_computeGroundPath( const Coord3D *pos, CommandSourceType cm
 			if (ai)
 			{
 				if (!TheAI->pathfinder()->isLinePassable(obj,
-								ai->getLocomotorSet().getValidSurfaces(), obj->getLayer(), *obj->getPosition(),
+								ai->getLocomotorSetValidSurfaces(), obj->getLayer(), *obj->getPosition(),
 								center, false, true)) {
 					isPassable = false;
 				}
@@ -895,8 +898,8 @@ Bool AIGroup::friend_moveInfantryToPos( const Coord3D *pos, CommandSourceType cm
 		dy = theUnit->getPosition()->y - center.y;
 		Int adjust = 0;
 		LocomotorPriority movePriority = LOCO_MOVES_FRONT;
-		if (ai->getCurLocomotor()) {
-			movePriority = ai->getCurLocomotor()->getMovePriority();
+		if (ai->hasCurLocomotor()) {
+			movePriority = ai->getCurLocomotorMovePriority();
 			if (movePriority == LOCO_MOVES_MIDDLE) {
 				adjust = -100*PATHFIND_CELL_SIZE_F;
 			} else if (movePriority == LOCO_MOVES_BACK) {
@@ -919,8 +922,8 @@ Bool AIGroup::friend_moveInfantryToPos( const Coord3D *pos, CommandSourceType cm
 			AIUpdateInterface *ai = theUnit->getAIUpdateInterface();
 			Int tmp = ai->getTmpValue();
 			LocomotorPriority movePriority = LOCO_MOVES_MIDDLE;
-			if (ai->getCurLocomotor()) {
-				movePriority = ai->getCurLocomotor()->getMovePriority();
+			if (ai->hasCurLocomotor()) {
+				movePriority = ai->getCurLocomotorMovePriority();
 			}
 			if (group!=movePriority) continue;
 			Int fiveColumnDelta = tmp>>16;
@@ -1055,8 +1058,8 @@ Bool AIGroup::friend_moveInfantryToPos( const Coord3D *pos, CommandSourceType cm
 		}
 
 		LocomotorPriority movePriority = LOCO_MOVES_MIDDLE;
-		if (ai->getCurLocomotor()) {
-			movePriority = ai->getCurLocomotor()->getMovePriority();
+		if (ai->hasCurLocomotor()) {
+			movePriority = ai->getCurLocomotorMovePriority();
 		}
 		Int delta = movePriority - LOCO_MOVES_FRONT;
 		dest.x += delta*PATHFIND_CELL_SIZE_F*endVector.x;
@@ -1080,7 +1083,7 @@ Bool AIGroup::friend_moveInfantryToPos( const Coord3D *pos, CommandSourceType cm
 			}
 		}
 		clampToMap(&dest, controllingPlayerType);
-		if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
+		if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
 		TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 		path.push_back(dest);
 		ai->aiFollowPath( &path, nullptr, cmdSource );
@@ -1179,7 +1182,7 @@ void AIGroup::friend_moveFormationToPos( const Coord3D *pos, CommandSourceType c
 			dest.x += offset.x;
 			dest.y += offset.y;
 
-			if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
+			if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
 			TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 			path.push_back(dest);
 			ai->aiFollowPath( &path, nullptr, cmdSource );
@@ -1370,8 +1373,8 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 		Int adjust = 0;
 #if 0
 		LocomotorPriority movePriority = LOCO_MOVES_FRONT;
-		if (ai->getCurLocomotor()) {
-			movePriority = ai->getCurLocomotor()->getMovePriority();
+		if (ai->hasCurLocomotor()) {
+			movePriority = ai->getCurLocomotorMovePriority();
 			if (movePriority == LOCO_MOVES_MIDDLE) {
 				adjust = -100*PATHFIND_CELL_SIZE_F;
 			} else if (movePriority == LOCO_MOVES_BACK) {
@@ -1396,8 +1399,8 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			Int tmp = ai->getTmpValue();
 #if 0
 			LocomotorPriority movePriority = LOCO_MOVES_MIDDLE;
-			if (ai->getCurLocomotor()) {
-				movePriority = ai->getCurLocomotor()->getMovePriority();
+			if (ai->hasCurLocomotor()) {
+				movePriority = ai->getCurLocomotorMovePriority();
 			}
 			if (group!=movePriority) continue;
 #endif
@@ -1538,8 +1541,8 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 		}
 #if 0
 		LocomotorPriority movePriority = LOCO_MOVES_MIDDLE;
-		if (ai->getCurLocomotor()) {
-			movePriority = ai->getCurLocomotor()->getMovePriority();
+		if (ai->hasCurLocomotor()) {
+			movePriority = ai->getCurLocomotorMovePriority();
 		}
 		Int delta = movePriority - LOCO_MOVES_FRONT;
 		dest.x += delta*PATHFIND_CELL_SIZE_F*endVector.x;
@@ -1563,7 +1566,7 @@ Bool AIGroup::friend_moveVehicleToPos( const Coord3D *pos, CommandSourceType cmd
 			}
 		}
 		clampToMap(&dest, controllingPlayerType);
-		if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getLocomotorSet(), &dest, nullptr);
+		if (!ra3GroupAdjustSkipped(theUnit, ai)) TheAI->pathfinder()->adjustDestination(theUnit, ai->getPathfindLocoProps(), &dest, nullptr);
 		TheAI->pathfinder()->updateGoal(theUnit, &dest, LAYER_GROUND);
 		path.push_back(dest);
 		ai->aiFollowPath( &path, nullptr, cmdSource );
@@ -2849,6 +2852,11 @@ void AIGroup::groupCheer( CommandSourceType cmdSource )
 	for( i = m_memberList.begin(); i != m_memberList.end(); ++i )
 	{
 		Object *object = (*i);
+		if( RA3GlobalSettings1C::emotionTrackerOn() )
+		{
+			RA3EmotionTrackerUpdate::ra3TriggerEmotion( object, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
+			continue;
+		}
 		//This allows all special conditions states to reset after a specified delay. Assume
 		//only one works at a time (it'll clear any others).
 		object->setSpecialModelConditionState( MODELCONDITION_SPECIAL_CHEERING, LOGICFRAMES_PER_SECOND * 3 );

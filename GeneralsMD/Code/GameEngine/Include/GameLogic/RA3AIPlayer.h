@@ -48,10 +48,12 @@
 
 #pragma once
 
-class CommandSet;
 class Object;
 class Player;
-class SpecialPowerTemplate;
+class RA3LogicCommandSet;
+class RA3PlayerTech;
+class RA3SpecialPowerTemplate;
+class RA3UpgradeTemplate;
 class Team;
 class TeamPrototype;
 class ThingTemplate;
@@ -61,6 +63,7 @@ class Waypoint;
 #include "GameLogic/RA3AIData.h"
 
 #include <map>
+#include <set>
 #include <vector>
 
 namespace RA3AI
@@ -75,7 +78,7 @@ void say(const char *fmt, ...);
 struct Unpacks
 {
 	const ThingTemplate *building = nullptr;
-	const SpecialPowerTemplate *power = nullptr;
+	const RA3SpecialPowerTemplate *power = nullptr;
 };
 const Unpacks &unpacksOf(const ThingTemplate *t);
 /// the radius a building keeps round it (its footprint's larger half side)
@@ -84,10 +87,10 @@ Real radiusOf(const Object *o);
 Real distance2(const Coord3D &a, const Coord3D &b);
 /// its command set has a button that makes it (a factory's unit, a construction yard's building or nanocore)
 Bool hasButtonFor(const Object *o, const ThingTemplate *t);
-/// its command set (found by name: a scan of all; the caller keeps it for many questions)
-const CommandSet *commandSetOf(const Object *o);
+/// its command set (found by name via TheRA3LogicCommandSetStore; the caller keeps it for many questions)
+const RA3LogicCommandSet *commandSetOf(const Object *o);
 /// the same question of a command set found before
-Bool hasButtonIn(const CommandSet *set, const ThingTemplate *t);
+Bool hasButtonIn(const RA3LogicCommandSet *set, const ThingTemplate *t);
 /// the same thing (or one the engine takes for it)
 Bool same(const ThingTemplate *a, const ThingTemplate *b);
 /// what an object is worth: its cost, as much of it as it has health
@@ -103,9 +106,9 @@ Bool usingPower(const Object *o);
 const Unpacks &packsOf(const ThingTemplate *t);
 /// (R8.8) a power was used at a place (SpecialPowerModule, any player's): the skirmish AIs that are that player's enemies
 /// keep their units out of where a player's power that harms comes down
-void noticePower(const Object *source, const SpecialPowerTemplate *power, const Coord3D *at);
+void noticePower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at);
 /// (R8.8) a player's power's AI hints (the command sets of what has it, of its player's spell book; nullptr: none)
-const AbilityDef *playerPowerOf(const Object *source, const SpecialPowerTemplate *power);
+const AbilityDef *playerPowerOf(const Object *source, const RA3SpecialPowerTemplate *power);
 /// (R8.8) how far round where it goes a player's power reaches (its weapon's damage radius, SearchRadius)
 Real reachOf(const AbilityDef &a);
 /// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) 6A01A0 (RA3FsmTable.cpp's attackViewBlocker, 69FED0's line, its
@@ -159,6 +162,101 @@ public:
 	/// in none of its teams) and the states it has been in (a bit each)
 	Int teamStateOf( ObjectID id, UnsignedInt *seen ) const;
 
+	// --- OpenCNC (rules 4, Phase 2: IDA-backed Campaign & Co-Commander SkirmishAI APIs; GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD) ---
+	enum ManagerKind
+	{
+		MGR_BASE_BUILDER = 0,
+		MGR_ECONOMY_BUILDER,
+		MGR_OPENING_MOVER,
+		MGR_UNIT_UPGRADER,
+		MGR_SCIENCE_UPGRADER,
+		MGR_TACTICAL,
+		MGR_TEAM_BUILDER,
+		MGR_UNIT_BUILDER,
+		MGR_WALL_BUILDER,
+		MGR_COUNT
+	};
+	enum DirectiveKind
+	{
+		DIR_NORMAL = 0,
+		DIR_ASSAULT = 1,
+		DIR_HOLD_POSITION = 2,
+		DIR_HOLD_OBJECT = 3,
+		DIR_HELP = 4
+	};
+	enum BeaconKind
+	{
+		BEACON_INVALID = -1,
+		BEACON_ASSAULT = 0,
+		BEACON_HOLD_POSITION = 1,
+		BEACON_HOLD_OBJECT = 2
+	};
+
+	/// the RA3AIPlayer attached to p (nullptr if p is human, neutral, or uses engine AIPlayer)
+	static RA3AIPlayer *of( Player *p );
+	static const RA3AIPlayer *of( const Player *p );
+
+	Bool isCampaignMode() const { return m_campaignMode; }
+	void setCampaignModeForTest( Bool enable, Int level = -1, const char *personality = nullptr );
+	Bool isBuildStarted() const { return m_buildStarted; }
+	Bool isSkirmishAIPaused() const { return m_paused; }
+	void startSkirmishAI();
+	void setSkirmishAIPaused( Bool paused );
+	void setManagerEnabled( Int mgr, Bool enabled );
+	Bool isManagerEnabled( Int mgr ) const;
+	void setUseRepairs( Bool enable );
+	Bool useRepairs() const { return m_useRepairs; }
+	void setPersonalityOverride( const char *personalityName );
+
+	/// explicit recruitability pool (active in campaign mode: factory-built or UNIT_AI_TRANSFER* / TEAM_AI_TRANSFER / SKIRMISH_AI_TRANSFER_ALL)
+	Bool isUnitRecruitable( const Object *unit ) const;
+	void transferUnit( Object *unit, Bool toAI );
+	void transferTeam( ::Team *team, Bool toAI );
+	void transferAll( Bool toAI, Bool alsoStart );
+	void onObjectReplaced( Object *oldObj, Object *newObj );
+
+	/// AIEnemyManager scripted priority overrides (515..520, 459) & build-enemy mask (523..526)
+	void setEnemyPriority( Int playerIndex, Int priority );
+	void clearEnemyPriority( Int playerIndex );
+	void setAllEnemyPriorities( Int priority );
+	void clearAllEnemyPriorities();
+	void setFavoredEnemy( Int playerIndex );
+	void useAutomaticEnemyPriorityScheme();
+	void useDefaultEnemyPriorityScheme();
+	Bool hasScriptedEnemyPriorities() const { return m_ra3ScriptedEnemyOverride; }
+	void setConsiderEnemyWhenBuilding( Int playerIndex, Bool consider );
+	void considerAllEnemiesWhenBuilding();
+	void considerNoEnemiesWhenBuilding();
+	Bool considersEnemyWhenBuilding( const Player *enemy ) const;
+
+	/// scripted base centers (472 SKIRMISH_AI_MAKE_BASE) & structure rebuild system (460, 501)
+	void makeBaseAt( const Coord3D &pos );
+	void setUseRebuildSystem( Bool enable );
+	Bool isUsingRebuildSystem() const { return m_useRebuildSystem; }
+	void scanRebuildSystem();
+	void noteStructureLost( const Object *structure );
+
+	/// Co-Commander (CoopAI) permission, strategic directives, and beacons (567, 571, 572, Msg 542, 0x008A9A00)
+	void setCoopAllowed( Bool allowed );
+	Bool isCoopAllowed() const { return m_coopAllowed; }
+	void setStrategicDirective( Int directive, Int beaconType, const Coord3D *pos, ObjectID targetId );
+	Int strategicDirective() const { return m_strategicDirective; }
+	Bool hasBeacon( Int beaconType = -1 ) const;
+	Bool getBeaconTarget( Int beaconType, ObjectID &outTarget, Coord3D &outPos ) const;
+
+	/// AITeamNameTable lookup (0x008B1580: "%s_%s_%u_%u" -> <StateName>_<TacticName>_<tacticIdx>_<teamIdx>)
+	Bool collectOwnAITeamMembers( const char *teamName, std::vector<Object *> &out ) const;
+	static Bool collectAITeamMembers( const char *teamName, std::vector<Object *> &out );
+	Int runningOperationCount() const { return static_cast<Int>(m_ops.size()); }
+	Int recruitableUnitCount() const { return static_cast<Int>(m_recruitableUnits.size()); }
+	Int scriptedEnemyPriority( Int playerIndex ) const
+	{
+		auto it = m_scriptedEnemyPriorities.find(playerIndex);
+		return it != m_scriptedEnemyPriorities.end() ? it->second : -1;
+	}
+	Int scriptedBaseCount() const { return static_cast<Int>(m_scriptedBases.size()); }
+	Int rebuildSlotCount() const { return static_cast<Int>(m_rebuildSlots.size()); }
+
 protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual void xfer( Xfer *xfer ) override;
@@ -198,7 +296,7 @@ private:
 	/// starts making it (a construction yard's building, or a unit, a nanocore, at a factory), paid from that account
 	/// (any: from all, as the base's buildings are); FALSE: it cannot now (no builder free, no money)
 	Bool startBuild( const ThingTemplate *t, Int account, Bool any );
-	Bool startResearch( const UpgradeTemplate *u, Int account, Bool any );
+	Bool startResearch( const RA3UpgradeTemplate *u, Int account, Bool any );
 	/// what the accounts let it spend, and paying
 	Real affordable( Int account, Bool any ) const;
 	/// (IDA round 15, 15.6.5) its money less what it still owes for the units in its factories' queues (paid for as they
@@ -299,6 +397,10 @@ private:
 	/// a target heuristic's targets now, the best first (at most 'want'; none of 'used')
 	void findTargets( const RA3AI::TargetDef &def, std::vector<Object *> &out, size_t want, const std::vector<ObjectID> &used,
 	                  Bool expansion = FALSE );
+	/// (Phase 2) resolves location-only TargetKinds (T_WAYPOINT, T_POINT, T_BEACON at location); TRUE when outPos is valid
+	Bool findTargetSpot( const RA3AI::TargetDef &def, Coord3D &outPos, Object *&outObj, const std::vector<ObjectID> &used );
+	/// (Phase 2) 0x008A9A00 Co-Op strategic directive monitor (30s enemy-clear / capture / target death auto-completion)
+	void updateCoopMonitor();
 	/// a unit a team of that template may have (for that target)
 	Bool teamTakes( const RA3AI::TeamDef &team, const Object *unit, const Object *target ) const;
 	/// an operation's end: its units are free again (home: sent back to the base first)
@@ -358,7 +460,7 @@ private:
 					 Coord3D *second = nullptr );
 	/// (E132, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) 8893F0: where (pos: our planner's place in) and turned how a unit unpacks into
 	/// the building (RA3AIBase.cpp); FALSE (nothing changed): the switch set or not rules 4
-	Bool unpackSpot( Object *user, const SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos, Real &angle );
+	Bool unpackSpot( Object *user, const RA3SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos, Real &angle );
 	void updateRedAlert();
 	/// an enemy's power comes down there (RA3AI::noticePower): its units get out of the way
 	void noticeStrike( const Coord3D &at, Real radius );
@@ -452,7 +554,7 @@ private:
 		struct Mark
 		{
 			ObjectID unit;
-			const SpecialPowerTemplate *power;
+			const RA3SpecialPowerTemplate *power;
 		};
 		std::map<Int, Mark> used;           ///< (record +0x14) the uses marked used, by whom (STAND-IN: till its power is ready again)
 		struct Block
@@ -496,6 +598,8 @@ private:
 		std::vector<ObjectID> lifted;		///< (R8.6) the transports and the passengers
 		UnsignedInt since;					///< when it began
 		UnsignedInt next;					///< when its orders are looked at next
+		Int targetKind = -1;				///< (Phase 2) TargetKind that spawned it (-1: default/targetless; T_BEACON, T_WAYPOINT, ...)
+		Int beaconKind = -1;				///< (Phase 2) AIBeaconType for T_BEACON (-1: any)
 		std::vector<Team> teams;
 	};
 	std::vector<Operation> m_ops;
@@ -630,14 +734,14 @@ private:
 	/// UpdateObject, the beam it holds (INVALID_ID: none yet)
 	struct Updatable
 	{
-		const SpecialPowerTemplate *power;
+		const RA3SpecialPowerTemplate *power;
 		ObjectID target;
 		UnsignedInt made;
 		const ThingTemplate *updateObject;
 		ObjectID controlled;
 	};
 	std::vector<Updatable> m_updatables;
-	std::vector<std::pair<Int, Real>> m_protocols;	///< (R8.8) its PowerChoices: the sciences, their weights (found again)
+	std::vector<std::pair<const RA3PlayerTech *, Real>> m_protocols;	///< (R8.8) its PowerChoices: the PlayerTechs, their weights (found again)
 	Bool m_protocolsFound;
 	AsciiString m_why;					///< (the report) why startBuild could not
 	mutable Int m_placeCodes[8];		///< (the report) why placeAllowed said no (LegalBuildCode), while finding a place
@@ -674,4 +778,34 @@ private:
 	};
 	std::vector<PathCheck> m_paths;
 	UnsignedInt m_nextReport;
+
+	// --- OpenCNC (rules 4, Phase 2: Campaign & Scripted SkirmishAI state) ---
+	Bool m_campaignMode = FALSE;			///< TRUE in GAME_SINGLE_PLAYER (or scenario test mode)
+	Bool m_paused = FALSE;					///< (+2228) PLAYER_TOGGLE_SKIRMISH_AI
+	Bool m_buildStarted = TRUE;				///< (+2236) FALSE initially in campaign until SKIRMISH_AI_START / UNIT_AI_TRANSFER_ALL
+	Bool m_useRepairs = TRUE;				///< (+1672) FALSE initially in campaign until SKIRMISH_AI_USE_REPAIRS
+	Bool m_mgrEnabled[MGR_COUNT] = {TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE};
+	std::set<ObjectID> m_recruitableUnits;	///< explicit recruitable unit IDs when m_campaignMode is TRUE
+	Bool m_ra3ScriptedEnemyOverride = FALSE;
+	std::map<Int, Int> m_scriptedEnemyPriorities;	///< playerIndex -> priority (>0 active; highest = primary)
+	UnsignedInt m_buildEnemyMask = 0xFFFFFFFFu;		///< bit playerIndex: CONSIDER_ENEMY_WHEN_BUILDING
+	std::vector<Coord3D> m_scriptedBases;			///< SKIRMISH_AI_MAKE_BASE anchor positions
+	Bool m_useRebuildSystem = FALSE;				///< SKIRMISH_AI_USE_REBUILD_SYSTEM
+	struct RebuildSlot
+	{
+		const ThingTemplate *tmpl = nullptr;
+		Coord3D pos = {0.0f, 0.0f, 0.0f};
+		Real angle = 0.0f;
+		ObjectID liveId = INVALID_ID;
+		UnsignedInt lostFrame = 0;
+	};
+	std::vector<RebuildSlot> m_rebuildSlots;
+	Bool m_coopAllowed = FALSE;						///< PLAYER_ALLOWED_TOBE_COOPAI (or CoopPersonality on Player_2)
+	Int m_strategicDirective = DIR_NORMAL;			///< AIStrategicDirective (0 Normal .. 4 Help)
+	Bool m_hasBeacon = FALSE;
+	Int m_beaconType = BEACON_INVALID;				///< AIBeaconType (0 Assault, 1 HoldPosition, 2 HoldObject)
+	Coord3D m_beaconPos = {0.0f, 0.0f, 0.0f};
+	ObjectID m_beaconTarget = INVALID_ID;
+	UnsignedInt m_nextCoopMonitor = 0;
+	UnsignedInt m_coopClearSince = 0;				///< (+2292) frame when area around Assault/HoldPosition beacon became enemy-clear
 };

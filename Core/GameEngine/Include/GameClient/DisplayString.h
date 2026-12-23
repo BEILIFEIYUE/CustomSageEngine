@@ -90,6 +90,7 @@ public:
 	virtual void setAlignLineStart( Bool align ) {} ///< Align first visible glyph pixel of each line to x origin
 	virtual void draw( Int x, Int y, Color color, Color dropColor ) = 0;  ///< render text
 	virtual void draw( Int x, Int y, Color color, Color dropColor, Int xDrop, Int yDrop ) = 0;  ///< render text with the drop shadow being at the offsets passed in
+	virtual void drawOutlined( Int x, Int y, Color color, Color outlineColor ) { draw( x, y, color, outlineColor ); }  ///< render text with an 8-neighbor 1px outline
 	virtual void getSize( Int *width, Int *height ) = 0;  ///< get render size
 	virtual Int getWidth( Int charPos = -1 ) = 0; ///< get text with up to charPos characters, 1- = all characters
 

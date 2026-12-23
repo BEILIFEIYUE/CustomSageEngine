@@ -32,7 +32,7 @@ if /i "%~1"=="-build" (set "DO_BUILD=1") else if /i "%~1"=="-nozip" (set "DO_ZIP
     echo [pack] unknown option %1
     exit /b 2
 )
-shift
+shift /1
 goto args
 :args_done
 

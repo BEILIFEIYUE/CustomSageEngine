@@ -157,7 +157,9 @@ struct ObjectHelp
 {
 	std::string displayName, typeDescription, description;
 	std::string displayNameTransformed, typeDescriptionTransformed, descriptionTransformed;
-	std::string buttonImageTransformed, selectPortraitTransformed, unitTypeIcon;
+	std::string buttonImageTransformed, selectPortraitTransformed, unitTypeIcon, unitTypeIconImage;
+	const Sage::Asset *unitTypeIconAsset = nullptr;
+	float unitTypeIconOffX = 0.0f, unitTypeIconOffY = 0.0f;
 	std::vector<std::string> displayUpgrades;
 	int energy = 0;
 	std::vector<std::string> requiredObjects, anyOfObjects, neededUpgrades;
@@ -173,6 +175,7 @@ bool objectHelp(const char *gameObject, ObjectHelp &out);
 struct UpgradeHelp
 {
 	std::string displayName, description, typeDescription, acquireHint;
+	std::string evaStarted, evaOnHold, evaCancelled;
 };
 bool upgradeHelp(const char *upgrade, UpgradeHelp &out);
 
@@ -184,11 +187,20 @@ struct OverlayIcons
 	const Sage::Asset *ammoPipFrame = nullptr;
 	float ammoPipScale = 1.0f;
 	int ammoPipRange = 10;
+	/// OpenCNC (Allied Playtest-17 #5 & #12, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0 / 0x0051F1C0, E1 + E2)
+	const Sage::Asset *containPip = nullptr;
+	const Sage::Asset *containPipFrame = nullptr;
+	const Sage::Asset *garrisonPipFrame = nullptr;
+	const Sage::Asset *unitTypeIconBg = nullptr;
+	float containPipScale = 0.6f;
+	float garrisonPipScale = 0.6f;
+	float unitTypeIconScale = 0.6f;
 	/// OpenCNC (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, its 51C6D0 / 51C6E0 / 51C6F0 / 51C720 read the settings' +0x30 / +0x34 /
 	/// +0x58 / +0x5C, E2) HealUnitIconImageSequence's and RepairVehicleIconImageSequence's images (their ImageSequence's Image list, in
 	/// order), HealingIconScale (a fraction), HealingIconDisplayTime (seconds)
-	std::vector<const Sage::Asset *> healUnit, repairVehicle;
+	std::vector<const Sage::Asset *> healUnit, repairVehicle, repairStructure;
 	float healingIconScale = 1.0f;
+	float statusIconScale = 1.0f;
 	float healingIconDisplayTime = 0.0f;
 	bool valid = false;							///< the asset is there
 };
@@ -213,7 +225,7 @@ extern OverlayDrawer overlayDrawer;
 /// than AmmoPipRange, else pips)
 struct BarRow
 {
-	enum Kind { PRODUCTION, CARGO, AMMO_BAR, AMMO_PIPS };
+	enum Kind { PRODUCTION, CARGO, AMMO_BAR, AMMO_PIPS, UNPACK };
 	Kind kind = PRODUCTION;
 	int queue = -1;				///< PRODUCTION: its queue type (0 MAIN_STRUCTURE .. 6 WATERCRAFT)
 	float ratio = 0;			///< how full (0..1)
@@ -262,4 +274,15 @@ bool hoverOutlined(const Object *o);
 /// made final (E231-FLASH-SHAPE's first half); how bright the peak 1 + F looks (the shader's multiply or add, the envelope's clock) still
 /// E0: the shape above stays a STAND-IN)
 bool selectionFlash(const Drawable *d, float out[3]);
+
+/// OpenCNC (Allied Playtest-17 #5, #6, #12, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0 / 0x0051F1C0 / 0x00AAAF20, E1 + E2)
+bool overlayPipsTypeIconOn();
+bool unitTypeIconOf(const Object *o, const Sage::Asset *&outImage, float &outOffX, float &outOffY);
+struct ContainPipSlot
+{
+	bool occupied = false;
+	const Sage::Asset *icon = nullptr;
+	float offX = 0.0f, offY = 0.0f;
+};
+bool containPipsOf(const Object *o, bool &outIsGarrison, std::vector<ContainPipSlot> &outSlots);
 }

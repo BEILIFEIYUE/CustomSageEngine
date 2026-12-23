@@ -199,7 +199,7 @@ mod tests {
                                                   // RA3PrematureDischargeUpdate, RA3KillListener,
                                                   // RA3LoseHealthUpdate, RA3SecondaryDamageTracker,
                                                   // RA3SpiderHoleUpdate, RA3AudioLoopClientUpdate,
-                                                  // RA3SoundSelectorClientUpdate, RA3SelfProjectileUpdate,
+                                                  // RA3SoundSelectorClientUpdate, RA3BezierProjectileUpdate,
                                                   // RA3Buildability, RA3ConstructionQueue, RA3StructureUnpackUpdate,
                                                   // RA3StructureSellUpdate, RA3RepairUpdate, RA3WallPiece,
                                                   // RA3BuildingDestruction, RA3TechUpgrade, RA3TechUpgradeReceiver,

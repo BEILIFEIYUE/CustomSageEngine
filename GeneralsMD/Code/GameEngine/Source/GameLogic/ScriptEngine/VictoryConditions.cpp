@@ -42,6 +42,8 @@
 
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"	// OpenCNC (base package 2a M-32) GGC_LOGIC_ENV
+#include "Common/RA3GlobalSettings1C.h"
+#include "Common/ThingTemplate.h"
 #include "GameClient/Eva.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Diplomacy.h"
@@ -59,6 +61,7 @@
 #include "Common/RA3Tutorial.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkDefs.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -387,11 +390,8 @@ static void ra3KeepsInGame( Object *obj, void *userData )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, rules 4, base package 2a M-32; IDA round 34 R34-27, E2: 570FF0 mode 3) an object of the player's that
-	* keeps him in the game by UnitAISettings' victory filters: the structure filter's (his structures but the base defenses,
-	* IGNORE_FOR_VICTORY, UNATTACKABLE) or the unit filter's (his MCVs, and the things equivalent to them: the naval MCVs, M-45).
-	* STAND-IN (R39): every object of his not dead (the original: its building table +0x1260, and its objects by registry mask
-	* 0xD), every frame (as before) */
+/** OpenCNC (Red Alert 3, rules 4, base package 2a M-32; IDA round 34 R34-27 + Phase 5, E1+E2: 0x570FF0 mode 3):
+	* Legacy fallback when GGC_RA3_VICTORY_KEEPALIVE_OLD=1 (scans every player object with player=nullptr). */
 //-------------------------------------------------------------------------------------------------
 static void ra3KeepsInGameByFilters( Object *obj, void *userData )
 {
@@ -413,6 +413,110 @@ static Bool ra3VictoryFiltersOn()
 		return FALSE;
 	const TAiData *ai = TheAI->getAiData();
 	return ai->m_ra3VictoryUnitFilter.isSet() && ai->m_ra3VictoryStructureFilter.isSet();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (rules 4, Phase 5; IDA E1+E2: 0x570FF0 mode 3 -> 0x838E60 / 0x83B890 / 0x852550 / 0x6FC510 / 0x845090 + R41A-10):
+	* GGC_RA3_VICTORY_KEEPALIVE_OLD=1 reverts to ra3KeepsInGameByFilters above. */
+//-------------------------------------------------------------------------------------------------
+static Bool ra3VictoryKeepAliveOn()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_KEEPALIVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VICTORY_KEEPALIVE_OLD")[0] == '1';
+	return !old && ra3VictoryFiltersOn();
+}
+
+static Bool ra3ObjHasKindBit( const Object *obj, Int bit )
+{
+	if (!obj || bit < 0)
+		return FALSE;
+	const ThingTemplate *tt = obj->getTemplate();
+	return (tt && RA3GameObjectTemplate::of(tt).hasKindOf() && RA3GameObjectTemplate::of(tt).hasKindOfBit(bit)) ? TRUE : FALSE;
+}
+
+struct RA3KeepAliveScanCtx
+{
+	Player *player = nullptr;
+	const TAiData *ai = nullptr;
+	Bool keeps = FALSE;
+	Bool unitPass = FALSE;
+};
+
+static void ra3ScanStructureTableEntry( Object *obj, void *userData )
+{
+	RA3KeepAliveScanCtx *ctx = static_cast<RA3KeepAliveScanCtx *>(userData);
+	if (!ctx || ctx->keeps || !obj || obj->isEffectivelyDead() || obj->isDestroyed())
+		return;
+	// 0x852550 (Player+0x1260 structure table admission) + 0x6FC510 Byte_gate3(flags={0,0,0}):
+	// admits STRUCTURE excluding MINE (56), TIBERIUM (226), WALL_SEGMENT (179), WALL_HUB (153).
+	// Under-construction and selling structures ARE in +0x1260 and pass 0x6FC510(flags={0,0,0}).
+	if (!obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_MINE))
+		return;
+	static const Int s_tiberiumBit = RA3GameObjectTemplate::kindOfBit("TIBERIUM");
+	static const Int s_wallSegBit = RA3GameObjectTemplate::kindOfBit("WALL_SEGMENT");
+	static const Int s_wallHubBit = RA3GameObjectTemplate::kindOfBit("WALL_HUB");
+	if (ra3ObjHasKindBit(obj, s_tiberiumBit) || ra3ObjHasKindBit(obj, s_wallSegBit) || ra3ObjHasKindBit(obj, s_wallHubBit))
+		return;
+	if (ctx->ai->m_ra3VictoryStructureFilter.matchesForPlayer(obj, ctx->player))
+		ctx->keeps = TRUE;
+}
+
+static Bool ra3UnitMatchesKeepAlive( Object *obj, Player *player, const TAiData *ai )
+{
+	if (!obj || !ai || obj->isEffectivelyDead() || obj->isDestroyed())
+		return FALSE;
+	// 0x845090 Tree_accept13: RegisteredObjectSet 13 (SET_UNITS), rejects PROJECTILE (5) and IGNORE_FOR_VICTORY (61).
+	// Per R41A-10, retail model conditions 167/168 are DozerAIUpdate-only and permanently 0 in RA3 1.12.
+	if (obj->isKindOf(KINDOF_PROJECTILE))
+		return FALSE;
+	static const Int s_ignoreVictoryBit = RA3GameObjectTemplate::kindOfBit("IGNORE_FOR_VICTORY");
+	if (ra3ObjHasKindBit(obj, s_ignoreVictoryBit))
+		return FALSE;
+	return ai->m_ra3VictoryUnitFilter.matchesForPlayer(obj, player);
+}
+
+static void ra3ScanUnitFallbackEntry( Object *obj, void *userData )
+{
+	RA3KeepAliveScanCtx *ctx = static_cast<RA3KeepAliveScanCtx *>(userData);
+	if (!ctx || ctx->keeps)
+		return;
+	if (ra3UnitMatchesKeepAlive(obj, ctx->player, ctx->ai))
+		ctx->keeps = TRUE;
+}
+
+static Bool ra3HasSinglePlayerBeenDefeatedExact( Player *player )
+{
+	// 0x570FF0 -> 0x838E60: Player+0x123C dead flag (e.g. set by script PLAYER_KILL) defeats immediately.
+	if (!player || player->isPlayerDead())
+		return TRUE;
+
+	const TAiData *ai = TheAI ? TheAI->getAiData() : nullptr;
+	if (!ai)
+		return TRUE;
+
+	// Step 1 (0x83B890): Player+0x1260 structure table filtered by VictoryStructureFilter(obj, player).
+	RA3KeepAliveScanCtx ctx;
+	ctx.player = player;
+	ctx.ai = ai;
+	player->iterateObjects( ra3ScanStructureTableEntry, &ctx );
+	if (ctx.keeps)
+		return FALSE;
+
+	// Step 2 (0x845090): RegisteredObjectSet 13 (SET_UNITS) filtered by VictoryUnitFilter(obj, player).
+	if (RA3GlobalSettings1C::registeredObjSetOn() && RA3GlobalSettings1C::isSetLoaded(RA3GlobalSettings1C::SET_UNITS) && TheGameLogic)
+	{
+		const std::set<ObjectID> &unitIds =
+			RA3GlobalSettings1C::playerObjectSet(player->getPlayerIndex(), RA3GlobalSettings1C::SET_UNITS);
+		for (std::set<ObjectID>::const_iterator it = unitIds.begin(); it != unitIds.end(); ++it)
+		{
+			Object *obj = TheGameLogic->findObjectByID(*it);
+			if (ra3UnitMatchesKeepAlive(obj, player, ai))
+				return FALSE;
+		}
+		return TRUE;
+	}
+
+	player->iterateObjects( ra3ScanUnitFallbackEntry, &ctx );
+	return !ctx.keeps;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -451,6 +555,8 @@ Bool VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 	// OpenCNC (Red Alert 3, R6.9 (1)): Red Alert 3's rule, out when nothing that counts is left (ra3KeepsInGame)
 	if (TheGlobalData->m_ra3Only)
 	{
+		if (ra3VictoryKeepAliveOn())
+			return ra3HasSinglePlayerBeenDefeatedExact(player) != FALSE;
 		Bool keeps = FALSE;
 		// (rules 4, base package 2a M-32) by UnitAISettings' victory filters (ra3KeepsInGameByFilters)
 		player->iterateObjects( ra3VictoryFiltersOn() ? ra3KeepsInGameByFilters : ra3KeepsInGame, &keeps );

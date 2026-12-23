@@ -38,6 +38,7 @@
 
 local ui = require("ui")
 local helpbox = require("hud.helpbox")   -- (E182 12-07, the interface package) the buttons' tooltips
+local selectionMod = nil
 
 local bar = {}
 
@@ -55,6 +56,7 @@ bar.PAGES = PAGES
 
 local ICON_LABELS = { _Con = true, _Str = true, _Def = true, _Inf = true, _Veh = true, _Air = true, _Nav = true }
 local COLUMNS, SLOT_WIDTH, SLOT_HEIGHT, VISIBLE_ROWS = 3, 55, 52, 4
+local CHOSEN_COLUMNS, CHOSEN_SLOT_WIDTH, CHOSEN_SLOT_HEIGHT, CHOSEN_VISIBLE_ROWS = 4, 52, 52, 5
 local SUBTAB_WIDTH, VISIBLE_SUBTABS = 29, 5
 local PRODUCERS_EVERY = 250		-- ms between looks for the producers
 -- what the button shows besides its picture: hidden until it is wanted
@@ -204,14 +206,36 @@ local function buildDisabledByTutorial(name)
   return tut ~= nil and tut.isBuildDisabled ~= nil and tut.isBuildDisabled(name)
 end
 
+local function contextTabAlwaysOn()
+  return not (game.ruleSwitch and not game.ruleSwitch("GGC_RA3_CONTEXT_TAB_ALWAYS_OLD"))
+end
+
 local function tabSelectable(k)
   if not s or not s.pages[k] or tabDisabledByTutorial(k) then
     return false
   end
   if k == 0 then
+    -- OpenCNC (Soviet Playtest-20 S11: retail 0x00AF1860 / 0x00AE56B0 CommandBar::UpdateContextTab):
+    -- Tab 0 (SelectionRefinementTab / Functional Tab) is NEVER disabled even when nothing is selected;
+    -- it starts at "_selected" (showing an empty SelectionRefinementPage) and goes to "_up" (clickable)
+    -- when the player switches to another build tab!
+    if contextTabAlwaysOn() then
+      return true
+    end
     return s.chosen ~= nil and #s.chosen > 0
   end
   return #s.pages[k].producers > 0
+end
+
+local function updateTabOutline()
+  if not s or not s.tabs or not s.tabs.alive or not contextTabAlwaysOn() then
+    return
+  end
+  local outline = s.tabs:child("tabOutline")
+  if outline and outline.alive and s.selected ~= nil and s.lastOutline ~= s.selected then
+    s.lastOutline = s.selected
+    outline:gotoAndPlay("_" .. tostring(s.selected))
+  end
 end
 
 local function refreshTabs()
@@ -232,6 +256,7 @@ local function refreshTabs()
       setFlashing(tab, s.tabFlash, k, k ~= 0 and s.ready ~= nil and s.ready[k].any == true)
     end
   end
+  updateTabOutline()
 end
 
 function bar.select(k)
@@ -260,6 +285,10 @@ local function reconcileSelectedTab()
     old.stage.visible = false
   end
   s.selected = nil
+  if contextTabAlwaysOn() and tabSelectable(0) then
+    bar.select(0)
+    return
+  end
   for k = 1, 6 do
     if tabSelectable(k) then
       bar.select(k)
@@ -588,7 +617,8 @@ local function findProducers()
             s.carry[id][k] = n
             s.live[id] = true
           end
-          if not o.underConstruction and not o.selling then
+          local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+          if not o.underConstruction and not o.selling and not (gateUnpack and o.unpacking) then
             table.insert(found[k], id)
           end
         end
@@ -621,6 +651,14 @@ end
 -- (R10.17, the user's issue 28) a production building selected (one of the player's, a page's producer): its page (its
 -- first queue's, as for its upgrades) and its sub-tab, as in the original; once for each new selection (then the
 -- player's own tab stays), the first producer of the selection
+local function multiChosenOn()
+  return game and game.uiSelCursorOverlay and game.uiSelCursorOverlay() == true
+end
+
+local function refinementFourColsOn()
+  return game and game.ghostRallyRefinementGrid and game.ghostRallyRefinementGrid() == true
+end
+
 local function followSelection()
   local sel = game.selection()
   local key = table.concat(sel, ",")
@@ -652,6 +690,9 @@ local function followSelection()
         return
       end
     end
+  end
+  if multiChosenOn() and #sel > 1 and s.chosen and #s.chosen > 0 then
+    bar.select(0)
   end
 end
 
@@ -834,10 +875,12 @@ local function making(id)
       out[e.name] = { count = 1, progress = e.progress, held = e.held, ready = e.ready, building = true }
     end
   end
+  local eggUiOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_EGG_QUEUE_UI_OLD")
   for i, e in ipairs(game.queue(id)) do
     local m = out[e.name]
     if not m then
-      m = { count = 0, progress = 0, held = false, upgrade = e.kind == "upgrade" }
+      local isStructQueue = eggUiOn and (e.queue == "MAIN_STRUCTURE" or e.queue == "OTHER_STRUCTURE")
+      m = { count = 0, progress = 0, held = false, upgrade = e.kind == "upgrade", building = isStructQueue }
       out[e.name] = m
     end
     m.count = m.count + 1
@@ -867,11 +910,135 @@ end
 local function chosenNow()
   local me = game.localPlayer()
   local sel = game.selection()
-  local o = #sel == 1 and game.object(sel[1]) or nil
-  if o and o.owner == me then
-    return { sel[1] }
+  if not multiChosenOn() then
+    local o = #sel == 1 and game.object(sel[1]) or nil
+    if o and o.owner == me then
+      return { sel[1] }
+    end
+    return {}
   end
-  return {}
+  -- Retail RA3 1.12 IDA:
+  -- - 0x00AC8A90 builds distinct (ThingTemplate*, transformed) subgroups; 0x00ACDC70 / 0x00ACDB60 / 0x00ACDC00 checks
+  --   `(v21 - v20) / 12 == 1` (single distinct unit subgroup selected).
+  -- - When `#groups == 1`: calls 0x00ACCC40 -> 0x00ACCB10 -> 0x00ACA3F0 -> 0x00B1E840 -> 0x00B1E680, creating one
+  --   StandardCommandButton per individual selected Object* with its individual health bar (0x0052EE40 -> 0x00ADECD0 /
+  --   0x00ADECB0), transformed portrait if transformed (0x007E2F50), NO quantity badge (SetQuantityVisibility stays false),
+  --   and NO subgroup selectedOverlay highlight.
+  -- - When `#groups > 1`: calls 0x00ACCCA0 -> 0x00AC8AF0 -> 0x00B1E890, grouping by subgroup sorted by SubGroupPriority (+380)
+  --   with quantity badges shown (0x00AE2B40 + 0x00AE1C30).
+  local singleTypeExpandOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_REFINEMENT_SINGLE_TYPE_EXPAND_OLD")
+  local groups, byKey, owned = {}, {}, {}
+  for idx, id in ipairs(sel) do
+    local o = game.object(id)
+    if o and o.owner == me and o.template then
+      owned[#owned + 1] = { id = id, obj = o }
+      local key = singleTypeExpandOn and (o.template .. (o.transformed and "\0T" or "\0N")) or o.template
+      local g = byKey[key]
+      if not g then
+        local t = game.template(o.template)
+        g = {
+          id = id,
+          template = o.template,
+          image = o.image,
+          ids = {},
+          health = 0,
+          maxHealth = 0,
+          priority = t and t.subGroupPriority or 500,
+          at = idx,
+        }
+        byKey[key] = g
+        groups[#groups + 1] = g
+      end
+      g.ids[#g.ids + 1] = id
+      g.health = g.health + (o.health or 0)
+      g.maxHealth = g.maxHealth + (o.maxHealth or 0)
+    end
+  end
+  if singleTypeExpandOn and #groups == 1 then
+    local units = {}
+    for _, entry in ipairs(owned) do
+      local o = entry.obj
+      units[#units + 1] = {
+        id = entry.id,
+        template = o.template,
+        image = o.image,
+        ids = { entry.id },
+        health = o.health or 0,
+        maxHealth = o.maxHealth or 0,
+        singleUnit = true,
+      }
+    end
+    return units
+  end
+  if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD") then
+    table.sort(groups, function(a, b)
+      if a.priority ~= b.priority then
+        return a.priority < b.priority
+      end
+      if a.template ~= b.template then
+        return a.template < b.template
+      end
+      return a.at < b.at
+    end)
+  end
+  return groups
+end
+
+local function chosenHelp(list, slot)
+  if not (slot and slot.template and slot.button and slot.button.alive) then
+    return nil
+  end
+  local spec = helpbox.objectSpec(slot.template)
+  if spec then
+    local site = list and list.alive and list:child("buttonHelpSite")
+    local _, top = slot.button:bounds()
+    spec.anchor = helpbox.siteAnchor(site, top)
+    if not spec.anchor and top then
+      local x0 = list and list.alive and list:bounds()
+      spec.anchor = x0 and { x = x0, y = top, corner = "topRight" } or nil
+    end
+  end
+  return spec
+end
+
+local function clickChosenSlot(slot, right)
+  if not (slot and slot.ids and #slot.ids > 0) then
+    return
+  end
+  if not right then
+    game.select(slot.ids)
+    return
+  end
+  local drop = {}
+  for _, id in ipairs(slot.ids) do
+    drop[id] = true
+  end
+  local keep = {}
+  for _, id in ipairs(game.selection()) do
+    if not drop[id] then
+      keep[#keep + 1] = id
+    end
+  end
+  game.select(keep)
+end
+
+local function scrollChosen(page, rows)
+  local cols = refinementFourColsOn() and CHOSEN_COLUMNS or COLUMNS
+  local slotH = refinementFourColsOn() and CHOSEN_SLOT_HEIGHT or SLOT_HEIGHT
+  local visRows = refinementFourColsOn() and CHOSEN_VISIBLE_ROWS or VISIBLE_ROWS
+  local slots = page.chosenSlots or {}
+  local most = math.max(0, math.ceil(#slots / cols) - visRows)
+  page.chosenScroll = math.max(0, math.min(most, (page.chosenScroll or 0) + rows))
+  local stage = page.chosenList and page.chosenList:child("buttonStage")
+  if stage then
+    stage.y = (page.chosenStageY or 8) - page.chosenScroll * slotH
+  end
+  for i, slot in ipairs(slots) do
+    local row = math.floor((i - 1) / cols)
+    if slot.button.alive then
+      slot.button.visible = row >= page.chosenScroll and row < page.chosenScroll + visRows
+    end
+  end
 end
 
 local function refreshChosen(page)
@@ -882,27 +1049,97 @@ local function refreshChosen(page)
       return
     end
     s.skin(list)
-    page.chosenList, page.chosenSlots = list, {}
+    local bstage = list:child("buttonStage")
+    page.chosenList, page.chosenSlots, page.chosenScroll = list, {}, 0
+    page.chosenStageY = bstage and bstage.y or 8
+    list:on("wheel", function(_, notches)
+      scrollChosen(page, notches > 0 and -1 or 1)
+    end)
   end
   local stage = list:child("buttonStage")
   if not stage then
     return
   end
-  local id = s.chosen and s.chosen[1]
-  local slot = page.chosenSlots[1]
-  if not id and slot then
-    if slot.button.alive then
-      slot.button:remove()
-    end
-    page.chosenSlots = {}
-    return
-  end
-  if id and not (slot and slot.button.alive) then
-    local b = stage:attach("CommandListButtonStage", "chosen0")
-    if not b or not b:loadMovie("standardcommandbutton") then
+  if not multiChosenOn() then
+    local id = s.chosen and s.chosen[1]
+    local slot = page.chosenSlots[1]
+    if not id and slot then
+      if slot.button.alive then
+        slot.button:remove()
+      end
+      page.chosenSlots = {}
       return
     end
-    b.x, b.y = 0, 0
+    if id and not (slot and slot.button.alive) then
+      local b = stage:attach("CommandListButtonStage", "chosen0")
+      if not b or not b:loadMovie("standardcommandbutton") then
+        return
+      end
+      b.x, b.y = 0, 0
+      s.skin(b)
+      for _, name in ipairs(EXTRAS) do
+        local extra = b:child(name)
+        if extra then
+          extra.visible = false
+        end
+      end
+      slot = { button = b, states = {} }
+      page.chosenSlots = { slot }
+    end
+    local o = id and game.object(id)
+    if not o then
+      return
+    end
+    local b = slot.button
+    slot.id = id
+    setState(b, slot.states, "state", "_up", true)
+    s.images = s.images or {}
+    local image = s.images[o.template]
+    if image == nil then
+      local t = game.template(o.template)
+      image = t and t.image or false
+      s.images[o.template] = image
+    end
+    local pic = b:child("image")
+    if pic and image and pic.image ~= image then
+      pic.image = image
+    end
+    local health = b:child("healthBar")
+    if health then
+      health.visible = true
+      local pct = (o.maxHealth or 0) > 0 and o.health / o.maxHealth * 100 or 0
+      local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
+      if health.frame ~= f then
+        health:gotoAndStop(f)
+      end
+    end
+    return
+  end
+
+  local fourCols = refinementFourColsOn()
+  local cols = fourCols and CHOSEN_COLUMNS or COLUMNS
+  local slotW = fourCols and CHOSEN_SLOT_WIDTH or SLOT_WIDTH
+  local slotH = fourCols and CHOSEN_SLOT_HEIGHT or SLOT_HEIGHT
+  local groups = s.chosen or {}
+  local totalCount = 0
+  for _, g in ipairs(groups) do
+    totalCount = totalCount + #g.ids
+  end
+  while #page.chosenSlots > #groups do
+    local removed = table.remove(page.chosenSlots)
+    if removed.button.alive then
+      helpbox.leave(removed.button)
+      removed.button:remove()
+    end
+  end
+  while #page.chosenSlots < #groups do
+    local i = #page.chosenSlots
+    local b = stage:attach("CommandListButtonStage", "chosen" .. i)
+    if not b or not b:loadMovie("standardcommandbutton") then
+      break
+    end
+    b.x = (i % cols) * slotW
+    b.y = math.floor(i / cols) * slotH
     s.skin(b)
     for _, name in ipairs(EXTRAS) do
       local extra = b:child(name)
@@ -910,47 +1147,95 @@ local function refreshChosen(page)
         extra.visible = false
       end
     end
-    slot = { button = b, states = {} }
-    page.chosenSlots = { slot }
+    local slot = { button = b, states = {} }
+    b:on("click", function()
+      clickChosenSlot(slot, false)
+    end)
+    b:on("rightClick", function()
+      clickChosenSlot(slot, true)
+    end)
+    b:on("enter", function()
+      rollover(slot, true)
+      helpbox.enter(b, function()
+        return chosenHelp(list, slot)
+      end)
+    end)
+    b:on("leave", function()
+      rollover(slot, false)
+      helpbox.leave(b)
+    end)
+    page.chosenSlots[#page.chosenSlots + 1] = slot
   end
-  local o = id and game.object(id)
-  if not o then
-    return
-  end
-  local b = slot.button
-  slot.id = id
-  setState(b, slot.states, "state", "_up", true)
   s.images = s.images or {}
-  local image = s.images[o.template]
-  if image == nil then
-    local t = game.template(o.template)
-    image = t and t.image or false
-    s.images[o.template] = image
-  end
-  local pic = b:child("image")
-  if pic and image and pic.image ~= image then
-    pic.image = image
-  end
-  local health = b:child("healthBar")
-  if health then
-    health.visible = true
-    local pct = (o.maxHealth or 0) > 0 and o.health / o.maxHealth * 100 or 0
-    local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
-    if health.frame ~= f then
-      health:gotoAndStop(f)
+  for i, g in ipairs(groups) do
+    local slot = page.chosenSlots[i]
+    if not (slot and slot.button.alive) then
+      break
+    end
+    local b = slot.button
+    b.x = ((i - 1) % cols) * slotW
+    b.y = math.floor((i - 1) / cols) * slotH
+    slot.id, slot.ids, slot.template = g.id, g.ids, g.template
+    setState(b, slot.states, "state", "_up", true)
+    local image = g.image
+    if not image then
+      image = s.images[g.template]
+      if image == nil then
+        local t = game.template(g.template)
+        image = t and t.image or false
+        s.images[g.template] = image
+      end
+    end
+    local pic = b:child("image")
+    if pic and image and pic.image ~= image then
+      pic.image = image
+    end
+    local health = b:child("healthBar")
+    if health then
+      health.visible = true
+      local pct = (g.maxHealth or 0) > 0 and g.health / g.maxHealth * 100 or 0
+      local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
+      if health.frame ~= f then
+        health:gotoAndStop(f)
+      end
+    end
+    local number = b:child("numberText")
+    if number then
+      local text = (not g.singleUnit and totalCount > 1) and tostring(#g.ids) or nil
+      number.visible = text ~= nil
+      local field = text and atDepth(number, 1)
+      if field and field.text ~= text then
+        field.text = text
+      end
+    end
+    local subHighlightOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
+    if subHighlightOn and not selectionMod then
+      selectionMod = require("hud.selection")
+    end
+    local activeSub = subHighlightOn and selectionMod and selectionMod.activeSubgroup and selectionMod.activeSubgroup() or nil
+    local highlighted = (not g.singleUnit) and subHighlightOn and (#groups > 1 or totalCount > 1) and ((activeSub and g.template == activeSub) or (not activeSub and i == 1))
+    local overlay = b:child("selectedOverlay")
+    if overlay and (slot.selected ~= highlighted or slot.overlay ~= overlay.id) then
+      slot.selected, slot.overlay = highlighted, overlay.id
+      overlay.visible = highlighted
+      if highlighted then
+        overlay:gotoAndPlay("_show")
+      end
     end
   end
+  scrollChosen(page, 0)
 end
 
--- (E227 12-11, tests) the selection's page's button (one or none) and the object it shows
+-- (E227 12-11, tests) the selection's page's buttons, first object IDs, and category counts
 function bar.chosen()
   local page = s and s.pages[0]
-  local out, ids = {}, {}
+  local out, ids, counts = {}, {}, {}
   for _, slot in ipairs(page and page.chosenSlots or {}) do
     out[#out + 1] = slot.button
     ids[#ids + 1] = slot.id
+    counts[#counts + 1] = slot.ids and #slot.ids or (slot.id and 1 or 0)
   end
-  return out, ids
+  return out, ids, counts
 end
 
 local function refreshPage()
@@ -1149,8 +1434,24 @@ local function wallLine(p, x, y)
   l.count, l.good = game.wallGhost(p.yard, p.name, l.x, l.y, l.tx, l.ty)
 end
 
+local function rmbScrollAllowed()
+  return game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+end
+
+local function rmbDragExceeded(rd, x, y)
+  if not rd then
+    return false
+  end
+  local tol = (game and game.dragTolerance and game.dragTolerance()) or 25
+  local dx, dy = x - rd.x, y - rd.y
+  return dx * dx + dy * dy > tol * tol
+end
+
 local function wallInput(p, event, x, y)
   if event == "move" then
+    if p.rightDown and rmbDragExceeded(p.rightDown, x, y) then
+      p.rightDown.dragged = true
+    end
     if p.line then
       wallLine(p, x, y)
     else
@@ -1165,8 +1466,19 @@ local function wallInput(p, event, x, y)
     end
     return true
   elseif event == "rightPress" then
+    if rmbScrollAllowed() then
+      p.rightDown = { x = x, y = y, dragged = false }
+      return false
+    end
     return true
   elseif event == "rightRelease" then
+    if rmbScrollAllowed() then
+      local rd = p.rightDown
+      p.rightDown = nil
+      if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+        return false
+      end
+    end
     bar.cancelPlacing()
     return true
   elseif event == "release" then
@@ -1191,6 +1503,9 @@ local function placingInput(event, x, y)
     return wallInput(p, event, x, y)   -- (E229 12-11, UI-3: issue 49) a wall's line
   end
   if event == "move" then
+    if p.rightDown and rmbDragExceeded(p.rightDown, x, y) then
+      p.rightDown.dragged = true
+    end
     if p.drag then
       dragTurn(p, x, y)
     else
@@ -1200,9 +1515,22 @@ local function placingInput(event, x, y)
   elseif event == "press" and game.dragRotate and game.dragRotate() and p.ghost then
     p.drag = { x = p.ghost.x, y = p.ghost.y, mx = x, my = y }
     return true
-  elseif event == "press" or event == "rightPress" then
+  elseif event == "press" then
+    return true
+  elseif event == "rightPress" then
+    if rmbScrollAllowed() then
+      p.rightDown = { x = x, y = y, dragged = false }
+      return false
+    end
     return true
   elseif event == "rightRelease" then
+    if rmbScrollAllowed() then
+      local rd = p.rightDown
+      p.rightDown = nil
+      if not rd or rd.dragged or rmbDragExceeded(rd, x, y) then
+        return false
+      end
+    end
     bar.cancelPlacing()
     return true
   elseif event == "release" then
@@ -1360,29 +1688,53 @@ function bar.click(slot, right)
       game.hold(id, cmd.name, false)
     elseif not m then
       game.build(id, cmd.name)
+      -- OpenCNC (Allied Playtest-17 #1, GGC_RA3_INSTANT_BUILD_PLACE_OLD: 0x723F50 / 0x70F440, E1 + E2)
+      -- BuildTime <= 0 buildings (WallPiece, Soviet structures) enter placement mode on 1 click.
+      if game.ruleSwitch and game.ruleSwitch("GGC_RA3_INSTANT_BUILD_PLACE_OLD") then
+        local t = game.template(cmd.name)
+        if t and (t.buildTime or 1) <= 0 then
+          bar.place(id, cmd.name)
+          if s and s.placing then
+            s.placing.pendingFrames = 3
+          end
+        end
+      end
     end
   else
+    -- Retail RA3 1.12 BuildButton::onLeftClick (0x00AB72A0 -> 0x00ABFCF0 -> 0x00ABBB10 -> 0x00AB75D0 -> 0x006DA800) &
+    -- BuildButton::onRightClick (0x00AB7310 -> 0x00ABBA00 -> 0x00AB7570 -> 0x006DA780):
+    -- Holding Shift queues up to QuantityModifier (5) units on Left-click (unless on hold, where 0x00ABBB10 unholds only,
+    -- or KINDOF_STRUCTURE, where 0x00ABBB10 forces single count) and cancels up to 5 queued units on Right-click.
+    local shiftFiveOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD")
+    local shiftHeld = shiftFiveOn and ui.input and ui.input.shift == true
+    local batchCount = shiftHeld and 5 or 1
     -- (rules 4, E90 11-29, R42C-9b; the original's 6DA800 / 6DA780 / 757C10) a unit by its type, the game deciding: right
     -- holds every one of them not done or, none left to hold, takes the last off; left sets those on hold going first (none
-    -- queued then), else queues one
+    -- queued then), else queues one (or 5 with Shift)
     if game.holdByType and game.holdByType() then
       if right and m then
-        game.hold(id, cmd.name, true)
+        if shiftHeld then
+          game.cancelProduce(id, cmd.name, batchCount)
+        else
+          game.hold(id, cmd.name, true)
+        end
       elseif not right then
-        game.produce(id, cmd.name)
+        game.produce(id, cmd.name, batchCount)
       end
       return
     end
     if right then
-      if m and m.first and not m.held then
+      if shiftHeld and m then
+        game.cancelProduce(id, cmd.name, batchCount)
+      elseif m and m.first and not m.held then
         game.hold(id, cmd.name, true)
       elseif m then
-        game.cancelProduce(id, cmd.name)
+        game.cancelProduce(id, cmd.name, 1)
       end
     elseif m and m.first and m.held then
       game.hold(id, cmd.name, false)
     else
-      game.produce(id, cmd.name)
+      game.produce(id, cmd.name, batchCount)
     end
   end
 end
@@ -1436,7 +1788,11 @@ function bar.attach(stage, skin)
       end)
     end
   end
-  refreshTabs()
+  if contextTabAlwaysOn() and tabSelectable(0) then
+    bar.select(0)
+  else
+    refreshTabs()
+  end
 end
 
 function bar.detach()
@@ -1461,8 +1817,8 @@ function bar.update(ms)
     s.since = 0
     findProducers()
   end
+  s.chosen = chosenNow()   -- (E227 12-11, UI-2: issue 8; Playtest-19 #21: compute before followSelection)
   followSelection()
-  s.chosen = chosenNow()   -- (E227 12-11, UI-2: issue 8)
   s.ready = readyToPlace()
   reconcileSelectedTab()
   refreshTabs()
@@ -1483,9 +1839,16 @@ function bar.update(ms)
       end
     end
     if not ready then
-      bar.cancelPlacing()
-    elseif p.mouse and not (p.drag and p.drag.turning) then	-- (BASE1-6: a turned one stays)
-      showGhost(p, p.mouse.x, p.mouse.y)
+      if p.pendingFrames and p.pendingFrames > 0 then
+        p.pendingFrames = p.pendingFrames - 1
+      else
+        bar.cancelPlacing()
+      end
+    else
+      p.pendingFrames = nil
+      if p.mouse and not (p.drag and p.drag.turning) then	-- (BASE1-6: a turned one stays)
+        showGhost(p, p.mouse.x, p.mouse.y)
+      end
     end
   end
 end
@@ -1504,8 +1867,8 @@ function bar.hotKey(slot, down, repeated)
   local k = PAGE_SLOTS[slot]
   if k then
     local page = s.pages[k]
-    if down and not repeated and page and page.stage and k == 0 and s.chosen and #s.chosen > 0 then
-      bar.select(0)   -- (E227 12-11, UI-2: issue 8) the selection's page by its key (SelectionRefinementPageSlot, E2)
+    if down and not repeated and page and page.stage and k == 0 and tabSelectable(0) then
+      bar.select(0)   -- (E227 12-11, UI-2: issue 8; S11) the selection's page by its key (SelectionRefinementPageSlot, E2)
     elseif down and not repeated and page and page.stage and k ~= 0 and #page.producers > 0 then
       if s.selected == k and #page.producers > 1 then
         local at = 1

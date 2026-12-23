@@ -46,7 +46,8 @@
 #include "Common/XferCRC.h"
 
 #include "GameClient/ControlBar.h"
-#include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/Module/RA3ModelConditionAudioLoopClientBehavior.h"
+#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameLogic/RA3StateMachine.h"
 #include "GameLogic/RA3WeaponSounds.h"
 #include "GameClient/FXList.h"
@@ -59,6 +60,7 @@
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
@@ -68,17 +70,25 @@
 #include "Common/OpenCNCRules.h"	// OpenCNC (S3-2)
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3HitReactionBehavior.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, P0-4: test9, the arrival with the new mover)
 #include "Common/PerfStats.h"	// OpenCNC (e14_s56) -perfReport's counts (reads only)
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 
 static Bool cannotPossiblyAttackObject( State *thisState, void* userData );
@@ -968,6 +978,18 @@ StateReturnType AIStateMachine::setTemporaryState( StateID newStateID, Int frame
 	newStateID = machineStateFor(newStateID);
 	// extract the state associated with the given ID
 	State *newState = internalGetState( newStateID );
+	// Retail 0x00787500 / 0x00810BD0 has no Generals temporary-state override; aliasing m_temporaryState == m_currentState
+	// on a singleton SageState destroys m_currentState->m_child on temporary-state exit and leaves m_currentState stuck forever.
+	const char *droneIdleOld = GGC_LOGIC_ENV("GGC_RA3_DRONE_DETACH_IDLE_OLD");
+	if (!(droneIdleOld != nullptr && droneIdleOld[0] == '1') &&
+	    TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    newState != nullptr && newStateID == getCurrentStateID())
+	{
+		if (m_temporaryState && m_temporaryState != newState)
+			m_temporaryState->onExit(EXIT_RESET);
+		m_temporaryState = nullptr;
+		return setState(newStateID);
+	}
 #ifdef STATE_MACHINE_DEBUG
 	if (getWantsDebugOutput())
 	{
@@ -1157,7 +1179,7 @@ Bool outOfWeaponRangeObject( State *thisState, void* userData )
 	CRCDEBUG_LOG(("outOfWeaponRangeObject()"));
 	// OpenCNC (IDA round 14, 14.2.1: 81C520, 759DF0): a FinishAttackOnceStarted weapon finishing what it began keeps the
 	// unit at its aiming, the target out of range or not (and fires: the range is not asked meanwhile)
-	if (weapon && weapon->ra3Finishing())
+	if (weapon && RA3Weapon::orNone(weapon).ra3Finishing())
 		return false;
 	if (victim && weapon)
 	{
@@ -1424,8 +1446,7 @@ void AIIdleState::doInitIdleState()
 
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
-	const Locomotor* loco = ai->getCurLocomotor();
-	Bool ultraAccurate = (loco != nullptr && loco->isUltraAccurate());
+	Bool ultraAccurate = ai->isCurLocomotorUltraAccurate();
 #define NO_STOP_AND_SLIDE
 	if (ai->isIdle() && ai->isDoingGroundMovement())
 	{
@@ -1466,7 +1487,7 @@ void AIIdleState::doInitIdleState()
 	// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6; 7EEE50 -> 6FB400, E2: Red Alert 3's native idle enters without touching
 	// the locomotor goal AI +0x224) a turn a HitReactionBehavior asked for (the conscript's GoIdleWhenDamaged, then its turn) is kept
 	// (RA3WeaponStatuses::ra3HitKeepsTurn). GGC_RA3_HIT_REACTION_OLD=1: cleared, as before
-	if (!RA3WeaponStatuses::ra3HitKeepsTurn(obj))
+	if (!RA3HitReactionBehavior::ra3HitKeepsTurn(obj))
 		ai->setLocomotorGoalNone();
 	ai->setCurrentVictim(nullptr);
 }
@@ -1507,11 +1528,11 @@ StateReturnType AIIdleState::update()
 
 		// OpenCNC (rules 4, S-B4; r35 R35-02 (8), pf28.c 830470 AI_idleStep, E1: 71B320 cmd 1 (the crate), 572280 cmd 11 /
 		// 572310 cmd 12 (the mood target), source 2, b = 1: all through 787500) this state's commands go through the
-		// repeated-command filter (AIUpdateInterface::ra3DupDrops). STAND-IN: 572310 (cmd 12 when Flag_bitOrSlot, E0) not
+		// repeated-command filter (RA3AIUpdateInterface::ra3DupDrops). STAND-IN: 572310 (cmd 12 when Flag_bitOrSlot, E0) not
 		// ours: 11 always; our GUARD branch's guard-retaliate (54, R5.7: no such command in the original) taken as the 11.
 		// GGC_RA3_DUPCMD_MOD_IDLE_OLD=1 (DEBUG) or GGC_RA3_DUPCMD_MODULES_OLD=1: not
-		AIUpdateInterface::Ra3DupOrderScope ra3Entry( Pathfinder::ra3Rules4Game() &&
-			AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_IDLE_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( Pathfinder::ra3Rules4Game() &&
+			RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_IDLE_OLD" ) );
 
 		// Check to see if we have created a crate we need to pick up.
 		Object* crate = ai->checkForCrateToPickup();
@@ -1540,7 +1561,7 @@ StateReturnType AIIdleState::update()
 					// OpenCNC (Red Alert 3, R5.7): on the GUARD stance a unit goes after it only a little way and comes
 					// back: the engine's guard-retaliate, around where it stood (AIUpdateInterface::setRA3Stance)
 					// (R5.8: not from inside a transport or building: it fires from there)
-					if (TheGlobalData->m_ra3Only && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_GUARD &&
+					if (TheGlobalData->m_ra3Only && ai->getUnitStance() == AIUpdateInterface::UNIT_STANCE_GUARD &&
 							!obj->isKindOf(KINDOF_IMMOBILE) && !obj->getContainedBy())
 						ai->aiGuardRetaliate(enemy, obj->getPosition(), NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 					else
@@ -1741,10 +1762,10 @@ StateReturnType AIInternalMoveToState::onEnter()
 		return STATE_FAILURE;
 	}
 
-	if (ai->getCurLocomotor()) {
-		ai->getCurLocomotor()->startMove();
+	if (ai->hasCurLocomotor()) {
+		ai->startCurLocomotorMove();
 		RA3Mover::ra3StartMove( obj );	// (E181 12-07, the aircraft move package: 6FAA30 also drops a HOVER flier's h0, R48A 5-3)
-		if (ai->getCurLocomotor()->isUltraAccurate())
+		if (ai->isCurLocomotorUltraAccurate())
 		{
 			setAdjustsDestination(false); // if we're being ultra accurate, we can't adjust the destination. jba.
 		}
@@ -1784,10 +1805,10 @@ StateReturnType AIInternalMoveToState::onEnter()
 		// Generals' spiral, as before
 		if (RA3Push::goalAdjust23(obj))
 		{
-			if (!TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getLocomotorSet(), &m_goalPosition))
+			if (!TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getPathfindLocoProps(), &m_goalPosition))
 				TheAI->pathfinder()->adjustGoalRA3v23(obj, &m_goalPosition);
 		}
-		else if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition))
+		else if (!TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), &m_goalPosition))
 		{
 			TheAI->pathfinder()->snapClosestGoalPosition(obj, &m_goalPosition);
 		}
@@ -1899,10 +1920,11 @@ void AIInternalMoveToState::onExit( StateExitType status )
 		ai->friend_endingMove();
 		// OpenCNC (rules 4, R40D-6; 808370 / 80BA70, E1: the original's cleanup drops no path) the path stays past the move's
 		// end (AIUpdateInterface::update keeps it; GGC_RA3_MOVEEND_KEEPPATH_OLD=1: dropped there, as before)
-		ai->ra3SetMoveEndKeep( TRUE );
+		if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai))
+			ra3Ai->ra3SetMoveEndKeep( TRUE );
 		DEBUG_ASSERTLOG(obj->getTeam(), ("AIInternalMoveToState::onExit obj has null team."));
-		if (obj->getTeam() && ai->isDoingGroundMovement() && ai->getCurLocomotor() &&
-								ai->getCurLocomotor()->isUltraAccurate()) {
+		if (obj->getTeam() && ai->isDoingGroundMovement() && ai->hasCurLocomotor() &&
+								ai->isCurLocomotorUltraAccurate()) {
 			Real dx = m_goalPosition.x-obj->getPosition()->x;
 			Real dy = m_goalPosition.y-obj->getPosition()->y;
 			if (dx*dx+dy*dy<PATHFIND_CELL_SIZE_F*PATHFIND_CELL_SIZE_F)
@@ -1978,7 +2000,7 @@ StateReturnType AIInternalMoveToState::update()
 	}
 	// OpenCNC (rules 4, M3): Red Alert 3's detour round a unit found no way (76F200's 2, status 201: 803CB0's 37 / 86 go
 	// back to 83 StartMove, round 17 fresh check E1): the path made again, once (RA3PushGame.cpp)
-	if (ai->ra3TakePathRebuild()) {
+	if (RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3TakePathRebuild()) {
 		forceRecompute = true;
 	}
 	// OpenCNC (rules 4, e14_s56: S6; IDA round 28 8084B0, ar28.c 185-355, E1; the coordinator 11-14) Red Alert 3's
@@ -2009,7 +2031,7 @@ StateReturnType AIInternalMoveToState::update()
 	// the cliffs backwards.  This could use some improvement at some point.  jba. 31DEC2002
 	if (cell && cell->getType() == PathfindCell::CELL_CLIFF && !cell->getPinched()) {
 
-		if (ai->getCurLocomotor() && ai->getCurLocomotor()->isMovingBackwards()) {
+		if (ai->isCurLocomotorMovingBackwards()) {
 			setConditionFlag = MODELCONDITION_RAPPELLING;
 			obj->clearModelConditionState( MODELCONDITION_CLIMBING );
 		} else {
@@ -2042,12 +2064,12 @@ StateReturnType AIInternalMoveToState::update()
 	// with the failed curve) and not yet +34, its locomotor braking within a step (777B80, Locomotor::ra3BrakePerStep, at
 	// least the speed, Locomotor+56) and its cursor off the head node: the path asked again once (+34 on), a speed above 0
 	// set to 0. Nothing of ours sets +33 yet (RA3MoverPath::m_specialEnd; who should: round 32): no effect now
-	if (ra3Repath && thePath != nullptr && ai->getRA3Mover() != nullptr && ai->getCurLocomotor() != nullptr)
+	if (ra3Repath && thePath != nullptr && RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() != nullptr)
 	{
-		RA3Mover *mover = ai->getRA3Mover();
+		RA3Mover *mover = RA3AIUpdateInterface::fromAI(ai)->getRA3Mover();
 		RA3MoverPath &moverPath = mover->getPath();
 		if (moverPath.specialEnd() && !moverPath.specialEndRepathed() && moverPath.cursor() >= 0
-			&& moverPath.cursor() != moverPath.head() && ai->getCurLocomotor()->ra3BrakePerStep(obj) >= mover->getLoco().speed)
+			&& moverPath.cursor() != moverPath.head() && RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor()->ra3BrakePerStep(obj) >= mover->getLoco().speed)
 		{
 			forceRecompute = true;
 			if (mover->getLoco().speed > 0.0f)
@@ -2131,7 +2153,7 @@ StateReturnType AIInternalMoveToState::update()
 	const Bool arriveOld = GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD")[0] == '1';
 	const Bool arriveAttackOld = GGC_LOGIC_ENV("GGC_RA3_ARRIVE_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE_ATTACK_OLD")[0] == '1';
 	Bool ra3There = FALSE;
-	if (!arriveOld && ai->getCurLocomotor() && obj->getPhysics() && RA3StateMachine::usedFor(obj)
+	if (!arriveOld && ai->hasCurLocomotor() && obj->getPhysics() && RA3StateMachine::usedFor(obj)
 		&& (arriveAttackOld || !isAttack()))
 	{
 		const Real v = obj->getPhysics()->getForwardSpeed2D();
@@ -2142,7 +2164,8 @@ StateReturnType AIInternalMoveToState::update()
 		// 14's reading the new mover, which does not brake before the end, was "there" with two steps to go and stopped
 		// dead 10 short (test9.1's Guardian home 10.7 from its guard point). GGC_RA3_ARRIVE18_OLD=1: round 14's reading
 		const Bool arrive18Old = GGC_LOGIC_ENV("GGC_RA3_ARRIVE18_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE18_OLD")[0] == '1';
-		if (!arrive18Old && RA3Mover::handles(obj, ai->getCurLocomotor()))
+		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+		if (!arrive18Old && ra3Ai != nullptr && RA3Mover::handles(obj, ra3Ai->getRA3CurLocomotor()))
 			ra3There = ai->getPathExtraDistance() > v && onPathDistToGoal < 2.0f * v;
 		else
 			ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;
@@ -2156,8 +2179,8 @@ StateReturnType AIInternalMoveToState::update()
 	// package B, the coordinator 11-16): there by default in a rules-4 game (Pathfinder::ra3FourDefaultOld);
 	// GGC_RA3_PARTIAL_ARRIVE_OLD=1: not there, as before; =0: there anywhere
 	const Bool partialArriveOld = Pathfinder::ra3FourDefaultOld( GGC_LOGIC_ENV("GGC_RA3_PARTIAL_ARRIVE_OLD") );
-	if (ai->getCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotor()->getCloseEnoughDist() || ra3There)
-		&& (!ai->ra3PathPartial() || !partialArriveOld))
+	if (ai->hasCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotorCloseEnoughDist() || ra3There)
+		&& (!(RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3PathPartial()) || !partialArriveOld))
 	{
 		if (ai->isDoingGroundMovement()) {
 			// sanity check
@@ -2176,8 +2199,9 @@ StateReturnType AIInternalMoveToState::update()
 			}
 		}
 		// we have reached the end of the path
-		if (ai->ra3PathPartial())
-			ai->ra3DropExtend();	// (e19_exp) a partial path's end
+		if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai))
+			if (ra3Ai->ra3PathPartial())
+				ra3Ai->ra3DropExtend();	// (e19_exp) a partial path's end
 		if (getAdjustsDestination())
 		{
 			ai->setLocomotorGoalNone();
@@ -2323,7 +2347,7 @@ void AIMoveToState::onExit( StateExitType status )
 	AIInternalMoveToState::onExit( status );
 	// OpenCNC (rules 4, R40D-6) Generals' move to a point stands for the original's state 1 UnitAIMoveToGoalState (cleanup
 	// 7F6D30, E1: no path kept without status 157), not for AIInternalMoveToState's 808370 (AIAttackMoveToState too)
-	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(getMachineOwner()))
 		ra3Ai->ra3MoveEndAs7F6D30();
 	// OpenCNC (rules 4, M3 item 2): Red Alert 3's move on a path ends: its speed cap goes (802FD0, the onExit of
 	// UnitAIMoveOnPathState 86: round 17's state_defs.tsv, E2)
@@ -2869,12 +2893,16 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 	Object* source = getMachineOwner();
 	AIUpdateInterface* ai = source->getAI();
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) it leaves its aiming to move: a PER_TARGET weapon aims again after
-	if (TheGlobalData->m_ra3Only && source->getCurrentWeapon())
-		source->getCurrentWeapon()->ra3LeftAim();
+	if (TheGlobalData->m_ra3Only)
+	{
+		if (RA3Weapon::ra3PreFirePerTargetSetOn())
+			RA3WeaponSet::of(source).ra3LeftAimAll();
+		else if (source->getCurrentWeapon())
+			RA3Weapon::orNone(source->getCurrentWeapon()).ra3LeftAim();
+	}
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
-		if (ai->getCurLocomotor())
-			ai->getCurLocomotor()->setUsePreciseZPos(true);
+		ai->setCurLocomotorUsePreciseZPos(true);
 	}
 
 	if (getMachine()->isGoalObjectDestroyed())
@@ -2978,8 +3006,8 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 static Bool isRA3CirclingAttacker(const Object *obj)
 {
 	const AIUpdateInterface *ai = obj->getAI();
-	const JetAIUpdate *jet = ai ? ai->getJetAIUpdate() : nullptr;
-	return jet && jet->friend_ra3CirclesForAttack() && ai->getCurLocomotor() && ai->getCurLocomotor()->getMinSpeed() > 0 &&
+	const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI(ai);
+	return jet && jet->friend_ra3CirclesForAttack() && ai->hasCurLocomotor() && ai->getCurLocomotorMinSpeed() > 0 &&
 	       obj->isAboveTerrain();
 }
 
@@ -3147,8 +3175,8 @@ void AIAttackApproachTargetState::onExit( StateExitType status )
 	// contained by AIAttackState, so no separate timer
 	AIInternalMoveToState::onExit( status );
 	// OpenCNC (rules 4, R40D-6) the attack's approach stands for the original's state 1 (7F6D30, E1): no path kept without
-	// status 157 (AIUpdateInterface::ra3MoveEndAs7F6D30)
-	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+	// status 157 (RA3AIUpdateInterface::ra3MoveEndAs7F6D30)
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(getMachineOwner()))
 		ra3Ai->ra3MoveEndAs7F6D30();
 
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
@@ -3163,8 +3191,8 @@ void AIAttackApproachTargetState::onExit( StateExitType status )
 		// urg. hacky. if we are a projectile, reset precise z-pos.
 		if (getMachineOwner()->isKindOf(KINDOF_PROJECTILE))
 		{
-			if (ai && ai->getCurLocomotor())
-				ai->getCurLocomotor()->setUsePreciseZPos(false);
+			if (ai)
+				ai->setCurLocomotorUsePreciseZPos(false);
 		}
 		if (ai->isDoingGroundMovement()) {
 			Real dx = m_goalPosition.x-obj->getPosition()->x;
@@ -3305,8 +3333,13 @@ StateReturnType AIAttackPursueTargetState::onEnter()
 	Object* source = getMachineOwner();
 	AIUpdateInterface* ai = source->getAI();
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) it leaves its aiming to move: a PER_TARGET weapon aims again after
-	if (TheGlobalData->m_ra3Only && source->getCurrentWeapon())
-		source->getCurrentWeapon()->ra3LeftAim();
+	if (TheGlobalData->m_ra3Only)
+	{
+		if (RA3Weapon::ra3PreFirePerTargetSetOn())
+			RA3WeaponSet::of(source).ra3LeftAimAll();
+		else if (source->getCurrentWeapon())
+			RA3Weapon::orNone(source->getCurrentWeapon()).ra3LeftAim();
+	}
 
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
@@ -3485,8 +3518,8 @@ void AIAttackPursueTargetState::onExit( StateExitType status )
 	//CRCDEBUG_LOG(("AIAttackPursueTargetState::onExit() for object %d (%s)", getMachineOwner()->getID(), getMachineOwner()->getTemplate()->getName().str()));
 	AIInternalMoveToState::onExit( status );
 	// OpenCNC (rules 4, R40D-6) the attack's approach stands for the original's state 1 (7F6D30, E1): no path kept without
-	// status 157 (AIUpdateInterface::ra3MoveEndAs7F6D30)
-	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+	// status 157 (RA3AIUpdateInterface::ra3MoveEndAs7F6D30)
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(getMachineOwner()))
 		ra3Ai->ra3MoveEndAs7F6D30();
 
 	m_isInitialApproach = false;	// We only want to allow turreted things to fire at enemies during their
@@ -3627,7 +3660,7 @@ StateReturnType AIFollowPathState::onEnter()
 	// no point puts the root in 6 and it stays there till the next command; the path the unit had is driven to its end, then it
 	// stands) 6 with an empty path: it goes on doing nothing, the AI's path and the locomotor's goal left as they are (STAND-IN:
 	// 7F5BF0 not exported, E0). GGC_RA3_STORED_ONESLOT_OLD=1: failure, as before
-	if (pos == nullptr && AIUpdateInterface::ra3OneSlotOn() &&
+	if (pos == nullptr && RA3AIUpdateInterface::ra3OneSlotOn() &&
 	    static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_PATH)
 		return STATE_CONTINUE;
 	if (pos == nullptr)
@@ -3651,7 +3684,7 @@ StateReturnType AIFollowPathState::onEnter()
 	}
 	// OpenCNC (rules 4, G-17; 802610, E1) the exit path's 7 neutral (the miners' modes 9 / 10): status 93 IS_LEAVING_FACTORY on
 	// as RA3UnitFollowPathState sets it (RA3FsmTable.cpp). GGC_RA3_LEAVING93_OLD=1: not
-	if (static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH && AIUpdateInterface::ra3Leaving93On())
+	if (static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH && RA3AIUpdateInterface::ra3Leaving93On())
 		RA3WeaponStatuses::set(obj, "IS_LEAVING_FACTORY", TRUE);
 	StateReturnType ret = AIInternalMoveToState::onEnter();
 	if (obj->getFormationID() != NO_FORMATION_ID) {
@@ -3681,8 +3714,8 @@ StateReturnType AIFollowPathState::onEnter()
 		// urg. hacky. if we are a projectile on the last segment, turn on precise z-pos.
 		if (obj->isKindOf(KINDOF_PROJECTILE))
 		{
-			if (ai && ai->getCurLocomotor())
-				ai->getCurLocomotor()->setUsePreciseZPos(true);
+			if (ai)
+				ai->setCurLocomotorUsePreciseZPos(true);
 		}
 	}
 	return ret;
@@ -3693,17 +3726,17 @@ void AIFollowPathState::onExit( StateExitType status )
 {
 	// (rules 4, F-21c corrected) the empty 6 (onEnter) began no move: none ended here
 	const AIUpdateInterface *ra3Ai = getMachineOwner()->getAI();
-	if (!(m_index == 0 && ra3Ai && ra3Ai->friend_getGoalPathPosition( 0 ) == nullptr && AIUpdateInterface::ra3OneSlotOn() &&
+	if (!(m_index == 0 && ra3Ai && ra3Ai->friend_getGoalPathPosition( 0 ) == nullptr && RA3AIUpdateInterface::ra3OneSlotOn() &&
 	      static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_PATH))
 		AIInternalMoveToState::onExit( status );
 	// OpenCNC (rules 4, M3 item 2): the speed cap goes (80BA70, the onExit of AIFollowPathState: state_defs.tsv, E2)
 	RA3Push::onMoveStateExit( getMachineOwner() );
 	// OpenCNC (rules 4, G-17; 802690 (746B00), E1) the neutral 7's end: status 93 off; what was kept meanwhile runs at the next
 	// AI update (ra3LeftFactory). GGC_RA3_LEAVING93_OLD=1: not
-	if (static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH && AIUpdateInterface::ra3Leaving93On())
+	if (static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH && RA3AIUpdateInterface::ra3Leaving93On())
 	{
 		RA3WeaponStatuses::set(getMachineOwner(), "IS_LEAVING_FACTORY", FALSE);
-		if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+		if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(getMachineOwner()))
 			ra3Ai->ra3LeftFactory();
 	}
 
@@ -3711,8 +3744,7 @@ void AIFollowPathState::onExit( StateExitType status )
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 	if (!ai) return;
 	ai->setCanPathThroughUnits(false);
-	if (ai->getCurLocomotor())
-		ai->getCurLocomotor()->setUsePreciseZPos(false);
+	ai->setCurLocomotorUsePreciseZPos(false);
 
 	//Assign this value to the AIUpdateInterface so object's can access this value while
 	//determine which waypoints to plot in the waypoint renderer.
@@ -3725,7 +3757,7 @@ StateReturnType AIFollowPathState::update()
 	// (rules 4, F-21c corrected) entered with an empty path (onEnter): nothing to do till the next command (its goal path is
 	// only changed by a new command, which leaves this state first)
 	if (m_index == 0 && getMachineOwner()->getAI() && getMachineOwner()->getAI()->friend_getGoalPathPosition( 0 ) == nullptr &&
-	    AIUpdateInterface::ra3OneSlotOn() && static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_PATH)
+	    RA3AIUpdateInterface::ra3OneSlotOn() && static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_PATH)
 		return STATE_CONTINUE;
 	getMachine()->setGoalPosition(&m_goalPosition);
 	// do movement
@@ -3738,6 +3770,11 @@ StateReturnType AIFollowPathState::update()
 		if (status == STATE_FAILURE && m_retryCount>0) {
 			// If we failed, & haven't reached retry limit, try again.  jba.
 			m_retryCount--;
+		}	else if (status == STATE_FAILURE && ai && Pathfinder::ra3ExitRallyReachOn() &&
+			static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH) {
+			// OpenCNC (rules 4, Route 1 R1-4 12-19: EXIT_RALLY_REACH; E265-D3 / E265-IDA-3: 8026D0 + 802690, E2)
+			// a failed leg exits 7 immediately with 9999 STATE_FAILURE (onExit clears 93 and ignoreObstacleID), never advancing to leg 2
+			return STATE_FAILURE;
 		}	else {
 			++m_index;
 			// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: EXIT_LEG1; R52TA-1: 84's 746B00 at each leg's end, E2 + E3) the
@@ -3745,8 +3782,8 @@ StateReturnType AIFollowPathState::update()
 			// the leg failed for good (STAND-IN: the original's 84 is entered after a leg that succeeded; what a failed leg does is E0,
 			// E265-D3). Red Alert 3's games of rules 4 only (ra3ExitLegEnded: ra3ExitLeg1On).
 			// GGC_RA3_EXIT_LEG1_OLD=1: at this state's exit, as before
-			if (ai && static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH)
-				ai->ra3ExitLegEnded();
+			if (RA3AIUpdateInterface::fromAI(ai) && static_cast<AIStateMachine*>(getMachine())->aiStateTypeOf(getID()) == AI_FOLLOW_EXITPRODUCTION_PATH)
+				RA3AIUpdateInterface::fromAI(ai)->ra3ExitLegEnded();
 		}
 		const Coord3D *pos = ai->friend_getGoalPathPosition( m_index );
 
@@ -3797,7 +3834,7 @@ StateReturnType AIFollowPathState::update()
 			setAdjustsDestination(m_adjustFinal && (m_adjustFinalOverride || ai->isDoingGroundMovement()));
 			if (getAdjustsDestination())
 			{
-				if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition)) {
+				if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getPathfindLocoProps(), &m_goalPosition)) {
 					return ra3AttackFail(getMachineOwner(), __LINE__);
 				}
 				TheAI->pathfinder()->updateGoal(getMachineOwner(), &m_goalPosition, TheTerrainLogic->getLayerForDestination(&m_goalPosition));
@@ -3992,7 +4029,7 @@ StateReturnType AIAttackMoveToState::onEnter()
 	// OpenCNC (rules 4, result-A package 1; R41A-4, E2: 81A990, the original's AIAttackMoveToState enter, sets the model
 	// condition 153 ATTACK_MOVING; 80C1E0, its exit, clears it) ATTACK_MOVING on (the miners' neutral attack-moves; all of them
 	// with GGC_RA3_ATTACKMOVE_OLD=1 / GGC_RA3_JET33_OLD=1). GGC_RA3_ATTACKMOVE_MC153_OLD=1: not
-	if ( AIUpdateInterface::ra3AttackMoveMc153On() )
+	if ( RA3AIUpdateInterface::ra3AttackMoveMc153On() )
 		owner->setModelConditionState( MODELCONDITION_ATTACK_MOVING );
 
 	return AIMoveToState::onEnter();
@@ -4003,7 +4040,7 @@ void AIAttackMoveToState::onExit( StateExitType status )
 {
 	m_attackMoveMachine->setState(AI_IDLE);
 	AIMoveToState::onExit(status);
-	if ( AIUpdateInterface::ra3AttackMoveMc153On() )	// (rules 4, result-A package 1: 80C1E0)
+	if ( RA3AIUpdateInterface::ra3AttackMoveMc153On() )	// (rules 4, result-A package 1: 80C1E0)
 		getMachineOwner()->clearModelConditionState( MODELCONDITION_ATTACK_MOVING );
 }
 
@@ -4018,7 +4055,8 @@ StateReturnType AIAttackMoveToState::update()
 	Bool shouldRepathThisFrame = false;
 
 	JetAIUpdate *jetAI = ai->getJetAIUpdate();
-	if( jetAI && jetAI->isOutOfSpecialReloadAmmo() )
+	RA3JetAIUpdate *ra3JetAI = RA3JetAIUpdate::fromAI(ai);
+	if( (jetAI && jetAI->isOutOfSpecialReloadAmmo()) || (ra3JetAI && ra3JetAI->isOutOfSpecialReloadAmmo()) )
 	{
 		//We need to return to base to reload!
 		return ra3AttackDone(getMachineOwner(), __LINE__);
@@ -4157,10 +4195,7 @@ StateReturnType AIMoveAndDeleteState::update()
 	}
 	// do movement
 	AIUpdateInterface *ai = obj->getAI();
-	if (ai->getCurLocomotor())
-	{
-		ai->getCurLocomotor()->setAllowInvalidPosition(true);
-	}
+	ai->setCurLocomotorAllowInvalidPosition(true);
 	if (m_appendGoalPosition)
 	{
 		Path *thePath = ai->getPath();
@@ -4304,8 +4339,8 @@ void AIFollowWaypointPathState::computeGoal(Bool useGroupOffsets)
 		// urg. hacky. if we are a projectile on the last segment, turn on precise z-pos.
 		if (obj->isKindOf(KINDOF_PROJECTILE))
 		{
-			if (ai && ai->getCurLocomotor())
-				ai->getCurLocomotor()->setUsePreciseZPos(true);
+			if (ai)
+				ai->setCurLocomotorUsePreciseZPos(true);
 		}
 	}
 
@@ -4366,7 +4401,7 @@ void AIFollowWaypointPathState::computeGoal(Bool useGroupOffsets)
 
 	if (!extent.containsWithin(m_goalPosition.asCoord2D())) {
 		setAdjustsDestination(false); // moving off the map.
-		ai->getCurLocomotor()->setAllowInvalidPosition(true); // allow it to move off the map.
+		ai->setCurLocomotorAllowInvalidPosition(true); // allow it to move off the map.
 		m_appendGoalPosition = true; // Moving off the map.
 	}
 }
@@ -4492,7 +4527,7 @@ StateReturnType AIFollowWaypointPathState::onEnter()
 	} else {
 		setAdjustsDestination(ai->isDoingGroundMovement());
 		if (getAdjustsDestination()) {
-			if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition)) {
+			if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getPathfindLocoProps(), &m_goalPosition)) {
 				DEBUG_LOG(("Breaking out of follow waypoint path"));
 				return STATE_FAILURE;
 			}
@@ -4501,8 +4536,8 @@ StateReturnType AIFollowWaypointPathState::onEnter()
 		// urg. hacky. if we are a projectile on the last segment, turn on precise z-pos.
 		if (obj->isKindOf(KINDOF_PROJECTILE))
 		{
-			if (ai && ai->getCurLocomotor())
-				ai->getCurLocomotor()->setUsePreciseZPos(true);
+			if (ai)
+				ai->setCurLocomotorUsePreciseZPos(true);
 		}
 	}
 	if (ret != STATE_CONTINUE) {
@@ -4518,9 +4553,9 @@ void AIFollowWaypointPathState::onExit( StateExitType status )
 
 	// turn off precision-z-pos when we exit, just in case.
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
-	if (ai && ai->getCurLocomotor()) {
-		ai->getCurLocomotor()->setUsePreciseZPos(false);
-		ai->getCurLocomotor()->setUltraAccurate(false);
+	if (ai) {
+		ai->setCurLocomotorUsePreciseZPos(false);
+		ai->setCurLocomotorUltraAccurate(false);
 	}
 }
 
@@ -4562,7 +4597,7 @@ StateReturnType AIFollowWaypointPathState::update()
 		}
 		computeGoal(false);
 		if (getAdjustsDestination() && ai->isDoingGroundMovement()) {
-			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition)) {
+			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), &m_goalPosition)) {
 				if (m_currentWaypoint) {
 // TheSuperHackers @info helmutbuhler 05/05/2025 This debug mutates the code to become CRC incompatible
 #if defined(RTS_DEBUG) || !RETAIL_COMPATIBLE_CRC
@@ -4639,7 +4674,7 @@ StateReturnType AIFollowWaypointPathState::update()
 
 		computeGoal(false);
 		if (getAdjustsDestination() && ai->isDoingGroundMovement()) {
-			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition)) {
+			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), &m_goalPosition)) {
 				if (m_currentWaypoint) {
 // TheSuperHackers @info helmutbuhler 05/05/2025 This debug mutates the code to become CRC incompatible
 #if defined(RTS_DEBUG) || !RETAIL_COMPATIBLE_CRC
@@ -4741,7 +4776,7 @@ StateReturnType AIFollowWaypointPathExactState::onEnter()
 	StateReturnType ret = AIInternalMoveToState::onEnter();
 	ai->setPathFromWaypoint(currentWaypoint, &groupOffset);
 	m_lastWaypoint = currentWaypoint;
-	ai->getCurLocomotor()->setAllowInvalidPosition(true); // allow it to move off the map.
+	ai->setCurLocomotorAllowInvalidPosition(true); // allow it to move off the map.
 
 	//Kris: October 4, 2002 -- Commented out by guidance of John A.
 	//			Artist couldn't load his map, and turned out that it was because
@@ -4765,7 +4800,7 @@ void AIFollowWaypointPathExactState::onExit( StateExitType status )
 	if (ai) {
 		ai->setCompletedWaypoint(m_lastWaypoint);
 		ai->setCanPathThroughUnits(false);
-		ai->getCurLocomotor()->setAllowInvalidPosition(false); // turn off allow it to move off the map.
+		ai->setCurLocomotorAllowInvalidPosition(false); // turn off allow it to move off the map.
 	}
 }
 
@@ -4981,9 +5016,8 @@ StateReturnType AIWanderState::onEnter()
 	if (m_currentWaypoint == nullptr || ai==nullptr)
 		return STATE_FAILURE;
 	m_groupOffset.x = m_groupOffset.y = 0;
-	Locomotor* curLoco = ai->getCurLocomotor();
-	if (curLoco && curLoco->getWanderWidthFactor() > 0.0f) {
-		Int delta = REAL_TO_INT_FLOOR(curLoco->getWanderWidthFactor()+0.5f);
+	if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
+		Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 		if (delta<1) delta = 1;
 		m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
 		m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5028,9 +5062,8 @@ StateReturnType AIWanderState::update()
 			return STATE_SUCCESS;
 		}
 
-		Locomotor* curLoco = ai->getCurLocomotor();
-		if (curLoco && curLoco->getWanderWidthFactor() > 0.0f) {
-			Int delta = REAL_TO_INT_FLOOR(curLoco->getWanderWidthFactor()+0.5f);
+		if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
+			Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 			if (delta<1) delta = 1;
 			m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
 			m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5104,8 +5137,8 @@ StateReturnType AIWanderInPlaceState::onEnter()
 	}
 
 	Int delta = 3;
-	if (ai->getCurLocomotor()) {
-		delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotor()->getWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
+	if (ai->hasCurLocomotor()) {
+		delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotorWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
 	}
 	Coord3D offset;
 	offset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5143,8 +5176,8 @@ StateReturnType AIWanderInPlaceState::update()
 	if (status != STATE_CONTINUE)
 	{
 		Int delta = 3;
-		if (ai->getCurLocomotor()) {
-			delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotor()->getWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
+		if (ai->hasCurLocomotor()) {
+			delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotorWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
 		}
 		Coord3D offset;
 		offset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5214,9 +5247,8 @@ StateReturnType AIPanicState::onEnter()
 	if (m_currentWaypoint == nullptr)
 		return STATE_FAILURE;
 	// set initial movement goal
-	Locomotor* curLoco = ai->getCurLocomotor();
-	if (curLoco && curLoco->getWanderWidthFactor() > 0.0f) {
-		Int delta = REAL_TO_INT_FLOOR(curLoco->getWanderWidthFactor()+0.5f);
+	if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
+		Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 		if (delta<1) delta = 1;
 		m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
 		m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5268,9 +5300,8 @@ StateReturnType AIPanicState::update()
 
 			return STATE_SUCCESS;
 		}
-		Locomotor* curLoco = ai->getCurLocomotor();
-		if (curLoco && curLoco->getWanderWidthFactor() > 0.0f) {
-			Int delta = REAL_TO_INT_FLOOR(curLoco->getWanderWidthFactor()+0.5f);
+		if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
+			Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 			if (delta<1) delta = 1;
 			m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
 			m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5332,7 +5363,7 @@ StateReturnType AIAttackAimAtTargetState::onEnter()
 	// AI_GUARD_RETALIATE, AI_GUARD, AI_HUNT ...), as the original's aim states (RA3AimFireState, 7EE570): the set kept,
 	// ATTACKING taken, given back at the exit. This machine leaves the aim at each shot (its FIRE_WEAPON), so the set goes
 	// back and is taken again each shot here; not saved. GGC_RA3_ATTACKSET_AIM_OLD=1: none
-	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(getMachineOwner()))
 		m_ra3KeptSet = ra3Ai->ra3AimEnterSet();
 	// contained by AIAttackState, so no separate timer
 	Object* source = getMachineOwner();
@@ -5342,8 +5373,7 @@ StateReturnType AIAttackAimAtTargetState::onEnter()
 	AIUpdateInterface* sourceAI = source->getAI();
 	AIUpdateInterface* victimAI = victim ? victim->getAI() : nullptr;
 
-	Locomotor* curLoco = sourceAI->getCurLocomotor();
-	m_canTurnInPlace = curLoco ? curLoco->getMinSpeed() == 0.0f : false;
+	m_canTurnInPlace = sourceAI->hasCurLocomotor() ? sourceAI->getCurLocomotorMinSpeed() == 0.0f : false;
 
 
 //	if (!victim)
@@ -5451,7 +5481,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 	{
 		// (OpenCNC, IDA round 14, 14.2.1: 2040 -> Busy, 7F25B0) a dying target: a FinishAttackOnceStarted weapon finishing
 		// what it began is waited for, then the attack ends
-		if (victim && victim->isEffectivelyDead() && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3Finishing())
+		if (victim && victim->isEffectivelyDead() && source->getCurrentWeapon() && RA3Weapon::orNone(source->getCurrentWeapon()).ra3Finishing())
 			return STATE_CONTINUE;
 		if (!victim || victim->isEffectivelyDead())
 			return ra3AttackFail(getMachineOwner(), __LINE__);	// can't aim at dead things
@@ -5548,11 +5578,14 @@ StateReturnType AIAttackAimAtTargetState::update()
 			if (TheGlobalData->m_ra3Only && fabs(relAngle) >= aimDelta && isRA3CirclingAttacker(source))
 			{
 				const Bool circlesOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLES_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLES_OLD")[0] == '1';
-				Real turn = sourceAI->getCurLocomotor()->calcMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
-				// (round 17, 17.3.2.1) a Red Alert 3 winged one's tightest turn: its turning radius (Locomotor::
+				Real turn = sourceAI->calcCurLocomotorMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
+				// (round 17, 17.3.2.1) a Red Alert 3 winged one's tightest turn: its turning radius (RA3Locomotor::
 				// ra3WingsTurnRadius; the Vampire tank's drone's 75, not its TurnRate's 48)
-				const Real wingsTurn = sourceAI->getCurLocomotor()->ra3WingsTurnRadius(source,
-					source->getPhysics() ? source->getPhysics()->getForwardSpeed2D() : 0.0f);
+				const RA3AIUpdateInterface *ra3SourceAI = RA3AIUpdateInterface::fromAI(sourceAI);
+				const Real wingsTurn = (ra3SourceAI && ra3SourceAI->getRA3CurLocomotor())
+					? ra3SourceAI->getRA3CurLocomotor()->ra3WingsTurnRadius(source,
+						source->getPhysics() ? source->getPhysics()->getForwardSpeed2D() : 0.0f)
+					: 0.0f;
 				if (!circlesOld && wingsTurn > turn)
 					turn = wingsTurn;
 				const Coord3D *pos = source->getPosition();
@@ -5600,7 +5633,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 			}
 			// OpenCNC (rules 4, E145 12-04, the weapon package two: WPN-1) moving without CanFireWhileMoving / MeleeWeapon: no
 			// request (Weapon::ra3MoveGateBlocks), it keeps aiming
-			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3MoveGateBlocks(source))
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && RA3Weapon::orNone(source->getCurrentWeapon()).ra3MoveGateBlocks(source))
 			{
 				return STATE_CONTINUE;
 			}
@@ -5612,19 +5645,19 @@ StateReturnType AIAttackAimAtTargetState::update()
 			}
 			// OpenCNC (rules 4, E202 12-07, 8b-3 WEAPON_TARGETSYNC: 759DFA, E2; R48T-14, E3) a weapon left without its target by the notify
 			// tail: no request, no permit (Weapon::ra3TargetLost). GGC_RA3_WEAPON_TARGETSYNC_OLD=1: never lost
-			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3TargetLost())
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && RA3Weapon::orNone(source->getCurrentWeapon()).ra3TargetLost())
 			{
 				return STATE_CONTINUE;
 			}
 			// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 78B5F0, E1; R48T-16, E3) an interleaved slot's weapon in
 			// its Reload: no request, no permit (Weapon::ra3InterleaveHolds). GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1: as before
-			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && source->getCurrentWeapon()->ra3InterleaveHolds(source))
+			else if (ra3WeaponPermit(source) && source->getCurrentWeapon() && RA3Weapon::orNone(source->getCurrentWeapon()).ra3InterleaveHolds(source))
 			{
 				return STATE_CONTINUE;
 			}
 			// OpenCNC (S3-2): Red Alert 3: let fire (a frame ahead); it keeps aiming while the weapon reloads
-			else if (ra3WeaponPermit(source) &&
-			         !ra3AimPermits(source->getCurrentWeapon(), sourceAI->ra3AimPermitFrame(), sourceAI->ra3AimFireOnEntry()))
+			else if (ra3WeaponPermit(source) && RA3AIUpdateInterface::fromAI(sourceAI) != nullptr &&
+			         !ra3AimPermits(source->getCurrentWeapon(), RA3AIUpdateInterface::fromAI(sourceAI)->ra3AimPermitFrame(), RA3AIUpdateInterface::fromAI(sourceAI)->ra3AimFireOnEntry()))
 			{
 				return STATE_CONTINUE;
 			}
@@ -5669,7 +5702,7 @@ StateReturnType AIAttackAimAtTargetState::update()
 //----------------------------------------------------------------------------------------------------------
 void AIAttackAimAtTargetState::onExit( StateExitType status )
 {
-	if (AIUpdateInterface *ra3Ai = getMachineOwner()->getAI())	// (rules 4, LC-3: the set kept at the enter back)
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(getMachineOwner()))
 		ra3Ai->ra3AimExitSet(m_ra3KeptSet);
 	m_ra3KeptSet = (Int)LOCOMOTORSET_INVALID;
 	// contained by AIAttackState, so no separate timer
@@ -5721,7 +5754,7 @@ Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnE
 	permitFrame = now;
 	// (rules 4, round 24 D 24.7 (a)) aimed and in range: the weapon's request this frame, in any of its states
 	if (weapon)
-		weapon->ra3NoteRequest();
+		RA3Weapon::orNone(weapon).ra3NoteRequest();
 	if (weapon && (weapon->getStatus() == BETWEEN_FIRING_SHOTS || weapon->getStatus() == RELOADING_CLIP))
 		return FALSE;
 	fireOnEntry = before;
@@ -5730,7 +5763,7 @@ Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnE
 
 Bool AIAttackState::ra3FiresOnEntry()
 {
-	AIUpdateInterface *ai = getMachineOwner()->getAI();
+	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(getMachineOwner());
 	if (!ai)
 		return FALSE;
 	const Bool fire = ai->ra3AimFireOnEntry();
@@ -5740,7 +5773,7 @@ Bool AIAttackState::ra3FiresOnEntry()
 
 void AIAttackState::ra3NotePermitted()
 {
-	if (AIUpdateInterface *ai = getMachineOwner()->getAI())
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(getMachineOwner()))
 		ai->ra3AimPermitFrame() = TheGameLogic->getFrame();
 }
 
@@ -5754,25 +5787,25 @@ void AIAttackState::ra3NotePermitted()
 //----------------------------------------------------------------------------------------------------------
 static void ra3PreFireRequest( Object *obj, Weapon *weapon, Object *victim, const Coord3D *pos )
 {
-	if ( !TheGlobalData->m_ra3Only || weapon == nullptr || !weapon->getTemplate()->hasRA3Times() || !ra3WeaponPermit( obj ) )
+	if ( !TheGlobalData->m_ra3Only || weapon == nullptr || !RA3WeaponTemplate::of(weapon->getTemplate()).hasRA3Times() || !ra3WeaponPermit( obj ) )
 		return;
-	const Bool abortOn = Weapon::ra3PreFireAbortOn();
-	if ( !abortOn && !Weapon::ra3LosPreFireCancelOn() )
+	const Bool abortOn = RA3Weapon::ra3PreFireAbortOn();
+	if ( !abortOn && !RA3Weapon::ra3LosPreFireCancelOn() )
 		return;
 	const Bool blocked = victim != nullptr && RA3LosShot::blocks( obj, victim, weapon );
-	if ( !abortOn || blocked || weapon->ra3MoveGateBlocks( obj ) || weapon->ra3TargetLost() )
+	if ( !abortOn || blocked || RA3Weapon::orNone(weapon).ra3MoveGateBlocks( obj ) || RA3Weapon::orNone(weapon).ra3TargetLost() )
 		return;
-	if ( !weapon->ra3Finishing() &&
+	if ( !RA3Weapon::orNone(weapon).ra3Finishing() &&
 		( victim != nullptr ? !weapon->isWithinAttackRange( obj, victim ) : ( pos == nullptr || !weapon->isWithinAttackRange( obj, pos ) ) ) )
 		return;
-	weapon->ra3NoteRequest();
+	RA3Weapon::orNone(weapon).ra3NoteRequest();
 }
 
 /** OpenCNC (rules 4, E251 12-14, the fourth cycle's no. 1 AI_FIRE14: R51-08 = R51B-26, r51_result_B 4: IS_FIRING_WEAPON (14) is put on only
 	by the weapon's PreFire enter (727740, with a PreFire time) and Fire enter (7AD5FF), taken off by their exits (7424E3 / 75A4D6), E2;
 	the Generals AI attack states that put it on / take it off (7FBC90 ...) only in mode 0's machine, never Red Alert 3's units', E2 + E3:
 	t26 0 calls) a Red Alert 3 game of rules 4: this state and AIAttackState neither put 14 on nor take it off (ours the weapon's:
-	AIUpdateInterface::ra3NoteFiring, 10D). GGC_RA3_AI_FIRE14_OLD=1: on at the enter, off at the exits, as before */
+	RA3AIUpdateInterface::ra3NoteFiring, 10D). GGC_RA3_AI_FIRE14_OLD=1: on at the enter, off at the exits, as before */
 static Bool ra3AiFire14On()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_FIRE14_OLD");
@@ -5806,17 +5839,17 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 	// (rules 4, round 24 D 24.7 (a)) the request this frame, its PreFire the next (update: ra3PreFireRequestMatured)
 	Weapon *requested = obj->getCurrentWeapon();
 	const Coord3D *rauGoalPos = (victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() &&
-		requested != nullptr && requested->rauPointPreFireOn()) ? getMachineGoalPosition() : nullptr;
-	if ( requested != nullptr && !requested->getTemplate()->ra3FiringStatusAllows( obj ) )
+		requested != nullptr && RA3Weapon::orNone(requested).rauPointPreFireOn()) ? getMachineGoalPosition() : nullptr;
+	if ( requested != nullptr && !RA3WeaponTemplate::of(requested->getTemplate()).ra3FiringStatusAllows( obj ) )
 	{
 		// (E275, FIRE_STATUS: 6FEB30) firing status blocks prefire too
 	}
 	else if ( rauGoalPos != nullptr )
 	{
-		if ( requested->ra3PreFireRequestMaturedAt( obj, rauGoalPos ) )
-			requested->preFireWeaponAt( obj, rauGoalPos );
+		if ( RA3Weapon::orNone(requested).ra3PreFireRequestMaturedAt( obj, rauGoalPos ) )
+			RA3Weapon::orNone(requested).preFireWeaponAt( obj, rauGoalPos );
 	}
-	else if ( requested == nullptr || victim == nullptr || requested->ra3PreFireRequestMatured( obj, victim ) )
+	else if ( requested == nullptr || victim == nullptr || RA3Weapon::orNone(requested).ra3PreFireRequestMatured( obj, victim ) )
 		obj->preFireCurrentWeapon( getMachineGoalObject() );
 	// OpenCNC (S3-2): Red Alert 3: let fire the frame before too (a weapon ready again in the middle of an attack): it
 	// fires now, not next frame
@@ -5841,7 +5874,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	{
 		// (OpenCNC, IDA round 14, 14.2.1) a FinishAttackOnceStarted weapon aiming at a dying target is waited for (it
 		// does not fire at it then)
-		if (victim && victim->isEffectivelyDead() && obj->getCurrentWeapon() && obj->getCurrentWeapon()->ra3Finishing() &&
+		if (victim && victim->isEffectivelyDead() && obj->getCurrentWeapon() && RA3Weapon::orNone(obj->getCurrentWeapon()).ra3Finishing() &&
 				obj->getCurrentWeapon()->getStatus() == PRE_ATTACK)
 			return STATE_CONTINUE;
 		// if our target is dead, go ahead and stop.
@@ -5882,30 +5915,30 @@ StateReturnType AIAttackFireWeaponState::update()
 	// no shot this frame (Weapon::ra3MoveGateBlocks); the state waits
 	// OpenCNC (rules 4, E221 12-12, 10'-a PREFIRE_ABORT: R50TA-2 t50a f-4, E3) a PreFire due now with the latch of the frame before goes off
 	// though the unit moves now (Weapon::ra3PreFireDueNow; =1: never)
-	if (weapon->ra3MoveGateBlocks(obj) && !weapon->ra3PreFireDueNow(obj))
+	if (RA3Weapon::orNone(weapon).ra3MoveGateBlocks(obj) && !RA3Weapon::orNone(weapon).ra3PreFireDueNow(obj))
 		return STATE_CONTINUE;
-	if (!weapon->getTemplate()->ra3FiringStatusAllows(obj))
+	if (!RA3WeaponTemplate::of(weapon->getTemplate()).ra3FiringStatusAllows(obj))
 		return STATE_CONTINUE;
 	// OpenCNC (Red Alert 3): a weapon that has not aimed at this target yet aims first (its PreAttackDelay), also one
 	// that became the current weapon after the attack began (Tanya's charge, once she has attached herself)
 	// (S3-2) with Red Alert 3's times, when the original's weapon states aim (PreFire): Weapon::ra3WantsPreFire
-	if (TheGlobalData->m_ra3Only && victim && weapon->ra3WantsPreFire(victim))
+	if (TheGlobalData->m_ra3Only && victim && RA3Weapon::orNone(weapon).ra3WantsPreFire(victim, obj))
 	{
 		// (rules 4, round 24 D 24.7 (a)) the request a frame before its PreFire
-		if (!weapon->ra3PreFireRequestMatured(obj, victim))
+		if (!RA3Weapon::orNone(weapon).ra3PreFireRequestMatured(obj, victim))
 			return STATE_CONTINUE;
 		weapon->preFireWeapon(obj, victim);
 		if (weapon->getStatus() == PRE_ATTACK)
 			return STATE_CONTINUE;
 	}
-	else if (TheGlobalData->m_ra3Only && victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() && weapon->rauPointPreFireOn())
+	else if (TheGlobalData->m_ra3Only && victim == nullptr && m_att != nullptr && !m_att->isAttackingObject() && RA3Weapon::orNone(weapon).rauPointPreFireOn())
 	{
 		const Coord3D *goalPos = getMachineGoalPosition();
-		if (weapon->ra3WantsPreFireAt(goalPos))
+		if (RA3Weapon::orNone(weapon).ra3WantsPreFireAt(goalPos, obj))
 		{
-			if (!weapon->ra3PreFireRequestMaturedAt(obj, goalPos))
+			if (!RA3Weapon::orNone(weapon).ra3PreFireRequestMaturedAt(obj, goalPos))
 				return STATE_CONTINUE;
-			weapon->preFireWeaponAt(obj, goalPos);
+			RA3Weapon::orNone(weapon).preFireWeaponAt(obj, goalPos);
 			if (weapon->getStatus() == PRE_ATTACK)
 				return STATE_CONTINUE;
 		}
@@ -5916,7 +5949,7 @@ StateReturnType AIAttackFireWeaponState::update()
 		m_att->ra3NotePermitted();
 
 	// must adjust the state BEFORE calling fireWeapon, for FX to work correctly...
-	if (!Weapon::ra3FireMcAfter(obj))	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
+	if (!RA3Weapon::ra3FireMcAfter(obj))	// (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: after the shot, below)
 		obj->setFiringConditionForCurrentWeapon();
 
 	if (m_att->isAttackingObject())
@@ -5927,7 +5960,7 @@ StateReturnType AIAttackFireWeaponState::update()
     // that lookl like the //LINKED TURRETS// block, below
 
 
-		AIUpdateInterface::ra3FireRoundNeutralNote(obj, "AIAttackFireWeaponState, an object");	// (rules 4, E192 12-07, FIRE_ROUND 4-6: a census)
+		RA3AIUpdateInterface::ra3FireRoundNeutralNote(obj, "AIAttackFireWeaponState, an object");	// (rules 4, E192 12-07, FIRE_ROUND 4-6: a census)
 		obj->fireCurrentWeapon(victim);
 
 		//Kris: October 21, 2003 - Patch 1.01
@@ -5975,11 +6008,11 @@ StateReturnType AIAttackFireWeaponState::update()
 	else
 	{
 
-		AIUpdateInterface::ra3FireRoundNeutralNote(obj, "AIAttackFireWeaponState, a point");	// (rules 4, E192 12-07, FIRE_ROUND 4-6: a census)
+		RA3AIUpdateInterface::ra3FireRoundNeutralNote(obj, "AIAttackFireWeaponState, a point");	// (rules 4, E192 12-07, FIRE_ROUND 4-6: a census)
     if( getMachineOwner()->getAI()->areTurretsLinked() ) //LINKED TURRETS
     {
       // it doesn;t matter which weapon slot is locked, current or whatever
-      for ( Int slot = PRIMARY_WEAPON; slot < WEAPONSLOT_COUNT ; slot++ )
+      for ( Int slot = PRIMARY_WEAPON; slot < RA3_WEAPONSLOT_COUNT ; slot++ )
       {
         // were firing with all barrels
         Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)slot );
@@ -5999,7 +6032,7 @@ StateReturnType AIAttackFireWeaponState::update()
 	}
 
 	// OpenCNC (rules 4, E201 12-07, 8b-2 FIRE_MC_AFTER: R48A-21 79BDE0, E1) the firing model condition after the shot
-	if (Weapon::ra3FireMcAfter(obj))
+	if (RA3Weapon::ra3FireMcAfter(obj))
 		obj->setFiringConditionForCurrentWeapon();
 	m_att->notifyFired();
 
@@ -6026,11 +6059,11 @@ void AIAttackFireWeaponState::onExit( StateExitType status )
 	if (weapon && weapon->getStatus() == PRE_ATTACK)
 	{
 		weapon->setPreAttackFinishedFrame(0);
-		weapon->clearRA3Aim();// (OpenCNC, Red Alert 3) to aim again before it fires
-		weapon->ra3PreFireCut(obj);	// (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: 7424D0, the PreFire's 14 off; =1: nothing)
+		RA3Weapon::orNone(weapon).clearRA3Aim();// (OpenCNC, Red Alert 3) to aim again before it fires
+		RA3Weapon::orNone(weapon).ra3PreFireCut(obj);	// (rules 4, E202 12-07, 8b-3 PREFIRE_STATUS: 7424D0, the PreFire's 14 off; =1: nothing)
 	}
-	else if (weapon && weapon->isRA3PreFired())
-		weapon->clearRA3Aim();// (S3-2) aimed, then left before the shot: it aims again
+	else if (weapon && RA3Weapon::orNone(weapon).isRA3PreFired())
+		RA3Weapon::orNone(weapon).clearRA3Aim();// (S3-2) aimed, then left before the shot: it aims again
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -6426,8 +6459,13 @@ void AIAttackState::onExit( StateExitType status )
 
 	Object *obj = getMachineOwner();
 	// OpenCNC (IDA round 14, 14.2.4: 7EE5B0) the attack over: it left its aiming
-	if (TheGlobalData->m_ra3Only && obj->getCurrentWeapon())
-		obj->getCurrentWeapon()->ra3LeftAim();
+	if (TheGlobalData->m_ra3Only)
+	{
+		if (RA3Weapon::ra3PreFirePerTargetSetOn())
+			RA3WeaponSet::of(obj).ra3LeftAimAll();
+		else if (obj->getCurrentWeapon())
+			RA3Weapon::orNone(obj->getCurrentWeapon()).ra3LeftAim();
+	}
 	// (rules 4, E251 12-14, AI_FIRE14: R51-08) 14 the weapon's: left as it is (the other three off as before)
 	if ( ra3AiFire14On() )
 		obj->clearStatus( MAKE_OBJECT_STATUS_MASK3( OBJECT_STATUS_IS_AIMING_WEAPON, OBJECT_STATUS_IS_ATTACKING, OBJECT_STATUS_IGNORING_STEALTH ) );
@@ -6441,7 +6479,7 @@ void AIAttackState::onExit( StateExitType status )
 	// the attack is cut short: Tanya letting go of what her charge has destroyed)
 	if (TheGlobalData->m_ra3Only)
 	{
-		obj->clearRA3WeaponFiringConditions();
+		RA3ObjectExtension::clearWeaponFiringConditions(obj);
 		RA3WeaponSounds::stop(obj);// (R5.12) and its firing loops
 	}
 
@@ -6977,10 +7015,7 @@ StateReturnType AIEnterState::onEnter()
 	// tell the pathfinder to ignore the enterable object
 	AIUpdateInterface *ai = obj->getAI();
 	ai->ignoreObstacle( getMachineGoalObject() );
-	if (ai->getCurLocomotor())
-	{
-		ai->getCurLocomotor()->setAllowInvalidPosition(true);
-	}
+	ai->setCurLocomotorAllowInvalidPosition(true);
 	setAdjustsDestination(false);
 	return AIInternalMoveToState::onEnter();
 }
@@ -6997,10 +7032,7 @@ void AIEnterState::onExit( StateExitType status )
 	{
 
 		ai->ignoreObstacle( nullptr );
-		if (ai->getCurLocomotor())
-		{
-			ai->getCurLocomotor()->setAllowInvalidPosition(false);
-		}
+		ai->setCurLocomotorAllowInvalidPosition(false);
 	}
 
 	// use this, rather than getMachineGoalObject, in case the goal
@@ -7118,16 +7150,28 @@ StateReturnType AIEnterState::update()
 				if (goal->getGeometryInfo().getGeomType()!=GEOMETRY_BOX) {
 					radius = goal->getGeometryInfo().getMajorRadius();
 				}
+				const char *twinVehOld = GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_VEHICLE_OLD");
+				const Bool ra3Enter = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+					!(twinVehOld != nullptr && twinVehOld[0] == '1');
+				if (ra3Enter)
+					radius += obj->getGeometryInfo().getBoundingCircleRadius() + 5.0f;
 				Bool closeEnough = dx*dx+dy*dy < sqr(radius);
 				if (closeEnough) {
-					// Grab the container and force ourselves into it.
-					// This case is primarily to handle transports on the map border for scripted setup.
-					// The partition manager doesn't generate collisions in the border area, so we have to
-					// add ourselves.  jba.
-					ContainModuleInterface* contain = goal->getContainFor(obj);
-					if (contain)
+					static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
+					const Bool goalAirborne = ra3Enter && goal->isKindOf( KINDOF_AIRCRAFT ) &&
+						!(parked >= 0 && RA3WeaponStatuses::isOn( goal, parked )) &&
+						(goal->testStatus( OBJECT_STATUS_AIRBORNE_TARGET ) || goal->isSignificantlyAboveTerrain());
+					if (!goalAirborne)
 					{
-						contain->addToContain(obj);
+						// Grab the container and force ourselves into it.
+						// This case is primarily to handle transports on the map border for scripted setup.
+						// The partition manager doesn't generate collisions in the border area, so we have to
+						// add ourselves.  jba.
+						ContainModuleInterface* contain = goal->getContainFor(obj, ra3Enter ? TRUE : FALSE);
+						if (contain)
+						{
+							contain->addToContain(obj);
+						}
 					}
 				}
 			}
@@ -7494,7 +7538,7 @@ StateReturnType AIGuardState::update()
 	// if all of our weapons are out of ammo, can't attack.
 	// (this can happen for units which never auto-reload, like the Raptor)
 	Object* owner = getMachineOwner();
-	if( owner->getAI()->getJetAIUpdate() && owner->isOutOfAmmo() && !owner->isKindOf(KINDOF_PROJECTILE) && !owner->getTemplate()->isEnterGuard())
+	if( (owner->getAI()->getJetAIUpdate() || RA3JetAIUpdate::of(owner)) && owner->isOutOfAmmo() && !owner->isKindOf(KINDOF_PROJECTILE) && !owner->getTemplate()->isEnterGuard())
 	{
 		DEBUG_CRASH(("Hmm, this should probably never happen, since this case should be intercepted by JetAIUpdate"));
 		return STATE_FAILURE;
@@ -7641,7 +7685,7 @@ StateReturnType AIGuardRetaliateState::update()
 	// if all of our weapons are out of ammo, can't attack.
 	// (this can happen for units which never auto-reload, like the Raptor)
 	Object* owner = getMachineOwner();
-	if( owner->getAI()->getJetAIUpdate() && owner->isOutOfAmmo() && !owner->isKindOf(KINDOF_PROJECTILE) && !owner->getTemplate()->isEnterGuard())
+	if( (owner->getAI()->getJetAIUpdate() || RA3JetAIUpdate::of(owner)) && owner->isOutOfAmmo() && !owner->isKindOf(KINDOF_PROJECTILE) && !owner->getTemplate()->isEnterGuard())
 	{
 		DEBUG_CRASH(("Hmm, this should probably never happen, since this case should be intercepted by JetAIUpdate"));
 		return STATE_FAILURE;
@@ -8177,8 +8221,7 @@ StateReturnType AIFaceState::onEnter()
 	Object* source = getMachineOwner();
 
 	AIUpdateInterface* ai = source->getAI();
-	Locomotor* curLoco = ai->getCurLocomotor();
-	m_canTurnInPlace = curLoco ? curLoco->getMinSpeed() == 0.0f : false;
+	m_canTurnInPlace = ai->hasCurLocomotor() ? ai->getCurLocomotorMinSpeed() == 0.0f : false;
 
 	Object* target = getMachineGoalObject();
 	if (m_obj && target == nullptr )

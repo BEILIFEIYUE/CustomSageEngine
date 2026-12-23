@@ -70,6 +70,7 @@ Bool UnitCrateCollide::executeCrateBehavior( Object *other )
 		if( newObj )
 		{
 			Coord3D creationPoint = *other->getPosition();
+
 			/// @todo As a user of the future findLegalPositionAround, I wouldn't mind not having to specify range.  I just want a non colliding point.
 			FindPositionOptions fpOptions;
 			fpOptions.minRadius = 0.0f;

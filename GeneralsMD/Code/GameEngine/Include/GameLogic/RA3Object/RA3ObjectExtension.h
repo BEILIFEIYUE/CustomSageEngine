@@ -1,0 +1,270 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3ObjectExtension.h //////////////////////////////////////////////////////////////////////
+// Desc:   what a SAGE 2 object has over a Zero Hour one: its state, its steps in Object's
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include "GameLogic/Object.h"
+#include "GameLogic/ObjectExtension.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+
+class RA3AttributeModifierPool;
+class RA3ExperienceTracker;
+class RA3SpecialPowerModule;
+class RA3SpecialPowerTemplate;
+class RA3WeaponStatuses;
+
+//-------------------------------------------------------------------------------------------------
+/** Every object of a SAGE 2 game has one (and in Zero Hour those with a RA3GameObjectTemplate); an object without one that
+	* is given such a state gets it then. The functions with an object answer for one without too */
+//-------------------------------------------------------------------------------------------------
+class RA3ObjectExtension : public ObjectExtension
+{
+public:
+
+	/// nullptr: it has none
+	static RA3ObjectExtension *get(const Object *obj) { return obj ? static_cast<RA3ObjectExtension *>(obj->getExtension()) : nullptr; }
+	static RA3ObjectExtension &make(Object *obj);
+
+	// experience, upgrades, powers -----------------------------------------------------------------
+	static RA3ExperienceTracker *experienceTracker(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_experienceTracker : nullptr; }
+	static const RA3UpgradeMaskType &completedUpgrades(const Object *obj);	///< its own (OBJECT upgrades)
+	static Bool hasUpgrade(const Object *obj, const RA3UpgradeTemplate *upgradeT);
+	static Bool affectedByUpgrade(const Object *obj, const RA3UpgradeTemplate *upgradeT);
+	static void giveUpgrade(Object *obj, const RA3UpgradeTemplate *upgradeT);
+	static void removeUpgrade(Object *obj, const RA3UpgradeTemplate *upgradeT);
+	static Bool canProduceUpgrade(const Object *obj, const RA3UpgradeTemplate *upgradeT);
+	static RA3SpecialPowerModule *specialPowerModule(const Object *obj, const RA3SpecialPowerTemplate *specialPowerTemplate);
+
+	// weapons --------------------------------------------------------------------------------------
+	static void clearWeaponFiringConditions(Object *obj);	///< no weapon's firing pose on the model (its attack has ended)
+	/// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) the weapons' states as at this frame's start (the original's stealth test reads the
+	/// weapon model conditions there, R49A-1): the slot's (0 Ready, 1 PreFire, 2 Fire, 3 CoolDown, 5 Reload; -1 not known: no drawable, or
+	/// not the weapon model conditions' way); any not Ready (1 / 0; -1 not known)
+	static Int weaponStateAtFrameStart(const Object *obj, Int slot);
+	static Int weaponBusyAtFrameStart(const Object *obj);
+	static void setWeaponSetFlag(Object *obj, WeaponSetType wst, Bool on);	///< a flag without a model condition, when it changes
+	static void setWeaponSetFlags(Object *obj, const WeaponSetFlags &which, const WeaponSetFlags &on);	///< (R5.8) several of them at once
+	static void refreshNativeWeaponSet(Object *obj);	///< re-evaluates native linear weapon slots when status/upgrade changes
+	static Int crushKillDelayMs(const Object *obj, const Object *crusher);
+
+	// thrown down ----------------------------------------------------------------------------------
+	/// (Red Alert 3, R5.7): thrown down (a shockwave): it lies (STUNNED) until that frame, then gets up
+	/// (STUNNED_STANDING_UP) until it may act again (DISABLED_PARALYZED ends); checkDisabledStatus. Saved.
+	static void setStandUpFrame(Object *obj, UnsignedInt frame) { make(obj).m_standUpFrame = frame; }
+	static UnsignedInt standUpFrame(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_standUpFrame : 0; }	///< 0: not thrown down
+	/// (11-02) the frame a knock-down's paralysis ends (WeaponEffect's shock): kept when another source lets go
+	static void setKnockdownUntil(Object *obj, UnsignedInt frame) { make(obj).m_knockdownUntil = frame; }
+	static UnsignedInt knockdownUntil(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_knockdownUntil : 0; }
+	/// (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10, r49_result_B-cont 9-1: 778D00 / 757840 / 757950 /
+	/// 757A10 / 771420 call no 7AE860 / 745A50 / 7274C0, E2; they set the model conditions STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP
+	/// only (+0xBC bits 4..6), lying trunc(+32 x 15), E1; t39b: a move given while it lies runs, E3 (E252 12-14, R51A-21: t39b, t22g-2's
+	/// debris trace, has no knock-down in it: E0)) a Red Alert 3 game of rules 4 with
+	/// GGC_RA3_KNOCKDOWN_NODISABLE_OLD not 1: a knock-down (WeaponEffect's shock) puts no disable; its look runs on its own frames
+	/// (x->m_standUpFrame, x->m_knockdownUntil: checkDisabledStatus, asked by GameLogic's end of the frame: knockTicks)
+	static Bool knockNoDisableOn();
+	/// (E226 12-11) lying or getting up after a knock-down: with knockNoDisableOn its own frames, else DISABLED_PARALYZED (the HEAD's)
+	static Bool knockLies(const Object *obj) { return knockNoDisableOn() ? knockdownUntil( obj ) != 0 : obj->isDisabledByType( DISABLED_PARALYZED ); }
+	/// (E226 12-11) GameLogic's end of the frame asks checkDisabledStatus for it too: not disabled, its knock-down's look to run
+	static Bool knockTicks(const Object *obj) { return knockdownUntil( obj ) != 0 && knockNoDisableOn(); }
+	/// (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, r51_result_A-cont 4-2 (a): 759DF0's third gate,
+	/// 759E21-759E36, the shooter's MC 228 STUNNED_FLAILING / 229 STUNNED (+0xBC bits 4 / 5) -> 759E09 returns 0, the exit of "no target" and
+	/// NO_ATTACK, E2, checked again by the analysis session) with knockNoDisableOn, GGC_RA3_KNOCK_NOFIRE_OLD not 1: no fire request while
+	/// it is thrown or lies. So E226's "a knock-down fires as ever" was ours, off the original's
+	static Bool knockNoFireOn();
+	/// (E252, KNOCK_NOFIRE) thrown or lying: from the throw (ShockEffect) to its stand-up frame (x->m_standUpFrame set, MC 228 / 229 on;
+	/// checkDisabledStatus clears it as STUNNED_STANDING_UP goes on); getting up (230) holds nothing. Asked by the fire requests: RA3FsmTable.cpp
+	/// weaponSetFireNow, TurretAI.cpp (AIM, the busy 10), fireIndependentWeapons
+	static Bool knockHoldsFire(const Object *obj);
+	/// (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05 = R51A-18, r51_result_A-cont 4-2 (b): 7A9870-7A99A0,
+	/// called at 7DA106, E2) with knockNoDisableOn, GGC_RA3_KNOCK_AI_FREEZE_OLD not 1: knocked down (its mark, the physics' +0xE0: lying
+	/// and getting up) its AI's machine is not updated (AIUpdateInterface::update). So E226's "its AI runs once it is down" was ours
+	static Bool knockAiFreezeOn();
+	/// (E252, KNOCK_AI_FREEZE) knocked down, its machine held: from the throw to the knock-down's end (x->m_knockdownUntil; in the air
+	/// AIUpdateInterface's ra3InFlightNow holds it as before)
+	static Bool knockFreezesAi(const Object *obj) { return knockdownUntil( obj ) != 0 && knockAiFreezeOn(); }
+	/// (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5) a Red Alert 3 game of rules 4 with
+	/// GGC_RA3_FREEZE_TYPE_OLD not 1: the freeze's disable (RA3SecondaryDamageTracker, kept in the SUBDUED slot, which nothing else of Red
+	/// Alert 3 sets) read as the original's type 1 USER_PARALYZED (ours PARALYZED) where ours tells them apart
+	static Bool freezeTypeOn();
+	// price, place, sight --------------------------------------------------------------------------
+	/// (rules 4, Phase 1B-1 PURCHASE_PRICE: Object+0x430 / +1072, 7C1C90 / 7BA770 / 754B70 / 77CC40, E1 + E2)
+	/// purchase price recorded at creation/production/spawn (0.0f by default; saved)
+	static void setPurchasePrice(Object *obj, Real price) { make(obj).m_purchasePrice = price; }
+	static Real purchasePrice(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_purchasePrice : 0.0f; }
+	static Bool purchasePriceOn();
+	/// (rules 4, E178 12-06, SYS-2: Object_onFrame 78E560 -> Object_savePose 6E0030, E1) the original's pose history: each frame
+	/// after segment 1 (RA3ShieldSphereUpdate::ra3FrameStart) the position saved the frame before becomes the last one (+0x21C, +0x235)
+	/// and the position now is saved (+0x1E8's translation, the frame +0x218, +0x234). Not saved in a game (E0: the original's Object
+	/// xfer not found; its constructor 7C1C90 clears them)
+	static void savePose(Object *obj, UnsignedInt frame);
+	static Bool poseHasSaved(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_poseHasSaved : FALSE; }
+	static UnsignedInt poseStamp(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_poseStamp : 0; }
+	/// 6DAB30's start of a projectile's step: the last one (+0x21C) when there is one, else where it is
+	static const Coord3D &poseLast(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x && x->m_poseHasLast ? x->m_poseLast : *obj->getPosition(); }
+	/// 6FD340 (E1): its speed a frame by the pose history; steppedNow (STAND-IN for the mover's own step this frame, +0x236): where it
+	/// is less where it was at the frame's start
+	static void poseVelocity(const Object *obj, Coord3D &v, Bool steppedNow);
+	/// (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE: R49-19 = R49B-15, 6DD370, tu27.c E1 + the callers'
+	/// pushes E2; R50-36 = R50B-24, E2: not saved) the original's two view cells (+0x23C: {target id, frame, result} x 2; +0x254 the cell a
+	/// new target takes), cleared at construction (7C1DF6) and written by 6DD370 alone (RA3FsmTable.cpp lineOfSightCached): never let go,
+	/// one target a cell whatever the weapon. losCacheFind: TRUE = the target's cell, computed within maxAge (maxAge + its frame >= now:
+	/// its result as it is); FALSE = the cell to compute it into (its own cell when it is there, else the one +0x254 names). Not saved,
+	/// not in the CRC (as the original's: empty after a load)
+	Bool losCacheFind( ObjectID id, UnsignedInt maxAge, UnsignedInt now, Int &cell ) const
+	{
+		for ( cell = 0; cell < 2; ++cell )
+			if ( m_losCacheId[cell] == id )
+				return maxAge + m_losCacheFrame[cell] >= now;
+		cell = m_losCacheNext;
+		return FALSE;
+	}
+	Bool losCacheClear( Int cell ) const { return m_losCacheClear[cell]; }
+	/// (E242, LOS_CACHE) 6DD370's write: the cell's target, the frame now, the result; the next new target takes the other cell
+	void losCacheStore( Int cell, ObjectID id, UnsignedInt now, Bool clear )
+	{
+		m_losCacheId[cell] = id;
+		m_losCacheFrame[cell] = now;
+		m_losCacheClear[cell] = clear;
+		m_losCacheNext = 1 - cell;
+	}
+	/// (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52: 745E10, called by Object_onFrame
+	/// 78E560 (78E5C8) at segment 1's end, before the frame's module updates, E2; t52a: a Guardian EMPed at 47958 till 48108, off in
+	/// 48108, E3) a Red Alert 3 game of rules 4 with GGC_RA3_DISABLE_EXPIRY_OLD not 1: the disabled types whose frame has come go off
+	/// before the frame's updates (GameLogic::update's pass: expireDisabled), not at the frame's end
+	static Bool disableExpiryOn();
+	/// (E271, DISABLE_EXPIRY) that pass, for this object: each disabled type with now >= its frame cleared (clearDisabled: 745A50). The
+	/// knock-down's two frames (x->m_standUpFrame, x->m_knockdownUntil) are not looked at: they stay with the frame's end
+	/// (checkDisabledStatus), as the PARALYZED a knock-down of the old way holds
+	static void expireDisabled(Object *obj);
+	// modifiers, statuses --------------------------------------------------------------------------
+	static RA3AttributeModifierPool *attributeModifierPool(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_attributeModifiers : nullptr; }	///< (RA3AttributeModifierPool sets it)
+	static void setAttributeModifierPool(Object *obj, RA3AttributeModifierPool *pool);
+	static RA3WeaponStatuses *weaponStatuses(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_weaponStatuses : nullptr; }	///< (R5.9)
+	static void setWeaponStatuses(Object *obj, RA3WeaponStatuses *ws);
+
+	// Snapshot -------------------------------------------------------------------------------------
+	virtual void crc(Xfer *xfer) override;
+	virtual void xfer(Xfer *xfer) override;
+	virtual void loadPostProcess() override {}
+
+	// ObjectExtension ------------------------------------------------------------------------------
+	virtual Bool skipsModule(const ModuleData *data) const override;
+	virtual Bool replacesContain(const ContainModuleInterface *current, const ContainModuleInterface *made) const override;
+	virtual Bool keepsAI(const AIUpdateInterface *current) const override;
+	virtual Bool isPhysicsModule(const Module *made) const override;
+	virtual Bool createExperienceTracker(const Player *controller) override;
+	virtual void createdModule(BehaviorModule *module) override;
+	virtual void createdModules() override;
+	virtual void created() override;
+	virtual void initStarted() override;
+	virtual void initDone() override;
+	virtual void removed() override;
+	virtual void teamSet(const Team *oldTeam) override;
+	virtual void teamChanged(Team *newTeam) override;
+	virtual void idleForNewOwner(AIUpdateInterface *ai) override;
+	virtual Bool canMoveWhenDisabled() const override;
+	virtual void applyMapStance(Dict *properties) override;
+	virtual void applyMapRecruitable(Bool recruitable) override;
+	virtual Bool applyMapUpgrade(const AsciiString &name) override;
+	virtual void applyMapUpgrades(Dict *properties) override;
+	virtual ContainModuleInterface *getContainFor(const Object *rider, Bool checkCapacity) const override;
+	virtual void statusChanged() override;
+	virtual Bool updateUpgradeModules() override;
+	virtual Bool refreshSubObjectUpgrades() override;
+	virtual Bool hasWeaponForUpgrade(const AsciiString &upgradeName) const override;
+	virtual Bool getVeterancyLevel(VeterancyLevel &level) const override;
+	virtual Bool grantVeterancy(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback) override;
+	virtual void veterancyGranted(VeterancyLevel newLevel) override;
+	virtual Bool resetExperience() override;
+	virtual Bool gainExperience(const Object *victim) override;
+	virtual void undoAutoHeal() override;
+	virtual Bool isSquad() const override;
+	virtual Bool isSquadMember() const override;
+	virtual Bool pausePower(BehaviorModule *module, Bool pause) override;
+	virtual Int getUpgradedEnergyBonus() const override;
+	virtual UnsignedByte getCrusherLevel(const Object *victim) const override;
+	virtual UnsignedByte getCrushableLevel() const override;
+	virtual void topple(const Coord3D *direction, Real speed, UnsignedInt options) override;
+	virtual Bool setFiringCondition() override;
+	virtual Bool adjustModelConditionForWeaponStatus() override;
+	virtual Object *redirectShot(Object *target) override;
+	virtual Bool fireWeapon(Weapon *weapon, Object *target, Bool redirected, Bool noRange) override;
+	virtual Bool fireWeapon(Weapon *weapon, const Coord3D *pos, Bool noRange) override;
+	virtual Bool takeDamage(DamageInfo *damageInfo) override;
+	virtual Bool holdsRadarEvent(const DamageInfo *damageInfo) const override;
+	virtual void damaged(const DamageInfo *damageInfo) override;
+	virtual void dying(const DamageInfo *damageInfo) override;
+	virtual void diedModules(const DamageInfo *damageInfo) override;
+	virtual void died(const DamageInfo *damageInfo) override;
+	virtual void collided(const Object *other) const override;
+	virtual Bool subduedIsFreeze() const override;
+	virtual Bool pausesPowersLate() const override;
+	virtual void pausePowers() override;
+	virtual void disabling(DisabledType type, UnsignedInt frame) override;
+	virtual void disabledSet(DisabledType type, Bool was) override;
+	virtual void disabledDone(DisabledType type) override;
+	virtual void enabling(DisabledType type) override;
+	virtual void enabled(DisabledType type) override;
+	virtual Bool passDisabled(ContainModuleInterface *contain, DisabledType type, UnsignedInt frame, Bool on) override;
+	virtual void getUntinted(DisabledMaskType &types) const override;
+	virtual void tintDisabled(DisabledType type, Bool on) override;
+	virtual Bool checkDisabledStatus(UnsignedInt now) override;
+	virtual Real getSurfaceHeight(Real groundHeight) const override;
+	virtual Real getRevealToAllRange(Real range) const override;
+	virtual void getHealthBoxTop(Coord3D &pos) const override;
+	virtual void getHealthBoxSize(Real size, Real &height, Real &width) const override;
+	virtual Bool getDisguise(Bool &disguised, const ThingTemplate *&as, Int &playerIndex) const override;
+	virtual void crcUpgrades(Xfer *xfer) override;
+	virtual Snapshot *getExperienceSnapshot() override;
+	virtual void xferUpgrades(Xfer *xfer) override;
+	virtual ~RA3ObjectExtension();
+
+private:
+
+	RA3ObjectExtension(Object *obj);
+	static ObjectExtension *createFor(Object *obj, const ThingTemplate *tt, Bool always);
+	void keepWeaponStateBefore();	///< (E233) keep it, on this frame's first change
+	void noteWeaponState(Int slot);	///< (E233) m_weaponState[slot] = the object's last weapon condition (after a state entered)
+	static const Bool s_registered;
+
+	Object *m_object;
+	RA3ExperienceTracker *m_experienceTracker = nullptr;	///< of Red Alert 3 / Uprising; none: Zero Hour's
+	RA3UpgradeMaskType m_upgradesCompleted;
+	RA3AttributeModifierPool *m_attributeModifiers = nullptr;
+	RA3WeaponStatuses *m_weaponStatuses = nullptr;
+	UnsignedInt m_standUpFrame = 0;				///< setStandUpFrame
+	UnsignedInt m_knockdownUntil = 0;			///< setKnockdownUntil
+	Real m_purchasePrice = 0.0f;					///< (Phase 1B-1 PURCHASE_PRICE) Object+0x430 (+1072)
+	Coord3D m_poseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) savePose: the position saved (+0x1E8)
+	Coord3D m_poseLast = { 0.0f, 0.0f, 0.0f };	///< (E178, SYS-2) the one saved before it (+0x21C)
+	UnsignedInt m_poseStamp = 0;					///< (E178, SYS-2) the frame of the last save (+0x218)
+	Bool m_poseHasSaved = FALSE;					///< (E178, SYS-2) +0x234
+	Bool m_poseHasLast = FALSE;						///< (E178, SYS-2) +0x235
+	ObjectID m_losCacheId[2] = { INVALID_ID, INVALID_ID };	///< (E242 12-13, L8 LOS_CACHE) 6DD370's cells: the target (+0x23C)
+	UnsignedInt m_losCacheFrame[2] = { 0, 0 };	///< (E242, LOS_CACHE) the frame each was computed in (+0x240 / +0x24C)
+	Bool m_losCacheClear[2] = { FALSE, FALSE };	///< (E242, LOS_CACHE) its result (+0x244 / +0x250)
+	Int m_losCacheNext = 0;								///< (E242, LOS_CACHE) the cell a new target takes (+0x254; not saved)
+	Byte m_weaponState[RA3_WEAPONSLOT_COUNT];	///< (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) each slot's state as its machine entered it (as the last weapon condition, but an attack's end does not clear it; not saved)
+	Byte m_weaponStateBefore[RA3_WEAPONSLOT_COUNT];	///< (E233) m_weaponState before this frame's first change (not saved: read in that frame only)
+	UnsignedInt m_weaponStateBeforeFrame = 0xFFFFFFFF;	///< (E233) the frame it was kept in (0xFFFFFFFF: none)
+};

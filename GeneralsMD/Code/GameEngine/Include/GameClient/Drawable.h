@@ -54,7 +54,7 @@ class ModuleInfo;
 class Anim2DTemplate;
 class Image;
 class DynamicAudioEventInfo;
-namespace Sage { struct Asset; }	// OpenCNC (E260 12-14, RIFT_SHADER) a ShaderOverride asset
+class DrawableExtension;
 enum BodyDamageType CPP_11(: Int);
 
 // this is a very worthwhile performance win. left conditionally defined for now, just
@@ -152,14 +152,7 @@ public:
 	Real m_wobble;							///< for wobbling
   Real m_yawModulator;        ///< for the swimmy soft hover of a helicopter
   Real m_pitchModulator;        ///< for the swimmy soft hover of a helicopter
-	Real m_rollModulator;				///< RA3 AeleronCorrectionDegree / Rate modulator (0x005214C0)
 	TWheelInfo m_wheelInfo;			///< Wheel offset & angle info for a wheeled type locomotor.
-	Coord3D m_ra3BankPos[3];			///< OpenCNC (E181 12-06, GGC_RA3_AIR_BANK_OLD) its last three logic frames' positions (51E800)
-	UnsignedInt m_ra3BankFrame;		///< the logic frame of the last of them
-	Int m_ra3BankCount;					///< how many there are (0..3)
-	Real m_ra3PrevMoverSpeed;		///< previous logic frame's RA3Mover speed
-	Real m_ra3MoverAccel;				///< current logic frame's RA3Mover forward accel
-	UnsignedInt m_ra3PrevMoverFrame;	///< logic frame of m_ra3PrevMoverSpeed
 
 	DrawableLocoInfo();
 };
@@ -175,7 +168,7 @@ class TintEnvelope : public MemoryPoolObject, public Snapshot
 public:
 
 	TintEnvelope();
-	void update( Real stepMult = 1.0f );  ///< does all the work (E273 SELECT_FLASH_MULT: 2.0f -> 30 client steps/s in RA3)
+	void update( Real stepMult = 1.0f );  ///< does all the work; stepMult: how many times as fast
 	void play(const RGBColor *peak,
 						UnsignedInt attackFrames = DEF_ATTACK_FRAMES,
 						UnsignedInt decayFrames = DEF_DECAY_FRAMES,
@@ -185,6 +178,12 @@ public:
 	void rest()    { m_envState = ENVELOPE_STATE_REST; } // goes away now!
 	Bool isEffective() const { return m_affect; }
 	const Vector3* getColor() const { return &m_currentColor; }
+	void setModulatedColor( const RGBColor *c )	///< another peak meanwhile
+	{
+		m_peakColor.Set( c->red, c->green, c->blue );
+		if ( m_envState == ENVELOPE_STATE_SUSTAIN )
+			m_currentColor.Set( c->red, c->green, c->blue );
+	}
 
 protected:
 
@@ -253,7 +252,7 @@ enum TintStatus CPP_11(: Int)
 	TINT_STATUS_POISONED		= 0x00000004,///< drawable tint color is open-sore red
 	TINT_STATUS_GAINING_SUBDUAL_DAMAGE		= 0x00000008,///< When gaining subdual damage, we tint SUBDUAL_DAMAGE_COLOR
 	TINT_STATUS_FRENZY			= 0x00000010,///< When frenzied, we tint FRENZY_COLOR
-	TINT_STATUS_RA3_UNMANNED	= 0x00000020,///< OpenCNC (Red Alert 3, 2026-10-29): its pilot sniped: a little grey (Red Alert 3's 0x40)
+	TINT_STATUS_UNMANNED	= 0x00000020,///< its pilot is gone (a later engine's: DrawableExtension::playTint)
 
 };
 
@@ -437,11 +436,6 @@ public:
 	void setID( DrawableID id );											///< set this drawable's unique ID
 
 	const ModelConditionFlags& getModelConditionFlags() const { return m_conditionState; }
-	/// OpenCNC (1.1): the conditions and those only the drawing (the SAGE games' model states and sound loops) uses,
-	/// worked out from the object now: turning, speeding up or slowing down, backing up, selected, attacking, aiming at
-	/// something in the air, firing or pre-attacking / firing or reloading. Never for the logic (selection is this
-	/// player's own).
-	ModelConditionFlags getDrawConditions() const;
 
 	//
 	// NOTE: avoid repeated calls to the set and clear for the condition state as they
@@ -469,20 +463,15 @@ public:
 							);
 
 	Int getBarrelCount(WeaponSlotType wslot) const;
-	/// OpenCNC (Red Alert 3, 2026-10-29): the barrel the slot's last shot came from (handleWeaponFireFX's; 0 before any): the
-	/// tracers and beams start there (WeaponFireFXBone BONE_MUZZLE_: BONE_MUZZLE_01, 02 in turn)
-	Int getLastFiredBarrel(WeaponSlotType wslot) const { return wslot >= 0 && wslot < WEAPONSLOT_COUNT ? m_lastFiredBarrel[wslot] : 0; }
-	/// OpenCNC (Red Alert 3, 2026-10-29): while a special ability fires its weapon (RA3SpecialAbilityUpdate), the game's weapon
-	/// slot whose bones it fires from (WeaponFireSpecialAbilityUpdate's WeaponSlotID, WeaponSlotType: the carrier's EMP missile
-	/// from slot 2's RunwayTakeOff, not the drones' slot 1) and the object firing: { slot ID, WeaponSlotType, object ID };
-	/// slot ID -1: none (the weapon in the engine slot says, RA3ModelDraw::ra3Weapon)
-	static Int *ra3FiringSlot() { static Int slot[3] = {-1, 0, 0}; return slot; }
 
 	// when our Object changes teams, it calls us to let us know, so
 	// we can update our model, etc., if necessary. NOTE, we don't guarantee
 	// that the new team is different from the old team, nor do we guarantee
 	// that the team is nonnull.
 	void changedTeam();
+
+	/// what a later engine's drawable has over this one (Zero Hour's: nullptr)
+	DrawableExtension *getExtension() const { return m_extension; }
 
 	const TWheelInfo *getWheelInfo() const { return m_locoInfo ? &m_locoInfo->m_wheelInfo : nullptr; }
 
@@ -506,17 +495,11 @@ public:
 	*/
 	Int getPristineBonePositions(const char* boneNamePrefix, Int startIndex, Coord3D* positions, Matrix3D* transforms, Int maxBones) const;
 	Int getCurrentClientBonePositions(const char* boneNamePrefix, Int startIndex, Coord3D* positions, Matrix3D* transforms, Int maxBones) const;
-	/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1) the bones <prefix>01, 02... of the draw module at
-	/// that place of the GameObject's Draws (-1: the first), in its default states (all-zero conditions): a building's debris pieces
-	Int ra3DefaultBonePositions(Int drawIndex, const char* boneNamePrefix, Coord3D* positions, Matrix3D* transforms, Int maxBones) const;
 
 	// this is a special-purpose call for W3DModelDraw. (srj)
 	Bool getCurrentWorldspaceClientBonePositions(const char* boneName, Matrix3D& transform) const;
 
 	Bool getProjectileLaunchOffset(WeaponSlotType wslot, Int specificBarrelToUse, Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos = nullptr) const;
-	/// OpenCNC (rules 4, E148 12-04, DRW-2) WeaponBoneDrawInterface::getLaunchTurretPivot of the first module that answers (not -1)
-	/// for the conditions now; -1: none
-	Int ra3LaunchTurretPivot(WeaponSlotType wslot, Coord3D* turretPos) const;
 
 	/**
 		This call says, "I want the current animation (if any) to take n frames to complete a single cycle".
@@ -563,19 +546,7 @@ public:
 	void setDrawableOpacity( Real value ) { m_explicitOpacity = value; }	///< set alpha/opacity value used to override defaults when drawing.
 
 	// note that this is not the 'get' inverse of setDrawableOpacity, since stealthing can also affect the effective opacity!
-	Real getEffectiveOpacity() const { return m_explicitOpacity * m_effectiveStealthOpacity * (m_ra3TimedOpacityUntil ? ra3TimedOpacity() : 1.0f); }		///< get alpha/opacity value used to override defaults when drawing.
-	/// OpenCNC (Red Alert 3, 2026-10-31): see-through this much until that logic frame (TimedOpacityUpdate: the Shinobi's
-	/// smoke bomb). Not saved: only the look, for seconds
-	void setRA3TimedOpacity( Real opacity, UnsignedInt untilFrame ) { m_ra3TimedOpacity = opacity; m_ra3TimedOpacityUntil = untilFrame; }
-	Real ra3TimedOpacity() const;
-	/// OpenCNC (E243 12-13, V1 CREATE_FX) its object's onCreate effects (UnitSpecificFX RA3CreateFX<n>, rules 4): 0 not looked at yet (its
-	/// first update plays them), 1 none played (none, or not rules 4, or GGC_RA3_CREATE_FX_OLD=1, or a loaded drawable), 2 played. Not
-	/// saved: only the look
-	Int ra3CreateFXState() const { return m_ra3CreateFXState; }
-	/// OpenCNC (rules 4, E260 12-14, RIFT_SHADER: R51-87) the ShaderOverride it is drawn with while out of time in the Chronal Rift (7CAA70's
-	/// 539060; RA3ChronoUpdate sets it, its return clears it); nullptr: none. Not saved: only the look
-	void setRA3RiftShader( const Sage::Asset *shader ) { m_ra3RiftShader = shader; }
-	const Sage::Asset *getRA3RiftShader() const { return m_ra3RiftShader; }
+	Real getEffectiveOpacity() const;		///< get alpha/opacity value used to override defaults when drawing.
 	void setEffectiveOpacity( Real pulseFactor, Real explicitOpacity = -1.0f );
 
 	// this is for the add'l pass fx which operates completely independently of the stealth opacity effects. Draw() does the fading every frame.
@@ -585,8 +556,7 @@ public:
 	// both of these assume that you are starting at one extreme 100% or 0% opacity and are trying to go to the other!! -- amit
 	void fadeOut( UnsignedInt frames );		///< fade object out...how gradually this is done is determined by frames
 	void fadeIn( UnsignedInt frames );		///< fade object in...how gradually this is done is determined by frames
-	/// OpenCNC (Red Alert 3, bridges, commit 5): fade in from opacity start (0..1) to all of it over frames (a rebuilt
-	/// bridge piece: test13, 0.45 to 1 in 20 frames)
+	/// fade in from opacity start (0..1) to all of it over frames
 	void fadeInFrom( Real start, UnsignedInt frames )
 	{
 		if (start < 0.0f)
@@ -603,18 +573,6 @@ public:
 	Bool isVisible();											///< for limiting tree sway, etc to visible objects
 
 	Bool getShouldAnimate( Bool considerPower ) const;
-	/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = 51E010, called by W3DScriptedModelDraw each frame at
-	/// 90EDAE with its AnimationsRequirePower, E2) whether its Red Alert 3 draw modules' animations go on: not while its object is disabled
-	/// by EMP, USER_PARALYZED (STAND-IN: ours is PARALYZED, the original's PARALYZED (4) and USER_PARALYZED (1) in one type: one more kind
-	/// stops it, r48 SHD-18) or UNMANNED, nor (requirePower) UNDERPOWERED; HELD, FREEFALL do not stop it. STAND-INs: the object's +0x470 bit 1
-	/// (with power) and status 107 USER_POWERED_DOWN not taken (their meaning E0). TRUE: a game not of rules 4, GGC_RA3_ANIM_PAUSE_OLD=1, or
-	/// no object
-	Bool ra3MayAnimate( Bool requirePower ) const;
-	/// OpenCNC (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, E2) whether the heal / repair icon is drawn over it for the local player:
-	/// not a STRUCTURE, not NO_HEAL_ICON, not dead; the local player's own or an ally's (8498C0 == 2; with no local player: any); less than
-	/// its full health; its last healing (STAND-IN: ActiveBody's healing timestamp for the body's +0x20, whose writers are E0) at most
-	/// round(HealingIconDisplayTime x 15) frames ago. FALSE: a game not of rules 4 or GGC_RA3_HEAL_ICON_OLD=1
-	Bool ra3HealIconWanted() const;
 
 	// flash drawable methods ---------------------------------------------------------
   Int getFlashCount() { return m_flashCount; }
@@ -681,6 +639,8 @@ protected:
 	void applyPhysicsXform(Matrix3D* mtx);
 	void interpolateTransform(Matrix3D* mtx);		///< blend from the previous logic frame's transform (render interpolation)
 
+	friend class DrawableExtension;
+
 	struct PhysicsXformInfo
 	{
 		Real m_totalPitch;					///< Current total pitch for this frame.
@@ -745,16 +705,10 @@ private:
 	Real m_explicitOpacity;			///< opacity level. 1.0f == Solid/Opaque.
 	Real m_stealthOpacity;			///< <<minimum>> opacity due to stealth. pulse is between opaque and this
 	Real m_effectiveStealthOpacity;			///< opacity actually used to render with, after the pulse and stuff.
-	Real m_ra3TimedOpacity;					///< OpenCNC (Red Alert 3): see-through this much (setRA3TimedOpacity)
-	UnsignedInt m_ra3TimedOpacityUntil;	///< until this logic frame; 0: not
-	Int m_ra3CreateFXState;				///< OpenCNC (E243 12-13, V1 CREATE_FX) ra3CreateFXState
-	const Sage::Asset *m_ra3RiftShader;	///< OpenCNC (E260 12-14, RIFT_SHADER) getRA3RiftShader
 
 	Real m_decalOpacityFadeTarget;
 	Real m_decalOpacityFadeRate;
 	Real m_decalOpacity;
-
-	Int m_lastFiredBarrel[WEAPONSLOT_COUNT] = {};	///< OpenCNC (2026-10-29): getLastFiredBarrel (not saved: the drawing only)
 
 	Object *m_object;						///< object (if any) that this drawable represents
 
@@ -781,6 +735,8 @@ private:
 	UnsignedInt		m_shroudClearFrame;						///< Last frame the local player saw this drawable "OBJECTSHROUD_CLEAR"
 
 	DrawableLocoInfo*	m_locoInfo;	// lazily allocated
+
+	DrawableExtension* m_extension;	///< a later engine's own (nullptr: Zero Hour's drawable)
 
 	PhysicsXformInfo* m_physicsXform;
 
@@ -896,15 +852,4 @@ public:
 		Drawable::friend_unlockDirtyStuffForIteration();
 	}
 };
-
-/// OpenCNC (Red Alert 3, R6.5): shows or hides a part of a drawable's Red Alert 3 model (Drawable::showSubObject: the
-/// SubObjectsUpgrade); set by RA3ModelDraw, null: nothing
-typedef void (*RA3SubObjectShower)(Drawable *draw, const AsciiString &name, Bool show);
-extern RA3SubObjectShower TheRA3SubObjectShower;
-/// OpenCNC (E153 12-05, package 9B Lua: LUA-3; a test's aid, the client's) a part of a drawable's Red Alert 3 model shown (1) or
-/// hidden (0) for good by name (RA3ModelDraw's permanent table: ObjectHideSubObjectPermanently, SubObjectsUpgrade), -1 never set;
-/// set by RA3ModelDraw, null: none
-typedef Int (*RA3SubObjectQuery)(const Drawable *draw, const AsciiString &name);
-extern RA3SubObjectQuery TheRA3SubObjectQuery;
-
 #endif

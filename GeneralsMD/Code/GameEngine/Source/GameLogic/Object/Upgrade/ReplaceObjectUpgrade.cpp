@@ -39,6 +39,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
 #include "GameClient/InGameUI.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
@@ -77,9 +78,11 @@ void ReplaceObjectUpgrade::upgradeImplementation()
 	Int oldObjectSquadNumber;
 	Matrix3D myMatrix;
 	Team* myTeam;
+	Real oldPurchasePrice = 0.0f;
 
 	{
 		Object* me = getObject();
+		oldPurchasePrice = RA3ObjectExtension::purchasePrice(me);
 
 		myMatrix = *me->getTransformMatrix();
 		myTeam = me->getTeam();// Team implies player.  It is a subset.
@@ -101,6 +104,8 @@ void ReplaceObjectUpgrade::upgradeImplementation()
 	}
 
 	Object *replacementObject = TheThingFactory->newObject(replacementTemplate, myTeam);
+	if (RA3ObjectExtension::purchasePriceOn())
+		RA3ObjectExtension::setPurchasePrice(replacementObject, oldPurchasePrice);
 	replacementObject->setTransformMatrix(&myMatrix);
 	TheAI->pathfinder()->addObjectToPathfindMap( replacementObject );
 

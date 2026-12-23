@@ -129,6 +129,7 @@ public:
 	const Sage::Asset *container = nullptr;
 	float center[3] = {0, 0, 0};    ///< bounds of the rest pose (opaque parts)
 	float radius = 1;
+	float sphereRadius = 1;         ///< W3D mesh bounding-sphere radius (0x00527650 ObjSpaceRadius +112)
 	float extent[3] = {1, 1, 1};    ///< (R10.9) ... half its size along each axis (a box about center: picking)
 	/// pivot by name ("Bone_Turret", any case) or by hash ("#A1B2C3D4"); -1 when absent
 	int pivotIndex(const std::string &nameOrHash) const;
@@ -190,6 +191,8 @@ float waterTimeRate();
 /// a model by W3DContainer instance id or name; loaded once, nullptr when it cannot be drawn
 const Model *model(uint32_t containerId);
 const Model *model(const char *name);
+/// true when any mesh part of the model renders with DistortingObject.fx or LaserDistortion.fx (screen-space offset normal map)
+bool modelIsDistorter(const Model &m);
 /// animations: by W3DAnimation instance id; all animations of a hierarchy
 const Sage::W3DAnimationData *animation(uint32_t animationId);
 const Sage::W3DAnimationData *animation(const Model &model, const char *name);

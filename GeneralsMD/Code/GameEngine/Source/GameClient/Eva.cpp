@@ -30,6 +30,9 @@
 
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
+#include "Common/Science.h"
+#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/Object.h"
 #include "Common/Player.h"
@@ -40,8 +43,14 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageTokenized.h"
 #include "Common/ThingFactory.h"
-#include "GameClient/Module/RA3SoundClientUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "Common/Upgrade.h"
+#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
+#include "GameClient/RA3AudioSettings4.h"
+#include "GameClient/RA3UIData.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -304,6 +313,7 @@ void Eva::reset()
 	m_ra3Sighted.clear();
 	m_ra3Detected.clear();
 	m_ra3Available.clear();
+	m_ra3AvailablePowers.clear();
 	m_ra3AvailableEva.clear();
 	m_ra3AvailableEvaKnown = FALSE;
 	m_ra3LastLook = 0;
@@ -504,6 +514,9 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 {
 	// First pass, remove all the objects that can check after this frame.
 	EvaCheckVecIt it;
+	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+	const Bool ra3EvaFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(evaFixOld != nullptr && evaFixOld[0] == '1');
 	for (it = m_checks.begin(); it != m_checks.end(); /* empty */) {
 		// These are requests that will be available next frame because they've played.
 		if (it->m_timeForNextCheck <= currentFrame + 1 && it->m_alreadyPlayed) {
@@ -512,7 +525,10 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 		}
 
 		// These are requests that never got a chance to play and have since expired.
-		if (it->m_triggeredOnFrame + it->m_evaInfo->m_framesToExpire <= currentFrame && !it->m_alreadyPlayed) {
+		// (IDA 0x00539760: play-before-expire so ExpirationTime=0 events queued on GameLogic frame F survive Eva::update on F+1)
+		const UnsignedInt expireAt = it->m_triggeredOnFrame + it->m_evaInfo->m_framesToExpire;
+		const Bool expired = ra3EvaFix ? (expireAt < currentFrame) : (expireAt <= currentFrame);
+		if (expired && !it->m_alreadyPlayed) {
 			it = m_checks.erase(it);
 			continue;
 		}
@@ -569,6 +585,18 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
       break;
 		}
 	}
+	if (ra3EvaFix && m_evaSpeech.getEventName().isEmpty() && _strnicmp(side.str(), "RAU", 3) == 0) {
+		const AsciiString baseSide(side.str() + 3);
+		for (Int i = 0; i < numSides; ++i) {
+			if (baseSide.compareNoCase(storedIt->m_evaInfo->m_evaSideSounds[i].m_side) == 0) {
+				if (!storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.empty()) {
+					Int soundToPlay = GameClientRandomValue(0, storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames.size() - 1);
+					m_evaSpeech.setEventName(storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames[soundToPlay]);
+				}
+				break;
+			}
+		}
+	}
 
 	// Update the entry
 	storedIt->m_alreadyPlayed = true;
@@ -582,8 +610,11 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 
 	// OpenCNC (Red Alert 3, R6.8 (2)): quiet for a while after it; the ones it blocks are no longer waiting
 	const EvaCheckInfo *played = storedIt->m_evaInfo;
+	const AsciiString playedName = played->m_ra3Name.isNotEmpty() ? played->m_ra3Name : messageToName(played->m_message);
 	if (TheRA3EvaObserver)
-		TheRA3EvaObserver(played->m_ra3Name.isNotEmpty() ? played->m_ra3Name : messageToName(played->m_message), TRUE);
+		TheRA3EvaObserver(playedName, TRUE);
+	if (playedName.isNotEmpty())
+		RA3AudioSettings4::notifyEvaEventPlayed(playedName.str(), nullptr);
 	if (played->m_framesQuiet > 0)
 		m_quietUntil = currentFrame + played->m_framesQuiet;
 	if (!played->m_ra3Blocks.empty()) {
@@ -640,6 +671,7 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 		m_ra3Sighted.clear();
 		m_ra3Detected.clear();
 		m_ra3Available.clear();
+		m_ra3AvailablePowers.clear();
 	}
 	// the enemy objects he sees: not in the shroud or the fog, not stealthed without being detected, not disguised (as
 	// one of his own); a stealth unit he sees detected, once each time it is
@@ -656,15 +688,18 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 			continue;
 		if (m_ra3Sighted.insert(o->getID()).second && !first)
 		{
-			AsciiString overrideEv;
-			if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
+			if (RA3AudioSettings4::shouldAllowEnemySightedEva(o, m_localPlayer))
 			{
-				if (overrideEv.isNotEmpty())
-					playRA3(overrideEv);
-			}
-			else
-			{
-				playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+				AsciiString overrideEv;
+				if (RA3SoundSelectorClientUpdate::findEva(o, "enemyObjectSighted", overrideEv))
+				{
+					if (overrideEv.isNotEmpty())
+						playRA3(overrideEv);
+				}
+				else
+				{
+					playRA3Of(o->getTemplate(), "enemyObjectSighted", nullptr);
+				}
 			}
 		}
 		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 EVA_DETECTED: R51-09 = R51B-30, E2: the three readers of an object's
@@ -679,18 +714,28 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 	// what he can build now: what one of his finished buildings that make things (a factory, a construction yard) has a
 	// command for, its prerequisites there (BuildAssistant::isPossibleToMakeUnit; not counting money or how many of it he
 	// may have)
-	if (!m_ra3AvailableEvaKnown)
-	{
-		m_ra3AvailableEvaKnown = TRUE;
-		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
-			if (tt->hasRA3Eva("availableForProduction"))
-				m_ra3AvailableEva.push_back(tt);
-	}
+	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+	const Bool ra3EvaFix = Pathfinder::ra3Rules4Game() && !(evaFixOld != nullptr && evaFixOld[0] == '1');
 	std::vector<Object *> producers;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		if (o->getControllingPlayer() == m_localPlayer && !o->isEffectivelyDead() && !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
 		    (o->getProductionUpdateInterface() || RA3ConstructionQueue::of(o)))
 			producers.push_back(o);
+	if (ra3EvaFix)
+	{
+		m_ra3AvailableEva.clear();
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			if (RA3GameObjectTemplate::of(tt).hasEva("availableForProduction"))
+				m_ra3AvailableEva.push_back(tt);
+		m_ra3AvailableEvaKnown = TRUE;
+	}
+	else if (!m_ra3AvailableEvaKnown)
+	{
+		m_ra3AvailableEvaKnown = TRUE;
+		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
+			if (RA3GameObjectTemplate::of(tt).hasEva("availableForProduction"))
+				m_ra3AvailableEva.push_back(tt);
+	}
 	std::set<const ThingTemplate *> now;
 	for (const ThingTemplate *tt : m_ra3AvailableEva)
 		for (Object *o : producers)
@@ -711,6 +756,122 @@ void Eva::updateRA3Looks(UnsignedInt frame)
 				playRA3Of(tt, "availableForProduction", nullptr);
 			}
 	m_ra3Available.swap(now);
+
+	// OpenCNC (rules 4, Phase 1B-2: PlayerPowerManagerBehavior::OnAvailableEvaEvent 0x71CF70, client-only 0-CRC)
+	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
+	if (Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1') && TheRA3PlayerTechStore)
+	{
+		const Object *book = m_localPlayer->getRA3SpellBook() != INVALID_ID
+			? TheGameLogic->findObjectByID(m_localPlayer->getRA3SpellBook()) : nullptr;
+		if (book && book->getTemplate())
+		{
+			struct PowerEvaPair
+			{
+				AsciiString powerName;
+				AsciiString evaEvent;
+				Bool hasReqTech;
+				const RA3PlayerTech *reqTech;
+				std::vector<const RA3PlayerTech *> forbiddenTechs;
+			};
+			static std::map<AsciiString, std::vector<PowerEvaPair> > s_bookCache;
+			const AsciiString bookName = book->getTemplate()->getName();
+			auto cit = s_bookCache.find(bookName);
+			if (cit == s_bookCache.end())
+			{
+				std::vector<PowerEvaPair> pairs;
+				if (SageAssetManager *mgr = SageAssetManager::forEngineName(bookName.str()))
+				{
+					Sage::ScopedGame sg(mgr->game());
+					Sage::AssetDatabase &db = mgr->database();
+					auto resolveRefAt = [&](const Sage::Asset *owner, uint32_t slot, const char *type) -> const Sage::Asset *
+					{
+						if (!owner || !owner->data || !slot || slot + 4 > owner->size)
+							return nullptr;
+						const uint32_t v = owner->u32(slot);
+						const uint32_t tid = Sage::hash(type);
+						if (v >= 1 && v <= owner->refCount && owner->refs && owner->refs[v - 1].typeId == tid)
+							return db.find(tid, owner->refs[v - 1].instanceId);
+						return v ? db.find(tid, v) : nullptr;
+					};
+					auto resolveRef = [&](const Sage::TokenObject &obj, const char *field, const char *type) -> const Sage::Asset *
+					{
+						if (const Sage::Asset *a = obj.getRef(field))
+							return a;
+						return resolveRefAt(obj.asset(), obj.offset(field), type);
+					};
+					auto findTech = [&](const Sage::Asset *pt) -> const RA3PlayerTech *
+					{
+						if (!pt)
+							return nullptr;
+						return TheRA3PlayerTechStore->findPlayerTech(pt->instanceName(), mgr->game());
+					};
+					const Sage::Asset *listed = mgr->find("GameObject", Sage::dataObjectName(bookName.str()).c_str());
+					const Sage::Asset *go = listed ? db.find(listed->typeId, listed->instanceId) : nullptr;
+					if (go && db.ensureData(go))
+					{
+						for (const Sage::TokenObject &b : Sage::TokenObject::root(*go).list("Behaviors"))
+						{
+							if (!b.isType("PlayerPowerManagerBehavior") && !b.isType("PlayerPowerManager"))
+								continue;
+							std::string evaStr;
+							if (b.isStructure())
+							{
+								const Sage::XmlField *xf = b.view().field("OnAvailableEvaEvent");
+								if (xf && xf->value == Sage::XV_STRING)
+									evaStr = b.getString("OnAvailableEvaEvent");
+							}
+							if (evaStr.empty())
+							{
+								if (const Sage::Asset *ea = resolveRef(b, "OnAvailableEvaEvent", "EvaEvent"))
+									evaStr = ea->instanceName();
+							}
+							if (evaStr.empty())
+								continue;
+							const Sage::Asset *spa = resolveRef(b, "SpecialPowerTemplate", "SpecialPowerTemplate");
+							if (!spa || !db.ensureData(spa))
+								continue;
+							const Sage::TokenObject spt = Sage::TokenObject::root(*spa);
+							if (!spt.valid())
+								continue;
+							PowerEvaPair pep;
+							pep.powerName.set(spa->instanceName());
+							pep.evaEvent.set(evaStr.c_str());
+							pep.hasReqTech = spt.has("RequiredPlayerTech") ? TRUE : FALSE;
+							pep.reqTech = pep.hasReqTech ? findTech(resolveRef(spt, "RequiredPlayerTech", "PlayerTech")) : nullptr;
+							for (uint32_t off : spt.valueList("ForbiddenPlayerTech"))
+							{
+								if (const RA3PlayerTech *ft = findTech(resolveRefAt(spt.asset(), off, "PlayerTech")))
+									pep.forbiddenTechs.push_back(ft);
+							}
+							pairs.push_back(pep);
+						}
+					}
+				}
+				cit = s_bookCache.emplace(bookName, std::move(pairs)).first;
+			}
+			std::set<AsciiString> availNow;
+			for (const PowerEvaPair &pep : cit->second)
+			{
+				if (pep.hasReqTech && (pep.reqTech == nullptr || !m_localPlayer->hasRA3Tech(pep.reqTech)))
+					continue;
+				Bool forbidden = FALSE;
+				for (const RA3PlayerTech *ft : pep.forbiddenTechs)
+				{
+					if (ft != nullptr && m_localPlayer->hasRA3Tech(ft))
+					{
+						forbidden = TRUE;
+						break;
+					}
+				}
+				if (forbidden)
+					continue;
+				availNow.insert(pep.powerName);
+				if (!first && m_ra3AvailablePowers.find(pep.powerName) == m_ra3AvailablePowers.end())
+					playRA3(pep.evaEvent);
+			}
+			m_ra3AvailablePowers.swap(availNow);
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -722,10 +883,30 @@ void Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *own
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
-	const std::vector<std::pair<AsciiString, AsciiString> > &eva = tt->getRA3Eva();
+	const std::vector<std::pair<AsciiString, AsciiString> > &eva = RA3GameObjectTemplate::of(tt).getEva();
 	for (size_t i = 0; i < eva.size(); ++i)
 		if (eva[i].first.compareNoCase(type) == 0)
 			playRA3(eva[i].second);
+}
+
+void Eva::playRA3Upgrade(const RA3UpgradeTemplate *upgrade, const char *type, const Player *owner)
+{
+	if (!upgrade || !type || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return;
+	const char *oldEnv = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
+	if (oldEnv && oldEnv[0] == '1')
+		return;
+	if (owner && owner != rts::getObservedOrLocalPlayer())
+		return;
+	AsciiString ev;
+	if (_stricmp(type, "productionStarted") == 0)
+		ev = !upgrade->getLocalPlayerProductionStartedEvaEvent().isEmpty() ? upgrade->getLocalPlayerProductionStartedEvaEvent() : AsciiString("Upgrading");
+	else if (_stricmp(type, "buildOnHold") == 0)
+		ev = !upgrade->getLocalPlayerBuildOnHoldEvaEvent().isEmpty() ? upgrade->getLocalPlayerBuildOnHoldEvaEvent() : AsciiString("BuildOnHold");
+	else if (_stricmp(type, "buildCancelled") == 0)
+		ev = !upgrade->getLocalPlayerBuildCancelledEvaEvent().isEmpty() ? upgrade->getLocalPlayerBuildCancelledEvaEvent() : AsciiString("BuildCancelled");
+	if (!ev.isEmpty())
+		playRA3(ev);
 }
 
 namespace

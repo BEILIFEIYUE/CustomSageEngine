@@ -26,10 +26,12 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
-#include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/Module/RA3ModelConditionAudioLoopClientBehavior.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
 
 #include <map>
 #include <vector>
@@ -60,13 +62,13 @@ void RA3WeaponSounds::shotFired(const Object *obj, const Weapon *weapon)
 	if (!obj || !weapon || !TheAudio)
 		return;
 	const WeaponTemplate *wt = weapon->getTemplate();
-	if (weapon->wasRA3FirstShotOfClip() && !wt->getRA3FireSoundPerClip().getEventName().isEmpty())
+	if (RA3Weapon::orNone(weapon).wasRA3FirstShotOfClip() && !RA3WeaponTemplate::of(wt).getRA3FireSoundPerClip().getEventName().isEmpty())
 	{
-		AudioEventRTS clip(wt->getRA3FireSoundPerClip());
+		AudioEventRTS clip(RA3WeaponTemplate::of(wt).getRA3FireSoundPerClip());
 		clip.setObjectID(obj->getID());
 		TheAudio->addAudioEvent(&clip);
 	}
-	if (wt->getRA3FiringLoopSound().getEventName().isEmpty())
+	if (RA3WeaponTemplate::of(wt).getRA3FiringLoopSound().getEventName().isEmpty())
 		return;
 	Loop &l = s_loops[obj->getID()];
 	if (l.weapon == wt && !l.handles.empty())
@@ -74,7 +76,7 @@ void RA3WeaponSounds::shotFired(const Object *obj, const Weapon *weapon)
 	stopLoop(l);
 	l.weapon = wt;
 	l.slot = weapon->getWeaponSlot();
-	AudioEventRTS loop(wt->getRA3FiringLoopSound());
+	AudioEventRTS loop(RA3WeaponTemplate::of(wt).getRA3FiringLoopSound());
 	loop.setObjectID(obj->getID());
 	RA3PlaySoundParts(loop, &l.handles);
 }
@@ -105,7 +107,7 @@ void RA3WeaponSounds::update()
 		// its last shot without another (only what the weapon keeps is read: getStatus() would update it)
 		if (firing && now > w->getPossibleNextShotFrame() + LOGICFRAMES_PER_SECOND / 2)
 			firing = false;
-		if (firing && l.weapon->getRA3FiringLoopSoundStopsOnReload() && now > w->getLastShotFrame() + LOGICFRAMES_PER_SECOND / 3)
+		if (firing && RA3WeaponTemplate::of(l.weapon).getRA3FiringLoopSoundStopsOnReload() && now > w->getLastShotFrame() + LOGICFRAMES_PER_SECOND / 3)
 			firing = false;
 		if (firing)
 		{

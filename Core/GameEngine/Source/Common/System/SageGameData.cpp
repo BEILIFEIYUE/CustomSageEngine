@@ -205,270 +205,173 @@ std::vector<IniBlock> iniBlocks(const std::string &text, const char *kind)
 void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni,
                       const std::string *gameDataIni)
 {
-	// --- factions: the engine knows a few by name (FactionCivilian, FactionObserver)
-	struct Faction
-	{
-		const char *ra3;
-		const char *engine;
-		const char *side;
-	};
-	static const Faction ra3Factions[] = {
-		{"Allies", "FactionAllies", "Allies"},
-		{"Soviet", "FactionSoviet", "Soviet"},
-		{"Japan", "FactionJapan", "Japan"},
-		{"Civilian", "FactionCivilian", "Civilian"},
-		{"Observer", "FactionObserver", "Observer"},
-	};
-	static const Faction dualRauFactions[] = {
-		{"Allies", "FactionRAUAllies", "RAUAllies"},
-		{"Soviet", "FactionRAUSoviet", "RAUSoviet"},
-		{"Japan", "FactionRAUJapan", "RAUJapan"},
-		{nullptr, nullptr, nullptr},
-		{nullptr, nullptr, nullptr},
-	};
-	// (0.2.7) Tiberian Twilight's PlayerTemplates (Alien is not playable there)
-	static const Faction cc4Factions[] = {
-		{"GDI", "FactionGDI", "GDI"},
-		{"NOD", "FactionNOD", "NOD"},
-		{"Alien", "FactionAlien", "Alien"},
-		{"Civilian", "FactionCivilian", "Civilian"},
-		{"Observer", "FactionObserver", "Observer"},
-	};
+	// --- factions & secret protocols:
+	// In Red Alert 3 / Uprising, PlayerTech, PlayerTechRank, PlayerTechUpgradeBinding, RedAlertTemplate, and
+	// RA3PlayerTemplate are loaded directly as standalone 1:1 binary stores (RA3PlayerTechStore, RA3PlayerTechRankStore,
+	// RA3PlayerTemplateStore, etc.) without touching Zero Hour ScienceStore, RankInfoStore, or RA3* PlayerTemplate INI keys.
+	// Here we only emit minimal engine PlayerTemplate blocks dynamically for every PlayerTemplate asset (including Uprising
+	// Yuriko PLAYABLE_SP_ONLY=5, Neutral, Commentator, etc.), and keep CC4 / CC3 / KW handling intact.
 	const bool cc4 = currentGame() == Game::TiberianTwilight;
+	const bool ra3Family = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
 	const bool dualRau = isDualRauMode() && currentGame() == Game::Uprising;
-	const Faction (&factions)[5] = cc4 ? cc4Factions : (dualRau ? dualRauFactions : ra3Factions);
 	unsigned startMoney = 0;
 
-	// --- (R6.7) the secret protocols: PlayerTech (TechPointsRequired; TechDependency, a list of PlayerTechRefs) as the
-	// engine's sciences, named RA3_<PlayerTech>, each after the ones it needs (all of them): a protocol costs its points
-	// (0: not bought, the factions' own and the ones the ranks give). Only Red Alert 3 and Uprising have them.
-	std::map<uint32_t, const Asset *> techs;
+	if (!playerTemplateIni && ra3Family)
 	{
-		std::vector<const Asset *> sorted;
-		for (const Asset *listed : db.all(hash("PlayerTech")))
+		enum
 		{
-			const Asset *a = db.find(listed->typeId, listed->instanceId);
-			if (a && a->data)
-			{
-				techs[a->instanceId] = a;
-				sorted.push_back(a);
-			}
-		}
-		std::sort(sorted.begin(), sorted.end(), [](const Asset *a, const Asset *b) { return strcmp(a->instanceName(), b->instanceName()) < 0; });
-		std::set<uint32_t> written, visiting;
-		std::function<void(const Asset &)> write = [&](const Asset &t)
-		{
-			if (written.count(t.instanceId) || !visiting.insert(t.instanceId).second)
-				return;
-			const TokenObject v = view(&t);
-			std::string needs;
-			for (uint32_t off : v.valueList("TechDependency"))
-			{
-				const std::map<uint32_t, const Asset *>::const_iterator it = techs.find(refId(t, off, "PlayerTech"));
-				if (it == techs.end())
-				{
-					out.notes.push_back(std::string("PlayerTech:") + t.instanceName() + " needs a protocol that is not loaded");
-					continue;
-				}
-				write(*it->second);
-				needs += " " + definitionPrefix() + it->second->instanceName();
-			}
-			char buf[64];
-			snprintf(buf, sizeof(buf), "  SciencePurchasePointCost = %u\n", v.getU32("TechPointsRequired"));
-			// (0.5: the current game's prefix, Common/SageGame.h)
-			std::string block = "Science " + definitionPrefix() + t.instanceName() + "\n";
-			if (!needs.empty())
-				block += "  PrerequisiteSciences =" + needs + "\n";
-			block += buf;
-			block += "  IsGrantable = Yes\nEnd\n\n";
-			out.sciences += block;
-			written.insert(t.instanceId);
+			RA3_PT_TYPE_PLAYABLE = 1,
+			RA3_PT_TYPE_OBSERVER = 2,
+			RA3_PT_TYPE_RANDOM = 3,
+			RA3_PT_TYPE_PLAYABLE_SP_ONLY = 5,
+			RA3_PT_TYPE_NULL = 6
 		};
-		for (const Asset *a : sorted)
-			write(*a);
-	}
-	auto techName = [&](uint32_t id) -> std::string
-	{
-		const std::map<uint32_t, const Asset *>::const_iterator it = techs.find(id);
-		return it == techs.end() ? std::string() : definitionPrefix() + it->second->instanceName();
-	};
-	TokenObject firstPlayable;
+		std::vector<const Asset *> ptAssets;
+		for (const Asset *listed : db.all(hash("PlayerTemplate")))
+		{
+			if (!listed)
+				continue;
+			const Asset *pa = db.find(listed->typeId, listed->instanceId);
+			if (pa && pa->data)
+				ptAssets.push_back(pa);
+		}
+		auto ptRankOrder = [](const char *name) -> int {
+			if (!name) return 100;
+			if (strcmp(name, "Allies") == 0) return 0;
+			if (strcmp(name, "Soviet") == 0) return 1;
+			if (strcmp(name, "Japan") == 0) return 2;
+			if (strcmp(name, "Civilian") == 0) return 3;
+			if (strcmp(name, "Observer") == 0) return 4;
+			return 10;
+		};
+		std::sort(ptAssets.begin(), ptAssets.end(), [&](const Asset *a, const Asset *b) {
+			const int ra = ptRankOrder(a->instanceName());
+			const int rb = ptRankOrder(b->instanceName());
+			if (ra != rb)
+				return ra < rb;
+			return strcmp(a->instanceName(), b->instanceName()) < 0;
+		});
 
-	for (const Faction &f : factions)
-	{
-		if (playerTemplateIni)
-			break;   // (the factions of Command & Conquer 3 and Kane's Wrath: below)
-		if (!f.ra3)
-			continue;
-		const Asset *pa = db.find("PlayerTemplate", f.ra3);
-		const TokenObject pt = view(pa);
-		if (!pt.isStructure())
+		for (const Asset *pa : ptAssets)
 		{
-			out.notes.push_back(std::string("PlayerTemplate:") + f.ra3 + " not found");
-			continue;
-		}
-		const uint32_t type = pt.getU32("Type");
-		std::string s = std::string("PlayerTemplate ") + f.engine + "\n";
-		s += std::string("  Side = ") + f.side + "\n";
-		s += std::string("  PlayableSide = ") + (type == PT_PLAYABLE || type == PT_OBSERVER ? "Yes" : "No") + "\n";
-		if (type == PT_OBSERVER)
-			s += "  IsObserver = Yes\n";
-		const std::string name = pt.getString("DisplayNameToken");
-		// (Tiberian Twilight: INI:FactionAlien, of a faction not played there, is not among its strings)
-		if (!name.empty() && !(cc4 && type == PT_NONPLAYABLE))
-			s += "  DisplayName = " + name + "\n";
-		s += "  PreferredColor = " + rgb(pt, "PreferredColor") + "\n";
-		// (rules 4, XSD fixes package 1, M-02) PowerOutageTurnsOffRadar false (the XSD's default true; Red Alert 3's three
-		// factions: false, PlayerTemplates.xml 102 / 161 / 220): "RA3PowerOutageKeepsRadar = Yes", read under rules 4 only
-		// (Player::onPowerBrownOutChange); a key of its own, nothing else written changes
-		if (!cc4 && !pt.getBool("PowerOutageTurnsOffRadar", true))
-			s += "  RA3PowerOutageKeepsRadar = Yes\n";
-		// OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e FACTION_UPGRADE: R48C-25 / UG-5, mix48 (d)) its InitialUpgrade list (+0x7C count /
-		// +0x80 array, 46DFF1 -> 43EC30, E2; the original's player init 855790 gives each, 84D7C0(player, upgrade, 2, 0), E2 + E1): one
-		// "RA3InitialUpgrade = <the engine's upgrade>" each, read under rules 4 only (Player.cpp ra3InitialUpgrades); Red Alert 3, Uprising; a
-		// key of its own, nothing else written changes
-		if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
-			for (uint32_t off : pt.valueList("InitialUpgrade"))
+			const TokenObject pt = view(pa);
+			if (!pt.isStructure())
+				continue;
+			uint32_t type = pt.getU32("Type");
+			// In RA3 1.12, PlayerTemplateType has 6 entries (5 = NULL); Uprising inserted 5 = PLAYABLE_SP_ONLY and shifted NULL to 6.
+			if (currentGame() == Game::RedAlert3 && type == 5)
+				type = RA3_PT_TYPE_NULL;
+			if (type == RA3_PT_TYPE_RANDOM || type == RA3_PT_TYPE_NULL)
+				continue;
+			if (dualRau && (type == RA3_PT_TYPE_OBSERVER || strcmp(pa->instanceName(), "Civilian") == 0))
+				continue;
+
+			const std::string rawName = pa->instanceName();
+			const std::string engineName = dualRau ? ("FactionRAU" + rawName) : ("Faction" + rawName);
+			const std::string sideName = dualRau ? ("RAU" + rawName) : rawName;
+			const bool playable = (type == RA3_PT_TYPE_PLAYABLE || type == RA3_PT_TYPE_PLAYABLE_SP_ONLY || type == RA3_PT_TYPE_OBSERVER);
+
+			std::string s = "PlayerTemplate " + engineName + "\n";
+			s += "  Side = " + sideName + "\n";
+			s += std::string("  PlayableSide = ") + (playable ? "Yes" : "No") + "\n";
+			if (type == RA3_PT_TYPE_OBSERVER)
+				s += "  IsObserver = Yes\n";
+			const std::string disp = pt.getString("DisplayNameToken");
+			if (!disp.empty() && disp != "GUI:NULL" && disp != "NULL")
+				s += "  DisplayName = " + disp + "\n";
+			s += "  PreferredColor = " + rgb(pt, "PreferredColor") + "\n";
+
+			const std::vector<TokenObject> money = pt.list("StartingMoney");
+			if (!money.empty() && type == RA3_PT_TYPE_PLAYABLE && !startMoney)
+				startMoney = money.front().getU32("Amount");
+
+			if (const uint32_t building = pt.getId("StartingBuilding"))
 			{
-				const Asset *up = find ? find("UpgradeTemplate", refId(*pa, off, "UpgradeTemplate")) : nullptr;
-				if (up)
-					s += "  RA3InitialUpgrade = " + definitionPrefix() + up->instanceName() + "\n";
-				else
-					out.notes.push_back(std::string(f.engine) + ": an initial upgrade is not loaded");
-			}
-		// (its StartingMoney: the multiplayer default below; R7.7: not the faction's own, so that a skirmish's starting
-		// money, the game's, is what the players get, as in Red Alert 3)
-		const std::vector<TokenObject> money = pt.list("StartingMoney");
-		if (!money.empty() && type == PT_PLAYABLE && !startMoney)
-			startMoney = money.front().getU32("Amount");
-		if (const uint32_t building = pt.getId("StartingBuilding"))
-		{
-			const Asset *go = find ? find("GameObject", building) : nullptr;
-			if (go)
-			{
-				// (the engine's name, 0.5; startingBuildings has the game's, which the import takes)
-				s += "  StartingBuilding = " + objectName(go->instanceName()) + "\n";
-				out.startingBuildings.push_back(go->instanceName());
-			}
-			else
-				out.notes.push_back(std::string(f.engine) + ": its starting building is not loaded");
-		}
-		else if (cc4 && type == PT_PLAYABLE && find)
-		{
-			// (Tiberian Twilight: a player starts with the crawler of the class chosen before the game, not a
-			// PlayerTemplate's; until that choice is there, the offense class's: <Side>CrawlerAVehicle)
-			const std::string crawler = std::string(f.ra3) + "CrawlerAVehicle";
-			if (const Asset *go = find("GameObject", instanceHash(crawler.c_str())))
-			{
-				s += "  StartingBuilding = " + objectName(go->instanceName()) + "\n";
-				out.startingBuildings.push_back(go->instanceName());
-				out.notes.push_back(std::string(f.engine) + ": starts with " + go->instanceName() + " (the offense crawler)");
-			}
-			else
-				out.notes.push_back(std::string(f.engine) + ": no " + crawler);
-		}
-		// (R6.7) the secret protocols: SpellBookMP (GameObjectWeakRef: the object that holds the player's powers),
-		// DefaultTech (the faction's own protocol), PlayerTechUpgradeBinding (its Binding list of {TechDependency,
-		// UpgradeToGrant}: the upgrades that come with a protocol), TechRankPointsPerSecond, InitialTechPoints (the protocol
-		// points at the start), RedAlertTemplate (an optional hash: the threat)
-		if (pt.has("DefaultTech"))
-		{
-			if (type == PT_PLAYABLE && !firstPlayable.valid())
-				firstPlayable = pt;
-			const std::string own = techName(refId(pt, "DefaultTech", "PlayerTech"));
-			if (!own.empty())
-				s += "  IntrinsicSciences = " + own + "\n";
-			char buf[96];
-			if (pt.getU32("InitialTechPoints"))
-			{
-				snprintf(buf, sizeof(buf), "  IntrinsicSciencePurchasePoints = %u\n", pt.getU32("InitialTechPoints"));
-				s += buf;
-			}
-			if (pt.getU32("TechRankPointsPerSecond"))
-			{
-				snprintf(buf, sizeof(buf), "  RA3TechPointsPerSecond = %u\n", pt.getU32("TechRankPointsPerSecond"));
-				s += buf;
-			}
-			if (const uint32_t book = pt.getId("SpellBookMP"))
-			{
-				if (const Asset *go = find ? find("GameObject", book) : nullptr)
+				const Asset *go = find ? find("GameObject", building) : nullptr;
+				if (go)
 				{
-					s += "  RA3SpellBook = " + objectName(go->instanceName()) + "\n";
-					if (std::find(out.spellBooks.begin(), out.spellBooks.end(), go->instanceName()) == out.spellBooks.end())
-						out.spellBooks.push_back(go->instanceName());
+					s += "  StartingBuilding = " + objectName(go->instanceName()) + "\n";
+					if (std::find(out.startingBuildings.begin(), out.startingBuildings.end(), go->instanceName()) == out.startingBuildings.end())
+						out.startingBuildings.push_back(go->instanceName());
 				}
 				else
-					out.notes.push_back(std::string(f.engine) + ": its spell book is not loaded");
-			}
-			if (const Asset *bind = db.find(hash("PlayerTechUpgradeBinding"), refId(pt, "PlayerTechUpgradeBinding", "PlayerTechUpgradeBinding")))
-				for (const TokenObject &b : view(bind).list("Binding"))
 				{
-					const std::string tech = techName(refId(b, "TechDependency", "PlayerTech"));
-					const Asset *up = find ? find("UpgradeTemplate", refId(b, "UpgradeToGrant", "UpgradeTemplate")) : nullptr;
-					if (tech.empty() || !up)
-						out.notes.push_back(std::string(f.engine) + ": a protocol's upgrade is not loaded");
+					out.notes.push_back(engineName + ": its starting building is not loaded");
+				}
+			}
+
+			for (const char *bookField : { "SpellBookMP", "SpellBookSP" })
+			{
+				if (const uint32_t book = pt.getId(bookField))
+				{
+					if (const Asset *go = find ? find("GameObject", book) : nullptr)
+					{
+						if (std::find(out.spellBooks.begin(), out.spellBooks.end(), go->instanceName()) == out.spellBooks.end())
+							out.spellBooks.push_back(go->instanceName());
+					}
 					else
-						s += "  RA3TechUpgrade = " + tech + " " + definitionPrefix() + up->instanceName() + "\n";
+					{
+						out.notes.push_back(engineName + ": its " + bookField + " is not loaded");
+					}
 				}
-			// RedAlertTemplate: the threat thresholds, the decays a second (yellow, orange, red), the tech point multipliers
-			if (pt.has("RedAlertTemplate"))
+			}
+
+			s += "End\n\n";
+			out.playerTemplates += s;
+		}
+	}
+	else if (!playerTemplateIni && cc4)
+	{
+		struct Faction
+		{
+			const char *ra3;
+			const char *engine;
+			const char *side;
+		};
+		static const Faction cc4Factions[] = {
+			{"GDI", "FactionGDI", "GDI"},
+			{"NOD", "FactionNOD", "NOD"},
+			{"Alien", "FactionAlien", "Alien"},
+			{"Civilian", "FactionCivilian", "Civilian"},
+			{"Observer", "FactionObserver", "Observer"},
+		};
+		for (const Faction &f : cc4Factions)
+		{
+			const Asset *pa = db.find("PlayerTemplate", f.ra3);
+			const TokenObject pt = view(pa);
+			if (!pt.isStructure())
 			{
-				const Asset *raa = db.find(hash("RedAlertTemplate"), pt.getU32("RedAlertTemplate"));
-				const TokenObject ra = view(raa);
-				if (ra.isStructure())
+				out.notes.push_back(std::string("PlayerTemplate:") + f.ra3 + " not found");
+				continue;
+			}
+			const uint32_t type = pt.getU32("Type");
+			std::string s = std::string("PlayerTemplate ") + f.engine + "\n";
+			s += std::string("  Side = ") + f.side + "\n";
+			s += std::string("  PlayableSide = ") + (type == PT_PLAYABLE || type == PT_OBSERVER ? "Yes" : "No") + "\n";
+			if (type == PT_OBSERVER)
+				s += "  IsObserver = Yes\n";
+			const std::string name = pt.getString("DisplayNameToken");
+			if (!name.empty() && type != PT_NONPLAYABLE)
+				s += "  DisplayName = " + name + "\n";
+			s += "  PreferredColor = " + rgb(pt, "PreferredColor") + "\n";
+			const std::vector<TokenObject> money = pt.list("StartingMoney");
+			if (!money.empty() && type == PT_PLAYABLE && !startMoney)
+				startMoney = money.front().getU32("Amount");
+			if (type == PT_PLAYABLE && find)
+			{
+				const std::string crawler = std::string(f.ra3) + "CrawlerAVehicle";
+				if (const Asset *go = find("GameObject", instanceHash(crawler.c_str())))
 				{
-					char t[256];
-					snprintf(t, sizeof(t), "  RA3Threat = %u %u %u %g %g %u %u %u %g %g %g\n", ra.getU32("OrangeAreaThreatThreshold"),
-					         ra.getU32("RedAreaThreatThreshold"), ra.getU32("MaxAllowedThreat"), ra.getFloat("KillThreatMultiplier"),
-					         ra.getFloat("DeathThreatMultiplier"), ra.getU32("YellowAreaThreatDecayPerSecond"),
-					         ra.getU32("OrangeAreaThreatDecayPerSecond"), ra.getU32("RedAreaThreatDecayPerSecond"),
-					         ra.getFloat("YellowAlertTechPointMultiplier"), ra.getFloat("OrangeAlertTechPointMultiplier"),
-					         ra.getFloat("RedAlertTechPointMultiplier"));
-					s += t;
-					// (R6.9 (4)) the attribute modifiers its objects have at each threat level (yellow, orange, red: the
-					// experience x1, x1.5, x2; optional references), "-" for none
-					auto modifier = [&](const char *field) -> std::string
-					{
-						const uint32_t id = refId(ra, field, "AttributeModifier");
-						const Asset *am = id && find ? find("AttributeModifier", id) : nullptr;
-						return am ? modifierName(am->instanceName()) : "-";
-					};
-					s += "  RA3ThreatEffects = " + modifier("YellowAreaEffect") + " " + modifier("OrangeAreaEffect") + " " +
-					     modifier("RedAreaEffect") + "\n";
-					// (R6.9 (4)) the red alert: the structures' damage a second, the one after a time (seconds), the
-					// announcements (owner, allies, enemies: EvaEvent ids), its attribute modifier, no building, everything of
-					// the player seen by all
-					auto eva = [&](const char *field) -> std::string
-					{
-						const uint32_t id = refId(ra, field, "EvaEvent");
-						const Asset *ev = id && find ? find("EvaEvent", id) : nullptr;
-						return ev ? ev->instanceName() : "-";
-					};
-					snprintf(t, sizeof(t), "  RA3RedAlert = %u %u %g %d %d ", ra.getU32("RedAlertBuildingDamagePerSecond"),
-					         ra.getU32("RedAlertUpdatedBuildingDamagePerSecond"), ra.getFloat("RedAlertBuildingDamageIncreaseTime"),
-					         (int)ra.getBool("RedAlertDisableStructureBuilding"), (int)ra.getBool("RedAlertShowAllUnitsAndStructures"));
-					s += t + modifier("RedAlertEffect") + " " + eva("EvaEventToPlayOnRedAlertInitiateOwner") + " " +
-					     eva("EvaEventToPlayOnRedAlertInitiateAlly") + " " + eva("EvaEventToPlayOnRedAlertInitiateEnemy") + "\n";
+					s += "  StartingBuilding = " + objectName(go->instanceName()) + "\n";
+					out.startingBuildings.push_back(go->instanceName());
+					out.notes.push_back(std::string(f.engine) + ": starts with " + go->instanceName() + " (the offense crawler)");
 				}
 				else
-					out.notes.push_back(std::string(f.engine) + ": its RedAlertTemplate is not loaded");
+					out.notes.push_back(std::string(f.engine) + ": no " + crawler);
 			}
-			// (R6.7 (6)) TechProductionBonuses (TechProductionBonusInfo: RequiredTech, then the build cost, build time and
-			// harvester bonuses, each for the player and for its allies, as fractions)
-			for (const TokenObject &b : pt.list("TechProductionBonuses"))
-			{
-				const std::string tech = techName(refId(b, "RequiredTech", "PlayerTech"));
-				if (tech.empty())
-					continue;
-				char t[256];
-				snprintf(t, sizeof(t), "  RA3TechBonus = %s %g %g %g %g %g %g\n", tech.c_str(), b.getFloat("BuildCostBonus"),
-				         b.getFloat("BuildCostBonusAllies"), b.getFloat("BuildTimeBonus"), b.getFloat("BuildTimeBonusAllies"),
-				         b.getFloat("HarvesterBonus"), b.getFloat("HarvesterBonusAllies"));
-				s += t;
-			}
+			s += "End\n\n";
+			out.playerTemplates += s;
 		}
-		s += "End\n\n";
-		out.playerTemplates += s;
 	}
 
 	// --- Command & Conquer 3 and Kane's Wrath keep their factions in an INI file (data\ini\playertemplate.ini, the
@@ -500,41 +403,6 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			s += "End\n\n";
 			out.playerTemplates += s;
 		}
-
-	// --- (R6.7) the ranks: the first playable faction's TechRank (PlayerTechRankRefs; PlayerTechRank:
-	// ExperiencePointsToNextRank, TechPointsGranted, the TechGranted list): the rank points they need (added up), the
-	// protocol points and protocols they give
-	if (firstPlayable.valid())
-	{
-		uint32_t needed = 0;
-		int rank = 0;
-		for (uint32_t off : firstPlayable.valueList("TechRank"))
-		{
-			const Asset *ra = db.find(hash("PlayerTechRank"), refId(*firstPlayable.asset(), off, "PlayerTechRank"));
-			const TokenObject r = view(ra);
-			if (!r.isStructure())
-			{
-				out.notes.push_back("a TechRank is not loaded");
-				break;
-			}
-			std::string granted;
-			for (uint32_t g : r.valueList("TechGranted"))
-			{
-				const std::string n = techName(refId(*ra, g, "PlayerTech"));
-				if (!n.empty())
-					granted += " " + n;
-			}
-			char buf[160];
-			snprintf(buf, sizeof(buf), "Rank %d\n  SkillPointsNeeded = %u\n", ++rank, needed);
-			std::string block = buf;
-			if (!granted.empty())
-				block += "  SciencesGranted =" + granted + "\n";
-			snprintf(buf, sizeof(buf), "  SciencePurchasePointsGranted = %u\nEnd\n\n", r.getU32("TechPointsGranted"));
-			block += buf;
-			out.ranks += block;
-			needed += r.getU32("ExperiencePointsToNextRank");
-		}
-	}
 
 	// --- colours: MultiplayerColor (RGBColor, RGBNightColor, TooltipName)
 	for (const Asset *listed : db.all(hash("MultiplayerColor")))
@@ -769,6 +637,18 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			{"CantRepair", "CantToggleRepair"},
 			// (2026-10-29) a power's aim (its button's ValidTargetCursor, AdditionalValidTargetCursor)
 			{"RA3ChronoSwapSelect", "ChronoSwapSelect"}, {"RA3ChronoSwapTeleport", "ChronoSwapTeleport"},
+			// (Phase 3 Tactical UI & Cursors) remaining retail MouseCursors.xml cursors
+			{"RA3ClearGarrison", "ClearGarrison"}, {"RA3CallAirstrike", "CallAirstrike"},
+			{"RA3GetCrate", "GetCrate"}, {"RA3MineOre", "MineOre"},
+			{"RA3ForceMoveTo", "ForceMoveTo"}, {"RA3ForceAttackMoveTo", "ForceAttackMoveTo"},
+			{"RA3ReverseMoveTo", "ReverseMoveTo"}, {"RA3ChargeDefenses", "ChargeDefenses"},
+			{"RA3TelestratorDraw", "TelestratorDraw"}, {"RA3PingRadar", "PingRadar"},
+			{"RA3EnterText", "EnterText"}, {"RA3PlaceMpBeaconAttached", "PlaceMpBeaconAttached"},
+			{"RA3PlaceAssaultBeacon", "PlaceAssaultBeacon"}, {"RA3PlaceAssaultBeaconAttached", "PlaceAssaultBeaconAttached"},
+			{"RA3PlaceHoldBeacon", "PlaceHoldBeacon"}, {"RA3PlaceHoldBeaconAttached", "PlaceHoldBeaconAttached"},
+			{"RA3InfiltrateVisionStructure", "Infiltrate_VisionStructure"}, {"RA3InfiltrateEnergy", "Infiltrate_Energy"},
+			{"RA3InfiltrateStealMoney", "Infiltrate_StealMoney"}, {"RA3InfiltrateVisionUnits", "Infiltrate_VisionUnits"},
+			{"RA3InfiltrateResetTimer", "Infiltrate_ResetTimer"},
 		};
 		auto file = [&db](const char *ra3, unsigned &directions) {
 			directions = 1;

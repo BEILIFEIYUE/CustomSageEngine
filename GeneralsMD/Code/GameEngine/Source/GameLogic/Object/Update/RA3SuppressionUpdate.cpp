@@ -1,0 +1,387 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3SuppressionUpdate.cpp -- 1:1 Red Alert 3 module for SuppressionUpdate.xsd
+// ---------------------------------------------------------------------------
+
+#include "PreRTS.h"
+
+#include "Common/GlobalData.h"
+#include "Common/INI.h"
+#include "Common/LogicSwitch.h"
+#include "Common/NameKeyGenerator.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/Team.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Xfer.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/RA3SuppressionUpdate.h"
+#include "GameLogic/Object.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+
+//-------------------------------------------------------------------------------------------------
+void RA3SuppressionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "Suppressability", INI::parseReal, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_suppressability) },
+		{ "UpdateDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_updateDelay) },
+		{ "SuppressionDuration", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_suppressionDuration) },
+		{ "AttributeModifierSuppressed", INI::parseAsciiString, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_suppressedModifier) },
+		{ "AttributeModifierForceMove", INI::parseAsciiString, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_forceMoveModifier) },
+		{ "IgnoreSuppressionObjectStatus", ObjectStatusMaskType::parseFromINI, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ignoreStatus) },
+		{ "RA3UpdateDelayR4", INI::parseUnsignedInt, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ra3UpdateDelayR4) },
+		{ "RA3SuppressionDurationR4", INI::parseUnsignedInt, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ra3SuppressionDurationR4) },
+		{ "RA3SuppressedModifier", INI::parseAsciiString, nullptr, offsetof(RA3SuppressionUpdateModuleData, m_ra3SuppressedModifier) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add(dataFieldParse);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SuppressionUpdate::RA3SuppressionUpdate(Thing *thing, const ModuleData *moduleData)
+	: UpdateModule(thing, moduleData), m_suppressedUntil(0), m_suppressedOn(FALSE), m_forceMoveOn(FALSE), m_looking(FALSE)
+{
+	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SuppressionUpdate::~RA3SuppressionUpdate()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SuppressionUpdate *RA3SuppressionUpdate::of(const Object *obj)
+{
+	static const NameKeyType key = NAMEKEY("RA3SuppressionUpdate");
+	return obj ? static_cast<RA3SuppressionUpdate *>(obj->findUpdateModule(key)) : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3SuppressionUpdate::ignores() const
+{
+	const RA3SuppressionUpdateModuleData *d = getRA3SuppressionUpdateModuleData();
+	return d->m_ignoreStatus.any() && getObject()->getStatusBits().testForAny(d->m_ignoreStatus);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SuppressionUpdate::suppress(Real amount, UnsignedInt frames)
+{
+	if (amount <= 0.0f || frames == 0 || getObject()->isEffectivelyDead() || ignores())
+		return;
+	Given g;
+	g.amount = amount;
+	g.until = TheGameLogic->getFrame() + frames;
+	m_given.push_back(g);
+	if (!m_looking)
+	{
+		m_looking = TRUE;
+		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SuppressionUpdate::setModifier(const AsciiString &name, Bool &on, Bool want)
+{
+	if (on == want || name.isEmpty())
+		return;
+	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject());
+	if (pool == nullptr)
+		return;
+	if (want)
+		pool->add(name);
+	else
+		pool->remove(name);
+	on = want;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3SuppressionUpdate::update()
+{
+	const RA3SuppressionUpdateModuleData *d = getRA3SuppressionUpdateModuleData();
+	Object *obj = getObject();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (obj->isEffectivelyDead())
+	{
+		m_looking = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	Real total = 0.0f;
+	for (size_t i = 0; i < m_given.size();)
+		if (m_given[i].until <= now)
+			m_given.erase(m_given.begin() + i);
+		else
+			total += m_given[i++].amount;
+	if (ignores())
+	{
+		m_given.clear();
+		m_suppressedUntil = 0;
+	}
+	else
+	{
+		Real takes = d->m_suppressability;
+		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+			takes *= pool->multiplier(RA3AttributeModifierPool::SUPPRESSABILITY);
+		if (!m_given.empty() && total > takes)
+			m_suppressedUntil = now + std::max(d->m_suppressionDuration, 1u);
+	}
+	const Bool suppressed = m_suppressedUntil > now;
+	Bool forceMove = FALSE;
+	if (suppressed)
+	{
+		const AIUpdateInterface *ai = obj->getAI();
+		const CommandSourceType source = ai ? ai->getLastCommandSource() : CMD_FROM_AI;
+		forceMove = ai && (source == CMD_FROM_PLAYER || source == CMD_FROM_SCRIPT) && ai->isMoving() && !ai->isAttacking();
+	}
+	setModifier(d->m_suppressedModifier, m_suppressedOn, suppressed);
+	setModifier(d->m_forceMoveModifier, m_forceMoveOn, forceMove);
+	if (!suppressed)
+		m_suppressedUntil = 0;
+	if (!suppressed && m_given.empty())
+	{
+		m_looking = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	UnsignedInt sleep = std::max(d->m_updateDelay, 1u);
+	if (suppressed)
+		sleep = std::min(sleep, m_suppressedUntil - now);
+	return UPDATE_SLEEP(sleep);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SuppressionUpdate::crc(Xfer *xfer)
+{
+	UpdateModule::crc(xfer);
+	xfer->xferUnsignedInt(&m_suppressedUntil);
+	xfer->xferBool(&m_suppressedOn);
+	xfer->xferBool(&m_forceMoveOn);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SuppressionUpdate::xfer(Xfer *xfer)
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion(&version, currentVersion);
+	UpdateModule::xfer(xfer);
+	UnsignedShort count = static_cast<UnsignedShort>(m_given.size());
+	xfer->xferUnsignedShort(&count);
+	if (xfer->getXferMode() == XFER_LOAD)
+		m_given.resize(count);
+	for (Given &g : m_given)
+	{
+		xfer->xferReal(&g.amount);
+		xfer->xferUnsignedInt(&g.until);
+	}
+	xfer->xferUnsignedInt(&m_suppressedUntil);
+	xfer->xferBool(&m_suppressedOn);
+	xfer->xferBool(&m_forceMoveOn);
+	xfer->xferBool(&m_looking);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3SuppressionUpdate::loadPostProcess()
+{
+	UpdateModule::loadPostProcess();
+}
+
+//-------------------------------------------------------------------------------------------------
+// Red Alert 3's retail TheSuppressionManager ([0x00CD8D10]) global suppression pass
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+struct RA3SuppressionEntry
+{
+	Coord3D at;
+	Real radius;
+	Real amount;
+	Int frames;
+	ObjectID source;
+};
+
+struct RA3SuppressionState
+{
+	UnsignedInt next = 0;
+	UnsignedInt until = 0;
+	Bool on = FALSE;
+	Bool modifierOn = FALSE;
+};
+
+std::map<Int, std::vector<RA3SuppressionEntry> > s_ra3Entries;
+std::map<ObjectID, RA3SuppressionState> s_ra3Objects;
+
+Bool ra3SuppressionLog()
+{
+	static const Bool on = getenv("GGC_RA3_SUPPRESSION_LOG") != nullptr;
+	return on;
+}
+
+void ra3SuppressionLook(Object *obj, RA3SuppressionState &s, const RA3SuppressionUpdateModuleData &d, UnsignedInt now)
+{
+	Real sum = 0.0f;
+	const Player *mine = obj->getControllingPlayer();
+	const Coord3D *pos = obj->getPosition();
+	if (mine != nullptr)
+	{
+		for (std::map<Int, std::vector<RA3SuppressionEntry> >::const_iterator pv = s_ra3Entries.begin(); pv != s_ra3Entries.end(); ++pv)
+		{
+			Player *theirs = ThePlayerList->getNthPlayer(pv->first);
+			const Team *team = theirs != nullptr ? theirs->getDefaultTeam() : nullptr;
+			if (team == nullptr || mine->getRelationship(team) != ENEMIES)
+				continue;
+			for (const RA3SuppressionEntry &e : pv->second)
+			{
+				const Real dx = pos->x - e.at.x, dy = pos->y - e.at.y;
+				if (dx * dx + dy * dy < e.radius * e.radius)
+					sum += e.amount;
+			}
+		}
+	}
+	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj);
+	const Real limit = d.m_suppressability * (pool != nullptr ? pool->multiplier(RA3AttributeModifierPool::SUPPRESSABILITY) : 1.0f);
+	const Bool hit = sum >= limit;
+	const Bool state = hit || s.until >= now;
+	if (state == s.on)
+	{
+		if (hit)
+			s.until = now + d.m_ra3SuppressionDurationR4;
+	}
+	else
+	{
+		s.on = state;
+	}
+	if (pool != nullptr && d.m_ra3SuppressedModifier.isNotEmpty())
+	{
+		if (s.on && !s.modifierOn)
+			s.modifierOn = pool->add(d.m_ra3SuppressedModifier);
+		else if (!s.on && s.modifierOn)
+		{
+			pool->remove(d.m_ra3SuppressedModifier);
+			s.modifierOn = FALSE;
+		}
+	}
+	s.next = now + (d.m_ra3UpdateDelayR4 > 0 ? d.m_ra3UpdateDelayR4 : 1);
+	if (ra3SuppressionLog())
+		fprintf(stderr, "[ra3suppress] f%u %u %s: %.1f of %.1f%s, %s, until %u, next %u\n", now, static_cast<unsigned>(obj->getID()),
+			obj->getTemplate()->getName().str(), sum, limit, hit ? " (hit)" : "", s.on ? "suppressed" : "not", s.until, s.next);
+}
+} // namespace
+
+Bool RA3Suppression::on()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESSION_OLD");
+	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+void RA3Suppression::addEntry(const Object *firer, const Coord3D &at, Real radius, Real amount, Real seconds)
+{
+	if (firer == nullptr || firer->getControllingPlayer() == nullptr || !on())
+		return;
+	RA3SuppressionEntry e;
+	e.at = at;
+	e.radius = radius;
+	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(firer))
+		e.radius *= pool->multiplier(RA3AttributeModifierPool::AREA_OF_EFFECT);
+	e.amount = amount;
+	e.frames = static_cast<Int>(ceilf(15.0f * seconds));
+	e.source = firer->getID();
+	s_ra3Entries[static_cast<Int>(firer->getControllingPlayer()->getPlayerIndex())].push_back(e);
+	if (ra3SuppressionLog())
+		fprintf(stderr, "[ra3suppress] f%u entry of player %d by %u at %.1f %.1f: %.1f within %.1f, %d frames\n", TheGameLogic->getFrame(),
+			static_cast<int>(firer->getControllingPlayer()->getPlayerIndex()), static_cast<unsigned>(e.source), at.x, at.y, amount, e.radius, static_cast<int>(e.frames));
+}
+
+void RA3Suppression::created(const Object *obj)
+{
+	if (obj == nullptr || !on() || RA3SuppressionUpdate::of(obj) == nullptr)
+		return;
+	RA3SuppressionState &s = s_ra3Objects[obj->getID()];
+	s = RA3SuppressionState();
+	s.next = TheGameLogic->getFrame() + 1;
+}
+
+void RA3Suppression::update()
+{
+	if (!on())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (std::map<Int, std::vector<RA3SuppressionEntry> >::iterator pv = s_ra3Entries.begin(); pv != s_ra3Entries.end(); ++pv)
+	{
+		std::vector<RA3SuppressionEntry> &v = pv->second;
+		for (size_t i = 0; i < v.size();)
+		{
+			if (--v[i].frames == 0)
+			{
+				v[i] = v.back();
+				v.pop_back();
+			}
+			else
+			{
+				++i;
+			}
+		}
+	}
+	for (std::map<ObjectID, RA3SuppressionState>::iterator it = s_ra3Objects.begin(); it != s_ra3Objects.end();)
+	{
+		Object *obj = TheGameLogic->findObjectByID(it->first);
+		if (obj == nullptr)
+		{
+			it = s_ra3Objects.erase(it);
+			continue;
+		}
+		RA3SuppressionState &s = it->second;
+		++it;
+		if (now < s.next || obj->isEffectivelyDead())
+			continue;
+		if (obj->isDisabled())
+		{
+			s.next = now + 1;
+			continue;
+		}
+		RA3SuppressionUpdate *mod = RA3SuppressionUpdate::of(obj);
+		if (mod == nullptr)
+			continue;
+		ra3SuppressionLook(obj, s, *mod->getRA3SuppressionUpdateModuleData(), now);
+	}
+}
+
+void RA3Suppression::reset()
+{
+	s_ra3Entries.clear();
+	s_ra3Objects.clear();
+}
+
+Bool RA3Suppression::isSuppressed(const Object *obj)
+{
+	if (obj == nullptr)
+		return FALSE;
+	std::map<ObjectID, RA3SuppressionState>::const_iterator it = s_ra3Objects.find(obj->getID());
+	return it != s_ra3Objects.end() && it->second.on;
+}

@@ -98,8 +98,10 @@ void CC3TemporaryOwnerSpecialPower::doSpecialPowerAtObject( Object *obj, Unsigne
 	const CC3TemporaryOwnerSpecialPowerModuleData *d = getCC3TemporaryOwnerSpecialPowerModuleData();
 	Object *user = getObject();
 	// (as the base class would not go on: paused, disabled)
+	DisabledMaskType dis = user ? user->getDisabledFlags() : DisabledMaskType();
+	dis.set(DISABLED_HELD, 0);
 	if (obj == nullptr || obj == user || obj->isEffectivelyDead() || user->isEffectivelyDead() || m_pausedCount > 0 ||
-	    isBlockedByDisabled())
+	    dis.any())
 		return;
 	if (d->m_filter.isSet() && !d->m_filter.matches(obj, user))
 	{

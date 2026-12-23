@@ -43,7 +43,7 @@
 #include "Common/PlayerList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/CreateModule.h"
-#include "GameLogic/Module/RA3Construction.h"	// OpenCNC (rules 4, E48: RA3BuildingDestruction::setUpPieces)
+#include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E131 12-01, SD-4): Pathfinder::ra3Rules4Game
 #include "Common/LogicSwitch.h"		// GGC_LOGIC_ENV
 #include "Common/ProductionPrerequisite.h"
@@ -455,7 +455,7 @@ AsciiString TheThingTemplateBeingParsedName;
 			thingTemplate->copyFrom(reskinTmpl);
 			thingTemplate->setCopiedFromDefault();
 			thingTemplate->setReskinnedFrom(reskinTmpl);
-			ini->initFromINI( thingTemplate, thingTemplate->getReskinFieldParse() );
+			thingTemplate->initReskinFromINI( ini );
 		}
 		else
 		{
@@ -465,7 +465,7 @@ AsciiString TheThingTemplateBeingParsedName;
 	}
 	else
 	{
-		ini->initFromINI( thingTemplate, thingTemplate->getFieldParse() );
+		thingTemplate->initFromINI( ini );
 	}
 
 	thingTemplate->validate();

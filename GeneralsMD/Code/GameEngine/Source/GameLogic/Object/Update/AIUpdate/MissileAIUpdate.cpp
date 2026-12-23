@@ -49,6 +49,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameClient/ParticleSys.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
 
 const Real BIGNUM = 99999.0f;
 
@@ -196,7 +197,7 @@ void MissileAIUpdate::projectileLaunchAtObjectOrPosition(
 	m_detonationWeaponTmpl = detWeap;
 	m_extraBonusFlags = launcher ? launcher->getWeaponBonusCondition() : 0;
 
-	Weapon::positionProjectileForLaunch(getObject(), launcher, wslot, specificBarrelToUse);
+	RA3Weapon::positionProjectileForLaunch(getObject(), launcher, wslot, specificBarrelToUse);
 
 	projectileFireAtObjectOrPosition( victim, victimPos, detWeap, exhaustSysOverride );
 

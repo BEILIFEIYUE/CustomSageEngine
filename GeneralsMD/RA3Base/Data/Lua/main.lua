@@ -69,6 +69,31 @@ local function check()
     end
   else
     ui.hide("tacticalhud")
+    local cm = game.campaignMission and game.campaignMission()
+    if cm and cm.wasCampaign then
+      game.clearCampaignReturn()
+      played, replaying = false, false
+      if cm.lastWon and cm.mission < (cm.missionCount or 9) and shell.has("missionbriefing") then
+        if shell.start("missionbriefing", {
+          faction = cm.faction,
+          mission = cm.mission + 1,
+          difficulty = cm.difficulty,
+          stage = "intro",
+        }) then
+          return
+        end
+      end
+      if shell.has("chapterselect") and shell.start("chapterselect", { faction = cm.faction }) then
+        return
+      end
+      if shell.has("objectivesbriefing") and shell.start("objectivesbriefing", {
+        faction = cm.faction,
+        mission = cm.mission,
+        difficulty = cm.difficulty,
+      }) then
+        return
+      end
+    end
     local tut = game.tutorial and game.tutorial()
     if tut and tut.wasTutorial then
       game.clearTutorialReturn()
@@ -94,5 +119,5 @@ local function check()
   end
 end
 
-ui.every(100, check)
+ui.every(16, check)
 check()

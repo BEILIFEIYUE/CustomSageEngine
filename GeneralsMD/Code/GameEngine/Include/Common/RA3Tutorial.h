@@ -45,6 +45,7 @@
 #include <vector>
 
 class AsciiString;
+class RA3AptCanvas;
 
 namespace RA3Tutorial
 {
@@ -122,6 +123,27 @@ struct AbilityRef
 	std::string command;		///< LogicCommand / CommandButton name ("Command_UnPackAlliedMCV", ...)
 };
 
+struct DisplayedTimer
+{
+	std::string key;			///< normalized timer/counter key
+	std::string rawName;		///< raw script timer/counter name
+	std::string labelKey;		///< CSF localized label ("SCRIPT:A01_TIMER_01")
+};
+
+struct DisplayedCounter
+{
+	std::string key;			///< normalized counter key
+	std::string rawName;		///< raw script counter name
+	std::string labelKey;		///< CSF localized label ("SCRIPT:A01_Javelin_Counter")
+};
+
+struct SubtitleLine
+{
+	std::string keyOrText;		///< CSF key or literal subtitle text
+	unsigned addedMs = 0;		///< wall-clock timestamp when pushed (for smooth upward scroll)
+	unsigned expireFrame = 0;	///< 0 = until cleared
+};
+
 struct State
 {
 	bool active = false;		///< true while a tutorial mission (or preview) is running
@@ -130,8 +152,9 @@ struct State
 	int lastLesson = 0;			///< 1..6 of the tutorial just left
 
 	std::string tutorialText;	///< current DISPLAY_TUTORIAL_TEXT string key/text ("" = hidden)
-	std::string subtitle;		///< current dialog subtitle CSF key or literal text ("" = hidden)
+	std::string subtitle;		///< latest dialog subtitle CSF key or literal text ("" = hidden)
 	unsigned subtitleExpireFrame = 0;
+	std::vector<SubtitleLine> subtitleLines; ///< UISubtitleDisplay scrolling history (up to LineCount=8, HoldTime=20s)
 	int nextObjectiveOrder = 1;
 	std::vector<InfoBox> infoBoxes;
 
@@ -172,6 +195,12 @@ struct State
 
 	std::set<std::string> propositions;		///< active UI_STATE_PROPOSITION_STATE names
 	std::set<std::string> triggeredEvents;	///< PLAYER_TRIGGERED_SCRIPT_EVENT names fired
+
+	bool countdownTimerDisplayEnabled = true;
+	std::vector<DisplayedTimer> displayedTimers;
+	std::vector<DisplayedCounter> displayedCounters;
+	std::string militaryCaption;
+	unsigned militaryCaptionExpireFrame = 0;
 };
 
 // --- Front-end catalogue & persistence ---
@@ -208,6 +237,8 @@ void hideTutorialText();
 
 void showSubtitle(const char *keyOrText, unsigned durationFrames);
 void clearSubtitle();
+bool hasVisibleSubtitles();
+void drawSubtitles(RA3AptCanvas &canvas, float x0, float y0, float x1, float y1, unsigned int color);
 
 void showInfoBox(const char *key, ObjectID objectId, const Coord3D *pos, const char *message, float durationSec, const char *image);
 void removeInfoBox(const char *key, ObjectID objectId = INVALID_ID);
@@ -223,8 +254,9 @@ void setDisableBuildButton(const char *templateName, bool disable);
 void setDisableAbilityButton(const char *unitName, ObjectID objectId, const char *commandName, bool disable);
 void setDisablePowerButton(const char *powerName, bool disable);
 
-void defineObjective(const char *id, const char *title, const char *description, const char *category, bool bonus);
+void defineObjective(const char *id, const char *title, const char *description, const char *category, bool bonus, bool initialActive = false);
 void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup = true);
+void setObjectiveCategory(const char *id, const char *category);
 void linkObjectiveObject(const char *id, ObjectID objectId);
 void linkObjectivePosition(const char *id, const Coord3D &pos);
 void unlinkObjective(const char *id);
@@ -232,10 +264,19 @@ void ackPopup(unsigned serial);
 
 void defineHotSpot(const char *id, const char *title, const char *description);
 void setHotSpotVisible(const char *id, bool visible);
+void setHotSpotActiveness(const char *id, bool active);
 void linkHotSpotObject(const char *id, ObjectID objectId);
 void linkHotSpotPosition(const char *id, const Coord3D &pos);
+void unlinkHotSpot(const char *id);
 bool activateHotSpot(const char *id);
 void deactivateHotSpot(const char *id);
+
+void showCountdownTimer(const char *timerName, const char *labelKey);
+void hideCountdownTimer(const char *timerName);
+void setCountdownTimerDisplayEnabled(bool enabled);
+void showCounter(const char *counterName, const char *labelKey);
+void hideCounter(const char *counterName);
+void showMilitaryCaption(const char *keyOrText, float durationSec);
 
 void setLetterbox(bool on, bool withRadar);
 void fadeToBlack(float seconds);

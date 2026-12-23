@@ -96,11 +96,10 @@ class UpdateModuleInterface;
 class UpgradeModule;
 class UpgradeModuleInterface;
 class UpgradeTemplate;
+class ObjectExtension;
 
 class ObjectHeldHelper;
 class ObjectDisabledHelper;
-class RA3AttributeModifierPool;
-class RA3WeaponStatuses;
 class ObjectSMCHelper;
 class ObjectRepulsorHelper;
 class StatusDamageHelper;
@@ -180,7 +179,7 @@ public:
 
 	void updateObjValuesFromMapProperties(Dict* properties);			///< Brings in properties set in the editor.
 	/// OpenCNC (2026-11-04): the drawable's part of that (time of day, weather, the ambient sound), also for a drawable
-	/// without an object (Red Alert 3's ambient sounds, GameLogic::startNewGame)
+	/// without an object (a map's ambient sounds, GameLogic::startNewGame)
 	static void updateDrawableValuesFromMapProperties(Drawable *drawable, Dict *properties);
 
 	// ids and binding
@@ -240,6 +239,8 @@ public:
 	void createVeterancyLevelFX(VeterancyLevel oldLevel, VeterancyLevel newLevel);
 	ExperienceTracker* getExperienceTracker() {return m_experienceTracker;}
 	const ExperienceTracker* getExperienceTracker() const {return m_experienceTracker;}
+	/// what a later engine's object has over this one (Zero Hour's: nullptr)
+	ObjectExtension *getExtension() const { return m_extension; }
 	VeterancyLevel getVeterancyLevel() const;
 
 	inline const AsciiString& getName() const { return m_name; }
@@ -255,8 +256,8 @@ public:
 
 	Player* getControllingPlayer() const;
 	Relationship getRelationship(const Object *that) const;
-	/// (OpenCNC, R11.4) while the interface weighs an order on an object the local player sees only in the fog (Red Alert
-	/// 3's pictures of what he last saw: its cursor, the order it makes), that object counts as being of the team it was
+	/// (OpenCNC, R11.4) while the interface weighs an order on an object the local player sees only in the fog (a later
+	/// game's pictures of what he last saw: its cursor, the order it makes), that object counts as being of the team it was
 	/// then: its player and its relationships (getControllingPlayer, getRelationship). Set and cleared by the interface
 	/// around that (CommandTranslator::evaluateContextCommand); never set while the logic runs. Null: none
 	static void setSeenTeam(const Object *obj, Team *team);
@@ -303,8 +304,10 @@ public:
 	const std::vector<ContainModuleInterface *>& getContains() const { return m_contains; }
 	ContainModuleInterface* getContainFor( const Object *rider, Bool checkCapacity = FALSE ) const;
 	ContainModuleInterface* findContainingModule( const Object *rider ) const;
-	static Bool ra3MultiContainOn();
   StealthUpdate*          getStealth() const { return m_stealth; }
+	Bool                    isDisguised() const;
+	const ThingTemplate*    getDisguisedTemplate() const;
+	Int                     getDisguisedPlayerIndex() const;
 	SpawnBehaviorInterface* getSpawnBehaviorInterface() const;
 	ProjectileUpdateInterface* getProjectileUpdateInterface() const;
 
@@ -315,9 +318,8 @@ public:
 
 	inline AIUpdateInterface *getAI() { return m_ai; }
 	inline const AIUpdateInterface* getAI() const { return m_ai; }
-	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 7AF220's obj+0x374) another of its AI modules is its AI now (AIUpdateInterface::ra3SwapTo,
-	/// RA3ToggleAbilityUpdate's load)
-	inline void ra3SetAI( AIUpdateInterface *ai ) { m_ai = ai; }
+	/// another of its AI modules is its AI now
+	inline void setAI( AIUpdateInterface *ai ) { m_ai = ai; }
 
 	inline PhysicsBehavior* getPhysics() { return m_physics; }
 	inline const PhysicsBehavior* getPhysics() const { return m_physics; }
@@ -404,7 +406,6 @@ public:
 	Bool canCrushOrSquish(Object *otherObj, CrushSquishTestType testType = TEST_CRUSH_OR_SQUISH) const;
 	UnsignedByte getCrusherLevel() const;
 	UnsignedByte getCrusherLevelAgainst(const Object *victim) const;
-	Int getRA3CrushKillDelayMsAgainst(const Object *crusher) const;
 	UnsignedByte getCrushableLevel() const;
 
 	Bool hasUpgrade( const UpgradeTemplate *upgradeT ) const ;			///< does this object already have this upgrade
@@ -503,49 +504,19 @@ public:
 	Real getLargestWeaponRange() const;
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
 
-	Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const { return m_weaponSet.getWeaponInWeaponSlot(wslot); }
-	/// OpenCNC: Red Alert 3's weapon slots that fire besides the current weapon (WeaponSet::fireIndependentWeapons)
-	UnsignedInt getIndependentWeaponSlots() const { return m_weaponSet.getIndependentSlots(); }
-	/// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) the Red Alert 3 slot ID of an engine slot in its weapon set (WeaponSet::getRA3SlotIdOf)
-	Int getRA3SlotIdOf(WeaponSlotType wslot) const { return m_weaponSet.getRA3SlotIdOf(wslot); }
-	Bool isRA3HardpointSlotOf(WeaponSlotType wslot) const { return m_weaponSet.isRA3HardpointSlotOf(wslot); }
-	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its weapon set has AllowInterleavedFiring (Weapon::ra3InterleaveHolds)
-	Bool isRA3InterleavedFiring() const { return m_weaponSet.isRA3InterleavedFiring(); }
-	/// (rules 4, E252 12-14, KNOCK_NOFIRE: R51-05, 759DF0 asked for each slot, E2) none while it is thrown or lies (ra3KnockHoldsFire)
-	void fireIndependentWeapons(Object *victim) { if (!ra3KnockHoldsFire()) m_weaponSet.fireIndependentWeapons(this, victim); }
-	/// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0 for its interleaved slot in the fire round (WeaponSet::ra3InterleavePick), and
-	/// the AI's own current weapon put back after it
-	void ra3InterleavePick() { m_weaponSet.ra3InterleavePick(this); }
-	void ra3InterleaveRestore() { m_weaponSet.ra3InterleaveRestore(); }
-	/// (rules 4, E253 12-14, INTERLEAVE_PICK_AFTER) the pick again after the PreFire step (WeaponSet::ra3InterleaveRepick)
-	void ra3InterleaveRepick() { m_weaponSet.ra3InterleaveRepick(this); }
-	/// (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0, R51C-72-3, E2 + E1) every weapon of its slots, the parked too, marked for
-	/// armor (its owner's id): the mark cleared (WeaponSet::ra3ClearMarks)
-	void ra3ClearWeaponMarks(ObjectID armor) { m_weaponSet.ra3ClearMarks(armor); }
-	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28) its parked weapons' step, the first frame one's Fire
-	/// ends, the one named for a toggle's reload (WeaponSet::ra3ParkedStep / ra3ParkedEnterPending / ra3ParkedTake)
-	void ra3ParkedStep() { m_weaponSet.ra3ParkedStep(this); }
-	UnsignedInt ra3ParkedEnterPending() const { return m_weaponSet.ra3ParkedEnterPending(); }
-	Weapon *ra3ParkedTake(const AsciiString &name, std::vector<Weapon *> &taken) { return m_weaponSet.ra3ParkedTake(name, taken); }
-	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet.getNthCommandSourceMask( wSlot ); }
+	Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const { return m_weaponSet->getWeaponInWeaponSlot(wslot); }
+	WeaponSet *getWeaponSet() const { return m_weaponSet; }
+	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet->getNthCommandSourceMask( wSlot ); }
 
 	// see if this current weapon set's weapons has shared reload times
-	Bool isReloadTimeShared() const { return m_weaponSet.isSharedReloadTime(); }
+	Bool isReloadTimeShared() const { return m_weaponSet->isSharedReloadTime(); }
 
 	Weapon* getCurrentWeapon(WeaponSlotType* wslot = nullptr);
 	const Weapon* getCurrentWeapon(WeaponSlotType* wslot = nullptr) const;
 	void setFiringConditionForCurrentWeapon() const;
-	void clearRA3WeaponFiringConditions();	///< OpenCNC (Red Alert 3): no weapon's firing pose on the model (its attack has ended)
-	/// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) the weapons' states as at this frame's start (the original's stealth test reads the
-	/// weapon model conditions there, R49A-1): the slot's (0 Ready, 1 PreFire, 2 Fire, 3 CoolDown, 5 Reload; -1 not known: no drawable, or
-	/// not the weapon model conditions' way); any not Ready (1 / 0; -1 not known)
-	Int ra3WeaponStateAtFrameStart( Int slot ) const;
-	Int ra3WeaponBusyAtFrameStart() const;
 	void adjustModelConditionForWeaponStatus();	///< Check to see if I should change my model condition.
-	/// OpenCNC (rules 4, E232 12-12, the third cycle's L6 BLINDFIRE_NORANGE) ra3NoRange: no range test (Weapon::ra3FireWeaponNoRange:
-	/// TurretAI's BlindFire shot, as 79BDE0 asks none); FALSE: as before
-	void fireCurrentWeapon(Object *target, Bool ra3NoRange = FALSE);
-	void fireCurrentWeapon(const Coord3D* pos, Bool ra3NoRange = FALSE);
+	void fireCurrentWeapon(Object *target, Bool noRange = FALSE);	///< noRange: no range test (an object with an extension)
+	void fireCurrentWeapon(const Coord3D* pos, Bool noRange = FALSE);
 	void preFireCurrentWeapon( const Object *victim );
 	UnsignedInt getLastShotFiredFrame() const;					///< Get the frame a shot was last fired on
 	ObjectID getLastVictimID() const;						///< Get the last victim we shot at
@@ -597,87 +568,11 @@ public:
 
 	void setWeaponSetFlag(WeaponSetType wst);
 	void clearWeaponSetFlag(WeaponSetType wst);
-	void setRA3WeaponSetFlag(WeaponSetType wst, Bool on);	///< OpenCNC (Red Alert 3): a flag without a model condition, when it changes
-	void setRA3WeaponSetFlags(const WeaponSetFlags &which, const WeaponSetFlags &on);	///< OpenCNC (R5.8): several of them at once
-	void ra3RefreshNativeWeaponSet();	///< OpenCNC: re-evaluates native linear weapon slots when status/upgrade changes
-	/// OpenCNC (Red Alert 3, R5.7): thrown down (a shockwave): it lies (STUNNED) until that frame, then gets up
-	/// (STUNNED_STANDING_UP) until it may act again (DISABLED_PARALYZED ends); checkDisabledStatus. Saved from Object's version 10 (E226 12-11).
-	void setRA3StandUpFrame(UnsignedInt frame) { m_ra3StandUpFrame = frame; }
-	UnsignedInt getRA3StandUpFrame() const { return m_ra3StandUpFrame; }	///< 0: not thrown down
-	/// (OpenCNC, 11-02) the frame a knock-down's paralysis ends (WeaponEffect's shock): kept when another source lets go
-	void setRA3KnockdownUntil(UnsignedInt frame) { m_ra3KnockdownUntil = frame; }
-	UnsignedInt getRA3KnockdownUntil() const { return m_ra3KnockdownUntil; }
-	/// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10, r49_result_B-cont 9-1: 778D00 / 757840 / 757950 /
-	/// 757A10 / 771420 call no 7AE860 / 745A50 / 7274C0, E2; they set the model conditions STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP
-	/// only (+0xBC bits 4..6), lying trunc(+32 x 15), E1; t39b: a move given while it lies runs, E3 (E252 12-14, R51A-21: t39b, t22g-2's
-	/// debris trace, has no knock-down in it: E0)) a Red Alert 3 game of rules 4 with
-	/// GGC_RA3_KNOCKDOWN_NODISABLE_OLD not 1: a knock-down (WeaponEffect's shock) puts no disable; its look runs on its own frames
-	/// (m_ra3StandUpFrame, m_ra3KnockdownUntil: checkDisabledStatus, asked by GameLogic's end of the frame: ra3KnockTicks)
-	static Bool ra3KnockNoDisableOn();
-	/// (E226 12-11) lying or getting up after a knock-down: with ra3KnockNoDisableOn its own frames, else DISABLED_PARALYZED (the HEAD's)
-	Bool ra3KnockLies() const { return ra3KnockNoDisableOn() ? m_ra3KnockdownUntil != 0 : isDisabledByType( DISABLED_PARALYZED ); }
-	/// (E226 12-11) GameLogic's end of the frame asks checkDisabledStatus for it too: not disabled, its knock-down's look to run
-	Bool ra3KnockTicks() const { return m_ra3KnockdownUntil != 0 && ra3KnockNoDisableOn(); }
-	/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, r51_result_A-cont 4-2 (a): 759DF0's third gate,
-	/// 759E21-759E36, the shooter's MC 228 STUNNED_FLAILING / 229 STUNNED (+0xBC bits 4 / 5) -> 759E09 returns 0, the exit of "no target" and
-	/// NO_ATTACK, E2, checked again by the analysis session) with ra3KnockNoDisableOn, GGC_RA3_KNOCK_NOFIRE_OLD not 1: no fire request while
-	/// it is thrown or lies. So E226's "a knock-down fires as ever" was ours, off the original's
-	static Bool ra3KnockNoFireOn();
-	/// (E252, KNOCK_NOFIRE) thrown or lying: from the throw (ShockEffect) to its stand-up frame (m_ra3StandUpFrame set, MC 228 / 229 on;
-	/// checkDisabledStatus clears it as STUNNED_STANDING_UP goes on); getting up (230) holds nothing. Asked by the fire requests: RA3FsmTable.cpp
-	/// weaponSetFireNow, TurretAI.cpp (AIM, the busy 10), fireIndependentWeapons
-	Bool ra3KnockHoldsFire() const;
-	/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05 = R51A-18, r51_result_A-cont 4-2 (b): 7A9870-7A99A0,
-	/// called at 7DA106, E2) with ra3KnockNoDisableOn, GGC_RA3_KNOCK_AI_FREEZE_OLD not 1: knocked down (its mark, the physics' +0xE0: lying
-	/// and getting up) its AI's machine is not updated (AIUpdateInterface::update). So E226's "its AI runs once it is down" was ours
-	static Bool ra3KnockAiFreezeOn();
-	/// (E252, KNOCK_AI_FREEZE) knocked down, its machine held: from the throw to the knock-down's end (m_ra3KnockdownUntil; in the air
-	/// AIUpdateInterface's ra3InFlightNow holds it as before)
-	Bool ra3KnockFreezesAi() const { return m_ra3KnockdownUntil != 0 && ra3KnockAiFreezeOn(); }
-	/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5) a Red Alert 3 game of rules 4 with
-	/// GGC_RA3_FREEZE_TYPE_OLD not 1: the freeze's disable (RA3SecondaryDamageTracker, kept in the SUBDUED slot, which nothing else of Red
-	/// Alert 3 sets) read as the original's type 1 USER_PARALYZED (ours PARALYZED) where ours tells them apart
-	static Bool ra3FreezeTypeOn();
-	/// OpenCNC (rules 4, E178 12-06, SYS-2: Object_onFrame 78E560 -> Object_savePose 6E0030, E1) the original's pose history: each frame
-	/// after segment 1 (RA3ShieldSphereUpdate::ra3FrameStart) the position saved the frame before becomes the last one (+0x21C, +0x235)
-	/// and the position now is saved (+0x1E8's translation, the frame +0x218, +0x234). Not saved in a game (E0: the original's Object
-	/// xfer not found; its constructor 7C1C90 clears them)
-	void ra3SavePose( UnsignedInt frame );
-	Bool ra3PoseHasSaved() const { return m_ra3PoseHasSaved; }
-	UnsignedInt ra3PoseStamp() const { return m_ra3PoseStamp; }
-	/// 6DAB30's start of a projectile's step: the last one (+0x21C) when there is one, else where it is
-	const Coord3D &ra3PoseLast() const { return m_ra3PoseHasLast ? m_ra3PoseLast : *getPosition(); }
-	/// 6FD340 (E1): its speed a frame by the pose history; steppedNow (STAND-IN for the mover's own step this frame, +0x236): where it
-	/// is less where it was at the frame's start
-	void ra3PoseVelocity( Coord3D &v, Bool steppedNow ) const;
-	/// OpenCNC (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE: R49-19 = R49B-15, 6DD370, tu27.c E1 + the callers'
-	/// pushes E2; R50-36 = R50B-24, E2: not saved) the original's two view cells (+0x23C: {target id, frame, result} x 2; +0x254 the cell a
-	/// new target takes), cleared at construction (7C1DF6) and written by 6DD370 alone (RA3FsmTable.cpp lineOfSightCached): never let go,
-	/// one target a cell whatever the weapon. ra3LosCacheFind: TRUE = the target's cell, computed within maxAge (maxAge + its frame >= now:
-	/// its result as it is); FALSE = the cell to compute it into (its own cell when it is there, else the one +0x254 names). Not saved,
-	/// not in the CRC (as the original's: empty after a load)
-	Bool ra3LosCacheFind( ObjectID id, UnsignedInt maxAge, UnsignedInt now, Int &cell ) const
-	{
-		for ( cell = 0; cell < 2; ++cell )
-			if ( m_ra3LosCacheId[cell] == id )
-				return maxAge + m_ra3LosCacheFrame[cell] >= now;
-		cell = m_ra3LosCacheNext;
-		return FALSE;
-	}
-	Bool ra3LosCacheClear( Int cell ) const { return m_ra3LosCacheClear[cell]; }
-	/// (E242, LOS_CACHE) 6DD370's write: the cell's target, the frame now, the result; the next new target takes the other cell
-	void ra3LosCacheStore( Int cell, ObjectID id, UnsignedInt now, Bool clear ) const
-	{
-		m_ra3LosCacheId[cell] = id;
-		m_ra3LosCacheFrame[cell] = now;
-		m_ra3LosCacheClear[cell] = clear;
-		m_ra3LosCacheNext = 1 - cell;
-	}
 	inline Bool testWeaponSetFlag(WeaponSetType wst) const { return m_curWeaponSetFlags.test(wst); }
 	inline const WeaponSetFlags& getWeaponSetFlags() const { return m_curWeaponSetFlags; }
-	Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ){ return m_weaponSet.setWeaponLock( weaponSlot, lockType ); }
-	void releaseWeaponLock(WeaponLockType lockType){ m_weaponSet.releaseWeaponLock(lockType); }
-	Bool isCurWeaponLocked() const { return m_weaponSet.isCurWeaponLocked(); }
+	Bool setWeaponLock( WeaponSlotType weaponSlot, WeaponLockType lockType ){ return m_weaponSet->setWeaponLock( weaponSlot, lockType ); }
+	void releaseWeaponLock(WeaponLockType lockType){ m_weaponSet->releaseWeaponLock(lockType); }
+	Bool isCurWeaponLocked() const { return m_weaponSet->isCurWeaponLocked(); }
 
 	void setArmorSetFlag(ArmorSetType ast);
 	void clearArmorSetFlag(ArmorSetType ast);
@@ -710,12 +605,6 @@ public:
 
 	ObjectShroudStatus getShroudedStatus(Int playerIndex) const;
 
-	/// (OpenCNC) a Red Alert 3 object's attribute modifiers (RA3AttributeModifierPool sets it); none for Zero Hour's
-	RA3AttributeModifierPool *getRA3AttributeModifierPool() const { return m_ra3AttributeModifiers; }
-	void setRA3AttributeModifierPool(RA3AttributeModifierPool *pool) { m_ra3AttributeModifiers = pool; }
-	RA3WeaponStatuses *getRA3WeaponStatuses() const { return m_ra3WeaponStatuses; }	///< (OpenCNC, R5.9)
-	void setRA3WeaponStatuses(RA3WeaponStatuses *ws) { m_ra3WeaponStatuses = ws; }
-
 	DisabledMaskType getDisabledFlags() const { return m_disabledMask; }
 	Bool isDisabled() const { return m_disabledMask.any(); }
 	Bool clearDisabled( DisabledType type );
@@ -730,15 +619,6 @@ public:
 
 	//Checks any timers and clears disabled statii that have expired.
 	void checkDisabledStatus();
-	/// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52: 745E10, called by Object_onFrame
-	/// 78E560 (78E5C8) at segment 1's end, before the frame's module updates, E2; t52a: a Guardian EMPed at 47958 till 48108, off in
-	/// 48108, E3) a Red Alert 3 game of rules 4 with GGC_RA3_DISABLE_EXPIRY_OLD not 1: the disabled types whose frame has come go off
-	/// before the frame's updates (GameLogic::update's pass: ra3ExpireDisabled), not at the frame's end
-	static Bool ra3DisableExpiryOn();
-	/// (E271, DISABLE_EXPIRY) that pass, for this object: each disabled type with now >= its frame cleared (clearDisabled: 745A50). The
-	/// knock-down's two frames (m_ra3StandUpFrame, m_ra3KnockdownUntil) are not looked at: they stay with the frame's end
-	/// (checkDisabledStatus), as the PARALYZED a knock-down of the old way holds
-	void ra3ExpireDisabled();
 
 	//When an AIAttackState is over, it needs to clean up any weapons that might be in leech range mode
 	//or else those weapons will have unlimited range!
@@ -779,6 +659,8 @@ public:
 	void friend_adjustPowerForPlayer( Bool incoming );
 
 protected:
+
+	friend class ObjectExtension;
 
 	void setOrRestoreTeam( Team* team, Bool restoring );
 
@@ -875,19 +757,6 @@ private:
 	Real					m_shroudRange;										///< like looking range, this is how far I shroud others' looks
 
 	DisabledMaskType	m_disabledMask;
-	RA3AttributeModifierPool *m_ra3AttributeModifiers = nullptr;	///< (OpenCNC) getRA3AttributeModifierPool
-	RA3WeaponStatuses *m_ra3WeaponStatuses = nullptr;	///< (OpenCNC) getRA3WeaponStatuses
-	UnsignedInt				m_ra3StandUpFrame = 0;	///< (OpenCNC) setRA3StandUpFrame
-	UnsignedInt				m_ra3KnockdownUntil = 0;	///< (OpenCNC) setRA3KnockdownUntil
-	Coord3D					m_ra3PoseSaved = { 0.0f, 0.0f, 0.0f };	///< (E178 12-06, SYS-2) ra3SavePose: the position saved (+0x1E8)
-	Coord3D					m_ra3PoseLast = { 0.0f, 0.0f, 0.0f };	///< (E178, SYS-2) the one saved before it (+0x21C)
-	UnsignedInt				m_ra3PoseStamp = 0;	///< (E178, SYS-2) the frame of the last save (+0x218)
-	Bool					m_ra3PoseHasSaved = FALSE;	///< (E178, SYS-2) +0x234
-	Bool					m_ra3PoseHasLast = FALSE;	///< (E178, SYS-2) +0x235
-	mutable ObjectID		m_ra3LosCacheId[2] = { INVALID_ID, INVALID_ID };	///< (E242 12-13, L8 LOS_CACHE) 6DD370's cells: the target (+0x23C)
-	mutable UnsignedInt		m_ra3LosCacheFrame[2] = { 0, 0 };	///< (E242, LOS_CACHE) the frame each was computed in (+0x240 / +0x24C)
-	mutable Bool			m_ra3LosCacheClear[2] = { FALSE, FALSE };	///< (E242, LOS_CACHE) its result (+0x244 / +0x250)
-	mutable Int				m_ra3LosCacheNext = 0;	///< (E242, LOS_CACHE) the cell a new target takes (+0x254; not saved)
 	UnsignedInt				m_disabledTillFrame[ DISABLED_COUNT ];
 
 	UnsignedInt		m_smcUntil;
@@ -936,15 +805,11 @@ private:
 	MAKE_DLINK(Object, TeamMemberList)			///< other Things that are members of the same team
 
 	// Weapons & Damage -------------------------------------------------------------------------------------------------
-	WeaponSet											m_weaponSet;
+	WeaponSet*										m_weaponSet;
 	WeaponSetFlags								m_curWeaponSetFlags;
 	WeaponBonusConditionFlags			m_weaponBonusCondition;
-	Byte													m_lastWeaponCondition[WEAPONSLOT_COUNT];
-	Byte m_ra3WeaponState[WEAPONSLOT_COUNT];	///< OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) each slot's state as its machine entered it (as m_lastWeaponCondition, but an attack's end does not clear it; not saved)
-	Byte m_ra3WeaponStateBefore[WEAPONSLOT_COUNT];	///< (E233) m_ra3WeaponState before this frame's first change (not saved: read in that frame only)
-	UnsignedInt m_ra3WeaponStateBeforeFrame;	///< (E233) the frame it was kept in (0xFFFFFFFF: none)
-	void ra3KeepWeaponStateBefore();	///< (E233) keep it, on this frame's first change
-	void ra3NoteWeaponState( Int slot );	///< (E233) m_ra3WeaponState[slot] = m_lastWeaponCondition[slot] (after a state entered)
+	std::vector<Byte>							m_lastWeaponCondition;	///< one a slot of the weapon set
+	ObjectExtension*							m_extension;	///< a later engine's own (nullptr: Zero Hour's object)
 
 	SpecialPowerMaskType					m_specialPowerBits; ///< bits determining what kind of special abilities this object has access to.
 

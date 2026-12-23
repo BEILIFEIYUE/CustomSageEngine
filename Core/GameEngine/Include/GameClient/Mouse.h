@@ -253,6 +253,28 @@ public:
 		// OpenCNC (Red Alert 3, 2026-10-29): the Chrono Swap's two picks (its button's AdditionalValidTargetCursor)
 		RA3_CHRONO_SWAP_SELECT,
 		RA3_CHRONO_SWAP_TELEPORT,
+		// OpenCNC (Red Alert 3, Phase 3 Tactical UI & Cursors): full retail MouseCursors.xml table
+		RA3_CLEAR_GARRISON,
+		RA3_CALL_AIRSTRIKE,
+		RA3_GET_CRATE,
+		RA3_MINE_ORE,
+		RA3_FORCE_MOVETO,
+		RA3_FORCE_ATTACKMOVETO,
+		RA3_REVERSE_MOVETO,
+		RA3_CHARGE_DEFENSES,
+		RA3_TELESTRATOR_DRAW,
+		RA3_PING_RADAR,
+		RA3_ENTER_TEXT,
+		RA3_PLACE_MP_BEACON_ATTACHED,
+		RA3_PLACE_ASSAULT_BEACON,
+		RA3_PLACE_ASSAULT_BEACON_ATTACHED,
+		RA3_PLACE_HOLD_BEACON,
+		RA3_PLACE_HOLD_BEACON_ATTACHED,
+		RA3_INFILTRATE_VISION_STRUCTURE,
+		RA3_INFILTRATE_ENERGY,
+		RA3_INFILTRATE_STEAL_MONEY,
+		RA3_INFILTRATE_VISION_UNITS,
+		RA3_INFILTRATE_RESET_TIMER,
 
 
 		// ***** dont forget to update CursorININames[] *****
@@ -459,7 +481,12 @@ class MouseDummy : public Mouse
 	virtual void update() override {}
 	virtual void initCursorResources() override {}
 	virtual void createStreamMessages() override {}
-	virtual void setCursor(MouseCursor cursor) override {}
+	virtual void setCursor(MouseCursor cursor) override
+	{
+		if (m_cursorOverride != INVALID_MOUSE_CURSOR && cursor != NONE)
+			cursor = m_cursorOverride;
+		m_currentCursor = cursor;
+	}
 	virtual void capture() override {}
 	virtual void releaseCapture() override {}
 	virtual UnsignedByte getMouseEvent(MouseIO *result, Bool flush) override { return MOUSE_NONE; }

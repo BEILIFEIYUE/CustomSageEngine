@@ -1590,6 +1590,28 @@ Model *loadModel(const Sage::Asset &c)
 	m->radius = 0.5f * sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1]) + (hi[2] - lo[2]) * (hi[2] - lo[2]));
 	if (m->radius < 1)
 		m->radius = 1;
+	// Compute W3D ObjSpaceRadius (+112, read by 0x00527650 ScaleBoneByRadius): union of sub-mesh bounding spheres
+	float maxSphereR = 0.0f;
+	for (int passBlend = 0; passBlend < 2 && maxSphereR <= 0.0f; ++passBlend)
+	{
+		for (const Part &part : im.parts)
+		{
+			if (part.flash || part.hidden || (passBlend == 0 && part.blended))
+				continue;
+			if (part.mesh.sphereRadius <= 0.0f)
+				continue;
+			const Mat w = part.mesh.element('i') || part.bone >= rest.size() ? Mat::identity() : toMat(rest[part.bone]);
+			const float *sc = part.mesh.sphereCenter;
+			float wc[3];
+			for (int j = 0; j < 3; ++j)
+				wc[j] = sc[0] * w.m[0][j] + sc[1] * w.m[1][j] + sc[2] * w.m[2][j] + w.m[3][j];
+			const float dx = wc[0] - m->center[0], dy = wc[1] - m->center[1], dz = wc[2] - m->center[2];
+			const float r = sqrtf(dx * dx + dy * dy + dz * dz) + part.mesh.sphereRadius;
+			if (r > maxSphereR)
+				maxSphereR = r;
+		}
+	}
+	m->sphereRadius = maxSphereR >= 1.0f ? maxSphereR : m->radius;
 	say("%s: %u parts, %u pivots, centre %.1f %.1f %.1f, radius %.1f", c.name, (unsigned)im.parts.size(),
 	    (unsigned)im.hierarchy.size(), m->center[0], m->center[1], m->center[2], m->radius);
 	return m.release();
@@ -1903,11 +1925,17 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// pass then blends by it); hidden only when it is gone. The other effects' parts: hidden below half, as before.
 	// GGC_RA3_VISIBILITY_OLD=1: all as before
 	static const bool visibilityOld = getenv("GGC_RA3_VISIBILITY_OLD") && getenv("GGC_RA3_VISIBILITY_OLD")[0] == '1';
-	const bool fades = !visibilityOld && !skinned && e.name && strcmp(e.name, "DefaultW3D") == 0;
+	static const bool japanPlatOld = getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD") && getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD")[0] == '1';
+	const bool japanBuildupFade = !japanPlatOld && e.name &&
+		(strcmp(e.name, "BuildingsJapanBuildup") == 0 || strcmp(e.name, "BasicW3DHolographic") == 0);
+	const RA3FX::Param *opacityParam = findParam(e, nullptr, "WW3D.OpacityOverride", nullptr);
+	const bool fades = !visibilityOld && !skinned &&
+		(opacityParam != nullptr || (e.name && (strcmp(e.name, "DefaultW3D") == 0 || japanBuildupFade)));
 	const bool treadEffect = e.name && strstr(e.name, "Tread") != nullptr;
-	if (fades && own.visibility > 0.001f && own.visibility < 0.999f)
-		regs.setScalar(findParam(e, nullptr, "WW3D.OpacityOverride", nullptr), own.visibility * (seeThrough ? options->opacity : 1.0f));
-	if (!skinned && !treadEffect && own.visibility < (fades ? 0.001f : 0.5f))
+	if (fades && opacityParam != nullptr && own.visibility > 0.001f && own.visibility < 0.999f)
+		regs.setScalar(opacityParam, own.visibility * (seeThrough ? options->opacity : 1.0f));
+	const float visCutoff = (fades || (!japanPlatOld && e.name && strncmp(e.name, "BuildingsJapan", 14) == 0)) ? 0.001f : 0.5f;
+	if (!skinned && !treadEffect && own.visibility < visCutoff)
 	{
 		if (part.logged && part.hiddenLogged++ % 300 == 0)
 			say("parts %s not drawn: its pivot %u is hidden (%u times)", part.subObject.c_str(), part.bone, part.hiddenLogged);
@@ -2123,8 +2151,13 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	// vertex layout
 	const RA3FX::Shader &v = e.shaders[vs];
+	bool hasPos0At0 = false, hasNorm0At2 = false, hasLoc1 = false, hasLoc3 = false;
 	for (unsigned i = 0; i < v.inputCount; ++i)
 	{
+		if (v.inputs[i].location == 1) hasLoc1 = true;
+		if (v.inputs[i].location == 3) hasLoc3 = true;
+		if (v.inputs[i].location == 0 && strcmp(v.inputs[i].semantic, "POSITION0") == 0) hasPos0At0 = true;
+		if (v.inputs[i].location == 2 && strcmp(v.inputs[i].semantic, "NORMAL0") == 0) hasNorm0At2 = true;
 		unsigned index = 0;
 		const char *usage = semanticUsage(v.inputs[i].semantic, index);
 		const Sage::VertexElement *el = usage ? part.mesh.element(usage[0], index) : nullptr;
@@ -2146,6 +2179,32 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 			if (usage && usage[0] == 'w')
 				c.value[0] = 1;     // single bone weight
 		}
+	}
+	// SPIR-V 2-bone skinning shaders (e.g. Infantry_spv2, Objects*_spv*) declare in.var.POSITION0 as float3[2] (locations 0, 1)
+	// and in.var.NORMAL0 as float3[2] (locations 2, 3), while VertexInput metadata only lists element [0]. Bind p1/n1 (falling
+	// back to p0/n0) to locations 1 and 3 so 2-bone weighted sub-parts (e.g. Soviet Flak Trooper's Flak Cannon) do not collapse.
+	static const bool skin2Old = getenv("GGC_RA3_SKIN2_PARITY_OLD") && getenv("GGC_RA3_SKIN2_PARITY_OLD")[0] == '1';
+	if (!skin2Old && skinned && hasPos0At0 && hasNorm0At2)
+	{
+		auto bindSecondSlot = [&](char usageChar, unsigned loc)
+		{
+			const Sage::VertexElement *el = part.mesh.element(usageChar, 1);
+			if (!el)
+				el = part.mesh.element(usageChar, 0);
+			if (el && d.attributeCount < VK8_MAX_PROGRAM_ATTRIBUTES)
+			{
+				VK8_ProgramAttribute &a = d.attributes[d.attributeCount++];
+				a.location = loc;
+				a.offset = el->offset;
+				a.format = el->kind == Sage::VertexElement::F32 ? el->count
+				         : el->kind == Sage::VertexElement::U8N ? VK8_ATTR_UBYTE4N
+				         : el->kind == Sage::VertexElement::D3DCOLOR ? VK8_ATTR_D3DCOLOR : VK8_ATTR_UBYTE4;
+			}
+		};
+		if (!hasLoc1)
+			bindSecondSlot('p', 1);
+		if (!hasLoc3)
+			bindSecondSlot('n', 3);
 	}
 	d.topology = VK8_TOPOLOGY_TRIANGLE_LIST;
 	d.stride = part.mesh.stride;
@@ -2786,8 +2845,16 @@ bool Model::partIs(size_t i, const char *subObject) const
 {
 	if (!impl || i >= impl->parts.size() || !subObject || !*subObject)
 		return false;
-	// the whole id ("ABCONYARD_LIGHTS.FX_LIGHTS") or the part after the container's name
+	// the whole id ("ABCONYARD_LIGHTS.FX_LIGHTS") or the part after the container's name, or "#XXXXXXXX" Poid hash
 	const std::string &id = impl->parts[i].subObject;
+	if (subObject[0] == '#')
+	{
+		const uint32_t wantH = (uint32_t)strtoul(subObject + 1, nullptr, 16);
+		if (Sage::instanceHash(id.c_str()) == wantH)
+			return true;
+		const size_t dot = id.find('.');
+		return dot != std::string::npos && Sage::instanceHash(id.c_str() + dot + 1) == wantH;
+	}
 	const std::string want = upper(subObject);
 	if (id == want)
 		return true;
@@ -2869,6 +2936,19 @@ bool ready()
 		}
 	}
 	return g_api->IsReady() != 0;
+}
+
+bool modelIsDistorter(const Model &m)
+{
+	if (!m.impl)
+		return false;
+	for (const Part &p : m.impl->parts)
+	{
+		if (p.effect && p.effect->name &&
+		    (_stricmp(p.effect->name, "DistortingObject") == 0 || _stricmp(p.effect->name, "LaserDistortion") == 0))
+			return true;
+	}
+	return false;
 }
 
 const Model *model(uint32_t containerId)
@@ -3284,8 +3364,15 @@ bool overridden(const ShaderOverride &o, const Part &p, const RA3FX::Effect *&ef
 
 const ShaderOverride *shaderOverride(const Sage::Asset *asset)
 {
-	if (!asset || !asset->data)
+	if (!asset)
 		return nullptr;
+	if (!asset->data)
+	{
+		if (SageAssetManager *mgr = SageAssetManager::ownerOf(asset))
+			mgr->database().ensureData(asset);
+		if (!asset->data)
+			return nullptr;
+	}
 	auto it = g_overrides.find(asset);
 	if (it != g_overrides.end())
 		return it->second.get();
@@ -3471,7 +3558,7 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 	auto scaleOf = [&](const Part &p) -> float
 	{
 		const size_t i = (size_t)(&p - m.impl->parts.data());
-		return scales && i < scales->size() && (*scales)[i] > 0.0f ? (*scales)[i] : 1.0f;
+		return scales && i < scales->size() && (*scales)[i] >= 0.0f ? (*scales)[i] : 1.0f;
 	};
 	// (R10.15) a part as the override draws it (or as it is)
 	auto drawShown = [&](const Part &p)

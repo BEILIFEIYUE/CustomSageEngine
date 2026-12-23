@@ -31,7 +31,6 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Damage.h"
 
 //-------------------------------------------------------------------------------------------------
 class LifetimeUpdateModuleData : public UpdateModuleData
@@ -39,32 +38,14 @@ class LifetimeUpdateModuleData : public UpdateModuleData
 public:
 	UnsignedInt m_minFrames;
 	UnsignedInt m_maxFrames;
-	DeathType m_ra3DeathType;		///< OpenCNC (Red Alert 3, 2026-10-31): the death it dies (DeathType: the Nanoswarm's FADED)
-	UnsignedInt m_ra3MinFramesR4;	///< OpenCNC (rules 4, E179 12-06, BHR-7) MinLifetimeR4: the original's frames (trunc(15 x s), 70E590); UINT_MAX: none
-	UnsignedInt m_ra3MaxFramesR4;	///< (BHR-7) MaxLifetimeR4, the same
-	Bool m_ra3DeathNone;		///< OpenCNC (rules 4, E188 / E194 12-07, R48C-7) RA3LifetimeDeathNone: no DeathType in the data = the original's NONE
-	Bool m_ra3IgnoreProjectileState;	///< OpenCNC (RAU 0x007EF020, +42 IgnoreProjectileState): if FALSE, wait while PhysicsBehavior::ra3InFlight()
-	AsciiString m_ra3CountdownSound;	///< OpenCNC (RAU 0x007EF020, +20 CountdownSound)
-	AsciiString m_ra3CountdownCompleteSound;	///< OpenCNC (RAU 0x007EF020, +24 CountdownCompleteSound)
-	UnsignedInt m_ra3CountdownCompleteLeadFrames;	///< OpenCNC (RAU 0x007EF020, +28 TimeBeforeDeathThatCountdownCompletes)
-	UnsignedInt m_ra3CountdownIntervalFrames;	///< OpenCNC (RAU 0x007EF020, +32 TimeBetweenCountdownSounds)
-	Int m_ra3CountdownPlays;	///< OpenCNC (RAU 0x007EF020, +36 NumberOfCountdownSoundPlays)
 
 	LifetimeUpdateModuleData()
 	{
-		m_minFrames = 0.0f;
-		m_maxFrames = 0.0f;
-		m_ra3DeathType = DEATH_NORMAL;
-		m_ra3MinFramesR4 = UINT_MAX;
-		m_ra3MaxFramesR4 = UINT_MAX;
-		m_ra3DeathNone = FALSE;
-		m_ra3IgnoreProjectileState = FALSE;
-		m_ra3CountdownCompleteLeadFrames = 0;
-		m_ra3CountdownIntervalFrames = 0;
-		m_ra3CountdownPlays = 0;
+		m_minFrames = 0;
+		m_maxFrames = 0;
 	}
 
-	static void buildFieldParse(MultiIniFieldParse& p);	///< (OpenCNC: in LifetimeUpdate.cpp, for TheDeathNames)
+	static void buildFieldParse(MultiIniFieldParse& p);
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -88,9 +69,6 @@ public:
 private:
 
 	UnsignedInt calcSleepDelay(UnsignedInt minFrames, UnsignedInt maxFrames);
-	UnsignedInt scheduleNextCountdown(UnsignedInt now);
 
 	UnsignedInt m_dieFrame;
-	UnsignedInt m_nextCountdownFrame = 0;
-	Int m_countdownRemaining = 0;
 };

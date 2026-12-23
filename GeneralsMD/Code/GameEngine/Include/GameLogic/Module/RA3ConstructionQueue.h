@@ -1,0 +1,108 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+
+#include "Common/AsciiString.h"
+#include "Common/GameType.h"
+#include "GameLogic/Module/UpdateModule.h"
+
+#include <vector>
+
+class DamageInfo;
+class Object;
+class Player;
+class ThingTemplate;
+class Xfer;
+
+//-------------------------------------------------------------------------------------------------
+// RA3ConstructionQueue -- non-module structure-building queue helper owned by RA3ProductionUpdate
+//-------------------------------------------------------------------------------------------------
+class RA3ConstructionQueue
+{
+public:
+	enum { MAX_QUEUES = 4 };
+	enum State { NONE, BUILDING, READY };
+
+	RA3ConstructionQueue( Object *owner, const std::vector<AsciiString> &queues );
+	~RA3ConstructionQueue();
+
+	Object *getObject() const { return m_owner; }
+	Bool isAwake() const { return m_awake; }
+	void wake() { m_awake = TRUE; }
+	void stepUpdate();
+
+	static RA3ConstructionQueue *of( const Object *obj );
+	static Bool ra3YardPayOn();
+	static Bool ra3YardUnpackOn();
+	static Bool instantBuildPlaceOn();
+	const char *ra3LeftClick( const ThingTemplate *what );
+
+	const char *start( const ThingTemplate *what );
+	const char *whyNot( const ThingTemplate *what, Int *slotIndex = nullptr ) const;
+	const char *place( const ThingTemplate *what, const Coord3D &pos, Real angle, Object **placed );
+	const char *whyNotHere( const ThingTemplate *what, const Coord3D &pos, Real angle ) const;
+	const char *placeLine( const ThingTemplate *what, const Coord3D &from, const Coord3D &to, Object **first, Int *count );
+	State stateOf( const ThingTemplate *what, Real *progress = nullptr ) const;
+	const char *cancel( const ThingTemplate *what );
+	void cancelAll();
+	void refreshConstructing();
+	const char *hold( const ThingTemplate *what, Bool onHold );
+	Bool isOnHold( const ThingTemplate *what ) const;
+	Bool mainBusy() const { return m_slotCount > 0 && m_slots[0].what != nullptr; }
+	Int queueCount() const { return m_slotCount; }
+	const AsciiString &queueName( Int i ) const { return m_slots[i].queue; }
+	const ThingTemplate *queueWhat( Int i, Real *progress = nullptr, Bool *held = nullptr, Bool withPlaced = FALSE ) const;
+
+	UpdateSleepTime update();
+	void onDie( const DamageInfo *damageInfo );
+	void xfer( Xfer *xfer );
+
+private:
+	struct Slot
+	{
+		AsciiString queue;
+		const ThingTemplate *what;
+		Real progress;
+		Bool held;
+		Real ra3P = 0.0f;
+		UnsignedInt ra3Cost = 0;
+		UnsignedInt ra3Paid = 0;
+		ObjectID ra3Placed = INVALID_ID;
+		UnsignedInt ra3Entry = 0;
+		UnsignedInt ra3Gate = 0;
+		UnsignedInt ra3NextEntry = 0;
+	};
+	Object *m_owner;
+	Bool m_awake;
+	Slot m_slots[MAX_QUEUES];
+	Int m_slotCount;
+	UnsignedInt m_ra3StepFrame = ~0u;
+
+	UpdateSleepTime ra3Update();
+	Bool ra3HasWork() const;
+	void ra3StepQueues();
+	void ra3StepPlaced( Slot &s, Player *player );
+	Bool ra3PlacedPaused( const Slot &s ) const;
+	Slot *ra3SlotFor( const ThingTemplate *what );
+	const char *ra3RightClick( Slot &s );
+	Bool ra3Resume757( const ThingTemplate *what );
+	void ra3Cancel( Slot &s, Int a );
+	void ra3CancelOrPause( Slot &s, Int a );
+	static void ra3ClearSlot( Slot &s );
+};

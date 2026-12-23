@@ -342,6 +342,42 @@ public:
 //-------------------------------------------------------------------------------------------------
 /** Definition of a thing template to read from our game data framework */
 //-------------------------------------------------------------------------------------------------
+/** What a later engine's objects have beyond a ThingTemplate; it is copied with the template it is on */
+//-------------------------------------------------------------------------------------------------
+class ThingTemplateExtension
+{
+public:
+	virtual ~ThingTemplateExtension() {}
+	virtual ThingTemplateExtension *clone() const = 0;
+	/// its weapon set for those flags; nullptr: the template's own sets
+	virtual const WeaponTemplateSet *findWeaponTemplateSet(const WeaponSetFlags &t) const = 0;
+	virtual Bool canPossiblyHaveAnyWeapon() const = 0;
+	/// the template is a copy of the default one, whose lists the first own entry replaces
+	virtual void setCopiedFromDefault() = 0;
+	/// whether it names that template as equivalent to its own
+	virtual Bool namesEquivalent(const AsciiString &name) const = 0;
+};
+
+/// owns a template's extension; a copy has a copy of it
+class ThingTemplateExtensionPtr
+{
+public:
+	ThingTemplateExtensionPtr() : m_ptr(nullptr) {}
+	ThingTemplateExtensionPtr(const ThingTemplateExtensionPtr &that) : m_ptr(that.m_ptr ? that.m_ptr->clone() : nullptr) {}
+	~ThingTemplateExtensionPtr() { delete m_ptr; }
+	ThingTemplateExtensionPtr &operator=(const ThingTemplateExtensionPtr &that)
+	{
+		if (this != &that)
+			set(that.m_ptr ? that.m_ptr->clone() : nullptr);
+		return *this;
+	}
+	void set(ThingTemplateExtension *ptr) { delete m_ptr; m_ptr = ptr; }
+	ThingTemplateExtension *get() const { return m_ptr; }
+private:
+	ThingTemplateExtension *m_ptr;
+};
+
+//-------------------------------------------------------------------------------------------------
 class ThingTemplate : public Overridable
 {
 
@@ -438,8 +474,8 @@ public:
 
 	// This function is only for use by the AIUpdateModuleData::parseLocomotorSet function.
 	AIUpdateModuleData *friend_getAIModuleInfo();
-	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the AI module marked RA3FirstAIModule (the Sea-wing's second one), nullptr none
-	AIUpdateModuleData *friend_getRA3FirstAIModuleInfo();
+	/// the additional AI module (ModuleData::isAdditionalAiModuleData), nullptr none
+	AIUpdateModuleData *friend_getAdditionalAIModuleInfo();
 
 	ShadowType getShadowType() const { return (ShadowType)m_shadowType; }
 	Real getShadowSizeX() const { return m_shadowSizeX; }
@@ -517,11 +553,11 @@ public:
   Bool hasSoundAmbient() const                              { return hasAudio(TTAUDIO_soundAmbient); }
 
   const AudioEventRTS *getPerUnitSound(const AsciiString& soundName) const;
-	/// OpenCNC (R5.12): all of them (the Red Alert 3 scenarios check they can be played)
+	/// all of them
 	const PerUnitSoundMap* getAllPerUnitSounds() const { return &m_perUnitSounds; }
 	const FXList* getPerUnitFX(const AsciiString& fxName) const;
-	/// OpenCNC (E243 12-13, V1 CREATE_FX) whether it has that UnitSpecificFX entry (getPerUnitFX DEBUG_CRASHes on one it has not)
-	Bool ra3HasPerUnitFX(const AsciiString& fxName) const { return m_perUnitFX.find(fxName) != m_perUnitFX.end(); }
+	/// whether it has that UnitSpecificFX entry (getPerUnitFX DEBUG_CRASHes on one it has not)
+	Bool hasPerUnitFX(const AsciiString& fxName) const { return m_perUnitFX.find(fxName) != m_perUnitFX.end(); }
 
 	UnsignedInt getThreatValue() const								{ return m_threatValue; }
 
@@ -552,6 +588,7 @@ public:
 		and want to get info for the "prototype" (eg, for building new Things)...
 	*/
 	const GeometryInfo& getTemplateGeometryInfo() const { return m_geometryInfo; }
+	GeometryInfo& friend_getGeometryInfo() { return m_geometryInfo; }
 
 	//
 	// these are intended ONLY for the private use of ThingFactory and do not use
@@ -604,8 +641,10 @@ public:
 	const AsciiString& getDefaultOwningSide() const { return m_defaultOwningSide; }
 
 	/// get us the table to parse the fields for thing templates
-	const FieldParse* getFieldParse() const { return s_objectFieldParseTable; }
-	const FieldParse* getReskinFieldParse() const { return s_objectReskinFieldParseTable; }
+	/// reads an object's INI lines: the template's, then its extension's
+	void initFromINI(INI *ini);
+	void initReskinFromINI(INI *ini);
+	static void setExtensionFieldParse(const FieldParse *table) { s_extensionFieldParseTable = table; }
 
 	Bool isBuildFacility() const { return m_isBuildFacility; }
 	Real getPlacementViewAngle() const { return m_placementViewAngle; }
@@ -620,6 +659,9 @@ public:
 	Bool isPrerequisite() const { return m_isPrerequisite; }
 
 	const WeaponTemplateSet* findWeaponTemplateSet(const WeaponSetFlags& t) const;
+	const ThingTemplateExtension *getExtension() const { return m_extension.get(); }
+	ThingTemplateExtension *getExtension() { return m_extension.get(); }
+	void setExtension(ThingTemplateExtension *extension) { m_extension.set(extension); }
 	const ArmorTemplateSet* findArmorTemplateSet(const ArmorSetFlags& t) const;
 
 	// returns true iff we have at least one weaponset that contains a weapon.
@@ -630,199 +672,6 @@ public:
 
 	UnsignedByte getCrushableLevel() const { return m_crushableLevel; }
 	UnsignedByte getCrusherLevel() const { return m_crusherLevel; }
-	/// OpenCNC (Red Alert 3, R5.10): other crusher and crushable levels while the object is in all of some model
-	/// conditions (ExtraCrushLevels: the King Oni charging). "RA3ExtraCrushLevels = <crusher> <crushable> <condition>..."
-	struct RA3ExtraCrush
-	{
-		UnsignedByte crusher;
-		UnsignedByte crushable;
-		std::vector<Int> conditions;    ///< model condition bits
-		AsciiString filter;             ///< Uprising ExtraCrushLevels ObjectFilter INI tokens (empty: any)
-	};
-	const std::vector<RA3ExtraCrush> &getRA3ExtraCrush() const { return m_ra3ExtraCrush; }
-	static void parseRA3ExtraCrush( INI* ini, void *instance, void *store, const void* userData );
-	/// OpenCNC (Red Alert 3, rules 4, round 25 D section 8 (b) step 1): its contact points, in its frame ("RA3ContactPoint =
-	/// x y z", one a line); a stand-in set: one per shape whose ContactPointGeneration is not NONE, its centre
-	const std::vector<Coord3D> &getRA3ContactPoints() const { return m_ra3ContactPoints; }
-	static void parseRA3ContactPoint( INI* ini, void *instance, void *store, const void* userData );
-	/// OpenCNC (Red Alert 3): its SquishCollide's data (Modules/SquishCollide.xsd): CrushKillDelay in ms (-1: no
-	/// SquishCollide), UseDirectionCheck, UseVehicleStyleCrush ("RA3CrushKillDelay", "RA3CrushDirectionCheck",
-	/// "RA3VehicleStyleCrush", from the importer)
-	Int getRA3CrushKillDelayMs() const { return m_ra3CrushKillDelayMs; }
-	Bool getRA3CrushDirectionCheck() const { return m_ra3CrushDirectionCheck; }
-	Bool getRA3VehicleStyleCrush() const { return m_ra3VehicleStyleCrush; }
-	/// OpenCNC (Red Alert 3, round 24 C 24.6.2, the crush ally rule): its SquishCollide's AllowAllyCrush (+18; walls);
-	/// its CrusherInfo's CrushAllies (+784), CrushWhileStationary (+785), MinCrushVelocityPercent (+744, a fraction; the
-	/// XSD's default 1 %). (Round 26 B 26.3.1, E1: 7EC920 copies CrusherInfo +0x21 / +0x22 to the template's +784 / +785 as
-	/// it loads: tw26.c 465-466, machine code 7ED478 / 7ED488)
-	Bool getRA3AllowAllyCrush() const { return m_ra3AllowAllyCrush; }
-	Bool getRA3CrushAllies() const { return m_ra3CrushAllies; }
-	/// (round 25 C c1, round 26 C 8 (c) c1') its CrusherInfo's CrushWeapon (nullptr: none)
-	const WeaponTemplate *getRA3CrushWeapon() const { return m_ra3CrushWeapon; }
-	Bool getRA3CrushWhileStationary() const { return m_ra3CrushWhileStationary; }
-	struct RA3ExtraCrushDelay
-	{
-		Int delayMs;
-		Real deceleratePct;
-		AsciiString filter;
-	};
-	const std::vector<RA3ExtraCrushDelay> &getRA3ExtraCrushDelays() const { return m_ra3ExtraCrushDelays; }
-	static void parseRA3ExtraCrushDelay( INI* ini, void *instance, void *store, const void* userData );
-	Bool getRA3CannotCrushTarget() const { return m_ra3CannotCrushTarget; }
-	Bool getRA3CrushAircraftWhileStationary() const { return m_ra3CrushAircraftWhileStationary; }
-	Bool getRA3ShouldSquishOnCollide() const { return m_ra3ShouldSquishOnCollide; }
-	Bool getRA3DecelerateForAllCollides() const { return m_ra3DecelerateForAllCollides; }
-	Real getRA3MinCrushVelocity() const { return m_ra3MinCrushVelocity; }
-	/// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): the EvaEvents by their type
-	/// (dieOwner, damagedOwner, productionStarted...; a type may have several). "RA3Eva = <type> <EvaEvent>"
-	const std::vector<std::pair<AsciiString, AsciiString> > &getRA3Eva() const { return m_ra3Eva; }
-	Bool hasRA3Eva( const char *type ) const;
-	static void parseRA3Eva( INI* ini, void *instance, void *store, const void* userData );
-	/// OpenCNC (Red Alert 3, R7.6): what the interface shows of it: the build queue it is made in (its build page:
-	/// ProductionQueueType MAIN_STRUCTURE, OTHER_STRUCTURE, INFANTRY, VEHICLE, AIRCRAFT, WATERCRAFT; "RA3QueueType"), its
-	/// button's and its portrait's images (PackedTextureImages; "RA3ButtonImage", "RA3Portrait"). Empty if none.
-	const AsciiString &getRA3QueueType() const { return m_ra3QueueType; }
-	const AsciiString &getRA3ButtonImage() const { return m_ra3ButtonImage; }
-	const AsciiString &getRA3Portrait() const { return m_ra3Portrait; }
-	/// OpenCNC (Red Alert 3, R10.2): how high its health bar is (the top of the highest of its geometry's shapes, the
-	/// engine's geometry being only the first: a construction yard's is its 5-high deck); 0: the geometry's
-	Real getRA3HealthBoxHeight() const { return m_ra3HealthBoxHeight; }
-	Real getRA3HealthBoxOffset() const { return m_ra3HealthBoxOffset; }
-	/// OpenCNC (Red Alert 3, R11.3): its place among the kinds selected together (SubGroupPriority: the lower first; the
-	/// selection panel's subgroups, TAB the next); 500 if not given
-	Int getRA3SubGroupPriority() const { return m_ra3SubGroupPriority; }
-	/// OpenCNC (Red Alert 3, rules 4 M3 commit D; IDA round 20 A 20.2.3): its PathPriority (template +0x12C: the larger goes
-	/// on in 786210; the XSD's default 25, BaseVehicle 30), RA3PushGame.cpp priorityOrder. "RA3PathPriority = <n>"
-	Int getRA3PathPriority() const { return m_ra3PathPriority; }
-	/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-01): its MaxSimultaneousOfType ("RA3MaxSimultaneousOfType = <n>",
-	/// the importer: the commandos, the superweapons, the Japanese superweapons' cores, 1 each); 0: none given. The engine's
-	/// MaxSimultaneousOfType stays unwritten (rules 3 as before); Player::canBuildMoreOfType takes this one under rules 4
-	UnsignedInt getRA3MaxSimultaneousOfType() const { return m_ra3MaxSimultaneousOfType; }
-	/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-08): its RefundValue ("RA3RefundValue = <n>": the refineries,
-	/// the Soviet bunker); 0: none given. The engine's RefundValue stays unwritten; RA3StructureSellUpdate gives this back
-	/// for a sale under rules 4
-	UnsignedInt getRA3RefundValue() const { return m_ra3RefundValue; }
-	/// OpenCNC (Red Alert 3, rules 4; S-D, SM-10 (a)): its target chooser's multiple of the vision for the second scan
-	/// ("RA3VisionScanMultiplier = <x>": max(1, its ObjectVisionRange Ranges), the importer); 1.0: none given
-	Real getRA3VisionScanMultiplier() const { return m_ra3VisionScanMultiplier; }
-	Int getRA3UnitCategory() const { return m_ra3UnitCategory; }
-	Int getRA3WeaponCategory() const { return m_ra3WeaponCategory; }
-	/// OpenCNC (Red Alert 3, rules 4; E109 11-30, XP-1): how many ExperienceLevelTemplates it has from Rank 1 on
-	/// ("RA3ExperienceLevels = <n>", the importer: 1 or 4 in the data); 0: none given (no limit). ExperienceTracker keeps
-	/// its level below n under rules 4 (the original's 6DCD20 stops with no next level; GGC_RA3_VET_MISSING_RANK_OLD)
-	Int getRA3ExperienceLevels() const { return m_ra3ExperienceLevels; }
-	/// OpenCNC (Red Alert 3, rules 4; E148 12-04, GOA-1): its JustBuiltTime in seconds ("RA3JustBuiltTime = <s>", the importer: the
-	/// Soviet ore collectors 3.0, the King Oni 1.5, the Allied power plant 1.2, the Soviet naval yard 4.8); 0: none given.
-	/// ProductionUpdate HELDs a new unit trunc(x 15) frames from its exit (GGC_RA3_JUSTBUILT_HELD_OLD)
-	Real getRA3JustBuiltTime() const { return m_ra3JustBuiltTime; }
-	/// OpenCNC (Red Alert 3, rules 4; E151 12-05, XP-4): the experience it is born with, its Rank 1's RequiredExperience
-	/// ("RA3StartExperience = <n>", the importer: 1 in the data; 7437E0); 0: none given. ExperienceTracker starts it there
-	/// under rules 4 (GGC_RA3_VET_FLOAT_XP_OLD)
-	Int getRA3StartExperience() const { return m_ra3StartExperience; }
-	/// OpenCNC (Red Alert 3, rules 4; E241 12-13, BOMBARD_PLAYER_STORE: R50-39 = R50B-28) it has a StoreTemplateIDBehavior (Red Alert 3's
-	/// PlayerSpellBook: the player's store of template IDs; the module has no field of its own, the XSD's): "RA3StoreTemplateID = Yes",
-	/// the importer's. Read under rules 4 only (RA3PlayerPowers.cpp: GGC_RA3_BOMBARD_PLAYER_STORE_OLD)
-	Bool hasRA3StoreTemplateID() const { return m_ra3StoreTemplateID; }
-	/// OpenCNC (Red Alert 3, rules 4; E257 12-14, STORE_CONSUME: R51-62 = R51E-57 / -58) it has a RenderStoredThingTemplate (the XSD's
-	/// ReplaceDrawModuleBehaviorModuleData) with ConsumeItem (true by default; the Orbital Refuse's random debris): "RA3ConsumeStoreItem = Yes",
-	/// the importer's. Read under rules 4 only (RA3BombardAreaUpdate::ra3StoreConsumeOnBirth: GGC_RA3_STORE_CONSUME_OLD)
-	Bool hasRA3ConsumeStoreItem() const { return m_ra3ConsumeStoreItem; }
-	/// OpenCNC (Red Alert 3, R11.3): its unit profile (UnitIntro: the selection panel's button shows it): the movie
-	/// (Data\Movies\<name>.vp6) and the sound played with it (an AudioEvent); empty if it has none
-	const AsciiString &getRA3UnitIntroVideo() const { return m_ra3UnitIntroVideo; }
-	const AsciiString &getRA3UnitIntroAudio() const { return m_ra3UnitIntroAudio; }
-	/// OpenCNC (Red Alert 3, rules 4 M3): KindOfs the engine has not got that its pushing reads ("RA3KindOfExtra =
-	/// MOVE_FOR_NOONE PATH_THROUGH_INFANTRY HORDE"; the importer writes those the object has)
-	enum RA3KindOfExtra
-	{
-		RA3_KIND_MOVE_FOR_NOONE = 0,		///< 786210: it pushes no one (the miners)
-		RA3_KIND_PATH_THROUGH_INFANTRY,		///< 7B78D0: no response against infantry
-		RA3_KIND_HORDE,						///< 7B78D0 / 796AA0
-		RA3_KIND_PATH_THROUGH_EACH_OTHER,	///< 68BCB0 (M3 item 3): two of them do not ask each other to give way
-		RA3_KIND_OPTIMIZED_PROP,			///< (2026-11-04) 616390: on the map, never an object (a prop: bushes, small rocks)
-		RA3_KIND_OPTIMIZED_SOUND,			///< (2026-11-04) 616390: on the map, no object (the ambient sounds, Amb_*)
-		RA3_KIND_COMMANDO,					///< (bridges, commit 4) 7D1030: not dropped when the bridge under it breaks (not with SNIPER)
-		RA3_KIND_CAN_PLACE_CHARGE,			///< (bridges, commit 4) 7D1030: as COMMANDO
-		RA3_KIND_SNIPER,					///< (bridges, commit 4) 7D1030: dropped all the same
-		RA3_KIND_CRUSHABLE_OBSTACLE,		///< (round 24 C 24.6.2) 7A34E0: crushed by allies too (kindof 231)
-		RA3_KIND_CRUSHABLE_BUILDING,		///< (round 24 C 24.6.2) 7A34E0: crushed by allies and neutrals (kindof 271)
-		RA3_KIND_SIMPLE_OBJECT_PROP,		///< (round 25 C c1) 7A3AD0: crushed to death without the crush weapon (kindof 180)
-		// (push E, round 26 A 26.1.1 / 26.1.2) the ones 6A8EB0 (a structure's cells of Red Alert 3) reads
-		RA3_KIND_WALL_PIECE,				///< its cells type 10; the first two passes skipped (kindof 152)
-		RA3_KIND_CLASSIFY_ENTIRE_FOOTPRINT,	///< a box takes every cell it covers, not only those near their middles (kindof 58)
-		RA3_KIND_SCALEABLE_WALL,			///< its cells get 0x400000
-		RA3_KIND_CAN_BUILD_ON_WATER,		///< it takes shallow water (type 1)
-		RA3_KIND_CAN_BUILD_ON_DEEP_WATER,	///< it takes deep water (type 7)
-		RA3_KIND_DO_NOT_CLASSIFY,			///< no cells at all
-		RA3_KIND_WALL_HUB,					///< (r28 B 8.10) 713950 item 4: with WALL_PIECE the wall kinds (template +208 0x2000000)
-		RA3_KIND_DEBRIS,					///< (P-D R32-30) a collapse debris (BaseCollapsingObject): a bridge breaking under it kills it (rules 4)
-		RA3_KIND_CAN_CAPTURE,				///< (S-C1) 7F6DB0: an engineer waits before it takes an enemy building (kindof 70)
-		RA3_KIND_EXPANSION_UNIT,			///< (the exit package, R37-26') 7B6A00: a new one gets its exit path only while its AI is idle (kindof 244)
-		RA3_KIND_ORE_NODE,					///< (the miner package 2, M2) 696E40: a miner leaving its factory passes its structure cells (kindof 159)
-		RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT,	///< (the pad package, R38-11 (3)) 6F48F0 / 723F50: counted against its player's airfields' spots (kindof 266)
-		RA3_KIND_PATH_THROUGH_ENEMY_VEHICLES,	///< Uprising Grinder: paths and collides through enemy vehicles without stopping
-		/// (E266 12-16, the fifth cycle's no. 2: GARRISON_PARKED; R52TA-9, E2) 71F570: its container takes no one while it is not
-		/// parked at its airfield (status 173) (kindof 251; the Century Bomber alone, its two campaign kinds take the KindOf off)
-		RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED,
-		RA3_KIND_EXTRA_COUNT
-	};
-	Bool hasRA3KindOfExtra( RA3KindOfExtra k ) const { return (m_ra3KindOfExtra & (1u << k)) != 0; }
-	/// OpenCNC (Red Alert 3, rules 4, base package 2a M-09; R11.2 (4), E2: the filter 4E39C0 judges an object's every KindOf) all
-	/// of its Red Alert 3 KindOfs ("RA3KindOf = <names>": the importer writes the data's, those the engine has not got too; Red
-	/// Alert 3 and Uprising): WeaponObjectFilter judges by them under rules 4 (GGC_RA3_KINDOF_OLD=1: not; the victory filters:
-	/// always). The bits are the current game's table's (Common/SageEnums.h KindOfNames: Red Alert 3's 284 in 9 words, Uprising's 10)
-	enum { RA3_KINDOF_WORDS = 10 };
-	Bool hasRA3KindOf() const { return m_hasRA3KindOf; }
-	Bool hasRA3KindOfBit( Int bit ) const
-		{ return bit >= 0 && bit < RA3_KINDOF_WORDS * 32 && (m_ra3KindOf[bit >> 5] & (1u << (bit & 31))) != 0; }
-	/// the bit of a KindOf name in the current game's table, -1: not there
-	static Int ra3KindOfBit( const char *name );
-	static void parseRA3KindOf( INI* ini, void *instance, void *store, const void* userData );
-	/// OpenCNC (Red Alert 3, rules 4, base package 2a M-45; R34-11, E2: 7E43F0) the things its EquivalentTo names ("RA3EquivalentTo =
-	/// <names>", the importer): isEquivalentTo takes either one's list under rules 4 (GGC_RA3_EQUIV_OLD=1: not)
-	static void parseRA3EquivalentTo( INI* ini, void *instance, void *store, const void* userData );
-	/// OpenCNC (Red Alert 3, bridges, commit 1): its FreefallUpdate (BaseInfantry, the King Oni: the original's 7CCCB0
-	/// drops it when the bridge under it breaks). A field, not a module: a sleeping update module on every infantry would
-	/// change the update heap (the bridge design, commit 1). "RA3Freefall = <InitialVelocity> <Acceleration>
-	/// <TerminalVelocity> [<ModelConditionsToSet>...]": the numbers as the data has them (SageReal); nothing reads it yet
-	struct RA3Freefall
-	{
-		Bool has = FALSE;
-		Real initialVelocity = 0.0f;
-		Real acceleration = 1.0f;
-		Real terminalVelocity = 15.0f;
-		std::vector<Int> conditions;	///< ModelConditionsToSet: the engine's bits
-	};
-	const RA3Freefall &getRA3Freefall() const { return m_ra3Freefall; }
-	static void parseRA3Freefall( INI* ini, void *instance, void *store, const void* userData );
-
-	/// OpenCNC: native SAGE 2.0 linear weapon slot specifications (eliminates exponential 2^N WeaponSet combinations,
-	/// 8-status cap, and 31-upgrade single-mutex limit when evaluated live by WeaponSet::updateWeaponSet).
-	struct RA3WeaponSlotEntry
-	{
-		Int ordering = 0;
-		AsciiString weaponName;
-		AsciiString upgradeName;
-		std::vector<AsciiString> requiredStatuses;
-		std::vector<AsciiString> forbiddenStatuses;
-	};
-	struct RA3WeaponSlotSpec
-	{
-		Int slotId = 0;
-		Bool isTurret = FALSE;
-		Bool interleaved = FALSE;
-		Int criteria = 0;
-		Bool checkCombinedAttached = FALSE;
-		std::vector<RA3WeaponSlotEntry> entries;
-	};
-	const std::vector<RA3WeaponSlotSpec> &getRA3WeaponSlots() const { return m_ra3WeaponSlots; }
-	Int getRA3MaxEngineWeaponSlots() const { return m_ra3MaxEngineWeaponSlots; }
-	Bool getRA3WeaponSlotChoice() const { return m_ra3WeaponSlotChoice; }
-	void clearRA3WeaponSlots() { m_ra3WeaponSlots.clear(); m_ra3WeaponSlotsCopiedFromDefault = FALSE; }
-	void addRA3WeaponSlot( const RA3WeaponSlotSpec &spec, Int maxEngineSlots = 3, Bool slotChoice = TRUE );
-	static void parseRA3WeaponSlot( INI* ini, void *instance, void *store, const void* userData );
-	static void parseRA3WeaponSlotEntry( INI* ini, void *instance, void *store, const void* userData );
-
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
 	const WeaponTemplateSetVector& getWeaponTemplateSets() const {return m_weaponTemplateSets;}
@@ -865,6 +714,7 @@ protected:
 private:
 	static const FieldParse s_objectFieldParseTable[];		///< the parse table
 	static const FieldParse s_objectReskinFieldParseTable[];		///< the parse table
+	static const FieldParse *s_extensionFieldParseTable;	///< the extension's
 	static AudioEventRTS s_audioEventNoSound;
 
 private:
@@ -909,6 +759,7 @@ private:
 	std::vector<ProductionPrerequisite>	m_prereqInfo;				///< the unit Prereqs for this tech
 	std::vector<AsciiString>						m_buildVariations;	/**< if we build a unit of this type via script or ui, randomly choose one
 																														of these templates instead. (doesn't apply to MapObject-created items) */
+	ThingTemplateExtensionPtr						m_extension;									///< a later engine's own data (none: Zero Hour's object)
 	WeaponTemplateSetVector							m_weaponTemplateSets;					///< our weaponsets
 	WeaponTemplateSetFinder							m_weaponTemplateSetFinder;		///< helper to allow us to find the best sets, quickly
 	ArmorTemplateSetVector							m_armorTemplateSets;	///< our armorsets
@@ -976,50 +827,6 @@ private:
 	Byte					m_moduleParsingMode;
 	UnsignedByte	m_crusherLevel;							///< crusher > crushable level to actually crush
 	UnsignedByte	m_crushableLevel;						///< Specifies the level of crushability (must be hit by a crusher greater than this to crush me).
-	std::vector<RA3ExtraCrush> m_ra3ExtraCrush;	///< OpenCNC (Red Alert 3): getRA3ExtraCrush
-	std::vector<Coord3D> m_ra3ContactPoints;	///< OpenCNC (Red Alert 3): getRA3ContactPoints
-	Int m_ra3CrushKillDelayMs;		///< OpenCNC (Red Alert 3): getRA3CrushKillDelayMs
-	Bool m_ra3CrushDirectionCheck;	///< OpenCNC (Red Alert 3): getRA3CrushDirectionCheck
-	Bool m_ra3VehicleStyleCrush;	///< OpenCNC (Red Alert 3): getRA3VehicleStyleCrush
-	Bool m_ra3AllowAllyCrush;		///< OpenCNC (Red Alert 3): getRA3AllowAllyCrush
-	Bool m_ra3CrushAllies;			///< OpenCNC (Red Alert 3): getRA3CrushAllies
-	const WeaponTemplate *m_ra3CrushWeapon;	///< OpenCNC (Red Alert 3): getRA3CrushWeapon
-	Bool m_ra3CrushWhileStationary;	///< OpenCNC (Red Alert 3): getRA3CrushWhileStationary
-	std::vector<RA3ExtraCrushDelay> m_ra3ExtraCrushDelays;	///< OpenCNC (Uprising, RU1-03): getRA3ExtraCrushDelays
-	Bool m_ra3CannotCrushTarget;	///< OpenCNC (Uprising): getRA3CannotCrushTarget
-	Bool m_ra3CrushAircraftWhileStationary;	///< OpenCNC (Uprising): getRA3CrushAircraftWhileStationary
-	Bool m_ra3ShouldSquishOnCollide;	///< OpenCNC (Uprising, RU1-03): getRA3ShouldSquishOnCollide
-	Bool m_ra3DecelerateForAllCollides;	///< OpenCNC (Uprising, RU1-03): getRA3DecelerateForAllCollides
-	Real m_ra3MinCrushVelocity;		///< OpenCNC (Red Alert 3): getRA3MinCrushVelocity
-	std::vector<std::pair<AsciiString, AsciiString> > m_ra3Eva;	///< OpenCNC (Red Alert 3): getRA3Eva
-	AsciiString m_ra3QueueType;		///< OpenCNC (Red Alert 3): getRA3QueueType
-	AsciiString m_ra3ButtonImage;	///< OpenCNC (Red Alert 3): getRA3ButtonImage
-	AsciiString m_ra3Portrait;		///< OpenCNC (Red Alert 3): getRA3Portrait
-	Real m_ra3HealthBoxHeight;		///< OpenCNC (Red Alert 3, R10.2): getRA3HealthBoxHeight
-	Real m_ra3HealthBoxOffset;		///< OpenCNC (rules 4, E273 12-18, HEALTHBOX_OFFSET: 5277A0 +0xC0 HealthBoxHeightOffset, default 10)
-	Int m_ra3SubGroupPriority;		///< OpenCNC (Red Alert 3, R11.3): getRA3SubGroupPriority
-	Int m_ra3PathPriority;			///< OpenCNC (Red Alert 3, rules 4 M3 commit D): getRA3PathPriority
-	UnsignedInt m_ra3MaxSimultaneousOfType;	///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3MaxSimultaneousOfType
-	UnsignedInt m_ra3RefundValue;			///< OpenCNC (Red Alert 3, XSD fixes package 1): getRA3RefundValue
-	Real m_ra3VisionScanMultiplier;		///< OpenCNC (Red Alert 3, S-D): getRA3VisionScanMultiplier
-	Int m_ra3UnitCategory;				///< OpenCNC (RA3/EP1 GameObject/@UnitCategory, +356: -1 NONE, 0 STRUCTURE, 1 INFANTRY, 2 VEHICLE, 3 AIRCRAFT)
-	Int m_ra3WeaponCategory;			///< OpenCNC (RA3/EP1 GameObject/@WeaponCategory, +360: -1 NONE, 0 GUN, 1 BLAST, 2 CANNON, 3 MISSILE, 4 LIGHTNING, 5 RADIATION)
-	Int m_ra3ExperienceLevels;			///< OpenCNC (Red Alert 3, rules 4, XP-1): getRA3ExperienceLevels
-	Real m_ra3JustBuiltTime;			///< OpenCNC (Red Alert 3, rules 4, E148 GOA-1): getRA3JustBuiltTime
-	Int m_ra3StartExperience;			///< OpenCNC (Red Alert 3, rules 4, E151 XP-4): getRA3StartExperience
-	Bool m_ra3StoreTemplateID;			///< OpenCNC (Red Alert 3, rules 4, E241 BOMBARD_PLAYER_STORE): hasRA3StoreTemplateID
-	Bool m_ra3ConsumeStoreItem;			///< OpenCNC (Red Alert 3, rules 4, E257 STORE_CONSUME): hasRA3ConsumeStoreItem
-	AsciiString m_ra3UnitIntroVideo;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroVideo
-	AsciiString m_ra3UnitIntroAudio;	///< OpenCNC (Red Alert 3, R11.3): getRA3UnitIntroAudio
-	UnsignedInt m_ra3KindOfExtra;		///< OpenCNC (Red Alert 3, rules 4 M3): hasRA3KindOfExtra
-	UnsignedInt m_ra3KindOf[RA3_KINDOF_WORDS];	///< OpenCNC (Red Alert 3, base package 2a M-09): hasRA3KindOfBit
-	Bool m_hasRA3KindOf;				///< OpenCNC (base package 2a M-09): an RA3KindOf line was read
-	std::vector<AsciiString> m_ra3EquivalentTo;	///< OpenCNC (Red Alert 3, base package 2a M-45): isEquivalentTo
-	RA3Freefall m_ra3Freefall;			///< OpenCNC (Red Alert 3, bridges): getRA3Freefall
-	std::vector<RA3WeaponSlotSpec> m_ra3WeaponSlots;	///< OpenCNC: native SAGE 2.0 linear weapon slots
-	Int m_ra3MaxEngineWeaponSlots;		///< OpenCNC: max engine slots available for native evaluation (3 or 12)
-	Bool m_ra3WeaponSlotChoice;			///< OpenCNC: whether secondary slots keep alternative weapon entries
-	Bool m_ra3WeaponSlotsCopiedFromDefault;	///< OpenCNC: clears inherited native weapon slots on override
 
 
 };

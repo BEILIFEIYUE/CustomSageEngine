@@ -53,6 +53,7 @@
 #include "GameClient/Line2D.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameClient/Water.h"
+#include "GameClient/RA3TacticalUIData.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "W3DDevice/Common/W3DRadar.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -742,6 +743,9 @@ void W3DRadar::renderObjectList( const RadarObject *listHead, TextureClass *text
 
 		// get the color we're going to draw in
 		Color argbColor = rObj->getColor();
+		const Bool useRa3Layer = RA3TacticalUIData::tacticalUIDataOn() && RA3TacticalUIData::radarObjectsLayer().valid;
+		if (useRa3Layer && obj->isNeutralControlled())
+			argbColor = static_cast<Color>(RA3TacticalUIData::radarObjectsLayer().neutralColorARGB);
 
 		// adjust the alpha for stealth units so they "fade/blink" on the radar for the controller
 		// if( obj->getRadarPriority() == RADAR_PRIORITY_LOCAL_UNIT_ONLY )
@@ -765,6 +769,24 @@ void W3DRadar::renderObjectList( const RadarObject *listHead, TextureClass *text
 		}
 
 		const unsigned int pixelColor = ARGB_Color_To_WW3D_Color(surfaceDesc.Format, argbColor);
+
+		if (useRa3Layer)
+		{
+			const RA3TacticalUIData::RadarObjectsLayerSpec &layer = RA3TacticalUIData::radarObjectsLayer();
+			const Int dotSize = static_cast<Int>(obj->isKindOf(KINDOF_STRUCTURE) ? layer.minStructureDotSize : layer.minUnitDotSize);
+			const Int half = dotSize / 2;
+			for (Int dy = 0; dy < dotSize; ++dy)
+			{
+				for (Int dx = 0; dx < dotSize; ++dx)
+				{
+					const Int px = radarPoint.x - half + dx;
+					const Int py = radarPoint.y - half + dy;
+					if (legalRadarPoint(px, py))
+						surface->Draw_Pixel(px, py, pixelColor, bytesPerPixel, pBits, pitch);
+				}
+			}
+			continue;
+		}
 
 		// draw the blip, but make sure the points are legal
 		if( legalRadarPoint( radarPoint.x, radarPoint.y ) )
@@ -1939,6 +1961,75 @@ void W3DRadar::ra3DrawViewBox( const ICoord2D &ul, Int width, Int height )
 		}
 }
 
+void W3DRadar::ra3DrawEvents( const ICoord2D &ul, Int width, Int height )
+{
+	if (!TheGameLogic || !TheDisplay)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Int i = 0; i < MAX_RADAR_EVENTS; ++i)
+	{
+		RadarEvent &ev = m_event[i];
+		if (!ev.active || ev.type == RADAR_EVENT_FAKE)
+			continue;
+		if (!ev.soundPlayed && ev.type != RADAR_EVENT_BEACON_PULSE)
+		{
+			static AudioEventRTS eventSound("RadarEvent");
+			TheAudio->addAudioEvent(&eventSound);
+		}
+		ev.soundPlayed = TRUE;
+		Real cx = 0.0f, cy = 0.0f;
+		ra3PixelOf(&ev.worldLoc, ul, width, height, cx, cy);
+		const UnsignedInt span = ev.dieFrame > ev.createFrame ? (ev.dieFrame - ev.createFrame) : 1u;
+		const Real lifeT = clamp(0.0f, 1.0f, (Real)(now > ev.createFrame ? (now - ev.createFrame) : 0u) / (Real)span);
+		const Real envFade = now > ev.fadeFrame && ev.dieFrame > ev.fadeFrame
+			? clamp(0.0f, 1.0f, 1.0f - (Real)(now - ev.fadeFrame) / (Real)(ev.dieFrame - ev.fadeFrame))
+			: 1.0f;
+		Int baseR = ev.color1.red, baseG = ev.color1.green, baseB = ev.color1.blue;
+		if (ev.type == RADAR_EVENT_UNDER_ATTACK || ev.type == RADAR_EVENT_INFILTRATION || ev.type == RADAR_EVENT_STEALTH_DISCOVERED)
+		{
+			baseR = 255; baseG = 70; baseB = 45;
+		}
+		else if (ev.type == RADAR_EVENT_UPGRADE || ev.type == RADAR_EVENT_CONSTRUCTION)
+		{
+			baseR = 255; baseG = 220; baseB = 75;
+		}
+		else if (ev.type == RADAR_EVENT_INFORMATION || ev.type == RADAR_EVENT_BEACON_PULSE)
+		{
+			baseR = 110; baseG = 235; baseB = 255;
+		}
+		// Two staggered expanding concentric circular radar pulses (RA3 style, replacing ZH's spinning triangle)
+		const Int SEGS = 20;
+		for (Int wave = 0; wave < 2; ++wave)
+		{
+			Real phase = fmodf(lifeT * 2.5f + wave * 0.5f, 1.0f);
+			const Real radius = 2.5f + phase * 18.5f;
+			const Real alphaF = (1.0f - phase) * envFade;
+			const Int aGlow = REAL_TO_INT_FLOOR(alphaF * 110.0f);
+			const Int aCore = REAL_TO_INT_FLOOR(alphaF * 245.0f);
+			if (aCore <= 4)
+				continue;
+			const Color cGlow = GameMakeColor(baseR, baseG, baseB, aGlow);
+			const Color cCore = GameMakeColor(std::min(255, baseR + 40), std::min(255, baseG + 40), std::min(255, baseB + 40), aCore);
+			for (Int seg = 0; seg < SEGS; ++seg)
+			{
+				const Real a0 = (Real)seg * (2.0f * PI / (Real)SEGS);
+				const Real a1 = (Real)(seg + 1) * (2.0f * PI / (Real)SEGS);
+				ICoord2D p0, p1, ca, cb;
+				p0.x = REAL_TO_INT_FLOOR(cx + cosf(a0) * radius + 0.5f);
+				p0.y = REAL_TO_INT_FLOOR(cy + sinf(a0) * radius + 0.5f);
+				p1.x = REAL_TO_INT_FLOOR(cx + cosf(a1) * radius + 0.5f);
+				p1.y = REAL_TO_INT_FLOOR(cy + sinf(a1) * radius + 0.5f);
+				if (ClipLine2D(&p0, &p1, &ca, &cb, &m_drawRegion))
+				{
+					if (aGlow > 4)
+						TheDisplay->drawLine(ca.x, ca.y, cb.x, cb.y, 3.0f, cGlow);
+					TheDisplay->drawLine(ca.x, ca.y, cb.x, cb.y, 1.4f, cCore);
+				}
+			}
+		}
+	}
+}
+
 // ------------------------------------------------------------------------------------------------
 /** Red Alert 3's radar: the map's picture (else the terrain's), the objects, the fog over them (the fogged half as
 	* bright: the original's screenshots, 0.5 of its picture), the events, the view's box; the special icons are left
@@ -1967,7 +2058,11 @@ void W3DRadar::ra3Draw( const ICoord2D &ul, const ICoord2D &lr )
 	TheDisplay->drawImage( m_ra3ArtImage ? m_ra3ArtImage : m_terrainImage, ul.x, ul.y, lr.x, lr.y );
 	ra3DrawObjects( ul, scaledWidth, scaledHeight );
 	TheDisplay->drawImage( m_shroudImage, ul.x, ul.y, lr.x, lr.y );
-	drawEvents( ul.x, ul.y, scaledWidth, scaledHeight );
+	const char *radarEvOld = getenv("GGC_RA3_RADAR_EVENT_PARITY_OLD");
+	if (!(radarEvOld && radarEvOld[0] == '1'))
+		ra3DrawEvents( ul, scaledWidth, scaledHeight );
+	else
+		drawEvents( ul.x, ul.y, scaledWidth, scaledHeight );
 	ra3DrawViewBox( ul, scaledWidth, scaledHeight );
 
 	// the special icons, white (a captured one: its owner's colour), half as bright under the fog

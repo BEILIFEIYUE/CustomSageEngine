@@ -42,7 +42,10 @@
 #include "GameClient/RA3GameAPI.h"
 #include "GameClient/RA3Lua.h"
 #include "GameClient/RA3Music.h"
+#include "Common/RA3Tutorial.h"
 #include "GameLogic/GameLogic.h"	// (E263 12-14)
+#include "GameLogic/AIPathfind.h"
+#include "Common/LogicSwitch.h"
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -73,6 +76,7 @@ const double DEGREES = 180.0 / 3.14159265358979323846;	// in a radian
 std::unique_ptr<RA3UI> g_instance;
 Bool g_scriptedMouse = FALSE;	///< (R7.6) RA3UI::scriptedMouse
 Bool g_mouseOverInterface = FALSE;	///< (2026-10-29) RA3UI::mouseOverInterface
+Bool g_worldCaptured = FALSE;	///< RA3UI::worldCaptured
 
 /// (R7.8 (6)) RA3_SNAPSHOTS="<ms>:<name>,...": the window's picture (VK8_DUMP_DIR\<name>.bmp) at those times after the
 /// -ra3ui script started (the window tests' screens, at each resolution)
@@ -311,6 +315,13 @@ int objectIndex(lua_State *L)
 		lua_pushnumber(L, ((o->color >> 24) & 255) / 255.0);
 	else if (strcmp(key, "color") == 0)
 		lua_pushinteger(L, static_cast<lua_Integer>(o->color & 0x00ffffffu));
+	else if (strcmp(key, "rgbColor") == 0)
+	{
+		if (o->rgbSet)
+			lua_pushinteger(L, static_cast<lua_Integer>(o->rgbColor & 0x00ffffffu));
+		else
+			lua_pushnil(L);
+	}
 	else if (strcmp(key, "visible") == 0)
 		lua_pushboolean(L, o->visible);
 	else if (strcmp(key, "enabled") == 0)
@@ -488,6 +499,21 @@ int objectNewIndex(lua_State *L)
 		o->color = (o->color & 0xff000000u) | rgb;
 		o->scripted = true;
 	}
+	else if (strcmp(key, "rgbColor") == 0)
+	{
+		// Flash Color.setRGB(0xRRGGBB): replaces descendant RGB while preserving alpha (nil clears override)
+		if (lua_isnoneornil(L, 3))
+		{
+			o->rgbSet = false;
+			o->rgbColor = 0;
+		}
+		else
+		{
+			o->rgbSet = true;
+			o->rgbColor = static_cast<uint32_t>(luaL_checkinteger(L, 3)) & 0x00ffffffu;
+			o->scripted = true;
+		}
+	}
 	else if (strcmp(key, "visible") == 0)
 		o->visible = lua_toboolean(L, 3) != 0;
 	else if (strcmp(key, "enabled") == 0)
@@ -514,18 +540,21 @@ int objectNewIndex(lua_State *L)
 	{
 		if (!isText(*o))
 			return luaL_error(L, "%s is not a text field", o->name.c_str());
-		// (R7.7) "&Outline" (or "&DropShadow") at its end: drawn outlined, as the interface's own texts
+		// (R7.7) "&Outline" (8-neighbor outline) or "&DropShadow" (1px drop shadow) at its end, as the interface's own texts
 		std::string t = luaL_checkstring(L, 3);
 		o->textOutlined = false;
-		for (const char *suffix : {"&Outline", "&DropShadow"})
+		o->textStyle = 0;
+		if (t.size() >= 8 && _stricmp(t.c_str() + t.size() - 8, "&Outline") == 0)
 		{
-			const size_t n = strlen(suffix);
-			if (t.size() >= n && _stricmp(t.c_str() + t.size() - n, suffix) == 0)
-			{
-				t.resize(t.size() - n);
-				o->textOutlined = true;
-				break;
-			}
+			t.resize(t.size() - 8);
+			o->textOutlined = true;
+			o->textStyle = 1;
+		}
+		else if (t.size() >= 11 && _stricmp(t.c_str() + t.size() - 11, "&DropShadow") == 0)
+		{
+			t.resize(t.size() - 11);
+			o->textOutlined = true;
+			o->textStyle = 2;
 		}
 		o->text.translate(AsciiString(t.c_str()));
 		o->textSet = true;
@@ -930,7 +959,15 @@ int aMouse(lua_State *L)
 {
 	const lua_Number x = luaL_checknumber(L, 1);
 	const lua_Number y = luaL_checknumber(L, 2);
-	lua_pushboolean(L, playerOf(L).mouseMove(static_cast<int>(floor(x)), static_cast<int>(floor(y))));
+	const Bool over = playerOf(L).mouseMove(static_cast<int>(floor(x)), static_cast<int>(floor(y))) ? TRUE : FALSE;
+	g_mouseOverInterface = over;
+	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(hudResetOld != nullptr && hudResetOld[0] == '1') && TheInGameUI)
+	{
+		TheInGameUI->refreshRA3WorldCursor();
+	}
+	lua_pushboolean(L, over != FALSE);
 	return 1;
 }
 
@@ -1184,9 +1221,14 @@ int aCursor(lua_State *L)
 		lua_pushboolean(L, 0);
 		return 1;
 	}
+	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	const Bool hudResetOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(hudResetOld != nullptr && hudResetOld[0] == '1');
 	if (lua_isnoneornil(L, 1))
 	{
 		TheMouse->setCursorOverride(Mouse::INVALID_MOUSE_CURSOR);
+		if (hudResetOn && TheInGameUI)
+			TheInGameUI->refreshRA3WorldCursor();
 		lua_pushboolean(L, 1);
 		return 1;
 	}
@@ -1196,7 +1238,15 @@ int aCursor(lua_State *L)
 		lua_pushboolean(L, 0);
 		return 1;
 	}
-	TheMouse->setCursorOverride(static_cast<Mouse::MouseCursor>(index));
+	const Mouse::MouseCursor mc = static_cast<Mouse::MouseCursor>(index);
+	TheMouse->setCursorOverride(mc);
+	if (hudResetOn)
+	{
+		if (g_mouseOverInterface && TheInGameUI)
+			TheInGameUI->setMouseCursor(Mouse::ARROW);
+		else
+			TheMouse->setCursor(mc);
+	}
 	lua_pushboolean(L, 1);
 	return 1;
 }
@@ -1263,6 +1313,10 @@ const luaL_Reg APT_FUNCTIONS[] = {
 	{"win32", aWin32},
 	{"cursor", aCursor},
 	{"skin", aSkin},	// (E264 12-15)
+	{"worldCaptured", [](lua_State *L) -> int {
+		g_worldCaptured = lua_toboolean(L, 1) != 0 ? TRUE : FALSE;
+		return 0;
+	}},
 	{nullptr, nullptr},
 };
 
@@ -1303,7 +1357,17 @@ public:
 			{
 				const ICoord2D p = msg->getArgument(0)->pixel;
 				ui->mouseMove(p.x, p.y);
-				used = ui->mouseButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP);
+				// Retail RA3 1.12 BuildButton::onLeftClick (0x00AB72A0): checks live Shift modifier (& 0x230).
+				// For real hardware mouse messages (!injected), pass live Shift state; for scripted apt.inject messages,
+				// pass -1 so scripted ui.input.key("LSHIFT", ...) state in ui.lua is preserved.
+				Int shiftArg = -1;
+				if (!injected(msg))
+				{
+					const Bool msgShift = msg->getArgumentCount() >= 2 && (msg->getArgument(1)->integer & KEY_STATE_SHIFT) != 0;
+					const Bool winShift = (!TheGlobalData || !TheGlobalData->m_headless) && (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+					shiftArg = (msgShift || winShift) ? 1 : 0;
+				}
+				used = ui->mouseButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP, shiftArg);
 				break;
 			}
 			case GameMessage::MSG_RAW_MOUSE_LEFT_DRAG:
@@ -1321,7 +1385,21 @@ public:
 				// (placing a building: the right button gives it up)
 				const ICoord2D p = msg->getArgument(0)->pixel;
 				ui->mouseMove(p.x, p.y);
-				used = ui->mouseRightButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP);
+				Int shiftArg = -1;
+				if (!injected(msg))
+				{
+					const Bool msgShift = msg->getArgumentCount() >= 2 && (msg->getArgument(1)->integer & KEY_STATE_SHIFT) != 0;
+					const Bool winShift = (!TheGlobalData || !TheGlobalData->m_headless) && (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+					shiftArg = (msgShift || winShift) ? 1 : 0;
+				}
+				used = ui->mouseRightButton(msg->getType() != GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP, shiftArg);
+				if (used && msg->getType() == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP && TheLookAtTranslator &&
+					TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+				{
+					const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+					if (!(uiOld != nullptr && uiOld[0] == '1'))
+						TheLookAtTranslator->stopScrolling();
+				}
 				// (R10.11) GGC_CLICK_LOG=1: the right button the interface takes
 				static const Bool clickLog = getenv("GGC_CLICK_LOG") != nullptr;
 				if (clickLog && used)
@@ -1424,6 +1502,7 @@ void RA3UI::opened(RA3Lua &lua, void *self)
 //-------------------------------------------------------------------------------------------------
 void RA3UI::bind()
 {
+	g_worldCaptured = FALSE;
 	lua_State *L = m_lua->state();
 	if (!L)
 		return;
@@ -1527,6 +1606,26 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 		say("snapshot %s", g_snapshots[g_nextSnapshot].name.c_str());
 		++g_nextSnapshot;
 	}
+	auto syncCutsceneCursorVisibility = [&]()
+	{
+		// Retail CAMERA_LETTERBOX_BEGIN / _WITH_RADAR (0x00AB5470) hides the mouse cursor during letterbox cutscenes
+		// and CAMERA_LETTERBOX_END (0x00AB54B0) restores it; keep cursor visible whenever an interactive modal screen
+		// (Pause Menu, Options, MessageBox, EndGame/PostGame, UnitIntro) is open or once back in the shell.
+		if (!TheMouse || !TheGlobalData || !TheGlobalData->m_ra3Apt.isEmpty())
+			return;
+		const bool inCutsceneLetterbox = TheGameLogic && TheGameLogic->isInGame() && RA3Tutorial::state().letterbox;
+		const bool modalOpen = m_player->root("igm_pausemenu") != nullptr
+			|| m_player->root("feg_m_optionssettings") != nullptr
+			|| m_player->root("feg_m_messagebox") != nullptr
+			|| m_player->root("endgame") != nullptr
+			|| m_player->root("postgame") != nullptr
+			|| m_player->root("igm_unitintrodialog") != nullptr;
+		const Bool wantVisible = (!inCutsceneLetterbox || modalOpen) ? TRUE : FALSE;
+		if (TheMouse->getVisibility() != wantVisible)
+			TheMouse->setVisibility(wantVisible);
+	};
+
+	syncCutsceneCursorVisibility();
 	if (ready() && m_failures < 10)
 	{
 		lua_State *L = m_lua->state();
@@ -1534,12 +1633,14 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 		if (callUi("update", 1, 0))
 		{
 			m_failures = 0;
+			syncCutsceneCursorVisibility();
 			return;
 		}
 		if (++m_failures == 10)
 			say("%s", "ui.update keeps failing: the scripts' updates stop (the screens still play)");
 	}
 	m_player->update(ms);
+	syncCutsceneCursorVisibility();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1554,16 +1655,25 @@ Bool RA3UI::mouseMove(Int x, Int y)
 		return g_mouseOverInterface = FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
-	return g_mouseOverInterface = used;
+	g_mouseOverInterface = used;
+	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	    !(hudResetOld != nullptr && hudResetOld[0] == '1') && TheInGameUI)
+	{
+		TheInGameUI->refreshRA3WorldCursor();
+	}
+	return g_mouseOverInterface;
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3UI::mouseButton(Bool down)
+Bool RA3UI::mouseButton(Bool down, Int hasShift)
 {
 	lua_State *L = m_lua->state();
 	if (!ready())
 		return m_player->mouseButton(down != FALSE);
-	if (!callUi(down ? "input.press" : "input.release", 0, 1))
+	if (hasShift >= 0)
+		lua_pushboolean(L, hasShift != 0);
+	if (!callUi(down ? "input.press" : "input.release", hasShift >= 0 ? 1 : 0, 1))
 		return FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
@@ -1571,12 +1681,14 @@ Bool RA3UI::mouseButton(Bool down)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3UI::mouseRightButton(Bool down)
+Bool RA3UI::mouseRightButton(Bool down, Int hasShift)
 {
 	lua_State *L = m_lua->state();
 	if (!ready())
 		return m_player->mouseRightButton(down != FALSE);
-	if (!callUi(down ? "input.rightPress" : "input.rightRelease", 0, 1))
+	if (hasShift >= 0)
+		lua_pushboolean(L, hasShift != 0);
+	if (!callUi(down ? "input.rightPress" : "input.rightRelease", hasShift >= 0 ? 1 : 0, 1))
 		return FALSE;
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
@@ -1799,9 +1911,41 @@ Bool RA3UI::mouseOverInterface()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3UI::worldCaptured()
+{
+	return g_worldCaptured;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3UI::tacticalMessagePosition(Int &outX, Int &outY, Bool &outHidden)
+{
+	outHidden = FALSE;
+	if (!g_instance || !g_instance->m_player)
+		return FALSE;
+	RA3AptClip *root = g_instance->m_player->root("tacticalhud");
+	if (!root)
+		return FALSE;
+	RA3AptObject *mainObj = root->find("main");
+	if (!mainObj || !mainObj->clip)
+		return FALSE;
+	RA3AptObject *surf = mainObj->clip->find("messageSurface");
+	if (!surf)
+		return FALSE;
+	if (!mainObj->visible || !surf->visible || ((mainObj->color >> 24) == 0u) || ((surf->color >> 24) == 0u))
+		outHidden = TRUE;
+	float wx = 0.0f, wy = 0.0f;
+	if (!g_instance->m_player->toWindow(*surf, 0.0f, 0.0f, wx, wy))
+		return FALSE;
+	outX = static_cast<Int>(floorf(wx + 0.5f));
+	outY = static_cast<Int>(floorf(wy + 0.5f));
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3UI::shutdown()
 {
 	RA3Music::shutdown();
+	g_worldCaptured = FALSE;
 	g_tried = true;
 	if (!g_instance)
 		return;

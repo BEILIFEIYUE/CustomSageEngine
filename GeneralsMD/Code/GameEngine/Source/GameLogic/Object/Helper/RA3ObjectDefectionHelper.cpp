@@ -1,0 +1,88 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3ObjectDefectionHelper.cpp -- 1:1 module for ObjectDefectionHelper.xsd
+// (retail ObjectDefectionHelper ctor 0x00709370, hash 0x18A4208F).
+// ---------------------------------------------------------------------------
+
+#include "PreRTS.h"
+
+#include "Common/Xfer.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Module/RA3ObjectDefectionHelper.h"
+#include "GameLogic/Object.h"
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectDefectionHelperModuleData::buildFieldParse(MultiIniFieldParse &p)
+{
+	UpdateModuleData::buildFieldParse(p);
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3ObjectDefectionHelper::RA3ObjectDefectionHelper( Thing *thing, const ModuleData *moduleData )
+	: ObjectHelper( thing, moduleData )
+{
+	setWakeFrame( getObject(), UPDATE_SLEEP_FOREVER );
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3ObjectDefectionHelper::~RA3ObjectDefectionHelper()
+{
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3ObjectDefectionHelper::update()
+{
+	if (!m_isDefected || getObject()->isEffectivelyDead())
+	{
+		m_isDefected = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (now >= m_defectionEndFrame)
+	{
+		m_isDefected = FALSE;
+		return UPDATE_SLEEP_FOREVER;
+	}
+	return UPDATE_SLEEP(m_defectionEndFrame - now);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectDefectionHelper::crc( Xfer *xfer )
+{
+	ObjectHelper::crc( xfer );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectDefectionHelper::xfer( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	ObjectHelper::xfer( xfer );
+	xfer->xferUnsignedInt( &m_defectionStartFrame );
+	xfer->xferUnsignedInt( &m_defectionEndFrame );
+	xfer->xferBool( &m_isDefected );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ObjectDefectionHelper::loadPostProcess()
+{
+	ObjectHelper::loadPostProcess();
+}

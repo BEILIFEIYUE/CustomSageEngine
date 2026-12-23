@@ -31,17 +31,36 @@
 #include "Common/SageXmlView.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GlobalData.h"	// (E231 12-12, UI-4: the selection flash's SelectionFlashSaturationFactor)
+#include "Common/LogicSwitch.h"
 #include "GameClient/Display.h"	// (E231 12-12, UI-4: the health bar's scale)
 #include "GameClient/Drawable.h"	// (E231 12-12, UI-4: the selection flash)
+#include "GameClient/RA3PlayerTechStoreTemplate.h"
+#include "GameClient/RA3PurchasePlayerTechButtonTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3LogicCommand.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (E260 12-14, HEALTHBAR_SCALE) Pathfinder::ra3Rules4Game
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/GarrisonContain.h"
+#include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3GarrisonContain.h"
+#include "GameLogic/Module/RA3OpenContain.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <cstring>
@@ -344,37 +363,58 @@ const Asset *aimButton(const char *power)
 	std::map<uint32_t, uint32_t>::const_iterator it = players.find(powerId);
 	if (it != players.end())
 		button = findAsset("PlayerPowerButtonTemplate", it->second);
-	// else a unit ability's: the LogicCommands that use the power (their +12: the offset of its reference), their buttons
+	// else a unit ability's: the LogicCommands that use the power (via standalone TheRA3LogicCommandStore), their buttons
 	if (!button)
 	{
-		static std::multimap<uint32_t, uint32_t> commands[2];	// special power -> LogicCommand
-		static bool madeCommands[2] = {false, false};
-		if (!madeCommands[idx])
-		{
-			madeCommands[idx] = true;
-			for (const Asset *cmd : mgr->database().all(Sage::hash("LogicCommand")))
-				if (cmd && cmd->data && cmd->size >= 24)
-				{
-					const uint32_t at = cmd->u32(12);
-					const uint32_t sp = at && static_cast<uint64_t>(at) + 4 <= cmd->size ? refId(*cmd, at, "SpecialPowerTemplate") : 0;
-					if (sp)
-						commands[idx].insert(std::make_pair(sp, cmd->instanceId));
-				}
-		}
 		static std::map<uint32_t, uint32_t> abilityButtons[2];	// LogicCommand -> its UnitAbilityButtonTemplate
 		static bool madeAbility[2] = {false, false};
 		const std::map<uint32_t, uint32_t> &abilities = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", abilityButtons, madeAbility);
-		for (auto c = commands[idx].lower_bound(powerId); c != commands[idx].upper_bound(powerId) && !button; ++c)
+		if (TheRA3LogicCommandStore && Sage::isRedAlert3Family())
 		{
-			const std::map<uint32_t, uint32_t>::const_iterator b = abilities.find(c->second);
-			const Asset *a = b != abilities.end() ? findAsset("UnitAbilityButtonTemplate", b->second) : nullptr;
-			if (a && a->data && Sage::TokenObject::root(*a).object("Data").has("ValidTargetCursor"))
-				button = a;
-			else if (a && a->data && !button)
+			std::vector<const RA3LogicCommand *> cmdsForPower;
+			TheRA3LogicCommandStore->findCommandsForSpecialPower(powerId, mgr->game(), cmdsForPower);
+			for (size_t i = 0; i < cmdsForPower.size() && !button; ++i)
 			{
-				const Sage::TokenObject d = Sage::TokenObject::root(*a).object("Data");
-				if (d.valid() && (d.has("InvalidTargetCursor") || d.has("RadiusCursor")))
+				const std::map<uint32_t, uint32_t>::const_iterator b = abilities.find(cmdsForPower[i]->getInstanceId());
+				const Asset *a = b != abilities.end() ? findAsset("UnitAbilityButtonTemplate", b->second) : nullptr;
+				if (a && a->data && Sage::TokenObject::root(*a).object("Data").has("ValidTargetCursor"))
 					button = a;
+				else if (a && a->data && !button)
+				{
+					const Sage::TokenObject d = Sage::TokenObject::root(*a).object("Data");
+					if (d.valid() && (d.has("InvalidTargetCursor") || d.has("RadiusCursor")))
+						button = a;
+				}
+			}
+		}
+		else
+		{
+			static std::multimap<uint32_t, uint32_t> commands[2];
+			static bool madeCommands[2] = {false, false};
+			if (!madeCommands[idx])
+			{
+				madeCommands[idx] = true;
+				for (const Asset *cmd : mgr->database().all(Sage::hash("LogicCommand")))
+					if (cmd && cmd->data && cmd->size >= 24)
+					{
+						const uint32_t at = cmd->u32(12);
+						const uint32_t sp = at && static_cast<uint64_t>(at) + 4 <= cmd->size ? refId(*cmd, at, "SpecialPowerTemplate") : 0;
+						if (sp)
+							commands[idx].insert(std::make_pair(sp, cmd->instanceId));
+					}
+			}
+			for (auto c = commands[idx].lower_bound(powerId); c != commands[idx].upper_bound(powerId) && !button; ++c)
+			{
+				const std::map<uint32_t, uint32_t>::const_iterator b = abilities.find(c->second);
+				const Asset *a = b != abilities.end() ? findAsset("UnitAbilityButtonTemplate", b->second) : nullptr;
+				if (a && a->data && Sage::TokenObject::root(*a).object("Data").has("ValidTargetCursor"))
+					button = a;
+				else if (a && a->data && !button)
+				{
+					const Sage::TokenObject d = Sage::TokenObject::root(*a).object("Data");
+					if (d.valid() && (d.has("InvalidTargetCursor") || d.has("RadiusCursor")))
+						button = a;
+				}
 			}
 		}
 	}
@@ -429,7 +469,22 @@ bool RA3UIData::protocolButton(const char *playerTech, Button &out)
 {
 	if (!playerTech)
 		return false;
-	Sage::ScopedGame sg(gameForDefName(playerTech));
+	const Sage::Game wantGame = gameForDefName(playerTech);
+	if (TheRA3PurchasePlayerTechButtonTemplateStore)
+	{
+		if (const RA3PurchasePlayerTechButtonTemplate *btn = TheRA3PurchasePlayerTechButtonTemplateStore->findByPlayerTechName(playerTech, wantGame))
+		{
+			if (btn->hasStateData())
+			{
+				out.image = btn->getImage();
+				out.title = btn->getTitle();
+				out.description = btn->getDescription();
+				out.typeDescription = btn->getTypeDescription();
+				return true;
+			}
+		}
+	}
+	Sage::ScopedGame sg(wantGame);
 	static std::map<uint32_t, uint32_t> buttons[2];	// PlayerTech -> its PurchasePlayerTechButtonTemplate
 	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("PurchasePlayerTechButtonTemplate", 4, "PlayerTech", buttons, made);
@@ -443,6 +498,23 @@ bool RA3UIData::protocolButton(const char *playerTech, Button &out)
 std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *faction)
 {
 	std::vector<std::vector<std::string> > rows;
+	if (TheRA3PlayerTechStoreTemplateStore)
+	{
+		if (const RA3PlayerTechStoreTemplate *st = TheRA3PlayerTechStoreTemplateStore->findByFactionName(faction))
+		{
+			for (const auto &r : st->getRows())
+			{
+				std::vector<std::string> row;
+				for (const RA3PurchasePlayerTechButtonTemplate *btn : r)
+				{
+					const RA3PlayerTech *pt = btn ? btn->getPlayerTech() : nullptr;
+					row.push_back(pt ? pt->getRawName().str() : std::string());
+				}
+				rows.push_back(row);
+			}
+			return rows;
+		}
+	}
 	Sage::ScopedGame sg(Sage::isDualRauSide(faction) ? Sage::Game::Uprising : Sage::currentGame());
 	const char *baseFaction = Sage::baseSideName(faction);
 	// FactionType (by name: Uprising inserts Yuriko before Neutral); RANDOM (-1) has no store
@@ -479,37 +551,59 @@ std::vector<std::vector<std::string> > RA3UIData::protocolStore(const char *fact
 bool RA3UIData::command(const char *logicCommand, Command &out)
 {
 	out = Command();
-	SageAssetManager *mgr = SageAssetManager::active();
-	const Asset *cmd = logicCommand && mgr ? mgr->find("LogicCommand", logicCommand) : nullptr;
-	if (!cmd || !cmd->data || cmd->size < 24)
+	if (!logicCommand || !*logicCommand)
 		return false;
-	out.name = cmd->instanceName();
-	const char *type = Sage::enumName(Sage::LogicCommandTypeNames, static_cast<int>(cmd->u32(4)));
-	out.type = type ? type : "";
-	out.options = cmd->u32(8);
-	// (each an offset of a reference slot)
-	auto named = [&](uint32_t slot, const char *refType) {
-		const uint32_t at = cmd->u32(slot);
-		const Asset *a = at && at + 4 <= cmd->size ? refAsset(*cmd, at, refType) : nullptr;
-		return a ? std::string(a->instanceName()) : std::string();
-	};
-	out.power = named(12, "SpecialPowerTemplate");
-	// (the user's ability fix) what it is aimed at: Red Alert 3's special power commands mostly leave LogicCommandOptions
-	// empty, their power's TargetType says it (the MCVs' unpack: LOCATION_AND_ANGLE; the carrier's EMP missile:
-	// OBJECT_OR_LOCATION)
+
+	SageAssetManager *mgr = SageAssetManager::active();
+	uint32_t cmdInstanceId = 0;
+
+	if (TheRA3LogicCommandStore && Sage::isRedAlert3Family())
 	{
-		const uint32_t at = cmd->u32(12);
-		const Asset *sp = at && at + 4 <= cmd->size ? refAsset(*cmd, at, "SpecialPowerTemplate") : nullptr;
-		if (sp && sp->data)
-			out.targetType = Sage::TokenObject::root(*sp).getInt("TargetType", 4);
+		const Sage::Game wantGame = mgr ? mgr->game() : Sage::currentGame();
+		const RA3LogicCommand *ra3Cmd = TheRA3LogicCommandStore->findLogicCommand(logicCommand, wantGame);
+		if (!ra3Cmd)
+			return false;
+		cmdInstanceId = ra3Cmd->getInstanceId();
+		out.name = ra3Cmd->getRawName().str();
+		out.type = ra3Cmd->getCommandTypeName();
+		out.options = ra3Cmd->getOptions();
+		out.power = ra3Cmd->getSpecialPowerRawName().str();
+		if (const RA3SpecialPowerTemplate *spt = ra3Cmd->getSpecialPowerTemplate())
+			out.targetType = spt->getRA3TargetType();
+		out.upgrade = ra3Cmd->getUpgradeRawName().str();
+		out.object = ra3Cmd->getObjectRawName().str();
 	}
-	out.upgrade = named(16, "UpgradeTemplate");
-	out.object = named(20, "GameObject");
+	else
+	{
+		const Asset *cmd = mgr ? mgr->find("LogicCommand", logicCommand) : nullptr;
+		if (!cmd || !cmd->data || cmd->size < 24)
+			return false;
+		cmdInstanceId = cmd->instanceId;
+		out.name = cmd->instanceName();
+		const char *type = Sage::enumName(Sage::LogicCommandTypeNames, static_cast<int>(cmd->u32(4)));
+		out.type = type ? type : "";
+		out.options = cmd->u32(8);
+		auto named = [&](uint32_t slot, const char *refType) {
+			const uint32_t at = cmd->u32(slot);
+			const Asset *a = at && at + 4 <= cmd->size ? refAsset(*cmd, at, refType) : nullptr;
+			return a ? std::string(a->instanceName()) : std::string();
+		};
+		out.power = named(12, "SpecialPowerTemplate");
+		{
+			const uint32_t at = cmd->u32(12);
+			const Asset *sp = at && at + 4 <= cmd->size ? refAsset(*cmd, at, "SpecialPowerTemplate") : nullptr;
+			if (sp && sp->data)
+				out.targetType = Sage::TokenObject::root(*sp).getInt("TargetType", 4);
+		}
+		out.upgrade = named(16, "UpgradeTemplate");
+		out.object = named(20, "GameObject");
+	}
+
 	// its button
 	static std::map<uint32_t, uint32_t> buttons[2];	// LogicCommand -> its UnitAbilityButtonTemplate
 	static bool made[2] = {false, false};
 	const std::map<uint32_t, uint32_t> &all = byReference("UnitAbilityButtonTemplate", 4, "LogicCommand", buttons, made);
-	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(cmd->instanceId);
+	const std::map<uint32_t, uint32_t>::const_iterator it = all.find(cmdInstanceId);
 	const Asset *button = it != all.end() ? findAsset("UnitAbilityButtonTemplate", it->second) : nullptr;
 	const uint32_t data = button && button->data && button->size >= 12 ? button->u32(8) : 0;
 	if (!data || static_cast<uint64_t>(data) + 8 > button->size)
@@ -545,6 +639,19 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 }
 
 //-------------------------------------------------------------------------------------------------
+static void appendRA3LogicCommandSet(const RA3LogicCommandSet *set, std::vector<RA3UIData::Command> &out)
+{
+	if (!set)
+		return;
+	for (Int k = 0; k < set->getCommandCount(); ++k)
+	{
+		const RA3LogicCommand *cmd = set->getCommand(k);
+		RA3UIData::Command c;
+		if (cmd && RA3UIData::command(cmd->getRawName().str(), c))
+			out.push_back(c);
+	}
+}
+
 static void appendLogicCommandSet(const Asset *set, std::vector<RA3UIData::Command> &out)
 {
 	if (!set || !set->data || set->size < 12)
@@ -564,12 +671,22 @@ std::vector<RA3UIData::Command> RA3UIData::commandSet(const char *gameObject)
 	std::vector<Command> out;
 	if (!gameObject)
 		return out;
-	Sage::ScopedGame sg(gameForDefName(gameObject));
+	const Sage::Game game = gameForDefName(gameObject);
+	Sage::ScopedGame sg(game);
 	SageAssetManager *mgr = SageAssetManager::active();
 	const Asset *go = mgr ? mgr->find("GameObject", Sage::dataObjectName(gameObject).c_str()) : nullptr;
 	if (!go || !go->data)
 		return out;
 	const uint32_t slot = Sage::TokenObject::root(*go).offset("CommandSet");
+	if (TheRA3LogicCommandSetStore && Sage::isRedAlert3Family())
+	{
+		const uint32_t setId = slot ? refId(*go, slot, "LogicCommandSet") : 0;
+		if (const RA3LogicCommandSet *ra3Set = setId ? TheRA3LogicCommandSetStore->findLogicCommandSetById(setId, game) : nullptr)
+		{
+			appendRA3LogicCommandSet(ra3Set, out);
+			return out;
+		}
+	}
 	const Asset *set = slot ? refAsset(*go, slot, "LogicCommandSet") : nullptr;
 	appendLogicCommandSet(set, out);
 	return out;
@@ -579,7 +696,19 @@ std::vector<RA3UIData::Command> RA3UIData::commandSetByName(const char *commandS
 {
 	if (commandSetName && *commandSetName)
 	{
-		Sage::ScopedGame sg(Sage::isDualRauEngineName(commandSetName) ? Sage::Game::Uprising : gameForDefName(fallbackGameObject ? fallbackGameObject : commandSetName));
+		const Sage::Game game = Sage::isDualRauEngineName(commandSetName)
+			? Sage::Game::Uprising
+			: gameForDefName(fallbackGameObject ? fallbackGameObject : commandSetName);
+		Sage::ScopedGame sg(game);
+		if (TheRA3LogicCommandSetStore && Sage::isRedAlert3Family())
+		{
+			if (const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore->findLogicCommandSet(commandSetName, game))
+			{
+				std::vector<Command> out;
+				appendRA3LogicCommandSet(ra3Set, out);
+				return out;
+			}
+		}
 		const char *raw = commandSetName;
 		if (_strnicmp(raw, "KWCS_", 5) == 0)
 			raw += 5;
@@ -652,13 +781,45 @@ const RA3UIData::ObjectHelp *helpOf(const char *gameObject)
 		};
 		h->buttonImageTransformed = weakImg("ButtonImageTransformed");
 		h->selectPortraitTransformed = weakImg("SelectPortraitTransformed");
-		if (t.has("UnitTypeIcon"))
+		if (const uint32_t utiSlot = t.offset("UnitTypeIcon"))
 		{
 			const Asset *uti = t.getRef("UnitTypeIcon");
 			if (!uti)
+				uti = refAsset(*go, utiSlot, "UnitTypeIcon");
+			if (!uti)
 				uti = findAsset("UnitTypeIcon", t.getId("UnitTypeIcon"));
 			if (uti)
+			{
 				h->unitTypeIcon = uti->instanceName();
+				mgr->database().ensureData(uti);
+				if (uti->data)
+				{
+					const Sage::TokenObject ut = Sage::TokenObject::root(*uti);
+					const Asset *img = ut.getRef("Image");
+					if (!img)
+					{
+						const uint32_t imgSlot = ut.isStructure() ? 4u : ut.offset("Image");
+						if (imgSlot)
+						{
+							img = refAsset(*uti, imgSlot, "PackedTextureImage");
+							if (!img)
+								img = refAsset(*uti, imgSlot, "OnDemandTextureImage");
+						}
+					}
+					if (img)
+					{
+						mgr->database().ensureData(img);
+						h->unitTypeIconAsset = img;
+						h->unitTypeIconImage = img->instanceName();
+					}
+					const Sage::TokenObject off = ut.object("Offset");
+					if (off.valid())
+					{
+						h->unitTypeIconOffX = off.getNumber("x", 0.0f);
+						h->unitTypeIconOffY = off.getNumber("y", 0.0f);
+					}
+				}
+			}
 		}
 		namesOf(t, "DisplayUpgrade", "UpgradeTemplate", h->displayUpgrades);
 		h->energy = t.getInt("EnergyProduction", 0);
@@ -706,11 +867,35 @@ float clamp01(float v)
 	return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
 }
 
-/// how far the item of a queue type of an object is (5282A0: the queue's current item, else the one put down and unpacking; none:
-/// 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced: one unpacking counts); the
-/// rest: the object's one ProductionUpdate's first entry (STAND-IN: the engine has one queue for all; with two types, the Soviet
-/// naval yard's WATERCRAFT and UPGRADE, the first entry's kind picks its row, the other one idle)
-float queueProgress(const Object *o, int queue, size_t types)
+static bool uiPlaceQueueR3On()
+{
+	const char *v = getenv("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+/// how far the item of a queue type of an object is (5282A0 -> 717A60 -> 70F350: the queue's current item, else the one put
+/// down and unpacking; none: 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced:
+/// one unpacking counts), falling through to ProductionUpdate on its first queue when idle under GGC_RA3_UPGRADE_UI_EVA_BAR_OLD
+/// (unset) so an active/held upgrade on the Construction Yard displays its blue progress bar (0x005282A0 / 0x00805320, E1 + E2).
+bool upgradeUiEvaBarOn()
+{
+	const char *v = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+bool unpackProgressBarOn()
+{
+	const char *v = getenv("GGC_RA3_UNPACK_PROGRESS_BAR_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+bool eggQueueUiOn()
+{
+	const char *v = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
+}
+
+float queueProgress(const Object *o, int queue, size_t types, bool hasUpgradeQueue, int firstQueue)
 {
 	if (queue == 0 || queue == 1)
 		if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o))
@@ -720,16 +905,66 @@ float queueProgress(const Object *o, int queue, size_t types)
 				{
 					Real progress = 0;
 					Bool held = FALSE;
-					return cq->queueWhat(i, &progress, &held, TRUE) ? wholePercent(progress) : 0.0f;
+					if (cq->queueWhat(i, &progress, &held, TRUE))
+						return wholePercent(progress);
+					if (!upgradeUiEvaBarOn() && !eggQueueUiOn())
+						return 0.0f;
+					break;
 				}
-			return 0.0f;
+			if (!upgradeUiEvaBarOn() && !eggQueueUiOn())
+				return 0.0f;
 		}
 	ProductionUpdateInterface *pu = const_cast<Object *>(o)->getProductionUpdateInterface();
-	const ProductionEntry *e = pu ? pu->firstProduction() : nullptr;
+	if (!pu)
+		return 0.0f;
+	if (uiPlaceQueueR3On())
+	{
+		const char *wantQName = RA3UIData::queueTypeName(queue);
+		auto matchesRow = [&](const ProductionEntry *e) -> bool
+		{
+			if (upgradeUiEvaBarOn() && e->getProductionType() == PRODUCTION_UPGRADE)
+				return hasUpgradeQueue ? (queue == 5) : (queue == firstQueue);
+			if (types > 1)
+			{
+				if (queue == 5)
+					return e->getProductionType() == PRODUCTION_UPGRADE;
+				if (e->getProductionType() != PRODUCTION_UNIT)
+					return false;
+				const ThingTemplate *ut = e->getProductionObject();
+				return !wantQName || !ut || RA3GameObjectTemplate::of(ut).getQueueType().isEmpty()
+				       || strcmp(RA3GameObjectTemplate::of(ut).getQueueType().str(), wantQName) == 0;
+			}
+			return true;
+		};
+		const ProductionEntry *fallbackHeld = nullptr;
+		for (const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction(e))
+		{
+			if (!matchesRow(e))
+				continue;
+			if (!RA3ProductionUpdate::isEntryOnHold(e))
+				return wholePercent(e->getPercentComplete() * 0.01f);
+			if (!fallbackHeld)
+				fallbackHeld = e;
+		}
+		return fallbackHeld ? wholePercent(fallbackHeld->getPercentComplete() * 0.01f) : 0.0f;
+	}
+	const ProductionEntry *e = pu->firstProduction();
 	if (!e)
 		return 0.0f;
-	if (types > 1 && (e->getProductionType() == PRODUCTION_UPGRADE) != (queue == 5))
+	if (upgradeUiEvaBarOn() && e->getProductionType() == PRODUCTION_UPGRADE)
+	{
+		if (!(hasUpgradeQueue ? (queue == 5) : (queue == firstQueue)))
+			return 0.0f;
+	}
+	else if (types > 1 && (e->getProductionType() == PRODUCTION_UPGRADE) != (queue == 5))
 		return 0.0f;
+	else if (eggQueueUiOn() && types > 1 && e->getProductionType() == PRODUCTION_UNIT)
+	{
+		const char *wantQName = RA3UIData::queueTypeName(queue);
+		const ThingTemplate *ut = e->getProductionObject();
+		if (wantQName && ut && !RA3GameObjectTemplate::of(ut).getQueueType().isEmpty() && strcmp(RA3GameObjectTemplate::of(ut).getQueueType().str(), wantQName) != 0)
+			return 0.0f;
+	}
 	return wholePercent(e->getPercentComplete() * 0.01f);
 }
 
@@ -749,7 +984,22 @@ bool RA3UIData::upgradeHelp(const char *upgrade, UpgradeHelp &out)
 {
 	if (!upgrade)
 		return false;
-	Sage::ScopedGame sg(gameForDefName(upgrade));
+	const Sage::Game wantGame = gameForDefName(upgrade);
+	if (TheRA3UpgradeCenter)
+	{
+		if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(upgrade, wantGame))
+		{
+			out.displayName = ut->getDisplayName().str();
+			out.description = ut->getDescription().str();
+			out.typeDescription = ut->getTypeDescription().str();
+			out.acquireHint = ut->getAcquireHint().str();
+			out.evaStarted = ut->getLocalPlayerProductionStartedEvaEvent().str();
+			out.evaOnHold = ut->getLocalPlayerBuildOnHoldEvaEvent().str();
+			out.evaCancelled = ut->getLocalPlayerBuildCancelledEvaEvent().str();
+			return true;
+		}
+	}
+	Sage::ScopedGame sg(wantGame);
 	SageAssetManager *mgr = SageAssetManager::active();
 	if (!mgr)
 		return false;
@@ -762,6 +1012,19 @@ bool RA3UIData::upgradeHelp(const char *upgrade, UpgradeHelp &out)
 	out.description = t.getString("Description");
 	out.typeDescription = t.getString("TypeDescription");
 	out.acquireHint = t.getString("AcquireHint");
+	auto evaRef = [&](const char *field) -> std::string
+	{
+		const Asset *ev = t.getRef(field);
+		if (!ev)
+			if (const uint32_t slot = t.offset(field))
+				ev = refAsset(*u, slot, "EvaEvent");
+		if (!ev)
+			ev = findAsset("EvaEvent", t.getId(field));
+		return ev ? ev->instanceName() : std::string();
+	};
+	out.evaStarted = evaRef("LocalPlayerProductionStartedEvaEvent");
+	out.evaOnHold = evaRef("LocalPlayerBuildOnHoldEvaEvent");
+	out.evaCancelled = evaRef("LocalPlayerBuildCancelledEvaEvent");
 	return true;
 }
 
@@ -785,18 +1048,34 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			icons.ammoPipFrame = v.ref("AmmoPipFrameImage");
 			icons.ammoPipScale = v.real("AmmoPipScale", 1.0f);
 			icons.ammoPipRange = v.integer("AmmoPipRange", 10);
+			icons.containPip = v.ref("ContainPipImage");
+			icons.containPipFrame = v.ref("ContainPipFrameImage");
+			icons.garrisonPipFrame = v.ref("GarrisonPipImage");
+			icons.unitTypeIconBg = v.ref("UnitTypeIconBackgroundImage");
+			icons.containPipScale = v.real("ContainPipScale", 0.6f);
+			icons.garrisonPipScale = v.real("GarrisonPipScale", 0.6f);
+			icons.unitTypeIconScale = v.real("UnitTypeIconScale", 0.6f);
 			// OpenCNC (E260 12-14, HEAL_ICON: R51-35 = 527900, E2) the heal / repair icons: each sequence's images (the ImageSequence's
 			// Image references, in order), the scale, the time (read for any game; drawn under rules 4 only: Drawable.cpp)
-			for (int k = 0; k < 2; ++k)
-				if (const Asset *seq = v.ref(k == 0 ? "HealUnitIconImageSequence" : "RepairVehicleIconImageSequence"))
+			for (int k = 0; k < 3; ++k)
+			{
+				const char *seqField = (k == 0) ? "HealUnitIconImageSequence"
+				                     : (k == 1) ? "RepairVehicleIconImageSequence"
+				                                : "RepairIconImageSequence";
+				std::vector<const Sage::Asset *> &dst = (k == 0) ? icons.healUnit
+				                                      : (k == 1) ? icons.repairVehicle
+				                                                 : icons.repairStructure;
+				if (const Asset *seq = v.ref(seqField))
 				{
 					const Sage::XmlView sv = seq->data ? Sage::XmlView::of(seq, *layout) : Sage::XmlView();
 					if (sv.valid())
 						for (uint32_t off : sv.itemOffsets("Image"))
 							if (const Asset *img = seq->reference(off))
-								(k == 0 ? icons.healUnit : icons.repairVehicle).push_back(img);
+								dst.push_back(img);
 				}
+			}
 			icons.healingIconScale = v.real("HealingIconScale", 1.0f);
+			icons.statusIconScale = v.real("StatusIconScale", 1.0f);
 			icons.healingIconDisplayTime = v.real("HealingIconDisplayTime", 0.0f);
 		}
 	}
@@ -849,24 +1128,18 @@ bool RA3UIData::oreLeft(const Object *o, int &left, int &maximum)
 	const ObjectHelp *h = o ? helpOf(o->getTemplate()->getName().str()) : nullptr;
 	if (!h || h->nodeMaximum <= 0)
 		return false;
-	static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
-	const SupplyWarehouseDockUpdate *w = static_cast<const SupplyWarehouseDockUpdate *>(o->findUpdateModule(warehouseKey));
-	if (!w)
+	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of(o);
+	if (!oreNode)
 		return false;
-	// (6D4930: MaximumGatheredValue less what was taken, at least 0, E2; ours by whole trips of DeliveryAmount: STAND-IN, the
-	// original adds what each delivery gives, E1 6D48C0)
-	const int taken = (w->getStartingBoxes() > w->getBoxesStored() ? w->getStartingBoxes() - w->getBoxesStored() : 0) *
+	const Int startBoxes = oreNode->getStartingBoxes();
+	const Int curBoxes = oreNode->getBoxesStored();
+	const Int valGiven = oreNode->ra3ValueGiven();
+	const int taken = (startBoxes > curBoxes ? startBoxes - curBoxes : 0) *
 	                  (h->nodeAmount > 0 ? h->nodeAmount : 1);
 	maximum = h->nodeMaximum;
 	left = maximum > taken ? maximum - taken : 0;
-	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 10; R50C-5 = r50_result_C 1-2 (c), E1: 81F620 adds the amount / D to the node's
-	// gathered value (+20) each frame of a delivery, 71C990 tops it up at its end; 6D4930 shows the maximum less it, E2) less what the
-	// delivery under way has given so far (rules 4's mine machine: ra3NodeDeliverStep's worth / D a frame; the boxes go down at its end).
-	// Not for an empty node's trip (DeliveryAmountWhenEmpty: nothing is taken). STAND-IN: it is money (the node's RA3CashMultiplier in it,
-	// 1 in the data); a delivery left half done shows its part till the machine's state ends (the original keeps it). The interface only.
-	// GGC_RA3_ORE_LEFT_STEP_OLD=1: by whole trips, as before
 	static const bool oreStepOld = getenv("GGC_RA3_ORE_LEFT_STEP_OLD") && getenv("GGC_RA3_ORE_LEFT_STEP_OLD")[0] == '1';
-	const int giving = !oreStepOld && w->getBoxesStored() > 0 ? w->ra3ValueGiven() : 0;
+	const int giving = !oreStepOld && curBoxes > 0 ? valGiven : 0;
 	if (giving > 0)
 		left = left > giving ? left - giving : 0;
 	return true;
@@ -881,7 +1154,7 @@ bool RA3UIData::minerLoad(const Object *o, int &load, int &capacity)
 	if (!truck)
 		return false;
 	// (6E39B0: the sum of its cargo's records, E2; ours: what its load is worth, ra3Cargo)
-	load = truck->ra3Cargo();
+	load = truck->getCargoValue();
 	capacity = h->minerCapacity;
 	return true;
 }
@@ -892,17 +1165,93 @@ bool RA3UIData::panelAmmo(const Object *o, int &clip, int &left)
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	if (!o || !me || o->getControllingPlayer() != me)
 		return false;
-	for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+	for (Int slot = 0; slot < RA3_WEAPONSLOT_COUNT; ++slot)
 	{
 		const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
 		if (w && w->getReloadType() == RETURN_TO_BASE_TO_RELOAD && w->getClipSize() > 0)
 		{
 			clip = w->getClipSize();
-			left = static_cast<int>(w->ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
+			left = static_cast<int>(RA3Weapon::orNone(w).ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
 			return true;
 		}
 	}
 	return false;
+}
+
+bool RA3UIData::overlayPipsTypeIconOn()
+{
+	const char *v = getenv("GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+bool RA3UIData::unitTypeIconOf(const Object *o, const Sage::Asset *&outImage, float &outOffX, float &outOffY)
+{
+	outImage = nullptr;
+	outOffX = outOffY = 0.0f;
+	if (!o || !o->getTemplate())
+		return false;
+	const ObjectHelp *h = helpOf(o->getTemplate()->getName().str());
+	if (!h || !h->unitTypeIconAsset)
+		return false;
+	outImage = h->unitTypeIconAsset;
+	outOffX = h->unitTypeIconOffX;
+	outOffY = h->unitTypeIconOffY;
+	return true;
+}
+
+bool RA3UIData::containPipsOf(const Object *o, bool &outIsGarrison, std::vector<ContainPipSlot> &outSlots)
+{
+	outIsGarrison = false;
+	outSlots.clear();
+	if (!o || o->isEffectivelyDead())
+		return false;
+	const ContainModuleInterface *contain = const_cast<Object *>(o)->getContain();
+	const RA3OpenContain *ra3Oc = contain ? dynamic_cast<const RA3OpenContain *>(contain) : nullptr;
+	const OpenContain *zhOc = (!ra3Oc && contain) ? dynamic_cast<const OpenContain *>(contain) : nullptr;
+	if ((!ra3Oc && !zhOc) || (ra3Oc && !ra3Oc->showsPips()))
+		return false;
+	const char *pipsOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
+	const bool pipsParityOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(pipsOld != nullptr && pipsOld[0] == '1');
+	if (pipsParityOn && (RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain)))
+		return false;
+	const Int maxSlots = contain->getContainMax();
+	if (maxSlots <= 0 || maxSlots > 20)
+		return false;
+	const bool isGarr = dynamic_cast<const RA3GarrisonContain *>(contain) != nullptr ||
+		dynamic_cast<const GarrisonContain *>(contain) != nullptr;
+	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
+	if (me && !me->isPlayerObserver() && o->getControllingPlayer() != me && me->getRelationship(o->getTeam()) != ALLIES)
+	{
+		// Enemy non-garrison transports (e.g. disguised Sudden Transport) do not reveal their passenger pips to enemies
+		if (!isGarr)
+			return false;
+	}
+	outIsGarrison = isGarr;
+	outSlots.assign(static_cast<size_t>(maxSlots), ContainPipSlot());
+	const ContainedItemsList *items = contain->getContainedItemsList();
+	if (items)
+	{
+		size_t idx = 0;
+		for (ContainedItemsList::const_iterator it = items->begin(); it != items->end() && idx < outSlots.size(); ++it)
+		{
+			const Object *rider = *it;
+			if (!rider)
+				continue;
+			const Sage::Asset *icon = nullptr;
+			float ox = 0.0f, oy = 0.0f;
+			unitTypeIconOf(rider, icon, ox, oy);
+			const Int slotSpan = std::max(1, rider->getTransportSlotCount());
+			for (Int s = 0; s < slotSpan && idx < outSlots.size(); ++s, ++idx)
+			{
+				outSlots[idx].occupied = true;
+				outSlots[idx].icon = icon;
+				outSlots[idx].offX = ox;
+				outSlots[idx].offY = oy;
+			}
+		}
+	}
+	return true;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -911,19 +1260,44 @@ void RA3UIData::overheadRows(const Object *o, std::vector<BarRow> &out)
 	out.clear();
 	if (!o || !o->getTemplate())
 		return;
+	// 5389D0 -> 5280C0 -> 6FD550 -> 6F6CB0 (E2): StructureUnpackUpdate progress bar (anyone's), drawn right above production rows
+	if (unpackProgressBarOn())
+	{
+		if (const RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of(o))
+		{
+			if (u->isActive())
+			{
+				BarRow r;
+				r.kind = BarRow::UNPACK;
+				r.queue = -1;
+				r.ratio = clamp01(u->ra3Fraction());
+				out.push_back(r);
+			}
+		}
+	}
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	const ObjectHelp *h = helpOf(o->getTemplate()->getName().str());
 	// 5282A0: the local player's (or, watching, anyone's): a row for each queue type it has, in the table's order, idle ones empty
 	if (h && !h->queues.empty() && me && (me->isPlayerObserver() || o->getControllingPlayer() == me))
+	{
+		const bool hasUpgradeQueue = std::find(h->queues.begin(), h->queues.end(), 5) != h->queues.end();
+		int firstQueue = -1;
+		for (int q = 0; q <= 6; ++q)
+			if (std::find(h->queues.begin(), h->queues.end(), q) != h->queues.end())
+			{
+				firstQueue = q;
+				break;
+			}
 		for (int q = 0; q <= 6; ++q)
 			if (std::find(h->queues.begin(), h->queues.end(), q) != h->queues.end())
 			{
 				BarRow r;
 				r.kind = BarRow::PRODUCTION;
 				r.queue = q;
-				r.ratio = queueProgress(o, q, h->queues.size());
+				r.ratio = queueProgress(o, q, h->queues.size(), hasUpgradeQueue, firstQueue);
 				out.push_back(r);
 			}
+	}
 	// 528500: a miner's load of its DeliveryCapacity, else an ore node's ore left of its MaximumGatheredValue, never less than
 	// trunc(0.05 x it) (an empty one still shows 5 %); anyone's
 	int a = 0, b = 0;
@@ -946,14 +1320,14 @@ void RA3UIData::overheadRows(const Object *o, std::vector<BarRow> &out)
 	// AmmoPipRange, else pips; none without UnitOverlayIconSettings' two images
 	const OverlayIcons &icons = overlayIcons();
 	if (me && o->getControllingPlayer() == me && icons.ammoPip && icons.ammoPipFrame)
-		for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+		for (Int slot = 0; slot < RA3_WEAPONSLOT_COUNT; ++slot)
 		{
 			const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot));
 			if (!w || w->getReloadType() != RETURN_TO_BASE_TO_RELOAD || w->getClipSize() <= 0)
 				continue;
 			BarRow r;
 			r.clip = w->getClipSize();
-			r.left = static_cast<int>(w->ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
+			r.left = static_cast<int>(RA3Weapon::orNone(w).ra3ShownAmmo(TheGameLogic ? TheGameLogic->getFrame() : 0));
 			r.kind = r.clip > icons.ammoPipRange ? BarRow::AMMO_BAR : BarRow::AMMO_PIPS;
 			r.ratio = clamp01(static_cast<float>(r.left) / static_cast<float>(r.clip));
 			out.push_back(r);

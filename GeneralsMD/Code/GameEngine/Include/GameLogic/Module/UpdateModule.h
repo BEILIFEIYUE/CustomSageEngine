@@ -140,7 +140,7 @@ private:
 	// actually, it's not a real frame at all, it has phase info in the lower bits...
 	UnsignedInt m_nextCallFrameAndPhase;
 	Int m_indexInLogic;
-	Char m_ra3Array;	///< OpenCNC (rules 4, round 25 C (a)): GameLogic's phase array 0-3, -1 the forever list, -2 none
+	Char m_phaseArray;	///< GameLogic's phase array 0-3, -1 the forever list, -2 none
 
 protected:
 
@@ -221,18 +221,16 @@ public:
 		return getObject();
 	}
 
-	/// OpenCNC (rules 4, IDA round 25 C (a), E1: 25.5.1's vt+4 per update record): Red Alert 3's update phase, the array
-	/// GameLogic runs it in (0: the AI's, 1: the horde contain's, 2: the rest; 3: none of the original's records)
-	virtual Int getRA3UpdatePhase() const { return 2; }
-	UPDATEMODULE_FRIEND_DECLARATOR Int friend_getRA3Array() const { return m_ra3Array; }
-	UPDATEMODULE_FRIEND_DECLARATOR void friend_setRA3Array(Int a) { m_ra3Array = (Char)a; }
+	virtual Int getUpdatePhaseSlot() const { return 2; }
+	UPDATEMODULE_FRIEND_DECLARATOR Int friend_getPhaseArray() const { return m_phaseArray; }
+	UPDATEMODULE_FRIEND_DECLARATOR void friend_setPhaseArray(Int a) { m_phaseArray = (Char)a; }
 
 };
 inline UpdateModule::UpdateModule( Thing *thing, const ModuleData* moduleData ) :
 	BehaviorModule( thing, moduleData ),
 	m_indexInLogic(-1),
 	m_nextCallFrameAndPhase(0),
-	m_ra3Array(-2)
+	m_phaseArray(-2)
 {
 	// nothing
 }
@@ -271,14 +269,9 @@ public:
 	virtual Bool projectileHandleCollision(Object *other) = 0;
 	virtual void setFramesTillCountermeasureDiversionOccurs( UnsignedInt frames ) = 0; ///< Number of frames till missile diverts to countermeasures.
 	virtual void projectileNowJammed() = 0;
-	/// OpenCNC (Red Alert 3, R8.6): where it comes down (a dumb projectile's flight end, a missile's target place: what
-	/// the skirmish AI's units get out of the way of); FALSE: not known, or it follows a unit
 	virtual Bool projectileGetImpactPosition( Coord3D *pos ) const { return FALSE; }
-	/// OpenCNC (Red Alert 3, R11.2 (8)): the object the shot was fired at, kept for its end (a warhead with HitStoredTarget
-	/// lands on it: RA3ProjectileEnd, WeaponEffect.h); it does not follow it
-	virtual void setRA3StoredTarget( ObjectID id ) {}
-	/// OpenCNC (rules 4, round 24 D 24.10 (d)): fired at an object, not scattered (RA3ProjectileEnd::m_direct)
-	virtual void setRA3DirectShot( Bool direct ) {}
+	virtual void setStoredTarget( ObjectID id ) {}
+	virtual void setDirectShot( Bool direct ) {}
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -304,9 +297,6 @@ public:
 			so you must continually ask.
 	*/
 	virtual Bool isClearToEnter( Object const* docker ) const = 0;
-	/// OpenCNC (rules 4, F11 follow-up; IDA round 22 C item 4: 81F0F0): no other docker holds the dock: this one may go to
-	/// it at once (it becomes the dock's, where the dock keeps one). By default: isClearToEnter
-	virtual Bool ra3ClaimDock( Object const* docker ) { return isClearToEnter( docker ); }
 
 	/** Return true when it is OK for docker to request a new Approach position.  The dock is in
 			charge of keeping track of holes in the line, but the docker will remind us of their spot.
@@ -343,16 +333,6 @@ public:
 	virtual Bool isAllowPassthroughType() = 0;	///< Not all docks allow you to path through them in your AIDock machine
 
 	virtual Bool isRallyPointAfterDockType() = 0; ///< A minority of docks want to give you a final command to their rally point
-
-	/// OpenCNC (Red Alert 3, the miner module): a dock with a turntable (QueueDockBehavior TurnTableBoneName) gives its bone
-	/// and how far it is turned (radians about the up axis) at a logic frame (fractional: the drawn time, between the last
-	/// two logic frames); FALSE: none
-	virtual Bool getRA3TurnTable( AsciiString &bone, Real logicFrame, Real &angle ) const { return FALSE; }
-	/// OpenCNC (rules 4, the dock package W1; 81F0F0, E1): the dock's object's assisted placement: its
-	/// AssistedPlacementInfoBehavior's SuggestedOffset (an ore node's: where a refinery is suggested, in the object's own
-	/// frame; FALSE: no such module) and whether it has an AssistedPlacementBehavior (the refineries)
-	virtual Bool getRA3PlacementOffset( Coord3D &offset ) const { return FALSE; }
-	virtual Bool hasRA3AssistedPlacement() const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------

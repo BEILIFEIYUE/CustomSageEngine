@@ -527,6 +527,9 @@ public:  // ********************************************************************
 
 	// Floating Test Methods
 	virtual void addFloatingText(const UnicodeString& text,const Coord3D * pos, Color color);
+	/// OpenCNC (Soviet Playtest-20 S16/S20: 0x0086A630 / 0x007A6B00 / 0x007524C0, 0-CRC client UI floating "+$%d" callout)
+	void addRA3CashFloatingText(const Object *whereObj, Int amount, const Player *cashOwner);
+	const FloatingTextList &getFloatingTextList() const { return m_floatingTextList; }
 
 	// Drawable caption stuff
 	AsciiString	getDrawableCaptionFontName()	{ return m_drawableCaptionFont; }
@@ -549,8 +552,15 @@ public:  // ********************************************************************
 	void setPreferSelectionMode( Bool enabled )		{ m_preferSelection = enabled; }
 
 	void toggleAttackMoveToMode()				{ m_attackMoveToMode = !m_attackMoveToMode; }
+	void setAttackMoveToMode( Bool enabled )	{ m_attackMoveToMode = enabled; }
 	Bool isInAttackMoveToMode() const		{ return m_attackMoveToMode; }
 	void clearAttackMoveToMode()				{ m_attackMoveToMode = FALSE; }
+
+	Bool isInRA3ReverseMoveMode() const		{ return m_ra3ReverseMoveMode; }
+	void setRA3ReverseMoveMode( Bool enabled )	{ m_ra3ReverseMoveMode = enabled; }
+	static Bool ra3TacticalCursorChainOn();
+	void refreshRA3WorldCursor();
+	void setMouseCursor(Mouse::MouseCursor c);
 
 	void setCameraRotateLeft( Bool set )		{ m_cameraRotatingLeft = set; }
 	void setCameraRotateRight( Bool set )		{ m_cameraRotatingRight = set; }
@@ -706,8 +716,6 @@ protected:
 	void destroyControlBar();
 	void createReplayControl();		///< create the replay control window
 	void destroyReplayControl();
-
-	void setMouseCursor(Mouse::MouseCursor c);
 
 
 	void addMessageText( const UnicodeString& formattedMessage, const RGBColor *rgbColor = nullptr );  ///< internal workhorse for adding plain text for messages
@@ -957,6 +965,7 @@ protected:
 	Bool												m_forceAttackMode;		///< are we in force attack mode?
 	Bool												m_forceMoveToMode;		///< are we in force move mode?
 	Bool												m_attackMoveToMode;	///< are we in attack move mode?
+	Bool												m_ra3ReverseMoveMode;	///< OpenCNC: are we in RA3 reverse move mode?
 	Bool												m_preferSelection;		///< the shift key has been depressed.
 
 	Bool												m_cameraRotatingLeft;

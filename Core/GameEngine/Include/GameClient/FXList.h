@@ -130,9 +130,6 @@ public:
 	*/
 	void clear();
 
-	static void parsePlayEvenIfShrouded(INI *ini, void *instance, void *store, const void *userData);
-	void setPlayEvenIfShrouded(Bool play) { m_playEvenIfShrouded = play; }
-
 	/**
 		add a nugget to the list. It belongs to the FXList, who is responsible for freeing it.
 	*/
@@ -182,7 +179,6 @@ private:
 	typedef std::list< FXNugget* > FXNuggetList;
 
 	FXNuggetList m_nuggets;
-	Bool m_playEvenIfShrouded;	///< OpenCNC (Red Alert 3): AssetTypeFXList.xsd @PlayEvenIfShrouded (+24)
 
 };
 
@@ -209,7 +205,6 @@ public:
 	const FXList *findFXList( const char* name ) const;
 
 	static void parseFXListDefinition(INI* ini);
-	void bindRA3FXList(const char *name, UnsignedInt fxListId, Bool playEvenIfShrouded);
 
 private:
 
@@ -222,11 +217,3 @@ private:
 
 // EXTERNALS //////////////////////////////////////////////////////////////////////////////////////
 extern FXListStore *TheFXListStore;
-
-/// OpenCNC: plays a Red Alert 3 FXList (the instance id of its asset) at a place, turned as the
-/// matrix says (may be null), for an object (may be null), at a target (may be null: a weapon's
-/// victim, for the nuggets that UseTarget, the Tesla bolts); the nugget RA3FXList calls it. Set by
-/// the code that draws Red Alert 3's effects (RA3/RA3Particles); null: nothing plays.
-typedef void (*RA3FXListPlayer)(UnsignedInt fxListId, const Coord3D *pos, const Matrix3D *mtx, const Object *source,
-                                const Coord3D *target, const Object *secondaryObj);
-extern RA3FXListPlayer TheRA3FXListPlayer;

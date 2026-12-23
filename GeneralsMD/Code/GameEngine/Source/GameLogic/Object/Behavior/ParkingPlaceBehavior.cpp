@@ -29,10 +29,8 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
-#include "Common/LogicSwitch.h"
 #include "Common/CRCDebug.h"
 #include "Common/Xfer.h"
-#include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/AI.h"
@@ -43,16 +41,11 @@
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/JetAIUpdate.h"
-#include "GameLogic/SageFsm.h"	// OpenCNC (rules 4, SM-14 1007: SageMachine)
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/Team.h"
-#include "Common/Player.h"	// OpenCNC (rules 4, R38-11 (3)): ra3AircraftSpotsFull
-#include "Common/RandomValue.h"	// OpenCNC (rules 4, PD-2): the landing queue's points
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/RA3WeaponStatuses.h"
-#include <algorithm>
 
 
 
@@ -71,15 +64,6 @@ ParkingPlaceBehavior::ParkingPlaceBehavior( Thing *thing, const ModuleData* modu
 //-------------------------------------------------------------------------------------------------
 ParkingPlaceBehavior::~ParkingPlaceBehavior()
 {
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.6): the helipad's bone (its RA3HelipadBone, else HeliPark01) */
-//-------------------------------------------------------------------------------------------------
-const char *ParkingPlaceBehavior::helipadBone() const
-{
-	const AsciiString &bone = getParkingPlaceBehaviorModuleData()->m_ra3HelipadBone;
-	return bone.isEmpty() ? "HeliPark01" : bone.str();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -107,26 +91,6 @@ void ParkingPlaceBehavior::buildInfo()
 			{
 				AsciiString tmp;
 				Matrix3D mtx;
-
-				// OpenCNC (Red Alert 3, R6.6): Red Alert 3's airfields number their pads from 0 and have only them: the
-				// aircraft park where they come out
-				if (d->m_ra3Bones)
-				{
-					tmp.format("Runway%dPark%dHan",col,row);
-					getObject()->getSingleLogicalBonePosition(tmp.str(), &info.m_hangarStart, &mtx);
-					info.m_hangarStartOrient = mtx.Get_Z_Rotation();
-					info.m_location = info.m_hangarStart;
-					info.m_orientation = info.m_hangarStartOrient;
-					info.m_prep = info.m_hangarStart;
-					info.m_runway = col;
-					info.m_door = (ExitDoorType)door++;
-					info.m_objectInSpace = INVALID_ID;
-					info.m_reservedForExit = false;
-					if (pu)
-						pu->setHoldDoorOpen(info.m_door, false);
-					m_spaces.push_back(info);
-					continue;
-				}
 
 				tmp.format("Runway%dPark%dHan",col+1,row+1);
 				getObject()->getSingleLogicalBonePosition(tmp.str(), &info.m_hangarStart, &mtx);
@@ -337,125 +301,21 @@ Bool ParkingPlaceBehavior::hasAvailableSpaceFor(const ThingTemplate* thing) cons
 	for (std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); ++it)
 	{
 		ObjectID id = it->m_objectInSpace;
-
-		// since this is const, and we can't purge the dead safely, just peek and see if we have a dead thing.
 		if (id != INVALID_ID)
 		{
-			Object* obj = TheGameLogic->findObjectByID(id);
+			Object *obj = TheGameLogic->findObjectByID(id);
 			if (obj == nullptr || obj->isEffectivelyDead())
-			{
 				id = INVALID_ID;
-			}
 		}
-
 		if (id == INVALID_ID && it->m_reservedForExit == false)
-		{
 			return true;
-		}
 	}
-
 	return false;
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, R38-11 (3); IDA round 38 B, E2: 6F48F0 / 723F50 (6F493C / 7240E4), 72413B, 6E3AE0 / 6E3C00 /
-	6D4AB0, 789BF0 / 79DFD0) Red Alert 3's LimitedProductionAircraftSpots is a limit of the player's, not of the
-	airfield's pads: one more of KindOf LIMITED_PRODUCTION_AIRCRAFT (template +0xE0 bit 10, kindof 266) may not be made
-	or queued while the player's count of them (player +0x1318: those it has and those queued) is at least its spots
-	(player +0x1314: its airfields' LimitedProductionAircraftSpots together). STAND-IN: both counted here from the
-	player's objects, as the original's running sums stand if they are added and taken off as their names say (when:
-	E0): an airfield while alive, built (not UNDER_CONSTRUCTION) and not being sold; such an aircraft while alive; each
-	queue entry of one (any of the player's factories) as one. Ours still needs a free pad at that airfield to queue
-	(reserveDoorForExit), as the original does (IDA round 39 B R39B-17, E1: 723F50 -> the exit's vt+4 7636E0, 6E3B30's
-	first free pad; -1: that entry not made; PD-5). Rules 4 (Pathfinder::ra3Rules4Game) unless
-	GGC_RA3_AIRCRAFT_SPOTS_OLD=1 (no limit but the pads: as before) */
-//-------------------------------------------------------------------------------------------------
-namespace
-{
-	struct RA3AircraftSpotsCount
-	{
-		Int spots;
-		Int count;
-	};
-}
-static void ra3CountAircraftSpots( Object *obj, void *userData )
-{
-	RA3AircraftSpotsCount *n = static_cast<RA3AircraftSpotsCount *>( userData );
-	if ( obj == nullptr || obj->isEffectivelyDead() )
-		return;
-	if ( obj->getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
-		++n->count;
-	if ( const ProductionUpdateInterface *pu = obj->getProductionUpdateInterface() )
-	{
-		for ( const ProductionEntry *e = pu->firstProduction(); e != nullptr; e = pu->nextProduction( e ) )
-		{
-			const ThingTemplate *made = e->getProductionObject();
-			if ( e->getProductionType() == PRODUCTION_UNIT && made != nullptr &&
-			     made->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
-				++n->count;
-		}
-	}
-	// OpenCNC (rules 4, R40D-12 / PD-4; r40 D-cont 4.3, E2: +0x1314's -= 6E3C00 is the pad module's death interface; r41 B-cont
-	// R40D item 5: the sale's own interface 6D4A60 only kills the parked aircraft) a sold airfield's spots counted till it is gone
-	// (its death at the sale's end). GGC_RA3_SOLD_SPOTS_OLD=1: none from the sale's start, as before
-	const Bool ra3SoldCounts = !( GGC_LOGIC_ENV("GGC_RA3_SOLD_SPOTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_SOLD_SPOTS_OLD")[0] == '1' );
-	if ( obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || ( obj->testStatus( OBJECT_STATUS_SOLD ) && !ra3SoldCounts ) )
-		return;
-	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
-	{
-		if ( (*m)->getParkingPlaceBehaviorInterface() == nullptr )
-			continue;
-		if ( const ParkingPlaceBehavior *pp = dynamic_cast<const ParkingPlaceBehavior *>( *m ) )
-			n->spots += pp->ra3LimitedSpots();
-		break;
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool ParkingPlaceBehavior::ra3AircraftSpotsFull( const Player *player, const ThingTemplate *thing )
-{
-	if ( player == nullptr || thing == nullptr || !thing->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
-		return FALSE;
-	if ( !Pathfinder::ra3Rules4Game() ||
-	     ( GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_SPOTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_SPOTS_OLD")[0] == '1' ) )
-		return FALSE;
-	RA3AircraftSpotsCount n = { 0, 0 };
-	player->iterateObjects( ra3CountAircraftSpots, &n );
-	return n.count >= n.spots;
-}
-
-//-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, F-18 / AIR-6) the pad id holds where buildInfo would put it now (see the header)
-Bool ParkingPlaceBehavior::ra3PadNow( ObjectID id, Coord3D *pos, Real *orient ) const
-{
-	const ParkingPlaceBehaviorModuleData *d = getParkingPlaceBehaviorModuleData();
-	const Int index = getSpaceIndex( id );
-	if ( !d->m_ra3Bones || index < 0 || d->m_numCols <= 0 )
-		return FALSE;
-	AsciiString bone;
-	bone.format( "Runway%dPark%dHan", index % d->m_numCols, index / d->m_numCols );
-	Matrix3D mtx;
-	getObject()->getSingleLogicalBonePosition( bone.str(), pos, &mtx );
-	*orient = mtx.Get_Z_Rotation();
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-static Bool rauGunshipFsmOn()
-{
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *gunshipOld = GGC_LOGIC_ENV("GGC_RAU_GUNSHIP_FSM_OLD");
-	return !(compatOld && compatOld[0] == '1') && !(gunshipOld && gunshipOld[0] == '1');
-}
-
 Bool ParkingPlaceBehavior::reserveSpace(ObjectID id, Real parkingOffset, ParkingPlaceBehaviorInterface::PPInfo* info)
 {
-	if (rauGunshipFsmOn())
-	{
-		const Object *candidate = TheGameLogic->findObjectByID(id);
-		if (candidate && candidate->getTemplate()->hasRA3KindOfBit(300))
-			return false;
-	}
 	buildInfo();
 	purgeDead();
 
@@ -873,10 +733,6 @@ UpdateSleepTime ParkingPlaceBehavior::update()
 	// there are generally at most only a few airfields at any given time.
 	buildInfo();
 	purgeDead();
-	// OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1: 7DF190 -> 7DEE00) its landing queue served each update
-	// (JetAIUpdate::ra3LandingQueueOn). STAND-IN: where in 7DF190 (before or after the heal): E0, first here
-	if ( !m_ra3LandingQueue.empty() && JetAIUpdate::ra3LandingQueueOn() )
-		ra3ServeLandingQueue();
 
 	UnsignedInt now = TheGameLogic->getFrame();
 	if (now >= m_nextHealFrame)
@@ -915,140 +771,11 @@ UpdateSleepTime ParkingPlaceBehavior::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, capstone 7A1EF0 / 7A1E10) a weapon with a clip (the template's +0x70)
-	not full: its ammo below its clip, or reloading it (as RA3FsmTable's 80DDD0 weaponNotFull) */
-static Bool ra3AmmoShort( const Object *obj )
-{
-	for ( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
-	{
-		const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
-		if ( w == nullptr || w->getClipSize() <= 0 )
-			continue;
-		// (rules 4, E253 12-14, BIRTH_RELOAD_ALL: the clip's +0x1C as 80DDD0 reads it, full while it reloads, E2) the clip's rounds
-		// (Weapon::ra3ReadsClipRounds); =1: as before
-		if ( Weapon::ra3ReadsClipRounds( obj ) ? (Int)w->ra3ClipRounds() < w->getClipSize()
-			 : ( (Int)w->getRemainingAmmo() < w->getClipSize() || w->getStatus() == RELOADING_CLIP ) )
-			return TRUE;
-	}
-	return FALSE;
-}
-
-/** OpenCNC (rules 4, PD-2: 7A1EF0, capstone, E1) the landing queue's key: none (gone) 0; damaged (health below its
-	maximum) +1; a weapon with a clip not full +1; its owner the airfield's +1. The larger first */
-static Int ra3QueueKey( const Object *obj, const Player *owner )
-{
-	if ( obj == nullptr )
-		return 0;
-	Int key = 0;
-	const BodyModuleInterface *body = obj->getBodyModule();
-	if ( body != nullptr && body->getHealth() < body->getMaxHealth() )
-		++key;
-	if ( ra3AmmoShort( obj ) )
-		++key;
-	if ( obj->getControllingPlayer() == owner )
-		++key;
-	return key;
-}
-
-//-------------------------------------------------------------------------------------------------
-Coord3D ParkingPlaceBehavior::ra3QueuePoint() const
-{
-	// (763790 / 7B1590, E1: Rand_rangeInt(-Q, Q) for x, then for y; Q the module data's +28, QueueDistance, E2) z its own
-	Coord3D at = *getObject()->getPosition();
-	const Int q = (Int)getParkingPlaceBehaviorModuleData()->m_ra3QueueDistance;
-	at.x += (Real)GameLogicRandomValue( -q, q );
-	at.y += (Real)GameLogicRandomValue( -q, q );
-	return at;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1: 763790) see the header. STAND-IN: an id already queued is not
-	added twice (the original appends; ours never asks twice in one 54) */
-Bool ParkingPlaceBehavior::ra3RequestLanding( Object *jet, Real parkingOffset, Coord3D *point )
-{
-	const ObjectID id = jet->getID();
-	if ( ( m_ra3LandingQueue.empty() && hasAvailableSpaceFor( jet->getTemplate() ) ) || hasReservedSpace( id ) )
-	{
-		PPInfo info;
-		*point = *getObject()->getPosition();
-		if ( reserveSpace( id, parkingOffset, &info ) )
-			*point = info.parkingSpace;
-		RA3WeaponStatuses::set( jet, "CLEARED_FOR_LANDING", TRUE );
-		return TRUE;
-	}
-	if ( std::find( m_ra3LandingQueue.begin(), m_ra3LandingQueue.end(), id ) == m_ra3LandingQueue.end() )
-		m_ra3LandingQueue.push_back( id );
-	*point = ra3QueuePoint();
-	return FALSE;
-}
-
-//-------------------------------------------------------------------------------------------------
-void ParkingPlaceBehavior::ra3LeaveLandingQueue( ObjectID id )
-{
-	m_ra3LandingQueue.erase( std::remove( m_ra3LandingQueue.begin(), m_ra3LandingQueue.end(), id ), m_ra3LandingQueue.end() );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1: 7DEE00, park34.c 113-145) the queue (not empty) sorted by its key
-	(7DE060 with 7A1EF0, the larger first; stable: 7AFCC0's insertion sort up to 28; STAND-IN past 28, the introsort's
-	order: E0); a pad free (6E3B30): the head out of the queue (74C560) and, there and alive, a pad reserved for it (vt+0x14
-	= reserveSpace, offset 0) and its status 171 on (1009 goes on); no pad free: room made (7B1590) */
-void ParkingPlaceBehavior::ra3ServeLandingQueue()
-{
-	const Player *owner = getObject()->getControllingPlayer();
-	std::vector< std::pair<Int, ObjectID> > keyed;
-	keyed.reserve( m_ra3LandingQueue.size() );
-	for ( std::vector<ObjectID>::const_iterator it = m_ra3LandingQueue.begin(); it != m_ra3LandingQueue.end(); ++it )
-		keyed.push_back( std::make_pair( ra3QueueKey( TheGameLogic->findObjectByID( *it ), owner ), *it ) );
-	std::stable_sort( keyed.begin(), keyed.end(),
-		[]( const std::pair<Int, ObjectID> &a, const std::pair<Int, ObjectID> &b ) { return a.first > b.first; } );
-	for ( size_t n = 0; n < keyed.size(); ++n )
-		m_ra3LandingQueue[n] = keyed[n].second;
-	if ( findEmptyPPI() == nullptr )
-	{
-		ra3MakeRoom();
-		return;
-	}
-	const ObjectID id = m_ra3LandingQueue.front();
-	m_ra3LandingQueue.erase( m_ra3LandingQueue.begin() );
-	Object *obj = TheGameLogic->findObjectByID( id );
-	if ( obj != nullptr && !obj->isEffectivelyDead() && reserveSpace( id, 0.0f, nullptr ) )
-		RA3WeaponStatuses::set( obj, "CLEARED_FOR_LANDING", TRUE );
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, PD-2; IDA round 39 B R39B-15, E1: 7B1590 with 7A1E10, capstone) no pad free for the queue: the
-	first aircraft on a pad (the pads' order) that is PARKED_AT_AIRFIELD (status 173: the object's +0x94 bit 13), at full
-	health and with every weapon with a clip full is sent (cmd 0, 571D90, source 2: CMD_FROM_AI) to this airfield's place
-	+- QueueDistance; its pad goes as it leaves 54 (7F38B0). Only it, this update */
-void ParkingPlaceBehavior::ra3MakeRoom()
-{
-	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
-	for ( std::vector<ParkingPlaceInfo>::const_iterator it = m_spaces.begin(); it != m_spaces.end(); ++it )
-	{
-		Object *obj = it->m_objectInSpace != INVALID_ID ? TheGameLogic->findObjectByID( it->m_objectInSpace ) : nullptr;
-		if ( obj == nullptr || obj->isEffectivelyDead() || parked < 0 || !RA3WeaponStatuses::isOn( obj, parked ) )
-			continue;
-		const BodyModuleInterface *body = obj->getBodyModule();
-		if ( body == nullptr || body->getHealth() < body->getMaxHealth() || ra3AmmoShort( obj ) )
-			continue;
-		AIUpdateInterface *ai = obj->getAI();
-		if ( ai == nullptr )
-			continue;
-		const Coord3D at = ra3QueuePoint();
-		ai->aiMoveToPosition( &at, CMD_FROM_AI );
-		return;
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
 ExitDoorType ParkingPlaceBehavior::reserveDoorForExit( const ThingTemplate* objType, Object *specificObject )
 {
 	buildInfo();
 	purgeDead();
 
-	// OpenCNC (Red Alert 3, R6.6): a SpawnBehavior's slave (asked with no template: the airfield's repair drones) comes
-	// out at the helipad too
 	if (objType == nullptr || objType->isKindOf(KINDOF_PRODUCED_AT_HELIPAD))
 	{
 		return DOOR_NONE_NEEDED;
@@ -1097,10 +824,6 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 	JetAIUpdate* ju = (JetAIUpdate *)newObj->findUpdateModule( jetKey );
 	Real parkingOffset = ju ? ju->friend_getParkingOffset() : 0.0f;
 	Bool producedAtHelipad = newObj->isKindOf(KINDOF_PRODUCED_AT_HELIPAD);
-	// OpenCNC (Red Alert 3, R6.6): a slave that is no aircraft (the repair drones): at the helipad, left to its master
-	const Bool ra3Slave = !producedAtHelipad && exitDoor == DOOR_NONE_NEEDED && ju == nullptr;
-	if (ra3Slave)
-		producedAtHelipad = TRUE;
 
 	PPInfo ppinfo;
 	DUMPMATRIX3D(getObject()->getTransformMatrix());
@@ -1109,36 +832,11 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 	{
 		CRCDEBUG_LOG(("Produced at helipad (door = %d)", exitDoor));
 		DEBUG_ASSERTCRASH(exitDoor == DOOR_NONE_NEEDED, ("Hmm, unlikely"));
-		const Bool producedFromAbove = rauGunshipFsmOn() && newObj->getTemplate()->hasRA3KindOfBit(300);
-		Matrix3D mtx;
-		Bool boneOk = !producedFromAbove && getObject()->getSingleLogicalBonePosition(helipadBone(), &ppinfo.hangarInternal, &mtx);
-		// (E265M 12-16) the Uprising merge's fallback below (the building's own place and facing when the bone is not found) is
-		// for an Uprising object only; a Red Alert 3 one as before the merge: the facing from the matrix whatever the bone's answer
-		if (boneOk || (!producedFromAbove &&
-			SageAssetManager::gameForEngineName(newObj->getTemplate()->getName().str()) != Sage::Game::Uprising))
-		{
-			ppinfo.hangarInternalOrient = mtx.Get_Z_Rotation();
-		}
-		else
-		{
-			// Uprising PRODUCED_FROM_ABOVE (0x00762CF0, canonical RA3 KindOf bit 300, Harbinger Gunship at AlliedAirfield):
-			// spawn airborne directly above the airfield at airfield.z + ProducedAboveHeight (500) without occupying any pad.
-			ppinfo.hangarInternal = *getObject()->getPosition();
-			ppinfo.hangarInternalOrient = getObject()->getOrientation();
-			if (producedFromAbove)
-			{
-				if (AIUpdateInterface *newAi = newObj->getAIUpdateInterface())
-					newAi->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-				const Real aboveH = getParkingPlaceBehaviorModuleData()->m_ra3ProducedAboveHeight > 0.0f
-					? getParkingPlaceBehaviorModuleData()->m_ra3ProducedAboveHeight : 300.0f;
-				ppinfo.hangarInternal.z = getObject()->getPosition()->z + aboveH;
-				newObj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_AIRBORNE_TARGET));
-			}
-			else
-			{
-				DEBUG_ASSERTCRASH(boneOk, ("Could not get bone!"));
-			}
-		}
+		Matrix3D mtx(1);
+		Bool boneOk = getObject()->getSingleLogicalBonePosition("HeliPark01", &ppinfo.hangarInternal, &mtx);
+		DEBUG_ASSERTCRASH(boneOk, ("Could not get bone!"));
+		(void)boneOk;
+		ppinfo.hangarInternalOrient = mtx.Get_Z_Rotation();
 		ppinfo.parkingSpace = ppinfo.hangarInternal;
 		ppinfo.parkingOrientation = ppinfo.hangarInternalOrient;
 	}
@@ -1163,7 +861,7 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 	TheAI->pathfinder()->addObjectToPathfindMap( newObj );
 
 	AIUpdateInterface  *ai = newObj->getAIUpdateInterface();
-	if( ai && !ra3Slave )
+	if( ai )
 	{
 		Bool movedToRallyPoint = FALSE;
 		if( producedAtHelipad )
@@ -1175,57 +873,7 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 				movedToRallyPoint = TRUE;
 			}
 		}
-		// OpenCNC (rules 4, SM-14 E3 / air_rally; the original's test16-5,6, E3: an airfield's Vindicator with a rally point
-		// goes up from its pad and circles the point) an aircraft made at a Red Alert 3 airfield (RA3Bones: its pads only) is
-		// sent to the rally point too. (rules 4, SM-14 1007) through its machine's native 1007 UnitAIMoveToRallyPointState
-		// (812850: take off, then the move; RA3FsmTable) with the machine's goal at the rally point (STAND-IN: who enters 1007
-		// and when is not in the exports, E0); GGC_RA3_RALLY1007_OLD=1 or no such row: the move at once, CMD_FROM_AI as a
-		// helipad's (STAND-IN: the original's chain, 93 IS_LEAVING_FACTORY and 1020's condition 93 -> 1011, not built).
-		// GGC_RA3_AIRFIELD_RALLY_OLD=1: to its space, as before
-		if( !movedToRallyPoint && ju != nullptr && getParkingPlaceBehaviorModuleData()->m_ra3Bones && Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV("GGC_RA3_AIRFIELD_RALLY_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRFIELD_RALLY_OLD")[0] == '1' ) )
-		{
-			const Coord3D *rallyPoint = getRallyPoint();
-			if( rallyPoint )
-			{
-				SageMachine *sage = dynamic_cast<SageMachine *>( ai->ra3RootMachine() );
-				if( sage != nullptr && sage->isNative( 1007 ) && !( GGC_LOGIC_ENV("GGC_RA3_RALLY1007_OLD") && GGC_LOGIC_ENV("GGC_RA3_RALLY1007_OLD")[0] == '1' ) )
-				{
-					// (E13 11-21, e13sm14diag) its parked start first (JetAIUpdate::getProducerLocation: ALLOW_AIR_LOCO off,
-					// TAXIING), as its first update would do it after 1002 chose the air set (the take-off then never ends:
-					// the taxi locomotor has no RA3TakeOffAndLandingSpeed)
-					ju->ra3TakeProducerLocation();
-					sage->setGoalObject( nullptr );
-					sage->setGoalPosition( rallyPoint );
-					sage->enterGameState( 1007 );
-				}
-				else
-					ai->aiMoveToPosition( rallyPoint, CMD_FROM_AI );
-				movedToRallyPoint = TRUE;
-			}
-		}
-		// OpenCNC (rules 4, T38-14 / AIR3-1; IDA round 38 R38-18 and round 35 R35-33, E1: the exit 74C0A0 -> 762F20 -> command
-		// 61, source 2, the airfield -> 796E70 -> setState(54); the original's t38k, E3: 1398 / 1401, made with no rally point,
-		// go 0 -> 16 -> 54 as they are made, 1020 -> 1019 -> 1013 -> 1010 (both points on the pad) -> 1014, 1011 the next
-		// frame, and stay in 54 parked) an aircraft made at a Red Alert 3 airfield (RA3Bones, FS_AIRFIELD: not the carrier,
-		// whose drones go straight to their attack) with no rally point enters its airfield as it is made: 796E70's branch for
-		// the jets (vt+0x1CC: JetAIUpdate::ra3EnterAtExit, doLandingCommand -> RETURNING_FOR_LANDING, the native 54
-		// UnitAIReturnForLandingState; not through aiDoCommand, whose Generals rule ignores an enter of the airfield it is
-		// parked at), its parked start taken first (as SM-14's 1007 above), so that its first sortie leaves 54 and lets its
-		// pad go as the later ones do (7F38B0, GGC_RA3_PAD_KEPT_OLD). STAND-IN: the original's 0 -> 16 before 54 in that frame
-		// is not made (16's take-off is put off by 54 there: the same end), nor command 61 kept in the AI's command slots
-		// (787500); its machine not gone on (no pad of its own there): the exit path as before. GGC_RA3_EXIT_CMD61_OLD=1: the
-		// exit path to its pad (7, then 0), as before
-		Bool enteredAirfield = FALSE;
-		if( !movedToRallyPoint && ju != nullptr && !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) &&
-			getParkingPlaceBehaviorModuleData()->m_ra3Bones && getObject()->isKindOf( KINDOF_FS_AIRFIELD ) &&
-			Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV("GGC_RA3_EXIT_CMD61_OLD") && GGC_LOGIC_ENV("GGC_RA3_EXIT_CMD61_OLD")[0] == '1' ) )
-		{
-			ju->ra3TakeProducerLocation();
-			enteredAirfield = ju->ra3EnterAtExit( getObject() );
-		}
-		if( !movedToRallyPoint && !enteredAirfield )
+		if( !movedToRallyPoint )
 		{
 			if( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
 			{
@@ -1235,20 +883,6 @@ void ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType exitD
 			}
 			else
 			{
-				// OpenCNC (Red Alert 3, IDA round 9, 9.2.2: 0x74C0A0) one made at the helipad with no rally point leaves it for
-				// the point QueueDistance (100: the data never sets it) ahead of the building, its own x axis (the Kirov, the
-				// Twinblade, the Cryocopter); before, it stayed over the helipad. GGC_RA3_HELI_EXIT_OLD=1: as before
-				const Bool heliExitOld = GGC_LOGIC_ENV("GGC_RA3_HELI_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_EXIT_OLD")[0] == '1';
-				if( TheGlobalData->m_ra3Only && !heliExitOld )
-				{
-					const Real RA3_QUEUE_DISTANCE = 100.0f;
-					Vector3 ahead( RA3_QUEUE_DISTANCE, 0.0f, 0.0f ), world;
-					getObject()->getTransformMatrix()->Transform_Vector( *getObject()->getTransformMatrix(), ahead, &world );
-					Coord3D dest;
-					dest.set( world.X, world.Y, TheTerrainLogic->getGroundHeight( world.X, world.Y ) );
-					ai->aiMoveToPosition( &dest, CMD_FROM_AI );
-				}
-				else
 				// Lorenzen sez: aiMoveToPosition has an added benefit.
 				// It invokes the pathfinder to find a vacant destination.
 	      ai->aiMoveToPosition( &ppinfo.parkingSpace, CMD_FROM_AI );
@@ -1301,14 +935,14 @@ const Coord3D* ParkingPlaceBehavior::getRallyPoint() const
 Bool ParkingPlaceBehavior::getExitPosition( Coord3D& exitPosition ) const
 {
 	Matrix3D mtx;
-	return getObject()->getSingleLogicalBonePosition(helipadBone(), &exitPosition, &mtx );
+	return getObject()->getSingleLogicalBonePosition("HeliPark01", &exitPosition, &mtx );
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool ParkingPlaceBehavior::getNaturalRallyPoint( Coord3D& rallyPoint, Bool offset ) const
 {
 	Matrix3D mtx;
-	return getObject()->getSingleLogicalBonePosition(helipadBone(), &rallyPoint, &mtx );
+	return getObject()->getSingleLogicalBonePosition("HeliPark01", &rallyPoint, &mtx );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1332,7 +966,7 @@ void ParkingPlaceBehavior::xfer( Xfer *xfer )
 	Int i;
 
 	// version
-	const XferVersion currentVersion = 4;	// OpenCNC (rules 4, PD-2): 4, the landing queue
+	const XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1499,21 +1133,6 @@ void ParkingPlaceBehavior::xfer( Xfer *xfer )
 		{
 			m_nextHealFrame = 0;
 		}
-	}
-
-	// OpenCNC (rules 4, PD-2) the landing queue (empty in an older file)
-	if (version >= 4)
-	{
-		UnsignedShort queued = (UnsignedShort)m_ra3LandingQueue.size();
-		xfer->xferUnsignedShort( &queued );
-		if( xfer->getXferMode() == XFER_LOAD )
-			m_ra3LandingQueue.assign( queued, INVALID_ID );
-		for( UnsignedShort n = 0; n < queued; ++n )
-			xfer->xferObjectID( &m_ra3LandingQueue[n] );
-	}
-	else if( xfer->getXferMode() == XFER_LOAD )
-	{
-		m_ra3LandingQueue.clear();
 	}
 
 }

@@ -96,8 +96,7 @@ void CreateObjectDie::onDie( const DamageInfo * damageInfo )
 
 	Object *damageDealer = TheGameLogic->findObjectByID( damageInfo->in.m_sourceID );
 
-	// OpenCNC (Red Alert 3, R6.8): what a death makes goes round the dead (a FlingObject's target), not its killer
-	Object *newObject = ObjectCreationList::create( data->m_ocl, getObject(), TheGlobalData->m_ra3Only ? nullptr : damageDealer );
+	Object *newObject = ObjectCreationList::create( data->m_ocl, getObject(), damageDealer );
 	if (!newObject)
 		return;
 

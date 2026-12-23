@@ -1,0 +1,118 @@
+# route1_b3_structures_parity: Route 1 Batch R1-3 positive/negative matrix verification
+# Covers all 5 IDA-verified retail RA3 1.12 contracts in Batch R1-3:
+# 1. GGC_RA3_WATER_STRUCT_OBSTACLE_OLD (0x6A8EB0 / 0x4F6490): water structures stamp/unstamp 10-unit PathfindCell
+#    water cells as obstacles and takesCells enforces 0x4F6490 water depth vs KindOf 264/265.
+# 2. GGC_RA3_ATTACH_DIE_SYNC_OLD (0x79ECB0 -> 0x73BBC0 -> 0x7A9BE0(0)): Object::onDie synchronously detaches and
+#    kills DIE_WHEN_PARENT_DIES_FROM_NOT_ME / DIE_WHEN_DETACH_ALWAYS children on the exact death frame (while
+#    non-dying repair drones survive and detach cleanly).
+# 3. GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD (0x7C5E20 case 8 -> 0x7A54D0, 0x6E87D0, 0x7673A0): Spy infiltrating
+#    SovietCrane (Effect=KILL, Amount=1.5) kills and flings the spy while SovietCrane takes zero damage; frozen /
+#    USER_PARALYZED buildings reject both spy infiltration and engineer capture, and OUT_OF_PHASE engineers are rejected.
+# 4. GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD (0x77CC40): createSpawn allows parents without ExitInterface in RA3 rules 4 and
+#    syncs parent orientation on SpawnInsideBuilding children.
+# 5. GGC_RA3_PARKING_HELIPAD_EXIT_OLD (0x74C0A0): AlliedAirfield on water producing AlliedSupportAircraft (KindOf 267
+#    LEAVE_PARKING_ON_BUILD_COMPLETE) with no rally point sends it to local (QueueDistance, 0, 0) via 0x7E2BD0 (world.Z).
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: money 50000
+0: money 50000 enemy
+
+# --- Setup 1: Water NavalYard (KindOf 264/265) vs Land Barracks on flat ocean bay (t22b / t22c spots) ---
+0: spawn cy me AlliedConstructionYard at 5580 980 facing -45
+0: spawn wp1 me AlliedNavalYard at 5682.23 872.65 facing -45
+0: spawn lb1 me AlliedBarracks at 5480.71 628.7 facing -135
+
+# --- Setup 2 & 4: AlliedWarFactory + damaged tank ft1 (repair drone survival) + Terror Drone on tank vt1 ---
+0: spawn wf1 me AlliedWarFactory at 1820 1900 facing 270
+0: spawn ft1 me AlliedAntiVehicleVehicleTech1 at 1740 1900 facing 270
+0: spawn vt1 me AlliedAntiVehicleVehicleTech1 at 2220 2120 facing 180
+0: spawn td1 enemy SovietScoutVehicle at 2205 2120 facing 0
+
+# --- Setup 3: SovietCrane (InfiltratorContain Effect=KILL) & USER_PARALYZED / OUT_OF_PHASE gates ---
+0: spawn ecr enemy SovietCrane at 1520 2320 facing 180 nosolid
+0: spawn spy1 me AlliedInfiltrationInfantry at 1520 2220 facing 90
+0: spawn epp1 enemy SovietPowerPlant at 1220 2050 facing 180 nosolid
+0: spawn epp2 enemy SovietPowerPlant at 1220 2220 facing 180 nosolid
+0: spawn spy2 me AlliedInfiltrationInfantry at 1140 2050 facing 0
+0: spawn eng1 me AlliedEngineer at 1140 2080 facing 0
+0: spawn eng2 me AlliedEngineer at 1140 2220 facing 0
+
+# --- Setup 5: Water AlliedAirfield producing Cryocopter (LEAVE_PARKING_ON_BUILD_COMPLETE, no rally point) ---
+0: spawn waf me AlliedAirfield at 5321.61 1190.85 facing 180
+0: spawn p1 me AlliedPowerPlant at 1420 1820 facing 0
+0: spawn p2 me AlliedPowerPlant at 1520 1820 facing 0
+0: spawn p3 me AlliedPowerPlant at 1620 1820 facing 0
+
+0: everyone stance HOLD_FIRE
+1: td1 stance AGGRESSIVE
+1: ft1 health 50
+1: waf upgrade RA3_Upgrade_AlliedTech2 from p1
+2: waf produce AlliedSupportAircraft
+
+# --- Check 4: Repair drones spawned at parent origin/facing (3 at wf1 + 3 at waf = 6; 3 SovietRepairDrones at ecr) ---
+15: expect objects AlliedWarFactoryRepairDrone = 6
+15: expect objects SovietRepairDrone = 3
+15: find wrd1 AlliedWarFactoryRepairDrone near wf1 0 0
+15: expect wrd1 alive
+15: expect wrd1 distance near wf1 0 0 < 90
+
+# --- Check 1: Water structure obstacle & 0x4F6490 takesCells water depth gate ---
+16: cells 565 84 571 90
+16: expect wp1 water
+16: expect lb1 water
+16: placegrid cy AlliedNavalYard 5682.23 872.65 -45 place no
+16: ifr4new GGC_RA3_WATER_STRUCT_OBSTACLE_OLD placegrid cy AlliedNavalYard 5480.71 628.7 -135 place yes
+16: ifr4old GGC_RA3_WATER_STRUCT_OBSTACLE_OLD placegrid cy AlliedNavalYard 5480.71 628.7 -135 place no
+
+# --- Check 3b: 0x6E87D0 & 0x7673A0 container USER_PARALYZED & rider OUT_OF_PHASE gates ---
+18: expect spy2 canenter epp1
+18: expect eng1 canenter epp1
+18: expect eng2 canenter epp2
+19: epp1 setstatus USER_PARALYZED
+19: eng2 setstatus OUT_OF_PHASE
+20: ifr4new GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect spy2 cannotenter epp1
+20: ifr4old GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect spy2 canenter epp1
+20: ifr4new GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect eng1 cannotenter epp1
+20: ifr4old GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect eng1 canenter epp1
+20: ifr4new GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect eng2 cannotenter epp2
+20: ifr4old GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect eng2 canenter epp2
+
+# --- Check 3a: Spy infiltrates SovietCrane (Effect=KILL) -> Spy dies & is flung; SovietCrane stays alive at 100% ---
+20: spy1 enter ecr
+
+# --- Check 2: Terror Drone attaches to vt1; Repair Drone attaches to ft1; kill both parents synchronously ---
+15: td1 attack vt1
+60: expect td1 status ATTACHED
+60: expect ft1 status UNDERGOING_REPAIR
+# Kill vt1 with external normal death at frame 65: td1 must die synchronously on frame 65 in d mode (alive until 66 in o mode)
+65: vt1 kill
+65: ifr4new GGC_RA3_ATTACH_DIE_SYNC_OLD expect td1 dead
+65: ifr4old GGC_RA3_ATTACH_DIE_SYNC_OLD expect td1 alive
+66: expect td1 dead
+# Negative control: kill ft1 at frame 65 -> attached repair drone detaches and survives (still 6 AlliedWarFactoryRepairDrones)
+65: ft1 kill
+65: expect objects AlliedWarFactoryRepairDrone = 6
+
+# Verify SovietCrane survived Spy infiltration at 100% health while Spy died (in o mode SovietCrane died!)
+110: ifr4new GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect ecr alive
+110: ifr4new GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect ecr healthpct = 100
+110: ifr4new GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect spy1 dead
+110: ifr4old GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD expect ecr dead
+
+# Destroy water NavalYard wp1 and confirm water spot becomes buildable again & cells revert to water
+120: wp1 kill
+125: cells 565 84 571 90
+125: placegrid cy AlliedNavalYard 5682.23 872.65 -45 place yes
+
+# --- Check 5: Cryocopter produced on water AlliedAirfield (5321.61, 1190.85 facing 180) with no rally point moves ahead 100 ---
+260: find cryo1 AlliedSupportAircraft near waf 0 0
+260: expect cryo1 alive
+340: report waf cryo1
+340: expect cryo1 alive
+340: expect cryo1 airborne
+340: expect cryo1 distance at 5221.61 1190.85 < 45
+350: quit

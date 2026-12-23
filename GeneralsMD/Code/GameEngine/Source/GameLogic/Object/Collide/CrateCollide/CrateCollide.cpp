@@ -55,8 +55,6 @@ CrateCollideModuleData::CrateCollideModuleData()
 	m_isHumanOnlyPickup = FALSE;
 	m_allowMultiPickup = (RETAIL_COMPATIBLE_CRC != 0 || PRESERVE_MULTI_CRATE_PICKUP != 0);
 	m_executeFX = nullptr;
-	m_executeAudioEvent = AsciiString::TheEmptyString;
-	m_killOnPickup = TRUE;
 	m_pickupScience = SCIENCE_INVALID;
 	m_executionAnimationTemplate = AsciiString::TheEmptyString;
 }
@@ -77,8 +75,6 @@ void CrateCollideModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "AllowMultiPickup", INI::parseBool,	nullptr,	offsetof( CrateCollideModuleData, m_allowMultiPickup ) },
 		{ "PickupScience", INI::parseScience,	nullptr,	offsetof( CrateCollideModuleData, m_pickupScience ) },
 		{ "ExecuteFX", INI::parseFXList, nullptr, offsetof( CrateCollideModuleData, m_executeFX ) },
-		{ "ExecuteAudioEvent", INI::parseAsciiString, nullptr, offsetof( CrateCollideModuleData, m_executeAudioEvent ) },
-		{ "KillOnPickup", INI::parseBool, nullptr, offsetof( CrateCollideModuleData, m_killOnPickup ) },
 		{ "ExecuteAnimation", INI::parseAsciiString, nullptr, offsetof( CrateCollideModuleData, m_executionAnimationTemplate ) },
 		{ "ExecuteAnimationTime", INI::parseReal, nullptr, offsetof( CrateCollideModuleData, m_executeAnimationDisplayTimeInSeconds ) },
 		{ "ExecuteAnimationZRise", INI::parseReal, nullptr, offsetof( CrateCollideModuleData, m_executeAnimationZRisePerSecond ) },
@@ -121,17 +117,8 @@ void CrateCollide::onCollide( Object *other, const Coord3D *, const Coord3D * )
 				// we want to do things that only the other person can see.
 				FXList::doFXObj( modData->m_executeFX, other );
 			}
-			if( !modData->m_executeAudioEvent.isEmpty() && modData->m_executeAudioEvent.compareNoCase("nosound") != 0 && TheAudio )
-			{
-				AudioEventRTS ev( modData->m_executeAudioEvent, getObject()->getID() );
-				ev.setPosition( getObject()->getPosition() );
-				TheAudio->addAudioEvent( &ev );
-			}
 
-			if( modData->m_killOnPickup )
-			{
-				TheGameLogic->destroyObject( getObject() );
-			}
+			TheGameLogic->destroyObject( getObject() );
 		}
 
 		// play animation in the world at this spot if there is one

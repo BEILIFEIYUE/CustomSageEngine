@@ -69,6 +69,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -79,7 +80,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/RA3PushGame.h"	// (OpenCNC, IDA round 28 A 6.6: RA3Push::contactBound)
-#include "GameLogic/Module/RA3MovementAbilityUpdate.h"	// (OpenCNC, rules 4, E258 12-14, RAM_COLLIDE_FIRE: a ram's contacts)
+#include "GameLogic/Module/RA3MovementSpecialPower.h"	// (OpenCNC, rules 4, E258 12-14, RAM_COLLIDE_FIRE: a ram's contacts)
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/GhostObject.h"
@@ -87,6 +88,8 @@
 #include "GameClient/Line2D.h"
 #include "GameClient/ControlBar.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3GeometryInfo.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #ifdef RTS_DEBUG
 //#include "GameClient/InGameUI.h"	// for debugHints
@@ -1998,18 +2001,18 @@ void PartitionData::addPossibleCollisions(PartitionContactList *ctList)
 static Bool ra3ShapesCollide(const Coord3D *posA, const GeometryInfo &geomA, Real angleA, const Coord3D *posB,
 	const GeometryInfo &geomB, Real angleB, CollideLocAndNormal *cinfo, Bool aboveOnly)
 {
-	const size_t na = geomA.getRA3Shapes() ? geomA.getRA3Shapes()->size() : 1;
-	const size_t nb = geomB.getRA3Shapes() ? geomB.getRA3Shapes()->size() : 1;
+	const size_t na = RA3GeometryInfo::shapesOf(geomA) ? RA3GeometryInfo::shapesOf(geomA)->size() : 1;
+	const size_t nb = RA3GeometryInfo::shapesOf(geomB) ? RA3GeometryInfo::shapesOf(geomB)->size() : 1;
 	GeometryInfo ga = geomA, gb = geomB;
 	Coord3D pa = *posA, pb = *posB;
 	for (size_t i = 0; i < na; ++i)
 	{
-		if (geomA.getRA3Shapes())
-			geomA.getRA3Shape(i, *posA, angleA, ga, pa);
+		if (RA3GeometryInfo::shapesOf(geomA))
+			RA3GeometryInfo::placeShape(geomA, i, *posA, angleA, ga, pa);
 		for (size_t j = 0; j < nb; ++j)
 		{
-			if (geomB.getRA3Shapes())
-				geomB.getRA3Shape(j, *posB, angleB, gb, pb);
+			if (RA3GeometryInfo::shapesOf(geomB))
+				RA3GeometryInfo::placeShape(geomB, j, *posB, angleB, gb, pb);
 			CollideInfo a(&pa, ga, angleA);
 			CollideInfo b(&pb, gb, angleB);
 			Bool heights;
@@ -2039,7 +2042,7 @@ Bool PartitionData::collidesWith(const PartitionData *that, CollideLocAndNormal 
 		return FALSE; // A collision extent of zero size is still a point and can collide, but we don't always want to.
 
 	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
-	if (thisObj->getGeometryInfo().getRA3Shapes() || thatObj->getGeometryInfo().getRA3Shapes())
+	if (RA3GeometryInfo::shapesOf(thisObj->getGeometryInfo()) || RA3GeometryInfo::shapesOf(thatObj->getGeometryInfo()))
 		return ra3ShapesCollide(thisObj->getPosition(), thisObj->getGeometryInfo(), thisObj->getOrientation(),
 		                        thatObj->getPosition(), thatObj->getGeometryInfo(), thatObj->getOrientation(), cinfo, FALSE);
 
@@ -2080,7 +2083,7 @@ Bool PartitionManager::geomCollidesWithGeom(const Coord3D* pos1,
 		Real angle2) const
 {
 	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
-	if (geom1.getRA3Shapes() || geom2.getRA3Shapes())
+	if (RA3GeometryInfo::shapesOf(geom1) || RA3GeometryInfo::shapesOf(geom2))
 	{
 		CollideLocAndNormal cloc;
 		return ra3ShapesCollide(pos1, geom1, angle1, pos2, geom2, angle2, &cloc, TRUE);
@@ -2617,8 +2620,8 @@ void PartitionContactList::processContactList()
 				}
 				// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE: R51-68, 7C8940 the MovementSpecialPower's collide interface, E2) a ram's
 				// contact, each way (nothing unless a ram is armed: RA3MovementAbilityUpdate::ra3OnContact)
-				RA3MovementAbilityUpdate::ra3OnContact( ra, rb );
-				RA3MovementAbilityUpdate::ra3OnContact( rb, ra );
+				RA3MovementSpecialPower::ra3OnContact( ra, rb );
+				RA3MovementSpecialPower::ra3OnContact( rb, ra );
 				ra->getPhysics()->onCollide( rb, &loc, &nrm );
 				flipCoord3D( &nrm );
 				if (!ra->isDestroyed() && !rb->isDestroyed() && rb->getPhysics() != nullptr)
@@ -2644,8 +2647,8 @@ void PartitionContactList::processContactList()
 		cd->m_other = nullptr;
 
 		// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE) a ram's contact, each way (nothing unless a ram is armed)
-		RA3MovementAbilityUpdate::ra3OnContact( obj, other );
-		RA3MovementAbilityUpdate::ra3OnContact( other, obj );
+		RA3MovementSpecialPower::ra3OnContact( obj, other );
+		RA3MovementSpecialPower::ra3OnContact( other, obj );
 		obj->onCollide(other, &cinfo.loc, &cinfo.normal);
 		flipCoord3D(&cinfo.normal);
 
@@ -2908,7 +2911,7 @@ void PartitionManager::update()
 		ctList.processContactList();
 		// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_CONTACT_PAIR; R52A-7, D0_result 3-B) the armed rams' own pairs the
 		// cells did not bring into the list (nothing while no ram is armed, or with GGC_RA3_RAM_CONTACT_PAIR_OLD=1)
-		RA3MovementAbilityUpdate::ra3SweepRams();
+		RA3MovementSpecialPower::ra3SweepRams();
 		if (perfCollideStart != 0)
 			PerfStats::addSub(PerfStats::SUB_COLLIDE, PerfStats::now() - perfCollideStart);
 #ifdef INTENSE_DEBUG
@@ -3972,7 +3975,7 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 				continue;  // continue in the object iterator for loop
 
 			// OpenCNC (rules 4, E88 11-29, R41C-5) an object of KindOf 105 IGNORED_IN_FINDPOSITIONAROUND is no blocker
-			if( ignore105 && them->getTemplate()->hasRA3KindOfBit( 105 ) )
+			if( ignore105 && RA3GameObjectTemplate::of(them->getTemplate()).hasKindOfBit( 105 ) )
 				continue;
 
 			// relationship checks
@@ -4037,7 +4040,7 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 		// question); GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path, noted once
 		if( ai && Pathfinder::ra3GZQuick2New() )
 		{
-			if( !TheAI->pathfinder()->ra3QuickReach( "findPositionAround", options->sourceToPathToDest, ai->getLocomotorSet(),
+			if( !TheAI->pathfinder()->ra3QuickReach( "findPositionAround", options->sourceToPathToDest, ai->getPathfindLocoProps(),
 				options->sourceToPathToDest->getPosition(), &pos ) )
 				return FALSE;
 		}
@@ -4047,7 +4050,7 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 		if( ai )
 			TheAI->pathfinder()->gzNoted( "PartitionManager::findPositionAround's quick path" );
 		// check for path existence
-		if( ai && TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getLocomotorSet(),
+		if( ai && TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getPathfindLocoProps(),
 																									options->sourceToPathToDest->getPosition(),
 																									&pos ) == FALSE )
 				return FALSE;
@@ -5172,7 +5175,7 @@ Bool PartitionFilterRejectBuildings::allow( Object *other )
 Bool PartitionFilterRA3AutoAcquire::appliesTo(const Object *shooter)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOACQ_KIND_OLD");
-	return shooter != nullptr && shooter->getTemplate()->hasRA3KindOf() && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return shooter != nullptr && RA3GameObjectTemplate::of(shooter->getTemplate()).hasKindOf() && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-----------------------------------------------------------------------------
@@ -5192,8 +5195,8 @@ PartitionFilterRA3AutoAcquire::PartitionFilterRA3AutoAcquire(const Object *shoot
 	if (s_kinds != Sage::KindOfNames)
 	{
 		s_kinds = Sage::KindOfNames;
-		s_notAuto = ThingTemplate::ra3KindOfBit("NOT_AUTOACQUIRABLE");
-		s_byAI = ThingTemplate::ra3KindOfBit("AUTO_ACQUIRABLE_BY_AI");
+		s_notAuto = RA3GameObjectTemplate::kindOfBit("NOT_AUTOACQUIRABLE");
+		s_byAI = RA3GameObjectTemplate::kindOfBit("AUTO_ACQUIRABLE_BY_AI");
 	}
 	if (s_statuses != Sage::ObjectStatusNames)
 	{
@@ -5205,8 +5208,8 @@ PartitionFilterRA3AutoAcquire::PartitionFilterRA3AutoAcquire(const Object *shoot
 	// 717540: AGGRESSIVE (the StancesBehavior's +0x38 == 1: our AI keeps the stance its StancesBehavior sets, GUARD without
 	// one) or status 143 (STAND-IN: nothing sets it yet, r41_result_C part 2, 5-1: the force attack-move); the scripts' allowance
 	// (Object +0x4DD, the player's +0x109) STAND-IN false
-	const AIUpdateInterface *ai = shooter->getAI();
-	m_shooterMay = (ai != nullptr && ai->getRA3Stance() == AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
+	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(shooter);
+	m_shooterMay = (ai != nullptr && ai->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
 		|| RA3WeaponStatuses::isOn(shooter, s_forceAttackMoving);
 }
 
@@ -5216,9 +5219,9 @@ Bool PartitionFilterRA3AutoAcquire::allow( Object *other )
 	// C1CC34 (6FE340: KindOf 128 not set -> taken) or, with the allowance, BEF940 (6DE760: 230 set -> taken, else 128 set ->
 	// refused)
 	const ThingTemplate *t = other->getTemplate();
-	if (!t->hasRA3KindOfBit(m_notAutoBit))
+	if (!RA3GameObjectTemplate::of(t).hasKindOfBit(m_notAutoBit))
 		return true;
-	return m_shooterMay && t->hasRA3KindOfBit(m_byAIBit);
+	return m_shooterMay && RA3GameObjectTemplate::of(t).hasKindOfBit(m_byAIBit);
 }
 
 //-----------------------------------------------------------------------------
@@ -5426,7 +5429,7 @@ PartitionFilterWouldCollide::PartitionFilterWouldCollide(const Coord3D& pos, con
 Bool PartitionFilterWouldCollide::allow(Object *objOther)
 {
 	// OpenCNC (Red Alert 3, R11.5 (5)): with all their shapes
-	if (m_geom.getRA3Shapes() || objOther->getGeometryInfo().getRA3Shapes())
+	if (RA3GeometryInfo::shapesOf(m_geom) || RA3GeometryInfo::shapesOf(objOther->getGeometryInfo()))
 	{
 		CollideLocAndNormal cloc;
 		return ra3ShapesCollide(&m_position, m_geom, m_angle, objOther->getPosition(), objOther->getGeometryInfo(),
@@ -5767,12 +5770,10 @@ Bool PartitionFilterStealthedAndUndetected::allow( Object *objOther )
 		{
 			//Exception case -- bomb trucks can't be considered stealthed units when they are disguised as the enemy.
 
-      StealthUpdate *update = objOther->getStealth();
-
-			if( update && update->isDisguised() )
+			if( objOther->isDisguised() )
 			{
 				Player *ourPlayer = m_obj->getControllingPlayer();
-				Player *otherPlayer = ThePlayerList->getNthPlayer( update->getDisguisedPlayerIndex() );
+				Player *otherPlayer = ThePlayerList->getNthPlayer( objOther->getDisguisedPlayerIndex() );
 				if( ourPlayer && otherPlayer )
 				{
 					if( ourPlayer->getRelationship( otherPlayer->getDefaultTeam() ) == ENEMIES )

@@ -33,15 +33,8 @@
 #define DEFINE_VETERANCY_NAMES
 #include "Common/Upgrade.h"
 #include "Common/Player.h"
-#include "Common/ThingFactory.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/GameLogic.h"	// (rules 4, E83 11-29, UG-2: ra3PowerRate)
-#include "Common/LogicSwitch.h"
-#include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"	// (rules 4, MC-1: Pathfinder::ra3Rules4Game)
-#include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgradeReceiver::ra3SourceBrokenFor)
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Image.h"
@@ -132,14 +125,6 @@ const FieldParse UpgradeTemplate::m_upgradeFieldParseTable[] =
 	{ "ResearchSound",			INI::parseAudioEventRTS,	nullptr, offsetof( UpgradeTemplate, m_researchSound ) },
 	{ "UnitSpecificSound",	INI::parseAudioEventRTS,	nullptr, offsetof( UpgradeTemplate, m_unitSpecificSound ) },
 	{ "AcademyClassify",		INI::parseIndexList,			TheAcademyClassificationTypeNames, offsetof( UpgradeTemplate, m_academyClassificationType ) },
-	{ "RA3RequiredObjects",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3RequiredObjects ) },
-	{ "RA3NeededUpgrades",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3NeededUpgrades ) },
-	{ "RA3DepForbiddenUpgrades",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepForbiddenUpgrades ) },	// (rules 4, MC-1 L1)
-	{ "RA3DepForbiddenConditions",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepForbiddenConditions ) },
-	{ "RA3DepRequiredConditionsAny",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepRequiredConditionsAny ) },
-	{ "RA3DepRequiredStatusAny",	INI::parseAsciiStringVector,	nullptr, offsetof( UpgradeTemplate, m_ra3DepRequiredStatusAny ) },
-	{ "RA3DepNeedsItself",	INI::parseBool,	nullptr, offsetof( UpgradeTemplate, m_ra3DepNeedsItself ) },
-	{ "RA3UpgradeOptions",	INI::parseInt,	nullptr, offsetof( UpgradeTemplate, m_ra3Options ) },	// (E83 11-29, UG-6)
 	{ nullptr,						nullptr,												 nullptr, 0 }
 
 };
@@ -156,8 +141,6 @@ UpgradeTemplate::UpgradeTemplate()
 	m_prev = nullptr;
 	m_buttonImage = nullptr;
 	m_academyClassificationType = ACT_NONE;
-	m_ra3DepNeedsItself = FALSE;
-	m_ra3Options = 0;
 
 }
 
@@ -169,160 +152,7 @@ UpgradeTemplate::~UpgradeTemplate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, 2026-10-30): see Upgrade.h */
-//-------------------------------------------------------------------------------------------------
-Bool UpgradeTemplate::ra3Allows( const Object *producer ) const
-{
-	if( !hasRA3Prerequisites() )
-		return TRUE;
-	const Player *player = producer ? producer->getControllingPlayer() : nullptr;
-	if( !player )
-		return FALSE;
-	// OpenCNC (rules 4, MC-1 L1: GD-3 / GD-7 / GD-8; 4E2C10's order, E2) ForbiddenUpgrade, NeededUpgrade (itself too), RequiredObject,
-	// then the model conditions and the statuses of `producer`, the one object researching it. GGC_RA3_DEP_FORBIDMC_OLD=1: as
-	// before (below)
-	if( ra3DepOn() )
-	{
-		if( !ra3DepNoneOf( producer, m_ra3DepForbiddenUpgrades ) )
-			return FALSE;
-		for( const AsciiString &name : m_ra3NeededUpgrades )
-		{
-			const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade( name ) : nullptr;
-			if( !u || ( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( u ) : !producer->hasUpgrade( u ) ) )
-				return FALSE;
-			// (rules 4, E91 11-29, GD-5; 4D7C00's 6, E1) an object one there whose tech source is broken: not met either (the
-			// asking again cancels an upgrade for it as for any other: 779470). GGC_RA3_DEP_TECH_SOURCE_OLD=1: met
-			if( u->getUpgradeType() == UPGRADE_TYPE_OBJECT && RA3TechUpgradeReceiver::ra3SourceBrokenFor( producer, u ) )
-				return FALSE;
-		}
-		if( m_ra3DepNeedsItself && ( m_type == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( this ) : !producer->hasUpgrade( this ) ) )
-			return FALSE;
-		for( const AsciiString &name : m_ra3RequiredObjects )
-		{
-			const ThingTemplate *t = TheThingFactory ? TheThingFactory->findTemplate( name ) : nullptr;
-			Int count = 0;
-			if( t )
-				player->ra3DepCountObjects( 1, &t, &count, false, !TheGlobalData->m_ra3Only );	// (rules 4, GD-1: 83B740)
-			if( count == 0 )
-				return FALSE;
-		}
-		return ra3DepConditionsAllow( producer, m_ra3DepForbiddenConditions, m_ra3DepRequiredConditionsAny, m_ra3DepRequiredStatusAny );
-	}
-	for( const AsciiString &name : m_ra3RequiredObjects )
-	{
-		const ThingTemplate *t = TheThingFactory ? TheThingFactory->findTemplate( name ) : nullptr;
-		if( !t )
-			return FALSE;
-		Int count = 0;
-		player->ra3DepCountObjects( 1, &t, &count, false, !TheGlobalData->m_ra3Only );	// (rules 4, GD-1: 83B740)
-		if( count == 0 )
-			return FALSE;
-	}
-	for( const AsciiString &name : m_ra3NeededUpgrades )
-	{
-		const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade( name ) : nullptr;
-		if( !u )
-			return FALSE;
-		if( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? !player->hasUpgradeComplete( u ) : !producer->hasUpgrade( u ) )
-			return FALSE;
-	}
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, MC-1 L1): see Upgrade.h */
-//-------------------------------------------------------------------------------------------------
-Bool UpgradeTemplate::ra3DepOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_FORBIDMC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, MC-1 L1): see Upgrade.h */
-//-------------------------------------------------------------------------------------------------
-Bool UpgradeTemplate::ra3DepNoneOf( const Object *o, const std::vector<AsciiString> &forbidden )
-{
-	const Player *player = o ? o->getControllingPlayer() : nullptr;
-	for( const AsciiString &name : forbidden )
-	{
-		const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade( name ) : nullptr;
-		if( u && ( u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? player && player->hasUpgradeComplete( u ) : o && o->hasUpgrade( u ) ) )
-			return FALSE;
-	}
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, MC-1 L1): see Upgrade.h */
-//-------------------------------------------------------------------------------------------------
-Bool UpgradeTemplate::ra3DepConditionsAllow( const Object *o, const std::vector<AsciiString> &forbiddenConditions,
-                                            const std::vector<AsciiString> &requiredConditionsAny,
-                                            const std::vector<AsciiString> &requiredStatusAny )
-{
-	if( forbiddenConditions.empty() && requiredConditionsAny.empty() && requiredStatusAny.empty() )
-		return TRUE;
-	const Drawable *d = o ? o->getDrawable() : nullptr;
-	for( const AsciiString &name : forbiddenConditions )
-	{
-		const Int bit = ModelConditionFlags::getSingleBitFromName( name.str() );
-		if( bit >= 0 && d && d->getModelConditionFlags().test( (ModelConditionFlagType)bit ) )
-			return FALSE;
-	}
-	if( !requiredConditionsAny.empty() )
-	{
-		Bool any = FALSE;
-		for( const AsciiString &name : requiredConditionsAny )
-		{
-			const Int bit = ModelConditionFlags::getSingleBitFromName( name.str() );
-			if( bit >= 0 && d && d->getModelConditionFlags().test( (ModelConditionFlagType)bit ) )
-				any = TRUE;
-		}
-		if( !any )
-			return FALSE;
-	}
-	if( !requiredStatusAny.empty() )
-	{
-		Bool any = FALSE;
-		for( const AsciiString &st : requiredStatusAny )
-			if( o && RA3WeaponStatuses::isOn( o, st.str() ) )
-				any = TRUE;
-		if( !any )
-			return FALSE;
-	}
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
 /** Calculate the time it takes (in logic frames) for a player to build this UpgradeTemplate */
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E83 11-29, UG-2; 83B0C0, E1 + E2: SSE floats) the player's power rate as the original's: the ratio =
-	production / consumption, at most 1 (1 with no consumption; 0 while its power is sabotaged: STAND-IN for 83B0C0's list
-	at the power's +0x20 not empty); rate = 1 - (1 - ratio) x LowEnergyPenaltyModifier, at least MinLowEnergyProductionSpeed,
-	at most MaxLowEnergyProductionSpeed when the ratio is under 1; 0.01 when not over 0. The units' (ThingTemplate::
-	calcTimeToBuild) as before */
-static Real ra3PowerRate( const Player *player )
-{
-	const Energy *energy = player->getEnergy();
-	Real ratio = 1.0f;
-	if( TheGameLogic->getFrame() < energy->getPowerSabotagedTillFrame() )
-		ratio = 0.0f;
-	else if( energy->getConsumption() != 0 )
-	{
-		ratio = INT_TO_REAL( energy->getProduction() ) / INT_TO_REAL( energy->getConsumption() );
-		if( ratio > 1.0f )
-			ratio = 1.0f;
-	}
-	Real rate = 1.0f - ( 1.0f - ratio ) * TheGlobalData->m_LowEnergyPenaltyModifier;
-	if( rate <= TheGlobalData->m_MinLowEnergyProductionSpeed )
-		rate = TheGlobalData->m_MinLowEnergyProductionSpeed;
-	if( ratio < 1.0f && TheGlobalData->m_MaxLowEnergyProductionSpeed <= rate )
-		rate = TheGlobalData->m_MaxLowEnergyProductionSpeed;
-	if( rate <= 0.0f )
-		return 0.01f;
-	return rate;
-}
-
 //-------------------------------------------------------------------------------------------------
 Int UpgradeTemplate::calcTimeToBuild( Player *player ) const
 {
@@ -333,17 +163,6 @@ Int UpgradeTemplate::calcTimeToBuild( Player *player ) const
 	}
 #endif
 
-	// OpenCNC (rules 4, E83 11-29, UG-2; 547090, E1 + E2: t = BuildTime / 83B0C0(the player's power), then x (GameLogic+0x1BC
-	// x 15), fistp truncating, the x87 at single precision: r32 C) low power slows research as it slows units (UnitAISettings:
-	// Min 0.3, Max 0.5); asked again every update (ProductionUpdate). STAND-IN: GameLogic+0x1BC = 1 (C37-14). At full power
-	// the same as below. GGC_RA3_UPGRADE_POWER_OLD=1: as before
-	const char *powerOld = GGC_LOGIC_ENV( "GGC_RA3_UPGRADE_POWER_OLD" );
-	if( player != nullptr && Pathfinder::ra3Rules4Game() && !( powerOld != nullptr && powerOld[0] == '1' ) )
-	{
-		const Real seconds = m_buildTime / ra3PowerRate( player );
-		const Real frames = seconds * ( 1.0f * LOGICFRAMES_PER_SECOND );
-		return (Int)frames;
-	}
 	///@todo modify this by power state of player
 	return m_buildTime * LOGICFRAMES_PER_SECOND;
 

@@ -105,14 +105,14 @@
 #pragma once
 
 #include "Common/ModelState.h"
+#include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
-#include "GameLogic/Module/SpecialPowerModule.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) RA3AssignSlavesPower
 #include "GameLogic/Damage.h"	// OpenCNC (rules 4, E214 12-08, 9-2a) the leech's damage / death masks
 
 #include <vector>
 
-class FXList;
+class RA3FXList;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -148,8 +148,8 @@ public:
 	std::vector<AsciiString> m_forbiddenParentStatus;
 	std::vector<AsciiString> m_ignoreForbiddenParentStatus;
 	UnsignedInt m_flags = STICK_TO_PARENT;
-	const FXList *m_attachFX = nullptr;
-	const FXList *m_detachFX = nullptr;
+	const RA3FXList *m_attachFX = nullptr;
+	const RA3FXList *m_detachFX = nullptr;
 	// (R6.6 (3)) finding its parents itself
 	std::vector<AsciiString> m_parentStatusAttached;
 	std::vector<AsciiString> m_parentStatusToPrefer;
@@ -159,16 +159,9 @@ public:
 	UnsignedInt m_initialAttachDelay = 0;   ///< frames
 	UnsignedInt m_idleScanDelay = 10;       ///< frames
 	UnsignedInt m_ra3IdleScanFrames = 10;   ///< (rules 4, M-36) IdleScanDelay's frames cut down (7A9D30), not rounded up
-	/// (R6.7) MoneyGainAttachUpdate (ON_DETACH_PARENT_DEAD: the Production Kickbacks): when the parent dies, its player gets
-	/// this part of what the parent cost (0: none)
-	Real m_moneyOnParentDeath = 0.0f;
 	/// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 7227A0, E1) RA3LeechModifier: its ModifierToLeechFromParent
 	/// (the point defence drone's: the two target painters' modifiers)
 	std::vector<AsciiString> m_ra3LeechModifiers;
-	/// (R11.1 (2)) its MoneyGainObjectStatusValidation: no money for a parent with one of MoneyForbiddenStatus (NO_REFUND:
-	/// a captured building), or without one of MoneyRequiredStatus when that is set
-	std::vector<AsciiString> m_moneyRequiredStatus;
-	std::vector<AsciiString> m_moneyForbiddenStatus;
 	/// (multi-game 1.3.17c2) a booby trap: what it fires, the parent's statuses that set it off, the one it gives the parent
 	/// when someone would get in, whether its player's allies set it off too
 	const WeaponTemplate *m_specialWeapon = nullptr;
@@ -201,6 +194,13 @@ public:
 	std::vector<AsciiString> m_ra3NoDieIfStatus;    ///< (E214, FLAGS2: data +272) NoDieIfStatusActive
 	UnsignedInt m_ra3BounceFrames = 4;    ///< (E214, FLAGS2: data +308) trunc(BounceTimeout x 15) (the XSD's 0.33 s: 4)
 	Real m_ra3BounceAmount = 0.2f;        ///< (E214, FLAGS2: data +304) BounceAmount (the drawable's; not drawn)
+	AsciiString m_ra3SourceId;            ///< Original <AttachUpdate id="..."> tag or hash for AttachNugget.AttachModuleId
+	AsciiString m_ra3ParentOwnerAttachEva;
+	AsciiString m_ra3ParentAllyAttachEva;
+	AsciiString m_ra3ParentEnemyAttachEva;
+	AsciiString m_ra3ParentOwnerDiedEva;
+	AsciiString m_ra3ParentAllyDiedEva;
+	AsciiString m_ra3ParentEnemyDiedEva;
 
 	Bool scans() const { return (m_flags & (FIND_BEST_PARENT | SCAN_FOR_NEW_PARENT_WHEN_DETACHED)) != 0; }
 	Bool ra3Bit(Int bit) const { return ((m_ra3Flags >> bit) & 1u) != 0; }	///< (E214) one of RA3Flags' bits
@@ -220,6 +220,7 @@ public:
 
 	/// the object's attach module, if it has one
 	static RA3AttachUpdate *of(const Object *obj);
+	static RA3AttachUpdate *ofId(const Object *obj, const AsciiString &sourceId);
 
 	/// onto that parent (the Attach effect); FALSE when it cannot
 	Bool attachTo(Object *parent);
@@ -240,10 +241,18 @@ public:
 	/// list (RA3WeaponStatuses::ra3Leechers) in order; TRUE: an absorber took the hit (the victim takes nothing). FALSE at once without a list
 	/// or with GGC_RA3_ATTACH_ABSORB_OLD=1
 	static Bool ra3LeechDamage(Object *victim, DamageInfo *damageInfo);
+	/// OpenCNC (Empire Playtest-2 E1, IDA 0x005389D0 -> 0x00538890 Object_scanFlag400000): first living attached child with
+	/// RA3_ABSORB_ALL_DAMAGE (bit 22, 0x400000, e.g. JapanPointDefenseDrone), returning health / maxHealth (> 0) for the second health bar.
+	static Bool activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio);
 	static Bool ra3AbsorbOn();	///< (E214) a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_ABSORB_OLD not 1
 	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
 	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign; STAND-IN: found in the object list's order, ours has no parent's list)
 	static void ra3TransferOnReplace(Object *oldObj, Object *newObj);
+	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached/chosen DEFECT_WHEN_PARENT_DEFECTS children
+	static void ra3OnParentTeamChanged(Object *parent, Team *newTeam);
+	/// OpenCNC (Route 1 Batch R1-3, GGC_RA3_ATTACH_DIE_SYNC_OLD: 79ECB0 -> 73BBC0 -> 7A9BE0(0), E1 + E2) synchronous parent-death detach/kill
+	static Bool ra3AttachDieSyncOn();
+	static void ra3OnParentDied(Object *parent, const DamageInfo *damageInfo);
 	/// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
 	/// taken at its next update (ra3PickAssigned). STAND-IN: one without a parent is not run at once, woken
 	void ra3Assign(Object *target);
@@ -256,6 +265,9 @@ public:
 
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
+
+protected:
+	virtual void onParentDiedPayout(Object * /*parent*/) {}
 
 private:
 	void setAttached(Object *parent, Bool on);
@@ -290,7 +302,7 @@ private:
 	UpdateSleepTime ra3ParentGone(Object *parent);
 	UpdateSleepTime ra3DieLaterStep();
 	Bool ra3NoDie() const;
-	void ra3BounceStep();
+	void ra3BounceStep(Object *parent);
 	void ra3CopyStatus(Object *parent);
 	void ra3Stick(Object *parent);
 	void ra3EachUpdate(Object *parent);
@@ -310,32 +322,6 @@ private:
 	UnsignedInt m_ra3BounceFrame = 0;     ///< the frame + 1 of its last bounce step (one a frame)
 	Bool m_ra3DieLater = FALSE;           ///< (73BC40's +0x4D) a death NoDieIfStatusActive holds off
 	UnsignedInt m_ra3ParentTeam = 0;      ///< (7B7CA0) its parent's team id as last seen (0: none yet)
+	Bool m_ra3ParentAirborne = FALSE;     ///< (Phase 1B-3: 7A9D30's +0x4E) parent had AIRBORNE_TARGET on last attached update
 	UnsignedInt m_ra3PickedAtOnce = 0;	///< OpenCNC (rules 4, E215 12-08, 9-2b) the frame + 1 of ra3AssignAtOnce's pick (its update off that frame); not saved (a frame's)
-};
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48 1 / 5; the module C3B298, its doSpecialPowerAtObject
-	7C6920, E1) Red Alert 3's AssignSlavesTargetObjectSpecialPower: the factories' Repair Vehicle button (SpecialPower_TargetedRepairVehicle).
-	At a vehicle: the power as any (its recharge; the original goes on whether it went off or not), then each living slave of its
-	object's first SpawnBehavior (in its list's order) with an RA3AttachUpdate is told to take that one (RA3AttachUpdate::ra3Assign, 73B5E0:
-	its ParentStatus on it at once; one without a chosen parent takes it at once, ra3AssignAtOnce, else at its next update by 797AF0's
-	assigned way, and that update no look of its own). The
-	original's bugs, copied (R48B-1a): one turned down (whole, out of range) leaves TARGETED_FOR_REPAIR on it (B-ASL-1); one its Filter
-	turns down (an enemy's) is kept and the slave looks for no other while it is there (B-ASL-2); one attached to A told to take B keeps
-	A's statuses and B gets no ParentStatusAttached (B-ASL-3). Imported only with GGC_RA3_ASSIGN_SLAVES_OLD unset; not rules 4: nothing at
-	all (the HEAD's: no module) */
-//-------------------------------------------------------------------------------------------------
-class RA3AssignSlavesPower : public SpecialPowerModule
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AssignSlavesPower, "RA3AssignSlavesPower" )
-	MAKE_STANDARD_MODULE_MACRO( RA3AssignSlavesPower )
-
-public:
-	RA3AssignSlavesPower( Thing *thing, const ModuleData *moduleData );
-	// virtual destructor prototype provided by memory pool declaration
-
-	/// a Red Alert 3 game of rules 4 and GGC_RA3_ASSIGN_SLAVES_OLD not 1
-	static Bool ra3On();
-
-	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 };

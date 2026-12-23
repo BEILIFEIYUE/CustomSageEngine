@@ -30,6 +30,7 @@
 // USER INCLUDES //////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/LogicSwitch.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/InGameUI.h"
@@ -38,6 +39,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/HeightDieUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -148,8 +150,15 @@ UpdateSleepTime HeightDieUpdate::update()
 
 		}
 
-		// get the terrain height
+		// get the terrain height (OpenCNC Phase 1B-3, 7AAAE0, E1 + E2: over water use water surface z unless GGC_RA3_HEIGHTDIE_WATER_OLD=1)
 		Real terrainHeightAtPos = TheTerrainLogic->getGroundHeight( pos->x, pos->y );
+		const char *hdWaterOld = GGC_LOGIC_ENV("GGC_RA3_HEIGHTDIE_WATER_OLD");
+		if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(hdWaterOld != nullptr && hdWaterOld[0] == '1'))
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ ))
+				terrainHeightAtPos = waterZ;
+		}
 
 		// if including structures, check for bridges
 		if (modData->m_targetHeightIncludesStructures)

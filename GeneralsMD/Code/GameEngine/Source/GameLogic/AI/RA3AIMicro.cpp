@@ -70,20 +70,20 @@
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 #include <algorithm>
@@ -100,6 +100,12 @@
 #include "GameLogic/WeaponEffect.h"    // (E132 12-01) a power's ObjectFilter
 #include "WWMath/DetMath.h"    // (E132 12-01) the logic's cos, sin
 #include "GameLogic/Module/RA3AttributeModifierPool.h"    // (E152 12-05) the damage rate's RATE_OF_FIRE (86E5F0's modifier 22)
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include <cfloat>
 
 using RA3AI::reportFrames;
@@ -188,7 +194,7 @@ Bool hitLately(const Object *o, UnsignedInt frames)
 /// building on land or the water as well, infantry and vehicles in the air as well, unless GGC_RA3_ANTI_OLD=1)
 Int victimMaskOf(const Object *o)
 {
-	const Bool old = WeaponSet::ra3AntiOld();
+	const Bool old = RA3WeaponSet::ra3AntiOld();
 	if (o->isAirborneTarget())
 	{
 		Int air = o->isKindOf(KINDOF_INFANTRY) ? WEAPON_ANTI_AIRBORNE_INFANTRY : WEAPON_ANTI_AIRBORNE_VEHICLE;
@@ -226,7 +232,7 @@ Bool onWater(const Object *o)
 /// one of its weapons does it harm (as the weapons choose: armor, bonuses; not the range)
 Bool canHarm(const Object *o, const Object *target)
 {
-	for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+	for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 		if (Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(s)))
 			if (w->estimateWeaponDamage(o, target) > 0.0f)
 				return TRUE;
@@ -236,7 +242,7 @@ Bool canHarm(const Object *o, const Object *target)
 Real rangeOf(const Object *o)
 {
 	Real best = 0.0f;
-	for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+	for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 		if (const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(s)))
 			best = std::max(best, w->getAttackRange(o));
 	return best;
@@ -255,12 +261,12 @@ const char *microStateName(Int s)
 struct KindNamed
 {
 	Int ra3, engine;
-	explicit KindNamed(const char *name) : ra3(ThingTemplate::ra3KindOfBit(name)), engine(KindOfMaskType::getSingleBitFromName(name)) {}
+	explicit KindNamed(const char *name) : ra3(RA3GameObjectTemplate::kindOfBit(name)), engine(KindOfMaskType::getSingleBitFromName(name)) {}
 	Bool of(const Object *o) const
 	{
 		const ThingTemplate *t = o->getTemplate();
-		if (t->hasRA3KindOf())
-			return t->hasRA3KindOfBit(ra3);
+		if (RA3GameObjectTemplate::of(t).hasKindOf())
+			return RA3GameObjectTemplate::of(t).hasKindOfBit(ra3);
 		return engine >= 0 && t->isKindOf(static_cast<KindOfType>(engine));
 	}
 };
@@ -363,7 +369,7 @@ Int toggleWant(Object *unit, const RA3AI::AbilityDef &a, Int state, Real advanta
 			const Real range = w->getUnmodifiedAttackRange() + (state == 1 ? on.hysteresis : -on.hysteresis);
 			Bool any = FALSE;
 			for (const Near &n : enemies)
-				if (n.d2 <= range * range && WeaponSet::antiAllows(w->getAntiMask(), w->getForbiddenAntiMask(), victimMaskOf(n.obj)))
+				if (n.d2 <= range * range && RA3WeaponSet::antiAllows(w->getAntiMask(), RA3WeaponTemplate::of(w).getForbiddenAntiMask(), victimMaskOf(n.obj)))
 				{
 					any = on.hint != RA3AI::TH_AOE_ATTACK || on.totalValue <= 0 ||
 					      worthAround(*n.obj->getPosition(), std::max(w->getPrimaryDamageRadius(WeaponBonus()), 50.0f)) > on.totalValue;
@@ -435,21 +441,21 @@ Int toggleWant(Object *unit, const RA3AI::AbilityDef &a, Int state, Real advanta
 /// a template without Red Alert 3's times: the engine's frames a second over its DelayBetweenShots' mean
 Real shotsPerSecond(const WeaponTemplate *w)
 {
-	if (!w->hasRA3Times())
+	if (!RA3WeaponTemplate::of(w).hasRA3Times())
 	{
-		const Real d = w->getAverageDelayBetweenShots();
+		const Real d = RA3WeaponTemplate::of(w).getAverageDelayBetweenShots();
 		return d > 0.0f ? static_cast<Real>(LOGICFRAMES_PER_SECOND) / d : 1.0f;
 	}
-	auto m = [w](WeaponTemplate::RA3Time k) -> Int
+	auto m = [w](RA3WeaponTemplate::RA3Time k) -> Int
 	{
-		return static_cast<Int>((w->getRA3TimeMin(k) + w->getRA3TimeMax(k) + 1) >> 1);
+		return static_cast<Int>((RA3WeaponTemplate::of(w).getRA3TimeMin(k) + RA3WeaponTemplate::of(w).getRA3TimeMax(k) + 1) >> 1);
 	};
-	const Int pre = m(WeaponTemplate::RA3_TIME_PREATTACK), fire = m(WeaponTemplate::RA3_TIME_FIRING),
-			  cool = m(WeaponTemplate::RA3_TIME_COOLDOWN), reload = m(WeaponTemplate::RA3_TIME_RELOAD);
+	const Int pre = m(RA3WeaponTemplate::RA3_TIME_PREATTACK), fire = m(RA3WeaponTemplate::RA3_TIME_FIRING),
+			  cool = m(RA3WeaponTemplate::RA3_TIME_COOLDOWN), reload = m(RA3WeaponTemplate::RA3_TIME_RELOAD);
 	// (+0xB0 by the XSD's WeaponPrefireType order: PER_SHOT 0, PER_CLIP 1, PER_BURST 2, PER_TARGET 3, PER_POSITION 4; the import makes
 	// PER_CLIP and PER_BURST the engine's PER_CLIP: STAND-IN both 1)
 	const WeaponPrefireType pt = w->getPrefireType();
-	const Int per = w->getRA3PreAttackPer() != 0 ? w->getRA3PreAttackPer() : pt == PREFIRE_PER_SHOT ? 0 : pt == PREFIRE_PER_CLIP ? 1 : 5;
+	const Int per = RA3WeaponTemplate::of(w).getRA3PreAttackPer() != 0 ? RA3WeaponTemplate::of(w).getRA3PreAttackPer() : pt == PREFIRE_PER_SHOT ? 0 : pt == PREFIRE_PER_CLIP ? 1 : 5;
 	const Int n = w->getClipSize();
 	Int period = 0;
 	Real shots = 1.0f;
@@ -518,7 +524,7 @@ public:
 						k = 1.0f;
 					const Real hp = healthNow(t);
 					const Object *now = a->getAI() != nullptr ? a->getAI()->getCurrentVictim() : nullptr;
-					for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+					for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 					{
 						Weapon *w = a->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(s));
 						if (w == nullptr)
@@ -528,8 +534,8 @@ public:
 						if (dw > 0.0f && wt->getClipSize() > 1)
 						{
 							const Real wait = now == t ? 0.0f
-								: static_cast<Real>(static_cast<Int>((wt->getRA3TimeMin(WeaponTemplate::RA3_TIME_PREATTACK) +
-								  wt->getRA3TimeMax(WeaponTemplate::RA3_TIME_PREATTACK) + 1) >> 1)) / 15.0f;
+								: static_cast<Real>(static_cast<Int>((RA3WeaponTemplate::of(wt).getRA3TimeMin(RA3WeaponTemplate::RA3_TIME_PREATTACK) +
+								  RA3WeaponTemplate::of(wt).getRA3TimeMax(RA3WeaponTemplate::RA3_TIME_PREATTACK) + 1) >> 1)) / 15.0f;
 							dw = hp / (wait + hp / dw);
 						}
 						d += dw;
@@ -585,7 +591,7 @@ ObjectID slaverOf(const Object *o)
 /// against something on the ground (the engine's ANTI_GROUND, Red Alert 3's land, water, structure classes)
 Bool hitsGround(const Object *o)
 {
-	for (Int s = 0; s < WEAPONSLOT_COUNT; ++s)
+	for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 		if (const Weapon *w = o->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(s)))
 			if ((w->getAntiMask() & (WEAPON_ANTI_GROUND | WEAPON_ANTI_LAND | WEAPON_ANTI_WATER | WEAPON_ANTI_STRUCTURE)) != 0)
 				return TRUE;
@@ -643,7 +649,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 	{
 		if (a.manager != RA3AI::PM_MICRO_MANAGER)
 			continue;
-		SpecialPowerModuleInterface *spm = unit->getSpecialPowerModule(a.power);
+		RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(unit, a.power);
 		if (!spm)
 			continue;
 		if ((a.powerAdvantageAbove >= 0.0f && advantage < a.powerAdvantageAbove) || (a.notWhileRetreating && o.retreating))
@@ -715,7 +721,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 						continue;
 					if (a.healthFraction > 0.0f && healthOf(t) < a.healthFraction)
 						continue;
-					if (a.weapon && !WeaponSet::antiAllows(a.weapon->getAntiMask(), a.weapon->getForbiddenAntiMask(), victimMaskOf(t)))
+					if (a.weapon && !RA3WeaponSet::antiAllows(a.weapon->getAntiMask(), RA3WeaponTemplate::of(a.weapon).getForbiddenAntiMask(), victimMaskOf(t)))
 						continue;
 					const Real value = a.use == RA3AI::PU_AOE_ATTACK ? worthAround(*t->getPosition(), radius) : worthOf(t);
 					if (value > bestValue)
@@ -876,8 +882,9 @@ void RA3AIPlayer::updateMicro()
 				continue;
 			}
 		}
-		// the hurt go home
-		if (op.started && micro && micro->pullbackInjured)
+		// the hurt go home (except AIScriptedTactic teams, whose membership scripts track explicitly)
+		if (op.started && micro && micro->pullbackInjured &&
+		    !(RA3AI::campaignSkirmishAINew() && tac.kind == RA3AI::TK_SCRIPTED))
 			for (Team &t : op.teams)
 				for (size_t k = t.members.size(); k-- > 0;)
 				{
@@ -1305,7 +1312,7 @@ void RA3AIPlayer::updateDodge()
 		const char *xsdOld2 = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 		if (!dodgers.empty() && Pathfinder::ra3Rules4Game() && !(xsdOld1 && xsdOld1[0] == '1') && !(xsdOld2 && xsdOld2[0] == '1'))
 		{
-			static const Int s_dodgeBit = ThingTemplate::ra3KindOfBit("SKIRMISH_AI_ATTEMPT_TO_DODGE");
+			static const Int s_dodgeBit = RA3GameObjectTemplate::kindOfBit("SKIRMISH_AI_ATTEMPT_TO_DODGE");
 			if (s_dodgeBit >= 0)
 			{
 				for (const Seen &s : m_seen)
@@ -1314,7 +1321,7 @@ void RA3AIPlayer::updateDodge()
 					if (!hz || hz->isEffectivelyDead())
 						continue;
 					const ThingTemplate *ht = hz->getTemplate();
-					if (!ht || !ht->hasRA3KindOf() || !ht->hasRA3KindOfBit(s_dodgeBit))
+					if (!ht || !RA3GameObjectTemplate::of(ht).hasKindOf() || !RA3GameObjectTemplate::of(ht).hasKindOfBit(s_dodgeBit))
 						continue;
 					const RA3AI::SkAIInfo &sk = RA3AI::skaiOf(ht);
 					if (!sk.present || sk.dodgeSafetyDistance <= 0.0f)
@@ -1690,7 +1697,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		if (o->getPosition()->z - m->getPosition()->z <= 35.0f || m->isAirborneTarget() || o->isAirborneTarget())
 			return TRUE;
 		Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
-		return pf == nullptr || pf->ra3QuickReach("aimicro", m, m->getAI()->getLocomotorSet(), m->getPosition(), o->getPosition());
+		return pf == nullptr || pf->ra3QuickReach("aimicro", m, m->getAI()->getPathfindLocoProps(), m->getPosition(), o->getPosition());
 	};
 	// 8886D0: a member can attack it (STAND-IN for the damage estimate 86E880 > 0), get in, or pick it up
 	auto canEnter = [](Object *m, Object *o) -> Bool
@@ -1906,7 +1913,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 						const Weapon *wp = m->getCurrentWeapon();
 						fprintf(stderr, "[aimicro]   f%u %u at %.0f %.0f code %d view %d by %u %s weapon %s los %d\n", now, (unsigned)m->getID(),
 						    m->getPosition()->x, m->getPosition()->y, code, (int)view, (unsigned)by, b != nullptr ? b->getTemplate()->getName().str() : "-",
-						    wp != nullptr ? wp->getName().str() : "-", wp != nullptr ? (int)wp->getTemplate()->isRA3AttackNeedsLineOfSight() : -1);
+						    wp != nullptr ? wp->getName().str() : "-", wp != nullptr ? (int)RA3WeaponTemplate::of(wp->getTemplate()).isRA3AttackNeedsLineOfSight() : -1);
 					}
 				}
 				ms.wallObstacle = static_cast<double>(blocked) > static_cast<double>(freeMembers.size()) * static_cast<double>(micro->blockedToDestroyWalls);
@@ -2476,7 +2483,7 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 	for (auto it = ms.used.begin(); it != ms.used.end();)
 	{
 		Object *by = TheGameLogic->findObjectByID(it->second.unit);
-		SpecialPowerModuleInterface *spm = by != nullptr ? by->getSpecialPowerModule(it->second.power) : nullptr;
+		RA3SpecialPowerModule *spm = by != nullptr ? RA3ObjectExtension::specialPowerModule(by, it->second.power) : nullptr;
 		if (spm == nullptr || spm->isReady())
 			it = ms.used.erase(it);
 		else
@@ -2508,7 +2515,7 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 		{
 			if (a.manager != RA3AI::PM_MICRO_MANAGER || a.use < 0 || a.use >= RA3AI::PU_COUNT || ms.used.count(a.use) != 0)
 				continue;
-			SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(a.power);
+			RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, a.power);
 			if (spm == nullptr || !spm->isReady())
 				continue;
 			if (a.notWhileRetreating && ms.state == 1)
@@ -2537,7 +2544,7 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 				for (const RA3AI::AbilityDef &b : RA3AI::abilitiesOf(m->getTemplate()))
 					if (b.manager == RA3AI::PM_MICRO_MANAGER && b.use == chosen->use)
 					{
-						SpecialPowerModuleInterface *spm = m->getSpecialPowerModule(b.power);
+						RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(m, b.power);
 						if (spm != nullptr && spm->isReady() && !m->isEffectivelyDead())
 							sent += sendPower(m, b, m == u ? aim : PowerAim()) ? 1 : 0;
 						break;
@@ -2649,7 +2656,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 				continue;
 			if (a.healthFraction > 0.0f && healthOf(x) < a.healthFraction)
 				continue;
-			if (a.weapon && !WeaponSet::antiAllows(a.weapon->getAntiMask(), a.weapon->getForbiddenAntiMask(), victimMaskOf(x)))
+			if (a.weapon && !RA3WeaponSet::antiAllows(a.weapon->getAntiMask(), RA3WeaponTemplate::of(a.weapon).getForbiddenAntiMask(), victimMaskOf(x)))
 				continue;
 			const Real value = a.use == RA3AI::PU_AOE_ATTACK ? worthAround(*x->getPosition(), radius) : worthOf(x);
 			if (value > bestValue)
@@ -2703,7 +2710,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 						continue;
 					if (a.disabling && (h->isDisabled() || wallSegment.of(h)))
 						continue;
-					if (fw != nullptr && !WeaponSet::antiAllows(fw->getAntiMask(), fw->getForbiddenAntiMask(), victimMaskOf(h)))
+					if (fw != nullptr && !RA3WeaponSet::antiAllows(fw->getAntiMask(), RA3WeaponTemplate::of(fw).getForbiddenAntiMask(), victimMaskOf(h)))
 						continue;
 					v += worth(h);
 				}
@@ -2746,7 +2753,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 					Coord3D g = p;
 					g.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight(g.x, g.y) : g.z;
 					const char *why = nullptr;
-					if (!SpecialPowerModule::ra3TargetValid(u, a.power, &g, nullptr, &why))
+					if (!RA3SpecialPowerModule::ra3TargetValid(u, a.power, &g, nullptr, &why))
 						continue;
 				}
 				cands.push_back(p);
@@ -2823,7 +2830,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 			if (!use)
 				return 0;
 			// 8991F0: that target (the power's ObjectFilter, NEEDS_OBJECT_FILTER, takes it)
-			const WeaponObjectFilter *f = a.power->getRA3ObjectFilter();
+			const RA3ObjectFilter *f = a.power->getRA3ObjectFilter();
 			if (f == nullptr || f->matches(tgt, u))
 				aim.target = tgt;
 			return 2;
@@ -2926,7 +2933,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 			{
 				// 8892C0: the cost of the team's hostile targets nearer (flat) than its module's range (STAND-IN: StartAbilityRange)
 				// that the power's ObjectFilter takes, more than half what the power costs
-				const WeaponObjectFilter *f = a.power->getRA3ObjectFilter();
+				const RA3ObjectFilter *f = a.power->getRA3ObjectFilter();
 				Real sum = 0.0f;
 				for (Object *h : hostiles)
 					if (!h->isEffectivelyDead() && distance2(*h->getPosition(), up) < a.startRange * a.startRange &&
@@ -2960,7 +2967,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 				for (Object *h : hostiles)
 				{
 					const char *why = nullptr;
-					if (h->isEffectivelyDead() || !SpecialPowerModule::ra3TargetValid(u, a.power, nullptr, h, &why))
+					if (h->isEffectivelyDead() || !RA3SpecialPowerModule::ra3TargetValid(u, a.power, nullptr, h, &why))
 						continue;
 					const BodyModuleInterface *hb = h->getBodyModule();
 					const Real v = cost(h) * (hb != nullptr ? hb->getHealth() : 0.0f);
@@ -3029,7 +3036,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::sendPower( Object *u, const RA3AI::AbilityDef &a, const PowerAim &aim )
 {
-	SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(a.power);
+	RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, a.power);
 	if (spm == nullptr)
 		return FALSE;
 	Coord3D at = aim.at;

@@ -67,7 +67,8 @@
 
 #include "WW3D2/shdlib.h"
 #include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
-#include "W3DDevice/GameClient/Module/RA3BeamDraw.h"
+#include "W3DDevice/GameClient/Module/RA3LaserDraw.h"
+#include "W3DDevice/GameClient/Module/RA3TracerDraw.h"
 #include "W3DDevice/GameClient/RA3/RA3Particles.h"
 
 ///////////////////////////////////////////////////////////////////////////////

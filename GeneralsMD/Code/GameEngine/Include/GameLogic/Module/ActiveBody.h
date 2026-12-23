@@ -55,16 +55,6 @@ public:
 	UnsignedInt m_subdualDamageHealRate;		///< Every this often, we drop subdual damage...
 	Real m_subdualDamageHealAmount;					///< by this much.
 
-	// OpenCNC (rules 4, E138 12-01, NBM-2 / GOC-1 / R44C-1: PropBody's body interface 7A32D0, E1 + E2) a Red Alert 3 PropBody: a hit
-	// counts only with its kill flag (DamageInfoInput::m_kill: Object::kill, the vehicle-style crush, the topple), nothing else
-	// (no damage, no healing): an object's RA3PropBody (GGC_RA3_PROPBODY_OLD), a projectile's RA3ProjectilePropBody
-	// (GGC_RA3_PROJ_BODY_OLD); (NBM-2 (b) / R34-20) a projectile's own health, RA3ProjectileMaxHealth / RA3ProjectileInitialHealth
-	// (0: none; GGC_RA3_PROJ_BODY_OLD). Read only under rules 4
-	Bool m_ra3PropBody = FALSE;
-	Bool m_ra3ProjPropBody = FALSE;
-	Real m_ra3ProjMaxHealth = 0.0f;
-	Real m_ra3ProjInitialHealth = 0.0f;
-
 	ActiveBodyModuleData();
 
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -86,9 +76,6 @@ public:
 
 	virtual void attemptDamage( DamageInfo *damageInfo ) override;		///< try to damage this object
 	virtual Real estimateDamage( DamageInfoInput& damageInfo ) const override;
-	/// OpenCNC (rules 4, E92 11-30, AM-19; 75BF70) the original's armor step: what a hit of `in` comes to (estimate: for a guess,
-	/// no side scalar, no ARMOR); attemptDamage's unless GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1. Shared with the armor package (six-3)
-	Real ra3ArmorStep( const DamageInfoInput &in, Bool estimate ) const;
 	virtual void attemptHealing( DamageInfo *damageInfo ) override;		///< try to heal this object
 	virtual Real getHealth() const override;													///< get current health
 	virtual BodyDamageType getDamageState() const override;
@@ -168,8 +155,6 @@ private:
 	BodyDamageType				m_curDamageState;				///< last known damage state
 	UnsignedInt						m_nextDamageFXTime;
 	DamageType						m_lastDamageFXDone;
-	UnsignedInt						m_ra3NextDamageFXFrame;	///< (OpenCNC, Red Alert 3, R10.16) its DamageFX's throttle (not saved: what is seen)
-	Int										m_ra3LastDamageFXType;
 	DamageInfo						m_lastDamageInfo;				///< store the last DamageInfo object that we received
 	UnsignedInt						m_lastDamageTimestamp; 	///< frame of last damage dealt
 	UnsignedInt						m_lastHealingTimestamp; ///< frame of last healing dealt

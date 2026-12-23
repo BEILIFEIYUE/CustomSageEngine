@@ -2375,7 +2375,15 @@ AGAIN:
 				if (numRenderTargetPolygons || numRenderTargetVertices)
 					Debug_Statistics::Record_Gfx_Polys_And_Vertices(numRenderTargetPolygons,numRenderTargetVertices,ShaderClass::_PresetOpaqueShader);
 
+				// In RA3 mode (m_ra3Only), the front end has no shell map: once a mission exits or clears,
+				// keep the cleared black backbuffer behind front-end menu fades instead of drawing stale 3D terrain.
+				const Bool drawWorld = !TheGlobalData->m_ra3Only ||
+					(TheGameLogic && !TheGameLogic->isClearingGameData() &&
+					 TheGameLogic->isInGame() &&
+					 (!TheGameLogic->isInShellGame() || TheGlobalData->m_shellMapOn));
+
 				// draw all views of the world
+				if (drawWorld)
 				{
 					PerfStats::PartScope perf(PerfStats::PART_VIEWS);
 					drawViews();
@@ -2394,9 +2402,11 @@ AGAIN:
 					PerfStats::PartScope perf(PerfStats::PART_UI);
 
 					// draw the user interface
-					TheInGameUI->DRAW();
-
-					TheGameClient->DRAW();
+					if (drawWorld)
+					{
+						TheInGameUI->DRAW();
+						TheGameClient->DRAW();
+					}
 
 					// Red Alert 3's interface movies (R7.3)
 					RA3AptRender::draw(getWidth(), getHeight());
@@ -2530,8 +2540,14 @@ void W3DDisplay::renderLetterBox(UnsignedInt currentTime)
 			Int height = (Int)(getHeight() * 0.12f * m_letterBoxFadeLevel);
 			TheTacticalView->setOrigin(0, height);
 #else
-			drawFillRect( 0, 0, m_width, (m_height-(9.0f/16.0f * m_width))*0.5f, lbcolor );
-			drawFillRect( 0, m_height-(m_height-(9.0f/16.0f * m_width))*0.5f, m_width, m_height, lbcolor );
+			Int barH = (Int)((m_height - (9.0f / 16.0f * m_width)) * 0.5f);
+			if (TheGlobalData && TheGlobalData->m_ra3Only && barH < (Int)(m_height * 0.12f))
+				barH = (Int)(m_height * 0.12f);
+			if (barH > 0)
+			{
+				drawFillRect( 0, 0, m_width, barH, lbcolor );
+				drawFillRect( 0, m_height - barH, m_width, m_height, lbcolor );
+			}
 #endif
 		}
 		else
@@ -2549,8 +2565,15 @@ void W3DDisplay::renderLetterBox(UnsignedInt currentTime)
 				Int height = (Int)(getHeight() * 0.12f * m_letterBoxFadeLevel);
 				TheTacticalView->setOrigin(0, height);
 #else
-				drawFillRect( 0, 0, m_width, (m_height-(9.0f/16.0f * m_width))*0.5f, lbcolor );
-				//drawFillRect( 0, m_height-(m_height-(9.0f/16.0f * m_width))*0.5f, m_width, m_height, lbcolor );
+				Int barH = (Int)((m_height - (9.0f / 16.0f * m_width)) * 0.5f);
+				if (TheGlobalData && TheGlobalData->m_ra3Only && barH < (Int)(m_height * 0.12f))
+					barH = (Int)(m_height * 0.12f);
+				if (barH > 0)
+				{
+					drawFillRect( 0, 0, m_width, barH, lbcolor );
+					if (TheGlobalData && TheGlobalData->m_ra3Only)
+						drawFillRect( 0, m_height - barH, m_width, m_height, lbcolor );
+				}
 #endif
 			}
 			else

@@ -117,101 +117,11 @@
 		{ "MedallionRegular",						INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_strMedallionNormal ) },
 		{ "MedallionHilite",						INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_strMedallionHilite ) },
 		{ "MedallionSelect",						INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_strMedallionSelected ) },
-		// OpenCNC (Red Alert 3, R6.7): the secret protocols (made from its PlayerTemplate, Common/SageGameData.h)
-		{ "RA3TechPointsPerSecond",			INI::parseInt,									nullptr, offsetof( PlayerTemplate, m_ra3TechPointsPerSecond ) },
-		{ "RA3SpellBook",								INI::parseAsciiString,					nullptr, offsetof( PlayerTemplate, m_ra3SpellBook ) },
-		{ "RA3PowerOutageKeepsRadar",		INI::parseBool,									nullptr, offsetof( PlayerTemplate, m_ra3PowerOutageKeepsRadar ) },	// (XSD fixes package 1, M-02)
-		{ "RA3TechUpgrade",							PlayerTemplate::parseRA3TechUpgrade,	nullptr, 0 },
-		{ "RA3InitialUpgrade",					PlayerTemplate::parseRA3InitialUpgrade,	nullptr, 0 },	// (E220 12-08, 10'-e FACTION_UPGRADE)
-		{ "RA3Threat",									PlayerTemplate::parseRA3Threat,				nullptr, 0 },
-		{ "RA3ThreatEffects",						PlayerTemplate::parseRA3ThreatEffects,	nullptr, 0 },
-		{ "RA3RedAlert",								PlayerTemplate::parseRA3RedAlert,			nullptr, 0 },
-		{ "RA3TechBonus",								PlayerTemplate::parseRA3TechBonus,		nullptr, 0 },
 
 		{ nullptr,											nullptr,																				nullptr, 0 },
 	};
 
 	return TheFieldParseTable;
-}
-
-//-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, R6.7): RA3TechUpgrade = <science> <upgrade> (the upgrade by name: the upgrades are defined later)
-/*static*/ void PlayerTemplate::parseRA3TechUpgrade( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	PlayerTemplate* self = (PlayerTemplate*)instance;
-	RA3TechUpgrade t;
-	t.science = INI::scanScience( ini->getNextToken() );
-	t.upgrade = ini->getNextToken();
-	self->m_ra3TechUpgrades.push_back( t );
-}
-
-//-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, rules 4; E220 12-08, 10'-e FACTION_UPGRADE: R48C-25 / UG-5): RA3InitialUpgrade = <upgrade> (one a line, by name: the
-// upgrades are defined later; Common/SageGameData.h writes them from the PlayerTemplate's InitialUpgrade)
-/*static*/ void PlayerTemplate::parseRA3InitialUpgrade( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	PlayerTemplate* self = (PlayerTemplate*)instance;
-	self->m_ra3InitialUpgrades.push_back( AsciiString( ini->getNextToken() ) );
-}
-
-//-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, R6.7): RA3Threat = <orange> <red> <max> <kill> <death> <decay yellow> <decay orange> <decay red>
-// <points yellow> <points orange> <points red>
-/*static*/ void PlayerTemplate::parseRA3Threat( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	PlayerTemplate* self = (PlayerTemplate*)instance;
-	RA3Threat &t = self->m_ra3Threat;
-	Real *values[] = { &t.orange, &t.red, &t.max, &t.kill, &t.death, &t.decay[0], &t.decay[1], &t.decay[2],
-		&t.techPoints[0], &t.techPoints[1], &t.techPoints[2] };
-	for (Real *v : values)
-		*v = INI::scanReal( ini->getNextToken() );
-}
-
-//-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, R6.9 (4)): RA3ThreatEffects = <AttributeModifier yellow> <orange> <red> ("-": none)
-/*static*/ void PlayerTemplate::parseRA3ThreatEffects( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	PlayerTemplate* self = (PlayerTemplate*)instance;
-	for (Int i = 0; i < 3; ++i)
-	{
-		const char *t = ini->getNextTokenOrNull();
-		self->m_ra3ThreatEffects[i] = t && strcmp(t, "-") != 0 ? t : "";
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, R6.9 (4)): RA3RedAlert = <damage a second> <later damage a second> <later after, seconds>
-// <no building 0/1> <seen by all 0/1> <AttributeModifier> <EvaEvent owner> <allies> <enemies> ("-": none)
-/*static*/ void PlayerTemplate::parseRA3RedAlert( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	PlayerTemplate* self = (PlayerTemplate*)instance;
-	RA3RedAlert &r = self->m_ra3RedAlert;
-	r.damage = INI::scanReal( ini->getNextToken() );
-	r.laterDamage = INI::scanReal( ini->getNextToken() );
-	r.increaseAfter = INI::scanReal( ini->getNextToken() );
-	r.noBuilding = INI::scanInt( ini->getNextToken() ) != 0;
-	r.showAll = INI::scanInt( ini->getNextToken() ) != 0;
-	AsciiString *names[] = { &r.effect, &r.evaOwner, &r.evaAlly, &r.evaEnemy };
-	for (AsciiString *n : names)
-	{
-		const char *t = ini->getNextTokenOrNull();
-		*n = t && strcmp(t, "-") != 0 ? t : "";
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, R6.7 (6)): RA3TechBonus = <science> <cost> <cost, allies> <time> <time, allies> <ore> <ore, allies>
-/*static*/ void PlayerTemplate::parseRA3TechBonus( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	PlayerTemplate* self = (PlayerTemplate*)instance;
-	RA3TechBonus b;
-	b.science = INI::scanScience( ini->getNextToken() );
-	for (Int i = 0; i < 3; ++i)
-	{
-		b.mine[i] = INI::scanReal( ini->getNextToken() );
-		b.allies[i] = INI::scanReal( ini->getNextToken() );
-	}
-	self->m_ra3TechBonuses.push_back( b );
 }
 
 AsciiString PlayerTemplate::getStartingUnit( Int i ) const
@@ -285,8 +195,7 @@ PlayerTemplate::PlayerTemplate() :
 	m_playableSide(false),
   m_oldFaction(false),
 	m_intrinsicSPP(0),
-	m_specialPowerShortcutButtonCount(0),
-	m_ra3TechPointsPerSecond(0)
+	m_specialPowerShortcutButtonCount(0)
 {
 	m_preferredColor.red = m_preferredColor.green = m_preferredColor.blue = 0.0f;
 	m_beaconTemplate.clear();

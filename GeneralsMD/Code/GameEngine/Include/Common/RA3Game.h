@@ -114,6 +114,8 @@ void importMouse();
 /// GameEngine::init, after the thing factory: import the -ra3spawn objects (and in Red Alert 3
 /// mode the buildings the factions start with)
 void importObjects();
+/// Imports a single Red Alert 3 GameObject template on demand if not yet imported.
+bool ensureObjectImported(const char *name);
 /// GameEngine::init, after TheGameClient (its control bar holds the command sets): the command buttons and sets of
 /// the objects imported before it (R6.3); all: again, every one (InGameUI::recreateControlBar made a new control bar)
 void importCommands(bool all = false);
@@ -151,6 +153,7 @@ bool startSkirmish(const char *map, unsigned money, const SkirmishSlot *slots, i
 /// (R8) the difficulty and personality the front end chose for a slot's AI ("": none)
 const char *skirmishAIDifficulty(int slot);
 const char *skirmishAIPersonality(int slot);
+void setSkirmishAIPersonalityForTest(int slot, const char *personality);
 /// GameLogic::startNewGame, before the map is read: in Red Alert 3 mode the map's own assets
 /// (streams) are loaded
 void loadMapAssets(const AsciiString &mapName);

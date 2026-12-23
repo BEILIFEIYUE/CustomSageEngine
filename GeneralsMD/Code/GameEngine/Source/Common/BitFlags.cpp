@@ -277,6 +277,17 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"SPECIAL_POWER_SELECTED",	// OpenCNC (Uprising RU1-17, 0x73BD40 / 0x75CE30)
 	"SPECIAL_POWER_SELECTED_PENDING",
 	"BUILD_PLACEMENT_CURSOR",	// OpenCNC (rules 4, E273 12-18, GHOST_STATE: R52-51)
+	"PARKINGPLACE_HELIPAD_DOOR_OPENING",	// OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0xCB17B8 door 4)
+	"PARKINGPLACE_HELIPAD_DOOR_OPEN",
+	"PARKINGPLACE_HELIPAD_DOOR_CLOSING",
+	"PARKINGPLACE_HELIPAD_DOOR_CLOSED",
+	"EMOTION_CELEBRATING",	// OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: bit 357)
+	"HIDDEN",				// OpenCNC (rules 4, RA3 1.12 parity: bit 360)
+	"BUILD_VARIATION_ONE",	// OpenCNC (rules 4, RA3 1.12 parity: bit 411)
+	"BUILD_VARIATION_TWO",	// OpenCNC (rules 4, RA3 1.12 parity: bit 412)
+	"IMPENDING_DOOM",		// OpenCNC (rules 4, RA3 1.12 parity: bit 390)
+	"LANDING",				// OpenCNC (rules 4, RA3 1.12 parity: Twinblade transport landing)
+	"LOCOMOTOR_TAXIING",	// OpenCNC (rules 4, RA3 1.12 parity S15: bit 394 LOCOMOTOR_TAXIING)
 
 	nullptr
 };
@@ -293,16 +304,6 @@ const char* const ArmorSetFlags::s_bitNameList[] =
 	"SECOND_LIFE",
 	"CRATE_UPGRADE_ONE",
 	"CRATE_UPGRADE_TWO",
-	"PLAYER_UPGRADE_2",
-	"PLAYER_UPGRADE_3",
-	"AIRBORNE",
-	"SECONDARY_DAMAGE",
-	"SHRINK_EFFECT",
-	"IN_SPIDER_HOLE",
-	"SHIELDBODY_ENABLED",
-	"ALTERNATE_FORMATION",
-	"MOUNTED",
-	"UNBESIEGEABLE",
 
 	nullptr
 };

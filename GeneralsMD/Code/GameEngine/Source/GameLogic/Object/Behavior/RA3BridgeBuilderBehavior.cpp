@@ -42,8 +42,10 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3ActiveBody.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3FreefallUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/WeaponEffect.h"
 #include "GameClient/Drawable.h"
@@ -51,6 +53,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/DetMath.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <math.h>
@@ -970,41 +973,54 @@ Bool RA3BridgeBuilderBehavior::inDeathRange(Int index) const
 	const Object *o = index >= 0 && index < (Int)m_parts.size() && m_parts[index] != INVALID_ID ?
 		TheGameLogic->findObjectByID(m_parts[index]) : nullptr;
 	const BodyModuleInterface *body = o != nullptr ? o->getBodyModule() : nullptr;
-	if (d->m_partRangeModifier.isEmpty() || body == nullptr || body->getMaxHealth() <= 0)
+	if (body == nullptr || body->getMaxHealth() <= 0)
 		return FALSE;
 	const Real f = body->getHealth() / body->getMaxHealth();
+	if (const RA3ActiveBody *ra3Body = dynamic_cast<const RA3ActiveBody *>(body))
+	{
+		const auto &mods = ra3Body->getDamageRangeModifiers();
+		if (!mods.empty())
+		{
+			for (const RA3ActiveBodyDamageRangeModifier &r : mods)
+				if (r.m_attributeModifier.isNotEmpty() && f >= r.m_min - 1e-6f && f <= r.m_max + 1e-6f)
+					return TRUE;
+			return FALSE;
+		}
+	}
+	if (d->m_partRangeModifier.isEmpty())
+		return FALSE;
 	// (IDA round 20 reader B, item 6) 1 of 1000, the ImmortalBody floor, is right on the 0.1 % edge; 71DEB0 takes both
 	// ends in (IDA round 21 reader C, 21.8.3, E1)
 	return f >= d->m_partRangeMin - 1e-6f && f <= d->m_partRangeMax + 1e-6f;
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (commit 4) the gatehouses and end caps (parts 0-3): the data's DamageRangeModifier (their ManagedImmortalBody's; the
-	* shell's BridgeBuilder carries the gatehouse's, PartDamageRange*: 0 to 0.1 %, AttributeModifier_BridgeImmortalDeath,
-	* ObjectStatusToSet UNATTACKABLE; test14's U3) on while the part's health is within it, off when not, by its
-	* RA3AttributeModifierPool (passDamage; the repair, commit 5). Its UNATTACKABLE is Red Alert 3's status: nothing in
-	* the engine's targeting reads it (takesNoDamage stays T10's). m_rangeOn: which have it (the pools save theirs;
-	* restoreGaps marks them again after a load) */
-//-------------------------------------------------------------------------------------------------
 void RA3BridgeBuilderBehavior::updateDeathModifiers()
 {
 	const RA3BridgeBuilderBehaviorModuleData *d = getRA3BridgeBuilderBehaviorModuleData();
-	if (d->m_partRangeModifier.isEmpty())
-		return;
 	for (Int i = 0; i < 4 && i < (Int)m_parts.size(); ++i)
 	{
 		Object *o = m_parts[i] != INVALID_ID ? TheGameLogic->findObjectByID(m_parts[i]) : nullptr;
 		RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(o);
 		if (pool == nullptr)
 			continue;
+		AsciiString modName = d->m_partRangeModifier;
+		if (const RA3ActiveBody *ra3Body = dynamic_cast<const RA3ActiveBody *>(o->getBodyModule()))
+		{
+			const auto &mods = ra3Body->getDamageRangeModifiers();
+			if (!mods.empty() && mods[0].m_attributeModifier.isNotEmpty())
+				modName = mods[0].m_attributeModifier;
+		}
+		if (modName.isEmpty())
+			continue;
 		const Bool want = inDeathRange(i);
 		const UnsignedByte bit = (UnsignedByte)(1u << i);
 		if (want == ((m_rangeOn & bit) != 0))
 			continue;
 		if (want)
-			pool->add(d->m_partRangeModifier);
+			pool->add(modName);
 		else
-			pool->remove(d->m_partRangeModifier);
+			pool->remove(modName);
 		m_rangeOn = (UnsignedByte)(want ? (m_rangeOn | bit) : (m_rangeOn & ~bit));
 	}
 }
@@ -1191,7 +1207,7 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 	if (debrisOn)
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		{
-			if (!o->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_DEBRIS) || o->friend_getPartitionData() == nullptr ||
+			if (!RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_DEBRIS) || o->friend_getPartitionData() == nullptr ||
 				!ThePartitionManager->isInListDirtyModules(o->friend_getPartitionData()))
 				continue;
 			const Real dx = o->getPosition()->x - centre.x, dy = o->getPosition()->y - centre.y;
@@ -1211,7 +1227,7 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 		Object *o = TheGameLogic->findObjectByID(found[k]);
 		if (o == nullptr || o->isEffectivelyDead() || o->isAirborneTarget() || o->getContainedBy() != nullptr)
 			continue;
-		const Bool debris = debrisOn && o->getTemplate()->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_DEBRIS);	// (P-D R32-30)
+		const Bool debris = debrisOn && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_DEBRIS);	// (P-D R32-30)
 		if (o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_IMMOBILE) || o->isKindOf(KINDOF_PROJECTILE) ||
 			(!debris && (o->isKindOf(KINDOF_NO_COLLIDE) || o->isKindOf(KINDOF_UNATTACKABLE) || o->isKindOf(KINDOF_INERT))))
 			continue;
@@ -1225,15 +1241,15 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 			continue;
 		}
 		const ThingTemplate *tt = o->getTemplate();
-		const Bool commando = tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_COMMANDO);
-		const Bool charge = tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_CAN_PLACE_CHARGE);
-		if (!tt->hasRA3KindOfExtra(ThingTemplate::RA3_KIND_SNIPER) &&
+		const Bool commando = RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_COMMANDO);
+		const Bool charge = RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CAN_PLACE_CHARGE);
+		if (!RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SNIPER) &&
 			(commandoOld ? (commando || charge) : (commando && charge && linkedToGatehouse(o))))
 		{
 			++spared;
 			continue;
 		}
-		if (tt->getRA3Freefall().has && !fallOff)
+		if (RA3FreefallUpdate::dataOf(tt) != nullptr && !fallOff)
 		{
 			startFall(o, delayOff ? 0u : (UnsignedInt)GameLogicRandomValue(0, 10));
 			++fell;
@@ -1269,7 +1285,9 @@ void RA3BridgeBuilderBehavior::dropUnits(const Coord3D &centre, Real r)
 void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 {
 	const Bool estVelZOff = bridgeSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BRIDGE_ESTVEL_Z_OFF"));
-	const ThingTemplate::RA3Freefall &ff = o->getTemplate()->getRA3Freefall();
+	const RA3FreefallUpdateModuleData *ff = RA3FreefallUpdate::dataOf(o->getTemplate());
+	if (ff == nullptr)
+		return;
 	const Coord3D pos = *o->getPosition();
 	Real landZ = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 	Real waterZ = 0.0f;
@@ -1283,9 +1301,9 @@ void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 	f.z = pos.z;
 	f.vx = 0.0f;
 	f.vy = 0.0f;
-	f.vz = ff.initialVelocity;
-	f.acceleration = ff.acceleration;
-	f.terminal = ff.terminalVelocity > 0.0f ? ff.terminalVelocity : 15.0f;
+	f.vz = ff->m_initialVelocity;
+	f.acceleration = ff->m_acceleration;
+	f.terminal = ff->m_terminalVelocity > 0.0f ? ff->m_terminalVelocity : 15.0f;
 	f.landZ = landZ;
 	if (fallOld())
 	{
@@ -1293,8 +1311,8 @@ void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 		if (falls)
 			o->setLayer(LAYER_GROUND);
 		killWith(o, DEATH_NORMAL, INVALID_ID);
-		for (size_t k = 0; k < ff.conditions.size(); ++k)
-			o->setModelConditionState((ModelConditionFlagType)ff.conditions[k]);
+		for (size_t k = 0; k < ff->m_conditions.size(); ++k)
+			o->setModelConditionState((ModelConditionFlagType)ff->m_conditions[k]);
 		if (!falls)
 			return;
 		f.wake = now + delay;
@@ -1312,13 +1330,13 @@ void RA3BridgeBuilderBehavior::startFall(Object *o, UnsignedInt delay)
 			{
 				f.vz += phys->getVelocity()->z;
 				fprintf(stderr, "[ra3bridge] frame %u: %u starts falling at %.2f up a frame (InitialVelocity %.2f)\n", now,
-						(unsigned)o->getID(), f.vz, ff.initialVelocity);
+						(unsigned)o->getID(), f.vz, ff->m_initialVelocity);
 			}
 		}
 		o->setEffectivelyDead(TRUE);
 		TheGameLogic->deselectObject(o, PLAYERMASK_ALL, TRUE);
-		for (size_t k = 0; k < ff.conditions.size(); ++k)
-			o->setModelConditionState((ModelConditionFlagType)ff.conditions[k]);
+		for (size_t k = 0; k < ff->m_conditions.size(); ++k)
+			o->setModelConditionState((ModelConditionFlagType)ff->m_conditions[k]);
 		f.wake = now + delay + 1;
 		fprintf(stderr, "[ra3bridge] frame %u: %s %u falls from z %.1f to %.1f, delay %u\n", now,
 				o->getTemplate()->getName().str(), (unsigned)o->getID(), pos.z, landZ, delay);
@@ -1392,9 +1410,9 @@ void RA3BridgeBuilderBehavior::updateAll()
 		pos.z = f.z;
 		if (f.landZ >= pos.z)
 		{
-			const ThingTemplate::RA3Freefall &ff = o->getTemplate()->getRA3Freefall();
-			for (size_t k = 0; k < ff.conditions.size(); ++k)
-				o->clearModelConditionState((ModelConditionFlagType)ff.conditions[k]);
+			if (const RA3FreefallUpdateModuleData *ff = RA3FreefallUpdate::dataOf(o->getTemplate()))
+				for (size_t k = 0; k < ff->m_conditions.size(); ++k)
+					o->clearModelConditionState((ModelConditionFlagType)ff->m_conditions[k]);
 			pos.z = f.landZ;
 			o->setPosition(&pos);
 			o->setEffectivelyDead(FALSE);
@@ -1435,9 +1453,9 @@ void fallAgainAfterLoad()
 		return;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
-		const ThingTemplate::RA3Freefall &ff = o->getTemplate()->getRA3Freefall();
+		const RA3FreefallUpdateModuleData *ff = RA3FreefallUpdate::dataOf(o->getTemplate());
 		const BodyModuleInterface *body = o->getBodyModule();
-		if (!ff.has || !o->isEffectivelyDead() || body == nullptr || body->getHealth() <= 0.0f)
+		if (ff == nullptr || !o->isEffectivelyDead() || body == nullptr || body->getHealth() <= 0.0f)
 			continue;
 		const Coord3D pos = *o->getPosition();
 		Real landZ = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
@@ -1453,8 +1471,8 @@ void fallAgainAfterLoad()
 		f.vx = 0.0f;
 		f.vy = 0.0f;
 		f.vz = 0.0f;
-		f.acceleration = ff.acceleration;
-		f.terminal = ff.terminalVelocity > 0.0f ? ff.terminalVelocity : 15.0f;
+		f.acceleration = ff->m_acceleration;
+		f.terminal = ff->m_terminalVelocity > 0.0f ? ff->m_terminalVelocity : 15.0f;
 		f.landZ = landZ;
 		s_falls.push_back(f);
 		s_listFrame = TheGameLogic->getFrame();

@@ -32,6 +32,7 @@
 #include "Common/GameMemory.h"
 #include "Common/AsciiString.h"
 #include "GameLogic/WeaponEffect.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include <vector>
 
 const Real DEFAULT_TURN_RATE = 0.01f;
@@ -248,8 +249,8 @@ public:
 	Real						m_pitchRate;
 	Real						m_naturalTurretAngle;
 	Real						m_naturalTurretPitch;
-	Real						m_turretFireAngleSweep[WEAPONSLOT_COUNT];	///< if nonzero, sweep within +/- this angle range while firing
-	Real						m_turretSweepSpeedModifier[WEAPONSLOT_COUNT];	///< While sweeping, change your speed by this
+	Real						m_turretFireAngleSweep[RA3_WEAPONSLOT_COUNT];	///< if nonzero, sweep within +/- this angle range while firing
+	Real						m_turretSweepSpeedModifier[RA3_WEAPONSLOT_COUNT];	///< While sweeping, change your speed by this
 	Real						m_firePitch;						///< if nonzero, I am on target at this fixed pitch, not when pointing at target
 	Real						m_minPitch;							///< dependent on allowspitch. defaults to 0 (horizontal). The lowest pitch allowed (negative to allow pointing down of a high turret)
 	Real						m_groundUnitPitch;			///< dependent on allowspitch. defaults to 0 (horizontal). The lowest pitch allowed when firing at ground units to give the weapon an arc.  jba
@@ -382,6 +383,9 @@ public:
 	static Bool ra3DropOn();
 	static Bool ra3ScanOn();
 	static Bool ra3ShortWayOn();
+	static Bool ra3AbilityActiveOn();
+	Bool ra3AllowsFireInAbility() const;
+	Bool isRA3ActiveInAbility() const { return m_data->m_ra3ActiveInAbility; }
 	/// (E267, DROP) 7FE210: victim inside the owner's vision x m_ra3VisionMult beyond both bounding circles (719040, 2D) and inside its arc
 	Bool ra3AssignedInReach(const Object *victim) const;
 	/// (E267) updateTurretAI's step before its machine: the assigned target given up / taken back (DROP), its own look (SCAN); the frame
@@ -398,6 +402,7 @@ public:
 	Bool m_ra3Dropped = FALSE;						///< (E267) that target is out of 7FE210's reach: given up (+0xA0 "use its own") (version 4)
 	Bool m_ra3OwnHeld = FALSE;						///< (E267) the target it holds is its own look's (version 4)
 	UnsignedInt m_ra3ScanNext = 0;					///< (E267) its own look's next frame; 0: not begun (version 4)
+	UnsignedInt m_ra3ScanFrozenSince = ~0u;			///< (Route 1 R1-2: 0x837E90 timer freeze while 0x7FE520 barred; not saved, not in CRC)
 	Bool m_ra3OwnSet = FALSE;						///< (E267) setTurretTargetObject called by the turret itself (not saved)
 	virtual Bool isAttackingObject() const override { return m_target == TARGET_OBJECT; }
 	Bool isForceAttacking() const { return m_isForceAttacking; }

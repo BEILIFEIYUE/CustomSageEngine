@@ -33,9 +33,9 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/BuildAssistant.h"
-#include "Common/ProductionPrerequisite.h"
 #include "Common/GlobalData.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GameAudio.h"
@@ -51,14 +51,21 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3StructureUnpackUpdate.h"
+#include "GameLogic/Module/RA3StructureSellUpdate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/RA3GameDependency.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
 BuildAssistant *TheBuildAssistant = nullptr;
@@ -383,6 +390,8 @@ Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTe
 			startingStatus.set( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
 
 		Object *obj = TheThingFactory->newObject( what, owningPlayer->getDefaultTeam(), startingStatus );
+		if ( RA3ObjectExtension::purchasePriceOn() )
+			RA3ObjectExtension::setPurchasePrice(obj, (Real)what->calcCostToBuild( owningPlayer ) );
 		obj->setProducer(constructorObject);
 
 		// place on terrain surface
@@ -481,7 +490,7 @@ struct SampleBuildData
 	Bool terrainRestricted; ///< one of the terrain tiles prevents building
 	Real hiZ;								///< highest sample point used
 	Real loZ;								///< lowest sample point used
-	UnsignedInt ra3BuildOn;	///< OpenCNC (Red Alert 3, R7.8 (2)): where the building may stand (RA3Buildability::buildOnOf); 0: Zero Hour's rules
+	UnsignedInt ra3BuildOn;	///< OpenCNC (Red Alert 3, R7.8 (2)): where the building may stand (RA3BuildabilityGrid::buildOnOf); 0: Zero Hour's rules
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -516,12 +525,12 @@ static void checkSampleBuildLocation( const Coord3D *samplePoint, void *userData
 		enum PathfindCell::CellType type = cell->getType();
 		Real waterZ;
 		if (TheTerrainLogic->isUnderwater(samplePoint->x, samplePoint->y, &waterZ) && waterZ > samplePoint->z) {
-			const UnsignedInt need = type == PathfindCell::CELL_WATER ? RA3BuildabilityModuleData::BUILD_ON_DEEP_WATER
-			                                                          : RA3BuildabilityModuleData::BUILD_ON_WATER;
+			const UnsignedInt need = type == PathfindCell::CELL_WATER ? RA3ProjectedBuildabilityInfo::BUILD_ON_DEEP_WATER
+			                                                          : RA3ProjectedBuildabilityInfo::BUILD_ON_WATER;
 			if (!(sampleData->ra3BuildOn & need))
 				sampleData->terrainRestricted = TRUE;
 			sampleZ = waterZ;
-		} else if (!(sampleData->ra3BuildOn & RA3BuildabilityModuleData::BUILD_ON_LAND) ||
+		} else if (!(sampleData->ra3BuildOn & RA3ProjectedBuildabilityInfo::BUILD_ON_LAND) ||
 		           type == PathfindCell::CELL_WATER || type == PathfindCell::CELL_CLIFF || type == PathfindCell::CELL_IMPASSABLE) {
 			sampleData->terrainRestricted = TRUE;
 		}
@@ -1100,11 +1109,11 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		// OpenCNC (rules 4, terrain package R40C-4; IDA round 40 4E7590 / 4E08F0 / 4DD250 / 4D9550, E1; claude_docs/terrain_1128.md)
 		// Red Alert 3's ground test, cell by cell of the footprint on the placement grid (by j, then i): its corners inside the
 		// map, its slope, the 20-unit cells its corners span (the map's buildability plane, their type against where the building
-		// may stand: RA3Buildability::terrainCells); no samples every 10 (the original has none). GGC_RA3_BUILD_CELL20_OLD=1: the
+		// may stand: RA3BuildabilityGrid::terrainCells); no samples every 10 (the original has none). GGC_RA3_BUILD_CELL20_OLD=1: the
 		// samples, as before
-		if( build && RA3Buildability::cell20On() )
+		if( build && RA3BuildabilityGrid::cell20On() )
 		{
-			const Int ground = RA3Buildability::terrainCells( build, *worldPos, angle );
+			const Int ground = RA3BuildabilityGrid::terrainCells( build, *worldPos, angle );
 			if( ground == 1 )
 				return LBC_RESTRICTED_TERRAIN;
 			if( ground == 2 )
@@ -1123,7 +1132,7 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		sampleData.loZ = terrainExtent.hi.z;  // note we set lo point to highest point
 		// (OpenCNC, R7.8 (2): Red Alert 3's buildings may stand on water; at the sea's height there, which may be above
 		// the highest ground)
-		sampleData.ra3BuildOn = TheGlobalData->m_ra3Only && build ? RA3Buildability::buildOnOf(build) : 0;
+		sampleData.ra3BuildOn = TheGlobalData->m_ra3Only && build ? RA3BuildabilityGrid::buildOnOf(build) : 0;
 		if (sampleData.ra3BuildOn)
 			sampleData.loZ = 1.0e9f;
 
@@ -1134,8 +1143,8 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 			return LBC_RESTRICTED_TERRAIN;
 		// check if the height across the whole footprint area is too varied (not flat enough)
 		// (OpenCNC, IDA round 12, 12.2.5: Red Alert 3's flatness is each cell of its grid against its 8 neighbours:
-		// RA3Buildability::groundFlatEnough, below)
-		const Bool ra3Ground = build && RA3Buildability::gridGroundRule();
+		// RA3BuildabilityGrid::groundFlatEnough, below)
+		const Bool ra3Ground = build && RA3BuildabilityGrid::gridGroundRule();
 		if( !ra3Ground && sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
 			return LBC_NOT_FLAT_ENOUGH;
 
@@ -1147,7 +1156,7 @@ LegalBuildCode BuildAssistant::isLocationLegalToBuild( const Coord3D *worldPos,
 		// check if the height across the whole footprint area is too varied (not flat enough)
 		if( !ra3Ground && sampleData.hiZ - sampleData.loZ > TheGlobalData->m_allowedHeightVariationForBuilding )
 			return LBC_NOT_FLAT_ENOUGH;
-		if( ra3Ground && !RA3Buildability::groundFlatEnough( build, *worldPos, angle ) )
+		if( ra3Ground && !RA3BuildabilityGrid::groundFlatEnough( build, *worldPos, angle ) )
 			return LBC_NOT_FLAT_ENOUGH;
 
 	}
@@ -1337,6 +1346,26 @@ Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate 
 	if( builder == nullptr || whatToBuild == nullptr )
 		return FALSE;
 
+	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() )
+	{
+		const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject( builder ) : nullptr;
+		if( ra3Set == nullptr )
+			return FALSE;
+		const RA3LogicCommand *foundCmd = ra3Set->findBuildCommandFor( whatToBuild );
+		if( foundCmd == nullptr )
+			return FALSE;
+		const ThingTemplate *buildTmpl = foundCmd->getThingTemplate();
+		Player *player = builder->getControllingPlayer();
+		if( !player || !buildTmpl || player->canBuild( buildTmpl ) == FALSE )
+			return FALSE;
+		if( const RA3GameDependency *dep = RA3GameDependency::findForTemplate( buildTmpl ) )
+		{
+			if( !dep->evaluateForProducer( builder ) )
+				return FALSE;
+		}
+		return TRUE;
+	}
+
 	// get the command set for the producer object
 	const CommandSet *commandSet = TheControlBar->findCommandSet( builder->getCommandSetString() );
 
@@ -1379,10 +1408,15 @@ Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate 
 	if( player->canBuild( foundCommand->getThingTemplate() ) == FALSE )
 		return FALSE;
 
-	// OpenCNC (Red Alert 3, R6.3): and the object upgrades it needs on the factory (none in Zero Hour's data)
-	for( Int p = 0; p < foundCommand->getThingTemplate()->getPrereqCount(); ++p )
-		if( !foundCommand->getThingTemplate()->getNthPrereq( p )->isSatisfiedByProducer( builder ) )
-			return FALSE;
+	// Standalone RA3 GameDependency producer-level prerequisites (object upgrades & conditions on factory)
+	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() )
+	{
+		if( const RA3GameDependency *dep = RA3GameDependency::findForTemplate( foundCommand->getThingTemplate() ) )
+		{
+			if( !dep->evaluateForProducer( builder ) )
+				return FALSE;
+		}
+	}
 
 	// all is well
 	return TRUE;
@@ -1403,6 +1437,21 @@ CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *w
 
 	if (builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_DISABLED) || builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNPOWERED))
 		return CANMAKE_FACTORY_IS_DISABLED;
+
+	// OpenCNC (GGC_RA3_UNPACK_PROD_GATE_OLD: 0x00ABB360 / 0x00B30CE0, E1 + E2) a factory or refinery cannot queue units while
+	// still under construction, unpacking, or being sold.
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const char *gateOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_PROD_GATE_OLD");
+		if (!(gateOld && gateOld[0] == '1'))
+		{
+			const RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(builder);
+			const RA3StructureSellUpdate *sell = RA3StructureSellUpdate::of(builder);
+			if (builder->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || builder->testStatus(OBJECT_STATUS_SOLD) ||
+			    (unpack && unpack->isActive()) || (sell && sell->isSelling()))
+				return CANMAKE_FACTORY_IS_DISABLED;
+		}
+	}
 
 	ProductionUpdateInterface* pu = builder->getProductionUpdateInterface();
 
@@ -1436,7 +1485,7 @@ CanMakeType BuildAssistant::canMakeUnit( Object *builder, const ThingTemplate *w
 	// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): a unit a factory makes is paid for as it is made: it may be queued
 	// without the money (the original's queueing, 723F50, does not look at it); a building is not (RA3ConstructionQueue)
 	Money *money = player->getMoney();
-	const Bool paysAsBuilt = pu != nullptr && ProductionUpdate::ra3PaysAsBuilt( builder ) && !RA3Buildability::dataOf( whatToBuild );
+	const Bool paysAsBuilt = pu != nullptr && RA3ProductionUpdate::paysAsBuilt( builder ) && !RA3ProjectedBuildabilityInfo::of( whatToBuild );
 	if( !paysAsBuilt && whatToBuild->calcCostToBuild( player ) > money->countMoney() )
 		return CANMAKE_NO_MONEY;
 

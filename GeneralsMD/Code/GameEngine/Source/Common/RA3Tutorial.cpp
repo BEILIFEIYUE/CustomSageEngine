@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/RA3Tutorial.h"
+#include "Common/RA3CampaignData5.h"
 #include "Common/RA3Profile.h"
 #include "Common/RA3Game.h"	// (E263 12-14) noteStartPending
 
@@ -31,7 +32,13 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
 #include "Common/UserPreferences.h"
+#include "GameClient/GameText.h"
+#include "GameClient/RA3Apt.h"
 #include "GameClient/RA3Movie.h"
+#include "GameClient/RA3Options.h"
+#include "GameClient/LookAtXlat.h"
+#include "Common/LogicSwitch.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/VictoryConditions.h"
@@ -405,6 +412,7 @@ void beginMission(int index1Based)
 
 void resetMissionState()
 {
+	RA3CampaignData5::clearHotSpotMarkers(false);
 	const bool keepWas = g_state.wasTutorial;
 	const int keepLast = g_state.lastLesson;
 	g_state = State();
@@ -433,10 +441,32 @@ void setActive(bool on, int lesson1Based)
 void update()
 {
 	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
-	if (!g_state.subtitle.empty() && g_state.subtitleExpireFrame > 0 && frame >= g_state.subtitleExpireFrame)
+	for (size_t i = 0; i < g_state.subtitleLines.size(); )
+	{
+		if (g_state.subtitleLines[i].expireFrame > 0 && frame >= g_state.subtitleLines[i].expireFrame)
+			g_state.subtitleLines.erase(g_state.subtitleLines.begin() + static_cast<ptrdiff_t>(i));
+		else
+			++i;
+	}
+	if (!g_state.subtitleLines.empty())
+	{
+		g_state.subtitle = g_state.subtitleLines.back().keyOrText;
+		g_state.subtitleExpireFrame = g_state.subtitleLines.back().expireFrame;
+	}
+	else if (!g_state.subtitle.empty() && g_state.subtitleExpireFrame > 0 && frame >= g_state.subtitleExpireFrame)
 	{
 		g_state.subtitle.clear();
 		g_state.subtitleExpireFrame = 0;
+	}
+	else if (g_state.subtitleLines.empty() && g_state.subtitleExpireFrame > 0)
+	{
+		g_state.subtitle.clear();
+		g_state.subtitleExpireFrame = 0;
+	}
+	if (!g_state.militaryCaption.empty() && g_state.militaryCaptionExpireFrame > 0 && frame >= g_state.militaryCaptionExpireFrame)
+	{
+		g_state.militaryCaption.clear();
+		g_state.militaryCaptionExpireFrame = 0;
 	}
 
 	if (!g_state.active)
@@ -476,6 +506,7 @@ void update()
 
 void onGameReset()
 {
+	RA3CampaignData5::clearHotSpotMarkers(false);
 	if (g_state.active)
 	{
 		if (g_state.radarMoviePlaying)
@@ -488,6 +519,20 @@ void onGameReset()
 			g_state.lastLesson = lesson;
 		}
 		g_victoryRecorded = false;
+	}
+	else
+	{
+		g_state.hotSpots.clear();
+		g_state.objectives.clear();
+		g_state.popups.clear();
+		g_state.subtitle.clear();
+		g_state.subtitleExpireFrame = 0;
+		g_state.subtitleLines.clear();
+		g_state.displayedTimers.clear();
+		g_state.displayedCounters.clear();
+		g_state.militaryCaption.clear();
+		g_state.militaryCaptionExpireFrame = 0;
+		g_state.countdownTimerDisplayEnabled = true;
 	}
 }
 
@@ -587,6 +632,72 @@ void hideTutorialText()
 	g_state.tutorialText.clear();
 }
 
+namespace
+{
+
+bool looksLikeMissingCsfKey(const char *s)
+{
+	if (!s || !*s)
+		return false;
+	const char *colon = strchr(s, ':');
+	if (!colon || colon == s)
+		return false;
+	for (const char *p = s; p < colon; ++p)
+	{
+		const unsigned char ch = static_cast<unsigned char>(*p);
+		if (!std::isalnum(ch) && ch != '_')
+			return false;
+	}
+	return true;
+}
+
+bool resolveSubtitleUnicode(const std::string &keyOrText, UnicodeString &out)
+{
+	out.clear();
+	if (keyOrText.empty())
+		return false;
+	const char *k = keyOrText.c_str();
+	if (*k == '$')
+		++k;
+	Bool exists = FALSE;
+	if (TheGameText)
+	{
+		const UnicodeString raw = TheGameText->fetch(k, &exists);
+		if (exists && !raw.isEmpty())
+		{
+			const WideChar *ws = raw.str();
+			while (*ws == L'*' || *ws == L' ' || *ws == L'\t')
+				++ws;
+			if (*ws == 0)
+				return false;
+			out = UnicodeString(ws);
+			return true;
+		}
+	}
+	if (looksLikeMissingCsfKey(k))
+		return false;
+	const char *cs = k;
+	while (*cs == '*' || *cs == ' ' || *cs == '\t')
+		++cs;
+	if (!*cs)
+		return false;
+	// UTF-8 -> UTF-16 conversion for literal subtitle strings
+	const int needed = MultiByteToWideChar(CP_UTF8, 0, cs, -1, nullptr, 0);
+	if (needed > 1)
+	{
+		std::vector<wchar_t> wbuf(static_cast<size_t>(needed));
+		if (MultiByteToWideChar(CP_UTF8, 0, cs, -1, wbuf.data(), needed) > 0)
+		{
+			out = UnicodeString(wbuf.data());
+			return !out.isEmpty();
+		}
+	}
+	out.translate(AsciiString(cs));
+	return !out.isEmpty();
+}
+
+} // namespace
+
 void showSubtitle(const char *keyOrText, unsigned durationFrames)
 {
 	if (!keyOrText || !*keyOrText)
@@ -594,15 +705,161 @@ void showSubtitle(const char *keyOrText, unsigned durationFrames)
 		clearSubtitle();
 		return;
 	}
-	g_state.subtitle = keyOrText;
 	const unsigned now = TheGameLogic ? TheGameLogic->getFrame() : 0;
-	g_state.subtitleExpireFrame = durationFrames > 0 ? (now + durationFrames) : 0u;
+	const unsigned expire = durationFrames > 0 ? (now + durationFrames) : 0u;
+	const unsigned nowMs = timeGetTime();
+
+	// Deduplicate identical consecutive key pushed within the same frame/moment
+	if (!g_state.subtitleLines.empty() && _stricmp(g_state.subtitleLines.back().keyOrText.c_str(), keyOrText) == 0)
+	{
+		g_state.subtitleLines.back().expireFrame = expire;
+	}
+	else
+	{
+		SubtitleLine line;
+		line.keyOrText = keyOrText;
+		line.addedMs = nowMs;
+		line.expireFrame = expire;
+		g_state.subtitleLines.push_back(std::move(line));
+		// SettingsCommon.xml <UISubtitleDisplay LineCount="8">
+		while (g_state.subtitleLines.size() > 8)
+			g_state.subtitleLines.erase(g_state.subtitleLines.begin());
+	}
+	g_state.subtitle = keyOrText;
+	g_state.subtitleExpireFrame = expire;
 }
 
 void clearSubtitle()
 {
 	g_state.subtitle.clear();
 	g_state.subtitleExpireFrame = 0;
+	g_state.subtitleLines.clear();
+}
+
+bool hasVisibleSubtitles()
+{
+	if (!RA3Options::showSubtitles() || currentFadeAlpha() >= 0.98f)
+		return false;
+	UnicodeString tmp;
+	for (const SubtitleLine &line : g_state.subtitleLines)
+	{
+		if (resolveSubtitleUnicode(line.keyOrText, tmp))
+			return true;
+	}
+	return false;
+}
+
+void drawSubtitles(RA3AptCanvas &canvas, float x0, float y0, float x1, float y1, unsigned int color)
+{
+	if (x1 <= x0 + 2.0f || y1 <= y0 + 2.0f || (color >> 24) == 0 || !RA3Options::showSubtitles())
+		return;
+	const float fadeAlpha = currentFadeAlpha();
+	if (fadeAlpha >= 0.98f)
+		return;
+
+	std::vector<std::pair<UnicodeString, unsigned>> resolved;
+	resolved.reserve(g_state.subtitleLines.size());
+	for (const SubtitleLine &line : g_state.subtitleLines)
+	{
+		UnicodeString u;
+		if (resolveSubtitleUnicode(line.keyOrText, u))
+			resolved.emplace_back(std::move(u), line.addedMs);
+	}
+	if (resolved.empty())
+		return;
+
+	const float visFactor = 1.0f - (fadeAlpha > 0.0f ? fadeAlpha : 0.0f);
+	const unsigned clipA = (color >> 24) & 0xFFu;
+	const unsigned fadeA = static_cast<unsigned>(255.0f * visFactor + 0.5f);
+	const unsigned maxA = std::min(clipA, fadeA);
+	if (maxA == 0)
+		return;
+
+	// Retail GameSubTitles.cpp (0x00521E60) & SettingsCommon.xml (<UISubtitleDisplay>):
+	//   1) PanelColor fill: R=0, G=0, B=0, A=min(128, maxA)
+	//   2) Inner 1px black drop-border at (x0, y0) .. (x1 + 1, y1 + 1), A=min(255, 2 * panelA)
+	//   3) Outer 1px grey-white border at (x0 - 1, y0 - 1) .. (x1 + 1, y1 + 1), 0x7F7F7FFF (A=min(127, maxA))
+	const unsigned panelA = std::min(128u, maxA);
+	const uint32_t fillCol = (panelA << 24);
+	const RA3AptCanvas::Vertex fillQuad[6] = {
+		{x0, y0, 0, 0, fillCol, 1}, {x1, y0, 0, 0, fillCol, 1}, {x1, y1, 0, 0, fillCol, 1},
+		{x0, y0, 0, 0, fillCol, 1}, {x1, y1, 0, 0, fillCol, 1}, {x0, y1, 0, 0, fillCol, 1},
+	};
+	canvas.triangles(fillQuad, 6, nullptr);
+
+	const unsigned innerA = std::min(255u, std::min(panelA * 2u, maxA));
+	const uint32_t innerCol = (innerA << 24);
+	const float ix0 = x0, iy0 = y0, ix1 = x1 + 1.0f, iy1 = y1 + 1.0f;
+	const RA3AptCanvas::Vertex innerLines[8] = {
+		{ix0, iy0, 0, 0, innerCol, 1}, {ix1, iy0, 0, 0, innerCol, 1},
+		{ix1, iy0, 0, 0, innerCol, 1}, {ix1, iy1, 0, 0, innerCol, 1},
+		{ix1, iy1, 0, 0, innerCol, 1}, {ix0, iy1, 0, 0, innerCol, 1},
+		{ix0, iy1, 0, 0, innerCol, 1}, {ix0, iy0, 0, 0, innerCol, 1},
+	};
+	canvas.lines(innerLines, 8, 1.0f);
+
+	const unsigned outerA = std::min(127u, maxA);
+	const uint32_t outerCol = (outerA << 24) | 0x00FFFFFFu;
+	const float ox0 = x0 - 1.0f, oy0 = y0 - 1.0f, ox1 = x1 + 1.0f, oy1 = y1 + 1.0f;
+	const RA3AptCanvas::Vertex outerLines[8] = {
+		{ox0, oy0, 0, 0, outerCol, 1}, {ox1, oy0, 0, 0, outerCol, 1},
+		{ox1, oy0, 0, 0, outerCol, 1}, {ox1, oy1, 0, 0, outerCol, 1},
+		{ox1, oy1, 0, 0, outerCol, 1}, {ox0, oy1, 0, 0, outerCol, 1},
+		{ox0, oy1, 0, 0, outerCol, 1}, {ox0, oy0, 0, 0, outerCol, 1},
+	};
+	canvas.lines(outerLines, 8, 1.0f);
+
+	// Retail UISubtitleDisplay text (0x00536880 & 0x00521E60): Font="Lucida Sans" Size="14" (14pt -> 18.67 stage px),
+	// TextColor=(255,204,0) (#FFCC00), no outline, left-aligned, bottom-anchored inside subtitlePanelSurface
+	// (panel width = 506.2, 7-line height = 162.0 on 1365x768 stage; 760 x 243 px at 1.5x scale).
+	const float scale = (x1 - x0) / 506.2f;
+	if (scale <= 0.05f)
+		return;
+	const float fontPx = 18.67f * scale;
+	const float padX = 12.0f * scale;
+	const float padY = 8.0f * scale;
+	const float lineGap = 3.0f * scale;
+	const float tx0 = x0 + padX;
+	const float tx1 = x1 - padX;
+	if (tx1 <= tx0 + 4.0f)
+		return;
+
+	const AsciiString fontName("Lucida Sans");
+	std::vector<float> heights(resolved.size(), fontPx * 1.15f);
+	for (size_t i = 0; i < resolved.size(); ++i)
+	{
+		canvas.textLeading(2.0f * scale);
+		canvas.text(resolved[i].first, fontName, fontPx, 0u, tx0, y0, tx1, y1, 0u, true, 0u);
+		float mw = 0.0f, mh = 0.0f;
+		if (canvas.lastTextSize(mw, mh) && mh > 1.0f)
+			heights[i] = mh;
+	}
+
+	// Smooth 180ms upward scroll animation when a new line arrives at the bottom (matching GameSubTitles 0x00522190)
+	float scrollSlide = 0.0f;
+	const unsigned nowMs = timeGetTime();
+	const unsigned newestMs = resolved.back().second;
+	if (newestMs > 0 && nowMs >= newestMs && (nowMs - newestMs) < 180u)
+	{
+		const float t = 1.0f - static_cast<float>(nowMs - newestMs) / 180.0f;
+		scrollSlide = (heights.back() + lineGap) * t;
+	}
+
+	const uint32_t textCol = (maxA << 24) | 0x00FFCC00u;
+	float curBottom = (y1 - padY) + scrollSlide;
+	for (size_t i = resolved.size(); i-- > 0;)
+	{
+		const float h = heights[i];
+		const float top = curBottom - h;
+		if (curBottom > y0)
+		{
+			canvas.textLeading(2.0f * scale);
+			canvas.text(resolved[i].first, fontName, fontPx, textCol, tx0, top, tx1, curBottom + 4.0f * scale, 0u, true, 0u);
+		}
+		curBottom = top - lineGap;
+		if (curBottom <= y0)
+			break;
+	}
 }
 
 void showInfoBox(const char *key, ObjectID objectId, const Coord3D *pos, const char *message, float durationSec, const char *image)
@@ -748,11 +1005,12 @@ void setDisablePowerButton(const char *powerName, bool disable)
 		g_state.disabledPowers.erase(k);
 }
 
-void defineObjective(const char *id, const char *title, const char *description, const char *category, bool bonus)
+void defineObjective(const char *id, const char *title, const char *description, const char *category, bool bonus, bool initialActive)
 {
 	if (!id || !*id)
 		return;
 	Objective *existing = findObjective(id);
+	const bool isNew = (existing == nullptr);
 	if (!existing)
 	{
 		Objective obj;
@@ -764,6 +1022,12 @@ void defineObjective(const char *id, const char *title, const char *description,
 	existing->description = description ? description : "";
 	existing->category = normalizeCategory(category);
 	existing->bonus = bonus;
+	// Retail MapMissionObjectives chunk reader (0x004EAC00) initializes status = 1 (Active) without popup/EVA.
+	if (isNew && initialActive)
+	{
+		existing->status = OBJECTIVE_ACTIVE;
+		existing->activationOrder = g_state.nextObjectiveOrder++;
+	}
 	recomputeObjectiveOrdinals();
 }
 
@@ -772,14 +1036,16 @@ void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup)
 	Objective *obj = findObjective(id);
 	if (!obj)
 	{
-		defineObjective(id, id, "", "Attack", false);
+		defineObjective(id, id, "", "Attack", false, false);
 		obj = findObjective(id);
 	}
 	if (!obj)
 		return;
 	const ObjectiveStatus prev = obj->status;
 	obj->status = status;
-	if (status != OBJECTIVE_HIDDEN && obj->activationOrder == 0)
+	if (status == OBJECTIVE_HIDDEN)
+		obj->activationOrder = 0;
+	else if (obj->activationOrder == 0)
 		obj->activationOrder = g_state.nextObjectiveOrder++;
 	recomputeObjectiveOrdinals();
 
@@ -799,9 +1065,26 @@ void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup)
 	}
 }
 
+void setObjectiveCategory(const char *id, const char *category)
+{
+	Objective *obj = findObjective(id);
+	if (!obj && id && *id)
+	{
+		defineObjective(id, id, "", category, false);
+		return;
+	}
+	if (obj && category && *category)
+		obj->category = normalizeCategory(category);
+}
+
 void linkObjectiveObject(const char *id, ObjectID objectId)
 {
 	Objective *obj = findObjective(id);
+	if (!obj && id && *id)
+	{
+		defineObjective(id, id, "", "Attack", false);
+		obj = findObjective(id);
+	}
 	if (!obj)
 		return;
 	obj->objectId = objectId;
@@ -811,6 +1094,11 @@ void linkObjectiveObject(const char *id, ObjectID objectId)
 void linkObjectivePosition(const char *id, const Coord3D &pos)
 {
 	Objective *obj = findObjective(id);
+	if (!obj && id && *id)
+	{
+		defineObjective(id, id, "", "Attack", false);
+		obj = findObjective(id);
+	}
 	if (!obj)
 		return;
 	obj->objectId = INVALID_ID;
@@ -868,27 +1156,68 @@ void setHotSpotVisible(const char *id, bool visible)
 		hs->visible = visible;
 		if (!visible)
 			hs->active = false;
+		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
+	}
+}
+
+void setHotSpotActiveness(const char *id, bool active)
+{
+	// IDA 0x556B70 (SET_MISSION_HOT_SPOT_ACTIVENESS): updates +49 active flag without hiding +48 visible.
+	HotSpot *hs = findHotSpot(id);
+	if (!hs && active && id && *id)
+	{
+		defineHotSpot(id, id, "");
+		hs = findHotSpot(id);
+	}
+	if (hs)
+	{
+		hs->active = active;
+		if (active)
+			RA3Scripts::notifyHotSpotActivated(AsciiString(id ? id : ""));
 	}
 }
 
 void linkHotSpotObject(const char *id, ObjectID objectId)
 {
 	HotSpot *hs = findHotSpot(id);
+	if (!hs && id && *id)
+	{
+		defineHotSpot(id, id, "");
+		hs = findHotSpot(id);
+	}
 	if (hs)
 	{
 		hs->objectId = objectId;
 		hs->hasPos = false;
+		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	}
 }
 
 void linkHotSpotPosition(const char *id, const Coord3D &pos)
 {
 	HotSpot *hs = findHotSpot(id);
+	if (!hs && id && *id)
+	{
+		defineHotSpot(id, id, "");
+		hs = findHotSpot(id);
+	}
 	if (hs)
 	{
 		hs->objectId = INVALID_ID;
 		hs->hasPos = true;
 		hs->pos = pos;
+		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
+	}
+}
+
+void unlinkHotSpot(const char *id)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (hs)
+	{
+		hs->objectId = INVALID_ID;
+		hs->hasPos = false;
+		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	}
 }
 
@@ -899,6 +1228,7 @@ bool activateHotSpot(const char *id)
 		return false;
 	hs->active = true;
 	hs->visible = false;
+	RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	RA3Scripts::notifyHotSpotActivated(AsciiString(id ? id : ""));
 	return true;
 }
@@ -910,10 +1240,101 @@ void deactivateHotSpot(const char *id)
 		hs->active = false;
 }
 
+static std::string normalizeTimerCounterKey(const char *raw)
+{
+	std::string out = toLowerAscii(raw);
+	while (!out.empty() && out.front() == '/')
+		out.erase(out.begin());
+	return out;
+}
+
+void showCountdownTimer(const char *timerName, const char *labelKey)
+{
+	const std::string k = normalizeTimerCounterKey(timerName);
+	if (k.empty())
+		return;
+	for (size_t i = 0; i < g_state.displayedTimers.size(); ++i)
+	{
+		if (g_state.displayedTimers[i].key == k)
+		{
+			g_state.displayedTimers[i].rawName = timerName ? timerName : "";
+			g_state.displayedTimers[i].labelKey = labelKey ? labelKey : "";
+			return;
+		}
+	}
+	DisplayedTimer dt;
+	dt.key = k;
+	dt.rawName = timerName ? timerName : "";
+	dt.labelKey = labelKey ? labelKey : "";
+	g_state.displayedTimers.push_back(std::move(dt));
+}
+
+void hideCountdownTimer(const char *timerName)
+{
+	const std::string k = normalizeTimerCounterKey(timerName);
+	if (k.empty())
+		return;
+	for (size_t i = g_state.displayedTimers.size(); i-- > 0;)
+		if (g_state.displayedTimers[i].key == k)
+			g_state.displayedTimers.erase(g_state.displayedTimers.begin() + static_cast<ptrdiff_t>(i));
+}
+
+void setCountdownTimerDisplayEnabled(bool enabled)
+{
+	g_state.countdownTimerDisplayEnabled = enabled;
+}
+
+void showCounter(const char *counterName, const char *labelKey)
+{
+	const std::string k = normalizeTimerCounterKey(counterName);
+	if (k.empty())
+		return;
+	for (size_t i = 0; i < g_state.displayedCounters.size(); ++i)
+	{
+		if (g_state.displayedCounters[i].key == k)
+		{
+			g_state.displayedCounters[i].rawName = counterName ? counterName : "";
+			g_state.displayedCounters[i].labelKey = labelKey ? labelKey : "";
+			return;
+		}
+	}
+	DisplayedCounter dc;
+	dc.key = k;
+	dc.rawName = counterName ? counterName : "";
+	dc.labelKey = labelKey ? labelKey : "";
+	g_state.displayedCounters.push_back(std::move(dc));
+}
+
+void hideCounter(const char *counterName)
+{
+	const std::string k = normalizeTimerCounterKey(counterName);
+	if (k.empty())
+		return;
+	for (size_t i = g_state.displayedCounters.size(); i-- > 0;)
+		if (g_state.displayedCounters[i].key == k)
+			g_state.displayedCounters.erase(g_state.displayedCounters.begin() + static_cast<ptrdiff_t>(i));
+}
+
+void showMilitaryCaption(const char *keyOrText, float durationSec)
+{
+	g_state.militaryCaption = keyOrText ? keyOrText : "";
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	const UnsignedInt durFrames = durationSec > 0.0f
+		? static_cast<UnsignedInt>(durationSec * LOGICFRAMES_PER_SECOND + 0.5f)
+		: static_cast<UnsignedInt>(5 * LOGICFRAMES_PER_SECOND);
+	g_state.militaryCaptionExpireFrame = g_state.militaryCaption.empty() ? 0u : (now + durFrames);
+}
+
 void setLetterbox(bool on, bool withRadar)
 {
 	g_state.letterbox = on;
 	g_state.letterboxRadar = on && withRadar;
+	if (on && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		if (!(uiOld != nullptr && uiOld[0] == '1'))
+			TheLookAtTranslator->stopScrolling();
+	}
 }
 
 void fadeToBlack(float seconds)
@@ -944,6 +1365,12 @@ void setFadeImmediate(float alpha)
 void setInputDisabled(bool disabled)
 {
 	g_state.inputDisabled = disabled;
+	if (disabled && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	{
+		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		if (!(uiOld != nullptr && uiOld[0] == '1'))
+			TheLookAtTranslator->stopScrolling();
+	}
 }
 
 void setUIHidden(bool hidden)

@@ -39,6 +39,7 @@
 #include "Common/GameType.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
+#include "Common/LogicSwitch.h"
 #include "Common/MessageStream.h"
 #include "Common/MiscAudio.h"
 #include "Common/MultiplayerSettings.h"
@@ -55,6 +56,7 @@
 #include "Common/GameLOD.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageTokenized.h"
+#include "Common/RA3GlobalSettings1C.h"
 
 #include "GameClient/InGameUI.h"
 #include "GameClient/CommandXlat.h"
@@ -67,15 +69,23 @@
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/Shell.h"
 #include "GameClient/ControlBar.h"
-#include "GameClient/Module/RA3SoundClientUpdate.h"
+#include "GameClient/Module/RA3SoundSelectorClientUpdate.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/SelectionXlat.h"
+#include "GameClient/RA3UI.h"
+#include "Common/LogicSwitch.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/Locomotor.h"
 #include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Object.h"
@@ -99,6 +109,9 @@
 #include "GameNetwork/GameSpy/BuddyThread.h"
 
 #include "WW3D2/ww3d.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameClient/RA3DrawableExtension.h"
 
 #if defined(RTS_DEBUG)
 /*non-static*/ Real TheSkateDistOverride = 0.0f;
@@ -453,6 +466,7 @@ struct RA3VoiceAttrs
 {
 	AsciiString name;
 	Real underFireDamageTime = 3.0f;
+	Real underFireTimeout = 0.0f;
 	Real minZHigherGround = -1.0f;
 	Int voicePriority = 0;
 };
@@ -478,6 +492,7 @@ static const RA3VoiceAttrs &ra3VoiceAttrsOf( const ThingTemplate *t )
 		{
 			const Sage::TokenObject root = Sage::TokenObject::root( *go );
 			a.underFireDamageTime = root.getFloat( "VoiceSelectUnderFireDamageTime", 3.0f );
+			a.underFireTimeout = root.getFloat( "VoiceSelectUnderFireTimeout", 0.0f );
 			a.minZHigherGround = root.getFloat( "MinZIncreaseForVoiceMoveToHigherGround", -1.0f );
 			a.voicePriority = root.getInt( "VoicePriority", 0 );
 		}
@@ -537,13 +552,30 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 		case GameMessage::MSG_SELECT_TEAM8:
 		case GameMessage::MSG_SELECT_TEAM9:
 		case GameMessage::MSG_CREATE_SELECTED_GROUP:
-			if( ra3UnderFire( obj ) )
+		{
+			const char *visOld = GGC_LOGIC_ENV( "GGC_RA3_CLIENT_VISUAL_1B2_OLD" );
+			const Bool useTimeout = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+				!( visOld && visOld[0] == '1' );
+			Drawable *draw = obj ? obj->getDrawable() : nullptr;
+			const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0u;
+			if( ra3UnderFire( obj ) && ( !useTimeout || !draw || now >= RA3DrawableExtension::nextVoiceSelectUnderFireFrame(draw) ) )
+			{
 				v = ra3NamedVoice( obj, "VoiceSelectUnderFire" );
+				if( v && useTimeout && draw )
+				{
+					const Real timeoutSec = ra3VoiceAttrsOf( obj->getTemplate() ).underFireTimeout;
+					if( timeoutSec > 0.0f )
+						RA3DrawableExtension::setNextVoiceSelectUnderFireFrame(draw, now + (UnsignedInt)( timeoutSec * (Real)LOGICFRAMES_PER_SECOND + 0.5f ) );
+				}
+			}
 			if( !v && obj->getAI() && obj->getAI()->isAttacking() )
 				v = ra3NamedVoice( obj, "VoiceSelectBattle" );
 			return v ? v : ra3NamedVoice( obj, "VoiceSelect" );
+		}
 
 		case GameMessage::MSG_DO_MOVETO:
+		case GameMessage::MSG_DO_FORCEMOVETO:
+		case GameMessage::MSG_RA3_REVERSE_MOVE:
 			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, 500.0f ) )
 				v = ra3NamedVoice( obj, "VoiceRetreat" );
 			// (an amphibious unit) from land into the water, or out of it
@@ -782,6 +814,8 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 				break;
 
 			case GameMessage::MSG_DO_MOVETO:
+			case GameMessage::MSG_DO_FORCEMOVETO:
+			case GameMessage::MSG_RA3_REVERSE_MOVE:
 			case GameMessage::MSG_DO_ATTACKMOVETO:
 			case GameMessage::MSG_GET_REPAIRED:
 			case GameMessage::MSG_GET_HEALED:
@@ -1038,8 +1072,18 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 			case GameMessage::MSG_DO_SPECIAL_POWER_AT_LOCATION:
 			case GameMessage::MSG_DO_SPECIAL_POWER_AT_OBJECT:
 			{
-				// OpenCNC (Red Alert 3, R5.12): by the power itself (Red Alert 3's have no type of their own)
-				if( TheGlobalData->m_ra3Only && info && info->m_specialPowerTemplate )
+				// OpenCNC (Red Alert 3, R5.12): by the standalone RA3 special power itself
+				if( TheGlobalData->m_ra3Only && info && info->m_ra3SpecialPowerTemplate )
+				{
+					RA3SpecialPowerModule *ra3sp = RA3ObjectExtension::specialPowerModule(obj, info->m_ra3SpecialPowerTemplate );
+					if( ra3sp )
+					{
+						objectWithSound = obj;
+						soundToPlayPtr = &ra3sp->getInitiateSound();
+						skip = TRUE;
+					}
+				}
+				else if( TheGlobalData->m_ra3Only && info && info->m_specialPowerTemplate )
 				{
 					SpecialPowerModuleInterface *spmInterface = obj->getSpecialPowerModule( info->m_specialPowerTemplate );
 					if( spmInterface )
@@ -1251,17 +1295,68 @@ static Object *iNeedAHero()
 // selected drawables in turn (A9A710) and stops at the first that can; none can: no order at all -- the forbidden cursor,
 // no message, no voice (r31 T1: 6670 times, E3; the user's test19-2: the room closed by 22 power plants, F1). A9A710:
 // no object, a STRUCTURE, not mobile (717410) or no AI: skipped; the point not seen by the local player (our shroud not
-// CLEAR, off the map too): the owner of the point's cell of type 4 (690B30) is ignored, its +0xF8 taken as set (E2: 7C1D99
-// clears it, 735C90 sets it, not exported: STAND-IN); 7D1670's enclose veto: none (no EncloseBehavior of ours: STAND-IN);
-// 796D50 -> 6AF940 = Pathfinder::ra3QuickReach (6AF3A0 on the level-1 zones, which keep the structures: what the
-// hierarchical search asks too), with the unit's own locomotor set (a loaded transport ship's
-// TransportShipLocomotorForUnitInteraction: not ours, STAND-IN). Rules 4 (Pathfinder::ra3Rules4Game); GGC_RA3_UI_REACH_OLD=1:
+// CLEAR, off the map too): the owner of the point's cell of type 4 (690B30) is ignored when live and registered in partition
+// (E1 + E2: *(obj+248) != 0 in A9A710 / 735C90, GGC_RA3_UI_PLACE_QUEUE_R3_OLD); 7D1670's enclose veto (ra3UiEncloseVetoed,
+// GGC_RA3_UI_ENCLOSE_REACH_OLD); 796D50 -> 6AF940 = Pathfinder::ra3QuickReach (6AF3A0 on the level-1 zones, which keep the
+// structures: what the hierarchical search asks too), with TransportShipLocomotorForUnitInteraction for ship garrisons.
+// Rules 4 (Pathfinder::ra3Rules4Game); GGC_RA3_UI_REACH_OLD=1:
 // Generals' test (the shroud passes; isQuickPathAvailable without the structures) for the cursor only and the order always
 // given, as before. Client only (no CRC); but an order refused is not in the replay
 static Bool ra3UiReachOn()
 {
 	static const Bool old = getenv("GGC_RA3_UI_REACH_OLD") && getenv("GGC_RA3_UI_REACH_OLD")[0] == '1';
 	return !old && TheGlobalData->m_ra3Only && TheAI != nullptr && TheAI->pathfinder() != nullptr && Pathfinder::ra3Rules4Game();
+}
+
+static Bool ra3UiEncloseReachOn()
+{
+	const char *v = getenv("GGC_RA3_UI_ENCLOSE_REACH_OLD");
+	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+/// (Phase 3, 0x7D1670) UI enclosure reach veto: when GLOBAL set 52 (ENCLOSURES) is non-empty and obj is not airborne/aircraft,
+/// veto UI reach if obj and pos do not belong to the same Nano Swarm Hive dome.
+static Bool ra3UiEncloseVetoed( const Object *obj, const Coord3D *pos )
+{
+	if( obj == nullptr || pos == nullptr || !ra3UiEncloseReachOn() )
+		return FALSE;
+	if( RA3GlobalSettings1C::globalObjectSet( RA3GlobalSettings1C::SET_ENCLOSURES ).empty() )
+		return FALSE;
+	const AIUpdateInterface *ai = obj->getAI();
+	const Bool isAir = obj->isKindOf( KINDOF_AIRCRAFT ) ||
+		( ai != nullptr && ai->hasCurLocomotor() && ( ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+		( ai != nullptr && !ai->hasCurLocomotor() && ( ai->getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 );
+	if( isAir )
+		return FALSE;
+	const Object *srcDome = RA3EncloseUpdate::domeAt( *obj->getPosition() );
+	const Object *dstDome = RA3EncloseUpdate::domeAt( *pos );
+	return srcDome != dstDome;
+}
+
+/// (Phase 3, 0xA8CF20) at least one selected drawable is a locally controlled unit whose locomotor is not AIR and status is not CLONED (bit 76)
+static Bool ra3SelectionHasGroundOrNavalNonCloned()
+{
+	if( !TheInGameUI )
+		return FALSE;
+	const DrawableList *all = TheInGameUI->getAllSelectedDrawables();
+	if( !all )
+		return FALSE;
+	for( DrawableList::const_iterator it = all->begin(); it != all->end(); ++it )
+	{
+		const Object *obj = (*it) ? (*it)->getObject() : nullptr;
+		if( obj == nullptr || !obj->isLocallyControlled() )
+			continue;
+		const AIUpdateInterface *ai = obj->getAI();
+		const Bool isAir = ( ai != nullptr && ai->hasCurLocomotor() && ( ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+			( ai != nullptr && !ai->hasCurLocomotor() && ( ai->getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+			( ai == nullptr && obj->isKindOf( KINDOF_AIRCRAFT ) );
+		if( isAir )
+			continue;
+		if( RA3WeaponStatuses::isOn( obj, "CLONED" ) )
+			continue;
+		return TRUE;
+	}
+	return FALSE;
 }
 
 /// (P-F PF-10) A87170 / A9A710: some selected unit reaches pos
@@ -1281,7 +1376,20 @@ static Bool ra3SelectionCanReach( const Coord3D *pos )
 	{
 		const Pathfinder::RA3Cell *c = pf->ra3Cell( (Int)( pos->x * 0.05f ), (Int)( pos->y * 0.05f ) );
 		if( c != nullptr && c->type == 4 && c->owner != INVALID_ID )
-			ignore = c->owner;
+		{
+			const char *uiR3Env = getenv("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+			const Bool uiR3On = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(uiR3Env != nullptr && uiR3Env[0] == '1');
+			if( uiR3On )
+			{
+				const Object *ownerObj = TheGameLogic ? TheGameLogic->findObjectByID( c->owner ) : nullptr;
+				if( ownerObj != nullptr && ownerObj->friend_getConstPartitionData() != nullptr )
+					ignore = c->owner;
+			}
+			else
+			{
+				ignore = c->owner;
+			}
+		}
 	}
 	const DrawableList *all = TheInGameUI->getAllSelectedDrawables();
 	for( DrawableList::const_iterator it = all->begin(); it != all->end(); ++it )
@@ -1292,7 +1400,22 @@ static Bool ra3SelectionCanReach( const Coord3D *pos )
 		const AIUpdateInterface *ai = obj->getAI();
 		if( ai == nullptr )
 			continue;
-		if( pf->ra3QuickReach( "ui", obj, ai->getLocomotorSet(), obj->getPosition(), pos, ignore ) )
+		if( ra3UiEncloseVetoed( obj, pos ) )
+			continue;
+		if( ra3UiEncloseReachOn() && obj->getContain() != nullptr && obj->getTemplate() != nullptr && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOf() )
+		{
+			const Int garrisonBit = RA3GameObjectTemplate::kindOfBit( "GARRISON" );
+			const Int shipBit = RA3GameObjectTemplate::kindOfBit( "SHIP" );
+			if( garrisonBit >= 0 && shipBit >= 0 &&
+				RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( garrisonBit ) && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( shipBit ) )
+			{
+				// (Phase 3, 0x796D50) TransportShipLocomotorForUnitInteraction: GROUND | WATER | DEEP_WATER (0x83u)
+				if( pf->ra3QuickReachInteraction( obj, LOCOMOTORSURFACE_GROUND | LOCOMOTORSURFACE_WATER, 0x83u, obj->getPosition(), pos, ignore ) )
+					return TRUE;
+				continue;
+			}
+		}
+		if( pf->ra3QuickReach( "ui", obj, ai->getPathfindLocoProps(), obj->getPosition(), pos, ignore ) )
 			return TRUE;
 	}
 	return FALSE;
@@ -1362,7 +1485,8 @@ GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *
 		PickAndPlayInfo info;
 		info.m_drawTarget = drawableInWay;
 		info.m_destination = pos;
-		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_MOVETO, &info );
+		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(),
+			InGameUI::ra3TacticalCursorChainOn() ? msgType : GameMessage::MSG_DO_MOVETO, &info );
 	}
 
 	if(TheStatsCollector)
@@ -1936,7 +2060,8 @@ void CommandTranslator::resolveContextTarget( Drawable *&draw, Object *&obj, Dra
 		obj = nullptr;
 	}
 
-	if ( TheInGameUI->isInForceMoveToMode() )
+	if ( TheInGameUI->isInForceMoveToMode() ||
+		(InGameUI::ra3TacticalCursorChainOn() && (TheInGameUI->isInAttackMoveToMode() || TheInGameUI->isInRA3ReverseMoveMode())) )
 	{
 		//Nulling out the draw and obj pointer will force the remainder of this code to evaluate
 		//a position interaction.
@@ -2683,6 +2808,8 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 	if( ra3UiReachOn() )
 	{
 		validQuickPath = ra3SelectionCanReach( ra3OnObject ? ra3Other->getPosition() : pos );
+		if( validQuickPath && ra3OnObject && ra3UiEncloseReachOn() && !ra3SelectionHasGroundOrNavalNonCloned() )
+			validQuickPath = FALSE;
 	}
 	else
 	// Make sure to only to the check if the shroud is CLEARED.  If it is fogged or shrouded, SKIP THE CHECK.  jba [3/11/2003]
@@ -2737,11 +2864,18 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 		const Bool ra3Place = other && TheGlobalData->m_ra3Only && !other->isLocallyControlled();
 		if ( draw == nullptr || ra3Place )
 		{
-			// OpenCNC (rules 4, P-F PF-10): on such an object the reach is to its position (A8CF20; its test of the selection --
-			// 6FBA30 / 6DDA90 / +0x88 bit 12 -- not read: STAND-IN)
-			s_ra3UiReachAt = ra3Place ? other->getPosition() : nullptr;
-			msgType = issueMoveToLocationCommand( pos, drawableInWay, type );
-			s_ra3UiReachAt = nullptr;
+			// OpenCNC (rules 4, P-F PF-10; Phase 3, 0xA8CF20): on such an object the reach is to its position, and at least one
+			// selected local unit must not be AIR and must not have CLONED status
+			if ( ra3Place && ra3UiReachOn() && ra3UiEncloseReachOn() && !ra3SelectionHasGroundOrNavalNonCloned() )
+			{
+				msgType = GameMessage::MSG_INVALID;
+			}
+			else
+			{
+				s_ra3UiReachAt = ra3Place ? other->getPosition() : nullptr;
+				msgType = issueMoveToLocationCommand( pos, drawableInWay, type );
+				s_ra3UiReachAt = nullptr;
+			}
 		}
 	}
 	else
@@ -2749,6 +2883,10 @@ GameMessage::Type CommandTranslator::handleDefaultMoveCommand( Drawable *draw, D
 		if( !validQuickPath )
 		{
 			msgType = GameMessage::MSG_DO_INVALID_HINT;
+		}
+		else if( InGameUI::ra3TacticalCursorChainOn() && TheInGameUI->isInAttackMoveToMode() )
+		{
+			msgType = GameMessage::MSG_DO_ATTACKMOVETO_HINT;
 		}
 		else if( TheInGameUI->isInWaypointMode() )
 		{
@@ -4419,6 +4557,13 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 			m_rightMouseUpAnchor = msg->getArgument( 0 )->pixel;
 			m_rightMouseUpTimeMs = (UnsignedInt) msg->getArgument( 2 )->integer;
 
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
+
 			//Kris: July 7, 2003. Added this code to deselect build placement mode when right clicked. This fixes
 			//a bug where you couldn't cancel the sneak attack mode via right click. This only happened when you
 			//didn't have anything selected which is possible via the shortcut bar. Normally, it would get deselected
@@ -4436,6 +4581,12 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		//-----------------------------------------------------------------------------
 		case GameMessage::MSG_MOUSE_RIGHT_DOUBLE_CLICK:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
 			if( TheGlobalData->m_useAlternateMouse && TheGlobalData->m_doubleClickAttackMove )
 			{
 				// create the message and append arguments for a guard location
@@ -4457,6 +4608,12 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		}
 		case GameMessage::MSG_MOUSE_RIGHT_CLICK:
 		{
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && RA3UI::worldCaptured())
+			{
+				const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+				if (!(uiOld != nullptr && uiOld[0] == '1'))
+					break;
+			}
 			// OpenCNC (R10.1): GGC_CLICK_LOG=1: each right click as the orders see it
 			static const Bool s_clickLog = getenv("GGC_CLICK_LOG") != nullptr;
 			if (s_clickLog)
@@ -5027,6 +5184,25 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 				Object *pObject = pDraw->getObject();
 				if (!pObject)
 					continue;
+
+				if (RA3ExperienceTracker *ra3Et = RA3ObjectExtension::experienceTracker(pObject))
+				{
+					if (!ra3Et->isTrainable())
+						continue;
+					VeterancyLevel oldVet = ra3Et->getVeterancyLevel();
+					VeterancyLevel newVet = oldVet;
+					if (t == GameMessage::MSG_META_DEBUG_GIVE_VETERANCY)
+					{
+						if (oldVet < LEVEL_LAST)
+							newVet = (VeterancyLevel)((Int)oldVet + 1);
+					}
+					else if (oldVet > LEVEL_FIRST)
+					{
+						newVet = (VeterancyLevel)((Int)oldVet - 1);
+					}
+					ra3Et->setVeterancyLevel(newVet);
+					continue;
+				}
 
 				ExperienceTracker *et = pObject->getExperienceTracker();
 				if (!et || !et->isTrainable())

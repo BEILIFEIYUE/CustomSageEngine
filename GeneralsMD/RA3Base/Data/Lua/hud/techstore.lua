@@ -58,8 +58,45 @@ function techstore.isOpen()
   return ui.screen(SCREEN) ~= nil
 end
 
+local function multiConfirmOn()
+  return not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD")
+end
+
 function techstore.chosen()
-  return s and s.chosen
+  if not s then
+    return nil
+  end
+  if multiConfirmOn() then
+    return s.staged and s.staged[#s.staged] or nil
+  end
+  return s.chosen
+end
+
+function techstore.staged()
+  local out = {}
+  if s and s.staged then
+    for i, name in ipairs(s.staged) do
+      out[i] = name
+    end
+  elseif s and s.chosen then
+    out[1] = s.chosen
+  end
+  return out
+end
+
+function techstore.confirm()
+  if not s then
+    return false
+  end
+  if multiConfirmOn() then
+    for _, name in ipairs(s.staged or {}) do
+      game.buyProtocol(name)
+    end
+  elseif s.chosen and s.buttons[s.chosen] and s.buttons[s.chosen].canBuy then
+    game.buyProtocol(s.chosen)
+  end
+  techstore.close()
+  return true
 end
 
 -- (tests) what the store shows of a protocol: its state ("owned", "available", "locked"), whether it can be bought
@@ -81,8 +118,48 @@ function techstore.button(protocol)
   return b and b.clip
 end
 
-local function choose(protocol)
-  s.chosen = protocol
+local function stagedCost(info)
+  local total = 0
+  for _, name in ipairs(s and s.staged or {}) do
+    local pr = info and info[name]
+    total = total + (pr and pr.cost or 1)
+  end
+  return total
+end
+
+local function pruneInvalidStaged(info)
+  if not s or not s.staged then
+    return
+  end
+  local changed = true
+  while changed do
+    changed = false
+    local set = {}
+    for _, n in ipairs(s.staged) do
+      set[n] = true
+    end
+    local kept = {}
+    for _, n in ipairs(s.staged) do
+      local pr = info[n]
+      local ok = pr ~= nil and not pr.bought
+      if ok then
+        for _, need in ipairs(pr.needs or {}) do
+          local np = info[need]
+          if not ((np and np.bought) or set[need]) then
+            ok = false
+            break
+          end
+        end
+      end
+      if ok then
+        kept[#kept + 1] = n
+      else
+        set[n] = nil
+        changed = true
+      end
+    end
+    s.staged = kept
+  end
 end
 
 local function refresh()
@@ -91,14 +168,44 @@ local function refresh()
     info[pr.name] = pr
   end
   local p = game.player()
+  local multi = multiConfirmOn()
+  if multi then
+    pruneInvalidStaged(info)
+  end
+  local stagedSet = {}
+  if multi then
+    for _, n in ipairs(s.staged or {}) do
+      stagedSet[n] = true
+    end
+  end
+  local pointsLeft = (p and p.protocolPoints or 0) - (multi and stagedCost(info) or 0)
   for name, b in pairs(s.buttons) do
     local pr = info[name]
-    local state = pr == nil and "locked" or pr.bought and "owned" or pr.unlocked and "available" or "locked"
-    b.canBuy = pr ~= nil and pr.canBuy
+    local unlocked = pr ~= nil and pr.unlocked
+    if multi and pr and not pr.bought and not unlocked then
+      local allNeeds = true
+      for _, need in ipairs(pr.needs or {}) do
+        local np = info[need]
+        if not ((np and np.bought) or stagedSet[need]) then
+          allNeeds = false
+          break
+        end
+      end
+      if allNeeds and #(pr.needs or {}) > 0 then
+        unlocked = true
+      end
+    end
+    local state = pr == nil and "locked" or pr.bought and "owned" or (unlocked or stagedSet[name]) and "available" or "locked"
+    if multi then
+      local cost = pr and pr.cost or 1
+      b.canBuy = pr ~= nil and not pr.bought and (stagedSet[name] == true or (unlocked and pointsLeft >= cost))
+    else
+      b.canBuy = pr ~= nil and pr.canBuy
+    end
     if b.state ~= state then
       b.state = state
       b.clip:gotoAndPlay(state)
-      if state ~= "available" and s.chosen == name then
+      if not multi and state ~= "available" and s.chosen == name then
         s.chosen = nil
       end
     end
@@ -109,7 +216,7 @@ local function refresh()
     end
     local overlay = content and content:child("selectedOverlay")
     if overlay then
-      overlay.visible = s.chosen == name
+      overlay.visible = multi and (stagedSet[name] == true) or (not multi and s.chosen == name)
     end
     local arrow = b.clip:child("arrow")
     if arrow then
@@ -117,7 +224,8 @@ local function refresh()
     end
   end
   if p then
-    local points = math.max(0, math.min(10, p.protocolPoints or 0))
+    local rawPoints = multi and pointsLeft or (p.protocolPoints or 0)
+    local points = math.max(0, math.min(10, rawPoints))
     if s.points ~= points and s.techPoints then
       s.points = points
       s.techPoints:gotoAndPlay("_" .. points)
@@ -130,9 +238,27 @@ local function refresh()
   end
 end
 
+local function choose(protocol)
+  if not multiConfirmOn() then
+    s.chosen = protocol
+    refresh()
+    return
+  end
+  s.staged = s.staged or {}
+  for i, n in ipairs(s.staged) do
+    if n == protocol then
+      table.remove(s.staged, i)
+      refresh()
+      return
+    end
+  end
+  s.staged[#s.staged + 1] = protocol
+  refresh()
+end
+
 function techstore.onShow(screen, args)
   args = args or {}
-  s = { screen = screen, buttons = {}, chosen = nil }
+  s = { screen = screen, buttons = {}, chosen = nil, staged = {} }
   -- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 37, Q37) the store's own help box: its movie loads HelpBox.swf into its root's
   -- helpBox (depth 163, over the dialog; GetHelpBox: igm_PlayerTechStoreDialog, E2); the HUD's gives way to it until the store
   -- closes (helpbox.over / back); the store's stage 1024 x 768 (its movie's, E2)
@@ -154,10 +280,7 @@ function techstore.onShow(screen, args)
   setLabel(cancel, "GUI:PlayerTechStoreDialogCancelButtonLabel")
   if confirm then
     confirm:on("click", function()
-      if s and s.chosen and s.buttons[s.chosen] and s.buttons[s.chosen].canBuy then
-        game.buyProtocol(s.chosen)
-      end
-      techstore.close()
+      techstore.confirm()
     end)
   end
   if cancel then
@@ -220,10 +343,16 @@ function techstore.onUpdate(screen, ms)
   end
 end
 
-function techstore.onKey(screen, key, down)
+function techstore.onKey(screen, key, down, repeated, shift, caps, ctrl, alt, slot)
   if key == "ESC" then
     if down then
       techstore.close()
+    end
+    return true
+  end
+  if multiConfirmOn() and (slot == "OpenPlayerTechStore" or key == "GRAVE" or key == "`") then
+    if down and not repeated then
+      techstore.confirm()
     end
     return true
   end

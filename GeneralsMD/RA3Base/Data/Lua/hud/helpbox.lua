@@ -49,16 +49,23 @@ local helpbox = {}
 -- the box and its blocks, in the movie's units (the HUD's); the movie's own sizes where it has them (the title's sizer 21, the
 -- cost's and the time's 22, a prerequisite 22 under the heading's 21, the meter 50), the rest measured on the screenshots (about
 -- 1.5 window pixels a unit there; E3, STAND-IN: pkg_ui_1206.md 2.3)
-local WIDTH = 204            -- (03 / 05: 307 pixels; the descriptions' field 198 wide at 4)
+local WIDTH = 204            -- (03 / 05: 307 pixels; the descriptions' field 198 wide at 4; 206 with retail 5-unit contentLeftMargin)
+local RETAIL_WIDTH = 206     -- (Empire Playtest-2 E8, HelpBox.apt char 107: contentLeftMargin 5 + contentSizer 196 + contentRightMargin 5)
 local METER_WIDTH = 110      -- (07 / 08: 165)
 local FRAME = 1              -- (its lines)
+local CONTENT_LEFT = 5       -- (HelpBox.apt char 107: contentSizer & contentStage placed at tx = 5, ty = 1)
 local TITLE = 21
 local ROW = 22               -- HelpCost, HelpBuildTime, a ChecklistItem
 local HEADING = 21           -- HelpPrerequisites: its items under it
 local TIME_X = 62            -- HelpBuildTime beside HelpCost (05: its clock 101 pixels in)
+local ENERGY_X = 132         -- HelpEnergy beside HelpBuildTime (0x00AD8B50 / HelpBox.swf)
 local LINE = 14              -- a line of 12-unit text (05: 21 pixels apart)
 local TEXT_EXTRA = 2         -- a text block over its lines
 local METER = 52
+-- OpenCNC (Playtest-6 #5) the meter's labels' left (the movie's labelX 4 + its content's 5 less our content's FRAME) and the
+-- gap from a label's text to the widest number's (its margin 2 + the autoSize'd fields' gutters 4: E2)
+local METER_LABEL_X = 8
+local METER_GAP = 6
 -- (E225 12-11 phase B: the pictures' last line on the frame) the box's bottom margin as HelpBox's contentBottomMargin: its height
 -- 20 less contentSizer's bottom (1 + 14) = 5 with the frame's line (E2; was 1 + the frame, E182's STAND-IN)
 local BOTTOM = 4             -- under the last block, above the frame's line
@@ -134,7 +141,7 @@ function helpbox.attach(stage, stageW, stageH)   -- (E225 12-11: its movie's sta
       c.visible = false
     end
   end
-  s.content.x, s.content.y = FRAME, FRAME
+  s.content.x, s.content.y = helpbox.contentLeft(), FRAME
   return true
 end
 
@@ -183,9 +190,48 @@ local function find(block, path)
 end
 
 local function setText(field, text)
+  -- OpenCNC (Playtest-6 #6, HelpBox.tac: each block's text + "&outline", E2) drawn outlined as the original's;
+  -- GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: plain, as before
+  if text and text ~= "" and helpbox.typographyOn() and not text:find("&[Oo]utline$") then
+    text = text .. "&Outline"
+  end
   if field and field.text ~= text then
     field.text = text or ""
   end
+end
+
+-- OpenCNC (Playtest-6 #5 / #6) the retail typography of the box (cached per call: game.ruleSwitch reads its switch)
+function helpbox.typographyOn()
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") == true
+end
+
+function helpbox.meterLayoutOn()
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_METER_LAYOUT_OLD") == true
+end
+
+-- OpenCNC (Empire Playtest-2 E8, HelpBox.apt char 107 & bytecode 0x4099..0x41ad, 0x4a8f, 0x4d5f, 0x56de): retail contentStage._x = 5
+-- (so HelpPrerequisites ChecklistItem yellow checkbox at local x = -0.5 sits at box.x = 4.5, 3.5 units inside frameLeft) while full-bleed
+-- title/cost background bands shift back by FRAME - contentStage._x (-4) to span w - 2 * FRAME. GGC_RA3_HELPBOX_CONTENT_MARGIN_OLD=1: 1 / 204
+function helpbox.contentMarginOn()
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_CONTENT_MARGIN_OLD") == true
+end
+
+function helpbox.contentLeft()
+  return helpbox.contentMarginOn() and CONTENT_LEFT or FRAME
+end
+
+function helpbox.boxWidth()
+  return helpbox.contentMarginOn() and RETAIL_WIDTH or WIDTH
+end
+
+-- OpenCNC (Playtest-6 #6) a text block's height from its field's textHeight h (k: the window's scale of the movie). The field's
+-- textHeight is in the movie's units already (RA3Apt.cpp: drawn height / the matrix's scale + 4): not divided by k again (at
+-- 1080p the block was 71 % of its text, the last line under the frame); GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: divided, as before
+function helpbox.blockHeight(h, k)
+  if helpbox.typographyOn() or not k or k <= 0 then
+    return math.ceil(h)
+  end
+  return math.ceil(h / k)
 end
 
 -- lines a text takes in a field of 12-unit text 198 wide: what it took when drawn (its textHeight), else counted (a wide
@@ -196,13 +242,20 @@ local function linesOf(field, text)
     return math.max(1, math.floor((h - 4) / LINE + 0.5))
   end
   local width, i, n = 0, 1, #(text or "")
+  local lines = 1
   while i <= n do
     local c = text:byte(i)
     local len = c >= 0xF0 and 4 or c >= 0xE0 and 3 or c >= 0xC0 and 2 or 1
-    width = width + (len >= 3 and 12 or 6)
+    if c == 10 and helpbox.typographyOn() then
+      -- OpenCNC (Playtest-6 #6) an explicit line break starts a line (GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: not counted)
+      lines = lines + math.max(0, math.ceil(width / 194) - 1)
+      lines, width = lines + 1, 0
+    else
+      width = width + (len >= 3 and 12 or 6)
+    end
     i = i + len
   end
-  return math.max(1, math.ceil(width / 194))
+  return math.max(1, lines - 1 + math.ceil(width / 194))
 end
 
 local function add(export, name)
@@ -236,10 +289,7 @@ local function textBlock(export, frame, text, color)
     local h = b.field and b.field.textHeight
     if h and h > 0 then
       local W, H = ui.viewport()
-      local k = math.min(W / s.W, H / s.H)   -- (E225 12-11: its movie's stage)
-      if k > 0 then
-        return math.ceil(h / k)
-      end
+      return helpbox.blockHeight(h, math.min(W / s.W, H / s.H))   -- (E225 12-11: its movie's stage)
     end
     return linesOf(b.field, b.text) * LINE + TEXT_EXTRA
   end
@@ -252,7 +302,18 @@ local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E
     return
   end
   b.object:gotoAndStop(frame)
+  local cx = helpbox.contentLeft()
+  local shift = FRAME - cx
   local mc = b.object:child("textMC")
+  if export == "CommandHelpTitle" and frame ~= "None" and shift ~= 0 then
+    local icon = b.object:child("categoryIcon")
+    if icon then
+      icon.x = icon.x + shift
+    end
+    if mc then
+      mc.x = mc.x + shift
+    end
+  end
   if mc then
     -- (E225 12-11, UI-1: Q7 / Q16) its hot key shown when it has one ("_noHotKey": the script's HideHotKeyText)
     mc:gotoAndStop(hotKey and 1 or "_noHotKey")
@@ -279,6 +340,7 @@ local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E
   end
   local band = b.object:child("background")
   if band then
+    band.x = shift
     band.scaleX = width / 100
     band.color = bandColor or TITLE_BAND   -- (E225 12-11: an ability's by its kind, Q16)
   end
@@ -288,12 +350,20 @@ local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E
 end
 
 local function costBlocks(spec)
+  local energyBgOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HELPBOX_ENERGY_BG_OLD")
   local cost = add("HelpCost", "cost")
   if cost then
     local f = find(cost.object, "textClip.field")
     setText(f, tostring(spec.cost))
     if f then
       f.textColor = spec.afford == false and CANT_AFFORD or nil
+    end
+    if energyBgOn then
+      local bg = cost.object:child("background")
+      if bg then
+        bg.x = FRAME - helpbox.contentLeft()
+        bg.scaleX = (helpbox.boxWidth() - 2 * FRAME) / 100
+      end
     end
     cost.height = function()
       return ROW
@@ -304,8 +374,30 @@ local function costBlocks(spec)
     if t then
       local secs = math.floor(spec.time + 0.5)
       setText(find(t.object, "textClip.field"), string.format("%d:%02d", math.floor(secs / 60), secs % 60))
+      if energyBgOn then
+        local bg = t.object:child("background")
+        if bg then
+          bg.visible = false
+        end
+      end
       t.beside = true
       t.x = TIME_X
+    end
+  end
+  if energyBgOn and spec.energy and spec.energy > 0 then
+    local e = add("HelpEnergy", "energy")
+    if e then
+      local ef = find(e.object, "textClip.field")
+      setText(ef, tostring(spec.energy))
+      if ef then
+        ef.textColor = spec.energyAfford == false and CANT_AFFORD or nil
+      end
+      local bg = e.object:child("background")
+      if bg then
+        bg.visible = false
+      end
+      e.beside = true
+      e.x = ENERGY_X
     end
   end
 end
@@ -354,18 +446,73 @@ local function meterBlock(spec)
   end
   field("productionLabelField", ui.string("TOOLTIP:EnergyMeterProductionLabel") or "Energy Production:")
   field("consumptionLabelField", ui.string("TOOLTIP:EnergyMeterConsumptionLabel") or "Energy Consumption:")
+  local values = {}
+  local initCx = helpbox.contentLeft()
   for _, name in ipairs({ "productionValueField", "consumptionValueField" }) do
     local f = field(name, tostring(name == "productionValueField" and spec.production or spec.consumption))
+    values[#values + 1] = f
     if f then
-      f.x = METER_WIDTH - 2 * FRAME - 4 - 47    -- (right-aligned, the box as narrow as 07's)
+      f.x = METER_WIDTH - initCx - FRAME - 4 - 47    -- (right-aligned, the box as narrow as 07's)
     end
   end
   local back = o:child("background")
   if back then
+    back.x = FRAME - initCx
     back.scaleX = (METER_WIDTH - 2 * FRAME) / 100
   end
   b.height = function()
     return METER
+  end
+  -- OpenCNC (Playtest-6 #5, HelpBox.tac HelpEnergyMeter's onLoad: the four fields autoSize'd, the labels right-aligned to
+  -- labelX + the wider label, the numbers right-aligned to valueX + the wider number (valueX = labelX + labelWidth + its
+  -- margin 2), the background as wide as that and hidden, the box around it; E2) each layout, from the widths as drawn
+  -- (a field not drawn yet: its letters counted); the fields keep their movie bounds (align 1: the text's right edge is
+  -- the field's x + its right bound less the gutter: 96 for a label, 45 for a number); GGC_RA3_HELPBOX_METER_LAYOUT_OLD=1:
+  -- the fixed 110-unit box, as before (the numbers on the labels' colons)
+  if not helpbox.meterLayoutOn() then
+    return
+  end
+  local labels = { o:child("productionLabelField"), o:child("consumptionLabelField") }
+  if back then
+    back.visible = false
+  end
+  local function widthOf(f)
+    local w = f and f.textWidth
+    if w and w > 0 then
+      return w
+    end
+    w = 0
+    local t = f and f.text or ""
+    t = t:gsub("&[Oo]utline$", "")
+    for _, c in utf8.codes(t) do
+      w = w + (c >= 0x2E80 and 14 or 8)
+    end
+    return w
+  end
+  b.place = function()
+    local lw, vw = 0, 0
+    for _, f in ipairs(labels) do
+      lw = math.max(lw, widthOf(f))
+    end
+    for _, f in ipairs(values) do
+      vw = math.max(vw, widthOf(f))
+    end
+    -- (the movie's labelX 4 in its content 5 in from the box's edge; ours at FRAME: 8, at CONTENT_LEFT=5: 4)
+    local cx = helpbox.contentLeft()
+    local labelRight = (METER_LABEL_X + FRAME - cx) + lw
+    local valueRight = labelRight + METER_GAP + vw
+    for _, f in ipairs(labels) do
+      if f and f.alive then
+        f.x = labelRight - 96
+      end
+    end
+    for _, f in ipairs(values) do
+      if f and f.alive then
+        f.x = valueRight - 45
+      end
+    end
+    -- the box: its content left, the content, the numbers' gutter (4), the box's right margin (5)
+    b.width = math.ceil(cx + valueRight + 4 + 5)
   end
 end
 
@@ -391,7 +538,7 @@ end
 -- the blocks of a spec, made anew
 local function build(spec)
   clear()
-  local inner = (spec.kind == "meter" and METER_WIDTH or WIDTH) - 2 * FRAME
+  local inner = (spec.kind == "meter" and METER_WIDTH or helpbox.boxWidth()) - 2 * FRAME
   if spec.kind == "meter" then
     meterBlock(spec)
   elseif spec.kind == "command" then
@@ -429,6 +576,7 @@ end
 
 -- the blocks one under the other (HelpBuildTime beside HelpCost), the box around them; its size
 local function layout(spec)
+  s.content.x = helpbox.contentLeft()
   local y, last = 0, 0
   for _, b in ipairs(s.blocks) do
     if b.place then
@@ -442,7 +590,14 @@ local function layout(spec)
       y = y + (b.height and b.height() or 0)
     end
   end
-  local w = spec.kind == "meter" and METER_WIDTH or WIDTH
+  local w = spec.kind == "meter" and METER_WIDTH or helpbox.boxWidth()
+  if spec.kind == "meter" then
+    for _, b in ipairs(s.blocks) do
+      if b.width then
+        w = b.width   -- (Playtest-6 #5: as wide as its text)
+      end
+    end
+  end
   local h = y + 2 * FRAME + BOTTOM
   local f = s.frames
   if s.background then
@@ -489,7 +644,8 @@ end
 
 local function keyOf(spec)
   local parts = { spec.kind or "", spec.title or "", spec.category or "", tostring(spec.cost), tostring(spec.afford),
-                  tostring(spec.time), spec.type or "", spec.description or "", spec.hint or "", tostring(spec.production),
+                  tostring(spec.time), tostring(spec.energy), tostring(spec.energyAfford),
+                  spec.type or "", spec.description or "", spec.hint or "", tostring(spec.production),
                   tostring(spec.consumption), spec.hotKey or "", tostring(spec.acquired), spec.acquiredText or "" }   -- (E225)
   for _, p in ipairs(spec.prereqs or {}) do
     parts[#parts + 1] = (p.text or "") .. (p.met and "+" or "-")
@@ -624,17 +780,29 @@ function helpbox.objectSpec(name, opts)
   opts = opts or {}
   local spec = { kind = "object", title = t.displayName, type = str(t.typeDescription), description = str(t.description) }
   if opts.build then
-    if t.prereqMet == false and t.prerequisites and #t.prerequisites > 0 then
-      spec.prereqs = {}
+    local checkAllPrereqs = game and game.ruleSwitch and game.ruleSwitch("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD") == true
+    local list, anyUnmet = nil, false
+    if t.prerequisites and #t.prerequisites > 0 and (t.prereqMet == false or checkAllPrereqs) then
+      list = {}
       for _, p in ipairs(t.prerequisites) do
         local met = p.met or (opts.producer and game.hasUpgrade and game.hasUpgrade(opts.producer, p.name) == true) or false
-        spec.prereqs[#spec.prereqs + 1] = { text = p.displayName or str(p.key) or p.name, met = met }
+        if not met then
+          anyUnmet = true
+        end
+        list[#list + 1] = { text = p.displayName or str(p.key) or p.name, met = met }
       end
+    end
+    if list and (t.prereqMet == false or anyUnmet) then
+      spec.prereqs = list
     else
       spec.cost = opts.cost or t.cost or 0
       local p = me()
       spec.afford = not p or (p.money or 0) >= spec.cost
       spec.time = t.buildTime
+      if (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HELPBOX_ENERGY_BG_OLD")) and (t.energy or 0) < 0 then
+        spec.energy = -t.energy
+        spec.energyAfford = not p or ((p.powerProduced or 0) - (p.powerConsumed or 0)) >= spec.energy
+      end
     end
   end
   return spec
@@ -651,6 +819,24 @@ function helpbox.upgradeSpec(cmd)
   if cmd.why == "already had" then
     spec.acquired = true
     spec.acquiredText = ui.string("TOOLTIP:AlreadyPurchaseHeading") or "Already Purchased"
+    return spec
+  end
+  -- (GGC_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x00AD8B50 -> 0x00AD8BC0 -> 0x00ACE630 -> 0x00AC81B0, E1 + E2) unmet upgrade prerequisites
+  -- show HelpPrerequisites in place of Cost & BuildTime
+  if (not game or not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD")) and
+     cmd.prerequisites and #cmd.prerequisites > 0 and cmd.prereqMet == false then
+    local list, anyUnmet = {}, false
+    for _, p in ipairs(cmd.prerequisites) do
+      local met = p.met == true
+      if not met then
+        anyUnmet = true
+      end
+      list[#list + 1] = { text = str(p.key) or p.displayName or p.name, met = met }
+    end
+    if anyUnmet then
+      spec.prereqs = list
+      return spec
+    end
   end
   if cmd.cost and cmd.why ~= "already had" then   -- (E225 12-11: was cmd.cost)
     spec.cost = cmd.cost
@@ -670,10 +856,16 @@ function helpbox.commandSpec(button, category, hotKeySlot)   -- (E225 12-11: hot
            description = str(button.description), hotKey = hotKeySlot and helpbox.hotKeyText(hotKeySlot) or nil }
 end
 
--- OpenCNC (E225 12-11, UI-1: Q7 / Q16) a hot key as the box shows it: TOOLTIP:HotKeyNameFormat ("(%s)") with the player's key of the
--- slot (game.hotKeys; its modifiers "Ctrl+", "Alt+", "Shift+": STAND-IN, E0); nil when the slot has none
+-- OpenCNC (E225 12-11, UI-1: Q7 / Q16; Phase 3, 0xB9A930 / 0x876D50) a hot key as the box shows it: TOOLTIP:HotKeyNameFormat ("(%s)")
+-- formatted via HOTKEY:Separator and HOTKEY:KEY_* (game.hotKeyDisplay when GGC_RA3_TACTICAL_UI_DATA_OLD unset); nil when unassigned
 function helpbox.hotKeyText(slot)
-  if not slot or not game.hotKeys then
+  if not slot then
+    return nil
+  end
+  if game.hotKeyDisplay and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_UI_DATA_OLD")) then
+    return game.hotKeyDisplay(slot)
+  end
+  if not game.hotKeys then
     return nil
   end
   for _, b in ipairs(game.hotKeys()) do

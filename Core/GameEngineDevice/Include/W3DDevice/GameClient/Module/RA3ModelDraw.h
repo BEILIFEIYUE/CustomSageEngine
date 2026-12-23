@@ -128,7 +128,7 @@ public:
 	// WeaponBoneDrawInterface: the weapons' bones
 	virtual Bool getProjectileLaunchOffset(const ModelConditionFlags& condition, WeaponSlotType wslot, Int specificBarrelToUse,
 		Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos) const override;
-	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed,
+	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed,
 		const Coord3D* victimPos, Real damageRadius) override;
 	virtual Int getBarrelCount(WeaponSlotType wslot) const override;
 	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
@@ -139,7 +139,7 @@ public:
 	virtual Int getRA3DrawIndex() const override;
 	virtual Int getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const override;
-	virtual Bool ra3ChainsModules() const override;
+	virtual Bool chainsModules() const override;
 
 	enum RenderPass { RENDER_OPAQUE = 1, RENDER_BLENDED = 2, RENDER_SHADOW = 4, RENDER_OUTLINE = 8 };
 	/// draws one kind of parts of every RA3 model in view this frame (from the scene's flush)
@@ -186,6 +186,10 @@ public:
 	void showPart(const char *name, Bool show);
 	/// (E153 12-05, package 9B Lua: LUA-3) a part shown (1) or hidden (0) for good by showPart, -1 never set
 	Int partShown(const char *name) const;
+	/// (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) sets or queries bone visibility override
+	void setDestructionBone(const char *boneName, Bool show);
+	Int destructionBoneShown(const char *boneName) const;
+	Bool hasSubObject(const char *name) const;
 	/// (R10.11) whether a drawable's RA3 models may show in the camera's view (their bounds where the drawable is now);
 	/// true for one not drawn yet (its model not known), one drawn otherwise. For the drawables of the wider region of
 	/// Red Alert 3's view (W3DView::getAxisAlignedViewRegion) outside Zero Hour's

@@ -59,16 +59,21 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
-#include "GameLogic/Module/RA3Construction.h"
+#include "GameLogic/Module/RA3ConstructionQueue.h"
+#include "GameLogic/Module/RA3StructureSellUpdate.h"
+#include "GameLogic/Module/RA3RepairUpdate.h"
+#include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <map>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -115,7 +120,7 @@ Real healthOf(const Object *o)
 Bool capturesIt(const Object *unit, const Object *target)
 {
 	const ContainModuleInterface *c = target ? target->getContainFor(unit, TRUE) : nullptr;
-	return c && c->isRA3EngineerContain() && c->isValidContainerFor(unit, TRUE);
+	return c && RA3OpenContain::isEngineerContain(c) && c->isValidContainerFor(unit, TRUE);
 }
 
 } // namespace
@@ -198,7 +203,7 @@ void RA3AIPlayer::deployMCV( Object *mcv )
 	if (!ai || mcv->isDisabled() || usingPower(mcv) || mcv->getContainedBy())
 		return;
 	const RA3AI::Unpacks &u = unpacksOf(mcv->getTemplate());
-	SpecialPowerModuleInterface *spm = u.building ? mcv->getSpecialPowerModule(u.power) : nullptr;
+	RA3SpecialPowerModule *spm = u.building ? RA3ObjectExtension::specialPowerModule(mcv, u.power) : nullptr;
 	if (!spm || !spm->isReady())
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -273,7 +278,8 @@ void RA3AIPlayer::updateEmergencies()
 	m_nextEmergencies = now + EMERGENCY_FRAMES;
 	const Int was = m_emergency;
 	m_emergency = 0;
-	if (!m_army || !m_openingDone || m_player->isRA3RedAlert())
+	const Bool campNew = m_campaignMode && RA3AI::campaignSkirmishAINew();
+	if (!m_army || (!m_openingDone && !campNew) || m_player->isRA3RedAlert())
 		return;
 	look();
 	const RA3AI::Personality &p = *m_personality;
@@ -339,20 +345,24 @@ void RA3AIPlayer::updateEmergencies()
 	}
 
 	// its MCVs: unpacked, once no operation has taken them for a while
-	for (Object *mcv : mcvs)
-	{
-		auto it = m_mcvSeen.find(mcv->getID());
-		if (it == m_mcvSeen.end())
+	if (!campNew || (m_buildStarted && m_mgrEnabled[MGR_BASE_BUILDER]))
+		for (Object *mcv : mcvs)
 		{
-			m_mcvSeen[mcv->getID()] = now;
-			continue;
+			if (!isUnitRecruitable(mcv))
+				continue;
+			auto it = m_mcvSeen.find(mcv->getID());
+			if (it == m_mcvSeen.end())
+			{
+				m_mcvSeen[mcv->getID()] = now;
+				continue;
+			}
+			if (now >= it->second + MCV_WAIT && !inOperation(mcv->getID()))
+				deployMCV(mcv);
 		}
-		if (now >= it->second + MCV_WAIT && !inOperation(mcv->getID()))
-			deployMCV(mcv);
-	}
 
 	// no construction yard, no MCV: one made (saving for it meanwhile)
-	if (p.view.flag("EmergencyManagerHandleNoConyardAtDifficulty", m_level) && yards == 0 && pendingYards == 0 && mcvs.empty() &&
+	if ((!campNew || (m_buildStarted && m_mgrEnabled[MGR_BASE_BUILDER] && m_mgrEnabled[MGR_UNIT_BUILDER])) &&
+	    p.view.flag("EmergencyManagerHandleNoConyardAtDifficulty", m_level) && yards == 0 && pendingYards == 0 && mcvs.empty() &&
 	    !makingMCV)
 	{
 		Bool could = FALSE;
@@ -391,7 +401,8 @@ void RA3AIPlayer::updateEmergencies()
 	}
 
 	// the construction yard in danger: packed up
-	if (p.view.flag("EmergencyManagerHandleConyardInDangerAtDifficulty", m_level) && (m_packedFrame == 0 || now >= m_packedFrame + PACK_AGAIN))
+	if ((!campNew || (m_buildStarted && m_mgrEnabled[MGR_BASE_BUILDER])) &&
+	    p.view.flag("EmergencyManagerHandleConyardInDangerAtDifficulty", m_level) && (m_packedFrame == 0 || now >= m_packedFrame + PACK_AGAIN))
 	{
 		const Real attackTime = p.view.real("ConyardInDangerEmergencyUnderAttackTime", 10.0f);
 		const Real health = p.view.real("ConyardInDangerEmergencyHealthPercent", 0.5f);
@@ -399,7 +410,7 @@ void RA3AIPlayer::updateEmergencies()
 		for (Object *yard : yardObjs)
 		{
 			const RA3AI::Unpacks &pk = packsOf(yard->getTemplate());
-			SpecialPowerModuleInterface *spm = pk.building ? yard->getSpecialPowerModule(pk.power) : nullptr;
+			RA3SpecialPowerModule *spm = pk.building ? RA3ObjectExtension::specialPowerModule(yard, pk.power) : nullptr;
 			if (!spm || !spm->isReady() || usingPower(yard) || yard->isDisabled())
 				continue;
 			const Bool hurt = hitWithin(yard, attackTime) && healthOf(yard) < health;
@@ -423,7 +434,8 @@ void RA3AIPlayer::updateEmergencies()
 	}
 
 	// no income: a refinery begun (while there is a place for one), a miner made; the rest waits
-	if (p.view.flag("EmergencyManagerHandleNoIncomeAtDifficulty", m_level) && (refineries == 0 || miners == 0))
+	if ((!campNew || (m_buildStarted && m_mgrEnabled[MGR_ECONOMY_BUILDER])) &&
+	    p.view.flag("EmergencyManagerHandleNoIncomeAtDifficulty", m_level) && (refineries == 0 || miners == 0))
 	{
 		std::vector<const Object *> nodes;
 		if (refineries == 0)
@@ -497,7 +509,7 @@ void RA3AIPlayer::updateEmergencies()
 			for (Object *u : m_mine)
 			{
 				AIUpdateInterface *ai = u->getAI();
-				if (!ai || !u->isKindOf(KINDOF_CAN_ATTACK) || u->isKindOf(KINDOF_HARVESTER) || unpacksOf(u->getTemplate()).building ||
+				if (!ai || !isUnitRecruitable(u) || !u->isKindOf(KINDOF_CAN_ATTACK) || u->isKindOf(KINDOF_HARVESTER) || unpacksOf(u->getTemplate()).building ||
 				    u->getContainedBy() || u->isDisabled() || !ai->isIdle() || inOperation(u->getID()) || m_dodging.count(u->getID()) ||
 				    distance2(*u->getPosition(), at) > radius * radius)
 					continue;
@@ -531,8 +543,9 @@ void RA3AIPlayer::updateEmergencies()
 		}
 	}
 
-	// (RepairBuildingsAtDifficulty) its damaged buildings repaired (the repair switch: it costs), not while it has no income
-	if (p.repairBuildings && !(m_emergency & EM_NO_INCOME))
+	// (RepairBuildingsAtDifficulty / SKIRMISH_AI_USE_REPAIRS) its damaged buildings repaired (the repair switch: it costs), not while it has no income
+	const Bool allowRepairs = campNew ? m_useRepairs : (p.repairBuildings && (!RA3AI::campaignSkirmishAINew() || m_useRepairs));
+	if (allowRepairs && !(m_emergency & EM_NO_INCOME))
 	{
 		Int started = 0;
 		for (const Seen &s : m_seen)

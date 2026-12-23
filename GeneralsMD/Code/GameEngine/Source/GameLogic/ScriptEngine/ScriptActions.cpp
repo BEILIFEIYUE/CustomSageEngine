@@ -68,11 +68,13 @@
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/CaveContain.h"
 #include "GameLogic/Module/CommandButtonHuntUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DeliverPayloadAIUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/RA3OreNodeBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/TransportContain.h"
 #include "GameLogic/Module/MobNexusContain.h"
@@ -86,6 +88,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 
 // Kind of hacky, but we need to dance on the guts of the terrain.
@@ -585,6 +588,8 @@ void ScriptActions::doCreateReinforcements(const AsciiString& team, const AsciiS
 				obj = TheThingFactory->newObject( unitTemplate, theTeam );
 				if( obj )
 				{
+					if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+						RA3ObjectExtension::setPurchasePrice(obj, (Real)unitTemplate->calcCostToBuild(obj->getControllingPlayer()));
 					/// @todo - have better positioning for reinforcement units.
 					pos.x = origin.x + 2.25*(j)*obj->getGeometryInfo().getMajorRadius();
 					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
@@ -1005,6 +1010,8 @@ void ScriptActions::doCreateObject(const AsciiString& objectName, const AsciiStr
 		Object *obj = TheThingFactory->newObject( thingTemplate, theTeam );
 		if( obj )
 		{
+			if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+				RA3ObjectExtension::setPurchasePrice(obj, (Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
 			if (objectName != m_unnamedUnit) {
 				obj->setName(objectName);
 				if (pOldObj || TheScriptEngine->didUnitExist(objectName)) {
@@ -1196,6 +1203,8 @@ void ScriptActions::createUnitOnTeamAt(const AsciiString& unitName, const AsciiS
 		Object *obj = TheThingFactory->newObject( thingTemplate, theTeam );
 		if( obj )
 		{
+			if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+				RA3ObjectExtension::setPurchasePrice(obj, (Real)thingTemplate->calcCostToBuild(obj->getControllingPlayer()));
 			if (unitName != m_unnamedUnit) {
 				obj->setName(unitName);
 				if (pOldObj || TheScriptEngine->didUnitExist(unitName)) {
@@ -3940,13 +3949,13 @@ void ScriptActions::doSetStoppingDistance(const AsciiString& team, Real stopping
 			Object *obj = iter.cur();
 
 			AIUpdateInterface *aiUpdate = obj->getAIUpdateInterface();
-			if (!aiUpdate || !aiUpdate->getCurLocomotor()) {
+			if (!aiUpdate || !aiUpdate->hasCurLocomotor()) {
 				return;
 			}
 
 			if (stoppingDistance >= 0.5f)
 			{
-				aiUpdate->getCurLocomotor()->setCloseEnoughDist(stoppingDistance);
+				aiUpdate->setCurLocomotorCloseEnoughDist(stoppingDistance);
 			}
 		}
 	}
@@ -3973,13 +3982,13 @@ void ScriptActions::doNamedSetStoppingDistance(const AsciiString& unit, Real sto
 	if (theObj)
 	{
 		AIUpdateInterface *aiUpdate = theObj->getAIUpdateInterface();
-		if (!aiUpdate || !aiUpdate->getCurLocomotor()) {
+		if (!aiUpdate || !aiUpdate->hasCurLocomotor()) {
 			return;
 		}
 
 		if (stoppingDistance >= 0.5f)
 		{
-			aiUpdate->getCurLocomotor()->setCloseEnoughDist(stoppingDistance);
+			aiUpdate->setCurLocomotorCloseEnoughDist(stoppingDistance);
 		}
 	}
 }
@@ -5195,6 +5204,11 @@ void ScriptActions::doSetWarehouseValue( const AsciiString& warehouseName, Int c
 		return;
 	}
 
+	if ( RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj ) )
+	{
+		oreNode->setCashValue( cashValue );
+		return;
+	}
 	static const NameKeyType warehouseModuleKey = TheNameKeyGenerator->nameToKey( "SupplyWarehouseDockUpdate" );
 	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate *)obj->findUpdateModule( warehouseModuleKey );
 	if( warehouseModule == nullptr )
@@ -6614,7 +6628,7 @@ void ScriptActions::doNamedSetTrainHeld( const AsciiString &locoName, const Bool
 void ScriptActions::executeAction( ScriptAction *pAction )
 {
 	// OpenCNC (S-B step 2): a script action's unit orders go through the repeated-command filter (the original's 787500)
-	AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
+	RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope;
 	switch (pAction->getActionType()) {
 		default:
 			DEBUG_CRASH(("Unknown ScriptAction type %d", pAction->getActionType())); return;

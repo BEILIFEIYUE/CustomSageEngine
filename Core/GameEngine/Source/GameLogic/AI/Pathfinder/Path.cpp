@@ -771,7 +771,7 @@ inline Bool isReallyClose(const Coord3D& a, const Coord3D& b)
  */
 void Path::computePointOnPath(
 	const Object* obj,
-	const LocomotorSet& locomotorSet,
+	const PathfindLocoProps& locomotorSet,
 	const Coord3D& pos,
 	ClosestPointOnPathInfo& out
 )

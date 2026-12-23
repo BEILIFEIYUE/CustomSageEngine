@@ -1,0 +1,121 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3PhysicsBehavior.h
+// Standalone Red Alert 3 / Uprising PhysicsBehavior module (PhysicsBehavior.xsd).
+
+#pragma once
+
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/RA3Ballistic.h"
+
+class RA3FXList;
+class Object;
+class WeaponTemplate;
+
+//-------------------------------------------------------------------------------------------------
+class RA3PhysicsBehaviorModuleData : public PhysicsBehaviorModuleData
+{
+public:
+	Real m_gravityMultiplier;               ///< GravityMultiplier (1.0; aircraft 30.0)
+	RA3Ballistic::Shape m_shape;            ///< FirstHeight/SecondHeight, FirstPercentIndent/SecondPercentIndent, Bounce*, CurveFlattenMinDist, IgnoreTerrainHeight
+	Bool m_tumbleRandomly;                  ///< TumbleRandomly
+	Real m_maxRotationVelocity[3];          ///< MaxXRotationVelocity, MaxYRotationVelocity, MaxZRotationVelocity (degrees/sec, default 360)
+	Bool m_orientToFlightPath;              ///< OrientToFlightPath
+	Bool m_ra3AllowBouncing;                ///< AllowBouncing (RA3 ballistic curve bounce)
+	Int m_bounceCount;                      ///< BounceCount (default 2)
+	Real m_bounceDistance;                  ///< BounceDistance (default 5.0)
+	const RA3FXList *m_groundHitFX;            ///< GroundHitFX
+	const RA3FXList *m_groundBounceFX;         ///< GroundBounceFX
+	UnsignedInt m_shockStunnedTimeLow;      ///< ShockStunnedTimeLow
+	UnsignedInt m_shockStunnedTimeHigh;     ///< ShockStunnedTimeHigh
+	UnsignedInt m_shockStandingTime;        ///< ShockStandingTime
+
+	RA3PhysicsBehaviorModuleData();
+	static void buildFieldParse(MultiIniFieldParse &p);
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3PhysicsBehavior : public PhysicsBehavior
+{
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3PhysicsBehavior, "RA3PhysicsBehavior" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3PhysicsBehavior, RA3PhysicsBehaviorModuleData )
+
+public:
+	RA3PhysicsBehavior( Thing *thing, const ModuleData *moduleData );
+	// virtual destructor prototype defined by MemoryPoolObject
+
+	static Int getInterfaceMask() { return PhysicsBehavior::getInterfaceMask(); }
+
+	static RA3PhysicsBehavior *of(Object *obj);
+	static const RA3PhysicsBehavior *of(const Object *obj);
+
+	// PhysicsBehavior / UpdateModule / CollideModuleInterface overrides
+	virtual UpdateSleepTime update() override;
+	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
+	virtual void applyMotiveForce( const Coord3D *force ) override;
+	virtual void resetDynamicPhysics() override;
+	virtual Real getGravity() const override;
+
+	// Red Alert 3 ballistic flight (P2, 1.12 PhysicsBehavior) & FlingObject / FALL_TO_GROUND descent
+	static Bool ra3Ballistic(const Object *obj);
+	Bool ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher = nullptr, const WeaponTemplate *landWeapon = nullptr);
+	Coord3D ra3LaunchWithVelocity(const Coord3D &v, Object *launcher, const WeaponTemplate *landWeapon, Bool randomYaw);
+	void ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0, Bool straightOnly = FALSE);
+	Bool ra3FlungTo(Coord3D &out) const;
+	Bool ra3CanLocomotorDescend() const;
+	void ra3StartLocomotorDescent(const Coord3D &goal);
+	void ra3AbortFlight();
+	Bool ra3InFlight() const;
+	UnsignedInt ra3FlightFramesLeft() const;
+	void ra3SetTumble(Bool on);
+	void ra3SetKillOnLand();
+	void ra3SetOrientToFlight(Bool on);
+	void ra3SetReleaseHeldOnLand();
+
+	// Red Alert 3 mover pose wakeup & vehicle-style crush timer
+	void ra3WakeForMoverPose() { setWakeFrame(getObject(), (UpdateSleepTime)0); }
+	Bool ra3StartVehicleCrush(Object *crusher);
+
+protected:
+	virtual Int getUpdatePhaseSlot() const override;
+	virtual UpdateSleepTime calcSleepTime() const override;
+
+	Bool checkForRA3OverlapCollision(Object *other);
+
+	struct RA3Flight;
+	RA3Flight &ra3Flight();
+	UpdateSleepTime ra3FlightUpdate();
+	UpdateSleepTime ra3SpecialFlightUpdate();
+	void ra3StartCurveInternal(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon);
+	void ra3BuildCurve(Bool recount, Real apex);
+	void ra3InitTumble();
+	void ra3Step();
+	void ra3CurveEnd();
+	void ra3Bounce();
+	void ra3Finish(Bool keepMatrix);
+	void ra3XferFlight(Xfer *xfer);
+	void ra3MoverPose(Matrix3D &mtx, const Coord3D &prevPos);
+
+private:
+	Coord3D m_motiveAccel;
+	UnsignedInt m_motiveFrame;
+	RA3Flight *m_flight;
+	UnsignedInt m_crushKillFrame;
+	ObjectID m_crushKiller;
+};

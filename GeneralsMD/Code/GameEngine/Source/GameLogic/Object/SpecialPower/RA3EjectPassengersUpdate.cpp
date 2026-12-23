@@ -22,19 +22,19 @@
 #include "Common/LogicSwitch.h"
 
 
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
-#include "GameLogic/Module/RA3StancesBehavior.h"	// RA3RunOffMapBehavior
+#include "GameLogic/Module/RA3RunOffMapBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 
 #include <algorithm>
@@ -43,6 +43,7 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E179 12-06, M-13's rest) Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E179 12-06, the command give-back package: M-13's rest; claude_docs/pkg_cmdrestore_1206.md) with Options'
@@ -65,13 +66,14 @@ void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_specialPowerTemplate) },
 		{ "StartAbilityRange", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_startAbilityRange) },
 		{ "TimePerPassenger", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_timePerPassenger) },
 		{ "Speed", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_speed) },
 		{ "Height", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_height) },
 		{ "ApexHeight", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_apexHeight) },
-		{ "EjectionFX", INI::parseFXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
+		{ "Radius", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_radius) },
+		{ "EjectionFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
 		{ "EjectionBoneName", INI::parseAsciiString, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneName) },
 		{ "EjectionBoneOffset", INI::parseCoord3D, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneOffset) },
 		{ "RunOffMapWhenDone", INI::parseBool, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_runOffMapWhenDone) },
@@ -82,9 +84,27 @@ void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	p.add(dataFieldParse);
 }
 
+namespace
+{
+struct OrphanedFlight
+{
+	ObjectID passengerId = INVALID_ID;
+	ObjectID launcherId = INVALID_ID;
+	UnsignedInt landFrame = 0;
+	Coord3D landPos = {0.0f, 0.0f, 0.0f};
+	Coord3D fromPos = {0.0f, 0.0f, 0.0f};
+	UnsignedInt startFrame = 0;
+	UnsignedInt fallFrame = 0;
+	Real topZ = 0.0f;
+	Real apexHeight = 0.0f;
+	UnsignedInt handedOffFrame = 0;
+};
+std::vector<OrphanedFlight> s_orphanedFlights;
+} // namespace
+
 //-------------------------------------------------------------------------------------------------
 RA3EjectPassengersUpdate::RA3EjectPassengersUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_targeted(FALSE), m_nextEject(0), m_ejected(0),
+	: UpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_targeted(FALSE), m_nextEject(0), m_ejected(0),
 	  m_moving(FALSE)
 {
 	m_targetPos.zero();
@@ -94,12 +114,89 @@ RA3EjectPassengersUpdate::RA3EjectPassengersUpdate( Thing *thing, const ModuleDa
 //-------------------------------------------------------------------------------------------------
 RA3EjectPassengersUpdate::~RA3EjectPassengersUpdate()
 {
+	handOffOrphanedFlights();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::onDelete()
+{
+	handOffOrphanedFlights();
+	UpdateModule::onDelete();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::handOffOrphanedFlights()
+{
+	if (m_flying.empty())
+		return;
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	const Real apex = d ? d->m_apexHeight : 0.0f;
+	const Object *obj = getObject();
+	const ObjectID launcherId = obj ? obj->getID() : INVALID_ID;
+	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
+	for (const Flying &f : m_flying)
+	{
+		OrphanedFlight of;
+		of.passengerId = f.id;
+		of.launcherId = launcherId;
+		of.landFrame = f.landFrame;
+		of.landPos = f.landPos;
+		of.fromPos = f.fromPos;
+		of.startFrame = f.startFrame;
+		of.fallFrame = f.fallFrame;
+		of.topZ = f.topZ;
+		of.apexHeight = apex;
+		of.handedOffFrame = now;
+		s_orphanedFlights.push_back(of);
+	}
+	m_flying.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::clearOrphanedFlights()
+{
+	s_orphanedFlights.clear();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::updateOrphanedFlights()
+{
+	if (s_orphanedFlights.empty() || !TheGameLogic)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (size_t i = 0; i < s_orphanedFlights.size();)
+	{
+		const OrphanedFlight &of = s_orphanedFlights[i];
+		Flying f;
+		f.id = of.passengerId;
+		f.landFrame = of.landFrame;
+		f.landPos = of.landPos;
+		f.fromPos = of.fromPos;
+		f.startFrame = of.startFrame;
+		f.fallFrame = of.fallFrame;
+		f.topZ = of.topZ;
+		if (now >= of.landFrame)
+		{
+			if (Object *p = TheGameLogic->findObjectByID(of.passengerId))
+				if (!p->isEffectivelyDead())
+					landPassenger(p, of.landPos, of.launcherId);
+			s_orphanedFlights.erase(s_orphanedFlights.begin() + static_cast<ptrdiff_t>(i));
+		}
+		else
+		{
+			if (!hiddenFlight())
+				if (Object *p = TheGameLogic->findObjectByID(of.passengerId))
+					if (!p->isEffectivelyDead())
+						moveFlyingWithApex(p, f, of.apexHeight, now);
+			++i;
+		}
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 /** Its special power: at a place (the man-cannon), or none (below it). Only with passengers. */
 //-------------------------------------------------------------------------------------------------
-Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
+Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate,
 	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
 {
 	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
@@ -115,9 +212,13 @@ Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowe
 	m_nextEject = TheGameLogic->getFrame();
 	m_ejected = 0;
 	m_moving = FALSE;
+	const UnsignedInt initCount = contain->getContainCount();
+	m_ejectAngle = 0.0f;
+	m_stepAngle = initCount > 0 ? (2.0f * PI / (Real)initCount) : 0.0f;
+	m_cooldownTriggered = FALSE;
 	if (ra3EjectRestore(d))	// (rules 4, E179 12-06, M-13's rest: the family's 0x55)
 		if (AIUpdateInterface *ai = obj->getAI())
-			ai->ra3StoreCommand();
+			RA3AIUpdateInterface::fromAI(ai)->ra3StoreCommand();
 	setWakeFrame(obj, UPDATE_SLEEP_NONE);
 	return TRUE;
 }
@@ -132,18 +233,45 @@ Bool RA3EjectPassengersUpdate::hiddenFlight()
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3EjectPassengersUpdate::callOffOnCommand()
+{
+	if (!Pathfinder::ra3EjectSurfaceFifoOn() || m_state == STATE_IDLE)
+		return;
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	if (RA3SpecialAbilityUpdate::optParseOn() && ((d->m_abilityOptions[0] >> 12) & 1u) != 0)
+		return;
+	m_state = STATE_IDLE;
+	m_moving = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Out of play while it flies: held, not to be targeted or chosen, nor bumped into (GGC_RA3_EJECT_HIDDEN=1: hidden) */
 //-------------------------------------------------------------------------------------------------
 static void setFlying( Object *passenger, Bool on )
 {
-	passenger->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
-	if (on)
+	const Bool selOld = GGC_LOGIC_ENV("GGC_RA3_PARACHUTE_SELECT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PARACHUTE_SELECT_OLD")[0] == '1';
+	if (!Pathfinder::ra3Rules4Game() || selOld)
 	{
-		passenger->setDisabled(DISABLED_HELD);
-		TheGameLogic->deselectObject(passenger, PLAYERMASK_ALL, TRUE);
+		passenger->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
+		if (on)
+		{
+			passenger->setDisabled(DISABLED_HELD);
+			TheGameLogic->deselectObject(passenger, PLAYERMASK_ALL, TRUE);
+		}
+		else
+			passenger->clearDisabled(DISABLED_HELD);
 	}
 	else
-		passenger->clearDisabled(DISABLED_HELD);
+	{
+		passenger->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS), on);
+		if (on)
+			passenger->setDisabled(DISABLED_FREEFALL);
+		else
+		{
+			passenger->clearDisabled(DISABLED_FREEFALL);
+			passenger->clearDisabled(DISABLED_HELD);
+		}
+	}
 	if (Drawable *draw = passenger->getDrawable())
 		draw->setDrawableHidden(on && RA3EjectPassengersUpdate::hiddenFlight());
 	if (!on)
@@ -155,16 +283,15 @@ static void setFlying( Object *passenger, Bool on )
 	(ApexHeight more in the middle), LAUNCHED (the conscript's MCNA); then straight down under its parachute, PARACHUTING
 	(MCNC, its ParachuteDraw), as the original's f4016-4074. Its physics kept still (it is moved here) */
 //-------------------------------------------------------------------------------------------------
-void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, UnsignedInt now ) const
+void RA3EjectPassengersUpdate::moveFlyingWithApex( Object *passenger, const Flying &f, Real apexHeight, UnsignedInt now )
 {
-	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
 	Coord3D pos;
 	if (now < f.fallFrame)
 	{
 		const Real t = (Real)(now - f.startFrame) / (Real)(f.fallFrame > f.startFrame ? f.fallFrame - f.startFrame : 1);
 		pos.x = f.fromPos.x + (f.landPos.x - f.fromPos.x) * t;
 		pos.y = f.fromPos.y + (f.landPos.y - f.fromPos.y) * t;
-		pos.z = f.fromPos.z + (f.topZ - f.fromPos.z) * t + d->m_apexHeight * 4.0f * t * (1.0f - t);
+		pos.z = f.fromPos.z + (f.topZ - f.fromPos.z) * t + apexHeight * 4.0f * t * (1.0f - t);
 		passenger->setModelConditionFlags(MAKE_MODELCONDITION_MASK(MODELCONDITION_LAUNCHED));
 	}
 	else
@@ -181,34 +308,69 @@ void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, U
 		phys->resetDynamicPhysics();
 }
 
+void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, UnsignedInt now ) const
+{
+	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
+	moveFlyingWithApex(passenger, f, d->m_apexHeight, now);
+}
+
 //-------------------------------------------------------------------------------------------------
 /** The next passenger out: to the place (spread around it), or below it */
 //-------------------------------------------------------------------------------------------------
-void RA3EjectPassengersUpdate::ejectOne()
+Bool RA3EjectPassengersUpdate::ejectOne()
 {
 	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
 	Object *obj = getObject();
 	ContainModuleInterface *contain = obj->getContain();
 	const ContainedItemsList *items = contain ? contain->getContainedItemsList() : nullptr;
 	if (!items || items->empty())
-		return;
+		return FALSE;
 	Object *passenger = items->front();
-	contain->removeFromContain(passenger, TRUE);
 	const UnsignedInt now = TheGameLogic->getFrame();
-	// (around the place: each one a little apart; the first in the middle)
+	const Bool fifoGate = Pathfinder::ra3EjectSurfaceFifoOn();
 	Coord3D land = m_targeted ? m_targetPos : *obj->getPosition();
-	if (m_ejected > 0)
+	if (fifoGate)
 	{
-		const Real angle = (Real)m_ejected * 2.4f, r = 12.0f + 4.0f * (Real)(m_ejected % 4);
-		land.x += r * DETMATH_cosf(angle);
-		land.y += r * DETMATH_sinf(angle);
+		if (!m_cooldownTriggered)
+		{
+			if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPowerTemplate))
+				spm->markSpecialPowerTriggered(&m_targetPos);
+			m_cooldownTriggered = TRUE;
+		}
+		if (d->m_radius != 0.0f)
+		{
+			land.x += d->m_radius * DETMATH_cosf(m_ejectAngle);
+			land.y += d->m_radius * DETMATH_sinf(m_ejectAngle);
+		}
+		m_ejectAngle += m_stepAngle;
+		land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
+		if (Pathfinder::ra3LandingSurfaceKillOn())
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
+				land.z = waterZ;
+		}
+		if (TheAI && !TheAI->pathfinder()->ra3EjectDropCellLegal(obj, passenger, land))
+			return FALSE;
+		contain->removeFromContain(passenger, TRUE);
 	}
-	land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
-	if (Pathfinder::ra3LandingSurfaceKillOn())
+	else
 	{
-		Real waterZ = 0.0f;
-		if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
-			land.z = waterZ;
+		contain->removeFromContain(passenger, TRUE);
+		// (around the place: each one a little apart; the first in the middle)
+		if (m_ejected > 0)
+		{
+			const Real angle = (Real)m_ejected * 2.4f, r = 12.0f + 4.0f * (Real)(m_ejected % 4);
+			land.x += r * DETMATH_cosf(angle);
+			land.y += r * DETMATH_sinf(angle);
+		}
+		land.z = TheTerrainLogic->getGroundHeight(land.x, land.y);
+		if (Pathfinder::ra3LandingSurfaceKillOn())
+		{
+			Real waterZ = 0.0f;
+			if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
+				land.z = waterZ;
+		}
 	}
 	// how long it is in the air: the man-cannon's flight at Speed (a Red Alert 3 frame is two of ours); a paratrooper's
 	// fall from Height at about 75 a second
@@ -221,23 +383,44 @@ void RA3EjectPassengersUpdate::ejectOne()
 	}
 	else
 		flight = (UnsignedInt)(d->m_height / 2.5f) + 1;
+	const char *manCannonOld = GGC_LOGIC_ENV("GGC_RA3_MANCANNON_FX_BONE_OLD");
+	const Bool exactBoneFX = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		!(manCannonOld != nullptr && manCannonOld[0] == '1');
+	Matrix3D ejectMtx = *obj->getTransformMatrix();
+	Coord3D bonePos = *obj->getPosition();
+	Bool hasEjectBone = FALSE;
+	if (!d->m_ejectionBoneName.isEmpty() && obj->getDrawable())
+	{
+		if (obj->getSingleLogicalBonePosition(d->m_ejectionBoneName.str(), &bonePos, &ejectMtx))
+			hasEjectBone = TRUE;
+	}
 	if (d->m_ejectionFX)
-		FXList::doFXObj(d->m_ejectionFX, obj);
+	{
+		if (exactBoneFX && hasEjectBone)
+			RA3FXList::doFXPos(d->m_ejectionFX, &bonePos, &ejectMtx);
+		else
+			RA3FXList::doFXObj(d->m_ejectionFX, obj);
+	}
 	setFlying(passenger, TRUE);
 	Flying f;
 	f.id = passenger->getID();
 	f.landFrame = now + flight;
 	f.landPos = land;
-	f.fromPos = *obj->getPosition();
-	if (!d->m_ejectionBoneName.isEmpty() && obj->getDrawable())
+	f.fromPos = hasEjectBone ? bonePos : *obj->getPosition();
+	if (exactBoneFX && hasEjectBone)
 	{
-		Coord3D bonePos;
-		if (obj->getSingleLogicalBonePosition(d->m_ejectionBoneName.str(), &bonePos, nullptr))
-			f.fromPos = bonePos;
+		Vector3 worldOff;
+		Matrix3D::Transform_Vector(ejectMtx, Vector3(d->m_ejectionBoneOffset.x, d->m_ejectionBoneOffset.y, d->m_ejectionBoneOffset.z), &worldOff);
+		f.fromPos.x = worldOff.X;
+		f.fromPos.y = worldOff.Y;
+		f.fromPos.z = worldOff.Z;
 	}
-	f.fromPos.x += d->m_ejectionBoneOffset.x;
-	f.fromPos.y += d->m_ejectionBoneOffset.y;
-	f.fromPos.z += d->m_ejectionBoneOffset.z;
+	else
+	{
+		f.fromPos.x += d->m_ejectionBoneOffset.x;
+		f.fromPos.y += d->m_ejectionBoneOffset.y;
+		f.fromPos.z += d->m_ejectionBoneOffset.z;
+	}
 	f.startFrame = now;
 	f.fallFrame = f.landFrame;
 	f.topZ = land.z;
@@ -255,14 +438,15 @@ void RA3EjectPassengersUpdate::ejectOne()
 	m_flying.push_back(f);
 	if (!hiddenFlight())
 		moveFlying(passenger, f, now);
-	if (m_ejected == 0)
-		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
+	if (!fifoGate && m_ejected == 0)
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, d->m_specialPowerTemplate))
 			spm->markSpecialPowerTriggered(&m_targetPos);
 	++m_ejected;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
+void RA3EjectPassengersUpdate::landPassenger( Object *passenger, const Coord3D &pos, ObjectID launcherId )
 {
 	passenger->setPosition(&pos);
 	setFlying(passenger, FALSE);
@@ -270,7 +454,12 @@ void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	// OpenCNC (rules 4, IDA displacement package 1: 0x7D3E80 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
 	if (TheAI && !passenger->isEffectivelyDead())
-		TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(passenger, getObject()->getID(), TRUE);
+		TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(passenger, launcherId, TRUE);
+}
+
+void RA3EjectPassengersUpdate::land( Object *passenger, const Coord3D &pos )
+{
+	landPassenger(passenger, pos, getObject() ? getObject()->getID() : INVALID_ID);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -298,8 +487,13 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 			++i;
 		}
 	}
+	if (obj->isEffectivelyDead())
+		handOffOrphanedFlights();
 	if (m_state == STATE_IDLE)
 		return m_flying.empty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE;
+	// If the launcher was disabled while idle/finished, do not abort an active approach unless dead; just keep flying updated
+	if (obj->isDisabled() && !obj->isEffectivelyDead())
+		return UPDATE_SLEEP_NONE;
 	ContainModuleInterface *contain = obj->getContain();
 	if (obj->isEffectivelyDead() || !contain || contain->getContainCount() == 0)
 	{
@@ -354,19 +548,53 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 		if (m_moving && obj->getAI())
 			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_moving = FALSE;
+		const char *bfOld = GGC_LOGIC_ENV("GGC_RA3_BULLFROG_FACE_WATER_OLD");
+		const Bool faceTargetFirst = !(bfOld != nullptr && bfOld[0] == '1') &&
+			TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			m_targeted && !d->m_ignoreTargetLocation &&
+			!obj->isKindOf(KINDOF_IMMOBILE) && !obj->isKindOf(KINDOF_STRUCTURE) && !obj->isKindOf(KINDOF_AIRCRAFT) &&
+			obj->getAI() != nullptr;
+		if (faceTargetFirst)
+		{
+			m_state = STATE_FACE;
+			m_faceUntil = now + 3 * LOGICFRAMES_PER_SECOND;
+			RA3Orders::aiFacePosition(obj->getAI(), RA3Orders::ORIGIN_ABILITY, &m_targetPos, CMD_FROM_AI);
+		}
+		else
+		{
+			m_state = STATE_EJECTING;
+			m_nextEject = now;
+		}
+	}
+	if (m_state == STATE_FACE)
+	{
+		Real off = DETMATH_atan2f(m_targetPos.y - obj->getPosition()->y, m_targetPos.x - obj->getPosition()->x) - obj->getOrientation();
+		while (off > PI)
+			off -= 2.0f * PI;
+		while (off < -PI)
+			off += 2.0f * PI;
+		const Real tolerance = 0.15707964f;
+		if (fabsf(off) >= tolerance && now < m_faceUntil)
+			return UPDATE_SLEEP_NONE;
+		if (fabsf(off) < tolerance)
+			obj->setOrientation(DETMATH_atan2f(m_targetPos.y - obj->getPosition()->y, m_targetPos.x - obj->getPosition()->x));
+		if (obj->getAI())
+			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_state = STATE_EJECTING;
 		m_nextEject = now;
 	}
 	if (m_state == STATE_EJECTING && now >= m_nextEject)
 	{
-		ejectOne();
-		m_nextEject = now + (d->m_timePerPassenger > 0 ? d->m_timePerPassenger : 1);
-		if (contain->getContainCount() == 0)
+		if (ejectOne())
 		{
-			m_state = STATE_IDLE;
-			// OpenCNC (rules 4, E179 12-06, M-13's rest) the last one out: the kept command given back (773E10 -> 76D5D0)
-			if (ra3EjectRestore(d))
-				RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);
+			m_nextEject = now + (d->m_timePerPassenger > 0 ? d->m_timePerPassenger : 1);
+			if (contain->getContainCount() == 0)
+			{
+				m_state = STATE_IDLE;
+				// OpenCNC (rules 4, E179 12-06, M-13's rest) the last one out: the kept command given back (773E10 -> 76D5D0)
+				if (ra3EjectRestore(d))
+					RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);
+			}
 		}
 	}
 	return UPDATE_SLEEP_NONE;
@@ -375,7 +603,7 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdate::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferUnsignedInt( &m_nextEject );
 }
@@ -391,7 +619,7 @@ void RA3EjectPassengersUpdate::xfer( Xfer *xfer )
 	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferBool( &m_targeted );
 	xfer->xferCoord3D( &m_targetPos );
@@ -426,5 +654,5 @@ void RA3EjectPassengersUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdate::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 }

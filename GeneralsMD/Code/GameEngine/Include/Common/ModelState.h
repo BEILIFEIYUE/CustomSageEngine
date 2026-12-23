@@ -321,7 +321,7 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_DOCKING_MOVEBACK,	///< SupplyWarehouseDockUpdate)
 	MODELCONDITION_LAUNCHED,			///< OpenCNC (Red Alert 3): shot up by a man-cannon, before its parachute (RA3EjectPassengersUpdate)
 	MODELCONDITION_THROWN_PROJECTILE,	///< OpenCNC (Red Alert 3): a unit flying itself as a projectile (the Sickle's leap, the Dolphin's jump: RA3SelfProjectileUpdate)
-	MODELCONDITION_AFFECTED_BY_EMP,		///< OpenCNC (Red Alert 3, 2026-10-29): disabled by an EMP, for the model states only (Drawable::getDrawConditions)
+	MODELCONDITION_AFFECTED_BY_EMP,		///< OpenCNC (Red Alert 3, 2026-10-29): disabled by an EMP, for the model states only (RA3DrawableExtension::getDrawConditions)
 	MODELCONDITION_SPECIAL_WEAPON_ONE,	///< OpenCNC (rules 4, MC-1 L2): Red Alert 3's 56..61, a WeaponFire ability's WhichSpecialWeapon from
 	MODELCONDITION_SPECIAL_WEAPON_TWO,	///< its unpacking to its end (busy34.c 76C3E0 / 785870, E1; RA3SpecialAbilityUpdate); read by
 	MODELCONDITION_SPECIAL_WEAPON_THREE,	///< the Sickle's ExtraCrushLevels (crusher level 11 in its leap)
@@ -343,6 +343,17 @@ enum ModelConditionFlagType CPP_11(: Int)
 	MODELCONDITION_SPECIAL_POWER_SELECTED,		///< OpenCNC (Uprising RU1-17, 0x73BD40 / 0x75CE30): bits 461..462
 	MODELCONDITION_SPECIAL_POWER_SELECTED_PENDING,
 	MODELCONDITION_BUILD_PLACEMENT_CURSOR,		///< OpenCNC (rules 4, E273 12-18, GHOST_STATE: R52-51 = R52C-21, A8D3F0 / B126E0, E2)
+	MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_OPENING,	///< OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0xCB17B8 door 4 bits 139..142, E2)
+	MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_OPEN,
+	MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_CLOSING,
+	MODELCONDITION_PARKINGPLACE_HELIPAD_DOOR_CLOSED,
+	MODELCONDITION_EMOTION_CELEBRATING,	///< OpenCNC (rules 4, Phase 1C EMOTION_TRACKER: EmotionTemplate CheerIdle_Base / CheerBusy_Base bit 357, E1 + E2)
+	MODELCONDITION_HIDDEN,				///< OpenCNC (rules 4, RA3 1.12 parity: bit 360 HIDDEN - Terror Drone attached FX/sound state)
+	MODELCONDITION_BUILD_VARIATION_ONE,	///< OpenCNC (rules 4, RA3 1.12 parity: bit 411 BUILD_VARIATION_ONE - Soviet Engineer bunker assembly)
+	MODELCONDITION_BUILD_VARIATION_TWO,	///< OpenCNC (rules 4, RA3 1.12 parity: bit 412 BUILD_VARIATION_TWO)
+	MODELCONDITION_IMPENDING_DOOM,		///< OpenCNC (rules 4, RA3 1.12 parity: bit 390 IMPENDING_DOOM - Yuriko lift low-HP infantry flail)
+	MODELCONDITION_LANDING,				///< OpenCNC (rules 4, RA3 1.12 parity: LANDING - Twinblade transport landing animation/sound)
+	MODELCONDITION_LOCOMOTOR_TAXIING,	///< OpenCNC (rules 4, RA3 1.12 parity S15: bit 394 LOCOMOTOR_TAXIING - suppresses MiG idle hover sway on airfield)
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

@@ -13,6 +13,7 @@ require("main")
 local shell = require("shell.shell")
 local mainmenu = require("shell.mainmenu")
 local pausemenu = require("hud.pausemenu")
+local messagebox = require("shell.messagebox")
 local postgame = require("shell.postgame")
 
 local passed, failed = 0, 0
@@ -48,6 +49,7 @@ local function click(obj)
 end
 
 local quitClicked = false
+local quitConfirmed = false
 
 -- steps, each tried every 100 ms until it is done (or its time is up)
 local steps = {
@@ -55,7 +57,7 @@ local steps = {
       return game.mode() == "game" and ui.screen("tacticalhud") ~= nil and shell.current() == nil
     end },
   { "no front end music in the game", 1000, function()
-      return game.musicState().event == ""
+      return game.musicState().event ~= "MenuTrack"
     end },
   { "Esc: the pause menu", 5000, function()
       if not pausemenu.isOpen() then
@@ -65,11 +67,18 @@ local steps = {
       end
       return true
     end },
-  { "click: QUIT; the game is left", 10000, function()
+  { "click: QUIT -> confirm Quit; the game is left", 10000, function()
       if game.mode() == "game" then
-        local b = pausemenu.button("exitButton")
-        if b and not quitClicked then
-          quitClicked = click(b.content)
+        if messagebox.isOpen() then
+          local mbtns = messagebox.buttons()
+          if mbtns[1] and not quitConfirmed then
+            quitConfirmed = click(mbtns[1].content)
+          end
+        else
+          local b = pausemenu.button("exitButton")
+          if b and not quitClicked then
+            quitClicked = click(b.content)
+          end
         end
         return false
       end

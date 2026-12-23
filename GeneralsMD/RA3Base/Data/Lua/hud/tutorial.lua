@@ -83,7 +83,14 @@ local function resolveString(keyOrText)
     return ""
   end
   local clean = keyOrText:gsub("^%$", "")
-  return ui.string(clean) or keyOrText
+  local found = ui.string(clean)
+  if found then
+    return found
+  end
+  if clean:match("^[%w_]+:[%S]+$") then
+    return ""
+  end
+  return keyOrText
 end
 
 local function normName(name)
@@ -110,6 +117,21 @@ local function coverViewport(obj)
   obj.y = -(h - 768 * scale) * 0.5 / scale - 4
   obj.scaleX = (w / scale + 8) / 100
   obj.scaleY = (h / scale + 8) / 100
+end
+
+local function coverStageViewport(obj, baseW, baseH)
+  if not obj or not obj.alive then
+    return
+  end
+  local w, h = ui.viewport()
+  local scale = math.min(w / 1365, h / 768)
+  if scale <= 0 then
+    return
+  end
+  obj.x = -(w - 1365 * scale) * 0.5 / scale - 2
+  obj.y = -(h - 768 * scale) * 0.5 / scale - 2
+  obj.scaleX = (w / scale + 4) / (baseW or 1365)
+  obj.scaleY = (h / scale + 4) / (baseH or 768)
 end
 
 local function windowToLocal(clip, wx, wy)
@@ -247,68 +269,34 @@ local function layoutNotificationBox(box, textStr, measuredHeight)
   return 38 + inc
 end
 
-local function positionSubtitleStage(stage, box, boxH)
-  if not stage or not stage.alive or not box or not box.alive then
-    return
-  end
-  local bg = box:child("backgroundMC")
-  local boxW = (bg and bg.scaleX and bg.scaleX > 0) and (100 * bg.scaleX) or 500
-  local bx = box.x or 0
-  local by = box.y or 0
-  stage.x = (1365 - boxW) * 0.5 - bx
-  stage.y = 664 - (boxH or 38) - by
-end
-
-local function updateSubtitle(subText, fadeAlpha)
+local function updateSubtitle(tut)
   if not s or not s.screen or not s.screen.alive then
     return
   end
-  local want = ((fadeAlpha or 0) < 0.98) and (subText or "") or ""
-  if want == "" then
-    if s.subtitle and s.subtitle.stage and s.subtitle.stage.alive then
-      s.subtitle.stage:remove()
-    end
-    s.subtitle = nil
+  local surf = s.subtitleSurface
+  if not surf or not surf.alive then
     return
   end
-
-  if s.subtitle and (not s.subtitle.stage or not s.subtitle.stage.alive) then
-    s.subtitle = nil
+  -- Hide tactical subtitles while a modal pause/options/confirmation screen is open over TacticalHUD
+  if ui.screen("igm_pausemenu") or ui.screen("feg_m_optionssettings") or ui.screen("feg_m_messagebox") then
+    surf.visible = false
+    return
   end
-
-  if not s.subtitle then
-    local stage = s.screen:attach("LoadMovieStage", "subtitleStage", SUBTITLE_DEPTH)
-    if not stage or not stage:loadMovie("notificationpopup") then
-      if stage and stage.alive then
-        stage:remove()
-      end
-      return
-    end
-    s.subtitle = { stage = stage, text = nil, measured = false }
+  local lines = tut and tut.subtitleLines
+  -- Retail tacticalhud.apt places subtitlePanelSurface at depth 53 above fadeSurface (depth 49) and letterBoxLayer (depth 39)
+  -- so voiceover subtitles remain visible during opening/closing fade-in and fade-out transitions.
+  local hasText = (lines and #lines > 0) or (tut and tut.subtitle and tut.subtitle ~= "")
+  if not hasText then
+    surf.visible = false
+    return
   end
-
-  local sub = s.subtitle
-  local box = atDepth(sub.stage, 1)
-  local field = box and box:find("messageMC.field")
-  local bg = box and box:child("backgroundMC")
-  if bg then
-    bg.alpha = 0.65
-  end
-  if sub.text ~= want then
-    sub.text = want
-    sub.measured = false
-    if field and field.kind == "text" then
-      field.textColor = SUBTITLE_COLOR
-      field.text = want .. "&outline"
-    end
-    local boxH = layoutNotificationBox(box, want, nil)
-    positionSubtitleStage(sub.stage, box, boxH)
-    sub.stage:gotoAndPlay(1)
-  elseif not sub.measured and field and field.textHeight and field.textHeight > 0 then
-    sub.measured = true
-    local boxH = layoutNotificationBox(box, want, field.textHeight)
-    positionSubtitleStage(sub.stage, box, boxH)
-  end
+  -- Anchor subtitlePanelSurface to the bottom edge on taller-than-16:9 viewports (matching tacticalhud.apt bottomAnchoredClips)
+  local w, h = ui.viewport()
+  local scale = math.min(w / 1365, h / 768)
+  local extraBottom = (scale > 0) and ((h - 768 * scale) * 0.5 / scale) or 0
+  surf.x = 386.9
+  surf.y = 682.0 + extraBottom
+  surf.visible = true
 end
 
 local function updateTutorialPrompt(wantKey)
@@ -818,8 +806,10 @@ local function ensureCoopPanel()
     local portrait = atDepth(ctrl:child("portrait"), 1)
     if portrait then
       portrait.imageFits = true
-      -- Allied Co-Commander Warren / Soviet Oleg portrait fallback
+      -- Default fallback (Tutorial Lesson 6 Allied Co-Commander Warren); updated dynamically per campaign mission
       portrait.image = "Warren_Portrait"
+      s.coopPortraitClip = portrait
+      s.coopPortraitImage = "Warren_Portrait"
     end
     for _, def in ipairs(COOP_BUTTONS) do
       local holder = ctrl:child(def.holder)
@@ -865,6 +855,17 @@ local function ensureCoopPanel()
   end
 end
 
+local function resolveCoopPortraitImage(raw)
+  local base = tostring(raw or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if base == "" then
+    return "Warren_Portrait"
+  end
+  if base:sub(-9):lower() == "_portrait" then
+    return base
+  end
+  return base .. "_Portrait"
+end
+
 local function updateCoopPanel(tut)
   if not s or not s.coopStage or not s.coopStage.alive then
     return
@@ -872,6 +873,13 @@ local function updateCoopPanel(tut)
   local want = tut and tut.active and tut.coopAIEnabled == true
   if want then
     ensureCoopPanel()
+    if s.coopPortraitClip and s.coopPortraitClip.alive then
+      local wantImg = resolveCoopPortraitImage(tut.coopCommanderPortrait)
+      if wantImg ~= s.coopPortraitImage then
+        s.coopPortraitClip.image = wantImg
+        s.coopPortraitImage = wantImg
+      end
+    end
     if not s.coopShown then
       s.coopShown = true
       s.coopStage.visible = true
@@ -894,7 +902,8 @@ local function updatePresentation(tut)
   if not screen or not screen.alive then
     return
   end
-  local active = tut and tut.active
+  local presAlways = game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+  local active = tut ~= nil and (tut.active == true or presAlways)
 
   -- 1. Fade to/from black
   local fade = s.fadeSurface
@@ -924,26 +933,32 @@ local function updatePresentation(tut)
   end
 
   -- 3. Letterbox (CAMERA_LETTERBOX_BEGIN / _WITH_RADAR / _END)
+  -- In tacticalhud.apt, letterBoxLayer's internal black bars span 1024x768 local units (placed with scaleX=1.3333 on 1365x768).
   local lb = s.letterBox
+  local inLetterbox = active and tut.letterbox == true
   if lb and lb.alive then
-    local wantLB = active and tut.letterbox == true
-    if wantLB ~= s.letterboxOn then
-      s.letterboxOn = wantLB
-      if wantLB then
+    if inLetterbox ~= s.letterboxOn then
+      s.letterboxOn = inLetterbox
+      if inLetterbox then
+        coverStageViewport(lb, 1024, 768)
         lb.visible = true
         lb:gotoAndPlay("_fadeIn")
       else
         lb:gotoAndPlay("_fadeOut")
       end
     end
-    if not wantLB and lb.visible and lb.frame <= 2 then
+    if lb.visible then
+      coverStageViewport(lb, 1024, 768)
+    end
+    if not inLetterbox and lb.visible and lb.frame <= 2 then
       lb.visible = false
     end
   end
 
-  -- 4. HIDE_UI / SHOW_UI (keeping radar visible during CAMERA_LETTERBOX_BEGIN_WITH_RADAR or radar movie)
-  local uiHidden = active and tut.uiHidden == true
-  local keepRadar = active and ((tut.letterbox and tut.letterboxRadar) or tut.radarMoviePlaying == true)
+  -- 4. HIDE_UI / SHOW_UI & Letterbox HUD fade (retail 0x00AB5470 calls TacticalHUD.FadeOut() on letterbox entry,
+  -- hiding main and upperSidebarLayer unless CAMERA_LETTERBOX_BEGIN_WITH_RADAR or radar movie keeps radar visible)
+  local uiHidden = active and (tut.uiHidden == true or inLetterbox)
+  local keepRadar = active and ((inLetterbox and tut.letterboxRadar == true) or tut.radarMoviePlaying == true)
   local main = screen:child("main")
   local upper = screen:child("upperSidebarLayer")
   local upperBar = upper and upper:child("upperSidebar")
@@ -951,15 +966,16 @@ local function updatePresentation(tut)
   if main and main.alive then
     main.visible = not uiHidden
   end
+  local showUpper = (not uiHidden) or keepRadar
   if upper and upper.alive then
-    upper.visible = (not uiHidden) or keepRadar
+    upper.visible = showUpper
   end
   if upperBar and upperBar.alive then
-    local showRest = not uiHidden
+    upperBar.visible = showUpper
     for _, partName in ipairs({ "sidebarFrame", "mainCommandBar", "resourceDisplay", "energyMeter", "commandModeBar" }) do
       local c = upperBar:child(partName)
       if c then
-        c.visible = showRest
+        c.visible = showUpper
       end
     end
   end
@@ -1019,6 +1035,26 @@ function tutorial.attach(screen, skin)
     shield:on("wheel", function() end)
   end
 
+  local subSurf = screen:child("subtitlePanelSurface")
+  if subSurf then
+    -- In tacticalhud.apt, subtitlePanelSurface (char 50 at 386.9, 682.0) contains sizer (char 49: 506.2 x 93.2 at y=-93.2)
+    -- whose onLoad clipaction sets this._visible=false and alpha=0, which caused imageBox() to fall back to 100x100.
+    -- Retail GameSubTitles (0x00521E60 + UISubtitleDisplay LineCount=8, 14pt Lucida Sans) draws a 506.2 x 162.0 panel
+    -- extending upward from yBottom = 682.0 (760 x 243 px at 1.5x scale, aspect 3.125).
+    local sizer = subSurf:child("sizer")
+    if sizer then
+      sizer.visible = true
+      sizer.alpha = 1
+      sizer.x = 0
+      sizer.y = -162.0
+      sizer.scaleX = 1.0
+      sizer.scaleY = 162.0 / 93.2006836
+    end
+    subSurf.imageFits = true
+    subSurf.surface = "subtitles"
+    subSurf.visible = false
+  end
+
   s = {
     screen = screen,
     skin = skin,
@@ -1028,9 +1064,9 @@ function tutorial.attach(screen, skin)
     coopStage = screen:find("main.coOpAIOrderPanel"),
     letterBox = screen:child("letterBoxLayer"),
     fadeSurface = screen:child("fadeSurface"),
+    subtitleSurface = subSurf,
     inputShield = shield,
     prompt = nil,
-    subtitle = nil,
     infoBoxes = {},
     flashes = {},
     props = {},
@@ -1051,7 +1087,7 @@ function tutorial.update(ms)
   end
   local tut = game.tutorial and game.tutorial() or nil
   s.cached = tut
-  updateSubtitle(tut and tut.subtitle or "", tut and tut.fadeAlpha or 0)
+  updateSubtitle(tut, tut and tut.fadeAlpha or 0)
   if not tut or not tut.active then
     if s.prompt then
       updateTutorialPrompt("")
@@ -1063,7 +1099,8 @@ function tutorial.update(ms)
       clearFlashes()
     end
     updateCoopPanel(nil)
-    updatePresentation(nil)
+    local presAlways = game and game.uiInputCamLetterbox and game.uiInputCamLetterbox() == true
+    updatePresentation(presAlways and tut or nil)
     return
   end
 
@@ -1106,8 +1143,9 @@ function tutorial.detach()
     if s.prompt and s.prompt.stage and s.prompt.stage.alive then
       s.prompt.stage:remove()
     end
-    if s.subtitle and s.subtitle.stage and s.subtitle.stage.alive then
-      s.subtitle.stage:remove()
+    if s.subtitleSurface and s.subtitleSurface.alive then
+      s.subtitleSurface.visible = false
+      s.subtitleSurface.surface = nil
     end
     clearInfoBoxes()
     clearFlashes()
@@ -1124,7 +1162,10 @@ function tutorial.promptStage()
 end
 
 function tutorial.subtitleStage()
-  return s and s.subtitle and s.subtitle.stage or nil
+  if s and s.subtitleSurface and s.subtitleSurface.alive and s.subtitleSurface.visible then
+    return s.subtitleSurface
+  end
+  return nil
 end
 
 function tutorial.infoBoxStage(key)

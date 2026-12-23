@@ -39,7 +39,6 @@
 #include "Common/ModuleFactory.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
-#include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
 #include "Common/SpecialPower.h"
 #include "Common/Team.h"
@@ -63,19 +62,15 @@
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "Common/LogicSwitch.h"	// OpenCNC (the push package P-C, Q5): GGC_LOGIC_ENV
-#include "Common/SageGame.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
-#include "GameLogic/RA3Scripts.h"
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/CollideModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -91,17 +86,7 @@
 #include "GameLogic/Module/ObjectWeaponStatusHelper.h"
 #include "GameLogic/Module/OverchargeBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
-#include "GameLogic/Module/RA3ShieldSphereUpdate.h"
-#include "GameLogic/Module/RA3StancesBehavior.h"
-#include "GameLogic/Module/RA3MagneticEffectUpdate.h"	// OpenCNC (rules 4, E178 12-06, MCB1-5: ra3TurnedTo)
-#include "GameLogic/Module/RA3Superweapons.h"
-#include "GameLogic/Module/RA3Construction.h"	// (S-A3c: RA3StructureUnpackUpdate::ra3NoteDisabled)
-#include "GameLogic/Module/RA3Upgrades.h"	// (rules 4, E91 11-29, GD-5: RA3TechUpgrade::ra3NoteDisabled)
-#include "GameLogic/Module/OpenContain.h"	// (rules 4, result-A package 3 C: ra3PassesDisabledToRiders)
-#include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, result-A package 3 B / E)
-#include "GameLogic/Module/RA3AttachUpdate.h"	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: ra3LeechDamage)
+#include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
@@ -119,23 +104,19 @@
 #include "GameLogic/Module/UpgradeModule.h"
 
 #include "GameLogic/Object.h"
-#include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
-#include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD)
-#include "GameLogic/Module/RA3DisguiseUpdate.h"	// OpenCNC (rules 4, E256 12-14, DISGUISE_DISABLE_REVEAL) ra3NoteDisabled
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RadarUpdate.h"
 #include "GameLogic/Module/PowerPlantUpdate.h"
-#include "GameLogic/Module/CC3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
-#include "GameLogic/Module/RA3PlayerPowers.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) the store's item taken at birth
 
 #include "Common/CRCDebug.h"
 #include "Common/MiscAudio.h"
 #include "Common/AudioEventInfo.h"
 #include "Common/DynamicAudioEventInfo.h"
+#include "GameLogic/ObjectExtension.h"
 
 
 #ifdef DEBUG_OBJECT_ID_EXISTS
@@ -269,12 +250,11 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		m_disabledTillFrame[ i ] = NEVER;
 	}
 
+	m_weaponSet = WeaponSet::create(tt);
+	m_lastWeaponCondition.assign(m_weaponSet->getSlotCount(), 0);
+	m_extension = ObjectExtension::create(this, tt);
 	m_weaponBonusCondition = 0;
 	m_curWeaponSetFlags.clear();
-	// OpenCNC (rules 4, E233 12-12, L7 FIELD_FIRESTATUS) no weapon state entered, none kept before a frame's first change yet
-	for( i = 0; i < WEAPONSLOT_COUNT; i++ )
-		m_ra3WeaponState[ i ] = m_ra3WeaponStateBefore[ i ] = (Byte)WSF_INVALID;
-	m_ra3WeaponStateBeforeFrame = 0xFFFFFFFF;
 
 	// sanity
 	if( TheGameLogic == nullptr || tt == nullptr )
@@ -435,12 +415,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		if (modName.isEmpty())
 			continue;
 
-		// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the marked first AI module (the Sea-wing's AIUpdate) is made under rules 4 only
-		// (AIUpdateInterface::ra3FirstModuleOn); otherwise the object is as before (its JetAIUpdate the only AI module)
-		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->ra3IsFirstAIModuleData() && !AIUpdateInterface::ra3FirstModuleOn())
-			continue;
-		static const NameKeyType auxContainTag = NAMEKEY("ModuleTag_RA3AuxContain");
-		if (mi.getNthData(modIdx) != nullptr && mi.getNthData(modIdx)->getModuleTagNameKey() == auxContainTag && !Object::ra3MultiContainOn())
+		if (m_extension && m_extension->skipsModule(mi.getNthData(modIdx)))
 			continue;
 
 		BehaviorModule* newMod = (BehaviorModule*)TheModuleFactory->newModule(this, modName, mi.getNthData(modIdx), MODULETYPE_BEHAVIOR);
@@ -456,7 +431,7 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		ContainModuleInterface* contain = newMod->getContain();
 		if (contain)
 		{
-			if (m_contain == nullptr)
+			if (m_contain == nullptr || (m_extension && m_extension->replacesContain(m_contain, contain)))
 				m_contain = contain;
 			m_contains.push_back(contain);
 		}
@@ -472,17 +447,14 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		AIUpdateInterface* ai = newMod->getAIUpdateInterface();
 		if (ai)
 		{
-			if( m_ai && !ai->ra3IsFirstAIModule() && !m_ai->ra3IsFirstAIModule() )
-			{
-				DEBUG_ASSERTCRASH( m_ai == nullptr, ("%s has more than one AI module. This is illegal!", getTemplate()->getName().str()) );
-			}
-			// (rules 4, E168 12-06, FIRSTMODULE; 79D530) the marked first AI module stays the object's AI
-			if( m_ai == nullptr || !m_ai->ra3IsFirstAIModule() )
+			// (the object's AI stays the first one where a later engine's says so)
+			DEBUG_ASSERTCRASH( m_ai == nullptr || m_extension != nullptr, ("%s has more than one AI module. This is illegal!", getTemplate()->getName().str()) );
+			if( m_ai == nullptr || m_extension == nullptr || !m_extension->keepsAI(m_ai) )
 				m_ai = ai;
 		}
 
 		static NameKeyType key_PhysicsUpdate = NAMEKEY("PhysicsBehavior");
-		if (newMod->getModuleNameKey() == key_PhysicsUpdate)
+		if (newMod->getModuleNameKey() == key_PhysicsUpdate || (m_extension && m_extension->isPhysicsModule(newMod)))
 		{
 			DEBUG_ASSERTCRASH(m_physics == nullptr, ("You should never have more than one Physics module (%s)",getTemplate()->getName().str()));
 			m_physics = (PhysicsBehavior*)newMod;
@@ -504,27 +476,26 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	}
 
 	// allocate experience tracker
-	m_experienceTracker = newInstance(ExperienceTracker)(this);
-
 	// If a valid team has been assigned me, then I have a Player I can ask about my starting level
 	const Player* controller = getControllingPlayer();
-	m_experienceTracker->setVeterancyLevel( controller->getProductionVeterancyLevel( getTemplate()->getName() ) );
+	if (m_extension && m_extension->createExperienceTracker(controller))
+		m_experienceTracker = nullptr;
+	else
+	{
+		m_experienceTracker = newInstance(ExperienceTracker)(this);
+		m_experienceTracker->setVeterancyLevel( controller->getProductionVeterancyLevel( getTemplate()->getName() ) );
+	}
 
 	/// allow for inter-Module resolution
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
 	{
-		// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) an AI module that is not the object's (the Sea-wing's JetAIUpdate) is made as the
-		// object's AI for its own creation (its machine's hosted jet rows ask getAI() for it: RA3FsmTable), then asleep for good
-		// (722700). An object with one AI module: as before
-		AIUpdateInterface *ra3OwnAI = (*b)->getAIUpdateInterface();
-		AIUpdateInterface *ra3TheAI = m_ai;
-		if (ra3OwnAI != nullptr && ra3OwnAI != ra3TheAI)
-			m_ai = ra3OwnAI;
-		(*b)->onObjectCreated();
-		m_ai = ra3TheAI;
-		if (ra3OwnAI != nullptr && ra3OwnAI != ra3TheAI)
-			ra3OwnAI->ra3SleepForGood();
+		if (m_extension)
+			m_extension->createdModule(*b);
+		else
+			(*b)->onObjectCreated();
 	}
+	if (m_extension)
+		m_extension->createdModules();
 
 	m_numTriggerAreasActive = 0;
 	m_enteredOrExitedFrame = 0;
@@ -553,14 +524,8 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 	// emit message announcing object's creation
 	TheGameLogic->sendObjectCreated( this );
 
-	// OpenCNC (Red Alert 3, R10.10): the game's object scripts' OnCreated (what they do is drawn only: the drawable is made)
-	if (TheGlobalData->m_ra3Only)
-		RA3ObjectScripts::created( this );
-
-	// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1) Red Alert 3's suppression looks at it when its GameObject has a SuppressionUpdate
-	// (RA3Suppression; GGC_RA3_SUPPRESSION_OLD=1: none)
-	if (TheGlobalData->m_ra3Only)
-		RA3Suppression::created( this );
+	if (m_extension)
+		m_extension->created();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -578,11 +543,11 @@ void Object::initObject()
 	// The flags are constructed to empty, and between then and now they may be set in valid ways by onCreate modules.
 	// We don't want to blow that away.  updateWeaponSet is safe to call on its own, so I will move that to the end.
 //	m_curWeaponSetFlags.clear();
-//	m_weaponSet.updateWeaponSet(this);
+//	m_weaponSet->updateWeaponSet(this);
 //	m_weaponBonusCondition = 0;
 
-	for (int i = 0; i < WEAPONSLOT_COUNT; ++i)
-		m_lastWeaponCondition[i] = WSF_INVALID;
+	for (Byte &condition : m_lastWeaponCondition)
+		condition = WSF_INVALID;
 
 	// If I have a valid team assigned, I can run through my Upgrade modules with his flags
 	updateUpgradeModules();
@@ -602,6 +567,8 @@ void Object::initObject()
 			controller->applyBattlePlanBonusesForObject( this );
 		}
 	}
+	if (m_extension)
+		m_extension->initStarted();
 
 
 	//For each special power module that we have, add it's type to the specialpower bits. This is
@@ -640,13 +607,9 @@ void Object::initObject()
 	}
 
 	// Everything (like weaponSet flags) is inited, so check if the WeaponSet needs to change.
-	m_weaponSet.updateWeaponSet(this);
-	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11, E3) its toggles' state 0 reload now its weapons are made
-	// (742470 first, then 7CB660 -> 7A8420: two draws a random reload). GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1: nothing
-	RA3ToggleAbilityUpdate::ra3BirthReload(this);
-	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME: R51-62, 77C770 -> 6E5630(&n, ConsumeItem), E2) a RenderStoredThingTemplate with ConsumeItem
-	// (the Orbital Refuse's random debris) takes the last of its player's store as it is made. GGC_RA3_STORE_CONSUME_OLD=1: nothing
-	RA3BombardAreaUpdate::ra3StoreConsumeOnBirth(this);
+	m_weaponSet->updateWeaponSet(this);
+	if (m_extension)
+		m_extension->initDone();
 
 	if( isKindOf( KINDOF_MINE ) || isKindOf( KINDOF_BOOBY_TRAP ) || isKindOf( KINDOF_DEMOTRAP ) )
 	{
@@ -719,6 +682,9 @@ Object::~Object()
 	delete [] m_behaviors;
 	m_behaviors = nullptr;
 
+	delete m_extension;
+	m_extension = nullptr;
+
 	deleteInstance(m_experienceTracker);
 	m_experienceTracker = nullptr;
 
@@ -740,6 +706,10 @@ Object::~Object()
 	// The script engine will remove it from the cache if necessary. The script engine needs to take
 	// a crack at this in case it is the current "This Object" pointer.
 	TheScriptEngine->notifyOfObjectDestruction(this);
+
+	// (last, as a member would go)
+	delete m_weaponSet;
+	m_weaponSet = nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -835,26 +805,12 @@ const Object* Object::getEnclosingContainedBy() const
 	return nullptr;
 }
 
-Bool Object::ra3MultiContainOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MULTICONTAIN_OLD");
-	if (old != nullptr && old[0] == '1')
-		return FALSE;
-	if (TheGlobalData != nullptr && TheGlobalData->m_ra3Only && !Pathfinder::ra3Rules4Game() &&
-	    Sage::currentGame() == Sage::Game::RedAlert3)
-		return FALSE;
-	return TRUE;
-}
-
 ContainModuleInterface* Object::getContainFor( const Object *rider, Bool checkCapacity ) const
 {
 	if (m_contains.size() <= 1 || rider == nullptr)
 		return m_contain;
-	for (ContainModuleInterface *c : m_contains)
-		if (c != nullptr && c->ra3CanAlwaysEnter(rider) && c->isValidContainerFor(rider, FALSE))
-			return c;
-	for (ContainModuleInterface *c : m_contains)
-		if (c != nullptr && c->isRA3EngineerContain() && c->isValidContainerFor(rider, checkCapacity))
+	if (m_extension)
+		if (ContainModuleInterface *c = m_extension->getContainFor(rider, checkCapacity))
 			return c;
 	for (ContainModuleInterface *c : m_contains)
 		if (c != nullptr && c->isValidContainerFor(rider, checkCapacity))
@@ -923,6 +879,8 @@ void Object::onDestroy()
 
 	//Have to remove ourself from looking as well.  RebuildHoleWorkers definitely hit here.
 	handlePartitionCellMaintenance();
+	if (m_extension)
+		m_extension->removed();
 }
 
 //=============================================================================
@@ -1064,19 +1022,12 @@ void Object::setOrRestoreTeam( Team* team, Bool restoring )
 	// This can't just go in ::defect, because some things just do setTeam.  The act of
 	// setting a new team needs to tell the modules and do other important stuff.
 	// And it needs to happen after the switch.
-	// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 CAPTURE_UPGRADES; R51-37 = R51C-37-1, r51_result_C-cont R51-37: 7AEDB0 -> 7AE280
-	// (its 31 callers: every team change) -> 7AE3BF call 779220 with the new team valid = the upgrade modules again, mask = the player's
-	// +0x58 with the object's +0x3F8, one done skipped, E2 call + E1 body; corrects round 50's "no upgrades at a capture") a team change, not
-	// the birth's (initObject's own): the upgrade modules run again with the new owner's upgrades (updateUpgradeModules: the tech and civilian
-	// buildings' faction flags USER_1 / 2 / 3 from Upgrade_*Faction); none undone (ModelConditionUpgrade's are not: both flags of two
-	// captures stay, the original's quirk). Before onCapture (7AE280 before 7AEDB0's own steps). GGC_RA3_CAPTURE_UPGRADES_OLD=1: none, as before
-	{
-		const char *ra3UpgOld = GGC_LOGIC_ENV( "GGC_RA3_CAPTURE_UPGRADES_OLD" );
-		if( oldTeam && m_team && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( ra3UpgOld != nullptr && ra3UpgOld[0] == '1' ) )
-			updateUpgradeModules();
-	}
+	if (m_extension)
+		m_extension->teamSet(oldTeam);
 	if( oldTeam && team && !restoring )
 		onCapture( oldTeam->getControllingPlayer(), team->getControllingPlayer() );
+	if( m_extension && oldTeam && team )
+		m_extension->teamChanged( team );
 
 	//
 	// the team changed we have a change in priorities on the radar if we are
@@ -1206,7 +1157,8 @@ void Object::setStatus( ObjectStatusMaskType objectStatus, Bool set )
 				m_partitionData->makeDirty(true);
 		}
 
-		ra3RefreshNativeWeaponSet();
+		if (m_extension)
+			m_extension->statusChanged();
 
 	}
 
@@ -1350,100 +1302,25 @@ Bool Object::canCrushOrSquish(Object *otherObj, CrushSquishTestType testType ) c
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, R5.10): the template's ExtraCrushLevels entry for the object's model conditions now, if one fits
-static const ThingTemplate::RA3ExtraCrush *ra3ExtraCrush(const Object *obj, const Object *victim = nullptr)
-{
-	const std::vector<ThingTemplate::RA3ExtraCrush> &extra = obj->getTemplate()->getRA3ExtraCrush();
-	if (extra.empty())
-		return nullptr;
-	const Drawable *draw = obj->getDrawable();
-	for (const ThingTemplate::RA3ExtraCrush &e : extra)
-	{
-		if (!e.conditions.empty())
-		{
-			if (!draw)
-				continue;
-			const ModelConditionFlags &flags = draw->getModelConditionFlags();
-			Bool all = TRUE;
-			for (Int bit : e.conditions)
-				if (!flags.test((ModelConditionFlagType)bit))
-					all = FALSE;
-			if (!all)
-				continue;
-		}
-		if (e.filter.isNotEmpty())
-		{
-			if (!victim)
-				continue;
-			static std::map<std::string, WeaponObjectFilter> s_filters;
-			std::map<std::string, WeaponObjectFilter>::iterator it = s_filters.find(e.filter.str());
-			if (it == s_filters.end())
-			{
-				WeaponObjectFilter f;
-				f.parseString(e.filter.str());
-				it = s_filters.emplace(e.filter.str(), f).first;
-			}
-			if (!it->second.matches(victim, obj))
-				continue;
-		}
-		return &e;
-	}
-	return nullptr;
-}
-
 //-------------------------------------------------------------------------------------------------
 UnsignedByte Object::getCrusherLevel() const
 {
-	// (OpenCNC, Red Alert 3, R5.10) another level while in some model conditions (ExtraCrushLevels)
-	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this, nullptr))
-		return e->crusher;
+	if (m_extension)
+		return m_extension->getCrusherLevel(nullptr);
 	return getTemplate()->getCrusherLevel();
 }
 
 //-------------------------------------------------------------------------------------------------
 UnsignedByte Object::getCrusherLevelAgainst(const Object *victim) const
 {
-	if (victim && getTemplate()->getRA3CannotCrushTarget())
-		if (const AIUpdateInterface *ai = getAI())
-			if (const_cast<AIUpdateInterface *>(ai)->getGoalObject() == victim)
-				return 0;
-	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this, victim))
-		return e->crusher;
-	return getTemplate()->getCrusherLevel();
-}
-
-//-------------------------------------------------------------------------------------------------
-Int Object::getRA3CrushKillDelayMsAgainst(const Object *crusher) const
-{
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *crushOld = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
-	if (crusher && !(compatOld && compatOld[0] == '1') && !(crushOld && crushOld[0] == '1'))
-	{
-		const std::vector<ThingTemplate::RA3ExtraCrushDelay> &extra = getTemplate()->getRA3ExtraCrushDelays();
-		for (const ThingTemplate::RA3ExtraCrushDelay &e : extra)
-		{
-			if (e.filter.isEmpty())
-				continue;
-			static std::map<std::string, WeaponObjectFilter> s_delayFilters;
-			std::map<std::string, WeaponObjectFilter>::iterator it = s_delayFilters.find(e.filter.str());
-			if (it == s_delayFilters.end())
-			{
-				WeaponObjectFilter f;
-				f.parseString(e.filter.str());
-				it = s_delayFilters.emplace(e.filter.str(), f).first;
-			}
-			if (it->second.matches(crusher, this))
-				return e.delayMs;
-		}
-	}
-	return getTemplate()->getRA3CrushKillDelayMs();
+	return m_extension ? m_extension->getCrusherLevel(victim) : getTemplate()->getCrusherLevel();
 }
 
 //-------------------------------------------------------------------------------------------------
 UnsignedByte Object::getCrushableLevel() const
 {
-	if (const ThingTemplate::RA3ExtraCrush *e = ra3ExtraCrush(this))
-		return e->crushable;
+	if (m_extension)
+		return m_extension->getCrushableLevel();
 	return getTemplate()->getCrushableLevel();
 }
 
@@ -1463,6 +1340,8 @@ void Object::topple( const Coord3D *toppleDirection, Real toppleSpeed, UnsignedI
 		toppleUpdate->applyTopplingForce( toppleDirection, toppleSpeed, options );
 
 	}
+	else if (m_extension)
+		m_extension->topple( toppleDirection, toppleSpeed, options );
 
 }
 
@@ -1487,26 +1366,26 @@ Bool Object::testArmorSetFlag(ArmorSetType ast) const
 //=============================================================================
 void Object::reloadAllAmmo(Bool now)
 {
-	m_weaponSet.reloadAllAmmo(this, now);
+	m_weaponSet->reloadAllAmmo(this, now);
 }
 
 //=============================================================================
 Bool Object::isOutOfAmmo() const
 {
-	return m_weaponSet.isOutOfAmmo();
+	return m_weaponSet->isOutOfAmmo();
 }
 
 //=============================================================================
 Bool Object::hasAnyWeapon() const
 {
-	return m_weaponSet.hasAnyWeapon();
+	return m_weaponSet->hasAnyWeapon();
 }
 
 //=============================================================================
 Bool Object::hasAnyDamageWeapon() const
 {
 	//First check to see if we have any weapons -- if not return false.
-	if( !m_weaponSet.hasAnyDamageWeapon() )
+	if( !m_weaponSet->hasAnyDamageWeapon() )
 	{
 		return FALSE;
 	}
@@ -1516,21 +1395,21 @@ Bool Object::hasAnyDamageWeapon() const
 //=============================================================================
 UnsignedInt Object::getMostPercentReadyToFireAnyWeapon() const
 {
-	return m_weaponSet.getMostPercentReadyToFireAnyWeapon();
+	return m_weaponSet->getMostPercentReadyToFireAnyWeapon();
 }
 
 //=============================================================================
 Bool Object::hasWeaponToDealDamageType(DamageType typeToDeal) const
 {
-	return m_weaponSet.hasWeaponToDealDamageType(typeToDeal);
+	return m_weaponSet->hasWeaponToDealDamageType(typeToDeal);
 }
 
 //=============================================================================
 Real Object::getLargestWeaponRange() const
 {
 	Real retVal = -1;
-	for (Int i = PRIMARY_WEAPON; i < WEAPONSLOT_COUNT; ++i) {
-		Weapon* weapon = m_weaponSet.getWeaponInWeaponSlot((WeaponSlotType)i);
+	for (Int i = PRIMARY_WEAPON; i < m_weaponSet->getSlotCount(); ++i) {
+		Weapon* weapon = m_weaponSet->getWeaponInWeaponSlot((WeaponSlotType)i);
 		if (!weapon) {
 			continue;
 		}
@@ -1544,181 +1423,15 @@ Real Object::getLargestWeaponRange() const
 }
 
 //=============================================================================
-// OpenCNC (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: R47A-20 713310 with its tables CB1790 / C374A4 / C37478 / C37460 / C37448 and
-// 727740, E1 + E2; r47_result_A-cont 6-1 / 6-5 M-a) the original's weapon model conditions in the logic: a Red Alert 3 game of rules 4,
-// GGC_RA3_WEAPON_STATE_MC_OLD not 1
-static Bool ra3WeaponStateMcOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_MC_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
-}
-
-/// (E201) m_lastWeaponCondition under the new way: this + the original's state number (the old way's WSF_* below it)
-static const Byte RA3_WSTATE_BASE = 0x10;
-
-/// (E201) the original's state of a weapon now: its Fire (the shot's FiringDuration) 2, PreFire 1, CoolDown 3, Reload 5, else 0 (Ready;
-/// STAND-IN: OUT_OF_AMMO too)
-/// (E240 12-12, the third cycle's group 2 no. 13 L8 WEAPON_STATE_OOA: R49-15 (3) = R49B-10, 75A540 -> 713310(4), E1 + E2; R50-38 = R50A-24,
-/// 75A5AE cmp [template+0B8h], 0 = AutoReloadsClip AUTO, E2) one its machine leaves out of ammo (a clip, no round left, not AUTO:
-/// Weapon::ra3RestsOutOfAmmo) is in 4: its letter's USING_WEAPON on, the other six off (ra3ApplyWeaponState: not 0). =1: 0, as before
-static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
-{
-	if (now < w->ra3FireUntil())
-		return 2;
-	switch (w->getStatus())
-	{
-		case PRE_ATTACK: return 1;
-		case BETWEEN_FIRING_SHOTS: return 3;
-		case RELOADING_CLIP: return 5;
-		case OUT_OF_AMMO: return (Weapon::ra3WeaponStateOoaOn() && w->ra3RestsOutOfAmmo()) ? 4 : 0;	// (E240, WEAPON_STATE_OOA)
-		default: return 0;
-	}
-}
-
-/// (E201) 713310(state, n) for the slot's letter: PREATTACK / FIRING / BETWEEN_FIRING_SHOTS / RELOADING / USING_WEAPON /
-/// FIRING_OR_PREATTACK / FIRING_OR_RELOADING of it off, then n's: 1 PREATTACK, 2 FIRING, 3 BETWEEN_FIRING_SHOTS, 5 RELOADING; not 0:
-/// USING_WEAPON (STAND-IN: no WEAPONSLOTID_0n, the engine has none); 1 / 2 FIRING_OR_PREATTACK; 2 / 5 FIRING_OR_RELOADING. Before it,
-/// 727740 on 1 / 2 when 14 comes on (STAND-IN for 14: no slot in 1 / 2 till now): FIRING_OR_PREATTACK off for every letter
-static void ra3ApplyWeaponState(const Object *obj, Drawable *d, Byte *last, Int slot, Int n)
-{
-	static const ModelConditionFlagType PRE[3] = {MODELCONDITION_PREATTACK_A, MODELCONDITION_PREATTACK_B, MODELCONDITION_PREATTACK_C};
-	static const ModelConditionFlagType FIR[3] = {MODELCONDITION_FIRING_A, MODELCONDITION_FIRING_B, MODELCONDITION_FIRING_C};
-	static const ModelConditionFlagType BET[3] = {MODELCONDITION_BETWEEN_FIRING_SHOTS_A, MODELCONDITION_BETWEEN_FIRING_SHOTS_B,
-		MODELCONDITION_BETWEEN_FIRING_SHOTS_C};
-	static const ModelConditionFlagType REL[3] = {MODELCONDITION_RELOADING_A, MODELCONDITION_RELOADING_B, MODELCONDITION_RELOADING_C};
-	static const ModelConditionFlagType USE[3] = {MODELCONDITION_USING_WEAPON_A, MODELCONDITION_USING_WEAPON_B, MODELCONDITION_USING_WEAPON_C};
-	static const ModelConditionFlagType FOP[3] = {MODELCONDITION_FIRING_OR_PREATTACK_A, MODELCONDITION_FIRING_OR_PREATTACK_B,
-		MODELCONDITION_FIRING_OR_PREATTACK_C};
-	static const ModelConditionFlagType FORL[3] = {MODELCONDITION_FIRING_OR_RELOADING_A, MODELCONDITION_FIRING_OR_RELOADING_B,
-		MODELCONDITION_FIRING_OR_RELOADING_C};
-	if (d == nullptr || slot < 0 || slot >= WEAPONSLOT_COUNT)
-		return;
-	if (n == 1 || n == 2)
-	{
-		Bool on14 = FALSE;
-		for (Int j = 0; j < WEAPONSLOT_COUNT; ++j)
-			if (last[j] == RA3_WSTATE_BASE + 1 || last[j] == RA3_WSTATE_BASE + 2)
-				on14 = TRUE;
-		if (!on14)
-		{
-			ModelConditionFlags all;
-			for (Int j = 0; j < 3; ++j)
-				all.set(FOP[j]);
-			d->clearModelConditionFlags(all);
-		}
-	}
-	if (slot < 3)
-	{
-		ModelConditionFlags clr, set;
-		clr.set(PRE[slot]);
-		clr.set(FIR[slot]);
-		clr.set(BET[slot]);
-		clr.set(REL[slot]);
-		clr.set(USE[slot]);
-		clr.set(FOP[slot]);
-		clr.set(FORL[slot]);
-		if (n == 1)
-			set.set(PRE[slot]);
-		else if (n == 2)
-			set.set(FIR[slot]);
-		else if (n == 3)
-			set.set(BET[slot]);
-		else if (n == 5)
-			set.set(REL[slot]);
-		if (n != 0)
-			set.set(USE[slot]);
-		if (n == 1 || n == 2)
-			set.set(FOP[slot]);
-		if (n == 2 || n == 5)
-			set.set(FORL[slot]);
-		d->clearAndSetModelConditionFlags(clr, set);
-	}
-	last[slot] = (Byte)(RA3_WSTATE_BASE + n);
-	static const Bool log = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
-	if (log && obj != nullptr)
-		fprintf(stderr, "[wmc] f%u %u %s slot %c state %d\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
-			obj->getTemplate()->getName().str(), (char)('A' + slot), n);
-}
-
-//=============================================================================
-// OpenCNC (rules 4, E233 12-12, the third cycle's L7 FIELD_FIRESTATUS: R49A-1, E2 (4F85CE -> 4EEC90) + R50TB-4, E3: the original's stealth test
-// 4E6AF0 runs in the frame's first segment, before every module, so it reads the weapon model conditions 713310 left at the end of the frame
-// before; an order does not clear them, R50TB-2: a stop / a move in the reload not sooner) the weapons' states as the WEAPON_STATE_MC table's
-// machine enters them (m_ra3WeaponState: m_lastWeaponCondition but for an attack's end, which clears that one, the drawing's, at once) as they
-// were before this frame's first change, kept on that change (the shot's Fire set at once, a state entered in the weapon status helper or when a
-// weapon is chosen). Not saved, not in the CRC: read in the frame it is kept in only
-void Object::ra3KeepWeaponStateBefore()
-{
-	const UnsignedInt now = TheGameLogic->getFrame();
-	if (m_ra3WeaponStateBeforeFrame == now)
-		return;
-	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
-		m_ra3WeaponStateBefore[i] = m_ra3WeaponState[i];
-	m_ra3WeaponStateBeforeFrame = now;
-}
-
-/// (E233) after ra3ApplyWeaponState: the slot's state entered
-void Object::ra3NoteWeaponState(Int slot)
-{
-	if (slot >= 0 && slot < WEAPONSLOT_COUNT)
-		m_ra3WeaponState[slot] = m_lastWeaponCondition[slot];
-}
-
-/// (E233) the slot's state at this frame's start (713310's: 0 Ready, 1 PreFire, 2 Fire, 3 CoolDown, 5 Reload); -1: not known (no drawable, or not
-/// the weapon model conditions' way: GGC_RA3_WEAPON_STATE_MC_OLD=1, rules 3, not Red Alert 3)
-Int Object::ra3WeaponStateAtFrameStart(Int slot) const
-{
-	if (m_drawable == nullptr || !ra3WeaponStateMcOn() || slot < 0 || slot >= WEAPONSLOT_COUNT)
-		return -1;
-	const Byte b = m_ra3WeaponStateBeforeFrame == TheGameLogic->getFrame() ? m_ra3WeaponStateBefore[slot] : m_ra3WeaponState[slot];
-	return (b >= RA3_WSTATE_BASE && b <= RA3_WSTATE_BASE + 5) ? (Int)(b - RA3_WSTATE_BASE) : 0;
-}
-
-/// (E233) one of its weapons not Ready at this frame's start (one of the 15 weapon model conditions on: USING_WEAPON comes with every state but
-/// Ready); -1: not known
-Int Object::ra3WeaponBusyAtFrameStart() const
-{
-	Int busy = 0;
-	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
-	{
-		const Int n = ra3WeaponStateAtFrameStart(i);
-		if (n < 0)
-			return -1;
-		if (n > 0)
-			busy = 1;
-	}
-	return busy;
-}
-
-//=============================================================================
 void Object::setFiringConditionForCurrentWeapon() const
 {
-	// OpenCNC (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: 79BDE0's 713310(state, 2), E1) the current weapon's Fire as the original's
-	// table sets it (its letter's seven off, FIRING, USING_WEAPON, FIRING_OR_PREATTACK, FIRING_OR_RELOADING on). =1: as before
-	if (m_drawable && ra3WeaponStateMcOn())
-	{
-		Object *self = const_cast<Object *>(this);
-		self->ra3KeepWeaponStateBefore();	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: the states as at the frame's start)
-		ra3ApplyWeaponState(this, m_drawable, self->m_lastWeaponCondition, (Int)m_weaponSet.getCurWeaponSlot(), 2);
-		self->ra3NoteWeaponState( (Int)m_weaponSet.getCurWeaponSlot() );	// (E233)
+	if (m_extension && m_extension->setFiringCondition())
 		return;
-	}
 	if (m_drawable)
 	{
-		WeaponSlotType wslot = m_weaponSet.getCurWeaponSlot();
-		ModelConditionFlags c = m_weaponSet.getModelConditionForWeaponSlot(wslot, WSF_FIRING);
+		WeaponSlotType wslot = m_weaponSet->getCurWeaponSlot();
+		ModelConditionFlags c = m_weaponSet->getModelConditionForWeaponSlot(wslot, WSF_FIRING);
 		m_drawable->clearAndSetModelConditionFlags(s_allWeaponFireFlags[wslot], c);
-	}
-}
-
-//=============================================================================
-void Object::clearRA3WeaponFiringConditions()
-{
-	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
-	{
-		if (m_drawable)
-			m_drawable->clearModelConditionFlags(s_allWeaponFireFlags[i]);
-		m_lastWeaponCondition[i] = WSF_NONE;
 	}
 }
 
@@ -1823,36 +1536,36 @@ void Object::clearSpecialModelConditionStates()
 //=============================================================================
 Weapon* Object::getCurrentWeapon(WeaponSlotType* wslot)
 {
-	if (!m_weaponSet.hasAnyWeapon())
+	if (!m_weaponSet->hasAnyWeapon())
 		return nullptr;
 
 	if (wslot)
-		*wslot = m_weaponSet.getCurWeaponSlot();
-	return m_weaponSet.getCurWeapon();
+		*wslot = m_weaponSet->getCurWeaponSlot();
+	return m_weaponSet->getCurWeapon();
 }
 
 //=============================================================================
 const Weapon* Object::getCurrentWeapon(WeaponSlotType* wslot) const
 {
-	if (!m_weaponSet.hasAnyWeapon())
+	if (!m_weaponSet->hasAnyWeapon())
 		return nullptr;
 
 	if (wslot)
-		*wslot = m_weaponSet.getCurWeaponSlot();
-	return m_weaponSet.getCurWeapon();
+		*wslot = m_weaponSet->getCurWeaponSlot();
+	return m_weaponSet->getCurWeapon();
 }
 
 //=============================================================================
 Weapon* Object::findWaypointFollowingCapableWeapon()
 {
-	return m_weaponSet.findWaypointFollowingCapableWeapon();
+	return m_weaponSet->findWaypointFollowingCapableWeapon();
 }
 
 //=============================================================================
 Bool Object::getAmmoPipShowingInfo(Int& numTotal, Int& numFull) const
 {
 /// @todo srj -- may need to cache this inside weaponset.
-	const Weapon* w = m_weaponSet.findAmmoPipShowingWeapon();
+	const Weapon* w = m_weaponSet->findAmmoPipShowingWeapon();
 	if (w)
 	{
 		numTotal = w->getClipSize();
@@ -1880,29 +1593,26 @@ CanAttackResult Object::getAbleToAttackSpecificObject( AbleToAttackType t, const
 	//	return FALSE;
 
 	// Otherwise leave it up to our weapons.
-	return m_weaponSet.getAbleToAttackSpecificObject( t, this, target, commandSource, specificSlot );
+	return m_weaponSet->getAbleToAttackSpecificObject( t, this, target, commandSource, specificSlot );
 }
 
 //=============================================================================
 //Used for base defenses and otherwise stationary units to see if you can attack a position potentially out of range.
 CanAttackResult Object::getAbleToUseWeaponAgainstTarget( AbleToAttackType attackType, const Object *victim, const Coord3D *pos, CommandSourceType commandSource, WeaponSlotType specificSlot ) const
 {
-	return m_weaponSet.getAbleToUseWeaponAgainstTarget( attackType, this, victim, pos, commandSource, specificSlot );
+	return m_weaponSet->getAbleToUseWeaponAgainstTarget( attackType, this, victim, pos, commandSource, specificSlot );
 }
 
 
 //=============================================================================
 Bool Object::chooseBestWeaponForTarget(const Object* target, WeaponChoiceCriteria criteria, CommandSourceType cmdSource )
 {
-	return m_weaponSet.chooseBestWeaponForTarget(this, target, criteria, cmdSource );
+	return m_weaponSet->chooseBestWeaponForTarget(this, target, criteria, cmdSource );
 }
 
 //DECLARE_PERF_TIMER(fireCurrentWeapon)
 //=============================================================================
-// OpenCNC (rules 4, E232 12-12, the third cycle's L6 BLINDFIRE_NORANGE: R49T-1 / R50A-18, E3; r27 D S-5b (b), E1) ra3NoRange (TurretAI's
-// BlindFire shot, ra3BlindFireShot): fired whatever the range (Weapon::ra3FireWeaponNoRange); the rest (the tracker, the lock, the
-// defector) as ever. FALSE (every other caller): as before
-void Object::fireCurrentWeapon(Object *target, Bool ra3NoRange)
+void Object::fireCurrentWeapon(Object *target, Bool noRange)
 {
 	//USE_PERF_TIMER(fireCurrentWeapon)
 
@@ -1910,27 +1620,14 @@ void Object::fireCurrentWeapon(Object *target, Bool ra3NoRange)
 	if (target == nullptr)
 		return;
 
-	// OpenCNC (rules 4, E178 12-06, MCB1-5 / NBM-11: 757060 writes the weapon slot's target +60, which the slot fires at (759DF0 /
-	// 7AD3C0), E1) a weapon a black hole armor turned fires at the armor's owner: the AI's and the turret's targets, the order, the
-	// range and aim tests stay theirs, the shot at the owner fired whatever the range (STAND-IN: claude_docs/pkg_shield_1206.md 6;
-	// E178 cal e178cal: a Kirov whose AI target was made the owner hovered over its order's target without bombing; cal e178ca3: its
-	// bomb at the owner 120 away, out of its 5, not fired). GGC_RA3_MAGNET_PULL_OLD=1: never
-	// (E249 12-13, the third cycle's group 2 no. 20 L9: R50-35 = r50_result_B R50B-20, 75A5D0, E2: +0x3C's only reader, at the shot
-	// (790D80), the shot's target and point made the owner's, no range looked at) the shot at the owner whatever the range: the
-	// original's (SHD-17), no longer a STAND-IN (the comment only); 757060's mark is not the target the slot fires at (above)
-	// OpenCNC (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: 75A460, E2) the mark held till the weapon's Ready
-	// entry, let go there unless it is MAGNETIZED or its target IN_SHIELD_SPHERE (RA3MagneticEffectUpdate::ra3StickyReadyCheck: the entry
-	// found at this shot, STAND-IN). GGC_RA3_MAGNET_STICKY_OLD=1: nothing (the HEAD's "this frame or the last")
-	RA3MagneticEffectUpdate::ra3StickyReadyCheck(this, target);
-	Object *ra3Armor = RA3MagneticEffectUpdate::ra3TurnedTo(this);
-	if (ra3Armor)
-		target = ra3Armor;
+	Object *redirected = m_extension ? m_extension->redirectShot(target) : nullptr;
+	if (redirected)
+		target = redirected;
 
-	Weapon* weapon = m_weaponSet.getCurWeapon();
+	Weapon* weapon = m_weaponSet->getCurWeapon();
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
-		Bool reloaded = ra3Armor ? weapon->ra3FireWeaponTurned(this, target)	// (E178 12-06, MCB1-5)
-			: ra3NoRange ? weapon->ra3FireWeaponNoRange(this, target) : weapon->fireWeapon(this, target);	// (E232 12-12, L6)
+		Bool reloaded = m_extension ? m_extension->fireWeapon(weapon, target, redirected != nullptr, noRange) : weapon->fireWeapon(this, target);
 		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, target->getID());
@@ -1942,17 +1639,17 @@ void Object::fireCurrentWeapon(Object *target, Bool ra3NoRange)
 }
 
 //=============================================================================
-void Object::fireCurrentWeapon(const Coord3D* pos, Bool ra3NoRange)	// (E232 12-12, L6: ra3NoRange as above)
+void Object::fireCurrentWeapon(const Coord3D* pos, Bool noRange)
 {
 	//USE_PERF_TIMER(fireCurrentWeapon)
 
 	if (pos == nullptr)
 		return;
 
-	Weapon* weapon = m_weaponSet.getCurWeapon();
+	Weapon* weapon = m_weaponSet->getCurWeapon();
 	if (weapon && (weapon->getStatus() == READY_TO_FIRE))
 	{
-		Bool reloaded = ra3NoRange ? weapon->ra3FireWeaponNoRange(this, pos) : weapon->fireWeapon(this, pos);	// (E232 12-12, L6)
+		Bool reloaded = m_extension ? m_extension->fireWeapon(weapon, pos, noRange) : weapon->fireWeapon(this, pos);
 		DEBUG_ASSERTCRASH(m_firingTracker, ("hey, we are firing but have no firing tracker. this is wrong."));
 		if (m_firingTracker)
 			m_firingTracker->shotFired(weapon, INVALID_ID);
@@ -1974,7 +1671,7 @@ void Object::notifyFiringTrackerShotFired( const Weapon* weaponFired, ObjectID v
 //=============================================================================
 void Object::preFireCurrentWeapon( const Object *victim )
 {
-	Weapon* weapon = m_weaponSet.getCurWeapon();
+	Weapon* weapon = m_weaponSet->getCurWeapon();
 
 	//If we are going to be capable of firing our weapon NEXT frame, set the pre-attack
 	//up now. This gets called by AIAttackFireWeaponState::onEnter().. but the update happens
@@ -1992,9 +1689,9 @@ void Object::preFireCurrentWeapon( const Object *victim )
 UnsignedInt Object::getLastShotFiredFrame() const
 {
 	UnsignedInt recent = 0;
-	for (int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	for (int i = 0; i < m_weaponSet->getSlotCount(); ++i)
 	{
-		const Weapon* w = m_weaponSet.getWeaponInWeaponSlot((WeaponSlotType)i);
+		const Weapon* w = m_weaponSet->getWeaponInWeaponSlot((WeaponSlotType)i);
 		if (w)
 		{
 			UnsignedInt when = w->getLastShotFrame();
@@ -2252,7 +1949,7 @@ void Object::reactToTurretChange( WhichTurretType turret, Real oldRotation, Real
 
 //-------------------------------------------------------------------------------------------------
 //DECLARE_PERF_TIMER(Object_reactToTransformChange)
-// OpenCNC (R5.13): told when an object jumps far in a frame (GGC_RA3_JUMPS=1: who moved it, in the log)
+// told when an object jumps far in a frame (a test aid: who moved it, in the log)
 void (*TheObjectJumpWatch)(const Object *obj, const Coord3D &from) = nullptr;
 Real TheObjectJumpDistance = 100.0f;
 
@@ -2319,46 +2016,8 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 //-------------------------------------------------------------------------------------------------
 void Object::attemptDamage( DamageInfo *damageInfo )
 {
-	// (a test aid) GGC_RA3_DAMAGELOG=<template name>: each damage to one of them, from what (reads only)
-	static const char *damageLog = getenv("GGC_RA3_DAMAGELOG");
-	if (damageLog && getTemplate()->getName().compareNoCase(damageLog) == 0)
-	{
-		const Object *src = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
-		fprintf(stderr, "[ra3damage] frame %u %u %s takes %.1f type %d death %d from %u %s\n", TheGameLogic->getFrame(),
-			(unsigned)getID(), getTemplate()->getName().str(), damageInfo->in.m_amount, (int)damageInfo->in.m_damageType,
-			(int)damageInfo->in.m_deathType, (unsigned)damageInfo->in.m_sourceID, src ? src->getTemplate()->getName().str() : "-");
-	}
-	// OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310's leech list before its protector list, E1 + E2)
-	// the attachments leeching its damage (the point defence drone, the burst drone: RA3AttachUpdate::ra3LeechDamage): an absorber took the
-	// hit whole -> nothing done here. A Red Alert 3 game of rules 4 only; GGC_RA3_ATTACH_ABSORB_OLD=1: nothing (no list is made)
-	if (TheGlobalData->m_ra3Only && RA3AttachUpdate::ra3LeechDamage(this, damageInfo))
+	if (m_extension && m_extension->takeDamage(damageInfo))
 		return;
-	// OpenCNC (rules 4, E178 12-06, R44C-7 / NBM-11 / NBM-12: 7D2310's protector list first, 73EAE0 / 770CC0, E1 + E2) the shields and black
-	// hole armors protecting it (RA3ShieldSphereUpdate::ra3Protect): taken whole by a shield or negated by an armor -> nothing done.
-	// GGC_RA3_SHIELD_ABSORB_OLD=1 and GGC_RA3_MAGNET_PULL_OLD=1: nothing here (the shield's absorbs below, as before)
-	if (RA3ShieldSphereUpdate::ra3Protect(this, damageInfo))
-		return;
-	// (OpenCNC) a Red Alert 3 object's attribute modifiers: INVULNERABLE takes nothing, ARMOR times what it takes
-	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
-	{
-		if (damageInfo->in.m_damageType != DAMAGE_UNRESISTABLE)
-		{
-			// OpenCNC (rules 4, E92 11-30, AM-19: 75BF70, E1 + E2) INVULNERABLE and ARMOR are the body's armor step's
-			// (ActiveBody::ra3ArmorStep: the Iron Curtain's 0.0001 a hit, ARMOR after the type's coefficient, none on healing).
-			// GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1: here, nothing taken and times ARMOR first, as before
-			const Bool ra3ArmorStepOn = RA3AttributeModifierPool::armorStepOn();
-			if (!ra3ArmorStepOn && pool->has(RA3AttributeModifierPool::INVULNERABLE))
-				return;
-			// (R5.10) an Athena cannon's shield around it takes what comes from outside
-			if (RA3ShieldSphereUpdate::absorbs(this, damageInfo))
-				return;
-			// (R6.8) a Nanoswarm Hive's dome: nothing gets through it either way
-			if (RA3EncloseUpdate::blocks(this, damageInfo))
-				return;
-			if (!ra3ArmorStepOn)
-				damageInfo->in.m_amount *= pool->multiplier(RA3AttributeModifierPool::ARMOR);
-		}
-	}
 
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
@@ -2414,6 +2073,7 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 	if( damageInfo->out.m_actualDamageDealt > 0.0f &&
 			damageInfo->in.m_damageType != DAMAGE_PENALTY &&
 			damageInfo->in.m_damageType != DAMAGE_HEALING &&
+			!(m_extension && m_extension->holdsRadarEvent(damageInfo)) &&
 			getControllingPlayer() &&
 			!BitIsSet(damageInfo->in.m_sourcePlayerMask, getControllingPlayer()->getPlayerMask()) &&
 			m_radarData != nullptr &&
@@ -2421,39 +2081,8 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			!isKindOf( KINDOF_NO_ATTACK_WARNING ) )
 		TheRadar->tryUnderAttackEvent( this );
 
-	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): attacked -- by fire, by a
-	// stealth unit not detected (ambushed), by something its owner does not see, or else (its owner); its owner's ally
-	if (TheGlobalData->m_ra3Only && TheEva && damageInfo->out.m_actualDamageDealt > 0.0f &&
-			damageInfo->in.m_damageType != DAMAGE_PENALTY && damageInfo->in.m_damageType != DAMAGE_HEALING &&
-			getControllingPlayer() && !BitIsSet(damageInfo->in.m_sourcePlayerMask, getControllingPlayer()->getPlayerMask()) &&
-			!isKindOf( KINDOF_NO_ATTACK_WARNING ))
-	if (const Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID))
-	if (source->getRelationship(this) == ENEMIES)
-	{
-		// (by an enemy: not a kill or a scenario's health)
-		Player *owner = getControllingPlayer();
-		const char *ownerType = "damagedOwner";
-		if (damageInfo->in.m_damageType == DAMAGE_FLAME && getTemplate()->hasRA3Eva("damagedByFireOwner"))
-			ownerType = "damagedByFireOwner";
-		// (R6.10 (3)) by a stealth unit not detected: ambushed. (R11.5 (6)) Or one that is hidden but for its firing
-		// (CAN_STEALTH, firing now): its stealth goes off while it fires (STEALTH_NOT_WHILE_ATTACKING) -- at 15 frames a
-		// second its shot lands after that, on the frame the stealth goes
-		else if ((source->testStatus(OBJECT_STATUS_STEALTHED) ||
-		          (source->testStatus(OBJECT_STATUS_CAN_STEALTH) && source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON))) &&
-		         !source->testStatus(OBJECT_STATUS_DETECTED) && getTemplate()->hasRA3Eva("ambushed"))
-			ownerType = "ambushed";
-		else if (source->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED &&
-		         getTemplate()->hasRA3Eva("damagedFromShroudedSourceOwner"))
-			ownerType = "damagedFromShroudedSourceOwner";
-		// (R11.5 (6), a test aid) GGC_RA3_EVALOG=1: what each hurt says, and why
-		static const Bool evaLog = getenv("GGC_RA3_EVALOG") != nullptr;
-		if (evaLog)
-			fprintf(stderr, "[ra3eva] frame %u %u hurt by %u (stealthed %d can %d firing %d detected %d): %s\n",
-				TheGameLogic->getFrame(), (unsigned)getID(), (unsigned)source->getID(),
-				(int)source->testStatus(OBJECT_STATUS_STEALTHED), (int)source->testStatus(OBJECT_STATUS_CAN_STEALTH),
-				(int)source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON), (int)source->testStatus(OBJECT_STATUS_DETECTED), ownerType);
-		TheEva->playRA3About(this, ownerType, "damagedAlly", nullptr);
-	}
+	if (m_extension)
+		m_extension->damaged(damageInfo);
 
 }
 
@@ -2528,52 +2157,6 @@ Real Object::estimateDamage( DamageInfoInput& damageInfo ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E178 12-06, SYS-2: Object_savePose 6E0030, E1) the last becomes what was saved (or where it is, at the first save);
-	what is saved, where it is now; the frame */
-//-------------------------------------------------------------------------------------------------
-void Object::ra3SavePose( UnsignedInt frame )
-{
-	m_ra3PoseLast = m_ra3PoseHasSaved ? m_ra3PoseSaved : *getPosition();
-	m_ra3PoseHasLast = TRUE;
-	m_ra3PoseSaved = *getPosition();
-	m_ra3PoseHasSaved = TRUE;
-	m_ra3PoseStamp = frame;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E178 12-06: 6FD340, E1; r22_results_C 22.7.6) a speed a frame: (where it is - what was saved) / the frames since,
-	when saved before this frame; else (where it is - the last) / (the frames since + 1); else none. steppedNow (STAND-IN for 6FD340's
-	first test, the mover's own step this frame +0x228 / +0x236): where it is less what was saved this frame */
-//-------------------------------------------------------------------------------------------------
-void Object::ra3PoseVelocity( Coord3D &v, Bool steppedNow ) const
-{
-	const UnsignedInt now = TheGameLogic->getFrame();
-	const Coord3D *p = getPosition();
-	if( steppedNow && m_ra3PoseHasSaved && m_ra3PoseStamp == now )
-	{
-		v.x = p->x - m_ra3PoseSaved.x;
-		v.y = p->y - m_ra3PoseSaved.y;
-		v.z = p->z - m_ra3PoseSaved.z;
-	}
-	else if( m_ra3PoseHasSaved && m_ra3PoseStamp < now )
-	{
-		const Real k = (Real)( 1.0 / (double)( now - m_ra3PoseStamp ) );
-		v.x = k * ( p->x + m_ra3PoseSaved.x * -1.0f );
-		v.y = k * ( p->y + m_ra3PoseSaved.y * -1.0f );
-		v.z = k * ( p->z + m_ra3PoseSaved.z * -1.0f );
-	}
-	else if( m_ra3PoseHasLast && m_ra3PoseStamp <= now )
-	{
-		const Real k = (Real)( 1.0 / (double)( now - m_ra3PoseStamp + 1 ) );
-		v.x = k * ( p->x - m_ra3PoseLast.x );
-		v.y = k * ( p->y - m_ra3PoseLast.y );
-		v.z = k * ( p->z - m_ra3PoseLast.z );
-	}
-	else
-		v.zero();
-}
-
-//-------------------------------------------------------------------------------------------------
 /** Do so much damage to an object that it will certainly die */
 //-------------------------------------------------------------------------------------------------
 void Object::kill( DamageType damageType, DeathType deathType )
@@ -2613,6 +2196,8 @@ void Object::setEffectivelyDead(Bool dead)
 	{
 		if( m_radarData )
 			TheRadar->removeObject( this );
+		if (m_extension)
+			m_extension->removed();
 	}
 }
 
@@ -2678,107 +2263,6 @@ void Object::setReceivingDifficultyBonus(Bool receive)
 //-------------------------------------------------------------------------------------------------
 //- DISABLEDNESS STUFF ----------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, result-A package 3: the disabling's side effects; claude_docs/apk3_1129.md) each under rules 4 unless its
-// _OLD=1: GGC_RA3_IGNORE_POWERDOWN_OLD (B: status 200), GGC_RA3_RIDER_DISABLE_OLD (C: the riders), GGC_RA3_POWERED_KIND_OLD (D:
-// the power's Lua events sent by the low-power callback, Player.cpp ra3PowerDisable, not here), GGC_RA3_DISABLED_STATUS_OLD
-// (E: statuses 145 / 141)
-static Bool ra3DisableSwitchOn( const char *value ) { return Pathfinder::ra3Rules4Game() && !( value != nullptr && value[0] == '1' ); }
-static Bool ra3IgnorePowerDownOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_IGNORE_POWERDOWN_OLD") ); }
-static Bool ra3RiderDisableOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_RIDER_DISABLE_OLD") ); }
-static Bool ra3PoweredKindOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_POWERED_KIND_OLD") ); }
-static Bool ra3DisabledStatusOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_DISABLED_STATUS_OLD") ); }
-/// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-2; claude_docs/pkg9_1205.md) GGC_RA3_EMP_LUA_OLD (=1: none, as before)
-static Bool ra3EmpLuaOn() { return TheGlobalData->m_ra3Only && ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_EMP_LUA_OLD") ); }
-/// OpenCNC (rules 4, E146 12-04, spec B: the chrono / protocol package, claude_docs/chronopkg_1204.md) GGC_RA3_PP_DISABLEPAUSE_OLD
-static Bool ra3DisablePauseOn() { return SpecialPowerModule::ra3DisablePauseOn(); }
-
-/// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5 (r28 B 28.6.1: 7CEAB0 sets 7AE860(1 = USER_PARALYZED,
-/// 0x3FFFFFFF) entering a level with OnEnterDisable, 745A50(1) clears it, E1 + E2; no reader of type 1 alone in the original, E2; the R48A
-/// mask census, E2) see the header. Red Alert 3 deals no subdual damage: its SUBDUED is the freeze's only. STAND-IN: kept in the SUBDUED
-/// slot (ours PARALYZED holds the original's 1 and 4 together: the knock-down's and the paralyse nuggets' timed disable would cut a freeze
-/// short, a thaw would end them)
-Bool Object::ra3FreezeTypeOn()
-{
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FREEZE_TYPE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10, E1 + E2 + E3) see the header
-Bool Object::ra3KnockNoDisableOn()
-{
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCKDOWN_NODISABLE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// (E226 12-11) GGC_RA3_KNOCK_LOG=1: a knock-down's steps in the log (prints only)
-static Bool ra3KnockLog()
-{
-	static const Bool on = getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1';
-	return on;
-}
-
-/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, 759DF0's third gate, E2) see the header
-Bool Object::ra3KnockNoFireOn()
-{
-	if (!ra3KnockNoDisableOn())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_NOFIRE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// (E252, KNOCK_NOFIRE) see the header; GGC_RA3_KNOCK_LOG=1: each request held, a line (prints only)
-Bool Object::ra3KnockHoldsFire() const
-{
-	if (m_ra3KnockdownUntil == 0 || m_ra3StandUpFrame == 0 || !ra3KnockNoFireOn())
-		return FALSE;
-	if (ra3KnockLog())
-		fprintf(stderr, "[ra3knock] frame %u %s %u: fire request held (thrown or lying, up from %u)\n", TheGameLogic->getFrame(),
-			getTemplate()->getName().str(), (unsigned)getID(), m_ra3StandUpFrame);
-	return TRUE;
-}
-
-/// OpenCNC (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05 = R51A-18, 7A9870, E2) see the header
-Bool Object::ra3KnockAiFreezeOn()
-{
-	if (!ra3KnockNoDisableOn())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_AI_FREEZE_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// OpenCNC (rules 4, result-A package 3 C; R41B-4: 7AE860 / 745A50 ask the container's slot 4, 6E8C60, E1) a disable passed on
-/// to each rider of a container whose data says so (OpenContain::ra3PassesDisabledToRiders: PassDisabilityToRiders, not one of
-/// IgnoreDisabledBitsForRiders), on till the same frame or off; a rider that is a container passes it on in turn
-static void ra3PassDisabledToRiders( ContainModuleInterface *contain, DisabledType type, UnsignedInt frame, Bool on )
-{
-	// STAND-IN: not HELD. The engine's containers hold their riders HELD themselves (GarrisonContain / TransportContain::
-	// onContaining, FOREVER): the container's timed HELD would write their deadline over and its end, or any clearing of the
-	// container's HELD, free them inside (the calibration e79ap3c1: a bunker's 20 frames of HELD). They are HELD meanwhile
-	// all the same, as the original's riders would be
-	if( type == DISABLED_HELD )
-		return;
-	const OpenContain *open = dynamic_cast<const OpenContain *>( contain );
-	if( open == nullptr || !open->ra3PassesDisabledToRiders( type ) )
-		return;
-	const ContainedItemsList *items = contain->getContainedItemsList();
-	if( items == nullptr )
-		return;
-	std::vector<Object *> riders( items->begin(), items->end() );
-	for( Object *rider : riders )
-		if( rider != nullptr )
-		{
-			if( on )
-				rider->setDisabledUntil( type, frame );
-			else
-				rider->clearDisabled( type );
-		}
-}
-
-//-------------------------------------------------------------------------------------------------
 void Object::setDisabled( DisabledType type )
 {
 	setDisabledUntil(type, FOREVER);
@@ -2795,18 +2279,9 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		return;
 	}
 
-	// OpenCNC (rules 4, the push package P-C, Q5; the coordinator 11-18; IDA round 34 A_p2 Q5: E2 7AE860 7AE890-7AE8C4, E1
-	// 6B1B40 / 688470) a disable till a later frame, on every call (before the edge test, whatever the type): the goal claim
-	// moves to where the unit stands (6B1B40 with its position and layer: our Pathfinder::updateGoal), not for one dead or a
-	// HORDE (6B1B40 only records the cell then). Not mapped: 688470's backup of the old goal, 6B1B40's AI vt+628 /
-	// Slot_code234 gate, the LARGE_RECTANGLE facing. STAND-IN: which objects hold the claim record (+0x10C, not known): one
-	// with an AI, not an aircraft, not contained. GGC_RA3_DISABLED_GOAL_OLD=1: as before
-	if( frame > TheGameLogic->getFrame() && getAI() != nullptr && !isKindOf( KINDOF_AIRCRAFT ) && getContainedBy() == nullptr &&
-		!isEffectivelyDead() && !getTemplate()->hasRA3KindOfExtra( ThingTemplate::RA3_KIND_HORDE ) &&
-		Pathfinder::ra3Rules4Game() &&
-		!( GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD")[0] == '1' ) &&
-		TheAI != nullptr && TheAI->pathfinder() != nullptr )
-		TheAI->pathfinder()->updateGoal( this, getPosition(), getLayer() );
+	if (m_extension)
+		m_extension->disabling( type, frame );
+	const Bool freeze = m_extension && m_extension->subduedIsFreeze();	// (no power is lost by one)
 
 	//Handle audio events!
  	AudioEventRTS sound;
@@ -2817,14 +2292,13 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		sound.setPosition( getPosition() );
 		TheAudio->addAudioEvent( &sound );
 	}
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze no power-lost sound (a paralysis has none); =1: as before
-	else if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || ( type == DISABLED_SUBDUED && !ra3FreezeTypeOn() ) || type == DISABLED_HACKED )
+	else if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || ( type == DISABLED_SUBDUED && !freeze ) || type == DISABLED_HACKED )
 	{
 		//We've lost power -- make sure we aren't already out of power as the sounds shouldn't happen
 		//if you were already disabled.
 		if( !isDisabledByType( DISABLED_UNDERPOWERED ) &&
 				!isDisabledByType( DISABLED_EMP ) &&
-				( !isDisabledByType( DISABLED_SUBDUED ) || ra3FreezeTypeOn() ) &&	// (E205 12-08, 8f-2: FREEZE_TYPE)
+				( !isDisabledByType( DISABLED_SUBDUED ) || freeze ) &&
 				!isDisabledByType( DISABLED_HACKED ) )
 		{
 			if( isKindOf( KINDOF_STRUCTURE ) )
@@ -2842,52 +2316,21 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		}
 	}
 
-	Bool ra3PauseEdge = FALSE;	// OpenCNC (rules 4, E146 12-04, spec B: below)
+	const Bool pausesLate = m_extension && m_extension->pausesPowersLate();
+	Bool pauseEdge = FALSE;
 	if( m_disabledTillFrame[ type ] != frame )
 	{
 		// an edge-test for disabledness, for type. This INCREMENTS m_pauseCount
 		// srj sez: HELD never disables special powers.
-		// OpenCNC (rules 4, E146 12-04, spec B: 7AE860 pauses at its end, a type new on it with a frame later than now) not here then
-		// (ra3PauseEdge). GGC_RA3_PP_DISABLEPAUSE_OLD=1: as before
-		if ( !ra3DisablePauseOn() && type != DISABLED_HELD && !isDisabledByType( type ) )
+		if ( !pausesLate && type != DISABLED_HELD && !isDisabledByType( type ) )
 			pauseAllSpecialPowers( TRUE );
-		ra3PauseEdge = ra3DisablePauseOn() && !isDisabledByType( type ) && frame > TheGameLogic->getFrame();
+		pauseEdge = pausesLate && !isDisabledByType( type ) && frame > TheGameLogic->getFrame();
 
-		const Bool wasUnderpowered = type == DISABLED_UNDERPOWERED && isDisabledByType( type );
-		const Bool wasType = isDisabledByType( type );	// (S-A3c)
+		const Bool wasType = isDisabledByType( type );
 		m_disabledTillFrame[ type ] = frame;
 		m_disabledMask.set( type, frame > TheGameLogic->getFrame() );
-		// OpenCNC (rules 4, S-A3c; 741020 / 7410F0, E1) a building's unpack paused / resumed as the type comes on / goes off
-		if( wasType != isDisabledByType( type ) && TheGlobalData->m_ra3Only )
-			RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, isDisabledByType( type ) );
-		// OpenCNC (rules 4, E91 11-29, GD-5; 7ACFD0 / 7AD0D0, E1) a tech source EMP'd or paralysed, or well again: its receivers
-		// look again (RA3TechUpgrade::ra3NoteDisabled; GGC_RA3_DEP_TECH_SOURCE_OLD=1: nothing)
-		if( wasType != isDisabledByType( type ) )
-			RA3TechUpgrade::ra3NoteDisabled( this, type, isDisabledByType( type ) );
-		// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerOutage (drawn only: the lights off)
-		// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
-		if( type == DISABLED_UNDERPOWERED && !wasUnderpowered && isDisabledByType( type ) && TheGlobalData->m_ra3Only &&
-			!ra3PoweredKindOn() )
-			RA3ObjectScripts::powerChanged( this, FALSE );
-		// OpenCNC (rules 4, result-A package 3 E; R40A-8 / R41B-9: atk20.c 7AE860, E1; masks41 7AEB70 / 7AEBA4, E2) Red Alert 3's
-		// status 145 USER_PARALYZED with its type 1 USER_PARALYZED (ours PARALYZED: Red Alert 3's 1 and 4 in one, STAND-IN), 141
-		// POWERED_DOWN_EMP with 2 EMP; off in clearDisabled (745D27 / 745D59). No reader of either in the data. Not here: their
-		// model conditions 379 / 380 (the drawing's) and the EMP's Lua events. GGC_RA3_DISABLED_STATUS_OLD=1: none, as before
-		if( isDisabledByType( type ) && ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() )
-			RA3WeaponStatuses::set( this, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", TRUE );
-		// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze is the original's type 1: status 145
-		// USER_PARALYZED with it (7AE860, masks41 7AEB70, E2). GGC_RA3_FREEZE_TYPE_OLD=1: none, as before
-		if( isDisabledByType( type ) && type == DISABLED_SUBDUED && ra3FreezeTypeOn() && ra3DisabledStatusOn() )
-			RA3WeaponStatuses::set( this, "USER_PARALYZED", TRUE );
-		// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-2 / AP3-7 (c); 7AE860 type 2 sends 19, E1 r40_result_A) EMP coming on:
-		// the object scripts' OnPowerOutage (drawn only: a building's lights off). GGC_RA3_EMP_LUA_OLD=1: none, as before
-		if( type == DISABLED_EMP && !wasType && isDisabledByType( type ) && ra3EmpLuaOn() )
-			RA3ObjectScripts::powerChanged( this, FALSE );
-		// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 DISGUISE_DISABLE_REVEAL: R51-80 = R51E-60, 7AE860 -> 6DD630 -> 753C70 as a
-		// bit goes from 0 to 1, E2 + E1) a non-infantry disguised unit revealed by its disabling (RA3DisguiseUpdate::ra3NoteDisabled: the
-		// types, the switch GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD)
-		if( !wasType && isDisabledByType( type ) && TheGlobalData->m_ra3Only )
-			RA3DisguiseUpdate::ra3NoteDisabled( this, type );
+		if (m_extension)
+			m_extension->disabledSet( type, wasType );
 
 		if( m_drawable )
 		{
@@ -2898,18 +2341,16 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 				// Doh. Also shouldn't be tinting when disabled by scripting.
 				// Doh^2. Also shouldn't be CLEARING tinting if we're disabling by held or script disabledness
 				// Doh^3. Unmanned is no tint too
-				// OpenCNC (Red Alert 3, 2026-10-29): Red Alert 3 darkens neither the paralysed nor the falling, and greys a
-				// sniped pilot's vehicle a little (its 0x6FBC60)
-				const Bool ra3 = TheGlobalData->m_ra3Only;
-				if( type != DISABLED_HELD && type != DISABLED_SCRIPT_DISABLED && type != DISABLED_UNMANNED &&
-					!( ra3 && ( type == DISABLED_PARALYZED || type == DISABLED_FREEFALL ) ) &&
-					!( type == DISABLED_SUBDUED && ra3FreezeTypeOn() ) )	// (E205 12-08, 8f-2: FREEZE_TYPE) nor the freeze (type 1)
+				DisabledMaskType untinted;
+				if( m_extension )
+					m_extension->getUntinted( untinted );
+				if( type != DISABLED_HELD && type != DISABLED_SCRIPT_DISABLED && type != DISABLED_UNMANNED && !untinted.test( type ) )
 				{
 					m_drawable->setTintStatus( TINT_STATUS_DISABLED );
 				}
-				else if( ra3 && type == DISABLED_UNMANNED )
+				else if( m_extension )
 				{
-					m_drawable->setTintStatus( TINT_STATUS_RA3_UNMANNED );
+					m_extension->tintDisabled( type, TRUE );
 				}
 			}
 		}
@@ -2918,9 +2359,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		{
 			if ( !contain )
 				continue;
-			if ( ra3RiderDisableOn() )
-				ra3PassDisabledToRiders( contain, type, frame, TRUE );
-			Object *rider = ra3RiderDisableOn() ? nullptr : (Object*)contain->friend_getRider();
+			const Bool passed = m_extension && m_extension->passDisabled( contain, type, frame, TRUE );
+			Object *rider = passed ? nullptr : (Object*)contain->friend_getRider();
 			if ( rider )
 			{
 				rider->setDisabledUntil(type, frame);
@@ -2943,14 +2383,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 
 	}
 
-	// OpenCNC (rules 4, E146 12-04, spec B: 7AE860's end -> 6DD730(1) -> 70AB10, E1 + E2) a type new on it: each power paused unless one of
-	// the disabled bits it has now is one the power ignores (SpecialPowerModule::ra3PausesFor: DisabledTypesToIgnore, HELD by default)
-	if( ra3PauseEdge )
-		for( BehaviorModule **m = m_behaviors; *m; ++m )
-			if( ( *m )->getSpecialPower() != nullptr )
-				if( SpecialPowerModule *spm = dynamic_cast<SpecialPowerModule *>( *m ) )
-					if( spm->ra3PausesFor( getDisabledFlags() ) )
-						spm->pauseCountdown( TRUE );
+	if( pauseEdge )
+		m_extension->pausePowers();
 
 	if( type == DISABLED_UNMANNED && !isKindOf( KINDOF_DRONE ) )
 	{
@@ -2974,7 +2408,7 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		{
 			//This vehicle's pilot has been sniped, so we want to clear the veterancy rating (if any)
 			ExperienceTracker *xpTracker = getExperienceTracker();
-			if( xpTracker )
+			if( !(m_extension && m_extension->resetExperience()) && xpTracker )
 			{
 				xpTracker->setExperienceAndLevel( 0, FALSE );
 			}
@@ -2984,6 +2418,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 				AutoHealBehavior* autoHeal = (AutoHealBehavior*)(findUpdateModule( key_AutoHealBehavior ));
 				if (autoHeal)
 					autoHeal->undoUpgrade();
+				else if (m_extension)
+					m_extension->undoAutoHeal();
 
 
 			}
@@ -2996,13 +2432,8 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		onDisabledEdge(true);
 	}
 
-	// OpenCNC (rules 4, result-A package 3 B; R40A-6 / R41B-6: atk20.c 7AE860's end, E1) UNDERPOWERED while Red Alert 3's status
-	// 200 IGNORING_POWER_DOWN is on (a Tesla coil a Tesla trooper charges: AttributeMod_AlliedTeslaBoost) goes off again at once
-	// (745A50(6)). 200 going off does not put it back (nor does the original's: the next low-power callback).
-	// GGC_RA3_IGNORE_POWERDOWN_OLD=1: as before
-	if( type == DISABLED_UNDERPOWERED && isDisabledByType( type ) && ra3IgnorePowerDownOn() &&
-		RA3WeaponStatuses::isOn( this, "IGNORING_POWER_DOWN" ) )
-		clearDisabled( DISABLED_UNDERPOWERED );
+	if (m_extension)
+		m_extension->disabledDone( type );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3043,24 +2474,17 @@ Bool Object::clearDisabled( DisabledType type )
 		return FALSE;
 	}
 
-	// OpenCNC (Red Alert 3, R5.7): up again after being thrown down (setRA3StandUpFrame)
-	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE) not while a knock-down runs its look on its own frames: a paralysis of another source
-	// ending then leaves it alone
-	if (type == DISABLED_PARALYZED && TheGlobalData->m_ra3Only && !ra3KnockNoDisableOn())
-	{
-		m_ra3StandUpFrame = 0;
-		clearModelConditionState(MODELCONDITION_STUNNED);
-		clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
-	}
+	if (m_extension)
+		m_extension->enabling( type );
+	const Bool freeze = m_extension && m_extension->subduedIsFreeze();
 
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the thaw no power-back sound; =1: as before
-	if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || ( type == DISABLED_SUBDUED && !ra3FreezeTypeOn() ) || type == DISABLED_HACKED )
+	if( type == DISABLED_UNDERPOWERED || type == DISABLED_EMP || ( type == DISABLED_SUBDUED && !freeze ) || type == DISABLED_HACKED )
 	{
 		//We've regained power-- make sure we aren't still disabled by another type.
 	 	AudioEventRTS sound;
 		if( (!isDisabledByType( DISABLED_UNDERPOWERED ) || type == DISABLED_UNDERPOWERED ) &&
 				(!isDisabledByType( DISABLED_EMP ) || type == DISABLED_EMP ) &&
-				(!isDisabledByType( DISABLED_SUBDUED ) || type == DISABLED_SUBDUED || ra3FreezeTypeOn() ) &&	// (E205 12-08, 8f-2: FREEZE_TYPE)
+				(!isDisabledByType( DISABLED_SUBDUED ) || type == DISABLED_SUBDUED || freeze ) &&
 				(!isDisabledByType( DISABLED_HACKED ) || type == DISABLED_HACKED ) )
 		{
 			if( isKindOf( KINDOF_STRUCTURE ) )
@@ -3081,18 +2505,15 @@ Bool Object::clearDisabled( DisabledType type )
 
 	// an edge-test for disabledness, for type. This DECREMENTS m_pauseCount
 	// srj sez: HELD never disables special powers.
-	// OpenCNC (rules 4, E146 12-04, spec B: 745A50 -> 6DD730(0), no gate, E2) every type's clearing resumes them, HELD's too.
-	// GGC_RA3_PP_DISABLEPAUSE_OLD=1: as before
-	if ( ( ra3DisablePauseOn() || type != DISABLED_HELD ) && isDisabledByType( type ) )
+	if ( ( type != DISABLED_HELD || (m_extension && m_extension->pausesPowersLate()) ) && isDisabledByType( type ) )
 		pauseAllSpecialPowers( FALSE );
 
 	for (ContainModuleInterface *contain : m_contains)
 	{
 		if ( !contain )
 			continue;
-		if ( ra3RiderDisableOn() )
-			ra3PassDisabledToRiders( contain, type, 0, FALSE );
-		Object *rider = ra3RiderDisableOn() ? nullptr : (Object*)contain->friend_getRider();
+		const Bool passed = m_extension && m_extension->passDisabled( contain, type, 0, FALSE );
+		Object *rider = passed ? nullptr : (Object*)contain->friend_getRider();
 		if( rider  &&  (m_disabledTillFrame[ type ] == FOREVER) )
 		{
 			rider->clearDisabled(type);
@@ -3113,42 +2534,17 @@ Bool Object::clearDisabled( DisabledType type )
 
 	m_disabledTillFrame[ type ] = NEVER;
 	m_disabledMask.set( type, 0 );
-	// OpenCNC (rules 4, result-A package 3 E; 745A50 745D27 / 745D59, E2) statuses 145 / 141 off with the type (setDisabledUntil)
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 145 stays while the other holds (PARALYZED / the freeze)
-	if( ( type == DISABLED_PARALYZED || type == DISABLED_EMP ) && ra3DisabledStatusOn() &&
-		!( type == DISABLED_PARALYZED && ra3FreezeTypeOn() && isDisabledByType( DISABLED_SUBDUED ) ) )
-		RA3WeaponStatuses::set( this, type == DISABLED_PARALYZED ? "USER_PARALYZED" : "POWERED_DOWN_EMP", FALSE );
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the thaw: 145 off (745A50(1)) unless a paralysis holds
-	if( type == DISABLED_SUBDUED && ra3FreezeTypeOn() && ra3DisabledStatusOn() && !isDisabledByType( DISABLED_PARALYZED ) )
-		RA3WeaponStatuses::set( this, "USER_PARALYZED", FALSE );
-	// OpenCNC (rules 4, S-A3c; 7410F0, E1) the type gone: a building's unpack resumed
-	if( TheGlobalData->m_ra3Only )
-		RA3StructureUnpackUpdate::ra3NoteDisabled( this, type, FALSE );
-	// OpenCNC (rules 4, E91 11-29, GD-5; 7AD0D0, E1) a tech source well again: the receivers within its reach without the upgrade
-	// or with a broken source look again (RA3TechUpgrade::ra3NoteDisabled; GGC_RA3_DEP_TECH_SOURCE_OLD=1: nothing)
-	RA3TechUpgrade::ra3NoteDisabled( this, type, FALSE );
-	// OpenCNC (Red Alert 3, R10.10): the object scripts' OnPowerRestore (drawn only: the lights on)
-	// (rules 4, result-A package 3 D: sent by the low-power callback instead, as 841E40; GGC_RA3_POWERED_KIND_OLD=1: here)
-	if( type == DISABLED_UNDERPOWERED && TheGlobalData->m_ra3Only && !ra3PoweredKindOn() )
-		RA3ObjectScripts::powerChanged( this, TRUE );
-	// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-2; 745A50 type 2 off without model condition 381 sends 20, E1) EMP gone and
-	// not underpowered (STAND-IN for 381): OnPowerRestore (the lights on). GGC_RA3_EMP_LUA_OLD=1: none, as before
-	if( type == DISABLED_EMP && !isDisabledByType( DISABLED_UNDERPOWERED ) && ra3EmpLuaOn() )
-		RA3ObjectScripts::powerChanged( this, TRUE );
+	if (m_extension)
+		m_extension->enabled( type );
 
 	DisabledMaskType exceptions;
 	exceptions.set(DISABLED_HELD);
 	exceptions.set(DISABLED_SCRIPT_DISABLED);
 	exceptions.set(DISABLED_UNMANNED);
-	// OpenCNC (Red Alert 3, 2026-10-29): nor do these darken in Red Alert 3 (setDisabledUntil)
-	if (TheGlobalData->m_ra3Only)
+	if (m_extension)
 	{
-		exceptions.set(DISABLED_PARALYZED);
-		exceptions.set(DISABLED_FREEFALL);
-		if (ra3FreezeTypeOn())	// (E205 12-08, 8f-2: FREEZE_TYPE) nor the freeze
-			exceptions.set(DISABLED_SUBDUED);
-		if (type == DISABLED_UNMANNED && m_drawable)
-			m_drawable->clearTintStatus(TINT_STATUS_RA3_UNMANNED);
+		m_extension->getUntinted( exceptions );
+		m_extension->tintDisabled( type, FALSE );
 	}
 
 	DisabledMaskType myFlagsMinusExceptions = getDisabledFlags();
@@ -3177,87 +2573,13 @@ Bool Object::clearDisabled( DisabledType type )
 
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11) see the header
-//-------------------------------------------------------------------------------------------------
-Bool Object::ra3DisableExpiryOn()
-{
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DISABLE_EXPIRY_OLD");
-	return !(old != nullptr && old[0] == '1');
-}
-
-/// (E271, DISABLE_EXPIRY) TRUE while GameLogic's pass before the updates runs checkDisabledStatus for an object (ra3ExpireDisabled):
-/// the types only there. Not saved: set and cleared inside one call
-static Bool s_ra3ExpiryPass = FALSE;
-
-/// (E271, DISABLE_EXPIRY) GGC_RA3_DISABLE_EXPIRY_LOG=1: each type the pass takes off, a line (prints only)
-static Bool ra3DisableExpiryLog()
-{
-	static const Bool on = getenv("GGC_RA3_DISABLE_EXPIRY_LOG") != nullptr && getenv("GGC_RA3_DISABLE_EXPIRY_LOG")[0] == '1';
-	return on;
-}
-
-/// (E271, DISABLE_EXPIRY) see the header
-void Object::ra3ExpireDisabled()
-{
-	s_ra3ExpiryPass = TRUE;
-	checkDisabledStatus();
-	s_ra3ExpiryPass = FALSE;
-}
-//-------------------------------------------------------------------------------------------------
 //Checks any timers and clears disabled statii that have expired.
 //-------------------------------------------------------------------------------------------------
 void Object::checkDisabledStatus()
 {
 	UnsignedInt now = TheGameLogic->getFrame();
-	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52 745E10, E2) the pass before the
-	// frame's updates (ra3ExpireDisabled): as 745E10, each of the types whose frame has come (now >= it; 745E76 / 745E78) off by
-	// clearDisabled (745A50: the powers resumed, the riders', the statuses; the last one off: onDisabledEdge, 7191D0(1)), and nothing
-	// else. The knock-down's two frames below are ours by the recordings and stay with the frame's end (R52B-11); so does the PARALYZED a
-	// knock-down of the old way holds (GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1: ShockEffect's, its frame the knock-down's own). clearDisabled's
-	// own call of this function ("in case we just edged") comes here too while the pass runs
-	if (s_ra3ExpiryPass)
-	{
-		for (Int ra3T = 0; ra3T < DISABLED_COUNT; ++ra3T)
-		{
-			if (!m_disabledMask.test(ra3T) || now < m_disabledTillFrame[ra3T])
-				continue;
-			if (ra3T == DISABLED_PARALYZED && !ra3KnockNoDisableOn() && m_ra3KnockdownUntil != 0 &&
-				m_disabledTillFrame[ra3T] == m_ra3KnockdownUntil)
-				continue;
-			if (ra3DisableExpiryLog())
-				fprintf(stderr, "[disexp] f%u %u %s type %d off before the updates (till %u)\n", now, (unsigned)getID(),
-					getTemplate()->getName().str(), (int)ra3T, m_disabledTillFrame[ra3T]);
-			clearDisabled((DisabledType)ra3T);
-			m_disabledMask.set((DisabledType)ra3T, 0);
-		}
+	if (m_extension && m_extension->checkDisabledStatus(now))
 		return;
-	}
-	// OpenCNC (Red Alert 3, R5.7): thrown down, it lies, then gets up (setRA3StandUpFrame); while it lies it is
-	// STUNNED (PhysicsUpdate keeps that when it lands in Red Alert 3 mode)
-	// (rules 4, E226 12-11, KNOCKDOWN_NODISABLE: no disable holds it; ra3KnockLies is the HEAD's DISABLED_PARALYZED test otherwise)
-	if (m_ra3StandUpFrame && now >= m_ra3StandUpFrame && ra3KnockLies())
-	{
-		m_ra3StandUpFrame = 0;
-		clearModelConditionState(MODELCONDITION_STUNNED);
-		clearModelConditionState(MODELCONDITION_STUNNED_FLAILING);
-		setModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
-		if (ra3KnockLog())	// (E226 12-11: prints only)
-			fprintf(stderr, "[ra3knock] frame %u %s %u: standing up\n", now, getTemplate()->getName().str(), (unsigned)getID());
-	}
-	// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) up again at the knock-down's end (the frame the HEAD's
-	// PARALYZED ended in: now >= its frame, at the end of the frame), its look off as clearDisabled took it off then
-	if (m_ra3KnockdownUntil != 0 && now >= m_ra3KnockdownUntil && ra3KnockNoDisableOn())
-	{
-		m_ra3StandUpFrame = 0;
-		m_ra3KnockdownUntil = 0;
-		clearModelConditionState(MODELCONDITION_STUNNED);
-		clearModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
-		if (ra3KnockLog())
-			fprintf(stderr, "[ra3knock] frame %u %s %u: up (the knock-down over, no disable)\n", now, getTemplate()->getName().str(),
-				(unsigned)getID());
-	}
 	for( int i = 0; i < DISABLED_COUNT; i++ )
 	{
 		DisabledType type = (DisabledType)i;
@@ -3277,6 +2599,8 @@ void Object::pauseAllSpecialPowers( const Bool disabling ) const
 {
 	for (BehaviorModule** m = m_behaviors; *m; ++m)
 	{
+		if (m_extension && m_extension->pausePower(*m, disabling))
+			continue;
 		SpecialPowerModuleInterface* sp = (*m)->getSpecialPower();
 		if (!sp)
 			continue;
@@ -3309,31 +2633,8 @@ void Object::updateTriggerAreaFlags()
 //-------------------------------------------------------------------------------------------------
 void Object::onCollide( Object *other, const Coord3D *loc, const Coord3D *normal )
 {
-	// OpenCNC (diagnosis, round 25 C (a); prints only): GGC_RA3_UPDATE_ORDER_LOG=<f0>,<f1> with GGC_RA3_UPDATE_ORDER_IDS:
-	// the collisions of those objects in their order ("[uorder] ... collide a -> b")
-	{
-		static Int s_f0 = -2, s_f1 = -1;
-		if (s_f0 == -2)
-		{
-			s_f0 = -1;
-			const char *f = getenv("GGC_RA3_UPDATE_ORDER_LOG");
-			if (f != nullptr)
-				sscanf(f, "%d,%d", &s_f0, &s_f1);
-		}
-		const Int fr = (Int)TheGameLogic->getFrame();
-		const char *ids = getenv("GGC_RA3_UPDATE_ORDER_IDS");
-		if (s_f0 >= 0 && fr >= s_f0 && fr <= s_f1 && ids != nullptr && other != nullptr)
-		{
-			char a[16], b[16];
-			snprintf(a, sizeof(a), "%u", (unsigned)getID());
-			snprintf(b, sizeof(b), "%u", (unsigned)other->getID());
-			const char *dash = strchr(ids, '-');	// a range <first id>-<last id>
-			const UnsignedInt lo = (UnsignedInt)atoi(ids), hi = dash != nullptr ? (UnsignedInt)atoi(dash + 1) : 0;
-			if (dash != nullptr ? ((getID() >= lo && getID() <= hi) || (other->getID() >= lo && other->getID() <= hi))
-				: (strstr(ids, a) != nullptr || strstr(ids, b) != nullptr))
-				fprintf(stderr, "[uorder] f%d collide %s -> %s\n", fr, a, b);
-		}
-	}
+	if (m_extension)
+		m_extension->collided(other);
 	for (BehaviorModule** m = m_behaviors; *m; ++m)
 	{
 		CollideModuleInterface* collide = (*m)->getCollide();
@@ -3384,6 +2685,9 @@ void Object::updateUpgradeModules()
 	if( getControllingPlayer() == nullptr )
 		return;  // This can only happen in game teardown.  No upgrades for you without a player.  Weird crashes are bad.
 
+	if (m_extension && m_extension->updateUpgradeModules())
+		return;
+
 	const UpgradeMaskType& playerMask = getControllingPlayer()->getCompletedUpgradeMask();
 	const UpgradeMaskType& objectMask = getObjectCompletedUpgradeMask();
 	UpgradeMaskType maskToCheck = playerMask;
@@ -3402,7 +2706,8 @@ void Object::updateUpgradeModules()
 			upgrade->attemptUpgrade( maskToCheck );
 		}
 	}
-	ra3RefreshNativeWeaponSet();
+	if (m_extension)
+		m_extension->statusChanged();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3415,6 +2720,8 @@ void Object::updateUpgradeModules()
 //-------------------------------------------------------------------------------------------------
 void Object::forceRefreshSubObjectUpgradeStatus()
 {
+	if (m_extension && m_extension->refreshSubObjectUpgrades())
+		return;
 	for (BehaviorModule** module = m_behaviors; *module; ++module)
 	{
 		UpgradeModuleInterface* upgrade = (*module)->getUpgrade();
@@ -3719,11 +3026,8 @@ Real Object::calculateHeightAboveTerrain() const
 {
 	const Coord3D* pos = getPosition();
 	Real terrainZ = TheTerrainLogic->getLayerHeight( pos->x, pos->y, m_layer );
-	// OpenCNC (Red Alert 3): the height above the surface, the sea's where there is water: what floats on it (the ships)
-	// or goes under it (the submarines) is not in the air
-	Real waterZ;
-	if (TheGlobalData->m_ra3Only && m_layer == LAYER_GROUND && TheTerrainLogic->isUnderwater( pos->x, pos->y, &waterZ ) && waterZ > terrainZ)
-		terrainZ = waterZ;
+	if (m_extension)
+		terrainZ = m_extension->getSurfaceHeight(terrainZ);
 	Real myZ = pos->z;
 	return myZ - terrainZ;
 }
@@ -3847,30 +3151,13 @@ Module* Object::findModule(NameKeyType key) const
 /**
  * Returns true if object is currently able to move.
  */
-/// OpenCNC (rules 4, E148 12-04, GOA-1 release list; R44A-13 / R45B-7 E3: units move out of the factory through their JustBuiltTime
-/// HELD) the factory's HELD alone (timed, with MC JUST_BUILT; not another's: a container's, a slow death's, the chrono bombers'
-/// wait) does not stop an object moving.
-/// STAND-IN: the original's "can move" (717410) is false with any HELD; which of its 59 callers our commands are, E0.
-/// GGC_RA3_JUSTBUILT_HELD_OLD=1: as before
-static Bool ra3TimedHeldMoves( const Object *obj )
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
-	if( !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || !obj->isDisabledByType( DISABLED_HELD ) ||
-		obj->getDisabledUntil( DISABLED_HELD ) == FOREVER || obj->getContainedBy() != nullptr || obj->getDrawable() == nullptr ||
-		!obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_JUST_BUILT ) )
-		return FALSE;
-	for( Int t = 0; t < DISABLED_COUNT; ++t )
-		if( t != DISABLED_HELD && obj->isDisabledByType( (DisabledType)t ) )
-			return FALSE;
-	return TRUE;
-}
 
 Bool Object::isMobile() const
 {
 	if (isKindOf(KINDOF_IMMOBILE))
 		return false;
 
-	if( isDisabled() && !ra3TimedHeldMoves( this ) )	// (rules 4, E148 12-04, GOA-1: a timed HELD alone, above)
+	if( isDisabled() && !(m_extension && m_extension->canMoveWhenDisabled()) )
 		return false;
 
 	return true;
@@ -3891,11 +3178,10 @@ void Object::scoreTheKill( const Object *victim )
 	}
 
 
-	// OpenCNC (multi-game 1.3.6): a Command & Conquer 3 squad's member is worth its experience to its killer; the rest (the
-	// players' tallies, ranks, bounties) is the squad's, scored when its last member dies (CC3HordeContain), which gives
-	// no experience of its own (its members gave theirs)
-	const Bool squadMember = TheGlobalData->m_ra3Only && CC3HordeMemberUpdate::squadOf(victim) != nullptr;
-	const Bool squad = TheGlobalData->m_ra3Only && victim->isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of(victim) != nullptr;
+	// a squad's member is worth its experience to its killer; the rest (the players' tallies, ranks, bounties) is the
+	// squad's, scored when its last member dies, which gives no experience of its own (its members gave theirs)
+	const Bool squadMember = victim->m_extension && victim->m_extension->isSquadMember();
+	const Bool squad = victim->m_extension && victim->m_extension->isSquad();
 
 	if ( victim->isKindOf( KINDOF_IGNORED_IN_GUI ) && !squadMember )
 		return;
@@ -3926,31 +3212,15 @@ void Object::scoreTheKill( const Object *victim )
 	}
 
 	// Now handle experience, if we can gain any
+	if (m_extension && !squad && m_extension->gainExperience(victim))
+		return;
 	if (m_experienceTracker && m_experienceTracker->isAcceptingExperiencePoints() && !squad)
 	{
 		// srj sez: per dustin, no experience (et al) for killing things under construction.
-		if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && victim->getExperienceTracker())
 		{
 			Int experienceValue = victim->getExperienceTracker()->getExperienceValue( this );
-			// OpenCNC (Red Alert 3, R6.9 (4)): its EXPERIENCE attribute modifiers and its player's threat level's (yellow x1,
-			// orange x1.5, red x2)
-			if (TheGlobalData->m_ra3Only)
-			{
-				Real scale = controller ? controller->getRA3ThreatModifier(RA3AttributeModifierPool::EXPERIENCE) : 1.0f;
-				if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
-					scale *= pool->multiplier(RA3AttributeModifierPool::EXPERIENCE);
-				// OpenCNC (rules 4, E151 12-05, XP-4; 745EF0 -> 743920, E1; t24 E3) added as a Real, not rounded (none when not above 0).
-				// GGC_RA3_VET_FLOAT_XP_OLD=1: rounded to an Int, as before
-				if (ExperienceTracker::ra3FloatXPOn())
-				{
-					const Real ra3Gain = experienceValue * scale;
-					if (ra3Gain > 0.0f)
-						getExperienceTracker()->ra3AddExperience( ra3Gain );
-					return;
-				}
-				experienceValue = REAL_TO_INT_FLOOR(experienceValue * scale + 0.5f);
-			}
-			getExperienceTracker()->addExperiencePoints( experienceValue );
+			m_experienceTracker->addExperiencePoints( experienceValue );
 		}
 	}
 }
@@ -3958,6 +3228,9 @@ void Object::scoreTheKill( const Object *victim )
 //-------------------------------------------------------------------------------------------------
 VeterancyLevel Object::getVeterancyLevel() const
 {
+	VeterancyLevel level;
+	if (m_extension && m_extension->getVeterancyLevel(level))
+		return level;
 	return m_experienceTracker ? m_experienceTracker->getVeterancyLevel() : LEVEL_REGULAR;
 }
 
@@ -4046,7 +3319,7 @@ Bool Object::isMassSelectable() const
 void Object::setWeaponSetFlag(WeaponSetType wst)
 {
 	m_curWeaponSetFlags.set(wst);
-	m_weaponSet.updateWeaponSet(this);
+	m_weaponSet->updateWeaponSet(this);
 	if (m_drawable)
 	{
 		m_drawable->setModelConditionState(TheWeaponSetTypeToModelConditionTypeMap[wst]);
@@ -4054,48 +3327,10 @@ void Object::setWeaponSetFlag(WeaponSetType wst)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3): a weapon set flag for a status the object comes into and out of (RA3_STATUS_*...): no
-	model condition goes with it; the weapon set is chosen again only when it changes. */
-void Object::setRA3WeaponSetFlag(WeaponSetType wst, Bool on)
-{
-	if (m_curWeaponSetFlags.test(wst) == (on != FALSE))
-		return;
-	m_curWeaponSetFlags.set(wst, on ? 1 : 0);
-	m_weaponSet.updateWeaponSet(this);
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R5.8): several of those flags at once (which ones, and those of them on), the weapon set chosen
-	again once (RA3WeaponSetUpgrade's index bits). */
-void Object::setRA3WeaponSetFlags(const WeaponSetFlags &which, const WeaponSetFlags &on)
-{
-	WeaponSetFlags flags = m_curWeaponSetFlags;
-	flags.clear(which);
-	WeaponSetFlags outside = on;	// those of on not in which: left alone
-	outside.clear(which);
-	WeaponSetFlags set = on;
-	set.clear(outside);
-	flags.set(set);
-	if (flags == m_curWeaponSetFlags)
-		return;
-	m_curWeaponSetFlags = flags;
-	m_weaponSet.updateWeaponSet(this);
-}
-
-//-------------------------------------------------------------------------------------------------
-void Object::ra3RefreshNativeWeaponSet()
-{
-	if (!m_modulesReady || !m_weaponSet.hasRA3InitializedSet())
-		return;
-	if (WeaponSet::ra3NativeWeaponSlotsOn() && !getTemplate()->getRA3WeaponSlots().empty())
-		m_weaponSet.updateWeaponSet(this);
-}
-
-//-------------------------------------------------------------------------------------------------
 void Object::clearWeaponSetFlag(WeaponSetType wst)
 {
 	m_curWeaponSetFlags.set(wst, 0);
-	m_weaponSet.updateWeaponSet(this);
+	m_weaponSet->updateWeaponSet(this);
 	if (m_drawable)
 	{
 		m_drawable->clearModelConditionState(TheWeaponSetTypeToModelConditionTypeMap[wst]);
@@ -4125,24 +3360,14 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 
 	updateUpgradeModules();
 
-	// OpenCNC (rules 4, E151 12-05, XP-3; 75C270 -> 4E29E0, 4DE030 / 4DB240, E1) what the level brings waits for the end of the objects'
-	// updates (ExperienceTracker::ra3FlushGrants): the announcer, the attribute modifiers and upgrades, what it is worth; the level
-	// itself and the engine's own flags below at once. GGC_RA3_VET_GRANT_DEFER_OLD=1: all now, as before
-	const Bool ra3Defer = ExperienceTracker::ra3GrantDeferOn();
-	if (ra3Defer)
-		ExperienceTracker::ra3QueueGrant(this, oldLevel, newLevel, provideFeedback);
-
-	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it: promoted
-	if (!ra3Defer && TheGlobalData->m_ra3Only && TheEva && newLevel > oldLevel)
-		TheEva->playRA3Of(getTemplate(), "promotedOwner", getControllingPlayer());
-
-	const UpgradeTemplate* up = TheUpgradeCenter->findVeterancyUpgrade(newLevel);
-	if (up)
-		giveUpgrade(up);
-
-	// OpenCNC (Red Alert 3, R5.7): the levels' attribute modifiers and upgrades (RA3AttributeModifierPool)
-	if (m_ra3AttributeModifiers && !ra3Defer)
-		m_ra3AttributeModifiers->onVeterancyLevelChanged((Int)newLevel);
+	if (!(m_extension && m_extension->grantVeterancy(oldLevel, newLevel, provideFeedback)))
+	{
+		const UpgradeTemplate* up = TheUpgradeCenter->findVeterancyUpgrade(newLevel);
+		if (up)
+			giveUpgrade(up);
+		if (m_extension)
+			m_extension->veterancyGranted(newLevel);
+	}
 
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
@@ -4253,9 +3478,8 @@ Bool Object::isAbleToAttack() const
 	if( testStatus(OBJECT_STATUS_SOLD) )
 		return false;
 
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) not the freeze: the original tests no type 1 alone (r28 28.6.1, E2), as
-	// ours none of PARALYZED here; =1: as before
-	if ( isDisabledByType( DISABLED_SUBDUED ) && !ra3FreezeTypeOn() )
+	const Bool freeze = m_extension && m_extension->subduedIsFreeze();
+	if ( isDisabledByType( DISABLED_SUBDUED ) && !freeze )
     return FALSE; // A Microwave Tank is cooking me
 
 	//We can't fire if we, as a portable structure, are aptly disabled
@@ -4275,7 +3499,7 @@ Bool Object::isAbleToAttack() const
           if ( slaverID != INVALID_ID )
           {
             Object *slaver = TheGameLogic->findObjectByID( slaverID );
-			if ( slaver && slaver->isDisabledByType( DISABLED_SUBDUED ) && !ra3FreezeTypeOn() )	// (E205 12-08, 8f-2: FREEZE_TYPE)
+			if ( slaver && slaver->isDisabledByType( DISABLED_SUBDUED ) && !freeze )
               return FALSE;// if my stinger site is subdued, so am I
           }
 
@@ -4300,7 +3524,7 @@ Bool Object::isAbleToAttack() const
 	const AIUpdateInterface *ai = getAI();
 	if( ai && !isKindOf( KINDOF_CAN_ATTACK ) )
 	{
-		for( Int i = 0; i < WEAPONSLOT_COUNT;	i++ )
+		for( Int i = 0; i < m_weaponSet->getSlotCount();	i++ )
 		{
 			//Find the weapon in this slot.
 			Weapon* weapon = getWeaponInWeaponSlot( (WeaponSlotType)i );
@@ -4354,13 +3578,13 @@ Bool Object::isAbleToAttack() const
 		return true;
 
 	// if we have AI and a weapon, assume we know how to use it
-	if (getAIUpdateInterface() != nullptr && m_weaponSet.hasAnyWeapon())
+	if (getAIUpdateInterface() != nullptr && m_weaponSet->hasAnyWeapon())
 	{
 
 // actually, we don't want to do this; we want the troop crawler to be considered "able to attack"
 // even if empty, so sayeth Dustin. (srj)
 //		// special case: if the only damage we do is DEPLOY, we must have some guys contained.
-//		if (m_weaponSet.hasSingleDamageType(DAMAGE_DEPLOY))
+//		if (m_weaponSet->hasSingleDamageType(DAMAGE_DEPLOY))
 //		{
 //			return contain->getContainCount() > 0;
 //		}
@@ -4414,7 +3638,7 @@ void Object::maskObject( Bool mask )
  */
 Bool Object::isUsingAirborneLocomotor() const
 {
-	return ( m_ai && m_ai->getCurLocomotor() && ((m_ai->getCurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0) );
+	return ( m_ai && m_ai->hasCurLocomotor() && ((m_ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4425,25 +3649,10 @@ Bool Object::isUsingAirborneLocomotor() const
 void Object::getHealthBoxPosition(Coord3D& pos) const
 {
 	pos = *getPosition();
-	// OpenCNC (R10.2 / E273 12-18, HEALTHBOX_OFFSET: R52-31 = R52C-6, 5277A0 / 52EA60, E2): over the highest of its UsedForHealthBox shapes +
-	// HealthBoxHeightOffset (default 10; GGC_RA3_HEALTHBOX_OFFSET_OLD=1: +10 when no RA3HealthBoxHeight)
-	static const Bool hbOffsetOld = getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD") && getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD")[0] == '1';
-	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
-	if (getTemplate()->getRA3HealthBoxHeight() >= 0.0f)
-	{
-		if (hbOffsetNew)
-			pos.z += getTemplate()->getRA3HealthBoxHeight();
-		else
-			pos.z += std::max(0.0f, getTemplate()->getRA3HealthBoxHeight() - getTemplate()->getRA3HealthBoxOffset() + 10.0f);
-	}
-	else if (hbOffsetNew)
-	{
-		pos.z += std::max(0.0f, getGeometryInfo().getMaxHeightAbovePosition() + getTemplate()->getRA3HealthBoxOffset());
-	}
+	if (m_extension)
+		m_extension->getHealthBoxTop(pos);
 	else
-	{
 		pos.z += getGeometryInfo().getMaxHeightAbovePosition() + 10;
-	}
 	pos.add(m_healthBoxOffset);
 
 	// this needs to get moved to the mobspawnerupdate
@@ -4496,11 +3705,10 @@ Bool Object::getHealthBoxDimensions(Real &healthBoxHeight, Real &healthBoxWidth)
 	}
 #else
 
-	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's members have their own (shown while their squad is
-	// selected or under the mouse); the squad itself (nobody sees it, it cannot be hurt) has none
-	const Bool squadMember = TheGlobalData->m_ra3Only && CC3HordeMemberUpdate::squadOf(this) != nullptr;
-	if ( (isKindOf( KINDOF_IGNORED_IN_GUI ) && !squadMember) ||
-			 (TheGlobalData->m_ra3Only && isKindOf( KINDOF_MOB_NEXUS ) && CC3HordeContain::of(this)) )
+	// a squad's members have their own (shown while their squad is selected or under the mouse); the squad itself (nobody
+	// sees it, it cannot be hurt) has none
+	const Bool squadMember = m_extension && m_extension->isSquadMember();
+	if ( (isKindOf( KINDOF_IGNORED_IN_GUI ) && !squadMember) || (m_extension && m_extension->isSquad()) )
 	{
 		healthBoxHeight = 0;
 		healthBoxWidth = 0;
@@ -4511,13 +3719,8 @@ Bool Object::getHealthBoxDimensions(Real &healthBoxHeight, Real &healthBoxWidth)
 	Real size = MAX(20.0f, MIN(150.0f, (getGeometryInfo().getMajorRadius() + getGeometryInfo().getMinorRadius())) );
 	healthBoxHeight = 3.0f;
 	healthBoxWidth = MAX(20.0f, size * 2.0f);
-	// OpenCNC (R10.2): Red Alert 3's are a little shorter (a construction yard's, 60 by 60: 197 pixels) and taller (a
-	// pixel of black around two of colour)
-	if (TheGlobalData->m_ra3Only)
-	{
-		healthBoxHeight = 4.0f;
-		healthBoxWidth = MAX(20.0f, size * 1.64f);
-	}
+	if (m_extension)
+		m_extension->getHealthBoxSize(size, healthBoxHeight, healthBoxWidth);
 	return TRUE;
 
 #endif
@@ -4579,15 +3782,8 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		}
 	}
 
-	// OpenCNC (Red Alert 3): WorldBuilder initial stance (0=GUARD, 1=AGGRESSIVE, 2=HOLD_POSITION, 3=HOLD_FIRE)
-	valInt = properties->getInt(NAMEKEY("objectInitialStance"), &exists);
-	if (exists && valInt >= 0 && valInt < AIUpdateInterface::RA3_STANCE_COUNT)
-	{
-		if (RA3StancesBehavior *sb = RA3StancesBehavior::of(this))
-			sb->setStance(valInt);
-		if (AIUpdateInterface *ai = getAIUpdateInterface())
-			ai->setRA3Stance(valInt);
-	}
+	if (m_extension)
+		m_extension->applyMapStance(properties);
 
 	// set recruitable
 	valBool = properties->getBool(TheKey_objectRecruitableAI, &exists);
@@ -4596,6 +3792,8 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		{
 			getAIUpdateInterface()->setIsRecruitable(valBool);
 		}
+		if (m_extension)
+			m_extension->applyMapRecruitable(valBool);
 	}
 
 	// set selectable
@@ -4610,10 +3808,9 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 	valReal = properties->getReal(TheKey_objectStoppingDistance, &exists);
 	if (exists && valReal >= 0.5f)
 	{
-		if (getAIUpdateInterface() && getAIUpdateInterface()->getCurLocomotor())
+		if (getAIUpdateInterface() && getAIUpdateInterface()->hasCurLocomotor())
 		{
-			Locomotor *loco = getAIUpdateInterface()->getCurLocomotor();
-			loco->setCloseEnoughDist(valReal);
+			getAIUpdateInterface()->setCurLocomotorCloseEnoughDist(valReal);
 		}
 	}
 
@@ -4679,9 +3876,12 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 
 		if (exists)
 		{
-			const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(valStr);
-			if (ut)
-				giveUpgrade(ut);
+			if (!(m_extension && m_extension->applyMapUpgrade(valStr)))
+			{
+				const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(valStr);
+				if (ut)
+					giveUpgrade(ut);
+			}
 		}
 		else
 		{
@@ -4691,45 +3891,15 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 		++upgradeNum;
 	} while (!valStr.isEmpty());
 
-	// OpenCNC (Red Alert 3): space-separated objectUpgradesList from map dictionary
-	valStr = properties->getAsciiString(NAMEKEY("objectUpgradesList"), &exists);
-	if (exists && !valStr.isEmpty())
-	{
-		const char *p = valStr.str();
-		while (*p)
-		{
-			while (*p == ' ' || *p == '\t' || *p == ',' || *p == ';')
-				++p;
-			const char *start = p;
-			while (*p && *p != ' ' && *p != '\t' && *p != ',' && *p != ';')
-				++p;
-			if (p > start)
-			{
-				std::string tok(start, static_cast<size_t>(p - start));
-				const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(AsciiString(tok.c_str()));
-				if (!ut && tok.rfind("RA3_", 0) != 0)
-					ut = TheUpgradeCenter->findUpgrade(AsciiString(("RA3_" + tok).c_str()));
-				if (ut)
-					giveUpgrade(ut);
-				if (m_experienceTracker && m_experienceTracker->isTrainable())
-				{
-					if (tok.find("HEROIC") != std::string::npos)
-						m_experienceTracker->setVeterancyLevel(LEVEL_HEROIC);
-					else if (tok.find("ELITE") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_ELITE)
-						m_experienceTracker->setVeterancyLevel(LEVEL_ELITE);
-					else if (tok.find("VETERAN") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_VETERAN)
-						m_experienceTracker->setVeterancyLevel(LEVEL_VETERAN);
-				}
-			}
-		}
-	}
+	if (m_extension)
+		m_extension->applyMapUpgrades(properties);
 
 	updateDrawableValuesFromMapProperties( getDrawable(), properties );
 }
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (2026-11-04): the drawable's part of updateObjValuesFromMapProperties, as it was there (moved out unchanged),
-	* for a drawable without an object too (Red Alert 3's ambient sounds) */
+	* for a drawable without an object too (a map's ambient sounds) */
 //-------------------------------------------------------------------------------------------------
 void Object::updateDrawableValuesFromMapProperties( Drawable *drawable, Dict *properties )
 {
@@ -5001,6 +4171,8 @@ void Object::onDisabledEdge(Bool becomingDisabled)
 			if (powerPlantMod->isAlreadyUpgraded()) {
 				powerToAdjust += getTemplate()->getEnergyBonus();
 			}
+		} else if (m_extension) {
+			powerToAdjust += m_extension->getUpgradedEnergyBonus();
 		}
 
 		mod = findModule(overCharge);
@@ -5085,14 +4257,22 @@ void Object::crc( Xfer *xfer )
 		logString.concat(tmp);
 	}
 #endif // DEBUG_CRC
-	if (m_experienceTracker)
+	if (m_extension)
+		m_extension->crcUpgrades(xfer);
+	Snapshot *experience = m_extension ? m_extension->getExperienceSnapshot() : nullptr;
+	if (experience)
+		xfer->xferSnapshot( experience );
+	else if (m_experienceTracker)
 		xfer->xferSnapshot( m_experienceTracker );
 #ifdef DEBUG_CRC
 	if (doLogging)
 	{
 		XferCRC tmpXfer;
 		tmpXfer.open("tmp");
-		tmpXfer.xferSnapshot(m_experienceTracker);
+		if (experience)
+			tmpXfer.xferSnapshot(experience);
+		else if (m_experienceTracker)
+			tmpXfer.xferSnapshot(m_experienceTracker);
 		tmp.format("m_experienceTracker: %8.8X, ", tmpXfer.getCRC());
 		tmpXfer.close();
 		logString.concat(tmp);
@@ -5130,7 +4310,7 @@ void Object::crc( Xfer *xfer )
 	}
 #endif // DEBUG_CRC
 
-	for (Int i=0; i<WEAPONSLOT_COUNT; ++i)
+	for (Int i=0; i<m_weaponSet->getSlotCount(); ++i)
 	{
 		Weapon *thisWeapon = getWeaponInWeaponSlot((WeaponSlotType)i);
 		if (thisWeapon)
@@ -5168,10 +4348,12 @@ void Object::xfer( Xfer *xfer )
 #endif
 
 #else
-	const XferVersion currentVersion = 10;	// OpenCNC (rules 4, E226 12-11, KNOCKDOWN_NODISABLE): 10, the knock-down's frames
+	const XferVersion currentVersion = m_extension ? 13 : 9;	// (10 to 13: an object with an extension; 13: the extension's own snapshot)
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
+	if (version >= 13)
+		ObjectExtension::attach(this);
 
 	// object ID
 	ObjectID id = getID();
@@ -5379,7 +4561,10 @@ void Object::xfer( Xfer *xfer )
 		TheRadar->removeObject( this );
 
 	// experience tracker
-	xfer->xferSnapshot( m_experienceTracker );
+	if (Snapshot *experience = m_extension ? m_extension->getExperienceSnapshot() : nullptr)
+		xfer->xferSnapshot( experience );
+	else
+		xfer->xferSnapshot( m_experienceTracker );
 
 	//
 	// we do not need to do anything with our m_containedBy pointer, the post process
@@ -5411,6 +4596,8 @@ void Object::xfer( Xfer *xfer )
 
 	// upgrades completed
 	xfer->xferUpgradeMask( &m_objectUpgradesCompleted );
+	if (version >= 13)
+		m_extension->xferUpgrades( xfer );
 
 	// original team name
 	xfer->xferAsciiString( &m_originalTeamName );
@@ -5599,10 +4786,10 @@ void Object::xfer( Xfer *xfer )
 		// xfer the weaponSetFlags FIRST, since we need 'em to restore the weaponSet properly. (srj)
 		m_curWeaponSetFlags.xfer( xfer );
 		xfer->xferUnsignedInt(&m_weaponBonusCondition);
-		xfer->xferUser(&m_lastWeaponCondition, sizeof(m_lastWeaponCondition));
+		xfer->xferUser(m_lastWeaponCondition.data(), (Int)m_lastWeaponCondition.size());
 
 		// do the weaponSet itself after all the weapon-related stuff, just in case
-		xfer->xferSnapshot(&m_weaponSet);
+		xfer->xferSnapshot(m_weaponSet);
 
 		m_specialPowerBits.xfer( xfer );
 
@@ -5618,13 +4805,8 @@ void Object::xfer( Xfer *xfer )
 	else
 		m_isReceivingDifficultyBonus = FALSE;
 
-	// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) the knock-down's frames (version 10): no disable holds them
-	// now (checkDisabledStatus); 0 from an older save
-	if (version >= 10)
-	{
-		xfer->xferUnsignedInt(&m_ra3StandUpFrame);
-		xfer->xferUnsignedInt(&m_ra3KnockdownUntil);
-	}
+	if (version >= 13)
+		xfer->xferSnapshot(m_extension);
 
 }
 
@@ -5678,19 +4860,7 @@ Bool Object::affectedByUpgrade( const UpgradeTemplate *upgradeT ) const
 			return TRUE;
 		}
 	}
-	if (upgradeT != nullptr && WeaponSet::ra3NativeWeaponSlotsOn())
-	{
-		const std::vector<ThingTemplate::RA3WeaponSlotSpec> &slots = getTemplate()->getRA3WeaponSlots();
-		for (size_t s = 0; s < slots.size(); ++s)
-		{
-			for (size_t e = 0; e < slots[s].entries.size(); ++e)
-			{
-				if (slots[s].entries[e].upgradeName == upgradeT->getUpgradeName())
-					return TRUE;
-			}
-		}
-	}
-	return FALSE;
+	return upgradeT != nullptr && m_extension != nullptr && m_extension->hasWeaponForUpgrade(upgradeT->getUpgradeName());
 
 }
 
@@ -5712,16 +4882,6 @@ void Object::giveUpgrade( const UpgradeTemplate *upgradeT )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E104 11-30, UG-4; R42C-14 / R42C-19: 75D4B0, E1; claude_docs/undoref_1130.md) the original's
-	* removeUpgrade: the upgrade out of the object's set, then for each upgrade module: the interface's +0xC (reset: the upgrade
-	* one of its triggers and the module run) true and +0x1C (Permanent) false -> +0x24 (its undo), +0x28(0) (not run). Ours:
-	* resetUpgrade already clears "run" (the same order); the undo is UpgradeModuleInterface::ra3UndoUpgrade (StatusBits,
-	* AttributeModifier, CommandSet, ModelCondition; the weapon set's and the sub-objects' were in resetUpgrade already).
-	* GGC_RA3_UPGRADE_UNDO_OLD=1, or not rules 4: as before (only reset; the effects stay) */
-//-------------------------------------------------------------------------------------------------
-static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_UNDO_OLD"); return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' ); }
-
-//-------------------------------------------------------------------------------------------------
 /** Remove this upgrade from this object */
 //-------------------------------------------------------------------------------------------------
 void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
@@ -5735,11 +4895,8 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 
 		// Whoa, please note that while the function is called Object::RemoveUpgrade, it is not removing anything
 		// in the sense of undoing the effects.  It is just resetting the upgrade so it may be run again.
-		// (rules 4, UG-4: above) and undone, unless Permanent
-		if( upgrade->resetUpgrade( upgradeT->getUpgradeMask() ) && ra3UpgradeUndoOn() && !upgrade->ra3Permanent() )
-			upgrade->ra3UndoUpgrade();
+		upgrade->resetUpgrade( upgradeT->getUpgradeMask() );
 	}
-	ra3RefreshNativeWeaponSet();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5751,15 +4908,18 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 	// TheSuperHackers @tweak Stubbjax 19/11/2025 Except when the new owner is an ally, so that Hackers keep on hacking, etc.
 	if( getAIUpdateInterface()  &&  (oldOwner != newOwner) )
 	{
-		// (rules 4, S-B3 B3-1; r35 R35-02 (6), E1: 7AEDB0 -> 54B0A0 cmd 5, 7AEF92: CaptureBehavior, Capture ability...) through
-		// 787500 (ra3DupDrops: Red Alert 3's units under rules 4 only)
-		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_DEFECT_OLD" ) );
 #if RETAIL_COMPATIBLE_CRC
-		getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
+		if (m_extension)
+			m_extension->idleForNewOwner(getAIUpdateInterface());
+		else
+			getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
 #else
 		if (oldOwner->getRelationship(newOwner->getDefaultTeam()) != ALLIES)
 		{
-			getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
+			if (m_extension)
+				m_extension->idleForNewOwner(getAIUpdateInterface());
+			else
+				getAIUpdateInterface()->aiIdle(CMD_FROM_AI);
 
 			DozerAIInterface* dozerAI = getAIUpdateInterface()->getDozerAIInterface();
 			if (dozerAI)
@@ -5802,14 +4962,6 @@ void Object::onCapture( Player *oldOwner, Player *newOwner )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79F1CC-79F29C, E2) see onDie below
-static Bool ra3DeathEvaOn()
-{
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATH_EVA_OLD");
-	return !(v != nullptr && v[0] == '1');
-}
 
 /// Object level events that need to happen upon game death
 void Object::onDie( DamageInfo *damageInfo )
@@ -5824,15 +4976,8 @@ void Object::onDie( DamageInfo *damageInfo )
 
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 
-	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): lost
-	// (E272 12-18, DEATH_EVA: under rules 4 with GGC_RA3_DEATH_EVA_OLD unset, announced after the die modules by 79ECB0's five gates below)
-	if (!ra3DeathEvaOn() && TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)
-		TheEva->playRA3About(this, "dieOwner", "dieAlly", "dieEnemy");
-	if (TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
-	{
-		Object *killer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
-		RA3Scripts::notifyObjectKilled(this, killer);
-	}
+	if (m_extension)
+		m_extension->dying(damageInfo);
 
 	// FIRST, call our die modules.
 	for (BehaviorModule** d = m_behaviors; *d; ++d)
@@ -5842,10 +4987,8 @@ void Object::onDie( DamageInfo *damageInfo )
 			die->onDie(damageInfo);
 	}
 
-	// OpenCNC (Red Alert 3, bridges, commit 4): a Red Alert 3 bridge's centre piece: the bridge breaks there, after the
-	// piece's own die modules (its *_Dying, its DestroyDie): RA3BridgeBuilderBehavior::onPieceDied (7D1030)
-	if (isKindOf(KINDOF_BRIDGE_SEGMENT))
-		RA3BridgeBuilderBehavior::onPieceDied(this, damageInfo);
+	if (m_extension)
+		m_extension->diedModules(damageInfo);
 
 	// When objects die we remove from the radar as they're really not interesting anymore
 	if( m_radarData )
@@ -5873,20 +5016,8 @@ void Object::onDie( DamageInfo *damageInfo )
 	handlePartitionCellMaintenance();
 	if(m_team)
 		m_team->notifyTeamOfObjectDeath();
-	// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79ED48 / 79F1CC-79F29C, E2 + E1) announced iff all five hold:
-	// (1) killer != self (STAND-IN: keep != DEATH_SUICIDED too because sold/cancelled structures call kill(UNRESISTABLE, SUICIDED) with
-	//     sourceID == INVALID_ID), (2) deathType != DEATH_FADED (Precision Strike bomber fly-out), (3) not status 76 CLONED, (4) has a
-	//     drawable, (5) no killing weapon template or its ShouldPlayTargetDeadEvaEvent is true (false on Shinobi shuriken / sword)
-	if (ra3DeathEvaOn() && TheEva)
-	{
-		const WeaponTemplate *killWpn = RA3DamageWeaponScope::current();
-		if (!selfInflicted && damageInfo->in.m_deathType != DEATH_SUICIDED && damageInfo->in.m_deathType != DEATH_FADED &&
-		    !RA3WeaponStatuses::isOn(this, "CLONED") && getDrawable() != nullptr &&
-		    (killWpn == nullptr || killWpn->isRA3PlayTargetDeadEva()))
-		{
-			TheEva->playRA3About(this, "dieOwner", "dieAlly", "dieEnemy");
-		}
-	}
+	if (m_extension)
+		m_extension->died(damageInfo);
 #if RTS_GENERALS && RETAIL_COMPATIBLE_DATA
 	// Play death sound here.
 
@@ -5974,7 +5105,7 @@ void Object::setWeaponBonusCondition(WeaponBonusConditionType wst)
 	if( oldCondition != m_weaponBonusCondition )
 	{
 		// Our weapon bonus just changed, so we need to immediately update our weapons
-		m_weaponSet.weaponSetOnWeaponBonusChange(this);
+		m_weaponSet->weaponSetOnWeaponBonusChange(this);
 	}
 }
 
@@ -5987,7 +5118,7 @@ void Object::clearWeaponBonusCondition(WeaponBonusConditionType wst)
 	if( oldCondition != m_weaponBonusCondition )
 	{
 		// Our weapon bonus just changed, so we need to immediately update our weapons
-		m_weaponSet.weaponSetOnWeaponBonusChange(this);
+		m_weaponSet->weaponSetOnWeaponBonusChange(this);
 	}
 }
 
@@ -6001,43 +5132,14 @@ void Object::clearWeaponBonusCondition(WeaponBonusConditionType wst)
 //-------------------------------------------------------------------------------------------------
 void Object::adjustModelConditionForWeaponStatus()
 {
-	// OpenCNC (rules 4, E201 12-07, 8b-2 WEAPON_STATE_MC: R47A-20 713310, E1 + E2) each slot's weapon (attacking or not, current or
-	// not: every weapon's machine runs, 7AD200 step 4) gets its letter's model conditions when it enters a state (ra3ApplyWeaponState),
-	// here at the frame's end (PHASE_FINAL) for those its machine entered this frame: Ready 0, PreFire 1, Fire 2, CoolDown / the Fire's
-	// end 3, Reload 5. GGC_RA3_WEAPON_STATE_MC_OLD=1: as before (Generals': the current weapon's, none when not attacking)
-	if (m_drawable && ra3WeaponStateMcOn())
-	{
-		const UnsignedInt nowMc = TheGameLogic->getFrame();
-		for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
-		{
-			const Weapon *w = m_weaponSet.getWeaponInWeaponSlot((WeaponSlotType)i);
-			if (!w)
-			{
-				m_lastWeaponCondition[i] = WSF_NONE;
-				continue;
-			}
-			m_drawable->updateDrawableClipStatus(w->getRemainingAmmo(), w->getClipSize(), w->getWeaponSlot());
-			Int n = ra3WeaponStateOf(w, nowMc);
-			// (E201 e201ca2) a PreFire over with its shot not fired yet stays in PreFire (the original goes PreFire -> Fire, no Ready
-			// between: our status says ready once the aiming time is over)
-			if (n == 0 && w->isRA3PreFired() && m_lastWeaponCondition[i] == (Byte)(RA3_WSTATE_BASE + 1))
-				n = 1;
-			if (m_lastWeaponCondition[i] == (Byte)(RA3_WSTATE_BASE + n))
-				continue;
-			ra3KeepWeaponStateBefore();	// (rules 4, E233 12-12, L7 FIELD_FIRESTATUS: the states as at the frame's start)
-			ra3ApplyWeaponState(this, m_drawable, m_lastWeaponCondition, i, n);
-			ra3NoteWeaponState( i );	// (E233)
-			// (the drawing, as before) the PreFire's animation over the time it takes
-			if (n == 1 && w->getPreAttackFinishedFrame() > nowMc)
-				m_drawable->setAnimationLoopDuration(w->getPreAttackFinishedFrame() - nowMc);
-		}
+	if (m_extension && m_extension->adjustModelConditionForWeaponStatus())
 		return;
-	}
+
 	UnsignedInt now = TheGameLogic->getFrame();
 
-	for (int i = 0; i < WEAPONSLOT_COUNT; ++i)
+	for (int i = 0; i < m_weaponSet->getSlotCount(); ++i)
 	{
-		const Weapon* w = m_weaponSet.getWeaponInWeaponSlot((WeaponSlotType)i);
+		const Weapon* w = m_weaponSet->getWeaponInWeaponSlot((WeaponSlotType)i);
 		if (!w)
 		{
 			m_lastWeaponCondition[i] = WSF_NONE;
@@ -6045,7 +5147,7 @@ void Object::adjustModelConditionForWeaponStatus()
 		}
 
 		WeaponSetConditionType conditionToSet = WSF_INVALID;
-		if (i != m_weaponSet.getCurWeaponSlot())
+		if (i != m_weaponSet->getCurWeaponSlot())
 		{
 			// if this isn't the current weapon, then we never set ANYTHING for it.
 			conditionToSet = WSF_NONE;
@@ -6097,8 +5199,8 @@ void Object::adjustModelConditionForWeaponStatus()
 			if (conditionToSet != WSF_INVALID && conditionToSet != m_lastWeaponCondition[i])
 			{
 				m_lastWeaponCondition[i] = conditionToSet;
-				ModelConditionFlags c = m_weaponSet.getModelConditionForWeaponSlot((WeaponSlotType)i, conditionToSet);
-				m_drawable->clearAndSetModelConditionFlags(s_allWeaponFireFlags[i], c);
+				ModelConditionFlags c = m_weaponSet->getModelConditionForWeaponSlot((WeaponSlotType)i, conditionToSet);
+				m_drawable->clearAndSetModelConditionFlags(i < WEAPONSLOT_COUNT ? s_allWeaponFireFlags[i] : ModelConditionFlags(), c);
 				if (conditionToSet == WSF_PREATTACK)
 				{
 					// in the preattack state, adjust the speed of the preattack anim to match the actual time it will take
@@ -6343,14 +5445,8 @@ void Object::look()
 			//reveal to all range can specify a different value so we can get a much smaller reveal distance.
 			// And don't reveal while under construction.  When finished, a refresh occurs, so don't worry.
 			Real shroudRevealToAllRange = getTemplate()->getShroudRevealToAllRange();
-			// OpenCNC (Red Alert 3, R6.9 (4)): in his red alert everything of a player is seen by all (just itself)
-			if( TheGlobalData->m_ra3Only && controller->isRA3RedAlert() && controller->getPlayerTemplate() &&
-			    controller->getPlayerTemplate()->getRA3RedAlert().showAll )
-			{
-				const Real itself = getGeometryInfo().getBoundingCircleRadius() + 10.0f;
-				if( itself > shroudRevealToAllRange )
-					shroudRevealToAllRange = itself;
-			}
+			if (m_extension)
+				shroudRevealToAllRange = m_extension->getRevealToAllRange( shroudRevealToAllRange );
 			if( shroudRevealToAllRange > 0.0f && !testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 			{
 				//Kris: August 20, 2003
@@ -7181,7 +6277,7 @@ void Object::doCommandButtonUsingWaypoints( const CommandButton *commandButton, 
 // ------------------------------------------------------------------------------------------------
 void Object::clearLeechRangeModeForAllWeapons()
 {
-	m_weaponSet.clearLeechRangeModeForAllWeapons();
+	m_weaponSet->clearLeechRangeModeForAllWeapons();
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -7345,7 +6441,7 @@ SpecialAbilityUpdate* Object::findSpecialAbilityUpdate( SpecialPowerType type ) 
 		SpecialPowerUpdateInterface *spInterface = (*u)->getSpecialPowerUpdateInterface();
 		if( spInterface && spInterface->isSpecialAbility() )
 		{
-			// OpenCNC (multi-game 1.3.13): only the engine's SpecialAbilityUpdate (Red Alert 3's RA3SpecialAbilityUpdate is a
+			// OpenCNC (multi-game 1.3.13): only the engine's SpecialAbilityUpdate (a later engine's is a
 			// special ability too, and not one of these: a Command & Conquer 3 saboteur bumped into crashed here)
 			SpecialAbilityUpdate *spUpdate = dynamic_cast<SpecialAbilityUpdate*>( spInterface );
 			if( spUpdate && spUpdate->getSpecialPowerType() == type )
@@ -7555,9 +6651,10 @@ void Object::defect( Team* newTeam, UnsignedInt detectionTime )
 
 	if ( ai )
 	{
-		// (rules 4, S-B3 B3-1; r35 R35-02 (6), E1: 7AEDB0 -> 54B0A0 cmd 5, 7AEF92) through 787500
-		AIUpdateInterface::Ra3DupOrderScope ra3Entry( AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_DEFECT_OLD" ) );
-		ai->aiIdle( CMD_FROM_AI );
+		if (m_extension)
+			m_extension->idleForNewOwner( ai );
+		else
+			ai->aiIdle( CMD_FROM_AI );
 	}
 
 	// Play our sound indicating we've been defected. (weird verbiage, but true.)
@@ -7790,3 +6887,56 @@ ObjectID Object::calculateCountermeasureToDivertTo( const Object& victim )
 	}
 	return INVALID_ID;
 }
+
+//-------------------------------------------------------------------------------------------------
+Bool Object::isDisguised() const
+{
+	Bool disguised;
+	const ThingTemplate *as;
+	Int playerIndex;
+	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
+		return disguised;
+	if ( const StealthUpdate *s = getStealth() )
+		return s->isDisguised();
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+const ThingTemplate *Object::getDisguisedTemplate() const
+{
+	Bool disguised;
+	const ThingTemplate *as;
+	Int playerIndex;
+	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
+		return as;
+	if ( StealthUpdate *s = getStealth() )
+		return s->getDisguisedTemplate();
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int Object::getDisguisedPlayerIndex() const
+{
+	Bool disguised;
+	const ThingTemplate *as;
+	Int playerIndex;
+	if ( m_extension && m_extension->getDisguise( disguised, as, playerIndex ) )
+		return playerIndex;
+	if ( const StealthUpdate *s = getStealth() )
+		return s->getDisguisedPlayerIndex();
+	return -1;
+}
+
+//-------------------------------------------------------------------------------------------------
+ObjectExtension::Creator ObjectExtension::s_creator = nullptr;
+
+ObjectExtension *ObjectExtension::attach(Object *obj)
+{
+	if (obj->m_extension == nullptr)
+		obj->m_extension = create(obj, obj->getTemplate(), TRUE);
+	return obj->m_extension;
+}
+
+DisabledMaskType &ObjectExtension::disabledMaskOf(Object *obj) { return obj->m_disabledMask; }
+WeaponSetFlags &ObjectExtension::weaponSetFlagsOf(Object *obj) { return obj->m_curWeaponSetFlags; }
+std::vector<Byte> &ObjectExtension::lastWeaponConditionOf(Object *obj) { return obj->m_lastWeaponCondition; }

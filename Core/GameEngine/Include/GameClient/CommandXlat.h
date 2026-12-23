@@ -143,6 +143,8 @@ enum FilterModes CPP_11(: Int)
 
 };
 
+class RA3SpecialPowerTemplate;
+
 class PickAndPlayInfo
 {
 public:
@@ -153,7 +155,8 @@ public:
 	WeaponSlotType	*m_weaponSlot;	//Are we forcing a specific weapon slot? nullptr if unspecified.
 	SpecialPowerType m_specialPowerType; //Which special power are use using? SPECIAL_INVALID if unspecified.
 	const Coord3D		*m_destination;	// OpenCNC (R5.12): where a move goes (nullptr if unspecified)
-	const SpecialPowerTemplate *m_specialPowerTemplate;	// OpenCNC (R5.12): which special power (Red Alert 3's have no type of their own)
+	const SpecialPowerTemplate *m_specialPowerTemplate;	// ZH special power template
+	const RA3SpecialPowerTemplate *m_ra3SpecialPowerTemplate;	// OpenCNC (R5.12): standalone RA3 special power template
 };
 
 extern void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type msgType, PickAndPlayInfo *info = nullptr );

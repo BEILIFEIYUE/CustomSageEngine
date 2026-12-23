@@ -42,33 +42,9 @@ class ObjectCreationListStore;
 class INI;
 class Object;
 
-//-------------------------------------------------------------------------------------------------
-/**
-	An ObjectCreationNugget encapsulates the creation of an Object. ObjectCreationNuggets are virtually
-	never used on their own, but rather, as a component of an ObjectCreationList (see below).
-
-	Important notes:
-
-	-- ObjectCreationNugget is an ABC; all the implementations are (currently) located in ObjectCreationList.cpp,
-	thought they will probably be spread out more as we add more implementations.
-
-	-- As part of an ObjectCreationList, an ObjectCreationNugget is shared between multiple units. The implication is that
-	an ObjectCreationNugget should not require private data storage to do what it needs to do, aside from stuff
-	initialized at ObjectCreationNugget instantiation time (eg, parameters from an INI file). To help
-	enforce this, all it's methods are declared 'const'. If you can't implement what you
-	need within this framework, please *don't* simply de-const things, because it could lead to very
-	strange side-effects. Instead, the system will have to be enhanced to allow for multiple instances
-	of each ObjectCreationNugget.
-
-	-- an individual ObjectCreationNugget is generally not directly accessible to anyone outside of the
-	ObjectCreationList system; in fact, it could probably be a private class, but isn't, mainly for coding convenience.
-
-	-- Unlike most other game systems, ObjectCreationNuggets can't be overridden by subsequent INI file
-	loads. This isn't really a problem, because all you really need to do to "override" one is to
-	specify a different one.
-*/
 namespace Sage { struct BinaryOCLItem; }
 
+//-------------------------------------------------------------------------------------------------
 class ObjectCreationNugget : public MemoryPoolObject
 {
 	MEMORY_POOL_GLUE_ABC(ObjectCreationNugget)
@@ -76,73 +52,25 @@ class ObjectCreationNugget : public MemoryPoolObject
 public:
 
 	ObjectCreationNugget() { }
-	//virtual ~ObjectCreationNugget() { }
 
-	/**
-		The main guts of the system: actually perform the sound and/or video effects
-		needed. Note that primary can be null, so you must check for this.
-		Bool useOwner determines whether we are creating the the master object or not (for deliverpayload)
-	*/
 	virtual Object* create( const Object* primaryObj, const Coord3D *primary, const Coord3D* secondary, Real angle, UnsignedInt lifetimeFrames = 0 ) const = 0;
 
-	/**
-		the object-based version... by default, just call the location-based implementation.
-		Note that primary can be null, so you must check for this.
-	*/
 	virtual Object* create( const Object* primary, const Object* secondary, UnsignedInt lifetimeFrames = 0 ) const;
 
-	/**
-		A variation used by DeliverPayload -- the createOwner Bool specifies whether we are creating the transport
-		object, or using the existing one.
-	*/
 	virtual Object* create( const Object* primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool createOwner, UnsignedInt lifetimeFrames = 0 ) const;
-
-	/// OpenCNC (rules 4, E128 12-01, OC-8; 790AD0, E2: R43B-1) the original's kind order of an OCL's nuggets: CreateObject 0,
-	/// FireWeapon 1, Attack 2, FlingObject 3, StrafeArea 4, ParabolicCurve 5 (the engine's other kinds: 0)
-	virtual Int ra3OrderKind() const { return 0; }
-	/// OpenCNC (rules 4, E128 12-01, OC-1) the objects a nugget kept for rules 4 makes (RA3Game's prepareMap defines those the
-	/// engine has not got yet, last)
-	virtual void ra3LaterObjects( std::vector<AsciiString> & /*out*/ ) const { }
 };
 EMPTY_DTOR(ObjectCreationNugget)
 
 //-------------------------------------------------------------------------------------------------
-/**
-	An ObjectCreationList is a way of creating a particular set of Objects.
-
-	Important notes:
-
-	-- an ObjectCreationList is specified solely by name, and the only parameters it receives when performing
-	its AV effects are a primary (and optional secondary) object position.
-
-	-- There is no inheritance or overriding of ObjectCreationLists; if you need an ObjectCreationList that is nearly-but-not-quite
-	identical to an existing one, you must simply make an entirely new ObjectCreationList. Realistically, this shouldn't
-	be a problem, since they are pretty simple to specify, and don't consume a lot of memory.
-
-	-- an ObjectCreationList is shared between multiple units. To help
-	enforce this, all it's methods are declared 'const'. If you can't implement the stuff you
-	need within this framework, please *don't* simply de-const things, because it could lead to very
-	strange side-effects. Instead, the system will have to be enhanced to allow for multiple instances
-	of each ObjectCreationNugget.
-
-	-- Unlike most other game systems, ObjectCreationList can't be overridden by subsequent INI file
-	loads. This isn't really a problem, because all you really need to do to "override" one is to
-	specify a different one.
-*/
 class ObjectCreationList
 {
 
 public:
 
-	/**
-		Toss the contents.
-	*/
 	void clear();
 
 	void addObjectCreationNugget(ObjectCreationNugget* nugget);
 
-	// Kris: August 23, 2003
-	// All OCLs return the first object that is created (or null if not applicable).
 	static Object* create( const ObjectCreationList* ocl, const Object* primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool createOwner, UnsignedInt lifetimeFrames = 0 )
 	{
 		if( ocl )
@@ -150,9 +78,6 @@ public:
 		return nullptr;
 	}
 
-	// Kris: August 23, 2003
-	// All OCLs return the first object that is created (or null if not applicable).
-	/// inline convenience method to avoid having to check for null.
 	static Object* create(const ObjectCreationList* ocl, const Object* primaryObj, const Coord3D *primary, const Coord3D *secondary, Real angle, UnsignedInt lifetimeFrames = 0 )
 	{
 		if (ocl)
@@ -160,9 +85,6 @@ public:
 		return nullptr;
 	}
 
-	// Kris: August 23, 2003
-	// All OCLs return the first object that is created (or null if not applicable).
-	/// inline convenience method to avoid having to check for null.
 	static Object* create( const ObjectCreationList* ocl, const Object* primary, const Object* secondary, UnsignedInt lifetimeFrames = 0 )
 	{
 		if (ocl)
@@ -170,38 +92,22 @@ public:
 		return nullptr;
 	}
 
-protected:
+	Bool m_chooseOne = FALSE;
 
 private:
 
-	// Kris: August 23, 2003
-	// All OCLs return the first object that is created (or null if not applicable).
 	Object* createInternal(const Object* primaryObj, const Coord3D *primary, const Coord3D *secondary, Bool createOwner, UnsignedInt lifetimeFrames = 0 ) const;
 	Object* createInternal(const Object* primaryObj, const Coord3D *primary, const Coord3D* secondary, Real angle, UnsignedInt lifetimeFrames = 0 ) const;
 	Object* createInternal(const Object* primary, const Object* secondary, UnsignedInt lifetimeFrames = 0 ) const;
 
-	// note, this list doesn't own the nuggets; all nuggets are owned by the Store.
 	typedef std::vector<ObjectCreationNugget*> ObjectCreationNuggetVector;
 	ObjectCreationNuggetVector m_nuggets;
-	/// OpenCNC (rules 4, E128 12-01, OC-8) the same nuggets in the original's kind order (ra3OrderKind; the same kind in the
-	/// data's order): run under rules 4 unless GGC_RA3_OCL_NUGGET_ORDER_OLD=1
-	ObjectCreationNuggetVector m_ra3Ordered;
 
-public:
-	/// OpenCNC (Red Alert 3, R5.11): only one of the nuggets, at random (Red Alert 3's CHOOSE_ONE_CREATE_NUGGET_FROM_LIST:
-	/// a shot-down aircraft falls, or breaks up at once)
-	Bool m_ra3ChooseOne = FALSE;
-
-private:
-	/// the nuggets to run: all, or one of them (m_ra3ChooseOne)
 	void chosenNuggets(ObjectCreationNuggetVector::const_iterator &begin, ObjectCreationNuggetVector::const_iterator &end) const;
 
 };
 
 //-------------------------------------------------------------------------------------------------
-/**
-	The "store" used to hold all the ObjectCreationLists in existence.
-*/
 class ObjectCreationListStore : public SubsystemInterface
 {
 
@@ -214,10 +120,6 @@ public:
 	virtual void reset() override { }
 	virtual void update() override { }
 
-	/**
-		return the ObjectCreationList with the given namekey.
-		return nullptr if no such ObjectCreationList exists.
-	*/
 	const ObjectCreationList *findObjectCreationList(const char* name) const;
 
 	static void parseObjectCreationListDefinition(INI* ini);
@@ -225,15 +127,11 @@ public:
 
 	void addObjectCreationNugget(ObjectCreationNugget* nugget);
 
-	/// OpenCNC (rules 4, E128 12-01, OC-1) every nugget's ra3LaterObjects
-	void ra3LaterObjects( std::vector<AsciiString> &out ) const;
-
 private:
 
 	typedef std::map< NameKeyType, ObjectCreationList, std::less<NameKeyType>/**/> ObjectCreationListMap;
 	ObjectCreationListMap m_ocls;
 
-	// note, this list doesn't own the nuggets; all nuggets are owned by the Store.
 	typedef std::vector<ObjectCreationNugget*> ObjectCreationNuggetVector;
 	ObjectCreationNuggetVector m_nuggets;
 

@@ -23,6 +23,11 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 
+#include "Common/Player.h"
+#include "Common/SageAssetManager.h"
+#include "Common/SageAssetStream.h"
+#include "Common/SageTokenized.h"
+#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
@@ -33,6 +38,30 @@
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
+
+#include <map>
+
+static Int cc3SpecialPowerMoney( const SpecialPowerTemplate *sp )
+{
+	if (!sp)
+		return 0;
+	static std::map<const SpecialPowerTemplate *, Int> s_cache;
+	const auto it = s_cache.find(sp);
+	if (it != s_cache.end())
+		return it->second;
+	Int money = 0;
+	SageAssetManager *mgr = SageAssetManager::forEngineName(sp->getName().str());
+	if (mgr)
+	{
+		Sage::ScopedGame sg(mgr->game());
+		const std::string rawName = Sage::stripDefinitionPrefix(sp->getName().str());
+		const Sage::Asset *a = mgr->find("SpecialPowerTemplate", rawName.c_str());
+		if (a && a->data)
+			money = (Int)Sage::TokenObject::root(*a).getInt("Money");
+	}
+	s_cache[sp] = money;
+	return money;
+}
 
 //-------------------------------------------------------------------------------------------------
 CC3CreateAndEnterSpecialPower::CC3CreateAndEnterSpecialPower( Thing *thing, const ModuleData *moduleData )
@@ -51,8 +80,12 @@ CC3CreateAndEnterSpecialPower::~CC3CreateAndEnterSpecialPower()
 void CC3CreateAndEnterSpecialPower::createAndEnter( const Coord3D &target, Real angle, UnsignedInt commandOptions )
 {
 	Object *obj = getObject();
+	DisabledMaskType dis = obj->getDisabledFlags();
+	dis.set(DISABLED_HELD, 0);
+	const Int cost = cc3SpecialPowerMoney( getSpecialPowerTemplate() );
+	const Bool canAfford = cost >= 0 || !obj->getControllingPlayer() || obj->getControllingPlayer()->getMoney()->countMoney() >= (UnsignedInt)-cost;
 	// (as the base class would not go on: paused, disabled, not enough money)
-	if (m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || obj->isEffectivelyDead())
+	if (m_pausedCount > 0 || dis.any() || !canAfford || obj->isEffectivelyDead())
 		return;
 	Coord3D at = target;
 	SpecialPowerModule::doSpecialPowerAtLocation( &at, angle, commandOptions );
@@ -129,7 +162,11 @@ CC3MoveAndEvacuateSpecialPower::~CC3MoveAndEvacuateSpecialPower()
 void CC3MoveAndEvacuateSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
 	Object *obj = getObject();
-	if (loc == nullptr || m_pausedCount > 0 || isBlockedByDisabled() || !ra3CanAfford() || obj->isEffectivelyDead())
+	DisabledMaskType dis = obj->getDisabledFlags();
+	dis.set(DISABLED_HELD, 0);
+	const Int cost = cc3SpecialPowerMoney( getSpecialPowerTemplate() );
+	const Bool canAfford = cost >= 0 || !obj->getControllingPlayer() || obj->getControllingPlayer()->getMoney()->countMoney() >= (UnsignedInt)-cost;
+	if (loc == nullptr || m_pausedCount > 0 || dis.any() || !canAfford || obj->isEffectivelyDead())
 		return;
 	SpecialPowerModule::doSpecialPowerAtLocation( loc, angle, commandOptions );
 	if (AIUpdateInterface *ai = obj->getAI())

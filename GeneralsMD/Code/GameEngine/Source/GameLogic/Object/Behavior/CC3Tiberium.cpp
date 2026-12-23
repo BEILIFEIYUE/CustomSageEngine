@@ -128,7 +128,7 @@ void CC3TiberiumField::takeMoneyFrom( Object *field, const Object *source )
 		money = (Int)storage->getSpill();
 	else if (const AIUpdateInterface *ai = source->getAI())
 		if (const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface())
-			money = truck->ra3Cargo();
+			money = truck->getCargoValue();
 	f->m_moneySet = TRUE;
 	f->m_money = money;
 	if (logTiberium())

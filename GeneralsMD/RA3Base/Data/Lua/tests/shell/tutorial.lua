@@ -11,6 +11,7 @@ local tutMenu = require("shell.tutorial")
 local hudTutorial = require("hud.tutorial")
 local hudObjectives = require("hud.objectives")
 local pausemenu = require("hud.pausemenu")
+local messagebox = require("shell.messagebox")
 local techstore = require("hud.techstore")
 local commandbar = require("hud.commandbar")
 local commandmodebar = require("hud.commandmodebar")
@@ -131,8 +132,9 @@ local steps = {
       end
       local stage = hudTutorial.promptStage()
       local tut = game.tutorial()
+      local selTab = commandbar.selected()
       return stage ~= nil and stage.alive and stage.visible
-             and commandbar.selected() == nil
+             and (selTab == nil or selTab == 0)
              and tut.propositions and not tut.propositions.MainStructureBuildPageIsOpen
     end },
 
@@ -155,6 +157,7 @@ local steps = {
         memo.cx, memo.cy = cx, cy
         game.lookAt(cx, cy)
         game.tutorialConfigure {
+          letterbox = false,
           infoBox = { key = "unit1", x = cx, y = cy, message = "SCRIPT:TUTORIAL_SELECTUNITS", image = "AUA_Clearance_Upgrade1" },
           flashElements = { Radar = true, SellButton = true, MainStructuresTab = true },
           disableElements = { SellButton = true, OpenPlayerTechStoreButton = true },
@@ -315,7 +318,7 @@ local steps = {
       return false
     end },
 
-  { "Esc -> Pause Menu in campaignMC mode showing ObjectiveLine statuses, description, and RESTART button", 8000, function()
+  { "Esc -> Pause Menu in campaignMC mode showing ObjectiveLine statuses, description, and retail 5-button states", 8000, function()
       if not pausemenu.isOpen() then
         ui.input.key("ESC", true)
         ui.input.key("ESC", false)
@@ -326,15 +329,25 @@ local steps = {
       local skir = pScreen and pScreen:child("skirmishMC")
       local lines = pausemenu.objectiveLines()
       local markers = pausemenu.mapMarkers()
-      local restartBtn = pausemenu.button("loadButton")
+      local settingsBtn = pausemenu.button("settingsButton")
+      local loadBtn = pausemenu.button("loadButton")
+      local saveBtn = pausemenu.button("saveButton")
+      local exitBtn = pausemenu.button("exitButton")
+      local loadTF = loadBtn and loadBtn.content:find("labelMC.labelTF")
       local line1TF = lines[1] and lines[1]:child("textTF")
+      local line1Frame = lines[1] and lines[1]:find("checkboxMC.frameMC")
       local ok = camp ~= nil and camp.visible == true
                  and skir ~= nil and skir.visible == false
                  and #lines >= 2
                  and line1TF ~= nil and tostring(line1TF.text):match("^1%. ") ~= nil
-                 and line1TF.textColor == 0x18F018
+                 and line1TF.textColor == 0x00FF00
+                 and line1Frame ~= nil and line1Frame.rgbColor == 0x00FF00
                  and #markers >= 1
-                 and restartBtn ~= nil and restartBtn.enabled == true
+                 and settingsBtn ~= nil and settingsBtn.enabled == true
+                 and loadBtn ~= nil and loadBtn.enabled == false
+                 and loadTF ~= nil and loadTF.text == ui.string("GUI:TacticalPauseDialogLoadButton")
+                 and saveBtn ~= nil and saveBtn.enabled == false
+                 and exitBtn ~= nil and exitBtn.enabled == true
                  and pausemenu.objectiveDescription() ~= nil
       if ok and not memo.snapPause then
         memo.snapPause = true
@@ -344,11 +357,18 @@ local steps = {
       return ok
     end },
 
-  { "click QUIT in Pause Menu -> skips postgame stats and returns directly to feg_m_tutorialmenu", 15000, function()
+  { "click QUIT in Pause Menu -> 3-button confirmation [Quit, Restart, Resume] -> Quit returns directly to feg_m_tutorialmenu", 15000, function()
       if game.mode() == "game" then
-        local exitBtn = pausemenu.button("exitButton")
-        if exitBtn and not memo.clickedQuit then
-          memo.clickedQuit = click(exitBtn.content)
+        if messagebox.isOpen() then
+          local mbtns = messagebox.buttons()
+          if #mbtns == 3 and not memo.confirmedQuit then
+            memo.confirmedQuit = click(mbtns[1].content)
+          end
+        else
+          local exitBtn = pausemenu.button("exitButton")
+          if exitBtn and not memo.clickedQuit then
+            memo.clickedQuit = click(exitBtn.content)
+          end
         end
         return false
       end

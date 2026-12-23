@@ -18,6 +18,8 @@
 
 local ui = require("ui")
 local cafe = require("cafe.button")
+local messagebox = require("shell.messagebox")
+local options = require("shell.options")
 
 local pausemenu = {}
 
@@ -84,9 +86,9 @@ local function players(screen)
 end
 
 local LINE_HEIGHT = 28
-local COLOR_PRIMARY = 0x18F018
+local ORIG_TEXT_HEIGHT = 22.25
+local COLOR_PRIMARY = 0x00FF00
 local COLOR_BONUS = 0xFFCC00
-local COLOR_FAILED = 0xE03A3A
 
 local function atDepth(obj, depth)
   if not obj or not obj.alive then
@@ -100,22 +102,59 @@ local function atDepth(obj, depth)
   return nil
 end
 
+local function stretchDimBackdrop(screen)
+  local dim = atDepth(screen, 1)
+  if not dim or not dim.alive then
+    return
+  end
+  local vw, vh = ui.viewport()
+  if not vw or not vh or vw <= 0 or vh <= 0 then
+    return
+  end
+  local stageW, stageH = 1365, 768
+  local sc = math.min(vw / stageW, vh / stageH)
+  if sc <= 0 then
+    return
+  end
+  local ox = (vw - stageW * sc) * 0.5
+  local oy = (vh - stageH * sc) * 0.5
+  dim.x = -ox / sc
+  dim.y = -oy / sc
+  dim.scaleX = (vw / sc) / stageW
+  dim.scaleY = (vh / sc) / stageH
+end
+
+local function colorizeCheckbox(cb, col)
+  if not cb or not cb.alive then
+    return
+  end
+  local frameMC = cb:child("frameMC")
+  if frameMC then
+    frameMC.rgbColor = col
+  end
+  local checkMC = cb:child("checkMC")
+  if checkMC then
+    checkMC.rgbColor = col
+  end
+end
+
 local function resolveString(keyOrText)
   if not keyOrText or keyOrText == "" then
     return ""
   end
   local clean = keyOrText:gsub("^%$", "")
-  return ui.string(clean) or keyOrText
+  local found = ui.string(clean)
+  if found then
+    return found
+  end
+  if clean:match("^[%w_]+:[%S]+$") then
+    return ""
+  end
+  return keyOrText
 end
 
 local function objectiveLineColor(o)
-  if not o then
-    return COLOR_PRIMARY
-  end
-  if o.status == "failed" then
-    return COLOR_FAILED
-  end
-  if o.bonus then
+  if o and o.bonus then
     return COLOR_BONUS
   end
   return COLOR_PRIMARY
@@ -145,7 +184,7 @@ local function selectObjective(index)
     end
     local cb = line:child("checkboxMC")
     if cb then
-      cb.color = col
+      colorizeCheckbox(cb, col)
     end
   end
 end
@@ -243,8 +282,8 @@ local function populateObjectives(screen, tut)
       local cb = line:child("checkboxMC")
       if cb then
         local st = obj.status == "completed" and "Completed" or (obj.status == "failed" and "Failed" or "Active")
-        cb:gotoAndPlay(st)
-        cb.color = col
+        cb:gotoAndStop(st)
+        colorizeCheckbox(cb, col)
       end
       local hit = line:find("hitRegionMC.bttn") or line:child("hitRegionMC") or line
       hit:on("click", function()
@@ -254,16 +293,48 @@ local function populateObjectives(screen, tut)
       s.objectiveLines[#s.objectiveLines + 1] = line
     end
   end
+  s.objectiveLayoutDone = false
   selectObjective(#s.objectives > 0 and 1 or 0)
   populateMapMarkers(screen, tut)
+end
+
+local function layoutObjectiveLines()
+  if not s or s.objectiveLayoutDone or not s.objectiveLines or #s.objectiveLines == 0 then
+    return
+  end
+  for _, line in ipairs(s.objectiveLines) do
+    local tf = line.alive and line:child("textTF")
+    if not tf or not tf.textHeight then
+      return
+    end
+  end
+  local curY = 0
+  for _, line in ipairs(s.objectiveLines) do
+    line.y = curY
+    local tf = line:child("textTF")
+    local th = (tf and tf.textHeight) or ORIG_TEXT_HEIGHT
+    local rowH = LINE_HEIGHT
+    if th <= LINE_HEIGHT then
+      local glyphH = math.max(12, th - 4)
+      tf.y = 14.5 - glyphH * 0.5
+    else
+      tf.y = 5
+      rowH = LINE_HEIGHT + (th - ORIG_TEXT_HEIGHT)
+    end
+    curY = curY + rowH
+  end
+  s.objectiveLayoutDone = true
 end
 
 local controller = {}
 
 function controller.onShow(screen)
   local tut = game.tutorial and game.tutorial() or nil
-  local inTutorial = tut ~= nil and tut.active == true
-  s = { screen = screen, buttons = {}, inTutorial = inTutorial, objectives = {}, objectiveLines = {}, selectedObjective = 0 }
+  local cm = game.campaignMission and game.campaignMission() or nil
+  local inCampaign = cm ~= nil and cm.active == true
+  local inTutorial = (tut ~= nil and tut.active == true) or inCampaign
+  s = { screen = screen, buttons = {}, inTutorial = inTutorial, inCampaign = inCampaign, objectives = {}, objectiveLines = {}, selectedObjective = 0 }
+  stretchDimBackdrop(screen)
   -- Uprising splits the top/bottom red bars and $APT:InGamePause title into igm_pausemenushared
   local bg = screen:child("backgroundMC")
   if bg and bg.loadMovie then
@@ -286,20 +357,65 @@ function controller.onShow(screen)
   if skirmish then
     skirmish.visible = not inTutorial
   end
+  local isNetwork = game.network and game.network() ~= nil
+  local isReplay = game.replay and game.replay() ~= nil
+  -- Retail 0x00AB5FE0 & 0x00AC0A40: RestartMission is offered in the Quit confirmation dialog for single-player
+  -- Campaign & Tutorial missions (not on the Pause Menu's Load button, which stays GUI:TacticalPauseDialogLoadButton).
+  local canRestart = inTutorial and not isNetwork and not isReplay
+
+  local function openInGameOptions()
+    if not s or not s.screen or not s.screen.alive then
+      return
+    end
+    s.inOptions = true
+    s.screen.visible = false
+    local shown = ui.show(options.SCREEN, {
+      onBack = function()
+        ui.hide(options.SCREEN)
+        if s and s.screen and s.screen.alive then
+          s.inOptions = false
+          s.screen.visible = true
+        end
+      end,
+    }, options)
+    if not shown and s and s.screen and s.screen.alive then
+      s.inOptions = false
+      s.screen.visible = true
+    end
+  end
+
+  local function openExitConfirmation()
+    local bodyKey = isNetwork and "GUI:AreYouSureYouWantToExitMessageMP" or "GUI:AreYouSureYouWantToExitMessage"
+    local choices = {
+      { "APT:Quit", function()
+        pausemenu.close()
+        game.exitGame()
+      end },
+    }
+    if canRestart then
+      choices[#choices + 1] = { "GUI:RestartMission", function()
+        pausemenu.close()
+        if inCampaign and game.restartCampaignMission then
+          game.restartCampaignMission()
+        elseif game.restartTutorial then
+          game.restartTutorial()
+        end
+      end }
+    end
+    choices[#choices + 1] = { "GUI:Resume", function() end }
+    messagebox.show {
+      title = "GUI:ExitMission",
+      text = bodyKey,
+      buttons = choices,
+    }
+  end
+
   local buttons = {
     { "resumeButton", "GUI:TacticalPauseDialogResumeButton", function() pausemenu.close() end },
-    { "settingsButton", "GUI:TacticalPauseDialogOptionsButton" },
-    inTutorial and { "loadButton", "GUI:TacticalPauseDialogRestartButton", function()
-      pausemenu.close()
-      if game.restartTutorial then
-        game.restartTutorial()
-      end
-    end } or { "loadButton", "GUI:TacticalPauseDialogLoadButton" },
+    { "settingsButton", "GUI:TacticalPauseDialogOptionsButton", openInGameOptions },
+    { "loadButton", "GUI:TacticalPauseDialogLoadButton" },
     { "saveButton", "GUI:TacticalPauseDialogSaveButton" },
-    { "exitButton", "GUI:TacticalPauseDialogExitMissionButton", function()
-      pausemenu.close()
-      game.exitGame()
-    end },
+    { "exitButton", "GUI:TacticalPauseDialogExitMissionButton", openExitConfirmation },
   }
   for _, b in ipairs(buttons) do
     local made = cafe.make(screen:child(b[1]), b[2], b[3])
@@ -323,8 +439,13 @@ function controller.onShow(screen)
 end
 
 function controller.onUpdate(screen, ms)
-  if s and not s.inTutorial then
-    players(screen)
+  if s then
+    stretchDimBackdrop(screen)
+    if s.inTutorial then
+      layoutObjectiveLines()
+    else
+      players(screen)
+    end
   end
 end
 
@@ -340,6 +461,12 @@ end
 
 function controller.onHide(screen)
   if s then
+    if s.inOptions then
+      ui.hide(options.SCREEN)
+    end
+    if messagebox.isOpen() then
+      messagebox.close()
+    end
     clearMapMarkers()
     if s.paused then
       game.pause(false)

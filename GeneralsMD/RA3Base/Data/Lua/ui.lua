@@ -324,7 +324,7 @@ end
 
 -- --- input -----------------------------------------------------------------------------------------
 
-ui.input = {}
+ui.input = { shift = false }
 
 local mouseX, mouseY = -1, -1
 local capture = nil			-- ui.capture
@@ -338,6 +338,9 @@ function ui.capture(fn, lost)
 	local before = captureLost
 	capture, captureLost = fn, lost
 	captured = {}
+	if apt and apt.worldCaptured then
+		apt.worldCaptured(fn ~= nil)
+	end
 	if before then
 		call(before)
 	end
@@ -377,7 +380,10 @@ function ui.input.move(x, y)
 	return used
 end
 
-function ui.input.press()
+function ui.input.press(shift)
+	if shift ~= nil then
+		ui.input.shift = shift == true
+	end
 	local used = apt.button(true)
 	dispatch()
 	if next(pressWatchers) then
@@ -397,39 +403,48 @@ function ui.input.press()
 	return toWorld("press", "left", true, used)
 end
 
-function ui.input.release()
+function ui.input.release(shift)
+	if shift ~= nil then
+		ui.input.shift = shift == true
+	end
 	local used = apt.button(false)
 	dispatch()
 	return toWorld("release", "left", false, used)
 end
 
-function ui.input.rightPress()
+function ui.input.rightPress(shift)
+	if shift ~= nil then
+		ui.input.shift = shift == true
+	end
 	local used = apt.rightButton(true)
 	dispatch()
 	return toWorld("rightPress", "right", true, used)
 end
 
-function ui.input.rightRelease()
+function ui.input.rightRelease(shift)
+	if shift ~= nil then
+		ui.input.shift = shift == true
+	end
 	local used = apt.rightButton(false)
 	dispatch()
 	return toWorld("rightRelease", "right", false, used)
 end
 
-function ui.input.rightClick(x, y)
+function ui.input.rightClick(x, y, shift)
 	if x and y then
 		ui.input.move(x, y)
 	end
-	local a = ui.input.rightPress()
-	local b = ui.input.rightRelease()
+	local a = ui.input.rightPress(shift)
+	local b = ui.input.rightRelease(shift)
 	return a or b
 end
 
-function ui.input.click(x, y)
+function ui.input.click(x, y, shift)
 	if x and y then
 		ui.input.move(x, y)
 	end
-	local a = ui.input.press()
-	local b = ui.input.release()
+	local a = ui.input.press(shift)
+	local b = ui.input.release(shift)
 	return a or b
 end
 
@@ -477,6 +492,11 @@ end
 -- a key (its name: "ESC", "ENTER", "A", "F1", "UP", ...) to the screens' controllers, top first; (R11.3) slot: its
 -- slot in Red Alert 3's DefaultHotKeys (the game gives it; a script's own key: game.hotKey finds it)
 function ui.input.key(name, down, repeated, shift, caps, ctrl, alt, slot)
+	if name == "LSHIFT" or name == "RSHIFT" or name == "SHIFT" then
+		ui.input.shift = down == true
+	elseif shift ~= nil then
+		ui.input.shift = shift == true
+	end
 	if slot == nil and game and game.hotKey then
 		slot = game.hotKey(name, ctrl or false, alt or false, shift or false)
 	end

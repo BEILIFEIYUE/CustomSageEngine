@@ -140,6 +140,7 @@ protected:
 	void ra3LoadArt( TerrainLogic *terrain );
 	void ra3Draw( const ICoord2D &ul, const ICoord2D &lr );
 	void ra3DrawObjects( const ICoord2D &ul, Int width, Int height );
+	void ra3DrawEvents( const ICoord2D &ul, Int width, Int height );
 	void ra3DrawViewBox( const ICoord2D &ul, Int width, Int height );
 	void ra3FindSpecial();									///< the objects shown by an icon (every so often)
 	void ra3PixelOf( const Coord3D *world, const ICoord2D &ul, Int width, Int height, Real &x, Real &y ) const;

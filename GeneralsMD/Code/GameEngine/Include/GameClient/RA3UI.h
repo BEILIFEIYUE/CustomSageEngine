@@ -62,8 +62,8 @@ public:
 	void update(UnsignedInt width, UnsignedInt height);
 	/// input in window pixels (wheel: notches; key: KeyDefType and KEY_STATE_ flags); TRUE if the interface takes it
 	Bool mouseMove(Int x, Int y);
-	Bool mouseButton(Bool down);
-	Bool mouseRightButton(Bool down);	///< (R7.6)
+	Bool mouseButton(Bool down, Int hasShift = -1);
+	Bool mouseRightButton(Bool down, Int hasShift = -1);	///< (R7.6)
 	Bool mouseWheel(Int notches);
 	Bool key(Int key, Int state);
 
@@ -81,6 +81,10 @@ public:
 	static Bool isScriptedMouse();
 	/// (2026-10-29) the mouse over the interface (the last move it took); not over the world
 	static Bool mouseOverInterface();
+	/// whether a world mouse capture (ui.capture: building placement, aiming, sell/repair) is active
+	static Bool worldCaptured();
+	/// TacticalHUD.apt main.messageSurface window coordinates for bottom-left UIMessageDisplay
+	static Bool tacticalMessagePosition(Int &outX, Int &outY, Bool &outHidden);
 
 private:
 	static void opened(RA3Lua &lua, void *self);

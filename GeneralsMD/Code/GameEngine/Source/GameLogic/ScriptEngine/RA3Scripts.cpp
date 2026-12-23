@@ -25,13 +25,17 @@
 
 #include "GameLogic/RA3Scripts.h"
 
+#include "Common/AudioAffect.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/BuildAssistant.h"
 #include "Common/DataChunk.h"
+#include "Common/DisabledTypes.h"
+#include "Common/Energy.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
 #include "Common/KindOf.h"
+#include "Common/LogicSwitch.h"
 #include "Common/MapObject.h"
 #include "Common/MapReaderWriterInfo.h"
 #include "Common/ModelState.h"
@@ -40,42 +44,57 @@
 #include "Common/ObjectStatusTypes.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
-#include "Common/PlayerTemplate.h"
+#include "Common/RA3CampaignData5.h"
+#include "Common/RA3Game.h"
 #include "Common/RA3Tutorial.h"
 #include "Common/Radar.h"
+#include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageAudio.h"
 #include "Common/SageObjectImport.h"
-#include "Common/Science.h"
-#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/WellKnownKeys.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/LookAtXlat.h"
+#include "Common/LogicSwitch.h"
+#include "GameClient/RA3AudioSettings4.h"
+#include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/Module/ProductionUpdate.h"
+#include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
-#include "GameLogic/RankInfo.h"
+#include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3PlayerTemplate.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/ScriptConditions.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Scripts.h"
@@ -83,6 +102,8 @@
 #include "GameLogic/Squad.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 #include <algorithm>
 #include <cctype>
@@ -154,6 +175,7 @@ struct ActiveSeqRun
 	Script *script = nullptr;
 	Player *sidePlayer = nullptr;
 	AsciiString unitName;
+	Team *team = nullptr;
 	ScriptAction *nextAction = nullptr;
 	enum WaitKind
 	{
@@ -161,10 +183,13 @@ struct ActiveSeqRun
 		WAIT_EXIT_CONTAINER,
 		WAIT_MOVE_FINISH,
 		WAIT_WAYPOINT_PATH,
+		WAIT_IDLE_FRAMES,
+		WAIT_ABILITY_FINISH,
 	};
 	WaitKind waitKind = WAIT_NONE;
 	Coord3D waitGoal = {0.0f, 0.0f, 0.0f};
 	UnsignedInt waitStartedFrame = 0;
+	UnsignedInt waitIdleFrames = 0;
 };
 
 struct ActiveWaypointFollow
@@ -261,6 +286,37 @@ struct MapScriptState
 	std::map<const Script *, UnsignedInt> nextEvalFrame;
 	std::vector<ActiveSeqRun> activeSeqRuns;
 
+	// Phase 5 campaign script runtime state (GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD)
+	AsciiString currentSeqUnitName;
+	Team *currentSeqTeam = nullptr;
+	std::map<std::string, UnsignedInt> timerDurations;
+	std::set<std::string> stoppedTimers;
+	std::map<Int, Int> playerBasePower;
+	std::map<Int, Int> playerMoneyCap;
+	std::set<Int> threatBonusDisabledPlayers;
+	std::map<Int, std::set<std::string> > builtTypesByPlayer;
+	std::map<Int, std::map<std::string, Int> > builtCountsByPlayer;
+	std::map<ObjectID, std::set<Int> > unitAttackedByPlayers;
+	std::map<ObjectID, std::set<std::string> > unitAttackedByTypes;
+	std::map<Int, std::set<Int> > playerAttackedByPlayers;
+	std::set<ObjectID> attackedUnits;
+	std::map<Int, std::set<std::string> > killedNamedUnitsByPlayer;
+	std::map<Int, std::map<std::string, Int> > killedTypesByPlayer;
+	std::map<std::string, std::map<std::string, Int> > killedTypesByNamedUnit;
+	std::map<std::string, std::set<std::string> > namedDestroyedByTypes;
+	std::map<std::pair<Int, Int>, Int> destroyedBuildingsByPlayerPair;
+	std::map<Int, std::vector<std::pair<std::string, Coord3D> > > triggeredPowersAtPos;
+	std::set<const TeamPrototype *> createdTeamProtos;
+	std::set<std::pair<const Team *, std::string> > teamWasInsideArea;
+	std::set<std::pair<const Team *, std::string> > teamEnteredArea;
+	std::set<std::string> disabledSoundEvents;
+	std::map<Int, std::map<Int, Int> > aiEnemyPriorities;
+	std::map<Int, std::string> aiPrioritySchemes;
+	std::set<Int> coopAllowedPlayers;
+	std::set<Int> skirmishAIActivePlayers;
+	std::map<Int, std::string> testPlayerPersonalities;
+	Int subroutineDepth = 0;
+
 	std::set<std::string> loggedUnknownConditions;
 	std::set<std::string> loggedUnknownActions;
 };
@@ -324,6 +380,35 @@ void clearRuntimeState(MapScriptState &st)
 	st.populatedTeams.clear();
 	st.nextEvalFrame.clear();
 	st.activeSeqRuns.clear();
+	st.currentSeqUnitName.clear();
+	st.currentSeqTeam = nullptr;
+	st.timerDurations.clear();
+	st.stoppedTimers.clear();
+	st.playerBasePower.clear();
+	st.playerMoneyCap.clear();
+	st.threatBonusDisabledPlayers.clear();
+	st.builtTypesByPlayer.clear();
+	st.builtCountsByPlayer.clear();
+	st.unitAttackedByPlayers.clear();
+	st.unitAttackedByTypes.clear();
+	st.playerAttackedByPlayers.clear();
+	st.attackedUnits.clear();
+	st.killedNamedUnitsByPlayer.clear();
+	st.killedTypesByPlayer.clear();
+	st.killedTypesByNamedUnit.clear();
+	st.namedDestroyedByTypes.clear();
+	st.destroyedBuildingsByPlayerPair.clear();
+	st.triggeredPowersAtPos.clear();
+	st.createdTeamProtos.clear();
+	st.teamWasInsideArea.clear();
+	st.teamEnteredArea.clear();
+	st.disabledSoundEvents.clear();
+	st.aiEnemyPriorities.clear();
+	st.aiPrioritySchemes.clear();
+	st.coopAllowedPlayers.clear();
+	st.skirmishAIActivePlayers.clear();
+	st.testPlayerPersonalities.clear();
+	st.subroutineDepth = 0;
 	st.loggedUnknownConditions.clear();
 	st.loggedUnknownActions.clear();
 }
@@ -423,9 +508,13 @@ Player *resolvePlayer(const AsciiString &rawName)
 		return st.currentSidePlayer ? st.currentSidePlayer : ThePlayerList->getLocalPlayer();
 	if (rawName.compareNoCase("<Local Player>") == 0 || rawName.compareNoCase("<1st Human Player>") == 0)
 		return ThePlayerList->getLocalPlayer();
-	if (rawName.compareNoCase("<This Player's Enemy>") == 0)
+	if (rawName.compareNoCase("<This Player's Enemy>") == 0
+	    || (RA3CampaignData5::campaignMissionR3On()
+	        && (rawName.compareNoCase("<This Player's Enemies>") == 0 || rawName.compareNoCase("<1st Human Player's Enemies>") == 0)))
 	{
-		Player *me = st.currentSidePlayer ? st.currentSidePlayer : ThePlayerList->getLocalPlayer();
+		Player *me = (rawName.compareNoCase("<1st Human Player's Enemies>") == 0)
+			? ThePlayerList->getLocalPlayer()
+			: (st.currentSidePlayer ? st.currentSidePlayer : ThePlayerList->getLocalPlayer());
 		if (me)
 		{
 			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
@@ -490,6 +579,77 @@ void resolveTargetPlayers(const AsciiString &rawName, std::vector<Player *> &out
 				out.push_back(p);
 		return;
 	}
+	if (rawName.compareNoCase("<All Human Players>") == 0)
+	{
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+			if (Player *p = ThePlayerList->getNthPlayer(i))
+				if (p->getPlayerType() == PLAYER_HUMAN)
+					out.push_back(p);
+		if (out.empty() && ThePlayerList->getLocalPlayer())
+			out.push_back(ThePlayerList->getLocalPlayer());
+		return;
+	}
+	if (rawName.compareNoCase("<All Computer Players>") == 0)
+	{
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+			if (Player *p = ThePlayerList->getNthPlayer(i))
+				if (p->getPlayerType() == PLAYER_COMPUTER)
+					out.push_back(p);
+		return;
+	}
+	if (RA3CampaignData5::campaignMissionR3On())
+	{
+		auto firstHumanPlayer = [&]() -> Player *
+		{
+			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				if (Player *p = ThePlayerList->getNthPlayer(i))
+					if (p->getPlayerType() == PLAYER_HUMAN)
+						return p;
+			return ThePlayerList->getLocalPlayer();
+		};
+		if (rawName.compareNoCase("<1st Human Player's Allies incl Self>") == 0
+		    || rawName.compareNoCase("<1st Human Player's Allies>") == 0)
+		{
+			const bool inclSelf = (rawName.compareNoCase("<1st Human Player's Allies incl Self>") == 0);
+			if (Player *hp = firstHumanPlayer())
+			{
+				for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				{
+					Player *other = ThePlayerList->getNthPlayer(i);
+					if (!other)
+						continue;
+					if (other == hp)
+					{
+						if (inclSelf)
+							out.push_back(other);
+					}
+					else if (other->getDefaultTeam() && hp->getRelationship(other->getDefaultTeam()) == ALLIES)
+					{
+						out.push_back(other);
+					}
+				}
+			}
+			return;
+		}
+		if (rawName.compareNoCase("<This Player's Enemies>") == 0
+		    || rawName.compareNoCase("<1st Human Player's Enemies>") == 0)
+		{
+			const MapScriptState &st = state();
+			Player *refP = (rawName.compareNoCase("<1st Human Player's Enemies>") == 0)
+				? firstHumanPlayer()
+				: (st.currentSidePlayer ? st.currentSidePlayer : ThePlayerList->getLocalPlayer());
+			if (refP)
+			{
+				for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				{
+					Player *other = ThePlayerList->getNthPlayer(i);
+					if (other && other != refP && other->getDefaultTeam() && refP->getRelationship(other->getDefaultTeam()) == ENEMIES)
+						out.push_back(other);
+				}
+			}
+			return;
+		}
+	}
 	if (Player *p = resolvePlayer(rawName))
 		out.push_back(p);
 }
@@ -521,6 +681,12 @@ Object *resolveUnit(const AsciiString &rawName)
 	if (rawName.isEmpty() || !TheGameLogic)
 		return nullptr;
 	MapScriptState &st = state();
+	if (rawName.compareNoCase("<This Object>") == 0)
+	{
+		if (st.currentSeqUnitName.isNotEmpty() && st.currentSeqUnitName.compareNoCase("<This Object>") != 0)
+			return resolveUnit(st.currentSeqUnitName);
+		return nullptr;
+	}
 
 	auto tryLookup = [&](const char *str) -> Object *
 	{
@@ -555,15 +721,36 @@ Object *resolveUnit(const AsciiString &rawName)
 	return nullptr;
 }
 
-Team *resolveTeam(const AsciiString &rawName)
+TeamPrototype *resolveTeamPrototype(const AsciiString &rawName)
 {
 	if (rawName.isEmpty() || !TheTeamFactory)
 		return nullptr;
-	if (Team *t = TheTeamFactory->findTeam(rawName))
-		return t;
+	if (TeamPrototype *tp = TheTeamFactory->findTeamPrototype(rawName))
+		return tp;
 
-	// Alias Player_1/... <-> Player1/... and case-insensitive scan across all players' TeamPrototypes
-	std::string low = toLowerStr(rawName.str());
+	MapScriptState &st = state();
+	if (st.currentSidePlayer && strchr(rawName.str(), '/') == nullptr && TheSidesList)
+	{
+		for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
+		{
+			SidesInfo *si = TheSidesList->getSideInfo(i);
+			if (!si)
+				continue;
+			const AsciiString pn = si->getDict()->getAsciiString(TheKey_playerName);
+			if (pn.isNotEmpty() && resolvePlayer(pn) == st.currentSidePlayer)
+			{
+				AsciiString qual = pn;
+				qual.concat('/');
+				qual.concat(rawName);
+				if (TeamPrototype *tp = TheTeamFactory->findTeamPrototype(qual))
+					return tp;
+			}
+		}
+	}
+
+	const std::string low = toLowerStr(rawName.str());
+	const char *slash = strchr(rawName.str(), '/');
+	const std::string bareLow = (slash && slash[1] != '\0') ? toLowerStr(slash + 1) : low;
 	std::string altLow;
 	if (low.compare(0, 9, "player_1/") == 0)
 		altLow = "player1/" + low.substr(9);
@@ -572,6 +759,7 @@ Team *resolveTeam(const AsciiString &rawName)
 
 	if (ThePlayerList)
 	{
+		TeamPrototype *bareMatch = nullptr;
 		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 		{
 			Player *p = ThePlayerList->getNthPlayer(i);
@@ -583,10 +771,47 @@ Team *resolveTeam(const AsciiString &rawName)
 					continue;
 				const std::string pLow = toLowerStr(proto->getName().str());
 				if (pLow == low || (!altLow.empty() && pLow == altLow))
-					return TheTeamFactory->findTeam(proto->getName());
+					return proto;
+				const size_t pSlash = pLow.find('/');
+				const std::string pBare = (pSlash != std::string::npos) ? pLow.substr(pSlash + 1) : pLow;
+				if (!bareLow.empty() && pBare == bareLow)
+				{
+					if (p == st.currentSidePlayer)
+						return proto;
+					if (!bareMatch)
+						bareMatch = proto;
+				}
 			}
 		}
+		if (bareMatch)
+			return bareMatch;
 	}
+	return nullptr;
+}
+
+Team *resolveTeam(const AsciiString &rawName)
+{
+	if (rawName.isEmpty() || !TheTeamFactory)
+		return nullptr;
+	MapScriptState &st = state();
+	if (rawName.compareNoCase("<This Team>") == 0)
+	{
+		if (st.currentSeqTeam)
+			return st.currentSeqTeam;
+		if (st.currentSeqUnitName.isNotEmpty() && st.currentSeqUnitName.compareNoCase("<This Team>") != 0)
+		{
+			if (Team *t = resolveTeam(st.currentSeqUnitName))
+				return t;
+			if (Object *u = resolveUnit(st.currentSeqUnitName))
+				if (u->getTeam())
+					return u->getTeam();
+		}
+		return st.currentSidePlayer ? st.currentSidePlayer->getDefaultTeam() : nullptr;
+	}
+	if (Team *t = TheTeamFactory->findTeam(rawName))
+		return t;
+	if (TeamPrototype *proto = resolveTeamPrototype(rawName))
+		return TheTeamFactory->findTeam(proto->getName());
 	return nullptr;
 }
 
@@ -614,50 +839,34 @@ const ThingTemplate *resolveThingTemplate(const char *rawName)
 	return nullptr;
 }
 
-const UpgradeTemplate *resolveUpgradeTemplate(const char *rawName)
+const RA3UpgradeTemplate *resolveUpgradeTemplate(const char *rawName)
 {
-	if (!rawName || !*rawName || !TheUpgradeCenter)
+	if (!rawName || !*rawName || !TheRA3UpgradeCenter)
 		return nullptr;
-	if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString(rawName)))
+	if (const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(rawName))
 		return u;
 	if (TheSageAssetManager)
 	{
 		if (const Sage::Asset *a = TheSageAssetManager->find("UpgradeTemplate", rawName))
-		{
-			const std::string eng = Sage::definitionPrefix() + a->instanceName();
-			if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString(eng.c_str())))
+			if (const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(a->instanceName()))
 				return u;
-		}
 	}
-	const std::string pref = Sage::definitionPrefix() + rawName;
-	if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString(pref.c_str())))
-		return u;
-	for (const UpgradeTemplate *it = TheUpgradeCenter->firstUpgradeTemplate(); it; it = it->friend_getNext())
-		if (it->getUpgradeName().compareNoCase(rawName) == 0 || it->getUpgradeName().compareNoCase(pref.c_str()) == 0)
-			return it;
 	return nullptr;
 }
 
-ScienceType resolvePlayerTech(const char *rawName)
+const RA3PlayerTech *resolvePlayerTech(const char *rawName)
 {
-	if (!rawName || !*rawName || !TheScienceStore)
-		return SCIENCE_INVALID;
-	// Note: getScienceFromInternalName hashes any arbitrary string into a NameKey, so we match against
-	// the registered names in friend_getScienceNames() (typically "RA3_<PlayerTech>").
-	const std::string pref = Sage::definitionPrefix() + rawName;
-	std::string canonical;
+	if (!rawName || !*rawName || !TheRA3PlayerTechStore)
+		return nullptr;
+	if (const RA3PlayerTech *t = TheRA3PlayerTechStore->findPlayerTech(rawName))
+		return t;
 	if (TheSageAssetManager)
-		if (const Sage::Asset *a = TheSageAssetManager->find("PlayerTech", rawName))
-			canonical = Sage::definitionPrefix() + a->instanceName();
-
-	for (const AsciiString &full : TheScienceStore->friend_getScienceNames())
 	{
-		if (full.compareNoCase(pref.c_str()) == 0
-		    || full.compareNoCase(rawName) == 0
-		    || (!canonical.empty() && full.compareNoCase(canonical.c_str()) == 0))
-			return TheScienceStore->getScienceFromInternalName(full);
+		if (const Sage::Asset *a = TheSageAssetManager->find("PlayerTech", rawName))
+			if (const RA3PlayerTech *t = TheRA3PlayerTechStore->findPlayerTech(a->instanceName()))
+				return t;
 	}
-	return SCIENCE_INVALID;
+	return nullptr;
 }
 
 Bool objectMatchesTypeOrList(const Object *obj, const AsciiString &typeOrList)
@@ -722,11 +931,8 @@ Bool unitHasRA3ModelCondition(const Object *obj, const AsciiString &condName)
 	}
 	if (condName.compareNoCase("DISGUISED") == 0)
 	{
-		if (obj->testStatus(OBJECT_STATUS_DISGUISED))
+		if (obj->testStatus(OBJECT_STATUS_DISGUISED) || obj->isDisguised())
 			return TRUE;
-		if (const StealthUpdate *su = obj->getStealth())
-			if (su->isDisguised())
-				return TRUE;
 	}
 	if (condName.compareNoCase("STRUCTURE_UNPACKING") == 0)
 	{
@@ -941,16 +1147,107 @@ void updateTrackedPathsAndAreas()
 		}
 	}
 
-	// Enforce maxPlayerPowerPoints cap if set on any player
+	// Enforce maxPlayerPowerPoints and playerMoneyCap if set on any player
 	if (ThePlayerList)
 	{
 		for (const auto &kv : st.maxPlayerPowerPoints)
 		{
 			Player *p = ThePlayerList->getNthPlayer(kv.first);
-			if (p && p->getSciencePurchasePoints() > kv.second)
-				p->addSciencePurchasePoints(kv.second - p->getSciencePurchasePoints());
+			if (p && p->getRA3PlayerTechManager() && p->getRA3PlayerTechManager()->getTechPoints() > kv.second)
+				p->getRA3PlayerTechManager()->setTechPoints(kv.second);
+		}
+		for (const auto &kv : st.playerMoneyCap)
+		{
+			if (kv.second <= 0)
+				continue;
+			Player *p = ThePlayerList->getNthPlayer(kv.first);
+			if (p && p->getMoney())
+			{
+				const UnsignedInt cur = p->getMoney()->countMoney();
+				if (cur > static_cast<UnsignedInt>(kv.second))
+					p->getMoney()->withdraw(cur - static_cast<UnsignedInt>(kv.second), FALSE);
+			}
 		}
 	}
+}
+
+Bool objectMatchesKindOfName(const Object *obj, const AsciiString &kindStr)
+{
+	if (!obj || kindStr.isEmpty())
+		return FALSE;
+	const int kBit = KindOfMaskType::getSingleBitFromName(kindStr.str());
+	if (kBit >= 0 && obj->isKindOf(static_cast<KindOfType>(kBit)))
+		return TRUE;
+	const ThingTemplate *tt = obj->getTemplate();
+	if (tt && RA3GameObjectTemplate::of(tt).hasKindOf())
+	{
+		const Int ra3Bit = RA3GameObjectTemplate::kindOfBit(kindStr.str());
+		if (ra3Bit >= 0 && RA3GameObjectTemplate::of(tt).hasKindOfBit(ra3Bit))
+			return TRUE;
+	}
+	if (TheSageAssetManager && tt && TheSageAssetManager->gameObjectKindOf(tt->getName().str(), kindStr.str()))
+		return TRUE;
+	return FALSE;
+}
+
+Bool isObjectDiscoveredByPlayer(const Object *obj, const Player *observer)
+{
+	if (!obj || obj->isEffectivelyDead() || !observer)
+		return FALSE;
+	if (obj->getControllingPlayer() == observer)
+		return TRUE;
+	if (obj->testStatus(OBJECT_STATUS_STEALTHED) && !obj->testStatus(OBJECT_STATUS_DETECTED))
+		return FALSE;
+	const Int pIdx = observer->getPlayerIndex();
+	if (ThePartitionManager)
+	{
+		const Coord3D pos = effectiveObjectPosition(obj);
+		if (ThePartitionManager->getShroudStatusForPlayer(pIdx, &pos) == CELLSHROUD_CLEAR)
+			return TRUE;
+	}
+	const ObjectShroudStatus st = obj->getShroudedStatus(pIdx);
+	return (st == OBJECTSHROUD_CLEAR || st == OBJECTSHROUD_PARTIAL_CLEAR) ? TRUE : FALSE;
+}
+
+Bool doesUnitSightTarget(const Object *spotter, const Object *target)
+{
+	if (!spotter || spotter->isEffectivelyDead() || !target || target->isEffectivelyDead() || spotter == target)
+		return FALSE;
+	if (target->testStatus(OBJECT_STATUS_STEALTHED) && !target->testStatus(OBJECT_STATUS_DETECTED))
+		return FALSE;
+	const Real vis = std::max(150.0f, spotter->getVisionRange());
+	const Coord3D sp = effectiveObjectPosition(spotter);
+	const Coord3D tp = effectiveObjectPosition(target);
+	const Real dx = tp.x - sp.x;
+	const Real dy = tp.y - sp.y;
+	return (dx * dx + dy * dy <= vis * vis) ? TRUE : FALSE;
+}
+
+Relationship parseScriptRelation(const Parameter *p);
+const RA3SpecialPowerTemplate *resolveSpecialPowerTemplate(const char *rawName);
+
+Bool isSpecialPowerReadyForPlayer(Player *p, const AsciiString &powerName)
+{
+	if (!p || powerName.isEmpty() || !TheGameLogic)
+		return FALSE;
+	const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(powerName.str());
+	if (!sp)
+		return FALSE;
+	if (specialPowerAvailabilityForPlayer(p, sp->getName().str()) != POWER_AVAIL_AVAILABLE)
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook()))
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
+			return (spm->isReady() || now >= spm->getReadyFrame()) ? TRUE : FALSE;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (!obj || obj->isEffectivelyDead() || obj->getControllingPlayer() != p)
+			continue;
+		if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, sp))
+			if (spm->isReady() || now >= spm->getReadyFrame())
+				return TRUE;
+	}
+	return FALSE;
 }
 
 // ---------------------------------------------------------------------------
@@ -986,6 +1283,8 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "TIMER_EXPIRED")
 	{
 		const std::string key = normalizeScriptKey(paramStr(c, 0));
+		if (st.stoppedTimers.count(key) != 0)
+			return FALSE;
 		auto it = st.timers.find(key);
 		return (it != st.timers.end() && now >= it->second) ? TRUE : FALSE;
 	}
@@ -1171,11 +1470,11 @@ Bool evaluateRawRA3Condition(Condition *c)
 		const Int wantStance = paramInt(c, 1, 0);
 		if (!u || u->isEffectivelyDead())
 			return FALSE;
-		Int curStance = AIUpdateInterface::RA3_STANCE_GUARD;
+		Int curStance = RA3AIUpdateInterface::RA3_STANCE_GUARD;
 		if (const RA3StancesBehavior *sb = RA3StancesBehavior::of(u))
 			curStance = sb->currentStance();
 		else if (const AIUpdateInterface *ai = u->getAI())
-			curStance = ai->getRA3Stance();
+			curStance = RA3AIUpdateInterface::fromAI(ai)->getRA3Stance();
 		return curStance == wantStance;
 	}
 
@@ -1194,12 +1493,12 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "UNIT_HAS_UPGRADE")
 	{
 		Object *u = resolveUnit(paramStr(c, 0));
-		const UpgradeTemplate *upg = resolveUpgradeTemplate(paramStr(c, 1).str());
+		const RA3UpgradeTemplate *upg = resolveUpgradeTemplate(paramStr(c, 1).str());
 		if (!u || u->isEffectivelyDead() || !upg)
 			return FALSE;
-		if (u->hasUpgrade(upg))
+		if (RA3ObjectExtension::hasUpgrade(u, upg))
 			return TRUE;
-		if (upg->getUpgradeType() == UPGRADE_TYPE_PLAYER && u->getControllingPlayer() && u->getControllingPlayer()->hasUpgradeComplete(upg))
+		if (upg->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && u->getControllingPlayer() && u->getControllingPlayer()->hasRA3UpgradeComplete(upg))
 			return TRUE;
 		return FALSE;
 	}
@@ -1227,44 +1526,51 @@ Bool evaluateRawRA3Condition(Condition *c)
 	}
 
 	// 4. Team Conditions
-	if (sym == "TEAM_DESTROYED")
+	auto collectTeamOrAITeam = [&](const AsciiString &tName, std::vector<Object *> &members, Team **outTeam = nullptr) -> Bool
 	{
-		Team *t = resolveTeam(paramStr(c, 0));
-		if (!t || st.populatedTeams.count(t) == 0)
-			return FALSE;
-		for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
-			if (Object *m = it.cur())
-				if (!m->isEffectivelyDead())
-					return FALSE;
-		return TRUE;
-	}
-
-	if (sym == "TEAM_HAS_UNITS")
-	{
-		Team *t = resolveTeam(paramStr(c, 0));
-		if (!t)
-			return FALSE;
-		for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
-			if (Object *m = it.cur())
-				if (!m->isEffectivelyDead())
-					return TRUE;
-		return FALSE;
-	}
-
-	if (sym == "TEAM_COMPARE_NUM_MEMBERS")
-	{
-		Team *t = resolveTeam(paramStr(c, 0));
-		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
-		const Int rhs = paramInt(c, 2, 0);
-		Int count = 0;
+		members.clear();
+		Team *t = resolveTeam(tName);
+		if (outTeam)
+			*outTeam = t;
 		if (t)
 		{
 			for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
 				if (Object *m = it.cur())
 					if (!m->isEffectivelyDead())
-						++count;
+						members.push_back(m);
+			return TRUE;
 		}
-		return compareInts(count, cmp, rhs);
+		if (RA3AI::campaignSkirmishAINew())
+			return RA3AIPlayer::collectAITeamMembers(tName.str(), members);
+		return FALSE;
+	};
+
+	if (sym == "TEAM_DESTROYED")
+	{
+		Team *t = nullptr;
+		std::vector<Object *> members;
+		if (!collectTeamOrAITeam(paramStr(c, 0), members, &t))
+			return FALSE;
+		if (t && st.populatedTeams.count(t) == 0)
+			return FALSE;
+		return members.empty() ? TRUE : FALSE;
+	}
+
+	if (sym == "TEAM_HAS_UNITS")
+	{
+		std::vector<Object *> members;
+		if (!collectTeamOrAITeam(paramStr(c, 0), members))
+			return FALSE;
+		return !members.empty() ? TRUE : FALSE;
+	}
+
+	if (sym == "TEAM_COMPARE_NUM_MEMBERS")
+	{
+		std::vector<Object *> members;
+		collectTeamOrAITeam(paramStr(c, 0), members);
+		const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+		const Int rhs = paramInt(c, 2, 0);
+		return compareInts(static_cast<Int>(members.size()), cmp, rhs);
 	}
 
 	// 5. Player Conditions
@@ -1277,7 +1583,8 @@ Bool evaluateRawRA3Condition(Condition *c)
 		const AsciiString side = p->getSide();
 		if (side.compareNoCase(wantFac.str()) == 0)
 			return TRUE;
-		if (p->getPlayerTemplate() && p->getPlayerTemplate()->getSide().compareNoCase(wantFac.str()) == 0)
+		const RA3PlayerTemplate *ra3Pt = p->getRA3PlayerTechManager() ? p->getRA3PlayerTechManager()->getPlayerTemplate() : nullptr;
+		if (ra3Pt && ra3Pt->getSide().compareNoCase(wantFac.str()) == 0)
 			return TRUE;
 		return FALSE;
 	}
@@ -1294,8 +1601,8 @@ Bool evaluateRawRA3Condition(Condition *c)
 	if (sym == "PLAYER_HAS_PLAYER_TECH")
 	{
 		Player *p = resolvePlayer(paramStr(c, 0));
-		const ScienceType sci = resolvePlayerTech(paramStr(c, 1).str());
-		return (p && sci != SCIENCE_INVALID && p->hasScience(sci)) ? TRUE : FALSE;
+		const RA3PlayerTech *tech = resolvePlayerTech(paramStr(c, 1).str());
+		return (p && tech && p->hasRA3Tech(tech)) ? TRUE : FALSE;
 	}
 
 	if (sym == "PLAYER_TRIGGERED_SPECIAL_POWER")
@@ -1450,6 +1757,810 @@ Bool evaluateRawRA3Condition(Condition *c)
 		return FALSE;
 	}
 
+	// 6. Phase 5 Campaign, Co-Op, Counter, Sighted, Combat & Area Conditions (45: 0x59AF10)
+	if (campaignScriptsP5On())
+	{
+		if (sym == "CURRENT_PLATFORM")
+		{
+			// IDA 0x5739B0: PC build returns TRUE iff platform string is "PC" (FALSE for "360"/"PS3").
+			return (paramStr(c, 0).compareNoCase("PC") == 0) ? TRUE : FALSE;
+		}
+
+		if (sym == "PLAYER_IS_HUMAN_OR_AI_PERSONALITY")
+		{
+			// IDA 0x58A450: "Human" checks human controller; otherwise matches that specific player's AI personality
+			// (AIPlayer + 2224 AIPersonalityDefinition instance name).
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const AsciiString &want = paramStr(c, 1);
+			if (!p || want.isEmpty())
+				return FALSE;
+			if (want.compareNoCase("Human") == 0)
+				return (p->getPlayerType() == PLAYER_HUMAN) ? TRUE : FALSE;
+			if (p->getPlayerType() != PLAYER_COMPUTER)
+				return FALSE;
+			if (RA3CampaignData5::campaignMissionR3On())
+			{
+				auto stripPersPrefix = [](const char *s) -> const char *
+				{
+					if (!s)
+						return "";
+					const char *lastColon = strrchr(s, ':');
+					const char *lastSlash = strrchr(s, '/');
+					const char *tail = s;
+					if (lastColon && lastColon + 1 > tail)
+						tail = lastColon + 1;
+					if (lastSlash && lastSlash + 1 > tail)
+						tail = lastSlash + 1;
+					return tail;
+				};
+				auto persMatch = [&](const char *have, const char *wanted) -> bool
+				{
+					if (!have || !*have || !wanted || !*wanted)
+						return false;
+					if (_stricmp(have, wanted) == 0)
+						return true;
+					const char *h = stripPersPrefix(have);
+					const char *w = stripPersPrefix(wanted);
+					if (_stricmp(h, w) == 0)
+						return true;
+					if (h[0] >= '1' && h[0] <= '9' && _stricmp(h + 1, w) == 0)
+						return true;
+					if (w[0] >= '1' && w[0] <= '9' && _stricmp(h, w + 1) == 0)
+						return true;
+					return false;
+				};
+
+				auto ovIt = st.testPlayerPersonalities.find(p->getPlayerIndex());
+				if (ovIt != st.testPlayerPersonalities.end() && !ovIt->second.empty())
+					return persMatch(ovIt->second.c_str(), want.str()) ? TRUE : FALSE;
+
+				// (Phase 2: IDA 0x0058A450) Live RA3AIPlayer personality (+2224 AIPersonalityDefinition)
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (const RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
+						if (ra3ai->getPersonality() && persMatch(ra3ai->getPersonality()->name, want.str()))
+							return TRUE;
+				}
+
+				const AsciiString pName = TheNameKeyGenerator
+					? TheNameKeyGenerator->keyToName(p->getPlayerNameKey())
+					: AsciiString::TheEmptyString;
+
+				if (TheSidesList && pName.isNotEmpty())
+				{
+					const NameKeyType aiPersKey = NAMEKEY("aiPersonality");
+					for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
+					{
+						SidesInfo *si = TheSidesList->getSideInfo(i);
+						if (!si || !si->getDict())
+							continue;
+						const AsciiString sidePName = si->getDict()->getAsciiString(TheKey_playerName);
+						if (sidePName.compareNoCase(pName.str()) == 0)
+						{
+							Bool exists = FALSE;
+							const AsciiString dictPers = si->getDict()->getAsciiString(aiPersKey, &exists);
+							if (exists && dictPers.isNotEmpty() && persMatch(dictPers.str(), want.str()))
+								return TRUE;
+							break;
+						}
+					}
+				}
+
+				if (RA3CampaignData5::isMissionActive()
+				    && !RA3CampaignData5::activeMission().commanderPersonality.empty()
+				    && (pName.compareNoCase("Player_2") == 0 || pName.compareNoCase("Player2") == 0))
+				{
+					if (persMatch(RA3CampaignData5::activeMission().commanderPersonality.c_str(), want.str()))
+						return TRUE;
+				}
+
+				if (_strnicmp(pName.str(), "player", 6) == 0 && std::isdigit(static_cast<unsigned char>(pName.str()[6])))
+				{
+					const int slot = atoi(pName.str() + 6);
+					if (slot >= 0 && slot < 8)
+					{
+						const char *pers = RA3Game::skirmishAIPersonality(slot);
+						if (persMatch(pers, want.str()))
+							return TRUE;
+					}
+				}
+				return FALSE;
+			}
+			for (int slot = 0; slot < 8; ++slot)
+			{
+				const char *pers = RA3Game::skirmishAIPersonality(slot);
+				if (pers && *pers && _stricmp(pers, want.str()) == 0)
+					return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (sym == "COUNTER_COUNTER")
+		{
+			// IDA 0x589440
+			const std::string k1 = normalizeScriptKey(paramStr(c, 0));
+			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const std::string k2 = normalizeScriptKey(paramStr(c, 2));
+			const auto it1 = st.counters.find(k1);
+			const auto it2 = st.counters.find(k2);
+			const Int lhs = (it1 != st.counters.end()) ? it1->second : 0;
+			const Int rhs = (it2 != st.counters.end()) ? it2->second : 0;
+			return compareInts(lhs, cmp, rhs);
+		}
+
+		if (sym == "COUNTER_SECONDS")
+		{
+			// IDA 0x589530: compares counter frame count against ceil(seconds * 15.0f)
+			const std::string k1 = normalizeScriptKey(paramStr(c, 0));
+			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Real sec = paramReal(c, 2, 0.0f);
+			const auto it1 = st.counters.find(k1);
+			const Int lhs = (it1 != st.counters.end()) ? it1->second : 0;
+			const Int rhs = static_cast<Int>(std::ceil(sec * static_cast<Real>(LOGICFRAMES_PER_SECOND)));
+			return compareInts(lhs, cmp, rhs);
+		}
+
+		if (sym == "BUILT_BY_PLAYER")
+		{
+			const AsciiString &typeOrList = paramStr(c, 0);
+			Player *p = resolvePlayer(paramStr(c, 1));
+			if (!p || typeOrList.isEmpty())
+				return FALSE;
+			auto it = st.builtTypesByPlayer.find(p->getPlayerIndex());
+			if (it == st.builtTypesByPlayer.end())
+				return FALSE;
+			if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
+			{
+				auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
+				if (lIt != st.objectLists.end())
+					for (const std::string &entry : lIt->second)
+						if (it->second.count(entry) != 0)
+							return TRUE;
+				return FALSE;
+			}
+			return it->second.count(RA3Tutorial::normalizeName(typeOrList.str())) != 0 ? TRUE : FALSE;
+		}
+
+		if (sym == "NAMED_OWNED_BY_PLAYER")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			Object *u = resolveUnit(paramStr(c, 1));
+			return (p && u && !u->isEffectivelyDead() && u->getControllingPlayer() == p) ? TRUE : FALSE;
+		}
+
+		if (sym == "NAMED_BUILDING_IS_EMPTY")
+		{
+			Object *u = resolveUnit(paramStr(c, 0));
+			if (!u || u->isEffectivelyDead())
+				return FALSE;
+			const ContainModuleInterface *cm = u->getContain();
+			return (!cm || cm->getContainCount() == 0) ? TRUE : FALSE;
+		}
+
+		if (sym == "NAMED_DYING")
+		{
+			Object *u = resolveUnit(paramStr(c, 0));
+			if (!u)
+				return TRUE;
+			if (u->isEffectivelyDead() || unitHasRA3ModelCondition(u, AsciiString("DYING")))
+				return TRUE;
+			return (u->getBodyModule() && u->getBodyModule()->getHealth() <= 0.0f) ? TRUE : FALSE;
+		}
+
+		if (sym == "NAMED_DISCOVERED")
+		{
+			Player *observer = resolvePlayer(paramStr(c, 0));
+			Object *u = resolveUnit(paramStr(c, 1));
+			return isObjectDiscoveredByPlayer(u, observer);
+		}
+
+		if (sym == "TEAM_DISCOVERED")
+		{
+			Player *observer = resolvePlayer(paramStr(c, 0));
+			Team *t = resolveTeam(paramStr(c, 1));
+			if (!observer || !t)
+				return FALSE;
+			for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+				if (isObjectDiscoveredByPlayer(it.cur(), observer))
+					return TRUE;
+			return FALSE;
+		}
+
+		if (sym == "ENEMY_SIGHTED")
+		{
+			Object *spotter = resolveUnit(paramStr(c, 0));
+			const Relationship wantRel = parseScriptRelation(c->getParameter(1));
+			Player *targetPlayer = resolvePlayer(paramStr(c, 2));
+			if (!spotter || spotter->isEffectivelyDead() || !TheGameLogic)
+				return FALSE;
+			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			{
+				if (!obj || obj->isEffectivelyDead() || obj == spotter || obj->isKindOf(KINDOF_INERT))
+					continue;
+				if (targetPlayer && obj->getControllingPlayer() != targetPlayer)
+					continue;
+				if (spotter->getRelationship(obj) != wantRel)
+					continue;
+				if (doesUnitSightTarget(spotter, obj))
+					return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (sym == "ENEMY_SIGHTED_BY_TEAM")
+		{
+			Team *t = resolveTeam(paramStr(c, 0));
+			const Relationship wantRel = parseScriptRelation(c->getParameter(1));
+			Player *targetPlayer = resolvePlayer(paramStr(c, 2));
+			if (!t || !TheGameLogic)
+				return FALSE;
+			for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+			{
+				Object *spotter = it.cur();
+				if (!spotter || spotter->isEffectivelyDead())
+					continue;
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (!obj || obj->isEffectivelyDead() || obj == spotter || obj->isKindOf(KINDOF_INERT))
+						continue;
+					if (targetPlayer && obj->getControllingPlayer() != targetPlayer)
+						continue;
+					if (spotter->getRelationship(obj) != wantRel)
+						continue;
+					if (doesUnitSightTarget(spotter, obj))
+						return TRUE;
+				}
+			}
+			return FALSE;
+		}
+
+		if (sym == "TYPE_SIGHTED")
+		{
+			Object *spotter = resolveUnit(paramStr(c, 0));
+			const AsciiString &typeOrList = paramStr(c, 1);
+			Player *targetPlayer = resolvePlayer(paramStr(c, 2));
+			if (!spotter || spotter->isEffectivelyDead() || typeOrList.isEmpty() || !TheGameLogic)
+				return FALSE;
+			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			{
+				if (!obj || obj->isEffectivelyDead() || obj == spotter)
+					continue;
+				if (targetPlayer && obj->getControllingPlayer() != targetPlayer)
+					continue;
+				if (!objectMatchesTypeOrList(obj, typeOrList))
+					continue;
+				if (doesUnitSightTarget(spotter, obj))
+					return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (sym == "TYPE_SELECTED")
+		{
+			const AsciiString &typeOrList = paramStr(c, 0);
+			if (typeOrList.isEmpty() || !TheGameLogic)
+				return FALSE;
+			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			{
+				if (!obj || obj->isEffectivelyDead())
+					continue;
+				if (objectMatchesTypeOrList(obj, typeOrList) && isUnitSelectedByLocalPlayer(obj))
+					return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (sym == "NAMED_ATTACKED_BY_PLAYER")
+		{
+			Object *u = resolveUnit(paramStr(c, 0));
+			Player *atk = resolvePlayer(paramStr(c, 1));
+			if (!u || !atk)
+				return FALSE;
+			auto it = st.unitAttackedByPlayers.find(u->getID());
+			return (it != st.unitAttackedByPlayers.end() && it->second.count(atk->getPlayerIndex()) != 0) ? TRUE : FALSE;
+		}
+
+		if (sym == "NAMED_ATTACKED_BY_OBJECTTYPE")
+		{
+			Object *u = resolveUnit(paramStr(c, 0));
+			const AsciiString &typeOrList = paramStr(c, 1);
+			if (!u || typeOrList.isEmpty())
+				return FALSE;
+			auto it = st.unitAttackedByTypes.find(u->getID());
+			if (it == st.unitAttackedByTypes.end())
+				return FALSE;
+			if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
+			{
+				auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
+				if (lIt != st.objectLists.end())
+					for (const std::string &entry : lIt->second)
+						if (it->second.count(entry) != 0)
+							return TRUE;
+				return FALSE;
+			}
+			return it->second.count(RA3Tutorial::normalizeName(typeOrList.str())) != 0 ? TRUE : FALSE;
+		}
+
+		if (sym == "TEAM_ATTACKED_BY_PLAYER")
+		{
+			Team *t = resolveTeam(paramStr(c, 0));
+			Player *atk = resolvePlayer(paramStr(c, 1));
+			if (!t || !atk)
+				return FALSE;
+			for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+			{
+				if (Object *m = it.cur())
+				{
+					auto aIt = st.unitAttackedByPlayers.find(m->getID());
+					if (aIt != st.unitAttackedByPlayers.end() && aIt->second.count(atk->getPlayerIndex()) != 0)
+						return TRUE;
+				}
+			}
+			return FALSE;
+		}
+
+		if (sym == "TEAM_ATTACKED_BY_OBJECTTYPE")
+		{
+			Team *t = resolveTeam(paramStr(c, 0));
+			const AsciiString &typeOrList = paramStr(c, 1);
+			if (!t || typeOrList.isEmpty())
+				return FALSE;
+			const std::string wantNorm = RA3Tutorial::normalizeName(typeOrList.str());
+			for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+			{
+				Object *m = it.cur();
+				if (!m)
+					continue;
+				auto aIt = st.unitAttackedByTypes.find(m->getID());
+				if (aIt == st.unitAttackedByTypes.end())
+					continue;
+				if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
+				{
+					auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
+					if (lIt != st.objectLists.end())
+						for (const std::string &entry : lIt->second)
+							if (aIt->second.count(entry) != 0)
+								return TRUE;
+				}
+				else if (aIt->second.count(wantNorm) != 0)
+				{
+					return TRUE;
+				}
+			}
+			return FALSE;
+		}
+
+		if (sym == "SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER")
+		{
+			Player *vic = resolvePlayer(paramStr(c, 0));
+			Player *atk = resolvePlayer(paramStr(c, 1));
+			if (!vic || !atk)
+				return FALSE;
+			auto it = st.playerAttackedByPlayers.find(vic->getPlayerIndex());
+			return (it != st.playerAttackedByPlayers.end() && it->second.count(atk->getPlayerIndex()) != 0) ? TRUE : FALSE;
+		}
+
+		if (sym == "TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ANY")
+		{
+			Team *t = resolveTeam(paramStr(c, 0));
+			if (!t)
+				return FALSE;
+			for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+			{
+				Object *m = it.cur();
+				if (!m || m->isEffectivelyDead())
+					continue;
+				if (st.attackedUnits.count(m->getID()) != 0 && (!m->isKindOf(KINDOF_CAN_ATTACK) || m->isKindOf(KINDOF_CANNOT_RETALIATE)))
+					return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (sym == "NAMED_DESTROYED_BY_OBJECTTYPE")
+		{
+			const std::string unitKey = normalizeScriptKey(paramStr(c, 0));
+			const AsciiString &typeOrList = paramStr(c, 1);
+			auto it = st.namedDestroyedByTypes.find(unitKey);
+			if (it == st.namedDestroyedByTypes.end() || typeOrList.isEmpty())
+				return FALSE;
+			if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
+			{
+				auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
+				if (lIt != st.objectLists.end())
+					for (const std::string &entry : lIt->second)
+						if (it->second.count(entry) != 0)
+							return TRUE;
+				return FALSE;
+			}
+			return it->second.count(RA3Tutorial::normalizeName(typeOrList.str())) != 0 ? TRUE : FALSE;
+		}
+
+		if (sym == "PLAYER_HAS_KILLED_NAMED_UNIT")
+		{
+			Player *killer = resolvePlayer(paramStr(c, 0));
+			const std::string vicKey = normalizeScriptKey(paramStr(c, 1));
+			if (!killer || vicKey.empty())
+				return FALSE;
+			const char *slash = strchr(paramStr(c, 1).str(), '/');
+			const std::string bareKey = (slash && slash[1] != '\0') ? normalizeScriptKey(slash + 1) : vicKey;
+			auto it = st.killedNamedUnitsByPlayer.find(killer->getPlayerIndex());
+			if (it == st.killedNamedUnitsByPlayer.end())
+				return FALSE;
+			return (it->second.count(vicKey) != 0 || it->second.count(bareKey) != 0) ? TRUE : FALSE;
+		}
+
+		if (sym == "PLAYER_HAS_KILLED_TYPE_UNITS")
+		{
+			Player *killer = resolvePlayer(paramStr(c, 0));
+			const Int minCount = paramInt(c, 1, 1);
+			const AsciiString &typeOrList = paramStr(c, 2);
+			if (!killer || typeOrList.isEmpty())
+				return FALSE;
+			Int count = 0;
+			auto it = st.killedTypesByPlayer.find(killer->getPlayerIndex());
+			if (it != st.killedTypesByPlayer.end())
+			{
+				if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
+				{
+					auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
+					if (lIt != st.objectLists.end())
+						for (const std::string &entry : lIt->second)
+						{
+							auto cIt = it->second.find(entry);
+							if (cIt != it->second.end())
+								count += cIt->second;
+						}
+				}
+				else
+				{
+					auto cIt = it->second.find(RA3Tutorial::normalizeName(typeOrList.str()));
+					if (cIt != it->second.end())
+						count = cIt->second;
+				}
+			}
+			return count >= minCount ? TRUE : FALSE;
+		}
+
+		if (sym == "NAMED_HAS_KILLED_COMPARISON_UNIT_TYPE")
+		{
+			const AsciiString &rawUnit = paramStr(c, 0);
+			const Int cmp = paramInt(c, 1, Parameter::GREATER_EQUAL);
+			const Int rhs = paramInt(c, 2, 1);
+			const AsciiString &typeOrList = paramStr(c, 3);
+			std::string unitKey = normalizeScriptKey(rawUnit);
+			if (Object *u = resolveUnit(rawUnit))
+				if (u->getName().isNotEmpty())
+					unitKey = normalizeScriptKey(u->getName());
+			Int count = 0;
+			auto it = st.killedTypesByNamedUnit.find(unitKey);
+			if (it != st.killedTypesByNamedUnit.end())
+			{
+				if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
+				{
+					auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
+					if (lIt != st.objectLists.end())
+						for (const std::string &entry : lIt->second)
+						{
+							auto cIt = it->second.find(entry);
+							if (cIt != it->second.end())
+								count += cIt->second;
+						}
+				}
+				else
+				{
+					auto cIt = it->second.find(RA3Tutorial::normalizeName(typeOrList.str()));
+					if (cIt != it->second.end())
+						count = cIt->second;
+				}
+			}
+			return compareInts(count, cmp, rhs);
+		}
+
+		if (sym == "PLAYER_DESTROYED_N_BUILDINGS_PLAYER")
+		{
+			Player *killer = resolvePlayer(paramStr(c, 0));
+			const Int minCount = paramInt(c, 1, 1);
+			Player *victim = resolvePlayer(paramStr(c, 2));
+			if (!killer || !victim)
+				return FALSE;
+			auto it = st.destroyedBuildingsByPlayerPair.find(std::make_pair(killer->getPlayerIndex(), victim->getPlayerIndex()));
+			const Int count = (it != st.destroyedBuildingsByPlayerPair.end()) ? it->second : 0;
+			return count >= minCount ? TRUE : FALSE;
+		}
+
+		if (sym == "PLAYER_HAS_POWER")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			return (p && p->getEnergy() && p->getEnergy()->hasSufficientPower()) ? TRUE : FALSE;
+		}
+
+		if (sym == "PLAYER_HAS_NO_POWER")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			return (p && p->getEnergy() && !p->getEnergy()->hasSufficientPower()) ? TRUE : FALSE;
+		}
+
+		if (sym == "PLAYER_EXCESS_POWER_COMPARE_VALUE")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const Int cmp = paramInt(c, 1, Parameter::GREATER_EQUAL);
+			const Int rhs = paramInt(c, 2, 0);
+			const Int excess = (p && p->getEnergy()) ? (p->getEnergy()->getProduction() - p->getEnergy()->getConsumption()) : 0;
+			return compareInts(excess, cmp, rhs);
+		}
+
+		if (sym == "PLAYER_HAS_COMPARISON_POWER_POINTS")
+		{
+			// IDA 0x58A5C0: compares player tech/protocol points
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const Int cmp = paramInt(c, 1, Parameter::GREATER_EQUAL);
+			const Int rhs = paramInt(c, 2, 0);
+			const Int lhs = (p && p->getRA3PlayerTechManager()) ? p->getRA3PlayerTechManager()->getTechPoints() : 0;
+			return compareInts(lhs, cmp, rhs);
+		}
+
+		if (sym == "PLAYER_HAS_COMPARISON_UNIT_KIND_IN_TRIGGER_AREA")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Int rhs = paramInt(c, 2, 0);
+			const AsciiString &kindStr = paramStr(c, 3);
+			PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 4));
+			Int count = 0;
+			if (p && trig && TheGameLogic)
+			{
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (obj->getControllingPlayer() == p && isCompletedPlayerObject(obj)
+					    && objectMatchesKindOfName(obj, kindStr)
+					    && isPointInsideTrigger(effectiveObjectPosition(obj), trig))
+						++count;
+				}
+			}
+			return compareInts(count, cmp, rhs);
+		}
+
+		if (sym == "PLAYER_HAS_COMPARISON_UNIT_TYPE_IN_TRIGGER_AREA_COMPLETELY_BUILT")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Int rhs = paramInt(c, 2, 0);
+			const AsciiString &typeOrList = paramStr(c, 3);
+			PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 4));
+			Int count = 0;
+			if (p && trig && TheGameLogic)
+			{
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (obj->getControllingPlayer() == p && isCompletedPlayerObject(obj)
+					    && !unitHasRA3ObjectStatus(obj, AsciiString("UNPACKING"))
+					    && objectMatchesTypeOrList(obj, typeOrList)
+					    && isPointInsideTrigger(effectiveObjectPosition(obj), trig))
+						++count;
+				}
+			}
+			return compareInts(count, cmp, rhs);
+		}
+
+		if (sym == "PLAYER_HAS_NUMBER_OBJECTS_WITH_OBJECT_STATUS")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Int rhs = paramInt(c, 2, 0);
+			const AsciiString &statusStr = paramStr(c, 3);
+			Int count = 0;
+			if (p && TheGameLogic)
+			{
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+					if (obj->getControllingPlayer() == p && !obj->isEffectivelyDead() && unitHasRA3ObjectStatus(obj, statusStr))
+						++count;
+			}
+			return compareInts(count, cmp, rhs);
+		}
+
+		if (sym == "PLAYER_HAS_NUM_UNITS_WITH_UPGRADE")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const Int minCount = paramInt(c, 1, 1);
+			const RA3UpgradeTemplate *upg = resolveUpgradeTemplate(paramStr(c, 2).str());
+			if (!p || !upg || !TheGameLogic)
+				return FALSE;
+			if (upg->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && p->hasRA3UpgradeComplete(upg))
+				return (minCount <= 1) ? TRUE : FALSE;
+			Int count = 0;
+			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			{
+				if (obj->getControllingPlayer() == p && !obj->isEffectivelyDead() && RA3ObjectExtension::hasUpgrade(obj, upg))
+					++count;
+			}
+			return count >= minCount ? TRUE : FALSE;
+		}
+
+		if (sym == "PLAYER_TRIGGERED_SPECIAL_POWER_IN_AREA")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const std::string pwr = RA3Tutorial::normalizeName(paramStr(c, 1).str());
+			PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 2));
+			if (!p || pwr.empty() || !trig)
+				return FALSE;
+			auto it = st.triggeredPowersAtPos.find(p->getPlayerIndex());
+			if (it == st.triggeredPowersAtPos.end())
+				return FALSE;
+			for (const auto &rec : it->second)
+				if (rec.first == pwr && isPointInsideTrigger(rec.second, trig))
+					return TRUE;
+			return FALSE;
+		}
+
+		if (sym == "SKIRMISH_PLAYER_HAS_COMPARISON_GARRISONED")
+		{
+			Player *p = resolvePlayer(paramStr(c, 0));
+			const Int cmp = paramInt(c, 1, Parameter::EQUAL);
+			const Int rhs = paramInt(c, 2, 0);
+			Int count = 0;
+			if (p && TheGameLogic)
+			{
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (!obj || obj->isEffectivelyDead() || !obj->isKindOf(KINDOF_STRUCTURE))
+						continue;
+					const ContainModuleInterface *cm = obj->getContain();
+					if (!cm || !cm->isGarrisonable() || cm->getContainCount() == 0)
+						continue;
+					if (cm->getApparentControllingPlayer(p) == p || obj->getControllingPlayer() == p)
+						++count;
+				}
+			}
+			return compareInts(count, cmp, rhs);
+		}
+
+		if (sym == "SKIRMISH_SPECIAL_POWER_READY")
+		{
+			return isSpecialPowerReadyForPlayer(resolvePlayer(paramStr(c, 0)), paramStr(c, 1));
+		}
+
+		if (sym == "TEAM_ALL_HAS_OBJECT_STATUS")
+		{
+			std::vector<Object *> members;
+			const AsciiString &statusStr = paramStr(c, 1);
+			if (!collectTeamOrAITeam(paramStr(c, 0), members) || members.empty())
+				return FALSE;
+			for (Object *m : members)
+				if (!unitHasRA3ObjectStatus(m, statusStr))
+					return FALSE;
+			return TRUE;
+		}
+
+		if (sym == "TEAM_SOME_HAVE_OBJECT_STATUS")
+		{
+			std::vector<Object *> members;
+			const AsciiString &statusStr = paramStr(c, 1);
+			if (!collectTeamOrAITeam(paramStr(c, 0), members))
+				return FALSE;
+			for (Object *m : members)
+				if (unitHasRA3ObjectStatus(m, statusStr))
+					return TRUE;
+			return FALSE;
+		}
+
+		if (sym == "TEAM_CREATED")
+		{
+			if (TeamPrototype *tp = resolveTeamPrototype(paramStr(c, 0)))
+			{
+				if (st.createdTeamProtos.count(tp) != 0)
+					return TRUE;
+				if (Team *t = TheTeamFactory ? TheTeamFactory->findTeam(tp->getName()) : nullptr)
+				{
+					if (st.populatedTeams.count(t) != 0)
+						return TRUE;
+					for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+						if (Object *m = it.cur())
+							if (!m->isEffectivelyDead())
+								return TRUE;
+				}
+			}
+			return FALSE;
+		}
+
+		if (sym == "TEAM_CAN_PATH_TO_WAYPOINT")
+		{
+			std::vector<Object *> members;
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(paramStr(c, 1)) : nullptr;
+			if (!wp || !collectTeamOrAITeam(paramStr(c, 0), members))
+				return FALSE;
+			for (Object *m : members)
+			{
+				if (!TheAI || !TheAI->pathfinder())
+					return TRUE;
+				AIUpdateInterface *ai = m->getAIUpdateInterface();
+				if (!ai)
+					continue;
+				Coord3D dst = *wp->getLocation();
+				if (TheAI->pathfinder()->slowDoesPathExist(m, m->getPosition(), &dst))
+					return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (sym == "TEAM_HAS_FEWER_THAN_X_UNITS_WITH_KINDOF")
+		{
+			std::vector<Object *> members;
+			collectTeamOrAITeam(paramStr(c, 0), members);
+			const Int xLimit = paramInt(c, 1, 0);
+			const AsciiString &kindStr = paramStr(c, 2);
+			Int count = 0;
+			for (Object *m : members)
+				if (objectMatchesKindOfName(m, kindStr))
+					++count;
+			return (count < xLimit) ? TRUE : FALSE;
+		}
+
+		if (sym == "TEAM_INSIDE_AREA_PARTIALLY")
+		{
+			std::vector<Object *> members;
+			PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 1));
+			if (!trig || !collectTeamOrAITeam(paramStr(c, 0), members))
+				return FALSE;
+			for (Object *m : members)
+				if (isPointInsideTrigger(effectiveObjectPosition(m), trig))
+					return TRUE;
+			return FALSE;
+		}
+
+		if (sym == "TEAM_INSIDE_AREA_ENTIRELY")
+		{
+			std::vector<Object *> members;
+			PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 1));
+			if (!trig || !collectTeamOrAITeam(paramStr(c, 0), members) || members.empty())
+				return FALSE;
+			for (Object *m : members)
+				if (!isPointInsideTrigger(effectiveObjectPosition(m), trig))
+					return FALSE;
+			return TRUE;
+		}
+
+		if (sym == "TEAM_OUTSIDE_AREA_ENTIRELY")
+		{
+			std::vector<Object *> members;
+			PolygonTrigger *trig = resolveTriggerArea(paramStr(c, 1));
+			if (!trig || !collectTeamOrAITeam(paramStr(c, 0), members) || members.empty())
+				return FALSE;
+			for (Object *m : members)
+				if (isPointInsideTrigger(effectiveObjectPosition(m), trig))
+					return FALSE;
+			return TRUE;
+		}
+
+		if (sym == "TEAM_ENTERED_AREA_PARTIALLY")
+		{
+			Team *t = resolveTeam(paramStr(c, 0));
+			const AsciiString &areaName = paramStr(c, 1);
+			PolygonTrigger *trig = resolveTriggerArea(areaName);
+			if (!t || !trig)
+				return FALSE;
+			bool anyInside = false;
+			for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+			{
+				Object *m = it.cur();
+				if (m && !m->isEffectivelyDead() && isPointInsideTrigger(effectiveObjectPosition(m), trig))
+				{
+					anyInside = true;
+					break;
+				}
+			}
+			const std::pair<const Team *, std::string> key(t, toLowerStr(areaName.str()));
+			if (anyInside)
+			{
+				if (st.teamWasInsideArea.insert(key).second)
+					st.teamEnteredArea.insert(key);
+				return st.teamEnteredArea.count(key) != 0 ? TRUE : FALSE;
+			}
+			st.teamWasInsideArea.erase(key);
+			st.teamEnteredArea.erase(key);
+			return FALSE;
+		}
+	}
+
 	if (st.loggedUnknownConditions.insert(sym.str()).second)
 	{
 		fprintf(stderr, "[ra3scripts] WARNING: unknown RA3 condition '%s'\n", sym.str());
@@ -1515,43 +2626,99 @@ void executeActionChainImmediate(ScriptAction *head)
 	}
 }
 
+bool isUnitBusyInSequentialScript(const Object *u)
+{
+	if (!u || u->isEffectivelyDead())
+		return false;
+	if (const AIUpdateInterface *ai = u->getAI())
+	{
+		if (!ai->isIdle())
+			return true;
+	}
+	for (BehaviorModule **bm = u->getBehaviorModules(); bm && *bm; ++bm)
+	{
+		if (const RA3SpecialPowerUpdateInterface *spu = dynamic_cast<const RA3SpecialPowerUpdateInterface *>(*bm))
+		{
+			if (spu->isPowerCurrentlyInUse())
+				return true;
+		}
+	}
+	return false;
+}
+
 void advanceSequentialRun(ActiveSeqRun &run)
 {
-	Player *savedSidePlayer = state().currentSidePlayer;
-	state().currentSidePlayer = run.sidePlayer;
+	MapScriptState &st = state();
+	Player *savedSidePlayer = st.currentSidePlayer;
+	AsciiString savedSeqUnit = st.currentSeqUnitName;
+	Team *savedSeqTeam = st.currentSeqTeam;
+	st.currentSidePlayer = run.sidePlayer;
+	st.currentSeqUnitName = run.unitName;
+	st.currentSeqTeam = run.team;
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
 
 	while (run.nextAction)
 	{
 		if (run.waitKind != ActiveSeqRun::WAIT_NONE)
 		{
-			Object *u = resolveUnit(run.unitName);
 			bool doneWaiting = false;
-			if (!u || u->isEffectivelyDead())
+			if (run.waitKind == ActiveSeqRun::WAIT_IDLE_FRAMES)
 			{
-				doneWaiting = true;
+				doneWaiting = (now >= run.waitStartedFrame + run.waitIdleFrames);
 			}
-			else if (run.waitKind == ActiveSeqRun::WAIT_EXIT_CONTAINER)
+			else
 			{
-				doneWaiting = (u->getContainedBy() == nullptr);
-			}
-			else if (run.waitKind == ActiveSeqRun::WAIT_MOVE_FINISH)
-			{
-				const Coord3D pos = effectiveObjectPosition(u);
-				const Real dx = pos.x - run.waitGoal.x;
-				const Real dy = pos.y - run.waitGoal.y;
-				const AIUpdateInterface *ai = u->getAI();
-				const bool idle = (ai == nullptr || ai->isIdle()) && (now > run.waitStartedFrame + 1);
-				doneWaiting = (dx * dx + dy * dy <= 30.0f * 30.0f) || idle || (now > run.waitStartedFrame + 450);
-			}
-			else if (run.waitKind == ActiveSeqRun::WAIT_WAYPOINT_PATH)
-			{
-				const Coord3D pos = effectiveObjectPosition(u);
-				const Real dx = pos.x - run.waitGoal.x;
-				const Real dy = pos.y - run.waitGoal.y;
-				const AIUpdateInterface *ai = u->getAI();
-				const bool idle = (ai == nullptr || ai->isIdle()) && (now > run.waitStartedFrame + 2);
-				doneWaiting = (dx * dx + dy * dy <= 35.0f * 35.0f) || idle || (now > run.waitStartedFrame + 900);
+				Object *u = resolveUnit(run.unitName);
+				if (!u || u->isEffectivelyDead())
+				{
+					if (run.team)
+					{
+						bool anyBusy = false;
+						for (DLINK_ITERATOR<Object> it = run.team->iterate_TeamMemberList(); !it.done(); it.advance())
+						{
+							Object *m = it.cur();
+							if (m && !m->isEffectivelyDead() && isUnitBusyInSequentialScript(m) && now <= run.waitStartedFrame + 900)
+							{
+								anyBusy = true;
+								break;
+							}
+						}
+						doneWaiting = (now > run.waitStartedFrame) && (!anyBusy || (now > run.waitStartedFrame + 900));
+					}
+					else
+					{
+						doneWaiting = true;
+					}
+				}
+				else if (run.waitKind == ActiveSeqRun::WAIT_ABILITY_FINISH)
+				{
+					// Retail SeqScript_advanceAll (0x005AE550): waits at least one tick and until the sequential unit's AI
+					// and active SpecialPower/SpecialAbility update (e.g. Bullfrog EjectPassengers man-cannon) finish.
+					doneWaiting = (now > run.waitStartedFrame)
+						&& (!isUnitBusyInSequentialScript(u) || (now > run.waitStartedFrame + 900));
+				}
+				else if (run.waitKind == ActiveSeqRun::WAIT_EXIT_CONTAINER)
+				{
+					doneWaiting = (u->getContainedBy() == nullptr);
+				}
+				else if (run.waitKind == ActiveSeqRun::WAIT_MOVE_FINISH)
+				{
+					const Coord3D pos = effectiveObjectPosition(u);
+					const Real dx = pos.x - run.waitGoal.x;
+					const Real dy = pos.y - run.waitGoal.y;
+					const AIUpdateInterface *ai = u->getAI();
+					const bool idle = (ai == nullptr || ai->isIdle()) && (now > run.waitStartedFrame + 1);
+					doneWaiting = (dx * dx + dy * dy <= 30.0f * 30.0f) || idle || (now > run.waitStartedFrame + 450);
+				}
+				else if (run.waitKind == ActiveSeqRun::WAIT_WAYPOINT_PATH)
+				{
+					const Coord3D pos = effectiveObjectPosition(u);
+					const Real dx = pos.x - run.waitGoal.x;
+					const Real dy = pos.y - run.waitGoal.y;
+					const AIUpdateInterface *ai = u->getAI();
+					const bool idle = (ai == nullptr || ai->isIdle()) && (now > run.waitStartedFrame + 2);
+					doneWaiting = (dx * dx + dy * dy <= 35.0f * 35.0f) || idle || (now > run.waitStartedFrame + 900);
+				}
 			}
 			if (!doneWaiting)
 				break;
@@ -1569,11 +2736,15 @@ void advanceSequentialRun(ActiveSeqRun &run)
 			run.waitKind = wk;
 			run.waitGoal = goal;
 			run.waitStartedFrame = now;
+			if (wk == ActiveSeqRun::WAIT_IDLE_FRAMES)
+				run.waitIdleFrames = static_cast<UnsignedInt>(std::max(0.0f, goal.x));
 			break;
 		}
 	}
 
-	state().currentSidePlayer = savedSidePlayer;
+	st.currentSidePlayer = savedSidePlayer;
+	st.currentSeqUnitName = savedSeqUnit;
+	st.currentSeqTeam = savedSeqTeam;
 }
 
 void updateSequentialRuns()
@@ -1589,6 +2760,25 @@ void updateSequentialRuns()
 	}
 }
 
+Bool scriptMatchesDifficulty(const Script *s)
+{
+	// IDA 0x5959F0 + 0x56F720 + 0x599960: Script stores m_easy(+39), m_normal(+40), m_hard(+41)
+	// checked against ScriptEngine::getGlobalDifficulty() during script & subroutine evaluation.
+	if (!s || !RA3CampaignData5::campaignMissionR3On())
+		return TRUE;
+	const GameDifficulty diff = TheScriptEngine ? TheScriptEngine->getGlobalDifficulty() : DIFFICULTY_NORMAL;
+	switch (diff)
+	{
+		case DIFFICULTY_EASY:
+			return s->isEasy();
+		case DIFFICULTY_HARD:
+			return s->isHard();
+		case DIFFICULTY_NORMAL:
+		default:
+			return s->isNormal();
+	}
+}
+
 void evaluateAndRunScriptList(Script *head)
 {
 	if (!TheGameLogic)
@@ -1598,7 +2788,7 @@ void evaluateAndRunScriptList(Script *head)
 
 	for (Script *s = head; s; s = s->getNext())
 	{
-		if (!s->isActive() || s->isSubroutine())
+		if (!s->isActive() || s->isSubroutine() || !scriptMatchesDifficulty(s))
 			continue;
 
 		if (s->getDelayEvalSeconds() > 0)
@@ -1629,6 +2819,8 @@ void evaluateAndRunScriptList(Script *head)
 				run.script = s;
 				run.sidePlayer = st.currentSidePlayer;
 				run.unitName = s->getRA3SequentialUnit();
+				if (resolveUnit(run.unitName) == nullptr)
+					run.team = resolveTeam(run.unitName);
 				run.nextAction = s->getAction();
 				advanceSequentialRun(run);
 				if (run.nextAction != nullptr || run.waitKind != ActiveSeqRun::WAIT_NONE)
@@ -1767,24 +2959,18 @@ Relationship parseScriptRelation(const Parameter *p)
 	}
 }
 
-const SpecialPowerTemplate *resolveSpecialPowerTemplate(const char *rawName)
+const RA3SpecialPowerTemplate *resolveSpecialPowerTemplate(const char *rawName)
 {
-	if (!rawName || !*rawName || !TheSpecialPowerStore)
+	if (!rawName || !*rawName || !TheRA3SpecialPowerStore)
 		return nullptr;
-	if (const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(rawName)))
+	if (const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore->findSpecialPowerTemplate(rawName))
 		return sp;
 	if (TheSageAssetManager)
 	{
 		if (const Sage::Asset *a = TheSageAssetManager->find("SpecialPowerTemplate", rawName))
-		{
-			const std::string eng = Sage::definitionPrefix() + a->instanceName();
-			if (const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(eng.c_str())))
+			if (const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore->findSpecialPowerTemplate(a->instanceName()))
 				return sp;
-		}
 	}
-	const std::string pref = Sage::definitionPrefix() + rawName;
-	if (const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(pref.c_str())))
-		return sp;
 	return nullptr;
 }
 
@@ -1857,6 +3043,11 @@ void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool
 	{
 		if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
 			ai->setIsRecruitable(enable);
+		if (RA3AI::campaignSkirmishAINew())
+		{
+			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(obj->getControllingPlayer()))
+				ra3ai->transferUnit(obj, enable);
+		}
 	}
 	else if (flagName.compareNoCase("Player Targetable") == 0)
 	{
@@ -1892,7 +3083,7 @@ void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool 
 	else if (statusName.compareNoCase("NEXT_MOVE_IS_REVERSE") == 0)
 	{
 		if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
-			ai->setRA3ReverseMove(on);
+			RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove(on);
 	}
 	else
 	{
@@ -2002,7 +3193,7 @@ void applyReverseMoveIfArmed(Object *u)
 	auto it = st.customObjectStatuses.find(u->getID());
 	if (it != st.customObjectStatuses.end() && it->second.count("next_move_is_reverse") != 0)
 		if (AIUpdateInterface *ai = u->getAIUpdateInterface())
-			ai->setRA3ReverseMove(TRUE);
+			RA3AIUpdateInterface::fromAI(ai)->setRA3ReverseMove(TRUE);
 }
 
 void instantContainObject(Object *passenger, Object *container)
@@ -2033,9 +3224,9 @@ void contextSensitiveAttackUnit(Object *attacker, Object *target)
 	if (!ai)
 		return;
 	// Engineers / infiltrators / garrisonable buildings enter when appropriate; combat units attack
-	ContainModuleInterface *tcm = target->getContain();
+	ContainModuleInterface *tcm = target->getContainFor(attacker, TRUE);
 	if (attacker->isKindOf(KINDOF_INFANTRY) && tcm
-	    && (tcm->isRA3EngineerContain() || tcm->isGarrisonable())
+	    && (RA3OpenContain::isEngineerContain(tcm) || tcm->isGarrisonable())
 	    && tcm->isValidContainerFor(attacker, TRUE)
 	    && attacker->getRelationship(target) != ENEMIES)
 	{
@@ -2054,12 +3245,15 @@ void contextSensitiveAttackUnit(Object *attacker, Object *target)
 	ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 }
 
-void executeCommandButtonOnUnit(Object *u, const AsciiString &cmdName, Object *targetObj)
+void executeCommandButtonOnUnit(Object *u, const AsciiString &cmdName, Object *targetObj, const Coord3D *targetPos = nullptr)
 {
 	if (!u || u->isEffectivelyDead() || cmdName.isEmpty())
 		return;
 	RA3UIData::Command rc;
-	if (RA3UIData::command(cmdName.str(), rc))
+	bool hasCmd = RA3UIData::command(cmdName.str(), rc);
+	if (!hasCmd && _strnicmp(cmdName.str(), "RA3_", 4) == 0)
+		hasCmd = RA3UIData::command(cmdName.str() + 4, rc);
+	if (hasCmd)
 	{
 		if (rc.type == "EVACUATE")
 		{
@@ -2071,13 +3265,15 @@ void executeCommandButtonOnUnit(Object *u, const AsciiString &cmdName, Object *t
 		}
 		if (rc.type == "SPECIAL_POWER" && !rc.power.empty())
 		{
-			if (const SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(rc.power.c_str()))
+			if (const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(rc.power.c_str()))
 			{
-				if (SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(sp))
+				if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, sp))
 				{
 					spm->setReadyFrame(0);
 					if (targetObj)
 						spm->doSpecialPowerAtObject(targetObj, 0);
+					else if (targetPos)
+						spm->doSpecialPowerAtLocation(targetPos, u->getOrientation(), 0);
 					else if (rc.targetType == 0 || rc.targetType == 1)
 						spm->doSpecialPowerAtLocation(u->getPosition(), u->getOrientation(), 0);
 					else
@@ -2104,12 +3300,12 @@ void executeCommandButtonOnUnit(Object *u, const AsciiString &cmdName, Object *t
 		}
 		if ((rc.type == "OBJECT_UPGRADE" || rc.type == "PLAYER_UPGRADE") && !rc.upgrade.empty())
 		{
-			if (const UpgradeTemplate *ut = resolveUpgradeTemplate(rc.upgrade.c_str()))
+			if (const RA3UpgradeTemplate *ut = resolveUpgradeTemplate(rc.upgrade.c_str()))
 			{
-				if (ProductionUpdateInterface *pu = u->getProductionUpdateInterface())
-					pu->queueUpgrade(ut);
+				if (RA3ProductionUpdate *pu = RA3ProductionUpdate::of(u))
+					pu->queueRA3Upgrade(ut);
 				else
-					u->giveUpgrade(ut);
+					RA3ObjectExtension::giveUpgrade(u, ut);
 				return;
 			}
 		}
@@ -2133,7 +3329,7 @@ void setStanceOnObject(Object *u, Int stance)
 			return;
 	}
 	if (AIUpdateInterface *ai = u->getAIUpdateInterface())
-		ai->ra3OrderStance(stance);
+		RA3AIUpdateInterface::fromAI(ai)->ra3OrderStance(stance);
 }
 
 RadarEventType mapRA3RadarEventType(Int ra3Ev)
@@ -2221,6 +3417,14 @@ Bool buildingHasCommandForUnit(Object *builder, const ThingTemplate *unitTmpl)
 {
 	if (!builder || !unitTmpl)
 		return FALSE;
+	if (TheRA3LogicCommandSetStore)
+	{
+		if (const RA3LogicCommandSet *ra3Cs = TheRA3LogicCommandSetStore->findForObject(builder))
+		{
+			if (ra3Cs->hasBuildCommandFor(unitTmpl))
+				return TRUE;
+		}
+	}
 	if (TheControlBar)
 	{
 		if (const CommandSet *cs = TheControlBar->findCommandSet(builder->getCommandSetString()))
@@ -2257,6 +3461,10 @@ void queueCoOpAIProductionForNewlyAllowedUnit(Player *aiPlayer, const ThingTempl
 	st.coopAllowedUnit = unitTmpl;
 	aiPlayer->setCanBuildUnits(TRUE);
 
+	// In real campaign missions driven by RA3AIPlayer (lesson == 0), RA3AIPlayer builds with its own budget & states;
+	// keep this stand-in only for Tutorial Lesson 6 (or when no RA3AIPlayer is attached).
+	if (RA3AI::campaignSkirmishAINew() && RA3Tutorial::state().lesson == 0 && RA3AIPlayer::of(aiPlayer) != nullptr)
+		return;
 	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 	{
 		if (!obj || obj->isEffectivelyDead() || obj->getControllingPlayer() != aiPlayer || !obj->isKindOf(KINDOF_STRUCTURE))
@@ -2284,6 +3492,8 @@ void queueCoOpAIProductionForNewlyAllowedUnit(Player *aiPlayer, const ThingTempl
 				st.nextCoOpFallbackSpawnFrame = now + 45;
 				if (Object *spawned = TheThingFactory->newObject(unitTmpl, aiPlayer->getDefaultTeam()))
 				{
+					if (RA3ObjectExtension::purchasePriceOn())
+						RA3ObjectExtension::setPurchasePrice(spawned, (Real)unitTmpl->calcCostToBuild(aiPlayer));
 					Coord3D spawnPos = *obj->getPosition();
 					const Real ang = obj->getOrientation();
 					spawnPos.x += 75.0f * Cos(ang);
@@ -2307,6 +3517,10 @@ void dispatchCoOpAIUnitsNow(Bool forceReissue)
 	MapScriptState &st = state();
 	Player *allyAI = findCoOpAllyAIPlayer();
 	if (!allyAI)
+		return;
+	// When the allied Co-Commander is a live RA3AIPlayer (outside Tutorial Lesson 1..6), strategic directives & beacons
+	// drive its CoopPersonality states natively without the Lesson-6 fallback unit spawner/hijacker.
+	if (RA3AI::campaignSkirmishAINew() && RA3Tutorial::state().lesson == 0 && RA3AIPlayer::of(allyAI) != nullptr)
 		return;
 
 	// Check if a tutorial hotspot is active and grab its linked world coordinate
@@ -2508,16 +3722,22 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 	if (sym == "SET_TIMER")
 	{
-		const Int frames = std::max(0, actInt(a, 1, 0));
-		st.timers[normalizeScriptKey(actStr(a, 0))] = now + static_cast<UnsignedInt>(frames);
+		const std::string key = normalizeScriptKey(actStr(a, 0));
+		const UnsignedInt frames = static_cast<UnsignedInt>(std::max(0, actInt(a, 1, 0)));
+		st.timers[key] = now + frames;
+		st.timerDurations[key] = frames;
+		st.stoppedTimers.erase(key);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "SET_MILLISECOND_TIMER")
 	{
+		const std::string key = normalizeScriptKey(actStr(a, 0));
 		const Real sec = std::max(0.0f, actReal(a, 1, 0.0f));
 		const UnsignedInt frames = static_cast<UnsignedInt>(std::ceil(sec * LOGICFRAMES_PER_SECOND));
-		st.timers[normalizeScriptKey(actStr(a, 0))] = now + frames;
+		st.timers[key] = now + frames;
+		st.timerDurations[key] = frames;
+		st.stoppedTimers.erase(key);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -2602,6 +3822,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "VICTORY_SCREEN")
 	{
 		st.scriptResult = "victory";
+		if (RA3CampaignData5::campaignMissionR3On())
+			RA3CampaignData5::notifyMissionVictory();
 		if (RA3Tutorial::isActive() && RA3Tutorial::state().lesson >= 1)
 			RA3Tutorial::setLessonCompleted(RA3Tutorial::state().lesson, true, false);
 		if (st.pendingExitFrame == 0)
@@ -2612,6 +3834,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "QUICKVICTORY")
 	{
 		st.scriptResult = "victory";
+		if (RA3CampaignData5::campaignMissionR3On())
+			RA3CampaignData5::notifyMissionVictory();
 		if (RA3Tutorial::isActive() && RA3Tutorial::state().lesson >= 1)
 			RA3Tutorial::setLessonCompleted(RA3Tutorial::state().lesson, true, false);
 		st.pendingExitFrame = now + 1;
@@ -2729,7 +3953,9 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "SET_MISSION_OBJECTIVE_STATUS")
 	{
 		const Int stCode = std::max(0, std::min(3, actInt(a, 1, 0)));
-		RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), static_cast<RA3Tutorial::ObjectiveStatus>(stCode), true);
+		// Retail MissionObjective::setStatus (0x004DFB30) suppresses intro/EVA announcements on frames <= 3
+		const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
+		RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), static_cast<RA3Tutorial::ObjectiveStatus>(stCode), emitPopup);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -2771,6 +3997,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			if (Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 1)))
 				RA3Tutorial::linkHotSpotPosition(actStr(a, 0).str(), *wp->getLocation());
 		}
+		else if (!actBool(a, 2, TRUE) && campaignScriptsP5On())
+		{
+			RA3Tutorial::unlinkHotSpot(actStr(a, 0).str());
+		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -2801,14 +4031,52 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
-	if (sym == "PLACE_AI_BEACON_LOCATION")
+	if (sym == "PLACE_AI_BEACON_LOCATION" || sym == "PLACE_AI_BEACON_OBJECT")
 	{
 		Player *p = resolvePlayer(actStr(a, 0));
-		Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
+		Int bType = actInt(a, 1, 0);
+		const AsciiString &bStr = actStr(a, 1);
+		if (bStr.compareNoCase("HoldPosition") == 0 || bStr.compareNoCase("HOLD_POSITION") == 0)
+			bType = RA3AIPlayer::BEACON_HOLD_POSITION;
+		else if (bStr.compareNoCase("HoldObject") == 0 || bStr.compareNoCase("HOLD_OBJECT") == 0)
+			bType = RA3AIPlayer::BEACON_HOLD_OBJECT;
+		else if (bStr.compareNoCase("Assault") == 0 || bStr.compareNoCase("ASSAULT") == 0)
+			bType = RA3AIPlayer::BEACON_ASSAULT;
 		if (p)
 			st.activeAIBeacons[p->getPlayerIndex()] = 1;
-		if (wp && TheRadar)
-			TheRadar->createEvent(wp->getLocation(), RADAR_EVENT_BEACON_PULSE);
+		const Coord3D *locPtr = nullptr;
+		ObjectID targetId = INVALID_ID;
+		if (sym == "PLACE_AI_BEACON_LOCATION")
+		{
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
+			if (wp)
+				locPtr = wp->getLocation();
+		}
+		else
+		{
+			if (Object *u = resolveUnit(actStr(a, 2)))
+			{
+				targetId = u->getID();
+				locPtr = u->getPosition();
+			}
+		}
+		if (locPtr && TheRadar)
+			TheRadar->createEvent(locPtr, RADAR_EVENT_BEACON_PULSE);
+		if (RA3AI::campaignSkirmishAINew() && (locPtr || targetId != INVALID_ID))
+		{
+			const Int dir = bType == RA3AIPlayer::BEACON_HOLD_POSITION ? RA3AIPlayer::DIR_HOLD_POSITION
+			              : bType == RA3AIPlayer::BEACON_HOLD_OBJECT ? RA3AIPlayer::DIR_HOLD_OBJECT
+			              : RA3AIPlayer::DIR_ASSAULT;
+			if (RA3AIPlayer *selfAI = RA3AIPlayer::of(p))
+				selfAI->setStrategicDirective(dir, bType, locPtr, targetId);
+			for (RA3AIPlayer *allyAI : RA3AIPlayer::livePlayers())
+			{
+				if (!allyAI || allyAI->ownerPlayer() == p || !p || !p->getDefaultTeam())
+					continue;
+				if (allyAI->isCoopAllowed() && allyAI->ownerPlayer() && allyAI->ownerPlayer()->getRelationship(p->getDefaultTeam()) == ALLIES)
+					allyAI->setStrategicDirective(dir, bType, locPtr, targetId);
+			}
+		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -2955,6 +4223,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "LOCK_CAMERA_SCROLL")
 	{
 		st.cameraScrollLocked = actBool(a, 0);
+		if (st.cameraScrollLocked && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		{
+			const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			if (!(uiOld != nullptr && uiOld[0] == '1'))
+				TheLookAtTranslator->stopScrolling();
+		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -3108,6 +4382,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 				Object *obj = TheThingFactory->newObject(tmpl, team);
 				if (obj)
 				{
+					if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+						RA3ObjectExtension::setPurchasePrice(obj, (Real)tmpl->calcCostToBuild(obj->getControllingPlayer()));
 					Coord3D pos = *wp->getLocation();
 					pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 					obj->setPosition(&pos);
@@ -3410,23 +4686,39 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
-	if (sym == "MOVE_TEAM_TO")
+	auto collectActionTeamMembers = [&](const AsciiString &tName, std::vector<Object *> &members, Team **outTeam = nullptr) -> Bool
 	{
-		Team *t = resolveTeam(actStr(a, 0));
-		Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
-		if (t && wp)
+		members.clear();
+		Team *t = resolveTeam(tName);
+		if (outTeam)
+			*outTeam = t;
+		if (t)
 		{
 			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
-			{
 				if (Object *m = iter.cur())
+					if (!m->isEffectivelyDead())
+						members.push_back(m);
+			return TRUE;
+		}
+		if (RA3AI::campaignSkirmishAINew())
+			return RA3AIPlayer::collectAITeamMembers(tName.str(), members);
+		return FALSE;
+	};
+
+	if (sym == "MOVE_TEAM_TO")
+	{
+		std::vector<Object *> members;
+		Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+		if (wp && collectActionTeamMembers(actStr(a, 0), members))
+		{
+			for (Object *m : members)
+			{
+				st.activeTeamAttacks.erase(m->getID());
+				if (AIUpdateInterface *ai = m->getAIUpdateInterface())
 				{
-					st.activeTeamAttacks.erase(m->getID());
-					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
-					{
-						applyReverseMoveIfArmed(m);
-						st.lastScriptMoveGoals[m->getID()] = std::make_pair(*wp->getLocation(), now);
-						ai->aiMoveToPosition(wp->getLocation(), CMD_FROM_SCRIPT);
-					}
+					applyReverseMoveIfArmed(m);
+					st.lastScriptMoveGoals[m->getID()] = std::make_pair(*wp->getLocation(), now);
+					ai->aiMoveToPosition(wp->getLocation(), CMD_FROM_SCRIPT);
 				}
 			}
 		}
@@ -3435,29 +4727,27 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 	if (sym == "ATTACK_MOVE_TEAM_TO")
 	{
-		Team *t = resolveTeam(actStr(a, 0));
+		std::vector<Object *> members;
 		Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
-		if (t && wp)
+		if (wp && collectActionTeamMembers(actStr(a, 0), members))
 		{
-			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
-				if (Object *m = iter.cur())
-					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
-						ai->aiAttackMoveToPosition(wp->getLocation(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+			for (Object *m : members)
+				if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+					ai->aiAttackMoveToPosition(wp->getLocation(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "ATTACK_MOVE_TEAM_TO_NAMED_OBJECT")
 	{
-		Team *t = resolveTeam(actStr(a, 0));
+		std::vector<Object *> members;
 		Object *target = resolveUnit(actStr(a, 1));
-		if (t && target)
+		if (target && collectActionTeamMembers(actStr(a, 0), members))
 		{
 			const Coord3D dst = effectiveObjectPosition(target);
-			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
-				if (Object *m = iter.cur())
-					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
-						ai->aiAttackMoveToPosition(&dst, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+			for (Object *m : members)
+				if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+					ai->aiAttackMoveToPosition(&dst, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -3799,19 +5089,22 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 	if (sym == "NAMED_USE_COMMANDBUTTON_ABILITY")
 	{
-		executeCommandButtonOnUnit(resolveUnit(actStr(a, 0)), actStr(a, 1), nullptr);
-		return ActiveSeqRun::WAIT_NONE;
+		Object *u = resolveUnit(actStr(a, 0));
+		executeCommandButtonOnUnit(u, actStr(a, 1), nullptr);
+		return (u && outWaitGoal) ? ActiveSeqRun::WAIT_ABILITY_FINISH : ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "NAMED_USE_COMMANDBUTTON_ABILITY_ON_NAMED")
 	{
-		executeCommandButtonOnUnit(resolveUnit(actStr(a, 0)), actStr(a, 1), resolveUnit(actStr(a, 2)));
-		return ActiveSeqRun::WAIT_NONE;
+		Object *u = resolveUnit(actStr(a, 0));
+		executeCommandButtonOnUnit(u, actStr(a, 1), resolveUnit(actStr(a, 2)));
+		return (u && outWaitGoal) ? ActiveSeqRun::WAIT_ABILITY_FINISH : ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "TEAM_USE_COMMANDBUTTON_ABILITY")
 	{
-		if (Team *t = resolveTeam(actStr(a, 0)))
+		Team *t = resolveTeam(actStr(a, 0));
+		if (t)
 		{
 			const AsciiString &cmd = actStr(a, 1);
 			std::vector<Object *> members;
@@ -3821,7 +5114,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			for (Object *m : members)
 				executeCommandButtonOnUnit(m, cmd, nullptr);
 		}
-		return ActiveSeqRun::WAIT_NONE;
+		return (t && outWaitGoal) ? ActiveSeqRun::WAIT_ABILITY_FINISH : ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "UNIT_SET_STANCE")
@@ -3844,7 +5137,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "NAMED_RECEIVE_UPGRADE")
 	{
 		// Parameter order verified in tutorial maps: p0 = UpgradeTemplate, p1 = UnitName
-		const UpgradeTemplate *ut = resolveUpgradeTemplate(actStr(a, 0).str());
+		const RA3UpgradeTemplate *ut = resolveUpgradeTemplate(actStr(a, 0).str());
 		Object *u = resolveUnit(actStr(a, 1));
 		if (!ut && !u)
 		{
@@ -3852,7 +5145,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 			u = resolveUnit(actStr(a, 0));
 		}
 		if (ut && u)
-			u->giveUpgrade(ut);
+			RA3ObjectExtension::giveUpgrade(u, ut);
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -4105,12 +5398,13 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	{
 		std::vector<Player *> players;
 		resolveTargetPlayers(actStr(a, 0), players);
-		const ScienceType sci = resolvePlayerTech(actStr(a, 1).str());
+		const RA3PlayerTech *tech = resolvePlayerTech(actStr(a, 1).str());
 		const Bool lock = actBool(a, 2);
-		if (sci != SCIENCE_INVALID)
+		if (tech)
 		{
 			for (Player *p : players)
-				p->setScienceAvailability(sci, lock ? SCIENCE_DISABLED : SCIENCE_AVAILABLE);
+				if (p && p->getRA3PlayerTechManager())
+					p->getRA3PlayerTechManager()->setTechDisabled(tech, lock);
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -4123,8 +5417,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		for (Player *p : players)
 		{
 			st.maxPlayerPowerPoints[p->getPlayerIndex()] = maxPts;
-			if (p->getSciencePurchasePoints() > maxPts)
-				p->addSciencePurchasePoints(maxPts - p->getSciencePurchasePoints());
+			if (p->getRA3PlayerTechManager() && p->getRA3PlayerTechManager()->getTechPoints() > maxPts)
+				p->getRA3PlayerTechManager()->setTechPoints(maxPts);
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -4136,38 +5430,39 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 		const Int pts = std::max(0, actInt(a, 1, 0));
 		for (Player *p : players)
 		{
+			RA3PlayerTechManager *tm = p->getRA3PlayerTechManager();
+			if (!tm)
+				continue;
 			Int capped = pts;
 			auto mIt = st.maxPlayerPowerPoints.find(p->getPlayerIndex());
 			if (mIt != st.maxPlayerPowerPoints.end() && mIt->second >= 0 && capped > mIt->second)
 				capped = mIt->second;
-			if (capped > 0 && TheRankInfoStore && TheGameLogic)
+			if (capped > 0)
 			{
-				const Int maxRanks = TheRankInfoStore->getRankLevelCount();
-				if (TheGameLogic->getRankLevelLimit() < maxRanks)
-					TheGameLogic->setRankLevelLimit(maxRanks);
+				const Int maxRanks = std::max(1, tm->getMaxRankLevel());
 				const Int wantRank = std::min(maxRanks, 1 + capped);
-				if (p->getRankLevel() < wantRank)
-					p->setRankLevel(wantRank);
+				if (tm->getRankLevel() < wantRank)
+					tm->setRankLevel(wantRank);
 			}
-			p->addSciencePurchasePoints(capped - p->getSciencePurchasePoints());
+			tm->setTechPoints(capped);
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
 	if (sym == "PLAYER_GRANT_SPECIAL_POWER")
 	{
-		const SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 0).str());
+		const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 0).str());
 		std::vector<Player *> players;
 		resolveTargetPlayers(actStr(a, 1), players);
 		if (sp)
 		{
 			for (Player *p : players)
 			{
-				if (sp->getRequiredScience() != SCIENCE_INVALID)
-					p->grantScience(sp->getRequiredScience());
+				if (sp->getRequiredPlayerTech() && p->getRA3PlayerTechManager())
+					p->getRA3PlayerTechManager()->grantTech(sp->getRequiredPlayerTech());
 				st.specialPowerAvail[p->getPlayerIndex()][RA3Tutorial::normalizeName(sp->getName().str())] = POWER_AVAIL_AVAILABLE;
 				if (Object *book = TheGameLogic ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr)
-					if (SpecialPowerModuleInterface *spm = book->getSpecialPowerModule(sp))
+					if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
 						spm->setReadyFrame(0);
 			}
 		}
@@ -4193,21 +5488,21 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	if (sym == "PLAYER_FIRE_SPECIAL_POWER_AT_WAYPOINT")
 	{
 		Player *p = resolvePlayer(actStr(a, 0));
-		const SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
+		const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
 		Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
 		if (p && sp && wp && TheGameLogic)
 		{
-			if (sp->getRequiredScience() != SCIENCE_INVALID && !p->hasScience(sp->getRequiredScience()))
-				p->grantScience(sp->getRequiredScience());
+			if (sp->getRequiredPlayerTech() && !p->hasRA3Tech(sp->getRequiredPlayerTech()) && p->getRA3PlayerTechManager())
+				p->getRA3PlayerTechManager()->grantTech(sp->getRequiredPlayerTech());
 			Object *source = TheGameLogic->findObjectByID(p->getRA3SpellBook());
-			SpecialPowerModuleInterface *spm = source ? source->getSpecialPowerModule(sp) : nullptr;
+			RA3SpecialPowerModule *spm = source ? RA3ObjectExtension::specialPowerModule(source, sp) : nullptr;
 			if (!spm)
 			{
 				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
 				{
 					if (!obj || obj->isEffectivelyDead() || obj->getControllingPlayer() != p)
 						continue;
-					if ((spm = obj->getSpecialPowerModule(sp)) != nullptr)
+					if ((spm = RA3ObjectExtension::specialPowerModule(obj, sp)) != nullptr)
 						break;
 				}
 			}
@@ -4224,14 +5519,78 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 
 	if (sym == "SKIRMISH_AI_MAKE_BASE")
 	{
-		if (Player *p = resolvePlayer(actStr(a, 0)))
+		Player *p = resolvePlayer(actStr(a, 0));
+		if (p)
 			st.aiMakeBasePlayers.insert(p->getPlayerIndex());
+		if (RA3AI::campaignSkirmishAINew() && TheTerrainLogic)
+		{
+			Waypoint *wp = a->getNumParameters() >= 2 ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+			if (!wp && !p && a->getNumParameters() >= 1)
+			{
+				p = st.currentSidePlayer;
+				wp = TheTerrainLogic->getWaypointByName(actStr(a, 0));
+			}
+			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
+			{
+				if (wp)
+					ra3ai->makeBaseAt(*wp->getLocation());
+			}
+		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
-	if (sym == "SKIRMISH_AI_SET_FAVORED_ENEMY" || sym == "SKIRMISH_AI_USE_REBUILD_SYSTEM"
-	    || sym == "SKIRMISH_AI_USE_REPAIRS" || sym == "UNIT_AI_TRANSFER_ALL")
+	if (sym == "SKIRMISH_AI_SET_FAVORED_ENEMY")
 	{
+		if (RA3AI::campaignSkirmishAINew())
+		{
+			Player *aiP = resolvePlayer(actStr(a, 0));
+			Player *enemyP = resolvePlayer(actStr(a, 1));
+			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
+				if (enemyP)
+					ra3ai->setFavoredEnemy(enemyP->getPlayerIndex());
+		}
+		return ActiveSeqRun::WAIT_NONE;
+	}
+
+	if (sym == "SKIRMISH_AI_USE_REBUILD_SYSTEM")
+	{
+		if (RA3AI::campaignSkirmishAINew())
+		{
+			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
+				ra3ai->setUseRebuildSystem(actBool(a, 1, TRUE));
+		}
+		return ActiveSeqRun::WAIT_NONE;
+	}
+
+	if (sym == "SKIRMISH_AI_REBUILD_SYSTEM_SCAN")
+	{
+		if (RA3AI::campaignSkirmishAINew())
+		{
+			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
+				ra3ai->scanRebuildSystem();
+		}
+		return ActiveSeqRun::WAIT_NONE;
+	}
+
+	if (sym == "SKIRMISH_AI_USE_REPAIRS")
+	{
+		if (RA3AI::campaignSkirmishAINew())
+		{
+			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
+				ra3ai->setUseRepairs(actBool(a, 1, TRUE));
+		}
+		return ActiveSeqRun::WAIT_NONE;
+	}
+
+	if (sym == "UNIT_AI_TRANSFER_ALL")
+	{
+		Player *p = resolvePlayer(actStr(a, 0));
+		const Bool rec = actBool(a, 1, TRUE);
+		if (RA3AI::campaignSkirmishAINew())
+		{
+			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
+				ra3ai->transferAll(rec, /*alsoStart=*/TRUE);
+		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -4268,7 +5627,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	{
 		const AsciiString &ev = actStr(a, 0);
 		if (ev.isNotEmpty())
+		{
 			RA3Music::event(ev.str());
+			if (campaignScriptsP5On())
+				RA3AudioSettings4::triggerPathMusicEvent(ev.str());
+		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -4287,6 +5650,2866 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(ScriptAction *a, Coord3D *outWaitG
 	{
 		RA3Tutorial::playRadarMovie(actStr(a, 0).str());
 		return ActiveSeqRun::WAIT_NONE;
+	}
+
+	// --- 7. Phase 5 Campaign, Reinforcement, Subroutine, HUD, Power & PathMusic Actions (185: 0x5A2B40) ---
+	if (campaignScriptsP5On())
+	{
+		auto findScriptInGroupTree = [](ScriptGroup *grpHead, const std::string &targetKey, auto &selfRef) -> Script *
+		{
+			for (ScriptGroup *g = grpHead; g; g = g->getNext())
+			{
+				for (Script *s = g->getScript(); s; s = s->getNext())
+					if (normalizeScriptKey(s->getName()) == targetKey)
+						return s;
+				if (g->getFirstChildGroup())
+					if (Script *found = selfRef(g->getFirstChildGroup(), targetKey, selfRef))
+						return found;
+			}
+			return nullptr;
+		};
+
+		auto findScriptByNameAllSides = [&](const AsciiString &rawName, Player **outOwnerSide) -> Script *
+		{
+			if (!TheSidesList || rawName.isEmpty())
+				return nullptr;
+			const std::string targetKey = normalizeScriptKey(rawName);
+			Script *fallback = nullptr;
+			Player *fallbackOwner = nullptr;
+			for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
+			{
+				SidesInfo *si = TheSidesList->getSideInfo(i);
+				ScriptList *sl = si ? si->getScriptList() : nullptr;
+				if (!sl)
+					continue;
+				Player *sideP = resolvePlayer(si->getDict()->getAsciiString(TheKey_playerName));
+				if (!sideP && ThePlayerList && i < ThePlayerList->getPlayerCount())
+					sideP = ThePlayerList->getNthPlayer(i);
+				Script *hit = nullptr;
+				for (Script *s = sl->getScript(); s; s = s->getNext())
+				{
+					if (normalizeScriptKey(s->getName()) == targetKey)
+					{
+						hit = s;
+						break;
+					}
+				}
+				if (!hit)
+					hit = findScriptInGroupTree(sl->getScriptGroup(), targetKey, findScriptInGroupTree);
+				if (hit)
+				{
+					if (sideP == st.currentSidePlayer)
+					{
+						if (outOwnerSide)
+							*outOwnerSide = sideP;
+						return hit;
+					}
+					if (!fallback)
+					{
+						fallback = hit;
+						fallbackOwner = sideP;
+					}
+				}
+			}
+			if (outOwnerSide)
+				*outOwnerSide = fallbackOwner;
+			return fallback;
+		};
+
+		auto spawnObjectOnTeam = [&](const AsciiString &unitName, const AsciiString &tmplName, const AsciiString &teamName,
+		                             const Coord3D &spawnPos, Real angleRad) -> Object *
+		{
+			if (!TheThingFactory)
+				return nullptr;
+			const ThingTemplate *tmpl = resolveThingTemplate(tmplName.str());
+			Team *team = resolveTeam(teamName);
+			if (!team && st.currentSidePlayer)
+				team = st.currentSidePlayer->getDefaultTeam();
+			if (!team && ThePlayerList && ThePlayerList->getLocalPlayer())
+				team = ThePlayerList->getLocalPlayer()->getDefaultTeam();
+			if (!tmpl || !team)
+				return nullptr;
+			Object *obj = TheThingFactory->newObject(tmpl, team);
+			if (!obj)
+				return nullptr;
+			if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+				RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(tmpl->calcCostToBuild(obj->getControllingPlayer())));
+			Coord3D pos = spawnPos;
+			if (TheTerrainLogic)
+				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			obj->setPosition(&pos);
+			obj->setOrientation(angleRad);
+			obj->setProducer(nullptr);
+			if (unitName.isNotEmpty() && unitName.compareNoCase("<This Object>") != 0)
+			{
+				const char *slash = strchr(unitName.str(), '/');
+				const AsciiString cleanName((slash && slash[1] != '\0') ? (slash + 1) : unitName.str());
+				obj->setName(cleanName);
+				if (TheScriptEngine)
+					TheScriptEngine->transferObjectName(cleanName, obj);
+				st.unitRefs[normalizeScriptKey(unitName)] = obj->getID();
+				st.unitRefs[normalizeScriptKey(cleanName)] = obj->getID();
+			}
+			if (Player *owner = obj->getControllingPlayer())
+			{
+				if (obj->isKindOf(KINDOF_STRUCTURE))
+				{
+					owner->onStructureCreated(nullptr, obj);
+					owner->onStructureConstructionComplete(nullptr, obj, FALSE);
+				}
+				else
+				{
+					owner->onUnitCreated(nullptr, obj);
+				}
+			}
+			st.populatedTeams.insert(team);
+			if (team->getPrototype())
+				st.createdTeamProtos.insert(team->getPrototype());
+			return obj;
+		};
+
+		auto spawnReinforcementTeamAt = [&](const AsciiString &teamName, const Coord3D &destination)
+		{
+			if (!TheTeamFactory || !TheThingFactory)
+				return;
+			TeamPrototype *proto = resolveTeamPrototype(teamName);
+			if (!proto)
+				return;
+			const TeamTemplateInfo *pInfo = proto->getTemplateInfo();
+			if (!pInfo)
+				return;
+			Coord3D origin = destination;
+			bool moveAfterSpawn = false;
+			if (TheTerrainLogic && pInfo->m_startReinforceWaypoint.isNotEmpty())
+			{
+				if (Waypoint *origWp = TheTerrainLogic->getWaypointByName(pInfo->m_startReinforceWaypoint))
+				{
+					origin = *origWp->getLocation();
+					if (origin.x != destination.x || origin.y != destination.y)
+						moveAfterSpawn = true;
+				}
+			}
+			Team *theTeam = TheTeamFactory->createInactiveTeam(proto->getName());
+			if (!theTeam)
+				theTeam = TheTeamFactory->findTeam(proto->getName());
+			if (!theTeam)
+				return;
+			st.createdTeamProtos.insert(proto);
+			st.populatedTeams.insert(theTeam);
+
+			Object *transport = nullptr;
+			if (pInfo->m_transportUnitType.isNotEmpty())
+			{
+				if (const ThingTemplate *transTmpl = resolveThingTemplate(pInfo->m_transportUnitType.str()))
+				{
+					transport = TheThingFactory->newObject(transTmpl, theTeam);
+					if (transport)
+					{
+						Coord3D tPos = origin;
+						if (TheTerrainLogic)
+							tPos.z = TheTerrainLogic->getGroundHeight(tPos.x, tPos.y);
+						transport->setPosition(&tPos);
+						transport->setOrientation(0.0f);
+					}
+				}
+			}
+
+			std::vector<Object *> spawnedMembers;
+			Coord3D rowOrigin = origin;
+			for (Int i = 0; i < pInfo->m_numUnitsInfo; ++i)
+			{
+				const ThingTemplate *unitTmpl = resolveThingTemplate(pInfo->m_unitsInfo[i].unitThingName.str());
+				if (!unitTmpl)
+					continue;
+				Object *lastInRow = nullptr;
+				for (Int j = 0; j < pInfo->m_unitsInfo[i].maxUnits; ++j)
+				{
+					Object *obj = TheThingFactory->newObject(unitTmpl, theTeam);
+					if (!obj)
+						continue;
+					if (RA3ObjectExtension::purchasePriceOn() && obj->getControllingPlayer())
+						RA3ObjectExtension::setPurchasePrice(obj, static_cast<Real>(unitTmpl->calcCostToBuild(obj->getControllingPlayer())));
+					Coord3D pos = rowOrigin;
+					pos.x = rowOrigin.x + 2.25f * static_cast<Real>(j) * std::max(8.0f, obj->getGeometryInfo().getMajorRadius());
+					if (TheTerrainLogic)
+						pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+					obj->setPosition(&pos);
+					obj->setOrientation(0.0f);
+					if (pInfo->m_veterancy > LEVEL_REGULAR)
+					{
+						if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(obj))
+							ra3Xp->setMinVeterancyLevel(pInfo->m_veterancy, FALSE);
+						else if (obj->getExperienceTracker())
+							obj->getExperienceTracker()->setMinVeterancyLevel(pInfo->m_veterancy, FALSE);
+					}
+					spawnedMembers.push_back(obj);
+					lastInRow = obj;
+				}
+				if (lastInRow)
+					rowOrigin.y += 2.0f * std::max(8.0f, lastInRow->getGeometryInfo().getMajorRadius());
+			}
+
+			if (pInfo->m_teamStartsFull)
+			{
+				std::vector<Object *> containers;
+				if (transport && transport->getContain())
+					containers.push_back(transport);
+				for (Object *m : spawnedMembers)
+					if (m && m != transport && m->isKindOf(KINDOF_TRANSPORT) && m->getContain())
+						containers.push_back(m);
+				size_t cIdx = 0;
+				for (Object *m : spawnedMembers)
+				{
+					if (!m || m->isKindOf(KINDOF_TRANSPORT) || containers.empty())
+						continue;
+					while (cIdx < containers.size())
+					{
+						ContainModuleInterface *cm = containers[cIdx]->getContain();
+						if (cm && cm->getContainCount() < cm->getContainMax())
+						{
+							instantContainObject(m, containers[cIdx]);
+							break;
+						}
+						++cIdx;
+					}
+				}
+			}
+
+			theTeam->setActive();
+			if (moveAfterSpawn)
+			{
+				for (DLINK_ITERATOR<Object> it = theTeam->iterate_TeamMemberList(); !it.done(); it.advance())
+				{
+					Object *m = it.cur();
+					if (m && !m->isEffectivelyDead() && m->getContainedBy() == nullptr)
+						if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+							ai->aiMoveToPosition(&destination, CMD_FROM_SCRIPT);
+				}
+			}
+		};
+
+		auto findNearestMatchingObject = [&](const Coord3D *anchor, const AsciiString &typeOrList, Player *onlyOwner) -> Object *
+		{
+			if (!TheGameLogic || typeOrList.isEmpty())
+				return nullptr;
+			Object *best = nullptr;
+			Real bestD2 = 1.0e30f;
+			for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			{
+				if (!obj || obj->isEffectivelyDead())
+					continue;
+				if (onlyOwner && obj->getControllingPlayer() != onlyOwner)
+					continue;
+				if (!objectMatchesTypeOrList(obj, typeOrList))
+					continue;
+				if (!anchor)
+					return obj;
+				const Coord3D p = effectiveObjectPosition(obj);
+				const Real dx = p.x - anchor->x;
+				const Real dy = p.y - anchor->y;
+				const Real d2 = dx * dx + dy * dy;
+				if (d2 < bestD2)
+				{
+					bestD2 = d2;
+					best = obj;
+				}
+			}
+			return best;
+		};
+
+		auto computeTeamCentroid = [](Team *t, Coord3D &outCenter) -> bool
+		{
+			if (!t)
+				return false;
+			outCenter = {0.0f, 0.0f, 0.0f};
+			Int n = 0;
+			for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+			{
+				Object *m = it.cur();
+				if (m && !m->isEffectivelyDead())
+				{
+					const Coord3D p = effectiveObjectPosition(m);
+					outCenter.x += p.x;
+					outCenter.y += p.y;
+					outCenter.z += p.z;
+					++n;
+				}
+			}
+			if (n <= 0)
+				return false;
+			outCenter.x /= static_cast<Real>(n);
+			outCenter.y /= static_cast<Real>(n);
+			outCenter.z /= static_cast<Real>(n);
+			return true;
+		};
+
+		// --- 7A. Subroutines, Sequential Scripts, Counters & Timers ---
+		if (sym == "CALL_SUBROUTINE")
+		{
+			if (st.subroutineDepth < 16)
+			{
+				Player *subOwner = nullptr;
+				Script *sub = findScriptByNameAllSides(actStr(a, 0), &subOwner);
+				if (sub && sub->isActive() && scriptMatchesDifficulty(sub))
+				{
+					Player *savedSide = st.currentSidePlayer;
+					if (subOwner)
+						st.currentSidePlayer = subOwner;
+					++st.subroutineDepth;
+					if (sub->getOrCondition() == nullptr || evaluateScriptOrConditions(sub))
+					{
+						if (RA3CampaignData5::campaignMissionR3On() && sub->isOneShot())
+							sub->setActive(false);
+						executeActionChainImmediate(sub->getAction());
+					}
+					else if (sub->getFalseAction() != nullptr)
+					{
+						if (RA3CampaignData5::campaignMissionR3On() && sub->isOneShot())
+							sub->setActive(false);
+						executeActionChainImmediate(sub->getFalseAction());
+					}
+					--st.subroutineDepth;
+					st.currentSidePlayer = savedSide;
+				}
+				else if (!sub && RA3CampaignData5::campaignMissionR3On() && TheSidesList)
+				{
+					const std::string targetKey = normalizeScriptKey(actStr(a, 0));
+					auto findGroupInTree = [&](ScriptGroup *head, auto &&selfRef) -> ScriptGroup *
+					{
+						for (ScriptGroup *g = head; g; g = g->getNext())
+						{
+							if (normalizeScriptKey(g->getName()) == targetKey)
+								return g;
+							if (g->getFirstChildGroup())
+								if (ScriptGroup *found = selfRef(g->getFirstChildGroup(), selfRef))
+									return found;
+						}
+						return nullptr;
+					};
+					ScriptGroup *grp = nullptr;
+					Player *grpOwner = nullptr;
+					for (Int i = 0; i < TheSidesList->getNumSides(); ++i)
+					{
+						SidesInfo *si = TheSidesList->getSideInfo(i);
+						ScriptList *sl = si ? si->getScriptList() : nullptr;
+						if (!sl)
+							continue;
+						if (ScriptGroup *hit = findGroupInTree(sl->getScriptGroup(), findGroupInTree))
+						{
+							Player *sideP = resolvePlayer(si->getDict()->getAsciiString(TheKey_playerName));
+							if (!sideP && ThePlayerList && i < ThePlayerList->getPlayerCount())
+								sideP = ThePlayerList->getNthPlayer(i);
+							if (sideP == st.currentSidePlayer || !grp)
+							{
+								grp = hit;
+								grpOwner = sideP;
+								if (sideP == st.currentSidePlayer)
+									break;
+							}
+						}
+					}
+					if (grp && grp->isActive() && grp->isSubroutine())
+					{
+						Player *savedSide = st.currentSidePlayer;
+						if (grpOwner)
+							st.currentSidePlayer = grpOwner;
+						++st.subroutineDepth;
+						for (Script *gs = grp->getScript(); gs; gs = gs->getNext())
+						{
+							if (!gs->isActive() || !scriptMatchesDifficulty(gs))
+								continue;
+							if (gs->getOrCondition() == nullptr || evaluateScriptOrConditions(gs))
+							{
+								if (gs->isOneShot())
+									gs->setActive(false);
+								executeActionChainImmediate(gs->getAction());
+							}
+							else if (gs->getFalseAction() != nullptr)
+							{
+								if (gs->isOneShot())
+									gs->setActive(false);
+								executeActionChainImmediate(gs->getFalseAction());
+							}
+						}
+						--st.subroutineDepth;
+						st.currentSidePlayer = savedSide;
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_EXECUTE_SEQUENTIAL_SCRIPT")
+		{
+			const AsciiString &unitName = actStr(a, 0);
+			Player *subOwner = nullptr;
+			Script *seq = findScriptByNameAllSides(actStr(a, 1), &subOwner);
+			if (seq && seq->getAction() != nullptr)
+			{
+				ActiveSeqRun run;
+				run.script = seq;
+				run.sidePlayer = subOwner ? subOwner : st.currentSidePlayer;
+				run.unitName = (unitName.compareNoCase("<This Object>") == 0 && st.currentSeqUnitName.isNotEmpty())
+					? st.currentSeqUnitName : unitName;
+				run.nextAction = seq->getAction();
+				advanceSequentialRun(run);
+				if (run.nextAction != nullptr || run.waitKind != ActiveSeqRun::WAIT_NONE)
+					st.activeSeqRuns.push_back(run);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_STOP_SEQUENTIAL_SCRIPT")
+		{
+			const std::string wantKey = normalizeScriptKey(actStr(a, 0));
+			for (size_t i = st.activeSeqRuns.size(); i-- > 0;)
+				if (normalizeScriptKey(st.activeSeqRuns[i].unitName) == wantKey)
+					st.activeSeqRuns.erase(st.activeSeqRuns.begin() + static_cast<ptrdiff_t>(i));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_EXECUTE_SEQUENTIAL_SCRIPT")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			Player *subOwner = nullptr;
+			Script *seq = findScriptByNameAllSides(actStr(a, 1), &subOwner);
+			if (t && seq && seq->getAction() != nullptr)
+			{
+				ActiveSeqRun run;
+				run.script = seq;
+				run.sidePlayer = subOwner ? subOwner : st.currentSidePlayer;
+				run.unitName = actStr(a, 0);
+				run.team = t;
+				run.nextAction = seq->getAction();
+				advanceSequentialRun(run);
+				if (run.nextAction != nullptr || run.waitKind != ActiveSeqRun::WAIT_NONE)
+					st.activeSeqRuns.push_back(run);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_STOP_SEQUENTIAL_SCRIPT")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			const std::string wantKey = normalizeScriptKey(actStr(a, 0));
+			for (size_t i = st.activeSeqRuns.size(); i-- > 0;)
+			{
+				if ((t && st.activeSeqRuns[i].team == t) || normalizeScriptKey(st.activeSeqRuns[i].unitName) == wantKey)
+					st.activeSeqRuns.erase(st.activeSeqRuns.begin() + static_cast<ptrdiff_t>(i));
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_IDLE_FOR_FRAMECOUNT" || sym == "TEAM_IDLE_FOR_FRAMECOUNT")
+		{
+			const Int frames = std::max(0, actInt(a, 1, 0));
+			if (sym == "UNIT_IDLE_FOR_FRAMECOUNT")
+			{
+				if (Object *u = resolveUnit(actStr(a, 0)))
+					if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+						ai->aiIdle(CMD_FROM_SCRIPT);
+			}
+			else if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+							ai->aiIdle(CMD_FROM_SCRIPT);
+			}
+			if (outWaitGoal && frames > 0)
+			{
+				outWaitGoal->x = static_cast<Real>(frames);
+				return ActiveSeqRun::WAIT_IDLE_FRAMES;
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_IDLE_FOR_SECONDS" || sym == "TEAM_IDLE_FOR_SECONDS")
+		{
+			const Real sec = std::max(0.0f, actReal(a, 1, 0.0f));
+			const Int frames = static_cast<Int>(std::ceil(sec * LOGICFRAMES_PER_SECOND));
+			if (sym == "UNIT_IDLE_FOR_SECONDS")
+			{
+				if (Object *u = resolveUnit(actStr(a, 0)))
+					if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+						ai->aiIdle(CMD_FROM_SCRIPT);
+			}
+			else if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+							ai->aiIdle(CMD_FROM_SCRIPT);
+			}
+			if (outWaitGoal && frames > 0)
+			{
+				outWaitGoal->x = static_cast<Real>(frames);
+				return ActiveSeqRun::WAIT_IDLE_FRAMES;
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "INCREMENT_COUNTER")
+		{
+			// Parameter order in RA3 .map: p0 = INT delta, p1 = COUNTER name
+			const Int delta = actInt(a, 0, 1);
+			st.counters[normalizeScriptKey(actStr(a, 1))] += delta;
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "DECREMENT_COUNTER")
+		{
+			// Parameter order in RA3 .map: p0 = INT delta, p1 = COUNTER name
+			const Int delta = actInt(a, 0, 1);
+			st.counters[normalizeScriptKey(actStr(a, 1))] -= delta;
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_COUNTER_TO_COUNTER")
+		{
+			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
+			const std::string srcKey = normalizeScriptKey(actStr(a, 1));
+			st.counters[dstKey] = st.counters[srcKey];
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "COUNTER_MATH_VALUE")
+		{
+			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
+			const Int op = actInt(a, 1, 0);
+			const Int val = actInt(a, 2, 0);
+			Int &dstVal = st.counters[dstKey];
+			switch (op)
+			{
+				case 0: dstVal += val; break;
+				case 1: dstVal -= val; break;
+				case 2: dstVal *= val; break;
+				case 3: if (val != 0) dstVal /= val; break;
+				case 4: dstVal = val; break;
+				default: dstVal += val; break;
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_RANDOM_COUNTER")
+		{
+			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
+			Int lo = actInt(a, 1, 0);
+			Int hi = actInt(a, 2, 0);
+			if (lo > hi)
+				std::swap(lo, hi);
+			st.counters[dstKey] = (lo == hi) ? lo : GameLogicRandomValue(lo, hi);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_RANDOM_TIMER")
+		{
+			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
+			Int lo = std::max(0, actInt(a, 1, 0));
+			Int hi = std::max(0, actInt(a, 2, 0));
+			if (lo > hi)
+				std::swap(lo, hi);
+			const UnsignedInt frames = static_cast<UnsignedInt>((lo == hi) ? lo : GameLogicRandomValue(lo, hi));
+			st.timers[dstKey] = now + frames;
+			st.timerDurations[dstKey] = frames;
+			st.stoppedTimers.erase(dstKey);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_RANDOM_MSEC_TIMER")
+		{
+			const std::string dstKey = normalizeScriptKey(actStr(a, 0));
+			Real loSec = std::max(0.0f, actReal(a, 1, 0.0f));
+			Real hiSec = std::max(0.0f, actReal(a, 2, 0.0f));
+			if (loSec > hiSec)
+				std::swap(loSec, hiSec);
+			const Int loFrames = static_cast<Int>(std::ceil(loSec * LOGICFRAMES_PER_SECOND));
+			const Int hiFrames = static_cast<Int>(std::ceil(hiSec * LOGICFRAMES_PER_SECOND));
+			const UnsignedInt frames = static_cast<UnsignedInt>((loFrames == hiFrames) ? loFrames : GameLogicRandomValue(loFrames, hiFrames));
+			st.timers[dstKey] = now + frames;
+			st.timerDurations[dstKey] = frames;
+			st.stoppedTimers.erase(dstKey);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "STOP_TIMER")
+		{
+			st.stoppedTimers.insert(normalizeScriptKey(actStr(a, 0)));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "RESTART_TIMER")
+		{
+			const std::string key = normalizeScriptKey(actStr(a, 0));
+			auto dIt = st.timerDurations.find(key);
+			const UnsignedInt dur = (dIt != st.timerDurations.end()) ? dIt->second : 0u;
+			st.timers[key] = now + dur;
+			st.stoppedTimers.erase(key);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SUB_FROM_MSEC_TIMER")
+		{
+			// Parameter order in RA3 .map: p0 = REAL seconds, p1 = COUNTER timer
+			const Real sec = std::max(0.0f, actReal(a, 0, 0.0f));
+			const std::string key = normalizeScriptKey(actStr(a, 1));
+			const UnsignedInt subFrames = static_cast<UnsignedInt>(std::ceil(sec * LOGICFRAMES_PER_SECOND));
+			auto it = st.timers.find(key);
+			if (it != st.timers.end())
+				it->second = (it->second > subFrames) ? (it->second - subFrames) : 0u;
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER")
+		{
+			// IDA 0x5927A0: 0 if dead/<=0, else max(1, (Int)(curHp / maxHp * 100.0f))
+			Object *u = resolveUnit(actStr(a, 0));
+			const std::string cKey = normalizeScriptKey(actStr(a, 1));
+			Int pct = 0;
+			if (u && !u->isEffectivelyDead() && u->getBodyModule())
+			{
+				const Real maxHp = u->getBodyModule()->getMaxHealth();
+				const Real curHp = u->getBodyModule()->getHealth();
+				if (maxHp > 0.0f && curHp > 0.0f)
+					pct = std::max(1, static_cast<Int>((curHp / maxHp) * 100.0f));
+			}
+			st.counters[cKey] = pct;
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_PLAYER_MONEY_TO_COUNTER")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			const std::string cKey = normalizeScriptKey(actStr(a, 1));
+			st.counters[cKey] = (p && p->getMoney()) ? static_cast<Int>(p->getMoney()->countMoney()) : 0;
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_PLAYER_KILLS_OF_TYPE_TO_COUNTER")
+		{
+			Player *killer = resolvePlayer(actStr(a, 0));
+			const AsciiString &typeOrList = actStr(a, 1);
+			const std::string cKey = normalizeScriptKey(actStr(a, 2));
+			Int count = 0;
+			if (killer && typeOrList.isNotEmpty())
+			{
+				auto it = st.killedTypesByPlayer.find(killer->getPlayerIndex());
+				if (it != st.killedTypesByPlayer.end())
+				{
+					if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
+					{
+						auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
+						if (lIt != st.objectLists.end())
+							for (const std::string &entry : lIt->second)
+							{
+								auto cIt = it->second.find(entry);
+								if (cIt != it->second.end())
+									count += cIt->second;
+							}
+					}
+					else
+					{
+						auto cIt = it->second.find(RA3Tutorial::normalizeName(typeOrList.str()));
+						if (cIt != it->second.end())
+							count = cIt->second;
+					}
+				}
+			}
+			st.counters[cKey] = count;
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_PLAYER_OWNERSHIP_OF_TYPE_COUNTER" || sym == "SET_PLAYER_OWNERSHIP_OF_TYPE_COUNTER_INCLUDE_DEAD")
+		{
+			const AsciiString &typeOrList = actStr(a, 0);
+			Player *p = resolvePlayer(actStr(a, 1));
+			const std::string cKey = normalizeScriptKey(actStr(a, 2));
+			const bool includeDead = (sym == "SET_PLAYER_OWNERSHIP_OF_TYPE_COUNTER_INCLUDE_DEAD");
+			Int count = 0;
+			if (p && typeOrList.isNotEmpty() && TheGameLogic)
+			{
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (obj->getControllingPlayer() != p)
+						continue;
+					if (!includeDead && obj->isEffectivelyDead())
+						continue;
+					if (objectMatchesTypeOrList(obj, typeOrList))
+						++count;
+				}
+				if (includeDead)
+				{
+					auto kIt = st.lostObjectTypes.find(p->getPlayerIndex());
+					auto bIt = st.builtCountsByPlayer.find(p->getPlayerIndex());
+					if (bIt != st.builtCountsByPlayer.end() && kIt != st.lostObjectTypes.end())
+					{
+						Int builtTotal = 0;
+						if (typeOrList.startsWithNoCase("_OBJECT LIST_"))
+						{
+							auto lIt = st.objectLists.find(toLowerStr(typeOrList.str()));
+							if (lIt != st.objectLists.end())
+								for (const std::string &entry : lIt->second)
+								{
+									auto bc = bIt->second.find(entry);
+									if (bc != bIt->second.end())
+										builtTotal += bc->second;
+								}
+						}
+						else
+						{
+							auto bc = bIt->second.find(RA3Tutorial::normalizeName(typeOrList.str()));
+							if (bc != bIt->second.end())
+								builtTotal = bc->second;
+						}
+						if (builtTotal > count)
+							count = builtTotal;
+					}
+				}
+			}
+			st.counters[cKey] = count;
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		// --- 7B. Mission HotSpots, Objectives & HUD Displays ---
+		if (sym == "SET_MISSION_HOT_SPOT_ACTIVENESS")
+		{
+			RA3Tutorial::setHotSpotActiveness(actStr(a, 0).str(), actBool(a, 1) != FALSE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "LINK_MISSION_HOT_SPOT_TO_OBJECT")
+		{
+			if (actBool(a, 2, TRUE))
+			{
+				if (Object *u = resolveUnit(actStr(a, 1)))
+					RA3Tutorial::linkHotSpotObject(actStr(a, 0).str(), u->getID());
+			}
+			else
+			{
+				RA3Tutorial::unlinkHotSpot(actStr(a, 0).str());
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SHOW_MISSION_OBJECTIVE")
+		{
+			// Retail ScriptOp403 (0x00559E60): only transitions Hidden (0) -> Active (1)
+			const AsciiString &oid = actStr(a, 0);
+			bool shouldShow = true;
+			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+			{
+				if (_stricmp(ob.id.c_str(), oid.str()) == 0 && ob.status != RA3Tutorial::OBJECTIVE_HIDDEN)
+				{
+					shouldShow = false;
+					break;
+				}
+			}
+			if (shouldShow)
+			{
+				const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
+				RA3Tutorial::setObjectiveStatus(oid.str(), RA3Tutorial::OBJECTIVE_ACTIVE, emitPopup);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MARK_MISSION_OBJECTIVE_COMPLETED")
+		{
+			const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
+			RA3Tutorial::setObjectiveStatus(actStr(a, 0).str(), RA3Tutorial::OBJECTIVE_COMPLETED, emitPopup);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MARK_MISSION_OBJECTIVE_NOT_COMPLETED")
+		{
+			// Retail ScriptOp408 (0x00559F60): reverts Completed (2) -> Active (1)
+			const AsciiString &oid = actStr(a, 0);
+			for (const RA3Tutorial::Objective &ob : RA3Tutorial::state().objectives)
+			{
+				if (_stricmp(ob.id.c_str(), oid.str()) == 0 && ob.status == RA3Tutorial::OBJECTIVE_COMPLETED)
+				{
+					RA3Tutorial::setObjectiveStatus(oid.str(), RA3Tutorial::OBJECTIVE_ACTIVE, false);
+					break;
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "LINK_MISSION_OBJECTIVE_TO_WAYPOINT_WITH_CATEGORY")
+		{
+			// IDA 0x56EE30: p0=objectiveId, p1=waypoint, p2=shouldLink, p3=categoryStr
+			const AsciiString &objId = actStr(a, 0);
+			if (!actBool(a, 2, TRUE))
+			{
+				RA3Tutorial::unlinkObjective(objId.str());
+			}
+			else if (TheTerrainLogic)
+			{
+				if (actStr(a, 3).isNotEmpty())
+					RA3Tutorial::setObjectiveCategory(objId.str(), actStr(a, 3).str());
+				if (Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 1)))
+					RA3Tutorial::linkObjectivePosition(objId.str(), *wp->getLocation());
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "LINK_MISSION_OBJECTIVE_TO_OBJECT_WITH_CATEGORY")
+		{
+			// IDA 0x592570: p0=objectiveId, p1=unit, p2=shouldLink, p3=categoryStr
+			const AsciiString &objId = actStr(a, 0);
+			if (!actBool(a, 2, TRUE))
+			{
+				RA3Tutorial::unlinkObjective(objId.str());
+			}
+			else
+			{
+				if (actStr(a, 3).isNotEmpty())
+					RA3Tutorial::setObjectiveCategory(objId.str(), actStr(a, 3).str());
+				if (Object *u = resolveUnit(actStr(a, 1)))
+					RA3Tutorial::linkObjectiveObject(objId.str(), u->getID());
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "DISPLAY_COUNTDOWN_TIMER")
+		{
+			RA3Tutorial::showCountdownTimer(actStr(a, 0).str(), actStr(a, 1).str());
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "HIDE_COUNTDOWN_TIMER")
+		{
+			RA3Tutorial::hideCountdownTimer(actStr(a, 0).str());
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "ENABLE_COUNTDOWN_TIMER_DISPLAY")
+		{
+			RA3Tutorial::setCountdownTimerDisplayEnabled(true);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "DISABLE_COUNTDOWN_TIMER_DISPLAY")
+		{
+			RA3Tutorial::setCountdownTimerDisplayEnabled(false);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "DISPLAY_COUNTER")
+		{
+			RA3Tutorial::showCounter(actStr(a, 0).str(), actStr(a, 1).str());
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "HIDE_COUNTER")
+		{
+			RA3Tutorial::hideCounter(actStr(a, 0).str());
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SHOW_MILITARY_CAPTION")
+		{
+			RA3Tutorial::showMilitaryCaption(actStr(a, 0).str(), actReal(a, 1, 5.0f));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "FREEZE_TIME" || sym == "UNFREEZE_TIME")
+		{
+			// Note: Zero Hour's ScriptEngine::doFreezeTime() halts GameLogic::m_frame altogether, which deadlocks RA3 sequential
+			// script waits and frame-based countdown timers before UNFREEZE_TIME can ever be reached (e.g. Tutorial Lesson 1 & campaign
+			// talking-head intros). Keep m_frame advancing cleanly while cinematic input-disable/letterbox actions gate player control.
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "FLASH_JOYPAD_COMMANDBAR_BUTTON" || sym == "FLASH_JOYPAD_HUD_FIXED_ELEMENT"
+		    || sym == "DISABLE_JOYPAD_COMMANDBAR_BUTTON" || sym == "CAMPAIGN_CREATE_AUTO_SAVE"
+		    || sym == "OPTIONS_SET_OCCLUSION_MODE")
+		{
+			// Joypad UI elements are Xbox 360 controller prompts (no-op on PC UI); autosave/occlusion non-fatal checkpoints.
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		// --- 7C. Spawning, Reinforcements, References, Health, Damage, Kill, Sell & Status ---
+		if (sym == "CREATE_REINFORCEMENT_TEAM")
+		{
+			if (TheTerrainLogic)
+				if (Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 1)))
+					spawnReinforcementTeamAt(actStr(a, 0), *wp->getLocation());
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "CREATE_REINFORCEMENT_TEAM_AT_UNIT_POSITION")
+		{
+			if (Object *u = resolveUnit(actStr(a, 1)))
+				spawnReinforcementTeamAt(actStr(a, 0), effectiveObjectPosition(u));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "CREATE_NAMED_ON_TEAM_AT_WAYPOINT")
+		{
+			if (TheTerrainLogic)
+				if (Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 3)))
+					spawnObjectOnTeam(actStr(a, 0), actStr(a, 1), actStr(a, 2), *wp->getLocation(), 0.0f);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "CREATE_NAMED_ON_TEAM_AT_WAYPOINT_WITH_ORIENTATION")
+		{
+			if (TheTerrainLogic)
+				if (Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 3)))
+					spawnObjectOnTeam(actStr(a, 0), actStr(a, 1), actStr(a, 2), *wp->getLocation(), actReal(a, 4, 0.0f));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "CREATE_UNNAMED_ON_TEAM_AT_WAYPOINT")
+		{
+			if (TheTerrainLogic)
+				if (Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 2)))
+					spawnObjectOnTeam(AsciiString::TheEmptyString, actStr(a, 0), actStr(a, 1), *wp->getLocation(), 0.0f);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_SPAWN_NAMED_OBJECT_ON_TEAM_AT_NAMED_OBJECT_LOCATION")
+		{
+			if (Object *atObj = resolveUnit(actStr(a, 3)))
+				spawnObjectOnTeam(actStr(a, 0), actStr(a, 1), actStr(a, 2), effectiveObjectPosition(atObj), atObj->getOrientation());
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_REF_TO_NEREST_TEAM_OF_UNNAMED_TYPE_OWNED_BY_PLAYER")
+		{
+			const AsciiString &typeOrList = actStr(a, 0);
+			Player *owner = resolvePlayer(actStr(a, 1));
+			Team *nearTeam = resolveTeam(actStr(a, 2));
+			const AsciiString &refName = actStr(a, 3);
+			if (owner && refName.isNotEmpty() && TheGameLogic)
+			{
+				Coord3D anchor = {0.0f, 0.0f, 0.0f};
+				const bool hasAnchor = computeTeamCentroid(nearTeam, anchor);
+				Object *best = nullptr;
+				Real bestD2 = 1.0e30f;
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (!obj || obj->isEffectivelyDead() || obj->getControllingPlayer() != owner)
+						continue;
+					if (obj->getName().isNotEmpty())
+						continue;
+					if (!objectMatchesTypeOrList(obj, typeOrList))
+						continue;
+					if (!hasAnchor)
+					{
+						best = obj;
+						break;
+					}
+					const Real dx = obj->getPosition()->x - anchor.x;
+					const Real dy = obj->getPosition()->y - anchor.y;
+					const Real d2 = dx * dx + dy * dy;
+					if (d2 < bestD2)
+					{
+						bestD2 = d2;
+						best = obj;
+					}
+				}
+				if (!best)
+					best = findNearestMatchingObject(hasAnchor ? &anchor : nullptr, typeOrList, owner);
+				if (best)
+				{
+					st.unitRefs[normalizeScriptKey(refName)] = best->getID();
+					if (best->getName().isEmpty() && TheScriptEngine)
+						TheScriptEngine->transferObjectName(refName, best);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_SET_PLAYERS_NEAREST_UNIT_OF_TYPE_TO_REFERENCE")
+		{
+			const AsciiString &typeOrList = actStr(a, 0);
+			Team *nearTeam = resolveTeam(actStr(a, 1));
+			const AsciiString &refName = actStr(a, 2);
+			Player *owner = (nearTeam && nearTeam->getControllingPlayer()) ? nearTeam->getControllingPlayer() : st.currentSidePlayer;
+			if (refName.isNotEmpty())
+			{
+				Coord3D anchor = {0.0f, 0.0f, 0.0f};
+				const bool hasAnchor = computeTeamCentroid(nearTeam, anchor);
+				if (Object *best = findNearestMatchingObject(hasAnchor ? &anchor : nullptr, typeOrList, owner))
+				{
+					st.unitRefs[normalizeScriptKey(refName)] = best->getID();
+					if (best->getName().isEmpty() && TheScriptEngine)
+						TheScriptEngine->transferObjectName(refName, best);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_SET_MAX_HEALTH")
+		{
+			// IDA 0x585B60: p0=unit, p1=maxHealthInt, p2=healToFullBool
+			if (Object *u = resolveUnit(actStr(a, 0)))
+			{
+				if (BodyModuleInterface *body = u->getBodyModule())
+				{
+					const Real newMax = std::max(1.0f, actReal(a, 1, 100.0f));
+					const Bool healFull = actBool(a, 2, TRUE);
+					body->setMaxHealth(newMax, healFull ? FULLY_HEAL : PRESERVE_RATIO);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_SET_HEALTH")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				const Real pct = std::max(0.0f, std::min(100.0f, actReal(a, 1, 100.0f)));
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+				{
+					Object *m = it.cur();
+					if (m && !m->isEffectivelyDead())
+						if (BodyModuleInterface *body = m->getBodyModule())
+							body->internalChangeHealth(std::max(1.0f, body->getMaxHealth() * (pct / 100.0f)) - body->getHealth());
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_DAMAGE")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+			{
+				DamageInfo di;
+				di.in.m_damageType = DAMAGE_UNRESISTABLE;
+				di.in.m_deathType = DEATH_NORMAL;
+				di.in.m_sourceID = INVALID_ID;
+				di.in.m_amount = std::max(0.0f, actReal(a, 1, 0.0f));
+				u->attemptDamage(&di);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "DAMAGE_MEMBERS_OF_TEAM")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				const Real dmg = std::max(0.0f, actReal(a, 1, 0.0f));
+				std::vector<Object *> members;
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						members.push_back(m);
+				for (Object *m : members)
+				{
+					if (m && !m->isEffectivelyDead())
+					{
+						DamageInfo di;
+						di.in.m_damageType = DAMAGE_UNRESISTABLE;
+						di.in.m_deathType = DEATH_NORMAL;
+						di.in.m_sourceID = INVALID_ID;
+						di.in.m_amount = dmg;
+						m->attemptDamage(&di);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_KILL")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				std::vector<Object *> members;
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						members.push_back(m);
+				for (Object *m : members)
+				{
+					if (m && !m->isEffectivelyDead())
+					{
+						if (BodyModuleInterface *body = m->getBodyModule())
+							body->setIndestructible(FALSE);
+						m->kill();
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_KILL_ALL_IN_AREA")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			PolygonTrigger *trig = resolveTriggerArea(actStr(a, 1));
+			if (trig && TheGameLogic)
+			{
+				std::vector<Object *> victims;
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (!obj || obj->isEffectivelyDead() || obj->isKindOf(KINDOF_INERT))
+						continue;
+					if (p && obj->getControllingPlayer() != p)
+						continue;
+					if (p && obj->getID() == p->getRA3SpellBook())
+						continue;
+					if (isPointInsideTrigger(effectiveObjectPosition(obj), trig))
+						victims.push_back(obj);
+				}
+				for (Object *v : victims)
+				{
+					if (BodyModuleInterface *body = v->getBodyModule())
+						body->setIndestructible(FALSE);
+					v->kill();
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_KILL")
+		{
+			if (Player *p = resolvePlayer(actStr(a, 0)))
+				p->killPlayer();
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SELL_OBJECT")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+				if (TheBuildAssistant)
+					TheBuildAssistant->sellObject(u);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_SELL_EVERYTHING")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			if (p && TheBuildAssistant && TheGameLogic)
+			{
+				std::vector<Object *> structures;
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+					if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p && obj->isKindOf(KINDOF_STRUCTURE))
+						structures.push_back(obj);
+				for (Object *s : structures)
+					TheBuildAssistant->sellObject(s);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_SET_DISABLED")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+			{
+				const AsciiString &dtypeStr = actStr(a, 1);
+				const Bool on = actBool(a, 2);
+				DisabledType dt = DISABLED_SCRIPT_DISABLED;
+				if (dtypeStr.compareNoCase("EMP") == 0)
+					dt = DISABLED_EMP;
+				else if (dtypeStr.compareNoCase("HACKED") == 0)
+					dt = DISABLED_HACKED;
+				else if (dtypeStr.compareNoCase("HELD") == 0)
+					dt = DISABLED_HELD;
+				else if (dtypeStr.compareNoCase("PARALYZED") == 0 || dtypeStr.compareNoCase("TEMPORARILY_BUSY") == 0)
+					dt = DISABLED_PARALYZED;
+				else if (dtypeStr.compareNoCase("UNMANNED") == 0)
+					dt = DISABLED_UNMANNED;
+				else if (dtypeStr.compareNoCase("UNDERPOWERED") == 0)
+					dt = DISABLED_SCRIPT_UNDERPOWERED;
+				if (on)
+					u->setDisabled(dt);
+				else
+					u->clearDisabled(dt);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_REMOVE_UPGRADE")
+		{
+			const RA3UpgradeTemplate *ut = resolveUpgradeTemplate(actStr(a, 0).str());
+			Object *u = resolveUnit(actStr(a, 1));
+			if (!ut && !u)
+			{
+				ut = resolveUpgradeTemplate(actStr(a, 1).str());
+				u = resolveUnit(actStr(a, 0));
+			}
+			if (ut && u)
+				RA3ObjectExtension::removeUpgrade(u, ut);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_UPGRADE")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			const RA3UpgradeTemplate *ut = resolveUpgradeTemplate(actStr(a, 1).str());
+			if (t && ut)
+			{
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (!m->isEffectivelyDead())
+							RA3ObjectExtension::giveUpgrade(m, ut);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "GIVE_PLAYER_UPGRADE")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			const RA3UpgradeTemplate *ut = resolveUpgradeTemplate(actStr(a, 1).str());
+			if (p && ut)
+				p->addRA3Upgrade(ut, RA3_UPGRADE_STATUS_COMPLETE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_GIVE_EXPERIENCE_POINTS")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+			{
+				if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(u))
+					ra3Xp->addExperiencePoints(actInt(a, 1, 0), FALSE);
+				else if (ExperienceTracker *xp = u->getExperienceTracker())
+					xp->addExperiencePoints(actInt(a, 1, 0), FALSE);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_SET_EXPERIENCE_POINTS")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				const Int pts = actInt(a, 1, 0);
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (!m->isEffectivelyDead())
+						{
+							if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(m))
+								ra3Xp->setExperienceAndLevel(pts, FALSE);
+							else if (m->getExperienceTracker())
+								m->getExperienceTracker()->setExperienceAndLevel(pts, FALSE);
+						}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_SET_MODELCONDITION")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+			{
+				const AsciiString &s = actStr(a, 1);
+				if (s.isNotEmpty())
+				{
+					applyModelConditionToObject(u, s, 0.0f, actBool(a, 2));
+				}
+				else
+				{
+					const Int bit = actInt(a, 1, -1);
+					if (bit >= 0 && bit < ModelConditionFlags::NumBits)
+					{
+						if (actBool(a, 2))
+							u->setModelConditionState(static_cast<ModelConditionFlagType>(bit));
+						else
+							u->clearModelConditionState(static_cast<ModelConditionFlagType>(bit));
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_SET_MODELCONDITION")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				const AsciiString &s = actStr(a, 1);
+				const Int bit = actInt(a, 1, -1);
+				const Bool on = actBool(a, 2);
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+				{
+					Object *m = it.cur();
+					if (!m || m->isEffectivelyDead())
+						continue;
+					if (s.isNotEmpty())
+						applyModelConditionToObject(m, s, 0.0f, on);
+					else if (bit >= 0 && bit < ModelConditionFlags::NumBits)
+					{
+						if (on)
+							m->setModelConditionState(static_cast<ModelConditionFlagType>(bit));
+						else
+							m->clearModelConditionState(static_cast<ModelConditionFlagType>(bit));
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_SET_MODELCONDITION_FOR_DURATION")
+		{
+			applyModelConditionToObject(resolveUnit(actStr(a, 0)), actStr(a, 1), actReal(a, 2, 1.0f), TRUE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_SET_MODELCONDITION_FOR_DURATION")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				const AsciiString &condStr = actStr(a, 1);
+				const Real dur = actReal(a, 2, 1.0f);
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					applyModelConditionToObject(it.cur(), condStr, dur, TRUE);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_FLASH_WHITE")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+			{
+				const Int sec = actInt(a, 1, 0);
+				if (sec > 0)
+				{
+					st.scriptFlashUntil[u->getID()] = now + static_cast<UnsignedInt>(sec * LOGICFRAMES_PER_SECOND);
+					if (Drawable *d = u->getDrawable())
+						d->flashAsSelected();
+				}
+				else
+				{
+					st.scriptFlashUntil.erase(u->getID());
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_CUSTOM_COLOR")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+			{
+				if (Drawable *d = u->getDrawable())
+					d->setIndicatorColor(static_cast<Color>(actInt(a, 1, 0)));
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_ENABLE_HOUSE_COLOR")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+				refreshObjectTeamAppearance(u);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_ENABLE_HOUSE_COLOR")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					refreshObjectTeamAppearance(it.cur());
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		// --- 7D. Movement, Attack, Guard, Hunt, Garrison, Teleport & Abilities ---
+		if (sym == "ATTACK_MOVE_NAMED_UNIT_TO")
+		{
+			Object *u = resolveUnit(actStr(a, 0));
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+			if (u && wp)
+			{
+				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+				{
+					ai->aiAttackMoveToPosition(wp->getLocation(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+					if (outWaitGoal)
+					{
+						*outWaitGoal = *wp->getLocation();
+						return ActiveSeqRun::WAIT_MOVE_FINISH;
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_ATTACK_FOLLOW_WAYPOINTS")
+		{
+			Object *u = resolveUnit(actStr(a, 0));
+			const AsciiString &pathLabel = actStr(a, 1);
+			if (u && pathLabel.isNotEmpty() && TheTerrainLogic)
+			{
+				Waypoint *wp = TheTerrainLogic->getClosestWaypointOnPath(u->getPosition(), pathLabel);
+				if (!wp)
+					wp = findFinalWaypointOfPath(pathLabel, u->getPosition());
+				if (wp)
+				{
+					if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+					{
+						ai->aiFollowWaypointPath(wp, CMD_FROM_SCRIPT);
+						if (Waypoint *endWp = findFinalWaypointOfPath(pathLabel, u->getPosition()))
+						{
+							const std::pair<ObjectID, std::string> pKey(u->getID(), toLowerStr(pathLabel.str()));
+							st.completedPaths.erase(pKey);
+							st.activePaths[pKey] = ActiveWaypointFollow{*endWp->getLocation(), now};
+							if (outWaitGoal)
+							{
+								*outWaitGoal = *endWp->getLocation();
+								return ActiveSeqRun::WAIT_WAYPOINT_PATH;
+							}
+						}
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_ATTACK_MOVE_FOLLOW_WAYPOINTS" || sym == "TEAM_FOLLOW_WAYPOINTS_EXACT" || sym == "TEAM_FOLLOW_WAYPOINTS_STARTING_AT_WAYPOINT")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			const AsciiString &pathLabel = actStr(a, 1);
+			const Bool asTeam = actBool(a, 2, FALSE);
+			const Bool exact = (sym == "TEAM_FOLLOW_WAYPOINTS_EXACT") ? TRUE : actBool(a, 3, FALSE);
+			Waypoint *explicitStart = (sym == "TEAM_FOLLOW_WAYPOINTS_STARTING_AT_WAYPOINT" && TheTerrainLogic)
+				? TheTerrainLogic->getWaypointByName(actStr(a, 4)) : nullptr;
+			if (t && pathLabel.isNotEmpty() && TheTerrainLogic)
+			{
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+				{
+					Object *m = it.cur();
+					AIUpdateInterface *ai = m ? m->getAIUpdateInterface() : nullptr;
+					if (!ai)
+						continue;
+					Waypoint *wp = explicitStart ? explicitStart : TheTerrainLogic->getClosestWaypointOnPath(m->getPosition(), pathLabel);
+					if (!wp)
+						wp = findFinalWaypointOfPath(pathLabel, m->getPosition());
+					if (!wp)
+						continue;
+					if (exact)
+					{
+						if (asTeam)
+							ai->aiFollowWaypointPathExactAsTeam(wp, CMD_FROM_SCRIPT);
+						else
+							ai->aiFollowWaypointPathExact(wp, CMD_FROM_SCRIPT);
+					}
+					else
+					{
+						if (asTeam)
+							ai->aiFollowWaypointPathAsTeam(wp, CMD_FROM_SCRIPT);
+						else
+							ai->aiFollowWaypointPath(wp, CMD_FROM_SCRIPT);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_MOVE_TO_NEAREST_OBJECT_OF_TYPE" || sym == "TEAM_ATTACK_MOVE_TOWARDS_NEAREST_OBJECT_TYPE"
+		    || sym == "ATTACK_MOVE_TEAM_TO_NEAREST_OBJECT_OF_TYPE_OF_PLAYER")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			const AsciiString &typeOrList = actStr(a, 1);
+			Player *onlyOwner = (sym == "ATTACK_MOVE_TEAM_TO_NEAREST_OBJECT_OF_TYPE_OF_PLAYER") ? resolvePlayer(actStr(a, 2)) : nullptr;
+			if (t && typeOrList.isNotEmpty())
+			{
+				Coord3D center = {0.0f, 0.0f, 0.0f};
+				const bool hasCenter = computeTeamCentroid(t, center);
+				if (Object *target = findNearestMatchingObject(hasCenter ? &center : nullptr, typeOrList, onlyOwner))
+				{
+					const Coord3D dst = effectiveObjectPosition(target);
+					for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					{
+						Object *m = it.cur();
+						if (AIUpdateInterface *ai = m ? m->getAIUpdateInterface() : nullptr)
+						{
+							if (sym == "TEAM_MOVE_TO_NEAREST_OBJECT_OF_TYPE")
+								ai->aiMoveToPosition(&dst, CMD_FROM_SCRIPT);
+							else
+								ai->aiAttackMoveToPosition(&dst, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+						}
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_HUNT")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+					ai->aiHunt(CMD_FROM_SCRIPT);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_HUNT")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+							ai->aiHunt(CMD_FROM_SCRIPT);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_ATTACK_AREA")
+		{
+			Object *u = resolveUnit(actStr(a, 0));
+			PolygonTrigger *trig = resolveTriggerArea(actStr(a, 1));
+			if (u && trig)
+				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+					ai->aiAttackArea(trig, CMD_FROM_SCRIPT);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_GUARD_AREA")
+		{
+			Object *u = resolveUnit(actStr(a, 0));
+			PolygonTrigger *trig = resolveTriggerArea(actStr(a, 1));
+			if (u && trig)
+				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+					ai->aiGuardArea(trig, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_GUARD_AREA")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			PolygonTrigger *trig = resolveTriggerArea(actStr(a, 1));
+			if (t && trig)
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+							ai->aiGuardArea(trig, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_GUARD_AREA_FROM_POSITION")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			PolygonTrigger *trig = resolveTriggerArea(actStr(a, 1));
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
+			if (t)
+			{
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+				{
+					Object *m = it.cur();
+					AIUpdateInterface *ai = m ? m->getAIUpdateInterface() : nullptr;
+					if (!ai)
+						continue;
+					if (wp)
+						ai->aiGuardPosition(wp->getLocation(), GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+					else if (trig)
+						ai->aiGuardArea(trig, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_GUARD_OBJECT")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			Object *target = resolveUnit(actStr(a, 1));
+			if (t && target)
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+							ai->aiGuardObject(target, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_GUARD_FOR_SECONDS")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+							ai->aiGuardPosition(m->getPosition(), GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+			}
+			const Int frames = static_cast<Int>(std::ceil(std::max(0.0f, actReal(a, 1, 0.0f)) * LOGICFRAMES_PER_SECOND));
+			if (outWaitGoal && frames > 0)
+			{
+				outWaitGoal->x = static_cast<Real>(frames);
+				return ActiveSeqRun::WAIT_IDLE_FRAMES;
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_TELEPORT_TO_WAYPOINT")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+			if (t && wp)
+			{
+				Int idx = 0;
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+				{
+					Object *m = it.cur();
+					if (!m || m->isEffectivelyDead())
+						continue;
+					if (Object *container = m->getContainedBy())
+						if (ContainModuleInterface *cm = container->getContain())
+							cm->removeFromContain(m, TRUE);
+					Coord3D pos = *wp->getLocation();
+					pos.x += static_cast<Real>(idx % 4) * 20.0f;
+					pos.y += static_cast<Real>(idx / 4) * 20.0f;
+					if (TheTerrainLogic)
+						pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+						ai->aiIdle(CMD_FROM_SCRIPT);
+					m->setPosition(&pos);
+					++idx;
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_MERGE_INTO_TEAM")
+		{
+			Team *src = resolveTeam(actStr(a, 0));
+			Team *dst = resolveTeam(actStr(a, 1));
+			if (src && dst && src != dst)
+			{
+				std::vector<Object *> members;
+				for (DLINK_ITERATOR<Object> it = src->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						members.push_back(m);
+				for (Object *m : members)
+					transferObjectTeamPreservingScriptMove(m, dst);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_GARRISON_TEAM_INSTANTLY")
+		{
+			Team *passengers = resolveTeam(actStr(a, 0));
+			Team *containers = resolveTeam(actStr(a, 1));
+			if (passengers && containers)
+			{
+				std::vector<Object *> pList, cList;
+				for (DLINK_ITERATOR<Object> it = passengers->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (!m->isEffectivelyDead())
+							pList.push_back(m);
+				for (DLINK_ITERATOR<Object> it = containers->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *c = it.cur())
+						if (!c->isEffectivelyDead() && c->getContain())
+							cList.push_back(c);
+				size_t cIdx = 0;
+				for (Object *pObj : pList)
+				{
+					while (cIdx < cList.size())
+					{
+						ContainModuleInterface *cm = cList[cIdx]->getContain();
+						if (cm && cm->getContainCount() < cm->getContainMax())
+						{
+							instantContainObject(pObj, cList[cIdx]);
+							break;
+						}
+						++cIdx;
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_ENTER_NAMED")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			Object *target = resolveUnit(actStr(a, 1));
+			if (t && target)
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+							ai->aiEnter(target, CMD_FROM_SCRIPT);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_GARRISON_NEAREST_BUILDING")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			if (t && TheGameLogic)
+			{
+				Coord3D center = {0.0f, 0.0f, 0.0f};
+				if (computeTeamCentroid(t, center))
+				{
+					Object *bestBldg = nullptr;
+					Real bestD2 = 1.0e30f;
+					for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+					{
+						if (!obj || obj->isEffectivelyDead() || !obj->isKindOf(KINDOF_STRUCTURE))
+							continue;
+						ContainModuleInterface *cm = obj->getContain();
+						if (!cm || !cm->isGarrisonable() || cm->getContainCount() >= cm->getContainMax())
+							continue;
+						const Real dx = obj->getPosition()->x - center.x;
+						const Real dy = obj->getPosition()->y - center.y;
+						const Real d2 = dx * dx + dy * dy;
+						if (d2 < bestD2)
+						{
+							bestD2 = d2;
+							bestBldg = obj;
+						}
+					}
+					if (bestBldg)
+					{
+						for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+							if (Object *m = it.cur())
+								if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+									ai->aiEnter(bestBldg, CMD_FROM_SCRIPT);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "EXIT_SPECIFIC_BUILDING")
+		{
+			if (Object *bldg = resolveUnit(actStr(a, 0)))
+				if (ContainModuleInterface *cm = bldg->getContain())
+					cm->orderAllPassengersToExit(CMD_FROM_SCRIPT, FALSE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_EXIT_ALL_BUILDINGS")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				std::vector<Object *> members;
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						members.push_back(m);
+				for (Object *m : members)
+				{
+					if (!m || m->isEffectivelyDead())
+						continue;
+					if (ContainModuleInterface *ownCm = m->getContain())
+						if (ownCm->getContainCount() > 0)
+							ownCm->orderAllPassengersToExit(CMD_FROM_SCRIPT, FALSE);
+					if (Object *container = m->getContainedBy())
+					{
+						if (ExitInterface *ex = container->getObjectExitInterface())
+						{
+							const ExitDoorType door = ex->reserveDoorForExit(m->getTemplate(), m);
+							if (door != DOOR_NONE_AVAILABLE)
+								ex->exitObjectViaDoor(m, door);
+							else if (ContainModuleInterface *cm = container->getContain())
+								cm->removeFromContain(m, TRUE);
+						}
+						else if (ContainModuleInterface *cm = container->getContain())
+							cm->removeFromContain(m, TRUE);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_EXIT_ALL_BUILDINGS")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			if (p && TheGameLogic)
+			{
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (!obj || obj->isEffectivelyDead())
+						continue;
+					if (ContainModuleInterface *cm = obj->getContain())
+						if (cm->getContainCount() > 0 && (obj->getControllingPlayer() == p || cm->getApparentControllingPlayer(p) == p))
+							cm->orderAllPassengersToExit(CMD_FROM_SCRIPT, FALSE);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_SET_ALL_UNITS_TO_FLEE")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			if (p && TheGameLogic)
+			{
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+				{
+					if (!obj || obj->isEffectivelyDead() || obj->getControllingPlayer() != p || obj->isKindOf(KINDOF_STRUCTURE))
+						continue;
+					if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
+					{
+						Coord3D fleePos = *obj->getPosition();
+						fleePos.x = (fleePos.x > 1500.0f) ? (fleePos.x + 1200.0f) : std::max(50.0f, fleePos.x - 1200.0f);
+						if (TheTerrainLogic)
+							fleePos.z = TheTerrainLogic->getGroundHeight(fleePos.x, fleePos.y);
+						ai->aiMoveToPosition(&fleePos, CMD_FROM_SCRIPT);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT")
+		{
+			Object *u = resolveUnit(actStr(a, 0));
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
+			if (u && wp)
+			{
+				Coord3D loc = *wp->getLocation();
+				loc.z = TheTerrainLogic->getGroundHeight(loc.x, loc.y);
+				executeCommandButtonOnUnit(u, actStr(a, 1), nullptr, &loc);
+				if (outWaitGoal)
+				{
+					*outWaitGoal = loc;
+					return ActiveSeqRun::WAIT_ABILITY_FINISH;
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_USE_COMMANDBUTTON_ABILITY_AT_WAYPOINT")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
+			if (t && wp)
+			{
+				Coord3D loc = *wp->getLocation();
+				loc.z = TheTerrainLogic->getGroundHeight(loc.x, loc.y);
+				std::vector<Object *> members;
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						members.push_back(m);
+				for (Object *m : members)
+					executeCommandButtonOnUnit(m, actStr(a, 1), nullptr, &loc);
+				if (outWaitGoal)
+				{
+					*outWaitGoal = loc;
+					return ActiveSeqRun::WAIT_ABILITY_FINISH;
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_PARTIAL_USE_COMMANDBUTTON")
+		{
+			// Parameter order in RA3 .map: p0 = REAL percent, p1 = TEAM, p2 = CommandButton
+			const Real pct = std::max(0.0f, std::min(100.0f, actReal(a, 0, 100.0f)));
+			Team *t = resolveTeam(actStr(a, 1));
+			const AsciiString &cmd = actStr(a, 2);
+			if (t && cmd.isNotEmpty() && pct > 0.0f)
+			{
+				std::vector<Object *> members;
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (!m->isEffectivelyDead())
+							members.push_back(m);
+				const size_t wantCount = std::max<size_t>(1, static_cast<size_t>(std::ceil(members.size() * (pct / 100.0f))));
+				for (size_t i = 0; i < members.size() && i < wantCount; ++i)
+					executeCommandButtonOnUnit(members[i], cmd, nullptr, nullptr);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		// --- 7E. Player Economy, Power, Special Powers, Diplomacy, Tech & AI Directives ---
+		if (sym == "PLAYER_SET_BASE_POWER")
+		{
+			// IDA 0x585BD0: sets base power delta in kilowatts on player's Energy
+			std::vector<Player *> players;
+			resolveTargetPlayers(actStr(a, 0), players);
+			const Int newBase = actInt(a, 1, 0);
+			for (Player *p : players)
+			{
+				if (!p || !p->getEnergy())
+					continue;
+				const Int pIdx = p->getPlayerIndex();
+				const Int prevBase = st.playerBasePower[pIdx];
+				if (prevBase != 0)
+					p->getEnergy()->adjustPower(prevBase, FALSE);
+				if (newBase != 0)
+					p->getEnergy()->adjustPower(newBase, TRUE);
+				st.playerBasePower[pIdx] = newBase;
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_SET_MONEY_CAP")
+		{
+			// IDA 0x584890 -> 0x843360: 0 disables cap; > 0 clamps player credits
+			std::vector<Player *> players;
+			resolveTargetPlayers(actStr(a, 0), players);
+			const Int cap = std::max(0, actInt(a, 1, 0));
+			for (Player *p : players)
+			{
+				if (!p)
+					continue;
+				st.playerMoneyCap[p->getPlayerIndex()] = cap;
+				if (cap > 0 && p->getMoney() && p->getMoney()->countMoney() > static_cast<UnsignedInt>(cap))
+					p->getMoney()->withdraw(p->getMoney()->countMoney() - static_cast<UnsignedInt>(cap), FALSE);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_TOGGLE_RESOURCE_SHARING")
+		{
+			// IDA 0x585F30: toggles 0x841590 co-op harvester income splitting (Phase 1C m_ra3ShareResources)
+			std::vector<Player *> players;
+			resolveTargetPlayers(actStr(a, 0), players);
+			const Bool share = actBool(a, 1);
+			for (Player *p : players)
+				if (p)
+					p->setRA3ShareResources(share);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "REDALERT_DISABLE_THREAT_LEVEL_BONUS")
+		{
+			std::vector<Player *> players;
+			resolveTargetPlayers(actStr(a, 0), players);
+			for (Player *p : players)
+				if (p)
+					st.threatBonusDisabledPlayers.insert(p->getPlayerIndex());
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_DISABLE_BASE_CONSTRUCTION")
+		{
+			if (Player *p = resolvePlayer(actStr(a, 0)))
+				p->setCanBuildBase(FALSE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_ENABLE_BASE_CONSTRUCTION")
+		{
+			if (Player *p = resolvePlayer(actStr(a, 0)))
+				p->setCanBuildBase(TRUE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_DISABLE_UNIT_CONSTRUCTION")
+		{
+			if (Player *p = resolvePlayer(actStr(a, 0)))
+				p->setCanBuildUnits(FALSE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_ENABLE_UNIT_CONSTRUCTION")
+		{
+			if (Player *p = resolvePlayer(actStr(a, 0)))
+				p->setCanBuildUnits(TRUE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_DISABLE_FACTORIES")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			const std::string tNorm = RA3Tutorial::normalizeName(actStr(a, 1).str());
+			if (p && !tNorm.empty())
+				st.disallowedBuildings[p->getPlayerIndex()].insert(tNorm);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TECHTREE_MODIFY_BUILDABILITY_OBJECT")
+		{
+			const std::string tNorm = RA3Tutorial::normalizeName(actStr(a, 0).str());
+			const Int code = actInt(a, 1, 0); // 0=YES, 1=IGNORE_PREREQUISITES, 2=NO, 3=MP_ONLY
+			const bool allow = (code == 0 || code == 1);
+			if (!tNorm.empty() && ThePlayerList)
+			{
+				for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				{
+					if (Player *p = ThePlayerList->getNthPlayer(i))
+					{
+						if (allow)
+							st.disallowedBuildings[p->getPlayerIndex()].erase(tNorm);
+						else
+							st.disallowedBuildings[p->getPlayerIndex()].insert(tNorm);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_SET_OVERRIDE_RELATION_TO_PLAYER")
+		{
+			Team *t = resolveTeam(actStr(a, 0));
+			Player *p = resolvePlayer(actStr(a, 1));
+			if (t && p && a->getNumParameters() >= 3)
+				t->setOverridePlayerRelationship(p->getPlayerIndex(), parseScriptRelation(a->getParameter(2)));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_REMOVE_ALL_OVERRIDE_RELATIONS")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				t->removeOverrideTeamRelationship(TEAM_ID_INVALID);
+				t->removeOverridePlayerRelationship(PLAYER_INDEX_INVALID);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_SET_SPECIAL_POWER_COUNTDOWN")
+		{
+			Object *u = resolveUnit(actStr(a, 0));
+			const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
+			const Int sec = std::max(0, actInt(a, 2, 0));
+			if (u && sp)
+				if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, sp))
+					spm->setReadyFrame(now + static_cast<UnsignedInt>(sec * LOGICFRAMES_PER_SECOND));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_SET_SPECIAL_POWER_COUNTDOWN")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
+			const Int sec = std::max(0, actInt(a, 2, 0));
+			if (p && sp && TheGameLogic)
+			{
+				const UnsignedInt targetFrame = now + static_cast<UnsignedInt>(sec * LOGICFRAMES_PER_SECOND);
+				if (Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook()))
+					if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(book, sp))
+						spm->setReadyFrame(targetFrame);
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+					if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p)
+						if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(obj, sp))
+							spm->setReadyFrame(targetFrame);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "NAMED_FIRE_SPECIAL_POWER_AT_WAYPOINT")
+		{
+			Object *u = resolveUnit(actStr(a, 0));
+			const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 2)) : nullptr;
+			if (u && sp && wp)
+			{
+				if (RA3SpecialPowerModule *spm = RA3ObjectExtension::specialPowerModule(u, sp))
+				{
+					Coord3D loc = *wp->getLocation();
+					loc.z = TheTerrainLogic->getGroundHeight(loc.x, loc.y);
+					spm->setReadyFrame(0);
+					spm->doSpecialPowerAtLocation(&loc, u->getOrientation(), 0);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "FIRE_SPECIAL_POWER_ON_TEAM")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
+			Team *targetTeam = resolveTeam(actStr(a, 2));
+			if (p && sp && targetTeam && TheGameLogic)
+			{
+				Object *targetObj = nullptr;
+				for (DLINK_ITERATOR<Object> it = targetTeam->iterate_TeamMemberList(); !it.done(); it.advance())
+					if (Object *m = it.cur())
+						if (!m->isEffectivelyDead())
+						{
+							targetObj = m;
+							break;
+						}
+				if (targetObj)
+				{
+					Object *book = TheGameLogic->findObjectByID(p->getRA3SpellBook());
+					RA3SpecialPowerModule *spm = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr;
+					if (!spm)
+					{
+						for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+							if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p && (spm = RA3ObjectExtension::specialPowerModule(obj, sp)) != nullptr)
+								break;
+					}
+					if (spm)
+					{
+						spm->setReadyFrame(0);
+						spm->doSpecialPowerAtObject(targetObj, 0);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "FIRE_SPECIAL_POWER_ON_NEAREST_OBJECTTYPE_BY_PLAYER" || sym == "SKIRMISH_FIRE_SPECIAL_POWER_AT_MOST_COST")
+		{
+			Player *caster = resolvePlayer(actStr(a, 0));
+			const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 1).str());
+			if (caster && sp && TheGameLogic)
+			{
+				Object *targetObj = nullptr;
+				if (sym == "FIRE_SPECIAL_POWER_ON_NEAREST_OBJECTTYPE_BY_PLAYER")
+				{
+					Team *fromTeam = resolveTeam(actStr(a, 3));
+					Coord3D anchor = {0.0f, 0.0f, 0.0f};
+					const bool hasAnchor = computeTeamCentroid(fromTeam, anchor);
+					targetObj = findNearestMatchingObject(hasAnchor ? &anchor : nullptr, actStr(a, 2), resolvePlayer(actStr(a, 4)));
+				}
+				else
+				{
+					Int bestCost = -1;
+					for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+					{
+						if (!obj || obj->isEffectivelyDead() || obj->isKindOf(KINDOF_INERT) || caster->getRelationship(obj->getTeam()) != ENEMIES)
+							continue;
+						const Int cost = obj->getTemplate() ? obj->getTemplate()->calcCostToBuild(caster) : 0;
+						if (cost > bestCost)
+						{
+							bestCost = cost;
+							targetObj = obj;
+						}
+					}
+				}
+				if (targetObj)
+				{
+					Object *book = TheGameLogic->findObjectByID(caster->getRA3SpellBook());
+					RA3SpecialPowerModule *spm = book ? RA3ObjectExtension::specialPowerModule(book, sp) : nullptr;
+					if (!spm)
+					{
+						for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+							if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == caster && (spm = RA3ObjectExtension::specialPowerModule(obj, sp)) != nullptr)
+								break;
+					}
+					if (spm)
+					{
+						Coord3D loc = effectiveObjectPosition(targetObj);
+						spm->setReadyFrame(0);
+						spm->doSpecialPowerAtLocation(&loc, 0.0f, 0);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_UNIT_TYPE_SPECIAL_POWER_IGNORE_REQUIREMENTS")
+		{
+			const RA3SpecialPowerTemplate *sp = resolveSpecialPowerTemplate(actStr(a, 0).str());
+			Player *p = resolvePlayer(actStr(a, 2));
+			if (sp && p && actBool(a, 3, TRUE))
+			{
+				if (sp->getRequiredPlayerTech() && p->getRA3PlayerTechManager())
+					p->getRA3PlayerTechManager()->grantTech(sp->getRequiredPlayerTech());
+				st.specialPowerAvail[p->getPlayerIndex()][RA3Tutorial::normalizeName(sp->getName().str())] = POWER_AVAIL_AVAILABLE;
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_ALLOW_AI_AUTOACQUIRE")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+				setStanceOnObject(u, actBool(a, 1, TRUE) ? RA3AIUpdateInterface::RA3_STANCE_GUARD : RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_ALLOW_AI_AUTOACQUIRE")
+		{
+			if (Team *t = resolveTeam(actStr(a, 0)))
+			{
+				const Int stance = actBool(a, 1, TRUE) ? RA3AIUpdateInterface::RA3_STANCE_GUARD : RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE;
+				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
+					setStanceOnObject(it.cur(), stance);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_ALLOW_AI_AUTOACQUIRE")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			if (p && TheGameLogic)
+			{
+				const Int stance = actBool(a, 1, TRUE) ? RA3AIUpdateInterface::RA3_STANCE_GUARD : RA3AIUpdateInterface::RA3_STANCE_HOLD_FIRE;
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+					if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p)
+						setStanceOnObject(obj, stance);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "UNIT_AI_TRANSFER")
+		{
+			if (Object *u = resolveUnit(actStr(a, 0)))
+			{
+				const Bool rec = actBool(a, 1);
+				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+					ai->setIsRecruitable(rec);
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(u->getControllingPlayer()))
+						ra3ai->transferUnit(u, rec);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "TEAM_AI_TRANSFER")
+		{
+			const Bool rec = actBool(a, 1);
+			std::vector<Object *> members;
+			if (collectActionTeamMembers(actStr(a, 0), members))
+			{
+				for (Object *m : members)
+				{
+					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+						ai->setIsRecruitable(rec);
+					if (RA3AI::campaignSkirmishAINew())
+					{
+						if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(m->getControllingPlayer()))
+							ra3ai->transferUnit(m, rec);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_TRANSFER_ALL")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			const Bool rec = actBool(a, 1, TRUE);
+			if (p && TheGameLogic)
+			{
+				for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+					if (obj && !obj->isEffectivelyDead() && obj->getControllingPlayer() == p)
+						if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
+							ai->setIsRecruitable(rec);
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
+						ra3ai->transferAll(rec, /*alsoStart=*/FALSE);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_START")
+		{
+			if (Player *p = resolvePlayer(actStr(a, 0)))
+			{
+				st.skirmishAIActivePlayers.insert(p->getPlayerIndex());
+				st.aiMakeBasePlayers.insert(p->getPlayerIndex());
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
+						ra3ai->startSkirmishAI();
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_TOGGLE_SKIRMISH_AI")
+		{
+			if (Player *p = resolvePlayer(actStr(a, 0)))
+			{
+				const Bool enable = actBool(a, 1);
+				if (enable)
+					st.skirmishAIActivePlayers.insert(p->getPlayerIndex());
+				else
+					st.skirmishAIActivePlayers.erase(p->getPlayerIndex());
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
+						ra3ai->setSkirmishAIPaused(!enable);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_ALLOWED_TOBE_COOPAI")
+		{
+			if (Player *p = resolvePlayer(actStr(a, 0)))
+			{
+				const Bool allow = actBool(a, 1);
+				if (allow)
+					st.coopAllowedPlayers.insert(p->getPlayerIndex());
+				else
+					st.coopAllowedPlayers.erase(p->getPlayerIndex());
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
+						ra3ai->setCoopAllowed(allow);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_SET_ENEMY_PLAYER_PRIORITY")
+		{
+			Player *aiP = resolvePlayer(actStr(a, 0));
+			Player *enemyP = resolvePlayer(actStr(a, 1));
+			const Int prio = actInt(a, 2, 0);
+			if (aiP && enemyP)
+			{
+				st.aiEnemyPriorities[aiP->getPlayerIndex()][enemyP->getPlayerIndex()] = prio;
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
+						ra3ai->setEnemyPriority(enemyP->getPlayerIndex(), prio);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_CLEAR_ENEMY_PLAYER_PRIORITY")
+		{
+			Player *aiP = resolvePlayer(actStr(a, 0));
+			Player *enemyP = resolvePlayer(actStr(a, 1));
+			if (aiP && enemyP)
+			{
+				st.aiEnemyPriorities[aiP->getPlayerIndex()].erase(enemyP->getPlayerIndex());
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
+						ra3ai->clearEnemyPriority(enemyP->getPlayerIndex());
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_SET_ALL_ENEMY_PLAYERS_PRIORITIES")
+		{
+			Player *aiP = resolvePlayer(actStr(a, 0));
+			const Int prio = actInt(a, 1, 0);
+			if (aiP && ThePlayerList)
+			{
+				for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+					if (Player *other = ThePlayerList->getNthPlayer(i))
+						if (other != aiP && aiP->getRelationship(other->getDefaultTeam()) == ENEMIES)
+							st.aiEnemyPriorities[aiP->getPlayerIndex()][other->getPlayerIndex()] = prio;
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
+						ra3ai->setAllEnemyPriorities(prio);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_CLEAR_ALL_ENEMY_PLAYERS_PRIORITIES")
+		{
+			if (Player *aiP = resolvePlayer(actStr(a, 0)))
+			{
+				st.aiEnemyPriorities.erase(aiP->getPlayerIndex());
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
+						ra3ai->clearAllEnemyPriorities();
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_USE_AUTOMATIC_ENEMY_PLAYER_PRIORITY_SCHEME"
+		    || sym == "SKIRMISH_AI_USE_DEFAULT_ENEMY_PLAYER_PRIORITY_SCHEME")
+		{
+			if (Player *aiP = resolvePlayer(actStr(a, 0)))
+			{
+				st.aiPrioritySchemes[aiP->getPlayerIndex()] = actStr(a, 1).str();
+				if (RA3AI::campaignSkirmishAINew())
+				{
+					if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
+						ra3ai->useAutomaticEnemyPriorityScheme();
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_CONSIDER_ENEMY_WHEN_BUILDING" || sym == "SKIRMISH_AI_DONT_CONSIDER_ENEMY_WHEN_BUILDING")
+		{
+			if (RA3AI::campaignSkirmishAINew())
+			{
+				Player *aiP = resolvePlayer(actStr(a, 0));
+				Player *enemyP = resolvePlayer(actStr(a, 1));
+				if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(aiP))
+					if (enemyP)
+						ra3ai->setConsiderEnemyWhenBuilding(enemyP->getPlayerIndex(), sym == "SKIRMISH_AI_CONSIDER_ENEMY_WHEN_BUILDING");
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SKIRMISH_AI_CONSIDER_ALL_ENEMIES_WHEN_BUILDING" || sym == "SKIRMISH_AI_CONSIDER_NO_ENEMIES_WHEN_BUILDING")
+		{
+			if (RA3AI::campaignSkirmishAINew())
+			{
+				if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
+				{
+					if (sym == "SKIRMISH_AI_CONSIDER_ALL_ENEMIES_WHEN_BUILDING")
+						ra3ai->considerAllEnemiesWhenBuilding();
+					else
+						ra3ai->considerNoEnemiesWhenBuilding();
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_AI_CHANGEBASEBUILDER" || sym == "PLAYER_AI_CHANGEUNITBUILDER"
+		    || sym == "PLAYER_AI_CHANGETEAMBUILDER" || sym == "PLAYER_AI_CHANGE_ECONOMY_MANAGER"
+		    || sym == "PLAYER_AI_CHANGESCIENCEUPGRADER" || sym == "PLAYER_AI_CHANGEUNITUPGRADER"
+		    || sym == "PLAYER_AI_CHANGEWALLBUILDER" || sym == "PLAYER_AI_CHANGETACTICAL"
+		    || sym == "PLAYER_AI_CHANGEOPENINGMOVER")
+		{
+			if (RA3AI::campaignSkirmishAINew())
+			{
+				if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(resolvePlayer(actStr(a, 0))))
+				{
+					Int mgr = -1;
+					if (sym == "PLAYER_AI_CHANGEBASEBUILDER") mgr = RA3AIPlayer::MGR_BASE_BUILDER;
+					else if (sym == "PLAYER_AI_CHANGE_ECONOMY_MANAGER") mgr = RA3AIPlayer::MGR_ECONOMY_BUILDER;
+					else if (sym == "PLAYER_AI_CHANGEOPENINGMOVER") mgr = RA3AIPlayer::MGR_OPENING_MOVER;
+					else if (sym == "PLAYER_AI_CHANGEUNITUPGRADER") mgr = RA3AIPlayer::MGR_UNIT_UPGRADER;
+					else if (sym == "PLAYER_AI_CHANGESCIENCEUPGRADER") mgr = RA3AIPlayer::MGR_SCIENCE_UPGRADER;
+					else if (sym == "PLAYER_AI_CHANGETACTICAL") mgr = RA3AIPlayer::MGR_TACTICAL;
+					else if (sym == "PLAYER_AI_CHANGETEAMBUILDER") mgr = RA3AIPlayer::MGR_TEAM_BUILDER;
+					else if (sym == "PLAYER_AI_CHANGEUNITBUILDER") mgr = RA3AIPlayer::MGR_UNIT_BUILDER;
+					else if (sym == "PLAYER_AI_CHANGEWALLBUILDER") mgr = RA3AIPlayer::MGR_WALL_BUILDER;
+					if (mgr >= 0)
+						ra3ai->setManagerEnabled(mgr, actBool(a, 1, TRUE));
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		// --- 7F. Camera, Radar, Shroud & Map Reveal ---
+		if (sym == "TEAM_CREATE_RADAR_EVENT")
+		{
+			if (TheRadar)
+			{
+				Team *t = resolveTeam(actStr(a, 0));
+				Coord3D center = {0.0f, 0.0f, 0.0f};
+				if (computeTeamCentroid(t, center))
+					TheRadar->createEvent(&center, mapRA3RadarEventType(actInt(a, 1, 0)));
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MAP_REVEAL_ALL")
+		{
+			if (ThePartitionManager)
+			{
+				std::vector<Player *> targets;
+				resolveTargetPlayers(actStr(a, 0), targets);
+				for (Player *p : targets)
+					if (p)
+						ThePartitionManager->revealMapForPlayer(p->getPlayerIndex());
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MAP_REVEAL_AT_WAYPOINT")
+		{
+			if (ThePartitionManager && TheTerrainLogic)
+			{
+				Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 0));
+				const Real radius = actReal(a, 1, 200.0f);
+				std::vector<Player *> targets;
+				resolveTargetPlayers(actStr(a, 2), targets);
+				PlayerMaskType mask = 0;
+				for (Player *p : targets)
+					if (p)
+						mask |= p->getPlayerMask();
+				if (wp && mask != 0 && radius > 0.0f)
+					ThePartitionManager->doShroudReveal(wp->getLocation()->x, wp->getLocation()->y, radius, mask);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MAP_REVEAL_PERMANENTLY_IN_TRIGGER")
+		{
+			if (ThePartitionManager)
+			{
+				PolygonTrigger *trig = resolveTriggerArea(actStr(a, 0));
+				std::vector<Player *> targets;
+				resolveTargetPlayers(actStr(a, 1), targets);
+				PlayerMaskType mask = 0;
+				for (Player *p : targets)
+					if (p)
+						mask |= p->getPlayerMask();
+				if (trig && trig->getNumPoints() > 0 && mask != 0)
+				{
+					Real minX = 1.0e30f, minY = 1.0e30f, maxX = -1.0e30f, maxY = -1.0e30f;
+					for (Int i = 0; i < trig->getNumPoints(); ++i)
+					{
+						const ICoord3D *pt = trig->getPoint(i);
+						if (!pt)
+							continue;
+						minX = std::min(minX, static_cast<Real>(pt->x));
+						minY = std::min(minY, static_cast<Real>(pt->y));
+						maxX = std::max(maxX, static_cast<Real>(pt->x));
+						maxY = std::max(maxY, static_cast<Real>(pt->y));
+					}
+					const Real cx = 0.5f * (minX + maxX);
+					const Real cy = 0.5f * (minY + maxY);
+					const Real rad = std::max(100.0f, 0.5f * std::sqrt((maxX - minX) * (maxX - minX) + (maxY - minY) * (maxY - minY)));
+					const std::string key = toLowerStr(actStr(a, 2).str());
+					auto prev = st.namedReveals.find(key);
+					if (prev != st.namedReveals.end())
+					{
+						ThePartitionManager->undoShroudReveal(prev->second.x, prev->second.y, prev->second.radius, prev->second.playerMask);
+						st.namedReveals.erase(prev);
+					}
+					NamedShroudReveal rev{cx, cy, rad, mask};
+					ThePartitionManager->doShroudReveal(rev.x, rev.y, rev.radius, rev.playerMask);
+					if (!key.empty())
+						st.namedReveals[key] = rev;
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MAP_UNDO_REVEAL_PERMANENTLY_IN_TRIGGER")
+		{
+			if (ThePartitionManager)
+			{
+				const std::string key = toLowerStr(actStr(a, 0).str());
+				auto it = st.namedReveals.find(key);
+				if (it != st.namedReveals.end())
+				{
+					ThePartitionManager->undoShroudReveal(it->second.x, it->second.y, it->second.radius, it->second.playerMask);
+					st.namedReveals.erase(it);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MAP_SHROUD_SET_RESHROUD_TIME" || sym == "DISABLE_BORDER_SHROUD")
+		{
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_CAMERA_MOVE_TO")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			if (TheTacticalView && (!p || p->isLocalPlayer()))
+			{
+				const AsciiString &targetName = actStr(a, 1);
+				const Int ms = static_cast<Int>(std::round(std::max(0.0f, actReal(a, 2, 0.0f)) * 1000.0f));
+				const Int shutterMs = static_cast<Int>(std::round(std::max(0.0f, actReal(a, 3, 0.0f)) * 1000.0f));
+				const Real easeInMs = std::max(0.0f, actReal(a, 4, 0.0f)) * 1000.0f;
+				const Real easeOutMs = std::max(0.0f, actReal(a, 5, 0.0f)) * 1000.0f;
+				if (const NamedCamera *nc = findNamedCamera(targetName))
+				{
+					if (ms <= 50)
+					{
+						TheTacticalView->lookAt(&nc->lookAt);
+						TheTacticalView->setAngle(nc->yaw2);
+						if (nc->zoom > 0.0f)
+							TheTacticalView->setZoom(nc->zoom);
+					}
+					else
+					{
+						TheTacticalView->moveCameraTo(&nc->lookAt, ms, shutterMs, FALSE, easeInMs, easeOutMs);
+					}
+				}
+				else if (TheTerrainLogic)
+				{
+					if (Waypoint *wp = TheTerrainLogic->getWaypointByName(targetName))
+					{
+						if (ms <= 50)
+							TheTacticalView->lookAt(wp->getLocation());
+						else
+							TheTacticalView->moveCameraTo(wp->getLocation(), ms, shutterMs, FALSE, easeInMs, easeOutMs);
+					}
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_CAMERA_MOVE_TO_NAMED")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			if (TheTacticalView && (!p || p->isLocalPlayer()))
+			{
+				if (Object *u = resolveUnit(actStr(a, 1)))
+				{
+					const Coord3D loc = effectiveObjectPosition(u);
+					const Int ms = static_cast<Int>(std::round(std::max(0.0f, actReal(a, 2, 0.0f)) * 1000.0f));
+					const Int shutterMs = static_cast<Int>(std::round(std::max(0.0f, actReal(a, 3, 0.0f)) * 1000.0f));
+					const Real easeInMs = std::max(0.0f, actReal(a, 4, 0.0f)) * 1000.0f;
+					const Real easeOutMs = std::max(0.0f, actReal(a, 5, 0.0f)) * 1000.0f;
+					if (ms <= 50)
+						TheTacticalView->lookAt(&loc);
+					else
+						TheTacticalView->moveCameraTo(&loc, ms, shutterMs, FALSE, easeInMs, easeOutMs);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAYER_CAMERA_TETHER_NAMED")
+		{
+			Player *p = resolvePlayer(actStr(a, 0));
+			if (TheTacticalView && (!p || p->isLocalPlayer()))
+			{
+				if (Object *u = resolveUnit(actStr(a, 1)))
+				{
+					TheTacticalView->setCameraLock(u->getID());
+					TheTacticalView->setSnapMode(View::LOCK_TETHER, actReal(a, 3, 0.0f));
+					if (actBool(a, 2))
+						TheTacticalView->snapToCameraLock();
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "CAMERA_FOLLOW_NAMED")
+		{
+			if (TheTacticalView)
+			{
+				if (Object *u = resolveUnit(actStr(a, 0)))
+				{
+					TheTacticalView->setCameraLock(u->getID());
+					if (actBool(a, 1))
+						TheTacticalView->snapToCameraLock();
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "CAMERA_STOP_FOLLOW" || sym == "CAMERA_STOP_TETHER_NAMED")
+		{
+			if (TheTacticalView)
+				TheTacticalView->setCameraLock(INVALID_ID);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SETUP_CAMERA")
+		{
+			if (TheTacticalView && TheTerrainLogic)
+			{
+				if (Waypoint *wp = TheTerrainLogic->getWaypointByName(actStr(a, 0)))
+					TheTacticalView->lookAt(wp->getLocation());
+				const Real zoom = actReal(a, 1, 1.0f);
+				if (zoom > 0.0f)
+					TheTacticalView->setZoom(zoom);
+				TheTacticalView->setPitch(actReal(a, 2, 1.0f));
+				if (Waypoint *faceWp = TheTerrainLogic->getWaypointByName(actStr(a, 3)))
+					if (Waypoint *posWp = TheTerrainLogic->getWaypointByName(actStr(a, 0)))
+						TheTacticalView->setAngle(std::atan2(faceWp->getLocation()->y - posWp->getLocation()->y,
+						                                     faceWp->getLocation()->x - posWp->getLocation()->x));
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "ROTATE_CAMERA")
+		{
+			if (TheTacticalView)
+			{
+				const Real rot = actReal(a, 0, 0.0f);
+				const Int frames = std::max(1, static_cast<Int>(std::round(std::max(0.0f, actReal(a, 1, 0.0f)) * LOGICFRAMES_PER_SECOND)));
+				TheTacticalView->rotateCamera(rot, frames, actReal(a, 2, 0.0f), actReal(a, 3, 0.0f));
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PITCH_CAMERA")
+		{
+			if (TheTacticalView)
+			{
+				const Int ms = static_cast<Int>(std::round(std::max(0.0f, actReal(a, 1, 0.0f)) * 1000.0f));
+				if (ms <= 50)
+					TheTacticalView->setPitch(actReal(a, 0, 1.0f));
+				else
+					TheTacticalView->pitchCamera(actReal(a, 0, 1.0f), ms, actReal(a, 2, 0.0f) * 1000.0f, actReal(a, 3, 0.0f) * 1000.0f);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SCREEN_SHAKE")
+		{
+			if (TheTacticalView)
+			{
+				const Coord3D pos = TheTacticalView->getPosition();
+				const Int intensity = std::max(0, std::min(3, actInt(a, 0, 1)));
+				TheTacticalView->shake(&pos, static_cast<View::CameraShakeType>(intensity));
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SET_CAMERA_CLIP_DEPTH_MULTIPLIER" || sym == "CAMERA_BLOOM_EFFECT_BEGIN")
+		{
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		// --- 7G. PathMusic Dynamic System, Dialog, EVA, Sound & Video ---
+		if (sym == "PATH_MUSIC_ENABLE_SPECIFIC_DYNAMIC_SYSTEM")
+		{
+			// IDA 0x56EA10 -> 0x5565F0: binds specific PathMusicGameDynamicStateSet and enables stepping
+			RA3AudioSettings4::setDynamicStateSet(actStr(a, 0).str());
+			RA3AudioSettings4::setDynamicSystemEnabled(TRUE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PATH_MUSIC_ENABLE_DYNAMIC_SYSTEM")
+		{
+			// IDA 0x556630: enables default dynamic state system
+			RA3AudioSettings4::enableDefaultDynamicSystem();
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PATH_MUSIC_ENABLE_RESUME_SYSTEM")
+		{
+			// IDA 0x556600: resumes dynamic music system
+			RA3AudioSettings4::resumeDynamicSystem();
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PATH_MUSIC_STOP_MUSIC")
+		{
+			// IDA 0x556610: stops dynamic music system and current PathMusic stream
+			RA3AudioSettings4::stopDynamicMusic();
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PATH_MUSIC_FADE_OUT_MUSIC")
+		{
+			// IDA 0x556620
+			RA3AudioSettings4::fadeDynamicMusic(FALSE, actReal(a, 0, 1.0f));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PATH_MUSIC_FADE_IN_MUSIC")
+		{
+			// IDA 0x556640
+			RA3AudioSettings4::fadeDynamicMusic(TRUE, actReal(a, 0, 1.0f));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAY_SOUND_AS_IF_IT_WAS_AN_EVA_EVENT" || sym == "PLAY_SOUND_AS_AI_COCOMMANDER_DIALOG")
+		{
+			const AsciiString &evName = actStr(a, 0);
+			if (evName.isNotEmpty() && st.disabledSoundEvents.count(toLowerStr(evName.str())) == 0)
+			{
+				notifyAudioPlayed(evName);
+				RA3AudioSettings4::notifyEvaEventPlayed(evName.str(), nullptr);
+				if (TheAudio)
+				{
+					AudioEventRTS ev(evName);
+					ev.setIsLogicalAudio(TRUE);
+					if (ThePlayerList && ThePlayerList->getLocalPlayer())
+						ev.setPlayerIndex(ThePlayerList->getLocalPlayer()->getPlayerIndex());
+					TheAudio->addAudioEvent(&ev);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAY_SOUND_AS_IF_IT_WAS_AN_EVA_EVENT_WITH_SUBTITLE" || sym == "PLAY_SOUND_AS_AI_COCOMMANDER_DIALOG_WITH_SUBTITLE")
+		{
+			const AsciiString &evName = actStr(a, 0);
+			const AsciiString &subKey = actStr(a, 1);
+			const Real subSec = actReal(a, 2, 0.0f);
+			if (evName.isNotEmpty() && st.disabledSoundEvents.count(toLowerStr(evName.str())) == 0)
+			{
+				notifyAudioPlayed(evName);
+				RA3AudioSettings4::notifyEvaEventPlayed(evName.str(), nullptr);
+				if (subKey.isNotEmpty())
+				{
+					// SettingsCommon.xml <UISubtitleDisplay HoldTime="20s">
+					const UnsignedInt holdFrames = subSec > 0.0f
+						? static_cast<UnsignedInt>(std::ceil(subSec * LOGICFRAMES_PER_SECOND))
+						: static_cast<UnsignedInt>(20u * LOGICFRAMES_PER_SECOND);
+					RA3Tutorial::showSubtitle(subKey.str(), holdFrames);
+				}
+				if (TheAudio)
+				{
+					AudioEventRTS ev(evName);
+					ev.setIsLogicalAudio(TRUE);
+					if (ThePlayerList && ThePlayerList->getLocalPlayer())
+						ev.setPlayerIndex(ThePlayerList->getLocalPlayer()->getPlayerIndex());
+					TheAudio->addAudioEvent(&ev);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "PLAY_SOUND_EFFECT_AT")
+		{
+			const AsciiString &evName = actStr(a, 0);
+			Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+			if (evName.isNotEmpty() && st.disabledSoundEvents.count(toLowerStr(evName.str())) == 0)
+			{
+				notifyAudioPlayed(evName);
+				if (TheAudio)
+				{
+					AudioEventRTS ev(evName);
+					if (wp)
+						ev.setPosition(wp->getLocation());
+					TheAudio->addAudioEvent(&ev);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SOUND_PLAY_NAMED")
+		{
+			const AsciiString &evName = actStr(a, 0);
+			Object *u = resolveUnit(actStr(a, 1));
+			if (evName.isNotEmpty() && st.disabledSoundEvents.count(toLowerStr(evName.str())) == 0)
+			{
+				notifyAudioPlayed(evName);
+				if (TheAudio)
+				{
+					AudioEventRTS ev(evName);
+					if (u)
+						ev.setObjectID(u->getID());
+					TheAudio->addAudioEvent(&ev);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SOUND_DISABLE_TYPE")
+		{
+			if (actStr(a, 0).isNotEmpty())
+				st.disabledSoundEvents.insert(toLowerStr(actStr(a, 0).str()));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SOUND_ENABLE_TYPE")
+		{
+			if (actStr(a, 0).isNotEmpty())
+				st.disabledSoundEvents.erase(toLowerStr(actStr(a, 0).str()));
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SOUND_ENABLE_ALL")
+		{
+			st.disabledSoundEvents.clear();
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SOUND_AMBIENT_PAUSE" || sym == "SUSPEND_BACKGROUND_SOUNDS")
+		{
+			if (TheAudio)
+				TheAudio->pauseAmbient(TRUE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "SOUND_AMBIENT_RESUME" || sym == "RESUME_BACKGROUND_SOUNDS")
+		{
+			if (TheAudio)
+				TheAudio->pauseAmbient(FALSE);
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MUSIC_SET_TRACK")
+		{
+			const AsciiString &track = actStr(a, 0);
+			if (track.isNotEmpty())
+			{
+				if (!RA3Music::event(track.str()) && TheAudio)
+				{
+					AudioEventRTS ev(track);
+					TheAudio->addAudioEvent(&ev);
+				}
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MUSIC_SET_VOLUME")
+		{
+			if (TheAudio)
+			{
+				const Real raw = actReal(a, 0, 100.0f);
+				const Real vol = std::max(0.0f, std::min(1.0f, raw > 1.0f ? raw / 100.0f : raw));
+				TheAudio->setVolume(vol, AudioAffect_Music);
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "AUDIO_POP_MUSIC")
+		{
+			RA3AudioSettings4::resumeDynamicSystem();
+			return ActiveSeqRun::WAIT_NONE;
+		}
+
+		if (sym == "MOVIE_PLAY_FULLSCREEN")
+		{
+			const AsciiString &movie = actStr(a, 0);
+			if (movie.isNotEmpty())
+			{
+				if (TheGlobalData && TheGlobalData->m_headless)
+					RA3Tutorial::notifyMovieFinished(movie.str());
+				else
+					RA3Tutorial::playRadarMovie(movie.str());
+			}
+			return ActiveSeqRun::WAIT_NONE;
+		}
 	}
 
 	if (st.loggedUnknownActions.insert(sym.str()).second)
@@ -4676,7 +8899,7 @@ Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void
 			default: catName = "Attack"; break;
 		}
 		if (TheGlobalData && TheGlobalData->m_ra3Only)
-			RA3Tutorial::defineObjective(id.str(), titleKey.str(), descKey.str(), catName, isBonus != FALSE);
+			RA3Tutorial::defineObjective(id.str(), titleKey.str(), descKey.str(), catName, isBonus != FALSE, /*initialActive=*/true);
 	}
 	return TRUE;
 }
@@ -4834,7 +9057,7 @@ Bool isBuildingAllowedForPlayer(const Player *player, const ThingTemplate *tmpl)
 	return it->second.count(norm) == 0 ? TRUE : FALSE;
 }
 
-Bool isUpgradeAllowedForPlayer(const Player *player, const UpgradeTemplate *upg)
+Bool isUpgradeAllowedForPlayer(const Player *player, const RA3UpgradeTemplate *upg)
 {
 	if (!player || !upg)
 		return TRUE;
@@ -4859,6 +9082,16 @@ Int specialPowerAvailabilityForPlayer(const Player *player, const char *powerNam
 	return (pIt != it->second.end()) ? pIt->second : static_cast<Int>(POWER_AVAIL_AVAILABLE);
 }
 
+Bool campaignScriptsP5On()
+{
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+		return FALSE;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD");
+	if (old && old[0] == '1')
+		return FALSE;
+	return TRUE;
+}
+
 void collectReferencedAssets(std::vector<AsciiString> &outObjects, std::vector<AsciiString> &outUpgrades)
 {
 	outObjects.clear();
@@ -4873,6 +9106,33 @@ void collectReferencedAssets(std::vector<AsciiString> &outObjects, std::vector<A
 			continue;
 		scanScriptAssets(sl->getScript(), objs, upgrades);
 		scanGroupAssets(sl->getScriptGroup(), objs, upgrades);
+	}
+	if (RA3CampaignData5::campaignData5On())
+	{
+		const char *wm = RA3CampaignData5::waypointMarkerTemplateName();
+		if (wm && *wm)
+			objs.insert(wm);
+	}
+	if (campaignScriptsP5On())
+	{
+		const NameKeyType unitTypeKeys[8] = {
+			TheKey_teamUnitType1, TheKey_teamUnitType2, TheKey_teamUnitType3, TheKey_teamUnitType4,
+			TheKey_teamUnitType5, TheKey_teamUnitType6, TheKey_teamUnitType7, TheKey_teamTransport
+		};
+		for (Int t = 0; t < TheSidesList->getNumTeams(); ++t)
+		{
+			TeamsInfo *ti = TheSidesList->getTeamInfo(t);
+			Dict *d = ti ? ti->getDict() : nullptr;
+			if (!d)
+				continue;
+			for (size_t k = 0; k < 8; ++k)
+			{
+				Bool exists = FALSE;
+				const AsciiString tn = d->getAsciiString(unitTypeKeys[k], &exists);
+				if (exists && tn.isNotEmpty() && !tn.startsWithNoCase("_OBJECT LIST_"))
+					objs.insert(tn.str());
+			}
+		}
 	}
 	for (const std::string &s : objs)
 		outObjects.push_back(AsciiString(s.c_str()));
@@ -4943,7 +9203,7 @@ void update()
 	}
 }
 
-void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID)
+void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, ObjectID sourceID, const Coord3D *targetPos)
 {
 	if (!player || powerName.isEmpty())
 		return;
@@ -4953,6 +9213,18 @@ void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, O
 	st.triggeredPowers[pIdx].insert(norm);
 	if (sourceID != INVALID_ID)
 		st.triggeredPowersFromUnit[std::make_pair(pIdx, sourceID)].insert(norm);
+	if (campaignScriptsP5On())
+	{
+		if (targetPos)
+		{
+			st.triggeredPowersAtPos[pIdx].push_back(std::make_pair(norm, *targetPos));
+		}
+		else if (sourceID != INVALID_ID && TheGameLogic)
+		{
+			if (Object *src = TheGameLogic->findObjectByID(sourceID))
+				st.triggeredPowersAtPos[pIdx].push_back(std::make_pair(norm, effectiveObjectPosition(src)));
+		}
+	}
 }
 
 void notifyObjectKilled(Object *victim, Object *killer)
@@ -4964,6 +9236,11 @@ void notifyObjectKilled(Object *victim, Object *killer)
 	const Int vicOwner = victim->getControllingPlayer() ? victim->getControllingPlayer()->getPlayerIndex() : -1;
 	if (vicOwner >= 0)
 		st.lostObjectTypes[vicOwner].insert(vicNorm);
+	if (victim->isKindOf(KINDOF_STRUCTURE) && RA3AI::campaignSkirmishAINew())
+	{
+		if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(victim->getControllingPlayer()))
+			ra3ai->noteStructureLost(victim);
+	}
 
 	if (killer && killer->getTemplate())
 	{
@@ -4979,13 +9256,147 @@ void notifyObjectKilled(Object *victim, Object *killer)
 				++r.count;
 			}
 		}
+
+		if (campaignScriptsP5On())
+		{
+			if (kilOwner >= 0)
+			{
+				st.killedTypesByPlayer[kilOwner][vicNorm] += 1;
+				if (victim->getName().isNotEmpty())
+					st.killedNamedUnitsByPlayer[kilOwner].insert(normalizeScriptKey(victim->getName()));
+				for (const auto &refKv : st.unitRefs)
+					if (refKv.second == victim->getID())
+						st.killedNamedUnitsByPlayer[kilOwner].insert(refKv.first);
+				if (vicOwner >= 0 && victim->isKindOf(KINDOF_STRUCTURE))
+					st.destroyedBuildingsByPlayerPair[std::make_pair(kilOwner, vicOwner)] += 1;
+			}
+			if (victim->getName().isNotEmpty())
+				st.namedDestroyedByTypes[normalizeScriptKey(victim->getName())].insert(kilNorm);
+			for (const auto &refKv : st.unitRefs)
+				if (refKv.second == victim->getID())
+					st.namedDestroyedByTypes[refKv.first].insert(kilNorm);
+			if (killer->getName().isNotEmpty())
+				st.killedTypesByNamedUnit[normalizeScriptKey(killer->getName())][vicNorm] += 1;
+			for (const auto &refKv : st.unitRefs)
+				if (refKv.second == killer->getID())
+					st.killedTypesByNamedUnit[refKv.first][vicNorm] += 1;
+		}
 	}
+}
+
+void notifyObjectDamaged(Object *victim, Object *attacker)
+{
+	if (!campaignScriptsP5On() || !victim || !attacker || victim == attacker)
+		return;
+	MapScriptState &st = state();
+	st.attackedUnits.insert(victim->getID());
+	const Int atkOwner = attacker->getControllingPlayer() ? attacker->getControllingPlayer()->getPlayerIndex() : -1;
+	const Int vicOwner = victim->getControllingPlayer() ? victim->getControllingPlayer()->getPlayerIndex() : -1;
+	if (atkOwner >= 0)
+	{
+		st.unitAttackedByPlayers[victim->getID()].insert(atkOwner);
+		if (vicOwner >= 0 && vicOwner != atkOwner)
+			st.playerAttackedByPlayers[vicOwner].insert(atkOwner);
+	}
+	if (attacker->getTemplate())
+	{
+		const std::string atkNorm = RA3Tutorial::normalizeName(attacker->getTemplate()->getName().str());
+		if (!atkNorm.empty())
+			st.unitAttackedByTypes[victim->getID()].insert(atkNorm);
+	}
+}
+
+void notifyObjectBuilt(Player *builderPlayer, Object *createdObj)
+{
+	if (!campaignScriptsP5On() || !builderPlayer || !createdObj || !createdObj->getTemplate())
+		return;
+	MapScriptState &st = state();
+	const Int pIdx = builderPlayer->getPlayerIndex();
+	const std::string norm = RA3Tutorial::normalizeName(createdObj->getTemplate()->getName().str());
+	if (!norm.empty())
+	{
+		st.builtTypesByPlayer[pIdx].insert(norm);
+		st.builtCountsByPlayer[pIdx][norm] += 1;
+	}
+}
+
+void setHasRA3ScriptsForTest(Bool on)
+{
+	state().hasRA3 = on;
+}
+
+Int getCounterValue(const char *counterName)
+{
+	const MapScriptState &st = state();
+	const auto it = st.counters.find(normalizeScriptKey(counterName));
+	return (it != st.counters.end()) ? it->second : 0;
+}
+
+Bool evaluateConditionForTest(Condition *c)
+{
+	return evaluateRA3Condition(c);
+}
+
+void executeActionForTest(ScriptAction *a)
+{
+	executeSingleRA3Action(a, nullptr);
+}
+
+Bool isScriptFlagSet(const char *flagName)
+{
+	if (!flagName || !*flagName)
+		return FALSE;
+	const MapScriptState &st = state();
+	const auto it = st.flags.find(normalizeScriptKey(AsciiString(flagName)));
+	return (it != st.flags.end() && it->second) ? TRUE : FALSE;
+}
+
+Object *findNamedObject(const char *objectName)
+{
+	if (!objectName || !*objectName)
+		return nullptr;
+	return resolveUnit(AsciiString(objectName));
+}
+
+void setSidePersonalityForTest(const char *playerName, const char *personality)
+{
+	Player *p = resolvePlayer(AsciiString(playerName ? playerName : ""));
+	if (!p)
+		return;
+	MapScriptState &st = state();
+	if (!personality || !*personality || _stricmp(personality, "clear") == 0)
+		st.testPlayerPersonalities.erase(p->getPlayerIndex());
+	else
+		st.testPlayerPersonalities[p->getPlayerIndex()] = personality;
+	if (RA3AI::campaignSkirmishAINew() && personality && *personality && _stricmp(personality, "clear") != 0)
+	{
+		if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(p))
+			ra3ai->setPersonalityOverride(personality);
+	}
+}
+
+Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard)
+{
+	Script *s = newInstance(Script);
+	s->setActive(true);
+	s->setEasy(easy != FALSE);
+	s->setNormal(normal != FALSE);
+	s->setHard(hard != FALSE);
+	const Bool matches = scriptMatchesDifficulty(s);
+	deleteInstance(s);
+	return matches;
 }
 
 void notifyObjectReplaced(Object *oldObj, Object *newObj)
 {
 	if (!oldObj || !newObj)
 		return;
+	if (RA3AI::campaignSkirmishAINew())
+	{
+		for (RA3AIPlayer *ra3ai : RA3AIPlayer::livePlayers())
+			if (ra3ai)
+				ra3ai->onObjectReplaced(oldObj, newObj);
+	}
 	MapScriptState &st = state();
 	const ObjectID oldID = oldObj->getID();
 	const ObjectID newID = newObj->getID();
@@ -5061,9 +9472,11 @@ void notifyAudioPlayed(const AsciiString &eventName)
 		const std::string subKey = "DIALOGEVENT:" + upperEv;
 		Bool exists = FALSE;
 		const UnicodeString subText = TheGameText->fetch(subKey.c_str(), &exists);
-		if (exists && !subText.isEmpty())
+		// Retail 0x00AC4BF0 / 0x00AC4CB0 + UIComponentInGameText.xml (SubtitleStringExclusionChar="*") + SettingsCommon.xml (HoldTime="20s"):
+		// DIALOGEVENT:* strings with leading '*' are mission dialog subtitles (unit barks without '*' are excluded), held for 20s in the 8-line scrolling box.
+		if (exists && !subText.isEmpty() && subText.str()[0] == L'*')
 		{
-			const UnsignedInt holdFrames = std::min<UnsignedInt>(durFrames + LOGICFRAMES_PER_SECOND, 20u * LOGICFRAMES_PER_SECOND);
+			const UnsignedInt holdFrames = std::max<UnsignedInt>(durFrames + LOGICFRAMES_PER_SECOND, 20u * LOGICFRAMES_PER_SECOND);
 			RA3Tutorial::showSubtitle(subKey.c_str(), holdFrames);
 		}
 	}
@@ -5072,11 +9485,26 @@ void notifyAudioPlayed(const AsciiString &eventName)
 void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3D *targetPos)
 {
 	MapScriptState &st = state();
-	if (!st.hasRA3)
+	if (!st.hasRA3 && !RA3AI::campaignSkirmishAINew())
 		return;
 
 	Player *local = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	const Int localIdx = local ? local->getPlayerIndex() : 0;
+
+	auto forwardToCoOpAI = [&](Int dir, Int beacon, const Coord3D *posPtr, ObjectID tid)
+	{
+		if (!RA3AI::campaignSkirmishAINew() || !local || !local->getDefaultTeam())
+			return;
+		for (RA3AIPlayer *ra3ai : RA3AIPlayer::livePlayers())
+		{
+			if (!ra3ai || !ra3ai->ownerPlayer() || ra3ai->ownerPlayer() == local)
+				continue;
+			if (ra3ai->ownerPlayer()->getRelationship(local->getDefaultTeam()) != ALLIES)
+				continue;
+			if (ra3ai->isCoopAllowed() || (ra3ai->getPersonality() && ra3ai->getPersonality()->coopPersonality))
+				ra3ai->setStrategicDirective(dir, beacon, posPtr, tid);
+		}
+	};
 
 	if (order.isEmpty() || order.compareNoCase("normal") == 0)
 	{
@@ -5084,6 +9512,7 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 		st.coopOrder = "normal";
 		st.coopHasPos = FALSE;
 		st.coopOrderTargetID = INVALID_ID;
+		forwardToCoOpAI(RA3AIPlayer::DIR_NORMAL, RA3AIPlayer::BEACON_INVALID, nullptr, INVALID_ID);
 		return;
 	}
 
@@ -5106,7 +9535,27 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 		}
 	}
 
-	dispatchCoOpAIUnitsNow(TRUE);
+	Int dir = RA3AIPlayer::DIR_ASSAULT;
+	Int beacon = RA3AIPlayer::BEACON_ASSAULT;
+	if (order.compareNoCase("holdPosition") == 0 || order.compareNoCase("HOLD_POSITION") == 0)
+	{
+		dir = RA3AIPlayer::DIR_HOLD_POSITION;
+		beacon = RA3AIPlayer::BEACON_HOLD_POSITION;
+	}
+	else if (order.compareNoCase("holdObject") == 0 || order.compareNoCase("HOLD_OBJECT") == 0)
+	{
+		dir = RA3AIPlayer::DIR_HOLD_OBJECT;
+		beacon = RA3AIPlayer::BEACON_HOLD_OBJECT;
+	}
+	else if (order.compareNoCase("help") == 0 || order.compareNoCase("HELP") == 0)
+	{
+		dir = RA3AIPlayer::DIR_HELP;
+		beacon = RA3AIPlayer::BEACON_INVALID;
+	}
+	forwardToCoOpAI(dir, beacon, st.coopHasPos ? &st.coopOrderPos : targetPos, targetID);
+
+	if (st.hasRA3)
+		dispatchCoOpAIUnitsNow(TRUE);
 }
 
 void notifyHotSpotActivated(const AsciiString &id)

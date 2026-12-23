@@ -1,0 +1,76 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// ---------------------------------------------------------------------------
+// RA3RedAlertManager.h -- Standalone 1:1 Red Alert 3 / Uprising per-player
+// RedAlert & Threat runtime manager (retail Player + 4728, sizeof=32B/36B,
+// vtable RA3 0x00C5B6BC / EP1 0x00C6D824, activate 0x008557A0, xfer 0x008397A0).
+// ---------------------------------------------------------------------------
+
+#pragma once
+
+#include "Common/GameCommon.h"
+#include "Common/Snapshot.h"
+
+class Object;
+class Player;
+class RA3RedAlertTemplate;
+class Xfer;
+
+class RA3RedAlertManager : public Snapshot
+{
+public:
+	explicit RA3RedAlertManager(Player *owner);
+	virtual ~RA3RedAlertManager();
+
+	void init(const RA3RedAlertTemplate *tmpl);
+	void updateOneSecond();
+
+	const RA3RedAlertTemplate *getTemplate() const { return m_template; }
+
+	Real getThreat() const { return m_threat; }
+	void setThreat(Real threat);
+	void addThreat(Real amount);
+	Int getThreatLevel() const;
+	Real getTechPointMultiplier() const;
+	void onUnitKilled(Player *loser, Real victimBuildCost);
+
+	Real getThreatModifier(Int attribute) const;
+
+	void activateRedAlert();
+	Bool isRedAlertActive() const { return m_redAlertStartFrame != 0; }
+	UnsignedInt getRedAlertStartFrame() const { return m_redAlertStartFrame; }
+	Real getRedAlertModifier(Int attribute) const;
+	Real getProductionCostScale() const;
+
+	Bool isStructureBuildingDisabled() const;
+	Bool isNonRepairabilityDisabled() const;
+	Bool isShowAllActive() const;
+	UnsignedInt getMaxDepositChunkSize() const;
+
+	// Snapshot
+	virtual void crc(Xfer *xfer) override;
+	virtual void xfer(Xfer *xfer) override;
+	virtual void loadPostProcess() override {}
+
+private:
+	Player *m_owner;
+	const RA3RedAlertTemplate *m_template;
+	Real m_threat;
+	UnsignedInt m_redAlertStartFrame;
+};

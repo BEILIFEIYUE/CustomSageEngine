@@ -409,21 +409,36 @@ void Win32Mouse::initCursorResources()
 							continue;
 						for (const char *folder : { "\\Data\\Data\\Cursors\\", "\\Data\\Cursors\\" })
 						{
-							AsciiString fname;
-							if (m_cursorInfo[cursor].numDirections > 1)
-								fname.format("%s%s%s%d.ani", gameDir->str(), folder, m_cursorInfo[cursor].textureName.str(), direction);
-							else
-								fname.format("%s%s%s.ani", gameDir->str(), folder, m_cursorInfo[cursor].textureName.str());
-							char path[_MAX_PATH];
-							strlcpy(path, fname.str(), ARRAY_SIZE(path));
-							for (char *c = path; *c; ++c)
-								if (*c == '/')
-									*c = '\\';
-							if (TheLocalFileSystem->doesFileExist(path))
-							{
-								cursorResources[cursor][direction] = LoadCursorFromFile(path);
-								loaded = cursorResources[cursor][direction] != nullptr;
+							if (loaded)
 								break;
+							for (const char *ext : { ".ani", ".cur" })
+							{
+								AsciiString fname;
+								if (m_cursorInfo[cursor].numDirections > 1)
+									fname.format("%s%s%s%d%s", gameDir->str(), folder, m_cursorInfo[cursor].textureName.str(), direction, ext);
+								else
+									fname.format("%s%s%s%s", gameDir->str(), folder, m_cursorInfo[cursor].textureName.str(), ext);
+								char path[_MAX_PATH * 2];
+								strlcpy(path, fname.str(), ARRAY_SIZE(path));
+								for (char *c = path; *c; ++c)
+									if (*c == '/')
+										*c = '\\';
+								wchar_t wpath[_MAX_PATH * 2];
+								if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, ARRAY_SIZE(wpath)) > 0 &&
+								    GetFileAttributesW(wpath) != INVALID_FILE_ATTRIBUTES)
+								{
+									cursorResources[cursor][direction] = LoadCursorFromFileW(wpath);
+									loaded = cursorResources[cursor][direction] != nullptr;
+									if (loaded)
+										break;
+								}
+								if (TheLocalFileSystem->doesFileExist(path))
+								{
+									cursorResources[cursor][direction] = LoadCursorFromFileA(path);
+									loaded = cursorResources[cursor][direction] != nullptr;
+									if (loaded)
+										break;
+								}
 							}
 						}
 					}

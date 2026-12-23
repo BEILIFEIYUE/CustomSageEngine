@@ -30,6 +30,7 @@
 #include "Common/SageAudio.h"
 #include "Common/SagePathMusic.h"
 #include "Common/file.h"
+#include "GameClient/RA3AudioSettings4.h"
 #include "GameLogic/GameLogic.h"
 
 #include <algorithm>
@@ -275,7 +276,9 @@ bool Music::run(int event, const char *name, bool always)
 	if (!always && m_event == name && !m_ended)
 		return true;
 	const int node = m_state->trigger(event, &randomBelow);
-	if (node >= 0)
+	if (node == -2 && Sage::PathMusicMap::pathMusicDecodeNewOn())
+		stop(FADE_MS);
+	else if (node >= 0)
 		startPath(node, name);
 	return true;
 }
@@ -377,9 +380,25 @@ void Music::feed(const Sage::MusicOutput *out)
 	m_waiting = waiting;
 	for (int guard = 0; !m_ended && waiting + m_inFlight < AHEAD && guard < 8; ++guard)
 	{
-		int node = m_start >= 0 ? m_start : m_state->next(m_cursor, CONTROL);
-		m_start = -1;
-		node = m_state->playable(node, CONTROL);
+		int node = -1;
+		if (Sage::PathMusicMap::pathMusicDecodeNewOn())
+		{
+			if (m_start >= 0)
+			{
+				node = m_start;
+				m_start = -1;
+			}
+			else
+			{
+				node = m_state->stepNext(&randomBelow);
+			}
+		}
+		else
+		{
+			node = m_start >= 0 ? m_start : m_state->next(m_cursor, CONTROL);
+			m_start = -1;
+			node = m_state->playable(node, CONTROL);
+		}
 		if (node < 0)
 		{
 			m_ended = true;
@@ -448,9 +467,9 @@ void Music::update()
 		m_fading.clear();
 		return;
 	}
-	// a game starting stops the music
+	// a game starting stops shell music only when the in-game dynamic PathMusic state machine is disabled
 	const bool inGame = TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame();
-	if (inGame && !m_wasInGame && !m_event.empty())
+	if (inGame && !m_wasInGame && !m_event.empty() && !RA3AudioSettings4::pathMusicDynamicOn())
 		stop(FADE_MS);
 	m_wasInGame = inGame;
 
@@ -521,8 +540,11 @@ RA3Music::Status Music::status() const
 	RA3Music::Status s;
 	s.event = m_event;
 	s.output = m_sink != nullptr;
-	s.node = m_playing;
-	s.sample = m_playing >= 0 && static_cast<size_t>(m_playing) < m_map.nodes().size() ? m_map.nodes()[m_playing].sample : -1;
+	int activeNode = m_playing;
+	if (activeNode < 0 && !m_ended && Sage::PathMusicMap::pathMusicDecodeNewOn())
+		activeNode = (m_cursor >= 0) ? m_cursor : m_start;
+	s.node = activeNode;
+	s.sample = activeNode >= 0 && static_cast<size_t>(activeNode) < m_map.nodes().size() ? m_map.nodes()[activeNode].sample : -1;
 	s.seconds = m_playedMs / 1000.0;
 	s.queued = m_waiting + m_inFlight;
 	s.played = m_played;

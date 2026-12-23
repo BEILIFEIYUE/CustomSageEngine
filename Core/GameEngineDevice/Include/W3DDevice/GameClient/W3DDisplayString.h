@@ -77,6 +77,7 @@ public:
 	virtual void notifyTextChanged() override;							///< called when text contents change
 	virtual void draw( Int x, Int y, Color color, Color dropColor ) override;  ///< render text
 	virtual void draw( Int x, Int y, Color color, Color dropColor, Int xDrop, Int yDrop ) override;  ///< render text with the drop shadow being at the offsets passed in
+	virtual void drawOutlined( Int x, Int y, Color color, Color outlineColor ) override;  ///< render text with an 8-neighbor 1px outline
 	virtual void getSize( Int *width, Int *height ) override;		///< get render size
 	virtual Int	getWidth( Int charPos = -1) override;
 	virtual void setWordWrap( Int wordWrap ) override;						///< set the word wrap width
@@ -93,6 +94,7 @@ protected:
 	void usingResources( UnsignedInt frame );  /**< call this whenever display
 																						 resources are in use */
 	void computeExtents();  ///< compupte text width and height
+	void drawImpl( Int x, Int y, Color color, Color dropColor, Int xDrop, Int yDrop, Bool outlined );
 
 	Render2DSentenceClass m_textRenderer;  ///< for drawing text
 	Render2DSentenceClass m_textRendererHotKey;  ///< for drawing text
@@ -106,6 +108,7 @@ protected:
 	ICoord2D m_textPos;  ///< current text pos set in text renderer
 	Color m_currTextColor,  ///< current color used in text renderer
 				m_currDropColor;  ///< current color used for shadow in text
+	Bool m_currOutlined;		///< whether cached quads were built with 8-neighbor outline
 	ICoord2D m_size;				///< (width,height) size of rendered text
 	IRegion2D m_clipRegion; ///< the clipping region for text
 	UnsignedInt m_lastResourceFrame;  ///< last frame resources were used on

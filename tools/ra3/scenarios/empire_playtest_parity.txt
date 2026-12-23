@@ -1,0 +1,219 @@
+# empire_playtest_parity: Automated RA3 1.12 parity verification for Empire items E1-E20 (rules 4, map_mp_2_feasel1).
+# Verifies binary (d) and INI (ini, DIFFBIND=OK) parity across:
+# - E1 & E20: Jet Tengu, Chopper-VX, Burst Drone, Sky-Wing movers & Sky-Wing airborne weapon firing
+# - E2: Nanocore UnpackReplaceSelf re-trigger cancels prior approach target & stays clickable in UI
+# - E3: Imperial Warrior Banzai CHARGING force-attack ground uses Katana (no FIRING_A rifle firing)
+# - E4 & E5: Surfaced Yari moves immediately on water without resubmerging first; surface ship paths straight over submerged sub without detour
+# - E6 & E7: Yuriko lifted ground unit STUNNED_FLAILING (animpaused no) & anti-air AirborneKiller kills enemy aircraft without self-damage
+# - E9: Rocket Angel paralysis whip continuous laser & EMP disable
+# - E11, E12, E13: Tankbuster/King Oni ground attack, Tsunami PER_SHOT scatter, Wave-Force PrematureDischarge line damage
+# - E14: Shogun Battleship rear turret fires independently in rear 180-degree arc without turning hull
+# - E15: VX force-attacking aircraft on ground aborts chase upon transforming to Chopper-VX (AG-only)
+# - E16: Japan Engineer sprint exit exhaustion (PACKING_TYPE_1 + PARALYZED) keeps panting animation unpaused
+# - E17: Empire structure unpacking on water settles OVER_WATER platform from frame 0
+# - E18 & E19: Empire Nanocore production in ConYard shows overhead queue bar & greys sidebar structure buttons
+# Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
+
+timebase: 15
+messages: on
+faction: Japan Allies
+0: anchor at 1520 1980
+0: money 50000
+0: lua tests.game.empire_playtest_parity
+
+# --- Base & UI (E18, E19) + Unpack Re-trigger (E2) + Water Platform (E17) ---
+0: spawn jcy me JapanConstructionYard near start 200 300 facing 270
+0: spawn jpp_base me JapanPowerPlant near start 480 300 facing 270
+0: spawn egg_land me JapanPowerPlantEgg near start -170 0 facing 0
+0: spawn egg_wat me JapanPowerPlantEgg at 450 1550 facing 0 onwater
+
+# --- Imperial Warrior Banzai Ground Attack (E3) & Engineer Sprint Panting (E16) ---
+0: spawn iw me JapanAntiInfantryInfantry near start -350 200 facing 0
+0: spawn jeng me JapanEngineer near start -350 50 facing 0
+
+# --- Yuriko Ground Flail (E6) & Anti-Air Kill (E7) ---
+0: spawn yk1 me JapanCommandoTech1 near start -650 300 facing 0
+0: spawn gt_vic enemy AlliedAntiVehicleVehicleTech1 near yk1 150 0 facing 180
+0: spawn yk2 me JapanCommandoTech1 near start -650 -100 facing 0
+0: spawn air_vic enemy AlliedAntiGroundAircraft near yk2 135 0 facing 180
+
+# --- Rocket Angel Whip (E9), Tankbuster/KingOni Ground Laser (E11), Wave-Force Premature (E13) ---
+0: spawn ra me JapanAntiVehicleInfantryTech3 near start -350 -250 facing 0
+0: spawn ra_vic enemy AlliedAntiVehicleVehicleTech1 near ra 120 0 facing 180
+0: spawn tb me JapanAntiVehicleInfantry near start -50 -250 facing 0
+0: spawn ko me JapanAntiVehicleVehicleTech3 near start -50 -350 facing 0
+0: spawn wf me JapanAntiStructureVehicle near start 250 -250 facing 0
+0: spawn wf_vic enemy AlliedAntiVehicleVehicleTech1 near wf 320 0 facing 180
+
+# --- Transformers & Movers (E1, E15, E20) on clear corridors ---
+0: spawn tengu me JapanAntiInfantryVehicle near start 0 430 facing 0
+0: spawn bd me JapanScoutInfantry near start 0 510 facing 0
+0: spawn vx me JapanAntiAirVehicleTech1 near start 550 -400 facing 0
+0: spawn vx3 me JapanAntiAirVehicleTech1 near start 350 -520 facing 0
+0: spawn vx_jet enemy AlliedFighterAircraft near vx3 430 0 facing 180
+0: spawn sw me JapanAntiAirShip at 350 2150 facing 90 onwater
+0: spawn sw_vic enemy AlliedAntiNavyShipTech1 at 510 2150 facing 270 onwater
+
+# --- Submarines (E4, E5) & Shogun Rear Turret (E14) ---
+0: spawn yari_surf me JapanNavyScoutShip at 350 1800 facing 90 onwater
+0: spawn surf_dummy enemy AlliedAntiNavyShipTech1 at 520 1800 facing 270 onwater
+0: spawn yari_sub enemy JapanNavyScoutShip at 350 1300 facing 90 onwater
+0: spawn nag me JapanAntiVehicleShip at 220 1300 facing 0 onwater
+0: spawn shogun me JapanAntiStructureShip at 680 1250 facing 90 onwater
+0: spawn shogun_rear enemy AlliedAntiNavyShipTech1 at 680 880 facing 90 onwater
+
+0: everyone stance HOLD_FIRE
+2: all stop
+3: gt_vic stop
+3: air_vic stop
+3: ra_vic stop
+3: wf_vic stop
+3: vx_jet stop
+3: sw_vic stop
+3: surf_dummy stop
+3: yari_sub stop
+3: shogun_rear stop
+
+# E18 & E19: Queue JapanPowerPlantEgg in jcy (jpp_base provides Power Plant prereq so JapanBaseDefenseEgg is available!)
+5: jcy produce JapanPowerPlantEgg
+
+# E2: Issue unpack far south (y - 300), then at frame 16 re-issue unpack north (y + 140) on clear grass WITHOUT cancelling first!
+6: egg_land uiability RA3_SpecialPower_UnpackReplaceSelf near start -170 -300 facing 0
+16: egg_land uiability RA3_SpecialPower_UnpackReplaceSelf near start -170 140 facing 0
+
+# E17: Unpack egg_wat on water right where it floats
+6: egg_wat ability RA3_SpecialPower_UnpackReplaceSelf at 450 1550 facing 0
+10: find jpp_wat JapanPowerPlant at 450 1550
+11: expect jpp_wat status UNDER_CONSTRUCTION
+11: expect jpp_wat condition OVER_WATER
+
+# E3: Imperial Warrior Banzai + force-attack ground -> uses Bonzai katana (WEAPON_UPGRADED_02 + USER_1, 1-shot 1.0s melee swing at range 15, NOT 5-shot rifle burst at range 150)
+8: iw ability RA3_SpecialPower_JapanAntiInfantryInfantryBonzai
+13: measure iw
+15: iw attackground near iw 80 0
+24: expect iw status WEAPON_UPGRADED_02
+24: expect iw condition USER_1
+24: expect iw shots == 0
+
+# E16: Japan Engineer sprint (10s = 150 frames -> BusyDurationOnExit 3s = 45 frames at frame ~160..200)
+8: jeng ability RA3_SpecialPower_JapanEngineerSprint
+
+# E6 & E7: Yuriko attacks ground tank (lift + flail) and airborne Vindicator (slam kill once airborne)
+15: yk1 attack gt_vic
+32: expect air_vic airborne
+33: yk2 attack air_vic
+
+# E9: Rocket Angel toggles whip and attacks ra_vic
+8: ra ability RA3_SpecialPower_ToggleLockDownGun
+18: ra attack ra_vic
+
+# E11 & E13: Tankbuster/King Oni force-attack ground; Wave-Force charges on wf_vic (4.0s PreAttackDelay) & discharges prematurely at ~40%
+15: tb attackground near tb 120 0
+15: ko attackground near ko 100 0
+15: wf attack wf_vic
+48: wf ability RA3_SpecialPower_JASV_FireKiCannon
+
+# E1 & E20: Tengu, VX, Sky-Wing transform to airborne mode
+8: tengu ability RA3_SpecialPower_JAIV_Transform
+8: vx ability RA3_SpecialPower_JAAVT1_Transform
+8: sw ability RA3_SpecialPower_JAAS_Transform
+
+# E15: Striker-VX (vx3, ground AA-only) force-attacks out-of-range airborne vx_jet, then transforms ONCE to Chopper-VX (AG-only) -> aborts chase!
+34: expect vx_jet airborne
+35: vx3 forceattack vx_jet
+42: vx3 ability RA3_SpecialPower_JAAVT1_Transform
+
+# E4 & E5: Yari attacks surf_dummy to surface, then stops and moves while SURFACED; Naginata moves straight over submerged yari_sub
+8: yari_surf attack surf_dummy
+8: measure nag
+10: nag move at 500 1300
+
+# E14: Shogun Battleship facing 90 (north) attacks shogun_rear at (680, 880) (due south = 270, rear 180-degree arc!)
+10: measure shogun vs shogun_rear
+12: shogun attack shogun_rear
+
+# --- Mid-run Checks ---
+# E3: Imperial Warrior ran up to melee range of ground point (+80) and swung katana (1..2 shots, never 5-shot rifle burst from range 150)
+45: measure iw report
+45: expect iw shots >= 1
+45: expect iw shots <= 2
+
+# E6: gt_vic is lifted, STUNNED_FLAILING, and animation is NOT paused despite HELD/disabled
+45: expect gt_vic status LIFTED_INTO_AIR
+45: expect gt_vic condition STUNNED_FLAILING
+45: expect gt_vic animpaused no
+
+# E9: Rocket Angel paralyzes ra_vic
+55: expect ra_vic disabled EMP
+
+# E4: By frame 55 yari_surf is SURFACED; stop it and order a water move while SURFACED (before 3s resubmerge!)
+55: expect yari_surf status SURFACED
+56: yari_surf stop
+58: measure yari_surf
+59: yari_surf move at 350 1980
+
+# E13: Wave-Force premature discharge fired at ~frame 50 and dealt scaled partial-charge damage (< 480, well before full 4s charge at ~85!)
+62: expect wf_vic health < 480
+62: expect wf_vic health > 50
+
+# E1 & E20: Tengu, Burst Drone, VX, Sky-Wing airborne movement & Sky-Wing airborne gun firing at sw_vic!
+45: expect tengu airborne
+45: expect vx airborne
+45: expect sw airborne
+46: measure tengu
+46: measure bd
+47: tengu move near tengu 250 0
+47: bd move near bd 250 0
+47: measure sw vs sw_vic
+48: sw attack sw_vic
+
+# E7: Yuriko slammed airborne air_vic to the ground and killed it without taking self-damage (max HP 350)
+75: expect air_vic dead
+75: expect yk2 alive
+75: expect yk2 health = 350
+
+# E15: By frame 80 vx3 is airborne in Chopper-VX mode; start measuring vx3 to verify it does NOT fly toward vx_jet!
+80: expect vx3 airborne
+82: measure vx3
+
+# E2: egg_land unpacked at the SECOND target (north: near start -170 140), NOT the cancelled first target (south: near start -170 -300)!
+90: expect objects JapanPowerPlant >= 3
+90: find jpp_land JapanPowerPlant near start -170 140
+91: expect jpp_land distance near start -170 140 < 40
+
+# E5: Naginata sailed straight east from (220,1300) to (500,1300) right over submerged yari_sub at (350,1300) without detouring!
+95: measure nag report
+95: expect nag distance at 500 1300 < 40
+95: expect nag moved < 300
+
+# E4: Surfaced Yari moved immediately north while SURFACED (before frame 95, well before 3s resubmerge)!
+95: measure yari_surf report
+95: expect yari_surf displacement > 120
+
+# E1: Tengu & Burst Drone moved cleanly at full speed with RA3Mover
+95: measure tengu report
+95: measure bd report
+95: expect tengu displacement > 120
+95: expect bd displacement > 100
+
+# E15: Chopper-VX (vx3) completely aborted chasing airborne vx_jet!
+130: measure vx3 report
+130: expect vx3 moved < 5
+
+# E20: Sky-Wing fired its airborne weapon (JapanAntiAirShipGun) at sw_vic and damaged it!
+145: measure sw report
+145: expect sw shots > 0
+145: expect sw_vic health < 1200
+
+# E14: Shogun Battleship's rear turret fired at shogun_rear in the rear 180-degree arc without turning hull (facing checked in Lua)!
+155: measure shogun report
+155: expect shogun shots > 0
+155: expect shogun moved < 2
+155: expect shogun_rear health < 1200
+
+# E16: Japan Engineer sprint expires at ~158 -> enters BusyDurationOnExit (PACKING_TYPE_1 + PARALYZED for 45 frames): animpaused is NO!
+170: expect jeng condition PACKING_TYPE_1
+170: expect jeng disabled PARALYZED
+170: expect jeng animpaused no
+
+185: quit

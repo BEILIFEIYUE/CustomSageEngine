@@ -1,0 +1,142 @@
+# phase4_audio_parity (Phase 4: Dynamic PathMusic State Machine, Global Audio/EVA/LOD & LargeGroupAudio, 0-CRC).
+# Verifies all 17 Phase 4 newly wired PC audio/music asset types (GGC_RA3_PATH_MUSIC_DYNAMIC_OLD,
+# GGC_RA3_AUDIO_SETTINGS_P4_OLD) and LargeGroupAudioClientUpdate 4-grid hysteresis (0x9283C0) in d and o modes:
+#  1. All 17 Phase 4 asset types loaded: EvaSettings (1100 / 400), AnimationSoundSettings (75), AudioLOD (2: 20/35),
+#     LargeGroupAudioMap (1: Size=250, StartThreshold=5, StopThreshold=4), PathMusicEventSet (2),
+#     PathMusicGameDynamicStateSet (8), PathMusicGameDynamicState (>=23), PathMusicGameDynamicTransition (34),
+#     and all 9 instantiated MusicScriptConditionNugget_* types (77 total condition instances).
+#  2. 0x9169A0 + 0x916830 GameStart initialization: fires FactionDataPathMusicEvent (SetPlayerAllied) and binds
+#     STANDARD state set (Standard_Full) entering states[0] BaseBuilding (Base).
+#  3. 0x9283C0 LargeGroupAudioClientUpdate 4-grid hysteresis on JapanFinalSquadronAircraft:
+#     4 aircraft (< StartThreshold=5) silent -> 5th aircraft (>= 5) starts JAP_FinalSquadron_AirplaneGroupMoveLoopStereo
+#     -> 1 killed leaving 4 (>= StopThreshold=4) stays playing -> 2nd killed leaving 3 (< 4) stops loop.
+#  4. Live combat PathMusic transitions & negative controls:
+#     - 1v1 tank skirmish -> BaseBuilding to ThreatLevel1 (Threat1);
+#     - 3v3 tank engagement after 20s while OFF_SCREEN stays in ThreatLevel1 (0x844120 ON_SCREEN negative control),
+#       then panning camera ON_SCREEN transitions to GeneralCombat (Combat);
+#     - 0x9166C0 out-of-set transition abort: in ThreatAndCombat_NoLeadIn (which omits VacuumBombTragedy),
+#       VacuumBombIncrementalWeapon hitting 3 local structures aborts transition and stays in
+#       GeneralCombat; switching back to Standard_Full immediately enters VacuumBombTragedy (UpYoursSoviet);
+#     - Scripted state-set switch to Rushmore_Scuffle_Full enters GeneralScuffle (S_A06RushmoreTowerDown) and chains
+#       to ActionScuffle (S_A06SetSkirmishOn).
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn a1 me AlliedAntiVehicleVehicleTech1 at 1500 1960 facing 0
+0: spawn a2 me AlliedAntiVehicleVehicleTech1 at 1500 1985 facing 0
+0: spawn a3 me AlliedAntiVehicleVehicleTech1 at 1500 2010 facing 0
+0: spawn s1 enemy SovietAntiVehicleVehicleTech1 at 1610 1960 facing 180
+0: spawn s2 enemy SovietAntiVehicleVehicleTech1 at 1610 1985 facing 180
+0: spawn s3 enemy SovietAntiVehicleVehicleTech1 at 1610 2010 facing 180
+0: spawn p1 me AlliedPowerPlant at 1200 1650 facing 0
+0: spawn p2 me AlliedPowerPlant at 1260 1650 facing 0
+0: spawn p3 me AlliedPowerPlant at 1320 1650 facing 0
+0: spawn vbe enemy VacuumBombEffect at 200 200 facing 0
+0: spawn jf1 me JapanFinalSquadronAircraft at 1280 1800 facing 0
+0: spawn jf2 me JapanFinalSquadronAircraft at 1285 1805 facing 0
+0: spawn jf3 me JapanFinalSquadronAircraft at 1290 1800 facing 0
+0: spawn jf4 me JapanFinalSquadronAircraft at 1295 1805 facing 0
+0: everyone stance HOLD_FIRE
+5: pathmusic camera 1550 1985
+5: vbe kill
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 types = 17
+5: ifr4old GGC_RA3_PATH_MUSIC_DYNAMIC_OLD ifr4old GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 types = 0
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect audiop4 state_sets = 8
+5: ifr4old GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect audiop4 state_sets = 0
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect audiop4 states >= 23
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect audiop4 transitions = 34
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect audiop4 event_sets = 2
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect audiop4 conditions = 77
+5: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 audio_lods = 2
+5: ifr4old GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 audio_lods = 0
+5: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 large_group_maps = 1
+5: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 eva_scan_range = 1100
+5: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 eva_jump_dist = 400
+5: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 anim_dirty_dist = 75
+5: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lod_low_voices = 20
+5: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lod_high_voices = 35
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset Standard_Full
+5: ifr4old GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset none
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state BaseBuilding
+5: ifr4old GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state none
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic faction_event SetPlayerAllied
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard SetPlayerAllied
+5: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard Base
+5: ifr4old GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic noheard SetPlayerAllied
+# LargeGroupAudioMap 4-grid hysteresis: 4 < StartThreshold(5) -> silent
+5: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_units = 4
+5: expect audiop4 lga_playing = 0
+5: expect audiop4 lga_starts = 0
+6: spawn jf5 me JapanFinalSquadronAircraft near jf1 10 0 facing 0
+# 5 >= StartThreshold(5) -> starts group loop
+8: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_units = 5
+8: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_playing = 1
+8: ifr4old GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_playing = 0
+8: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_weight = 5
+8: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_starts = 1
+8: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect pathmusic lga_sound JAP_FinalSquadron_AirplaneGroupMoveLoopStereo
+8: jf5 kill
+# 4 >= StopThreshold(4) -> stays playing
+10: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_playing = 1
+10: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_weight = 4
+10: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_stops = 0
+10: jf4 kill
+# 3 < StopThreshold(4) -> stops loop
+12: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_playing = 0
+12: ifr4new GGC_RA3_AUDIO_SETTINGS_P4_OLD expect audiop4 lga_stops = 1
+12: jf1 kill
+12: jf2 kill
+12: jf3 kill
+# 1v1 tank skirmish -> BaseBuilding to ThreatLevel1
+14: a1 attack s1
+14: s1 attack a1
+30: a1 stop
+30: s1 stop
+32: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state ThreatLevel1
+32: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard Threat1
+# Pan camera far away (OFF_SCREEN) and engage 3v3 at frame 240; after 20s (frame 340) ON_SCREEN check must hold ThreatLevel1
+33: pathmusic camera 100 100
+240: a1 attack s1
+240: a2 attack s2
+240: a3 attack s3
+240: s1 attack a1
+240: s2 attack a2
+240: s3 attack a3
+260: a1 stop
+260: a2 stop
+260: a3 stop
+260: s1 stop
+260: s2 stop
+260: s3 stop
+261: a1 heal
+261: a2 heal
+261: a3 heal
+261: s1 heal
+261: s2 heal
+261: s3 heal
+340: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state ThreatLevel1
+340: expect pathmusic noheard Combat
+# Pan camera back ON_SCREEN -> transitions to GeneralCombat once 0.5s throttle refreshes
+341: pathmusic camera 1550 1985
+352: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state GeneralCombat
+352: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard Combat
+# 0x9166C0 out-of-set transition abort: ThreatAndCombat_NoLeadIn omits VacuumBombTragedy
+354: pathmusic set ThreatAndCombat_NoLeadIn
+355: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset ThreatAndCombat_NoLeadIn
+355: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state GeneralCombat
+355: s1 fire RA3_VacuumBombIncrementalWeapon p2
+357: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state GeneralCombat
+357: expect pathmusic noheard UpYoursSoviet
+# Re-bind Standard_Full inside the 0.5s HitBySuperWeapon window -> immediately enters VacuumBombTragedy
+358: pathmusic set Standard_Full
+360: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state VacuumBombTragedy
+360: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard UpYoursSoviet
+# Scripted state-set switch: Rushmore_Scuffle_Full enters GeneralScuffle and transitions to ActionScuffle
+362: pathmusic set Rushmore_Scuffle_Full
+368: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic stateset Rushmore_Scuffle_Full
+368: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state ActionScuffle
+368: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard S_A06RushmoreTowerDown
+368: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic heard S_A06SetSkirmishOn
+372: quit

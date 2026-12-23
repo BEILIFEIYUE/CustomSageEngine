@@ -65,6 +65,7 @@
 #include "GameLogic/RA3Commands.h"
 //#include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/OpenContain.h"
@@ -72,6 +73,8 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/RA3OrderChain.h"
 #include "GameLogic/RA3Formation.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptActions.h"
@@ -592,7 +595,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			msgType = GameMessage::MSG_INVALID;	// (no case below: nothing carried out now)
 	}
 	// OpenCNC (S-B step 2): a player's unit order goes through the repeated-command filter (the original's 787500 -> 6EFC50)
-	AIUpdateInterface::Ra3DupOrderScope ra3DupScope( ra3DupOrderMessage( msgType ) );
+	RA3AIUpdateInterface::Ra3DupOrderScope ra3DupScope( ra3DupOrderMessage( msgType ) );
 	switch( msgType )
 	{
 		case GameMessage::MSG_NEW_GAME:
@@ -799,7 +802,7 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 				const VecObjectID &ids = currentlySelectedGroup->getAllIDs();
 				for (VecObjectID::const_iterator it = ids.begin(); it != ids.end(); ++it)
 					if (Object *obj = findObjectByID(*it))
-						if (AIUpdateInterface *ai = obj->getAI())
+						if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 						{
 							ai->setRA3FinalFacing(angle);
 							const Real dx = dest.x - obj->getPosition()->x, dy = dest.y - obj->getPosition()->y;
@@ -2028,7 +2031,10 @@ bool GameLogic::onDoForceAttackGround(MAYBE_UNUSED GameMessage *msg, AIGroupPtr 
 		//      the new lock. In this case, the temp lock attempt will fail whenever
 		//      a permanent lock is in effect, thus fixing the ranger and scud and
 		//      allowing the tox tractor to work as well.
-		Bool forceAttackRequiresPrimaryWeapon = !currentlySelectedGroup->isIdle();
+		const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
+		const Bool ra3NoPrimaryGroundLock = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			!(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1');
+		Bool forceAttackRequiresPrimaryWeapon = !ra3NoPrimaryGroundLock && !currentlySelectedGroup->isIdle();
 		if ( forceAttackRequiresPrimaryWeapon )
 		{
 			currentlySelectedGroup->setWeaponLockForGroup( PRIMARY_WEAPON, LOCKED_TEMPORARILY );
@@ -2730,6 +2736,21 @@ bool GameLogic::onLogicCrc(MAYBE_UNUSED GameMessage *msg)
 bool GameLogic::onPurchaseScience(MAYBE_UNUSED GameMessage *msg)
 {
 	Player *msgPlayer = getMessagePlayer(msg);
+	if (!msgPlayer)
+		return false;
+
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+	{
+		const NameKeyType techKey = static_cast<NameKeyType>(msg->getArgument(0)->integer);
+		const RA3PlayerTech *tech = (techKey != NAMEKEY_INVALID && TheRA3PlayerTechStore)
+			? TheRA3PlayerTechStore->findPlayerTechByKey(techKey)
+			: nullptr;
+		if (!tech || !msgPlayer->getRA3PlayerTechManager())
+			return false;
+		msgPlayer->getRA3PlayerTechManager()->purchaseTech(tech);
+		return true;
+	}
+
 	ScienceType science = (ScienceType)msg->getArgument( 0 )->integer;
 
 	// sanity

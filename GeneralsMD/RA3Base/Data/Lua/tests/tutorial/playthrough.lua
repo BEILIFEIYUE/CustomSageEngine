@@ -378,13 +378,23 @@ local function driveLesson2(tut, objs)
     end
 
     if objStatus(tut, "Outpost") == "active" and #listMine("AlliedOutpost", objs) < 1 then
-      local miner = findMine("AlliedMiner", objs, 1813, 750)
-      if miner then
+      local miner = findMine("AlliedMiner", objs, 1300, 850)
+      if miner and not miner.unpacking then
         local ab = findAbility(miner.id, "UnPack")
-        if ab and ab.power and canAct("l2_outpost", 25) then
-          local sx, sy = findUnpackSpot(miner.id, ab.place or "RA3_AlliedOutpost", 1813, 750, 170, 25, 0)
-          game.select(miner.id)
-          game.power(miner.id, ab.power, sx or 1813, sy or 750, 0)
+        if ab and ab.power and canAct("l2_outpost", 120) then
+          -- 'AREA - Look for Outpost' spans x=[620..3008], y=[-10..1509] (whose midpoint (1813, 750) is in shrouded ocean);
+          -- unpack on flat unshrouded land right next to our Allied base inside the trigger area.
+          local cx = math.max(800, math.min(1550, miner.x or 1300))
+          local cy = math.max(350, math.min(1250, miner.y or 850))
+          local placeTmpl = ab.place or "RA3_AlliedOutpost"
+          local sx, sy = findUnpackSpot(miner.id, placeTmpl, cx, cy, 320, 25, 0)
+          if not sx then
+            sx, sy = findUnpackSpot(miner.id, placeTmpl, 1320, 820, 380, 25, 0)
+          end
+          if sx and sy then
+            game.select(miner.id)
+            game.power(miner.id, ab.power, sx, sy, 0)
+          end
         end
       end
     end

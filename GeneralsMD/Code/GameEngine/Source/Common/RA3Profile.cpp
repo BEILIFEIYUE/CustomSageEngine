@@ -34,6 +34,7 @@
 #include "GameClient/MapUtil.h"
 #include "GameClient/RA3Apt.h"
 #include "GameClient/RA3UIData.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
 #include <algorithm>
 #include <cctype>
@@ -2118,10 +2119,10 @@ void resolveChallengeUnitFields(Sage::AssetDatabase &db, uint32_t objHash,
 	const ThingTemplate *tt = TheThingFactory ? TheThingFactory->findTemplate(AsciiString(engineName.c_str()), FALSE) : nullptr;
 	if (tt)
 	{
-		if (!tt->getRA3ButtonImage().isEmpty())
-			outImage = tt->getRA3ButtonImage().str();
-		else if (!tt->getRA3Portrait().isEmpty())
-			outImage = tt->getRA3Portrait().str();
+		if (!RA3GameObjectTemplate::of(tt).getButtonImageName().isEmpty())
+			outImage = RA3GameObjectTemplate::of(tt).getButtonImageName().str();
+		else if (!RA3GameObjectTemplate::of(tt).getPortraitName().isEmpty())
+			outImage = RA3GameObjectTemplate::of(tt).getPortraitName().str();
 		AsciiString dispUtf8;
 		dispUtf8.translate(tt->getDisplayName());
 		if (!dispUtf8.isEmpty())
