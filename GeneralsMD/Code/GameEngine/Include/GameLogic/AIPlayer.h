@@ -232,6 +232,11 @@ protected:
 	virtual void processBaseBuilding();		///< do base-building behaviors
 	virtual void processTeamBuilding();		///< do team-building behaviors
  	static Int getPlayerSuperweaponValue( Coord3D *center, Int playerNdx, Real radius, Bool includeMilitaryUnits = TRUE );
+
+	// OpenCNC: what gathers and holds supplies, for a game whose supply sources are other modules
+	virtual Bool getSupplySourceBoxes( Object *source, Int *boxes ) const;	///< the boxes a supply source has left; false: it is none
+	virtual Bool hasUncountedSupplies( Object *source ) const {return false;}	///< it still gives something with no boxes left
+	virtual Bool isSupplyCenter( Object *bldg ) const;	///< the building takes supplies in
 // End of aiplayer interface.
 
 protected:

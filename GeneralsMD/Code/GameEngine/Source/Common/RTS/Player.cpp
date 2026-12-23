@@ -87,8 +87,8 @@
 #include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, GD-1)
 #include "GameClient/RA3ObjectScripts.h"	// (rules 4, result-A package 3 D: OnPowerOutage / OnPowerRestore)
-#include "GameLogic/AISkirmishPlayer.h"
-#include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/AIPlayer.h"
+#include "GameLogic/SkirmishAI.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
@@ -334,6 +334,7 @@ Player::Player( Int playerIndex )
 	m_upgradeList = nullptr;
 	m_pBuildList = nullptr;
 	m_ai = nullptr;
+	m_skirmishAI = nullptr;
 	m_resourceGatheringManager = nullptr;
 	m_defaultTeam = nullptr;
 	m_radarCount = 0;
@@ -426,8 +427,7 @@ void Player::init(const PlayerTemplate* pt)
 
 	m_defaultTeam = nullptr;
 
-	deleteInstance(m_ai);
-	m_ai = nullptr;
+	deletePlayerAI();
 
 	deleteInstance(m_resourceGatheringManager);
 	m_resourceGatheringManager = nullptr;
@@ -740,6 +740,8 @@ void Player::update()
 {
 	if (m_ai)
 		m_ai->update();
+	if (m_skirmishAI)	// OpenCNC (859D50: after the engine's)
+		m_skirmishAI->update();
 
 	// Allow the teams this player owns to update themselves.
 	for( PlayerTeamList::iterator it = m_playerTeamPrototypes.begin(); it != m_playerTeamPrototypes.end(); ++it )
@@ -925,22 +927,14 @@ void Player::setPlayerType(PlayerType t, Bool skirmish)
 {
 	m_playerType = t;
 
-	deleteInstance(m_ai);
-	m_ai = nullptr;
+	deletePlayerAI();
 
 	if (t == PLAYER_COMPUTER)
 	{
-		// OpenCNC (R8.2): in Red Alert 3 mode Red Alert 3's skirmish AI, for a slot that says how it is to play (the
-		// others as before: test scenarios' players, games from before R8)
-		if (TheGlobalData->m_ra3Only && RA3AIPlayer::wantedFor(this)) {
-			m_ai = newInstance(RA3AIPlayer)( this );
-		} else if (skirmish || TheAI->getAiData()->m_forceSkirmishAI) {
-			// create AIPlayer and attach to this Player
-			m_ai = newInstance(AISkirmishPlayer)( this );
-		} else {
-			// create AIPlayer and attach to this Player
-			m_ai = newInstance(AIPlayer)( this );
-		}
+		// create AIPlayer and attach to this Player
+		m_ai = SkirmishAI::createEngineAI(this, skirmish || TheAI->getAiData()->m_forceSkirmishAI);
+		// OpenCNC (844850): the game's own skirmish AI beside it, when he has one
+		m_skirmishAI = SkirmishAI::create(this);
 	}
 }
 
@@ -962,6 +956,8 @@ void Player::setDefaultTeam() {
 //=============================================================================
 void Player::deletePlayerAI()
 {
+	deleteInstance(m_skirmishAI);
+	m_skirmishAI = nullptr;
 	deleteInstance(m_ai);
 	m_ai = nullptr;
 }
@@ -1755,6 +1751,8 @@ void Player::onUnitCreated( Object *factory, Object *unit )
 	// ai notification callback
 	if( m_ai )
 		m_ai->onUnitProduced( factory, unit );
+	if( m_skirmishAI )	// OpenCNC (84D460: after the engine's)
+		m_skirmishAI->onUnitProduced( factory, unit );
 }
 
 
@@ -1851,6 +1849,8 @@ void Player::onStructureConstructionComplete( Object *builder, Object *structure
 	// ai notification callback
 	if( m_ai )
 		m_ai->onStructureProduced( builder, structure );
+	if( m_skirmishAI )
+		m_skirmishAI->onStructureProduced( builder, structure );
 
 	// the GUI needs to re-evaluate the information being displayed to the user now
 	if( TheControlBar )
@@ -4524,6 +4524,8 @@ void Player::crc( Xfer *xfer )
 	{
 		if( m_ai )
 			xfer->xferSnapshot( m_ai );
+		if( m_skirmishAI )
+			xfer->xferSnapshot( m_skirmishAI );
 		if( m_ra3PlayerTechManager )
 			xfer->xferSnapshot( m_ra3PlayerTechManager );
 		if( m_ra3RedAlertManager )
@@ -4760,7 +4762,10 @@ void Player::xfer( Xfer *xfer )
 		throw SC_INVALID_DATA;
 
 	}
-	if( m_ai )
+	// OpenCNC: with the game's own skirmish AI, that one's state is what is saved here (the format as it was)
+	if( m_skirmishAI )
+		xfer->xferSnapshot( m_skirmishAI );
+	else if( m_ai )
 		xfer->xferSnapshot( m_ai );
 
 	// resource gathering manager

@@ -411,7 +411,7 @@ Bool RA3AIPlayer::wantedFor( const Player *p )
 
 //-------------------------------------------------------------------------------------------------
 RA3AIPlayer::RA3AIPlayer( Player *p ) :
-	AIPlayer(p),
+	m_player(p),
 	m_level(-1),
 	m_started(FALSE),
 	m_startFrame(0),
@@ -477,12 +477,6 @@ std::vector<RA3AIPlayer *> &RA3AIPlayer::livePlayers()
 {
 	static std::vector<RA3AIPlayer *> live;
 	return live;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3AIPlayer::newMap()
-{
-	// (what it plays by is read from its slot at its first update: the game's objects are there then)
 }
 
 //-------------------------------------------------------------------------------------------------
