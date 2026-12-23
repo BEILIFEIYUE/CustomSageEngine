@@ -56,7 +56,7 @@ public:
 
 //-------------------------------------------------------------------------------------------------
 class RA3FireWeaponWhenDeadBehavior : public BehaviorModule,
-                                      public UpgradeMux,
+                                      public RA3UpgradeMux,
                                       public DieModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3FireWeaponWhenDeadBehavior, "RA3FireWeaponWhenDeadBehavior")
@@ -66,9 +66,8 @@ public:
 	RA3FireWeaponWhenDeadBehavior(Thing *thing, const ModuleData *moduleData);
 	// virtual destructor prototype provided by memory pool declaration
 
-	static Int getInterfaceMask() { return BehaviorModule::getInterfaceMask() | MODULEINTERFACE_UPGRADE | MODULEINTERFACE_DIE; }
+	static Int getInterfaceMask() { return BehaviorModule::getInterfaceMask() | MODULEINTERFACE_DIE; }
 
-	virtual UpgradeModuleInterface *getUpgrade() override { return this; }
 	virtual DieModuleInterface *getDie() override { return this; }
 
 	virtual void onDie(const DamageInfo *damageInfo) override;
@@ -76,7 +75,7 @@ public:
 protected:
 	virtual void upgradeImplementation() override {}
 
-	virtual void getUpgradeActivationMasks(UpgradeMaskType &activation, UpgradeMaskType &conflicting) const override
+	virtual void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const override
 	{
 		getRA3FireWeaponWhenDeadBehaviorModuleData()->m_upgradeMuxData.getUpgradeActivationMasks(activation, conflicting);
 	}

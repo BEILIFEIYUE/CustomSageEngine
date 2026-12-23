@@ -23,10 +23,10 @@
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 
 #include "Common/NameKeyGenerator.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/WeaponEffect.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -116,41 +116,45 @@ void RA3SecondaryObjectListenerModule::onKill( const Object *victim )
 		}
 	if (!chosen)
 		return;
-	const UpgradeTemplate *give = TheUpgradeCenter->findUpgrade(chosen->upgrade);
-	if (!give || obj->hasUpgrade(give))
+	if (!TheRA3UpgradeCenter)
+		return;
+	const RA3UpgradeTemplate *give = TheRA3UpgradeCenter->findUpgrade(chosen->upgrade);
+	if (!give || obj->hasRA3Upgrade(give))
 		return;
 	for (const RA3SecondaryObjectListenerModuleData::Entry &e : d->m_entries)
 		if (e.upgrade != chosen->upgrade)
-			if (const UpgradeTemplate *other = TheUpgradeCenter->findUpgrade(e.upgrade))
-				if (obj->hasUpgrade(other))
-					obj->removeUpgrade(other);
-	obj->giveUpgrade(give);
+			if (const RA3UpgradeTemplate *other = TheRA3UpgradeCenter->findUpgrade(e.upgrade))
+				if (obj->hasRA3Upgrade(other))
+					obj->removeRA3Upgrade(other);
+	obj->giveRA3Upgrade(give);
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3SecondaryObjectListenerModule::onPassengerChanged( Object *rider, Bool entered, const ContainedItemsList &containList )
 {
+	if (!TheRA3UpgradeCenter)
+		return;
 	const RA3SecondaryObjectListenerModuleData *d = getRA3SecondaryObjectListenerModuleData();
 	Object *us = getObject();
 	for (const RA3SecondaryObjectListenerModuleData::Entry &e : d->m_entries)
 	{
 		if (!e.filter || !e.filter->matches(rider, us))
 			continue;
-		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(e.upgrade);
+		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(e.upgrade);
 		if (!u)
 			continue;
 		if (entered)
 		{
-			if (!us->hasUpgrade(u))
-				us->giveUpgrade(u);
+			if (!us->hasRA3Upgrade(u))
+				us->giveRA3Upgrade(u);
 			continue;
 		}
 		Bool still = FALSE;
 		for (ContainedItemsList::const_iterator it = containList.begin(); it != containList.end(); ++it)
 			if (*it != rider && e.filter->matches(*it, us))
 				still = TRUE;
-		if (!still && us->hasUpgrade(u))
-			us->removeUpgrade(u);
+		if (!still && us->hasRA3Upgrade(u))
+			us->removeRA3Upgrade(u);
 	}
 }
 

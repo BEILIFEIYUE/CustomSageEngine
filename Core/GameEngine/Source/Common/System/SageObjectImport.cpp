@@ -706,20 +706,12 @@ private:
 	// (R6.7) attach: what it makes attaches to the list's primary object (ATTACH_TO_SOURCE); ownedBySecondary: it is the
 	// other object's (OWNED_BY_SECONDARY_OBJECT: the shooter's, when the victim is the primary object)
 	struct OclOrders { bool attack = false, returnToSource = false, attach = false, ownedBySecondary = false, reflectToSource = false; };
-	/// (R6.7 (3)) the objects a FlingObject nugget throws: they fly with RA3FlungUpdate (with their physics: P2's
-	/// ballistic flight; GGC_RA3_BALLISTIC_OLD=1 without)
+	/// (R6.7 (3)) the objects a FlingObject nugget throws: they fly via their native RA3PhysicsBehavior or RA3ProjectileUpdate
 	std::set<uint32_t> flung;
-	/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4) the objects a FALL_TO_GROUND CreateObject makes (their locomotor's z step:
-	/// ra3FallStepLines), kept for the importers after this one (the rising balloon: named here, defined last by RA3Game's prepareMap
-	/// with an importer of its own); and the new helpers (not inlined: Importer::object's frame)
-	static std::set<uint32_t> &ra3FallersAll() { static std::set<uint32_t> s; return s; }
-	std::set<uint32_t> &ra3Fallers = ra3FallersAll();
-	void ra3LateFallerModule(std::string &behaviors, const TokenObject &t, uint32_t id);
 	void ra3CreateFXBlock(std::string &s, const TokenObject &t);	// OpenCNC (E243 12-13, V1 CREATE_FX)
 	void ra3HeightDieModule(std::string &behaviors, const TokenObject &m, int &seq);
 	bool ra3EmitBehaviorStageD1Module(std::string &behaviors, const TokenObject &m, int &seq);
 	bool ra3OwnCollideModule(std::string &behaviors, const TokenObject &m);
-	void ra3FallStepLines(std::string &behaviors, const TokenObject &t, uint32_t id);
 	std::string ocl(const Asset &a, bool &atTarget, OclOrders *orders = nullptr);
 	std::string objectFilter(const TokenObject &f);
 	/// OpenCNC (rules 4, E270 12-16, PP_SECONDARY) an OCLSpecialPower's offset start as two lines (not inlined: Importer::object's frame)
@@ -778,6 +770,7 @@ private:
 	std::string abilityVoice(const TokenObject &t, uint32_t spId);
 	std::string armor(const Asset &a);
 	std::string locomotor(const Asset &l, float speed, float gravityMult = 1, bool squad = false);
+	std::string ra3Locomotor(const Asset &l);
 	std::string upgrade(uint32_t id);
 	std::string specialPower(uint32_t id);
 	std::string ra3LeechKeys(const TokenObject &lm);
@@ -808,6 +801,7 @@ private:
 	void rauWeaponExtraLines(std::string &s, const TokenObject &t);
 	void rauLinearDamageExtraLines(std::string &behaviors, const TokenObject &m);
 	void rauSpecialAbilityLocoLine(std::string &locoLine, const TokenObject &t, float gravityMult);
+	void rauSpecialAbilityRA3LocoSet(std::vector<BinaryRA3LocomotorSetSpec> &ra3Sets, bool hasAnySet, const TokenObject &t, float gravityMult);
 	void rauSpecialPowerBusyIgnoreLine(std::string &behaviors, const TokenObject &m);
 	void rauMinimumUnpackLine(std::string &s, const TokenObject &m);
 	void rauWeaponSetActiveLine(std::string &s, const std::vector<TokenObject> &weaponSetUpdates);
@@ -4695,6 +4689,37 @@ std::string Importer::commandSet(const Asset &cs)
 	const int YARD_CONSTRUCT = enumValue(LogicCommandTypeNames, "CONSTRUCTION_YARD_CONSTRUCT");
 	const int OBJECT_UPGRADE = enumValue(LogicCommandTypeNames, "OBJECT_UPGRADE");
 	const int PLAYER_UPGRADE = enumValue(LogicCommandTypeNames, "PLAYER_UPGRADE");
+
+	// In Red Alert 3 / Uprising, LogicCommand and LogicCommandSet are loaded directly into standalone
+	// RA3LogicCommandStore / RA3LogicCommandSetStore without touching Zero Hour CommandButton / CommandSet.
+	// We still traverse Cmd references so buildable objects are pulled into partial imports and Construction Yards are tagged.
+	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
+	{
+		for (uint32_t off : t.valueList("Cmd"))
+		{
+			const Asset *cmd = refAt(cs, off, "LogicCommand");
+			if (!cmd || !cmd->data)
+				continue;
+			const TokenObject c = TokenObject::root(*cmd);
+			const int type = c.getInt("Type");
+			if (type == OBJECT_UPGRADE || type == PLAYER_UPGRADE)
+			{
+				const uint32_t upSlot = c.offset("Upgrade");
+				if (const Asset *up = upSlot ? refAt(*cmd, upSlot, "UpgradeTemplate") : nullptr)
+					upgrade(up->instanceId);
+			}
+			else if (type == UNIT_BUILD || type == YARD_CONSTRUCT)
+			{
+				const uint32_t objSlot = c.offset("Object");
+				if (const Asset *what = objSlot ? refAt(*cmd, objSlot, "GameObject") : nullptr)
+					createdObject(*what);
+				if (type == YARD_CONSTRUCT)
+					constructionSets.insert(name);
+			}
+		}
+		return name;
+	}
+
 	std::string set;
 	std::vector<std::pair<int, std::string> > setSlots;
 	int slot = 0;
@@ -4814,19 +4839,11 @@ std::string Importer::fxList(const Asset &fx)
 				object(*go);
 		}
 	}
-	if (opt.directBinaryTemplates)
-	{
-		BinaryFXListItem item;
-		item.name = name;
-		item.fxListId = fx.instanceId;
-		item.playEvenIfShrouded = playEvenIfShrouded;
-		res.binaryFXLists.push_back(std::move(item));
-		return name;
-	}
-	res.fxListIni += "FXList " + name + "\n";
-	if (playEvenIfShrouded)
-		res.fxListIni += "  PlayEvenIfShrouded = Yes\n";
-	res.fxListIni += "  RA3FXList\n    FXList = " + hex(fx.instanceId) + "\n  End\nEnd\n\n";
+	BinaryFXListItem item;
+	item.name = name;
+	item.fxListId = fx.instanceId;
+	item.playEvenIfShrouded = playEvenIfShrouded;
+	res.binaryFXLists.push_back(std::move(item));
 	return name;
 }
 
@@ -5120,16 +5137,13 @@ std::string Importer::ocl(const Asset &a, bool &atTarget, OclOrders *orders)
 		}
 		// the objects: GameObject weak references (name hashes)
 		const std::vector<uint32_t> objects = n.ids("CreateObject");
-		// (R6.7 (5)) FALL_TO_GROUND: it comes down straight below where it is made at its locomotor's speed (the balloon
-		// bombs: RA3FallSpeed, with RA3FlungUpdate, without physics; it dies on the ground)
+		// (R6.7 (5)) FALL_TO_GROUND: it comes down straight below where it is made at its locomotor's speed
 		float fallSpeed = 0;
 		if (disp("FALL_TO_GROUND"))
 		{
 			for (uint32_t id : objects)
 				if (const Asset *go = opt.find ? opt.find("GameObject", id) : nullptr)
 				{
-					flung.insert(go->instanceId);
-					ra3Fallers.insert(go->instanceId);	// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2)
 					for (const TokenObject &ls : TokenObject::root(*go).list("LocomotorSet"))
 						if (fallSpeed <= 0)
 							fallSpeed = ls.getFloat("Speed", 0);
@@ -6010,23 +6024,26 @@ std::string Importer::armor(const Asset &a)
 			continue;
 		s += std::string("  Armor = ") + damageType(e.getInt("Damage")) + " " + num(e.getFloat("Percent", 1) * 100) + "%\n";
 	}
-	if (t.getFloat("DamageScalar", 1) != 1)
-		s += "  DamageScalar = " + num(t.getFloat("DamageScalar", 1) * 100) + "%\n";
-	if (t.getFloat("SideDamageScalar", 1) != 1)
-		s += "  SideDamageScalar = " + num(t.getFloat("SideDamageScalar", 1) * 100) + "%\n";
-	if (t.getFloat("RearDamageScalar", 1) != 1)
-		s += "  RearDamageScalar = " + num(t.getFloat("RearDamageScalar", 1) * 100) + "%\n";
-	// OpenCNC (rules 4, E95 11-30, the armor package: AR-4 / AR-2; r42 result B part 2 six-3 B; 6FA100 reads the compiled
-	// entries, E1 + E2) the table as the compiled data holds it, read only under rules 4 (ArmorTemplate::ra3Coefficient): the
-	// default and each entry in the compiled order with its repeats, each its value as the data holds it (20% compiled as
-	// 20 x 0.01f: 0.199999988) and as the Armor lines above have it
-	s += "  RA3ArmorDefault = " + rawNum(t.getFloat("Default", 1)) + " " + num(t.getFloat("Default", 1) * 100) + "%\n";
-	for (const TokenObject &e : t.list("Armor"))
+	const bool isRA3Family = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	if (isRA3Family)
 	{
-		if (engineDamageStandIn(enumName(DamageTypeNames, e.getInt("Damage"))))
-			continue;
-		s += std::string("  RA3Armor = ") + damageType(e.getInt("Damage")) + " " + rawNum(e.getFloat("Percent", 1)) + " " +
-		     num(e.getFloat("Percent", 1) * 100) + "%\n";
+		if (t.getFloat("DamageScalar", 1) != 1)
+			s += "  DamageScalar = " + num(t.getFloat("DamageScalar", 1) * 100) + "%\n";
+		if (t.getFloat("SideDamageScalar", 1) != 1)
+			s += "  SideDamageScalar = " + num(t.getFloat("SideDamageScalar", 1) * 100) + "%\n";
+		if (t.getFloat("RearDamageScalar", 1) != 1)
+			s += "  RearDamageScalar = " + num(t.getFloat("RearDamageScalar", 1) * 100) + "%\n";
+		if (t.has("FlankedPenalty") && t.getFloat("FlankedPenalty", 1) != 1)
+			s += "  FlankedPenalty = " + num(t.getFloat("FlankedPenalty", 1) * 100) + "%\n";
+		s += "  RA3ArmorDefault = " + rawNum(t.getFloat("Default", 1)) + " " + num(t.getFloat("Default", 1) * 100) + "%\n";
+		for (const TokenObject &e : t.list("Armor"))
+		{
+			const char *rawDmgName = enumName(DamageTypeNames, e.getInt("Damage"));
+			if (!rawDmgName)
+				continue;
+			s += std::string("  RA3Armor = ") + rawDmgName + " " + rawNum(e.getFloat("Percent", 1)) + " " +
+			     num(e.getFloat("Percent", 1) * 100) + "%\n";
+		}
 	}
 	s += "End\n\n";
 	res.armorIni += s;
@@ -6204,6 +6221,21 @@ static void ra3MovementBounceLines(std::string &s, const TokenObject &m)
 		s += "    CollisionBounceDistance = " + rawNum(m.getFloat("CollisionBounceDistance", 50.0f)) + "\n";
 	if (m.has("CollisionBounceSpeedScalar"))
 		s += "    CollisionBounceSpeedScalar = " + rawNum(m.getFloat("CollisionBounceSpeedScalar", 0.5f)) + "\n";
+}
+
+// Standalone 1:1 uncloned RA3 / Uprising LocomotorTemplate registration (no speed or gravity suffix).
+std::string Importer::ra3Locomotor(const Asset &l)
+{
+	const std::string name = opt.prefix + l.instanceName();
+	if (done.count("RA3L:" + name))
+		return name;
+	done.insert("RA3L:" + name);
+	const TokenObject t = l.data ? TokenObject::root(l) : TokenObject();
+	const bool w2aOld = GGC_LOGIC_ENV("GGC_RA3_W2A_OLD") && GGC_LOGIC_ENV("GGC_RA3_W2A_OLD")[0] == '1';
+	const Asset *waterFx = (t.valid() && !w2aOld) ? ref(t, "WaterToAirTransitionFX", "FXList") : nullptr;
+	std::string waterFxName = waterFx ? fxList(*waterFx) : std::string();
+	res.binaryRA3Locomotors.push_back({name, &l, std::move(waterFxName)});
+	return name;
 }
 
 // LocomotorTemplate is an "Xml"-group type (plain structure), read by field name (the game's compiled layout)
@@ -6510,6 +6542,12 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 		s += "  RA3AccDecTrigger = " + rawNum(t.getFloat("AccDecTrigger", 0.5f)) + "\n";
 		s += "  RA3WalkDistance = " + rawNum(f("WalkDistance")) + "\n";
 		s += "  RA3CirclingRadius = " + rawNum(f("CirclingRadius")) + "\n";
+		s += "  RA3RawTakeOffSpeed = " + rawNum(f("TakeOffAndLandingSpeed")) + "\n";
+		s += "  RA3RawSlowDownDelta = " + rawNum(f("TakeOffAndLandingSlowDownDelta")) + "\n";
+		s += "  RA3RawSlowDownTime = " + rawNum(t.getFloat("TakeOffAndLandingSlowDownTime", 2.0f)) + "\n";
+		s += "  RA3RawTakeOffEasing = " + (b("EasingTakeOffAndLanding") ? rawNum(f("EasingPercentage")) : std::string("-1")) + "\n";
+		s += "  RA3RawPreferredHeight = " + rawNum(f("PreferredHeight")) + "\n";
+		s += "  RA3RawPreferredHeightDamping = " + rawNum(t.getFloat("PreferredHeightDamping", 1.0f)) + "\n";
 		ra3BankLines(s, t);	// (E181 12-06, the aircraft move package: GGC_RA3_AIR_BANK_OLD)
 	}
 	// (2026-10-29, test4) the ships and hovercraft (the engine's HOVER, which keeps its speed in the turns) slow down to
@@ -9304,6 +9342,35 @@ void Importer::rauSpecialAbilityLocoLine(std::string &locoLine, const TokenObjec
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
+void Importer::rauSpecialAbilityRA3LocoSet(std::vector<BinaryRA3LocomotorSetSpec> &ra3Sets, bool hasAnySet, const TokenObject &t, float gravityMult)
+{
+	if (!isUprisingData() || !hasAnySet)
+		return;
+	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *toggleOld = GGC_LOGIC_ENV("GGC_RAU_TOGGLE_OLD");
+	if ((compatOld && compatOld[0] == '1') || (toggleOld && toggleOld[0] == '1'))
+		return;
+	const int specAct = enumValue(LocomotorSetTypeNames, "SPECIALABILITY_ACTIVE");
+	if (specAct < 0)
+		return;
+	BinaryRA3LocomotorSetSpec specSet;
+	specSet.setName = "SET_SPECIALABILITY_ACTIVE";
+	const int normal = enumValue(LocomotorSetTypeNames, "NORMAL");
+	for (const TokenObject &ls : t.list("LocomotorSet"))
+	{
+		if (ls.getInt("Condition", normal) == specAct)
+		{
+			if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
+				specSet.entries.push_back({ra3Locomotor(*l), ls.getFloat("Speed", 30.0f), gravityMult});
+		}
+	}
+	if (!specSet.entries.empty())
+		ra3Sets.push_back(std::move(specSet));
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
 void Importer::rauSpecialPowerBusyIgnoreLine(std::string &behaviors, const TokenObject &m)
 {
 	if (!isUprisingData() || !m.has("DisabledTypesToIgnore"))
@@ -9521,38 +9588,6 @@ void Importer::rauWeaponExtraLines(std::string &s, const TokenObject &t)
 }
 
 /// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 744BA0 / 6FAF10, E1) what a FALL_TO_GROUND CreateObject makes (ra3Fallers):
-/// its NORMAL LocomotorSet's locomotor's z step as the data holds it, for RA3FlungUpdate::ra3Descend: RA3FallStepSpeed =
-/// TakeOffAndLandingSpeed (a logic frame's), RA3FallStepDelta = TakeOffAndLandingSlowDownDelta, RA3FallStepTime =
-/// TakeOffAndLandingSlowDownTime (seconds; the XSD's 2), RA3FallStepEasing = EasingPercentage with EasingTakeOffAndLanding (else -1),
-/// RA3FallStepHeight = PreferredHeight, RA3FallStepDamping = PreferredHeightDamping (the XSD's 1); and its RA3HeightDie line. Red Alert 3,
-/// Uprising; nothing with
-/// GGC_RA3_HEIGHT_DIE_OLD=1. Not inlined (Importer::object's frame)
-#if defined(_MSC_VER)
-__declspec(noinline)
-#endif
-void Importer::ra3FallStepLines(std::string &behaviors, const TokenObject &t, uint32_t id)
-{
-	const bool old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD") && GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD")[0] == '1';
-	if (old || (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising))
-		return;
-	if (!ra3Fallers.count(id))
-		return;
-	const int normal = enumValue(LocomotorSetTypeNames, "NORMAL");
-	for (const TokenObject &ls : t.list("LocomotorSet"))
-		if (ls.getInt("Condition", normal) == normal)
-			if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
-			{
-				const TokenObject lt = TokenObject::root(*l);
-				behaviors += "    RA3FallStepSpeed = " + rawNum(lt.getFloat("TakeOffAndLandingSpeed")) + "\n";
-				behaviors += "    RA3FallStepDelta = " + rawNum(lt.getFloat("TakeOffAndLandingSlowDownDelta")) + "\n";
-				behaviors += "    RA3FallStepTime = " + rawNum(lt.getFloat("TakeOffAndLandingSlowDownTime", 2.0f)) + "\n";
-				behaviors += "    RA3FallStepEasing = " + (lt.getBool("EasingTakeOffAndLanding") ? rawNum(lt.getFloat("EasingPercentage")) : std::string("-1")) + "\n";
-				behaviors += "    RA3FallStepHeight = " + rawNum(lt.getFloat("PreferredHeight")) + "\n";
-				behaviors += "    RA3FallStepDamping = " + rawNum(lt.getFloat("PreferredHeightDamping", 1.0f)) + "\n";
-				return;
-			}
-}
-
 /// OpenCNC (rules 4 in use, E245 12-13, the third cycle's group 2 insert TURRET_LATER_WEAPONS = E240-D2: the Hammer's WeaponSlotTurret ID 1
 /// holds its cannon, its leech beam and every Leech_* weapon, E2; the original's turret is its slot's, r28 B 28.5.1 E1 + E2) one weapon of a
 /// weapon set combination laid in an engine slot (Importer::object's slots loop), noted for ra3TurretLaterLine: "F <id>" for a turret slot
@@ -9951,24 +9986,6 @@ static void ra3RotateAimLine(std::string &s, const TokenObject &aiModule)
 /// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: OCP1-2; 7CFE10 / 744BA0 / 6FAF10, E1) a FALL_TO_GROUND object a CreateObject of an
 /// earlier importer named only (ra3Fallers; not in this importer's `flung`: the rising balloon JapanRisingBalloon of OCL_JapanRisingBalloon,
 /// RA3OrdersR4Only, defined last by RA3Game's prepareMap): RA3FlungUpdate with its locomotor's step (ra3FallStepLines), so that
-/// ra3GiveOrders takes it by the step (its TakeOffAndLandingSpeed -1: up 1 a frame) instead of our locomotor's move to the ground. Not
-/// written without a step (it would be the straight fall). Red Alert 3, Uprising, a rules-4 game (ImportOptions::ra3Rules4: an update module
-/// more changes the update heap's shape, rules 3's CRC; this import is prepareMap's, after the rules are set); nothing with
-/// GGC_RA3_HEIGHT_DIE_OLD=1 (the HEAD's: no
-/// such module, our locomotor takes it down). Not inlined (Importer::object's frame)
-#if defined(_MSC_VER)
-__declspec(noinline)
-#endif
-void Importer::ra3LateFallerModule(std::string &behaviors, const TokenObject &t, uint32_t id)
-{
-	if (!opt.ra3Rules4)
-		return;
-	std::string step;
-	ra3FallStepLines(step, t, id);
-	if (!step.empty())
-		behaviors += "  Behavior = RA3FlungUpdate ModuleTag_RA3Flung\n" + step + "  End\n";
-}
-
 /// OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 CREATE_FX: the playtest 12-09 issue 43; FXListBehavior's Event Index onCreate,
 /// 2 in the XSD's order (onDeath 0, onDamaged 1, onCreate 2), E2 data: the time bomb's seeds' FX_TimeBombChrono, the Final Squadron's and
 /// the vacuum implosion bomb's seeds' flares, the satellite sweep's grid...) the object's onCreate effects as "UnitSpecificFX
@@ -10542,10 +10559,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	// --- armor: every set, with its conditions (R5.5: the engine has Red Alert 3's by the same names, GameLogic/ArmorSet.h;
 	// a set with others is left out); the first of each combination ---
 	{
-		static const char *const ENGINE_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES",
-		                                                 "PLAYER_UPGRADE_2", "PLAYER_UPGRADE_3", "AIRBORNE", "SECONDARY_DAMAGE",
-		                                                 "SHRINK_EFFECT", "IN_SPIDER_HOLE", "SHIELDBODY_ENABLED",
-		                                                 "ALTERNATE_FORMATION", "MOUNTED", "UNBESIEGEABLE"};
+		const bool isRA3Family = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+		static const char *const ZH_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES"};
+		static const char *const RA3_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES",
+		                                             "PLAYER_UPGRADE_2", "PLAYER_UPGRADE_3", "AIRBORNE", "SECONDARY_DAMAGE",
+		                                             "SHRINK_EFFECT", "IN_SPIDER_HOLE", "SHIELDBODY_ENABLED",
+		                                             "ALTERNATE_FORMATION", "MOUNTED", "UNBESIEGEABLE", "AS_TOWER"};
 		std::set<std::string> written;
 		for (const TokenObject &as : t.list("ArmorSet"))
 		{
@@ -10558,8 +10577,12 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				if (flagSet(cond, e->value))
 				{
 					bool known = false;
-					for (const char *n : ENGINE_ARMOR_SETS)
-						known |= strcmp(n, e->name) == 0;
+					if (isRA3Family)
+						for (const char *n : RA3_ARMOR_SETS)
+							known |= strcmp(n, e->name) == 0;
+					else
+						for (const char *n : ZH_ARMOR_SETS)
+							known |= strcmp(n, e->name) == 0;
 					(known ? names : unknown) += std::string(" ") + e->name;
 				}
 			if (!unknown.empty())
@@ -10569,11 +10592,15 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			}
 			if (!written.insert(names).second)
 				continue;
-			s += "  ArmorSet\n    Conditions = " + (names.empty() ? std::string("None") : names.substr(1)) + "\n    Armor = " + armor(*a) + "\n";
-			// (R10.16) its DamageFX: the effects of the hits it takes (ActiveBody::doDamageFX)
-			if (const uint32_t fx = refId(as, "DamageFX", "DamageFX"))
-				s += "    RA3DamageFX = " + std::to_string(fx) + "\n";
-			s += "  End\n";
+			if (!isRA3Family)
+			{
+				s += "  ArmorSet\n    Conditions = " + (names.empty() ? std::string("None") : names.substr(1)) + "\n    Armor = " + armor(*a) + "\n";
+				s += "  End\n";
+			}
+			else
+			{
+				armor(*a);
+			}
 		}
 	}
 	} // end if (!binOut)
@@ -10592,43 +10619,96 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 	for (const TokenObject &m : t.list("Behaviors"))
 		if (m.isType("Physics") || m.isType("PhysicsBehavior"))
 			gravityMult = m.getFloat("GravityMultiplier", 1);
-	for (const TokenObject &ls : t.list("LocomotorSet"))
+	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
 	{
-		// (R5.6) also the ATTACKING set: what it moves with while it attacks (the submarines come up to fire). (R5.9)
-		// NORMAL_UPGRADED and SUPERSONIC: the abilities choose them (the Kirov's afterburners, the King Oni's charge,
-		// the Japanese transformations). (R6.6) TAXIING: an aircraft's on its pad (JetAIUpdate, not flying). (P-D PF-15)
-		// EXITING_PRODUCTION_STRUCTURE (17): a ship's as it leaves its naval yard (the deep-water ships' shallow water too;
-		// SET_EXITING_PRODUCTION, taken under rules 4 by AIFollowExitProductionPathState). The others: not yet
-		const int condition = ls.getInt("Condition", NORMAL);
-		std::string *line = condition == NORMAL ? &locoLine : condition == ATTACKING ? &attackLocoLine :
-		                    condition == NORMAL_UPGRADED ? &upgradedLocoLine : condition == SUPERSONIC ? &supersonicLocoLine :
-		                    condition == TAXIING ? &taxiLocoLine : (EXITING >= 0 && condition == EXITING) ? &exitLocoLine : nullptr;
-		if (!line)
-			continue;
-		// (0.4) Command & Conquer 3 and Kane's Wrath have no amphibious sets: a second one of a condition is an object's
-		// own after the one it inherits (xai:joinAction Overwrite: the Tiberium rock's 800 after the Stormrider's 175),
-		// and replaces it
-		if (structuredGame(currentGame()))
-			line->clear();
-		if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
-			*line += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult, hasHordeMembers(t));
+		std::vector<BinaryRA3LocomotorSetEntrySpec> normalEntries, attackEntries, upgradedEntries, supersonicEntries, taxiEntries, exitEntries;
+		for (const TokenObject &ls : t.list("LocomotorSet"))
+		{
+			const int condition = ls.getInt("Condition", NORMAL);
+			std::vector<BinaryRA3LocomotorSetEntrySpec> *dst =
+				condition == NORMAL ? &normalEntries :
+				condition == ATTACKING ? &attackEntries :
+				condition == NORMAL_UPGRADED ? &upgradedEntries :
+				condition == SUPERSONIC ? &supersonicEntries :
+				condition == TAXIING ? &taxiEntries :
+				(EXITING >= 0 && condition == EXITING) ? &exitEntries : nullptr;
+			if (!dst)
+				continue;
+			if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
+				dst->push_back({ra3Locomotor(*l), ls.getFloat("Speed", 30.0f), gravityMult});
+		}
+		const bool allowNonNormalLocoOnly = ra3LocoXsdImportOn();
+		const bool hasNormal = !normalEntries.empty();
+		std::vector<BinaryRA3LocomotorSetSpec> ra3Sets;
+		auto pushSet = [&](const char *setName, std::vector<BinaryRA3LocomotorSetEntrySpec> &entries)
+		{
+			if (entries.empty())
+				return;
+			BinaryRA3LocomotorSetSpec spec;
+			spec.setName = setName;
+			spec.entries = std::move(entries);
+			ra3Sets.push_back(std::move(spec));
+		};
+		if (hasNormal)
+			pushSet("SET_NORMAL", normalEntries);
+		if (hasNormal || allowNonNormalLocoOnly)
+		{
+			pushSet("SET_ATTACKING", attackEntries);
+			pushSet("SET_NORMAL_UPGRADED", upgradedEntries);
+			pushSet("SET_SUPERSONIC", supersonicEntries);
+			pushSet("SET_TAXIING", taxiEntries);
+			pushSet("SET_EXITING_PRODUCTION", exitEntries);
+		}
+		rauSpecialAbilityRA3LocoSet(ra3Sets, !ra3Sets.empty(), t, gravityMult);
+		for (const BinaryRA3LocomotorSetSpec &spec : ra3Sets)
+		{
+			locoLine += "  RA3LocomotorSet = " + spec.setName;
+			for (const BinaryRA3LocomotorSetEntrySpec &e : spec.entries)
+				locoLine += " " + e.locomotorName + ":" + rawNum(e.speed) + ":" + rawNum(e.gravityMult);
+			locoLine += "\n";
+		}
+		if (binOut && !ra3Sets.empty())
+			binOut->ra3LocomotorSets = std::move(ra3Sets);
 	}
-	const bool allowNonNormalLocoOnly = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && ra3LocoXsdImportOn();
-	if (!locoLine.empty())
-		locoLine = "  Locomotor = SET_NORMAL" + locoLine + "\n";
-	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !attackLocoLine.empty())
-		locoLine += "  Locomotor = SET_ATTACKING" + attackLocoLine + "\n";
-	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !upgradedLocoLine.empty())
-		locoLine += "  Locomotor = SET_NORMAL_UPGRADED" + upgradedLocoLine + "\n";
-	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !supersonicLocoLine.empty())
-		locoLine += "  Locomotor = SET_SUPERSONIC" + supersonicLocoLine + "\n";
-	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !taxiLocoLine.empty())
-		locoLine += "  Locomotor = SET_TAXIING" + taxiLocoLine + "\n";
-	if ((!locoLine.empty() || allowNonNormalLocoOnly) && !exitLocoLine.empty())
-		locoLine += "  Locomotor = SET_EXITING_PRODUCTION" + exitLocoLine + "\n";	// (P-D PF-15)
-	rauSpecialAbilityLocoLine(locoLine, t, gravityMult);
-	if (binOut)
-		collectLocomotorSetsFromLines(locoLine, *binOut);
+	else
+	{
+		for (const TokenObject &ls : t.list("LocomotorSet"))
+		{
+			// (R5.6) also the ATTACKING set: what it moves with while it attacks (the submarines come up to fire). (R5.9)
+			// NORMAL_UPGRADED and SUPERSONIC: the abilities choose them (the Kirov's afterburners, the King Oni's charge,
+			// the Japanese transformations). (R6.6) TAXIING: an aircraft's on its pad (JetAIUpdate, not flying). (P-D PF-15)
+			// EXITING_PRODUCTION_STRUCTURE (17): a ship's as it leaves its naval yard (the deep-water ships' shallow water too;
+			// SET_EXITING_PRODUCTION, taken under rules 4 by AIFollowExitProductionPathState). The others: not yet
+			const int condition = ls.getInt("Condition", NORMAL);
+			std::string *line = condition == NORMAL ? &locoLine : condition == ATTACKING ? &attackLocoLine :
+			                    condition == NORMAL_UPGRADED ? &upgradedLocoLine : condition == SUPERSONIC ? &supersonicLocoLine :
+			                    condition == TAXIING ? &taxiLocoLine : (EXITING >= 0 && condition == EXITING) ? &exitLocoLine : nullptr;
+			if (!line)
+				continue;
+			// (0.4) Command & Conquer 3 and Kane's Wrath have no amphibious sets: a second one of a condition is an object's
+			// own after the one it inherits (xai:joinAction Overwrite: the Tiberium rock's 800 after the Stormrider's 175),
+			// and replaces it
+			if (structuredGame(currentGame()))
+				line->clear();
+			if (const Asset *l = ref(ls, "Locomotor", "LocomotorTemplate"))
+				*line += " " + locomotor(*l, ls.getFloat("Speed", 30), gravityMult, hasHordeMembers(t));
+		}
+		if (!locoLine.empty())
+			locoLine = "  Locomotor = SET_NORMAL" + locoLine + "\n";
+		if (!locoLine.empty() && !attackLocoLine.empty())
+			locoLine += "  Locomotor = SET_ATTACKING" + attackLocoLine + "\n";
+		if (!locoLine.empty() && !upgradedLocoLine.empty())
+			locoLine += "  Locomotor = SET_NORMAL_UPGRADED" + upgradedLocoLine + "\n";
+		if (!locoLine.empty() && !supersonicLocoLine.empty())
+			locoLine += "  Locomotor = SET_SUPERSONIC" + supersonicLocoLine + "\n";
+		if (!locoLine.empty() && !taxiLocoLine.empty())
+			locoLine += "  Locomotor = SET_TAXIING" + taxiLocoLine + "\n";
+		if (!locoLine.empty() && !exitLocoLine.empty())
+			locoLine += "  Locomotor = SET_EXITING_PRODUCTION" + exitLocoLine + "\n";	// (P-D PF-15)
+		rauSpecialAbilityLocoLine(locoLine, t, gravityMult);
+		if (binOut)
+			collectLocomotorSetsFromLines(locoLine, *binOut);
+	}
 
 	// --- weapons and turret (WeaponSetUpdate) ---
 	// Red Alert 3's weapon slots (hardpoints and turrets, by ID) each hold weapons in order (Ordering) and fire
@@ -10759,11 +10839,10 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		if (m.isType("WeaponSetUpdate"))
 			weaponSetUpdates.push_back(m);
 		else if ((m.isType("Physics") || m.isType("PhysicsBehavior")) &&
-		         ((flung.count(go.instanceId) && ballisticOldImport()) || ((curved(t) || strafes(t)) && !jetAI(t))))
+		         ((curved(t) || strafes(t)) && !jetAI(t)))
 		{
-			// (R6.7 (3)) thrown by a FlingObject: it flies with RA3FlungUpdate, without physics (P2: with them, along the
-			// physics' curve; GGC_RA3_BALLISTIC_OLD=1 as before); (R6.7 (4)) an airstrike's
-			// bomber: with RA3ParabolicCurveUpdate; (R6.7 (5)) a plane sent at a place: with RA3StrafeAreaUpdate. Not one
+			// (R6.7 (4)) an airstrike's bomber: with RA3ParabolicCurveUpdate;
+			// (R6.7 (5)) a plane sent at a place: with RA3StrafeAreaUpdate. Not one
 			// that flies with the engine's JetAIUpdate too (it needs its physics: SovietSupportBomber_S07)
 		}
 		else if (m.isType("StrafeAreaUpdate"))
@@ -10802,6 +10881,11 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		{
 			// (R6.7 (4)) an airstrike's bomber (an OCL's ParabolicCurve launches it): the engine's RA3ParabolicCurveUpdate
 			behaviors += "  Behavior = RA3ParabolicCurveUpdate ModuleTag_RA3ParabolicCurve\n  End\n";
+		}
+		else if (m.isType("ProjectileUpdate") && flung.count(go.instanceId))
+		{
+			// 1:1 ProjectileUpdate for FlingObject targets without Physics (e.g. ParticleCannonProjectile)
+			behaviors += "  Behavior = RA3ProjectileUpdate ModuleTag_RA3Projectile\n    StraightLine = Yes\n  End\n";
 		}
 		else if (m.isType("Physics") || m.isType("PhysicsBehavior"))
 		{
@@ -14361,25 +14445,6 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			}
 		}
 	}
-	// (R6.7 (3)) thrown by a FlingObject nugget: it flies there by itself
-	if (flung.count(go.instanceId))
-	{
-		behaviors += "  Behavior = RA3FlungUpdate ModuleTag_RA3Flung\n";
-		// (2026-10-29) a projectile (ProjectileUpdate: the Proton Collider's five beams) points along its way (down:
-		// before, only turned to it about z, it lay on its side). GGC_RA3_FLUNG_TURN_OLD=1: as before
-		const bool flungTurnOld = GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD")[0] == '1';
-		bool projectileFlight = false;
-		for (const TokenObject &m : t.list("Behaviors"))
-			projectileFlight |= m.isType("ProjectileUpdate");
-		if (projectileFlight && !flungTurnOld)
-			behaviors += "    OrientToFlight = Yes\n";
-		ra3FallStepLines(behaviors, t, go.instanceId);	// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2) a FALL_TO_GROUND one's locomotor step
-		behaviors += "  End\n";
-	}
-	// OpenCNC (rules 4, E213 12-08, 9-4 OCP1-2) a FALL_TO_GROUND one named by another importer (the rising balloon, defined last by
-	// RA3Game's prepareMap): its RA3FlungUpdate with its locomotor's step (ra3LateFallerModule; GGC_RA3_HEIGHT_DIE_OLD=1: none, as before)
-	if (!flung.count(go.instanceId))
-		ra3LateFallerModule(behaviors, t, go.instanceId);
 	// (R5.8) weapons that need an upgrade (Weapon Upgrade=...): one weapon set more for each, with the flags
 	// RA3_UPGRADE_BIT0..4 of its index (1..31) that RA3WeaponSetUpgrade sets while the object has it (the IFV's
 	// weapon by who is inside; one at a time)
@@ -16312,10 +16377,12 @@ void Importer::collectPrereqsVisionArmor(const TokenObject &t, BinaryObjectItem 
 		bin.shroudClearingRange = vision.getFloat("ShroudClearingRange");
 	}
 
-	static const char *const ENGINE_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES",
-	                                                 "PLAYER_UPGRADE_2", "PLAYER_UPGRADE_3", "AIRBORNE", "SECONDARY_DAMAGE",
-	                                                 "SHRINK_EFFECT", "IN_SPIDER_HOLE", "SHIELDBODY_ENABLED",
-	                                                 "ALTERNATE_FORMATION", "MOUNTED", "UNBESIEGEABLE"};
+	const bool isRA3Family = (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising);
+	static const char *const ZH_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES"};
+	static const char *const RA3_ARMOR_SETS[] = {"VETERAN", "ELITE", "HERO", "PLAYER_UPGRADE", "WEAK_VERSUS_BASEDEFENSES",
+	                                             "PLAYER_UPGRADE_2", "PLAYER_UPGRADE_3", "AIRBORNE", "SECONDARY_DAMAGE",
+	                                             "SHRINK_EFFECT", "IN_SPIDER_HOLE", "SHIELDBODY_ENABLED",
+	                                             "ALTERNATE_FORMATION", "MOUNTED", "UNBESIEGEABLE", "AS_TOWER"};
 	std::set<std::string> written;
 	for (const TokenObject &as : t.list("ArmorSet"))
 	{
@@ -16329,8 +16396,12 @@ void Importer::collectPrereqsVisionArmor(const TokenObject &t, BinaryObjectItem 
 			if (flagSet(cond, e->value))
 			{
 				bool known = false;
-				for (const char *n : ENGINE_ARMOR_SETS)
-					known |= strcmp(n, e->name) == 0;
+				if (isRA3Family)
+					for (const char *n : RA3_ARMOR_SETS)
+						known |= strcmp(n, e->name) == 0;
+				else
+					for (const char *n : ZH_ARMOR_SETS)
+						known |= strcmp(n, e->name) == 0;
 				if (known)
 				{
 					namesKey += std::string(" ") + e->name;
@@ -18719,7 +18790,6 @@ static bool tryConvertRA3PowerDroneIntelSpec(BinaryModuleSpec &ms, const std::ve
 	else if (ms.className == "RA3SlaveWatcher") subKind = BinaryRA3PowerDroneIntelSpec::PDI_SLAVE_WATCHER;
 	else if (ms.className == "RA3PassiveAreaEffect") subKind = BinaryRA3PowerDroneIntelSpec::PDI_PASSIVE_AREA_EFFECT;
 	else if (ms.className == "RA3AssignSlavesPower") subKind = BinaryRA3PowerDroneIntelSpec::PDI_ASSIGN_SLAVES_POWER;
-	else if (ms.className == "RA3FlungUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_FLUNG_UPDATE;
 	else if (ms.className == "RA3BombardAreaUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_BOMBARD_AREA;
 	else if (ms.className == "RA3SuckUpObjectsUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_SUCK_UP_OBJECTS;
 	else if (ms.className == "RA3SqueezeFlingUpdate") subKind = BinaryRA3PowerDroneIntelSpec::PDI_SQUEEZE_FLING;
@@ -18791,13 +18861,6 @@ static bool tryConvertRA3PowerDroneIntelSpec(BinaryModuleSpec &ms, const std::ve
 		else if (k == "HealFX" || k == "NodeFX" || k == "HitFX") sp->fxName = toks[2];
 		else if (k == "DisabledTypesToProcess") replaceVec(toks, sp->disabledTypes);
 		else if (k == "SurveyDelayFrames") { sp->hasSurveyDelayFrames = true; sp->surveyDelayFrames = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10); }
-		else if (k == "OrientToFlight") { sp->hasOrientToFlight = true; sp->orientToFlight = parseYesNoBool(toks[2]); }
-		else if (k == "RA3FallStepSpeed") { sp->ra3FallStep = true; sp->ra3FallSpeed = (float)atof(toks[2].c_str()); }
-		else if (k == "RA3FallStepDelta") sp->ra3FallDelta = (float)atof(toks[2].c_str());
-		else if (k == "RA3FallStepTime") sp->ra3FallTime = (float)atof(toks[2].c_str());
-		else if (k == "RA3FallStepEasing") sp->ra3FallEasing = (float)atof(toks[2].c_str());
-		else if (k == "RA3FallStepHeight") sp->ra3FallHeight = (float)atof(toks[2].c_str());
-		else if (k == "RA3FallStepDamping") sp->ra3FallDamping = (float)atof(toks[2].c_str());
 		else if (k == "Weapon") sp->weaponName = toks[2];
 		else if (k == "MaxShots") sp->maxShots = atoi(toks[2].c_str());
 		else if (k == "DelayMin") { sp->hasDelayMin = true; sp->delayMinMs = parseU32Ms(toks[2]); }

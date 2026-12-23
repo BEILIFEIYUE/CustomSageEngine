@@ -33,9 +33,9 @@
 #include "Common/LogicSwitch.h"
 
 #include "Common/BuildAssistant.h"
-#include "Common/ProductionPrerequisite.h"
 #include "Common/GlobalData.h"
 #include "Common/SageAssetManager.h"
+#include "Common/SageGame.h"
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/GameAudio.h"
@@ -61,6 +61,8 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3ProductionUpdate.h"
+#include "GameLogic/RA3GameDependency.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 
@@ -1343,6 +1345,26 @@ Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate 
 	if( builder == nullptr || whatToBuild == nullptr )
 		return FALSE;
 
+	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() )
+	{
+		const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject( builder ) : nullptr;
+		if( ra3Set == nullptr )
+			return FALSE;
+		const RA3LogicCommand *foundCmd = ra3Set->findBuildCommandFor( whatToBuild );
+		if( foundCmd == nullptr )
+			return FALSE;
+		const ThingTemplate *buildTmpl = foundCmd->getThingTemplate();
+		Player *player = builder->getControllingPlayer();
+		if( !player || !buildTmpl || player->canBuild( buildTmpl ) == FALSE )
+			return FALSE;
+		if( const RA3GameDependency *dep = RA3GameDependency::findForTemplate( buildTmpl ) )
+		{
+			if( !dep->evaluateForProducer( builder ) )
+				return FALSE;
+		}
+		return TRUE;
+	}
+
 	// get the command set for the producer object
 	const CommandSet *commandSet = TheControlBar->findCommandSet( builder->getCommandSetString() );
 
@@ -1385,10 +1407,15 @@ Bool BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTemplate 
 	if( player->canBuild( foundCommand->getThingTemplate() ) == FALSE )
 		return FALSE;
 
-	// OpenCNC (Red Alert 3, R6.3): and the object upgrades it needs on the factory (none in Zero Hour's data)
-	for( Int p = 0; p < foundCommand->getThingTemplate()->getPrereqCount(); ++p )
-		if( !foundCommand->getThingTemplate()->getNthPrereq( p )->isSatisfiedByProducer( builder ) )
-			return FALSE;
+	// Standalone RA3 GameDependency producer-level prerequisites (object upgrades & conditions on factory)
+	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() )
+	{
+		if( const RA3GameDependency *dep = RA3GameDependency::findForTemplate( foundCommand->getThingTemplate() ) )
+		{
+			if( !dep->evaluateForProducer( builder ) )
+				return FALSE;
+		}
+	}
 
 	// all is well
 	return TRUE;

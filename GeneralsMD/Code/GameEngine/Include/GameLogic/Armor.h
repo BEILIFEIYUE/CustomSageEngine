@@ -36,7 +36,6 @@
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 class ArmorStore;
-class SageBinaryBinder;
 
 //-------------------------------------------------------------------------------------------------
 /**
@@ -46,8 +45,6 @@ class SageBinaryBinder;
 //-------------------------------------------------------------------------------------------------
 class ArmorTemplate
 {
-	friend class ArmorStore;	// parses the RA3 scalars by offset
-	friend class SageBinaryBinder;
 public:
 
 	ArmorTemplate();
@@ -60,39 +57,12 @@ public:
 	*/
 	Real adjustDamage(DamageType t, Real damage) const;
 
-	/**
-		Red Alert 3 armor: extra damage when hit from the side or from behind
-		(SideDamageScalar, RearDamageScalar; 1 = none, which is every engine armor).
-		Returns the factor for damage coming from attackerPos onto a victim at victimPos
-		facing victimAngle.
-	*/
-	Real directionalScalar(const Coord3D& victimPos, Real victimAngle, const Coord3D& attackerPos) const;
-	Bool hasDirectionalScalars() const { return m_sideScalar != 1.0f || m_rearScalar != 1.0f; }
-
-	/** OpenCNC (rules 4, E95 11-30, the armor package: AR-4 / AR-2; r42 result B part 2 six-3 B; 6FA100, E1 + E2) an imported
-		Red Alert 3 armor's own table (the importer's RA3ArmorDefault and RA3Armor lines: the compiled entries in their order,
-		repeats kept, each its value as the data holds it and as the Armor lines have it). ra3Coefficient: the first entry of
-		the type (firstMatch; else the last, as the Armor lines' later one overwrites), else the default; its value as the data
-		holds it (raw; else the percentage's). adjustDamage uses it under rules 4 */
-	Real ra3Coefficient(DamageType t, Bool firstMatch, Bool raw) const;
-	static void parseRA3Armor( INI* ini, void *instance, void* /* store */, const void* /* userData */ );
-	static void parseRA3ArmorDefault( INI* ini, void *instance, void* /* store */, const void* /* userData */ );
-
 	static void parseArmorCoefficients( INI* ini, void *instance, void* /* store */, const void* userData );
 
 protected:
 
 private:
 	Real						m_damageCoefficient[DAMAGE_NUM_TYPES];	///< modifiers to damage
-	Real						m_damageScalar;			///< RA3 DamageScalar: applies to every damage type (1 = none)
-	Real						m_sideScalar;			///< RA3 SideDamageScalar (1 = none)
-	Real						m_rearScalar;			///< RA3 RearDamageScalar (1 = none)
-	// OpenCNC (rules 4, E95 11-30, the armor package) Red Alert 3's own table (ra3Coefficient)
-	struct RA3Entry { Int type; Real raw; Real pct; };
-	std::vector<RA3Entry>	m_ra3Entries;		///< RA3Armor: the compiled order, repeats kept
-	Real						m_ra3DefaultRaw;	///< RA3ArmorDefault: as the data holds it
-	Real						m_ra3DefaultPct;	///< RA3ArmorDefault: as the "Armor = DEFAULT" line has it
-	Bool						m_ra3Table;			///< an RA3ArmorDefault / RA3Armor line read
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -114,12 +84,6 @@ public:
 		m_template = nullptr;
 	}
 
-	/// side/rear damage factor (1 when the armor has none)
-	inline Real directionalScalar(const Coord3D& victimPos, Real victimAngle, const Coord3D& attackerPos) const
-	{
-		return (m_template && m_template->hasDirectionalScalars()) ? m_template->directionalScalar(victimPos, victimAngle, attackerPos) : 1.0f;
-	}
-
 private:
 	const ArmorTemplate* m_template;		///< the kind of armor this is
 };
@@ -131,8 +95,6 @@ private:
 //-------------------------------------------------------------------------------------------------
 class ArmorStore : public SubsystemInterface
 {
-	friend class SageBinaryBinder;
-
 public:
 
 	ArmorStore();

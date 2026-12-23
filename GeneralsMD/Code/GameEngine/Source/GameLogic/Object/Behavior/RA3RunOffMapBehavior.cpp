@@ -107,8 +107,7 @@ UpdateSleepTime RA3RunOffMapBehavior::update()
 		}
 		obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
 		if (d->m_flyingOffMap)
-			if (Locomotor *loco = ai->getCurLocomotor())
-				loco->setAllowInvalidPosition(TRUE);
+			ai->setCurLocomotorAllowInvalidPosition(TRUE);
 		ai->aiMoveToPosition(&m_goalPos, CMD_FROM_SCRIPT);
 		m_orderIssued = TRUE;
 		return UPDATE_SLEEP(3);

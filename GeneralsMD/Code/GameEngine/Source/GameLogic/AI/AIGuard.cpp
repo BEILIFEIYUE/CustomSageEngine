@@ -662,7 +662,7 @@ StateReturnType AIGuardReturnState::onEnter()
 	AIUpdateInterface *ai = getMachineOwner()->getAIUpdateInterface();
 	if (ai && ai->isDoingGroundMovement())
 	{
-		TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition);
+		TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getPathfindLocoProps(), &m_goalPosition);
 	}
 	setAdjustsDestination(true);
 	// OpenCNC (Red Alert 3, IDA round 15, 15.6.2): the guard turns back at once: the way back queued now, not held back

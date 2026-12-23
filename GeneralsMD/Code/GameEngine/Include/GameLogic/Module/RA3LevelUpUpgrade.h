@@ -25,7 +25,6 @@
 #include <vector>
 
 class Player;
-class UpgradeTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3LevelUpUpgradeModuleData : public RA3UpgradeModuleData

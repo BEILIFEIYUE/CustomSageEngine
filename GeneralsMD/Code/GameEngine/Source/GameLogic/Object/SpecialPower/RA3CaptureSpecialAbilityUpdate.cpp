@@ -25,11 +25,11 @@
 
 #include "Common/INI.h"
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3CaptureSpecialAbilityUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3CaptureSpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -37,7 +37,7 @@ void RA3CaptureSpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldPars
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3CaptureSpecialAbilityUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3CaptureSpecialAbilityUpdateModuleData, m_specialPowerTemplate) },
 		{ "StartAbilityRange",    INI::parseReal,                 nullptr, offsetof(RA3CaptureSpecialAbilityUpdateModuleData, m_startAbilityRange) },
 		{ "PreparationTime",      INI::parseDurationUnsignedInt,  nullptr, offsetof(RA3CaptureSpecialAbilityUpdateModuleData, m_preparationFrames) },
 		{ "UnpackTime",           INI::parseDurationUnsignedInt,  nullptr, offsetof(RA3CaptureSpecialAbilityUpdateModuleData, m_unpackFrames) },
@@ -49,7 +49,7 @@ void RA3CaptureSpecialAbilityUpdateModuleData::buildFieldParse(MultiIniFieldPars
 
 //-------------------------------------------------------------------------------------------------
 RA3CaptureSpecialAbilityUpdate::RA3CaptureSpecialAbilityUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData )
+	: UpdateModule( thing, moduleData )
 {
 	setWakeFrame( getObject(), UPDATE_SLEEP_FOREVER );
 }
@@ -61,7 +61,7 @@ RA3CaptureSpecialAbilityUpdate::~RA3CaptureSpecialAbilityUpdate()
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3CaptureSpecialAbilityUpdate::initiateIntentToDoSpecialPower(
-	const SpecialPowerTemplate *specialPowerTemplate,
+	const RA3SpecialPowerTemplate *specialPowerTemplate,
 	const Object *targetObj,
 	const Coord3D * /*targetPos*/,
 	const Waypoint * /*way*/,
@@ -100,7 +100,7 @@ UpdateSleepTime RA3CaptureSpecialAbilityUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3CaptureSpecialAbilityUpdate::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -109,7 +109,7 @@ void RA3CaptureSpecialAbilityUpdate::xfer( Xfer *xfer )
 	XferVersion currentVersion = 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	xfer->xferBool( &m_active );
 	xfer->xferObjectID( &m_targetID );
 }
@@ -117,5 +117,5 @@ void RA3CaptureSpecialAbilityUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3CaptureSpecialAbilityUpdate::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 }

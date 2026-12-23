@@ -27,8 +27,9 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -387,10 +388,8 @@ Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *specificObject )
 			: me->getLayer();
 		if ( layer == LAYER_GROUND && TheTerrainLogic->isUnderwater( myPosition->x, myPosition->y ) )
 			return FALSE;
-		const AIUpdateInterface *riderAI = specificObject->getAIUpdateInterface();
-		if ( !riderAI )
-			return FALSE;
-		const Locomotor *hisLocomotor = riderAI->getCurLocomotor();
+		const RA3AIUpdateInterface *riderRA3AI = RA3AIUpdateInterface::of( specificObject );
+		const RA3Locomotor *hisLocomotor = riderRA3AI ? riderRA3AI->getRA3CurLocomotor() : nullptr;
 		if ( hisLocomotor == nullptr )
 			return FALSE;
 		if ( !TheAI->pathfinder()->ra3TransportRiderCanExitAt( layer, hisLocomotor, myPosition ) )
@@ -402,14 +401,11 @@ Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *specificObject )
 		return TRUE;
 
 	const Coord3D *myPosition = me->getPosition();
-	if ( !specificObject->getAIUpdateInterface() )
+	const AIUpdateInterface *riderAI = specificObject->getAIUpdateInterface();
+	if ( !riderAI || !riderAI->hasCurLocomotor() )
 		return FALSE;
 
-	const Locomotor *hisLocomotor = specificObject->getAIUpdateInterface()->getCurLocomotor();
-	if ( hisLocomotor == nullptr )
-		return FALSE;
-
-	if ( !TheAI->pathfinder()->validMovementTerrain( me->getLayer(), hisLocomotor, myPosition ) )
+	if ( !TheAI->pathfinder()->validMovementTerrain( me->getLayer(), riderAI->getCurLocomotorLegalSurfaces(), myPosition ) )
 		return FALSE;
 
 	return TRUE;

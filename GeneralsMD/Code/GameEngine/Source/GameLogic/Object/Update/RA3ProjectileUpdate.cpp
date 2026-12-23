@@ -33,11 +33,11 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Module/FXListDie.h"
+#include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
@@ -124,6 +124,89 @@ RA3ProjectileUpdate::RA3ProjectileUpdate(Thing *thing, const ModuleData *moduleD
 //-------------------------------------------------------------------------------------------------
 RA3ProjectileUpdate::~RA3ProjectileUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3ProjectileUpdate::ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames)
+{
+	Object *obj = getObject();
+	m_flightPathEnd = to;
+	m_flungSpeed = speed > 0.1f ? speed : 0.1f;
+	m_flungActive = TRUE;
+	const Bool flungTurnOld = GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD")[0] == '1';
+	m_flungOrient = !flungTurnOld;
+	const Bool delayOld = GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
+	m_flungWaitUntil = (delayFrames > 0 && !delayOld) ? (TheGameLogic->getFrame() + delayFrames) : 0;
+	m_flungLaunchFrame = TheGameLogic->getFrame();
+	if (m_flungWaitUntil != 0)
+	{
+		if (Drawable *draw = obj->getDrawable())
+			draw->setDrawableHidden(true);
+		setWakeFrame(obj, UPDATE_SLEEP(delayFrames));
+		return;
+	}
+	setWakeFrame(obj, UPDATE_SLEEP_NONE);
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3ProjectileUpdate::ra3FlungTo(Coord3D &out) const
+{
+	if (!m_flungActive)
+		return FALSE;
+	out = m_flightPathEnd;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3ProjectileUpdate::flungUpdate()
+{
+	Object *obj = getObject();
+	if (!m_flungActive || obj->isEffectivelyDead())
+		return UPDATE_SLEEP_FOREVER;
+
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if (m_flungWaitUntil != 0)
+	{
+		if (now < m_flungWaitUntil)
+			return UPDATE_SLEEP(m_flungWaitUntil - now);
+		m_flungWaitUntil = 0;
+		if (Drawable *draw = obj->getDrawable())
+			draw->setDrawableHidden(false);
+	}
+	else if (now == m_flungLaunchFrame)
+	{
+		return UPDATE_SLEEP_NONE;
+	}
+
+	const Coord3D &at = *obj->getPosition();
+	const Real dx = m_flightPathEnd.x - at.x;
+	const Real dy = m_flightPathEnd.y - at.y;
+	const Real dz = m_flightPathEnd.z - at.z;
+	const Real dist = sqrtf(dx * dx + dy * dy + dz * dz);
+	if (dist <= m_flungSpeed)
+	{
+		obj->setPosition(&m_flightPathEnd);
+		m_flungActive = FALSE;
+		obj->kill();
+		return UPDATE_SLEEP_FOREVER;
+	}
+
+	Coord3D next;
+	next.x = at.x + dx / dist * m_flungSpeed;
+	next.y = at.y + dy / dist * m_flungSpeed;
+	next.z = at.z + dz / dist * m_flungSpeed;
+	obj->setPosition(&next);
+	if (m_flungOrient)
+	{
+		Matrix3D m;
+		m.buildTransformMatrix(Vector3(next.x, next.y, next.z), Vector3(dx / dist, dy / dist, dz / dist));
+		obj->setTransformMatrix(&m);
+	}
+	else if (dx * dx + dy * dy > 1e-6f)
+	{
+		obj->setOrientation(DETMATH_atan2f(dy, dx));
+	}
+	return UPDATE_SLEEP_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -486,7 +569,7 @@ void RA3ProjectileUpdate::detonate()
 				fxDmg.in.m_deathType = DEATH_DETONATED;
 				fxDmg.in.m_sourceID = INVALID_ID;
 				for (BehaviorModule **bmi = obj->getBehaviorModules(); bmi && *bmi; ++bmi)
-					if (FXListDie *fxd = dynamic_cast<FXListDie *>(*bmi))
+					if (RA3FXListBehavior *fxd = dynamic_cast<RA3FXListBehavior *>(*bmi))
 						fxd->onDie(&fxDmg);
 			}
 			TheGameLogic->destroyObject(obj);
@@ -1047,6 +1130,10 @@ UpdateSleepTime RA3ProjectileUpdate::update()
 {
 	const RA3ProjectileUpdateModuleData *d = getRA3ProjectileUpdateModuleData();
 
+	if (m_flungActive)
+		return flungUpdate();
+	if (m_launcherID == INVALID_ID && !m_bombFalling && !m_lineFlying && m_flightPath.empty())
+		return UPDATE_SLEEP_FOREVER;
 	if (m_captured)
 		return UPDATE_SLEEP_NONE;
 	m_stepFrame = TheGameLogic->getFrame();
@@ -1263,6 +1350,11 @@ void RA3ProjectileUpdate::xfer(Xfer *xfer)
 	xfer->xferCoord3D(&m_lineGoal);
 	xfer->xferBool(&m_lineFlying);
 	xfer->xferBool(&m_hasDetonated);
+	xfer->xferBool(&m_flungActive);
+	xfer->xferBool(&m_flungOrient);
+	xfer->xferReal(&m_flungSpeed);
+	xfer->xferUnsignedInt(&m_flungWaitUntil);
+	xfer->xferUnsignedInt(&m_flungLaunchFrame);
 }
 
 //-------------------------------------------------------------------------------------------------

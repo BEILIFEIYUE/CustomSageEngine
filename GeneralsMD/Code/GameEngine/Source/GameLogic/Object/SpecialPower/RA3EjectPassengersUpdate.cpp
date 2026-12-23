@@ -22,10 +22,9 @@
 #include "Common/LogicSwitch.h"
 
 
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -34,8 +33,8 @@
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
 #include "GameLogic/Module/RA3RunOffMapBehavior.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 
 #include <algorithm>
@@ -66,14 +65,14 @@ void RA3EjectPassengersUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_specialPowerTemplate) },
 		{ "StartAbilityRange", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_startAbilityRange) },
 		{ "TimePerPassenger", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_timePerPassenger) },
 		{ "Speed", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_speed) },
 		{ "Height", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_height) },
 		{ "ApexHeight", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_apexHeight) },
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_radius) },
-		{ "EjectionFX", INI::parseFXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
+		{ "EjectionFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionFX) },
 		{ "EjectionBoneName", INI::parseAsciiString, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneName) },
 		{ "EjectionBoneOffset", INI::parseCoord3D, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_ejectionBoneOffset) },
 		{ "RunOffMapWhenDone", INI::parseBool, nullptr, offsetof(RA3EjectPassengersUpdateModuleData, m_runOffMapWhenDone) },
@@ -104,7 +103,7 @@ std::vector<OrphanedFlight> s_orphanedFlights;
 
 //-------------------------------------------------------------------------------------------------
 RA3EjectPassengersUpdate::RA3EjectPassengersUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_targeted(FALSE), m_nextEject(0), m_ejected(0),
+	: UpdateModule( thing, moduleData ), m_state(STATE_IDLE), m_targeted(FALSE), m_nextEject(0), m_ejected(0),
 	  m_moving(FALSE)
 {
 	m_targetPos.zero();
@@ -121,7 +120,7 @@ RA3EjectPassengersUpdate::~RA3EjectPassengersUpdate()
 void RA3EjectPassengersUpdate::onDelete()
 {
 	handOffOrphanedFlights();
-	SpecialPowerUpdateModule::onDelete();
+	UpdateModule::onDelete();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -196,7 +195,7 @@ void RA3EjectPassengersUpdate::updateOrphanedFlights()
 //-------------------------------------------------------------------------------------------------
 /** Its special power: at a place (the man-cannon), or none (below it). Only with passengers. */
 //-------------------------------------------------------------------------------------------------
-Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate,
+Bool RA3EjectPassengersUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate,
 	const Object *targetObj, const Coord3D *targetPos, const Waypoint *, UnsignedInt )
 {
 	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
@@ -333,7 +332,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	{
 		if (!m_cooldownTriggered)
 		{
-			if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
+			if (RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(d->m_specialPowerTemplate))
 				spm->markSpecialPowerTriggered(&m_targetPos);
 			m_cooldownTriggered = TRUE;
 		}
@@ -397,9 +396,9 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	if (d->m_ejectionFX)
 	{
 		if (exactBoneFX && hasEjectBone)
-			FXList::doFXPos(d->m_ejectionFX, &bonePos, &ejectMtx);
+			RA3FXList::doFXPos(d->m_ejectionFX, &bonePos, &ejectMtx);
 		else
-			FXList::doFXObj(d->m_ejectionFX, obj);
+			RA3FXList::doFXObj(d->m_ejectionFX, obj);
 	}
 	setFlying(passenger, TRUE);
 	Flying f;
@@ -439,7 +438,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	if (!hiddenFlight())
 		moveFlying(passenger, f, now);
 	if (!fifoGate && m_ejected == 0)
-		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(d->m_specialPowerTemplate))
+		if (RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(d->m_specialPowerTemplate))
 			spm->markSpecialPowerTriggered(&m_targetPos);
 	++m_ejected;
 	return TRUE;
@@ -603,7 +602,7 @@ UpdateSleepTime RA3EjectPassengersUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdate::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferUnsignedInt( &m_nextEject );
 }
@@ -619,7 +618,7 @@ void RA3EjectPassengersUpdate::xfer( Xfer *xfer )
 	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferBool( &m_targeted );
 	xfer->xferCoord3D( &m_targetPos );
@@ -654,5 +653,5 @@ void RA3EjectPassengersUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3EjectPassengersUpdate::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 }

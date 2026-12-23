@@ -33,6 +33,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/WanderAIUpdate.h"
 #include "GameLogic/Object.h"
+#include "WWMath/DetMath.h"
 
 //-------------------------------------------------------------------------------------------------
 AIStateMachine* WanderAIUpdate::makeStateMachine()

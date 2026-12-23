@@ -24,7 +24,7 @@
 
 #include <vector>
 
-class FXList;
+class RA3FXList;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -40,7 +40,7 @@ public:
 	Real m_speed = 1.0f;
 	Bool m_followTerrain = TRUE;
 	const WeaponTemplate *m_sweepWeapon = nullptr;
-	const FXList *m_sweepFX = nullptr;
+	const RA3FXList *m_sweepFX = nullptr;
 	WeaponObjectFilter m_filter;
 	WeaponObjectFilter m_blockingFilter;
 	Bool m_locomotorNoWater = FALSE;

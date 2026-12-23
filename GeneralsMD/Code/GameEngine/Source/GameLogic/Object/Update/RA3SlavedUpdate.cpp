@@ -23,11 +23,9 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/AIPathfind.h"	// (S-E2a: Pathfinder::ra3Rules4Game)
@@ -248,7 +246,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// frames after the master drove off it was after it at 120-132, within 80 of it, in loops it could not turn out of).
 	// GGC_RA3_SLAVE_JETORBIT_OLD=1: sent back each time, as before
 	const Bool jetOrbitOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_JETORBIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_JETORBIT_OLD")[0] == '1';
-	Locomotor *loco = ai->getCurLocomotor();
+	RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
 	// OpenCNC (rules 4, S-E1 = SM-13 W step 1; r28 C W-3b / W-3c, E1 + E2) on the winged mover (RA3Mover::wingsOn): no jet
 	// orbit (the hold circles: Locomotor::maintainCurrentPositionWings). W-3b: the look is the original's (7D6C00 / 73F160:
 	// idle, every 3 frames, more than 20 from its master (XY): sent back, below), the 75 frames between its runs coming from

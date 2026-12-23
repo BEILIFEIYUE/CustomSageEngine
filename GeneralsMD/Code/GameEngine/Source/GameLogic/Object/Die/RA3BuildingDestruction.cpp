@@ -37,7 +37,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -50,7 +50,6 @@
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/SpawnBehavior.h"	// (the miner package 2, MR-12 / MR-12b: ra3WakeOnUnpack)
-#include "GameLogic/Module/SpecialPowerModule.h"	// (rules 4, E248 12-13, BUILT_POWER_CHARGE: ra3ChargeOnBuilt)
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
@@ -87,7 +86,7 @@ void RA3BuildingDestructionModuleData::parseItem(INI *ini, void * /*instance*/, 
 	Item item;
 	item.bonePrefix = ini->getNextToken();
 	if (const char *fx = ini->getNextTokenOrNull())
-		item.fx = TheFXListStore ? TheFXListStore->findFXList(fx) : nullptr;
+		item.fx = TheRA3FXListStore ? TheRA3FXListStore->findFXList(fx) : nullptr;
 	items->push_back(item);
 }
 
@@ -224,7 +223,7 @@ void RA3BuildingDestruction::onDie( const DamageInfo *damageInfo )
 			at.x = world.X;
 			at.y = world.Y;
 			at.z = world.Z;
-			FXList::doFXPos(item.fx, &at);
+			RA3FXList::doFXPos(item.fx, &at);
 		}
 	}
 }

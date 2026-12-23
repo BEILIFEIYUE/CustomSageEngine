@@ -19,6 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3ConvergingLaserStateModule.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "Common/Xfer.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -30,8 +31,8 @@ void RA3ConvergingLaserStateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ConvergingAngle", INI::parseAngleReal, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_convergingAngle) },
 		{ "AngleRotation", INI::parseAngleReal, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_angleRotation) },
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_radius) },
-		{ "SweepFX", INI::parseFXList, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_sweepFX) },
-		{ "VeteranSweepFX", INI::parseFXList, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_veteranSweepFX) },
+		{ "SweepFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_sweepFX) },
+		{ "VeteranSweepFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_veteranSweepFX) },
 		{ "FXTimeout", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_sweepFXTimeout) },
 		{ "SweepWeapon", INI::parseWeaponTemplate, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_sweepWeapon) },
 		{ "ModelConditions", ModelConditionFlags::parseFromINI, nullptr, offsetof(RA3ConvergingLaserStateModuleData, m_modelConditions) },

@@ -33,6 +33,7 @@
 #include "GameLogic/Module/RA3FireWeaponWhenDeadBehavior.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
@@ -109,12 +110,13 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 	if (obj->getStatusBits().test(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return;
 
-	UpgradeMaskType activation, conflicting;
+	RA3UpgradeMaskType activation, conflicting;
 	getUpgradeActivationMasks(activation, conflicting);
 
-	if (obj->getObjectCompletedUpgradeMask().testForAny(conflicting))
+	if (obj->getRA3ObjectCompletedUpgradeMask().testForAny(conflicting))
 		return;
-	if (obj->getControllingPlayer() && obj->getControllingPlayer()->getCompletedUpgradeMask().testForAny(conflicting))
+	if (obj->getControllingPlayer() && obj->getControllingPlayer()->getRA3PlayerTechManager() &&
+	    obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask().testForAny(conflicting))
 		return;
 
 	if (!d->m_deathWeapon)
@@ -207,7 +209,7 @@ void RA3FireWeaponWhenDeadBehavior::onDie(const DamageInfo *damageInfo)
 void RA3FireWeaponWhenDeadBehavior::crc(Xfer *xfer)
 {
 	BehaviorModule::crc(xfer);
-	UpgradeMux::upgradeMuxCRC(xfer);
+	RA3UpgradeMux::upgradeMuxCRC(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -217,12 +219,12 @@ void RA3FireWeaponWhenDeadBehavior::xfer(Xfer *xfer)
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	BehaviorModule::xfer(xfer);
-	UpgradeMux::upgradeMuxXfer(xfer);
+	RA3UpgradeMux::upgradeMuxXfer(xfer);
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponWhenDeadBehavior::loadPostProcess()
 {
 	BehaviorModule::loadPostProcess();
-	UpgradeMux::upgradeMuxLoadPostProcess();
+	RA3UpgradeMux::upgradeMuxLoadPostProcess();
 }

@@ -38,15 +38,16 @@
 #include "Common/Xfer.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/Armor.h"
 #include "GameLogic/Damage.h"
-#include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3ArmorTemplate.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BridgeBehavior.h"
@@ -189,13 +190,13 @@ void RA3ActiveBodyModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "EnteringDamagedTransitionTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ActiveBodyModuleData, m_enteringDamagedTransitionTime) },
 		{ "EnteringReallyDamagedTransitionTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ActiveBodyModuleData, m_enteringReallyDamagedTransitionTime) },
 		{ "GrabObject", INI::parseAsciiString, nullptr, offsetof(RA3ActiveBodyModuleData, m_grabObject) },
-		{ "HealingBuffFX", INI::parseFXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_healingBuffFX) },
+		{ "HealingBuffFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_healingBuffFX) },
 		{ "DamagedAttributeModifier", INI::parseAsciiString, nullptr, offsetof(RA3ActiveBodyModuleData, m_damagedAttributeModifier) },
 		{ "ReallyDamagedAttributeModifier", INI::parseAsciiString, nullptr, offsetof(RA3ActiveBodyModuleData, m_reallyDamagedAttributeModifier) },
 		{ "CheerRadius", INI::parseReal, nullptr, offsetof(RA3ActiveBodyModuleData, m_cheerRadius) },
 		{ "RemoveUpgradesOnDeath", INI::parseBool, nullptr, offsetof(RA3ActiveBodyModuleData, m_removeUpgradesOnDeath) },
 		{ "BurningDeathBehavior", INI::parseBool, nullptr, offsetof(RA3ActiveBodyModuleData, m_burningDeathBehavior) },
-		{ "BurningDeathFX", INI::parseFXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_burningDeathFX) },
+		{ "BurningDeathFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_burningDeathFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -208,7 +209,7 @@ Bool RA3ActiveBody::healNoArmorOn()
 }
 
 //-------------------------------------------------------------------------------------------------
-Real RA3ActiveBody::computeArmorStep(const Object *obj, const Armor &curArmor, const DamageInfoInput &in, Bool estimate)
+Real RA3ActiveBody::computeArmorStep(const Object *obj, const RA3Armor &curArmor, const DamageInfoInput &in, Bool estimate)
 {
 	if (in.m_damageType == DAMAGE_HEALING)
 		return in.m_amount;
@@ -253,8 +254,8 @@ void RA3ActiveBody::applyStructureRubbleTransition(Object *obj)
 		TheAI->pathfinder()->addObjectToPathfindMap(obj);
 	}
 	if (ra3RubbleResetOn())
-		if (ExperienceTracker *xp = obj->getExperienceTracker())
-			xp->ra3ResetToRankOne();
+		if (RA3ExperienceTracker *xp = obj->getRA3ExperienceTracker())
+			xp->resetToRankOne();
 	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS));
 }
 
@@ -262,7 +263,7 @@ void RA3ActiveBody::applyStructureRubbleTransition(Object *obj)
 void RA3ActiveBody::playObjectDamageFX(UnsignedInt damageFX, Int fxType, Real amount, const Object *source,
 	const Object *victim, UnsignedInt &nextFrame, Int &lastType, const Coord3D *fallbackHitPos)
 {
-	if (!TheSageAssetManager || !TheRA3FXListPlayer || !victim)
+	if (!TheSageAssetManager || !victim)
 		return;
 	SageAssetManager *mgr = SageAssetManager::forEngineName(victim->getTemplate()->getName().str());
 	if (!mgr)
@@ -392,7 +393,7 @@ void RA3ActiveBody::playObjectDamageFX(UnsignedInt damageFX, Int fxType, Real am
 		fallbackTarget.set(pos.x + (dx / flat) * 10.0f, pos.y + (dy / flat) * 10.0f, pos.z);
 		targetPtr = &fallbackTarget;
 	}
-	TheRA3FXListPlayer(id, &pos, &mtx, victim, targetPtr, source);
+	RA3FXListStore::playFXListById(id, &pos, &mtx, victim, targetPtr, source);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -403,7 +404,7 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 		return;
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
 		return;
-	if (!TheSageAssetManager || !TheRA3FXListPlayer || fxType < 0)
+	if (!TheSageAssetManager || fxType < 0)
 		return;
 	SageAssetManager *mgr = source ? SageAssetManager::forEngineName(source->getTemplate()->getName().str()) : nullptr;
 	if (!mgr)
@@ -473,7 +474,7 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 	Matrix3D mtx(true);
 	mtx.Rotate_Z(angle);
 	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
-	TheRA3FXListPlayer(id, &pos, &mtx, nullptr, nullptr, source);
+	RA3FXListStore::playFXListById(id, &pos, &mtx, nullptr, nullptr, source);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -572,15 +573,16 @@ void RA3ActiveBody::setDamageState(BodyDamageType newState)
 //-------------------------------------------------------------------------------------------------
 void RA3ActiveBody::validateArmorAndDamageFX() const
 {
-	const ArmorTemplateSet *set = getObject()->getTemplate()->findArmorTemplateSet(m_curArmorSetFlags);
-	DEBUG_ASSERTCRASH(set, ("findArmorSet should never return null"));
+	const RA3ArmorTemplateSet *set = TheRA3ArmorTemplateStore
+		? TheRA3ArmorTemplateStore->findArmorTemplateSet(getObject()->getTemplate(), m_curArmorSetFlags)
+		: nullptr;
 	if (set && set != m_curArmorSet)
 	{
-		if (set->getArmorTemplate())
-			m_curArmor = TheArmorStore->makeArmor(set->getArmorTemplate());
+		if (set->getArmorTemplate() && TheRA3ArmorTemplateStore)
+			m_curArmor = TheRA3ArmorTemplateStore->makeArmor(set->getArmorTemplate());
 		else
 			m_curArmor.clear();
-		m_curDamageFX = set->getDamageFX();
+		m_curDamageFX = nullptr;
 		m_curArmorSet = set;
 	}
 }
@@ -624,7 +626,8 @@ Real RA3ActiveBody::estimateDamage(DamageInfoInput &damageInfo) const
 //-------------------------------------------------------------------------------------------------
 void RA3ActiveBody::doDamageFX(const DamageInfo *damageInfo)
 {
-	if (TheGlobalData->m_ra3Only && damageInfo->in.m_ra3DamageFXType >= 0 && m_curArmorSet && m_curArmorSet->getRA3DamageFX())
+	const Int hitFXType = RA3DamageHitScope::currentDamageFXType();
+	if (TheGlobalData->m_ra3Only && hitFXType >= 0 && m_curArmorSet && m_curArmorSet->getDamageFX())
 	{
 		Object *source = TheGameLogic->findObjectByID(damageInfo->in.m_sourceID);
 		Coord3D hitPt;
@@ -635,7 +638,7 @@ void RA3ActiveBody::doDamageFX(const DamageInfo *damageInfo)
 		{
 			fallbackHit = &hitPt;
 		}
-		playObjectDamageFX(m_curArmorSet->getRA3DamageFX(), damageInfo->in.m_ra3DamageFXType, damageInfo->out.m_actualDamageDealt, source,
+		playObjectDamageFX(m_curArmorSet->getDamageFX(), hitFXType, damageInfo->out.m_actualDamageDealt, source,
 			getObject(), m_nextRA3DamageFXFrame, m_lastRA3DamageFXType, fallbackHit);
 	}
 
@@ -1240,24 +1243,24 @@ void RA3ActiveBody::onVeterancyLevelChanged(VeterancyLevel oldLevel, VeterancyLe
 	switch (newLevel)
 	{
 		case LEVEL_REGULAR:
-			clearArmorSetFlag(ARMORSET_VETERAN);
-			clearArmorSetFlag(ARMORSET_ELITE);
-			clearArmorSetFlag(ARMORSET_HERO);
+			setRA3ArmorSetFlag(RA3_ARMORSET_VETERAN, FALSE);
+			setRA3ArmorSetFlag(RA3_ARMORSET_ELITE, FALSE);
+			setRA3ArmorSetFlag(RA3_ARMORSET_HERO, FALSE);
 			break;
 		case LEVEL_VETERAN:
-			setArmorSetFlag(ARMORSET_VETERAN);
-			clearArmorSetFlag(ARMORSET_ELITE);
-			clearArmorSetFlag(ARMORSET_HERO);
+			setRA3ArmorSetFlag(RA3_ARMORSET_VETERAN, TRUE);
+			setRA3ArmorSetFlag(RA3_ARMORSET_ELITE, FALSE);
+			setRA3ArmorSetFlag(RA3_ARMORSET_HERO, FALSE);
 			break;
 		case LEVEL_ELITE:
-			clearArmorSetFlag(ARMORSET_VETERAN);
-			setArmorSetFlag(ARMORSET_ELITE);
-			clearArmorSetFlag(ARMORSET_HERO);
+			setRA3ArmorSetFlag(RA3_ARMORSET_VETERAN, FALSE);
+			setRA3ArmorSetFlag(RA3_ARMORSET_ELITE, TRUE);
+			setRA3ArmorSetFlag(RA3_ARMORSET_HERO, FALSE);
 			break;
 		case LEVEL_HEROIC:
-			clearArmorSetFlag(ARMORSET_VETERAN);
-			clearArmorSetFlag(ARMORSET_ELITE);
-			setArmorSetFlag(ARMORSET_HERO);
+			setRA3ArmorSetFlag(RA3_ARMORSET_VETERAN, FALSE);
+			setRA3ArmorSetFlag(RA3_ARMORSET_ELITE, FALSE);
+			setRA3ArmorSetFlag(RA3_ARMORSET_HERO, TRUE);
 			break;
 		default:
 			break;

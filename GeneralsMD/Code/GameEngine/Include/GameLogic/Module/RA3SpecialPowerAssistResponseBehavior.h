@@ -27,13 +27,13 @@
 #include "GameLogic/Module/BehaviorModule.h"
 #include <vector>
 
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3SpecialPowerAssistResponseBehaviorModuleData : public BehaviorModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	std::vector<AsciiString> m_assistStatus;
 
 	static void buildFieldParse(MultiIniFieldParse &p);

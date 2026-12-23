@@ -128,7 +128,7 @@ public:
 	// WeaponBoneDrawInterface: the weapons' bones
 	virtual Bool getProjectileLaunchOffset(const ModelConditionFlags& condition, WeaponSlotType wslot, Int specificBarrelToUse,
 		Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos) const override;
-	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed,
+	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed,
 		const Coord3D* victimPos, Real damageRadius) override;
 	virtual Int getBarrelCount(WeaponSlotType wslot) const override;
 	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,

@@ -32,15 +32,15 @@
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
 #include "Common/SageObjectImport.h"
-#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingSort.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/AIPathfind.h"
@@ -97,15 +97,15 @@ void RA3SpecialDisguiseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_specialPowerTemplate) },
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_unpackTime) },
 		{ "PropDisguise", INI::parseAsciiString, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_propDisguise) },
 		{ "PropScanRadius", INI::parseReal, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_propScanRadius) },
 		{ "TerrainDisguise", parseTerrainDisguise, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_terrainDisguise) },
 		{ "AutoDelay", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_autoDelay) },
 		{ "PreventStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_preventStatus) },
-		{ "DisguiseFX", INI::parseFXList, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseFX) },
-		{ "DisguiseRevealFX", INI::parseFXList, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseRevealFX) },
+		{ "DisguiseFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseFX) },
+		{ "DisguiseRevealFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseRevealFX) },
 		{ "FriendlyOpacityMin", INI::parsePercentToReal, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_friendlyOpacityMin) },
 		{ "DisguiseTransitionTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseTransitionFrames) },
 		{ "DisguiseRevealTransitionTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3SpecialDisguiseUpdateModuleData, m_disguiseRevealTransitionFrames) },
@@ -117,7 +117,7 @@ void RA3SpecialDisguiseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3SpecialDisguiseUpdate::RA3SpecialDisguiseUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData )
+	: UpdateModule( thing, moduleData )
 {
 	m_pulsePhaseRate = 0.2f;
 	m_pulsePhase = GameClientRandomValueReal( 0.0f, PI );
@@ -364,7 +364,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 		sound.setObjectID( self->getID() );
 		TheAudio->addAudioEvent( &sound );
 
-		FXList::doFXPos( data->m_disguiseFX, self->getPosition() );
+		RA3FXList::doFXPos( data->m_disguiseFX, self->getPosition() );
 
 		m_disguised = TRUE;
 		self->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
@@ -418,7 +418,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguise()
 		sound.setObjectID( self->getID() );
 		TheAudio->addAudioEvent( &sound );
 
-		FXList::doFXPos( data->m_disguiseRevealFX, self->getPosition() );
+		RA3FXList::doFXPos( data->m_disguiseRevealFX, self->getPosition() );
 		m_disguised = FALSE;
 		self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DISGUISED ) );
 		self->clearModelConditionState( MODELCONDITION_DISGUISED );
@@ -546,7 +546,7 @@ void RA3SpecialDisguiseUpdate::disguiseAsProp()
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3SpecialDisguiseUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+Bool RA3SpecialDisguiseUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 	const Coord3D *, const Waypoint *, UnsignedInt )
 {
 	const RA3SpecialDisguiseUpdateModuleData *d = getRA3SpecialDisguiseUpdateModuleData();
@@ -700,7 +700,7 @@ UpdateSleepTime RA3SpecialDisguiseUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialDisguiseUpdate::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -709,7 +709,7 @@ void RA3SpecialDisguiseUpdate::xfer( Xfer *xfer )
 	XferVersion currentVersion = 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	xfer->xferObjectID( &m_target );
 	xfer->xferUnsignedInt( &m_triggerFrame );
 	xfer->xferUnsignedInt( &m_stillSince );
@@ -738,7 +738,7 @@ void RA3SpecialDisguiseUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialDisguiseUpdate::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -28,11 +28,10 @@ class Waypoint;
 #include "Common/ModelState.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
 
 #include <vector>
 
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3MovementSpecialPowerModuleData : public UpdateModuleData
@@ -55,8 +54,8 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3MovementSpecialPower : public SpecialPowerUpdateModule,
-                                public SpecialPowerModuleInterface
+class RA3MovementSpecialPower : public UpdateModule,
+                                public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3MovementSpecialPower, "RA3MovementSpecialPower" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3MovementSpecialPower, RA3MovementSpecialPowerModuleData )
@@ -65,49 +64,41 @@ public:
 	RA3MovementSpecialPower( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | MODULEINTERFACE_SPECIAL_POWER; }
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask(); }
 
-	// BehaviorModule
-	virtual SpecialPowerModuleInterface *getSpecialPower() override { return this; }
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerModuleInterface (delegated to internal m_spHelper)
-	virtual Bool isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const override { return m_spHelper->isModuleForPower(specialPowerTemplate); }
-	virtual Bool isReady() const override { return m_spHelper->isReady(); }
-	virtual Real getPercentReady() const override { return m_spHelper->getPercentReady(); }
-	virtual UnsignedInt getReadyFrame() const override { return m_spHelper->getReadyFrame(); }
-	virtual AsciiString getPowerName() const override { return m_spHelper->getPowerName(); }
-	virtual const SpecialPowerTemplate *getSpecialPowerTemplate() const override { return m_spHelper->getSpecialPowerTemplate(); }
-	virtual ScienceType getRequiredScience() const override { return m_spHelper->getRequiredScience(); }
-	virtual void onSpecialPowerCreation() override { m_spHelper->onSpecialPowerCreation(); }
-	virtual void setReadyFrame( UnsignedInt frame ) override { m_spHelper->setReadyFrame(frame); }
-	virtual void pauseCountdown( Bool pause ) override { m_spHelper->pauseCountdown(pause); }
-	virtual void doSpecialPower( UnsignedInt commandOptions ) override { m_spHelper->doSpecialPower(commandOptions); }
-	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override { m_spHelper->doSpecialPowerAtObject(obj, commandOptions); }
-	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override { m_spHelper->doSpecialPowerAtLocation(loc, angle, commandOptions); }
-	virtual void doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions ) override { m_spHelper->doSpecialPowerUsingWaypoints(way, commandOptions); }
-	virtual void markSpecialPowerTriggered( const Coord3D *location ) override { m_spHelper->markSpecialPowerTriggered(location); }
-	virtual void startPowerRecharge() override { m_spHelper->startPowerRecharge(); }
-	virtual const AudioEventRTS &getInitiateSound() const override { return m_spHelper->getInitiateSound(); }
-	virtual Bool startsReady() const override { return m_spHelper->startsReady(); }
-	virtual Bool isScriptOnly() const override { return m_spHelper->isScriptOnly(); }
-	virtual const ThingTemplate *getReferenceThingTemplate() const override { return m_spHelper->getReferenceThingTemplate(); }
+	// Delegated to internal m_spHelper
+	Bool isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const { return m_spHelper->isModuleForPower(specialPowerTemplate); }
+	Bool isReady() const { return m_spHelper->isReady(); }
+	Real getPercentReady() const { return m_spHelper->getPercentReady(); }
+	UnsignedInt getReadyFrame() const { return m_spHelper->getReadyFrame(); }
+	AsciiString getPowerName() const { return m_spHelper->getPowerName(); }
+	const RA3SpecialPowerTemplate *getSpecialPowerTemplate() const { return m_spHelper->getSpecialPowerTemplate(); }
+	const RA3PlayerTech *getRequiredPlayerTech() const { return m_spHelper->getRequiredPlayerTech(); }
+	void onSpecialPowerCreation() { m_spHelper->onSpecialPowerCreation(); }
+	void setReadyFrame( UnsignedInt frame ) { m_spHelper->setReadyFrame(frame); }
+	void pauseCountdown( Bool pause ) { m_spHelper->pauseCountdown(pause); }
+	void doSpecialPower( UnsignedInt commandOptions ) { m_spHelper->doSpecialPower(commandOptions); }
+	void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) { m_spHelper->doSpecialPowerAtObject(obj, commandOptions); }
+	void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) { m_spHelper->doSpecialPowerAtLocation(loc, angle, commandOptions); }
+	void doSpecialPowerUsingWaypoints( const Waypoint *way, UnsignedInt commandOptions ) { m_spHelper->doSpecialPowerUsingWaypoints(way, commandOptions); }
+	void markSpecialPowerTriggered( const Coord3D *location ) { m_spHelper->markSpecialPowerTriggered(location); }
+	void startPowerRecharge() { m_spHelper->startPowerRecharge(); }
+	const AudioEventRTS &getInitiateSound() const { return m_spHelper->getInitiateSound(); }
+	Bool startsReady() const { return m_spHelper->startsReady(); }
+	Bool isScriptOnly() const { return m_spHelper->isScriptOnly(); }
+	const ThingTemplate *getReferenceThingTemplate() const { return m_spHelper->getReferenceThingTemplate(); }
 
 	RA3SpecialPowerModule *getSpecialPowerHelper() { return m_spHelper; }
 	const RA3SpecialPowerModule *getSpecialPowerHelper() const { return m_spHelper; }
 
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return m_state != STATE_IDLE; }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_state != STATE_IDLE; }
-	Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3MovementSpecialPowerModuleData()->m_spData.m_specialPowerTemplate == sp; }
+	virtual Bool isPowerCurrentlyInUse() const override { return m_state != STATE_IDLE; }
+	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3MovementSpecialPowerModuleData()->m_spData.m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
 

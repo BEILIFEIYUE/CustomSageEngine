@@ -24,21 +24,21 @@
 
 #include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"	// (item 2b) the AI player's powers
 #include "Common/ThingTemplate.h"
 #include "Common/BuildAssistant.h"	// (S-C2) canMakeUnit
-#include "Common/Upgrade.h"	// (S-C2) TheUpgradeCenter
 #include "Common/Xfer.h"
 #include "GameLogic/AIPathfind.h"	// (AI timing package) Pathfinder::ra3Rules4Game
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/ProductionUpdate.h"	// (S-C2)
+#include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
-#include "GameLogic/Module/SpecialPowerModule.h"	// (item 2b)
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (item 5) RA3SpecialAbilityUpdate::activeFor
 #include "GameLogic/RA3AIPlayer.h"	// (item 5) RA3AI::unpacksOf
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/SageFsm.h"	// (F7: order96)
 #include "GameLogic/Weapon.h"
@@ -127,11 +127,11 @@ struct AIOrder
 	Int arg;			///< maxShotsToFire / the guard mode / exposeStealthUnits
 	CommandSourceType source;
 	Int player;			///< the unit's controlling player's index when given (its CRC)
-	const SpecialPowerTemplate *power;	///< (item 2b) a power order's power (its ID in arg)
+	const RA3SpecialPowerTemplate *power;	///< (item 2b) a power order's power (its ID in arg)
 	Real angle;			///< (item 2b) AIO_POWER_AT_LOCATION's angle
 	UnsignedInt options;	///< (item 2b) a power order's command options
 	const ThingTemplate *thing = nullptr;	///< (S-C2) a production order's unit or building (its template id in arg)
-	const UpgradeTemplate *upgrade = nullptr;	///< (S-C2) a research order's upgrade (its name key in arg)
+	const RA3UpgradeTemplate *upgrade = nullptr;	///< (S-C2) a research order's upgrade (its name key in arg)
 	std::vector<Coord3D> more;	///< (rules 4, E149 12-05) AIO_POWER_AT_LOCATION's places after the first (the computer's sweep: one 562)
 };
 std::vector<AIOrder> s_aiOrders;
@@ -190,12 +190,12 @@ Bool keepAIOrder(AIUpdateInterface *ai, RA3Orders::Origin origin, Int kind, cons
 
 /// (item 2b) TRUE: an AI player's power order kept for runAIPlayerOrders (the list and the power list on, not one of the
 /// list's own run, not AIOrderNow)
-Bool keepAIPower(Object *obj, SpecialPowerModuleInterface *spm, Int kind, const Object *target, const Coord3D *pos,
+Bool keepAIPower(Object *obj, RA3SpecialPowerModule *spm, Int kind, const Object *target, const Coord3D *pos,
 	Real angle, UnsignedInt commandOptions)
 {
 	if (s_aiOrdersRunning || s_aiOrderNow > 0 || obj == nullptr || spm == nullptr || !RA3Orders::aiPowerListOn())
 		return FALSE;
-	const SpecialPowerTemplate *power = spm->getSpecialPowerTemplate();
+	const RA3SpecialPowerTemplate *power = spm->getSpecialPowerTemplate();
 	if (power == nullptr)
 		return FALSE;
 	AIOrder o;
@@ -216,12 +216,7 @@ Bool keepAIPower(Object *obj, SpecialPowerModuleInterface *spm, Int kind, const 
 	return TRUE;
 }
 
-/// OpenCNC (rules 4, E114 11-30, the special-power target validity package; r43_result_A 4.0, R43A-11: the original's computer
-/// sends its powers as messages, 501 + 511 / 512 / 513 / 562 with options 0 (8A5670 / 8A57D0), and they are checked per unit when
-/// carried out (81D5E0)) an AI player's power command: refused (SpecialPowerModule::ra3TargetValid) -> nothing done (no recharge,
-/// no cost; the AI picks again when it next thinks of it). GGC_RA3_ORDERS_LOG: "[orders] ... refused: why"
-/// (rules 4, E149 12-05) only83FA00: a command at more places than one (the original's 562: SpecialPowerModule::ra3TargetValid's)
-Bool aiPowerValid(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, const Object *target, Bool only83FA00 = FALSE)
+Bool aiPowerValid(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, const Object *target, Bool only83FA00 = FALSE)
 {
 	const char *why = nullptr;
 	if (RA3SpecialPowerModule::ra3TargetValid(obj, spm->getSpecialPowerTemplate(), pos, target, &why, only83FA00))
@@ -233,18 +228,12 @@ Bool aiPowerValid(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *
 	return FALSE;
 }
 
-/// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md; 8A5670's 562 -> 8051A0 -> the interface's +0x3C, E1)
-/// the AI player's power at more places than one (on the ground: sendPlayerPowerR4's): all of them to the power when the path line is
-/// on (SpecialPowerModule::ra3PathLineOn: ra3DoSpecialPowerAtPoints), else at the first only, as a command at one place
-void doPowerAtPoints(SpecialPowerModuleInterface *spm, const std::vector<Coord3D> &all, UnsignedInt options)
+void doPowerAtPoints(RA3SpecialPowerModule *spm, const std::vector<Coord3D> &all, UnsignedInt options)
 {
-	if (all.empty())
+	if (all.empty() || !spm)
 		return;
 	if (RA3SpecialPowerModule::ra3PathLineOn())
-	{
-		if (RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
-			ra3sp->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), options);
-	}
+		spm->doSpecialPowerAtPoints(all.data(), static_cast<Int>(all.size()), options);
 	else
 		spm->doSpecialPowerAtLocation(&all[0], INVALID_ANGLE, options);
 }
@@ -253,7 +242,7 @@ void doPowerAtPoints(SpecialPowerModuleInterface *spm, const std::vector<Coord3D
 void runAIPower(const AIOrder &o)
 {
 	Object *obj = TheGameLogic->findObjectByID(o.unit);
-	SpecialPowerModuleInterface *spm = obj != nullptr && o.power != nullptr ? obj->getSpecialPowerModule(o.power) : nullptr;
+	RA3SpecialPowerModule *spm = obj != nullptr && o.power != nullptr ? obj->getRA3SpecialPowerModule(o.power) : nullptr;
 	if (spm == nullptr)
 		return;
 	// OpenCNC (rules 4, E114 11-30) checked where it is carried out (aiPowerValid); its target gone: dropped as before
@@ -294,7 +283,7 @@ void runAIPower(const AIOrder &o)
 }
 /// (S-C2) TRUE: an AI player's production order kept for runAIPlayerOrders (the list and its production part on, not
 /// one of the list's own run, not AIOrderNow)
-Bool keepAIProduction(Object *producer, Int kind, const ThingTemplate *thing, const UpgradeTemplate *upgrade,
+Bool keepAIProduction(Object *producer, Int kind, const ThingTemplate *thing, const RA3UpgradeTemplate *upgrade,
 	const Coord3D *pos, Real angle)
 {
 	if (s_aiOrdersRunning || s_aiOrderNow > 0 || producer == nullptr || !RA3Orders::aiOtherListOn())
@@ -331,6 +320,7 @@ void runAIProduction(const AIOrder &o)
 	if (producer == nullptr || producer->isEffectivelyDead())
 		return;
 	ProductionUpdateInterface *pu = producer->getProductionUpdateInterface();
+	RA3ProductionUpdate *rpu = RA3ProductionUpdate::of(producer);
 	RA3ConstructionQueue *cq = RA3ConstructionQueue::of(producer);
 	const char *why = nullptr;
 	switch (o.kind)
@@ -339,7 +329,7 @@ void runAIProduction(const AIOrder &o)
 		why = pu != nullptr && o.thing != nullptr && pu->queueCreateUnit(o.thing, pu->requestUniqueUnitID()) ? nullptr : "not queued";
 		break;
 	case AIO_RESEARCH:
-		why = pu != nullptr && o.upgrade != nullptr && pu->queueUpgrade(o.upgrade) ? nullptr : "not queued";
+		why = rpu != nullptr && o.upgrade != nullptr && rpu->queueRA3Upgrade(o.upgrade) ? nullptr : "not queued";
 		break;
 	case AIO_YARD_START: why = cq != nullptr ? cq->start(o.thing) : "no yard"; break;
 	case AIO_YARD_PLACE: why = cq != nullptr ? cq->place(o.thing, o.pos, o.angle, nullptr) : "no yard"; break;
@@ -470,7 +460,7 @@ Bool aiPowerListOn()
 	return aiOrderListOn() && !(v != nullptr && v[0] == '1');
 }
 
-void aiPlayerPower(Object *obj, SpecialPowerModuleInterface *spm, UnsignedInt commandOptions)
+void aiPlayerPower(Object *obj, RA3SpecialPowerModule *spm, UnsignedInt commandOptions)
 {
 	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER, nullptr, nullptr, 0.0f, commandOptions))
 		return;
@@ -479,7 +469,7 @@ void aiPlayerPower(Object *obj, SpecialPowerModuleInterface *spm, UnsignedInt co
 	spm->doSpecialPower(commandOptions);
 }
 
-void aiPlayerPowerAtObject(Object *obj, SpecialPowerModuleInterface *spm, Object *target, UnsignedInt commandOptions)
+void aiPlayerPowerAtObject(Object *obj, RA3SpecialPowerModule *spm, Object *target, UnsignedInt commandOptions)
 {
 	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER_AT_OBJECT, target, nullptr, 0.0f, commandOptions))
 		return;
@@ -488,7 +478,7 @@ void aiPlayerPowerAtObject(Object *obj, SpecialPowerModuleInterface *spm, Object
 	spm->doSpecialPowerAtObject(target, commandOptions);
 }
 
-void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, Real angle,
+void aiPlayerPowerAtLocation(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, Real angle,
 	UnsignedInt commandOptions)
 {
 	if (spm == nullptr || keepAIPower(obj, spm, AIO_POWER_AT_LOCATION, nullptr, pos, angle, commandOptions))
@@ -501,7 +491,7 @@ void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, cons
 	RA3SpecialPowerModule::s_ra3FromAI = FALSE;
 }
 
-void aiPlayerPowerAtLocations(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *points, Int count,
+void aiPlayerPowerAtLocations(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *points, Int count,
 	UnsignedInt commandOptions)
 {
 	if (spm == nullptr || points == nullptr || count < 1)
@@ -550,22 +540,22 @@ Bool aiQueueUnit(Object *factory, const ThingTemplate *t)
 	return pu->queueCreateUnit(t, pu->requestUniqueUnitID());
 }
 
-Bool aiQueueUpgrade(Object *building, const UpgradeTemplate *u)
+Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u)
 {
-	ProductionUpdateInterface *pu = building != nullptr ? building->getProductionUpdateInterface() : nullptr;
-	if (pu == nullptr || u == nullptr)
+	RA3ProductionUpdate *pu = RA3ProductionUpdate::of(building);
+	if (pu == nullptr || u == nullptr || !TheRA3UpgradeCenter)
 		return FALSE;
 	if (mayWait())
 	{
-		// (queueUpgrade's own checks, none of which changes anything)
+		// (queueRA3Upgrade's own checks, none of which changes anything)
 		Player *player = building->getControllingPlayer();
-		if (player == nullptr || pu->canQueueUpgrade(u) != CANMAKE_OK || pu->isUpgradeInQueue(u) ||
-		    !building->canProduceUpgrade(u) || !u->ra3Allows(building))
+		if (player == nullptr || pu->canQueueRA3Upgrade(u) != CANMAKE_OK || pu->isRA3UpgradeInQueue(u) ||
+		    !building->canProduceRA3Upgrade(u) || !u->allows(building))
 			return FALSE;
-		if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && (!TheUpgradeCenter->canAffordUpgrade(player, u) ||
-		    player->hasUpgradeComplete(u) || player->hasUpgradeInProduction(u)))
+		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && (!TheRA3UpgradeCenter->canAffordUpgrade(player, u) ||
+		    player->hasRA3UpgradeComplete(u) || player->hasRA3UpgradeInProduction(u)))
 			return FALSE;
-		if (u->getUpgradeType() == UPGRADE_TYPE_OBJECT && (building->hasUpgrade(u) || !building->affectedByUpgrade(u)))
+		if (u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && (building->hasRA3Upgrade(u) || !building->affectedByRA3Upgrade(u)))
 			return FALSE;
 		// (the same upgrade waiting already, here or, the player's, anywhere: as one in its queue; a building waiting to
 		// be started in the yard's first queue: the yard's research waits for it, RA3ConstructionQueue::mainBusy)
@@ -573,7 +563,7 @@ Bool aiQueueUpgrade(Object *building, const UpgradeTemplate *u)
 		for (const AIOrder &o : s_aiOrders)
 		{
 			if (o.kind == AIO_RESEARCH && o.upgrade == u && (o.unit == building->getID() ||
-			    (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && o.player == player->getPlayerIndex())))
+			    (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && o.player == player->getPlayerIndex())))
 				return FALSE;
 			Int slot = -1;
 			if (cq != nullptr && o.kind == AIO_YARD_START && o.unit == building->getID() && o.thing != nullptr)
@@ -585,7 +575,7 @@ Bool aiQueueUpgrade(Object *building, const UpgradeTemplate *u)
 		}
 		return keepAIProduction(building, AIO_RESEARCH, nullptr, u, nullptr, 0.0f);
 	}
-	return pu->queueUpgrade(u);
+	return pu->queueRA3Upgrade(u);
 }
 
 const char *aiYardStart(Object *yard, const ThingTemplate *t)
@@ -810,8 +800,8 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 	// 787500 clears the target on every non-AI order (0x55..0x57 included); 96's entry 7F56E0 writes goal back unless DO_NOT_REACQUIRE_TARGET
 	if (!givingModuleOrder() && cmdSource != CMD_FROM_AI && Weapon::ra3AbilityPostTargetExactOn() && Weapon::ra3PreFireCmdClearOn())
 	{
-		const SpecialPowerTemplate *sp = (powerID != 0 && TheSpecialPowerStore != nullptr)
-			? TheSpecialPowerStore->findSpecialPowerTemplateByID(powerID) : nullptr;
+		const RA3SpecialPowerTemplate *sp = (powerID != 0 && TheRA3SpecialPowerStore != nullptr)
+			? TheRA3SpecialPowerStore->findSpecialPowerTemplateByID(powerID) : nullptr;
 		Object *assigned = (goal != nullptr && !(sp != nullptr && sp->ra3DoNotReacquireTarget())) ? goal : nullptr;
 		if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai))
 			ra3Ai->ra3NoteSpecialPowerOrder(assigned, cmdSource);

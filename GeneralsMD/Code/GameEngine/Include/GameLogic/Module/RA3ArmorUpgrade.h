@@ -23,8 +23,8 @@
 
 #pragma once
 
-#include "GameLogic/ArmorSet.h"
 #include "GameLogic/Module/RA3UpgradeModule.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
 
 class Thing;
 
@@ -32,7 +32,7 @@ class Thing;
 class RA3ArmorUpgradeModuleData : public RA3UpgradeModuleData
 {
 public:
-	ArmorSetType m_armorSetFlag = ARMORSET_PLAYER_UPGRADE;
+	RA3ArmorSetType m_armorSetFlag = RA3_ARMORSET_PLAYER_UPGRADE;
 	Bool m_killArmorUpgrade = FALSE;
 	Bool m_ignoreArmorUpgrade = FALSE;
 
@@ -41,7 +41,7 @@ public:
 		RA3UpgradeModuleData::buildFieldParse(p);
 		static const FieldParse dataFieldParse[] =
 		{
-			{ "ArmorSetFlag", INI::parseIndexList, ArmorSetFlags::getBitNames(), offsetof(RA3ArmorUpgradeModuleData, m_armorSetFlag) },
+			{ "ArmorSetFlag", INI::parseIndexList, RA3ArmorSetFlags::getBitNames(), offsetof(RA3ArmorUpgradeModuleData, m_armorSetFlag) },
 			{ "KillArmorUpgrade", INI::parseBool, nullptr, offsetof(RA3ArmorUpgradeModuleData, m_killArmorUpgrade) },
 			{ "IgnoreArmorUpgrade", INI::parseBool, nullptr, offsetof(RA3ArmorUpgradeModuleData, m_ignoreArmorUpgrade) },
 			{ nullptr, nullptr, nullptr, 0 }

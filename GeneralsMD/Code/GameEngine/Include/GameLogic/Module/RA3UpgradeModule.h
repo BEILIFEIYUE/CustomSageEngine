@@ -17,21 +17,23 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3UpgradeModule.h -- Red Alert 3 RA3UpgradeMuxData, RA3UpgradeUndoInterface,
-// and abstract RA3UpgradeModule base (completely decoupled from Zero Hour
-// UpgradeMuxData / UpgradeModuleData).
+// RA3UpgradeModule.h -- Standalone Red Alert 3 RA3UpgradeMuxInterface,
+// RA3UpgradeMuxData, RA3UpgradeMux, RA3UpgradeUndoInterface, and abstract
+// RA3UpgradeModule base (100% decoupled from Zero Hour Upgrade.h /
+// UpgradeModule.h / UpgradeMux / UpgradeMaskType).
 // ---------------------------------------------------------------------------
 
 #pragma once
 
+#include "Common/INI.h"
 #include "Common/Module.h"
 #include "Common/STLTypedefs.h"
-#include "Common/Upgrade.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/Module/BehaviorModule.h"
-#include "GameLogic/Module/UpgradeModule.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 class Object;
+class Xfer;
 
 //-------------------------------------------------------------------------------------------------
 class RA3UpgradeUndoInterface
@@ -43,6 +45,20 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
+class RA3UpgradeMuxInterface
+{
+public:
+	virtual ~RA3UpgradeMuxInterface() {}
+	virtual Bool isAlreadyUpgraded() const = 0;
+	virtual Bool attemptUpgrade(const RA3UpgradeMaskType &keyMask) = 0;
+	virtual Bool wouldUpgrade(const RA3UpgradeMaskType &keyMask) const = 0;
+	virtual Bool resetUpgrade(const RA3UpgradeMaskType &keyMask) = 0;
+	virtual Bool isSubObjectsUpgrade() { return FALSE; }
+	virtual void forceRefreshUpgrade() = 0;
+	virtual Bool testUpgradeConditions(const RA3UpgradeMaskType &keyMask) const = 0;
+};
+
+//-------------------------------------------------------------------------------------------------
 class RA3UpgradeMuxData
 {
 public:
@@ -51,9 +67,9 @@ public:
 	mutable std::vector<AsciiString> m_conflictingUpgradeNames;
 	mutable std::vector<AsciiString> m_removalUpgradeNames;
 
-	mutable const FXList *m_fxListUpgrade;
-	mutable UpgradeMaskType m_activationMask;
-	mutable UpgradeMaskType m_conflictingMask;
+	mutable const RA3FXList *m_fxListUpgrade;
+	mutable RA3UpgradeMaskType m_activationMask;
+	mutable RA3UpgradeMaskType m_conflictingMask;
 	mutable Bool m_requiresAllTriggers;
 	mutable Bool m_permanent;
 
@@ -78,7 +94,7 @@ public:
 			{ "TriggeredBy", INI::parseAsciiStringVector, nullptr, offsetof(RA3UpgradeMuxData, m_activationUpgradeNames) },
 			{ "ConflictsWith", INI::parseAsciiStringVector, nullptr, offsetof(RA3UpgradeMuxData, m_conflictingUpgradeNames) },
 			{ "RemovesUpgrades", INI::parseAsciiStringVector, nullptr, offsetof(RA3UpgradeMuxData, m_removalUpgradeNames) },
-			{ "FXListUpgrade", INI::parseFXList, nullptr, offsetof(RA3UpgradeMuxData, m_fxListUpgrade) },
+			{ "FXListUpgrade", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3UpgradeMuxData, m_fxListUpgrade) },
 			{ "RequiresAllTriggers", INI::parseBool, nullptr, offsetof(RA3UpgradeMuxData, m_requiresAllTriggers) },
 			{ "Permanent", INI::parseBool, nullptr, offsetof(RA3UpgradeMuxData, m_permanent) },
 			{ "RA3Permanent", INI::parseBool, nullptr, offsetof(RA3UpgradeMuxData, m_permanent) },
@@ -88,10 +104,41 @@ public:
 	}
 
 	Bool requiresAllActivationUpgrades() const { return m_requiresAllTriggers; }
-	void getUpgradeActivationMasks(UpgradeMaskType &activation, UpgradeMaskType &conflicting) const;
+	void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const;
 	void performUpgradeFX(Object *obj) const;
 	void muxDataProcessUpgradeRemoval(Object *obj) const;
 	Bool isTriggeredBy(const std::string &upgrade) const;
+};
+
+//-------------------------------------------------------------------------------------------------
+class RA3UpgradeMux : public RA3UpgradeMuxInterface
+{
+public:
+	RA3UpgradeMux();
+
+	virtual Bool isAlreadyUpgraded() const override { return m_upgradeExecuted; }
+	virtual void forceRefreshUpgrade() override;
+	virtual Bool attemptUpgrade(const RA3UpgradeMaskType &keyMask) override;
+	virtual Bool wouldUpgrade(const RA3UpgradeMaskType &keyMask) const override;
+	virtual Bool resetUpgrade(const RA3UpgradeMaskType &keyMask) override;
+	virtual Bool testUpgradeConditions(const RA3UpgradeMaskType &keyMask) const override;
+
+protected:
+	void setUpgradeExecuted(Bool e) { m_upgradeExecuted = e; }
+	virtual void upgradeImplementation() = 0;
+	virtual void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const = 0;
+	virtual void performUpgradeFX() = 0;
+	virtual Bool requiresAllActivationUpgrades() const = 0;
+	virtual void processUpgradeRemoval() = 0;
+
+	void giveSelfUpgrade();
+
+	virtual void upgradeMuxCRC(Xfer *xfer);
+	virtual void upgradeMuxXfer(Xfer *xfer);
+	virtual void upgradeMuxLoadPostProcess();
+
+private:
+	Bool m_upgradeExecuted;
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -109,7 +156,7 @@ public:
 
 //-------------------------------------------------------------------------------------------------
 class RA3UpgradeModule : public BehaviorModule,
-                         public UpgradeMux,
+                         public RA3UpgradeMux,
                          public RA3UpgradeUndoInterface
 {
 	MEMORY_POOL_GLUE_ABC(RA3UpgradeModule)
@@ -119,9 +166,7 @@ class RA3UpgradeModule : public BehaviorModule,
 public:
 	RA3UpgradeModule(Thing *thing, const ModuleData *moduleData) : BehaviorModule(thing, moduleData) {}
 
-	static Int getInterfaceMask() { return MODULEINTERFACE_UPGRADE; }
-
-	virtual UpgradeModuleInterface *getUpgrade() override { return this; }
+	static Int getInterfaceMask() { return 0; }
 
 	bool isTriggeredBy(const std::string &upgrade) const
 	{
@@ -146,7 +191,7 @@ protected:
 		return getRA3UpgradeModuleData()->m_upgradeMuxData.m_requiresAllTriggers;
 	}
 
-	virtual void getUpgradeActivationMasks(UpgradeMaskType &activation, UpgradeMaskType &conflicting) const override
+	virtual void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const override
 	{
 		getRA3UpgradeModuleData()->m_upgradeMuxData.getUpgradeActivationMasks(activation, conflicting);
 	}

@@ -38,7 +38,7 @@
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Object.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -120,11 +120,11 @@ Bool RA3SalvageCrateCollide::executeCrateBehavior(Object *other)
 //-------------------------------------------------------------------------------------------------
 Bool RA3SalvageCrateCollide::eligibleForLevel(Object *other) const
 {
-	if (other == nullptr || other->getExperienceTracker() == nullptr)
+	if (other == nullptr || other->getRA3ExperienceTracker() == nullptr)
 		return FALSE;
-	if (other->getExperienceTracker()->getVeterancyLevel() == LEVEL_HEROIC)
+	if (other->getRA3ExperienceTracker()->getVeterancyLevel() == LEVEL_HEROIC)
 		return FALSE;
-	if (!other->getExperienceTracker()->isTrainable())
+	if (!other->getRA3ExperienceTracker()->isTrainable())
 		return FALSE;
 	return TRUE;
 }
@@ -141,7 +141,8 @@ Bool RA3SalvageCrateCollide::testLevelChance() const
 //-------------------------------------------------------------------------------------------------
 void RA3SalvageCrateCollide::doLevelGain(Object *other)
 {
-	other->getExperienceTracker()->gainExpForLevel(1);
+	if (other && other->getRA3ExperienceTracker())
+		other->getRA3ExperienceTracker()->gainExpForLevel(1);
 }
 
 //-------------------------------------------------------------------------------------------------

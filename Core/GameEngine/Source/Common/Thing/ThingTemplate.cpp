@@ -69,6 +69,7 @@
 #include "GameLogic/Armor.h"
 #include "GameLogic/AIPathfind.h"	// OpenCNC (base package 2a M-45) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Powers.h"
@@ -287,6 +288,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
   { "OverrideableByLikeKind",		ThingTemplate::OverrideableByLikeKind,	nullptr, 0 }, // Added in Zero Hour
 
 	{ "Locomotor",						AIUpdateModuleData::parseLocomotorSet, nullptr, 0 },
+	{ "RA3LocomotorSet",				RA3AIUpdateModuleData::parseRA3LocomotorSet, nullptr, 0 },
 	{ "InstanceScaleFuzziness",	INI::parseReal,					nullptr, offsetof(ThingTemplate, m_instanceScaleFuzziness ) },
 	{ "StructureRubbleHeight",	INI::parseUnsignedByte,					nullptr, offsetof(ThingTemplate, m_structureRubbleHeight ) },
 	{ "ThreatValue",						INI::parseUnsignedShort,		nullptr, offsetof(ThingTemplate, m_threatValue ) },
@@ -749,86 +751,6 @@ static void parsePrerequisiteScience( INI* ini, void *instance, void * /*store*/
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, R6.3): "Upgrade = <player upgrade>": the player must have it (GameDependency NeededUpgrade)
-static void parsePrerequisiteUpgrade( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
-
-	ProductionPrerequisite prereq;
-	prereq.addUpgradePrereq(AsciiString(ini->getNextToken()));
-
-	v->push_back(prereq);
-}
-
-//-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, MC-1 GD-8): "RA3ForbiddenUpgrade = <upgrade>": it may not be made with it (GameDependency ForbiddenUpgrade;
-/// ProductionPrerequisite::addForbiddenUpgradePrereq)
-static void parsePrerequisiteForbiddenUpgrade( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
-
-	ProductionPrerequisite prereq;
-	prereq.addForbiddenUpgradePrereq(AsciiString(ini->getNextToken()));
-
-	v->push_back(prereq);
-}
-
-//-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, GD-1): "RA3AnyObject = <objects>": as "Object =" (any one of them), the GameDependency's ObjectFilter's
-/// things (the importer): counted as before, not as a RequiredObject (ProductionPrerequisite::setRA3AnyOf; 4DB800 -> 6FC510
-/// counts its own way, GD-6)
-static void parsePrerequisiteAnyObject( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
-
-	ProductionPrerequisite prereq;
-	Bool orUnitWithPrevious = FALSE;
-	for (const char *token = ini->getNextToken(); token; token = ini->getNextTokenOrNull())
-	{
-		prereq.addUnitPrereq( AsciiString( token ), orUnitWithPrevious );
-		orUnitWithPrevious = TRUE;
-	}
-	prereq.setRA3AnyOf( TRUE );
-
-	v->push_back(prereq);
-}
-
-//-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E91 11-29, GD-6 / R42C-13): "RA3DepObjectFilter = <the filter>": the GameDependency's ObjectFilter as a whole
-/// (the importer, after its RA3AnyObject line): on that line (none: a line of its own, as its), read under rules 4 instead of
-/// counting its things (ProductionPrerequisite::parseRA3DepFilter; GGC_RA3_DEP_OBJFILTER_OLD=1: not read)
-static void parsePrerequisiteDepFilter( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
-{
-	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
-	if( v->empty() || !v->back().isRA3AnyOf() || v->back().hasRA3DepFilter() )
-	{
-		ProductionPrerequisite prereq;
-		prereq.setRA3AnyOf( TRUE );
-		v->push_back(prereq);
-	}
-	v->back().parseRA3DepFilter( ini );
-}
-
-//-------------------------------------------------------------------------------------------------
-/// OpenCNC (GameDependencyType.@ForbiddenModelConditions / @RequiredModelConditionsAny / @RequiredObjectStatusAny)
-static void parsePrerequisiteDepConditions( INI* ini, void *instance, void * /*store*/, const void* userData )
-{
-	std::vector<ProductionPrerequisite>* v = (std::vector<ProductionPrerequisite>*)instance;
-	ProductionPrerequisite prereq;
-	const intptr_t kind = reinterpret_cast<intptr_t>(userData);
-	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
-	{
-		if (kind == 1)
-			prereq.addRA3DepForbiddenCondition(AsciiString(token));
-		else if (kind == 2)
-			prereq.addRA3DepRequiredConditionAny(AsciiString(token));
-		else if (kind == 3)
-			prereq.addRA3DepRequiredStatusAny(AsciiString(token));
-	}
-	v->push_back(prereq);
-}
-
-//-------------------------------------------------------------------------------------------------
 void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, const void* userData )
 {
 	ThingTemplate* self = (ThingTemplate*)instance;
@@ -837,13 +759,6 @@ void ThingTemplate::parsePrerequisites( INI* ini, void *instance, void *store, c
 	{
 		{ "Object", parsePrerequisiteUnit, nullptr, 0 },
 		{ "Science", parsePrerequisiteScience,	nullptr, 0 },
-		{ "Upgrade", parsePrerequisiteUpgrade,	nullptr, 0 },
-		{ "RA3ForbiddenUpgrade", parsePrerequisiteForbiddenUpgrade,	nullptr, 0 },	// (rules 4, MC-1 GD-8)
-		{ "RA3DepForbiddenConditions", parsePrerequisiteDepConditions, (const void *)1, 0 },
-		{ "RA3DepRequiredConditionsAny", parsePrerequisiteDepConditions, (const void *)2, 0 },
-		{ "RA3DepRequiredStatusAny", parsePrerequisiteDepConditions, (const void *)3, 0 },
-		{ "RA3AnyObject", parsePrerequisiteAnyObject,	nullptr, 0 },	// (rules 4, GD-1)
-		{ "RA3DepObjectFilter", parsePrerequisiteDepFilter,	nullptr, 0 },	// (rules 4, E91 11-29, GD-6)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 
@@ -1070,7 +985,6 @@ void ArmorTemplateSet::parseArmorTemplateSet( INI* ini )
 		{ "Conditions", ArmorSetFlags::parseFromINI, nullptr, offsetof( ArmorTemplateSet, m_types ) },
 		{ "Armor", INI::parseArmorTemplate,	nullptr, offsetof( ArmorTemplateSet, m_template ) },
 		{ "DamageFX",	INI::parseDamageFX,	nullptr, offsetof( ArmorTemplateSet, m_fx ) },
-		{ "RA3DamageFX", INI::parseUnsignedInt, nullptr, offsetof( ArmorTemplateSet, m_ra3DamageFX ) },	// OpenCNC (R10.16)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 

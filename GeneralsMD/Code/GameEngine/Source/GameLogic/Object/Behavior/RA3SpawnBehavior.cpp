@@ -38,7 +38,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/InGameUI.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Module/StealthUpdate.h"
 
 #define RA3_NONE_SPAWNED_YET (0xffffffff)
@@ -830,8 +830,8 @@ void RA3SpawnBehavior::computeAggregateStates()
 	Real acrHealth = 0.0f;
 	Real avgHealthMax = 0.0f;
 
-	ExperienceTracker *expTracker = obj->getExperienceTracker();
-	VeterancyLevel vetLevel = expTracker->getVeterancyLevel();
+	RA3ExperienceTracker *expTracker = obj->getRA3ExperienceTracker();
+	VeterancyLevel vetLevel = expTracker ? expTracker->getVeterancyLevel() : LEVEL_REGULAR;
 
 	Bool SomebodyIsSelected = FALSE;
 	Bool SomebodyIsNotSelected = FALSE;
@@ -857,10 +857,10 @@ void RA3SpawnBehavior::computeAggregateStates()
 			}
 
 			VeterancyLevel spawnVetLevel = currentSpawn->getVeterancyLevel();
-			if ( spawnVetLevel > vetLevel )
+			if ( spawnVetLevel > vetLevel && expTracker )
 				expTracker->setVeterancyLevel( spawnVetLevel );
-			else if ( spawnVetLevel < vetLevel )
-				currentSpawn->getExperienceTracker()->setVeterancyLevel( vetLevel );
+			else if ( spawnVetLevel < vetLevel && currentSpawn->getRA3ExperienceTracker() )
+				currentSpawn->getRA3ExperienceTracker()->setVeterancyLevel( vetLevel );
 
 			avgSpawnPos.add( *currentSpawn->getPosition() );
 

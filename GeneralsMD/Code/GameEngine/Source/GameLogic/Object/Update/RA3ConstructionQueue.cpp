@@ -41,7 +41,6 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"

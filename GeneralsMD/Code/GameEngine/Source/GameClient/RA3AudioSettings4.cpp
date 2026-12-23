@@ -33,8 +33,9 @@
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
-#include "Common/PlayerTemplate.h"
 #include "Common/SageAssetManager.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3PlayerTemplate.h"
 #include "Common/SageAudio.h"
 #include "Common/SageGame.h"
 #include "Common/SageXmlView.h"
@@ -873,9 +874,10 @@ std::string lookupPlayerFactionMusicEvent(const Player *p)
 		return std::string();
 	Sage::AssetDatabase &db = mgr->database();
 
+	const RA3PlayerTemplate *ra3Pt = p->getRA3PlayerTechManager() ? p->getRA3PlayerTechManager()->getPlayerTemplate() : nullptr;
 	AsciiString side = p->getSide();
-	if (side.isEmpty() && p->getPlayerTemplate())
-		side = p->getPlayerTemplate()->getSide();
+	if (side.isEmpty() && ra3Pt)
+		side = ra3Pt->getSide();
 	if (side.isEmpty())
 		return std::string();
 	const char *sideStr = side.str();
@@ -885,11 +887,11 @@ std::string lookupPlayerFactionMusicEvent(const Player *p)
 	const Sage::Asset *pt = nullptr;
 	if (pathMusicDecodeOn())
 	{
-		// RA3 PlayerTemplate instance names are "FactionAllies", "FactionSoviet", "FactionJapan" (RA3Game.cpp:7755),
+		// RA3 PlayerTemplate instance names are "FactionAllies", "FactionSoviet", "FactionJapan",
 		// whereas Player::getSide() is "Allies", "Soviet", "Japan".
-		if (p->getPlayerTemplate())
+		if (ra3Pt)
 		{
-			std::string ptName = Sage::stripDefinitionPrefix(p->getPlayerTemplate()->getName().str());
+			std::string ptName = ra3Pt->getRawName().str();
 			if (_strnicmp(ptName.c_str(), "RAU", 3) == 0 && ptName.size() > 3)
 				ptName.erase(0, 3);
 			if (!ptName.empty())

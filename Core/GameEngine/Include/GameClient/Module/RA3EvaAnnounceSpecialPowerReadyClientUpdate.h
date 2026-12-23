@@ -20,7 +20,7 @@
 
 #include "Common/ClientUpdateModule.h"
 
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 class Thing;
 
 //-------------------------------------------------------------------------------------------------
@@ -32,7 +32,7 @@ public:
 	AsciiString m_owner;
 	AsciiString m_ally;
 	AsciiString m_enemy;
-	const SpecialPowerTemplate *m_specialPower = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPower = nullptr;
 	Bool m_justMonitorPercentReady = FALSE;
 	Bool m_checkPlayerPowerVisibility = FALSE;
 

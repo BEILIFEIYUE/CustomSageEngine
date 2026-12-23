@@ -20,12 +20,12 @@
 
 #include "Common/DisabledTypes.h"
 #include "GameLogic/Module/CreateModule.h"
-#include "GameLogic/Module/UpgradeModule.h"
+#include "GameLogic/Module/RA3UpgradeModule.h"
 
 #include <vector>
 
 class Player;
-class UpgradeTemplate;
+class RA3UpgradeTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3TechUpgradeReceiverModuleData : public BehaviorModuleData
@@ -62,13 +62,9 @@ public:
 	/// took its upgrade from (79B450 / 79B240), looks again when it is EMP'd or paralysed (7ACFD0) or well again (7AD0D0), loses it
 	/// when it is gone (79B360), and NeededUpgrade's code 6 (4D7C00) passes over what needs it while the source is broken
 	static Bool ra3TechSourceOn();
-	/// (GD-5; 6F8620) the receiver of `obj` that takes `u` (its Upgrade); none: null
-	static RA3TechUpgradeReceiver *ra3ReceiverFor( const Object *obj, const UpgradeTemplate *u );
-	/// (GD-5; 4D7C00's 6, E1) `obj` has `u`, u's Options & 3 (OBJECT_UPGRADE_PROJECTED: the Allied clearances), and its receiver of
-	/// `u` has a broken source (741E70); FALSE unless ra3TechSourceOn
-	static Bool ra3SourceBrokenFor( const Object *obj, const UpgradeTemplate *u );
-	/// (GD-5) its Upgrade (an object upgrade), none: null
-	const UpgradeTemplate *ra3Upgrade() const;
+	static RA3TechUpgradeReceiver *ra3ReceiverFor( const Object *obj, const RA3UpgradeTemplate *u );
+	static Bool ra3SourceBrokenFor( const Object *obj, const RA3UpgradeTemplate *u );
+	const RA3UpgradeTemplate *ra3Upgrade() const;
 	/// (GD-5; 741E70, E1) its source none (0), gone, or disabled USER_PARALYZED / EMP (+0x26C & 6; ours: PARALYZED, EMP)
 	Bool ra3SourceBroken() const;
 	/// (GD-5; 79B450, E1) a source looked for: its own player's object within its reach (Radius; Rectangular: a square, STAND-IN:

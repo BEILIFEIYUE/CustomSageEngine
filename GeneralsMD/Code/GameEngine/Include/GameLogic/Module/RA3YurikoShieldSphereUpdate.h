@@ -20,14 +20,16 @@
 
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 
+class RA3FXList;
+
 //-------------------------------------------------------------------------------------------------
 // RA3YurikoShieldSphereUpdate -- 1:1 module for YurikoShieldSphereUpdate.xsd (RAU 0x007CAC80)
 //-------------------------------------------------------------------------------------------------
 class RA3YurikoShieldSphereUpdateModuleData : public RA3ShieldSphereUpdateModuleData
 {
 public:
-	const FXList *m_majorShieldHitFX = nullptr;
-	const FXList *m_minorShieldHitFX = nullptr;
+	const RA3FXList *m_majorShieldHitFX = nullptr;
+	const RA3FXList *m_minorShieldHitFX = nullptr;
 	std::vector<AsciiString> m_minorShieldDamageTypes;
 
 	static void buildFieldParse(MultiIniFieldParse &p);

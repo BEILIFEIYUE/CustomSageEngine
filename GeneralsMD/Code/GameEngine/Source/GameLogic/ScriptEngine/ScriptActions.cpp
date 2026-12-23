@@ -3948,13 +3948,13 @@ void ScriptActions::doSetStoppingDistance(const AsciiString& team, Real stopping
 			Object *obj = iter.cur();
 
 			AIUpdateInterface *aiUpdate = obj->getAIUpdateInterface();
-			if (!aiUpdate || !aiUpdate->getCurLocomotor()) {
+			if (!aiUpdate || !aiUpdate->hasCurLocomotor()) {
 				return;
 			}
 
 			if (stoppingDistance >= 0.5f)
 			{
-				aiUpdate->getCurLocomotor()->setCloseEnoughDist(stoppingDistance);
+				aiUpdate->setCurLocomotorCloseEnoughDist(stoppingDistance);
 			}
 		}
 	}
@@ -3981,13 +3981,13 @@ void ScriptActions::doNamedSetStoppingDistance(const AsciiString& unit, Real sto
 	if (theObj)
 	{
 		AIUpdateInterface *aiUpdate = theObj->getAIUpdateInterface();
-		if (!aiUpdate || !aiUpdate->getCurLocomotor()) {
+		if (!aiUpdate || !aiUpdate->hasCurLocomotor()) {
 			return;
 		}
 
 		if (stoppingDistance >= 0.5f)
 		{
-			aiUpdate->getCurLocomotor()->setCloseEnoughDist(stoppingDistance);
+			aiUpdate->setCurLocomotorCloseEnoughDist(stoppingDistance);
 		}
 	}
 }

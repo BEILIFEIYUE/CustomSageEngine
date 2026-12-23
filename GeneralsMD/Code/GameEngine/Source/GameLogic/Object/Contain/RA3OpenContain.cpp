@@ -20,7 +20,6 @@
 
 #include "Common/BitFlagsIO.h"
 #include "Common/LogicSwitch.h"
-#include "Common/Upgrade.h"
 #include "Common/GlobalData.h"
 #include "Common/GameAudio.h"
 #include "Common/GameState.h"
@@ -40,6 +39,7 @@
 #include "GameLogic/Module/RA3SecondaryObjectListenerModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
@@ -616,23 +616,23 @@ void RA3OpenContain::passengersChanged( Object *rider, Bool entered )
 	RA3SecondaryObjectListenerModule::notifyPassengerChanged( us, rider, entered, m_containList );
 	for ( const RA3OpenContainModuleData::PassengerUpgrade &pu : getRA3OpenContainModuleData()->m_passengerUpgrades )
 	{
-		if ( !pu.filter.matches( rider, us ) )
+		if ( !pu.filter.matches( rider, us ) || !TheRA3UpgradeCenter )
 			continue;
-		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade( pu.upgrade );
+		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade( pu.upgrade );
 		if ( !u )
 			continue;
 		if ( entered )
 		{
-			if ( !us->hasUpgrade( u ) )
-				us->giveUpgrade( u );
+			if ( !us->hasRA3Upgrade( u ) )
+				us->giveRA3Upgrade( u );
 			continue;
 		}
 		Bool still = FALSE;
 		for ( ContainedItemsList::const_iterator it = m_containList.begin(); it != m_containList.end(); ++it )
 			if ( *it != rider && pu.filter.matches( *it, us ) )
 				still = TRUE;
-		if ( !still && us->hasUpgrade( u ) )
-			us->removeUpgrade( u );
+		if ( !still && us->hasRA3Upgrade( u ) )
+			us->removeRA3Upgrade( u );
 	}
 }
 
@@ -880,7 +880,7 @@ void RA3OpenContain::exitObjectViaDoor( Object *exitObj, ExitDoorType exitDoor )
 			}
 			ai->ignoreObstacle( nullptr );
 			ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getLocomotorSet(), &endPosition );
+			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
 		}
 		std::vector<Coord3D> exitPath;
 		exitPath.push_back( endPosition );
@@ -956,7 +956,7 @@ void RA3OpenContain::exitObjectInAHurry( Object *exitObj )
 			}
 			ai->ignoreObstacle( nullptr );
 			ai->setIgnoreCollisionTime( LOGICFRAMES_PER_SECOND );
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getLocomotorSet(), &endPosition );
+			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
 		}
 		exitPath.push_back( endPosition );
 		if ( m_rallyPointExists )

@@ -37,8 +37,6 @@
 #include "Common/MessageStream.h"
 #include "Common/MultiplayerSettings.h"
 #include "Common/Player.h"
-#include "Common/Science.h"
-#include "GameLogic/RankInfo.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "GameLogic/PartitionManager.h"
@@ -55,6 +53,7 @@
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/ObjectCreationList.h"	// OpenCNC (E128 12-01, OC-1)
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/CommandXlat.h"
 #include "GameClient/ControlBar.h"
@@ -62,6 +61,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
 #include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
@@ -77,7 +77,8 @@
 #include "Common/RA3CampaignData5.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameClient/View.h"
-#include "Common/Upgrade.h"
+#include "GameClient/RA3PlayerTechStoreTemplate.h"
+#include "GameClient/RA3PurchasePlayerTechButtonTemplate.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageEnums.h"
 #include "Common/RA3OriginalReplay.h"
@@ -92,9 +93,27 @@
 #include "GameLogic/SageFsm.h"	// (E47) expect <unit> fsm
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ArmorTemplate.h"
+#include "GameLogic/RA3AttributeModifier.h"
+#include "GameLogic/RA3ExperienceLevelTemplate.h"
+#include "GameLogic/RA3ExperienceTracker.h"
+#include "GameLogic/RA3GameDependency.h"
+#include "GameLogic/RA3ObjectFilterAsset.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3PlayerTechRank.h"
+#include "GameLogic/RA3PlayerTechUpgradeBinding.h"
+#include "GameLogic/RA3PlayerTemplate.h"
+#include "GameLogic/RA3RedAlertManager.h"
+#include "GameLogic/RA3RedAlertTemplate.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
+#include "GameLogic/RA3LogicCommand.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/LatchRestore.h"	// OpenCNC (E161 12-06, PT6-8) uimoveclient: the logic's in-update flag off while it asks
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/CC3Horde.h"
@@ -114,7 +133,6 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the test aids
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3MonitorConditionUpdate.h"
 #include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
@@ -128,11 +146,11 @@
 
 // OpenCNC (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
 Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType) = nullptr;
-#include "Common/SpecialPower.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3ChronoSpecialPower.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
-#include "GameLogic/Module/RA3FlungUpdate.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
 #include "GameLogic/Object.h"
@@ -1524,8 +1542,12 @@ void reportUnit(const std::string &name, UnsignedInt t)
 	if (getenv("RA3_REPORT_AI"))
 		if (const AIUpdateInterface *ai = o->getAI())
 		{
+			const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+			const char *locoName = (ra3Ai && ra3Ai->getRA3CurLocomotor())
+				? ra3Ai->getRA3CurLocomotor()->getTemplateName().str()
+				: (ai->getCurLocomotor() ? ai->getCurLocomotor()->getTemplateName().str() : "-");
 			disabled += std::string(" AI ") + ai->getCurrentStateName().str() + "#" + std::to_string((int)ai->getCurrentStateID());
-			disabled += std::string(" loco ") + (ai->getCurLocomotor() ? ai->getCurLocomotor()->getTemplateName().str() : "-");
+			disabled += std::string(" loco ") + locoName;
 			disabled += ai->isWaitingForPath() ? " WAITING_FOR_PATH" : ai->getPath() ? " PATH" : " NO_PATH";
 			disabled += std::string(" STANCE ") + RA3AIUpdateInterface::ra3StanceName(RA3AIUpdateInterface::fromAI(ai)->getRA3Stance());
 			if (const Object *goal = const_cast<AIUpdateInterface *>(ai)->getGoalObject())
@@ -1589,7 +1611,16 @@ void reportUnit(const std::string &name, UnsignedInt t)
 	if (d && d->getModelConditionFlags().test(MODELCONDITION_STUNNED_STANDING_UP))
 		disabled += " STANDING_UP";
 	// veterancy (R5.7): level and experience, when it can gain any
-	if (const ExperienceTracker *xp = o->getExperienceTracker())
+	if (const RA3ExperienceTracker *ra3Xp = o->getRA3ExperienceTracker())
+	{
+		if (ra3Xp->isTrainable())
+		{
+			char b2[64];
+			snprintf(b2, sizeof(b2), " LEVEL %d XP %d", (int)ra3Xp->getVeterancyLevel(), (int)ra3Xp->getCurrentExperience());
+			disabled += b2;
+		}
+	}
+	else if (const ExperienceTracker *xp = o->getExperienceTracker())
 		if (xp->isTrainable())
 		{
 			char b2[64];
@@ -1843,7 +1874,7 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 	const ThingTemplate *what = w.size() >= 3 ? findThing(w[2].c_str()) : nullptr;
 	if ((verb == "ability" || verb == "uiability") && w.size() >= 3)	// (E114 11-30: uiability, as the interface)
 	{
-		const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
+		const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str())) : nullptr;
 		if (!sp)
 		{
 			scn("t=%u line %d: no ability %s", t, c.line, w[2].c_str());
@@ -1890,19 +1921,19 @@ bool postOrders(const ScnCommand &c, UnsignedInt t, const std::vector<Object *> 
 	}
 	else if ((verb == "hold" || verb == "resume") && w.size() >= 3)
 	{
-		const UpgradeTemplate *u = what ? nullptr : TheUpgradeCenter->findUpgrade(w[2].c_str());
+		const RA3UpgradeTemplate *u = (what || !TheRA3UpgradeCenter) ? nullptr : TheRA3UpgradeCenter->findUpgrade(w[2].c_str());
 		for (Object *o : who)
 			RA3Commands::postHold(o, what, u, verb == "hold");
 	}
 	else if (verb == "research" && w.size() >= 3)
 	{
-		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[2].c_str());
+		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(w[2].c_str()) : nullptr;
 		for (Object *o : who)
 			RA3Commands::postResearch(o, u);
 	}
 	else if (verb == "cancelresearch" && w.size() >= 3)
 	{
-		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[2].c_str());
+		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(w[2].c_str()) : nullptr;
 		for (Object *o : who)
 			RA3Commands::postCancelResearch(o, u);
 	}
@@ -3001,8 +3032,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			target.y = (Real)atof(w[i + 2].c_str());
 			target.z = TheTerrainLogic->getGroundHeight(target.x, target.y) + 10;
 		}
-		if (TheRA3FXListPlayer)
-			TheRA3FXListPlayer(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr, aimed ? &target : nullptr, nullptr);
+		RA3FXListStore::playFXListById(Sage::instanceHash(w[1].c_str()), &pos, nullptr, nullptr, aimed ? &target : nullptr, nullptr);
 		scn("t=%u fx %s at %.0f %.0f", t, w[1].c_str(), pos.x, pos.y);
 		return;
 	}
@@ -3476,7 +3506,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (!p)
 			return;
 		if (w[0] == "rankpoints")
-			p->addSkillPoints(atoi(w[1].c_str()));
+		{
+			if (RA3PlayerTechManager *tm = p->getRA3PlayerTechManager())
+				tm->addRankPoints(atoi(w[1].c_str()));
+			else
+				p->addSkillPoints(atoi(w[1].c_str()));
+		}
 		else if (w[0] == "threat")
 		{
 			p->setRA3Threat(0);
@@ -3485,21 +3520,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		else
 		{
 			const std::string name = scienceName(w[1]);
-			const ScienceType st = TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()));
-			if (st == SCIENCE_INVALID)
+			const RA3PlayerTech *tech = TheRA3PlayerTechStore ? TheRA3PlayerTechStore->findPlayerTech(name.c_str()) : nullptr;
+			RA3PlayerTechManager *tm = p->getRA3PlayerTechManager();
+			if (!tech || !tm)
 				scn("t=%u line %d: no protocol %s", t, c.line, name.c_str());
 			else if (g_scn.messages && p == me)
 			{
 				// (R7.5) as the protocol's button
-				RA3Commands::postPurchaseProtocol((Int)st);
+				RA3Commands::postPurchaseProtocol(tech);
 				scn("t=%u protocol %s (message)", t, name.c_str());
 			}
-			else if (!p->isCapableOfPurchasingScience(st))
-				scn("t=%u line %d: %s cannot be bought (%d points, rank %d)", t, c.line, name.c_str(), p->getSciencePurchasePoints(),
-				    p->getRankLevel());
+			else if (!tm->canPurchaseTech(tech))
+				scn("t=%u line %d: %s cannot be bought (%d points, rank %d)", t, c.line, name.c_str(), tm->getTechPoints(),
+				    tm->getRankLevel());
 			else
 			{
-				p->attemptToPurchaseScience(st);
+				tm->purchaseTech(tech);
 				scn("t=%u bought %s", t, name.c_str());
 			}
 		}
@@ -3527,12 +3563,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	{
 		Player *p = w.size() >= 4 && w[3] == "enemy" ? (me ? enemyOf(me) : nullptr) : me;
 		const std::string name = scienceName(w[2]);
-		const ScienceType st = TheScienceStore->getScienceFromInternalName(AsciiString(name.c_str()));
-		const bool has = p && st != SCIENCE_INVALID && p->hasScience(st);
+		const RA3PlayerTech *tech = TheRA3PlayerTechStore ? TheRA3PlayerTechStore->findPlayerTech(name.c_str()) : nullptr;
+		const bool has = p && tech != nullptr && p->hasRA3Tech(tech);
 		char text[192];
 		snprintf(text, sizeof(text), "%s %s%s%s", w[1].c_str(), name.c_str(), p && p != me ? " enemy" : "",
-		         st == SCIENCE_INVALID ? " (no such protocol)" : "");
-		expectResult(c, st != SCIENCE_INVALID && (w[1] == "protocol" ? has : !has), text);
+		         tech == nullptr ? " (no such protocol)" : "");
+		expectResult(c, tech != nullptr && (w[1] == "protocol" ? has : !has), text);
 		return;
 	}
 	if (w[0] == "mark" && w.size() >= 2 && w[1] == "rankpoints")
@@ -3540,7 +3576,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const bool enemy = w.size() >= 3 && w[2] == "enemy";
 		Player *p = enemy ? (me ? enemyOf(me) : nullptr) : me;
 		if (p)
-			g_scn.rankPointsMark[enemy] = p->getSkillPoints();
+		{
+			const RA3PlayerTechManager *tm = p->getRA3PlayerTechManager();
+			g_scn.rankPointsMark[enemy] = tm ? tm->getRankPoints() : p->getSkillPoints();
+		}
 		return;
 	}
 	// (rankpointsgained: since "mark rankpoints")
@@ -3552,9 +3591,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const size_t k = enemy ? 3 : 2;
 		if (!p || w.size() < k + 2)
 			return;
-		const Real v = w[1] == "rank" ? (Real)p->getRankLevel() : w[1] == "protocolpoints" ? (Real)p->getSciencePurchasePoints()
-		             : w[1] == "rankpoints" ? (Real)p->getSkillPoints()
-		             : w[1] == "rankpointsgained" ? (Real)(p->getSkillPoints() - g_scn.rankPointsMark[enemy])
+		const RA3PlayerTechManager *tm = p->getRA3PlayerTechManager();
+		const Int curRank = tm ? tm->getRankLevel() : p->getRankLevel();
+		const Int curTechPts = tm ? tm->getTechPoints() : p->getSciencePurchasePoints();
+		const Int curRankPts = tm ? tm->getRankPoints() : p->getSkillPoints();
+		const Real v = w[1] == "rank" ? (Real)curRank : w[1] == "protocolpoints" ? (Real)curTechPts
+		             : w[1] == "rankpoints" ? (Real)curRankPts
+		             : w[1] == "rankpointsgained" ? (Real)(curRankPts - g_scn.rankPointsMark[enemy])
 		             : w[1] == "threat" ? p->getRA3Threat() : (Real)p->getRA3ThreatLevel();
 		char text[128];
 		snprintf(text, sizeof(text), "%s%s %g %s %s", w[1].c_str(), enemy ? " enemy" : "", v, w[k].c_str(), w[k + 1].c_str());
@@ -4213,12 +4256,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		else if (w[1] == "queue_upgrade" && w.size() >= 4)
 		{
 			Object *fac = unitByName(w[2]);
-			const UpgradeTemplate *upg = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(AsciiString(w[3].c_str())) : nullptr;
-			if (!upg && TheUpgradeCenter)
-				upg = TheUpgradeCenter->findUpgrade(AsciiString((Sage::definitionPrefix() + w[3]).c_str()));
-			ProductionUpdateInterface *pu = fac ? fac->getProductionUpdateInterface() : nullptr;
-			if (pu && upg)
-				pu->queueUpgrade(upg);
+			const RA3UpgradeTemplate *upg = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(w[3].c_str())) : nullptr;
+			if (!upg && TheRA3UpgradeCenter)
+				upg = TheRA3UpgradeCenter->findUpgrade(AsciiString((Sage::definitionPrefix() + w[3]).c_str()));
+			RA3ProductionUpdate *ra3Pu = fac ? RA3ProductionUpdate::of(fac) : nullptr;
+			if (ra3Pu && upg)
+				ra3Pu->queueRA3Upgrade(upg);
 		}
 		else if (w[1] == "act" && w.size() >= 3)
 		{
@@ -4654,8 +4697,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if ((what == "canuse" || what == "cannotuse") && w.size() >= 4)
 		{
 			// (R6.7) it may use that power now (its player's protocols, the objects it needs: canUseSpecialPower)
-			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()));
-			const bool can = sp && TheSpecialPowerStore->canUseSpecialPower(o, sp);
+			const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str())) : nullptr;
+			const bool can = sp && TheRA3SpecialPowerStore->canUseSpecialPower(o, sp);
 			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), sp ? "" : " (no such power)");
 			expectResult(c, sp && (what == "canuse" ? can : !can), text);
 			return;
@@ -4664,12 +4707,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			// (rules 4, E91 11-29, GD-6 / GD-5; a test's look) expect <object> canbuild <thing>: its player may build it as far as the
 			// thing's prerequisites go (Player::canBuild: its GameDependency, the scripts, Buildable) and the object upgrades it
-			// needs on this object (isSatisfiedByProducer)
+			// needs on this object (evaluateForProducer)
 			const ThingTemplate *tt = findThing(w[3].c_str());
 			const Player *pl = o->getControllingPlayer();
 			Bool can = tt != nullptr && pl != nullptr && pl->canBuild(tt);
-			for (Int p = 0; can && p < tt->getPrereqCount(); ++p)
-				can = tt->getNthPrereq(p)->isSatisfiedByProducer(o);
+			if (can)
+				if (const RA3GameDependency *dep = RA3GameDependency::findForTemplate(tt))
+					can = dep->evaluateForProducer(o);
 			snprintf(text, sizeof(text), "%s %s %s (%s)%s", w[1].c_str(), what.c_str(), w[3].c_str(), can ? "can" : "cannot",
 			         tt ? "" : " (no such object)");
 			expectResult(c, tt && (what == "canbuild" ? can : !can), text);
@@ -4688,9 +4732,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if ((what == "upgraded" || what == "notupgraded") && w.size() >= 4)
 		{
 			// (R6.5) it has an upgrade (an object upgrade), or its player has (a player upgrade)
-			const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[3].c_str());
-			const bool has = u && (u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? o->getControllingPlayer() && o->getControllingPlayer()->hasUpgradeComplete(u)
-			                                                                  : o->hasUpgrade(u));
+			const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(w[3].c_str()) : nullptr;
+			const bool has = u && (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? o->getControllingPlayer() && o->getControllingPlayer()->hasRA3UpgradeComplete(u)
+			                                                                      : o->hasRA3Upgrade(u));
 			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), u ? "" : " (no such upgrade)");
 			expectResult(c, u && (what == "upgraded" ? has : !has), text);
 			return;
@@ -4896,8 +4940,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (what == "charged" && w.size() >= 6)
 		{
 			// (R6.8 (2)) how far its power is charged, in percent (100: ready)
-			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()));
-			const SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+			const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str())) : nullptr;
+			const RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
 			const Real pct = spm ? spm->getPercentReady() * 100.0f : -1.0f;
 			snprintf(text, sizeof(text), "%s charged %s %.1f %s %s%s", w[1].c_str(), w[3].c_str(), pct, w[4].c_str(), w[5].c_str(),
 			         spm ? "" : " (no such ability)");
@@ -4907,8 +4951,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if ((what == "ready" || what == "notready") && w.size() >= 4)
 		{
 			// (R5.9) its ability can be used now
-			const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()));
-			const SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+			const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str())) : nullptr;
+			const RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
 			const bool ready = spm && spm->isReady();
 			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), spm ? "" : " (no such ability)");
 			expectResult(c, spm && (what == "ready" ? ready : !ready), text);
@@ -5193,12 +5237,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			// (-1: none in it), "on hold" in the log when it is
 			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
 			const ThingTemplate *tt = findThing(w[3].c_str());
-			const UpgradeTemplate *u = tt ? nullptr : TheUpgradeCenter->findUpgrade(w[3].c_str());
+			const RA3UpgradeTemplate *u = (tt || !TheRA3UpgradeCenter) ? nullptr : TheRA3UpgradeCenter->findUpgrade(w[3].c_str());
 			Real v = -1;
 			Bool held = FALSE;
 			for (const ProductionEntry *e = pu ? pu->firstProduction() : nullptr; e; e = pu->nextProduction(e))
 				if ((tt && e->getProductionType() == PRODUCTION_UNIT && e->getProductionObject()->isEquivalentTo(tt)) ||
-				    (u && e->getProductionType() == PRODUCTION_UPGRADE && e->getProductionUpgrade() == u))
+				    (u && e->getProductionType() == PRODUCTION_UPGRADE && RA3ProductionUpdate::getEntryRA3Upgrade(e) == u))
 				{
 					v = e->getPercentComplete();
 					held = RA3ProductionUpdate::isEntryOnHold(e);
@@ -5279,10 +5323,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, v >= 0 && compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		if (what == "experience" && w.size() >= 5 && o->getExperienceTracker())
+		if (what == "experience" && w.size() >= 5 && (o->getRA3ExperienceTracker() || o->getExperienceTracker()))
 		{
 			// (R5.7) its experience points
-			const Real v = (Real)o->getExperienceTracker()->getCurrentExperience();
+			const Real v = o->getRA3ExperienceTracker()
+				? (Real)o->getRA3ExperienceTracker()->getCurrentExperience()
+				: (Real)o->getExperienceTracker()->getCurrentExperience();
 			snprintf(text, sizeof(text), "%s experience %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
@@ -5295,10 +5341,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		if (what == "level" && w.size() >= 5 && o->getExperienceTracker())
+		if (what == "level" && w.size() >= 5 && (o->getRA3ExperienceTracker() || o->getExperienceTracker()))
 		{
 			// (R5.7) its veterancy level: 0 regular .. 3 heroic
-			const Real v = (Real)o->getExperienceTracker()->getVeterancyLevel();
+			const Real v = (Real)o->getVeterancyLevel();
 			snprintf(text, sizeof(text), "%s level %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
 			expectResult(c, compare(v, w[3], (Real)atof(w[4].c_str())), text);
 			return;
@@ -5446,16 +5492,18 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		{
 			size_t k = 3;
 			Coord3D at;
-			const RA3FlungUpdate *fl = RA3FlungUpdate::of(o);
-			if (fl == nullptr || !parseWhere(w, k, at) || w.size() < k + 2)
+			Coord3D toPos;
+			const Bool hasFlung = (RA3ProjectileUpdate::of(o) != nullptr && RA3ProjectileUpdate::of(o)->ra3FlungTo(toPos)) ||
+			                      (RA3PhysicsBehavior::of(o) != nullptr && RA3PhysicsBehavior::of(o)->ra3FlungTo(toPos));
+			if (!hasFlung || !parseWhere(w, k, at) || w.size() < k + 2)
 			{
-				snprintf(text, sizeof(text), "%s flungto (%s)", w[1].c_str(), fl == nullptr ? "not flung" : "no such place");
+				snprintf(text, sizeof(text), "%s flungto (%s)", w[1].c_str(), !hasFlung ? "not flung" : "no such place");
 				expectResult(c, false, text);
 				return;
 			}
-			const Real dx = fl->ra3To().x - at.x, dy = fl->ra3To().y - at.y;
+			const Real dx = toPos.x - at.x, dy = toPos.y - at.y;
 			const Real d = sqrtf(dx * dx + dy * dy);
-			snprintf(text, sizeof(text), "%s flungto %.2f %.2f: to %.0f %.0f %.2f %s %s", w[1].c_str(), fl->ra3To().x, fl->ra3To().y, at.x, at.y, d,
+			snprintf(text, sizeof(text), "%s flungto %.2f %.2f: to %.0f %.0f %.2f %s %s", w[1].c_str(), toPos.x, toPos.y, at.x, at.y, d,
 					 w[k].c_str(), w[k + 1].c_str());
 			expectResult(c, compare(d, w[k], (Real)atof(w[k + 1].c_str())), text);
 			return;
@@ -5992,7 +6040,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				for (const RA3AI::AbilityDef &d : RA3AI::abilitiesOf(o->getTemplate()))
 					if (a == nullptr && d.use == RA3AI::PU_DEPLOY && d.power != nullptr)
 						a = &d;
-				SpecialPowerModuleInterface *spm = a != nullptr ? o->getSpecialPowerModule(a->power) : nullptr;
+				RA3SpecialPowerModule *spm = a != nullptr ? o->getRA3SpecialPowerModule(a->power) : nullptr;
 				Coord3D where;
 				const char *how = nullptr;
 				if (!RA3AI::deploySpotOn())
@@ -6013,8 +6061,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "charge" && w.size() >= 3)
 			{
 				// (R6.8) its power ready now (a superweapon's long charge skipped)
-				const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
-				SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+				const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str())) : nullptr;
+				RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
 				if (!spm)
 					scn("t=%u line %d: %s has no ability %s", t, c.line, w[0].c_str(), w[2].c_str());
 				else
@@ -6024,8 +6072,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "ability" && w.size() >= 3)
 			{
 				// (R5.9) uses one of its abilities, if it is ready: at a unit, at a place (at x y | near ...), or none
-				const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str()));
-				SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+				const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[2].c_str())) : nullptr;
+				RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
 				if (!spm)
 				{
 					scn("t=%u line %d: %s has no ability %s", t, c.line, w[0].c_str(), w[2].c_str());
@@ -6047,14 +6095,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					if (k + 1 < w.size() && w[k] == "facing")
 						angle = (Real)atof(w[k + 1].c_str()) * PI / 180.0f;
 					// (rules 4, E133 12-01, BTN-2's logic half; GGC_RA3_SWEEP_PATHLINE_OLD) "then <where>": the power at all of them
-					// (ra3DoSpecialPowerAtPoints); =1: the first only, as before
+					// (doSpecialPowerAtPoints); =1: the first only, as before
 					std::vector<Coord3D> more;
 					thenPlaces(w, more);
 					if (!more.empty() && RA3SpecialPowerModule::ra3PathLineOn())
 					{
 						more.insert(more.begin(), at);
-						if (RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
-							ra3sp->doSpecialPowerAtPoints(more.data(), static_cast<Int>(more.size()), 0);
+						spm->doSpecialPowerAtPoints(more.data(), static_cast<Int>(more.size()), 0);
 					}
 					else
 						spm->doSpecialPowerAtLocation(&at, angle, 0);
@@ -6144,7 +6191,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				// (R6.10 (3)) <yard or factory> hold|resume <building, unit or upgrade>: puts building or making it on hold (the
 				// first of them), or goes on with it
 				const ThingTemplate *what = findThing(w[2].c_str());
-				const UpgradeTemplate *u = what ? nullptr : TheUpgradeCenter->findUpgrade(w[2].c_str());
+				const RA3UpgradeTemplate *u = (what || !TheRA3UpgradeCenter) ? nullptr : TheRA3UpgradeCenter->findUpgrade(w[2].c_str());
 				RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
 				const Bool onHold = w[1] == "hold";
@@ -6189,13 +6236,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
 				// (R6.5) <building> research <RA3_Upgrade>: as the player's upgrade button (in its command set, the money, not
 				// had yet; a construction yard: its main queue free), into its production queue
-				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[2].c_str());
-				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+				const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(w[2].c_str()) : nullptr;
+				RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::of(o);
 				const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 				Player *owner = o->getControllingPlayer();
-				const char *why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !o->canProduceUpgrade(u) ? "no button for it" :
-				                  (owner && !RA3ProductionUpdate::upgradePaysAsBuilt(o) && u->calcCostToBuild(owner) > owner->getMoney()->countMoney()) ? "not enough money" :
-				                  (cq && cq->mainBusy()) ? "its queue is busy building" : !pu->queueUpgrade(u) ? "cannot queue it" : nullptr;
+				const char *why = !u ? "no such upgrade" : !ra3Pu ? "it researches nothing" : !o->canProduceRA3Upgrade(u) ? "no button for it" :
+				                  (owner && !RA3ProductionUpdate::upgradePaysAsBuilt(o) && u->calcCostToBuild(owner) > (Int)owner->getMoney()->countMoney()) ? "not enough money" :
+				                  (cq && cq->mainBusy()) ? "its queue is busy building" : !ra3Pu->queueRA3Upgrade(u) ? "cannot queue it" : nullptr;
 				if (why)
 					scn("t=%u line %d: %s cannot research %s: %s", t, c.line, w[0].c_str(), w[2].c_str(), why);
 				else
@@ -6205,9 +6252,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "cancelresearch" && w.size() >= 3)
 			{
 				// (R7.5) <building> cancelresearch <RA3_Upgrade>: stops researching it, its money back
-				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(w[2].c_str());
-				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
-				if (!u || !pu || !pu->cancelUpgrade(u))
+				const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(w[2].c_str()) : nullptr;
+				RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::of(o);
+				if (!u || !ra3Pu || !ra3Pu->cancelRA3Upgrade(u))
 					scn("t=%u line %d: %s cannot cancel %s", t, c.line, w[0].c_str(), w[2].c_str());
 				continue;
 			}
@@ -6375,16 +6422,22 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				}
 				continue;
 			}
-			if (w[1] == "level" && w.size() >= 3 && o->getExperienceTracker())
+			if (w[1] == "level" && w.size() >= 3 && (o->getRA3ExperienceTracker() || o->getExperienceTracker()))
 			{
 				// (R5.7) to that veterancy level (0 regular .. 3 heroic), with what it brings
-				o->getExperienceTracker()->setVeterancyLevel((VeterancyLevel)atoi(w[2].c_str()));
+				if (RA3ExperienceTracker *ra3Xp = o->getRA3ExperienceTracker())
+					ra3Xp->setVeterancyLevel((VeterancyLevel)atoi(w[2].c_str()));
+				else
+					o->getExperienceTracker()->setVeterancyLevel((VeterancyLevel)atoi(w[2].c_str()));
 				continue;
 			}
-			if (w[1] == "experience" && w.size() >= 3 && o->getExperienceTracker())
+			if (w[1] == "experience" && w.size() >= 3 && (o->getRA3ExperienceTracker() || o->getExperienceTracker()))
 			{
 				// (R5.7) gains that much experience (as from kills)
-				o->getExperienceTracker()->addExperiencePoints(atoi(w[2].c_str()));
+				if (RA3ExperienceTracker *ra3Xp = o->getRA3ExperienceTracker())
+					ra3Xp->addExperiencePoints(atoi(w[2].c_str()));
+				else
+					o->getExperienceTracker()->addExperiencePoints(atoi(w[2].c_str()));
 				continue;
 			}
 			if (w[1] == "stance" && w.size() >= 3)
@@ -6399,17 +6452,17 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (R5.7) is given that object upgrade (its engine name: RA3_<UpgradeTemplate>); a player upgrade goes to
 				// its player
-				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString(w[2].c_str()));
+				const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(w[2].c_str())) : nullptr;
 				if (!u)
 					scn("t=%u line %d: no upgrade %s", t, c.line, w[2].c_str());
-				else if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && o->getControllingPlayer())
-					o->getControllingPlayer()->addUpgrade(u, UPGRADE_STATUS_COMPLETE);
+				else if (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && o->getControllingPlayer())
+					o->getControllingPlayer()->addRA3Upgrade(u, RA3_UPGRADE_STATUS_COMPLETE);
 				else
-					o->giveUpgrade(u);
+					o->giveRA3Upgrade(u);
 				// (rules 4, E91 11-29, GD-5; a test's cheat) "<object> upgrade <upgrade> from <source>": its receiver of it (an Allied
 				// factory's TechUpgradeReceiver) notes that one as its source, as if handed on from there (741E70: a clearance without
 				// a source is code 6, what needs it not made); none named: none noted (as before)
-				if (u && w.size() >= 5 && w[3] == "from" && u->getUpgradeType() == UPGRADE_TYPE_OBJECT)
+				if (u && w.size() >= 5 && w[3] == "from" && u->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT)
 					if (RA3TechUpgradeReceiver *r = RA3TechUpgradeReceiver::ra3ReceiverFor(o, u))
 					{
 						const Object *src = unitByName(w[4]);
@@ -6421,14 +6474,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "removeupgrade" && w.size() >= 3)
 			{
-				// (rules 4, E104 11-30, UG-4; a test's cheat) Object::removeUpgrade on it, whatever the upgrade's type (a player
+				// (rules 4, E104 11-30, UG-4; a test's cheat) Object::removeRA3Upgrade on it, whatever the upgrade's type (a player
 				// upgrade stays with its player): its upgrade modules that upgrade started are reset, and under the new rules
 				// undone (GGC_RA3_UPGRADE_UNDO_OLD)
-				const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString(w[2].c_str()));
+				const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(w[2].c_str())) : nullptr;
 				if (!u)
 					scn("t=%u line %d: no upgrade %s", t, c.line, w[2].c_str());
 				else
-					o->removeUpgrade(u);
+					o->removeRA3Upgrade(u);
 				continue;
 			}
 			if (w[1] == "construct" && w.size() >= 3)
@@ -6490,9 +6543,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				size_t at = 3;
 				if (w[2] == "ability" && w.size() >= 4)
 				{
-					info.m_specialPowerTemplate = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()));
-					if (info.m_specialPowerTemplate)
-						info.m_specialPowerType = info.m_specialPowerTemplate->getSpecialPowerType();
+					info.m_ra3SpecialPowerTemplate = TheRA3SpecialPowerStore
+						? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(w[3].c_str()))
+						: nullptr;
 				}
 				else if (w.size() >= 4 && unitByName(w[3]))
 				{
@@ -6678,13 +6731,13 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 	// OpenCNC (rules 4, E213 12-08, 9-4) a rules-4 game (set before prepareMap imports, as the bridges' rule above): Sage::ImportOptions::ra3Rules4
 	opt.ra3Rules4 = Pathfinder::ra3Rules4Game();
 	opt.directBinaryTemplates = (SageBinaryBinder::directBinaryOn() != FALSE);
-	// (R6.7) the secret protocols are the engine's sciences in Red Alert 3 mode (importGameData)
-	if (TheGlobalData->m_ra3Only && TheScienceStore)
-		opt.knowsScience = [](const char *n) { return TheScienceStore->getScienceFromInternalName(AsciiString(n)) != SCIENCE_INVALID; };
+	// (R6.7) the secret protocols live in TheRA3PlayerTechStore in Red Alert 3 mode
+	if (TheGlobalData->m_ra3Only && TheRA3PlayerTechStore)
+		opt.knowsScience = [](const char *n) { return TheRA3PlayerTechStore->findPlayerTech(n) != nullptr; };
 	// (0.2.4) a weapon the engine has already (a map's object shares it with a starting building) is not written again
 	opt.knowsWeapon = [](const char *n) { return TheWeaponStore && TheWeaponStore->findWeaponTemplate(AsciiString(n)) != nullptr; };
 	opt.knowsSpecialPower = [](const char *n)
-	{ return TheSpecialPowerStore && TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(n)) != nullptr; };
+	{ return TheRA3SpecialPowerStore && TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(n)) != nullptr; };
 	// (0.4) a DisplayName whose text is empty is not accepted (INI::parseAndTranslateLabel): left out (a label the string
 	// table has not got is: its text says so)
 	// (R11.1) whether the string file has the label (fetch gives "MISSING: ..." for one it has not: not empty)
@@ -6758,21 +6811,26 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 	try
 	{
 		SageBinaryBinder::bindUpgrades(r);
-		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		SageBinaryBinder::bindFXLists(r);
-		loadIni("RA3:" + name + ".fx", r.fxListIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".fx", r.fxListIni);
 		SageBinaryBinder::bindArmors(r);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		SageBinaryBinder::bindLocomotors(r, opt);
-		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
-		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".ocl", r.oclIni);
 		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
 		SageBinaryBinder::bindObjects(r);
@@ -6800,21 +6858,26 @@ static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, s
 	try
 	{
 		SageBinaryBinder::bindUpgrades(r);
-		loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".upgrade", r.upgradeIni);
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".specialpower", r.specialPowerIni);
 		SageBinaryBinder::bindFXLists(r);
-		loadIni("RA3:" + name + ".fx", r.fxListIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".fx", r.fxListIni);
 		SageBinaryBinder::bindArmors(r);
 		loadIni("RA3:" + name + ".armor", r.armorIni);
 		SageBinaryBinder::bindLocomotors(r, opt);
-		loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".locomotor", r.locomotorIni);
 		SageBinaryBinder::bindWeapons(r);
 		loadIni("RA3:" + name + ".weapon", r.weaponIni);
 		SageBinaryBinder::bindProjectiles(r);
 		loadIni("RA3:" + name + ".projectile", r.projectileIni);
 		SageBinaryBinder::bindOCLs(r);
-		loadIni("RA3:" + name + ".ocl", r.oclIni);
+		if (!Sage::isRedAlert3Family())
+			loadIni("RA3:" + name + ".ocl", r.oclIni);
 		SageBinaryBinder::bindCreatedObjects(r);
 		loadIni("RA3:" + name + ".created", r.createdIni);
 		SageBinaryBinder::bindObjects(r);
@@ -6878,19 +6941,24 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 	{
 		part = "upgrade";
 		SageBinaryBinder::bindUpgrades(r);
-		load("upgrade", r.upgradeIni);
+		if (!Sage::isRedAlert3Family())
+			load("upgrade", r.upgradeIni);
 		part = "specialpower";
 		SageBinaryBinder::bindSpecialPowers(r, opt);
-		load("specialpower", r.specialPowerIni);
+		if (!Sage::isRedAlert3Family())
+			load("specialpower", r.specialPowerIni);
 		part = "fx";
 		SageBinaryBinder::bindFXLists(r);
-		load("fx", r.fxListIni);
+		if (!Sage::isRedAlert3Family())
+			load("fx", r.fxListIni);
 		part = "armor";
 		SageBinaryBinder::bindArmors(r);
-		load("armor", r.armorIni);
+		if (!Sage::isRedAlert3Family())
+			load("armor", r.armorIni);
 		part = "locomotor";
 		SageBinaryBinder::bindLocomotors(r, opt);
-		load("locomotor", r.locomotorIni);
+		if (!Sage::isRedAlert3Family())
+			load("locomotor", r.locomotorIni);
 		part = "weapon";
 		SageBinaryBinder::bindWeapons(r);
 		load("weapon", r.weaponIni);
@@ -6901,7 +6969,8 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		// an OCL names its objects, found when it runs)
 		part = "ocl";
 		SageBinaryBinder::bindOCLs(r);
-		load("ocl", r.oclIni);
+		if (!Sage::isRedAlert3Family())
+			load("ocl", r.oclIni);
 		part = "created";
 		SageBinaryBinder::bindCreatedObjects(r);
 		load("created", r.createdIni);
@@ -7037,11 +7106,17 @@ void RA3Game::importGameData()
 	try
 	{
 		loadIni("RA3:multiplayer", gd.multiplayer);
-		// (R6.7) the secret protocols and the ranks, before the factions that name them
-		part = "sciences";
-		loadIni("RA3:sciences", gd.sciences);
-		part = "ranks";
-		loadIni("RA3:ranks", gd.ranks);
+		// (R6.7) C&C3 / KW only: sciences and ranks before factions; RA3/Uprising uses standalone Stage 2 stores
+		if (!gd.sciences.empty())
+		{
+			part = "sciences";
+			loadIni("RA3:sciences", gd.sciences);
+		}
+		if (!gd.ranks.empty())
+		{
+			part = "ranks";
+			loadIni("RA3:ranks", gd.ranks);
+		}
 		part = "playertemplates";
 		loadIni("RA3:playertemplates", gd.playerTemplates);
 	}
@@ -7062,11 +7137,9 @@ void RA3Game::importGameData()
 		TheMultiplayerSettings->addExtraPlayerColors();
 	g_startingBuildings = gd.startingBuildings;
 	g_spellBooks = gd.spellBooks;
-	unsigned protocols = 0;
-	for (size_t at = gd.sciences.find("Science "); at != std::string::npos; at = gd.sciences.find("Science ", at + 1))
-		++protocols;
-	say("game data: %u secret protocols, %d ranks, %u spell books", protocols,
-	    TheRankInfoStore ? TheRankInfoStore->getRankLevelCount() : 0, (unsigned)g_spellBooks.size());
+	const unsigned protocols = (unsigned)TheSageAssetManager->database().all(Sage::hash("PlayerTech")).size();
+	const unsigned ranks = (unsigned)TheSageAssetManager->database().all(Sage::hash("PlayerTechRank")).size();
+	say("game data: %u secret protocols, %u ranks, %u spell books", protocols, ranks, (unsigned)g_spellBooks.size());
 	g_aiData = gd.aiData;
 	g_mouseIni = gd.mouse;
 	// the view: Red Alert 3 starts zoomed out (at the maximum height)
@@ -7141,17 +7214,19 @@ void RA3Game::importGameData()
 		                       [](const char *type, uint32_t id) { return TheRauAssetManager->find(Sage::hash(type), id); }, rauGd);
 		for (const std::string &n : rauGd.notes)
 			say("game data (RAU): %s", n.c_str());
-		const char *rauPart = "sciences";
+		const char *rauPart = "playertemplates";
 		try
 		{
-			loadIni("RAU:sciences", rauGd.sciences);
+			if (!rauGd.sciences.empty())
+			{
+				rauPart = "sciences";
+				loadIni("RAU:sciences", rauGd.sciences);
+			}
 			rauPart = "playertemplates";
 			loadIni("RAU:playertemplates", rauGd.playerTemplates);
 			g_rauStartingBuildings = rauGd.startingBuildings;
 			g_rauSpellBooks = rauGd.spellBooks;
-			unsigned rauProtocols = 0;
-			for (size_t at = rauGd.sciences.find("Science "); at != std::string::npos; at = rauGd.sciences.find("Science ", at + 1))
-				++rauProtocols;
+			const unsigned rauProtocols = (unsigned)TheRauAssetManager->database().all(Sage::hash("PlayerTech")).size();
 			say("game data (dual RAU): %u secret protocols, %u starting buildings, %u spell books",
 			    rauProtocols, (unsigned)g_rauStartingBuildings.size(), (unsigned)g_rauSpellBooks.size());
 		}
@@ -7325,8 +7400,59 @@ void RA3Game::importEva()
 	importEvaEvents();
 }
 
+namespace
+{
+void loadRA3StandaloneStoresFrom(SageAssetManager *mgr)
+{
+	if (!mgr)
+		return;
+	Sage::ScopedGame sg(mgr->game());
+	if (TheRA3ObjectFilterAssetStore)
+		TheRA3ObjectFilterAssetStore->loadFromAssetManager(mgr);
+	if (TheRA3AttributeModifierStore)
+		TheRA3AttributeModifierStore->loadFromAssetManager(mgr);
+	if (TheRA3ExperienceLevelStore)
+		TheRA3ExperienceLevelStore->loadFromAssetManager(mgr);
+	if (TheRA3PlayerTechStore)
+		TheRA3PlayerTechStore->loadFromAssetManager(mgr);
+	if (TheRA3PlayerTechRankStore)
+		TheRA3PlayerTechRankStore->loadFromAssetManager(mgr);
+	if (TheRA3UpgradeCenter)
+		TheRA3UpgradeCenter->loadFromAssetManager(mgr);
+	if (TheRA3PlayerTechUpgradeBindingStore)
+		TheRA3PlayerTechUpgradeBindingStore->loadFromAssetManager(mgr);
+	if (TheRA3RedAlertTemplateStore)
+		TheRA3RedAlertTemplateStore->loadFromAssetManager(mgr);
+	if (TheRA3PlayerTemplateStore)
+		TheRA3PlayerTemplateStore->loadFromAssetManager(mgr);
+	if (TheRA3PurchasePlayerTechButtonTemplateStore)
+		TheRA3PurchasePlayerTechButtonTemplateStore->loadFromAssetManager(mgr);
+	if (TheRA3PlayerTechStoreTemplateStore)
+		TheRA3PlayerTechStoreTemplateStore->loadFromAssetManager(mgr);
+	if (TheRA3SpecialPowerStore)
+		TheRA3SpecialPowerStore->loadFromAssetManager(mgr);
+	if (TheRA3LogicCommandStore)
+		TheRA3LogicCommandStore->loadFromAssetManager(mgr);
+	if (TheRA3LogicCommandSetStore)
+		TheRA3LogicCommandSetStore->loadFromAssetManager(mgr);
+	if (TheRA3FXListStore)
+		TheRA3FXListStore->loadFromAssetManager(mgr);
+}
+}
+
 void RA3Game::importObjects()
 {
+	if (TheSageAssetManager && Sage::isRedAlert3Family())
+	{
+		static bool s_standaloneStoresLoaded = false;
+		if (!s_standaloneStoresLoaded)
+		{
+			s_standaloneStoresLoaded = true;
+			loadRA3StandaloneStoresFrom(TheSageAssetManager);
+			if (TheRauAssetManager)
+				loadRA3StandaloneStoresFrom(TheRauAssetManager);
+		}
+	}
 	std::vector<std::string> names = spawnList();
 	std::vector<std::string> rauNames;
 	// Red Alert 3 mode: the factions' starting buildings, the players' spell books (R6.7)
@@ -7518,6 +7644,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		return;
 	const DWORD start = GetTickCount();
 	SageAssetManager *mapMgr = SageAssetManager::mapManager();
+	if (mapMgr && Sage::isRedAlert3Family())
+		loadRA3StandaloneStoresFrom(mapMgr);
 
 	// the kinds of objects the map places that the engine does not know yet, in a fixed order (the
 	// templates get their ids in this order, the same on every machine)
@@ -7664,10 +7792,10 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	// OpenCNC (rules 4 data, E128 12-01, OC-1) what the OCL nuggets kept for rules 4 make (RA3OrdersR4Only: the rising balloon)
 	// that the engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_OCL_MOVE_OLD=1:
 	// none (the importer drops those nuggets, as before)
-	if (TheObjectCreationListStore)
+	if (Sage::isRedAlert3Family() && TheRA3ObjectCreationListStore)
 	{
 		std::vector<AsciiString> names;
-		TheObjectCreationListStore->ra3LaterObjects(names);
+		TheRA3ObjectCreationListStore->laterObjects(names);
 		std::set<std::string> later;
 		for (const AsciiString &n : names)
 			if (!TheThingFactory->findTemplate(n, FALSE))
@@ -7775,28 +7903,18 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 			if (importOne(own, opt, done, false))
 				++scriptObjImported;
 		}
-		if (TheUpgradeCenter)
+		if (TheRA3UpgradeCenter)
 		{
-			std::string upgIni;
 			for (const AsciiString &rawUpg : scriptUpgrades)
 			{
 				const Sage::Asset *u = TheSageAssetManager->find("UpgradeTemplate", rawUpg.str());
 				const std::string engName = Sage::definitionPrefix() + (u ? std::string(u->instanceName()) : std::string(rawUpg.str()));
-				if (TheUpgradeCenter->findUpgrade(AsciiString(engName.c_str())))
+				if (TheRA3UpgradeCenter->findUpgrade(AsciiString(engName.c_str())))
 					continue;
-				upgIni += "Upgrade " + engName + "\n  Type = OBJECT\n  BuildTime = 0.0\n  BuildCost = 0\nEnd\n\n";
+				RA3UpgradeTemplate *tmpl = TheRA3UpgradeCenter->createOrGet(engName.c_str(), Sage::currentGame());
+				if (tmpl && u)
+					tmpl->initFromAsset(*u, Sage::currentGame(), engName.c_str());
 				++scriptUpgImported;
-			}
-			if (!upgIni.empty())
-			{
-				try
-				{
-					loadIni("RA3:scriptupgrades", upgIni);
-				}
-				catch (...)
-				{
-					say("script upgrades: the engine did not accept %u upgrade definitions", scriptUpgImported);
-				}
 			}
 		}
 		if (scriptObjImported > 0 || scriptUpgImported > 0)

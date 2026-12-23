@@ -107,7 +107,7 @@ static const PoolSizeRow kPoolSizes[] =
 };
 
 static const int kPoolSizeCount = (int)(sizeof(kPoolSizes) / sizeof(kPoolSizes[0]));
-static_assert(kPoolSizeCount == 949, "named pool table changed size");	// 949: Stage D2+D3 (+16 restored RA3 modules)
+static_assert(kPoolSizeCount == 947, "named pool table changed size");	// 947: +RA3LocomotorTemplate +RA3Locomotor
 
 static const DmaRow kDmaRows[] =
 {

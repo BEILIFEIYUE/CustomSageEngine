@@ -195,6 +195,13 @@ struct BinaryLocomotorItem
 	std::string waterTransitionFxName;
 };
 
+struct BinaryRA3LocomotorItem
+{
+	std::string name;
+	const Asset *asset = nullptr;
+	std::string waterTransitionFxName;
+};
+
 struct BinaryFXListItem
 {
 	std::string name;
@@ -2342,7 +2349,6 @@ struct BinaryRA3PowerDroneIntelSpec
 		PDI_SLAVE_WATCHER,
 		PDI_PASSIVE_AREA_EFFECT,
 		PDI_ASSIGN_SLAVES_POWER,
-		PDI_FLUNG_UPDATE,
 		PDI_BOMBARD_AREA,
 		PDI_SUCK_UP_OBJECTS,
 		PDI_SQUEEZE_FLING,
@@ -2398,17 +2404,6 @@ struct BinaryRA3PowerDroneIntelSpec
 	std::vector<std::string> disabledTypes;
 	bool hasSurveyDelayFrames = false;
 	uint32_t surveyDelayFrames = 15;
-
-	// FlungUpdate
-	bool hasOrientToFlight = false;
-	bool orientToFlight = true;
-	bool ra3FallStep = false;
-	float ra3FallSpeed = 0.0f;
-	float ra3FallDelta = 0.0f;
-	float ra3FallTime = 0.0f;
-	float ra3FallEasing = 0.0f;
-	float ra3FallHeight = 0.0f;
-	float ra3FallDamping = 0.0f;
 
 	// Bombard / SuckUp / SqueezeFling / Destroy / Strafe / LineSegment
 	std::string weaponName;
@@ -3047,6 +3042,19 @@ struct BinaryLocomotorSetSpec
 	std::vector<std::string> locomotorNames;
 };
 
+struct BinaryRA3LocomotorSetEntrySpec
+{
+	std::string locomotorName;
+	float speed = 30.0f;
+	float gravityMult = 1.0f;
+};
+
+struct BinaryRA3LocomotorSetSpec
+{
+	std::string setName;
+	std::vector<BinaryRA3LocomotorSetEntrySpec> entries;
+};
+
 struct BinaryExtraCrushSpec
 {
 	int crusher = 0;
@@ -3181,6 +3189,7 @@ struct BinaryObjectItem
 	std::vector<BinaryModuleSpec> modules;
 	int bindLocomotorsAfterModuleIndex = -1;
 	std::vector<BinaryLocomotorSetSpec> locomotorSets;
+	std::vector<BinaryRA3LocomotorSetSpec> ra3LocomotorSets;
 
 	bool hasGeometry = false;
 	bool isProjectileRawSphere = false;
@@ -3217,6 +3226,7 @@ struct ImportResult
 	std::vector<BinarySpecialPowerItem> binarySpecialPowers;
 	std::vector<BinaryArmorItem> binaryArmors;
 	std::vector<BinaryLocomotorItem> binaryLocomotors;
+	std::vector<BinaryRA3LocomotorItem> binaryRA3Locomotors;
 	std::vector<BinaryFXListItem> binaryFXLists;
 	std::vector<BinaryCommandButtonItem> binaryCommandButtons;
 	std::vector<BinaryCommandSetItem> binaryCommandSets;

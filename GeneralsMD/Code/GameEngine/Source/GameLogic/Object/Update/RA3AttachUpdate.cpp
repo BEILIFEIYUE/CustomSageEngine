@@ -31,7 +31,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/InGameUI.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/Damage.h"
@@ -49,7 +49,7 @@
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/LogicSwitch.h"	// (M-36) the rules-4 switches
 #include "GameLogic/AIPathfind.h"	// (M-36: Pathfinder::ra3Rules4Game)
-#include "GameLogic/Locomotor.h"	// (M-36: the follow's height)
+#include "GameLogic/RA3Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
 #include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: the parent's +0x34)
@@ -283,8 +283,8 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ForbiddenParentStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_forbiddenParentStatus) },
 		{ "IgnoreForbiddenParentStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ignoreForbiddenParentStatus) },
 		{ "Flags", parseFlags, nullptr, offsetof(RA3AttachUpdateModuleData, m_flags) },
-		{ "AttachFX", INI::parseFXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_attachFX) },
-		{ "DetachFX", INI::parseFXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_detachFX) },
+		{ "AttachFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_attachFX) },
+		{ "DetachFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3AttachUpdateModuleData, m_detachFX) },
 		{ "ParentStatusAttached", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_parentStatusAttached) },
 		{ "ParentStatusToPrefer", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_parentStatusToPrefer) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3AttachUpdateModuleData, m_filter) },
@@ -475,7 +475,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 		obj->setPosition(&stickAt);
 	}
 	if (d->m_attachFX)
-		FXList::doFXObj(d->m_attachFX, obj);
+		RA3FXList::doFXObj(d->m_attachFX, obj);
 	playAttachParentEva(parent, d->m_ra3ParentOwnerAttachEva, d->m_ra3ParentAllyAttachEva, d->m_ra3ParentEnemyAttachEva);
 	// one that fights its parent from inside (the terror drone: its weapon once ATTACHED)
 	// (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one's attach gives no order (GGC_RA3_ATTACH_SCAN_OLD)
@@ -515,7 +515,7 @@ void RA3AttachUpdate::detach( Object *parent )
 		obj->setPosition(&pos);
 	}
 	if (d->m_detachFX)
-		FXList::doFXObj(d->m_detachFX, obj);
+		RA3FXList::doFXObj(d->m_detachFX, obj);
 	// (rules 4, S-B3 B3-1 / B3-3; r35 R35-05, E1 + E2: 7A9BE0 -> 71BB40 cmd 0x59, +88 = 0, source 2) 7A9BE0 sends aiIdle only
 	// when +78 (m_ra3ParentAirborne) is set and the template has KindOf 275 ATTACH_ATTACK (+224 & 0x80000), else resets locomotor
 	// preferred height only (Phase 1B-3: GGC_RA3_ATTACH_PARITY_1B3_OLD; =1: always idles, as before)
@@ -999,8 +999,8 @@ Bool RA3AttachUpdate::ra3HealedDetach( const Object *target ) const
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3HeightBack()
 {
-	if (AIUpdateInterface *ai = getObject()->getAI())
-		if (Locomotor *loco = ai->getCurLocomotor())
+	if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(getObject()))
+		if (RA3Locomotor *loco = ai->getRA3CurLocomotor())
 			loco->restorePreferredHeightFromTemplate();
 }
 
@@ -1032,7 +1032,7 @@ void RA3AttachUpdate::ra3Follow( Object *target )
 	const Real dx = last.x - at.x, dy = last.y - at.y;
 	if (dx * dx + dy * dy < 400.0f && fabs(me->z - at.z) <= 1.0f)
 		return;
-	if (Locomotor *loco = ai->getCurLocomotor())
+	if (RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor())
 	{
 		Real ground = 0.0f, water = 0.0f;
 		const Real surface = TheTerrainLogic->isUnderwater(at.x, at.y, &water, &ground) ? water : ground;

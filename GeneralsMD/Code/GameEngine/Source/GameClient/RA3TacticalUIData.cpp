@@ -1625,10 +1625,10 @@ bool unitUsesAirLocomotor(const Object *obj)
 	if (!obj)
 		return false;
 	const AIUpdateInterface *ai = obj->getAI();
-	if (ai && ai->getCurLocomotor())
-		return (ai->getCurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+	if (ai && ai->hasCurLocomotor())
+		return (ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
 	if (ai)
-		return (ai->getLocomotorSet().getValidSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
+		return (ai->getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR) != 0;
 	return obj->isKindOf(KINDOF_AIRCRAFT) != FALSE;
 }
 

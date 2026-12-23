@@ -25,13 +25,13 @@
 
 #include "GameLogic/Module/UpdateModule.h"
 
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3PlayerPowerManagerBehaviorModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	AsciiString m_onAvailableEvaEvent;
 
 	static void buildFieldParse(MultiIniFieldParse &p);

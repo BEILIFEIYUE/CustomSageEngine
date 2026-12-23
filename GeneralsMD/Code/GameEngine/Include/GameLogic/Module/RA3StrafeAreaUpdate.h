@@ -25,7 +25,6 @@
 
 #include <vector>
 
-class FXList;
 class WeaponTemplate;
 class ThingTemplate;
 

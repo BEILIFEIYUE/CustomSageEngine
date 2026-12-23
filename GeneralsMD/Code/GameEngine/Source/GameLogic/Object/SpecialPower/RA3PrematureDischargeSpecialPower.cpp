@@ -22,7 +22,6 @@
 
 #include "GameLogic/Module/RA3PrematureDischargeSpecialPower.h"
 
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"

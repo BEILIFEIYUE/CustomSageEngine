@@ -377,66 +377,6 @@ private:
 EMPTY_DTOR(LightPulseFXNugget)
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC: a Red Alert 3 FXList, played by the Red Alert 3 effects code (TheRA3FXListPlayer):
-		RA3FXList
-			FXList = #A1B2C3D4		; the asset's instance id, or its name
-		End
-*/
-RA3FXListPlayer TheRA3FXListPlayer = nullptr;
-RA3ParticleStatsGetter TheRA3ParticleStatsGetter = nullptr;
-
-class RA3FXListNugget : public FXNugget
-{
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3FXListNugget, "RA3FXListNugget")
-
-public:
-
-	virtual void doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const Real /*primarySpeed*/, const Coord3D *secondary, const Real /*overrideRadius*/ ) const override
-	{
-		if (TheRA3FXListPlayer && primary)
-			TheRA3FXListPlayer(id(), primary, primaryMtx, nullptr, secondary, nullptr);
-	}
-
-	virtual void doFXObj(const Object* primary, const Object* secondary = nullptr) const override
-	{
-		if (TheRA3FXListPlayer && primary)
-			TheRA3FXListPlayer(id(), primary->getPosition(), primary->getTransformMatrix(), primary,
-			                   secondary ? secondary->getPosition() : nullptr, secondary);
-	}
-
-	static void parse(INI *ini, void *instance, void* /*store*/, const void* /*userData*/)
-	{
-		static const FieldParse myFieldParse[] =
-		{
-			{ "FXList",									INI::parseAsciiString,	nullptr, offsetof( RA3FXListNugget, m_name ) },
-			{ nullptr, nullptr, nullptr, 0 }
-		};
-
-		RA3FXListNugget* nugget = newInstance(RA3FXListNugget);
-		ini->initFromINI(nugget, myFieldParse);
-		((FXList*)instance)->addFXNugget(nugget);
-	}
-
-	void setDirectId(UnsignedInt v) { m_directId = v; }
-
-private:
-	UnsignedInt id() const
-	{
-		if (m_directId != 0)
-			return m_directId;
-		if (m_name.isEmpty())
-			return 0;
-		if (m_name.str()[0] == '#')
-			return (UnsignedInt)strtoul(m_name.str() + 1, nullptr, 16);
-		return Sage::instanceHash(m_name.str());
-	}
-
-	UnsignedInt		m_directId = 0;
-	AsciiString		m_name;
-};
-EMPTY_DTOR(RA3FXListNugget)
-
-//-------------------------------------------------------------------------------------------------
 class ViewShakeFXNugget : public FXNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(ViewShakeFXNugget, "ViewShakeFXNugget")
@@ -829,11 +769,6 @@ EMPTY_DTOR(FXListAtBonePosFXNugget)
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
-void FXList::parsePlayEvenIfShrouded(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
-{
-	INI::parseBool(ini, instance, &static_cast<FXList *>(instance)->m_playEvenIfShrouded, nullptr);
-}
-
 static const FieldParse TheFXListFieldParse[] =
 {
 	{ "Sound",											SoundFXNugget::parse, nullptr, 0},
@@ -844,13 +779,11 @@ static const FieldParse TheFXListFieldParse[] =
 	{ "TerrainScorch",							TerrainScorchFXNugget::parse, nullptr, 0},
 	{ "ParticleSystem",							ParticleSystemFXNugget::parse, nullptr, 0},
 	{ "FXListAtBonePos",						FXListAtBonePosFXNugget::parse, nullptr, 0},
-	{ "RA3FXList",									RA3FXListNugget::parse, nullptr, 0},
-	{ "PlayEvenIfShrouded",					FXList::parsePlayEvenIfShrouded, nullptr, 0 },
 	{ nullptr, nullptr, nullptr, 0 }
 };
 
 //-------------------------------------------------------------------------------------------------
-FXList::FXList() : m_playEvenIfShrouded(FALSE)
+FXList::FXList()
 {
 }
 
@@ -868,7 +801,6 @@ void FXList::clear()
 		deleteInstance(*it);
 	}
 	m_nuggets.clear();
-	m_playEvenIfShrouded = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -876,7 +808,7 @@ void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const R
 {
 	const Int playerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 
-	if (!m_playEvenIfShrouded && ThePartitionManager->getShroudStatusForPlayer(playerIndex, primary) != CELLSHROUD_CLEAR)
+	if (ThePartitionManager->getShroudStatusForPlayer(playerIndex, primary) != CELLSHROUD_CLEAR)
 		return;
 
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
@@ -890,30 +822,8 @@ void FXList::doFXObj(const Object* primary, const Object* secondary) const
 {
 	const Int playerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 
-#if RTS_ZEROHOUR
-	// Retail RA3 1.12 IDA 0x0052A660 (FXList::doFXObj) & 0x006FBA90 (Object::getShroudedStatus):
-	// When `primary` is dying/destroyed (Object::onDie 0x0079ECB0 cleared partition COIs via handlePartitionCellMaintenance),
-	// a projectile, or an unregistered OCL dummy (m_coiInUseCount == 0), PartitionData::getShroudedStatus in Generals returns
-	// OBJECTSHROUD_SHROUDED; retail falls back to cell shroud status at primary->getPosition().
-	if (!m_playEvenIfShrouded && primary)
-	{
-		const char *hitOld = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && !(hitOld != nullptr && hitOld[0] == '1') &&
-		    (primary->isEffectivelyDead() || primary->isDestroyed() || primary->isKindOf(KINDOF_PROJECTILE) ||
-		     primary->friend_getPartitionData() == nullptr || primary->friend_getPartitionData()->friend_getCoiInUseCount() == 0))
-		{
-			if (ThePartitionManager && ThePartitionManager->getShroudStatusForPlayer(playerIndex, primary->getPosition()) != CELLSHROUD_CLEAR)
-				return;
-		}
-		else if (primary->getShroudedStatus(playerIndex) > OBJECTSHROUD_PARTIAL_CLEAR)
-		{
-			return;
-		}
-	}
-#else
-	if (!m_playEvenIfShrouded && primary && primary->getShroudedStatus(playerIndex) > OBJECTSHROUD_PARTIAL_CLEAR)
+	if (primary && primary->getShroudedStatus(playerIndex) > OBJECTSHROUD_PARTIAL_CLEAR)
 		return;	//the primary object is fogged or shrouded so don't bother with the effect.
-#endif
 
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{
@@ -963,18 +873,6 @@ const FXList *FXListStore::findFXList(const char* name) const
 	FXList& fxl = TheFXListStore->m_fxmap[key];
 	fxl.clear();
 	ini->initFromINI(&fxl, TheFXListFieldParse);
-}
-
-//-------------------------------------------------------------------------------------------------
-void FXListStore::bindRA3FXList(const char *name, UnsignedInt fxListId, Bool playEvenIfShrouded)
-{
-	NameKeyType key = TheNameKeyGenerator->nameToKey(name);
-	FXList &fxl = m_fxmap[key];
-	fxl.clear();
-	fxl.setPlayEvenIfShrouded(playEvenIfShrouded);
-	RA3FXListNugget *nugget = newInstance(RA3FXListNugget);
-	nugget->setDirectId(fxListId);
-	fxl.addFXNugget(nugget);
 }
 
 //-------------------------------------------------------------------------------------------------

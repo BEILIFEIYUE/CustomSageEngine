@@ -26,7 +26,6 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/GameLogic.h"
@@ -49,7 +48,8 @@
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 #include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
-#include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
+#include "GameLogic/RA3Locomotor.h"	// (E224) the pull's speed factor
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include <algorithm>	// (E224) the waiting list's sort
 #include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
 #include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
@@ -378,7 +378,7 @@ void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real
 	m_speed = 0;
 	if (AIUpdateInterface *ai = obj->getAI())
 	{
-		if (!ai->getCurLocomotor())
+		if (!ai->hasCurLocomotor())
 			ai->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 		m_speed = ai->getCurLocomotorSpeed();
 	}
@@ -386,7 +386,8 @@ void RA3StrafeAreaUpdate::strafe(const Coord3D &center, const Coord3D &aim, Real
 		m_speed = 5.0f;
 	if (ra3StrafeDiveFlightOn() && getRA3StrafeAreaUpdateModuleData()->m_ra3DivingFloor > 0.0001f && m_height <= 0.0f)
 	{
-		Locomotor *loco = obj->getAI() ? obj->getAI()->getCurLocomotor() : nullptr;
+		RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj);
+		RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 		if (loco != nullptr && loco->getPreferredHeight() > 0.0f)
 			m_height = loco->getPreferredHeight();
 	}
@@ -842,7 +843,8 @@ UpdateSleepTime RA3StrafeAreaUpdate::update()
 		if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &water) && water > base)
 			base = water;
 		const Real desiredH = (m_phase == RA3_STRAFING || m_phase == RA3_PULLING_UP) ? m_ra3Height : m_height;
-		Locomotor *loco = obj->getAI() ? obj->getAI()->getCurLocomotor() : nullptr;
+		RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj);
+		RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 		const Real damping = (loco != nullptr && obj->testStatus(OBJECT_STATUS_AIRBORNE_TARGET) &&
 			loco->getLocomotorTemplate() != nullptr && loco->getLocomotorTemplate()->getRA3LookAheadMult() != 0.0f)
 			? loco->getPreferredHeightDamping() : 1.0f;

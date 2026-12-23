@@ -28,13 +28,11 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
-#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -44,8 +42,8 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
-#include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
@@ -64,7 +62,7 @@ void RA3ActivatePowerOnCreateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	CreateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3ActivatePowerOnCreateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3ActivatePowerOnCreateModuleData, m_specialPowerTemplate) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -82,11 +80,11 @@ void RA3ActivatePowerOnCreate::onBuildComplete()
 	if (!shouldDoOnBuildComplete())
 		return;
 	CreateModule::onBuildComplete();
-	const SpecialPowerTemplate *sp = getRA3ActivatePowerOnCreateModuleData()->m_specialPowerTemplate;
+	const RA3SpecialPowerTemplate *sp = getRA3ActivatePowerOnCreateModuleData()->m_specialPowerTemplate;
 	Object *obj = getObject();
 	if (sp && obj)
 	{
-		if (SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(sp))
+		if (RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(sp))
 			spm->doSpecialPower(0);
 	}
 }

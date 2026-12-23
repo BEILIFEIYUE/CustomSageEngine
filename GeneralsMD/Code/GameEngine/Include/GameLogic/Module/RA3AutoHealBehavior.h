@@ -110,7 +110,7 @@ public:
 
 //-------------------------------------------------------------------------------------------------
 class RA3AutoHealBehavior : public UpdateModule,
-                            public UpgradeMux,
+                            public RA3UpgradeMux,
                             public DamageModuleInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(RA3AutoHealBehavior, "RA3AutoHealBehavior")
@@ -122,9 +122,8 @@ public:
 
 	static RA3AutoHealBehavior *of(Object *obj);
 
-	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | MODULEINTERFACE_UPGRADE | MODULEINTERFACE_DAMAGE; }
+	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | MODULEINTERFACE_DAMAGE; }
 
-	virtual UpgradeModuleInterface *getUpgrade() override { return this; }
 	virtual DamageModuleInterface *getDamage() override { return this; }
 
 	virtual void onDamage(DamageInfo *damageInfo) override;
@@ -143,7 +142,7 @@ protected:
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 	}
 
-	virtual void getUpgradeActivationMasks(UpgradeMaskType &activation, UpgradeMaskType &conflicting) const override
+	virtual void getUpgradeActivationMasks(RA3UpgradeMaskType &activation, RA3UpgradeMaskType &conflicting) const override
 	{
 		getRA3AutoHealBehaviorModuleData()->m_upgradeMuxData.getUpgradeActivationMasks(activation, conflicting);
 	}

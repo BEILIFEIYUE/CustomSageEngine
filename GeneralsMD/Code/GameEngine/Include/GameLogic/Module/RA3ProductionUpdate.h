@@ -27,6 +27,7 @@
 #include <vector>
 
 class RA3ConstructionQueue;
+class RA3UpgradeTemplate;
 
 //-------------------------------------------------------------------------------------------------
 // RA3ProductionEntry -- RA3 production queue entry with hold & step-by-step payment state
@@ -42,8 +43,10 @@ public:
 
 	Bool isOnHold() const { return m_onHold; }
 	Int getUnpaid() const { return m_paysAsBuilt ? m_cost - m_paid : 0; }
+	const RA3UpgradeTemplate *getProductionRA3Upgrade() const { return m_ra3UpgradeToResearch; }
 
 protected:
+	const RA3UpgradeTemplate *m_ra3UpgradeToResearch;
 	Bool m_onHold;
 	Bool m_paysAsBuilt;
 	Int m_cost;
@@ -100,6 +103,7 @@ public:
 
 	virtual CanMakeType canQueueCreateUnit( const ThingTemplate *unitType ) const override;
 	virtual CanMakeType canQueueUpgrade( const UpgradeTemplate *upgrade ) const override;
+	CanMakeType canQueueRA3Upgrade( const RA3UpgradeTemplate *upgrade ) const;
 
 	virtual ProductionID requestUniqueUnitID() override
 	{
@@ -111,6 +115,9 @@ public:
 	virtual Bool queueUpgrade( const UpgradeTemplate *upgrade ) override;
 	virtual Bool cancelUpgrade( const UpgradeTemplate *upgrade ) override;
 	virtual Bool isUpgradeInQueue( const UpgradeTemplate *upgrade ) const override;
+	Bool queueRA3Upgrade( const RA3UpgradeTemplate *upgrade );
+	Bool cancelRA3Upgrade( const RA3UpgradeTemplate *upgrade );
+	Bool isRA3UpgradeInQueue( const RA3UpgradeTemplate *upgrade ) const;
 	virtual UnsignedInt countUnitTypeInQueue( const ThingTemplate *unitType ) const override;
 
 	virtual Bool queueCreateUnit( const ThingTemplate *unitType, ProductionID productionID ) override;
@@ -129,14 +136,17 @@ public:
 
 	virtual void setHoldDoorOpen( ExitDoorType exitDoor, Bool holdIt ) override;
 
-	const char *hold( const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold );
+	const char *hold( const ThingTemplate *unitType, const RA3UpgradeTemplate *upgrade, Bool onHold );
 	RA3ConstructionQueue *getConstructionQueue() const { return m_constructionQueue; }
 	const AsciiString &getQueueType() const { return getRA3ProductionUpdateModuleData()->m_queueType; }
 
 	// Static dispatch helpers so ZH ProductionUpdate.h & ProductionEntry carry zero RA3 fields
+	static RA3ProductionUpdate *of( Object *obj );
+	static const RA3ProductionUpdate *of( const Object *obj );
 	static Bool isEntryOnHold( const ProductionEntry *e );
 	static Int getEntryUnpaid( const ProductionEntry *e );
-	static const char *hold( ProductionUpdateInterface *pu, const ThingTemplate *unitType, const UpgradeTemplate *upgrade, Bool onHold );
+	static const RA3UpgradeTemplate *getEntryRA3Upgrade( const ProductionEntry *e );
+	static const char *hold( ProductionUpdateInterface *pu, const ThingTemplate *unitType, const RA3UpgradeTemplate *upgrade, Bool onHold );
 	static Bool paysAsBuilt( const Object *factory );
 	static Bool upgradePaysAsBuilt( const Object *factory );
 	static Bool holdByType();

@@ -28,14 +28,11 @@
 #include "GameLogic/Module/CrateCollide.h"
 #include "GameLogic/Module/DamageModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/UpgradeModule.h"
 #include "GameLogic/WeaponEffect.h"
 
 #include <utility>
 #include <vector>
 
-class FXList;
-class ObjectCreationList;
 class Team;
 
 

@@ -28,14 +28,12 @@
 #include "GameLogic/Module/CrateCollide.h"
 #include "GameLogic/Module/DamageModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/UpgradeModule.h"
 #include "GameLogic/WeaponEffect.h"
 
 #include <utility>
 #include <vector>
 
-class FXList;
-class ObjectCreationList;
+class RA3SpecialPowerTemplate;
 class Team;
 
 
@@ -45,7 +43,7 @@ class Team;
 class RA3ActivatePowerOnCreateModuleData : public CreateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

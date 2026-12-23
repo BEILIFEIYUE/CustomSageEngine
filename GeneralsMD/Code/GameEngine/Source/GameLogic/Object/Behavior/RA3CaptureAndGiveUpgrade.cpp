@@ -23,10 +23,10 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 // ================================================================================================
 // RA3CaptureAndGiveUpgrade (R6.9 (4))
@@ -105,7 +105,7 @@ void RA3CaptureAndGiveUpgrade::onDie( const DamageInfo * /*damageInfo*/ )
 void RA3CaptureAndGiveUpgrade::recount(const Object *gone) const
 {
 	const RA3CaptureAndGiveUpgradeModuleData *d = getRA3CaptureAndGiveUpgradeModuleData();
-	if (!ThePlayerList || !TheGameLogic || !TheUpgradeCenter || d->m_grants.empty())
+	if (!ThePlayerList || !TheGameLogic || !TheRA3UpgradeCenter || d->m_grants.empty())
 		return;
 	const ThingTemplate *kind = getObject()->getTemplate();
 	const Int players = ThePlayerList->getPlayerCount();
@@ -135,15 +135,15 @@ void RA3CaptureAndGiveUpgrade::recount(const Object *gone) const
 			}
 		for (const RA3CaptureAndGiveUpgradeModuleData::Grant &g : d->m_grants)
 		{
-			const UpgradeTemplate *up = TheUpgradeCenter->findUpgrade(g.upgrade);
-			if (!up || up->getUpgradeType() != UPGRADE_TYPE_PLAYER)
+			const RA3UpgradeTemplate *up = TheRA3UpgradeCenter->findUpgrade(g.upgrade);
+			if (!up || up->getUpgradeType() != RA3_UPGRADE_TYPE_PLAYER)
 				continue;
 			const Bool want = total >= g.count;
-			const Bool has = p->hasUpgradeComplete(up);
+			const Bool has = p->hasRA3UpgradeComplete(up);
 			if (want && !has)
-				p->addUpgrade(up, UPGRADE_STATUS_COMPLETE);
+				p->addRA3Upgrade(up, RA3_UPGRADE_STATUS_COMPLETE);
 			else if (!want && has)
-				p->removeUpgrade(up);
+				p->removeRA3Upgrade(up);
 		}
 	}
 }

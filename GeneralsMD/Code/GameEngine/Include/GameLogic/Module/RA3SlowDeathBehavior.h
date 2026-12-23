@@ -28,11 +28,11 @@
 #include "GameLogic/Module/RA3DieModule.h"
 #include "GameLogic/Module/SlowDeathBehavior.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 
 #include <vector>
 
-class FXList;
-class ObjectCreationList;
+class RA3FXList;
 class WeaponTemplate;
 class DamageInfo;
 
@@ -49,8 +49,8 @@ public:
 	Real m_destructionAltitude = -10.0f;
 	UnsignedInt m_destructionDelay = 0;
 	UnsignedInt m_destructionDelayVariance = 0;
-	FXListVec m_fx[SD_PHASE_COUNT];
-	OCLVec m_ocls[SD_PHASE_COUNT];
+	std::vector<const RA3FXList *> m_fx[SD_PHASE_COUNT];
+	RA3OCLVec m_ocls[SD_PHASE_COUNT];
 	WeaponTemplateVec m_weapons[SD_PHASE_COUNT];
 	Real m_flingForce = 0.0f;
 	Real m_flingForceVariance = 0.0f;

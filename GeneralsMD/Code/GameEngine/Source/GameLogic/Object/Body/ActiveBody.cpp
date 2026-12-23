@@ -53,6 +53,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
+#include "WWMath/DetMath.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ActiveBody.h"
 #include "GameLogic/Module/BridgeBehavior.h"
@@ -368,8 +369,6 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 	Bool alreadyHandled = FALSE;
 	Bool allowModifier = TRUE;
 	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
-	if( damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING )
-		amount *= m_curArmor.directionalScalar( *getObject()->getPosition(), getObject()->getOrientation(), *damager->getPosition() );
 
 	switch( damageInfo->in.m_damageType )
 	{

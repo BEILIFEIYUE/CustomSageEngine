@@ -29,6 +29,7 @@
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
 #include "Common/GlobalData.h"	// (rules 4, E187 12-07, NBM-7: the entering effects)
 #include "Common/LogicSwitch.h"
 #include "GameLogic/AIPathfind.h"
@@ -169,7 +170,7 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 			m_frozen = FALSE;
 		}
 		if (old.armor)
-			obj->clearArmorSetFlag(ARMORSET_SECONDARY_DAMAGE);
+			RA3ArmorTemplateSet::setObjectFlag(obj, RA3_ARMORSET_SECONDARY_DAMAGE, FALSE);
 	}
 	m_level = level;
 	if (m_level >= 0 && m_level < (Int)d->m_effects.size())
@@ -212,7 +213,7 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 			m_frozen = TRUE;
 		}
 		if (e.armor)
-			obj->setArmorSetFlag(ARMORSET_SECONDARY_DAMAGE);
+			RA3ArmorTemplateSet::setObjectFlag(obj, RA3_ARMORSET_SECONDARY_DAMAGE, TRUE);
 	}
 	if (logCold())
 		fprintf(stderr, "[ra3cold] frame %u %s %u: %.0f, level %d%s%s\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),

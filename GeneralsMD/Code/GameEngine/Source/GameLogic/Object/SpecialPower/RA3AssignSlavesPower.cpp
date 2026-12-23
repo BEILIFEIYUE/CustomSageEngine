@@ -30,7 +30,6 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
 #include "GameClient/InGameUI.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/Damage.h"

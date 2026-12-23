@@ -27,10 +27,10 @@
 #include "Common/Player.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 namespace
 {
@@ -122,15 +122,15 @@ void parseOverrideEva(INI *ini, void *instance, void * /*store*/, const void * /
 
 Bool objectHasSelectorUpgrade(const Object *obj, const AsciiString &upName)
 {
-	if (!obj || !TheUpgradeCenter || upName.isEmpty())
+	if (!obj || !TheRA3UpgradeCenter || upName.isEmpty())
 		return FALSE;
-	const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(upName);
+	const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(upName);
 	if (!ut)
 		return FALSE;
-	if (obj->hasUpgrade(ut))
+	if (obj->hasRA3Upgrade(ut))
 		return TRUE;
 	const Player *p = obj->getControllingPlayer();
-	return p && p->hasUpgradeComplete(ut) ? TRUE : FALSE;
+	return p && p->hasRA3UpgradeComplete(ut) ? TRUE : FALSE;
 }
 
 Bool overrideMatchesObject(const Object *obj, const ModelConditionFlags &now,

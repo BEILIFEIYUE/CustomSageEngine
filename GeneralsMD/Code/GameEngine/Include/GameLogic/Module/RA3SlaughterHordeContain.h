@@ -21,8 +21,7 @@
 #include "GameLogic/Module/RA3OpenContain.h"
 #include "GameLogic/WeaponEffect.h"
 
-class FXList;
-
+class RA3FXList;
 //-------------------------------------------------------------------------------------------------
 // RA3SlaughterHordeContain -- 1:1 module for SlaughterHordeContain.xsd (IDA 0x007E01E0 / 0x007D37F0)
 //-------------------------------------------------------------------------------------------------
@@ -31,7 +30,7 @@ class RA3SlaughterHordeContainModuleData : public RA3OpenContainModuleData
 public:
 	WeaponObjectFilter m_slaughterFilter;   ///< CanAlwaysEnterObjectFilter
 	Real m_cashBackPercent;                 ///< CashBackPercent
-	const FXList *m_slaughterFX;            ///< SlaughterFX
+	const RA3FXList *m_slaughterFX;            ///< SlaughterFX
 
 	RA3SlaughterHordeContainModuleData();
 	static void buildFieldParse(MultiIniFieldParse &p);

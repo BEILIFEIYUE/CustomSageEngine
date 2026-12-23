@@ -22,14 +22,13 @@
 #include "GameLogic/WeaponEffect.h"
 
 class DamageInfo;
-class FXList;
-
+class RA3FXList;
 //-------------------------------------------------------------------------------------------------
 class RA3EncloseUpdateModuleData : public UpdateModuleData
 {
 public:
 	Real m_radius = 0.0f;
-	const FXList *m_hitFX = nullptr;
+	const RA3FXList *m_hitFX = nullptr;
 	WeaponObjectFilter m_filter;
 	/// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20: 6A8EB0, E1) a STRUCTURE with KindOf ENCLOSURE: its RING shape's inner radius
 	/// (MinorRadius; the importer's RA3RingInnerRadius); 0: none (domeAt, GGC_RA3_SP_DOME_RING_OLD)

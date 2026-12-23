@@ -37,11 +37,12 @@
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AutoDepositUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 namespace
 {
@@ -148,7 +149,7 @@ UpdateSleepTime RA3AutoDepositUpdate::update()
 		}
 		if (ra3Parity && !modData->m_giveNoXP)
 		{
-			ExperienceTracker *xp = us->getExperienceTracker();
+			RA3ExperienceTracker *xp = us->getRA3ExperienceTracker();
 			if (xp != nullptr && xp->isAcceptingExperiencePoints())
 				xp->addExperiencePoints(modData->m_depositAmount, TRUE);
 		}
@@ -191,8 +192,8 @@ Int RA3AutoDepositUpdate::getUpgradedSupplyBoost() const
 	const RA3AutoDepositUpdateModuleData *d = getRA3AutoDepositUpdateModuleData();
 	for (std::list<upgradePair>::const_iterator it = d->m_upgradeBoost.begin(); it != d->m_upgradeBoost.end(); ++it)
 	{
-		const UpgradeTemplate *upgradeTemplate = TheUpgradeCenter->findUpgrade(it->type.c_str());
-		if (upgradeTemplate && player->hasUpgradeComplete(upgradeTemplate))
+		const RA3UpgradeTemplate *upgradeTemplate = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(it->type.c_str()) : nullptr;
+		if (upgradeTemplate && player->hasRA3UpgradeComplete(upgradeTemplate))
 			return it->amount;
 	}
 

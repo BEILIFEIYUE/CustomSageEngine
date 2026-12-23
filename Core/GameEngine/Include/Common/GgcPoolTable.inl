@@ -135,6 +135,7 @@
 { "AttackStateMachine", 512, 32 },
 { "CrateTemplate", 32, 32 },
 { "ExperienceTrackerPool", 2048, 512 },
+{ "RA3ExperienceTrackerPool", 2048, 512 },
 { "FiringTrackerPool", 4096, 256 },
 { "ObjectRepulsorHelper", 1024, 256 },
 { "ObjectSMCHelperPool", 2048, 256 },
@@ -457,16 +458,12 @@
 { "RA3SlaveWatcher", 128, 32 }, // Red Alert 3 masters losing an upgrade with their slave (RA3Drones.h)
 { "RA3PassiveAreaEffect", 128, 32 }, // Red Alert 3 healing around or of what it is attached to (RA3Drones.h)
 { "RA3LandHereState", 32, 32 }, // Red Alert 3 transport helicopters landing where they are (JetAIUpdate.cpp)
-{ "RA3FlungUpdate", 64, 32 }, // Red Alert 3 objects thrown at a target (RA3PlayerPowers.h)
 { "RA3BombardAreaUpdate", 32, 16 }, // Red Alert 3 weapons fired round an object (RA3PlayerPowers.h)
 { "RA3SuckUpObjectsUpdate", 32, 16 }, // Red Alert 3 the Magnetic Satellite's lifting (RA3PlayerPowers.h)
 { "RA3SqueezeFlingUpdate", 32, 16 }, // Red Alert 3 the Magnetic Singularity's crushing (RA3PlayerPowers.h)
 { "RA3DestroyObjectsUpdate", 32, 16 }, // Red Alert 3 objects taken off the map round an object (RA3PlayerPowers.h)
-{ "RA3FlingObjectNugget", 32, 32 }, // Red Alert 3 ObjectCreationList FlingObject (ObjectCreationList.cpp)
 { "RA3ParabolicCurveUpdate", 32, 16 }, // Red Alert 3 an airstrike's bomber (RA3PlayerPowers.h)
-{ "RA3ParabolicCurveNugget", 32, 32 }, // Red Alert 3 ObjectCreationList ParabolicCurve (ObjectCreationList.cpp)
 { "RA3StrafeAreaUpdate", 32, 16 }, // Red Alert 3 a plane sent at a place (RA3PlayerPowers.h)
-{ "RA3StrafeAreaSquadNugget", 32, 32 }, // Red Alert 3 ObjectCreationList StrafeAreaSquad (ObjectCreationList.cpp)
 { "RA3ChronoSpecialPower", 32, 16 }, // C&C3 Mastermind teleport (RA3ChronoSpecialPower.h)
 { "RA3ChronoUpdate", 32, 16 }, // C&C3 Mastermind teleport timer (RA3ChronoUpdate.h)
 { "RA3StoreObjectsSpecialPower", 32, 16 }, // Red Alert 3 StoreObjectsSpecialPower (RA3StoreObjectsSpecialPower.h)
@@ -670,7 +667,6 @@
 { "TerrainScorchFXNugget", 48, 32 },
 { "ParticleSystemFXNugget", 832, 32 },
 { "FXListAtBonePosFXNugget", 32, 32 },
-{ "RA3FXListNugget", 32, 32 }, // Red Alert 3 FXLists (FXList.cpp)
 { "Squad", 256, 32 },
 { "BuildListInfo", 400, 64 },
 { "ScriptGroup", 128, 32 },
@@ -950,3 +946,5 @@
 { "RA3DynamicsDraw", 256, 64 },
 { "RA3HordeAIUpdate", 16, 16 },
 { "RA3SpecialPowerAssistResponseBehavior", 128, 32 },
+{ "RA3LocomotorTemplate", 256, 64 },
+{ "RA3Locomotor", 1024, 256 },

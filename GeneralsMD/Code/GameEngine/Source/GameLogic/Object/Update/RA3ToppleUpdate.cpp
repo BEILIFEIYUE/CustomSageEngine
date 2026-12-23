@@ -32,7 +32,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/Module/SwayClientUpdate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -98,8 +98,8 @@ void RA3ToppleUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "ToppleFX", INI::parseFXList, nullptr, offsetof(RA3ToppleUpdateModuleData, m_toppleFX) },
-		{ "BounceFX", INI::parseFXList, nullptr, offsetof(RA3ToppleUpdateModuleData, m_bounceFX) },
+		{ "ToppleFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ToppleUpdateModuleData, m_toppleFX) },
+		{ "BounceFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ToppleUpdateModuleData, m_bounceFX) },
 		{ "StumpName", INI::parseAsciiString, nullptr, offsetof(RA3ToppleUpdateModuleData, m_stumpName) },
 		{ "KillWhenStartToppling", INI::parseBool, nullptr, offsetof(RA3ToppleUpdateModuleData, m_killWhenStartToppled) },
 		{ "KillWhenFinishedToppling", INI::parseBool, nullptr, offsetof(RA3ToppleUpdateModuleData, m_killWhenToppled) },
@@ -216,7 +216,7 @@ void RA3ToppleUpdate::applyTopplingForce(const Coord3D *toppleDirection, Real to
 
 	if (draw)
 		draw->setModelConditionState(MODELCONDITION_TOPPLED);
-	FXList::doFXObj(d->m_toppleFX, getObject());
+	RA3FXList::doFXObj(d->m_toppleFX, getObject());
 
 	if (!d->m_stumpName.isEmpty())
 	{
@@ -325,7 +325,7 @@ UpdateSleepTime RA3ToppleUpdate::update()
 		else if (fabs(m_angularVelocity) >= VELOCITY_BOUNCE_SOUND_LIMIT)
 		{
 			if (BitIsSet(m_options, TOPPLE_OPTIONS_NO_FX) == FALSE)
-				FXList::doFXObj(d->m_bounceFX, obj);
+				RA3FXList::doFXObj(d->m_bounceFX, obj);
 		}
 	}
 	else

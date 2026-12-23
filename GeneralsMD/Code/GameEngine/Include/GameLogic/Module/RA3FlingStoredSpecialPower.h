@@ -30,14 +30,11 @@
 class Waypoint;
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/UpgradeModule.h"
 #include "GameLogic/WeaponEffect.h"
 
 #include <utility>
 #include <vector>
 
-class FXList;
-class ObjectCreationList;
 class Team;
 
 

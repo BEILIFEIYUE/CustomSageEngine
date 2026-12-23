@@ -19,13 +19,11 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
-#include "GameLogic/Module/RA3FlungUpdate.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/GameLogic.h"
@@ -49,7 +47,8 @@
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 #include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
-#include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
+#include "GameLogic/RA3Locomotor.h"	// (E224) the pull's speed factor
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include <algorithm>	// (E224) the waiting list's sort
 #include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
 #include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
@@ -669,12 +668,13 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 	r.speed += d->m_gatherAcceleration;
 	Real v = 0;
 	AIUpdateInterface *ai = victim->getAI();
-	if (ai != nullptr && ai->getCurLocomotor() != nullptr)
-		v = ai->getCurLocomotor()->getMaxSpeedForCondition(victim->getBodyModule() ? victim->getBodyModule()->getDamageState() : BODY_PRISTINE) *
+	const RA3Locomotor *loco = ai != nullptr ? RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() : nullptr;
+	if (loco != nullptr)
+		v = loco->getMaxSpeedForCondition(victim->getBodyModule() ? victim->getBodyModule()->getDamageState() : BODY_PRISTINE) *
 			LOGICFRAMES_PER_SECOND;
 	// OpenCNC (rules 4, E257 12-14, SQUEEZE_BASESPEED: 758AE0's +8, R51-14, E2) the template's undamaged Speed a second (no modifier, no cap)
-	if (ra3SqueezeBaseSpeedOn() && ai != nullptr && ai->getCurLocomotor() != nullptr)
-		v = ai->getCurLocomotor()->ra3BaseSpeed() * LOGICFRAMES_PER_SECOND;
+	if (ra3SqueezeBaseSpeedOn() && loco != nullptr)
+		v = loco->ra3BaseSpeed() * LOGICFRAMES_PER_SECOND;
 	Real k = v * 0.01f;
 	if (k < 0.1f)
 		k = 0.1f;
@@ -693,7 +693,7 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 		// OpenCNC (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 740A10 = 690C20 && 6A7380(0x3E), R51-15, E2 + E1) the footprint and the line
 		if (ra3SqueezeStepTestOn())
 			return TheAI->pathfinder()->ra3SqueezeStepFits(victim, at);
-		return TheAI->pathfinder()->validMovementPosition(victim->getCrusherLevel() > 0, victim->getLayer(), ai->getLocomotorSet(), &at);
+		return TheAI->pathfinder()->validMovementPosition(victim->getCrusherLevel() > 0, victim->getLayer(), ai->getPathfindLocoProps(), &at);
 	};
 	Coord3D side = r.pos;
 	side.x += dir.y;

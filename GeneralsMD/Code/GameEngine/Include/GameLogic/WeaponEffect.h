@@ -123,89 +123,12 @@ struct WeaponHit
 	Int depth;                      ///< warhead nesting
 };
 
-/** Red Alert 3's ObjectFilter (a nugget's SpecialObjectFilter, DamageScalarDetails, ScatterRadiusVsType):
-	* which objects something applies to. In INI, the rest of a line:
-	*   <ALL | ANY | NONE> [KINDOF | +KINDOF | -KINDOF | ALLIES | ENEMIES | NEUTRAL | SAME_PLAYER |
-	*                       +STATUS:X | -STATUS:X | +THING:Name | -THING:Name | +CONDITION:X | -CONDITION:X] ...
-	* KindOfs with or without '+' are included, with '-' excluded. With included KindOfs an object needs one
-	* of them (whatever the rule); without, ALL and ANY take everything and NONE nothing. Excluded KindOfs,
-	* -STATUS and -THING always reject; relationships (to the source's player): when any is given, only those;
-	* among them +THING always accepts; +STATUS must all be set. Names the engine does not know are left out, but
-	* for statuses: those are Red Alert 3's (RA3WeaponStatuses: VEHICLE_ATTACHED...), R5.9. +CONDITION: model conditions
-	* the object's drawable must all show, -CONDITION: any rejects (R5.13: ScatterRadiusVsType's RequiredModelConditions,
-	* the shrunk targets of the Shrink ray).
-	* (R11.2 (1)) Red Alert 3 and Uprising: the original's seven steps (the user's ObjectFilter notes, O-I05). 1 the
-	* relationships (when any is given) reject the others; 2 +THING accepts; 3 -THING rejects; 4 an excluded KindOf
-	* rejects; 5 by the rule: ALL goes on whatever the KindOfs, ANY needs one of the included KindOfs (none included:
-	* rejects), UNPARSED rejects, NONE needs one of the included KindOfs too (none included: rejects; the original's
-	* "the same KindOfs" would leave its 57 filters with included KindOfs, the dogs' bark's INFANTRY among them, taking
-	* nothing: kept as before until the original's code shows what they do); 6 +STATUS: one of them is enough;
-	* 7 -STATUS: any rejects; then +CONDITION / -CONDITION. GGC_RA3_FILTER_OLD=1, and the other games: as before.
-	* (R11.2 (4), IDA round 5: 0x4DFF50, 0x4DC740, 0x4E39C0) NONE needs all the included KindOfs (the object may have
-	* more); +THING takes the thing or one equivalent to it (ThingTemplate::isEquivalentTo), and the statuses (6, 7) still
-	* count after it. GGC_RA3_FILTER2_OLD=1: as R11.2 (1) (NONE: one of them; +THING accepts outright). */
-class WeaponObjectFilter
+#include "GameLogic/RA3ObjectFilter.h"
+
+class WeaponObjectFilter : public RA3ObjectFilter
 {
 public:
-	enum Rule { RULE_ALL, RULE_ANY, RULE_NONE, RULE_UNPARSED };
-
-	WeaponObjectFilter();
-	/// reads the rest of the INI line
-	void parse(INI *ini);
-	/// reads space-separated filter tokens directly
-	void parseString(const char *text);
-	/// whether `victim` passes (relationships from `source`, which may be null)
-	Bool matches(const Object *victim, const Object *source, Bool ignoreRelationship = FALSE) const;
-	/// OpenCNC (rules 4, Phase 1C REGISTERED_OBJSET / GIFT: 0x4FBA30 / 0x4E9D10, E1 + E2): player-sourced filter test
-	Bool matchesForPlayer(const Object *victim, const class Player *sourcePlayer) const;
-	/// OpenCNC (rules 4, Phase 1B-1 PARKING_DOORS_FILTER: 0x4DFF50 Template_eitherList, E1 + E2): template-level filter test
-	Bool matchesTemplate(const class ThingTemplate *vt, const class Player *victimPlayer, const Object *source) const;
-	Bool isSet() const { return m_set; }
-	/// (rules 4, E91 11-29, GD-6) its relationships: 1 allies, 2 enemies, 4 neutral, 8 same player
-	UnsignedInt getRA3Relationships() const { return m_relationships; }
-	/// (rules 4, base package 2a M-32) judged by the objects' Red Alert 3 KindOfs whatever GGC_RA3_KINDOF_OLD says (the victory
-	/// filters: IGNORE_FOR_VICTORY is not the engine's)
-	void setRA3KindsAlways() { m_ra3KindsAlways = TRUE; }
-
-private:
-	/// (R11.2 (1)) the original's seven steps (Red Alert 3, Uprising)
-	Bool matchesRA3(const Object *victim, const Object *source, Bool ignoreRelationship = FALSE) const;
-	Bool matchesRA3Player(const Object *victim, const class Player *sourcePlayer) const;
-	/// the relationships from the source's player (step 1)
-	Bool relationshipAllows(const Object *victim, const Object *source) const;
-	Bool relationshipAllowsPlayer(const Object *victim, const class Player *sourcePlayer) const;
-	/// +CONDITION / -CONDITION on its drawable
-	Bool conditionsAllow(const Object *victim) const;
-	/// (R11.2 (4)) whether +THING names the victim's thing, or one it is equivalent to
-	Bool includesThing(const Object *victim) const;
-	Bool includesThingTemplate(const class ThingTemplate *tmpl) const;
-	/// (rules 4, base package 2a M-09) steps 4 and 5 by the object's Red Alert 3 KindOfs (ThingTemplate::hasRA3KindOfBit)
-	Bool ra3KindsPass(const class ThingTemplate *vt, Bool old2) const;
-
-	Bool m_set;
-	Rule m_rule;
-	KindOfMaskType m_include;
-	KindOfMaskType m_exclude;
-	ObjectStatusMaskType m_status;
-	ObjectStatusMaskType m_statusExclude;
-	UnsignedInt m_relationships;            ///< 1 allies, 2 enemies, 4 neutral, 8 same player
-	std::vector<AsciiString> m_includeThings;
-	std::vector<AsciiString> m_excludeThings;
-	std::vector<UnsignedInt> m_includeThingHashes;
-	std::vector<UnsignedInt> m_excludeThingHashes;
-	std::vector<AsciiString> m_ra3Status;          ///< (R5.9) Red Alert 3's statuses the engine does not have: all needed (R11.2 (1): one of them or of m_status)
-	std::vector<AsciiString> m_ra3StatusExclude;   ///< any rejects
-	std::vector<Int> m_conditions;                 ///< (R5.13) model conditions: all needed
-	std::vector<Int> m_conditionsExclude;          ///< any rejects
-	mutable std::vector<const class ThingTemplate *> m_includeTemplates;   ///< (R11.2 (4)) m_includeThings', once looked up
-	mutable Bool m_includeTemplatesResolved = FALSE;
-	// (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0) every KindOf it names by Red Alert 3's bit (ThingTemplate::ra3KindOfBit:
-	// the current game's table, the ones the engine has not got too: T2_UNIT, ORE_NODE, SHIP ...): steps 4 and 5 by them and the
-	// object's RA3KindOf; a name not in the table (m_ra3KindsKnown false), or an object without RA3KindOf: the engine's, as before
-	std::vector<Int> m_ra3Include;
-	std::vector<Int> m_ra3Exclude;
-	Bool m_ra3KindsKnown = TRUE;
-	Bool m_ra3KindsAlways = FALSE;		///< (M-32) by Red Alert 3's KindOfs whatever GGC_RA3_KINDOF_OLD says
+	using RA3ObjectFilter::RA3ObjectFilter;
 };
 
 /** (OpenCNC, Red Alert 3, R11.2 (8); IDA round 6, 6.2: the original's 0x7B0420, 0x75A5D0) a projectile's end, while a
@@ -346,7 +269,7 @@ public:
 
 private:
 	std::vector<AsciiString> m_ra3ForbiddenNames;
-	mutable std::vector<const class UpgradeTemplate *> m_ra3Forbidden;
+	mutable std::vector<const class RA3UpgradeTemplate *> m_ra3Forbidden;
 	mutable Bool m_ra3ForbiddenResolved = FALSE;
 	Bool m_ra3LeechHeld = FALSE;	///< (rules 4, E154 12-05, B2) RA3ForbiddenLeechHeld
 	Int m_ra3Switch = RA3_SWITCH_NONE;	///< OpenCNC (rules 4, E204 12-08, 8f-1) RA3Switch
@@ -402,7 +325,7 @@ private:
 	void resolve() const;
 	mutable Bool m_resolved = FALSE;
 	mutable const WeaponTemplate *m_warhead = nullptr;
-	mutable std::vector<const class UpgradeTemplate *> m_upgrades;
+	mutable std::vector<const class RA3UpgradeTemplate *> m_upgrades;
 };
 
 /// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 record +0x10 -> +0x147 ShouldPlayTargetDeadEvaEvent, E2) the weapon

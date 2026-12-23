@@ -25,11 +25,11 @@
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/SageAssetManager.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Damage.h"
@@ -136,7 +136,7 @@ void RA3TeleportStoredObjectsUpdateModuleData::buildFieldParse(MultiIniFieldPars
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_specialPowerTemplate) },
 		{ "RA3InitialDelay", INI::parseReal, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3InitialDelay) },
 		{ "RA3DelayTime", INI::parseReal, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3DelayTime) },
 		{ "RA3FadeInTime", INI::parseReal, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3FadeInTime) },
@@ -146,8 +146,8 @@ void RA3TeleportStoredObjectsUpdateModuleData::buildFieldParse(MultiIniFieldPars
 		{ "InstaKillFilter", parseTpUpdFilter, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_instaKill) },
 		{ "CollidesWith", parseTpUpdFilter, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_collidesWith) },
 		{ "RA3RiftShader", INI::parseAsciiString, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3RiftShader) },
-		{ "RA3TriggerFX", INI::parseFXList, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3TriggerFX) },
-		{ "RA3TargetFX", INI::parseFXList, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3TargetFX) },
+		{ "RA3TriggerFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3TriggerFX) },
+		{ "RA3TargetFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3TargetFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -162,7 +162,7 @@ RA3TeleportStoredObjectsUpdate::RA3TeleportStoredObjectsUpdate( Thing *thing, co
 
 RA3TeleportStoredObjectsUpdate::~RA3TeleportStoredObjectsUpdate() {}
 
-RA3TeleportStoredObjectsUpdate *RA3TeleportStoredObjectsUpdate::findForPower(const Object *obj, const SpecialPowerTemplate *sp)
+RA3TeleportStoredObjectsUpdate *RA3TeleportStoredObjectsUpdate::findForPower(const Object *obj, const RA3SpecialPowerTemplate *sp)
 {
 	if (!obj || !sp)
 		return nullptr;
@@ -188,7 +188,7 @@ RA3TeleportStoredObjectsUpdate *RA3TeleportStoredObjectsUpdate::findByLink(const
 RA3TeleportStoredObjectsSpecialPower *RA3TeleportStoredObjectsUpdate::linkedTeleportForUpdate() const
 {
 	const Object *obj = getObject();
-	const SpecialPowerTemplate *sp = data()->m_specialPowerTemplate;
+	const RA3SpecialPowerTemplate *sp = data()->m_specialPowerTemplate;
 	if (!obj || !sp)
 		return nullptr;
 	static const NameKeyType key = NAMEKEY("RA3TeleportStoredObjectsSpecialPower");
@@ -522,7 +522,7 @@ Bool RA3TeleportStoredObjectsUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 					fprintf(stderr, "[ra3chrono] frame %u swap without its pair: both recharges back\n", now);
 				if (tp)
 				{
-					const SpecialPowerTemplate *sp = tp->getSpecialPowerTemplate();
+					const RA3SpecialPowerTemplate *sp = tp->getSpecialPowerTemplate();
 					if (sp && !sp->ra3SharedSync() && !sp->isSharedNSync())
 						tp->setReadyFrame(TheGameLogic->getFrame());
 				}
@@ -534,15 +534,15 @@ Bool RA3TeleportStoredObjectsUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 			j.partner = partner->getID();
 			if (ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
 			{
-				FXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
-				FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+				RA3FXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
+				RA3FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 			}
 			ra3Vanish(j, partner);
 			ra3Vanish(j, o);
 			break;
 		}
 		if (ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
-			FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+			RA3FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 		ra3Vanish(j, o);
 	}
 	if (ra3TpRiftShaderOn() && d->m_ra3RiftShader.isNotEmpty())
@@ -589,7 +589,7 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 		to.z = ra3TpSurfaceZ(to);
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 		if (d->m_ra3TargetFX && ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")))
-			FXList::doFXPos(d->m_ra3TargetFX, &to);
+			RA3FXList::doFXPos(d->m_ra3TargetFX, &to);
 		if (logTpArrivals())
 			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
 		if (CC3HordeContain *squad = CC3HordeContain::of(o))

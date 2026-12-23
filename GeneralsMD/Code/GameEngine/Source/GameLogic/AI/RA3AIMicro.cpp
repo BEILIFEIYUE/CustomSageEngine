@@ -70,11 +70,11 @@
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
@@ -83,7 +83,6 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
@@ -644,7 +643,7 @@ void RA3AIPlayer::useAbilities( Object *unit, size_t op, Real advantage, const s
 	{
 		if (a.manager != RA3AI::PM_MICRO_MANAGER)
 			continue;
-		SpecialPowerModuleInterface *spm = unit->getSpecialPowerModule(a.power);
+		RA3SpecialPowerModule *spm = unit->getRA3SpecialPowerModule(a.power);
 		if (!spm)
 			continue;
 		if ((a.powerAdvantageAbove >= 0.0f && advantage < a.powerAdvantageAbove) || (a.notWhileRetreating && o.retreating))
@@ -1692,7 +1691,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		if (o->getPosition()->z - m->getPosition()->z <= 35.0f || m->isAirborneTarget() || o->isAirborneTarget())
 			return TRUE;
 		Pathfinder *pf = TheAI != nullptr ? TheAI->pathfinder() : nullptr;
-		return pf == nullptr || pf->ra3QuickReach("aimicro", m, m->getAI()->getLocomotorSet(), m->getPosition(), o->getPosition());
+		return pf == nullptr || pf->ra3QuickReach("aimicro", m, m->getAI()->getPathfindLocoProps(), m->getPosition(), o->getPosition());
 	};
 	// 8886D0: a member can attack it (STAND-IN for the damage estimate 86E880 > 0), get in, or pick it up
 	auto canEnter = [](Object *m, Object *o) -> Bool
@@ -2478,7 +2477,7 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 	for (auto it = ms.used.begin(); it != ms.used.end();)
 	{
 		Object *by = TheGameLogic->findObjectByID(it->second.unit);
-		SpecialPowerModuleInterface *spm = by != nullptr ? by->getSpecialPowerModule(it->second.power) : nullptr;
+		RA3SpecialPowerModule *spm = by != nullptr ? by->getRA3SpecialPowerModule(it->second.power) : nullptr;
 		if (spm == nullptr || spm->isReady())
 			it = ms.used.erase(it);
 		else
@@ -2510,7 +2509,7 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 		{
 			if (a.manager != RA3AI::PM_MICRO_MANAGER || a.use < 0 || a.use >= RA3AI::PU_COUNT || ms.used.count(a.use) != 0)
 				continue;
-			SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(a.power);
+			RA3SpecialPowerModule *spm = u->getRA3SpecialPowerModule(a.power);
 			if (spm == nullptr || !spm->isReady())
 				continue;
 			if (a.notWhileRetreating && ms.state == 1)
@@ -2539,7 +2538,7 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 				for (const RA3AI::AbilityDef &b : RA3AI::abilitiesOf(m->getTemplate()))
 					if (b.manager == RA3AI::PM_MICRO_MANAGER && b.use == chosen->use)
 					{
-						SpecialPowerModuleInterface *spm = m->getSpecialPowerModule(b.power);
+						RA3SpecialPowerModule *spm = m->getRA3SpecialPowerModule(b.power);
 						if (spm != nullptr && spm->isReady() && !m->isEffectivelyDead())
 							sent += sendPower(m, b, m == u ? aim : PowerAim()) ? 1 : 0;
 						break;
@@ -2825,7 +2824,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 			if (!use)
 				return 0;
 			// 8991F0: that target (the power's ObjectFilter, NEEDS_OBJECT_FILTER, takes it)
-			const WeaponObjectFilter *f = a.power->getRA3ObjectFilter();
+			const RA3ObjectFilter *f = a.power->getRA3ObjectFilter();
 			if (f == nullptr || f->matches(tgt, u))
 				aim.target = tgt;
 			return 2;
@@ -2928,7 +2927,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 			{
 				// 8892C0: the cost of the team's hostile targets nearer (flat) than its module's range (STAND-IN: StartAbilityRange)
 				// that the power's ObjectFilter takes, more than half what the power costs
-				const WeaponObjectFilter *f = a.power->getRA3ObjectFilter();
+				const RA3ObjectFilter *f = a.power->getRA3ObjectFilter();
 				Real sum = 0.0f;
 				for (Object *h : hostiles)
 					if (!h->isEffectivelyDead() && distance2(*h->getPosition(), up) < a.startRange * a.startRange &&
@@ -3031,7 +3030,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::sendPower( Object *u, const RA3AI::AbilityDef &a, const PowerAim &aim )
 {
-	SpecialPowerModuleInterface *spm = u->getSpecialPowerModule(a.power);
+	RA3SpecialPowerModule *spm = u->getRA3SpecialPowerModule(a.power);
 	if (spm == nullptr)
 		return FALSE;
 	Coord3D at = aim.at;

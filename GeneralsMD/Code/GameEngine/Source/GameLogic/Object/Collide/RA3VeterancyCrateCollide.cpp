@@ -27,7 +27,7 @@
 
 #include "Common/Player.h"
 #include "Common/Xfer.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -70,7 +70,7 @@ Bool RA3VeterancyCrateCollide::isValidToExecute(const Object *other) const
 	if (levelsToGain <= 0)
 		return FALSE;
 
-	const ExperienceTracker *et = other->getExperienceTracker();
+	const RA3ExperienceTracker *et = other->getRA3ExperienceTracker();
 	if (!et || !et->isTrainable())
 		return FALSE;
 	if (!et->canGainExpForLevel(levelsToGain) || (Int)other->getVeterancyLevel() >= d->m_affectsUpToLevel)
@@ -100,8 +100,8 @@ Bool RA3VeterancyCrateCollide::executeCrateBehavior(Object *other)
 	const Real range = (Real)md->m_rangeOfEffect;
 	if (range == 0.0f)
 	{
-		if (other != nullptr)
-			other->getExperienceTracker()->gainExpForLevel(levelsToGain, !md->m_isPilot);
+		if (other != nullptr && other->getRA3ExperienceTracker() != nullptr)
+			other->getRA3ExperienceTracker()->gainExpForLevel(levelsToGain, !md->m_isPilot);
 	}
 	else
 	{
@@ -114,9 +114,9 @@ Bool RA3VeterancyCrateCollide::executeCrateBehavior(Object *other)
 
 		for (Object *potentialObject = iter->first(); potentialObject; potentialObject = iter->next())
 		{
-			if (potentialObject->getExperienceTracker() != nullptr &&
+			if (potentialObject->getRA3ExperienceTracker() != nullptr &&
 			    (Int)potentialObject->getVeterancyLevel() < md->m_affectsUpToLevel)
-				potentialObject->getExperienceTracker()->gainExpForLevel(levelsToGain, !md->m_isPilot);
+				potentialObject->getRA3ExperienceTracker()->gainExpForLevel(levelsToGain, !md->m_isPilot);
 		}
 	}
 

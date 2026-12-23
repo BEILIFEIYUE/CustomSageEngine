@@ -27,12 +27,12 @@
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/RA3Lua.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 #include "lua.h"
 #include "lauxlib.h"
@@ -196,13 +196,11 @@ int luaHasUpgrade(lua_State *L)
 	const Object *obj = objectOf(L, 1);
 	const char *name = lua_tostring(L, 2);
 	int has = 0;
-	if (obj && name && TheUpgradeCenter)
+	if (obj && name && TheRA3UpgradeCenter)
 	{
-		const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(AsciiString((Sage::definitionPrefix() + name).c_str()));
-		if (!u)
-			u = TheUpgradeCenter->findUpgrade(AsciiString(name));
+		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(name);
 		if (u)
-			has = obj->hasUpgrade(u) || (obj->getControllingPlayer() && obj->getControllingPlayer()->hasUpgradeComplete(u)) ? 1 : 0;
+			has = obj->hasRA3Upgrade(u) || (obj->getControllingPlayer() && obj->getControllingPlayer()->hasRA3UpgradeComplete(u)) ? 1 : 0;
 	}
 	lua_pushinteger(L, has);
 	return 1;

@@ -23,7 +23,7 @@
 
 #include <vector>
 
-class ObjectCreationList;
+class RA3ObjectCreationList;
 class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -55,7 +55,7 @@ public:
 	UnsignedInt m_preDelay = 0;		///< frames
 	UnsignedInt m_postDelay = 0;	///< frames
 	Bool m_dumpOre = FALSE;			///< ActionsOnTriggered DUMP_ORE
-	const ObjectCreationList *m_ocl = nullptr;
+	const RA3ObjectCreationList *m_ocl = nullptr;
 	std::vector<AsciiString> m_laterObjects;	///< the objects its OCL makes (the engine's names)
 
 	static void buildFieldParse(MultiIniFieldParse &p);

@@ -20,13 +20,11 @@
 
 #include "GameLogic/Module/RA3SuckUpObjectsUpdate.h"
 #include "GameLogic/Module/RA3StoreTemplateIDBehavior.h"
-#include "GameLogic/Module/RA3FlungUpdate.h"
 #include "Common/LogicSwitch.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/GameLogic.h"

@@ -52,11 +52,11 @@
 
 class Object;
 class Player;
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
+class RA3UpgradeTemplate;
 namespace Sage { class TokenObject; }
 class ThingTemplate;
 class WeaponTemplate;
-class UpgradeTemplate;
 
 namespace RA3AI
 {
@@ -218,7 +218,7 @@ struct Heuristic
 std::vector<Heuristic> heuristicsOf(const std::vector<Sage::XmlView> &items);
 
 /// the engine's upgrade of an UpgradeTemplate the data names (its instance id: RA3_<name>); nullptr: not in the game
-const UpgradeTemplate *upgradeOf(UnsignedInt instanceId);
+const RA3UpgradeTemplate *upgradeOf(UnsignedInt instanceId);
 
 /// how a build state's entry decides whether to build (AIBuildHeuristics)
 enum BuildHeuristic
@@ -234,7 +234,7 @@ const char *buildHeuristicName(Int h);
 struct BuildEntry
 {
 	const ThingTemplate *build = nullptr;
-	const UpgradeTemplate *upgrade = nullptr;
+	const RA3UpgradeTemplate *upgrade = nullptr;
 	Int heuristic = B_CONSTANT;
 	Real percentLow = 0.0f, percentHigh = 0.0f;			///< RANDOM_UNIT: its part of 0..100
 	Real expectedWeight = 0.4f, actualWeight = 0.6f;	///< BEST_UNIT_WEIGHTED
@@ -415,7 +415,7 @@ struct ToggleStateDef
 };
 struct AbilityDef
 {
-	const SpecialPowerTemplate *power = nullptr;
+	const RA3SpecialPowerTemplate *power = nullptr;
 	const char *command = "";				///< (its LogicCommand's name: the report)
 	Int use = PU_COUNT;
 	Int manager = PM_MICRO_MANAGER;
@@ -621,7 +621,7 @@ struct OpeningOrder
 {
 	Real time = 0.0f;						///< seconds since the AI began
 	const ThingTemplate *build = nullptr;
-	const UpgradeTemplate *upgrade = nullptr;	///< (Build names an upgrade: researched)
+	const RA3UpgradeTemplate *upgrade = nullptr;	///< (Build names an upgrade: researched)
 	AsciiString buildName;					///< (what the data names, found or not)
 	Int account = ACCOUNT_SLUSH_FUND;
 	UnsignedInt deposit = 0;

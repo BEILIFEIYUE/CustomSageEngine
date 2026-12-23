@@ -25,7 +25,7 @@
 
 #include <vector>
 
-class FXList;
+class RA3FXList;
 class WeaponTemplate;
 class ThingTemplate;
 
@@ -44,7 +44,7 @@ public:
 	std::vector<AsciiString> m_forbiddenDamageStatus;
 	std::vector<AsciiString> m_requiredStatus;
 	WeaponObjectFilter m_filter;
-	const FXList *m_nodeFX = nullptr;
+	const RA3FXList *m_nodeFX = nullptr;
 	const WeaponTemplate *m_weapon = nullptr;
 
 	static void buildFieldParse(MultiIniFieldParse &p);

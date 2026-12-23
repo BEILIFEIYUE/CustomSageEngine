@@ -20,7 +20,7 @@
 
 #include "GameLogic/Module/RA3LaserStateModule.h"
 
-class FXList;
+class RA3FXList;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -33,8 +33,8 @@ public:
 	Real m_sweepAngle = 0.0f;
 	UnsignedInt m_sweepOptions = 2; ///< 1=HORIZONTAL, 2=VERTICAL, 4=BACK_AND_FORTH, 8=FROM_SOURCE_ON_ANGLE
 	Bool m_followTerrain = FALSE;
-	const FXList *m_sweepFX = nullptr;
-	const FXList *m_veteranSweepFX = nullptr;
+	const RA3FXList *m_sweepFX = nullptr;
+	const RA3FXList *m_veteranSweepFX = nullptr;
 	UnsignedInt m_sweepFXTimeout = 0;
 	const WeaponTemplate *m_sweepWeapon = nullptr;
 

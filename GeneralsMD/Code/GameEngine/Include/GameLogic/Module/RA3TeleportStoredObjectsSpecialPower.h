@@ -22,8 +22,8 @@ class Waypoint;
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/WeaponEffect.h"
 
-class FXList;
-class ObjectCreationList;
+class RA3FXList;
+class RA3ObjectCreationList;
 class RA3StoreObjectsSpecialPower;
 class RA3TeleportStoredObjectsUpdate;
 
@@ -35,9 +35,9 @@ class RA3TeleportStoredObjectsSpecialPowerModuleData : public RA3SpecialPowerMod
 public:
 	Int m_linkID = 0;                 ///< StoreObjectsLinkID
 	WeaponObjectFilter m_filter;      ///< CanAffectObjectFilter
-	const ObjectCreationList *m_ocl = nullptr;
+	const RA3ObjectCreationList *m_ocl = nullptr;
 	AsciiString m_teleportOCL;        ///< Deferred beacon OCL name for Chronal Rift
-	const FXList *m_initiateFX = nullptr;
+	const RA3FXList *m_initiateFX = nullptr;
 	Bool m_riftTeleport = FALSE;      ///< Chronal Rift stage-2 power (inert when GGC_RA3_PP_RIFT_TELEPORT_OLD=1)
 	UnsignedInt m_swapDelay = 0;      ///< Legacy rules-3 fallback delay frames
 
@@ -54,7 +54,7 @@ class RA3TeleportStoredObjectsSpecialPower : public RA3SpecialPowerModule
 public:
 	RA3TeleportStoredObjectsSpecialPower( Thing *thing, const ModuleData *moduleData );
 
-	virtual Bool isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const override;
+	virtual Bool isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const override;
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
 

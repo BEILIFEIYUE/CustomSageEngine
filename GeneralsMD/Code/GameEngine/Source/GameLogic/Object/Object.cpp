@@ -67,6 +67,8 @@
 #include "Common/RA3GlobalSettings1C.h"	// OpenCNC (rules 4, Phase 1C: RegisteredObjectSet & HandicapPercent)
 #include "Common/SageGame.h"
 #include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3DOTManager.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
@@ -114,12 +116,17 @@
 #include "GameLogic/Module/PowerPlantUpgrade.h"
 #include "GameLogic/Module/RA3PowerUpgrade.h"
 #include "GameLogic/Module/RA3UpgradeModule.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RadarUpgrade.h"
 #include "GameLogic/Module/RebuildHoleBehavior.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3RedAlertManager.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Module/SpecialAbilityUpdate.h"
 #include "GameLogic/Module/StatusDamageHelper.h"
 #include "GameLogic/Module/StickyBombUpdate.h"
@@ -526,12 +533,21 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
 		}
 	}
 
-	// allocate experience tracker
-	m_experienceTracker = newInstance(ExperienceTracker)(this);
-
-	// If a valid team has been assigned me, then I have a Player I can ask about my starting level
+	// allocate experience tracker (standalone RA3ExperienceTracker for RA3/Uprising, Zero Hour ExperienceTracker otherwise)
 	const Player* controller = getControllingPlayer();
-	m_experienceTracker->setVeterancyLevel( controller->getProductionVeterancyLevel( getTemplate()->getName() ) );
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+	{
+		m_experienceTracker = nullptr;
+		m_ra3ExperienceTracker = newInstance(RA3ExperienceTracker)(this);
+		if (controller)
+			m_ra3ExperienceTracker->setVeterancyLevel(controller->getProductionVeterancyLevel(getTemplate()->getName()));
+	}
+	else
+	{
+		m_ra3ExperienceTracker = nullptr;
+		m_experienceTracker = newInstance(ExperienceTracker)(this);
+		m_experienceTracker->setVeterancyLevel(controller->getProductionVeterancyLevel(getTemplate()->getName()));
+	}
 
 	/// allow for inter-Module resolution
 	for (BehaviorModule** b = m_behaviors; *b; ++b)
@@ -747,9 +763,13 @@ Object::~Object()
 	m_behaviors = nullptr;
 
 	RA3WeaponStatuses::destroyForObject(this);
+	if (TheRA3DOTManager && m_id != INVALID_ID)
+		TheRA3DOTManager->clearForObject(m_id);
 
 	deleteInstance(m_experienceTracker);
 	m_experienceTracker = nullptr;
+	deleteInstance(m_ra3ExperienceTracker);
+	m_ra3ExperienceTracker = nullptr;
 
 	// we don't need to delete these, there were deleted on the m_behaviors list
 	m_firingTracker = nullptr;
@@ -3047,10 +3067,9 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 	// the disabled bits it has now is one the power ignores (SpecialPowerModule::ra3PausesFor: DisabledTypesToIgnore, HELD by default)
 	if( ra3PauseEdge )
 		for( BehaviorModule **m = m_behaviors; *m; ++m )
-			if( SpecialPowerModuleInterface *spi = ( *m )->getSpecialPower() )
-				if( RA3SpecialPowerModule *spm = RA3SpecialPowerModule::fromInterface( spi ) )
-					if( spm->ra3PausesFor( getDisabledFlags() ) )
-						spm->pauseCountdown( TRUE );
+			if( RA3SpecialPowerModule *spm = RA3SpecialPowerModule::fromBehavior( *m ) )
+				if( spm->ra3PausesFor( getDisabledFlags() ) )
+					spm->pauseCountdown( TRUE );
 
 	if( type == DISABLED_UNMANNED && !isKindOf( KINDOF_DRONE ) )
 	{
@@ -3073,8 +3092,11 @@ void Object::setDisabledUntil( DisabledType type, UnsignedInt frame )
 		else
 		{
 			//This vehicle's pilot has been sniped, so we want to clear the veterancy rating (if any)
-			ExperienceTracker *xpTracker = getExperienceTracker();
-			if( xpTracker )
+			if (RA3ExperienceTracker *ra3Xp = getRA3ExperienceTracker())
+			{
+				ra3Xp->setExperienceAndLevel( 0, FALSE );
+			}
+			else if (ExperienceTracker *xpTracker = getExperienceTracker())
 			{
 				xpTracker->setExperienceAndLevel( 0, FALSE );
 			}
@@ -3387,6 +3409,11 @@ void Object::pauseAllSpecialPowers( const Bool disabling ) const
 {
 	for (BehaviorModule** m = m_behaviors; *m; ++m)
 	{
+		if (RA3SpecialPowerModule *ra3Sp = RA3SpecialPowerModule::fromBehavior(*m))
+		{
+			ra3Sp->pauseCountdown( disabling );
+			continue;
+		}
 		SpecialPowerModuleInterface* sp = (*m)->getSpecialPower();
 		if (!sp)
 			continue;
@@ -3494,6 +3521,26 @@ void Object::updateUpgradeModules()
 	if( getControllingPlayer() == nullptr )
 		return;  // This can only happen in game teardown.  No upgrades for you without a player.  Weird crashes are bad.
 
+	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() )
+	{
+		RA3UpgradeMaskType ra3Mask;
+		ra3Mask.clear();
+		if( const RA3PlayerTechManager *ptm = getControllingPlayer()->getRA3PlayerTechManager() )
+			ra3Mask = ptm->getCompletedUpgradeMask();
+		ra3Mask.set( m_ra3ObjectUpgradesCompleted );
+
+		for (BehaviorModule** module = m_behaviors; *module; ++module)
+		{
+			RA3UpgradeMuxInterface *ra3Upg = dynamic_cast<RA3UpgradeMuxInterface *>(*module);
+			if (!ra3Upg)
+				continue;
+			if (!ra3Upg->isAlreadyUpgraded())
+				ra3Upg->attemptUpgrade(ra3Mask);
+		}
+		ra3RefreshNativeWeaponSet();
+		return;
+	}
+
 	const UpgradeMaskType& playerMask = getControllingPlayer()->getCompletedUpgradeMask();
 	const UpgradeMaskType& objectMask = getObjectCompletedUpgradeMask();
 	UpgradeMaskType maskToCheck = playerMask;
@@ -3525,6 +3572,16 @@ void Object::updateUpgradeModules()
 //-------------------------------------------------------------------------------------------------
 void Object::forceRefreshSubObjectUpgradeStatus()
 {
+	if( TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() )
+	{
+		for (BehaviorModule** module = m_behaviors; *module; ++module)
+		{
+			RA3UpgradeMuxInterface *ra3Upg = dynamic_cast<RA3UpgradeMuxInterface *>(*module);
+			if (ra3Upg && ra3Upg->isSubObjectsUpgrade())
+				ra3Upg->forceRefreshUpgrade();
+		}
+		return;
+	}
 	for (BehaviorModule** module = m_behaviors; *module; ++module)
 	{
 		UpgradeModuleInterface* upgrade = (*module)->getUpgrade();
@@ -4036,31 +4093,34 @@ void Object::scoreTheKill( const Object *victim )
 	}
 
 	// Now handle experience, if we can gain any
-	if (m_experienceTracker && m_experienceTracker->isAcceptingExperiencePoints() && !squad)
+	if (m_ra3ExperienceTracker && m_ra3ExperienceTracker->isAcceptingExperiencePoints() && !squad)
 	{
-		// srj sez: per dustin, no experience (et al) for killing things under construction.
 		if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		{
-			Int experienceValue = victim->getExperienceTracker()->getExperienceValue( this );
-			// OpenCNC (Red Alert 3, R6.9 (4)): its EXPERIENCE attribute modifiers and its player's threat level's (yellow x1,
-			// orange x1.5, red x2)
-			if (TheGlobalData->m_ra3Only)
+			const Int experienceValue = victim->getRA3ExperienceTracker()
+				? victim->getRA3ExperienceTracker()->getExperienceValue(this)
+				: (victim->getExperienceTracker() ? victim->getExperienceTracker()->getExperienceValue(this) : 0);
+			Real scale = controller ? controller->getRA3ThreatModifier(RA3AttributeModifierPool::EXPERIENCE) : 1.0f;
+			if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
+				scale *= pool->multiplier(RA3AttributeModifierPool::EXPERIENCE);
+			if (RA3ExperienceTracker::floatXPOn())
 			{
-				Real scale = controller ? controller->getRA3ThreatModifier(RA3AttributeModifierPool::EXPERIENCE) : 1.0f;
-				if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(this))
-					scale *= pool->multiplier(RA3AttributeModifierPool::EXPERIENCE);
-				// OpenCNC (rules 4, E151 12-05, XP-4; 745EF0 -> 743920, E1; t24 E3) added as a Real, not rounded (none when not above 0).
-				// GGC_RA3_VET_FLOAT_XP_OLD=1: rounded to an Int, as before
-				if (ExperienceTracker::ra3FloatXPOn())
-				{
-					const Real ra3Gain = experienceValue * scale;
-					if (ra3Gain > 0.0f)
-						getExperienceTracker()->ra3AddExperience( ra3Gain );
-					return;
-				}
-				experienceValue = REAL_TO_INT_FLOOR(experienceValue * scale + 0.5f);
+				const Real ra3Gain = experienceValue * scale;
+				if (ra3Gain > 0.0f)
+					m_ra3ExperienceTracker->addExperienceFloat(ra3Gain);
+				return;
 			}
-			getExperienceTracker()->addExperiencePoints( experienceValue );
+			const Int scaledValue = REAL_TO_INT_FLOOR(experienceValue * scale + 0.5f);
+			m_ra3ExperienceTracker->addExperiencePoints(scaledValue);
+		}
+	}
+	else if (m_experienceTracker && m_experienceTracker->isAcceptingExperiencePoints() && !squad)
+	{
+		// srj sez: per dustin, no experience (et al) for killing things under construction.
+		if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && victim->getExperienceTracker())
+		{
+			Int experienceValue = victim->getExperienceTracker()->getExperienceValue( this );
+			m_experienceTracker->addExperiencePoints( experienceValue );
 		}
 	}
 }
@@ -4068,6 +4128,8 @@ void Object::scoreTheKill( const Object *victim )
 //-------------------------------------------------------------------------------------------------
 VeterancyLevel Object::getVeterancyLevel() const
 {
+	if (m_ra3ExperienceTracker)
+		return m_ra3ExperienceTracker->getVeterancyLevel();
 	return m_experienceTracker ? m_experienceTracker->getVeterancyLevel() : LEVEL_REGULAR;
 }
 
@@ -4235,24 +4297,22 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 
 	updateUpgradeModules();
 
-	// OpenCNC (rules 4, E151 12-05, XP-3; 75C270 -> 4E29E0, 4DE030 / 4DB240, E1) what the level brings waits for the end of the objects'
-	// updates (ExperienceTracker::ra3FlushGrants): the announcer, the attribute modifiers and upgrades, what it is worth; the level
-	// itself and the engine's own flags below at once. GGC_RA3_VET_GRANT_DEFER_OLD=1: all now, as before
-	const Bool ra3Defer = ExperienceTracker::ra3GrantDeferOn();
-	if (ra3Defer)
-		ExperienceTracker::ra3QueueGrant(this, oldLevel, newLevel, provideFeedback);
+	if (m_ra3ExperienceTracker)
+	{
+		if (RA3ExperienceTracker::grantDeferOn())
+			RA3ExperienceTracker::queueGrant(this, oldLevel, newLevel, provideFeedback);
+		else
+			RA3ExperienceTracker::applyLevelGrant(this, (Int)oldLevel + 1, (Int)newLevel + 1, provideFeedback, FALSE);
+	}
+	else
+	{
+		const UpgradeTemplate* up = TheUpgradeCenter->findVeterancyUpgrade(newLevel);
+		if (up)
+			giveUpgrade(up);
 
-	// OpenCNC (Red Alert 3, R6.9 (3)): what the announcer says about it: promoted
-	if (!ra3Defer && TheGlobalData->m_ra3Only && TheEva && newLevel > oldLevel)
-		TheEva->playRA3Of(getTemplate(), "promotedOwner", getControllingPlayer());
-
-	const UpgradeTemplate* up = TheUpgradeCenter->findVeterancyUpgrade(newLevel);
-	if (up)
-		giveUpgrade(up);
-
-	// OpenCNC (Red Alert 3, R5.7): the levels' attribute modifiers and upgrades (RA3AttributeModifierPool)
-	if (m_ra3AttributeModifiers && !ra3Defer)
-		m_ra3AttributeModifiers->onVeterancyLevelChanged((Int)newLevel);
+		if (m_ra3AttributeModifiers)
+			m_ra3AttributeModifiers->onVeterancyLevelChanged((Int)newLevel);
+	}
 
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
@@ -4524,7 +4584,7 @@ void Object::maskObject( Bool mask )
  */
 Bool Object::isUsingAirborneLocomotor() const
 {
-	return ( m_ai && m_ai->getCurLocomotor() && ((m_ai->getCurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0) );
+	return ( m_ai && m_ai->hasCurLocomotor() && ((m_ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4725,10 +4785,9 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 	valReal = properties->getReal(TheKey_objectStoppingDistance, &exists);
 	if (exists && valReal >= 0.5f)
 	{
-		if (getAIUpdateInterface() && getAIUpdateInterface()->getCurLocomotor())
+		if (getAIUpdateInterface() && getAIUpdateInterface()->hasCurLocomotor())
 		{
-			Locomotor *loco = getAIUpdateInterface()->getCurLocomotor();
-			loco->setCloseEnoughDist(valReal);
+			getAIUpdateInterface()->setCurLocomotorCloseEnoughDist(valReal);
 		}
 	}
 
@@ -4794,9 +4853,18 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 
 		if (exists)
 		{
-			const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(valStr);
-			if (ut)
-				giveUpgrade(ut);
+			if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+			{
+				const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(valStr) : nullptr;
+				if (ut)
+					giveRA3Upgrade(ut);
+			}
+			else
+			{
+				const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(valStr);
+				if (ut)
+					giveUpgrade(ut);
+			}
 		}
 		else
 		{
@@ -4821,19 +4889,37 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 			if (p > start)
 			{
 				std::string tok(start, static_cast<size_t>(p - start));
-				const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(AsciiString(tok.c_str()));
-				if (!ut && tok.rfind("RA3_", 0) != 0)
-					ut = TheUpgradeCenter->findUpgrade(AsciiString(("RA3_" + tok).c_str()));
-				if (ut)
-					giveUpgrade(ut);
-				if (m_experienceTracker && m_experienceTracker->isTrainable())
+				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
 				{
-					if (tok.find("HEROIC") != std::string::npos)
-						m_experienceTracker->setVeterancyLevel(LEVEL_HEROIC);
-					else if (tok.find("ELITE") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_ELITE)
-						m_experienceTracker->setVeterancyLevel(LEVEL_ELITE);
-					else if (tok.find("VETERAN") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_VETERAN)
-						m_experienceTracker->setVeterancyLevel(LEVEL_VETERAN);
+					const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(tok.c_str())) : nullptr;
+					if (ut)
+						giveRA3Upgrade(ut);
+					if (m_ra3ExperienceTracker && m_ra3ExperienceTracker->isTrainable())
+					{
+						if (tok.find("HEROIC") != std::string::npos)
+							m_ra3ExperienceTracker->setVeterancyLevel(LEVEL_HEROIC);
+						else if (tok.find("ELITE") != std::string::npos && m_ra3ExperienceTracker->getVeterancyLevel() < LEVEL_ELITE)
+							m_ra3ExperienceTracker->setVeterancyLevel(LEVEL_ELITE);
+						else if (tok.find("VETERAN") != std::string::npos && m_ra3ExperienceTracker->getVeterancyLevel() < LEVEL_VETERAN)
+							m_ra3ExperienceTracker->setVeterancyLevel(LEVEL_VETERAN);
+					}
+				}
+				else
+				{
+					const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(AsciiString(tok.c_str()));
+					if (!ut && tok.rfind("RA3_", 0) != 0)
+						ut = TheUpgradeCenter->findUpgrade(AsciiString(("RA3_" + tok).c_str()));
+					if (ut)
+						giveUpgrade(ut);
+					if (m_experienceTracker && m_experienceTracker->isTrainable())
+					{
+						if (tok.find("HEROIC") != std::string::npos)
+							m_experienceTracker->setVeterancyLevel(LEVEL_HEROIC);
+						else if (tok.find("ELITE") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_ELITE)
+							m_experienceTracker->setVeterancyLevel(LEVEL_ELITE);
+						else if (tok.find("VETERAN") != std::string::npos && m_experienceTracker->getVeterancyLevel() < LEVEL_VETERAN)
+							m_experienceTracker->setVeterancyLevel(LEVEL_VETERAN);
+					}
 				}
 			}
 		}
@@ -5206,14 +5292,21 @@ void Object::crc( Xfer *xfer )
 		logString.concat(tmp);
 	}
 #endif // DEBUG_CRC
-	if (m_experienceTracker)
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+		xfer->xferUser(&m_ra3ObjectUpgradesCompleted, sizeof(m_ra3ObjectUpgradesCompleted));
+	if (m_ra3ExperienceTracker)
+		xfer->xferSnapshot( m_ra3ExperienceTracker );
+	else if (m_experienceTracker)
 		xfer->xferSnapshot( m_experienceTracker );
 #ifdef DEBUG_CRC
 	if (doLogging)
 	{
 		XferCRC tmpXfer;
 		tmpXfer.open("tmp");
-		tmpXfer.xferSnapshot(m_experienceTracker);
+		if (m_ra3ExperienceTracker)
+			tmpXfer.xferSnapshot(m_ra3ExperienceTracker);
+		else if (m_experienceTracker)
+			tmpXfer.xferSnapshot(m_experienceTracker);
 		tmp.format("m_experienceTracker: %8.8X, ", tmpXfer.getCRC());
 		tmpXfer.close();
 		logString.concat(tmp);
@@ -5500,7 +5593,10 @@ void Object::xfer( Xfer *xfer )
 		TheRadar->removeObject( this );
 
 	// experience tracker
-	xfer->xferSnapshot( m_experienceTracker );
+	if (m_ra3ExperienceTracker)
+		xfer->xferSnapshot( m_ra3ExperienceTracker );
+	else
+		xfer->xferSnapshot( m_experienceTracker );
 
 	//
 	// we do not need to do anything with our m_containedBy pointer, the post process
@@ -5532,6 +5628,8 @@ void Object::xfer( Xfer *xfer )
 
 	// upgrades completed
 	xfer->xferUpgradeMask( &m_objectUpgradesCompleted );
+	if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+		RA3UpgradeCenter::xferUpgradeMask( xfer, &m_ra3ObjectUpgradesCompleted );
 
 	// original team name
 	xfer->xferAsciiString( &m_originalTeamName );
@@ -5878,12 +5976,78 @@ void Object::removeUpgrade( const UpgradeTemplate *upgradeT )
 
 		// Whoa, please note that while the function is called Object::RemoveUpgrade, it is not removing anything
 		// in the sense of undoing the effects.  It is just resetting the upgrade so it may be run again.
-		// (rules 4, UG-4: above) and undone, unless Permanent
-		if( upgrade->resetUpgrade( upgradeT->getUpgradeMask() ) && ra3UpgradeUndoOn() )
+		upgrade->resetUpgrade( upgradeT->getUpgradeMask() );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Object::hasRA3Upgrade( const RA3UpgradeTemplate *upgradeT ) const
+{
+	return upgradeT ? m_ra3ObjectUpgradesCompleted.testForAll( upgradeT->getUpgradeMask() ) : FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Object::affectedByRA3Upgrade( const RA3UpgradeTemplate *upgradeT ) const
+{
+	if (!upgradeT)
+		return FALSE;
+
+	RA3UpgradeMaskType maskToCheck;
+	maskToCheck.clear();
+	if (getControllingPlayer() && getControllingPlayer()->getRA3PlayerTechManager())
+		maskToCheck = getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask();
+	maskToCheck.set( m_ra3ObjectUpgradesCompleted );
+	maskToCheck.set( upgradeT->getUpgradeMask() );
+
+	for (BehaviorModule** module = m_behaviors; *module; ++module)
+	{
+		RA3UpgradeMuxInterface *upgrade = dynamic_cast<RA3UpgradeMuxInterface *>(*module);
+		if (!upgrade)
+			continue;
+		if (upgrade->wouldUpgrade(maskToCheck))
+			return TRUE;
+	}
+	if (WeaponSet::ra3NativeWeaponSlotsOn())
+	{
+		const std::vector<ThingTemplate::RA3WeaponSlotSpec> &slots = getTemplate()->getRA3WeaponSlots();
+		for (size_t s = 0; s < slots.size(); ++s)
 		{
-			if( RA3UpgradeUndoInterface *ra3Up = dynamic_cast<RA3UpgradeUndoInterface *>( *module ) )
+			for (size_t e = 0; e < slots[s].entries.size(); ++e)
 			{
-				if( !ra3Up->isPermanent() )
+				if (slots[s].entries[e].upgradeName.compareNoCase(upgradeT->getUpgradeName()) == 0)
+					return TRUE;
+			}
+		}
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void Object::giveRA3Upgrade( const RA3UpgradeTemplate *upgradeT )
+{
+	if (upgradeT)
+	{
+		m_ra3ObjectUpgradesCompleted.set( upgradeT->getUpgradeMask() );
+		updateUpgradeModules();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void Object::removeRA3Upgrade( const RA3UpgradeTemplate *upgradeT )
+{
+	if (!upgradeT)
+		return;
+	m_ra3ObjectUpgradesCompleted.clear( upgradeT->getUpgradeMask() );
+	for (BehaviorModule** module = m_behaviors; *module; ++module)
+	{
+		RA3UpgradeMuxInterface *upgrade = dynamic_cast<RA3UpgradeMuxInterface *>(*module);
+		if (!upgrade)
+			continue;
+		if (upgrade->resetUpgrade(upgradeT->getUpgradeMask()) && ra3UpgradeUndoOn())
+		{
+			if (RA3UpgradeUndoInterface *ra3Up = dynamic_cast<RA3UpgradeUndoInterface *>(*module))
+			{
+				if (!ra3Up->isPermanent())
 					ra3Up->undoUpgrade();
 			}
 		}
@@ -6565,8 +6729,8 @@ void Object::look()
 			// And don't reveal while under construction.  When finished, a refresh occurs, so don't worry.
 			Real shroudRevealToAllRange = getTemplate()->getShroudRevealToAllRange();
 			// OpenCNC (Red Alert 3, R6.9 (4)): in his red alert everything of a player is seen by all (just itself)
-			if( TheGlobalData->m_ra3Only && controller->isRA3RedAlert() && controller->getPlayerTemplate() &&
-			    controller->getPlayerTemplate()->getRA3RedAlert().showAll )
+			if( TheGlobalData->m_ra3Only && controller->getRA3RedAlertManager() &&
+			    controller->getRA3RedAlertManager()->isShowAllActive() )
 			{
 				const Real itself = getGeometryInfo().getBoundingCircleRadius() + 10.0f;
 				if( itself > shroudRevealToAllRange )
@@ -6976,6 +7140,69 @@ void Object::doSpecialPowerUsingWaypoints( const SpecialPowerTemplate *specialPo
 	if( mod )
 		mod->doSpecialPowerUsingWaypoints( way, commandOptions );
 
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3SpecialPowerModule *Object::getRA3SpecialPowerModule( const RA3SpecialPowerTemplate *specialPowerTemplate ) const
+{
+	if (specialPowerTemplate == nullptr)
+		return nullptr;
+
+	for (BehaviorModule** m = m_behaviors; *m; ++m)
+	{
+		RA3SpecialPowerModule *sp = RA3SpecialPowerModule::fromBehavior(*m);
+		if (sp && sp->isModuleForPower(specialPowerTemplate))
+			return sp;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void Object::doRA3SpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, UnsignedInt commandOptions, Bool forced )
+{
+	if (specialPowerTemplate == nullptr)
+		return;
+	if (!forced && (!TheRA3SpecialPowerStore || !TheRA3SpecialPowerStore->canUseSpecialPower(this, specialPowerTemplate)))
+		return;
+	RA3SpecialPowerModule *mod = getRA3SpecialPowerModule(specialPowerTemplate);
+	if (mod)
+		mod->doSpecialPower(commandOptions);
+}
+
+//-------------------------------------------------------------------------------------------------
+void Object::doRA3SpecialPowerAtObject( const RA3SpecialPowerTemplate *specialPowerTemplate, Object *obj, UnsignedInt commandOptions, Bool forced )
+{
+	if (specialPowerTemplate == nullptr)
+		return;
+	if (!forced && (!TheRA3SpecialPowerStore || !TheRA3SpecialPowerStore->canUseSpecialPower(this, specialPowerTemplate)))
+		return;
+	RA3SpecialPowerModule *mod = getRA3SpecialPowerModule(specialPowerTemplate);
+	if (mod)
+		mod->doSpecialPowerAtObject(obj, commandOptions);
+}
+
+//-------------------------------------------------------------------------------------------------
+void Object::doRA3SpecialPowerAtLocation( const RA3SpecialPowerTemplate *specialPowerTemplate, const Coord3D *loc, Real angle, UnsignedInt commandOptions, Bool forced )
+{
+	if (specialPowerTemplate == nullptr)
+		return;
+	if (!forced && (!TheRA3SpecialPowerStore || !TheRA3SpecialPowerStore->canUseSpecialPower(this, specialPowerTemplate)))
+		return;
+	RA3SpecialPowerModule *mod = getRA3SpecialPowerModule(specialPowerTemplate);
+	if (mod)
+		mod->doSpecialPowerAtLocation(loc, angle, commandOptions);
+}
+
+//-------------------------------------------------------------------------------------------------
+void Object::doRA3SpecialPowerUsingWaypoints( const RA3SpecialPowerTemplate *specialPowerTemplate, const Waypoint *way, UnsignedInt commandOptions, Bool forced )
+{
+	if (specialPowerTemplate == nullptr)
+		return;
+	if (!forced && (!TheRA3SpecialPowerStore || !TheRA3SpecialPowerStore->canUseSpecialPower(this, specialPowerTemplate)))
+		return;
+	RA3SpecialPowerModule *mod = getRA3SpecialPowerModule(specialPowerTemplate);
+	if (mod)
+		mod->doSpecialPowerUsingWaypoints(way, commandOptions);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -7713,6 +7940,15 @@ Bool Object::canProduceUpgrade( const UpgradeTemplate *upgrade )
 	}
 
 	return FALSE;// Cheatin' punk.
+}
+
+//=============================================================================
+Bool Object::canProduceRA3Upgrade( const RA3UpgradeTemplate *upgrade ) const
+{
+	if (!upgrade || !TheRA3LogicCommandSetStore)
+		return FALSE;
+	const RA3LogicCommandSet *set = TheRA3LogicCommandSetStore->findForObject(this);
+	return set && set->hasUpgradeCommandFor(upgrade) ? TRUE : FALSE;
 }
 
 //=============================================================================

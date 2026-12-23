@@ -42,6 +42,8 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3LocomotorTemplate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/RA3Orders.h"	// (AI timing package) its waiting orders in its CRC
 #include "GameLogic/RA3Scripts.h"
@@ -265,7 +267,7 @@ Bool onSurface(UnsignedInt flags, const Coord3D &pos)
 }
 
 /// a place near pos where a unit with that locomotor set can be (rings out to maxRadius); FALSE: none
-Bool nearestValid(const LocomotorSet &set, const Coord3D &pos, Real maxRadius, Coord3D &out)
+Bool nearestValid(const PathfindLocoProps &set, const Coord3D &pos, Real maxRadius, Coord3D &out)
 {
 	Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
 	if (!pf)
@@ -1055,13 +1057,33 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 {
 	Bool exists = FALSE;
 	AIUpdateModuleData *ai = tester ? const_cast<ThingTemplate *>(tester)->friend_getAIModuleInfo() : nullptr;
-	const LocomotorTemplateVector *locos = ai ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr;
+	const RA3AIUpdateModuleData *ra3Ai = dynamic_cast<const RA3AIUpdateModuleData *>(ai);
+	const RA3LocomotorSetTemplateVector *ra3Locos = ra3Ai ? ra3Ai->findRA3LocomotorSetVector(LOCOMOTORSET_NORMAL) : nullptr;
+	const LocomotorTemplateVector *locos = (!ra3Locos && ai) ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr;
 	Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
-	if (locos && pf && !m_structures.empty())
+	if ((ra3Locos || locos) && pf && !m_structures.empty())
 	{
-		LocomotorSet set;
-		for (const LocomotorTemplate *lt : *locos)
-			set.addLocomotor(lt);
+		LocomotorSurfaceTypeMask validSurfaces = NO_SURFACES;
+		Bool downhillOnly = FALSE;
+		if (ra3Locos)
+		{
+			for (const RA3LocomotorSetTemplateEntry &e : *ra3Locos)
+				if (e.m_template)
+				{
+					validSurfaces |= e.m_template->getSurfaceMask();
+					if (e.m_template->getIsDownhillOnly())
+						downhillOnly = TRUE;
+				}
+		}
+		else if (locos)
+		{
+			LocomotorSet zhSet;
+			for (const LocomotorTemplate *lt : *locos)
+				zhSet.addLocomotor(lt);
+			validSurfaces = zhSet.getValidSurfaces();
+			downhillOnly = zhSet.isDownhillOnly();
+		}
+		const PathfindLocoProps set(validSurfaces, downhillOnly);
 		Coord3D from;
 		if (nearestValid(set, m_structures.front(), 1500.0f, from))
 		{

@@ -24,9 +24,9 @@
 #include "PreRTS.h"
 
 #include "Common/INI.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3PlayerPowerManagerBehavior.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3PlayerPowerManagerBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
@@ -34,7 +34,7 @@ void RA3PlayerPowerManagerBehaviorModuleData::buildFieldParse(MultiIniFieldParse
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3PlayerPowerManagerBehaviorModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3PlayerPowerManagerBehaviorModuleData, m_specialPowerTemplate) },
 		{ "OnAvailableEvaEvent",  INI::parseAsciiString,          nullptr, offsetof(RA3PlayerPowerManagerBehaviorModuleData, m_onAvailableEvaEvent) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};

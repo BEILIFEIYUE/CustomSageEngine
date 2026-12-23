@@ -47,11 +47,13 @@
 #include "Common/RandomValue.h"
 #include "Common/SageGame.h"
 #include "Common/Upgrade.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"	// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK: its log's frame)
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -719,9 +721,18 @@ void WeaponSet::evaluateRA3LiveSlots(const Object *obj, WeaponTemplateSet &outSe
 			const ThingTemplate::RA3WeaponSlotEntry &entry = spec.entries[e];
 			if (entry.upgradeName.isNotEmpty())
 			{
-				const UpgradeTemplate *ut = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(entry.upgradeName) : nullptr;
-				if (ut == nullptr || (!obj->hasUpgrade(ut) && !(controller && controller->hasUpgradeComplete(ut))))
-					continue;
+				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
+				{
+					const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(entry.upgradeName) : nullptr;
+					if (ut == nullptr || (!obj->hasRA3Upgrade(ut) && !(controller && controller->hasRA3UpgradeComplete(ut))))
+						continue;
+				}
+				else
+				{
+					const UpgradeTemplate *ut = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(entry.upgradeName) : nullptr;
+					if (ut == nullptr || (!obj->hasUpgrade(ut) && !(controller && controller->hasUpgradeComplete(ut))))
+						continue;
+				}
 			}
 			if (combinedOnly && !entryRequiresCombined(entry))
 				continue;
@@ -1124,7 +1135,7 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 	// (the submarines' locomotors set it, Locomotor::handleBehaviorZ); on the water its status SURFACED or
 	// SURFACED_IMMOBILE, or its locomotor is a water one (Locomotor::isRA3OnWater); else a building (on land or on the
 	// water); else on land. Then infantry, or a vehicle. GGC_RA3_SUBMERGE_OLD=1: by its height and the ground under it
-	if (!old && !old2 && !Locomotor::ra3SubmergeOld())
+	if (!old && !old2 && !RA3Locomotor::ra3SubmergeOld())
 	{
 		static const Int SUBMERGED = RA3WeaponStatuses::statusIndex("SUBMERGED");
 		static const Int SURFACED = RA3WeaponStatuses::statusIndex("SURFACED");
@@ -1134,7 +1145,8 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 		const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 			!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 		const AIUpdateInterface *ai = victim->getAI();
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+		const RA3Locomotor *loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 		const Bool posIsWater = TheTerrainLogic && pos && TheTerrainLogic->isUnderwater(pos->x, pos->y);
 		const Bool locoOnWaterNow = (loco && loco->isRA3OnWater()) &&
 			(!waterAntiFix || posIsWater || RA3WeaponStatuses::isOn(victim, OVER_WATER_ST) ||

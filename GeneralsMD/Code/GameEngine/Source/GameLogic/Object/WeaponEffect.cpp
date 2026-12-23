@@ -36,10 +36,13 @@
 #include "Common/RA3Game.h"
 #include "Common/SpecialPower.h"
 #include "Common/Upgrade.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -79,7 +82,11 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/AIPathfind.h"	// (base package 2a M-09) Pathfinder::ra3Rules4Game
 #include "GameLogic/ObjectCreationList.h"
+#include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3ArmorTemplate.h"
+#include "GameLogic/RA3DOTManager.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3ShapeTest.h"
 #include "GameLogic/Weapon.h"
 #include "Common/SageAssetManager.h"	// OpenCNC (rules 4, E145 12-04, K-3) a victim's ShockwaveResistance, from its GameObject
@@ -92,510 +99,6 @@
 #include <vector>
 #include <functional>	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD: forEachVictim's recording)
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
-
-//-------------------------------------------------------------------------------------------------
-WeaponObjectFilter::WeaponObjectFilter() : m_set(FALSE), m_rule(RULE_ALL), m_relationships(0)
-{
-}
-
-//-------------------------------------------------------------------------------------------------
-void WeaponObjectFilter::parse(INI *ini)
-{
-	(void)ini;
-	std::string text;
-	for (const char *token = INI::getNextTokenOrNull(); token; token = INI::getNextTokenOrNull())
-	{
-		if (!text.empty())
-			text += ' ';
-		text += token;
-	}
-	parseString(text.c_str());
-}
-
-void WeaponObjectFilter::parseString(const char *text)
-{
-	m_set = TRUE;
-	if (!text)
-		return;
-	std::string copy(text);
-	size_t pos = 0;
-	while (pos < copy.size())
-	{
-		while (pos < copy.size() && (copy[pos] == ' ' || copy[pos] == '\t'))
-			++pos;
-		if (pos >= copy.size())
-			break;
-		size_t end = pos;
-		while (end < copy.size() && copy[end] != ' ' && copy[end] != '\t')
-			++end;
-		copy[end] = '\0';
-		const char *token = copy.c_str() + pos;
-		pos = end + 1;
-		if (stricmp(token, "ALL") == 0)
-			m_rule = RULE_ALL;
-		else if (stricmp(token, "ANY") == 0)
-			m_rule = RULE_ANY;
-		else if (stricmp(token, "NONE") == 0)
-			m_rule = RULE_NONE;
-		else if (stricmp(token, "UNPARSED") == 0)
-			m_rule = RULE_UNPARSED;
-		else if (stricmp(token, "ALLIES") == 0)
-			m_relationships |= 1;
-		else if (stricmp(token, "ENEMIES") == 0)
-			m_relationships |= 2;
-		else if (stricmp(token, "NEUTRAL") == 0)
-			m_relationships |= 4;
-		else if (stricmp(token, "SAME_PLAYER") == 0)
-			m_relationships |= 8;
-		else
-		{
-			const Bool minus = token[0] == '-';
-			const char *name = token[0] == '-' || token[0] == '+' ? token + 1 : token;
-			if (strnicmp(name, "STATUS:", 7) == 0)
-			{
-				const Int bit = ObjectStatusMaskType::getSingleBitFromName(name + 7);
-				if (bit >= 0)
-					(minus ? m_statusExclude : m_status).set(bit);
-				else if (RA3WeaponStatuses::statusIndex(name + 7) >= 0)
-					(minus ? m_ra3StatusExclude : m_ra3Status).push_back(AsciiString(name + 7));
-			}
-			else if (strnicmp(name, "THING:", 6) == 0)
-				(minus ? m_excludeThings : m_includeThings).push_back(AsciiString(name + 6));
-			else if (strnicmp(name, "THINGHASH:", 10) == 0)
-				(minus ? m_excludeThingHashes : m_includeThingHashes).push_back((UnsignedInt)strtoul(name + 10, nullptr, 0));
-			else if (strnicmp(name, "CONDITION:", 10) == 0)
-			{
-				const Int bit = ModelConditionFlags::getSingleBitFromName(name + 10);
-				if (bit >= 0)
-					(minus ? m_conditionsExclude : m_conditions).push_back(bit);
-			}
-			else
-			{
-				const Int bit = KindOfMaskType::getSingleBitFromName(name);
-				if (bit >= 0)
-					(minus ? m_exclude : m_include).set(bit);
-				// (base package 2a M-09) every KindOf by Red Alert 3's bit too, the ones the engine has not got as well
-				const Int ra3 = ThingTemplate::ra3KindOfBit(name);
-				if (ra3 >= 0)
-					(minus ? m_ra3Exclude : m_ra3Include).push_back(ra3);
-				else
-					m_ra3KindsKnown = FALSE;
-			}
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::relationshipAllows(const Object *victim, const Object *source) const
-{
-	if (!m_relationships || !source)
-		return TRUE;
-	const Relationship r = source->getRelationship(victim);
-	UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
-	if (source->getControllingPlayer() && source->getControllingPlayer() == victim->getControllingPlayer())
-		bits |= 8u;
-	return (m_relationships & bits) != 0;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::relationshipAllowsPlayer(const Object *victim, const Player *sourcePlayer) const
-{
-	if (!m_relationships || !sourcePlayer)
-		return TRUE;
-	const Team *vt = victim ? victim->getTeam() : nullptr;
-	const Relationship r = vt ? sourcePlayer->getRelationship(vt) : NEUTRAL;
-	UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
-	if (victim && sourcePlayer == victim->getControllingPlayer())
-		bits |= 8u;
-	return (m_relationships & bits) != 0;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::conditionsAllow(const Object *victim) const
-{
-	if (m_conditions.empty() && m_conditionsExclude.empty())
-		return TRUE;
-	// (without a drawable it shows none)
-	const Drawable *d = victim->getDrawable();
-	if (!d)
-		return m_conditions.empty();
-	const ModelConditionFlags &flags = d->getModelConditionFlags();
-	for (Int bit : m_conditions)
-		if (!flags.test(bit))
-			return FALSE;
-	for (Int bit : m_conditionsExclude)
-		if (flags.test(bit))
-			return FALSE;
-	return TRUE;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** (R11.2 (4)) whether +THING names the victim's thing, or one it is equivalent to (the original: 0x7E43F0) */
-//-------------------------------------------------------------------------------------------------
-static Bool sameFilterThingName(const AsciiString &filterThing, const AsciiString &victimName)
-{
-	if (filterThing.compareNoCase(victimName) == 0)
-		return TRUE;
-	if (!Sage::isDualRauMode())
-		return FALSE;
-	const std::string a = Sage::dataObjectName(filterThing.str());
-	const std::string b = Sage::dataObjectName(victimName.str());
-	return _stricmp(a.c_str(), b.c_str()) == 0;
-}
-
-static Bool matchesFilterThingHash(const std::vector<UnsignedInt> &hashes, const AsciiString &victimName)
-{
-	if (hashes.empty())
-		return FALSE;
-	const std::string raw = Sage::dataObjectName(victimName.str());
-	const UnsignedInt h = Sage::instanceHash(raw.c_str());
-	for (UnsignedInt x : hashes)
-		if (x == h)
-			return TRUE;
-	return FALSE;
-}
-
-Bool WeaponObjectFilter::includesThingTemplate(const ThingTemplate *tmpl) const
-{
-	if (!tmpl || (m_includeThings.empty() && m_includeThingHashes.empty()))
-		return FALSE;
-	const AsciiString &name = tmpl->getName();
-	if (matchesFilterThingHash(m_includeThingHashes, name))
-		return TRUE;
-	for (const AsciiString &t : m_includeThings)
-		if (sameFilterThingName(t, name))
-			return TRUE;
-	if (!m_includeTemplatesResolved && TheThingFactory)
-	{
-		m_includeTemplatesResolved = TRUE;
-		for (const AsciiString &t : m_includeThings)
-			if (const ThingTemplate *tt = TheThingFactory->findTemplate(t, FALSE))
-				m_includeTemplates.push_back(tt);
-	}
-	for (const ThingTemplate *tt : m_includeTemplates)
-		if (tmpl->isEquivalentTo(tt))
-			return TRUE;
-	return FALSE;
-}
-
-Bool WeaponObjectFilter::includesThing(const Object *victim) const
-{
-	return victim ? includesThingTemplate(victim->getTemplate()) : FALSE;
-}
-
-static Bool ra3KindOfNew();
-
-Bool WeaponObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *victimPlayer, const Object *source) const
-{
-	if (!m_set)
-		return TRUE;
-	if (!vt)
-		return FALSE;
-	if (m_relationships)
-	{
-		if (!source || !source->getControllingPlayer() || !victimPlayer)
-			return FALSE;
-		const Relationship r = source->getControllingPlayer()->getRelationship(victimPlayer->getDefaultTeam());
-		UnsignedInt bits = r == ALLIES ? 1u : r == ENEMIES ? 2u : 4u;
-		if (source->getControllingPlayer() == victimPlayer)
-			bits |= 8u;
-		if ((m_relationships & bits) == 0)
-			return FALSE;
-	}
-	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
-	const AsciiString &name = vt->getName();
-	if (old2)
-	{
-		for (const AsciiString &t : m_includeThings)
-			if (sameFilterThingName(t, name))
-				return TRUE;
-	}
-	else if (includesThingTemplate(vt))
-	{
-		return TRUE;
-	}
-	for (const AsciiString &t : m_excludeThings)
-		if (sameFilterThingName(t, name))
-			return FALSE;
-	if (matchesFilterThingHash(m_excludeThingHashes, name))
-		return FALSE;
-	const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
-	if (ra3Kinds)
-		return ra3KindsPass(vt, old2);
-	if (m_exclude.any() && vt->isAnyKindOf(m_exclude))
-		return FALSE;
-	switch (m_rule)
-	{
-		case RULE_ALL:
-			return TRUE;
-		case RULE_UNPARSED:
-			return FALSE;
-		case RULE_NONE:
-			if (!old2)
-				return m_include.any() && vt->isKindOfMulti(m_include, KINDOFMASK_NONE);
-			// fall through
-		case RULE_ANY:
-		default:
-			return m_include.any() && vt->isAnyKindOf(m_include);
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-/** (rules 4, base package 2a M-09) steps 4 and 5 by Red Alert 3's KindOfs (GGC_RA3_KINDOF_OLD=1: not, as before) */
-//-------------------------------------------------------------------------------------------------
-static Bool ra3KindOfNew()
-{
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_KINDOF_OLD") && GGC_LOGIC_ENV("GGC_RA3_KINDOF_OLD")[0] == '1';
-	return !old && Pathfinder::ra3Rules4Game();
-}
-
-//-------------------------------------------------------------------------------------------------
-/** (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0's steps 4 and 5) by the object's Red Alert 3 KindOfs: an excluded one
-	* rejects; ALL goes on, UNPARSED rejects, ANY needs one of the included ones, NONE all of them (GGC_RA3_FILTER2_OLD=1: one of
-	* them, as matchesRA3's); none included: rejects */
-//-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::ra3KindsPass(const ThingTemplate *vt, Bool old2) const
-{
-	for (Int bit : m_ra3Exclude)
-		if (vt->hasRA3KindOfBit(bit))
-			return FALSE;
-	if (m_rule == RULE_ALL)
-		return TRUE;
-	if (m_rule == RULE_UNPARSED || m_ra3Include.empty())
-		return FALSE;
-	const Bool every = m_rule == RULE_NONE && !old2;
-	for (Int bit : m_ra3Include)
-		if (vt->hasRA3KindOfBit(bit) != every)
-			return !every;
-	return every;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** (R11.2 (1)) The original's seven steps (WeaponEffect.h); (R11.2 (4)) as the original's code has them */
-//-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::matchesRA3(const Object *victim, const Object *source, Bool ignoreRelationship) const
-{
-	// (R11.2 (4)) GGC_RA3_FILTER2_OLD=1: as R11.2 (1)
-	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
-	// 1 the relationships (0x78CDE0: bypassed when forced and m_relationships != 0)
-	if (!ignoreRelationship && !relationshipAllows(victim, source))
-		return FALSE;
-	// 2 +THING accepts (the original: the thing test is passed, the statuses still count), 3 -THING rejects
-	const AsciiString &name = victim->getTemplate()->getName();
-	Bool named = FALSE;
-	if (old2)
-	{
-		for (const AsciiString &t : m_includeThings)
-			if (sameFilterThingName(t, name))
-				return TRUE;
-	}
-	else
-		named = includesThing(victim);
-	if (!named)
-	{
-		for (const AsciiString &t : m_excludeThings)
-			if (sameFilterThingName(t, name))
-				return FALSE;
-		if (matchesFilterThingHash(m_excludeThingHashes, name))
-			return FALSE;
-		// (rules 4, base package 2a M-09; R11.2 (4), E2: 4E39C0) steps 4 and 5 by the object's every Red Alert 3 KindOf (RA3KindOf)
-		// and every KindOf the filter names (ra3KindsPass); GGC_RA3_KINDOF_OLD=1 (the victory filters: always), an object without
-		// RA3KindOf, or a name the game's table has not got: by the engine's, below (as before)
-		const ThingTemplate *vt = victim->getTemplate();
-		const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
-		if (ra3Kinds && !ra3KindsPass(vt, old2))
-			return FALSE;
-		// 4 an excluded KindOf rejects
-		if (!ra3Kinds && m_exclude.any() && victim->isAnyKindOf(m_exclude))
-			return FALSE;
-		// 5 the included KindOfs by the rule
-		switch (ra3Kinds ? RULE_ALL : m_rule)	// (base package 2a M-09: by Red Alert 3's KindOfs above)
-		{
-			case RULE_ALL:
-				break;
-			case RULE_UNPARSED:
-				return FALSE;
-			case RULE_NONE:
-				// (R11.2 (4)) all of them (the original: 0x4DC740); GGC_RA3_FILTER2_OLD=1: one of them, as ANY
-				if (!old2)
-				{
-					if (!m_include.any() || !victim->isKindOfMulti(m_include, KINDOFMASK_NONE))
-						return FALSE;
-					break;
-				}
-				// fall through
-			case RULE_ANY:
-			default:
-				if (!m_include.any() || !victim->isAnyKindOf(m_include))
-					return FALSE;
-				// (R11.1) Rule NONE with included KindOfs: kept as "one of them" until the original's code shows its rule
-				if (m_rule == RULE_NONE && RA3Game::gapLogging())
-					RA3Game::gapNote("rule", "ObjectFilter Rule=NONE with Include taken as any of them", victim->getTemplate()->getName().str());
-				break;
-		}
-	}
-	// 6 +STATUS: one of them (the engine's or Red Alert 3's)
-	if (m_status.any() || !m_ra3Status.empty())
-	{
-		Bool any = m_status.any() && victim->getStatusBits().testForAny(m_status);
-		for (size_t i = 0; !any && i < m_ra3Status.size(); ++i)
-			any = RA3WeaponStatuses::isOn(victim, m_ra3Status[i].str());
-		if (!any)
-			return FALSE;
-	}
-	// 7 -STATUS: any rejects
-	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
-		return FALSE;
-	for (const AsciiString &st : m_ra3StatusExclude)
-		if (RA3WeaponStatuses::isOn(victim, st.str()))
-			return FALSE;
-	return conditionsAllow(victim);
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::matches(const Object *victim, const Object *source, Bool ignoreRelationship) const
-{
-	if (!m_set)
-		return TRUE;
-	if (!victim)
-		return FALSE;
-	// (R11.2 (1)) Red Alert 3 and Uprising: the original's seven steps; GGC_RA3_FILTER_OLD=1: as before
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
-	if (!old && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
-		return matchesRA3(victim, source, ignoreRelationship);
-	const AsciiString &name = victim->getTemplate()->getName();
-	for (const AsciiString &t : m_excludeThings)
-		if (sameFilterThingName(t, name))
-			return FALSE;
-	// (R5.8) the relationships first: +THING takes those things among them (a base defense's RepairAllies
-	// EngineerContain: the allies' engineers, not the enemy's)
-	if (!ignoreRelationship && !relationshipAllows(victim, source))
-		return FALSE;
-	for (const AsciiString &t : m_includeThings)
-		if (sameFilterThingName(t, name))
-			return TRUE;
-	if (m_status.any() && !victim->getStatusBits().testForAll(m_status))
-		return FALSE;
-	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
-		return FALSE;
-	for (const AsciiString &st : m_ra3Status)
-		if (!RA3WeaponStatuses::isOn(victim, st.str()))
-			return FALSE;
-	for (const AsciiString &st : m_ra3StatusExclude)
-		if (RA3WeaponStatuses::isOn(victim, st.str()))
-			return FALSE;
-	if (!conditionsAllow(victim))
-		return FALSE;
-	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
-		return FALSE;
-	if (m_include.any())
-		return victim->isAnyKindOf(m_include);
-	return m_rule != RULE_NONE && m_rule != RULE_UNPARSED;
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::matchesRA3Player(const Object *victim, const Player *sourcePlayer) const
-{
-	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
-	if (!relationshipAllowsPlayer(victim, sourcePlayer))
-		return FALSE;
-	const AsciiString &name = victim->getTemplate()->getName();
-	Bool named = FALSE;
-	if (old2)
-	{
-		for (const AsciiString &t : m_includeThings)
-			if (sameFilterThingName(t, name))
-				return TRUE;
-	}
-	else
-		named = includesThing(victim);
-	if (!named)
-	{
-		for (const AsciiString &t : m_excludeThings)
-			if (sameFilterThingName(t, name))
-				return FALSE;
-		if (matchesFilterThingHash(m_excludeThingHashes, name))
-			return FALSE;
-		const ThingTemplate *vt = victim->getTemplate();
-		const Bool ra3Kinds = m_ra3KindsKnown && vt->hasRA3KindOf() && (m_ra3KindsAlways || ra3KindOfNew());
-		if (ra3Kinds && !ra3KindsPass(vt, old2))
-			return FALSE;
-		if (!ra3Kinds && m_exclude.any() && victim->isAnyKindOf(m_exclude))
-			return FALSE;
-		switch (ra3Kinds ? RULE_ALL : m_rule)
-		{
-			case RULE_ALL:
-				break;
-			case RULE_UNPARSED:
-				return FALSE;
-			case RULE_NONE:
-				if (!old2)
-				{
-					if (!m_include.any() || !victim->isKindOfMulti(m_include, KINDOFMASK_NONE))
-						return FALSE;
-					break;
-				}
-				// fall through
-			case RULE_ANY:
-			default:
-				if (!m_include.any() || !victim->isAnyKindOf(m_include))
-					return FALSE;
-				break;
-		}
-	}
-	if (m_status.any() || !m_ra3Status.empty())
-	{
-		Bool any = m_status.any() && victim->getStatusBits().testForAny(m_status);
-		for (size_t i = 0; !any && i < m_ra3Status.size(); ++i)
-			any = RA3WeaponStatuses::isOn(victim, m_ra3Status[i].str());
-		if (!any)
-			return FALSE;
-	}
-	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
-		return FALSE;
-	for (const AsciiString &st : m_ra3StatusExclude)
-		if (RA3WeaponStatuses::isOn(victim, st.str()))
-			return FALSE;
-	return conditionsAllow(victim);
-}
-
-//-------------------------------------------------------------------------------------------------
-Bool WeaponObjectFilter::matchesForPlayer(const Object *victim, const Player *sourcePlayer) const
-{
-	if (!m_set)
-		return TRUE;
-	if (!victim)
-		return FALSE;
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
-	if (!old && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family())
-		return matchesRA3Player(victim, sourcePlayer);
-	const AsciiString &name = victim->getTemplate()->getName();
-	for (const AsciiString &t : m_excludeThings)
-		if (sameFilterThingName(t, name))
-			return FALSE;
-	if (!relationshipAllowsPlayer(victim, sourcePlayer))
-		return FALSE;
-	for (const AsciiString &t : m_includeThings)
-		if (sameFilterThingName(t, name))
-			return TRUE;
-	if (m_status.any() && !victim->getStatusBits().testForAll(m_status))
-		return FALSE;
-	if (m_statusExclude.any() && victim->getStatusBits().testForAny(m_statusExclude))
-		return FALSE;
-	for (const AsciiString &st : m_ra3Status)
-		if (!RA3WeaponStatuses::isOn(victim, st.str()))
-			return FALSE;
-	for (const AsciiString &st : m_ra3StatusExclude)
-		if (RA3WeaponStatuses::isOn(victim, st.str()))
-			return FALSE;
-	if (!conditionsAllow(victim))
-		return FALSE;
-	if (m_exclude.any() && victim->isAnyKindOf(m_exclude))
-		return FALSE;
-	if (m_include.any())
-		return victim->isAnyKindOf(m_include);
-	return m_rule != RULE_NONE && m_rule != RULE_UNPARSED;
-}
 
 //-------------------------------------------------------------------------------------------------
 WeaponEffect::Say WeaponEffect::byFilter(const WeaponObjectFilter &filter, const Object *victim, const Object *source)
@@ -1648,7 +1151,6 @@ public:
 		DamageInfo damageInfo;
 		damageInfo.in.m_damageType = m_damageType;
 		damageInfo.in.m_deathType = m_deathType;
-		damageInfo.in.m_ra3DamageFXType = m_damageFXType;
 		damageInfo.in.m_sourceID = creditID;
 		damageInfo.in.m_sourcePlayerMask = (source && source->getControllingPlayer()) ? source->getControllingPlayer()->getPlayerMask() : 0;
 		damageInfo.in.m_amount = amount;
@@ -1679,6 +1181,7 @@ public:
 			hitAt = *hit.pos;
 		RA3BuildingDestruction::HitScope hitScope(&damageInfo, hitAt);
 		RA3DamageWeaponScope weaponScope(hit.weapon);
+		RA3DamageHitScope ra3HitFX(m_damageFXType);
 		victim->attemptDamage(&damageInfo);
 		// OpenCNC (rules 4, E132 12-01, NBM-5; GGC_RA3_INFORM_TARGET_OLD) TrackIncomingWeaponFireBehavior's hit (74D930: that shooter's
 		// incoming record off) and TrackDamage's (768FF0: the damage kept; STAND-IN: a damage nugget's only, "instant" = not a
@@ -2556,7 +2059,7 @@ public:
 	static const Int kTypeTemporarilyBusy = -2;
 	Int m_type = -1;               ///< DisabledType (EMP, PARALYZED, UNMANNED, HELD), kTypeTemporarilyBusy (-2), or -1 none
 	Int m_remove = -1;             ///< the DisabledType (or kTypeTemporarilyBusy) it ends instead
-	const FXList *m_fx = nullptr;  ///< on each one it paralyses
+	const RA3FXList *m_fx = nullptr;  ///< on each one it paralyses
 	WeaponObjectFilter m_filter;
 	Int m_ra3DurationFrames = -1;	///< OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES) RA3DurationFrames: trunc(15 x s) (7CFA60); -1 none
 	Bool m_onlyAffectOwner = FALSE;	///< OpenCNC (Uprising RU1-12, Grinder): ParalyzeNugget OnlyAffectOwnerWhenTriggered="true"
@@ -2601,7 +2104,7 @@ public:
 			{ "Duration", INI::parseDurationUnsignedInt, nullptr, offsetof( ParalyzeEffect, m_duration ) },
 			{ "Type",     parseType,                     nullptr, offsetof( ParalyzeEffect, m_type ) },
 			{ "Remove",   parseType,                     nullptr, offsetof( ParalyzeEffect, m_remove ) },
-			{ "FX",       INI::parseFXList,              nullptr, offsetof( ParalyzeEffect, m_fx ) },
+			{ "FX",       RA3FXListStore::parseRA3FXList, nullptr, offsetof( ParalyzeEffect, m_fx ) },
 			{ "Filter",   parseFilter,                   nullptr, offsetof( ParalyzeEffect, m_filter ) },
 			{ "RA3DurationFrames", INI::parseInt,  nullptr, offsetof( ParalyzeEffect, m_ra3DurationFrames ) },	// OpenCNC (rules 4, E204 12-08, 8f-1)
 			{ "OnlyAffectOwner", INI::parseBool,   nullptr, offsetof( ParalyzeEffect, m_onlyAffectOwner ) },
@@ -2636,7 +2139,7 @@ public:
 					if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(victim))
 						ai->ra3StartFreeze(until);
 					if (m_fx)
-						FXList::doFXObj(m_fx, victim);
+						RA3FXList::doFXObj(m_fx, victim);
 				}
 				return;
 			}
@@ -2653,7 +2156,7 @@ public:
 					victim->setTeam(ThePlayerList->getNeutralPlayer()->getDefaultTeam());
 				}
 				if (m_fx)
-					FXList::doFXObj(m_fx, victim);
+					RA3FXList::doFXObj(m_fx, victim);
 				return;
 			}
 			if (m_type < 0 || m_duration == 0)
@@ -2675,7 +2178,7 @@ public:
 			if (victim->getDisabledUntil((DisabledType)m_type) < until)
 				victim->setDisabledUntil((DisabledType)m_type, until);
 			if (m_fx)
-				FXList::doFXObj(m_fx, victim);
+				RA3FXList::doFXObj(m_fx, victim);
 		};
 		if (m_onlyAffectOwner)
 		{
@@ -2757,7 +2260,7 @@ public:
 					di.in.m_sourceID = source ? source->getID() : hit.sourceID;
 					di.in.m_damageType = DAMAGE_UNRESISTABLE;
 					di.in.m_amount = 0.0f;
-					di.in.m_ra3DamageFXType = m_damageFXType;
+					RA3DamageHitScope ra3HitFX(m_damageFXType);
 					victim->attemptDamage(&di);
 				}
 			});
@@ -2775,6 +2278,7 @@ class OCLEffect : public WeaponEffect
 {
 public:
 	AsciiString m_oclName;
+	mutable const RA3ObjectCreationList *m_ra3Ocl = nullptr;
 	mutable const ObjectCreationList *m_ocl = nullptr;
 	Bool m_atTarget = FALSE;   ///< where the shot lands (the target's middle), not at the shooter (Red Alert 3 CREATE_AT_TARGET)
 	Bool m_attackVictim = FALSE;   ///< (R6.6) what it makes attacks the shot's victim (ISSUE_ATTACK_AFTER_CREATION)
@@ -2806,10 +2310,15 @@ public:
 
 	virtual void apply(const WeaponHit &hit) const override
 	{
-		if (!m_ocl && TheObjectCreationListStore)
-			m_ocl = TheObjectCreationListStore->findObjectCreationList(m_oclName.str());
+		if (!m_ra3Ocl && !m_ocl)
+		{
+			if (Sage::isRedAlert3Family() && TheRA3ObjectCreationListStore)
+				m_ra3Ocl = TheRA3ObjectCreationListStore->findObjectCreationList(m_oclName.str());
+			if (!m_ra3Ocl && TheObjectCreationListStore)
+				m_ocl = TheObjectCreationListStore->findObjectCreationList(m_oclName.str());
+		}
 		Object *source = TheGameLogic->findObjectByID(hit.sourceID);
-		if (!m_ocl || !source)
+		if ((!m_ra3Ocl && !m_ocl) || !source)
 			return;
 		Object *victim = hit.victimID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
 		const Bool reflectToSource = m_reflectToSource && victim != nullptr && RA3WeaponStatuses::isOn(victim, "REFLECTING");
@@ -2835,7 +2344,9 @@ public:
 			victim->getGeometryInfo().getCenterPosition(*victim->getPosition(), target);
 		else if (hit.pos)
 			target = *hit.pos;
-		Object *made = ObjectCreationList::create(m_ocl, primary, &pos, &target, primary->getOrientation());
+		Object *made = m_ra3Ocl
+			? RA3ObjectCreationList::create(m_ra3Ocl, primary, &pos, &target, primary->getOrientation())
+			: ObjectCreationList::create(m_ocl, primary, &pos, &target, primary->getOrientation());
 		if (!made)
 			return;
 		if (m_ownedBySecondary && primary != source && source->getControllingPlayer())
@@ -2844,7 +2355,9 @@ public:
 			if (RA3AttachUpdate *attach = RA3AttachUpdate::of(made))
 				attach->attachTo(primary);
 		// what it makes earns its maker experience (Red Alert 3's PASS_EXPERIENCE_TO_PRODUCER)
-		if (ExperienceTracker *xp = made->getExperienceTracker())
+		if (RA3ExperienceTracker *ra3Xp = made->getRA3ExperienceTracker())
+			ra3Xp->setExperienceSink(creditOf(source, hit.sourceID));
+		else if (ExperienceTracker *xp = made->getExperienceTracker())
 			xp->setExperienceSink(creditOf(source, hit.sourceID));
 		// (R6.6) told to attack the victim (or where the shot went), then to come back (the Aircraft carrier's drones:
 		// aircraft, which take the attack at their first update, when their weapons are there)
@@ -2992,17 +2505,14 @@ public:
 	{
 		forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID creditID, const Coord3D *)
 		{
-			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(victim))
-			{
-				// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; R44C-16, 7ADAAF / 7ADB0F E2) its frames truncated (0.1 s: 1, before 2)
-				const Bool r4 = ra3NuggetFramesOn();
-				const UnsignedInt interval = r4 && m_ra3IntervalFrames > 0 ? (UnsignedInt)m_ra3IntervalFrames : m_interval;
-				const UnsignedInt duration = r4 && m_ra3DurationFrames >= 0 ? (UnsignedInt)m_ra3DurationFrames : m_duration;
-				if (ra3NuggetLog())
-					fprintf(stderr, "[nugget] frame %u DOT on %s %u: every %u frames for %u\n", TheGameLogic->getFrame(),
-							victim->getTemplate()->getName().str(), (unsigned)victim->getID(), interval, duration);
-				pool->addDamageOverTime(m_damage, interval, duration, creditID, (Int)m_damageType, (Int)m_deathType, m_removeIfHealed);
-			}
+			// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; R44C-16, 7ADAAF / 7ADB0F E2) its frames truncated (0.1 s: 1, before 2)
+			const Bool r4 = ra3NuggetFramesOn();
+			const UnsignedInt interval = r4 && m_ra3IntervalFrames > 0 ? (UnsignedInt)m_ra3IntervalFrames : m_interval;
+			const UnsignedInt duration = r4 && m_ra3DurationFrames >= 0 ? (UnsignedInt)m_ra3DurationFrames : m_duration;
+			if (ra3NuggetLog())
+				fprintf(stderr, "[nugget] frame %u DOT on %s %u: every %u frames for %u\n", TheGameLogic->getFrame(),
+						victim->getTemplate()->getName().str(), (unsigned)victim->getID(), interval, duration);
+			RA3DOTManager::addDamageOverTime(victim, m_damage, interval, duration, creditID, (Int)m_damageType, (Int)m_deathType, m_removeIfHealed);
 		});
 	}
 };
@@ -3226,6 +2736,7 @@ public:
 	AsciiString m_weaponName;
 	mutable const WeaponTemplate *m_weapon = nullptr;
 	mutable std::vector<const UpgradeTemplate *> m_upgrades;
+	mutable std::vector<const RA3UpgradeTemplate *> m_ra3Upgrades;
 	mutable Bool m_resolved = FALSE;
 
 	static void parseNames(INI *ini, void *, void *store, const void *)
@@ -3257,9 +2768,18 @@ public:
 			m_resolved = TRUE;
 			if (TheWeaponStore)
 				m_weapon = TheWeaponStore->findWeaponTemplate(m_weaponName);
-			for (const AsciiString &n : m_upgradeNames)
-				if (const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(n) : nullptr)
-					m_upgrades.push_back(u);
+			if (TheGlobalData && TheGlobalData->m_ra3Only)
+			{
+				for (const AsciiString &n : m_upgradeNames)
+					if (const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(n) : nullptr)
+						m_ra3Upgrades.push_back(u);
+			}
+			else
+			{
+				for (const AsciiString &n : m_upgradeNames)
+					if (const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(n) : nullptr)
+						m_upgrades.push_back(u);
+			}
 		}
 		if (!m_weapon || hit.depth >= MAX_WARHEAD_DEPTH)
 			return;
@@ -3268,8 +2788,16 @@ public:
 			return;
 		const Player *player = source->getControllingPlayer();
 		Bool has = FALSE;
-		for (const UpgradeTemplate *u : m_upgrades)
-			has |= source->hasUpgrade(u) || (player && player->hasUpgradeComplete(u));
+		if (TheGlobalData && TheGlobalData->m_ra3Only)
+		{
+			for (const RA3UpgradeTemplate *u : m_ra3Upgrades)
+				has |= source->hasRA3Upgrade(u) || (player && player->hasRA3UpgradeComplete(u));
+		}
+		else
+		{
+			for (const UpgradeTemplate *u : m_upgrades)
+				has |= source->hasUpgrade(u) || (player && player->hasUpgradeComplete(u));
+		}
 		if (!has)
 			return;
 		WeaponHit inner = hit;
@@ -3283,13 +2811,13 @@ public:
 class FXEffect : public WeaponEffect
 {
 public:
-	const FXList *m_fx = nullptr;
+	const RA3FXList *m_fx = nullptr;
 
 	static const FieldParse *fieldParse()
 	{
 		static const FieldParse table[] =
 		{
-			{ "FXList", INI::parseFXList, nullptr, offsetof( FXEffect, m_fx ) },
+			{ "FXList", RA3FXListStore::parseRA3FXList, nullptr, offsetof( FXEffect, m_fx ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -3303,7 +2831,7 @@ public:
 	virtual void apply(const WeaponHit &hit) const override
 	{
 		if (m_fx && hit.pos)
-			FXList::doFXPos(m_fx, hit.pos);
+			RA3FXList::doFXPos(m_fx, hit.pos);
 	}
 };
 
@@ -3315,7 +2843,7 @@ public:
 	UnsignedInt m_lifetime = 0;     ///< logic frames
 	Real m_overShoot = 0;
 	Bool m_onlyIfInactive = FALSE;  ///< Uprising ActivateLaserNugget OnlyIfInactive (RU1-09)
-	const FXList *m_hitGroundFX = nullptr;
+	const RA3FXList *m_hitGroundFX = nullptr;
 
 	static const FieldParse *fieldParse()
 	{
@@ -3325,7 +2853,7 @@ public:
 			{ "Lifetime",       INI::parseDurationUnsignedInt, nullptr, offsetof( LaserEffect, m_lifetime ) },
 			{ "OverShoot",      INI::parseReal,                nullptr, offsetof( LaserEffect, m_overShoot ) },
 			{ "OnlyIfInactive", INI::parseBool,                nullptr, offsetof( LaserEffect, m_onlyIfInactive ) },
-			{ "HitGroundFX",    INI::parseFXList,              nullptr, offsetof( LaserEffect, m_hitGroundFX ) },
+			{ "HitGroundFX",    RA3FXListStore::parseRA3FXList, nullptr, offsetof( LaserEffect, m_hitGroundFX ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 		return table;
@@ -3386,7 +2914,7 @@ public:
 		{
 			target = *hit.pos;
 			if (m_hitGroundFX)
-				FXList::doFXPos(m_hitGroundFX, hit.pos);
+				RA3FXList::doFXPos(m_hitGroundFX, hit.pos);
 		}
 		else
 			return;
@@ -3645,6 +3173,7 @@ public:
 	AsciiString m_powerName;
 	WeaponObjectFilter m_filter;    ///< the power's targets (its template's ObjectFilter)
 	mutable const SpecialPowerTemplate *m_power = nullptr;
+	mutable const RA3SpecialPowerTemplate *m_ra3Power = nullptr;
 	mutable Bool m_looked = FALSE;
 	Bool m_ra3NuggetPower = FALSE;	///< OpenCNC (rules 4, E204 12-08, 8f-1: POWER_NUGGET) RA3NuggetPower: a Red Alert 3 SpecialPowerNugget's
 
@@ -3672,7 +3201,10 @@ public:
 	{
 		if (!m_looked)
 		{
-			m_power = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
+			if (m_ra3NuggetPower || (TheGlobalData && TheGlobalData->m_ra3Only))
+				m_ra3Power = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
+			else
+				m_power = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(m_powerName) : nullptr;
 			m_looked = TRUE;
 		}
 		// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; NUG-6 / R44C-12 / R45C-12 / R46B-17: 726AB0 / 726AF0 ->
@@ -3683,7 +3215,7 @@ public:
 		// Option 0x400: no reader (R46B-17), not modelled. GGC_RA3_POWER_NUGGET_OLD=1 or not rules 4: nothing, as before
 		if (m_ra3NuggetPower)
 		{
-			if (!m_power || !ra3PowerNuggetOn())
+			if (!m_ra3Power || !ra3PowerNuggetOn())
 				return;
 			Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
 			Object *at = hit.victimID != INVALID_ID ? TheGameLogic->findObjectByID(hit.victimID) : nullptr;
@@ -3691,7 +3223,7 @@ public:
 				return;
 			if (at && (at->isEffectivelyDead() || (m_filter.isSet() && !m_filter.matches(at, shooter))))
 				return;
-			SpecialPowerModuleInterface *spm = shooter->getSpecialPowerModule(m_power);
+			RA3SpecialPowerModule *spm = shooter->getRA3SpecialPowerModule(m_ra3Power);
 			if (ra3NuggetLog())
 				fprintf(stderr, "[nugget] frame %u power %s of %s %u at %s: %s\n", TheGameLogic->getFrame(), m_powerName.str(),
 						shooter->getTemplate()->getName().str(), (unsigned)shooter->getID(), at ? at->getTemplate()->getName().str() : "a place",
@@ -4510,7 +4042,7 @@ Bool WeaponEffect::ra3ForbiddenFor(const WeaponHit &hit) const
 		m_ra3ForbiddenResolved = TRUE;
 		for (const AsciiString &n : m_ra3ForbiddenNames)
 		{
-			const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(n) : nullptr;
+			const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(n) : nullptr;
 			if (u)
 				m_ra3Forbidden.push_back(u);
 			else if (getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1')
@@ -4521,8 +4053,8 @@ Bool WeaponEffect::ra3ForbiddenFor(const WeaponHit &hit) const
 	if (!source)
 		return FALSE;
 	const Player *player = source->getControllingPlayer();
-	for (const UpgradeTemplate *u : m_ra3Forbidden)
-		if (source->hasUpgrade(u) || (player && player->hasUpgradeComplete(u)))
+	for (const RA3UpgradeTemplate *u : m_ra3Forbidden)
+		if (source->hasRA3Upgrade(u) || (player && player->hasRA3UpgradeComplete(u)))
 			return TRUE;
 	return FALSE;
 }
@@ -4716,7 +4248,7 @@ WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectS
 	{
 		FXEffect *e = new FXEffect;
 		if (!spec.targetName.empty())
-			e->m_fx = TheFXListStore ? TheFXListStore->findFXList(spec.targetName.c_str()) : nullptr;
+			e->m_fx = TheRA3FXListStore ? TheRA3FXListStore->findFXList(spec.targetName.c_str()) : nullptr;
 		created = e;
 		break;
 	}
@@ -4739,7 +4271,7 @@ WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectS
 			e->m_overShoot = SageBinaryBinder::iniQuantizeNum(spec.overShoot);
 		e->m_onlyIfInactive = spec.onlyIfInactive ? TRUE : FALSE;
 		if (!spec.hitGroundFX.empty())
-			e->m_hitGroundFX = TheFXListStore ? TheFXListStore->findFXList(spec.hitGroundFX.c_str()) : nullptr;
+			e->m_hitGroundFX = TheRA3FXListStore ? TheRA3FXListStore->findFXList(spec.hitGroundFX.c_str()) : nullptr;
 		created = e;
 		break;
 	}
@@ -4883,7 +4415,7 @@ WeaponEffect *WeaponEffect::createFromSageBinary(const Sage::BinaryWeaponEffectS
 		e->m_remove = bindParalyzeTypeFromName(spec.removeParalyzeType);
 		e->m_onlyAffectOwner = spec.onlyAffectOwner ? TRUE : FALSE;
 		if (!spec.targetName.empty())
-			e->m_fx = TheFXListStore ? TheFXListStore->findFXList(spec.targetName.c_str()) : nullptr;
+			e->m_fx = TheRA3FXListStore ? TheRA3FXListStore->findFXList(spec.targetName.c_str()) : nullptr;
 		if (!spec.filter.empty())
 			e->m_filter.parseString(spec.filter.c_str());
 		created = e;
@@ -5116,7 +4648,7 @@ void WeaponNuggetCheck::resolve() const
 	if (!m_warheadName.isEmpty() && TheWeaponStore)
 		m_warhead = TheWeaponStore->findWeaponTemplate(m_warheadName);
 	for (const AsciiString &u : m_upgradeNames)
-		if (const UpgradeTemplate *t = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(u) : nullptr)
+		if (const RA3UpgradeTemplate *t = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(u) : nullptr)
 			m_upgrades.push_back(t);
 }
 
@@ -5137,8 +4669,8 @@ Bool WeaponNuggetCheck::legalAttack(const Object *victim, const Object *source, 
 			return FALSE;
 		const Player *player = source->getControllingPlayer();
 		Bool has = FALSE;
-		for (const UpgradeTemplate *u : m_upgrades)
-			has |= source->hasUpgrade(u) || (player && player->hasUpgradeComplete(u));
+		for (const RA3UpgradeTemplate *u : m_upgrades)
+			has |= source->hasRA3Upgrade(u) || (player && player->hasRA3UpgradeComplete(u));
 		if (!has)
 			return FALSE;
 	}

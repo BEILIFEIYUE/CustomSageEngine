@@ -24,7 +24,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/RA3Ballistic.h"
 
-class FXList;
+class RA3FXList;
 class Object;
 class WeaponTemplate;
 
@@ -40,8 +40,8 @@ public:
 	Bool m_ra3AllowBouncing;                ///< AllowBouncing (RA3 ballistic curve bounce)
 	Int m_bounceCount;                      ///< BounceCount (default 2)
 	Real m_bounceDistance;                  ///< BounceDistance (default 5.0)
-	const FXList *m_groundHitFX;            ///< GroundHitFX
-	const FXList *m_groundBounceFX;         ///< GroundBounceFX
+	const RA3FXList *m_groundHitFX;            ///< GroundHitFX
+	const RA3FXList *m_groundBounceFX;         ///< GroundBounceFX
 	UnsignedInt m_shockStunnedTimeLow;      ///< ShockStunnedTimeLow
 	UnsignedInt m_shockStunnedTimeHigh;     ///< ShockStunnedTimeHigh
 	UnsignedInt m_shockStandingTime;        ///< ShockStandingTime
@@ -72,10 +72,14 @@ public:
 	virtual void resetDynamicPhysics() override;
 	virtual Real getGravity() const override;
 
-	// Red Alert 3 ballistic flight (P2, 1.12 PhysicsBehavior)
+	// Red Alert 3 ballistic flight (P2, 1.12 PhysicsBehavior) & FlingObject / FALL_TO_GROUND descent
 	static Bool ra3Ballistic(const Object *obj);
 	Bool ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher = nullptr, const WeaponTemplate *landWeapon = nullptr);
 	Coord3D ra3LaunchWithVelocity(const Coord3D &v, Object *launcher, const WeaponTemplate *landWeapon, Bool randomYaw);
+	void ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames = 0, Bool straightOnly = FALSE);
+	Bool ra3FlungTo(Coord3D &out) const;
+	Bool ra3CanLocomotorDescend() const;
+	void ra3StartLocomotorDescent(const Coord3D &goal);
 	void ra3AbortFlight();
 	Bool ra3InFlight() const;
 	UnsignedInt ra3FlightFramesLeft() const;
@@ -97,6 +101,8 @@ protected:
 	struct RA3Flight;
 	RA3Flight &ra3Flight();
 	UpdateSleepTime ra3FlightUpdate();
+	UpdateSleepTime ra3SpecialFlightUpdate();
+	void ra3StartCurveInternal(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon);
 	void ra3BuildCurve(Bool recount, Real apex);
 	void ra3InitTumble();
 	void ra3Step();

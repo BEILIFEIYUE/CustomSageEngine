@@ -34,9 +34,11 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/AIPathfind.h"
-#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3DOTManager.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
@@ -223,8 +225,8 @@ void RA3WeaponStatuses::initForObject(Object *obj)
 	RA3Game::gapObjectCreated(obj);
 	for (const AsciiString &s : obj->getTemplate()->getRA3InitialStatuses())
 		set(obj, s.str(), TRUE);
-	if (AIUpdateInterface *ai = obj->getAI())
-		ai->applyLocomotorActiveState();
+	if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj))
+		ra3Ai->applyRA3LocomotorState();
 }
 
 void RA3WeaponStatuses::destroyForObject(Object *obj)
@@ -684,7 +686,7 @@ void RA3WeaponStatuses::xfer(Xfer *xfer)
 		}
 	}
 	if (m_obj)
-		ExperienceTracker::ra3XferRA3(xfer, m_obj);
+		RA3ExperienceTracker::xferRA3State(xfer, m_obj);
 	{
 		UnsignedShort count = (UnsignedShort)m_ra3Protectors.size();
 		xfer->xferUnsignedShort(&count);

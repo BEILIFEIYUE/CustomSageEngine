@@ -45,19 +45,10 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/ProductionPrerequisite.h"
-#include "Common/GlobalData.h"
 #include "Common/Player.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
-#include "GameLogic/Object.h"
-#include "GameClient/Drawable.h"
 #include "GameClient/GameText.h"
-#include "Common/LogicSwitch.h"
-#include "Common/PlayerList.h"
-#include "GameLogic/AIPathfind.h"	// (rules 4, E91 11-29: Pathfinder::ra3Rules4Game)
-#include "GameLogic/WeaponEffect.h"	// (rules 4, E91 11-29, GD-6: WeaponObjectFilter)
-#include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 
 
 //-----------------------------------------------------------------------------
@@ -76,13 +67,6 @@ void ProductionPrerequisite::init()
 {
 	m_prereqUnits.clear();
 	m_prereqSciences.clear();
-	m_prereqUpgrades.clear();
-	m_ra3ForbiddenUpgrades.clear();
-	m_ra3DepForbiddenConditions.clear();
-	m_ra3DepRequiredConditionsAny.clear();
-	m_ra3DepRequiredStatusAny.clear();
-	m_ra3AnyOf = FALSE;
-
 }
 
 //=============================================================================
@@ -113,135 +97,6 @@ void ProductionPrerequisite::resolveNames()
 }
 
 //-----------------------------------------------------------------------------
-Bool ProductionPrerequisite::isSatisfiedByProducer(const Object *producer) const
-{
-	for (size_t u = 0; u < m_prereqUpgrades.size(); ++u)
-	{
-		const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgrade(m_prereqUpgrades[u]);
-		if (upgrade && upgrade->getUpgradeType() == UPGRADE_TYPE_OBJECT && (!producer || !producer->hasUpgrade(upgrade)))
-			return false;
-		// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 4D7C00 / 741E70, E1) nor one it has whose tech source is broken (code 6: not
-		// queued, the button grey; ProductionUpdate passes over those queued). GGC_RA3_DEP_TECH_SOURCE_OLD=1: met
-		if (upgrade && upgrade->getUpgradeType() == UPGRADE_TYPE_OBJECT && RA3TechUpgradeReceiver::ra3SourceBrokenFor(producer, upgrade))
-			return false;
-	}
-	// OpenCNC (rules 4, MC-1 GD-8) a forbidden object upgrade the factory has
-	if (!m_ra3ForbiddenUpgrades.empty() && UpgradeTemplate::ra3DepOn())
-		for (const AsciiString &name : m_ra3ForbiddenUpgrades)
-			if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(name))
-				if (u->getUpgradeType() == UPGRADE_TYPE_OBJECT && producer && producer->hasUpgrade(u))
-					return false;
-	// OpenCNC (GameDependencyType.@ForbiddenModelConditions / @RequiredModelConditionsAny / @RequiredObjectStatusAny, 0x004E2C10)
-	if ((!m_ra3DepForbiddenConditions.empty() || !m_ra3DepRequiredConditionsAny.empty() || !m_ra3DepRequiredStatusAny.empty()) &&
-	    UpgradeTemplate::ra3DepOn())
-	{
-		if (!UpgradeTemplate::ra3DepConditionsAllow(producer, m_ra3DepForbiddenConditions, m_ra3DepRequiredConditionsAny, m_ra3DepRequiredStatusAny))
-			return false;
-	}
-	return true;
-}
-
-//-----------------------------------------------------------------------------
-/** OpenCNC (rules 4, E91 11-29, GD-5): see ProductionPrerequisite.h */
-Int ProductionPrerequisite::ra3NeededUpgradeCode(const Player *player, const Object *producer) const
-{
-	for (size_t u = 0; u < m_prereqUpgrades.size(); ++u)
-	{
-		const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgrade(m_prereqUpgrades[u]);
-		if (!upgrade)
-			return 2;
-		if (upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER)
-		{
-			if (!player || !player->hasUpgradeComplete(upgrade))
-				return 2;
-			continue;
-		}
-		if (!producer || !producer->hasUpgrade(upgrade))
-			return 2;
-		if (RA3TechUpgradeReceiver::ra3SourceBrokenFor(producer, upgrade))
-			return 6;
-	}
-	return 0;
-}
-
-//-----------------------------------------------------------------------------
-/** OpenCNC (rules 4, E91 11-29, GD-6): see ProductionPrerequisite.h */
-Bool ProductionPrerequisite::ra3DepObjFilterOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_OBJFILTER_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-//-----------------------------------------------------------------------------
-/** OpenCNC (rules 4, E91 11-29, GD-6): see ProductionPrerequisite.h */
-void ProductionPrerequisite::parseRA3DepFilter(INI *ini)
-{
-	std::shared_ptr<WeaponObjectFilter> f = std::make_shared<WeaponObjectFilter>();
-	f->parse(ini);
-	m_ra3DepFilterAllies = (f->getRA3Relationships() & 1) != 0;
-	m_ra3DepFilter = f;
-}
-
-void ProductionPrerequisite::setRA3DepFilterFromSageString(const std::string &filterSpec)
-{
-	std::shared_ptr<WeaponObjectFilter> f = std::make_shared<WeaponObjectFilter>();
-	f->parseString(filterSpec.c_str());
-	m_ra3DepFilterAllies = (f->getRA3Relationships() & 1) != 0;
-	m_ra3DepFilter = f;
-}
-
-namespace
-{
-struct Ra3DepFilterArgs
-{
-	const WeaponObjectFilter *filter;
-	Int mine;
-	Bool found;
-};
-
-/// (6FC510 with {0, b == 0, 0}, its third argument 1; E1) not one dead (+0x471), DESTROYED (status 0) or a MINE (KindOf word 1 bit
-/// 24), nor one UNDERPOWERED (its disable 6, b being 0); one under construction, unpacking, not in the world or EMP'd counts
-void ra3DepFilterOne(Object *obj, void *userData)
-{
-	Ra3DepFilterArgs *a = static_cast<Ra3DepFilterArgs *>(userData);
-	if (a->found || obj->isEffectivelyDead() || obj->getStatusBits().test(OBJECT_STATUS_DESTROYED))
-		return;
-	const ThingTemplate *t = obj->getTemplate();
-	if (t->hasRA3KindOf() ? a->mine >= 0 && t->hasRA3KindOfBit(a->mine) : obj->isKindOf(KINDOF_MINE))
-		return;
-	if (obj->isDisabledByType(DISABLED_UNDERPOWERED))
-		return;
-	if (a->filter->matches(obj, nullptr))
-		a->found = TRUE;
-}
-} // namespace
-
-//-----------------------------------------------------------------------------
-/** OpenCNC (rules 4, E91 11-29, GD-6 / R42C-13; 4DB800 -> 83B890 (the player's objects: 6FC510, then the filter 4E39C0), E1): no
-	filter (the original does not ask it: Rule not ALL / ANY and nothing included) passes; else one of the player's objects the
-	filter takes (ra3DepFilterOne), none: when the filter names ALLIES each allied player's the same way. STAND-IN: 845090 (the
-	player's table 13, its filler not known: E0) not looked at; the filter's relationships taken as passing (no source object:
-	the data's three filters name none) */
-Bool ProductionPrerequisite::ra3DepFilterFinds(const Player *player) const
-{
-	if (!m_ra3DepFilter)
-		return TRUE;
-	if (!player)
-		return FALSE;
-	Ra3DepFilterArgs a = { m_ra3DepFilter.get(), ThingTemplate::ra3KindOfBit("MINE"), FALSE };
-	player->iterateObjects(ra3DepFilterOne, &a);
-	if (a.found || !m_ra3DepFilterAllies || !ThePlayerList)
-		return a.found;
-	for (Int i = 0; i < ThePlayerList->getPlayerCount() && !a.found; ++i)
-	{
-		Player *p = ThePlayerList->getNthPlayer(i);
-		if (p && p != player && player->getRelationship(p->getDefaultTeam()) == ALLIES)
-			p->iterateObjects(ra3DepFilterOne, &a);
-	}
-	return a.found;
-}
-
-//-----------------------------------------------------------------------------
 const ThingTemplate *ProductionPrerequisite::unitAt(size_t i) const
 {
 	const PrereqUnitRec &r = m_prereqUnits[i];
@@ -257,14 +112,7 @@ Int ProductionPrerequisite::calcNumPrereqUnitsOwned(const Player *player, Int co
 		cnt = MAX_PREREQ;
 	for (int i = 0; i < cnt; i++)
 		tmpls[i] = unitAt(i);
-	// OpenCNC (Red Alert 3, V1: the original's test2 replay, a refinery ordered 1 s after its power plant was put down):
-	// a building being put up (unpacking where it was put down) counts already
-	// (rules 4, GD-1; 4D7D70 -> 83B740, E2) a RequiredObject's count: Player::ra3DepCountObjects (GGC_RA3_DEP_HASOBJ_OLD=1: as
-	// before); the ObjectFilter's line (RA3AnyObject) as before (GD-6)
-	if (m_ra3AnyOf)
-		player->countObjectsByThingTemplate(cnt, tmpls, false, counts, !TheGlobalData->m_ra3Only);
-	else
-		player->ra3DepCountObjects(cnt, tmpls, counts, false, !TheGlobalData->m_ra3Only);
+	player->countObjectsByThingTemplate(cnt, tmpls, false, counts);
 	return cnt;
 }
 
@@ -309,10 +157,6 @@ Bool ProductionPrerequisite::isSatisfied(const Player *player) const
 
 	if (!player)
 		return false;
-	// OpenCNC (rules 4, E91 11-29, GD-6 / R42C-13; 4DB800, E1) the ObjectFilter's line as the original counts (ra3DepFilterFinds),
-	// not its things by template (below). GGC_RA3_DEP_OBJFILTER_OLD=1: as before
-	if (m_ra3AnyOf && ra3DepObjFilterOn())
-		return ra3DepFilterFinds(player);
 
 	// gotta have all the prereq sciences.
 	for (i = 0; i < m_prereqSciences.size(); i++)
@@ -320,22 +164,6 @@ Bool ProductionPrerequisite::isSatisfied(const Player *player) const
 		if (!player->hasScience(m_prereqSciences[i]))
 			return false;
 	}
-
-	// OpenCNC (Red Alert 3): and every player upgrade it needs (an object upgrade: on the factory, isSatisfiedByProducer)
-	for (size_t u = 0; u < m_prereqUpgrades.size(); ++u)
-	{
-		const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgrade(m_prereqUpgrades[u]);
-		if (!upgrade)
-			return false;
-		if (upgrade->getUpgradeType() == UPGRADE_TYPE_PLAYER && !player->hasUpgradeComplete(upgrade))
-			return false;
-	}
-	// OpenCNC (rules 4, MC-1 GD-8) a forbidden player upgrade the player has (an object upgrade: isSatisfiedByProducer)
-	if (!m_ra3ForbiddenUpgrades.empty() && UpgradeTemplate::ra3DepOn())
-		for (const AsciiString &name : m_ra3ForbiddenUpgrades)
-			if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade(name))
-				if (u->getUpgradeType() == UPGRADE_TYPE_PLAYER && player->hasUpgradeComplete(u))
-					return false;
 
 	// the player must have at least one instance of each prereq unit.
 	Int ownCount[MAX_PREREQ];

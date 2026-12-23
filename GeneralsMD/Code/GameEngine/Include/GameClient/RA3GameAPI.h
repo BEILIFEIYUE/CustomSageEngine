@@ -238,8 +238,8 @@ void open(lua_State *L);
 /// (R10.15, the user's issue 19) the radius cursor of what is aimed now (a player power's: RA3UIData::powerRadiusCursor),
 /// drawn on the ground under the mouse (RA3ModelDraw::renderRadiusCursor); set by game.aimCursor(power), none again by
 /// game.aimCursor()
-class WeaponObjectFilter;
-class SpecialPowerTemplate;
+class RA3ObjectFilter;
+class RA3SpecialPowerTemplate;
 enum ObjectID CPP_11(: Int);
 namespace RA3AimCursor
 {
@@ -251,10 +251,10 @@ float radius();     ///< the power's RadiusCursorRadius
 /// an object's relationship to the player: the LogicCommand's NEED_TARGET_ENEMY/NEUTRAL/ALLY_OBJECT bits 0..2, none: any).
 /// Over the interface the interface's own. InGameUI asks pointer() each time it sets the cursor; -1: no aim
 enum Target { TARGET_POSITION = 0, TARGET_OBJECT = 1, TARGET_EITHER = 2 };
-/// (2026-10-30) `filter`: the power's ObjectFilter (SpecialPowerTemplate::getRA3ObjectFilter), when it has one: over an
+/// (2026-10-30) `filter`: the power's ObjectFilter (RA3SpecialPowerTemplate::getRA3ObjectFilter), when it has one: over an
 /// object it decides (from the first one selected), not `relations`
-void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter,
-                const SpecialPowerTemplate *powerTmpl = nullptr, ObjectID sourceID = (ObjectID)0);
+void setPointer(int valid, int invalid, int target, unsigned relations, const RA3ObjectFilter *filter,
+                const RA3SpecialPowerTemplate *powerTmpl = nullptr, ObjectID sourceID = (ObjectID)0);
 /// the cursor for what is under the mouse (hovered: the drawable's object, nullptr none; worldPos: terrain/water aim point), -1 when nothing is aimed
 int pointer(const Object *hovered, const Coord3D *worldPos = nullptr);
 bool aiming();

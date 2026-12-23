@@ -21,9 +21,8 @@
 #include "GameLogic/Module/RA3ReconstituteStateSpecialAbility.h"
 #include "GameLogic/Module/RA3StoreCurrentStateUpdate.h"
 #include "Common/LogicSwitch.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -32,6 +31,7 @@
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Orders.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 
 namespace
 {
@@ -47,11 +47,11 @@ void RA3ReconstituteStateSpecialAbilityModuleData::buildFieldParse(MultiIniField
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_specialPowerTemplate) },
 		{ "UpdateModuleId", INI::parseAsciiString, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_updateModuleId) },
 		{ "TimeStepsBack", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_stepsBack) },
-		{ "LeaveFX", INI::parseFXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_leaveFX) },
-		{ "ReturnFX", INI::parseFXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_returnFX) },
+		{ "LeaveFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_leaveFX) },
+		{ "ReturnFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_returnFX) },
 		{ "Modifier", INI::parseAsciiString, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_modifier) },
 		{ "AbilityOptions", RA3SpecialAbilityUpdateModuleData::parseAbilityOptions, nullptr, offsetof(RA3ReconstituteStateSpecialAbilityModuleData, m_abilityOptions) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -60,14 +60,14 @@ void RA3ReconstituteStateSpecialAbilityModuleData::buildFieldParse(MultiIniField
 }
 
 RA3ReconstituteStateSpecialAbility::RA3ReconstituteStateSpecialAbility( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData )
+	: UpdateModule( thing, moduleData )
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
 RA3ReconstituteStateSpecialAbility::~RA3ReconstituteStateSpecialAbility() {}
 
-Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *,
+Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *,
 	const Coord3D *, const Waypoint *, UnsignedInt )
 {
 	const RA3ReconstituteStateSpecialAbilityModuleData *d = getRA3ReconstituteStateSpecialAbilityModuleData();
@@ -86,7 +86,7 @@ Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const S
 		if (AIUpdateInterface *ai = obj->getAI())
 			RA3AIUpdateInterface::fromAI(ai)->ra3StoreCommand();
 	if (d->m_leaveFX)
-		FXList::doFXObj(d->m_leaveFX, obj);
+		RA3FXList::doFXObj(d->m_leaveFX, obj);
 	obj->setPosition(&back.pos);
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		if (back.health > 0.0f && back.health != body->getHealth())
@@ -94,7 +94,7 @@ Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const S
 	if (AIUpdateInterface *ai = obj->getAI())
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	if (d->m_returnFX)
-		FXList::doFXObj(d->m_returnFX, obj);
+		RA3FXList::doFXObj(d->m_returnFX, obj);
 	if (d->m_modifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
 			pool->add(d->m_modifier);
@@ -104,12 +104,12 @@ Bool RA3ReconstituteStateSpecialAbility::initiateIntentToDoSpecialPower( const S
 	return TRUE;
 }
 
-void RA3ReconstituteStateSpecialAbility::crc( Xfer *xfer ) { SpecialPowerUpdateModule::crc( xfer ); }
+void RA3ReconstituteStateSpecialAbility::crc( Xfer *xfer ) { UpdateModule::crc( xfer ); }
 void RA3ReconstituteStateSpecialAbility::xfer( Xfer *xfer )
 {
 	XferVersion currentVersion = 1;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 }
-void RA3ReconstituteStateSpecialAbility::loadPostProcess() { SpecialPowerUpdateModule::loadPostProcess(); }
+void RA3ReconstituteStateSpecialAbility::loadPostProcess() { UpdateModule::loadPostProcess(); }

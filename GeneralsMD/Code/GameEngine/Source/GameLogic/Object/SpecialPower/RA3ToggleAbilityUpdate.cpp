@@ -26,10 +26,10 @@
 
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingTemplate.h"	// (rules 4, R40D-5) GGC_RA3_TOGGLE_LOG's names
 #include "Common/Xfer.h"
-#include "GameLogic/ArmorSet.h"
+#include "GameLogic/RA3ArmorTemplateSet.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"	// (rules 4, R40D-5) Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/AIUpdate.h"
@@ -42,7 +42,6 @@
 #include "GameLogic/Module/BodyModule.h"	// (rules 4, E153 12-05, BHR-4) the health look
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// (the BUSY package, B4) parseAbilityOptions, optParseOn
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"	// (rules 4, E145 12-04, BHR-1) Weapon::ra3ToggleReload
 #include "GameLogic/RA3Orders.h"	// (rules 4, R40D-5) the unit into 96
@@ -67,7 +66,7 @@ void parseState(INI *ini, void *, void *store, const void *)
 				st.conditions.set(bit);
 		}
 		else if (strnicmp(token, "ARMOR:", 6) == 0)
-			st.armorSet = ArmorSetFlags::getSingleBitFromName(token + 6);
+			st.armorSet = RA3ArmorTemplateSet::flagFromName(token + 6);
 		else if (strnicmp(token, "MODIFIER:", 9) == 0)
 			st.modifier = token + 9;
 		else if (strnicmp(token, "SOUND:", 6) == 0)
@@ -118,7 +117,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	UpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_specialPowerTemplate) },
 		{ "State", parseState, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_states) },
 		{ "TriggerModifier", INI::parseAsciiString, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_triggerModifier) },
 		{ "UnpackTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ToggleAbilityUpdateModuleData, m_unpackFrames) },
@@ -137,7 +136,7 @@ void RA3ToggleAbilityUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 
 //-------------------------------------------------------------------------------------------------
 RA3ToggleAbilityUpdate::RA3ToggleAbilityUpdate( Thing *thing, const ModuleData *moduleData )
-	: SpecialPowerUpdateModule( thing, moduleData ), m_state(0), m_pending(-1), m_pendingFrame(0), m_flowStage(0), m_flowNext(0),
+	: UpdateModule( thing, moduleData ), m_state(0), m_pending(-1), m_pendingFrame(0), m_flowStage(0), m_flowNext(0),
 	  m_flowEnd(0)
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
@@ -149,7 +148,7 @@ RA3ToggleAbilityUpdate::~RA3ToggleAbilityUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-Int RA3ToggleAbilityUpdate::stateOf( const Object *obj, const SpecialPowerTemplate *sp )
+Int RA3ToggleAbilityUpdate::stateOf( const Object *obj, const RA3SpecialPowerTemplate *sp )
 {
 	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
 	if (!obj || !sp)
@@ -248,12 +247,9 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 		else
 			obj->clearModelConditionFlags(st.conditions);
 	}
-	if (st.armorSet >= 0)
+	if (st.armorSet > 0)
 	{
-		if (on)
-			obj->setArmorSetFlag((ArmorSetType)st.armorSet);
-		else
-			obj->clearArmorSetFlag((ArmorSetType)st.armorSet);
+		RA3ArmorTemplateSet::setObjectFlag(obj, (RA3ArmorSetType)st.armorSet, on);
 	}
 	if (on && rauToggleOn() && !st.activeGeometries.empty() && TheNameKeyGenerator)
 	{
@@ -473,12 +469,12 @@ void RA3ToggleAbilityUpdate::ra3Triggered()
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
-	if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(d->m_specialPowerTemplate))
+	if (RA3SpecialPowerModule *spm = getObject()->getRA3SpecialPowerModule(d->m_specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3ToggleAbilityUpdate::ra3FlowPress( const SpecialPowerTemplate *sp )
+Bool RA3ToggleAbilityUpdate::ra3FlowPress( const RA3SpecialPowerTemplate *sp )
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
 	Object *obj = getObject();
@@ -627,7 +623,7 @@ Bool RA3ToggleAbilityUpdate::ra3FlowActiveFor( const Object *obj, UnsignedInt po
 		if ((*m)->getModuleNameKey() != key)
 			continue;
 		const RA3ToggleAbilityUpdate *t = static_cast<const RA3ToggleAbilityUpdate *>(*m);
-		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
 		if (t->m_flowStage != RA3_FLOW_NONE && sp != nullptr && sp->getID() == powerID)
 			return TRUE;
 	}
@@ -645,7 +641,7 @@ void RA3ToggleAbilityUpdate::ra3FlowCallOffFor( Object *obj, UnsignedInt powerID
 		if ((*m)->getModuleNameKey() != key)
 			continue;
 		RA3ToggleAbilityUpdate *t = static_cast<RA3ToggleAbilityUpdate *>(*m);
-		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
 		if (t->m_flowStage != RA3_FLOW_NONE && sp != nullptr && sp->getID() == powerID)
 			t->ra3FlowEnd();
 	}
@@ -666,7 +662,7 @@ Bool RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze( Object *obj )
 		RA3ToggleAbilityUpdate *t = static_cast<RA3ToggleAbilityUpdate *>(*m);
 		if (t->m_flowStage == RA3_FLOW_NONE)
 			continue;
-		const SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
+		const RA3SpecialPowerTemplate *sp = t->getRA3ToggleAbilityUpdateModuleData()->m_specialPowerTemplate;
 		if (t->m_flowStage == RA3_FLOW_PACK && sp != nullptr && sp->getReloadTime() == 0)
 			continue;
 		if (toggleLog())
@@ -920,7 +916,7 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 //-------------------------------------------------------------------------------------------------
 /** Its special power: on to the next state (after the last, the first). */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *,
+Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *,
 	const Coord3D *, const Waypoint *, UnsignedInt commandOptions )	// (E226 12-11: the options named, DISABLED_TOGGLE_KEEP)
 {
 	const RA3ToggleAbilityUpdateModuleData *d = getRA3ToggleAbilityUpdateModuleData();
@@ -952,7 +948,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 		if (d->m_triggerModifier.isNotEmpty())
 			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 				pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
-		if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(specialPowerTemplate))
+		if (RA3SpecialPowerModule *spm = getObject()->getRA3SpecialPowerModule(specialPowerTemplate))
 			spm->markSpecialPowerTriggered(nullptr);
 		return TRUE;
 	}
@@ -1008,7 +1004,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 	if (d->m_triggerModifier.isNotEmpty())
 		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject()))
 			pool->add(d->m_triggerModifier, ra3TriggerFrames(d));	// (rules 4, E188 / E194 12-07, R48B-8)
-	if (SpecialPowerModuleInterface *spm = getObject()->getSpecialPowerModule(specialPowerTemplate))
+	if (RA3SpecialPowerModule *spm = getObject()->getRA3SpecialPowerModule(specialPowerTemplate))
 		spm->markSpecialPowerTriggered(nullptr);
 	return TRUE;
 }
@@ -1016,7 +1012,7 @@ Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerT
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::crc( Xfer *xfer )
 {
-	SpecialPowerUpdateModule::crc( xfer );
+	UpdateModule::crc( xfer );
 	xfer->xferInt( &m_state );
 	xfer->xferInt( &m_pending );
 	xfer->xferUnsignedInt( &m_pendingFrame );
@@ -1043,7 +1039,7 @@ void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
-	SpecialPowerUpdateModule::xfer( xfer );
+	UpdateModule::xfer( xfer );
 	xfer->xferInt( &m_state );
 	if (version >= 2)
 	{
@@ -1069,7 +1065,7 @@ void RA3ToggleAbilityUpdate::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3ToggleAbilityUpdate::loadPostProcess()
 {
-	SpecialPowerUpdateModule::loadPostProcess();
+	UpdateModule::loadPostProcess();
 	// (R10.10) the loaded state's script event (the drawable was made in the first state)
 	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
 	if (m_state > 0 && m_state < (Int)states.size())

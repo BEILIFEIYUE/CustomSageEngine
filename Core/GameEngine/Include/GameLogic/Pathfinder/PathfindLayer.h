@@ -19,7 +19,7 @@
 #pragma once
 
 class Bridge;
-class LocomotorSet;
+struct PathfindLocoProps;
 class PathfindCell;
 class PathfindZoneManager;
 
@@ -50,7 +50,7 @@ public:
 	void getEndCellIndex(ICoord2D *end) {*end = m_endCell;}
 
 	ObjectID getBridgeID();
-	Bool connectsZones(PathfindZoneManager *zm, const LocomotorSet& locomotorSet,Int zone1, Int zone2);
+	Bool connectsZones(PathfindZoneManager *zm, const PathfindLocoProps& locomotorSet,Int zone1, Int zone2);
 	Bool isPointOnWall(ObjectID *wallPieces, Int numPieces, const Coord3D *pt);
 
 #if defined(RTS_DEBUG)

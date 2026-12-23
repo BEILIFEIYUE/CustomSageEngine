@@ -44,10 +44,12 @@ class ThingTemplate;
 class Particle;
 class DisplayString;
 class FXList;
+class RA3FXList;
 class DrawModule;
 class ClientUpdateModule;
 class View;
 class Locomotor;
+class RA3Locomotor;
 class Anim2D;
 class Shadow;
 class ModuleInfo;
@@ -471,7 +473,8 @@ public:
 							Real recoilAmount,
 							Real recoilAngle,
 							const Coord3D* victimPos,
-							Real damageRadius
+							Real damageRadius,
+							const RA3FXList* ra3Fxl = nullptr
 							);
 
 	Int getBarrelCount(WeaponSlotType wslot) const;
@@ -726,11 +729,11 @@ protected:
 	};
 
 	Bool calcPhysicsXform(PhysicsXformInfo& info);
-	void calcPhysicsXformThrust(const Locomotor *locomotor, PhysicsXformInfo& info);
-	void calcPhysicsXformHoverOrWings(const Locomotor *locomotor, PhysicsXformInfo& info);
-	void calcPhysicsXformTreads(const Locomotor *locomotor, PhysicsXformInfo& info);
-	void calcPhysicsXformWheels(const Locomotor *locomotor, PhysicsXformInfo& info);
-	void calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXformInfo& info );
+	template <typename LocoT> void calcPhysicsXformThrust(const LocoT *locomotor, PhysicsXformInfo& info);
+	template <typename LocoT> void calcPhysicsXformHoverOrWings(const LocoT *locomotor, PhysicsXformInfo& info);
+	template <typename LocoT> void calcPhysicsXformTreads(const LocoT *locomotor, PhysicsXformInfo& info);
+	template <typename LocoT> void calcPhysicsXformWheels(const LocoT *locomotor, PhysicsXformInfo& info);
+	template <typename LocoT> void calcPhysicsXformMotorcycle(const LocoT *locomotor, PhysicsXformInfo& info);
 
 	const AudioEventRTS& getAmbientSoundByDamage(BodyDamageType dt);
 
@@ -748,6 +751,7 @@ protected:
 private:
 
 	const Locomotor* getLocomotor() const;
+	const RA3Locomotor* getRA3Locomotor() const;
 
 	// note, these are lazily allocated!
 	TintEnvelope*		m_selectionFlashEnvelope;	///< used for selection flash, works WITH m_colorTintEnvelope

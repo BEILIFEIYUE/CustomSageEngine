@@ -26,10 +26,10 @@
 
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/RA3SpecialPowerAssistResponseBehavior.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
 
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialPowerAssistResponseBehaviorModuleData::parseAssistStatus(INI *ini, void * /*instance*/, void *store, const void * /*userData*/)
@@ -45,7 +45,7 @@ void RA3SpecialPowerAssistResponseBehaviorModuleData::buildFieldParse(MultiIniFi
 	BehaviorModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "SpecialPowerTemplate", INI::parseSpecialPowerTemplate,                                  nullptr, offsetof(RA3SpecialPowerAssistResponseBehaviorModuleData, m_specialPowerTemplate) },
+		{ "SpecialPowerTemplate", RA3SpecialPowerStore::parseRA3SpecialPowerTemplateINI,               nullptr, offsetof(RA3SpecialPowerAssistResponseBehaviorModuleData, m_specialPowerTemplate) },
 		{ "ObjectStatus",         RA3SpecialPowerAssistResponseBehaviorModuleData::parseAssistStatus, nullptr, offsetof(RA3SpecialPowerAssistResponseBehaviorModuleData, m_assistStatus) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};

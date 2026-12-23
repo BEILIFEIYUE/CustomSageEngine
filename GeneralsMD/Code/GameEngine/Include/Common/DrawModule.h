@@ -54,6 +54,7 @@ class LaserDrawInterface;
 class WeaponBoneDrawInterface;
 class LaserBeamDrawInterface;
 class FXList;
+class RA3FXList;
 enum TerrainDecalType CPP_11(: Int);
 enum ShadowType CPP_11(: Int);
 
@@ -163,7 +164,7 @@ class WeaponBoneDrawInterface
 {
 public:
 	virtual Bool getProjectileLaunchOffset(const ModelConditionFlags& condition, WeaponSlotType wslot, Int specificBarrelToUse, Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos) const = 0;
-	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, const Coord3D* victimPos, Real damageRadius) = 0;
+	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed, const Coord3D* victimPos, Real damageRadius) = 0;
 	virtual Int getBarrelCount(WeaponSlotType wslot) const = 0;
 	/// (R5.8) bones named <prefix>01, <prefix>02... up to the first one missing (<prefix> alone for startIndex 0) in the
 	/// rest pose of the model for these conditions, in the object's space, as ObjectDrawInterface's

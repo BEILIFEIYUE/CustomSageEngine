@@ -28,17 +28,15 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "Common/NameKeyGenerator.h"
-#include "Common/SpecialPower.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
 #include <cmath>
@@ -76,7 +74,7 @@ void RA3EncloseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 	static const FieldParse dataFieldParse[] =
 	{
 		{ "Radius", INI::parseReal, nullptr, offsetof(RA3EncloseUpdateModuleData, m_radius) },
-		{ "HitFX", INI::parseFXList, nullptr, offsetof(RA3EncloseUpdateModuleData, m_hitFX) },
+		{ "HitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3EncloseUpdateModuleData, m_hitFX) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3EncloseUpdateModuleData, m_filter) },
 		{ "RA3RingInnerRadius", INI::parseReal, nullptr, offsetof(RA3EncloseUpdateModuleData, m_ra3RingInnerRadius) },	// (rules 4, E133 12-01)
 		{ nullptr, nullptr, nullptr, 0 }
@@ -294,7 +292,7 @@ Bool RA3EncloseUpdate::blocks(const Object *victim, const DamageInfo *damage)
 					at.y += (out.y - mid.y) / len * d->m_radius;
 				}
 				at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
-				FXList::doFXPos(d->m_hitFX, &at);
+				RA3FXList::doFXPos(d->m_hitFX, &at);
 			}
 			return TRUE;
 		}

@@ -43,10 +43,10 @@
 #include "Common/GameMemory.h"
 #include "GameLogic/RA3MoverPath.h"
 
-class Locomotor;
 class Object;
 class Path;
 class PathNode;
+class RA3Locomotor;
 
 /// the world as the game answers a mover's path. M2: the random turning radius scale from the logic stream (its draw
 /// is the original's: one when hi > lo, else hi); open ground otherwise (the pathfinder's answers come later)
@@ -80,10 +80,10 @@ public:
 	/// the curve build's parameters from the object and its locomotor (its RA3* values as Red Alert 3's data holds them):
 	/// speed the mover's own (Locomotor+56: fast above a quarter of its top speed), reversing it moves backwards. The
 	/// original's turning radii are also scaled by the object's attribute modifier 33 (6FAC70 / 6FACD0): not yet
-	static void fillCurveParams( const Object *obj, const Locomotor *loco, Real speed, Bool reversing, RA3CurveParams &out );
+	static void fillCurveParams( const Object *obj, const RA3Locomotor *loco, Real speed, Bool reversing, RA3CurveParams &out );
 
 	/// does the new mover move this object (physics' mover part on for it, its locomotor of the first batch)
-	static Bool handles( const Object *obj, const Locomotor *loco );
+	static Bool handles( const Object *obj, const RA3Locomotor *loco );
 	/// (rules 4, S-E1 = r26 D W-1) a winged one on the new mover: a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game),
 	/// the native aircraft path (a SageMachine of an aircraft mode, F10), in the air; GGC_RA3_WINGS_MOVER_OLD=1: never
 	/// (Zero Hour's physics, as before)
@@ -95,11 +95,11 @@ public:
 	/// 7DCFD0's path case -> 7D7BA0 -> 79CFA0 for Appearance HOVER, no branch for the air; t47q-a, E3) a HOVER flier on this mover:
 	/// its locomotor's Red Alert 3 appearance HOVER with the AIR surface, in the air on the native aircraft path (wingsOn's test).
 	/// A Red Alert 3 game of rules 4. GGC_RA3_HOVER_FLY_MOVER_OLD=1: never (Zero Hour's flight, as before)
-	static Bool hoverFlyOn( const Object *obj, const Locomotor *loco );
+	static Bool hoverFlyOn( const Object *obj, const RA3Locomotor *loco );
 	/// OpenCNC (rules 4, Allies playtest #1a; 7DCFD0 -> 7D7BA0 -> 79CFA0 + 78D510 -> 744BA0 -> 6FAF10, E2) non-JetAIUpdate UnitAI
 	/// (mode 7) airborne HOVER drone with RA3TakeOffAndLandingSpeed > 0 (BaseRepairDroneLocomotor) on this mover.
 	/// GGC_RA3_DRONE_HOVER_MOVER_OLD=1: never
-	static Bool droneHoverMoverOn( const Object *obj, const Locomotor *loco );
+	static Bool droneHoverMoverOn( const Object *obj, const RA3Locomotor *loco );
 	/// OpenCNC (rules 4, Allies playtest #1b; 73ABC0 / 786C80 / 7D02D0 / 800260, E2) Locomotor+64 bit 0x10 NO_END_BRAKING on WINGS
 	/// aircraft except during JetAILandingApproachState (1019). GGC_RA3_WINGS_NO_END_BRAKE_OLD=1: only mode 14 state 54
 	static Bool wingsNoEndBrakeOn();
@@ -134,7 +134,7 @@ public:
 
 	/// a new path (Locomotor::ra3NewPath, or one the mover was not made from): the polyline from where it is, then the
 	/// curve (6AD3A0, as 6B20A0 and its kin after a path result)
-	void newPath( Object *obj, const Locomotor *loco, Path *path );
+	void newPath( Object *obj, const RA3Locomotor *loco, Path *path );
 	Bool madeFrom( const Path *path ) const;
 	/// OpenCNC (rules 4, P-D PF-04; Pathfinder::ra3Ring2CurveOn) one chain: the curve written into the pathfinder's path
 	/// (Path::ra3TakeCurve). A curved path changed in place (ring 2, 6B1F50) or not seen yet (a loaded game): taken as it

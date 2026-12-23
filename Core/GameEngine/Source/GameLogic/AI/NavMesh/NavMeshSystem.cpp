@@ -185,7 +185,7 @@ Int NavMeshSystem::kindOf(const Object *obj)
 	const AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 	if (ai == nullptr)
 		return KIND_LAND;
-	switch (ai->getLocomotorSet().getValidSurfaces())
+	switch (ai->getLocomotorSetValidSurfaces())
 	{
 		case LOCOMOTORSURFACE_GROUND: return KIND_LAND;
 		case LOCOMOTORSURFACE_WATER: return KIND_WATER;
@@ -902,7 +902,7 @@ Path *NavMeshSystem::findPath(const Object *obj, const Coord3D *from, const Coor
 	const Bool s_bridgeRouteOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF") && GGC_LOGIC_ENV("GGC_RA3_BRIDGE_NAVROUTE_OFF")[0] == '1';
 	if ((unreachable || farGoal) && !layered && !s_bridgePartialOff && TheTerrainLogic != nullptr && TheTerrainLogic->hasRA3Bridge()
 		&& obj != nullptr && obj->getAI() != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr
-		&& TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", obj->getAI()->getLocomotorSet(), from, to))
+		&& TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", obj->getAI()->getPathfindLocoProps(), from, to))
 	{
 		Path *route = nullptr;
 		if (s_bridgeRouteOff)
@@ -1150,7 +1150,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 		}
 		// (a bridge the grid's zones do not join end to end, for this unit: not one to go over)
 		if (ok && s.e[0].area != s.e[1].area
-			&& TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", obj->getAI()->getLocomotorSet(), &s.e[0].at, &s.e[1].at))
+			&& TheAI->pathfinder()->gzNotedQuick("NavMeshSystem bridges", obj->getAI()->getPathfindLocoProps(), &s.e[0].at, &s.e[1].at))
 			spans[spanCount++] = s;
 	}
 	// (the shortest way: Dijkstra over the start (node 0), the goal (1) and the bridges' ends (2 + 2 i + k); within an area
@@ -1248,7 +1248,7 @@ Int NavMeshSystem::findPathOverRA3Bridge(const Object *obj, const Coord3D *from,
 		deleteInstance(route);
 		return 0;
 	}
-	const LocomotorSet &locos = obj->getAI()->getLocomotorSet();
+	const PathfindLocoProps locos = obj->getAI()->getPathfindLocoProps();
 	for (Int i = 0; i < bridges && !cut; ++i)
 	{
 		// (the navmesh's way towards the bridge, as far as APPROACH from its near end: the grid's search starts there, on open

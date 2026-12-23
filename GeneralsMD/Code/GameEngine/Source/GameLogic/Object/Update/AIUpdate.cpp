@@ -72,6 +72,7 @@
 #include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
 #include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"	// OpenCNC (bridges, commit 3)
 #include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
@@ -309,7 +310,6 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_moveOutOfWay2 = INVALID_ID;
 	m_locomotorSet.clear();
 	m_curLocomotor = nullptr;
-	m_appliedLocomotorTemplate = nullptr;
 	m_curLocomotorSet = LOCOMOTORSET_INVALID;
 	m_locomotorGoalType = NONE;
 	m_locomotorGoalData.zero();
@@ -425,10 +425,10 @@ void AIUpdateInterface::setGoalPositionClipped(const Coord3D* in, CommandSourceT
 		if (cmdSource == CMD_FROM_PLAYER)
 		{
 			Real fudge = TheGlobalData->m_partitionCellSize * 0.5f;
-			if (getObject()->isKindOf(KINDOF_AIRCRAFT) && getObject()->isSignificantlyAboveTerrain() && m_curLocomotor != nullptr)
+			if (getObject()->isKindOf(KINDOF_AIRCRAFT) && getObject()->isSignificantlyAboveTerrain() && hasCurLocomotor())
 			{
 				// aircraft must stay further away from the map edges, to prevent getting "lost"
-				fudge = max(fudge, m_curLocomotor->getPreferredHeight());
+				fudge = max(fudge, getCurLocomotorPreferredHeight());
 			}
 			Region3D mapRegion;
 			TheTerrainLogic->getExtent( &mapRegion );
@@ -505,7 +505,7 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		if (repulsor) {
 			pos2 = *repulsor->getPosition();
 		}
-		m_path = pathfinder->findSafePath(getObject(), m_locomotorSet,
+		m_path = pathfinder->findSafePath(getObject(), getPathfindLocoProps(),
 			getObject()->getPosition(),
 			&pos1, 	&pos2,
 			getObject()->getVisionRange() + TheAI->getAiData()->m_repulsedDistance);
@@ -534,15 +534,15 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		// our cells without the zones (STAND-IN: the original's 20-unit search gives none there; pbs2: a miner's dock goal
 		// the 20-unit search cannot reach, powers6 line 88)
 		if (m_path == nullptr && Pathfinder::ra3NoGeneralsZones()
-			&& TheAI->pathfinder()->ra3Grid20On(getObject(), m_locomotorSet.getValidSurfaces(), TRUE))
+			&& TheAI->pathfinder()->ra3Grid20On(getObject(), getLocomotorSetValidSurfaces(), TRUE))
 		{
 			TheAI->pathfinder()->ra3SetWantPartial( TRUE );
-			m_path = pathfinder->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), &m_requestedDestination);
+			m_path = pathfinder->findPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(), &m_requestedDestination);
 			TheAI->pathfinder()->ra3SetWantPartial( FALSE );
 			(void)TheAI->pathfinder()->ra3TakePartial();
 		}
 		if (m_path == nullptr)
-			m_path = pathfinder->findClosestPath(getObject(), m_locomotorSet, getObject()->getPosition(),
+			m_path = pathfinder->findClosestPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(),
 				&m_requestedDestination, m_isBlockedAndStuck, 0.2f, FALSE );
 		if (isDoingGroundMovement() && getPath()) {
 			TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
@@ -570,7 +570,7 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		if (victim) {
 			m_requestedDestination = *victim->getPosition();
 			/* find a pathable destination near the victim.*/
-			TheAI->pathfinder()->adjustToPossibleDestination(getObject(), getLocomotorSet(), &m_requestedDestination);
+			TheAI->pathfinder()->adjustToPossibleDestination(getObject(), getPathfindLocoProps(), &m_requestedDestination);
 			ignoreObstacle(victim);
 		}
 	}
@@ -587,12 +587,12 @@ void AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 		const Coord3D asked = m_requestedDestination;
 		if (RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, Pathfinder::adjustGoalRA3v23)
 		{
-			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), m_locomotorSet, &m_requestedDestination, TRUE))	// (c50: 6114D0's, pick)
+			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), getPathfindLocoProps(), &m_requestedDestination, TRUE))	// (c50: 6114D0's, pick)
 				TheAI->pathfinder()->adjustGoalRA3v23(getObject(), &m_requestedDestination);
 		}
 		else if (RA3Push::goalAdjust3x3(getObject()))	// (M3 commit D2, round 21 B D-4: 6ACF10's 3 x 3)
 			TheAI->pathfinder()->adjustGoalRA3(getObject(), &m_requestedDestination);
-		else if (!TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &m_requestedDestination))
+		else if (!TheAI->pathfinder()->adjustDestination(getObject(), getPathfindLocoProps(), &m_requestedDestination))
 			m_requestedDestination = asked;
 		TheAI->pathfinder()->updateGoal(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
 		if (RA3Push::logs(getObject()))
@@ -640,7 +640,7 @@ static Int ra3QuickRepathWait(const Object *obj, UnsignedInt pathTimestamp)
 void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, Bool ra3MayAdjust )
 {
 
-	if (m_locomotorSet.getValidSurfaces() == 0) {
+	if (getLocomotorSetValidSurfaces() == 0) {
 		DEBUG_CRASH(("Attempting to path immobile unit."));
 	}
 	RA3AIUpdateInterface *const ra3 = RA3AIUpdateInterface::fromAI(this);
@@ -676,12 +676,12 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, Boo
 		const Coord3D asked = m_requestedDestination;
 		if (mayMove && RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, Pathfinder::adjustGoalRA3v23)
 		{
-			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), m_locomotorSet, &m_requestedDestination, TRUE))	// (c50: 6114D0's, pick)
+			if (!RA3Push::goalAdjust23Nearest() || !TheAI->pathfinder()->adjustGoalNearestRA3(getObject(), getPathfindLocoProps(), &m_requestedDestination, TRUE))	// (c50: 6114D0's, pick)
 				TheAI->pathfinder()->adjustGoalRA3v23(getObject(), &m_requestedDestination);
 		}
 		else if (mayMove && RA3Push::goalAdjust3x3(getObject()))	// (round 21 B D-4: 6ACF10's 3 x 3)
 			TheAI->pathfinder()->adjustGoalRA3(getObject(), &m_requestedDestination);
-		else if (mayMove && !TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &m_requestedDestination))
+		else if (mayMove && !TheAI->pathfinder()->adjustDestination(getObject(), getPathfindLocoProps(), &m_requestedDestination))
 			m_requestedDestination = asked;
 		TheAI->pathfinder()->updateGoal(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
 		ra3Claimed = TRUE;
@@ -761,7 +761,7 @@ void AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, Boo
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D* victimPos )
 {
-	if (m_locomotorSet.getValidSurfaces() == 0) {
+	if (getLocomotorSetValidSurfaces() == 0) {
 		DEBUG_CRASH(("Attempting to path immobile unit."));
 	}
 	CRCDEBUG_LOG(("AIUpdateInterface::requestAttackPath() - m_isAttackPath = TRUE for object %d", getObject()->getID()));
@@ -785,7 +785,7 @@ void AIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D* vic
 //-------------------------------------------------------------------------------------------------
 void AIUpdateInterface::requestApproachPath( Coord3D *destination )
 {
-	if (m_locomotorSet.getValidSurfaces() == 0) {
+	if (getLocomotorSetValidSurfaces() == 0) {
 		DEBUG_CRASH(("Attempting to path immobile unit."));
 	}
 	m_requestedDestination = *destination;
@@ -884,7 +884,6 @@ void AIUpdateInterface::onObjectCreated()
 		m_stateMachine = makeStateMachine();
 		m_stateMachine->initDefaultState();
 	}
-	applyLocomotorActiveState();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1054,6 +1053,116 @@ Real AIUpdateInterface::getCurLocomotorSpeed() const
 	return 0.0f;
 }
 
+Real AIUpdateInterface::getCurLocomotorMaxSpeedForCondition(BodyDamageType condition) const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getMaxSpeedForCondition(condition) : 0.0f;
+}
+
+Real AIUpdateInterface::getCurLocomotorMinSpeed() const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getMinSpeed() : 0.0f;
+}
+
+Real AIUpdateInterface::getCurLocomotorPreferredHeight() const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getPreferredHeight() : 0.0f;
+}
+
+Real AIUpdateInterface::getCurLocomotorCloseEnoughDist() const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getCloseEnoughDist() : 1.0f;
+}
+
+void AIUpdateInterface::setCurLocomotorCloseEnoughDist(Real dist)
+{
+	if (m_curLocomotor != nullptr)
+		m_curLocomotor->setCloseEnoughDist(dist);
+}
+
+Bool AIUpdateInterface::isCurLocomotorCloseEnoughDist3D() const
+{
+	return m_curLocomotor != nullptr && m_curLocomotor->isCloseEnoughDist3D();
+}
+
+LocomotorSurfaceTypeMask AIUpdateInterface::getCurLocomotorLegalSurfaces() const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getLegalSurfaces() : NO_SURFACES;
+}
+
+LocomotorAppearance AIUpdateInterface::getCurLocomotorAppearance() const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getAppearance() : LOCO_OTHER;
+}
+
+LocomotorPriority AIUpdateInterface::getCurLocomotorMovePriority() const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getMovePriority() : LOCO_MOVES_MIDDLE;
+}
+
+Real AIUpdateInterface::getCurLocomotorWanderWidthFactor() const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getWanderWidthFactor() : 0.0f;
+}
+
+Real AIUpdateInterface::getCurLocomotorWanderAboutPointRadius() const
+{
+	return m_curLocomotor != nullptr ? m_curLocomotor->getWanderAboutPointRadius() : 0.0f;
+}
+
+Real AIUpdateInterface::calcCurLocomotorMinTurnRadius(BodyDamageType condition, Real *timeToTravelThatDist) const
+{
+	if (m_curLocomotor != nullptr)
+		return m_curLocomotor->calcMinTurnRadius(condition, timeToTravelThatDist);
+	if (timeToTravelThatDist)
+		*timeToTravelThatDist = 0.0f;
+	return 0.0f;
+}
+
+UnsignedInt AIUpdateInterface::getCurLocomotorResubmergeDelay() const
+{
+	return 0;
+}
+
+Bool AIUpdateInterface::isCurLocomotorUltraAccurate() const
+{
+	return m_curLocomotor != nullptr && m_curLocomotor->isUltraAccurate();
+}
+
+void AIUpdateInterface::setCurLocomotorUltraAccurate(Bool u)
+{
+	if (m_curLocomotor != nullptr)
+		m_curLocomotor->setUltraAccurate(u);
+}
+
+void AIUpdateInterface::setCurLocomotorUsePreciseZPos(Bool u)
+{
+	if (m_curLocomotor != nullptr)
+		m_curLocomotor->setUsePreciseZPos(u);
+}
+
+void AIUpdateInterface::setCurLocomotorAllowInvalidPosition(Bool allow)
+{
+	if (m_curLocomotor != nullptr)
+		m_curLocomotor->setAllowInvalidPosition(allow);
+}
+
+void AIUpdateInterface::setCurLocomotorNoSlowDownAsApproachingDest(Bool u)
+{
+	if (m_curLocomotor != nullptr)
+		m_curLocomotor->setNoSlowDownAsApproachingDest(u);
+}
+
+Bool AIUpdateInterface::isCurLocomotorMovingBackwards() const
+{
+	return m_curLocomotor != nullptr && m_curLocomotor->isMovingBackwards();
+}
+
+void AIUpdateInterface::startCurLocomotorMove()
+{
+	if (m_curLocomotor != nullptr)
+		m_curLocomotor->startMove();
+}
+
 //=============================================================================
 void AIUpdateInterface::setLocomotorUpgrade(Bool set)
 {
@@ -1073,30 +1182,9 @@ Bool AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 	if (wst == m_curLocomotorSet)
 		return TRUE;
 
-	// OpenCNC (rules 4, R42C-3; 7A9750 copies the locomotor's +0xA8, E1) the ResubmergeDelay lock goes on to the new set's
-	// locomotor (Locomotor::ra3ResubmergeHoldOn)
-	const UnsignedInt ra3ResubmergeUntil = m_curLocomotor != nullptr ? m_curLocomotor->ra3ResubmergeUntil() : 0;
-	const Real ra3SpeedH = m_curLocomotor != nullptr ? m_curLocomotor->getRA3SpeedHeightOffset() : 0.0f;
-	const Bool wasGround = isDoingGroundMovement();
 	if (chooseLocomotorSetExplicit(wst))
 	{
 		chooseGoodLocomotorFromCurrentSet();
-		if (m_curLocomotor != nullptr && Locomotor::ra3ResubmergeHoldOn())
-			m_curLocomotor->ra3SetResubmergeUntil(ra3ResubmergeUntil);
-		if (m_curLocomotor != nullptr && Locomotor::ra3LocoXsdOn(getObject()))
-			m_curLocomotor->setRA3SpeedHeightOffset(ra3SpeedH);
-		// Retail RA3 1.12 IDA (0x007CB660 -> 0x0069D610 unclaim / 0x006B1C90 reclaim):
-		// When switching between ground/water and air locomotor sets (e.g. Mecha Tengu <-> Jet Tengu, Striker <-> Chopper VX,
-		// Sea-Wing <-> Sky-Wing), immediately unclaim ground pathfinder cells on takeoff and reclaim on landing.
-		const char *airTransformOld = GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD");
-		if (Pathfinder::ra3Rules4Game() && !(airTransformOld != nullptr && airTransformOld[0] == '1') &&
-		    wasGround != isDoingGroundMovement() && TheAI != nullptr && TheAI->pathfinder() != nullptr &&
-		    getObject() != nullptr && !getObject()->isEffectivelyDead())
-		{
-			TheAI->pathfinder()->removePos(getObject());
-			if (isDoingGroundMovement())
-				TheAI->pathfinder()->updatePos(getObject(), getObject()->getPosition());
-		}
 		return TRUE;
 	}
 
@@ -1106,37 +1194,9 @@ Bool AIUpdateInterface::chooseLocomotorSet(LocomotorSetType wst)
 //=============================================================================
 // this should only be called by load/save, or by chooseLocomotorSet.
 // it does no sanity checking; it just jams it in.
-static Bool ra3LocoForbidOn()
-{
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOCO_FORBID_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
-}
-
-static Bool ra3LocomotorForbidden(const Object *obj, const LocomotorTemplate *lt)
-{
-	for (const AsciiString &s : lt->getRA3LocoForbiddenStatus())
-		if (RA3WeaponStatuses::isOn(obj, s.str()))
-			return TRUE;
-	return FALSE;
-}
-
 Bool AIUpdateInterface::chooseLocomotorSetExplicit(LocomotorSetType wst)
 {
 	const LocomotorTemplateVector* set = getAIUpdateModuleData()->findLocomotorTemplateVector(wst);
-	// OpenCNC (rules 4, LC-2; r42_result_C one-Q1-1: 796890, E1) GGC_RA3_LOCO_FORBID_OLD unset: the candidates are the set's
-	// locomotors whose ForbiddenObjectStatus the object has none of; none (the flying Sky-Wing's ATTACKING set: its one water
-	// locomotor forbids AIRBORNE_TARGET): the set is not taken and nothing changes (7A9750 returns 0 before it writes
-	// anything). The pick in the set each frame (chooseGoodLocomotorFromCurrentSet, 73ABC0) does not look again. =1: all
-	const Bool ra3Forbid = set != nullptr && ra3LocoForbidOn();
-	if (ra3Forbid)
-	{
-		Bool ra3Any = FALSE;
-		for (size_t i = 0; i < set->size(); ++i)
-			if (set->at(i) != nullptr && !ra3LocomotorForbidden(getObject(), set->at(i)))
-				ra3Any = TRUE;
-		if (!ra3Any)
-			return FALSE;
-	}
 	if (set)
 	{
 		m_locomotorSet.clear();
@@ -1144,8 +1204,6 @@ Bool AIUpdateInterface::chooseLocomotorSetExplicit(LocomotorSetType wst)
 		for (size_t i = 0; i < set->size(); ++i)
 		{
 			const LocomotorTemplate* lt = set->at(i);
-			if (lt && ra3Forbid && ra3LocomotorForbidden(getObject(), lt))
-				continue;
 			if (lt)
 				m_locomotorSet.addLocomotor(lt);
 		}
@@ -1160,34 +1218,17 @@ void AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 {
 	Locomotor* prevLoco = m_curLocomotor;
 
-	Locomotor* newLoco = Locomotor::ra3LocoXsdOn(getObject())
-		? TheAI->pathfinder()->ra3ChooseBestLocomotor(getObject(), getObject()->getLayer(), &m_locomotorSet, getObject()->getPosition(), prevLoco)
-		: TheAI->pathfinder()->chooseBestLocomotorForPosition(getObject()->getLayer(), &m_locomotorSet, getObject()->getPosition());
+	Locomotor* newLoco = TheAI->pathfinder()->chooseBestLocomotorForPosition(getObject()->getLayer(), &m_locomotorSet, getObject()->getPosition());
 
 	if (newLoco == nullptr)
 	{
 		if (prevLoco != nullptr)
 		{
-		/* due to physics, we might slight into a cell for which we have no loco
-			(eg, cliff) and get stuck. this is bad. as a solution, we do this.
-			this may look a little funny, but as a practical matter, it works well,
-			since the pathfinder will prevent us from doing any significant "wrong" terrain. */
 			newLoco = prevLoco;
 		}
 		else
 		{
-			/* this can happen for a newly-created object, which might come into being in
-				the middle of an obstacle (e.g. a naval yard). Prefer water locomotor when over water. */
-			const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
-			const Coord3D *curPos = getObject()->getPosition();
-			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-			    !(animFirstOld != nullptr && animFirstOld[0] == '1') &&
-			    TheTerrainLogic && curPos && TheTerrainLogic->isUnderwater(curPos->x, curPos->y))
-			{
-				newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_WATER);
-			}
-			if (newLoco == nullptr)
-				newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_GROUND);
+			newLoco = m_locomotorSet.findLocomotor(LOCOMOTORSURFACE_GROUND);
 		}
 	}
 
@@ -1195,86 +1236,15 @@ void AIUpdateInterface::chooseGoodLocomotorFromCurrentSet()
 
 	if (prevLoco != m_curLocomotor)
 	{
-		// make sure the group's speed will be recalculated
 		if (getGroup())
 			getGroup()->recomputeGroupSpeed();
 
-		// turn off precision-z-pos anytime the loco changes, just in case,
-		// since it should only be enabled in very special cases
-		m_curLocomotor->setUsePreciseZPos(FALSE);
-		// ditto for no-slow-down.
-		m_curLocomotor->setNoSlowDownAsApproachingDest(FALSE);
-		// ditto for ultra-accuracy.
-		m_curLocomotor->setUltraAccurate(FALSE);
-		if (prevLoco != nullptr && Locomotor::ra3LocoXsdOn(getObject()))
-			m_curLocomotor->setRA3SpeedHeightOffset(prevLoco->getRA3SpeedHeightOffset());
-	}
-	applyLocomotorActiveState();
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R11.1): what the object is while it has its current locomotor: Red Alert 3's
-	ActiveObjectStatus and ActiveModelConditions (a water locomotor's WATER_LOCOMOTOR_ACTIVE and OVER_WATER: the Riptide
-	ACV's torpedoes need the first, the user's issue 32). The last locomotor's off, this one's on. The engine's own
-	locomotors have none: nothing changes for them */
-void AIUpdateInterface::applyLocomotorActiveState()
-{
-	const LocomotorTemplate *now = m_curLocomotor ? m_curLocomotor->getLocomotorTemplate() : nullptr;
-	if (!now || now == m_appliedLocomotorTemplate)
-		return;
-	const LocomotorTemplate *was = m_appliedLocomotorTemplate;
-	const Bool OLD = (GGC_LOGIC_ENV("GGC_RA3_LOCOSTATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCOSTATUS_OLD")[0] == '1');	// (as before R11.1: none of it; to compare)
-	const Bool seawingStatusNew = Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RA3_SKYWING_AIR_WEAPON_OLD") && GGC_LOGIC_ENV("GGC_RA3_SKYWING_AIR_WEAPON_OLD")[0] == '1') &&
-		!(GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_SEAWING_WEAPON_STATUS_OLD")[0] == '1');
-	const Bool smoothZChanged = seawingStatusNew && ((was && was->getRA3SmoothZ()) || now->getRA3SmoothZ());
-	if (OLD || (!smoothZChanged && !now->hasRA3ActiveState() && !(was && was->hasRA3ActiveState())))
-	{
-		m_appliedLocomotorTemplate = now;
-		return;
-	}
-	Object *obj = getObject();
-	// not yet when the object's statuses are not there yet (RA3WeaponStatuses, made after this module when the object is
-	// made: it asks again once it is)
-	if (!obj->getRA3WeaponStatuses())
-		return;
-	m_appliedLocomotorTemplate = now;
-	if (was)
-	{
-		for (const AsciiString &s : was->getRA3ActiveStatus())
-			RA3WeaponStatuses::set(obj, s.str(), FALSE);
-		if (was->getRA3ActiveModelConditions().any())
-			obj->clearModelConditionFlags(was->getRA3ActiveModelConditions());
-		if (seawingStatusNew && was->getRA3SmoothZ() && !now->getRA3SmoothZ())
+		if (m_curLocomotor != nullptr)
 		{
-			RA3WeaponStatuses::set(obj, "SUBMERGED", FALSE);
-			RA3WeaponStatuses::set(obj, "SURFACED", FALSE);
+			m_curLocomotor->setUsePreciseZPos(FALSE);
+			m_curLocomotor->setNoSlowDownAsApproachingDest(FALSE);
+			m_curLocomotor->setUltraAccurate(FALSE);
 		}
-	}
-	for (const AsciiString &s : now->getRA3ActiveStatus())
-		RA3WeaponStatuses::set(obj, s.str(), TRUE);
-	if (now->getRA3ActiveModelConditions().any())
-		obj->setModelConditionFlags(now->getRA3ActiveModelConditions());
-	if (seawingStatusNew && now->getRA3SmoothZ())
-	{
-		Real seaZ = 0.0f;
-		const Coord3D *pos = obj->getPosition();
-		if (TheTerrainLogic && pos && TheTerrainLogic->isUnderwater(pos->x, pos->y, &seaZ))
-		{
-			const Bool under = fabs(pos->z - (seaZ + now->getRA3WaterSurfaceOffset())) >= 0.1f;
-			RA3WeaponStatuses::set(obj, "SUBMERGED", under);
-			RA3WeaponStatuses::set(obj, "SURFACED", !under);
-		}
-	}
-	// OpenCNC (rules 4, MC-1 L3; R38-02, E1 + E2: 73AAE0 clears the old locomotor's ActiveModelConditions and sets the new one's)
-	// their OVER_WATER, kept apart by the importer (RA3ActiveOverWater): off with the last locomotor, on with this one (each
-	// locomotor's flag, Locomotor::ra3OverWater744, sees to its own steps). GGC_RA3_OVER_WATER_744_OLD=1: not
-	if (Locomotor::ra3OverWater744On())
-	{
-		if (was && was->getRA3ActiveOverWater() && !now->getRA3ActiveOverWater())
-			obj->clearModelConditionState(MODELCONDITION_OVER_WATER);
-		if (now->getRA3ActiveOverWater())
-			obj->setModelConditionState(MODELCONDITION_OVER_WATER);
 	}
 }
 
@@ -1692,7 +1662,7 @@ Bool AIUpdateInterface::blockedBy(Object *other)
 	}
 	if (!aiOther) return FALSE; // Ignore it.
 
-	if (getCurLocomotor() && getCurLocomotor()->isMovingBackwards()) {
+	if (isCurLocomotorMovingBackwards()) {
 		return false; // don't collide.
 	}
 	Bool otherMoving = ( aiOther->m_locomotorGoalType != NONE );
@@ -1779,7 +1749,7 @@ Bool AIUpdateInterface::needToRotate()
 	if (isWaitingForPath())
 		return TRUE; // new path will probably require rotation.
 
-	if (this->getCurLocomotor() && this->getCurLocomotor()->getWanderWidthFactor()>0.0f)
+	if (getCurLocomotorWanderWidthFactor()>0.0f)
 		return FALSE; // wanderers don't need to rotate.
 
 	Real deltaAngle = 0;
@@ -1787,7 +1757,7 @@ Bool AIUpdateInterface::needToRotate()
 	{
 		ClosestPointOnPathInfo info;
 		CRCDEBUG_LOG(("AIUpdateInterface::needToRotate() - calling computePointOnPath() for object %d", getObject()->getID()));
-		getPath()->computePointOnPath(getObject(), m_locomotorSet, *getObject()->getPosition(), info);
+		getPath()->computePointOnPath(getObject(), getPathfindLocoProps(), *getObject()->getPosition(), info);
 		deltaAngle = ThePartitionManager->getRelativeAngle2D( getObject(), &info.posOnPath );
 	}
 
@@ -1955,11 +1925,11 @@ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other
 			if (isIdle()) {
 				Coord3D safePosition = *getObject()->getPosition();
 
-				TheAI->pathfinder()->adjustToPossibleDestination(getObject(), getLocomotorSet(), &safePosition);
+				TheAI->pathfinder()->adjustToPossibleDestination(getObject(), getPathfindLocoProps(), &safePosition);
 				aiMoveToPosition( &safePosition, CMD_FROM_AI );
 			}
 			if (aiOther->isIdle()) {
-				TheAI->pathfinder()->adjustToPossibleDestination(other, aiOther->getLocomotorSet(),
+				TheAI->pathfinder()->adjustToPossibleDestination(other, aiOther->getPathfindLocoProps(),
 					&otherPos);
 				aiOther->aiMoveToPosition( &otherPos, CMD_FROM_AI);
 			}
@@ -1978,7 +1948,7 @@ Bool AIUpdateInterface::canComputeQuickPath()
 	Bool landBound = FALSE;
 	// Note - if a truck happens to pop into the air and gets a move to command, it still
 	// needs to pathfind.  So only skip pathfinding for airborne things that can fly... jba.
-	if (!(m_locomotorSet.getValidSurfaces() & LOCOMOTORSURFACE_AIR))
+	if (!(getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR))
   {
 		landBound = TRUE;
 	}
@@ -2082,7 +2052,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	Path *theNewPath = nullptr;
 	TheAI->pathfinder()->setIgnoreObstacleID(getIgnoredObstacleID());
 	Coord3D originalDestination = *destination;
-	LocomotorSurfaceTypeMask surfaces = m_locomotorSet.getValidSurfaces();
+	LocomotorSurfaceTypeMask surfaces = getLocomotorSetValidSurfaces();
 	if (!m_isFinalGoal && TheAI->pathfinder()->isLinePassable(getObject(), surfaces,
 			getObject()->getLayer(), *getObject()->getPosition(), originalDestination, false, true))
 	{
@@ -2090,7 +2060,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	}
 
 	PathfindLayerEnum destinationLayer = TheTerrainLogic->getLayerForDestination(destination);
-	if (TheAI->pathfinder()->validMovementPosition(getObject()->getCrusherLevel() > 0, destinationLayer, m_locomotorSet, destination) == FALSE)
+	if (TheAI->pathfinder()->validMovementPosition(getObject()->getCrusherLevel() > 0, destinationLayer, getPathfindLocoProps(), destination) == FALSE)
 	{
 		const Bool s_invalidGoalOld = GGC_LOGIC_ENV("GGC_NAVMESH_INVALIDGOAL_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_INVALIDGOAL_OLD")[0] == '1';
 		if (!s_invalidGoalOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
@@ -2126,7 +2096,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 			if (theNewPath == nullptr && !s_pocketExitOld && getIgnoredObstacleID() != INVALID_ID
 				&& TheNavMesh->findPocketExit(getObject(), getObject()->getPosition(), destination, &exitPos))
 			{
-				Path *out = pathServices->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), &exitPos);
+				Path *out = pathServices->findPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(), &exitPos);
 				if (out != nullptr && out->getFirstNode() != nullptr)
 				{
 					Bool onNearest = FALSE;
@@ -2151,15 +2121,15 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 		if (theNewPath == nullptr)
 		{
 			if (m_isBlockedAndStuck)
-				theNewPath = pathServices->patchPath(getObject(), m_locomotorSet, getPath(), m_isBlockedAndStuck);
+				theNewPath = pathServices->patchPath(getObject(), getPathfindLocoProps(), getPath(), m_isBlockedAndStuck);
 			else
-				theNewPath = pathServices->findPath(getObject(), m_locomotorSet, getObject()->getPosition(), destination);
+				theNewPath = pathServices->findPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(), destination);
 		}
 	}
 
 	if (theNewPath == nullptr && m_path == nullptr)
 	{
-		theNewPath = pathServices->findClosestPath(getObject(), m_locomotorSet, getObject()->getPosition(),
+		theNewPath = pathServices->findClosestPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(),
 			destination, m_isBlockedAndStuck, 0.0f, FALSE);
 		m_retryPath = true;
 	}
@@ -2169,7 +2139,7 @@ Bool AIUpdateInterface::computePath( PathfindServicesInterface *pathServices, Co
 	{
 		destroyPath();
 		m_path = theNewPath;
-		if (getCurLocomotor() && getCurLocomotor()->isUltraAccurate())
+		if (isCurLocomotorUltraAccurate())
 			theNewPath->updateLastNode(&originalDestination);
 		setLocomotorGoalPositionOnPath();
 		if (!getObject()->isKindOf(KINDOF_NO_COLLIDE))
@@ -2215,7 +2185,7 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 	Bool landBound = FALSE;
 	// Note - if a truck happens to pop into the air and gets a move to command, it still
 	// needs to pathfind.  So only skip pathfinding for airborne things that can fly... jba.
-	if (!(m_locomotorSet.getValidSurfaces() & LOCOMOTORSURFACE_AIR))
+	if (!(getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR))
   {
 		landBound = TRUE;
 	}
@@ -2292,10 +2262,7 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 		// has been modified to let it approach the object, so just approach the target position.	jba.
 		Coord3D tmp = *victimPos;
 		destroyPath();
-		if (this->getCurLocomotor())
-		{
-			getCurLocomotor()->setNoSlowDownAsApproachingDest(TRUE);
-		}
+		setCurLocomotorNoSlowDownAsApproachingDest(TRUE);
 		Bool ok = computePath(pathServices, &tmp);
 		if (m_path==nullptr) return false;
 		Real dx, dy;
@@ -2375,7 +2342,8 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 			const Coord3D T = localVictimPos;
 			Coord3D S = *source->getPosition();
 			S.z = T.z;
-			Real trail = m_curLocomotor != nullptr ? m_curLocomotor->getRA3AttackPathTrailDistance() : 0.0f;
+			RA3Locomotor *ra3Loco = ra3 != nullptr ? ra3->getRA3CurLocomotor() : nullptr;
+			Real trail = ra3Loco != nullptr ? ra3Loco->getRA3AttackPathTrailDistance() : 0.0f;
 			if (trail < 1.0f)
 				trail = 1.0f;
 			Region3D extent;
@@ -2399,8 +2367,8 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 			}
 			else
 			{
-				const Real lo = m_curLocomotor != nullptr ? m_curLocomotor->getRA3AttackPathTrailMinScale() : 1.0f;
-				const Real hi = m_curLocomotor != nullptr ? m_curLocomotor->getRA3AttackPathTrailMaxScale() : 1.0f;
+				const Real lo = ra3Loco != nullptr ? ra3Loco->getRA3AttackPathTrailMinScale() : 1.0f;
+				const Real hi = ra3Loco != nullptr ? ra3Loco->getRA3AttackPathTrailMaxScale() : 1.0f;
 				const Real k = hi - lo > 0.0f ? GameLogicRandomValueReal(lo, hi) : hi;
 				const Real d = sqrtf(d2);
 				E.x = T.x + tx / d * k * trail;
@@ -2426,8 +2394,8 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 			m_pathTimestamp = TheGameLogic->getFrame();
 			m_blockedFrames = 0;
 			m_isBlockedAndStuck = FALSE;
-			if (getCurLocomotor())
-				getCurLocomotor()->ra3NewPath(getObject(), m_path);
+			if (ra3Loco != nullptr)
+				ra3Loco->ra3NewPath(getObject(), m_path);
 			return TRUE;
 		}
 
@@ -2438,7 +2406,7 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 		const Bool circlesPathOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLES_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLES_PATH_OLD")[0] == '1';
 		const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI(this);
 		const Bool atTarget = TheGlobalData->m_ra3Only && !circlesPathOld && jet && jet->friend_ra3CirclesForAttack() &&
-		                      getCurLocomotor() && getCurLocomotor()->getMinSpeed() > 0;
+		                      hasCurLocomotor() && getCurLocomotorMinSpeed() > 0;
 		if (!atTarget)
 			weapon->computeApproachTarget(getObject(), victim, &localVictimPos, 0, localVictimPos);
 		//DEBUG_ASSERTCRASH(weapon->isGoalPosWithinAttackRange(getObject(), &localVictimPos, victim, victimPos, nullptr),
@@ -2482,7 +2450,7 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 		TheAI->pathfinder()->setIgnoreObstacleID( getIgnoredObstacleID() );
 
 		// compute a ground-based path
-		m_path = pathServices->findAttackPath( getObject(), m_locomotorSet, getObject()->getPosition(),
+		m_path = pathServices->findAttackPath( getObject(), getPathfindLocoProps(), getObject()->getPosition(),
 			victim, &localVictimPos, weapon);
 		if (m_path) {
 			Coord3D goal = *m_path->getLastNode()->getPosition();
@@ -2494,8 +2462,8 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 				goal.sub(objPos);
 				if (goal.length()<3*PATHFIND_CELL_SIZE_F) {
 					destroyPath();
-					TheAI->pathfinder()->adjustDestination(getObject(), m_locomotorSet, &objPos);
-					m_path = pathServices->findClosestPath(getObject(), m_locomotorSet, getObject()->getPosition(),
+					TheAI->pathfinder()->adjustDestination(getObject(), getPathfindLocoProps(), &objPos);
+					m_path = pathServices->findClosestPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(),
 								&objPos, false, 0.2f, true );
 				}
 				if (m_path==nullptr) {
@@ -2504,14 +2472,10 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 			}
 			goal = *m_path->getLastNode()->getPosition();
 			TheAI->pathfinder()->updateGoal(getObject(), &goal, TheTerrainLogic->getLayerForDestination(&goal));
-			// OpenCNC (Red Alert 3, IDA round 15, 15.2.2: 82B930) the attack point behind it: with the target ahead (its
-			// direction and the facing's dot product > 0) and the point chosen more than 135 degrees (3 x CB1A5C, pi/4) off
-			// the facing, one whose locomotor can reverse goes there backwards (a minimum range: a V4 backing off from
-			// what is too near in front). Nothing here clears it (a move done does). GGC_RA3_ATTACK_REVERSE_OLD=1: not
 			const Bool attackReverseOld = GGC_LOGIC_ENV("GGC_RA3_ATTACK_REVERSE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_REVERSE_OLD")[0] == '1';
-			// (rules 4, M2: not with the new mover, RA3Mover::handles)
-			if (!attackReverseOld && OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3 && m_curLocomotor &&
-			    m_curLocomotor->ra3CanReverseMove() && !RA3Mover::handles(getObject(), m_curLocomotor))
+			RA3Locomotor *ra3Loco = ra3 != nullptr ? ra3->getRA3CurLocomotor() : nullptr;
+			if (!attackReverseOld && OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3 && ra3Loco &&
+			    ra3Loco->ra3CanReverseMove() && !RA3Mover::handles(getObject(), ra3Loco))
 			{
 				const Coord3D *me = getObject()->getPosition();
 				const Real fx = Cos(getObject()->getOrientation()), fy = Sin(getObject()->getOrientation());
@@ -2545,8 +2509,8 @@ Bool AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServic
 	m_isBlockedAndStuck = FALSE;
 	//CRCDEBUG_LOG(("AIUpdateInterface::computeAttackPath() done"));
 	// OpenCNC (IDA round 14, 14.4.1) Red Alert 3: a path with straight lines stops it if too sharp a step ahead
-	if (m_path && getCurLocomotor())
-		getCurLocomotor()->ra3NewPath(getObject(), m_path);
+	if (m_path && ra3 != nullptr && ra3->getRA3CurLocomotor())
+		ra3->getRA3CurLocomotor()->ra3NewPath(getObject(), m_path);
 	if (m_path)
 		return TRUE;
 
@@ -2635,8 +2599,8 @@ Bool AIUpdateInterface::isPathAvailable( const Coord3D *destination ) const
 	// (GZ5 B, rules 4) the contact weapon's spot by 6AF940 (STAND-IN: how the original's contact weapon finds its spot is not
 	// known, a round 32 question); GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path
 	if( Pathfinder::ra3GZQuick2New() )
-		return TheAI->pathfinder()->ra3QuickReach( "isPathAvailable", getObject(), m_locomotorSet, myPos, destination );
-	return TheAI->pathfinder()->gzNotedQuick( "AIUpdateInterface::isPathAvailable", m_locomotorSet, myPos, destination );	// (GZ2)
+		return TheAI->pathfinder()->ra3QuickReach( "isPathAvailable", getObject(), getPathfindLocoProps(), myPos, destination );
+	return TheAI->pathfinder()->gzNotedQuick( "AIUpdateInterface::isPathAvailable", getPathfindLocoProps(), myPos, destination );	// (GZ2)
 
 }
 
@@ -2654,11 +2618,11 @@ Bool AIUpdateInterface::isQuickPathAvailable( const Coord3D *destination ) const
 	const Coord3D *myPos = getObject()->getPosition();
 
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
-	return TheAI->pathfinder()->clientSafeQuickDoesPathExist(m_locomotorSet, myPos, destination);
+	return TheAI->pathfinder()->clientSafeQuickDoesPathExist(getPathfindLocoProps(), myPos, destination);
 #else
 	Pathfinder::GZTag gzTag( Pathfinder::GZT_ISQUICKPATH );	// (GZ5 gzreads)
 	TheAI->pathfinder()->gzNoted( "AIUpdateInterface::isQuickPathAvailable" );	// (GZ2)
-	return TheAI->pathfinder()->clientSafeQuickDoesPathExistForUI(m_locomotorSet, myPos, destination);
+	return TheAI->pathfinder()->clientSafeQuickDoesPathExistForUI(getPathfindLocoProps(), myPos, destination);
 #endif
 
 }
@@ -2669,44 +2633,7 @@ Bool AIUpdateInterface::isQuickPathAvailable( const Coord3D *destination ) const
 //-------------------------------------------------------------------------------------------------
 Bool AIUpdateInterface::isValidLocomotorPosition(const Coord3D* pos) const
 {
-	return TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, getObject()->getLayer(), m_locomotorSet, pos );
-}
-
-//-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E255 12-13, the fourth cycle's no. 5: MOVER_IMMOBILE; R51-86, r51_result_C-cont2, R51C-86-3, E2: 7DCFD0, the AI's
-	move each frame (AI vt+0x3D0), 7DD01F-7DD061 after its KindOf 4 test: status 51 IMMOBILE -> 1, no move; 52 IMMOBILE_ALLOW_ROTATE (53
-	PAUSING the same) -> 1 unless the locomotor's goal (AI+0x224) is 3, the angle; E274 12-18, R52-49, E2: 7DCFD0 returns 1 immediately
-	leaving locomotor speed +0x38 intact with no friction slide -- E255-D1 promoted final) TRUE: doLocomotor does not move obj this frame: a Red
-	Alert 3 game of rules 4 with GGC_RA3_MOVER_IMMOBILE_OLD not 1, obj with Red Alert 3's status 51, or with 52 and its goal not an angle
-	(turning: m_locomotorGoalType ANGLE; GGC_RA3_MOVER_IMMOBILE_ROTATE_OLD=1: 52 not looked at). 53 PAUSING is our RA3Push's pause
-	(RA3Push::beforeStep: no path step), not looked at here. GGC_RA3_MOVER_IMMOBILE_LOG=1: [moverimmobile] each frame it holds one
-	(prints only) */
-static Bool ra3MoverImmobileHolds(const Object *obj, Bool turning)
-{
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVER_IMMOBILE_OLD");
-	if (old != nullptr && old[0] == '1')
-		return FALSE;
-	static const Int immobile = RA3WeaponStatuses::statusIndex("IMMOBILE");
-	static const Int allowRotate = RA3WeaponStatuses::statusIndex("IMMOBILE_ALLOW_ROTATE");
-	Int held = 0;
-	if (immobile >= 0 && RA3WeaponStatuses::isOn(obj, immobile))
-		held = 51;
-	else if (!turning && allowRotate >= 0 && RA3WeaponStatuses::isOn(obj, allowRotate))
-	{
-		const char *rotateOld = GGC_LOGIC_ENV("GGC_RA3_MOVER_IMMOBILE_ROTATE_OLD");
-		if (!(rotateOld != nullptr && rotateOld[0] == '1'))
-			held = 52;
-	}
-	if (held == 0)
-		return FALSE;
-	static const Bool log = getenv("GGC_RA3_MOVER_IMMOBILE_LOG") != nullptr && getenv("GGC_RA3_MOVER_IMMOBILE_LOG")[0] == '1';
-	if (log)
-		fprintf(stderr, "[moverimmobile] f%u %u %s: status %d, no move this frame\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
-			obj->getTemplate()->getName().str(), (int)held);
-	return TRUE;
+	return TheAI->pathfinder()->validMovementPosition( getObject()->getCrusherLevel()>0, getObject()->getLayer(), getPathfindLocoProps(), pos );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2717,72 +2644,14 @@ DECLARE_PERF_TIMER(doLocomotor)
 UpdateSleepTime AIUpdateInterface::doLocomotor()
 {
 	USE_PERF_TIMER(doLocomotor)
-	RA3AIUpdateInterface *const ra3 = RA3AIUpdateInterface::fromAI(this);
 
 	if (getObject()->isKindOf(KINDOF_IMMOBILE))
 		return UPDATE_SLEEP_FOREVER;
 
-	if (RA3LiftObjectUpdate::isCrashingAirborne(getObject()))
-	{
-		if (PhysicsBehavior *phys = getObject()->getPhysics())
-		{
-			phys->scrubVelocity2D(0.0f);
-			phys->scrubVelocityZ(0.0f);
-		}
-		if (ra3 != nullptr && ra3->m_ra3Mover != nullptr)
-			ra3->m_ra3Mover->ra3HoverStop();
-		return UPDATE_SLEEP_NONE;
-	}
-
-	// OpenCNC (rules 4, E255 12-13, the fourth cycle's no. 5: MOVER_IMMOBILE; R51-86, 7DCFD0 7DD01F-7DD061, E2) Red Alert 3's status 51
-	// IMMOBILE (52 IMMOBILE_ALLOW_ROTATE unless turning): no move this frame (ra3MoverImmobileHolds); the move under way is kept (86
-	// holds while immobile, RA3FsmTable ra3Immobile: the original's 813800), so an Athena whose shield goes up on the move stops from the
-	// next frame and drives on to its goal once the shield is down (R51C-86-4; the playtest of 12-13 item 4). STAND-IN: no step at all
-	// this frame, its speed kept for the next (how far the original's physics carries a unit its mover does not step: E0, round 52).
-	// GGC_RA3_MOVER_IMMOBILE_OLD=1: moved, as before. (E255 phase B, e255pk1: miner_h0, E3 ours) held with no goal (a miner unloading at a
-	// refinery, 52): the h0 drop locoUpdate_maintainCurrentPosition made each frame (778800, E197 MOVER_H0_CLEAR) still made, else the
-	// facing its path's first node took before the dock lasts into the next path and the miner swings out of the refinery (-69 -53 -45,
-	// the original's 1922 in t35d drives straight, E3). STAND-IN: which of the original's steps drops Loc64 0x2000 while 7DCFD0 holds a
-	// docked miner is E0 (E255-D8)
-	// (E265 12-16, a comment; R52A-42, E2: 7DCFD0 returning 1 leaves the position as it is that frame, no slide, the locomotor's speed
-	// kept: the "no step at all" above is the original's, E255-D1 final)
-	if (ra3MoverImmobileHolds(getObject(), m_locomotorGoalType == ANGLE))
-	{
-		// OpenCNC (rules 4, E265 12-16, the fifth cycle's no. 1: H0_CLEAR_NOW; R52TA-19, r52_result_TA 8, E2 + E3: nothing clears Loc64
-		// 0x2000 while a miner is docked (52); the 86 of its way out clears it at its enter, 8136B0 -> 6FAA30, before that frame's step)
-		// E255-D8's drop here is not the original's: gone, RA3Mover::ra3StartMove drops it at the move's start.
-		// GGC_RA3_H0_CLEAR_NOW_OLD=1: the STAND-IN above, as before
-		if (m_locomotorGoalType == NONE && ra3 != nullptr && ra3->m_ra3Mover != nullptr && RA3Mover::h0ClearOn(getObject()) && !RA3Mover::h0ClearNowOn(getObject()))
-			ra3->m_ra3Mover->ra3H0Drop();
-		if (Pathfinder::ra3Rules4Game() &&
-		    !(GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD") && GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD")[0] == '1') &&
-		    !RA3Mover::wingSpeedCarry(getObject()))
-		{
-			if (PhysicsBehavior *phys = getObject()->getPhysics())
-				phys->scrubVelocity2D(0.0f);
-			if (ra3 != nullptr && ra3->m_ra3Mover != nullptr && getObject()->isDisabledByType(DISABLED_HELD))
-				ra3->m_ra3Mover->ra3HoverStop();
-		}
-		return UPDATE_SLEEP_NONE;
-	}
-
 	chooseGoodLocomotorFromCurrentSet();
 
-	// OpenCNC nav redesign P1: the moving unit takes part in the ORCA steering
-	// pass (flag off: at once; the entry drops again when the path is gone).
-	// (rules 4, M3 item 2: not an object with Red Alert 3's pushing, RA3Push::active: one kind of avoidance)
-	if (TheSteering && m_path && getObject()->getLayer() == LAYER_GROUND && !RA3Push::active(getObject()))
+	if (TheSteering && m_path && getObject()->getLayer() == LAYER_GROUND)
 		TheSteering->registerUnit(getObject());
-	// (rules 4, M3) a STAND-IN, KEPT (M3 commit D2): a moving crusher on the ground asks the idle friends just ahead to
-	// give way (ra3ForwardYield; 77C090 is a gate's, round 18). Round 20 A (20.4, item 7, E1) found the original's asking
-	// mechanism: 694930's walk of a new path's footprint (Pathfinder::moveAlliesRA3), no crush or type test; the crush
-	// notifier is unused in Red Alert 3's data. But that mechanism alone loses test11 S2's step-aside (E3: c2 steps ~42
-	// aside with the tank ~35 away; without this stand-in the Hammer pushes c2, 2026-11-05): something else in the
-	// original produces S2 (asked in IDA round 22). Kept by default; GGC_RA3_FOOTPRINT_YIELD_ON=1: item 7 instead (from
-	// rules 3 on: RA3Push::rules3Up). test12 G's lunge is still open (20.4.1)
-	if (m_path && isMoving() && getObject()->isKindOf(KINDOF_VEHICLE) && !getObject()->isKindOf(KINDOF_AIRCRAFT)
-		&& isDoingGroundMovement() && ra3 != nullptr && ra3->ra3YieldOn() && (!RA3AIUpdateInterface::ra3FootprintYieldOn() || !RA3Push::rules3Up(getObject())))
-		ra3->ra3ForwardYield();
 
 	if (m_isBlocked)
 	{
@@ -2802,10 +2671,7 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 	{
 		m_curLocomotor->setPhysicsOptions(getObject());
 
-		// OpenCNC (rules 4, E153 12-05, package 9: LC-5 / M-20; 7DCFD0: !AI+1086 || the current locomotor's +371, E1 dlayer37) the dead's
-		// locomotor goes on with Red Alert 3's LocomotorWorksWhenDead too (Locomotor::ra3LocoDeadOn; GGC_RA3_LOCODEAD_OLD=1: not)
-		if (isAiInDeadState() && !m_curLocomotor->getLocomotorWorksWhenDead() &&
-			!(Locomotor::ra3LocoDeadOn() && m_curLocomotor->getRA3LocomotorWorksWhenDead()))
+		if (isAiInDeadState() && !m_curLocomotor->getLocomotorWorksWhenDead())
 		{
 			// now it's over, I'm dead, and I haven't done anything that I want,
 			// or, I'm still alive, and there's nothing I want to do
@@ -2816,11 +2682,6 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 			{
 				case POSITION_EXPLICIT:
 					{
-						// (P-D PF-07 (1); 7DD2B0, E1: STAND-IN, no case seen) under rules 4 the direct move takes 85F8C0's layer of
-						// its own place each frame, no gate; GGC_RA3_UNIT_LAYER_OLD=1: not (as before)
-						if (RA3BridgeBuilderBehavior::buildsBridges() && Pathfinder::ra3Rules4Game() && !Pathfinder::ra3UnitLayerOld() &&
-							m_curLocomotor != nullptr && RA3Mover::handles(getObject(), m_curLocomotor))
-							TheAI->pathfinder()->ra3DirectLayer(getObject());
 						Real speed = m_desiredSpeed;
 						Real myMaxSpeed = m_curLocomotor->getMaxSpeedForCondition(getObject()->getBodyModule()->getDamageState());
 						if( speed == FAST_AS_POSSIBLE || speed > myMaxSpeed )
@@ -2833,29 +2694,6 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 
 				case POSITION_ON_PATH:
 					{
-						// OpenCNC (rules 4, M2): Red Alert 3's mover (physics' mover part on, a first-batch locomotor:
-						// RA3Mover::handles) moves it on its path: 7DCFD0's path case, then 7D7BA0 (doRA3MoverStep)
-						// (S-E3 = r26 D W-2 / W-3, E1: 7DCFD0's path case -> 7D7BA0 -> 7C1C30 for Appearance WINGS too) a winged one on
-						// the mover (RA3Mover::wingsOn) follows its path by the mover as well (ours counts no aircraft as "ground
-						// movement", 6EFC10's question for other parts); GGC_RA3_W_PATH_OLD=1: its path by Zero Hour's flight, as
-						// 11-10's W (only the hold on the mover)
-						const Bool ra3WingsPath = !isDoingGroundMovement() && RA3Mover::wingsOn(getObject()) &&
-							!(GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_W_PATH_OLD")[0] == '1');
-						// OpenCNC (rules 4, E181 12-06, the aircraft move package; GGC_RA3_HOVER_FLY_MOVER_OLD) a HOVER flier in the air
-						// (RA3Mover::hoverFlyOn) follows its path by the mover too (7DCFD0's path case -> 7D7BA0 -> 79CFA0)
-						if (ra3 != nullptr && getPath() && !isDoingGroundMovement() && RA3Mover::hoverFlyOn(getObject(), m_curLocomotor))
-						{
-							ra3->doRA3MoverStep(blocked);
-							m_doFinalPosition = FALSE;
-							break;
-						}
-						const Bool ra3NoPhysPath = getObject()->getPhysics() == nullptr && Locomotor::ra3NoPhysicsMoverOn();
-						if (ra3 != nullptr && getPath() && (isDoingGroundMovement() || ra3WingsPath || ra3NoPhysPath) && RA3Mover::handles(getObject(), m_curLocomotor))
-						{
-							ra3->doRA3MoverStep(blocked);
-							m_doFinalPosition = FALSE;
-							break;
-						}
 						if (!getPath())
 						{
 							if (m_waitingForPath)
@@ -2874,20 +2712,16 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 						Real onPathDistToGoal;
 						if (!isDoingGroundMovement())
 						{
-							// airborne locomotor.  Get the goal and distance direct to the goal, don't consider obstacles.
 							onPathDistToGoal = getPath()->computeFlightDistToGoal(getObject()->getPosition(), goalPos);
 						}
 						else
 						{
-							// Compute the actual goal position along the path to move towards.  Consider
-							// obstacles, and follow the intermediate path points.
 							ClosestPointOnPathInfo info;
 							CRCDEBUG_LOG(("AIUpdateInterface::doLocomotor() - calling computePointOnPath() for %s",
 								DebugDescribeObject(getObject()).str()));
-							getPath()->computePointOnPath(getObject(), m_locomotorSet, *getObject()->getPosition(), info);
+							getPath()->computePointOnPath(getObject(), getPathfindLocoProps(), *getObject()->getPosition(), info);
 							onPathDistToGoal = info.distAlongPath;
 							goalPos = info.posOnPath;
-							// layer is a possible bridge in the path.  Check & set the layer if applicable.
 							TheAI->pathfinder()->updateLayer(getObject(), info.layer);
 						}
 
@@ -2919,8 +2753,6 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 							}
 						}
 
-						// OpenCNC (B2, pathfinding bug 1): the steering's solved velocity
-						// bends the goal and caps the speed; the locomotor drives as always
 						if (TheSteering != nullptr && isDoingGroundMovement())
 							TheSteering->steerLocomotorGoal(getObject(), goalPos, speed);
 
@@ -2944,10 +2776,6 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 						{
 							Coord3D pos = *getObject()->getPosition();
 							Bool onGround = !getObject()->isAboveTerrain() && getObject()->getLayer() == LAYER_GROUND;
-							// OpenCNC (Red Alert 3): a ship on the sea stays at its height there, not on the sea's floor
-							Real seaZ;
-							if (onGround && m_curLocomotor->getSeaLevelZ(pos.x, pos.y, &seaZ))
-								onGround = FALSE;
 							Real dx = m_finalPosition.x - pos.x;
 							Real dy = m_finalPosition.y - pos.y;
 							Real dSqr = dx*dx+dy*dy;
@@ -2983,11 +2811,10 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
 			m_blockedFrames = 1;
 		}
 
-		// OpenCNC (rules 4, LC-1) the AirborneTarget flag (and the armor flag AIRBORNE) after our movement for the frame
-		// (ra3AirborneTargetStep, the same as here before): here unless rules 4 sets it before the move (update(),
-		// GGC_RA3_AIRBORNE_ATH_OLD unset)
-		if (!RA3AIUpdateInterface::ra3AirborneAthOn())
-			RA3AIUpdateInterface::ra3AirborneTargetStep(getObject(), m_curLocomotor);
+		if( getObject()->getHeightAboveTerrain() > m_curLocomotor->getAirborneTargetingHeight() )
+			getObject()->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
+		else
+			getObject()->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_AIRBORNE_TARGET ) );
 
 		m_curMaxBlockedSpeed = FAST_AS_POSSIBLE;
 	}
@@ -3086,18 +2913,18 @@ Bool AIUpdateInterface::isDoingGroundMovement() const
     return TRUE; // an unmanned helicopter gets grounded, eventually.
   }
 
-	if (m_locomotorSet.getValidSurfaces() == LOCOMOTORSURFACE_AIR)
+	if (getLocomotorSetValidSurfaces() == LOCOMOTORSURFACE_AIR)
 	{
 		return FALSE;  // air only loco.
 	}
 
-	if (m_curLocomotor == nullptr)
+	if (!hasCurLocomotor())
 	{
 		return FALSE;	// No loco, so we aren't moving.
 	}
 
 	// Cur loco is air, so not ground.
-	if (m_curLocomotor->getLegalSurfaces() & LOCOMOTORSURFACE_AIR)
+	if (getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR)
 	{
 		return FALSE;
 	}
@@ -3128,20 +2955,21 @@ destinations, and this routine identifies non-ground units that should unstack. 
 
 Bool AIUpdateInterface::isAircraftThatAdjustsDestination() const
 {
-	if (m_curLocomotor == nullptr)
+	if (!hasCurLocomotor())
 	{
 		return FALSE;	// No loco, so we aren't moving.
 	}
 
-	if (m_curLocomotor->getAppearance() == LOCO_HOVER)
+	const LocomotorAppearance app = getCurLocomotorAppearance();
+	if (app == LOCO_HOVER)
 	{
 		return TRUE;	// Hover adjusts.
 	}
-	if (m_curLocomotor->getAppearance() == LOCO_WINGS)
+	if (app == LOCO_WINGS)
 	{
 		return TRUE; // wings adjusts.
 	}
-	if (m_curLocomotor->getAppearance() == LOCO_THRUST)
+	if (app == LOCO_THRUST)
 	{
 		return FALSE; // thrust doesn't adjust.
 	}
@@ -3158,7 +2986,7 @@ Bool AIUpdateInterface::getTreatAsAircraftForLocoDistToGoal() const
 		// We are following a waypoint or other multiple point path, so use the "easy" success criteria.
 		treatAsAircraft = TRUE;
 	}
-	if (m_curLocomotor && m_curLocomotor->getAppearance() == LOCO_HOVER)
+	if (hasCurLocomotor() && getCurLocomotorAppearance() == LOCO_HOVER)
 	{
 		// Hovercrafts are very sloppy.  So use aircraft tests for distance to goal.  jba.
 		treatAsAircraft = TRUE;
@@ -3181,12 +3009,12 @@ Real AIUpdateInterface::getLocomotorDistanceToGoal()
 				DEBUG_CRASH(("must have a path here (getLocomotorDistanceToGoal)"));
 				return 0.0f;
 			}
-			else if (!m_curLocomotor)
+			else if (!hasCurLocomotor())
 			{
 				//DEBUG_LOG(("no locomotor here, so no dist. (this is ok.)"));
 				return 0.0f;
 			}
-			else if( m_curLocomotor->isCloseEnoughDist3D() || getObject()->isKindOf(KINDOF_PROJECTILE))
+			else if( isCurLocomotorCloseEnoughDist3D() || getObject()->isKindOf(KINDOF_PROJECTILE))
 			{
 				const Object *me = getObject();
 				const Coord3D *dest = getGoalPosition();
@@ -3209,7 +3037,7 @@ Real AIUpdateInterface::getLocomotorDistanceToGoal()
 					// Ground based locomotor.
 					ClosestPointOnPathInfo info;
 					CRCDEBUG_LOG(("AIUpdateInterface::getLocomotorDistanceToGoal() - calling computePointOnPath() for object %d", getObject()->getID()));
-					getPath()->computePointOnPath(getObject(), m_locomotorSet, *getObject()->getPosition(), info);
+					getPath()->computePointOnPath(getObject(), getPathfindLocoProps(), *getObject()->getPosition(), info);
 					goalPos = info.posOnPath;
 					dist = info.distAlongPath;
 				}
@@ -3932,7 +3760,7 @@ UpdateSleepTime AIUpdateInterface::updateAttackingLocomotorSet()
 	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)
 		if (const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)i))
 			lastShot = max(lastShot, w->getLastShotFrame());
-	const UnsignedInt until = lastShot + (m_curLocomotor ? m_curLocomotor->getResubmergeDelay() : 0);
+	const UnsignedInt until = lastShot + getCurLocomotorResubmergeDelay();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now >= until)
 	{
@@ -5339,7 +5167,7 @@ UnsignedInt AIUpdateInterface::getMoodMatrixValue() const
 		}
 	}
 
-	if (getLocomotorSet().getValidSurfaces() & LOCOMOTORSURFACE_AIR)
+	if (getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR)
 	{
 		returnVal |= MM_UnitType_Air;
 	}

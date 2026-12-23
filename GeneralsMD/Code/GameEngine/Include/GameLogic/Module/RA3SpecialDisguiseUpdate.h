@@ -28,29 +28,29 @@
 #include "Common/AsciiString.h"
 #include "Common/DisabledTypes.h"
 #include "GameClient/Drawable.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
 
 #include <vector>
 
-class FXList;
+class RA3FXList;
 class Player;
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3SpecialDisguiseUpdateModuleData : public UpdateModuleData
 {
 public:
-	const SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
+	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	UnsignedInt m_unpackTime = 0;           ///< frames
 	AsciiString m_propDisguise;
 	Real m_propScanRadius = 0.0f;
 	std::vector<std::pair<Int, AsciiString>> m_terrainDisguise;
 	UnsignedInt m_autoDelay = 30;           ///< frames
 	std::vector<AsciiString> m_preventStatus;
-	const FXList *m_disguiseFX = nullptr;
-	const FXList *m_disguiseRevealFX = nullptr;
+	const RA3FXList *m_disguiseFX = nullptr;
+	const RA3FXList *m_disguiseRevealFX = nullptr;
 	Real m_friendlyOpacityMin = 0.5f;
 	UnsignedInt m_disguiseTransitionFrames = LOGICFRAMES_PER_SECOND / 2;
 	UnsignedInt m_disguiseRevealTransitionFrames = LOGICFRAMES_PER_SECOND / 2;
@@ -62,7 +62,8 @@ public:
 //-------------------------------------------------------------------------------------------------
 Bool ra3DisguiseByMachine( const Object *obj );
 
-class RA3SpecialDisguiseUpdate : public SpecialPowerUpdateModule
+class RA3SpecialDisguiseUpdate : public UpdateModule,
+                                 public RA3SpecialPowerUpdateInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SpecialDisguiseUpdate, "RA3SpecialDisguiseUpdate" )
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3SpecialDisguiseUpdate, RA3SpecialDisguiseUpdateModuleData )
@@ -71,20 +72,14 @@ public:
 	RA3SpecialDisguiseUpdate( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	virtual SpecialPowerUpdateInterface *getSpecialPowerUpdateInterface() override { return this; }
-
-	// SpecialPowerUpdateInterface
-	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
+	// RA3SpecialPowerUpdateInterface
+	virtual Bool initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj,
 		const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	virtual Bool isSpecialAbility() const override { return TRUE; }
 	virtual Bool isSpecialPower() const override { return TRUE; }
 	virtual Bool isActive() const override { return m_target != INVALID_ID; }
-	virtual CommandOption getCommandOption() const override { return (CommandOption)0; }
-	virtual Bool doesSpecialPowerHaveOverridableDestinationActive() const override { return FALSE; }
-	virtual Bool doesSpecialPowerHaveOverridableDestination() const override { return FALSE; }
-	virtual void setSpecialPowerOverridableDestination( const Coord3D * ) override {}
-	virtual Bool isPowerCurrentlyInUse( const CommandButton * = nullptr ) const override { return m_target != INVALID_ID; }
-	Bool ra3IsForPower( const SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3SpecialDisguiseUpdateModuleData()->m_specialPowerTemplate == sp; }
+	virtual Bool isPowerCurrentlyInUse() const override { return m_target != INVALID_ID; }
+	Bool ra3IsForPower( const RA3SpecialPowerTemplate *sp ) const { return sp != nullptr && getRA3SpecialDisguiseUpdateModuleData()->m_specialPowerTemplate == sp; }
 
 	virtual UpdateSleepTime update() override;
 

@@ -37,9 +37,9 @@
 
 class AIUpdateInterface;
 class Object;
-class SpecialPowerModuleInterface;
+class RA3SpecialPowerModule;
+class RA3UpgradeTemplate;
 class ThingTemplate;	// (S-C2)
-class UpgradeTemplate;	// (S-C2)
 class Xfer;
 
 namespace RA3Orders
@@ -164,15 +164,15 @@ Bool aiSourceOld();
 /// GGC_RA3_AI_POWERLIST_OLD=1: at once, as 3515d0a7c
 Bool aiPowerListOn();
 /// the AI player's power orders (aiPowerListOn: kept; otherwise the module's call at once)
-void aiPlayerPower(Object *obj, SpecialPowerModuleInterface *spm, UnsignedInt commandOptions);
-void aiPlayerPowerAtObject(Object *obj, SpecialPowerModuleInterface *spm, Object *target, UnsignedInt commandOptions);
-void aiPlayerPowerAtLocation(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *pos, Real angle,
+void aiPlayerPower(Object *obj, RA3SpecialPowerModule *spm, UnsignedInt commandOptions);
+void aiPlayerPowerAtObject(Object *obj, RA3SpecialPowerModule *spm, Object *target, UnsignedInt commandOptions);
+void aiPlayerPowerAtLocation(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, Real angle,
 	UnsignedInt commandOptions);
 /// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md; 8A5670's 562 for NumTargets > 1, E1) the AI player's
 /// power at more places than one (the sweep's two): kept as one order (aiPowerListOn); checked as the original's 562 (only 83FA00's
-/// part when GGC_RA3_SP_MULTIPOINT_OLD is not 1); all of them to the power (ra3DoSpecialPowerAtPoints) when the path line is on
+/// part when GGC_RA3_SP_MULTIPOINT_OLD is not 1); all of them to the power (doSpecialPowerAtPoints) when the path line is on
 /// (GGC_RA3_SWEEP_PATHLINE_OLD not 1), else at the first, as before
-void aiPlayerPowerAtLocations(Object *obj, SpecialPowerModuleInterface *spm, const Coord3D *points, Int count,
+void aiPlayerPowerAtLocations(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *points, Int count,
 	UnsignedInt commandOptions);
 /// (rules 4, E149 12-05) a Red Alert 3 game of rules 4, GGC_RA3_AI_SWEEP_TWOPOINT_OLD and GGC_RA3_AI_PLAYERPOWER_SPOT_OLD not 1: the
 /// computer sends the sweep's two places, and SWP12's exception (SpecialPowerModule::s_ra3FromAI: one place made as before) is not set
@@ -201,8 +201,8 @@ Bool aiDeployBusyOn();
 Bool aiOtherListOn();
 /// (S-C2) ProductionUpdateInterface::queueCreateUnit at the factory with a new production id, or kept: TRUE for either
 Bool aiQueueUnit(Object *factory, const ThingTemplate *t);
-/// (S-C2) ProductionUpdateInterface::queueUpgrade at the building, or kept: TRUE for either
-Bool aiQueueUpgrade(Object *building, const UpgradeTemplate *u);
+/// (S-C2) RA3ProductionUpdate::queueRA3Upgrade at the building, or kept: TRUE for either
+Bool aiQueueUpgrade(Object *building, const RA3UpgradeTemplate *u);
 /// (S-C2) RA3ConstructionQueue::start at the yard, or kept: nullptr for either, else why not
 const char *aiYardStart(Object *yard, const ThingTemplate *t);
 /// (S-C2) RA3ConstructionQueue::place of the built one at the yard, or kept: nullptr for either, else why not

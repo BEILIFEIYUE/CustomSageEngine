@@ -79,11 +79,13 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/CC3Horde.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Object.h"
@@ -1067,8 +1069,18 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 			case GameMessage::MSG_DO_SPECIAL_POWER_AT_LOCATION:
 			case GameMessage::MSG_DO_SPECIAL_POWER_AT_OBJECT:
 			{
-				// OpenCNC (Red Alert 3, R5.12): by the power itself (Red Alert 3's have no type of their own)
-				if( TheGlobalData->m_ra3Only && info && info->m_specialPowerTemplate )
+				// OpenCNC (Red Alert 3, R5.12): by the standalone RA3 special power itself
+				if( TheGlobalData->m_ra3Only && info && info->m_ra3SpecialPowerTemplate )
+				{
+					RA3SpecialPowerModule *ra3sp = obj->getRA3SpecialPowerModule( info->m_ra3SpecialPowerTemplate );
+					if( ra3sp )
+					{
+						objectWithSound = obj;
+						soundToPlayPtr = &ra3sp->getInitiateSound();
+						skip = TRUE;
+					}
+				}
+				else if( TheGlobalData->m_ra3Only && info && info->m_specialPowerTemplate )
 				{
 					SpecialPowerModuleInterface *spmInterface = obj->getSpecialPowerModule( info->m_specialPowerTemplate );
 					if( spmInterface )
@@ -1309,8 +1321,8 @@ static Bool ra3UiEncloseVetoed( const Object *obj, const Coord3D *pos )
 		return FALSE;
 	const AIUpdateInterface *ai = obj->getAI();
 	const Bool isAir = obj->isKindOf( KINDOF_AIRCRAFT ) ||
-		( ai != nullptr && ai->getCurLocomotor() != nullptr && ( ai->getCurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
-		( ai != nullptr && ai->getCurLocomotor() == nullptr && ( ai->getLocomotorSet().getValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 );
+		( ai != nullptr && ai->hasCurLocomotor() && ( ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+		( ai != nullptr && !ai->hasCurLocomotor() && ( ai->getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 );
 	if( isAir )
 		return FALSE;
 	const Object *srcDome = RA3EncloseUpdate::domeAt( *obj->getPosition() );
@@ -1332,8 +1344,8 @@ static Bool ra3SelectionHasGroundOrNavalNonCloned()
 		if( obj == nullptr || !obj->isLocallyControlled() )
 			continue;
 		const AIUpdateInterface *ai = obj->getAI();
-		const Bool isAir = ( ai != nullptr && ai->getCurLocomotor() != nullptr && ( ai->getCurLocomotor()->getLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
-			( ai != nullptr && ai->getCurLocomotor() == nullptr && ( ai->getLocomotorSet().getValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+		const Bool isAir = ( ai != nullptr && ai->hasCurLocomotor() && ( ai->getCurLocomotorLegalSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
+			( ai != nullptr && !ai->hasCurLocomotor() && ( ai->getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0 ) ||
 			( ai == nullptr && obj->isKindOf( KINDOF_AIRCRAFT ) );
 		if( isAir )
 			continue;
@@ -1400,7 +1412,7 @@ static Bool ra3SelectionCanReach( const Coord3D *pos )
 				continue;
 			}
 		}
-		if( pf->ra3QuickReach( "ui", obj, ai->getLocomotorSet(), obj->getPosition(), pos, ignore ) )
+		if( pf->ra3QuickReach( "ui", obj, ai->getPathfindLocoProps(), obj->getPosition(), pos, ignore ) )
 			return TRUE;
 	}
 	return FALSE;
@@ -5169,6 +5181,25 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 				Object *pObject = pDraw->getObject();
 				if (!pObject)
 					continue;
+
+				if (RA3ExperienceTracker *ra3Et = pObject->getRA3ExperienceTracker())
+				{
+					if (!ra3Et->isTrainable())
+						continue;
+					VeterancyLevel oldVet = ra3Et->getVeterancyLevel();
+					VeterancyLevel newVet = oldVet;
+					if (t == GameMessage::MSG_META_DEBUG_GIVE_VETERANCY)
+					{
+						if (oldVet < LEVEL_LAST)
+							newVet = (VeterancyLevel)((Int)oldVet + 1);
+					}
+					else if (oldVet > LEVEL_FIRST)
+					{
+						newVet = (VeterancyLevel)((Int)oldVet - 1);
+					}
+					ra3Et->setVeterancyLevel(newVet);
+					continue;
+				}
 
 				ExperienceTracker *et = pObject->getExperienceTracker();
 				if (!et || !et->isTrainable())

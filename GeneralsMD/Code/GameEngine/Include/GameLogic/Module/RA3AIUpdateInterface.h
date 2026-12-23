@@ -25,12 +25,15 @@
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Locomotor.h"
+#include "GameLogic/RA3LocomotorSet.h"
+#include "GameLogic/RA3LocomotorTemplate.h"
 #include "GameLogic/RA3Push.h"
 #include <vector>
 
 class RA3JetAIUpdate;
 class RA3Mover;
-class SpecialPowerTemplate;
+class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class RA3AIUpdateModuleData : public AIUpdateModuleData
@@ -62,12 +65,15 @@ public:
 	Bool m_ra3WeaponSetActiveWhileBusy = FALSE;
 	Bool m_ra3HasWeaponSetActiveSpec = FALSE;
 	Int m_ra3DefaultLocomotorSet = LOCOMOTORSET_NORMAL;
+	RA3LocomotorSetTemplateMap m_ra3LocomotorSets;
 
 	RA3AIUpdateModuleData();
 
 	virtual Bool ra3IsFirstAIModuleData() const override { return m_ra3FirstAIModule; }
+	const RA3LocomotorSetTemplateVector *findRA3LocomotorSetVector(LocomotorSetType t) const;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
+	static void parseRA3LocomotorSet(INI *ini, void *instance, void *store, const void *userData);
 	static void parseRA3WeaponSetActive(INI *ini, void *instance, void *store, const void *userData);
 	static void parseRA3VisionRule(INI *ini, void *instance, void *store, const void *userData);
 };
@@ -107,6 +113,39 @@ public:
 	virtual void onObjectCreated() override;
 	virtual UpdateSleepTime update() override;
 	virtual void aiDoCommand(const AICommandParms *parms) override;
+
+	// Standalone 1:1 RA3 locomotor set & current locomotor
+	const RA3LocomotorSet &getRA3LocomotorSet() const { return m_ra3LocomotorSet; }
+	RA3LocomotorSet &friend_getRA3LocomotorSet() { return m_ra3LocomotorSet; }
+	const RA3Locomotor *getRA3CurLocomotor() const { return m_ra3CurLocomotor; }
+	RA3Locomotor *getRA3CurLocomotor() { return m_ra3CurLocomotor; }
+
+	virtual LocomotorSurfaceTypeMask getLocomotorSetValidSurfaces() const override { return m_ra3LocomotorSet.getValidSurfaces(); }
+	virtual Bool isLocomotorSetDownhillOnly() const override { return m_ra3LocomotorSet.isDownhillOnly(); }
+	virtual Bool hasCurLocomotor() const override { return m_ra3CurLocomotor != nullptr; }
+	virtual Real getCurLocomotorSpeed() const override;
+	virtual Real getCurLocomotorMaxSpeedForCondition(BodyDamageType condition) const override;
+	virtual Real getCurLocomotorMinSpeed() const override;
+	virtual Real getCurLocomotorPreferredHeight() const override;
+	virtual Real getCurLocomotorCloseEnoughDist() const override;
+	virtual void setCurLocomotorCloseEnoughDist(Real dist) override;
+	virtual Bool isCurLocomotorCloseEnoughDist3D() const override;
+	virtual LocomotorSurfaceTypeMask getCurLocomotorLegalSurfaces() const override;
+	virtual LocomotorAppearance getCurLocomotorAppearance() const override;
+	virtual LocomotorPriority getCurLocomotorMovePriority() const override;
+	virtual Real getCurLocomotorWanderWidthFactor() const override;
+	virtual Real getCurLocomotorWanderAboutPointRadius() const override;
+	virtual Real calcCurLocomotorMinTurnRadius(BodyDamageType condition, Real *timeToTravelThatDist) const override;
+	virtual UnsignedInt getCurLocomotorResubmergeDelay() const override;
+	virtual Bool isCurLocomotorUltraAccurate() const override;
+	virtual void setCurLocomotorUltraAccurate(Bool u) override;
+	virtual void setCurLocomotorUsePreciseZPos(Bool u) override;
+	virtual void setCurLocomotorAllowInvalidPosition(Bool allow) override;
+	virtual void setCurLocomotorNoSlowDownAsApproachingDest(Bool u) override;
+	virtual Bool isCurLocomotorMovingBackwards() const override;
+	virtual void startCurLocomotorMove() override;
+	virtual Bool hasLocomotorForSurface(LocomotorSurfaceType surfaceType) override;
+	virtual Bool chooseLocomotorSet(LocomotorSetType wst) override;
 
 	// Turret & weapon slot targeting
 	const TurretAI *ra3SlotTurretFor(WeaponSlotType wslot) const;
@@ -161,7 +200,7 @@ public:
 	Real ra3LocomotorSetCirclingRadius(LocomotorSetType set) const;
 	Int ra3AimEnterSet();
 	void ra3AimExitSet( Int kept );
-	void applyRA3LocomotorState() { applyLocomotorActiveState(); }
+	void applyRA3LocomotorState();
 	void setRA3ReverseMove(Bool on) { m_ra3ReverseMove = on; }
 	Bool isRA3ReverseMove() const { return m_ra3ReverseMove; }
 	void setRA3FinalFacing(Real angle) { m_ra3FinalFacing = angle; m_ra3HasFinalFacing = TRUE; }
@@ -299,9 +338,9 @@ public:
 	Bool ra3FrozenNow() const;
 	void ra3StartFreezeFrom( UnsignedInt from, UnsignedInt until );
 	void ra3GiveKeptCommand();
-	Bool ra3KeepPowerOrder( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
-	Bool ra3HoldWhileLeaving( const SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
-	Bool ra3KeepToggleOrder( const SpecialPowerTemplate *power, UnsignedInt options );
+	Bool ra3KeepPowerOrder( const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
+	Bool ra3HoldWhileLeaving( const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *pos, Real angle, UnsignedInt options );
+	Bool ra3KeepToggleOrder( const RA3SpecialPowerTemplate *power, UnsignedInt options );
 	void ra3LeftFactory();
 	static Bool ra3Leaving93On();
 	static Bool ra3ExitLeg1On();
@@ -342,7 +381,7 @@ public:
 	static Bool s_ra3MachineCreating;
 	static Bool s_ra3EmptyKept;
 	static Bool ra3AirborneAthOn();
-	static void ra3AirborneTargetStep( Object *obj, Locomotor *loco );
+	static void ra3AirborneTargetStep( Object *obj, RA3Locomotor *loco );
 	static Bool ra3AttackSetAimOn();
 	static Bool ra3DupLastSlotOld();
 	static Bool ra3DupRemembers( Int type );
@@ -353,6 +392,9 @@ public:
 protected:
 	virtual AIStateMachine *makeStateMachine() override;
 	virtual Bool computePath( PathfindServicesInterface *pathfinder, Coord3D *destination ) override;
+	virtual Bool chooseLocomotorSetExplicit( LocomotorSetType wst ) override;
+	virtual void chooseGoodLocomotorFromCurrentSet() override;
+	virtual UpdateSleepTime doLocomotor() override;
 	void ra3FireRoundClear();
 	void ra3FireRoundEnqueue();
 
@@ -374,6 +416,9 @@ protected:
 	RA3DisturbanceQueue m_ra3Disturbances;
 	RA3PushState m_ra3Push;
 	RA3Mover *m_ra3Mover = nullptr;
+	RA3LocomotorSet m_ra3LocomotorSet;
+	RA3Locomotor *m_ra3CurLocomotor = nullptr;
+	const RA3LocomotorTemplate *m_ra3AppliedLocomotorTemplate = nullptr;
 	Bool m_ra3HasFinalFacing = FALSE;
 	Real m_ra3FinalFacing = 0.0f;
 	Coord3D m_ra3GuardPoint;
@@ -438,7 +483,7 @@ protected:
 	Coord3D m_ra3FirePos = { 0.0f, 0.0f, 0.0f };
 	UpdateSleepTime m_ra3TurretSleepLast = UPDATE_SLEEP_NONE;
 	Bool m_ra3GiveKeptNextUpdate = FALSE;
-	const SpecialPowerTemplate *m_ra3KeptPower = nullptr;
+	const RA3SpecialPowerTemplate *m_ra3KeptPower = nullptr;
 	ObjectID m_ra3KeptPowerTarget = INVALID_ID;
 	Bool m_ra3KeptPowerAtPos = FALSE;
 	Coord3D m_ra3KeptPowerPos;

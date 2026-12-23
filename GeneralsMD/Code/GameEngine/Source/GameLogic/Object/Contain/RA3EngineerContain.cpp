@@ -26,7 +26,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Eva.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
@@ -63,8 +63,8 @@ void RA3EngineerContainModuleData::buildFieldParse(MultiIniFieldParse &p)
 	RA3OpenContainModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "FXForCapture", INI::parseFXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForCapture) },
-		{ "FXForRepair", INI::parseFXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForRepair) },
+		{ "FXForCapture", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForCapture) },
+		{ "FXForRepair", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3EngineerContainModuleData, m_fxForRepair) },
 		{ "EvaForCapture", INI::parseAsciiString, nullptr, offsetof(RA3EngineerContainModuleData, m_evaForCapture) },
 		{ "EvaForRepair", INI::parseAsciiString, nullptr, offsetof(RA3EngineerContainModuleData, m_evaForRepair) },
 		{ "CaptureStatus", INI::parseAsciiStringVector, nullptr, offsetof(RA3EngineerContainModuleData, m_captureStatus) },
@@ -134,7 +134,7 @@ UpdateSleepTime RA3EngineerContain::update()
 			if (bridge->needsRepair())
 			{
 				bridge->repair();
-				FXList::doFXObj(d->m_fxForRepair, us);
+				RA3FXList::doFXObj(d->m_fxForRepair, us);
 				if (TheEva && TheGlobalData->m_ra3Only && engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer())
 					TheEva->playRA3(d->m_evaForRepair);
 				removeFromContain(engineer);
@@ -157,7 +157,7 @@ UpdateSleepTime RA3EngineerContain::update()
 					heal.in.m_amount = body->getMaxHealth();
 					body->attemptHealing(&heal);
 				}
-				FXList::doFXObj(d->m_fxForRepair, us);
+				RA3FXList::doFXObj(d->m_fxForRepair, us);
 				if (TheEva && TheGlobalData->m_ra3Only && engineer->getControllingPlayer() == rts::getObservedOrLocalPlayer())
 					TheEva->playRA3(d->m_evaForRepair);
 			}
@@ -165,7 +165,7 @@ UpdateSleepTime RA3EngineerContain::update()
 			{
 				Player *was = us->getControllingPlayer();
 				us->defect(p->getDefaultTeam(), 0);
-				FXList::doFXObj(d->m_fxForCapture, us);
+				RA3FXList::doFXObj(d->m_fxForCapture, us);
 				if (RA3WeaponStatuses::engineStatuses())
 					for (const AsciiString &st : d->m_captureStatus)
 						RA3WeaponStatuses::set(us, st.str(), TRUE);

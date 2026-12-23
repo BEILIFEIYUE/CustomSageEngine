@@ -53,7 +53,7 @@
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameClient/SelectionInfo.h"
 #include "GameClient/View.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "Common/INI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -2933,7 +2933,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 		const bool hasJoints = !r.joints.empty();
 		auto fireContactFX = [](int tagA, int tagB, float force, float x, float y, float z)
 		{
-			if (tagA <= 0 || tagB <= 0 || !TheRA3FXListPlayer || !RA3VisualSettings6::drawParityOn())
+			if (tagA <= 0 || tagB <= 0 || !RA3VisualSettings6::drawParityOn())
 				return;
 			const uint32_t fx = RA3VisualSettings6::lookupContactFX(tagA, tagB, force);
 			if (fx != 0)
@@ -2941,7 +2941,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 				Coord3D pos = {x, y, z};
 				Matrix3D mtx(true);
 				mtx.Set_Translation(Vector3(x, y, z));
-				TheRA3FXListPlayer(fx, &pos, &mtx, nullptr, nullptr, nullptr);
+				RA3FXListStore::playFXListById(fx, &pos, &mtx, nullptr, nullptr, nullptr);
 			}
 		};
 		for (int sub = 0; sub < subSteps; ++sub)
@@ -3743,7 +3743,7 @@ void playFXEventList(Runtime &r, const Drawable *draw, const std::vector<FXEvent
 			if (e.onlyOnLand && overWater)
 				continue;
 		}
-		TheRA3FXListPlayer(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+		RA3FXListStore::playFXListById(e.fx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 	}
 }
 
@@ -3758,7 +3758,7 @@ void playFXEvents(Runtime &r, const Drawable *draw, const ModelState *ms, const 
 	r.fxFrame = frame;
 	const bool hasMS = ms && !ms->fxEvents.empty();
 	const bool hasAS = as && !as->fxEvents.empty();
-	if ((!hasMS && !hasAS) || !draw || !TheRA3FXListPlayer || (!restarted && frame == from))
+	if ((!hasMS && !hasAS) || !draw || (!restarted && frame == from))
 		return;
 	if (draw->isDrawableEffectivelyHidden())
 		return;
@@ -4421,13 +4421,13 @@ void RA3ModelDraw::poseNow()
 	// Play any EnteringStateFX queued when entering a new AnimationState (0x0090C1B0)
 	if (!r.pendingEnteringFX.empty())
 	{
-		if (TheRA3FXListPlayer && draw && !draw->isDrawableEffectivelyHidden())
+		if (draw && !draw->isDrawableEffectivelyHidden())
 		{
 			Matrix3D mtx = *draw->getTransformMatrix();
 			Coord3D pos = *draw->getPosition();
 			for (uint32_t efx : r.pendingEnteringFX)
 				if (efx)
-					TheRA3FXListPlayer(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
+					RA3FXListStore::playFXListById(efx, &pos, &mtx, draw->getObject(), nullptr, nullptr);
 		}
 		r.pendingEnteringFX.clear();
 	}
@@ -4550,10 +4550,9 @@ void RA3ModelDraw::poseNow()
 			if ((preFlags >> FLAG_IGNORE_MOVEMENT_SPEED) & 1u)
 			{
 				const AIUpdateInterface *ai = obj->getAI();
-				const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 				const BodyModuleInterface *body = obj->getBodyModule();
-				if (loco)
-					unitsPerSec = loco->getMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE) * (float)LOGICFRAMES_PER_SECOND;
+				if (ai && ai->hasCurLocomotor())
+					unitsPerSec = ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE) * (float)LOGICFRAMES_PER_SECOND;
 			}
 			else if (const PhysicsBehavior *phys = obj->getPhysics())
 			{
@@ -5000,12 +4999,11 @@ void RA3ModelDraw::poseNow()
 	{
 		const PhysicsBehavior *phys = obj->getPhysics();
 		const AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 		const TWheelInfo *wi = draw ? draw->getWheelInfo() : nullptr;
 		float speedPerSec = phys ? (float)phys->getVelocityMagnitude() * (float)LOGICFRAMES_PER_SECOND : 0.0f;
 		float psAdd = (draw && draw->getModelConditionFlags().test(MODELCONDITION_MOVING) && wi && fabsf(wi->m_wheelAngle) > 0.2f)
 		            ? r.states->powerslideRotAdd : 0.0f;
-		if (loco && loco->isMovingBackwards())
+		if (ai && ai->isCurLocomotorMovingBackwards())
 		{
 			speedPerSec = -speedPerSec;
 			psAdd = -psAdd;
@@ -5143,12 +5141,11 @@ void RA3ModelDraw::poseNow()
 			r.treadUVs.assign(r.states->treadScrollMaps.size(), std::make_pair(0.0f, 0.0f));
 		const PhysicsBehavior *phys = obj->getPhysics();
 		const AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
 		const BodyModuleInterface *body = obj->getBodyModule();
 		const float curSpd = phys ? (float)phys->getVelocityMagnitude() : 0.0f;
-		const float maxSpd = loco ? std::max(0.001f, (float)loco->getMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
+		const float maxSpd = (ai && ai->hasCurLocomotor()) ? std::max(0.001f, (float)ai->getCurLocomotorMaxSpeedForCondition(body ? body->getDamageState() : BODY_PRISTINE)) : 1.0f;
 		const float spdFrac = curSpd / maxSpd;
-		const float backSign = (loco && loco->isMovingBackwards()) ? -1.0f : 1.0f;
+		const float backSign = (ai && ai->isCurLocomotorMovingBackwards()) ? -1.0f : 1.0f;
 		const float hx = cosf(obj->getOrientation()), hy = sinf(obj->getOrientation());
 		const float hDot = r.lastHeadingVec[0] * hx + r.lastHeadingVec[1] * hy;
 		const float hCross = r.lastHeadingVec[0] * hy - r.lastHeadingVec[1] * hx;
@@ -7898,7 +7895,7 @@ Bool RA3ModelDraw::hasSubObject(const char *name) const
 //-------------------------------------------------------------------------------------------------
 /** A weapon's FireFX at its WeaponFireFXBone (else its launch bone). */
 //-------------------------------------------------------------------------------------------------
-Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed,
+Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed,
 	const Coord3D* victimPos, Real damageRadius)
 {
 	Matrix3D where;
@@ -7908,7 +7905,7 @@ Bool RA3ModelDraw::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelTo
 	pos.x = where.Get_X_Translation();
 	pos.y = where.Get_Y_Translation();
 	pos.z = where.Get_Z_Translation();
-	FXList::doFXPos(fxl, &pos, &where, weaponSpeed, victimPos, damageRadius);
+	RA3FXList::doFXPos(fxl, &pos, &where, weaponSpeed, victimPos, damageRadius);
 	return TRUE;
 }
 

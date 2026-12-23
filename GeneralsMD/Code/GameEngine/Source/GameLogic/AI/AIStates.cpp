@@ -60,6 +60,7 @@
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
@@ -1440,8 +1441,7 @@ void AIIdleState::doInitIdleState()
 
 	Object *obj = getMachineOwner();
 	AIUpdateInterface *ai = obj->getAI();
-	const Locomotor* loco = ai->getCurLocomotor();
-	Bool ultraAccurate = (loco != nullptr && loco->isUltraAccurate());
+	Bool ultraAccurate = ai->isCurLocomotorUltraAccurate();
 #define NO_STOP_AND_SLIDE
 	if (ai->isIdle() && ai->isDoingGroundMovement())
 	{
@@ -1757,10 +1757,10 @@ StateReturnType AIInternalMoveToState::onEnter()
 		return STATE_FAILURE;
 	}
 
-	if (ai->getCurLocomotor()) {
-		ai->getCurLocomotor()->startMove();
+	if (ai->hasCurLocomotor()) {
+		ai->startCurLocomotorMove();
 		RA3Mover::ra3StartMove( obj );	// (E181 12-07, the aircraft move package: 6FAA30 also drops a HOVER flier's h0, R48A 5-3)
-		if (ai->getCurLocomotor()->isUltraAccurate())
+		if (ai->isCurLocomotorUltraAccurate())
 		{
 			setAdjustsDestination(false); // if we're being ultra accurate, we can't adjust the destination. jba.
 		}
@@ -1800,10 +1800,10 @@ StateReturnType AIInternalMoveToState::onEnter()
 		// Generals' spiral, as before
 		if (RA3Push::goalAdjust23(obj))
 		{
-			if (!TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getLocomotorSet(), &m_goalPosition))
+			if (!TheAI->pathfinder()->adjustGoalNearestRA3(obj, ai->getPathfindLocoProps(), &m_goalPosition))
 				TheAI->pathfinder()->adjustGoalRA3v23(obj, &m_goalPosition);
 		}
-		else if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition))
+		else if (!TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), &m_goalPosition))
 		{
 			TheAI->pathfinder()->snapClosestGoalPosition(obj, &m_goalPosition);
 		}
@@ -1918,8 +1918,8 @@ void AIInternalMoveToState::onExit( StateExitType status )
 		if (RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai))
 			ra3Ai->ra3SetMoveEndKeep( TRUE );
 		DEBUG_ASSERTLOG(obj->getTeam(), ("AIInternalMoveToState::onExit obj has null team."));
-		if (obj->getTeam() && ai->isDoingGroundMovement() && ai->getCurLocomotor() &&
-								ai->getCurLocomotor()->isUltraAccurate()) {
+		if (obj->getTeam() && ai->isDoingGroundMovement() && ai->hasCurLocomotor() &&
+								ai->isCurLocomotorUltraAccurate()) {
 			Real dx = m_goalPosition.x-obj->getPosition()->x;
 			Real dy = m_goalPosition.y-obj->getPosition()->y;
 			if (dx*dx+dy*dy<PATHFIND_CELL_SIZE_F*PATHFIND_CELL_SIZE_F)
@@ -2026,7 +2026,7 @@ StateReturnType AIInternalMoveToState::update()
 	// the cliffs backwards.  This could use some improvement at some point.  jba. 31DEC2002
 	if (cell && cell->getType() == PathfindCell::CELL_CLIFF && !cell->getPinched()) {
 
-		if (ai->getCurLocomotor() && ai->getCurLocomotor()->isMovingBackwards()) {
+		if (ai->isCurLocomotorMovingBackwards()) {
 			setConditionFlag = MODELCONDITION_RAPPELLING;
 			obj->clearModelConditionState( MODELCONDITION_CLIMBING );
 		} else {
@@ -2059,12 +2059,12 @@ StateReturnType AIInternalMoveToState::update()
 	// with the failed curve) and not yet +34, its locomotor braking within a step (777B80, Locomotor::ra3BrakePerStep, at
 	// least the speed, Locomotor+56) and its cursor off the head node: the path asked again once (+34 on), a speed above 0
 	// set to 0. Nothing of ours sets +33 yet (RA3MoverPath::m_specialEnd; who should: round 32): no effect now
-	if (ra3Repath && thePath != nullptr && RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() != nullptr && ai->getCurLocomotor() != nullptr)
+	if (ra3Repath && thePath != nullptr && RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3Mover() != nullptr && RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor() != nullptr)
 	{
 		RA3Mover *mover = RA3AIUpdateInterface::fromAI(ai)->getRA3Mover();
 		RA3MoverPath &moverPath = mover->getPath();
 		if (moverPath.specialEnd() && !moverPath.specialEndRepathed() && moverPath.cursor() >= 0
-			&& moverPath.cursor() != moverPath.head() && ai->getCurLocomotor()->ra3BrakePerStep(obj) >= mover->getLoco().speed)
+			&& moverPath.cursor() != moverPath.head() && RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor()->ra3BrakePerStep(obj) >= mover->getLoco().speed)
 		{
 			forceRecompute = true;
 			if (mover->getLoco().speed > 0.0f)
@@ -2148,7 +2148,7 @@ StateReturnType AIInternalMoveToState::update()
 	const Bool arriveOld = GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD")[0] == '1';
 	const Bool arriveAttackOld = GGC_LOGIC_ENV("GGC_RA3_ARRIVE_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE_ATTACK_OLD")[0] == '1';
 	Bool ra3There = FALSE;
-	if (!arriveOld && ai->getCurLocomotor() && obj->getPhysics() && RA3StateMachine::usedFor(obj)
+	if (!arriveOld && ai->hasCurLocomotor() && obj->getPhysics() && RA3StateMachine::usedFor(obj)
 		&& (arriveAttackOld || !isAttack()))
 	{
 		const Real v = obj->getPhysics()->getForwardSpeed2D();
@@ -2159,7 +2159,8 @@ StateReturnType AIInternalMoveToState::update()
 		// 14's reading the new mover, which does not brake before the end, was "there" with two steps to go and stopped
 		// dead 10 short (test9.1's Guardian home 10.7 from its guard point). GGC_RA3_ARRIVE18_OLD=1: round 14's reading
 		const Bool arrive18Old = GGC_LOGIC_ENV("GGC_RA3_ARRIVE18_OLD") && GGC_LOGIC_ENV("GGC_RA3_ARRIVE18_OLD")[0] == '1';
-		if (!arrive18Old && RA3Mover::handles(obj, ai->getCurLocomotor()))
+		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+		if (!arrive18Old && ra3Ai != nullptr && RA3Mover::handles(obj, ra3Ai->getRA3CurLocomotor()))
 			ra3There = ai->getPathExtraDistance() > v && onPathDistToGoal < 2.0f * v;
 		else
 			ra3There = v > 0.0f && ai->getDesiredSpeed() > v && onPathDistToGoal < 2.0f * v;
@@ -2173,7 +2174,7 @@ StateReturnType AIInternalMoveToState::update()
 	// package B, the coordinator 11-16): there by default in a rules-4 game (Pathfinder::ra3FourDefaultOld);
 	// GGC_RA3_PARTIAL_ARRIVE_OLD=1: not there, as before; =0: there anywhere
 	const Bool partialArriveOld = Pathfinder::ra3FourDefaultOld( GGC_LOGIC_ENV("GGC_RA3_PARTIAL_ARRIVE_OLD") );
-	if (ai->getCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotor()->getCloseEnoughDist() || ra3There)
+	if (ai->hasCurLocomotor() && (onPathDistToGoal < ai->getCurLocomotorCloseEnoughDist() || ra3There)
 		&& (!(RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3PathPartial()) || !partialArriveOld))
 	{
 		if (ai->isDoingGroundMovement()) {
@@ -2896,8 +2897,7 @@ StateReturnType AIAttackApproachTargetState::onEnter()
 	}
 	if (source->isKindOf(KINDOF_PROJECTILE))
 	{
-		if (ai->getCurLocomotor())
-			ai->getCurLocomotor()->setUsePreciseZPos(true);
+		ai->setCurLocomotorUsePreciseZPos(true);
 	}
 
 	if (getMachine()->isGoalObjectDestroyed())
@@ -3002,7 +3002,7 @@ static Bool isRA3CirclingAttacker(const Object *obj)
 {
 	const AIUpdateInterface *ai = obj->getAI();
 	const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI(ai);
-	return jet && jet->friend_ra3CirclesForAttack() && ai->getCurLocomotor() && ai->getCurLocomotor()->getMinSpeed() > 0 &&
+	return jet && jet->friend_ra3CirclesForAttack() && ai->hasCurLocomotor() && ai->getCurLocomotorMinSpeed() > 0 &&
 	       obj->isAboveTerrain();
 }
 
@@ -3186,8 +3186,8 @@ void AIAttackApproachTargetState::onExit( StateExitType status )
 		// urg. hacky. if we are a projectile, reset precise z-pos.
 		if (getMachineOwner()->isKindOf(KINDOF_PROJECTILE))
 		{
-			if (ai && ai->getCurLocomotor())
-				ai->getCurLocomotor()->setUsePreciseZPos(false);
+			if (ai)
+				ai->setCurLocomotorUsePreciseZPos(false);
 		}
 		if (ai->isDoingGroundMovement()) {
 			Real dx = m_goalPosition.x-obj->getPosition()->x;
@@ -3709,8 +3709,8 @@ StateReturnType AIFollowPathState::onEnter()
 		// urg. hacky. if we are a projectile on the last segment, turn on precise z-pos.
 		if (obj->isKindOf(KINDOF_PROJECTILE))
 		{
-			if (ai && ai->getCurLocomotor())
-				ai->getCurLocomotor()->setUsePreciseZPos(true);
+			if (ai)
+				ai->setCurLocomotorUsePreciseZPos(true);
 		}
 	}
 	return ret;
@@ -3739,8 +3739,7 @@ void AIFollowPathState::onExit( StateExitType status )
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
 	if (!ai) return;
 	ai->setCanPathThroughUnits(false);
-	if (ai->getCurLocomotor())
-		ai->getCurLocomotor()->setUsePreciseZPos(false);
+	ai->setCurLocomotorUsePreciseZPos(false);
 
 	//Assign this value to the AIUpdateInterface so object's can access this value while
 	//determine which waypoints to plot in the waypoint renderer.
@@ -3830,7 +3829,7 @@ StateReturnType AIFollowPathState::update()
 			setAdjustsDestination(m_adjustFinal && (m_adjustFinalOverride || ai->isDoingGroundMovement()));
 			if (getAdjustsDestination())
 			{
-				if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition)) {
+				if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getPathfindLocoProps(), &m_goalPosition)) {
 					return ra3AttackFail(getMachineOwner(), __LINE__);
 				}
 				TheAI->pathfinder()->updateGoal(getMachineOwner(), &m_goalPosition, TheTerrainLogic->getLayerForDestination(&m_goalPosition));
@@ -4191,10 +4190,7 @@ StateReturnType AIMoveAndDeleteState::update()
 	}
 	// do movement
 	AIUpdateInterface *ai = obj->getAI();
-	if (ai->getCurLocomotor())
-	{
-		ai->getCurLocomotor()->setAllowInvalidPosition(true);
-	}
+	ai->setCurLocomotorAllowInvalidPosition(true);
 	if (m_appendGoalPosition)
 	{
 		Path *thePath = ai->getPath();
@@ -4338,8 +4334,8 @@ void AIFollowWaypointPathState::computeGoal(Bool useGroupOffsets)
 		// urg. hacky. if we are a projectile on the last segment, turn on precise z-pos.
 		if (obj->isKindOf(KINDOF_PROJECTILE))
 		{
-			if (ai && ai->getCurLocomotor())
-				ai->getCurLocomotor()->setUsePreciseZPos(true);
+			if (ai)
+				ai->setCurLocomotorUsePreciseZPos(true);
 		}
 	}
 
@@ -4400,7 +4396,7 @@ void AIFollowWaypointPathState::computeGoal(Bool useGroupOffsets)
 
 	if (!extent.containsWithin(m_goalPosition.asCoord2D())) {
 		setAdjustsDestination(false); // moving off the map.
-		ai->getCurLocomotor()->setAllowInvalidPosition(true); // allow it to move off the map.
+		ai->setCurLocomotorAllowInvalidPosition(true); // allow it to move off the map.
 		m_appendGoalPosition = true; // Moving off the map.
 	}
 }
@@ -4526,7 +4522,7 @@ StateReturnType AIFollowWaypointPathState::onEnter()
 	} else {
 		setAdjustsDestination(ai->isDoingGroundMovement());
 		if (getAdjustsDestination()) {
-			if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getLocomotorSet(), &m_goalPosition)) {
+			if (!TheAI->pathfinder()->adjustDestination(getMachineOwner(), ai->getPathfindLocoProps(), &m_goalPosition)) {
 				DEBUG_LOG(("Breaking out of follow waypoint path"));
 				return STATE_FAILURE;
 			}
@@ -4535,8 +4531,8 @@ StateReturnType AIFollowWaypointPathState::onEnter()
 		// urg. hacky. if we are a projectile on the last segment, turn on precise z-pos.
 		if (obj->isKindOf(KINDOF_PROJECTILE))
 		{
-			if (ai && ai->getCurLocomotor())
-				ai->getCurLocomotor()->setUsePreciseZPos(true);
+			if (ai)
+				ai->setCurLocomotorUsePreciseZPos(true);
 		}
 	}
 	if (ret != STATE_CONTINUE) {
@@ -4552,9 +4548,9 @@ void AIFollowWaypointPathState::onExit( StateExitType status )
 
 	// turn off precision-z-pos when we exit, just in case.
 	AIUpdateInterface *ai = getMachineOwner()->getAI();
-	if (ai && ai->getCurLocomotor()) {
-		ai->getCurLocomotor()->setUsePreciseZPos(false);
-		ai->getCurLocomotor()->setUltraAccurate(false);
+	if (ai) {
+		ai->setCurLocomotorUsePreciseZPos(false);
+		ai->setCurLocomotorUltraAccurate(false);
 	}
 }
 
@@ -4596,7 +4592,7 @@ StateReturnType AIFollowWaypointPathState::update()
 		}
 		computeGoal(false);
 		if (getAdjustsDestination() && ai->isDoingGroundMovement()) {
-			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition)) {
+			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), &m_goalPosition)) {
 				if (m_currentWaypoint) {
 // TheSuperHackers @info helmutbuhler 05/05/2025 This debug mutates the code to become CRC incompatible
 #if defined(RTS_DEBUG) || !RETAIL_COMPATIBLE_CRC
@@ -4673,7 +4669,7 @@ StateReturnType AIFollowWaypointPathState::update()
 
 		computeGoal(false);
 		if (getAdjustsDestination() && ai->isDoingGroundMovement()) {
-			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getLocomotorSet(), &m_goalPosition)) {
+			if (!TheAI->pathfinder()->adjustDestination(obj, ai->getPathfindLocoProps(), &m_goalPosition)) {
 				if (m_currentWaypoint) {
 // TheSuperHackers @info helmutbuhler 05/05/2025 This debug mutates the code to become CRC incompatible
 #if defined(RTS_DEBUG) || !RETAIL_COMPATIBLE_CRC
@@ -4775,7 +4771,7 @@ StateReturnType AIFollowWaypointPathExactState::onEnter()
 	StateReturnType ret = AIInternalMoveToState::onEnter();
 	ai->setPathFromWaypoint(currentWaypoint, &groupOffset);
 	m_lastWaypoint = currentWaypoint;
-	ai->getCurLocomotor()->setAllowInvalidPosition(true); // allow it to move off the map.
+	ai->setCurLocomotorAllowInvalidPosition(true); // allow it to move off the map.
 
 	//Kris: October 4, 2002 -- Commented out by guidance of John A.
 	//			Artist couldn't load his map, and turned out that it was because
@@ -4799,7 +4795,7 @@ void AIFollowWaypointPathExactState::onExit( StateExitType status )
 	if (ai) {
 		ai->setCompletedWaypoint(m_lastWaypoint);
 		ai->setCanPathThroughUnits(false);
-		ai->getCurLocomotor()->setAllowInvalidPosition(false); // turn off allow it to move off the map.
+		ai->setCurLocomotorAllowInvalidPosition(false); // turn off allow it to move off the map.
 	}
 }
 
@@ -5015,9 +5011,8 @@ StateReturnType AIWanderState::onEnter()
 	if (m_currentWaypoint == nullptr || ai==nullptr)
 		return STATE_FAILURE;
 	m_groupOffset.x = m_groupOffset.y = 0;
-	Locomotor* curLoco = ai->getCurLocomotor();
-	if (curLoco && curLoco->getWanderWidthFactor() > 0.0f) {
-		Int delta = REAL_TO_INT_FLOOR(curLoco->getWanderWidthFactor()+0.5f);
+	if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
+		Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 		if (delta<1) delta = 1;
 		m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
 		m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5062,9 +5057,8 @@ StateReturnType AIWanderState::update()
 			return STATE_SUCCESS;
 		}
 
-		Locomotor* curLoco = ai->getCurLocomotor();
-		if (curLoco && curLoco->getWanderWidthFactor() > 0.0f) {
-			Int delta = REAL_TO_INT_FLOOR(curLoco->getWanderWidthFactor()+0.5f);
+		if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
+			Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 			if (delta<1) delta = 1;
 			m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
 			m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5138,8 +5132,8 @@ StateReturnType AIWanderInPlaceState::onEnter()
 	}
 
 	Int delta = 3;
-	if (ai->getCurLocomotor()) {
-		delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotor()->getWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
+	if (ai->hasCurLocomotor()) {
+		delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotorWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
 	}
 	Coord3D offset;
 	offset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5177,8 +5171,8 @@ StateReturnType AIWanderInPlaceState::update()
 	if (status != STATE_CONTINUE)
 	{
 		Int delta = 3;
-		if (ai->getCurLocomotor()) {
-			delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotor()->getWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
+		if (ai->hasCurLocomotor()) {
+			delta = REAL_TO_INT_FLOOR( (ai->getCurLocomotorWanderAboutPointRadius()/PATHFIND_CELL_SIZE_F) + 0.5f);
 		}
 		Coord3D offset;
 		offset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5248,9 +5242,8 @@ StateReturnType AIPanicState::onEnter()
 	if (m_currentWaypoint == nullptr)
 		return STATE_FAILURE;
 	// set initial movement goal
-	Locomotor* curLoco = ai->getCurLocomotor();
-	if (curLoco && curLoco->getWanderWidthFactor() > 0.0f) {
-		Int delta = REAL_TO_INT_FLOOR(curLoco->getWanderWidthFactor()+0.5f);
+	if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
+		Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 		if (delta<1) delta = 1;
 		m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
 		m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5302,9 +5295,8 @@ StateReturnType AIPanicState::update()
 
 			return STATE_SUCCESS;
 		}
-		Locomotor* curLoco = ai->getCurLocomotor();
-		if (curLoco && curLoco->getWanderWidthFactor() > 0.0f) {
-			Int delta = REAL_TO_INT_FLOOR(curLoco->getWanderWidthFactor()+0.5f);
+		if (ai->hasCurLocomotor() && ai->getCurLocomotorWanderWidthFactor() > 0.0f) {
+			Int delta = REAL_TO_INT_FLOOR(ai->getCurLocomotorWanderWidthFactor()+0.5f);
 			if (delta<1) delta = 1;
 			m_groupOffset.x = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
 			m_groupOffset.y = GameLogicRandomValue(-delta, delta)*PATHFIND_CELL_SIZE_F;
@@ -5376,8 +5368,7 @@ StateReturnType AIAttackAimAtTargetState::onEnter()
 	AIUpdateInterface* sourceAI = source->getAI();
 	AIUpdateInterface* victimAI = victim ? victim->getAI() : nullptr;
 
-	Locomotor* curLoco = sourceAI->getCurLocomotor();
-	m_canTurnInPlace = curLoco ? curLoco->getMinSpeed() == 0.0f : false;
+	m_canTurnInPlace = sourceAI->hasCurLocomotor() ? sourceAI->getCurLocomotorMinSpeed() == 0.0f : false;
 
 
 //	if (!victim)
@@ -5582,11 +5573,14 @@ StateReturnType AIAttackAimAtTargetState::update()
 			if (TheGlobalData->m_ra3Only && fabs(relAngle) >= aimDelta && isRA3CirclingAttacker(source))
 			{
 				const Bool circlesOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLES_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLES_OLD")[0] == '1';
-				Real turn = sourceAI->getCurLocomotor()->calcMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
-				// (round 17, 17.3.2.1) a Red Alert 3 winged one's tightest turn: its turning radius (Locomotor::
+				Real turn = sourceAI->calcCurLocomotorMinTurnRadius(source->getBodyModule()->getDamageState(), nullptr);
+				// (round 17, 17.3.2.1) a Red Alert 3 winged one's tightest turn: its turning radius (RA3Locomotor::
 				// ra3WingsTurnRadius; the Vampire tank's drone's 75, not its TurnRate's 48)
-				const Real wingsTurn = sourceAI->getCurLocomotor()->ra3WingsTurnRadius(source,
-					source->getPhysics() ? source->getPhysics()->getForwardSpeed2D() : 0.0f);
+				const RA3AIUpdateInterface *ra3SourceAI = RA3AIUpdateInterface::fromAI(sourceAI);
+				const Real wingsTurn = (ra3SourceAI && ra3SourceAI->getRA3CurLocomotor())
+					? ra3SourceAI->getRA3CurLocomotor()->ra3WingsTurnRadius(source,
+						source->getPhysics() ? source->getPhysics()->getForwardSpeed2D() : 0.0f)
+					: 0.0f;
 				if (!circlesOld && wingsTurn > turn)
 					turn = wingsTurn;
 				const Coord3D *pos = source->getPosition();
@@ -7016,10 +7010,7 @@ StateReturnType AIEnterState::onEnter()
 	// tell the pathfinder to ignore the enterable object
 	AIUpdateInterface *ai = obj->getAI();
 	ai->ignoreObstacle( getMachineGoalObject() );
-	if (ai->getCurLocomotor())
-	{
-		ai->getCurLocomotor()->setAllowInvalidPosition(true);
-	}
+	ai->setCurLocomotorAllowInvalidPosition(true);
 	setAdjustsDestination(false);
 	return AIInternalMoveToState::onEnter();
 }
@@ -7036,10 +7027,7 @@ void AIEnterState::onExit( StateExitType status )
 	{
 
 		ai->ignoreObstacle( nullptr );
-		if (ai->getCurLocomotor())
-		{
-			ai->getCurLocomotor()->setAllowInvalidPosition(false);
-		}
+		ai->setCurLocomotorAllowInvalidPosition(false);
 	}
 
 	// use this, rather than getMachineGoalObject, in case the goal
@@ -8228,8 +8216,7 @@ StateReturnType AIFaceState::onEnter()
 	Object* source = getMachineOwner();
 
 	AIUpdateInterface* ai = source->getAI();
-	Locomotor* curLoco = ai->getCurLocomotor();
-	m_canTurnInPlace = curLoco ? curLoco->getMinSpeed() == 0.0f : false;
+	m_canTurnInPlace = ai->hasCurLocomotor() ? ai->getCurLocomotorMinSpeed() == 0.0f : false;
 
 	Object* target = getMachineGoalObject();
 	if (m_obj && target == nullptr )

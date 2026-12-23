@@ -73,6 +73,7 @@ class DieModule;
 class DieModuleInterface;
 class ExitInterface;
 class ExperienceTracker;
+class RA3ExperienceTracker;
 class FiringTracker;
 class Module;
 class PartitionData;
@@ -96,6 +97,12 @@ class UpdateModuleInterface;
 class UpgradeModule;
 class UpgradeModuleInterface;
 class UpgradeTemplate;
+class RA3SpecialPowerModule;
+class RA3SpecialPowerTemplate;
+class RA3SpecialPowerUpdateInterface;
+class RA3UpgradeTemplate;
+
+#include "GameLogic/RA3UpgradeTemplate.h"
 
 class ObjectHeldHelper;
 class ObjectDisabledHelper;
@@ -240,6 +247,8 @@ public:
 	void createVeterancyLevelFX(VeterancyLevel oldLevel, VeterancyLevel newLevel);
 	ExperienceTracker* getExperienceTracker() {return m_experienceTracker;}
 	const ExperienceTracker* getExperienceTracker() const {return m_experienceTracker;}
+	RA3ExperienceTracker* getRA3ExperienceTracker() {return m_ra3ExperienceTracker;}
+	const RA3ExperienceTracker* getRA3ExperienceTracker() const {return m_ra3ExperienceTracker;}
 	VeterancyLevel getVeterancyLevel() const;
 
 	inline const AsciiString& getName() const { return m_name; }
@@ -360,6 +369,7 @@ public:
 	inline void clearStatus( ObjectStatusMaskType objectStatus ) { setStatus( objectStatus, false ); }
 	void updateUpgradeModules();	///< We need to go through our Upgrade Modules and see which should be activated
 	const UpgradeMaskType& getObjectCompletedUpgradeMask() const { return m_objectUpgradesCompleted; } ///< Upgrades I complete locally
+	const RA3UpgradeMaskType& getRA3ObjectCompletedUpgradeMask() const { return m_ra3ObjectUpgradesCompleted; } ///< Standalone RA3 object upgrades
 
 	//This function sucks.
 	//It was added for objects that can disguise as other objects and contain upgraded subobject overrides.
@@ -414,6 +424,11 @@ public:
 	Bool affectedByUpgrade( const UpgradeTemplate *upgradeT ) const ; ///< can the object even "have" this upgrade, will it do something?
 	void giveUpgrade( const UpgradeTemplate *upgradeT );		///< give upgrade to this object
 	void removeUpgrade( const UpgradeTemplate *upgradeT );	///< remove upgrade from this object
+
+	Bool hasRA3Upgrade( const RA3UpgradeTemplate *upgradeT ) const;
+	Bool affectedByRA3Upgrade( const RA3UpgradeTemplate *upgradeT ) const;
+	void giveRA3Upgrade( const RA3UpgradeTemplate *upgradeT );
+	void removeRA3Upgrade( const RA3UpgradeTemplate *upgradeT );
 
 	Bool hasCountermeasures() const;
 	void reportMissileForCountermeasures( Object *missile );
@@ -482,6 +497,12 @@ public:
 	void doSpecialPowerAtLocation( const SpecialPowerTemplate *specialPowerTemplate, const Coord3D *loc, Real angle, UnsignedInt commandOptions, Bool forced = false );	///< execute power
 	void doSpecialPowerUsingWaypoints( const SpecialPowerTemplate *specialPowerTemplate, const Waypoint *way, UnsignedInt commandOptions, Bool forced = false );	///< execute power
 
+	RA3SpecialPowerModule *getRA3SpecialPowerModule( const RA3SpecialPowerTemplate *specialPowerTemplate ) const;
+	void doRA3SpecialPower( const RA3SpecialPowerTemplate *specialPowerTemplate, UnsignedInt commandOptions, Bool forced = false );
+	void doRA3SpecialPowerAtObject( const RA3SpecialPowerTemplate *specialPowerTemplate, Object *obj, UnsignedInt commandOptions, Bool forced = false );
+	void doRA3SpecialPowerAtLocation( const RA3SpecialPowerTemplate *specialPowerTemplate, const Coord3D *loc, Real angle, UnsignedInt commandOptions, Bool forced = false );
+	void doRA3SpecialPowerUsingWaypoints( const RA3SpecialPowerTemplate *specialPowerTemplate, const Waypoint *way, UnsignedInt commandOptions, Bool forced = false );
+
 	void doCommandButton( const CommandButton *commandButton, CommandSourceType cmdSource );
 	void doCommandButtonAtObject( const CommandButton *commandButton, Object *obj, CommandSourceType cmdSource );
 	void doCommandButtonAtPosition( const CommandButton *commandButton, const Coord3D *pos, CommandSourceType cmdSource );
@@ -495,6 +516,7 @@ public:
 
 	/// People are faking their commandsets, and, Surprise!, they are authoritative.  Challenge everything.
 	Bool canProduceUpgrade( const UpgradeTemplate *upgrade );
+	Bool canProduceRA3Upgrade( const RA3UpgradeTemplate *upgrade ) const;
 
 
 	// Weapons & Damage -------------------------------------------------------------------------------------------------
@@ -929,6 +951,7 @@ private:
 	PartitionData*								m_partitionData;	///< our PartitionData
 	RadarObject*									m_radarData;				///< radar data
 	ExperienceTracker*						m_experienceTracker;	///< Manages experience, gaining levels, and value when killed
+	RA3ExperienceTracker*					m_ra3ExperienceTracker;	///< Standalone RA3 / Uprising experience tracker (nullptr in ZH)
 
 	Object*												m_containedBy;					/**< an object can only be contained by at most one
 																	other object, this is that object (if present) */
@@ -937,6 +960,7 @@ private:
 
 	Real													m_constructionPercent;			///< for objects being built ... this is the amount completed (0.0 to 100.0)
 	UpgradeMaskType								m_objectUpgradesCompleted;	///< Bit field of upgrades locally completed.
+	RA3UpgradeMaskType						m_ra3ObjectUpgradesCompleted;	///< Standalone RA3 object upgrades locally completed.
 
 	Team*													m_team;								///< team that is current owner of this guy
 	AsciiString										m_originalTeamName;		///< team that was the original ("birth") team of this guy

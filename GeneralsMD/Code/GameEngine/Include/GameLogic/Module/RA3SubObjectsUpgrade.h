@@ -39,7 +39,7 @@ public:
 		Bool unhideOnRemove = FALSE;
 		std::vector<AsciiString> showNames;
 		std::vector<AsciiString> hideNames;
-		mutable UpgradeMaskType mask;
+		mutable RA3UpgradeMaskType mask;
 		mutable Bool maskInit = FALSE;
 
 		void resolveMask() const;
@@ -53,7 +53,7 @@ public:
 
 //-------------------------------------------------------------------------------------------------
 class RA3SubObjectsUpgrade : public BehaviorModule,
-                             public UpgradeModuleInterface,
+                             public RA3UpgradeMuxInterface,
                              public RA3UpgradeUndoInterface
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3SubObjectsUpgrade, "RA3SubObjectsUpgrade" )
@@ -62,21 +62,20 @@ class RA3SubObjectsUpgrade : public BehaviorModule,
 public:
 	RA3SubObjectsUpgrade( Thing *thing, const ModuleData *moduleData );
 
-	static Int getInterfaceMask() { return MODULEINTERFACE_UPGRADE; }
-	virtual UpgradeModuleInterface *getUpgrade() override { return this; }
+	static Int getInterfaceMask() { return 0; }
 
-	// UpgradeModuleInterface
+	// RA3UpgradeMuxInterface
 	virtual Bool isAlreadyUpgraded() const override;
-	virtual Bool attemptUpgrade( const UpgradeMaskType &keyMask ) override;
-	virtual Bool wouldUpgrade( const UpgradeMaskType &keyMask ) const override;
-	virtual Bool resetUpgrade( const UpgradeMaskType &keyMask ) override;
+	virtual Bool attemptUpgrade( const RA3UpgradeMaskType &keyMask ) override;
+	virtual Bool wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const override;
+	virtual Bool resetUpgrade( const RA3UpgradeMaskType &keyMask ) override;
 	virtual Bool isSubObjectsUpgrade() override { return TRUE; }
 	virtual void forceRefreshUpgrade() override;
-	virtual Bool testUpgradeConditions( const UpgradeMaskType &keyMask ) const override;
+	virtual Bool testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const override;
 	virtual Bool isPermanent() const override { return getRA3SubObjectsUpgradeModuleData()->m_upgradeMuxData.m_permanent; }
 	virtual void undoUpgrade() override {}
 
 private:
-	Bool outerGateAllows( const UpgradeMaskType &keyMask ) const;
+	Bool outerGateAllows( const RA3UpgradeMaskType &keyMask ) const;
 	std::vector<Bool> m_nuggetActive;
 };

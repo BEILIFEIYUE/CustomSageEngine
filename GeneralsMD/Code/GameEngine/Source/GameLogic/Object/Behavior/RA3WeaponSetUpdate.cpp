@@ -23,9 +23,10 @@
 #include "GameLogic/Module/RA3WeaponSetUpdate.h"
 
 #include "Common/Player.h"
-#include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/WeaponSet.h"
 
 namespace
@@ -70,8 +71,8 @@ void RA3WeaponSetUpdateModuleData::Entry::resolveMask() const
 		return;
 	maskInit = TRUE;
 	mask.clear();
-	if (upgradeName.isNotEmpty() && TheUpgradeCenter != nullptr)
-		if (const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(upgradeName))
+	if (upgradeName.isNotEmpty() && TheRA3UpgradeCenter != nullptr)
+		if (const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter->findUpgrade(upgradeName))
 			mask = ut->getUpgradeMask();
 }
 
@@ -99,7 +100,7 @@ RA3WeaponSetUpdate::~RA3WeaponSetUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3WeaponSetUpdate::testUpgradeConditions( const UpgradeMaskType &keyMask ) const
+Bool RA3WeaponSetUpdate::testUpgradeConditions( const RA3UpgradeMaskType &keyMask ) const
 {
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	for (const RA3WeaponSetUpdateModuleData::Entry &e : d->m_weaponUpgrades)
@@ -112,7 +113,7 @@ Bool RA3WeaponSetUpdate::testUpgradeConditions( const UpgradeMaskType &keyMask )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3WeaponSetUpdate::wouldUpgrade( const UpgradeMaskType &keyMask ) const
+Bool RA3WeaponSetUpdate::wouldUpgrade( const RA3UpgradeMaskType &keyMask ) const
 {
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	Int found = 0;
@@ -126,7 +127,7 @@ Bool RA3WeaponSetUpdate::wouldUpgrade( const UpgradeMaskType &keyMask ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3WeaponSetUpdate::attemptUpgrade( const UpgradeMaskType &keyMask )
+Bool RA3WeaponSetUpdate::attemptUpgrade( const RA3UpgradeMaskType &keyMask )
 {
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	if (d->m_weaponUpgrades.empty())
@@ -158,7 +159,7 @@ Bool RA3WeaponSetUpdate::attemptUpgrade( const UpgradeMaskType &keyMask )
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3WeaponSetUpdate::resetUpgrade( const UpgradeMaskType &keyMask )
+Bool RA3WeaponSetUpdate::resetUpgrade( const RA3UpgradeMaskType &keyMask )
 {
 	const RA3WeaponSetUpdateModuleData *d = getRA3WeaponSetUpdateModuleData();
 	if (m_activeIndex <= 0 || (size_t)m_activeIndex > d->m_weaponUpgrades.size())
@@ -170,9 +171,9 @@ Bool RA3WeaponSetUpdate::resetUpgrade( const UpgradeMaskType &keyMask )
 
 	// Current weapon upgrade was removed: check if any other weapon upgrade is still active
 	Object *obj = getObject();
-	UpgradeMaskType remaining = obj->getObjectCompletedUpgradeMask();
-	if (obj->getControllingPlayer() != nullptr)
-		remaining.set(obj->getControllingPlayer()->getCompletedUpgradeMask());
+	RA3UpgradeMaskType remaining = obj->getRA3ObjectCompletedUpgradeMask();
+	if (obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getRA3PlayerTechManager() != nullptr)
+		remaining.set(obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask());
 	remaining.clear(keyMask);
 
 	Int fallback = 0;

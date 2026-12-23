@@ -53,6 +53,9 @@ class Object;
 class Weapon;
 class PathfindZoneManager;
 class PathfindCell;
+class RA3Locomotor;
+class RA3LocomotorSet;
+class RA3LocomotorTemplate;
 
 // How close is close enough when moving.
 
@@ -86,54 +89,29 @@ struct TCheckMovementInfo;
  */
 class PathfindServicesInterface {
 public:
-	virtual Path *findPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+	virtual Path *findPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		const Coord3D *to )=0;	///< Find a short, valid path between given locations
-	/** Find a short, valid path to a location NEAR the to location.
-		This succeeds when the destination is unreachable (like inside a building).
-		If the destination is unreachable, it will adjust the to point.  */
-	virtual Path *findClosestPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+	virtual Path *findClosestPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies )=0;
-
-	/** Find a short, valid path to a location that obj can attack victim from.  */
-	virtual Path *findAttackPath( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+	virtual Path *findAttackPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		const Object *victim, const Coord3D* victimPos, const Weapon *weapon )=0;
-
-	/** Patch to the exiting path from the current position, either because we became blocked,
-  or because we had to move off the path to avoid other units. */
-	virtual Path *patchPath( const Object *obj, const LocomotorSet& locomotorSet,
+	virtual Path *patchPath( const Object *obj, const PathfindLocoProps& locomotorSet,
 		Path *originalPath, Bool blocked ) = 0;
-
-	/** Find a short, valid path to a location that is away from the repulsors.  */
-	virtual Path *findSafePath( const Object *obj, const LocomotorSet& locomotorSet,
+	virtual Path *findSafePath( const Object *obj, const PathfindLocoProps& locomotorSet,
 		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius ) = 0;
-
 };
 
-/**
- * The Pathfinding engine itself.
- */
 class Pathfinder : PathfindServicesInterface, public Snapshot
 {
-// The following routines are private, but available through the doPathfind callback to aiInterface. jba.
 private:
-	virtual Path *findPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to) override;	///< Find a short, valid path between given locations
-	/** Find a short, valid path to a location NEAR the to location.
-		This succeeds when the destination is unreachable (like inside a building).
-		If the destination is unreachable, it will adjust the to point.  */
-	virtual Path *findClosestPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+	virtual Path *findPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to) override;
+	virtual Path *findClosestPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		Coord3D *to, Bool blocked, Real pathCostMultiplier, Bool moveAllies ) override;
-
-	/** Find a short, valid path to a location that obj can attack victim from.  */
-	virtual Path *findAttackPath( const Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+	virtual Path *findAttackPath( const Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		const Object *victim, const Coord3D* victimPos, const Weapon *weapon ) override;
-
-	/** Find a short, valid path to a location that is away from the repulsors.  */
-	virtual Path *findSafePath( const Object *obj, const LocomotorSet& locomotorSet,
+	virtual Path *findSafePath( const Object *obj, const PathfindLocoProps& locomotorSet,
 		const Coord3D *from, const Coord3D* repulsorPos1, const Coord3D* repulsorPos2, Real repulsorRadius ) override;
-
-	/** Patch to the exiting path from the current position, either because we became blocked,
-  or because we had to move off the path to avoid other units. */
-	virtual Path *patchPath( const Object *obj, const LocomotorSet& locomotorSet,
+	virtual Path *patchPath( const Object *obj, const PathfindLocoProps& locomotorSet,
 		Path *originalPath, Bool blocked ) override;
 
 public:
@@ -147,8 +125,8 @@ public:
 	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override;
 
-	Bool clientSafeQuickDoesPathExist( const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to );  ///< Can we build any path at all between the locations	(terrain & buildings check - fast)
-	Bool clientSafeQuickDoesPathExistForUI( const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to );  ///< Can we build any path at all between the locations	(terrain only - fast)
+	Bool clientSafeQuickDoesPathExist( const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to );  ///< Can we build any path at all between the locations	(terrain & buildings check - fast)
+	Bool clientSafeQuickDoesPathExistForUI( const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to );  ///< Can we build any path at all between the locations	(terrain only - fast)
 	Bool slowDoesPathExist( Object *obj, const Coord3D *from,
 		const Coord3D *to, ObjectID ignoreObject=INVALID_ID );  ///< Can we build any path at all between the locations	(terrain, buildings & units check - slower)
 
@@ -227,7 +205,7 @@ public:
 	/// GGC_RA3_EXIT_RALLY_REACH_OLD=1: Generals' isDoingGroundMovement + adjustDestination gate and neutral 7 leg advance on failure
 	static Bool ra3ExitRallyReachOn();
 	/// (Route 1 R1-4, 76C880 -> 73A380 Pack_Op) adjusts or appends the exit path's end ignoring factoryID; FALSE when hard-blocked
-	Bool ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, const LocomotorSet &locoSet, ObjectID factoryID );
+	Bool ra3ExitPackAdjust( std::vector<Coord3D> &exitPath, Bool hasRally, Object *obj, const PathfindLocoProps &locoSet, ObjectID factoryID );
 	/// (E266 12-16) the pick: *dest (the asked point) moved to the cell's point and claimed; FALSE: no cell in the budget, nothing done
 	Bool ra3AirGoalSpread( Object *obj, Coord3D *dest );
 	/// (E266 12-16) the claim: the n x n cells (ours: 2n x 2n) around the point's cell, the old claim given back first
@@ -286,8 +264,8 @@ public:
 	Bool ra3SqueezeStepFits( const Object *obj, const Coord3D &to );
 	Bool ra3MoverCellPassable( const Object *obj, const Coord3D &p, Int layer, UnsignedInt ra3SurfaceMask ) const;
 	Bool ra3MoverLineClear( const Object *obj, const Coord3D &a, const Coord3D &b, Int layer, UnsignedInt ra3SurfaceMask, Bool checkMoving );
-	Locomotor* ra3ChooseBestLocomotor( const Object *obj, PathfindLayerEnum layer, LocomotorSet *locomotorSet, const Coord3D *pos, Locomotor *curLocomotor ) const;
-	Bool ra3LocomotorTemplateWorksAt( PathfindLayerEnum layer, const class LocomotorTemplate *lt, const Coord3D *pos ) const;
+	RA3Locomotor* ra3ChooseBestLocomotor( const Object *obj, PathfindLayerEnum layer, RA3LocomotorSet *locomotorSet, const Coord3D *pos, RA3Locomotor *curLocomotor ) const;
+	Bool ra3LocomotorTemplateWorksAt( PathfindLayerEnum layer, const RA3LocomotorTemplate *lt, const Coord3D *pos ) const;
 	/// OpenCNC (rules 4, IDA displacement package 1: ra3_1.12.game.i64 0x7A7FC0 -> 0x69BB70 -> 0x69BAB0 -> 0x696FC0, E1 + E2)
 	/// Chrono arrival cell legality (GGC_RA3_CHRONO_TERRAIN_KILL_OLD unset): non-IMMOBILE object with AI must pass 696FC0 on its
 	/// 20-unit cell and layer, with ground cell type 4 (structure obstacle) exempted for KINDOF_HARVESTER.
@@ -307,7 +285,7 @@ public:
 	/// OpenCNC (rules 4, IDA displacement package 1: ra3_1.12.game.i64 TransportContain 0x708940 + 0x68B0B0, E1 + E2)
 	/// Rider exit terrain test on Red Alert 3's 20-unit cells (GGC_RA3_TRANSPORT_EXIT_SURF_OLD unset).
 	static Bool ra3TransportExitSurfOn();
-	Bool ra3TransportRiderCanExitAt( PathfindLayerEnum layer, const Locomotor *locomotor, const Coord3D *pos ) const;
+	Bool ra3TransportRiderCanExitAt( PathfindLayerEnum layer, const RA3Locomotor *locomotor, const Coord3D *pos ) const;
 	Bool ra3SearchStep( const Object *obj, PathfindCell *parentCell, const ICoord2D &newCoord, Bool centerInCell,
 		LocomotorSurfaceTypeMask surfaces, Bool isCrusher, RA3CellCtx &ctx );
 	void ra3OptimizePath( const Object *obj, Path *path );
@@ -400,7 +378,7 @@ public:
 	static Bool ra3Classify20On();
 	/// (B 8.1) the move goal's snap on Red Alert 3's 20-unit cells (adjustGoalNearestRA3 for a unit ra3Grid20On serves)
 	/// (c50) pick: Goal_pickPoint's test (6B1580; 83's goal: requestPath, 85's enter), else 690F20's (6B0180)
-	Bool ra3G20AdjustGoal( Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick = FALSE );
+	Bool ra3G20AdjustGoal( Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, Bool pick = FALSE );
 	/// rules 4 only (decision 5, 11-09): physics on (ra3PathCapOn) and the rules version 3 or later; the E4 defaults' gate
 	static Bool ra3Rules4Game();
 	/// OpenCNC (P-B PF-09, the coordinator 11-16 06:0x step 2; DEFERRED 142-144 / 146) a rules-4 game without Generals' zones:
@@ -414,7 +392,7 @@ public:
 	Real ra3DeepWaterDepth() const { return m_ra3DeepWaterDepth; }
 	/// (GZ2) rules 4 (GGC_RA3_GZ_QUICK_OLD unset): a quick path from a to b is 6AF940 (6AF3A0 + 68B050) for obj; else Generals'
 	/// zones' (clientSafeQuickDoesPathExist). site: who asks (the diagnosis's)
-	Bool ra3QuickReach( const char *site, const Object *obj, const LocomotorSet &set, const Coord3D *a, const Coord3D *b,
+	Bool ra3QuickReach( const char *site, const Object *obj, const PathfindLocoProps &set, const Coord3D *a, const Coord3D *b,
 		ObjectID ignore = INVALID_ID );
 	/// (Phase 3, 0x796D50) UI reach query with explicit override surface mask (TransportShipLocomotorForUnitInteraction: GROUND|WATER|DEEP_WATER)
 	Bool ra3QuickReachInteraction( const Object *obj, LocomotorSurfaceTypeMask surfaces, UnsignedInt ra3SurfaceMask,
@@ -438,7 +416,7 @@ public:
 	static Bool ra3AIReachNew();
 	/// (GZ5 A) a way for a kind of unit (its locomotor set, no object) from one point to the other: each moved to the nearest
 	/// 20-unit cell it may stand on (ra3NearestStand20), then 6AF3A0 + 68B050 (ra3PointFindChainCore, ignore 0, not human)
-	Bool ra3AIReach( const LocomotorSet &set, const Coord3D &from, const Coord3D &to ) const;
+	Bool ra3AIReach( const PathfindLocoProps &set, const Coord3D &from, const Coord3D &to ) const;
 	/// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) 6AF910 (fc31.c, E1: 6AF3A0 with the object's own locomotor
 	/// set, ignore 0): ra3PointFindChain's code for obj from one point to the other (1: no way there; a building's centre cell: 1).
 	/// The skirmish AI's micromanager's walls test (8A4CB0)
@@ -488,7 +466,7 @@ public:
 	static void gzReadsPrint();
 	/// (GZ2) a user of Generals' zones no rules-4 game reached (GZ0, 140 games): printed once if one does
 	void gzNoted( const char *what ) const;
-	Bool gzNotedQuick( const char *what, const LocomotorSet &set, const Coord3D *a, const Coord3D *b );
+	Bool gzNotedQuick( const char *what, const PathfindLocoProps &set, const Coord3D *a, const Coord3D *b );
 	/// OpenCNC (e4_r28; IDA round 28 B 8.8) the running request's req+56 (its line tests look at moving friends too: 69BBF0's
 	/// ctx+17) for the unit id (INVALID_ID: none); AIUpdateInterface::computePath. GGC_RA3_LINE_MOVING_OLD=1: never
 	void ra3SetLineMoving( ObjectID id ) { m_ra3LineMovingId = id; }
@@ -569,7 +547,7 @@ public:
 	Path *ra3Detour76F( Object *obj, const Coord3D &tgt );
 	/// OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): the grid's path (findPath: the services interface's, private
 	/// here), for NavMeshSystem::findPathOverRA3Bridge's leg over a bridge
-	Path *findGridPathRA3(Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to)
+	Path *findGridPathRA3(Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to)
 	{
 		return findPath(obj, locomotorSet, from, to);
 	}
@@ -589,7 +567,7 @@ public:
 
 	void changeBridgeState( PathfindLayerEnum layer, Bool repaired );
 
-	Bool findBrokenBridge(const LocomotorSet &locomotorSet, const Coord3D *from, const Coord3D *to, ObjectID *bridgeID);
+	Bool findBrokenBridge(const PathfindLocoProps &locomotorSet, const Coord3D *from, const Coord3D *to, ObjectID *bridgeID);
 
 	void newMap();
 
@@ -604,8 +582,9 @@ public:
 	void setIgnoreObstacleID( ObjectID objID );					///< if non-zero, the pathfinder will ignore the given obstacle
 
 	Bool validMovementPosition( Bool isCrusher, LocomotorSurfaceTypeMask acceptableSurfaces, PathfindCell *toCell, PathfindCell *fromCell = nullptr );		///< Return true if given position is a valid movement location
-	Bool validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const LocomotorSet& locomotorSet, Int x, Int y );					///< Return true if given position is a valid movement location
-	Bool validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const LocomotorSet& locomotorSet, const Coord3D *pos );		///< Return true if given position is a valid movement location
+	Bool validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const PathfindLocoProps& locomotorSet, Int x, Int y );					///< Return true if given position is a valid movement location
+	Bool validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const PathfindLocoProps& locomotorSet, const Coord3D *pos );		///< Return true if given position is a valid movement location
+	Bool validMovementTerrain( PathfindLayerEnum layer, LocomotorSurfaceTypeMask legalSurfaces, const Coord3D *pos );		///< Return true if given position is a valid movement location
 	Bool validMovementTerrain( PathfindLayerEnum layer, const Locomotor* locomotor, const Coord3D *pos );		///< Return true if given position is a valid movement location
 
 	Locomotor* chooseBestLocomotorForPosition(PathfindLayerEnum layer,  LocomotorSet* locomotorSet, const Coord3D* pos );
@@ -635,7 +614,7 @@ public:
 	void cleanOpenAndClosedLists();
 
 	// Adjusts the destination to a spot near dest that is not occupied by other units.
-	Bool adjustDestination(Object *obj, const LocomotorSet& locomotorSet,
+	Bool adjustDestination(Object *obj, const PathfindLocoProps& locomotorSet,
 		Coord3D *dest, const Coord3D *groupDest=nullptr);
 	/// OpenCNC (Red Alert 3, rules 4, M3 commit D2; IDA round 21 B D-4) the original's goal adjust 6ACF10: the cell's centre,
 	/// or the first of the 3 x 3 cells round it that fits with no other claim (never fails). RA3Push::goalAdjust3x3 says when
@@ -650,7 +629,7 @@ public:
 	/// OpenCNC (rules 4; round 23 23.2.4) 690F20: the nearest cell where the goal may be (68A130's lap spiral, 400 cells,
 	/// 6B1A30 -> 6B0180's checks); FALSE, dest unchanged, when none (then adjustGoalRA3v23)
 	/// (c50) pick: as Goal_pickPoint (6114D0 -> 6D9BC0 -> 693A00, its test 6B1580) does it for 83's goal
-	Bool adjustGoalNearestRA3(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest, Bool pick = FALSE);
+	Bool adjustGoalNearestRA3(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, Bool pick = FALSE);
 
 	// Adjusts the destination to a spot near dest for landing that is not occupied by other units.
 	Bool adjustToLandingDestination(Object *obj, Coord3D *dest);
@@ -660,7 +639,7 @@ public:
 		const Weapon *weapon, Coord3D *dest);
 
 	// Adjusts destination to a spot near dest that is possible to path to.
-	Bool adjustToPossibleDestination(Object *obj, const LocomotorSet& locomotorSet, Coord3D *dest);
+	Bool adjustToPossibleDestination(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest);
 
 	void snapPosition(Object *obj, Coord3D *pos); // Snaps the current position to it's grid location.
 	void snapClosestGoalPosition(Object *obj, Coord3D *pos); // Snaps the current position to a good goal position.
@@ -690,23 +669,23 @@ public:
 	Int clearCellForDiameter( Bool crusher, Int cellX, Int cellY, PathfindLayerEnum layer, Int pathDiameter );		///< Return true if given position is a valid movement location
 
 protected:
-	virtual Path *internalFindPath( Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to);	///< Find a short, valid path between given locations
-	Path *findHierarchicalPath( Bool isHuman, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to, Bool crusher);
-	Path *findClosestHierarchicalPath( Bool isHuman, const LocomotorSet& locomotorSet, const Coord3D *from, const Coord3D *to, Bool crusher);
+	virtual Path *internalFindPath( Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to);	///< Find a short, valid path between given locations
+	Path *findHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to, Bool crusher);
+	Path *findClosestHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to, Bool crusher);
 	Path *internal_findHierarchicalPath( Bool isHuman, const LocomotorSurfaceTypeMask locomotorSurface, const Coord3D *from, const Coord3D *to, Bool crusher, Bool closestOK);
 	void processHierarchicalCell( const ICoord2D &scanCell, const ICoord2D &deltaPathfindCell,
 																PathfindCell *parentCell,
 																PathfindCell *goalCell, zoneStorageType parentZone,
 																zoneStorageType *examinedZones, Int &numExZones,
 																Bool crusher, Int &cellCount);
-	Bool checkForAdjust(Object *, const LocomotorSet& locomotorSet, Bool isHuman, Int cellX, Int cellY,
+	Bool checkForAdjust(Object *, const PathfindLocoProps& locomotorSet, Bool isHuman, Int cellX, Int cellY,
 		PathfindLayerEnum layer, Int iRadius, Bool center,Coord3D *dest, const Coord3D *groupDest) ;
 	Bool checkForLanding(Int cellX, Int cellY,
 		PathfindLayerEnum layer, Int iRadius, Bool center,Coord3D *dest) ;
 	Bool checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon,
 																const Object *victim, const Coord3D *victimPos,
 																Int iRadius, Bool center,Coord3D *dest) ;
-	Bool checkForPossible(const Object *obj, Bool isCrusher, Int fromZone,  Bool center, const LocomotorSet& locomotorSet,
+	Bool checkForPossible(const Object *obj, Bool isCrusher, Int fromZone,  Bool center, const PathfindLocoProps& locomotorSet,
 		Int cellX, Int cellY, PathfindLayerEnum layer, Coord3D *dest, Bool startingInObstacle) ;
 	void getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &center);
 	void adjustCoordToCell(Int cellX, Int cellY, Bool centerInCell, Coord3D &pos, PathfindLayerEnum layer);
@@ -720,14 +699,14 @@ protected:
 
 	enum {NO_ATTACK=0};
 	Int examineNeighboringCells(PathfindCell *parentCell, PathfindCell *goalCell,
-										const LocomotorSet& locomotorSet, Bool isHumanPlayer,
+										const PathfindLocoProps& locomotorSet, Bool isHumanPlayer,
 										Bool centerInCell, Int radius, const ICoord2D &startCellNdx,
 										const Object *obj, Int attackDistance);
 
-	Int checkPathCost(Object *obj, const LocomotorSet& locomotorSet, const Coord3D *from,
+	Int checkPathCost(Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from,
 		const Coord3D *to);
 
-	void tightenPath(Object *obj, const LocomotorSet& locomotorSet, Coord3D *from,
+	void tightenPath(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *from,
 		const Coord3D *to);
 
 	/**
@@ -768,7 +747,7 @@ protected:
 	void worldToGrid( const Coord3D *pos, ICoord2D *cellIndex );
 
 	Bool evaluateCell(PathfindCell* newCell, PathfindCell *parentCell,
-									const LocomotorSet& locomotorSet,
+									const PathfindLocoProps& locomotorSet,
 									 Bool centerInCell, Int radius,
 									 const Object *obj, Int attackDistance);
 
@@ -920,7 +899,7 @@ private:
 	// OpenCNC (S1, e22_reach; IDA round 31 A _p1 B / C, _p3 (4)) 6AF3A0 Point_findChain (codes 0..9; detail 13: 6AC480's
 	// stand-in said no), 68B050 (reached: 0 / 3 / 8 / 9, or 7 without ATTACHED), 68CC50 (the start and goal cells clipped to
 	// the grid); GGC_RA3_REACH_ZONES_OLD=1: 6B1820 as before (s_gx2)
-	Int ra3PointFindChain( const Object *obj, const Coord3D &from, const Coord3D &to, const LocomotorSet *locoSet, ObjectID ignore,
+	Int ra3PointFindChain( const Object *obj, const Coord3D &from, const Coord3D &to, const PathfindLocoProps *locoSet, ObjectID ignore,
 		Int *detail = nullptr ) const;
 	static Bool ra3FindChainReached( Int code, const Object *obj );
 	/// (GZ2) 6AF3A0's part after the object's tests (the same code; ra3PointFindChain's rest)
@@ -1047,12 +1026,12 @@ inline void Pathfinder::worldToGrid( const Coord3D *pos, ICoord2D *cellIndex )
 	cellIndex->y = REAL_TO_INT(pos->y/PATHFIND_CELL_SIZE);
 }
 
-inline Bool Pathfinder::validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const LocomotorSet& locomotorSet, Int x, Int y )
+inline Bool Pathfinder::validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const PathfindLocoProps& locomotorSet, Int x, Int y )
 {
 	return validMovementPosition( isCrusher, locomotorSet.getValidSurfaces(), getCell( layer, x, y ) );
 }
 
-inline Bool Pathfinder::validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const LocomotorSet& locomotorSet, const Coord3D *pos )
+inline Bool Pathfinder::validMovementPosition( Bool isCrusher, PathfindLayerEnum layer, const PathfindLocoProps& locomotorSet, const Coord3D *pos )
 {
 
 	Int x = REAL_TO_INT(pos->x/PATHFIND_CELL_SIZE);

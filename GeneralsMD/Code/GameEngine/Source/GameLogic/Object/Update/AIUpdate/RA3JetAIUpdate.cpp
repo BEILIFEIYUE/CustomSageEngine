@@ -38,7 +38,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/ExperienceTracker.h"
-#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CountermeasuresBehavior.h"
@@ -363,10 +363,10 @@ public:
 				TheAI->pathfinder()->setDebugPath(movePath);
 
 				jetAI->friend_setPath( movePath );
-				DEBUG_ASSERTCRASH(jetAI->getCurLocomotor(), ("no loco"));
-				jetAI->getCurLocomotor()->setUsePreciseZPos(true);
-				jetAI->getCurLocomotor()->setUltraAccurate(true);
-				jetAI->getCurLocomotor()->setAllowInvalidPosition(true);
+				DEBUG_ASSERTCRASH(jetAI->getRA3CurLocomotor(), ("no loco"));
+				jetAI->getRA3CurLocomotor()->setUsePreciseZPos(true);
+				jetAI->getRA3CurLocomotor()->setUltraAccurate(true);
+				jetAI->getRA3CurLocomotor()->setAllowInvalidPosition(true);
 				jetAI->ignoreObstacleID(jet->getProducerID());
 			}
 		}
@@ -500,9 +500,9 @@ EMPTY_DTOR(RA3JetCirclingDeadAirfieldState)
 	Success: it is down (no longer flying)
 	Failure: reset
 */
-static Real ra3VerticalStep( const Locomotor *loco, Real left );
+static Real ra3VerticalStep( const RA3Locomotor *loco, Real left );
 static void ra3HoldAt( Object *jet, const Coord3D &at );
-static Bool ra3SlideToward( Coord3D &at, const Coord3D &to, const Locomotor *loco );
+static Bool ra3SlideToward( Coord3D &at, const Coord3D &to, const RA3Locomotor *loco );
 
 class RA3LandHereState : public State
 {
@@ -534,7 +534,7 @@ public:
 		jet->setModelConditionState(MODELCONDITION_LANDING);
 		jet->getPhysics()->scrubVelocity2D(0);
 		jetAI->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-		Locomotor* loco = jetAI->getCurLocomotor();
+		RA3Locomotor* loco = jetAI->getRA3CurLocomotor();
 		if (loco)
 		{
 			loco->setUsePreciseZPos(true);
@@ -569,7 +569,7 @@ public:
 			const Bool waiting = contain && contain->hasObjectsWantingToEnterOrExit();
 			if (!waiting && jetAI->friend_getPendingCommandType() != AICMD_EVACUATE && jetAI->friend_getPendingCommandType() != AICMD_EXIT)
 				return STATE_FAILURE;
-			const Locomotor *loco = jetAI->getCurLocomotor();
+			const RA3Locomotor *loco = jetAI->getRA3CurLocomotor();
 			if (loco != nullptr && loco->getRA3TakeOffAndLandingSpeed() > 0.0f)
 			{
 				Coord3D at = *jet->getPosition();
@@ -634,7 +634,7 @@ public:
 			return;
 		jet->clearModelConditionState(MODELCONDITION_LANDING);
 		jetAI->friend_setLandingInProgress(false);
-		Locomotor* loco = jetAI->getCurLocomotor();
+		RA3Locomotor* loco = jetAI->getRA3CurLocomotor();
 		if (loco)
 		{
 			loco->setUsePreciseZPos(false);
@@ -743,7 +743,7 @@ public:
 
 		jetAI->friend_setAllowAirLoco(false);
 		jetAI->chooseLocomotorSet(LOCOMOTORSET_TAXIING);
-		DEBUG_ASSERTCRASH(jetAI->getCurLocomotor(), ("no loco"));
+		DEBUG_ASSERTCRASH(jetAI->getRA3CurLocomotor(), ("no loco"));
 
 		ParkingPlaceBehaviorInterface* pp = getPP(jet->getProducerID());
 		if (pp == nullptr)
@@ -873,10 +873,10 @@ public:
 		setAdjustsDestination(false);	// precision is necessary
 
 		jetAI->friend_setPath( movePath );
-		DEBUG_ASSERTCRASH(jetAI->getCurLocomotor(), ("no loco"));
-		jetAI->getCurLocomotor()->setUsePreciseZPos(true);
-		jetAI->getCurLocomotor()->setUltraAccurate(true);
-		jetAI->getCurLocomotor()->setAllowInvalidPosition(true);
+		DEBUG_ASSERTCRASH(jetAI->getRA3CurLocomotor(), ("no loco"));
+		jetAI->getRA3CurLocomotor()->setUsePreciseZPos(true);
+		jetAI->getRA3CurLocomotor()->setUltraAccurate(true);
+		jetAI->getRA3CurLocomotor()->setAllowInvalidPosition(true);
 		jetAI->ignoreObstacleID(jet->getProducerID());
 
 		StateReturnType ret = AIMoveOutOfTheWayState::onEnter();
@@ -920,9 +920,12 @@ public:
 		RA3JetAIUpdate* jetAI = RA3JetAIUpdate::of(jet);
 		if (jetAI)
 		{
-			jetAI->getCurLocomotor()->setUsePreciseZPos(false);
-			jetAI->getCurLocomotor()->setUltraAccurate(false);
-			jetAI->getCurLocomotor()->setAllowInvalidPosition(false);
+			if (RA3Locomotor *loco = jetAI->getRA3CurLocomotor())
+			{
+				loco->setUsePreciseZPos(false);
+				loco->setUltraAccurate(false);
+				loco->setAllowInvalidPosition(false);
+			}
 			jetAI->friend_setTakeoffInProgress(false);
 			jetAI->friend_setLandingInProgress(false);
 			jetAI->friend_setTaxiInProgress(false);
@@ -969,7 +972,7 @@ public:
 		jetAI->friend_setLandingInProgress(m_landing);
 		jetAI->friend_setAllowAirLoco(true);
 		jetAI->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
-		Locomotor* loco = jetAI->getCurLocomotor();
+		RA3Locomotor* loco = jetAI->getRA3CurLocomotor();
 		DEBUG_ASSERTCRASH(loco, ("no loco"));
 		loco->setMaxLift(BIGNUM);
 		BodyDamageType bdt = jet->getBodyModule()->getDamageState();
@@ -1068,16 +1071,16 @@ public:
 			if (jet->getPosition()->z > m_circleForLandingPos.z)
 			{
 				const Real THRESH = 4.0f;
-				jetAI->getCurLocomotor()->setAltitudeChangeThresholdForCircling(THRESH);
+				jetAI->getRA3CurLocomotor()->setAltitudeChangeThresholdForCircling(THRESH);
 				jetAI->setLocomotorGoalPositionExplicit(m_circleForLandingPos);
 				return STATE_CONTINUE;
 			}
 			else
 #endif
 			{
-				jetAI->getCurLocomotor()->setMaxLift(BIGNUM);
+				jetAI->getRA3CurLocomotor()->setMaxLift(BIGNUM);
 #ifdef CIRCLE_FOR_LANDING
-				jetAI->getCurLocomotor()->setAltitudeChangeThresholdForCircling(0);
+				jetAI->getRA3CurLocomotor()->setAltitudeChangeThresholdForCircling(0);
 #endif
 			}
 
@@ -1122,7 +1125,7 @@ public:
 			ratio *= ratio; //dampen it....
 			if (ratio < 0.0f) ratio = 0.0f;
 			if (ratio > 1.0f) ratio = 1.0f;
-			jetAI->getCurLocomotor()->setMaxLift(m_maxLift * ratio);
+			jetAI->getRA3CurLocomotor()->setMaxLift(m_maxLift * ratio);
 		}
 
 		StateReturnType ret = AIFollowPathState::update();
@@ -1146,7 +1149,7 @@ public:
 		// Paranoia checks - sometimes onExit is called when we are
 		// shutting down, and not all pieces are valid.  CurLocomotor
 		// is definitely null in some cases. jba.
-		Locomotor* loco = jetAI->getCurLocomotor();
+		RA3Locomotor* loco = jetAI->getRA3CurLocomotor();
 		if (loco)
 		{
 			loco->setUsePreciseZPos(false);
@@ -1236,7 +1239,7 @@ public:
 		jetAI->friend_setAllowAirLoco(true);
 		jetAI->chooseLocomotorSet(LOCOMOTORSET_NORMAL);
 
-		Locomotor* loco = jetAI->getCurLocomotor();
+		RA3Locomotor* loco = jetAI->getRA3CurLocomotor();
 		DEBUG_ASSERTCRASH(loco, ("no loco"));
 		loco->setUsePreciseZPos(true);
 		loco->setUltraAccurate(true);
@@ -1342,7 +1345,7 @@ public:
 		if (jet->isKindOf(KINDOF_PRODUCED_AT_HELIPAD) || !m_landing)
 		{
 			const Real height = m_path[m_index].z;
-			TheAI->pathfinder()->adjustDestination(jet, jetAI->getLocomotorSet(), &m_path[m_index]);
+			TheAI->pathfinder()->adjustDestination(jet, jetAI->getPathfindLocoProps(), &m_path[m_index]);
 			TheAI->pathfinder()->updateGoal(jet, &m_path[m_index], LAYER_GROUND);
 			if (straightUp)
 				m_path[m_index].z = height;
@@ -1379,7 +1382,7 @@ public:
 		// Paranoia checks - sometimes onExit is called when we are
 		// shutting down, and not all pieces are valid.  CurLocomotor
 		// is definitely null in some cases. jba.
-		Locomotor* loco = jetAI->getCurLocomotor();
+		RA3Locomotor* loco = jetAI->getRA3CurLocomotor();
 		if (loco)
 		{
 			loco->setUsePreciseZPos(false);
@@ -1503,7 +1506,7 @@ public:
 		{
 			const Coord3D *pos = jet->getPosition();
 			const Real dx = hoverloc.x - pos->x, dy = hoverloc.y - pos->y, d = sqrtf(dx * dx + dy * dy);
-			const Locomotor *loco = jetAI->getCurLocomotor();
+			const RA3Locomotor *loco = jetAI->getRA3CurLocomotor();
 			const Real step = loco ? loco->getMaxSpeedForCondition(BODY_PRISTINE) : 0.0f;   // (a frame's way)
 			if (step > 0.0f && d > step)
 			{
@@ -2322,7 +2325,7 @@ static Bool ra3TakeoffEnterStep()
 	TakeOffAndLandingSlowDownDelta (25) of the end. A step: that speed; within the delta the part of it the distance left
 	is of the delta, at least a quarter of it (our reading of the slow-down: the record's last steps down were 14, 11,
 	5); never past the end */
-static Real ra3VerticalStep( const Locomotor *loco, Real left )
+static Real ra3VerticalStep( const RA3Locomotor *loco, Real left )
 {
 	const Real speed = loco->getRA3TakeOffAndLandingSpeed();
 	const Real delta = loco->getRA3TakeOffAndLandingSlowDownDelta();
@@ -2372,7 +2375,7 @@ static void ra3HoldAt( Object *jet, const Coord3D &at )
 
 /// (F10, test16) a frame's way (its top speed) from `at` toward `to` in the plane (RA3JetParkOrientState's slide);
 /// true: over it
-static Bool ra3SlideToward( Coord3D &at, const Coord3D &to, const Locomotor *loco )
+static Bool ra3SlideToward( Coord3D &at, const Coord3D &to, const RA3Locomotor *loco )
 {
 	const Real dx = to.x - at.x, dy = to.y - at.y, d = sqrtf( dx * dx + dy * dy );
 	const Real step = loco ? loco->getMaxSpeedForCondition( BODY_PRISTINE ) : 0.0f;
@@ -2569,7 +2572,7 @@ public:
 		// (round 24 B A2 / B2, 8006A0 / 800350) the AI's DefaultLocomotorSet, not NORMAL
 		jetAI->friend_setAllowAirLoco(true);
 		jetAI->chooseLocomotorSet(jetAI->friend_ra3DefaultLocomotorSet());
-		const Locomotor* loco = jetAI->getCurLocomotor();
+		const RA3Locomotor* loco = jetAI->getRA3CurLocomotor();
 		if (loco == nullptr || loco->getRA3TakeOffAndLandingSpeed() <= 0.0f)
 		{
 			m_generalsOn = TRUE;
@@ -2622,7 +2625,7 @@ public:
 		if (jet->isEffectivelyDead())
 			return STATE_FAILURE;
 		RA3JetAIUpdate* jetAI = RA3JetAIUpdate::of(jet);
-		const Locomotor* loco = jetAI ? jetAI->getCurLocomotor() : nullptr;
+		const RA3Locomotor* loco = jetAI ? jetAI->getRA3CurLocomotor() : nullptr;
 		if (loco == nullptr)
 			return STATE_FAILURE;
 		// OpenCNC (rules 4, F-18) mode 14's 54 child's 1010: 7F3980's points and tolerance (returnLandStep)
@@ -2676,7 +2679,7 @@ public:
 		So it waits a frame over the pad (the record's "a frame still") and goes in from within 1.0 of the pad, the frame
 		after. The step stays ours: the slide at its top speed in the plane and ra3VerticalStep down (STAND-IN for the
 		mover's explicit point, AI vt+608, and the locomotor's 6FAF10) */
-	StateReturnType returnLandStep(Object *jet, RA3JetAIUpdate *jetAI, const Locomotor *loco)
+	StateReturnType returnLandStep(Object *jet, RA3JetAIUpdate *jetAI, const RA3Locomotor *loco)
 	{
 		Coord3D pad;
 		Real facing;
@@ -2715,7 +2718,7 @@ public:
 		// (rules 4, AIR3-14) as takeOffStep's: the locomotor holds the point (here its goal is the facing, and the z it holds
 		// the position's)
 		if (ra3Vstep6FAF10())
-			if (Locomotor *cur = jetAI->getCurLocomotor())
+			if (RA3Locomotor *cur = jetAI->getRA3CurLocomotor())
 				cur->setUsePreciseZPos(TRUE);
 		ra3HoldAt(jet, m_at);
 		return STATE_CONTINUE;
@@ -2729,7 +2732,7 @@ public:
 		before it tests, so the first step would wait a frame on point 0; the original's does not (the drone's 1002 done 9
 		frames after it is made, t38w, E3; ours enters 1002 as it is made and runs it first the frame after), so here the
 		step is toward point 1 at once (the frame the climb begins after an order: AIR3-10, measured at the smoke) */
-	StateReturnType takeOffStep(Object *jet, RA3JetAIUpdate *jetAI, const Locomotor *loco)
+	StateReturnType takeOffStep(Object *jet, RA3JetAIUpdate *jetAI, const RA3Locomotor *loco)
 	{
 		Coord3D up = m_pad;
 		up.z = m_endZ;
@@ -2756,7 +2759,7 @@ public:
 		// no velocity, no vz kept) its locomotor holds the point it is put at (PRECISE_Z_POS with its goal there, as
 		// RA3HeliTakeoffOrLandingState holds its own), so that its lift no longer pushes it back toward PreferredHeight within
 		// the frame (ours before: a tenth of what was left, the drone's 20 a frame seen as 18: claude_docs/air3_1123.md 3)
-		if (Locomotor *cur = jetAI->getCurLocomotor())
+		if (RA3Locomotor *cur = jetAI->getRA3CurLocomotor())
 			cur->setUsePreciseZPos(TRUE);
 		jetAI->setLocomotorGoalPositionExplicit(m_at);
 		ra3HoldAt(jet, m_at);
@@ -2778,7 +2781,7 @@ public:
 		jetAI->friend_setTakeoffInProgress(false);
 		jetAI->friend_setLandingInProgress(false);
 		jet->clearModelConditionState(MODELCONDITION_TAKING_OFF);
-		if (Locomotor* loco = jetAI->getCurLocomotor())
+		if (RA3Locomotor* loco = jetAI->getRA3CurLocomotor())
 		{
 			// (as RA3HeliTakeoffOrLandingState: not if dead, for JetSlowDeathBehavior)
 			if (!jet->isEffectivelyDead())
@@ -3060,7 +3063,7 @@ void RA3JetAIUpdate::ra3TakingOver()
 	setFlag(LANDING_IN_PROGRESS, false);
 	setFlag(HAS_PENDING_COMMAND, false);
 	setFlag(ALLOW_AIR_LOCO, true);
-	if (Locomotor *curLoco = getCurLocomotor())
+	if (RA3Locomotor *curLoco = getRA3CurLocomotor())
 		curLoco->startMove();
 	if (RA3Mover *mover = getRA3Mover())
 		mover->ra3HoverStop();
@@ -3147,7 +3150,7 @@ static void ra3BornHover( RA3JetAIUpdate *self, Object *jet, const Object *produ
 		return;
 	const Coord3D at = *jet->getPosition();
 	Real top = at.z;
-	if ( const Locomotor *loco = self->getCurLocomotor() )
+	if ( const RA3Locomotor *loco = self->getRA3CurLocomotor() )
 		top = TheTerrainLogic->getGroundHeight( at.x, at.y ) + loco->getPreferredHeight();
 	Coord3D over = at;
 	over.z = top;
@@ -3180,7 +3183,7 @@ void RA3JetAIUpdate::ra3BornRiseStep()
 	}
 	const Real left = m_ra3BornRiseTop - m_ra3BornRisePos.z;
 	Real step = left;
-	const Locomotor *loco = getCurLocomotor();
+	const RA3Locomotor *loco = getRA3CurLocomotor();
 	if ( loco != nullptr && loco->getRA3TakeOffAndLandingSpeed() > 0.0f )
 	{
 		const Real cap = loco->getRA3TakeOffAndLandingSpeed();

@@ -30,9 +30,9 @@
 #include "GameClient/Drawable.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Locomotor.h"
-#include "GameLogic/LocomotorSet.h"
+#include "GameLogic/RA3LocomotorTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -106,8 +106,9 @@ static Bool ra3PosValidForObject(const Object *who, const Coord3D &p)
 	const AIUpdateInterface *ai = who->getAI();
 	if (!ai)
 		return TRUE;
-	const LocomotorSurfaceTypeMask surf = ai->getLocomotorSet().getValidSurfaces();
-	const UnsignedInt ra3Surf = ai->getLocomotorSet().getValidRA3Surfaces();
+	const LocomotorSurfaceTypeMask surf = ai->getLocomotorSetValidSurfaces();
+	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+	const UnsignedInt ra3Surf = ra3Ai ? ra3Ai->getRA3LocomotorSet().getValidRA3Surfaces() : 0;
 	if ((surf & LOCOMOTORSURFACE_AIR) != 0 || (ra3Surf & 0x08u) != 0)
 		return TRUE;
 	if (uw && (waterZ - groundZ) > 5.0f)

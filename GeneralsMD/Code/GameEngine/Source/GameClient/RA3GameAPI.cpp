@@ -56,13 +56,11 @@
 #include "Common/Radar.h"
 #include "GameLogic/GhostObject.h"
 #include "Common/Recorder.h"
-#include "Common/Science.h"
-#include "Common/SpecialPower.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/Upgrade.h"
 #include "Common/UserPreferences.h"	// OpenCNC (E243 12-13, V1 SKIRMISH_REMEMBER)
 #include "GameClient/ControlBar.h"
+#include "GameLogic/RA3LogicCommandSet.h"
 #include "GameClient/CommandXlat.h"
 #include "GameClient/DebugMode.h"
 #include "GameClient/Display.h"
@@ -72,6 +70,7 @@
 #include "GameClient/InGameUI.h"
 #include "GameClient/Mouse.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameClient/MapUtil.h"
 #include "GameClient/RA3Lan.h"
 #include "GameClient/View.h"
@@ -82,7 +81,17 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Commands.h"
 #include "GameLogic/RA3AIPlayer.h"
+#include "GameLogic/RA3GameDependency.h"
+#include "GameLogic/RA3ObjectFilter.h"
+#include "GameLogic/RA3PlayerTech.h"
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameClient/RA3PlayerTechStoreTemplate.h"
+#include "GameLogic/RA3PlayerTemplate.h"
+#include "GameLogic/RA3RedAlertManager.h"
+#include "GameLogic/RA3RedAlertTemplate.h"
 #include "GameLogic/RA3Scripts.h"
+#include "GameLogic/RA3SpecialPowerTemplate.h"
+#include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/VictoryConditions.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -108,9 +117,7 @@
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
-#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
-#include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"    // OpenCNC (E121 11-30, BTN-1) placedBuilding, unpackCode
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
@@ -118,7 +125,7 @@
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"         // (E121) INSIDE_GARRISON
-#include "GameClient/FXList.h"                          // (E121, BTN-2) TheRA3FXListPlayer: the target marker's FXList
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "GameClient/DisconnectMenu.h"
@@ -162,8 +169,8 @@ namespace
 {
 int s_valid = -1, s_invalid = -1, s_target = TARGET_POSITION;
 unsigned s_relations = 0;
-const WeaponObjectFilter *s_filter = nullptr;
-const SpecialPowerTemplate *s_powerTmpl = nullptr;
+const RA3ObjectFilter *s_filter = nullptr;
+const RA3SpecialPowerTemplate *s_powerTmpl = nullptr;
 const RA3SpecialPowerModuleData *s_moduleData = nullptr;
 ObjectID s_sourceID = INVALID_ID;
 ObjectID s_hoveredID = INVALID_ID;
@@ -171,8 +178,8 @@ Coord3D s_aimWorldPos = {0.0f, 0.0f, 0.0f};
 bool s_hasAimWorldPos = false;
 }
 namespace { const Object *resolveAimSource(); }
-void setPointer(int valid, int invalid, int target, unsigned relations, const WeaponObjectFilter *filter,
-                const SpecialPowerTemplate *powerTmpl, ObjectID sourceID)
+void setPointer(int valid, int invalid, int target, unsigned relations, const RA3ObjectFilter *filter,
+                const RA3SpecialPowerTemplate *powerTmpl, ObjectID sourceID)
 {
 	s_valid = valid;
 	s_invalid = invalid;
@@ -190,9 +197,8 @@ void setPointer(int valid, int invalid, int target, unsigned relations, const We
 	else if (s_powerTmpl)
 	{
 		if (const Object *src = resolveAimSource())
-			if (SpecialPowerModuleInterface *spm = const_cast<Object *>(src)->getSpecialPowerModule(s_powerTmpl))
-				if (const RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
-					s_moduleData = ra3sp->getSpecialPowerData();
+			if (const RA3SpecialPowerModule *ra3sp = const_cast<Object *>(src)->getRA3SpecialPowerModule(s_powerTmpl))
+				s_moduleData = ra3sp->getSpecialPowerData();
 	}
 }
 bool aiming()
@@ -358,9 +364,8 @@ unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Co
 	const Object *source = resolveAimSource();
 	const RA3SpecialPowerModuleData *md = s_moduleData;
 	if (!md && source && s_powerTmpl)
-		if (SpecialPowerModuleInterface *spm = const_cast<Object *>(source)->getSpecialPowerModule(s_powerTmpl))
-			if (const RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(spm))
-				md = ra3sp->getSpecialPowerData();
+		if (const RA3SpecialPowerModule *ra3sp = const_cast<Object *>(source)->getRA3SpecialPowerModule(s_powerTmpl))
+			md = ra3sp->getSpecialPowerData();
 	if (s_radius > 0.0f)
 	{
 		if (!worldPos)
@@ -506,10 +511,10 @@ const ThingTemplate *templateArg(lua_State *L, int idx)
 	return name && TheThingFactory ? TheThingFactory->findTemplate(AsciiString(name), FALSE) : nullptr;
 }
 
-const UpgradeTemplate *upgradeArg(lua_State *L, int idx)
+const RA3UpgradeTemplate *upgradeArg(lua_State *L, int idx)
 {
 	const char *name = lua_tostring(L, idx);
-	return name && TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(AsciiString(name)) : nullptr;
+	return name && TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(name)) : nullptr;
 }
 
 void setNumber(lua_State *L, const char *key, lua_Number v)
@@ -566,12 +571,15 @@ void pushPlayer(lua_State *L, Player *p)
 	setInteger(L, "money", p->getMoney() ? p->getMoney()->countMoney() : 0);
 	setInteger(L, "powerProduced", p->getEnergy()->getProduction());
 	setInteger(L, "powerConsumed", p->getEnergy()->getConsumption());
-	setInteger(L, "rank", p->getRankLevel());
-	setInteger(L, "rankPoints", p->getSkillPoints());
-	setInteger(L, "rankPointsNext", p->getSkillPointsLevelUp());
-	setInteger(L, "protocolPoints", p->getSciencePurchasePoints());
+	const RA3PlayerTechManager *ptm = p->getRA3PlayerTechManager();
+	setInteger(L, "rank", ptm ? ptm->getRankLevel() : p->getRankLevel());
+	setInteger(L, "rankPoints", ptm ? ptm->getRankPoints() : p->getSkillPoints());
+	setInteger(L, "rankPointsNext", ptm ? ptm->getNextRankPoints() : p->getSkillPointsLevelUp());
+	setInteger(L, "protocolPoints", ptm ? ptm->getTechPoints() : p->getSciencePurchasePoints());
+	const RA3RedAlertManager *ram = p->getRA3RedAlertManager();
+	const RA3RedAlertTemplate *rat = ram ? ram->getTemplate() : nullptr;
 	setNumber(L, "threat", p->getRA3Threat());
-	setNumber(L, "threatMax", p->getPlayerTemplate() ? p->getPlayerTemplate()->getRA3Threat().max : 0);	// (R7.6)
+	setNumber(L, "threatMax", rat ? rat->getMaxAllowedThreat() : 0);	// (R7.6)
 	setInteger(L, "threatLevel", p->getRA3ThreatLevel());
 	setBool(L, "radar", p->hasRadar() != FALSE);
 	setBool(L, "active", p->isPlayerActive() != FALSE);
@@ -589,19 +597,18 @@ bool clockRunningOn()
 	return !old && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
 }
 
-void uiPowerState(const Object *o, const SpecialPowerModuleInterface *sp, Real &outReady, bool &outPaused, bool &outRunning)
+void uiPowerState(const Object *o, const RA3SpecialPowerModule *sp, Real &outReady, bool &outPaused, bool &outRunning)
 {
 	outReady = sp ? sp->getPercentReady() : 0.0f;
 	outPaused = false;
 	outRunning = false;
 	if (!o || !sp || !clockRunningOn())
 		return;
-	const RA3SpecialPowerModule *ra3sp = RA3SpecialPowerModule::fromInterface(sp);
-	outPaused = ra3sp != nullptr && ra3sp->isCountdownPaused() != FALSE;
-	const SpecialPowerTemplate *tpl = sp->getSpecialPowerTemplate();
+	outPaused = sp->isCountdownPaused() != FALSE;
+	const RA3SpecialPowerTemplate *tpl = sp->getSpecialPowerTemplate();
 	for (BehaviorModule **m = o->getBehaviorModules(); tpl && m && *m; ++m)
 	{
-		const SpecialPowerUpdateInterface *spu = (*m)->getSpecialPowerUpdateInterface();
+		const RA3SpecialPowerUpdateInterface *spu = dynamic_cast<const RA3SpecialPowerUpdateInterface *>(*m);
 		const RA3SpecialAbilityUpdate *ra3sa = dynamic_cast<const RA3SpecialAbilityUpdate *>(*m);
 		if (spu && RA3SpecialPowerModule::isUpdateForPower(*m, tpl) && spu->isActive() && !(ra3sa && ra3sa->ra3CanRetriggerReplace()))
 		{
@@ -621,7 +628,7 @@ void pushPowers(lua_State *L, Object *o)
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	for (BehaviorModule **m = o->getBehaviorModules(); m && *m; ++m)
 	{
-		SpecialPowerModuleInterface *sp = (*m)->getSpecialPower();
+		RA3SpecialPowerModule *sp = RA3SpecialPowerModule::fromBehavior(*m);
 		if (!sp || !sp->getSpecialPowerTemplate())
 			continue;
 		Real pctReady = 0.0f;
@@ -633,7 +640,7 @@ void pushPowers(lua_State *L, Object *o)
 		setBool(L, "paused", isPaused);
 		setBool(L, "running", isRunning);
 		// (R7.6) whether its player may use it (its protocol bought, not a higher rank, what it needs there)
-		setBool(L, "usable", TheSpecialPowerStore && TheSpecialPowerStore->canUseSpecialPower(o, sp->getSpecialPowerTemplate()));
+		setBool(L, "usable", TheRA3SpecialPowerStore && TheRA3SpecialPowerStore->canUseSpecialPower(o, sp->getSpecialPowerTemplate()));
 		const UnsignedInt ready = sp->getReadyFrame();
 		setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
 		lua_rawseti(L, -2, ++n);
@@ -800,9 +807,10 @@ int gObject(lua_State *L)
 			lua_setfield(L, -2, "stances");
 		}
 		// (R11.3) whether its locomotor now drives backwards for the reverse move order; whether it is doing so
-		const Locomotor *loco = ai->getCurLocomotor();
-		setBool(L, "canReverse", loco && loco->ra3CanReverseMove());
-		setBool(L, "reversing", RA3AIUpdateInterface::fromAI(ai)->isRA3ReverseMove() != FALSE);
+		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+		const RA3Locomotor *ra3Loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
+		setBool(L, "canReverse", ra3Loco && ra3Loco->ra3CanReverseMove());
+		setBool(L, "reversing", ra3Ai && ra3Ai->isRA3ReverseMove() != FALSE);
 	}
 	const Bool transformed = RA3WeaponStatuses::isOn(o, "TRANSFORMATION_TOGGLE_STATE");
 	setBool(L, "transformed", transformed != FALSE);
@@ -1041,27 +1049,27 @@ int gCommands(lua_State *L)
 {
 	Object *o = objectArg(L, 1);
 	lua_newtable(L);
-	if (!o || !TheControlBar)
+	if (!o || !TheRA3LogicCommandSetStore)
 		return 1;
-	const CommandSet *set = TheControlBar->findCommandSet(o->getCommandSetString());
+	const RA3LogicCommandSet *set = TheRA3LogicCommandSetStore->findForObject(o);
 	if (!set)
 		return 1;
 	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(o->getTemplate()->getName().str()));
 	Player *owner = o->getControllingPlayer();
 	lua_Integer n = 0;
-	for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
+	for (Int i = 0; i < set->getCommandCount(); ++i)
 	{
-		const CommandButton *b = set->getCommandButton(i);
-		if (!b)
+		const RA3LogicCommand *cmd = set->getCommand(i);
+		if (!cmd)
 			continue;
-		const GUICommandType type = b->getCommandType();
-		const ThingTemplate *t = b->getThingTemplate();
-		const UpgradeTemplate *u = b->getUpgradeTemplate();
+		const RA3LogicCommandType type = cmd->getCommandType();
+		const ThingTemplate *t = cmd->isUnitOrStructureBuild() ? cmd->getThingTemplate() : nullptr;
+		const RA3UpgradeTemplate *u = cmd->isUpgradeResearch() ? cmd->getUpgradeTemplate() : nullptr;
 		const char *kind = nullptr;
 		const char *why = nullptr;
 		Int cost = 0;
 		std::string name;
-		if (type == GUI_COMMAND_DOZER_CONSTRUCT && t)
+		if ((type == RA3_LOGIC_COMMAND_CONSTRUCTION_YARD_CONSTRUCT || type == RA3_LOGIC_COMMAND_DOZER_CONSTRUCT) && t)
 		{
 			if (owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isBuildingAllowedForPlayer(owner, t))
 				continue;
@@ -1086,7 +1094,7 @@ int gCommands(lua_State *L)
 							}
 			}
 		}
-		else if (type == GUI_COMMAND_UNIT_BUILD && t)
+		else if (type == RA3_LOGIC_COMMAND_UNIT_BUILD && t)
 		{
 			if (owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isBuildingAllowedForPlayer(owner, t))
 				continue;
@@ -1122,31 +1130,31 @@ int gCommands(lua_State *L)
 				}
 			}
 		}
-		else if ((type == GUI_COMMAND_OBJECT_UPGRADE || type == GUI_COMMAND_PLAYER_UPGRADE) && u)
+		else if (cmd->isUpgradeResearch() && u)
 		{
 			if (owner && RA3Scripts::hasRA3Scripts() && !RA3Scripts::isUpgradeAllowedForPlayer(owner, u))
 				continue;
 			kind = "upgrade";
 			name = u->getUpgradeName().str();
 			cost = owner ? u->calcCostToBuild(owner) : 0;
-			const Bool had = u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? (owner && owner->hasUpgradeComplete(u)) : o->hasUpgrade(u);
+			const Bool had = u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? (owner && owner->hasRA3UpgradeComplete(u)) : o->hasRA3Upgrade(u);
 			// (2026-10-30, the user's Advanced Clearance) an object upgrade is being researched while this one's queue has
 			// it: the player's mark of it stays after a cancel (ProductionUpdate::cancelUpgrade clears a player
-			// upgrade's only), and the button was grey for the rest of the game; and what it needs (ra3Allows: a
+			// upgrade's only), and the button was grey for the rest of the game; and what it needs (allows: a
 			// refinery), grey before. GGC_RA3_UPGRADE_BUTTON_OLD=1: as before
 			static const bool buttonOld = getenv("GGC_RA3_UPGRADE_BUTTON_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_OLD")[0] == '1';
-			const ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
-			const Bool researching = buttonOld || u->getUpgradeType() == UPGRADE_TYPE_PLAYER ? (owner && owner->hasUpgradeInProduction(u))
-			                                                                              : (pu && pu->isUpgradeInQueue(u));
-			why = had ? "already had" : !o->canProduceUpgrade(u) ? "no button for it"
+			const RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::of(o);
+			const Bool researching = buttonOld || u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? (owner && owner->hasRA3UpgradeInProduction(u))
+			                                                                                     : (ra3Pu && ra3Pu->isRA3UpgradeInQueue(u));
+			why = had ? "already had" : !o->canProduceRA3Upgrade(u) ? "no button for it"
 			    : researching ? "being researched"
-			    : !buttonOld && !u->ra3Allows(o) ? "no prerequisite"
+			    : !buttonOld && !u->allows(o) ? "no prerequisite"
 			    // (rules 4, E83 11-29, UG-1) not grey for the money when it is paid for as it is made (Q2: STAND-IN as the units')
 			    : owner && !RA3ProductionUpdate::upgradePaysAsBuilt(o) && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
 			// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 15, Q13 E3: the yard's upgrade grey while it builds) not
 			// while its producer cannot take it now: a construction yard's main queue busy (building, held or built and waiting:
 			// RA3ConstructionQueue::mainBusy, which MSG_RA3_RESEARCH refuses, RA3Commands.cpp, E2), its production queue full
-			// (ProductionUpdate::canQueueUpgrade). GGC_RA3_UPGRADE_BUTTON_BUSY_OLD=1: not looked at, as before
+			// (RA3ProductionUpdate::canQueueRA3Upgrade). GGC_RA3_UPGRADE_BUTTON_BUSY_OLD=1: not looked at, as before
 			static const bool busyOld = getenv("GGC_RA3_UPGRADE_BUTTON_BUSY_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_BUSY_OLD")[0] == '1';
 			const char *gateOld = getenv("GGC_RA3_UNPACK_PROD_GATE_OLD");
 			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(gateOld && gateOld[0] == '1'))
@@ -1162,7 +1170,7 @@ int gCommands(lua_State *L)
 				const RA3ConstructionQueue *ucq = RA3ConstructionQueue::of(o);
 				if (ucq && ucq->mainBusy())
 					why = "its queue is busy";
-				else if (pu && pu->canQueueUpgrade(u) != CANMAKE_OK)
+				else if (ra3Pu && ra3Pu->canQueueRA3Upgrade(u) != CANMAKE_OK)
 					why = "queue full";
 			}
 		}
@@ -1180,14 +1188,8 @@ int gCommands(lua_State *L)
 		}
 		else
 		{
-			const char *bn = b->getName().str();
-			const std::string tagCb = std::string(Sage::nameTag()) + "CB_";
-			const char *cbCmd = nullptr;
-			if (_strnicmp(bn, tagCb.c_str(), tagCb.size()) == 0)
-				cbCmd = bn + tagCb.size();
-			else if (_strnicmp(bn, "RA3CB_", 6) == 0 || _strnicmp(bn, "RAUCB_", 6) == 0)
-				cbCmd = bn + 6;
-			if (cbCmd)
+			const char *cbCmd = cmd->getRawName().str();
+			if (cbCmd && *cbCmd)
 			{
 				// (an upgrade: its button's image, from its LogicCommand's button)
 				RA3UIData::Command rc;
@@ -1208,8 +1210,8 @@ int gCommands(lua_State *L)
 			if (u && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(upgUiOld && upgUiOld[0] == '1'))
 			{
 				// 0x00AD8B50 -> 0x00AD8BC0 -> 0x00ACE630 -> 0x00AC81B0 (E1 + E2): NeededUpgrade first, RequiredObject second
-				const std::vector<AsciiString> &needUpg = u->getRA3NeededUpgrades();
-				const std::vector<AsciiString> &reqObj = u->getRA3RequiredObjects();
+				const std::vector<AsciiString> &needUpg = u->getGameDependency().getNeededUpgrades();
+				const std::vector<AsciiString> &reqObj = u->getGameDependency().getRequiredObjects();
 				if (!needUpg.empty() || !reqObj.empty())
 				{
 					Sage::ScopedGame sg(gameForPlayerOrName(owner, u->getUpgradeName().str()));
@@ -1218,14 +1220,14 @@ int gCommands(lua_State *L)
 					Bool allMet = TRUE;
 					for (const AsciiString &nuAsc : needUpg)
 					{
-						const UpgradeTemplate *nu = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(nuAsc) : nullptr;
+						const RA3UpgradeTemplate *nu = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(nuAsc) : nullptr;
 						Bool met = FALSE;
 						if (nu)
 						{
-							if (nu->getUpgradeType() == UPGRADE_TYPE_PLAYER)
-								met = owner && owner->hasUpgradeComplete(nu);
+							if (nu->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER)
+								met = owner && owner->hasRA3UpgradeComplete(nu);
 							else
-								met = o->hasUpgrade(nu);
+								met = o->hasRA3Upgrade(nu);
 						}
 						if (!met)
 							allMet = FALSE;
@@ -1234,8 +1236,8 @@ int gCommands(lua_State *L)
 						setString(L, "name", nuAsc.str());
 						if (RA3UIData::upgradeHelp(nuAsc.str(), nuh) && !nuh.displayName.empty())
 							setString(L, "key", nuh.displayName.c_str());
-						else if (nu && nu->getDisplayNameLabel().isNotEmpty())
-							setString(L, "key", nu->getDisplayNameLabel().str());
+						else if (nu && nu->getDisplayName().isNotEmpty())
+							setString(L, "key", nu->getDisplayName().str());
 						setBool(L, "met", met != FALSE);
 						lua_rawseti(L, -2, ++pn);
 					}
@@ -1285,10 +1287,11 @@ int gQueue(lua_State *L)
 	for (const ProductionEntry *e = pu->firstProduction(); e; e = pu->nextProduction(e))
 	{
 		const bool unit = e->getProductionType() == PRODUCTION_UNIT;
+		const RA3UpgradeTemplate *ra3Upg = unit ? nullptr : RA3ProductionUpdate::getEntryRA3Upgrade(e);
 		lua_createtable(L, 0, 5);
 		setString(L, "kind", unit ? "unit" : "upgrade");
 		setString(L, "name", unit ? (e->getProductionObject() ? e->getProductionObject()->getName().str() : "?")
-		                          : (e->getProductionUpgrade() ? e->getProductionUpgrade()->getUpgradeName().str() : "?"));
+		                          : (ra3Upg ? ra3Upg->getUpgradeName().str() : "?"));
 		if (unit && e->getProductionObject() && !e->getProductionObject()->getRA3QueueType().isEmpty())
 			setString(L, "queue", e->getProductionObject()->getRA3QueueType().str());
 		setNumber(L, "progress", e->getPercentComplete() / 100.0);
@@ -1474,13 +1477,13 @@ int gTemplate(lua_State *L)
 				for (const std::string &uname : help.displayUpgrades)
 				{
 					const std::string engine = Sage::definitionPrefix() + uname;
-					const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(engine.c_str()) : nullptr;
+					const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(engine.c_str()) : nullptr;
 					RA3UIData::UpgradeHelp uh;
 					lua_createtable(L, 0, 3);
 					setString(L, "name", engine.c_str());
 					if (RA3UIData::upgradeHelp(uname.c_str(), uh) && !uh.displayName.empty())
 						setString(L, "key", uh.displayName.c_str());
-					setBool(L, "met", me && u && me->hasUpgradeComplete(u));
+					setBool(L, "met", me && u && me->hasRA3UpgradeComplete(u));
 					lua_rawseti(L, -2, ++dn);
 				}
 				lua_setfield(L, -2, "displayUpgrades");
@@ -1511,20 +1514,23 @@ int gTemplate(lua_State *L)
 			for (const std::string &name : help.neededUpgrades)
 			{
 				const std::string engine = Sage::definitionPrefix() + name;
-				const UpgradeTemplate *u = TheUpgradeCenter ? TheUpgradeCenter->findUpgrade(engine.c_str()) : nullptr;
+				const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(engine.c_str()) : nullptr;
 				RA3UIData::UpgradeHelp uh;
 				lua_createtable(L, 0, 3);
 				setString(L, "name", engine.c_str());
 				if (RA3UIData::upgradeHelp(name.c_str(), uh) && !uh.displayName.empty())
 					setString(L, "key", uh.displayName.c_str());
-				setBool(L, "met", me && u && me->hasUpgradeComplete(u));
+				setBool(L, "met", me && u && me->hasRA3UpgradeComplete(u));
 				lua_rawseti(L, -2, ++n);
 			}
 			lua_setfield(L, -2, "prerequisites");
 		}
 		Bool met = TRUE;
-		for (Int k = 0; me && k < t->getPrereqCount(); ++k)
-			met = met && t->getNthPrereq(k)->isSatisfied(me);
+		if (me)
+		{
+			if (const RA3GameDependency *dep = RA3GameDependency::findForTemplate(t))
+				met = dep->evaluateForPlayer(me);
+		}
 		setBool(L, "prereqMet", met != FALSE);
 	}
 	return 1;
@@ -3545,8 +3551,8 @@ int gTimers(lua_State *L)
 			continue;
 		for (BehaviorModule **m = o->getBehaviorModules(); m && *m; ++m)
 		{
-			SpecialPowerModuleInterface *sp = (*m)->getSpecialPower();
-			const SpecialPowerTemplate *t = sp ? sp->getSpecialPowerTemplate() : nullptr;
+			RA3SpecialPowerModule *sp = RA3SpecialPowerModule::fromBehavior(*m);
+			const RA3SpecialPowerTemplate *t = sp ? sp->getSpecialPowerTemplate() : nullptr;
 			if (!t || !t->hasRA3PublicTimer())
 				continue;
 			lua_createtable(L, 0, 7);
@@ -3555,10 +3561,10 @@ int gTimers(lua_State *L)
 			setString(L, "power", t->getName().str());
 			if (!t->getRA3TimerImage().isEmpty())
 				setString(L, "image", t->getRA3TimerImage().str());
-			if (!t->getRA3DisplayName().isEmpty())
-				setString(L, "displayName", t->getRA3DisplayName().str());
-			if (!t->getRA3Description().isEmpty())
-				setString(L, "description", t->getRA3Description().str());
+			if (!t->getDisplayName().isEmpty())
+				setString(L, "displayName", t->getDisplayName().str());
+			if (!t->getDescription().isEmpty())
+				setString(L, "description", t->getDescription().str());
 			Real pctReady = 0.0f;
 			bool isPaused = false, isRunning = false;
 			uiPowerState(o, sp, pctReady, isPaused, isRunning);
@@ -3655,7 +3661,7 @@ namespace
 {
 struct PowerSourceFind
 {
-	const SpecialPowerTemplate *sp = nullptr;
+	const RA3SpecialPowerTemplate *sp = nullptr;
 	Object *best = nullptr;
 	UnsignedInt bestReady = ~0u;
 };
@@ -3665,7 +3671,7 @@ void findPowerSource(Object *obj, void *userData)
 	PowerSourceFind *f = static_cast<PowerSourceFind *>(userData);
 	if (!obj || obj->isEffectivelyDead() || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
 		return;
-	SpecialPowerModuleInterface *spm = obj->getSpecialPowerModule(f->sp);
+	RA3SpecialPowerModule *spm = obj->getRA3SpecialPowerModule(f->sp);
 	if (!spm)
 		return;
 	const UnsignedInt ready = spm->getReadyFrame();
@@ -3686,7 +3692,7 @@ int gPlayerPowers(lua_State *L)
 	lua_newtable(L);
 	Player *p = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	Object *book = p && TheGameLogic ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
-	if (!book || !TheSpecialPowerStore)
+	if (!book || !TheRA3SpecialPowerStore)
 		return 1;
 	Sage::ScopedGame sg(SageAssetManager::gameForEngineName(book->getTemplate()->getName().str()));
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -3699,10 +3705,10 @@ int gPlayerPowers(lua_State *L)
 			: RA3Scripts::POWER_AVAIL_AVAILABLE;
 		if (scriptAvail == RA3Scripts::POWER_AVAIL_HIDDEN)
 			continue;
-		const SpecialPowerTemplate *sp = TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str()));
+		const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str()));
 		if (!sp)
 			continue;
-		Object *source = book->getSpecialPowerModule(sp) ? book : nullptr;
+		Object *source = book->getRA3SpecialPowerModule(sp) ? book : nullptr;
 		if (!source)
 		{
 			PowerSourceFind f;
@@ -3710,7 +3716,7 @@ int gPlayerPowers(lua_State *L)
 			p->iterateObjects(findPowerSource, &f);
 			source = f.best;
 		}
-		SpecialPowerModuleInterface *spm = source ? source->getSpecialPowerModule(sp) : nullptr;
+		RA3SpecialPowerModule *spm = source ? source->getRA3SpecialPowerModule(sp) : nullptr;
 		if (!spm)
 			continue;
 		lua_createtable(L, 0, 6);
@@ -3723,7 +3729,7 @@ int gPlayerPowers(lua_State *L)
 		setBool(L, "paused", isPaused);
 		const UnsignedInt ready = spm->getReadyFrame();
 		setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
-		const bool usable = scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheSpecialPowerStore->canUseSpecialPower(source, sp) != FALSE;
+		const bool usable = scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheRA3SpecialPowerStore->canUseSpecialPower(source, sp) != FALSE;
 		setBool(L, "usable", usable);
 		const char *packGreyOld = GGC_LOGIC_ENV("GGC_RA3_POWERS_MCV_PACK_GREY_OLD");
 		const bool packGreyOn = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
@@ -3731,17 +3737,7 @@ int gPlayerPowers(lua_State *L)
 		bool visible = usable;
 		if (packGreyOn)
 		{
-			const ScienceType reqSci = sp->getRequiredScience();
-			visible = (reqSci == SCIENCE_INVALID || p->hasScience(reqSci) != FALSE);
-			if (visible)
-			{
-				for (ScienceType fs : sp->getRA3ForbiddenSciences())
-					if (p->hasScience(fs))
-					{
-						visible = false;
-						break;
-					}
-			}
+			visible = sp->playerTechAllows(p) != FALSE;
 		}
 		setBool(L, "visible", visible);
 		lua_rawseti(L, -2, ++n);
@@ -3848,8 +3844,8 @@ int gAbilities(lua_State *L)
 			}
 			setString(L, "power", engine.c_str());
 			setInteger(L, "source", static_cast<lua_Integer>(o->getID()));
-			const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str())) : nullptr;
-			SpecialPowerModuleInterface *spm = sp ? o->getSpecialPowerModule(sp) : nullptr;
+			const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(engine.c_str())) : nullptr;
+			RA3SpecialPowerModule *spm = sp ? o->getRA3SpecialPowerModule(sp) : nullptr;
 			if (spm)
 			{
 				const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -3861,7 +3857,7 @@ int gAbilities(lua_State *L)
 				setBool(L, "running", isRunning);
 				const UnsignedInt ready = spm->getReadyFrame();
 				setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
-				setBool(L, "usable", scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheSpecialPowerStore->canUseSpecialPower(o, sp) != FALSE);
+				setBool(L, "usable", scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheRA3SpecialPowerStore->canUseSpecialPower(o, sp) != FALSE);
 				// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 45) the object throws its passengers out by its power
 				// (RA3EjectPassengersUpdate: Red Alert 3's EjectPassengersSpecialAbilityUpdate, the Century bomber's paratroopers,
 				// the Bullfrog's man-cannon): hud/selection.lua greys its button while none of the selected ones carries anyone.
@@ -3886,55 +3882,81 @@ int gAbilities(lua_State *L)
 int gHasUpgrade(lua_State *L)
 {
 	Object *o = objectArg(L, 1);
-	const UpgradeTemplate *u = upgradeArg(L, 2);
+	const RA3UpgradeTemplate *u = upgradeArg(L, 2);
 	Player *owner = o ? o->getControllingPlayer() : nullptr;
 	const char *techFixOld = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
 	const bool checkSourceBroken = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 		!(techFixOld != nullptr && techFixOld[0] == '1');
-	lua_pushboolean(L, o && u && (u->getUpgradeType() == UPGRADE_TYPE_PLAYER
-		? (owner && owner->hasUpgradeComplete(u))
-		: (o->hasUpgrade(u) && !(checkSourceBroken && RA3TechUpgradeReceiver::ra3SourceBrokenFor(o, u)))));
+	lua_pushboolean(L, o && u && (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER
+		? (owner && owner->hasRA3UpgradeComplete(u))
+		: (o->hasRA3Upgrade(u) && !(checkSourceBroken && RA3TechUpgradeReceiver::ra3SourceBrokenFor(o, u)))));
 	return 1;
+}
+
+namespace
+{
+bool isFactionDefaultTech(const RA3PlayerTech *tech)
+{
+	if (!tech)
+		return false;
+	if (TheRA3PlayerTemplateStore)
+	{
+		for (const RA3PlayerTemplate *pt : TheRA3PlayerTemplateStore->getAllTemplates())
+			if (pt && pt->getDefaultTech() == tech)
+				return true;
+	}
+	return tech->getTechDependencies().empty() && tech->getTechPointsRequired() == 0;
+}
+
+bool playerHasRootPrereqsForTech(const RA3PlayerTechManager *tm, const RA3PlayerTech *tech, int depth = 0)
+{
+	if (!tm || !tech || depth > 16)
+		return false;
+	const std::vector<const RA3PlayerTech *> &deps = tech->getTechDependencies();
+	if (deps.empty())
+		return tm->hasTech(tech) != FALSE;
+	for (const RA3PlayerTech *dep : deps)
+		if (!playerHasRootPrereqsForTech(tm, dep, depth + 1))
+			return false;
+	return true;
+}
 }
 
 int gProtocols(lua_State *L)
 {
 	Player *p = playerArg(L, 1);
 	lua_newtable(L);
-	if (!p || !TheScienceStore)
+	const RA3PlayerTechManager *tm = p ? p->getRA3PlayerTechManager() : nullptr;
+	if (!p || !tm || !TheRA3PlayerTechStore)
 		return 1;
-	Sage::ScopedGame sg(gameForPlayerOrName(p));
-	const std::string prefix = Sage::definitionPrefix();
-	const std::string techPrefix = prefix + "PlayerTech_";
+	const Sage::Game wantGame = gameForPlayerOrName(p);
+	Sage::ScopedGame sg(wantGame);
 	lua_Integer n = 0;
-	const std::vector<AsciiString> names = TheScienceStore->friend_getScienceNames();
-	for (const AsciiString &full : names)
+	for (const RA3PlayerTech *tech : TheRA3PlayerTechStore->getAllTechs())
 	{
-		if (!full.startsWith(techPrefix.c_str()))
+		if (!tech || tech->getGame() != wantGame)
 			continue;
-		const ScienceType st = TheScienceStore->getScienceFromInternalName(full);
-		if (st == SCIENCE_INVALID || p->isScienceHidden(st))
+		if (!tech->getRawName().startsWith("PlayerTech_") || isFactionDefaultTech(tech))
 			continue;
-		const Bool bought = p->hasScience(st);
-		const Bool canBuy = !bought && !p->isScienceDisabled(st) && p->isCapableOfPurchasingScience(st);
-		if (!bought && !canBuy && !TheScienceStore->playerHasRootPrereqsForScience(p, st))
+		const Bool bought = tm->hasTech(tech);
+		const Bool disabled = tm->isTechDisabled(tech);
+		const Bool canBuy = !bought && !disabled && tm->canPurchaseTech(tech);
+		if (!bought && !canBuy && !playerHasRootPrereqsForTech(tm, tech))
 			continue;	// (another faction's)
 		lua_createtable(L, 0, 6);
-		setString(L, "name", full.str() + prefix.size());
+		setString(L, "name", tech->getRawName().str());
 		setBool(L, "bought", bought != FALSE);
 		setBool(L, "canBuy", canBuy != FALSE);
-		setInteger(L, "cost", TheScienceStore->getSciencePurchaseCost(st));
+		setInteger(L, "cost", static_cast<lua_Integer>(tech->getTechPointsRequired()));
 		// (R7.6) the protocols it needs first, and whether the player has them all (the store's "locked")
-		setBool(L, "unlocked", !p->isScienceDisabled(st) && TheScienceStore->playerHasPrereqsForScience(p, st) != FALSE);
+		setBool(L, "unlocked", !disabled && tm->hasPrerequisites(tech) != FALSE);
 		lua_newtable(L);
 		lua_Integer k = 0;
-		for (ScienceType need : TheScienceStore->getPrerequisites(st))
+		for (const RA3PlayerTech *need : tech->getTechDependencies())
 		{
-			const AsciiString needName = TheScienceStore->getInternalNameForScience(need);
-			const std::string prefix = Sage::definitionPrefix();
-			if (needName.startsWith(prefix.c_str()))
+			if (need && !need->getRawName().isEmpty())
 			{
-				lua_pushstring(L, needName.str() + prefix.size());
+				lua_pushstring(L, need->getRawName().str());
 				lua_rawseti(L, -2, ++k);
 			}
 		}
@@ -4065,7 +4087,7 @@ int gCanUnpack(lua_State *L)
 int gPowerTakes(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 1);
-	const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
+	const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
 	if (!sp)
 		return fail(L, "no such power");
 	Object *target = objectArg(L, 2);
@@ -4316,8 +4338,8 @@ int gPowerMarkers(lua_State *L)
 	if (gMarkerPlayed > at.size())
 		gMarkerPlayed = at.size();
 	for (; gMarkerPlayed < at.size(); ++gMarkerPlayed)
-		if (fx && TheRA3FXListPlayer)
-			TheRA3FXListPlayer(fx, &at[gMarkerPlayed], nullptr, nullptr, nullptr, nullptr);
+		if (fx)
+			RA3FXListStore::playFXListById(fx, &at[gMarkerPlayed], nullptr, nullptr, nullptr, nullptr);
 	lua_pushinteger(L, static_cast<lua_Integer>(at.size()));
 	return 1;
 }
@@ -4985,20 +5007,20 @@ int gAimCursor(lua_State *L)
 	{
 		const char *power = luaL_checkstring(L, 1);
 		Sage::ScopedGame sg(gameForPlayerOrName(localPlayer(), power));
-		const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(power) : nullptr;
-		if (!sp && TheSpecialPowerStore)
-			sp = TheSpecialPowerStore->findSpecialPowerTemplate((Sage::definitionPrefix() + power).c_str());
+		const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(power) : nullptr;
+		if (!sp && TheRA3SpecialPowerStore)
+			sp = TheRA3SpecialPowerStore->findSpecialPowerTemplate((Sage::definitionPrefix() + power).c_str());
 		radius = sp ? sp->getRadiusCursorRadius() : 0.0f;
 		// (the user's superweapon fix) game.aimCursor(power, step): a button aimed more than once, that pick's cursor and
 		// the radius of the power it uses
 		const int step = lua_isnumber(L, 2) ? static_cast<int>(lua_tointeger(L, 2)) - 1 : -1;
-		const SpecialPowerTemplate *aimed = sp;
-		if (step >= 0)
+		const RA3SpecialPowerTemplate *aimed = sp;
+		if (step >= 0 && TheRA3SpecialPowerStore)
 		{
 			RA3UIData::Button b;
 			std::vector<std::string> steps;
 			if (RA3UIData::powerButton(power, b, nullptr, &steps) && step < static_cast<int>(steps.size()))
-				if (const SpecialPowerTemplate *s = TheSpecialPowerStore->findSpecialPowerTemplate(steps[step].c_str()))
+				if (const RA3SpecialPowerTemplate *s = TheRA3SpecialPowerStore->findSpecialPowerTemplate(steps[step].c_str()))
 				{
 					radius = s->getRadiusCursorRadius();
 					aimed = s;
@@ -5505,7 +5527,7 @@ int cHold(lua_State *L)
 {
 	NEED_OBJECT(o, 1);
 	const ThingTemplate *t = templateArg(L, 2);
-	const UpgradeTemplate *u = t ? nullptr : upgradeArg(L, 2);
+	const RA3UpgradeTemplate *u = t ? nullptr : upgradeArg(L, 2);
 	if (!t && !u)
 		return fail(L, "no such object or upgrade");
 	RA3Commands::postHold(o, t, u, lua_isnoneornil(L, 3) || lua_toboolean(L, 3));
@@ -5535,7 +5557,7 @@ int cCancelProduce(lua_State *L)
 int cResearch(lua_State *L)
 {
 	NEED_OBJECT(o, 1);
-	const UpgradeTemplate *u = upgradeArg(L, 2);
+	const RA3UpgradeTemplate *u = upgradeArg(L, 2);
 	if (!u)
 		return fail(L, "no such upgrade");
 	RA3Commands::postResearch(o, u);
@@ -5545,7 +5567,7 @@ int cResearch(lua_State *L)
 int cCancelResearch(lua_State *L)
 {
 	NEED_OBJECT(o, 1);
-	const UpgradeTemplate *u = upgradeArg(L, 2);
+	const RA3UpgradeTemplate *u = upgradeArg(L, 2);
 	if (!u)
 		return fail(L, "no such upgrade");
 	RA3Commands::postCancelResearch(o, u);
@@ -5602,7 +5624,7 @@ int cPower(lua_State *L)
 {
 	NEED_OBJECT(source, 1);
 	const char *name = luaL_checkstring(L, 2);
-	const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
+	const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
 	if (!sp)
 		return fail(L, "no such power");
 	if (lua_type(L, 3) == LUA_TNUMBER && lua_type(L, 4) == LUA_TNUMBER)
@@ -5655,7 +5677,7 @@ int cCancelPower(lua_State *L)
 {
 	NEED_OBJECT(source, 1);
 	const char *name = luaL_checkstring(L, 2);
-	const SpecialPowerTemplate *sp = TheSpecialPowerStore ? TheSpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
+	const RA3SpecialPowerTemplate *sp = TheRA3SpecialPowerStore ? TheRA3SpecialPowerStore->findSpecialPowerTemplate(AsciiString(name)) : nullptr;
 	if (!sp)
 		return fail(L, "no such power");
 	RA3Commands::postCancelPower(source, sp);
@@ -5672,26 +5694,12 @@ int cRally(lua_State *L)
 int cBuyProtocol(lua_State *L)
 {
 	std::string name = luaL_checkstring(L, 1);
-	Sage::ScopedGame sg(gameForPlayerOrName(localPlayer(), name.c_str()));
-	const std::string prefix = Sage::definitionPrefix();
-	if (name.compare(0, prefix.size(), prefix) != 0 && !Sage::isDualRauEngineName(name.c_str()) && _strnicmp(name.c_str(), "RA3_", 4) != 0)
-		name = prefix + name;
-	// (getScienceFromInternalName makes a number of any name)
-	ScienceType st = SCIENCE_INVALID;
-	if (TheScienceStore)
-	{
-		for (const AsciiString &n : TheScienceStore->friend_getScienceNames())
-		{
-			if (n.compareNoCase(name.c_str()) == 0)
-			{
-				st = TheScienceStore->getScienceFromInternalName(n);
-				break;
-			}
-		}
-	}
-	if (st == SCIENCE_INVALID)
+	const Sage::Game wantGame = gameForPlayerOrName(localPlayer(), name.c_str());
+	Sage::ScopedGame sg(wantGame);
+	const RA3PlayerTech *tech = TheRA3PlayerTechStore ? TheRA3PlayerTechStore->findPlayerTech(name.c_str(), wantGame) : nullptr;
+	if (!tech)
 		return fail(L, "no such protocol");
-	RA3Commands::postPurchaseProtocol(static_cast<Int>(st));
+	RA3Commands::postPurchaseProtocol(tech);
 	return posted(L);
 }
 
@@ -7658,8 +7666,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	}},
 	{"particleStats", [](lua_State *L) -> int {
 		RA3ParticleDebugStats st;
-		if (TheRA3ParticleStatsGetter)
-			TheRA3ParticleStatsGetter(st, lua_toboolean(L, 1) != 0);
+		RA3FXListStore::getParticleDebugStats(st, lua_toboolean(L, 1) != 0);
 		lua_createtable(L, 0, 5);
 		setInteger(L, "fxListsPlayed", static_cast<lua_Integer>(st.fxListsPlayed));
 		setInteger(L, "systemsCreated", static_cast<lua_Integer>(st.systemsCreated));
@@ -7755,13 +7762,13 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"powerLocationValid", [](lua_State *L) -> int {
 		const Object *source = objectArg(L, 1);
 		const char *power = lua_isstring(L, 2) ? lua_tostring(L, 2) : nullptr;
-		const SpecialPowerTemplate *sp = nullptr;
-		if (power && TheSpecialPowerStore)
+		const RA3SpecialPowerTemplate *sp = nullptr;
+		if (power && TheRA3SpecialPowerStore)
 		{
 			Sage::ScopedGame sg(gameForPlayerOrName(localPlayer(), power));
-			sp = TheSpecialPowerStore->findSpecialPowerTemplate(power);
+			sp = TheRA3SpecialPowerStore->findSpecialPowerTemplate(power);
 			if (!sp)
-				sp = TheSpecialPowerStore->findSpecialPowerTemplate((Sage::definitionPrefix() + power).c_str());
+				sp = TheRA3SpecialPowerStore->findSpecialPowerTemplate((Sage::definitionPrefix() + power).c_str());
 		}
 		if (!source || !sp || !lua_isnumber(L, 3) || !lua_isnumber(L, 4) || !RA3SpecialAbilityUpdate::spMinRangeCursorOn())
 		{
@@ -8255,10 +8262,10 @@ const ThingTemplate *hintForInfo(const RA3AssistedPlacementInfoBehaviorModuleDat
 	{
 		if (h.playerTemplate.isNotEmpty())
 		{
-			const PlayerTemplate *pt = player->getPlayerTemplate();
-			AsciiString faction;
-			faction.format("Faction%s", h.playerTemplate.str());
-			if (player->getSide().compareNoCase(h.playerTemplate) != 0 && !(pt && pt->getName().compareNoCase(faction) == 0))
+			const RA3PlayerTechManager *tm = player->getRA3PlayerTechManager();
+			const RA3PlayerTemplate *pt = tm ? tm->getPlayerTemplate() : nullptr;
+			if (player->getSide().compareNoCase(h.playerTemplate) != 0 &&
+			    !(pt && (pt->getRawName().compareNoCase(h.playerTemplate) == 0 || pt->getSide().compareNoCase(h.playerTemplate) == 0)))
 				continue;
 		}
 		if (h.filter.isNotEmpty() && !templatePasses(parseFilter(h.filter), placed))

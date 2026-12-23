@@ -54,6 +54,8 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "GameLogic/RA3PlayerTemplate.h"
+#include "GameLogic/RA3Scripts.h"
 #include "Common/Radar.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/RA3GlobalSettings1C.h"
@@ -119,7 +121,10 @@
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
-#include "GameLogic/ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
+#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3DOTManager.h"
+#include "GameLogic/RA3ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
+#include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/LogicPhysics.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -470,7 +475,9 @@ void GameLogic::reset()
 	RA3Formation::reset();	// OpenCNC (IDA round 13)
 	RA3Suppression::reset();	// OpenCNC (rules 4, E138 12-01, NBM-3)
 	LogicPhysics::ra3ResetPendingCrushes();	// OpenCNC (rules 4, E138 12-01, NBM-2)
-	ExperienceTracker::ra3ResetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
+	RA3ExperienceTracker::resetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
+	if (TheRA3DOTManager)
+		TheRA3DOTManager->reset();
 	TestSkirmish::reset();
 	m_thingTemplateBuildableOverrides.clear();
 	m_controlBarOverrides.clear();
@@ -620,7 +627,7 @@ static Object * placeObjectAtPosition(Int slotNum, AsciiString objectTemplateNam
 		TheAI->pathfinder()->addObjectToPathfindMap(obj);
 		if (obj->getAIUpdateInterface() && !obj->isKindOf(KINDOF_IMMOBILE)) {
 			CRCDEBUG_LOG(("Not immobile - adjusting dest"));
-			if (TheAI->pathfinder()->adjustDestination(obj, obj->getAIUpdateInterface()->getLocomotorSet(), &pos)) {
+			if (TheAI->pathfinder()->adjustDestination(obj, obj->getAIUpdateInterface()->getPathfindLocoProps(), &pos)) {
 				DUMPCOORD3D(&pos);
 				TheAI->pathfinder()->updateGoal(obj, &pos, LAYER_GROUND);	// Units always start on the ground for now.  jba.
 				obj->setPosition( &pos );
@@ -683,7 +690,13 @@ static void reserveRA3SpellBookIDs()
 			if (slot == nullptr || !slot->isOccupied() || slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
 				continue;
 			const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate(slot->getPlayerTemplate());
-			if (pt && pt->getRA3SpellBook().isNotEmpty() && TheThingFactory->findTemplate(pt->getRA3SpellBook(), FALSE))
+			const RA3PlayerTemplate *ra3Pt = (pt && TheRA3PlayerTemplateStore)
+				? TheRA3PlayerTemplateStore->findPlayerTemplateByKey(pt->getNameKey())
+				: nullptr;
+			const AsciiString spellBookName = ra3Pt
+				? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+				: AsciiString::TheEmptyString;
+			if (spellBookName.isNotEmpty() && TheThingFactory->findTemplate(spellBookName, FALSE))
 			{
 				s_ra3SpellBookID[i] = TheGameLogic->allocateObjectID();
 				// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3): the original makes the book here (83B430 -> 4D8420; t44s E3: its
@@ -766,8 +779,14 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 
 	// OpenCNC (Red Alert 3, R6.7): the object that holds the player's powers (the secret protocols'), at the start
 	// position, out of reach (it cannot be selected; it cannot die: ImmortalBody)
-	if (TheGlobalData->m_ra3Only && pTemplate->getRA3SpellBook().isNotEmpty()
-		&& TheThingFactory->findTemplate(pTemplate->getRA3SpellBook(), FALSE))
+	const RA3PlayerTemplate *ra3Pt = (pPlayer && pPlayer->getRA3PlayerTechManager())
+		? pPlayer->getRA3PlayerTechManager()->getPlayerTemplate()
+		: nullptr;
+	const AsciiString spellBookName = ra3Pt
+		? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+		: AsciiString::TheEmptyString;
+	if (TheGlobalData->m_ra3Only && spellBookName.isNotEmpty()
+		&& TheThingFactory->findTemplate(spellBookName, FALSE))
 	{
 		// (2026-11-04) with the ID kept for it at the map's start (reserveRA3SpellBookIDs)
 		const ObjectID kept = slotNum >= 0 && slotNum < MAX_SLOTS ? s_ra3SpellBookID[slotNum] : INVALID_ID;
@@ -776,7 +795,7 @@ static void placeNetworkBuildingsForPlayer(Int slotNum, const GameSlot *pSlot, P
 			TheGameLogic->setObjectIDCounter(kept);
 		// OpenCNC (rules 4, E131 12-01, SD-4): its draw came with the kept ID (reserveRA3SpellBookIDs): none now
 		ThingFactory::ra3SetSkipNextRoll(kept != INVALID_ID);
-		Object *book = placeObjectAtPosition(slotNum, pTemplate->getRA3SpellBook(), pos, pPlayer, pTemplate);
+		Object *book = placeObjectAtPosition(slotNum, spellBookName, pos, pPlayer, pTemplate);
 		ThingFactory::ra3SetSkipNextRoll(FALSE);
 		if (kept != INVALID_ID)
 		{
@@ -2513,11 +2532,17 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 			if (!player || player->isPlayerObserver() || player->getRA3SpellBook() != INVALID_ID)
 				continue;
 			const PlayerTemplate *pt = player->getPlayerTemplate();
-			if (!pt || pt->getRA3SpellBook().isEmpty())
+			const RA3PlayerTemplate *ra3Pt = player->getRA3PlayerTechManager()
+				? player->getRA3PlayerTechManager()->getPlayerTemplate()
+				: nullptr;
+			const AsciiString spellBookName = ra3Pt
+				? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+				: AsciiString::TheEmptyString;
+			if (!pt || spellBookName.isEmpty())
 				continue;
-			if (!TheThingFactory->findTemplate(pt->getRA3SpellBook(), FALSE))
+			if (!TheThingFactory->findTemplate(spellBookName, FALSE))
 				continue;
-			Object *book = placeObjectAtPosition(i, pt->getRA3SpellBook(), bookPos, player, pt);
+			Object *book = placeObjectAtPosition(i, spellBookName, bookPos, player, pt);
 			if (book)
 			{
 				book->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
@@ -4690,6 +4715,8 @@ void GameLogic::update()
 			rebalanceSleepyUpdate(0);
 		}
 		RA3WeaponStatuses::tickActive(now);
+		if (TheRA3DOTManager)
+			TheRA3DOTManager->update();
 	}
 
 	validateSleepyUpdate();
@@ -4709,7 +4736,7 @@ void GameLogic::update()
 	// OpenCNC (rules 4, E151 12-05, XP-3; GameLogic_update 4F89AC [CDD1A0] the players, then 4F89C4 [CD8CD4] 4DE030: E1 + E2) what the
 	// levels gained this frame bring (ExperienceTracker::ra3FlushGrants: nothing queued unless GGC_RA3_VET_GRANT_DEFER_OLD is not 1
 	// under rules 4)
-	ExperienceTracker::ra3FlushGrants();
+	RA3ExperienceTracker::flushGrants();
 
 	// production updates
 	{

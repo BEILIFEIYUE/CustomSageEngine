@@ -827,19 +827,19 @@ void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exit
 	Real exitAngle = getObject()->getOrientation();
 
 	AIUpdateInterface *ai = exitObj->getAI();
-	if ( ai )
+	if ( ai && ai->hasCurLocomotor() )
 	{
-		Locomotor *loco = ai->getCurLocomotor();
-		if ( loco && !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, loco, &startPosition ) )
+		const LocomotorSurfaceTypeMask legalSurf = ai->getCurLocomotorLegalSurfaces();
+		if ( !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, legalSurf, &startPosition ) )
 		{
 			Real offset = getObject()->getGeometryInfo().getMajorRadius();
 			startPosition.x -= offset * Cos( exitAngle );
 			startPosition.y -= offset * Sin( exitAngle );
-			if ( !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, loco, &startPosition ) )
+			if ( !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, legalSurf, &startPosition ) )
 			{
 				startPosition.x += 2 * offset * Cos( exitAngle );
 				startPosition.y += 2 * offset * Sin( exitAngle );
-				if ( !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, loco, &startPosition ) )
+				if ( !TheAI->pathfinder()->validMovementTerrain( LAYER_GROUND, legalSurf, &startPosition ) )
 					startPosition = *getObject()->getPosition();
 			}
 		}
@@ -877,7 +877,7 @@ void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exit
 		TheAI->pathfinder()->addObjectToPathfindMap( exitObj );
 		if ( ai )
 		{
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getLocomotorSet(), &endPosition );
+			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
 			std::vector<Coord3D> exitPath;
 			exitPath.push_back( endPosition );
 			ai->aiFollowPath( &exitPath, getObject(), CMD_FROM_AI );
@@ -896,7 +896,7 @@ void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exit
 		endPosition = startPosition;
 		if ( ai )
 		{
-			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getLocomotorSet(), &endPosition );
+			TheAI->pathfinder()->adjustToPossibleDestination( exitObj, ai->getPathfindLocoProps(), &endPosition );
 			std::vector<Coord3D> exitPath;
 			exitPath.push_back( endPosition );
 			ai->aiFollowPath( &exitPath, getObject(), CMD_FROM_AI );

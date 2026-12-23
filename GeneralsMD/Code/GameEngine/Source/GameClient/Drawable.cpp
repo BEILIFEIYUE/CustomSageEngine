@@ -57,6 +57,8 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3ObjectStatuses.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
+#include "GameLogic/RA3LocomotorTemplate.h"
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/AIPathfind.h"	// (E194 12-07, PT7-1) Pathfinder::ra3Rules4Game
 #include "Common/LogicSwitch.h"
@@ -1750,8 +1752,7 @@ Bool Drawable::calcPhysicsXform(PhysicsXformInfo& info)
 {
 	Bool hasPhysicsXform = false;
 
-	if (const Locomotor *locomotor = getLocomotor())
-	{
+	auto dispatchXform = [&](auto *locomotor) {
 		switch (locomotor->getAppearance())
 		{
 			case LOCO_WHEELS_FOUR:
@@ -1776,6 +1777,15 @@ Bool Drawable::calcPhysicsXform(PhysicsXformInfo& info)
 				hasPhysicsXform = true;
 				break;
 		}
+	};
+
+	if (const RA3Locomotor *ra3Locomotor = getRA3Locomotor())
+	{
+		dispatchXform(ra3Locomotor);
+	}
+	else if (const Locomotor *locomotor = getLocomotor())
+	{
+		dispatchXform(locomotor);
 	}
 
   if (hasPhysicsXform)
@@ -1797,7 +1807,8 @@ Bool Drawable::calcPhysicsXform(PhysicsXformInfo& info)
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-void Drawable::calcPhysicsXformThrust( const Locomotor *locomotor, PhysicsXformInfo& info )
+template <typename LocoT>
+void Drawable::calcPhysicsXformThrust( const LocoT *locomotor, PhysicsXformInfo& info )
 {
 	if (m_locoInfo == nullptr)
 		m_locoInfo = newInstance(DrawableLocoInfo);
@@ -1876,7 +1887,30 @@ void Drawable::calcPhysicsXformThrust( const Locomotor *locomotor, PhysicsXformI
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, PhysicsXformInfo& info )
+namespace DrawLocoTrait
+{
+	inline Bool xsdOn(const Object *, const Locomotor *) { return FALSE; }
+	inline Bool xsdOn(const Object *obj, const RA3Locomotor *) { return RA3Locomotor::ra3LocoXsdOn(obj); }
+	inline Bool moverHandles(const Object *, const Locomotor *) { return FALSE; }
+	inline Bool moverHandles(const Object *obj, const RA3Locomotor *l) { return RA3Mover::handles(obj, l); }
+	inline Int ra3Appearance(const Locomotor *) { return -1; }
+	inline Int ra3Appearance(const RA3Locomotor *l) { return l->getLocomotorTemplate()->getRA3Appearance(); }
+	inline Real lateralRollFactor(const Locomotor *) { return 0.0f; }
+	inline Real lateralRollFactor(const RA3Locomotor *l) { return l->getLocomotorTemplate()->getRA3LateralRollFactor(); }
+	inline Real uniformAxialDamping(const Locomotor *l) { return l->getUniformAxialDamping(); }
+	inline Real uniformAxialDamping(const RA3Locomotor *l) { return l->getLocomotorTemplate()->getRA3UniformAxialDamping(); }
+	inline Real aeleronDegree(const Locomotor *) { return 0.0f; }
+	inline Real aeleronDegree(const RA3Locomotor *l) { return l->getRA3AeleronCorrectionDegree(); }
+	inline Real aeleronRate(const Locomotor *) { return 0.0f; }
+	inline Real aeleronRate(const RA3Locomotor *l) { return l->getRA3AeleronCorrectionRate(); }
+	inline Bool dontNegateDecelPitch(const Locomotor *) { return FALSE; }
+	inline Bool dontNegateDecelPitch(const RA3Locomotor *l) { return l->getRA3DontNegateDecelPitch(); }
+	inline Real bounceKickTerrainMult(const Locomotor *, const Coord3D *) { return 1.0f; }
+	inline Real bounceKickTerrainMult(const RA3Locomotor *l, const Coord3D *pos) { return l->getRA3BounceKickTerrainMult(pos); }
+}
+
+template <typename LocoT>
+void Drawable::calcPhysicsXformHoverOrWings( const LocoT *locomotor, PhysicsXformInfo& info )
 {
 	if (m_locoInfo == nullptr)
 		m_locoInfo = newInstance(DrawableLocoInfo);
@@ -1916,8 +1950,7 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 	// the original's does not roll. The sign: into the turn (E0). GGC_RA3_AIR_BANK_LOG=<object id>: its values each logic frame
 	static const Bool s_ra3BankOld = getenv("GGC_RA3_AIR_BANK_OLD") != nullptr && getenv("GGC_RA3_AIR_BANK_OLD")[0] == '1';
 	static const Int s_ra3BankLog = getenv("GGC_RA3_AIR_BANK_LOG") != nullptr ? atoi(getenv("GGC_RA3_AIR_BANK_LOG")) : 0;
-	const LocomotorTemplate *ra3Lt = locomotor->getLocomotorTemplate();
-	const Int ra3App = ra3Lt->getRA3Appearance();
+	const Int ra3App = DrawLocoTrait::ra3Appearance(locomotor);
 	if (!s_ra3BankOld && (ra3App == 2 || ra3App == 3 || ra3App == 4))	// (RA3MoverPath.h: HOVER, HOVER_TANK, WINGS)
 	{
 		const UnsignedInt frame = TheGameLogic->getFrame();
@@ -1937,7 +1970,7 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 			{
 				const Coord3D &p0 = li->m_ra3BankPos[0], &p1 = li->m_ra3BankPos[1], &p2 = li->m_ra3BankPos[2];
 				const Real cross = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
-				target = -cross * ra3Lt->getRA3LateralRollFactor();
+				target = -cross * DrawLocoTrait::lateralRollFactor(locomotor);
 				const Real limit = 1.2566371f;	// (72 degrees)
 				if (target > limit)
 					target = limit;
@@ -1945,26 +1978,26 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 					target = -limit;
 			}
 			li->m_rollRate += (target - li->m_roll) * ROLL_STIFFNESS - li->m_rollRate * ROLL_DAMPING;
-			li->m_roll += li->m_rollRate * ra3Lt->getRA3UniformAxialDamping();
-			if (Locomotor::ra3LocoXsdOn(obj))
+			li->m_roll += li->m_rollRate * DrawLocoTrait::uniformAxialDamping(locomotor);
+			if (DrawLocoTrait::xsdOn(obj, locomotor))
 			{
 				li->m_yawModulator += locomotor->getRudderCorrectionRate();
 				li->m_pitchModulator += locomotor->getElevatorCorrectionRate();
-				li->m_rollModulator += locomotor->getRA3AeleronCorrectionRate();
+				li->m_rollModulator += DrawLocoTrait::aeleronRate(locomotor);
 			}
 			if (s_ra3BankLog != 0 && s_ra3BankLog == (Int)obj->getID())
 				fprintf(stderr, "[ra3bank] f%u %u %s target %.4f roll %.4f rate %.4f (factor %.3f, K %.3f, D %.3f, U %.3f)\n", frame,
 					(unsigned)obj->getID(), obj->getTemplate()->getName().str(), target, li->m_roll, li->m_rollRate,
-					ra3Lt->getRA3LateralRollFactor(), ROLL_STIFFNESS, ROLL_DAMPING, ra3Lt->getRA3UniformAxialDamping());
+					DrawLocoTrait::lateralRollFactor(locomotor), ROLL_STIFFNESS, ROLL_DAMPING, DrawLocoTrait::uniformAxialDamping(locomotor));
 		}
 		info.m_totalRoll = li->m_roll;
 		info.m_totalPitch = 0.0f;
 		info.m_totalYaw = 0.0f;
-		if (Locomotor::ra3LocoXsdOn(obj))
+		if (DrawLocoTrait::xsdOn(obj, locomotor))
 		{
 			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(li->m_yawModulator);
 			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(li->m_pitchModulator);
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(li->m_rollModulator);
+			info.m_totalRoll += DrawLocoTrait::aeleronDegree(locomotor) * sin(li->m_rollModulator);
 		}
 		info.m_totalZ = 0.0f;
 		return;
@@ -2039,12 +2072,12 @@ void Drawable::calcPhysicsXformHoverOrWings( const Locomotor *locomotor, Physics
 	const Real RUDDER_CORRECTION_RATE     = locomotor->getRudderCorrectionRate();
 	const Real ELEVATOR_CORRECTION_DEGREE = locomotor->getElevatorCorrectionDegree();
 	const Real ELEVATOR_CORRECTION_RATE   = locomotor->getElevatorCorrectionRate();
-	const Real AELERON_CORRECTION_DEGREE  = locomotor->getRA3AeleronCorrectionDegree();
-	const Real AELERON_CORRECTION_RATE    = locomotor->getRA3AeleronCorrectionRate();
+	const Real AELERON_CORRECTION_DEGREE  = DrawLocoTrait::aeleronDegree(locomotor);
+	const Real AELERON_CORRECTION_RATE    = DrawLocoTrait::aeleronRate(locomotor);
 
   info.m_totalYaw = RUDDER_CORRECTION_DEGREE * sin( m_locoInfo->m_yawModulator += RUDDER_CORRECTION_RATE );
   info.m_totalPitch += ELEVATOR_CORRECTION_DEGREE * cos( m_locoInfo->m_pitchModulator += ELEVATOR_CORRECTION_RATE );
-	if (AELERON_CORRECTION_DEGREE != 0.0f && Locomotor::ra3LocoXsdOn(obj))
+	if (AELERON_CORRECTION_DEGREE != 0.0f && DrawLocoTrait::xsdOn(obj, locomotor))
 		info.m_totalRoll += AELERON_CORRECTION_DEGREE * sin( m_locoInfo->m_rollModulator += AELERON_CORRECTION_RATE );
 
 
@@ -2121,7 +2154,7 @@ static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const C
 	(+0x44) plus +0x54 (0: no other writer, E1): the Tsunami's water locomotor (PreferredHeight -4) ground + 4; the others 0. Rules 4 in the
 	Red Alert 3 mode (WATER_WHEELS' new way); GGC_RA3_WHEELS_SEA_CORNER_OLD=1 (read once): 0, as before. The client's pose (0 CRC) */
 //-------------------------------------------------------------------------------------------------
-static Real ra3SeaCornerLower( const Locomotor *locomotor )
+static Real ra3SeaCornerLower( const RA3Locomotor *locomotor )
 {
 	static const Bool s_old = getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD") != nullptr && getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD")[0] == '1';
 	const Int SEA_LEVEL = 1;	// (Locomotor.cpp TheRA3LocoZNames: NO_MOTIVE_FORCE 0, SEA_LEVEL 1)
@@ -2164,7 +2197,12 @@ Real Drawable::ra3CenterSmoothAngleForTest( Real dot )
 	FOUR_WHEELS / TREADS): a Red Alert 3 locomotor with UseTerrainSmoothing under rules 4 takes ra3TerrainSmoothPose's 4-corner
 	pose when valid, and on !UseTerrainSmoothing or corner height fallback takes 0x525AA0 LABEL_17's asinf(n . dir) / asinf(n . perp)
 	from the centre layer normal (GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD=1: Zero Hour's dot * pi/2, as before). Client only (0 CRC). */
-static void ra3TerrainSmoothGround( const Object *obj, const Locomotor *locomotor, const Coord3D *pos, const Coord3D *dir,
+static void ra3TerrainSmoothGround( const Object *, const Locomotor *, const Coord3D *, const Coord3D *,
+	Real &, Real &, Real, Real, const char * )
+{
+}
+
+static void ra3TerrainSmoothGround( const Object *obj, const RA3Locomotor *locomotor, const Coord3D *pos, const Coord3D *dir,
 	Real &groundPitch, Real &groundRoll, Real bodyPitch, Real bodyRoll, const char *kind )
 {
 	static const Bool s_old = getenv("GGC_RA3_WATER_WHEELS_OLD") != nullptr && getenv("GGC_RA3_WATER_WHEELS_OLD")[0] == '1';
@@ -2216,7 +2254,8 @@ static void ra3TerrainSmoothGround( const Object *obj, const Locomotor *locomoto
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformInfo& info )
+template <typename LocoT>
+void Drawable::calcPhysicsXformTreads( const LocoT *locomotor, PhysicsXformInfo& info )
 {
 	if (m_locoInfo == nullptr)
 		m_locoInfo = newInstance(DrawableLocoInfo);
@@ -2404,7 +2443,7 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 		// cause the chassis to pitch & roll in reaction to acceleration/deceleration
 		Real forwardAccel = dir->x * accel->x + dir->y * accel->y;
 		const RA3AIUpdateInterface *ra3Ai0 = RA3AIUpdateInterface::fromAI(ai);
-		if (Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3Ai0 != nullptr && ra3Ai0->getRA3Mover() != nullptr)
+		if (DrawLocoTrait::xsdOn(obj, locomotor) && DrawLocoTrait::moverHandles(obj, locomotor) && ra3Ai0 != nullptr && ra3Ai0->getRA3Mover() != nullptr)
 		{
 			const UnsignedInt frame = TheGameLogic->getFrame();
 			const Real curSpd = ra3Ai0->getRA3Mover()->getLoco().speed * (ra3Ai0->isRA3ReverseMove() ? -1.0f : 1.0f);
@@ -2416,21 +2455,21 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 			}
 			forwardAccel = m_locoInfo->m_ra3MoverAccel;
 		}
-		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
+		if (forwardAccel < 0.0f && DrawLocoTrait::xsdOn(obj, locomotor) && DrawLocoTrait::dontNegateDecelPitch(locomotor))
 			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
 	}
-	if (Locomotor::ra3LocoXsdOn(obj))
+	if (DrawLocoTrait::xsdOn(obj, locomotor))
 	{
 		if (locomotor->getRudderCorrectionDegree() != 0.0f)
 			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
 		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
 			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
-		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
+		if (DrawLocoTrait::aeleronDegree(locomotor) != 0.0f)
+			info.m_totalRoll += DrawLocoTrait::aeleronDegree(locomotor) * sin(m_locoInfo->m_rollModulator += DrawLocoTrait::aeleronRate(locomotor));
 	}
 
 	// limit recoil pitch and roll
@@ -2473,7 +2512,8 @@ void Drawable::calcPhysicsXformTreads( const Locomotor *locomotor, PhysicsXformI
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformInfo& info )
+template <typename LocoT>
+void Drawable::calcPhysicsXformWheels( const LocoT *locomotor, PhysicsXformInfo& info )
 {
 	if (m_locoInfo == nullptr)
 		m_locoInfo = newInstance(DrawableLocoInfo);
@@ -2564,7 +2604,7 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 
 	// Bouncy.
 	const RA3AIUpdateInterface *ra3VisAi = RA3AIUpdateInterface::fromAI(ai);
-	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3VisAi != nullptr && ra3VisAi->getRA3Mover() != nullptr;
+	const Bool useRA3MoverVis = DrawLocoTrait::xsdOn(obj, locomotor) && DrawLocoTrait::moverHandles(obj, locomotor) && ra3VisAi != nullptr && ra3VisAi->getRA3Mover() != nullptr;
 	Real curSpeed = useRA3MoverVis ? ra3VisAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
@@ -2572,8 +2612,8 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;
-		if (Locomotor::ra3LocoXsdOn(obj))
-			factor *= locomotor->getRA3BounceKickTerrainMult(pos);
+		if (DrawLocoTrait::xsdOn(obj, locomotor))
+			factor *= DrawLocoTrait::bounceKickTerrainMult(locomotor, pos);
 		if (fabs(m_locoInfo->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(m_locoInfo->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
 		{
 			// do the bouncy.
@@ -2644,21 +2684,21 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 			}
 			forwardAccel = m_locoInfo->m_ra3MoverAccel;
 		}
-		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
+		if (forwardAccel < 0.0f && DrawLocoTrait::xsdOn(obj, locomotor) && DrawLocoTrait::dontNegateDecelPitch(locomotor))
 			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
 	}
-	if (Locomotor::ra3LocoXsdOn(obj))
+	if (DrawLocoTrait::xsdOn(obj, locomotor))
 	{
 		if (locomotor->getRudderCorrectionDegree() != 0.0f)
 			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
 		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
 			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
-		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
+		if (DrawLocoTrait::aeleronDegree(locomotor) != 0.0f)
+			info.m_totalRoll += DrawLocoTrait::aeleronDegree(locomotor) * sin(m_locoInfo->m_rollModulator += DrawLocoTrait::aeleronRate(locomotor));
 	}
 
 	// limit acceleration pitch and roll
@@ -2803,7 +2843,8 @@ void Drawable::calcPhysicsXformWheels( const Locomotor *locomotor, PhysicsXformI
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXformInfo& info )
+template <typename LocoT>
+void Drawable::calcPhysicsXformMotorcycle( const LocoT *locomotor, PhysicsXformInfo& info )
 {
 	if (m_locoInfo == nullptr)
 		m_locoInfo = newInstance(DrawableLocoInfo);
@@ -2891,7 +2932,7 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 
 	// Bouncy.
 	const RA3AIUpdateInterface *ra3VisAi = RA3AIUpdateInterface::fromAI(ai);
-	const Bool useRA3MoverVis = Locomotor::ra3LocoXsdOn(obj) && RA3Mover::handles(obj, locomotor) && ra3VisAi != nullptr && ra3VisAi->getRA3Mover() != nullptr;
+	const Bool useRA3MoverVis = DrawLocoTrait::xsdOn(obj, locomotor) && DrawLocoTrait::moverHandles(obj, locomotor) && ra3VisAi != nullptr && ra3VisAi->getRA3Mover() != nullptr;
 	Real curSpeed = useRA3MoverVis ? ra3VisAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
@@ -2899,8 +2940,8 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;
-		if (Locomotor::ra3LocoXsdOn(obj))
-			factor *= locomotor->getRA3BounceKickTerrainMult(pos);
+		if (DrawLocoTrait::xsdOn(obj, locomotor))
+			factor *= DrawLocoTrait::bounceKickTerrainMult(locomotor, pos);
 		if (fabs(m_locoInfo->m_pitchRate)<factor*BOUNCE_ANGLE_KICK/4 && fabs(m_locoInfo->m_rollRate)<factor*BOUNCE_ANGLE_KICK/8)
 		{
 			// do the bouncy.
@@ -2983,21 +3024,21 @@ void Drawable::calcPhysicsXformMotorcycle( const Locomotor *locomotor, PhysicsXf
 			}
 			forwardAccel = m_locoInfo->m_ra3MoverAccel;
 		}
-		if (forwardAccel < 0.0f && Locomotor::ra3LocoXsdOn(obj) && locomotor->getRA3DontNegateDecelPitch())
+		if (forwardAccel < 0.0f && DrawLocoTrait::xsdOn(obj, locomotor) && DrawLocoTrait::dontNegateDecelPitch(locomotor))
 			forwardAccel = -forwardAccel;
 		m_locoInfo->m_accelerationPitchRate += -(FORWARD_ACCEL_COEFF * forwardAccel);
 
 		Real lateralAccel = -dir->y * accel->x + dir->x * accel->y;
 		m_locoInfo->m_accelerationRollRate += -(LATERAL_ACCEL_COEFF * lateralAccel);
 	}
-	if (Locomotor::ra3LocoXsdOn(obj))
+	if (DrawLocoTrait::xsdOn(obj, locomotor))
 	{
 		if (locomotor->getRudderCorrectionDegree() != 0.0f)
 			info.m_totalYaw += locomotor->getRudderCorrectionDegree() * sin(m_locoInfo->m_yawModulator += locomotor->getRudderCorrectionRate());
 		if (locomotor->getElevatorCorrectionDegree() != 0.0f)
 			info.m_totalPitch += locomotor->getElevatorCorrectionDegree() * cos(m_locoInfo->m_pitchModulator += locomotor->getElevatorCorrectionRate());
-		if (locomotor->getRA3AeleronCorrectionDegree() != 0.0f)
-			info.m_totalRoll += locomotor->getRA3AeleronCorrectionDegree() * sin(m_locoInfo->m_rollModulator += locomotor->getRA3AeleronCorrectionRate());
+		if (DrawLocoTrait::aeleronDegree(locomotor) != 0.0f)
+			info.m_totalRoll += DrawLocoTrait::aeleronDegree(locomotor) * sin(m_locoInfo->m_rollModulator += DrawLocoTrait::aeleronRate(locomotor));
 	}
 
 	// limit acceleration pitch and roll
@@ -4656,7 +4697,7 @@ void Drawable::drawVeterancy( const IRegion2D *healthBarRegion )
 	// get object from drawable
 	Object* obj = getObject();
 
-	if( obj->getExperienceTracker() == nullptr )
+	if( obj->getExperienceTracker() == nullptr && obj->getRA3ExperienceTracker() == nullptr )
 	{
 		//Only objects with experience trackers can possibly have veterancy.
 		return;
@@ -5346,8 +5387,8 @@ ModelConditionFlags Drawable::getDrawConditions() const
 		// state with the most conditions is the one)
 		Real top = 0;
 		if (const AIUpdateInterface *ai = obj->getAI())
-			if (const Locomotor *loco = ai->getCurLocomotor())
-				top = loco->getMaxSpeedForCondition(BODY_PRISTINE);
+			if (ai->hasCurLocomotor())
+				top = ai->getCurLocomotorMaxSpeedForCondition(BODY_PRISTINE);
 		const Bool fast = top > 0 && fabs(speed) >= 0.75f * top;
 		if (moving && phys->getTurning() != TURN_NONE)
 		{
@@ -5638,7 +5679,7 @@ void Drawable::applyRA3Bounce(Real bounceAmount, Real bounceAngle)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, Real recoilAmount, Real recoilAngle, const Coord3D* victimPos, Real damageRadius)
+Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const FXList* fxl, Real weaponSpeed, Real recoilAmount, Real recoilAngle, const Coord3D* victimPos, Real damageRadius, const RA3FXList* ra3Fxl)
 {
 	if (wslot >= 0 && wslot < WEAPONSLOT_COUNT)
 		m_lastFiredBarrel[wslot] = specificBarrelToUse >= 0 ? specificBarrelToUse : 0;
@@ -5666,7 +5707,7 @@ Bool Drawable::handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse,
 	for (DrawModule** dm = getDrawModules(); *dm; ++dm)
 	{
 		WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
-		if (wi && wi->handleWeaponFireFX(wslot, specificBarrelToUse, fxl, weaponSpeed, victimPos, damageRadius))
+		if (wi && wi->handleWeaponFireFX(wslot, specificBarrelToUse, ra3Fxl, weaponSpeed, victimPos, damageRadius))
 			return true;
 	}
 	return false;
@@ -6922,6 +6963,18 @@ const Locomotor* Drawable::getLocomotor() const
 		if (const AIUpdateInterface *ai = obj->getAIUpdateInterface())
 		{
 			return ai->getCurLocomotor();
+		}
+	}
+	return nullptr;
+}
+
+const RA3Locomotor* Drawable::getRA3Locomotor() const
+{
+	if (const Object* obj = getObject())
+	{
+		if (const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(obj))
+		{
+			return ra3Ai->getRA3CurLocomotor();
 		}
 	}
 	return nullptr;

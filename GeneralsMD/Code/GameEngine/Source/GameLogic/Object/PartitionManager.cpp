@@ -4038,7 +4038,7 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 		// question); GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path, noted once
 		if( ai && Pathfinder::ra3GZQuick2New() )
 		{
-			if( !TheAI->pathfinder()->ra3QuickReach( "findPositionAround", options->sourceToPathToDest, ai->getLocomotorSet(),
+			if( !TheAI->pathfinder()->ra3QuickReach( "findPositionAround", options->sourceToPathToDest, ai->getPathfindLocoProps(),
 				options->sourceToPathToDest->getPosition(), &pos ) )
 				return FALSE;
 		}
@@ -4048,7 +4048,7 @@ Bool PartitionManager::tryPosition( const Coord3D *center,
 		if( ai )
 			TheAI->pathfinder()->gzNoted( "PartitionManager::findPositionAround's quick path" );
 		// check for path existence
-		if( ai && TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getLocomotorSet(),
+		if( ai && TheAI->pathfinder()->clientSafeQuickDoesPathExist( ai->getPathfindLocoProps(),
 																									options->sourceToPathToDest->getPosition(),
 																									&pos ) == FALSE )
 				return FALSE;

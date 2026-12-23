@@ -50,18 +50,6 @@ enum ArmorSetType CPP_11(: Int)
 	ARMORSET_CRATE_UPGRADE_ONE, ///< Just like weaponset type from salvage.
 	ARMORSET_CRATE_UPGRADE_TWO,
 
-	// (OpenCNC) Red Alert 3's, by the same names (R5.5); Zero Hour's data has none of them
-	ARMORSET_PLAYER_UPGRADE_2,
-	ARMORSET_PLAYER_UPGRADE_3,
-	ARMORSET_AIRBORNE,
-	ARMORSET_SECONDARY_DAMAGE,
-	ARMORSET_SHRINK_EFFECT,
-	ARMORSET_IN_SPIDER_HOLE,
-	ARMORSET_SHIELDBODY_ENABLED,
-	ARMORSET_ALTERNATE_FORMATION,
-	ARMORSET_MOUNTED,
-	ARMORSET_UNBESIEGEABLE,
-
 	ARMORSET_COUNT
 };
 
@@ -71,12 +59,10 @@ typedef BitFlags<ARMORSET_COUNT, struct ArmorSetFlagsTag> ArmorSetFlags;
 //-------------------------------------------------------------------------------------------------
 class ArmorTemplateSet
 {
-	friend class SageBinaryBinder;
 private:
 	ArmorSetFlags m_types;
 	const ArmorTemplate* m_template;
 	const DamageFX* m_fx;
-	UnsignedInt m_ra3DamageFX;	///< (OpenCNC, Red Alert 3, R10.16) the set's DamageFX asset (its instance id; 0: none)
 
 public:
 	ArmorTemplateSet()
@@ -89,15 +75,13 @@ public:
 		m_types.clear();
 		m_template = nullptr;
 		m_fx = nullptr;
-		m_ra3DamageFX = 0;
 	}
 
 	const ArmorTemplate* getArmorTemplate() const { return m_template; }
 	const DamageFX* getDamageFX() const { return m_fx; }
-	UnsignedInt getRA3DamageFX() const { return m_ra3DamageFX; }
 
 	Int getConditionsYesCount() const { return 1; }
-	const ArmorSetFlags& getNthConditionsYes(Int i) const { return m_types; }
+	const ArmorSetFlags& getNthConditionsYes(Int /*i*/) const { return m_types; }
 #if defined(RTS_DEBUG)
 	inline AsciiString getDescription() const { return "ArmorTemplateSet"; }
 #endif

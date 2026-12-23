@@ -55,11 +55,13 @@
 
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
 
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"    // OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: ra3StickyOn)
@@ -140,8 +142,17 @@ static void parsePerVetLevelFXList( INI* ini, void* /*instance*/, void * store, 
 }
 
 //-------------------------------------------------------------------------------------------------
-static void parseAllVetLevelsFXList( INI* ini, void* /*instance*/, void * store, const void* /*userData*/ )
+static void parseAllVetLevelsFXList( INI* ini, void* instance, void * store, const void* /*userData*/ )
 {
+	if (TheGlobalData && TheGlobalData->m_ra3Only && instance != nullptr)
+	{
+		WeaponTemplate *wt = static_cast<WeaponTemplate *>(instance);
+		if (wt->isFireFXStore(store))
+		{
+			RA3FXListStore::parseRA3FXList(ini, instance, wt->getRA3FireFXStore(), nullptr);
+			return;
+		}
+	}
 	typedef const FXList* ConstFXListPtr;
 	ConstFXListPtr* s = (ConstFXListPtr*)store;
 	const FXList* fx = nullptr;
@@ -412,6 +423,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 		m_fireFXs[i]										= nullptr;
 		m_projectileDetonateFXs[i]			= nullptr;
 	}
+	m_ra3FireFX												= nullptr;
 	m_damageDealtAtSelfPosition			= false;
 	m_affectsMask										= (WEAPON_AFFECTS_ALLIES | WEAPON_AFFECTS_ENEMIES | WEAPON_AFFECTS_NEUTRALS);
 	// most projectile weapons don't want to collide with nontargeted enemies/allies or trees...
@@ -1870,6 +1882,26 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		}
 		return outFx;
 	};
+	auto resolveRA3WeaponFX = [&]() -> const RA3FXList *
+	{
+		if (!m_ra3FireFX)
+			return nullptr;
+		if (!isProjectileDetonation)
+			return m_ra3FireFX;
+		if (ra3HitLifeNew)
+		{
+			Bool hasEffFX = FALSE;
+			for (const WeaponEffect *eff : m_effects)
+				if (eff && strcmp(eff->getTypeName(), "FX") == 0)
+				{
+					hasEffFX = TRUE;
+					break;
+				}
+			if (!hasEffFX)
+				return m_ra3FireFX;
+		}
+		return nullptr;
+	};
 	// call this even if FXList is null, because this also handles stuff like Gun Barrel Recoil
 	if (sourceObj && sourceObj->getDrawable())
 	{
@@ -1886,9 +1918,13 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		Real reDir = reAngle != 0.0f ? (DETMATH_atan2(victimPos->y - sourcePos->y, victimPos->x - sourcePos->x)) : 0.0f;
 		VeterancyLevel v = sourceObj->getVeterancyLevel();
 		const FXList* fx = resolveWeaponFX(v);
+		const RA3FXList* ra3Fx = resolveRA3WeaponFX();
 
 		if ( TheGameLogic->getFrame() < firingWeapon->getSuspendFXFrame() )
+		{
 			fx = nullptr;
+			ra3Fx = nullptr;
+		}
 
 		Bool handled;
 
@@ -1925,16 +1961,20 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 																															reAngle,
 																															reDir,
 																															&targetPos,
-																															getPrimaryDamageRadius(bonus)
+																															getPrimaryDamageRadius(bonus),
+																															ra3Fx
 																															);
 		}
 
-		if (handled == false && fx != nullptr)
+		if (handled == false && (fx != nullptr || ra3Fx != nullptr))
 		{
 			// bah. just play it at the drawable's pos.
 			//DEBUG_LOG(("*** WeaponFireFX not fully handled by the client"));
 			const Coord3D* where = isContactWeapon() ? &targetPos : sourceObj->getDrawable()->getPosition();
-			FXList::doFXPos(fx, where, sourceObj->getDrawable()->getTransformMatrix(), getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
+			if (ra3Fx != nullptr)
+				RA3FXList::doFXPos(ra3Fx, where, sourceObj->getDrawable()->getTransformMatrix(), getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
+			else
+				FXList::doFXPos(fx, where, sourceObj->getDrawable()->getTransformMatrix(), getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
 		}
 	}
 	else if (ra3HitLifeNew)
@@ -1943,9 +1983,13 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		// world-position temp weapons still play their FireFX at sourcePos / targetPos.
 		VeterancyLevel v = sourceObj ? sourceObj->getVeterancyLevel() : LEVEL_REGULAR;
 		const FXList *fx = resolveWeaponFX(v);
+		const RA3FXList *ra3Fx = resolveRA3WeaponFX();
 		if (firingWeapon && TheGameLogic->getFrame() < firingWeapon->getSuspendFXFrame())
+		{
 			fx = nullptr;
-		if (fx != nullptr)
+			ra3Fx = nullptr;
+		}
+		if (fx != nullptr || ra3Fx != nullptr)
 		{
 			Coord3D targetPos;
 			if (victimObj)
@@ -1953,7 +1997,10 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			else
 				targetPos.set(*victimPos);
 			const Coord3D *where = isContactWeapon() ? &targetPos : sourcePos;
-			FXList::doFXPos(fx, where, sourceObj ? sourceObj->getTransformMatrix() : nullptr, getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
+			if (ra3Fx != nullptr)
+				RA3FXList::doFXPos(ra3Fx, where, sourceObj ? sourceObj->getTransformMatrix() : nullptr, getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
+			else
+				FXList::doFXPos(fx, where, sourceObj ? sourceObj->getTransformMatrix() : nullptr, getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
 		}
 	}
 
@@ -3662,9 +3709,7 @@ void WeaponStore::bindFromSageBinary(const Sage::BinaryWeaponItem &item)
 			weapon->m_ra3FiringLoopSoundStopsOnReload = TRUE;
 		if (!item.fireFX.empty())
 		{
-			const FXList *fx = TheFXListStore ? TheFXListStore->findFXList(item.fireFX.c_str()) : nullptr;
-			for (Int i = LEVEL_FIRST; i <= LEVEL_LAST; ++i)
-				weapon->m_fireFXs[i] = fx;
+			weapon->m_ra3FireFX = TheRA3FXListStore ? TheRA3FXListStore->findFXList(item.fireFX.c_str()) : nullptr;
 		}
 		if (item.ra3NuggetsGiven)
 			weapon->m_ra3NuggetsGiven = TRUE;
@@ -6741,7 +6786,10 @@ static Bool ra3LaunchTurretOn()
 	projectile->getDrawable()->setDrawableHidden(false);
 	projectile->setTransformMatrix(&worldTransform);
 	projectile->setPosition(&worldPos);
-	projectile->getExperienceTracker()->setExperienceSink( launcher->getID() );
+	if (RA3ExperienceTracker *ra3Xp = projectile->getRA3ExperienceTracker())
+		ra3Xp->setExperienceSink( launcher->getID() );
+	else if (ExperienceTracker *xp = projectile->getExperienceTracker())
+		xp->setExperienceSink( launcher->getID() );
 
 	const PhysicsBehavior* launcherPhys = launcher->getPhysics();
 	PhysicsBehavior* missilePhys = projectile->getPhysics();

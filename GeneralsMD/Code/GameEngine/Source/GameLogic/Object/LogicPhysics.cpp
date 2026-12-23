@@ -27,7 +27,9 @@
 #include "GameLogic/AI/Steering/SteeringSystem.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"	// (round 24 C 24.6.3: the crusher's speed)
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -61,22 +63,28 @@ Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
 	if (seaAndPadFloors(obj) && obj->getLayer() == LAYER_GROUND && !obj->isEffectivelyDead())
 	{
 		const AIUpdateInterface *ai = obj->getAI();
-		const Locomotor *loco = ai ? ai->getCurLocomotor() : nullptr;
+		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
+		const RA3Locomotor *ra3Loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
+		const Locomotor *zhLoco = ra3Loco == nullptr && ai ? ai->getCurLocomotor() : nullptr;
 		Real seaZ;
 		// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630 changes z directly, t33c E's steps exact: E3) one stepping as
-		// the original's (Locomotor::ra3SeaStepOn) stands where it is above the sea's level too (no fall to it); else as before
-		if (loco && loco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
+		// the original's (RA3Locomotor::ra3SeaStepOn) stands where it is above the sea's level too (no fall to it); else as before
+		if (ra3Loco && ra3Loco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
 		{
-			if (Locomotor::ra3LocoXsdOn(obj))
-				seaZ += loco->getRA3SpeedHeightOffset();
-			groundZ = loco->ra3SeaStepOn() ? max(oldZ, groundZ) : min(seaZ, max(oldZ, groundZ));
+			if (RA3Locomotor::ra3LocoXsdOn(obj))
+				seaZ += ra3Loco->getRA3SpeedHeightOffset();
+			groundZ = ra3Loco->ra3SeaStepOn() ? max(oldZ, groundZ) : min(seaZ, max(oldZ, groundZ));
+		}
+		else if (zhLoco && zhLoco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
+		{
+			groundZ = min(seaZ, max(oldZ, groundZ));
 		}
 		// (R7.8 (2)) a building floating on the sea (RA3Buildability::settleOnWater) stays on it
-		else if (!loco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
+		else if (!ra3Loco && !zhLoco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
 		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
 			groundZ = seaZ;
 		// Falling aircraft wrecks (KillWhenRestingOnGround, e.g. SovietAntiGroundAircraft_Dying) impact at the water surface
-		else if (!loco && Pathfinder::ra3Rules4Game() &&
+		else if (!ra3Loco && !zhLoco && Pathfinder::ra3Rules4Game() &&
 		         !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1') &&
 		         obj->getPhysics() != nullptr && obj->getPhysics()->getKillWhenRestingOnGround() &&
 		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
@@ -86,10 +94,11 @@ Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
 		// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
 		// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
 		const char *kirovZOld = GGC_LOGIC_ENV("GGC_RA3_KIROV_KINEMATIC_Z_OLD");
+		const LocomotorSurfaceTypeMask legalSurf = ai ? ai->getCurLocomotorLegalSurfaces() : NO_SURFACES;
 		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
 		    !(kirovZOld != nullptr && kirovZOld[0] == '1') &&
-		    loco && (loco->getLegalSurfaces() & LOCOMOTORSURFACE_AIR) != 0 &&
-		    (loco->getLegalSurfaces() & LOCOMOTORSURFACE_WATER) == 0 &&
+		    (ra3Loco || zhLoco) && (legalSurf & LOCOMOTORSURFACE_AIR) != 0 &&
+		    (legalSurf & LOCOMOTORSURFACE_WATER) == 0 &&
 		    TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
 			groundZ = seaZ;
 		const Bool padOld = GGC_LOGIC_ENV("GGC_RA3_PAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_OLD")[0] == '1';
@@ -603,9 +612,9 @@ Bool ra3CrushFastEnough(const Object *crusher)
 		return TRUE;
 	const AIUpdateInterface *ai = crusher->getAI();
 	const PhysicsBehavior *phys = crusher->getPhysics();
-	if (ai == nullptr || ai->getCurLocomotor() == nullptr || phys == nullptr)
+	if (ai == nullptr || !ai->hasCurLocomotor() || phys == nullptr)
 		return TRUE;
-	const Real top = ai->getCurLocomotor()->getMaxSpeedForCondition(BODY_PRISTINE);
+	const Real top = ai->getCurLocomotorMaxSpeedForCondition(BODY_PRISTINE);
 	return phys->getVelocityMagnitude() >= top * crusher->getTemplate()->getRA3MinCrushVelocity();
 }
 
@@ -670,10 +679,10 @@ void ra3ApplyCrushDeceleration(Object *crusher, const Object *victim)
 		return;
 	PhysicsBehavior *phys = crusher->getPhysics();
 	const AIUpdateInterface *ai = crusher->getAI();
-	if (phys == nullptr || ai == nullptr || ai->getCurLocomotor() == nullptr)
+	if (phys == nullptr || ai == nullptr || !ai->hasCurLocomotor())
 		return;
 	const BodyDamageType dmgState = crusher->getBodyModule() ? crusher->getBodyModule()->getDamageState() : BODY_PRISTINE;
-	const Real maxSpeed = ai->getCurLocomotor()->getMaxSpeedForCondition(dmgState);
+	const Real maxSpeed = ai->getCurLocomotorMaxSpeedForCondition(dmgState);
 	const Real curSpeed = phys->getVelocityMagnitude();
 	const Real newSpeed = std::max(0.0f, curSpeed - maxSpeed * decelPct);
 	if (curSpeed > newSpeed)

@@ -26,8 +26,8 @@
 #include "GameLogic/Module/CollideModule.h"
 
 class Thing;
-class FXList;
-enum ScienceType CPP_11(: Int);
+class RA3FXList;
+class RA3PlayerTech;
 
 //-------------------------------------------------------------------------------------------------
 class RA3CrateCollideModuleData : public CollideModuleData
@@ -39,8 +39,8 @@ public:
 	Bool m_isBuildingPickup;
 	Bool m_isHumanOnlyPickup;
 	Bool m_allowMultiPickup;
-	ScienceType m_pickupScience;
-	FXList *m_executeFX;
+	const RA3PlayerTech *m_pickupScience;
+	const RA3FXList *m_executeFX;
 	AsciiString m_executeAudioEvent;
 	Bool m_killOnPickup;
 	AsciiString m_executionAnimationTemplate;

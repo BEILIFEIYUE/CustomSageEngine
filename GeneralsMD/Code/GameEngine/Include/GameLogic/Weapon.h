@@ -40,6 +40,7 @@
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
 struct FieldParse;
 class FXList;
+class RA3FXList;
 class ObjectCreationList;
 class ThingTemplate;
 class Object;
@@ -513,6 +514,9 @@ public:
 
 	const FXList* getFireFX(VeterancyLevel v) const { return m_fireFXs[v]; }
 	const FXList* getProjectileDetonateFX(VeterancyLevel v) const { return m_projectileDetonateFXs[v]; }
+	const RA3FXList* getRA3FireFX() const { return m_ra3FireFX; }
+	Bool isFireFXStore(const void* store) const { return store == m_fireFXs; }
+	const RA3FXList** getRA3FireFXStore() { return &m_ra3FireFX; }
 	const ObjectCreationList* getFireOCL(VeterancyLevel v) const { return m_fireOCLs[v]; }
 	const ObjectCreationList* getProjectileDetonationOCL(VeterancyLevel v) const { return m_projectileDetonationOCLs[v]; }
 	const ParticleSystemTemplate* getProjectileExhaust(VeterancyLevel v) const { return m_projectileExhausts[v]; }
@@ -741,6 +745,7 @@ private:
 	const ObjectCreationList* m_projectileDetonationOCLs[LEVEL_COUNT];	///< Post-loaded lookup of name string for ease and speed (and subsystem init order)
 	const FXList* m_fireFXs[LEVEL_COUNT];															///< weapon is fired fx
 	const FXList* m_projectileDetonateFXs[LEVEL_COUNT];								///< if we have a projectile, fx for projectile blowing up
+	const RA3FXList* m_ra3FireFX = nullptr;														///< Red Alert 3 / Uprising standalone FireFX (Stage 8 -> RA3WeaponTemplate)
 	AudioEventRTS m_fireSound;							///< weapon is fired sound
 	UnsignedInt m_fireSoundLoopTime;				///< if nonzero, num frames for looping of fire sound
 	WeaponBonusSet* m_extraBonus;						///< optional extra per-weapon bonus

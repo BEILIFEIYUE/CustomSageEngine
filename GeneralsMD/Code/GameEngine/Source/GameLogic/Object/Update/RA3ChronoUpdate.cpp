@@ -24,7 +24,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/FXList.h"
+#include "GameClient/RA3FXList/RA3FXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -40,7 +40,6 @@
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the chrono package
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
-#include "Common/SpecialPower.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/AI.h"
@@ -533,15 +532,15 @@ Bool RA3ChronoUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 			j.partner = partner->getID();
 			if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
 			{
-				FXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
-				FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+				RA3FXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
+				RA3FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 			}
 			ra3Vanish(j, partner);
 			ra3Vanish(j, o);
 			break;
 		}
 		if (ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
-			FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+			RA3FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 		ra3Vanish(j, o);
 	}
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87 = R51C-87, 7CAA70, E2 + E1; the rift's data
@@ -597,7 +596,7 @@ void RA3ChronoUpdate::ra3SecondWake(Job &j)
 		to.z = ra3SurfaceZ(to);
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 		if (by && by->data()->m_ra3TargetFX && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")))
-			FXList::doFXPos(by->data()->m_ra3TargetFX, &to);
+			RA3FXList::doFXPos(by->data()->m_ra3TargetFX, &to);
 		if (logArrivals())	// (E219) the order they come back in
 			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
 		// (multi-game 1.3.17b) a squad: its members there too, in formation

@@ -163,7 +163,6 @@
 #include "GameLogic/Module/RA3SpawnedSlaveUpdate.h"
 #include "GameLogic/Module/RA3SlaveWatcher.h"
 #include "GameLogic/Module/RA3PassiveAreaEffect.h"
-#include "GameLogic/Module/RA3FlungUpdate.h"
 #include "GameLogic/Module/RA3BombardAreaUpdate.h"
 #include "GameLogic/Module/RA3SuckUpObjectsUpdate.h"
 #include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
@@ -797,7 +796,6 @@ void ModuleFactory::init()
 	addModule( RA3DieOnProducerDeath );
 	addModule( RA3SlavedUpdate );
 	addModule( RA3SpawnedSlaveUpdate );
-	addModule( RA3FlungUpdate );
 	addModule( RA3BombardAreaUpdate );
 	addModule( RA3SuckUpObjectsUpdate );
 	addModule( RA3SqueezeFlingUpdate );
