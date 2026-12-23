@@ -12,6 +12,8 @@
 --     flags; the local player may watch: Observer), "personalityOptions" (the computer's commander: Random or the
 --     faction's), "teamOptions" (-, 1 .. 4), "colorOptions" (Random and the colours no other slot has).
 --   A start position's button gives it to the next slot (CycleStartPositionOwner).
+--   OpenCNC (ours, not the original's: for watching the computers play): a seventh row, and a local player who watches
+--   (Observer) is not one of the map's players: a map for six takes him and six computers.
 --   "backButton" (the main menu), "playButton" (the game starts), "loadButton" (saved games: not there, disabled); the
 --     title bar (SKIRMISH).
 --
@@ -28,6 +30,7 @@ local setupscreen = require("shell.setupscreen")
 local skirmish = {}
 
 local ROWS, BIG_ROWS = setupscreen.ROWS, setupscreen.BIG_ROWS
+local SLOTS = BIG_ROWS + 2		-- the slots kept: a map's twelve players and who watches them (two columns of seven)
 local STATES = { "closed", "easy", "medium", "hard", "brutal" }
 local STATE_LABELS = { closed = "GUI:CLOSED", easy = "GUI:EASYAI", medium = "GUI:MEDIUMAI", hard = "GUI:HARDAI",
                        brutal = "GUI:BRUTALAI" }
@@ -40,6 +43,7 @@ local BIG_ROW_X = { 146, 436.4, 530.4, 730.8, 803.2 }
 local LAYOUT = {
   rowOrigin = ROW_ORIGIN,
   playerRows = false,
+  rows = ROWS + 1,
   -- the two columns of twelve slots
   big = { scale = 0.76, left = 100, right = 1265, top = 474, rowX = -146, depth = 300 },
   -- the panel's own pieces: its plates (46, 57), the lines between the rows (47 .. 52) and between the columns (53 ..
@@ -75,7 +79,7 @@ end
 local function defaultSetup()
   local rules = game.skirmishRules()
   local t = { map = DEFAULT_MAP, money = rules.defaultMoney or 10000, slots = {} }
-  for i = 1, BIG_ROWS do
+  for i = 1, SLOTS do
     t.slots[i] = newSlot(i == 1 and "player" or (i == 2 and "medium" or "closed"))
   end
   return t
@@ -95,6 +99,14 @@ local function currentMap()
 end
 
 local occupied, playing = setupscreen.occupied, setupscreen.playing
+
+-- the slots there is room for on the map: its players, and one more while the local player watches (he takes no start
+-- position; RA3Game::startSkirmish counts who plays the same way)
+local function slotCapacity()
+  local m = currentMap()
+  local first = setup.slots[1]
+  return math.min((m and m.players or 2) + (first and first.faction == -2 and 1 or 0), SLOTS)
+end
 
 -- OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 SKIRMISH_REMEMBER: the playtest 12-09 issue 1) the last skirmish's setup, kept
 -- between games as the original keeps it: game.saveSkirmish when a game starts, game.skirmishSaved when the screen first shows (the
@@ -120,7 +132,7 @@ local function remembered()
     templates[f.template] = true
   end
   local usedColor, usedPosition = {}, {}
-  for i = 1, BIG_ROWS do
+  for i = 1, SLOTS do
     local saved, slot = t.slots[i], d.slots[i]
     if type(saved) == "table" then
       if i > 1 then
@@ -166,15 +178,15 @@ end
 
 -- --- the setup's rules (what the original's engine checked) -----------------------------------------
 
--- the slots past the map's players are closed; start positions it does not have, none; a commander not of the slot's
+-- the slots there is no room for are closed; start positions it does not have, none; a commander not of the slot's
 -- side, the side's own
 local function fitToMap()
   local m = currentMap()
-  local capacity = m and m.players or 2
+  local starts, capacity = m and m.players or 2, slotCapacity()
   for i, slot in ipairs(setup.slots) do
     if i > capacity and slot.state ~= "player" then
       setup.slots[i] = newSlot("closed")
-    elseif slot.position >= capacity then
+    elseif slot.position >= starts then
       slot.position = -1
     end
   end
@@ -212,9 +224,8 @@ local function cyclePosition(position)
     end
   end
   local start = owner or 0
-  local m = currentMap()
-  local capacity = m and m.players or 2
-  for i = start + 1, math.min(#setup.slots, BIG_ROWS) do
+  local capacity = slotCapacity()
+  for i = start + 1, #setup.slots do
     local slot = setup.slots[i]
     if i <= capacity and playing(slot) then
       if owner then
@@ -241,6 +252,10 @@ function model.slots()
     end
   end
   return setup.slots
+end
+
+function model.capacity()
+  return slotCapacity()
 end
 
 function model.map()
@@ -322,7 +337,7 @@ function skirmish.start()
     return false, "no map"
   end
   local slots = {}
-  for i = 1, math.min(m.players, BIG_ROWS) do
+  for i = 1, slotCapacity() do
     local slot = setup.slots[i]
     slots[i] = {
       state = slot.state,
