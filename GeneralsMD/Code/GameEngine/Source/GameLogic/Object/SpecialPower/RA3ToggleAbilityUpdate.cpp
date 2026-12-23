@@ -232,12 +232,7 @@ void RA3ToggleAbilityUpdate::applyState( Int state, Bool on, AIUpdateInterface *
 	const RA3ToggleAbilityUpdateModuleData::State &st = states[state];
 	Object *obj = getObject();
 	for (const AsciiString &s : st.statuses)
-	{
-		RA3WeaponStatuses::set(obj, s.str(), on);
-		const Int status = ObjectStatusMaskType::getSingleBitFromName(s.str());
-		if (RA3WeaponStatuses::mirrorsToEngine(status))
-			obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)status), on);
-	}
+		RA3WeaponStatuses::setByData(obj, s.str(), on);
 	// OpenCNC (rules 4, E145 12-04, the weapon package one: T26B-4 / B-2) out of the spider hole (a state with IN_SPIDER_HOLE left)
 	// its NO_COLLISIONS off in the switch's frame, as the original (test26 J, 7 / 7, E3); RA3SpiderHoleUpdate clears it the frame
 	// after. Dug in, ours has it the frame after the switch, as the original (its Module list wakes SpiderHoleUpdate the next frame,

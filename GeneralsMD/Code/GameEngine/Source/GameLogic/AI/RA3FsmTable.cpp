@@ -153,6 +153,7 @@
 #include "GameLogic/SageFsm.h"
 
 #include "Common/RA3Game.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/SageAssetManager.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
@@ -1401,7 +1402,7 @@ public:
 		const Object *obj = getMachineOwner();
 		const Object *goalObj = getMachineGoalObject();
 		const Coord3D *goal = goalObj ? goalObj->getPosition() : getMachineGoalPosition();
-		const Real skip = RA3Game::skipMoveMinDistance();
+		const Real skip = SageUnitAISettings::get().m_skipMoveMinDistance;
 		Coord3D adjusted;
 		if ( goalObj == nullptr && !noAdjust( this ) && !skipMoveSnapOld() && getMachineOwner()->getAI() )
 		{
@@ -8079,13 +8080,13 @@ Bool captureWaitNearFor( const Object *obj, const Object *goal )
 		return false;
 	if ( TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER )	// (R35-27: no wait in a campaign)
 		return false;
-	const TAiData *d = TheAI->getAiData();
-	if ( !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CAN_CAPTURE ) || d->m_ra3CaptureWaitTime == 0.0f )
+	if ( !RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_CAN_CAPTURE ) ||
+	     SageUnitAISettings::get().m_captureWaitTime == 0.0f )
 		return false;
 	if ( !goal->isKindOf( KINDOF_STRUCTURE ) || obj->getRelationship( goal ) != ENEMIES )
 		return false;
 	return RA3ShapeTest::extentsTest( goal, *obj->getPosition(),
-		obj->getGeometryInfo().getBoundingCircleRadius() + d->m_ra3CaptureWaitDistance );
+		obj->getGeometryInfo().getBoundingCircleRadius() + SageUnitAISettings::get().m_captureWaitDistance );
 }
 
 /// (S-C1) 7F6DB0 as the condition of 803EC0's 1 (-> 3000)
@@ -8253,7 +8254,7 @@ public:
 	RA3CaptureOverTimeState( StateMachine *machine, const SageFsm::StateDef &def ) : SageState( machine, def ), m_left( 0 ) { }
 	virtual StateReturnType onEnter() override
 	{
-		const Real seconds = TheAI ? TheAI->getAiData()->m_ra3CaptureWaitTime : 0.0f;
+		const Real seconds = TheAI ? SageUnitAISettings::get().m_captureWaitTime : 0.0f;
 		const Int frames = (Int)( 15.0 * (double)seconds );
 		m_left = frames * LOGICFRAMES_PER_SECOND / 15;
 		RA3WeaponStatuses::set( getMachineOwner(), "DELAYED_ENTER_STRUCTURE", TRUE );

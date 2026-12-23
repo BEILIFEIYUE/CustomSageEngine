@@ -342,7 +342,9 @@ RA3ExperienceTracker::~RA3ExperienceTracker()
 //-------------------------------------------------------------------------------------------------
 void RA3ExperienceTracker::resetTrainable()
 {
-	m_isTrainable = (m_parent && m_parent->getTemplate()) ? m_parent->getTemplate()->isTrainable() : FALSE;
+	const ThingTemplate *tt = m_parent ? m_parent->getTemplate() : nullptr;
+	m_isTrainable = tt && RA3GameObjectTemplate::of(tt).isTrainable() && TheRA3ExperienceLevelStore &&
+		TheRA3ExperienceLevelStore->findLevelsForTemplate(tt) != nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -356,7 +358,7 @@ Int RA3ExperienceTracker::getRankOneStartExperience() const
 		if (const RA3ExperienceLevelTemplate *r1 = TheRA3ExperienceLevelStore->findLevelByRank(m_parent->getTemplate(), 1, isSP))
 			return r1->getRequiredExperience();
 	}
-	return RA3GameObjectTemplate::of(m_parent->getTemplate()).getStartExperience();
+	return 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -375,8 +377,6 @@ Int RA3ExperienceTracker::computeVetLevelCap() const
 		levels = TheRA3ExperienceLevelStore->countContiguousRanks(m_parent->getTemplate(), isSP);
 	}
 	if (levels <= 0)
-		levels = RA3GameObjectTemplate::of(m_parent->getTemplate()).getExperienceLevels();
-	if (levels <= 0)
 		return -1;
 	return levels - 1;
 }
@@ -394,8 +394,6 @@ Int RA3ExperienceTracker::getRequiredExperienceForLevel(Int levelIndex) const
 		if (const RA3ExperienceLevelTemplate *lt = TheRA3ExperienceLevelStore->findLevelByRank(m_parent->getTemplate(), levelIndex + 1, isSP))
 			return lt->getRequiredExperience();
 	}
-	if (levelIndex < LEVEL_COUNT)
-		return m_parent->getTemplate()->getExperienceRequired(levelIndex);
 	return 0x7FFFFFFF;
 }
 
@@ -410,9 +408,7 @@ Int RA3ExperienceTracker::getAwardValueForLevel(Int levelIndex) const
 		if (const RA3ExperienceLevelTemplate *lt = TheRA3ExperienceLevelStore->findLevelByRank(m_parent->getTemplate(), levelIndex + 1, isSP))
 			return lt->getExperienceAward();
 	}
-	if (levelIndex < LEVEL_COUNT)
-		return m_parent->getTemplate()->getExperienceValue((VeterancyLevel)levelIndex);
-	return m_parent->getTemplate()->getExperienceValue(LEVEL_LAST);
+	return 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -439,12 +435,7 @@ Int RA3ExperienceTracker::computeHighestLevelForXP(Int xp) const
 		return lvl;
 	}
 
-	Int levelIndex = 0;
-	while ((levelIndex + 1) < LEVEL_COUNT && xp >= m_parent->getTemplate()->getExperienceRequired(levelIndex + 1))
-		++levelIndex;
-	if (cap >= 0 && levelIndex > cap)
-		levelIndex = cap;
-	return levelIndex;
+	return 0;
 }
 
 //-------------------------------------------------------------------------------------------------

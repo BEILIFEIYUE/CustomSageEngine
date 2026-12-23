@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 
 
 #include "Common/Xfer.h"
@@ -427,9 +428,9 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	if (!hiddenFlight())
 	{
 		// (seen: the man-cannon's shot up to Height over the place, then the parachute; a paratrooper from where it is.
-		// Down under the parachute at about 4.5 a frame: the original's conscript opens it about f4050 and is still in the
-		// air at f4070)
-		const Real FALL_PER_FRAME = 4.5f;
+		// Down under the parachute at UnitAISettings' ParachuteDriftSpeed a frame (7F40D0, UnitAIDriftState's update: 4 in Red
+		// Alert 3's data, 8 in Uprising's): the original's conscript opens it about f4050 and is still in the air at f4070)
+		const Real FALL_PER_FRAME = std::max(0.1f, SageUnitAISettings::get().m_parachuteDriftSpeed);
 		f.fromPos.z += 20.0f;
 		f.topZ = m_targeted ? land.z + d->m_height : f.fromPos.z;
 		f.fallFrame = m_targeted ? now + flight : now;

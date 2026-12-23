@@ -28,6 +28,8 @@
 
 #pragma once
 
+#include "Common/SageEngineEnums.h"
+
 //-------------------------------------------------------------------------------------------------
 // IMPORTANT NOTE: you should endeavor to set up states such that the most "normal"
 // state is defined by the bit being off. That is, the typical "normal" condition
@@ -56,24 +58,7 @@ enum WeaponSetType CPP_11(: Int)
 	WEAPONSET_RIDER6,
 	WEAPONSET_RIDER7,
 	WEAPONSET_RIDER8,
-	WEAPONSET_RA3_STATUS_1,		// OpenCNC (Red Alert 3, R5.9): a status the object's weapons depend on, each object's own
-	WEAPONSET_RA3_STATUS_2,		// (RA3WeaponStatuses: SUBMERGED, WEAPON_UPGRADED_01, GENERIC_TOGGLE_STATE...)
-	WEAPONSET_RA3_STATUS_3,
-	WEAPONSET_RA3_STATUS_4,
-	WEAPONSET_RA3_STATUS_5,
-	WEAPONSET_RA3_STATUS_6,
-	WEAPONSET_RA3_STATUS_7,
-	WEAPONSET_RA3_STATUS_8,
-	WEAPONSET_RA3_UPGRADE_BIT0,		// OpenCNC (Red Alert 3, R5.8): which of its weapon upgrades it has, 1..31 in binary
-	WEAPONSET_RA3_UPGRADE_BIT1,		// (RA3WeaponSetUpgrade: the IFV's weapon by who is inside)
-	WEAPONSET_RA3_UPGRADE_BIT2,
-	WEAPONSET_RA3_UPGRADE_BIT3,
-	WEAPONSET_RA3_UPGRADE_BIT4,
+	SAGE_WEAPONSETS(SAGE_WEAPONSET_ENTRY)			// the later engine's (Common/SageEngineEnums.h)
 
 	WEAPONSET_COUNT
 };
-
-/// WeaponSetFlags::s_bitNameList's names of the flags after WEAPONSET_RIDER8
-#define WEAPONSET_EXTENSION_NAMES \
-	"RA3_STATUS_1", "RA3_STATUS_2", "RA3_STATUS_3", "RA3_STATUS_4", "RA3_STATUS_5", "RA3_STATUS_6", "RA3_STATUS_7", "RA3_STATUS_8", \
-	"RA3_UPGRADE_BIT0", "RA3_UPGRADE_BIT1", "RA3_UPGRADE_BIT2", "RA3_UPGRADE_BIT3", "RA3_UPGRADE_BIT4",

@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/RA3DistributeEnergyBehavior.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
@@ -93,7 +94,7 @@ void RA3DistributeEnergyBehavior::grantToAlliesOf(Player *owner)
 		return;
 	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
 	const Bool ra3Inf = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
-	const Int baseProd = getObject()->getTemplate()->getEnergyProduction();
+	const Int baseProd = RA3GameObjectTemplate::of(getObject()->getTemplate()).getEnergyProduction();
 	const Int bonus = ra3Inf
 		? (Int)((Real)baseProd * getRA3DistributeEnergyBehaviorModuleData()->m_comradePercentage)
 		: (Int)floorf((Real)baseProd * getRA3DistributeEnergyBehaviorModuleData()->m_comradePercentage + 0.5f);

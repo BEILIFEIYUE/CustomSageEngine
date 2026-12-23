@@ -28,6 +28,7 @@
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
@@ -111,7 +112,7 @@ void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Obje
 		{
 			radius *= pool->multiplier(RA3AttributeModifierPool::AREA_OF_EFFECT);
 			if (w->getDamageDealtAtSelfPosition())
-				radius *= pool->multiplier(RA3AttributeModifierPool::RANGE);
+				radius *= pool->multiplier(RA3AttributeModifierPool::RANGE) * SageUnitAISettings::get().garrisonedRange(source);
 		}
 		if (radius <= 1.0e-4f)
 			return;

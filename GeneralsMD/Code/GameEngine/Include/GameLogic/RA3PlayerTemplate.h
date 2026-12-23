@@ -72,6 +72,20 @@ public:
 
 	Bool initFromAsset(const Sage::Asset &asset, Sage::Game game, Bool secondaryRau);
 
+	/// what makeEngineFactions found
+	struct EngineFactions
+	{
+		std::vector<std::string> startingBuildings;	///< GameObjects, by the data's names
+		std::vector<std::string> spellBooks;		///< GameObjects that hold the players' powers
+		UnsignedInt startMoney = 0;					///< the first playable faction's
+		std::vector<std::string> notes;
+	};
+	/** The engine's PlayerTemplates of a game's factions, in the order the lobby, the replays and network games number them:
+		* the name, the side, the colour, the starting building. All else is this class's; the engine's is there because
+		* everything finds a side by its number in ThePlayerTemplateStore. FactionAllies...; FactionRAUAllies... for the second
+		* data of the two at once (without its Civilian and Observer) */
+	static void makeEngineFactions(SageAssetManager *mgr, EngineFactions &out);
+
 	const AsciiString &getEngineName() const { return m_engineName; }
 	const AsciiString &getRawName() const { return m_rawName; }
 	const AsciiString &getSide() const { return m_side; }

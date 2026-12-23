@@ -24,6 +24,10 @@
 
 #include "Common/RA3Game.h"
 #include "Common/RA3GlobalSettings1C.h"
+#include "Common/SageSettings/SageAIDataSettings.h"
+#include "Common/SageSettings/SageCameraSettings.h"
+#include "Common/SageSettings/SageMultiplayerSettings.h"
+#include "Common/SageSettings/SageSettingsSource.h"
 #include "Common/RA3Profile.h"
 #include "Common/RA3Tutorial.h"
 
@@ -4895,11 +4899,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare((Real)broken, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
-		if ((what == "condition" || what == "nocondition") && w.size() >= 4)
+		if ((what == "condition" || what == "nocondition" || what == "drawcondition" || what == "nodrawcondition") && w.size() >= 4)
 		{
 			// (R5.7) a model condition is set (or not) on it now. (Rules-4 triage, crushdeath (b), ours) "A|B": condition passes
-			// when any of them is set, nocondition when none is; a name that is no condition fails the line, as before
+			// when any of them is set, nocondition when none is; a name that is no condition fails the line, as before. "drawcondition": those its model states are picked
+			// by (RA3DrawableExtension::getDrawConditions)
 			const Drawable *d = o->getDrawable();
+			const ModelConditionFlags have = !d ? ModelConditionFlags() : what.find("draw") != std::string::npos
+				? RA3DrawableExtension::getDrawConditions(d) : d->getModelConditionFlags();
 			bool known = true, set = false;
 			for (size_t from = 0;;)
 			{
@@ -4908,14 +4915,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				const Int bit = ModelConditionFlags::getSingleBitFromName(name.c_str());
 				if (bit < 0)
 					known = false;
-				else if (d && d->getModelConditionFlags().test((ModelConditionFlagType)bit))
+				else if (have.test((ModelConditionFlagType)bit))
 					set = true;
 				if (bar == std::string::npos)
 					break;
 				from = bar + 1;
 			}
 			snprintf(text, sizeof(text), "%s %s %s%s", w[1].c_str(), what.c_str(), w[3].c_str(), known ? "" : " (no such condition)");
-			expectResult(c, known && (what == "condition" ? set : !set), text);
+			expectResult(c, known && (what.compare(0, 2, "no") != 0 ? set : !set), text);
 			return;
 		}
 		if (what == "inside" || what == "outside")
@@ -6740,7 +6747,6 @@ static std::vector<std::string> g_startingBuildings;   // Red Alert 3 mode: impo
 static std::vector<std::string> g_spellBooks;          // (R6.7) the objects that hold the players' powers, imported too
 static std::vector<std::string> g_rauStartingBuildings; // Dual RA3+RAU mode: Uprising starting buildings
 static std::vector<std::string> g_rauSpellBooks;        // Dual RA3+RAU mode: Uprising spell books
-static std::string g_aiData;                            // Red Alert 3 mode: its AIData block (importAIData)
 static std::string g_mouseIni;                          // (R10.1) Red Alert 3 mode: the mouse and its cursors (importMouse)
 static DWORD g_mapPrepared = 0;   // when the map's objects were imported (GetTickCount)
 
@@ -7096,9 +7102,6 @@ static void reportUnits()
 	say("unit report: %u units, %u armors", count, (unsigned)armors.size());
 }
 
-namespace { float s_skipMoveMinDistance = 10.0f; float s_formationMoveClusterRange = 200.0f; }	// (rules 4, F2) importGameData: UnitAISettings' SkipMoveMinDistance
-namespace { float s_dupIgnoreAI = 20.0f; float s_dupIgnoreHuman = 5.0f; float s_dupConsiderHuman = 100.0f; }	// (S-B) the Duplicate distances
-namespace { float s_scatterDistance = 35.0f; int s_attackMovementPersistFrames = 0; }
 
 void RA3Game::importGameData()
 {
@@ -7121,16 +7124,41 @@ void RA3Game::importGameData()
 		if (Sage::readGameIni(files, "data\\ini\\gamedata.ini", text))
 			gameDataIni += text;
 	}
+	// the game's settings assets (Common/SageSettings): the units', the camera's, the lobby's, the players' colours...
+	SageSettings::loadAll(TheSageAssetManager);
 	Sage::GameDataIni gd;
 	Sage::writeGameDataIni(TheSageAssetManager->database(),
 	                       [](const char *type, uint32_t id) { return TheSageAssetManager->find(Sage::hash(type), id); }, gd,
 	                       iniFactions ? &playerTemplateIni : nullptr, iniFactions ? &gameDataIni : nullptr);
 	for (const std::string &n : gd.notes)
 		say("game data: %s", n.c_str());
-	const char *part = "multiplayer";
+	if (!SageCameraSettings::get().isLoaded())
+	{
+		SageCameraSettings::get().setFromGameDataIni(gd.camera);
+		SageCameraSettings::get().applyToEngine();
+	}
+	// the factions: Red Alert 3's and Uprising's from their PlayerTemplate assets, the other games' as INI blocks
+	if (Sage::isRedAlert3Family())
+	{
+		RA3PlayerTemplate::EngineFactions made;
+		RA3PlayerTemplate::makeEngineFactions(TheSageAssetManager, made);
+		for (const std::string &n : made.notes)
+			say("game data: %s", n.c_str());
+		gd.startingBuildings = made.startingBuildings;
+		gd.spellBooks = made.spellBooks;
+		gd.startMoney = made.startMoney;
+	}
+	else if (!gd.startMoney && iniFactions)
+		gd.startMoney = (unsigned)SageMultiplayerSettings::get().m_initialCreditsMedium;	// (their factions have none)
+	if (gd.startMoney && TheMultiplayerSettings)
+	{
+		Money money;
+		money.setStartingCash(gd.startMoney);
+		TheMultiplayerSettings->addStartingMoneyChoice(money, TRUE);
+	}
+	const char *part = "sciences";
 	try
 	{
-		loadIni("RA3:multiplayer", gd.multiplayer);
 		// (R6.7) C&C3 / KW only: sciences and ranks before factions; RA3/Uprising uses standalone Stage 2 stores
 		if (!gd.sciences.empty())
 		{
@@ -7148,13 +7176,13 @@ void RA3Game::importGameData()
 	catch (INIException &e)
 	{
 		say("game data: the engine did not accept the definitions (%s): %s", part, e.mFailureMessage ? e.mFailureMessage : "?");
-		fprintf(stderr, "%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str());
+		fprintf(stderr, "%s%s%s", gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str());
 		return;
 	}
 	catch (...)
 	{
 		say("game data: the engine did not accept the definitions (%s)", part);
-		fprintf(stderr, "%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str());
+		fprintf(stderr, "%s%s%s", gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str());
 		return;
 	}
 	// (R7.7) 12 players need 12 colours: after Red Alert 3's own seven
@@ -7165,32 +7193,10 @@ void RA3Game::importGameData()
 	const unsigned protocols = (unsigned)TheSageAssetManager->database().all(Sage::hash("PlayerTech")).size();
 	const unsigned ranks = (unsigned)TheSageAssetManager->database().all(Sage::hash("PlayerTechRank")).size();
 	say("game data: %u secret protocols, %u ranks, %u spell books", protocols, ranks, (unsigned)g_spellBooks.size());
-	g_aiData = gd.aiData;
 	g_mouseIni = gd.mouse;
-	// the view: Red Alert 3 starts zoomed out (at the maximum height)
-	if (gd.camera.valid)
-	{
-		GlobalData &g = *TheWritableGlobalData;
-		g.m_minCameraHeight = gd.camera.minHeight;
-		g.m_maxCameraHeight = gd.camera.maxHeight;
-		g.m_cameraHeight = gd.camera.maxHeight;
-		g.m_cameraPitch = gd.camera.pitch;
-		g.m_cameraYaw = gd.camera.yaw;
-		// (1.1.5: from gamedata.ini, a value it has not got is -1: the engine's stays)
-		auto set = [](Real &to, float v) { if (v >= 0) to = v; };
-		set(g.m_scrollAmountCutoff, gd.camera.scrollAmountCutoff);
-		set(g.m_cameraAdjustSpeed, gd.camera.adjustSpeed);
-		set(g.m_shakeSubtleIntensity, gd.camera.shake[0]);
-		set(g.m_shakeNormalIntensity, gd.camera.shake[1]);
-		set(g.m_shakeStrongIntensity, gd.camera.shake[2]);
-		set(g.m_shakeSevereIntensity, gd.camera.shake[3]);
-		set(g.m_shakeCineExtremeIntensity, gd.camera.shake[4]);
-		set(g.m_shakeCineInsaneIntensity, gd.camera.shake[5]);
-		set(g.m_maxShakeIntensity, gd.camera.maxShakeIntensity);
-		set(g.m_maxShakeRange, gd.camera.maxShakeRange);
-		say("game data: camera: height %.0f..%.0f, pitch %.1f, yaw %.1f, adjust speed %.2f", g.m_minCameraHeight,
-		    g.m_maxCameraHeight, g.m_cameraPitch, g.m_cameraYaw, g.m_cameraAdjustSpeed);
-	}
+	if (SageCameraSettings::get().isLoaded())
+		say("game data: camera: height %.0f..%.0f, pitch %.1f, yaw %.1f, adjust speed %.2f", TheGlobalData->m_minCameraHeight,
+		    TheGlobalData->m_maxCameraHeight, TheGlobalData->m_cameraPitch, TheGlobalData->m_cameraYaw, TheGlobalData->m_cameraAdjustSpeed);
 	// (R10.2) RA3_CAMERA=<pitch>,<max height>: the view's settings instead of Red Alert 3's (for comparing pictures)
 	if (const char *cam = getenv("RA3_CAMERA"))
 	{
@@ -7205,22 +7211,6 @@ void RA3Game::importGameData()
 			say("camera (RA3_CAMERA): pitch %.1f, height %.0f", g.m_cameraPitch, g.m_maxCameraHeight);
 		}
 	}
-	// (R6.2) the factories at low power, and what selling gives back (UnitAISettings)
-	if (gd.unitAI.valid)
-	{
-		GlobalData &g = *TheWritableGlobalData;
-		g.m_MinLowEnergyProductionSpeed = gd.unitAI.minLowEnergyProductionSpeed;
-		g.m_MaxLowEnergyProductionSpeed = gd.unitAI.maxLowEnergyProductionSpeed;
-		g.m_LowEnergyPenaltyModifier = gd.unitAI.lowEnergyPenaltyModifier;
-		g.m_sellPercentage = gd.unitAI.sellPercentage;
-		s_skipMoveMinDistance = gd.unitAI.skipMoveMinDistance;
-		s_formationMoveClusterRange = gd.unitAI.formationMoveClusterRange;	// (rules 4, M3 commit D)
-		s_dupIgnoreAI = gd.unitAI.aiIgnoreDuplicateMoveCommandDistance;	// (S-B = SM-04 W-3a)
-		s_dupIgnoreHuman = gd.unitAI.humanIgnoreDuplicateMoveCommandDistance;
-		s_dupConsiderHuman = gd.unitAI.considerHumanDuplicateMoveCommandDistance;
-		s_scatterDistance = gd.unitAI.scatterDistance;
-		s_attackMovementPersistFrames = gd.unitAI.attackMovementPersistFrames;
-	}
 	RA3GlobalSettings1C::loadFromDatabase();
 	RA3CampaignData5::loadFromDatabase();
 	RA3TacticalUIData::reset();
@@ -7229,40 +7219,21 @@ void RA3Game::importGameData()
 	RA3CampaignData5::reset();
 	say("game data: factions, colours, multiplayer and camera settings from %s (%u starting buildings%s); low power"
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
-	    (unsigned)g_startingBuildings.size(), gd.camera.valid ? "" : "; no CameraSettings",
+	    (unsigned)g_startingBuildings.size(), SageCameraSettings::get().isLoaded() ? "" : "; no CameraSettings",
 	    TheGlobalData->m_MinLowEnergyProductionSpeed, TheGlobalData->m_MaxLowEnergyProductionSpeed, TheGlobalData->m_sellPercentage * 100);
 	if (TheRauAssetManager != nullptr)
 	{
 		Sage::ScopedGame sg(TheRauAssetManager->game());
-		Sage::GameDataIni rauGd;
-		Sage::writeGameDataIni(TheRauAssetManager->database(),
-		                       [](const char *type, uint32_t id) { return TheRauAssetManager->find(Sage::hash(type), id); }, rauGd);
-		for (const std::string &n : rauGd.notes)
+		// (its settings assets are not read: one game's at a time, the first's)
+		RA3PlayerTemplate::EngineFactions made;
+		RA3PlayerTemplate::makeEngineFactions(TheRauAssetManager, made);
+		for (const std::string &n : made.notes)
 			say("game data (RAU): %s", n.c_str());
-		const char *rauPart = "playertemplates";
-		try
-		{
-			if (!rauGd.sciences.empty())
-			{
-				rauPart = "sciences";
-				loadIni("RAU:sciences", rauGd.sciences);
-			}
-			rauPart = "playertemplates";
-			loadIni("RAU:playertemplates", rauGd.playerTemplates);
-			g_rauStartingBuildings = rauGd.startingBuildings;
-			g_rauSpellBooks = rauGd.spellBooks;
-			const unsigned rauProtocols = (unsigned)TheRauAssetManager->database().all(Sage::hash("PlayerTech")).size();
-			say("game data (dual RAU): %u secret protocols, %u starting buildings, %u spell books",
-			    rauProtocols, (unsigned)g_rauStartingBuildings.size(), (unsigned)g_rauSpellBooks.size());
-		}
-		catch (INIException &e)
-		{
-			say("game data (RAU): the engine did not accept the definitions (%s): %s", rauPart, e.mFailureMessage ? e.mFailureMessage : "?");
-		}
-		catch (...)
-		{
-			say("game data (RAU): the engine did not accept the definitions (%s)", rauPart);
-		}
+		g_rauStartingBuildings = made.startingBuildings;
+		g_rauSpellBooks = made.spellBooks;
+		say("game data (dual RAU): %u secret protocols, %u starting buildings, %u spell books",
+		    (unsigned)TheRauAssetManager->database().all(Sage::hash("PlayerTech")).size(), (unsigned)g_rauStartingBuildings.size(),
+		    (unsigned)g_rauSpellBooks.size());
 	}
 	// RA3_ATTRIBUTE_REPORT: every AttributeModifier, one "[ra3attribute] <JSON>" line each (R5.4)
 	if (getenv("RA3_ATTRIBUTE_REPORT"))
@@ -7286,19 +7257,11 @@ void RA3Game::importGameData()
 
 void RA3Game::importAIData()
 {
-	if (!TheAI || !TheGlobalData->m_ra3Only || g_aiData.empty())
+	if (!TheAI || !TheGlobalData->m_ra3Only || !SageAIDataSettings::get().isLoaded())
 		return;
-	try
-	{
-		loadIni("RA3:aidata", g_aiData);
-		say("AI data from Red Alert 3 (guard chase %u ms, retaliation %.0f)", TheAI->getAiData()->m_guardChaseUnitFrames
-		    * 1000 / LOGICFRAMES_PER_SECOND, TheAI->getAiData()->m_maxRetaliateDistance);
-	}
-	catch (...)
-	{
-		say("AI data: the engine did not accept it");
-		fprintf(stderr, "%s", g_aiData.c_str());
-	}
+	SageAIDataSettings::get().applyToEngine();
+	say("AI data from %s (guard chase %u frames, retaliation %.0f)", Sage::gameName(Sage::currentGame()),
+	    TheAI->getAiData()->m_guardChaseUnitFrames, TheAI->getAiData()->m_maxRetaliateDistance);
 }
 
 void RA3Game::importMouse()
@@ -8639,7 +8602,8 @@ void samplePostGame()
 			continue;
 		if (o->isKindOf(KINDOF_STRUCTURE))
 			++structures[k];
-		else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE) || o->isKindOf(KINDOF_AIRCRAFT) || o->isKindOf(KINDOF_BOAT))
+		else if (o->isKindOf(KINDOF_INFANTRY) || o->isKindOf(KINDOF_VEHICLE) || o->isKindOf(KINDOF_AIRCRAFT) ||
+		         RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "SHIP"))
 			++units[k];
 	}
 	for (size_t k = 0; k < pg.players.size(); ++k)
@@ -9163,42 +9127,6 @@ bool RA3Game::gapLogging()
 {
 	static const bool on = getenv("GGC_RA3_GAP") && getenv("GGC_RA3_GAP")[0] == '1';
 	return on;
-}
-
-float RA3Game::skipMoveMinDistance()
-{
-	return s_skipMoveMinDistance;
-}
-
-float RA3Game::formationMoveClusterRange()
-{
-	return s_formationMoveClusterRange;
-}
-
-float RA3Game::scatterDistance()
-{
-	return s_scatterDistance;
-}
-
-int RA3Game::attackMovementPersistFrames()
-{
-	return s_attackMovementPersistFrames;
-}
-
-// (S-B = SM-04 W-3a) see RA3Game.h
-float RA3Game::dupIgnoreAIDistance()
-{
-	return s_dupIgnoreAI;
-}
-
-float RA3Game::dupIgnoreHumanDistance()
-{
-	return s_dupIgnoreHuman;
-}
-
-float RA3Game::dupConsiderHumanDistance()
-{
-	return s_dupConsiderHuman;
 }
 
 void RA3Game::gapTemplate(const std::string &templateName, const std::vector<std::string> &items)

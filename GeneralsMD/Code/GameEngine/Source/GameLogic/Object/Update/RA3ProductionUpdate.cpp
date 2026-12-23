@@ -970,8 +970,10 @@ UpdateSleepTime RA3ProductionUpdate::update()
 									newObj->setDisabledUntil( DISABLED_HELD, now + held );
 								}
 							}
+							// (0x007BB46A) every new unit: a second of COMING_OUT_OF_FACTORY
+							RA3WeaponStatuses::setTimedCondition( newObj, MODELCONDITION_COMING_OUT_OF_FACTORY, now + LOGICFRAMES_PER_SECOND );
 
-							ra3GiveProduceXP( d, creationBuilding, production->m_objectToProduce->friend_getBuildCost() );
+							ra3GiveProduceXP( d, creationBuilding, RA3ObjectResourceInfo::of(production->m_objectToProduce).getBuildCost() );
 
 							exitInterface->exitObjectViaDoor( newObj, exitDoor );
 

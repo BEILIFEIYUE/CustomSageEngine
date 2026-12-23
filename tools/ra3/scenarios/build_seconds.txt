@@ -1,0 +1,28 @@
+# build_seconds (stage 10; 7DF870 / 7E2E90 / 83B0C0, ra3_1.12, E1): a unit's build time is whole seconds after every step, then
+# x 15 frames. Peacekeeper: 5 s. A: two yards (100 made), a refinery and three Tesla coils (275 used): rate 0.3636:
+# 5 / 0.3636 = 13.75 -> 13 s = 195 frames (cut by frames it was 206). B: nothing makes
+# or uses energy: the rate is 1 (83B0C0 with no consumption), 75 frames (it was taken as no energy: 0.3, 249).
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: find sy SovietConstructionYard near start 0 0
+0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
+0: spawn rf me AlliedRefinery near start 700 -100 facing 270
+0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+0: spawn c2 me SovietBaseDefenseAdvanced near start -500 750 facing 0
+0: spawn c3 me SovietBaseDefenseAdvanced near start -650 600 facing 0
+8: expect power low
+8: expect power produced = 100
+8: expect power consumed = 275
+8: expect buildtime AlliedAntiInfantryInfantry = 195
+10: c1 kill
+10: c2 kill
+10: c3 kill
+10: rf kill
+10: ay kill
+10: sy kill
+12: expect power produced = 0
+12: expect power consumed = 0
+12: expect buildtime AlliedAntiInfantryInfantry = 75
+14: quit

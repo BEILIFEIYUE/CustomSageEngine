@@ -30,7 +30,7 @@ class ThingTemplate;
 class WeaponTemplate;
 
 //-------------------------------------------------------------------------------------------------
-/** The crusher and crushable levels themselves are the ThingTemplate's (getCrusherLevel, getCrushableLevel) */
+/** RA3GameObjectTemplate::applyToEngine gives the levels to the ThingTemplate */
 //-------------------------------------------------------------------------------------------------
 class RA3CrusherInfo
 {
@@ -57,6 +57,9 @@ public:
 
 	static const RA3CrusherInfo &of(const ThingTemplate *tt);
 
+	/// it crushes what has a crushable level under its crusher level
+	UnsignedByte getCrusherLevel() const { return m_crusherLevel; }
+	UnsignedByte getCrushableLevel() const { return m_crushableLevel; }
 	const std::vector<ExtraLevels> &getExtraLevels() const { return m_extraLevels; }
 	const std::vector<ExtraKillDelay> &getExtraKillDelays() const { return m_extraKillDelays; }
 	/// SquishCollide's CrushKillDelay in ms (-1: no SquishCollide), UseDirectionCheck, UseVehicleStyleCrush
@@ -82,6 +85,8 @@ private:
 	void parseExtraLevels(INI *ini);		///< "<crusher> <crushable> <model condition>... [| <filter>...]"
 	void parseExtraKillDelay(INI *ini);		///< "<delay in ms> <decelerate> | <filter>..."
 
+	UnsignedByte m_crusherLevel = 0;
+	UnsignedByte m_crushableLevel = 127;	///< (0x00716690) an object with no CrusherInfo is never crushed
 	std::vector<ExtraLevels> m_extraLevels;
 	std::vector<ExtraKillDelay> m_extraKillDelays;
 	const WeaponTemplate *m_crushWeapon = nullptr;

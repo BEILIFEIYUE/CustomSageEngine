@@ -609,7 +609,7 @@ void RA3SqueezeFlingUpdate::ra3Dispatch(const RA3SqueezeFlingUpdateModuleData *d
 				if (ra3SqueezeLog())
 					fprintf(stderr, "[ra3squeeze] f%u fx %u: %u (%s) electrocuted (TESLA, ELECTROCUTED) at %.1f %.1f\n", TheGameLogic->getFrame(),
 						(unsigned)obj->getID(), (unsigned)vid, v->getTemplate()->getName().str(), v->getPosition()->x, v->getPosition()->y);
-				ra3SqueezeKill(v, DAMAGE_RA3_TESLA, DEATH_ELECTROCUTED);
+				ra3SqueezeKill(v, DAMAGE_TESLA, DEATH_ELECTROCUTED);
 			}
 			else
 			{

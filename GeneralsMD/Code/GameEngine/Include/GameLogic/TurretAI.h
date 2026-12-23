@@ -28,6 +28,7 @@
 
 #pragma once
 
+#include "Common/SageEngineEnums.h"
 #include "Common/StateMachine.h"
 #include "Common/GameMemory.h"
 #include "Common/AsciiString.h"
@@ -51,13 +52,7 @@ enum TurretStateType CPP_11(: Int)
 	TURRETAI_FIRE,														///< fire turret at GoalObject
 	TURRETAI_RECENTER,												///< rotate turret back to default position
 	TURRETAI_HOLD,														///< hold turret position for a bit before recenter
-	// OpenCNC (rules 4, IDA round 26 D 26.6.1 (3), S-6: 8335E0's states 6-10, the busy family, E1 + E2; only while the
-	// owner has one of its InvalidIdleScanObjectStatus: TurretAI::isRA3Busy)
-	TURRETAI_RA3_BUSY_RECENTER,							///< 6: recenter, then wait (7)
-	TURRETAI_RA3_BUSY,										///< 7: TurretAIBusyState: wait (8805C0)
-	TURRETAI_RA3_BUSY_RECENTER_AIM,					///< 8: recenter, then aim by the body (9)
-	TURRETAI_RA3_BUSY_AIM,								///< 9: TurretAIAimTurretStateWhenBusy: the body within 0.1 rad of the target
-	TURRETAI_RA3_BUSY_FIRE,								///< 10: UnitAIBusyState: may fire (6DBFF0 takes 10 as 3)
+	SAGE_TURRETAI_STATES(SAGE_TURRETAI_ENTRY)			// the later engine's (Common/SageEngineEnums.h)
 
 	NUM_TURRETAI_STATES
 };

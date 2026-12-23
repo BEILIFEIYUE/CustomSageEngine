@@ -317,6 +317,9 @@ public:
 	virtual Bridge *findBridgeLayerAt(const Coord3D *pLoc, PathfindLayerEnum layer, Bool clip = true) const;
 
 	///  Returns true if the object is close enough to interact with the bridge for pathfinding.
+	/// how far from a bridge's deck an object still is on it (a game's data may say: LAYER_Z_CLOSE_ENOUGH_F else)
+	static Real getLayerZCloseEnough() { return s_layerZCloseEnough; }
+	static void setLayerZCloseEnough( Real dz ) { s_layerZCloseEnough = dz; }
 	virtual Bool objectInteractsWithBridgeLayer(Object *obj, Int layer, Bool considerBridgeHealth = true) const;
 
 	///  Returns true if the object is close to one or the other end of the bridge.
@@ -360,6 +363,8 @@ public:
 
   void flattenTerrain(Object *obj);  ///< Flatten the terrain under a building.
   void createCraterInTerrain(Object *obj);  ///< Flatten the terrain under a building.
+
+	static Real s_layerZCloseEnough;	///< getLayerZCloseEnough
 
 protected:
 

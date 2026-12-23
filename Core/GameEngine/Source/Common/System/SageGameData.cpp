@@ -26,7 +26,6 @@
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
-#include "Common/SageEnums.h"	// (base package 2a M-32) the KindOf / status names of the victory filters
 
 #include <algorithm>
 #include <cstdio>
@@ -67,73 +66,6 @@ enum
 	PT_PLAYABLE = 1,
 	PT_OBSERVER = 2,
 };
-
-/// the instance id a reference slot names: a strong reference (an index into the asset's references, loaded or not) or
-/// a weak one (the hash); 0 when not set
-uint32_t refId(const Asset &a, uint32_t slot, const char *type)
-{
-	if (!a.data || !slot || slot + 4 > a.size)
-		return 0;
-	const uint32_t v = a.u32(slot);
-	if (v >= 1 && v <= a.refCount && a.refs && a.refs[v - 1].typeId == hash(type))
-		return a.refs[v - 1].instanceId;
-	return v;
-}
-
-/// the same for a field
-uint32_t refId(const TokenObject &t, const char *field, const char *type)
-{
-	return t.asset() ? refId(*t.asset(), t.offset(field), type) : 0;
-}
-
-/// (rules 4, base package 2a M-32) an ObjectFilter (a structure in an asset) as the engine's filter line (GameLogic/WeaponEffect.h
-/// WeaponObjectFilter; as the object importer's Importer::objectFilter): the rule, +KINDOF / -KINDOF by the data's names, the
-/// relationships, +STATUS: / -STATUS:, +THING: / -THING:
-std::string victoryFilterLine(const AssetFinder &find, const TokenObject &f)
-{
-	static const char *const RULES[] = {"UNPARSED", "ALL", "ANY", "NONE"};
-	const int rule = f.has("Rule") ? f.getInt("Rule", 3) : 3;
-	std::string s = RULES[rule >= 0 && rule < 4 ? rule : 3];
-	auto on = [](const std::vector<uint32_t> &words, int bit)
-	{
-		return bit >= 0 && (size_t)(bit / 32) < words.size() && (words[bit / 32] >> (bit % 32) & 1) != 0;
-	};
-	for (const char *sign : {"+", "-"})
-	{
-		const std::vector<uint32_t> kinds = f.getFlags(sign[0] == '+' ? "Include" : "Exclude", KindOfWords);
-		for (const EnumName *e = KindOfNames; e->name; ++e)
-			if (on(kinds, e->value))
-				s += std::string(" ") + sign + e->name;
-	}
-	static const char *const RELATIONS[] = {"ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER"};
-	const std::vector<uint32_t> rel = f.getFlags("Relationship", 1);
-	for (int k = 0; k < 4; ++k)
-		if (on(rel, k))
-			s += std::string(" ") + RELATIONS[k];
-	for (const char *sign : {"+", "-"})
-	{
-		const std::vector<uint32_t> st = f.getFlags(sign[0] == '+' ? "StatusBitFlags" : "StatusBitFlagsExclude", ObjectStatusWords);
-		for (const EnumName *e = ObjectStatusNames; e->name; ++e)
-			if (on(st, e->value))
-				s += std::string(" ") + sign + "STATUS:" + e->name;
-	}
-	for (const char *sign : {"+", "-"})
-		for (uint32_t id : f.ids(sign[0] == '+' ? "IncludeThing" : "ExcludeThing"))
-			if (const Asset *go = find ? find("GameObject", id) : nullptr)
-				s += std::string(" ") + sign + "THING:" + objectName(go->instanceName());
-	return s;
-}
-
-/// the asset of a type the game has one of: by its usual name, else the first there is
-const Asset *single(AssetDatabase &db, const char *type, const char *name)
-{
-	if (const Asset *a = db.find(type, name))
-		return a;
-	for (const Asset *listed : db.all(hash(type)))
-		if (const Asset *a = db.find(listed->typeId, listed->instanceId))
-			return a;
-	return nullptr;
-}
 
 /// "PlayerTemplate <name>" ... "End" blocks of an INI text: name, then key = value (comments and #defines left out; 1.1.5:
 /// a block with no name, "GameData", too)
@@ -205,122 +137,11 @@ std::vector<IniBlock> iniBlocks(const std::string &text, const char *kind)
 void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni,
                       const std::string *gameDataIni)
 {
-	// --- factions & secret protocols:
-	// In Red Alert 3 / Uprising, PlayerTech, PlayerTechRank, PlayerTechUpgradeBinding, RedAlertTemplate, and
-	// RA3PlayerTemplate are loaded directly as standalone 1:1 binary stores (RA3PlayerTechStore, RA3PlayerTechRankStore,
-	// RA3PlayerTemplateStore, etc.) without touching Zero Hour ScienceStore, RankInfoStore, or RA3* PlayerTemplate INI keys.
-	// Here we only emit minimal engine PlayerTemplate blocks dynamically for every PlayerTemplate asset (including Uprising
-	// Yuriko PLAYABLE_SP_ONLY=5, Neutral, Commentator, etc.), and keep CC4 / CC3 / KW handling intact.
+	// --- factions: Tiberian Twilight's from its PlayerTemplate assets, Command & Conquer 3's and Kane's Wrath's from their INI
+	// file. Red Alert 3's and Uprising's are not made here (RA3PlayerTemplate::makeEngineFactions)
 	const bool cc4 = currentGame() == Game::TiberianTwilight;
-	const bool ra3Family = currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising;
-	const bool dualRau = isDualRauMode() && currentGame() == Game::Uprising;
 	unsigned startMoney = 0;
-
-	if (!playerTemplateIni && ra3Family)
-	{
-		enum
-		{
-			RA3_PT_TYPE_PLAYABLE = 1,
-			RA3_PT_TYPE_OBSERVER = 2,
-			RA3_PT_TYPE_RANDOM = 3,
-			RA3_PT_TYPE_PLAYABLE_SP_ONLY = 5,
-			RA3_PT_TYPE_NULL = 6
-		};
-		std::vector<const Asset *> ptAssets;
-		for (const Asset *listed : db.all(hash("PlayerTemplate")))
-		{
-			if (!listed)
-				continue;
-			const Asset *pa = db.find(listed->typeId, listed->instanceId);
-			if (pa && pa->data)
-				ptAssets.push_back(pa);
-		}
-		auto ptRankOrder = [](const char *name) -> int {
-			if (!name) return 100;
-			if (strcmp(name, "Allies") == 0) return 0;
-			if (strcmp(name, "Soviet") == 0) return 1;
-			if (strcmp(name, "Japan") == 0) return 2;
-			if (strcmp(name, "Civilian") == 0) return 3;
-			if (strcmp(name, "Observer") == 0) return 4;
-			return 10;
-		};
-		std::sort(ptAssets.begin(), ptAssets.end(), [&](const Asset *a, const Asset *b) {
-			const int ra = ptRankOrder(a->instanceName());
-			const int rb = ptRankOrder(b->instanceName());
-			if (ra != rb)
-				return ra < rb;
-			return strcmp(a->instanceName(), b->instanceName()) < 0;
-		});
-
-		for (const Asset *pa : ptAssets)
-		{
-			const TokenObject pt = view(pa);
-			if (!pt.isStructure())
-				continue;
-			uint32_t type = pt.getU32("Type");
-			// In RA3 1.12, PlayerTemplateType has 6 entries (5 = NULL); Uprising inserted 5 = PLAYABLE_SP_ONLY and shifted NULL to 6.
-			if (currentGame() == Game::RedAlert3 && type == 5)
-				type = RA3_PT_TYPE_NULL;
-			if (type == RA3_PT_TYPE_RANDOM || type == RA3_PT_TYPE_NULL)
-				continue;
-			if (dualRau && (type == RA3_PT_TYPE_OBSERVER || strcmp(pa->instanceName(), "Civilian") == 0))
-				continue;
-
-			const std::string rawName = pa->instanceName();
-			const std::string engineName = dualRau ? ("FactionRAU" + rawName) : ("Faction" + rawName);
-			const std::string sideName = dualRau ? ("RAU" + rawName) : rawName;
-			const bool playable = (type == RA3_PT_TYPE_PLAYABLE || type == RA3_PT_TYPE_PLAYABLE_SP_ONLY || type == RA3_PT_TYPE_OBSERVER);
-
-			std::string s = "PlayerTemplate " + engineName + "\n";
-			s += "  Side = " + sideName + "\n";
-			s += std::string("  PlayableSide = ") + (playable ? "Yes" : "No") + "\n";
-			if (type == RA3_PT_TYPE_OBSERVER)
-				s += "  IsObserver = Yes\n";
-			const std::string disp = pt.getString("DisplayNameToken");
-			if (!disp.empty() && disp != "GUI:NULL" && disp != "NULL")
-				s += "  DisplayName = " + disp + "\n";
-			s += "  PreferredColor = " + rgb(pt, "PreferredColor") + "\n";
-
-			const std::vector<TokenObject> money = pt.list("StartingMoney");
-			if (!money.empty() && type == RA3_PT_TYPE_PLAYABLE && !startMoney)
-				startMoney = money.front().getU32("Amount");
-
-			if (const uint32_t building = pt.getId("StartingBuilding"))
-			{
-				const Asset *go = find ? find("GameObject", building) : nullptr;
-				if (go)
-				{
-					s += "  StartingBuilding = " + objectName(go->instanceName()) + "\n";
-					if (std::find(out.startingBuildings.begin(), out.startingBuildings.end(), go->instanceName()) == out.startingBuildings.end())
-						out.startingBuildings.push_back(go->instanceName());
-				}
-				else
-				{
-					out.notes.push_back(engineName + ": its starting building is not loaded");
-				}
-			}
-
-			for (const char *bookField : { "SpellBookMP", "SpellBookSP" })
-			{
-				if (const uint32_t book = pt.getId(bookField))
-				{
-					if (const Asset *go = find ? find("GameObject", book) : nullptr)
-					{
-						if (std::find(out.spellBooks.begin(), out.spellBooks.end(), go->instanceName()) == out.spellBooks.end())
-							out.spellBooks.push_back(go->instanceName());
-					}
-					else
-					{
-						out.notes.push_back(engineName + ": its " + bookField + " is not loaded");
-					}
-				}
-			}
-
-			s += "End\n\n";
-			out.playerTemplates += s;
-		}
-	}
-	else if (!playerTemplateIni && cc4)
+	if (!playerTemplateIni && cc4)
 	{
 		struct Faction
 		{
@@ -404,65 +225,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 			out.playerTemplates += s;
 		}
 
-	// --- colours: MultiplayerColor (RGBColor, RGBNightColor, TooltipName)
-	for (const Asset *listed : db.all(hash("MultiplayerColor")))
-	{
-		const TokenObject c = view(listed);
-		if (!c.isStructure())
-			continue;
-		std::string s = std::string("MultiplayerColor ") + listed->instanceName() + "\n";
-		s += "  RGBColor = " + rgb(c, "RGBColor") + "\n";
-		s += "  RGBNightColor = " + rgb(c, "RGBNightColor") + "\n";
-		const std::string tip = c.getString("TooltipName");
-		if (!tip.empty())
-			s += "  TooltipName = " + tip + "\n";
-		s += "End\n\n";
-		out.multiplayer += s;
-	}
-
-	// --- MultiplayerSettings: StartCountdownTimer, MaxBeaconsPerPlayer, UseShroud, ShowRandomPlayerTemplate,
-	// ShowRandomStartPos, ShowRandomColor
-	const TokenObject mp = view(single(db, "MultiplayerSettings", "MultiplayerSettings"));
-	if (mp.isStructure())
-	{
-		char buf[256];
-		snprintf(buf, sizeof(buf),
-		         "MultiplayerSettings\n  StartCountdownTimer = %u\n  MaxBeaconsPerPlayer = %u\n  UseShroud = %s\n"
-		         "  ShowRandomPlayerTemplate = %s\n  ShowRandomStartPos = %s\n  ShowRandomColor = %s\nEnd\n\n",
-		         mp.getU32("StartCountdownTimer"), mp.getU32("MaxBeaconsPerPlayer"), mp.getBool("UseShroud") ? "Yes" : "No",
-		         mp.getBool("ShowRandomPlayerTemplate") ? "Yes" : "No", mp.getBool("ShowRandomStartPos") ? "Yes" : "No",
-		         mp.getBool("ShowRandomColor") ? "Yes" : "No");
-		out.multiplayer += buf;
-	}
-
-	// --- CameraSettings: DefaultMinHeight, DefaultMaxHeight, DefaultPitchAngle, DefaultYawAngle, ScrollAmountCutoff,
-	// CameraAdjustSpeed, the shake intensities (subtle, normal, strong, severe, cine extreme, cine insane),
-	// MaxShakeIntensity, MaxShakeRange
-	const TokenObject cs = view(db.find("CameraSettings", "Settings_Camera"));
-	if (cs.isStructure())
-	{
-		GameDataIni::Camera &cam = out.camera;
-		cam.valid = true;
-		cam.minHeight = cs.getFloat("DefaultMinHeight");
-		cam.maxHeight = cs.getFloat("DefaultMaxHeight");
-		// (V2 of the comparison with the original) Red Alert 3's DefaultPitchAngle (52.5) is the view's angle down from the
-		// horizon, as the engine's pitch: the original's test2 replay keeps its camera (its place: 550 over the ground; its
-		// turn: 37.5 degrees from straight down), and the pictures of our view from there, with Red Alert 3's field of view
-		// (W3DView::applyRA3FieldOfView), are the original's video's. (R10.2 took it as from straight down, 37.5 from
-		// the horizon, matching screenshots with the engine's narrower view.) GGC_RA3_CAMERA_OLD=1: as R10.2
-		const bool cameraOld = GGC_LOGIC_ENV("GGC_RA3_CAMERA_OLD") && GGC_LOGIC_ENV("GGC_RA3_CAMERA_OLD")[0] == '1';
-		cam.pitch = cameraOld ? 90.0f - cs.getFloat("DefaultPitchAngle") : cs.getFloat("DefaultPitchAngle");
-		cam.yaw = cs.getFloat("DefaultYawAngle");
-		cam.scrollAmountCutoff = cs.getFloat("ScrollAmountCutoff");
-		cam.adjustSpeed = cs.getFloat("CameraAdjustSpeed");
-		static const char *const SHAKES[6] = {"ShakeSubtleIntensity", "ShakeNormalIntensity", "ShakeStrongIntensity",
-		                                      "ShakeSevereIntensity", "ShakeCineExtremeIntensity", "ShakeCineInsaneIntensity"};
-		for (int i = 0; i < 6; ++i)
-			cam.shake[i] = cs.getFloat(SHAKES[i]);
-		cam.maxShakeIntensity = cs.getFloat("MaxShakeIntensity");
-		cam.maxShakeRange = cs.getFloat("MaxShakeRange");
-	}
-	else if (gameDataIni)
+	if (gameDataIni)
 	{
 		// (1.1.5) Command & Conquer 3, Kane's Wrath: the GameData block of data\ini\gamedata.ini (after default\gamedata.ini's):
 		// DefaultCameraMinHeight, DefaultCameraMaxHeight, DefaultCameraPitchAngle (from straight down, as Red Alert 3's),
@@ -503,79 +266,6 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		else
 			out.notes.push_back(gameDataIni->empty() ? "camera: no data\\ini\\gamedata.ini"
 			                                          : "camera: gamedata.ini has no DefaultCameraMinHeight/MaxHeight/PitchAngle");
-	}
-
-	// --- UnitAISettings: MinLowEnergyProductionSpeed, MaxLowEnergyProductionSpeed, LowEnergyPenaltyModifier,
-	// SellPercentage (a fraction), SkipMoveMinDistance (rules 4, F2: 803CB0's 104)
-	const TokenObject ua = view(db.find("UnitAISettings", "Settings_UnitAI"));
-	if (ua.isStructure())
-	{
-		GameDataIni::UnitAI &ai = out.unitAI;
-		ai.valid = true;
-		ai.minLowEnergyProductionSpeed = ua.getFloat("MinLowEnergyProductionSpeed");
-		ai.maxLowEnergyProductionSpeed = ua.getFloat("MaxLowEnergyProductionSpeed");
-		ai.lowEnergyPenaltyModifier = ua.getFloat("LowEnergyPenaltyModifier");
-		ai.sellPercentage = ua.getFloat("SellPercentage");
-		ai.skipMoveMinDistance = ua.getFloat("SkipMoveMinDistance", 10.0f);
-		ai.formationMoveClusterRange = ua.getFloat("FormationMoveClusterRange", 200.0f);	// (rules 4, M3 commit D)
-		// (S-B = SM-04 W-3a) the repeated-command filter's distances (AIUpdateInterface::ra3DupDrops)
-		ai.aiIgnoreDuplicateMoveCommandDistance = ua.getFloat("AIIgnoreDuplicateMoveCommandDistance", 20.0f);
-		ai.humanIgnoreDuplicateMoveCommandDistance = ua.getFloat("HumanIgnoreDuplicateMoveCommandDistance", 5.0f);
-		ai.considerHumanDuplicateMoveCommandDistance = ua.getFloat("ConsiderHumanDuplicateMoveCommandDistance", 100.0f);
-		ai.scatterDistance = ua.getFloat("ScatterDistance", 35.0f);
-		ai.attackMovementPersistFrames = ua.has("AttackMovementPersistFrames") ? ua.getInt("AttackMovementPersistFrames", 2)
-		                                                                       : (currentGame() == Game::Uprising ? 2 : 0);
-	}
-
-	// --- AIData: the fields the engine's AIData has too. Times are milliseconds (the engine's durations),
-	// GuardChaseUnitFrames too (15000: as Red Alert 3's own scan rates, 500 and 1000)
-	const TokenObject ad = view(db.find("AIData", "AIData"));
-	if (ad.isStructure())
-	{
-		auto f = [&ad](const char *field) { return ad.getFloat(field); };
-		auto u = [&ad](const char *field) { return ad.getU32(field); };
-		auto yes = [&ad](const char *field) { return ad.getBool(field) ? "Yes" : "No"; };
-		char buf[2048];
-		snprintf(buf, sizeof(buf),
-		         "AIData\n"
-		         "  StructureSeconds = %g\n  TeamSeconds = %g\n  Wealthy = %u\n  Poor = %u\n"
-		         "  StructuresWealthyRate = %g\n  TeamsWealthyRate = %g\n  StructuresPoorRate = %g\n  TeamsPoorRate = %g\n"
-		         "  TeamResourcesToStart = %g\n"
-		         "  GuardChaseUnitsDuration = %u\n  GuardEnemyScanRate = %u\n  GuardEnemyReturnScanRate = %u\n"
-		         "  WallHeight = %g\n  SkirmishGroupFudgeDistance = %g\n  MaxRecruitRadius = %g\n  RepulsedDistance = %g\n"
-		         "  MinDistanceForGroup = %g\n  RebuildDelayTimeSeconds = %d\n  SupplyCenterSafeRadius = %g\n"
-		         "  AIDozerBoredRadiusModifier = %g\n  MaxRetaliationDistance = %g\n  RetaliationFriendsRadius = %g\n"
-		         "  EnableRepulsors = %s\n  ForceSkirmishAI = %s\n  RotateSkirmishBases = %s\n  AttackUsesLineOfSight = %s\n"
-		         "  AICrushesInfantry = %s\n"
-		         "  RA3CaptureWaitTime = %g\n  RA3CaptureWaitDistance = %g\n"
-		         "End\n\n",
-		         f("StructureSeconds"), f("TeamSeconds"), u("ResourcesWealthy"), u("ResourcesPoor"), f("StructuresWealthyMod"),
-		         f("TeamWealthyMod"), f("StructuresPoorMod"), f("TeamPoorMod"), f("TeamResourcesToBuild"),
-		         u("GuardChaseUnitFrames"), u("GuardEnemyScanRate"), u("GuardEnemyReturnScanRate"),
-		         f("WallHeight"), f("SkirmishGroupFudgeValue"), f("MaxRecruitDistance"), f("RepulsedDistance"), f("MinDistanceForGroup"),
-		         ad.getInt("RebuildDelaySeconds"), f("SupplyCenterSafeRadius"), f("AIDozerBoredRadiusModifier"),
-		         f("MaxRetaliateDistance"), f("RetaliateFriendsRadius"),
-		         yes("EnableRepulsors"), yes("ForceSkirmishAI"), yes("RotateSkirmishBases"), yes("AttackUsesLineOfSight"),
-		         yes("AICrushesInfantry"),
-		         // (rules 4, S-C1) UnitAISettings' CaptureWaitTime (seconds) and CaptureWaitDistance (7F6DB0, 803EC0's 3000)
-		         ua.isStructure() ? ua.getFloat("CaptureWaitTime", 2.0f) : 2.0f,
-		         ua.isStructure() ? ua.getFloat("CaptureWaitDistance", 20.0f) : 20.0f);
-		out.aiData = buf;
-		// (rules 4, base package 2a M-32; R34-27, E2: 570FF0 mode 3) UnitAISettings' two victory filters (VictoryConditionUnitObjectFilter,
-		// VictoryConditionStructureObjectFilter; Red Alert 3 and Uprising): VictoryConditions reads them under rules 4 (TAiData)
-		if (ua.isStructure() && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising))
-		{
-			std::string victory;
-			const TokenObject vu = ua.object("VictoryConditionUnitObjectFilter");
-			if (vu.valid())
-				victory += "  RA3VictoryUnitFilter = " + victoryFilterLine(find, vu) + "\n";
-			const TokenObject vs = ua.object("VictoryConditionStructureObjectFilter");
-			if (vs.valid())
-				victory += "  RA3VictoryStructureFilter = " + victoryFilterLine(find, vs) + "\n";
-			const size_t end = out.aiData.rfind("End\n");
-			if (!victory.empty() && end != std::string::npos)
-				out.aiData.insert(end, victory);
-		}
 	}
 
 	// --- (R10.1) the mouse (Mouse: DragTolerance): without a "Mouse" block the engine's drag tolerances are 0 and no real
@@ -681,16 +371,7 @@ void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &o
 		out.notes.push_back(note);
 	}
 
-	// --- the starting money of the factions is the default choice; Command & Conquer 3's factions have none: its
-	// MultiplayerSettings' InitialCreditsMedium
-	if (!startMoney && playerTemplateIni && mp.isStructure())
-		startMoney = mp.getU32("InitialCreditsMedium");
-	if (startMoney)
-	{
-		char buf[96];
-		snprintf(buf, sizeof(buf), "MultiplayerStartingMoneyChoice\n  Value = %u\n  Default = Yes\nEnd\n\n", startMoney);
-		out.multiplayer += buf;
-	}
+	out.startMoney = startMoney;
 }
 
 bool readGameIni(FileSource &files, const char *path, std::string &text)

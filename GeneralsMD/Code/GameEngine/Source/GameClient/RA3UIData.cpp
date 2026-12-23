@@ -24,6 +24,7 @@
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
 #include "Common/SageGame.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/SageTokenized.h"
 #include "Common/NameKeyGenerator.h"	// (E182 12-07, the interface package: the tooltips, the overhead rows)
 #include "Common/Player.h"
@@ -1485,8 +1486,8 @@ bool RA3UIData::selectionFlash(const Drawable *d, float out[3])
 		return false;
 	// (the peak flashAsSelected plays: white, or the house colour with SelectionFlashHouseColor, times the factor less half of it)
 	RGBColor peak;
-	peak.setFromInt(TheGlobalData->m_selectionFlashHouseColor ? o->getIndicatorColor() : 0xffffffff);
-	const Real f = TheGlobalData->m_selectionFlashSaturationFactor;
+	peak.setFromInt(SageUnitAISettings::get().m_selectionFlashHouseColor ? o->getIndicatorColor() : 0xffffffff);
+	const Real f = SageUnitAISettings::get().m_selectionFlashSaturationFactor;
 	const Real p[3] = {peak.red * f - f * 0.5f, peak.green * f - f * 0.5f, peak.blue * f - f * 0.5f};
 	const Real peakRgb[3] = {peak.red, peak.green, peak.blue};
 	const Real v[3] = {c->X, c->Y, c->Z};

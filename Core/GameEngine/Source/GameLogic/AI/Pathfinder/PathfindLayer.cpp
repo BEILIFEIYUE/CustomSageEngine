@@ -717,7 +717,7 @@ void PathfindLayer::classifyLayerMapCell( Int i, Int j , PathfindCell *cell, Bri
 			// Check for bridge clearance.  If the ground isn't 1 pathfind cells below, mark impassable.
 			Real groundHeight = TheTerrainLogic->getLayerHeight( center.x, center.y, LAYER_GROUND );
 			Real bridgeHeight = theBridge->getBridgeHeight( &center, nullptr );
-			if (groundHeight+LAYER_Z_CLOSE_ENOUGH_F > bridgeHeight) {
+			if (groundHeight+TerrainLogic::getLayerZCloseEnough() > bridgeHeight) {
 				PathfindCell *groundCell = TheAI->pathfinder()->getCell(LAYER_GROUND,i, j);
 				if (!(groundCell->getType()==PathfindCell::CELL_OBSTACLE)) {
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING

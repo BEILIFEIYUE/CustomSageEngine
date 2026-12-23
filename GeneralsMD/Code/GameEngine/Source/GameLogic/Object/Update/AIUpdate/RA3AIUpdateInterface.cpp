@@ -34,6 +34,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3Game.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
 #include "Common/Team.h"
@@ -209,13 +210,13 @@ static const char *const TheRA3DynamicTargetTypeNames[] = { "NEVER", "ATTACK_MOV
 
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "RA3Turret3", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_RA3_THIRD]) },
-		{ "RA3Turret4", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_RA3_4]) },
-		{ "RA3Turret5", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_RA3_5]) },
-		{ "RA3Turret6", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_RA3_6]) },
-		{ "RA3Turret7", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_RA3_7]) },
-		{ "RA3Turret8", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_RA3_8]) },
-		{ "RA3Turret9", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_RA3_9]) },
+		{ "RA3Turret3", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_3]) },
+		{ "RA3Turret4", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_4]) },
+		{ "RA3Turret5", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_5]) },
+		{ "RA3Turret6", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_6]) },
+		{ "RA3Turret7", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_7]) },
+		{ "RA3Turret8", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_8]) },
+		{ "RA3Turret9", AIUpdateModuleData::parseTurret, nullptr, offsetof(RA3AIUpdateModuleData, m_turretData[TURRET_9]) },
 		{ "RA3MachineMode", INI::parseInt, nullptr, offsetof(RA3AIUpdateModuleData, m_stateMachineMode) },
 		{ "RA3IdleScanDelay", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3IdleScanDelay) },
 		{ "RA3ReacquireDelay", INI::parseReal, nullptr, offsetof(RA3AIUpdateModuleData, m_ra3ReacquireDelay) },
@@ -4276,15 +4277,15 @@ Bool RA3AIUpdateInterface::ra3DupDrops( const AICommandParms *parms )
 	const Bool sameTarget = sameType && target != nullptr && target->getID() == m_ra3DupTarget;
 	// the distance: AIIgnore..., or HumanIgnore... for a human player's unit (player +144 == 0) whose last command run was its
 	// player's (AI+80 == FROM_PLAYER: r30 C 30.4.4, E1 + E2), the point not zero and within ConsiderHuman... of it in XY
-	Real limit = RA3Game::dupIgnoreAIDistance();
+	Real limit = SageUnitAISettings::get().m_aiIgnoreDuplicateMoveCommandDistance;
 	if (sameType && !sameTarget && p.x * p.x + p.y * p.y + p.z * p.z > 1.0e-4f)
 	{
 		const Player *owner = me->getControllingPlayer();
 		const Real dx = p.x - me->getPosition()->x, dy = p.y - me->getPosition()->y;
-		const Real consider = RA3Game::dupConsiderHumanDistance();
+		const Real consider = SageUnitAISettings::get().m_considerHumanDuplicateMoveCommandDistance;
 		if (owner != nullptr && owner->getPlayerType() == PLAYER_HUMAN && getLastCommandSource() == CMD_FROM_PLAYER &&
 			dx * dx + dy * dy < consider * consider)
-			limit = RA3Game::dupIgnoreHumanDistance();
+			limit = SageUnitAISettings::get().m_humanIgnoreDuplicateMoveCommandDistance;
 	}
 	// near the remembered point in 3D (AI+1196), compared only when the new point is not zero: |p|^2 > [C1C6F8] = 1e-4 (6EFC8E-
 	// 6EFCCD), else not near (6EFCD5 -> 6EFD9B), so a command without a point is the same only by the same object (S-B step 2,
@@ -6207,7 +6208,7 @@ void RA3AIUpdateInterface::ra3ClearMovingModelCondition()
 	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
 	if ( !( aiFsmOld != nullptr && aiFsmOld[0] == '1' ) && Pathfinder::ra3Rules4Game() )
 	{
-		const Int persist15 = RA3Game::attackMovementPersistFrames();
+		const Int persist15 = SageUnitAISettings::get().m_attackMovementPersistFrames;
 		const Bool attacking = obj->testStatus( OBJECT_STATUS_IS_ATTACKING ) ||
 			( obj->getDrawable() != nullptr && obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_ATTACKING ) );
 		if ( persist15 > 0 && attacking && obj->getDrawable() != nullptr &&

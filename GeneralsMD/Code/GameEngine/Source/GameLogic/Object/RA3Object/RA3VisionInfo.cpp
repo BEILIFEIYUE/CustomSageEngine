@@ -17,7 +17,7 @@
 */
 
 // FILE: RA3VisionInfo.cpp /////////////////////////////////////////////////////////////////////////
-// Desc:   what a SAGE 2 object sees beyond a ThingTemplate's ranges (XSD VisionInfo)
+// Desc:   how far a SAGE 2 object sees (XSD VisionInfo)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine

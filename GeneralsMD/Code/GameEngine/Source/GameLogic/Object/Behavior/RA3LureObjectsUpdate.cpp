@@ -118,13 +118,7 @@ void RA3LureObjectsUpdate::releaseEntry(LuredEntry &e)
 
 	const RA3LureObjectsUpdateModuleData *d = getRA3LureObjectsUpdateModuleData();
 	for (const AsciiString &st : d->m_guardStatus)
-	{
-		if (RA3WeaponStatuses::statusIndex(st.str()) >= 0)
-			RA3WeaponStatuses::set(v, st.str(), FALSE);
-		const Int bit = ObjectStatusMaskType::getSingleBitFromName(st.str());
-		if (bit >= 0)
-			v->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), FALSE);
-	}
+		RA3WeaponStatuses::setByData(v, st.str(), FALSE);
 	RA3WeaponStatuses::set(v, "TEMPORARY_OWNER", FALSE);
 	if (!v->isEffectivelyDead() && e.origTeam && v->getTeam() != e.origTeam)
 	{
@@ -166,13 +160,7 @@ Bool RA3LureObjectsUpdate::addLuredVictim(Object *victim)
 	victim->defect(owner->getTeam(), 0);
 	RA3WeaponStatuses::set(victim, "TEMPORARY_OWNER", TRUE);
 	for (const AsciiString &st : d->m_guardStatus)
-	{
-		if (RA3WeaponStatuses::statusIndex(st.str()) >= 0)
-			RA3WeaponStatuses::set(victim, st.str(), TRUE);
-		const Int bit = ObjectStatusMaskType::getSingleBitFromName(st.str());
-		if (bit >= 0)
-			victim->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), TRUE);
-	}
+		RA3WeaponStatuses::setByData(victim, st.str(), TRUE);
 
 	if (!d->m_guardMarkerObject.isEmpty())
 	{

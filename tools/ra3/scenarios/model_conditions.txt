@@ -1,0 +1,39 @@
+# model_conditions (stage 11): model conditions the original sets with an object's state and the engine had no name for.
+# COMING_OUT_OF_FACTORY a second (15 frames) from a unit's exit (7BB46A); DYING_WASMOVING when killed on the move (79ECB0), not
+# when standing; PARALYZED with the disabled type USER_PARALYZED (7AE860); UNDERPOWERED on what the low power has off (841E40);
+# INSIDE_GARRISON in a garrison (802AD0 / 802B20). "drawcondition": what the model states are picked by.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+0: anchor at 1520 1980
+0: money 20000
+0: spawn pp me SovietPowerPlant near start -250 600 facing 270
+0: spawn b me SovietBarracks near start 300 -450 facing 270
+0: spawn h1 neutral HV_Hotel02 near start -400 -150 facing 0 nosolid
+0: spawn c1 me SovietAntiInfantryInfantry near h1 -160 -20 facing 0
+0: spawn w1 me SovietAntiInfantryInfantry near start 0 300 facing 0
+0: spawn w2 me SovietAntiInfantryInfantry near start 0 400 facing 0
+0: spawn t1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
+5: all stop
+6: expect c1 nodrawcondition INSIDE_GARRISON
+10: c1 enter h1
+10: b produce SovietAntiInfantryInfantry 1
+11: w1 disable PARALYZED 20
+12: expect w1 drawcondition PARALYZED
+12: expect w2 nodrawcondition PARALYZED
+32: expect w1 nodrawcondition PARALYZED
+35: w1 move near start 400 300
+45: expect w1 condition MOVING
+45: w1 kill
+45: w2 kill
+46: expect w1 condition DYING_WASMOVING
+46: expect w2 nocondition DYING_WASMOVING
+50: expect t1 nodrawcondition UNDERPOWERED
+51: spawn t2 me SovietBaseDefenseAdvanced near start -900 600 facing 0
+51: spawn t3 me SovietBaseDefenseAdvanced near start -900 750 facing 0
+53: expect power low
+53: expect t1 drawcondition UNDERPOWERED
+150: expect c1 drawcondition INSIDE_GARRISON
+102: find u SovietAntiInfantryInfantry near b 0 0
+103: expect u condition COMING_OUT_OF_FACTORY
+125: expect u nocondition COMING_OUT_OF_FACTORY
+150: quit

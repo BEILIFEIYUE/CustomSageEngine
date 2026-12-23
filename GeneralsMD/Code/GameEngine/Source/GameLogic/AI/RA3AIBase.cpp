@@ -397,7 +397,7 @@ Bool RA3AIPlayer::startBuild( const ThingTemplate *t, Int account, Bool any )
 	m_why.clear();
 	if (!t)
 		return FALSE;
-	const Real cost = static_cast<Real>(t->calcCostToBuild(m_player));
+	const Real cost = static_cast<Real>(RA3ObjectResourceInfo::of(t).calcCost(m_player, RA3ObjectResourceInfo::NO_PRODUCER));
 	if (cost > affordable(account, any) + 0.5f || cost > cash())
 	{
 		m_why.format("costs %.0f, %.0f to spend", cost, affordable(account, any));
@@ -631,7 +631,7 @@ Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 			// short of power (the excess below DesiredExcessPowerBuffer), counting what is on its way (a power plant being
 			// built, a nanocore for one; EnergyProduction: above 0 produces)
 			const ThingTemplate *plant = unpacksOf(t).building ? unpacksOf(t).building : t;
-			if (!plant || plant->getEnergyProduction() <= 0)
+			if (!plant || RA3GameObjectTemplate::of(plant).getEnergyProduction() <= 0)
 				return 0.0f;
 			const Energy *en = m_player->getEnergy();
 			const Int excess = en->getProduction() - en->getConsumption();
@@ -644,18 +644,18 @@ Real RA3AIPlayer::structureNeed( const RA3AI::BuildEntry &e, Real seconds )
 				if (s.relation != 8)
 					continue;
 				const ThingTemplate *b = unpacksOf(s.obj->getTemplate()).building;
-				if (b && b->getEnergyProduction() > 0)
-					coming += b->getEnergyProduction();
-				if (s.obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && s.obj->getTemplate()->getEnergyProduction() > 0)
-					coming += s.obj->getTemplate()->getEnergyProduction();
+				if (b && RA3GameObjectTemplate::of(b).getEnergyProduction() > 0)
+					coming += RA3GameObjectTemplate::of(b).getEnergyProduction();
+				if (s.obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && RA3GameObjectTemplate::of(s.obj->getTemplate()).getEnergyProduction() > 0)
+					coming += RA3GameObjectTemplate::of(s.obj->getTemplate()).getEnergyProduction();
 				if (const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(s.obj))
 					for (Int q = 0; q < cq->queueCount(); ++q)
-						if (cq->queueWhat(q) && cq->queueWhat(q)->getEnergyProduction() > 0)
-							coming += cq->queueWhat(q)->getEnergyProduction();
+						if (cq->queueWhat(q) && RA3GameObjectTemplate::of(cq->queueWhat(q)).getEnergyProduction() > 0)
+							coming += RA3GameObjectTemplate::of(cq->queueWhat(q)).getEnergyProduction();
 				for (Int k = 0; const ThingTemplate *w = RA3Orders::aiPendingThingAt(s.obj, k); ++k)	// (S-C2) waiting in the list
-					coming += w->getEnergyProduction() > 0 ? w->getEnergyProduction() : same(w, t) ? plant->getEnergyProduction() : 0;
+					coming += RA3GameObjectTemplate::of(w).getEnergyProduction() > 0 ? RA3GameObjectTemplate::of(w).getEnergyProduction() : same(w, t) ? RA3GameObjectTemplate::of(plant).getEnergyProduction() : 0;
 				if (ProductionUpdateInterface *pu = s.obj->getProductionUpdateInterface())
-					coming += static_cast<Int>(pu->countUnitTypeInQueue(t)) * plant->getEnergyProduction();
+					coming += static_cast<Int>(pu->countUnitTypeInQueue(t)) * RA3GameObjectTemplate::of(plant).getEnergyProduction();
 			}
 			if (excess + coming >= buffer)
 				return 0.0f;
@@ -852,7 +852,7 @@ void RA3AIPlayer::updateBuilding()
 	// (R8.4) short of the money for it: saving for it, the unit builder leaves that much
 	if (!started && m_why.startsWith("costs"))
 		m_reserve = best->upgrade ? static_cast<Real>(best->upgrade->calcCostToBuild(m_player))
-		                          : static_cast<Real>(best->build->calcCostToBuild(m_player));
+		                          : static_cast<Real>(RA3ObjectResourceInfo::of(best->build).calcCost(m_player, RA3ObjectResourceInfo::NO_PRODUCER));
 	else
 		m_reserve = 0.0f;
 	if (started)

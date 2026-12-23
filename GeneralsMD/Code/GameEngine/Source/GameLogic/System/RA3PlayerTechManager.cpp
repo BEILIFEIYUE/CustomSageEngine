@@ -23,6 +23,7 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3PlayerTechManager.h"
 #include "GameLogic/RA3PlayerTech.h"
 #include "GameLogic/RA3PlayerTechRank.h"
@@ -347,7 +348,7 @@ void RA3PlayerTechManager::notifyObjectsOfTechGranted(const RA3PlayerTech *tech,
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 		{
 			if (o->getControllingPlayer() == m_owner && !o->isEffectivelyDead() && o->getID() != m_spellBookID &&
-			    o->getTemplate() && o->getTemplate()->isKindOf(KINDOF_HERO))
+			    RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "COMMANDO"))
 			{
 				RA3FXListStore::playFXListById(tech->getGrantFXId(), o->getPosition(), o->getTransformMatrix(), o, nullptr, nullptr);
 			}

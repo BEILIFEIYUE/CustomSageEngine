@@ -25,6 +25,7 @@
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
 #include "Common/LogicSwitch.h"
+#include "Common/Player.h"
 #include "Common/SageEnums.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/AIPathfind.h"
@@ -70,9 +71,7 @@ const FieldParse RA3GameObjectTemplate::s_fieldParseTable[] =
 	RA3_ROW("RA3VisionScanMultiplier", m_visionInfo.m_scanMultiplier, INI::parseReal),
 	RA3_ROW("RA3UnitCategory", m_unitCategory, INI::parseInt),
 	RA3_ROW("RA3WeaponCategory", m_weaponCategory, INI::parseInt),
-	RA3_ROW("RA3ExperienceLevels", m_experienceLevels, INI::parseInt),
 	RA3_ROW("RA3JustBuiltTime", m_justBuiltTime, INI::parseReal),
-	RA3_ROW("RA3StartExperience", m_startExperience, INI::parseInt),
 	RA3_ROW("RA3HasObjectStatuses", m_hasObjectStatuses, INI::parseBool),
 	RA3_ROW("RA3WeaponStatusSlots", m_weaponStatusSlots, INI::parseAsciiStringVector),
 	RA3_ROW("RA3InitialStatuses", m_initialStatuses, INI::parseAsciiStringVector),
@@ -92,8 +91,6 @@ const FieldParse RA3GameObjectTemplate::s_fieldParseTable[] =
 	RA3_ROW("RA3ShouldSquishOnCollide", m_crusherInfo.m_shouldSquishOnCollide, INI::parseBool),
 	RA3_ROW("RA3DecelerateForAllCollides", m_crusherInfo.m_decelerateForAllCollides, INI::parseBool),
 	RA3_ROW("RA3MinCrushVelocity", m_crusherInfo.m_minCrushVelocity, INI::parseReal),
-	{ "RA3KindOfExtra", [](INI *ini, void *instance, void *, const void *userData)
-		{ INI::parseBitString32(ini, instance, &make((ThingTemplate *)instance).m_kindOfExtra, userData); }, TheRA3KindOfExtraNames, 0 },
 	{ "RA3ExtraCrushLevels", [](INI *ini, void *instance, void *, const void *)
 		{ make((ThingTemplate *)instance).m_crusherInfo.parseExtraLevels(ini); }, nullptr, 0 },
 	{ "RA3ExtraCrushDelay", [](INI *ini, void *instance, void *, const void *)
@@ -136,8 +133,69 @@ static const Bool s_fieldParseAdded = (ThingTemplate::setExtensionFieldParse(RA3
 /*static*/ RA3GameObjectTemplate &RA3GameObjectTemplate::make(ThingTemplate *tt)
 {
 	if (tt->getExtension() == nullptr)
+	{
 		tt->setExtension(NEW RA3GameObjectTemplate);
+		tt->getExtension()->takeBaseData(tt->getBaseData());
+	}
 	return *static_cast<RA3GameObjectTemplate *>(tt->getExtension());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameObjectTemplate::takeBaseData(const ThingTemplateBaseData &base)
+{
+	m_resourceInfo.m_buildCost = base.buildCost;
+	m_resourceInfo.m_buildTime = base.buildTime;
+	m_energyProduction = base.energyProduction;
+	m_energyBonus = base.energyBonus;
+	m_visionInfo.m_visionRange = base.visionRange;
+	m_visionInfo.m_shroudClearingRange = base.shroudClearingRange;
+	m_crusherInfo.m_crusherLevel = base.crusherLevel;
+	m_crusherInfo.m_crushableLevel = base.crushableLevel;
+	m_transportSlotCount = base.transportSlotCount;
+	m_isTrainable = base.isTrainable;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameObjectTemplate::applyToEngine(ThingTemplate &tt) const
+{
+	ThingTemplateBaseData base;
+	base.buildCost = m_resourceInfo.m_buildCost;
+	base.buildTime = m_resourceInfo.m_buildTime;
+	base.energyProduction = m_energyProduction;
+	base.energyBonus = m_energyBonus;
+	base.visionRange = m_visionInfo.m_visionRange;
+	base.shroudClearingRange = m_visionInfo.m_shroudClearingRange;
+	base.crusherLevel = m_crusherInfo.m_crusherLevel;
+	base.crushableLevel = m_crusherInfo.m_crushableLevel;
+	base.transportSlotCount = m_transportSlotCount;
+	base.isTrainable = m_isTrainable;
+	tt.setBaseData(base);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The rules of Red Alert 3 and Uprising; the other games' objects have the ThingTemplate's */
+//-------------------------------------------------------------------------------------------------
+Bool RA3GameObjectTemplate::calcCostToBuild(const Player *player, Int &cost) const
+{
+	if (!Sage::isRedAlert3Family())
+		return FALSE;
+	cost = m_resourceInfo.calcCost(player, RA3ObjectResourceInfo::WITH_PRODUCER);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (0x007E2E90) the seconds, whole ones, times the frames of a second */
+//-------------------------------------------------------------------------------------------------
+Bool RA3GameObjectTemplate::calcTimeToBuild(const Player *player, Int &frames) const
+{
+	if (!Sage::isRedAlert3Family())
+		return FALSE;
+	frames = m_resourceInfo.calcSeconds(player, RA3ObjectResourceInfo::WITH_PRODUCER) * LOGICFRAMES_PER_SECOND;
+#if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
+	if (player && player->buildsInstantly())
+		frames = 1;
+#endif
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -277,15 +335,30 @@ void RA3GameObjectTemplate::addWeaponSlot( const WeaponSlotSpec &spec, Int maxEn
 //-------------------------------------------------------------------------------------------------
 /*static*/ void RA3GameObjectTemplate::parseKindOf(INI *ini, void *instance, void * /*store*/, const void * /*userData*/)
 {
-	RA3GameObjectTemplate &self = make((ThingTemplate *)instance);
-	self.m_hasKindOf = TRUE;
-	for (UnsignedInt &word : self.m_kindOf)
-		word = 0;
+	std::vector<AsciiString> names;
 	for (const char *token = ini->getNextTokenOrNull(); token; token = ini->getNextTokenOrNull())
+		names.push_back(AsciiString(token));
+	make((ThingTemplate *)instance).setKindOf(names);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** The bits are Red Alert 3's and Uprising's alone (their readers ask for some by number); the other games' objects get the
+	mask of the named ones */
+//-------------------------------------------------------------------------------------------------
+void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
+{
+	m_hasKindOf = Sage::isRedAlert3Family();
+	m_kindOfExtra = 0;
+	for (UnsignedInt &word : m_kindOf)
+		word = 0;
+	for (const AsciiString &name : names)
 	{
-		const Int bit = kindOfBit(token);
+		const Int bit = m_hasKindOf ? kindOfBit(name.str()) : -1;
 		if (bit >= 0 && bit < KINDOF_WORDS * 32)
-			self.m_kindOf[bit >> 5] |= 1u << (bit & 31);
+			m_kindOf[bit >> 5] |= 1u << (bit & 31);
+		for (Int k = 0; k < RA3_KIND_EXTRA_COUNT; ++k)
+			if (name == TheRA3KindOfExtraNames[k])
+				m_kindOfExtra |= 1u << k;
 	}
 }
 

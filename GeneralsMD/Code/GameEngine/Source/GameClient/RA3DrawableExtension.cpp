@@ -320,6 +320,20 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 	static const Bool empConditionOld = getenv("GGC_RA3_EMP_CONDITION_OLD") && getenv("GGC_RA3_EMP_CONDITION_OLD")[0] == '1';
 	if (obj && TheGlobalData->m_ra3Only && !empConditionOld && obj->isDisabledByType(DISABLED_EMP))
 		now.set(MODELCONDITION_AFFECTED_BY_EMP);
+	// three more the original sets with an object's state, for the model states only: PARALYZED with the disabled type
+	// USER_PARALYZED, that is with status 145 (0x007AE860; off 0x00745A50); UNDERPOWERED while the low power has a building
+	// that needs it off (0x00841E40); INSIDE_GARRISON while it is in one (UnitAIGarrisonedState, 0x00802AD0 / 0x00802B20)
+	if (obj && Sage::isRedAlert3Family())
+	{
+		static const Int USER_PARALYZED = RA3WeaponStatuses::statusIndex("USER_PARALYZED");
+		static const Int INSIDE_GARRISON = RA3WeaponStatuses::statusIndex("INSIDE_GARRISON");
+		if (RA3WeaponStatuses::isOn(obj, USER_PARALYZED))
+			now.set(MODELCONDITION_PARALYZED);
+		if (obj->isKindOf(KINDOF_POWERED) && obj->isDisabledByType(DISABLED_UNDERPOWERED))
+			now.set(MODELCONDITION_UNDERPOWERED);
+		if (RA3WeaponStatuses::isOn(obj, INSIDE_GARRISON))
+			now.set(MODELCONDITION_INSIDE_GARRISON);
+	}
 	// OpenCNC (Red Alert 3, V4 step 3): MONEY_STORED_AMOUNT_1..4, how much ore an ore mine has left or a miner carries, a
 	// quarter each (none: empty). The mine's states drain its pile a quarter at a time (AMOUNT_4 its first frame: full,
 	// the original's test3 f736; AMOUNT_3 to AMOUNT_1: NBOreNode1_VAL4..VAL2 to their ends; none: VAL1, empty); a miner

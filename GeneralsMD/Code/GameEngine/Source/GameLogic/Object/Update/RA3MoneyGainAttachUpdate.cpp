@@ -18,6 +18,7 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/Module/RA3MoneyGainAttachUpdate.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
@@ -32,10 +33,7 @@ namespace
 {
 Bool hasMoneyStatus(const Object *obj, const AsciiString &status)
 {
-	if (RA3WeaponStatuses::isOn(obj, status.str()))
-		return TRUE;
-	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
-	return bit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)bit);
+	return RA3WeaponStatuses::has(obj, status.str());
 }
 } // namespace
 
@@ -83,7 +81,7 @@ void RA3MoneyGainAttachUpdate::onParentDiedPayout( Object *parent )
 	{
 		const Real parentPrice = RA3ObjectExtension::purchasePriceOn()
 			? RA3ObjectExtension::purchasePrice(parent)
-			: (Real)parent->getTemplate()->friend_getBuildCost();
+			: (Real)RA3ObjectResourceInfo::of(parent->getTemplate()).getBuildCost();
 		const UnsignedInt amount = (UnsignedInt)REAL_TO_INT_FLOOR(d->m_moneyOnParentDeath * parentPrice);
 		if (amount > 0)
 		{

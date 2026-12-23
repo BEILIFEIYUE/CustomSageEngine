@@ -52,7 +52,8 @@
 #include "GameClient/MessageBox.h"
 #include "GameClient/GameClient.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AI.h"	// OpenCNC (base package 2a M-32) the victory filters (TAiData)
+#include "GameLogic/AI.h"
+#include "Common/SageSettings/SageUnitAISettings.h"	// OpenCNC (base package 2a M-32) the victory filters
 #include "GameLogic/AIPathfind.h"	// OpenCNC (base package 2a M-32) Pathfinder::ra3Rules4Game
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptActions.h"
@@ -395,24 +396,24 @@ static void ra3KeepsInGame( Object *obj, void *userData )
 //-------------------------------------------------------------------------------------------------
 static void ra3KeepsInGameByFilters( Object *obj, void *userData )
 {
-	const TAiData *ai = TheAI ? TheAI->getAiData() : nullptr;
-	if (obj && ai && !obj->isEffectivelyDead() && !obj->isDestroyed() &&
-	    (ai->m_ra3VictoryStructureFilter.matches(obj, nullptr) || ai->m_ra3VictoryUnitFilter.matches(obj, nullptr)))
+	const SageUnitAISettings &settings = SageUnitAISettings::get();
+	if (obj && !obj->isEffectivelyDead() && !obj->isDestroyed() &&
+	    (settings.m_victoryStructureFilter.matches(obj, nullptr) || settings.m_victoryUnitFilter.matches(obj, nullptr)))
 		*(Bool *)userData = TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, base package 2a M-32) the victory filters decide (both read from the importer's AIData);
+/** OpenCNC (rules 4, base package 2a M-32) the victory filters decide (UnitAISettings');
 	* GGC_RA3_VICTORY_FILTER_OLD=1: not (MP_COUNT_FOR_VICTORY, as before). To go with GGC_RA3_EQUIV_OLD's new way (a naval MCV
 	* is an MCV by EquivalentTo) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3VictoryFiltersOn()
 {
 	const Bool old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_VICTORY_FILTER_OLD")[0] == '1';
-	if (old || !Pathfinder::ra3Rules4Game() || !TheAI || !TheAI->getAiData())
+	if (old || !Pathfinder::ra3Rules4Game() || !TheAI)
 		return FALSE;
-	const TAiData *ai = TheAI->getAiData();
-	return ai->m_ra3VictoryUnitFilter.isSet() && ai->m_ra3VictoryStructureFilter.isSet();
+	const SageUnitAISettings &settings = SageUnitAISettings::get();
+	return settings.m_victoryUnitFilter.isSet() && settings.m_victoryStructureFilter.isSet();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -436,7 +437,7 @@ static Bool ra3ObjHasKindBit( const Object *obj, Int bit )
 struct RA3KeepAliveScanCtx
 {
 	Player *player = nullptr;
-	const TAiData *ai = nullptr;
+	const SageUnitAISettings *settings = nullptr;
 	Bool keeps = FALSE;
 	Bool unitPass = FALSE;
 };
@@ -456,13 +457,13 @@ static void ra3ScanStructureTableEntry( Object *obj, void *userData )
 	static const Int s_wallHubBit = RA3GameObjectTemplate::kindOfBit("WALL_HUB");
 	if (ra3ObjHasKindBit(obj, s_tiberiumBit) || ra3ObjHasKindBit(obj, s_wallSegBit) || ra3ObjHasKindBit(obj, s_wallHubBit))
 		return;
-	if (ctx->ai->m_ra3VictoryStructureFilter.matchesForPlayer(obj, ctx->player))
+	if (ctx->settings->m_victoryStructureFilter.matchesForPlayer(obj, ctx->player))
 		ctx->keeps = TRUE;
 }
 
-static Bool ra3UnitMatchesKeepAlive( Object *obj, Player *player, const TAiData *ai )
+static Bool ra3UnitMatchesKeepAlive( Object *obj, Player *player, const SageUnitAISettings *settings )
 {
-	if (!obj || !ai || obj->isEffectivelyDead() || obj->isDestroyed())
+	if (!obj || !settings || obj->isEffectivelyDead() || obj->isDestroyed())
 		return FALSE;
 	// 0x845090 Tree_accept13: RegisteredObjectSet 13 (SET_UNITS), rejects PROJECTILE (5) and IGNORE_FOR_VICTORY (61).
 	// Per R41A-10, retail model conditions 167/168 are DozerAIUpdate-only and permanently 0 in RA3 1.12.
@@ -471,7 +472,7 @@ static Bool ra3UnitMatchesKeepAlive( Object *obj, Player *player, const TAiData 
 	static const Int s_ignoreVictoryBit = RA3GameObjectTemplate::kindOfBit("IGNORE_FOR_VICTORY");
 	if (ra3ObjHasKindBit(obj, s_ignoreVictoryBit))
 		return FALSE;
-	return ai->m_ra3VictoryUnitFilter.matchesForPlayer(obj, player);
+	return settings->m_victoryUnitFilter.matchesForPlayer(obj, player);
 }
 
 static void ra3ScanUnitFallbackEntry( Object *obj, void *userData )
@@ -479,7 +480,7 @@ static void ra3ScanUnitFallbackEntry( Object *obj, void *userData )
 	RA3KeepAliveScanCtx *ctx = static_cast<RA3KeepAliveScanCtx *>(userData);
 	if (!ctx || ctx->keeps)
 		return;
-	if (ra3UnitMatchesKeepAlive(obj, ctx->player, ctx->ai))
+	if (ra3UnitMatchesKeepAlive(obj, ctx->player, ctx->settings))
 		ctx->keeps = TRUE;
 }
 
@@ -489,14 +490,13 @@ static Bool ra3HasSinglePlayerBeenDefeatedExact( Player *player )
 	if (!player || player->isPlayerDead())
 		return TRUE;
 
-	const TAiData *ai = TheAI ? TheAI->getAiData() : nullptr;
-	if (!ai)
+	if (!TheAI)
 		return TRUE;
 
 	// Step 1 (0x83B890): Player+0x1260 structure table filtered by VictoryStructureFilter(obj, player).
 	RA3KeepAliveScanCtx ctx;
 	ctx.player = player;
-	ctx.ai = ai;
+	ctx.settings = &SageUnitAISettings::get();
 	player->iterateObjects( ra3ScanStructureTableEntry, &ctx );
 	if (ctx.keeps)
 		return FALSE;
@@ -509,7 +509,7 @@ static Bool ra3HasSinglePlayerBeenDefeatedExact( Player *player )
 		for (std::set<ObjectID>::const_iterator it = unitIds.begin(); it != unitIds.end(); ++it)
 		{
 			Object *obj = TheGameLogic->findObjectByID(*it);
-			if (ra3UnitMatchesKeepAlive(obj, player, ai))
+			if (ra3UnitMatchesKeepAlive(obj, player, ctx.settings))
 				return FALSE;
 		}
 		return TRUE;

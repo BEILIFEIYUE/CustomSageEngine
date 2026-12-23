@@ -16,7 +16,7 @@ generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> ..
 
 | 文件 | 内容 |
 |---|---|
-| `Data/INI/GameData.ini` | 全局常量（分区格大小、重力、损伤阈值、建造与经济参数、镜头、渲染开关）。红警 3 自己有的值（`UnitAISettings` 等）直接采用，其余是引擎能用的值，后续阶段再调 |
+| `Data/INI/GameData.ini` | 全局常量（分区格大小、重力、损伤阈值、建造与经济参数、镜头、渲染开关）。游戏自己的设置资产（`UnitAISettings`、`AIData`、`CameraSettings` 等，见 `Common/SageSettings`）载入后覆盖这里的值；没有这些资产的游戏（C&C3、凯恩之怒）用这里的 |
 | `Data/INI/Weather.ini` | 天气（不下雪） |
 | `Data/INI/Water.ini` | 水面透明度（用引擎默认值） |
 | `Data/INI/GameLOD.ini` | 静态细节等级低、中、高三档（选项画面的画质预设，R7.7；极高在代码里）。云影和地面噪点在红警 3 模式下不管写什么都关着 |

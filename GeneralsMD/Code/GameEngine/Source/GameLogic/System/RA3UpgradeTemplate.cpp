@@ -23,6 +23,7 @@
 
 #include "PreRTS.h"
 
+#include "GameLogic/RA3Object/RA3ObjectResourceInfo.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 
 #include "Common/GameAudio.h"
@@ -253,11 +254,11 @@ Int RA3UpgradeTemplate::calcCostToBuild(const Player *player) const
 	if (!player)
 		return m_buildCost;
 
-	// Retail IDA 0x00547140: if UseObjectTemplateForCostDiscount (+100) is set, delegate to ThingTemplate::calcCostToBuild
+	// Retail IDA 0x00547140: if UseObjectTemplateForCostDiscount (+100) is set, its own cost with that object's discounts
 	if (m_useObjectTemplateForCostDiscount.isNotEmpty() && TheThingFactory)
 	{
 		if (const ThingTemplate *tt = TheThingFactory->findTemplate(m_useObjectTemplateForCostDiscount, FALSE))
-			return tt->calcCostToBuild(player);
+			return RA3ObjectResourceInfo::of(tt).calcCost(player, RA3ObjectResourceInfo::WITH_PRODUCER, m_buildCost);
 	}
 
 	Real scale = player->getRA3ProductionCostScale();

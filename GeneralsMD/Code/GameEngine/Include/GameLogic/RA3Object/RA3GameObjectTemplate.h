@@ -52,6 +52,11 @@ public:
 	virtual const WeaponTemplateSet *findWeaponTemplateSet(const WeaponSetFlags &t) const override;
 	virtual Bool canPossiblyHaveAnyWeapon() const override;
 	virtual Bool namesEquivalent(const AsciiString &name) const override;
+	virtual void takeBaseData(const ThingTemplateBaseData &base) override;
+	virtual Bool calcCostToBuild(const Player *player, Int &cost) const override;
+	virtual Bool calcTimeToBuild(const Player *player, Int &frames) const override;
+	/// gives the ThingTemplate the values that code shared with Zero Hour reads there
+	void applyToEngine(ThingTemplate &tt) const;
 
 	/// the INI lines of an object that are these data's ("RA3QueueType = ..."), read with ThingTemplate's own
 	static const FieldParse *getFieldParse() { return s_fieldParseTable; }
@@ -87,18 +92,19 @@ public:
 	Int getUnitCategory() const { return m_unitCategory; }
 	/// +360: -1 NONE, 0 GUN, 1 BLAST, 2 CANNON, 3 MISSILE, 4 LIGHTNING, 5 RADIATION
 	Int getWeaponCategory() const { return m_weaponCategory; }
-	/// (XP-1) how many ExperienceLevelTemplates it has from Rank 1 on; 0: none given (no limit). 6DCD20 stops with no next
-	/// level (GGC_RA3_VET_MISSING_RANK_OLD)
-	Int getExperienceLevels() const { return m_experienceLevels; }
-	/// (XP-4) the experience it is born with, its Rank 1's RequiredExperience (7437E0); 0: none given (GGC_RA3_VET_FLOAT_XP_OLD)
-	Int getStartExperience() const { return m_startExperience; }
+	/// IsTrainable: it gains experience (its levels: RA3ExperienceLevelStore)
+	Bool isTrainable() const { return m_isTrainable; }
+	/// what it makes; negative: what it uses. The bonus: of RA3PowerUpgrade
+	Int getEnergyProduction() const { return m_energyProduction; }
+	Int getEnergyBonus() const { return m_energyBonus; }
+	Int getTransportSlotCount() const { return m_transportSlotCount; }
 	/// (GOA-1) JustBuiltTime in seconds; 0: none given. ProductionUpdate holds a new unit trunc(x 15) frames from its exit
 	/// (GGC_RA3_JUSTBUILT_HELD_OLD)
 	Real getJustBuiltTime() const { return m_justBuiltTime; }
 	/// ReinvisibilityDelay in seconds
 	Real getReinvisibilityDelay() const { return m_reinvisibilityDelay; }
 
-	/// native 256-bit ObjectStatus state: whether it has it, the statuses mapped to WEAPONSET_RA3_STATUS_1..8, those active on
+	/// native 256-bit ObjectStatus state: whether it has it, the statuses mapped to WEAPONSET_STATUS_1..8, those active on
 	/// creation, and those of the first list that only rules 4 takes
 	Bool hasObjectStatuses() const { return m_hasObjectStatuses; }
 	const std::vector<AsciiString> &getWeaponStatusSlots() const { return m_weaponStatusSlots; }
@@ -109,8 +115,8 @@ public:
 	const AsciiString &getUnitIntroVideo() const { return m_unitIntroVideo; }
 	const AsciiString &getUnitIntroAudio() const { return m_unitIntroAudio; }
 
-	/// OpenCNC (Red Alert 3, rules 4 M3): KindOfs the engine has not got that its pushing reads ("RA3KindOfExtra =
-	/// MOVE_FOR_NOONE PATH_THROUGH_INFANTRY HORDE"; the importer writes those the object has)
+	/// (Red Alert 3, rules 4 M3) KindOfs the engine has not got that are often asked for: a mask made with m_kindOf from the
+	/// same names (setKindOf), so a check needs no name
 	enum RA3KindOfExtra
 	{
 		RA3_KIND_MOVE_FOR_NOONE = 0,		///< 786210: it pushes no one (the miners)
@@ -155,6 +161,10 @@ public:
 		{ return bit >= 0 && bit < KINDOF_WORDS * 32 && (m_kindOf[bit >> 5] & (1u << (bit & 31))) != 0; }
 	/// the bit of a KindOf name in the current game's table, -1: not there
 	static Int kindOfBit(const char *name);
+	/// whether a template has a KindOf the engine has under another name or not at all (SHIP, FS_WAR_FACTORY...)
+	static Bool isNamedKindOf(const ThingTemplate *tt, const char *name) { return of(tt).hasKindOfBit(kindOfBit(name)); }
+	/// all of its KindOfs by name, in place of the ones it has (a name the game has not got is left out)
+	void setKindOf(const std::vector<AsciiString> &names);
 
 	/// native linear weapon slots (no 2^N WeaponSet combinations, no 8-status cap, evaluated by RA3WeaponSet)
 	struct WeaponSlotEntry
@@ -217,16 +227,18 @@ private:
 	UnsignedInt m_maxSimultaneousOfType = 0;
 	Int m_unitCategory = -1;
 	Int m_weaponCategory = -1;
-	Int m_experienceLevels = 0;
-	Int m_startExperience = 0;
+	Int m_energyProduction = 0;
+	Int m_energyBonus = 0;
+	UnsignedByte m_transportSlotCount = 0;
+	Bool m_isTrainable = FALSE;
 	Real m_justBuiltTime = 0.0f;
 	Real m_reinvisibilityDelay = 0.5f;
 	std::vector<AsciiString> m_weaponStatusSlots;
 	std::vector<AsciiString> m_initialStatuses;
 	std::vector<AsciiString> m_rules4Statuses;
 	std::vector<AsciiString> m_equivalentTo;	///< (M-45) isEquivalentTo
-	UnsignedInt m_kindOfExtra = 0;
 	UnsignedInt m_kindOf[KINDOF_WORDS] = {};
+	UnsignedInt m_kindOfExtra = 0;		///< made with m_kindOf
 	Bool m_hasKindOf = FALSE;
 	Bool m_hasObjectStatuses = FALSE;
 	std::vector<WeaponSlotSpec> m_weaponSlots;

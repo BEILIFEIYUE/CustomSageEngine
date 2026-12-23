@@ -812,7 +812,7 @@ static void ra3AddWorth( Object *o, void *userData )
 				 ((t->isKindOf(KINDOF_INFANTRY) || t->isKindOf(KINDOF_VEHICLE) || t->isKindOf(KINDOF_AIRCRAFT) ||
 				   t->isKindOf(KINDOF_HUGE_VEHICLE) || t->isKindOf(KINDOF_BOAT)) && !t->isKindOf(KINDOF_INERT));
 	if (counts)
-		*static_cast<UnsignedInt *>(userData) += static_cast<UnsignedInt>(t->friend_getBuildCost()) & 0xFFFFu;
+		*static_cast<UnsignedInt *>(userData) += static_cast<UnsignedInt>(RA3ObjectResourceInfo::of(t).getBuildCost()) & 0xFFFFu;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -972,7 +972,7 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 	const Real weaponR = a.weapon != nullptr ? std::max(a.weapon->getPrimaryDamageRadius(WeaponBonus()),
 														 a.weapon->getSecondaryDamageRadius(WeaponBonus())) : 0.0f;
 	const Real R = std::max(std::max(a.powerRadius, weaponR), a.searchRadius);
-	auto cost = [](const Object *o) { return static_cast<Real>(o->getTemplate()->friend_getBuildCost()); };
+	auto cost = [](const Object *o) { return static_cast<Real>(RA3ObjectResourceInfo::of(o->getTemplate()).getBuildCost()); };
 	// its units' teams: the micromanager's state, the target it gave the unit, its hostile targets
 	struct UnitTeam
 	{
