@@ -526,8 +526,8 @@ int main(int argc, char **argv)
 				(Sage::audioEventIni(*a).empty() ? empty : ok)++;
 		printf("audio events: %u written, %u without sounds\n", ok, empty);
 	}
-	if (getenv("GAMEDATA"))   // GAMEDATA=1: the factions, colours, multiplayer settings, protocols, ranks, AIData, mouse,
-	{                         // camera and unit AI settings as the engine gets them (Red Alert 3 mode)
+	if (getenv("GAMEDATA"))   // GAMEDATA=1: the factions, protocols, ranks, mouse and camera of the INI files as the engine gets
+	{                         // them (the settings assets and Red Alert 3's factions: the engine's GGC_RA3_SETTINGS_LOG=1)
 		Sage::GameDataIni gd;
 		std::string ptIni, gdIni;
 		const bool iniFactions = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;
@@ -545,15 +545,11 @@ int main(int argc, char **argv)
 		}
 		Sage::writeGameDataIni(db, [&](const char *type, uint32_t id) { return db.find(Sage::hash(type), id); }, gd,
 		                       iniFactions ? &ptIni : nullptr, iniFactions ? &gdIni : nullptr);
-		printf("%s%s%s%s%s%s", gd.multiplayer.c_str(), gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str(),
-		       gd.aiData.c_str(), gd.mouse.c_str());
+		printf("%s%s%s%s", gd.sciences.c_str(), gd.ranks.c_str(), gd.playerTemplates.c_str(), gd.mouse.c_str());
 		const Sage::GameDataIni::Camera &c = gd.camera;
 		printf("camera %d: %g %g %g %g %g %g, shake %g %g %g %g %g %g, %g %g\n", c.valid, c.minHeight, c.maxHeight, c.pitch, c.yaw,
 		       c.scrollAmountCutoff, c.adjustSpeed, c.shake[0], c.shake[1], c.shake[2], c.shake[3], c.shake[4], c.shake[5],
 		       c.maxShakeIntensity, c.maxShakeRange);
-		const Sage::GameDataIni::UnitAI &u = gd.unitAI;
-		printf("unit AI %d: %g %g %g %g\n", u.valid, u.minLowEnergyProductionSpeed, u.maxLowEnergyProductionSpeed,
-		       u.lowEnergyPenaltyModifier, u.sellPercentage);
 		for (const std::string &b : gd.startingBuildings)
 			printf("starting building: %s\n", b.c_str());
 		for (const std::string &b : gd.spellBooks)

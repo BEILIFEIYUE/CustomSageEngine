@@ -213,3 +213,21 @@ void MultiplayerColorDefinition::setNightColor( RGBColor rgb )
 	m_colorNight = rgb.getAsInt() | 0xFF << 24;
 }
 
+void MultiplayerColorDefinition::setRGBValues( const RGBColor& day, const RGBColor& night )
+{
+	m_rgbValue = day;
+	m_rgbValueNight = night;
+	setColor( day );
+	setNightColor( night );
+}
+
+void MultiplayerSettings::setRules( Int startCountdownTimerSeconds, Int maxBeaconsPerPlayer, Bool useShroud,
+	Bool showRandomPlayerTemplate, Bool showRandomStartPos, Bool showRandomColor )
+{
+	m_startCountdownTimerSeconds = startCountdownTimerSeconds;
+	m_maxBeaconsPerPlayer = maxBeaconsPerPlayer;
+	m_isShroudInMultiplayer = useShroud;
+	m_showRandomPlayerTemplate = showRandomPlayerTemplate;
+	m_showRandomStartPos = showRandomStartPos;
+	m_showRandomColor = showRandomColor;
+}

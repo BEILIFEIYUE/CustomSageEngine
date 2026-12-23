@@ -62,22 +62,6 @@ namespace RA3Game
 // ends ("[ra3gap] <kind> ..."). tools/ra3/gapsum.py adds up the logs of many runs.
 /// whether the gap log is on (GGC_RA3_GAP=1)
 bool gapLogging();
-/// (rules 4, F2) UnitAISettings' SkipMoveMinDistance (importGameData; SDK default 10): a move to a goal nearer than this
-/// (XY) is skipped (803CB0's 104 UnitAIAttemptSkipMoveState: 7F4C20 reads the AI settings' +128, CE9808)
-float skipMoveMinDistance();
-/// (rules 4, M3 commit D; IDA round 20 A 20.3.4, E2: hash 977BD7C6 -> CE9808 +0x48) UnitAISettings' FormationMoveClusterRange
-/// (SDK default 200): round 18's single-link clustering distance of a group move. Not used yet: our auto formation
-/// (GameLogicDispatch.cpp ra3AutoFormationMove) lays the whole group out as one; the clustering reads it when it is built
-float formationMoveClusterRange();
-/// (S-B = SM-04 W-3a; r29 C 29.4.2, E1) UnitAISettings' AIIgnoreDuplicateMoveCommandDistance (SDK default 20),
-/// HumanIgnoreDuplicateMoveCommandDistance (SDK 5, Red Alert 3's data 2.0), ConsiderHumanDuplicateMoveCommandDistance (SDK
-/// 100): the repeated-command filter's (AIUpdateInterface::ra3DupDrops, 6EFC50)
-float dupIgnoreAIDistance();
-float dupIgnoreHumanDistance();
-float dupConsiderHumanDistance();
-/// UnitAISettings' ScatterDistance (0x0083C7F0, +136; default 35.0) and Uprising's AttackMovementPersistFrames (0x00811000, +140; default 2 in EP1, 0 in RA3)
-float scatterDistance();
-int attackMovementPersistFrames();
 /// the importer left these out of the definition of this engine template (and its own objects', "<name>: ..." items)
 void gapTemplate(const std::string &templateName, const std::vector<std::string> &items);
 /// an object of an imported template was made (RA3WeaponStatuses::onObjectCreated)

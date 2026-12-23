@@ -3442,7 +3442,7 @@ Bool buildingHasCommandForUnit(Object *builder, const ThingTemplate *unitTmpl)
 	if (unitTmpl->isKindOf(KINDOF_AIRCRAFT))
 		return (builder->isKindOf(KINDOF_FS_AIRFIELD) || bNorm.find("airfield") != std::string::npos) ? TRUE : FALSE;
 	if (unitTmpl->isKindOf(KINDOF_VEHICLE))
-		return (builder->isKindOf(KINDOF_FS_WARFACTORY) || bNorm.find("warfactory") != std::string::npos) ? TRUE : FALSE;
+		return (RA3GameObjectTemplate::isNamedKindOf(builder->getTemplate(), "FS_WAR_FACTORY") || bNorm.find("warfactory") != std::string::npos) ? TRUE : FALSE;
 	if (unitTmpl->isKindOf(KINDOF_INFANTRY))
 		return (builder->isKindOf(KINDOF_FS_BARRACKS) || bNorm.find("barracks") != std::string::npos) ? TRUE : FALSE;
 	return FALSE;

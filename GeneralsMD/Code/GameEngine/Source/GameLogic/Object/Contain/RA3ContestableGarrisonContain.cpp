@@ -66,10 +66,7 @@ Bool ra3ContestHasStatusName( const Object *obj, const AsciiString &st )
 {
 	if ( !obj || st.isEmpty() )
 		return FALSE;
-	if ( RA3WeaponStatuses::isOn( obj, st.str() ) )
-		return TRUE;
-	const Int bit = ObjectStatusMaskType::getSingleBitFromName( st.str() );
-	return bit >= 0 && obj->getStatusBits().test( (ObjectStatusTypes)bit );
+	return RA3WeaponStatuses::has( obj, st.str() );
 }
 }
 

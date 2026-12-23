@@ -724,7 +724,7 @@ int gObject(lua_State *L)
 	setBool(L, "infantry", o->isKindOf(KINDOF_INFANTRY) != FALSE);
 	setBool(L, "vehicle", o->isKindOf(KINDOF_VEHICLE) != FALSE);
 	setBool(L, "aircraft", o->isKindOf(KINDOF_AIRCRAFT) != FALSE);
-	setBool(L, "ship", o->isKindOf(KINDOF_BOAT) != FALSE);
+	setBool(L, "ship", RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "SHIP") != FALSE);
 	// (R10.16) its main turret's angle to the hull and pitch (degrees; none: no turret), the weapon it uses now
 	if (AIUpdateInterface *ai = o->getAI())
 	{
@@ -1422,7 +1422,7 @@ int gTemplate(lua_State *L)
 	setBool(L, "infantry", t->isKindOf(KINDOF_INFANTRY) != FALSE);
 	setBool(L, "vehicle", t->isKindOf(KINDOF_VEHICLE) != FALSE);
 	setBool(L, "aircraft", t->isKindOf(KINDOF_AIRCRAFT) != FALSE);
-	setBool(L, "ship", t->isKindOf(KINDOF_BOAT) != FALSE);
+	setBool(L, "ship", RA3GameObjectTemplate::isNamedKindOf(t, "SHIP") != FALSE);
 	setNumber(L, "placementAngle", t->getPlacementViewAngle() * DEGREES);	// (R10.12)
 	setInteger(L, "subGroupPriority", RA3GameObjectTemplate::of(t).getSubGroupPriority());	// (R11.3)
 	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49) a wall piece (RA3WallPiece): the build bar puts it down along a line

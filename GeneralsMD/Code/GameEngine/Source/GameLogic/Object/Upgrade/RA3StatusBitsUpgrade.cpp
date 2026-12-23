@@ -62,10 +62,7 @@ RA3StatusBitsUpgrade::~RA3StatusBitsUpgrade()
 void RA3StatusBitsUpgrade::setStatus(Object *obj, const AsciiString &name, Bool on)
 {
 	// (R5.9) for its weapons (RA3WeaponStatuses), and the engine's status of that name if it has one
-	RA3WeaponStatuses::set(obj, name.str(), on);
-	const Int status = ObjectStatusMaskType::getSingleBitFromName(name.str());
-	if (RA3WeaponStatuses::mirrorsToEngine(status))
-		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)status), on);
+	RA3WeaponStatuses::setByData(obj, name.str(), on);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -27,6 +27,7 @@
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/PlayerList.h"
 #include "Common/SageEnums.h"
 #include "Common/Team.h"
@@ -344,7 +345,7 @@ Int RA3WeaponStatuses::slotOf(const char *status) const
 		if (r4.compareNoCase(status) == 0 && !abilityWeaponSetOn())
 			return -1;
 	const std::vector<AsciiString> &list = RA3GameObjectTemplate::of(m_obj->getTemplate()).getWeaponStatusSlots();
-	const Int slots = WEAPONSET_RA3_STATUS_8 - WEAPONSET_RA3_STATUS_1 + 1;
+	const Int slots = WEAPONSET_STATUS_8 - WEAPONSET_STATUS_1 + 1;
 	for (Int i = 0; i < (Int)list.size() && i < slots; ++i)
 		if (list[i].compareNoCase(status) == 0)
 			return i;
@@ -509,7 +510,7 @@ Bool RA3WeaponStatuses::set(Object *obj, const char *status, Bool on)
 	}
 	const Int slot = ws->slotOf(status);
 	if (slot >= 0)
-		RA3ObjectExtension::setWeaponSetFlag(obj, (WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot), on);
+		RA3ObjectExtension::setWeaponSetFlag(obj, (WeaponSetType)(WEAPONSET_STATUS_1 + slot), on);
 	else
 		RA3ObjectExtension::refreshNativeWeaponSet(obj);
 	return index >= 0 || slot >= 0;
@@ -563,6 +564,22 @@ void RA3WeaponStatuses::setByEngine(Object *obj, const char *status, Bool on)
 		set(obj, status, on);
 }
 
+void RA3WeaponStatuses::setByData(Object *obj, const char *status, Bool on)
+{
+	set(obj, status, on);
+	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status);
+	if (mirrorsToEngine(bit))
+		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+}
+
+Bool RA3WeaponStatuses::has(const Object *obj, const char *status)
+{
+	if (isOn(obj, status))
+		return TRUE;
+	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status);
+	return bit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)bit);
+}
+
 Bool RA3WeaponStatuses::isOn(const Object *obj, const char *status)
 {
 	const RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
@@ -572,7 +589,7 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, const char *status)
 	if (index < 0 || index >= STATUS_WORDS * 32)
 	{
 		const Int slot = ws->slotOf(status);
-		return slot >= 0 && obj->testWeaponSetFlag((WeaponSetType)(WEAPONSET_RA3_STATUS_1 + slot));
+		return slot >= 0 && obj->testWeaponSetFlag((WeaponSetType)(WEAPONSET_STATUS_1 + slot));
 	}
 	return isOn(obj, index);
 }
@@ -892,7 +909,7 @@ void RA3WeaponStatuses::tickFieldInvisibility(UnsignedInt now)
 		else
 		{
 			draw->setEffectiveOpacity(0.5f + (Sin(m_fieldInvisPulsePhase) * 0.5f));
-			m_fieldInvisPulsePhase += 0.2f;
+			m_fieldInvisPulsePhase += SageUnitAISettings::get().opacityPhasePerFrame();
 		}
 	}
 	if (m_fieldInvisFrames > 0)

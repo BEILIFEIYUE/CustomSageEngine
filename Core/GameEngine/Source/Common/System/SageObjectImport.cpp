@@ -4368,15 +4368,21 @@ static const char *filterKindName(const char *name)
 /// (rules 4, base package 2a M-09; R11.2 (4), E2: the filter 4E39C0 judges an object's every KindOf) every KindOf of the object
 /// by the data's own names, those the engine has not got too ("RA3KindOf = ...": ThingTemplate::hasRA3KindOfBit,
 /// WeaponObjectFilter); Red Alert 3 and Uprising only; "" when it has none
-static std::string ra3KindOfLine(const TokenObject &t)
+static std::vector<std::string> allKindOf(const TokenObject &t)
 {
-	if (currentGame() != Game::RedAlert3 && currentGame() != Game::Uprising)
-		return std::string();
 	const std::vector<uint32_t> kind = t.getFlags("KindOf", KindOfWords);
-	std::string s;
+	std::vector<std::string> names;
 	for (const EnumName *e = KindOfNames; e->name; ++e)
 		if (flagSet(kind, e->value))
-			s += std::string(" ") + e->name;
+			names.push_back(e->name);
+	return names;
+}
+
+static std::string ra3KindOfLine(const TokenObject &t)
+{
+	std::string s;
+	for (const std::string &name : allKindOf(t))
+		s += " " + name;
 	return s.empty() ? s : "  RA3KindOf =" + s + "\n";
 }
 
@@ -9920,19 +9926,6 @@ void Importer::ra3CreateFXBlock(std::string &s, const TokenObject &t)
 		s += "  UnitSpecificFX\n" + lines + "  End\n";
 }
 
-/// OpenCNC (rules 4, E266 12-16, the fifth cycle's no. 2: GARRISON_PARKED; R52TA-9, E2: 71F570 reads KindOf 251 of the container's owner)
-/// "RA3KindOfExtra"'s AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED (RA3GameObjectTemplate::RA3KindOfExtra; the data: AlliedBomberAircraft
-/// alone; CAMP_AlliedBomberAircraft_Infantry_1 / _2 take it off, "-AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED"). Written whatever
-/// the rules (a name: its one reader, OpenContain::isValidContainerFor, has the gate). Not inlined (Importer::object's frame)
-#if defined(_MSC_VER)
-__declspec(noinline)
-#endif
-static void ra3KindExtraParked(std::string &extra, bool has)
-{
-	if (has)
-		extra += " AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED";
-}
-
 std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 {
 	const TokenObject t = TokenObject::root(go);
@@ -10165,40 +10158,6 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		if (t.has("PathPriority"))
 			s += "  RA3PathPriority = " + std::to_string(t.getInt("PathPriority", 25)) + "\n";
 		ra3EmitCategoryLines(s, t);
-		// (rules 4, M3) the KindOfs the engine has not got that the pushing reads (786210, 7B78D0, 796AA0, 68BCB0);
-		// (2026-11-04) and the two the map's start reads (616390: OPTIMIZED_PROP, OPTIMIZED_SOUND are no objects)
-		{
-			std::string extra;
-			for (const char *k : { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE", "PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP",
-			                       "OPTIMIZED_SOUND",
-			                       // (bridges, commit 4) the three 7D1030 reads (a bridge breaking under it)
-			                       "COMMANDO", "CAN_PLACE_CHARGE", "SNIPER",
-			                       // (round 24 C 24.6.2) the two 7A34E0's ally rule reads
-			                       "CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING",
-			                       // (round 25 C c1) 7A3AD0's: a simple prop dies without the crush weapon
-			                       "SIMPLE_OBJECT_PROP",
-			                       // (push E, round 26 A 26.1.1 / 26.1.2) the six 6A8EB0 reads (a structure's cells)
-			                       "WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER",
-			                       "CAN_BUILD_ON_DEEP_WATER", "DO_NOT_CLASSIFY",
-			                       // (r28 B 8.10) 713950 item 4: WALL_PIECE's fellow wall kind (no Red Alert 3 object has it)
-			                       "WALL_HUB",
-			                       // (P-D R32-30) the bridge's query (7D1030) takes a collapse debris (BaseCollapsingObject)
-			                       "DEBRIS",
-			                       // (S-C1) 7F6DB0's: an engineer waits before it takes an enemy building
-			                       "CAN_CAPTURE",
-			                       // (the exit package, R37-26') 7B6A00's gate (QueueProductionExitUpdate): no exit path while busy
-			                       "EXPANSION_UNIT",
-			                       // (the miner package 2, M2) 696E40: a miner leaving its factory passes its structure cells
-			                       "ORE_NODE",
-			                       // (the pad package, R38-11 (3)) 6F48F0 / 723F50's: the player's aircraft against its airfields' spots
-			                       "LIMITED_PRODUCTION_AIRCRAFT",
-			                       "PATH_THROUGH_ENEMY_VEHICLES" })
-				if (hasKindOf(t, k))
-					extra += std::string(" ") + k;
-			ra3KindExtraParked(extra, hasKindOf(t, "AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED"));	// (E266 12-16, GARRISON_PARKED)
-			if (!extra.empty())
-				s += "  RA3KindOfExtra =" + extra + "\n";
-		}
 		// (R11.3) its unit profile (UnitIntro, a reference to the asset): the movie (Video, a weak reference to a
 		// VideoEventList: Red Alert 3's 64 are each one movie of that name, Data\Movies\<name>.vp6) and its sound
 		// (Audio, an AudioEvent)
@@ -10259,19 +10218,6 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		s += "  ExperienceValue =" + value + "\n";
 		s += "  ExperienceRequired =" + required + "\n";
 		s += std::string("  IsTrainable = ") + (t.getBool("IsTrainable", true) ? "Yes" : "No") + "\n";
-		// (rules 4, E109 11-30, XP-1) how many levels it has from Rank 1 on (1 or 4 in the data): the original's level
-		// check (6DCD20) stops where there is no next level, so an object with Rank 1 alone stays at Rank 1; read under
-		// rules 4 only (ExperienceTracker, GGC_RA3_VET_MISSING_RANK_OLD). The missing levels' ExperienceRequired /
-		// ExperienceValue above stay as they were (rules 3)
-		int ranks = 0;
-		while (ranks < 4 && levels[ranks].rank == ranks + 1)
-			++ranks;
-		if (ranks > 0)
-			s += "  RA3ExperienceLevels = " + std::to_string(ranks) + "\n";
-		// (rules 4, E151 12-05, XP-4; 7437E0, E1) the experience it is born with: its Rank 1's RequiredExperience (1 in the data);
-		// read under rules 4 only (ExperienceTracker, GGC_RA3_VET_FLOAT_XP_OLD)
-		if (levels[0].rank == 1)
-			s += "  RA3StartExperience = " + std::to_string(levels[0].requiredExperience) + "\n";
 	}
 	const TokenObject resInfo = t.object("ObjectResourceInfo");
 	if (resInfo.valid())
@@ -15034,7 +14980,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			if (!shapesOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && (shapes.size() > 1 || offset))
 				for (const TokenObject &other : shapes)
 				{
-					if (other.has("BActive") && !other.getBool("BActive"))
+					if (!other.getBool("Active", true))
 						continue;
 					const char *ot = enumName(GeometryTypeNames, other.getInt("Type"));
 					std::string shapeName;
@@ -15060,7 +15006,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
 				for (const TokenObject &other : shapes)
 				{
-					if (other.has("BActive") && !other.getBool("BActive"))
+					if (!other.getBool("Active", true))
 						continue;
 					if (other.getInt("ContactPointGeneration", 0) == 0)
 						continue;
@@ -15096,7 +15042,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				float top = 0.0f;
 				for (const TokenObject &other : shapes)
 				{
-					if (other.has("BActive") && !other.getBool("BActive"))
+					if (!other.getBool("Active", true))
 						continue;
 					if (!other.getBool("UsedForHealthBox", true))
 						continue;
@@ -15370,15 +15316,7 @@ std::string Importer::projectileBinary(const Asset &go)
 		kinds += std::string(kinds.empty() ? "" : " ") + "PROJECTILE";
 	splitSpaceTokens(kinds, item->kindOfNames);
 
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
-	{
-		const std::vector<uint32_t> kind = t.getFlags("KindOf", KindOfWords);
-		for (const EnumName *e = KindOfNames; e->name; ++e)
-			if (flagSet(kind, e->value))
-				item->ra3KindOfNames.push_back(e->name);
-		if (!item->ra3KindOfNames.empty())
-			item->hasRA3KindOf = true;
-	}
+	item->ra3KindOfNames = allKindOf(t);
 
 	item->editorSorting = "SYSTEM";
 	item->hasVisionRange = true;
@@ -15746,15 +15684,7 @@ void Importer::collectObjectHeaderAndCrush(const Asset &go, const TokenObject &t
 	ExperienceLevelData *levels, BinaryObjectItem &bin)
 {
 	splitSpaceTokens(kinds, bin.kindOfNames);
-	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
-	{
-		const std::vector<uint32_t> kind = t.getFlags("KindOf", KindOfWords);
-		for (const EnumName *e = KindOfNames; e->name; ++e)
-			if (flagSet(kind, e->value))
-				bin.ra3KindOfNames.push_back(e->name);
-		if (!bin.ra3KindOfNames.empty())
-			bin.hasRA3KindOf = true;
-	}
+	bin.ra3KindOfNames = allKindOf(t);
 	const bool tree = !structure && hasKindOf(t, "CAN_TOPPLE");
 	bin.editorSorting = structure ? "STRUCTURE" : infantry ? "INFANTRY" : vehicle ? "VEHICLE" : tree ? "SHRUBBERY" : "MISC_MAN_MADE";
 
@@ -15943,14 +15873,6 @@ void Importer::collectObjectHeaderAndCrush(const Asset &go, const TokenObject &t
 				bin.instanceScaleFuzziness = t.getFloat("InstanceScaleFuzziness");
 			}
 		}
-		for (const char *k : { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE", "PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP",
-		                       "OPTIMIZED_SOUND", "COMMANDO", "CAN_PLACE_CHARGE", "SNIPER", "CRUSHABLE_OBSTACLE", "CRUSHABLE_BUILDING",
-		                       "SIMPLE_OBJECT_PROP", "WALL_PIECE", "CLASSIFY_ENTIRE_FOOTPRINT", "SCALEABLE_WALL", "CAN_BUILD_ON_WATER",
-		                       "CAN_BUILD_ON_DEEP_WATER", "DO_NOT_CLASSIFY", "WALL_HUB", "DEBRIS", "CAN_CAPTURE", "EXPANSION_UNIT",
-		                       "ORE_NODE", "LIMITED_PRODUCTION_AIRCRAFT", "PATH_THROUGH_ENEMY_VEHICLES",
-		                       "AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED" })
-			if (hasKindOf(t, k))
-				bin.ra3KindOfExtraNames.push_back(k);
 
 		const Asset *intro = t.has("UnitIntro") ? t.getRef("UnitIntro") : nullptr;
 		if (intro && !intro->data && opt.find)
@@ -16003,12 +15925,6 @@ void Importer::collectObjectHeaderAndCrush(const Asset &go, const TokenObject &t
 			bin.experienceRequired[i] = (i == 0) ? 0 : levels[i].requiredExperience;
 		}
 		bin.isTrainable = t.getBool("IsTrainable", true);
-		int ranks = 0;
-		while (ranks < 4 && levels[ranks].rank == ranks + 1)
-			++ranks;
-		bin.ra3ExperienceLevels = ranks;
-		if (levels[0].rank == 1)
-			bin.ra3StartExperience = levels[0].requiredExperience;
 	}
 	const TokenObject resInfo = t.object("ObjectResourceInfo");
 	if (resInfo.valid())
@@ -19885,7 +19801,7 @@ void Importer::collectGeometry(const TokenObject &t, const std::string &id, Bina
 	if (!shapesOld && (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising) && (shapes.size() > 1 || offset))
 		for (const TokenObject &other : shapes)
 		{
-			if (other.has("BActive") && !other.getBool("BActive"))
+			if (!other.getBool("Active", true))
 				continue;
 			const char *ot = enumName(GeometryTypeNames, other.getInt("Type"));
 			BinaryGeometryShapeSpec gs;
@@ -19911,7 +19827,7 @@ void Importer::collectGeometry(const TokenObject &t, const std::string &id, Bina
 	if (currentGame() == Game::RedAlert3 || currentGame() == Game::Uprising)
 		for (const TokenObject &other : shapes)
 		{
-			if (other.has("BActive") && !other.getBool("BActive"))
+			if (!other.getBool("Active", true))
 				continue;
 			if (other.getInt("ContactPointGeneration", 0) == 0)
 				continue;
@@ -19946,7 +19862,7 @@ void Importer::collectGeometry(const TokenObject &t, const std::string &id, Bina
 		float top = 0.0f;
 		for (const TokenObject &other : shapes)
 		{
-			if (other.has("BActive") && !other.getBool("BActive"))
+			if (!other.getBool("Active", true))
 				continue;
 			if (!other.getBool("UsedForHealthBox", true))
 				continue;

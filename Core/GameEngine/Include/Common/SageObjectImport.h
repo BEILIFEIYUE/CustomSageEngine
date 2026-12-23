@@ -3092,9 +3092,7 @@ struct BinaryObjectItem
 	std::vector<std::pair<std::string, std::string> > perUnitFX;
 
 	std::vector<std::string> kindOfNames;
-	bool hasRA3KindOf = false;
 	std::vector<std::string> ra3KindOfNames;
-	std::vector<std::string> ra3KindOfExtraNames;
 	std::string editorSorting;
 
 	bool hasCrushLevels = false;
@@ -3159,8 +3157,6 @@ struct BinaryObjectItem
 	int experienceValue[4] = {};
 	int experienceRequired[4] = {};
 	bool isTrainable = false;
-	int ra3ExperienceLevels = 0;
-	int ra3StartExperience = 0;
 
 	std::vector<BinaryPrerequisiteSpec> prerequisites;
 	int energyProduction = 0;

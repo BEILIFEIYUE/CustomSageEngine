@@ -20,6 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
+#include "Common/SageSettings/SageBuildSystemSettings.h"
 #include "Common/OpenCNCRules.h"	// (e22_reach) rules 4
 
 
@@ -293,7 +294,6 @@ static const Real APPROACH_SPOT_CELL = 0.05f;
 static const Real REPLACE_SLIDE_NEAR = 1.0f;
 /// (RP11 (a); [[CE97FC]+8], t46c E3: 4.0, so a turn of any size takes 4 frames) the turn's steps. STAND-IN: the global's source
 /// not known (R47-T2 (c))
-static const Real REPLACE_TURN_STEPS = 4.0f;
 /// (RP11 (a); C1C6F8, E2) the turn is done when | |now| - |to| | is below this
 static const Real REPLACE_TURN_DONE = 0.0001f;
 
@@ -526,10 +526,7 @@ static void parseAbilityTime(INI *ini, void *, void *store, const void *)
 //-------------------------------------------------------------------------------------------------
 static void setStatus(Object *obj, const AsciiString &status, Bool on)
 {
-	RA3WeaponStatuses::set(obj, status.str(), on);
-	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
-	if (RA3WeaponStatuses::mirrorsToEngine(bit))
-		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+	RA3WeaponStatuses::setByData(obj, status.str(), on);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2653,7 +2650,7 @@ Real RA3SpecialAbilityUpdate::ra3StartRange() const
 	   99999, speed, 0); t46c: 4.3333 a frame, the last onto the place bit for bit). STAND-IN: set as a position (the original's
 	   is its mover's step: whom it bumps, its model conditions, Locomotor+56 set to the speed: R47-T2 (b));
 	2. there: its turn, from its facing (folded) to the order's angle (folded; none: no turn), the folded difference over
-	   REPLACE_TURN_STEPS a frame while | |now| - |to| | >= REPLACE_TURN_DONE (7D97A5..7D97BD: the absolute values; B-1: from +a
+	   RotationalSnapIterations a frame while | |now| - |to| | >= REPLACE_TURN_DONE (7D97A5..7D97BD: the absolute values; B-1: from +a
 	   to -a it does not turn, it may stop half way), its facing set each step (7E3170); the first step in the frame it is there;
 	3. turned: the build assistant's check (CHECK_BUILD_ASSISTANT: 5535F0 at the angle it has; without an order's angle at
 	   replaceAngle's, as canReplaceHere: STAND-IN) -> its facing the order's angle, replaced (7D8FA0: replaceSelf); no room ->
@@ -2705,7 +2702,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::ra3ReplaceStage( UnsignedInt now )
 	}
 	if (fabsf(fabsf(m_stageNow) - fabsf(m_stageTo)) >= REPLACE_TURN_DONE)
 	{
-		m_stageNow = normalizeAngle(m_stageNow + m_stageDelta / REPLACE_TURN_STEPS);
+		m_stageNow = normalizeAngle(m_stageNow + m_stageDelta / SageBuildSystemSettings::get().m_rotationalSnapIterations);
 		obj->setOrientation(m_stageNow);
 		if (logAbility())
 			fprintf(stderr, "[ra3ability] frame %u %s: turns to %.4f\n", now, obj->getTemplate()->getName().str(), m_stageNow);

@@ -137,6 +137,10 @@ public:
 
 	static const FieldParse* getFieldParse();
 
+	/// what a side needs at the least, for one that is not made from an INI block
+	void setSide( const AsciiString& side, Bool playable, Bool observer, const UnicodeString& displayName,
+		const RGBColor& preferredColor, const AsciiString& startingBuilding );
+
 
 protected:
 
@@ -212,6 +216,9 @@ public:
 	virtual void update() override;
 
 	static void parsePlayerTemplateDefinition( INI* ini );
+
+	/// the template of that name; a new one, at the end, when there is none
+	PlayerTemplate* findOrAddPlayerTemplate( NameKeyType namekey );
 
 	const PlayerTemplate* getNthPlayerTemplate(Int i) const;
 	const PlayerTemplate* findPlayerTemplate(NameKeyType namekey) const;

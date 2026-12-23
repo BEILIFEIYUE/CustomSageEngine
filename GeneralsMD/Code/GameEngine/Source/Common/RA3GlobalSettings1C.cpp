@@ -31,6 +31,7 @@
 #include "Common/RA3Game.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
+#include "Common/SageSettings/SageSettingsSource.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageTokenized.h"
 #include "Common/Team.h"
@@ -163,51 +164,6 @@ const Sage::Asset *singleAsset(Sage::AssetDatabase &db, const char *type, const 
 			if (db.ensureData(a))
 				return a;
 	return nullptr;
-}
-
-std::string formatObjectFilterLine(Sage::AssetDatabase &db, const Sage::TokenObject &f)
-{
-	static const char *const RULES[] = { "UNPARSED", "ALL", "ANY", "NONE" };
-	const int rule = f.has("Rule") ? f.getInt("Rule", 3) : 3;
-	std::string s = RULES[rule >= 0 && rule < 4 ? rule : 3];
-	for (const char *sign : { "+", "-" })
-	{
-		const std::vector<uint32_t> kinds = f.getFlags(sign[0] == '+' ? "Include" : "Exclude", Sage::KindOfWords);
-		for (const Sage::EnumName *e = Sage::KindOfNames; e->name; ++e)
-			if (wordBitOn(kinds, e->value))
-				s += std::string(" ") + sign + e->name;
-	}
-	static const char *const RELATIONS[] = { "ALLIES", "ENEMIES", "NEUTRAL", "SAME_PLAYER" };
-	const std::vector<uint32_t> rel = f.getFlags("Relationship", 1);
-	for (int k = 0; k < 4; ++k)
-		if (wordBitOn(rel, k))
-			s += std::string(" ") + RELATIONS[k];
-	for (const char *sign : { "+", "-" })
-	{
-		const std::vector<uint32_t> st = f.getFlags(sign[0] == '+' ? "StatusBitFlags" : "StatusBitFlagsExclude", Sage::ObjectStatusWords);
-		for (const Sage::EnumName *e = Sage::ObjectStatusNames; e->name; ++e)
-			if (wordBitOn(st, e->value))
-				s += std::string(" ") + sign + "STATUS:" + e->name;
-	}
-	for (const char *sign : { "+", "-" })
-	{
-		for (uint32_t id : f.ids(sign[0] == '+' ? "IncludeThing" : "ExcludeThing"))
-		{
-			if (const Sage::Asset *go = db.find(Sage::hash("GameObject"), id))
-				s += std::string(" ") + sign + "THING:" + Sage::objectName(go->instanceName());
-		}
-	}
-	return s;
-}
-
-void parseFilterFromToken(Sage::AssetDatabase &db, const Sage::TokenObject &f, WeaponObjectFilter &out)
-{
-	out = WeaponObjectFilter();
-	if (!f.valid())
-		return;
-	const std::string line = formatObjectFilterLine(db, f);
-	out.parseString(line.c_str());
-	out.setRA3KindsAlways();
 }
 
 void extractModelConditionBits(const Sage::TokenObject &t, const char *field, std::vector<Int> &out)
@@ -369,7 +325,7 @@ void loadFromDatabase()
 		def.loaded = TRUE;
 		def.setId = setId;
 		def.type = root.getInt("Type", 0);
-		parseFilterFromToken(db, root.object("ObjectFilter"), def.filter);
+		SageSettingsSource::readFilter(db, root.object("ObjectFilter"), def.filter);
 	}
 
 	// 2. ResourceSettings (0xC376BC30)
@@ -401,7 +357,7 @@ void loadFromDatabase()
 	if (const Sage::Asset *inv = singleAsset(db, "InvisibilityManagerSettings", "Settings_Invisibility"))
 	{
 		const Sage::TokenObject root = Sage::TokenObject::root(*inv);
-		parseFilterFromToken(db, root.object("CamouflageDetectorObjectFilter"), s_camoDetectorFilter);
+		SageSettingsSource::readFilter(db, root.object("CamouflageDetectorObjectFilter"), s_camoDetectorFilter);
 	}
 	if (!s_camoDetectorFilter.isSet())
 	{
@@ -418,7 +374,7 @@ void loadFromDatabase()
 		const Sage::TokenObject ogs = root.object("ObjectGiftSettings");
 		if (ogs.valid())
 		{
-			parseFilterFromToken(db, ogs.object("AllowObjectFilter"), s_giftAllowFilter);
+			SageSettingsSource::readFilter(db, ogs.object("AllowObjectFilter"), s_giftAllowFilter);
 			s_giftAllowTransferToSkirmish = ogs.getBool("AllowTransferToSkirmishPlayer", false) ? TRUE : FALSE;
 		}
 	}

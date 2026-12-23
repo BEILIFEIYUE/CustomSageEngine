@@ -27,6 +27,7 @@
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/MapObject.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
@@ -120,7 +121,7 @@ void RA3SpecialDisguiseUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3SpecialDisguiseUpdate::RA3SpecialDisguiseUpdate( Thing *thing, const ModuleData *moduleData )
 	: UpdateModule( thing, moduleData )
 {
-	m_pulsePhaseRate = 0.2f;
+	m_pulsePhaseRate = SageUnitAISettings::get().opacityPhasePerFrame();
 	m_pulsePhase = GameClientRandomValueReal( 0.0f, PI );
 	getObject()->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_CAN_STEALTH ) );
 	setWakeFrame( getObject(), getRA3SpecialDisguiseUpdateModuleData()->m_propDisguise.isEmpty() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE );
@@ -447,10 +448,7 @@ Bool RA3SpecialDisguiseUpdate::prevented() const
 				return TRUE;
 			continue;
 		}
-		if (RA3WeaponStatuses::isOn(obj, st.str()))
-			return TRUE;
-		const Int bit = ObjectStatusMaskType::getSingleBitFromName(st.str());
-		if (bit >= 0 && obj->getStatusBits().test((ObjectStatusTypes)bit))
+		if (RA3WeaponStatuses::has(obj, st.str()))
 			return TRUE;
 	}
 	return FALSE;

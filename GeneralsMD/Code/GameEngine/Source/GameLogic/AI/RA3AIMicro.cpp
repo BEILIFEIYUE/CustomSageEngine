@@ -2619,7 +2619,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 				sum += worthOf(s->obj);
 		return sum;
 	};
-	auto cost = [](const Object *o) { return static_cast<Real>(o->getTemplate()->friend_getBuildCost()); };
+	auto cost = [](const Object *o) { return static_cast<Real>(RA3ObjectResourceInfo::of(o->getTemplate()).getBuildCost()); };
 	// the old rules (as useAbilities judged them)
 	auto oldSays = [&]() -> Int
 	{

@@ -406,6 +406,28 @@ void PlayerTemplateStore::getAllSideStrings(AsciiStringList *outStringList)
 }
 
 //-------------------------------------------------------------------------------------------------
+PlayerTemplate* PlayerTemplateStore::findOrAddPlayerTemplate( NameKeyType namekey )
+{
+	if (const PlayerTemplate* pt = findPlayerTemplate(namekey))
+		return const_cast<PlayerTemplate*>(pt);
+	m_playerTemplates.push_back(PlayerTemplate());
+	m_playerTemplates.back().setNameKey(namekey);
+	return &m_playerTemplates.back();
+}
+
+//-------------------------------------------------------------------------------------------------
+void PlayerTemplate::setSide( const AsciiString& side, Bool playable, Bool observer, const UnicodeString& displayName,
+	const RGBColor& preferredColor, const AsciiString& startingBuilding )
+{
+	m_side = side;
+	m_playableSide = playable;
+	m_observer = observer;
+	m_displayName = displayName;
+	m_preferredColor = preferredColor;
+	m_startingBuilding = startingBuilding;
+}
+
+//-------------------------------------------------------------------------------------------------
 void INI::parsePlayerTemplateDefinition( INI* ini )
 {
 	PlayerTemplateStore::parsePlayerTemplateDefinition(ini);

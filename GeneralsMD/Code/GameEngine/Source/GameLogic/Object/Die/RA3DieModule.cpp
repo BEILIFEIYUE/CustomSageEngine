@@ -32,10 +32,7 @@ namespace
 {
 Bool ra3DieStatusOn(const Object *obj, const AsciiString &status)
 {
-	if (RA3WeaponStatuses::isOn(obj, status.str()))
-		return TRUE;
-	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
-	return bit >= 0 && obj->testStatus((ObjectStatusTypes)bit);
+	return RA3WeaponStatuses::has(obj, status.str());
 }
 
 Bool ra3DieHasUpgrade(const Object *obj, const AsciiString &name)

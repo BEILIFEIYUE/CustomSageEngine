@@ -45,7 +45,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "Common/LogicSwitch.h"	// (OpenCNC e4_grid20: GGC_LOGIC_ENV)
-#include "Common/RA3Game.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -1876,9 +1876,9 @@ void AIGroup::groupScatter( CommandSourceType cmdSource )
 		Real scatterDist = 4.0f * theUnit->getGeometryInfo().getBoundingCircleRadius();
 		if (Pathfinder::ra3Rules4Game() &&
 		    !(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1') &&
-		    RA3Game::scatterDistance() > 0.0f)
+		    SageUnitAISettings::get().m_scatterDistance > 0.0f)
 		{
-			scatterDist = RA3Game::scatterDistance();
+			scatterDist = SageUnitAISettings::get().m_scatterDistance;
 		}
 		dest.x += delta.x * scatterDist;
 		dest.y += delta.y * scatterDist;

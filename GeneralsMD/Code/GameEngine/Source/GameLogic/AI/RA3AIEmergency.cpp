@@ -44,6 +44,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3AIPlayer.h"
 
 #include "Common/BuildAssistant.h"
@@ -382,7 +383,7 @@ void RA3AIPlayer::updateEmergencies()
 				if (can != CANMAKE_OK && can != CANMAKE_NO_MONEY)
 					continue;
 				could = TRUE;
-				const Real cost = static_cast<Real>(k->calcCostToBuild(m_player));
+				const Real cost = static_cast<Real>(RA3ObjectResourceInfo::of(k).calcCost(m_player, RA3ObjectResourceInfo::NO_PRODUCER));
 				if (can == CANMAKE_OK && cost <= cash() &&
 				    RA3Orders::aiQueueUnit(f, k))	// (S-C2) or kept in the list
 				{
@@ -464,7 +465,7 @@ void RA3AIPlayer::updateEmergencies()
 					    TheBuildAssistant->canMakeUnit(f, m_army->gatherer) != CANMAKE_OK)
 						continue;
 					ProductionUpdateInterface *pu = f->getProductionUpdateInterface();
-					const Real cost = static_cast<Real>(m_army->gatherer->calcCostToBuild(m_player));
+					const Real cost = static_cast<Real>(RA3ObjectResourceInfo::of(m_army->gatherer).calcCost(m_player, RA3ObjectResourceInfo::NO_PRODUCER));
 					if (pu && RA3Orders::aiQueueUnit(f, m_army->gatherer))	// (S-C2) or kept in the list
 					{
 						spend(cost, RA3AI::ACCOUNT_INVESTMENT, TRUE);

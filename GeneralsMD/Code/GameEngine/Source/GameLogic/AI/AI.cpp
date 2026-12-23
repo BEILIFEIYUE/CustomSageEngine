@@ -135,19 +135,6 @@ void AISideBuildList::addInfo(BuildListInfo *info)
 	info->setNextBuildList(nullptr); // should be at the end of the list.
 }
 
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, base package 2a M-32): "RA3VictoryUnitFilter = <filter>" / "RA3VictoryStructureFilter = <filter>" (the
-	* rest of the line, WeaponObjectFilter: UnitAISettings' victory filters, the importer's), judged by the objects' Red Alert 3
-	* KindOfs whatever GGC_RA3_KINDOF_OLD says (IGNORE_FOR_VICTORY is not the engine's) */
-//-------------------------------------------------------------------------------------------------
-static void parseRA3VictoryFilter( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
-{
-	WeaponObjectFilter *filter = (WeaponObjectFilter *)store;
-	*filter = WeaponObjectFilter();
-	filter->parse( ini );
-	filter->setRA3KindsAlways();
-}
-
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -215,10 +202,6 @@ static const FieldParse TheAIFieldParseTable[] =
 
  	{ "MaxRetaliationDistance",	INI::parseReal,nullptr,			offsetof( TAiData, m_maxRetaliateDistance ) },
  	{ "RetaliationFriendsRadius",	INI::parseReal,nullptr,			offsetof( TAiData, m_retaliateFriendsRadius ) },
-	{ "RA3CaptureWaitTime",	INI::parseReal,nullptr,			offsetof( TAiData, m_ra3CaptureWaitTime ) },	// (S-C1) seconds
-	{ "RA3CaptureWaitDistance",	INI::parseReal,nullptr,			offsetof( TAiData, m_ra3CaptureWaitDistance ) },	// (S-C1)
-	{ "RA3VictoryUnitFilter",	parseRA3VictoryFilter,nullptr,		offsetof( TAiData, m_ra3VictoryUnitFilter ) },	// (base package 2a M-32)
-	{ "RA3VictoryStructureFilter",	parseRA3VictoryFilter,nullptr,	offsetof( TAiData, m_ra3VictoryStructureFilter ) },	// (base package 2a M-32)
 
 
 	{ nullptr,					nullptr,						nullptr,						0 }
@@ -1123,8 +1106,6 @@ m_aiCrushesInfantry(true),
 m_maxRetaliateDistance(210.0f),
 m_retaliateFriendsRadius(120.0f)
 {
-	m_ra3CaptureWaitTime = 2.0f;	// (S-C1) the XSD's defaults
-	m_ra3CaptureWaitDistance = 20.0f;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -88,10 +88,7 @@ bool ra3RamLog()
 
 void setStatus(Object *obj, const AsciiString &status, Bool on)
 {
-	RA3WeaponStatuses::set(obj, status.str(), on);
-	const Int bit = ObjectStatusMaskType::getSingleBitFromName(status.str());
-	if (bit >= 0)
-		obj->setStatus(MAKE_OBJECT_STATUS_MASK((ObjectStatusTypes)bit), on);
+	RA3WeaponStatuses::setByData(obj, status.str(), on);
 }
 } // namespace
 

@@ -28,6 +28,7 @@
 
 #pragma once
 
+#include "Common/SageEngineEnums.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIStateMachine.h"
@@ -88,9 +89,7 @@ enum LocomotorSetType CPP_11(: Int)
 	LOCOMOTORSET_TAXIING,			// set used for normally-airborne items while taxiing on ground
 	LOCOMOTORSET_SUPERSONIC,	// set used for high-speed attacks
 	LOCOMOTORSET_SLUGGISH,		// set used for abnormally slow (but not damaged) speeds
-	LOCOMOTORSET_ATTACKING,
-	LOCOMOTORSET_EXITING_PRODUCTION,
-	LOCOMOTORSET_SPECIALABILITY_ACTIVE,
+	SAGE_LOCOMOTOR_SETS(SAGE_LOCOMOTORSET_ENTRY)	// the later engine's (Common/SageEngineEnums.h)
 
 	LOCOMOTORSET_COUNT
 };
@@ -115,9 +114,7 @@ static const char *const TheLocomotorSetNames[] =
 	"SET_TAXIING",
 	"SET_SUPERSONIC",
 	"SET_SLUGGISH",
-	"SET_ATTACKING",
-	"SET_EXITING_PRODUCTION",
-	"SET_SPECIALABILITY_ACTIVE",
+	SAGE_LOCOMOTOR_SETS(SAGE_LOCOMOTORSET_NAME)
 
 	nullptr
 };

@@ -27,6 +27,7 @@
 
 #include "Common/SageAssetManager.h"
 #include "Common/SageBinaryBinder.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/TerrainTypes.h"
 #include "Common/ThingTemplate.h"
 #include "Common/UnitTrace.h"
@@ -678,7 +679,7 @@ Real RA3Locomotor::getMaxSpeedForCondition( BodyDamageType condition ) const
 //-------------------------------------------------------------------------------------------------
 Real RA3Locomotor::getRA3TopSpeed( BodyDamageType condition ) const
 {
-	Real speed = IS_CONDITION_BETTER( condition, TheGlobalData->m_movementPenaltyDamageState )
+	Real speed = IS_CONDITION_BETTER( condition, (BodyDamageType)SageUnitAISettings::get().m_movementPenaltyDamageState )
 		? getActualMaxSpeed()
 		: getActualMaxSpeedDamaged();
 
@@ -736,7 +737,7 @@ Real RA3Locomotor::getMinTurnSpeed() const
 //-------------------------------------------------------------------------------------------------
 Real RA3Locomotor::getMaxTurnRate( BodyDamageType condition ) const
 {
-	Real turn = IS_CONDITION_BETTER( condition, TheGlobalData->m_movementPenaltyDamageState )
+	Real turn = IS_CONDITION_BETTER( condition, (BodyDamageType)SageUnitAISettings::get().m_movementPenaltyDamageState )
 		? m_template->m_maxTurnRate
 		: m_template->m_maxTurnRateDamaged;
 
@@ -752,7 +753,7 @@ Real RA3Locomotor::getMaxTurnRate( BodyDamageType condition ) const
 //-------------------------------------------------------------------------------------------------
 Real RA3Locomotor::getMaxAcceleration( BodyDamageType condition ) const
 {
-	Real accel = IS_CONDITION_BETTER( condition, TheGlobalData->m_movementPenaltyDamageState )
+	Real accel = IS_CONDITION_BETTER( condition, (BodyDamageType)SageUnitAISettings::get().m_movementPenaltyDamageState )
 		? m_baseAcceleration
 		: m_baseAccelerationDamaged;
 
@@ -775,7 +776,7 @@ Real RA3Locomotor::getBraking() const
 Real RA3Locomotor::getMaxLift( BodyDamageType condition ) const
 {
 	Real lift;
-	if (IS_CONDITION_BETTER( condition, TheGlobalData->m_movementPenaltyDamageState ) ||
+	if (IS_CONDITION_BETTER( condition, (BodyDamageType)SageUnitAISettings::get().m_movementPenaltyDamageState ) ||
 	    (ra3KirovKinematicZOn() && (m_template->m_surfaces & LOCOMOTORSURFACE_AIR) != 0 && m_baseLiftDamaged < m_baseLift))
 		lift = m_baseLift;
 	else
@@ -1224,7 +1225,7 @@ void RA3Locomotor::locoUpdate_ra3Mover( Object *obj, RA3Mover *mover, Real desir
 	{
 		const BodyModuleInterface *body = obj->getBodyModule();
 		const BodyDamageType bdt = body ? body->getDamageState() : BODY_PRISTINE;
-		const Bool damaged = !IS_CONDITION_BETTER( bdt, TheGlobalData->m_movementPenaltyDamageState );
+		const Bool damaged = !IS_CONDITION_BETTER( bdt, (BodyDamageType)SageUnitAISettings::get().m_movementPenaltyDamageState );
 		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
 		RA3MoverLoco &loco = mover->getLoco();
 		loco.reverse = m_template->m_ra3CanReverseMove && ai && ai->isRA3ReverseMove();
