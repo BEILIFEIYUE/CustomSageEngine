@@ -18,7 +18,8 @@
 | 10–13 | 对象模板 | 完成（阶段 10） |
 | 14–17 | 共用枚举 | 完成（阶段 11） |
 | 21、22 | 寻路与 AI | **下一批** |
-| 7、8、18–20、23、24 | 其余各项 | 可穿插 |
+| 20 | 遭遇战 AI | 完成（见 [RA3-SKIRMISH-AI-SPLIT.md](RA3-SKIRMISH-AI-SPLIT.md)） |
+| 7、8、18、19、23、24 | 其余各项 | 可穿插 |
 
 ## 三、主线：21、22（风险最大，先拆小的）
 
@@ -42,7 +43,6 @@
 | 8 | 音频资产不再转成 ZH 音频 INI | 中 |
 | 19 | `RA3AIUpdateInterface`、`RA3PhysicsBehavior`、`RA3ProductionEntry` 仍带 ZH 基类字段（`RA3AIUpdateInterface` 宜在 22 之后做） | 中 |
 | 7 | `Mouse` / `MouseCursor`：ZH 光标枚举多出约 30 项，可照阶段 11 的名单做法 | 低 |
-| 20 | `RA3AIPlayer` 继承 ZH `AIPlayer` | 低 |
 | 24 | C&C3 依赖 RA3 类（`RA3FXList`、`RA3AttributeModifierPool`、`RA3ChronoSpecialPower`）：改成中性名字 | 低 |
 
 ## 五、与原版的差距（查到、还没做）

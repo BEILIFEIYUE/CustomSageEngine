@@ -51,6 +51,8 @@
 { "AIPlayer", 12, 4 },
 { "AISkirmishPlayer", 8, 8 },
 { "RA3AIPlayer", 16, 16 }, // Red Alert 3's skirmish AI (RA3AIPlayer.h, R8)
+{ "RA3EngineAIPlayer", 16, 16 }, // the engine's AI classes as Red Alert 3 has them (RA3EngineAIPlayer.h)
+{ "RA3EngineSkirmishPlayer", 16, 16 },
 { "AIStateMachine", 600, 32 },
 { "JetAIStateMachine", 64, 32 },
 { "RA3StateMachine", 600, 32 },	// OpenCNC (S2): Red Alert 3 units' AI state machine
