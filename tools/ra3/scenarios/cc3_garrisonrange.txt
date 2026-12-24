@@ -1,0 +1,28 @@
+# Command & Conquer 3 (12-24): the range of infantry inside a building, by the game's own gamedata.ini
+# (GarrisonedRangeMultiplier 1.25: 5DD926), but no farther than it sees plus its bounding circle (5DD99B, 57AFA2). A GDI
+# rifle squad gets into a civilian building; an enemy militant squad that holds its fire stands beyond the soldiers' own
+# range, within the longer one: it is shot at. GGC_CC3_GAMEDATA_OLD=1: the range stays as it was.
+0: anchor at 1200 1000
+0: reveal
+0: spawn h neutral Eastern_Europe_Apartment_Building_01 at 1320 1000 facing 0
+0: spawn r1 me GDIRifleSoldierSquad at 1240 1000 facing 0
+5: member a1 r1 1
+8: expect a1 range > 250
+8: expect a1 range < 262
+10: r1 enter h
+every 60: report h r1 a1 n
+240: expect r1 inside h
+240: expect a1 inside h
+240: expect h owner me
+240: ifr4new GGC_CC3_GAMEDATA_OLD expect a1 range > 290
+240: ifr4new GGC_CC3_GAMEDATA_OLD expect a1 range < 326
+240: ifr4old GGC_CC3_GAMEDATA_OLD expect a1 range < 262
+250: spawn n enemy NODMilitantSquad at 1640 1000 facing 180
+250: n stance HOLD_FIRE
+255: member n1 n 1
+255: n1 stance HOLD_FIRE
+256: n1 stop
+256: n stop
+700: ifr4new GGC_CC3_GAMEDATA_OLD expect n1 gone
+700: ifr4old GGC_CC3_GAMEDATA_OLD expect n1 healthpct = 100
+710: quit

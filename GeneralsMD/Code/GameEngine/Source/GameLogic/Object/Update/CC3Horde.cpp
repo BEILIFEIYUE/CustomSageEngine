@@ -49,6 +49,7 @@
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 
@@ -1472,6 +1473,16 @@ Bool CC3HordeTransportContain::isSquadMember(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
+/// status 58 of whoever is in a building or a vehicle for squads, a squad or a member of one alike: the longer range of
+/// SageUnitAISettings (buildings 61751F, 62E245, 65ECAC; vehicles 653F7A, 649589)
+static void markInside(Object *obj, Bool in)
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_GAMEDATA_OLD");
+	if (obj != nullptr && Sage::currentGame() == Sage::Game::TiberiumWars && !(old != nullptr && old[0] == '1'))
+		RA3WeaponStatuses::setByEngine(obj, "INSIDE_GARRISON", in);
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt CC3HordeTransportContain::getContainCount() const
 {
 	return countWithoutMembers(getContainList());
@@ -1482,6 +1493,7 @@ void CC3HordeTransportContain::onContaining( Object *obj, Bool wasSelected )
 {
 	// (a member takes TransportSlotCount - 1 = 0 extra slots, and is not counted: its squad takes the slots)
 	TransportContain::onContaining( obj, wasSelected );
+	markInside( obj, TRUE );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersIn(getObject());
 	else if (CC3HordeContain *squad = CC3HordeContain::of(CC3HordeMemberUpdate::squadOf(obj)))
@@ -1534,6 +1546,7 @@ void CC3HordeTransportContain::exitObjectViaDoor( Object *exitObj, ExitDoorType 
 void CC3HordeTransportContain::onRemoving( Object *obj )
 {
 	TransportContain::onRemoving( obj );
+	markInside( obj, FALSE );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersOut(getObject());
 }
@@ -1602,6 +1615,7 @@ UnsignedInt CC3HordeGarrisonContain::getContainCount() const
 void CC3HordeGarrisonContain::onContaining( Object *obj, Bool wasSelected )
 {
 	GarrisonContain::onContaining( obj, wasSelected );
+	markInside( obj, TRUE );
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))
 		horde->membersIn(getObject());
 	else if (CC3HordeContain *squad = CC3HordeContain::of(CC3HordeMemberUpdate::squadOf(obj)))
@@ -1650,6 +1664,7 @@ void CC3HordeGarrisonContain::onRemoving( Object *obj )
 	// (a squad out: the building is empty by its count already; its members out after it, each one leaving it empty
 	// again: GarrisonContain gives it back to its own team each time, the one it noted again, no harm)
 	GarrisonContain::onRemoving( obj );
+	markInside( obj, FALSE );
 	// (6660D1)
 	m_exitBusyUntil = TheGameLogic->getFrame() + getCC3HordeGarrisonContainModuleData()->m_exitDelay;
 	if (CC3HordeContain *horde = CC3HordeContain::of(obj))

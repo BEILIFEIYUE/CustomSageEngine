@@ -28,6 +28,7 @@
 #include "Common/SageSettings/SageCameraSettings.h"
 #include "Common/SageSettings/SageMultiplayerSettings.h"
 #include "Common/SageSettings/SageSettingsSource.h"
+#include "Common/SageSettings/SageUnitAISettings.h"
 #include "Common/RA3Profile.h"
 #include "Common/RA3Tutorial.h"
 
@@ -7169,6 +7170,7 @@ void RA3Game::importGameData()
 	                       iniFactions ? &playerTemplateIni : nullptr, iniFactions ? &gameDataIni : nullptr);
 	for (const std::string &n : gd.notes)
 		say("game data: %s", n.c_str());
+	SageUnitAISettings::get().setFromGameDataIni(gd.gameData);
 	if (!SageCameraSettings::get().isLoaded())
 	{
 		SageCameraSettings::get().setFromGameDataIni(gd.camera);
