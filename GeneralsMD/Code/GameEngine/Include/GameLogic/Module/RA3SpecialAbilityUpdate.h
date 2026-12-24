@@ -285,6 +285,10 @@ public:
 	/// it around initiateIntentToDoSpecialPower; INVALID_ANGLE otherwise): the way the building a nanocore becomes faces
 	static Real s_orderAngle;
 
+protected:
+	/// (Command & Conquer 3) it has triggered: at that object (nullptr: none), at that place
+	virtual void onTriggered( Object *target, const Coord3D &at ) { (void)target; (void)at; }
+
 private:
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
 	             STATE_LAND,	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)

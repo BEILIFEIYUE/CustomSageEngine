@@ -515,6 +515,16 @@ bool hasHordeMembers(const TokenObject &t)
 	return false;
 }
 
+/// Command & Conquer 3's stored teleport by its own modules (cc3TeleportModule). GGC_CC3_TELEPORT_OLD=1: Red Alert 3's
+/// chronosphere ones, which do nothing with its data
+static bool cc3TeleportOn()
+{
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_TELEPORT_OLD");
+	return !(old != nullptr && old[0] == '1');
+}
+static std::string abilityOptionsLine(const TokenObject &m);
+static std::string ra3ParalyzeAbortLine(const TokenObject &m);
+
 class Importer
 {
 public:
@@ -610,6 +620,8 @@ private:
 	/// Kane's Wrath's StoreObjectsSpecialPowerUpdate, TeleportToCasterSpecialPower: the Mastermind's teleport)
 	bool chronoPower(const TokenObject &t, uint32_t spId)
 	{
+		if (sage2Game() && cc3TeleportOn())
+			return false;	// (its plain SpecialPower module is one like any other's)
 		if (!structuredGame(currentGame()) || !spId)
 			return false;
 		for (const TokenObject &m : t.list("Behaviors"))
@@ -725,6 +737,7 @@ private:
 	std::string powerFilter(uint32_t spId);
 	/// a behaviour of Command & Conquer 3's that has its own module (or none yet); false: not one of those
 	bool cc3Sage2Module(std::string &behaviors, const TokenObject &m);
+	bool cc3TeleportModule(std::string &behaviors, const TokenObject &m);
 	/// the line that has Red Alert 3's ActivateModuleSpecialAbilityUpdate use that module's power at its target; "": none
 	std::string ra3MindChain(const TokenObject &t, const TokenObject &m);
 	std::string powerTargets(uint32_t spId);
@@ -4651,6 +4664,56 @@ std::string Importer::ra3MindChain(const TokenObject &t, const TokenObject &m)
 	return std::string();
 }
 
+/// Command & Conquer 3's two powers of a teleport (CC3StoreObjectsSpecialPower, 631AB1; CC3TeleportToCasterSpecialPower,
+/// 660922); of Red Alert 3's data the second (RA3TeleportToCasterSpecialPower, 7CAE30: none of its own units has it; its
+/// StoreObjectsSpecialPower is the chronosphere's, as it was). GGC_RA3_TELEPORT_CASTER_OLD=1: not read, as before
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+bool Importer::cc3TeleportModule(std::string &behaviors, const TokenObject &m)
+{
+	const bool store = m.isType("StoreObjectsSpecialPower");
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_TELEPORT_CASTER_OLD");
+	if ((!store && !m.isType("TeleportToCasterSpecialPower")) || !sage2Game() ||
+	    !(structuredGame(currentGame()) ? cc3TeleportOn() : !store && !(old != nullptr && old[0] == '1')))
+		return false;
+	const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
+	if (!spId)
+	{
+		res.skipped.push_back(std::string("Behaviors/") + (store ? "StoreObjectsSpecialPower" : "TeleportToCasterSpecialPower") + " (no template)");
+		return true;
+	}
+	auto ms = [&](const char *field) { return num(roundf(m.getFloat(field) * 1000)); };
+	const std::string name = store ? "CC3StoreObjectsSpecialPower" : "RA3TeleportToCasterSpecialPower";	// (CC3Modules: its CC3 class)
+	behaviors += "  Behavior = " + name + " ModuleTag_" + name + std::to_string(spId) + "\n";
+	behaviors += ra3ParalyzeAbortLine(m);
+	behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
+	behaviors += abilityOptionsLine(m);
+	behaviors += "    StartAbilityRange = " + num(m.getFloat("StartAbilityRange", 10000000.0f)) + "\n";
+	if (m.has("FaceTarget") && !m.getBool("FaceTarget", true))
+		behaviors += "    FaceTarget = No\n";
+	behaviors += "    UnpackTime = " + ms("UnpackTime") + "\n";
+	behaviors += "    PackTime = " + ms("PackTime") + "\n";
+	if (const Asset *snd = m.getRef("TriggerSound"))
+		behaviors += std::string("    TriggerSound = ") + snd->instanceName() + "\n";
+	behaviors += chainedPower(m);
+	if (store)
+		behaviors += "    CC3Radius = " + num(m.getFloat("Radius")) + "\n";
+	else
+	{
+		behaviors += "    TeleportMinRadius = " + num(m.getFloat("MinDestinationRadius")) + "\n";
+		behaviors += "    TeleportMaxRadius = " + num(m.getFloat("MaxDestinationRadius")) + "\n";
+		if (const Asset *fx = ref(m, "TriggerFX", "FXList"))
+			behaviors += "    TeleportTriggerFX = " + fxList(*fx) + "\n";
+		if (const Asset *fx = ref(m, "TargetFX", "FXList"))
+			behaviors += "    TeleportTargetFX = " + fxList(*fx) + "\n";
+		if (m.getBool("KillObjectsIfPlacedInBadSpot"))
+			behaviors += "    TeleportKillInBadSpot = Yes\n";
+	}
+	behaviors += "  End\n";
+	return true;
+}
+
 /// Command & Conquer 3's Tiberium fields, their crystals and its refineries' docks (CC3TiberiumFieldBehavior,
 /// CC3TiberiumCrystalBehavior, CC3SupplyCenterDockUpdate): their fields as they are, times in seconds
 #if defined(_MSC_VER)
@@ -4662,6 +4725,8 @@ bool Importer::cc3Sage2Module(std::string &behaviors, const TokenObject &m)
 	const char *mindOld = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
 	if (m.isType("TemporaryOwnerSpecialPower") && !(mindOld && mindOld[0] == '1'))
 		return false;
+	if (cc3TeleportModule(behaviors, m))
+		return true;
 	for (const char *k : {"TemporaryOwnerSpecialPower", "CombineSpecialPower", "UncombineSpecialPower"})
 		if (m.isType(k))
 		{
@@ -11622,7 +11687,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 				}
 			}
 		}
-		else if (structuredGame(currentGame()) && sage2Game() && cc3Sage2Module(behaviors, m))
+		else if (sage2Game() && (structuredGame(currentGame()) ? cc3Sage2Module(behaviors, m) : cc3TeleportModule(behaviors, m)))
 		{
 			// (Command & Conquer 3's own modules over Red Alert 3's; one branch: the compiler's limit of nested blocks)
 		}
@@ -18044,6 +18109,8 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 	    ms.className == "RA3ProjectileReplaceSelfSpecialAbility" ||
 	    ms.className == "RA3AssembleStructureSpecialAbilityUpdate" ||
 	    ms.className == "RA3DominateEnemySpecialPower" ||
+	    ms.className == "CC3StoreObjectsSpecialPower" ||
+	    ms.className == "RA3TeleportToCasterSpecialPower" ||
 	    ms.className == "RA3BeamSpecialAbilityUpdate")
 	{
 		auto sa = std::make_shared<BinarySpecialAbilityUpdateSpec>();
@@ -18122,6 +18189,12 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 			else if (k == "BeamDamageInterval") { sa->hasBeamDamageInterval = true; sa->beamDamageIntervalMs = parseU32Ms(toks[2]); }
 			else if (k == "BeamOptions") sa->beamOptions = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 			else if (k == "BeamLaserIds") { for (size_t i = 2; i < toks.size(); ++i) sa->beamLaserIds.push_back(atoi(toks[i].c_str())); }
+			else if (k == "CC3Radius") sa->cc3Radius = (float)atof(toks[2].c_str());
+			else if (k == "TeleportMinRadius") sa->teleportMinRadius = (float)atof(toks[2].c_str());
+			else if (k == "TeleportMaxRadius") sa->teleportMaxRadius = (float)atof(toks[2].c_str());
+			else if (k == "TeleportTriggerFX") sa->teleportTriggerFX = toks[2];
+			else if (k == "TeleportTargetFX") sa->teleportTargetFX = toks[2];
+			else if (k == "TeleportKillInBadSpot") sa->teleportKillInBadSpot = parseYesNoBool(toks[2]);
 			else if (k == "BeamDissipateWhenTargetDead") sa->beamDissipateOnDead = parseYesNoBool(toks[2]);
 			else if (k == "MinimumUnpackTime") { sa->hasMinimumUnpackTime = true; sa->minimumUnpackTimeMs = parseU32Ms(toks[2]); }
 			else return false;

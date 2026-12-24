@@ -36,6 +36,16 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24：CC3 主脑传送照原版；红警 3 先有 RA3TeleportToCasterSpecialPower
+
+- **现象**：主脑把圈里的单位送走后，单位按出发时的相对位置落下；原版是各自找一个目标点附近的位置，背对目标点。以前靠红警 3 超时空传送仪的模块代读，它对 CC3 的数据不起作用。
+- **证据**：记下单位 0x631AB1；放下单位 0x660922、0x6606EA（以目标点为中心，在 MinDestinationRadius 到 MaxDestinationRadius 之间找位置，朝外）；小队 0x6271B2 → 0x62DCBF（重新排位，队员直接落在自己的位置上）。红警 3 1.12 里同名模块是 0x7CAE30，它自己的单位都不用。
+- **修改**：`CC3StoreObjectsSpecialPower`（新）、`RA3TeleportToCasterSpecialPower`（新，先按红警 3 写）、`CC3TeleportToCasterSpecialPower`（继承它）；`RA3SpecialAbilityUpdate` 加 `onTriggered` 钩子；导入器 `cc3TeleportModule`。内存池 990。
+- **开关**：GGC_CC3_TELEPORT_OLD、GGC_RA3_TELEPORT_CASTER_OLD，设 1 和以前一样。
+- **没做**：传送时的催化伤害（待办 CC3-TELE-1）。
+- **验证**：将军 5 个回放 0 差；cc3_mastermind 38/38（改了传送后位置的期望，见代批期望清单；以前 5 个不过）；CC3 31 个场景里只有 cc3_mastermind、cc3_teleport 的 CRC 变（后者是队员精确落位），红警 3 典型 12 个相同；开关全设 1 时两个场景和改动前相同。
+- **遗留**：cc3_teleport 的 23、34 行（火鹰没瞬移过去、闪电兵第二次闪现的过程）改动前就不过，待查。
+
 ## 2026-12-24：红警 3 科技线：什么时候不画，照原版
 
 - **现象**：盟军基地正在变卖时，选中工厂或基地看不到科技线；基地被 EMP 瘫痪或冻住时线还在。

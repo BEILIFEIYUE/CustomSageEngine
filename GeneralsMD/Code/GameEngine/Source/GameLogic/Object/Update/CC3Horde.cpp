@@ -841,6 +841,11 @@ Bool CC3HordeContain::takesSquads(const Object *container)
 //-------------------------------------------------------------------------------------------------
 void CC3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 {
+	// (62DCBF, from 6271B2) places taken anew, then each member at its place as it is
+	const char *old = GGC_LOGIC_ENV("GGC_CC3_TELEPORT_OLD");
+	const Bool exact = hordeFormOn() && !(old != nullptr && old[0] == '1');
+	if (exact)
+		rerank();
 	for (const Slot &slot : m_members)
 	{
 		Object *member = TheGameLogic->findObjectByID(slot.id);
@@ -848,7 +853,9 @@ void CC3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 			continue;
 		Coord3D place = placeAt(to, slot.place, heading);
 		AIUpdateInterface *mai = member->getAI();
-		if (mai != nullptr)
+		if (exact)
+			place.z = TheTerrainLogic->getGroundHeight(place.x, place.y);
+		else if (mai != nullptr)
 			TheAI->pathfinder()->adjustToPossibleDestination(member, mai->getPathfindLocoProps(), &place);
 		member->setPosition(&place);
 		member->setOrientation(heading);

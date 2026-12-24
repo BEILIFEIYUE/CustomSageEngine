@@ -1340,6 +1340,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::update()
 				else
 					next->doSpecialPower(0);
 			}
+		onTriggered( target, aim );
 		--s_ownCalls;	// (S-A2, K)
 		// (multi-game 1.3.17a) a teleport: there now
 		if (d->m_teleport)

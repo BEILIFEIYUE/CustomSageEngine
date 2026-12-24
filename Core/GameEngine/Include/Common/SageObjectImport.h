@@ -1744,6 +1744,12 @@ struct BinarySpecialAbilityUpdateSpec
 	bool hasBeamDamageInterval = false;
 	uint32_t beamDamageIntervalMs = 0;
 	uint32_t beamOptions = 0;
+	float cc3Radius = 0.0f;	// (CC3StoreObjectsSpecialPower, RA3TeleportToCasterSpecialPower)
+	float teleportMinRadius = 0.0f;
+	float teleportMaxRadius = 0.0f;
+	std::string teleportTriggerFX;
+	std::string teleportTargetFX;
+	bool teleportKillInBadSpot = false;
 	std::vector<int> beamLaserIds;
 	bool beamDissipateOnDead = false;
 	bool hasMinimumUnpackTime = false;

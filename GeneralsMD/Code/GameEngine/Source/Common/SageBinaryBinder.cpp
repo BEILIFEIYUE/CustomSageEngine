@@ -97,6 +97,9 @@
 #include "GameLogic/Module/CC3ShieldBody.h"
 #include "GameLogic/Module/CC3SuppressionUpdate.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
+#include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3TeleportToCasterSpecialPower.h"
+#include "GameLogic/Module/CC3TeleportToCasterSpecialPower.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3Tiberium.h"
 #include "GameLogic/Module/CC3TransportPowers.h"
@@ -6159,6 +6162,19 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				sa->m_beamDissipateOnDead = src.beamDissipateOnDead ? TRUE : FALSE;
 				if (src.hasMinimumUnpackTime)
 					sa->m_minimumUnpackTime = msToFramesDuration(src.minimumUnpackTimeMs);
+				if (ms.className == "CC3StoreObjectsSpecialPower")
+					static_cast<CC3StoreObjectsSpecialPowerModuleData *>(sa)->m_radius = iniQuantizeNum(src.cc3Radius);
+				else if (ms.className == "RA3TeleportToCasterSpecialPower")
+				{
+					RA3TeleportToCasterSpecialPowerModuleData *tp = static_cast<RA3TeleportToCasterSpecialPowerModuleData *>(sa);
+					tp->m_minRadius = iniQuantizeNum(src.teleportMinRadius);
+					tp->m_maxRadius = iniQuantizeNum(src.teleportMaxRadius);
+					tp->m_killInBadSpot = src.teleportKillInBadSpot ? TRUE : FALSE;
+					if (!src.teleportTriggerFX.empty() && TheSageFXListStore)
+						tp->m_triggerFX = TheSageFXListStore->findFXList(src.teleportTriggerFX.c_str());
+					if (!src.teleportTargetFX.empty() && TheSageFXListStore)
+						tp->m_targetFX = TheSageFXListStore->findFXList(src.teleportTargetFX.c_str());
+				}
 				break;
 			}
 			case Sage::BinaryModuleSpec::MOD_SPECIAL_POWER_MODULE:

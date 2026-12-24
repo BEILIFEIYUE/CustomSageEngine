@@ -337,6 +337,9 @@
 #include "GameLogic/Module/CC3TunnelContain.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3TemporaryOwnerSpecialPowerModule.h"
+#include "GameLogic/Module/CC3StoreObjectsSpecialPower.h"
+#include "GameLogic/Module/RA3TeleportToCasterSpecialPower.h"
+#include "GameLogic/Module/CC3TeleportToCasterSpecialPower.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
 #include "GameLogic/Module/CC3Combine.h"
 #include "GameLogic/Module/CC3Tiberium.h"
@@ -958,6 +961,9 @@ void ModuleFactory::init()
 	addModule( CC3TunnelContain );
 	addModule( CC3TemporaryOwnerSpecialPower );
 	addModule( CC3TemporaryOwnerSpecialPowerModule );
+	addModule( CC3StoreObjectsSpecialPower );
+	addModule( RA3TeleportToCasterSpecialPower );
+	addModule( CC3TeleportToCasterSpecialPower );
 	addModule( RA3TemporaryOwnerSpecialPower );
 	addModule( CC3CombineUpdate );
 	addModule( CC3UncombineSpecialPower );
