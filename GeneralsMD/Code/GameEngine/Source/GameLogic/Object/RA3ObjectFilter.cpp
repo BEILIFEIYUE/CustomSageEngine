@@ -55,7 +55,7 @@ Bool sameFilterThingName(const AsciiString &filterThing, const AsciiString &vict
 {
 	if (filterThing.compareNoCase(victimName) == 0)
 		return TRUE;
-	if (!Sage::isDualRauMode())
+	if (!Sage::isDualMode())
 		return FALSE;
 	const std::string a = Sage::dataObjectName(filterThing.str());
 	const std::string b = Sage::dataObjectName(victimName.str());

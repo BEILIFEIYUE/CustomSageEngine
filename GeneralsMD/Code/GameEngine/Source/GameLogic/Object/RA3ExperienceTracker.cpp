@@ -81,6 +81,7 @@ void applyTemplateModelConditions(Object *obj, const RA3ExperienceLevelTemplate 
 	const Sage::EnumName *mcNames =
 		(tmpl->getGame() == Sage::Game::Uprising) ? Sage::Enums::Uprising::ModelConditionNames
 		: (tmpl->getGame() == Sage::Game::RedAlert3) ? Sage::Enums::RedAlert3::ModelConditionNames
+		: (tmpl->getGame() == Sage::Game::TiberianTwilight) ? Sage::Enums::TiberianTwilight::ModelConditionNames
 		: Sage::ModelConditionNames;
 	const std::vector<UnsignedInt> &words = tmpl->getModelConditions();
 	for (size_t w = 0; w < words.size(); ++w)

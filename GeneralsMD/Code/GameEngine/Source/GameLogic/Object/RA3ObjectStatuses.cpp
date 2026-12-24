@@ -89,9 +89,16 @@ static const Sage::EnumName RAU_EXTRA_OBJECT_STATUSES[] =
 	{ 0, nullptr }
 };
 
+/// Red Alert 3's numbers in its own games and for the second game of a dual load (its names are looked up while it is the
+/// current game, the statuses are read while Red Alert 3 is)
+static Bool ra3StatusNumbers()
+{
+	return Sage::isRedAlert3Family() || Sage::inDualGame();
+}
+
 static const Sage::EnumName *canonicalObjectStatusTable()
 {
-	return Sage::isRedAlert3Family() ? Sage::Enums::RedAlert3::ObjectStatusNames : Sage::ObjectStatusNames;
+	return ra3StatusNumbers() ? Sage::Enums::RedAlert3::ObjectStatusNames : Sage::ObjectStatusNames;
 }
 
 struct StatusTables
@@ -109,7 +116,7 @@ struct StatusTables
 		for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
 			if (e->value >= 0 && e->value < MAX_STATUSES)
 				engineBit[e->value] = ObjectStatusMaskType::getSingleBitFromName(e->name);
-		if (Sage::isRedAlert3Family())
+		if (ra3StatusNumbers())
 		{
 			for (const Sage::EnumName *e = RAU_EXTRA_OBJECT_STATUSES; e->name; ++e)
 				engineBit[e->value] = ObjectStatusMaskType::getSingleBitFromName(e->name);
@@ -183,7 +190,7 @@ static Bool abilityWeaponSetOn()
 
 static const char *statusNameOf(Int index)
 {
-	if (Sage::isRedAlert3Family())
+	if (ra3StatusNumbers())
 	{
 		if (index == RAU_STATUS_IS_FLEEING)
 			return "IS_FLEEING";
@@ -360,7 +367,7 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 	for (const Sage::EnumName *e = canonicalObjectStatusTable(); e->name; ++e)
 		if (stricmp(e->name, status) == 0)
 			return e->value;
-	if (Sage::isRedAlert3Family())
+	if (ra3StatusNumbers())
 	{
 		if (stricmp(status, "IS_FLEEING") == 0)
 			return RAU_STATUS_IS_FLEEING;

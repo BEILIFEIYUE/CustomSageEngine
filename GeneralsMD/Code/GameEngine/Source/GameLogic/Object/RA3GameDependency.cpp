@@ -191,7 +191,7 @@ void RA3GameDependency::initFromTokenObject(const Sage::TokenObject &dep, Sage::
 
 	Sage::ScopedGame sg(game);
 	const std::string prefix = Sage::definitionPrefix();
-	SageAssetManager *mgr = (game == Sage::Game::Uprising && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *mgr = SageAssetManager::forGame(game);
 	auto findAsset = [&](const char *type, uint32_t id) -> const Sage::Asset *
 	{
 		if (!id)

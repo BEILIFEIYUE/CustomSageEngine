@@ -4395,9 +4395,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 				RA3GameDependency::clearForTemplate(objKey);
 				RA3GameDependency dep;
 				bool hasDirectDep = false;
-				SageAssetManager *mgr = (objGame == Sage::Game::Uprising && TheRauAssetManager)
-					? TheRauAssetManager
-					: TheSageAssetManager;
+				SageAssetManager *mgr = SageAssetManager::forGame(objGame);
 				const std::string rawObjName = Sage::dataObjectName(item.name.c_str());
 				const Sage::Asset *objAsset = mgr ? mgr->find("GameObject", rawObjName.c_str()) : nullptr;
 				if (!objAsset && SageAssetManager::mapManager())

@@ -72,19 +72,19 @@ bool logBeams()
 
 bool isRauDraw(const AsciiString &s)
 {
-	return TheRauAssetManager != nullptr && _strnicmp(s.str(), "RAU:", 4) == 0;
+	return TheRauAssetManager != nullptr && Sage::isDualDrawTag(s.str());
 }
 
 bool isUprisingDraw(const AsciiString &s)
 {
-	return isRauDraw(s) || (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::Uprising);
+	return (isRauDraw(s) && Sage::isDualRauMode()) || (TheSageAssetManager != nullptr && TheSageAssetManager->game() == Sage::Game::Uprising);
 }
 
 uint32_t idOf(const AsciiString &s)
 {
 	if (s.isEmpty())
 		return 0;
-	const char *p = _strnicmp(s.str(), "RAU:", 4) == 0 ? s.str() + 4 : s.str();
+	const char *p = Sage::drawObjectName(s.str());
 	if (p[0] == '#')
 		return (uint32_t)strtoul(p + 1, nullptr, 16);
 	return Sage::instanceHash(p);

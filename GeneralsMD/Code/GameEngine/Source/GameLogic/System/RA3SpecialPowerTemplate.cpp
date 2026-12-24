@@ -182,7 +182,7 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	if (!t.isStructure())
 		return FALSE;
 
-	SageAssetManager *mgr = (game == Sage::Game::Uprising && TheRauAssetManager) ? TheRauAssetManager : TheSageAssetManager;
+	SageAssetManager *mgr = SageAssetManager::forGame(game);
 
 	m_game = game;
 	m_instanceId = asset.instanceId;
@@ -545,7 +545,7 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplateByA
 	auto it = m_byGameAndAssetId.find(makeInstKey(game, instanceId));
 	if (it != m_byGameAndAssetId.end())
 		return it->second;
-	const Sage::Game alt = (game == Sage::Game::Uprising) ? Sage::Game::RedAlert3 : Sage::Game::Uprising;
+	const Sage::Game alt = (game == Sage::dualGame()) ? Sage::Game::RedAlert3 : Sage::dualGame();
 	it = m_byGameAndAssetId.find(makeInstKey(alt, instanceId));
 	return it != m_byGameAndAssetId.end() ? it->second : nullptr;
 }
@@ -555,8 +555,8 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplate(co
 {
 	if (!name || !*name)
 		return nullptr;
-	if (Sage::isDualRauEngineName(name))
-		preferredGame = Sage::Game::Uprising;
+	if (Sage::isDualEngineName(name))
+		preferredGame = Sage::dualGame();
 
 	const std::string low = toLowerStr(name);
 	auto it = m_byLowerName.find(low);
@@ -567,9 +567,9 @@ const RA3SpecialPowerTemplate *RA3SpecialPowerStore::findSpecialPowerTemplate(co
 	}
 
 	const std::string stripped = Sage::stripDefinitionPrefix(name);
-	if (preferredGame == Sage::Game::Uprising && Sage::isDualRauMode())
+	if (Sage::isDualMode() && preferredGame == Sage::dualGame())
 	{
-		auto itRau = m_byLowerName.find(toLowerStr(("RAU_" + stripped).c_str()));
+		auto itRau = m_byLowerName.find(toLowerStr((std::string(Sage::dualTag()) + "_" + stripped).c_str()));
 		if (itRau != m_byLowerName.end())
 			return itRau->second;
 	}

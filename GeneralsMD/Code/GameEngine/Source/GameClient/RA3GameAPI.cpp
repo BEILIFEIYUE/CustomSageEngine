@@ -489,9 +489,9 @@ Player *localPlayer()
 
 Sage::Game gameForPlayerOrName(const Player *p, const char *name = nullptr)
 {
-	if (name && (Sage::isDualRauEngineName(name) || Sage::isDualRauSide(name)))
-		return Sage::Game::Uprising;
-	if (Sage::isDualRauMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
+	if (name && (Sage::isDualEngineName(name) || Sage::isDualRauSide(name)))
+		return Sage::dualGame();
+	if (Sage::isDualMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
 		return TheSageAssetManager->game();
 	if (p && Sage::isDualRauSide(p->getSide().str()))
 		return Sage::Game::Uprising;

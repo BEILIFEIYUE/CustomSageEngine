@@ -118,8 +118,8 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 		return FALSE;
 
 	const bool isDualSecondary = (TheRauAssetManager != nullptr && mgr == TheRauAssetManager);
-	const std::string prefix = isDualSecondary ? "RAU:RA3_" : "RA3_";
-	const std::string modPrefix = isDualSecondary ? "RAU:" : "";
+	const std::string prefix = isDualSecondary ? (Sage::isDualCC4Mode() ? "CC4_" : "RAU:RA3_") : "RA3_";
+	const std::string modPrefix = isDualSecondary ? std::string(Sage::dualTag()) + ":" : std::string();
 
 	m_name = asset.instanceName();
 	m_instanceId = asset.instanceId;

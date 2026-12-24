@@ -157,6 +157,7 @@ void RA3ArmorTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game)
 	const Sage::EnumName *damageNames =
 		(game == Sage::Game::Uprising) ? Sage::Enums::Uprising::DamageTypeNames
 		: (game == Sage::Game::RedAlert3) ? Sage::Enums::RedAlert3::DamageTypeNames
+		: (game == Sage::Game::TiberianTwilight) ? Sage::Enums::TiberianTwilight::DamageTypeNames
 		: Sage::DamageTypeNames;
 	m_defaultRaw = t.getFloat("Default", 1.0f);
 	m_defaultPct = quantizePercent(m_defaultRaw);

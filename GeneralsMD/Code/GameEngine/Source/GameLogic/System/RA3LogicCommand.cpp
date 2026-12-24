@@ -101,7 +101,7 @@ const char *stripCommandButtonPrefix(const char *name, Bool *outIsRau)
 		*outIsRau = FALSE;
 	if (!name)
 		return "";
-	if (_strnicmp(name, "RAUCB_", 6) == 0)
+	if (_strnicmp(name, "RAUCB_", 6) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4CB_", 6) == 0))
 	{
 		if (outIsRau)
 			*outIsRau = TRUE;
@@ -109,7 +109,7 @@ const char *stripCommandButtonPrefix(const char *name, Bool *outIsRau)
 	}
 	if (_strnicmp(name, "RA3CB_", 6) == 0)
 		return name + 6;
-	if (_strnicmp(name, "RAU_", 4) == 0)
+	if (_strnicmp(name, "RAU_", 4) == 0 || (Sage::isDualCC4Mode() && _strnicmp(name, "CC4_", 4) == 0))
 	{
 		if (outIsRau)
 			*outIsRau = TRUE;
@@ -379,7 +379,7 @@ const RA3LogicCommand *RA3LogicCommandStore::findLogicCommand(const char *name, 
 
 	Bool isRau = FALSE;
 	const char *raw = stripCommandButtonPrefix(name, &isRau);
-	const Sage::Game wantGame = isRau ? Sage::Game::Uprising : preferredGame;
+	const Sage::Game wantGame = isRau ? (Sage::isDualMode() ? Sage::dualGame() : Sage::Game::Uprising) : preferredGame;
 	const UnsignedInt id = Sage::instanceHash(raw);
 	if (const RA3LogicCommand *byGame = findLogicCommandById(id, wantGame))
 		return byGame;

@@ -1,0 +1,33 @@
+# CC4 package 1 (2026-12-24): Red Alert 3 and Tiberian Twilight loaded together; four of Tiberian Twilight's units stand
+# on a Red Alert 3 map beside a Red Alert 3 tank. Their names carry the prefix CC4_ (Common/SageGame.h). The values are the
+# compiled data's (data\static.manifest, E2): ActiveBody MaxHealth 350 / 1700 / 150 / 450.
+# Map: -ra3game <RA3> -cc4game <CC4> -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay);
+#   without graphics: -headless -noFPSLimit.
+
+0: anchor at 1520 1980
+0: spawn rt me AlliedAntiVehicleVehicleTech1 near start -400 -150 facing 0
+0: spawn a me CC4_GDIVehicleA near start -300 -150 facing 0
+0: spawn d me CC4_GDIVehicleD near start -200 -150 facing 0
+0: spawn j me CC4_GDIInfantryJ near start -120 -150 facing 0
+0: spawn n me CC4_NODVehicleA near start -40 -150 facing 0
+0: everyone stance HOLD_FIRE
+2: report rt a d j n
+2: expect a health = 350
+2: expect d health = 1700
+2: expect j health = 150
+2: expect n health = 450
+# (with a window: the picture <VK8_DUMP_DIR>\cc4_dual_stand.bmp)
+2: camera near d -40 -40
+2: measure a
+2: measure n
+80: shot cc4_dual_stand
+90: report rt a d j n
+90: expect rt alive
+90: expect a alive
+90: expect d alive
+90: expect j alive
+90: expect n alive
+90: expect a displacement < 5
+90: expect n displacement < 5
+90: expect a land
+100: quit

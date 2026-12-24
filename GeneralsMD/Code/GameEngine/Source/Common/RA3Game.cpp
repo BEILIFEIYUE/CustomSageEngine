@@ -951,7 +951,7 @@ void importEvaEvents()
 		break;
 	}
 	say("announcements: %u (%u sounds by side); for the engine's:%s", events, sides, mapped.empty() ? " none" : mapped.c_str());
-	if (TheRauAssetManager != nullptr)
+	if (TheRauAssetManager != nullptr && Sage::isDualRauMode())
 	{
 		Sage::ScopedGame sg(TheRauAssetManager->game());
 		std::vector<std::string> rauNotes;
@@ -7329,7 +7329,7 @@ void RA3Game::importGameData()
 	    " production speed %.2f..%.2f, sell %.0f%%", Sage::gameName(Sage::currentGame()),
 	    (unsigned)g_startingBuildings.size(), SageCameraSettings::get().isLoaded() ? "" : "; no CameraSettings",
 	    TheGlobalData->m_MinLowEnergyProductionSpeed, TheGlobalData->m_MaxLowEnergyProductionSpeed, TheGlobalData->m_sellPercentage * 100);
-	if (TheRauAssetManager != nullptr)
+	if (TheRauAssetManager != nullptr && Sage::isDualRauMode())
 	{
 		Sage::ScopedGame sg(TheRauAssetManager->game());
 		// (its settings assets are not read: one game's at a time, the first's)
@@ -7494,21 +7494,24 @@ void loadRA3StandaloneStoresFrom(SageAssetManager *mgr)
 		TheRA3AttributeModifierStore->loadFromAssetManager(mgr);
 	if (TheRA3ExperienceLevelStore)
 		TheRA3ExperienceLevelStore->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTechStore)
+	// (CC4 package 1) Tiberian Twilight beside Red Alert 3 brings its objects only, no faction: its player templates and
+	// techs stay out
+	const bool factions = !(Sage::isDualCC4Mode() && mgr == TheRauAssetManager);
+	if (TheRA3PlayerTechStore && factions)
 		TheRA3PlayerTechStore->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTechRankStore)
+	if (TheRA3PlayerTechRankStore && factions)
 		TheRA3PlayerTechRankStore->loadFromAssetManager(mgr);
 	if (TheRA3UpgradeCenter)
 		TheRA3UpgradeCenter->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTechUpgradeBindingStore)
+	if (TheRA3PlayerTechUpgradeBindingStore && factions)
 		TheRA3PlayerTechUpgradeBindingStore->loadFromAssetManager(mgr);
-	if (TheRA3RedAlertTemplateStore)
+	if (TheRA3RedAlertTemplateStore && factions)
 		TheRA3RedAlertTemplateStore->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTemplateStore)
+	if (TheRA3PlayerTemplateStore && factions)
 		TheRA3PlayerTemplateStore->loadFromAssetManager(mgr);
-	if (TheRA3PurchasePlayerTechButtonTemplateStore)
+	if (TheRA3PurchasePlayerTechButtonTemplateStore && factions)
 		TheRA3PurchasePlayerTechButtonTemplateStore->loadFromAssetManager(mgr);
-	if (TheRA3PlayerTechStoreTemplateStore)
+	if (TheRA3PlayerTechStoreTemplateStore && factions)
 		TheRA3PlayerTechStoreTemplateStore->loadFromAssetManager(mgr);
 	if (TheRA3SpecialPowerStore)
 		TheRA3SpecialPowerStore->loadFromAssetManager(mgr);
@@ -7552,7 +7555,7 @@ void RA3Game::importObjects()
 		for (const std::string &n : scenarioObjects())
 			if (!findThing(n.c_str()))
 			{
-				if (TheRauAssetManager != nullptr && Sage::isDualRauEngineName(n.c_str()))
+				if (TheRauAssetManager != nullptr && Sage::isDualEngineName(n.c_str()))
 				{
 					const std::string raw = Sage::dataObjectName(n.c_str());
 					if (std::find(rauNames.begin(), rauNames.end(), raw) == rauNames.end())
@@ -7806,7 +7809,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		{
 			if (TheThingFactory->findTemplate(eng.c_str(), FALSE))
 				continue;
-			if (TheRauAssetManager && Sage::isDualRauEngineName(eng.c_str()))
+			if (TheRauAssetManager && Sage::isDualEngineName(eng.c_str()))
 				rauRaw.insert(Sage::dataObjectName(eng.c_str()));
 			else
 				primaryRaw.insert(Sage::dataObjectName(eng.c_str()));

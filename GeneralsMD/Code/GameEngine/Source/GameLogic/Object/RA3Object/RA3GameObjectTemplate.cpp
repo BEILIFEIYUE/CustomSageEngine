@@ -348,7 +348,8 @@ void RA3GameObjectTemplate::addWeaponSlot( const WeaponSlotSpec &spec, Int maxEn
 //-------------------------------------------------------------------------------------------------
 void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 {
-	m_hasKindOf = Sage::isRedAlert3Family();
+	// (CC4 package 1) beside Red Alert 3 the second game's objects get Red Alert 3's bits, by name (a KindOf it has not: none)
+	m_hasKindOf = Sage::isRedAlert3Family() || Sage::inDualGame();
 	m_kindOfExtra = 0;
 	for (UnsignedInt &word : m_kindOf)
 		word = 0;
@@ -370,7 +371,7 @@ void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 {
 	if (!name)
 		return -1;
-	if (Sage::isRedAlert3Family())
+	if (Sage::isRedAlert3Family() || Sage::inDualGame())
 	{
 		for (const Sage::EnumName *e = Sage::Enums::RedAlert3::KindOfNames; e->name; ++e)
 			if (strcmp(e->name, name) == 0)

@@ -579,6 +579,7 @@ public:
 	AsciiString m_modBIG;
 	AsciiString m_ra3GameDir;	///< -ra3game: Red Alert 3 installation folder (see SageAssetManager.h)
 	AsciiString m_rauGameDir;	///< -raugame: Red Alert 3 Uprising installation folder (standalone or dual-loaded with -ra3game)
+	AsciiString m_cc4GameDir;	///< -cc4game: Tiberian Twilight installation folder, dual-loaded with -ra3game (its objects on Red Alert 3's maps)
 	AsciiString m_ra3AptDir;	///< -ra3apt: read-only RA3 installation folder for multiplayer Apt.big fallback in pure -raugame
 	AsciiString m_ra3ModSkuDef;	///< -ra3mod: .skudef of a Red Alert 3 mod
 	AsciiString m_ra3Language;	///< -ra3lang: language of the RA3 .skudef files (english, chinese_t, ...)

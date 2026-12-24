@@ -85,9 +85,9 @@ const uint32_t TARGET_MARKER_FX = 32;       // (E121 11-30) its TargetMarkerFXLi
 
 Sage::Game gameForDefName(const char *name)
 {
-	if (Sage::isDualRauEngineName(name))
-		return Sage::Game::Uprising;
-	if (Sage::isDualRauMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
+	if (Sage::isDualEngineName(name))
+		return Sage::dualGame();
+	if (Sage::isDualMode() && name && _strnicmp(name, "RA3_", 4) == 0 && TheSageAssetManager)
 		return TheSageAssetManager->game();
 	return Sage::currentGame();
 }
@@ -697,8 +697,8 @@ std::vector<RA3UIData::Command> RA3UIData::commandSetByName(const char *commandS
 {
 	if (commandSetName && *commandSetName)
 	{
-		const Sage::Game game = Sage::isDualRauEngineName(commandSetName)
-			? Sage::Game::Uprising
+		const Sage::Game game = Sage::isDualEngineName(commandSetName)
+			? Sage::dualGame()
 			: gameForDefName(fallbackGameObject ? fallbackGameObject : commandSetName);
 		Sage::ScopedGame sg(game);
 		if (TheRA3LogicCommandSetStore && Sage::sage2Game())

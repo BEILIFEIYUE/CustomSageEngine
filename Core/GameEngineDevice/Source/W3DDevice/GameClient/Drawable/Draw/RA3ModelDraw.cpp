@@ -115,13 +115,13 @@ UnsignedInt s_frame = 1;            // render frame being collected by doDrawMod
 
 bool isRauDrawTag(const AsciiString &s)
 {
-	return TheRauAssetManager != nullptr && s.startsWith("RAU:");
+	return TheRauAssetManager != nullptr && Sage::isDualDrawTag(s.str());
 }
 
 Sage::Game gameForDrawTag(const AsciiString &s)
 {
 	if (isRauDrawTag(s))
-		return Sage::Game::Uprising;
+		return Sage::dualGame();
 	return TheSageAssetManager ? TheSageAssetManager->game() : Sage::currentGame();
 }
 
@@ -129,7 +129,7 @@ uint32_t idOf(const AsciiString &s)
 {
 	if (s.isEmpty())
 		return 0;
-	const char *p = s.startsWith("RAU:") ? s.str() + 4 : s.str();
+	const char *p = Sage::drawObjectName(s.str());
 	if (p[0] == '#')
 		return (uint32_t)strtoul(p + 1, nullptr, 16);
 	return Sage::instanceHash(p);
