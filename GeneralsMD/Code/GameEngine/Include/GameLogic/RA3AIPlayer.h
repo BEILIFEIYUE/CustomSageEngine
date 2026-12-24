@@ -59,7 +59,7 @@ class TeamPrototype;
 class ThingTemplate;
 class Waypoint;
 
-#include "GameLogic/AIPlayer.h"
+#include "GameLogic/SkirmishAI.h"
 #include "GameLogic/RA3AIData.h"
 
 #include <map>
@@ -117,33 +117,21 @@ Real reachOf(const AbilityDef &a);
 Bool attackViewBlocked(Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker);
 }
 
-class RA3AIPlayer : public AIPlayer
+class RA3AIPlayer : public SkirmishAI
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AIPlayer, "RA3AIPlayer" )
 
 public:
 	RA3AIPlayer( Player *p );
 
-	/// a player whose slot has a Red Alert 3 AI's difficulty (GameSlot::getAILevel): Player::setPlayerType makes it
-	/// one of these (the others keep the engine's AI, which does nothing with Red Alert 3's factions)
+	/// a player whose slot has a Red Alert 3 AI's difficulty (GameSlot::getAILevel): SkirmishAI::create makes one of
+	/// these for it, beside the engine's AI (the others have only that one)
 	static Bool wantedFor( const Player *p );
 
-	// AIPlayer
+	// SkirmishAI (what it plays by is read from its slot at its first update: the game's objects are there then)
 	virtual void update() override;
-	virtual void newMap() override;
 	virtual void onUnitProduced( Object *factory, Object *unit ) override;
 	virtual void onStructureProduced( Object *factory, Object *structure ) override;
-	virtual Bool isSkirmishAI() override { return TRUE; }
-	virtual Player *getAiEnemy() override { return nullptr; }
-	// (Zero Hour's scripted AI: not for Red Alert 3's)
-	virtual void buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBuild ) override {}
-	virtual void buildAIBaseDefense( Bool flank ) override {}
-	virtual void buildAIBaseDefenseStructure( const AsciiString &thingName, Bool flank ) override {}
-	virtual void buildSpecificAIBuilding( const AsciiString &thingName ) override {}
-	virtual void recruitSpecificAITeam( TeamPrototype *teamProto, Real recruitRadius ) override {}
-	virtual Bool checkBridges( Object *unit, Waypoint *way ) override { return FALSE; }
-	virtual void repairStructure( ObjectID structure ) override {}
-	virtual void selectSkillset( Int skillset ) override {}
 
 	/// it plays (FALSE: a passive player, or not started yet)
 	Bool isActive() const { return m_personality != nullptr; }
@@ -263,6 +251,8 @@ protected:
 	virtual void loadPostProcess() override;
 
 private:
+	Player *m_player;		///< the player it plays
+
 	/// what it knows of the game while its states are scored (rebuilt each time)
 	struct Seen
 	{

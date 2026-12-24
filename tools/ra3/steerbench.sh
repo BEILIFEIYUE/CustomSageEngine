@@ -1,6 +1,6 @@
 #!/bin/bash
 # steerbench.sh: P1-S1 baseline / P1-S5 comparison runner for the navigation redesign
-# (NAVIGATION-REDESIGN.md section 4). Runs the three steering benchmark scenarios
+# (docs/navigation/NAVIGATION-REDESIGN.md section 4). Runs the three steering benchmark scenarios
 # headless with -perfReport so the SteeringBaseline counters are dumped at shutdown:
 #   build/steerbench/<name>.txt  ([ra3scenario] lines + [perf] + SteeringBaseline lines)
 # Usage:

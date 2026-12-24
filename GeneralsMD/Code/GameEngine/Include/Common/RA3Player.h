@@ -138,6 +138,7 @@ public:
 protected:
 	virtual void crc( Xfer *xfer ) override;
 	virtual AIPlayer *createAI( Bool skirmish ) override;
+	virtual SkirmishAI *createSkirmishAI() override;
 	virtual Bool hasPrerequisitesFor( const ThingTemplate *tmplate ) const override;
 	virtual Bool powerOutageStopsRadar() const override;
 	virtual ObjectIterateFunc getPowerDisableFunc() const override;

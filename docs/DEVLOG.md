@@ -1,6 +1,12 @@
 # 开发日志：Zero Hour 64 位 + Vulkan 移植
 
-这里按时间记录每次修改，写清问题、原因、改法和对应提交。计划和里程碑见 `64-bit-port-plan.md`，单个提交的完整说明用 `git log` 查看。
+> **读本日志前先看（2026-12-23 注明；下面的旧条目保持原样，不回改）**
+> - 旧条目里的"规则 4 / rules 4"就是现在说的 **SAGE 2.0** 规则。红警 3、起义时刻、CC3 都走这一套；代码里的函数名（如 `ra3Rules4Game`）不改。
+> - 从 2026-12-23 起不再允许 STAND-IN：复刻原版行为的代码都要有 IDA 证据。旧条目里标 STAND-IN 的做法不能当依据。
+> - 回放验收只保留将军 5 个（test1、6v6、6v6m2、test1x、6v6x），要和录像或基线比。旧条目里的红警 3 回放和规则 3 场景不再是验收条件。
+> - CC3 每秒 15 个逻辑帧；旧条目里 CC3 每秒 30 帧的说法作废。
+
+这里按时间记录每次修改，写清问题、原因、改法和对应提交。计划和里程碑见 `docs/plan/64-bit-port-plan.md`，单个提交的完整说明用 `git log` 查看。
 
 新条目追加在最上面。每条的格式：
 
@@ -29,6 +35,60 @@
 - 环境：MSVC + RTX 4070 Laptop。游戏数据是 BTpig 中文版 Generals Gold。
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
+
+## 2026-12-23：合并 jing（分离阶段 12–14）和 main（遭遇战 AI 拆分）
+
+- **现象**：GitHub 上 PR 17（`jing` → `main`）有 7 个文件冲突。
+- **原因**：两边从 733578fea 起各自改了电脑玩家：`jing` 把红警 3 的内容从 `Player` 搬到 `RA3Player`，`RA3AIPlayer` 仍继承 `AIPlayer`；`main` 让 `RA3AIPlayer` 改继承 `SkirmishAI`，和引擎的 AI 并列。
+- **修改**：
+  - `Player` 以 `jing` 的虚函数为准：`createAI` 建引擎的 AI，新增 `createSkirmishAI` 建并列的那个；`RA3Player` 覆盖两者，用 `SkirmishAI.cpp` 里的入口。
+  - `RA3Player::crc` 补上 `m_skirmishAI`。git 不会报这处，漏掉的话红警 3 电脑的状态就不在 CRC 里了。
+  - 电脑玩家和寻路的先后、待发命令的清理只留 `RA3GameLogic` 一份，删掉 `SkirmishAI::playersBeforePathfinding` 和 `clearPendingOrders`。
+  - 补给点和精炼厂的判断用 `main` 的 `AIPlayer` 虚函数。
+  - 命名内存池 961 个（`main` 加 2 个，`jing` 加 11 个）。
+  - `RA3Apt.cpp` 用 `main` 的版本：`jing` 只改了它的行尾。
+- **验证**：编译 0 错误；将军 5 个回放 0 差；红警 3 典型的 12 个场景只有原有的 `mining` 1 处不过；57 个 AI 场景的失败数和拆分分支的结果相同，CC3 的 3 个崩溃是原有的；其中 21 个和单独编译的 `jing`（加上 main 的弹跳修复）比，CRC 全部相同，`GGC_RA3_ENGINE_AI_OLD` 设不设都一样。
+
+## 2026-12-23：主菜单选中子栏目时文字不再抖动
+
+- **现象**：主菜单选中子栏目（遭遇战、章节等）后，文字一直在抖。
+- **原因**：斜放的 3D 面板先平画成一张图，图的原点取当前内容的最左边。选中条上流动的光每帧让它移动零点几像素，文字只画在整像素上，每帧取整的结果不同。
+- **修改**：`RA3Apt.cpp` 里这张图的原点只按整像素移动。只影响画面。
+- **验证**：选中状态连拍 12 张，相邻两张变化的文字像素从 74～240 个降到 0～2 个；主菜单测试 19 项全过；将军 5 个回放 0 差。
+
+## 2026-12-23：遭遇战设置界面 7 栏，观察者不占地图人数
+
+- **用途**：方便看电脑对战。这是我们自己加的功能，原版只有 6 栏。
+- **修改**（只改界面脚本，`shell/setupscreen.lua`、`shell/skirmish.lua`）：
+  - 6 人以下的地图显示 7 栏。原来的第 6 栏下移一行，中间补一栏，面板跟着加长。
+  - 本地玩家选观察者时，能用的栏数 = 地图人数 + 1：6 人图是观察者加 6 个电脑，2 人图是观察者加 2 个电脑，12 人图是观察者加 12 个电脑（两列各 7 栏）。
+  - 换回普通阵营，多出来的那一栏自动关闭。
+  - 引擎开局时本来就不把观察者算进人数，没有改。局域网设置界面不变。
+- **验证**：新测试 `tests/shell/skirmish7` 19 项全过，包括观察者加 6 个电脑实际开局（12 人图只验证了栏位，没有用 12 个电脑开局）；`twelve` 12 项全过，局域网主机和客户端能正常设置并开局；`skirmish` 有 2 项音乐检查不过，改动前也不过。
+
+## 2026-12-23：遭遇战 AI 拆开将军和红警 3（分离计划第 20 项）
+
+- **原因**：`RA3AIPlayer` 继承将军的 `AIPlayer`，`AIPlayer.cpp` 里有红警的矿点判断。原版红警 3 不是这样：`Player` 里有两个并列的对象，`+0x8C` 是引擎的 `AIPlayer` / `AISkirmishPlayer`，`+0x90` 是 `SkirmishAI`（0x844850 建，0x859D50 先后更新）。
+- **修改**：
+  - 新接口 `SkirmishAI`（中性）；`RA3AIPlayer` 直接实现它，不再继承 `AIPlayer`。
+  - `Player` 有两个指针，转发次序照原版：更新 0x859D50、造好单位 0x84D460、建筑完工 0x838AB0、开新图 0x83B3C0。
+  - 引擎两个类的红警 3 版本在 `RA3EngineAIPlayer`：0x82FAF0、0x806EB0、0x7A8B70、0x707930、0x815C40。
+  - `AIPlayer.cpp` 只剩三个中性虚函数，将军的结果不变。`AI.cpp` 里电脑玩家先于寻路的判断（0x4F81F0）移到 `SkirmishAI.cpp`。
+- **开关**：`GGC_RA3_ENGINE_AI_OLD=1` 和拆分前相同。
+- **验证**：
+  - 将军 5 个回放对录像和基线 0 差。
+  - 57 个场景（遭遇战 AI 44 个，另有战役、起义时刻、CC3）和拆分前比：CRC 0 差，没有新的不过项；开关设 1 也一样。
+  - 存档格式不变，将军存档读回后继续跑也一致。红警存档里两处队伍标记不同（引擎的类现在会检查队伍的生产条件，和原版一样），开关设 1 时逐字节相同。
+- **已知**：红警 3 的存档读回来会崩，拆分前就这样，还没有处理。
+- 证据和做法见 `RA3-SKIRMISH-AI-SPLIT.md`。
+
+## 2026-12-23：修复将军 6v6 回放从第 5101 帧起和录像不同
+
+- **现象**：`6v6`、`6v6x` 有 125 个、`6v6m2` 有 129 个检查点和录像不同，都从第 5101 帧起。`test1`、`test1x` 正常。
+- **原因**：12-22 的 d2c295570（底层重构）在 `PhysicsBehavior` 的构造函数里给 `m_originalAllowBounce` 加了初始化（取数据的 `AllowBouncing`）。EA 原版从不给它赋值，内存池清零后一直是 FALSE，所以物体弹完就不再弹。改了以后，第 5005 帧四管炮的残骸（`DeadQuadCannonHulk`）落地后仍允许弹跳，位置从第 5008 帧起不同。
+- **修改**：`PhysicsUpdate.cpp` 的构造函数把它设为 FALSE，`AllowBouncing` 仍直接设到标志上。这是恢复原来的行为，不加开关。
+- **为什么没早发现**：之后的提交只和改动前的版本比回放，两边一样错，所以报 0 差。以后用 `zh_replays.sh`，直接和录像、基线比。
+- **验证**：将军 5 个回放（test1、6v6、6v6m2、test1x、6v6x）对录像和基线全部 0 差；g4 的 128 个红警 3 场景和改动前 0 差，没有新的不过项（`battle5k` 两边都超时）。
 
 ## 运行方法（每次测试都要满足）
 
@@ -15932,7 +15992,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 - **修改**：
   - 真 bug：WWAudio 声音句柄（`MILES_HANDLE` 改为 `uintptr_t`）、WWAudio 把对象指针存进 Miles 的 32 位用户数据槽（改用旁路表）、`On_Event` 指针参数、`GLM_GET_SELECTION`、线程句柄、`Except.cpp` 的 imagehlp 函数地址、注册表 `Key`、`Compare_EXE_Version` 的模块句柄、`surfaceclass` 像素指针、输入法候选列表、`huffencode` 指针差、调试输出地址格式。
   - 其余是"小整数借 `void*` 传递"，统一经 `intptr_t` 中转，行为不变。
-- **详细说明**：`CHANGES-2026-10-17-ptr.md`。
+- **详细说明**：`docs/changes/CHANGES-2026-10-17-ptr.md`。
 - **验证**：`xmake -r -w` 后 C4311、C4312、C4302 均为 0；全部重编 95 秒通过，16 个产物全部 x64，smoketest 通过，回放 80 秒正常。
 
 ### 删除 CMake、清理 DX8 残留、改用 xmake 自动编译
@@ -15941,7 +16001,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   - `scripts/win64/build-all.sh` 改用 xmake，新增 `smoketest.sh`；VS Code 配置改为 xmake 扩展。
   - 删除 DX8 残留 18 个：32 位导入库、没用到的 D3DX 网格/几何体/特效头文件、`extra/` 目录、EA 的 DX8 笔记。D3D8 接口本身保留（它是引擎和 Vulkan 后端之间的接口）。
   - 上游 32 位 CMake 工作流全部删除，`ci.yml` 改为 xmake x64 编译 + 产物检查 + Rust 单元测试。
-- **详细说明**：`CHANGES-2026-10-17-cleanup.md`。
+- **详细说明**：`docs/changes/CHANGES-2026-10-17-cleanup.md`。
 - **验证**：全部重编 98 秒通过，16 个产物全部 x64，smoketest 通过，回放 60 秒正常。新的 CI 要推送后才会第一次运行。
 
 ### 编译系统迁移到 xmake
@@ -15982,7 +16042,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
   - 删除 `GameMemory.cpp`、`GameMemoryInit.cpp` 和 4 个池参数表 `.inl`。
   - 新增环境变量 `GGC_MEM_REPORT`：正常退出时写出每个池的用量 CSV。
 - **前置条件**：编译机要装 Rust（rustup 默认的 `x86_64-pc-windows-msvc`）。
-- **详细说明**：`CHANGES-2026-10-17.md`；审计清单：`MEMORY-AUDIT-2026-10-17.md`。
+- **详细说明**：`docs/changes/CHANGES-2026-10-17.md`；审计清单：`docs/audits/MEMORY-AUDIT-2026-10-17.md`。
 - **验证**：build-all 通过，11/11 PE32+；smoketest ALL CHECKS PASSED；回放 90 秒无崩溃；Rust 单元测试 11/11。
 
 ## 2026-10-16

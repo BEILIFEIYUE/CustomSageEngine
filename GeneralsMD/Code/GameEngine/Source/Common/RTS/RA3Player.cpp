@@ -60,7 +60,8 @@
 #include "Common/SageEnums.h"	// (rules 4, GD-1) the current game's tables
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (rules 4, GD-1)
 #include "GameClient/RA3ObjectScripts.h"	// (rules 4, result-A package 3 D: OnPowerOutage / OnPowerRestore)
-#include "GameLogic/AISkirmishPlayer.h"
+#include "GameLogic/AIPlayer.h"
+#include "GameLogic/SkirmishAI.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Damage.h"
@@ -188,11 +189,13 @@ void RA3Player::update()
 //=============================================================================
 AIPlayer *RA3Player::createAI( Bool skirmish )
 {
-	// OpenCNC (R8.2): Red Alert 3's skirmish AI, for a slot that says how it is to play (the others as before: test
-	// scenarios' players, games from before R8)
-	if (RA3AIPlayer::wantedFor(this))
-		return newInstance(RA3AIPlayer)( this );
-	return Player::createAI( skirmish );
+	return SkirmishAI::createEngineAI( this, skirmish );
+}
+
+//=============================================================================
+SkirmishAI *RA3Player::createSkirmishAI()
+{
+	return SkirmishAI::create( this );
 }
 
 //=============================================================================
@@ -823,6 +826,8 @@ void RA3Player::crc( Xfer *xfer )
 	// OpenCNC (R8.2): its AI's and managers' state too
 	if( m_ai )
 		xfer->xferSnapshot( m_ai );
+	if( m_skirmishAI )
+		xfer->xferSnapshot( m_skirmishAI );
 	if( m_ra3PlayerTechManager )
 		xfer->xferSnapshot( m_ra3PlayerTechManager );
 	if( m_ra3RedAlertManager )

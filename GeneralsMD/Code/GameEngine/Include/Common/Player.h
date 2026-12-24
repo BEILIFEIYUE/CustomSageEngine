@@ -67,6 +67,7 @@ class BuildListInfo;
 class PolygonTrigger;
 class ThingTemplate;
 class AIPlayer;
+class SkirmishAI;
 class AIGroup;
 class GameMessage;
 class ResourceGatheringManager;
@@ -458,6 +459,9 @@ public:
 	/// Is this player a skirmish ai player?
 	Bool isSkirmishAIPlayer();
 
+	/// OpenCNC: the game's own skirmish AI, beside the engine's (GameLogic/SkirmishAI.h); nullptr: none
+	SkirmishAI *getSkirmishAI() const { return m_skirmishAI; }
+
 	/// Have the ai check for bridges.
 	virtual Bool checkBridges(Object *unit, Waypoint *way);
 
@@ -745,7 +749,8 @@ protected:
 	void deleteUpgradeList();															///< delete all our upgrades
 
 	// what a game's own player does differently
-	virtual AIPlayer *createAI( Bool skirmish );											///< the AI of a computer player
+	virtual AIPlayer *createAI( Bool skirmish );											///< the engine's AI of a computer player
+	virtual SkirmishAI *createSkirmishAI() { return nullptr; }						///< the game's own skirmish AI beside it; nullptr: none
 	virtual Bool hasPrerequisitesFor( const ThingTemplate *tmplate ) const;			///< canBuild's prerequisites
 	virtual Bool powerOutageStopsRadar() const { return TRUE; }
 	virtual ObjectIterateFunc getPowerDisableFunc() const { return doPowerDisable; }	///< a brown out's change, for each object
@@ -787,6 +792,7 @@ protected:
 	ProductionChangeMap					m_productionTimeChanges;			///< Map to keep track of Faction specific discounts or penalties on build times of units
 	ProductionVeterancyMap			m_productionVeterancyLevels;	///< Map to keep track of starting level of produced units
 	AIPlayer*										m_ai;													///< if PLAYER_COMPUTER, the entity that does the thinking
+	SkirmishAI*									m_skirmishAI;									///< OpenCNC: the game's own skirmish AI, beside m_ai (SkirmishAI.h)
 	Int													m_mpStartIndex;								///< The player's starting index for multiplayer.
 	ResourceGatheringManager*		m_resourceGatheringManager;		///< Keeps track of all Supply Centers and Warehouses
 	TunnelTracker*							m_tunnelSystem;								///< All TunnelContain buildings use this part of me for actual containment

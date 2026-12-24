@@ -45,7 +45,6 @@
 #include "Common/Xfer.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/TerrainVisual.h"
-#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/AIPlayer.h"
@@ -184,15 +183,32 @@ void AIPlayer::onStructureProduced( Object *factory, Object *bldg )
 }
 
 // ------------------------------------------------------------------------------------------------
-/** See if the building is a supply center, and see how many supply trucks we want. */
-// ------------------------------------------------------------------------------------------------
-void AIPlayer::checkForSupplyCenter( BuildListInfo *info, Object *bldg )
+Bool AIPlayer::isSupplyCenter( Object *bldg ) const
 {
 	class SupplyCenterDockUpdate;
 	// if it is a supply center, I must have boxes
 	static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
 	SupplyCenterDockUpdate *centerModule = (SupplyCenterDockUpdate*)bldg->findUpdateModule( key_centerUpdate );
-	if( centerModule || GameLogicExtension::current().takesSupplies( bldg ) )
+	return centerModule != nullptr;
+}
+
+// ------------------------------------------------------------------------------------------------
+Bool AIPlayer::getSupplySourceBoxes( Object *source, Int *boxes ) const
+{
+	static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
+	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)source->findUpdateModule( key_warehouseUpdate );
+	if( warehouseModule == nullptr )
+		return false;
+	*boxes = warehouseModule->getBoxesStored();
+	return true;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** See if the building is a supply center, and see how many supply trucks we want. */
+// ------------------------------------------------------------------------------------------------
+void AIPlayer::checkForSupplyCenter( BuildListInfo *info, Object *bldg )
+{
+	if( isSupplyCenter( bldg ) )
 	{
 		info->setSupplyBuilding(true);
 		Int desiredGatherers = 0;
@@ -295,13 +311,10 @@ void AIPlayer::queueSupplyTruck()
 					// No supplies.
 					continue;
 				}
-				static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
-				SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)supplySource->findUpdateModule( key_warehouseUpdate );
-				const Int ownStore = GameLogicExtension::current().getStoredSupplies( supplySource );
-				if( warehouseModule || ownStore >= 0 )	{
-					Int boxes = ownStore >= 0 ? ownStore : warehouseModule->getBoxesStored();
+				Int boxes = 0;
+				if( getSupplySourceBoxes( supplySource, &boxes ) )	{
 					Int availableCash = boxes*TheGlobalData->m_baseValuePerSupplyBox;
-					if (availableCash<=0 && !(ownStore >= 0 && GameLogicExtension::current().hasSupplies( supplySource ))) continue;
+					if (availableCash<=0 && !hasUncountedSupplies( supplySource )) continue;
 					if( m_player->getRelationship(supplySource->getTeam()) == ENEMIES ) {
 						continue;
 					}
@@ -2239,11 +2252,8 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash)
 		{
 			if (!obj->isKindOf(KINDOF_STRUCTURE)) continue;
 			if (!obj->isKindOf(KINDOF_SUPPLY_SOURCE)) continue;
-			static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
-			SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)obj->findUpdateModule( key_warehouseUpdate );
-			const Int ownStore = GameLogicExtension::current().getStoredSupplies( obj );
-			if( warehouseModule || ownStore >= 0 )	{
-				Int boxes = ownStore >= 0 ? ownStore : warehouseModule->getBoxesStored();
+			Int boxes = 0;
+			if( getSupplySourceBoxes( obj, &boxes ) )	{
 				Int availableCash = boxes*TheGlobalData->m_baseValuePerSupplyBox;
 				if (availableCash<minimumCash) continue;
 				if( m_player->getRelationship(obj->getTeam()) == ENEMIES ) {

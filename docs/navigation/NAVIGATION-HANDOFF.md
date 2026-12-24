@@ -1,7 +1,7 @@
 # 交接：寻路系统现代化重设计（P1–P3）
 
 更新于 2026-10-30（原先“无 RA3 数据”的阻塞已解除，见 §五）。
-设计文档：`NAVIGATION-REDESIGN.md`（§9 实施进度、§10 审计与修复记录）；现状调研：`PATHFINDING-COLLISION-AUDIT.md`。
+设计文档：`docs/navigation/NAVIGATION-REDESIGN.md`（§9 实施进度、§10 审计与修复记录）；现状调研：`docs/navigation/PATHFINDING-COLLISION-AUDIT.md`。
 已批准的决策：**ORCA 用 RVO2、navmesh 用 Recast/Detour，全部直接用开源依赖，不自实现**；每完成一个小阶段更新 `NAVIGATION-REDESIGN.md §9/§10` 和本文件。
 
 ## 一、总路线与状态（以代码与实测为准）
