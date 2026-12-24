@@ -94,6 +94,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Scripts.h"
 
 using RA3AI::reportFrames;
 using RA3AI::say;
@@ -455,7 +456,7 @@ void RA3AIPlayer::updatePowers()
 	if (now >= m_nextPowers)
 	{
 		m_nextPowers = now + (playerPowerSpotNew() ? PLAYER_POWER_FRAMES_R4 : POWER_FRAMES);    // (E132 12-01)
-		if (m_personality->usePlayerPowers)
+		if (m_personality->usePlayerPowers && !RA3Scripts::computerPowersPaused())
 			usePlayerPowers();
 		// OpenCNC (rules 4, E230 12-12, the third cycle's L4 AI_UPDATABLE_BEAT: R49-27 (1) = R46A-17, r49_result_C 4 (1); R50-41,
 		// r50_result_D (cont.): 8C34E0 sets +0x8A4 = now + trunc(15 x G) and calls 8B8ED0 (its only caller), which sends this beat's powers

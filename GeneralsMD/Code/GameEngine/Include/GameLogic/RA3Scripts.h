@@ -47,11 +47,11 @@ struct NamedCamera
 {
 	AsciiString name;
 	Coord3D lookAt;
+	Real pitch = 1.0f;			///< of the default pitch
+	Real roll = 0.0f;
+	Real yaw = 0.0f;
 	Real zoom = 1.0f;
-	Real pitch = 1.0f;
-	Real yaw1 = 0.0f;
-	Real yaw2 = 0.0f;
-	Real fovRadians = 0.0f;
+	Real fovRadians = 0.0f;		///< 50 degrees in every official map, the view's own
 	Real height = 0.0f;
 };
 
@@ -137,6 +137,8 @@ Bool mayAutoAcquire(const Object *obj);
 Bool revealsToAll(const Object *obj);
 /// PLAYER_KILL (0x84D4E0): a mission's computer player stays dead and loses his money
 Bool killedForGood();
+/// DISABLE_INPUT (0x584540, 0x8C34E0): the computers use no player powers while a scene runs
+Bool computerPowersPaused();
 
 /// gives an object a name, and with it the player colour the scripts gave the one that had it
 void transferObjectName(const AsciiString &name, Object *to);

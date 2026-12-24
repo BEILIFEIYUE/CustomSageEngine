@@ -1250,6 +1250,139 @@ void opPlayerAllowAutoAcquire(const RA3ScriptAction *a)
 	}
 }
 
+// ---- the camera
+
+Int milliseconds(Real seconds)
+{
+	return static_cast<Int>(std::round(std::max(0.0f, seconds) * 1000.0f));
+}
+
+/// 0x559780, 0x5E5510: to a waypoint, or to one of the map's cameras as it was set up there
+void moveCamera(const AsciiString &place, Real seconds, Real easeIn, Real easeOut)
+{
+	const NamedCamera *camera = findNamedCamera(place);
+	const Waypoint *wp = !camera && TheTerrainLogic ? TheTerrainLogic->getWaypointByName(place) : nullptr;
+	if (!TheTacticalView || (!camera && !wp))
+		return;
+	const Int ms = milliseconds(seconds);
+	const Real in = std::max(0.0f, easeIn) * 1000.0f, out = std::max(0.0f, easeOut) * 1000.0f;
+	TheTacticalView->stopDoingScriptedCamera();
+	TheTacticalView->setCameraLock(INVALID_ID);
+	TheTacticalView->moveCameraTo(camera ? &camera->lookAt : wp->getLocation(), ms, 0, FALSE, in, out);
+	if (!camera)
+		return;
+	if (ms < 1)
+		TheTacticalView->setAngle(camera->yaw);
+	else
+	{
+		Coord3D ahead;
+		ahead.x = camera->lookAt.x - std::sin(camera->yaw) * 100000.0f;
+		ahead.y = camera->lookAt.y + std::cos(camera->yaw) * 100000.0f;
+		ahead.z = 0.0f;
+		TheTacticalView->cameraModLookToward(&ahead);
+	}
+	TheTacticalView->zoomCamera(camera->zoom, ms, in, out);
+	TheTacticalView->pitchCamera(camera->pitch, ms, in, out);
+}
+
+void opMoveCamera(const RA3ScriptAction *a)
+{
+	moveCamera(actStr(a, 0), actReal(a, 1, 0.0f), actReal(a, 3, 0.0f), actReal(a, 4, 0.0f));
+}
+
+/// 0x582F20: the same for one player
+void opPlayerMoveCamera(const RA3ScriptAction *a)
+{
+	for (const Player *p : playersOf(a, 0))
+		if (p->isLocalPlayer())
+			moveCamera(actStr(a, 1), actReal(a, 2, 0.0f), actReal(a, 4, 0.0f), actReal(a, 5, 0.0f));
+}
+
+/// 0x559840: only with both waypoints; the zoom and the pitch are of the greatest and the default ones
+void opSetupCamera(const RA3ScriptAction *a)
+{
+	const Waypoint *at = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 0)) : nullptr;
+	const Waypoint *toward = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 3)) : nullptr;
+	if (!at || !toward || !TheTacticalView)
+		return;
+	Coord3D face = *toward->getLocation();
+	TheTacticalView->moveCameraTo(at->getLocation(), 0, 0, TRUE, 0.0f, 0.0f);
+	TheTacticalView->cameraModLookToward(&face);
+	TheTacticalView->cameraModFinalPitch(actReal(a, 2, 1.0f), 0.0f, 0.0f);
+	TheTacticalView->cameraModFinalZoom(actReal(a, 1, 1.0f), 0.0f, 0.0f);
+}
+
+/// 0x556140
+void opRotateCamera(const RA3ScriptAction *a)
+{
+	if (TheTacticalView)
+		TheTacticalView->rotateCamera(actReal(a, 0, 0.0f), milliseconds(actReal(a, 1, 0.0f)), actReal(a, 2, 0.0f) * 1000.0f, actReal(a, 3, 0.0f) * 1000.0f);
+}
+
+/// 0x556060
+void opPitchCamera(const RA3ScriptAction *a)
+{
+	if (TheTacticalView)
+		TheTacticalView->pitchCamera(actReal(a, 0, 1.0f), milliseconds(actReal(a, 1, 0.0f)), actReal(a, 2, 0.0f) * 1000.0f, actReal(a, 3, 0.0f) * 1000.0f);
+}
+
+/// 0x584540: nothing stays selected, and the computers hold their powers back
+void opDisableInput(const RA3ScriptAction *)
+{
+	if (TheInGameUI)
+		TheInGameUI->deselectAllDrawables();
+	state().computerPowersPaused = TRUE;
+	RA3Tutorial::setInputDisabled(true);
+}
+
+/// 0x57B260
+void opEnableInput(const RA3ScriptAction *)
+{
+	state().computerPowersPaused = FALSE;
+	RA3Tutorial::setInputDisabled(false);
+}
+
+// ---- the mission's objectives and hot spots
+
+/// a script's second parameter as a place; false: there is no such thing
+bool linkOf(const RA3ScriptAction *a, Bool waypoint, RA3Tutorial::MissionLink &out)
+{
+	if (waypoint)
+	{
+		const Waypoint *wp = TheTerrainLogic ? TheTerrainLogic->getWaypointByName(actStr(a, 1)) : nullptr;
+		if (wp)
+		{
+			out.hasPos = true;
+			out.pos = *wp->getLocation();
+		}
+		return wp != nullptr;
+	}
+	const Object *u = resolveUnit(actStr(a, 1));
+	if (u)
+		out.objectId = u->getID();
+	return u != nullptr;
+}
+
+/// 0x592510, 0x559ED0, 0x56EE30
+void linkObjective(const RA3ScriptAction *a, Bool waypoint, Bool withCategory)
+{
+	RA3Tutorial::MissionLink link;
+	if (!linkOf(a, waypoint, link))
+		return;
+	const Bool on = actBool(a, 2, TRUE);
+	if (on && withCategory && actStr(a, 3).isNotEmpty())
+		RA3Tutorial::setObjectiveCategory(actStr(a, 0).str(), actStr(a, 3).str());
+	RA3Tutorial::setObjectiveLink(actStr(a, 0).str(), link, on != FALSE);
+}
+
+/// 0x592A90
+void linkHotSpot(const RA3ScriptAction *a, Bool waypoint)
+{
+	RA3Tutorial::MissionLink link;
+	if (linkOf(a, waypoint, link))
+		RA3Tutorial::setHotSpotLink(actStr(a, 0).str(), link, actBool(a, 2, TRUE) != FALSE);
+}
+
 typedef void (*CheckedAction)(const RA3ScriptAction *a);
 
 const std::unordered_map<std::string, CheckedAction> &checkedActions()
@@ -1339,6 +1472,21 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "UNIT_ALLOW_AI_AUTOACQUIRE", opUnitAllowAutoAcquire },
 		{ "TEAM_ALLOW_AI_AUTOACQUIRE", opTeamAllowAutoAcquire },
 		{ "PLAYER_ALLOW_AI_AUTOACQUIRE", opPlayerAllowAutoAcquire },
+		{ "MOVE_CAMERA_TO", opMoveCamera },
+		{ "PLAYER_CAMERA_MOVE_TO", opPlayerMoveCamera },
+		{ "SETUP_CAMERA", opSetupCamera },
+		{ "ROTATE_CAMERA", opRotateCamera },
+		{ "PITCH_CAMERA", opPitchCamera },
+		{ "DISABLE_INPUT", opDisableInput },
+		{ "ENABLE_INPUT", opEnableInput },
+		{ "LINK_MISSION_OBJECTIVE_TO_OBJECT", [](const RA3ScriptAction *a) { linkObjective(a, FALSE, FALSE); } },
+		{ "LINK_MISSION_OBJECTIVE_TO_WAYPOINT", [](const RA3ScriptAction *a) { linkObjective(a, TRUE, FALSE); } },
+		{ "LINK_MISSION_OBJECTIVE_TO_OBJECT_WITH_CATEGORY", [](const RA3ScriptAction *a) { linkObjective(a, FALSE, TRUE); } },
+		{ "LINK_MISSION_OBJECTIVE_TO_WAYPOINT_WITH_CATEGORY", [](const RA3ScriptAction *a) { linkObjective(a, TRUE, TRUE); } },
+		{ "LINK_MISSION_HOT_SPOT_TO_OBJECT", [](const RA3ScriptAction *a) { linkHotSpot(a, FALSE); } },
+		{ "LINK_MISSION_HOT_SPOT_TO_WAYPOINT", [](const RA3ScriptAction *a) { linkHotSpot(a, TRUE); } },
+		{ "SET_MISSION_HOT_SPOT_VISIBILITY", [](const RA3ScriptAction *a) {
+			RA3Tutorial::showHotSpot(actStr(a, 0).str(), actBool(a, 1) != FALSE); } },
 	};
 	return s_actions;
 }

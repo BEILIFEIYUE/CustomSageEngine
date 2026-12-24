@@ -385,6 +385,7 @@ struct MapScriptState
 	Bool exitTriggered = FALSE;
 	std::set<ObjectID> autoAcquireUnits;	///< who may pick AUTO_ACQUIRABLE_BY_AI targets by himself (Object +0x4DD)
 	std::set<Int> autoAcquirePlayers;		///< all of these players' units too (+0x109)
+	Bool computerPowersPaused = FALSE;		///< while a scene has the input off
 	Bool scriptsStopped = FALSE;		///< the end of a lost mission: the scripts and their timers stand still
 	std::set<const Team *> populatedTeams;
 
@@ -503,6 +504,7 @@ void clearRuntimeState(MapScriptState &st)
 	st.scriptsStopped = FALSE;
 	st.autoAcquireUnits.clear();
 	st.autoAcquirePlayers.clear();
+	st.computerPowersPaused = FALSE;
 	st.populatedTeams.clear();
 	st.activeSeqRuns.clear();
 	st.currentSeqUnitName.clear();
@@ -4752,20 +4754,20 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 				if (ms <= 50)
 				{
 					TheTacticalView->lookAt(&nc->lookAt);
-					TheTacticalView->setAngle(nc->yaw2);
-					if (nc->zoom > 0.0f)
-						TheTacticalView->setZoom(nc->zoom);
+					TheTacticalView->setAngle(nc->zoom);
+					if (nc->pitch > 0.0f)
+						TheTacticalView->setZoom(nc->pitch);
 				}
 				else
 				{
 					TheTacticalView->moveCameraTo(&nc->lookAt, ms, shutterMs, FALSE, easeInMs, easeOutMs);
 					Coord3D lookDirPt;
-					lookDirPt.x = nc->lookAt.x - std::sin(nc->yaw2) * 100000.0f;
-					lookDirPt.y = nc->lookAt.y + std::cos(nc->yaw2) * 100000.0f;
+					lookDirPt.x = nc->lookAt.x - std::sin(nc->zoom) * 100000.0f;
+					lookDirPt.y = nc->lookAt.y + std::cos(nc->zoom) * 100000.0f;
 					lookDirPt.z = 0.0f;
 					TheTacticalView->cameraModLookToward(&lookDirPt);
-					if (nc->zoom > 0.0f)
-						TheTacticalView->zoomCamera(nc->zoom, ms, easeInMs, easeOutMs);
+					if (nc->pitch > 0.0f)
+						TheTacticalView->zoomCamera(nc->pitch, ms, easeInMs, easeOutMs);
 				}
 			}
 			else if (TheTerrainLogic)
@@ -4825,11 +4827,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 				{
 					TheTacticalView->lookAt(loc);
 					if (nc)
-						TheTacticalView->setAngle(nc->yaw2);
+						TheTacticalView->setAngle(nc->zoom);
 					else
 						TheTacticalView->setAngleToDefault();
-					if (nc && nc->zoom > 0.0f)
-						TheTacticalView->setZoom(nc->zoom);
+					if (nc && nc->pitch > 0.0f)
+						TheTacticalView->setZoom(nc->pitch);
 					else
 						TheTacticalView->setZoomToDefault();
 				}
@@ -8879,9 +8881,9 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 					if (ms <= 50)
 					{
 						TheTacticalView->lookAt(&nc->lookAt);
-						TheTacticalView->setAngle(nc->yaw2);
-						if (nc->zoom > 0.0f)
-							TheTacticalView->setZoom(nc->zoom);
+						TheTacticalView->setAngle(nc->zoom);
+						if (nc->pitch > 0.0f)
+							TheTacticalView->setZoom(nc->pitch);
 					}
 					else
 					{
@@ -9604,10 +9606,10 @@ Bool ParseNamedCamerasChunk(DataChunkInput &file, DataChunkInfo *info, void *use
 		cam.lookAt.y = file.readReal();
 		cam.lookAt.z = file.readReal();
 		cam.name = file.readAsciiString();
+		cam.pitch = file.readReal();	// (0x5D5BB0: this order)
+		cam.roll = file.readReal();
+		cam.yaw = file.readReal();
 		cam.zoom = file.readReal();
-		cam.pitch = file.readReal();
-		cam.yaw1 = file.readReal();
-		cam.yaw2 = file.readReal();
 		cam.fovRadians = file.readReal();
 		cam.height = file.readReal();
 		st.namedCameras.push_back(cam);
@@ -10226,6 +10228,11 @@ Bool revealsToAll(const Object *obj)
 	return opsOn() && RA3WeaponStatuses::isOn(obj, s_status);
 }
 
+Bool computerPowersPaused()
+{
+	return state().computerPowersPaused;
+}
+
 Bool killedForGood()
 {
 	return hasRA3Scripts() && opsOn();
@@ -10770,6 +10777,7 @@ protected:
 		{
 			x.item(st.autoAcquireUnits);
 			x.item(st.autoAcquirePlayers);
+			x.item(st.computerPowersPaused);
 		}
 		x.item(st.playerBasePower);
 		x.item(st.playerMoneyCap);
