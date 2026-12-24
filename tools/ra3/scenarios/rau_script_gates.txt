@@ -1,0 +1,65 @@
+# rau_script_gates: Uprising (Red Alert 3 has the code, but no door in its data; Uprising has the same code). a door (GateOpenAndCloseBehavior 7A1120) and the scripts for it: GATE_OPEN (5916F0), GATE_CLOSE (591670),
+# GATE_IS_OPEN (593180), GATE_READY (5AEA1E, 593FC0), TEAM_NEEDS_OPEN_GATE (591770, 84BD30). ResetFrames 30, passable
+# from 50 %. Nothing else opens or closes it: a friend that runs into it does not (72C3A0), and it stays open.
+# GGC_RA3_GATE_MODULE_OLD=1: as before (no script reaches it).  GGC_RA3_SCRIPT_OPS_OLD=1: the scripts do nothing.
+# Map: -ra3skirmish map_mp_2_feasel1_ep1 (-raugame); without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn door me RM_AlliedBlastDoor at 1520 1980 facing 0
+0: spawn t1 me SovietAntiVehicleVehicleTech1 at 1580 2010 facing 90
+0: spawn t2 me SovietAntiVehicleVehicleTech1 at 1520 2130 facing 270
+0: spawn t3 enemy SovietAntiVehicleVehicleTech1 at 1900 2250 facing 90
+0: everyone stance HOLD_FIRE
+1: campaign5 scripts_on
+1: campaign5 name_unit door Unit_Door
+1: campaign5 name_unit t2 Unit_T2
+1: campaign5 name_unit t3 Unit_T3
+2: campaign5 act UNIT_SET_TEAM Unit_T3 @enemyteam
+# closed: its look at once, who stood in front of it has made way
+3: expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+3: ifr4new GGC_RA3_GATE_MODULE_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Door DOOR_1_CLOSING = 1
+3: expect campaign5 cond UNIT_HAS_OBJECT_STATUS Unit_Door NO_COLLISIONS = 0
+# a friend that wants through does not open it
+5: t2 move at 1520 1850
+38: expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+38: ifr4new GGC_RA3_GATE_MODULE_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Door DOOR_1_OPENING = 0
+40: campaign5 act GATE_OPEN Unit_Door
+# on its way: neither open nor to be closed; half way units may pass
+45: campaign5 act GATE_CLOSE Unit_Door
+50: expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+50: expect campaign5 cond UNIT_HAS_OBJECT_STATUS Unit_Door NO_COLLISIONS = 0
+50: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Door DOOR_1_OPENING = 1
+60: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_OBJECT_STATUS Unit_Door NO_COLLISIONS = 1
+60: expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+75: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond GATE_IS_OPEN Unit_Door = 1
+75: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+# what is no gate is not open
+75: expect campaign5 cond GATE_IS_OPEN Unit_T2 = 0
+# it stays open
+250: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond GATE_IS_OPEN Unit_Door = 1
+251: campaign5 act GATE_CLOSE Unit_Door
+260: expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+260: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_OBJECT_STATUS Unit_Door NO_COLLISIONS = 1
+270: expect campaign5 cond UNIT_HAS_OBJECT_STATUS Unit_Door NO_COLLISIONS = 0
+# a sequential script waits for it
+300: campaign5 act SET_COUNTER gate_done 0
+300: campaign5 act GATE_OPEN Unit_Door
+301: campaign5 sequence t3 GATE_READY Unit_Door ; SET_COUNTER gate_done 1
+325: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER gate_done 3 1 = 0
+340: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER gate_done 3 1 = 1
+# no team asked for it: closing it holds; then one does, for good, then no longer
+350: campaign5 act GATE_CLOSE Unit_Door
+390: expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+391: campaign5 act TEAM_NEEDS_OPEN_GATE @enemyteam Unit_Door 1
+392: campaign5 act TEAM_NEEDS_OPEN_GATE @enemyteam Unit_Door 1
+430: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond GATE_IS_OPEN Unit_Door = 1
+431: campaign5 act GATE_CLOSE Unit_Door
+500: ifr4new GGC_RA3_GATE_MODULE_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond GATE_IS_OPEN Unit_Door = 1
+501: campaign5 act TEAM_NEEDS_OPEN_GATE @enemyteam Unit_Door 0
+505: expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+560: expect campaign5 cond GATE_IS_OPEN Unit_Door = 0
+560: expect campaign5 cond UNIT_HAS_OBJECT_STATUS Unit_Door NO_COLLISIONS = 0
+565: quit

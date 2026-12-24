@@ -19,6 +19,7 @@
 // RA3Game.cpp -- see RA3Game.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/FramePacer.h"
 #include "Common/LogicSwitch.h"
 #include "Common/SageCC3Modules.h"
 
@@ -4200,6 +4201,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	Player *const theEnemy = w[0] == "campaign5" || (w.size() > 1 && w[1] == "campaign5") ? enemyOf(scenarioPlayer()) : nullptr;
 	const Team *const theirs = theEnemy ? RA3Player::of(theEnemy)->getScriptTeam() : nullptr;
 	const AsciiString enemyTeam = theirs ? theirs->getName() : AsciiString::TheEmptyString;
+	Player *const theOwn = theEnemy ? scenarioPlayer() : nullptr;
+	const Team *const ours = theOwn ? RA3Player::of(theOwn)->getScriptTeam() : nullptr;
+	const AsciiString myTeam = ours ? ours->getName() : AsciiString::TheEmptyString;
 	if (w[0] == "campaign5" && w.size() >= 2)
 	{
 		if (w[1] == "scripts_on")
@@ -4346,11 +4350,28 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			std::vector<RA3ScriptParameter> parms;
 			for (size_t pi = 3; pi < w.size(); ++pi)
 			{
-				const std::string tok = w[pi] == "@enemyteam" ? std::string(enemyTeam.str()) : scriptWord(w[pi]);
+				const std::string tok = w[pi] == "@enemyteam" ? std::string(enemyTeam.str()) : w[pi] == "@myteam" ? std::string(myTeam.str()) : scriptWord(w[pi]);
 				parms.push_back(RA3ScriptParameter(tok.c_str()));
 			}
 			const RA3ScriptAction act(w[2].c_str(), parms);
 			RA3Scripts::executeActionForTest(&act);
+		}
+		// campaign5 sequence <unit> <ACTION> <parameters> ; <ACTION> <parameters> ...   (a sequential script of that unit)
+		else if (w[1] == "sequence" && w.size() >= 4)
+		{
+			std::unique_ptr<RA3ScriptAction> first;
+			std::unique_ptr<RA3ScriptAction> *next = &first;
+			for (size_t i = 3; i < w.size(); ++i)
+			{
+				const std::string &name = w[i];
+				std::vector<RA3ScriptParameter> parms;
+				for (++i; i < w.size() && w[i] != ";"; ++i)
+					parms.push_back(RA3ScriptParameter(w[i].c_str()));
+				*next = std::make_unique<RA3ScriptAction>(name.c_str(), parms);
+				next = &(*next)->m_next;
+			}
+			if (const Object *obj = unitByName(w[2]))
+				RA3Scripts::runSequenceForTest(obj, std::move(first));
 		}
 		return;
 	}
@@ -4363,7 +4384,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			std::vector<RA3ScriptParameter> parms;
 			for (size_t pi = 4; pi < opIdx; ++pi)
 			{
-				const std::string tok = w[pi] == "@enemyteam" ? std::string(enemyTeam.str()) : scriptWord(w[pi]);
+				const std::string tok = w[pi] == "@enemyteam" ? std::string(enemyTeam.str()) : w[pi] == "@myteam" ? std::string(myTeam.str()) : scriptWord(w[pi]);
 				parms.push_back(RA3ScriptParameter(tok.c_str()));
 			}
 			const RA3ScriptCondition cond(w[3].c_str(), parms);
@@ -7376,6 +7397,7 @@ void RA3Game::importAudio()
 	// (R5.12) which sounds are asked for: the scenarios' "expect <unit> sound", GGC_RA3_SOUNDS=1
 	TheAudioRequestObserver = &soundRequested;
 	TheAudioRequestFilter = &RA3Scripts::soundAllowed;
+	TheAudioLevel = &RA3Scripts::soundLevel;
 	// GGC_RA3_JUMPS=<distance>: objects that move further than that in a frame (1: 100)
 	if (const char *jumps = getenv("GGC_RA3_JUMPS"))
 	{
@@ -8946,7 +8968,11 @@ void RA3Game::update()
 	        || TheGlobalData->m_ra3UI.isNotEmpty() || !TheGlobalData->m_headless))
 		TheWritableGlobalData->m_breakTheMovie = FALSE;
 	if (TheGlobalData->m_ra3Only && TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
+	{
 		RA3AudioSettings4::update();
+		if (!TheGameLogic->isGamePaused())
+			RA3Scripts::updateSoundLevel(TheFramePacer->getUpdateTime());
+	}
 	if (TheGameLogic && TheGameLogic->isInGame() && !TheGameLogic->isInShellGame())
 		updateScenario();
 	recordPostGame();	// (R7.7)

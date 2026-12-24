@@ -244,6 +244,7 @@ class AudioManager : public SubsystemInterface
 		// To get a more 3-D feeling from the universe, we adjust the volume of the 3-D samples based
 		// on zoom.
 		virtual void set3DVolumeAdjustment( Real volumeAdjustment );
+		void refreshVolumes() { m_volumeHasChanged = TRUE; }	///< what plays gets its volume anew
 
  		virtual void *getHandleForBink() = 0;
  		virtual void releaseHandleForBink() = 0;
@@ -385,3 +386,6 @@ extern AudioManager *TheAudio;
 extern void (*TheAudioRequestObserver)(const AudioEventRTS *event);
 // OpenCNC: whether a sound of that name may start (the Red Alert 3 scripts turn them off); none: every one
 extern Bool (*TheAudioRequestFilter)(const AsciiString &eventName);
+// OpenCNC: how loud a sound of that name may be on top of everything else (the Red Alert 3 scripts' fade); none: 1. Whoever
+// changes it calls refreshVolumes
+extern Real (*TheAudioLevel)(const AsciiString &eventName);

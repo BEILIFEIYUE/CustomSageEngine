@@ -143,6 +143,7 @@ static const FieldParse audioSettingsFieldParseTable[] =
 AudioManager *TheAudio = nullptr;
 void (*TheAudioRequestObserver)(const AudioEventRTS *event) = nullptr;
 Bool (*TheAudioRequestFilter)(const AsciiString &eventName) = nullptr;
+Real (*TheAudioLevel)(const AsciiString &eventName) = nullptr;
 
 const char *const AudioManager::MuteAudioReasonNames[] =
 {

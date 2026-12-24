@@ -369,9 +369,11 @@ void RA3AIUpdateInterface::xfer( Xfer *xfer )
 	if (xfer->getXferMode() == XFER_CRC)
 		return;
 
-	XferVersion currentVersion = 17;
+	XferVersion currentVersion = 18;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
+	if (version >= 18)
+		xfer->xferBool( &m_ra3Asleep );
 
 	if (version >= 16)
 	{
@@ -3964,6 +3966,18 @@ Bool RA3AIUpdateInterface::ra3IsFirstAIModule() const
 void RA3AIUpdateInterface::ra3SleepForGood()
 {
 	setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
+}
+
+void RA3AIUpdateInterface::ra3SetAsleep(Bool asleep)
+{
+	m_ra3Asleep = asleep;
+	setWakeFrame(getObject(), asleep ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP_NONE);
+}
+
+// 0x755AF0
+Bool RA3AIUpdateInterface::isAllowedToRespondToAiCommands(const AICommandParms* parms) const
+{
+	return !m_ra3Asleep && AIUpdateInterface::isAllowedToRespondToAiCommands(parms);
 }
 
 void RA3AIUpdateInterface::ra3BecomeObjectsAI()
