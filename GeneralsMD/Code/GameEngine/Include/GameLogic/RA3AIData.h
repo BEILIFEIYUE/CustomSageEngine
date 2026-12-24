@@ -71,6 +71,7 @@ extern const int ROOT_TYPE_COUNT;
 /// an AI asset (newest version); invalid when there is none
 Sage::XmlView find(const char *type, const char *name);
 Sage::XmlView find(const char *type, UnsignedInt instanceId);
+Sage::XmlView findOther(const char *type, const char *name);		///< of a type that is not the AI's (the game's whole layout)
 /// every asset of an AI type (newest versions), by name
 std::vector<Sage::XmlView> all(const char *type);
 

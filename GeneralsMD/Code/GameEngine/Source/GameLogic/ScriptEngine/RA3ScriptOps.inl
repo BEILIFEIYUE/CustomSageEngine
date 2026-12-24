@@ -1109,6 +1109,18 @@ void opNamedHunt(const RA3ScriptAction *a)
 	}
 }
 
+/// 0x57AA00: only a computer's team hunts
+void opTeamHunt(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	if (!team)
+		return;
+	for (Object *m : membersOf(team))
+		m->setModelConditionState(MODELCONDITION_MARKED_FOR_HUNT_TACTIC);
+	if (RA3AIPlayer *computer = RA3AIPlayer::of(team->getControllingPlayer()))
+		computer->huntWith(team);
+}
+
 /// 0x592900: what is protected lives on
 void opKillAllInArea(const RA3ScriptAction *a)
 {
@@ -1575,6 +1587,7 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 			if (Player *p = resolvePlayer(actStr(a, 1)))
 				handOver(resolveUnit(actStr(a, 0)), p->getDefaultTeam()); } },
 		{ "NAMED_HUNT", opNamedHunt },
+		{ "TEAM_HUNT", opTeamHunt },
 		{ "UNIT_KILL_ALL_IN_AREA", opKillAllInArea },
 		{ "TEAM_TELEPORT_TO_WAYPOINT", opTeamTeleport },
 		{ "TEAM_MOVE_TO_NEAREST_OBJECT_OF_TYPE", opTeamMoveToNearest },

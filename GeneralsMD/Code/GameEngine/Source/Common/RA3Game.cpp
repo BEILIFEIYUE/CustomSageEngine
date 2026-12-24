@@ -4156,6 +4156,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		return;
 	}
 	// (Phase 5 Campaign Data, Victory KeepAlive & Map Script Engine commands)
+	// (@enemyteam: the enemy's team that the map's scripts have, "team<Name>")
+	Player *const theEnemy = w[0] == "campaign5" || (w.size() > 1 && w[1] == "campaign5") ? enemyOf(scenarioPlayer()) : nullptr;
+	const Team *const theirs = theEnemy ? RA3Player::of(theEnemy)->getScriptTeam() : nullptr;
+	const AsciiString enemyTeam = theirs ? theirs->getName() : AsciiString::TheEmptyString;
 	if (w[0] == "campaign5" && w.size() >= 2)
 	{
 		if (w[1] == "scripts_on")
@@ -4302,7 +4306,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			std::vector<RA3ScriptParameter> parms;
 			for (size_t pi = 3; pi < w.size(); ++pi)
 			{
-				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
+				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : (w[pi] == "@enemyteam") ? enemyTeam.str() : w[pi].c_str();
 				parms.push_back(RA3ScriptParameter(tok));
 			}
 			const RA3ScriptAction act(w[2].c_str(), parms);
@@ -4319,7 +4323,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			std::vector<RA3ScriptParameter> parms;
 			for (size_t pi = 4; pi < opIdx; ++pi)
 			{
-				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
+				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : (w[pi] == "@enemyteam") ? enemyTeam.str() : w[pi].c_str();
 				parms.push_back(RA3ScriptParameter(tok));
 			}
 			const RA3ScriptCondition cond(w[3].c_str(), parms);

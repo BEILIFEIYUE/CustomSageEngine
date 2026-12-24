@@ -30,6 +30,7 @@
 #include "Common/GameState.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3CampaignData5.h"
@@ -529,7 +530,10 @@ void RA3AIPlayer::update()
 		return;
 	if (campNew)
 		updateCoopMonitor();
+	const Bool hunts = !m_scriptHunts.empty();
 	ra3EnemyTable(FALSE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
+	if (hunts)
+		updateScriptHunts();
 	updateBank();
 	{
 		// (what it sees: once a frame, whichever part asks first; here, to time it apart)
@@ -1669,13 +1673,14 @@ void RA3AIPlayer::crc( Xfer *xfer )
 	* 7: the powers, the emergencies, the red alert (R8.8)
 	* 8: (rules 4 games only, E259 12-14, AI_PAIR_ORDER) AIEnemyManager's table (m_ra3EnemyTable, its mode, when it may be made again)
 	* 9: (rules 4 games only, Phase 2) Campaign & Co-Op SkirmishAI state (only written when campaign/scripted state is active)
+	* 10: the teams that hunt for the scripts (only written when there are any)
 */
 void RA3AIPlayer::xfer( Xfer *xfer )
 {
 	const Bool wantV9 = xfer->getXferMode() == XFER_LOAD ||
 		(RA3AI::campaignSkirmishAINew() && (m_campaignMode || m_ra3ScriptedEnemyOverride || !m_scriptedBases.empty() ||
 		                                    m_useRebuildSystem || m_strategicDirective != DIR_NORMAL || m_hasBeacon));
-	const XferVersion currentVersion = (XferVersion)(wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
+	const XferVersion currentVersion = (XferVersion)(xfer->getXferMode() == XFER_LOAD || !m_scriptHunts.empty() ? 10 : wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1929,6 +1934,15 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 			xfer->xferInt(&op.beaconKind);
 		}
 	}
+	if (version >= 10)
+	{
+		UnsignedShort hunts = static_cast<UnsignedShort>(m_scriptHunts.size());
+		xfer->xferUnsignedShort(&hunts);
+		if (xfer->getXferMode() == XFER_LOAD)
+			m_scriptHunts.assign(hunts, TEAM_ID_INVALID);
+		for (UnsignedInt &id : m_scriptHunts)
+			xfer->xferUnsignedInt(&id);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2102,6 +2116,72 @@ Int RA3AIPlayer::recruitableUnitCount() const
 			if (it.cur()->getAI() && !it.cur()->isKindOf(KINDOF_STRUCTURE))
 				++count;
 	return count;
+}
+
+/// (83E920, E1) a side whose ScriptedHuntTactic (its player template's) has no tactic does not hunt; which one it is drawn for
+/// only counts for the logic's random numbers
+void RA3AIPlayer::huntWith( ::Team *team )
+{
+	const Sage::XmlView side = RA3AI::findOther("PlayerTemplate", Sage::baseSideName(m_player->getSide().str()));
+	const Sage::Asset *state = side.valid() ? side.ref("ScriptedHuntTactic") : nullptr;
+	const Int tactics = state ? static_cast<Int>(RA3AI::find("AIStrategicStateDefinition", state->instanceId).list("Tactic").size()) : 0;
+	if (tactics <= 0)
+		return;
+	GameLogicRandomValue(0, tactics - 1);
+	if (std::find(m_scriptHunts.begin(), m_scriptHunts.end(), team->getID()) == m_scriptHunts.end())
+		m_scriptHunts.push_back(team->getID());
+}
+
+/// (89BF30, E1) of the enemies it goes for first the nearest unit or building, else of the next ones
+Object *RA3AIPlayer::nearestHunted( const Object *unit ) const
+{
+	static const Int s_sets[] = { 13, 10 };		// UNITS, STRUCTURES
+	const Int ignored = RA3GameObjectTemplate::kindOfBit("IGNORE_IN_AI_HUNT_TACTIC");
+	Object *best = nullptr;
+	Real nearest = 0.0f;
+	for (size_t i = m_ra3EnemyTable.size(); i-- > 0;)
+	{
+		for (const Int set : s_sets)
+			for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(m_ra3EnemyTable[i].player, set))
+			{
+				Object *o = TheGameLogic->findObjectByID(id);
+				if (!o || o->isEffectivelyDead() || RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(ignored) ||
+				    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) == ATTACKRESULT_NOT_POSSIBLE)
+					continue;
+				const Coord3D *a = unit->getPosition(), *b = o->getPosition();
+				const Real distance = (a->x - b->x) * (a->x - b->x) + (a->y - b->y) * (a->y - b->y) + (a->z - b->z) * (a->z - b->z);
+				if (!best || nearest > distance)
+				{
+					best = o;
+					nearest = distance;
+				}
+			}
+		if (best && (i == 0 || m_ra3EnemyTable[i - 1].score != m_ra3EnemyTable[i].score))
+			break;
+	}
+	return best;
+}
+
+/// (8C8E60, E1)
+void RA3AIPlayer::updateScriptHunts()
+{
+	for (size_t i = 0; i < m_scriptHunts.size();)
+	{
+		::Team *team = TheTeamFactory->findTeamByID(m_scriptHunts[i]);
+		if (!team || !team->hasAnyObjects())
+		{
+			m_scriptHunts.erase(m_scriptHunts.begin() + i);
+			continue;
+		}
+		++i;
+		std::vector<Object *> idle;
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			if (it.cur()->getAI() && it.cur()->getAI()->isIdle() && !it.cur()->isEffectivelyDead() && it.cur()->isAbleToAttack())
+				idle.push_back(it.cur());
+		for (Object *unit : idle)
+			if (Object *target = nearestHunted(unit))
+				unit->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	}
 }
 
 void RA3AIPlayer::dropFromOperations( ObjectID unit )

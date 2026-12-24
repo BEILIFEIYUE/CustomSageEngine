@@ -204,6 +204,10 @@ public:
 	void onObjectReplaced( Object *oldObj, Object *newObj );
 	void dropFromOperations( ObjectID unit );
 	void rebind( Object *thing, Bool toAI );
+	/// TEAM_HUNT (57AA00): the members of this team that have nothing to do go for the nearest enemy, until it is gone
+	void huntWith( ::Team *team );
+	void updateScriptHunts();
+	Object *nearestHunted( const Object *unit ) const;
 
 	/// AIEnemyManager scripted priority overrides (515..520, 459) & build-enemy mask (523..526)
 	void setEnemyPriority( Int playerIndex, Int priority );
@@ -655,6 +659,7 @@ private:
 		Int player;
 	};
 	std::vector<RA3EnemyRank> m_ra3EnemyTable;
+	std::vector<UnsignedInt> m_scriptHunts;	///< the teams of huntWith
 	Int m_ra3EnemyMode = -1;
 	UnsignedInt m_ra3EnemyRemake = 0;
 	/// (E259, AI_PAIR_ORDER) first: the mode taken, the table made now (8C9F10, at its start); else 8BD910 (each update): the players no
