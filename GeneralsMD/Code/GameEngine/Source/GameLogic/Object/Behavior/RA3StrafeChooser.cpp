@@ -44,7 +44,7 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 #include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
@@ -78,7 +78,7 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 /// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
 Bool ra3HdAfterStepOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -88,7 +88,7 @@ Bool ra3HdAfterStepOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdTopOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -98,7 +98,7 @@ Bool ra3HdTopOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdCircleOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
 	return !(old != nullptr && old[0] == '1');

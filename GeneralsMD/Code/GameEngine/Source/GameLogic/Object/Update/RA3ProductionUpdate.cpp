@@ -25,6 +25,7 @@
 #include "Common/GameState.h"
 #include "Common/OpenCNCRules.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/Radar.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -34,7 +35,7 @@
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 
@@ -44,10 +45,10 @@
 #include "GameLogic/Module/RA3ProductionUpdate.h"
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/ScriptEngine.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/RA3GameDependency.h"
@@ -227,25 +228,25 @@ Bool RA3ProductionUpdate::paysAsBuilt( const Object *factory )
 Bool RA3ProductionUpdate::upgradePaysAsBuilt( const Object *factory )
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_UPGRADE_PAY_OLD" );
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' ) && factory &&
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' ) && factory &&
 		OpenCNCRules::ruleSetOf( factory ) == OpenCNCRules::RULESET_RA3;
 }
 
 Bool RA3ProductionUpdate::holdByType()
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_PROD_HOLD_SKIP_OLD" );
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3JustBuiltHeldOn()
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_JUSTBUILT_HELD_OLD" );
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3SpawnProduceFadeOn()
 {
-	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() )
+	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" );
 	return !( v != nullptr && v[0] == '1' );
@@ -254,7 +255,7 @@ static Bool ra3SpawnProduceFadeOn()
 static void ra3GiveProduceXP( const RA3ProductionUpdateModuleData *d, Object *factory, Int amount )
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_VET_PRODUCE_XP_OLD" );
-	if ( !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
+	if ( !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return;
 	if ( d == nullptr || d->m_giveNoXP || factory == nullptr || amount <= 0 )
 		return;
@@ -386,7 +387,7 @@ Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 		return FALSE;
 
 	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER &&
-		( player->hasRA3UpgradeComplete( upgrade ) || player->hasRA3UpgradeInProduction( upgrade ) ) )
+		( RA3Player::of(player)->hasRA3UpgradeComplete( upgrade ) || RA3Player::of(player)->hasRA3UpgradeInProduction( upgrade ) ) )
 		return FALSE;
 
 	if ( m_productionCount >= getRA3ProductionUpdateModuleData()->m_maxQueueEntries )
@@ -412,10 +413,10 @@ Bool RA3ProductionUpdate::queueRA3Upgrade( const RA3UpgradeTemplate *upgrade )
 	}
 
 	addToProductionQueue( production );
-	player->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_IN_PRODUCTION );
+	RA3Player::of(player)->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_IN_PRODUCTION );
 
 	if ( TheGlobalData && TheGlobalData->m_ra3Only && TheEva )
-		TheEva->playRA3Upgrade( upgrade, "productionStarted", player );
+		RA3Eva::get()->playRA3Upgrade( upgrade, "productionStarted", player );
 
 	return TRUE;
 }
@@ -450,7 +451,7 @@ Bool RA3ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Produc
 	if ( canMake != CANMAKE_OK )
 	{
 		if ( canMake == CANMAKE_QUEUE_FULL && TheGlobalData->m_ra3Only && TheEva )
-			TheEva->playRA3Of( unitType, "cannotBuildDueToFullBuildQueue", getObject()->getControllingPlayer() );
+			RA3Eva::get()->playRA3Of( unitType, "cannotBuildDueToFullBuildQueue", getObject()->getControllingPlayer() );
 		return FALSE;
 	}
 
@@ -511,7 +512,7 @@ Bool RA3ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Produc
 	addToProductionQueue( production );
 
 	if ( TheGlobalData->m_ra3Only && TheEva )
-		TheEva->playRA3Of( unitType, "productionStarted", player );
+		RA3Eva::get()->playRA3Of( unitType, "productionStarted", player );
 
 	return TRUE;
 }
@@ -551,7 +552,7 @@ void RA3ProductionUpdate::cancelAllUnitsOfType( const ThingTemplate *unitType )
 static Bool ra3DoorTruncOn()
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_DOOR_TRUNC_OLD" );
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 void RA3ProductionUpdate::updateDoors()
@@ -609,25 +610,25 @@ void RA3ProductionUpdate::updateDoors()
 static Bool ra3DepQueueCancelOn()
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_DEP_QUEUE_CANCEL_OLD" );
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3UpgradeFloatSumOn()
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_PROD_FLOATSUM_OLD" );
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3UnitFloatSumOn()
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_UNIT_FLOATSUM_OLD" );
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3AttrModProductionOn()
 {
 	const char *v = GGC_LOGIC_ENV( "GGC_RA3_ATTRMOD_PRODUCTION_OLD" );
-	return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3DepQueueTailOn()
@@ -646,7 +647,7 @@ static Int ra3UnitDepCode( const Player *player, const Object *factory, const Th
 		const ThingTemplate *tt = TheThingFactory ? TheThingFactory->findTemplate( reqName, FALSE ) : nullptr;
 		Int count = 0;
 		if ( tt && player )
-			player->ra3DepCountObjects( 1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only );
+			RA3Player::of(player)->ra3DepCountObjects( 1, &tt, &count, FALSE, !TheGlobalData->m_ra3Only );
 		if ( count == 0 )
 			return RA3GameDependency::DEP_MISSING_REQUIRED_OBJECT;
 	}
@@ -819,10 +820,10 @@ UpdateSleepTime RA3ProductionUpdate::update()
 
 	if ( ra3AttrModProductionOn() )
 	{
-		const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of( us );
-		if ( pool && pool->has( RA3AttributeModifierPool::PRODUCTION ) )
+		const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( us );
+		if ( pool && pool->has( SageAttributeModifierPool::PRODUCTION ) )
 		{
-			totalProductionFrames = (Int)( INT_TO_REAL( totalProductionFrames ) / pool->multiplier( RA3AttributeModifierPool::PRODUCTION ) );
+			totalProductionFrames = (Int)( INT_TO_REAL( totalProductionFrames ) / pool->multiplier( SageAttributeModifierPool::PRODUCTION ) );
 			if ( totalProductionFrames < 1 )
 				totalProductionFrames = 1;
 		}
@@ -988,7 +989,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 								if ( !required || !provided )
 									continue;
 								const Bool has = required->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER
-									? creationBuilding->getControllingPlayer()->hasRA3UpgradeComplete( required )
+									? RA3Player::of(creationBuilding->getControllingPlayer())->hasRA3UpgradeComplete( required )
 									: RA3ObjectExtension::hasUpgrade(creationBuilding, required );
 								if ( has && !RA3ObjectExtension::hasUpgrade(newObj, provided ) )
 									RA3ObjectExtension::giveUpgrade(newObj, provided );
@@ -1057,7 +1058,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 				us->getID() );
 
 			const char *evaOld = GGC_LOGIC_ENV( "GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD" );
-			const Bool ra3EvaCompleteAlways = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			const Bool ra3EvaCompleteAlways = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!( evaOld != nullptr && evaOld[0] == '1' );
 			if ( us->isLocallyViewed() && ( !upgrade->getDisplayName().isEmpty() || ra3EvaCompleteAlways ) )
 			{
@@ -1080,7 +1081,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 				}
 				else if ( !upgrade->getResearchCompleteEvaEvent().isEmpty() && TheEva )
 				{
-					TheEva->playRA3( upgrade->getResearchCompleteEvaEvent() );
+					RA3Eva::get()->playRA3( upgrade->getResearchCompleteEvaEvent() );
 				}
 				else if ( TheEva )
 				{
@@ -1093,7 +1094,7 @@ UpdateSleepTime RA3ProductionUpdate::update()
 			}
 
 			if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
-				player->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
+				RA3Player::of(player)->addRA3Upgrade( upgrade, RA3_UPGRADE_STATUS_COMPLETE );
 			else
 				RA3ObjectExtension::giveUpgrade(us, upgrade );
 
@@ -1184,7 +1185,7 @@ Bool RA3ProductionUpdate::cancelUpgrade( RA3ProductionEntry *production )
 	if ( upgrade == nullptr )
 		return FALSE;
 
-	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && player->hasRA3UpgradeInProduction( upgrade ) == FALSE )
+	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER && RA3Player::of(player)->hasRA3UpgradeInProduction( upgrade ) == FALSE )
 		return FALSE;
 
 	Money *money = player->getMoney();
@@ -1199,13 +1200,13 @@ Bool RA3ProductionUpdate::cancelUpgrade( RA3ProductionEntry *production )
 	}
 
 	if ( TheGlobalData && TheGlobalData->m_ra3Only && TheEva && !getObject()->testStatus( OBJECT_STATUS_SOLD ) )
-		TheEva->playRA3Upgrade( upgrade, "buildCancelled", player );
+		RA3Eva::get()->playRA3Upgrade( upgrade, "buildCancelled", player );
 
 	removeFromProductionQueue( production );
 	deleteInstance( production );
 
 	if ( upgrade->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER )
-		player->removeRA3Upgrade( upgrade );
+		RA3Player::of(player)->removeRA3Upgrade( upgrade );
 
 	return TRUE;
 }
@@ -1235,7 +1236,7 @@ Bool RA3ProductionUpdate::cancelUnitCreate( RA3ProductionEntry *production )
 	}
 
 	if ( TheGlobalData->m_ra3Only && TheEva && !getObject()->testStatus( OBJECT_STATUS_SOLD ) )
-		TheEva->playRA3Of( production->m_objectToProduce, "buildCancelled", player );
+		RA3Eva::get()->playRA3Of( production->m_objectToProduce, "buildCancelled", player );
 
 	removeFromProductionQueue( production );
 	deleteInstance( production );
@@ -1330,7 +1331,7 @@ const char *RA3ProductionUpdate::hold( const ThingTemplate *unitType, const RA3U
 				continue;
 			production->m_onHold = onHold;
 			if ( onHold && changed == 0 && TheEva )
-				TheEva->playRA3Of( production->m_objectToProduce, "buildOnHold", getObject()->getControllingPlayer() );
+				RA3Eva::get()->playRA3Of( production->m_objectToProduce, "buildOnHold", getObject()->getControllingPlayer() );
 			++changed;
 		}
 		if ( changed > 0 )
@@ -1355,9 +1356,9 @@ const char *RA3ProductionUpdate::hold( const ThingTemplate *unitType, const RA3U
 			return onHold ? "on hold already" : "not on hold";
 		production->m_onHold = onHold;
 		if ( onHold && TheEva && production->m_type == PRODUCTION_UNIT )
-			TheEva->playRA3Of( production->m_objectToProduce, "buildOnHold", getObject()->getControllingPlayer() );
+			RA3Eva::get()->playRA3Of( production->m_objectToProduce, "buildOnHold", getObject()->getControllingPlayer() );
 		else if ( onHold && TheEva && production->m_type == PRODUCTION_UPGRADE )
-			TheEva->playRA3Upgrade( production->m_ra3UpgradeToResearch, "buildOnHold", getObject()->getControllingPlayer() );
+			RA3Eva::get()->playRA3Upgrade( production->m_ra3UpgradeToResearch, "buildOnHold", getObject()->getControllingPlayer() );
 		return nullptr;
 	}
 	return "not making it";

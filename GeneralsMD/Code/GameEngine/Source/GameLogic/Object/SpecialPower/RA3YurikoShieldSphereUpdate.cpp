@@ -20,7 +20,7 @@
 
 #include "GameLogic/Module/RA3YurikoShieldSphereUpdate.h"
 #include "Common/Xfer.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Object.h"
 
@@ -29,8 +29,8 @@ void RA3YurikoShieldSphereUpdateModuleData::buildFieldParse(MultiIniFieldParse &
 	RA3ShieldSphereUpdateModuleData::buildFieldParse(p);
 	static const FieldParse dataFieldParse[] =
 	{
-		{ "MajorShieldHitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3YurikoShieldSphereUpdateModuleData, m_majorShieldHitFX) },
-		{ "MinorShieldHitFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3YurikoShieldSphereUpdateModuleData, m_minorShieldHitFX) },
+		{ "MajorShieldHitFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3YurikoShieldSphereUpdateModuleData, m_majorShieldHitFX) },
+		{ "MinorShieldHitFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3YurikoShieldSphereUpdateModuleData, m_minorShieldHitFX) },
 		{ "MinorShieldDamageTypes", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3YurikoShieldSphereUpdateModuleData, m_minorShieldDamageTypes) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
@@ -66,9 +66,9 @@ void RA3YurikoShieldSphereUpdate::onShieldAbsorbedDamage(Object *source, Real am
 				break;
 			}
 	}
-	const RA3FXList *fx = isMinor && d->m_minorShieldHitFX ? d->m_minorShieldHitFX : d->m_majorShieldHitFX;
+	const SageFXList *fx = isMinor && d->m_minorShieldHitFX ? d->m_minorShieldHitFX : d->m_majorShieldHitFX;
 	if (fx)
-		RA3FXList::doFXPos(fx, hitPos ? hitPos : owner->getPosition());
+		SageFXList::doFXPos(fx, hitPos ? hitPos : owner->getPosition());
 	if (amount > 0.0f)
 	{
 		s_reflecting = TRUE;
@@ -85,9 +85,9 @@ void RA3YurikoShieldSphereUpdate::onShieldAbsorbedDamage(Object *source, Real am
 void RA3YurikoShieldSphereUpdate::onShieldCaughtShot(const Coord3D &hitPos) const
 {
 	const RA3YurikoShieldSphereUpdateModuleData *d = getRA3YurikoShieldSphereUpdateModuleData();
-	const RA3FXList *fx = d->m_minorShieldHitFX ? d->m_minorShieldHitFX : d->m_majorShieldHitFX;
+	const SageFXList *fx = d->m_minorShieldHitFX ? d->m_minorShieldHitFX : d->m_majorShieldHitFX;
 	if (fx)
-		RA3FXList::doFXPos(fx, &hitPos);
+		SageFXList::doFXPos(fx, &hitPos);
 }
 
 void RA3YurikoShieldSphereUpdate::crc( Xfer *xfer ) { RA3ShieldSphereUpdate::crc( xfer ); }

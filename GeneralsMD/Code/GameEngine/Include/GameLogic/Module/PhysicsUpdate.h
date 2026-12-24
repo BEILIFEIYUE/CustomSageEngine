@@ -149,6 +149,7 @@ public:
 #endif
 
 	static Bool useLegacyForwardSpeed();
+	virtual Bool hasLegacyForwardSpeed() const { return useLegacyForwardSpeed(); }	///< this object's
 
 	ObjectID getCurrentOverlap() const;					///< return object(s) being overlapped
 	ObjectID getPreviousOverlap() const;					///< return object(s) that were overlapped last frame

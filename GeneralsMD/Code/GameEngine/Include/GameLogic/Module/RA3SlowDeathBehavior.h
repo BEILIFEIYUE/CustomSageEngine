@@ -32,7 +32,7 @@
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class WeaponTemplate;
 class DamageInfo;
 
@@ -49,7 +49,7 @@ public:
 	Real m_destructionAltitude = -10.0f;
 	UnsignedInt m_destructionDelay = 0;
 	UnsignedInt m_destructionDelayVariance = 0;
-	std::vector<const RA3FXList *> m_fx[SD_PHASE_COUNT];
+	std::vector<const SageFXList *> m_fx[SD_PHASE_COUNT];
 	RA3OCLVec m_ocls[SD_PHASE_COUNT];
 	WeaponTemplateVec m_weapons[SD_PHASE_COUNT];
 	Real m_flingForce = 0.0f;

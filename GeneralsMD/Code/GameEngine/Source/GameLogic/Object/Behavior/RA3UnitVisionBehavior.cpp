@@ -37,7 +37,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
@@ -45,7 +45,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
@@ -102,7 +102,7 @@ UpdateSleepTime RA3UnitVisionBehavior::update()
 	Object *obs = getObject();
 	Player *owner = obs ? obs->getControllingPlayer() : nullptr;
 	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
-	const Bool ra3Inf = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
+	const Bool ra3Inf = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
 	if (ra3Inf)
 	{
 		if (owner)

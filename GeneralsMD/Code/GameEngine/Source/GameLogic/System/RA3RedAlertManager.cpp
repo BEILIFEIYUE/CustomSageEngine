@@ -29,14 +29,16 @@
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Xfer.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/RA3Scripts.h"
 
 //-------------------------------------------------------------------------------------------------
 RA3RedAlertManager::RA3RedAlertManager(Player *owner)
@@ -103,8 +105,8 @@ void RA3RedAlertManager::onUnitKilled(Player *loser, Real victimBuildCost)
 {
 	if (m_template && victimBuildCost > 0.0f)
 		addThreat(victimBuildCost * m_template->getKillThreatMultiplier());
-	if (loser && loser->getRA3RedAlertManager() && loser->getRA3RedAlertManager()->getTemplate() && victimBuildCost > 0.0f)
-		loser->getRA3RedAlertManager()->addThreat(victimBuildCost * loser->getRA3RedAlertManager()->getTemplate()->getDeathThreatMultiplier());
+	if (loser && RA3Player::of(loser)->getRA3RedAlertManager() && RA3Player::of(loser)->getRA3RedAlertManager()->getTemplate() && victimBuildCost > 0.0f)
+		RA3Player::of(loser)->getRA3RedAlertManager()->addThreat(victimBuildCost * RA3Player::of(loser)->getRA3RedAlertManager()->getTemplate()->getDeathThreatMultiplier());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -112,8 +114,10 @@ Real RA3RedAlertManager::getThreatModifier(Int attribute) const
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !m_template)
 		return 1.0f;
+	if (m_owner && RA3Scripts::threatBonusDisabled(m_owner->getPlayerIndex()))
+		return 1.0f;
 	const AsciiString &name = m_template->getAreaEffect(getThreatLevel());
-	return name.isEmpty() ? 1.0f : RA3AttributeModifierPool::modifierValue(name, attribute);
+	return name.isEmpty() ? 1.0f : SageAttributeModifierPool::modifierValue(name, attribute);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -122,13 +126,13 @@ Real RA3RedAlertManager::getRedAlertModifier(Int attribute) const
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !m_template || m_redAlertStartFrame == 0)
 		return 1.0f;
 	const AsciiString &name = m_template->getRedAlertEffect();
-	return name.isEmpty() ? 1.0f : RA3AttributeModifierPool::modifierValue(name, attribute);
+	return name.isEmpty() ? 1.0f : SageAttributeModifierPool::modifierValue(name, attribute);
 }
 
 //-------------------------------------------------------------------------------------------------
 Real RA3RedAlertManager::getProductionCostScale() const
 {
-	return m_redAlertStartFrame == 0 ? 1.0f : getRedAlertModifier(RA3AttributeModifierPool::PRODUCTION_COST);
+	return m_redAlertStartFrame == 0 ? 1.0f : getRedAlertModifier(SageAttributeModifierPool::PRODUCTION_COST);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -203,7 +207,7 @@ void RA3RedAlertManager::activateRedAlert()
 
 	m_redAlertStartFrame = (TheGameLogic && TheGameLogic->getFrame() > 0) ? TheGameLogic->getFrame() : 1;
 
-	const Real recharge = getRedAlertModifier(RA3AttributeModifierPool::RECHARGE_TIME);
+	const Real recharge = getRedAlertModifier(SageAttributeModifierPool::RECHARGE_TIME);
 	if (recharge != 1.0f && TheGameLogic)
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
@@ -235,7 +239,7 @@ void RA3RedAlertManager::activateRedAlert()
 	if (TheEva && local)
 	{
 		const Relationship r = local->getRelationship(m_owner->getDefaultTeam());
-		TheEva->playRA3(local == m_owner ? m_template->getEvaInitiateOwner()
+		RA3Eva::get()->playRA3(local == m_owner ? m_template->getEvaInitiateOwner()
 		               : r == ALLIES ? m_template->getEvaInitiateAlly()
 		               : r == ENEMIES ? m_template->getEvaInitiateEnemy()
 		               : AsciiString::TheEmptyString);

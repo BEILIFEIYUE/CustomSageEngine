@@ -32,10 +32,10 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
 #include "GameLogic/Object.h"
 
@@ -112,7 +112,7 @@ void RA3SuppressionUpdate::setModifier(const AsciiString &name, Bool &on, Bool w
 {
 	if (on == want || name.isEmpty())
 		return;
-	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(getObject());
+	SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject());
 	if (pool == nullptr)
 		return;
 	if (want)
@@ -147,8 +147,8 @@ UpdateSleepTime RA3SuppressionUpdate::update()
 	else
 	{
 		Real takes = d->m_suppressability;
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
-			takes *= pool->multiplier(RA3AttributeModifierPool::SUPPRESSABILITY);
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
+			takes *= pool->multiplier(SageAttributeModifierPool::SUPPRESSABILITY);
 		if (!m_given.empty() && total > takes)
 			m_suppressedUntil = now + std::max(d->m_suppressionDuration, 1u);
 	}
@@ -264,8 +264,8 @@ void ra3SuppressionLook(Object *obj, RA3SuppressionState &s, const RA3Suppressio
 			}
 		}
 	}
-	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj);
-	const Real limit = d.m_suppressability * (pool != nullptr ? pool->multiplier(RA3AttributeModifierPool::SUPPRESSABILITY) : 1.0f);
+	SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj);
+	const Real limit = d.m_suppressability * (pool != nullptr ? pool->multiplier(SageAttributeModifierPool::SUPPRESSABILITY) : 1.0f);
 	const Bool hit = sum >= limit;
 	const Bool state = hit || s.until >= now;
 	if (state == s.on)
@@ -297,7 +297,7 @@ void ra3SuppressionLook(Object *obj, RA3SuppressionState &s, const RA3Suppressio
 Bool RA3Suppression::on()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESSION_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 void RA3Suppression::addEntry(const Object *firer, const Coord3D &at, Real radius, Real amount, Real seconds)
@@ -307,8 +307,8 @@ void RA3Suppression::addEntry(const Object *firer, const Coord3D &at, Real radiu
 	RA3SuppressionEntry e;
 	e.at = at;
 	e.radius = radius;
-	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(firer))
-		e.radius *= pool->multiplier(RA3AttributeModifierPool::AREA_OF_EFFECT);
+	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(firer))
+		e.radius *= pool->multiplier(SageAttributeModifierPool::AREA_OF_EFFECT);
 	e.amount = amount;
 	e.frames = static_cast<Int>(ceilf(15.0f * seconds));
 	e.source = firer->getID();

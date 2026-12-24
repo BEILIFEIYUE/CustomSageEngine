@@ -28,7 +28,7 @@
 #include "Common/Xfer.h"
 #include "Common/DrawModule.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3LocomotorTemplate.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -54,13 +54,13 @@ static void parseGrappleFilter(INI *ini, void *, void *store, const void *)
 static Bool ra3HarpoonKeepAliveOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HARPOON_KEEPALIVE_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
 static Bool ra3ApocHarpoonRewriteOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
 // 2D OBB / circle SAT overlap test matching retail 0x007CD250 + 0x006FBE70 front-hull collision
@@ -194,7 +194,7 @@ static void harpoonBeam( Object *obj, Object *victim, Bool on )
 		return;
 	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
 	const Bool harpoonFix = !(harpoonOld != nullptr && harpoonOld[0] == '1') &&
-		TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+		TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	WeaponSlotType slot = PRIMARY_WEAPON;
 	if (harpoonFix)
 		slot = harpoonWeaponSlot(obj);
@@ -213,7 +213,7 @@ static void fireHarpoonGrindWeapon( const WeaponTemplate *wt, Object *obj, Objec
 		return;
 	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
 	const Bool harpoonFix = !(harpoonOld != nullptr && harpoonOld[0] == '1') &&
-		TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+		TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	Int *firing = RA3DrawableExtension::firingSlot();
 	if (harpoonFix)
 	{
@@ -248,7 +248,7 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	RA3WeaponStatuses::setByEngine(victim, "IS_BEING_DRAGGED", TRUE);
 	RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", TRUE);
 	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
-	if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		getObject()->setModelConditionState(MODELCONDITION_WEAPONSTATE_ONE);
 	if (!rewriteOn || !isStructure)
 		if (AIUpdateInterface *ai = victim->getAI())
@@ -270,7 +270,7 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 	{
 		RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", FALSE);
 		const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
-		if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+		if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		{
 			// Keep WEAPONSTATE_ONE (FX_Harpoon grinder spark/glow) while Apocalypse stays in Harpoon toggle mode
 			if (!ra3ApocHarpoonRewriteOn() || !RA3WeaponStatuses::isOn(getObject(), "GENERIC_TOGGLE_STATE"))

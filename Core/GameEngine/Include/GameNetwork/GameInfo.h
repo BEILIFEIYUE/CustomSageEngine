@@ -130,9 +130,9 @@ public:
 	/// OpenCNC (R8.2): a Red Alert 3 skirmish AI's difficulty (0 easy, 1 medium, 2 hard, 3 brutal; -1: none, the AI is
 	/// passive: a test scenario's, a game from before) and personality (an AIPersonalityDefinition; "": one of its side's
 	/// at random). In the slot list (",<level>/<personality>" after the team) and in skirmish saves.
-	void setRA3AI( Int level, const AsciiString &personality ) { m_ra3AILevel = level; m_ra3AIPersonality = personality; }
-	Int getRA3AILevel() const { return m_ra3AILevel; }
-	const AsciiString &getRA3AIPersonality() const { return m_ra3AIPersonality; }
+	void setAIProfile( Int level, const AsciiString &personality ) { m_aiLevel = level; m_aiPersonality = personality; }
+	Int getAILevel() const { return m_aiLevel; }
+	const AsciiString &getAIPersonality() const { return m_aiPersonality; }
 protected:
 	SlotState m_state;
 	Bool m_isAccepted;
@@ -152,8 +152,8 @@ protected:
 	FirewallHelperClass::FirewallBehaviorType m_NATBehavior;	///< The NAT behavior for this slot's player.
 	UnsignedInt m_lastFrameInGame;	// only valid for human players
 	Bool m_disconnected;						// only valid for human players
-	Int m_ra3AILevel;								///< OpenCNC (R8.2): getRA3AILevel
-	AsciiString m_ra3AIPersonality;	///< OpenCNC (R8.2): getRA3AIPersonality
+	Int m_aiLevel;								///< OpenCNC (R8.2): getAILevel
+	AsciiString m_aiPersonality;	///< OpenCNC (R8.2): getAIPersonality
 };
 
 /**

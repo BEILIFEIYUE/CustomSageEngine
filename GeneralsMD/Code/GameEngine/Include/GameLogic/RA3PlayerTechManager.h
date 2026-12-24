@@ -75,6 +75,9 @@ public:
 	Bool addRankPoints(Int delta);
 	void addTechPoints(Int delta);
 	void setTechPoints(Int points);
+	/// the points the ranks may give in all, -1: no limit (+56, 0x854850)
+	Int getMaxTechPoints() const { return m_maxTechPoints; }
+	void setMaxTechPoints(Int points) { m_maxTechPoints = points; }
 
 	// --- Secret Protocols / PlayerTech (0x0083C320 .. 0x008543B0) ---
 	Bool hasTech(const RA3PlayerTech *tech) const;
@@ -131,6 +134,8 @@ private:
 	Int m_prevRankPoints;
 	Int m_nextRankPoints;
 	Int m_techPoints;
+	Int m_maxTechPoints;
+	Int m_rankTechPointsGiven;
 	Real m_rankPointCarry;
 
 	std::vector<const RA3PlayerTech *> m_acquiredTechs;

@@ -73,7 +73,7 @@ protected:
 	{
 		if (dummy)
 			return NEW ViewDummy;
-		return NEW W3DView;
+		return W3DView::create();
 	}
 
 	virtual void drawSelectionRegion();			///< draw the selection region on screen

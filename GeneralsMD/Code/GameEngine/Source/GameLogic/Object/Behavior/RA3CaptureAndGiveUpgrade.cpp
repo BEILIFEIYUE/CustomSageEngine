@@ -21,6 +21,7 @@
 #include "GameLogic/Module/RA3CaptureAndGiveUpgrade.h"
 #include "Common/INI.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -139,11 +140,11 @@ void RA3CaptureAndGiveUpgrade::recount(const Object *gone) const
 			if (!up || up->getUpgradeType() != RA3_UPGRADE_TYPE_PLAYER)
 				continue;
 			const Bool want = total >= g.count;
-			const Bool has = p->hasRA3UpgradeComplete(up);
+			const Bool has = RA3Player::of(p)->hasRA3UpgradeComplete(up);
 			if (want && !has)
-				p->addRA3Upgrade(up, RA3_UPGRADE_STATUS_COMPLETE);
+				RA3Player::of(p)->addRA3Upgrade(up, RA3_UPGRADE_STATUS_COMPLETE);
 			else if (!want && has)
-				p->removeRA3Upgrade(up);
+				RA3Player::of(p)->removeRA3Upgrade(up);
 		}
 	}
 }

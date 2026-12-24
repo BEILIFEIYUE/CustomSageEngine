@@ -29,7 +29,7 @@
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -51,7 +51,7 @@ const WeaponTemplate *RA3DamageWeaponScope::s_current = nullptr;
 // OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header
 Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
 {
-	if (victim == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (victim == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PART_VICTIM_OLD");
 	if (old != nullptr && old[0] == '1')
@@ -64,7 +64,7 @@ Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
 ObjectID RA3StraightShot::s_target = INVALID_ID;
 Bool RA3StraightShot::gateOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_TARGET_GATE_OLD");
 	return !(old != nullptr && old[0] == '1');

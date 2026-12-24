@@ -27,7 +27,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/CC3FindCoverBehavior.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 
@@ -76,7 +76,7 @@ UpdateSleepTime CC3FindCoverBehavior::update()
 			cover = o != obj && !o->isEffectivelyDead();
 	}
 	if (cover != m_inCover)
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 		{
 			if (cover)
 				pool->add(d->m_modifier);

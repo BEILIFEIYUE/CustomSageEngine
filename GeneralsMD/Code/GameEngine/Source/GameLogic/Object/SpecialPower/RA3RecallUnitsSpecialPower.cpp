@@ -27,7 +27,7 @@
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3JetAIUpdate.h"
@@ -70,10 +70,10 @@ void RA3RecallUnitsSpecialPower::onTriggerSpecialPower( const Coord3D * )
 		return;
 
 	const RA3RecallUnitsSpecialPowerModuleData *recallData = getRA3RecallUnitsSpecialPowerModuleData();
-	const Bool fsmNew = Pathfinder::ra3Rules4Game() &&
+	const Bool fsmNew = RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1');
 	const char *recallParkOld = GGC_LOGIC_ENV("GGC_RA3_RECALL_PARKABLE_ONLY_OLD");
-	const Bool recallParkOnly = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool recallParkOnly = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(recallParkOld != nullptr && recallParkOld[0] == '1');
 	const RA3ParkingPlaceBehavior *airfieldPPB = nullptr;
 	if (recallParkOnly)

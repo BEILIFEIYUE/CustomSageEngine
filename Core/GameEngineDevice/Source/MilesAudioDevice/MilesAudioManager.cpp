@@ -3038,8 +3038,8 @@ void *MilesAudioManager::playSample3D( AudioEventRTS *event, H3DSAMPLE sample3D 
 			// Miles' order: a sound fades from its MinRange to its MaxRange (with the engine's fade, getEffectiveVolume)
 			// and still plays off the screen, instead of stopping at once a little way from the middle of the view.
 			// GGC_RA3_MILES_ORDER=0: as Zero Hour's (to compare).
-			static const Bool ra3Order = !getenv("GGC_RA3_MILES_ORDER") || getenv("GGC_RA3_MILES_ORDER")[0] != '0';
-			const Bool milesOrder = TheGlobalData->m_ra3Only && ra3Order;
+			static const Bool orderOn = !getenv("GGC_RA3_MILES_ORDER") || getenv("GGC_RA3_MILES_ORDER")[0] != '0';
+			const Bool milesOrder = TheGlobalData->m_ra3Only && orderOn;
 			Real minRange = event->getEffectiveMinDistance(), maxRange = event->getEffectiveMaxDistance();
 			if (event->getAudioEventInfo()->m_type & ST_GLOBAL) {
 				minRange = TheAudio->getAudioSettings()->m_globalMinRange;

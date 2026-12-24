@@ -24,7 +24,7 @@ class Waypoint;
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class ObjectCreationList;
 class ThingTemplate;
 
@@ -66,28 +66,28 @@ public:
 	AsciiString m_ra3TargetMarker;
 	// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT: OCP2-11 / CHR-R1 plan A) RA3RiftTeleport: this is the Chronal Rift's teleport
 	// imported as its own module (the human's button; its store only picks): inert unless a Red Alert 3 game of rules 4 with
-	// GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (RA3ChronoSpecialPower::isModuleForPower)
+	// GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (SageChronoSpecialPower::isModuleForPower)
 	Bool m_ra3RiftTeleport = FALSE;
 	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87 = R51C-87, 7CAA70 7CABC7-7CABE1, E2) RA3RiftShader: its
 	// TeleportStoredObjectsUpdate's Shader (a ShaderOverride, by name; the Chronal Rift's ShaderOverride_ObjectsChronoRift), on the module
 	// that carries the teleport out; empty: none (the swap's, the Chronosphere's). Read only under rules 4 (GGC_RA3_RIFT_SHADER_OLD)
 	AsciiString m_ra3RiftShader;
-	const RA3FXList *m_ra3InitiateFX = nullptr;
-	const RA3FXList *m_ra3TriggerFX = nullptr;
-	const RA3FXList *m_ra3TargetFX = nullptr;
+	const SageFXList *m_ra3InitiateFX = nullptr;
+	const SageFXList *m_ra3TriggerFX = nullptr;
+	const SageFXList *m_ra3TargetFX = nullptr;
 
 	RA3ChronoSpecialPowerModuleData() {}
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
 
 //-------------------------------------------------------------------------------------------------
-class RA3ChronoSpecialPower : public RA3SpecialPowerModule
+class SageChronoSpecialPower : public RA3SpecialPowerModule
 {
-	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ChronoSpecialPower, "RA3ChronoSpecialPower" )
-	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3ChronoSpecialPower, RA3ChronoSpecialPowerModuleData )
+	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageChronoSpecialPower, "SageChronoSpecialPower" )
+	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( SageChronoSpecialPower, RA3ChronoSpecialPowerModuleData )
 
 public:
-	RA3ChronoSpecialPower( Thing *thing, const ModuleData *moduleData );
+	SageChronoSpecialPower( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool object
 
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
@@ -100,7 +100,7 @@ public:
 	Bool storedPlace(Coord3D &place) const { place = m_place; return m_hasPlace; }
 
 	/// (R6.8 (3)) the power of this LinkID and Mode on the object (nullptr: none)
-	static const RA3ChronoSpecialPower *find(const Object *obj, Int link, Int mode);
+	static const SageChronoSpecialPower *find(const Object *obj, Int link, Int mode);
 	Int linkID() const { return getRA3ChronoSpecialPowerModuleData()->m_linkID; }
 	Int mode() const { return getRA3ChronoSpecialPowerModuleData()->m_mode; }
 	const RA3ChronoSpecialPowerModuleData *data() const { return getRA3ChronoSpecialPowerModuleData(); }
@@ -151,7 +151,7 @@ public:
 	static std::vector<AsciiString> markerObjectsOf(const ThingTemplate *t);
 
 private:
-	RA3ChronoSpecialPower *linkedStore() const;
+	SageChronoSpecialPower *linkedStore() const;
 
 	ObjectID m_stored;
 	Coord3D m_place;

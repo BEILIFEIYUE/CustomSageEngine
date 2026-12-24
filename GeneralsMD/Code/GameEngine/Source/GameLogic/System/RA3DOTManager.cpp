@@ -18,12 +18,13 @@
 
 // ---------------------------------------------------------------------------
 // RA3DOTManager.cpp -- Standalone 1:1 Red Alert 3 / Uprising Damage-Over-Time
-// manager (decoupled from RA3AttributeModifierPool).
+// manager (decoupled from SageAttributeModifierPool).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"
 
 #include "GameLogic/RA3DOTManager.h"
+#include "GameLogic/RA3ArmorTemplate.h"
 
 #include "Common/Player.h"
 #include "Common/ThingTemplate.h"
@@ -62,8 +63,23 @@ void RA3DOTManager::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
+// (4F7320 EventTree_putDue, 4D4EC0 Event_outranks)
+void RA3DOTManager::put(ObjectID victimID, const Entry &entry)
+{
+	std::map<ObjectID, Entry>::iterator it = m_entriesByObject.find(victimID);
+	if (it == m_entriesByObject.end())
+	{
+		m_entriesByObject[victimID] = entry;
+		return;
+	}
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ((double)(entry.next - now) * entry.damage > (double)(it->second.next - now) * it->second.damage)
+		it->second = entry;
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3DOTManager::addDOT(Object *victim, Real damage, UnsignedInt interval, UnsignedInt frames,
-	ObjectID sourceID, Int damageType, Int deathType, Bool removeIfHealed)
+	ObjectID sourceID, Int damageType, Int deathType, Bool removeIfHealed, Int damageFXType)
 {
 	if (!victim || victim->getID() == INVALID_ID || !TheGameLogic)
 		return;
@@ -71,78 +87,62 @@ void RA3DOTManager::addDOT(Object *victim, Real damage, UnsignedInt interval, Un
 	Entry d;
 	d.damage = damage;
 	d.interval = interval ? interval : 1u;
-	d.next = now;
+	d.next = now + d.interval;
 	d.until = frames ? (now + frames) : 0u;
 	d.source = sourceID;
 	d.damageType = damageType;
 	d.deathType = deathType;
+	d.damageFXType = damageFXType;
 	d.removeIfHealed = removeIfHealed;
-	d.health = victim->getBodyModule() ? victim->getBodyModule()->getHealth() : 0.0f;
-	m_entriesByObject[victim->getID()].push_back(d);
+	put(victim->getID(), d);
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3DOTManager::hasDOT(const Object *victim) const
 {
-	if (!victim || victim->getID() == INVALID_ID)
-		return FALSE;
-	std::map<ObjectID, std::vector<Entry> >::const_iterator it = m_entriesByObject.find(victim->getID());
-	return (it != m_entriesByObject.end() && !it->second.empty()) ? TRUE : FALSE;
+	return victim && m_entriesByObject.find(victim->getID()) != m_entriesByObject.end();
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3DOTManager::clearForObject(ObjectID victimID)
 {
-	if (victimID != INVALID_ID)
-		m_entriesByObject.erase(victimID);
+	m_entriesByObject.erase(victimID);
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3DOTManager::tickObject(Object *obj, UnsignedInt now)
+void RA3DOTManager::onHealed(const Object *victim)
 {
-	if (!obj || obj->getID() == INVALID_ID)
+	if (!victim)
 		return;
-	std::map<ObjectID, std::vector<Entry> >::iterator it = m_entriesByObject.find(obj->getID());
-	if (it == m_entriesByObject.end())
-		return;
-	std::vector<Entry> &dots = it->second;
-	for (size_t i = 0; i < dots.size() && !obj->isEffectivelyDead();)
-	{
-		Entry &d = dots[i];
-		const BodyModuleInterface *body = obj->getBodyModule();
-		const Real health = body ? body->getHealth() : 0.0f;
-		if ((d.until && now >= d.until) || (d.removeIfHealed && health > d.health))
-		{
-			dots.erase(dots.begin() + i);
-			continue;
-		}
-		if (now >= d.next)
-		{
-			DamageInfo info;
-			info.in.m_damageType = (DamageType)d.damageType;
-			info.in.m_deathType = (DeathType)d.deathType;
-			info.in.m_sourceID = d.source;
-			const Object *source = TheGameLogic->findObjectByID(d.source);
-			info.in.m_sourcePlayerMask = (source && source->getControllingPlayer())
-				? source->getControllingPlayer()->getPlayerMask()
-				: 0;
-			info.in.m_amount = d.damage;
-			obj->attemptDamage(&info);
-			static const bool log = getenv("GGC_RA3_DAMAGE") && getenv("GGC_RA3_DAMAGE")[0] == '1';
-			if (log)
-				fprintf(stderr, "[ra3damage] frame %u DOT on %s %u: %.2f, dealt %.2f\n",
-					now, obj->getTemplate()->getName().str(), (unsigned)obj->getID(),
-					d.damage, info.out.m_actualDamageDealt);
-			d.next = now + d.interval;
-			d.health = obj->getBodyModule() ? obj->getBodyModule()->getHealth() : 0.0f;
-		}
-		++i;
-	}
-	if (obj->isEffectivelyDead() || dots.empty())
+	std::map<ObjectID, Entry>::iterator it = m_entriesByObject.find(victim->getID());
+	if (it != m_entriesByObject.end() && it->second.removeIfHealed)
 		m_entriesByObject.erase(it);
 }
 
 //-------------------------------------------------------------------------------------------------
+void RA3DOTManager::hit(Object *victim, const Entry &d, UnsignedInt now)
+{
+	DamageInfo info;
+	info.in.m_damageType = (DamageType)d.damageType;
+	info.in.m_deathType = (DeathType)d.deathType;
+	info.in.m_sourceID = d.source;
+	const Object *source = TheGameLogic->findObjectByID(d.source);
+	info.in.m_sourcePlayerMask = (source && source->getControllingPlayer())
+		? source->getControllingPlayer()->getPlayerMask()
+		: 0;
+	info.in.m_amount = d.damage;
+	RA3DamageHitScope fx(d.damageFXType);
+	victim->attemptDamage(&info);
+	static const bool log = getenv("GGC_RA3_DAMAGE") && getenv("GGC_RA3_DAMAGE")[0] == '1';
+	if (log)
+		fprintf(stderr, "[ra3damage] frame %u DOT on %s %u: %.2f, dealt %.2f\n",
+			now, victim->getTemplate()->getName().str(), (unsigned)victim->getID(),
+			d.damage, info.out.m_actualDamageDealt);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** (4E91F0) in the victims' order: one that is gone is dropped; the hit when it is due; then a dead one (+0x471 bit 0), or one
+	* whose time is up, is dropped */
 void RA3DOTManager::update()
 {
 	if (m_entriesByObject.empty() || !TheGameLogic)
@@ -150,39 +150,40 @@ void RA3DOTManager::update()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	std::vector<ObjectID> ids;
 	ids.reserve(m_entriesByObject.size());
-	for (const std::pair<const ObjectID, std::vector<Entry> > &kv : m_entriesByObject)
+	for (const std::pair<const ObjectID, Entry> &kv : m_entriesByObject)
 		ids.push_back(kv.first);
 
 	for (ObjectID id : ids)
 	{
-		Object *obj = TheGameLogic->findObjectByID(id);
-		if (!obj || obj->isDestroyed() || obj->isEffectivelyDead())
-		{
-			m_entriesByObject.erase(id);
+		std::map<ObjectID, Entry>::iterator it = m_entriesByObject.find(id);
+		if (it == m_entriesByObject.end())	// (dropped by another's hit)
 			continue;
+		Object *obj = TheGameLogic->findObjectByID(id);
+		if (obj && now >= it->second.next)
+		{
+			const Entry d = it->second;	// (the hit may drop it)
+			it->second.next = now + d.interval;
+			hit(obj, d, now);
+			it = m_entriesByObject.find(id);
+			if (it == m_entriesByObject.end())
+				continue;
 		}
-		tickObject(obj, now);
+		if (!obj || obj->isEffectivelyDead() || (it->second.until && now >= it->second.until))
+			m_entriesByObject.erase(it);
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3DOTManager::xferObjectDOTs(Xfer *xfer, ObjectID victimID)
 {
-	if (!xfer || victimID == INVALID_ID)
+	if (!xfer || xfer->getXferMode() != XFER_LOAD)
 		return;
-	std::vector<Entry> temp;
-	if (xfer->getXferMode() != XFER_LOAD)
-	{
-		std::map<ObjectID, std::vector<Entry> >::const_iterator it = m_entriesByObject.find(victimID);
-		if (it != m_entriesByObject.end())
-			temp = it->second;
-	}
-	UnsignedShort count = (UnsignedShort)temp.size();
+	UnsignedShort count = 0;
 	xfer->xferUnsignedShort(&count);
-	if (xfer->getXferMode() == XFER_LOAD)
-		temp.resize(count);
-	for (Entry &d : temp)
+	for (UnsignedShort i = 0; i < count; ++i)
 	{
+		Entry d;
+		Real health = 0.0f;	// (what it had after the last hit: no more used)
 		xfer->xferReal(&d.damage);
 		xfer->xferUnsignedInt(&d.interval);
 		xfer->xferUnsignedInt(&d.next);
@@ -191,23 +192,59 @@ void RA3DOTManager::xferObjectDOTs(Xfer *xfer, ObjectID victimID)
 		xfer->xferInt(&d.damageType);
 		xfer->xferInt(&d.deathType);
 		xfer->xferBool(&d.removeIfHealed);
-		xfer->xferReal(&d.health);
-	}
-	if (xfer->getXferMode() == XFER_LOAD)
-	{
-		if (temp.empty())
-			m_entriesByObject.erase(victimID);
-		else
-			m_entriesByObject[victimID] = temp;
+		xfer->xferReal(&health);
+		if (victimID != INVALID_ID)
+			m_entriesByObject[victimID] = d;
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
+/// (the original's: 4F7410)
+void RA3DOTManager::xferAll(Xfer *xfer)
+{
+	const XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion(&version, currentVersion);
+	UnsignedInt count = (UnsignedInt)m_entriesByObject.size();
+	xfer->xferUnsignedInt(&count);
+	auto one = [xfer](ObjectID &id, Entry &d)
+	{
+		xfer->xferObjectID(&id);
+		xfer->xferReal(&d.damage);
+		xfer->xferUnsignedInt(&d.interval);
+		xfer->xferUnsignedInt(&d.next);
+		xfer->xferUnsignedInt(&d.until);
+		xfer->xferObjectID(&d.source);
+		xfer->xferInt(&d.damageType);
+		xfer->xferInt(&d.deathType);
+		xfer->xferInt(&d.damageFXType);
+		xfer->xferBool(&d.removeIfHealed);
+	};
+	if (xfer->getXferMode() == XFER_LOAD)
+	{
+		m_entriesByObject.clear();
+		for (UnsignedInt i = 0; i < count; ++i)
+		{
+			ObjectID id = INVALID_ID;
+			Entry d;
+			one(id, d);
+			m_entriesByObject[id] = d;
+		}
+	}
+	else
+		for (std::pair<const ObjectID, Entry> &kv : m_entriesByObject)
+		{
+			ObjectID id = kv.first;
+			one(id, kv.second);
+		}
+}
+
+//-------------------------------------------------------------------------------------------------
 void RA3DOTManager::addDamageOverTime(Object *victim, Real damage, UnsignedInt interval, UnsignedInt frames,
-	ObjectID sourceID, Int damageType, Int deathType, Bool removeIfHealed)
+	ObjectID sourceID, Int damageType, Int deathType, Bool removeIfHealed, Int damageFXType)
 {
 	if (TheRA3DOTManager)
-		TheRA3DOTManager->addDOT(victim, damage, interval, frames, sourceID, damageType, deathType, removeIfHealed);
+		TheRA3DOTManager->addDOT(victim, damage, interval, frames, sourceID, damageType, deathType, removeIfHealed, damageFXType);
 }
 
 //-------------------------------------------------------------------------------------------------

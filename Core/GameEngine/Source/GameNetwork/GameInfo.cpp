@@ -77,8 +77,8 @@ void GameSlot::reset()
 	m_origPlayerTemplate = -1;
 	m_origStartPos = -1;
 	m_origColor = -1;
-	m_ra3AILevel = -1;
-	m_ra3AIPersonality.clear();
+	m_aiLevel = -1;
+	m_aiPersonality.clear();
 }
 
 void GameSlot::saveOriginalSetup()
@@ -1127,12 +1127,12 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 			str.format("C%c,%d,%d,%d,%d", c,
 				slot->getColor(), slot->getPlayerTemplate(),
 				slot->getStartPos(), slot->getTeamNumber());
-			// OpenCNC (R8.2): a Red Alert 3 AI's difficulty and personality, only when it has them
-			if (slot->getRA3AILevel() >= 0)
+			// OpenCNC (R8.2): a computer player's difficulty and personality, only when it has them
+			if (slot->getAILevel() >= 0)
 			{
-				AsciiString ra3;
-				ra3.format(",%d/%s", slot->getRA3AILevel(), slot->getRA3AIPersonality().str());
-				str.concat(ra3);
+				AsciiString profile;
+				profile.format(",%d/%s", slot->getAILevel(), slot->getAIPersonality().str());
+				str.concat(profile);
 			}
 			str.concat(':');
 		}
@@ -1665,19 +1665,19 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 							newSlot[i].setTeamNumber(team);
 							//DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is %d", team));
 
-							// OpenCNC (R8.2): a Red Alert 3 AI's "<level>/<personality>"
-							const char *ra3 = strtok_r(nullptr,",",&slotPos);
-							if (ra3 && *ra3)
+							// OpenCNC (R8.2): a computer player's "<level>/<personality>"
+							const char *profile = strtok_r(nullptr,",",&slotPos);
+							if (profile && *profile)
 							{
-								const Int level = atoi(ra3);
-								const char *slash = strchr(ra3, '/');
+								const Int level = atoi(profile);
+								const char *slash = strchr(profile, '/');
 								if (level < 0 || level > 3 || !slash)
 								{
 									optionsOk = false;
-									DEBUG_LOG(("ParseAsciiStringToGameInfo - Red Alert 3 AI is invalid, quitting"));
+									DEBUG_LOG(("ParseAsciiStringToGameInfo - computer player is invalid, quitting"));
 									break;
 								}
-								newSlot[i].setRA3AI(level, AsciiString(slash + 1));
+								newSlot[i].setAIProfile(level, AsciiString(slash + 1));
 							}
 						}
 						break;
@@ -1777,12 +1777,12 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	XferVersion version = currentVersion;
 #else
 	// OpenCNC: version 5 adds the rules version.  Games by the original rules still write version 4,
-	// so their saves keep the original bytes.  (R8.2) Version 6 adds the Red Alert 3 AIs' difficulties and
+	// so their saves keep the original bytes.  (R8.2) Version 6 adds the computer players' difficulties and
 	// personalities, only written when a slot has one.
 	const XferVersion currentVersion = 6;
 	XferVersion version = getRulesVersion() != RULES_RETAIL ? 5 : 4;
 	for (Int i = 0; i < MAX_SLOTS; ++i)
-		if (m_slot[i] && m_slot[i]->getRA3AILevel() >= 0)
+		if (m_slot[i] && m_slot[i]->getAILevel() >= 0)
 			version = 6;
 #endif
 	xfer->xferVersion( &version, currentVersion );
@@ -1852,12 +1852,12 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 		xfer->xferInt(&origPlayerTemplate);
 
 		// OpenCNC (R8.2)
-		Int ra3AILevel = m_slot[slot]->getRA3AILevel();
-		AsciiString ra3AIPersonality = m_slot[slot]->getRA3AIPersonality();
+		Int aiLevel = m_slot[slot]->getAILevel();
+		AsciiString aiPersonality = m_slot[slot]->getAIPersonality();
 		if (version >= 6)
 		{
-			xfer->xferInt(&ra3AILevel);
-			xfer->xferAsciiString(&ra3AIPersonality);
+			xfer->xferInt(&aiLevel);
+			xfer->xferAsciiString(&aiPersonality);
 		}
 
 		if( xfer->getXferMode() == XFER_LOAD ) {
@@ -1873,7 +1873,7 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 			m_slot[slot]->setColor(color);
 			m_slot[slot]->setStartPos(startPos);
 			m_slot[slot]->setPlayerTemplate(playerTemplate);
-			m_slot[slot]->setRA3AI(version >= 6 ? ra3AILevel : -1, version >= 6 ? ra3AIPersonality : AsciiString::TheEmptyString);
+			m_slot[slot]->setAIProfile(version >= 6 ? aiLevel : -1, version >= 6 ? aiPersonality : AsciiString::TheEmptyString);
 		}
 	}
 

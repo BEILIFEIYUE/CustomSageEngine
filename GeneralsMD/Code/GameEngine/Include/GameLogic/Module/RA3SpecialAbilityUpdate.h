@@ -85,7 +85,7 @@
 #include <vector>
 
 class AIUpdateInterface;
-class RA3FXList;
+class SageFXList;
 class RA3ObjectCreationList;
 class RA3SpecialPowerTemplate;
 class WeaponTemplate;
@@ -150,7 +150,7 @@ public:
 	Real m_clearTriggerDistance = 120.0f;
 	Real m_dominateRadius = 0.0f;
 	RA3ObjectFilter m_dominateFilter;
-	const RA3FXList *m_dominatedFX = nullptr;
+	const SageFXList *m_dominatedFX = nullptr;
 	/// Uprising BeamSpecialAbilityUpdate (0x7D0140 / 0x7D0330: Future Tank X-1 Riot Beam criss-cross sweep)
 	UnsignedInt m_beamDuration = 0;         ///< frames (> 0 enables BeamSpecialAbilityUpdate STATE_BEAM)
 	Real m_beamSweepDistance = 0.0f;        ///< SweepDistance (e.g. 40)

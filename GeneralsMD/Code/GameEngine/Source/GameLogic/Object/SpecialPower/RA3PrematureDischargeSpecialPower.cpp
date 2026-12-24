@@ -25,7 +25,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -84,7 +84,7 @@ Bool RA3PrematureDischargeSpecialPower::executeDischarge()
 		RA3WeaponStatuses::set(obj, "PREEMPT_PRE_ATTACK", TRUE);
 		return TRUE;
 	}
-	if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+	if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 		pool->scaleDamageFor(fraction, 5);
 	return TRUE;
 }

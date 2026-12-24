@@ -128,12 +128,6 @@ public:
 	UnsignedInt									m_priority;	// higher priority is more important, and will be played in preference to lower preference
 	std::vector<EvaSideSounds>	m_evaSideSounds;
 
-	// OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement (its EvaEvent), known by name (m_message: EVA_Invalid)
-	AsciiString									m_ra3Name;
-	UnsignedInt									m_framesToWait;		///< TimeToWaitBeforePlaying: not before so long after it was asked for
-	UnsignedInt									m_framesQuiet;		///< QuietTime: nothing else plays for so long after it
-	std::vector<AsciiString>		m_ra3Blocks;			///< OtherEvaEventToBlock: these, waiting, are dropped when it plays
-
 	EvaCheckInfo();
 
 	static const FieldParse s_evaEventInfo[];		///< the parse table for INI definition
@@ -161,7 +155,7 @@ typedef Bool (*ShouldPlayFunc)( Player *localPlayer );
 //--------------------------------------------------------------------------------------------- Eva
 class Eva : public SubsystemInterface
 {
-	private:
+	protected:
 		static const ShouldPlayFunc s_shouldPlayFuncs[];
 
 		typedef std::vector<EvaCheckInfo *> EvaCheckInfoPtrVec;
@@ -186,31 +180,11 @@ class Eva : public SubsystemInterface
 		mutable EvaMessage m_messageBeingTested;	// Used by the generic hooks so they can figure out which flag to test.
 		Bool m_shouldPlay[EVA_COUNT];	// These aren't all used, but some of them are.
 
-		// OpenCNC (Red Alert 3, R6.8 (2)): Red Alert 3's announcements by name, the one Red Alert 3 has for each of the
-		// engine's messages (in Red Alert 3 mode only these play), and when something may play again after a quiet one
-		std::map<AsciiString, EvaCheckInfo *> m_ra3Events;
-		AsciiString m_ra3ForMessage[EVA_COUNT];
-		std::map<AsciiString, AsciiString> m_ra3Misc;
-		UnsignedInt m_quietUntil;
-		// OpenCNC (Red Alert 3, R6.10 (3)): what the local player has been told he sees and can build: the enemy objects he
-		// has seen, the enemy stealth units he sees detected now, what he could build at the last look (and the
-		// templates with an availableForProduction announcement), and when that look was and for whom
-		std::set<ObjectID> m_ra3Sighted;
-		std::set<ObjectID> m_ra3Detected;
-		std::set<const ThingTemplate *> m_ra3Available;
-		std::set<AsciiString> m_ra3AvailablePowers;
-		std::vector<const ThingTemplate *> m_ra3AvailableEva;
-		Bool m_ra3AvailableEvaKnown;
-		UnsignedInt m_ra3LastLook;
-		const Player *m_ra3LookedFor;
-		Coord3D m_ra3FirstDamagePos;
-		UnsignedInt m_ra3FirstDamageFrame;
-		Bool m_ra3HasFirstDamage;
-
 		Bool m_enabled;
 
 	public:
 		Eva();
+		static Eva *create();		///< the current game's
 		virtual ~Eva() override;
 
 	public:		// From SubsystemInterface
@@ -226,36 +200,9 @@ class Eva : public SubsystemInterface
 
 		void setShouldPlay(EvaMessage messageToPlay);
 
+		Bool isEvaEnabled() const { return m_enabled; }
+		Bool isSpeaking() const { return m_evaSpeech.isCurrentlyPlaying(); }
 		void setEvaEnabled(Bool enabled);
-
-		/// OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement (EvaEvent) defined from its data; nullptr when there
-		/// is one of that name already
-		EvaCheckInfo *newRA3Event(const AsciiString &name);
-		/// ... the announcement Red Alert 3 makes for one of the engine's messages (MiscEvaEvents: LowPower...)
-		void setRA3Event(EvaMessage message, const AsciiString &name) { if (message >= EVA_FIRST && message < EVA_COUNT) m_ra3ForMessage[message] = name; }
-		/// ... asks for one, to the local player: it plays when it is its turn (the highest priority waiting, once
-		/// nothing else is being said), unless it waited too long (ExpirationTime); asked for again while it waits or
-		/// sooner than TimeBetweenEvents after it played, it is not asked for twice
-		void playRA3(const AsciiString &name);
-		Bool hasRA3Event(const AsciiString &name) const { return m_ra3Events.find(name) != m_ra3Events.end(); }
-		EvaCheckInfo *findRA3Event(const AsciiString &name) { std::map<AsciiString, EvaCheckInfo *>::iterator it = m_ra3Events.find(name); return it != m_ra3Events.end() ? it->second : nullptr; }
-		/// (R6.9 (1)) ... the announcement Red Alert 3 makes for its other events, by their MiscEvaEvents names
-		/// ("EnemyDefeated", "LocalPlayerVictorious"...); and asks for it
-		void setRA3Misc(const AsciiString &event, const AsciiString &name) { m_ra3Misc[event] = name; }
-		void playRA3Misc(const char *event)
-		{
-			std::map<AsciiString, AsciiString>::const_iterator it = m_ra3Misc.find(AsciiString(event));
-			if (it != m_ra3Misc.end())
-				playRA3(it->second);
-		}
-		/// (R6.9 (3)) ... an object's own (its EvaEventArray, ThingTemplate::getRA3Eva) of a type, to the local player
-		/// when he is `owner` (nullptr: whoever)
-		void playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner);
-		/// OpenCNC (GGC_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x007898A0 / 0x006F49F0 / 0x00799250, E1 + E2) an upgrade's start / hold / cancel EVA
-		void playRA3Upgrade(const class RA3UpgradeTemplate *upgrade, const char *type, const Player *owner);
-		/// ... by what the local player is to the object's owner: himself, an ally, an enemy (a type each; nullptr: none)
-		void playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType);
-		void markRA3Sighted(ObjectID id) { m_ra3Sighted.insert(id); }
 
     // Parse EvaMessage enum name in INI
     static void parseEvaMessageFromIni( INI * ini, void *instance, void *store, const void* userData );
@@ -268,19 +215,12 @@ class Eva : public SubsystemInterface
 		static Bool shouldPlayLowPower( Player *localPlayer );
 		static Bool shouldPlayGenericHandler( Player * );
 
-		void playMessage(EvaMessage messageToTest, UnsignedInt currentFrame);
-		void processPlayingMessages(UnsignedInt currentFrame);
-		/// OpenCNC (Red Alert 3, R6.10 (3)): twice a second, the objects' announcements for what the local player sees and
-		/// can build: an enemy object seen for the first time (enemyObjectSighted), an enemy stealth unit he now sees
-		/// detected (detectedEnemy), something he can build now that he could not at the last look
-		/// (availableForProduction). Nothing about what he sees and can build at the first look.
-		void updateRA3Looks(UnsignedInt currentFrame);
-
+		virtual void playMessage(EvaMessage messageToTest, UnsignedInt currentFrame);
+		virtual void processPlayingMessages(UnsignedInt currentFrame);
+		/// each update, before the waiting ones are looked at
+		virtual void updateLooks(UnsignedInt currentFrame) { }
 
 };
 
 extern Eva *TheEva;
 
-/// OpenCNC (Red Alert 3, R6.8 (2)): the scenarios' "expect eva" -- an announcement asked for (played FALSE: it waits for
-/// its turn now; or there is no such announcement) and played
-extern void (*TheRA3EvaObserver)(const AsciiString &name, Bool played);

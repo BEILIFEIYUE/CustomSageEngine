@@ -17,7 +17,7 @@
 */
 
 #include "GameClient/RA3FXList/RA3AttachedModelFXNugget.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 
 #include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
@@ -37,7 +37,7 @@ void RA3AttachedModelFXNugget::initFromAsset(const Sage::Asset &a, uint32_t offs
 
 void RA3AttachedModelFXNugget::doFX(const RA3FXPlayContext &ctx) const
 {
-	if (!ctx.where || !m_modelId || m_expireSec <= 0.0f || !TheRA3FXListStore)
+	if (!ctx.where || !m_modelId || m_expireSec <= 0.0f || !TheSageFXListStore)
 		return;
 	const RA3Render::Model *mdl = RA3Render::model(m_modelId);
 	if (!mdl)
@@ -74,5 +74,5 @@ void RA3AttachedModelFXNugget::doFX(const RA3FXPlayContext &ctx) const
 		RA3Render::qmul(invObjQ, w.q, localQuat);
 	}
 
-	TheRA3FXListStore->addAttachedModel(drawId, mdl, localPos, localQuat, w, ctx.clockSec + (double)m_expireSec, teamRGB);
+	TheSageFXListStore->addAttachedModel(drawId, mdl, localPos, localQuat, w, ctx.clockSec + (double)m_expireSec, teamRGB);
 }

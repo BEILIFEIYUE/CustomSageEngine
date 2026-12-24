@@ -24,7 +24,7 @@
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Object.h"
 
 static RA3EmotionTrackerUpdate *findEmotionModule(const Object *obj)
@@ -84,7 +84,7 @@ void RA3EmotionTrackerUpdate::endEmotion()
 	}
 	if (obj && m_addedMod.isNotEmpty())
 	{
-		if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+		if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 			pool->remove(m_addedMod);
 	}
 	m_addedMod.clear();
@@ -158,7 +158,7 @@ Bool RA3EmotionTrackerUpdate::ra3TriggerEmotion(Object *obj, Int emotionType)
 		mod->m_addedMod.clear();
 		if (tpl->attributeModifier.isNotEmpty())
 		{
-			if (RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj))
+			if (SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
 			{
 				const Bool whileActive = (tpl->options & RA3GlobalSettings1C::EMOTION_OPT_ATTRMOD_WHILE_ACTIVE) != 0;
 				const Int modFrames = whileActive ? 0 : (Int)(tpl->attributeModifierDuration * LOGICFRAMES_PER_SECONDS_REAL);

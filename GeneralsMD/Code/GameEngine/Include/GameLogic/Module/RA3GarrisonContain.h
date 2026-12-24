@@ -53,6 +53,8 @@ class RA3GarrisonContain : public RA3OpenContain
 	MAKE_STANDARD_MODULE_MACRO_WITH_MODULE_DATA( RA3GarrisonContain, RA3GarrisonContainModuleData )
 
 public:
+	/// (0x6D67D0) whose it is when no one is inside: a map script has given it away
+	void setOriginalTeam( Team *team ) { m_originalTeam = team; }
 	RA3GarrisonContain( Thing *thing, const ModuleData *moduleData );
 
 	virtual UpdateSleepTime update() override;

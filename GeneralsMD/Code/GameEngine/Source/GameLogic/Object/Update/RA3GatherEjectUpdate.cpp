@@ -24,7 +24,7 @@
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "Common/NameKeyGenerator.h"
@@ -32,7 +32,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -138,7 +138,7 @@ void RA3GatherEjectUpdate::release(Bool crush)
 			{
 				Coord3D pos = *o->getPosition();
 				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
-				if (Pathfinder::ra3LandingSurfaceKillOn())
+				if (RA3Pathfinder::ra3LandingSurfaceKillOn())
 				{
 					Real waterZ = 0.0f;
 					if (TheTerrainLogic->isUnderwater(pos.x, pos.y, &waterZ) && waterZ > pos.z)
@@ -147,7 +147,7 @@ void RA3GatherEjectUpdate::release(Bool crush)
 				o->setPosition(&pos);
 				// OpenCNC (rules 4, IDA displacement package 1: 0x7700B0 / 0x7B8C30 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
 				if (TheAI && !o->isEffectivelyDead())
-					TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
+					RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
 			}
 		}
 }

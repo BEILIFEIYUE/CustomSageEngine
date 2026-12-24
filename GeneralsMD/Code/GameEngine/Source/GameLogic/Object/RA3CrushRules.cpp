@@ -16,127 +16,51 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// LogicPhysics.cpp -- OpenCNC: the rule-set-dependent parts of the logic physics (the four-line plan, P1; see the header)
+// RA3CrushRules.cpp -- see RA3CrushRules.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/ThingTemplate.h"	// (the SquishCollide data)
-
-#include "GameLogic/LogicPhysics.h"
-
-#include "GameLogic/AI/Steering/SteeringSystem.h"
-#include "GameLogic/GameLogic.h"
-#include "GameLogic/Locomotor.h"
-#include "GameLogic/RA3Locomotor.h"
-#include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/Module/BehaviorModule.h"
-#include "GameLogic/Module/PhysicsUpdate.h"	// (round 24 C 24.6.3: the crusher's speed)
-#include "GameLogic/Module/RA3WeaponStatuses.h"
-#include "GameLogic/Object.h"
-#include "GameLogic/TerrainLogic.h"
-#include "GameLogic/Weapon.h"	// (round 26 C 8 (c): the crush weapon)
-#include "GameLogic/Module/BodyModule.h"
-#include "GameLogic/Damage.h"
-#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E138 12-01) Pathfinder::ra3Rules4Game
-#include "Common/SageAssetManager.h"	// OpenCNC (rules 4, E138 12-01) the victim's ToppleUpdate, from its GameObject
+#include "Common/OpenCNCRules.h"
+#include "Common/SageAssetManager.h"	// (the victim's ToppleUpdate, from its GameObject)
 #include "Common/SageEnums.h"
 #include "Common/SageTokenized.h"
+#include "Common/ThingTemplate.h"
+
 #include "GameClient/Drawable.h"
-#include "GameLogic/WeaponEffect.h"
-#include "GameLogic/RA3Weapon/RA3Weapon.h"
-#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/Damage.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3GrapplingHookUpdate.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponEffect.h"
 #include <map>
 
-namespace LogicPhysics
+namespace RA3Crush
 {
-
-//-------------------------------------------------------------------------------------------------
-Real floorHeight(Object *obj, Real x, Real y, Real oldZ)
-{
-	// do not allow object to pass through the ground
-	Real groundZ = TheTerrainLogic->getLayerHeight(x, y, obj->getLayer());
-	if( obj->getStatusBits().test( OBJECT_STATUS_DECK_HEIGHT_OFFSET ) )
-	{
-		groundZ += obj->getCarrierDeckHeight();
-	}
-	// OpenCNC (Red Alert 3): a ship's floor is the sea (the submarines' under its surface); a sunk one goes down.
-	// Below that height (a submarine coming up, at its locomotor's pace), the floor is where it is
-	if (seaAndPadFloors(obj) && obj->getLayer() == LAYER_GROUND && !obj->isEffectivelyDead())
-	{
-		const AIUpdateInterface *ai = obj->getAI();
-		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
-		const RA3Locomotor *ra3Loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
-		const Locomotor *zhLoco = ra3Loco == nullptr && ai ? ai->getCurLocomotor() : nullptr;
-		Real seaZ;
-		// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630 changes z directly, t33c E's steps exact: E3) one stepping as
-		// the original's (RA3Locomotor::ra3SeaStepOn) stands where it is above the sea's level too (no fall to it); else as before
-		if (ra3Loco && ra3Loco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
-		{
-			if (RA3Locomotor::ra3LocoXsdOn(obj))
-				seaZ += ra3Loco->getRA3SpeedHeightOffset();
-			groundZ = ra3Loco->ra3SeaStepOn() ? max(oldZ, groundZ) : min(seaZ, max(oldZ, groundZ));
-		}
-		else if (zhLoco && zhLoco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
-		{
-			groundZ = min(seaZ, max(oldZ, groundZ));
-		}
-		// (R7.8 (2)) a building floating on the sea (RA3BuildabilityGrid::settleOnWater) stays on it
-		else if (!ra3Loco && !zhLoco && obj->isKindOf(KINDOF_STRUCTURE) && RA3WeaponStatuses::isOn(obj, "OVER_WATER") &&
-		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
-			groundZ = seaZ;
-		// Falling aircraft wrecks (KillWhenRestingOnGround, e.g. SovietAntiGroundAircraft_Dying) impact at the water surface
-		else if (!ra3Loco && !zhLoco && Pathfinder::ra3Rules4Game() &&
-		         !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1') &&
-		         obj->getPhysics() != nullptr && obj->getPhysics()->getKillWhenRestingOnGround() &&
-		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
-			groundZ = seaZ;
-		// (V3 of the comparison with the original) an aircraft down at its airfield stands on its pad: the pad's bone
-		// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
-		// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
-		// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
-		const char *kirovZOld = GGC_LOGIC_ENV("GGC_RA3_KIROV_KINEMATIC_Z_OLD");
-		const LocomotorSurfaceTypeMask legalSurf = ai ? ai->getCurLocomotorLegalSurfaces() : NO_SURFACES;
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-		    !(kirovZOld != nullptr && kirovZOld[0] == '1') &&
-		    (ra3Loco || zhLoco) && (legalSurf & LOCOMOTORSURFACE_AIR) != 0 &&
-		    (legalSurf & LOCOMOTORSURFACE_WATER) == 0 &&
-		    TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
-			groundZ = seaZ;
-		const Bool padOld = GGC_LOGIC_ENV("GGC_RA3_PAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_OLD")[0] == '1';
-		if (!padOld && ai && obj->isKindOf(KINDOF_AIRCRAFT) && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
-			if (Object *producer = TheGameLogic->findObjectByID(obj->getProducerID()))
-				for (BehaviorModule **m = producer->getBehaviorModules(); *m; ++m)
-					if (ParkingPlaceBehaviorInterface *pp = (*m)->getParkingPlaceBehaviorInterface())
-					{
-						if (pp->hasReservedSpace(obj->getID()))
-						{
-							ParkingPlaceBehaviorInterface::PPInfo info;
-							pp->calcPPInfo(obj->getID(), &info);
-							const Real dx = info.parkingSpace.x - x, dy = info.parkingSpace.y - y;
-							if (dx * dx + dy * dy < 30.0f * 30.0f && info.parkingSpace.z > groundZ)
-								groundZ = info.parkingSpace.z;
-						}
-						break;
-					}
-	}
-	return groundZ;
-}
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (R11.5 (6)): Red Alert 3's logic runs at 15 frames a second and a crusher goes twice as far in a frame: it
 	may step over the small window round the point (an infantryman's: about 4.5 across) without ever being in it; it has
 	passed the point when it was not past it before this frame's move (its velocity) and its way went that near it.
-	(Moved from PhysicsUpdate.cpp unchanged.) */
+	*/
 //-------------------------------------------------------------------------------------------------
-Bool crushPointPassed(const Object *crusher, Real dot, Real distanceSquared, Real distanceTooFarSquared,
+Bool pointPassed(Real dot, Real distanceSquared, Real distanceTooFarSquared,
 	const Coord3D& dir, const Coord3D& point, const Coord3D& crusherPos, const Coord3D& velocity)
 {
 	if ((dot < 0) && (distanceSquared < distanceTooFarSquared))
 		return TRUE;
-	if (!LogicPhysics::sweptCrushPoints(crusher) || dot >= 0)
+	if (dot >= 0)
 		return FALSE;
 	const Real dotBefore = dir.x * (point.x - (crusherPos.x - velocity.x)) + dir.y * (point.y - (crusherPos.y - velocity.y));
 	if (dotBefore < 0)
@@ -159,27 +83,27 @@ static Bool squishDataOld()
 // OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 LABEL_67, 7A3AD0, 79EA50, E1 + E2; claude_docs/dmgpkg1_1201.md) the crush's kill
 // as the original's two branches: the delayed (vehicle-style) one kills with the kill flag (79EA50: a PropBody dies too), the one at
 // once is 999999 CRUSH without it (a PropBody does not die), its CrushWeapon not held back from a SIMPLE_OBJECT_PROP (only 7A3AD0 tests
-// 180); a vehicle-style victim without physics crushed the delayed way (ra3StartPendingCrush). GGC_RA3_CRUSH_KILLFLAG_OLD=1: as before
-static Bool ra3CrushKillFlagOn()
+// 180); a vehicle-style victim without physics crushed the delayed way (startPending). GGC_RA3_CRUSH_KILLFLAG_OLD=1: as before
+static Bool killFlagOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_KILLFLAG_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 // (rules 4, E138 12-01, NBM-2 / R44C-4: ToppleUpdate, its collide 7BCC70 / update 7BC990 / 7AC690, E1 + E2) a crush at once of an
 // object whose Red Alert 3 GameObject has a ToppleUpdate (the trees, the street lights, the signs: all with KillWhenToppled, 86 with
 // KillWhenStartToppled too) kills it TOPPLED with the kill flag. STAND-IN: KillWhenToppled at once as well (the original's when it
 // has fallen: InitialVelocityPercent / InitialAccelPercent, E0), no fall drawn (NBM-17), MinimumToppleSpeed not read (its reader E0);
-// the collide's crusher test is the crush's (ra3MayCrush, the direction, MinCrushVelocityPercent). GGC_RA3_TOPPLE_OLD=1: none
+// the collide's crusher test is the crush's (mayCrush, the direction, MinCrushVelocityPercent). GGC_RA3_TOPPLE_OLD=1: none
 static Bool ra3ToppleOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3GameObjectXsdOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old1 = GGC_LOGIC_ENV("GGC_RA3_GAMEOBJECT_XSD_OLD");
 	const char *old2 = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
@@ -330,9 +254,9 @@ static Bool vehicleStyleVictim(const Object *victim)
 {
 	if (victim->isKindOf(KINDOF_VEHICLE))
 		return TRUE;
-	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3) one without physics too: its kill's timer kept by ra3StartPendingCrush
+	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3) one without physics too: its kill's timer kept by startPending
 	// (GGC_RA3_CRUSH_KILLFLAG_OLD=1: with physics only, as before)
-	return !squishDataOld() && RA3CrusherInfo::of(victim->getTemplate()).getVehicleStyleCrush() && (victim->getPhysics() != nullptr || ra3CrushKillFlagOn());
+	return !squishDataOld() && RA3CrusherInfo::of(victim->getTemplate()).getVehicleStyleCrush() && (victim->getPhysics() != nullptr || killFlagOn());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -357,7 +281,7 @@ Bool vehicleStyleCrush(const Object *crusher, const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-UnsignedInt vehicleCrushKillDelay(const Object *crusher, const Object *victim)
+UnsignedInt killDelay(const Object *crusher, const Object *victim)
 {
 	if (crusher != nullptr && RA3WeaponStatuses::isOn(crusher, "NO_SQUISHCOLLIDE_DELAY"))
 		return 1;
@@ -389,7 +313,7 @@ static Bool ra3AllyRuleOn(const Object *crusher)
 // PROJECTILES, SAME_HEIGHT_ONLY (not in our mask), the three victim kindof exceptions. (r28 B 8.10, E1 + E2; the user
 // 11-11) item 4's IGNORE_WALL_RELATIONSHIP (the weapon's Flags, +172 & 0x400) with a wall victim (template +208 0x1000000 /
 // 0x2000000: WALL_PIECE / WALL_HUB): through whatever the relationship (SovietCrushWeapon: an allied wall piece crushed,
-// 999999 CRUSH). Its callers are rules 4's (ra3CrushKill's gate). GGC_RA3_CRUSH_ALLYWALL_OLD=1: not, as before (the
+// 999999 CRUSH). Its callers are rules 4's (kill's gate). GGC_RA3_CRUSH_ALLYWALL_OLD=1: not, as before (the
 // ally's wall filtered out by the relationship bits: it stays)
 static Bool ra3AllyWallOld()
 {
@@ -414,7 +338,7 @@ static Bool ra3WeaponAffectsVictim(const WeaponTemplate *w, const Object *crushe
 	return (m & (rel == ALLIES ? WEAPON_AFFECTS_ALLIES : rel == NEUTRAL ? WEAPON_AFFECTS_NEUTRALS : WEAPON_AFFECTS_ENEMIES)) != 0;
 }
 
-Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce)
+Bool kill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce)
 {
 	if (victim == nullptr || victim->isEffectivelyDead())
 		return TRUE;
@@ -426,7 +350,7 @@ Bool ra3CrushKill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOn
 	const Bool maxOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_MAXHEALTH_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_MAXHEALTH_OLD")[0] == '1';
 	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3 / R44C-4) the kill flag (GGC_RA3_CRUSH_KILLFLAG_OLD) and the topple
 	// (GGC_RA3_TOPPLE_OLD): a toppling victim without a SquishCollide has its ToppleUpdate's collide alone (7BCC70)
-	const Bool killFlag = ra3CrushKillFlagOn();
+	const Bool killFlag = killFlagOn();
 	const Int topple = atOnce ? ra3ToppleKillOf(victim) : 0;
 	if (topple != 0 && RA3CrusherInfo::of(victim->getTemplate()).getKillDelayMs() < 0)
 	{
@@ -479,22 +403,22 @@ struct RA3PendingCrush
 std::map<ObjectID, RA3PendingCrush> s_ra3PendingCrushes;
 }
 
-Bool ra3StartPendingCrush(Object *crusher, Object *victim, const Coord3D &velocity, Bool backwards)
+Bool startPending(Object *crusher, Object *victim, const Coord3D &velocity, Bool backwards)
 {
-	if (!ra3CrushKillFlagOn() || crusher == nullptr || victim == nullptr || victim->isEffectivelyDead()
-		|| s_ra3PendingCrushes.count(victim->getID()) != 0 || !crushDirectionPasses(crusher, victim, velocity, backwards))
+	if (!killFlagOn() || crusher == nullptr || victim == nullptr || victim->isEffectivelyDead()
+		|| s_ra3PendingCrushes.count(victim->getID()) != 0 || !directionPasses(crusher, victim, velocity, backwards))
 		return FALSE;
 	// (as ra3StartVehicleCrush) IMMOBILE (status 51: the engine's and Red Alert 3's)
 	victim->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IMMOBILE));
 	RA3WeaponStatuses::setByEngine(victim, "IMMOBILE", TRUE);
 	RA3PendingCrush p;
-	p.frame = TheGameLogic->getFrame() + vehicleCrushKillDelay(crusher, victim);
+	p.frame = TheGameLogic->getFrame() + killDelay(crusher, victim);
 	p.crusher = crusher->getID();
 	s_ra3PendingCrushes[victim->getID()] = p;
 	return TRUE;
 }
 
-void ra3RunPendingCrushes()
+void runPending()
 {
 	if (s_ra3PendingCrushes.empty())
 		return;
@@ -510,17 +434,17 @@ void ra3RunPendingCrushes()
 		it = s_ra3PendingCrushes.erase(it);
 		Object *victim = TheGameLogic->findObjectByID(victimId);
 		if (victim != nullptr && !victim->isEffectivelyDead())
-			ra3CrushKill(TheGameLogic->findObjectByID(crusherId), crusherId, victim, FALSE);
+			kill(TheGameLogic->findObjectByID(crusherId), crusherId, victim, FALSE);
 	}
 }
 
-void ra3ResetPendingCrushes()
+void resetPending()
 {
 	s_ra3PendingCrushes.clear();
 }
 
 //-------------------------------------------------------------------------------------------------
-Int ra3CrushRelation(const Object *crusher, const Object *victim)
+Int relation(const Object *crusher, const Object *victim)
 {
 	if (victim == nullptr || !ra3AllyRuleOn(crusher))
 		return -1;
@@ -549,7 +473,7 @@ Int ra3CrushRelation(const Object *crusher, const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-static Bool ra3MayCrushRule(const Object *crusher, const Object *victim, Int rel)
+static Bool mayCrushRule(const Object *crusher, const Object *victim, Int rel)
 {
 	if (rel == 0)
 		return FALSE;
@@ -588,12 +512,29 @@ static Bool ra3MayCrushRule(const Object *crusher, const Object *victim, Int rel
 	return TRUE;
 }
 
-Bool ra3MayCrush(const Object *crusher, const Object *victim, Bool generals)
+//-------------------------------------------------------------------------------------------------
+Bool statusForbids(const Object *crusher, const Object *victim)
 {
-	const Int rel = ra3CrushRelation(crusher, victim);
+	static const Int s_cloned = RA3WeaponStatuses::statusIndex("CLONED");
+	static const Int s_attached = RA3WeaponStatuses::statusIndex("ATTACHED");
+	static const Int s_dragged = RA3WeaponStatuses::statusIndex("IS_BEING_DRAGGED");
+	static const Int s_grappling = RA3WeaponStatuses::statusIndex("GRAPPLE_UPDATE_ACTIVE");
+	auto on = [](const Object *obj, Int status) { return status >= 0 && RA3WeaponStatuses::isOn(obj, status); };
+	if (on(crusher, s_cloned) || on(victim, s_attached) || on(crusher, s_dragged))
+		return TRUE;
+	if (!on(crusher, s_grappling) || !on(victim, s_dragged))
+		return FALSE;
+	const RA3GrapplingHookUpdate *hook = RA3GrapplingHookUpdate::of(crusher);
+	return hook != nullptr && hook->getHooked() == victim->getID();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool mayCrush(const Object *crusher, const Object *victim, Bool generals)
+{
+	const Int rel = relation(crusher, victim);
 	if (rel < 0)
 		return generals;
-	const Bool may = ra3MayCrushRule(crusher, victim, rel);
+	const Bool may = mayCrushRule(crusher, victim, rel);
 	// (diagnosis, reads only) GGC_RA3_CRUSH_LOG=1: where the rule answers otherwise than Generals'
 	static const Bool s_log = getenv("GGC_RA3_CRUSH_LOG") != nullptr && getenv("GGC_RA3_CRUSH_LOG")[0] == '1';
 	if (s_log && may != generals)
@@ -604,13 +545,13 @@ Bool ra3MayCrush(const Object *crusher, const Object *victim, Bool generals)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool ra3CrushesStationary(const Object *crusher)
+Bool crushesStationary(const Object *crusher)
 {
 	return ra3AllyRuleOn(crusher) && RA3CrusherInfo::of(crusher->getTemplate()).getCrushWhileStationary();
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool ra3CrushFastEnough(const Object *crusher)
+Bool fastEnough(const Object *crusher)
 {
 	if (!ra3AllyRuleOn(crusher))
 		return TRUE;
@@ -623,7 +564,7 @@ Bool ra3CrushFastEnough(const Object *crusher)
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards)
+Bool directionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards)
 {
 	// (2026-11-08) the victim's SquishCollide without UseDirectionCheck (the parked cars, the crushable obstacles): any way
 	if (!squishDataOld() && !RA3CrusherInfo::of(victim->getTemplate()).getUseDirectionCheck())
@@ -642,7 +583,7 @@ Bool crushDirectionPasses(const Object *crusher, const Object *victim, const Coo
 }
 
 //-------------------------------------------------------------------------------------------------
-void ra3ApplyCrushDeceleration(Object *crusher, const Object *victim)
+void applyDeceleration(Object *crusher, const Object *victim)
 {
 	if (!ra3GameObjectXsdOn() || crusher == nullptr || victim == nullptr || victim->isEffectivelyDead())
 		return;
@@ -691,11 +632,6 @@ void ra3ApplyCrushDeceleration(Object *crusher, const Object *victim)
 	const Real newSpeed = std::max(0.0f, curSpeed - maxSpeed * decelPct);
 	if (curSpeed > newSpeed)
 		phys->scrubVelocity2D(newSpeed);
-}
-
-Bool steeringReplacesPush(const Object *obj, Bool otherImmobile)
-{
-	return !otherImmobile && TheSteering != nullptr && TheSteering->isSteered(obj->getID());
 }
 
 }

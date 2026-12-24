@@ -23,6 +23,7 @@
 
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
 #include "Common/SageTokenized.h"
@@ -201,7 +202,7 @@ int luaHasUpgrade(lua_State *L)
 	{
 		const RA3UpgradeTemplate *u = TheRA3UpgradeCenter->findUpgrade(name);
 		if (u)
-			has = RA3ObjectExtension::hasUpgrade(obj, u) || (obj->getControllingPlayer() && obj->getControllingPlayer()->hasRA3UpgradeComplete(u)) ? 1 : 0;
+			has = RA3ObjectExtension::hasUpgrade(obj, u) || (obj->getControllingPlayer() && RA3Player::of(obj->getControllingPlayer())->hasRA3UpgradeComplete(u)) ? 1 : 0;
 	}
 	lua_pushinteger(L, has);
 	return 1;

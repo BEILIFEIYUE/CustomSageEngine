@@ -529,6 +529,10 @@ public:
 	const AsciiString& getName() const { return m_name; }
 	Bool getIsSingleton() const { return (m_flags & TEAM_SINGLETON) != 0; }
 	const TeamTemplateInfo *getTemplateInfo() const {return &m_teamTemplate;}
+
+	/// OpenCNC: the actions of the production condition's script, by the script engine the map's scripts belong to
+	Bool hasProductionActions();
+	void runProductionActions(Team *team = nullptr);
 	/**
 		return the team's owner (backtracking up if necessary)
 	*/

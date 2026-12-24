@@ -21,7 +21,7 @@
 
 #include "GameLogic/Module/RA3ChargeWeaponUpdate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -30,7 +30,7 @@
 static Bool ra3ChargeOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHARGE_WEAPON_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static RA3ChargeWeaponUpdate *findChargeModule(const Object *obj)

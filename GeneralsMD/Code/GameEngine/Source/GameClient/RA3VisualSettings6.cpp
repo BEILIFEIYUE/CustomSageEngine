@@ -30,7 +30,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageXmlView.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -174,7 +174,7 @@ void readLightingTimeGroup(const Sage::XmlView &lt, LightingTimeGroupSpec &out)
 
 Bool visualSettingsOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_VISUAL_SETTINGS_P6_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -182,7 +182,7 @@ Bool visualSettingsOn()
 
 Bool drawParityOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DRAW_PARITY_P6_OLD");
 	return !(v != nullptr && v[0] == '1');

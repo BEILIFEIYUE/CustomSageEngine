@@ -419,97 +419,9 @@ Bridge::Bridge(Object *bridgeObj)
 	m_next = nullptr;
 }
 
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge, from its BridgeBuilder's quadrangle (7923D0 188-257;
-	* RA3BridgeBuilderBehavior::registerLayer): the bridge's object is its shell; no TerrainRoads template, no towers, no
-	* GenericBridge object, no W3DBridgeBuffer model (bridgeIndex -1). Its cells are classified as Generals' bridges'
-	* (PathfindLayer::classifyLayerMapCell: the four corners, the entry lines at the ends) */
-//-------------------------------------------------------------------------------------------------
-Bridge::Bridge(const RA3BridgeGeom &geom)
-{
-	m_templateName = geom.templateName;
-	m_bridgeInfo.from = geom.from;
-	m_bridgeInfo.to = geom.to;
-	m_bridgeInfo.bridgeWidth = geom.width;
-	m_bridgeInfo.fromLeft = geom.corners[0];
-	m_bridgeInfo.fromRight = geom.corners[1];
-	m_bridgeInfo.toRight = geom.corners[2];
-	m_bridgeInfo.toLeft = geom.corners[3];
-	m_bridgeInfo.bridgeIndex = -1;
-	m_bridgeInfo.curDamageState = BODY_PRISTINE;
-	m_bridgeInfo.bridgeObjectID = geom.shellID;
 
-	m_bounds.lo = m_bridgeInfo.fromLeft.asCoord2D();
-	m_bounds.hi = m_bounds.lo;
-	m_bounds.uniteWith(m_bridgeInfo.fromRight.asCoord2D());
-	m_bounds.uniteWith(m_bridgeInfo.toLeft.asCoord2D());
-	m_bounds.uniteWith(m_bridgeInfo.toRight.asCoord2D());
 
-	m_layer = LAYER_GROUND;
-	m_ra3 = TRUE;
-	m_next = nullptr;
-}
 
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 3): does the segment from-to (two-dimensional) touch the quadrangle: an end on
-	* it (isPointOnBridge), or across one of its four sides */
-//-------------------------------------------------------------------------------------------------
-Bool Bridge::ra3CrossesLine(const Coord3D *from, const Coord3D *to)
-{
-	const Real loX = from->x < to->x ? from->x : to->x, hiX = from->x < to->x ? to->x : from->x;
-	const Real loY = from->y < to->y ? from->y : to->y, hiY = from->y < to->y ? to->y : from->y;
-	if (hiX < m_bounds.lo.x || loX > m_bounds.hi.x || hiY < m_bounds.lo.y || loY > m_bounds.hi.y)
-		return false;
-	if (isPointOnBridge(from) || isPointOnBridge(to))
-		return true;
-	const Coord3D *c[4] = { &m_bridgeInfo.fromLeft, &m_bridgeInfo.fromRight, &m_bridgeInfo.toRight, &m_bridgeInfo.toLeft };
-	const Real ux = to->x - from->x, uy = to->y - from->y;
-	for (Int k = 0; k < 4; ++k)
-	{
-		const Coord3D *a = c[k];
-		const Coord3D *b = c[(k + 1) & 3];
-		const Real d1 = ux * (a->y - from->y) - uy * (a->x - from->x);
-		const Real d2 = ux * (b->y - from->y) - uy * (b->x - from->x);
-		const Real vx = b->x - a->x, vy = b->y - a->y;
-		const Real d3 = vx * (from->y - a->y) - vy * (from->x - a->x);
-		const Real d4 = vx * (to->y - a->y) - vy * (to->x - a->x);
-		if (((d1 > 0.0f) != (d2 > 0.0f)) && ((d3 > 0.0f) != (d4 > 0.0f)))
-			return true;
-	}
-	return false;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 4): is the point (two-dimensional) over one of the broken stretches: its place
-	* along the axis (from `from` towards `to`) within one (RA3BridgeBuilderBehavior's breakPiece: [t - r / 2 - 1,
-	* t + r / 2 + 1], the original's 7D1030 765-766) */
-//-------------------------------------------------------------------------------------------------
-Bool Bridge::ra3InGap(const Coord3D *pLoc) const
-{
-	const Real dx = m_bridgeInfo.to.x - m_bridgeInfo.from.x, dy = m_bridgeInfo.to.y - m_bridgeInfo.from.y;
-	const Real len = sqrtf(dx * dx + dy * dy);
-	if (len <= 0.0f)
-		return false;
-	const Real t = ((pLoc->x - m_bridgeInfo.from.x) * dx + (pLoc->y - m_bridgeInfo.from.y) * dy) / len;
-	for (size_t k = 0; k + 1 < m_ra3Gaps.size(); k += 2)
-		if (t >= m_ra3Gaps[k] && t <= m_ra3Gaps[k + 1])
-			return true;
-	return false;
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 4): isPointOnBridge with the broken stretches left out */
-//-------------------------------------------------------------------------------------------------
-Bool Bridge::ra3OnQuad(const Coord3D *pLoc)
-{
-	if (m_ra3Gaps.empty())
-		return isPointOnBridge(pLoc);
-	std::vector<Real> gaps;
-	gaps.swap(m_ra3Gaps);
-	const Bool on = isPointOnBridge(pLoc);
-	gaps.swap(m_ra3Gaps);
-	return on;
-}
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
@@ -528,8 +440,8 @@ Bool Bridge::isPointOnBridge(const Coord3D *pLoc)
 	if (pLoc->x > m_bounds.hi.x) return(false);
 	if (pLoc->y < m_bounds.lo.y) return(false);
 	if (pLoc->y > m_bounds.hi.y) return(false);
-	// OpenCNC (Red Alert 3, bridges, commit 4): a broken stretch of a Red Alert 3 bridge is not on it
-	if (m_ra3 && !m_ra3Gaps.empty() && ra3InGap(pLoc)) return(false);
+	// a broken stretch is not on it
+	if (isBrokenAt(pLoc)) return(false);
 
 	Vector3 testPt(pLoc->x, pLoc->y, pLoc->z);
 	Vector3 left1(m_bridgeInfo.fromLeft.x, m_bridgeInfo.fromLeft.y, m_bridgeInfo.fromLeft.z);
@@ -1626,75 +1538,9 @@ void TerrainLogic::addLandmarkBridgeToLogic(Object *bridgeObj)
 	}
 }
 
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge (RA3BridgeBuilderBehavior::registerLayer), as
-	* addLandmarkBridgeToLogic: its Bridge in the list, its layer from the pathfinder (Pathfinder::addRA3Bridge: the
-	* first free from 2, as the original's 699C60; after newMap its cells are classified there) */
-//-------------------------------------------------------------------------------------------------
-PathfindLayerEnum TerrainLogic::addRA3BridgeToLogic(const RA3BridgeGeom &geom)
-{
-	Bridge *pBridge = newInstance(Bridge)(geom);
-	pBridge->setNext(m_bridgeListHead);
-	m_bridgeListHead = pBridge;
-	PathfindLayerEnum layer = TheAI->pathfinder()->addRA3Bridge(pBridge);
-	pBridge->setLayer(layer);
 
-	if (TheTacticalView) {
-		TheTacticalView->onBridgeChanged();
-	}
-	return layer;
-}
 
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 3): does the segment from-to touch a Red Alert 3 bridge's quadrangle (only the
-	* bridges Bridge(const RA3BridgeGeom &) built: Generals' never) */
-//-------------------------------------------------------------------------------------------------
-Bool TerrainLogic::lineCrossesRA3Bridge(const Coord3D *from, const Coord3D *to) const
-{
-	if (from == nullptr || to == nullptr)
-		return false;
-	for (Bridge *pBridge = m_bridgeListHead; pBridge; pBridge = pBridge->getNext())
-	{
-		if (pBridge->isRA3() && pBridge->ra3CrossesLine(from, to))
-			return true;
-	}
-	return false;
-}
 
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 4): the broken stretches of the Red Alert 3 bridge whose shell this is
-	* (RA3BridgeBuilderBehavior: breakPiece, repair, restoreGaps), and its layer's cells classified again: a cell with a
-	* corner over one is not on the bridge; the ground or the water under them as without a bridge
-	* (Pathfinder::reclassifyRA3Bridge) */
-//-------------------------------------------------------------------------------------------------
-void TerrainLogic::setRA3BridgeGaps(ObjectID shellID, const std::vector<Real> &gaps)
-{
-	for (Bridge *pBridge = m_bridgeListHead; pBridge; pBridge = pBridge->getNext())
-	{
-		if (pBridge->isRA3() && pBridge->peekBridgeInfo()->bridgeObjectID == shellID)
-		{
-			pBridge->ra3SetGaps(gaps);
-			if (TheAI != nullptr && TheAI->pathfinder() != nullptr)
-				TheAI->pathfinder()->reclassifyRA3Bridge(pBridge);
-			if (TheTacticalView)
-				TheTacticalView->onBridgeChanged();
-			return;
-		}
-	}
-}
-
-//-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): is there a Red Alert 3 bridge (Bridge(const RA3BridgeGeom &)) */
-//-------------------------------------------------------------------------------------------------
-Bool TerrainLogic::hasRA3Bridge() const
-{
-	for (Bridge *pBridge = m_bridgeListHead; pBridge; pBridge = pBridge->getNext())
-	{
-		if (pBridge->isRA3())
-			return true;
-	}
-	return false;
-}
 
 //-------------------------------------------------------------------------------------------------
 /** Given a name, return the associated waypoint. */
@@ -1828,14 +1674,9 @@ return LAYER_GROUND. */
 //-------------------------------------------------------------------------------------------------
 PathfindLayerEnum TerrainLogic::getLayerForDestination(const Coord3D *pos)
 {
-	// OpenCNC (rules 4, Red Alert 3's bridges; IDA round 22 reader C, 22.7.2 and its item 6, E1: the original's
-	// getLayerForDestination is 85F8C0) on a map with Red Alert 3 bridges the layer pick is 85F8C0's (Pathfinder::
-	// ra3PointLayer): the ground with the water (85B9D0), a bridge when |z - deck| - 1 is below |z - ground|, not over a gap.
-	// So an order on a bridge's end over the bank (the deck and the ground at one height) goes onto the bridge, as the
-	// original's; Generals' (below: the height map alone, the nearer strictly) keeps the ground on that tie. No wall layer on
-	// these maps. GGC_RA3_BRIDGE_LAYERPICK_OLD=1: Generals', as before
-	if (hasRA3Bridge() && TheAI != nullptr && TheAI->pathfinder() != nullptr && Pathfinder::ra3LayerPickOn())
-		return (PathfindLayerEnum)TheAI->pathfinder()->ra3LayerOfPoint(*pos);
+	PathfindLayerEnum picked = LAYER_GROUND;
+	if (TheAI != nullptr && TheAI->pathfinder() != nullptr && TheAI->pathfinder()->pickLayer(pos, picked))
+		return picked;
 
 	Bridge *pBridge = getFirstBridge();
 	PathfindLayerEnum bestLayer = LAYER_GROUND;
@@ -2296,9 +2137,9 @@ Coord3D TerrainLogic::findFarthestEdgePoint( const Coord3D *farthestFrom ) const
 //-------------------------------------------------------------------------------------------------
 /** See if a location is underwater, and what the water height is. */
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, P-E PF-11 (c)): > 0 while isUnderwater reads the ground: BaseHeightMap's ra3FineHeights gives the
+// OpenCNC (rules 4, P-E PF-11 (c)): > 0 while isUnderwater reads the ground: BaseHeightMap's fine heights gives the
 // map's samples as read then (R33-10, the original's 85A780 / 85A7E0), the rounded ones otherwise
-Int g_ra3FineHeightScope = 0;
+Int g_fineHeightScope = 0;
 
 Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
 {
@@ -2312,9 +2153,9 @@ Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
     // but we have to return the terrain Z if requested!
     if (terrainZ)
     {
-      ++g_ra3FineHeightScope;	// OpenCNC (rules 4, P-E PF-11 (c))
+      ++g_fineHeightScope;	// OpenCNC (rules 4, P-E PF-11 (c))
       *terrainZ=getGroundHeight(x,y);
-      --g_ra3FineHeightScope;
+      --g_fineHeightScope;
     }
 		return FALSE;
   }
@@ -2335,10 +2176,10 @@ Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
 
 	// see if the terrain height here is below the water
 	// OpenCNC (rules 4, P-E PF-11 (c)): the ground here as the original's 85A780 / 85A7E0 read it, 8ED070 at full precision
-	// (BaseHeightMap's ra3FineHeights while g_ra3FineHeightScope > 0; rules 4 and GGC_RA3_HEIGHT_FINE_OLD decided there)
-	++g_ra3FineHeightScope;
+	// (BaseHeightMap's fine heights while g_fineHeightScope > 0; rules 4 and GGC_RA3_HEIGHT_FINE_OLD decided there)
+	++g_fineHeightScope;
 	Real terrainHeight = getGroundHeight( x, y );
-	--g_ra3FineHeightScope;
+	--g_fineHeightScope;
 	if (terrainZ)
 		*terrainZ = terrainHeight;
 

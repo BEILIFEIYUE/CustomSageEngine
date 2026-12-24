@@ -1,0 +1,53 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// RA3View.h -- Red Alert 3's view: its field of view, its camera's height, pitch and limits, what it draws and how.
+
+#pragma once
+
+#include "W3DDevice/GameClient/W3DView.h"
+
+class RA3View : public W3DView
+{
+public:
+	virtual Bool isUserScrollLocked() const override;
+
+protected:
+	virtual Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const override;
+	virtual void applyFieldOfView() override;
+	virtual Real getTetherEase() const override;
+	virtual void onLockedTo(const Coord3D &pos) override;
+	virtual Real getDefaultPitch() const override;
+	virtual Bool canConstrainCamera() const override;
+	virtual void measureCameraArea(const Region3D &mapRegion) override;
+	virtual void constrainCameraArea(const Region3D &mapRegion, Real offset) override;
+	virtual void widenViewRegion(const Region3D &mapExtent, Region3D &region) override;
+	virtual void drawDrawablesIn(Region3D &region) override;
+	virtual void renderScene() override;
+	virtual Drawable *pickOther(const Vector3 &rayStart, const Vector3 &rayEnd, PickType pickType, Real &fraction) override;
+
+private:
+	Bool calcCameraAreaOnMap(Region3D &out);
+	static void logViewRegion(const Region3D &zeroHour, const Region3D &region);	///< (R10.11) GGC_RA3_VIEWREGION_LOG
+
+	Bool m_retailArea = FALSE;		///< (measureCameraArea) the original's constraint, with m_retailMargin
+	Real m_retailMargin = 0.0f;
+	Bool m_areaOnMapKnown = FALSE;	///< (measureCameraArea) else m_areaOnMap, if known
+	Region3D m_areaOnMap;
+	Region3D m_innerRegion;			///< (R10.11) Zero Hour's part of the last region (getAxisAlignedViewRegion)
+};

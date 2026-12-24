@@ -57,7 +57,6 @@ public:
 	Real										m_lockonAngleSpin;								///< how many times to spin around it
 	Real										m_lockonBlinky;
 	UnsignedInt							m_returnToBaseIdleTime;						///< if we're idle for this long, return to base
-	Bool										m_cc3TransportHelicopter;					///< CC3 transport helicopter lands in place for passengers
 
 	JetAIUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -97,7 +96,6 @@ public:
 	virtual Bool isDoingGroundMovement() const override;
 	virtual void notifyVictimIsDead() override;
 	virtual Bool isOutOfSpecialReloadAmmo() const;
-	virtual AIFreeToExitType getAiFreeToExit(const Object* exiter) const override;
 
 	const Coord3D* friend_getProducerLocation() const { return &m_producerLocation; }
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getJetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }
@@ -116,7 +114,6 @@ public:
 	const Coord3D& friend_getLandingPosForHelipadStuff() const { return m_landingPosForHelipadStuff; }
 	void friend_enableAfterburners(Bool v);
 	void friend_setAllowAirLoco(Bool a);
-	void friend_cc3SetLandedHere();
 	Bool friend_isTakeoffOrLandingInProgress() const
 	{
 		return (getFlag(TAKEOFF_IN_PROGRESS) || getFlag(LANDING_IN_PROGRESS));
@@ -167,7 +164,6 @@ private:
 	Int											m_flags;
 	Coord3D									m_landingPosForHelipadStuff;
 	Bool										m_enginesOn;					///<
-	Bool										m_cc3LandedHere;			///< CC3 transport helicopter landed where it was
 
 	void getProducerLocation();
 	void buildLockonDrawableIfNecessary();

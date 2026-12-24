@@ -42,7 +42,7 @@
 // EXTERN /////////////////////////////////////////////////////////////////////////////////////////
 extern Win32Mouse *TheWin32Mouse;
 
-HCURSOR cursorResources[Mouse::NUM_MOUSE_CURSORS][MAX_2D_CURSOR_DIRECTIONS];
+HCURSOR cursorResources[Mouse::MAX_MOUSE_CURSORS][MAX_2D_CURSOR_DIRECTIONS];
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // PRIVATE FUNCTIONS //////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -253,7 +253,7 @@ Win32Mouse::Win32Mouse()
 	m_nextFreeIndex = 0;
 	m_nextGetIndex = 0;
 	m_currentWin32Cursor = NONE;
-	for (Int i=0; i<NUM_MOUSE_CURSORS; i++)
+	for (Int i=0; i<Mouse::getCursorCount(); i++)
 		for (Int j=0; j<MAX_2D_CURSOR_DIRECTIONS; j++)
 			cursorResources[i][j]=nullptr;
 	m_directionFrame=0; //points up.
@@ -366,7 +366,7 @@ void Win32Mouse::regainFocus()
 is created to avoid cursor corruption on buggy ATI Radeon cards. */
 void Win32Mouse::initCursorResources()
 {
-	for (Int cursor=FIRST_CURSOR; cursor<NUM_MOUSE_CURSORS; cursor++)
+	for (Int cursor=FIRST_CURSOR; cursor<Mouse::getCursorCount(); cursor++)
 	{
 		for (Int direction=0; direction<m_cursorInfo[cursor].numDirections; direction++)
 		{	if (!cursorResources[cursor][direction] && !m_cursorInfo[cursor].textureName.isEmpty())
@@ -455,7 +455,7 @@ void Win32Mouse::initCursorResources()
 	if (TheGlobalData->m_ra3Only)
 	{
 		Int wanted = 0, loaded = 0;
-		for (Int cursor = FIRST_CURSOR; cursor < NUM_MOUSE_CURSORS; cursor++)
+		for (Int cursor = FIRST_CURSOR; cursor < Mouse::getCursorCount(); cursor++)
 			for (Int direction = 0; direction < m_cursorInfo[cursor].numDirections; direction++)
 				if (!m_cursorInfo[cursor].textureName.isEmpty())
 				{

@@ -19,7 +19,7 @@
 #include "PreRTS.h"
 
 #include "GameLogic/Module/RA3FlingStoredSpecialPower.h"
-#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "Common/Energy.h"
 #include "Common/GameAudio.h"
 #include "Common/GlobalData.h"
@@ -39,7 +39,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3LiftObjectUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/ToppleUpdate.h"
@@ -47,7 +47,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3Orders.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include <algorithm>
@@ -163,7 +163,7 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 		{
 			Coord3D land = targetPos;
 			land.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(land.x, land.y) : land.z;
-			if (TheTerrainLogic && Pathfinder::ra3LandingSurfaceKillOn())
+			if (TheTerrainLogic && RA3Pathfinder::ra3LandingSurfaceKillOn())
 			{
 				Real waterZ = 0.0f;
 				if (TheTerrainLogic->isUnderwater(land.x, land.y, &waterZ) && waterZ > land.z)
@@ -171,7 +171,7 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 			}
 			victim->setPosition(&land);
 			if (TheAI && !victim->isEffectivelyDead())
-				TheAI->pathfinder()->ra3CheckLandingSurfaceOrKill(victim, caster ? caster->getID() : INVALID_ID, TRUE);
+				RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(victim, caster ? caster->getID() : INVALID_ID, TRUE);
 		}
 	}
 }

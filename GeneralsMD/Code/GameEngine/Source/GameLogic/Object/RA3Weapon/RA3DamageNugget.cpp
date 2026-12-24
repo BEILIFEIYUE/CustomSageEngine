@@ -30,11 +30,11 @@
 #include "Common/SageGame.h"
 #include "Common/SageObjectImport.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3BuildingDestruction.h"
 #include "GameLogic/Module/RA3GrapplingHookUpdate.h"
@@ -59,7 +59,7 @@ using namespace RA3WeaponVictims;
 static Bool ra3RawScalarOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAWPCT_SCALAR_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (DELAY_RECORD) the amount handed to deal() has its multipliers in
@@ -149,8 +149,8 @@ Real RA3DamageNugget::multiplied(const RA3WeaponHitContext &hit, Real amount, Da
 	if (damageType != DAMAGE_HEALING)
 		amount *= RA3Weapon::ra3FireScalarNow();
 	if (source && source->isKindOf(KINDOF_PROJECTILE) && creditID != hit.sourceID)
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(TheGameLogic->findObjectByID(creditID)))
-			amount *= pool->multiplier(RA3AttributeModifierPool::DAMAGE_MULT);
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(TheGameLogic->findObjectByID(creditID)))
+			amount *= pool->multiplier(SageAttributeModifierPool::DAMAGE_MULT);
 	return amount;
 }
 
@@ -179,7 +179,7 @@ void RA3DamageNugget::inflict(const RA3WeaponHitContext &hit, Object *victim, Re
 	// OpenCNC (rules 4, R40D-11; r40 D-cont 5, E1: 75B330's `victim && *(BYTE *)(nugget data + 0x96)`, by the XSD's order
 	// ForceFXPositionToVictim (the name E0; E2: only GlobalData/Weapon.xml's SovietVacuumBomb / VacuumBombIncrementalWeapon set
 	// it): another victim of its blast at its own position, not the hit's point. GGC_RA3_HIT_FORCEFX_OLD=1: as before
-	else if (forceFXToVictim && Pathfinder::ra3Rules4Game() &&
+	else if (forceFXToVictim && RA3Pathfinder::ra3Rules4Game() &&
 	         !(GGC_LOGIC_ENV("GGC_RA3_HIT_FORCEFX_OLD") && GGC_LOGIC_ENV("GGC_RA3_HIT_FORCEFX_OLD")[0] == '1'))
 		hitAt = *victim->getPosition();
 	else if (hit.impactPos)
@@ -248,7 +248,7 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 	    strstr(hit.weapon->getName().str(), "HarpoonCrush") != nullptr)
 	{
 		const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(apocOld != nullptr && apocOld[0] == '1'))
 		{
 			const Object *crushOwner = TheGameLogic->findObjectByID(creditID);
@@ -257,6 +257,7 @@ void RA3DamageNugget::deal(const RA3WeaponHitContext &hit, Object *victim, Real 
 				return;
 		}
 	}
+	beforeDealt(victim, amount, creditID);
 	const Bool wasAlive = !victim->isEffectivelyDead();
 	const Real maxHealth = victim->getBodyModule() ? victim->getBodyModule()->getMaxHealth() : 0.0f;
 	DamageInfo damageInfo;

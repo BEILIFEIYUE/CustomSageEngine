@@ -27,7 +27,7 @@
 class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
-class RA3FXList;
+class SageFXList;
 class WeaponTemplate;
 
 class RA3BuildingDestructionModuleData : public RA3DieModuleData
@@ -36,7 +36,7 @@ public:
 	struct Item
 	{
 		AsciiString bonePrefix;
-		const RA3FXList *fx = nullptr;
+		const SageFXList *fx = nullptr;
 	};
 	std::vector<Item> m_items;
 	/// (rules 4, E48 11-27, M-31) RA3Debris: every Item of the original's, in its order (its pieces: the bones <bonePrefix>01,

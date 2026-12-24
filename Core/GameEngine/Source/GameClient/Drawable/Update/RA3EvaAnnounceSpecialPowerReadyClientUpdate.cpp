@@ -24,7 +24,7 @@
 #include "Common/Player.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Object.h"
@@ -87,7 +87,7 @@ void RA3EvaAnnounceSpecialPowerReadyClientUpdate::clientUpdate()
 	const Relationship r = local->getRelationship(obj->getTeam());
 	const AsciiString &what = local == owner ? d->m_owner : r == ALLIES ? d->m_ally : r == ENEMIES ? d->m_enemy : AsciiString::TheEmptyString;
 	if (what.isNotEmpty())
-		TheEva->playRA3(what);
+		RA3Eva::get()->playRA3(what);
 }
 
 //-------------------------------------------------------------------------------------------------

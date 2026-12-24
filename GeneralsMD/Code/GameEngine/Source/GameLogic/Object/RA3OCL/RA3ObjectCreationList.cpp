@@ -28,7 +28,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageObjectImport.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/RA3OCL/RA3AttackOCNugget.h"
 #include "GameLogic/RA3OCL/RA3CreateObjectNugget.h"
@@ -46,7 +46,7 @@ namespace
 Bool ra3OclNuggetOrderOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_NUGGET_ORDER_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 const FieldParse kRA3ObjectCreationListFieldParse[] =

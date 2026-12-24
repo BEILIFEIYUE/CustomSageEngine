@@ -142,7 +142,7 @@
 #include "GameLogic/Module/BaikonurLaunchPower.h"
 #include "GameLogic/Module/BattlePlanUpdate.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3FireWeaponUpdate.h"
 #include "GameLogic/Module/RA3WeaponScatterEffectUpdate.h"
 #include "GameLogic/Module/RA3LaserScatterUpdate.h"
@@ -171,7 +171,7 @@
 #include "GameLogic/Module/RA3StrafeAreaUpdate.h"
 #include "GameLogic/Module/RA3StrafeChooser.h"
 #include "GameLogic/Module/RA3LineSegmentDamageUpdate.h"
-#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/RA3ChronoUpdate.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3TeleportStoredObjectsSpecialPower.h"
@@ -812,7 +812,7 @@ void ModuleFactory::init()
 	addModule( RA3WeaponScatterEffectUpdate );
 	addModule( RA3LaserScatterUpdate );
 	addModule( RA3FireWeaponUpdate );
-	addModule( RA3AttributeModifierPool );
+	addModule( SageAttributeModifierPool );
 	addModule( RA3LevelUpUpgrade );
 	addModule( RA3AttributeModifierUpgrade );
 	addModule( RA3StatusBitsUpgrade );
@@ -827,7 +827,7 @@ void ModuleFactory::init()
 	addModule( RA3DestroyObjectsUpdate );
 	addModule( RA3ParabolicCurveUpdate );
 	addModule( RA3StrafeAreaUpdate );
-	addModule( RA3ChronoSpecialPower );
+	addModule( SageChronoSpecialPower );
 	addModule( RA3ChronoUpdate );
 	addModule( RA3StoreObjectsSpecialPower );
 	addModule( RA3TeleportStoredObjectsSpecialPower );

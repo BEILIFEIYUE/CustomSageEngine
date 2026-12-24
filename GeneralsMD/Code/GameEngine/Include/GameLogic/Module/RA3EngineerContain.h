@@ -22,15 +22,15 @@
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 //-------------------------------------------------------------------------------------------------
 // RA3EngineerContain -- 1:1 module for EngineerContain.xsd (IDA 0x007DFDA0 / 0x00707850)
 //-------------------------------------------------------------------------------------------------
 class RA3EngineerContainModuleData : public RA3OpenContainModuleData
 {
 public:
-	const RA3FXList *m_fxForCapture;
-	const RA3FXList *m_fxForRepair;
+	const SageFXList *m_fxForCapture;
+	const SageFXList *m_fxForRepair;
 	AsciiString m_evaForCapture;
 	AsciiString m_evaForRepair;
 	std::vector<AsciiString> m_captureStatus;

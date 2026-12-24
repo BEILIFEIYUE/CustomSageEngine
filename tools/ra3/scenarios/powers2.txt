@@ -1,5 +1,5 @@
 # Player powers at a unit and on an area (R6.7 (2)), the Soviets against Japan. Irradiate Target (its weapon's
-# DOTNugget: 10 every 0.1 s until the unit is healed or dead, kept by its RA3AttributeModifierPool; and a damage dealer
+# DOTNugget: 10 every 0.1 s until the unit is healed or dead, kept by its SageAttributeModifierPool; and a damage dealer
 # attached to it, its owner's) kills an Imperial Warrior. Production Kickbacks fires another weapon at every unit within
 # 100 (FireOnObjectsNugget), which attaches a helper to it, the Soviet player's (OWNED_BY_SECONDARY_OBJECT); when one of
 # them dies the player gets a quarter of what it cost (MoneyGainAttachUpdate, PurchasePricePercent 25%: a Tsunami tank,

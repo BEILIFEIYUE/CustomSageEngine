@@ -31,7 +31,7 @@
 #include <vector>
 
 class Matrix3D;
-class RA3FXList;
+class SageFXList;
 namespace Sage { struct BinaryOCLCreateObjectNugget; }
 
 //-------------------------------------------------------------------------------------------------
@@ -135,7 +135,7 @@ private:
 	Bool m_noProducer = FALSE;
 	Real m_minForceYaw = 0.0f;
 	Real m_maxForceYaw = 0.0f;
-	const RA3FXList *m_createFX = nullptr;
+	const SageFXList *m_createFX = nullptr;
 	Bool m_moveTargetUsesOffset = FALSE;
 	Bool m_moveEvacuate = FALSE;
 	AsciiString m_fireSpecialPower;

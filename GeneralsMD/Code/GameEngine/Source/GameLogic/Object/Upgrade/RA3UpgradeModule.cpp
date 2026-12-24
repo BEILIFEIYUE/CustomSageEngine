@@ -33,7 +33,7 @@
 void RA3UpgradeMuxData::performUpgradeFX(Object *obj) const
 {
 	if (m_fxListUpgrade)
-		RA3FXList::doFXObj(m_fxListUpgrade, obj);
+		SageFXList::doFXObj(m_fxListUpgrade, obj);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -26,7 +26,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -379,13 +379,13 @@ Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *specificObject )
 #endif
 
 	// Retail RA3 TransportContain 0x708940 + 0x68B0B0:
-	if ( Pathfinder::ra3TransportExitSurfOn() )
+	if ( RA3Pathfinder::ra3TransportExitSurfOn() )
 	{
 		if ( me->isUsingAirborneLocomotor() )
 			return FALSE;
 		const Coord3D *myPosition = me->getPosition();
-		const PathfindLayerEnum layer = TheAI->pathfinder()->ra3LayerPickOn()
-			? (PathfindLayerEnum)TheAI->pathfinder()->ra3LayerOfPoint( *myPosition )
+		const PathfindLayerEnum layer = RA3Pathfinder::get()->ra3LayerPickOn()
+			? (PathfindLayerEnum)RA3Pathfinder::get()->ra3LayerOfPoint( *myPosition )
 			: me->getLayer();
 		if ( layer == LAYER_GROUND && TheTerrainLogic->isUnderwater( myPosition->x, myPosition->y ) )
 			return FALSE;
@@ -393,7 +393,7 @@ Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *specificObject )
 		const RA3Locomotor *hisLocomotor = riderRA3AI ? riderRA3AI->getRA3CurLocomotor() : nullptr;
 		if ( hisLocomotor == nullptr )
 			return FALSE;
-		if ( !TheAI->pathfinder()->ra3TransportRiderCanExitAt( layer, hisLocomotor, myPosition ) )
+		if ( !RA3Pathfinder::get()->ra3TransportRiderCanExitAt( layer, hisLocomotor, myPosition ) )
 			return FALSE;
 		return TRUE;
 	}

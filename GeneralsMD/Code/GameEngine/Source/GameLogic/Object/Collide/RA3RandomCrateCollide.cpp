@@ -31,7 +31,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 
@@ -84,7 +84,7 @@ Bool RA3RandomCrateCollide::executeCrateBehavior(Object *other)
 {
 	const RA3RandomCrateCollideModuleData *d = getRA3RandomCrateCollideModuleData();
 	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
-	const Bool ra3Crate = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
+	const Bool ra3Crate = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
 	const Real chances[7] = {
 		d->m_attrChance, d->m_unitChance, d->m_bombChance, d->m_healChance,
 		d->m_moneyChance, d->m_shroudChance, d->m_vetChance

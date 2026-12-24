@@ -24,7 +24,7 @@ class Waypoint;
 
 #include <vector>
 
-class RA3FXList;
+class SageFXList;
 class RA3ObjectCreationList;
 class ThingTemplate;
 class RA3TeleportStoredObjectsSpecialPower;
@@ -41,7 +41,7 @@ public:
 	WeaponObjectFilter m_filter;      ///< CanAffectObjectFilter
 	const RA3ObjectCreationList *m_ocl = nullptr;
 	AsciiString m_targetMarker;       ///< TargetMarkerObjectRef
-	const RA3FXList *m_initiateFX = nullptr;
+	const SageFXList *m_initiateFX = nullptr;
 	// Legacy rules-3 rift fallback fields when GGC_RA3_PP_RIFT_TELEPORT_OLD=1
 	UnsignedInt m_riftDelay = 0;
 	UnsignedInt m_riftDuration = 0;

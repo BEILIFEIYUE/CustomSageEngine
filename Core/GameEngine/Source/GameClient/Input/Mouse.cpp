@@ -1316,44 +1316,28 @@ static const char *const CursorININames[Mouse::NUM_MOUSE_CURSORS] =
 	"PlaceChargeInvalid",
 	"Hack",
 	"ParticleUplinkCannon",
-	"SellAllies",
-	"SellSoviet",
-	"SellJapan",
-	"CantSellAllies",
-	"CantSellSoviet",
-	"CantSellJapan",
-	"CantRepair",
-	"RA3ChronoSwapSelect",
-	"RA3ChronoSwapTeleport",
-	"RA3ClearGarrison",
-	"RA3CallAirstrike",
-	"RA3GetCrate",
-	"RA3MineOre",
-	"RA3ForceMoveTo",
-	"RA3ForceAttackMoveTo",
-	"RA3ReverseMoveTo",
-	"RA3ChargeDefenses",
-	"RA3TelestratorDraw",
-	"RA3PingRadar",
-	"RA3EnterText",
-	"RA3PlaceMpBeaconAttached",
-	"RA3PlaceAssaultBeacon",
-	"RA3PlaceAssaultBeaconAttached",
-	"RA3PlaceHoldBeacon",
-	"RA3PlaceHoldBeaconAttached",
-	"RA3InfiltrateVisionStructure",
-	"RA3InfiltrateEnergy",
-	"RA3InfiltrateStealMoney",
-	"RA3InfiltrateVisionUnits",
-	"RA3InfiltrateResetTimer",
-
 };
+
+// ------------------------------------------------------------------------------------------------
+/** a game's own cursors after Generals' */
+// ------------------------------------------------------------------------------------------------
+const char *const *Mouse::s_gameCursorNames = nullptr;
+Int Mouse::s_gameCursorCount = 0;
+
+void Mouse::addGameCursors( const char *const *names, Int count )
+{
+	DEBUG_ASSERTCRASH( count <= MAX_MOUSE_CURSORS - NUM_MOUSE_CURSORS, ("Mouse::addGameCursors: MAX_MOUSE_CURSORS is too small") );
+	s_gameCursorNames = names;
+	s_gameCursorCount = min( count, MAX_MOUSE_CURSORS - NUM_MOUSE_CURSORS );
+}
 
 // ------------------------------------------------------------------------------------------------
 /** OpenCNC (R11.4): a cursor's name, as the INI names it ("AttackObj"); null for none */
 // ------------------------------------------------------------------------------------------------
 const char *Mouse::getCursorName(Int index)
 {
+	if (index >= NUM_MOUSE_CURSORS && index < getCursorCount())
+		return s_gameCursorNames[index - NUM_MOUSE_CURSORS];
 	return index >= 0 && index < NUM_MOUSE_CURSORS ? CursorININames[index] : nullptr;
 }
 
@@ -1365,9 +1349,9 @@ Int Mouse::getCursorIndex(const AsciiString& name)
 		return INVALID_MOUSE_CURSOR;
 
 
-	for (Int i=0; i<NUM_MOUSE_CURSORS; ++i)
+	for (Int i=0; i<getCursorCount(); ++i)
 	{
-		if (name.compareNoCase(CursorININames[i]) == 0)
+		if (name.compareNoCase(getCursorName(i)) == 0)
 			return i;
 	}
 

@@ -48,7 +48,7 @@
 #include "GameClient/RA3HotKeys.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/RA3VisualSettings6.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -60,7 +60,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3FXListBehavior.h"
 #include "GameLogic/Module/RA3LifetimeUpdate.h"
 #include "GameLogic/Module/RA3OreMinerBehavior.h"
@@ -135,7 +135,7 @@ Real RA3DrawableExtension::getScaleFactor(const ThingTemplate *tt)
 static Int ra3PlayCreateFX( const Object *obj )
 {
 	static const Bool s_old = getenv("GGC_RA3_CREATE_FX_OLD") != nullptr && getenv("GGC_RA3_CREATE_FX_OLD")[0] == '1';
-	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return 1;
 	if (RA3FXListBehavior::playCreateFX(obj) == 2)
 		return 2;
@@ -242,7 +242,7 @@ void RA3DrawableExtension::showSubObject(const AsciiString &name, Bool show)
 static Bool minerDockOreDrawOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_MINER_DOCK_ORE_DRAW_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -447,7 +447,7 @@ Bool RA3DrawableExtension::mayAnimate( const Drawable *draw, Bool requirePower )
 {
 	static const Bool old = getenv("GGC_RA3_ANIM_PAUSE_OLD") && getenv("GGC_RA3_ANIM_PAUSE_OLD")[0] == '1';
 	const Object *obj = draw->getObject();
-	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || !obj->isDisabled())
+	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || !obj->isDisabled())
 		return TRUE;
 	static const Bool pantOld = getenv("GGC_RA3_PANT_ANIM_OLD") && getenv("GGC_RA3_PANT_ANIM_OLD")[0] == '1';
 	if (!pantOld && draw->getModelConditionFlags().anyIntersectionWith(MAKE_MODELCONDITION_MASK5(
@@ -503,7 +503,7 @@ void RA3DrawableExtension::applyBounce(Drawable *draw, Real bounceAmount, Real b
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::handleWeaponFireFX(Drawable *draw, WeaponSlotType wslot, Int specificBarrelToUse, const FXList *fxl, Real weaponSpeed,
-	Real recoilAmount, Real recoilAngle, const Coord3D *victimPos, Real damageRadius, const RA3FXList *ra3Fxl)
+	Real recoilAmount, Real recoilAngle, const Coord3D *victimPos, Real damageRadius, const SageFXList *ra3Fxl)
 {
 	if (RA3DrawableExtension *x = get(draw))
 		x->weaponFired(wslot, specificBarrelToUse);
@@ -546,7 +546,7 @@ Int RA3DrawableExtension::defaultBonePositions(const Drawable *draw, Int drawInd
 	for (const DrawModule** dm = draw->getDrawModules(); *dm; ++dm)
 	{
 		const WeaponBoneDrawInterface* wi = (*dm)->getWeaponBoneDrawInterface();
-		if (wi && wi->getRA3DrawIndex() == want)
+		if (wi && wi->getDrawIndex() == want)
 			return wi->getRestBonePositionsFor(ModelConditionFlags(), boneNamePrefix, 1, positions, transforms, maxBones);
 	}
 	return 0;
@@ -638,7 +638,7 @@ void RA3DrawableExtension::tintUnchanged()
 //-------------------------------------------------------------------------------------------------
 void RA3DrawableExtension::updateColorTint(TintEnvelope &envelope)
 {
-	const Bool flash30Hz = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && m_customTintActive;
+	const Bool flash30Hz = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && m_customTintActive;
 	envelope.update( flash30Hz ? 2.0f : 1.0f );	// (TintObjectsNugget: 30 client steps/s)
 	if (!m_customTintActive)
 		return;
@@ -665,7 +665,7 @@ void RA3DrawableExtension::updateColorTint(TintEnvelope &envelope)
 Real RA3DrawableExtension::getFlashRate() const
 {
 	static const Bool flashMultOld = getenv("GGC_RA3_SELECT_FLASH_MULT_OLD") && getenv("GGC_RA3_SELECT_FLASH_MULT_OLD")[0] == '1';
-	return !flashMultOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() ? 2.0f : 1.0f;
+	return !flashMultOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() ? 2.0f : 1.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -778,7 +778,7 @@ Bool RA3DrawableExtension::calcPhysicsXform(PhysicsXformInfo &info, Bool &calcul
 /** (rules 4, E92 11-30, AM-5) a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0) */
 Bool RA3DrawableExtension::skipsBounce(Real maxSpeed) const
 {
-	return maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn();
+	return maxSpeed <= 0.0f && SageAttributeModifierPool::zeroOn();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1135,7 +1135,7 @@ static Real ra3SeaCornerLower( const RA3Locomotor *locomotor )
 {
 	static const Bool s_old = getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD") != nullptr && getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD")[0] == '1';
 	const Int SEA_LEVEL = 1;	// (Locomotor.cpp TheRA3LocoZNames: NO_MOTIVE_FORCE 0, SEA_LEVEL 1)
-	if (s_old || locomotor == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (s_old || locomotor == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return 0.0f;
 	return locomotor->getLocomotorTemplate()->getRA3BehaviorZ() == SEA_LEVEL ? locomotor->getPreferredHeight() : 0.0f;
 }
@@ -1149,14 +1149,14 @@ static Real ra3SeaCornerLower( const RA3Locomotor *locomotor )
 static Bool ra3SmoothOverlapOn()
 {
 	static const Bool s_old = getenv("GGC_RA3_WHEELS_OVERLAP_OLD") != nullptr && getenv("GGC_RA3_WHEELS_OVERLAP_OLD")[0] == '1';
-	return !s_old && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 }
 
 //-------------------------------------------------------------------------------------------------
 static Bool ra3DrawSmoothDecalR3On()
 {
 	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Real RA3DrawableExtension::centerSmoothAngleForTest( Real dot )
@@ -1180,7 +1180,7 @@ static void ra3TerrainSmoothGround( const Object *obj, const RA3Locomotor *locom
 	static const Bool s_old = getenv("GGC_RA3_WATER_WHEELS_OLD") != nullptr && getenv("GGC_RA3_WATER_WHEELS_OLD")[0] == '1';
 	static const char *s_log = getenv("GGC_RA3_WHEELS_LOG");
 	const Bool smoothing = locomotor->getLocomotorTemplate()->getRA3UseTerrainSmoothing();
-	const Bool rules4On = !s_old && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	const Bool rules4On = !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	const Bool on = smoothing && rules4On;
 	const Bool centerAsinOn = rules4On && ra3DrawSmoothDecalR3On();
 	Bool logIt = FALSE;
@@ -1568,7 +1568,7 @@ void RA3DrawableExtension::calcPhysicsXformWheels( const RA3Locomotor *locomotor
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
 	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
-	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
+	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && SageAttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;
 		if (xsdOn)
@@ -1882,7 +1882,7 @@ void RA3DrawableExtension::calcPhysicsXformMotorcycle( const RA3Locomotor *locom
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
 	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
-	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && RA3AttributeModifierPool::zeroOn()))
+	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && SageAttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;
 		if (xsdOn)
@@ -2103,13 +2103,13 @@ void RA3DrawableExtension::calcPhysicsXformMotorcycle( const RA3Locomotor *locom
 static Bool ra3UiSelCursorOverlayOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 static Bool ra3ContainPipsRepairAnchorOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 static void ra3GetInterpolatedHealthBoxPosition(const Drawable *draw, const Object *obj, Coord3D &p)
@@ -2183,7 +2183,7 @@ Bool RA3DrawableExtension::healIconWanted( const Drawable *draw )
 {
 	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
 	const Object *obj = draw->getObject();
-	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game() || TheGameLogic == nullptr)
+	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || TheGameLogic == nullptr)
 		return FALSE;
 	// 527900: the template's KindOf 9 STRUCTURE or 43 NO_HEAL_ICON, or reckoned dead (+0x471 bit 0): none
 	if (obj->isKindOf(KINDOF_STRUCTURE) || obj->isKindOf(KINDOF_NO_HEAL_ICON) || obj->isEffectivelyDead())
@@ -2214,7 +2214,7 @@ Bool RA3DrawableExtension::healIconWanted( const Drawable *draw )
 static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 {
 	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
-	if (old || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (old || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	if (region == nullptr && !RA3VisualSettings6::drawParityOn())
 		return TRUE;
@@ -2247,7 +2247,7 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 	if (!seqOld && n > 0)
 	{
 		const char *repSpdOld = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
-		const Bool halfRate = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const Bool halfRate = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(repSpdOld != nullptr && repSpdOld[0] == '1');
 		const size_t animTick = halfRate
 			? static_cast<size_t>((TheGameLogic->getFrame() * 15u) / static_cast<UnsignedInt>(LOGICFRAMES_PER_SECOND))
@@ -2419,7 +2419,7 @@ Int ra3ContainPips(const Object *obj, Int x, Int y, Int barWidth)
 		return 0;
 	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
 	const char *pipUnifyOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIP_UNIFY_OLD");
-	const Bool pipUnified = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool pipUnified = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(pipUnifyOld != nullptr && pipUnifyOld[0] == '1');
 	const Sage::Asset *frameImg = (pipUnified || isGarrison)
 		? (icons.garrisonPipFrame ? icons.garrisonPipFrame : icons.containPipFrame)
@@ -2524,7 +2524,7 @@ Bool ra3TimeBombProgressOf(const Object *obj, Real &outRatio)
 {
 	const char *tbOld = GGC_LOGIC_ENV("GGC_RA3_TIMEBOMB_BAR_OLD");
 	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
-	    !Pathfinder::ra3Rules4Game() || (tbOld != nullptr && tbOld[0] == '1'))
+	    !RA3Pathfinder::ra3Rules4Game() || (tbOld != nullptr && tbOld[0] == '1'))
 		return FALSE;
 	const ThingTemplate *tt = obj->getTemplate();
 	const Int tbBit = RA3GameObjectTemplate::kindOfBit("TIME_BOMB");

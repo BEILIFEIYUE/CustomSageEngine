@@ -1,0 +1,29 @@
+# fired_recently (rules 4; GGC_RA3_FIRED_RECENTLY_OLD): the original's stealth test (7185B0 and its copies 7AC770, 719810, 79E0B0, E1)
+# lets a computer player see a stealthed object that fired in the last HasFiredRecentlyTime (7183F0; 2 s = 30 frames, all of the data);
+# a human does not. A Mirage field's unit is stealthed again only 31 frames after its shot (reinvis_field), so the status is put on by
+# hand here: ga fires at ta at t 43, is stealthed at 46, and the computer's eb is told to attack it: it may (=1: not). gb never fired:
+# the computer's ec may not attack it either way.
+# Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn ga me AlliedAntiVehicleVehicleTech1 near start -470 -400 facing 0
+0: spawn ta enemy SovietAntiVehicleVehicleTech1 near ga 130 0 facing 180
+0: spawn eb enemy SovietAntiVehicleVehicleTech1 near ga 130 60 facing 180
+0: spawn gb me AlliedAntiVehicleVehicleTech1 near start -470 200 facing 0
+0: spawn ec enemy SovietAntiVehicleVehicleTech1 near gb 130 0 facing 180
+0: everyone stance HOLD_FIRE
+3: all stop
+40: ga attack ta
+46: ga stop
+46: ga setstatus STEALTHED on
+46: gb setstatus STEALTHED on
+47: expect ga status STEALTHED
+47: expect gb status STEALTHED
+48: eb attack ga
+48: ec attack gb
+50: report ga gb eb ec
+52: ifr4new GGC_RA3_FIRED_RECENTLY_OLD expect eb attacking ga
+52: ifr4old GGC_RA3_FIRED_RECENTLY_OLD expect eb attacking none
+52: expect ec attacking none
+60: quit

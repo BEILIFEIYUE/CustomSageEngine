@@ -29,9 +29,9 @@
 #include "Common/Xfer.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -65,7 +65,7 @@ void parseTpUpdFilter(INI *ini, void *, void *store, const void *)
 
 Bool ra3TpUpdSwitch(const char *v)
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 void hurtTelefrag(Object *victim, const Object *by, Real amount)
@@ -107,13 +107,13 @@ void ra3TpKill(Object *victim, const Object *by)
 Bool ra3TpRiftShaderOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_RIFT_SHADER_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool ra3TpRiftPhaseCollideOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 void ra3TpShowInRift(const std::vector<ObjectID> &ids, const AsciiString &shader)
@@ -147,8 +147,8 @@ void RA3TeleportStoredObjectsUpdateModuleData::buildFieldParse(MultiIniFieldPars
 		{ "InstaKillFilter", parseTpUpdFilter, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_instaKill) },
 		{ "CollidesWith", parseTpUpdFilter, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_collidesWith) },
 		{ "RA3RiftShader", INI::parseAsciiString, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3RiftShader) },
-		{ "RA3TriggerFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3TriggerFX) },
-		{ "RA3TargetFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3TargetFX) },
+		{ "RA3TriggerFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3TriggerFX) },
+		{ "RA3TargetFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3TeleportStoredObjectsUpdateModuleData, m_ra3TargetFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -535,15 +535,15 @@ Bool RA3TeleportStoredObjectsUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 			j.partner = partner->getID();
 			if (ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
 			{
-				RA3FXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
-				RA3FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+				SageFXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
+				SageFXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 			}
 			ra3Vanish(j, partner);
 			ra3Vanish(j, o);
 			break;
 		}
 		if (ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
-			RA3FXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
+			SageFXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 		ra3Vanish(j, o);
 	}
 	if (ra3TpRiftShaderOn() && d->m_ra3RiftShader.isNotEmpty())
@@ -590,7 +590,7 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 		to.z = ra3TpSurfaceZ(to);
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 		if (d->m_ra3TargetFX && ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")))
-			RA3FXList::doFXPos(d->m_ra3TargetFX, &to);
+			SageFXList::doFXPos(d->m_ra3TargetFX, &to);
 		if (logTpArrivals())
 			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
 		if (CC3HordeContain *squad = CC3HordeContain::of(o))
@@ -601,7 +601,7 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 		fprintf(stderr, "[ra3chrono] frame %u second wake: %u back, paralysed %u frames\n", TheGameLogic->getFrame(), (unsigned)back.size(), frames);
 	if (!back.empty())
 		arrived(back, FALSE);
-	if (!back.empty() && Pathfinder::ra3ChronoTerrainKillOn())
+	if (!back.empty() && RA3Pathfinder::ra3ChronoTerrainKillOn())
 	{
 		std::vector<ObjectID> checkOrder = back;
 		if (j.partner != INVALID_ID)
@@ -609,7 +609,7 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 		for (ObjectID id : checkOrder)
 		{
 			Object *o = TheGameLogic->findObjectByID(id);
-			if (o && !o->isEffectivelyDead() && !TheAI->pathfinder()->ra3ChronoArrivalLegal(o))
+			if (o && !o->isEffectivelyDead() && !RA3Pathfinder::get()->ra3ChronoArrivalLegal(o))
 			{
 				if (logTpArrivals())
 					fprintf(stderr, "[ra3chrono] frame %u %s %u crushed by illegal arrival terrain at %.1f %.1f\n",

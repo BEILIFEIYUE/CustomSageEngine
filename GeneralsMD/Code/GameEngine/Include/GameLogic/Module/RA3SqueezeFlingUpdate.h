@@ -67,7 +67,7 @@ public:
 	/// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the arm objects its modules name (RA3ArmTemplate): RA3Game::prepareMap imports
 	/// those the engine has not got, last (the others' template numbers stay), in a rules-4 game with the switch unset only
 	static std::vector<AsciiString> armObjectsOf(const ThingTemplate *t);
-	/// a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game) and GGC_RA3_SQUEEZE_KILL_OLD not 1: the original's way (ra3Update)
+	/// a Red Alert 3 game of rules 4 (RA3Pathfinder::ra3Rules4Game) and GGC_RA3_SQUEEZE_KILL_OLD not 1: the original's way (ra3Update)
 	static Bool ra3SqueezeOn();
 
 private:

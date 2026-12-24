@@ -50,7 +50,7 @@
 #include "GameLogic/Module/CC3ActiveBody.h"
 #include "GameLogic/Module/UpdateModule.h"
 
-class RA3FXList;
+class SageFXList;
 //-------------------------------------------------------------------------------------------------
 class CC3ShieldBodyModuleData : public RA3ActiveBodyModuleData
 {
@@ -59,10 +59,10 @@ public:
 	AsciiString m_shieldArmor;               ///< an ArmorTemplate (none: all of it)
 	UnsignedInt m_rechargeIdleTime = 0;      ///< frames (0: not again)
 	Int m_activeCondition = -1;              ///< a ModelConditionFlagType (-1: none)
-	const RA3FXList *m_enabledFX = nullptr;
-	const RA3FXList *m_depleteFX = nullptr;
-	const RA3FXList *m_rechargeEndFX = nullptr;
-	const RA3FXList *m_takeDamageFX = nullptr;
+	const SageFXList *m_enabledFX = nullptr;
+	const SageFXList *m_depleteFX = nullptr;
+	const SageFXList *m_rechargeEndFX = nullptr;
+	const SageFXList *m_takeDamageFX = nullptr;
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

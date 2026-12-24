@@ -37,7 +37,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -73,7 +73,7 @@ Bool RA3SalvageCrateCollide::isValidToExecute(const Object *other) const
 Bool RA3SalvageCrateCollide::executeCrateBehavior(Object *other)
 {
 	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
-	if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1'))
+	if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1'))
 	{
 		const RA3SalvageCrateCollideModuleData *md = getRA3SalvageCrateCollideModuleData();
 		const Real roll = GameLogicRandomValueReal(0.0f, 1.0f);

@@ -18,13 +18,13 @@
 
 #include "PreRTS.h"
 
-#include "GameLogic/Module/RA3ChronoSpecialPower.h"
+#include "GameLogic/Module/SageChronoSpecialPower.h"
 #include "GameLogic/Module/RA3ChronoUpdate.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -43,7 +43,7 @@
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "Common/SageAssetManager.h"	// OpenCNC (E260 12-14, RIFT_SHADER) the ShaderOverride by name
 
 namespace
@@ -70,7 +70,7 @@ void hurt(Object *victim, const Object *by, Real amount)
 		return;
 	DamageInfo di;
 	const char *crushOld = GGC_LOGIC_ENV("GGC_RA3_RIFT_CRUSH_OLD");	// (E238 RIFT_CRUSH)
-	const Bool crush = RA3ChronoSpecialPower::ra3TimeOn() && !(crushOld != nullptr && crushOld[0] == '1');
+	const Bool crush = SageChronoSpecialPower::ra3TimeOn() && !(crushOld != nullptr && crushOld[0] == '1');
 	di.in.m_damageType = crush ? DAMAGE_CRUSH : DAMAGE_UNRESISTABLE;
 	di.in.m_deathType = crush ? DEATH_CRUSHED : DEATH_NORMAL;
 	di.in.m_sourceID = by ? by->getID() : INVALID_ID;
@@ -86,7 +86,7 @@ void parseFilter(INI *ini, void *, void *store, const void *)
 /// OpenCNC (rules 4, E146 12-04) a Red Alert 3 game of rules 4, the switch (its value: GGC_LOGIC_ENV) not 1
 Bool ra3ChronoSwitch(const char *v)
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (rules 4, E146 12-04: 7D4740 / 6F3F00) where it stands: the water's top there, else the ground
@@ -116,7 +116,7 @@ void ra3Kill(Object *victim, const Object *by)
 } // namespace
 
 // ================================================================================================
-// RA3ChronoSpecialPower
+// SageChronoSpecialPower
 // ================================================================================================
 
 //-------------------------------------------------------------------------------------------------
@@ -146,38 +146,38 @@ void RA3ChronoSpecialPowerModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RA3TargetMarker", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetMarker) },
 		{ "RA3RiftTeleport", INI::parseBool, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftTeleport) },	// (rules 4, E219 12-08)
 		{ "RA3RiftShader", INI::parseAsciiString, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3RiftShader) },	// (rules 4, E260 12-14)
-		{ "RA3InitiateFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3InitiateFX) },
-		{ "RA3TriggerFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TriggerFX) },
-		{ "RA3TargetFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetFX) },
+		{ "RA3InitiateFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3InitiateFX) },
+		{ "RA3TriggerFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TriggerFX) },
+		{ "RA3TargetFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ChronoSpecialPowerModuleData, m_ra3TargetFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3ChronoSpecialPower::RA3ChronoSpecialPower( Thing *thing, const ModuleData *moduleData ) : RA3SpecialPowerModule( thing, moduleData ),
+SageChronoSpecialPower::SageChronoSpecialPower( Thing *thing, const ModuleData *moduleData ) : RA3SpecialPowerModule( thing, moduleData ),
 	m_stored(INVALID_ID), m_hasPlace(FALSE), m_ra3Fx(INVALID_ID)
 {
 	m_place.zero();
 }
 
 //-------------------------------------------------------------------------------------------------
-RA3ChronoSpecialPower::~RA3ChronoSpecialPower()
+SageChronoSpecialPower::~SageChronoSpecialPower()
 {
 }
 
 //-------------------------------------------------------------------------------------------------
 /** A TELEPORT one's STORE one: on the same object, with the same LinkID */
 //-------------------------------------------------------------------------------------------------
-RA3ChronoSpecialPower *RA3ChronoSpecialPower::linkedStore() const
+SageChronoSpecialPower *SageChronoSpecialPower::linkedStore() const
 {
 	const Int link = getRA3ChronoSpecialPowerModuleData()->m_linkID;
-	static const NameKeyType key = NAMEKEY("RA3ChronoSpecialPower");
+	static const NameKeyType key = NAMEKEY("SageChronoSpecialPower");
 	for (BehaviorModule **m = getObject()->getBehaviorModules(); *m; ++m)
 	{
 		if ((*m)->getModuleNameKey() != key)
 			continue;
-		RA3ChronoSpecialPower *p = static_cast<RA3ChronoSpecialPower *>(*m);
+		SageChronoSpecialPower *p = static_cast<SageChronoSpecialPower *>(*m);
 		const RA3ChronoSpecialPowerModuleData *d = p->getRA3ChronoSpecialPowerModuleData();
 		if (d->m_mode == 0 && d->m_linkID == link)
 			return p;
@@ -186,15 +186,15 @@ RA3ChronoSpecialPower *RA3ChronoSpecialPower::linkedStore() const
 }
 
 //-------------------------------------------------------------------------------------------------
-const RA3ChronoSpecialPower *RA3ChronoSpecialPower::find(const Object *obj, Int link, Int mode)
+const SageChronoSpecialPower *SageChronoSpecialPower::find(const Object *obj, Int link, Int mode)
 {
-	static const NameKeyType key = NAMEKEY("RA3ChronoSpecialPower");
+	static const NameKeyType key = NAMEKEY("SageChronoSpecialPower");
 	if (!obj)
 		return nullptr;
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 		if ((*m)->getModuleNameKey() == key)
 		{
-			const RA3ChronoSpecialPower *p = static_cast<const RA3ChronoSpecialPower *>(*m);
+			const SageChronoSpecialPower *p = static_cast<const SageChronoSpecialPower *>(*m);
 			if (p->linkID() == link && p->mode() == mode)
 				return p;
 		}
@@ -202,7 +202,7 @@ const RA3ChronoSpecialPower *RA3ChronoSpecialPower::find(const Object *obj, Int 
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
+void SageChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions )
 {
 	const RA3ChronoSpecialPowerModuleData *d = getRA3ChronoSpecialPowerModuleData();
 	if (!obj || getObject()->isDisabled() || obj->isEffectivelyDead() || !ra3ConditionsAllow(obj))
@@ -219,14 +219,14 @@ void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 	const Bool stage1CancelFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
 	const Bool chronoSwapFxFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_ra3InitiateFX)
-		RA3FXList::doFXPos(d->m_ra3InitiateFX, obj->getPosition());
+		SageFXList::doFXPos(d->m_ra3InitiateFX, obj->getPosition());
 	// OpenCNC (rules 4, E146 12-04, r45 2.1 / 2.2) the original's (7B6080 / 7B62D0). GGC_RA3_PP_CHRONOTIME_OLD=1: as before
 	if (ra3NewWay())
 	{
 		ra3AtObject(obj);
 		if (stage1CancelFix && d->m_mode == 0 && !ra3RiftSplit())
 		{
-			const RA3ChronoSpecialPower *tp = find(getObject(), linkID(), 1);
+			const SageChronoSpecialPower *tp = find(getObject(), linkID(), 1);
 			if (tp && !tp->data()->m_ra3RiftTeleport)
 				ra3ReadyNow();
 		}
@@ -239,7 +239,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 		return;
 	}
 	// the second: the stored one and this one change places
-	RA3ChronoSpecialPower *store = linkedStore();
+	SageChronoSpecialPower *store = linkedStore();
 	Object *first = store ? TheGameLogic->findObjectByID(store->storedObject()) : nullptr;
 	if (store)
 		store->clearStored();
@@ -249,7 +249,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtObject( Object *obj, UnsignedInt com
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
+void SageChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions )
 {
 	const RA3ChronoSpecialPowerModuleData *d = getRA3ChronoSpecialPowerModuleData();
 	if (!loc || getObject()->isDisabled() || !ra3ConditionsAllow(nullptr))
@@ -258,14 +258,14 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 	const Bool stage1CancelFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
 	const Bool chronoSwapFxFix = ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_ra3InitiateFX)
-		RA3FXList::doFXPos(d->m_ra3InitiateFX, loc);
+		SageFXList::doFXPos(d->m_ra3InitiateFX, loc);
 	// OpenCNC (rules 4, E146 12-04, r45 2.2: 7B61A0 / 76BD10) the original's. GGC_RA3_PP_CHRONOTIME_OLD=1: as before
 	if (ra3NewWay())
 	{
 		ra3AtLocation(*loc);
 		if (stage1CancelFix && d->m_mode == 0 && !ra3RiftSplit() && !(d->m_riftDuration > 0 && ra3HasTeleportData()))
 		{
-			const RA3ChronoSpecialPower *tp = find(getObject(), linkID(), 1);
+			const SageChronoSpecialPower *tp = find(getObject(), linkID(), 1);
 			if (tp && !tp->data()->m_ra3RiftTeleport)
 				ra3ReadyNow();
 		}
@@ -276,7 +276,7 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 		ObjectCreationList::create(d->m_ocl, getObject(), loc, loc, INVALID_ANGLE);
 	if (d->m_mode == 1)
 	{
-		RA3ChronoSpecialPower *store = linkedStore();
+		SageChronoSpecialPower *store = linkedStore();
 		Coord3D from;
 		if (store && store->storedPlace(from))
 		{
@@ -343,24 +343,24 @@ void RA3ChronoSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 // OpenCNC (rules 4, E146 12-04, the chrono package: claude_docs/chronopkg_1204.md; r45_result_A 2-(a) / 2-(b), r46_result_A 2-(c) /
 // 2-(d), t26a_decode 5: the Chrono Swap's two markers, gone at T, back at T + 15) the original's store / teleport
 //-------------------------------------------------------------------------------------------------
-Bool RA3ChronoSpecialPower::ra3TimeOn() { return ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOTIME_OLD")); }
-Bool RA3ChronoSpecialPower::ra3MarkerOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")); }
-Bool RA3ChronoSpecialPower::ra3MarkerDieOn() { return ra3MarkerOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_MARKERDIE_OLD")); }
-Bool RA3ChronoSpecialPower::ra3RestoreOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RESTORE_OLD")); }
+Bool SageChronoSpecialPower::ra3TimeOn() { return ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOTIME_OLD")); }
+Bool SageChronoSpecialPower::ra3MarkerOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")); }
+Bool SageChronoSpecialPower::ra3MarkerDieOn() { return ra3MarkerOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_MARKERDIE_OLD")); }
+Bool SageChronoSpecialPower::ra3RestoreOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RESTORE_OLD")); }
 // OpenCNC (rules 4, E219 12-08, 10'-d: the 10' leftovers survey E217, #13 / #14) PP_RIFT_TELEPORT (OCP2-11 / CHR-R1 plan A; R47A-12) and
 // CHRONO_APPEAR_ORDER (R47T-15), each with the chrono time's
-Bool RA3ChronoSpecialPower::ra3RiftTeleportOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD")); }
-Bool RA3ChronoSpecialPower::ra3AppearOrderOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_APPEAR_ORDER_OLD")); }
+Bool SageChronoSpecialPower::ra3RiftTeleportOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD")); }
+Bool SageChronoSpecialPower::ra3AppearOrderOn() { return ra3TimeOn() && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_APPEAR_ORDER_OLD")); }
 
-Bool RA3ChronoSpecialPower::ra3RiftSplit() const
+Bool SageChronoSpecialPower::ra3RiftSplit() const
 {
 	if (mode() != 0 || !ra3RiftTeleportOn())
 		return FALSE;
-	const RA3ChronoSpecialPower *teleport = find(getObject(), linkID(), 1);
+	const SageChronoSpecialPower *teleport = find(getObject(), linkID(), 1);
 	return teleport != nullptr && teleport->data()->m_ra3RiftTeleport;
 }
 
-Bool RA3ChronoSpecialPower::isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const
+Bool SageChronoSpecialPower::isModuleForPower( const RA3SpecialPowerTemplate *specialPowerTemplate ) const
 {
 	// (rules 4, E219 12-08) the rift's teleport module (imported for PP_RIFT_TELEPORT) is not there but in a Red Alert 3 game of rules 4
 	// with GGC_RA3_PP_RIFT_TELEPORT_OLD not 1 (rules 3, =1: no one finds it, as the HEAD had none)
@@ -369,17 +369,17 @@ Bool RA3ChronoSpecialPower::isModuleForPower( const RA3SpecialPowerTemplate *spe
 	return RA3SpecialPowerModule::isModuleForPower(specialPowerTemplate);
 }
 
-Bool RA3ChronoSpecialPower::ra3NewWay() const
+Bool SageChronoSpecialPower::ra3NewWay() const
 {
 	if (!ra3TimeOn())
 		return FALSE;
 	if (ra3HasTeleportData())
 		return TRUE;
-	const RA3ChronoSpecialPower *teleport = mode() == 0 ? find(getObject(), linkID(), 1) : nullptr;
+	const SageChronoSpecialPower *teleport = mode() == 0 ? find(getObject(), linkID(), 1) : nullptr;
 	return teleport != nullptr && teleport->ra3HasTeleportData();
 }
 
-void RA3ChronoSpecialPower::ra3Store(Object *obj)
+void SageChronoSpecialPower::ra3Store(Object *obj)
 {
 	if (!obj)
 		return;
@@ -413,7 +413,7 @@ void RA3ChronoSpecialPower::ra3Store(Object *obj)
 		chrono->ra3WakeNow();
 }
 
-void RA3ChronoSpecialPower::ra3ClearStore()
+void SageChronoSpecialPower::ra3ClearStore()
 {
 	for (size_t i = 0; i < m_ra3Markers.size(); i += 2)
 		if (Object *marker = TheGameLogic->findObjectByID(m_ra3Markers[i]))
@@ -422,7 +422,7 @@ void RA3ChronoSpecialPower::ra3ClearStore()
 	m_ra3Stored.clear();
 }
 
-void RA3ChronoSpecialPower::ra3StoreAt(const Coord3D &at)
+void SageChronoSpecialPower::ra3StoreAt(const Coord3D &at)
 {
 	const RA3ChronoSpecialPowerModuleData *d = data();
 	m_place = at;
@@ -445,7 +445,7 @@ void RA3ChronoSpecialPower::ra3StoreAt(const Coord3D &at)
 			m_ra3Fx = fx->getID();
 }
 
-void RA3ChronoSpecialPower::ra3UseAgain()
+void SageChronoSpecialPower::ra3UseAgain()
 {
 	if (m_pausedCount > 0 || getObject()->isDisabled())
 		return;
@@ -453,21 +453,21 @@ void RA3ChronoSpecialPower::ra3UseAgain()
 		startPowerRecharge();
 }
 
-void RA3ChronoSpecialPower::ra3ReadyNow()
+void SageChronoSpecialPower::ra3ReadyNow()
 {
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	if (m_pausedCount <= 0 && sp && !sp->ra3SharedSync() && !sp->isSharedNSync())
 		setReadyFrame(TheGameLogic->getFrame());
 }
 
-void RA3ChronoSpecialPower::ra3Refund()
+void SageChronoSpecialPower::ra3Refund()
 {
 	ra3ClearStore();
 	ra3KillFx();
 	ra3ReadyNow();
 }
 
-void RA3ChronoSpecialPower::ra3KillFx()
+void SageChronoSpecialPower::ra3KillFx()
 {
 	if (m_ra3Fx != INVALID_ID)
 		if (Object *fx = TheGameLogic->findObjectByID(m_ra3Fx))
@@ -476,7 +476,7 @@ void RA3ChronoSpecialPower::ra3KillFx()
 	m_ra3Fx = INVALID_ID;
 }
 
-Bool RA3ChronoSpecialPower::ra3TendMarkers()
+Bool SageChronoSpecialPower::ra3TendMarkers()
 {
 	for (size_t i = 0; i + 1 < m_ra3Markers.size(); )
 	{
@@ -509,7 +509,7 @@ Bool RA3ChronoSpecialPower::ra3TendMarkers()
 	return !m_ra3Markers.empty();
 }
 
-std::vector<AsciiString> RA3ChronoSpecialPower::markerObjectsOf(const ThingTemplate *t)
+std::vector<AsciiString> SageChronoSpecialPower::markerObjectsOf(const ThingTemplate *t)
 {
 	std::vector<AsciiString> out;
 	if (!t)
@@ -522,7 +522,7 @@ std::vector<AsciiString> RA3ChronoSpecialPower::markerObjectsOf(const ThingTempl
 	return out;
 }
 
-void RA3ChronoSpecialPower::ra3AtObject(Object *obj)
+void SageChronoSpecialPower::ra3AtObject(Object *obj)
 {
 	if (mode() == 0)
 	{
@@ -534,7 +534,7 @@ void RA3ChronoSpecialPower::ra3AtObject(Object *obj)
 	}
 	// 7B62D0: with the store's list not empty this one stored too (its marker), A = its place, B = the first one's; the teleport's
 	// update woken InitialDelay later (6ED260); its OCL at A (70AEB0)
-	RA3ChronoSpecialPower *store = linkedStore();
+	SageChronoSpecialPower *store = linkedStore();
 	RA3ChronoUpdate *chrono = RA3ChronoUpdate::of(getObject());
 	if (!store || !chrono || store->ra3Stored().empty() || !ra3HasTeleportData())
 		return;
@@ -549,7 +549,7 @@ void RA3ChronoSpecialPower::ra3AtObject(Object *obj)
 		ObjectCreationList::create(data()->m_ocl, getObject(), &a, &a, INVALID_ANGLE);
 }
 
-void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
+void SageChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
 {
 	const RA3ChronoSpecialPowerModuleData *d = data();
 	// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT: R47A-12, 7B6110 / 7B61A0 E1, LogicCommand.xml E2) with the rift's teleport its
@@ -563,7 +563,7 @@ void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
 		// the Chronosphere store point reuses/preserves the single persistent sphere handle until 0x7A7CA0 kills it, instead of dropping
 		// m_ra3Fx and leaking an orphan persistent sphere; if the old sphere died meanwhile, allow recreating it; =1: reset m_ra3Fx as before, E1 + E2)
 		const char *chronoSnapOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_OCL_SNAP_OLD");
-		const Bool keepSphere = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(chronoSnapOld != nullptr && chronoSnapOld[0] == '1');
+		const Bool keepSphere = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(chronoSnapOld != nullptr && chronoSnapOld[0] == '1');
 		if (!keepSphere)
 		{
 			m_ra3Fx = INVALID_ID;
@@ -589,7 +589,7 @@ void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
 		return;
 	Coord3D a = loc;
 	Coord3D place;
-	RA3ChronoSpecialPower *store = mode() == 1 ? linkedStore() : nullptr;
+	SageChronoSpecialPower *store = mode() == 1 ? linkedStore() : nullptr;
 	if (store && ra3ChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD")))
 		store->ra3UseAgain();
 	if (store && store->storedPlace(place) && !(place.x == 0.0f && place.y == 0.0f && place.z == 0.0f))
@@ -604,7 +604,7 @@ void RA3ChronoSpecialPower::ra3AtLocation(const Coord3D &loc)
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoSpecialPower::crc( Xfer *xfer )
+void SageChronoSpecialPower::crc( Xfer *xfer )
 {
 	RA3SpecialPowerModule::crc( xfer );
 }
@@ -616,7 +616,7 @@ void RA3ChronoSpecialPower::crc( Xfer *xfer )
 	* 2: (R6.8) the place it remembers
 	* 3: (rules 4, E146 12-04) the store's list, markers, persistent object */
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoSpecialPower::xfer( Xfer *xfer )
+void SageChronoSpecialPower::xfer( Xfer *xfer )
 {
 	XferVersion currentVersion = 3;	// (rules 4, E146 12-04: 3)
 	XferVersion version = currentVersion;
@@ -648,7 +648,7 @@ void RA3ChronoSpecialPower::xfer( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-void RA3ChronoSpecialPower::loadPostProcess()
+void SageChronoSpecialPower::loadPostProcess()
 {
 	RA3SpecialPowerModule::loadPostProcess();
 }

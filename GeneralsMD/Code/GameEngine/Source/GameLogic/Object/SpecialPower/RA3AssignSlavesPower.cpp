@@ -45,10 +45,10 @@
 #include <cstdlib>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/LogicSwitch.h"	// (M-36) the rules-4 switches
-#include "GameLogic/AIPathfind.h"	// (M-36: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Pathfinder.h"	// (M-36: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
-#include "GameLogic/Module/RA3AttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
+#include "GameLogic/Module/SageAttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: the parent's +0x34)
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/RA3SpawnBehavior.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: the slaves' list)
@@ -82,7 +82,7 @@ RA3AssignSlavesPower::~RA3AssignSlavesPower()
 //-------------------------------------------------------------------------------------------------
 Bool RA3AssignSlavesPower::ra3On()
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD")[0] == '1');
 }
 

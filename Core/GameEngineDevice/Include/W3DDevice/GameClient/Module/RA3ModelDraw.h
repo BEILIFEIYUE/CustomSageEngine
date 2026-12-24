@@ -57,6 +57,7 @@
 
 #pragma once
 
+#include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "Common/DrawModule.h"
 #include "Common/GameType.h"
 #include "GameLogic/GhostObject.h"
@@ -128,7 +129,7 @@ public:
 	// WeaponBoneDrawInterface: the weapons' bones
 	virtual Bool getProjectileLaunchOffset(const ModelConditionFlags& condition, WeaponSlotType wslot, Int specificBarrelToUse,
 		Matrix3D* launchPos, WhichTurretType tur, Coord3D* turretRotPos, Coord3D* turretPitchPos) const override;
-	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const RA3FXList* fxl, Real weaponSpeed,
+	virtual Bool handleWeaponFireFX(WeaponSlotType wslot, Int specificBarrelToUse, const SageFXList* fxl, Real weaponSpeed,
 		const Coord3D* victimPos, Real damageRadius) override;
 	virtual Int getBarrelCount(WeaponSlotType wslot) const override;
 	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
@@ -136,7 +137,7 @@ public:
 	/// OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0) see WeaponBoneDrawInterface
 	virtual Int getLaunchTurretPivot(const ModelConditionFlags& condition, WeaponSlotType wslot, Coord3D* turretPos) const override;
 	/// OpenCNC (rules 4, E154 12-05, the package 10 A2 / A3) see WeaponBoneDrawInterface
-	virtual Int getRA3DrawIndex() const override;
+	virtual Int getDrawIndex() const override;
 	virtual Int getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const override;
 	virtual Bool chainsModules() const override;
@@ -223,20 +224,20 @@ private:
 /// then (its model, pose, colour, hidden parts, textures, look), drawn in its place while it is in the fog, and picked
 /// there, instead of the drawable itself, which may change or be gone by then (W3DGhostObject keeps it, as Zero Hour's
 /// snapshots of render objects). Client only: the logic never looks at it
-class RA3GhostSnapshot
+class RA3GhostSnapshot : public ClientGhostSnapshot
 {
 public:
 	/// the drawable's models now, seen by that player (posed now); null when none of them has a model
 	static RA3GhostSnapshot *capture(Drawable *draw, Int playerIndex);
-	~RA3GhostSnapshot();
+	virtual ~RA3GhostSnapshot() override;
 	/// shown (for the local player) instead of the drawable, or not
-	void setShown(Bool shown);
-	Bool isShown() const { return m_shown; }
+	virtual void setShown(Bool shown) override;
+	virtual Bool isShown() const override { return m_shown; }
 	/// the object's colour then (Object::getIndicatorColor) and whether it was neutral to the player who saw it
-	UnsignedInt color() const { return m_info.color; }
-	Bool wasNeutral() const { return m_info.neutral; }
+	virtual UnsignedInt color() const override { return m_info.color; }
+	virtual Bool wasNeutral() const override { return m_info.neutral; }
 	/// all it recorded of the object then: also its team and player, health, construction
-	const GhostClientInfo &info() const { return m_info; }
+	virtual const GhostClientInfo &info() const override { return m_info; }
 	/// the shown snapshot of an object (for the radar), or null
 	static const RA3GhostSnapshot *shownFor(ObjectID object);
 	/// draws one kind of parts of the shown snapshots (RA3ModelDraw::RenderPass; `view` an RA3Render::View)

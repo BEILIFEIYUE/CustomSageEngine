@@ -44,13 +44,14 @@
 #include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
 #include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
 #include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
 #include <algorithm>	// (E224) the waiting list's sort
 #include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
+#include "Common/RA3Player.h"
 #include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"
 
@@ -78,7 +79,7 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 /// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
 Bool ra3HdAfterStepOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -88,7 +89,7 @@ Bool ra3HdAfterStepOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdTopOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -98,7 +99,7 @@ Bool ra3HdTopOn()
 /// only under HEIGHT_DIE)
 Bool ra3HdCircleOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -108,7 +109,7 @@ Bool ra3HdCircleOn()
 static Bool ra3PlayerStoreOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_PLAYER_STORE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (E241, BOMBARD_PLAYER_STORE: 6E48D0 / 6F7450, E2) the player whose store an object's module uses: its player (+0x418) when his spell
@@ -117,7 +118,7 @@ static Bool ra3PlayerStoreOn()
 static Player *ra3StoreOwner(const Object *obj)
 {
 	Player *p = obj->getControllingPlayer();
-	const Object *book = p != nullptr && p->getRA3SpellBook() != INVALID_ID ? TheGameLogic->findObjectByID(p->getRA3SpellBook()) : nullptr;
+	const Object *book = p != nullptr && RA3Player::of(p)->getRA3SpellBook() != INVALID_ID ? TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook()) : nullptr;
 	return book != nullptr && RA3StoreTemplateIDBehavior::of(book) != nullptr ? p : nullptr;
 }
 
@@ -128,10 +129,10 @@ static void ra3StoreSucked(const Object *satellite, const Object *victim)
 	Player *p = ra3PlayerStoreOn() ? ra3StoreOwner(satellite) : nullptr;
 	if (p == nullptr)
 		return;
-	p->ra3StorePush(victim->getTemplate()->getName());
+	RA3Player::of(p)->ra3StorePush(victim->getTemplate()->getName());
 	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: store of player %d takes %s (%u now)\n", TheGameLogic->getFrame(), (unsigned)satellite->getID(),
-			satellite->getTemplate()->getName().str(), (int)p->getPlayerIndex(), victim->getTemplate()->getName().str(), p->ra3StoreCount());
+			satellite->getTemplate()->getName().str(), (int)p->getPlayerIndex(), victim->getTemplate()->getName().str(), RA3Player::of(p)->ra3StoreCount());
 }
 
 /// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SUCK_DESTROY: R51-83 = R51E-70, 759260 75931F..75934A call 4EE150, E2 + E1;
@@ -140,7 +141,7 @@ static void ra3StoreSucked(const Object *satellite, const Object *victim)
 static Bool ra3SuckDestroyOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SUCK_DESTROY_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (E257, SUCK_DESTROY) 759260 after the store's push (ra3StoreSucked): each object of its +0x4B8 list destroyed (4EE150), then the object

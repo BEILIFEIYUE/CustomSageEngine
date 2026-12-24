@@ -23,9 +23,10 @@
 #include "Common/Energy.h"
 #include "Common/GlobalData.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
@@ -41,25 +42,25 @@
 static Bool ra3NotifyAttackOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_ATTACK_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3NotifyDismaskOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_DISMASK_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3PowerDownAllOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_POWERDOWN_ALL_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3NotifyFilterExactOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_FILTER_EXACT_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3AssistLog()
@@ -213,7 +214,7 @@ void RA3NotifyWhenAttackingBehavior::notifyStep()
 		if (ra3AssistLog())
 			fprintf(stderr, "[powerdown] f%u %s %u: its player's objects powered down again (845320)\n", now,
 				obj->getTemplate()->getName().str(), (unsigned)obj->getID());
-		obj->getControllingPlayer()->ra3PowerDownAll();
+		RA3Player::of(obj->getControllingPlayer())->ra3PowerDownAll();
 	}
 	else if (!has200 && obj->getControllingPlayer() != nullptr && !obj->getControllingPlayer()->getEnergy()->hasSufficientPower() &&
 		obj->isKindOf(KINDOF_POWERED) && !RA3WeaponStatuses::isOn(obj, "USER_POWERED_DOWN"))

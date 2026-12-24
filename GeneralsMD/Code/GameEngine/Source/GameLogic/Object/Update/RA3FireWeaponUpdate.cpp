@@ -25,7 +25,7 @@
 #include "Common/LogicSwitch.h"
 #include "Common/SageGame.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
@@ -97,7 +97,7 @@ void RA3FireWeaponUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 {
-	if (r4 == ~0u || !Pathfinder::ra3Rules4Game())
+	if (r4 == ~0u || !RA3Pathfinder::ra3Rules4Game())
 		return before;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
 	return (old != nullptr && old[0] == '1') ? before : r4;

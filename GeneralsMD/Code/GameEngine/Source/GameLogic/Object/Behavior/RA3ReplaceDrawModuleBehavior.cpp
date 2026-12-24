@@ -29,10 +29,11 @@
 #include "Common/INI.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3ReplaceDrawModuleBehavior.h"
 #include "GameLogic/Module/RA3StoreTemplateIDBehavior.h"
@@ -47,7 +48,7 @@ namespace
 Bool ra3PlayerStoreOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_PLAYER_STORE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool ra3StoreConsumeOn()
@@ -59,8 +60,8 @@ Bool ra3StoreConsumeOn()
 Player *ra3StoreOwner(const Object *obj)
 {
 	Player *p = obj->getControllingPlayer();
-	const Object *book = (p != nullptr && p->getRA3SpellBook() != INVALID_ID)
-		? TheGameLogic->findObjectByID(p->getRA3SpellBook())
+	const Object *book = (p != nullptr && RA3Player::of(p)->getRA3SpellBook() != INVALID_ID)
+		? TheGameLogic->findObjectByID(RA3Player::of(p)->getRA3SpellBook())
 		: nullptr;
 	return (book != nullptr && RA3StoreTemplateIDBehavior::of(book) != nullptr) ? p : nullptr;
 }
@@ -123,11 +124,11 @@ void RA3ReplaceDrawModuleBehavior::applyOnBirth( Object *obj )
 	if (mod == nullptr || !mod->getRA3ReplaceDrawModuleBehaviorModuleData()->m_consumeItem)
 		return;
 	Player *p = ra3StoreOwner(obj);
-	if (p == nullptr || p->ra3StoreCount() == 0)
+	if (p == nullptr || RA3Player::of(p)->ra3StoreCount() == 0)
 		return;
-	const AsciiString name = p->ra3StorePop();
+	const AsciiString name = RA3Player::of(p)->ra3StorePop();
 	const char *orbOld = GGC_LOGIC_ENV("GGC_RA3_ORBITAL_STORE_MODEL_OLD");
-	if (name.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	if (name.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(orbOld != nullptr && orbOld[0] == '1'))
 	{
 		if (Drawable *dr = obj->getDrawable())
@@ -136,7 +137,7 @@ void RA3ReplaceDrawModuleBehavior::applyOnBirth( Object *obj )
 	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: born, store of player %d gives %s (%u left)\n",
 			TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(),
-			(int)p->getPlayerIndex(), name.str(), p->ra3StoreCount());
+			(int)p->getPlayerIndex(), name.str(), RA3Player::of(p)->ra3StoreCount());
 }
 
 //-------------------------------------------------------------------------------------------------

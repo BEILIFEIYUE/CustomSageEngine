@@ -30,6 +30,7 @@
 #include "Common/GameState.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3CampaignData5.h"
 #include "Common/RA3Tutorial.h"
@@ -40,7 +41,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3LocomotorTemplate.h"
@@ -270,7 +271,7 @@ Bool onSurface(UnsignedInt flags, const Coord3D &pos)
 /// a place near pos where a unit with that locomotor set can be (rings out to maxRadius); FALSE: none
 Bool nearestValid(const PathfindLocoProps &set, const Coord3D &pos, Real maxRadius, Coord3D &out)
 {
-	Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	RA3Pathfinder *pf = RA3Pathfinder::get();
 	if (!pf)
 		return FALSE;
 	for (Real r = 0.0f; r <= maxRadius; r += 40.0f)
@@ -394,7 +395,7 @@ Bool RA3AIPlayer::wantedFor( const Player *p )
 {
 	const Int slot = p ? slotOf(p) : -1;
 	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot(slot) : nullptr;
-	if (gs && gs->isAI() && gs->getRA3AILevel() >= 0 && gs->getRA3AILevel() < RA3AI::DIFFICULTY_COUNT)
+	if (gs && gs->isAI() && gs->getAILevel() >= 0 && gs->getAILevel() < RA3AI::DIFFICULTY_COUNT)
 		return TRUE;
 	// OpenCNC (rules 4, Phase 2: 0x00844850 / 0x008D5650) Single-player / campaign computer sides with an ArmyDefinition
 	// (Tutorial lessons 1..6 keep the engine's AIPlayer so scripted tutorial drills remain untouched)
@@ -411,7 +412,7 @@ Bool RA3AIPlayer::wantedFor( const Player *p )
 
 //-------------------------------------------------------------------------------------------------
 RA3AIPlayer::RA3AIPlayer( Player *p ) :
-	AIPlayer(p),
+	m_player(p),
 	m_level(-1),
 	m_started(FALSE),
 	m_startFrame(0),
@@ -477,12 +478,6 @@ std::vector<RA3AIPlayer *> &RA3AIPlayer::livePlayers()
 {
 	static std::vector<RA3AIPlayer *> live;
 	return live;
-}
-
-//-------------------------------------------------------------------------------------------------
-void RA3AIPlayer::newMap()
-{
-	// (what it plays by is read from its slot at its first update: the game's objects are there then)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -633,7 +628,7 @@ void RA3AIPlayer::start()
 	}
 	else
 	{
-		m_level = gs && gs->isAI() ? gs->getRA3AILevel() : -1;
+		m_level = gs && gs->isAI() ? gs->getAILevel() : -1;
 	}
 	if (m_level < 0 || m_level >= RA3AI::DIFFICULTY_COUNT)
 	{
@@ -729,7 +724,7 @@ void RA3AIPlayer::choosePersonality()
 		}
 		else
 		{
-			const AsciiString wanted = gs ? gs->getRA3AIPersonality() : AsciiString::TheEmptyString;
+			const AsciiString wanted = gs ? gs->getAIPersonality() : AsciiString::TheEmptyString;
 			if (!wanted.isEmpty())
 				asset = RA3AI::find("AIPersonalityDefinition", wanted.str()).asset();
 			if (asset)
@@ -754,7 +749,7 @@ void RA3AIPlayer::choosePersonality()
 		    side.str());
 		return;
 	}
-	m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+	RA3Player::of(m_player)->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
 	m_army = RA3AI::army(side.str());
 	m_buildOn.resize(m_personality->buildStates.size(), FALSE);
 	m_strategicOn.resize(m_personality->strategicStates.size(), FALSE);
@@ -1061,7 +1056,7 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 	const RA3AIUpdateModuleData *ra3Ai = dynamic_cast<const RA3AIUpdateModuleData *>(ai);
 	const RA3LocomotorSetTemplateVector *ra3Locos = ra3Ai ? ra3Ai->findRA3LocomotorSetVector(LOCOMOTORSET_NORMAL) : nullptr;
 	const LocomotorTemplateVector *locos = (!ra3Locos && ai) ? ai->findLocomotorTemplateVector(LOCOMOTORSET_NORMAL) : nullptr;
-	Pathfinder *pf = TheAI ? TheAI->pathfinder() : nullptr;
+	RA3Pathfinder *pf = RA3Pathfinder::get();
 	if ((ra3Locos || locos) && pf && !m_structures.empty())
 	{
 		LocomotorSurfaceTypeMask validSurfaces = NO_SURFACES;
@@ -1101,14 +1096,14 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 					continue;
 				tried.push_back(p);
 				Coord3D to;
-				// (GZ5 A, rules 4) on Red Alert 3's zones: Pathfinder::ra3AIReach (GGC_RA3_AI_REACH_OLD=1: Generals' zones)
+				// (GZ5 A, rules 4) on Red Alert 3's zones: RA3Pathfinder::ra3AIReach (GGC_RA3_AI_REACH_OLD=1: Generals' zones)
 				if (nearestValid(set, *s.obj->getPosition(), 1500.0f, to))
 				{
-					if (Pathfinder::ra3AIReachNew())
+					if (RA3Pathfinder::ra3AIReachNew())
 						exists = pf->ra3AIReach(set, from, to);
 					else
 					{
-						Pathfinder::GZTag gzTag(Pathfinder::GZT_RA3AIPLAYER);	// (GZ5 gzreads)
+						Pathfinder::GZTag gzTag(Pathfinder::GZT_AIPLAYER);	// (GZ5 gzreads)
 						exists = pf->clientSafeQuickDoesPathExist(set, &from, &to);
 					}
 				}
@@ -1476,7 +1471,7 @@ Real RA3AIPlayer::value( const RA3AI::Heuristic &h )
 			return (m_strategicDirective == wantDir) == d.boolean("On", TRUE) ? 1.0f : 0.0f;
 		}
 		case RA3AI::H_RED_ALERT:
-			return m_player->isRA3RedAlert() == d.boolean("On", TRUE) ? 1.0f : 0.0f;
+			return RA3Player::of(m_player)->isRA3RedAlert() == d.boolean("On", TRUE) ? 1.0f : 0.0f;
 		case RA3AI::H_LINEAR_COMBINATION:
 		{
 			Real sum = 0.0f;
@@ -1679,7 +1674,7 @@ void RA3AIPlayer::xfer( Xfer *xfer )
 	const Bool wantV9 = xfer->getXferMode() == XFER_LOAD ||
 		(RA3AI::campaignSkirmishAINew() && (m_campaignMode || m_ra3ScriptedEnemyOverride || !m_scriptedBases.empty() ||
 		                                    m_useRebuildSystem || m_strategicDirective != DIR_NORMAL || m_hasBeacon));
-	const XferVersion currentVersion = (XferVersion)(wantV9 ? 9 : (Pathfinder::ra3Rules4Game() ? 8 : 7));
+	const XferVersion currentVersion = (XferVersion)(wantV9 ? 9 : (RA3Pathfinder::ra3Rules4Game() ? 8 : 7));
 	XferVersion version = currentVersion;
 	xfer->xferVersion(&version, currentVersion);
 	xfer->xferInt(&m_level);
@@ -1945,7 +1940,7 @@ void RA3AIPlayer::loadPostProcess()
 		m_personality = RA3AI::personality(asset, m_level);
 		if (m_personality)
 		{
-			m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+			RA3Player::of(m_player)->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
 			m_army = RA3AI::army(m_player->getSide().str());
 			m_buildOn.resize(m_personality->buildStates.size(), FALSE);
 			m_strategicOn.resize(m_personality->strategicStates.size(), FALSE);
@@ -2054,7 +2049,7 @@ void RA3AIPlayer::setPersonalityOverride( const char *personalityName )
 		if (np)
 		{
 			m_personality = np;
-			m_player->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
+			RA3Player::of(m_player)->setRA3IncomeMultiplier(m_personality->resourceMultiplier);
 			m_buildOn.assign(m_personality->buildStates.size(), FALSE);
 			m_strategicOn.assign(m_personality->strategicStates.size(), FALSE);
 			m_ops.clear();
@@ -2193,10 +2188,72 @@ static void syncScriptedEnemyLists( RA3AIPlayer *self, const Player *me, Bool &o
 	}
 }
 
+/** (GGC_RA3_AI_ENEMY_PRIO_OLD) the scripts change the table of the target players and leave the rest of it alone (8BDB50), only a
+	* player hostile at that moment comes in (88FDE0); a campaign's table starts with all the enemies alike (880720) */
+Bool RA3AI::enemyPrioNew()
+{
+	static const char *s_old = getenv("GGC_RA3_AI_ENEMY_PRIO_OLD");
+	return campaignSkirmishAINew() && !(s_old != nullptr && s_old[0] == '1');
+}
+
+void RA3AIPlayer::ra3SyncScriptedPriorities()
+{
+	m_scriptedEnemyPriorities.clear();
+	m_enemies.clear();
+	m_primaryEnemies = 0;
+	for (size_t i = m_ra3EnemyTable.size(); i-- > 0;)	// (read from its end)
+	{
+		const RA3EnemyRank &e = m_ra3EnemyTable[i];
+		m_scriptedEnemyPriorities[e.player] = static_cast<Int>(e.score);
+		m_enemies.push_back(e.player);
+		if (e.score == m_ra3EnemyTable.back().score)
+			++m_primaryEnemies;
+	}
+}
+
+void RA3AIPlayer::ra3ScriptEnemy( Int playerIndex, Int score )
+{
+	if (!m_ra3ScriptedEnemyOverride && (m_campaignMode || m_ra3EnemyTable.empty()))
+	{
+		// (the table as it starts in a campaign: every enemy with 1)
+		m_ra3EnemyTable.clear();
+		for (Int i = ThePlayerList->getPlayerCount(); i-- > 0;)
+			if (ra3EnemyValid(ThePlayerList->getNthPlayer(i)))
+				m_ra3EnemyTable.push_back(RA3EnemyRank{1, i});
+	}
+	m_ra3ScriptedEnemyOverride = TRUE;
+	m_ra3EnemyTable.erase(std::remove_if(m_ra3EnemyTable.begin(), m_ra3EnemyTable.end(),
+										 [playerIndex](const RA3EnemyRank &e) { return e.player == playerIndex; }),
+						  m_ra3EnemyTable.end());
+	if (score > 0 && ra3EnemyValid(ThePlayerList->getNthPlayer(playerIndex)))
+	{
+		size_t at = 0;
+		while (at < m_ra3EnemyTable.size() && m_ra3EnemyTable[at].score < static_cast<UnsignedInt>(score))
+			++at;
+		m_ra3EnemyTable.insert(m_ra3EnemyTable.begin() + at, RA3EnemyRank{static_cast<UnsignedInt>(score), playerIndex});
+	}
+	ra3SyncScriptedPriorities();
+}
+
+Int RA3AIPlayer::ra3EnemyModeOf( const char *scheme )
+{
+	static const char *const NAMES[] = {"NearestFirst_AllowTies", "NearestFirst_BreakTies", "Flat", "StrongestFirst_AllowTies",
+										"StrongestFirst_BreakTies"};
+	for (Int i = 0; i < 5; ++i)
+		if (_stricmp(scheme, NAMES[i]) == 0)
+			return i;
+	return -1;
+}
+
 void RA3AIPlayer::setEnemyPriority( Int playerIndex, Int priority )
 {
 	if (!RA3AI::campaignSkirmishAINew() || playerIndex < 0)
 		return;
+	if (RA3AI::enemyPrioNew())
+	{
+		ra3ScriptEnemy(playerIndex, priority);
+		return;
+	}
 	m_ra3ScriptedEnemyOverride = TRUE;
 	if (priority <= 0)
 		m_scriptedEnemyPriorities.erase(playerIndex);
@@ -2259,13 +2316,19 @@ void RA3AIPlayer::setFavoredEnemy( Int playerIndex )
 		m_ra3EnemyTable.push_back({r.first, r.second});
 }
 
-void RA3AIPlayer::useAutomaticEnemyPriorityScheme()
+void RA3AIPlayer::useAutomaticEnemyPriorityScheme( Int mode )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
 	m_ra3ScriptedEnemyOverride = FALSE;
 	m_scriptedEnemyPriorities.clear();
 	m_nextEnemySort = 0;
+	if (RA3AI::enemyPrioNew() && mode >= 0 && m_personality)	// (8BDBC0)
+	{
+		m_ra3EnemyMode = mode;
+		ra3MakeEnemyTable();
+		return;
+	}
 	if (m_personality)
 		ra3EnemyTable(TRUE);
 }

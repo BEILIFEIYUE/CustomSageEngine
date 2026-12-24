@@ -23,11 +23,12 @@
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingFactory.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/RA3InvalidTargetsDeathUpdate.h"
 #include "GameLogic/Module/RA3OCLMonitorUpdate.h"
@@ -87,7 +88,7 @@ void parseRA3OCLNearestSecondary( INI *ini, void *, void *store, const void * )
 Bool ra3ChronoOclSnapOn()
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CHRONO_OCL_SNAP_OLD" );
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
 void ra3SnapStartCell( Coord3D *p )
@@ -198,7 +199,7 @@ const RA3ObjectCreationList *RA3OCLSpecialPower::findOCL() const
 	{
 		for (const auto &up : d->m_upgradeOCL)
 		{
-			if (up.m_playerTech != nullptr && controller->hasRA3Tech(up.m_playerTech))
+			if (up.m_playerTech != nullptr && RA3Player::of(controller)->hasRA3Tech(up.m_playerTech))
 				return up.m_ocl;
 		}
 	}
@@ -457,7 +458,7 @@ void RA3OCLSpecialPower::ra3SnapToPathCell( Coord3D *p )
 Bool RA3OCLSpecialPower::ra3SecondaryOn()
 {
 	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PP_SECONDARY_OLD" );
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
 //-------------------------------------------------------------------------------------------------

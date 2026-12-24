@@ -1,0 +1,1394 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3AIUpdateOrders.cpp
+// Desc: Red Alert 3's versions of AIUpdateInterface's orders, path requests and target choice (ZH's are in AIUpdate.cpp)
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/PerfStats.h"
+#include "Common/LogicSwitch.h"
+#include "Common/ActionManager.h"
+#include "Common/GameState.h"
+#include "Common/CRCDebug.h"
+#include "Common/GlobalData.h"
+#include "Common/OpenCNCRules.h"
+#include "Common/Player.h"
+#include "Common/PlayerList.h"
+#include "Common/RandomValue.h"
+#include "Common/Team.h"
+#include "Common/ThingFactory.h"
+#include "Common/ThingTemplate.h"
+#include "Common/Upgrade.h"
+#include "Common/PerfTimer.h"
+#include "Common/UnitTimings.h"
+#include "Common/Xfer.h"
+#include "Common/XferCRC.h"
+#include "GameClient/ControlBar.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/InGameUI.h"  // useful for printing quick debug strings when we need to
+#include "GameLogic/AI.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3OrderChain.h"
+#include "GameLogic/RA3Orders.h"
+#include "Common/RA3Game.h"	// (S-B) the Duplicate distances
+#include "Common/SageAssetManager.h"
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
+#include "GameLogic/Module/SpecialPowerModule.h"	// (S-A2) ra3GiveKeptCommand
+#include "GameLogic/Module/RA3SpecialPowerModule.h"
+#include "Common/SpecialPower.h"	// (S-A2)
+#include "GameLogic/RA3StateMachine.h"
+#include "GameLogic/SageFsm.h"
+#include <typeinfo>
+#include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
+#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/RA3Locomotor.h"
+#include "GameLogic/RA3Mover.h"	// OpenCNC (rules 4, M2)
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"	// OpenCNC (bridges, commit 3)
+#include "GameLogic/RA3PushGame.h"	// OpenCNC (rules 4, M3)
+#include "GameLogic/Module/AIUpdate.h"
+#include "Common/UnitTrace.h"
+#include "GameLogic/Module/RA3WeaponStatuses.h"
+#include "GameLogic/Module/RA3OCLMonitorUpdate.h"
+#include "GameLogic/Module/RA3HitReactionBehavior.h"
+#include "GameLogic/Module/RA3EmotionTrackerUpdate.h"
+#include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
+#include "GameLogic/Module/RA3LiftObjectUpdate.h"
+#include "GameLogic/Module/RA3StrafeAreaUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/RA3OreMinerBehavior.h"
+#include "GameLogic/Module/RA3PhysicsBehavior.h"
+#include "GameLogic/Module/ProneUpdate.h"
+#include "GameLogic/Module/DeliverPayloadAIUpdate.h"
+#include "GameLogic/Module/HackInternetAIUpdate.h"
+#include "GameLogic/Module/HordeUpdate.h"
+#include "GameLogic/Module/JetAIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/RA3JetAIUpdate.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/RA3PartitionManager.h"
+#include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/ScriptEngine.h"
+#include "GameLogic/RA3TurretAI.h"
+#include "GameLogic/TurretAI.h"
+#include "GameLogic/Weapon.h"
+#include "GameNetwork/GameInfo.h"	// (merge 12-14) TheGameInfo
+#include "Common/Radar.h"									// For TheRadar
+#include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "GameLogic/Module/CC3Horde.h"
+#include <map>
+#include <cstring>	// (S-C1) strcmp
+
+
+
+/// OpenCNC (rules 4, M3 commit D2) GGC_RA3_GOALCLAIM_EARLY_OLD=1: the goal claimed when the pathfinder's queue reaches
+/// the unit (doPathfind), as before; else as the path is asked for (requestPath)
+static Bool ra3GoalClaimEarlyOld()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_EARLY_OLD") && GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_EARLY_OLD")[0] == '1';
+	return old;
+}
+
+
+//-------------------------------------------------------------------------------------------------
+
+/* Called by the pathfinder when it processes the pathfind queue.  Basically, it's our turn
+to call use the PathfindServicesInterface to do a pathfind operation.  This shouldn't be called
+(and in fact is very hard to do because PathfindServicesInterace is private to the pathfinder)
+except by the pathfinder during pathfind queue processing.  jba */
+//-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
+{
+	if (!m_waitingForPath) {
+		return;
+	}
+	//CRCDEBUG_LOG(("RA3AIUpdateInterface::doPathfind() for object %d", getObject()->getID()));
+	m_waitingForPath = FALSE;
+	// (P2 LINE_NOW) a request asked for while this one is served is queued (requestPath serves at once only outside doPathfind)
+	RA3AIUpdateInterface *const ra3 = this;
+	struct RA3InDoPathfind { RA3InDoPathfind() { ++RA3AIUpdateInterface::s_ra3InDoPathfind; } ~RA3InDoPathfind() { --RA3AIUpdateInterface::s_ra3InDoPathfind; } } ra3InDoPathfind;
+	const Bool ra3Extend = ra3 != nullptr && ra3->m_ra3Extending;
+	if (ra3 != nullptr)
+	{
+		ra3->m_ra3Extending = FALSE;
+		ra3->m_ra3ExtendCount = ra3Extend ? ra3->m_ra3ExtendCount + 1 : 0;
+		RA3Pathfinder::get()->ra3SetExtendCount( ra3->m_ra3ExtendCount );
+	}
+	else if (RA3Pathfinder::get() != nullptr)
+		RA3Pathfinder::get()->ra3SetExtendCount( 0 );
+	UnitTrace::PathScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, the path it got
+	if (m_isSafePath) {
+		destroyPath();
+		Coord3D pos1, pos2;
+		pos1.set(-1000,-1000,0);
+		Object *repulsor = TheGameLogic->findObjectByID(m_repulsor1);
+		if (repulsor) {
+			pos1 = *repulsor->getPosition();
+		}
+		pos2 = pos1;
+		repulsor = TheGameLogic->findObjectByID(m_repulsor2);
+		if (repulsor) {
+			pos2 = *repulsor->getPosition();
+		}
+		m_path = pathfinder->findSafePath(getObject(), getPathfindLocoProps(),
+			getObject()->getPosition(),
+			&pos1, 	&pos2,
+			getObject()->getVisionRange() + TheAI->getAiData()->m_repulsedDistance);
+		return;
+	}
+	if (m_isApproachPath & !isDoingGroundMovement()) {
+		m_isApproachPath = false;
+	}
+	if (m_isApproachPath) {
+		destroyPath();
+		// OpenCNC (new pathfinding, Red Alert 3 survey 2026-11-01): a unit the navmesh serves gets its approach path (as
+		// near as it can go) from the navmesh, as its other paths; none there: the grid's closest path, as before (it
+		// searched up to 20000 cells for ships sent at targets inland). GGC_NAVMESH_APPROACH_OLD=1: the grid
+		const Bool s_approachOld = GGC_LOGIC_ENV("GGC_NAVMESH_APPROACH_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_APPROACH_OLD")[0] == '1';
+		if (!s_approachOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
+			&& NavMeshSystem::kindOf(getObject()) >= 0 && NavMeshSystem::layerServed(getObject()->getLayer())
+			&& NavMeshSystem::layerServed(TheTerrainLogic->getLayerForDestination(&m_requestedDestination)) && !m_isBlockedAndStuck)
+		{
+			Bool toNearest = FALSE;
+			m_path = TheNavMesh->findPath(getObject(), getObject()->getPosition(), &m_requestedDestination, &toNearest);
+			if (m_path != nullptr)
+				m_path->markOptimized();
+		}
+		// OpenCNC (P-B PF-09; GGC_RA3_GENERALS_ZONES_OLD) without Generals' zones a unit the 20-unit search serves takes it first
+		// (its goal backed off by 6B1820, its partial path: as near as it gets); none: the closest path, which then searches
+		// our cells without the zones (STAND-IN: the original's 20-unit search gives none there; pbs2: a miner's dock goal
+		// the 20-unit search cannot reach, powers6 line 88)
+		if (m_path == nullptr && RA3Pathfinder::ra3NoGeneralsZones()
+			&& RA3Pathfinder::get()->ra3Grid20On(getObject(), getLocomotorSetValidSurfaces(), TRUE))
+		{
+			RA3Pathfinder::get()->ra3SetWantPartial( TRUE );
+			m_path = pathfinder->findPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(), &m_requestedDestination);
+			RA3Pathfinder::get()->ra3SetWantPartial( FALSE );
+			(void)RA3Pathfinder::get()->ra3TakePartial();
+		}
+		if (m_path == nullptr)
+			m_path = pathfinder->findClosestPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(),
+				&m_requestedDestination, m_isBlockedAndStuck, 0.2f, FALSE );
+		if (isDoingGroundMovement() && getPath()) {
+			TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
+				getPath()->getLastNode()->getLayer());
+		}
+		return;
+	}
+	if (m_isAttackPath) {
+		Object *victim = nullptr;
+		if (m_requestedVictimID != INVALID_ID) {
+			victim = TheGameLogic->findObjectByID(m_requestedVictimID);
+		}
+		if (computeAttackPath(pathfinder, victim, &m_requestedDestination))	{
+			// OpenCNC (P0-5 path cap, rules 4): a partial attack path (6B24E0) places no goal claim (70D310: 6988B0)
+			if (getPath() && !(RA3Pathfinder::get() != nullptr && RA3Pathfinder::get()->ra3TakePartial())) {
+				TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
+					getPath()->getLastNode()->getLayer());
+			}
+			//CRCDEBUG_LOG(("RA3AIUpdateInterface::doPathfind() - m_isAttackPath = TRUE after computeAttackPath"));
+			m_isAttackPath = TRUE;
+			return;
+		}
+		//CRCDEBUG_LOG(("RA3AIUpdateInterface::doPathfind() - m_isAttackPath = FALSE after computeAttackPath()"));
+		m_isAttackPath = FALSE;
+		if (victim) {
+			m_requestedDestination = *victim->getPosition();
+			/* find a pathable destination near the victim.*/
+			TheAI->pathfinder()->adjustToPossibleDestination(getObject(), getPathfindLocoProps(), &m_requestedDestination);
+			ignoreObstacle(victim);
+		}
+	}
+	// OpenCNC (rules 4, M3): a stand-in, E3 (test11: of two vehicles sent to one point the later stops ~36 short; round
+	// 18 A's guess: whichever plans first claims the goal; mechanism not found, round 19): the final goal moved to the
+	// nearest spot no other unit claims (Pathfinder::adjustDestination: no other unit's goal, nor a standing unit, on its
+	// cells), then claimed (updateGoal below); the claim goes with the unit's next goal. Red Alert 3's pushing does not
+	// keep units apart (they may overlap), so 25 sent to one point stood on one spot. GGC_RA3_GOALCLAIM_OFF=1: the goal as given.
+	// (M3 commit D2: round 20 A 20.3.1 confirms it in direction, E1 for the order, the search body not seen; it is made as
+	// the path is asked for, requestPath: here only with GGC_RA3_GOALCLAIM_EARLY_OLD=1)
+	const Bool s_goalClaimOff = GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF") && GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
+	if (!s_goalClaimOff && ra3GoalClaimEarlyOld() && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement() && RA3Push::active(getObject()))
+	{
+		const Coord3D asked = m_requestedDestination;
+		if (RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, RA3Pathfinder::adjustGoalRA3v23)
+		{
+			if (!RA3Push::goalAdjust23Nearest() || !RA3Pathfinder::get()->adjustGoalNearestRA3(getObject(), getPathfindLocoProps(), &m_requestedDestination, TRUE))	// (c50: 6114D0's, pick)
+				RA3Pathfinder::get()->adjustGoalRA3v23(getObject(), &m_requestedDestination);
+		}
+		else if (RA3Push::goalAdjust3x3(getObject()))	// (M3 commit D2, round 21 B D-4: 6ACF10's 3 x 3)
+			RA3Pathfinder::get()->adjustGoalRA3(getObject(), &m_requestedDestination);
+		else if (!TheAI->pathfinder()->adjustDestination(getObject(), getPathfindLocoProps(), &m_requestedDestination))
+			m_requestedDestination = asked;
+		TheAI->pathfinder()->updateGoal(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
+		if (RA3Push::logs(getObject()))
+			fprintf(stderr, "[claim] f%u %u %s: goal %.1f %.1f -> %.1f %.1f\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+				getObject()->getTemplate()->getName().str(), asked.x, asked.y, m_requestedDestination.x, m_requestedDestination.y);
+	}
+	if (ra3 != nullptr) ra3->m_ra3Extending = ra3Extend;
+	computePath(pathfinder, &m_requestedDestination);
+	if (ra3 != nullptr) ra3->m_ra3Extending = FALSE;
+	if (m_isFinalGoal && isDoingGroundMovement() && getPath() && !(ra3 != nullptr && ra3->m_ra3PathPartial) && !RA3AIUpdateInterface::s_ra3EmptyKept) {
+		TheAI->pathfinder()->updateGoal(getObject(), getPath()->getLastNode()->getPosition(),
+			getPath()->getLastNode()->getLayer());
+	}
+	if (m_queueForPathFrame > TheGameLogic->getFrame()) {
+		m_waitingForPath = TRUE;
+	}
+#ifdef SLEEPY_AI
+	// if we're no longer waiting for a path, make sure we wake up right away!
+	if (!m_waitingForPath)
+	{
+		wakeUpNow();
+	}
+#endif
+}
+
+
+//-------------------------------------------------------------------------------------------------
+/* Queues a pathfind request.  If we are able to compute a quick path without using the
+pathfinder (air units just move point to point) it generates the path immediately.  Otherwise the path
+will be processed when we get to the front of the pathfind queue. jba */
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (test9): how long a path asked for within 3 frames of the last one waits. Generals: a second (against
+/// spinning). Red Alert 3's units (RA3StateMachine) only until those 3 frames have passed: in test9.1 the original's
+/// Guardian on GUARD turned back for its guard point as soon as it was 200 out (its VisionRange), ours drove on for
+/// 15 more frames (75 further) because the way back came right after the chase's last path. GGC_RA3_REPATH_WAIT_OLD=1:
+/// a second, as before
+static Int ra3QuickRepathWait(const Object *obj, UnsignedInt pathTimestamp)
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_REPATH_WAIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_REPATH_WAIT_OLD")[0] == '1';
+	if (old || !TheGlobalData->m_ra3Only || !RA3StateMachine::usedFor(obj))
+		return LOGICFRAMES_PER_SECOND;
+	const Int wait = (Int)(pathTimestamp + 3) - (Int)TheGameLogic->getFrame();
+	return wait > 0 ? wait : 1;
+}
+
+
+void RA3AIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, Bool ra3MayAdjust )
+{
+
+	if (getLocomotorSetValidSurfaces() == 0) {
+		DEBUG_CRASH(("Attempting to path immobile unit."));
+	}
+	RA3AIUpdateInterface *const ra3 = this;
+	PerfStats::count(PerfStats::CNT_REQ_MOVE);
+
+	//DEBUG_LOG(("Request Frame %d, obj %s %x", TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), getObject()));
+	m_requestedDestination = *destination;
+	m_isFinalGoal = isFinalGoal;
+	CRCDEBUG_LOG(("RA3AIUpdateInterface::requestPath() - m_isAttackPath = FALSE for object %d", getObject()->getID()));
+	m_isAttackPath = FALSE;
+	m_requestedVictimID = INVALID_ID;
+	m_isApproachPath = FALSE;
+	m_isSafePath = FALSE;
+	// OpenCNC (rules 4, M3 commit D2; IDA round 20 A 20.3.1 and item 6, E1: 83 StartMove's enter 820DB0 -> 6114D0 moves
+	// the goal (6ACF10, not exported), 85 CreatePath's enter 801F90 -> 6DD230 -> Cell_keep8 claims it at once, the old
+	// claim given back first (6982C0), before the path exists): the goal claim (doPathfind's stand-in) as the path is
+	// asked for, unit by unit in the frame's order, so a later one sees the claims made before it in the same frame
+	// (test11 S1', E3; DEVLOG: "the first plan of a group moves no goal"). Claimed but not moved for a goal object or with
+	// the status 93 IS_LEAVING_FACTORY (6FBFD0); not mapped: status 8, the AI's virtual +508 / +648, 690AD0, 6D9BC0, the move machine's
+	// +124 "may adjust" byte (taken as m_isFinalGoal). The quick path goes to the claimed point too. (Our fsm's 85 has
+	// claimed it already: the same point again.) GGC_RA3_GOALCLAIM_EARLY_OLD=1: as before (doPathfind)
+	const Bool s_goalClaimOffEarly = GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF") && GGC_LOGIC_ENV("GGC_RA3_GOALCLAIM_OFF")[0] == '1';
+	Bool ra3Claimed = FALSE;
+	if (!s_goalClaimOffEarly && !ra3GoalClaimEarlyOld() && m_isFinalGoal && !m_isBlockedAndStuck && isDoingGroundMovement()
+		&& RA3Push::active(getObject()))
+	{
+		static const Int leaving = RA3WeaponStatuses::statusIndex("IS_LEAVING_FACTORY");
+		// (SG2, MAYADJUST) the move machine's +124 0 (ra3MayAdjust FALSE: 85's): claimed, not moved (6FBFD0 false: 6114D0
+		// neither picks nor calls 6ACF10); nor with 6FBFD0's status 8 PARACHUTING (R38A R38-01, E1)
+		const Bool mayMove = ra3MayAdjust && getStateMachine()->getGoalObject() == nullptr
+			&& !(leaving >= 0 && RA3WeaponStatuses::isOn(getObject(), leaving))
+			&& !(RA3Pathfinder::ra3Rules4Game() && !RA3Pathfinder::ra3MayAdjustOld() && getObject()->testStatus(OBJECT_STATUS_PARACHUTING));
+		const Coord3D asked = m_requestedDestination;
+		if (mayMove && RA3Push::goalAdjust23(getObject()))	// (round 23 23.2.4: 6114D0's 6ACF10, RA3Pathfinder::adjustGoalRA3v23)
+		{
+			if (!RA3Push::goalAdjust23Nearest() || !RA3Pathfinder::get()->adjustGoalNearestRA3(getObject(), getPathfindLocoProps(), &m_requestedDestination, TRUE))	// (c50: 6114D0's, pick)
+				RA3Pathfinder::get()->adjustGoalRA3v23(getObject(), &m_requestedDestination);
+		}
+		else if (mayMove && RA3Push::goalAdjust3x3(getObject()))	// (round 21 B D-4: 6ACF10's 3 x 3)
+			RA3Pathfinder::get()->adjustGoalRA3(getObject(), &m_requestedDestination);
+		else if (mayMove && !TheAI->pathfinder()->adjustDestination(getObject(), getPathfindLocoProps(), &m_requestedDestination))
+			m_requestedDestination = asked;
+		TheAI->pathfinder()->updateGoal(getObject(), &m_requestedDestination, TheTerrainLogic->getLayerForDestination(&m_requestedDestination));
+		ra3Claimed = TRUE;
+		if (RA3Push::logs(getObject()))
+			fprintf(stderr, "[claim] f%u %u %s: goal %.1f %.1f -> %.1f %.1f (as asked for%s)\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), asked.x, asked.y,
+				m_requestedDestination.x, m_requestedDestination.y, mayMove ? "" : "; a goal object or leaving its factory: not moved");
+	}
+	// OpenCNC (rules 4, e14_s56: S6; IDA round 23 786940's head, pq23.c, E1; the node's +32 as rounds 18 / 19 / 27 read it,
+	// the coordinator 11-14) a unit with a path whose node after the cursor (the cursor's own at the end) is a special one
+	// (+32 not 0x7FFFFFFF, RA3_NODE_NORMAL: bridges, layers, waypoint links) asks for no path: AI+380 (m_pathTimestamp) the
+	// frame, AI+400 (m_blockedFrames) 0, done; an ordinary path goes on to the request. After the claim (7A9580 / 6DD230
+	// come first), before the quick path. Our mover makes no special node yet (the stored command's test, ra3StoredWaits,
+	// is the same): no effect now. GGC_RA3_REPATH_OLD=1: as before
+	if (RA3Pathfinder::ra3RepathNew() && m_path != nullptr && ra3 != nullptr && ra3->m_ra3Mover != nullptr)
+	{
+		const RA3MoverPath &mp = ra3->m_ra3Mover->getPath();
+		if (mp.head() >= 0 && mp.cursor() >= 0)
+		{
+			const Int next = mp.node(mp.cursor()).next;
+			if (mp.node(next >= 0 ? next : mp.cursor()).special != RA3_NODE_NORMAL)
+			{
+				PerfStats::count(PerfStats::CNT_REQ_GATE);	// (e14_s56) -perfReport (reads only)
+				m_pathTimestamp = TheGameLogic->getFrame();
+				m_blockedFrames = 0;
+				return;
+			}
+		}
+	}
+	if (canComputeQuickPath()) {
+		computeQuickPath(ra3Claimed ? &m_requestedDestination : destination);
+		return;
+	}
+	m_waitingForPath = TRUE;
+	// (OpenCNC, IDA round 15, 15.6.2: GGC_RA3_GUARD_RETURN_LOG=1: each way back that is no longer held back)
+	static const Bool atOnceLog = getenv("GGC_RA3_GUARD_RETURN_LOG") && getenv("GGC_RA3_GUARD_RETURN_LOG")[0] == '1';
+	if (atOnceLog && ra3 != nullptr && ra3->m_ra3PathAtOnce && m_pathTimestamp > TheGameLogic->getFrame()-3)
+		fprintf(stderr, "[ra3guardreturn] f%u %s %u: back at once (the last path %d frames ago)\n", TheGameLogic->getFrame(),
+			getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), (Int)(TheGameLogic->getFrame() - m_pathTimestamp));
+	if (m_pathTimestamp > TheGameLogic->getFrame()-3 && !(ra3 != nullptr && ra3->m_ra3PathAtOnce)) {
+		/* Requesting path very quickly.  Can cause a spin. */
+		//DEBUG_LOG(("%d Pathfind - repathing in less than 3 frames.  Waiting 1 second",
+			//TheGameLogic->getFrame()));
+		setQueueForPathTime(ra3QuickRepathWait(getObject(), m_pathTimestamp));
+		// See if it has been too soon.
+		// jba intense debug
+		//DEBUG_LOG(("Info - RePathing very quickly %d, %d.", m_pathTimestamp, TheGameLogic->getFrame()));
+		if (m_path && m_isBlockedAndStuck) {
+			SteeringBaseline::g_unblockRepaths++; // P1-S1 baseline instrumentation
+			setIgnoreCollisionTime(2*LOGICFRAMES_PER_SECOND);
+			m_blockedFrames = 0;
+			m_isBlocked = FALSE;
+			m_isBlockedAndStuck = FALSE;
+		}
+		return;
+	}
+	UnitTrace::pathRequest(getObject(), "move", destination);	// OpenCNC (T1)
+	// OpenCNC (rules 4, P2 LINE_NOW: ra3LineCase's note) its line goes through: its path now (doPathfind as the queue would
+	// serve it: computePath's straight path, its curve, the goal on it, the scan; 786940 -> 7866A0 -> 70D310), not queued
+	if (ra3 != nullptr && ra3->ra3LineNow())
+	{
+		if (RA3Push::logs(getObject()))
+			fprintf(stderr, "[linenow] f%u %u %s: to %.1f %.1f: its line goes through, served at once\n", TheGameLogic->getFrame(),
+				(unsigned)getObject()->getID(), getObject()->getTemplate()->getName().str(), m_requestedDestination.x, m_requestedDestination.y);
+		RA3AIUpdateInterface::s_ra3LineNowFor = getObject()->getID();
+		const Bool served = RA3Pathfinder::get()->ra3ServeNow(getObject()->getID());
+		RA3AIUpdateInterface::s_ra3LineNowFor = INVALID_ID;
+		if (served)
+			return;
+	}
+	TheAI->pathfinder()->queueForPath(getObject()->getID());
+
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIUpdateInterface::computeAttackPath( PathfindServicesInterface *pathServices, const Object *victim, const Coord3D* victimPos )
+{
+	RA3AIUpdateInterface *const ra3 = this;
+	//CRCDEBUG_LOG(("RA3AIUpdateInterface::computeAttackPath() for object %d", getObject()->getID()));
+	// See if it has been too soon.
+	if (m_pathTimestamp >= TheGameLogic->getFrame()-2)
+	{
+		// jba intense debug
+		//CRCDEBUG_LOG(("Info - RePathing very quickly %d, %d.", m_pathTimestamp, TheGameLogic->getFrame()));
+		if (m_path && m_isBlockedAndStuck)
+		{
+			setIgnoreCollisionTime(2*LOGICFRAMES_PER_SECOND);
+			m_blockedFrames = 0;
+			m_isBlocked = FALSE;
+			m_isBlockedAndStuck = FALSE;
+			return TRUE;
+		}
+	}
+	Bool landBound = FALSE;
+	// Note - if a truck happens to pop into the air and gets a move to command, it still
+	// needs to pathfind.  So only skip pathfinding for airborne things that can fly... jba.
+	if (!(getLocomotorSetValidSurfaces() & LOCOMOTORSURFACE_AIR))
+  {
+		landBound = TRUE;
+	}
+
+	Object* source = getObject();
+	if (!victim && !victimPos)
+	{
+		//CRCDEBUG_LOG(("RA3AIUpdateInterface::computeAttackPath() - victim is null"));
+		return FALSE;
+	}
+
+	PathfindLayerEnum victimLayer = LAYER_GROUND;
+	if (victim) {
+		victimLayer = victim->getLayer();
+	}
+
+	Weapon *weapon = source->getCurrentWeapon();
+	if (!weapon)
+	{
+		DEBUG_CRASH(("no weapon in AIUpdateInterface::computeAttackPath"));
+		return FALSE;
+	}
+
+	// is our weapon within attack range?
+	// if so, just return TRUE with no path.
+	// OpenCNC (rules 4, E253 12-14, BIRTH_RELOAD_ALL's: r27 C section 8 / 786C80, E1: a circling jet's path request skips "in range: no move"
+	// (vt+592), its path the circle's below (S-E3 = SM-13 W-7)) a circling jet (ra3CirclePathOn) in the air asks no range here: a new plane
+	// whose weapon still reloads over its target loops round again, as the original's 811FC0 1 -> 1 (before, this "in range" gave no path
+	// and 85 failed: its attack ended). With GGC_RA3_BIRTH_RELOAD_ALL_OLD=1 (the HEAD's, the plane full and firing on its first pass): as
+	// before
+	const Bool ra3CircleNoRange = !landBound && RA3AIUpdateInterface::ra3CirclePathOn(source) && RA3Weapon::ra3BirthReloadAllOn() && source->isAboveTerrain();
+	if (ra3CircleNoRange)
+	{
+	}
+	else if (victim != nullptr)
+	{
+		if (weapon->isWithinAttackRange(source, victim))
+		{
+			Bool viewBlocked = FALSE;
+			if (isDoingGroundMovement() && !victim->isSignificantlyAboveTerrain())
+			{
+				viewBlocked = TheAI->pathfinder()->isAttackViewBlockedByObstacle(source, *source->getPosition(), victim, *victim->getPosition());
+			}
+			if (!viewBlocked)
+			{
+				destroyPath();
+				//CRCDEBUG_LOG(("RA3AIUpdateInterface::computeAttackPath() - target is in range and visible"));
+				return TRUE;
+			}
+
+		}
+	}
+	else if (victimPos != nullptr)
+	{
+		if (weapon->isWithinAttackRange(source, victimPos))
+		{
+			Bool viewBlocked = FALSE;
+			if (isDoingGroundMovement())
+			{
+				viewBlocked = TheAI->pathfinder()->isAttackViewBlockedByObstacle(source, *source->getPosition(), nullptr, *victimPos);
+			}
+			if (!viewBlocked) {
+				destroyPath();
+				//CRCDEBUG_LOG(("RA3AIUpdateInterface::computeAttackPath() target pos is in range and visible"));
+				return TRUE;
+			}
+		}
+	}
+
+	// Contact weapon
+	if (weapon->isContactWeapon())
+	{
+		// Weapon is basically a contact weapon, like a car bomb.  The approach target logic
+		// has been modified to let it approach the object, so just approach the target position.	jba.
+		Coord3D tmp = *victimPos;
+		destroyPath();
+		setCurLocomotorNoSlowDownAsApproachingDest(TRUE);
+		Bool ok = computePath(pathServices, &tmp);
+		if (m_path==nullptr) return false;
+		Real dx, dy;
+		dx = victimPos->x - m_path->getLastNode()->getPosition()->x;
+		dy = victimPos->y - m_path->getLastNode()->getPosition()->y;
+		if (sqr(dx)+sqr(dy) < sqr(PATHFIND_CELL_SIZE_F*3)) {
+			if (m_path)
+			{
+				m_path->updateLastNode(victimPos); // jam in the coordinates of the target.
+			}
+		}
+		dx = source->getPosition()->x - m_path->getLastNode()->getPosition()->x;
+		dy = source->getPosition()->y - m_path->getLastNode()->getPosition()->y;
+		if (sqr(dx)+sqr(dy) < sqr(PATHFIND_CELL_SIZE_F)) {
+			// Very short path - we can't get to the goal.
+			destroyPath();
+			return false;
+		}
+		//CRCDEBUG_LOG(("RA3AIUpdateInterface::computeAttackPath() is contact weapon"));
+		return ok;
+	}
+
+
+	Coord3D localVictimPos;
+	if (victim != nullptr)
+	{
+		if (victim->isKindOf(KINDOF_BRIDGE))
+		{
+			TBridgeAttackInfo info;
+			TheTerrainLogic->getBridgeAttackPoints(victim, &info);
+			Real distSqr1 = ThePartitionManager->getDistanceSquared( source, &info.attackPoint1, FROM_BOUNDINGSPHERE_3D );
+			Real distSqr2 = ThePartitionManager->getDistanceSquared( source, &info.attackPoint2, FROM_BOUNDINGSPHERE_3D );
+			if (distSqr2<distSqr1) {
+ 				localVictimPos = info.attackPoint2;
+			} else {
+ 				localVictimPos = info.attackPoint1;
+			}
+		}
+		else
+		{
+			localVictimPos = *victim->getPosition();
+		}
+	}
+	else
+	{
+		localVictimPos = *victimPos;
+	}
+
+	localVictimPos.z = TheTerrainLogic->getLayerHeight( localVictimPos.x, localVictimPos.y, victimLayer );
+
+	if (getObject()->isAboveTerrain() && !landBound)
+	{
+		// for now, airborne objects don't pathfind
+		// build a trivial one-node path containing destination
+
+		// OpenCNC (rules 4, S-E3 = SM-13 W-7; r27 C section 8, E1: 786C80 12464-12476 / 12494-12516 / 12568-12684 /
+		// 12698-12722; r34 B R34-18, E1 + E2: 7870FB-787186, 600B10) a circling jet on the winged mover (ra3CirclePathOn):
+		// 1. its path not done yet (the mover's cursor short of the last segment): kept;
+		// 2. no "in range: no move" (vt+592 skips it), no approach point;
+		// 3. T = the target's place (localVictimPos: a bridge's attack point, z the layer's height there), S = its XY at T.z;
+		// 4. trail = max(1, AttackPathTrailDistance); XY |T - S| <= 50: E = T + (cos, sin of its heading) x trail (off the
+		//    map: T minus that), the path [S, E]; else E = T + unit(T - S) x k x trail, k = a logic random value in
+		//    MinScale .. MaxScale (none drawn when MaxScale - MinScale <= 0: MaxScale, 600B10), the path [S, T, E] (E off the
+		//    map: [S, T]). STAND-IN: the spread (object +144 bit 8, the members at AI+1300) not done;
+		// 5. the curve the locomotor's (ra3NewPath, 6AD3A0 for WINGS), as every path here;
+		// 6. done, 811FC0's 1 -> 1 asks again (the next run). The firing is the weapon set's (F3 stand-in 3).
+		// GGC_RA3_W_ATTACKPATH_OLD=1: as below ([itself, target])
+		if (RA3AIUpdateInterface::ra3CirclePathOn(source))
+		{
+			if (m_path != nullptr && ra3 != nullptr && ra3->m_ra3Mover != nullptr && ra3->m_ra3Mover->madeFrom(m_path))
+			{
+				const RA3MoverPath &mp = ra3->m_ra3Mover->getPath();
+				const Int at = mp.cursor() >= 0 ? mp.cursor() : mp.head();
+				if (at >= 0 && mp.node(at).next >= 0 && mp.node(at).next != mp.tail())
+					return TRUE;
+			}
+			const Coord3D T = localVictimPos;
+			Coord3D S = *source->getPosition();
+			S.z = T.z;
+			RA3Locomotor *ra3Loco = ra3 != nullptr ? ra3->getRA3CurLocomotor() : nullptr;
+			Real trail = ra3Loco != nullptr ? ra3Loco->getRA3AttackPathTrailDistance() : 0.0f;
+			if (trail < 1.0f)
+				trail = 1.0f;
+			Region3D extent;
+			TheTerrainLogic->getExtent(&extent);
+			auto onMap = [&extent](const Coord3D &c) { return c.x >= extent.lo.x && c.x <= extent.hi.x && c.y >= extent.lo.y && c.y <= extent.hi.y; };
+			const Real tx = T.x - S.x, ty = T.y - S.y;
+			const Real d2 = tx * tx + ty * ty;
+			Coord3D E = T;
+			Bool viaT = TRUE;
+			if (d2 <= 50.0f * 50.0f)
+			{
+				const Real h = source->getOrientation();
+				E.x = T.x + Cos(h) * trail;
+				E.y = T.y + Sin(h) * trail;
+				if (!onMap(E))
+				{
+					E.x = T.x - Cos(h) * trail;
+					E.y = T.y - Sin(h) * trail;
+				}
+				viaT = FALSE;
+			}
+			else
+			{
+				const Real lo = ra3Loco != nullptr ? ra3Loco->getRA3AttackPathTrailMinScale() : 1.0f;
+				const Real hi = ra3Loco != nullptr ? ra3Loco->getRA3AttackPathTrailMaxScale() : 1.0f;
+				const Real k = hi - lo > 0.0f ? GameLogicRandomValueReal(lo, hi) : hi;
+				const Real d = sqrtf(d2);
+				E.x = T.x + tx / d * k * trail;
+				E.y = T.y + ty / d * k * trail;
+				if (!onMap(E))
+					E = T;
+			}
+			destroyPath();
+			m_path = Path::create();
+			if (!viaT || E.x != T.x || E.y != T.y)
+				m_path->prependNode( &E, LAYER_GROUND );
+			if (viaT)
+				m_path->prependNode( &T, LAYER_GROUND );
+			m_path->prependNode( &S, LAYER_GROUND );
+			for (PathNode *node = m_path->getFirstNode(); node != nullptr && node->getNext() != nullptr; node = node->getNext())
+				node->setNextOptimized(node->getNext());
+			if (TheGlobalData->m_debugAI==AI_DEBUG_PATHS)
+				TheAI->pathfinder()->setDebugPath(m_path);
+			static const Bool w7Log = getenv("GGC_RA3_W_ATTACKPATH_LOG") && getenv("GGC_RA3_W_ATTACKPATH_LOG")[0] == '1';
+			if (w7Log)
+				fprintf(stderr, "[w7] f%u %u %s: from %.1f %.1f via %s %.1f %.1f to %.1f %.1f (trail %.1f)\n", TheGameLogic->getFrame(),
+					(unsigned)source->getID(), source->getTemplate()->getName().str(), S.x, S.y, viaT ? "T" : "-", T.x, T.y, E.x, E.y, trail);
+			m_pathTimestamp = TheGameLogic->getFrame();
+			m_blockedFrames = 0;
+			m_isBlockedAndStuck = FALSE;
+			if (ra3Loco != nullptr)
+				ra3Loco->ra3NewPath(getObject(), m_path);
+			return TRUE;
+		}
+
+		// OpenCNC (Red Alert 3, test10 D2; IDA round 16, 16.2.2: 82B930): an aircraft that circles for its attack (JetAIUpdate
+		// CirclesForAttack: the Hammer tank's leeched drone) flies at its target itself, not at a point its weapon's range
+		// short of it (test10: straight at it, heading 50 degrees, the target at 44), and fires as it passes
+		// (AIAttackApproachTargetState). GGC_RA3_CIRCLES_PATH_OLD=1: at that point, as before
+		const Bool circlesPathOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLES_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLES_PATH_OLD")[0] == '1';
+		const RA3JetAIUpdate *jet = RA3JetAIUpdate::fromAI(this);
+		const Bool atTarget = TheGlobalData->m_ra3Only && !circlesPathOld && jet && jet->friend_ra3CirclesForAttack() &&
+		                      hasCurLocomotor() && getCurLocomotorMinSpeed() > 0;
+		if (!atTarget)
+			weapon->computeApproachTarget(getObject(), victim, &localVictimPos, 0, localVictimPos);
+		//DEBUG_ASSERTCRASH(weapon->isGoalPosWithinAttackRange(getObject(), &localVictimPos, victim, victimPos, nullptr),
+		//	("position we just calced is not acceptable"));
+
+		// First, see if our path already goes to the destination.
+		if (m_path)
+		{
+			PathNode *startNode, *closeNode = nullptr;
+			startNode = m_path->getFirstNode();
+			closeNode = startNode->getNextOptimized();
+			if (closeNode && closeNode->getNextOptimized()==nullptr) {
+				Real dxSqr = localVictimPos.x - closeNode->getPosition()->x;
+				dxSqr *= dxSqr;
+				Real dySqr = localVictimPos.y - closeNode->getPosition()->y;
+				dySqr *= dySqr;
+				if (dxSqr+dySqr<0.25f)
+				{
+					return TRUE;
+				}
+			}
+		}
+		// destroy previous path
+		destroyPath();
+		m_path = Path::create();
+		m_path->prependNode( &localVictimPos, LAYER_GROUND );
+		Coord3D pos = *getObject()->getPosition();
+		pos.z = localVictimPos.z;
+		m_path->prependNode( &pos, LAYER_GROUND );
+		m_path->getFirstNode()->setNextOptimized(m_path->getFirstNode()->getNext());
+		if (TheGlobalData->m_debugAI==AI_DEBUG_PATHS)
+		{
+			TheAI->pathfinder()->setDebugPath(m_path);
+		}
+	}
+	else
+	{
+		// destroy previous path
+		destroyPath();
+
+		TheAI->pathfinder()->setIgnoreObstacleID( getIgnoredObstacleID() );
+
+		// compute a ground-based path
+		m_path = pathServices->findAttackPath( getObject(), getPathfindLocoProps(), getObject()->getPosition(),
+			victim, &localVictimPos, weapon);
+		if (m_path) {
+			Coord3D goal = *m_path->getLastNode()->getPosition();
+			if (!weapon->isGoalPosWithinAttackRange(getObject(), &goal, victim, &localVictimPos)) {
+				// We didn't actually find a path we can attack from. [8/14/2003]
+				// If the move is a short distance, just do a find closest path to our current
+				// position.  This will unstack us if we are on top of another unit. jba.
+				Coord3D objPos = *getObject()->getPosition();
+				goal.sub(objPos);
+				if (goal.length()<3*PATHFIND_CELL_SIZE_F) {
+					destroyPath();
+					TheAI->pathfinder()->adjustDestination(getObject(), getPathfindLocoProps(), &objPos);
+					m_path = pathServices->findClosestPath(getObject(), getPathfindLocoProps(), getObject()->getPosition(),
+								&objPos, false, 0.2f, true );
+				}
+				if (m_path==nullptr) {
+					return false;
+				}
+			}
+			goal = *m_path->getLastNode()->getPosition();
+			TheAI->pathfinder()->updateGoal(getObject(), &goal, TheTerrainLogic->getLayerForDestination(&goal));
+			const Bool attackReverseOld = GGC_LOGIC_ENV("GGC_RA3_ATTACK_REVERSE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACK_REVERSE_OLD")[0] == '1';
+			RA3Locomotor *ra3Loco = ra3 != nullptr ? ra3->getRA3CurLocomotor() : nullptr;
+			if (!attackReverseOld && OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3 && ra3Loco &&
+			    ra3Loco->ra3CanReverseMove() && !RA3Mover::handles(getObject(), ra3Loco))
+			{
+				const Coord3D *me = getObject()->getPosition();
+				const Real fx = Cos(getObject()->getOrientation()), fy = Sin(getObject()->getOrientation());
+				const Real tx = localVictimPos.x - me->x, ty = localVictimPos.y - me->y;
+				const Real gx = goal.x - me->x, gy = goal.y - me->y;
+				const Real gLen = sqrtf(gx * gx + gy * gy);
+				if (fx * tx + fy * ty > 0.0f && gLen > 0.0f && (fx * gx + fy * gy) / gLen < -0.70710677f)
+				{
+					if (ra3 != nullptr) ra3->m_ra3ReverseMove = TRUE;
+					// GGC_RA3_ATTACK_REVERSE_LOG=1: which and where (only printed)
+					static const Bool reverseLog = getenv("GGC_RA3_ATTACK_REVERSE_LOG") && getenv("GGC_RA3_ATTACK_REVERSE_LOG")[0] == '1';
+					if (reverseLog)
+						fprintf(stderr, "[ra3atkrev] f%u %s %u at %.0f %.0f: backwards to %.0f %.0f (target at %.0f %.0f)\n", TheGameLogic->getFrame(),
+							getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(), me->x, me->y, goal.x, goal.y,
+							localVictimPos.x, localVictimPos.y);
+				}
+			}
+			if (m_path->getBlockedByAlly())
+			{
+	 			if( !getObject()->isKindOf(KINDOF_NO_COLLIDE))// If I don't collide with things, I don't need to tell them to get out of the way
+					TheAI->pathfinder()->moveAllies(getObject(), m_path);
+			}
+		}
+		TheAI->pathfinder()->setIgnoreObstacleID( INVALID_ID );
+	}
+
+	// timestamp when the path was created
+	m_pathTimestamp = TheGameLogic->getFrame();
+
+	m_blockedFrames = 0;
+	m_isBlockedAndStuck = FALSE;
+	//CRCDEBUG_LOG(("RA3AIUpdateInterface::computeAttackPath() done"));
+	// OpenCNC (IDA round 14, 14.4.1) Red Alert 3: a path with straight lines stops it if too sharp a step ahead
+	if (m_path && ra3 != nullptr && ra3->getRA3CurLocomotor())
+		ra3->getRA3CurLocomotor()->ra3NewPath(getObject(), m_path);
+	if (m_path)
+		return TRUE;
+
+	return FALSE;
+}
+
+
+
+//----------------------------------------------------------------------------------------------
+/**
+ * Return the next object that our mood suggests we should attack.
+ */
+/// OpenCNC (rules 4, E254 12-14, TURRET_ARC_PICK: R51E-84, 80E250, E2) the look's candidates inside an arc of the object's turrets (a turret
+/// without a MaxDeflection takes all; AIUpdateInterface::ra3AnyTurretInArc), from the body's facing to the candidate's position
+class PartitionFilterRA3ArcAny : public PartitionFilter
+{
+public:
+	PartitionFilterRA3ArcAny( const Object *owner ) : m_owner( owner ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(m_owner);
+		return ai == nullptr || ai->ra3AnyTurretInArc( ThePartitionManager->getRelativeAngle2D( m_owner, other->getPosition() ) );
+	}
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterRA3ArcAny"; }
+#endif
+private:
+	const Object *m_owner;
+};
+
+
+class PartitionFilterRA3ChooserGate : public PartitionFilter
+{
+public:
+	PartitionFilterRA3ChooserGate( const Object *owner, Real baseVision, Bool checkVisionRules, Bool frontOnly, PartitionFilter *inner )
+		: m_owner( owner ), m_baseVision( baseVision ), m_checkVisionRules( checkVisionRules ), m_frontOnly( frontOnly ), m_inner( inner ) { }
+	virtual Bool allow( Object *other ) override
+	{
+		if ( m_inner != nullptr && !m_inner->allow( other ) )
+			return FALSE;
+		if ( m_frontOnly )
+		{
+			const Coord3D *dir = m_owner->getUnitDirectionVector2D();
+			const Real dx = other->getPosition()->x - m_owner->getPosition()->x;
+			const Real dy = other->getPosition()->y - m_owner->getPosition()->y;
+			if ( dx * dir->x + dy * dir->y < 0.0f )
+				return FALSE;
+		}
+		if ( m_checkVisionRules )
+		{
+			const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(m_owner);
+			const Real mult = ai != nullptr ? ai->ra3VisionMultiplierFor( other ) : 1.0f;
+			const Real maxDist = m_baseVision * mult;
+			const Real distSq = ThePartitionManager->getDistanceSquared( m_owner, other, FROM_BOUNDINGSPHERE_2D );
+			if ( distSq > maxDist * maxDist )
+				return FALSE;
+		}
+		return TRUE;
+	}
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterRA3ChooserGate"; }
+#endif
+private:
+	const Object *m_owner;
+	Real m_baseVision;
+	Bool m_checkVisionRules;
+	Bool m_frontOnly;
+	PartitionFilter *m_inner;
+};
+
+
+Object* RA3AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius, PartitionFilter *ra3Filter )
+{
+	Object *obj = getObject();
+	RA3AIUpdateInterface *const ra3 = this;
+	const RA3AIUpdateModuleData *const ra3Data = ra3 != nullptr ? ra3->getRA3AIUpdateModuleData() : nullptr;
+
+	// if we're dead, we can't attack
+	if (obj->isEffectivelyDead())
+		return nullptr;
+
+	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY) && !(ra3 != nullptr && ra3->m_ra3ActiveTurretAllowInAbility)) {
+		return nullptr;  // we are doing a special ability.  Shouldn't auto-acquire a target at this time.  jba.
+	}
+
+	// OpenCNC (IDA round 14, 14.2.1): Red Alert 3's timed NO_AUTO_ACQUIRE (ra3NoAutoAcquireFor)
+	if (ra3 != nullptr && TheGameLogic->getFrame() < ra3->m_ra3NoAutoAcquireUntil)
+		return nullptr;
+
+	const RA3AIUpdateModuleData* d = getRA3AIUpdateModuleData();
+
+	if (calledDuringIdle)
+	{
+		if ((d->m_autoAcquireEnemiesWhenIdle & AAS_Idle) == 0)
+		{
+			return nullptr;
+		}
+	}
+
+// srj sez: this should ignore calledDuringIdle, despite what the name of the bit implies.
+	if (isAttacking() && BitIsSet(d->m_autoAcquireEnemiesWhenIdle, AAS_Idle_Not_While_Attacking))
+	{
+		return nullptr;
+	}
+
+	//Check if unit is stealthed... is so we won't acquire targets unless he has
+	//AutoAcquireWhenIdle = Yes Stealthed.
+	if ( calledDuringIdle )
+	{
+		if( obj->getStatusBits().test( OBJECT_STATUS_STEALTHED ) )
+		{
+			if( !canAutoAcquireWhileStealthed() )
+			{
+  			const Object *container = obj->getContainedBy();
+  			if( ! (container && container->getContain()->isPassengerAllowedToFire()) )
+  			{
+					// Sorry, stealthed and not allowed to idle fire when stealthed.
+					// Being in a firing container is an exception to this veto.
+  				return nullptr;
+  			}
+			}
+		}
+	}
+
+	UnsignedInt now = TheGameLogic->getFrame();
+
+	// Check if team auto targets same victim.
+	Object *teamVictim = nullptr;
+	if (calledByAI && obj->getTeam()->getPrototype()->getTemplateInfo()->m_attackCommonTarget)
+	{
+		teamVictim = obj->getTeam()->getTeamTargetObject();
+		if (teamVictim) {
+			// Make sure we can attack the team victim.  Mixed teams can acquire aircraft, and units
+			// like toxin tractors shouldn't acquire aircraft. jba. [8/27/2003]
+			CanAttackResult result = obj->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, teamVictim, CMD_FROM_AI );
+			if( result != ATTACKRESULT_POSSIBLE && result != ATTACKRESULT_POSSIBLE_AFTER_MOVING ) {
+				teamVictim = nullptr; // Can't attack him. jba [8/27/2003]
+			}
+		}
+
+		if (teamVictim && getAttitude()>=ATTITUDE_NORMAL)
+			return teamVictim;
+	}
+
+	// OpenCNC (rules 4, S-C3) the target chooser's own look (calledByAI): with the timer on, 7FE520 first (ra3ScanFrozen:
+	// no look, the timer stands still, R35-12), 7FE4C0 (ra3MayPickDynamic: no look), then 8264F0's timer
+	// (ra3ScanTimerOn: its frames, no random offset); a look made notes the scan
+	const Bool ra3Timer = calledByAI && ra3 != nullptr && ra3->ra3ScanTimerOn();
+	if (ra3Timer && ra3->ra3ScanFrozen())
+		return nullptr;
+	if (calledByAI && ra3 != nullptr && !ra3->ra3MayPickDynamic())
+		return nullptr;
+	if (ra3Timer)
+	{
+		ra3->ra3SetUpScan();
+		if (now < m_nextMoodCheckTime)
+			return nullptr;
+		ra3->ra3NoteScan();
+	}
+
+	DEBUG_ASSERTCRASH(m_nextMoodCheckTime != 0 || ra3Timer, ("m_nextMoodCheckTime should never be zero here."));
+
+	if (calledByAI && !ra3Timer)	// (S-C3: the timer above when on)
+	{
+		// make sure it's time to check again.
+		if (now < m_nextMoodCheckTime)
+			return nullptr;
+
+		Int checkRate = d->m_moodAttackCheckRate;
+		m_nextMoodCheckTime = now + checkRate;
+		if (m_randomlyOffsetMoodCheck)
+		{
+			Int halfRate = checkRate >> 1;
+			m_nextMoodCheckTime = (UnsignedInt)((Int)m_nextMoodCheckTime + GameLogicRandomValue(-halfRate, halfRate));
+			m_randomlyOffsetMoodCheck = FALSE;
+		}
+	}
+
+	// Use Guard Outer, which typically corresponds to the total range
+	// (OpenCNC, rules 4, r27 D D4-1 (b): the caller's radius for Red Alert 3's second scan, RA3FsmTable.cpp guardVictim)
+	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	const Bool rauChooserNew = RA3Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
+	const Real baseVision = TheAI->getAdjustedVisionRangeForObject(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
+	const Real tplMult = rauChooserNew ? RA3VisionInfo::of(obj->getTemplate()).getScanMultiplier() : 1.0f;
+	Real rangeToFindWithin = ra3ScanRadius > 0.0f ? ra3ScanRadius
+		: (baseVision * (tplMult > 1.0f ? tplMult : 1.0f));
+
+	if (rangeToFindWithin <= 0.0f)
+		return nullptr;
+
+	//If we are contained by an object, add it's bounding radius so that large buildings can auto acquire everything in
+	//outer ranges. Calculating this from the center is bad... although this code makes it possible to acquire a target
+	//outside of range, but in that case, it'll just fail and continue.
+	const Object *container = obj->getContainedBy();
+	if( container )
+	{
+		rangeToFindWithin += container->getGeometryInfo().getBoundingCircleRadius();
+	}
+
+	UnsignedInt moodMatrixVal = getMoodMatrixValue();
+	if ((moodMatrixVal & MM_Controller_AI) && (moodMatrixVal & MM_Mood_Passive))
+	{
+		// (OpenCNC, Red Alert 3: HOLD_FIRE does not shoot back either)
+		if (TheGlobalData->m_ra3Only)
+			return nullptr;
+		BodyModuleInterface *bmi = obj->getBodyModule();
+		if (!bmi)
+			return nullptr;
+
+		//Kris: August 26, 2003
+		//Do not allow units that healed me to get acquired! They are our friends!!!
+		if( bmi->getLastDamageInfo()->in.m_damageType != DAMAGE_HEALING )
+		{
+			return TheGameLogic->findObjectByID(bmi->getLastDamageInfo()->in.m_sourceID);
+		}
+	}
+	UnsignedInt flags = AI::CAN_ATTACK;
+	if (TheAI->getAiData()->m_attackUsesLineOfSight) {
+		if (obj->isKindOf(KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT)) {
+			flags |= AI::CAN_SEE;
+		}
+	}
+
+	if (TheAI->getAiData()->m_attackIgnoreInsignificantBuildings) {
+		flags |= AI::IGNORE_INSIGNIFICANT_BUILDINGS;
+	}
+
+	if( d->m_autoAcquireEnemiesWhenIdle & AAS_Idle_Attack_Buildings )
+	{
+		flags |= AI::ATTACK_BUILDINGS;
+	}
+	// OpenCNC (rules 4, the auto-acquire KindOf package; 836A80, E2) its chooser's CanAutoAcquireNonAutoAcquirable: the scan adds
+	// no NOT_AUTOACQUIRABLE filter at all (the hunts and the guard-retaliate's look do: 8361E0 / 8058D0 do not read it)
+	if( ra3Data != nullptr && ra3Data->m_ra3CanAutoAcquireNonAutoAcquirable && PartitionFilterRA3AutoAcquire::appliesTo( obj ) )
+		flags |= AI::ATTACK_BUILDINGS;
+
+	// if we're called by AI, and are human controlled, then our AI will not
+	// allow us to pursue the target. therefore, we should ensure that we only
+	// look for targets that are already within attack range (as opposed to vision range).
+	// (OpenCNC, Red Alert 3: by the stance, for every player's units: only HOLD_POSITION stays within its range;
+	// GUARD and AGGRESSIVE go after what they see: setRA3Stance)
+	// (OpenCNC, rules 4, r27 D D4-1 (b): not with the second scan's radius: 80E700 tests no weapon range)
+	if (TheGlobalData->m_ra3Only ? (calledByAI && m_unitStance == UNIT_STANCE_HOLD_POSITION && ra3ScanRadius <= 0.0f && !(rauChooserNew && ra3Data != nullptr && ra3Data->m_ra3CheckVisionRange))
+			: (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN))
+	{
+		flags |= AI::WITHIN_ATTACK_RANGE;
+	}
+
+	// Instead of shroud affecting the ability to attack, it affects the ability to target.
+	// The same checks apply as the old WeaponSet check (now commented out, search for getShroudedStatus)
+	if( calledByAI &&
+			obj->getControllingPlayer() &&
+			obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN
+		)
+	{
+		flags |= AI::UNFOGGED;
+	}
+
+	// OpenCNC (rules 4, E254 12-14, TURRET_ARC_PICK) the turret's arc as one more candidate filter (TurretAI's idle look; nullptr: none);
+	// and the AI's own look where it stands in for its turrets' choosers (its own CanPickDynamicTargets false: ra3MayPickDynamic lets it look
+	// only for a turret; the guard / stance roots' scans, e254rk1: the Athena took a target behind it there): inside a turret's arc too
+	// (80E250, E2). GGC_RA3_TURRET_ARC_PICK_OLD=1: none, as before
+	PartitionFilterRA3ArcAny ra3ArcAny(obj);
+	if (ra3Filter == nullptr && calledByAI && ra3Data != nullptr && !ra3Data->m_ra3CanPickDynamicTargets && RA3Pathfinder::ra3Rules4Game() &&
+		!(GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_PICK_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_PICK_OLD")[0] == '1'))
+	{
+		Bool arcs = FALSE;
+		for (int t = 0; t < MAX_TURRETS; ++t)
+			arcs = arcs || (m_turretAI[t] != nullptr && RA3TurretAI::of(m_turretAI[t])->ra3PicksInArc());
+		if (arcs)
+			ra3Filter = &ra3ArcAny;
+	}
+	const Bool useVisionRules = rauChooserNew && ra3Data != nullptr && (ra3 == nullptr || ra3->m_ra3ActiveScanTurret == nullptr) && !ra3Data->m_ra3VisionRules.empty() &&
+		(ra3ScanRadius > 0.0f || tplMult > 1.0f);
+	const Bool frontOnly = rauChooserNew && ra3Data != nullptr && (ra3 == nullptr || ra3->m_ra3ActiveScanTurret == nullptr) && ra3Data->m_ra3CanOnlyAttackTargetsInFront;
+	PartitionFilterRA3ChooserGate ra3ChooserGate(obj, baseVision, useVisionRules, frontOnly, ra3Filter);
+	PartitionFilter *finalFilter = (useVisionRules || frontOnly) ? &ra3ChooserGate : ra3Filter;
+	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), finalFilter);
+
+/*
+DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %s finds %s %08lx",
+	now,
+	obj->getTemplate()->getName().str(),
+	obj,
+	container ? container->getTemplate()->getName().str() : "",
+	container,
+	rangeToFindWithin,
+	flags,
+	getAttackInfo() != nullptr && getAttackInfo() != TheScriptEngine->getDefaultAttackInfo() ? "ATTACKINFO," : "",
+	newVictim ? newVictim->getTemplate()->getName().str() : "",
+	newVictim
+));
+*/
+
+	if (newVictim)
+	{
+		CRCDEBUG_LOG(("RA3AIUpdateInterface::getNextMoodTarget() - %d is attacking %d", obj->getID(), newVictim->getID()));
+/*
+srj debug hack. ignore.
+Int ot = getTmpValue();
+if (ot!=0&&now>ot&&now-ot<=4)
+ot=ot;
+setTmpValue(now);
+*/
+	}
+
+	return newVictim;
+}
+
+//-------------------------------------------------------------------------------------------------
+SupplyTruckAIInterface *RA3AIUpdateInterface::getSupplyTruckAIInterface()
+{
+	return RA3OreMinerBehavior::of(getObject());
+}
+
+const SupplyTruckAIInterface *RA3AIUpdateInterface::getSupplyTruckAIInterface() const
+{
+	return RA3OreMinerBehavior::of(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::destroyPath()
+{
+	m_ra3PathPartial = FALSE;
+	AIUpdateInterface::destroyPath();
+}
+
+void RA3AIUpdateInterface::friend_startingMove()
+{
+	m_ra3MoveEndKeep = FALSE;
+	AIUpdateInterface::friend_startingMove();
+}
+
+void RA3AIUpdateInterface::friend_endingMove()
+{
+	m_ra3MoveEndKeep = FALSE;
+	AIUpdateInterface::friend_endingMove();
+	RA3Push::onMoveEnd(getObject());
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIUpdateInterface::isPathAvailable( const Coord3D *destination ) const
+{
+	if( RA3Pathfinder::ra3GZQuick2New() )
+		return RA3Pathfinder::get()->ra3QuickReach( "isPathAvailable", getObject(), getPathfindLocoProps(), getObject()->getPosition(), destination );
+	return AIUpdateInterface::isPathAvailable( destination );
+}
+
+//-------------------------------------------------------------------------------------------------
+
+//-------------------------------------------------------------------------------------------------
+/// (OpenCNC, round 26 D 26.4.2: Red Alert 3's 6EFC10 = not on an air surface, not HELD (disabled bit 3), its movement group
+/// not 8; ours does not look at HELD: noted, not changed, no scenario meets it. Round 27 C 27.2.7, E1 + E2: 6EFC10 =
+/// AI+528 (the current locomotor set's Surfaces bits) != AIR (8), the locomotor's Surfaces (the copy at the mover's +4
+/// record's +8) without AIR, and not HELD (Object+620 bit 3))
+/// OpenCNC (rules 4, E148 12-04, GOA-1 release list) the factory's HELD (a new unit's JustBuiltTime: timed, with MC JUST_BUILT, not
+/// contained) is not "held" for moving: the original's units move out through it (R44A-13 / R45B-7 E3). GGC_RA3_JUSTBUILT_HELD_OLD=1:
+/// as before
+/// (E255 12-13, the fourth cycle's no. 5: EXIT_HELD_CLEAR; R51-88, r51_result_C-cont, E2 + E3: 7BB3F4 sets the HELD, 7B6A00 clears it at
+/// 7B6FF7 in the same call, before the exit path's command) with GGC_RA3_EXIT_HELD_CLEAR_OLD unset the exit clears it in its frame
+/// (QueueProductionExitUpdate::exitObjectViaDoor) and this list meets no factory HELD: kept as that switch's old way
+static Bool ra3TimedHeldMoves( const Object *obj )
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && obj->getDisabledUntil( DISABLED_HELD ) != FOREVER &&
+		   obj->getContainedBy() == nullptr && obj->getDrawable() != nullptr &&
+		   obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_JUST_BUILT );
+}
+
+Bool RA3AIUpdateInterface::canMoveWhileHeld() const
+{
+	return ra3TimedHeldMoves( getObject() );
+}
+
+Bool RA3AIUpdateInterface::givesWayWhenAsked() const
+{
+	return ra3YieldOn();
+}
+
+/// the freeze is Red Alert 3's SUBDUED: it does not hold what is inside
+Bool RA3AIUpdateInterface::subduedHoldsPassengers() const
+{
+	return !RA3ObjectExtension::freezeTypeOn();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIUpdateInterface::isNewOrderFromAI() const
+{
+	//Resetting the locomotor here was initially added for scripting purposes. It has been moved
+	//to the responsibility of the script to reset the locomotor before moving. This is needed because
+	//other systems (like the battle drone) change the locomotor based on what it's trying to do, and
+	//doesn't want to get reset when ordered to move.
+	//chooseLocomotorSet(LOCOMOTORSET_NORMAL);
+
+	// OpenCNC (Red Alert 3, 2026-11-04): the skirmish AI player's move (RA3Orders, ORIGIN_AI_PLAYER: a team gathering,
+	// retreating home, guarding) is an order, as a player's or a script's: before, it came here as CMD_FROM_AI and, the
+	// unit being busy, was taken for a state's own move: a temporary move for 20 seconds, after which the unit went back
+	// to its old order (aitransport on Secret Shrine: the conscripts retreating home turned back to their attack-move at
+	// bridge 7, 20 s after the retreat, and went to and fro). Original (IDA round 20 A, 20.13.1): 883210 sends 501 + 532;
+	// 4F23E0 handles 532 / 533 / 534 / 566 / 568 the same for every player through the player's order manager; no timer
+	// (E1). The team senders 896980 / 8BC2C0 are E2 (their bodies not exported: whether they give or call off orders of
+	// their own is round 21's). (Until round 20 a stand-in, our inference from that bounce.) Red Alert 3's rule set only.
+	// GGC_RA3_AI_MOVE_TEMP_OLD=1: as before
+	const Bool s_aiMoveTempOld = GGC_LOGIC_ENV("GGC_RA3_AI_MOVE_TEMP_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_MOVE_TEMP_OLD")[0] == '1';
+	const Bool aiPlayerOrder = !s_aiMoveTempOld && RA3Orders::givingAIPlayerOrder()
+		&& OpenCNCRules::ruleSetOf(getObject()) == OpenCNCRules::RULESET_RA3;
+	// (rules 4, e21_amove; the coordinator 11-14) a unit's ability sending it into its range (RA3SpecialAbilityUpdate's
+	// "into range first": RA3Orders::aiAbilityApproach) is an order too, not a state's own move. A unit just out of its
+	// factory (7 AIFollowExitProductionPathState) went on the 20 s temporary move, then 7 took it back to the exit path's
+	// end, and the ability, which sends its move again only to a unit not moving, never did: a nanocore 512 from its place
+	// to the game's end, the AI's new MCV driving back to the war factory's exit until it gave up (e20a). STAND-IN: what
+	// command the original's ability (73F6E0) moves the unit with is not known (round 32). (c50, the coordinator 11-15) new by
+	// default: old at first (with it ai2 forked and its third refinery was bombed, line 13), the other half of that was the AI's
+	// miners left idle after a dodge (RA3AIPlayer::updateHarvesters, c50); both new, ai2 passes (e23e). GGC_RA3_ABILITY_MOVE_OLD=1,
+	// or not rules 4: as before
+	const char *abilityMoveOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_MOVE_OLD");
+	const Bool abilityOrder = !(abilityMoveOld != nullptr && abilityMoveOld[0] == '1') && RA3Orders::givingAbilityApproach()
+		&& (OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE));
+	const char *droneIdleOld = GGC_LOGIC_ENV("GGC_RA3_DRONE_DETACH_IDLE_OLD");
+	const Bool droneModuleOrder = !(droneIdleOld != nullptr && droneIdleOld[0] == '1') && RA3Orders::givingAttachOrSlaveOrder()
+		&& TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
+	return aiPlayerOrder || abilityOrder || droneModuleOrder;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::privateIdle( CommandSourceType cmdSource )
+{
+	if (RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject()))
+		ra3Miner->onPrivateIdle(cmdSource);
+	AIUpdateInterface::privateIdle(cmdSource);
+}
+
+void RA3AIUpdateInterface::onStopOrder( CommandSourceType cmdSource )
+{
+	// OpenCNC (Allied Playtest-17 #3, GGC_RA3_DEFENSE_STOP_CLEAR_OLD: 0x00787500 -> 0x00717480(owner, 0), E1 + E2)
+	// non-AI idle/stop commands clear main victim, all turret/slot-turret object & ground targets, and FORCE_ATTACKING.
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && cmdSource != CMD_FROM_AI)
+	{
+		const char *stopOld = GGC_LOGIC_ENV("GGC_RA3_DEFENSE_STOP_CLEAR_OLD");
+		if (!(stopOld != nullptr && stopOld[0] == '1'))
+		{
+			Object *me = getObject();
+			setCurrentVictim(nullptr);
+			for (Int t = 0; t < MAX_TURRETS; ++t)
+			{
+				setTurretTargetObject((WhichTurretType)t, nullptr, FALSE);
+				setTurretTargetPosition((WhichTurretType)t, nullptr);
+			}
+			if (RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::fromAI(this))
+			{
+				ra3->ra3SetSlotTurretTargets(nullptr, FALSE);
+				ra3->ra3SetSlotTurretTargetPositions(nullptr);
+			}
+			RA3WeaponStatuses::set(me, "FORCE_ATTACKING", FALSE);
+			me->clearStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_IS_ATTACKING));
+			RA3ObjectExtension::clearWeaponFiringConditions(me);
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+UpdateSleepTime RA3AIUpdateInterface::updateAttackingLocomotorSet()
+{
+	if (ra3AttackSetAimOn())
+		return UPDATE_SLEEP_FOREVER;
+	return AIUpdateInterface::updateAttackingLocomotorSet();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIUpdateInterface::isMovingAwayFrom( Object *obj ) const
+{
+	return ra3YieldOn() ? ra3GivingWayTo(obj->getID()) : AIUpdateInterface::isMovingAwayFrom(obj);
+}
+
+void RA3AIUpdateInterface::privateMoveAwayFromUnit( Object *unit, CommandSourceType cmdSource )
+{
+	if (isAiInDeadState() || (getObject()->isMobile() == FALSE) || !isAllowedToMoveAwayFromUnit())
+		return;
+	if (!unit)
+		return;
+
+	if (ra3YieldOn())
+	{
+		const ObjectID askerId = unit->getID();
+		if (ra3GivingWayTo(askerId))
+			return;
+		if (getObject()->getFormationID() != NO_FORMATION_ID && m_stateMachine->aiStateTypeOf(m_stateMachine->getCurrentStateID()) == AI_IDLE)
+		{
+			if (RA3AIUpdateInterface *unitRA3 = RA3AIUpdateInterface::of(unit))
+				unitRA3->getRA3PushState().yieldRefused = TRUE;
+			return;
+		}
+		Object *container = getObject()->getContainedBy();
+		if (container != nullptr)
+		{
+			if (container->getAI())
+				container->getAI()->aiMoveAwayFromUnit(unit, cmdSource);
+			return;
+		}
+		m_moveOutOfWay2 = m_moveOutOfWay1;
+		m_moveOutOfWay1 = askerId;
+		wakeUpNow();
+		static const Bool s_log = (getenv("GGC_RA3_PUSH_LOG") && getenv("GGC_RA3_PUSH_LOG")[0] == '1') ||
+			(getenv("GGC_FSM_LOG") && getenv("GGC_FSM_LOG")[0] == '1');
+		if (s_log)
+			fprintf(stderr, "[yield] f%u %u %s: command 48 from %u %s\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
+				getObject()->getTemplate()->getName().str(), (unsigned)askerId, unit->getTemplate()->getName().str());
+		if (!SageFsm::nativeRow(getObject(), RA3States::MOVE_OUT_OF_THE_WAY) && !ra3FindMoveAwayPath())
+			return;
+		m_stateMachine->setState(AI_MOVE_OUT_OF_THE_WAY);
+		return;
+	}
+
+	AIUpdateInterface::privateMoveAwayFromUnit(unit, cmdSource);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::attackVictimNearPosition( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource )
+{
+	Ra3DupOrderScope ra3Entry( RA3Pathfinder::ra3Rules4Game() && ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATKPOS_OLD" ) );
+	aiAttackObject(victim, maxShotsToFire, cmdSource);
+}
+
+void RA3AIUpdateInterface::chooseWeaponForPosition( CommandSourceType cmdSource )
+{
+	const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
+	    !(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1'))
+	{
+		getObject()->chooseBestWeaponForTarget(nullptr, PREFER_MOST_DAMAGE, cmdSource);
+	}
+
+	// do this after setting it as the current state, as the max-shots-to-fire is reset in AttackState::onEnter()
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::startEntering()
+{
+	// OpenCNC (rules 4, S-C1 = SM-07; IDA round 34 R34-41 sec. 1, E1: command 61 -> 796E70 -> setState(54)) the root's 54
+	// MoveToGoalAndEnter where the machine has it native (RA3FsmTable: modes 7 / 3 / 12, unless GGC_RA3_ENTER54_OLD=1),
+	// else 15 (AI_ENTER) as before
+	if ( SageMachine *sage = dynamic_cast<SageMachine *>( getStateMachine() ) )
+	{
+		const SageFsm::StateDef *row = sage->rowFor( RA3States::MOVE_TO_GOAL_AND_ENTER );
+		if ( row != nullptr && row->origClass != nullptr && strcmp( row->origClass, "UnitAIMoveToGoalAndEnterState" ) == 0 &&
+		     sage->isNative( RA3States::MOVE_TO_GOAL_AND_ENTER ) )
+		{
+			sage->enterGameState( RA3States::MOVE_TO_GOAL_AND_ENTER );
+			return;
+		}
+	}
+	AIUpdateInterface::startEntering();
+}
+
+void RA3AIUpdateInterface::privateDock( Object *obj, CommandSourceType cmdSource )
+{
+	if (RA3OreMinerBehavior *ra3Miner = RA3OreMinerBehavior::of(getObject()))
+		if (ra3Miner->onPrivateDock(this, obj, cmdSource))
+			return;
+	AIUpdateInterface::privateDock(obj, cmdSource);
+}
+
+//-------------------------------------------------------------------------------------------------
+const Coord3D *RA3AIUpdateInterface::getCurrentVictimPos() const
+{
+	const char *multi2Old = GGC_LOGIC_ENV("GGC_RA3_MULTITURRET_2PLUS_OLD");
+	if (getObject()->testStatus(OBJECT_STATUS_IS_ATTACKING) && RA3Pathfinder::ra3Rules4Game() &&
+		!(multi2Old != nullptr && multi2Old[0] == '1') && getStateMachine() != nullptr &&
+		getStateMachine()->getGoalObject() == nullptr && getAIStateType() == AI_ATTACK_POSITION)
+		return getStateMachine()->getGoalPosition();
+	return AIUpdateInterface::getCurrentVictimPos();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::wakeUpAndAttemptToTarget()
+{
+	if (!ra3ScanTimerOn())
+		AIUpdateInterface::wakeUpAndAttemptToTarget();
+}
+
+void RA3AIUpdateInterface::resetNextMoodCheckTime()
+{
+	if (!ra3ScanTimerOn())
+		AIUpdateInterface::resetNextMoodCheckTime();
+}
+
+Bool RA3AIUpdateInterface::canAutoAcquireWhileStealthed() const
+{
+	return RA3WeaponStatuses::hasFieldInvisibilityGrant( getObject() ) || AIUpdateInterface::canAutoAcquireWhileStealthed();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool RA3AIUpdateInterface::firesOtherSlots()
+{
+	Object *obj = getObject();
+	if (RA3WeaponSet::of(obj).getIndependentSlots() == 0)
+		return FALSE;
+	if (Object *victim = getCurrentVictim())
+		RA3WeaponSet::fireIndependent(obj, victim);
+	else if (const Coord3D *at = getCurrentVictimPos())
+		RA3WeaponSet::fireIndependent(obj, at);
+	else
+		return FALSE;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (V3 of the comparison with the original): the player's order to let them out replaces what the
+/// transport was doing: an attack stops (the original's test2: the IFV firing at the ground with its Peacekeeper was
+/// silent once he got out; ours went on firing at the ground for 45 s, until its next order). GGC_RA3_EVACFIRE=1: as before
+Bool RA3AIUpdateInterface::evacuationStopsAttack() const
+{
+	return !(GGC_LOGIC_ENV("GGC_RA3_EVACFIRE") && GGC_LOGIC_ENV("GGC_RA3_EVACFIRE")[0] == '1');
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (Command & Conquer 3, 5F2C13) a squad: it goes in itself, its members on their way after it
+void RA3AIUpdateInterface::privateEnter( Object *obj, CommandSourceType cmdSource )
+{
+	Object *me = getObject();
+	CC3HordeContain *horde = CC3HordeContain::of( me );
+	if (horde == nullptr || !me->isMobile() || !CC3HordeContain::enterOn() || !CC3HordeContain::takesSquads( obj )
+		|| !TheActionManager->canEnterObject( me, obj, cmdSource, DONT_CHECK_CAPACITY ))
+	{
+		AIUpdateInterface::privateEnter( obj, cmdSource );
+		return;
+	}
+	if (!horde->mayEnter( obj ))
+		return;
+	getStateMachine()->clear();
+	getStateMachine()->setState( AI_IDLE );
+	setLastCommandSource( cmdSource );
+	horde->enter( obj, cmdSource );
+	// (52's success: 79, inside)
+	SageMachine *sage = dynamic_cast<SageMachine *>( getStateMachine() );
+	if (me->getContainedBy() != nullptr && sage != nullptr && sage->isNative( RA3States::GARRISONED ))
+		sage->enterGameState( RA3States::GARRISONED );
+}

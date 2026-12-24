@@ -32,12 +32,13 @@
 #include "Common/INI.h"
 #include "Common/LogicSwitch.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageEnums.h"
 #include "Common/SageObjectImport.h"
 #include "Common/SageTokenized.h"
 #include "Common/SageXmlView.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
@@ -331,7 +332,7 @@ UnsignedInt RA3SpecialPowerTemplate::getReloadFrames() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerTemplate::ra3SharedSync() const
 {
-	if (!hasFlag(RA3_SPFLAG_SHARED_SYNC) || !TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!hasFlag(RA3_SPFLAG_SHARED_SYNC) || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_SP_SHAREDSYNC_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -343,7 +344,7 @@ Bool RA3SpecialPowerTemplate::playerTechAllows(const Player *player) const
 	// Retail IDA 0x0070A610: check RequiredPlayerTech first, then ALWAYS check ForbiddenPlayerTech[]
 	if (!m_requiredPlayerTech && m_forbiddenPlayerTechs.empty())
 		return TRUE;
-	const RA3PlayerTechManager *ptm = player ? player->getRA3PlayerTechManager() : nullptr;
+	const RA3PlayerTechManager *ptm = player ? RA3Player::techManagerOf(player) : nullptr;
 	if (!ptm)
 		return m_requiredPlayerTech == nullptr;
 	if (m_requiredPlayerTech && !ptm->hasTech(m_requiredPlayerTech))
@@ -385,7 +386,7 @@ Bool RA3SpecialPowerTemplate::ra3ScrambleAbilityOld()
 Bool RA3SpecialPowerTemplate::ra3ScrambleBlocks(const Object *user) const
 {
 	if (user == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::sage2Game() ||
-	    !Pathfinder::ra3Rules4Game() || ra3ScrambleAbilityOld())
+	    !RA3Pathfinder::ra3Rules4Game() || ra3ScrambleAbilityOld())
 		return FALSE;
 	if (RA3WeaponStatuses::isOn(user, "NO_SPECIAL_ABILITY"))
 		return TRUE;

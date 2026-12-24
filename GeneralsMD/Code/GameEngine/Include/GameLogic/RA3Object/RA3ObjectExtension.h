@@ -27,7 +27,7 @@
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 
-class RA3AttributeModifierPool;
+class SageAttributeModifierPool;
 class RA3ExperienceTracker;
 class RA3SpecialPowerModule;
 class RA3SpecialPowerTemplate;
@@ -159,8 +159,8 @@ public:
 	/// (checkDisabledStatus), as the PARALYZED a knock-down of the old way holds
 	static void expireDisabled(Object *obj);
 	// modifiers, statuses --------------------------------------------------------------------------
-	static RA3AttributeModifierPool *attributeModifierPool(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_attributeModifiers : nullptr; }	///< (RA3AttributeModifierPool sets it)
-	static void setAttributeModifierPool(Object *obj, RA3AttributeModifierPool *pool);
+	static SageAttributeModifierPool *attributeModifierPool(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_attributeModifiers : nullptr; }	///< (SageAttributeModifierPool sets it)
+	static void setAttributeModifierPool(Object *obj, SageAttributeModifierPool *pool);
 	static RA3WeaponStatuses *weaponStatuses(const Object *obj) { const RA3ObjectExtension *x = get(obj); return x ? x->m_weaponStatuses : nullptr; }	///< (R5.9)
 	static void setWeaponStatuses(Object *obj, RA3WeaponStatuses *ws);
 
@@ -252,7 +252,7 @@ private:
 	Object *m_object;
 	RA3ExperienceTracker *m_experienceTracker = nullptr;	///< of Red Alert 3 / Uprising; none: Zero Hour's
 	RA3UpgradeMaskType m_upgradesCompleted;
-	RA3AttributeModifierPool *m_attributeModifiers = nullptr;
+	SageAttributeModifierPool *m_attributeModifiers = nullptr;
 	RA3WeaponStatuses *m_weaponStatuses = nullptr;
 	UnsignedInt m_standUpFrame = 0;				///< setStandUpFrame
 	UnsignedInt m_knockdownUntil = 0;			///< setKnockdownUntil

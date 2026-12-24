@@ -74,11 +74,9 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Object.h"
-#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"									///< @todo This should be TerrainVisual (client side)
 #include "Common/AudioEventInfo.h"
-#include "Common/LogicSwitch.h"
 
 #include "W3DDevice/Common/W3DConvert.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -98,26 +96,13 @@
 #include "WW3D2/ww3d.h"
 #include "WW3D2/Renderer.h"
 #include "WW3D2/sortingrenderer.h"
-#include "W3DDevice/GameClient/Module/RA3ModelDraw.h"
 #include "gfxprogram.h"
 
 #include "W3DDevice/GameClient/CameraShakeSystem.h"
 
-#include <map>
-#include <string>
-
 // 30 fps
 Real TheW3DFrameLengthInMsec = MSEC_PER_LOGICFRAME_REAL; // default is 33msec/frame == 30fps. but we may change it depending on sys config.
 static const Real DRAWABLE_OVERSCAN = 75.0f;  ///< 3D world coords of how much to overscan in the 3D screen region
-/// OpenCNC (R10.11): Red Alert 3's (W3DView::getAxisAlignedViewRegion; GGC_RA3_OVERSCAN: another, for tests)
-static Real ra3DrawableOverscan()
-{
-	static const Real overscan = [] {
-		const char *e = getenv("GGC_RA3_OVERSCAN");
-		return e ? (Real)atof(e) : 150.0f;
-	}();
-	return overscan;
-}
 
 constexpr const Real NearZ = MAP_XY_FACTOR; ///< Set the near to MAP_XY_FACTOR. Improves z buffer resolution.
 
@@ -132,23 +117,6 @@ static void normAngle(Real &angle)
 
 Real W3DView::getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const
 {
-	// OpenCNC (V2 of the comparison with the original): in Red Alert 3 mode 10 over the sea's surface where there is water
-	// (the original's test2 replay: its eye stays at 760 over the sea, as over the beach at 210 -- not lower over the sea's
-	// floor, nor 550 over the water at 200; V2 took the surface itself, the eye 10 too low there). GGC_RA3_CAMERA_OLD=1:
-	// the ground's
-	static const Bool cameraOld = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
-	if (TheGlobalData->m_ra3Only && !cameraOld)
-	{
-		auto at = [](Real px, Real py)
-		{
-			Real ground = TheTerrainLogic->getGroundHeight(px, py), water = 0.0f;
-			if (TheTerrainLogic->isUnderwater(px, py, &water) && water + 10.0f > ground)
-				ground = water + 10.0f;
-			return ground;
-		};
-		return (at(x, y) + at(x + terrainSampleSize, y - terrainSampleSize) + at(x - terrainSampleSize, y - terrainSampleSize) +
-		        at(x + terrainSampleSize, y + terrainSampleSize) + at(x - terrainSampleSize, y + terrainSampleSize)) / 5.0f;
-	}
 	Real terrainHeight = TheTerrainLogic->getGroundHeight(x, y);
 
 #if PRESERVE_RETAIL_SCRIPTED_CAMERA
@@ -185,7 +153,6 @@ Real W3DView::getHeightAroundPos(Real x, Real y, Real terrainSampleSize) const
 
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 W3DView::W3DView()
 {
 
@@ -221,7 +188,6 @@ W3DView::W3DView()
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 W3DView::~W3DView()
 {
 
@@ -249,26 +215,10 @@ void W3DView::setHeight(Int height)
 	m_cameraAreaConstraintsValid = false;
 	m_recalcCamera = true;
 	m_lastScreenToTerrainValid = false;
-	applyRA3FieldOfView();
+	applyFieldOfView();
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (V2 of the comparison with the original): Red Alert 3's view is 40.5 degrees high (up and down) whatever the
-	window's shape: at 16:9 it is 66.5 degrees across, wider than the engine's (50 across, 29.5 up and down). Found from
-	the original's test2 replay (its camera's place and turn) against its video: V2 took 38.6 (the engine's 50 across at
-	4:3) from two buildings; V3 matched SIFT features of seven frames (the eye in the same place): ours was 5.2 % larger
-	(0.948-0.950), the same at the top and the bottom of the picture, so the view, not the distance. GGC_RA3_CAMERA_OLD=1:
-	the engine's. */
-//-------------------------------------------------------------------------------------------------
-void W3DView::applyRA3FieldOfView()
-{
-	static const Bool old = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || old || getHeight() <= 0 || getWidth() <= 0)
-		return;
-	const Real aspect = (Real)getWidth() / (Real)getHeight();
-	m_3DCamera->Set_View_Plane(2.0f * atanf(0.3687f * aspect), -1);   // (tan 20.24 degrees: half the height)
-}
-
 //-------------------------------------------------------------------------------------------------
 /** Sets the width of the viewport, while maintaining original camera perspective. */
 //-------------------------------------------------------------------------------------------------
@@ -286,7 +236,7 @@ void W3DView::setWidth(Int width)
 	//we want to maintain the same scale, so we'll need to adjust the fov.
 	//default W3D fov for full-screen is 50 degrees.
 	m_3DCamera->Set_View_Plane((Real)width/(Real)TheDisplay->getWidth()*DEG_TO_RADF(50.0f),-1);
-	applyRA3FieldOfView();
+	applyFieldOfView();
 
 	m_cameraAreaConstraintsValid = false;
 	m_recalcCamera = true;
@@ -330,11 +280,7 @@ void W3DView::buildCameraPosition( Vector3& sourcePos, Vector3& targetPos )
 
 	// TheSuperHackers @info The default pitch affects the look-at distance to the target.
 	// This is strange math which would need special attention when changed.
-	// OpenCNC (V2): in Red Alert 3 mode from its own default pitch (52.5 degrees), so that the camera is its height
-	// (550) over the ground there, as the original's (its test2 replay); the engine's 37.5 put it 717 high
-	static const Bool cameraOld = getenv("GGC_RA3_CAMERA_OLD") && getenv("GGC_RA3_CAMERA_OLD")[0] == '1';
-	const Real defaultPitch = (TheGlobalData->m_ra3Only && !cameraOld && TheGlobalData->m_cameraPitch > 1.0f) ?
-	                          DEG_TO_RADF(TheGlobalData->m_cameraPitch) : ViewDefaultPitchRadians;
+	const Real defaultPitch = getDefaultPitch();
 	sourcePos.Z = getCameraOffsetZ();
 	sourcePos.Y = -(sourcePos.Z / tan(defaultPitch));
 	sourcePos.X = -(sourcePos.Y * tan(ViewDefaultYawRadians));
@@ -595,9 +541,7 @@ void W3DView::calcCameraAreaConstraints()
 	// and twiddle the camera if needed
 	if (TheTerrainLogic)
 	{
-		// OpenCNC: Red Alert 3 mode keeps the view on the map's terrain (calcCameraAreaOnMap): not before
-		// there is one
-		if (TheGlobalData->m_ra3Only && !(TheTerrainRenderObject && TheTerrainRenderObject->getMap()))
+		if (!canConstrainCamera())
 			return;
 
 		Region3D mapRegion;
@@ -617,160 +561,30 @@ void W3DView::calcCameraAreaConstraints()
 		offset = std::min(offset, (mapRegion.hi.x - mapRegion.lo.x) / 2);
 		offset = std::min(offset, (mapRegion.hi.y - mapRegion.lo.y) / 2);
 
-		// OpenCNC: Red Alert 3's camera constraint (IDA 0x005DF7C0, GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD):
-		// queries TheTerrainLogic->getExtent(&mapRegion), projects screen center (0.5w, 0.5h) and 95% bottom
-		// (0.5w, 0.95h) onto z = m_pos.z, sets uniform margin = hypot(cx - bx, cy - by) (0 if NaN or > 0.25 * hi.x).
-		const char *camOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
-		const Bool ra3RetailCam = TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
-			!(camOld != nullptr && camOld[0] == '1');
-		Real retailMargin = 0.0f;
-		if (ra3RetailCam)
-		{
-			const Real groundZ = m_pos.z;
-			ICoord2D sc;
-			sc.x = static_cast<Int>(0.5f * static_cast<Real>(getWidth()) + static_cast<Real>(m_originX));
-			sc.y = static_cast<Int>(0.5f * static_cast<Real>(getHeight()) + static_cast<Real>(m_originY));
-			Vector3 r0, r1;
-			getPickRay(&sc, &r0, &r1);
-			Real cx = 0.0f, cy = 0.0f;
-			if (r0.Z != r1.Z)
-			{
-				cx = ((r1.X - r0.X) / (r1.Z - r0.Z)) * (groundZ - r0.Z) + r0.X;
-				cy = ((r1.Y - r0.Y) / (r1.Z - r0.Z)) * (groundZ - r0.Z) + r0.Y;
-			}
-			sc.y = static_cast<Int>(0.94999999f * static_cast<Real>(getHeight()) + static_cast<Real>(m_originY));
-			getPickRay(&sc, &r0, &r1);
-			Real bx = 0.0f, by = 0.0f;
-			if (r0.Z != r1.Z)
-			{
-				bx = ((r1.X - r0.X) / (r1.Z - r0.Z)) * (groundZ - r0.Z) + r0.X;
-				by = ((r1.Y - r0.Y) / (r1.Z - r0.Z)) * (groundZ - r0.Z) + r0.Y;
-			}
-			const double d = std::sqrt(static_cast<double>(cx - bx) * static_cast<double>(cx - bx) +
-			                           static_cast<double>(cy - by) * static_cast<double>(cy - by));
-			retailMargin = std::isnan(d) ? 0.0f : static_cast<Real>(d);
-			if (retailMargin > mapRegion.hi.x * 0.25f)
-				retailMargin = 0.0f;
-		}
-
-		Region3D ra3Region;
-		const Bool ra3 = TheGlobalData->m_ra3Only && !ra3RetailCam && calcCameraAreaOnMap(ra3Region);
+		measureCameraArea(mapRegion);
 
 		// Revert the 3D camera transform.
 		m_3DCamera->Set_Transform(prevCameraTransform);
 
-		if (ra3RetailCam)
-		{
-			m_cameraAreaConstraints.lo.x = mapRegion.lo.x + retailMargin;
-			m_cameraAreaConstraints.hi.x = mapRegion.hi.x - retailMargin;
-			m_cameraAreaConstraints.lo.y = mapRegion.lo.y + retailMargin;
-			m_cameraAreaConstraints.hi.y = mapRegion.hi.y - retailMargin;
-			if (m_cameraAreaConstraints.lo.x > m_cameraAreaConstraints.hi.x)
-				m_cameraAreaConstraints.lo.x = m_cameraAreaConstraints.hi.x = (mapRegion.lo.x + mapRegion.hi.x) * 0.5f;
-			if (m_cameraAreaConstraints.lo.y > m_cameraAreaConstraints.hi.y)
-				m_cameraAreaConstraints.lo.y = m_cameraAreaConstraints.hi.y = (mapRegion.lo.y + mapRegion.hi.y) * 0.5f;
-		}
-		else
-		{
-			m_cameraAreaConstraints.lo.x = mapRegion.lo.x + offset;
-			m_cameraAreaConstraints.hi.x = mapRegion.hi.x - offset;
-			m_cameraAreaConstraints.lo.y = mapRegion.lo.y + offset;
-			m_cameraAreaConstraints.hi.y = mapRegion.hi.y - offset;
-		}
-		if (ra3)
-		{
-			m_cameraAreaConstraints.lo.x = ra3Region.lo.x;
-			m_cameraAreaConstraints.hi.x = ra3Region.hi.x;
-			m_cameraAreaConstraints.lo.y = ra3Region.lo.y;
-			m_cameraAreaConstraints.hi.y = ra3Region.hi.y;
-		}
-		Region3D subBorder;
-		if (TheGlobalData->m_ra3Only && RA3Scripts::activeMapBorderWorldRegion(subBorder))
-		{
-			m_cameraAreaConstraints.lo.x = std::max(m_cameraAreaConstraints.lo.x, subBorder.lo.x);
-			m_cameraAreaConstraints.hi.x = std::min(m_cameraAreaConstraints.hi.x, subBorder.hi.x);
-			m_cameraAreaConstraints.lo.y = std::max(m_cameraAreaConstraints.lo.y, subBorder.lo.y);
-			m_cameraAreaConstraints.hi.y = std::min(m_cameraAreaConstraints.hi.y, subBorder.hi.y);
-			if (m_cameraAreaConstraints.lo.x > m_cameraAreaConstraints.hi.x)
-				m_cameraAreaConstraints.lo.x = m_cameraAreaConstraints.hi.x = (subBorder.lo.x + subBorder.hi.x) * 0.5f;
-			if (m_cameraAreaConstraints.lo.y > m_cameraAreaConstraints.hi.y)
-				m_cameraAreaConstraints.lo.y = m_cameraAreaConstraints.hi.y = (subBorder.lo.y + subBorder.hi.y) * 0.5f;
-		}
+		constrainCameraArea(mapRegion, offset);
 
 		m_cameraAreaConstraintsValid = true;
 	}
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC: where the view's pivot may go so that what it shows stays on the map, border included (the
-	camera transform is the one built for the pivot). Beyond the edge of the map there is no terrain: a
-	ray from the camera finds none when it reaches the height of the ground at the edge outside the map.
-	So each corner of the view is followed down to the lowest and to the highest ground along the
-	map's edge, and all eight points must lie on the map. False when a corner looks at or above the
-	horizon. */
-Bool W3DView::calcCameraAreaOnMap(Region3D &out)
+Real W3DView::getDefaultPitch() const
 {
-	WorldHeightMap *map = TheTerrainRenderObject ? TheTerrainRenderObject->getMap() : nullptr;
-	if (!map)
-		return false;	// (no map loaded yet)
-	// the lowest and the highest ground along the edge (once per map)
-	static WorldHeightMap *s_map = nullptr;
-	static Int s_mapWidth = 0, s_mapHeight = 0;
-	static Real s_edgeLow = 0, s_edgeHigh = 0;
-	if (map != s_map || map->getXExtent() != s_mapWidth || map->getYExtent() != s_mapHeight)
-	{
-		s_map = map;
-		s_mapWidth = map->getXExtent();
-		s_mapHeight = map->getYExtent();
-		s_edgeLow = 1e9f;
-		s_edgeHigh = -1e9f;
-		for (Int i = 0; i < s_mapWidth || i < s_mapHeight; ++i)
-		{
-			const Int points[4][2] = {{i, 0}, {i, s_mapHeight - 1}, {0, i}, {s_mapWidth - 1, i}};
-			for (const Int *p : points)
-			{
-				if (p[0] < 0 || p[0] >= s_mapWidth || p[1] < 0 || p[1] >= s_mapHeight)
-					continue;
-				const Real z = map->getHeight(p[0], p[1]) * MAP_HEIGHT_SCALE;
-				s_edgeLow = std::min(s_edgeLow, z);
-				s_edgeHigh = std::max(s_edgeHigh, z);
-			}
-		}
-		if (s_edgeLow > s_edgeHigh)
-			s_edgeLow = s_edgeHigh = 0;
-	}
-	Region3D full;
-	TheTerrainLogic->getExtentIncludingBorder(&full);
-	Real minDX = 0, maxDX = 0, minDY = 0, maxDY = 0;
-	for (Int k = 0; k < 4; ++k)
-	{
-		ICoord2D screen;
-		screen.x = ((k & 1) ? getWidth() : 0) + m_originX;
-		screen.y = ((k & 2) ? getHeight() : 0) + m_originY;
-		Vector3 rayStart, rayEnd;
-		getPickRay(&screen, &rayStart, &rayEnd);
-		if (rayStart.Z - rayEnd.Z < 1.0f)
-			return false;
-		for (Real groundZ : {s_edgeLow, s_edgeHigh})
-		{
-			const Real dx = Vector3::Find_X_At_Z(groundZ, rayStart, rayEnd) - m_pos.x;
-			const Real dy = Vector3::Find_Y_At_Z(groundZ, rayStart, rayEnd) - m_pos.y;
-			minDX = std::min(minDX, dx);
-			maxDX = std::max(maxDX, dx);
-			minDY = std::min(minDY, dy);
-			maxDY = std::max(maxDY, dy);
-		}
-	}
-	out.lo.x = full.lo.x - minDX;
-	out.hi.x = full.hi.x - maxDX;
-	out.lo.y = full.lo.y - minDY;
-	out.hi.y = full.hi.y - maxDY;
-	// a map smaller than the view: its middle
-	if (out.lo.x > out.hi.x)
-		out.lo.x = out.hi.x = (full.lo.x + full.hi.x) / 2;
-	if (out.lo.y > out.hi.y)
-		out.lo.y = out.hi.y = (full.lo.y + full.hi.y) / 2;
-	return true;
+	return ViewDefaultPitchRadians;
+}
+
+//-------------------------------------------------------------------------------------------------
+void W3DView::constrainCameraArea(const Region3D &mapRegion, Real offset)
+{
+	m_cameraAreaConstraints.lo.x = mapRegion.lo.x + offset;
+	m_cameraAreaConstraints.hi.x = mapRegion.hi.x - offset;
+	m_cameraAreaConstraints.lo.y = mapRegion.lo.y + offset;
+	m_cameraAreaConstraints.hi.y = mapRegion.hi.y - offset;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -865,7 +679,6 @@ void W3DView::getPickRay(const ICoord2D *screen, Vector3 *rayStart, Vector3 *ray
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 Real W3DView::getCameraOffsetZ() const
 {
 #if PRESERVE_RETAIL_SCRIPTED_CAMERA
@@ -882,7 +695,6 @@ Real W3DView::getCameraOffsetZ() const
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 Real W3DView::getDesiredHeight(Real x, Real y) const
 {
 #if PRESERVE_RETAIL_SCRIPTED_CAMERA
@@ -898,7 +710,6 @@ Real W3DView::getDesiredHeight(Real x, Real y) const
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 Real W3DView::getMaxHeight(Real x, Real y) const
 {
 #if PRESERVE_RETAIL_SCRIPTED_CAMERA
@@ -912,13 +723,11 @@ Real W3DView::getMaxHeight(Real x, Real y) const
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 Real W3DView::getDesiredZoom(Real x, Real y) const
 {
 	return getDesiredHeight(x, y) / getCameraOffsetZ();
 }
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 Real W3DView::getMaxZoom(Real x, Real y) const
 {
@@ -1029,7 +838,6 @@ void W3DView::updateCameraClipPlanes(const Matrix3D &transform)
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 void W3DView::setCameraTransform(const Matrix3D &transform)
 {
 	m_lastScreenToTerrainValid = false;
@@ -1057,7 +865,6 @@ void W3DView::setCameraTransform(const Matrix3D &transform)
 	}
 }
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void W3DView::init()
 {
@@ -1120,7 +927,6 @@ void W3DView::set3DCameraLookAt(const Coord3D &pos, const Coord3D &dir, Real rol
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 void W3DView::reset()
 {
 	View::reset();
@@ -1146,28 +952,11 @@ void W3DView::reset()
 	m_recalcCameraConstraintsAfterScrolling = false;
 }
 
-/// OpenCNC (R10.11): Red Alert 3's view region beyond Zero Hour's (W3DView::getAxisAlignedViewRegion): a drawable
-/// there is drawn when its models may show in the camera's view
-struct RA3ViewRing
-{
-	Region3D inner;
-	const CameraClass *camera;
-};
-
 //-------------------------------------------------------------------------------------------------
 /** draw worker for drawables in the view region */
 //-------------------------------------------------------------------------------------------------
 static void drawDrawable( Drawable *draw, void *userData )
 {
-	if (userData)
-	{
-		const RA3ViewRing &ring = *static_cast<const RA3ViewRing *>(userData);
-		const Coord3D &p = *draw->getPosition();
-		const Bool inner = p.x >= ring.inner.lo.x && p.x <= ring.inner.hi.x && p.y >= ring.inner.lo.y && p.y <= ring.inner.hi.y;
-		if (!inner && !RA3ModelDraw::mayShow(draw, *ring.camera))
-			return;
-	}
-
 	draw->draw();
 
 }
@@ -1238,7 +1027,6 @@ static void drawContainedDrawable( Object *obj, void *userData )
 
 }
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 static void drawDrawableExtents( Drawable *draw, void *userData )
 {
@@ -1718,8 +1506,8 @@ void W3DView::update()
 							Real ratio = 1.0f - snapThreshSqr/curDistSqr;
 
 							// move halfway there.
-							curpos.x += dx*ratio*0.5f;
-							curpos.y += dy*ratio*0.5f;
+							curpos.x += dx*ratio*getTetherEase();
+							curpos.y += dy*ratio*getTetherEase();
 						}
 						else
 						{
@@ -1769,6 +1557,7 @@ void W3DView::update()
 					m_snapImmediate = FALSE;
 
 				m_pos.z = objpos.z;
+				onLockedTo(objpos);
 				didScriptedMovement = true;
 				m_recalcCamera = true;
 			}
@@ -1912,18 +1701,9 @@ void W3DView::update()
 	Region3D axisAlignedRegion;
 	getAxisAlignedViewRegion(axisAlignedRegion);
 
-	// OpenCNC (R10.11): Red Alert 3's region is wider: beyond Zero Hour's, what may show in the view
-	RA3ViewRing ring;
-	const Bool useRing = TheGlobalData->m_ra3Only && ra3ViewRegionWanted() && m_3DCamera;
-	if (useRing)
-	{
-		ring.inner = m_ra3InnerRegion;
-		ring.camera = m_3DCamera;
-	}
-
 	// render all of the visible Drawables
 	/// @todo this needs to use a real region partition or something
-	TheGameClient->iterateDrawablesInRegion( &axisAlignedRegion, drawDrawable, useRing ? &ring : nullptr );
+	drawDrawablesIn( axisAlignedRegion );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1976,81 +1756,19 @@ void W3DView::getAxisAlignedViewRegion(Region3D &axisAlignedRegion)
 	axisAlignedRegion.hi.x += (DRAWABLE_OVERSCAN + m_guardBandBias.x);
 	axisAlignedRegion.hi.y += (DRAWABLE_OVERSCAN + m_guardBandBias.y);
 
-	// OpenCNC (R10.11): Red Alert 3's ground is far from z = 0 (plateaus hundreds of units high) and its scenery is
-	// large (the cliffs' rock faces are models placed at their foot, as wide as a few cells): what the view shows of
-	// a plateau at its lower edge lies nearer than the screen's corners at z = 0, and a rock face whose foot is a
-	// little off the screen covers what is on it. So the corners at the lowest and at the highest ground both count,
-	// and the overscan is wider (ra3DrawableOverscan, 150: the rock faces' bounds reach 118 from their middle). Of
-	// what lies in it beyond Zero Hour's region (m_ra3InnerRegion), W3DView::update draws what may show in the view
-	// (RA3ModelDraw::mayShow: the models' bounds). GGC_RA3_VIEWREGION=0: as Zero Hour's (tools/ra3/scenarios/cliffs.txt
-	// with GGC_RA3_VIEWREGION_LOG=1 counts the models in the view that were left out: RA3ModelDraw::renderPass).
-	m_ra3InnerRegion = axisAlignedRegion;
-	if (TheGlobalData->m_ra3Only && ra3ViewRegionWanted())
-	{
-		Coord3D low[4], high[4];
-		if (getScreenCornerWorldPointsAtZ(&low[0], &low[1], &low[2], &low[3], mapExtent.lo.z) == PlaneClass::INSIDE_SEGMENT &&
-		    getScreenCornerWorldPointsAtZ(&high[0], &high[1], &high[2], &high[3], mapExtent.hi.z) == PlaneClass::INSIDE_SEGMENT)
-		{
-			Coord3D all[8];
-			for (Int i = 0; i < 4; ++i)
-			{
-				all[i] = low[i];
-				all[4 + i] = high[i];
-			}
-			const Region3D zeroHour = axisAlignedRegion;
-			m_ra3InnerRegion = zeroHour;
-			axisAlignedRegion.setXYFromPoints(all, ARRAY_SIZE(all));
-			axisAlignedRegion.lo.x = std::min(axisAlignedRegion.lo.x - ra3DrawableOverscan(), zeroHour.lo.x);
-			axisAlignedRegion.lo.y = std::min(axisAlignedRegion.lo.y - ra3DrawableOverscan(), zeroHour.lo.y);
-			axisAlignedRegion.hi.x = std::max(axisAlignedRegion.hi.x + ra3DrawableOverscan(), zeroHour.hi.x);
-			axisAlignedRegion.hi.y = std::max(axisAlignedRegion.hi.y + ra3DrawableOverscan(), zeroHour.hi.y);
-			axisAlignedRegion.lo.z = zeroHour.lo.z;
-			axisAlignedRegion.hi.z = zeroHour.hi.z;
-			logRA3ViewRegion(zeroHour, axisAlignedRegion);
-		}
-	}
+	widenViewRegion(mapExtent, axisAlignedRegion);
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (R10.11): GGC_RA3_VIEWREGION (default on) */
-//-------------------------------------------------------------------------------------------------
-Bool W3DView::ra3ViewRegionWanted()
+void W3DView::renderScene()
 {
-	static const Int wanted = [] {
-		const char *e = getenv("GGC_RA3_VIEWREGION");
-		return (e && e[0] == '0') ? 0 : 1;
-	}();
-	return wanted != 0;
+	W3DDisplay::m_3DScene->doRender( m_3DCamera );
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (R10.11): GGC_RA3_VIEWREGION_LOG=1: the drawables the Red Alert 3 view region draws that Zero Hour's
-	would not (each template once, with how far outside the old region it was) */
-//-------------------------------------------------------------------------------------------------
-void W3DView::logRA3ViewRegion(const Region3D &zeroHour, const Region3D &region)
+void W3DView::drawDrawablesIn(Region3D &region)
 {
-	static const Bool wanted = getenv("GGC_RA3_VIEWREGION_LOG") != nullptr;
-	if (!wanted || !TheGameClient)
-		return;
-	static std::map<std::string, Real> seen;
-	for (Drawable *d = TheGameClient->firstDrawable(); d; d = d->getNextDrawable())
-	{
-		const Coord3D &p = *d->getPosition();
-		const Bool inNew = p.x >= region.lo.x && p.x <= region.hi.x && p.y >= region.lo.y && p.y <= region.hi.y;
-		const Bool inOld = p.x >= zeroHour.lo.x && p.x <= zeroHour.hi.x && p.y >= zeroHour.lo.y && p.y <= zeroHour.hi.y;
-		if (!inNew || inOld)
-			continue;
-		const Real out = std::max(std::max(zeroHour.lo.x - p.x, p.x - zeroHour.hi.x), std::max(zeroHour.lo.y - p.y, p.y - zeroHour.hi.y));
-		const std::string name = d->getTemplate()->getName().str();
-		auto it = seen.find(name);
-		if (it != seen.end() && it->second >= out - 1)
-			continue;
-		seen[name] = out;
-		fprintf(stderr, "[ra3view] %s at %.0f %.0f %.0f: %.0f outside (view %.0f..%.0f x %.0f..%.0f, was %.0f..%.0f x %.0f..%.0f)\n",
-		        name.c_str(), p.x, p.y, p.z, out, region.lo.x, region.hi.x, region.lo.y, region.hi.y,
-		        zeroHour.lo.x, zeroHour.hi.x, zeroHour.lo.y, zeroHour.hi.y);
-		fflush(stderr);
-	}
+	TheGameClient->iterateDrawablesInRegion( &region, drawDrawable, nullptr );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2198,11 +1916,7 @@ void W3DView::draw()
 		W3DDisplay::m_3DScene->setCustomPassMode(customScenePassMode);
 		if (m_isWireFrameEnabled)
 			W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_CLEAR_LINE);
-		RA3ModelDraw::beginScene();	// (R11) Red Alert 3's world in linear colours into the scene of floats
-		W3DDisplay::m_3DScene->doRender( m_3DCamera );	// draws the Red Alert 3 models too (RTS3DScene::Flush)
-		RA3ModelDraw::renderOutlines( m_3DCamera );	// (R10.4) Red Alert 3's outlines of what is selected / under the mouse
-		RA3ModelDraw::applyPostEffects();	// (R10.5) and its post effects (bloom, resolve curve, lookup table)
-		RA3ModelDraw::endFrame();
+		renderScene();
 		W3DDisplay::m_3DScene->Set_Extra_Pass_Polygon_Mode(SceneClass::EXTRA_PASS_DISABLE);
 		m_isWireFrameEnabled = m_nextWireFrameEnabled;
 	}
@@ -2501,7 +2215,6 @@ void W3DView::scrollBy( const Coord2D *delta )
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 void W3DView::forceRedraw()
 {
 	m_cameraAreaConstraintsValid = false;
@@ -2534,7 +2247,6 @@ void W3DView::setPitch( Real radians )
 	m_recalcCamera = true;
 }
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void W3DView::setDefaultPitch( Real radians )
 {
@@ -2570,7 +2282,6 @@ void W3DView::setPitchToDefault()
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 void W3DView::setDefaultView(Real pitch, Real angle, Real maxHeight)
 {
 	// MDC - we no longer want to rotate maps (design made all of them right to begin with)
@@ -2582,7 +2293,6 @@ void W3DView::setDefaultView(Real pitch, Real angle, Real maxHeight)
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 void W3DView::setHeightAboveGround(Real z)
 {
 	View::setHeightAboveGround(z);
@@ -2593,7 +2303,6 @@ void W3DView::setHeightAboveGround(Real z)
 	m_recalcCamera = true;
 }
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 // TheSuperHackers @bugfix xezon 18/09/2025 setZoom is no longer clamped by a min and max zoom.
 // Instead the min and max camera height will be clamped elsewhere. Clamping the zoom would cause
@@ -2610,7 +2319,6 @@ void W3DView::setZoom(Real z)
 	m_recalcCamera = true;
 }
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void W3DView::setZoomToDefault()
 {
@@ -2854,13 +2562,11 @@ Drawable *W3DView::pickDrawable( const ICoord2D *screen, Bool forceAttack, PickT
 	if( W3DDisplay::m_3DScene->castRay( raytest, false, (Int)pickType ) )
 		renderObj = raytest.CollidedRenderObj;
 
-	// Red Alert 3 models are not W3D render objects: test their geometry, nearest hit wins
-	{
-		Real ra3Fraction = 1.0f;
-		Drawable *ra3 = RA3ModelDraw::pick( rayStart, rayEnd, &ra3Fraction, (UnsignedInt)pickType );
-		if( ra3 && (renderObj == nullptr || ra3Fraction < result.Fraction) )
-			return ra3;
-	}
+	// what is drawn without a W3D render object: the nearest hit wins
+	Real otherFraction = 1.0f;
+	if( Drawable *other = pickOther( rayStart, rayEnd, pickType, otherFraction ) )
+		if( renderObj == nullptr || otherFraction < result.Fraction )
+			return other;
 
 	// for right now there is no drawable data in a render object which is			 	// if we've found a render object, return our drawable associated with it,
 
@@ -2935,7 +2641,6 @@ Bool W3DView::screenToTerrain( const ICoord2D *screen, Coord3D *world )
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 void W3DView::lookAt( const Coord3D *o )
 {
 	Coord3D pos = *o;
@@ -2991,7 +2696,6 @@ void W3DView::lookAt( const Coord3D *o )
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 void W3DView::initHeightForMap()
 {
 #if PRESERVE_RETAIL_SCRIPTED_CAMERA
@@ -3004,7 +2708,6 @@ void W3DView::initHeightForMap()
 	resetPivotToGround();
 }
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void W3DView::resetPivotToGround()
 {
@@ -3161,7 +2864,6 @@ void W3DView::rotateCameraTowardPosition(const Coord3D *pLoc, Int milliseconds, 
 }
 
 //-------------------------------------------------------------------------------------------------
-//-------------------------------------------------------------------------------------------------
 void W3DView::zoomCamera( Real finalZoom, Int milliseconds, Real easeIn, Real easeOut )
 {
 	if (milliseconds<1) milliseconds = 1;
@@ -3176,7 +2878,6 @@ void W3DView::zoomCamera( Real finalZoom, Int milliseconds, Real easeIn, Real ea
 	m_zcInfo.ease.setEaseTimes(easeIn/milliseconds, easeOut/milliseconds);
 }
 
-//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 void W3DView::pitchCamera( Real finalPitch, Int milliseconds, Real easeIn, Real easeOut )
 {

@@ -30,7 +30,7 @@
 #include "GameLogic/RA3ArmorTemplate.h"
 #include "GameLogic/RA3ArmorTemplateSet.h"
 
-class RA3FXList;
+class SageFXList;
 class ParticleSystemTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -54,13 +54,13 @@ public:
 	UnsignedInt m_enteringDamagedTransitionTime = 0;
 	UnsignedInt m_enteringReallyDamagedTransitionTime = 0;
 	AsciiString m_grabObject;
-	const RA3FXList *m_healingBuffFX = nullptr;
+	const SageFXList *m_healingBuffFX = nullptr;
 	AsciiString m_damagedAttributeModifier;
 	AsciiString m_reallyDamagedAttributeModifier;
 	Real m_cheerRadius = 200.0f;
 	Bool m_removeUpgradesOnDeath = FALSE;
 	Bool m_burningDeathBehavior = FALSE;
-	const RA3FXList *m_burningDeathFX = nullptr;
+	const SageFXList *m_burningDeathFX = nullptr;
 
 	RA3ActiveBodyModuleData() = default;
 

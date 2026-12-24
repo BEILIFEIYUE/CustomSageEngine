@@ -68,7 +68,7 @@ std::string rawNum(float v)
 
 
 /// (P2) GGC_RA3_BALLISTIC_OLD=1: Red Alert 3's flights as before (FlingObjects straight at half their speed, without
-/// physics); GameLogic/LogicPhysics.h's ballisticOld
+/// physics); RA3PhysicsBehavior.cpp's ballisticFlight
 static bool ballisticOldImport()
 {
 	const bool old = GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD")[0] == '1';
@@ -606,7 +606,7 @@ private:
 				return m;
 		return TokenObject();
 	}
-	/// (multi-game 1.3.17b) whether the object's power of that template is an RA3ChronoSpecialPower (Command & Conquer 3's,
+	/// (multi-game 1.3.17b) whether the object's power of that template is an SageChronoSpecialPower (Command & Conquer 3's,
 	/// Kane's Wrath's StoreObjectsSpecialPowerUpdate, TeleportToCasterSpecialPower: the Mastermind's teleport)
 	bool chronoPower(const TokenObject &t, uint32_t spId)
 	{
@@ -1332,7 +1332,7 @@ std::string ra3RiftShaderLine(const TokenObject &update)
 }
 
 /// OpenCNC (rules 4, E219 12-08, 10'-d PP_RIFT_TELEPORT; r47_result_A 4-3, oclpkg2_1205 section 7 plan A; 76BD10 / 7B62A0, E1) the rift's teleport
-/// as an RA3ChronoSpecialPower: Mode TELEPORT, its LinkID (StoreObjectsLinkID), its template, its ranks' leech (as the store's are written),
+/// as an SageChronoSpecialPower: Mode TELEPORT, its LinkID (StoreObjectsLinkID), its template, its ranks' leech (as the store's are written),
 /// its filter; its TeleportStoredObjectsUpdate's times, GetObjectsCurrentlyAtStorePosition, Telefrag, InstaKill / CollidesWith filters (as
 /// the store's are written for the HEAD's way); its OCL (the beacon) by name, defined after the modules (riftBeacons); RA3RiftTeleport (the
 /// engine keeps it inert but in a Red Alert 3 game of rules 4 with the switch not 1). Tagged apart (ModuleTag_RA3RiftTeleport<link>: the
@@ -3749,7 +3749,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		else if (n.isType("DOTNugget"))
 		{
 			// (R6.7) damage over time (the Irradiate Target protocol: 10 every 0.1 s until healed or dead): DamageInterval,
-			// DamageDuration (a very long one: no end), RemoveIfHealed; kept by the victim's RA3AttributeModifierPool
+			// DamageDuration (a very long one: no end), RemoveIfHealed; kept by the victim's SageAttributeModifierPool
 			const float duration = n.getFloat("DamageDuration");
 			effects += "  Effect = DOT\n";
 			effects += "    Damage = " + num(n.getFloat("Damage")) + "\n";
@@ -4285,7 +4285,7 @@ std::string Importer::weapon(const Asset &w, int depth)
 		s += "  RA3LineOfSightFlag = Yes\n";
 	// (r28 B 8.10, E1 + E2: the template's +172 bit 10, 713950 item 4) Flags IGNORE_WALL_RELATIONSHIP: a wall victim
 	// (WALL_PIECE / WALL_HUB) passes the direct victim filter whatever the relationship (SovietCrushWeapon,
-	// JapanEmperorMechaRushAttackWeapon): LogicPhysics.cpp ra3WeaponAffectsVictim. The weapon is no XmlView (flagNamed: never),
+	// JapanEmperorMechaRushAttackWeapon): RA3CrushRules.cpp ra3WeaponAffectsVictim. The weapon is no XmlView (flagNamed: never),
 	// so its Flags word by the bit: WeaponFlagsType's 10 (AssetTypeWeaponTemplate.xsd's order, NONE 0)
 	if (ra3Rules && flagSet(t.getFlags("Flags", 1), 10))
 		s += "  RA3IgnoreWallRelationship = Yes\n";
@@ -4873,7 +4873,7 @@ std::string Importer::commandSet(const Asset &cs)
 	return name;
 }
 
-/// a Red Alert 3 FXList as an engine FXList with one RA3FXList nugget: the Red Alert 3 effects code
+/// a Red Alert 3 FXList as an engine FXList with one SageFXList nugget: the Red Alert 3 effects code
 /// plays it (its particle systems, sounds, view shakes)
 std::string Importer::fxList(const Asset &fx)
 {
@@ -6560,7 +6560,7 @@ std::string Importer::locomotor(const Asset &l, float speed, float gravityMult, 
 	if (sage2Game())
 	{
 		// (e7_surf) Red Alert 3's surface bits as they are (the engine's Surfaces above keeps five): 696FC0's gate (CB122C) and
-		// 688C70's surface class read them (Pathfinder::ra3SurfMask, rules 4)
+		// 688C70's surface class read them (RA3Pathfinder::ra3SurfMask, rules 4)
 		s += "  RA3Surfaces = " + std::to_string((unsigned long)surfaces) + "\n";
 		s += "  RA3FastTurnRadius = " + rawNum(f("FastTurnRadius")) + "\n";
 		s += "  RA3SlowTurnRadius = " + rawNum(f("SlowTurnRadius")) + "\n";
@@ -8539,7 +8539,7 @@ void ra3FirstAIModuleBlock(std::string &s, const TokenObject &t, const TokenObje
 	s += "  Behavior = RA3AIUpdateInterface ModuleTag_RA3AIFirst\n";
 	s += "    RA3FirstAIModule = Yes\n";
 	s += turret;
-	s += "    RA3MachineMode = " + num((float)aiModule.getInt("StateMachine", 0)) + "\n";
+	s += "    StateMachineMode = " + num((float)aiModule.getInt("StateMachine", 0)) + "\n";
 	const bool idleScanOld = GGC_LOGIC_ENV("GGC_RA3_IDLESCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_IDLESCAN_OLD")[0] == '1';
 	if (!idleScanOld)
 	{
@@ -10365,7 +10365,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		s += "  TransportSlotCount = " + std::to_string((int)go.data[off]) + "\n";
 	// (R5.7) veterancy: the ExperienceLevelTemplates naming this object (Rank 1..4: the engine's REGULAR..HEROIC): the
 	// experience to reach each level, what killing it at each level is worth; and what each level brings (its
-	// upgrades and attribute modifiers: RA3AttributeModifierPool, LevelModifier / LevelUpgrade)
+	// upgrades and attribute modifiers: SageAttributeModifierPool, LevelModifier / LevelUpgrade)
 	bool hasLevels = false;
 	if (opt.all)
 		for (const Asset *el : opt.all("ExperienceLevelTemplate"))
@@ -11383,7 +11383,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		{
 			// (R5.4) the attribute modifiers it has for now (weapons', upgrades', veterancy's, later auras'); (R5.7) what
 			// each veterancy level brings (engine levels 0..3): its attribute modifiers and upgrades
-			behaviors += "  Behavior = RA3AttributeModifierPool ModuleTag_RA3AttributeModifiers\n";
+			behaviors += "  Behavior = SageAttributeModifierPool ModuleTag_RA3AttributeModifiers\n";
 			for (int i = 0; i < 4; ++i)
 			{
 				for (uint32_t id : levels[i].modifiers)
@@ -11685,7 +11685,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("SpecialPower") && chronoPower(t, refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate")))
 		{
-			// (multi-game 1.3.17b) the plain SpecialPower module of the Mastermind's teleport: its RA3ChronoSpecialPower is the
+			// (multi-game 1.3.17b) the plain SpecialPower module of the Mastermind's teleport: its SageChronoSpecialPower is the
 			// power's module (below)
 		}
 		else if (m.isType("SpecialPower") || m.isType("ActivateModuleSpecialPower") || m.isType("MovementSpecialPower") ||
@@ -14045,7 +14045,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			const uint32_t spId = refId(m, "SpecialPowerTemplate", "SpecialPowerTemplate");
 			if (!spId)
 				continue;
-			behaviors += "  Behavior = RA3ChronoSpecialPower ModuleTag_RA3Chrono" + std::to_string(++chronoPowers) + "\n";
+			behaviors += "  Behavior = SageChronoSpecialPower ModuleTag_RA3Chrono" + std::to_string(++chronoPowers) + "\n";
 			behaviors += "    SpecialPowerTemplate = " + specialPower(spId) + "\n";
 			behaviors += std::string("    Mode = ") + (store ? "STORE" : "TELEPORT") + "\n";
 			behaviors += "    LinkID = " + std::to_string(link) + "\n";
@@ -14240,7 +14240,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 		}
 		else if (m.isType("AttributeModifierUpgrade"))
 		{
-			// (R5.7) an attribute modifier from when an upgrade comes (RA3AttributeModifierPool)
+			// (R5.7) an attribute modifier from when an upgrade comes (SageAttributeModifierPool)
 			const Asset *am = ref(m, "AttributeModifier", "AttributeModifier");
 			const uint32_t h = am ? 0 : refId(m, "AttributeModifier", "AttributeModifier");
 			if (!am && !h)
@@ -14982,7 +14982,7 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 			aiModule = a;
 		ai = true;
 	}
-	auto machineMode = [](const TokenObject &m) { return "    RA3MachineMode = " + num((float)m.getInt("StateMachine", 0)) + "\n"; };
+	auto machineMode = [](const TokenObject &m) { return "    StateMachineMode = " + num((float)m.getInt("StateMachine", 0)) + "\n"; };
 	if (harvester.valid())
 	{
 		// (multi-game 1.4.1) Command & Conquer 3's, Kane's Wrath's harvester (SupplyTruckAIUpdate with HarvestTiberium)
@@ -17143,7 +17143,7 @@ static bool tryConvertAIModuleSpec(BinaryModuleSpec &ms, const std::string &inne
 		else if (k == "MoodAttackCheckRate") { ai->hasMoodAttackCheckRate = true; ai->moodAttackCheckRateMs = parseU32Ms(toks[2]); }
 		else if (k == "ForbidPlayerCommands") { ai->hasForbidPlayerCommands = true; ai->forbidPlayerCommands = parseYesNoBool(toks[2]); }
 		else if (k == "TurretsLinked") { ai->hasTurretsLinked = true; ai->turretsLinked = parseYesNoBool(toks[2]); }
-		else if (k == "RA3MachineMode") { ai->hasRA3MachineMode = true; ai->ra3MachineMode = atoi(toks[2].c_str()); }
+		else if ((k == "StateMachineMode" || k == "RA3MachineMode")) { ai->hasRA3MachineMode = true; ai->ra3MachineMode = atoi(toks[2].c_str()); }
 		else if (k == "RA3IdleScanDelay") { ai->hasRA3IdleScanDelay = true; ai->ra3IdleScanDelay = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3ReacquireDelay") { ai->hasRA3ReacquireDelay = true; ai->ra3ReacquireDelay = (float)atof(toks[2].c_str()); }
 		else if (k == "RA3StartupDelay") { ai->hasRA3StartupDelay = true; ai->ra3StartupDelay = (float)atof(toks[2].c_str()); }
@@ -17444,7 +17444,7 @@ __declspec(noinline)
 #endif
 static bool tryConvertPoolStatusesStancesUpgradeSpec(BinaryModuleSpec &ms, const std::vector<std::vector<std::string> > &lines)
 {
-	if (ms.className == "RA3AttributeModifierPool")
+	if (ms.className == "SageAttributeModifierPool")
 	{
 		auto sp = std::make_shared<BinaryAttrModPoolSpec>();
 		for (const auto &toks : lines)
@@ -17963,7 +17963,7 @@ static bool tryConvertCombatAndAbilityModuleSpec(BinaryModuleSpec &ms, const std
 		ms.ext = std::move(sb);
 		return true;
 	}
-	if (ms.className == "RA3ChronoSpecialPower" ||
+	if (ms.className == "SageChronoSpecialPower" ||
 	    ms.className == "RA3StoreObjectsSpecialPower" ||
 	    ms.className == "RA3TeleportStoredObjectsSpecialPower" ||
 	    ms.className == "RA3TeleportStoredObjectsUpdate")
@@ -20878,7 +20878,7 @@ void Importer::ra3EmitFirstAIModuleBlock(std::string &s, const TokenObject &t, c
 	s += "  Behavior = RA3AIUpdateInterface ModuleTag_RA3AIFirst\n";
 	s += "    RA3FirstAIModule = Yes\n";
 	s += turret;
-	s += "    RA3MachineMode = " + num((float)aiModule.getInt("StateMachine", 0)) + "\n";
+	s += "    StateMachineMode = " + num((float)aiModule.getInt("StateMachine", 0)) + "\n";
 	ra3RotateAimLine(s, aiModule);
 	rauWeaponSetActiveLine(s, weaponSetUpdates);
 	ra3EmitChooserLines(s, aiModule, turretScan, turretReacquire, turretStartup);
@@ -21198,7 +21198,7 @@ bool Importer::ra3EmitAnimalAI(std::string &s, const TokenObject &t, const std::
 	ai = true;
 	s += "  Behavior = RA3AnimalAIUpdate ModuleTag_RA3AI\n";
 	s += turret;
-	s += "    RA3MachineMode = " + num((float)animal.getInt("StateMachine", 0)) + "\n";
+	s += "    StateMachineMode = " + num((float)animal.getInt("StateMachine", 0)) + "\n";
 	if (ra3LocoXsdImportOn())
 		ra3DefaultLocomotorSetLine(s, animal);
 	s += "    AutoAcquireEnemiesWhenIdle = No\n";

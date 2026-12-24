@@ -23,6 +23,8 @@
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "GameClient/RA3InGameUI.h"
+#include "GameClient/RA3MouseCursors.h"
 #include "GameClient/RA3TacticalUIData.h"
 
 #include "Common/GlobalData.h"
@@ -39,7 +41,7 @@
 #include "GameClient/KeyDefs.h"
 #include "GameClient/MetaEvent.h"
 #include "GameClient/RA3HotKeys.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"
@@ -392,14 +394,14 @@ int factionIndexOfName(const char *faction)
 Bool tacticalUIDataOn()
 {
 	const char *v = getenv("GGC_RA3_TACTICAL_UI_DATA_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool tacticalCursorsOn()
 {
 	const char *v = getenv("GGC_RA3_TACTICAL_CURSORS_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1533,41 +1535,41 @@ Mouse::MouseCursor engineCursorForRA3(const char *ra3CursorName)
 		{"CaptureBuilding", Mouse::CAPTUREBUILDING},
 		{"Dock", Mouse::DOCK},
 		{"ToggleRepair", Mouse::DO_REPAIR},
-		{"CantToggleRepair", Mouse::CANT_REPAIR},
+		{"CantToggleRepair", (Mouse::MouseCursor)RA3Cursor::CANT_REPAIR},
 		{"ExplosiveCharge", Mouse::PLACE_REMOTE_CHARGE},
 		{"Disguise", Mouse::DISGUISE_AS_VEHICLE},
 		{"Waypoint", Mouse::WAYPOINT},
 		{"SetRallyPoint", Mouse::SET_RALLY_POINT},
 		{"PlaceMpBeacon", Mouse::PLACE_BEACON},
-		{"SellAllies", Mouse::SELL_ALLIES},
-		{"SellSoviet", Mouse::SELL_SOVIET},
-		{"SellJapan", Mouse::SELL_JAPAN},
-		{"CantSellAllies", Mouse::CANT_SELL_ALLIES},
-		{"CantSellSoviet", Mouse::CANT_SELL_SOVIET},
-		{"CantSellJapan", Mouse::CANT_SELL_JAPAN},
-		{"ChronoSwapSelect", Mouse::RA3_CHRONO_SWAP_SELECT},
-		{"ChronoSwapTeleport", Mouse::RA3_CHRONO_SWAP_TELEPORT},
-		{"ClearGarrison", Mouse::RA3_CLEAR_GARRISON},
-		{"CallAirstrike", Mouse::RA3_CALL_AIRSTRIKE},
-		{"GetCrate", Mouse::RA3_GET_CRATE},
-		{"MineOre", Mouse::RA3_MINE_ORE},
-		{"ForceMoveTo", Mouse::RA3_FORCE_MOVETO},
-		{"ForceAttackMoveTo", Mouse::RA3_FORCE_ATTACKMOVETO},
-		{"ReverseMoveTo", Mouse::RA3_REVERSE_MOVETO},
-		{"ChargeDefenses", Mouse::RA3_CHARGE_DEFENSES},
-		{"TelestratorDraw", Mouse::RA3_TELESTRATOR_DRAW},
-		{"PingRadar", Mouse::RA3_PING_RADAR},
-		{"EnterText", Mouse::RA3_ENTER_TEXT},
-		{"PlaceMpBeaconAttached", Mouse::RA3_PLACE_MP_BEACON_ATTACHED},
-		{"PlaceAssaultBeacon", Mouse::RA3_PLACE_ASSAULT_BEACON},
-		{"PlaceAssaultBeaconAttached", Mouse::RA3_PLACE_ASSAULT_BEACON_ATTACHED},
-		{"PlaceHoldBeacon", Mouse::RA3_PLACE_HOLD_BEACON},
-		{"PlaceHoldBeaconAttached", Mouse::RA3_PLACE_HOLD_BEACON_ATTACHED},
-		{"Infiltrate_VisionStructure", Mouse::RA3_INFILTRATE_VISION_STRUCTURE},
-		{"Infiltrate_Energy", Mouse::RA3_INFILTRATE_ENERGY},
-		{"Infiltrate_StealMoney", Mouse::RA3_INFILTRATE_STEAL_MONEY},
-		{"Infiltrate_VisionUnits", Mouse::RA3_INFILTRATE_VISION_UNITS},
-		{"Infiltrate_ResetTimer", Mouse::RA3_INFILTRATE_RESET_TIMER},
+		{"SellAllies", (Mouse::MouseCursor)RA3Cursor::SELL_ALLIES},
+		{"SellSoviet", (Mouse::MouseCursor)RA3Cursor::SELL_SOVIET},
+		{"SellJapan", (Mouse::MouseCursor)RA3Cursor::SELL_JAPAN},
+		{"CantSellAllies", (Mouse::MouseCursor)RA3Cursor::CANT_SELL_ALLIES},
+		{"CantSellSoviet", (Mouse::MouseCursor)RA3Cursor::CANT_SELL_SOVIET},
+		{"CantSellJapan", (Mouse::MouseCursor)RA3Cursor::CANT_SELL_JAPAN},
+		{"ChronoSwapSelect", (Mouse::MouseCursor)RA3Cursor::CHRONO_SWAP_SELECT},
+		{"ChronoSwapTeleport", (Mouse::MouseCursor)RA3Cursor::CHRONO_SWAP_TELEPORT},
+		{"ClearGarrison", (Mouse::MouseCursor)RA3Cursor::CLEAR_GARRISON},
+		{"CallAirstrike", (Mouse::MouseCursor)RA3Cursor::CALL_AIRSTRIKE},
+		{"GetCrate", (Mouse::MouseCursor)RA3Cursor::GET_CRATE},
+		{"MineOre", (Mouse::MouseCursor)RA3Cursor::MINE_ORE},
+		{"ForceMoveTo", (Mouse::MouseCursor)RA3Cursor::FORCE_MOVETO},
+		{"ForceAttackMoveTo", (Mouse::MouseCursor)RA3Cursor::FORCE_ATTACKMOVETO},
+		{"ReverseMoveTo", (Mouse::MouseCursor)RA3Cursor::REVERSE_MOVETO},
+		{"ChargeDefenses", (Mouse::MouseCursor)RA3Cursor::CHARGE_DEFENSES},
+		{"TelestratorDraw", (Mouse::MouseCursor)RA3Cursor::TELESTRATOR_DRAW},
+		{"PingRadar", (Mouse::MouseCursor)RA3Cursor::PING_RADAR},
+		{"EnterText", (Mouse::MouseCursor)RA3Cursor::ENTER_TEXT},
+		{"PlaceMpBeaconAttached", (Mouse::MouseCursor)RA3Cursor::PLACE_MP_BEACON_ATTACHED},
+		{"PlaceAssaultBeacon", (Mouse::MouseCursor)RA3Cursor::PLACE_ASSAULT_BEACON},
+		{"PlaceAssaultBeaconAttached", (Mouse::MouseCursor)RA3Cursor::PLACE_ASSAULT_BEACON_ATTACHED},
+		{"PlaceHoldBeacon", (Mouse::MouseCursor)RA3Cursor::PLACE_HOLD_BEACON},
+		{"PlaceHoldBeaconAttached", (Mouse::MouseCursor)RA3Cursor::PLACE_HOLD_BEACON_ATTACHED},
+		{"Infiltrate_VisionStructure", (Mouse::MouseCursor)RA3Cursor::INFILTRATE_VISION_STRUCTURE},
+		{"Infiltrate_Energy", (Mouse::MouseCursor)RA3Cursor::INFILTRATE_ENERGY},
+		{"Infiltrate_StealMoney", (Mouse::MouseCursor)RA3Cursor::INFILTRATE_STEAL_MONEY},
+		{"Infiltrate_VisionUnits", (Mouse::MouseCursor)RA3Cursor::INFILTRATE_VISION_UNITS},
+		{"Infiltrate_ResetTimer", (Mouse::MouseCursor)RA3Cursor::INFILTRATE_RESET_TIMER},
 	};
 	for (const Pair &p : kMap)
 		if (_stricmp(p.ra3, ra3CursorName) == 0)
@@ -1711,7 +1713,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 			                        hasRA3Kind(targetObj, "VALID_TARGET_FOR_C4");
 			if (validForC4 && anyNatashaC4)
 			{
-				outCursor = cursorOf(g_ui.cmdAttack.callAirstrike, Mouse::RA3_CALL_AIRSTRIKE);
+				outCursor = cursorOf(g_ui.cmdAttack.callAirstrike, (Mouse::MouseCursor)RA3Cursor::CALL_AIRSTRIKE);
 				return true;
 			}
 			if (validForC4 && anyPlaceCharge)
@@ -1721,7 +1723,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 			}
 			if (anyAntiGarrison && hasRA3Kind(targetObj, "GARRISON", KINDOF_GARRISON))
 			{
-				outCursor = cursorOf(g_ui.cmdAttack.clearGarrison, Mouse::RA3_CLEAR_GARRISON);
+				outCursor = cursorOf(g_ui.cmdAttack.clearGarrison, (Mouse::MouseCursor)RA3Cursor::CLEAR_GARRISON);
 				return true;
 			}
 		}
@@ -1774,7 +1776,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 						const Object *u = d ? d->getObject() : nullptr;
 						if (u && u->isLocallyControlled() && RA3WeaponStatuses::isOn(u, "CAN_CONTEST_GARRISON"))
 						{
-							outCursor = cursorOf(g_ui.cmdEnter.contestCursor, Mouse::RA3_CLEAR_GARRISON);
+							outCursor = cursorOf(g_ui.cmdEnter.contestCursor, (Mouse::MouseCursor)RA3Cursor::CLEAR_GARRISON);
 							return true;
 						}
 					}
@@ -1794,7 +1796,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 	if (hintType == GameMessage::MSG_DOCK_HINT)
 	{
 		if (targetObj && hasRA3Kind(targetObj, "ORE_NODE"))
-			outCursor = cursorOf(g_ui.cmdMineOreCursor, Mouse::RA3_MINE_ORE);
+			outCursor = cursorOf(g_ui.cmdMineOreCursor, (Mouse::MouseCursor)RA3Cursor::MINE_ORE);
 		else
 			outCursor = cursorOf(g_ui.cmdDockCursor, Mouse::DOCK);
 		return true;
@@ -1810,7 +1812,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 				const Object *u = d ? d->getObject() : nullptr;
 				if (u && u->isLocallyControlled() && !unitUsesAirLocomotor(u) && !RA3WeaponStatuses::isOn(u, "CLONED"))
 				{
-					outCursor = cursorOf(g_ui.cmdGetCrateCursor, Mouse::RA3_GET_CRATE);
+					outCursor = cursorOf(g_ui.cmdGetCrateCursor, (Mouse::MouseCursor)RA3Cursor::GET_CRATE);
 					return true;
 				}
 			}
@@ -1822,23 +1824,23 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 				const Object *u = d ? d->getObject() : nullptr;
 				if (u && u->isLocallyControlled() && hasRA3Kind(u, "HARVESTER", KINDOF_HARVESTER))
 				{
-					outCursor = cursorOf(g_ui.cmdMineOreCursor, Mouse::RA3_MINE_ORE);
+					outCursor = cursorOf(g_ui.cmdMineOreCursor, (Mouse::MouseCursor)RA3Cursor::MINE_ORE);
 					return true;
 				}
 			}
 		}
-		if (InGameUI::ra3TacticalCursorChainOn() && TheInGameUI->isInRA3ReverseMoveMode())
+		if (RA3InGameUI::cursorChainOn() && RA3InGameUI::get()->isInReverseMoveMode())
 		{
-			outCursor = cursorOf(g_ui.cmdReverseMoveCursor, Mouse::RA3_REVERSE_MOVETO);
+			outCursor = cursorOf(g_ui.cmdReverseMoveCursor, (Mouse::MouseCursor)RA3Cursor::REVERSE_MOVETO);
 			return true;
 		}
 		if (TheInGameUI->isInForceMoveToMode())
 		{
-			outCursor = cursorOf(g_ui.cmdForceMoveCursor, Mouse::RA3_FORCE_MOVETO);
+			outCursor = cursorOf(g_ui.cmdForceMoveCursor, (Mouse::MouseCursor)RA3Cursor::FORCE_MOVETO);
 			return true;
 		}
 		const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(selCurOld != nullptr && selCurOld[0] == '1'))
 		{
 			outCursor = cursorOf(g_ui.cmdMoveForward, Mouse::MOVETO);
@@ -1850,12 +1852,12 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 	{
 		const bool forced = TheInGameUI->isInForceAttackMode() || TheInGameUI->isInForceMoveToMode();
 		outCursor = cursorOf(forced ? g_ui.cmdAttackMoveForced : g_ui.cmdAttackMoveNormal,
-		                     forced ? Mouse::RA3_FORCE_ATTACKMOVETO : Mouse::ATTACKMOVETO);
+		                     forced ? (Mouse::MouseCursor)RA3Cursor::FORCE_ATTACKMOVETO : Mouse::ATTACKMOVETO);
 		return true;
 	}
 
 	const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
-	if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(selCurOld != nullptr && selCurOld[0] == '1'))
 	{
 		if (hintType == GameMessage::MSG_ADD_WAYPOINT_HINT)

@@ -16,6 +16,8 @@
 --     and "voipCheckBox" (hidden).
 -- Maps for more than 6 players (R7.7): the six rows give way to twelve multiplayer rows in two columns of six, scaled to
 -- fit the panel; the start positions past the sixth are buttons attached to the map's picture.
+-- OpenCNC (ours, not the original's: for watching the computers play) a screen may have a seventh row (layout.rows), and more
+-- slots than the map has players (model.capacity: a player who watches takes no start position).
 --
 -- setupscreen.new(screen, settings, model, layout) -> view. settings: the screen's map and rules panels' holder
 --   ("gameSettings"). model:
@@ -29,9 +31,11 @@
 --     chooseMap(entry)  mapEditable() -> bool    setMoney(amount)  rulesEditable() -> bool  defaultMoney()
 --     cyclePosition(position)                    (0 ..) a start position's button clicked
 --     ready(i) -> nil (no ready box), or checked, enabled    setReady(i, on)     (optional)
+--     capacity() -> the slots the map has room for (optional; else its players)
 --   layout: rowOrigin (the screen's rows' x), playerRows (they are the multiplayer rows), parts(depth) -> kind ("back",
 --     "line", "heading", "title"), extra (a line's row from 1; a heading's index), vertical (a line's), big = { scale, left,
---     right, top, rowX, depth }, bigHeadingX(part) -> x (where a heading goes over the first column's menus)
+--     right, top, rowX, depth }, bigHeadingX(part) -> x (where a heading goes over the first column's menus), rows (the
+--     rows for a map for up to six: 6, or 7)
 -- view:refresh()  view:chooseMap(index) (as a click on the list)  view:close()
 -- view.mapList, view.rows ({ status, faction, personality, team, color, ready }), view.positions, view.moneyMenu,
 -- view.preview, view.big, view.maps
@@ -93,9 +97,13 @@ function View:currentMap()
   return self.model.map() or self.maps[1]
 end
 
-function View:capacity()
+function View:mapPlayers()
   local m = self:currentMap()
   return m and m.players or 2
+end
+
+function View:capacity()
+  return self.model.capacity and self.model.capacity() or self:mapPlayers()
 end
 
 -- --- the choices a row's menus show -------------------------------------------------------------
@@ -229,7 +237,7 @@ local function refreshSlot(self, slots, i)
     local value = indexOf(pv, slot.personality) and slot.personality or ""
     fill(row.personality, ps, pv, value, #ps > 1 and model.editable(i, "personality"))
   end
-  local ts, tv = teamChoices(capacity)
+  local ts, tv = teamChoices(self:mapPlayers())
   fill(row.team, ts, tv, slot.team, slot.faction ~= -2 and model.editable(i, "team"), true)
   local cs, cv = colorChoices(self, slots, i)
   local color = indexOf(cv, slot.color) and slot.color or -1
@@ -279,10 +287,11 @@ end
 
 -- --- the slots' rows -------------------------------------------------------------------------------
 
-local function makeRow(self, i, holder)
+local function makeRow(self, i, holder, entries)
   local row = { holder = holder }
   local function menu(name, what)
     return dropdown.new(holder:child(name), {
+      entries = entries,
       onChange = function(_, _, value)
         self.model.change(i, what, value)
         self:refresh()
@@ -320,30 +329,71 @@ local function closeRow(row)
   end
 end
 
--- the six rows of the screen, or twelve in two columns (a map for more than six)
-local function layoutRows(self, big)
-  if self.big == big and #self.rows > 0 then
+-- a seventh row (layout.rows), once: the screen's sixth goes a row down and a copy of it takes its place (the copy above
+-- it, so that its open lists cover the row under them); the panel's plate and the lines between its columns are as much
+-- longer, with a line between the two rows. There is room for one over the screen's buttons
+local LINE_COLOR = 0xB01000
+local function addSeventhRow(self)
+  if self.seventh ~= nil or (self.layout.rows or ROWS) <= ROWS then
     return
   end
+  self.seventh = false
+  local screen = self.screen
+  local fifth, sixth = screen:child("slotMC_" .. (ROWS - 1)), screen:child("slotMC_" .. ROWS)
+  local copy = fifth and sixth and sixth:duplicate("slotMC_6b", sixth.depth + 1)
+  if not copy then
+    return
+  end
+  local pitch = sixth.y - fifth.y
+  copy.x, copy.y = sixth.x, sixth.y
+  sixth.y = sixth.y + pitch
+  self.seventh = { holders = { [ROWS] = copy, [ROWS + 1] = sixth }, pitch = pitch, line = sixth.y - 1 }
+end
+
+-- the panel's pieces for seven rows (after they have been put back as placed)
+local function stretchPanel(self)
+  local S = self.seventh
+  if not S then
+    return
+  end
+  for _, o in ipairs(self.panelParts) do
+    local tall = o.h * o.sy
+    if (o.kind == "back" and tall > 100) or o.vertical then
+      o.obj.scaleY = o.sy * (tall + S.pitch) / tall
+      if o.kind == "back" then
+        local y = (S.line - o.y) / o.obj.scaleY
+        o.obj:clearLines()
+        o.obj:drawLine({ o.x0, y, o.x0 + o.w, y }, LINE_COLOR, 3 / o.obj.scaleY)
+      end
+    end
+  end
+end
+
+-- the rows of the screen, or twelve (fourteen, when more than twelve slots can be taken) in two columns (a map for more
+-- than six)
+local function layoutRows(self, big)
+  local bigCount = big and (self:capacity() > BIG_ROWS and BIG_ROWS + 2 or BIG_ROWS) or 0
+  if self.big == big and self.bigCount == bigCount and #self.rows > 0 then
+    return
+  end
+  addSeventhRow(self)
   for _, row in ipairs(self.rows) do
     closeRow(row)
   end
-  self.big = big
+  self.big, self.bigCount = big, bigCount
   self.rows = {}
-  for _, extra in ipairs(self.bigRows) do
-    if extra.alive then
-      extra:remove()
-    end
+  for _, row in pairs(self.bigRows) do
+    row.holder.visible = false
   end
-  self.bigRows = {}
   local screen = self.screen
-  for i = 1, ROWS do
-    local holder = screen:child("slotMC_" .. i)
+  for i = 1, self.seventh and ROWS + 1 or ROWS do
+    local holder = self.seventh and self.seventh.holders[i] or screen:child("slotMC_" .. i)
     if holder then
       holder.visible = not big
       if not big then
         if not self.smallRows[i] then
-          self.smallRows[i] = makeRow(self, i, holder)
+          -- (the seventh's lists: as many entries as fit above the screen's lower edge)
+          self.smallRows[i] = makeRow(self, i, holder, i > ROWS and 3 or nil)
         end
         self.rows[i] = self.smallRows[i]
       end
@@ -352,10 +402,15 @@ local function layoutRows(self, big)
   -- the panel's own lines and headings, for six rows or two columns
   for _, o in ipairs(self.panelParts) do
     o.obj.x, o.obj.y, o.obj.scaleX, o.obj.scaleY, o.obj.visible = o.x, o.y, o.sx, o.sy, true
+    if self.seventh and o.kind == "back" then
+      o.obj:clearLines()
+    end
   end
   if not big then
+    stretchPanel(self)
     return
   end
+  local perColumn = bigCount // 2
   local B = self.layout.big
   local width = B.right - B.left
   local column = (width - 20) / 2
@@ -385,15 +440,23 @@ local function layoutRows(self, big)
       o.obj.x = B.left + 34
     end
   end
-  for i = 1, BIG_ROWS do
-    local col, r = (i - 1) // ROWS, (i - 1) % ROWS
-    local holder = screen:attach("fe_m_assetsgamesetup:playerSlotMC", "bigSlot" .. i, B.depth - i + col * 20)
-    if holder then
+  -- (made once, then put where they go: the number of rows can change from one of their own menus. A row above the next
+  -- one, for its open lists)
+  for i = 1, bigCount do
+    local col, r = (i - 1) // perColumn, (i - 1) % perColumn
+    local row = self.bigRows[i]
+    if not row then
+      local holder = screen:attach("fe_m_assetsgamesetup:playerSlotMC", "bigSlot" .. i, B.depth - i)
+      row = holder and makeRow(self, i, holder)
+      self.bigRows[i] = row
+    end
+    if row then
+      local holder = row.holder
       holder.x = B.left + col * (column + 20) + B.rowX * B.scale
       holder.y = B.top + r * pitch
       holder.scaleX, holder.scaleY = B.scale, B.scale
-      self.bigRows[#self.bigRows + 1] = holder
-      self.rows[i] = makeRow(self, i, holder)
+      holder.visible = true
+      self.rows[i] = row
     end
   end
 end
@@ -422,6 +485,7 @@ local function showMap(self)
   if self.mapList and index and self.mapList:selected() ~= index then
     self.mapList:select(index)
   end
+  layoutRows(self, m ~= nil and m.players > ROWS)	-- (also when who watches changes)
   if self.shownMap == m then
     return
   end
@@ -432,7 +496,6 @@ local function showMap(self)
   if self.preview and m then
     self.preview.image = "file:" .. m.preview
   end
-  layoutRows(self, m ~= nil and m.players > ROWS)
   -- the start positions: the screen's six, more attached to the picture
   for k = #self.positions + 1, m and #m.starts or 0 do
     local holder = self.mapPanel:attach("std_MousebuttonSymbol", "startPosition" .. (k - 1), 100 + k)
@@ -557,9 +620,9 @@ local function notePanel(self, screen)
   for _, o in ipairs(screen:children()) do
     local kind, extra, vertical = self.layout.parts(o.depth)
     if kind then
-      local x0, _, x1 = o:localBounds()
+      local x0, y0, x1, y1 = o:localBounds()
       local part = { obj = o, kind = kind, x = o.x, y = o.y, sx = o.scaleX, sy = o.scaleY,
-                     w = x0 and (x1 - x0) or 1, vertical = vertical }
+                     w = x0 and (x1 - x0) or 1, vertical = vertical, x0 = x0 or 0, h = y0 and (y1 - y0) or 1 }
       if kind == "line" then
         part.row = extra
       elseif kind == "heading" then

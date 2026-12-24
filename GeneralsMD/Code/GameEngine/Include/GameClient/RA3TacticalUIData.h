@@ -25,7 +25,7 @@
 //
 // Strictly client-side (0-CRC): never touches GameLogic simulation state, Xfer,
 // or GgcPoolTable. Gated behind GGC_RA3_TACTICAL_UI_DATA_OLD and
-// GGC_RA3_TACTICAL_CURSORS_OLD under TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game().
+// GGC_RA3_TACTICAL_CURSORS_OLD under TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game().
 // ---------------------------------------------------------------------------
 
 #pragma once

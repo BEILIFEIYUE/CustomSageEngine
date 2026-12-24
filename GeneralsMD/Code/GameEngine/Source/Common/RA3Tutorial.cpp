@@ -38,7 +38,7 @@
 #include "GameClient/RA3Options.h"
 #include "GameClient/LookAtXlat.h"
 #include "Common/LogicSwitch.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3Scripts.h"
 #include "GameLogic/VictoryConditions.h"
@@ -616,6 +616,14 @@ bool hasFinishedVideo(const char *movieName)
 	return g_state.finishedVideos.find(toLowerAscii(movieName)) != g_state.finishedVideos.end();
 }
 
+bool takeFinishedVideo(const char *movieName)
+{
+	if (!hasFinishedVideo(movieName))
+		return false;
+	g_state.finishedVideos.erase(toLowerAscii(movieName));
+	return true;
+}
+
 bool isHotSpotActive(const char *id)
 {
 	const HotSpot *hs = findHotSpot(id);
@@ -1089,6 +1097,7 @@ void linkObjectiveObject(const char *id, ObjectID objectId)
 		return;
 	obj->objectId = objectId;
 	obj->hasPos = false;
+	obj->links.assign(1, MissionLink{objectId});
 }
 
 void linkObjectivePosition(const char *id, const Coord3D &pos)
@@ -1104,6 +1113,7 @@ void linkObjectivePosition(const char *id, const Coord3D &pos)
 	obj->objectId = INVALID_ID;
 	obj->hasPos = true;
 	obj->pos = pos;
+	obj->links.assign(1, MissionLink{INVALID_ID, true, pos});
 }
 
 void unlinkObjective(const char *id)
@@ -1113,6 +1123,52 @@ void unlinkObjective(const char *id)
 		return;
 	obj->objectId = INVALID_ID;
 	obj->hasPos = false;
+	obj->links.clear();
+}
+
+namespace
+{
+/// the last of its places is the one the single fields have
+template <class T> void changeLink(T &what, const MissionLink &link, bool on)
+{
+	const auto at = std::find(what.links.begin(), what.links.end(), link);
+	if (on && at == what.links.end())
+		what.links.push_back(link);
+	else if (!on && at != what.links.end())
+		what.links.erase(at);
+	const MissionLink last = what.links.empty() ? MissionLink() : what.links.back();
+	what.objectId = last.objectId;
+	what.hasPos = last.hasPos;
+	what.pos = last.pos;
+}
+}
+
+void setObjectiveLink(const char *id, const MissionLink &link, bool on)
+{
+	if (Objective *obj = findObjective(id))
+		changeLink(*obj, link, on);
+}
+
+void setHotSpotLink(const char *id, const MissionLink &link, bool on)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (!hs)
+		return;
+	if (on && link.objectId != INVALID_ID)	// (an object is at one hot spot at a time)
+		for (HotSpot &other : g_state.hotSpots)
+			if (&other != hs)
+				changeLink(other, link, false);
+	changeLink(*hs, link, on);
+	RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
+}
+
+void showHotSpot(const char *id, bool visible)
+{
+	HotSpot *hs = findHotSpot(id);
+	if (!hs || hs->visible == visible)
+		return;
+	hs->visible = visible;
+	RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 }
 
 void ackPopup(unsigned serial)
@@ -1189,6 +1245,7 @@ void linkHotSpotObject(const char *id, ObjectID objectId)
 	{
 		hs->objectId = objectId;
 		hs->hasPos = false;
+		hs->links.assign(1, MissionLink{objectId});
 		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	}
 }
@@ -1206,6 +1263,7 @@ void linkHotSpotPosition(const char *id, const Coord3D &pos)
 		hs->objectId = INVALID_ID;
 		hs->hasPos = true;
 		hs->pos = pos;
+		hs->links.assign(1, MissionLink{INVALID_ID, true, pos});
 		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	}
 }
@@ -1217,6 +1275,7 @@ void unlinkHotSpot(const char *id)
 	{
 		hs->objectId = INVALID_ID;
 		hs->hasPos = false;
+		hs->links.clear();
 		RA3CampaignData5::syncHotSpotMarker(hs->id.c_str(), hs->visible, hs->hasPos, hs->pos, hs->objectId);
 	}
 }
@@ -1329,7 +1388,7 @@ void setLetterbox(bool on, bool withRadar)
 {
 	g_state.letterbox = on;
 	g_state.letterboxRadar = on && withRadar;
-	if (on && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (on && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 		if (!(uiOld != nullptr && uiOld[0] == '1'))
@@ -1365,7 +1424,7 @@ void setFadeImmediate(float alpha)
 void setInputDisabled(bool disabled)
 {
 	g_state.inputDisabled = disabled;
-	if (disabled && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game())
+	if (disabled && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 		if (!(uiOld != nullptr && uiOld[0] == '1'))

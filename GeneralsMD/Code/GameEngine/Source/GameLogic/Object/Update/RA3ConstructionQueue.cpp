@@ -40,10 +40,10 @@
 #include "Common/SageEnums.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/RA3VisualSettings6.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -68,7 +68,7 @@
 //-------------------------------------------------------------------------------------------------
 Bool RA3ConstructionQueue::ra3YardPayOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_PAY_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -84,7 +84,7 @@ Bool RA3ConstructionQueue::ra3YardUnpackOn()
 
 Bool RA3ConstructionQueue::instantBuildPlaceOn()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INSTANT_BUILD_PLACE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -196,7 +196,7 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	if (why)
 	{
 		if ((why == QUEUE_BUSY || why == QUEUE_BUSY_RESEARCHING) && TheEva)
-			TheEva->playRA3Of(what, "cannotBuildDueToFullBuildQueue", getObject()->getControllingPlayer());
+			RA3Eva::get()->playRA3Of(what, "cannotBuildDueToFullBuildQueue", getObject()->getControllingPlayer());
 		return why;
 	}
 	Slot *slot = &m_slots[found];
@@ -221,7 +221,7 @@ const char *RA3ConstructionQueue::start(const ThingTemplate *what)
 	wake();
 	refreshConstructing();
 	if (TheEva)
-		TheEva->playRA3Of(what, "productionStarted", player);
+		RA3Eva::get()->playRA3Of(what, "productionStarted", player);
 	return nullptr;
 }
 
@@ -256,7 +256,7 @@ const char *RA3ConstructionQueue::cancel(const ThingTemplate *what)
 			if (player)
 				player->getMoney()->deposit(m_slots[i].what->calcCostToBuild(player), FALSE, FALSE);
 			if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
-				TheEva->playRA3Of(m_slots[i].what, "buildCancelled", player);
+				RA3Eva::get()->playRA3Of(m_slots[i].what, "buildCancelled", player);
 			m_slots[i].what = nullptr;
 			m_slots[i].progress = 0;
 			m_slots[i].held = FALSE;
@@ -286,7 +286,7 @@ const char *RA3ConstructionQueue::hold(const ThingTemplate *what, Bool onHold)
 				return onHold ? "on hold already" : "not on hold";
 			m_slots[i].held = onHold;
 			if (onHold && TheEva)
-				TheEva->playRA3Of(m_slots[i].what, "buildOnHold", getObject()->getControllingPlayer());
+				RA3Eva::get()->playRA3Of(m_slots[i].what, "buildOnHold", getObject()->getControllingPlayer());
 			if (!onHold)
 				wake();
 			return nullptr;
@@ -350,10 +350,10 @@ UpdateSleepTime RA3ConstructionQueue::update()
 		{
 			s.progress = 1.0f;
 			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
-			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
 			if (TheEva && !deferOnSiteComplete)
-				TheEva->playRA3Of(s.what, "productionComplete", player);
+				RA3Eva::get()->playRA3Of(s.what, "productionComplete", player);
 		}
 		else
 			building = TRUE;
@@ -377,7 +377,7 @@ const char *RA3ConstructionQueue::place(const ThingTemplate *what, const Coord3D
 	if (why)
 	{
 		if (TheEva)
-			TheEva->playRA3Of(what, "placementFailed", player);
+			RA3Eva::get()->playRA3Of(what, "placementFailed", player);
 		return why;
 	}
 	TheBuildAssistant->clearForConstruction(what, &pos, angle, player);
@@ -481,10 +481,10 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 				for (Object *them = cIter->first(); them; them = cIter->next())
 				{
 					const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-					if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+					if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 					    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(them, "NOT_IN_WORLD"))
 						continue;
-					if ((yardOld && them == yard) || TheBuildAssistant->ra3IsRemovableForConstruction(them) ||
+					if ((yardOld && them == yard) || TheBuildAssistant->isRemovableForConstruction(them) ||
 					    them->isKindOf(KINDOF_MINE) || them->isKindOf(KINDOF_INERT) || them->isAirborneTarget())
 						continue;
 					const Relationship rel = yard ? yard->getRelationship(them) : NEUTRAL;
@@ -731,10 +731,10 @@ void RA3ConstructionQueue::ra3StepQueues()
 		{
 			s.progress = 1.0f;
 			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
-			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
 			if (TheEva && !deferOnSiteComplete)
-				TheEva->playRA3Of(s.what, "productionComplete", player);
+				RA3Eva::get()->playRA3Of(s.what, "productionComplete", player);
 		}
 	}
 }
@@ -788,9 +788,9 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 	if (p >= 100.0f)
 	{
 		const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
-		if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(evaOld != nullptr && evaOld[0] == '1') && RA3WallPiece::of(b) == nullptr)
-			TheEva->playRA3Of(b->getTemplate(), "productionComplete", player);
+			RA3Eva::get()->playRA3Of(b->getTemplate(), "productionComplete", player);
 		ra3ClearSlot(s);
 		refreshConstructing();
 	}
@@ -823,7 +823,7 @@ const char *RA3ConstructionQueue::ra3RightClick(Slot &s)
 	{
 		s.held = TRUE;
 		if (TheEva)
-			TheEva->playRA3Of(s.what, "buildOnHold", player);
+			RA3Eva::get()->playRA3Of(s.what, "buildOnHold", player);
 		return nullptr;
 	}
 	ra3Cancel(s, 1);
@@ -877,7 +877,7 @@ void RA3ConstructionQueue::ra3Cancel(Slot &s, Int a)
 	if (player && s.ra3Paid > 0)
 		player->getMoney()->deposit(s.ra3Paid, FALSE, FALSE);
 	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
-		TheEva->playRA3Of(s.what, "buildCancelled", player);
+		RA3Eva::get()->playRA3Of(s.what, "buildCancelled", player);
 	ra3ClearSlot(s);
 	refreshConstructing();
 }
@@ -912,7 +912,7 @@ void RA3ConstructionQueue::ra3CancelOrPause(Slot &s, Int a)
 	if (player && back > 0)
 		player->getMoney()->deposit(back, FALSE, FALSE);
 	if (TheEva && player && !getObject()->testStatus(OBJECT_STATUS_SOLD))
-		TheEva->playRA3Of(s.what, "buildCancelled", player);
+		RA3Eva::get()->playRA3Of(s.what, "buildCancelled", player);
 	ra3ClearSlot(s);
 	refreshConstructing();
 	if (RA3WallPiece::wallBuilderConnectOn())

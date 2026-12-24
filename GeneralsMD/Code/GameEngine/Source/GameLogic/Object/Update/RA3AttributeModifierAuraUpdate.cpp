@@ -24,7 +24,7 @@
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "Common/NameKeyGenerator.h"
@@ -32,7 +32,7 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -96,10 +96,10 @@ RA3AttributeModifierAuraUpdate::~RA3AttributeModifierAuraUpdate()
 
 //-------------------------------------------------------------------------------------------------
 /** OpenCNC (rules 4, E101 11-30, the garrison aura package: r42 result B part 2 six-2, claude_docs/aurapkg_1130.md) its parts: the
-	new way in a Red Alert 3 game of rules 4 (Pathfinder::ra3Rules4Game) unless the part's _OLD switch is 1 */
+	new way in a Red Alert 3 game of rules 4 (RA3Pathfinder::ra3Rules4Game) unless the part's _OLD switch is 1 */
 static Bool ra3AuraPart(const char *old)
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 Bool RA3AttributeModifierAuraUpdate::containedOn() { return ra3AuraPart(GGC_LOGIC_ENV("GGC_RA3_AURA_CONTAINED_OLD")); }
 Bool RA3AttributeModifierAuraUpdate::condOn() { return ra3AuraPart(GGC_LOGIC_ENV("GGC_RA3_AURA_COND_OLD")); }
@@ -181,12 +181,12 @@ void RA3AttributeModifierAuraUpdate::ra3Affect(Object *target)
 		return;
 	if (ra3Cond && d->m_ra3MaxActiveRank > 0 && (Int)target->getVeterancyLevel() > d->m_ra3MaxActiveRank)
 		return;
-	RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(target);
+	SageAttributeModifierPool *pool = SageAttributeModifierPool::of(target);
 	if (!pool)
 		return;
 	if (ra3Cond && d->m_ra3AntiCategory != 0)
 	{
-		const Int frames = RA3AttributeModifierPool::modifierFrames(d->m_modifier);
+		const Int frames = SageAttributeModifierPool::modifierFrames(d->m_modifier);
 		if (frames >= 0)
 			pool->holdCategories(d->m_ra3AntiCategory, TheGameLogic->getFrame() + (frames > 0 ? (UnsignedInt)frames : 999999u));
 	}

@@ -37,15 +37,13 @@
 #include "Common/MapObject.h"
 #include "Common/ModuleFactory.h"
 #include "Common/RandomValue.h"
+#include "GameLogic/GameLogicExtension.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Module/CreateModule.h"
-#include "GameLogic/Module/RA3BuildingDestruction.h"
-#include "GameLogic/AIPathfind.h"	// OpenCNC (rules 4, E131 12-01, SD-4): Pathfinder::ra3Rules4Game
-#include "Common/LogicSwitch.h"		// GGC_LOGIC_ENV
 #include "Common/ProductionPrerequisite.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/Drawable.h"
@@ -311,36 +309,13 @@ ThingTemplate *ThingFactory::findTemplateInternal( const AsciiString& name, Bool
 }
 
 //=============================================================================
-// OpenCNC (rules 4, E131 2026-12-01, SD-4 / R44A-3): the original's draw for each object (ThingFactory.h)
-static Bool s_ra3SkipNextRoll = FALSE;	///< ra3SetSkipNextRoll: the next newObject draws none
-
-Bool ThingFactory::ra3ObjectRollOn()
-{
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_OBJ_ROLL_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
-}
-
-void ThingFactory::ra3RollKeptID()
-{
-	if (ra3ObjectRollOn())
-		GameLogicRandomValue(1, 999);	// (the original's value goes to the object's looks: not used)
-}
-
-void ThingFactory::ra3SetSkipNextRoll( Bool skip )
-{
-	s_ra3SkipNextRoll = skip;
-}
-
-//=============================================================================
 Object *ThingFactory::newObject( const ThingTemplate *tmplate, Team *team, ObjectStatusMaskType statusBits )
 {
 	if (tmplate == nullptr)
 		throw ERROR_BAD_ARG;
 
-	// OpenCNC (rules 4, E131 12-01, SD-4): this object's draw came with its kept ID (ra3SetSkipNextRoll): taken here, before
-	// any object made inside this one
-	const Bool ra3RollSkipped = s_ra3SkipNextRoll;
-	s_ra3SkipNextRoll = FALSE;
+	GameLogicExtension &extension = GameLogicExtension::current();	// OpenCNC
+	const Bool rollSkipped = extension.beforeObjectMade();	// (before any object made inside this one)
 
 	const std::vector<AsciiString>& asv = tmplate->getBuildVariations();
 	if (!asv.empty())
@@ -369,15 +344,7 @@ Object *ThingFactory::newObject( const ThingTemplate *tmplate, Team *team, Objec
 		create->onCreate();
 	}
 
-	// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3): the original's draw for the object (4DB930 at the start of 79DCC0: after the
-	// first module loop, our create modules' above, before the second one, setUpPieces below; E2, t44s E3); its value goes to
-	// the object's looks: not used
-	if (!ra3RollSkipped && ra3ObjectRollOn())
-		GameLogicRandomValue(1, 999);
-
-	// OpenCNC (rules 4 data, E48 11-27, M-31; R39-02 (a), E1 + t39b E3: 703200 in Object_create 4D8420's second module loop,
-	// after the create modules, once for each object as it is made) a Red Alert 3 building's pieces (nothing for others)
-	RA3BuildingDestruction::setUpPieces( obj );
+	extension.onObjectMade( obj, rollSkipped );
 
 	//
 	// all objects are part of the partition manager system, add it to that

@@ -23,6 +23,7 @@
 #include "GameLogic/Module/RA3SubObjectsUpgrade.h"
 
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameLogic/Object.h"
@@ -119,8 +120,8 @@ Bool RA3SubObjectsUpgrade::outerGateAllows( const RA3UpgradeMaskType &keyMask ) 
 	{
 		if (RA3ObjectExtension::completedUpgrades(obj).testForAny(outerConf))
 			return FALSE;
-		if (obj->getControllingPlayer() && obj->getControllingPlayer()->getRA3PlayerTechManager() &&
-		    obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask().testForAny(outerConf))
+		if (obj->getControllingPlayer() && RA3Player::techManagerOf(obj->getControllingPlayer()) &&
+		    RA3Player::techManagerOf(obj->getControllingPlayer())->getCompletedUpgradeMask().testForAny(outerConf))
 			return FALSE;
 	}
 	if (outerAct.any())

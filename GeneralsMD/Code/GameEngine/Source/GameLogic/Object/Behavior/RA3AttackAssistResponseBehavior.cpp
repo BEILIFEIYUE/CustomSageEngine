@@ -21,7 +21,7 @@
 
 #include "GameLogic/Module/RA3AttackAssistResponseBehavior.h"
 #include "Common/Xfer.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -35,7 +35,7 @@
 static Bool ra3AttackAssistOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_ASSIST_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3AssistLog()

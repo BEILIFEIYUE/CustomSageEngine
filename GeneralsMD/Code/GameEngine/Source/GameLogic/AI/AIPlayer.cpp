@@ -59,8 +59,6 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RebuildHoleBehavior.h"
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"
-#include "GameLogic/Module/RA3OreNodeBehavior.h"
-#include "GameLogic/Module/RA3QueueDockBehavior.h"
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/PartitionManager.h"
 
@@ -185,16 +183,32 @@ void AIPlayer::onStructureProduced( Object *factory, Object *bldg )
 }
 
 // ------------------------------------------------------------------------------------------------
-/** See if the building is a supply center, and see how many supply trucks we want. */
-// ------------------------------------------------------------------------------------------------
-void AIPlayer::checkForSupplyCenter( BuildListInfo *info, Object *bldg )
+Bool AIPlayer::isSupplyCenter( Object *bldg ) const
 {
 	class SupplyCenterDockUpdate;
 	// if it is a supply center, I must have boxes
 	static const NameKeyType key_centerUpdate = NAMEKEY("SupplyCenterDockUpdate");
 	SupplyCenterDockUpdate *centerModule = (SupplyCenterDockUpdate*)bldg->findUpdateModule( key_centerUpdate );
-	const Bool isRA3Refinery = RA3QueueDockBehavior::of( bldg ) != nullptr && RA3OreNodeBehavior::of( bldg ) == nullptr;
-	if( centerModule || isRA3Refinery )
+	return centerModule != nullptr;
+}
+
+// ------------------------------------------------------------------------------------------------
+Bool AIPlayer::getSupplySourceBoxes( Object *source, Int *boxes ) const
+{
+	static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
+	SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)source->findUpdateModule( key_warehouseUpdate );
+	if( warehouseModule == nullptr )
+		return false;
+	*boxes = warehouseModule->getBoxesStored();
+	return true;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** See if the building is a supply center, and see how many supply trucks we want. */
+// ------------------------------------------------------------------------------------------------
+void AIPlayer::checkForSupplyCenter( BuildListInfo *info, Object *bldg )
+{
+	if( isSupplyCenter( bldg ) )
 	{
 		info->setSupplyBuilding(true);
 		Int desiredGatherers = 0;
@@ -297,13 +311,10 @@ void AIPlayer::queueSupplyTruck()
 					// No supplies.
 					continue;
 				}
-				static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
-				SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)supplySource->findUpdateModule( key_warehouseUpdate );
-				RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( supplySource );
-				if( warehouseModule || oreNode )	{
-					Int boxes = oreNode ? oreNode->getBoxesStored() : warehouseModule->getBoxesStored();
+				Int boxes = 0;
+				if( getSupplySourceBoxes( supplySource, &boxes ) )	{
 					Int availableCash = boxes*TheGlobalData->m_baseValuePerSupplyBox;
-					if (availableCash<=0 && !(oreNode && oreNode->hasSupplies())) continue;
+					if (availableCash<=0 && !hasUncountedSupplies( supplySource )) continue;
 					if( m_player->getRelationship(supplySource->getTeam()) == ENEMIES ) {
 						continue;
 					}
@@ -2241,11 +2252,8 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash)
 		{
 			if (!obj->isKindOf(KINDOF_STRUCTURE)) continue;
 			if (!obj->isKindOf(KINDOF_SUPPLY_SOURCE)) continue;
-			static const NameKeyType key_warehouseUpdate = NAMEKEY("SupplyWarehouseDockUpdate");
-			SupplyWarehouseDockUpdate *warehouseModule = (SupplyWarehouseDockUpdate*)obj->findUpdateModule( key_warehouseUpdate );
-			RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
-			if( warehouseModule || oreNode )	{
-				Int boxes = oreNode ? oreNode->getBoxesStored() : warehouseModule->getBoxesStored();
+			Int boxes = 0;
+			if( getSupplySourceBoxes( obj, &boxes ) )	{
 				Int availableCash = boxes*TheGlobalData->m_baseValuePerSupplyBox;
 				if (availableCash<minimumCash) continue;
 				if( m_player->getRelationship(obj->getTeam()) == ENEMIES ) {
@@ -2565,10 +2573,7 @@ void AIPlayer::buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBuild
 			TheScriptEngine->AppendDebugMessage(teamName, false);
 			m_teamDelay = 0;
 			if (team->m_team->getPrototype()->getTemplateInfo()->m_executeActions) {
-				const Script *script = TheScriptEngine->findScriptByName(team->m_team->getPrototype()->getTemplateInfo()->m_productionCondition);
-				if (script && script->getAction()) {
-					TheScriptEngine->friend_executeAction(script->getAction(), team->m_team);
-				}
+				teamProto->runProductionActions(team->m_team);
 			}
 		} else {
 			if (TheGlobalData->m_debugAI) {
@@ -2826,8 +2831,7 @@ void AIPlayer::checkReadyTeams()
 				}
 			}
 			if (anyIdle && team->m_team->getPrototype()->getTemplateInfo()->m_executeActions) {
-				const Script *script = TheScriptEngine->findScriptByName(team->m_team->getPrototype()->getTemplateInfo()->m_productionCondition);
-				if (script && script->getAction()) {
+				if (const_cast<TeamPrototype *>(team->m_team->getPrototype())->hasProductionActions()) {
 					// we have a start action.  So don't wait for allIdle as the team may be guarding.
 					allIdle = true;
 				}
@@ -2935,10 +2939,7 @@ void AIPlayer::checkQueuedTeams()
 			}
 			if (anyIdle) {
 				if (team->m_team->getPrototype()->getTemplateInfo()->m_executeActions) {
-					const Script *script = TheScriptEngine->findScriptByName(team->m_team->getPrototype()->getTemplateInfo()->m_productionCondition);
-					if (script) {
-						TheScriptEngine->friend_executeAction(script->getAction(), team->m_team);
-					}
+					const_cast<TeamPrototype *>(team->m_team->getPrototype())->runProductionActions(team->m_team);
 				}
 			}
 		}

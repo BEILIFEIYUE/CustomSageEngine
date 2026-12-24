@@ -31,6 +31,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -122,7 +123,7 @@ Bool RA3VeterancyCrateCollide::executeCrateBehavior(Object *other)
 	}
 
 	if (md->m_isPilot)
-		TheScriptEngine->transferObjectName(getObject()->getName(), other);
+		RA3Scripts::transferObjectName(getObject()->getName(), other);
 
 	return TRUE;
 }

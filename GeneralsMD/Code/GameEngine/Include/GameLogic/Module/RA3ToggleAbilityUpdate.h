@@ -20,7 +20,7 @@
 // RA3ToggleAbilityUpdate.h -- OpenCNC (Red Alert 3, R5.9): Red Alert 3's ToggleStatusSpecialAbilityUpdate. Its
 // special power (a SpecialPowerModule with UpdateModuleStartsAttack) switches the object to its next state; it starts
 // in the first. A state: statuses (Red Alert 3's names: for its weapons, RA3WeaponStatuses, and the engine's status of
-// that name, if any), model conditions, an armor set flag, an attribute modifier (RA3AttributeModifierPool), a locomotor
+// that name, if any), model conditions, an armor set flag, an attribute modifier (SageAttributeModifierPool), a locomotor
 // set (the Kirov's afterburners: NORMAL_UPGRADED; leaving it: NORMAL; the Japanese transformers' flying form:
 // SUPERSONIC), the sound on entering it. The state is saved with the object. TriggerModifier: an attribute modifier on each
 // switch (the transformers': TAKING_OFF USER_3 for 1.6 s, the transformation's animation).

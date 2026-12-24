@@ -98,7 +98,7 @@
 #include "Common/OpenCNCRules.h"	// (e16_ai) rules 4
 #include "Common/LogicSwitch.h"	// (e16_ai) GGC_LOGIC_ENV
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (e16_ai) IMMOBILE / IMMOBILE_ALLOW_ROTATE
-#include "GameLogic/AIPathfind.h"	// (rules 4, E148 12-04: Pathfinder::ra3Rules4Game)
+#include "GameLogic/RA3Pathfinder.h"	// (rules 4, E148 12-04: RA3Pathfinder::ra3Rules4Game)
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -222,6 +222,12 @@ Bool RA3AIPlayer::baseOf( const Player *p, Coord3D &pos ) const
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::sortEnemies()
 {
+	if (RA3AI::enemyPrioNew() && m_ra3ScriptedEnemyOverride)
+	{
+		ra3EnemyTable(FALSE);
+		ra3SyncScriptedPriorities();
+		return;
+	}
 	if (RA3AI::campaignSkirmishAINew() && m_ra3ScriptedEnemyOverride)
 	{
 		// Preserve scripted priorities (SKIRMISH_AI_SET_ENEMY_PLAYER_PRIORITY / SET_FAVORED_ENEMY), pruning only dead/inactive players
@@ -278,6 +284,10 @@ void RA3AIPlayer::sortEnemies()
 	static const char *const FIELDS[] = {"EnemySortingEasyDifficulty", "EnemySortingMediumDifficulty",
 	                                     "EnemySortingHardDifficulty", "EnemySortingBrutalDifficulty"};
 	const char *how = m_level >= 0 && m_level < 4 ? m_personality->view.enumName(FIELDS[m_level]) : "";
+	static const char *const MODES[] = {"NearestFirst_AllowTies", "NearestFirst_BreakTies", "Flat", "StrongestFirst_AllowTies",
+	                                    "StrongestFirst_BreakTies"};
+	if (RA3AI::enemyPrioNew() && m_campaignMode)	// (one mode for both tables)
+		how = MODES[m_ra3EnemyMode >= 0 && m_ra3EnemyMode < 5 ? m_ra3EnemyMode : 2];
 	const Bool strongest = strstr(how, "Strongest") != nullptr;
 	const Bool flat = strcmp(how, "Flat") == 0;
 	const Bool ties = strstr(how, "AllowTies") != nullptr;
@@ -1467,7 +1477,7 @@ void RA3AIPlayer::updateStrategy()
 				continue;
 			// (rules 4, E148 12-04, GOA-1 release list: 7F8470 / 83D870 / 83FE10 take no HELD unit) not one just out of its factory
 			// (JustBuiltTime). GGC_RA3_JUSTBUILT_HELD_OLD=1: as before
-			if (u->isDisabledByType(DISABLED_HELD) && Pathfinder::ra3Rules4Game() &&
+			if (u->isDisabledByType(DISABLED_HELD) && RA3Pathfinder::ra3Rules4Game() &&
 				!(GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD") && GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD")[0] == '1'))
 				continue;
 			const Int e = createdAs(def, u);

@@ -35,6 +35,7 @@
 #include "Common/ModuleFactory.h"
 #include "Common/PerfTimer.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/RA3GlobalSettings1C.h"
@@ -51,13 +52,13 @@
 #include "GameClient/Anim2D.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/Eva.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3ObjectScripts.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/FiringTracker.h"
 #include "GameLogic/GameLogic.h"
@@ -88,7 +89,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3AutoHealBehavior.h"
 #include "GameLogic/Module/RA3BombardAreaUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
@@ -195,7 +196,7 @@ static Bool ra3MultiContainOn()
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_MULTICONTAIN_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
-	if (TheGlobalData != nullptr && TheGlobalData->m_ra3Only && !Pathfinder::ra3Rules4Game() &&
+	if (TheGlobalData != nullptr && TheGlobalData->m_ra3Only && !RA3Pathfinder::ra3Rules4Game() &&
 	    Sage::currentGame() == Sage::Game::RedAlert3)
 		return FALSE;
 	return TRUE;
@@ -331,7 +332,7 @@ void RA3ObjectExtension::teamSet(const Team *oldTeam)
 	// captures stay, the original's quirk). Before onCapture (7AE280 before 7AEDB0's own steps). GGC_RA3_CAPTURE_UPGRADES_OLD=1: none, as before
 	{
 		const char *ra3UpgOld = GGC_LOGIC_ENV( "GGC_RA3_CAPTURE_UPGRADES_OLD" );
-		if( oldTeam && m_object->getTeam() && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !( ra3UpgOld != nullptr && ra3UpgOld[0] == '1' ) )
+		if( oldTeam && m_object->getTeam() && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( ra3UpgOld != nullptr && ra3UpgOld[0] == '1' ) )
 			m_object->updateUpgradeModules();
 	}
 }
@@ -359,7 +360,7 @@ void RA3ObjectExtension::idleForNewOwner(AIUpdateInterface *ai)
 static Bool ra3TimedHeldMoves( const Object *obj )
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
-	if( !Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || !obj->isDisabledByType( DISABLED_HELD ) ||
+	if( !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || !obj->isDisabledByType( DISABLED_HELD ) ||
 		obj->getDisabledUntil( DISABLED_HELD ) == FOREVER || obj->getContainedBy() != nullptr || obj->getDrawable() == nullptr ||
 		!obj->getDrawable()->getModelConditionFlags().test( MODELCONDITION_JUST_BUILT ) )
 		return FALSE;
@@ -493,7 +494,7 @@ void RA3ObjectExtension::applyMapUpgrades(Dict *properties)
 	* resetUpgrade already clears "run" (the same order); the undo is UpgradeModuleInterface::ra3UndoUpgrade (StatusBits,
 	* AttributeModifier, CommandSet, ModelCondition; the weapon set's and the sub-objects' were in resetUpgrade already).
 	* GGC_RA3_UPGRADE_UNDO_OLD=1, or not rules 4: as before (only reset; the effects stay) */
-static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_UNDO_OLD"); return Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' ); }
+static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_UNDO_OLD"); return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' ); }
 
 
 //-------------------------------------------------------------------------------------------------
@@ -510,8 +511,8 @@ static Bool ra3UpgradeUndoOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_
 
 	RA3UpgradeMaskType maskToCheck;
 	maskToCheck.clear();
-	if (obj->getControllingPlayer() && obj->getControllingPlayer()->getRA3PlayerTechManager())
-		maskToCheck = obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask();
+	if (obj->getControllingPlayer() && RA3Player::techManagerOf(obj->getControllingPlayer()))
+		maskToCheck = RA3Player::techManagerOf(obj->getControllingPlayer())->getCompletedUpgradeMask();
 	maskToCheck.set( completedUpgrades(obj) );
 	maskToCheck.set( upgradeT->getUpgradeMask() );
 
@@ -608,7 +609,7 @@ Bool RA3ObjectExtension::updateUpgradeModules()
 		return FALSE;
 	RA3UpgradeMaskType ra3Mask;
 	ra3Mask.clear();
-	if( const RA3PlayerTechManager *ptm = m_object->getControllingPlayer()->getRA3PlayerTechManager() )
+	if( const RA3PlayerTechManager *ptm = RA3Player::techManagerOf(m_object->getControllingPlayer()) )
 		ra3Mask = ptm->getCompletedUpgradeMask();
 	ra3Mask.set( m_upgradesCompleted );
 
@@ -698,9 +699,9 @@ Bool RA3ObjectExtension::gainExperience(const Object *victim)
 		const Int experienceValue = experienceTracker(victim)
 			? experienceTracker(victim)->getExperienceValue(m_object)
 			: (victim->getExperienceTracker() ? victim->getExperienceTracker()->getExperienceValue(m_object) : 0);
-		Real scale = controller ? controller->getRA3ThreatModifier(RA3AttributeModifierPool::EXPERIENCE) : 1.0f;
-		if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(m_object))
-			scale *= pool->multiplier(RA3AttributeModifierPool::EXPERIENCE);
+		Real scale = controller ? RA3Player::of(controller)->getRA3ThreatModifier(SageAttributeModifierPool::EXPERIENCE) : 1.0f;
+		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(m_object))
+			scale *= pool->multiplier(SageAttributeModifierPool::EXPERIENCE);
 		if (RA3ExperienceTracker::floatXPOn())
 		{
 			const Real ra3Gain = experienceValue * scale;
@@ -860,7 +861,7 @@ void RA3ObjectExtension::topple(const Coord3D *direction, Real speed, UnsignedIn
 static Bool ra3WeaponStateMcOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_MC_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (E201) m_lastWeaponCondition under the new way: this + the original's state number (the old way's WSF_* below it)
@@ -892,7 +893,7 @@ static Int ra3WeaponStateOf(const Weapon *w, UnsignedInt now)
 static Bool ra3LaserTargetBoneOrderingOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// Retail 0x00713310 indexes _A/_B/_C weapon model condition flags by the weapon's XML Ordering
@@ -1279,15 +1280,15 @@ Bool RA3ObjectExtension::takeDamage(DamageInfo *damageInfo)
 	if (RA3ShieldSphereUpdate::ra3Protect(m_object, damageInfo))
 		return TRUE;
 	// (OpenCNC) a Red Alert 3 object's attribute modifiers: INVULNERABLE takes nothing, ARMOR times what it takes
-	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(m_object))
+	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(m_object))
 	{
 		if (damageInfo->in.m_damageType != DAMAGE_UNRESISTABLE)
 		{
 			// (rules 4, E92 11-30, AM-19: 75BF70, E1 + E2) INVULNERABLE and ARMOR are the body's armor step's
 			// (ActiveBody::ra3ArmorStep: the Iron Curtain's 0.0001 a hit, ARMOR after the type's coefficient, none on healing).
 			// GGC_RA3_ATTRMOD_ARMORSTEP_OLD=1: here, nothing taken and times ARMOR first, as before
-			const Bool ra3ArmorStepOn = RA3AttributeModifierPool::armorStepOn();
-			if (!ra3ArmorStepOn && pool->has(RA3AttributeModifierPool::INVULNERABLE))
+			const Bool ra3ArmorStepOn = SageAttributeModifierPool::armorStepOn();
+			if (!ra3ArmorStepOn && pool->has(SageAttributeModifierPool::INVULNERABLE))
 				return TRUE;
 			// (R5.10) an Athena cannon's shield around it takes what comes from outside
 			if (RA3ShieldSphereUpdate::absorbs(m_object, damageInfo))
@@ -1296,7 +1297,7 @@ Bool RA3ObjectExtension::takeDamage(DamageInfo *damageInfo)
 			if (RA3EncloseUpdate::blocks(m_object, damageInfo))
 				return TRUE;
 			if (!ra3ArmorStepOn)
-				damageInfo->in.m_amount *= pool->multiplier(RA3AttributeModifierPool::ARMOR);
+				damageInfo->in.m_amount *= pool->multiplier(SageAttributeModifierPool::ARMOR);
 		}
 	}
 	return FALSE;
@@ -1307,7 +1308,7 @@ Bool RA3ObjectExtension::holdsRadarEvent(const DamageInfo *damageInfo) const
 {
 	const char *radarEvOld = GGC_LOGIC_ENV("GGC_RA3_RADAR_EVENT_PARITY_OLD");
 	return !(radarEvOld != nullptr && radarEvOld[0] == '1') &&
-		TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		(damageInfo->in.m_sourceID == m_object->getID() ||
 		 (damageInfo->in.m_sourceID != INVALID_ID && TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) != nullptr &&
 		  TheGameLogic->findObjectByID(damageInfo->in.m_sourceID)->getRelationship(m_object) != ENEMIES));
@@ -1347,7 +1348,7 @@ void RA3ObjectExtension::damaged(const DamageInfo *damageInfo)
 				TheGameLogic->getFrame(), (unsigned)m_object->getID(), (unsigned)source->getID(),
 				(int)source->testStatus(OBJECT_STATUS_STEALTHED), (int)source->testStatus(OBJECT_STATUS_CAN_STEALTH),
 				(int)source->testStatus(OBJECT_STATUS_IS_FIRING_WEAPON), (int)source->testStatus(OBJECT_STATUS_DETECTED), ownerType);
-		TheEva->playRA3About(m_object, ownerType, "damagedAlly", nullptr);
+		RA3Eva::get()->playRA3About(m_object, ownerType, "damagedAlly", nullptr);
 	}
 
 	if (RA3AudioSettings4::pathMusicDynamicOn() && damageInfo->out.m_actualDamageDealt > 0.0f &&
@@ -1368,7 +1369,7 @@ void RA3ObjectExtension::damaged(const DamageInfo *damageInfo)
 /// (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, dev52 79ECB0 79F1CC-79F29C, E2) see died below
 static Bool ra3DeathEvaOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEATH_EVA_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -1384,7 +1385,7 @@ void RA3ObjectExtension::dying(const DamageInfo *damageInfo)
 	// (Red Alert 3, R6.9 (3)): what the announcer says about it (its EvaEventArray): lost
 	// (E272 12-18, DEATH_EVA: under rules 4 with GGC_RA3_DEATH_EVA_OLD unset, announced after the die modules by 79ECB0's five gates below)
 	if (!ra3DeathEvaOn() && TheGlobalData->m_ra3Only && TheEva && damageInfo->in.m_deathType != DEATH_SUICIDED)
-		TheEva->playRA3About(m_object, "dieOwner", "dieAlly", "dieEnemy");
+		RA3Eva::get()->playRA3About(m_object, "dieOwner", "dieAlly", "dieEnemy");
 	if (TheGlobalData->m_ra3Only && RA3Scripts::hasRA3Scripts())
 	{
 		Object *killer = damageInfo ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
@@ -1429,7 +1430,7 @@ void RA3ObjectExtension::died(const DamageInfo *damageInfo)
 		    !RA3WeaponStatuses::isOn(m_object, "CLONED") && m_object->getDrawable() != nullptr &&
 		    (killWpn == nullptr || RA3WeaponTemplate::of(killWpn).isRA3PlayTargetDeadEva()))
 		{
-			TheEva->playRA3About(m_object, "dieOwner", "dieAlly", "dieEnemy");
+			RA3Eva::get()->playRA3About(m_object, "dieOwner", "dieAlly", "dieEnemy");
 		}
 	}
 }
@@ -1523,7 +1524,7 @@ void RA3ObjectExtension::collided(const Object *other) const
 // _OLD=1: GGC_RA3_IGNORE_POWERDOWN_OLD (B: status 200), GGC_RA3_RIDER_DISABLE_OLD (C: the riders), GGC_RA3_POWERED_KIND_OLD (D:
 // the power's Lua events sent by the low-power callback, Player.cpp ra3PowerDisable, not here), GGC_RA3_DISABLED_STATUS_OLD
 // (E: statuses 145 / 141)
-static Bool ra3DisableSwitchOn( const char *value ) { return Pathfinder::ra3Rules4Game() && !( value != nullptr && value[0] == '1' ); }
+static Bool ra3DisableSwitchOn( const char *value ) { return RA3Pathfinder::ra3Rules4Game() && !( value != nullptr && value[0] == '1' ); }
 static Bool ra3IgnorePowerDownOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_IGNORE_POWERDOWN_OLD") ); }
 static Bool ra3RiderDisableOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_RIDER_DISABLE_OLD") ); }
 static Bool ra3PoweredKindOn() { return ra3DisableSwitchOn( GGC_LOGIC_ENV("GGC_RA3_POWERED_KIND_OLD") ); }
@@ -1540,7 +1541,7 @@ static Bool ra3DisablePauseOn() { return RA3SpecialPowerModule::ra3DisablePauseO
 /// short, a thaw would end them)
 /*static*/ Bool RA3ObjectExtension::freezeTypeOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FREEZE_TYPE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -1549,7 +1550,7 @@ static Bool ra3DisablePauseOn() { return RA3SpecialPowerModule::ra3DisablePauseO
 /// (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE; R49-10, E1 + E2 + E3) see the header
 /*static*/ Bool RA3ObjectExtension::knockNoDisableOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCKDOWN_NODISABLE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -1652,7 +1653,7 @@ void RA3ObjectExtension::disabling(DisabledType type, UnsignedInt frame)
 	// with an AI, not an aircraft, not contained. GGC_RA3_DISABLED_GOAL_OLD=1: as before
 	if( frame > TheGameLogic->getFrame() && m_object->getAI() != nullptr && !m_object->isKindOf( KINDOF_AIRCRAFT ) && m_object->getContainedBy() == nullptr &&
 		!m_object->isEffectivelyDead() && !RA3GameObjectTemplate::of(m_object->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_HORDE ) &&
-		Pathfinder::ra3Rules4Game() &&
+		RA3Pathfinder::ra3Rules4Game() &&
 		!( GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISABLED_GOAL_OLD")[0] == '1' ) &&
 		TheAI != nullptr && TheAI->pathfinder() != nullptr )
 		TheAI->pathfinder()->updateGoal( m_object, m_object->getPosition(), m_object->getLayer() );
@@ -1785,7 +1786,7 @@ void RA3ObjectExtension::tintDisabled(DisabledType type, Bool on)
 /// (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11) see the header
 /*static*/ Bool RA3ObjectExtension::disableExpiryOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DISABLE_EXPIRY_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -1793,7 +1794,7 @@ void RA3ObjectExtension::tintDisabled(DisabledType type, Bool on)
 
 /*static*/ Bool RA3ObjectExtension::purchasePriceOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PURCHASE_PRICE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -1888,8 +1889,8 @@ Real RA3ObjectExtension::getRevealToAllRange(Real range) const
 {
 	Player *controller = m_object->getControllingPlayer();
 	// (Red Alert 3, R6.9 (4)): in his red alert everything of a player is seen by all (just itself)
-	if( TheGlobalData->m_ra3Only && controller->getRA3RedAlertManager() &&
-	    controller->getRA3RedAlertManager()->isShowAllActive() )
+	if( TheGlobalData->m_ra3Only && RA3Player::of(controller)->getRA3RedAlertManager() &&
+	    RA3Player::of(controller)->getRA3RedAlertManager()->isShowAllActive() )
 	{
 		const Real itself = m_object->getGeometryInfo().getBoundingCircleRadius() + 10.0f;
 		if( itself > range )
@@ -1904,7 +1905,7 @@ void RA3ObjectExtension::getHealthBoxTop(Coord3D &pos) const
 	// (R10.2 / E273 12-18, HEALTHBOX_OFFSET: R52-31 = R52C-6, 5277A0 / 52EA60, E2): over the highest of its UsedForHealthBox shapes +
 	// HealthBoxHeightOffset (default 10; GGC_RA3_HEALTHBOX_OFFSET_OLD=1: +10 when no RA3HealthBoxHeight)
 	static const Bool hbOffsetOld = getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD") && getenv("GGC_RA3_HEALTHBOX_OFFSET_OLD")[0] == '1';
-	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game();
+	const Bool hbOffsetNew = !hbOffsetOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	if (RA3GameObjectTemplate::of(m_object->getTemplate()).getHealthBoxHeight() >= 0.0f)
 	{
 		if (hbOffsetNew)
@@ -1947,7 +1948,7 @@ Bool RA3ObjectExtension::getDisguise(Bool &disguised, const ThingTemplate *&as, 
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ void RA3ObjectExtension::setAttributeModifierPool(Object *obj, RA3AttributeModifierPool *pool)
+/*static*/ void RA3ObjectExtension::setAttributeModifierPool(Object *obj, SageAttributeModifierPool *pool)
 {
 	if (pool != nullptr || get(obj) != nullptr)
 		make(obj).m_attributeModifiers = pool;

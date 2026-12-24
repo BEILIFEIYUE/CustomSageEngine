@@ -21,7 +21,7 @@
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/UpdateModule.h"
 
-class RA3FXList;
+class SageFXList;
 class RA3SpecialPowerTemplate;
 
 //-------------------------------------------------------------------------------------------------
@@ -33,8 +33,8 @@ public:
 	const RA3SpecialPowerTemplate *m_specialPowerTemplate = nullptr;
 	AsciiString m_updateModuleId;
 	UnsignedInt m_stepsBack = 300;
-	const RA3FXList *m_leaveFX = nullptr;
-	const RA3FXList *m_returnFX = nullptr;
+	const SageFXList *m_leaveFX = nullptr;
+	const SageFXList *m_returnFX = nullptr;
 	AsciiString m_modifier;
 	UnsignedInt m_abilityOptions[2] = { 0, 0 };
 

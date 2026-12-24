@@ -29,6 +29,7 @@
 #include "GameLogic/WeaponSet.h"
 #include "Common/INI.h"
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -46,9 +47,9 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameLogic/TurretAI.h"
+#include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
@@ -455,7 +456,7 @@ void RA3WeaponSet::xfer( Xfer *xfer )
 	}
 
 	// OpenCNC: include occupied extended weapon slots (3..11) in rules-4 XFER_CRC without altering 0..3-slot CRCs
-	if (xfer->getXferMode() == XFER_CRC && Pathfinder::ra3Rules4Game() && (m_filledWeaponSlotMask & ~0x7u) != 0)
+	if (xfer->getXferMode() == XFER_CRC && RA3Pathfinder::ra3Rules4Game() && (m_filledWeaponSlotMask & ~0x7u) != 0)
 	{
 		for (Int i = 3; i < RA3_WEAPONSLOT_COUNT; ++i)
 		{
@@ -553,7 +554,7 @@ Bool RA3WeaponSet::ra3NativeWeaponSlotsOn()
 		return FALSE;
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only)
 		return FALSE;
-	if (!Pathfinder::ra3Rules4Game() && Sage::currentGame() == Sage::Game::RedAlert3)
+	if (!RA3Pathfinder::ra3Rules4Game() && Sage::currentGame() == Sage::Game::RedAlert3)
 		return FALSE;
 	return TRUE;
 }
@@ -619,7 +620,7 @@ void RA3WeaponSet::evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet 
 		active.criteria = spec.criteria;
 
 		const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
-		const Bool dedupOrdering = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const Bool dedupOrdering = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1');
 		// OpenCNC (Empire Playtest-2 E3, IDA 0x007AD200 -> 0x007768A0 / 0x0079B8D0 _this+148[0..5]): each WeaponSlot holds at most ONE
 		// active weapon per Ordering (0..5), where a later matching conditional <Weapon> (e.g. JapanAntiInfantryInfantryWeaponBonzai on
@@ -634,7 +635,7 @@ void RA3WeaponSet::evaluateRA3LiveSlots(const Object *obj, RA3WeaponTemplateSet 
 				if (TheGlobalData && TheGlobalData->m_ra3Only && Sage::sage2Game())
 				{
 					const RA3UpgradeTemplate *ut = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(entry.upgradeName) : nullptr;
-					if (ut == nullptr || (!RA3ObjectExtension::hasUpgrade(obj, ut) && !(controller && controller->hasRA3UpgradeComplete(ut))))
+					if (ut == nullptr || (!RA3ObjectExtension::hasUpgrade(obj, ut) && !(controller && RA3Player::of(controller)->hasRA3UpgradeComplete(ut))))
 						continue;
 				}
 				else
@@ -847,7 +848,7 @@ void RA3WeaponSet::updateWeaponSet(const Object* obj)
 		// OpenCNC (Empire Playtest-2 E6, JapanAntiAirShip.xml): when an RA3 weapon set transitions (e.g. Sky-Wing ordering B gun ->
 		// Sea-Wing ordering A missiles), clear orphaned _A/_B/_C weapon firing/using model conditions from replaced slots.
 		const char *seawingTracerOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_TRACER_SLOT_OLD");
-		if (before != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (before != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1'))
 		{
 			Bool anySlotChanged = FALSE;
@@ -1052,7 +1053,7 @@ static Int getVictimAntiMask(const Object* victim, Bool ra3 = false)
 		static const Int SURFACED_IMMOBILE = RA3WeaponStatuses::statusIndex("SURFACED_IMMOBILE");
 		static const Int OVER_WATER_ST = RA3WeaponStatuses::statusIndex("OVER_WATER");
 		const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
-		const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 		const AIUpdateInterface *ai = victim->getAI();
 		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
@@ -1177,7 +1178,7 @@ Bool RA3WeaponSet::ra3ChoiceOld()
 
 Bool RA3WeaponSet::ra3FriendWeaponTargetOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_FRIEND_WEAPON_TARGET_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -1185,7 +1186,7 @@ Bool RA3WeaponSet::ra3FriendWeaponTargetOn()
 
 Bool RA3WeaponSet::ra3ForceAttackFriendOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_FORCE_ATTACK_FRIEND_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -1193,7 +1194,7 @@ Bool RA3WeaponSet::ra3ForceAttackFriendOn()
 
 Bool RA3WeaponSet::ra3ForceAttackHoverClickOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_FORCE_ATTACK_HOVER_CLICK_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -1394,7 +1395,7 @@ void RA3WeaponSet::ra3InterleavePick(const Object *obj)
 	// Retail 0x0078B5F0 checks `v3 != v2 && !Slot_or999(v5)`, where Slot_or999 != 0 whenever a multi-round clip weapon
 	// like Hammer Tank's Leech_AutoCannon ClipSize=5 has fired >=1 round in its current clip and is in state 0 between shots!)
 	const char *hammerIlOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_INTERLEAVE_OLD");
-	const Bool keepMidClip = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool keepMidClip = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hammerIlOld != nullptr && hammerIlOld[0] == '1');
 	if (inSlot(mem))
 	{
@@ -1583,7 +1584,7 @@ static Bool ra3SlotAimPasses(const RA3WeaponTemplateSet *set, Object *source, In
 	if (RA3AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
 			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != RA3AIUpdateInterface::s_ra3OnlySlotTurret))
 		return FALSE;
-	if (set == nullptr || !TurretAI::ra3SlotTurretsOn())
+	if (set == nullptr || !RA3TurretAI::ra3SlotTurretsOn())
 		return TRUE;
 	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))
 		return TRUE;
@@ -1693,7 +1694,7 @@ static Bool ra3SlotAimPassesPos(const RA3WeaponTemplateSet *set, Object *source,
 	if (RA3AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
 			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != RA3AIUpdateInterface::s_ra3OnlySlotTurret))
 		return FALSE;
-	if (set == nullptr || !TurretAI::ra3SlotTurretsOn() || pos == nullptr)
+	if (set == nullptr || !RA3TurretAI::ra3SlotTurretsOn() || pos == nullptr)
 		return TRUE;
 	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))
 		return TRUE;
@@ -1718,7 +1719,7 @@ void RA3WeaponSet::fireIndependentWeapons(Object *source, const Coord3D *pos)
 	const char *multiPosOld = GGC_LOGIC_ENV("GGC_RA3_MULTI_TURRET_POS_OLD");
 	if (multiPosOld != nullptr && multiPosOld[0] == '1')
 		return;
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return;
 	const UnsignedInt independent = getIndependentSlots();
 	if (!independent || !source || !pos)
@@ -1859,7 +1860,9 @@ CanAttackResult RA3WeaponSet::getAbleToAttackSpecificObject( AbleToAttackType at
 	{
 		if( !victim->isKindOf( KINDOF_DISGUISER ) )
 		{
-			return ATTACKRESULT_NOT_POSSIBLE;
+			const Player *viewer = source->getControllingPlayer();	// (7AC770: RA3Player::seesStealthed)
+			if( viewer == nullptr || !viewer->seesStealthed( victim ) )
+				return ATTACKRESULT_NOT_POSSIBLE;
 		}
 		else
 		{
@@ -1980,7 +1983,7 @@ CanAttackResult RA3WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType 
 	//appropriate weapon anti mask.
 	WeaponAntiMaskType targetAntiMask;
 	const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
-	const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 	if( victim )
 	{
@@ -2029,7 +2032,7 @@ CanAttackResult RA3WeaponSet::getAbleToUseWeaponAgainstTarget( AbleToAttackType 
 	Bool hasAWeaponInRange = FALSE;
 	Bool hasAWeapon				 = FALSE;
 	const char *ykAirOld = GGC_LOGIC_ENV("GGC_RA3_YURIKO_AIRBORNE_KILL_OLD");
-	const Bool ra3AllSlotsRange = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool ra3AllSlotsRange = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(ykAirOld != nullptr && ykAirOld[0] == '1');
 	const Int slotEnd = ra3AllSlotsRange ? (Int)RA3_WEAPONSLOT_COUNT : (Int)(RA3_WEAPONSLOT_COUNT - 1);
 	for (Int slot = 0; slot < slotEnd; ++slot)
@@ -2236,7 +2239,7 @@ Bool RA3WeaponSet::chooseBestWeaponForTarget(const Object* obj, const Object* vi
 	{
 		const char *banzaiOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_WEAPON_OLD");
 		if (obj != nullptr && m_curWeaponTemplateSet && m_curWeaponTemplateSet->hasRA3Groups() && !ra3ChoiceOld() &&
-		    TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		    TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(banzaiOld != nullptr && banzaiOld[0] == '1'))
 		{
 			const Coord3D *vPos = obj->getAI() ? obj->getAI()->getCurrentVictimPos() : nullptr;

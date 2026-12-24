@@ -40,14 +40,14 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -62,12 +62,12 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/TurretAI.h"
+#include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3ChargeWeaponUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3BuildingDestruction.h"
@@ -152,7 +152,7 @@ static void clipToTerrainExtent(Coord3D& approachTargetPos)
 /*static*/ Bool RA3Weapon::ra3TempDrawsOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEMP_WEAPON_DRAWS_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (E222, TW1) GGC_RA3_TEMP_DRAWS_LOG=1: [tempdraw] lines (prints only)
@@ -292,7 +292,7 @@ void RA3Weapon::ra3ReacquireAtFireEnd( const Object *owner )
 	rules 4 unless GGC_RA3_WEAPON_INCOMPAT_MOD_OLD=1 */
 static Bool ra3IncompatModOn()
 {
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	       !( GGC_LOGIC_ENV("GGC_RA3_WEAPON_INCOMPAT_MOD_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON_INCOMPAT_MOD_OLD")[0] == '1' );
 }
 
@@ -320,13 +320,13 @@ void RA3Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags ext
 
 	// (OpenCNC) a Red Alert 3 object's attribute modifiers: DAMAGE_MULT, RATE_OF_FIRE (no less than 1%: delays are
 	// divided by it), RANGE
-	if (const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(source))
+	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(source))
 	{
-		const Real rof = pool->multiplier(RA3AttributeModifierPool::RATE_OF_FIRE);
-		bonus.setField(WeaponBonus::DAMAGE, bonus.getField(WeaponBonus::DAMAGE) * pool->multiplier(RA3AttributeModifierPool::DAMAGE_MULT));
+		const Real rof = pool->multiplier(SageAttributeModifierPool::RATE_OF_FIRE);
+		bonus.setField(WeaponBonus::DAMAGE, bonus.getField(WeaponBonus::DAMAGE) * pool->multiplier(SageAttributeModifierPool::DAMAGE_MULT));
 		// OpenCNC (rules 4, E92 11-30, AM-5: 6F8FE0, E2) no least rate of fire: 0 makes the delays 0 frames (getRA3Frames).
 		// GGC_RA3_ATTRMOD_ZERO_OLD=1: no less than 1 %, as before
-		const Bool ra3Zero = RA3AttributeModifierPool::zeroOn();
+		const Bool ra3Zero = SageAttributeModifierPool::zeroOn();
 		bonus.setField(WeaponBonus::RATE_OF_FIRE, bonus.getField(WeaponBonus::RATE_OF_FIRE) * (rof < 0.01f && !ra3Zero ? 0.01f : rof));
 		// OpenCNC (rules 4, E101 11-30, AM-3; 6F9260 -> 4D7410, E1) a weapon with IncompatibleAttributeModifier: its RANGE fold
 		// leaves out the records of those modifiers' Category (the two anti-air _Aircraft weapons: AttributeModifier_Garrisoned,
@@ -338,15 +338,15 @@ void RA3Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags ext
 			std::vector<Int> categories;
 			for (const AsciiString &name : incompatible)
 			{
-				const Int category = RA3AttributeModifierPool::modifierCategory(name);
+				const Int category = SageAttributeModifierPool::modifierCategory(name);
 				if (category >= 0)
 					categories.push_back(category);
 			}
 			bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) *
-			               pool->multiplier(RA3AttributeModifierPool::RANGE, categories));
+			               pool->multiplier(SageAttributeModifierPool::RANGE, categories));
 		}
 		else
-			bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) * pool->multiplier(RA3AttributeModifierPool::RANGE));
+			bonus.setField(WeaponBonus::RANGE, bonus.getField(WeaponBonus::RANGE) * pool->multiplier(SageAttributeModifierPool::RANGE));
 	}
 	// 6F9260's other step, for one with no pool too: times UnitAISettings' GarrisonedRangeMultiplier inside a garrison
 	if (source != nullptr)
@@ -357,7 +357,7 @@ void RA3Weapon::computeBonus(const Object *source, WeaponBonusConditionFlags ext
 /*static*/ Bool RA3Weapon::ra3FireMoveOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREMOVE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -377,7 +377,7 @@ Bool RA3Weapon::ra3MoveGateBlocks(const Object *owner) const
 static Bool ra3InterleaveOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INTERLEAVE_NEXTFRAME_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (E201) the owner's own weapon, Red Alert 3's times, in a weapon set with AllowInterleavedFiring (NoInterleavedFiring not set: the
@@ -457,13 +457,13 @@ Bool RA3Weapon::ra3PickSkipsEmpty() const
 /*static*/ Bool RA3Weapon::ra3WeaponStateOoaOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_OOA_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /*static*/ Bool RA3Weapon::ra3AmmoPickOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_AMMO_PICK_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /*static*/ Bool RA3Weapon::ra3InterleavePickOn()
@@ -477,7 +477,7 @@ Bool RA3Weapon::ra3PickSkipsEmpty() const
 /*static*/ Bool RA3Weapon::ra3FireMcAfter(const Object *owner)
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRE_MC_AFTER_OLD");
-	return owner != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') &&
+	return owner != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') &&
 		OpenCNCRules::ruleSetOf(owner) == OpenCNCRules::RULESET_RA3;
 }
 
@@ -485,7 +485,7 @@ Bool RA3Weapon::ra3PickSkipsEmpty() const
 /*static*/ Bool RA3Weapon::ra3ReacquireOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_REACQUIRE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 // OpenCNC (rules 4, E145 12-04, WPN-2) the weapon firing now (privateFireWeapon, around its fireWeaponTemplate)
@@ -531,13 +531,13 @@ Bool RA3Weapon::ra3TakeAim(const Object *victim, Coord3D &local, Bool &fixed) co
 /*static*/ Bool RA3Weapon::ra3ChargeOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHARGE_WEAPON_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /*static*/ Bool RA3Weapon::ra3ChargeScalarOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHARGE_SCALAR_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 // OpenCNC (rules 4, E145 12-04, BHR-2) the shot's multiplier (privateFireWeapon, around its fireWeaponTemplate)
@@ -569,7 +569,7 @@ static Bool s_ra3ScenarioLoadedClips = FALSE;
 /*static*/ Bool RA3Weapon::ra3DrawEnterOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_WEAPON_DRAW_ENTER_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /*static*/ Bool RA3Weapon::ra3ReloadStopsOn()
@@ -581,7 +581,7 @@ static Bool s_ra3ScenarioLoadedClips = FALSE;
 /*static*/ Bool RA3Weapon::ra3ToggleFireCutOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_FIRE_CUT_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (E203) GGC_RA3_DRAW_ENTER_LOG=1: [drawenter] lines (prints only)
@@ -637,7 +637,7 @@ static Bool s_ra3ParkedEntering = FALSE;
 /*static*/ Bool RA3Weapon::ra3AbilityPostTargetExactOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 UnsignedInt RA3Weapon::ra3ParkedReadyDueFrame() const
@@ -691,9 +691,9 @@ Bool RA3Weapon::ra3RequestHeld(const Object *owner) const
 	// turret may hold none now: given up, or the unit idle and the slot's own look). Before: the first turret's target, so a
 	// RELOAD_WHEN_ATTACK_STOPS clip (the Shogun's) reloaded after one shot. STAND-IN: the turret's target for the slot's request.
 	// GGC_RA3_SLOT_TURRET_DROP_OLD=1 and GGC_RA3_SLOT_TURRET_SCAN_OLD=1 both: as before
-	if (RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HasSlotTurretFor(m_wslot) && (TurretAI::ra3DropOn() || TurretAI::ra3ScanOn()))
+	if (RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3HasSlotTurretFor(m_wslot) && (RA3TurretAI::ra3DropOn() || RA3TurretAI::ra3ScanOn()))
 	{
-		const TurretAI *ra3St = RA3AIUpdateInterface::fromAI(ai)->ra3SlotTurretFor(m_wslot);
+		const RA3TurretAI *ra3St = RA3AIUpdateInterface::fromAI(ai)->ra3SlotTurretFor(m_wslot);
 		return ra3St != nullptr && ra3St->ra3HoldsTarget();
 	}
 	const WhichTurretType t = ai->getWhichTurretForWeaponSlot(m_wslot, nullptr);
@@ -778,14 +778,14 @@ void RA3Weapon::ra3EnterAfterFire(const Object *owner)
 /*static*/ Bool RA3Weapon::ra3InstantClipOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_INSTANT_CLIP_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool RA3Weapon::ra3ToggleReloadOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_RELOAD_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -820,7 +820,7 @@ void RA3Weapon::ra3EnterAfterFire(const Object *owner)
 /*static*/ Bool RA3Weapon::ra3SyncAmmoOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SYNC_AMMO_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 void RA3Weapon::ra3SyncAmmoFrom(const Object *owner, const RA3Weapon &before)
@@ -844,7 +844,7 @@ void RA3Weapon::ra3SyncAmmoFrom(const Object *owner, const RA3Weapon &before)
 /*static*/ Bool RA3Weapon::ra3WeaponCacheOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPON_CACHE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /*static*/ Bool RA3Weapon::ra3WeaponCacheFor(const Object *obj)
@@ -967,21 +967,21 @@ void RA3Weapon::setClipPercentFull(Real percent, Bool allowReduction)
 /// GGC_RA3_HOLD_RELOAD_OLD=1: not, as before
 static Bool ra3HoldReloadOn()
 {
-	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_HOLD_RELOAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLD_RELOAD_OLD")[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_HOLD_RELOAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLD_RELOAD_OLD")[0] == '1' );
 }
 
 /// OpenCNC (rules 4, result-A package 2 B; R40A-4 / R41B-2) a FORCE_EMPTY_ENTIRE_CLIP weapon's shot makes its unit busy for
 /// its Fire. GGC_RA3_EMPTY_CLIP_HOLD_OLD=1: not, as before
 static Bool ra3EmptyClipHoldOn()
 {
-	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_EMPTY_CLIP_HOLD_OLD") && GGC_LOGIC_ENV("GGC_RA3_EMPTY_CLIP_HOLD_OLD")[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_EMPTY_CLIP_HOLD_OLD") && GGC_LOGIC_ENV("GGC_RA3_EMPTY_CLIP_HOLD_OLD")[0] == '1' );
 }
 
 /// OpenCNC (rules 4, E103 11-30, the ability leftovers package AP2-3; R42A-10) every clip's reload with R > 0 frames puts status
 /// 15 IS_RELOADING_WEAPON on its unit. GGC_RA3_RELOAD15_ALL_OLD=1: only a HoldDuringReload weapon's, as before
 static Bool ra3Reload15AllOn()
 {
-	return Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_RELOAD15_ALL_OLD") && GGC_LOGIC_ENV("GGC_RA3_RELOAD15_ALL_OLD")[0] == '1' );
+	return RA3Pathfinder::ra3Rules4Game() && !( GGC_LOGIC_ENV("GGC_RA3_RELOAD15_ALL_OLD") && GGC_LOGIC_ENV("GGC_RA3_RELOAD15_ALL_OLD")[0] == '1' );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1426,7 +1426,7 @@ static Bool ra3FinishIgnoresRange()
 /*static*/ Bool RA3Weapon::ra3ShotNoRangeOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOT_NORANGE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Int s_ra3KeepRange = 0;	// (E251, SHOT_NORANGE) RA3KeepRangeScope's count (not saved: within one call)
@@ -1640,7 +1640,7 @@ Bool RA3Weapon::privateFireWeapon(
 		const Real ra3ScalarBefore = s_ra3FireScalar;
 		s_ra3FireScalar = ra3Scalar;
 		// OpenCNC (rules 4, Phase 1B-2: WeaponTemplate::RevealShroudOnFire, 0x75A5D0 -> 0x6FBA90 -> 0x839170 -> 0x992EC0, E1/E2)
-		if (!isProjectileDetonation && TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (!isProjectileDetonation && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(GGC_LOGIC_ENV("GGC_RA3_REVEAL_SHROUD_FIRE_OLD") && GGC_LOGIC_ENV("GGC_RA3_REVEAL_SHROUD_FIRE_OLD")[0] == '1') &&
 			ra3Template()->isRA3RevealShroudOnFire() && sourceObj && victimObj && sourceObj->getRelationship(victimObj) == ENEMIES)
 		{
@@ -1912,19 +1912,19 @@ void RA3Weapon::ra3NoteRequest() const
 Bool RA3Weapon::ra3TargetSyncOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_WEAPON_TARGETSYNC_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3Weapon::ra3PrefireStatusOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_STATUS_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && RA3AIUpdateInterface::ra3FiringStatusOn();
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && RA3AIUpdateInterface::ra3FiringStatusOn();
 }
 
 Bool RA3Weapon::ra3PreAttackRofOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_ROF_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (E202) GGC_RA3_TARGETSYNC_LOG=1: [tsync] lines (prints only)
@@ -2049,7 +2049,7 @@ struct Ra3PreFirePointScope
 Bool RA3Weapon::ra3PointPreFireOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_POINT_PREFIRE_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3Weapon::rauPointPreFireOn() const
@@ -2066,7 +2066,7 @@ Bool RA3Weapon::ra3PreAttackWeaponOn() const
 	if (rauPointPreFireOn())
 		return TRUE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PREATTACK_WEAPON_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
 
@@ -2120,7 +2120,7 @@ void RA3Weapon::preFireWeaponAt( const Object *source, const Coord3D *pos )
 Bool RA3Weapon::ra3LosPreFireCancelOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOS_PREFIRE_CANCEL_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 /// (E221) GGC_RA3_UNIT_LOS_SHOT_LOG=1 (E200's): the [losshot] line of the mark too (prints only)
@@ -2153,7 +2153,7 @@ Bool RA3Weapon::ra3PreFireCmdClearOn()
 Bool RA3Weapon::ra3PreFireAbortOn()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_ABORT_OLD");
-	return Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3Weapon::ra3RequestedAt( UnsignedInt f ) const
@@ -2437,7 +2437,7 @@ void RA3Weapon::preFireWeapon( const Object *source, const Object *victim )
 Bool RA3Weapon::ra3PreFirePerTargetSetOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_PREFIRE_PERTARGET_SET_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Int RA3Weapon::ra3ShotsAtTarget( const Object *victim, const Coord3D *pos ) const
@@ -2587,7 +2587,7 @@ static void ra3SlotFirePoint( const Object *launcher, WeaponSlotType wslot, cons
 static Bool ra3LaunchTurretOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_LAUNCH_TURRET_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------

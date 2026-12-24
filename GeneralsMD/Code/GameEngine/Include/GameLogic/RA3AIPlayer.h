@@ -22,8 +22,8 @@
 //
 // In Red Alert 3 mode every computer player is one (Player::setPlayerType). It is part of the logic: it reads the
 // game's state and acts on the logic directly, the same on every machine (its random choices are the logic's), so a
-// network game or a replay needs nothing from it. What it plays by comes from its slot (GameSlot::getRA3AILevel,
-// getRA3AIPersonality, in the game's slot list: replays have it):
+// network game or a replay needs nothing from it. What it plays by comes from its slot (GameSlot::getAILevel,
+// getAIPersonality, in the game's slot list: replays have it):
 //   - the difficulty (easy, medium, hard, brutal): which of the personality's states, openings, caps ... it uses;
 //   - the personality (AIPersonalityDefinition; none: one of its side's skirmish personalities, at random).
 // Only a slot with them makes one (a test scenario's computer players, a game recorded before R8 keep the engine's
@@ -59,7 +59,7 @@ class TeamPrototype;
 class ThingTemplate;
 class Waypoint;
 
-#include "GameLogic/AIPlayer.h"
+#include "GameLogic/SkirmishAI.h"
 #include "GameLogic/RA3AIData.h"
 
 #include <map>
@@ -117,33 +117,21 @@ Real reachOf(const AbilityDef &a);
 Bool attackViewBlocked(Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker);
 }
 
-class RA3AIPlayer : public AIPlayer
+class RA3AIPlayer : public SkirmishAI
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3AIPlayer, "RA3AIPlayer" )
 
 public:
 	RA3AIPlayer( Player *p );
 
-	/// a player whose slot has a Red Alert 3 AI's difficulty (GameSlot::getRA3AILevel): Player::setPlayerType makes it
-	/// one of these (the others keep the engine's AI, which does nothing with Red Alert 3's factions)
+	/// a player whose slot has a Red Alert 3 AI's difficulty (GameSlot::getAILevel): SkirmishAI::create makes one of
+	/// these for it, beside the engine's AI (the others have only that one)
 	static Bool wantedFor( const Player *p );
 
-	// AIPlayer
+	// SkirmishAI (what it plays by is read from its slot at its first update: the game's objects are there then)
 	virtual void update() override;
-	virtual void newMap() override;
 	virtual void onUnitProduced( Object *factory, Object *unit ) override;
 	virtual void onStructureProduced( Object *factory, Object *structure ) override;
-	virtual Bool isSkirmishAI() override { return TRUE; }
-	virtual Player *getAiEnemy() override { return nullptr; }
-	// (Zero Hour's scripted AI: not for Red Alert 3's)
-	virtual void buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBuild ) override {}
-	virtual void buildAIBaseDefense( Bool flank ) override {}
-	virtual void buildAIBaseDefenseStructure( const AsciiString &thingName, Bool flank ) override {}
-	virtual void buildSpecificAIBuilding( const AsciiString &thingName ) override {}
-	virtual void recruitSpecificAITeam( TeamPrototype *teamProto, Real recruitRadius ) override {}
-	virtual Bool checkBridges( Object *unit, Waypoint *way ) override { return FALSE; }
-	virtual void repairStructure( ObjectID structure ) override {}
-	virtual void selectSkillset( Int skillset ) override {}
 
 	/// it plays (FALSE: a passive player, or not started yet)
 	Bool isActive() const { return m_personality != nullptr; }
@@ -221,7 +209,8 @@ public:
 	void setAllEnemyPriorities( Int priority );
 	void clearAllEnemyPriorities();
 	void setFavoredEnemy( Int playerIndex );
-	void useAutomaticEnemyPriorityScheme();
+	void useAutomaticEnemyPriorityScheme( Int mode = -1 );	///< the mode: ra3EnemyModeOf (-1: the personality's)
+	static Int ra3EnemyModeOf( const char *scheme );	///< (583EA0) -1: no such scheme
 	void useDefaultEnemyPriorityScheme();
 	Bool hasScriptedEnemyPriorities() const { return m_ra3ScriptedEnemyOverride; }
 	void setConsiderEnemyWhenBuilding( Int playerIndex, Bool consider );
@@ -263,6 +252,8 @@ protected:
 	virtual void loadPostProcess() override;
 
 private:
+	Player *m_player;		///< the player it plays
+
 	/// what it knows of the game while its states are scored (rebuilt each time)
 	struct Seen
 	{
@@ -603,7 +594,7 @@ private:
 		std::vector<Team> teams;
 	};
 	std::vector<Operation> m_ops;
-	/// OpenCNC (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset and rules 4 (Pathfinder::ra3Rules4Game)
+	/// OpenCNC (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset and rules 4 (RA3Pathfinder::ra3Rules4Game)
 	static Bool microStateNew();
 	/// OpenCNC (rules 4, E152 12-05, package 8B) the combat states' switches (each: rules 4 and its GGC_RA3_AI_MICRO_*_OLD not 1):
 	/// COMBAT, CLEANUP, SIEGE, GATHER, ALPHA_STRIKE's rules, the strength ratio, the query
@@ -673,6 +664,8 @@ private:
 	UnsignedInt ra3EnemyScore( Player *p, Int mode ) const;
 	/// (E259) 8BD690's / 8BD910's test: an enemy player still in play (not itself, not the neutral one, not "PlyrCreeps")
 	Bool ra3EnemyValid( const Player *p ) const;
+	void ra3ScriptEnemy( Int playerIndex, Int score );	///< (8BDB50) a script's score for one player of the table
+	void ra3SyncScriptedPriorities();	///< the scripted scores and the target players, as the table has them
 	std::vector<Int> m_enemies;			///< the enemy players (indexes), the first the ones it goes for first
 	Int m_primaryEnemies;				///< how many of them are first
 	UnsignedInt m_nextStrategy;			///< when the strategy is looked at next

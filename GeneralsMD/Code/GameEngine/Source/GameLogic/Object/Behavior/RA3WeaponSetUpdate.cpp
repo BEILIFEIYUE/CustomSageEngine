@@ -23,6 +23,7 @@
 #include "GameLogic/Module/RA3WeaponSetUpdate.h"
 
 #include "Common/Player.h"
+#include "Common/RA3Player.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/RA3PlayerTechManager.h"
@@ -173,8 +174,8 @@ Bool RA3WeaponSetUpdate::resetUpgrade( const RA3UpgradeMaskType &keyMask )
 	// Current weapon upgrade was removed: check if any other weapon upgrade is still active
 	Object *obj = getObject();
 	RA3UpgradeMaskType remaining = RA3ObjectExtension::completedUpgrades(obj);
-	if (obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getRA3PlayerTechManager() != nullptr)
-		remaining.set(obj->getControllingPlayer()->getRA3PlayerTechManager()->getCompletedUpgradeMask());
+	if (obj->getControllingPlayer() != nullptr && RA3Player::techManagerOf(obj->getControllingPlayer()) != nullptr)
+		remaining.set(RA3Player::techManagerOf(obj->getControllingPlayer())->getCompletedUpgradeMask());
 	remaining.clear(keyMask);
 
 	Int fallback = 0;

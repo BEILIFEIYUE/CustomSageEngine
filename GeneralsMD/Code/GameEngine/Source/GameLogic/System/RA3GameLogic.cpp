@@ -1,0 +1,954 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// FILE: RA3GameLogic.cpp
+// Desc: Red Alert 3's part of the game logic (RA3GameLogic.h)
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "Common/RA3Game.h"
+#include "GameLogic/RA3OrderChain.h"
+#include "GameLogic/SageFsm.h"
+#include "GameLogic/RA3Formation.h"
+#include "Common/TestSkirmish.h"
+#include "Common/AudioAffect.h"
+#include "Common/AudioHandleSpecialValues.h"
+#include "Common/BuildAssistant.h"
+#include "Common/CRCDebug.h"
+#include "Common/FramePacer.h"
+#include "Common/GameAudio.h"
+#include "Common/GameEngine.h"
+#include "Common/GameLOD.h"
+#include "Common/GameState.h"
+#include "Common/GameUtility.h"
+#include "Common/INI.h"
+#include "Common/LatchRestore.h"
+#include "Common/MapObject.h"
+#include "Common/MultiplayerSettings.h"
+#include "Common/OSDisplay.h"
+#include "Common/PerfStats.h"
+#include "Common/PerfTimer.h"
+#include "Common/Player.h"
+#include "Common/RA3Player.h"
+#include "Common/PlayerList.h"
+#include "Common/PlayerTemplate.h"
+#include "GameLogic/RA3PlayerTemplate.h"
+#include "GameLogic/RA3Scripts.h"
+#include "Common/Radar.h"
+#include "Common/OpenCNCRules.h"
+#include "Common/RA3GlobalSettings1C.h"
+#include "Common/SageGame.h"
+#include "Common/LogicSwitch.h"
+#include "Common/RandomValue.h"
+#include "GameLogic/RA3Orders.h"	// (AI timing package) the AI players' waiting orders
+#include "Common/Recorder.h"
+#include "Common/StatsCollector.h"
+#include "Common/ThingFactory.h"
+#include "Common/Team.h"
+#include "Common/ThingTemplate.h"
+#include "GameClient/DebugMode.h"
+#include "GameClient/Water.h"
+#include "GameClient/Snow.h"
+#include "Common/WellKnownKeys.h"
+#include "Common/Xfer.h"
+#include "Common/XferCRC.h"
+#include "Common/XferSave.h"
+#include <algorithm>
+#include "Common/XferDeepCRC.h"
+#include "Common/GameSpyMiscPreferences.h"
+#include "GameClient/ControlBar.h"
+#include "GameClient/Drawable.h"
+#include "GameClient/GameClient.h"
+#include "GameClient/GameText.h"
+#include "GameClient/GUICallbacks.h"
+#include "GameClient/InGameUI.h"
+#include "GameClient/LookAtXlat.h"
+#include "GameClient/LoadScreen.h"
+#include "GameClient/MapUtil.h"
+#include "GameClient/Mouse.h"
+#include "GameClient/ParticleSys.h"
+#include "GameClient/TerrainVisual.h"
+#include "GameClient/View.h"
+#include "GameClient/CampaignManager.h"
+#include "GameClient/GameWindowTransitions.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
+#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
+#include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
+#include "GameLogic/CaveSystem.h"
+#include "GameLogic/CrateSystem.h"
+#include "GameLogic/FPUControl.h"
+#include "GameLogic/Locomotor.h"
+#include "GameLogic/Object.h"
+#include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
+#include "GameLogic/Module/PhysicsUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/CreateModule.h"
+#include "GameLogic/Module/DestroyModule.h"
+#include "GameLogic/Module/OpenContain.h"
+#include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
+#include "GameLogic/Module/RA3EjectPassengersUpdate.h"
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the shields' frame work
+#include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
+#include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Module/RA3SpawnBehavior.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
+#include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/RA3DOTManager.h"
+#include "GameLogic/RA3ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
+#include "GameLogic/RA3PlayerTechManager.h"
+#include "GameLogic/RA3CrushRules.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
+#include "GameLogic/PartitionManager.h"
+#include "GameLogic/PolygonTrigger.h"
+#include "GameLogic/ScriptActions.h"
+#include "GameLogic/ScriptConditions.h"
+#include "GameLogic/ScriptEngine.h"
+#include "GameLogic/SidesList.h"
+#include "GameLogic/VictoryConditions.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/GhostObject.h"
+#include "Common/DataChunk.h"
+#include "GameLogic/Scripts.h"
+#include "GameNetwork/GameSpy/BuddyThread.h"
+#include "GameNetwork/GameSpy/PeerDefs.h"
+#include "GameNetwork/GameSpy/ThreadUtils.h"
+#include "GameNetwork/GameInfo.h"
+#include "GameNetwork/LANAPICallbacks.h"
+#include "GameNetwork/NetworkInterface.h"
+#include "GameNetwork/GameSpy/PersistentStorageThread.h"
+#include "Lib/Profile.h"
+#include "Common/UnitTimings.h" //Contains the DO_UNIT_TIMINGS define jba.
+#include "GameLogic/RA3Weapon/RA3Weapon.h"
+#include "GameLogic/RA3Weapon/RA3WeaponSet.h"
+#include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
+#include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
+#include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
+#include "GameLogic/RA3Object/RA3ObjectExtension.h"
+#include "../../GameEngineDevice/Include/W3DDevice/GameClient/Module/W3DModelDraw.h"
+#include "GameLogic/GameLogic.h"
+#include "GameLogic/RA3GameLogic.h"
+
+DECLARE_PERF_TIMER(RA3GameLogic_updates)
+
+RA3GameLogic *RA3GameLogic::s_instance = nullptr;
+
+//-------------------------------------------------------------------------------------------------
+GameLogicExtension *GameLogicExtension::create()
+{
+	if (TheGlobalData && TheGlobalData->m_ra3Only)
+		return NEW RA3GameLogic;
+	return NEW GameLogicExtension;
+}
+
+//-------------------------------------------------------------------------------------------------
+GameLogicExtension &GameLogicExtension::current()
+{
+	static GameLogicExtension s_zeroHour;
+	return TheGameLogic && TheGameLogic->getExtension() ? *TheGameLogic->getExtension() : s_zeroHour;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3GameLogic::RA3GameLogic()
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		m_spellBookID[i] = INVALID_ID;
+	s_instance = this;
+}
+
+//-------------------------------------------------------------------------------------------------
+RA3GameLogic::~RA3GameLogic()
+{
+	s_instance = nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::reset()
+{
+	RA3Game::reset();
+	RA3OrderChain::reset();	// OpenCNC (S3-1)
+	RA3Formation::reset();	// OpenCNC (IDA round 13)
+	RA3BuildabilityGrid::resetCreated();
+	RA3Suppression::reset();	// OpenCNC (rules 4, E138 12-01, NBM-3)
+	RA3Crush::resetPending();	// OpenCNC (rules 4, E138 12-01, NBM-2)
+	RA3ExperienceTracker::resetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
+	if (TheRA3DOTManager)
+		TheRA3DOTManager->reset();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::resetObjects()
+{
+	RA3GlobalSettings1C::clearObjectRegistry();
+	RA3EjectPassengersUpdate::clearOrphanedFlights();
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, IDA round 25 C (a)): Red Alert 3's update order (the phase arrays) for this game, with Red Alert 3's
+// rule set and the full rules 4 (the new physics and the state machines: physics alone made t12_head worse); fixed now, before any object is registered. GGC_RA3_UPDATE_ORDER_OLD=1: the heap
+void RA3GameLogic::onGameRules( Bool nothingRegistered )
+{
+	const Bool orderOld = GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD")[0] == '1';
+	clearUpdates();
+	m_updateOrder = !orderOld && OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS)
+		&& OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE) && nothingRegistered;
+}
+
+// ------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E131 2026-12-01, SD-3 / R44A-2 of claude_docs/r44_result_A.md 2 (a), seed_1130.md 3.2 / 4.2): Red Alert 3's
+/// start draws (61BBB0: 613160 the start positions first, then 61B770 the factions and colours; E2; t44s E3: t22d-2 one start
+/// and six of its commentator's, then two colours of 7; t23 the commentator's start, three colours): no draws thrown away
+/// before a random faction (CE2FCC is read by the recorder only, E2); each inline draw the word % n (a draw for n = 1 too);
+/// every occupied slot's random colour (the commentator's, an observer's, too: the colours of the data, Red Alert 3's 7).
+/// GGC_RA3_START_DRAWS_OLD=1: as before (the colours first, the draws thrown away)
+Bool RA3GameLogic::positionsBeforeSides() const
+{
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_START_DRAWS_OLD");
+	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+}
+
+/// each inline draw the word % n (61BA1B the faction: % 1001 % the list's length, the list ours, STAND-IN, E0; 61BB42 the
+/// colour, t44s E3: 7; 613715 / 6137F3 the position)
+Int RA3GameLogic::randomStartIndex( Int count ) const
+{
+	return positionsBeforeSides() ? GetGameLogicRandomModulo( count, __FILE__, __LINE__ ) : GameLogicExtension::randomStartIndex( count );
+}
+
+/// (the original's order: 61BBB0: 613160, then 61B770) then an original replay scenario's known results
+void RA3GameLogic::onStartDrawn( GameInfo *game )
+{
+	RA3Game::checkStartDraws( game );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// the map's assets (its terrain textures are read with the map)
+void RA3GameLogic::beforeMapLoad( const AsciiString &mapName )
+{
+	RA3Game::loadMapAssets( mapName );
+}
+
+/// the definitions of the objects the map places
+void RA3GameLogic::afterMapLoad( const AsciiString &mapName )
+{
+	RA3Game::prepareMap( mapName );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** OpenCNC (Red Alert 3, 2026-11-04): the map's start as the original's. The order: IDA round 19 reader B 19.5.2 (E1:
+	* 623E40 -> 6234A0 -> 616AF0, 83BF50, 616D60, 616E40); the counts: claude_docs/test13_ids.md (the construction yards'
+	* ObjectIDs on five maps, E3). The IDs go, one at a time, from the first free one:
+	* (1) the bridges, 9 + n each, in the map file's order (RA3BridgeBuilderBehavior::buildAll, 616AF0; n:
+	*     GGC_RA3_BRIDGE_NSEG);
+	* (2) the map's objects with KindOf WALK_ON_TOP_OF_WALL (616390 from 616AF0's end);
+	* (3) each player's PlayerSpellBook (83BF50 / 83B430: one per player whose template names one; not an observer). Ours
+	*     is made later, with his construction yard (placeNetworkBuildingsForPlayer, at his start), with the ID kept for it
+	*     here; one that cannot be made leaves its ID unused;
+	* (4) the rest of the map's objects (616390 from 616D60), in the file's order. 616390's rule: every one with a
+	*     template is an object but a road's points (flags 6), a BRIDGE, an OPTIMIZED_PROP (a prop) and an
+	*     OPTIMIZED_SOUND (the ambient sounds, Amb_*: a drawable without an object, which plays the sound as the object's
+	*     did) unless the map gives it a sound of its own (objectSoundAmbient, a string: read as the original's CB0728,
+	*     inferred); not done, rare: SHRUBBERY dropped by an option in some single-player games (v58), a map property's bit
+	*     (CB0898, key unknown), an object of an absent Player_ slot without NEVER_CULL_FOR_MP (none on test13's maps);
+	* (5) GameInfo[29]'s object (unknown; none on test13's maps): not done;
+	* (6) the construction yards, in the slots' order.
+	* Red Alert 3's rule set; GGC_RA3_MAPOBJ_OLD=1: as before (no IDs kept; the map's objects by the Generals branches) */
+//-------------------------------------------------------------------------------------------------
+static Bool mapStartRule()
+{
+	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MAPOBJ_OLD") && GGC_LOGIC_ENV("GGC_RA3_MAPOBJ_OLD")[0] == '1';
+	return !old && OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3;
+}
+
+void RA3GameLogic::beforeMapObjects( Bool loadingSaveGame )
+{
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		m_spellBookID[i] = INVALID_ID;
+	m_idStart = m_idBridges = m_idWalls = m_idBooks = m_idMapObjects = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+	m_sounds = m_soundObjects = m_props = m_propsWereObjects = 0;
+
+	// OpenCNC (Red Alert 3, bridges, commit 2): Red Alert 3's bridges from the map's bridge points (616AF0) with the rules'
+	// "bridge", before the ordinary map objects (GGC_RA3_BRIDGE_AFTER=1: after them, below); not when loading a save (the
+	// original's 6234A0 neither: the save has them)
+	if (!loadingSaveGame && RA3BridgeBuilderBehavior::buildsBridges() && !RA3BridgeBuilderBehavior::buildsAfterMapObjects())
+		RA3BridgeBuilderBehavior::buildAll(FALSE);
+	m_idBridges = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::onStartObjectMade( Object *obj, Player *owner )
+{
+	if (RA3ObjectExtension::purchasePriceOn() && owner != nullptr)
+		RA3ObjectExtension::setPurchasePrice(obj, (Real)obj->getTemplate()->calcCostToBuild(owner));
+}
+
+/// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP: R48C-19 / R48C-20, claude_docs r48 result C, second part, 6-3) the original makes the map's
+/// objects (616390) and the start buildings (605240) with status 134 LOADED_FROM_MAP in their initial status mask (the construction 7C1C90
+/// copies it in, 7C21B6, E2), then runs each module's build interface vt+8 (727270): SpawnBehavior's 6E53B0 wakes a SpawnOnUnpack
+/// spawner of such an object at now + trunc(15 x InitialDelay) (E1). Ours: Red Alert 3's status set (RA3WeaponStatuses: not in the CRC,
+/// saved) where GameLogic makes the object from the map's object (the bridge-like pass and the main pass, before the build-complete
+/// loop: 727270's place) and on the start yard (placeNetworkBuildingsForPlayer), then its SpawnOnUnpack spawners woken
+/// (SpawnBehavior::ra3WakeLoadedFromMap). Not on what a scenario, a builder, an OCL or a script makes, nor the bridges from the bridge
+/// points (616AF0, E0), the spell book or the start units (E0). Its readers: RA3Construction's ra3UnpackHeld (758F70 / 775270: the
+/// unpack neither begins nor finishes; ours never begins on these, no change), 6E53B0 (made before their first update: no change).
+/// Not read: 4F6490's BLOCKED areas (R50-12, r50_result_D: only BaseOreNode has one, and its StructureUnpackUpdate's finish 6F71C0 -> 4F6880
+/// registers it whatever 134: RA3Construction blocksCells agrees), the powers' charge start (R50-12: 737EC0 at the waking with 134, 737EE0
+/// at the finish without it, one start each, 720300 the same: ours the constructor, a building put down at its finish, E248 12-13
+/// BUILT_POWER_CHARGE).
+/// GGC_RA3_LOADED_FROM_MAP_OLD=1 (and rules 2 / 3, Generals): none of it, as before
+void RA3GameLogic::onLoadedFromMap( Object *obj )
+{
+	if (obj == nullptr || !RA3Pathfinder::ra3Rules4Game())
+		return;
+	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOADED_FROM_MAP_OLD");
+	if (old != nullptr && old[0] == '1')
+		return;
+	RA3WeaponStatuses::set(obj, "LOADED_FROM_MAP", TRUE);
+	RA3SpawnBehavior::wakeLoadedFromMap(obj, TheGameLogic->getFrame());
+}
+
+/// (3): one ID for each player (an occupied slot, not an observer's) whose template names a spell book we have, in the
+/// slots' order
+void RA3GameLogic::reserveSpellBookIDs()
+{
+	m_idWalls = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+	if (TheGameInfo != nullptr && mapStartRule())
+	{
+		for (Int i = 0; i < MAX_SLOTS; ++i)
+		{
+			GameSlot *slot = TheGameInfo->getSlot(i);
+			if (slot == nullptr || !slot->isOccupied() || slot->getPlayerTemplate() == PLAYERTEMPLATE_OBSERVER)
+				continue;
+			const PlayerTemplate *pt = ThePlayerTemplateStore->getNthPlayerTemplate(slot->getPlayerTemplate());
+			const RA3PlayerTemplate *ra3Pt = (pt && TheRA3PlayerTemplateStore)
+				? TheRA3PlayerTemplateStore->findPlayerTemplateByKey(pt->getNameKey())
+				: nullptr;
+			const AsciiString spellBookName = ra3Pt
+				? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+				: AsciiString::TheEmptyString;
+			if (spellBookName.isNotEmpty() && TheThingFactory->findTemplate(spellBookName, FALSE))
+			{
+				m_spellBookID[i] = TheGameLogic->allocateObjectID();
+				// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3): the original makes the book here (83B430 -> 4D8420; t44s E3: its
+				// draw is the load's first): its draw here; ours, made later with the ID kept, draws none then
+				rollKeptID();
+			}
+		}
+	}
+	m_idBooks = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+}
+
+//-------------------------------------------------------------------------------------------------
+/// with the original's rule the map's objects in two passes, as its 616390 is called twice: the WALK_ON_TOP_OF_WALL ones
+/// (2), the spell books' IDs (3), then the rest (4); one pass otherwise
+Int RA3GameLogic::getMapObjectPasses() const
+{
+	return mapStartRule() ? 2 : 1;
+}
+
+void RA3GameLogic::beginMapObjectPass( Int pass )
+{
+	if (pass == getMapObjectPasses() - 1)
+		reserveSpellBookIDs();
+}
+
+/// (4): an OPTIMIZED_SOUND the map gives a sound of its own (objectSoundAmbient, a string that is not empty) is an object
+/// OpenCNC (diagnosis, 2026-11-04): with the original's rule, which of the map's objects take the Generals branches again
+/// (a tree, prop or fluff the old rule did not make an object of; an ambient sound an object again), to find which of
+/// the new objects changes a scenario. GGC_RA3_MAPOBJ_DIAG=<groups> (comma list: tree, prop, fluff, shrub, amb, all),
+/// GGC_RA3_MAPOBJ_DIAG_NEAR=x,y,r (only those within r of x, y) / _FAR=x,y,r (only those further), GGC_RA3_MAPOBJ_DIAG_NAME=<a
+/// part of the template's name>. Nothing set: none
+static Bool mapObjDiag(const char *group, const ThingTemplate *tt, const Coord3D *pos)
+{
+	static const char *s_groups = getenv("GGC_RA3_MAPOBJ_DIAG");
+	static const char *s_name = getenv("GGC_RA3_MAPOBJ_DIAG_NAME");
+	static const char *s_near = getenv("GGC_RA3_MAPOBJ_DIAG_NEAR");
+	static const char *s_far = getenv("GGC_RA3_MAPOBJ_DIAG_FAR");
+	if (s_groups == nullptr && s_name == nullptr)
+		return FALSE;
+	if (s_groups != nullptr && strstr(s_groups, group) == nullptr && strstr(s_groups, "all") == nullptr)
+		return FALSE;
+	if (s_name != nullptr && strstr(tt->getName().str(), s_name) == nullptr)
+		return FALSE;
+	Real x, y, r;
+	if (s_near != nullptr && sscanf(s_near, "%f,%f,%f", &x, &y, &r) == 3
+		&& (pos->x - x) * (pos->x - x) + (pos->y - y) * (pos->y - y) > r * r)
+		return FALSE;
+	if (s_far != nullptr && sscanf(s_far, "%f,%f,%f", &x, &y, &r) == 3
+		&& (pos->x - x) * (pos->x - x) + (pos->y - y) * (pos->y - y) <= r * r)
+		return FALSE;
+	return TRUE;
+}
+
+static Bool soundOfItsOwn(MapObject *pMapObj)
+{
+	Dict *d = pMapObj->getProperties();
+	if (d == nullptr || d->getType(TheKey_objectSoundAmbient) != Dict::DICT_ASCIISTRING)
+		return FALSE;
+	return d->getAsciiString(TheKey_objectSoundAmbient).isNotEmpty();
+}
+
+/// (4): an ambient sound (OPTIMIZED_SOUND): a drawable without an object at its place, with the map's settings for it
+/// (the sound plays from Drawable::onLevelStart, as an object's drawable's did); no ObjectID
+static Bool createAmbientDrawable(const ThingTemplate *tt, MapObject *pMapObj)
+{
+	Drawable *draw = TheThingFactory->newDrawable(tt);
+	if (draw == nullptr)
+		return FALSE;
+	Coord3D pos = *pMapObj->getLocation();
+	pos.z += TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+	draw->setOrientation(normalizeAngle(pMapObj->getAngle()));
+	draw->setPosition(&pos);
+	Object::updateDrawableValuesFromMapProperties(draw, pMapObj->getProperties());
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (Red Alert 3, 2026-11-04): the original's rule (mapStartRule, (2) and (4)):
+// an object unless its KindOf has OPTIMIZED_PROP (a prop) or OPTIMIZED_SOUND (a drawable without an object,
+// unless the map gives it a sound of its own); the branches below (trees, props, fluff, no trees) are not asked
+GameLogicExtension::MapObjectUse RA3GameLogic::useMapObject( MapObject *mapObject, const ThingTemplate *tt, Int pass, Bool useTrees, Bool forceFluffToProp )
+{
+	if (!mapStartRule())
+		return MAP_OBJECT_BY_KIND;
+	if ((pass == 0) != (tt->isKindOf(KINDOF_WALK_ON_TOP_OF_WALL) != 0))
+		return MAP_OBJECT_SKIPPED;	// (the other pass's)
+	if (RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_OPTIMIZED_SOUND)
+		&& !mapObjDiag("amb", tt, mapObject->getLocation()))
+	{
+		if (!soundOfItsOwn(mapObject))
+		{
+			if (createAmbientDrawable(tt, mapObject))
+				++m_sounds;
+			return MAP_OBJECT_SKIPPED;
+		}
+		++m_soundObjects;
+	}
+	const Bool isObject = !RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_OPTIMIZED_PROP);
+	// (diagnosis: GGC_RA3_MAPOBJ_DIAG*, above soundOfItsOwn) the Generals branches for this one
+	if (isObject)
+	{
+		const Bool fluff = tt->isKindOf(KINDOF_CLEARED_BY_BUILD) && tt->getFenceWidth() == 0.0f;
+		const char *group = (tt->isKindOf(KINDOF_SHRUBBERY) && !useTrees) ? "shrub"
+			: tt->isKindOf(KINDOF_OPTIMIZED_TREE) ? "tree" : tt->isKindOf(KINDOF_PROP) ? "prop"
+			: (fluff && forceFluffToProp) ? "fluff" : nullptr;
+		if (group != nullptr && mapObjDiag(group, tt, mapObject->getLocation()))
+			return MAP_OBJECT_BY_KIND;
+	}
+	return isObject ? MAP_OBJECT_IS_OBJECT : MAP_OBJECT_IS_PROP;
+}
+
+void RA3GameLogic::onMapPropMade( Bool insteadOfObject )
+{
+	if (!mapStartRule())
+		return;
+	++m_props;
+	if (insteadOfObject)
+		++m_propsWereObjects;
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::onMapObjectsMade()
+{
+	// (2026-11-04) Red Alert 3's rule set: the map's start, (1)-(4) (above placeNetworkBuildingsForPlayer)
+	m_idMapObjects = (UnsignedInt)TheGameLogic->getObjectIDCounter();
+	if (OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3)
+		fprintf(stderr, "[ra3ids] %s: bridges %u-%u, wall objects %u-%u, spell books %u-%u, map objects %u-%u (%u); %d props "
+				"(%d of them OPTIMIZED_PROP the old branches made objects of), %d ambient sounds without an object, %d with "
+				"a sound of their own as objects\n", mapStartRule() ? "the original's rule" : "GGC_RA3_MAPOBJ_OLD", m_idStart,
+				m_idBridges - 1u, m_idBridges, m_idWalls - 1u, m_idWalls, m_idBooks - 1u, m_idBooks,
+				m_idMapObjects - 1u, m_idMapObjects - m_idBooks, m_props, m_propsWereObjects, m_sounds,
+				m_soundObjects);
+}
+
+/// OpenCNC (Red Alert 3, bridges, commit 2): GGC_RA3_BRIDGE_AFTER=1: Red Alert 3's bridges after the ordinary map objects
+void RA3GameLogic::afterMapObjects( Bool loadingSaveGame )
+{
+	if (!loadingSaveGame && RA3BridgeBuilderBehavior::buildsBridges() && RA3BridgeBuilderBehavior::buildsAfterMapObjects())
+		RA3BridgeBuilderBehavior::buildAll(TRUE);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::beforeStartingBuilding( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos )
+{
+	// OpenCNC (Red Alert 3, R6.7): the object that holds the player's powers (the secret protocols'), at the start
+	// position, out of reach (it cannot be selected; it cannot die: ImmortalBody)
+	const RA3PlayerTemplate *ra3Pt = (player && RA3Player::techManagerOf(player))
+		? RA3Player::techManagerOf(player)->getPlayerTemplate()
+		: nullptr;
+	const AsciiString spellBookName = ra3Pt
+		? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+		: AsciiString::TheEmptyString;
+	if (spellBookName.isNotEmpty()
+		&& TheThingFactory->findTemplate(spellBookName, FALSE))
+	{
+		// (2026-11-04) with the ID kept for it at the map's start (reserveSpellBookIDs)
+		const ObjectID kept = slotNum >= 0 && slotNum < MAX_SLOTS ? m_spellBookID[slotNum] : INVALID_ID;
+		const ObjectID next = TheGameLogic->getObjectIDCounter();
+		if (kept != INVALID_ID)
+			TheGameLogic->setObjectIDCounter(kept);
+		// OpenCNC (rules 4, E131 12-01, SD-4): its draw came with the kept ID (reserveSpellBookIDs): none now
+		skipNextRoll(kept != INVALID_ID);
+		Object *book = placeObjectAtPosition(slotNum, spellBookName, pos, player, pt);
+		skipNextRoll(FALSE);
+		if (kept != INVALID_ID)
+		{
+			if ((UnsignedInt)TheGameLogic->getObjectIDCounter() != (UnsignedInt)kept + 1)
+				fprintf(stderr, "[ra3ids] player %d's spell book took IDs %u-%u, not just %u\n", (int)slotNum, (unsigned)kept,
+						(unsigned)TheGameLogic->getObjectIDCounter() - 1, (unsigned)kept);
+			TheGameLogic->setObjectIDCounter(next);
+		}
+		if (book)
+		{
+			book->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
+			RA3Player::of(player)->setRA3SpellBook(book->getID());
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::onStartingBuilding( Int slotNum, Object *building )
+{
+	if (OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3)	// (2026-11-04) the map's start, (6)
+		fprintf(stderr, "[ra3ids] slot %d: construction yard %u (%s)\n", (int)slotNum, (unsigned)building->getID(),
+				building->getTemplate()->getName().str());
+	// OpenCNC (rules 4, E169 12-06, pwr47 / PT6-2: claude_docs/pkg_pwr_1206.md; r47_result_D 1: 605240 / 727270 / 7191D0 / 6FB280, E2)
+	// the original counts the start yard's power once (its +0x471 bit 0x20 keeps it from twice; the three factions' yards alike: 50;
+	// the user's reading of the original, 12-06: the Allies' start 50, 150 with a power plant, E3): the count of its team join
+	// (becomingTeamMember: not under construction) taken back, the completion's below kept; packed up, nothing of it is left.
+	// GGC_RA3_START_YARD_POWER_OLD=1: counted twice, as before
+	if (RA3Pathfinder::ra3Rules4Game())
+	{
+		const char *yardPowerOld = GGC_LOGIC_ENV("GGC_RA3_START_YARD_POWER_OLD");
+		if (!(yardPowerOld != nullptr && yardPowerOld[0] == '1'))
+			building->friend_adjustPowerForPlayer(FALSE);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::placeWithoutGameInfo()
+{
+	if (!ThePlayerList)
+		return;
+	// OpenCNC (T1): in single-player/tutorial games (where TheGameInfo is null), create each faction player's
+	// PlayerSpellBook so Top Secret Protocols and scripted special powers work as in original Red Alert 3 (83BF50).
+	Coord3D bookPos;
+	bookPos.x = 10.0f;
+	bookPos.y = 10.0f;
+	bookPos.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(bookPos.x, bookPos.y) : 0.0f;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *player = ThePlayerList->getNthPlayer(i);
+		if (!player || player->isPlayerObserver() || RA3Player::of(player)->getRA3SpellBook() != INVALID_ID)
+			continue;
+		const PlayerTemplate *pt = player->getPlayerTemplate();
+		const RA3PlayerTemplate *ra3Pt = RA3Player::techManagerOf(player)
+			? RA3Player::techManagerOf(player)->getPlayerTemplate()
+			: nullptr;
+		const AsciiString spellBookName = ra3Pt
+			? ra3Pt->getSpellBookForMode(RA3Scripts::hasRA3Scripts())
+			: AsciiString::TheEmptyString;
+		if (!pt || spellBookName.isEmpty())
+			continue;
+		if (!TheThingFactory->findTemplate(spellBookName, FALSE))
+			continue;
+		Object *book = placeObjectAtPosition(i, spellBookName, bookPos, player, pt);
+		if (book)
+		{
+			book->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNSELECTABLE));
+			RA3Player::of(player)->setRA3SpellBook(book->getID());
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::onStartPlaced()
+{
+	RA3GlobalSettings1C::applyMatchSettings();
+}
+
+// OpenCNC (diagnosis, round 25 C (a); prints only): GGC_RA3_UPDATE_ORDER_LOG=<first frame>,<last frame> with
+// GGC_RA3_UPDATE_ORDER_IDS=<id>,<id>... (or <first>-<last>): each update of those objects run in those frames, in its order ("[uorder]")
+static Bool orderLogged( const Object *obj, UnsignedInt frame )
+{
+	static Int s_f0 = -1, s_f1 = -1;
+	static UnsignedInt s_ids[8];
+	static Int s_n = -1;
+	if (s_n < 0)
+	{
+		s_n = 0;
+		const char *f = getenv("GGC_RA3_UPDATE_ORDER_LOG");
+		if (f != nullptr)
+			sscanf(f, "%d,%d", &s_f0, &s_f1);
+		const char *ids = getenv("GGC_RA3_UPDATE_ORDER_IDS");
+		for (const char *p = ids; p != nullptr && *p != 0 && s_n < 8; )
+		{
+			s_ids[s_n++] = (UnsignedInt)atoi(p);
+			p = strchr(p, ',');
+			if (p != nullptr)
+				++p;
+		}
+	}
+	if (s_f0 < 0 || (Int)frame < s_f0 || (Int)frame > s_f1 || obj == nullptr)
+		return false;
+	const char *ids = getenv("GGC_RA3_UPDATE_ORDER_IDS");
+	if (ids != nullptr && strchr(ids, '-') != nullptr)	// a range <first id>-<last id>
+		return (UnsignedInt)obj->getID() >= s_ids[0] && (UnsignedInt)obj->getID() <= (UnsignedInt)atoi(strchr(ids, '-') + 1);
+	for (Int k = 0; k < s_n; ++k)
+		if (s_ids[k] == (UnsignedInt)obj->getID())
+			return true;
+	return false;
+}
+
+/// OpenCNC (rules 4, IDA round 25 C (a), E1): Red Alert 3's update order. Its updates are kept in four phase arrays (the
+/// AI 0, the horde contain 1, the rest 2; 3 empty) and a forever list, appended in the order they come (registration in
+/// the object's module order: 4EE040; a forever one woken: to the end of its phase's array: 4EDEC0); never reordered, an
+/// update's place is where it was put (the heap's place followed its wake frame and the heap's shape). A frame runs the
+/// arrays in turn, each from its start, its size read again each step (one appended in this phase runs in it); one due
+/// and not disabled beyond its mask runs (an object DESTROYED does not: forever, 4F87C9); then the array's forever ones
+/// go to the forever list from its end back (each swapped with the last: 4F8850). A wake between phases is next frame's.
+/// Not mapped: phase 0's split in two (25.5.3); the pathfinding before phase 0 (ours after all); the masks (ours as
+/// before). Saved games: the arrays are rebuilt in the objects' order as they load (a deviation: the original's order is
+/// not saved by us yet)
+void RA3GameLogic::appendUpdate( UpdateModulePtr u, Int a )
+{
+	std::vector<UpdateModulePtr> &arr = a < 0 ? m_forever : m_phase[a];
+	u->friend_setPhaseArray(a < 0 ? -1 : a);
+	u->friend_setIndexInLogic((Int)arr.size());
+	arr.push_back(u);
+}
+
+void RA3GameLogic::removeUpdate( UpdateModulePtr u )
+{
+	const Int a = u->friend_getPhaseArray();
+	const Int i = u->friend_getIndexInLogic();
+	if (a < -1 || i < 0)
+		return;
+	std::vector<UpdateModulePtr> &arr = a < 0 ? m_forever : m_phase[a];
+	if (i >= (Int)arr.size() || arr[i] != u)
+	{
+		RELEASE_CRASH("fatal error! update module array index mismatch.");
+		return;
+	}
+	if (i != (Int)arr.size() - 1)
+	{
+		arr[i] = arr.back();
+		arr[i]->friend_setIndexInLogic(i);
+	}
+	arr.pop_back();
+	u->friend_setIndexInLogic(-1);
+	u->friend_setPhaseArray(-2);
+}
+
+void RA3GameLogic::clearUpdates()
+{
+	for (Int p = -1; p < 4; ++p)
+	{
+		std::vector<UpdateModulePtr> &arr = p < 0 ? m_forever : m_phase[p];
+		for (size_t i = 0; i < arr.size(); ++i)
+		{
+			arr[i]->friend_setIndexInLogic(-1);
+			arr[i]->friend_setPhaseArray(-2);
+		}
+		arr.clear();
+	}
+	m_fireQueue.clear();	// (rules 4, E192 12-07, FIRE_ROUND)
+	RA3WeaponStatuses::clearActive();
+}
+
+void RA3GameLogic::runUpdates( UnsignedInt now, UpdateModulePtr &current )
+{
+	// (rules 4, r30 B item 11 / p2 30.3.7, E1) the original's test: the update runs when every disabled type of the
+	// object is in the module's mask (DisabledTypesToProcess), the subset test (the Generals code's non-retail one);
+	// RETAIL_COMPATIBLE_CRC's "none, or any in common" is Generals'. GGC_RA3_DISABLED_MASK_OLD=1: that, as before
+	const Bool maskOld = GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD")[0] == '1';
+	for (Int p = 0; p < 4; ++p)
+	{
+		if (p == PHASE_NORMAL)
+			RA3BuildabilityGrid::settleCreated(now);	// (new buildings on the sea)
+		std::vector<UpdateModulePtr> &arr = m_phase[p];
+		for (size_t i = 0; i < arr.size(); ++i)
+		{
+			UpdateModulePtr u = arr[i];
+			if (u->friend_getNextCallFrame() > now)
+				continue;
+			UpdateSleepTime sleepLen = UPDATE_SLEEP_NONE;	// disabled: again next frame
+			Object *obj = const_cast<Object *>(u->friend_getObject());
+			DisabledMaskType dis = obj->getDisabledFlags();
+#if RETAIL_COMPATIBLE_CRC
+			if (maskOld ? (!dis.any() || dis.anyIntersectionWith(u->getDisabledTypesToProcess()))
+				: u->getDisabledTypesToProcess().testForAll(dis))
+#else
+			(void)maskOld;
+			if (u->getDisabledTypesToProcess().testForAll(dis))
+#endif
+			{
+				if (obj->isDestroyed())
+					sleepLen = UPDATE_SLEEP_FOREVER;
+				else
+				{
+					if (orderLogged(obj, now))
+						fprintf(stderr, "[uorder] f%u phase %d place %d: %u %s %s at %.1f %.1f %.1f\n", now, p, (int)i, (unsigned)obj->getID(),
+							obj->getTemplate()->getName().str(), u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
+							obj->getPosition()->x, obj->getPosition()->y, obj->getPosition()->z);
+					USE_PERF_TIMER(RA3GameLogic_updates)
+					current = u;
+					const Int64 perfStart = PerfStats::g_modules ? PerfStats::now() : 0;
+					sleepLen = u->update();
+					if (perfStart != 0)
+						PerfStats::moduleUpdate(u->getModuleNameKey(), PerfStats::now() - perfStart);
+					if (sleepLen < 1)
+						sleepLen = UPDATE_SLEEP_NONE;
+					current = nullptr;
+				}
+			}
+			u->friend_setNextCallFrame(now + sleepLen);
+		}
+		for (Int k = (Int)arr.size() - 1; k >= 0; --k)
+		{
+			if (arr[k]->friend_getNextCallFrame() < UPDATE_SLEEP_FOREVER)
+				continue;
+			UpdateModulePtr u = arr[k];
+			removeUpdate(u);
+			appendUpdate(u, -1);
+		}
+		// OpenCNC (rules 4, E192 12-07, FIRE_ROUND) phase 2 run (and its forever ones moved): the fire round
+		if (p == 2)
+		{
+			RA3WeaponStatuses::tickActive(now);
+			fireRound();
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; r48_result_A 1, E1 + E2; R48T-1..4, E3) the round after
+/// phase 2: each object whose AI update (phase 0) noted firing runs it once (AIUpdateInterface::ra3RunFireRound), by id (STAND-IN for its
+/// weapon set's place in phase 2's array: its making's order, but for a removal's last-into-the-gap). The modules of the projectiles it
+/// makes are appended after phase 2 has run: they first run next frame (7BB870's wake + 1). STAND-IN: the round as a whole after phase
+/// 2 (the original's weapon set runs among phase 2's updates: a projectile made before it moves before the shot). Nothing noted with
+/// GGC_RA3_FIRE_ROUND_OLD=1: empty
+void RA3GameLogic::fireRound()
+{
+	if (m_fireQueue.empty())
+		return;
+	std::vector<ObjectID> q;
+	q.swap(m_fireQueue);
+	std::sort(q.begin(), q.end());
+	q.erase(std::unique(q.begin(), q.end()), q.end());
+	for (size_t k = 0; k < q.size(); ++k)
+	{
+		Object *obj = TheGameLogic->findObjectByID(q[k]);
+		RA3AIUpdateInterface *ai = obj != nullptr && !obj->isDestroyed() ? RA3AIUpdateInterface::of(obj) : nullptr;
+		if (ai != nullptr)
+			ai->ra3RunFireRound();
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// OpenCNC (rules 4, round 25 C (a); round 26 C 26.5.1 (2), E1: 4EE040, gl26.c 864-930, its one caller the Object
+// constructor 7C1C90): appended to its phase's array (909-913), in the object's module order (885-888); a wake frame
+// of forever: to the forever list (900-906) (the original asserts nothing on a wake frame before now)
+void RA3GameLogic::registerUpdate( UpdateModulePtr u )
+{
+	const Object *obj = u->friend_getObject();
+	if (orderLogged(obj, TheGameLogic->getFrame()))	// (OpenCNC diagnosis, round 25 C (a))
+		fprintf(stderr, "[uorder] f%u register %u %s %s wake %u\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
+			obj->getTemplate()->getName().str(), u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
+			(unsigned)u->friend_getNextCallFrame());
+	appendUpdate(u, u->friend_getNextCallFrame() >= UPDATE_SLEEP_FOREVER ? -1 : u->getUpdatePhaseSlot());
+}
+
+// OpenCNC (rules 4, IDA round 25 C (a), E1: 4EDEC0): no reordering: one on the forever list woken goes to the end of
+// its phase's array; one in an array (even one that has just returned forever this phase) only gets its frame
+void RA3GameLogic::wakeUpdate( UpdateModulePtr u, UnsignedInt when, Bool registered )
+{
+	if (registered && u->friend_getPhaseArray() == -1 && when < UPDATE_SLEEP_FOREVER)
+	{
+		removeUpdate(u);
+		appendUpdate(u, u->getUpdatePhaseSlot());
+	}
+	u->friend_setNextCallFrame(when);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::removeUpdatesOf( Object *obj )
+{
+	const Int MAX_SUO = 256;
+	UpdateModulePtr updates[MAX_SUO];
+	Int numSUO = 0;
+	// OpenCNC (rules 4, round 25 C (a); round 26 C 26.5.1 (4), E1: 4E2F60, gl26.c 3166-3204): out of its array (a phase's or the forever
+	// list), each swapped with the last, in the order of the object's module table, each at its place then (not the
+	// heap's higher places first)
+	for (BehaviorModule** b = obj->getBehaviorModules(); *b && numSUO < MAX_SUO; ++b)
+	{
+		UpdateModulePtr u = (UpdateModulePtr)((*b)->getUpdate());
+		if (u && u->friend_getIndexInLogic() >= 0 && u->friend_getObject() == obj)
+			updates[numSUO++] = u;
+	}
+	for (Int k = 0; k < numSUO; ++k)
+		removeUpdate(updates[k]);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::beforeSleepyUpdates( UnsignedInt now )
+{
+	RA3BuildabilityGrid::settleCreated(now);
+}
+
+void RA3GameLogic::noteSleepyUpdate( UpdateModulePtr u, UnsignedInt now )
+{
+	if (orderLogged(u->friend_getObject(), now))	// (OpenCNC diagnosis, round 25 C (a))
+		fprintf(stderr, "[uorder] f%u heap phase %d: %u %s %s at %.1f %.1f %.1f\n", now, (int)u->friend_getNextCallPhase(),
+			(unsigned)u->friend_getObject()->getID(), u->friend_getObject()->getTemplate()->getName().str(),
+			u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
+			u->friend_getObject()->getPosition()->x, u->friend_getObject()->getPosition()->y, u->friend_getObject()->getPosition()->z);
+}
+
+void RA3GameLogic::afterSleepyUpdates( UnsignedInt now )
+{
+	RA3WeaponStatuses::tickActive(now);
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::afterCommands()
+{
+	// OpenCNC (rules 4, the AI timing package; R33-12 (2), r33_results_B_p2.md 3-2: [CE2FC0] after [CE2FBC] in segment 1) the
+	// orders the AI players gave in the last frame's AI update, after the players' commands and before the first batch
+	// (empty unless the list is on: RA3Orders::aiOrderListOn)
+	RA3Orders::runAIPlayerOrders();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::beforeUpdates( UnsignedInt now )
+{
+	// OpenCNC (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 static) the pathfinding queue's first batch: after
+	// the commands, before the objects' updates (the second in AI::update, after them). GGC_RA3_PF_TWICE_OLD=1: none here
+	if (TheAI != nullptr && TheAI->pathfinder() != nullptr && RA3Pathfinder::ra3PfTwiceOn())
+	{
+		PerfStats::Scope perf(PerfStats::PATHFIND);
+		RA3Pathfinder::get()->ra3PathfindFirstBatch();
+	}
+
+	// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1 / NBM-2; claude_docs/dmgpkg1_1201.md) Red Alert 3's suppression (the entries' frames:
+	// segment 1's 4D99C0; the SuppressionUpdates' looks due: STAND-IN here) and the vehicle-style crushes kept for victims without
+	// physics; nothing unless rules 4 (GGC_RA3_SUPPRESSION_OLD / GGC_RA3_CRUSH_KILLFLAG_OLD)
+	RA3Suppression::update();
+	RA3Crush::runPending();
+
+	// the damage over time (4F81F0's segment 1: after the suppression's manager, before the modules' updates, E1; the original's is
+	// before the commands: STAND-IN here with the suppression)
+	if (TheRA3DOTManager)
+		TheRA3DOTManager->update();
+
+	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52, E2: 4F81F0 calls Object_onFrame
+	// 78E560 for each object at segment 1's end (4F89D3-4F89F1), whose first step is 745E10: each of the 12 disabled types with the
+	// frame >= its end frame off (745A50), 7191D0(1) when none is left; t52a 47958 -> 48108, E3) the disabled types whose frame has come
+	// go off here. This frame's order: the scripts, the terrain, the CRC, the commands, the AI players' orders, the first pathfinding
+	// batch, the suppression and the kept crushes (segment 1: a command of frame F still meets the unit disabled and is kept), then this
+	// pass, then the delayed records' hand-over and the shields' frame start, then every module's update (the AI's too: a unit disabled
+	// till frame F acts in F, its kept command given by F's AI update), the AI players, the destroy list, and the frame's end pass. The
+	// steps of 78E560 (745E10, the two timers judged with >, the records, the pose) run here step by step, not object by object:
+	// STAND-IN (every object's expiry, then every record). The pass at the frame's end stays for the knock-down's frames (ours by the
+	// recordings: not moved, R52B-11) and meets no type due but those this pass left to it. Red Alert 3's type 8 TEMPORARILY_BUSY is ours
+	// AIUpdateInterface::ra3StartFreeze, which ends in its frame's AI update already (>=); status 77's busy time (>) is not this.
+	// GGC_RA3_DISABLE_EXPIRY_OLD=1 (and rules 2 / 3): only the frame's end, a frame late, as before
+	if (RA3ObjectExtension::disableExpiryOn())
+		for (Object *ra3Obj = TheGameLogic->getFirstObject(); ra3Obj; ra3Obj = ra3Obj->getNextObject())
+			if (ra3Obj->isDisabled())
+				RA3ObjectExtension::expireDisabled(ra3Obj);
+
+	// OpenCNC (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
+	// before the modules' updates, E1 + E2; claude_docs/pkg_shield_1206.md) every object's pose saved, then the shields' sweep of the
+	// projectiles; nothing unless rules 4 and GGC_RA3_SHIELD_SWEEP_OLD or GGC_RA3_MAGNET_PULL_OLD not 1
+	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE: R49-14, 78E560 Object_onFrame at segment 1's end hands each object's due
+	// records to its body, E1 + E2; t50e LD: F+T+1, E3) the delayed records whole (WeaponStore::ra3DeliverRecords; none unless rules 4 and
+	// GGC_RA3_DELAY_RECORD_OLD / GGC_RA3_DELAY_RECORD_PHASE_OLD not 1). STAND-IN: in the records' order, not the objects'; here, before the
+	// objects' frame start
+	// (E260 12-14, the 51st round's: R51-42 = R51D-7, 4F81F0 hands each object's records over at segment 1's end (78E560 per object,
+	// 4F89D3-4F89F1), after the commands, the DOTs, the stealth and updateSide, before the modules' updates, E2: the place, E222-DR-PHASE,
+	// made final; the order (the objects' by the records') still a STAND-IN, DR-ORDER)
+	TheRA3WeaponStore->ra3DeliverRecords( now );
+	RA3ShieldSphereUpdate::ra3FrameStart( now );
+}
+
+//-------------------------------------------------------------------------------------------------
+/// OpenCNC (Red Alert 3, bridges, commit 4): the units falling from a broken bridge (RA3BridgeBuilderBehavior: 7CCCB0)
+void RA3GameLogic::afterUpdates()
+{
+	RA3BridgeBuilderBehavior::updateAll();
+	RA3EjectPassengersUpdate::updateOrphanedFlights();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::afterAI()
+{
+	// OpenCNC (rules 4, E151 12-05, XP-3; GameLogic_update 4F89AC [CDD1A0] the players, then 4F89C4 [CD8CD4] 4DE030: E1 + E2) what the
+	// levels gained this frame bring (ExperienceTracker::ra3FlushGrants: nothing queued unless GGC_RA3_VET_GRANT_DEFER_OLD is not 1
+	// under rules 4)
+	RA3ExperienceTracker::flushGrants();
+}
+
+/// OpenCNC (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) a knock-down's look on its own frames
+Bool RA3GameLogic::checksDisabled( const Object *obj ) const
+{
+	return RA3ObjectExtension::knockTicks(obj);
+}
+
+/// the scenarios, -ra3spawn, -ra3test
+void RA3GameLogic::atFrameEnd()
+{
+	RA3Game::update();
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3GameLogic::onPaused()
+{
+	if (!TheLookAtTranslator || !RA3Pathfinder::ra3Rules4Game())
+		return;
+	const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	if (!(uiOld != nullptr && uiOld[0] == '1'))
+		TheLookAtTranslator->stopScrolling();
+}
+
+/// OpenCNC (S3-1): Red Alert 3's order chains (nothing when there are none)
+void RA3GameLogic::xferCRC( Xfer *xfer )
+{
+	RA3OrderChain::xferCRC(xfer);
+}
+
+// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b E205-DDI; R50-36: Object::xfer 78F460 saves each object's delayed records, E2)
+// version 12: 11's way (the objects from the list's last) and at the end the WeaponStore's delayed damage with its records (WeaponStore::
+// ra3XferDelayed; STAND-IN: in one place, not with each victim); written only in a Red Alert 3 game of rules 4 with GGC_RA3_DDI_SAVE_OLD
+// unset, read back in a Red Alert 3 game (WeaponStore::ra3GameLogicVersion). 10 / 11 (Generals', older saves): as before, no delayed damage
+XferVersion RA3GameLogic::getXferVersion( Xfer *xfer, XferVersion version ) const
+{
+	DEBUG_ASSERTCRASH(m_fireQueue.empty(), ("the fire round's queue is not empty at a save (E192 FIRE_ROUND: it lives inside a frame)"));
+	const Int used = RA3WeaponTemplateStore::ra3GameLogicVersion( xfer, version );
+	return (XferVersion)(used == 12 ? 13 : used);	// 13: 12's way, then the damage over time
+}
+
+/// the delayed damage and its records (the objects are in by now; read back, a record whole goes off at the frame its due
+/// frame passed, F+T+1's segment 1, as before the save)
+void RA3GameLogic::xferSaved( Xfer *xfer, XferVersion version )
+{
+	TheRA3WeaponStore->ra3XferDelayed( xfer );
+	if (version >= 13 && TheRA3DOTManager)
+		TheRA3DOTManager->xferAll( xfer );
+}

@@ -22,6 +22,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 
+#include "Common/Player.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
@@ -37,7 +38,7 @@
 #include "Common/GlobalData.h"	// OpenCNC (rules 4, E178 12-06) the shields and black hole armors package
 #include "Common/LogicSwitch.h"
 #include "Common/ThingTemplate.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 
 #include <algorithm>
@@ -220,7 +221,7 @@ void RA3MagneticEffectUpdate::onDelete()
 //-------------------------------------------------------------------------------------------------
 Bool RA3MagneticEffectUpdate::ra3PullOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_PULL_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -283,10 +284,12 @@ static Bool ra3StealthClearOn()
 
 /** (E253, MAGNET_STEALTH_CLEAR: 747130 -> 7185B0, R51C-31-2, E1) the shooter has an AI, the target is not on its team, and it is stealthed
 	(STEALTHED, CAN_STEALTH_FROM_PRODUCER) and not detected (INVISIBLE_DETECTED, INVISIBLE_DETECTED_BY_FRIEND, DETECTED): RA3FsmTable.cpp's
-	hiddenFromUs. STAND-IN: 6FDA80 (the shooter's own test) and 7183F0 (fired lately: seen) not made */
+	hiddenFromUs. STAND-IN: 6FDA80 (the shooter's own test) not made */
 static Bool ra3HiddenFromShooter(const Object *unit, const Object *target)
 {
 	if (unit == nullptr || target == nullptr || unit->getAI() == nullptr || unit->getTeam() == target->getTeam())
+		return FALSE;
+	if (unit->getControllingPlayer() != nullptr && unit->getControllingPlayer()->seesStealthed(target))
 		return FALSE;
 	static const Int invisibleDetected = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED");
 	static const Int detectedByFriend = RA3WeaponStatuses::statusIndex("INVISIBLE_DETECTED_BY_FRIEND");

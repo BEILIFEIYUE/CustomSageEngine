@@ -65,7 +65,6 @@ PickAndPlayInfo::PickAndPlayInfo()
 	m_specialPowerType = SPECIAL_INVALID;
 	m_destination = nullptr;
 	m_specialPowerTemplate = nullptr;
-	m_ra3SpecialPowerTemplate = nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------

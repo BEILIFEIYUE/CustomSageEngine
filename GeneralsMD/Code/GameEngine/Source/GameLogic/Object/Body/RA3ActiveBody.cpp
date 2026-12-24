@@ -39,11 +39,12 @@
 #include "Common/Xfer.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
+#include "GameLogic/RA3DOTManager.h"
 #include "GameLogic/AI.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3ArmorTemplate.h"
@@ -56,7 +57,7 @@
 #include "GameLogic/Module/DamageModule.h"
 #include "GameLogic/Module/DieModule.h"
 #include "GameLogic/Module/RA3ActiveBody.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/RA3Object/RA3ProjectedBuildabilityInfo.h"
 #include "GameLogic/Module/RA3BuildingDestruction.h"
@@ -76,7 +77,7 @@ constexpr UnsignedInt kInvalidBodyTimestamp = ~0u;
 
 Bool ra3DamageStatePctOn()
 {
-	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DAMAGE_STATE_PCT_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -85,12 +86,12 @@ Bool ra3DamageStatePctOn()
 Bool ra3RubbleResetOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_RUBBLE_RESET_OLD");
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3ArmorPkgPart(const char *old)
 {
-	return TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3AirSource(const Object *source)
@@ -102,7 +103,7 @@ Bool ra3AirSource(const Object *source)
 
 Bool ra3RetaliateOn()
 {
-	if (!Pathfinder::ra3Rules4Game())
+	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_RETALIATE_OLD");
 	return !(v != nullptr && v[0] == '1');
@@ -192,13 +193,13 @@ void RA3ActiveBodyModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "EnteringDamagedTransitionTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ActiveBodyModuleData, m_enteringDamagedTransitionTime) },
 		{ "EnteringReallyDamagedTransitionTime", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3ActiveBodyModuleData, m_enteringReallyDamagedTransitionTime) },
 		{ "GrabObject", INI::parseAsciiString, nullptr, offsetof(RA3ActiveBodyModuleData, m_grabObject) },
-		{ "HealingBuffFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_healingBuffFX) },
+		{ "HealingBuffFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_healingBuffFX) },
 		{ "DamagedAttributeModifier", INI::parseAsciiString, nullptr, offsetof(RA3ActiveBodyModuleData, m_damagedAttributeModifier) },
 		{ "ReallyDamagedAttributeModifier", INI::parseAsciiString, nullptr, offsetof(RA3ActiveBodyModuleData, m_reallyDamagedAttributeModifier) },
 		{ "CheerRadius", INI::parseReal, nullptr, offsetof(RA3ActiveBodyModuleData, m_cheerRadius) },
 		{ "RemoveUpgradesOnDeath", INI::parseBool, nullptr, offsetof(RA3ActiveBodyModuleData, m_removeUpgradesOnDeath) },
 		{ "BurningDeathBehavior", INI::parseBool, nullptr, offsetof(RA3ActiveBodyModuleData, m_burningDeathBehavior) },
-		{ "BurningDeathFX", RA3FXListStore::parseRA3FXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_burningDeathFX) },
+		{ "BurningDeathFX", SageFXListStore::parseRA3FXList, nullptr, offsetof(RA3ActiveBodyModuleData, m_burningDeathFX) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -222,20 +223,20 @@ Real RA3ActiveBody::computeArmorStep(const Object *obj, const RA3Armor &curArmor
 				x *= curArmor.directionalScalar(*obj->getPosition(), obj->getOrientation(), *source->getPosition());
 	if (in.m_damageType != DAMAGE_UNRESISTABLE)
 	{
-		const RA3AttributeModifierPool *pool = RA3AttributeModifierPool::of(obj);
+		const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj);
 		static const Int s_ironCurtain = RA3WeaponStatuses::statusIndex("UNDER_IRON_CURTAIN");
-		if (pool && pool->has(RA3AttributeModifierPool::INVULNERABLE) && RA3WeaponStatuses::isOn(obj, s_ironCurtain))
+		if (pool && pool->has(SageAttributeModifierPool::INVULNERABLE) && RA3WeaponStatuses::isOn(obj, s_ironCurtain))
 			x = 0.0001f;
 		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 		const char *rauRadOld = GGC_LOGIC_ENV("GGC_RAU_RADIATION_ARMOR_OLD");
 		Real radArmor = 1.0f;
 		if (in.m_damageType == DAMAGE_RADIATION && !(rauCompatOld && rauCompatOld[0] == '1') && !(rauRadOld && rauRadOld[0] == '1')
-		    && pool && pool->fold(RA3AttributeModifierPool::RADIATION_ARMOR, radArmor))
+		    && pool && pool->fold(SageAttributeModifierPool::RADIATION_ARMOR, radArmor))
 			x = (radArmor == 0.0f ? 0.0001f : radArmor) * x;
 		else
 			x = curArmor.adjustDamage(in.m_damageType, x);
 		Real armor = 1.0f;
-		if (!estimate && in.m_damageType != DAMAGE_FORCE && pool && pool->fold(RA3AttributeModifierPool::ARMOR, armor))
+		if (!estimate && in.m_damageType != DAMAGE_FORCE && pool && pool->fold(SageAttributeModifierPool::ARMOR, armor))
 			x = (armor == 0.0f ? 0.0001f : armor) * x;
 	}
 	return x;
@@ -355,7 +356,7 @@ void RA3ActiveBody::playObjectDamageFX(UnsignedInt damageFX, Int fxType, Real am
 	Coord3D pos = *at;
 	Real angle = victim->getOrientation();
 	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
-	const Bool exactSurface = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool exactSurface = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hammerMgOld != nullptr && hammerMgOld[0] == '1');
 	if (exactSurface)
 		geom.getCenterPosition(*at, pos);
@@ -395,7 +396,7 @@ void RA3ActiveBody::playObjectDamageFX(UnsignedInt damageFX, Int fxType, Real am
 		fallbackTarget.set(pos.x + (dx / flat) * 10.0f, pos.y + (dy / flat) * 10.0f, pos.z);
 		targetPtr = &fallbackTarget;
 	}
-	RA3FXListStore::playFXListById(id, &pos, &mtx, victim, targetPtr, source);
+	SageFXListStore::playFXListById(id, &pos, &mtx, victim, targetPtr, source);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -404,7 +405,7 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_GROUND_DAMAGE_FX_OLD");
 	if (old != nullptr && old[0] == '1')
 		return;
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return;
 	if (!TheSageAssetManager || fxType < 0)
 		return;
@@ -476,7 +477,7 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 	Matrix3D mtx(true);
 	mtx.Rotate_Z(angle);
 	mtx.Set_Translation(Vector3(pos.x, pos.y, pos.z));
-	RA3FXListStore::playFXListById(id, &pos, &mtx, nullptr, nullptr, source);
+	SageFXListStore::playFXListById(id, &pos, &mtx, nullptr, nullptr, source);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -635,7 +636,7 @@ void RA3ActiveBody::doDamageFX(const DamageInfo *damageInfo)
 		Coord3D hitPt;
 		const Coord3D *fallbackHit = nullptr;
 		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (!source && Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1') &&
+		if (!source && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1') &&
 		    RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, hitPt))
 		{
 			fallbackHit = &hitPt;
@@ -687,7 +688,7 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 	Real amount = m_curArmor.adjustDamage(damageInfo->in.m_damageType, damageInfo->in.m_amount);
 	if (damager && amount > 0.0f && damageInfo->in.m_damageType != DAMAGE_HEALING && !ra3AirSource(damager))
 		amount *= m_curArmor.directionalScalar(*getObject()->getPosition(), getObject()->getOrientation(), *damager->getPosition());
-	if (RA3AttributeModifierPool::armorStepOn())
+	if (SageAttributeModifierPool::armorStepOn())
 		amount = ra3ArmorStep(damageInfo->in, FALSE);
 
 	switch (damageInfo->in.m_damageType)
@@ -840,7 +841,7 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 		}
 
 		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-		if (TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
+		if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
 		{
 			doDamageFX(damageInfo);
 			damageFxDone = TRUE;
@@ -950,6 +951,8 @@ void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 				if (DamageModuleInterface *d = (*m)->getDamage())
 					d->onHealing(damageInfo);
+			if (TheRA3DOTManager)
+				TheRA3DOTManager->onHealed(obj);	// (764E20)
 		}
 
 		if (m_curDamageState != oldState)

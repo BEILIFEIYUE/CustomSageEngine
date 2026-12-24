@@ -42,14 +42,14 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
-#include "GameClient/RA3FXList/RA3FXList.h"
+#include "GameClient/RA3FXList/SageFXList.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/ParticleSys.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/RA3ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/AIPathfind.h"
+#include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -64,12 +64,12 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
-#include "GameLogic/TurretAI.h"
+#include "GameLogic/RA3TurretAI.h"
 #include "GameLogic/RA3PushGame.h"
 #include "GameLogic/Module/AssistedTargetingUpdate.h"
 #include "GameLogic/Module/ProjectileStreamUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
-#include "GameLogic/Module/RA3AttributeModifierPool.h"
+#include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3ChargeWeaponUpdate.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3BuildingDestruction.h"
@@ -196,7 +196,7 @@ Int RA3WeaponTemplate::getRA3Frames(RA3Time which, Real rateOfFire, Bool shortes
 	// OpenCNC (rules 4, E92 11-30, AM-5; R42B-4: 6F8FE0 / 7BDF60 / 7136A0, E2) a rate of fire of 0 (the attribute modifiers' fold,
 	// no least one now): 0 frames (the x87 truncation of the draw over 0; the cool down or reload over at once). The division as
 	// before: the original's x87 is PC_24 (985060, r32 C; t42 E3), its quotient a float as ours. GGC_RA3_ATTRMOD_ZERO_OLD=1: as before
-	if (rateOfFire == 0.0f && RA3AttributeModifierPool::zeroOn())
+	if (rateOfFire == 0.0f && SageAttributeModifierPool::zeroOn())
 		return 0;
 	return (rateOfFire > 0.0f ? REAL_TO_INT_FLOOR(drawn / rateOfFire) : drawn) * step;
 }
@@ -253,7 +253,7 @@ static Real ra3MissOffset( Real radius, const Coord3D *shooter, const Coord3D *t
 /// GGC_RA3_VET_PROJECTILE_OLD not 1; else normal, as before. GGC_RA3_NUGGET_LOG=1: [nugget]
 static Bool ra3VetProjectileOn()
 {
-	if (!TheGlobalData->m_ra3Only || !Pathfinder::ra3Rules4Game())
+	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD");
 	return !(old != nullptr && old[0] == '1');
@@ -316,7 +316,7 @@ void RA3WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *m
 			at = *towards;
 			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
 			const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
-			const Bool rauScatterGate = m_ra3FromUprising && Pathfinder::ra3Rules4Game() &&
+			const Bool rauScatterGate = m_ra3FromUprising && RA3Pathfinder::ra3Rules4Game() &&
 				!(rauCompatOld && rauCompatOld[0] == '1') && !(rauWpnOld && rauWpnOld[0] == '1');
 			const Bool allowIndep = !rauScatterGate || victimObj == nullptr || m_ra3ScatterAlways;
 			if (i > 0 && m_ra3ScatterIndependently && allowIndep && aim && m_scatterRadius > 0.0f)
@@ -349,7 +349,7 @@ void RA3WeaponTemplate::launchRA3Projectiles( const Object *sourceObj, Object *m
 		if (pui)
 		{
 			const char *barrelOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD");
-			const Bool useBarrelOverride = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			const Bool useBarrelOverride = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(barrelOld != nullptr && barrelOld[0] == '1') && p.m_barrelOverride >= 0;
 			const Int barrelIdx = useBarrelOverride ? p.m_barrelOverride : specificBarrelToUse;
 			pui->projectileLaunchAtObjectOrPosition(nullptr, &at, sourceObj, wslot, barrelIdx, this, m_projectileExhausts[v]);
@@ -442,7 +442,7 @@ Int RA3WeaponTemplate::getDelayBetweenShots(const WeaponBonus& bonus) const
 	//CRCDEBUG_LOG(("WeaponTemplate::getDelayBetweenShots() - min:%d max:%d val:%d, bonusROF=%g/%8.8X",
 		//m_minDelayBetweenShots, m_maxDelayBetweenShots, delayToUse, bonusROF, AS_INT(bonusROF)));
 
-	if (bonusROF == 0.0f && RA3AttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5: a rate of fire 0, 0 frames)
+	if (bonusROF == 0.0f && SageAttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5: a rate of fire 0, 0 frames)
 		return 0;
 	return REAL_TO_INT_FLOOR(delayToUse / bonusROF);
 }
@@ -452,7 +452,7 @@ Int RA3WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 {
 	// yes, divide, not multiply; the larger the rate-of-fire bonus, the shorter
 	// we want the reload time to be.
-	if (bonus.getField(WeaponBonus::RATE_OF_FIRE) == 0.0f && RA3AttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5)
+	if (bonus.getField(WeaponBonus::RATE_OF_FIRE) == 0.0f && SageAttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5)
 		return 0;
 	return REAL_TO_INT_FLOOR(m_clipReloadTime / bonus.getField(WeaponBonus::RATE_OF_FIRE));
 }
@@ -466,7 +466,7 @@ Int RA3WeaponTemplate::getClipReloadTimeForReload(const WeaponBonus& bonus) cons
 	if (m_clipReloadTimeMax <= m_clipReloadTime)
 		return getClipReloadTime(bonus);	// (no random number: Zero Hour's weapons)
 	const Int reload = GameLogicRandomValue(m_clipReloadTime, m_clipReloadTimeMax);
-	if (bonus.getField(WeaponBonus::RATE_OF_FIRE) == 0.0f && RA3AttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5)
+	if (bonus.getField(WeaponBonus::RATE_OF_FIRE) == 0.0f && SageAttributeModifierPool::zeroOn())	// (rules 4, E92 11-30, AM-5)
 		return 0;
 	return REAL_TO_INT_FLOOR(reload / bonus.getField(WeaponBonus::RATE_OF_FIRE));
 }
@@ -557,7 +557,7 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
 	if (thingWeCollidedWith->isKindOf(KINDOF_PROJECTILE))
 	{
 		const char *barrelOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD");
-		if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(barrelOld != nullptr && barrelOld[0] == '1'))
 		{
 			Int projMask = WEAPON_COLLIDE_PROJECTILE;
@@ -1113,7 +1113,7 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 	if (!isProjectileDetonation)
 		RA3WeaponEffectNugget::fireAll(this, m_nuggets, sourceObj, victimObj, victimPos, bonus);
 	const char *hitLifeOldEnv = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-	const Bool ra3HitLifeNew = TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	const Bool ra3HitLifeNew = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 	auto resolveWeaponFX = [&](VeterancyLevel v) -> const FXList *
 	{
@@ -1130,7 +1130,7 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 		}
 		return outFx;
 	};
-	auto resolveRA3WeaponFX = [&]() -> const RA3FXList *
+	auto resolveRA3WeaponFX = [&]() -> const SageFXList *
 	{
 		if (!m_ra3FireFX)
 			return nullptr;
@@ -1159,7 +1159,7 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 		Real reDir = reAngle != 0.0f ? (DETMATH_atan2(victimPos->y - sourcePos->y, victimPos->x - sourcePos->x)) : 0.0f;
 		VeterancyLevel v = sourceObj->getVeterancyLevel();
 		const FXList* fx = resolveWeaponFX(v);
-		const RA3FXList* ra3Fx = resolveRA3WeaponFX();
+		const SageFXList* ra3Fx = resolveRA3WeaponFX();
 
 		if ( TheGameLogic->getFrame() < firingWeapon->getSuspendFXFrame() )
 		{
@@ -1213,7 +1213,7 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 			//DEBUG_LOG(("*** WeaponFireFX not fully handled by the client"));
 			const Coord3D* where = isContactWeapon() ? &targetPos : sourceObj->getDrawable()->getPosition();
 			if (ra3Fx != nullptr)
-				RA3FXList::doFXPos(ra3Fx, where, sourceObj->getDrawable()->getTransformMatrix(), getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
+				SageFXList::doFXPos(ra3Fx, where, sourceObj->getDrawable()->getTransformMatrix(), getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
 			else
 				FXList::doFXPos(fx, where, sourceObj->getDrawable()->getTransformMatrix(), getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
 		}
@@ -1224,7 +1224,7 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 		// world-position temp weapons still play their FireFX at sourcePos / targetPos.
 		VeterancyLevel v = sourceObj ? sourceObj->getVeterancyLevel() : LEVEL_REGULAR;
 		const FXList *fx = resolveWeaponFX(v);
-		const RA3FXList *ra3Fx = resolveRA3WeaponFX();
+		const SageFXList *ra3Fx = resolveRA3WeaponFX();
 		if (firingWeapon && TheGameLogic->getFrame() < firingWeapon->getSuspendFXFrame())
 		{
 			fx = nullptr;
@@ -1239,7 +1239,7 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 				targetPos.set(*victimPos);
 			const Coord3D *where = isContactWeapon() ? &targetPos : sourcePos;
 			if (ra3Fx != nullptr)
-				RA3FXList::doFXPos(ra3Fx, where, sourceObj ? sourceObj->getTransformMatrix() : nullptr, getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
+				SageFXList::doFXPos(ra3Fx, where, sourceObj ? sourceObj->getTransformMatrix() : nullptr, getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
 			else
 				FXList::doFXPos(fx, where, sourceObj ? sourceObj->getTransformMatrix() : nullptr, getWeaponSpeed(), &targetPos, getPrimaryDamageRadius(bonus));
 		}
@@ -1687,7 +1687,7 @@ void RA3WeaponTemplate::dealStandardDamage(ObjectID sourceID, ObjectID victimID,
 		for (; curVictim != nullptr; curVictim = iter ? iter->nextWithNumeric(&curVictimDistSqr) : nullptr)
 		{
 			const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
-			if (TheGlobalData && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+			if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(curVictim, "NOT_IN_WORLD"))
 				continue;
 			Bool killSelf = false;
@@ -2069,7 +2069,7 @@ void RA3WeaponTemplateStore::ra3DeliverRecords( UnsignedInt now )
 /*static*/ Bool RA3WeaponTemplateStore::ra3DdiSaveOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DDI_SAVE_OLD");
-	return TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /*static*/ Int RA3WeaponTemplateStore::ra3GameLogicVersion( Xfer *xfer, Int base )
@@ -2511,7 +2511,7 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 			weapon->m_ra3FiringLoopSoundStopsOnReload = TRUE;
 		if (!item.fireFX.empty())
 		{
-			weapon->m_ra3FireFX = TheRA3FXListStore ? TheRA3FXListStore->findFXList(item.fireFX.c_str()) : nullptr;
+			weapon->m_ra3FireFX = TheSageFXListStore ? TheSageFXListStore->findFXList(item.fireFX.c_str()) : nullptr;
 		}
 		if (item.ra3NuggetsGiven)
 			weapon->m_ra3NuggetsGiven = TRUE;
@@ -2525,27 +2525,27 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 	for (const Sage::BinaryRA3NuggetSpec &ns : item.ra3Nuggets)
 		weapon->m_nuggets.push_back(RA3WeaponEffectNugget::create(ns));
 	if (!item.ra3ImpactFX.empty())
-		weapon->m_ra3ImpactFX = TheRA3FXListStore ? TheRA3FXListStore->findFXList(item.ra3ImpactFX.c_str()) : nullptr;
+		weapon->m_ra3ImpactFX = TheSageFXListStore ? TheSageFXListStore->findFXList(item.ra3ImpactFX.c_str()) : nullptr;
 }
 
 Bool RA3WeaponTemplate::ra3FireStatusOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRE_STATUS_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
 
 Bool RA3WeaponTemplate::ra3TargetBoneOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_BONE_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
 
 Bool RA3WeaponTemplate::ra3TargetObstacleOn()
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_OBSTACLE_OLD");
-	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Pathfinder::ra3Rules4Game() &&
+	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
 

@@ -38,6 +38,8 @@ void SageCameraSettings::load(SageAssetManager *mgr)
 		m_shake[i] = s.real(SHAKES[i], 0.0f);
 	m_maxShakeIntensity = s.real("MaxShakeIntensity", 0.0f);
 	m_maxShakeRange = s.real("MaxShakeRange", 0.0f);
+	m_lockHeightDelta = s.real("CameraLockHeightDelta", -1.0f);
+	m_easeFactor = s.real("CameraEaseFactor", -1.0f);
 }
 
 void SageCameraSettings::setFromGameDataIni(const Sage::GameDataIni::Camera &camera)
