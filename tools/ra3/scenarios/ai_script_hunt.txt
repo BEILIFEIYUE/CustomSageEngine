@@ -1,0 +1,24 @@
+# ai_script_hunt: TEAM_HUNT (57AA00, 83E920, 8C8E60, 89BF30): only a computer's team hunts; its members that have nothing to
+# do go for the nearest enemy unit or structure (not one marked IGNORE_IN_AI_HUNT_TACTIC), one after the other.
+# GGC_RA3_SCRIPT_OPS_OLD=1: the engine's own hunt order.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn near me AlliedPowerPlant at 1400 1960 facing 0
+0: spawn far me AlliedPowerPlant at 1000 1600 facing 0
+0: spawn tank enemy SovietAntiVehicleVehicleTech1 at 1750 1960 facing 180
+0: near stance HOLD_FIRE
+3: campaign5 scripts_on
+3: campaign5 ai_init_campaign @enemy 1 SovietBalanced
+# (to the scripts: the AI leaves them alone then)
+3: campaign5 act SKIRMISH_AI_TRANSFER_ALL @enemy 0
+4: expect tank still
+4: campaign5 act TEAM_HUNT @enemyteam
+5: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect tank condition MARKED_FOR_HUNT_TACTIC
+60: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect tank attacking near
+400: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect near healthpct < 100
+400: expect far healthpct = 100
+400: quit

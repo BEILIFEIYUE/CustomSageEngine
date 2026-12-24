@@ -5941,6 +5941,7 @@ void GameLogic::loadPostProcess()
 		(*it)->friend_setIndexInLogic(-1);
 	}
 	m_sleepyUpdates.clear();
+	m_extension->onObjectsLoaded();
 #ifdef ALLOW_NONSLEEPY_UPDATES
 	m_normalUpdates.clear();
 #else
@@ -5981,6 +5982,9 @@ void GameLogic::loadPostProcess()
 			if (when == 0)
 				u->friend_setNextCallFrame(now);
 #endif
+			if (m_extension->ownsUpdateOrder())
+				m_extension->registerUpdate(u);
+			else
 			{
 				m_sleepyUpdates.push_back(u);
 				u->friend_setIndexInLogic(m_sleepyUpdates.size() - 1);

@@ -1,0 +1,27 @@
+# script_sight_spawn: TYPE_SIGHTED (593870, 9977E0): within the unit's sight and both their sizes, of exactly that type, of a
+# player there is; UNIT_SPAWN_NAMED_OBJECT_ON_TEAM_AT_NAMED_OBJECT_LOCATION (59A700, 597690): where the other one is, facing east,
+# none while there is one of that name; TEAM_PARTIAL_USE_COMMANDBUTTON (5982B0): so many of a hundred of those that can use it,
+# none of a hundred: none. GGC_RA3_SCRIPT_OPS_OLD=1: as before.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn eye me SovietAntiVehicleVehicleTech1 at 1400 1960 facing 90
+0: spawn near enemy AlliedAntiVehicleVehicleTech1 at 1630 1960 facing 180
+0: spawn far enemy SovietAntiInfantryVehicle at 1690 1960 facing 180
+0: everyone stance HOLD_FIRE
+3: campaign5 scripts_on
+3: campaign5 ai_init_campaign @enemy 1 SovietBalanced
+3: campaign5 name_unit eye Unit_Eye
+4: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond TYPE_SIGHTED Unit_Eye AlliedAntiVehicleVehicleTech1 @enemy = 1
+4: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond TYPE_SIGHTED Unit_Eye AlliedAntiVehicleVehicleTech1 @enemy = 0
+4: expect campaign5 cond TYPE_SIGHTED Unit_Eye SovietAntiInfantryVehicle @enemy = 0
+4: expect campaign5 cond TYPE_SIGHTED Unit_Eye AlliedAntiVehicleVehicleTech1 NoSuchPlayer = 0
+5: campaign5 act UNIT_SPAWN_NAMED_OBJECT_ON_TEAM_AT_NAMED_OBJECT_LOCATION Unit_New SovietScoutInfantry @enemyteam Unit_Eye
+6: expect campaign5 cond PLAYER_HAS_OBJECT_COMPARISON @enemy 2 1 SovietScoutInfantry = 1
+6: campaign5 act UNIT_SPAWN_NAMED_OBJECT_ON_TEAM_AT_NAMED_OBJECT_LOCATION Unit_New SovietScoutInfantry @enemyteam Unit_Eye
+7: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_HAS_OBJECT_COMPARISON @enemy 2 1 SovietScoutInfantry = 1
+7: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_HAS_OBJECT_COMPARISON @enemy 2 2 SovietScoutInfantry = 1
+9: quit

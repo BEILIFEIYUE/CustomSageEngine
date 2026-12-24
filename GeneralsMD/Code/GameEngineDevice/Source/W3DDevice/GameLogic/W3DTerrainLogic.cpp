@@ -40,6 +40,7 @@
 #include "GameClient/MapUtil.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/GameLogicExtension.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -191,6 +192,7 @@ void W3DTerrainLogic::getExtent( Region3D *extent ) const
 		extent->hi.x = 0.0f;
 		extent->hi.y = 0.0f;
 	}
+	GameLogicExtension::current().placeMapArea( *extent, FALSE );
 
 	// Note - m_mapMin and Max Z are already in real coord space.
 	extent->lo.z = m_mapMinZ;
@@ -219,6 +221,7 @@ void W3DTerrainLogic::getMaximumPathfindExtent( Region3D *extent ) const
 			extent->hi.y = m_boundaries[i].y*MAP_XY_FACTOR;
 		}
 	}
+	GameLogicExtension::current().placeMapArea( *extent, TRUE );
 
 	// Note - m_mapMin and Max Z are already in real coord space.
 	extent->lo.z = m_mapMinZ;

@@ -1314,6 +1314,7 @@ protected:
 public:
 
 	static PartitionManager *create();		///< OpenCNC: the current game's
+	virtual void getGridExtent( Region3D *extent ) const;	///< what the cells cover
 
 	// OpenCNC: what a game changes; Zero Hour's here
 	virtual Bool isTiberium( const Object *obj ) const { return FALSE; }	///< FPF_IGNORE_TIBERIUM leaves it out

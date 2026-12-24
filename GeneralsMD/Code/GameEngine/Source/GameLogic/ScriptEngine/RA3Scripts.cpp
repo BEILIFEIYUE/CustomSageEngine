@@ -71,6 +71,8 @@
 #include "Common/LogicSwitch.h"
 #include "GameClient/RA3AudioSettings4.h"
 #include "GameClient/RA3Movie.h"
+#include "GameClient/ClientInstance.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
@@ -303,6 +305,7 @@ struct NamedShroudReveal
 	Real y = 0.0f;
 	Real radius = 0.0f;
 	PlayerMaskType playerMask = 0;
+	AsciiString area;		///< MAP_REVEAL_PERMANENTLY_IN_TRIGGER: the area itself, and no circle
 };
 
 struct MapScriptState
@@ -329,6 +332,8 @@ struct MapScriptState
 	std::map<TeamPrototypeID, ProtoScripts> protoScripts;
 	Bool cameraScrollLocked = FALSE;
 	std::set<std::string> activeImpassableAreas;
+	AsciiString saveAsked;			///< the label of the saved game the scripts want made now
+	Bool closeAreasAgain = FALSE;		///< (a loaded game) the pathfinder does not know them yet
 	std::map<std::string, NamedShroudReveal> namedReveals;
 
 	std::map<std::string, bool> flags;
@@ -360,6 +365,13 @@ struct MapScriptState
 	Real lastCamAngle = 0.0f;
 	Real lastCamHeight = 0.0f;
 	Real lastCamZoom = 1.0f;
+	struct CameraWay		///< (0x4F23E0) what the view told of the way it went
+	{
+		Real told = 0.0f;
+		Real wanted = 0.0f;
+		Bool waiting = FALSE;
+	};
+	CameraWay cameraWays[3];				///< scrolled, turned, its height
 	Real cumScrollDist = 0.0f;
 	Real cumRotateDeg = 0.0f;
 	Real cumZoomDist = 0.0f;
@@ -375,6 +387,9 @@ struct MapScriptState
 	std::map<ObjectID, UnsignedInt> customModelConditionExpirations;
 	std::map<ObjectID, unsigned> scriptOutlines;
 	std::map<ObjectID, UnsignedInt> scriptFlashUntil;
+	std::set<ObjectID> unpowered;		///< the scripts turned their power off (UNIT_AFFECT_OBJECT_PANEL_FLAGS)
+	struct Flash { Int left; Color color; };
+	std::map<ObjectID, Flash> scriptFlashes;		///< (GGC_RA3_SCRIPT_OPS_OLD=1: scriptFlashUntil) a look only, not saved
 	std::map<ObjectID, std::pair<Coord3D, UnsignedInt> > lastScriptMoveGoals;
 
 	std::map<Int, std::set<std::string> > disallowedBuildings;
@@ -432,8 +447,12 @@ struct MapScriptState
 	std::map<Int, std::map<Int, Int> > aiEnemyPriorities;
 	std::map<Int, std::string> aiPrioritySchemes;
 	std::set<Int> coopAllowedPlayers;
+	std::map<Int, Int> coopPartners;			///< a human player's co-commander, by index (his player's +148)
+	std::map<Int, UnsignedInt> nextPartnerLook;	///< (+152)
 	std::set<Int> skirmishAIActivePlayers;
 	std::map<Int, std::string> testPlayerPersonalities;
+	std::map<Int, UnsignedInt> scriptEvents;		///< PLAYER_TRIGGERED_SCRIPT_EVENT: a player's, since the last pass (0x598E40)
+	std::map<const RA3ScriptCondition *, UnsignedInt> powerLooks;	///< SKIRMISH_SPECIAL_POWER_READY: when it looks again (0x588100)
 	Int subroutineDepth = 0;
 
 	// named objects, looked up again when objects were created or names given since (0x5954C0)
@@ -474,6 +493,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.cameraAreas.clear();
 	st.cameraScrollLocked = FALSE;
 	st.activeImpassableAreas.clear();
+	st.closeAreasAgain = FALSE;
+	st.saveAsked.clear();
 	st.namedReveals.clear();
 	st.flags.clear();
 	st.counters.clear();
@@ -490,6 +511,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.activePaths.clear();
 	st.completedPaths.clear();
 	st.hasLastCam = false;
+	for (MapScriptState::CameraWay &way : st.cameraWays)
+		way = MapScriptState::CameraWay();
 	st.cumScrollDist = 0.0f;
 	st.cumRotateDeg = 0.0f;
 	st.cumZoomDist = 0.0f;
@@ -503,6 +526,8 @@ void clearRuntimeState(MapScriptState &st)
 	st.customModelConditionExpirations.clear();
 	st.scriptOutlines.clear();
 	st.scriptFlashUntil.clear();
+	st.scriptFlashes.clear();
+	st.unpowered.clear();
 	st.lastScriptMoveGoals.clear();
 	st.disallowedBuildings.clear();
 	st.disallowedUpgrades.clear();
@@ -552,6 +577,10 @@ void clearRuntimeState(MapScriptState &st)
 	st.aiEnemyPriorities.clear();
 	st.aiPrioritySchemes.clear();
 	st.coopAllowedPlayers.clear();
+	st.scriptEvents.clear();
+	st.powerLooks.clear();
+	st.coopPartners.clear();
+	st.nextPartnerLook.clear();
 	st.skirmishAIActivePlayers.clear();
 	st.testPlayerPersonalities.clear();
 	st.subroutineDepth = 0;
@@ -1277,9 +1306,10 @@ Bool unitHasRA3ModelCondition(const Object *obj, const AsciiString &condName)
 	return FALSE;
 }
 
-Bool unitHasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
+/// Whether it has the status, dead or not
+Bool hasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
 {
-	if (!obj || obj->isEffectivelyDead() || statusName.isEmpty())
+	if (!obj || statusName.isEmpty())
 		return FALSE;
 	const std::string low = toLowerStr(statusName.str());
 	const MapScriptState &st = state();
@@ -1306,6 +1336,11 @@ Bool unitHasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
 	if (bit >= 0 && obj->testStatus(static_cast<ObjectStatusTypes>(bit)))
 		return TRUE;
 	return FALSE;
+}
+
+Bool unitHasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
+{
+	return obj && !obj->isEffectivelyDead() && hasRA3ObjectStatus(obj, statusName);
 }
 
 Bool isUnitSelectedByLocalPlayer(const Object *obj)
@@ -1419,6 +1454,15 @@ void updateCameraDistances()
 		const Real dHeight = std::fabs(height - st.lastCamHeight);
 		const Real dZoomScaled = std::fabs(zoom - st.lastCamZoom) * 550.0f;
 		st.cumZoomDist += (dHeight > dZoomScaled ? dHeight : dZoomScaled);
+
+		const Real went[3] = { std::sqrt(dx * dx + dy * dy), dAng, dHeight > dZoomScaled ? dHeight : dZoomScaled };
+		const Real all[3] = { st.cumScrollDist, st.cumRotateDeg, st.cumZoomDist };
+		for (Int kind = 0; kind < 3; ++kind)
+			if (MapScriptState::CameraWay &way = st.cameraWays[kind]; way.waiting && went[kind] > 0.0f && all[kind] > way.wanted)
+			{
+				way.told = all[kind];
+				way.waiting = FALSE;
+			}
 	}
 
 	st.lastCamPos = pos;
@@ -1550,6 +1594,30 @@ Bool doesUnitSightTarget(const Object *spotter, const Object *target)
 Relationship parseScriptRelation(const RA3ScriptParameter *p);
 const RA3SpecialPowerTemplate *resolveSpecialPowerTemplate(const char *rawName);
 
+/// 0x9929F0: the cells whose middle is in the area; seen by those players (or no longer)
+void lookAtArea(const NamedShroudReveal &reveal, Bool on)
+{
+	PolygonTrigger *area = resolveTriggerArea(reveal.area);
+	if (!area || !ThePartitionManager)
+		return;
+	for (Int y = 0; y < ThePartitionManager->getCellCountY(); ++y)
+		for (Int x = 0; x < ThePartitionManager->getCellCountX(); ++x)
+		{
+			Coord3D middle = {0.0f, 0.0f, 0.0f};
+			ThePartitionManager->getCellCenterPos(x, y, middle.x, middle.y);
+			if (!isPointInsideTrigger(middle, area))
+				continue;
+			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				if (BitIsSet(reveal.playerMask, ThePlayerList->getNthPlayer(i)->getPlayerMask()))
+				{
+					if (on)
+						ThePartitionManager->getCellAt(x, y)->addLooker(i);
+					else
+						ThePartitionManager->getCellAt(x, y)->removeLooker(i);
+				}
+		}
+}
+
 Bool isSpecialPowerReadyForPlayer(Player *p, const AsciiString &powerName)
 {
 	if (!p || powerName.isEmpty() || !TheGameLogic)
@@ -1647,6 +1715,12 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 	if (sym == "PLAYER_TRIGGERED_SCRIPT_EVENT")
 	{
 		const AsciiString &ev = paramStr(c, 1);
+		if (opsOn() && ev.compareNoCase("ATTACK_MOVE_ISSUED") == 0)	// (0x59AEB0) the event 0
+		{
+			const Player *p = resolvePlayer(paramStr(c, 0));
+			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();
+			return has != st.scriptEvents.end() && (has->second & 1) != 0;
+		}
 		if (RA3Tutorial::hasTriggeredEvent(ev.str()))
 			return TRUE;
 		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0)
@@ -2098,6 +2172,20 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 			const AsciiString &want = paramStr(c, 1);
 			if (!p || want.isEmpty())
 				return FALSE;
+			if (opsOn() && RA3AI::campaignSkirmishAINew() && st.testPlayerPersonalities.count(p->getPlayerIndex()) == 0)
+			{
+				// (0x58A450) "Human": who has no computer to play for him; else that computer's personality, by its exact name
+				const RA3AIPlayer *computer = RA3AIPlayer::of(p);
+				if (want.compareNoCase("Human") == 0)
+					return computer == nullptr;
+				if (!computer)
+					return FALSE;
+				if (computer->getPersonality())
+				{
+					const char *name = strrchr(want.str(), ':');
+					return _stricmp(computer->getPersonality()->name, name ? name + 1 : want.str()) == 0;
+				}
+			}
 			if (want.compareNoCase("Human") == 0)
 				return (p->getPlayerType() == PLAYER_HUMAN) ? TRUE : FALSE;
 			if (p->getPlayerType() != PLAYER_COMPUTER)
@@ -2539,6 +2627,8 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 			const Int cmp = paramInt(c, 1, RA3ScriptParameter::GREATER_EQUAL);
 			const Int rhs = paramInt(c, 2, 1);
 			const AsciiString &typeOrList = paramStr(c, 3);
+			if (opsOn() && !unitOrRemains(rawUnit))		// 0x594DA0
+				return FALSE;
 			std::string unitKey = normalizeScriptKey(rawUnit);
 			if (Object *u = resolveUnit(rawUnit))
 				if (u->getName().isNotEmpty())
@@ -3703,7 +3793,16 @@ void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool
 	}
 	else if (flagName.compareNoCase("Powered") == 0)
 	{
-		obj->setScriptStatus(OBJECT_STATUS_SCRIPT_UNPOWERED, !enable);
+		if (!opsOn())
+			obj->setScriptStatus(OBJECT_STATUS_SCRIPT_UNPOWERED, !enable);
+		else if (enable == (state().unpowered.count(obj->getID()) != 0))		// 0x75CC80: only a change switches it
+		{
+			if (enable)
+				state().unpowered.erase(obj->getID());
+			else
+				state().unpowered.insert(obj->getID());
+			RA3Player::switchPowerOf(obj);
+		}
 	}
 	else if (flagName.compareNoCase("Indestructible") == 0)
 	{
@@ -3725,7 +3824,7 @@ void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool
 	{
 		if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
 			ai->setIsRecruitable(enable);
-		if (RA3AI::campaignSkirmishAINew())
+		if (RA3AI::campaignSkirmishAINew() && !RA3AI::skirmishTeamOn())
 		{
 			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(obj->getControllingPlayer()))
 				ra3ai->transferUnit(obj, enable);
@@ -3777,6 +3876,23 @@ void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool 
 	}
 }
 
+/// 0x59AB00
+void closeAreaToHumans(const AsciiString &name, Bool closed)
+{
+	if (const PolygonTrigger *area = resolveTriggerArea(name))
+		static_cast<RA3Pathfinder *>(TheAI->pathfinder())->closeToHumans(area, closed);
+}
+
+/// (0x6DDED0, 0x6D92D0) before an order of its own a unit leaves its group, and forgets the rest of its way
+void leaveForOwnOrder(Object *u, Bool forgetWay)
+{
+	if (!opsOn())
+		return;
+	u->leaveGroup();
+	if (forgetWay)
+		u->getAIUpdateInterface()->clearWaypointQueue();
+}
+
 void applyModelConditionToObject(Object *obj, const AsciiString &condName, Real durationSec, Bool setOn)
 {
 	if (!obj || obj->isEffectivelyDead() || condName.isEmpty())
@@ -3791,7 +3907,9 @@ void applyModelConditionToObject(Object *obj, const AsciiString &condName, Real 
 		st.customModelConditions[obj->getID()].insert(low);
 		if (durationSec > 0.0f)
 		{
-			const UnsignedInt expFrame = now + static_cast<UnsignedInt>(std::ceil(durationSec * LOGICFRAMES_PER_SECOND));
+			// 0x591000: whole seconds
+			const Real frames = opsOn() ? std::floor(durationSec) * LOGICFRAMES_PER_SECOND : std::ceil(durationSec * LOGICFRAMES_PER_SECOND);
+			const UnsignedInt expFrame = now + static_cast<UnsignedInt>(frames);
 			st.customModelConditionExpirations[obj->getID()] = expFrame;
 			if (bit >= 0)
 				RA3WeaponStatuses::setTimedCondition(obj, static_cast<ModelConditionFlagType>(bit), expFrame);
@@ -3838,6 +3956,27 @@ void updateScriptFlashes()
 	MapScriptState &st = state();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const bool pulseFrame = (now % LOGICFRAMES_PER_SECOND) == 0;
+	if (opsOn())
+	{
+		if (!pulseFrame && now % LOGICFRAMES_PER_SECOND != LOGICFRAMES_PER_SECOND / 2)
+			return;
+		for (auto it = st.scriptFlashes.begin(); it != st.scriptFlashes.end();)
+		{
+			const Object *obj = it->second.left > 0 ? TheGameLogic->findObjectByID(it->first) : nullptr;
+			if (!obj)
+			{
+				it = st.scriptFlashes.erase(it);
+				continue;
+			}
+			RGBColor color;
+			color.setFromInt(it->second.color);
+			if (Drawable *d = obj->getDrawable())
+				d->colorFlash(&color);
+			--it->second.left;
+			++it;
+		}
+		return;
+	}
 
 	for (auto it = st.scriptFlashUntil.begin(); it != st.scriptFlashUntil.end();)
 	{
@@ -4043,6 +4182,88 @@ Bool isCoOpCombatUnit(const Object *obj)
 	    || norm.find("spellbook") != std::string::npos || norm.find("engineer") != std::string::npos)
 		return FALSE;
 	return TRUE;
+}
+
+/// 0x844B20: his construction yard, else the dearest of his buildings
+const Object *startBuildingOf(const Player *p)
+{
+	const Object *best = nullptr;
+	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(p->getPlayerIndex(), 10))
+	{
+		const Object *obj = TheGameLogic->findObjectByID(id);
+		if (!obj || obj->isEffectivelyDead())
+			continue;
+		if (objectMatchesKindOfName(obj, "CONSTRUCTION_YARD"))
+			return obj;
+		if (!best || obj->getTemplate()->friend_getBuildCost() > best->getTemplate()->friend_getBuildCost())
+			best = obj;
+	}
+	return best;
+}
+
+/// 0x838E60: one who only looks on is no partner's player
+Bool plays(const Player *p)
+{
+	return p && !p->isPlayerObserver();
+}
+
+/// 0x849940: of his allies' computers that may, with a commander's personality, and that no one has: the nearest
+void chooseCoopPartner(const Player *human)
+{
+	std::map<Int, Int> &partners = state().coopPartners;
+	const Object *home = startBuildingOf(human);
+	const Player *chosen = nullptr;
+	Real nearest = FLT_MAX;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		const RA3AIPlayer *computer = plays(p) ? RA3AIPlayer::of(p) : nullptr;
+		if (!computer || !computer->isCoopAllowed() || !computer->getPersonality() || !computer->getPersonality()->coopPersonality
+			|| human->getRelationship(p->getDefaultTeam()) != ALLIES
+			|| std::any_of(partners.begin(), partners.end(), [i](const std::pair<const Int, Int> &has) { return has.second == i; }))
+			continue;
+		const Object *there = startBuildingOf(p);
+		Real distance = FLT_MAX;
+		if (home && there)
+		{
+			const Coord3D *a = home->getPosition(), *b = there->getPosition();
+			distance = sqr(a->x - b->x) + sqr(a->y - b->y) + sqr(a->z - b->z);
+		}
+		if (!chosen || nearest > distance)
+		{
+			chosen = p;
+			nearest = distance;
+		}
+	}
+	partners[human->getPlayerIndex()] = chosen ? chosen->getPlayerIndex() : -1;
+}
+
+/// 0x844720, 0x859D50: a human player without one looks again every 3 seconds
+void updateCoopPartners()
+{
+	if (!RA3AI::coopPartnerOn())
+		return;
+	MapScriptState &st = state();
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (!plays(p) || p->getPlayerType() != PLAYER_HUMAN || !p->getPlayerTemplate())
+			continue;
+		const auto has = st.coopPartners.find(i);
+		if (has != st.coopPartners.end() && has->second >= 0)
+		{
+			Player *partner = ThePlayerList->getNthPlayer(has->second);
+			const RA3AIPlayer *computer = plays(partner) ? RA3AIPlayer::of(partner) : nullptr;
+			if (computer && computer->isCoopAllowed() && p->getRelationship(partner->getDefaultTeam()) == ALLIES)
+				continue;
+		}
+		UnsignedInt &next = st.nextPartnerLook[i];
+		if (next > now)
+			continue;
+		next = now + 3 * LOGICFRAMES_PER_SECOND;
+		chooseCoopPartner(p);
+	}
 }
 
 Player *findCoOpAllyAIPlayer()
@@ -4475,13 +4696,17 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		const Int kIdx = kp ? kp->getPlayerIndex() : -1;
 		const Int vIdx = vp ? vp->getPlayerIndex() : -1;
 		Int total = 0;
+		Bool known = FALSE;
 		for (const KillRecordRule &r : st.killRules)
 		{
 			if (r.killerPlayerIndex == kIdx && r.victimPlayerIndex == vIdx
 			    && r.killerTemplateNorm == kNorm && r.victimTemplateNorm == vNorm)
+			{
 				total += r.count;
+				known = TRUE;
+			}
 		}
-		st.counters[cKey].value = total;
+		st.counters[cKey].value = opsOn() && !known ? -1 : total;		// 0x592830: a pair no one asked to count
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -4504,7 +4729,17 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			RA3CampaignData5::notifyMissionVictory();
 		if (RA3Tutorial::isActive() && RA3Tutorial::state().lesson >= 1)
 			RA3Tutorial::setLessonCompleted(RA3Tutorial::state().lesson, true, false);
-		if (st.pendingExitFrame == 0)
+		if (opsOn())		// 0x58D3E0: it does not end the game; nothing stays selected, EVA is quiet, the computers stop
+		{
+			if (TheInGameUI)
+				TheInGameUI->deselectAllDrawables();
+			if (TheEva)
+				TheEva->setEvaEnabled(FALSE);
+			for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+				if (RA3AIPlayer *computer = RA3AIPlayer::of(ThePlayerList->getNthPlayer(i)))
+					computer->setSkirmishAIPaused(TRUE);
+		}
+		else if (st.pendingExitFrame == 0)
 			st.pendingExitFrame = now + 50; // ~3.3s fallback in case QUICKVICTORY does not follow
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -4630,6 +4865,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 	if (sym == "SET_MISSION_OBJECTIVE_STATUS")
 	{
+		if (opsOn() && (actInt(a, 1, 0) < 0 || actInt(a, 1, 0) > 3))		// 0x559FA0
+			return ActiveSeqRun::WAIT_NONE;
 		const Int stCode = std::max(0, std::min(3, actInt(a, 1, 0)));
 		// Retail MissionObjective::setStatus (0x004DFB30) suppresses intro/EVA announcements on frames <= 3
 		const bool emitPopup = TheGameLogic && TheGameLogic->getFrame() > 3;
@@ -4751,7 +4988,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			{
 				if (!allyAI || allyAI->ownerPlayer() == p || !p || !p->getDefaultTeam())
 					continue;
-				if (allyAI->isCoopAllowed() && allyAI->ownerPlayer() && allyAI->ownerPlayer()->getRelationship(p->getDefaultTeam()) == ALLIES)
+				if (allyAI->isCoopAllowed() && (!RA3AI::coopPartnerOn() || (allyAI->getPersonality() && allyAI->getPersonality()->coopPersonality)) && allyAI->ownerPlayer() && allyAI->ownerPlayer()->getRelationship(p->getDefaultTeam()) == ALLIES)
 					allyAI->setStrategicDirective(dir, bType, locPtr, targetId);
 			}
 		}
@@ -4855,6 +5092,11 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 						TheTacticalView->setZoom(nc->pitch);
 					else
 						TheTacticalView->setZoomToDefault();
+					if (opsOn())		// 0x5ECF00: all of it, the pitch too, and it follows nobody
+					{
+						TheTacticalView->setPitchToDefault();
+						TheTacticalView->setCameraLock(INVALID_ID);
+					}
 				}
 				else
 				{
@@ -4961,6 +5203,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 				st.activeImpassableAreas.insert(area.str());
 			else
 				st.activeImpassableAreas.erase(area.str());
+			if (opsOn())
+				closeAreaToHumans(area, actBool(a, 1));
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -5034,7 +5278,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		{
 			const std::string key = toLowerStr(actStr(a, 0).str());
 			auto it = st.namedReveals.find(key);
-			if (it != st.namedReveals.end())
+			if (it != st.namedReveals.end() && it->second.area.isNotEmpty())
+			{
+				lookAtArea(it->second, FALSE);
+				st.namedReveals.erase(it);
+			}
+			else if (it != st.namedReveals.end())
 			{
 				ThePartitionManager->undoShroudReveal(it->second.x, it->second.y, it->second.radius, it->second.playerMask);
 				st.namedReveals.erase(it);
@@ -5583,7 +5832,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
 				if (Object *m = iter.cur())
 					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+					{
+						leaveForOwnOrder(m, TRUE);
 						ai->aiFacePosition(&dst, CMD_FROM_SCRIPT);
+					}
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -5597,7 +5849,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
 				if (Object *m = iter.cur())
 					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+					{
+						leaveForOwnOrder(m, TRUE);		// 0x57D160
 						ai->aiFacePosition(wp->getLocation(), CMD_FROM_SCRIPT);
+					}
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -5608,7 +5863,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		Object *target = resolveUnit(actStr(a, 1));
 		if (u && target)
 			if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+			{
+				leaveForOwnOrder(u, FALSE);		// 0x58E560
 				ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+			}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -7031,6 +7289,8 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			const AsciiString &typeOrList = actStr(a, 1);
 			const std::string cKey = variableKey(actStr(a, 2));
 			Int count = 0;
+			if (!killer && opsOn())		// 0x591D60
+				return ActiveSeqRun::WAIT_NONE;
 			if (killer && typeOrList.isNotEmpty())
 			{
 				auto it = st.killedTypesByPlayer.find(killer->getPlayerIndex());
@@ -7745,6 +8005,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			{
 				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
 				{
+					leaveForOwnOrder(u, TRUE);		// 0x58D700
 					ai->aiAttackMoveToPosition(wp->getLocation(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 					if (outWaitGoal)
 					{
@@ -7880,7 +8141,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			PolygonTrigger *trig = resolveTriggerArea(actStr(a, 1));
 			if (u && trig)
 				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+				{
+					leaveForOwnOrder(u, FALSE);		// 0x58E600
 					ai->aiAttackArea(trig, CMD_FROM_SCRIPT);
+				}
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -7942,7 +8206,9 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 		if (sym == "TEAM_GUARD_FOR_SECONDS")
 		{
-			if (Team *t = resolveTeam(actStr(a, 0)))
+			if (opsOn())
+				teamIdle(a);		// 0x57BC30: there is no guarding in it
+			else if (Team *t = resolveTeam(actStr(a, 0)))
 			{
 				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
 					if (Object *m = it.cur())
@@ -8873,7 +9139,12 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			{
 				const std::string key = toLowerStr(actStr(a, 0).str());
 				auto it = st.namedReveals.find(key);
-				if (it != st.namedReveals.end())
+				if (it != st.namedReveals.end() && it->second.area.isNotEmpty())
+				{
+					lookAtArea(it->second, FALSE);
+					st.namedReveals.erase(it);
+				}
+				else if (it != st.namedReveals.end())
 				{
 					ThePartitionManager->undoShroudReveal(it->second.x, it->second.y, it->second.radius, it->second.playerMask);
 					st.namedReveals.erase(it);
@@ -9560,7 +9831,7 @@ Bool ParseMissionObjectivesChunk(DataChunkInput &file, DataChunkInfo *info, void
 	const Int count = file.readInt();
 	if (count > 0 && TheGlobalData && TheGlobalData->m_ra3Only && !RA3Tutorial::isActive())
 	{
-		const std::string curMap = toLowerStr(TheGlobalData->m_mapName.str());
+		const std::string curMap = toLowerStr(RA3Game::originalMap(TheGlobalData->m_mapName).str());
 		int matched = 0;
 		for (const RA3Tutorial::Lesson &l : RA3Tutorial::lessons(false))
 		{
@@ -9668,6 +9939,32 @@ void switchMapBorder(Int borderIndex)
 	const IRegion2D &b = st.borders[borderIndex];
 	if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y)
 		return;
+	if (mapBordersOn())
+	{
+		// (85FF10, E1) the one that is on already: nothing
+		if (borderIndex == st.activeBorder)
+			return;
+		st.activeBorder = borderIndex;
+		std::vector<Object *> all;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			all.push_back(obj);
+		for (Object *obj : all)
+		{
+			obj->friend_noteMapArea();	// (6FC1A0)
+			if (TheRadar)
+				TheRadar->removeObject(obj);
+		}
+		if (TheRadar)
+		{
+			TheRadar->newMap(TheTerrainLogic);
+			for (Object *obj : all)
+				TheRadar->addObject(obj);
+		}
+		ThePartitionManager->refreshShroudForLocalPlayer();
+		if (TheTacticalView)
+			TheTacticalView->forceCameraAreaConstraintRecalc();
+		return;
+	}
 	st.activeBorder = borderIndex;
 	if (TheTacticalView)
 		TheTacticalView->forceCameraAreaConstraintRecalc();
@@ -9678,12 +9975,52 @@ Int activeMapBorderIndex()
 	return state().activeBorder;
 }
 
+Bool mapBordersOn()
+{
+	return RA3Pathfinder::ra3Rules4Game() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_MAP_BORDER_OLD"));
+}
+
+Bool placeMapArea(Region3D &extent, Bool all)
+{
+	const MapScriptState &st = state();
+	Region3D area;
+	if (st.borders.empty() || !mapBordersOn())
+		return FALSE;
+	if (!all)
+	{
+		if (!mapBorderWorldRegion(st.activeBorder, area))
+			return FALSE;
+		extent.lo.x = area.lo.x;
+		extent.lo.y = area.lo.y;
+		extent.hi.x = area.hi.x;
+		extent.hi.y = area.hi.y;
+		return TRUE;
+	}
+	// (5C6290, E1) from the origin to the farthest corner (the original's also to what lies before the origin: our pathfinder's
+	// and partition's cells begin there)
+	for (size_t i = 0; i < st.borders.size(); ++i)
+		if (mapBorderWorldRegion(static_cast<Int>(i), area))
+		{
+			extent.hi.x = std::max(extent.hi.x, area.hi.x);
+			extent.hi.y = std::max(extent.hi.y, area.hi.y);
+		}
+	return TRUE;
+}
+
 Bool activeMapBorderWorldRegion(Region3D &out)
 {
 	const MapScriptState &st = state();
-	if (st.activeBorder <= 0 || st.activeBorder >= static_cast<Int>(st.borders.size()))
+	if (st.activeBorder <= 0 && !mapBordersOn())
 		return FALSE;
-	const IRegion2D &b = st.borders[st.activeBorder];
+	return mapBorderWorldRegion(st.activeBorder, out);
+}
+
+Bool mapBorderWorldRegion(Int index, Region3D &out)
+{
+	const MapScriptState &st = state();
+	if (index < 0 || index >= static_cast<Int>(st.borders.size()))
+		return FALSE;
+	const IRegion2D &b = st.borders[index];
 	if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y)
 		return FALSE;
 	out.lo.x = static_cast<Real>(b.lo.x * MAP_XY_FACTOR);
@@ -9712,7 +10049,7 @@ const NamedCamera *findNamedCamera(const AsciiString &name)
 Bool isPositionHumanImpassable(const Coord3D &pos)
 {
 	const MapScriptState &st = state();
-	if (st.activeImpassableAreas.empty())
+	if (st.activeImpassableAreas.empty() || opsOn())		// (0x696FC0: the paths themselves do not go there)
 		return FALSE;
 	for (const std::string &areaName : st.activeImpassableAreas)
 	{
@@ -9845,6 +10182,9 @@ const char *scriptVictoryResult()
 
 void onNewMap()
 {
+	// (AD14E8, 60D683, E2) a mission's order panel works until the map turns its buttons off
+	if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
+		RA3Tutorial::setCoopAIEnabled(true);
 	clearRuntimeState(state());
 }
 
@@ -9872,6 +10212,12 @@ void update()
 
 	updateExpiredCustomModelConditions();
 	updateScriptFlashes();
+	if (state().closeAreasAgain && opsOn())
+	{
+		state().closeAreasAgain = FALSE;
+		for (const std::string &area : state().activeImpassableAreas)
+			closeAreaToHumans(AsciiString(area.c_str()), TRUE);
+	}
 	updateCameraDistances();
 	updateCameraAreas();
 	updateSpeeches();
@@ -9881,6 +10227,7 @@ void update()
 		updateSequentialRuns();
 	updateActiveTeamAttacks();
 	updateCoOpAI();
+	updateCoopPartners();
 
 	const Int numSides = TheSidesList->getNumSides();
 	for (Int i = 0; i < numSides; ++i)
@@ -9941,6 +10288,62 @@ void notifySpecialPowerTriggered(Player *player, const AsciiString &powerName, O
 	}
 }
 
+namespace
+{
+Bool kindOf(const Object *obj, Int bit)
+{
+	return bit >= 0 && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit(bit);
+}
+
+/// (0x857890, E1; its mask 0xCE8DC8 filled by 0x8538F0, E2) what the score counts: a base's buildings and what is SCORE
+Bool isScored(const Object *victim)
+{
+	static std::vector<Int> s_buildings;
+	static Int s_unpacks = -1, s_score = -1;
+	if (s_buildings.empty())
+	{
+		for (const char *kind : { "FS_POWER", "FS_FACTORY", "FS_BASE_DEFENSE", "FS_TECHNOLOGY", "FS_CASH_PRODUCER", "FS_MONEY_STORAGE", "FS_WAR_FACTORY",
+				"FS_BARRACKS", "FS_RADAR", "FS_AIR_FIELD", "FS_TECH_CENTER", "SUPER_WEAPON", "OUTPOST" })
+			s_buildings.push_back(RA3GameObjectTemplate::kindOfBit(kind));
+		s_unpacks = RA3GameObjectTemplate::kindOfBit("UNPACKS_INTO_BUILDING");
+		s_score = RA3GameObjectTemplate::kindOfBit("SCORE");
+	}
+	if (RA3WeaponStatuses::isOn(victim, "DO_NOT_SCORE") || !TheGameLogic->isScoringEnabled())
+		return FALSE;
+	if (kindOf(victim, s_score))
+		return TRUE;
+	return !kindOf(victim, s_unpacks) && std::any_of(s_buildings.begin(), s_buildings.end(), [&](Int bit) { return kindOf(victim, bit) != FALSE; });
+}
+
+/** (0x75D230, E1) who is credited with a kill: a drone's is its producer's. Only an enemy's death is one, of another player, and
+	* neither a clone's nor that of what the interface ignores; of anyone's bridge the score counts the segments */
+void creditKill(MapScriptState &st, const Object *victim, const Object *killer, const std::string &type)
+{
+	static const Int s_passes = RA3GameObjectTemplate::kindOfBit("PASS_EXPERIENCE_TO_PRODUCER");
+	static const Int s_segment = RA3GameObjectTemplate::kindOfBit("BRIDGE_SEGMENT");
+	while (kindOf(killer, s_passes) && killer->getProducerID() != killer->getID())
+	{
+		const Object *producer = TheGameLogic->findObjectByID(killer->getProducerID());
+		if (!producer)
+			break;
+		killer = producer;
+	}
+	const Player *owner = killer->getControllingPlayer();
+	if (!owner || RA3WeaponStatuses::isOn(victim, "CLONED") || victim->isKindOf(KINDOF_IGNORED_IN_GUI))
+		return;
+	const Bool enemy = killer->getRelationship(victim) == ENEMIES;
+	if (enemy ? owner == victim->getControllingPlayer() : !kindOf(victim, s_segment))
+		return;
+	if (enemy && victim->getName().isNotEmpty())
+		st.killedNamedUnitsByPlayer[owner->getPlayerIndex()].insert(normalizeScriptKey(victim->getName()));
+	if (!isScored(victim))
+		return;
+	st.killedTypesByPlayer[owner->getPlayerIndex()][type] += 1;
+	if (killer->getName().isNotEmpty())
+		st.killedTypesByNamedUnit[normalizeScriptKey(killer->getName())][type] += 1;
+}
+}	// namespace
+
 void notifyObjectKilled(Object *victim, Object *killer)
 {
 	if (!victim || !victim->getTemplate())
@@ -9975,7 +10378,9 @@ void notifyObjectKilled(Object *victim, Object *killer)
 
 		if (campaignScriptsP5On())
 		{
-			if (kilOwner >= 0)
+			if (opsOn())
+				creditKill(st, victim, killer, vicNorm);
+			else if (kilOwner >= 0)
 			{
 				st.killedTypesByPlayer[kilOwner][vicNorm] += 1;
 				if (victim->getName().isNotEmpty())
@@ -9991,6 +10396,8 @@ void notifyObjectKilled(Object *victim, Object *killer)
 			for (const auto &refKv : st.unitRefs)
 				if (refKv.second == victim->getID())
 					st.namedDestroyedByTypes[refKv.first].insert(kilNorm);
+			if (opsOn())
+				return;
 			if (killer->getName().isNotEmpty())
 				st.killedTypesByNamedUnit[normalizeScriptKey(killer->getName())][vicNorm] += 1;
 			for (const auto &refKv : st.unitRefs)
@@ -9998,6 +10405,68 @@ void notifyObjectKilled(Object *victim, Object *killer)
 					st.killedTypesByNamedUnit[refKv.first][vicNorm] += 1;
 		}
 	}
+}
+
+/** (0x54B120, E1 + E2) the scripts' saved game: ten files in turn, the first there is none of, else the oldest; called by the text
+	* the scripts name, or GUI:AUTOSAVENAME. Not in a network game (the original lets the players save it together). Several
+	* games run at once for the tests share the folder: none then */
+void makeAskedSave()
+{
+	MapScriptState &st = state();
+	if (st.saveAsked.isEmpty() || !TheGameState || !TheGameLogic || !TheGameText)
+		return;
+	const AsciiString label = st.saveAsked;
+	st.saveAsked.clear();
+	if (TheGameLogic->isInMultiplayerGame() || rts::ClientInstance::isMultiInstance())
+	{
+		trace("auto save left out", "", label);
+		return;
+	}
+	Bool known = FALSE;
+	UnicodeString name = TheGameText->fetch(label.str(), &known);
+	if (!known)
+		name = TheGameText->fetch("GUI:AUTOSAVENAME");
+	AsciiString file;
+	SaveDate oldest;
+	for (Int i = 0; i < 10; ++i)
+	{
+		AsciiString slot;
+		slot.format("RA3_CHECKPOINT_SAVE_%d.sav", i);
+		if (!TheGameState->doesSaveGameExist(slot))
+		{
+			file = slot;
+			break;
+		}
+		SaveGameInfo info;
+		try
+		{
+			TheGameState->getSaveGameInfoFromFile(slot, &info);
+		}
+		catch (...)		// (a damaged one is the first to go)
+		{
+			file = slot;
+			break;
+		}
+		if (file.isEmpty() || oldest.isNewerThan(&info.date))
+		{
+			file = slot;
+			oldest = info.date;
+		}
+	}
+	const SaveResult made = TheGameState->saveGame(file, name, SAVE_FILE_TYPE_NORMAL);
+	fprintf(stderr, "[ra3script] f%u saved game %s: %s\n", TheGameLogic->getFrame(), file.str(), made.saveCode == SC_OK ? "made" : "could not be made");
+}
+
+Int counterOf(const std::string &key)
+{
+	const MapScriptState &st = state();
+	const auto it = st.counters.find(key);
+	return it != st.counters.end() ? it->second.value : 0;
+}
+
+Bool checkedOpsOn()
+{
+	return opsOn();
 }
 
 void notifyObjectDamaged(Object *victim, Object *attacker)
@@ -10011,7 +10480,7 @@ void notifyObjectDamaged(Object *victim, Object *attacker)
 	if (atkOwner >= 0)
 	{
 		st.unitAttackedByPlayers[victim->getID()].insert(atkOwner);
-		if (vicOwner >= 0 && vicOwner != atkOwner)
+		if (vicOwner >= 0 && (vicOwner != atkOwner || opsOn()))		// 0x7D2310: also by his own
 			st.playerAttackedByPlayers[vicOwner].insert(atkOwner);
 	}
 	if (attacker->getTemplate())
@@ -10040,6 +10509,13 @@ void updateSequences()
 {
 	if (sequenceOn() && state().hasRA3 && !state().scriptsStopped && TheGameLogic && TheTeamFactory)
 		advanceSequences();
+	state().scriptEvents.clear();	// (0x5AF510) the end of the pass
+}
+
+void noteAttackMoveOrder(const Player *player)
+{
+	if (player && ownsTeamScripts())
+		state().scriptEvents[player->getPlayerIndex()] |= 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -10265,6 +10741,16 @@ Bool handingOver()
 	return s_handingOver > 0;
 }
 
+RA3AIPlayer *coopPartnerOf(const Player *human)
+{
+	if (!human || !ThePlayerList)
+		return nullptr;
+	const std::map<Int, Int> &partners = state().coopPartners;
+	const auto has = partners.find(human->getPlayerIndex());
+	Player *partner = has != partners.end() && has->second >= 0 ? ThePlayerList->getNthPlayer(has->second) : nullptr;
+	return partner ? RA3AIPlayer::of(partner) : nullptr;
+}
+
 Bool killedForGood()
 {
 	return hasRA3Scripts() && opsOn();
@@ -10462,6 +10948,13 @@ void notifyCoOpAIOrder(const AsciiString &order, ObjectID targetID, const Coord3
 	{
 		if (!RA3AI::campaignSkirmishAINew() || !local || !local->getDefaultTeam())
 			return;
+		// (4F526D, E1) his partner, and no other ally
+		if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
+		{
+			if (RA3AIPlayer *partner = coopPartnerOf(local))
+				partner->setStrategicDirective(dir, beacon, posPtr, tid);
+			return;
+		}
 		for (RA3AIPlayer *ra3ai : RA3AIPlayer::livePlayers())
 		{
 			if (!ra3ai || !ra3ai->ownerPlayer() || ra3ai->ownerPlayer() == local)
@@ -10644,8 +11137,58 @@ public:
 	}
 	void item(PowerUse &v) { item(v.power); item(v.source); item(v.hasTarget); item(v.target); }
 	void item(MapScriptState::Speech &v) { item(v.name); item(v.subtitle); item(v.subtitleSeconds); item(v.movie); }
+	void item(RA3Tutorial::InfoBox &v)
+	{
+		item(v.key); item(v.objectId); item(v.hasPos); item(v.pos); item(v.message); item(v.image); item(v.expireFrame);
+	}
+	void item(RA3Tutorial::MissionLink &v) { item(v.objectId); item(v.hasPos); item(v.pos); }
+	void item(RA3Tutorial::Objective &v)
+	{
+		item(v.id); item(v.title); item(v.description); item(v.category); item(v.bonus);
+		Int status = v.status;
+		item(status);
+		v.status = static_cast<RA3Tutorial::ObjectiveStatus>(status);
+		item(v.objectId); item(v.hasPos); item(v.pos); item(v.links); item(v.ordinal); item(v.activationOrder);
+	}
+	void item(RA3Tutorial::ObjectivePopup &v)
+	{
+		item(v.serial); item(v.objectiveId); item(v.title); item(v.text); item(v.category); item(v.bonus);
+	}
+	void item(RA3Tutorial::HotSpot &v)
+	{
+		item(v.id); item(v.title); item(v.description); item(v.visible); item(v.active); item(v.objectId); item(v.hasPos); item(v.pos); item(v.links);
+	}
+	void item(RA3Tutorial::AbilityRef &v) { item(v.unitName); item(v.objectId); item(v.command); }
+	void item(RA3Tutorial::DisplayedTimer &v) { item(v.key); item(v.rawName); item(v.labelKey); }
+	void item(RA3Tutorial::DisplayedCounter &v) { item(v.key); item(v.rawName); item(v.labelKey); }
+	void item(RA3Tutorial::CounterRow &v) { item(v.name); item(v.labelKey); item(v.counterKey); item(v.timer); }
+	void item(RA3Tutorial::SubtitleLine &v) { item(v.keyOrText); clock(v.addedMs); item(v.expireFrame); }
+	/// a time on the machine's clock: how long ago it is
+	void clock(unsigned &v)
+	{
+		const unsigned now = static_cast<unsigned>(timeGetTime());
+		UnsignedInt ago = now - v;
+		item(ago);
+		if (m_loading)
+			v = now - ago;
+	}
+	/// what the mission shows: its objectives, hot spots, films seen, counters, what is hidden or refused. (The original's blocks
+	/// CHUNK_MissionObjectives and CHUNK_MissionHotSpots, 0x548750, and the rest of its scripts')
+	void shown(RA3Tutorial::State &v)
+	{
+		item(v.active); item(v.lesson); item(v.tutorialText); item(v.subtitle); item(v.subtitleExpireFrame); item(v.counterRows);
+		item(v.subtitleLines); item(v.nextObjectiveOrder); item(v.infoBoxes);
+		item(v.flashElements); item(v.flashBuilds); item(v.flashAbilities); item(v.flashPowers);
+		item(v.disabledElements); item(v.disabledBuilds); item(v.disabledAbilities); item(v.disabledPowers);
+		item(v.objectives); item(v.popups); item(v.hotSpots); item(v.letterbox); item(v.letterboxRadar);
+		item(v.fadeFrom); item(v.fadeTo); clock(v.fadeStartMs); item(v.fadeDurationMs); item(v.inputDisabled); item(v.uiHidden);
+		item(v.coopAIEnabled); item(v.coopAIOrder); item(v.coopAIHasTarget); item(v.coopAITargetPos); item(v.coopAITargetObject);
+		item(v.finishedVideos); item(v.propositions); item(v.triggeredEvents); item(v.countdownTimerDisplayEnabled);
+		item(v.displayedTimers); item(v.displayedCounters); item(v.militaryCaption); item(v.militaryCaptionExpireFrame);
+	}
 	void item(ScriptCounter &v) { item(v.value); item(v.running); item(v.seconds); item(v.duration); }
-	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); }
+	void item(NamedShroudReveal &v) { item(v.x); item(v.y); item(v.radius); m_xfer->xferPlayerMask(&v.playerMask); if (m_version >= 5) item(v.area); }
+	XferVersion m_version = 0;		///< of the block
 	void item(KillRecordRule &v)
 	{
 		item(v.killerPlayerIndex);
@@ -10754,7 +11297,7 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 3;
+		const XferVersion currentVersion = 7;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -10769,6 +11312,7 @@ protected:
 			throw SC_INVALID_DATA;
 		}
 		StateXfer x(xfer);
+		x.m_version = version;
 		for (std::unique_ptr<RA3ScriptList> &list : st.sideScripts)
 		{
 			x.script(list->getScript());
@@ -10845,8 +11389,27 @@ protected:
 		x.item(st.sequences);
 		x.item(st.teamHooks);
 		xferTeams(x);
+		if (version >= 4)
+		{
+			x.item(st.coopPartners);
+			x.item(st.nextPartnerLook);
+		}
+		if (version >= 6)
+			x.item(st.unpowered);
+		if (version >= 7)
+			x.shown(RA3Tutorial::savedState());
 		if (xfer->getXferMode() == XFER_LOAD)
+		{
+			// (0x91E740, 0x91E230) a film that had not played to its end is queued again, from its beginning
+			RA3Tutorial::savedState().radarMoviePlaying = false;
+			if (st.speech.movie && st.speech.name.isNotEmpty())
+			{
+				st.speeches.insert(st.speeches.begin(), st.speech);
+				st.speech = MapScriptState::Speech();
+			}
 			st.nameIndexCounter = INVALID_ID;
+			st.closeAreasAgain = !st.activeImpassableAreas.empty();
+		}
 	}
 
 private:

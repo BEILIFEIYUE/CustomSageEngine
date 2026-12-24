@@ -58,6 +58,7 @@
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
@@ -148,6 +149,7 @@ void RA3Pathfinder::reset()
 	m_ra3SeedPath = nullptr;
 	m_ra3SeedNode = nullptr;
 	m_ra3Cells.clear();	// (push E, round 26 A section 8)
+	m_humanClosed = FALSE;
 	m_ra3X0 = m_ra3Y0 = 0;
 	m_ra3X1 = m_ra3Y1 = -1;
 	for (Int L = 0; L < 16; ++L)	// (e6_r30: the bridges' layers and the zones)
@@ -7984,7 +7986,38 @@ UnsignedInt RA3Pathfinder::ra3SurfMask( const Object *obj ) const
 	if (obj == nullptr || !ra3Rules4Game() || ra3SurfacesOld())
 		return 0;
 	const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of( obj );
-	return ra3Ai != nullptr ? ra3Ai->getRA3LocomotorSet().getValidRA3Surfaces() : 0;
+	const UnsignedInt surfaces = ra3Ai != nullptr ? ra3Ai->getRA3LocomotorSet().getValidRA3Surfaces() : 0;
+	if (m_humanClosed && surfaces != 0 && obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN)
+		return surfaces | RA3_SURF_HUMAN;
+	return surfaces;
+}
+
+/** (68CAB0, E1: HUMAN_IMPASSABLE_AREA) the ground's cells whose middle is in the area are closed to, or opened again for, the
+	* human players' units; the computers' go through. Of areas over one another the last one set counts. The zones are made
+	* again (ra3ZoneKeyOf has the flag, the human tier's table leaves such zones alone) */
+void RA3Pathfinder::closeToHumans( const PolygonTrigger *area, Bool closed )
+{
+	if (area == nullptr || m_ra3Cells.empty())
+		return;
+	m_humanClosed = m_humanClosed || closed;
+	Coord3D middle;
+	area->getCenterPoint( &middle );
+	const Real radius = area->getRadius();
+	const Int x0 = std::max( m_ra3X0, (Int)std::floor( (middle.x - radius) / RA3_CELL_UNITS ) ), x1 = std::min( m_ra3X1, (Int)std::floor( (middle.x + radius) / RA3_CELL_UNITS ) );
+	const Int y0 = std::max( m_ra3Y0, (Int)std::floor( (middle.y - radius) / RA3_CELL_UNITS ) ), y1 = std::min( m_ra3Y1, (Int)std::floor( (middle.y + radius) / RA3_CELL_UNITS ) );
+	for (Int Y = y0; Y <= y1; ++Y)
+		for (Int X = x0; X <= x1; ++X)
+		{
+			ICoord3D at;
+			at.x = X * 20 + 10;
+			at.y = Y * 20 + 10;
+			at.z = 0;
+			RA3Cell *cell = ra3CellW( X, Y );
+			if (cell == nullptr || ((cell->flags & RA3_CELL_HUMAN_CLOSED) != 0) == (closed != FALSE) || !area->pointInTrigger( at ))
+				continue;
+			cell->flags ^= RA3_CELL_HUMAN_CLOSED;
+			ra3ZoneMarkCell( X, Y );
+		}
 }
 
 // OpenCNC (rules 4, pt1 11-22, E14) GGC_RA3_INVALIDGOAL_SURF_OLD=1: the navmesh path to a goal the unit cannot stand on as it
@@ -8149,6 +8182,8 @@ static Bool ra3CellGroundBlocked( RA3Pathfinder *pf, Int rx, Int ry, PathfindLay
 			return FALSE;
 		if (ra3Surfaces != 0)
 		{
+			if ((ra3Surfaces & RA3Pathfinder::RA3_SURF_HUMAN) != 0 && (c->flags & RA3Pathfinder::RA3_CELL_HUMAN_CLOSED) != 0)
+				return TRUE;
 			if (c->type == 4 && c->owner != INVALID_ID && c->owner == ignoreId)
 				return FALSE;
 			return (ra3CB122C( c->type ) & ra3Surfaces) == 0;
@@ -10859,6 +10894,8 @@ Int RA3Pathfinder::ra3G20GateC( const RA3Cell *c, ObjectID ignore, LocomotorSurf
 		return 1;
 	if (ra3Surfaces != 0)
 	{
+		if ((ra3Surfaces & RA3_SURF_HUMAN) != 0 && (c->flags & RA3_CELL_HUMAN_CLOSED) != 0)
+			return 2;
 		if (c->type == 3 && c->layer != 1)
 			return 3;
 		if (c->type == 4 && c->owner != INVALID_ID && c->owner == ignore)

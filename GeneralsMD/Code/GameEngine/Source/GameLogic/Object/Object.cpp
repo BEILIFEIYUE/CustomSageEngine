@@ -29,6 +29,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include <algorithm>
 #define DEFINE_WEAPONCONDITIONMAP
 #include "Common/BitFlagsIO.h"
 #include "Common/BuildAssistant.h"
@@ -3095,7 +3096,12 @@ void Object::friend_notifyOfNewMapBoundary()
 
 	// Now that the PartitionManager has finished its reset, we need to relook
 	handlePartitionCellMaintenance();
+	friend_noteMapArea();
+}
 
+//-------------------------------------------------------------------------------------------------
+void Object::friend_noteMapArea()
+{
 	Region3D mapExtent;
 	TheTerrainLogic->getExtent(&mapExtent);
 	if (mapExtent.containsWithin(getPosition()->asCoord2D()))
@@ -4708,6 +4714,7 @@ void Object::xfer( Xfer *xfer )
 	else
 	{
 		AsciiString otherModuleIdentifier;
+		std::vector<NameKeyType> keysRead;
 
 		// read all module data
 		for( UnsignedShort i = 0; i < moduleCount; ++i )
@@ -4718,11 +4725,14 @@ void Object::xfer( Xfer *xfer )
 			NameKeyType moduleIdentifierKey = TheNameKeyGenerator->nameToKey(moduleIdentifier);
 
 			// find the module with this identifier in the module list
+			// (OpenCNC: Red Alert 3's objects may have several of one: they are saved in their order, the next one each time)
 			module = nullptr;
+			Int same = (Int)std::count( keysRead.begin(), keysRead.end(), moduleIdentifierKey );
+			keysRead.push_back( moduleIdentifierKey );
 			for (BehaviorModule** b = m_behaviors; b && *b; ++b)
 			{
 
-				if (moduleIdentifierKey == (*b)->getModuleTagNameKey())
+				if (moduleIdentifierKey == (*b)->getModuleTagNameKey() && same-- == 0)
 				{
 					module = *b;
 					break;

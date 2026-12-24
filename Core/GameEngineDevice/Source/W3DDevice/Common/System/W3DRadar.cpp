@@ -206,8 +206,8 @@ void W3DRadar::reconstructViewBox()
 	{
 
 		// first convert to radar cells
- 		radar[ i ].x = world[ i ].x / (m_mapExtent.width() / RADAR_CELL_WIDTH);
- 		radar[ i ].y = world[ i ].y / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
+ 		radar[ i ].x = (world[ i ].x - m_mapExtent.lo.x) / (m_mapExtent.width() / RADAR_CELL_WIDTH);
+ 		radar[ i ].y = (world[ i ].y - m_mapExtent.lo.y) / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
 
 		//
 		// store these points in the view box array which contains a first position
@@ -262,8 +262,8 @@ void W3DRadar::drawHeroIcon( Int pixelX, Int pixelY, Int width, Int height, cons
 	{
 		// convert world to radar coords
 		ICoord2D ulRadar;
-		ulRadar.x = pos->x / (m_mapExtent.width() / RADAR_CELL_WIDTH);
-		ulRadar.y = pos->y / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
+		ulRadar.x = (pos->x - m_mapExtent.lo.x) / (m_mapExtent.width() / RADAR_CELL_WIDTH);
+		ulRadar.y = (pos->y - m_mapExtent.lo.y) / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
 
 		// convert radar to screen coords
 		ICoord2D offsetScreen;
@@ -323,8 +323,8 @@ void W3DRadar::drawViewBox( Int pixelX, Int pixelY, Int width, Int height )
 		return;
 
 	// convert world to radar coords
- 	ulRadar.x = ulWorld.x / (m_mapExtent.width() / RADAR_CELL_WIDTH);
- 	ulRadar.y = ulWorld.y / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
+ 	ulRadar.x = (ulWorld.x - m_mapExtent.lo.x) / (m_mapExtent.width() / RADAR_CELL_WIDTH);
+ 	ulRadar.y = (ulWorld.y - m_mapExtent.lo.y) / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
 
 	//
 	// convert radar point to actual pixel coords on the screen, shifted
@@ -728,8 +728,8 @@ void W3DRadar::renderObjectList( const RadarObject *listHead, TextureClass *text
 		const Coord3D *pos = obj->getPosition();
 
 		// compute object position as a radar blip
-		radarPoint.x = pos->x / (m_mapExtent.width() / RADAR_CELL_WIDTH);
-		radarPoint.y = pos->y / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
+		radarPoint.x = (pos->x - m_mapExtent.lo.x) / (m_mapExtent.width() / RADAR_CELL_WIDTH);
+		radarPoint.y = (pos->y - m_mapExtent.lo.y) / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
 
 		// get the color we're going to draw in
 		Color argbColor = rObj->getColor();
@@ -1662,8 +1662,8 @@ void W3DRadar::notifyViewChanged()
 		const Coord3D *pos = obj->getPosition();
 
 		// compute object position as a radar blip
-		radarPoint.x = pos->x / (m_mapExtent.width() / RADAR_CELL_WIDTH);
-		radarPoint.y = pos->y / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
+		radarPoint.x = (pos->x - m_mapExtent.lo.x) / (m_mapExtent.width() / RADAR_CELL_WIDTH);
+		radarPoint.y = (pos->y - m_mapExtent.lo.y) / (m_mapExtent.height() / RADAR_CELL_HEIGHT);
 
 
 		const UnsignedInt framesForTransition = LOGICFRAMES_PER_SECOND;

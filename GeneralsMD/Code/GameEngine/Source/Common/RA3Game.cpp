@@ -183,6 +183,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include "lua.h"
 #include "lauxlib.h"
 #include "Common/GameEngine.h"
+#include "Common/GameState.h"
 #include "GameNetwork/GameInfo.h"
 #include "Common/Recorder.h"
 
@@ -924,6 +925,7 @@ void importEvaEvents()
 		// +32 LocalPlayerVictorious, +100 ObservedPlayerDefeated
 		static const struct { uint32_t off; const char *event; } MISC[] = {
 			{20, "AllyDefeated"}, {24, "EnemyDefeated"}, {28, "LocalPlayerDefeated"}, {32, "LocalPlayerVictorious"},
+			{64, "NewMissionObjective"}, {68, "CompletedMissionObjective"}, {72, "NewBonusObjective"}, {76, "CompletedBonusMissionObjective"},	// (0x4DFB30)
 			{100, "ObservedPlayerDefeated"}};
 		for (const auto &e : MISC)
 			if (const Sage::Asset *ev = m->size >= e.off + 4 ? m->reference(e.off) : nullptr)
@@ -2467,6 +2469,23 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				o->getAI()->aiIdle(CMD_FROM_SCRIPT);
 		}
 		scn("t=%u squad %s: %d %s around %.0f %.0f", t, w[1].c_str(), count, w[3].c_str(), pos.x, pos.y);
+		return;
+	}
+	// area <name> <x0> <y0> <x1> <y1>: a trigger area for the map scripts (campaign5 act / cond)
+	if (w[0] == "area" && w.size() >= 6)
+	{
+		const Int x[2] = {atoi(w[2].c_str()), atoi(w[4].c_str())}, y[2] = {atoi(w[3].c_str()), atoi(w[5].c_str())};
+		PolygonTrigger *area = newInstance(PolygonTrigger)(4);
+		area->setTriggerName(AsciiString(w[1].c_str()));
+		for (Int i = 0; i < 4; ++i)
+		{
+			ICoord3D corner;
+			corner.x = x[i == 1 || i == 2 ? 1 : 0];
+			corner.y = y[i / 2];
+			corner.z = 0;
+			area->addPoint(corner);
+		}
+		PolygonTrigger::addPolygonTrigger(area);
 		return;
 	}
 	if (w[0] == "lua" && w.size() >= 2)
@@ -4156,6 +4175,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		return;
 	}
 	// (Phase 5 Campaign Data, Victory KeepAlive & Map Script Engine commands)
+	// (@enemyteam: the enemy's team that the map's scripts have, "team<Name>")
+	Player *const theEnemy = w[0] == "campaign5" || (w.size() > 1 && w[1] == "campaign5") ? enemyOf(scenarioPlayer()) : nullptr;
+	const Team *const theirs = theEnemy ? RA3Player::of(theEnemy)->getScriptTeam() : nullptr;
+	const AsciiString enemyTeam = theirs ? theirs->getName() : AsciiString::TheEmptyString;
 	if (w[0] == "campaign5" && w.size() >= 2)
 	{
 		if (w[1] == "scripts_on")
@@ -4302,7 +4325,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			std::vector<RA3ScriptParameter> parms;
 			for (size_t pi = 3; pi < w.size(); ++pi)
 			{
-				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
+				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : (w[pi] == "@enemyteam") ? enemyTeam.str() : w[pi].c_str();
 				parms.push_back(RA3ScriptParameter(tok));
 			}
 			const RA3ScriptAction act(w[2].c_str(), parms);
@@ -4319,7 +4342,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			std::vector<RA3ScriptParameter> parms;
 			for (size_t pi = 4; pi < opIdx; ++pi)
 			{
-				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : w[pi].c_str();
+				const char *tok = (w[pi] == "@me") ? "<Local Player>" : (w[pi] == "@enemy") ? "<This Player's Enemy>" : (w[pi] == "@enemyteam") ? enemyTeam.str() : w[pi].c_str();
 				parms.push_back(RA3ScriptParameter(tok));
 			}
 			const RA3ScriptCondition cond(w[3].c_str(), parms);
@@ -4408,6 +4431,12 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					val = ai->isUsingRebuildSystem() ? 1.0f : 0.0f;
 				else if (key == "ai_rebuild_slots")
 					val = (Real)ai->rebuildSlotCount();
+				else if (key == "ai_base_x" || key == "ai_base_y")
+				{
+					Coord3D at = {0.0f, 0.0f, 0.0f};
+					if (ai->mainBaseForTest(at))
+						val = key == "ai_base_x" ? at.x : at.y;
+				}
 				else if (key == "ai_bases")
 					val = (Real)ai->scriptedBaseCount();
 				else if (key == "ai_recruit_count")
@@ -7550,10 +7579,18 @@ bool RA3Game::ensureObjectImported(const char *name)
 	return importOne(name, opt, done, false, TheSageAssetManager);
 }
 
-void RA3Game::loadMapAssets(const AsciiString &mapName)
+AsciiString RA3Game::originalMap(const AsciiString &mapName)
+{
+	if (TheGameState && TheGameState->isInSaveDirectory(mapName) && TheGameState->getPristineMapName().isNotEmpty())
+		return TheGameState->getPristineMapName();
+	return mapName;
+}
+
+void RA3Game::loadMapAssets(const AsciiString &loadedMap)
 {
 	if (!TheSageAssetManager || !TheGlobalData || !TheGlobalData->m_ra3Only)
 		return;
+	const AsciiString mapName = originalMap(loadedMap);
 	// the map's own assets: data\maps\official\<name>\map.manifest (its terrain textures are needed
 	// when the terrain is read, its objects' art when they are made)
 	// (a fresh string: AsciiString::set does nothing when given the string's own buffer)

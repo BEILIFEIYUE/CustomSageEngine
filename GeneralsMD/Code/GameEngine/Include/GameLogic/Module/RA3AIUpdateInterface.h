@@ -277,6 +277,8 @@ public:
 	void setRA3Stance(Int stance) { setUnitStance(stance); }
 	Int getRA3Stance() const { return getUnitStance(); }
 	Bool isRA3HoldFire() const { return isHoldFireStance(); }
+	/// (0x7223C0) guards the area, going back to `from` (nullptr: its middle)
+	void guardArea( const PolygonTrigger *area, const Coord3D *from, GuardMode mode, CommandSourceType source );
 	void ra3OrderStance(Int stance);
 	void ra3NoAutoAcquireFor(UnsignedInt frames);
 	Bool ra3InFlightNow() const;

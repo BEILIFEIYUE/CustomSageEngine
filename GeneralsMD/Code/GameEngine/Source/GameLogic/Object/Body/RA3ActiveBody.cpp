@@ -46,6 +46,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/Damage.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3ArmorTemplate.h"
 #include "GameLogic/RA3ArmorTemplateSet.h"
@@ -666,7 +667,8 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 {
 	validateArmorAndDamageFX();
 
-	if (damageInfo == nullptr || m_indestructible)
+	// (0x7D2310, E1) damage nothing resists hurts what the scripts made indestructible, too
+	if (damageInfo == nullptr || (m_indestructible && !(damageInfo->in.m_damageType == DAMAGE_UNRESISTABLE && RA3Scripts::checkedOpsOn())))
 		return;
 
 	if (RA3BridgeBuilderBehavior::passDamage(getObject(), damageInfo))

@@ -804,6 +804,7 @@ void TestSkirmish::clientUpdate()
 	if (TheGlobalData->m_testQuitAtFrame > 0 && frame >= (UnsignedInt)TheGlobalData->m_testQuitAtFrame)
 	{
 		say("quitting at frame %u", frame);
+		reportPlayers(frame);
 		TheGameEngine->setQuitting(TRUE);
 	}
 

@@ -1,0 +1,21 @@
+# script_counters: DISPLAY_COUNTDOWN_TIMER, DISPLAY_COUNTER, HIDE_COUNTDOWN_TIMER (577000, 577070, A92E60, A92810): one row each in
+# the order they came, at the bottom left; a countdown as minutes and seconds, over: the other font, flashing. Hiding goes by
+# the name, whatever it is (AA89E0). Data/Lua/tests/game/counters.lua looks at the interface; windowed:
+# -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
+timebase: 15
+messages: on
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: lua tests.game.counters
+3: campaign5 scripts_on
+4: campaign5 act SET_MILLISECOND_TIMER T_Wave 75
+4: campaign5 act DISPLAY_COUNTDOWN_TIMER T_Wave SCRIPT:A01_TIMER_01
+4: campaign5 act SET_COUNTER C_J 3
+4: campaign5 act DISPLAY_COUNTER C_J SCRIPT:A01_Javelin_Counter
+4: campaign5 act DISPLAY_COUNTER C_Gone SCRIPT:A01_IFV_Counter
+5: campaign5 act SET_TIMER T_Over 1
+5: campaign5 act DISPLAY_COUNTDOWN_TIMER T_Over SCRIPT:A05_Objective_3_ReactorTimer
+6: campaign5 act HIDE_COUNTDOWN_TIMER C_Gone
+7: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 counters_shown = 1
+7: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 counters_shown = 2
+120: quit

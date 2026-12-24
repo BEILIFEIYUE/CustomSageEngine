@@ -104,6 +104,14 @@ Sage::XmlView find(const char *type, const char *name)
 	return find(type, Sage::instanceHash(name));
 }
 
+Sage::XmlView findOther(const char *type, const char *name)
+{
+	SageAssetManager *mgr = SageAssetManager::active();
+	const Sage::XmlLayout *whole = Sage::structLayout(Sage::currentGame());
+	const Sage::Asset *a = mgr && whole ? newest(mgr->find(Sage::hash(type), Sage::instanceHash(name))) : nullptr;
+	return a ? Sage::XmlView::of(a, *whole) : Sage::XmlView();
+}
+
 std::vector<Sage::XmlView> all(const char *type)
 {
 	std::vector<Sage::XmlView> out;
@@ -1585,6 +1593,18 @@ Bool campaignSkirmishAINew()
 {
 	const char *v = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
+}
+
+Bool coopPartnerOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_COOP_PARTNER_OLD");
+	return Sage::isRedAlert3Family() && campaignSkirmishAINew() && !(v != nullptr && v[0] == '1');
+}
+
+Bool skirmishTeamOn()
+{
+	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_TEAM_OLD");
+	return Sage::isRedAlert3Family() && campaignSkirmishAINew() && !(v != nullptr && v[0] == '1');
 }
 
 const DamageTracking &damageTrackingOf(const ThingTemplate *t)

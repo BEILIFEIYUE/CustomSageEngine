@@ -51,6 +51,7 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AI/Steering/SteeringSystem.h"
 #include "GameLogic/RA3Pathfinder.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
@@ -3806,9 +3807,30 @@ Bool RA3AIUpdateInterface::ra3StoredLog()
 static Bool ra3RootAtRest( StateID t )
 {
 	return t == (StateID)AI_IDLE || t == (StateID)AI_GUARD ||
+		t == (StateID)( RA3States::RA3_ONLY_BASE + RA3States::GUARD_AREA ) ||
 		t == (StateID)( RA3States::RA3_ONLY_BASE + RA3States::AGGRESSIVE ) ||
 		t == (StateID)( RA3States::RA3_ONLY_BASE + RA3States::HOLD_GROUND ) ||
 		t == (StateID)( RA3States::RA3_ONLY_BASE + RA3States::HOLD_FIRE );
+}
+
+//-------------------------------------------------------------------------------------------------
+void RA3AIUpdateInterface::guardArea( const PolygonTrigger *area, const Coord3D *from, GuardMode mode, CommandSourceType source )
+{
+	const Object *obj = getObject();
+	if (area == nullptr || !obj->isMobile() || obj->isKindOf(KINDOF_PROJECTILE))
+		return;
+	m_guardTargetType[m_guardTargetType[1] == GUARDTARGET_NONE ? 1 : 0] = GUARDTARGET_AREA;
+	m_areaToGuard = area;
+	m_guardMode = mode;
+	if (from != nullptr)
+		m_locationToGuard = *from;
+	else
+		area->getCenterPoint(&m_locationToGuard);
+	m_objectToGuard = INVALID_ID;
+	getStateMachine()->clear();
+	getStateMachine()->setGoalPosition(&m_locationToGuard);
+	setLastCommandSource(source);
+	getStateMachine()->setState((StateID)(RA3States::RA3_ONLY_BASE + RA3States::GUARD_AREA));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -5522,6 +5544,7 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 			privateAttackPosition(&parms->m_pos, parms->m_intValue, parms->m_cmdSource);
 			break;
 		case AICMD_ATTACKMOVE_TO_POSITION:
+			RA3Scripts::noteAttackMoveOrder(getObject()->getControllingPlayer());
 			privateAttackMoveToPosition(&parms->m_pos, parms->m_intValue, parms->m_cmdSource);
 			break;
 		case AICMD_ATTACKFOLLOW_WAYPOINT_PATH:
@@ -5637,7 +5660,10 @@ void RA3AIUpdateInterface::aiDoCommand(const AICommandParms* parms)
 				state->clear();
 			}
 
-			privateGuardArea(parms->m_polygon, (GuardMode)parms->m_intValue, parms->m_cmdSource);
+			if (RA3Scripts::checkedOpsOn() && RA3Pathfinder::ra3Rules4Game())
+				guardArea(parms->m_polygon, parms->m_coords.empty() ? nullptr : &parms->m_coords.front(), (GuardMode)parms->m_intValue, parms->m_cmdSource);
+			else
+				privateGuardArea(parms->m_polygon, (GuardMode)parms->m_intValue, parms->m_cmdSource);
 			break;
 		}
 		case AICMD_HACK_INTERNET:
