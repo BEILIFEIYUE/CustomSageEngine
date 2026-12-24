@@ -907,6 +907,22 @@ Bool CC3HordeContain::mayEnter(const Object *container) const
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool CC3HordeContain::isMemberWithin(const Coord3D &place, Real radius) const
+{
+	for (const Slot &slot : m_members)
+	{
+		const Object *member = TheGameLogic->findObjectByID(slot.id);
+		if (member == nullptr || member->isEffectivelyDead())
+			continue;
+		const Coord3D &pos = *member->getPosition();
+		const Real dx = pos.x - place.x, dy = pos.y - place.y, dz = pos.z - place.z;
+		if (radius * radius >= dx * dx + dy * dy + dz * dz)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void CC3HordeContain::enter(Object *container, CommandSourceType cmdSource)
 {
 	Object *squad = getObject();

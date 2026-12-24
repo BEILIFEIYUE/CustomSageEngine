@@ -162,6 +162,8 @@ public:
 	/// (5F2C13, 615A4F, 5859F0) the squad told to get into that: it is in it at once, its members on their way
 	Bool mayEnter(const Object *container) const;
 	void enter(Object *container, CommandSourceType cmdSource);
+	/// (5A48B0) one of its members is that near to the place
+	Bool isMemberWithin(const Coord3D &place, Real radius) const;
 	/// one of its members got in (its container tells it)
 	void onMemberIn(ObjectID member);
 	/// whether that is a squad's member whose squad is in that container (5F0AED, 5FB86A)

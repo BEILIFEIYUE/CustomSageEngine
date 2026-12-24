@@ -53,6 +53,7 @@ public:
 	/// (AI+1500) as ChinookFlightStatus; 2, its combat drop, is not used
 	enum Flight { TAKING_OFF = 0, FLYING = 1, LANDING = 3, LANDED = 4 };
 	void setFlight( Flight flight ) { m_flight = flight; }
+	Bool isLanded() const { return m_flight == LANDED; }	///< (5C5478)
 	/// (5C548B) DelayAFterLoadingOrUnloading, in frames
 	UnsignedInt getDelay() const;
 	Int getFlyOffMap() const { return getCC3TransportHelicopterAIUpdateModuleData()->m_flyOffMap; }

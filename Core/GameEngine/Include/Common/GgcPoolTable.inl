@@ -521,6 +521,7 @@
 { "CC3EvacuateState", 32, 16 }, // Command & Conquer 3 (CC3TransportHelicopterAIUpdate.cpp)
 { "CC3WaitForUnitsToExitState", 32, 16 }, // Command & Conquer 3 (CC3TransportHelicopterAIUpdate.cpp)
 { "CC3HeadOffMapState", 32, 16 }, // Command & Conquer 3 (CC3TransportHelicopterAIUpdate.cpp)
+{ "CC3MoveToPositionAndEnterState", 64, 32 }, // Command & Conquer 3 (CC3AIUpdateInterface.cpp)
 { "RA3CloneStoredObjectsSpecialPower", 16, 16 }, // (RA3CloneStoredObjectsSpecialPower.h)
 { "CC3CloneStoredObjectsSpecialPower", 16, 16 }, // Command & Conquer 3 (CC3CloneStoredObjectsSpecialPower.h)
 { "RA3TeleportToCasterSpecialPower", 16, 16 }, // Red Alert 3 (RA3TeleportToCasterSpecialPower.h)
