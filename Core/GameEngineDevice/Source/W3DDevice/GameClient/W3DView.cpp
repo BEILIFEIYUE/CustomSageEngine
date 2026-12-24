@@ -834,7 +834,7 @@ void W3DView::updateCameraClipPlanes(const Matrix3D &transform)
 		}
 	}
 
-	m_3DCamera->Set_Clip_Planes(NearZ, farZ);
+	m_3DCamera->Set_Clip_Planes(NearZ, getFarClip(farZ));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1393,7 +1393,7 @@ void W3DView::update()
 		updateTerrain();
 	}
 
-	static Real followFactor = -1;
+	Real &followFactor = m_followFactor;
 	ObjectID cameraLock = getCameraLock();
 	if (cameraLock == INVALID_ID)
 	{
@@ -1533,7 +1533,7 @@ void W3DView::update()
 				if (m_lockType == LOCK_FOLLOW)
 				{
 					// camera follow objects if they are flying
-					if (cameraLockObj->isUsingAirborneLocomotor() && cameraLockObj->isAboveTerrainOrWater())
+					if (turnsWithAircraft() && cameraLockObj->isUsingAirborneLocomotor() && cameraLockObj->isAboveTerrainOrWater())
 					{
 						Matrix3D camXForm;
 						Real idealZRot = cameraLockObj->getOrientation() - M_PI_2;
@@ -1553,11 +1553,12 @@ void W3DView::update()
 						}
 					}
 				}
+				const Bool atOnce = m_snapImmediate;
 				if (m_snapImmediate)
 					m_snapImmediate = FALSE;
 
 				m_pos.z = objpos.z;
-				onLockedTo(objpos);
+				onLockedTo(objpos, atOnce);
 				didScriptedMovement = true;
 				m_recalcCamera = true;
 			}
@@ -1682,7 +1683,7 @@ void W3DView::update()
 		return; // don't draw - makes it faster :) jba.
 	}
 
-	if (!didScriptedMovement)
+	if (isKeptOnMap(didScriptedMovement))
 	{
 		updateCameraAreaConstraints();
 	}

@@ -251,6 +251,8 @@ struct DrawOptions
 /// (R10.4) OUTLINE_MARKS: the shown opaque parts again over themselves (drawn already this frame: depth test
 /// less or equal), writing nothing but the outline mark (setOutlineMark) into the stencil buffer
 enum Pass { OPAQUE_PARTS = 1, BLENDED_PARTS = 2, ALL_PARTS = 3, SHADOW_CASTERS = 4, OUTLINE_MARKS = 8 };
+/// a team colour that is none (0x51AD20: the shaders' HasRecolorColors 0)
+const unsigned NO_TEAM_COLOR = 0x80000000u;
 void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB, bool showFlashes,
           Pass pass = ALL_PARTS, const DrawOptions *options = nullptr);
 /// A set of lights as the shaders take them (Sas.AmbientLight[0], Sas.DirectionalLight[*]): linear

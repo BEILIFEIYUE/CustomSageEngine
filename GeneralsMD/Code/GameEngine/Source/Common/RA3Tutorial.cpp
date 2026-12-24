@@ -440,6 +440,24 @@ void setActive(bool on, int lesson1Based)
 	}
 }
 
+/// 0xA78170: its time does not run while the game is paused
+static void updateCaption()
+{
+	static unsigned s_last = 0;
+	const unsigned now = timeGetTime();
+	const unsigned went = now - s_last;
+	s_last = now;
+	if (g_state.militaryCaption.empty() || g_state.militaryCaptionExpireFrame == 0 || (TheGameLogic && TheGameLogic->isGamePaused()))
+		return;
+	if (went < g_state.militaryCaptionExpireFrame)
+		g_state.militaryCaptionExpireFrame -= went;
+	else
+	{
+		g_state.militaryCaption.clear();
+		g_state.militaryCaptionExpireFrame = 0;
+	}
+}
+
 void update()
 {
 	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
@@ -465,7 +483,9 @@ void update()
 		g_state.subtitle.clear();
 		g_state.subtitleExpireFrame = 0;
 	}
-	if (!g_state.militaryCaption.empty() && g_state.militaryCaptionExpireFrame > 0 && frame >= g_state.militaryCaptionExpireFrame)
+	if (RA3Scripts::checkedOpsOn())
+		updateCaption();
+	else if (!g_state.militaryCaption.empty() && g_state.militaryCaptionExpireFrame > 0 && frame >= g_state.militaryCaptionExpireFrame)
 	{
 		g_state.militaryCaption.clear();
 		g_state.militaryCaptionExpireFrame = 0;
@@ -1478,6 +1498,20 @@ void hideCounter(const char *counterName)
 
 void showMilitaryCaption(const char *keyOrText, float durationSec)
 {
+	if (RA3Scripts::checkedOpsOn())
+	{
+		// (0xAC4CB0, 0xAC4BF0, 0xA7A260) of a dialog event only a text that begins with a star
+		if (keyOrText && strncmp(keyOrText, "DIALOGEVENT:", 12) == 0 && keyOrText[12] && TheGameText)
+		{
+			const UnicodeString text = TheGameText->fetch(keyOrText);
+			if (text.isEmpty() || text.str()[0] != L'*')
+				return;
+		}
+		updateCaption();
+		g_state.militaryCaption = keyOrText ? keyOrText : "";
+		g_state.militaryCaptionExpireFrame = static_cast<unsigned>(std::max(0.0, std::ceil(static_cast<double>(durationSec) * 1000.0)));
+		return;
+	}
 	g_state.militaryCaption = keyOrText ? keyOrText : "";
 	const UnsignedInt now = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	const UnsignedInt durFrames = durationSec > 0.0f

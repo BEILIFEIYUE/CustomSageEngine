@@ -627,7 +627,7 @@ void GameClient::update()
 		TheVideoPlayer->UPDATE();
 	}
 
-	const Bool freezeTime = TheGameEngine->isTimeFrozen() || TheGameEngine->isGameHalted();
+	const Bool freezeTime = TheGameEngine->isTimeFrozen() || TheGameEngine->isGameHalted() || TheFramePacer->isClientFrozen();
 
 	const Int localPlayerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
 

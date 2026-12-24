@@ -225,7 +225,7 @@ struct State
 	std::vector<DisplayedTimer> displayedTimers;
 	std::vector<DisplayedCounter> displayedCounters;
 	std::string militaryCaption;
-	unsigned militaryCaptionExpireFrame = 0;
+	unsigned militaryCaptionExpireFrame = 0;		///< (0xA78170) as the scripts have it now: the milliseconds it still has, 0: it stays
 };
 
 // --- Front-end catalogue & persistence ---

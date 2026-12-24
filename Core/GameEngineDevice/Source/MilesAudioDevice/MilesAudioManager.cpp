@@ -487,6 +487,7 @@ void MilesAudioManager::reset()
 #endif
 
 	AudioManager::reset();
+	m_ambientPaused = FALSE;
 	stopAllAudioImmediately();
   removeAllAudioRequests();
   // This must come after stopAllAudioImmediately() and removeAllAudioRequests(), to ensure that
@@ -665,7 +666,33 @@ void MilesAudioManager::resumeAudio( AudioAffect which )
 //-------------------------------------------------------------------------------------------------
 void MilesAudioManager::pauseAmbient( Bool shouldPause )
 {
+	// (Red Alert 3's 0x512480, 0x5126D0 with the ambient streams' kind, E1) only SAGE 2.0's data has them
+	if (m_ambientPaused == shouldPause)
+		return;
+	m_ambientPaused = shouldPause;
+	for (PlayingAudio *playing : m_playingSounds)
+		pauseAmbientStream(playing);
+	for (PlayingAudio *playing : m_playing3DSounds)
+		pauseAmbientStream(playing);
+}
 
+//-------------------------------------------------------------------------------------------------
+void MilesAudioManager::pauseAmbientStream( PlayingAudio *playing )
+{
+	const AudioEventInfo *info = playing->m_audioEventRTS->getAudioEventInfo();
+	if (!info || !info->m_isAmbientStream || !playing->isPlaying())
+		return;
+	if (playing->m_type == PAT_3DSample)
+	{
+		if (m_ambientPaused)
+			AIL_stop_3D_sample(playing->m_3DSample);
+		else
+			AIL_resume_3D_sample(playing->m_3DSample);
+	}
+	else if (m_ambientPaused)
+		AIL_stop_sample(playing->m_sample);
+	else
+		AIL_resume_sample(playing->m_sample);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -814,6 +841,8 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 				{
 					CriticalSectionClass::LockClass lock(m_playing3DSoundsCS);
 					m_playing3DSounds.push_back(newPlaying);
+					if (m_ambientPaused)
+						pauseAmbientStream(newPlaying);
 					newPlaying = nullptr;
 					#ifdef INTENSIVE_AUDIO_DEBUG
 						DEBUG_LOG((" Playing."));
@@ -877,6 +906,8 @@ void MilesAudioManager::playAudioEvent( AudioRequest* req )
 				} else {
 					CriticalSectionClass::LockClass lock(m_playingSoundsCS);
 					m_playingSounds.push_back(newPlaying);
+					if (m_ambientPaused)
+						pauseAmbientStream(newPlaying);
 					newPlaying = nullptr;
 					#ifdef INTENSIVE_AUDIO_DEBUG
 						DEBUG_LOG((" Playing."));

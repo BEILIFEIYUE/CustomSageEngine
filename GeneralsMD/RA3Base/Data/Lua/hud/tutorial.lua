@@ -1115,7 +1115,12 @@ function tutorial.update(ms)
     return
   end
 
-  updateTutorialPrompt(tut.tutorialText)
+  -- (0xAC4CB0) SHOW_MILITARY_CAPTION: the same box, on the same stage
+  local prompt = tut.tutorialText
+  if not prompt or prompt == "" then
+    prompt = tut.caption
+  end
+  updateTutorialPrompt(prompt)
   updateInfoBoxes(tut.infoBoxes)
   updateCoopPanel(tut)
   updateFlashes(tut.flashes)

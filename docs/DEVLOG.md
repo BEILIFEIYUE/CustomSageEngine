@@ -36,6 +36,30 @@
 - 红警 3 对照原版（项目文档「红警3原版对照方案」）：逻辑改成每秒 15 帧（R11.5（六））；V0（读原版录像）、V1（在我们的引擎里放原版录像）完成，V2（并排对照，镜头已改成原版的）进行中。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-24 红警 3 地图脚本第二十一、二十二组：声音、镜头、任务字幕（对话 B）
+
+都在 `GGC_RA3_SCRIPT_OPS_OLD` 后面（=1：和以前一样），证据 E1 / E2。
+
+**任务字幕以前从来没有画出来**：`SHOW_MILITARY_CAPTION`（地图里 40 处，启用的约 26 处：失败原因、提示、目标说明）只记了状态。原版（0x5777C0、0xAC4CB0、0xA7A260、0xA78110、0xAE2660）用的是屏幕上方的通知框 `NotificationPopUp`，和教程文字同一个组件。现在接上；时间按真实毫秒算，暂停时不走（0xA78170），0 秒就一直留着；`DIALOGEVENT:` 的文字要以星号开头才显示（0xAC4BF0）。
+
+声音：
+- `SOUND_DISABLE_TYPE`、`SOUND_ENABLE_TYPE`、`SOUND_ENABLE_ALL`（0x56EC50、0x508AC0、0x56EBE0、0x504670、0x5046D0、0x518400）：对所有来源都有效，正在放的停掉。以前只挡住脚本自己放的声音。（以前记的"对象类型不明"是看错了：0xCDD308 就是声音管理器，表里的位置当时按十六进制去数了。）
+- `PATH_MUSIC_FADE_OUT_MUSIC` / `PATH_MUSIC_FADE_IN_MUSIC`（0x4FC060、0x5013C0、0x4FED70、0x9169A0）：是一个一直留着的音量级别。淡出后音量停在 0，后面放的音乐也没有声音，直到淡入或换地图。
+- `SOUND_AMBIENT_PAUSE` / `SOUND_AMBIENT_RESUME`（0x5AE1A0、0x512480、0x5126D0）：只管 AmbientStream，暂停期间新开始的也等着。
+- `MUSIC_SET_TRACK`、`MUSIC_PLAY_TRACK_FINITE_TIMES`（0x5A2970）：没有这首曲子就什么都不做，官方地图写的都是红警 3 里没有的。`AUDIO_POP_MUSIC`（0x512BF0）没有先压入的就不做。`AUDIO_MAKE_SOUND_IMMUNE_TO_FADE`（0x508AA0、0x503980）：只对 `AUDIO_FADE_VOLUME` 有意义，官方地图不用。
+
+镜头和画面：
+- 黑边（0x577700、0x577760、0x5EB2F0、0x5232B0）：黑边期间镜头不受地图边界限制；没有黑边时，脚本移动的镜头也受限制。
+- `CAMERA_FOLLOW_NAMED`（0x58D7E0、0x51C960、0x5B9590、0x5EB7D0）：第三个参数是比单位高多少，按跟随的快慢过渡过去；跟飞机时镜头不再跟着转（原版没有这一段，那是将军的）。
+- `FREEZE_TIME` / `UNFREEZE_TIME`（0x5571E0、0x54300C、0x5FD418）：只冻结画面（单位动画、特效），逻辑和脚本照走。
+- `UNIT_ENABLE_HOUSE_COLOR` / `TEAM_ENABLE_HOUSE_COLOR`（0x51AD20、0x99EE30）：关掉时着色器的 `HasRecolorColors` 为 0。
+- `SET_CAMERA_CLIP_DEPTH_MULTIPLIER`（0x5EB2F0）：远裁剪 = 1800 乘以它。`CAMERA_BLOOM_EFFECT_BEGIN`（0x5569C0）：标记一开始就是 1，也没有地方读，没有作用。`DISABLE_BORDER_SHROUD`（0x556560）。`SHOW_UI`（0x577A20）：黑边期间也把界面请回来。
+
+脚本存档块升到版本 8（字幕剩余时间、冻结、阵营色）。
+
+**验证**：将军 5 个回放 0 差；65 个场景新旧两档都是 0 差、没有新的不过项；27 关开局测试全过。字幕在苏联第 3 关里截图看过。音乐淡入淡出、环境声暂停、跟随镜头的高度、冻结画面和去掉阵营色没有专门的场景，没有用眼睛看过。
+没做：黑边和 `OPTIONS_SET_OCCLUSION_MODE` 里"被挡住的单位画剪影"的开关（我们的渲染还没有剪影）；`CAMERA_LOOK_TOWARD_OBJECT` 的高度（官方战役不用）。
+
 ## 2026-12-24 红警 3 地图脚本第二十组：看见某类单位、镜头移动量等（对话 B）
 
 按 IDA 核对表（E1）改 7 个，都在 `GGC_RA3_SCRIPT_OPS_OLD` 后面（=1：和以前一样）：

@@ -1903,8 +1903,8 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// team colour
 	const float team[3] = {((teamRGB >> 16) & 255) / 255.0f, ((teamRGB >> 8) & 255) / 255.0f, (teamRGB & 255) / 255.0f};
 	regs.set(findParam(e, nullptr, "WW3D.RecolorColor[0]", nullptr), team, 3);
-	regs.setScalar(findParam(e, nullptr, "WW3D.HasRecolorColors", nullptr), 1);
-	regs.setScalar(findParam(e, nullptr, "WW3D.NumRecolorColors", nullptr), 1);   // (0.6: Command & Conquer 3's)
+	regs.setScalar(findParam(e, nullptr, "WW3D.HasRecolorColors", nullptr), teamRGB & NO_TEAM_COLOR ? 0 : 1);
+	regs.setScalar(findParam(e, nullptr, "WW3D.NumRecolorColors", nullptr), teamRGB & NO_TEAM_COLOR ? 0 : 1);   // (0.6: Command & Conquer 3's)
 	regs.set(findParam(e, nullptr, "WW3D.RecolorSecondaryColor[0]", nullptr), team, 3);   // (Tiberian Twilight's: the same)
 	// (R7.8) tinted (the effects' own TintColor; their OpacityOverride is left alone: some of their shaders mix the
 	// damaged texture in by it)

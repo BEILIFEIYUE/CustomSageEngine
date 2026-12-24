@@ -26,6 +26,7 @@
 #include "GameLogic/RA3ScriptData.h"
 #include "GameLogic/RA3Scripts.h"
 
+#include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioAffect.h"
 #include "Common/AudioEventRTS.h"
 #include "Common/ActionManager.h"
@@ -73,6 +74,7 @@
 #include "GameClient/RA3Movie.h"
 #include "GameClient/ClientInstance.h"
 #include "GameClient/RA3Eva.h"
+#include "Common/FramePacer.h"
 #include "GameClient/RA3Music.h"
 #include "GameClient/RA3UIData.h"
 #include "GameClient/View.h"
@@ -444,6 +446,8 @@ struct MapScriptState
 	std::set<std::pair<const Team *, std::string> > teamWasInsideArea;
 	std::set<std::pair<const Team *, std::string> > teamEnteredArea;
 	std::set<std::string> disabledSoundEvents;
+	std::set<ObjectID> noHouseColor;		///< (drawable +317, 0x51AD20)
+	Bool clientFrozen = FALSE;				///< (+0x182E8) what is seen stands still, the logic goes on
 	std::map<Int, std::map<Int, Int> > aiEnemyPriorities;
 	std::map<Int, std::string> aiPrioritySchemes;
 	std::set<Int> coopAllowedPlayers;
@@ -574,6 +578,10 @@ void clearRuntimeState(MapScriptState &st)
 	st.teamWasInsideArea.clear();
 	st.teamEnteredArea.clear();
 	st.disabledSoundEvents.clear();
+	st.noHouseColor.clear();
+	st.clientFrozen = FALSE;
+	if (TheFramePacer)
+		TheFramePacer->setClientFrozen(FALSE);
 	st.aiEnemyPriorities.clear();
 	st.aiPrioritySchemes.clear();
 	st.coopAllowedPlayers.clear();
@@ -10186,6 +10194,21 @@ void onNewMap()
 	if (RA3AI::coopPartnerOn() && RA3Tutorial::state().lesson == 0)
 		RA3Tutorial::setCoopAIEnabled(true);
 	clearRuntimeState(state());
+	RA3Music::setLevel(1.0f);		// 0x9169A0
+	if (TheTacticalView)
+		TheTacticalView->setFarClipScale(1.0f);
+}
+
+Bool showsHouseColor(const Object *obj)
+{
+	const std::set<ObjectID> &none = state().noHouseColor;
+	return none.empty() || none.count(obj->getID()) == 0;
+}
+
+Bool soundAllowed(const AsciiString &name)
+{
+	const std::set<std::string> &off = state().disabledSoundEvents;
+	return off.empty() || !opsOn() || off.count(toLowerStr(name.str())) == 0;
 }
 
 void update()
@@ -11297,7 +11320,7 @@ protected:
 	virtual void loadPostProcess() override {}
 	virtual void xfer(Xfer *xfer) override
 	{
-		const XferVersion currentVersion = 7;
+		const XferVersion currentVersion = 8;
 		XferVersion version = currentVersion;
 		xfer->xferVersion(&version, currentVersion);
 		MapScriptState &st = state();
@@ -11398,10 +11421,18 @@ protected:
 			x.item(st.unpowered);
 		if (version >= 7)
 			x.shown(RA3Tutorial::savedState());
+		if (version >= 8)
+		{
+			x.item(st.noHouseColor);
+			x.item(st.clientFrozen);
+		}
 		if (xfer->getXferMode() == XFER_LOAD)
 		{
 			// (0x91E740, 0x91E230) a film that had not played to its end is queued again, from its beginning
 			RA3Tutorial::savedState().radarMoviePlaying = false;
+			if (version < 8)
+				RA3Tutorial::showMilitaryCaption("", 0.0f);
+			TheFramePacer->setClientFrozen(st.clientFrozen);
 			if (st.speech.movie && st.speech.name.isNotEmpty())
 			{
 				st.speeches.insert(st.speeches.begin(), st.speech);

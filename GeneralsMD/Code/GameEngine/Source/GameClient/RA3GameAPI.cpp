@@ -6498,6 +6498,7 @@ int gTutorial(lua_State *L)
 		return 1;
 
 	setString(L, "tutorialText", st.tutorialText.c_str());
+	setString(L, "caption", RA3Scripts::checkedOpsOn() ? st.militaryCaption.c_str() : "");
 
 	// infoBoxes
 	lua_createtable(L, static_cast<int>(st.infoBoxes.size()), 0);

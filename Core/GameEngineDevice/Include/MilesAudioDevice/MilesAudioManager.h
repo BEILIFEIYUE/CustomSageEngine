@@ -183,6 +183,7 @@ class MilesAudioManager : public AudioManager
 		virtual void pauseAudio( AudioAffect which ) override;
 		virtual void resumeAudio( AudioAffect which ) override;
 		virtual void pauseAmbient( Bool shouldPause ) override;
+		void pauseAmbientStream( PlayingAudio *playing );		///< as m_ambientPaused says
 
 		virtual void killAudioEventImmediately( AudioHandle audioEvent ) override;
 
@@ -323,6 +324,7 @@ class MilesAudioManager : public AudioManager
 		// This should rarely if ever happen, as we mirror this in Sounds, and attempt to
 		// keep preemption from taking place here.
 		std::list<PlayingAudio *> m_playingSounds;
+		Bool m_ambientPaused = FALSE;
 		std::list<PlayingAudio *> m_playing3DSounds;
 		std::list<PlayingAudio *> m_playingStreams;
 
