@@ -372,3 +372,10 @@ struct Judged
 /// and kind only
 bool judge(const ThingTemplate *t, Player *player, const Coord3D &at, float angle, bool ok, std::vector<Judged> &out);
 }
+
+/// OpenCNC: the saved games of Red Alert 3's front end (game.savedGames, game.loadSavedGame)
+namespace RA3SavedGames
+{
+/// (once a frame) goes on with the saved game the front end asked for
+void loadAsked();
+}

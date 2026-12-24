@@ -34,8 +34,10 @@
 #include "Common/UserPreferences.h"
 #include "GameClient/GameText.h"
 #include "GameClient/RA3Apt.h"
+#include "GameClient/RA3Eva.h"
 #include "GameClient/RA3Movie.h"
 #include "GameClient/RA3Options.h"
+#include "GameClient/RA3TacticalUIData.h"
 #include "GameClient/LookAtXlat.h"
 #include "Common/LogicSwitch.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -534,6 +536,11 @@ void onGameReset()
 		g_state.militaryCaptionExpireFrame = 0;
 		g_state.countdownTimerDisplayEnabled = true;
 	}
+}
+
+State &savedState()
+{
+	return g_state;
 }
 
 const State &state()
@@ -1042,7 +1049,8 @@ void defineObjective(const char *id, const char *title, const char *description,
 void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup)
 {
 	Objective *obj = findObjective(id);
-	if (!obj)
+	const bool checked = RA3Scripts::checkedOpsOn() != FALSE;
+	if (!obj && !checked)
 	{
 		defineObjective(id, id, "", "Attack", false, false);
 		obj = findObjective(id);
@@ -1050,6 +1058,21 @@ void setObjectiveStatus(const char *id, ObjectiveStatus status, bool emitPopup)
 	if (!obj)
 		return;
 	const ObjectiveStatus prev = obj->status;
+	if (checked)
+	{
+		// (0x4DFB30, E1) only a change; it is said when a hidden one comes and when one is done
+		if (prev == status)
+			return;
+		if (emitPopup && RA3Eva::get())
+		{
+			if (prev == OBJECTIVE_HIDDEN && status == OBJECTIVE_ACTIVE)
+				RA3Eva::get()->playRA3Misc(obj->bonus ? "NewBonusObjective" : "NewMissionObjective");
+			else if (status == OBJECTIVE_COMPLETED)
+				RA3Eva::get()->playRA3Misc(obj->bonus ? "CompletedBonusMissionObjective" : "CompletedMissionObjective");
+		}
+		if (status == OBJECTIVE_ACTIVE && prev != OBJECTIVE_HIDDEN)
+			emitPopup = false;
+	}
 	obj->status = status;
 	if (status == OBJECTIVE_HIDDEN)
 		obj->activationOrder = 0;
@@ -1220,6 +1243,8 @@ void setHotSpotActiveness(const char *id, bool active)
 {
 	// IDA 0x556B70 (SET_MISSION_HOT_SPOT_ACTIVENESS): updates +49 active flag without hiding +48 visible.
 	HotSpot *hs = findHotSpot(id);
+	if (RA3Scripts::checkedOpsOn() && (!hs || hs->active == active))		// (0x4DF9B0, E1)
+		return;
 	if (!hs && active && id && *id)
 	{
 		defineHotSpot(id, id, "");
@@ -1338,6 +1363,83 @@ void hideCountdownTimer(const char *timerName)
 			g_state.displayedTimers.erase(g_state.displayedTimers.begin() + static_cast<ptrdiff_t>(i));
 }
 
+void hideCounterRow(const char *name)
+{
+	const std::string k = normalizeTimerCounterKey(name);
+	g_state.counterRows.erase(std::remove_if(g_state.counterRows.begin(), g_state.counterRows.end(),
+		[&](const CounterRow &row) { return row.name == k; }), g_state.counterRows.end());
+}
+
+/// (0xAAD150, 0xAAD1E0, E1) one of a name; shown again it is a new one, below the others
+void showCounterRow(const char *name, const char *labelKey, const std::string &counterKey, bool timer)
+{
+	hideCounterRow(name);
+	CounterRow row;
+	row.name = normalizeTimerCounterKey(name);
+	row.labelKey = labelKey ? labelKey : "";
+	row.counterKey = counterKey;
+	row.timer = timer;
+	if (!row.name.empty())
+		g_state.counterRows.push_back(std::move(row));
+}
+
+/** (0xA98A10, 0xA92810, E1) the scripts' countdowns and counters, one below the other from the surface's corner, each on a
+	* dark ground 5 wider on both sides. The fonts and colours are the UITimerDisplay's; a countdown that is over has the other
+	* font and changes between its colour and the flash one. The fonts' sizes are for a window 768 high (0x522350) */
+void drawCounterRows(RA3AptCanvas &canvas, float x0, float y0, float y1, unsigned int color)
+{
+	if (!RA3Scripts::checkedOpsOn() || !g_state.countdownTimerDisplayEnabled || !TheGameLogic || !TheGameText)
+		return;
+	const RA3TacticalUIData::TimerDisplayDataSpec &look = RA3TacticalUIData::timerDisplay();
+	const float scale = (y1 - y0) / 100.0f;		// (the surface is 100 high on a stage of 768)
+	const uint32_t alpha = color & 0xFF000000u;
+	const auto argb = [alpha](const uint8_t rgb[3]) { return alpha | (uint32_t(rgb[0]) << 16) | (uint32_t(rgb[1]) << 8) | rgb[2]; };
+	static UnsignedInt s_changed = 0;
+	static bool s_normal = true;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	// the original's oversight: the seconds of the data (0.5) are taken for frames (0xA81780), so it changes each time it is drawn
+	const UnsignedInt period = static_cast<UnsignedInt>(look.flashDurationSec);
+	float y = std::floor(y0 + 0.5f);
+	for (const CounterRow &row : g_state.counterRows)
+	{
+		const Int value = RA3Scripts::counterOf(row.counterKey);
+		const Int seconds = std::max(0, value) / LOGICFRAMES_PER_SECOND;
+		const UnicodeString label = TheGameText->fetch(row.labelKey.c_str());
+		UnicodeString text;
+		if (row.timer)
+			text.format(L"%s %d:%02d", label.str(), seconds / 60, seconds % 60);
+		else
+			text.format(L"%s %d", label.str(), value);
+		const bool over = row.timer && seconds == 0;
+		const RA3TacticalUIData::FontSpec &font = over ? look.readyFont : look.normalFont;
+		const AsciiString face(font.name.c_str());
+		const float height = std::floor(static_cast<float>(font.size) * scale + 0.5f) * 96.0f / 72.0f;
+		uint32_t ink = argb(look.normalColor);
+		if (over && look.flashDurationSec != 0.0f)
+		{
+			if (now >= s_changed + period || now < s_changed)
+			{
+				s_changed = now;
+				s_normal = !s_normal;
+			}
+			if (!s_normal)
+				ink = argb(look.flashColor);
+		}
+		float width = 0.0f, lines = height * 1.15f;
+		canvas.text(text, face, height, 0u, x0, y, x0 + 4096.0f, y + 4.0f * height, 0u, false, 0u);
+		canvas.lastTextSize(width, lines);
+		const float x = std::floor(x0 + 0.5f) - (look.centered ? std::floor(width * 0.5f) : 0.0f);
+		const uint32_t dark = ((alpha >> 25) << 24);
+		const RA3AptCanvas::Vertex ground[6] = {
+			{x - 5.0f, y, 0, 0, dark, 1}, {x + width + 5.0f, y, 0, 0, dark, 1}, {x + width + 5.0f, y + lines, 0, 0, dark, 1},
+			{x - 5.0f, y, 0, 0, dark, 1}, {x + width + 5.0f, y + lines, 0, 0, dark, 1}, {x - 5.0f, y + lines, 0, 0, dark, 1},
+		};
+		canvas.triangles(ground, 6, nullptr);
+		canvas.text(text, face, height, ink, x, y, x + width + 64.0f, y + 2.0f * lines, 0u, false, 1u);
+		y += std::floor(lines);
+	}
+}
+
 void setCountdownTimerDisplayEnabled(bool enabled)
 {
 	g_state.countdownTimerDisplayEnabled = enabled;
@@ -1388,6 +1490,8 @@ void setLetterbox(bool on, bool withRadar)
 {
 	g_state.letterbox = on;
 	g_state.letterboxRadar = on && withRadar;
+	if (!on && RA3Scripts::checkedOpsOn())
+		g_state.uiHidden = false;		// (0xAB54B0, E1) the panel comes back, whatever hid it
 	if (on && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");

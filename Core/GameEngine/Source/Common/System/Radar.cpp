@@ -334,10 +334,10 @@ void Radar::newMap( TerrainLogic *terrain )
 	Coord3D worldPoint;
 
 	// since we're averaging let's skip every second sample...
-	worldPoint.y=0;
+	worldPoint.y=m_mapExtent.lo.y;
 	for( y = 0; y < RADAR_CELL_HEIGHT; y+=2, worldPoint.y+=2.0*m_ySample )
 	{
-		worldPoint.x=0;
+		worldPoint.x=m_mapExtent.lo.x;
 		for( x = 0; x < RADAR_CELL_WIDTH; x+=2, worldPoint.x+=2.0*m_xSample )
 		{
 			// don't use this, we don't really need the
@@ -514,8 +514,8 @@ Bool Radar::radarToWorld2D( const ICoord2D *radar, Coord3D *world )
 		y = RADAR_CELL_HEIGHT - 1;
 
 	// translate to world
-	world->x = x * m_xSample;
-	world->y = y * m_ySample;
+	world->x = m_mapExtent.lo.x + x * m_xSample;
+	world->y = m_mapExtent.lo.y + y * m_ySample;
   return TRUE;
 }
 
@@ -560,8 +560,8 @@ Bool Radar::worldToRadar( const Coord3D *world, ICoord2D *radar )
 	// We bind to on radar anyway, and we only ask if we are on radar, so don't intentionally add edge weirdness.
 
 	// convert
-	radar->x = world->x / m_xSample;
-	radar->y = world->y / m_ySample;
+	radar->x = (world->x - m_mapExtent.lo.x) / m_xSample;
+	radar->y = (world->y - m_mapExtent.lo.y) / m_ySample;
 
 	// keep it in bounds
 	if( radar->x < 0 )

@@ -656,7 +656,7 @@ void RA3GameLogic::removeUpdate( UpdateModulePtr u )
 	u->friend_setPhaseArray(-2);
 }
 
-void RA3GameLogic::clearUpdates()
+void RA3GameLogic::forgetUpdateOrder()
 {
 	for (Int p = -1; p < 4; ++p)
 	{
@@ -668,6 +668,30 @@ void RA3GameLogic::clearUpdates()
 		}
 		arr.clear();
 	}
+}
+
+/// one the map has none of: it was brought in while the game went on. (Not while the map is read: that brings in its own)
+Bool RA3GameLogic::needTemplate( const AsciiString &name )
+{
+	static Bool s_asking = FALSE;
+	if (s_asking || name.isEmpty() || TheGameLogic->isLoadingMap())
+		return FALSE;
+	s_asking = TRUE;
+	const Bool there = RA3Game::ensureObjectImported(name.str());
+	s_asking = FALSE;
+	return there;
+}
+
+/// what was kept by the objects' numbers of before they were loaded is made again
+void RA3GameLogic::onObjectsLoaded()
+{
+	forgetUpdateOrder();
+	RA3GlobalSettings1C::registerAllAgain();
+}
+
+void RA3GameLogic::clearUpdates()
+{
+	forgetUpdateOrder();
 	m_fireQueue.clear();	// (rules 4, E192 12-07, FIRE_ROUND)
 	RA3WeaponStatuses::clearActive();
 }

@@ -141,6 +141,8 @@ void setSkirmishAIPersonalityForTest(int slot, const char *personality);
 /// GameLogic::startNewGame, before the map is read: in Red Alert 3 mode the map's own assets
 /// (streams) are loaded
 void loadMapAssets(const AsciiString &mapName);
+/// the map a saved game was played on (a loaded game reads its copy in the save folder, without what is beside the map); else mapName
+AsciiString originalMap(const AsciiString &mapName);
 /// GameLogic::startNewGame, right after the map is read: in Red Alert 3 mode the kinds of objects the
 /// map places are imported, so that the map objects have templates
 void prepareMap(const AsciiString &mapName);

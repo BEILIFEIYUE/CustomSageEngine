@@ -513,6 +513,8 @@ void RA3OreNodeBehavior::xfer( Xfer *xfer )
 		currentVersion = 3;
 	if ( xfer->getXferMode() != XFER_CRC && ( m_gatheredValue != 0 || m_notifyState != 0 ) )
 		currentVersion = 4;
+	if ( xfer->getXferMode() == XFER_LOAD )		// (what is saved says which it is; this one is still new)
+		currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

@@ -56,6 +56,7 @@ class RA3PartitionManager : public PartitionManager
 {
 public:
 	virtual Bool isTiberium( const Object *obj ) const override;
+	virtual void getGridExtent( Region3D *extent ) const override;
 	virtual PartitionFilter *newAutoAcquireFilter( const Object *shooter ) const override;
 	virtual Bool isNearContact( Object *a, Object *b ) const override;
 	virtual void onNearContact( Object *a, Object *b ) const override;

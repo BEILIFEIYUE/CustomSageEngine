@@ -193,6 +193,36 @@ AIPlayer *RA3Player::createAI( Bool skirmish )
 }
 
 //=============================================================================
+Team *RA3Player::getScriptTeam() const
+{
+	AsciiString name( "team" );
+	name.concat( m_playerName );
+	return TheTeamFactory->findTeam( name );
+}
+
+//=============================================================================
+/** (854EF0, E1 + E2: 854F94, 854FDC) a computer player has two: "team<Name>" is the map scripts', and the one its new things
+	* join and its skirmish AI recruits from is a second, "defaultSkirmishTeam<Name>". GGC_RA3_AI_TEAM_OLD=1: the one, as before */
+void RA3Player::setDefaultTeam()
+{
+	Player::setDefaultTeam();
+	if (m_ai == nullptr || !RA3AI::skirmishTeamOn())
+		return;
+	AsciiString name( "defaultSkirmishTeam" );
+	name.concat( m_playerName );
+	if (TheTeamFactory->findTeamPrototype( name ) == nullptr)
+	{
+		Dict none;
+		TheTeamFactory->initTeam( name, KEYNAME( getPlayerNameKey() ), TRUE, &none );	// (a skirmish player's m_playerName is its template's)
+	}
+	if (Team *own = TheTeamFactory->findTeam( name ))
+	{
+		m_defaultTeam = own;
+		own->setActive();
+	}
+}
+
+//=============================================================================
 SkirmishAI *RA3Player::createSkirmishAI()
 {
 	return SkirmishAI::create( this );
@@ -657,6 +687,20 @@ static void ra3PowerDisable( Object *obj, Bool low )
 	if( ra3UnpackLowPowerOn() && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( s_activateAfterUnpack ) )
 		if( RA3StructureUnpackUpdate *u = RA3StructureUnpackUpdate::of( obj ) )
 			u->ra3RecomputeForPower();
+}
+
+/// (0x850350, 0x7C2E80, E1) off: status 107, disabled as without power, the object scripts' OnPowerOutage; on again: the other way
+/// round, and OnPowerRestored unless an EMP holds it. Not here: the announcement of its owner (its EvaEventArray's types 28 / 29)
+void RA3Player::switchPowerOf( Object *building )
+{
+	const Bool off = !RA3WeaponStatuses::isOn( building, "USER_POWERED_DOWN" );
+	RA3WeaponStatuses::set( building, "USER_POWERED_DOWN", off );
+	if( off )
+		building->setDisabled( DISABLED_UNDERPOWERED );
+	else
+		building->clearDisabled( DISABLED_UNDERPOWERED );
+	if( off || !building->isDisabledByType( DISABLED_EMP ) )
+		RA3ObjectScripts::powerChanged( building, !off );
 }
 
 static void ra3DoPowerDisable( Object *obj, void *userData )

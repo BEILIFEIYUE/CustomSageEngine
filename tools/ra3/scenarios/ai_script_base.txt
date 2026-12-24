@@ -1,0 +1,24 @@
+# ai_script_base: SKIRMISH_AI_MAKE_BASE (8B5770, 8B5200, 882080, 887A70): the scripts give a computer its main base: a base of
+# its own that reaches the waypoint is moved there and is a main one; none: a new one. The oldest main base is the one that counts.
+# GGC_RA3_AI_TEAM_OLD=1: the waypoint counts only without a base.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: find cy SovietConstructionYard at 5484 1276
+0: spawn yard2 enemy SovietConstructionYard at 1600 1650 facing 180
+3: campaign5 scripts_on
+3: campaign5 ai_init_campaign @enemy 1 SovietBalanced
+# (the start's construction yard is the older one)
+10: expect campaign5 ai_base_x > 5400
+# yard2 is within its 600 of the waypoint (1315, 1278): its base goes there; the start's stays the first
+20: campaign5 act SKIRMISH_AI_MAKE_BASE @enemy Player_1_Start
+21: expect campaign5 ai_bases = 1
+21: expect campaign5 ai_base_x > 5400
+# the older one gone: the scripts' base counts, at the waypoint, not at its construction yard
+30: cy kill
+120: ifr4new GGC_RA3_AI_TEAM_OLD expect campaign5 ai_base_x < 1330
+120: ifr4new GGC_RA3_AI_TEAM_OLD expect campaign5 ai_base_y < 1290
+120: ifr4old GGC_RA3_AI_TEAM_OLD expect campaign5 ai_base_x = 1600
+120: quit

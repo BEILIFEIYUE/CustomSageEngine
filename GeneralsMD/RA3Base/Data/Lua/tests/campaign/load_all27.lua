@@ -57,6 +57,7 @@ local function runRange(firstArg, lastArg, forcedDiff, minFrames)
 
   local idx = firstSeq
   local phase = "start"
+  local shotOf = nil
   local waitTicks = 0
   local lastFrame = 0
   local totalTicks = 0
@@ -108,6 +109,15 @@ local function runRange(firstArg, lastArg, forcedDiff, minFrames)
           item.seq, item.faction, item.mission, lastFrame))
         idx = idx + 1
         phase = "start"
+      elseif mode == "game" and game.frame() >= minFrames and shotOf ~= idx then
+        -- a picture of it first (when VK8_DUMP_DIR says where they go), and where it is played
+        shotOf = idx
+        if game.launch().testPictures then
+          game.snapshot(string.format("mission%02d", queue[idx].seq))
+        end
+        local area = game.tutorial() or {}
+        print(string.format("campaign_all27: [%02d/27] map area %d,%d size %d x %d", queue[idx].seq,
+          math.floor(area.mapMinX or 0), math.floor(area.mapMinY or 0), math.floor(area.mapWidth or 0), math.floor(area.mapHeight or 0)))
       elseif mode == "game" and game.frame() >= minFrames then
         local item = queue[idx]
         local p = game.player()
@@ -119,7 +129,11 @@ local function runRange(firstArg, lastArg, forcedDiff, minFrames)
         local aiList = cm.aiPlayers or {}
         local activeAICount = 0
         local coopSummary = "none"
+        local partners = {}
         for _, ai in ipairs(aiList) do
+          if ai.partner then
+            partners[#partners + 1] = tostring(ai.name)
+          end
           if ai.active and ai.campaignMode and tostring(ai.personality or "") ~= "" then
             activeAICount = activeAICount + 1
           end
@@ -134,6 +148,12 @@ local function runRange(firstArg, lastArg, forcedDiff, minFrames)
         expect(p ~= nil and not p.defeated,
           string.format("[%02d/27] %s M%d local player alive at frame %d",
             item.seq, item.faction, item.mission, game.frame()))
+        if tut and tut.coopAIPresent ~= nil then
+          expect(tut.coopAIPresent == (#partners == 1),
+            string.format("[%02d/27] %s M%d co-commander %s, order panel %s, its buttons %s",
+              item.seq, item.faction, item.mission, partners[1] or "none", tut.coopAIPresent and "there" or "gone",
+              tut.coopAIEnabled and "on" or "off"))
+        end
         expect(#objs >= 1,
           string.format("[%02d/27] %s M%d MissionObjectives loaded (%d defined)",
             item.seq, item.faction, item.mission, #objs))

@@ -4162,6 +4162,11 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 	{
 		const AsciiString name(item.name.c_str());
 		ThingTemplate *tt = nullptr;
+		const ThingTemplate *before = TheThingFactory->findTemplate(name, FALSE);
+		// (what an object makes comes with it: another import brought this one already; its modules once, as the original's data has them)
+		static const char *const twice = GGC_LOGIC_ENV("GGC_RA3_IMPORT_TWICE_OLD");
+		if (before && (before->getBehaviorModuleInfo().getCount() > 0 || before->getDrawModuleInfo().getCount() > 0) && !(twice && twice[0] == '1'))
+			continue;
 		RA3GameObjectTemplate *made = TheRA3GameObjectStore->createOrFind(name, tt);
 		if (!made)
 			continue;

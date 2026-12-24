@@ -174,6 +174,8 @@ Bool setDynamicStateSet(const char *stateSetName);
 void setDynamicSystemEnabled(Bool enable);
 Bool enableDefaultDynamicSystem();
 Bool resumeDynamicSystem();
+void suspendDynamicMusic();			///< (0x916420) the game chooses no music until it is let go on, and starts afresh then
+void letDynamicMusicGoOn();			///< (0x556600) if it had begun
 void stopDynamicMusic(unsigned fadeMs = 1000);
 void fadeDynamicMusic(Bool fadeIn, Real durationSec);
 Bool triggerPathMusicEvent(const char *eventName);

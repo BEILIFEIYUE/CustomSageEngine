@@ -44,6 +44,8 @@ public:
 	virtual void reset() override;
 	virtual void resetObjects() override;
 	virtual void clearUpdates() override;
+	virtual Bool needTemplate( const AsciiString &name ) override;
+	virtual void onObjectsLoaded() override;
 
 	virtual void onGameRules( Bool nothingRegistered ) override;
 	virtual Bool positionsBeforeSides() const override;
@@ -100,6 +102,7 @@ public:
 	virtual Object *selectedFor( Object *obj, std::vector<ObjectID> &taken ) const override;
 	virtual void beginScriptedMoney() override;
 	virtual void endScriptedMoney() override;
+	virtual Bool placeMapArea( Region3D &extent, Bool all ) const override;
 	virtual Int getStoredSupplies( const Object *obj ) const override;
 	virtual Bool hasSupplies( const Object *obj ) const override;
 	virtual Bool setStoredCash( Object *obj, Int cash ) override;
@@ -138,6 +141,7 @@ public:
 
 private:
 	/// OpenCNC (rules 4, round 25 C (a)) the phase arrays: append to array a (-1: the forever list), take out
+	void forgetUpdateOrder();		///< nothing is in the phases' arrays any more
 	void appendUpdate( UpdateModulePtr u, Int a );
 	void removeUpdate( UpdateModulePtr u );
 	void fireRound();						///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
