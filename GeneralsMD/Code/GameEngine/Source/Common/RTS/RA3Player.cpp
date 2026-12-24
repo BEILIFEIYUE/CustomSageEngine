@@ -193,6 +193,36 @@ AIPlayer *RA3Player::createAI( Bool skirmish )
 }
 
 //=============================================================================
+Team *RA3Player::getScriptTeam() const
+{
+	AsciiString name( "team" );
+	name.concat( m_playerName );
+	return TheTeamFactory->findTeam( name );
+}
+
+//=============================================================================
+/** (854EF0, E1 + E2: 854F94, 854FDC) a computer player has two: "team<Name>" is the map scripts', and the one its new things
+	* join and its skirmish AI recruits from is a second, "defaultSkirmishTeam<Name>". GGC_RA3_AI_TEAM_OLD=1: the one, as before */
+void RA3Player::setDefaultTeam()
+{
+	Player::setDefaultTeam();
+	if (m_ai == nullptr || !RA3AI::skirmishTeamOn())
+		return;
+	AsciiString name( "defaultSkirmishTeam" );
+	name.concat( m_playerName );
+	if (TheTeamFactory->findTeamPrototype( name ) == nullptr)
+	{
+		Dict none;
+		TheTeamFactory->initTeam( name, KEYNAME( getPlayerNameKey() ), TRUE, &none );	// (a skirmish player's m_playerName is its template's)
+	}
+	if (Team *own = TheTeamFactory->findTeam( name ))
+	{
+		m_defaultTeam = own;
+		own->setActive();
+	}
+}
+
+//=============================================================================
 SkirmishAI *RA3Player::createSkirmishAI()
 {
 	return SkirmishAI::create( this );

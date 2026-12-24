@@ -188,7 +188,7 @@ public:
 	void setCampaignModeForTest( Bool enable, Int level = -1, const char *personality = nullptr );
 	Bool isBuildStarted() const { return m_buildStarted; }
 	Bool isSkirmishAIPaused() const { return m_paused; }
-	void startSkirmishAI();
+	void startSkirmishAI( Bool restart = FALSE );	///< restart: its opening times count from now again
 	void setSkirmishAIPaused( Bool paused );
 	void setManagerEnabled( Int mgr, Bool enabled );
 	Bool isManagerEnabled( Int mgr ) const;
@@ -202,6 +202,8 @@ public:
 	void transferTeam( ::Team *team, Bool toAI );
 	void transferAll( Bool toAI, Bool alsoStart );
 	void onObjectReplaced( Object *oldObj, Object *newObj );
+	void dropFromOperations( ObjectID unit );
+	void rebind( Object *thing, Bool toAI );
 
 	/// AIEnemyManager scripted priority overrides (515..520, 459) & build-enemy mask (523..526)
 	void setEnemyPriority( Int playerIndex, Int priority );
@@ -237,7 +239,7 @@ public:
 	Bool collectOwnAITeamMembers( const char *teamName, std::vector<Object *> &out ) const;
 	static Bool collectAITeamMembers( const char *teamName, std::vector<Object *> &out );
 	Int runningOperationCount() const { return static_cast<Int>(m_ops.size()); }
-	Int recruitableUnitCount() const { return static_cast<Int>(m_recruitableUnits.size()); }
+	Int recruitableUnitCount() const;
 	Int scriptedEnemyPriority( Int playerIndex ) const
 	{
 		auto it = m_scriptedEnemyPriorities.find(playerIndex);

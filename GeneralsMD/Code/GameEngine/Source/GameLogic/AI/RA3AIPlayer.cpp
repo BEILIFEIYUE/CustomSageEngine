@@ -1985,11 +1985,13 @@ void RA3AIPlayer::setCampaignModeForTest( Bool enable, Int level, const char *pe
 	}
 }
 
-void RA3AIPlayer::startSkirmishAI()
+void RA3AIPlayer::startSkirmishAI( Bool restart )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
 	g_preStartFlags[this].buildStartedOverridden = TRUE;
+	if (restart && m_buildStarted && TheGameLogic)
+		m_startFrame = TheGameLogic->getFrame();
 	if (!m_buildStarted)
 	{
 		m_buildStarted = TRUE;
@@ -2072,6 +2074,9 @@ Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
 		return FALSE;
 	if (!m_campaignMode || !RA3AI::campaignSkirmishAINew())
 		return TRUE;
+	// (8B0550 with A81660: the unit's team has the mark at +36, E1; 84E7E4: a team is made without, 854FDC: the AI's own with, E2)
+	if (RA3AI::skirmishTeamOn())
+		return m_player && unit->getTeam() == m_player->getDefaultTeam();
 	if (m_recruitableUnits.count(unit->getID()) > 0)
 		return TRUE;
 	// Also allow teams whose WorldBuilder TeamPrototype explicitly marked m_isAIRecruitable = true (provided unit wasn't excluded)
@@ -2086,10 +2091,64 @@ Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
 	return FALSE;
 }
 
+Int RA3AIPlayer::recruitableUnitCount() const
+{
+	if (!RA3AI::skirmishTeamOn())
+		return static_cast<Int>(m_recruitableUnits.size());
+	Int count = 0;
+	if (m_player && m_player->getDefaultTeam())
+		for (DLINK_ITERATOR<Object> it = m_player->getDefaultTeam()->iterate_TeamMemberList(); !it.done(); it.advance())
+			if (it.cur()->getAI() && !it.cur()->isKindOf(KINDOF_STRUCTURE))
+				++count;
+	return count;
+}
+
+void RA3AIPlayer::dropFromOperations( ObjectID unit )
+{
+	for (Operation &op : m_ops)
+	{
+		op.lifted.erase(std::remove(op.lifted.begin(), op.lifted.end(), unit), op.lifted.end());
+		for (Team &t : op.teams)
+			t.members.erase(std::remove(t.members.begin(), t.members.end(), unit), t.members.end());
+	}
+}
+
+namespace
+{
+/// (84B72C-84B756, 854639-85464F, E2) a map team the scripts hold; without the key too
+Bool isScriptsTeam(const TeamPrototype *proto)
+{
+	const TeamsInfo *info = TheSidesList ? TheSidesList->findTeamInfo(proto->getName()) : nullptr;
+	Bool exists = FALSE;
+	const Bool held = info ? const_cast<TeamsInfo *>(info)->getDict()->getBool(NAMEKEY("teamBuildFromOldBuildSystem"), &exists) : TRUE;
+	return !exists || held;
+}
+}	// namespace
+
+/** To the skirmish AI, or back to the scripts: a change of team and no order (838820, 850BD0, 850C10 with 84DBF0 and 8460C0, E1),
+	* whatever the thing is */
+void RA3AIPlayer::rebind( Object *thing, Bool toAI )
+{
+	::Team *to = toAI ? m_player->getDefaultTeam() : RA3Player::of(m_player)->getScriptTeam();
+	if (!to)
+		return;
+	if (thing->getTeam() != to)
+		thing->setTeam(to);
+	if (!toAI)
+		dropFromOperations(thing->getID());
+	else if (TheGameLogic)
+		m_nextStrategy = TheGameLogic->getFrame();
+}
+
 void RA3AIPlayer::transferUnit( Object *unit, Bool toAI )
 {
 	if (!RA3AI::campaignSkirmishAINew() || !unit || unit->getControllingPlayer() != m_player)
 		return;
+	if (RA3AI::skirmishTeamOn())
+	{
+		rebind(unit, toAI);
+		return;
+	}
 	if (unit->isKindOf(KINDOF_STRUCTURE) || unit->isKindOf(KINDOF_PROJECTILE))
 		return;
 	if (AIUpdateInterface *ai = unit->getAI())
@@ -2103,12 +2162,7 @@ void RA3AIPlayer::transferUnit( Object *unit, Bool toAI )
 	else
 	{
 		m_recruitableUnits.erase(unit->getID());
-		for (Operation &op : m_ops)
-		{
-			op.lifted.erase(std::remove(op.lifted.begin(), op.lifted.end(), unit->getID()), op.lifted.end());
-			for (Team &t : op.teams)
-				t.members.erase(std::remove(t.members.begin(), t.members.end(), unit->getID()), t.members.end());
-		}
+		dropFromOperations(unit->getID());
 	}
 }
 
@@ -2116,6 +2170,16 @@ void RA3AIPlayer::transferTeam( ::Team *team, Bool toAI )
 {
 	if (!RA3AI::campaignSkirmishAINew() || !team)
 		return;
+	if (RA3AI::skirmishTeamOn())
+	{
+		// (850BD0) all of them, whoever has them
+		std::vector<Object *> members;
+		for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+			members.push_back(it.cur());
+		for (Object *m : members)
+			rebind(m, toAI);
+		return;
+	}
 	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
 	{
 		Object *obj = it.cur();
@@ -2128,6 +2192,29 @@ void RA3AIPlayer::transferAll( Bool toAI, Bool alsoStart )
 {
 	if (!RA3AI::campaignSkirmishAINew() || !TheGameLogic)
 		return;
+	if (RA3AI::skirmishTeamOn())
+	{
+		// (850C10) all of the one side's own team, and of its map teams those that are no scenery
+		const ::Team *from = toAI ? RA3Player::of(m_player)->getScriptTeam() : m_player->getDefaultTeam();
+		const ::Team *to = toAI ? m_player->getDefaultTeam() : RA3Player::of(m_player)->getScriptTeam();
+		std::vector<Object *> things;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			::Team *team = o->getTeam();
+			const TeamPrototype *proto = team ? team->getPrototype() : nullptr;
+			if (!proto || team == to || proto->getControllingPlayer() != m_player)
+				continue;
+			if (team == from || (isScriptsTeam(proto) == toAI && !o->isKindOf(KINDOF_INERT) && !o->isKindOf(KINDOF_IGNORED_IN_GUI)
+				&& !RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(RA3GameObjectTemplate::kindOfBit("MOVE_ONLY"))))
+				things.push_back(o);
+		}
+		for (Object *o : things)
+			rebind(o, toAI);
+		// (583AB0 with 880E00, E1) with either value, and again when it runs already
+		if (alsoStart)
+			startSkirmishAI(TRUE);
+		return;
+	}
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (!o->isEffectivelyDead() && o->getControllingPlayer() == m_player && !o->isKindOf(KINDOF_STRUCTURE) &&

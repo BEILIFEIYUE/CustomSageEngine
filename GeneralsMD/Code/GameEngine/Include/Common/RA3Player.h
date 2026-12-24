@@ -53,6 +53,8 @@ public:
 	virtual UnsignedInt scaleIncome( UnsignedInt amount ) override;		///< cheatScaled, then the scripts' money cap
 	UnsignedInt cheatScaled( UnsignedInt amount );
 	virtual Bool seesStealthed( const Object *obj ) const override;
+	virtual void setDefaultTeam() override;
+	Team *getScriptTeam() const;		///< "team<Name>": the map scripts' (a computer player's default team is its AI's)
 
 	/// Standalone Red Alert 3 / Uprising PlayerTechManager & RedAlertManager
 	RA3PlayerTechManager *getRA3PlayerTechManager() { return m_ra3PlayerTechManager; }

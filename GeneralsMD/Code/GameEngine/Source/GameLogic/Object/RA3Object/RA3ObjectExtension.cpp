@@ -406,7 +406,7 @@ void RA3ObjectExtension::applyMapStance(Dict *properties)
 //-------------------------------------------------------------------------------------------------
 void RA3ObjectExtension::applyMapRecruitable(Bool recruitable)
 {
-	if (RA3AI::campaignSkirmishAINew())
+	if (RA3AI::campaignSkirmishAINew() && !RA3AI::skirmishTeamOn())	// (8B0550 does not ask for it)
 	{
 		if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(m_object->getControllingPlayer()))
 			ra3ai->transferUnit(m_object, recruitable);

@@ -3725,7 +3725,7 @@ void applyPanelFlagToSingleObject(Object *obj, const AsciiString &flagName, Bool
 	{
 		if (AIUpdateInterface *ai = obj->getAIUpdateInterface())
 			ai->setIsRecruitable(enable);
-		if (RA3AI::campaignSkirmishAINew())
+		if (RA3AI::campaignSkirmishAINew() && !RA3AI::skirmishTeamOn())
 		{
 			if (RA3AIPlayer *ra3ai = RA3AIPlayer::of(obj->getControllingPlayer()))
 				ra3ai->transferUnit(obj, enable);

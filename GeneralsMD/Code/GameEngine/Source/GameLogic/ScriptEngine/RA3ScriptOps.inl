@@ -1609,10 +1609,43 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 	return s_actions;
 }
 
+/// 0x583A70, 0x57B130, 0x583AB0, 0x583B30: which team has them says who plays with them (RA3AIPlayer::rebind)
+const std::unordered_map<std::string, CheckedAction> &aiTeamActions()
+{
+	static const std::unordered_map<std::string, CheckedAction> s_actions = {
+		{ "UNIT_AI_TRANSFER", [](const RA3ScriptAction *a) {
+			Object *u = resolveUnit(actStr(a, 0));
+			if (RA3AIPlayer *computer = u ? RA3AIPlayer::of(u->getControllingPlayer()) : nullptr)
+				computer->transferUnit(u, actBool(a, 1)); } },
+		{ "TEAM_AI_TRANSFER", [](const RA3ScriptAction *a) {
+			Team *team = resolveTeam(actStr(a, 0));
+			if (RA3AIPlayer *computer = team ? RA3AIPlayer::of(team->getControllingPlayer()) : nullptr)
+				computer->transferTeam(team, actBool(a, 1)); } },
+		{ "UNIT_AI_TRANSFER_ALL", [](const RA3ScriptAction *a) {
+			for (Player *p : playersOf(a, 0))
+				if (RA3AIPlayer *computer = RA3AIPlayer::of(p))
+					computer->transferAll(actBool(a, 1), TRUE); } },
+		{ "SKIRMISH_AI_TRANSFER_ALL", [](const RA3ScriptAction *a) {
+			for (Player *p : playersOf(a, 0))
+				if (RA3AIPlayer *computer = RA3AIPlayer::of(p))
+					computer->transferAll(actBool(a, 1), FALSE); } },
+	};
+	return s_actions;
+}
+
 Bool runCheckedAction(const RA3ScriptAction *a)
 {
 	if (!opsOn())
 		return FALSE;
+	if (RA3AI::skirmishTeamOn())
+	{
+		const auto own = aiTeamActions().find(a->getRA3Name().str());
+		if (own != aiTeamActions().end())
+		{
+			own->second(a);
+			return TRUE;
+		}
+	}
 	const auto it = checkedActions().find(a->getRA3Name().str());
 	if (it == checkedActions().end())
 		return FALSE;

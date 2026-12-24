@@ -57,6 +57,8 @@ faction: Allies Soviet
 4: expect campaign5 ai_paused = 0
 
 # 3. Explicit campaign recruitability pool & build startup semantics
+# (the scenario's units are made in the default team, a computer player's own: to the scripts first)
+4: campaign5 act SKIRMISH_AI_TRANSFER_ALL @enemy 0
 5: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 0
 5: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 1
 5: expect campaign5 ai_recruit_count = 0
