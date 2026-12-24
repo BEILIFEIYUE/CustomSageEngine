@@ -136,6 +136,8 @@ public:
 	virtual Bool runSequentialScripts() { return FALSE; }		///< ... and the sequential ones, after the teams' updates
 	virtual void beginScriptedMoney() { }
 	virtual void endScriptedMoney() { }
+	/// the area that is played in now (all: that holds every one of the map's) when it need not begin at the origin; FALSE: it is as it was
+	virtual Bool placeMapArea( Region3D &extent, Bool all ) const { return FALSE; }
 	virtual Int getStoredSupplies( const Object *obj ) const { return -1; }		///< boxes in a store that is no supply warehouse; -1: none
 	virtual Bool hasSupplies( const Object *obj ) const { return FALSE; }		///< ... has it any left
 	virtual Bool setStoredCash( Object *obj, Int cash ) { return FALSE; }		///< TRUE: it is such a store

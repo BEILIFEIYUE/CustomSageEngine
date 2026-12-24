@@ -113,6 +113,12 @@ void RA3GameLogic::endScriptedMoney()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool RA3GameLogic::placeMapArea( Region3D &extent, Bool all ) const
+{
+	return RA3Scripts::placeMapArea(extent, all);
+}
+
+//-------------------------------------------------------------------------------------------------
 Int RA3GameLogic::getStoredSupplies( const Object *obj ) const
 {
 	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );

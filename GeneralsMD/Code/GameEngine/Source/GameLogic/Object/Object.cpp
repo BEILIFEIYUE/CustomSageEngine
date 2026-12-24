@@ -3095,7 +3095,12 @@ void Object::friend_notifyOfNewMapBoundary()
 
 	// Now that the PartitionManager has finished its reset, we need to relook
 	handlePartitionCellMaintenance();
+	friend_noteMapArea();
+}
 
+//-------------------------------------------------------------------------------------------------
+void Object::friend_noteMapArea()
+{
 	Region3D mapExtent;
 	TheTerrainLogic->getExtent(&mapExtent);
 	if (mapExtent.containsWithin(getPosition()->asCoord2D()))

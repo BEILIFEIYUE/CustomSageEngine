@@ -86,6 +86,11 @@ void setMapBorders(const std::vector<IRegion2D> &borders);
 void switchMapBorder(Int borderIndex);
 Int activeMapBorderIndex();
 Bool activeMapBorderWorldRegion(Region3D &out);
+/// the map's borders are areas anywhere on it, and MAP_SWITCH_BORDER changes the one that is played in (GGC_RA3_MAP_BORDER_OLD)
+Bool mapBordersOn();
+Bool placeMapArea(Region3D &extent, Bool all);
+/// a border by its number; FALSE: there is none
+Bool mapBorderWorldRegion(Int index, Region3D &out);
 
 /// Named cameras (NamedCameras v2)
 const NamedCamera *findNamedCamera(const AsciiString &name);

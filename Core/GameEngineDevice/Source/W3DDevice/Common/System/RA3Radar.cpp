@@ -31,6 +31,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/RA3Scripts.h"
 #include "GameClient/Color.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Display.h"
@@ -175,7 +176,10 @@ void RA3Radar::loadMapPicture( TerrainLogic *terrain )
 	if( map.isEmpty() )
 		map = TheGlobalData->m_mapName;
 	if( map == m_ra3ArtMap && m_ra3ArtImage )
+	{
+		ra3PlacePicture( terrain );
 		return;
+	}
 	if( m_ra3ArtTexture )
 		m_ra3ArtTexture->Release_Ref();
 	m_ra3ArtTexture = nullptr;
@@ -255,17 +259,43 @@ void RA3Radar::loadMapPicture( TerrainLogic *terrain )
 	size.y = h;
 	m_ra3ArtImage->setImageSize( &size );
 	fprintf( stderr, "[ra3radar] the map's picture %s (%d x %d)\n", path.c_str(), w, h );
+	ra3PlacePicture( terrain );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** (A99B30, E1) the picture is of the whole map, its rim too (5C6360): the part of it that is played in now */
+// ------------------------------------------------------------------------------------------------
+void RA3Radar::ra3PlacePicture( TerrainLogic *terrain )
+{
+	if( m_ra3ArtImage == nullptr || terrain == nullptr || !RA3Scripts::mapBordersOn() )
+		return;
+	Region3D all;
+	terrain->getExtentIncludingBorder( &all );
+	const Real w = all.hi.x - all.lo.x, h = all.hi.y - all.lo.y;
+	if( w <= 0.0f || h <= 0.0f )
+		return;
+	Region2D uv;
+	uv.lo.x = (m_mapExtent.lo.x - all.lo.x) / w;
+	uv.hi.x = (m_mapExtent.hi.x - all.lo.x) / w;
+	uv.lo.y = (all.hi.y - m_mapExtent.hi.y) / h;
+	uv.hi.y = (all.hi.y - m_mapExtent.lo.y) / h;
+	m_ra3ArtImage->setUV( &uv );
 }
 
 // ------------------------------------------------------------------------------------------------
 /** A point of the world in the window (the radar's map at ul, width x height) */
 // ------------------------------------------------------------------------------------------------
+Bool RA3Radar::ra3InArea( const Coord3D &pos ) const	///< (6FC1A0) not what stands outside the area that is played in
+{
+	return !RA3Scripts::mapBordersOn() || (pos.x > m_mapExtent.lo.x && pos.x < m_mapExtent.hi.x && pos.y > m_mapExtent.lo.y && pos.y < m_mapExtent.hi.y);
+}
+
 void RA3Radar::ra3PixelOf( const Coord3D *world, const ICoord2D &ul, Int width, Int height, Real &x, Real &y ) const
 {
 	const Real ex = m_mapExtent.width() > 0 ? m_mapExtent.width() : 1.0f;
 	const Real ey = m_mapExtent.height() > 0 ? m_mapExtent.height() : 1.0f;
-	x = ul.x + world->x / ex * width;
-	y = ul.y + (1.0f - world->y / ey) * height;
+	x = ul.x + (world->x - m_mapExtent.lo.x) / ex * width;
+	y = ul.y + (1.0f - (world->y - m_mapExtent.lo.y) / ey) * height;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -322,7 +352,7 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 			for( const RadarObject *rObj = lists[ l ]; rObj; rObj = rObj->friend_getNext() )
 			{
 				const Object *obj = rObj->friend_getObject();
-				if( obj == nullptr || obj->isKindOf( KINDOF_STRUCTURE ) != structures || ra3IconOf( obj ) )
+				if( obj == nullptr || obj->isKindOf( KINDOF_STRUCTURE ) != structures || ra3IconOf( obj ) || !ra3InArea( *obj->getPosition() ) )
 					continue;
 				if( rObj->isTemporarilyHidden() )
 					continue;
@@ -431,7 +461,7 @@ void RA3Radar::ra3DrawEvents( const ICoord2D &ul, Int width, Int height )
 	for (Int i = 0; i < MAX_RADAR_EVENTS; ++i)
 	{
 		RadarEvent &ev = m_event[i];
-		if (!ev.active || ev.type == RADAR_EVENT_FAKE)
+		if (!ev.active || ev.type == RADAR_EVENT_FAKE || !ra3InArea(ev.worldLoc))
 			continue;
 		if (!ev.soundPlayed && ev.type != RADAR_EVENT_BEACON_PULSE)
 		{
@@ -560,6 +590,8 @@ Bool RA3Radar::drawOwnLook( const ICoord2D &ul, const ICoord2D &lr )
 		if( shroud == CELLSHROUD_FOGGED )
 			color = (color & 0xff000000) | ((color >> 1) & 0x007f7f7f);
 		Real x, y;
+		if( !ra3InArea( *obj->getPosition() ) )
+			continue;
 		ra3PixelOf( obj->getPosition(), ul, scaledWidth, scaledHeight, x, y );
 		Picture p;
 		p.image = icon->image;

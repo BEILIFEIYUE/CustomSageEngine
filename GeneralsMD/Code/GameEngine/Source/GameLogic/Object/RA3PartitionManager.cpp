@@ -183,3 +183,13 @@ Bool RA3PartitionManager::mayReach( const Object *obj, const AIUpdateInterface *
 		return PartitionManager::mayReach( obj, ai, pos );
 	return RA3Pathfinder::get()->ra3QuickReach( "findPositionAround", obj, ai->getPathfindLocoProps(), obj->getPosition(), &pos );
 }
+
+//-------------------------------------------------------------------------------------------------
+/// (995260, 992920, E1) the cells stay when the map's border is switched, only their region changes: they hold all of its areas
+void RA3PartitionManager::getGridExtent( Region3D *extent ) const
+{
+	if (RA3Scripts::mapBordersOn())
+		TheTerrainLogic->getMaximumPathfindExtent( extent );
+	else
+		PartitionManager::getGridExtent( extent );
+}

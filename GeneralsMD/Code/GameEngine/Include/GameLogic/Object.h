@@ -454,6 +454,7 @@ public:
 
 	// Both of these calls are intended to only be used by TerrainLogic, specifically setActiveBoundary()
 	void friend_prepareForMapBoundaryAdjust();
+	void friend_noteMapArea();		///< whether it stands in the area that is played in now
 	void friend_notifyOfNewMapBoundary();
 
 	// data for the radar

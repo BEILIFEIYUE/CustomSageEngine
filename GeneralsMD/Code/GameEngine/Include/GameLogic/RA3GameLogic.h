@@ -100,6 +100,7 @@ public:
 	virtual Object *selectedFor( Object *obj, std::vector<ObjectID> &taken ) const override;
 	virtual void beginScriptedMoney() override;
 	virtual void endScriptedMoney() override;
+	virtual Bool placeMapArea( Region3D &extent, Bool all ) const override;
 	virtual Int getStoredSupplies( const Object *obj ) const override;
 	virtual Bool hasSupplies( const Object *obj ) const override;
 	virtual Bool setStoredCash( Object *obj, Int cash ) override;

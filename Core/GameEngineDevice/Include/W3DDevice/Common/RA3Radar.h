@@ -40,6 +40,7 @@ protected:
 	virtual void loadMapPicture( TerrainLogic *terrain ) override;
 	virtual Bool drawOwnLook( const ICoord2D &ul, const ICoord2D &lr ) override;
 	void releaseArt();
+	void ra3PlacePicture( TerrainLogic *terrain );
 
 	// OpenCNC (Red Alert 3, R10.8): Red Alert 3's own look. The map's picture (<map>_art.tga) is the terrain; the
 	// objects are squares at the window's resolution (UIRadarObjectsLayer: structures at least 5 pixels, units 3, a
@@ -50,6 +51,7 @@ protected:
 	void ra3DrawViewBox( const ICoord2D &ul, Int width, Int height );
 	void ra3FindSpecial();									///< the objects shown by an icon (every so often)
 	void ra3PixelOf( const Coord3D *world, const ICoord2D &ul, Int width, Int height, Real &x, Real &y ) const;
+	Bool ra3InArea( const Coord3D &pos ) const;
 	TextureClass *m_ra3ArtTexture;							///< the map's picture
 	Image *m_ra3ArtImage;
 	AsciiString m_ra3ArtMap;								///< the map it is of

@@ -9799,6 +9799,32 @@ void switchMapBorder(Int borderIndex)
 	const IRegion2D &b = st.borders[borderIndex];
 	if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y)
 		return;
+	if (mapBordersOn())
+	{
+		// (85FF10, E1) the one that is on already: nothing
+		if (borderIndex == st.activeBorder)
+			return;
+		st.activeBorder = borderIndex;
+		std::vector<Object *> all;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			all.push_back(obj);
+		for (Object *obj : all)
+		{
+			obj->friend_noteMapArea();	// (6FC1A0)
+			if (TheRadar)
+				TheRadar->removeObject(obj);
+		}
+		if (TheRadar)
+		{
+			TheRadar->newMap(TheTerrainLogic);
+			for (Object *obj : all)
+				TheRadar->addObject(obj);
+		}
+		ThePartitionManager->refreshShroudForLocalPlayer();
+		if (TheTacticalView)
+			TheTacticalView->forceCameraAreaConstraintRecalc();
+		return;
+	}
 	st.activeBorder = borderIndex;
 	if (TheTacticalView)
 		TheTacticalView->forceCameraAreaConstraintRecalc();
@@ -9809,12 +9835,52 @@ Int activeMapBorderIndex()
 	return state().activeBorder;
 }
 
+Bool mapBordersOn()
+{
+	return RA3Pathfinder::ra3Rules4Game() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_MAP_BORDER_OLD"));
+}
+
+Bool placeMapArea(Region3D &extent, Bool all)
+{
+	const MapScriptState &st = state();
+	Region3D area;
+	if (st.borders.empty() || !mapBordersOn())
+		return FALSE;
+	if (!all)
+	{
+		if (!mapBorderWorldRegion(st.activeBorder, area))
+			return FALSE;
+		extent.lo.x = area.lo.x;
+		extent.lo.y = area.lo.y;
+		extent.hi.x = area.hi.x;
+		extent.hi.y = area.hi.y;
+		return TRUE;
+	}
+	// (5C6290, E1) from the origin to the farthest corner (the original's also to what lies before the origin: our pathfinder's
+	// and partition's cells begin there)
+	for (size_t i = 0; i < st.borders.size(); ++i)
+		if (mapBorderWorldRegion(static_cast<Int>(i), area))
+		{
+			extent.hi.x = std::max(extent.hi.x, area.hi.x);
+			extent.hi.y = std::max(extent.hi.y, area.hi.y);
+		}
+	return TRUE;
+}
+
 Bool activeMapBorderWorldRegion(Region3D &out)
 {
 	const MapScriptState &st = state();
-	if (st.activeBorder <= 0 || st.activeBorder >= static_cast<Int>(st.borders.size()))
+	if (st.activeBorder <= 0 && !mapBordersOn())
 		return FALSE;
-	const IRegion2D &b = st.borders[st.activeBorder];
+	return mapBorderWorldRegion(st.activeBorder, out);
+}
+
+Bool mapBorderWorldRegion(Int index, Region3D &out)
+{
+	const MapScriptState &st = state();
+	if (index < 0 || index >= static_cast<Int>(st.borders.size()))
+		return FALSE;
+	const IRegion2D &b = st.borders[index];
 	if (b.hi.x <= b.lo.x || b.hi.y <= b.lo.y)
 		return FALSE;
 	out.lo.x = static_cast<Real>(b.lo.x * MAP_XY_FACTOR);

@@ -1745,6 +1745,7 @@ int gLaunch(lua_State *L)
 			setInteger(L, "testMission", atoi(mission));
 		if (const char *frames = getenv("CAMPAIGN_FRAMES"))
 			setInteger(L, "testFrames", atoi(frames));
+		setBool(L, "testPictures", getenv("VK8_DUMP_DIR") != nullptr);
 	}
 	return 1;
 }
@@ -3616,8 +3617,8 @@ int gRadarToWorld(lua_State *L)
 		return 1;
 	}
 	const lua_Number fx = (px - ul.x) / (lr.x - ul.x), fy = (py - ul.y) / (lr.y - ul.y);
-	lua_pushnumber(L, fx * extent.width());
-	lua_pushnumber(L, (1 - fy) * extent.height());
+	lua_pushnumber(L, extent.lo.x + fx * extent.width());
+	lua_pushnumber(L, extent.lo.y + (1 - fy) * extent.height());
 	return 2;
 }
 
