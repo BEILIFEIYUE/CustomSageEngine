@@ -36,7 +36,9 @@ faction: Allies Soviet
 3: ifr4old GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_repairs = 1
 3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5_str ai_personality 1SovietBalanced
 3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy 1SovietBalanced = 1
-3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy SovietBalanced = 1
+# (58A450) as the original: the very name of the personality; GGC_RA3_SCRIPT_OPS_OLD=1: as before
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy SovietBalanced = 0
+3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy SovietBalanced = 1
 3: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy AlliedFirstAssault = 0
 
 # 2. Per-manager toggles & PLAYER_TOGGLE_SKIRMISH_AI (0 = pause, 1 = enable)
@@ -47,7 +49,9 @@ faction: Allies Soviet
 4: campaign5 act PLAYER_AI_CHANGEBASEBUILDER @enemy 1
 4: expect campaign5 ai_mgr:0 = 1
 4: campaign5 act PLAYER_AI_CHANGETEAMBUILDER @enemy 0
-4: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD expect campaign5 ai_mgr:6 = 0
+# (87F888) as the original: there is no such manager, nothing is done; GGC_RA3_SCRIPT_OPS_OLD=1: as before
+4: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 ai_mgr:6 = 1
+4: ifr4new GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 ai_mgr:6 = 0
 4: campaign5 act PLAYER_AI_CHANGETEAMBUILDER @enemy 1
 4: expect campaign5 ai_mgr:6 = 1
 4: campaign5 act PLAYER_TOGGLE_SKIRMISH_AI @enemy 0

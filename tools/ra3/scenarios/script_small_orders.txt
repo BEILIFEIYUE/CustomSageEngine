@@ -1,0 +1,49 @@
+# script_small_orders: the small ones among Red Alert 3's script actions and conditions, as the original has them:
+# UNIT_SET_HEALTH / TEAM_SET_HEALTH (585AE0, 57DA00): of the health it was made with, down to none; NAMED_DAMAGE hurts what the
+# scripts made indestructible (7D2310); STORE_OBJECT_KILL_COUNT_TO_COUNTER of a pair no one asked to count: -1 (592830);
+# SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER without the unit leaves the counter alone (5927A0); DAMAGE_MEMBERS_OF_TEAM: less than
+# nothing kills (579EB0); PLAYER_HAS_NO_POWER, PLAYER_EXCESS_POWER_COMPARE_VALUE for a player there is not (587910, 588040);
+# EXIT_SPECIFIC_BUILDING: a transport stops for it (721F70). GGC_RA3_SCRIPT_OPS_OLD=1: as before.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+timebase: 15
+messages: on
+ai: medium
+faction: Allies Soviet
+0: anchor at 1520 1980
+0: spawn hurt me SovietAntiVehicleVehicleTech1 at 1400 1960 facing 0
+0: spawn none me SovietAntiVehicleVehicleTech1 at 1400 2060 facing 0
+0: spawn hard me SovietAntiVehicleVehicleTech1 at 1400 2160 facing 0
+0: spawn tank enemy SovietAntiVehicleVehicleTech1 at 1750 1960 facing 180
+3: campaign5 scripts_on
+3: campaign5 ai_init_campaign @enemy 1 SovietBalanced
+3: campaign5 name_unit hurt Unit_Hurt
+3: campaign5 name_unit none Unit_None
+3: campaign5 name_unit hard Unit_Hard
+3: campaign5 name_unit tank Unit_Tank
+3: campaign5 act UNIT_AI_TRANSFER Unit_Tank 0
+4: campaign5 act UNIT_SET_HEALTH Unit_Hurt 50
+4: campaign5 act UNIT_SET_HEALTH Unit_None 0
+4: campaign5 act UNIT_AFFECT_OBJECT_PANEL_FLAGS Unit_Hard Indestructible 1
+5: campaign5 act NAMED_DAMAGE Unit_Hard 100
+5: campaign5 act SET_COUNTER C_Kills 5
+5: campaign5 act STORE_OBJECT_KILL_COUNT_TO_COUNTER SovietAntiVehicleVehicleTech1 @me SovietAntiVehicleVehicleTech1 @enemy C_Kills
+5: campaign5 act SET_COUNTER C_Health 7
+5: campaign5 act SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER NoSuchUnit C_Health
+6: expect hurt healthpct = 50
+6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect none health < 1
+6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect none health = 1
+6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect hard healthpct < 100
+6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect hard healthpct = 100
+6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Kills 2 -1 = 1
+6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Kills 2 0 = 1
+6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Health 2 7 = 1
+6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Health 2 0 = 1
+6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_HAS_NO_POWER NoSuchPlayer = 1
+6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_HAS_NO_POWER NoSuchPlayer = 0
+6: expect campaign5 cond SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER @me @enemy = 0
+6: expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @me Human = 1
+6: expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Human = 0
+7: campaign5 act DAMAGE_MEMBERS_OF_TEAM @enemyteam -1
+9: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect tank dead
+9: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect tank alive
+9: quit

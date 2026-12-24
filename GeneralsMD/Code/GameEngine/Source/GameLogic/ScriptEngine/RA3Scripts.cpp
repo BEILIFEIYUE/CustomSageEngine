@@ -1286,9 +1286,10 @@ Bool unitHasRA3ModelCondition(const Object *obj, const AsciiString &condName)
 	return FALSE;
 }
 
-Bool unitHasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
+/// Whether it has the status, dead or not
+Bool hasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
 {
-	if (!obj || obj->isEffectivelyDead() || statusName.isEmpty())
+	if (!obj || statusName.isEmpty())
 		return FALSE;
 	const std::string low = toLowerStr(statusName.str());
 	const MapScriptState &st = state();
@@ -1315,6 +1316,11 @@ Bool unitHasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
 	if (bit >= 0 && obj->testStatus(static_cast<ObjectStatusTypes>(bit)))
 		return TRUE;
 	return FALSE;
+}
+
+Bool unitHasRA3ObjectStatus(const Object *obj, const AsciiString &statusName)
+{
+	return obj && !obj->isEffectivelyDead() && hasRA3ObjectStatus(obj, statusName);
 }
 
 Bool isUnitSelectedByLocalPlayer(const Object *obj)
@@ -2137,6 +2143,20 @@ Bool evaluateRawRA3Condition(const RA3ScriptCondition *c)
 			const AsciiString &want = paramStr(c, 1);
 			if (!p || want.isEmpty())
 				return FALSE;
+			if (opsOn() && RA3AI::campaignSkirmishAINew() && st.testPlayerPersonalities.count(p->getPlayerIndex()) == 0)
+			{
+				// (0x58A450) "Human": who has no computer to play for him; else that computer's personality, by its exact name
+				const RA3AIPlayer *computer = RA3AIPlayer::of(p);
+				if (want.compareNoCase("Human") == 0)
+					return computer == nullptr;
+				if (!computer)
+					return FALSE;
+				if (computer->getPersonality())
+				{
+					const char *name = strrchr(want.str(), ':');
+					return _stricmp(computer->getPersonality()->name, name ? name + 1 : want.str()) == 0;
+				}
+			}
 			if (want.compareNoCase("Human") == 0)
 				return (p->getPlayerType() == PLAYER_HUMAN) ? TRUE : FALSE;
 			if (p->getPlayerType() != PLAYER_COMPUTER)
@@ -3816,6 +3836,16 @@ void applyStatusChangeToObject(Object *obj, const AsciiString &statusName, Bool 
 	}
 }
 
+/// (0x6DDED0, 0x6D92D0) before an order of its own a unit leaves its group, and forgets the rest of its way
+void leaveForOwnOrder(Object *u, Bool forgetWay)
+{
+	if (!opsOn())
+		return;
+	u->leaveGroup();
+	if (forgetWay)
+		u->getAIUpdateInterface()->clearWaypointQueue();
+}
+
 void applyModelConditionToObject(Object *obj, const AsciiString &condName, Real durationSec, Bool setOn)
 {
 	if (!obj || obj->isEffectivelyDead() || condName.isEmpty())
@@ -3830,7 +3860,9 @@ void applyModelConditionToObject(Object *obj, const AsciiString &condName, Real 
 		st.customModelConditions[obj->getID()].insert(low);
 		if (durationSec > 0.0f)
 		{
-			const UnsignedInt expFrame = now + static_cast<UnsignedInt>(std::ceil(durationSec * LOGICFRAMES_PER_SECOND));
+			// 0x591000: whole seconds
+			const Real frames = opsOn() ? std::floor(durationSec) * LOGICFRAMES_PER_SECOND : std::ceil(durationSec * LOGICFRAMES_PER_SECOND);
+			const UnsignedInt expFrame = now + static_cast<UnsignedInt>(frames);
 			st.customModelConditionExpirations[obj->getID()] = expFrame;
 			if (bit >= 0)
 				RA3WeaponStatuses::setTimedCondition(obj, static_cast<ModelConditionFlagType>(bit), expFrame);
@@ -4596,13 +4628,17 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		const Int kIdx = kp ? kp->getPlayerIndex() : -1;
 		const Int vIdx = vp ? vp->getPlayerIndex() : -1;
 		Int total = 0;
+		Bool known = FALSE;
 		for (const KillRecordRule &r : st.killRules)
 		{
 			if (r.killerPlayerIndex == kIdx && r.victimPlayerIndex == vIdx
 			    && r.killerTemplateNorm == kNorm && r.victimTemplateNorm == vNorm)
+			{
 				total += r.count;
+				known = TRUE;
+			}
 		}
-		st.counters[cKey].value = total;
+		st.counters[cKey].value = opsOn() && !known ? -1 : total;		// 0x592830: a pair no one asked to count
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -5709,7 +5745,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
 				if (Object *m = iter.cur())
 					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+					{
+						leaveForOwnOrder(m, TRUE);
 						ai->aiFacePosition(&dst, CMD_FROM_SCRIPT);
+					}
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -5723,7 +5762,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			for (DLINK_ITERATOR<Object> iter = t->iterate_TeamMemberList(); !iter.done(); iter.advance())
 				if (Object *m = iter.cur())
 					if (AIUpdateInterface *ai = m->getAIUpdateInterface())
+					{
+						leaveForOwnOrder(m, TRUE);		// 0x57D160
 						ai->aiFacePosition(wp->getLocation(), CMD_FROM_SCRIPT);
+					}
 		}
 		return ActiveSeqRun::WAIT_NONE;
 	}
@@ -5734,7 +5776,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 		Object *target = resolveUnit(actStr(a, 1));
 		if (u && target)
 			if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+			{
+				leaveForOwnOrder(u, FALSE);		// 0x58E560
 				ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
+			}
 		return ActiveSeqRun::WAIT_NONE;
 	}
 
@@ -7871,6 +7916,7 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			{
 				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
 				{
+					leaveForOwnOrder(u, TRUE);		// 0x58D700
 					ai->aiAttackMoveToPosition(wp->getLocation(), NO_MAX_SHOTS_LIMIT, CMD_FROM_SCRIPT);
 					if (outWaitGoal)
 					{
@@ -8006,7 +8052,10 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 			PolygonTrigger *trig = resolveTriggerArea(actStr(a, 1));
 			if (u && trig)
 				if (AIUpdateInterface *ai = u->getAIUpdateInterface())
+				{
+					leaveForOwnOrder(u, FALSE);		// 0x58E600
 					ai->aiAttackArea(trig, CMD_FROM_SCRIPT);
+				}
 			return ActiveSeqRun::WAIT_NONE;
 		}
 
@@ -8068,7 +8117,9 @@ ActiveSeqRun::WaitKind executeSingleRA3Action(const RA3ScriptAction *a, Coord3D 
 
 		if (sym == "TEAM_GUARD_FOR_SECONDS")
 		{
-			if (Team *t = resolveTeam(actStr(a, 0)))
+			if (opsOn())
+				teamIdle(a);		// 0x57BC30: there is no guarding in it
+			else if (Team *t = resolveTeam(actStr(a, 0)))
 			{
 				for (DLINK_ITERATOR<Object> it = t->iterate_TeamMemberList(); !it.done(); it.advance())
 					if (Object *m = it.cur())
@@ -10201,6 +10252,11 @@ void notifyObjectKilled(Object *victim, Object *killer)
 	}
 }
 
+Bool checkedOpsOn()
+{
+	return opsOn();
+}
+
 void notifyObjectDamaged(Object *victim, Object *attacker)
 {
 	if (!campaignScriptsP5On() || !victim || !attacker || victim == attacker)
@@ -10212,7 +10268,7 @@ void notifyObjectDamaged(Object *victim, Object *attacker)
 	if (atkOwner >= 0)
 	{
 		st.unitAttackedByPlayers[victim->getID()].insert(atkOwner);
-		if (vicOwner >= 0 && vicOwner != atkOwner)
+		if (vicOwner >= 0 && (vicOwner != atkOwner || opsOn()))		// 0x7D2310: also by his own
 			st.playerAttackedByPlayers[vicOwner].insert(atkOwner);
 	}
 	if (attacker->getTemplate())

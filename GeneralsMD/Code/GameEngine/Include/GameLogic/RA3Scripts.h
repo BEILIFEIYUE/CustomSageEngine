@@ -188,4 +188,7 @@ Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard);
 /// Audit summary of loaded scripts (sides, groups, scripts, conditions, actions, libraries, triggers, cameras)
 void reportLoadedScripts();
 
+/// Whether the scripts go by what was checked against the original (GGC_RA3_SCRIPT_OPS_OLD=1: not)
+Bool checkedOpsOn();
+
 } // namespace RA3Scripts

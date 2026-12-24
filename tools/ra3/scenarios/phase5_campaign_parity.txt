@@ -72,7 +72,9 @@ faction: Allies Soviet
 8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond CURRENT_PLATFORM 360 = 0
 8: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond CURRENT_PLATFORM PC = 0
 8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @me Human = 1
-8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Human = 0
+# (58A450) as the original: whoever has no computer to play for him is "Human", this enemy too; GGC_RA3_SCRIPT_OPS_OLD=1: as before
+8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Human = 1
+8: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Human = 0
 8: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @me Human = 0
 
 # Counter arithmetic & retail parameter order: INCREMENT_COUNTER <delta> <counter>, DECREMENT_COUNTER <delta> <counter>

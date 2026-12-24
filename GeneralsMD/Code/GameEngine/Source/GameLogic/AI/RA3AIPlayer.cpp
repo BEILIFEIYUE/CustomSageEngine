@@ -2459,7 +2459,7 @@ void RA3AIPlayer::setAllEnemyPriorities( Int priority )
 			Player *p = ThePlayerList->getNthPlayer(i);
 			if (!p || p == m_player || p == ThePlayerList->getNeutralPlayer() || !p->isPlayerActive())
 				continue;
-			if (m_player->getRelationship(p->getDefaultTeam()) == ENEMIES)
+			if (RA3Scripts::checkedOpsOn() ? ra3EnemyValid(p) : m_player->getRelationship(p->getDefaultTeam()) == ENEMIES)		// 0x583DF0
 				m_scriptedEnemyPriorities[p->getPlayerIndex()] = priority;
 		}
 	}
@@ -2482,7 +2482,7 @@ void RA3AIPlayer::setFavoredEnemy( Int playerIndex )
 		return;
 	m_ra3ScriptedEnemyOverride = TRUE;
 	m_scriptedEnemyPriorities.clear();
-	if (playerIndex >= 0)
+	if (playerIndex >= 0 && (!RA3Scripts::checkedOpsOn() || ra3EnemyValid(ThePlayerList->getNthPlayer(playerIndex))))		// 0x583C80
 		m_scriptedEnemyPriorities[playerIndex] = 10;
 	std::vector<std::pair<UnsignedInt, Int>> ranks;
 	syncScriptedEnemyLists(this, m_player, m_ra3ScriptedEnemyOverride, m_scriptedEnemyPriorities, m_enemies, m_primaryEnemies, ranks);
@@ -2528,6 +2528,12 @@ void RA3AIPlayer::considerAllEnemiesWhenBuilding()
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
 	m_buildEnemyMask = 0xFFFFFFFFu;
+	if (!RA3Scripts::checkedOpsOn())
+		return;
+	m_buildEnemyMask = 0;		// (0x584050, 0x89D1B0) those who are enemies now
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+		if (ra3EnemyValid(ThePlayerList->getNthPlayer(i)))
+			m_buildEnemyMask |= ThePlayerList->getNthPlayer(i)->getPlayerMask();
 }
 
 void RA3AIPlayer::considerNoEnemiesWhenBuilding()

@@ -351,6 +351,34 @@ Bool condTeamAllHaveStatus(const RA3ScriptCondition *c)
 	return TRUE;
 }
 
+/// 0x594050: a dead one still has its statuses
+Bool condUnitHasStatus(const RA3ScriptCondition *c)
+{
+	return hasRA3ObjectStatus(unitOrRemains(paramStr(c, 0)), paramStr(c, 1));
+}
+
+/// 0x57E880, the same
+Bool condTeamSomeHaveStatus(const RA3ScriptCondition *c)
+{
+	const TeamMembers team(paramStr(c, 0));
+	return std::any_of(team.all.begin(), team.all.end(), [&](const Object *m) { return hasRA3ObjectStatus(m, paramStr(c, 1)) != FALSE; });
+}
+
+/// 0x594CE0
+Bool condGarrisonedByType(const RA3ScriptCondition *c)
+{
+	const Object *building = unitOrRemains(paramStr(c, 0));
+	const ContainModuleInterface *contain = building ? building->getContain() : nullptr;
+	const ContainedItemsList *inside = contain ? contain->getContainedItemsList() : nullptr;
+	if (!inside)
+		return FALSE;
+	const std::vector<Player *> players = playersOf(c, 2);
+	for (const Object *obj : *inside)
+		if (obj && isExactlyOfType(obj, paramStr(c, 1)) && std::find(players.begin(), players.end(), obj->getControllingPlayer()) != players.end())
+			return TRUE;
+	return FALSE;
+}
+
 /// 0x588450: the original never finished this one: it is always false
 Bool condNever(const RA3ScriptCondition *)
 {
@@ -575,6 +603,106 @@ Bool condKindInArea(const RA3ScriptCondition *c)
 	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
 }
 
+/// What of a player's own the scripts count (set 15).
+template <class F> Int countSelectable(const RA3ScriptCondition *c, const F &fits)
+{
+	Int n = 0;
+	forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj)
+	{
+		if (!obj->isEffectivelyDead() && fits(obj))
+			++n;
+	});
+	return n;
+}
+
+/// 0x5863C0
+Bool condNumWithModelCondition(const RA3ScriptCondition *c)
+{
+	const Int n = countSelectable(c, [&](const Object *obj) { return unitHasRA3ModelCondition(obj, paramStr(c, 3)); });
+	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+}
+
+/// 0x58A320
+Bool condNumWithStatus(const RA3ScriptCondition *c)
+{
+	const Int n = countSelectable(c, [&](const Object *obj) { return hasRA3ObjectStatus(obj, paramStr(c, 3)); });
+	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+}
+
+/// 0x589D50: the objects' own upgrades, and of one player only
+Bool condNumWithUpgrade(const RA3ScriptCondition *c)
+{
+	const RA3UpgradeTemplate *upgrade = resolveUpgradeTemplate(paramStr(c, 2).str());
+	return upgrade && playersOf(c, 0).size() == 1
+		&& countSelectable(c, [&](const Object *obj) { return RA3ObjectExtension::hasUpgrade(obj, upgrade); }) >= paramInt(c, 1, 1);
+}
+
+/// 0x5866B0: of the kind, whoever has it (see condKindInArea), finished or not; the beacon of a computer player counts too
+Bool condNumOfKind(const RA3ScriptCondition *c)
+{
+	const std::vector<Player *> players = playersOf(c, 0);
+	Int n = 0;
+	if (paramStr(c, 3).compareNoCase("BEACON") == 0)
+		for (const Player *p : players)
+		{
+			const auto beacons = state().activeAIBeacons.find(p->getPlayerIndex());
+			if (beacons != state().activeAIBeacons.end() && beacons->second > 0)
+				++n;
+		}
+	forEachInSet(players, RA3GlobalSettings1C::SET_PLAYER_EVERYTHING, [&](const Object *obj)
+	{
+		if (!obj->isEffectivelyDead() && objectMatchesKindOfName(obj, paramStr(c, 3)))
+			++n;
+	});
+	return compareInts(n, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
+}
+
+/// 0x587910: also so for a player there is not
+Bool condNoPower(const RA3ScriptCondition *c)
+{
+	for (const Player *p : playersOf(c, 0))
+		if (p->getEnergy() && p->getEnergy()->hasSufficientPower())
+			return FALSE;
+	return TRUE;
+}
+
+/// 0x588040
+Bool condExcessPower(const RA3ScriptCondition *c)
+{
+	for (const Player *p : playersOf(c, 0))
+	{
+		const Energy *energy = p->getEnergy();
+		if (energy && compareInts(energy->getProduction() - energy->getConsumption(), paramInt(c, 1, RA3ScriptParameter::GREATER_EQUAL), paramInt(c, 2, 0)))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x589180
+Bool condPlayerAttacked(const RA3ScriptCondition *c)
+{
+	const std::vector<Player *> attackers = playersOf(c, 1);
+	for (const Player *victim : playersOf(c, 0))
+	{
+		const auto by = state().playerAttackedByPlayers.find(victim->getPlayerIndex());
+		if (by == state().playerAttackedByPlayers.end())
+			continue;
+		for (const Player *attacker : attackers)
+			if (by->second.count(attacker->getPlayerIndex()) != 0)
+				return TRUE;
+	}
+	return FALSE;
+}
+
+/// 0x56EEF0
+Bool condTypeSelected(const RA3ScriptCondition *c)
+{
+	for (const Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		if (isExactlyOfType(obj, paramStr(c, 0)) && isUnitSelectedByLocalPlayer(obj))
+			return TRUE;
+	return FALSE;
+}
+
 /// 0x58A5C0
 Bool condPowerPoints(const RA3ScriptCondition *c)
 {
@@ -732,6 +860,17 @@ const std::unordered_map<std::string, CheckedCondition> &checkedConditions()
 		{ "ENEMY_SIGHTED_BY_TEAM", condEnemySightedByTeam },
 		{ "PLAYER_DESTROYED_N_BUILDINGS_PLAYER", condNever },
 		{ "TEAM_ALL_HAS_OBJECT_STATUS", condTeamAllHaveStatus },
+		{ "UNIT_HAS_OBJECT_STATUS", condUnitHasStatus },
+		{ "TEAM_SOME_HAVE_OBJECT_STATUS", condTeamSomeHaveStatus },
+		{ "BUILDING_GARRISONNED_BY_OBJECT_TYPE", condGarrisonedByType },
+		{ "PLAYER_HAS_NUMBER_OBJECTS_WITH_MODELCONDITION", condNumWithModelCondition },
+		{ "PLAYER_HAS_NUMBER_OBJECTS_WITH_OBJECT_STATUS", condNumWithStatus },
+		{ "PLAYER_HAS_NUM_UNITS_WITH_UPGRADE", condNumWithUpgrade },
+		{ "PLAYER_HAS_COMPARISON_UNIT_KIND", condNumOfKind },
+		{ "PLAYER_HAS_NO_POWER", condNoPower },
+		{ "PLAYER_EXCESS_POWER_COMPARE_VALUE", condExcessPower },
+		{ "SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER", condPlayerAttacked },
+		{ "TYPE_SELECTED", condTypeSelected },
 		{ "TEAM_DESTROYED", condTeamDestroyed },
 		{ "TEAM_HAS_UNITS", condTeamHasUnits },
 		{ "TEAM_CREATED", condTeamCreated },

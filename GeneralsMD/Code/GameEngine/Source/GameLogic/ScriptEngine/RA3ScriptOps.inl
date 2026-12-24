@@ -1581,6 +1581,238 @@ void opMovie(const RA3ScriptAction *a)
 	queueSpeech(actStr(a, 0), TRUE);
 }
 
+// ---- small ones
+
+/// 0x58F2F0: also what is left of a dead one
+void opNamedDelete(const RA3ScriptAction *a)
+{
+	if (Object *u = unitOrRemains(actStr(a, 0)))
+		TheGameLogic->destroyObject(u);
+}
+
+/// 0x57ABC0: passengers go with what they are in, except those of the player's own team
+void opTeamDelete(const RA3ScriptAction *a)
+{
+	Team *team = resolveTeam(actStr(a, 0));
+	const Bool letOut = team && team->getControllingPlayer() && team->getControllingPlayer()->getDefaultTeam() == team;
+	const std::vector<Object *> members = membersOf(team);
+	for (Object *m : members)
+		if (letOut && m->getContain())
+			m->getContain()->removeAllContained(FALSE);
+	for (Object *m : members)
+		TheGameLogic->destroyObject(m);
+}
+
+/// 0x5981C0, 0x82C830
+void teamIdle(const RA3ScriptAction *a)
+{
+	const std::vector<Object *> members = commandableMembers(resolveTeam(actStr(a, 0)));
+	for (const Object *m : members)
+		state().activeTeamAttacks.erase(m->getID());
+	if (members.empty())
+		return;
+	if (AIGroupPtr group = groupOf(members))
+		group->groupIdle(CMD_FROM_SCRIPT);
+}
+
+/// 0x583410
+void opTeamGuardArea(const RA3ScriptAction *a)
+{
+	const std::vector<Object *> members = commandableMembers(resolveTeam(actStr(a, 0)));
+	const PolygonTrigger *area = resolveTriggerArea(actStr(a, 1));
+	if (area && !members.empty())
+		if (AIGroupPtr group = groupOf(members))
+			group->groupGuardArea(area, GUARDMODE_NORMAL, CMD_FROM_SCRIPT);
+}
+
+/// 0x5831C0
+void opTeamEnter(const RA3ScriptAction *a)
+{
+	const std::vector<Object *> members = commandableMembers(resolveTeam(actStr(a, 0)));
+	Object *target = resolveUnit(actStr(a, 1));
+	if (target && !members.empty())
+		if (AIGroupPtr group = groupOf(members))
+			group->groupEnter(target, CMD_FROM_SCRIPT);
+}
+
+/// 0x58F860, 0x83AC60: a full one is refused at once, and the unit goes on with what it does
+void opNamedGarrison(const RA3ScriptAction *a)
+{
+	Object *u = resolveUnit(actStr(a, 0));
+	Object *target = resolveUnit(actStr(a, 1));
+	if (!u || !target || !u->getAIUpdateInterface() || !TheActionManager->canEnterObject(u, target, CMD_FROM_SCRIPT, CHECK_CAPACITY))
+		return;
+	for (const char *status : { "CARRYING_FLAG", "CLONED" })
+		if (RA3WeaponStatuses::isOn(u, status))
+			return;
+	for (const char *status : { "DEPLOYED", "IN_STASIS", "NOT_IN_WORLD", "UNPACKING" })
+		if (RA3WeaponStatuses::isOn(target, status))
+			return;
+	u->getAIUpdateInterface()->aiEnter(target, CMD_FROM_SCRIPT);
+}
+
+/// 0x584610, 0x8344D0, 0x815170: those the building takes, full or not, the nearest first; as if the player had said so
+void opTeamGarrison(const RA3ScriptAction *a)
+{
+	Object *building = resolveUnit(actStr(a, 1));
+	const ContainModuleInterface *contain = building ? building->getContain() : nullptr;
+	if (!contain)
+		return;
+	std::vector<std::pair<Real, Object *>> going;
+	for (Object *m : commandableMembers(resolveTeam(actStr(a, 0))))
+		if (contain->isValidContainerFor(m, FALSE) && !m->isKindOf(KINDOF_IMMOBILE) && !m->isDisabledByType(DISABLED_HELD))
+			going.emplace_back(sqr(m->getPosition()->x - building->getPosition()->x) + sqr(m->getPosition()->y - building->getPosition()->y), m);
+	std::stable_sort(going.begin(), going.end(), [](const std::pair<Real, Object *> &l, const std::pair<Real, Object *> &r) { return l.first < r.first; });
+	for (const std::pair<Real, Object *> &m : going)
+		m.second->getAIUpdateInterface()->aiEnter(building, CMD_FROM_PLAYER);
+}
+
+/// 0x5846E0, 0x721F70: what has an AI stops for it; what has none puts them out at once
+void opExitBuilding(const RA3ScriptAction *a)
+{
+	Object *building = resolveUnit(actStr(a, 0));
+	ContainModuleInterface *contain = building ? building->getContain() : nullptr;
+	if (!contain)
+		return;
+	if (AIUpdateInterface *ai = building->getAIUpdateInterface())
+	{
+		building->leaveGroup();
+		ai->aiIdle(CMD_FROM_SCRIPT);
+		contain->orderAllPassengersToExit(CMD_FROM_SCRIPT, FALSE);
+	}
+	else
+		contain->removeAllContained(FALSE);
+}
+
+/// 0x57B580: each gets out of what it is in; its own passengers stay
+void opTeamExitBuildings(const RA3ScriptAction *a)
+{
+	for (Object *m : membersOf(resolveTeam(actStr(a, 0))))
+		if (m->getContainedBy() && m->getAIUpdateInterface())
+			m->getAIUpdateInterface()->aiExit(nullptr, CMD_FROM_SCRIPT);
+}
+
+/// 0x6D5AC0: a part of the health it was made with, down to none
+void setHealthPart(Object *obj, Real percent)
+{
+	if (BodyModuleInterface *body = obj ? obj->getBodyModule() : nullptr)
+		body->internalChangeHealth(body->getInitialHealth() * std::max(0.0f, std::min(1.0f, percent * 0.01f)) - body->getHealth());
+}
+
+/// 0x57DA00
+void opTeamSetHealth(const RA3ScriptAction *a)
+{
+	for (Object *m : membersOf(resolveTeam(actStr(a, 0))))
+		if (!m->isEffectivelyDead())
+			setHealthPart(m, actReal(a, 1, 100.0f));
+}
+
+/// 0x5927A0: without the unit the counter stays as it is
+void opHealthToCounter(const RA3ScriptAction *a)
+{
+	const Object *u = unitOrRemains(actStr(a, 0));
+	const BodyModuleInterface *body = u ? u->getBodyModule() : nullptr;
+	if (!body)
+		return;
+	const Real whole = body->getMaxHealth(), left = body->getHealth();
+	state().counters[variableKey(actStr(a, 1))].value = left > 0.0f && whole > 0.0f ? std::max(1, static_cast<Int>(left / whole * 100.0f)) : 0;
+}
+
+/// 0x579EB0: less than nothing kills
+void opDamageTeam(const RA3ScriptAction *a)
+{
+	std::vector<ObjectID> ids;
+	for (const Object *m : membersOf(resolveTeam(actStr(a, 0))))
+		if (!m->isEffectivelyDead())
+			ids.push_back(m->getID());
+	const Real amount = actReal(a, 1, 0.0f);
+	for (const ObjectID id : ids)
+	{
+		Object *m = TheGameLogic->findObjectByID(id);
+		if (!m || m->isEffectivelyDead())
+			continue;
+		if (amount < 0.0f)
+		{
+			m->kill();
+			continue;
+		}
+		DamageInfo damage;
+		damage.in.m_damageType = DAMAGE_UNRESISTABLE;
+		damage.in.m_deathType = DEATH_NORMAL;
+		damage.in.m_sourceID = INVALID_ID;
+		damage.in.m_amount = amount;
+		m->attemptDamage(&damage);
+	}
+}
+
+/// 0x5914A0
+void opGiveExperience(const RA3ScriptAction *a)
+{
+	Object *u = resolveUnit(actStr(a, 0));
+	if (RA3ExperienceTracker *experience = u ? RA3ObjectExtension::experienceTracker(u) : nullptr)
+		experience->addExperiencePoints(actInt(a, 1, 0), TRUE);
+}
+
+/// 0x54E400: not what is still being built
+void sell(Object *building)
+{
+	if (building && !building->isEffectivelyDead() && !RA3StructureUnpackUpdate::ra3UnderConstruction(building))
+		TheBuildAssistant->sellObject(building);
+}
+
+void opSellEverything(const RA3ScriptAction *a)
+{
+	for (const Player *p : playersOf(a, 0))
+	{
+		std::vector<Object *> buildings;
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+			if (obj->getControllingPlayer() == p && obj->isKindOf(KINDOF_STRUCTURE))
+				buildings.push_back(obj);
+		for (Object *building : buildings)
+			sell(building);
+	}
+}
+
+/// 0x583BA0, 0x880E00: its opening counts from now, started before or not
+void opStartComputer(const RA3ScriptAction *a)
+{
+	for (Player *p : playersOf(a, 0))
+	{
+		state().skirmishAIActivePlayers.insert(p->getPlayerIndex());
+		state().aiMakeBasePlayers.insert(p->getPlayerIndex());
+		if (RA3AIPlayer *computer = RA3AIPlayer::of(p))
+			computer->startSkirmishAI(TRUE);
+	}
+}
+
+/// 0x57B200, 0x83CE30, 0x84F0C0: only for a team with something other than buildings; in the middle of those one can select
+void opTeamRadarEvent(const RA3ScriptAction *a)
+{
+	const std::vector<Object *> members = membersOf(resolveTeam(actStr(a, 0)));
+	if (!TheRadar || std::none_of(members.begin(), members.end(), [](const Object *m) {
+			return !m->isEffectivelyDead() && !m->isDestroyed() && !m->isKindOf(KINDOF_STRUCTURE) && !m->isKindOf(KINDOF_PROJECTILE)
+				&& !objectMatchesKindOfName(m, "IGNORE_FOR_VICTORY"); }))
+		return;
+	std::vector<Object *> shown;
+	for (Object *m : members)
+		if (!m->isEffectivelyDead() && !m->getContainedBy() && !RA3WeaponStatuses::isOn(m, "UNSELECTABLE") && m->isKindOf(KINDOF_SELECTABLE))
+			shown.push_back(m);
+	const Coord3D middle = middleOf(shown);
+	TheRadar->createEvent(&middle, mapRA3RadarEventType(actInt(a, 1, 0)));
+}
+
+/// 0x584390: for every human if there is no such player
+void opRevealAll(const RA3ScriptAction *a)
+{
+	std::vector<Player *> players = playersOf(a, 0);
+	if (players.empty())
+		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+			if (ThePlayerList->getNthPlayer(i)->getPlayerType() == PLAYER_HUMAN)
+				players.push_back(ThePlayerList->getNthPlayer(i));
+	for (const Player *p : players)
+		ThePartitionManager->revealMapForPlayer(p->getPlayerIndex());
+}
+
 typedef void (*CheckedAction)(const RA3ScriptAction *a);
 
 const std::unordered_map<std::string, CheckedAction> &checkedActions()
@@ -1649,6 +1881,31 @@ const std::unordered_map<std::string, CheckedAction> &checkedActions()
 		{ "MAP_REVEAL_PERMANENTLY_IN_TRIGGER", opRevealAreaPermanently },
 		{ "MAP_SHROUD_SET_RESHROUD_TIME", opReshroudTime },
 		{ "DEFEAT", opDefeat },
+		{ "NAMED_DELETE", opNamedDelete },
+		{ "TEAM_DELETE", opTeamDelete },
+		{ "TEAM_STOP", teamIdle },
+		{ "TEAM_GUARD_AREA", opTeamGuardArea },
+		{ "TEAM_ENTER_NAMED", opTeamEnter },
+		{ "NAMED_GARRISON_SPECIFIC_BUILDING", opNamedGarrison },
+		{ "TEAM_GARRISON_SPECIFIC_BUILDING", opTeamGarrison },
+		{ "EXIT_SPECIFIC_BUILDING", opExitBuilding },
+		{ "TEAM_EXIT_ALL_BUILDINGS", opTeamExitBuildings },
+		{ "UNIT_SET_HEALTH", [](const RA3ScriptAction *a) { setHealthPart(resolveUnit(actStr(a, 0)), actReal(a, 1, 100.0f)); } },		// 0x585AE0
+		{ "TEAM_SET_HEALTH", opTeamSetHealth },
+		{ "SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER", opHealthToCounter },
+		{ "DAMAGE_MEMBERS_OF_TEAM", opDamageTeam },
+		{ "UNIT_GIVE_EXPERIENCE_POINTS", opGiveExperience },
+		{ "TEAM_SET_STANCE", [](const RA3ScriptAction *a) {		// 0x57E040
+			for (Object *m : membersOf(resolveTeam(actStr(a, 0))))
+				if (RA3StancesBehavior::of(m))
+					setStanceOnObject(m, actInt(a, 1, 0)); } },
+		{ "SELL_OBJECT", [](const RA3ScriptAction *a) { sell(resolveUnit(actStr(a, 0))); } },
+		{ "PLAYER_SELL_EVERYTHING", opSellEverything },
+		{ "SKIRMISH_AI_START", opStartComputer },
+		{ "PLAYER_AI_CHANGE_ECONOMY_MANAGER", opNothing },		// 0x583A20: the original's asks for a manager there is not (0x87F888)
+		{ "PLAYER_AI_CHANGETEAMBUILDER", opNothing },
+		{ "TEAM_CREATE_RADAR_EVENT", opTeamRadarEvent },
+		{ "MAP_REVEAL_ALL", opRevealAll },
 		{ "CREATE_NAMED_ON_TEAM_AT_WAYPOINT", [](const RA3ScriptAction *a) {
 			createOnTeam(actStr(a, 0), actStr(a, 1), actStr(a, 2), actStr(a, 3), 0.0f); } },
 		{ "CREATE_NAMED_ON_TEAM_AT_WAYPOINT_WITH_ORIENTATION", [](const RA3ScriptAction *a) {
